@@ -111,14 +111,9 @@ struct Direction {
 }
 
 impl Direction {
-    fn new(seed: &[u8], key: &[u8]) -> Self {
+    fn new(seed: &[u8], key: &[u8; KEY_LEN]) -> Self {
         let digest = RunningSha3::new(seed);
-        let mut key_array = [0u8; KEY_LEN];
-        if let Some(key) = key.get(..KEY_LEN) {
-            key_array.copy_from_slice(key);
-        }
-        let cipher = Aes256Ctr::new(&key_array, &IV);
-        key_array.fill(0);
+        let cipher = Aes256Ctr::new(key, &IV);
         Self { cipher, digest }
     }
 
@@ -181,12 +176,18 @@ impl HsLayer {
         let (db, rest) = rest.split_at(DIGEST_LEN);
         let (kf, rest) = rest.split_at(KEY_LEN);
         let (kb, binding) = rest.split_at(KEY_LEN);
+        let mut forward_key = [0u8; KEY_LEN];
+        forward_key.copy_from_slice(kf);
+        let mut backward_key = [0u8; KEY_LEN];
+        backward_key.copy_from_slice(kb);
         let mut binding_out = [0u8; BINDING_LEN];
         binding_out.copy_from_slice(binding);
         let layer = Self {
-            forward: Direction::new(df, kf),
-            backward: Direction::new(db, kb),
+            forward: Direction::new(df, &forward_key),
+            backward: Direction::new(db, &backward_key),
         };
+        forward_key.fill(0);
+        backward_key.fill(0);
         (layer, binding_out)
     }
 

@@ -23,6 +23,11 @@ ecc-field = { path = "../../ecc/crates/field" }
 # The releases ct-choice and ct-wipe replace, with the features the workspace builds.
 subtle = { version = "=2.6.1", default-features = false, features = ["std", "i128", "const-generics"] }
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+# The Base64 crates ct-base64 replaced: base64ct in Arti's tor-netdoc, base64 in anon-rpc and
+# anon-rpc-wire at 12ac10eb (0.23.1, with 0.22.1 in the same lock file).
+base64ct = { version = "=1.8.3", features = ["alloc"] }
+base64_0_22 = { package = "base64", version = "=0.22.1" }
+base64_0_23 = { package = "base64", version = "=0.23.1" }
 
 [workspace]
 

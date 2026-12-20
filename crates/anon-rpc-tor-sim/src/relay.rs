@@ -616,6 +616,11 @@ impl Network {
             .nth(1)
             .expect("a request line names a path")
             .to_owned();
+        assert!(
+            !path.starts_with(anon_rpc_tor::onion::desc::FETCH_PATH_PREFIX)
+                || accept_encoding(&request) == Some(ANONYMIZED_ENCODINGS),
+            "an onion descriptor request admits only the encodings every client has"
+        );
         let relay = self.hop(at).relay;
         self.events.push(Event::DirRequest {
             relay,
@@ -630,7 +635,8 @@ impl Network {
             self.send_back(link, at, RelayCommand::End, stream_id, &[END_REASON_MISC]);
             return;
         }
-        let response = self.dir_response(relay, &path);
+        let accepted = accept_encoding(&request).unwrap_or_default().to_owned();
+        let response = self.dir_response(relay, &path, &accepted);
         let response = if behavior == Behavior::TruncatingCache {
             response[..response.len() / 2].to_vec()
         } else {
@@ -672,7 +678,7 @@ impl Network {
         Some(body)
     }
 
-    fn dir_response(&self, relay: usize, path: &str) -> Vec<u8> {
+    fn dir_response(&self, relay: usize, path: &str, accepted: &str) -> Vec<u8> {
         let Some(body) = self.dir_body(relay, path) else {
             return b"HTTP/1.0 404 Not found\r\n\r\n".to_vec();
         };
@@ -682,6 +688,12 @@ impl Network {
             .get(relay)
             .copied()
             .unwrap_or(crate::compress::Encoding::Identity);
+        let encoding = match encoding.header() {
+            Some(name) if !accepted.split(',').any(|offer| offer.trim() == name) => {
+                crate::compress::Encoding::Deflate
+            }
+            _ => encoding,
+        };
         let mut out = b"HTTP/1.0 200 OK\r\n".to_vec();
         if let Some(name) = encoding.header() {
             out.extend_from_slice(format!("Content-Encoding: {name}\r\n").as_bytes());
@@ -690,6 +702,16 @@ impl Network {
         out.extend_from_slice(&crate::compress::encode(encoding, body.as_bytes()));
         out
     }
+}
+
+const ANONYMIZED_ENCODINGS: &str = "deflate, identity";
+
+fn accept_encoding(request: &str) -> Option<&str> {
+    request.split("\r\n").find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("accept-encoding")
+            .then_some(value.trim())
+    })
 }
 
 const ACK_SUCCESS: u16 = 0;

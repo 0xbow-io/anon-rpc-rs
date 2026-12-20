@@ -1,10 +1,10 @@
 #![no_main]
 
-#[path = "path_cbt_oracle.rs"]
-mod oracle;
 #[path = "path_bytes.rs"]
 #[expect(dead_code, reason = "this target reads bytes and draws nothing")]
 mod bytes;
+#[path = "path_cbt_oracle.rs"]
+mod oracle;
 
 use std::time::Duration;
 
@@ -72,7 +72,11 @@ fn step(b: &mut Bytes<'_>, ours: &mut Cbt, theirs: &mut Oracle) -> bool {
             let delay_ms = u64::from(b.u32() % DELAY_MAX_MS);
             let since = b.bool().then(|| u64::from(b.u32() % DELAY_MAX_MS));
             ours.note_circ_timeout(hop, delay_ms, since);
-            theirs.note_circ_timeout(hop, Duration::from_millis(delay_ms), since.map(Duration::from_millis))
+            theirs.note_circ_timeout(
+                hop,
+                Duration::from_millis(delay_ms),
+                since.map(Duration::from_millis),
+            )
         }
         2 => {
             let mut pairs = Vec::new();
@@ -98,7 +102,10 @@ fn action(b: &mut Bytes<'_>) -> Action {
     let (x, y) = (b.u8(), b.u8());
     match b.u8() % 4 {
         0 => Action::BuildCircuit { length: x },
-        1 => Action::ExtendCircuit { initial: x, last: y },
+        1 => Action::ExtendCircuit {
+            initial: x,
+            last: y,
+        },
         2 => Action::RoundTrip { length: x },
         _ => Action::OneWay { length: x },
     }

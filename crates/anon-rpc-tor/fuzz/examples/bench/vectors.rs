@@ -48,7 +48,12 @@ impl Channel {
     }
 
     pub fn cert(&self, cert_type: u8) -> &[u8] {
-        &self.certs.iter().find(|(t, _)| *t == cert_type).expect("present").1
+        &self
+            .certs
+            .iter()
+            .find(|(t, _)| *t == cert_type)
+            .expect("present")
+            .1
     }
 }
 

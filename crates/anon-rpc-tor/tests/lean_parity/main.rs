@@ -1,6 +1,7 @@
 mod dir;
 mod link;
 mod path;
+mod state;
 mod tor1;
 
 const PARITY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/lean/parity/");
@@ -20,6 +21,7 @@ fn crate_matches_lean_model() {
         let got = dir::run(kind, rest)
             .or_else(|| link::run(kind, rest))
             .or_else(|| path::run(kind, rest))
+            .or_else(|| state::run(kind, rest))
             .or_else(|| tor1::run(kind, rest))
             .unwrap_or_else(|| panic!("unknown vector {line}"));
         assert_eq!(

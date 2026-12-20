@@ -8,6 +8,8 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[package.metadata.kani.unstable]
+stubbing = true
 
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }

@@ -1,3 +1,17 @@
+pub(crate) const BUFFER_KEPT_LEN_MAX: usize = 8_192;
+
+pub(crate) fn release(buffer: &mut alloc::vec::Vec<u8>) {
+    if buffer.is_empty() && buffer.capacity() > BUFFER_KEPT_LEN_MAX {
+        buffer.shrink_to(BUFFER_KEPT_LEN_MAX);
+    }
+}
+
+pub(crate) fn release_deque(buffer: &mut alloc::collections::VecDeque<u8>) {
+    if buffer.is_empty() && buffer.capacity() > BUFFER_KEPT_LEN_MAX {
+        *buffer = alloc::collections::VecDeque::new();
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Truncated;
 

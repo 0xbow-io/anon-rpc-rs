@@ -246,6 +246,7 @@ impl Mux {
                     if self.consumed == self.input.len() {
                         self.input.clear();
                         self.consumed = 0;
+                        crate::wire::release(&mut self.input);
                     }
                     return Ok(None);
                 }

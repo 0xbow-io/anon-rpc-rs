@@ -51,6 +51,13 @@ while let Some(output) = client.poll_output() {
   streams, pending requests, fetches, outputs and retries. Peer-sent
   lengths never size an allocation. A response is capped before it's
   decoded, and the zstd decoder grows its guess up to the cap.
+- Directory requests accept `deflate, identity, x-zstd`. Arti also
+  accepts `x-tor-lzma`, and a cache then sends the consensus in LZMA,
+  which it prefers to zstd for stored documents. On the consensus of
+  19 December 2026, LZMA saves 4% of the zstd size and takes about 25
+  times as long to decode, so the client leaves it out. An onion
+  descriptor request is anonymized: as in Arti, it accepts only
+  `deflate, identity` and refuses a zstd answer.
 - The client emits `Output::Span` for each bootstrap phase, directory
   fetch, circuit hop, built circuit and opened stream. The embedding
   forwards them to its log, so a run's time splits by component without
