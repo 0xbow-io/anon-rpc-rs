@@ -8,7 +8,7 @@ use super::fetch::{Doc, FetchError, Source};
 use super::netdir::{HopKind, HopSpec, NetDir, RELAY_NTOR_V3, supports};
 use super::span::Component;
 use super::stream::{PendingOpen, guard_pick_kind, path_kind};
-use super::{Client, IsolationKey, Transport};
+use super::{Client, IsolationKey, Transport, Work};
 use crate::congestion::params::{CircuitParams, NetParams as CcParams, PathKind};
 use crate::handshake::{Ntor3Key, NtorKey};
 use crate::kind::Kind;
@@ -427,11 +427,11 @@ impl<T: Transport> Client<T> {
         }
         assert!(self.onions.map.len() <= CONNECTS_MAX);
         self.span(Component::Onion, "start", "");
-        self.describe_next(id);
+        self.defer(Work::OnionDescribe(id));
         Ok(())
     }
 
-    fn describe_next(&mut self, id: ConnectId) {
+    pub(crate) fn describe_next(&mut self, id: ConnectId) {
         let Some(Connect {
             phase: Phase::Describing(describing),
             blinded,
@@ -493,7 +493,7 @@ impl<T: Transport> Client<T> {
                 describing.failures.push(failure);
             }
         }
-        self.describe_next(id);
+        self.defer(Work::OnionDescribe(id));
     }
 
     pub(crate) fn descriptor_fetched(&mut self, doc: &Doc, result: Result<Vec<u8>, FetchError>) {
@@ -583,7 +583,7 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    fn attempt_next(&mut self, id: ConnectId) {
+    pub(crate) fn attempt_next(&mut self, id: ConnectId) {
         let Some(introducing) = self.introducing(id) else {
             return;
         };
@@ -611,7 +611,7 @@ impl<T: Transport> Client<T> {
             self.retire_circuit(intro.circ);
         }
         if retry {
-            self.attempt_next(id);
+            self.defer(Work::OnionAttempt(id));
         }
     }
 
@@ -1001,7 +1001,7 @@ impl<T: Transport> Client<T> {
             }
         }
         self.onion_pending_failed(&connect.identity, connect.isolation, kind);
-        self.serve_pending();
+        self.defer(Work::ServePending);
     }
 
     pub(crate) fn onions_lost(&mut self, circ: CircId, kind: Kind) {

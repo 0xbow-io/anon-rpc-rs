@@ -35,6 +35,9 @@ pub(crate) enum Work {
         Result<Vec<u8>, fetch::FetchError>,
     ),
     CircuitLost(circ::CircId, Kind),
+    OnionDescribe(onion::ConnectId),
+    OnionAttempt(onion::ConnectId),
+    ServePending,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -342,6 +345,9 @@ impl<T: Transport> Client<T> {
                     self.streams_lost(id, kind);
                     self.serve_pending();
                 }
+                Work::OnionDescribe(id) => self.describe_next(id),
+                Work::OnionAttempt(id) => self.attempt_next(id),
+                Work::ServePending => self.serve_pending(),
             }
         }
         assert!(self.work.is_empty());
