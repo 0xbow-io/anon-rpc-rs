@@ -201,7 +201,8 @@ impl Tor {
 
     pub(crate) fn take_archive(&mut self) -> Option<Vec<u8>> {
         let directory = self.directory.take()?;
-        (!self.fetched_documents).then(|| directory.into_archive())
+        let whole = !self.fetched_documents && self.client.has_every_microdesc();
+        whole.then(|| directory.into_archive())
     }
 
     pub(crate) fn close_all(&mut self, out: &mut Vec<Action>) {

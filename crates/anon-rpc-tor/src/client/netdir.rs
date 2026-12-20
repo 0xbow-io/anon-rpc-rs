@@ -257,6 +257,10 @@ impl NetDir {
         self.valid_after_s
     }
 
+    pub(crate) fn has_every_microdesc(&self) -> bool {
+        self.missing.is_empty()
+    }
+
     pub(crate) fn missing_digests(&self) -> Vec<[u8; MD_DIGEST_LEN]> {
         self.relays
             .iter()

@@ -315,6 +315,13 @@ impl<T: Transport> Client<T> {
         self.streams.outbox_room(stream)
     }
 
+    pub fn has_every_microdesc(&self) -> bool {
+        self.boot
+            .net
+            .as_ref()
+            .is_some_and(netdir::NetDir::has_every_microdesc)
+    }
+
     #[cfg(feature = "sim")]
     pub fn set_sim_limits(&mut self, limits: SimLimits) {
         self.boot
