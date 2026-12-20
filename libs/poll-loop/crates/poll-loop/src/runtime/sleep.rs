@@ -37,6 +37,9 @@ impl Sleep {
             self.release();
             return Poll::Ready(Ok(()));
         }
+        if self.handle.shared.clock.tick_ms() >= self.deadline_ms {
+            return Poll::Ready(Ok(()));
+        }
         match timers.claim(self.deadline_ms, context) {
             Ok(key) => self.key = Some(key),
             Err(error) => return Poll::Ready(Err(error)),
