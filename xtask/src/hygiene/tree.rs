@@ -7,7 +7,11 @@ use std::{
 use super::cfg::marks_test_scope;
 
 const SOURCE_SPECS: &[&str] = &["*.rs", ":(exclude)third_party"];
-const MANIFEST_SPECS: &[&str] = &["*/Cargo.toml", ":(exclude)third_party"];
+const MANIFEST_SPECS: &[&str] = &[
+    "*/Cargo.toml",
+    ".cargo/config.toml",
+    ":(exclude)third_party",
+];
 const TRACKED_FILES_MAX: usize = 20_000;
 const GENERATED_MARKERS: &[&str] = &["@generated", "DO NOT EDIT"];
 const GENERATED_MARKER_LINES: usize = 5;
@@ -23,6 +27,7 @@ pub(crate) struct Source {
 pub(crate) struct Tree {
     pub(crate) sources: Vec<Source>,
     pub(crate) packages: BTreeSet<String>,
+    pub(crate) manifests: BTreeMap<String, String>,
 }
 
 impl Tree {
@@ -47,19 +52,31 @@ impl Tree {
                 text,
             })
             .collect();
-        let packages = tracked(root, MANIFEST_SPECS)?
-            .iter()
+        let mut manifests = BTreeMap::new();
+        for path in tracked(root, MANIFEST_SPECS)? {
+            let text = std::fs::read_to_string(root.join(&path))
+                .map_err(|error| format!("read {path}: {error}"))?;
+            manifests.insert(path, text);
+        }
+        let packages = manifests
+            .keys()
             .filter_map(|path| path.strip_suffix("/Cargo.toml"))
             .map(str::to_owned)
             .collect();
-        Ok(Self { sources, packages })
+        Ok(Self {
+            sources,
+            packages,
+            manifests,
+        })
     }
 
     pub(crate) fn line(&self, path: &str, line: usize) -> &str {
         self.sources
             .iter()
             .find(|source| source.path == path)
-            .and_then(|source| source.text.lines().nth(line.saturating_sub(1)))
+            .map(|source| source.text.as_str())
+            .or_else(|| self.manifests.get(path).map(String::as_str))
+            .and_then(|text| text.lines().nth(line.saturating_sub(1)))
             .unwrap_or("")
     }
 }

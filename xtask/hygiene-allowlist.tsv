@@ -1381,6 +1381,17 @@ comment	crates/anon-rpc/tests/log_echo.rs	c941bc5896c181ba
 comment	crates/anon-rpc/tests/log_echo.rs	cf30b22872ebf000
 comment	crates/anon-rpc/tests/log_echo.rs	e86106104246eefd
 comment	crates/anon-rpc/tests/log_echo.rs	eed40a17e7152d66
+lint-broad	crates/anon-rpc-tor/fuzz/oracle/src/lib.rs	3e72b43f7628a22e
+lint-root	crates/anon-rpc/src/lib.rs	e15b48d6660a7ea2
+lint-root	crates/anon-rpc/src/lib.rs	e15b48d6660a7ea2
+lint-root	crates/anon-rpc/src/lib.rs	e15b48d6660a7ea2
+lint-root	crates/anon-rpc/src/lib.rs	e15b48d6660a7ea2
+lint-root	crates/anon-rpc/src/lib.rs	e15b48d6660a7ea2
+lint-table	crates/anon-rpc/Cargo.toml	7daf317ec18dce7d
+lint-table	crates/anon-rpc/Cargo.toml	7daf317ec18dce7d
+lint-table	crates/anon-rpc/Cargo.toml	7daf317ec18dce7d
+lint-table	crates/anon-rpc/Cargo.toml	7daf317ec18dce7d
+lint-table	crates/anon-rpc/Cargo.toml	7daf317ec18dce7d
 loop-bound	crates/anon-rpc/src/fetch.rs	6129d0a53e8be826
 loop-bound	crates/anon-rpc/src/host/sandbox/calls.rs	5c90c77f5c51777e
 loop-bound	crates/anon-rpc/src/host/sandbox/mod.rs	5c90c77f5c51777e

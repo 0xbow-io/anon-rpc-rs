@@ -5,6 +5,7 @@ mod banned_text;
 mod cfg;
 mod comments;
 mod coverage;
+mod lint_set;
 mod loop_bounds;
 mod owned_code;
 mod recursion;
@@ -28,6 +29,7 @@ pub(crate) fn run(root: &Path) -> Result<bool, String> {
     findings.extend(loop_bounds::check(&tree)?);
     findings.extend(recursion::check(&tree)?);
     findings.extend(release_assertions::check(&tree)?);
+    findings.extend(lint_set::check(&tree)?);
     let shipped = shipped::files(&tree)?;
     findings.extend(banned_text::check(&shipped));
     findings.extend(owned_code::check(&shipped)?);
@@ -40,6 +42,7 @@ pub(crate) fn run(root: &Path) -> Result<bool, String> {
 fn self_test() -> Result<(), String> {
     allowlist::self_test()?;
     comments::self_test()?;
+    lint_set::self_test()?;
     loop_bounds::self_test()?;
     recursion::self_test()?;
     release_assertions::self_test()?;
