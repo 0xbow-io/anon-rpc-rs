@@ -6,7 +6,7 @@ use std::{
 
 use poll_loop::{BoxFuture, ByteStream};
 
-use crate::{ErrorCode, body::Stream};
+use crate::{ErrorCode, LogEntry, body::Stream};
 
 #[derive(Clone, Debug)]
 pub struct TorError {
@@ -33,6 +33,8 @@ impl TorError {
 
 pub type Events = Pin<Box<dyn Stream<Item = Result<String, TorError>> + Send>>;
 
+pub type Notes = Pin<Box<dyn Stream<Item = LogEntry> + Send>>;
+
 pub trait Tor: Send + Sync + 'static {
     fn isolated(&self) -> Arc<dyn Tor>;
 
@@ -41,12 +43,26 @@ pub trait Tor: Send + Sync + 'static {
     fn bootstrap_events(&self) -> Events;
 
     fn connect(&self, host: String, port: u16) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>>;
+
+    fn notes(&self) -> Notes {
+        Box::pin(NoNotes)
+    }
 }
 
 pub struct NoEvents;
 
 impl Stream for NoEvents {
     type Item = Result<String, TorError>;
+
+    fn poll_next(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        Poll::Ready(None)
+    }
+}
+
+pub struct NoNotes;
+
+impl Stream for NoNotes {
+    type Item = LogEntry;
 
     fn poll_next(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         Poll::Ready(None)

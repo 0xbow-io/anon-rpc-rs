@@ -275,11 +275,9 @@ name = "anon-rpc"
 version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc-catalog",
- "arti-client",
+ "anon-rpc-tor",
+ "anon-rpc-tor-native",
  "channel",
- "fslock-guard",
- "futures-core",
- "futures-io",
  "http-body-util",
  "http-url",
  "http1",
@@ -295,7 +293,6 @@ dependencies = [
  "tls-stream",
  "tokio",
  "tokio-rustls",
- "tor-rtcompat",
  "tower-service",
 ]
 
@@ -327,11 +324,13 @@ version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
+ "anon-rpc-tor",
+ "anon-rpc-tor-native",
  "anon-rpc-wire",
  "core-foundation-sys",
  "futures-util",
- "liblzma",
  "object 0.41.0",
+ "poll-loop",
  "serde_json",
  "sha3 0.12.0",
  "tokio",

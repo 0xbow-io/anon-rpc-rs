@@ -54,7 +54,7 @@ impl LogEntry {
         LogEntry::text(LogLevel::Error, message)
     }
 
-    pub(crate) fn span(phase: Phase, elapsed_ms: u64) -> LogEntry {
+    pub(crate) fn span(name: impl std::fmt::Display, elapsed_ms: u64) -> LogEntry {
         #[expect(
             clippy::cast_precision_loss,
             reason = "an elapsed time in milliseconds stays far below 2^53"
@@ -63,7 +63,7 @@ impl LogEntry {
         LogEntry {
             level: LogLevel::Debug,
             args: vec![
-                LogArg::String(format!("span {}", phase.name())),
+                LogArg::String(format!("span {name}")),
                 LogArg::Object(vec![("elapsedMs".into(), LogArg::Number(elapsed))]),
             ],
         }
@@ -102,7 +102,7 @@ impl Retained {
     fn entry(self) -> LogEntry {
         match self {
             Retained::Entry(entry) => *entry,
-            Retained::Span(phase, elapsed_ms) => LogEntry::span(phase, elapsed_ms),
+            Retained::Span(phase, elapsed_ms) => LogEntry::span(phase.name(), elapsed_ms),
         }
     }
 }
