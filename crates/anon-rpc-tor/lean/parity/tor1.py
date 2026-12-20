@@ -16,9 +16,6 @@ layers and bodies drawn from SHAKE-256 of a label, so they are reproducible with
       runner plays the relays with `ClientCrypt` over materials whose halves are swapped.
   tor1-recv layers=M,... cells=C,C,...
       the client decrypts each cell in turn.
-  tor1-through layers=M,... bodies=B,B,...
-      the client adds every layer's forward encryption to each body in turn and seals none, as
-      it does for a cell an onion service's virtual hop has already sealed.
 
 M is a layer's 92 octets of key material (Df | Db | Kf | Kb | nonce), B a 509-octet relay cell
 body and C a 509-octet encrypted cell, all in hexadecimal.
@@ -101,10 +98,6 @@ def main():
         label = f"recv {hops}"
         cells = [shake(f"{label} cell {i}", BODY_LEN) for i in range(3)]
         lines.append(f"tor1-recv layers={hexes(materials(label, hops))} cells={hexes(cells)}")
-    for hops in (1, 2, 3):
-        label = f"through {hops}"
-        lines.append(f"tor1-through layers={hexes(materials(label, hops))} "
-                     f"bodies={hexes(bodies(label, 3))}")
     print("\n".join(lines))
 
 

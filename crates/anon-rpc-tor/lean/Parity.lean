@@ -5,8 +5,8 @@ against `parity/expected.txt`; `tests/lean_parity` runs the crate on the same fi
 kind, and the module of its model documents it:
 
 - `weight`, `cbt`: path selection's weight table and timeout estimate (`AnonRpcTor.Parity.Path`).
-- `tor1-send`, `tor1-reply`, `tor1-recv`, `tor1-through`: the tor1 relay cell crypto's layer
-  loops (`AnonRpcTor.Parity.Tor1`).
+- `tor1-send`, `tor1-reply`, `tor1-recv`: the tor1 relay cell crypto's layer loops
+  (`AnonRpcTor.Parity.Tor1`).
 - `head`, `lex`: the directory client's response-head reader and the document lexer
   (`AnonRpcTor.Parity.Dir`).
 - `link-versions`, `link-certs`, `link-netinfo`: the link handshake's VERSIONS, CERTS and

@@ -175,15 +175,6 @@ impl ClientCrypt {
         Ok(tag)
     }
 
-    pub fn encrypt_through(&mut self, body: &mut Body) {
-        if let Some(virtual_hop) = self.virtual_hop.as_mut() {
-            virtual_hop.apply_forward(body);
-        }
-        for layer in self.layers.iter_mut().rev() {
-            layer.forward.cipher.apply(body);
-        }
-    }
-
     pub fn decrypt(&mut self, body: &mut Body) -> Option<(usize, SendmeTag)> {
         for (hop, layer) in self.layers.iter_mut().enumerate() {
             layer.backward.cipher.apply(body);

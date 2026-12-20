@@ -16,8 +16,6 @@ and SHA-1, from FIPS 180-4 (`Rsa.Vectors.Sha1`).
   `cell:none:body` when no hop recognizes it.
 - `tor1-recv`: `peel` with the client's backward states, for each cell in turn; each result is
   `hop:digest:body` or `none:body`.
-- `tor1-through`: `through` with each layer's forward state, for each body in turn; each result
-  is the encrypted cell. `ClientCrypt::encrypt_through` runs the same loop past every layer.
 -/
 import AnonRpcTor.Spec.Crypt
 import Aead.Spec.Aes
@@ -125,15 +123,6 @@ def recv (fields : List String) : Option String := do
     (client', out ++ [received (res, body)])) (client, [])
   pure (",".intercalate out)
 
-def through (fields : List String) : Option String := do
-  let materials ← ofHexList (← field fields "layers")
-  let bodies ← ofHexList (← field fields "bodies")
-  let hops := (layers materials (bodies.length * 509)).map (·.forward)
-  let (_, out) := bodies.foldl (fun (hops, out) b =>
-    let (cell, hops') := AnonRpcTor.Spec.Tor1.through hops b
-    (hops', out ++ [toHex cell])) (hops, [])
-  pure (",".intercalate out)
-
 /-- One vector's result line: its kind, then the kind's result, or `error` for a line the kind
 cannot read. -/
 def run (line : String) : String :=
@@ -143,7 +132,6 @@ def run (line : String) : String :=
       | "tor1-send" => send fields
       | "tor1-reply" => reply fields
       | "tor1-recv" => recv fields
-      | "tor1-through" => through fields
       | _ => none
     kind ++ " " ++ result.getD "error"
   | [] => "error"
