@@ -1,9 +1,6 @@
-//! The two passes: a per-change one that catches large regressions, and a release
-//! one that answers every question. Lanes in a stage run together, and `Slots` keeps
-//! each provider under its cap across all of them.
-
 use super::{
-    app_drop, compare, e2e, explore, feed, load, load_deadline, native, transport, two_tab,
+    app_drop, compare, e2e, explore, feed, load, load_deadline, locked, native, taken, transport,
+    two_tab,
 };
 use crate::browser::Engine;
 use crate::env::Env;
@@ -13,9 +10,37 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use transport::{Cell, Shape};
 
-/// Slowest report seen: tor-js on Firefox, 107 s.
 const E2E_DEADLINE: Duration = Duration::from_secs(240);
+const DESKTOP: [Engine; 2] = [Engine::Chrome, Engine::Firefox];
+const DEVICES: [Engine; 2] = [Engine::IosSafari, Engine::AndroidChrome];
+const PER_CHANGE_EXPLORE_SAMPLES: usize = 4;
+const RELEASE_EXPLORE_SAMPLES: usize = 8;
+const DEVICE_EXPLORE_SAMPLES: usize = 1;
+const COMPARE_PAIRS: usize = 8;
+const TWO_TAB_HOLD: Duration = Duration::from_secs(20);
+const NATIVE_RUNS: usize = 1;
+const NATIVE_EXPLORE_LIMIT: Duration = Duration::from_secs(240);
+const APP_DROP_SAMPLES: usize = 4;
+const APP_DROP_WARM_S: u64 = 30;
+const APP_DROP_DOWN_S: u64 = 150;
+const APP_DROP_AFTER_S: u64 = 90;
+const FEED_SAMPLES: usize = 4;
+const FEED_DEADLINE: Duration = Duration::from_secs(240);
+const FEED_THROTTLE_RATE: f64 = 80.0;
+const ANDROID_DROPS_S: [u64; 2] = [30, 150];
+const RELEASE_WINDOWS_LONGEST_FIRST: [(&str, usize); 6] = [
+    ("long", 1),
+    ("gateway", 4),
+    ("outage", 2),
+    ("budget", 2),
+    ("partition", 2),
+    ("nox-burst", 3),
+];
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent command-line switch that main.rs sets"
+)]
 pub struct Plan {
     pub release: bool,
     pub tip: String,
@@ -23,202 +48,218 @@ pub struct Plan {
     pub harness: String,
     pub allow_shared: bool,
     pub providers: Vec<String>,
-    /// Whether the native app lanes run. They don't depend on `providers`.
     pub native: bool,
-    /// Skips the phones, for a run beside another that's using them.
     pub skip_devices: bool,
 }
 
-fn cell(
-    name: &str,
-    provider: &str,
-    setup: &str,
-    engine: Engine,
-    shape: &Shape,
+struct PresetRow {
+    preset: &'static str,
+    name: &'static str,
+    providers: &'static [&'static str],
+    setups: &'static [&'static str],
+    engines: &'static [Engine],
+    shape: Shape,
     min_answered: f64,
-    samples: usize,
-) -> Cell {
+    min_answered_nym: f64,
+}
+
+const ALL_PROVIDERS: &[&str] = &["nox", "tor-js", "nym"];
+const BOTH_SETUPS: &[&str] = &["current", "simple"];
+const CURRENT: &[&str] = &["current"];
+const CHROME: &[Engine] = &[Engine::Chrome];
+const RELAYED: &[Engine] = CHROME;
+
+const PRESETS: [PresetRow; 8] = [
+    PresetRow {
+        preset: "gateway",
+        name: "gateway",
+        providers: &["tor-js"],
+        setups: BOTH_SETUPS,
+        engines: RELAYED,
+        shape: Shape {
+            seconds: 270,
+            gateway: Some((30, 150, DropMode::Restart)),
+            ..Shape::PAGE
+        },
+        min_answered: 0.85,
+        min_answered_nym: 0.85,
+    },
+    PresetRow {
+        preset: "partition",
+        name: "partition",
+        providers: &["tor-js"],
+        setups: BOTH_SETUPS,
+        engines: RELAYED,
+        shape: Shape {
+            seconds: 120,
+            gateway: Some((30, 30, DropMode::Partition)),
+            ..Shape::PAGE
+        },
+        min_answered: 0.85,
+        min_answered_nym: 0.85,
+    },
+    PresetRow {
+        preset: "outage",
+        name: "outage",
+        providers: ALL_PROVIDERS,
+        setups: BOTH_SETUPS,
+        engines: CHROME,
+        shape: Shape {
+            seconds: 150,
+            outage: Some((30, 60)),
+            ..Shape::PAGE
+        },
+        min_answered: 0.45,
+        min_answered_nym: 0.45,
+    },
+    PresetRow {
+        preset: "budget",
+        name: "budget",
+        providers: &["nox", "nym"],
+        setups: CURRENT,
+        engines: CHROME,
+        shape: Shape {
+            seconds: 120,
+            extra_groups: 1,
+            max_workers: 2,
+            spare: 0,
+            ..Shape::PAGE
+        },
+        min_answered: 0.9,
+        min_answered_nym: 0.6,
+    },
+    PresetRow {
+        preset: "long",
+        name: "long-gaps",
+        providers: ALL_PROVIDERS,
+        setups: CURRENT,
+        engines: CHROME,
+        shape: Shape {
+            seconds: 600,
+            gap: 150,
+            ..Shape::PAGE
+        },
+        min_answered: 0.9,
+        min_answered_nym: 0.4,
+    },
+    PresetRow {
+        preset: "long",
+        name: "long-steady",
+        providers: ALL_PROVIDERS,
+        setups: CURRENT,
+        engines: CHROME,
+        shape: Shape {
+            seconds: 600,
+            gap: 30,
+            ..Shape::PAGE
+        },
+        min_answered: 0.9,
+        min_answered_nym: 0.8,
+    },
+    PresetRow {
+        preset: "nox-burst",
+        name: "nox-burst",
+        providers: &["nox"],
+        setups: CURRENT,
+        engines: &DESKTOP,
+        shape: Shape {
+            seconds: 45,
+            rpc_calls: 30,
+            open_ms: Some(10_000),
+            ..Shape::PAGE
+        },
+        min_answered: 0.9,
+        min_answered_nym: 0.9,
+    },
+    PresetRow {
+        preset: "sample",
+        name: "sample",
+        providers: ALL_PROVIDERS,
+        setups: CURRENT,
+        engines: CHROME,
+        shape: Shape {
+            seconds: 1,
+            ..Shape::PAGE
+        },
+        min_answered: 0.0,
+        min_answered_nym: 0.0,
+    },
+];
+
+fn cell(row: &PresetRow, provider: &str, setup: &str, engine: Engine, samples: usize) -> Cell {
     Cell {
-        name: format!("{name} {provider} {setup} {}", engine.name()),
+        name: format!("{} {provider} {setup} {}", row.name, engine.name()),
         provider: provider.to_owned(),
         setup: setup.to_owned(),
         engine,
-        shape: shape.clone(),
-        min_answered,
+        shape: row.shape.clone(),
+        min_answered: if provider == "nym" {
+            row.min_answered_nym
+        } else {
+            row.min_answered
+        },
         samples,
     }
 }
 
-/// The transport lane's cells, by the question each answers.
 pub fn preset(name: &str, samples: usize) -> Result<Vec<Cell>, String> {
+    let rows: Vec<&PresetRow> = PRESETS.iter().filter(|row| row.preset == name).collect();
+    let Some(first) = rows.first() else {
+        return Err(format!("unknown preset {name}"));
+    };
     let mut cells = Vec::new();
-    let engines = [Engine::Chrome, Engine::Firefox];
-    // A relay needs loopback WebRTC, which Firefox refuses even with its prefs set.
-    let relayed = [Engine::Chrome];
-    match name {
-        // Do `current` and `simple` differ under a gateway drop, and does a keyed
-        // worker recover? 30 s in, 150 s down, 90 s after.
-        "gateway" => {
-            let shape = Shape {
-                seconds: 270,
-                gateway: Some((30, 150, DropMode::Restart)),
-                ..Shape::page()
-            };
-            for engine in relayed {
-                for setup in ["current", "simple"] {
-                    cells.push(cell(
-                        "gateway", "tor-js", setup, engine, &shape, 0.85, samples,
-                    ));
+    for provider in first.providers {
+        for row in &rows {
+            for &engine in row.engines {
+                for setup in row.setups {
+                    cells.push(cell(row, provider, setup, engine, samples));
                 }
             }
         }
-        // The same with flows that survive.
-        "partition" => {
-            let shape = Shape {
-                seconds: 120,
-                gateway: Some((30, 30, DropMode::Partition)),
-                ..Shape::page()
-            };
-            for engine in relayed {
-                for setup in ["current", "simple"] {
-                    cells.push(cell(
-                        "partition",
-                        "tor-js",
-                        setup,
-                        engine,
-                        &shape,
-                        0.85,
-                        samples,
-                    ));
-                }
-            }
-        }
-        // A statistics host fails for 60 s. A healthy worker can retire on it.
-        "outage" => {
-            let shape = Shape {
-                seconds: 150,
-                outage: Some((30, 60)),
-                ..Shape::page()
-            };
-            for provider in ["nox", "tor-js", "nym"] {
-                for setup in ["current", "simple"] {
-                    cells.push(cell(
-                        "outage",
-                        provider,
-                        setup,
-                        Engine::Chrome,
-                        &shape,
-                        0.45,
-                        samples,
-                    ));
-                }
-            }
-        }
-        // More groups than the budget.
-        "budget" => {
-            let shape = Shape {
-                seconds: 120,
-                extra_groups: 1,
-                max_workers: 2,
-                spare: 0,
-                ..Shape::page()
-            };
-            for provider in ["nox", "nym"] {
-                cells.push(cell(
-                    "budget",
-                    provider,
-                    "current",
-                    Engine::Chrome,
-                    &shape,
-                    if provider == "nym" { 0.6 } else { 0.9 },
-                    samples,
-                ));
-            }
-        }
-        // Past the idle closes, then steady.
-        "long" => {
-            let gaps = Shape {
-                seconds: 600,
-                gap: 150,
-                ..Shape::page()
-            };
-            let steady = Shape {
-                seconds: 600,
-                gap: 30,
-                ..Shape::page()
-            };
-            for provider in ["nox", "tor-js", "nym"] {
-                let (low, high) = if provider == "nym" {
-                    (0.4, 0.8)
-                } else {
-                    (0.9, 0.9)
-                };
-                cells.push(cell(
-                    "long-gaps",
-                    provider,
-                    "current",
-                    Engine::Chrome,
-                    &gaps,
-                    low,
-                    samples,
-                ));
-                cells.push(cell(
-                    "long-steady",
-                    provider,
-                    "current",
-                    Engine::Chrome,
-                    &steady,
-                    high,
-                    samples,
-                ));
-            }
-        }
-        // 30 chain reads per burst, Nox's exit tunnels at the frontend's 10 s.
-        "nox-burst" => {
-            let shape = Shape {
-                seconds: 45,
-                rpc_calls: 30,
-                open_ms: Some(10_000),
-                ..Shape::page()
-            };
-            for engine in engines {
-                cells.push(cell(
-                    "nox-burst",
-                    "nox",
-                    "current",
-                    engine,
-                    &shape,
-                    0.9,
-                    samples,
-                ));
-            }
-        }
-        // One page-shaped sample per provider, to set against page loads.
-        "sample" => {
-            let shape = Shape {
-                seconds: 1,
-                ..Shape::page()
-            };
-            for provider in ["nox", "tor-js", "nym"] {
-                cells.push(cell(
-                    "sample",
-                    provider,
-                    "current",
-                    Engine::Chrome,
-                    &shape,
-                    0.0,
-                    samples,
-                ));
-            }
-        }
-        other => return Err(format!("unknown preset {other}")),
     }
     Ok(cells)
 }
 
-/// A known-good load per provider before anything else. A machine or a browser
-/// that can't run the bench reports that, and a provider whose network is down
-/// loses its cells at the cost of one load, without blaming the app.
+fn known_good(env: &Env, base: &str, provider: &str) -> Outcome {
+    let began = Instant::now();
+    let deadline = load_deadline(provider);
+    let spec = load::Spec {
+        engine: Engine::Chrome,
+        binary: None,
+        origin: base,
+        config: &env.config,
+        provider,
+        deadline,
+        capture: false,
+        throttle: None,
+    };
+    let (verdict, reason) = match load::run(&spec) {
+        Ok(load) => {
+            if let Some(full) = load.full_s {
+                (Verdict::Pass, format!("filled on Chrome in {full:.1} s"))
+            } else {
+                let why = if load::gateway_failed(&load.console) {
+                    "its gateway didn't connect".to_owned()
+                } else {
+                    format!("no APYs showed in {} s", deadline.as_secs())
+                };
+                (
+                    Verdict::BenchBroken,
+                    format!("{why}, so its cells didn't run"),
+                )
+            }
+        }
+        Err(error) => (Verdict::BenchBroken, error),
+    };
+    Outcome {
+        lane: "setup".into(),
+        cell: format!("known-good load {provider}"),
+        verdict,
+        reason,
+        wall_s: began.elapsed().as_secs_f64(),
+    }
+}
+
 fn setup_check(env: &Env, plan: &Plan) -> (Vec<Outcome>, Vec<String>) {
     let Some(base) = plan.base.as_deref() else {
         return (Vec::new(), plan.providers.clone());
@@ -229,47 +270,7 @@ fn setup_check(env: &Env, plan: &Plan) -> (Vec<Outcome>, Vec<String>) {
             .iter()
             .map(|provider| {
                 let provider = provider.as_str();
-                scope.spawn(move || {
-                    let began = Instant::now();
-                    let deadline = load_deadline(provider);
-                    let spec = load::Spec {
-                        engine: Engine::Chrome,
-                        binary: None,
-                        origin: base,
-                        config: &env.config,
-                        provider,
-                        deadline,
-                        capture: false,
-                        throttle: None,
-                    };
-                    let (verdict, reason) = match load::run(&spec) {
-                        Ok(load) => match load.full_s {
-                            Some(full) => {
-                                (Verdict::Pass, format!("filled on Chrome in {full:.1} s"))
-                            }
-                            None => {
-                                let why = if load::gateway_failed(&load.console) {
-                                    "its gateway didn't connect".to_owned()
-                                } else {
-                                    format!("no APYs showed in {} s", deadline.as_secs())
-                                };
-                                (
-                                    Verdict::BenchBroken,
-                                    format!("{why}, so its cells didn't run"),
-                                )
-                            }
-                        },
-                        Err(error) => (Verdict::BenchBroken, error),
-                    };
-                    let outcome = Outcome {
-                        lane: "setup".into(),
-                        cell: format!("known-good load {provider}"),
-                        verdict,
-                        reason,
-                        wall_s: began.elapsed().as_secs_f64(),
-                    };
-                    (provider.to_owned(), outcome)
-                })
+                scope.spawn(move || (provider.to_owned(), known_good(env, base, provider)))
             })
             .collect();
         running
@@ -292,18 +293,15 @@ fn has(live: &[String], provider: &str) -> bool {
     live.iter().any(|name| name == provider)
 }
 
-/// Adds a finished lane's outcomes. The lane runs before this takes the lock, so
-/// lanes in a stage overlap.
 fn add(outcomes: &Mutex<Vec<Outcome>>, more: Vec<Outcome>) {
-    outcomes.lock().unwrap().extend(more);
+    locked(outcomes).extend(more);
 }
 
 fn per_change(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec<Outcome>>) {
-    let desktop = [Engine::Chrome, Engine::Firefox];
     std::thread::scope(|scope| {
         scope.spawn(|| {
             let lane = e2e::Plan {
-                engines: desktop.to_vec(),
+                engines: DESKTOP.to_vec(),
                 providers: live.to_vec(),
                 origin: plan.tip.clone(),
                 deadline: E2E_DEADLINE,
@@ -314,18 +312,17 @@ fn per_change(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec<Outc
             let lane = explore::Plan {
                 engines: vec![Engine::Chrome],
                 providers: live.to_vec(),
-                samples: 4,
+                samples: PER_CHANGE_EXPLORE_SAMPLES,
                 origin: plan.tip.clone(),
                 build: "tip".into(),
             };
             add(outcomes, explore::run(env, &lane));
         });
         scope.spawn(|| {
-            // Nym on Firefox takes the most time of any cell, so it waits for a release.
             let lane = explore::Plan {
                 engines: vec![Engine::Firefox],
                 providers: live.iter().filter(|p| *p != "nym").cloned().collect(),
-                samples: 4,
+                samples: PER_CHANGE_EXPLORE_SAMPLES,
                 origin: plan.tip.clone(),
                 build: "tip".into(),
             };
@@ -336,7 +333,7 @@ fn per_change(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec<Outc
                 let lane = compare::Plan {
                     engines: vec![Engine::Chrome],
                     providers: live.to_vec(),
-                    pairs: 8,
+                    pairs: COMPARE_PAIRS,
                     base: base.clone(),
                     tip: plan.tip.clone(),
                 };
@@ -347,11 +344,10 @@ fn per_change(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec<Outc
 }
 
 fn release_desktop(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec<Outcome>>) {
-    let desktop = [Engine::Chrome, Engine::Firefox];
     std::thread::scope(|scope| {
         scope.spawn(|| {
             let lane = e2e::Plan {
-                engines: desktop.to_vec(),
+                engines: DESKTOP.to_vec(),
                 providers: live.to_vec(),
                 origin: plan.tip.clone(),
                 deadline: E2E_DEADLINE,
@@ -360,9 +356,9 @@ fn release_desktop(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec
         });
         scope.spawn(|| {
             let lane = explore::Plan {
-                engines: desktop.to_vec(),
+                engines: DESKTOP.to_vec(),
                 providers: live.to_vec(),
-                samples: 8,
+                samples: RELEASE_EXPLORE_SAMPLES,
                 origin: plan.tip.clone(),
                 build: "tip".into(),
             };
@@ -371,9 +367,9 @@ fn release_desktop(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec
         if let Some(base) = &plan.base {
             scope.spawn(|| {
                 let lane = compare::Plan {
-                    engines: desktop.to_vec(),
+                    engines: DESKTOP.to_vec(),
                     providers: live.to_vec(),
-                    pairs: 8,
+                    pairs: COMPARE_PAIRS,
                     base: base.clone(),
                     tip: plan.tip.clone(),
                 };
@@ -385,39 +381,35 @@ fn release_desktop(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec
                 return;
             }
             let lane = two_tab::Plan {
-                engines: desktop.to_vec(),
+                engines: DESKTOP.to_vec(),
                 origin: plan.tip.clone(),
-                hold: Duration::from_secs(20),
+                hold: TWO_TAB_HOLD,
             };
             add(outcomes, two_tab::run(env, &lane));
         });
     });
 }
 
-/// The phones run one page each, so these run after the desktop stage. A cell
-/// waiting for its device would otherwise hold a provider's slot.
 fn release_devices(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec<Outcome>>) {
-    let engines = [Engine::IosSafari, Engine::AndroidChrome];
     let lane = e2e::Plan {
-        engines: engines.to_vec(),
+        engines: DEVICES.to_vec(),
         providers: live.to_vec(),
         origin: plan.tip.clone(),
         deadline: E2E_DEADLINE,
     };
     add(outcomes, e2e::run(env, &lane));
     let lane = explore::Plan {
-        engines: engines.to_vec(),
+        engines: DEVICES.to_vec(),
         providers: live.to_vec(),
-        samples: 1,
+        samples: DEVICE_EXPLORE_SAMPLES,
         origin: plan.tip.clone(),
         build: "tip".into(),
     };
     add(outcomes, explore::run(env, &lane));
-    // The native screens post to the port the iOS Safari cells used, so they follow them.
     if plan.native {
-        let mut out = native::ios_checks(env, 1);
-        out.extend(native::android_checks(env, 1));
-        out.push(native::android_explore(env, Duration::from_secs(240)));
+        let mut out = native::ios_checks(env, NATIVE_RUNS);
+        out.extend(native::android_checks(env, NATIVE_RUNS));
+        out.push(native::android_explore(env, NATIVE_EXPLORE_LIMIT));
         add(outcomes, out);
     }
 }
@@ -426,15 +418,7 @@ fn release_windows(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec
     std::thread::scope(|scope| {
         scope.spawn(|| {
             let mut cells = Vec::new();
-            // Longest first, so the short windows fill in around them.
-            for (name, samples) in [
-                ("long", 1),
-                ("gateway", 4),
-                ("outage", 2),
-                ("budget", 2),
-                ("partition", 2),
-                ("nox-burst", 3),
-            ] {
+            for (name, samples) in RELEASE_WINDOWS_LONGEST_FIRST {
                 if let Ok(found) = preset(name, samples) {
                     cells.extend(found.into_iter().filter(|cell| has(live, &cell.provider)));
                 }
@@ -447,11 +431,11 @@ fn release_windows(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec
             }
             let lane = app_drop::Plan {
                 engines: vec![Engine::Chrome],
-                samples: 4,
+                samples: APP_DROP_SAMPLES,
                 origin: plan.tip.clone(),
-                warm: 30,
-                down: 150,
-                after: 90,
+                warm: APP_DROP_WARM_S,
+                down: APP_DROP_DOWN_S,
+                after: APP_DROP_AFTER_S,
                 mode: DropMode::Restart,
             };
             add(outcomes, app_drop::run(env, &lane));
@@ -464,9 +448,9 @@ fn release_windows(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec
                 engine: Engine::Chrome,
                 binary: None,
                 provider: "nox".into(),
-                samples: 4,
-                deadline: Duration::from_secs(240),
-                throttle: Some(80.0),
+                samples: FEED_SAMPLES,
+                deadline: FEED_DEADLINE,
+                throttle: Some(FEED_THROTTLE_RATE),
                 origin: plan.tip.clone(),
             };
             add(outcomes, vec![feed::run(env, &lane)]);
@@ -475,10 +459,12 @@ fn release_windows(env: &Env, plan: &Plan, live: &[String], outcomes: &Mutex<Vec
             if !plan.native || plan.skip_devices {
                 return;
             }
-            let thirty = native::android_drop(env, 30, plan.allow_shared);
-            add(outcomes, vec![thirty]);
-            let long = native::android_drop(env, 150, plan.allow_shared);
-            add(outcomes, vec![long]);
+            for down_s in ANDROID_DROPS_S {
+                add(
+                    outcomes,
+                    vec![native::android_drop(env, down_s, plan.allow_shared)],
+                );
+            }
         });
     });
 }
@@ -498,5 +484,5 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
     } else {
         per_change(env, plan, &live, &outcomes);
     }
-    outcomes.into_inner().unwrap()
+    taken(outcomes)
 }

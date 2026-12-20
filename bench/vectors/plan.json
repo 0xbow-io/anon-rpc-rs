@@ -1,0 +1,70 @@
+{
+  "samples_for": [
+    {
+      "name": "99% with no failure",
+      "target": 0.99,
+      "allowed": 0,
+      "samples": 299
+    },
+    {
+      "name": "95% with no failure",
+      "target": 0.95,
+      "allowed": 0,
+      "samples": 59
+    },
+    {
+      "name": "99% with one failure",
+      "target": 0.99,
+      "allowed": 1,
+      "samples": 473
+    },
+    {
+      "name": "95% with one failure",
+      "target": 0.95,
+      "allowed": 1,
+      "samples": 93
+    },
+    {
+      "name": "99% with two failures",
+      "target": 0.99,
+      "allowed": 2,
+      "samples": 628
+    },
+    {
+      "name": "95% with two failures",
+      "target": 0.95,
+      "allowed": 2,
+      "samples": 124
+    }
+  ],
+  "sign_test": [
+    {
+      "name": "eight wins and no loss",
+      "wins": 8,
+      "losses": 0,
+      "p_min": 0.007812499,
+      "p_max": 0.007812501
+    },
+    {
+      "name": "an even split is certain",
+      "wins": 4,
+      "losses": 4,
+      "p_min": 1.0,
+      "p_max": 1.0
+    },
+    {
+      "name": "no pair is certain",
+      "wins": 0,
+      "losses": 0,
+      "p_min": 1.0,
+      "p_max": 1.0
+    },
+    {
+      "name": "a large even split stays insignificant",
+      "wins": 551,
+      "losses": 549,
+      "p_min": 0.9,
+      "p_max": 1.0
+    }
+  ]
+}

@@ -1,0 +1,516 @@
+{
+  "verdict": [
+    {
+      "name": "a real report passes and notes rate limits",
+      "requested": "tor-js",
+      "report": {
+        "platform": "ios",
+        "device": "4DB6CDAE-2534-4EB8-8F18-A2ABBB2DBA67",
+        "setup": {
+          "platform": "ios",
+          "setup": true,
+          "provider": "tor-js",
+          "saved": true
+        },
+        "onDevice": true,
+        "torInForce": true,
+        "provider": "tor-js",
+        "groupRpc": {
+          "name": "group eth_chainId",
+          "ok": true,
+          "ms": 2307,
+          "status": 200,
+          "result": "0x1"
+        },
+        "groupHeaders": {
+          "name": "group echo headers",
+          "ok": true,
+          "ms": 987,
+          "status": 200,
+          "userAgentPresent": true,
+          "userAgent": "",
+          "headerNames": [
+            "host",
+            "user-agent",
+            "x-forwarded-proto",
+            "accept-encoding"
+          ]
+        },
+        "groupRelayer": {
+          "name": "group relayer details",
+          "ok": true,
+          "ms": 579,
+          "status": 429,
+          "message": "ThrottlerException: Too Many Requests"
+        },
+        "test": {
+          "name": "Test (probeTorGateway)",
+          "ok": true,
+          "ms": 1122,
+          "verdict": {
+            "ok": true
+          }
+        },
+        "draftRpc": {
+          "name": "draft eth_chainId",
+          "ok": true,
+          "ms": 1611,
+          "status": 200,
+          "result": "0x1"
+        },
+        "draftHeaders": {
+          "name": "draft echo headers",
+          "ok": true,
+          "ms": 1385,
+          "status": 200,
+          "userAgentPresent": true,
+          "userAgent": "",
+          "headerNames": [
+            "host",
+            "user-agent",
+            "x-forwarded-proto",
+            "accept-encoding"
+          ]
+        },
+        "draftRelayer": {
+          "name": "draft relayer details",
+          "ok": true,
+          "ms": 1223,
+          "status": 429,
+          "message": "ThrottlerException: Too Many Requests"
+        },
+        "totalMs": 9214
+      },
+      "verdict": "pass",
+      "reason_contains": [
+        "6/6 calls",
+        "2 answered 429"
+      ]
+    },
+    {
+      "name": "a failed Test fails and says why",
+      "requested": "tor-js",
+      "report": {
+        "platform": "ios",
+        "device": "4DB6CDAE-2534-4EB8-8F18-A2ABBB2DBA67",
+        "setup": {
+          "platform": "ios",
+          "setup": true,
+          "provider": "tor-js",
+          "saved": true
+        },
+        "onDevice": true,
+        "torInForce": true,
+        "provider": "tor-js",
+        "groupRpc": {
+          "name": "group eth_chainId",
+          "ok": true,
+          "ms": 2307,
+          "status": 200,
+          "result": "0x1"
+        },
+        "groupHeaders": {
+          "name": "group echo headers",
+          "ok": true,
+          "ms": 987,
+          "status": 200,
+          "userAgentPresent": true,
+          "userAgent": "",
+          "headerNames": [
+            "host",
+            "user-agent",
+            "x-forwarded-proto",
+            "accept-encoding"
+          ]
+        },
+        "groupRelayer": {
+          "name": "group relayer details",
+          "ok": true,
+          "ms": 579,
+          "status": 429,
+          "message": "ThrottlerException: Too Many Requests"
+        },
+        "test": {
+          "name": "Test (probeTorGateway)",
+          "ok": true,
+          "ms": 1700,
+          "verdict": {
+            "ok": false,
+            "error": "exit refused"
+          }
+        },
+        "draftRpc": {
+          "name": "draft eth_chainId",
+          "ok": true,
+          "ms": 1611,
+          "status": 200,
+          "result": "0x1"
+        },
+        "draftHeaders": {
+          "name": "draft echo headers",
+          "ok": true,
+          "ms": 1385,
+          "status": 200,
+          "userAgentPresent": true,
+          "userAgent": "",
+          "headerNames": [
+            "host",
+            "user-agent",
+            "x-forwarded-proto",
+            "accept-encoding"
+          ]
+        },
+        "draftRelayer": {
+          "name": "draft relayer details",
+          "ok": true,
+          "ms": 1223,
+          "status": 429,
+          "message": "ThrottlerException: Too Many Requests"
+        },
+        "totalMs": 9214
+      },
+      "verdict": "fail",
+      "reason_contains": [
+        "exit refused"
+      ]
+    },
+    {
+      "name": "a report for another provider is the bench's fault",
+      "requested": "nox",
+      "report": {
+        "platform": "ios",
+        "device": "4DB6CDAE-2534-4EB8-8F18-A2ABBB2DBA67",
+        "setup": {
+          "platform": "ios",
+          "setup": true,
+          "provider": "tor-js",
+          "saved": true
+        },
+        "onDevice": true,
+        "torInForce": true,
+        "provider": "tor-js",
+        "groupRpc": {
+          "name": "group eth_chainId",
+          "ok": true,
+          "ms": 2307,
+          "status": 200,
+          "result": "0x1"
+        },
+        "groupHeaders": {
+          "name": "group echo headers",
+          "ok": true,
+          "ms": 987,
+          "status": 200,
+          "userAgentPresent": true,
+          "userAgent": "",
+          "headerNames": [
+            "host",
+            "user-agent",
+            "x-forwarded-proto",
+            "accept-encoding"
+          ]
+        },
+        "groupRelayer": {
+          "name": "group relayer details",
+          "ok": true,
+          "ms": 579,
+          "status": 429,
+          "message": "ThrottlerException: Too Many Requests"
+        },
+        "test": {
+          "name": "Test (probeTorGateway)",
+          "ok": true,
+          "ms": 1122,
+          "verdict": {
+            "ok": true
+          }
+        },
+        "draftRpc": {
+          "name": "draft eth_chainId",
+          "ok": true,
+          "ms": 1611,
+          "status": 200,
+          "result": "0x1"
+        },
+        "draftHeaders": {
+          "name": "draft echo headers",
+          "ok": true,
+          "ms": 1385,
+          "status": 200,
+          "userAgentPresent": true,
+          "userAgent": "",
+          "headerNames": [
+            "host",
+            "user-agent",
+            "x-forwarded-proto",
+            "accept-encoding"
+          ]
+        },
+        "draftRelayer": {
+          "name": "draft relayer details",
+          "ok": true,
+          "ms": 1223,
+          "status": 429,
+          "message": "ThrottlerException: Too Many Requests"
+        },
+        "totalMs": 9214
+      },
+      "verdict": "bench-broken",
+      "reason_contains": []
+    },
+    {
+      "name": "a report missing a step is not a pass",
+      "requested": "tor-js",
+      "report": {
+        "platform": "ios",
+        "device": "4DB6CDAE-2534-4EB8-8F18-A2ABBB2DBA67",
+        "setup": {
+          "platform": "ios",
+          "setup": true,
+          "provider": "tor-js",
+          "saved": true
+        },
+        "onDevice": true,
+        "torInForce": true,
+        "provider": "tor-js",
+        "groupRpc": {
+          "name": "group eth_chainId",
+          "ok": true,
+          "ms": 2307,
+          "status": 200,
+          "result": "0x1"
+        },
+        "groupHeaders": {
+          "name": "group echo headers",
+          "ok": true,
+          "ms": 987,
+          "status": 200,
+          "userAgentPresent": true,
+          "userAgent": "",
+          "headerNames": [
+            "host",
+            "user-agent",
+            "x-forwarded-proto",
+            "accept-encoding"
+          ]
+        },
+        "groupRelayer": {
+          "name": "group relayer details",
+          "ok": true,
+          "ms": 579,
+          "status": 429,
+          "message": "ThrottlerException: Too Many Requests"
+        },
+        "test": {
+          "name": "Test (probeTorGateway)",
+          "ok": true,
+          "ms": 1122,
+          "verdict": {
+            "ok": true
+          }
+        },
+        "draftHeaders": {
+          "name": "draft echo headers",
+          "ok": true,
+          "ms": 1385,
+          "status": 200,
+          "userAgentPresent": true,
+          "userAgent": "",
+          "headerNames": [
+            "host",
+            "user-agent",
+            "x-forwarded-proto",
+            "accept-encoding"
+          ]
+        },
+        "draftRelayer": {
+          "name": "draft relayer details",
+          "ok": true,
+          "ms": 1223,
+          "status": 429,
+          "message": "ThrottlerException: Too Many Requests"
+        },
+        "totalMs": 9214
+      },
+      "verdict": "bench-broken",
+      "reason_contains": []
+    },
+    {
+      "name": "nym may lose two calls",
+      "requested": "nym",
+      "report": {
+        "platform": "ios",
+        "device": "4DB6CDAE-2534-4EB8-8F18-A2ABBB2DBA67",
+        "setup": {
+          "platform": "ios",
+          "setup": true,
+          "provider": "tor-js",
+          "saved": true
+        },
+        "onDevice": true,
+        "torInForce": true,
+        "provider": "nym",
+        "groupRpc": {
+          "name": "group eth_chainId",
+          "ok": false,
+          "ms": 2307,
+          "status": 200,
+          "result": "0x1"
+        },
+        "groupHeaders": {
+          "name": "group echo headers",
+          "ok": false,
+          "ms": 987,
+          "status": 200,
+          "userAgentPresent": true,
+          "userAgent": "",
+          "headerNames": [
+            "host",
+            "user-agent",
+            "x-forwarded-proto",
+            "accept-encoding"
+          ]
+        },
+        "groupRelayer": {
+          "name": "group relayer details",
+          "ok": true,
+          "ms": 579,
+          "status": 429,
+          "message": "ThrottlerException: Too Many Requests"
+        },
+        "test": {
+          "name": "Test (probeTorGateway)",
+          "ok": true,
+          "ms": 1122,
+          "verdict": {
+            "ok": true
+          }
+        },
+        "draftRpc": {
+          "name": "draft eth_chainId",
+          "ok": true,
+          "ms": 1611,
+          "status": 200,
+          "result": "0x1"
+        },
+        "draftHeaders": {
+          "name": "draft echo headers",
+          "ok": true,
+          "ms": 1385,
+          "status": 200,
+          "userAgentPresent": true,
+          "userAgent": "",
+          "headerNames": [
+            "host",
+            "user-agent",
+            "x-forwarded-proto",
+            "accept-encoding"
+          ]
+        },
+        "draftRelayer": {
+          "name": "draft relayer details",
+          "ok": true,
+          "ms": 1223,
+          "status": 429,
+          "message": "ThrottlerException: Too Many Requests"
+        },
+        "totalMs": 9214
+      },
+      "verdict": "pass",
+      "reason_contains": []
+    },
+    {
+      "name": "nox may lose none",
+      "requested": "nox",
+      "report": {
+        "platform": "ios",
+        "device": "4DB6CDAE-2534-4EB8-8F18-A2ABBB2DBA67",
+        "setup": {
+          "platform": "ios",
+          "setup": true,
+          "provider": "tor-js",
+          "saved": true
+        },
+        "onDevice": true,
+        "torInForce": true,
+        "provider": "nox",
+        "groupRpc": {
+          "name": "group eth_chainId",
+          "ok": false,
+          "ms": 2307,
+          "status": 200,
+          "result": "0x1"
+        },
+        "groupHeaders": {
+          "name": "group echo headers",
+          "ok": false,
+          "ms": 987,
+          "status": 200,
+          "userAgentPresent": true,
+          "userAgent": "",
+          "headerNames": [
+            "host",
+            "user-agent",
+            "x-forwarded-proto",
+            "accept-encoding"
+          ]
+        },
+        "groupRelayer": {
+          "name": "group relayer details",
+          "ok": true,
+          "ms": 579,
+          "status": 429,
+          "message": "ThrottlerException: Too Many Requests"
+        },
+        "test": {
+          "name": "Test (probeTorGateway)",
+          "ok": true,
+          "ms": 1122,
+          "verdict": {
+            "ok": true
+          }
+        },
+        "draftRpc": {
+          "name": "draft eth_chainId",
+          "ok": true,
+          "ms": 1611,
+          "status": 200,
+          "result": "0x1"
+        },
+        "draftHeaders": {
+          "name": "draft echo headers",
+          "ok": true,
+          "ms": 1385,
+          "status": 200,
+          "userAgentPresent": true,
+          "userAgent": "",
+          "headerNames": [
+            "host",
+            "user-agent",
+            "x-forwarded-proto",
+            "accept-encoding"
+          ]
+        },
+        "draftRelayer": {
+          "name": "draft relayer details",
+          "ok": true,
+          "ms": 1223,
+          "status": 429,
+          "message": "ThrottlerException: Too Many Requests"
+        },
+        "totalMs": 9214
+      },
+      "verdict": "fail",
+      "reason_contains": []
+    },
+    {
+      "name": "the screen's own error fails",
+      "requested": "nox",
+      "report": {
+        "error": "Tor not in force"
+      },
+      "verdict": "fail",
+      "reason_contains": []
+    }
+  ]
+}

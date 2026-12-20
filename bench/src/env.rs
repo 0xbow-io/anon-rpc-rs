@@ -1,6 +1,3 @@
-//! What every lane shares: the config, the results directory, the busy-core
-//! sampler, and a queue that runs samples at once.
-
 use crate::busy::Busy;
 use crate::config::Frontend;
 use serde_json::Value;
@@ -8,19 +5,19 @@ use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub struct Env {
-    pub config: Frontend,
-    pub out: PathBuf,
-    pub busy: Busy,
-    pub slots: Slots,
+pub(crate) struct Env {
+    pub(crate) config: Frontend,
+    pub(crate) out: PathBuf,
+    pub(crate) busy: Busy,
+    pub(crate) slots: Slots,
     files: Mutex<HashMap<String, File>>,
 }
 
 impl Env {
-    pub fn new(config: Frontend, out: PathBuf, limit: usize) -> Result<Self, String> {
+    pub(crate) fn new(config: Frontend, out: PathBuf, limit: usize) -> Result<Self, String> {
         std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
         Ok(Self {
             config,
@@ -31,42 +28,41 @@ impl Env {
         })
     }
 
-    /// Appends one line to `<name>.jsonl` in the results directory, at once, so
-    /// a killed run keeps its samples.
-    pub fn record(&self, name: &str, line: &Value) {
-        let mut files = self.files.lock().unwrap();
+    pub(crate) fn record(&self, name: &str, line: &Value) {
+        let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
         let file = files.entry(name.to_owned()).or_insert_with(|| {
             std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(self.out.join(format!("{name}.jsonl")))
-                .unwrap_or_else(|e| results_failed(&e))
+                .unwrap_or_else(|e| exit_without_unwinding(&e))
         });
-        writeln!(file, "{line}").unwrap_or_else(|e| results_failed(&e));
+        writeln!(file, "{line}").unwrap_or_else(|e| exit_without_unwinding(&e));
     }
 }
 
-/// Exits rather than unwinds, since a panic here would leave its slot held and hang
-/// the run.
-fn results_failed(error: &std::io::Error) -> ! {
+fn exit_without_unwinding(error: &std::io::Error) -> ! {
     eprintln!("can't write results: {error}");
     std::process::exit(2);
 }
 
-pub fn unix_now() -> u64 {
+pub(crate) fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }
 
-/// Runs `tasks` with at most `limit` going at a time.
-pub fn at_once<'a>(limit: usize, tasks: Vec<Box<dyn FnOnce() + Send + 'a>>) {
+pub(crate) fn at_once<'a>(limit: usize, tasks: Vec<Box<dyn FnOnce() + Send + 'a>>) {
     let queue = Mutex::new(tasks.into_iter().collect::<VecDeque<_>>());
     std::thread::scope(|scope| {
         for _ in 0..limit.max(1) {
             scope.spawn(|| {
+                // Bound: the queue is filled before the threads start, and each pass takes one task.
                 loop {
-                    let task = queue.lock().unwrap().pop_front();
+                    let task = queue
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .pop_front();
                     match task {
                         Some(task) => task(),
                         None => return,
@@ -77,16 +73,12 @@ pub fn at_once<'a>(limit: usize, tasks: Vec<Box<dyn FnOnce() + Send + 'a>>) {
     });
 }
 
-/// A sample and what it competes for, such as a provider's network.
-pub struct Keyed<'a> {
-    pub key: String,
-    pub run: Box<dyn FnOnce() + Send + 'a>,
+pub(crate) struct Keyed<'a> {
+    pub(crate) key: String,
+    pub(crate) run: Box<dyn FnOnce() + Send + 'a>,
 }
 
-/// The samples running across every lane of a run: at most `limit` in all and at
-/// most a cap per key, granted in the order they were queued for each key. A key at
-/// its cap holds up only its own samples.
-pub struct Slots {
+pub(crate) struct Slots {
     limit: usize,
     state: Mutex<SlotState>,
     freed: Condvar,
@@ -101,7 +93,7 @@ struct SlotState {
 }
 
 impl Slots {
-    pub fn new(limit: usize) -> Self {
+    pub(crate) fn new(limit: usize) -> Self {
         Self {
             limit: limit.max(1),
             state: Mutex::new(SlotState::default()),
@@ -110,7 +102,7 @@ impl Slots {
     }
 
     fn enqueue(&self, key: &str) -> u64 {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.next_ticket += 1;
         let ticket = state.next_ticket;
         state.waiting.push((ticket, key.to_owned()));
@@ -118,7 +110,8 @@ impl Slots {
     }
 
     fn take(&self, ticket: u64, key: &str, cap: usize) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        // Bound: each running sample frees its slot when it ends, waking this until the ticket gets one.
         loop {
             let first = state
                 .waiting
@@ -133,19 +126,27 @@ impl Slots {
                 self.freed.notify_all();
                 return;
             }
-            state = self.freed.wait(state).unwrap();
+            state = self
+                .freed
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 
     fn release(&self, key: &str) {
-        let mut state = self.state.lock().unwrap();
-        *state.running.get_mut(key).unwrap() -= 1;
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let running = state.running.get(key).copied().unwrap_or(0);
+        assert!(
+            running > 0,
+            "a slot for {key} was released without being taken"
+        );
+        assert!(state.total > 0, "a slot was released with none taken");
+        state.running.insert(key.to_owned(), running - 1);
         state.total -= 1;
         self.freed.notify_all();
     }
 
-    /// Runs `tasks`, each when its key has a slot, and returns when all are done.
-    pub fn run<'a>(&self, cap: &(dyn Fn(&str) -> usize + Sync), tasks: Vec<Keyed<'a>>) {
+    pub(crate) fn run<'a>(&self, cap: &(dyn Fn(&str) -> usize + Sync), tasks: Vec<Keyed<'a>>) {
         std::thread::scope(|scope| {
             for task in tasks {
                 let ticket = self.enqueue(&task.key);

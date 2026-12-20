@@ -1,0 +1,39 @@
+{
+  "verdict": [
+    {
+      "name": "an answering client passes",
+      "samples": [
+        [
+          9,
+          9,
+          20.0
+        ]
+      ],
+      "broken": 0,
+      "verdict": "pass"
+    },
+    {
+      "name": "a silent client fails",
+      "samples": [
+        [
+          9,
+          9,
+          20.0
+        ],
+        [
+          0,
+          9,
+          null
+        ]
+      ],
+      "broken": 0,
+      "verdict": "fail"
+    },
+    {
+      "name": "no samples is broken",
+      "samples": [],
+      "broken": 1,
+      "verdict": "bench-broken"
+    }
+  ]
+}

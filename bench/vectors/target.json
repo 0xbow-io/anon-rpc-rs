@@ -1,0 +1,111 @@
+{
+  "verdict": [
+    {
+      "name": "a finished plan with no failure passes",
+      "tally": {
+        "filled": 299,
+        "failed": 0,
+        "rate_limited": 0,
+        "broken": 0
+      },
+      "planned": 299,
+      "allowed": 0,
+      "verdict": "pass"
+    },
+    {
+      "name": "a finished plan within its allowance passes",
+      "tally": {
+        "filled": 472,
+        "failed": 1,
+        "rate_limited": 0,
+        "broken": 0
+      },
+      "planned": 473,
+      "allowed": 1,
+      "verdict": "pass"
+    },
+    {
+      "name": "an unfinished plan is broken",
+      "tally": {
+        "filled": 100,
+        "failed": 0,
+        "rate_limited": 0,
+        "broken": 0
+      },
+      "planned": 299,
+      "allowed": 0,
+      "verdict": "bench-broken"
+    },
+    {
+      "name": "failures past the allowance fail",
+      "tally": {
+        "filled": 10,
+        "failed": 2,
+        "rate_limited": 0,
+        "broken": 0
+      },
+      "planned": 473,
+      "allowed": 1,
+      "verdict": "fail"
+    },
+    {
+      "name": "a rate limit voids rather than fails the app",
+      "tally": {
+        "filled": 290,
+        "failed": 0,
+        "rate_limited": 9,
+        "broken": 0
+      },
+      "planned": 299,
+      "allowed": 0,
+      "verdict": "bench-broken"
+    },
+    {
+      "name": "loads that could not run void the run",
+      "tally": {
+        "filled": 299,
+        "failed": 0,
+        "rate_limited": 0,
+        "broken": 20
+      },
+      "planned": 299,
+      "allowed": 0,
+      "verdict": "bench-broken"
+    }
+  ],
+  "fixed_count": [
+    {
+      "name": "every load ran",
+      "tally": {
+        "filled": 8,
+        "failed": 2,
+        "rate_limited": 0,
+        "broken": 0
+      },
+      "planned": 10,
+      "verdict": "pass"
+    },
+    {
+      "name": "no load ran",
+      "tally": {
+        "filled": 0,
+        "failed": 0,
+        "rate_limited": 0,
+        "broken": 10
+      },
+      "planned": 10,
+      "verdict": "bench-broken"
+    },
+    {
+      "name": "nothing planned",
+      "tally": {
+        "filled": 0,
+        "failed": 0,
+        "rate_limited": 0,
+        "broken": 0
+      },
+      "planned": 0,
+      "verdict": "bench-broken"
+    }
+  ]
+}
