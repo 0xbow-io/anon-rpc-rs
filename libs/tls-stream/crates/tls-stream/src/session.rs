@@ -105,7 +105,7 @@ pub(crate) async fn run<S: ByteStream>(
         verifier: Arc::clone(&config.roots),
         time,
     };
-    match Client::new(&provider, client_config, name.server_name(), None) {
+    match Client::with_tls12(&provider, client_config, name.server_name(), None) {
         Ok(client) => {
             let mut session = Session::new(client, stream, mailbox, config);
             poll_fn(|cx| session.poll(cx)).await;
