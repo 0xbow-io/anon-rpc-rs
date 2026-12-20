@@ -81,11 +81,11 @@ impl<'a> Bytes<'a> {
         Ok(byte)
     }
 
+    #[expect(clippy::indexing_slicing, reason = "`n` is at most 8")]
     fn integer(&mut self, n: usize) -> Result<u64> {
+        assert!(n <= 8);
         let mut bytes = [0; 8];
-        for (to, from) in bytes.iter_mut().zip(self.take(n)?) {
-            *to = *from;
-        }
+        bytes[..n].copy_from_slice(self.take(n)?);
         Ok(u64::from_le_bytes(bytes))
     }
 
@@ -114,23 +114,38 @@ impl Header {
             return Err(Error::Invalid("a reserved bit of the frame header is set"));
         }
         let single = descriptor & 0x20 != 0;
-        let window = if single {
-            None
-        } else {
-            let byte = bytes.byte()?;
-            let base = 1u64 << (10 + (byte >> 3));
-            Some(base + base / 8 * u64::from(byte & 7))
-        };
-        let dictionary = match descriptor & 3 {
-            0 => 0,
-            1 => bytes.integer(1)?,
-            2 => bytes.integer(2)?,
-            _ => bytes.integer(4)?,
-        };
-        if dictionary != 0 {
+        let window = Header::window(bytes, single)?;
+        if Header::dictionary(bytes, descriptor)? != 0 {
             return Err(Error::Invalid("the zstd frame needs a dictionary"));
         }
-        let content = match descriptor >> 6 {
+        let content = Header::content(bytes, descriptor, single)?;
+        Ok(Header {
+            window: window.or(content).unwrap_or(0),
+            content,
+            checksum: descriptor & 4 != 0,
+        })
+    }
+
+    fn window(bytes: &mut Bytes<'_>, single: bool) -> Result<Option<u64>> {
+        if single {
+            return Ok(None);
+        }
+        let byte = bytes.byte()?;
+        let base = 1u64 << (10 + (byte >> 3));
+        Ok(Some(base + base / 8 * u64::from(byte & 7)))
+    }
+
+    fn dictionary(bytes: &mut Bytes<'_>, descriptor: u8) -> Result<u64> {
+        match descriptor & 3 {
+            0 => Ok(0),
+            1 => bytes.integer(1),
+            2 => bytes.integer(2),
+            _ => bytes.integer(4),
+        }
+    }
+
+    fn content(bytes: &mut Bytes<'_>, descriptor: u8, single: bool) -> Result<Option<u64>> {
+        Ok(match descriptor >> 6 {
             0 if !single => None,
             0 => Some(bytes.integer(1)?),
             1 => Some(bytes.integer(2)? + 256),
@@ -144,11 +159,6 @@ impl Header {
                 }
                 Some(content)
             }
-        };
-        Ok(Header {
-            window: window.or(content).unwrap_or(0),
-            content,
-            checksum: descriptor & 4 != 0,
         })
     }
 
@@ -1651,7 +1661,6 @@ fn spread<T: Copy + From<u8>, const SLOTS: usize>(
 
 #[expect(
     clippy::indexing_slicing,
-    clippy::expect_used,
     reason = "places are masked to the slots, and the assertions in `spread` bound the rest"
 )]
 #[inline]
@@ -1667,7 +1676,7 @@ fn lay_out<T: Copy + From<u8>, const SLOTS: usize>(
     #[cfg(feature = "fuzz")]
     let mut masked = false;
     for (at, &count) in counts.iter().enumerate() {
-        let symbol = u8::try_from(at).expect("256 symbols");
+        let symbol = u8::try_from(at).unwrap_or(u8::MAX);
         next[at] = count.unsigned_abs();
         if count < 0 {
             high = high.wrapping_sub(1);
@@ -1679,15 +1688,16 @@ fn lay_out<T: Copy + From<u8>, const SLOTS: usize>(
             continue;
         }
         let count = usize::from(count.unsigned_abs());
-        for done in (0..count).step_by(8) {
+        let mut done = 0;
+        // Bound: `done` grows by 8 each round until it reaches `count`, which is below 2^15.
+        while done < count {
             #[cfg(feature = "fuzz")]
             {
                 masked |= total + done >= SLOTS;
             }
             let at = (total + done) % SLOTS;
-            *order[at..]
-                .first_chunk_mut::<8>()
-                .expect("8 past the slots") = [symbol; 8];
+            order[at..at + 8].copy_from_slice(&[symbol; 8]);
+            done += 8;
         }
         total += count;
     }
