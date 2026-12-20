@@ -6,7 +6,7 @@ use anon_rpc_tor_sim::relay::Event;
 use anon_rpc_tor_sim::verdict::{Expect, expect, verdict};
 
 const SEEDS: &[u64] = &[
-    0, 1, 3, 4, 6, 7, 9, 10, 11, 13, 18, 19, 29, 39, 42, 78, 89, 98,
+    0, 1, 2, 3, 4, 6, 9, 10, 11, 13, 18, 19, 29, 39, 42, 78, 89, 98,
 ];
 
 fn env(name: &str, default: u64) -> u64 {

@@ -19,7 +19,9 @@ pub fn expect(fault: Fault) -> Expect {
         Fault::CorruptState => Expect::BootFails(Kind::PersistentStateCorrupted),
         Fault::PermissionDenied => Expect::BootFails(Kind::FsPermissions),
         Fault::CacheReadFailed => Expect::BootFails(Kind::CacheAccessFailed),
-        Fault::AllCachesLying => Expect::BootFails(Kind::TorDirectoryError),
+        Fault::AllCachesLying | Fault::LyingMicrodescs { .. } => {
+            Expect::BootFails(Kind::TorDirectoryError)
+        }
         Fault::SilentRelay { .. } => Expect::OpensOrTimesOut,
         _ => Expect::Bootstraps,
     }
@@ -42,6 +44,9 @@ fn exercised(outcome: &Outcome) -> bool {
         | Fault::TruncatingCache { relay }
         | Fault::ResetCache { relay } => asked(relay),
         Fault::GuardsDown => observed.connects.iter().any(|relay| *relay < 2),
+        Fault::LyingMicrodescs { .. } => observed.events.iter().any(
+            |event| matches!(event, Event::DirRequest { path, .. } if path.starts_with("/tor/micro/")),
+        ),
         _ => true,
     }
 }

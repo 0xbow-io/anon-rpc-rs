@@ -71,6 +71,10 @@ pub const CANARIES: &[Canary] = &[
         name: "client-fetch-never-expires",
         sentence: "A directory request that never answers is waited on forever.",
     },
+    Canary {
+        name: "client-skip-md-digest",
+        sentence: "A microdescriptor is taken for a relay whatever its digest.",
+    },
 ];
 
 static ARMED: AtomicUsize = AtomicUsize::new(0);

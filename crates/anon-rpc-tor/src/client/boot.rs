@@ -813,15 +813,29 @@ fn parse_mds(
     wanted: Option<&[[u8; MD_DIGEST_LEN]]>,
 ) -> BTreeMap<[u8; MD_DIGEST_LEN], NetMd> {
     let mut found = BTreeMap::new();
+    let mut strays = Vec::new();
     for document in dir::microdescs(text).take(super::netdir::MICRODESCS_MAX) {
         let Ok(md) = document.parsed else {
             continue;
         };
         let digest = dir::microdesc_digest(document.text);
         if wanted.is_some_and(|wanted| !wanted.contains(&digest)) {
+            if sim_canary!("client-skip-md-digest") {
+                strays.push(md_of(&md));
+            }
             continue;
         }
         found.insert(digest, md_of(&md));
+    }
+    if let Some(wanted) = wanted
+        && !strays.is_empty()
+    {
+        let unanswered: Vec<[u8; MD_DIGEST_LEN]> = wanted
+            .iter()
+            .filter(|digest| !found.contains_key(*digest))
+            .copied()
+            .collect();
+        found.extend(unanswered.into_iter().zip(strays));
     }
     found
 }
