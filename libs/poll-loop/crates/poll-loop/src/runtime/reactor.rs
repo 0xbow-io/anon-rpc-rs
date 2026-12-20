@@ -56,6 +56,7 @@ impl Reactor {
                     self.busy_turns = 0;
                 }
             } else {
+                self.shared.timers.drop_released(&mut self.timers);
                 let timeout_ms = self.timeout_ms();
                 self.waiter.wait(&self.shared.signal, timeout_ms);
                 self.busy_turns = 0;

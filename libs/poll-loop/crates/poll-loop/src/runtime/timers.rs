@@ -150,6 +150,20 @@ impl Timers {
         });
     }
 
+    pub(crate) fn drop_released(&self, heap: &mut BinaryHeap<Reverse<(u64, TimerKey)>>) {
+        self.0.with(|slab| {
+            // Bound: pops each entry at most once, and TIMERS_MAX bounds the heap.
+            for _ in 0..heap.len() {
+                match heap.peek() {
+                    Some(Reverse((_, key))) if !live(&slab.slots, *key) => {
+                        heap.pop();
+                    }
+                    _ => return,
+                }
+            }
+        });
+    }
+
     pub(crate) fn wake_all(&self, wakers: &mut Vec<Waker>) {
         self.0.with(|slab| {
             for slot in &mut slab.slots {
