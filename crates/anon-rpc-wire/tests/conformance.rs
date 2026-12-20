@@ -7,86 +7,62 @@ use anon_rpc_wire::{
     ResponseHead, RpcCall, SpecifierInit, TorInit, WireError, WorkerSettings, WorkerStart, log_arg,
     log_arg_json, value, value_json,
 };
-use serde::{
-    Deserialize,
-    de::{self, Deserializer, Visitor},
-    forward_to_deserialize_any,
-};
-use serde_json::Value;
+use json::{Decode, Encode, Value};
 
-struct Introspect(Option<&'static [&'static str]>);
-
-impl<'de> Deserializer<'de> for &mut Introspect {
-    type Error = de::value::Error;
-
-    fn deserialize_any<V: Visitor<'de>>(self, _: V) -> Result<V::Value, Self::Error> {
-        Err(de::Error::custom("not a struct or an enum"))
-    }
-
-    fn deserialize_struct<V: Visitor<'de>>(
-        self,
-        _: &'static str,
-        fields: &'static [&'static str],
-        _: V,
-    ) -> Result<V::Value, Self::Error> {
-        self.0 = Some(fields);
-        Err(de::Error::custom("introspected"))
-    }
-
-    fn deserialize_enum<V: Visitor<'de>>(
-        self,
-        _: &'static str,
-        variants: &'static [&'static str],
-        _: V,
-    ) -> Result<V::Value, Self::Error> {
-        self.0 = Some(variants);
-        Err(de::Error::custom("introspected"))
-    }
-
-    forward_to_deserialize_any! {
-        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes
-        byte_buf option unit unit_struct newtype_struct seq tuple tuple_struct map
-        identifier ignored_any
-    }
+fn fields<T: Decode>() -> Vec<&'static str> {
+    T::FIELDS.expect("a wire struct names its fields").to_vec()
 }
 
-fn names<T: for<'de> Deserialize<'de>>() -> Vec<&'static str> {
-    let mut introspect = Introspect(None);
-    let _ = T::deserialize(&mut introspect);
-    introspect.0.expect("a derived struct or enum").to_vec()
+fn variants<T: Decode + Encode>(names: &[&'static str]) -> Vec<&'static str> {
+    names
+        .iter()
+        .copied()
+        .filter(|name| {
+            let text = json::encode_string(name);
+            json::from_str::<T>(&text).is_ok_and(|decoded| json::encode_string(&decoded) == text)
+        })
+        .collect()
 }
 
-fn serde_names(name: &str) -> Option<Vec<&'static str>> {
+fn responses(names: &[&'static str]) -> Vec<&'static str> {
+    names
+        .iter()
+        .copied()
+        .filter(|name| {
+            let text = format!("{{{}:\"x\"}}", json::encode_string(name));
+            json::from_str::<ProviderResponse>(&text).is_ok()
+        })
+        .collect()
+}
+
+fn declared_names(name: &str, catalog: &[&'static str]) -> Option<Vec<&'static str>> {
     Some(match name {
-        "Redirect" => names::<Redirect>(),
-        "LogLevel" => names::<LogLevel>(),
-        "LogEntry" => names::<LogEntry>(),
-        "TorInit" => names::<TorInit>(),
-        "WorkerSettings" => names::<WorkerSettings>(),
-        "SpecifierInit" => names::<SpecifierInit>(),
-        "WorkerStart" => names::<WorkerStart>(),
-        "ReplacingInit" => names::<ReplacingInit>(),
-        "PoolInit" => names::<PoolInit>(),
-        "PoolGroup" => names::<PoolGroup>(),
-        "RequestHead" => names::<RequestHead>(),
-        "ResponseHead" => names::<ResponseHead>(),
-        "BufferedRequest" => names::<BufferedRequest>(),
-        "BufferedResponse" => names::<BufferedResponse>(),
-        "ProviderRequest" => names::<ProviderRequest>(),
-        "ProviderResponse" => names::<ProviderResponse>(),
-        "HttpProviderInit" => names::<HttpProviderInit>(),
-        "RpcCall" => names::<RpcCall>(),
-        "Failure" => names::<Failure>(),
+        "Redirect" => variants::<Redirect>(catalog),
+        "LogLevel" => variants::<LogLevel>(catalog),
+        "ProviderResponse" => responses(catalog),
+        "LogEntry" => fields::<LogEntry>(),
+        "TorInit" => fields::<TorInit>(),
+        "WorkerSettings" => fields::<WorkerSettings>(),
+        "SpecifierInit" => fields::<SpecifierInit>(),
+        "WorkerStart" => fields::<WorkerStart>(),
+        "ReplacingInit" => fields::<ReplacingInit>(),
+        "PoolInit" => fields::<PoolInit>(),
+        "PoolGroup" => fields::<PoolGroup>(),
+        "RequestHead" => fields::<RequestHead>(),
+        "ResponseHead" => fields::<ResponseHead>(),
+        "BufferedRequest" => fields::<BufferedRequest>(),
+        "BufferedResponse" => fields::<BufferedResponse>(),
+        "ProviderRequest" => fields::<ProviderRequest>(),
+        "HttpProviderInit" => fields::<HttpProviderInit>(),
+        "RpcCall" => fields::<RpcCall>(),
+        "Failure" => fields::<Failure>(),
         _ => return None,
     })
 }
 
-fn serde_round_trip<T>(json: &Value) -> Result<Value, WireError>
-where
-    T: for<'de> Deserialize<'de> + serde::Serialize,
-{
-    let parsed: T = anon_rpc_wire::parse(json.to_string().as_bytes(), "case")?;
-    Ok(serde_json::to_value(&parsed).unwrap())
+fn codec_round_trip<T: Decode + Encode>(json: &Value) -> Result<Value, WireError> {
+    let parsed: T = anon_rpc_wire::parse(json::encode_string(json).as_bytes(), "case")?;
+    Ok(json::encode_value(&parsed))
 }
 
 fn round_trip(name: &str, json: &Value) -> Result<Value, WireError> {
@@ -94,57 +70,63 @@ fn round_trip(name: &str, json: &Value) -> Result<Value, WireError> {
         "AnonRpcValue" => Ok(value_json(&value(json)?)),
         "LogArg" => Ok(log_arg_json(&log_arg(json)?)),
         "LogEntry" => {
-            let entry: LogEntry = anon_rpc_wire::parse(json.to_string().as_bytes(), "case")?;
+            let entry: LogEntry =
+                anon_rpc_wire::parse(json::encode_string(json).as_bytes(), "case")?;
             for arg in &entry.args {
                 log_arg(arg)?;
             }
-            Ok(serde_json::to_value(&entry).unwrap())
+            Ok(json::encode_value(&entry))
         }
         "WorkerSettings" => {
             let settings: WorkerSettings =
-                anon_rpc_wire::parse(json.to_string().as_bytes(), "case")?;
+                anon_rpc_wire::parse(json::encode_string(json).as_bytes(), "case")?;
             settings.config.as_ref().map(value).transpose()?;
-            Ok(serde_json::to_value(&settings).unwrap())
+            Ok(json::encode_value(&settings))
         }
         "SpecifierInit" => {
-            let init: SpecifierInit = anon_rpc_wire::parse(json.to_string().as_bytes(), "case")?;
+            let init: SpecifierInit =
+                anon_rpc_wire::parse(json::encode_string(json).as_bytes(), "case")?;
             init.config.as_ref().map(value).transpose()?;
-            Ok(serde_json::to_value(&init).unwrap())
+            Ok(json::encode_value(&init))
         }
         "WorkerStart" => {
-            let start: WorkerStart = anon_rpc_wire::parse(json.to_string().as_bytes(), "case")?;
+            let start: WorkerStart =
+                anon_rpc_wire::parse(json::encode_string(json).as_bytes(), "case")?;
             check_start(&start)?;
-            Ok(serde_json::to_value(&start).unwrap())
+            Ok(json::encode_value(&start))
         }
         "ReplacingInit" => {
-            let init: ReplacingInit = anon_rpc_wire::parse(json.to_string().as_bytes(), "case")?;
+            let init: ReplacingInit =
+                anon_rpc_wire::parse(json::encode_string(json).as_bytes(), "case")?;
             check_start(&init.start)?;
-            Ok(serde_json::to_value(&init).unwrap())
+            Ok(json::encode_value(&init))
         }
         "PoolInit" => {
-            let init: PoolInit = anon_rpc_wire::parse(json.to_string().as_bytes(), "case")?;
+            let init: PoolInit =
+                anon_rpc_wire::parse(json::encode_string(json).as_bytes(), "case")?;
             check_start(&init.start)?;
-            Ok(serde_json::to_value(&init).unwrap())
+            Ok(json::encode_value(&init))
         }
-        "PoolGroup" => serde_round_trip::<PoolGroup>(json),
-        "Redirect" => serde_round_trip::<Redirect>(json),
-        "LogLevel" => serde_round_trip::<LogLevel>(json),
-        "TorInit" => serde_round_trip::<TorInit>(json),
+        "PoolGroup" => codec_round_trip::<PoolGroup>(json),
+        "Redirect" => codec_round_trip::<Redirect>(json),
+        "LogLevel" => codec_round_trip::<LogLevel>(json),
+        "TorInit" => codec_round_trip::<TorInit>(json),
         "RequestHead" => {
-            let head: RequestHead = anon_rpc_wire::parse(json.to_string().as_bytes(), "case")?;
+            let head: RequestHead =
+                anon_rpc_wire::parse(json::encode_string(json).as_bytes(), "case")?;
             if let Some(fields) = &head.fields {
                 value(fields)?;
             }
-            Ok(serde_json::to_value(&head).unwrap())
+            Ok(json::encode_value(&head))
         }
-        "ResponseHead" => serde_round_trip::<ResponseHead>(json),
-        "BufferedRequest" => serde_round_trip::<BufferedRequest>(json),
-        "BufferedResponse" => serde_round_trip::<BufferedResponse>(json),
-        "ProviderRequest" => serde_round_trip::<ProviderRequest>(json),
-        "ProviderResponse" => serde_round_trip::<ProviderResponse>(json),
-        "HttpProviderInit" => serde_round_trip::<HttpProviderInit>(json),
-        "RpcCall" => serde_round_trip::<RpcCall>(json),
-        "Failure" => serde_round_trip::<Failure>(json),
+        "ResponseHead" => codec_round_trip::<ResponseHead>(json),
+        "BufferedRequest" => codec_round_trip::<BufferedRequest>(json),
+        "BufferedResponse" => codec_round_trip::<BufferedResponse>(json),
+        "ProviderRequest" => codec_round_trip::<ProviderRequest>(json),
+        "ProviderResponse" => codec_round_trip::<ProviderResponse>(json),
+        "HttpProviderInit" => codec_round_trip::<HttpProviderInit>(json),
+        "RpcCall" => codec_round_trip::<RpcCall>(json),
+        "Failure" => codec_round_trip::<Failure>(json),
         _ => panic!("no reference codec for {name}"),
     }
 }
@@ -193,7 +175,7 @@ fn same(a: &Value, b: &Value) -> bool {
 }
 
 #[test]
-fn the_serde_types_declare_the_catalog_fields_and_variants() {
+fn the_wire_types_declare_the_catalog_fields_and_variants() {
     for def in CATALOG {
         let catalog: Vec<&str> = match def {
             Def::Record(record) => record.fields.iter().map(|field| field.name).collect(),
@@ -203,7 +185,7 @@ fn the_serde_types_declare_the_catalog_fields_and_variants() {
             }
             Def::Union(_) => continue,
         };
-        let declared = serde_names(def.name());
+        let declared = declared_names(def.name(), &catalog);
         assert_eq!(declared, Some(catalog), "{}", def.name());
     }
 }
@@ -249,7 +231,7 @@ fn every_named_type_is_defined_once_before_its_use() {
 
 #[test]
 fn the_reference_codec_passes_the_conformance_cases() {
-    let cases: Value = serde_json::from_str(include_str!("../conformance/wire.json")).unwrap();
+    let cases: Value = json::from_str(include_str!("../conformance/wire.json")).unwrap();
     let types = cases["types"].as_object().unwrap();
     for def in CATALOG {
         let valid = types[def.name()]["valid"].as_array();

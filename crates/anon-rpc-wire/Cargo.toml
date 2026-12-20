@@ -25,18 +25,14 @@ missing_panics_doc = "allow"
 module_name_repetitions = "allow"
 must_use_candidate = "allow"
 
+[features]
+tor = ["anon-rpc/tor"]
+
 [dependencies]
-anon-rpc = { path = "../anon-rpc" }
-base64 = "0.23"
-bytes = "1"
-futures-util = { version = "0.3", default-features = false }
-http = "1"
-http-body-util = "0.1"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tokio = { version = "1", features = ["macros", "sync"] }
-tokio-util = "0.7"
+anon-rpc = { path = "../anon-rpc", default-features = false }
+channel = { path = "../../libs/channel/crates/channel" }
+ct-base64 = { path = "../../libs/ct/crates/base64" }
+json = { package = "provisional-json", path = "../../libs/json/crates/json" }
 
 [dev-dependencies]
 anon-rpc-catalog = { path = "../anon-rpc-catalog" }
-tokio = { version = "1", features = ["macros", "rt"] }

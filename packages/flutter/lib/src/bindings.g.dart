@@ -324,7 +324,7 @@ external int anon_rpc_worker_tor(
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
-const int ANON_RPC_ABI_VERSION = 1;
+const int ANON_RPC_ABI_VERSION = 2;
 
 const int ANON_RPC_BODY_BYTES = 1;
 

@@ -1,0 +1,1 @@
+sourceCode{"language":"Solidity","sources":{"a.sol":{"content":"x = 1 & y;"}}}

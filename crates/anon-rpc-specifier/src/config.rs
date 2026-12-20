@@ -2,12 +2,12 @@ use std::{collections::BTreeMap, fs, io::ErrorKind, path::Path};
 
 use crate::error::{Error, Kind, Result};
 
-pub struct Env {
+pub(crate) struct Env {
     file: BTreeMap<String, String>,
 }
 
 impl Env {
-    pub fn load(path: Option<&Path>) -> Result<Env> {
+    pub(crate) fn load(path: Option<&Path>) -> Result<Env> {
         let text = match path {
             Some(path) => fs::read_to_string(path)
                 .map_err(|e| Error::new(Kind::Config, format!("read {}: {e}", path.display())))?,
@@ -22,7 +22,7 @@ impl Env {
         })
     }
 
-    pub fn get(&self, name: &str, flag: Option<&str>) -> Option<String> {
+    pub(crate) fn get(&self, name: &str, flag: Option<&str>) -> Option<String> {
         let value = match flag {
             Some(flag) => flag.to_owned(),
             None => match std::env::var(name) {
@@ -34,7 +34,7 @@ impl Env {
     }
 }
 
-pub fn parse_dotenv(text: &str) -> BTreeMap<String, String> {
+pub(crate) fn parse_dotenv(text: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for line in text.split('\n') {
         let line = line.strip_suffix('\r').unwrap_or(line).trim_start();

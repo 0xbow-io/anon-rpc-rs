@@ -1,7 +1,7 @@
 use super::{
     ANON_RPC_INIT_BUNDLE, ANON_RPC_INIT_POOL, ANON_RPC_INIT_REPLACING, ANON_RPC_INIT_SPECIFIER,
     ANON_RPC_INIT_TOR, AbiError, AnonRpcBuffer, AnonRpcStatus, export, input, json, pool_init,
-    provider, replacing_init,
+    replacing_init,
 };
 
 /// # Safety
@@ -24,7 +24,7 @@ pub unsafe extern "C" fn anon_rpc_init_check(
                     json::tor_config(init)?;
                 }
                 ANON_RPC_INIT_SPECIFIER => {
-                    json::worker_init(init, provider::provider().1)?;
+                    json::worker_init(init)?;
                 }
                 ANON_RPC_INIT_BUNDLE => {
                     json::bundle_init(init)?;

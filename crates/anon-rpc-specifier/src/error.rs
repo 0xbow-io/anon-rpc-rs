@@ -1,7 +1,7 @@
-use serde_json::Value;
+use json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
+pub(crate) enum Kind {
     Usage,
     Config,
     Resolver,
@@ -14,7 +14,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Kind::Usage => "usage",
             Kind::Config => "config",
@@ -28,7 +28,7 @@ impl Kind {
         }
     }
 
-    pub fn exit_code(self) -> u8 {
+    pub(crate) fn exit_code(self) -> u8 {
         match self {
             Kind::Usage | Kind::Config => 2,
             Kind::Resolver => 3,
@@ -41,14 +41,14 @@ impl Kind {
 }
 
 #[derive(Debug)]
-pub struct Error {
-    pub kind: Kind,
-    pub message: String,
-    pub result: Option<Value>,
+pub(crate) struct Error {
+    pub(crate) kind: Kind,
+    pub(crate) message: String,
+    pub(crate) result: Option<Value>,
 }
 
 impl Error {
-    pub fn new(kind: Kind, message: impl Into<String>) -> Self {
+    pub(crate) fn new(kind: Kind, message: impl Into<String>) -> Self {
         Self {
             kind,
             message: message.into(),
@@ -56,10 +56,10 @@ impl Error {
         }
     }
 
-    pub fn with_result(mut self, result: Value) -> Self {
+    pub(crate) fn with_result(mut self, result: Value) -> Self {
         self.result = Some(result);
         self
     }
 }
 
-pub type Result<T> = std::result::Result<T, Error>;
+pub(crate) type Result<T> = std::result::Result<T, Error>;

@@ -296,15 +296,6 @@
       "cache_dir": "/cache/anon-rpc/tor-cache"
     }
   ],
-  "bundle_storage": [
-    {
-      "name": "a storage directory left out goes under the data root",
-      "settings": {
-        "data_root": "/data"
-      },
-      "storage_dir": "/data/anon-rpc/worker-storage"
-    }
-  ],
   "nesting": [
     {
       "name": "a plain value of 128 nested arrays",
@@ -342,41 +333,61 @@
       "accepted": false
     }
   ],
-  "specifier_init": [
+  "refused_starts": [
     {
-      "name": "a zero specifier chain id",
-      "init": {
-        "address": "0x00000000000000000000000000000000000000aa",
-        "specifier_chain_id": 0
+      "name": "a specifier start: a zero specifier chain id",
+      "start": {
+        "specifier": {
+          "address": "0x00000000000000000000000000000000000000aa",
+          "specifier_chain_id": 0
+        }
       },
       "error": "unsupported",
-      "message": "specifier_chain_id must be a positive integer"
+      "message": "this build runs no worker bundles: start a Tor worker, or run the bundle in a browser lane"
     },
     {
-      "name": "an expected worker hash that is too short",
-      "init": {
-        "address": "0x00000000000000000000000000000000000000aa",
-        "expected_worker_hash": "0x1234"
+      "name": "a specifier start: an expected worker hash that is too short",
+      "start": {
+        "specifier": {
+          "address": "0x00000000000000000000000000000000000000aa",
+          "expected_worker_hash": "0x1234"
+        }
       },
       "error": "unsupported",
-      "message": "expected_worker_hash must be 0x and 64 hex digits"
+      "message": "this build runs no worker bundles: start a Tor worker, or run the bundle in a browser lane"
     },
     {
-      "name": "an expected worker hash without 0x",
-      "init": {
-        "address": "0x00000000000000000000000000000000000000aa",
-        "expected_worker_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+      "name": "a specifier start: an expected worker hash without 0x",
+      "start": {
+        "specifier": {
+          "address": "0x00000000000000000000000000000000000000aa",
+          "expected_worker_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
       },
       "error": "unsupported",
-      "message": "expected_worker_hash must be 0x and 64 hex digits"
+      "message": "this build runs no worker bundles: start a Tor worker, or run the bundle in a browser lane"
     },
     {
-      "name": "a chain id and a worker hash",
-      "init": {
-        "address": "0x00000000000000000000000000000000000000aa",
-        "specifier_chain_id": 11155111,
-        "expected_worker_hash": "0xabababababababababababababababababababababababababababababababab"
-      }
+      "name": "a specifier start: a chain id and a worker hash",
+      "start": {
+        "specifier": {
+          "address": "0x00000000000000000000000000000000000000aa",
+          "specifier_chain_id": 11155111,
+          "expected_worker_hash": "0xabababababababababababababababababababababababababababababababab"
+        }
+      },
+      "error": "unsupported",
+      "message": "this build runs no worker bundles: start a Tor worker, or run the bundle in a browser lane"
+    },
+    {
+      "name": "a bundle start: a storage directory left out goes under the data root",
+      "start": {
+        "bundle": {
+          "data_root": "/data"
+        }
+      },
+      "error": "unsupported",
+      "message": "this build runs no worker bundles: start a Tor worker, or run the bundle in a browser lane"
     }
   ]
 }

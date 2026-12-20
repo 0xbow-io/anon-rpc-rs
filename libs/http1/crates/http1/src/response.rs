@@ -141,6 +141,32 @@ impl BodyReader {
         Ok((Body::Done(end), used_bytes))
     }
 
+    pub fn unframed_bytes(&self) -> Option<u64> {
+        match self.rest {
+            Rest::Length { left_bytes } => Some(left_bytes),
+            Rest::UntilClose => Some(u64::MAX),
+            Rest::Chunked(_) => None,
+        }
+    }
+
+    pub fn took(mut self, bytes: usize) -> Body {
+        let taken_bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+        let limit_bytes = self.unframed_bytes();
+        assert!(
+            limit_bytes.is_some_and(|limit| taken_bytes <= limit),
+            "a caller takes unframed body bytes, at most those left"
+        );
+        if let Rest::Length { left_bytes } = &mut self.rest {
+            *left_bytes -= taken_bytes;
+            if *left_bytes == 0 {
+                return Body::Done(BodyEnd {
+                    keep_alive: self.keep_alive,
+                });
+            }
+        }
+        Body::More(self)
+    }
+
     pub fn close(self) -> Result<BodyEnd, BodyError> {
         match self.rest {
             Rest::UntilClose => {

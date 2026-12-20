@@ -1,24 +1,29 @@
-use std::time::Duration;
-
-use ::http::Method;
-use alloy::primitives::{Address, B256};
-use clap::ValueEnum;
-use serde_json::{Value, json};
+use anon_rpc_specifier::{Address, form};
+use json::{Value, json};
 
 use crate::{
     chain::{Chain, artifact},
     error::{Error, Kind, Result},
-    http,
+    exec, hex,
+    http::{self, Follow, Http},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub enum Verifier {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Verifier {
     Sourcify,
     Etherscan,
 }
 
 impl Verifier {
-    pub fn as_str(self) -> &'static str {
+    pub(crate) fn parse(text: &str) -> Option<Verifier> {
+        match text {
+            "sourcify" => Some(Verifier::Sourcify),
+            "etherscan" => Some(Verifier::Etherscan),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Verifier::Sourcify => "sourcify",
             Verifier::Etherscan => "etherscan",
@@ -33,7 +38,7 @@ impl Verifier {
     }
 }
 
-const POLL_INTERVAL: Duration = Duration::from_secs(5);
+const POLL_INTERVAL_MS: u64 = 5_000;
 const POLLS: u32 = 60;
 
 fn failed(message: impl Into<String>) -> Error {
@@ -41,70 +46,101 @@ fn failed(message: impl Into<String>) -> Error {
 }
 
 async fn exchange(
-    method: Method,
+    http: &Http,
+    method: &str,
     url: &str,
     content_type: &str,
-    body: Vec<u8>,
+    body: &[u8],
 ) -> Result<(u16, Value)> {
-    let (status, body) = http::send(method, url, content_type, body)
+    let headers: [(&str, &[u8]); 2] = [
+        ("content-type", content_type.as_bytes()),
+        ("accept", b"application/json"),
+    ];
+    let request = http::Request {
+        method,
+        url,
+        headers: &headers,
+        body,
+        cap_bytes: http::BODY_BYTES_MAX,
+        follow: Follow::Never,
+    };
+    let answer = http
+        .exchange(&request)
         .await
         .map_err(|e| failed(format!("verifier request: {e}")))?;
-    let body = serde_json::from_slice(&body)
+    let status = answer.status;
+    let body = json::from_slice(&answer.body)
         .map_err(|_| failed(format!("the verifier answered HTTP {status} without JSON")))?;
     Ok((status, body))
 }
 
-pub async fn verify(
+pub(crate) async fn verify(
     chain: &Chain,
     address: Address,
-    tx: B256,
+    tx: [u8; 32],
     verifier: Verifier,
     url: Option<&str>,
     api_key: Option<&str>,
 ) -> Result<Value> {
     let base = url.unwrap_or(verifier.default_url()).trim_end_matches('/');
     let chain_id = chain.chain_id().await?;
-    let (input, deployed) = chain.creation(tx).await?;
+    let (input, deployed) = chain.creation(&tx).await?;
+    let shown = hex(&tx);
     if deployed != address {
-        return Err(failed(format!("{tx} deployed {deployed}, not {address}")));
+        return Err(failed(format!(
+            "{shown} deployed {deployed}, not {address}"
+        )));
     }
     let arguments = input
         .strip_prefix(artifact()?.bytecode.as_slice())
         .ok_or_else(|| {
             failed(format!(
-                "{tx} did not deploy this tool's WorkerSpecifier build"
+                "{shown} did not deploy this tool's WorkerSpecifier build"
             ))
         })?;
+    let http = Http::new(chain.net().clone());
     let status = match verifier {
-        Verifier::Sourcify => sourcify(base, chain_id, address, tx).await?,
+        Verifier::Sourcify => sourcify(&http, base, chain_id, address, &shown).await?,
         Verifier::Etherscan => {
             let key =
                 api_key.ok_or_else(|| Error::new(Kind::Config, "ETHERSCAN_API_KEY is not set"))?;
-            etherscan(base, chain_id, address, arguments, key).await?
+            let at = Target {
+                base,
+                chain_id,
+                address,
+            };
+            etherscan(&http, &at, arguments, key).await?
         }
     };
     Ok(json!({
         "address": address.to_string(),
-        "transaction": tx.to_string(),
+        "transaction": shown,
         "chainId": chain_id,
         "verifier": verifier.as_str(),
         "status": status,
     }))
 }
 
-async fn sourcify(base: &str, chain_id: u64, address: Address, tx: B256) -> Result<&'static str> {
+async fn sourcify(
+    http: &Http,
+    base: &str,
+    chain_id: u64,
+    address: Address,
+    tx: &str,
+) -> Result<&'static str> {
     let artifact = artifact()?;
     let request = json!({
         "stdJsonInput": artifact.standard_json_input,
         "compilerVersion": artifact.solc_version,
         "contractIdentifier": artifact.contract,
-        "creationTransactionHash": tx.to_string(),
+        "creationTransactionHash": tx,
     });
     let (status, body) = exchange(
-        Method::POST,
+        http,
+        "POST",
         &format!("{base}/v2/verify/{chain_id}/{address}"),
         "application/json",
-        request.to_string().into_bytes(),
+        request.to_string().as_bytes(),
     )
     .await?;
     if status == 409 {
@@ -122,12 +158,13 @@ async fn sourcify(base: &str, chain_id: u64, address: Address, tx: B256) -> Resu
         })?
         .to_owned();
     for _ in 0..POLLS {
-        tokio::time::sleep(POLL_INTERVAL).await;
+        exec::sleep_ms(http.net().as_ref(), POLL_INTERVAL_MS).await;
         let (_, job) = exchange(
-            Method::GET,
+            http,
+            "GET",
             &format!("{base}/v2/verify/{id}"),
             "application/json",
-            Vec::new(),
+            &[],
         )
         .await?;
         if job.get("isJobCompleted") != Some(&Value::Bool(true)) {
@@ -144,20 +181,28 @@ async fn sourcify(base: &str, chain_id: u64, address: Address, tx: B256) -> Resu
     Err(failed(format!("Sourcify job {id} did not complete")))
 }
 
-async fn etherscan(
-    base: &str,
+struct Target<'a> {
+    base: &'a str,
     chain_id: u64,
     address: Address,
+}
+
+async fn etherscan(
+    http: &Http,
+    at: &Target<'_>,
     arguments: &[u8],
     key: &str,
 ) -> Result<&'static str> {
-    let url = format!("{base}?chainid={chain_id}");
+    let url = format!("{}?chainid={}", at.base, at.chain_id);
     let artifact = artifact()?;
     let source = artifact.standard_json_input.to_string();
     let compiler = format!("v{}", artifact.solc_version);
-    let arguments = alloy::hex::encode(arguments);
-    let address = address.to_string();
+    let mut digits = String::new();
+    anon_rpc_specifier::hex::push(&mut digits, arguments);
+    let arguments = digits;
+    let address = at.address.to_string();
     let body = etherscan_post(
+        http,
         &url,
         &[
             ("apikey", key),
@@ -182,13 +227,14 @@ async fn etherscan(
         }
         return Err(failed(format!("Etherscan: {}", message(&body))));
     }
-    etherscan_poll(&url, key, result).await
+    etherscan_poll(http, &url, key, result).await
 }
 
-async fn etherscan_poll(url: &str, key: &str, guid: &str) -> Result<&'static str> {
+async fn etherscan_poll(http: &Http, url: &str, key: &str, guid: &str) -> Result<&'static str> {
     for _ in 0..POLLS {
-        tokio::time::sleep(POLL_INTERVAL).await;
+        exec::sleep_ms(http.net().as_ref(), POLL_INTERVAL_MS).await;
         let body = etherscan_post(
+            http,
             url,
             &[
                 ("apikey", key),
@@ -218,12 +264,16 @@ async fn etherscan_poll(url: &str, key: &str, guid: &str) -> Result<&'static str
     )))
 }
 
-async fn etherscan_post(url: &str, pairs: &[(&str, &str)]) -> Result<Value> {
-    let form = url::form_urlencoded::Serializer::new(String::new())
-        .extend_pairs(pairs)
-        .finish()
-        .into_bytes();
-    let (_, body) = exchange(Method::POST, url, "application/x-www-form-urlencoded", form).await?;
+async fn etherscan_post(http: &Http, url: &str, pairs: &[(&str, &str)]) -> Result<Value> {
+    let form = form::encode(pairs);
+    let (_, body) = exchange(
+        http,
+        "POST",
+        url,
+        "application/x-www-form-urlencoded",
+        &form,
+    )
+    .await?;
     Ok(body)
 }
 

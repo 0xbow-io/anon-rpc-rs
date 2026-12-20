@@ -9,7 +9,6 @@ use anon_rpc::{
     WorkerPool, WorkerPoolOptions,
 };
 use anon_rpc_wire::{Starter, WorkerStart, host};
-use http_body_util::BodyExt as _;
 
 use crate::{
     RUNTIME,
@@ -17,7 +16,7 @@ use crate::{
     handles::{self, Object},
     json,
     operation::{Done, Operation, RequestBody},
-    provider::{self, Provider},
+    provider::Provider,
 };
 
 pub type AnonRpcStatus = i32;
@@ -36,7 +35,7 @@ pub const ANON_RPC_STATUS_PERMISSION_DENIED: AnonRpcStatus = 10;
 pub const ANON_RPC_STATUS_INTERNAL_ERROR: AnonRpcStatus = 11;
 pub const ANON_RPC_STATUS_INVALID_HANDLE: AnonRpcStatus = 100;
 
-pub const ANON_RPC_ABI_VERSION: u32 = 1;
+pub const ANON_RPC_ABI_VERSION: u32 = 2;
 
 pub const ANON_RPC_BODY_NONE: u32 = 0;
 pub const ANON_RPC_BODY_BYTES: u32 = 1;
@@ -174,16 +173,8 @@ fn starter(start: WorkerStart, bundle: &[u8]) -> Result<(Starter, Option<Arc<Pro
     for dir in start.data_dirs() {
         crate::exclude_from_backup(&dir)?;
     }
-    let (provider, bridge) = if start.reads_specifier() {
-        let (provider, bridge) = provider::provider();
-        (Some(provider), Some(bridge))
-    } else {
-        (None, None)
-    };
-    let start = start
-        .starter(bundle.to_vec(), bridge)
-        .map_err(AbiError::from)?;
-    Ok((start, provider))
+    let start = start.starter(bundle).map_err(AbiError::from)?;
+    Ok((start, None))
 }
 
 #[unsafe(no_mangle)]

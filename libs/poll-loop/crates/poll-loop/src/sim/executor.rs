@@ -1,0 +1,156 @@
+use std::future::Future;
+use std::pin::pin;
+use std::sync::{Arc, Weak};
+use std::task::{Context, Poll, Wake, Waker};
+
+use super::trace::Event;
+use super::{Inner, STEPS_MAX, SimError, State};
+use crate::bounds::TASKS_MAX;
+use crate::seam::{Bound, BoxFuture, NetError};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum TaskKey {
+    Main,
+    Task { slot: u32, generation: u64 },
+}
+
+pub(super) struct SimTask {
+    generation: u64,
+    future: Option<BoxFuture<()>>,
+}
+
+struct SimWaker {
+    inner: Weak<Inner>,
+    key: TaskKey,
+}
+
+impl Wake for SimWaker {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        if let Some(inner) = self.inner.upgrade() {
+            inner.ready.with(|ready| ready.insert(self.key));
+        }
+    }
+}
+
+fn waker(inner: &Arc<Inner>, key: TaskKey) -> Waker {
+    Waker::from(Arc::new(SimWaker {
+        inner: Arc::downgrade(inner),
+        key,
+    }))
+}
+
+fn index(slot: u32) -> usize {
+    usize::try_from(slot).unwrap_or(usize::MAX)
+}
+
+pub(super) fn spawn(inner: &Arc<Inner>, task: BoxFuture<()>) -> Result<(), NetError> {
+    let key = inner.state.with(|state| state.adopt(task))?;
+    inner.ready.with(|ready| ready.insert(key));
+    Ok(())
+}
+
+impl State {
+    fn adopt(&mut self, task: BoxFuture<()>) -> Result<TaskKey, NetError> {
+        let live = self.tasks.iter().filter(|slot| slot.is_some()).count();
+        if u32::try_from(live).map_or(true, |live| live >= TASKS_MAX) {
+            return Err(NetError::Full(Bound::Tasks));
+        }
+        let slot = self.free.pop().unwrap_or_else(|| {
+            self.tasks.push(None);
+            u32::try_from(self.tasks.len() - 1).unwrap_or(u32::MAX)
+        });
+        self.generation += 1;
+        let generation = self.generation;
+        let place = self.tasks.get_mut(index(slot));
+        assert!(place.as_ref().is_some_and(|place| place.is_none()));
+        if let Some(place) = place {
+            *place = Some(SimTask {
+                generation,
+                future: Some(task),
+            });
+        }
+        self.record(&Event::Spawn { slot });
+        Ok(TaskKey::Task { slot, generation })
+    }
+
+    fn take_task(&mut self, slot: u32, generation: u64) -> Option<BoxFuture<()>> {
+        let task = self.tasks.get_mut(index(slot))?.as_mut()?;
+        if task.generation != generation {
+            return None;
+        }
+        let future = task.future.take();
+        assert!(future.is_some(), "a task is polled by one caller at a time");
+        self.record(&Event::Poll { slot: Some(slot) });
+        future
+    }
+
+    fn put_back(&mut self, slot: u32, future: BoxFuture<()>) {
+        let task = self.tasks.get_mut(index(slot)).and_then(Option::as_mut);
+        if let Some(task) = task {
+            task.future = Some(future);
+        }
+    }
+
+    fn retire(&mut self, slot: u32) {
+        if let Some(place) = self.tasks.get_mut(index(slot)) {
+            *place = None;
+            self.free.push(slot);
+        }
+    }
+
+    fn pick(&mut self, ready: &mut std::collections::BTreeSet<TaskKey>) -> Option<TaskKey> {
+        let count = u64::try_from(ready.len()).ok().filter(|&count| count > 0)?;
+        let at = usize::try_from(self.rng.below(count)).ok()?;
+        let key = ready.iter().nth(at).copied()?;
+        ready.remove(&key);
+        Some(key)
+    }
+}
+
+fn poll_task(inner: &Arc<Inner>, slot: u32, generation: u64) {
+    let Some(mut future) = inner.state.with(|state| state.take_task(slot, generation)) else {
+        return;
+    };
+    let waker = waker(inner, TaskKey::Task { slot, generation });
+    let mut context = Context::from_waker(&waker);
+    if future.as_mut().poll(&mut context).is_pending() {
+        inner.state.with(|state| state.put_back(slot, future));
+        return;
+    }
+    inner.state.with(|state| state.retire(slot));
+    drop(future);
+}
+
+pub(super) fn block_on<F: Future>(inner: &Arc<Inner>, future: F) -> Result<F::Output, SimError> {
+    let mut future = pin!(future);
+    let main = waker(inner, TaskKey::Main);
+    let mut context = Context::from_waker(&main);
+    inner.ready.with(|ready| ready.insert(TaskKey::Main));
+    for _ in 0..STEPS_MAX {
+        let picked = inner
+            .state
+            .with(|state| inner.ready.with(|ready| state.pick(ready)));
+        match picked {
+            Some(TaskKey::Main) => {
+                inner
+                    .state
+                    .with(|state| state.record(&Event::Poll { slot: None }));
+                if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+                    return Ok(output);
+                }
+            }
+            Some(TaskKey::Task { slot, generation }) => poll_task(inner, slot, generation),
+            None => {
+                if !inner.state.with(State::advance) {
+                    let now_ms = inner.state.with(|state| state.now_ms);
+                    return Err(SimError::Stalled { now_ms });
+                }
+            }
+        }
+    }
+    Err(SimError::StepsExhausted)
+}

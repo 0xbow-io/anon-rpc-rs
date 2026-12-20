@@ -1,0 +1,142 @@
+# poll-loop
+
+One network thread over `kqueue` on Apple systems, `epoll` on Linux and Android, and `poll()` or `WSAPoll` elsewhere, behind the `Net` seam that the Tor driver runs on. The `sim` feature replaces the thread with a deterministic world for simulation seeds.
+
+```rust
+use std::sync::mpsc::channel;
+
+use poll_loop::{Net, Runtime, RuntimeConfig};
+
+let runtime = Runtime::start(RuntimeConfig {
+    name: "net".to_owned(),
+    storage_dir: None,
+})
+.expect("the loop starts");
+let net = runtime.clone();
+let (answer, answered) = channel();
+runtime
+    .spawn(Box::pin(async move {
+        let slept = net.sleep_until_ms(net.now_ms() + 1).await;
+        answer.send(slept).ok();
+    }))
+    .expect("the task is queued");
+assert_eq!(answered.recv(), Ok(Ok(())));
+runtime.shutdown();
+```
+
+## Why a loop of its own
+
+The Tor driver needs sockets, timers, name lookups, storage, a clock and entropy, and nothing else. An async runtime brings a work-stealing scheduler, a timer wheel and a reactor for each platform, and on Windows a reactor over I/O completion ports. The driver holds a few hundred sockets at most. On Apple systems, Linux and Android the loop waits on the kernel's own queue, `kqueue` or `epoll`, which reports only the sockets that became ready. Other systems, Windows among them, keep the level-triggered `poll()` or `WSAPoll`, which scans every watched socket at each wait. The crate depends on two libraries in this repository: `channel`, for the one-shot answers of helper threads and the loop's mailbox, and `os-entropy`.
+
+## The seam
+
+`Net` is the whole interface between the driver and the operating system. `Runtime` implements it over the real system, and `sim::World::net` implements it over a simulated one. Every method returns at once or returns a boxed future. Every future and stream works from any executor, a task spawned on the loop or a caller's thread that blocks on it.
+
+- `now_ms` counts milliseconds since the runtime started. It never goes back.
+- `unix_time_s` reads the system's wall clock in seconds since the Unix epoch. Nothing orders it against `now_ms`.
+- `fill_entropy` fills a buffer from `os-entropy`.
+- `sleep_until_ms(deadline_ms)` resolves once `now_ms` has reached the deadline, never earlier. A deadline the loop has already seen pass resolves at the first poll.
+- `spawn` queues a task to run on the loop thread. A task that panics is dropped, and the loop goes on.
+- `resolve(host, port)` returns an IP address literal at once. It looks any other name up on a helper thread and returns at most `ADDRESSES_MAX` addresses, or `NetError::Resolve` when there are none.
+- `connect(address)` opens a non-blocking TCP stream and turns off Nagle's algorithm. With a kernel queue the connect runs on the loop and a sleep bounds it at `CONNECT_TIMEOUT_MS`; elsewhere it runs on a helper thread with the same timeout. A refused connection is `NetError::Refused`, and one that times out is `NetError::Timeout`.
+- `ByteStream::poll_read` returns `Ok(0)` at the end of the stream. `poll_write` returns the count of bytes it wrote. `poll_close` shuts the write half, and dropping the stream shuts both halves. A reset is `NetError::Reset`.
+- `load(key)` returns the bytes last stored under `key`, or `None` when nothing was stored. `store(key, bytes)` writes the bytes to a staging file, syncs it and renames it over the key's file, then syncs the directory on Unix. A reader sees the old bytes or the new ones. Without a `storage_dir`, `load` returns `None` and `store` succeeds without writing.
+
+A key is 1 to `KEY_BYTES_MAX` bytes of ASCII letters, digits, `-`, `_` and `.`. It doesn't start with `.` and holds no `..`, so a key never names a path outside the directory or a staging file. Any other key is `NetError::Storage(ErrorKind::InvalidInput)`.
+
+`Runtime::shutdown` stops the loop. Every pending read, write, sleep and helper answer then returns `NetError::Shutdown`, and so does every later call. Clones of a `Runtime` share one loop. The loop thread also ends when the last handle, stream, sleep and task are gone.
+
+## Bounds
+
+Every queue and table has a named bound, and a call past it returns a typed error, not a panic.
+
+| Bound | Constant | At the bound |
+| --- | --- | --- |
+| Tasks queued or running | `TASKS_MAX` | `spawn` returns `Full(Bound::Tasks)` |
+| Sleeps waiting | `TIMERS_MAX` | the sleep returns `Full(Bound::Timers)` |
+| Open streams | `SOCKETS_MAX` | `connect` returns `Full(Bound::Sockets)` |
+| Sleeps waiting, with a kernel queue | `TIMERS_MAX` | a `connect` still in progress returns `Full(Bound::Timers)` |
+| Helper threads | `HELPERS_MAX` | `resolve`, `load` and `store`, and `connect` without a kernel queue, wait for a helper to finish |
+| Callers waiting for a helper | `HELPER_WAITERS_MAX` | the same calls return `Full(Bound::Helpers)` |
+| Addresses per lookup | `ADDRESSES_MAX` | the rest are dropped |
+| Bytes per stored value | `STORED_BYTES_MAX` | `store` and `load` return `Full(Bound::StoredBytes)` |
+| Bytes per key | `KEY_BYTES_MAX` | `Storage(InvalidInput)` |
+
+A slot comes back when its owner is dropped: a stream, a sleep, a finished task or a helper's answer.
+
+## How the loop works
+
+One thread owns the loop. A turn sets the armed flag, then takes the tasks queued by `spawn`, the sleeps armed since the last turn and the mailbox, each only when a bit of a shared pending word says it changed. It waits on the kernel, fires the sleeps that are due and polls each ready task once. Then the next turn starts. While tasks stay ready, a turn skips the wait, up to `BUSY_TURNS_MAX` turns in a row: a task that wakes another task on the loop then costs no system call, and a ready stream waits at most that many turns. The loop ends on shutdown, or once the last handle is dropped and no task is left; the drop of the last handle wakes it.
+
+- **Waking the loop.** Before it waits, the loop sets an armed flag and checks its queues once more. A handle that queues work marks the pending word, takes the flag and wakes the loop, so the loop gets at most one wake each time it blocks, and none while it runs. A sequentially consistent fence on both sides keeps the check and the wake from passing each other. The wake is a user event on `kqueue` and an `eventfd` on `epoll`. Without a kernel queue it is one byte on a socket pair: a Unix socket pair, or a loopback TCP pair on Windows.
+- **Tasks.** Each task has a slot and one waker for the slot's lifetime. A wake sets the slot's bit in a ready set of `TASKS_MAX` bits, sets the word's bit in a summary word, and wakes the loop when the slot's bit was clear. The loop swaps the summary and then only the words it names. A stale waker of a finished task can poll the slot's next task once more than needed, which a future allows.
+- **Sleeps.** A sleep claims a slot in the timer table at its first poll, with the deadline and the waker, and later polls only swap the waker. The loop moves new deadlines into a binary heap and fires every slot whose deadline has passed. A slot carries a generation, so a heap entry of a sleep that was dropped fires nothing. A sleep that is ready at its first poll never claims a slot.
+- **Streams on a kernel queue.** `connect` gives each socket a token and sends the loop a weak reference under that token through the mailbox. Then it registers the socket with the kernel for reads, edge-triggered. Writes join the registration when a write first returns `WouldBlock`, so a stream that never fills its send buffer gets no write events. The loop owns the table from token to socket. On an event it finds the socket, counts the edge in the socket's counter for that direction, and wakes the stored waker. A read or write that returns `WouldBlock` stores the task's waker under the socket's lock. It parks only if the counter still reads what it read before the call, and calls again otherwise. A later poll with no new edge since the last `WouldBlock` parks without a system call. Dropping a stream closes its socket, and the kernel forgets it.
+- **Streams without a kernel queue.** A read or write that returns `WouldBlock` stores the task's waker in the stream's watch. It asks the loop to watch the stream unless an earlier request is still waiting. The loop keeps the directions it watches, polls them and wakes the stored wakers when the socket is ready. A stream that was dropped shuts both halves at once and leaves the table the next time the loop prunes it.
+- **Helpers.** Name lookups and storage, and connects without a kernel queue, run on helper threads, at most `HELPERS_MAX` at once, because the standard library has no non-blocking form of them. A helper answers through a one-shot channel. A call that finds every helper busy stores its task's waker in a list behind one lock and waits; each helper that finishes wakes the whole list, and each waiter tries again. A waiter stores its waker before its second try, so a helper that finishes between the two tries can't leave it asleep.
+
+### Locks and atomics
+
+The loop owns its tables, the sockets it polls and the heap of deadlines. A few pieces are shared with handles on other threads, and each is the smallest piece that has to be:
+
+- A flag for shutdown, a flag for the last handle's drop, the armed flag, the pending word, the ready set and its summary, one counter for each bound, the newest time the loop has seen, the token sequence and each socket's two edge counters are atomics, each one word.
+- Each stream's watch is behind its own lock, which a poll takes to store a waker and the loop takes to count an edge or read the directions, and to take the wakers.
+- The mailbox is a bounded `channel::mpsc` queue of `SOCKETS_MAX` entries on a kernel queue, and a standard unbounded channel without one, where each stream has at most one request waiting. The loop drains it when the pending word says so. On a kernel queue it also drains it when an event carries a token the table lacks. A token's entry is in the mailbox before its socket is registered, so the drain always finds it.
+- The timer table, the spawn queue and the list of callers waiting for a helper are each behind one lock. A sleep takes it to claim a slot or swap a waker, `spawn` takes it to queue a task, a call that waits for a helper takes it to store its waker and a finishing helper takes it to wake the list, and the loop takes it in the turns that the pending word names.
+
+A waker can change at every poll, and a future can move to another executor between polls. A message for each change has no bound, and a bounded mailbox makes every poll wait for room when the loop is behind. In the `timers` benchmark, a bounded mailbox with a cloned sender for each sleep and stream retired more than twice the instructions of `tokio`. The locks are held only to swap a waker or move a queue.
+
+The simulated world holds its state behind one lock, because `Net` is `Send` and `Sync`. Only the thread that calls `World::block_on` takes it.
+
+### Unsafe code
+
+The only `unsafe` code is in the `sys` module. It calls `poll` or `WSAPoll`, or the kernel queue: `kqueue`, `kevent` and `fcntl` on Apple systems, and `epoll_create1`, `epoll_ctl`, `epoll_wait` and `eventfd` on Linux and Android. The non-blocking connect calls `socket` and `connect`, plus `fcntl` and `setsockopt` on Apple systems. Each block makes one call under a `SAFETY` note. Each call takes a slice, a single struct laid out as the system header declares it, or plain integers, and the count it passes is the slice's length. A result larger than the count is an error. Each fresh descriptor goes into an `OwnedFd` at once, so it closes on every path. The Kani proofs model `poll` and `WSAPoll` as functions that write the `revents` of any entry under the count. They prove that each call stays inside the slice, that every error bit counts as readable and writable, and that each entry asks for the directions it was given. A planted off-by-one, a count one larger than the slice, fails the first proof. Miri can't run the system calls, so the integration tests cover them on the real system, on macOS and on Linux.
+
+## Hosting the driver
+
+The Tor driver is a state machine without I/O. It takes inputs and returns outputs, and a host on top of `Net` carries each output to the seam:
+
+| Driver output | Host call | Input that answers it |
+| --- | --- | --- |
+| `Connect` | `net.connect(address)` | `Connected`, or `ConnectFailed` with the error |
+| `Send` | `poll_write` until every byte is written | none |
+| `Close` | `poll_close`, then drop the stream | `Closed` |
+| `WakeAt { now_ms }` | `net.sleep_until_ms(now_ms)` | the wake, with `net.now_ms()` |
+| `Load` | `net.load(key)` | the bytes, or none |
+| `Store` | `net.store(key, bytes)` | none |
+
+A task for each stream reads with `poll_read` and feeds `Received` with the bytes, or `Closed` at the end of the stream or on an error. The host runs as one task on the loop or on its own thread. Under simulation the host runs unchanged on `sim::World::net`.
+
+## Simulation
+
+With the `sim` feature, `sim::World::new(seed)` builds a world whose clock, entropy, names, listeners and connections all come from the seed. `World::block_on` runs a future and every spawned task on the calling thread. It picks the next ready task from the seed, and when none is ready it moves the clock to the next timer or delivery. The same seed gives the same run, and `World::digest` hashes every event of the run so two runs can be compared.
+
+- `World::name` adds a host name, and `World::listen` opens a listener whose `accept` returns the server end of each connection.
+- `World::set_faults` sets a refusal rate and a reset rate in parts per thousand, and a largest delivery delay. `World::set_connect_timeouts` sets a rate, in parts per thousand, of connects whose handshake never answers; such a connect returns `NetError::Timeout` once `CONNECT_TIMEOUT_MS` has passed, as the real loop's sleep does. `World::injected` counts the faults that fired.
+- A run that stops with no task ready, no timer and no delivery returns `SimError::Stalled`. One that runs past `STEPS_MAX` steps returns `SimError::StepsExhausted`.
+- `World::arm` turns on one canary, a defect planted on purpose. Each check that the seeds rely on has one: a clock that overshoots a timer, a pipe that drops a byte, a reader's lost wake, faults that ignore their setting, and a connect that times out early. `CANARIES` lists them.
+- `SIM_TRACE=1` prints each event of a run.
+
+The committed seeds run an echo server, six clients, eight timers and storage, under no faults, under refusals, resets and unanswered connects, and under delays. A seed fails when an echo differs, a timer wakes off its deadline or out of order, a connect times out before `CONNECT_TIMEOUT_MS`, or a task never reports. It also fails when a task fails with an error its faults don't explain, or a fault fires that the seed didn't ask for. A seed whose faults refused or reset every client is inconclusive. The set fails when a seed fails or when a kind of fault the seeds asked for never fired.
+
+## Checks
+
+- `cargo test -p poll-loop --test runtime` runs the real loop. It covers exchanges in both directions from a caller's thread and from loop tasks, a peer that writes first, and the bounds of tasks, sleeps and streams and their return. It also covers timers in deadline order, shutdown of pending reads and sleeps on other threads, storage and its refused keys, and a refused connect. The last two tests move a sleep and a stream to a new owner, and wake an idle loop with every registration from another thread.
+- `cargo test -p poll-loop --test threads` drops idle runtimes and checks that each loop thread ends. It runs on macOS and Linux, in a process of its own so other tests' threads don't count.
+- `cargo test -p poll-loop --features sim --test sim` runs the committed seeds twice and compares the digests, checks that each canary makes a seed fail, checks that the comparator sees a changed run, and checks the world's bounds and its stall report.
+- `SIM_FROM=<seed> SIM_COUNT=<count> cargo test --release -p poll-loop --features sim --test sim hunt -- --ignored` runs fresh seeds.
+- `cargo kani` in `crates/poll-loop` runs the proofs of the `sys` module.
+- `cargo clippy -p poll-loop --features sim --all-targets -- -D warnings`, on the host and with `--target x86_64-pc-windows-msvc` and `--target x86_64-unknown-linux-gnu`.
+
+## Benchmarks
+
+`bench` is a separate workspace that pins `tokio` as the incumbent. `cargo build --release` there, then `./target/release/poll-loop-bench [scenario...]` runs each scenario on `poll-loop` with tasks on the loop, on `poll-loop` driven from the caller's thread, and on a `tokio` current-thread runtime, each in a child process under `/usr/bin/time -l`. The echo peers run in the parent process, so a child counts only its runtime's work. The three runtimes take turns, five runs each, and each line reports the minimum, median and maximum of retired instructions, CPU time, peak memory footprint, resident set and wall time.
+
+- `latency-1`, `latency-8` and `latency-64` send one message at a time over one, eight and 64 connections to echo threads.
+- `throughput-1` and `throughput-64` stream bytes both ways over one and over 64 connections.
+- `hop` sends a value from the caller's thread to a task on the loop and back through two `channel::mpsc` queues; the `tokio` runtime runs on a thread of its own.
+- `spawn` runs rounds of a thousand tasks that each yield once and report back.
+- `connect` opens and drops connections one after another.
+- `timers` runs rounds of a thousand tasks, each sleeping until one of eight deadlines and reporting back.
+- `idle` holds a runtime with nothing to do and reports its threads.
+- `setup` starts a runtime, connects once and exchanges one message, the floor to subtract from the others.

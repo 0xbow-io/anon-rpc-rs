@@ -2,9 +2,8 @@ use super::{locked, taken};
 use crate::env::{Env, at_once};
 use crate::verdict::{Outcome, Verdict};
 use anon_rpc::{
-    AnonRpcWorker, Body, ReplacingOptions, RequestFields, TorConfig, Value as AnonValue,
+    AnonRpcWorker, Body, ReplacingOptions, Request, RequestFields, TorConfig, Value as AnonValue,
 };
-use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -33,15 +32,15 @@ fn count_u32(count: usize) -> u32 {
 
 async fn call(worker: &AnonRpcWorker, key: &str, url: &str, post: Option<&'static str>) -> Value {
     let began = Instant::now();
-    let builder = match post {
-        Some(_) => http::Request::post(url).header("content-type", "application/json"),
-        None => http::Request::get(url).header("accept", "application/json"),
+    let built = match post {
+        Some(_) => Request::post(url).header("content-type", "application/json"),
+        None => Request::get(url).header("accept", "application/json"),
     };
-    let mut request = match builder.body(post.map_or_else(Body::empty, Body::from)) {
-        Ok(request) => request,
+    let request = match built {
+        Ok(request) => request.with_body(post.map_or_else(Body::empty, Body::from)),
         Err(error) => return json!({ "ok": false, "error": error.to_string() }),
     };
-    request.extensions_mut().insert(RequestFields(vec![(
+    let request = request.with_fields(RequestFields(vec![(
         "anonOptions".into(),
         AnonValue::Map(vec![(
             "isolationKey".into(),
@@ -53,10 +52,10 @@ async fn call(worker: &AnonRpcWorker, key: &str, url: &str, post: Option<&'stati
             .fetch(request)
             .await
             .map_err(|e| (e.code(), e.to_string()))?;
-        let status = response.status().as_u16();
+        let status = response.status();
         response
             .into_body()
-            .collect()
+            .bytes()
             .await
             .map_err(|e| (e.code(), e.to_string()))?;
         Ok::<_, (anon_rpc::ErrorCode, String)>(status)
