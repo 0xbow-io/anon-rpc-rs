@@ -1754,6 +1754,9 @@ dependencies = [
 [[package]]
 name = "channel"
 version = "0.1.0-alpha.0"
+dependencies = [
+ "poll-loop",
+]
 
 [[package]]
 name = "chrono"

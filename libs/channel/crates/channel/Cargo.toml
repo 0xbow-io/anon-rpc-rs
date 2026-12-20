@@ -10,6 +10,9 @@ publish = false
 [lib]
 name = "channel"
 
+[dev-dependencies]
+poll-loop = { path = "../../../poll-loop/crates/poll-loop", features = ["sim"] }
+
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }
 unsafe_code = "forbid"
