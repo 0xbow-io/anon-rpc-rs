@@ -304,7 +304,9 @@ fn tag(object: &Map<String, Value>) -> Option<(&str, &Value)> {
 fn base64(encoded: &Value, what: &str) -> Result<Vec<u8>, WireError> {
     encoded
         .as_str()
-        .and_then(|encoded| ct_base64::decode(encoded.as_bytes(), Alphabet::Standard).ok())
+        .and_then(|encoded| {
+            ct_base64::vartime_decode_in_place(encoded.as_bytes().to_vec(), Alphabet::Standard).ok()
+        })
         .ok_or_else(|| WireError::unsupported(format!("{what} bytes are not base64")))
 }
 

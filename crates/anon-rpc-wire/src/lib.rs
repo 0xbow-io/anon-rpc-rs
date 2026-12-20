@@ -410,7 +410,7 @@ impl BufferedRequest {
         let body = match self.body {
             None => Body::empty(),
             Some(encoded) => Body::from(
-                ct_base64::decode(encoded.as_bytes(), Alphabet::Standard)
+                ct_base64::vartime_decode_in_place(encoded.into_bytes(), Alphabet::Standard)
                     .map_err(|_| WireError::unsupported("the request body is not base64"))?,
             ),
         };

@@ -2,7 +2,7 @@
 
 `anon-rpc-wire` holds the JSON that crosses anon-rpc's native bindings, the C ABI and the Node add-on.
 
-The crate's types are the reference codec. They read and write their JSON through `provisional-json` (`libs/json`), and bodies and bytes through `ct-base64` (`libs/ct`). The C ABI and the Node add-on parse and render every document through them. `cargo xtask generate` writes each other lane's codec from the catalog in `anon-rpc-catalog`.
+The crate's types are the reference codec. They read and write their JSON through `provisional-json` (`libs/json`), and bodies and bytes through `ct-base64` (`libs/ct`). Bodies and bytes are public, so the codec decodes them with `vartime_decode_in_place`, which takes and refuses the same texts as the constant-time decode in fewer instructions, and decodes a buffered body in its own allocation. The C ABI and the Node add-on parse and render every document through them. `cargo xtask generate` writes each other lane's codec from the catalog in `anon-rpc-catalog`.
 
 The crate depends only on first-party crates: `anon-rpc`, `channel`, `ct-base64` and `provisional-json`. It builds `anon-rpc` without its default features. The `tor` feature turns on the Tor client of `anon-rpc` and the Tor start, which the C ABI and the Node add-on enable. Without it, a Tor start is `unsupported`.
 
