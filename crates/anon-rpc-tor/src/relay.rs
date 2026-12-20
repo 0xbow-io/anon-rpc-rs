@@ -230,12 +230,13 @@ pub fn parse_sendme(data: &[u8]) -> Result<Option<&[u8]>, RelayError> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkSpecifier {
     Ipv4([u8; 4], u16),
     Ipv6([u8; 16], u16),
     RsaId([u8; 20]),
     Ed25519Id([u8; 32]),
+    Unrecognized(u8, Vec<u8>),
 }
 
 impl LinkSpecifier {
@@ -245,10 +246,11 @@ impl LinkSpecifier {
             Self::Ipv6(..) => 1,
             Self::RsaId(_) => 2,
             Self::Ed25519Id(_) => 3,
+            Self::Unrecognized(kind, _) => *kind,
         }
     }
 
-    fn write(&self, out: &mut Vec<u8>) {
+    fn write(&self, out: &mut Vec<u8>) -> Result<(), RelayError> {
         let start = out.len();
         out.extend_from_slice(&[self.kind(), 0]);
         match self {
@@ -262,34 +264,35 @@ impl LinkSpecifier {
             }
             Self::RsaId(id) => out.extend_from_slice(id),
             Self::Ed25519Id(id) => out.extend_from_slice(id),
+            Self::Unrecognized(_, body) => out.extend_from_slice(body),
         }
-        #[expect(clippy::cast_possible_truncation, reason = "at most 18 bytes")]
-        let len = (out.len() - start - 2) as u8;
+        let len = u8::try_from(out.len() - start - 2).map_err(|_| RelayError::LengthTooLarge)?;
         if let Some(slot) = out.get_mut(start + 1) {
             *slot = len;
         }
+        Ok(())
     }
 }
 
 pub const HANDSHAKE_NTOR: u16 = 2;
 pub const HANDSHAKE_NTOR_V3: u16 = 3;
 
-pub fn extend2(specifiers: &[LinkSpecifier], handshake_type: u16, onionskin: &[u8]) -> Vec<u8> {
-    assert!(specifiers.len() <= LINK_SPECIFIERS_MAX);
+pub fn extend2(
+    specifiers: &[LinkSpecifier],
+    handshake_type: u16,
+    onionskin: &[u8],
+) -> Result<Vec<u8>, RelayError> {
+    let count = u8::try_from(specifiers.len()).map_err(|_| RelayError::LengthTooLarge)?;
+    let len = u16::try_from(onionskin.len()).map_err(|_| RelayError::LengthTooLarge)?;
     let mut data = Vec::new();
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "asserted at most LINK_SPECIFIERS_MAX"
-    )]
-    data.push(specifiers.len() as u8);
+    data.push(count);
     for specifier in specifiers {
-        specifier.write(&mut data);
+        specifier.write(&mut data)?;
     }
     data.extend_from_slice(&handshake_type.to_be_bytes());
-    let len = u16::try_from(onionskin.len()).unwrap_or(u16::MAX);
     data.extend_from_slice(&len.to_be_bytes());
     data.extend_from_slice(onionskin);
-    data
+    Ok(data)
 }
 
 pub fn parse_extended2(data: &[u8]) -> Result<&[u8], RelayError> {

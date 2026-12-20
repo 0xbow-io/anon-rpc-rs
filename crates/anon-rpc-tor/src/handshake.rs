@@ -269,7 +269,7 @@ fn sha3_tweaked(tweak: &[u8], parts: &[&[u8]]) -> [u8; SHA3_256_LEN] {
 }
 
 fn aes256_ctr_zero_iv(key: &[u8; AES256_KEY_LEN], data: &mut [u8]) {
-    let mut ctr = aes_gcm::ctr::Ctr::new(key, &[0u8; AES_IV_LEN]);
+    let mut ctr = aes_gcm::ctr::Aes256Ctr::new(key, &[0u8; AES_IV_LEN]);
     ctr.apply(data);
 }
 

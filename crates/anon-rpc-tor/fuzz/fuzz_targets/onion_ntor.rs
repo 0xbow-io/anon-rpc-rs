@@ -107,7 +107,7 @@ fuzz_target!(|data: &[u8]| {
         padded.resize(padded_len(header.len()), 0);
     }
     let mut body = Vec::new();
-    ours.encrypt(&header, &padded, &mut body);
+    let ours = ours.encrypt(&header, &padded, &mut body);
     let expected = arti
         .client_send_intro(&header, plaintext)
         .expect("Arti encrypts");

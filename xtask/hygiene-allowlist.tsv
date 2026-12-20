@@ -1394,7 +1394,6 @@ loop-bound	crates/anon-rpc/src/specifier.rs	bbadc9104f8045d9
 loop-bound	crates/anon-rpc/src/specifier.rs	e654811a884a2447
 loop-bound	crates/anon-rpc/src/worker.rs	5c90c77f5c51777e
 loop-bound	crates/anon-rpc/src/worker.rs	5c90c77f5c51777e
-owned-code	crates/anon-rpc-tor/src/onion/base64.rs	dcaf6fae868644bc
 recursion	crates/anon-rpc/src/host/sandbox/calls.rs	0d4390accf593cd2
 recursion	crates/anon-rpc/src/host/sandbox/calls.rs	a8cc90d71f5f7fca
 recursion	crates/anon-rpc/src/host/sandbox/log.rs	ddc4e5602aeda0a0
