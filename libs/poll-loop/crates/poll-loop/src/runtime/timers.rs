@@ -6,6 +6,8 @@ use super::shared::Locked;
 use crate::bounds::TIMERS_MAX;
 use crate::seam::{Bound, NetError};
 
+const HEAP_SLACK: usize = 32;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct TimerKey {
     slot: u32,
@@ -32,9 +34,6 @@ impl Slab {
         if index >= TIMERS_MAX {
             return None;
         }
-        let max = usize::try_from(TIMERS_MAX).unwrap_or(usize::MAX);
-        self.slots
-            .reserve_exact(max.saturating_sub(self.slots.len()));
         self.slots.push(Slot {
             generation: 0,
             live: false,
@@ -140,8 +139,9 @@ impl Timers {
     pub(crate) fn move_armed(&self, heap: &mut BinaryHeap<Reverse<(u64, TimerKey)>>) {
         let max = usize::try_from(TIMERS_MAX).unwrap_or(usize::MAX);
         self.0.with(|slab| {
+            let live_count = slab.slots.len() - slab.free.len();
             for (deadline_ms, key) in slab.armed.drain(..) {
-                if heap.len() >= max {
+                if heap.len() >= max || heap.len() >= HEAP_SLACK.max(2 * live_count) {
                     heap.retain(|Reverse((_, kept))| live(&slab.slots, *kept));
                 }
                 assert!(heap.len() < max, "every live timer holds a slot");
