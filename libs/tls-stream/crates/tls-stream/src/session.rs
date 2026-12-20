@@ -118,7 +118,7 @@ pub(crate) async fn run<S: ByteStream>(
             "the certificate time names the seam's second"
         );
     }
-    let provider = Floor::new(SeamEntropy(net));
+    let provider = Floor::new(SeamEntropy::new(net));
     let client_config = Config {
         cipher_suites: &SUITES,
         groups: &GROUPS,
