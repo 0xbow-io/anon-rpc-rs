@@ -11,6 +11,11 @@ of `w` over `[p, p + 2^k)` (`FenwickInv`). Every index `i ≥ 1` is `p + 2^k` fo
 pair, `k` being the number of trailing zeros of `i`, so this is the usual invariant "`t i` sums
 `w` over `(i - lowbit i, i]`" in one-based terms. `query_eq_prefix`: the tree's prefix query,
 which adds `t i`, `t (i - lowbit i)` and so on down to zero, equals the plain prefix sum.
+
+Removing a relay from the draw lowers its weight (`lowered`). The entries to lower are those whose
+block holds it (`Covers`): starting from its one-based index and adding the lowest set bit each
+time visits exactly them (`block_next`, `block_gap`), and lowering them keeps the invariant
+(`fenwickInv_lowered`).
 -/
 import Mathlib.Algebra.BigOperators.Intervals
 import Mathlib.NumberTheory.Padics.PadicVal.Basic
@@ -173,5 +178,173 @@ theorem query_eq_prefix (t w : List Nat) (h : FenwickInv t w) (i : Nat) (hi : i 
       have hblock := h.2 (multiplicity 2 i) (i - lowbit i) hmod (by rw [← hv]; omega)
       rw [← hv, Nat.sub_add_cancel hle] at hblock
       rw [hrec]; exact hblock
+
+/-- Index `j` of a Fenwick tree holds a block that contains weight `p`: `j = q + 2^k` with
+`2^(k+1)` dividing `q` and `q ≤ p < j`. -/
+def Covers (p j : Nat) : Prop := ∃ k q, q % 2 ^ (k + 1) = 0 ∧ j = q + 2 ^ k ∧ q ≤ p ∧ p < j
+
+/-- A multiple of `2^b` is a multiple of `2^a` for `a ≤ b`. -/
+theorem mod_pow_of_le {q a b : Nat} (hab : a ≤ b) (h : q % 2 ^ b = 0) : q % 2 ^ a = 0 :=
+  Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.pow_dvd_pow 2 hab) (Nat.dvd_of_mod_eq_zero h))
+
+/-- The index of a block over `[q, q + 2^k)` leaves `2^k` modulo `2^(k+1)`. -/
+theorem block_mod {q k : Nat} (hq : q % 2 ^ (k + 1) = 0) : (q + 2 ^ k) % 2 ^ (k + 1) = 2 ^ k := by
+  rw [Nat.add_mod, hq, Nat.zero_add, Nat.mod_mod, Nat.mod_eq_of_lt (Nat.pow_lt_pow_right
+    (by norm_num) (Nat.lt_succ_self k))]
+
+/-- A multiple of `2^b` is no block index of a level below `b`. -/
+theorem block_mod_low {j a b : Nat} (hab : a + 1 ≤ b) (h : j % 2 ^ b = 0) :
+    j % 2 ^ (a + 1) ≠ 2 ^ a := by
+  rw [mod_pow_of_le hab h]; positivity
+
+/-- An index names one block: its level and its start are unique. -/
+theorem block_unique {q k q' k' : Nat} (hq : q % 2 ^ (k + 1) = 0) (hq' : q' % 2 ^ (k' + 1) = 0)
+    (he : q + 2 ^ k = q' + 2 ^ k') : k = k' ∧ q = q' := by
+  have h1 := block_mod hq
+  have h2 := block_mod hq'
+  rw [he] at h1
+  have hk : k = k' := by
+    rcases Nat.lt_trichotomy k k' with hlt | heq | hgt
+    · exfalso
+      have : (q' + 2 ^ k') % 2 ^ (k + 1) = 0 := by
+        rw [Nat.add_mod, mod_pow_of_le (by omega) hq',
+          Nat.mod_eq_zero_of_dvd (Nat.pow_dvd_pow 2 (by omega : k + 1 ≤ k')), Nat.add_zero,
+          Nat.zero_mod]
+      rw [this] at h1; exact absurd h1.symm (by positivity)
+    · exact heq
+    · exfalso
+      have : (q' + 2 ^ k') % 2 ^ (k' + 1) = 0 := by
+        rw [← he, Nat.add_mod, mod_pow_of_le (by omega) hq,
+          Nat.mod_eq_zero_of_dvd (Nat.pow_dvd_pow 2 (by omega : k' + 1 ≤ k)), Nat.add_zero,
+          Nat.zero_mod]
+      rw [this] at h2; exact absurd h2.symm (by positivity)
+  subst hk
+  exact ⟨rfl, by omega⟩
+
+/-- The block at `q + 2^k` holds weight `p` exactly when `p` lies in `[q, q + 2^k)`. -/
+theorem covers_block {p q k : Nat} (hq : q % 2 ^ (k + 1) = 0) :
+    Covers p (q + 2 ^ k) ↔ q ≤ p ∧ p < q + 2 ^ k := by
+  constructor
+  · rintro ⟨k', q', hq', he, hle, hlt⟩
+    obtain ⟨rfl, rfl⟩ := block_unique hq hq' he
+    exact ⟨hle, hlt⟩
+  · rintro ⟨hle, hlt⟩
+    exact ⟨k, q, hq, rfl, hle, hlt⟩
+
+/-- Every positive index names a block. -/
+theorem block_decompose (j : Nat) (hj : 0 < j) : ∃ k q, q % 2 ^ (k + 1) = 0 ∧ j = q + 2 ^ k := by
+  obtain ⟨hle, hmod⟩ := lowbit_split j hj
+  exact ⟨multiplicity 2 j, j - lowbit j, hmod, by unfold lowbit at hle ⊢; omega⟩
+
+/-- Adding the lowest set bit to the index of a block that holds `p` gives the index of a block
+one level up or more that holds `p` too. -/
+theorem block_next {p q k : Nat} (hq : q % 2 ^ (k + 1) = 0) (hle : q ≤ p) (hlt : p < q + 2 ^ k) :
+    ∃ k' q', q' % 2 ^ (k' + 1) = 0 ∧ q + 2 ^ k + 2 ^ k = q' + 2 ^ k' ∧ k + 1 ≤ k' ∧ q' ≤ p ∧
+      p < q' + 2 ^ k' := by
+  have hpos : 0 < q + 2 ^ k + 2 ^ k := by positivity
+  obtain ⟨k', q', hq', he⟩ := block_decompose _ hpos
+  have hz : (q + 2 ^ k + 2 ^ k) % 2 ^ (k + 1) = 0 := by
+    rw [Nat.add_assoc, ← Nat.two_mul, ← Nat.pow_succ', Nat.add_mod, hq, Nat.mod_self, Nat.add_zero,
+      Nat.zero_mod]
+  have hk : k + 1 ≤ k' := by
+    by_contra hc
+    exact block_mod_low (by omega) hz (he ▸ block_mod hq')
+  have hp : 2 ^ (k + 1) ≤ 2 ^ k' := Nat.pow_le_pow_right (by norm_num) hk
+  rw [Nat.pow_succ] at hp
+  exact ⟨k', q', hq', he, hk, by omega, by omega⟩
+
+/-- No index strictly between a block's index and that index plus its lowest set bit names a
+block that holds a weight below the first. -/
+theorem block_gap {p q k j : Nat} (hq : q % 2 ^ (k + 1) = 0) (hp : p < q + 2 ^ k)
+    (hlo : q + 2 ^ k < j) (hhi : j < q + 2 ^ k + 2 ^ k) : ¬ Covers p j := by
+  rintro ⟨kj, qj, hqj, he, hle, _⟩
+  set d := j - (q + 2 ^ k) with hd
+  have hjk : j % 2 ^ k = d := by
+    have hq2 : (q + 2 ^ k) % 2 ^ k = 0 := by
+      rw [Nat.add_mod, mod_pow_of_le (by omega) hq, Nat.mod_self, Nat.add_zero, Nat.zero_mod]
+    rw [show j = (q + 2 ^ k) + d by omega, Nat.add_mod, hq2, Nat.zero_add, Nat.mod_mod,
+      Nat.mod_eq_of_lt (by omega)]
+  have hkj : kj + 1 ≤ k := by
+    by_contra hc
+    have : j % 2 ^ k = 0 := by
+      rw [he, Nat.add_mod, mod_pow_of_le (by omega) hqj,
+        Nat.mod_eq_zero_of_dvd (Nat.pow_dvd_pow 2 (by omega : k ≤ kj)), Nat.add_zero, Nat.zero_mod]
+    omega
+  have h1 : j % 2 ^ (kj + 1) = 2 ^ kj := he ▸ block_mod hqj
+  have h2 : j % 2 ^ (kj + 1) = d % 2 ^ (kj + 1) := by
+    rw [← hjk, Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 hkj)]
+  have hdk : 2 ^ kj ≤ d := by
+    have := Nat.mod_le d (2 ^ (kj + 1)); omega
+  omega
+
+/-- The weights after `wt` is taken off weight `p`. -/
+def lowered (w : List Nat) (p wt : Nat) : List Nat := w.set p (w.getD p 0 - wt)
+
+/-- A prefix that includes weight `p` sums to at least that weight. -/
+theorem prefixSum_ge_weight (w : List Nat) {p x : Nat} (hp : p < w.length) (hx : p < x) :
+    w.getD p 0 ≤ prefixSum w x := by
+  have := prefixSum_succ w p hp
+  have := prefixSum_mono w (show p + 1 ≤ x by omega)
+  omega
+
+/-- Lowering weight `p` by `wt` lowers every prefix that includes it by `wt`. -/
+theorem prefixSum_lowered (w : List Nat) {p wt : Nat} (hp : p < w.length) (hwt : wt ≤ w.getD p 0)
+    (x : Nat) : prefixSum (lowered w p wt) x = prefixSum w x - (if p < x then wt else 0) := by
+  induction x with
+  | zero => simp [prefixSum]
+  | succ x ih =>
+    have hl : (lowered w p wt).length = w.length := by simp [lowered]
+    rcases Nat.lt_or_ge x w.length with hx | hx
+    · rw [prefixSum_succ _ x (by omega), prefixSum_succ w x hx, ih]
+      have hg : (lowered w p wt).getD x 0 = if p = x then w.getD p 0 - wt else w.getD x 0 := by
+        simp only [lowered, List.getD_eq_getElem?_getD, List.getElem?_set]
+        split
+        · subst_vars; simp [List.getElem?_eq_getElem hp]
+        · rfl
+      rw [hg]
+      have hge := prefixSum_ge_weight w hp (x := x)
+      by_cases hpx : p = x
+      · subst hpx; simp only [lt_irrefl, ite_false, ite_true, Nat.lt_succ_self]; omega
+      · by_cases hlt : p < x
+        · have := hge hlt
+          simp only [hpx, hlt, ite_false, ite_true, show p < x + 1 by omega]; omega
+        · simp only [hpx, hlt, ite_false, show ¬ p < x + 1 by omega]; omega
+    · rw [prefixSum_length _ (by omega), prefixSum_length _ (by omega : w.length ≤ x + 1)]
+      rw [prefixSum_length _ (by omega)] at ih
+      rw [prefixSum_length w (by omega)] at ih
+      have : p < x := by omega
+      simp only [this, ite_true] at ih
+      simp only [show p < x + 1 by omega, ite_true]
+      exact ih
+
+open Classical in
+/-- Taking `wt` off each entry whose block holds weight `p` keeps the Fenwick invariant over the
+lowered weights. -/
+theorem fenwickInv_lowered {t t' w : List Nat} {p wt : Nat} (h : FenwickInv t w)
+    (hp : p < w.length) (hwt : wt ≤ w.getD p 0) (hlen : t'.length = t.length)
+    (ht' : ∀ j, t'.getD j 0 = t.getD j 0 - (if Covers p j then wt else 0)) :
+    FenwickInv t' (lowered w p wt) := by
+  have hl : (lowered w p wt).length = w.length := by simp [lowered]
+  refine ⟨by rw [hlen, hl]; exact h.1, ?_⟩
+  intro k q hq hle
+  rw [hl] at hle
+  have hb := h.2 k q hq hle
+  rw [ht', prefixSum_lowered w hp hwt, prefixSum_lowered w hp hwt]
+  have hc := covers_block (p := p) hq
+  have h1 := prefixSum_succ w p hp
+  by_cases hpq : p < q
+  · have := prefixSum_mono w (show p + 1 ≤ q by omega)
+    have hn : ¬ Covers p (q + 2 ^ k) := fun hcov => by have := hc.mp hcov; omega
+    simp only [hn, hpq, ite_false, ite_true, show p < q + 2 ^ k by omega]
+    omega
+  · by_cases hpj : p < q + 2 ^ k
+    · have hy : Covers p (q + 2 ^ k) := hc.mpr ⟨by omega, hpj⟩
+      have := prefixSum_mono w (show q ≤ p by omega)
+      have := prefixSum_mono w (show p + 1 ≤ q + 2 ^ k by omega)
+      simp only [hy, hpq, hpj, ite_false, ite_true]
+      omega
+    · have hn : ¬ Covers p (q + 2 ^ k) := fun hcov => by have := hc.mp hcov; omega
+      simp only [hn, hpq, hpj, ite_false]
+      omega
 
 end AnonRpcTor.Spec

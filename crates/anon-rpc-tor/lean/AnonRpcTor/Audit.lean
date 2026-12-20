@@ -87,6 +87,7 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Spec.shift_keeps_total
 #print axioms AnonRpcTor.Spec.drawProbability_smul
 #print axioms AnonRpcTor.Proofs.find_spec
+#print axioms AnonRpcTor.Proofs.remove_spec
 #print axioms AnonRpcTor.Spec.draw_iff
 #print axioms AnonRpcTor.Spec.draw_count
 #print axioms AnonRpcTor.Spec.query_eq_prefix
