@@ -9,6 +9,10 @@ use super::wake::WakeSignal;
 use crate::bounds::TASKS_MAX;
 use crate::seam::BoxFuture;
 
+const ROUNDS_PER_TURN_MAX: u32 = 16;
+
+const _: () = assert!(ROUNDS_PER_TURN_MAX > 0);
+
 pub(super) struct Wakeup {
     ready: ReadySet,
     signal: Arc<WakeSignal>,
@@ -109,13 +113,18 @@ impl Executor {
     }
 
     pub(super) fn run(&mut self) {
-        self.collect();
-        let turn = self.queue.len();
-        for _ in 0..turn {
-            let Some(slot) = self.queue.pop_front() else {
+        for _ in 0..ROUNDS_PER_TURN_MAX {
+            self.collect();
+            let round = self.queue.len();
+            if round == 0 {
                 return;
-            };
-            self.run_one(slot);
+            }
+            for _ in 0..round {
+                let Some(slot) = self.queue.pop_front() else {
+                    break;
+                };
+                self.run_one(slot);
+            }
         }
     }
 
