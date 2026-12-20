@@ -13,6 +13,7 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 - `World::set_connect_timeouts`, `PER_MILLE_MAX`, `Injected::timeouts` and the `connect-times-out-early` canary, for connects whose handshake never answers.
 - `Runtime::driver` and `Driver`: a caller-side kernel queue that takes the readiness of the streams its thread polls, with `Driver::block_on`, `Driver::turn` and the queue's descriptor for another executor's reactor.
 - `World::driver`, `SimDriver`, `DRIVERS_MAX` and the `driver-close-strands-wakers` and `turn-drops-an-edge` canaries.
+- `World::black_hole`: connects to the address wait `CONNECT_TIMEOUT_MS` and fail with `NetError::Timeout`, as a host that drops the SYN makes the real loop do.
 
 ### Changed
 
@@ -21,7 +22,12 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 
 - With a kernel queue, `connect` runs on the loop instead of a helper thread, and a connect still in progress can return `Full(Bound::Timers)`.
 - `resolve` returns an IP address literal without a helper thread.
+- A read or write that got `EAGAIN` makes no further system call in that direction until the loop reports the socket ready.
+- A read or write that returns fewer bytes than it asked for watches the socket at once, without one more call that only gets `EAGAIN`.
+- A turn runs the tasks woken during it before it polls the kernel again.
 
 ### Fixed
 
 - Dropping the last handle of an idle runtime ends its loop thread. Before, the thread waited in the kernel until the process ended.
+- A dropped sleep no longer wakes the loop at its deadline.
+- A sleep first polled after its deadline from another thread returns ready. It read the time the loop last saw, which can be stale once the loop sleeps past a deadline, and claimed a timer instead.
