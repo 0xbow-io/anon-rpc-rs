@@ -6433,7 +6433,7 @@ def messages.MAX_HANDSHAKE_MESSAGE : Std.Usize := 65535#usize
 def connection.MAX_POST_HANDSHAKE_PER_RECORD : Std.Usize := 64#usize
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::counted]:
-    Source: 'src/connection.rs', lines 589:4-603:5 -/
+    Source: 'src/connection.rs', lines 595:4-609:5 -/
 def connection.Connection.counted
   {P : Type _} {E : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst
@@ -6485,7 +6485,7 @@ def connection.message_len
       else ok (core.result.Result.Ok (some i11))
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::messages]: loop body 0:
-    Source: 'src/connection.rs', lines 570:8-582:9 -/
+    Source: 'src/connection.rs', lines 576:8-588:9 -/
 @[rust_loop_body]
 def connection.Connection.messages_loop.body
   {P : Type _} {E : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -6538,7 +6538,7 @@ def connection.Connection.messages_loop.body
   else ok (done (self, done1, failed))
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::messages]: loop 0:
-    Source: 'src/connection.rs', lines 570:8-582:9 -/
+    Source: 'src/connection.rs', lines 576:8-588:9 -/
 @[rust_loop]
 def connection.Connection.messages_loop
   {P : Type _} {E : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -6560,7 +6560,7 @@ def connection.Connection.messages_loop
     (self, done1, count, more, failed)
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::messages]:
-    Source: 'src/connection.rs', lines 564:4-587:5 -/
+    Source: 'src/connection.rs', lines 570:4-593:5 -/
 def connection.Connection.messages
   {P : Type _} {E : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst
@@ -10614,7 +10614,7 @@ def connection.KEY_UPDATE_MESSAGE : Array Std.U8 5#usize :=
     ]
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::update_write_key]:
-    Source: 'src/connection.rs', lines 656:4-667:5 -/
+    Source: 'src/connection.rs', lines 662:4-673:5 -/
 def connection.Connection.update_write_key
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -10661,7 +10661,7 @@ def connection.MAX_KEY_UPDATES : Result Std.U64 := do
   i - 1#u64
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::post_handshake]:
-    Source: 'src/connection.rs', lines 640:4-654:5 -/
+    Source: 'src/connection.rs', lines 646:4-660:5 -/
 def connection.Connection.post_handshake
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -10761,7 +10761,7 @@ def connection.splits_key_change (t : Std.U8) (last : Bool) : Result Bool := do
       else ok (t = messages.handshake_type.KEY_UPDATE)
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::message]:
-    Source: 'src/connection.rs', lines 609:4-634:5 -/
+    Source: 'src/connection.rs', lines 615:4-640:5 -/
 def connection.Connection.message
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -10933,7 +10933,7 @@ def handshake.Env.Insts.Tls_clientConnectionOnMessageConnection {P : Type _} {V
 }
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::handshake_record]:
-    Source: 'src/connection.rs', lines 533:4-558:5 -/
+    Source: 'src/connection.rs', lines 539:4-564:5 -/
 def connection.Connection.handshake_record
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -11089,7 +11089,7 @@ def error.AlertDescription.Insts.CoreCmpPartialEqAlertDescription.eq
   else ok false
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::alert_record]:
-    Source: 'src/connection.rs', lines 505:4-527:5 -/
+    Source: 'src/connection.rs', lines 511:4-533:5 -/
 def connection.Connection.alert_record
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -11164,7 +11164,7 @@ def connection.Connection.alert_record
 def connection.MAX_CHANGE_CIPHER_SPEC : Std.Usize := 2#usize
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::change_cipher_spec]:
-    Source: 'src/connection.rs', lines 479:4-499:5 -/
+    Source: 'src/connection.rs', lines 479:4-505:5 -/
 def connection.Connection.change_cipher_spec
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -11174,54 +11174,61 @@ def connection.Connection.change_cipher_spec
   Result ((core.result.Result Unit error.Error) × (connection.Connection P
     Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem))
   := do
-  let (p, before) ←
-    match self.phase with
-    | connection.Phase.Live s =>
-      do
-      let b ←
-        match s with
-        | handshake.State.WaitServerHello _ => ok true
-        | handshake.State.WaitEncryptedExtensions _ => ok true
-        | handshake.State.WaitCertificateOrRequest _ => ok true
-        | handshake.State.WaitCertificate _ => ok true
-        | handshake.State.WaitCertificateVerify _ => ok true
-        | handshake.State.WaitFinished _ => ok true
-        | handshake.State.Connected _ => ok false
-      ok (self.phase, b)
-    | connection.Phase.Closed => ok (connection.Phase.Closed, false)
-    | connection.Phase.Failed _ => ok (self.phase, false)
-  if before
+  let b ← alloc.vec.Vec.is_empty self.hs
+  if b
   then
-    if h.len != 1#u16
+    let (p, before) ←
+      match self.phase with
+      | connection.Phase.Live s =>
+        do
+        let b1 ←
+          match s with
+          | handshake.State.WaitServerHello _ => ok true
+          | handshake.State.WaitEncryptedExtensions _ => ok true
+          | handshake.State.WaitCertificateOrRequest _ => ok true
+          | handshake.State.WaitCertificate _ => ok true
+          | handshake.State.WaitCertificateVerify _ => ok true
+          | handshake.State.WaitFinished _ => ok true
+          | handshake.State.Connected _ => ok false
+        ok (self.phase, b1)
+      | connection.Phase.Closed => ok (connection.Phase.Closed, false)
+      | connection.Phase.Failed _ => ok (self.phase, false)
+    if before
     then
-      ok (core.result.Result.Err (error.Error.Local
-        error.AlertDescription.UnexpectedMessage
-        error.Reason.ChangeCipherSpec), { self with phase := p })
-    else
-      let i ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U8)
-          self.rx record.HEADER_LEN
-      if i != 1#u8
+      if h.len != 1#u16
       then
         ok (core.result.Result.Err (error.Error.Local
           error.AlertDescription.UnexpectedMessage
           error.Reason.ChangeCipherSpec), { self with phase := p })
       else
-        let i1 ← self.ccs_received + 1#usize
-        if i1 > connection.MAX_CHANGE_CIPHER_SPEC
+        let i ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U8)
+            self.rx record.HEADER_LEN
+        if i != 1#u8
         then
-          ok (core.result.Result.Err (error.Error.Bound
+          ok (core.result.Result.Err (error.Error.Local
             error.AlertDescription.UnexpectedMessage
-            error.Bound.ChangeCipherSpec),
-            { self with phase := p, ccs_received := i1 })
+            error.Reason.ChangeCipherSpec), { self with phase := p })
         else
-          let v ← alloc.vec.Vec.clear alloc.alloc.Global self.rx
-          ok (core.result.Result.Ok (),
-            { self with phase := p, rx := v, ccs_received := i1 })
+          let i1 ← self.ccs_received + 1#usize
+          if i1 > connection.MAX_CHANGE_CIPHER_SPEC
+          then
+            ok (core.result.Result.Err (error.Error.Bound
+              error.AlertDescription.UnexpectedMessage
+              error.Bound.ChangeCipherSpec),
+              { self with phase := p, ccs_received := i1 })
+          else
+            let v ← alloc.vec.Vec.clear alloc.alloc.Global self.rx
+            ok (core.result.Result.Ok (),
+              { self with phase := p, rx := v, ccs_received := i1 })
+    else
+      ok (core.result.Result.Err (error.Error.Local
+        error.AlertDescription.UnexpectedMessage
+        error.Reason.ChangeCipherSpec), { self with phase := p })
   else
     ok (core.result.Result.Err (error.Error.Local
       error.AlertDescription.UnexpectedMessage error.Reason.ChangeCipherSpec),
-      { self with phase := p })
+      self)
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::machine_phase]:
     Source: 'src/connection.rs', lines 448:4-453:5 -/
@@ -11782,7 +11789,7 @@ def client.Client.input
   ok (r, { self with connection := c })
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::read]:
-    Source: 'src/connection.rs', lines 705:4-721:5 -/
+    Source: 'src/connection.rs', lines 711:4-727:5 -/
 def connection.Connection.read
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -11869,7 +11876,7 @@ def connection.KEY_UPDATE_RECORD : Result Std.Usize := do
 def connection.KEY_UPDATE_AFTER : Result Std.U64 := 1#u64 <<< 24#i32
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::refresh_write_key]:
-    Source: 'src/connection.rs', lines 669:4-699:5 -/
+    Source: 'src/connection.rs', lines 675:4-705:5 -/
 def connection.Connection.refresh_write_key
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -11974,7 +11981,7 @@ def connection.is_stuck
   else ok false
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::send]:
-    Source: 'src/connection.rs', lines 739:4-750:5 -/
+    Source: 'src/connection.rs', lines 745:4-756:5 -/
 def connection.Connection.send
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -12024,7 +12031,7 @@ def connection.Connection.send
     ok (r1, self1)
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::write]:
-    Source: 'src/connection.rs', lines 723:4-733:5 -/
+    Source: 'src/connection.rs', lines 729:4-739:5 -/
 def connection.Connection.write
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -12108,7 +12115,7 @@ def client.Client.write
   ok (r, { self with connection := c })
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::close]:
-    Source: 'src/connection.rs', lines 752:4-757:5 -/
+    Source: 'src/connection.rs', lines 758:4-763:5 -/
 def connection.Connection.close
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :

@@ -298,12 +298,11 @@ pub enum Excuse {
     LeafDecode,
     PlaintextRecordVersion,
     CiphertextVersion,
-    RetryInterleavedCcs,
     CcsDropped,
     ServerHelloExtension,
 }
 
-pub const EXCUSES: [Excuse; 12] = [
+pub const EXCUSES: [Excuse; 11] = [
     Excuse::AlertChoice,
     Excuse::CcsBeforeHello,
     Excuse::CloseNotifyMidHandshake,
@@ -313,7 +312,6 @@ pub const EXCUSES: [Excuse; 12] = [
     Excuse::LeafDecode,
     Excuse::PlaintextRecordVersion,
     Excuse::CiphertextVersion,
-    Excuse::RetryInterleavedCcs,
     Excuse::CcsDropped,
     Excuse::ServerHelloExtension,
 ];
@@ -348,18 +346,12 @@ fn excuse_insert(sc: &Scenario, ours: &Verdict, theirs: &Verdict) -> Option<Excu
     let connected = matches!(ours, Verdict::Connected { .. });
     let theirs_connected = matches!(theirs, Verdict::Connected { .. });
     let record = flight::inserted(sc);
-    let silent = Verdict::Refused {
-        round: r,
-        class: Class::Silent,
-    };
     let closed = Verdict::Refused {
         round: r,
         class: Class::Received(CLOSE_NOTIFY),
     };
     if record == CCS_RECORD && connected && *theirs == refused(r, UNEXPECTED_MESSAGE) {
         Some(Excuse::CcsBeforeHello)
-    } else if record == CCS_RECORD && connected && *theirs == silent && r == 1 && retried(sc) {
-        Some(Excuse::RetryInterleavedCcs)
     } else if *ours == closed && theirs_connected {
         Some(Excuse::CloseNotifyMidHandshake)
     } else if record == USER_CANCELED_RECORD

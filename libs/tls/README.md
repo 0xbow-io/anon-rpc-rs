@@ -220,7 +220,7 @@ The input also picks how the flight's plaintext messages are split into records:
 
 Each client must connect with the same version, suite, group and end-entity hash, and echo data both ways. Otherwise it must stop in the same round as the others, and in the same way. It's refused with the same alert sent or received, stalled, or rejected by the server because the change reached the transcript. The server reads each client's protected alert, and the alert that the typed error of `LinkClient` names must be the one it sent. On a flipped ServerKeyExchange signature that rustls refuses, a `LinkClient` whose provider accepts every signature must diverge from rustls, which shows the target catches a client that skips the check.
 
-Twelve classes of disagreement are expected:
+Eleven classes of disagreement are expected:
 
 | Class | `LinkClient` | rustls | Why |
 |---|---|---|---|
@@ -233,7 +233,6 @@ Twelve classes of disagreement are expected:
 | `LeafDecode` | `bad_certificate` | sends its Finished | An end entity that `x509-verify` can't decode, such as a validity time in the wrong format. rustls decodes only what it needs for the key, and the server then refuses the client's Finished. |
 | `PlaintextRecordVersion` | connects | `decode_error` | A plaintext record whose version isn't 0x0303. RFC 8446 section 5.1 ignores `legacy_record_version`. rustls refuses a major version other than 3, and parses a message by the version of its first record. |
 | `CiphertextVersion` | `bad_record_mac` | connects | A TLS 1.3 protected record with version 0x0301, 0x0302, 0x0304 or 0x0300. RFC 8446 section 5.2 puts the received `legacy_record_version` in the additional data; rustls builds it with 0x0303. |
-| `RetryInterleavedCcs` | connects | refuses with no alert | A `change_cipher_spec` record between the fragments of the ServerHello after a HelloRetryRequest. The TLS 1.3 states of `Client` drop it, though RFC 8446 section 5.1 forbids it. |
 | `CcsDropped` | `unexpected_message` | stalls | The relay's TLS 1.2 `ChangeCipherSpec` dropped. rustls reads the sealed Finished as a plaintext message header and waits when the length it reads is short enough. |
 | `ServerHelloExtension` | `unsupported_extension` | sends its Finished | A TLS 1.2 ServerHello with an extension the link hello offered but a TLS 1.2 server doesn't send, such as `signature_algorithms`, which RFC 5246 section 7.4.1.4.1 forbids there. `LinkClient` accepts only the extensions a TLS 1.2 ServerHello carries. rustls accepts any type the hello offered, and the server then refuses the client's Finished. |
 

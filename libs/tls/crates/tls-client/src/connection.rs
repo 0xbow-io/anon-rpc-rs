@@ -477,6 +477,12 @@ impl<P: Provider> Connection<P> {
         reason = "Lean: `change_cipher_spec_spec` proves every index in range"
     )]
     fn change_cipher_spec(&mut self, h: Header) -> Result<(), Error> {
+        if !self.hs.is_empty() {
+            return Err(Error::Local(
+                AlertDescription::UnexpectedMessage,
+                Reason::ChangeCipherSpec,
+            ));
+        }
         let before = match &self.phase {
             Phase::Live(State::Connected(_)) | Phase::Closed | Phase::Failed(_) => false,
             Phase::Live(_) => true,
