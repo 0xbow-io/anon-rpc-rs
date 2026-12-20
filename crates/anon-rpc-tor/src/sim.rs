@@ -144,6 +144,18 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client keeps the consensus text in memory after storing it.",
     },
     Canary {
+        name: "client-keeps-microdesc-text",
+        sentence: "The client keeps the microdescriptor text in memory after storing it.",
+    },
+    Canary {
+        name: "client-refresh-keeps-dropped-guards",
+        sentence: "After a refresh, the client keeps building circuits through guards the new consensus dropped until every microdescriptor has arrived.",
+    },
+    Canary {
+        name: "client-skips-stored-microdescs",
+        sentence: "The client installs a consensus without reading the stored microdescriptors, so it fetches every microdescriptor again.",
+    },
+    Canary {
         name: "client-keeps-loaded-consensus-text",
         sentence: "The client keeps the consensus text it loaded from storage after installing it.",
     },

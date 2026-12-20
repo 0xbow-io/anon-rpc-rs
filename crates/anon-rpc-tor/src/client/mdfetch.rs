@@ -36,7 +36,7 @@ pub(crate) struct MdFetch {
     answered_ms_total: u64,
     answered: u64,
     began_ms: u64,
-    active: bool,
+    pub(super) active: bool,
 }
 
 impl MdFetch {
@@ -75,6 +75,12 @@ impl MdFetch {
 
     pub(crate) fn remaining(&self) -> bool {
         !self.queued.is_empty() || !self.in_flight.is_empty()
+    }
+
+    pub(super) fn digests_left(&self) -> usize {
+        let queued: usize = self.queued.iter().map(Vec::len).sum();
+        let in_flight: usize = self.in_flight.iter().map(|lane| lane.digests.len()).sum();
+        queued + in_flight
     }
 
     fn hedge_after_ms(&self) -> u64 {
@@ -126,6 +132,9 @@ impl<T: Transport> Client<T> {
         let now_ms = self.now.mono_ms;
         self.boot.md.reset(missing, now_ms);
         if missing.is_empty() {
+            if self.store_loaded() && !sim_canary!("client-keeps-microdesc-text") {
+                drop(self.boot.take_mds_text());
+            }
             return self.span(Component::Boot, "microdescs-complete", "");
         }
         self.md_pump();

@@ -329,6 +329,14 @@ impl<T: Transport> Client<T> {
         self.boot.consensus_text().len()
     }
 
+    #[cfg(feature = "sim")]
+    pub fn held_microdesc_len(&self) -> usize {
+        if self.boot.md.active || !self.store_loaded() {
+            return 0;
+        }
+        self.boot.mds_text().len()
+    }
+
     pub fn has_every_microdesc(&self) -> bool {
         self.boot
             .net

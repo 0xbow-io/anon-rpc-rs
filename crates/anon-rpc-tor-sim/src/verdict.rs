@@ -182,6 +182,12 @@ fn check_warm(outcome: &Outcome) -> Result<(), String> {
             "the warm start fetched a consensus it had stored",
         ));
     }
+    if outcome.observed.warm_refetched > 0 {
+        return Err(format!(
+            "the warm start fetched {} microdescriptors it had stored",
+            outcome.observed.warm_refetched
+        ));
+    }
     let fallbacks = FALLBACKS_FROM..FALLBACKS_FROM + FALLBACKS;
     let guards_down = plan.fault == Fault::GuardsFlap;
     if let Some(relay) = outcome
@@ -220,6 +226,12 @@ fn check_refresh(outcome: &Outcome) -> Result<(), String> {
         .any(|span| span.component == Component::Boot && span.event == "microdescs");
     if !installed {
         return Err(String::from("the refreshed consensus was never installed"));
+    }
+    if observed.refresh_refetched > 0 {
+        return Err(format!(
+            "the refresh fetched {} microdescriptors the store already held",
+            observed.refresh_refetched
+        ));
     }
     if !observed.refresh_echoed && expect(outcome.plan.fault) != Expect::OpensOrTimesOut {
         return Err(String::from(
@@ -432,6 +444,12 @@ fn check_held_text(outcome: &Outcome) -> Result<(), String> {
     if outcome.observed.bootstrapped > 0 && held_len > 0 {
         return Err(format!(
             "the client still holds {held_len} bytes of consensus text after storing it"
+        ));
+    }
+    let md_len = outcome.observed.held_microdesc_len;
+    if outcome.observed.bootstrapped > 0 && md_len > 0 {
+        return Err(format!(
+            "the client still holds {md_len} bytes of microdescriptor text after storing it"
         ));
     }
     let warm_len = outcome.observed.warm_held_consensus_len;
