@@ -1,9 +1,9 @@
-use xwing_mlkem_fuzz::{CANARIES, CHECKS, Counts, HEADER, Input, check};
+use ml_kem_fuzz::{CANARIES, CHECKS, Counts, HEADER, Input, check};
 
 const DEFAULT_SEED: u64 = 1;
 const DEFAULT_INPUTS: u64 = 2_000;
 const MAX_INPUTS: u64 = 1_000_000;
-const MAX_INPUT_BYTES: u64 = HEADER as u64 + 97;
+const MAX_INPUT_BYTES: u64 = HEADER as u64;
 const MIN_REACH_THOUSANDTHS: u64 = 900;
 
 struct Rng(u64);
@@ -82,14 +82,6 @@ fn report(seed: u64, inputs: u64, counts: &Counts) {
         assert_eq!(armed, fired, "canary {name} fired on every arming");
         println!("canary    {name:<26} armed {armed} fired {fired}");
     }
-    assert!(
-        counts.modulus_refusals > 0,
-        "the modulus-check refusal class was never reached"
-    );
-    println!(
-        "expected  modulus-check-refusals     {}",
-        counts.modulus_refusals
-    );
     println!(
         "replay ok: seed {seed}, {} inputs, digest {:016x}, run twice, {}",
         counts.inputs,

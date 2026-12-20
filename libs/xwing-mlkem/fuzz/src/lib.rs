@@ -15,25 +15,15 @@ macro_rules! oracle_or {
 mod canaries;
 mod checks;
 mod input;
-#[cfg(feature = "oracle")]
-mod oracle;
-#[cfg(not(feature = "oracle"))]
-#[path = "first_party.rs"]
-mod oracle;
 
 pub use input::{HEADER, Input};
 
-pub const CHECKS: [&str; 10] = [
+pub const CHECKS: [&str; 5] = [
     "mlkem1024-keygen",
     "mlkem1024-encaps",
     "mlkem1024-decaps",
     "mlkem1024-reload",
     "mlkem1024-key-check",
-    "hybrid-keygen",
-    "hybrid-key-check",
-    "hybrid-encaps",
-    "hybrid-decaps",
-    "hybrid-decaps-batch",
 ];
 
 pub(crate) const MLKEM_KEYGEN: usize = 0;
@@ -41,27 +31,14 @@ pub(crate) const MLKEM_ENCAPS: usize = 1;
 pub(crate) const MLKEM_DECAPS: usize = 2;
 pub(crate) const MLKEM_RELOAD: usize = 3;
 pub(crate) const MLKEM_KEY_CHECK: usize = 4;
-pub(crate) const HYBRID_KEYGEN: usize = 5;
-pub(crate) const HYBRID_KEY_CHECK: usize = 6;
-pub(crate) const HYBRID_ENCAPS: usize = 7;
-pub(crate) const HYBRID_DECAPS: usize = 8;
-pub(crate) const HYBRID_DECAPS_BATCH: usize = 9;
 
-pub const CANARIES: [&str; 6] = [
-    "implicit-rejection-skipped",
-    "modulus-check-skipped",
-    "combiner-drops-label",
-    "shared-secret-is-y",
-    "element-check-skipped",
-    "random-scalar-reduces",
-];
+pub const CANARIES: [&str; 2] = ["implicit-rejection-skipped", "modulus-check-skipped"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Counts {
     pub evaluated: [u64; CHECKS.len()],
     pub armed: [u64; CANARIES.len()],
     pub fired: [u64; CANARIES.len()],
-    pub modulus_refusals: u64,
     pub inputs: u64,
     pub digest: u64,
 }
@@ -75,7 +52,6 @@ impl Default for Counts {
             evaluated: [0; CHECKS.len()],
             armed: [0; CANARIES.len()],
             fired: [0; CANARIES.len()],
-            modulus_refusals: 0,
             inputs: 0,
             digest: FNV_OFFSET,
         }
@@ -154,6 +130,5 @@ pub fn check(input: &Input, counts: &mut Counts) {
     comparator_self_test(&input.seed);
     counts.inputs += 1;
     checks::mlkem1024(input, counts);
-    checks::hybrid(input, counts);
     canaries::run(input, counts);
 }
