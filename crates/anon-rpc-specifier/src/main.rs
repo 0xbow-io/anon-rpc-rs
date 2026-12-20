@@ -18,53 +18,59 @@ mod cli;
 mod commands;
 mod config;
 mod error;
+mod exec;
 mod github;
 mod http;
 mod resolvers;
 mod verify;
 
-use std::{fmt::Write as _, process::ExitCode};
+use std::{fmt::Write as _, process::ExitCode, sync::Arc};
 
-use clap::{Parser as _, error::ErrorKind};
-use serde_json::{Value, json};
+use json::{Value, json};
+use poll_loop::{Net, Runtime, RuntimeConfig};
 
 use crate::{
-    cli::Cli,
+    cli::Parsed,
     commands::Ctx,
     config::Env,
     error::{Error, Kind},
 };
 
-pub fn insert(object: &mut Value, key: &str, value: Value) {
+pub(crate) fn insert(object: &mut Value, key: &str, value: Value) {
     assert!(object.is_object(), "a command result is a JSON object");
     if let Value::Object(map) = object {
         map.insert(key.to_owned(), value);
     }
 }
 
-pub fn hex(bytes: &[u8]) -> String {
-    format!("0x{}", alloy::hex::encode(bytes))
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    anon_rpc_specifier::hex::prefixed(bytes)
+}
+
+fn arguments() -> Result<Vec<String>, cli::Usage> {
+    std::env::args_os()
+        .skip(1)
+        .map(|arg| {
+            arg.into_string().map_err(|_| {
+                cli::Usage("invalid UTF-8 was detected in one or more arguments".to_owned())
+            })
+        })
+        .collect()
 }
 
 fn main() -> ExitCode {
-    let cli = match Cli::try_parse() {
-        Ok(cli) => cli,
-        Err(error)
-            if matches!(
-                error.kind(),
-                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
-            ) =>
-        {
-            let _ = error.print();
+    let parsed = arguments().and_then(|args| cli::parse(&args));
+    let cli = match parsed {
+        Ok(Parsed::Run(cli)) => cli,
+        Ok(Parsed::Shown(text)) => {
+            print!("{text}");
             return ExitCode::SUCCESS;
         }
-        Err(error) => {
+        Err(cli::Usage(message)) => {
             if std::env::args_os().any(|arg| arg == "--json") {
-                let message = error.render().to_string();
-                let message = message.trim().trim_start_matches("error: ");
                 report(true, Err(Error::new(Kind::Usage, message)), &[]);
             } else {
-                let _ = error.print();
+                eprintln!("error: {message}\n\nFor more information, try '--help'.");
             }
             return ExitCode::from(Kind::Usage.exit_code());
         }
@@ -77,21 +83,21 @@ fn main() -> ExitCode {
             Err(_) => std::env::var(name).ok(),
         })
         .collect();
-    let outcome = match env {
-        Ok(env) => {
-            let ctx = Ctx {
-                env,
-                rpc_url: cli.rpc_url,
-            };
-            tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .build()
-                .map_err(|e| Error::new(Kind::Io, format!("start the Tokio runtime: {e}")))
-                .and_then(|runtime| runtime.block_on(commands::run(&ctx, cli.command)))
-        }
-        Err(error) => Err(error),
-    };
+    let outcome = env.and_then(|env| run(env, cli.rpc_url, cli.command));
     report(cli.json, outcome, &secrets)
+}
+
+fn run(env: Env, rpc_url: Option<String>, command: cli::Command) -> Result<Value, Error> {
+    let runtime = Runtime::start(RuntimeConfig {
+        name: "anon-rpc-specifier-net".to_owned(),
+        storage_dir: None,
+    })
+    .map_err(|e| Error::new(Kind::Io, format!("start the network loop: {e}")))?;
+    let net: Arc<dyn Net> = Arc::new(runtime.clone());
+    let ctx = Ctx { env, rpc_url, net };
+    let outcome = exec::block_on(commands::run(&ctx, command));
+    runtime.shutdown();
+    outcome
 }
 
 fn report(json: bool, outcome: Result<Value, Error>, secrets: &[String]) -> ExitCode {
