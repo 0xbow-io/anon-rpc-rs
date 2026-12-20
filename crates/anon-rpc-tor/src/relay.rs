@@ -115,7 +115,7 @@ impl<'a> RelayCell<'a> {
     }
 }
 
-pub fn encode(command: RelayCommand, stream_id: u16, data: &[u8], rng: &mut Drbg) -> Body {
+pub fn encode(command: RelayCommand, stream_id: u16, data: &[u8], drbg: &mut Drbg) -> Body {
     assert!(data.len() <= RELAY_DATA_MAX);
     let [stream_high, stream_low] = stream_id.to_be_bytes();
     let [len_high, len_low] = u16::try_from(data.len()).unwrap_or(0).to_be_bytes();
@@ -138,7 +138,7 @@ pub fn encode(command: RelayCommand, stream_id: u16, data: &[u8], rng: &mut Drbg
     let (payload, padding) = rest.split_at_mut(data.len());
     payload.copy_from_slice(data);
     if let Some(random) = padding.get_mut(PADDING_ZEROS..) {
-        rng.fill_padding(random);
+        drbg.fill_padding(random);
     }
     body
 }
