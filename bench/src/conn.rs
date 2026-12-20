@@ -155,17 +155,20 @@ fn reply(value: &Value) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
+
+    use super::reply;
 
     #[test]
     fn reads_both_protocols_replies() {
-        let cdp_ok = json!({"id":1,"result":{"a":1}});
-        assert_eq!(reply(&cdp_ok).unwrap(), json!({"a":1}));
-        let cdp_err = json!({"id":1,"error":{"code":-32000,"message":"No target"}});
-        assert_eq!(reply(&cdp_err).unwrap_err(), "No target");
-        let bidi_ok = json!({"type":"success","id":1,"result":{"b":2}});
-        assert_eq!(reply(&bidi_ok).unwrap(), json!({"b":2}));
-        let bidi_err = json!({"type":"error","id":1,"error":"unknown command","message":"nope"});
-        assert_eq!(reply(&bidi_err).unwrap_err(), "unknown command: nope");
+        let vectors: Value = serde_json::from_str(include_str!("../vectors/conn.json")).unwrap();
+        let cases = vectors["reply"].as_array().unwrap();
+        assert!(!cases.is_empty(), "conn.json has no reply cases");
+        for case in cases {
+            let got = reply(&case["message"]);
+            let result = case.get("result").ok_or_else(|| case["error"].as_str());
+            let got = got.as_ref().map_err(|error| Some(error.as_str()));
+            assert_eq!(got, result, "{}", case["name"]);
+        }
     }
 }

@@ -33,27 +33,31 @@ pub(crate) fn sign_test(wins: u64, losses: u64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
 
-    #[test]
-    fn matches_the_counts_in_the_report() {
-        assert_eq!(samples_for(0.99, 0), 299);
-        assert_eq!(samples_for(0.95, 0), 59);
-        assert_eq!(samples_for(0.99, 1), 473);
-        assert_eq!(samples_for(0.95, 1), 93);
-        assert_eq!(samples_for(0.99, 2), 628);
-        assert_eq!(samples_for(0.95, 2), 124);
+    use super::{samples_for, sign_test};
+
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
+        let cases = vectors[key].as_array().unwrap();
+        assert!(!cases.is_empty(), "plan.json has no {key} cases");
+        cases
     }
 
     #[test]
-    fn sign_test_values() {
-        assert!((sign_test(8, 0) - 2.0 / 256.0).abs() < 1e-9);
-        assert_eq!(sign_test(4, 4), 1.0);
-        assert_eq!(sign_test(0, 0), 1.0);
-    }
-
-    #[test]
-    fn a_large_even_split_stays_insignificant() {
-        assert!(sign_test(551, 549) > 0.9);
+    fn plans_and_tests() {
+        let vectors: Value = serde_json::from_str(include_str!("../vectors/plan.json")).unwrap();
+        for case in cases(&vectors, "samples_for") {
+            let target = case["target"].as_f64().unwrap();
+            let samples = samples_for(target, case["allowed"].as_u64().unwrap());
+            assert_eq!(Some(samples), case["samples"].as_u64(), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "sign_test") {
+            let p = sign_test(
+                case["wins"].as_u64().unwrap(),
+                case["losses"].as_u64().unwrap(),
+            );
+            let range = case["p_min"].as_f64().unwrap()..=case["p_max"].as_f64().unwrap();
+            assert!(range.contains(&p), "{}: {p}", case["name"]);
+        }
     }
 }

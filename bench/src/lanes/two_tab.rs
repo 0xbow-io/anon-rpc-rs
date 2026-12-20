@@ -152,50 +152,26 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
 
-    fn snapshot(hash: &str) -> Value {
-        json!({ "guards": { "0x700d|state:guards": hash }, "held": ["anon-rpc-storage:0x700d"], "pending": [] })
-    }
+    use super::verdict;
 
     #[test]
-    fn an_overwritten_guard_record_fails() {
-        let (verdict, _) = verdict(
-            true,
-            true,
-            true,
-            &snapshot("10396:5a1b"),
-            &snapshot("10396:ffff"),
-        );
-        assert_eq!(verdict, Verdict::Fail);
-    }
-
-    #[test]
-    fn unchanged_guards_pass() {
-        let (verdict, _) = verdict(
-            true,
-            true,
-            true,
-            &snapshot("10396:5a1b"),
-            &snapshot("10396:5a1b"),
-        );
-        assert_eq!(verdict, Verdict::Pass);
-    }
-
-    #[test]
-    fn no_guard_record_says_nothing() {
-        let empty = json!({ "guards": {}, "held": [] });
-        assert_eq!(
-            verdict(true, true, true, &empty, &empty).0,
-            Verdict::BenchBroken
-        );
-    }
-
-    #[test]
-    fn losing_apys_in_the_first_tab_fails() {
-        assert_eq!(
-            verdict(true, true, false, &snapshot("a"), &snapshot("a")).0,
-            Verdict::Fail
-        );
+    fn guards_survive_a_second_tab() {
+        let vectors: Value =
+            serde_json::from_str(include_str!("../../vectors/two_tab.json")).unwrap();
+        let cases = vectors["verdict"].as_array().unwrap();
+        assert!(!cases.is_empty(), "two_tab.json has no verdict cases");
+        for case in cases {
+            let flag = |key: &str| case[key] == true;
+            let (a_full, b_full, a_still) = (flag("a_full"), flag("b_full"), flag("a_still"));
+            let got = verdict(a_full, b_full, a_still, &case["after_a"], &case["after_b"]).0;
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

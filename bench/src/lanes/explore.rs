@@ -181,58 +181,51 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
 
-    fn full(seconds: f64) -> load::Load {
-        load::Load {
-            fill_s: Some(seconds),
-            full_s: Some(seconds),
-            ..load::Load::default()
+    use super::{load, verdict};
+
+    fn strings(value: &Value) -> Vec<String> {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|line| line.as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn run(value: &Value) -> Result<load::Load, String> {
+        if let Some(error) = value["err"].as_str() {
+            return Err(error.to_owned());
         }
-    }
-
-    #[test]
-    fn one_load_must_fill() {
-        assert_eq!(verdict("nox", &[Ok(empty())], &[]).0, Verdict::Fail);
-    }
-
-    #[test]
-    fn a_dead_gateway_is_not_the_apps_failure() {
-        let down = Ok(load::Load {
-            console: vec!["warn: [worker] [11.170] [tor_js] Fast bootstrap failed (continuing normally): JsValue(Error: all gateways failed for /bootstrap.zip.zst: 152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ: peer connection failed".to_owned()],
+        let ran = &value["ok"];
+        Ok(load::Load {
+            fill_s: ran["fill_s"].as_f64(),
+            full_s: ran["full_s"].as_f64(),
+            console: strings(&ran["console"]),
             ..load::Load::default()
-        });
-        assert_eq!(verdict("tor-js", &[down], &[]).0, Verdict::BenchBroken);
-    }
-
-    fn empty() -> load::Load {
-        load::Load::default()
+        })
     }
 
     #[test]
-    fn a_missing_report_is_broken_not_passed() {
-        assert_eq!(verdict("nox", &[], &[]).0, Verdict::BenchBroken);
-        let broken = vec![
-            Err("no browser".to_owned()),
-            Err("no browser".to_owned()),
-            Ok(full(1.0)),
-        ];
-        assert_eq!(verdict("nox", &broken, &[]).0, Verdict::BenchBroken);
-    }
-
-    #[test]
-    fn direct_traffic_fails_even_when_full() {
-        let loads = vec![Ok(full(1.0)), Ok(full(2.0))];
-        let (verdict, reason) = verdict("nox", &loads, &["POST https://x/".to_owned()]);
-        assert_eq!(verdict, Verdict::Fail);
-        assert!(reason.contains("POST https://x/"));
-    }
-
-    #[test]
-    fn nym_is_allowed_its_dead_workers_and_others_are_not() {
-        let mut loads: Vec<_> = (0..5).map(|_| Ok(full(1.0))).collect();
-        loads.extend((0..3).map(|_| Ok(empty())));
-        assert_eq!(verdict("nym", &loads, &[]).0, Verdict::Pass);
-        assert_eq!(verdict("nox", &loads, &[]).0, Verdict::Fail);
+    fn judges_explore_loads() {
+        let vectors: Value =
+            serde_json::from_str(include_str!("../../vectors/explore.json")).unwrap();
+        let cases = vectors["verdict"].as_array().unwrap();
+        assert!(!cases.is_empty(), "explore.json has no verdict cases");
+        for case in cases {
+            let loads: Vec<_> = case["loads"].as_array().unwrap().iter().map(run).collect();
+            let provider = case["provider"].as_str().unwrap();
+            let (got, reason) = verdict(provider, &loads, &strings(&case["not_allowed"]));
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+            if let Some(part) = case["reason_contains"].as_str() {
+                assert!(reason.contains(part), "{}: {reason}", case["name"]);
+            }
+        }
     }
 }

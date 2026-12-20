@@ -139,42 +139,31 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
+
+    use super::{Pair, verdict};
 
     #[test]
-    fn close_results_pass() {
-        let pairs: Vec<Pair> = (0..8)
-            .map(|i| (Some(10.0), Some(if i % 2 == 0 { 9.0 } else { 11.0 })))
-            .collect();
-        assert_eq!(verdict(&pairs, 8).0, Verdict::Pass);
-    }
-
-    #[test]
-    fn a_clearly_slower_tip_fails() {
-        let pairs: Vec<Pair> = (0..10).map(|_| (Some(10.0), Some(20.0))).collect();
-        assert_eq!(verdict(&pairs, 10).0, Verdict::Fail);
-    }
-
-    #[test]
-    fn a_tip_that_stops_filling_fails() {
-        let pairs: Vec<Pair> = (0..8)
-            .map(|i| (Some(10.0), if i < 3 { None } else { Some(10.0) }))
-            .collect();
-        assert_eq!(verdict(&pairs, 8).0, Verdict::Fail);
-    }
-
-    #[test]
-    fn nothing_filling_compares_nothing() {
-        let pairs: Vec<Pair> = (0..8).map(|_| (None, None)).collect();
-        assert_eq!(verdict(&pairs, 8).0, Verdict::BenchBroken);
-    }
-
-    #[test]
-    fn most_pairs_missing_is_broken() {
-        assert_eq!(verdict(&[], 8).0, Verdict::BenchBroken);
-        assert_eq!(
-            verdict(&[(Some(10.0), Some(9.0))], 8).0,
-            Verdict::BenchBroken
-        );
+    fn compares_pairs_of_loads() {
+        let vectors: Value =
+            serde_json::from_str(include_str!("../../vectors/compare.json")).unwrap();
+        let cases = vectors["verdict"].as_array().unwrap();
+        assert!(!cases.is_empty(), "compare.json has no verdict cases");
+        for case in cases {
+            let pairs: Vec<Pair> = case["pairs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|pair| (pair[0].as_f64(), pair[1].as_f64()))
+                .collect();
+            let requested = usize::try_from(case["requested"].as_u64().unwrap()).unwrap();
+            let got = verdict(&pairs, requested).0;
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

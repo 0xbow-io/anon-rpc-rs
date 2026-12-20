@@ -177,12 +177,24 @@ pub fn rate_limited(text: &str, console: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
+
+    use super::rate_limited;
 
     #[test]
     fn sees_a_rate_limit() {
-        assert!(rate_limited("ThrottlerException: Too Many Requests", &[]));
-        assert!(rate_limited("", &["error: HTTP 429 from host".into()]));
-        assert!(!rate_limited("worker closed", &["warn: slow".into()]));
+        let vectors: Value = serde_json::from_str(include_str!("../../vectors/load.json")).unwrap();
+        let cases = vectors["rate_limited"].as_array().unwrap();
+        assert!(!cases.is_empty(), "load.json has no rate_limited cases");
+        for case in cases {
+            let console: Vec<String> = case["console"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|line| line.as_str().unwrap().to_owned())
+                .collect();
+            let limited = rate_limited(case["text"].as_str().unwrap(), &console);
+            assert_eq!(Some(limited), case["limited"].as_bool(), "{}", case["name"]);
+        }
     }
 }

@@ -172,14 +172,26 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
 
-    fn tally(filled: u64, failed: u64, rate_limited: u64, broken: u64) -> Tally {
+    use super::{Tally, fixed_count, verdict};
+
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
+        let cases = vectors[key].as_array().unwrap();
+        assert!(!cases.is_empty(), "target.json has no {key} cases");
+        cases
+    }
+
+    fn number(case: &Value, key: &str) -> u64 {
+        case[key].as_u64().unwrap()
+    }
+
+    fn tally(value: &Value) -> Tally {
         Tally {
-            filled,
-            failed,
-            rate_limited,
-            broken,
+            filled: number(value, "filled"),
+            failed: number(value, "failed"),
+            rate_limited: number(value, "rate_limited"),
+            broken: number(value, "broken"),
             anchors: 0,
             gateway: 0,
         }
@@ -187,39 +199,26 @@ mod tests {
 
     #[test]
     fn passes_only_a_finished_plan() {
-        assert_eq!(verdict(&tally(299, 0, 0, 0), 299, 0).0, Verdict::Pass);
-        assert_eq!(verdict(&tally(472, 1, 0, 0), 473, 1).0, Verdict::Pass);
-        assert_eq!(
-            verdict(&tally(100, 0, 0, 0), 299, 0).0,
-            Verdict::BenchBroken
-        );
-    }
-
-    #[test]
-    fn a_fixed_count_passes_only_when_every_load_ran() {
-        assert_eq!(fixed_count(&tally(8, 2, 0, 0), 10).0, Verdict::Pass);
-        assert_eq!(fixed_count(&tally(0, 0, 0, 10), 10).0, Verdict::BenchBroken);
-        assert_eq!(fixed_count(&tally(0, 0, 0, 0), 0).0, Verdict::BenchBroken);
-    }
-
-    #[test]
-    fn fails_past_the_allowance() {
-        assert_eq!(verdict(&tally(10, 2, 0, 0), 473, 1).0, Verdict::Fail);
-    }
-
-    #[test]
-    fn a_rate_limit_voids_rather_than_fails_the_app() {
-        assert_eq!(
-            verdict(&tally(290, 0, 9, 0), 299, 0).0,
-            Verdict::BenchBroken
-        );
-    }
-
-    #[test]
-    fn loads_that_could_not_run_void_the_run() {
-        assert_eq!(
-            verdict(&tally(299, 0, 0, 20), 299, 0).0,
-            Verdict::BenchBroken
-        );
+        let vectors: Value =
+            serde_json::from_str(include_str!("../../vectors/target.json")).unwrap();
+        for case in cases(&vectors, "verdict") {
+            let (planned, allowed) = (number(case, "planned"), number(case, "allowed"));
+            let got = verdict(&tally(&case["tally"]), planned, allowed).0;
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
+        for case in cases(&vectors, "fixed_count") {
+            let got = fixed_count(&tally(&case["tally"]), number(case, "planned")).0;
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

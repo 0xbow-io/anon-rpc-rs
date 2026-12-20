@@ -180,58 +180,52 @@ fn encode_frame(opcode: u8, payload: &[u8], mask: [u8; 4]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
 
-    fn roundtrip(len: usize) {
-        let payload = "x".repeat(len);
-        let frame = encode_frame(OPCODE_TEXT, payload.as_bytes(), [1, 2, 3, 4]);
-        let message = read_message(&mut frame.as_slice(), &mut Vec::new()).unwrap();
-        assert_eq!(message, Message::Text(payload));
+    use super::{Message, OPCODE_TEXT, encode_frame, read_message};
+
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
+        let cases = vectors[key].as_array().unwrap();
+        assert!(!cases.is_empty(), "ws.json has no {key} cases");
+        cases
+    }
+
+    fn bytes(hex: &str) -> Vec<u8> {
+        (0..hex.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn message(expected: &Value) -> Message {
+        if let Some(text) = expected["text"].as_str() {
+            return Message::Text(text.to_owned());
+        }
+        if let Some(ping) = expected["ping"].as_str() {
+            return Message::Ping(bytes(ping));
+        }
+        assert_eq!(expected["close"], true, "{expected}");
+        Message::Close
     }
 
     #[test]
-    fn frames_round_trip_at_each_length_encoding() {
-        roundtrip(0);
-        roundtrip(125);
-        roundtrip(126);
-        roundtrip(65_535);
-        roundtrip(65_536);
-    }
-
-    #[test]
-    fn joins_fragments() {
-        let frames = [0x01, 2, b'a', b'b', 0x80, 1, b'c'];
-        assert_eq!(
-            read_message(&mut frames.as_slice(), &mut Vec::new()).unwrap(),
-            Message::Text("abc".into())
-        );
-    }
-
-    #[test]
-    fn keeps_fragments_across_a_ping() {
-        let frames = [0x01, 2, b'a', b'b', 0x89, 1, b'p', 0x80, 1, b'c'];
-        let (mut stream, mut partial) = (frames.as_slice(), Vec::new());
-        assert_eq!(
-            read_message(&mut stream, &mut partial).unwrap(),
-            Message::Ping(vec![b'p'])
-        );
-        assert_eq!(
-            read_message(&mut stream, &mut partial).unwrap(),
-            Message::Text("abc".into())
-        );
-    }
-
-    #[test]
-    fn reads_ping_and_close() {
-        let ping = [0x89, 1, b'p'];
-        assert_eq!(
-            read_message(&mut ping.as_slice(), &mut Vec::new()).unwrap(),
-            Message::Ping(vec![b'p'])
-        );
-        let close = [0x88, 0];
-        assert_eq!(
-            read_message(&mut close.as_slice(), &mut Vec::new()).unwrap(),
-            Message::Close
-        );
+    fn frames_and_messages() {
+        let vectors: Value = serde_json::from_str(include_str!("../vectors/ws.json")).unwrap();
+        for case in cases(&vectors, "round_trip") {
+            let length = usize::try_from(case["length"].as_u64().unwrap()).unwrap();
+            let payload = "x".repeat(length);
+            let mask: [u8; 4] = bytes(case["mask"].as_str().unwrap()).try_into().unwrap();
+            let frame = encode_frame(OPCODE_TEXT, payload.as_bytes(), mask);
+            let got = read_message(&mut frame.as_slice(), &mut Vec::new()).unwrap();
+            assert_eq!(got, Message::Text(payload), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "read") {
+            let frames = bytes(case["frames"].as_str().unwrap());
+            let (mut stream, mut partial) = (frames.as_slice(), Vec::new());
+            for expected in case["messages"].as_array().unwrap() {
+                let got = read_message(&mut stream, &mut partial).unwrap();
+                assert_eq!(got, message(expected), "{}", case["name"]);
+            }
+        }
     }
 }

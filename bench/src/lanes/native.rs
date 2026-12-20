@@ -576,61 +576,52 @@ pub fn android_drop(env: &Env, down: u64, allow_shared: bool) -> Outcome {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::{Value, json};
 
-    const SETUP: &str = r#"'[anon-rpc-e2e]', '{"platform":"android","setup":true,"provider":"tor-js","saved":true}'"#;
-    const MOUNT: &str = r#"'[anon-rpc-e2e] mount', '{"setup":"tor-js","gw":"152.236.3.22:12298:uEiCH0VdbhryzJcMtCfB0vLA4sOvHdQ4hq5w7CopcwU59bQ"}'"#;
+    use super::{LogReport, nodes, parse_log_line, shows_apy};
 
-    #[test]
-    fn reads_hermes_quoted_reports() {
-        let LogReport::Whole(value) = parse_log_line(SETUP).unwrap() else {
-            panic!("not whole")
-        };
-        assert_eq!(value["provider"], "tor-js");
-        assert_eq!(value["setup"], true);
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
+        let cases = vectors[key].as_array().unwrap();
+        assert!(!cases.is_empty(), "native.json has no {key} cases");
+        cases
+    }
+
+    fn text<'a>(case: &'a Value, key: &str) -> &'a str {
+        case[key].as_str().unwrap()
     }
 
     #[test]
-    fn a_mount_line_is_not_a_report() {
-        assert_eq!(parse_log_line(MOUNT), None);
-        assert_eq!(parse_log_line("something else"), None);
-    }
-
-    #[test]
-    fn salvages_a_report_logcat_cut() {
-        let line = r#"'[anon-rpc-e2e]', '{"platform":"android","drop":true,"seconds":240,"calls":[{"sent":0,"ms":6082,"ok":true},{"sent":5017,"ms":1299,"ok":true},{"sent":60083,"ms":60000,"ok":false,"error":"aborted"},{"sent":650"#;
-        let LogReport::CutDrop(calls) = parse_log_line(line).unwrap() else {
-            panic!("not cut")
-        };
-        assert_eq!(calls.len(), 3);
-        assert_eq!(calls[2]["error"], "aborted");
-    }
-
-    #[test]
-    fn a_cut_line_that_is_not_a_drop_is_nothing() {
-        assert_eq!(
-            parse_log_line(r#"'[anon-rpc-e2e]', '{"platform":"android","groupRpc":{"#),
-            None
-        );
-    }
-
-    #[test]
-    fn reads_a_ui_dump() {
-        let dump = r#"<?xml version='1.0'?><hierarchy><node index="0" text="" content-desc="Explore" bounds="[0,100][200,300]" /><node text="1.18% APY" content-desc="" bounds="[10,10][20,20]" /></hierarchy>"#;
-        let found = nodes(dump);
-        assert_eq!(found[0], ("Explore".to_owned(), 100, 200));
-        assert_eq!(found[1].0, "1.18% APY");
-    }
-
-    #[test]
-    fn an_apy_needs_a_number() {
-        assert!(shows_apy(&["1.18% APY".to_owned()]));
-        assert!(shows_apy(&["3.05%".to_owned()]));
-        assert!(!shows_apy(&[
-            "APY".to_owned(),
-            "Explore".to_owned(),
-            "%".to_owned(),
-            "--% APY".to_owned()
-        ]));
+    fn reads_device_logs_and_screens() {
+        let vectors: Value =
+            serde_json::from_str(include_str!("../../vectors/native.json")).unwrap();
+        for case in cases(&vectors, "log_line") {
+            let report = match parse_log_line(text(case, "line")) {
+                None => Value::Null,
+                Some(LogReport::Whole(value)) => json!({ "whole": value }),
+                Some(LogReport::CutDrop(calls)) => json!({ "cut_drop": calls }),
+            };
+            assert_eq!(report, case["report"], "{}", case["name"]);
+        }
+        for case in cases(&vectors, "nodes") {
+            let found: Vec<Value> = nodes(text(case, "dump"))
+                .into_iter()
+                .map(|(label, x, y)| json!([label, x, y]))
+                .collect();
+            assert_eq!(Some(&found), case["nodes"].as_array(), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "shows_apy") {
+            let texts: Vec<String> = case["texts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|label| label.as_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(
+                Some(shows_apy(&texts)),
+                case["apy"].as_bool(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

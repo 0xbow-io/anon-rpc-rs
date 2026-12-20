@@ -73,37 +73,37 @@ pub(crate) fn table(outcomes: &[Outcome]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
 
-    fn outcome(verdict: Verdict) -> Outcome {
+    use super::{Outcome, Verdict, exit_code};
+
+    fn named(name: &str) -> Verdict {
+        [Verdict::Pass, Verdict::Fail, Verdict::BenchBroken]
+            .into_iter()
+            .find(|verdict| verdict.name() == name)
+            .unwrap()
+    }
+
+    fn outcome(verdict: &Value) -> Outcome {
         Outcome {
             lane: "l".into(),
             cell: "c".into(),
-            verdict,
+            verdict: named(verdict.as_str().unwrap()),
             reason: String::new(),
             wall_s: 0.0,
         }
     }
 
     #[test]
-    fn exit_code_follows_the_worst_verdict() {
-        assert_eq!(exit_code(&[outcome(Verdict::Pass)]), 0);
-        assert_eq!(
-            exit_code(&[outcome(Verdict::Pass), outcome(Verdict::Fail)]),
-            1
-        );
-        assert_eq!(
-            exit_code(&[
-                outcome(Verdict::Fail),
-                outcome(Verdict::BenchBroken),
-                outcome(Verdict::Pass)
-            ]),
-            2
-        );
-    }
-
-    #[test]
-    fn no_outcomes_is_not_a_pass() {
-        assert_eq!(exit_code(&[]), 2);
+    fn exit_codes() {
+        let vectors: Value = serde_json::from_str(include_str!("../vectors/verdict.json")).unwrap();
+        let cases = vectors["exit_code"].as_array().unwrap();
+        assert!(!cases.is_empty(), "verdict.json has no exit_code cases");
+        for case in cases {
+            let verdicts = case["verdicts"].as_array().unwrap();
+            let outcomes: Vec<Outcome> = verdicts.iter().map(outcome).collect();
+            let code = i64::from(exit_code(&outcomes));
+            assert_eq!(Some(code), case["exit_code"].as_i64(), "{}", case["name"]);
+        }
     }
 }

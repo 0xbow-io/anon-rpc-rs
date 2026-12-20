@@ -1,0 +1,26 @@
+{
+  "rate_limited": [
+    {
+      "name": "a throttler message in the page",
+      "text": "ThrottlerException: Too Many Requests",
+      "console": [],
+      "limited": true
+    },
+    {
+      "name": "an HTTP 429 in the console",
+      "text": "",
+      "console": [
+        "error: HTTP 429 from host"
+      ],
+      "limited": true
+    },
+    {
+      "name": "other failures are not a rate limit",
+      "text": "worker closed",
+      "console": [
+        "warn: slow"
+      ],
+      "limited": false
+    }
+  ]
+}

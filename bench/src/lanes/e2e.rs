@@ -193,55 +193,27 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
 
-    const IOS_ARTI: &str = r#"{"platform":"ios","device":"4DB6CDAE-2534-4EB8-8F18-A2ABBB2DBA67","setup":{"platform":"ios","setup":true,"provider":"tor-js","saved":true},"onDevice":true,"torInForce":true,"provider":"tor-js","groupRpc":{"name":"group eth_chainId","ok":true,"ms":2307,"status":200,"result":"0x1"},"groupHeaders":{"name":"group echo headers","ok":true,"ms":987,"status":200,"userAgentPresent":true,"userAgent":"","headerNames":["host","user-agent","x-forwarded-proto","accept-encoding"]},"groupRelayer":{"name":"group relayer details","ok":true,"ms":579,"status":429,"message":"ThrottlerException: Too Many Requests"},"test":{"name":"Test (probeTorGateway)","ok":true,"ms":1122,"verdict":{"ok":true}},"draftRpc":{"name":"draft eth_chainId","ok":true,"ms":1611,"status":200,"result":"0x1"},"draftHeaders":{"name":"draft echo headers","ok":true,"ms":1385,"status":200,"userAgentPresent":true,"userAgent":"","headerNames":["host","user-agent","x-forwarded-proto","accept-encoding"]},"draftRelayer":{"name":"draft relayer details","ok":true,"ms":1223,"status":429,"message":"ThrottlerException: Too Many Requests"},"totalMs":9214}"#;
-
-    #[test]
-    fn a_real_report_passes_and_notes_rate_limits() {
-        let report: Value = serde_json::from_str(IOS_ARTI).unwrap();
-        let (verdict, reason) = verdict("tor-js", &report);
-        assert_eq!(verdict, Verdict::Pass);
-        assert!(reason.contains("6/6 calls"));
-        assert!(reason.contains("2 answered 429"));
-    }
+    use super::verdict;
 
     #[test]
-    fn a_failed_test_fails_and_says_why() {
-        let mut report: Value = serde_json::from_str(IOS_ARTI).unwrap();
-        report["test"] = json!({"name":"Test (probeTorGateway)","ok":true,"ms":1700,"verdict":{"ok":false,"error":"exit refused"}});
-        let (verdict, reason) = verdict("tor-js", &report);
-        assert_eq!(verdict, Verdict::Fail);
-        assert!(reason.contains("exit refused"), "{reason}");
-    }
-
-    #[test]
-    fn a_report_for_another_provider_is_the_benchs_fault() {
-        let report: Value = serde_json::from_str(IOS_ARTI).unwrap();
-        assert_eq!(verdict("nox", &report).0, Verdict::BenchBroken);
-    }
-
-    #[test]
-    fn a_report_missing_a_step_is_not_a_pass() {
-        let mut report: Value = serde_json::from_str(IOS_ARTI).unwrap();
-        report.as_object_mut().unwrap().remove("draftRpc");
-        assert_eq!(verdict("tor-js", &report).0, Verdict::BenchBroken);
-    }
-
-    #[test]
-    fn nym_may_lose_two_calls_and_nox_none() {
-        let mut report: Value = serde_json::from_str(IOS_ARTI).unwrap();
-        report["provider"] = json!("nym");
-        report["groupRpc"]["ok"] = json!(false);
-        report["groupHeaders"]["ok"] = json!(false);
-        assert_eq!(verdict("nym", &report).0, Verdict::Pass);
-        report["provider"] = json!("nox");
-        assert_eq!(verdict("nox", &report).0, Verdict::Fail);
-    }
-
-    #[test]
-    fn the_screens_own_error_fails() {
-        let report = json!({ "error": "Tor not in force" });
-        assert_eq!(verdict("nox", &report).0, Verdict::Fail);
+    fn judges_check_screen_reports() {
+        let vectors: Value = serde_json::from_str(include_str!("../../vectors/e2e.json")).unwrap();
+        let cases = vectors["verdict"].as_array().unwrap();
+        assert!(!cases.is_empty(), "e2e.json has no verdict cases");
+        for case in cases {
+            let (got, reason) = verdict(case["requested"].as_str().unwrap(), &case["report"]);
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+            for part in case["reason_contains"].as_array().unwrap() {
+                let part = part.as_str().unwrap();
+                assert!(reason.contains(part), "{}: {reason}", case["name"]);
+            }
+        }
     }
 }

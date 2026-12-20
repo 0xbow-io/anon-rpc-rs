@@ -79,25 +79,18 @@ fn idle_percent(line: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
+
+    use super::idle_percent;
 
     #[test]
     fn reads_iostats_real_lines() {
-        let line = "    4.79 5803 27.13     0.00    0  0.00     0.00    0  0.00  86 14  0  23.69 11.05 7.90";
-        assert_eq!(idle_percent(line), Some(0.0));
-        let line = "   33.11   12  0.39     0.00    0  0.00     0.00    0  0.00   7  3 90   5.01 6.10 7.20";
-        assert_eq!(idle_percent(line), Some(90.0));
-        assert_eq!(
-            idle_percent(
-                "              disk0               disk4               disk5       cpu    load average"
-            ),
-            None
-        );
-        assert_eq!(
-            idle_percent(
-                "    KB/t  tps  MB/s     KB/t  tps  MB/s     KB/t  tps  MB/s  us sy id   1m   5m   15m"
-            ),
-            None
-        );
+        let vectors: Value = serde_json::from_str(include_str!("../vectors/busy.json")).unwrap();
+        let cases = vectors["idle_percent"].as_array().unwrap();
+        assert!(!cases.is_empty(), "busy.json has no idle_percent cases");
+        for case in cases {
+            let idle = idle_percent(case["line"].as_str().unwrap());
+            assert_eq!(idle, case["idle"].as_f64(), "{}", case["name"]);
+        }
     }
 }

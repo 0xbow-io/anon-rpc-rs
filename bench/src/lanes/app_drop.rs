@@ -209,52 +209,71 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
 
-    fn calls() -> Vec<Value> {
-        vec![
-            json!({"sent":0,"ms":6082,"ok":true}),
-            json!({"sent":5017,"ms":1299,"ok":true}),
-            json!({"sent":60083,"ms":60000,"ok":false,"error":"The operation was aborted"}),
-            json!({"sent":205_000,"ms":8400,"ok":true}),
-            json!({"sent":215_000,"ms":400,"ok":true}),
-            json!({"sent":220_000,"ms":1000,"ok":false,"error":"TorAccessFailed"}),
-        ]
+    use super::{Phases, phases, verdict};
+
+    const FIRST_AFTER_TOLERANCE_S: f64 = 1e-6;
+
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
+        let cases = vectors[key].as_array().unwrap();
+        assert!(!cases.is_empty(), "app_drop.json has no {key} cases");
+        cases
+    }
+
+    fn pair(value: &Value) -> (u32, u32) {
+        let count = |at: usize| value[at].as_u64().map_or(0, |n| u32::try_from(n).unwrap());
+        (count(0), count(1))
+    }
+
+    fn read(value: &Value) -> Phases {
+        Phases {
+            before: pair(&value["before"]),
+            during: pair(&value["during"]),
+            after: pair(&value["after"]),
+            first_after_s: value["first_after_s"].as_f64(),
+            errors: value["errors"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|error| error.as_str().unwrap().to_owned())
+                .collect(),
+        }
     }
 
     #[test]
-    fn sorts_calls_by_when_they_were_sent() {
-        let read = phases(&calls(), 60.0, 210.0);
-        assert_eq!(read.before, (2, 2));
-        assert_eq!(read.during, (1, 2));
-        assert_eq!(read.after, (1, 2));
-        assert!((read.first_after_s.unwrap() - 3.4).abs() < 1e-6);
-        assert_eq!(read.errors, vec!["TorAccessFailed".to_owned()]);
-    }
-
-    #[test]
-    fn a_run_that_never_answers_fails() {
-        let good = Phases {
-            after: (10, 10),
-            first_after_s: Some(3.0),
-            ..Phases::default()
-        };
-        let stuck = Phases {
-            after: (0, 18),
-            ..Phases::default()
-        };
-        assert_eq!(verdict(&[good], 0).0, Verdict::Pass);
-        assert_eq!(verdict(&[stuck], 0).0, Verdict::Fail);
-        assert_eq!(verdict(&[], 2).0, Verdict::BenchBroken);
-    }
-
-    #[test]
-    fn most_runs_missing_is_broken() {
-        let good = Phases {
-            after: (10, 10),
-            first_after_s: Some(3.0),
-            ..Phases::default()
-        };
-        assert_eq!(verdict(&[good], 2).0, Verdict::BenchBroken);
+    fn reads_a_drop_run() {
+        let vectors: Value =
+            serde_json::from_str(include_str!("../../vectors/app_drop.json")).unwrap();
+        for case in cases(&vectors, "phases") {
+            let (down_s, up_s) = (
+                case["down_s"].as_f64().unwrap(),
+                case["up_s"].as_f64().unwrap(),
+            );
+            let got = phases(case["calls"].as_array().unwrap(), down_s, up_s);
+            let expected = read(&case["phases"]);
+            let counts = |p: &Phases| (p.before, p.during, p.after);
+            assert_eq!(counts(&got), counts(&expected), "{}", case["name"]);
+            assert_eq!(got.errors, expected.errors, "{}", case["name"]);
+            match (got.first_after_s, expected.first_after_s) {
+                (Some(got_s), Some(expected_s)) => assert!(
+                    (got_s - expected_s).abs() < FIRST_AFTER_TOLERANCE_S,
+                    "{}: {got_s}",
+                    case["name"]
+                ),
+                (got_s, expected_s) => assert_eq!(got_s, expected_s, "{}", case["name"]),
+            }
+        }
+        for case in cases(&vectors, "verdict") {
+            let runs: Vec<Phases> = case["runs"].as_array().unwrap().iter().map(read).collect();
+            let broken = usize::try_from(case["broken"].as_u64().unwrap()).unwrap();
+            let got = verdict(&runs, broken).0;
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

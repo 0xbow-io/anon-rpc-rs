@@ -110,24 +110,33 @@ fn summary_row(out: &mut String, key: &str, rows: &[Value]) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
+
+    use super::summarize;
 
     #[test]
     fn groups_and_counts() {
-        let lines = concat!(
-            r#"{"level":1,"filled":true,"fill_s":2.0,"busy":3.0,"error":null}"#,
-            "\n",
-            r#"{"level":1,"filled":true,"fill_s":4.0,"busy":5.0,"error":null}"#,
-            "\n",
-            r#"{"level":1,"filled":false,"fill_s":9.0,"error":null}"#,
-            "\n",
-            r#"{"level":1,"filled":false,"error":"no browser"}"#,
-            "\n",
-            "not json\n",
-        );
-        let out = summarize(lines, &["level"]);
-        let row = out.lines().nth(1).unwrap();
-        assert!(row.contains("2/3"), "{row}");
-        assert!(row.trim_end().ends_with('1'), "{row}");
+        let vectors: Value = serde_json::from_str(include_str!("../vectors/stats.json")).unwrap();
+        let cases = vectors["summarize"].as_array().unwrap();
+        assert!(!cases.is_empty(), "stats.json has no summarize cases");
+        for case in cases {
+            let by: Vec<&str> = case["by"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|field| field.as_str().unwrap())
+                .collect();
+            let out = summarize(case["lines"].as_str().unwrap(), &by);
+            let at = usize::try_from(case["row"].as_u64().unwrap()).unwrap();
+            let row = out.lines().nth(at).unwrap();
+            let contains = case["row_contains"].as_str().unwrap();
+            assert!(row.contains(contains), "{}: {row}", case["name"]);
+            let ends_with = case["row_ends_with"].as_str().unwrap();
+            assert!(
+                row.trim_end().ends_with(ends_with),
+                "{}: {row}",
+                case["name"]
+            );
+        }
     }
 }

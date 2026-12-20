@@ -365,12 +365,45 @@ pub fn run(env: &Env, origin: &str, cells: &[Cell]) -> Vec<Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
 
-    fn cell(gateway: bool) -> Cell {
+    use super::{Cell, DropMode, Engine, Shape, Summary, summarize, verdict};
+
+    const GATEWAY_FAULT: (u64, u64, DropMode) = (30, 150, DropMode::Restart);
+
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
+        let cases = vectors[key].as_array().unwrap();
+        assert!(!cases.is_empty(), "transport.json has no {key} cases");
+        cases
+    }
+
+    fn count(value: &Value) -> u32 {
+        value.as_u64().map_or(0, |n| u32::try_from(n).unwrap())
+    }
+
+    fn summary(value: &Value) -> Summary {
+        Summary {
+            calls: count(&value["calls"]),
+            answered: count(&value["answered"]),
+            workers: count(&value["workers"]),
+            dead_workers: count(&value["dead_workers"]),
+            replaced: count(&value["replaced"]),
+            skipped_exits: value["skipped_exits"].as_u64().unwrap_or(0),
+            after: (count(&value["after"][0]), count(&value["after"][1])),
+            first_after: value["first_after"].as_f64(),
+            errors: value["errors"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(kind, n)| (kind.clone(), n.as_u64().unwrap()))
+                .collect(),
+        }
+    }
+
+    fn cell(case: &Value) -> Cell {
         let mut shape = Shape::PAGE;
-        if gateway {
-            shape.gateway = Some((30, 150, DropMode::Restart));
+        if case["gateway"] == true {
+            shape.gateway = Some(GATEWAY_FAULT);
         }
         Cell {
             name: "c".into(),
@@ -378,71 +411,30 @@ mod tests {
             setup: "current".into(),
             engine: Engine::Chrome,
             shape,
-            min_answered: 0.9,
+            min_answered: case["min_answered"].as_f64().unwrap(),
             samples: 1,
         }
     }
 
-    fn result() -> Value {
-        json!({
-            "calls": [
-                {"id":"c0","group":"public:asp","label":"assets-stats","sentAt":3,"worker":0,"headAt":2410,"doneAt":2412,"status":200,"error":null},
-                {"id":"c1","group":"public:rpc","label":"block","sentAt":30010,"worker":0,"headAt":null,"doneAt":115_011,"status":null,"error":{"name":"AnonRpcError","code":"timeout","torKind":null,"exit":false,"message":"the call timed out"}},
-                {"id":"c2","group":"public:rpc","label":"block","sentAt":185_000,"worker":0,"headAt":188_000,"doneAt":188_100,"status":200,"error":null},
-                {"id":"c3","group":"public:asp","label":"statistics","sentAt":200_000,"worker":0,"headAt":null,"doneAt":205_000,"status":null,"error":{"code":"tor","torKind":"RemoteStreamError","exit":true,"message":"x"}}
-            ],
-            "workers": [
-                {"n":0,"sent":4,"answered":2,"closedBy":null},
-                {"n":1,"sent":2,"answered":0,"closedBy":"harness"}
-            ],
-            "log": {"tls.exit.skipped": 3}
-        })
-    }
-
     #[test]
-    fn reads_a_sample_around_its_fault() {
-        let summary = summarize(&result(), Some(180_000.0));
-        assert_eq!(summary.calls, 4);
-        assert_eq!(summary.answered, 2);
-        assert_eq!(summary.after, (2, 1));
-        assert_eq!(summary.first_after, Some(8.1));
-        assert_eq!(summary.workers, 2);
-        assert_eq!(summary.dead_workers, 1);
-        assert_eq!(summary.replaced, 1);
-        assert_eq!(summary.skipped_exits, 3);
-        assert_eq!(summary.errors.get("RemoteStreamError"), Some(&1));
-        assert_eq!(summary.errors.get("timeout"), Some(&1));
-    }
-
-    #[test]
-    fn a_worker_that_never_answered_after_the_fault_fails_the_cell() {
-        let good = summarize(&result(), Some(180_000.0));
-        let stuck = Summary {
-            calls: 30,
-            answered: 10,
-            after: (10, 0),
-            first_after: None,
-            ..Summary::default()
-        };
-        assert_eq!(verdict(&cell(true), &[good, stuck], 0).0, Verdict::Fail);
-    }
-
-    #[test]
-    fn no_samples_is_broken_and_low_answers_fail() {
-        assert_eq!(verdict(&cell(false), &[], 3).0, Verdict::BenchBroken);
-        let low = Summary {
-            calls: 10,
-            answered: 5,
-            ..Summary::default()
-        };
-        assert_eq!(verdict(&cell(false), &[low], 0).0, Verdict::Fail);
-        let high = Summary {
-            calls: 10,
-            answered: 10,
-            ..Summary::default()
-        };
-        let highs = [high];
-        assert_eq!(verdict(&cell(false), &highs, 0).0, Verdict::Pass);
-        assert_eq!(verdict(&cell(false), &highs, 2).0, Verdict::BenchBroken);
+    fn reads_samples_around_their_fault() {
+        let vectors: Value =
+            serde_json::from_str(include_str!("../../vectors/transport.json")).unwrap();
+        for case in cases(&vectors, "summarize") {
+            let got = summarize(&case["result"], case["up_ms"].as_f64());
+            assert_eq!(got, summary(&case["summary"]), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "verdict") {
+            let samples = case["summaries"].as_array().unwrap();
+            let summaries: Vec<Summary> = samples.iter().map(summary).collect();
+            let broken = usize::try_from(case["broken"].as_u64().unwrap()).unwrap();
+            let got = verdict(&cell(case), &summaries, broken).0;
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

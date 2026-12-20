@@ -1,0 +1,181 @@
+{
+  "summarize": [
+    {
+      "name": "a sample reads around its fault",
+      "result": {
+        "calls": [
+          {
+            "id": "c0",
+            "group": "public:asp",
+            "label": "assets-stats",
+            "sentAt": 3,
+            "worker": 0,
+            "headAt": 2410,
+            "doneAt": 2412,
+            "status": 200,
+            "error": null
+          },
+          {
+            "id": "c1",
+            "group": "public:rpc",
+            "label": "block",
+            "sentAt": 30010,
+            "worker": 0,
+            "headAt": null,
+            "doneAt": 115011,
+            "status": null,
+            "error": {
+              "name": "AnonRpcError",
+              "code": "timeout",
+              "torKind": null,
+              "exit": false,
+              "message": "the call timed out"
+            }
+          },
+          {
+            "id": "c2",
+            "group": "public:rpc",
+            "label": "block",
+            "sentAt": 185000,
+            "worker": 0,
+            "headAt": 188000,
+            "doneAt": 188100,
+            "status": 200,
+            "error": null
+          },
+          {
+            "id": "c3",
+            "group": "public:asp",
+            "label": "statistics",
+            "sentAt": 200000,
+            "worker": 0,
+            "headAt": null,
+            "doneAt": 205000,
+            "status": null,
+            "error": {
+              "code": "tor",
+              "torKind": "RemoteStreamError",
+              "exit": true,
+              "message": "x"
+            }
+          }
+        ],
+        "workers": [
+          {
+            "n": 0,
+            "sent": 4,
+            "answered": 2,
+            "closedBy": null
+          },
+          {
+            "n": 1,
+            "sent": 2,
+            "answered": 0,
+            "closedBy": "harness"
+          }
+        ],
+        "log": {
+          "tls.exit.skipped": 3
+        }
+      },
+      "up_ms": 180000.0,
+      "summary": {
+        "calls": 4,
+        "answered": 2,
+        "workers": 2,
+        "dead_workers": 1,
+        "replaced": 1,
+        "skipped_exits": 3,
+        "after": [
+          2,
+          1
+        ],
+        "first_after": 8.1,
+        "errors": {
+          "RemoteStreamError": 1,
+          "timeout": 1
+        }
+      }
+    }
+  ],
+  "verdict": [
+    {
+      "name": "a sample that never answered after the fault fails the cell",
+      "gateway": true,
+      "min_answered": 0.9,
+      "summaries": [
+        {
+          "calls": 4,
+          "answered": 2,
+          "workers": 2,
+          "dead_workers": 1,
+          "replaced": 1,
+          "skipped_exits": 3,
+          "after": [
+            2,
+            1
+          ],
+          "first_after": 8.1
+        },
+        {
+          "calls": 30,
+          "answered": 10,
+          "after": [
+            10,
+            0
+          ],
+          "first_after": null
+        }
+      ],
+      "broken": 0,
+      "verdict": "fail"
+    },
+    {
+      "name": "no samples is broken",
+      "gateway": false,
+      "min_answered": 0.9,
+      "summaries": [],
+      "broken": 3,
+      "verdict": "bench-broken"
+    },
+    {
+      "name": "low answers fail",
+      "gateway": false,
+      "min_answered": 0.9,
+      "summaries": [
+        {
+          "calls": 10,
+          "answered": 5
+        }
+      ],
+      "broken": 0,
+      "verdict": "fail"
+    },
+    {
+      "name": "every call answered passes",
+      "gateway": false,
+      "min_answered": 0.9,
+      "summaries": [
+        {
+          "calls": 10,
+          "answered": 10
+        }
+      ],
+      "broken": 0,
+      "verdict": "pass"
+    },
+    {
+      "name": "most samples missing is broken",
+      "gateway": false,
+      "min_answered": 0.9,
+      "summaries": [
+        {
+          "calls": 10,
+          "answered": 10
+        }
+      ],
+      "broken": 2,
+      "verdict": "bench-broken"
+    }
+  ]
+}

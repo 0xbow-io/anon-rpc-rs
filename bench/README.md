@@ -34,6 +34,10 @@ The `arti` lane runs an Arti client inside the bench process. It's behind a Carg
 cargo run -p anon-rpc-bench --release --features arti -- arti --samples 8 --at-once 4 --out RESULTS
 ```
 
+## Known-answer vectors
+
+The JSON files in `vectors/` hold known-answer cases for the bench's parsers and lane verdicts, and `cargo test -p anon-rpc-bench` checks every case.
+
 ## How the bench works
 
 The modules outside `src/lanes/` are the parts that every lane shares.

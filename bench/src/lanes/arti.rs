@@ -182,15 +182,34 @@ pub fn run(env: &Env, plan: &Plan) -> Outcome {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
+
+    use super::verdict;
+
+    fn count(value: &Value) -> u32 {
+        u32::try_from(value.as_u64().unwrap()).unwrap()
+    }
 
     #[test]
     fn a_silent_client_fails() {
-        assert_eq!(verdict(&[(9, 9, Some(20.0))], 0).0, Verdict::Pass);
-        assert_eq!(
-            verdict(&[(9, 9, Some(20.0)), (0, 9, None)], 0).0,
-            Verdict::Fail
-        );
-        assert_eq!(verdict(&[], 1).0, Verdict::BenchBroken);
+        let vectors: Value = serde_json::from_str(include_str!("../../vectors/arti.json")).unwrap();
+        let cases = vectors["verdict"].as_array().unwrap();
+        assert!(!cases.is_empty(), "arti.json has no verdict cases");
+        for case in cases {
+            let samples: Vec<(u32, u32, Option<f64>)> = case["samples"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|sample| (count(&sample[0]), count(&sample[1]), sample[2].as_f64()))
+                .collect();
+            let broken = usize::try_from(case["broken"].as_u64().unwrap()).unwrap();
+            let got = verdict(&samples, broken).0;
+            assert_eq!(
+                got.name(),
+                case["verdict"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

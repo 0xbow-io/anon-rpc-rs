@@ -181,39 +181,40 @@ fn mime(path: &Path) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
+    use std::path::Path;
 
-    fn site() -> PathBuf {
+    use super::{mime, resolve};
+
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
+        let cases = vectors[key].as_array().unwrap();
+        assert!(!cases.is_empty(), "serve.json has no {key} cases");
+        cases
+    }
+
+    #[test]
+    fn serves_as_the_site_host_does() {
+        let vectors: Value = serde_json::from_str(include_str!("../vectors/serve.json")).unwrap();
         let dir = std::env::temp_dir().join(format!("bench-site-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("explore")).unwrap();
-        std::fs::write(dir.join("index.html"), "root").unwrap();
-        std::fs::write(dir.join("about.html"), "about").unwrap();
-        std::fs::write(dir.join("explore/index.html"), "explore").unwrap();
-        std::fs::write(dir.join("a b.wasm"), "w").unwrap();
-        dir
-    }
-
-    #[test]
-    fn resolves_as_the_site_host_does() {
-        let dir = site();
-        let name = |t: &str| {
-            resolve(&dir, t)
-                .unwrap()
-                .strip_prefix(&dir)
-                .unwrap()
-                .display()
-                .to_string()
-        };
-        assert_eq!(name("/"), "index.html");
-        assert_eq!(name("/about"), "about.html");
-        assert_eq!(name("/explore?x=1"), "explore/index.html");
-        assert_eq!(name("/a%20b.wasm"), "a b.wasm");
-        assert_eq!(name("/nowhere"), "index.html");
-        assert_eq!(name("/../secret"), "index.html");
-    }
-
-    #[test]
-    fn wasm_has_the_type_streaming_needs() {
-        assert_eq!(mime(Path::new("x.wasm")), "application/wasm");
+        for file in cases(&vectors, "files") {
+            let name = file.as_str().unwrap();
+            let path = dir.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, name).unwrap();
+        }
+        for case in cases(&vectors, "resolve") {
+            let found = resolve(&dir, case["target"].as_str().unwrap()).unwrap();
+            let relative = found.strip_prefix(&dir).unwrap().display().to_string();
+            assert_eq!(relative, case["path"].as_str().unwrap(), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "mime") {
+            let path = Path::new(case["path"].as_str().unwrap());
+            assert_eq!(
+                mime(path),
+                case["type"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

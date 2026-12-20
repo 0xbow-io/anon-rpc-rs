@@ -1153,55 +1153,47 @@ impl Page {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
 
-    #[test]
-    fn reads_chromes_devtools_port_file() {
-        let text = "60123\n/devtools/browser/8c1f2d0e-0d5a-4a2e-9a55-5b3c1d7a9e10\n";
-        assert_eq!(
-            parse_devtools_port(text).unwrap(),
-            "ws://127.0.0.1:60123/devtools/browser/8c1f2d0e-0d5a-4a2e-9a55-5b3c1d7a9e10"
-        );
-        assert_eq!(parse_devtools_port("60123\n"), None);
+    use super::{origin_of, parse_bidi_line, parse_devtools_port, read_response, unchunk};
+
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
+        let cases = vectors[key].as_array().unwrap();
+        assert!(!cases.is_empty(), "browser.json has no {key} cases");
+        cases
+    }
+
+    fn text<'a>(case: &'a Value, key: &str) -> &'a str {
+        case[key].as_str().unwrap()
     }
 
     #[test]
-    fn reads_firefoxs_listening_line() {
-        let text = "*** You are running in headless mode.\nWebDriver BiDi listening on ws://127.0.0.1:60503\n";
-        assert_eq!(
-            parse_bidi_line(text).unwrap(),
-            "ws://127.0.0.1:60503/session"
-        );
-        assert_eq!(
-            parse_bidi_line("*** You are running in headless mode.\n"),
-            None
-        );
-    }
-
-    #[test]
-    fn reads_an_origin() {
-        assert_eq!(
-            origin_of("http://127.0.0.1:9200/explore?x=1"),
-            Some("http://127.0.0.1:9200")
-        );
-        assert_eq!(
-            origin_of("http://127.0.0.1:9200"),
-            Some("http://127.0.0.1:9200")
-        );
-        assert_eq!(origin_of("about:blank"), None);
-    }
-
-    #[test]
-    fn a_stated_length_ends_a_response() {
-        let mut text: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nokEXTRA";
-        assert_eq!(read_response(&mut text).unwrap(), "ok");
-        let mut chunked: &[u8] =
-            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n";
-        assert_eq!(read_response(&mut chunked).unwrap(), "ok");
-    }
-
-    #[test]
-    fn joins_chunks() {
-        assert_eq!(unchunk("3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n"), "abcde");
+    fn reads_what_browsers_print_and_serve() {
+        let vectors: Value = serde_json::from_str(include_str!("../vectors/browser.json")).unwrap();
+        for case in cases(&vectors, "devtools_port") {
+            let url = parse_devtools_port(text(case, "text"));
+            assert_eq!(url.as_deref(), case["url"].as_str(), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "bidi_line") {
+            let url = parse_bidi_line(text(case, "text"));
+            assert_eq!(url.as_deref(), case["url"].as_str(), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "origin") {
+            let origin = origin_of(text(case, "url"));
+            assert_eq!(origin, case["origin"].as_str(), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "response") {
+            let mut raw = text(case, "raw").as_bytes();
+            let body = read_response(&mut raw).unwrap();
+            assert_eq!(body, text(case, "body"), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "unchunk") {
+            assert_eq!(
+                unchunk(text(case, "text")),
+                text(case, "body"),
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

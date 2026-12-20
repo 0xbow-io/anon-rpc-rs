@@ -162,77 +162,25 @@ fn rpc_methods(body: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::Value;
+    use std::path::Path;
 
-    fn real() -> Frontend {
-        Frontend::read(Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/frontend.json"
-        )))
-        .unwrap()
+    use super::{Frontend, host_of};
+
+    fn cases<'a>(vectors: &'a Value, key: &str) -> &'a [Value] {
+        let cases = vectors[key].as_array().unwrap();
+        assert!(!cases.is_empty(), "config.json has no {key} cases");
+        cases
     }
 
-    #[test]
-    fn allows_only_the_direct_traffic_the_old_lane_saw() {
-        let c = real();
-        let call = r#"{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[]}"#;
-        let chain = r#"[{"method":"eth_chainId"},{"method":"eth_call"}]"#;
-        let write = r#"{"method":"eth_sendRawTransaction"}"#;
-        assert!(c.direct_allowed("POST", "https://ethereum-rpc.publicnode.com/", Some(call)));
-        assert!(c.direct_allowed(
-            "POST",
-            "https://ethereum-sepolia-rpc.publicnode.com",
-            Some(chain)
-        ));
-        assert!(!c.direct_allowed("POST", "https://ethereum-rpc.publicnode.com/", Some(write)));
-        assert!(!c.direct_allowed(
-            "POST",
-            "https://ethereum-rpc.publicnode.com/",
-            Some("not json")
-        ));
-        assert!(c.direct_allowed("POST", "https://ethereum-rpc.publicnode.com/", None));
-        assert!(c.direct_allowed(
-            "GET",
-            "https://cdn.jsdelivr.net/npm/tor-js@0.4.4/dist/anon-rpc-worker.js",
-            None
-        ));
-        assert!(c.direct_allowed(
-            "GET",
-            "https://raw.githubusercontent.com/hisoka-io/anon-rpc/keccak/d9/fa",
-            None
-        ));
-        assert!(c.direct_allowed(
-            "GET",
-            "https://validator.nymtech.net/api/v2/unstable/nym-nodes/skimmed/entry-gateways",
-            None
-        ));
-        assert!(c.direct_allowed("GET", "https://gateway13.petroff-staking.space:9001/", None));
-        assert!(c.direct_allowed("GET", "wss://gw-sg-01.nym.aethergate.org:9001/", None));
-        assert!(!c.direct_allowed(
-            "POST",
-            "https://gateway13.petroff-staking.space:9001/",
-            None
-        ));
-        assert!(!c.direct_allowed("GET", "https://example.com:9002/", None));
-        assert!(!c.direct_allowed("POST", "https://cdn.jsdelivr.net/x", None));
-        assert!(!c.direct_allowed(
-            "GET",
-            "https://api-v2.0xbow.io/all/public/assets-stats",
-            None
-        ));
+    fn text<'a>(case: &'a Value, key: &str) -> &'a str {
+        case[key].as_str().unwrap()
     }
 
-    #[test]
-    fn reads_hosts() {
-        assert_eq!(host_of("https://a.example:8443/x?y"), "a.example");
-        assert_eq!(host_of("https://a.example"), "a.example");
-    }
-
-    #[test]
-    fn only_tor_js_gets_a_gateway() {
-        let config = Frontend {
-            storage_key: "k".into(),
-            gateway: "g".into(),
+    fn synthetic(values: &Value) -> Frontend {
+        Frontend {
+            storage_key: text(values, "storage_key").to_owned(),
+            gateway: text(values, "gateway").to_owned(),
             filled: String::new(),
             closed: String::new(),
             full: String::new(),
@@ -242,9 +190,39 @@ mod tests {
             direct_rpc_methods: Vec::new(),
             direct_ports: Vec::new(),
             asp: String::new(),
-        };
-        assert!(config.settings("tor-js").contains(r#""gatewayUrl":"g""#));
-        assert!(config.settings("nox").contains(r#""gatewayUrl":"""#));
-        assert!(config.preload("nox").contains("localStorage.setItem(\"k\""));
+        }
+    }
+
+    #[test]
+    fn reads_the_app_values() {
+        let vectors: Value = serde_json::from_str(include_str!("../vectors/config.json")).unwrap();
+        let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/frontend.json"));
+        let real = Frontend::read(path).unwrap();
+        for case in cases(&vectors, "direct_allowed") {
+            let (method, url) = (text(case, "method"), text(case, "url"));
+            let allowed = real.direct_allowed(method, url, case["body"].as_str());
+            assert_eq!(Some(allowed), case["allowed"].as_bool(), "{}", case["name"]);
+        }
+        for case in cases(&vectors, "host_of") {
+            assert_eq!(
+                host_of(text(case, "url")),
+                text(case, "host"),
+                "{}",
+                case["name"]
+            );
+        }
+        let config = synthetic(&vectors["frontend"]);
+        for case in cases(&vectors, "settings") {
+            let provider = text(case, "provider");
+            let out = match text(case, "call") {
+                "preload" => config.preload(provider),
+                _ => config.settings(provider),
+            };
+            assert!(
+                out.contains(text(case, "contains")),
+                "{}: {out}",
+                case["name"]
+            );
+        }
     }
 }
