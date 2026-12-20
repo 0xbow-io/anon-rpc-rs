@@ -178,10 +178,13 @@ def cell.Command.Insts.CoreCmpPartialOrdCommand : core.cmp.PartialOrd
 /-- Trait implementation: [anon_rpc_tor::cell::{impl core::cmp::Ord for anon_rpc_tor::cell::Command}]
     Source: 'src/cell.rs', lines 15:56-15:59 -/
 @[reducible]
-def cell.Command.Insts.CoreCmpOrd : core.cmp.Ord cell.Command := {
+impl_def cell.Command.Insts.CoreCmpOrd : core.cmp.Ord cell.Command := {
   eqInst := cell.Command.Insts.CoreCmpEq
   partialOrdInst := cell.Command.Insts.CoreCmpPartialOrdCommand
   cmp := cell.Command.Insts.CoreCmpOrd.cmp
+  max := core.cmp.Ord.max.trait_default cell.Command.Insts.CoreCmpOrd
+  min := core.cmp.Ord.min.trait_default cell.Command.Insts.CoreCmpOrd
+  clamp := core.cmp.Ord.clamp.trait_default cell.Command.Insts.CoreCmpOrd
 }
 
 /-- [anon_rpc_tor::cell::{anon_rpc_tor::cell::Command}::from_u8]:
@@ -800,6 +803,650 @@ def cell.encode_var
     let right_val1 ← i6 + i7
     massert (left_val1 = right_val1)
     ok out4
+
+/-- [anon_rpc_tor::path::cbt::BUCKET_WIDTH_MS]
+    Source: 'src/path/cbt.rs', lines 7:0-7:36
+    Visibility: public -/
+@[global_simps, irreducible] def path.cbt.BUCKET_WIDTH_MS : Std.U32 := 10#u32
+
+/-- [anon_rpc_tor::path::cbt::ACTION_LEN_MAX]
+    Source: 'src/path/cbt.rs', lines 12:0-12:30 -/
+@[global_simps, irreducible] def path.cbt.ACTION_LEN_MAX : Std.U8 := 64#u8
+
+/-- [anon_rpc_tor::path::cbt::ONE_WAY_LEN_MAX]
+    Source: 'src/path/cbt.rs', lines 13:0-13:32 -/
+@[global_simps, irreducible] def path.cbt.ONE_WAY_LEN_MAX : Std.U8 := 128#u8
+
+/-- [anon_rpc_tor::path::cbt::PERCENT]
+    Source: 'src/path/cbt.rs', lines 14:0-14:25 -/
+@[global_simps, irreducible] def path.cbt.PERCENT : Std.U64 := 100#u64
+
+/-- [anon_rpc_tor::path::cbt::build_scale]:
+    Source: 'src/path/cbt.rs', lines 25:0-28:1 -/
+def path.cbt.build_scale (length : Std.U8) : Result Std.U64 := do
+  let length1 ← lift (core.convert.num.FromU64U8.from length)
+  let i ← length1 + 1#u64
+  let i1 ← length1 * i
+  i1 / 2#u64
+
+/-- [anon_rpc_tor::path::cbt::{anon_rpc_tor::path::cbt::Action}::timeout_scale]:
+    Source: 'src/path/cbt.rs', lines 31:4-42:5
+    Visibility: public -/
+def path.cbt.Action.timeout_scale
+  (self : path.cbt.Action) : Result Std.U64 := do
+  match self with
+  | path.cbt.Action.BuildCircuit length =>
+    let i ← core.cmp.impls.OrdU8.clamp length 3#u8 path.cbt.ACTION_LEN_MAX
+    let i1 ← path.cbt.build_scale i
+    i1 * 2#u64
+  | path.cbt.Action.ExtendCircuit initial last =>
+    let initial1 ←
+      lift (core.cmp.impls.OrdU8.min initial path.cbt.ACTION_LEN_MAX)
+    let last1 ←
+      core.cmp.impls.OrdU8.clamp last initial1 path.cbt.ACTION_LEN_MAX
+    let i ← path.cbt.build_scale last1
+    let i1 ← path.cbt.build_scale initial1
+    let i2 ← i - i1
+    i2 * 2#u64
+  | path.cbt.Action.RoundTrip length =>
+    let i ← lift (core.cmp.impls.OrdU8.min length path.cbt.ACTION_LEN_MAX)
+    let i1 ← lift (core.convert.num.FromU64U8.from i)
+    i1 * 2#u64
+  | path.cbt.Action.OneWay length =>
+    let i ← lift (core.cmp.impls.OrdU8.min length path.cbt.ONE_WAY_LEN_MAX)
+    ok (core.convert.num.FromU64U8.from i)
+
+/-- [anon_rpc_tor::path::cbt::bucket_center]:
+    Source: 'src/path/cbt.rs', lines 68:0-70:1 -/
+def path.cbt.bucket_center (time_ms : Std.U32) : Result Std.U32 := do
+  let i ← time_ms / path.cbt.BUCKET_WIDTH_MS
+  let i1 ← i * path.cbt.BUCKET_WIDTH_MS
+  let i2 ← path.cbt.BUCKET_WIDTH_MS / 2#u32
+  i1 + i2
+
+/-- [anon_rpc_tor::path::fixed::RESULT_FRACTION_BITS]
+    Source: 'src/path/fixed.rs', lines 64:0-64:48 -/
+@[global_simps, irreducible]
+def path.fixed.RESULT_FRACTION_BITS : Std.U32 := 32#u32
+
+/-- [anon_rpc_tor::path::cbt::q32]:
+    Source: 'src/path/cbt.rs', lines 72:0-74:1 -/
+def path.cbt.q32 (ms : Std.U64) : Result Std.U128 := do
+  let i ← lift (core.convert.num.FromU128U64.from ms)
+  i <<< path.fixed.RESULT_FRACTION_BITS
+
+/-- [anon_rpc_tor::path::cbt::saturate_ms]:
+    Source: 'src/path/cbt.rs', lines 76:0-78:1 -/
+def path.cbt.saturate_ms (ms : Std.U64) : Result Std.U32 := do
+  let r ← U32.Insts.CoreConvertTryFromU64TryFromIntError.try_from ms
+  ok (core.result.Result.unwrap_or r core.num.U32.MAX)
+
+/-- [anon_rpc_tor::path::fixed::FRACTION_BITS]
+    Source: 'src/path/fixed.rs', lines 4:0-4:30 -/
+@[global_simps, irreducible] def path.fixed.FRACTION_BITS : Std.U32 := 64#u32
+
+/-- [anon_rpc_tor::path::fixed::MANTISSA_BITS]
+    Source: 'src/path/fixed.rs', lines 3:0-3:30 -/
+@[global_simps, irreducible] def path.fixed.MANTISSA_BITS : Std.U32 := 62#u32
+
+/-- [anon_rpc_tor::path::fixed::log2]: loop body 0:
+    Source: 'src/path/fixed.rs', lines 26:4-31:5 -/
+@[rust_loop_body]
+def path.fixed.log2_loop.body
+  (iter : core.iter.adapters.rev.Rev (core.ops.range.Range Std.U32))
+  (mantissa : Std.U64) (fraction : Std.U128) :
+  Result (ControlFlow ((core.iter.adapters.rev.Rev (core.ops.range.Range
+    Std.U32)) × Std.U64 × Std.U128) Std.U128)
+  := do
+  let (o, iter1) ←
+    core.iter.adapters.rev.Rev.Insts.CoreIterTraitsIteratorIterator.next
+      (core.ops.range.Range.Insts.DoubleEndedIterator core.iter.range.StepU32)
+      iter
+  match o with
+  | none => ok (done fraction)
+  | some bit =>
+    let i ← lift (core.convert.num.FromU128U64.from mantissa)
+    let i1 ← lift (core.convert.num.FromU128U64.from mantissa)
+    let i2 ← i * i1
+    let square ← i2 >>> path.fixed.MANTISSA_BITS
+    let i3 ← 2#u128 <<< path.fixed.MANTISSA_BITS
+    let carry ← lift (core.convert.num.FromU32Bool.from (square >= i3))
+    let i4 ← square >>> carry
+    let r ← U64.Insts.CoreConvertTryFromU128TryFromIntError.try_from i4
+    let mantissa1 ← lift (core.result.Result.unwrap_or r core.num.U64.MAX)
+    let i5 ← lift (core.convert.num.FromU128U32.from carry)
+    let i6 ← i5 <<< bit
+    let fraction1 ← lift (fraction ||| i6)
+    ok (cont (iter1, mantissa1, fraction1))
+
+/-- [anon_rpc_tor::path::fixed::log2]: loop 0:
+    Source: 'src/path/fixed.rs', lines 26:4-31:5 -/
+@[rust_loop]
+def path.fixed.log2_loop
+  (iter : core.iter.adapters.rev.Rev (core.ops.range.Range Std.U32))
+  (mantissa : Std.U64) (fraction : Std.U128) :
+  Result Std.U128
+  := do
+  loop
+    (fun (iter1, mantissa1, fraction1) => path.fixed.log2_loop.body iter1
+      mantissa1 fraction1)
+    (iter, mantissa, fraction)
+
+/-- [anon_rpc_tor::path::fixed::log2]:
+    Source: 'src/path/fixed.rs', lines 17:0-33:1 -/
+def path.fixed.log2 (x : Std.U64) : Result Std.U128 := do
+  massert (x > 0#u64)
+  let integer ← core.num.U64.ilog2 x
+  let mantissa ←
+    if integer >= path.fixed.MANTISSA_BITS
+    then do
+         let i ← integer - path.fixed.MANTISSA_BITS
+         x >>> i
+    else do
+         let i ← path.fixed.MANTISSA_BITS - integer
+         x <<< i
+  let iter ←
+    core.iter.traits.iterator.Iterator.rev.trait_default
+      (core.iter.traits.iterator.IteratorRange core.iter.range.StepU32)
+      (core.ops.range.Range.Insts.DoubleEndedIterator core.iter.range.StepU32)
+      { start := 0#u32, «end» := path.fixed.FRACTION_BITS }
+  let fraction ← path.fixed.log2_loop iter mantissa 0#u128
+  let i ← lift (core.convert.num.FromU128U32.from integer)
+  let i1 ← i <<< 64#i32
+  ok (i1 ||| fraction)
+
+/-- [anon_rpc_tor::path::fixed::LOW_MASK]
+    Source: 'src/path/fixed.rs', lines 6:0-6:37 -/
+@[global_simps, irreducible]
+def path.fixed.LOW_MASK : Result Std.U128 := do
+  let i ← 1#u128 <<< 64#i32
+  i - 1#u128
+
+/-- [anon_rpc_tor::path::fixed::ONE]
+    Source: 'src/path/fixed.rs', lines 1:0-1:26 -/
+@[global_simps, irreducible]
+def path.fixed.ONE : Result Std.U128 := 1#u128 <<< 64#i32
+
+/-- [anon_rpc_tor::path::fixed::mul]:
+    Source: 'src/path/fixed.rs', lines 8:0-15:1 -/
+def path.fixed.mul
+  (a : Std.U128) (b : Std.U128) : Result (Option Std.U128) := do
+  let a_high ← a >>> 64#i32
+  let i ← path.fixed.LOW_MASK
+  let a_low ← lift (a &&& i)
+  let b_high ← b >>> 64#i32
+  let b_low ← lift (b &&& i)
+  let o ← lift (U128.checked_mul a_high b_high)
+  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let i1 ← path.fixed.ONE
+    let o1 ← lift (U128.checked_mul val i1)
+    let cf1 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      let i2 ← a_high * b_low
+      let i3 ← a_low * b_high
+      let o2 ← lift (U128.checked_add i2 i3)
+      let cf2 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val2 =>
+        let i4 ← a_low * b_low
+        let bottom ← i4 >>> 64#i32
+        let o3 ← lift (U128.checked_add val1 val2)
+        let cf3 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o3
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue val3 =>
+          ok (U128.checked_add val3 bottom)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+            Std.U128 residual
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+          Std.U128 residual
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+        Std.U128 residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+      Std.U128 residual
+
+/-- [anon_rpc_tor::path::fixed::LN2]
+    Source: 'src/path/fixed.rs', lines 2:0-2:40 -/
+@[global_simps, irreducible]
+def path.fixed.LN2 : Std.U128 := 12786308645202655660#u128
+
+/-- [anon_rpc_tor::path::fixed::ln_ratio]:
+    Source: 'src/path/fixed.rs', lines 83:0-87:1 -/
+def path.fixed.ln_ratio
+  (numerator : Std.U64) (denominator : Std.U64) : Result Std.U128 := do
+  massert (numerator >= denominator)
+  let i ← path.fixed.log2 numerator
+  let i1 ← path.fixed.log2 denominator
+  let log_ratio ← lift (core.num.U128.saturating_sub i i1)
+  let o ← path.fixed.mul log_ratio path.fixed.LN2
+  ok (core.option.Option.unwrap_or o core.num.U128.MAX)
+
+/-- [anon_rpc_tor::path::cbt::quantile_ln_ratio]:
+    Source: 'src/path/cbt.rs', lines 276:0-279:1 -/
+def path.cbt.quantile_ln_ratio (pct : Std.U32) : Result Std.U128 := do
+  let i ← lift (core.cmp.impls.OrdU32.min pct 99#u32)
+  let pct1 ← lift (core.convert.num.FromU64U32.from i)
+  let i1 ← path.cbt.PERCENT - pct1
+  path.fixed.ln_ratio path.cbt.PERCENT i1
+
+/-- [anon_rpc_tor::path::fixed::EXP_TERMS_MAX]
+    Source: 'src/path/fixed.rs', lines 5:0-5:30 -/
+@[global_simps, irreducible] def path.fixed.EXP_TERMS_MAX : Std.U32 := 40#u32
+
+/-- [anon_rpc_tor::path::fixed::exp_fraction]: loop body 0:
+    Source: 'src/path/fixed.rs', lines 53:4-60:5 -/
+@[rust_loop_body]
+def path.fixed.exp_fraction_loop.body
+  (exponent : Std.U128) (iter : core.ops.range.RangeInclusive Std.U32)
+  (sum : Std.U128) (term : Std.U128) :
+  Result (ControlFlow ((core.ops.range.RangeInclusive Std.U32) × Std.U128 ×
+    Std.U128) Std.U128)
+  := do
+  let (o, iter1) ←
+    core.ops.range.RangeInclusive.Insts.CoreIterTraitsIteratorIterator.next
+      core.iter.range.StepU32 iter
+  match o with
+  | none => ok (done sum)
+  | some k =>
+    let i ← term * exponent
+    let i1 ← i >>> 64#i32
+    let r ← U64.Insts.CoreConvertTryFromU128TryFromIntError.try_from i1
+    let product ← lift (core.result.Result.unwrap_or r core.num.U64.MAX)
+    let i2 ← lift (core.convert.num.FromU64U32.from k)
+    let i3 ← product / i2
+    let term1 ← lift (core.convert.num.FromU128U64.from i3)
+    if term1 = 0#u128
+    then ok (done sum)
+    else let sum1 ← sum + term1
+         ok (cont (iter1, sum1, term1))
+
+/-- [anon_rpc_tor::path::fixed::exp_fraction]: loop 0:
+    Source: 'src/path/fixed.rs', lines 53:4-60:5 -/
+@[rust_loop]
+def path.fixed.exp_fraction_loop
+  (iter : core.ops.range.RangeInclusive Std.U32) (exponent : Std.U128)
+  (sum : Std.U128) (term : Std.U128) :
+  Result Std.U128
+  := do
+  loop
+    (fun (iter1, sum1, term1) => path.fixed.exp_fraction_loop.body exponent
+      iter1 sum1 term1)
+    (iter, sum, term)
+
+/-- [anon_rpc_tor::path::fixed::exp_fraction]:
+    Source: 'src/path/fixed.rs', lines 48:0-62:1 -/
+def path.fixed.exp_fraction (fraction : Std.U128) : Result Std.U128 := do
+  let i ← path.fixed.ONE
+  massert (fraction < i)
+  let i1 ← fraction * path.fixed.LN2
+  let exponent ← i1 >>> 64#i32
+  let iter ← core.ops.range.RangeInclusive.new 1#u32 path.fixed.EXP_TERMS_MAX
+  path.fixed.exp_fraction_loop iter exponent i i
+
+/-- [anon_rpc_tor::path::fixed::exp2_scaled]:
+    Source: 'src/path/fixed.rs', lines 66:0-81:1 -/
+def path.fixed.exp2_scaled
+  (base : Std.U64) (exponent : Std.U128) : Result Std.U128 := do
+  let whole ← exponent >>> 64#i32
+  let i ← lift (core.convert.num.FromU128U64.from base)
+  let i1 ← path.fixed.LOW_MASK
+  let i2 ← lift (exponent &&& i1)
+  let i3 ← path.fixed.exp_fraction i2
+  let scaled ← i * i3
+  let r ← U32.Insts.CoreConvertTryFromU128TryFromIntError.try_from whole
+  match r with
+  | core.result.Result.Ok shift =>
+    let drop ← path.fixed.FRACTION_BITS - path.fixed.RESULT_FRACTION_BITS
+    if shift <= drop
+    then let i4 ← drop - shift
+         scaled >>> i4
+    else
+      let raise ← shift - drop
+      let i4 ← lift (core.num.U128.leading_zeros scaled)
+      if raise > i4
+      then ok core.num.U128.MAX
+      else scaled <<< raise
+  | core.result.Result.Err _ => ok core.num.U128.MAX
+
+/-- [anon_rpc_tor::path::cbt::quantile::{impl core::ops::function::FnOnce<(u128,), u128> for anon_rpc_tor::path::cbt::quantile::{closure}<'_0>}::call_once]:
+    Source: 'src/path/cbt.rs', lines 290:31-290:74 -/
+def
+  path.cbt.quantile.closure.Insts.CoreOpsFunctionFnOnceTupleU128U128.call_once
+  (c : path.cbt.quantile.closure) (tupled_args : Std.U128) :
+  Result Std.U128
+  := do
+  path.fixed.exp2_scaled c tupled_args
+
+/-- Trait implementation: [anon_rpc_tor::path::cbt::quantile::{impl core::ops::function::FnOnce<(u128,), u128> for anon_rpc_tor::path::cbt::quantile::{closure}<'_0>}]
+    Source: 'src/path/cbt.rs', lines 290:31-290:74 -/
+@[reducible]
+def path.cbt.quantile.closure.Insts.CoreOpsFunctionFnOnceTupleU128U128 :
+  core.ops.function.FnOnce path.cbt.quantile.closure Std.U128 Std.U128 := {
+  call_once :=
+    path.cbt.quantile.closure.Insts.CoreOpsFunctionFnOnceTupleU128U128.call_once
+}
+
+/-- [anon_rpc_tor::path::cbt::quantile]:
+    Source: 'src/path/cbt.rs', lines 288:0-291:1 -/
+def path.cbt.quantile
+  (xm : Std.U64) (inv_alpha_log2 : Std.U128) (ln_ratio : Std.U128) :
+  Result Std.U128
+  := do
+  let exponent ← path.fixed.mul inv_alpha_log2 ln_ratio
+  core.option.Option.map_or
+    path.cbt.quantile.closure.Insts.CoreOpsFunctionFnOnceTupleU128U128 exponent
+    core.num.U128.MAX xm
+
+/-- [anon_rpc_tor::path::cbt::scaled_ms]:
+    Source: 'src/path/cbt.rs', lines 293:0-300:1 -/
+def path.cbt.scaled_ms
+  (value_q32 : Std.U128) (scale : Std.U64) (reference : Std.U64) :
+  Result Std.U64
+  := do
+  massert (reference > 0#u64)
+  let i ← 1#u128 <<< path.fixed.RESULT_FRACTION_BITS
+  let mask ← i - 1#u128
+  let i1 ← value_q32 >>> path.fixed.RESULT_FRACTION_BITS
+  let i2 ← lift (core.convert.num.FromU128U64.from scale)
+  let whole ← core.num.U128.saturating_mul i1 i2
+  let i3 ← lift (value_q32 &&& mask)
+  let i4 ← lift (core.convert.num.FromU128U64.from scale)
+  let i5 ← i3 * i4
+  let fraction ← i5 >>> path.fixed.RESULT_FRACTION_BITS
+  let i6 ← lift (core.num.U128.saturating_add whole fraction)
+  let i7 ← lift (core.convert.num.FromU128U64.from reference)
+  let ms ← i6 / i7
+  let r ← U64.Insts.CoreConvertTryFromU128TryFromIntError.try_from ms
+  ok (core.result.Result.unwrap_or r core.num.U64.MAX)
+
+/-- [anon_rpc_tor::path::relay::{anon_rpc_tor::path::relay::Flags}::GUARD]
+    Source: 'src/path/relay.rs', lines 7:4-7:34
+    Visibility: public -/
+@[global_simps, irreducible]
+def path.relay.Flags.GUARD : Result Std.U16 := 1#u16 <<< 2#i32
+
+/-- [anon_rpc_tor::path::relay::{anon_rpc_tor::path::relay::Flags}::EXIT]
+    Source: 'src/path/relay.rs', lines 8:4-8:33
+    Visibility: public -/
+@[global_simps, irreducible]
+def path.relay.Flags.EXIT : Result Std.U16 := 1#u16 <<< 3#i32
+
+/-- [anon_rpc_tor::path::relay::{anon_rpc_tor::path::relay::Flags}::V2DIR]
+    Source: 'src/path/relay.rs', lines 9:4-9:34
+    Visibility: public -/
+@[global_simps, irreducible]
+def path.relay.Flags.V2DIR : Result Std.U16 := 1#u16 <<< 4#i32
+
+/-- [anon_rpc_tor::path::relay::{anon_rpc_tor::path::relay::Flags}::has]:
+    Source: 'src/path/relay.rs', lines 15:4-17:5
+    Visibility: public -/
+def path.relay.Flags.has
+  (self : path.relay.Flags) (flag : Std.U16) : Result Bool := do
+  let i ← lift (self &&& flag)
+  ok (i = flag)
+
+/-- [anon_rpc_tor::path::select::lowest_bit]:
+    Source: 'src/path/select.rs', lines 613:0-615:1 -/
+def path.select.lowest_bit (i : Std.Usize) : Result Std.Usize := do
+  let i1 ← core.num.Usize.wrapping_neg i
+  ok (i &&& i1)
+
+/-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::total]:
+    Source: 'src/path/select.rs', lines 636:4-638:5 -/
+def path.select.Fenwick.impl.total
+  (self : path.select.Fenwick) : Result Std.U64 := do
+  ok self.total
+
+/-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::find]: loop body 0:
+    Source: 'src/path/select.rs', lines 645:8-656:9 -/
+@[rust_loop_body]
+def path.select.Fenwick.find_loop.body
+  (v : alloc.vec.Vec Std.U64) (iter : core.ops.range.Range Std.U32)
+  (position : Std.Usize) (remaining : Std.U64) (step : Std.Usize) :
+  Result (ControlFlow ((core.ops.range.Range Std.U32) × Std.Usize × Std.U64
+    × Std.Usize) Std.Usize)
+  := do
+  let (o, iter1) ←
+    core.iter.range.IteratorRange.next core.iter.range.StepU32 iter
+  match o with
+  | none => ok (done position)
+  | some _ =>
+    if step = 0#usize
+    then ok (done position)
+    else
+      let s := alloc.vec.Vec.deref v
+      let i ← position + step
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U64) s
+          i
+      let (position1, remaining1, iter2) ←
+        match o1 with
+        | none => ok (position, remaining, iter1)
+        | some weight =>
+          do
+          let (i1, i2) ←
+            if weight <= remaining
+            then do
+                 let remaining2 ← remaining - weight
+                 ok (i, remaining2)
+            else ok (position, remaining)
+          ok (i1, i2, iter1)
+      let step1 ← step >>> 1#i32
+      ok (cont (iter2, position1, remaining1, step1))
+
+/-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::find]: loop 0:
+    Source: 'src/path/select.rs', lines 645:8-656:9 -/
+@[rust_loop]
+def path.select.Fenwick.find_loop
+  (iter : core.ops.range.Range Std.U32) (v : alloc.vec.Vec Std.U64)
+  (position : Std.Usize) (remaining : Std.U64) (step : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (iter1, position1, remaining1, step1) =>
+      path.select.Fenwick.find_loop.body v iter1 position1 remaining1 step1)
+    (iter, position, remaining, step)
+
+/-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::find]:
+    Source: 'src/path/select.rs', lines 640:4-658:5 -/
+def path.select.Fenwick.find
+  (self : path.select.Fenwick) (target : Std.U64) : Result Std.Usize := do
+  let i := alloc.vec.Vec.len self.tree
+  let len ← i - 1#usize
+  let step ←
+    if len = 0#usize
+    then ok 0#usize
+    else do
+         let i1 ← core.num.Usize.ilog2 len
+         1#usize <<< i1
+  path.select.Fenwick.find_loop
+    { start := 0#u32, «end» := core.num.Usize.BITS } self.tree 0#usize target
+    step
+
+/-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::remove]: loop body 0:
+    Source: 'src/path/select.rs', lines 662:8-668:9 -/
+@[rust_loop_body]
+def path.select.Fenwick.remove_loop.body
+  (weight : Std.U64) (iter : core.ops.range.Range Std.U32)
+  (self : path.select.Fenwick) (i : Std.Usize) :
+  Result (ControlFlow ((core.ops.range.Range Std.U32) × path.select.Fenwick ×
+    Std.Usize) path.select.Fenwick)
+  := do
+  let (o, iter1) ←
+    core.iter.range.IteratorRange.next core.iter.range.StepU32 iter
+  match o with
+  | none => ok (done self)
+  | some _ =>
+    let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut self.tree)
+    let (o1, get_mut_back) ←
+      core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice Std.U64)
+        s i
+    match o1 with
+    | none =>
+      let s1 := get_mut_back none
+      let v := deref_mut_back s1
+      ok (done { self with tree := v })
+    | some slot =>
+      let slot1 ← slot - weight
+      let i1 ← path.select.lowest_bit i
+      let i2 ← i + i1
+      let s1 := get_mut_back (some slot1)
+      let v := deref_mut_back s1
+      ok (cont (iter1, { self with tree := v }, i2))
+
+/-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::remove]: loop 0:
+    Source: 'src/path/select.rs', lines 662:8-668:9 -/
+@[rust_loop]
+def path.select.Fenwick.remove_loop
+  (iter : core.ops.range.Range Std.U32) (self : path.select.Fenwick)
+  (weight : Std.U64) (i : Std.Usize) :
+  Result path.select.Fenwick
+  := do
+  loop
+    (fun (iter1, self1, i1) => path.select.Fenwick.remove_loop.body weight
+      iter1 self1 i1)
+    (iter, self, i)
+
+/-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::remove]:
+    Source: 'src/path/select.rs', lines 660:4-670:5 -/
+def path.select.Fenwick.remove
+  (self : path.select.Fenwick) (position : Std.Usize) (weight : Std.U64) :
+  Result path.select.Fenwick
+  := do
+  let i ← position + 1#usize
+  let self1 ←
+    path.select.Fenwick.remove_loop
+      { start := 0#u32, «end» := core.num.Usize.BITS } self weight i
+  let i1 ← self1.total - weight
+  ok { self1 with total := i1 }
+
+/-- [anon_rpc_tor::path::weights::{impl core::clone::Clone for anon_rpc_tor::path::weights::KindWeights}::clone]:
+    Source: 'src/path/weights.rs', lines 24:9-24:14
+    Visibility: public -/
+def path.weights.KindWeights.Insts.CoreCloneClone.clone
+  (self : path.weights.KindWeights) : Result path.weights.KindWeights := do
+  ok self
+
+/-- Trait implementation: [anon_rpc_tor::path::weights::{impl core::clone::Clone for anon_rpc_tor::path::weights::KindWeights}]
+    Source: 'src/path/weights.rs', lines 24:9-24:14 -/
+@[reducible]
+def path.weights.KindWeights.Insts.CoreCloneClone : core.clone.Clone
+  path.weights.KindWeights := {
+  clone := path.weights.KindWeights.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [anon_rpc_tor::path::weights::{impl core::marker::Copy for anon_rpc_tor::path::weights::KindWeights}]
+    Source: 'src/path/weights.rs', lines 24:16-24:20 -/
+@[reducible]
+def path.weights.KindWeights.Insts.CoreMarkerCopy : core.marker.Copy
+  path.weights.KindWeights := {
+  cloneInst := path.weights.KindWeights.Insts.CoreCloneClone
+}
+
+/-- [anon_rpc_tor::path::weights::{anon_rpc_tor::path::weights::KindWeights}::scaled]:
+    Source: 'src/path/weights.rs', lines 33:4-41:5 -/
+def path.weights.KindWeights.scaled
+  (self : path.weights.KindWeights) (factor : Std.U32) (scale : Std.U32) :
+  Result path.weights.KindWeights
+  := do
+  let scale1 ← lift (core.cmp.impls.OrdU32.max scale 1#u32)
+  let i ← lift (core.num.U32.wrapping_mul self.guard factor)
+  let i1 ← i / scale1
+  let i2 ← lift (core.num.U32.wrapping_mul self.middle factor)
+  let i3 ← i2 / scale1
+  let i4 ← lift (core.num.U32.wrapping_mul self.exit factor)
+  let i5 ← i4 / scale1
+  let i6 ← lift (core.num.U32.wrapping_mul self.dir factor)
+  let i7 ← i6 / scale1
+  ok { guard := i1, middle := i3, exit := i5, dir := i7 }
+
+/-- [anon_rpc_tor::path::weights::{anon_rpc_tor::path::weights::KindWeights}::max]:
+    Source: 'src/path/weights.rs', lines 43:4-45:5 -/
+def path.weights.KindWeights.max
+  (self : path.weights.KindWeights) : Result Std.U32 := do
+  let i ← lift (core.cmp.impls.OrdU32.max self.guard self.middle)
+  let i1 ← lift (core.cmp.impls.OrdU32.max i self.exit)
+  ok (core.cmp.impls.OrdU32.max i1 self.dir)
+
+/-- [anon_rpc_tor::path::weights::{anon_rpc_tor::path::weights::KindWeights}::for_role]:
+    Source: 'src/path/weights.rs', lines 47:4-55:5 -/
+def path.weights.KindWeights.for_role
+  (self : path.weights.KindWeights) (role : path.weights.WeightRole) :
+  Result Std.U32
+  := do
+  match role with
+  | path.weights.WeightRole.Guard => ok self.guard
+  | path.weights.WeightRole.Middle => ok self.middle
+  | path.weights.WeightRole.Exit => ok self.exit
+  | path.weights.WeightRole.BeginDir => ok self.dir
+  | path.weights.WeightRole.HsIntro => ok self.middle
+  | path.weights.WeightRole.HsRend => ok self.middle
+  | path.weights.WeightRole.Unweighted => ok 1#u32
+
+/-- [anon_rpc_tor::path::weights::bits_upper]:
+    Source: 'src/path/weights.rs', lines 92:0-94:1 -/
+def path.weights.bits_upper (value : Std.U64) : Result Std.U32 := do
+  let i ← lift (core.num.U64.leading_zeros value)
+  64#u32 - i
+
+/-- [anon_rpc_tor::path::weights::apply]:
+    Source: 'src/path/weights.rs', lines 183:0-190:1 -/
+def path.weights.apply
+  (bandwidth_fn : path.weights.BandwidthFn) (relay : path.relay.Relay) :
+  Result Std.U32
+  := do
+  match bandwidth_fn with
+  | path.weights.BandwidthFn.Uniform => ok 1#u32
+  | path.weights.BandwidthFn.IncludeUnmeasured => ok relay.bandwidth.value
+  | path.weights.BandwidthFn.MeasuredOnly =>
+    if relay.bandwidth.measured
+    then ok relay.bandwidth.value
+    else ok 0#u32
+
+/-- [anon_rpc_tor::path::weights::{anon_rpc_tor::path::weights::Weights}::weight]:
+    Source: 'src/path/weights.rs', lines 151:4-163:5
+    Visibility: public -/
+def path.weights.Weights.weight
+  (self : path.weights.Weights) (relay : path.relay.Relay)
+  (role : path.weights.WeightRole) :
+  Result Std.U64
+  := do
+  let i ← path.relay.Flags.GUARD
+  let b ← path.relay.Flags.has relay.flags i
+  let i1 ← lift (core.convert.num.FromUsizeBool.from b)
+  let i2 ← path.relay.Flags.EXIT
+  let b1 ← path.relay.Flags.has relay.flags i2
+  let i3 ← lift (core.convert.num.FromUsizeBool.from b1)
+  let i4 ← i3 <<< 1#i32
+  let i5 ← lift (i1 ||| i4)
+  let i6 ← path.relay.Flags.V2DIR
+  let b2 ← path.relay.Flags.has relay.flags i6
+  let i7 ← lift (core.convert.num.FromUsizeBool.from b2)
+  let i8 ← i7 <<< 2#i32
+  let index ← lift (i5 ||| i8)
+  let s ← lift (Array.to_slice self.kinds)
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      path.weights.KindWeights) s index
+  let o1 ←
+    core.option.OptionShared0T.copied
+      path.weights.KindWeights.Insts.CoreMarkerCopy o
+  let kind ←
+    lift (core.option.Option.unwrap_or o1
+      ({ guard := 0#u32, middle := 0#u32, exit := 0#u32, dir := 0#u32 } :
+      path.weights.KindWeights))
+  let i9 ← path.weights.apply self.bandwidth_fn relay
+  let i10 ← lift (core.convert.num.FromU64U32.from i9)
+  let i11 ← path.weights.KindWeights.for_role kind role
+  let i12 ← lift (core.convert.num.FromU64U32.from i11)
+  let product ← i10 * i12
+  product >>> self.shift
 
 /-- [anon_rpc_tor::relay::RELAY_HEADER_LEN]
     Source: 'src/relay.rs', lines 7:0-7:39

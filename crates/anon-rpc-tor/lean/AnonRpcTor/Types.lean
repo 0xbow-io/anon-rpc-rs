@@ -74,6 +74,121 @@ def wire.Truncated := Unit
 structure wire.Reader where
   rest : Slice Std.U8
 
+/-- [anon_rpc_tor::path::cbt::Action]
+    Source: 'src/path/cbt.rs', lines 18:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive path.cbt.Action where
+| BuildCircuit : Std.U8 → path.cbt.Action
+| ExtendCircuit : Std.U8 → Std.U8 → path.cbt.Action
+| RoundTrip : Std.U8 → path.cbt.Action
+| OneWay : Std.U8 → path.cbt.Action
+
+/-- [anon_rpc_tor::path::cbt::quantile::{closure}]
+    Source: 'src/path/cbt.rs', lines 290:31-290:74 -/
+@[reducible]
+def path.cbt.quantile.closure := Std.U64
+
+/-- [anon_rpc_tor::path::relay::Flags]
+    Source: 'src/path/relay.rs', lines 2:0-2:26
+    Visibility: public -/
+@[reducible]
+def path.relay.Flags := Std.U16
+
+/-- [anon_rpc_tor::path::relay::PortRange]
+    Source: 'src/path/relay.rs', lines 21:0-24:1
+    Visibility: public -/
+structure path.relay.PortRange where
+  low : Std.U16
+  high : Std.U16
+
+/-- [anon_rpc_tor::path::relay::PortPolicy]
+    Source: 'src/path/relay.rs', lines 27:0-30:1
+    Visibility: public -/
+structure path.relay.PortPolicy where
+  accept : Bool
+  ranges : Slice path.relay.PortRange
+
+/-- [anon_rpc_tor::path::relay::FamilyId]
+    Source: 'src/path/relay.rs', lines 64:0-67:1
+    Visibility: public -/
+@[discriminant isize]
+inductive path.relay.FamilyId where
+| Ed25519 : Array Std.U8 32#usize → path.relay.FamilyId
+| Unrecognized : Slice Std.U8 → path.relay.FamilyId
+
+/-- [anon_rpc_tor::path::relay::Bandwidth]
+    Source: 'src/path/relay.rs', lines 70:0-73:1
+    Visibility: public -/
+structure path.relay.Bandwidth where
+  value : Std.U32
+  measured : Bool
+
+/-- [anon_rpc_tor::path::relay::Microdesc]
+    Source: 'src/path/relay.rs', lines 76:0-81:1
+    Visibility: public -/
+structure path.relay.Microdesc where
+  ed25519_id : Array Std.U8 32#usize
+  family_ids : Slice path.relay.FamilyId
+  ipv4_policy : path.relay.PortPolicy
+  ipv6_policy : path.relay.PortPolicy
+
+/-- [anon_rpc_tor::path::relay::Relay]
+    Source: 'src/path/relay.rs', lines 84:0-93:1
+    Visibility: public -/
+structure path.relay.Relay where
+  rsa_id : Array Std.U8 20#usize
+  ipv4 : Array Std.U8 4#usize
+  or_port : Std.U16
+  ipv6 : Option ((Array Std.U8 16#usize) × Std.U16)
+  flags : path.relay.Flags
+  dir_cache_protocol : Bool
+  bandwidth : path.relay.Bandwidth
+  microdesc : Option path.relay.Microdesc
+
+/-- [anon_rpc_tor::path::select::Fenwick]
+    Source: 'src/path/select.rs', lines 608:0-611:1 -/
+structure path.select.Fenwick where
+  tree : alloc.vec.Vec Std.U64
+  total : Std.U64
+
+/-- [anon_rpc_tor::path::weights::WeightRole]
+    Source: 'src/path/weights.rs', lines 7:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive path.weights.WeightRole where
+| Guard : path.weights.WeightRole
+| Middle : path.weights.WeightRole
+| Exit : path.weights.WeightRole
+| BeginDir : path.weights.WeightRole
+| HsIntro : path.weights.WeightRole
+| HsRend : path.weights.WeightRole
+| Unweighted : path.weights.WeightRole
+
+/-- [anon_rpc_tor::path::weights::BandwidthFn]
+    Source: 'src/path/weights.rs', lines 18:0-22:1 -/
+@[discriminant isize]
+inductive path.weights.BandwidthFn where
+| Uniform : path.weights.BandwidthFn
+| IncludeUnmeasured : path.weights.BandwidthFn
+| MeasuredOnly : path.weights.BandwidthFn
+
+/-- [anon_rpc_tor::path::weights::KindWeights]
+    Source: 'src/path/weights.rs', lines 25:0-30:1 -/
+structure path.weights.KindWeights where
+  guard : Std.U32
+  middle : Std.U32
+  exit : Std.U32
+  dir : Std.U32
+
+/-- [anon_rpc_tor::path::weights::Weights]
+    Source: 'src/path/weights.rs', lines 64:0-68:1
+    Visibility: public -/
+structure path.weights.Weights where
+  bandwidth_fn : path.weights.BandwidthFn
+  shift : Std.U32
+  kinds : Array path.weights.KindWeights 8#usize
+
 /-- [anon_rpc_tor::relay::RelayCommand]
     Source: 'src/relay.rs', lines 18:0-40:1
     Visibility: public -/

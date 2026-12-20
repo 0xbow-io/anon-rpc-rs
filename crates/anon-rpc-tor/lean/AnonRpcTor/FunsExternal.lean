@@ -13,6 +13,14 @@ Rust documentation. `check.sh` fails when the extraction needs any other.
   advances the generator. Which octets those are is `rng.Drbg.paddingStream`, kept opaque: the
   Rust takes them from AES-CTR or SHAKE256, and a proof about a caller may use only that the
   slice keeps its length.
+- `u32::try_from(u64)`, `u32::try_from(u128)` and `u64::try_from(u128)` succeed exactly when the
+  value fits.
+- `u128::saturating_mul` is the product, or `u128::MAX` when the product doesn't fit.
+- `u64::ilog2` and `usize::ilog2` are the floor of the base-2 logarithm, and panic on zero.
+- `usize::wrapping_neg` is `0 - x` modulo `2^64`.
+- `?` on an `Option` continues with the value of `Some` and returns `None` from `None`
+  (`Try::branch` and `FromResidual::from_residual` for `Option`).
+- `Option::map_or` is the default for `None` and the function of the value for `Some`.
 -/
 module
 public import Aeneas
@@ -64,6 +72,57 @@ def core.mem.take {T : Type _} (defaultDefaultInst : core.default.Default T) (x 
 @[rust_fun "core::slice::{[@T]}::first"]
 def core.slice.Slice.first {T : Type _} (s : Slice T) : Result (Option T) :=
   ok s.val.head?
+@[rust_fun
+  "core::convert::num::{core::convert::TryFrom<u32, u64, core::num::error::TryFromIntError>}::try_from"]
+def U32.Insts.CoreConvertTryFromU64TryFromIntError.try_from (i : Std.U64) :
+    Result (core.result.Result Std.U32 core.num.error.TryFromIntError) :=
+  core.num.tryFromUScalar .U32 i
+
+@[rust_fun
+  "core::convert::num::{core::convert::TryFrom<u32, u128, core::num::error::TryFromIntError>}::try_from"]
+def U32.Insts.CoreConvertTryFromU128TryFromIntError.try_from (i : Std.U128) :
+    Result (core.result.Result Std.U32 core.num.error.TryFromIntError) :=
+  core.num.tryFromUScalar .U32 i
+
+@[rust_fun
+  "core::convert::num::{core::convert::TryFrom<u64, u128, core::num::error::TryFromIntError>}::try_from"]
+def U64.Insts.CoreConvertTryFromU128TryFromIntError.try_from (i : Std.U128) :
+    Result (core.result.Result Std.U64 core.num.error.TryFromIntError) :=
+  core.num.tryFromUScalar .U64 i
+
+@[rust_fun "core::num::{u128}::saturating_mul"]
+def core.num.U128.saturating_mul (x y : Std.U128) : Result Std.U128 :=
+  ok ⟨BitVec.ofNat _ (Min.min U128.max (x.val * y.val))⟩
+
+@[rust_fun "core::num::{u64}::ilog2"]
+def core.num.U64.ilog2 (x : Std.U64) : Result Std.U32 :=
+  if x.val = 0 then fail .panic else ok ⟨BitVec.ofNat _ (Nat.log 2 x.val)⟩
+
+@[rust_fun "core::num::{usize}::ilog2"]
+def core.num.Usize.ilog2 (x : Std.Usize) : Result Std.U32 :=
+  if x.val = 0 then fail .panic else ok ⟨BitVec.ofNat _ (Nat.log 2 x.val)⟩
+
+@[rust_fun "core::num::{usize}::wrapping_neg"]
+def core.num.Usize.wrapping_neg (x : Std.Usize) : Result Std.Usize := ok ⟨-x.bv⟩
+
+@[rust_fun "core::option::{core::ops::try_trait::Try<core::option::Option<@T>>}::branch"]
+def core.option.Option.Insts.CoreOpsTry_traitTry.branch {T : Type _} :
+    Option T → Result (core.ops.control_flow.ControlFlow (Option Never) T)
+  | some v => ok (.Continue v)
+  | none => ok (.Break none)
+
+@[rust_fun
+  "core::option::{core::ops::try_trait::FromResidual<core::option::Option<@T>, core::option::Option<!>>}::from_residual"]
+def core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual (T : Type _) :
+    Option Never → Result (Option T)
+  | _ => ok none
+
+@[rust_fun "core::option::{core::option::Option<@T>}::map_or"]
+def core.option.Option.map_or {T U F : Type _} (fnOnce : core.ops.function.FnOnce F T U)
+    (o : Option T) (default : U) (f : F) : Result U :=
+  match o with
+  | some v => fnOnce.call_once f v
+  | none => ok default
 
 @[rust_fun "core::option::{core::option::Option<&'0 @T>}::copied"]
 def core.option.OptionShared0T.copied {T : Type _} (_ : core.marker.Copy T) (o : Option T) :

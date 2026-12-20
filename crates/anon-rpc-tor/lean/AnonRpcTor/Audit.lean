@@ -6,6 +6,9 @@ are the headline theorems; `check.sh` compares their output with `axioms.expecte
 is a visible change.
 -/
 import AnonRpcTor.Proofs.Relay
+import AnonRpcTor.Proofs.Cell
+import AnonRpcTor.Proofs.Fenwick
+import AnonRpcTor.Proofs.Weights
 
 open Lean Elab Command
 
@@ -72,3 +75,15 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Spec.parseConnected_encode
 #print axioms AnonRpcTor.Spec.parseSendme_encode
 #print axioms AnonRpcTor.Spec.parseExtended2_encode
+#print axioms AnonRpcTor.Proofs.weight_spec
+#print axioms AnonRpcTor.Proofs.weight_plain
+#print axioms AnonRpcTor.Proofs.weight_dir
+#print axioms AnonRpcTor.Proofs.scaled_spec
+#print axioms AnonRpcTor.Proofs.scaled_wraps
+#print axioms AnonRpcTor.Proofs.bits_upper_spec
+#print axioms AnonRpcTor.Spec.shift_keeps_total
+#print axioms AnonRpcTor.Spec.drawProbability_smul
+#print axioms AnonRpcTor.Proofs.find_spec
+#print axioms AnonRpcTor.Spec.draw_iff
+#print axioms AnonRpcTor.Spec.draw_count
+#print axioms AnonRpcTor.Spec.query_eq_prefix
