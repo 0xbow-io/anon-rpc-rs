@@ -12,11 +12,13 @@ use tor_netdir::NetDir;
 use tor_netdir::testnet::{NodeBuilders, construct_custom_netdir_with_params};
 use tor_netdoc::doc::microdesc::MicrodescAndHash;
 use tor_netdoc::doc::netstatus::md::NetworkStatus as MdConsensus;
-use tor_netdoc::doc::netstatus::{Lifetime, MdRouterStatusBuilder, RelayBandwidth, SharedRandStatuses};
+use tor_netdoc::doc::netstatus::{
+    Lifetime, MdRouterStatusBuilder, RelayBandwidth, SharedRandStatuses,
+};
 use tor_netdoc::types::family::HappyFamilyId;
 use tor_netdoc::types::relay_flags::{RelayFlag, RelayFlags};
 
-pub const RELAYS: usize = 40;
+pub const RELAYS: u8 = 40;
 
 const POLICIES: [&[(u16, u16)]; 8] = [
     &[(80, 80)],
@@ -57,7 +59,10 @@ impl Policy {
         let ranges = POLICIES[usize::from(choice % 8)];
         Self {
             accept: choice & 0x80 == 0,
-            ranges: ranges.iter().map(|&(low, high)| PortRange { low, high }).collect(),
+            ranges: ranges
+                .iter()
+                .map(|&(low, high)| PortRange { low, high })
+                .collect(),
         }
     }
 
@@ -66,7 +71,13 @@ impl Policy {
         let ranges: Vec<String> = self
             .ranges
             .iter()
-            .map(|r| if r.low == r.high { r.low.to_string() } else { format!("{}-{}", r.low, r.high) })
+            .map(|r| {
+                if r.low == r.high {
+                    r.low.to_string()
+                } else {
+                    format!("{}-{}", r.low, r.high)
+                }
+            })
             .collect();
         format!("{kind} {}", ranges.join(","))
     }
@@ -116,22 +127,32 @@ impl Spec {
             ip
         });
         let rare = b.u8();
-        let mut flags = u16::from(b.u8()) & (Flags::FAST | Flags::STABLE | Flags::GUARD | Flags::EXIT | Flags::V2DIR | Flags::HSDIR);
-        for (shift, flag) in [(0, Flags::BAD_EXIT), (3, Flags::MIDDLE_ONLY), (6, Flags::NO_ED_CONSENSUS)] {
-            if (rare >> shift) & 7 == 0 {
+        let mut flags = u16::from(b.u8())
+            & (Flags::FAST
+                | Flags::STABLE
+                | Flags::GUARD
+                | Flags::EXIT
+                | Flags::V2DIR
+                | Flags::HSDIR);
+        for (shift, flag) in [
+            (0, Flags::BAD_EXIT),
+            (3, Flags::MIDDLE_ONLY),
+            (6, Flags::NO_ED_CONSENSUS),
+        ] {
+            if (rare >> shift).trailing_zeros() >= 3 {
                 flags |= flag;
             }
         }
         let dir_cache = b.bool();
         let bandwidth = u32::from(b.u8() % 32) * 1000;
-        let measured = b.u8() % 8 != 0;
+        let measured = !b.u8().is_multiple_of(8);
         let family_byte = b.u8();
         let family = (0..family_byte % 3)
             .map(|k| FamilyId::Ed25519([(family_byte >> 2).wrapping_add(k) % 6; 32]))
             .collect();
         let ipv4_policy = Policy::pick(b);
         let ipv6_policy = b.bool().then(|| Policy::pick(b));
-        let omit_md = b.u8() % 16 == 0;
+        let omit_md = b.u8().is_multiple_of(16);
         Self {
             rsa,
             ed,
@@ -164,7 +185,10 @@ impl Spec {
                 ed25519_id: self.ed,
                 family_ids: &self.family,
                 ipv4_policy: self.ipv4_policy.view(),
-                ipv6_policy: self.ipv6_policy.as_ref().map_or(PORT_POLICY_REJECT_ALL, Policy::view),
+                ipv6_policy: self
+                    .ipv6_policy
+                    .as_ref()
+                    .map_or(PORT_POLICY_REJECT_ALL, Policy::view),
             }),
         }
     }
@@ -199,9 +223,11 @@ impl Spec {
                 md.add_family_id(HappyFamilyId::Ed25519(Ed25519Identity::from(*bytes)));
             }
         }
-        md.parse_ipv4_policy(&self.ipv4_policy.text()).expect("menu policies parse");
+        md.parse_ipv4_policy(&self.ipv4_policy.text())
+            .expect("menu policies parse");
         if let Some(policy) = &self.ipv6_policy {
-            md.parse_ipv6_policy(&policy.text()).expect("menu policies parse");
+            md.parse_ipv6_policy(&policy.text())
+                .expect("menu policies parse");
         }
         let mut rs = MdRouterStatusBuilder::new();
         rs.identity(self.rsa.into())
@@ -233,14 +259,18 @@ pub struct Net {
 
 impl Net {
     pub fn pick(b: &mut Bytes<'_>, valid_after_s: u64) -> Self {
-        let mut specs: Vec<Spec> = (0..RELAYS as u8).map(|index| Spec::pick(b, index)).collect();
+        let mut specs: Vec<Spec> = (0..RELAYS).map(|index| Spec::pick(b, index)).collect();
         specs.sort_by_key(|spec| spec.rsa);
         let mut weights = Vec::new();
         let mask = b.u32();
         for (bit, name) in WEIGHT_NAMES.iter().enumerate() {
             if mask & (1 << bit) != 0 {
                 let raw = b.u16();
-                let value = if raw & 0x8000 != 0 { -i32::from(raw & 0xff) } else { i32::from(raw & 0x3fff) };
+                let value = if raw & 0x8000 != 0 {
+                    -i32::from(raw & 0xff)
+                } else {
+                    i32::from(raw & 0x3fff)
+                };
                 weights.push((*name, value));
             }
         }
@@ -248,7 +278,7 @@ impl Net {
         let param_mask = b.u8();
         for (bit, name) in PARAM_NAMES.iter().enumerate() {
             if param_mask & (1 << bit) != 0 {
-                let value = i32::from(b.u16() as i16);
+                let value = i32::from(b.u16().cast_signed());
                 params.retain(|(key, _)| key != name);
                 params.push((name, value));
             }
@@ -271,8 +301,8 @@ impl Net {
         let valid_after = SystemTime::UNIX_EPOCH + Duration::from_secs(self.valid_after_s);
         let lifetime = Lifetime::new(
             valid_after,
-            valid_after + Duration::from_secs(3600),
-            valid_after + Duration::from_secs(3 * 3600),
+            valid_after + Duration::from_hours(1),
+            valid_after + Duration::from_hours(3),
         )
         .ok()?;
         let by_index: Vec<&Spec> = {
@@ -282,8 +312,11 @@ impl Net {
         };
         let weights = self.weights.clone();
         let shared_random = self.shared_random.clone();
-        let params: Vec<(String, i32)> =
-            self.params.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
+        let params: Vec<(String, i32)> = self
+            .params
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), *v))
+            .collect();
         let netdir = construct_custom_netdir_with_params(
             |index, nb: &mut NodeBuilders, consensus: &mut MdConsensus| {
                 by_index[index].fill_arti(nb);
@@ -292,7 +325,11 @@ impl Net {
                         consensus.preamble.shared_rand = shared_random.clone();
                     }
                     for (name, value) in &weights {
-                        consensus.footer.consensus.bandwidth_weights.set((*name).to_owned(), *value);
+                        consensus
+                            .footer
+                            .consensus
+                            .bandwidth_weights
+                            .set((*name).to_owned(), *value);
                     }
                 }
             },

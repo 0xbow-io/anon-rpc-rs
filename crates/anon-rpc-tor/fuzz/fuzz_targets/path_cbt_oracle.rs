@@ -23,9 +23,14 @@ pub struct Params {
 impl Params {
     pub fn from_ours(p: &CbtParams) -> Self {
         let timeout = Duration::from_millis(u64::from(p.initial_timeout_ms));
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "Arti truncates cbtmincircs to u16 the same way"
+        )]
+        let min_observations = p.circs_min as u16;
         Params {
             use_estimates: !p.learning_disabled,
-            min_observations: p.circs_min as u16,
+            min_observations,
             significant_hop: 2,
             timeout_quantile: f64::from(p.timeout_quantile_pct) / 100.0,
             abandon_quantile: f64::from(p.abandon_quantile_pct) / 100.0,
@@ -48,7 +53,11 @@ impl<T> Bounded<T> {
         if self.limit == 0 {
             return None;
         }
-        let removed = if self.inner.len() == self.limit { self.inner.pop_front() } else { None };
+        let removed = if self.inner.len() == self.limit {
+            self.inner.pop_front()
+        } else {
+            None
+        };
         self.inner.push_back(item);
         removed
     }
@@ -84,9 +93,15 @@ impl Oracle {
     pub fn new(p: &CbtParams) -> Self {
         let defaults = Params::from_ours(&anon_rpc_tor::path::params::NetParams::default().cbt);
         let mut oracle = Oracle {
-            times: Bounded { inner: VecDeque::new(), limit: TIME_HISTORY_LEN },
+            times: Bounded {
+                inner: VecDeque::new(),
+                limit: TIME_HISTORY_LEN,
+            },
             histogram: BTreeMap::new(),
-            successes: Bounded { inner: VecDeque::new(), limit: 20 },
+            successes: Bounded {
+                inner: VecDeque::new(),
+                limit: 20,
+            },
             timeouts: None,
             fallback: defaults.default_thresholds,
             p: defaults,
@@ -125,7 +140,12 @@ impl Oracle {
         }
     }
 
-    pub fn note_circ_timeout(&mut self, hop: u8, delay: Duration, last_traffic: Option<Duration>) -> bool {
+    pub fn note_circ_timeout(
+        &mut self,
+        hop: u8,
+        delay: Duration,
+        last_traffic: Option<Duration>,
+    ) -> bool {
         let recent = last_traffic.is_none_or(|t| t < delay);
         if hop > 0 && recent {
             self.successes.push_back(false);
@@ -148,21 +168,36 @@ impl Oracle {
     }
 
     fn estimate_xm(&self) -> Option<u32> {
-        let mut bins: Vec<(std::cmp::Reverse<u16>, u32)> =
-            self.histogram.iter().map(|(c, n)| (std::cmp::Reverse(*n), *c)).collect();
+        let mut bins: Vec<(std::cmp::Reverse<u16>, u32)> = self
+            .histogram
+            .iter()
+            .map(|(c, n)| (std::cmp::Reverse(*n), *c))
+            .collect();
         bins.sort();
         bins.truncate(self.p.n_modes_for_xm);
         let n_observations: u16 = bins.iter().map(|(n, _)| n.0).sum();
-        let total: u64 = bins.iter().map(|(n, d)| u64::from(d * u32::from(n.0))).sum();
-        if n_observations == 0 { None } else { Some((total / u64::from(n_observations)) as u32) }
+        let total: u64 = bins
+            .iter()
+            .map(|(n, d)| u64::from(d * u32::from(n.0)))
+            .sum();
+        if n_observations == 0 {
+            None
+        } else {
+            u32::try_from(total / u64::from(n_observations)).ok()
+        }
     }
 
     pub fn pareto(&self) -> Option<(f64, f64)> {
         let xm = self.estimate_xm()?;
-        let n = self.times.inner.len();
-        let sum_log: f64 = self.times.inner.iter().map(|m| f64::from((*m).max(xm)).ln()).sum();
-        let sum_log_xm = (n as f64) * f64::from(xm).ln();
-        let inv_alpha = (sum_log - sum_log_xm) / (n as f64);
+        let n = f64::from(u32::try_from(self.times.inner.len()).ok()?);
+        let sum_log: f64 = self
+            .times
+            .inner
+            .iter()
+            .map(|m| f64::from((*m).max(xm)).ln())
+            .sum();
+        let sum_log_xm = n * f64::from(xm).ln();
+        let inv_alpha = (sum_log - sum_log_xm) / n;
         Some((f64::from(xm), inv_alpha))
     }
 
@@ -189,7 +224,10 @@ impl Oracle {
         ) else {
             return Base::OutOfRange;
         };
-        let timeouts = (close.max(self.p.min_timeout), abandon.max(self.p.min_timeout));
+        let timeouts = (
+            close.max(self.p.min_timeout),
+            abandon.max(self.p.min_timeout),
+        );
         self.timeouts = Some(timeouts);
         Base::Ok(timeouts)
     }
@@ -201,7 +239,7 @@ impl Oracle {
         let Base::Ok((t, a)) = self.base_timeouts() else {
             return None;
         };
-        let multiplier = (scale as f64) / 12.0;
+        let multiplier = f64::from(u32::try_from(scale).ok()?) / 12.0;
         Some((mul(t, multiplier), mul(a, multiplier)))
     }
 

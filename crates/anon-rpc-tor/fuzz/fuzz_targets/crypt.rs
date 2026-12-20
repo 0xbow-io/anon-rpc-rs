@@ -53,15 +53,15 @@ fuzz_target!(|data: &[u8]| {
         let mut body = [0u8; 509];
         stream.squeeze(&mut body);
         if op & 1 == 0 {
-            outbound(&mut ours, &mut relays, hop, body);
+            outbound(&mut ours, &mut relays, hop, &body);
         } else {
-            inbound(&mut ours, &mut relays, hop, body);
+            inbound(&mut ours, &mut relays, hop, &body);
         }
     }
 });
 
-fn outbound(ours: &mut ClientCrypt, relays: &mut [Relay], hop: usize, plain: Body) {
-    let mut body = plain;
+fn outbound(ours: &mut ClientCrypt, relays: &mut [Relay], hop: usize, plain: &Body) {
+    let mut body = *plain;
     let tag = ours.encrypt(hop, &mut body).expect("the hop exists");
     let mut cell = cell_of(&body);
     for (index, relay) in relays.iter_mut().enumerate().take(hop + 1) {
@@ -78,8 +78,8 @@ fn outbound(ours: &mut ClientCrypt, relays: &mut [Relay], hop: usize, plain: Bod
     assert_eq!(delivered[0], plain[0]);
 }
 
-fn inbound(ours: &mut ClientCrypt, relays: &mut [Relay], hop: usize, plain: Body) {
-    let mut cell = cell_of(&plain);
+fn inbound(ours: &mut ClientCrypt, relays: &mut [Relay], hop: usize, plain: &Body) {
+    let mut cell = cell_of(plain);
     let tag = relays[hop].inbound.originate(ChanCmd::RELAY, &mut cell);
     for relay in relays[..hop].iter_mut().rev() {
         relay.inbound.encrypt_inbound(ChanCmd::RELAY, &mut cell);

@@ -15,7 +15,10 @@ pub fn run(meter: &Meter) {
     head(meter);
 }
 
-#[expect(clippy::disallowed_methods, reason = "Arti pads relay cells from the thread RNG")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Arti pads relay cells from the thread RNG"
+)]
 fn encode(meter: &Meter, len: usize) {
     let data = vec![0x61u8; len];
     let mut drbg = Drbg::new(&[1; 64]);
@@ -52,7 +55,11 @@ fn decode(meter: &Meter) {
             ("arti", &mut || {
                 let cell = decoder.decode(Box::new(*keep(&body))).expect("ok");
                 let (mut messages, _) = cell.into_parts();
-                let message = messages.next().expect("one").decode::<AnyRelayMsg>().expect("ok");
+                let message = messages
+                    .next()
+                    .expect("one")
+                    .decode::<AnyRelayMsg>()
+                    .expect("ok");
                 keep(message);
             }),
         ],

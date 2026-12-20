@@ -27,6 +27,7 @@ fn relay_stream() -> Vec<u8> {
 pub fn run(meter: &Meter, channel: &Channel) {
     codec(meter);
     handshake_messages(meter, channel);
+    challenge_netinfo(meter);
     certs(meter, channel);
 }
 
@@ -52,7 +53,10 @@ fn codec(meter: &Meter) {
             }),
             ("arti", &mut || {
                 arti_buf.extend_from_slice(&stream);
-                while let Some(cell) = codec.decode_cell::<AnyChanMsg>(&mut arti_buf).expect("valid") {
+                while let Some(cell) = codec
+                    .decode_cell::<AnyChanMsg>(&mut arti_buf)
+                    .expect("valid")
+                {
                     keep(cell);
                 }
             }),
@@ -93,7 +97,9 @@ fn handshake_messages(meter: &Meter, channel: &Channel) {
                 keep(link::negotiate(keep(&versions)).expect("shared"));
             }),
             ("arti", &mut || {
-                let v = Reader::from_slice(keep(&versions)).extract::<msg::Versions>().expect("ok");
+                let v = Reader::from_slice(keep(&versions))
+                    .extract::<msg::Versions>()
+                    .expect("ok");
                 keep(v.best_shared_link_protocol(&link::LINK_VERSIONS));
             }),
         ],
@@ -110,13 +116,18 @@ fn handshake_messages(meter: &Meter, channel: &Channel) {
                 }
             }),
             ("arti", &mut || {
-                let parsed = Reader::from_slice(keep(&certs)).extract::<msg::Certs>().expect("ok");
+                let parsed = Reader::from_slice(keep(&certs))
+                    .extract::<msg::Certs>()
+                    .expect("ok");
                 for t in [2u8, 4, 5, 7] {
                     keep(parsed.cert_body(t.into()).expect("one"));
                 }
             }),
         ],
     );
+}
+
+fn challenge_netinfo(meter: &Meter) {
     let mut challenge = vec![0x42; 32];
     challenge.extend_from_slice(&[0, 2, 0, 1, 0, 3]);
     meter.compare(
@@ -127,11 +138,17 @@ fn handshake_messages(meter: &Meter, channel: &Channel) {
                 keep(AuthChallenge::parse(keep(&challenge)).expect("ok"));
             }),
             ("arti", &mut || {
-                keep(Reader::from_slice(keep(&challenge)).extract::<msg::AuthChallenge>().expect("ok"));
+                keep(
+                    Reader::from_slice(keep(&challenge))
+                        .extract::<msg::AuthChallenge>()
+                        .expect("ok"),
+                );
             }),
         ],
     );
-    let netinfo = [0x5f, 0x6f, 0x6c, 0xa0, 4, 4, 127, 0, 0, 1, 1, 4, 4, 192, 0, 2, 1];
+    let netinfo = [
+        0x5f, 0x6f, 0x6c, 0xa0, 4, 4, 127, 0, 0, 1, 1, 4, 4, 192, 0, 2, 1,
+    ];
     meter.compare(
         "NETINFO parse",
         1,
@@ -140,7 +157,11 @@ fn handshake_messages(meter: &Meter, channel: &Channel) {
                 keep(Netinfo::parse(keep(&netinfo)).expect("ok"));
             }),
             ("arti", &mut || {
-                keep(Reader::from_slice(keep(&netinfo)).extract::<msg::Netinfo>().expect("ok"));
+                keep(
+                    Reader::from_slice(keep(&netinfo))
+                        .extract::<msg::Netinfo>()
+                        .expect("ok"),
+                );
             }),
         ],
     );
@@ -191,7 +212,9 @@ fn certs(meter: &Meter, channel: &Channel) {
             }),
             ("arti", &mut || {
                 let cert = tor_cert::rsa::RsaCrosscert::decode(keep(cross)).expect("ok");
-                let cert = cert.dangerously_assume_wellsigned().dangerously_assume_timely();
+                let cert = cert
+                    .dangerously_assume_wellsigned()
+                    .dangerously_assume_timely();
                 keep(*cert.digest());
             }),
         ],

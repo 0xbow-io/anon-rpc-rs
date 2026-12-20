@@ -1,7 +1,10 @@
 #![no_main]
 
 #[path = "path_bytes.rs"]
-#[expect(dead_code, reason = "this target compares managers and shares no draw stream")]
+#[expect(
+    dead_code,
+    reason = "this target compares managers and shares no draw stream"
+)]
 mod bytes;
 #[path = "path_guard_run.rs"]
 mod guard_run;
@@ -27,7 +30,11 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     let primary = 1 + i32::from(b.u8() % 4);
-    let fixed = ["guard-min-filtered-sample-size", "guard-max-sample-size", "guard-n-primary-guards"];
+    let fixed = [
+        "guard-min-filtered-sample-size",
+        "guard-max-sample-size",
+        "guard-n-primary-guards",
+    ];
     net.params.retain(|(key, _)| !fixed.contains(key));
     net.params.extend([
         ("guard-min-filtered-sample-size", 20),
@@ -43,6 +50,12 @@ fuzz_target!(|data: &[u8]| {
     let dir = Directory::new(&relays, &net.weights, &net.params, net.valid_after_s)
         .expect("the harness builds distinct identities");
     let rt = guard_run::runtime(START_S);
-    rt.clone().block_on(guard_run::run(rt, START_S, &netdir, &dir, b.0.to_vec(), true));
+    rt.clone().block_on(guard_run::run(
+        rt,
+        START_S,
+        &netdir,
+        &dir,
+        b.0.to_vec(),
+        true,
+    ));
 });
-

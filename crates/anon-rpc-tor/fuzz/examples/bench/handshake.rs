@@ -1,15 +1,13 @@
 use std::collections::BTreeMap;
 
-use anon_rpc_tor::handshake::{
-    FastClient, Ntor3Client, Ntor3Key, NtorClient, NtorKey,
-};
+use anon_rpc_tor::handshake::{FastClient, Ntor3Client, Ntor3Key, NtorClient, NtorKey};
 use cipher::{KeyIvInit, StreamCipher};
 use digest::{Digest, ExtendableOutput, KeyInit, Mac, Update, XofReader};
 use subtle::ConstantTimeEq;
 use tor_bytes::{SecretBuf, Writer};
 use tor_llcrypto::cipher::aes::Aes256Ctr;
-use tor_llcrypto::d::{Sha1, Sha256, Sha3_256, Shake256};
-use tor_llcrypto::pk::curve25519::{PublicKey, StaticSecret};
+use tor_llcrypto::d::{Sha1, Sha3_256, Sha256, Shake256};
+use tor_llcrypto::pk::curve25519::{PublicKey, SharedSecret, StaticSecret};
 
 use crate::meter::{Meter, keep};
 
@@ -35,29 +33,54 @@ fn arti_ntor(x: [u8; 32], id: [u8; 20], b: [u8; 32], reply: &[u8], keys: usize) 
     let xy = my_sk.diffie_hellman(&their_pk);
     let xb = my_sk.diffie_hellman(&relay_pk);
     let mut secret_input = SecretBuf::new();
-    for part in [xy.as_bytes(), xb.as_bytes(), &id[..], relay_pk.as_bytes(), my_public.as_bytes(), their_pk.as_bytes(), NTOR_PROTOID] {
+    for part in [
+        xy.as_bytes(),
+        xb.as_bytes(),
+        &id[..],
+        relay_pk.as_bytes(),
+        my_public.as_bytes(),
+        their_pk.as_bytes(),
+        NTOR_PROTOID,
+    ] {
         secret_input.write(part).expect("fits");
     }
     let verify = {
-        let mut m = <hmac::Hmac<Sha256> as KeyInit>::new_from_slice(b"ntor-curve25519-sha256-1:verify").expect("any key");
+        let mut m =
+            <hmac::Hmac<Sha256> as KeyInit>::new_from_slice(b"ntor-curve25519-sha256-1:verify")
+                .expect("any key");
         Mac::update(&mut m, &secret_input[..]);
         m.finalize()
     };
     let mut auth_input = Vec::new();
     auth_input.write_and_consume(verify).expect("fits");
-    for part in [&id[..], relay_pk.as_bytes(), their_pk.as_bytes(), my_public.as_bytes(), NTOR_PROTOID, b"Server"] {
+    for part in [
+        &id[..],
+        relay_pk.as_bytes(),
+        their_pk.as_bytes(),
+        my_public.as_bytes(),
+        NTOR_PROTOID,
+        b"Server",
+    ] {
         auth_input.write(part).expect("fits");
     }
     let auth_mac = {
-        let mut m = <hmac::Hmac<Sha256> as KeyInit>::new_from_slice(b"ntor-curve25519-sha256-1:mac").expect("any key");
+        let mut m =
+            <hmac::Hmac<Sha256> as KeyInit>::new_from_slice(b"ntor-curve25519-sha256-1:mac")
+                .expect("any key");
         Mac::update(&mut m, &auth_input[..]);
         m.finalize().into_bytes()
     };
-    let okay = auth_mac.as_slice().ct_eq(auth) & subtle::Choice::from(u8::from(xy.was_contributory())) & subtle::Choice::from(u8::from(xb.was_contributory()));
+    let okay = auth_mac.as_slice().ct_eq(auth)
+        & subtle::Choice::from(u8::from(xy.was_contributory()))
+        & subtle::Choice::from(u8::from(xb.was_contributory()));
     assert!(bool::from(okay));
-    let hkdf = hkdf::Hkdf::<Sha256>::new(Some(b"ntor-curve25519-sha256-1:key_extract"), &secret_input[..]);
+    let hkdf = hkdf::Hkdf::<Sha256>::new(
+        Some(b"ntor-curve25519-sha256-1:key_extract"),
+        &secret_input[..],
+    );
     let mut result: SecretBuf = vec![0; keys].into();
-    hkdf.expand(b"ntor-curve25519-sha256-1:key_expand", result.as_mut()).expect("short");
+    hkdf.expand(b"ntor-curve25519-sha256-1:key_expand", result.as_mut())
+        .expect("short");
     result
 }
 
@@ -111,14 +134,34 @@ fn sha3_tweaked(suffix: &str, data: &[u8]) -> [u8; 32] {
     d.finalize().into()
 }
 
-fn arti_ntor3(x: [u8; 32], id: [u8; 32], b: [u8; 32], message: &[u8], ver: &[u8], reply: &[u8], keys: usize) -> (Vec<u8>, SecretBuf) {
+struct Ntor3Hello {
+    my_sk: StaticSecret,
+    my_public: PublicKey,
+    relay_pk: PublicKey,
+    bx: SharedSecret,
+    msg_mac: [u8; 32],
+}
+
+fn arti_ntor3_hello(
+    x: [u8; 32],
+    id: &[u8; 32],
+    b: [u8; 32],
+    message: &[u8],
+    ver: &[u8],
+) -> Ntor3Hello {
     let my_sk = StaticSecret::from(x);
     let my_public = PublicKey::from(&my_sk);
     let relay_pk = PublicKey::from(b);
     let bx = my_sk.diffie_hellman(&relay_pk);
     let mut kdf = Hasher(Shake256::default());
     encap(&mut kdf, &tweak("kdf_phase1"));
-    for part in [bx.as_bytes(), &id[..], my_public.as_bytes(), relay_pk.as_bytes(), T3.as_bytes()] {
+    for part in [
+        bx.as_bytes(),
+        &id[..],
+        my_public.as_bytes(),
+        relay_pk.as_bytes(),
+        T3.as_bytes(),
+    ] {
         kdf.write_all(part);
     }
     encap(&mut kdf, ver);
@@ -137,16 +180,55 @@ fn arti_ntor3(x: [u8; 32], id: [u8; 32], b: [u8; 32], message: &[u8], ver: &[u8]
     mac.write_all(&encrypted);
     let msg_mac: [u8; 32] = mac.0.finalize().into();
     let mut onionskin = Vec::new();
-    for part in [&id[..], relay_pk.as_bytes(), my_public.as_bytes(), &encrypted, &msg_mac] {
+    for part in [
+        &id[..],
+        relay_pk.as_bytes(),
+        my_public.as_bytes(),
+        &encrypted,
+        &msg_mac,
+    ] {
         onionskin.write_all(part);
     }
     keep(onionskin);
+    Ntor3Hello {
+        my_sk,
+        my_public,
+        relay_pk,
+        bx,
+        msg_mac,
+    }
+}
+
+fn arti_ntor3(
+    x: [u8; 32],
+    id: [u8; 32],
+    b: [u8; 32],
+    message: &[u8],
+    ver: &[u8],
+    reply: &[u8],
+    keys: usize,
+) -> (Vec<u8>, SecretBuf) {
+    let Ntor3Hello {
+        my_sk,
+        my_public,
+        relay_pk,
+        bx,
+        msg_mac,
+    } = arti_ntor3_hello(x, &id, b, message, ver);
     let y_pk = PublicKey::from(<[u8; 32]>::try_from(&reply[..32]).expect("32"));
     let auth = &reply[32..64];
     let encrypted_reply = &reply[64..];
     let yx = my_sk.diffie_hellman(&y_pk);
     let mut si = SecretBuf::new();
-    for part in [yx.as_bytes(), bx.as_bytes(), &id[..], relay_pk.as_bytes(), my_public.as_bytes(), y_pk.as_bytes(), T3.as_bytes()] {
+    for part in [
+        yx.as_bytes(),
+        bx.as_bytes(),
+        &id[..],
+        relay_pk.as_bytes(),
+        my_public.as_bytes(),
+        y_pk.as_bytes(),
+        T3.as_bytes(),
+    ] {
         si.write_all(part);
     }
     encap(&mut si, ver);
@@ -154,14 +236,23 @@ fn arti_ntor3(x: [u8; 32], id: [u8; 32], b: [u8; 32], message: &[u8], ver: &[u8]
     let verify = sha3_tweaked("verify", &si);
     let mut auth_hash = Hasher(<Sha3_256 as Digest>::new());
     encap(&mut auth_hash, &tweak("auth_final"));
-    for part in [&verify[..], &id[..], relay_pk.as_bytes(), y_pk.as_bytes(), my_public.as_bytes(), &msg_mac] {
+    for part in [
+        &verify[..],
+        &id[..],
+        relay_pk.as_bytes(),
+        y_pk.as_bytes(),
+        my_public.as_bytes(),
+        &msg_mac,
+    ] {
         auth_hash.write_all(part);
     }
     encap(&mut auth_hash, encrypted_reply);
     auth_hash.write_all(T3.as_bytes());
     auth_hash.write_all(b"Server");
     let computed: [u8; 32] = auth_hash.0.finalize().into();
-    let okay = computed.ct_eq(auth) & subtle::Choice::from(u8::from(yx.was_contributory())) & subtle::Choice::from(u8::from(bx.was_contributory()));
+    let okay = computed.ct_eq(auth)
+        & subtle::Choice::from(u8::from(yx.was_contributory()))
+        & subtle::Choice::from(u8::from(bx.was_contributory()));
     let mut xof = Hasher(Shake256::default());
     encap(&mut xof, &tweak("kdf_final"));
     xof.write_all(&key_seed);
@@ -192,49 +283,96 @@ pub fn run(meter: &Meter) {
 }
 
 fn ntor(meter: &Meter, f: &Fields) {
-    let key = NtorKey { rsa_id: array(f, "id"), onion_key: array(f, "b") };
+    let key = NtorKey {
+        rsa_id: array(f, "id"),
+        onion_key: array(f, "b"),
+    };
     let (server, expected) = (&f["server"], &f["keys"]);
     let mut out = vec![0u8; expected.len()];
     let x = array(f, "x");
-    NtorClient::start(key, x).0.finish(server, &mut out).expect("valid");
+    NtorClient::start(key, x)
+        .0
+        .finish(server, &mut out)
+        .expect("valid");
     assert_eq!(&out, expected);
-    assert_eq!(arti_ntor(x, key.rsa_id, key.onion_key, server, expected.len())[..], expected[..]);
-    meter.compare("ntor client start + finish", 1, &mut [
-        ("ours", &mut || {
-            let (client, onionskin) = NtorClient::start(key, keep(x));
-            keep(onionskin);
-            client.finish(keep(server), &mut out).expect("valid");
-        }),
-        ("arti", &mut || {
-            keep(arti_ntor(keep(x), key.rsa_id, key.onion_key, server, expected.len()));
-        }),
-    ]);
+    assert_eq!(
+        arti_ntor(x, key.rsa_id, key.onion_key, server, expected.len())[..],
+        expected[..]
+    );
+    meter.compare(
+        "ntor client start + finish",
+        1,
+        &mut [
+            ("ours", &mut || {
+                let (client, onionskin) = NtorClient::start(key, keep(x));
+                keep(onionskin);
+                client.finish(keep(server), &mut out).expect("valid");
+            }),
+            ("arti", &mut || {
+                keep(arti_ntor(
+                    keep(x),
+                    key.rsa_id,
+                    key.onion_key,
+                    server,
+                    expected.len(),
+                ));
+            }),
+        ],
+    );
 }
 
 fn ntor3(meter: &Meter, f: &Fields) {
-    let key = Ntor3Key { ed_id: array(f, "id"), onion_key: x25519::x25519_base(&array(f, "b_secret")) };
-    let (message, ver, server, expected) = (&f["message"], &f["verification"], &f["server"], &f["keys"]);
+    let key = Ntor3Key {
+        ed_id: array(f, "id"),
+        onion_key: x25519::x25519_base(&array(f, "b_secret")),
+    };
+    let (message, ver, server, expected) =
+        (&f["message"], &f["verification"], &f["server"], &f["keys"]);
     let x = array(f, "x");
-    let (reply, keys) = arti_ntor3(x, key.ed_id, key.onion_key, message, ver, server, expected.len());
+    let (reply, keys) = arti_ntor3(
+        x,
+        key.ed_id,
+        key.onion_key,
+        message,
+        ver,
+        server,
+        expected.len(),
+    );
     assert_eq!((&reply, &keys[..]), (&f["reply"], &expected[..]));
     let mut onionskin = Vec::new();
     let mut plain = Vec::new();
     let mut out = vec![0u8; expected.len()];
     let client = Ntor3Client::start(key, x, message, ver, &mut onionskin).expect("short");
-    client.finish(server, ver, &mut plain).expect("valid").squeeze(&mut out);
+    client
+        .finish(server, ver, &mut plain)
+        .expect("valid")
+        .squeeze(&mut out);
     assert_eq!((&plain, &out), (&f["reply"], expected));
-    meter.compare("ntor3 client start + finish", 1, &mut [
-        ("ours", &mut || {
-            onionskin.clear();
-            plain.clear();
-            let client = Ntor3Client::start(key, keep(x), message, ver, &mut onionskin).expect("short");
-            let mut stream = client.finish(keep(server), ver, &mut plain).expect("valid");
-            stream.squeeze(&mut out);
-        }),
-        ("arti", &mut || {
-            keep(arti_ntor3(keep(x), key.ed_id, key.onion_key, message, ver, server, expected.len()));
-        }),
-    ]);
+    meter.compare(
+        "ntor3 client start + finish",
+        1,
+        &mut [
+            ("ours", &mut || {
+                onionskin.clear();
+                plain.clear();
+                let client =
+                    Ntor3Client::start(key, keep(x), message, ver, &mut onionskin).expect("short");
+                let mut stream = client.finish(keep(server), ver, &mut plain).expect("valid");
+                stream.squeeze(&mut out);
+            }),
+            ("arti", &mut || {
+                keep(arti_ntor3(
+                    keep(x),
+                    key.ed_id,
+                    key.onion_key,
+                    message,
+                    ver,
+                    server,
+                    expected.len(),
+                ));
+            }),
+        ],
+    );
 }
 
 fn fast(meter: &Meter, f: &Fields) {
@@ -242,16 +380,23 @@ fn fast(meter: &Meter, f: &Fields) {
     let x = array(f, "x");
     assert_eq!(arti_fast(x, server, expected.len())[..], expected[..]);
     let mut out = vec![0u8; expected.len()];
-    FastClient::start(x).0.finish(server, &mut out).expect("valid");
+    FastClient::start(x)
+        .0
+        .finish(server, &mut out)
+        .expect("valid");
     assert_eq!(&out, expected);
-    meter.compare("CREATE_FAST client start + finish", 1, &mut [
-        ("ours", &mut || {
-            let (client, onionskin) = FastClient::start(keep(x));
-            keep(onionskin);
-            client.finish(keep(server), &mut out).expect("valid");
-        }),
-        ("arti", &mut || {
-            keep(arti_fast(keep(x), server, expected.len()));
-        }),
-    ]);
+    meter.compare(
+        "CREATE_FAST client start + finish",
+        1,
+        &mut [
+            ("ours", &mut || {
+                let (client, onionskin) = FastClient::start(keep(x));
+                keep(onionskin);
+                client.finish(keep(server), &mut out).expect("valid");
+            }),
+            ("arti", &mut || {
+                keep(arti_fast(keep(x), server, expected.len()));
+            }),
+        ],
+    );
 }
