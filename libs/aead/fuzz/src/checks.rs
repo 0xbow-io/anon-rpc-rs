@@ -7,10 +7,10 @@ use chacha20_poly1305::kat::{self, Width};
 use chacha20poly1305::aead::{self, AeadInOut as _, KeyInit as _};
 
 use crate::harness::{
-    AES128CTR_KEYSTREAM, AES128GCM_SEAL, AES256GCM_SEAL, CHACHA20_KEYSTREAM,
-    CHACHA20_PORTABLE_KEYSTREAM, CHACHA20POLY1305_SEAL, Counts, HCHACHA20, OPEN_OFFSET, POLY1305,
-    POLY1305_LIMBS26, POLY1305_LIMBS64, SEALED_VECTOR, XCHACHA20_KEYSTREAM, XCHACHA20POLY1305_SEAL,
-    agree, outcome,
+    AES128CTR_KEYSTREAM, AES128CTR_PORTABLE_KEYSTREAM, AES128GCM_SEAL, AES256CTR_KEYSTREAM,
+    AES256CTR_PORTABLE_KEYSTREAM, AES256GCM_SEAL, CHACHA20_KEYSTREAM, CHACHA20_PORTABLE_KEYSTREAM,
+    CHACHA20POLY1305_SEAL, Counts, HCHACHA20, OPEN_OFFSET, POLY1305, POLY1305_LIMBS26,
+    POLY1305_LIMBS64, SEALED_VECTOR, XCHACHA20_KEYSTREAM, XCHACHA20POLY1305_SEAL, agree, outcome,
 };
 use crate::input::{Input, Tamper};
 
@@ -355,7 +355,7 @@ pub fn keystreams(input: &Input, counts: &mut Counts) {
         ours.clone().filter(|_| !ends_at_last(input))
     );
     keystream(counts, XCHACHA20_KEYSTREAM, input, ours, theirs);
-    aes128_ctr(input, counts);
+    aes_ctr(input, counts);
 }
 
 fn ctr_iv(input: &Input) -> [u8; 16] {
@@ -365,35 +365,89 @@ fn ctr_iv(input: &Input) -> [u8; 16] {
     iv
 }
 
-fn aes128_ctr(input: &Input, counts: &mut Counts) {
-    counts.evaluate(AES128CTR_KEYSTREAM);
-    let (key, iv) = (array::<16>(&input.key[..16]), ctr_iv(input));
-    let mut ours = input.message.clone();
-    let split = input.aad.len().min(ours.len());
-    let (head, tail) = ours.split_at_mut(split);
-    let mut cipher = aes_gcm::ctr::Ctr::new(&key, &iv);
-    cipher.apply(head);
-    cipher.apply(tail);
-    let theirs = oracle_or!(
-        {
-            use ctr::cipher::{KeyIvInit as _, StreamCipher as _};
-            let mut buffer = input.message.clone();
-            ctr::Ctr128BE::<aes::Aes128>::new(&key.into(), &iv.into()).apply_keystream(&mut buffer);
-            buffer
-        },
-        {
-            let mut buffer = input.message.clone();
-            aes_gcm::ctr::Ctr::new(&key, &iv).apply(&mut buffer);
-            buffer
+trait CounterMode {
+    fn keyed(key: &[u8], iv: &[u8; 16], portable: bool) -> Self;
+    fn apply(&mut self, data: &mut [u8]);
+}
+
+impl CounterMode for aes_gcm::ctr::Aes128Ctr {
+    fn keyed(key: &[u8], iv: &[u8; 16], portable: bool) -> Self {
+        if portable {
+            Self::portable(key, iv)
+        } else {
+            Self::new(&array(key), iv)
         }
+    }
+
+    fn apply(&mut self, data: &mut [u8]) {
+        Self::apply(self, data);
+    }
+}
+
+impl CounterMode for aes_gcm::ctr::Aes256Ctr {
+    fn keyed(key: &[u8], iv: &[u8; 16], portable: bool) -> Self {
+        if portable {
+            Self::portable(key, iv)
+        } else {
+            Self::new(&array(key), iv)
+        }
+    }
+
+    fn apply(&mut self, data: &mut [u8]) {
+        Self::apply(self, data);
+    }
+}
+
+fn ours_ctr<C: CounterMode>(input: &Input, key: &[u8], portable: bool) -> Vec<u8> {
+    let iv = ctr_iv(input);
+    let mut ours = input.message.clone();
+    let first = input.aad.len().min(ours.len());
+    let second = (first + input.counter as usize % 33).min(ours.len());
+    let (head, rest) = ours.split_at_mut(first);
+    let (middle, tail) = rest.split_at_mut(second - first);
+    let mut cipher = C::keyed(key, &iv, portable);
+    cipher.apply(head);
+    cipher.apply(middle);
+    cipher.apply(tail);
+    ours
+}
+
+#[cfg(feature = "oracle")]
+fn theirs_ctr(key: &[u8], iv: &[u8; 16], message: &[u8]) -> Vec<u8> {
+    use ctr::cipher::{KeyIvInit as _, StreamCipher as _};
+    let mut buffer = message.to_vec();
+    if key.len() == 16 {
+        ctr::Ctr128BE::<aes::Aes128>::new(&array::<16>(key).into(), &(*iv).into())
+            .apply_keystream(&mut buffer);
+    } else {
+        ctr::Ctr128BE::<aes::Aes256>::new(&array::<32>(key).into(), &(*iv).into())
+            .apply_keystream(&mut buffer);
+    }
+    buffer
+}
+
+fn counter_mode<C: CounterMode>(input: &Input, counts: &mut Counts, check: usize, key_len: usize) {
+    counts.evaluate(check);
+    let key = &input.key[..key_len];
+    let ours = ours_ctr::<C>(
+        input,
+        key,
+        check == AES128CTR_PORTABLE_KEYSTREAM || check == AES256CTR_PORTABLE_KEYSTREAM,
     );
-    agree(
-        counts,
-        AES128CTR_KEYSTREAM,
-        "ctr 0.10.1 with aes 0.9.4",
-        &ours,
-        &theirs,
-    );
+    let theirs = oracle_or!(theirs_ctr(key, &ctr_iv(input), &input.message), {
+        let mut buffer = input.message.clone();
+        C::keyed(key, &ctr_iv(input), false).apply(&mut buffer);
+        buffer
+    });
+    agree(counts, check, "ctr 0.10.1 with aes 0.9.4", &ours, &theirs);
+}
+
+fn aes_ctr(input: &Input, counts: &mut Counts) {
+    use aes_gcm::ctr::{Aes128Ctr, Aes256Ctr};
+    counter_mode::<Aes128Ctr>(input, counts, AES128CTR_KEYSTREAM, 16);
+    counter_mode::<Aes128Ctr>(input, counts, AES128CTR_PORTABLE_KEYSTREAM, 16);
+    counter_mode::<Aes256Ctr>(input, counts, AES256CTR_KEYSTREAM, 32);
+    counter_mode::<Aes256Ctr>(input, counts, AES256CTR_PORTABLE_KEYSTREAM, 32);
 }
 
 pub fn theirs_sealed(input: &Input, aead: &Aead) -> (Vec<u8>, Tag) {

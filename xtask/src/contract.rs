@@ -22,12 +22,14 @@ pub fn artifact(root: &Path) -> Result<String, String> {
             infos.len()
         ));
     };
-    let input = &read_json(info)?["input"];
+    let info = read_json(info)?;
+    let input = info.get("input").unwrap_or(&Value::Null);
+    let field = |pointer: &str| compiled.pointer(pointer).unwrap_or(&Value::Null);
     let artifact = json!({
-        "solcVersion": compiled["metadata"]["compiler"]["version"],
+        "solcVersion": field("/metadata/compiler/version"),
         "contract": CONTRACT,
-        "abi": compiled["abi"],
-        "bytecode": compiled["bytecode"]["object"],
+        "abi": field("/abi"),
+        "bytecode": field("/bytecode/object"),
         "standardJsonInput": {
             "language": input["language"],
             "sources": input["sources"],

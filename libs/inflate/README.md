@@ -53,7 +53,9 @@ Each member decodes on its own. Arti's directory client decodes consecutive zlib
 The crate has two features:
 
 - `std`, on by default, detects the Armv8 CRC32 instructions at run time on an aarch64 build that doesn't enable them. Without it, the crate uses only the instructions the build enables.
-- `checksums` makes public the `checksums` module, which gives Adler-32 and CRC-32 with and without the CPU kernels. The fuzz target that compares the two turns it on.
+- `checksums` makes public the `checksums` module, which gives Adler-32 and CRC-32 with and without the CPU kernels. The fuzz targets that compare the two turn it on.
+
+A WebAssembly build that enables `simd128` computes Adler-32 with 128-bit vector instructions.
 
 ## Conformance
 
@@ -74,8 +76,9 @@ The decoder reads no raw deflate stream, which Tor doesn't send, and no `x-tor-l
 
 - `tests/kat.rs` runs the known answers in `vectors/inflate.txt` through `decompress`, and every case with no cap through `Inflate` in pieces of 1, 7, 64 and 4096 bytes. `vectors/generate.py` writes the cases: zlib's own streams at every level, window, memory level and strategy, with flushes between blocks; gzip headers with each optional field; streams written bit by bit for each fault and each of zlib's choices above; the prefixes of short streams; caps around each stream's length; and mutated streams. zlib-rs answers them through `fuzz/examples/answer.rs`, since the zlib that macOS's Python links reports some faults under other messages.
 - `lean/` holds a specification in Lean, written from the RFCs rather than from the Rust, and a runner that checks it against every known answer. It reads the input one bit at a time and states where zlib raises each fault, where it stops for output room, and when a truncated stream is `OutputCap` rather than `Truncated`. It states no theorem yet.
-- `fuzz/` holds the differential as a libFuzzer target and as a seeded replay that runs each seed twice and checks that the runs agree. Four planted bugs check the comparator: an output byte changed, a count of trailing bytes off by one, a fault renamed, and the cap ignored. Each must fire wherever it is armed. A second libFuzzer target, `checksums`, compares Adler-32 and CRC-32 from the CPU kernels with the portable code, on any starting value and at each of the first four offsets into the input.
-- Release builds keep every assertion but one. The fast loop's check that each code takes only held bits slowed wasm decoding by a few percent, so it sits behind the `fuzz` feature, which the libFuzzer targets turn on; a debug build still catches the same fault as an overflow in the subtraction that follows. Constant assertions show that a refill always leaves enough bits for the codes that follow it.
+- `fuzz/` holds the differential as a libFuzzer target and as a seeded replay that runs each seed twice and checks that the runs agree. Four planted bugs check the comparator: an output byte changed, a count of trailing bytes off by one, a fault renamed, and the cap ignored. Each must fire wherever it is armed. A second libFuzzer target, `checksums`, compares Adler-32 and CRC-32 from the CPU kernels with the portable code, on any starting value and at each of the first four offsets into the input. `fuzz/examples/checksums.rs` makes the same comparison as a seeded replay, with a planted bit flip that must fire, so that it also runs as WebAssembly, where libFuzzer doesn't.
+- `fuzz/wasi.mjs` runs the known answers and both replays as WebAssembly under Node.js, with and without `simd128`. Each replay gives the same digest there as natively.
+- Release builds keep every assertion but one. The fast loop's check that each code takes only held bits slowed wasm decoding, so it sits behind the `fuzz` feature, which the libFuzzer targets turn on; a debug build still catches the same fault as an overflow in the subtraction that follows. Constant assertions show that a refill always leaves enough bits for the codes that follow it.
 - `src/arch/aarch64/proofs.rs` holds Kani harnesses for the `unsafe` blocks, which the [Safety](#safety) section describes.
 - Miri runs the known answers through the CPU kernels, and `--cfg inflate_portable` runs them through the portable code alone.
 
@@ -87,9 +90,19 @@ RUSTFLAGS="--cfg inflate_portable" cargo test -p inflate-decoder
 cargo +nightly miri test -p inflate-decoder
 bash libs/inflate/lean/check.sh
 cargo run --release --manifest-path libs/inflate/fuzz/Cargo.toml --example replay -- --seed 1 --inputs 1000000
+cargo run --release --manifest-path libs/inflate/fuzz/Cargo.toml --example checksums -- --seed 1 --inputs 100000
 (cd libs/inflate && cargo +nightly fuzz run --fuzz-dir fuzz differential)
-(cd libs/inflate && cargo +nightly fuzz run --fuzz-dir fuzz checksums -- -max_len=20000)
+(cd libs/inflate && cargo +nightly fuzz run --fuzz-dir fuzz checksums -- -max_len=40000 -len_control=0)
 (cd libs/inflate && cargo kani)
+```
+
+To run the known answers and the checksum replay as WebAssembly with `simd128`, from the repository root:
+
+```sh
+RUSTFLAGS="-C target-feature=+simd128" cargo test -p inflate-decoder --release --target wasm32-wasip1 \
+  --config "target.wasm32-wasip1.runner=['node','--no-warnings','$PWD/libs/inflate/fuzz/wasi.mjs']"
+(cd libs/inflate/fuzz && RUSTFLAGS="-C target-feature=+simd128" cargo build --release --example checksums --target wasm32-wasip1 \
+  && node wasi.mjs target/wasm32-wasip1/release/examples/checksums.wasm --seed 1 --inputs 100000)
 ```
 
 ## Speed and memory
@@ -106,14 +119,14 @@ Replace `CONSENSUS_PATH` with the path to a consensus. The decoders are:
 - `Inflate`, fed 16 KiB pieces into one vector. A call grants the vector's spare capacity when that is at least 64 KiB, and otherwise grows the vector to the next power of two above 64 KiB more than its length.
 - zlib-rs's `Decompress` through flate2, on the whole stream into a vector that doubles from 4 KiB.
 
-The machine was an Apple M5 Max with 128 GiB, and the input that day's consensus of 3,594,933 bytes. On 2026-12-19, natively on arm64 at a load average near 9, the medians were:
+The machine was an Apple M5 Max with 128 GiB, and the input that day's consensus of 3,594,933 bytes. On 2026-12-19, natively on arm64 at a load average near 11, the medians were:
 
 | Stream | Compressed bytes | `decompress` ms | `Inflate` ms | zlib-rs ms |
 | --- | --- | --- | --- | --- |
-| zlib level 1 | 1,183,027 | 2.632 | 2.630 | 2.940 |
-| zlib level 6 | 879,320 | 2.471 | 2.472 | 2.792 |
-| zlib level 9 | 872,818 | 2.595 | 2.541 | 2.790 |
-| gzip level 6 | 879,332 | 2.513 | 2.488 | 3.019 |
+| zlib level 1 | 1,183,027 | 2.587 | 2.581 | 2.831 |
+| zlib level 6 | 879,320 | 2.232 | 2.219 | 2.690 |
+| zlib level 9 | 872,818 | 2.447 | 2.425 | 2.749 |
+| gzip level 6 | 879,332 | 2.277 | 2.267 | 2.983 |
 
 To run the bench as WebAssembly, build it for `wasm32-wasip1` and run it under Node.js:
 
@@ -126,16 +139,27 @@ Under Node.js 24 on the same machine, at a load average near 10, the medians wer
 
 | Stream | `decompress` ms | `Inflate` ms | zlib-rs ms |
 | --- | --- | --- | --- |
-| zlib level 1 | 4.120 | 4.091 | 4.384 |
-| zlib level 6 | 3.920 | 4.067 | 4.227 |
-| zlib level 9 | 4.125 | 4.024 | 4.312 |
-| gzip level 6 | 4.177 | 4.207 | 3.987 |
+| zlib level 1 | 3.804 | 3.904 | 4.333 |
+| zlib level 6 | 3.319 | 3.310 | 4.231 |
+| zlib level 9 | 3.505 | 3.489 | 4.245 |
+| gzip level 6 | 3.405 | 3.398 | 3.916 |
 
-zlib-rs keeps the lead on gzip under wasm. There the crate's decode loop runs a few percent slower than zlib-rs's. On zlib streams its Adler-32, which takes half of zlib-rs's time, makes up the gap. On gzip streams its CRC-32 is only slightly faster than zlib-rs's, which leaves the gap open.
+With both crates built for `simd128`, in the same session, the medians were:
 
-The peak heap is 6,291,456 bytes for both of the crate's decoders and 6,338,944 bytes for zlib-rs natively, or 6,338,816 bytes under wasm. `decompress` holds nothing on the heap but its output, which ends in a vector of 4 MiB grown from 2 MiB. zlib-rs reads into a vector that grows the same way and keeps its 32 KiB window and state on the heap too.
+| Stream | `decompress` ms | `Inflate` ms | zlib-rs ms |
+| --- | --- | --- | --- |
+| zlib level 1 | 3.585 | 3.583 | 3.748 |
+| zlib level 6 | 2.922 | 2.914 | 3.457 |
+| zlib level 9 | 3.132 | 3.106 | 3.501 |
+| gzip level 6 | 3.395 | 3.447 | 3.893 |
 
-The fast loop decodes up to four literals from each 64-bit refill of the bit buffer. Each table entry keeps its code length in its low bits, so one shift drops the bits a code used. The loop copies a match at least 16 bytes back in 16-byte chunks. The loop is a function of its own, so a WebAssembly engine that compiles a function again once it runs hot replaces the loop on its next call.
+The previous version ran interleaved with these in the same session. Under wasm it took 4.102 ms to zlib-rs's 3.918 ms on gzip. With `simd128` it took 3.834 ms to 3.429 ms on zlib level 6.
+
+The peak heap is 6,291,456 bytes for both of the crate's decoders and 6,338,944 bytes for zlib-rs natively, or 6,338,816 bytes under wasm. `decompress` holds nothing on the heap but its output, which ends in a vector of 4 MiB grown from 2 MiB. zlib-rs reads into a vector that grows the same way and keeps its 32 KiB window and state on the heap too, 47,488 bytes in all natively. An `Inflate` is 31,184 bytes natively, 16 KiB of it the pair table, and lives where the caller puts it.
+
+The fast loop reads literals through a pair table of 4,096 entries, indexed by the next 12 bits of input. Each entry holds one literal, or two whose codes fit in those 12 bits together. The loop takes up to four entries, so up to eight literals, from each 64-bit refill of the bit buffer. Some literal/length codes pair no literals: the fixed code's literals take 8 or 9 bits. Those decode up to four literals per refill from the code's table of 1,024 entries. Each entry keeps its code length in its low bits, so one shift drops the bits a code used. The low 10 bits of input index the code's table, with no mask kept per code. A complete code writes every entry of that table, so a build marks entries for the slow path first only for an incomplete code. The loop copies a match at least 16 bytes back in 16-byte chunks. The loop is a function of its own, so a WebAssembly engine that compiles a function again once it runs hot replaces the loop on its next call.
+
+The portable CRC-32 folds seven lanes of 1,024 bytes at a time, then three lanes of 512 bytes, then words and bytes. The lanes run independently, so a CPU or a WebAssembly engine overlaps their table lookups.
 
 ## Safety
 
@@ -145,7 +169,7 @@ The crate denies `unsafe` code, `unsafe_op_in_unsafe_fn`, `clippy::missing_safet
 - A call to the Adler-32 kernel, which enables NEON alone. The module builds only where the target enables NEON.
 - A `vld1q_u8` load of 16 bytes from a `&[u8; 16]`.
 
-Every other target, and any build with `--cfg inflate_portable`, uses the portable code, which is safe Rust. The match copy is safe Rust too: it writes whole chunks into slack bytes past the output, which it zeroes first, and asserts that each copy stays within the bytes it readied.
+A second module, `arch::wasm32`, holds the `simd128` Adler-32 kernel and has no `unsafe`. The intrinsics of `core::arch::wasm32` are safe to call where the build enables `simd128`, and the kernel builds each vector from a slice. Every other target, and any build with `--cfg inflate_portable`, uses the portable code, which is safe Rust. The match copy is safe Rust too: it writes whole chunks into slack bytes past the output, which it zeroes first, and asserts that each copy stays within the bytes it readied.
 
 The Kani harnesses run the CRC-32 kernel on any input of up to 63 bytes, and on any input of 1,551 bytes: one block of three 512-byte lanes, then words and bytes. They run the Adler-32 kernel on any input of up to 127 bytes, three 32-byte blocks and a tail, and the load on any 16 bytes. No call panics or reads out of bounds, whatever the instructions return, and the load returns the bytes it was given. Kani has no model of some NEON intrinsics and reports the defined wrap of a lane as an overflow. So the harnesses stub each with any value, as they do the CRC32 instructions and the CPU check. Those values reach only registers and the checksum, and no address or branch depends on them. Miri runs the known answers through both kernels.
 
@@ -153,12 +177,17 @@ The kernels earn their `unsafe`. Natively, in the same session as the first tabl
 
 | Stream | Portable `decompress` ms | With the kernels ms | zlib-rs ms |
 | --- | --- | --- | --- |
-| zlib level 1 | 2.889 | 2.632 | 2.857 |
-| zlib level 6 | 2.794 | 2.471 | 2.760 |
-| zlib level 9 | 2.897 | 2.595 | 2.808 |
-| gzip level 6 | 3.389 | 2.513 | 3.035 |
+| zlib level 1 | 2.917 | 2.587 | 2.853 |
+| zlib level 6 | 2.543 | 2.232 | 2.717 |
+| zlib level 9 | 2.791 | 2.447 | 2.782 |
+| gzip level 6 | 2.613 | 2.277 | 2.991 |
 
-The zlib-rs column comes from the portable run, which interleaved it with the portable decoder. Without the kernels, the crate is slower than zlib-rs at every level.
+The zlib-rs column comes from the portable run, which interleaved it with the portable decoder. The kernels take 11 to 13 percent off the portable decoder's time on every stream, and without them the crate is slower than zlib-rs at level 1 and level 9.
+
+Two more changes were measured and left out:
+
+- WebAssembly's `simd128` has no carry-less multiply, so CRC-32 can't fold 16 bytes at a time there as it does with the Armv8 or x86 instructions. V8 compiles a 64-bit lane multiply, `i64x2.mul`, to seven Arm instructions, and building a carry-less multiply from it costs more per 16 bytes than the seven scalar lanes do.
+- The output vector's new room is zeroed before the decoder writes it. Skipping that with `Vec::spare_capacity_mut` and `set_len` needs an `unsafe` block. Its precondition, that the decoder wrote every byte up to its position, spans the whole decoder, which no Kani harness can bound. A build that skipped the zeroing unsoundly bounds the gain: 2 percent fewer cycles natively, and none under wasm. The crate keeps the zeroing.
 
 ## Origin
 

@@ -81,7 +81,7 @@ On WebAssembly, the test checks the files one after another, because WASI has no
 
 The differential fuzz target in `fuzz/` compares `chacha20-poly1305` and `aes-gcm` with the RustCrypto releases they replace: `chacha20poly1305` 0.11.0, RustCrypto's `aes-gcm` 0.11.1, `chacha20` 0.10.2 for the ChaCha20 and XChaCha20 keystreams and HChaCha20, and `poly1305` 0.9.1. Each input seals one message with every AEAD, then opens the seal after flipping a bit of the ciphertext, tag, associated data, nonce or key, or dropping the last ciphertext octet. Every implementation must give the same ciphertext, tag, verdict and plaintext. An input holds up to 64 octets of associated data, four GHASH blocks, so every padding length runs. Its message holds up to 16,385 octets, so GCM's one-pass ARMv8 kernel, which runs from 512 octets, runs on messages of every length up to a 16 KiB record and one octet past it. Half the replay's inputs, and the short seeds, keep the message to 340 octets: five ChaCha20 blocks and part of a sixth, so a counter up to seven blocks from the end of its range runs into it, and 21 AES blocks, so the four-block CTR batches and their tail both run. A keystream canary arms only from 16 octets, because two shorter keystreams can agree by chance. GCM runs on the bitsliced AES and portable GHASH and on the detected instructions, and Poly1305 runs in both accumulator widths. ChaCha20's keystream runs on its vector backend and on 32-bit words.
 
-The target also compares AES-128 counter mode in `aes_gcm::ctr::Ctr` with `ctr` 0.10.1 over `aes` 0.9.4. `Ctr` runs in two calls, split at the length of the associated data. The initial counter block is 12 octets of the nonce and the shaped 32-bit counter, so the low word wraps within the message and carries into the nonce octets.
+The target also compares AES-128 and AES-256 counter mode in `aes_gcm::ctr::Aes128Ctr` and `Aes256Ctr`, on the detected instructions and on the bitsliced AES, with `ctr` 0.10.1 over `aes` 0.9.4. Each runs in three calls, split at the length of the associated data and up to 32 octets after it, so a call can start inside a block. The initial counter block is 12 octets of the nonce and the shaped 32-bit counter, so the low word wraps within the message and carries into the nonce octets.
 
 The outputs agree everywhere except the last keystream block. `chacha20-poly1305` produces a keystream that ends exactly at block `2^32 - 1`, which `chacha20` refuses. On a bad tag, both crates zero the buffer, which the target checks after every refused open.
 
@@ -172,12 +172,18 @@ From 512 octets, on the Armv8 AES and PMULL backends, `aes-gcm` runs counter mod
 
 Sealing 64 octets still trails RustCrypto's `aes-gcm` by about 18 cycles, as it did before the one-pass kernel. The SDK's `aes256_gcm_seal` takes 1.39 µs for 1 KiB and 12.4 µs for 64 KiB natively. On wasm32 under Node.js, where AES runs bitsliced, it takes 9.5 µs and 471 µs.
 
-`aes128ctr-N` runs `N` octets of counter mode in `aes_gcm::ctr::Ctr` and in RustCrypto's `ctr` 0.10.1 over `aes` 0.9.4. Each message gets a new key, as each Tor relay crypto layer does. On ARMv8, `Ctr` runs each run of 64-octet batches through the eight-block `gctr` kernel that GCM uses. That kernel increments only the low 32 bits of the counter block, so `Ctr` ends a run where the low word wraps and carries into the upper 96 bits. Elsewhere it encrypts four blocks a call. It keeps the rest of the last batch's keystream, so a message split across calls encrypts no extra blocks. On the same machine in December 2026, under a load average of 25 to 35, it takes these cycles:
+`aes128ctr-N` runs `N` octets of counter mode in `aes_gcm::ctr::Aes128Ctr` and in RustCrypto's `ctr` 0.10.1 over `aes` 0.9.4. Each message gets a new key, as each Tor relay crypto layer does.
 
-| Operation | `Ctr` | RustCrypto's `ctr` with `aes` |
+`Ctr` holds only the key form its engine reads. On ARMv8 it holds the AES instructions' round keys and runs every call through the eight-block `gctr` kernel that GCM uses. That kernel encrypts its counter block `J0` for GCM's tag and the buffer from the block after it. `Ctr` passes the block before its next counter as `J0`. When a call starts inside a block, the kernel's tag block is then the keystream for the rest of that block. `Ctr` then keeps no keystream between calls, only how far into the block the last call ended. The kernel increments only the low 32 bits of the counter block, so `Ctr` ends a run where the low word wraps and carries into the upper 96 bits. Where the low word of the next counter is zero, the block before it is in the previous run, so `Ctr` encrypts that block on its own. The round keys fill the 15 slots of AES-256 for both key sizes. Copying 11 AES-128 round keys into the kernel's 15 slots and wiping the copy cost 2.7 ns a 509-octet call.
+
+With AES-NI it holds the round keys and encrypts four blocks a call. The bitsliced engine holds one bitsliced round key per round, 11 for AES-128 and 15 for AES-256, and also encrypts four blocks a call. Both keep the rest of the last batch's keystream, so a message split across calls encrypts no extra blocks. Where the build enables the AES instructions for the whole crate, as on Apple's aarch64 targets, the bitsliced engine is left out unless the `kat` feature asks for it. On an Apple M5 Max an `Aes128Ctr` or `Aes256Ctr` takes 272 octets. Where the instructions are detected at run time it takes 800 octets for AES-128 and 1,056 for AES-256, which is the bitsliced engine's size. Before, every `Ctr` took 1,072 octets.
+
+On the same machine on 2026-12-19, under a load average of about 20, it takes these cycles:
+
+| Operation | `Aes128Ctr` | RustCrypto's `ctr` with `aes` |
 | --- | ---: | ---: |
-| Key setup and 509 octets | 192 | 542 |
-| Key setup and 16 KiB | 3,386 | 5,831 |
+| Key setup and 509 octets | 182 | 562 |
+| Key setup and 16 KiB | 3,465 | 5,702 |
 
 On wasm32 under Node.js, where AES runs bitsliced, 509 octets of keystream from a keyed `Ctr` take 3.98 µs against 2.61 µs for `ctr` with `aes`. With the `simd128` target feature they take 2.14 µs against 2.48 µs.
 

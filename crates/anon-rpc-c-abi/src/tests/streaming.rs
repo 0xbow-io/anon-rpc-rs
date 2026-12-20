@@ -1,5 +1,14 @@
-#[allow(clippy::wildcard_imports)]
-use super::*;
+use std::io::{Read as _, Write as _};
+
+use super::{
+    ANON_RPC_BODY_NONE, ANON_RPC_BODY_STREAM, ANON_RPC_STATUS_CANCELLED, ANON_RPC_STATUS_CLOSED,
+    ANON_RPC_STATUS_OK, ANON_RPC_STATUS_UNSUPPORTED, PROMPTLY, SHORTLY, STREAMING, Value,
+    accept_log, anon_rpc_body_cancel, anon_rpc_body_free, anon_rpc_body_read,
+    anon_rpc_operation_cancel, anon_rpc_operation_free, anon_rpc_request_body_finish,
+    anon_rpc_request_body_free, anon_rpc_request_body_write, anon_rpc_worker_close,
+    anon_rpc_worker_free, anon_rpc_worker_tor, direct_worker, empty, fetch, hold, json, mpsc,
+    promptly, read, ready, response_body, serve, start_fetch, thread, url, wait,
+};
 
 #[test]
 fn reads_a_streamed_response_before_it_ends() {
@@ -53,7 +62,7 @@ fn streams_a_request_body_before_its_producer_finishes() {
     let hello = b"hello";
     let mut error = empty();
     let status =
-        unsafe { anon_rpc_request_body_write(writer, hello.as_ptr(), hello.len(), &mut error) };
+        unsafe { anon_rpc_request_body_write(writer, hello.as_ptr(), hello.len(), &raw mut error) };
     assert_eq!(status, ANON_RPC_STATUS_OK, "{}", json(error));
     on_arrived.recv_timeout(PROMPTLY).unwrap();
 
@@ -81,8 +90,9 @@ fn a_write_after_its_fetch_failed_reports_the_failure() {
 
     for data in [&b"more"[..], &b""[..]] {
         let mut error = empty();
-        let status =
-            unsafe { anon_rpc_request_body_write(writer, data.as_ptr(), data.len(), &mut error) };
+        let status = unsafe {
+            anon_rpc_request_body_write(writer, data.as_ptr(), data.len(), &raw mut error)
+        };
         assert_eq!(status, failed);
         assert_eq!(json(error)["code"], failure["code"]);
     }
@@ -137,7 +147,8 @@ fn a_cancelled_body_serves_none_of_a_chunk_already_read_in_part() {
     let body = response_body(operation);
     let mut byte = [0];
     let (mut len, mut error) = (0, empty());
-    let status = unsafe { anon_rpc_body_read(body, byte.as_mut_ptr(), 1, &mut len, &mut error) };
+    let status =
+        unsafe { anon_rpc_body_read(body, byte.as_mut_ptr(), 1, &raw mut len, &raw mut error) };
     assert_eq!((status, len, byte), (ANON_RPC_STATUS_OK, 1, *b"f"));
 
     assert_eq!(anon_rpc_body_cancel(body), ANON_RPC_STATUS_OK);
@@ -189,15 +200,12 @@ fn accepts_logs_in_order_and_drains_them_after_close() {
         serde_json::json!({"level": "info", "args": ["Tor is ready"]})
     );
 
-    let cancelled = accept_log(worker);
+    let pending = accept_log(worker);
     let canceller = thread::spawn(move || {
         thread::sleep(SHORTLY);
-        anon_rpc_operation_cancel(cancelled)
+        anon_rpc_operation_cancel(pending)
     });
-    assert_eq!(
-        promptly(move || wait(cancelled)).0,
-        ANON_RPC_STATUS_CANCELLED
-    );
+    assert_eq!(promptly(move || wait(pending)).0, ANON_RPC_STATUS_CANCELLED);
     canceller.join().unwrap();
 
     anon_rpc_worker_close(worker);
@@ -231,8 +239,14 @@ fn malformed_json_fails_without_echoing_its_content() {
 
     let config = format!(r#"{{"state_dir":"/tmp","secret":"{SECRET}"}}"#);
     let (mut created, mut error) = (0, empty());
-    let status =
-        unsafe { anon_rpc_worker_tor(config.as_ptr(), config.len(), &mut created, &mut error) };
+    let status = unsafe {
+        anon_rpc_worker_tor(
+            config.as_ptr(),
+            config.len(),
+            &raw mut created,
+            &raw mut error,
+        )
+    };
     let error = json(error);
     assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED);
     assert!(!error.to_string().contains(SECRET), "{error}");

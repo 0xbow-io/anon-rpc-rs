@@ -111,11 +111,14 @@ fn pool_options() {
             Ok(options) if case["error"].is_null() => {
                 assert_eq!(
                     options.max_workers,
-                    case["max_workers"].as_u64().unwrap() as usize
+                    usize::try_from(case["max_workers"].as_u64().unwrap()).unwrap()
                 );
-                assert_eq!(options.spare, case["spare"].as_u64().unwrap() as usize);
-                let timeout = Duration::from_micros(case["call_timeout_us"].as_u64().unwrap());
-                assert_eq!(options.call_timeout, Some(timeout), "{}", case["name"]);
+                assert_eq!(
+                    options.spare,
+                    usize::try_from(case["spare"].as_u64().unwrap()).unwrap()
+                );
+                let timeout = case["call_timeout_us"].as_u64().map(Duration::from_micros);
+                assert_eq!(options.call_timeout, timeout, "{}", case["name"]);
             }
             Err(error) if !case["error"].is_null() => refused(case, &error),
             outcome => panic!("{}: {:?}", case["name"], outcome.map(|_| ())),

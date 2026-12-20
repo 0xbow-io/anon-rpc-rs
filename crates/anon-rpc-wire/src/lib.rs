@@ -1,3 +1,16 @@
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::expect_used,
+        clippy::get_unwrap,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used,
+    )
+)]
 pub mod host;
 mod tagged;
 
@@ -70,6 +83,10 @@ pub fn parse<T: DeserializeOwned>(bytes: &[u8], what: &str) -> Result<T, WireErr
 }
 
 pub fn render<T: Serialize>(document: &T) -> Vec<u8> {
+    #[expect(
+        clippy::expect_used,
+        reason = "a wire document holds no map with non-string keys, so it always renders"
+    )]
     serde_json::to_vec(document).expect("a wire document always renders")
 }
 
@@ -318,14 +335,19 @@ fn deadline(name: &str, ms: Option<f64>) -> Result<Option<Duration>, WireError> 
         .map_err(|_| WireError::unsupported(format!("{name} is too long")))
 }
 
-fn count(name: &str, count: f64, least: usize) -> Result<usize, WireError> {
-    if count.fract() == 0.0 && count >= least as f64 && count < usize::MAX as f64 {
-        Ok(count as usize)
-    } else {
-        Err(WireError::unsupported(format!(
-            "{name} must be a whole number of at least {least}"
-        )))
+fn count(name: &str, count: f64, least: u32) -> Result<usize, WireError> {
+    let refused =
+        || WireError::unsupported(format!("{name} must be a whole number of at least {least}"));
+    if count.fract() != 0.0 || count < f64::from(least) || count > f64::from(u32::MAX) {
+        return Err(refused());
     }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "count is whole and between least and u32::MAX"
+    )]
+    let whole = count as u32;
+    usize::try_from(whole).map_err(|_| refused())
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

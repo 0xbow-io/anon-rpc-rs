@@ -1,4 +1,4 @@
-use std::{fs, path::Path, process::Command};
+use std::{fmt::Write as _, fs, path::Path, process::Command};
 
 use sha3::{Digest, Keccak256};
 
@@ -61,7 +61,7 @@ pub fn manifest(root: &Path, built: &[(&str, String)]) -> Result<String, String>
     for entry in entries {
         let name = entry.map_err(|e| format!("read {DIR}: {e}"))?.file_name();
         let name = name.to_string_lossy().into_owned();
-        if name.ends_with(".js") {
+        if Path::new(&name).extension().is_some_and(|ext| ext == "js") {
             names.push(name);
         }
     }
@@ -77,12 +77,12 @@ pub fn manifest(root: &Path, built: &[(&str, String)]) -> Result<String, String>
             Some((_, contents)) => contents.clone().into_bytes(),
             None => fs::read(root.join(&path)).map_err(|e| format!("read {path}: {e}"))?,
         };
-        let hash: String = Keccak256::digest(&bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let mut hash = String::new();
+        for byte in Keccak256::digest(&bytes) {
+            let _ = write!(hash, "{byte:02x}");
+        }
         let comma = if i + 1 < names.len() { "," } else { "" };
-        out.push_str(&format!("    \"{name}\": \"0x{hash}\"{comma}\n"));
+        let _ = writeln!(out, "    \"{name}\": \"0x{hash}\"{comma}");
     }
     out.push_str("  }\n}\n");
     Ok(out)

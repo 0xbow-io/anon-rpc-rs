@@ -1,0 +1,21 @@
+{
+  "kotlin_native": [
+    {
+      "name": "declares the constants the header defines",
+      "header": "#define ANON_RPC_ABI_VERSION 7\n#define ANON_RPC_BODY_NONE 10\n#define ANON_RPC_BODY_BYTES 11\n#define ANON_RPC_BODY_STREAM 12\n#define ANON_RPC_STATUS_OK 20\n#define ANON_RPC_STATUS_INVALID_HANDLE 21\n",
+      "declares": [
+        "const val ABI_VERSION = 7\n",
+        "const val STATUS_OK = 20\n",
+        "const val STATUS_INVALID_HANDLE = 21\n",
+        "const val BODY_NONE = 10\n",
+        "const val BODY_BYTES = 11\n",
+        "const val BODY_STREAM = 12\n"
+      ]
+    },
+    {
+      "name": "a header without a constant is an error",
+      "header": "#define ANON_RPC_ABI_VERSION 7\n#define ANON_RPC_BODY_NONE 10\n#define ANON_RPC_BODY_BYTES 11\n#define ANON_RPC_STATUS_OK 20\n#define ANON_RPC_STATUS_INVALID_HANDLE 21\n",
+      "error": "the C header defines no ANON_RPC_BODY_STREAM"
+    }
+  ]
+}

@@ -202,6 +202,30 @@
       "message": "max_workers must be a whole number of at least 1"
     },
     {
+      "name": "a worker count above u32::MAX",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 4294967296
+      },
+      "error": "unsupported",
+      "message": "max_workers must be a whole number of at least 1"
+    },
+    {
+      "name": "a worker count of u32::MAX",
+      "init": {
+        "start": {
+          "tor": {}
+        },
+        "max_workers": 4294967295,
+        "spare": 0
+      },
+      "max_workers": 4294967295,
+      "spare": 0,
+      "call_timeout_us": null
+    },
+    {
       "name": "a negative spare count",
       "init": {
         "start": {

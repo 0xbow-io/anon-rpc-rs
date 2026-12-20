@@ -9,6 +9,7 @@ const START: &str = "packages/node/src/start.ts";
 pub const COPIES: &[(&str, &str)] = &[
     ("impl/passthrough-worker/src/spec-types.ts", WORKER_TYPES),
     ("impl/test-worker/src/spec-types.ts", WORKER_TYPES),
+    ("impl/tor-worker/src/spec-types.ts", WORKER_TYPES),
     ("packages/react-native/src/plain-values.ts", PLAIN_VALUES),
     ("impl/harness-core/src/plain-values.ts", PLAIN_VALUES),
     ("packages/react-native/src/start.ts", START),
@@ -135,8 +136,10 @@ fn lists(
 
 pub fn check_modeled_keys(root: &Path) -> Result<(), String> {
     let lists = lists(root, MODELED_KEYS, "MODELED_INIT_KEYS")?;
-    let (first, expected) = &lists[0];
-    for (path, list) in &lists[1..] {
+    let Some(((first, expected), rest)) = lists.split_first() else {
+        return Err("no file models the init keys".to_owned());
+    };
+    for (path, list) in rest {
         if list != expected {
             return Err(format!(
                 "{path} models {list:?}, but {first} models {expected:?}"

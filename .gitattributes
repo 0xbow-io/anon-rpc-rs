@@ -28,6 +28,7 @@ packages/react-native/src/tor-kinds.g.ts linguist-generated=true
 impl/harness-core/src/tor-kinds.g.ts linguist-generated=true
 impl/passthrough-worker/src/spec-types.ts linguist-generated=true
 impl/test-worker/src/spec-types.ts linguist-generated=true
+impl/tor-worker/src/spec-types.ts linguist-generated=true
 packages/react-native/src/plain-values.ts linguist-generated=true
 impl/harness-core/src/plain-values.ts linguist-generated=true
 packages/react-native/src/start.ts linguist-generated=true

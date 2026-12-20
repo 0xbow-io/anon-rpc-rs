@@ -34,7 +34,7 @@ fn octets(value: __m128i) -> Block {
     to_u128(value).to_le_bytes()
 }
 
-pub(super) fn encrypt4(keys: &[Block; MAX_ROUND_KEYS], rounds: usize, blocks: &mut [Block; 4]) {
+pub(crate) fn encrypt4(keys: &[Block; MAX_ROUND_KEYS], rounds: usize, blocks: &mut [Block; 4]) {
     assert!(
         available(),
         "the AES-NI backend runs only where the CPU has the instructions"

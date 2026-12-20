@@ -1,4 +1,41 @@
-use aes_gcm::ctr::Ctr;
+use aes_gcm::ctr::{Aes128Ctr, Aes256Ctr};
+
+enum Ctr {
+    Aes128(Box<Aes128Ctr>),
+    Aes256(Box<Aes256Ctr>),
+}
+
+impl Ctr {
+    fn new(key: &[u8], iv: &[u8; 16]) -> Self {
+        match key.len() {
+            16 => Self::Aes128(Box::new(Aes128Ctr::new(key.try_into().unwrap(), iv))),
+            _ => Self::Aes256(Box::new(Aes256Ctr::new(key.try_into().unwrap(), iv))),
+        }
+    }
+
+    #[cfg(feature = "kat")]
+    fn portable(key: &[u8], iv: &[u8; 16]) -> Self {
+        match key.len() {
+            16 => Self::Aes128(Box::new(Aes128Ctr::portable(key, iv))),
+            _ => Self::Aes256(Box::new(Aes256Ctr::portable(key, iv))),
+        }
+    }
+
+    fn apply(&mut self, data: &mut [u8]) {
+        match self {
+            Self::Aes128(ctr) => ctr.apply(data),
+            Self::Aes256(ctr) => ctr.apply(data),
+        }
+    }
+}
+
+type Keyed = fn(&[u8], &[u8; 16]) -> Ctr;
+
+const ENGINES: &[Keyed] = &[
+    Ctr::new,
+    #[cfg(feature = "kat")]
+    Ctr::portable,
+];
 
 fn hex(text: &str) -> Vec<u8> {
     (0..text.len())
@@ -24,58 +61,75 @@ const SP800_38A: [(&str, &str); 2] = [
 #[test]
 fn sp800_38a_f5() {
     let iv: [u8; 16] = hex(IV).try_into().unwrap();
-    for (key, ciphertext) in SP800_38A {
-        let key = hex(key);
-        let expected = hex(ciphertext);
-        let mut whole = hex(PLAINTEXT);
-        Ctr::new(&key, &iv).apply(&mut whole);
-        assert_eq!(whole, expected);
-        for split in [1, 7, 15, 16, 17, 33, 63] {
-            let mut pieces = hex(PLAINTEXT);
-            let mut ctr = Ctr::new(&key, &iv);
-            for chunk in pieces.chunks_mut(split) {
-                ctr.apply(chunk);
+    for keyed in ENGINES {
+        for (key, ciphertext) in SP800_38A {
+            let key = hex(key);
+            let expected = hex(ciphertext);
+            let mut whole = hex(PLAINTEXT);
+            keyed(&key, &iv).apply(&mut whole);
+            assert_eq!(whole, expected);
+            for split in [1, 7, 15, 16, 17, 33, 63] {
+                let mut pieces = hex(PLAINTEXT);
+                let mut ctr = keyed(&key, &iv);
+                for chunk in pieces.chunks_mut(split) {
+                    ctr.apply(chunk);
+                }
+                assert_eq!(pieces, expected, "split {split}");
             }
-            assert_eq!(pieces, expected, "split {split}");
         }
     }
 }
 
 #[test]
 fn counter_wraps_at_two_to_the_128() {
-    let key = hex(SP800_38A[0].0);
-    let mut across = [0u8; 32];
-    Ctr::new(&key, &[0xff; 16]).apply(&mut across);
-    let mut last = [0u8; 16];
-    Ctr::new(&key, &[0xff; 16]).apply(&mut last);
-    let mut first = [0u8; 16];
-    Ctr::new(&key, &[0; 16]).apply(&mut first);
-    assert_eq!(across[..16], last);
-    assert_eq!(across[16..], first);
+    for keyed in ENGINES {
+        for (key, _) in SP800_38A {
+            let key = hex(key);
+            let mut across = [0u8; 32];
+            keyed(&key, &[0xff; 16]).apply(&mut across);
+            let mut last = [0u8; 16];
+            keyed(&key, &[0xff; 16]).apply(&mut last);
+            let mut first = [0u8; 16];
+            keyed(&key, &[0; 16]).apply(&mut first);
+            assert_eq!(across[..16], last);
+            assert_eq!(across[16..], first);
+        }
+    }
+}
+
+fn low_word_ivs() -> [[u8; 16]; 4] {
+    let mut ivs = [[0x5a; 16]; 4];
+    ivs[0][12..].copy_from_slice(&[0xff, 0xff, 0xff, 0xfd]);
+    ivs[1][12..].copy_from_slice(&[0; 4]);
+    ivs[2] = [0xff; 16];
+    ivs[3][12..].copy_from_slice(&[0xff; 4]);
+    ivs
 }
 
 #[test]
 fn counter_carries_out_of_its_low_word() {
-    let key = hex(SP800_38A[0].0);
-    let mut ivs = [[0x5a; 16]; 3];
-    ivs[0][12..].copy_from_slice(&[0xff, 0xff, 0xff, 0xfd]);
-    ivs[1][12..].copy_from_slice(&[0; 4]);
-    ivs[2] = [0xff; 16];
-    for iv in ivs {
-        let mut whole = [0u8; 509];
-        Ctr::new(&key, &iv).apply(&mut whole);
-        let mut blocks = [0u8; 509];
-        let mut ctr = Ctr::new(&key, &iv);
-        for chunk in blocks.chunks_mut(16) {
-            ctr.apply(chunk);
-        }
-        assert_eq!(whole, blocks, "iv {iv:02x?}");
-        let mut counter = u128::from_be_bytes(iv);
-        for chunk in blocks.chunks(16) {
-            let mut one = [0u8; 16];
-            Ctr::new(&key, &counter.to_be_bytes()).apply(&mut one);
-            assert_eq!(chunk, &one[..chunk.len()]);
-            counter = counter.wrapping_add(1);
+    for keyed in ENGINES {
+        for (key, _) in SP800_38A {
+            let key = hex(key);
+            for iv in low_word_ivs() {
+                let mut whole = [0u8; 509];
+                keyed(&key, &iv).apply(&mut whole);
+                for split in [5, 16, 27, 509] {
+                    let mut pieces = [0u8; 509];
+                    let mut ctr = keyed(&key, &iv);
+                    for chunk in pieces.chunks_mut(split) {
+                        ctr.apply(chunk);
+                    }
+                    assert_eq!(whole, pieces, "iv {iv:02x?} split {split}");
+                }
+                let mut counter = u128::from_be_bytes(iv);
+                for chunk in whole.chunks(16) {
+                    let mut one = [0u8; 16];
+                    keyed(&key, &counter.to_be_bytes()).apply(&mut one);
+                    assert_eq!(chunk, &one[..chunk.len()]);
+                    counter = counter.wrapping_add(1);
+                }
+            }
         }
     }
 }

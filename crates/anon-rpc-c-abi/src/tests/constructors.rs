@@ -1,5 +1,11 @@
-#[allow(clippy::wildcard_imports)]
-use super::*;
+use super::{
+    ADDRESS, ANON_RPC_STATUS_CLOSED, ANON_RPC_STATUS_INTERNAL_ERROR,
+    ANON_RPC_STATUS_INVALID_HANDLE, ANON_RPC_STATUS_NETWORK_ERROR, ANON_RPC_STATUS_OK,
+    ANON_RPC_STATUS_UNSUPPORTED, PASSTHROUGH, abi_strings, accept_log, anon_rpc_body_free,
+    anon_rpc_operation_free, anon_rpc_provider_free, anon_rpc_worker_close, anon_rpc_worker_free,
+    fetch, fetch_buffered, from_bundle, hex, new_worker, next_request, promptly, read, respond,
+    respond_with, response_body, slice, storage_dir, thread, url, wait, wait_ready,
+};
 
 #[test]
 fn the_specifier_constructor_reads_through_the_caller_provider() {
@@ -27,7 +33,7 @@ fn the_specifier_constructor_reads_through_the_caller_provider() {
             assert_eq!(request["params"][0]["to"], ADDRESS);
             let data = match request["params"][0]["data"].as_str().unwrap() {
                 "0x3898587d" => hash.to_vec(),
-                "0x1c67ff29" => abi_strings(std::slice::from_ref(&resolver)),
+                "0x1c67ff29" => abi_strings(slice::from_ref(&resolver)),
                 other => panic!("unexpected call {other}"),
             };
             let response = format!(r#"{{"result":"0x{}"}}"#, hex(&data));

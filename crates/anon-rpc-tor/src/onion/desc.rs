@@ -1,14 +1,15 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use ct_base64::Alphabet;
 use ct_choice::CtEq;
 use keccak_kmac::{Sha3_256, Shake256};
 
 use crate::cert::{CertType, ED25519_SIGNATURE_LEN, EdCert};
-use crate::onion::base64;
-use crate::onion::inner::{Inner, IntroPoint, certified};
+use crate::onion::inner::{Inner, IntroPoint, certified, point};
 use crate::onion::keys::{Blinded, KEY_LEN};
-use crate::onion::netdoc::{Items, NetdocError, ObjectRule, Rule, Section, parse_unsigned};
+pub use crate::onion::rules::NetdocError;
+use crate::onion::rules::{Items, ObjectRule, Rule, Section, b64_array, parse_unsigned};
 
 pub const DESC_LEN_MAX: usize = 50_000;
 pub const LIFETIME_MINUTES_MIN: u64 = 30;
@@ -97,6 +98,11 @@ pub struct Outer<'a> {
     signature: [u8; ED25519_SIGNATURE_LEN],
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct VerifiedOuter<'o, 'a> {
+    outer: &'o Outer<'a>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Middle {
     pub ephemeral_key: [u8; KEY_LEN],
@@ -115,7 +121,7 @@ pub struct Descriptor {
 
 pub fn fetch_path(blinded_key: &[u8; KEY_LEN]) -> String {
     let mut path = String::from(FETCH_PATH_PREFIX);
-    path.push_str(&base64::encode_unpadded(blinded_key));
+    path.push_str(&ct_base64::encode(blinded_key, Alphabet::StandardUnpadded));
     path
 }
 
@@ -168,15 +174,13 @@ impl<'a> Outer<'a> {
         }
         let cert = section.required(SIGNING_KEY_CERT)?.object_bytes(CERT_TAG)?;
         let certified = certified(&cert, CertType::BlindedIdVSigning)?;
+        point(&certified.signer)?;
         let revision = parse_unsigned(section.required(REVISION_COUNTER)?.required_arg(0)?)
             .ok_or(NetdocError::BadArgument)?;
         let superencrypted = section
             .required(SUPERENCRYPTED)?
             .object_bytes(MESSAGE_TAG)?;
-        let signature = base64::decode_arg(section.required(SIGNATURE)?.required_arg(0)?)
-            .map_err(|_| NetdocError::BadArgument)?
-            .try_into()
-            .map_err(|_| NetdocError::BadArgument)?;
+        let signature = b64_array(section.required(SIGNATURE)?.required_arg(0)?)?;
         Ok(Self {
             lifetime_minutes: lifetime,
             revision,
@@ -190,22 +194,30 @@ impl<'a> Outer<'a> {
         })
     }
 
-    pub fn verify(&self) -> bool {
+    pub fn verify(&self) -> Option<VerifiedOuter<'_, 'a>> {
         let cert_ok = EdCert::parse(&self.cert)
             .is_ok_and(|cert| cert.verify(&self.blinded_key, cert.expires_s()).is_ok());
         let mut message = Vec::new();
         message.extend_from_slice(SIGNATURE_PREFIX);
         message.extend_from_slice(self.signed.as_bytes());
-        cert_ok && ed25519::verify_strict(&self.signing_key, &message, &self.signature).is_ok()
+        let signature_ok =
+            ed25519::verify_strict(&self.signing_key, &message, &self.signature).is_ok();
+        (cert_ok && signature_ok).then_some(VerifiedOuter { outer: self })
+    }
+}
+
+impl<'a> VerifiedOuter<'_, 'a> {
+    pub fn outer(&self) -> &Outer<'a> {
+        self.outer
     }
 
     pub fn decrypt(&self, subcredential: &[u8; KEY_LEN]) -> Option<Vec<u8>> {
         let layer = Layer {
-            blinded_key: &self.blinded_key,
+            blinded_key: &self.outer.blinded_key,
             subcredential,
-            revision: self.revision,
+            revision: self.outer.revision,
         };
-        let mut body = layer.decrypt(&self.superencrypted, SUPERENCRYPTED_CONSTANT)?;
+        let mut body = layer.decrypt(&self.outer.superencrypted, SUPERENCRYPTED_CONSTANT)?;
         let padding = body.iter().rev().take_while(|&&byte| byte == 0).count();
         body.truncate(body.len() - padding);
         if !body.ends_with(b"\n") {
@@ -238,11 +250,15 @@ impl Middle {
         })
     }
 
-    pub fn decrypt(&self, outer: &Outer<'_>, subcredential: &[u8; KEY_LEN]) -> Option<Vec<u8>> {
+    pub fn decrypt(
+        &self,
+        outer: VerifiedOuter<'_, '_>,
+        subcredential: &[u8; KEY_LEN],
+    ) -> Option<Vec<u8>> {
         let layer = Layer {
-            blinded_key: &outer.blinded_key,
+            blinded_key: &outer.outer.blinded_key,
             subcredential,
-            revision: outer.revision,
+            revision: outer.outer.revision,
         };
         let mut body = layer.decrypt(&self.encrypted, ENCRYPTED_CONSTANT)?;
         if !body.ends_with(b"\n") {
@@ -250,13 +266,6 @@ impl Middle {
         }
         Some(body)
     }
-}
-
-fn b64_array<const N: usize>(text: &str) -> Result<[u8; N], NetdocError> {
-    base64::decode_arg(text)
-        .map_err(|_| NetdocError::BadArgument)?
-        .try_into()
-        .map_err(|_| NetdocError::BadArgument)
 }
 
 struct Layer<'a> {
@@ -295,7 +304,7 @@ impl Layer<'_> {
             return None;
         }
         let mut body = ciphertext.to_vec();
-        aes_gcm::ctr::Ctr::new(&key, &iv).apply(&mut body);
+        aes_gcm::ctr::Aes256Ctr::new(&key, &iv).apply(&mut body);
         key.fill(0);
         Some(body)
     }
@@ -315,10 +324,8 @@ pub fn decode(
     if outer.blinded_key != blinded.key {
         return Err(DescError::WrongBlindedKey);
     }
-    if !outer.verify() {
-        return Err(DescError::OuterValidation);
-    }
-    let inner = decrypt_inner(&outer, &blinded.subcredential)?;
+    let verified = outer.verify().ok_or(DescError::OuterValidation)?;
+    let inner = decrypt_inner(verified, &blinded.subcredential)?;
     if inner.signing_key != outer.signing_key {
         return Err(DescError::InnerValidation);
     }
@@ -343,7 +350,10 @@ pub fn decode(
     })
 }
 
-fn decrypt_inner(outer: &Outer<'_>, subcredential: &[u8; KEY_LEN]) -> Result<Inner, DescError> {
+fn decrypt_inner(
+    outer: VerifiedOuter<'_, '_>,
+    subcredential: &[u8; KEY_LEN],
+) -> Result<Inner, DescError> {
     let middle = outer
         .decrypt(subcredential)
         .ok_or(DescError::DecryptionFailed)?;

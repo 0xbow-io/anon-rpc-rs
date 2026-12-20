@@ -1,6 +1,10 @@
 pub(crate) const POLYNOMIAL: u32 = 0xedb8_8320;
 const SLICES: usize = 8;
 const LANES: usize = 3;
+const WIDE_LANES: usize = 7;
+const WIDE_LANE_WORDS: usize = lanes::WIDE_LANE_BYTES / SLICES;
+const _: () = assert!(lanes::WIDE_LANE_BYTES.is_multiple_of(SLICES));
+const _: () = assert!(WIDE_LANES * lanes::WIDE_LANE_BYTES > LANES * lanes::LANE_BYTES);
 const _: () = assert!(lanes::LANE_BYTES.is_multiple_of(SLICES));
 const _: () = assert!(SLICES == u64::BITS as usize / 8);
 
@@ -50,8 +54,10 @@ pub(crate) fn crc32(check: u32, bytes: &[u8]) -> u32 {
     !crc
 }
 
-pub(crate) fn portable(mut crc: u32, bytes: &[u8]) -> u32 {
-    let (blocks, rest) = bytes.as_chunks::<{ LANES * lanes::LANE_BYTES }>();
+pub(crate) fn portable(crc: u32, bytes: &[u8]) -> u32 {
+    let (blocks, rest) = bytes.as_chunks::<{ WIDE_LANES * lanes::WIDE_LANE_BYTES }>();
+    let mut crc = blocks.iter().fold(crc, wide_block);
+    let (blocks, rest) = rest.as_chunks::<{ LANES * lanes::LANE_BYTES }>();
     for block in blocks {
         let (first, others) = block.split_at(lanes::LANE_BYTES);
         let (second, third) = others.split_at(lanes::LANE_BYTES);
@@ -76,6 +82,25 @@ pub(crate) fn portable(mut crc: u32, bytes: &[u8]) -> u32 {
         crc = table(0, crc.to_le_bytes()[0] ^ byte) ^ crc >> 8;
     }
     crc
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`lane` stays below the lanes and `at` below a lane's words, so each index stays \
+              below the block's words"
+)]
+fn wide_block(crc: u32, block: &[u8; WIDE_LANES * lanes::WIDE_LANE_BYTES]) -> u32 {
+    let words = block.as_chunks::<SLICES>().0;
+    let mut crcs = [0; WIDE_LANES];
+    crcs[0] = crc;
+    for at in 0..WIDE_LANE_WORDS {
+        for (lane, crc) in crcs.iter_mut().enumerate() {
+            *crc = word(*crc, words[lane * WIDE_LANE_WORDS + at]);
+        }
+    }
+    crcs[1..]
+        .iter()
+        .fold(crcs[0], |crc, &lane| lanes::skip_wide_lane(crc) ^ lane)
 }
 
 fn word(crc: u32, bytes: [u8; SLICES]) -> u32 {
@@ -103,14 +128,25 @@ pub(crate) mod lanes {
     use super::POLYNOMIAL;
 
     pub(crate) const LANE_BYTES: usize = 512;
+    pub(crate) const WIDE_LANE_BYTES: usize = 1024;
+    const SKIP_TABLES: [[u32; 256]; 4] = skip_tables(LANE_BYTES);
+    const SKIP_WIDE_TABLES: [[u32; 256]; 4] = skip_tables(WIDE_LANE_BYTES);
+
+    pub(crate) fn skip_lane(crc: u32) -> u32 {
+        skip(&SKIP_TABLES, crc)
+    }
+
+    pub(crate) fn skip_wide_lane(crc: u32) -> u32 {
+        skip(&SKIP_WIDE_TABLES, crc)
+    }
 
     #[expect(
         clippy::indexing_slicing,
         reason = "a byte indexes a table of 256 entries"
     )]
-    pub(crate) fn skip_lane(crc: u32) -> u32 {
+    fn skip(tables: &[[u32; 256]; 4], crc: u32) -> u32 {
         let [a, b, c, d] = crc.to_le_bytes();
-        let table = |table: usize, byte: u8| SKIP_TABLES[table][usize::from(byte)];
+        let table = |table: usize, byte: u8| tables[table][usize::from(byte)];
         table(0, a) ^ table(1, b) ^ table(2, c) ^ table(3, d)
     }
 
@@ -118,8 +154,8 @@ pub(crate) mod lanes {
         clippy::indexing_slicing,
         reason = "const evaluation checks every index"
     )]
-    const SKIP_TABLES: [[u32; 256]; 4] = {
-        let shift = power(8 * LANE_BYTES);
+    const fn skip_tables(lane_bytes: usize) -> [[u32; 256]; 4] {
+        let shift = power(8 * lane_bytes);
         let mut tables = [[0; 256]; 4];
         let mut table = 0;
         // Bound: `table` rises by one each pass up to 4.
@@ -133,7 +169,7 @@ pub(crate) mod lanes {
             table += 1;
         }
         tables
-    };
+    }
 
     const fn multiply(a: u32, mut b: u32) -> u32 {
         let mut product = 0;

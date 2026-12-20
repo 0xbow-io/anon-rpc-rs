@@ -1,9 +1,9 @@
 pub(crate) mod bitsliced;
 
 #[cfg(target_arch = "aarch64")]
-mod armv8;
+pub(crate) mod armv8;
 #[cfg(target_arch = "x86_64")]
-mod x86;
+pub(crate) mod x86;
 
 use ct_wipe::Wipe;
 
@@ -84,7 +84,7 @@ pub(crate) fn key_expansion(key: &[u8]) -> [[u8; 4]; MAX_WORDS] {
     clippy::indexing_slicing,
     reason = "`AesKey.round_keys_spec` proves every index in bounds"
 )]
-fn round_keys(w: &[[u8; 4]; MAX_WORDS]) -> [Block; MAX_ROUND_KEYS] {
+pub(crate) fn round_keys(w: &[[u8; 4]; MAX_WORDS]) -> [Block; MAX_ROUND_KEYS] {
     let mut keys = [[0u8; 16]; MAX_ROUND_KEYS];
     let mut i = 0;
     // Bound: `MAX_ROUND_KEYS` round keys.
@@ -130,7 +130,7 @@ impl Backend {
     clippy::indexing_slicing,
     reason = "`AesKey.sliced_schedule_spec` proves every index in bounds"
 )]
-fn sliced_schedule(key: &[u8], rounds: usize) -> [Slices; MAX_ROUND_KEYS] {
+pub(crate) fn sliced_schedule(key: &[u8], rounds: usize) -> [Slices; MAX_ROUND_KEYS] {
     let mut w = key_expansion(key);
     let mut keys = round_keys(&w);
     w.wipe();
