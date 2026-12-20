@@ -88,8 +88,9 @@ while let Some(output) = client.poll_output() {
   responsible HSDirs on the ring built with the consensus's shared
   random value. It shuffles them and tries them in turn, six attempts in
   all. Each descriptor comes over a fresh four-hop circuit that ends at
-  the HSDir. The client then makes up to six introduction attempts in
-  Arti's introduction-point order. Each attempt keeps a three-hop
+  the HSDir. The client drops introduction points whose link specifiers
+  or identities it can't use, as Arti does, then makes up to six
+  introduction attempts over the rest in Arti's order. Each attempt keeps a three-hop
   rendezvous circuit established, builds a four-hop circuit to the
   introduction point and sends INTRODUCE1. After a successful
   INTRODUCE_ACK it waits for RENDEZVOUS2 and joins the virtual hop. A

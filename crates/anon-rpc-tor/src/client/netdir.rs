@@ -69,6 +69,7 @@ pub(crate) struct NetDir {
     pub(crate) valid_until_s: u64,
     pub(crate) shared_random_current: Option<HsDirSrv>,
     pub(crate) shared_random_previous: Option<HsDirSrv>,
+    pub(crate) required_relay_mask: u64,
 }
 
 fn flags_of(router: &RouterStatus<'_>) -> Flags {
@@ -172,6 +173,9 @@ impl NetDir {
             valid_until_s: seconds(consensus.valid_until_s),
             shared_random_current: shared_random(consensus.shared_random_current.as_ref()),
             shared_random_previous: shared_random(consensus.shared_random_previous.as_ref()),
+            required_relay_mask: consensus
+                .required_relay_protocols()
+                .known_mask(ProtoKind::Relay),
         }
     }
 

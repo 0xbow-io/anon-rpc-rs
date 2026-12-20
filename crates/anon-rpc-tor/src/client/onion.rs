@@ -20,12 +20,12 @@ use crate::onion::hsdir::{self, ConsensusTimes, HsDirRing};
 use crate::onion::inner::IntroPoint;
 use crate::onion::keys::{self, Blinded, KEY_LEN};
 use crate::onion::ntor::{HsNtorClient, HsNtorSent, ServiceKeys};
-use crate::onion::rend::{self, AckStatus, COOKIE_LEN, IntroTarget, RendezvousPoint};
+use crate::onion::rend::{self, AckStatus, COOKIE_LEN, RendError, RendezvousPoint};
 use crate::path::build::{HsTerminal, hs_path};
 use crate::path::cbt::Action;
 use crate::path::guard::{GuardUsage, GuardUsageKind};
-use crate::path::relay::{Flags, RelayIds};
-use crate::path::select::RelayId;
+use crate::path::relay::RelayIds;
+use crate::path::select::{Directory, DirectoryError, ImpossibleIds, RelayId};
 use crate::relay::{LinkSpecifier, RelayCommand};
 use crate::rng::RetriesExhausted;
 
@@ -36,12 +36,19 @@ const TARGET_HOPS: u8 = 4;
 const REND_HOPS: u8 = 3;
 const PEER_REND_HOPS_MAX: u8 = 5;
 const PEER_CIRC_RETRIES_MAX: u64 = 3;
+const ATTEMPT_FAILURES_MAX: usize = choose::INTRO_REND_ATTEMPTS + 1;
 const PARAM_INTERVAL: &str = "hsdir_interval";
 const PARAM_N_REPLICAS: &str = "hsdir_n_replicas";
 const PARAM_SPREAD_FETCH: &str = "hsdir_spread_fetch";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct ConnectId(pub(crate) u32);
+
+struct Usable {
+    hops: Vec<Option<HopSpec>>,
+    order: Vec<usize>,
+    unusable: Option<RendError>,
+}
 
 pub(crate) struct Describing {
     hsdirs: Vec<[u8; KEY_LEN]>,
@@ -84,6 +91,7 @@ struct Intro {
 
 pub(crate) struct Introducing {
     intros: Vec<IntroPoint>,
+    hops: Vec<Option<HopSpec>>,
     order: Vec<usize>,
     tried: usize,
     current: Option<usize>,
@@ -106,15 +114,20 @@ pub(crate) struct Connect {
 }
 
 impl Describing {
-    fn described(self, descriptor: Descriptor, order: Vec<usize>) -> (Introducing, u64) {
+    fn described(self, descriptor: Descriptor, usable: Usable) -> (Introducing, u64) {
         let next = Introducing {
             intros: descriptor.intro_points,
-            order,
+            hops: usable.hops,
+            order: usable.order,
             tried: 0,
             current: None,
             rend: None,
             intro: None,
-            failures: Vec::new(),
+            failures: usable
+                .unusable
+                .map(AttemptFailure::UnusableIntro)
+                .into_iter()
+                .collect(),
         };
         (next, self.started_ms)
     }
@@ -230,14 +243,9 @@ fn hsdir_ring(net: &NetDir, blinded: &[u8; KEY_LEN]) -> Result<Vec<[u8; KEY_LEN]
     };
     let params =
         hsdir::params(&times, interval, current, previous).map_err(|_| Kind::TorDirectoryError)?;
-    let ids: Vec<[u8; KEY_LEN]> = (0..net.relays.len())
-        .filter(|&index| {
-            net.relays
-                .get(index)
-                .is_some_and(|relay| relay.flags.has(Flags::HSDIR))
-        })
-        .filter_map(|index| net.md(index).map(|md| md.ed25519_id))
-        .collect();
+    let ids = net
+        .with_directory(hsdir::ring_members)
+        .map_err(|_| Kind::TorDirectoryError)?;
     let ring = HsDirRing::new(params, &ids).map_err(|_| Kind::TorDirectoryError)?;
     let n_replicas = hsdir::n_replicas(param(net, PARAM_N_REPLICAS));
     let spread = hsdir::spread_fetch(param(net, PARAM_SPREAD_FETCH));
@@ -271,17 +279,34 @@ fn ipv4_of(specifiers: &[LinkSpecifier]) -> Option<SocketAddr> {
     })
 }
 
-fn intro_hop(net: &NetDir, target: IntroTarget, onion_key: [u8; KEY_LEN]) -> Option<HopSpec> {
+fn intro_targets(
+    net: &NetDir,
+    intros: &[IntroPoint],
+) -> Result<Vec<Result<HopSpec, RendError>>, DirectoryError> {
+    net.with_directory(|dir| {
+        intros
+            .iter()
+            .map(|intro| intro_hop(net, dir, intro))
+            .collect()
+    })
+}
+
+fn intro_hop(net: &NetDir, dir: &Directory<'_>, intro: &IntroPoint) -> Result<HopSpec, RendError> {
+    let target = rend::intro_target(&intro.link_specifiers)?;
+    let onion_key = intro.onion_key;
     let ids = RelayIds {
         ed25519: target.ed_id,
         rsa: target.rsa_id,
     };
-    let address = ipv4_of(&target.link_specifiers)?;
-    let ntor3 = net
-        .by_ed(&target.ed_id)
-        .and_then(|index| net.relays.get(index))
-        .is_some_and(|relay| supports(relay.relay_mask, RELAY_NTOR_V3));
-    let kind = if ntor3 {
+    let listed = dir
+        .lookup(&ids)
+        .map_err(|ImpossibleIds| RendError::ImpossibleIds)?;
+    let relay_mask = match listed {
+        Some(index) => net.relays.get(index).map_or(0, |relay| relay.relay_mask),
+        None => net.required_relay_mask,
+    };
+    let address = ipv4_of(&target.link_specifiers).ok_or(RendError::MissingIpv4)?;
+    let kind = if supports(relay_mask, RELAY_NTOR_V3) {
         HopKind::Ntor3(Ntor3Key {
             ed_id: target.ed_id,
             onion_key,
@@ -292,7 +317,7 @@ fn intro_hop(net: &NetDir, target: IntroTarget, onion_key: [u8; KEY_LEN]) -> Opt
             onion_key,
         })
     };
-    Some(HopSpec {
+    Ok(HopSpec {
         ids,
         address,
         kind,
@@ -503,8 +528,30 @@ impl<T: Transport> Client<T> {
     }
 
     fn described(&mut self, id: ConnectId, descriptor: Descriptor) {
-        let experiences = alloc::vec![None; descriptor.intro_points.len()];
-        let order = choose::intro_attempts(&experiences, &mut self.rng);
+        let targets = self
+            .boot
+            .net
+            .as_ref()
+            .map(|net| intro_targets(net, &descriptor.intro_points));
+        let Some(Ok(targets)) = targets else {
+            return self.connect_failed(id, Kind::TorDirectoryError);
+        };
+        let usable: Vec<usize> = (0..targets.len())
+            .filter(|&index| targets.get(index).is_some_and(Result::is_ok))
+            .collect();
+        let unusable = targets
+            .iter()
+            .find_map(|target| target.as_ref().err().copied());
+        let experiences = alloc::vec![None; usable.len()];
+        let order = choose::intro_attempts(&experiences, &mut self.rng)
+            .into_iter()
+            .filter_map(|index| usable.get(index).copied())
+            .collect();
+        let usable = Usable {
+            hops: targets.into_iter().map(Result::ok).collect(),
+            order,
+            unusable,
+        };
         let Some(connect) = self.onions.map.get_mut(&id) else {
             return;
         };
@@ -522,7 +569,7 @@ impl<T: Transport> Client<T> {
             connect.phase = phase;
             return;
         };
-        let (introducing, started_ms) = describing.described(descriptor, order);
+        let (introducing, started_ms) = describing.described(descriptor, usable);
         connect.phase = Phase::Introducing(Box::new(introducing));
         let elapsed_ms = self.now.mono_ms.saturating_sub(started_ms);
         self.span_elapsed(Component::Onion, "descriptor", elapsed_ms, "");
@@ -537,32 +584,17 @@ impl<T: Transport> Client<T> {
     }
 
     fn attempt_next(&mut self, id: ConnectId) {
-        for _ in 0..choose::INTRO_REND_ATTEMPTS {
-            let Some(introducing) = self.introducing(id) else {
-                return;
-            };
-            let Some(&index) = introducing.order.get(introducing.tried) else {
-                let kind = choose::attempt_failures_kind(&introducing.failures)
-                    .unwrap_or(Kind::OnionServiceConnectionFailed);
-                return self.connect_failed(id, kind);
-            };
-            introducing.tried += 1;
-            let usable = introducing
-                .intros
-                .get(index)
-                .map(|intro| rend::intro_target(&intro.link_specifiers));
-            match usable {
-                Some(Ok(_)) => {
-                    introducing.current = Some(index);
-                    return self.attempt_step(id);
-                }
-                Some(Err(error)) => {
-                    self.attempt_failed(id, AttemptFailure::UnusableIntro(error), false);
-                }
-                None => return self.connect_failed(id, Kind::Internal),
-            }
-        }
-        self.connect_failed(id, Kind::OnionServiceConnectionFailed);
+        let Some(introducing) = self.introducing(id) else {
+            return;
+        };
+        let Some(&index) = introducing.order.get(introducing.tried) else {
+            let kind = choose::attempt_failures_kind(&introducing.failures)
+                .unwrap_or(Kind::OnionServiceConnectionFailed);
+            return self.connect_failed(id, kind);
+        };
+        introducing.tried += 1;
+        introducing.current = Some(index);
+        self.attempt_step(id);
     }
 
     fn attempt_failed(&mut self, id: ConnectId, failure: AttemptFailure, retry: bool) {
@@ -570,7 +602,7 @@ impl<T: Transport> Client<T> {
         let Some(introducing) = self.introducing(id) else {
             return;
         };
-        if introducing.failures.len() < choose::INTRO_REND_ATTEMPTS {
+        if introducing.failures.len() < ATTEMPT_FAILURES_MAX {
             introducing.failures.push(failure);
         }
         introducing.current = None;
@@ -639,12 +671,10 @@ impl<T: Transport> Client<T> {
     }
 
     fn launch_intro(&mut self, id: ConnectId) {
-        let target = self.introducing(id).and_then(|introducing| {
-            let intro = introducing.intros.get(introducing.current?)?;
-            let target = rend::intro_target(&intro.link_specifiers).ok()?;
-            Some((target, intro.onion_key))
+        let hop = self.introducing(id).and_then(|introducing| {
+            let hop = introducing.hops.get(introducing.current?)?;
+            hop.clone()
         });
-        let hop = target.and_then(|(target, key)| intro_hop(self.boot.net.as_ref()?, target, key));
         let Some(hop) = hop else {
             let failure = AttemptFailure::IntroductionCircuitObtain(Kind::NoPath, RetryTime::Never);
             return self.attempt_failed(id, failure, true);

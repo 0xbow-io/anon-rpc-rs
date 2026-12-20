@@ -11,7 +11,7 @@ use tor_netdir::NetDir;
 use tor_netdir::testnet::{NodeBuilders, construct_custom_netdir_with_params};
 use tor_netdoc::doc::microdesc::MicrodescAndHash;
 use tor_netdoc::doc::netstatus::md::NetworkStatus as MdConsensus;
-use tor_netdoc::doc::netstatus::{Lifetime, MdRouterStatusBuilder, RelayBandwidth};
+use tor_netdoc::doc::netstatus::{Lifetime, MdRouterStatusBuilder, RelayBandwidth, SharedRandStatuses};
 use tor_netdoc::types::family::HappyFamilyId;
 use tor_netdoc::types::relay_flags::{RelayFlag, RelayFlags};
 
@@ -227,6 +227,7 @@ pub struct Net {
     pub weights: Vec<(&'static str, i32)>,
     pub params: Vec<(&'static str, i32)>,
     pub valid_after_s: u64,
+    pub shared_random: Option<SharedRandStatuses>,
 }
 
 impl Net {
@@ -256,6 +257,7 @@ impl Net {
             weights,
             params,
             valid_after_s,
+            shared_random: None,
         }
     }
 
@@ -277,12 +279,16 @@ impl Net {
             order
         };
         let weights = self.weights.clone();
+        let shared_random = self.shared_random.clone();
         let params: Vec<(String, i32)> =
             self.params.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
         let netdir = construct_custom_netdir_with_params(
             |index, nb: &mut NodeBuilders, consensus: &mut MdConsensus| {
                 by_index[index].fill_arti(nb);
                 if index == 0 {
+                    if let Some(shared_random) = &shared_random {
+                        consensus.preamble.shared_rand = shared_random.clone();
+                    }
                     for (name, value) in &weights {
                         consensus.footer.consensus.bandwidth_weights.set((*name).to_owned(), *value);
                     }
