@@ -25,7 +25,6 @@ members = [
     "bench",
     "xtask",
 ]
-exclude = ["third_party/arti-client"]
 
 [workspace.package]
 version = "0.4.0-beta.4"
@@ -36,9 +35,6 @@ repository = "https://github.com/0xbow-io/anon-rpc-rs"
 
 [workspace.metadata.kani.unstable]
 stubbing = true
-
-[patch.crates-io]
-arti-client = { path = "third_party/arti-client" }
 
 # The Tor client parses and verifies the directory in Rust, which an
 # unoptimized build slows.
