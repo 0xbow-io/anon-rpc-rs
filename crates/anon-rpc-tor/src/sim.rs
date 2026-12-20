@@ -84,6 +84,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A microdescriptor is taken for a relay whatever its digest.",
     },
     Canary {
+        name: "client-circuit-never-times-out",
+        sentence: "A circuit that stops building is never closed.",
+    },
+    Canary {
+        name: "client-keeps-unlisted-guard",
+        sentence: "A guard the new consensus no longer lists stays usable.",
+    },
+    Canary {
         name: "client-stale-directory-cache",
         sentence: "The cached directory index outlives the microdescriptors added after it.",
     },

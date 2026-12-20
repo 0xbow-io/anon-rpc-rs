@@ -523,7 +523,9 @@ impl<T: Transport> Client<T> {
                     Phase::Building(building) => building.hops_done,
                     _ => 0,
                 };
-                (elapsed_ms >= circ.timeouts.close_ms).then_some((id, hops_done, elapsed_ms))
+                let due = elapsed_ms >= circ.timeouts.close_ms;
+                (due && !sim_canary!("client-circuit-never-times-out"))
+                    .then_some((id, hops_done, elapsed_ms))
             })
             .collect();
         for (id, hops_done, elapsed_ms) in expired {

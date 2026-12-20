@@ -7,6 +7,7 @@ use anon_rpc_tor::client::{
 };
 use anon_rpc_tor::conn::TlsFailure;
 use anon_rpc_tor::kind::Kind;
+use anon_rpc_tor::path::cbt;
 use anon_rpc_tor::path::guard::Now;
 use anon_rpc_tor::path::state;
 use anon_rpc_tor::rng::Drbg;
@@ -44,6 +45,8 @@ const ECHO_PORT: u16 = 443;
 pub const ONION_REQUEST: u64 = 1_000;
 pub const ONION_PAYLOAD_LEN_MAX: u64 = 4_000;
 pub const INTRO_POINTS: usize = 3;
+const ROTATED_ISOLATION: u64 = 3;
+const STALL_WAIT_MS: u64 = cbt::FALLBACK_MS_MAX + STEP_MS;
 pub const SHARED_RANDOM: dirauth::SharedRandom = dirauth::SharedRandom {
     previous: [0x5a; 32],
     current: [0xa5; 32],
@@ -92,6 +95,7 @@ pub struct Plan {
     pub warm: Warm,
     pub refresh: bool,
     pub onion: Option<OnionBehavior>,
+    pub rotate_guards: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,6 +122,11 @@ pub struct Observed {
     pub unlisted_guards: usize,
     pub refresh_spans: Vec<Span>,
     pub refresh_echoed: bool,
+    pub refresh_dropped: Vec<usize>,
+    pub refresh_creates: Vec<usize>,
+    pub dropped_unlisted: usize,
+    pub stalled: usize,
+    pub stalls_open: Vec<(usize, u32)>,
     pub sent: BTreeMap<u64, Vec<u8>>,
     pub connects: Vec<usize>,
     pub spans: Vec<Span>,
@@ -196,6 +205,7 @@ pub fn plan(seed: u64) -> Plan {
             6 => Some(OnionBehavior::RendezvousSilent),
             _ => None,
         },
+        rotate_guards: rng.draw(2) == 0,
     }
 }
 
@@ -487,6 +497,10 @@ pub(crate) struct Driver {
     pub(crate) observed: Observed,
     requests: BTreeMap<StreamId, u64>,
     trace: bool,
+    authorities: Vec<Authority>,
+    refreshed: Vec<RelayDesc>,
+    stall_ms: BTreeMap<(usize, u32), u64>,
+    events_seen: usize,
 }
 
 fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
@@ -520,9 +534,15 @@ impl Driver {
             now(0, wall_offset_s),
         )
         .expect("the simulated configuration is valid");
+        let World {
+            net,
+            authorities,
+            refreshed,
+            ..
+        } = world;
         Self {
             client,
-            net: world.net,
+            net,
             links: BTreeMap::new(),
             pending: Vec::new(),
             fs: Fs {
@@ -538,6 +558,10 @@ impl Driver {
             observed: Observed::default(),
             requests: BTreeMap::new(),
             trace: std::env::var_os("SIM_TRACE").is_some(),
+            authorities,
+            refreshed,
+            stall_ms: BTreeMap::new(),
+            events_seen: 0,
         }
     }
 
@@ -674,7 +698,25 @@ impl Driver {
                 bytes: &chunk,
             });
         }
+        self.stamp_stalls();
         any
+    }
+
+    fn stamp_stalls(&mut self) {
+        for event in &self.net.events[self.events_seen..] {
+            if let Event::Stalled { circuit } = event {
+                self.stall_ms.insert(*circuit, self.mono_ms);
+            }
+        }
+        self.events_seen = self.net.events.len();
+    }
+
+    fn stall_deadline_ms(&self) -> Option<u64> {
+        stalls_open(&self.net.events)
+            .iter()
+            .filter_map(|circuit| self.stall_ms.get(circuit))
+            .max()
+            .map(|stalled_ms| stalled_ms + STALL_WAIT_MS)
     }
 
     fn tick(&mut self, busy: bool) -> bool {
@@ -761,13 +803,49 @@ impl Driver {
                 break;
             }
         }
+        if matches!(plan.fault, Fault::SilentRelay { .. }) {
+            self.await_stalls();
+        }
         self.release_all();
     }
 
-    fn refresh(&mut self, plan: &Plan, newer: dirauth::Docs) {
+    fn await_stalls(&mut self) {
+        let settled = |driver: &Self| {
+            driver
+                .stall_deadline_ms()
+                .is_none_or(|deadline_ms| driver.mono_ms >= deadline_ms)
+        };
+        self.pump(STEPS_MAX, settled);
+        if let Some(deadline_ms) = self.stall_deadline_ms()
+            && deadline_ms > self.mono_ms
+        {
+            self.mono_ms = deadline_ms;
+            self.feed(Input::Tick {
+                now: now(self.mono_ms, self.wall_offset_s),
+            });
+            self.deliver_pending();
+            self.exchange();
+        }
+        self.observed.stalled = self
+            .net
+            .events
+            .iter()
+            .filter(|event| matches!(event, Event::Stalled { .. }))
+            .count();
+        self.observed.stalls_open = stalls_open(&self.net.events);
+    }
+
+    fn refresh(&mut self, plan: &Plan) -> dirauth::Docs {
         let events_from = self.net.events.len();
         let spans_from = self.observed.spans.len();
-        self.net.dir.docs = newer;
+        let dropped = if plan.rotate_guards {
+            used_guards(&self.net.events)
+        } else {
+            Vec::new()
+        };
+        let newer = self.refreshed_docs(plan, &dropped);
+        self.observed.refresh_dropped = dropped;
+        self.net.dir.docs = newer.clone();
         self.wall_offset_s = REFRESH_WALL_S.saturating_sub(NOW_S + self.mono_ms / 1_000);
         let settled = |driver: &Self| {
             driver.observed.spans[spans_from..].iter().any(|span| {
@@ -776,18 +854,24 @@ impl Driver {
             }) || driver.observed.boot_failure.is_some()
         };
         self.pump(STEPS_MAX, settled);
+        let installed_at = self.net.events.len();
         let request = u64::try_from(plan.opens.len()).expect("few opens");
         let payload: Vec<u8> = (0..REFRESH_PAYLOAD_LEN)
             .map(|_| u8::try_from(self.rng.draw(256)).expect("a byte"))
             .collect();
         self.observed.sent.insert(request, payload);
+        let isolation = if plan.rotate_guards {
+            ROTATED_ISOLATION
+        } else {
+            0
+        };
         let target = Target {
-            host: format!("iso0-req{request}.sim"),
+            host: format!("iso{isolation}-req{request}.sim"),
             port: ECHO_PORT,
         };
         self.feed(Input::Open {
             request: RequestId(request),
-            isolation: IsolationKey(0),
+            isolation: IsolationKey(isolation),
             target: &target,
         });
         let answered = |driver: &Self| {
@@ -805,7 +889,33 @@ impl Driver {
             })
             .collect();
         self.observed.refresh_spans = self.observed.spans[spans_from..].to_vec();
+        self.observed.refresh_creates = self.net.events[installed_at..]
+            .iter()
+            .filter_map(|event| match event {
+                Event::Create { relay } => Some(*relay),
+                _ => None,
+            })
+            .collect();
         self.release_all();
+        newer
+    }
+
+    fn refreshed_docs(&self, plan: &Plan, dropped: &[usize]) -> dirauth::Docs {
+        let listed: Vec<RelayDesc> = self
+            .refreshed
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !dropped.contains(index))
+            .map(|(_, desc)| desc.clone())
+            .collect();
+        let mut newer = docs_at(plan, &self.authorities, &listed, REFRESH_VALID_AFTER_S);
+        for (digest, text) in &self.net.dir.docs.microdescs {
+            newer
+                .microdescs
+                .entry(*digest)
+                .or_insert_with(|| text.clone());
+        }
+        newer
     }
 
     fn pump(&mut self, steps: u32, done: impl Fn(&Self) -> bool) {
@@ -849,20 +959,44 @@ fn unlisted_guards(files: &BTreeMap<Key, Vec<u8>>) -> usize {
         })
 }
 
-fn refreshed_docs(plan: &Plan, cold: &World) -> dirauth::Docs {
-    let mut newer = docs_at(
-        plan,
-        &cold.authorities,
-        &cold.refreshed,
-        REFRESH_VALID_AFTER_S,
-    );
-    for (digest, text) in &cold.net.dir.docs.microdescs {
-        newer
-            .microdescs
-            .entry(*digest)
-            .or_insert_with(|| text.clone());
+fn stalls_open(events: &[Event]) -> Vec<(usize, u32)> {
+    let mut open: Vec<(usize, u32)> = Vec::new();
+    for event in events {
+        match event {
+            Event::Stalled { circuit } => open.push(*circuit),
+            Event::Destroyed { circuit } => open.retain(|stalled| stalled != circuit),
+            _ => {}
+        }
     }
-    newer
+    open
+}
+
+fn used_guards(events: &[Event]) -> Vec<usize> {
+    let used: BTreeSet<usize> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Create { relay } if *relay < GUARDS => Some(*relay),
+            _ => None,
+        })
+        .collect();
+    used.into_iter().collect()
+}
+
+fn dropped_unlisted(files: &BTreeMap<Key, Vec<u8>>, net: &Network, dropped: &[usize]) -> usize {
+    files
+        .get(&Key::Guards)
+        .and_then(|bytes| state::decode_guards(bytes).ok())
+        .map_or(0, |set| {
+            set.sample()
+                .iter()
+                .filter(|guard| guard.unlisted_since_s.is_some())
+                .filter(|guard| {
+                    dropped
+                        .iter()
+                        .any(|&relay| net.relays[relay].identity.rsa_id() == guard.ids.rsa)
+                })
+                .count()
+        })
 }
 
 pub fn run(seed: u64) -> Outcome {
@@ -871,19 +1005,16 @@ pub fn run(seed: u64) -> Outcome {
 
 pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
     let cold = world(seed, &plan);
-    let newer = plan.refresh.then(|| refreshed_docs(&plan, &cold));
     let mut driver = Driver::new(seed, &plan, cold, BTreeMap::new());
     driver.run(&plan);
     let mut served = None;
-    if let Some(newer) = newer
-        && driver.observed.bootstrapped == 1
-        && driver.observed.boot_failure.is_none()
-    {
-        served = Some(newer.clone());
-        driver.refresh(&plan, newer);
+    if plan.refresh && driver.observed.bootstrapped == 1 && driver.observed.boot_failure.is_none() {
+        served = Some(driver.refresh(&plan));
     }
     let mut observed = std::mem::take(&mut driver.observed);
     observed.unlisted_guards = unlisted_guards(&driver.fs.files);
+    observed.dropped_unlisted =
+        dropped_unlisted(&driver.fs.files, &driver.net, &observed.refresh_dropped);
     observed.events = std::mem::take(&mut driver.net.events);
     let mut transcript = driver.transcript;
     if plan.warm != Warm::Cold && observed.bootstrapped == 1 {

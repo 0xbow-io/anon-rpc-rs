@@ -54,6 +54,15 @@ pub enum Event {
     OnionBegin {
         relay: usize,
     },
+    Create {
+        relay: usize,
+    },
+    Stalled {
+        circuit: (usize, u32),
+    },
+    Destroyed {
+        circuit: (usize, u32),
+    },
     OnionCell {
         relay: usize,
         command: u8,
@@ -219,6 +228,9 @@ impl Network {
             Command::Destroy => {
                 if let Some(hop) = link.circuits.remove(&raw.circ_id) {
                     self.drop_chain(hop);
+                    self.events.push(Event::Destroyed {
+                        circuit: (link.relay, raw.circ_id),
+                    });
                 }
             }
             _ => {}
@@ -314,6 +326,7 @@ impl Network {
         };
         let hop = self.push_hop(link.relay, &created, None, raw.circ_id);
         link.circuits.insert(raw.circ_id, hop);
+        self.events.push(Event::Create { relay: link.relay });
         if htype.is_none() {
             cell::encode_fixed(
                 raw.circ_id,
@@ -471,6 +484,11 @@ impl Network {
         let len = usize::from(u16::from_be_bytes([data[pos + 2], data[pos + 3]]));
         let onionskin = data[pos + 4..pos + 4 + len].to_vec();
         if target.is_some_and(|relay| self.relays[relay].behavior == Behavior::Silent) {
+            let first = self.first_hop(at);
+            let circ_id = self.hop(first).circ_id;
+            self.events.push(Event::Stalled {
+                circuit: (link.relay, circ_id),
+            });
             return;
         }
         let created =
