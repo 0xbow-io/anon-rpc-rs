@@ -64,7 +64,10 @@ fn check_hello_randoms(record: &[u8]) {
     let random = &record[RANDOM_AT..RANDOM_AT + 32];
     assert_eq!(record[RANDOM_AT + 32], 32, "a 32-octet legacy_session_id");
     let session_id = &record[RANDOM_AT + 33..RANDOM_AT + 65];
-    assert_ne!(random, session_id, "the ClientHello's random octets are drawn");
+    assert_ne!(
+        random, session_id,
+        "the ClientHello's random octets are drawn"
+    );
 }
 
 fn echo<V: ServerVerifier>(
@@ -347,4 +350,171 @@ fn merkle_tree_certificate() {
         }
         println!("merkle tree certificate {kind:?}: ok");
     }
+}
+
+const DUAL_GROUPS: [NamedGroup; 4] = [
+    NamedGroup::X25519MlKem768,
+    NamedGroup::X25519,
+    NamedGroup::Secp256r1,
+    NamedGroup::Secp384r1,
+];
+const DUAL_SHARES: [NamedGroup; 2] = [NamedGroup::X25519MlKem768, NamedGroup::X25519];
+const TLS12: u16 = 0x0303;
+const TLS13: u16 = 0x0304;
+
+fn dual_server(
+    chain: &Chain,
+    groups: &[NamedGroup],
+    suites: &[rustls::SupportedCipherSuite],
+    versions: &[&'static rustls::SupportedProtocolVersion],
+) -> std::sync::Arc<rustls::ServerConfig> {
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    let mut p = rustls::crypto::aws_lc_rs::default_provider();
+    p.kx_groups = groups
+        .iter()
+        .map(|g| tls_testkit::rustls_group(*g))
+        .collect();
+    p.cipher_suites = suites.to_vec();
+    let certs = vec![
+        CertificateDer::from(chain.leaf.clone()),
+        CertificateDer::from(chain.intermediate.clone()),
+    ];
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(chain.leaf_key.pkcs8.clone()));
+    let mut c = rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(p))
+        .with_protocol_versions(versions)
+        .expect("versions with these suites")
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .expect("the generated key matches its certificate");
+    c.alpn_protocols = vec![b"http/1.1".to_vec()];
+    c.send_tls13_tickets = 0;
+    std::sync::Arc::new(c)
+}
+
+struct Dual {
+    version: u16,
+    suite: u16,
+    group: NamedGroup,
+    kind: HandshakeKind,
+}
+
+fn connect_dual(
+    anchor: &[u8],
+    name: &str,
+    server: std::sync::Arc<rustls::ServerConfig>,
+) -> Result<Dual, tls_testkit::PumpError> {
+    let root = Certificate::decode(anchor).expect("the root decodes");
+    let anchors = [TrustAnchor::from_certificate(&root).expect("the root is an anchor")];
+    let verifier = WebPkiVerifier { anchors: &anchors };
+    let config = Config {
+        cipher_suites: &ALL_SUITES,
+        groups: &DUAL_GROUPS,
+        key_shares: &DUAL_SHARES,
+        alpn: &[b"h2", b"http/1.1"],
+        verifier: &verifier,
+        time: NOW,
+    };
+    let mut server = ServerConnection::new(server).expect("server");
+    let mut client = Client::with_tls12(&PROVIDER, config, ServerName::Dns(name.as_bytes()), None)
+        .expect("client starts");
+    handshake(&mut client, &mut server)?;
+    assert_eq!(client.alpn_protocol(), Some(&b"http/1.1"[..]));
+    echo(&mut client, &mut server, &vec![0xa5; 40_000]);
+    Ok(Dual {
+        version: client.version().expect("connected"),
+        suite: client.suite_code().expect("connected"),
+        group: client.negotiated_group().expect("connected"),
+        kind: server.handshake_kind().expect("handshake done"),
+    })
+}
+
+fn suites_12(kind: KeyKind) -> [rustls::SupportedCipherSuite; 3] {
+    use rustls::crypto::aws_lc_rs::cipher_suite as c;
+    if kind == KeyKind::Rsa2048 {
+        [
+            c::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+            c::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+            c::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+        ]
+    } else {
+        [
+            c::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+            c::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+            c::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+        ]
+    }
+}
+
+#[test]
+fn tls12_every_suite_group_and_key() {
+    let kinds = [
+        KeyKind::EcdsaP256,
+        KeyKind::EcdsaP384,
+        KeyKind::Ed25519,
+        KeyKind::Rsa2048,
+    ];
+    for kind in kinds {
+        let chain = Chain::generate(kind, kind, SERVER_NAME);
+        for suite in suites_12(kind) {
+            for group in [NamedGroup::X25519, NamedGroup::Secp256r1] {
+                let server = dual_server(&chain, &[group], &[suite], &[&rustls::version::TLS12]);
+                let run = connect_dual(&chain.root, SERVER_NAME, server)
+                    .expect("the TLS 1.2 handshake completes");
+                assert_eq!(run.version, TLS12);
+                assert_eq!(run.suite, u16::from(suite.suite()));
+                assert_eq!(run.group, group);
+            }
+        }
+        println!("TLS 1.2 with a {kind:?} certificate: ok on every suite and group");
+    }
+}
+
+#[test]
+fn tls12_offer_takes_tls13_when_the_server_has_it() {
+    use rustls::crypto::aws_lc_rs::cipher_suite as c;
+    let chain = Chain::generate(KeyKind::EcdsaP256, KeyKind::EcdsaP256, SERVER_NAME);
+    let both: [&'static rustls::SupportedProtocolVersion; 2] =
+        [&rustls::version::TLS13, &rustls::version::TLS12];
+    let suites = [
+        c::TLS13_AES_128_GCM_SHA256,
+        c::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+    ];
+    let cases = [
+        (NamedGroup::X25519MlKem768, HandshakeKind::Full),
+        (
+            NamedGroup::Secp256r1,
+            HandshakeKind::FullWithHelloRetryRequest,
+        ),
+    ];
+    for (group, kind) in cases {
+        let server = dual_server(&chain, &[group], &suites, &both);
+        let run = connect_dual(&chain.root, SERVER_NAME, server)
+            .expect("the TLS 1.3 handshake completes");
+        assert_eq!((run.version, run.group, run.kind), (TLS13, group, kind));
+        assert_eq!(run.suite, 0x1301);
+    }
+}
+
+fn refused_dual(server: std::sync::Arc<rustls::ServerConfig>, anchor: &[u8], name: &str) -> Error {
+    match connect_dual(anchor, name, server) {
+        Err(tls_testkit::PumpError::Client(e)) => e,
+        Err(other) => panic!("the handshake was not refused by the client: {other:?}"),
+        Ok(_) => panic!("the handshake completed"),
+    }
+}
+
+#[test]
+fn tls12_untrusted_root_wrong_name_and_p384_are_refused() {
+    let chain = Chain::generate(KeyKind::Rsa2048, KeyKind::Rsa2048, SERVER_NAME);
+    let other = Chain::generate(KeyKind::Rsa2048, KeyKind::Rsa2048, SERVER_NAME);
+    let only12: [&'static rustls::SupportedProtocolVersion; 1] = [&rustls::version::TLS12];
+    let suites = suites_12(KeyKind::Rsa2048);
+    let server = || dual_server(&chain, &[NamedGroup::X25519], &suites, &only12);
+    let e = refused_dual(server(), &other.root, SERVER_NAME);
+    assert_eq!(e.alert(), Some(AlertDescription::UnknownCa), "{e}");
+    let e = refused_dual(server(), &chain.root, "other.tls-testkit.example");
+    assert_eq!(e.alert(), Some(AlertDescription::BadCertificate), "{e}");
+    let p384 = dual_server(&chain, &[NamedGroup::Secp384r1], &suites, &only12);
+    let e = refused_dual(p384, &chain.root, SERVER_NAME);
+    assert_eq!(e.alert(), Some(AlertDescription::IllegalParameter), "{e}");
 }

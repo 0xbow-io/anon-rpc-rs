@@ -26,6 +26,7 @@ mod connection;
 pub mod error;
 pub mod group;
 mod handshake;
+mod inbox;
 pub mod link;
 pub mod machine;
 pub mod messages;
@@ -38,8 +39,9 @@ pub mod suite;
 mod tls12;
 pub mod transcript;
 pub mod verify;
+mod versions;
 
-pub use client::{Client, Config, MAX_ALPN_PROTOCOLS, ServerName, Status};
+pub use client::{Config, MAX_ALPN_PROTOCOLS, ServerName, Status};
 pub use connection::{
     KEY_UPDATE_AFTER, MAX_CHANGE_CIPHER_SPEC, MAX_EMPTY_RECORDS, MAX_KEY_UPDATES,
     MAX_POST_HANDSHAKE_PER_RECORD,
@@ -49,3 +51,4 @@ pub use group::NamedGroup;
 pub use link::{LinkClient, LinkConfig, LinkVerifier};
 pub use provider::Provider;
 pub use suite::CipherSuite;
+pub use versions::Client;

@@ -12,16 +12,18 @@ use std::process::{Command, ExitCode};
 use std::sync::Arc;
 use std::time::Instant;
 
-use rustls::client::Resumption;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::{Resumption, WebPkiServerVerifier};
 use rustls::crypto::aws_lc_rs::{cipher_suite as cs, default_provider, kx_group as kx};
 use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
+use rustls::time_provider::TimeProvider;
 use rustls::{
-    ClientConfig, ClientConnection, DigitallySignedStruct, ServerConfig, ServerConnection,
-    SignatureScheme, SupportedCipherSuite, SupportedProtocolVersion,
+    ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, ServerConfig,
+    ServerConnection, SignatureScheme, SupportedCipherSuite, SupportedProtocolVersion,
 };
 use tls_client::prf::PrfProvider;
+use tls_client::roots::Roots;
 use tls_client::{LinkClient, LinkConfig, LinkVerifier};
 use tls_client_aws_lc::AwsLc;
 use tls_testkit::{Chain, KeyKind, NOW};
@@ -34,7 +36,11 @@ const RECORD_ITERS: u64 = 20_000;
 const DEFAULT_REPS: u32 = 5;
 const MAX_REPS: u32 = 20;
 const IMPLS: [&str; 3] = ["ours", "floor", "rustls"];
-const OPS: [&str; 9] = [
+const NOW_UNIX_S: u64 = 1_796_817_600;
+const OPS: [&str; 12] = [
+    "web-handshake-12",
+    "web-handshake-13",
+    "web-handshake-13-new",
     "client-13",
     "hello",
     "prf",
@@ -45,7 +51,8 @@ const OPS: [&str; 9] = [
     "send-12-chacha20poly1305",
     "recv-12-chacha20poly1305",
 ];
-const USAGE: &str = "usage: link_bench [--reps R] [IMPL:OP...]\n       link_bench run <ours|floor|rustls> <op> <iterations>\n  op: client-13 (ours and floor only) hello prf handshake-13 handshake-12 send-12-<suite> recv-12-<suite>\n  suite: aes128gcm chacha20poly1305";
+const USAGE: &str = "usage: link_bench [--reps R] [IMPL:OP...]\n       link_bench run <ours|floor|rustls> <op> <iterations>\n  op: web-handshake-12 web-handshake-13 web-handshake-13-new (ours and floor only) client-13 (ours and floor only) hello prf handshake-13 handshake-12 send-12-<suite> recv-12-<suite>\n  suite: aes128gcm chacha20poly1305";
+const ONLY_OURS: [&str; 2] = ["client-13", "web-handshake-13-new"];
 
 static TLS12: &[&SupportedProtocolVersion] = &[&rustls::version::TLS12];
 static TLS13: &[&SupportedProtocolVersion] = &[&rustls::version::TLS13];
@@ -116,10 +123,77 @@ fn link_provider() -> CryptoProvider {
 struct Setup {
     server: Arc<ServerConfig>,
     client: Arc<ClientConfig>,
+    roots: Option<Arc<Roots>>,
+}
+
+#[derive(Debug)]
+struct Fixed;
+
+impl TimeProvider for Fixed {
+    fn current_time(&self) -> Option<UnixTime> {
+        Some(UnixTime::since_unix_epoch(std::time::Duration::from_secs(
+            NOW_UNIX_S,
+        )))
+    }
+}
+
+fn web_server(
+    chain: &Chain,
+    versions: &'static [&'static SupportedProtocolVersion],
+    suite: SupportedCipherSuite,
+) -> ServerConfig {
+    let mut sp = default_provider();
+    sp.cipher_suites = vec![suite];
+    sp.kx_groups = vec![kx::X25519];
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(chain.leaf_key.pkcs8.clone()));
+    let certs = vec![
+        CertificateDer::from(chain.leaf.clone()),
+        CertificateDer::from(chain.intermediate.clone()),
+    ];
+    let mut server = ServerConfig::builder_with_provider(Arc::new(sp))
+        .with_protocol_versions(versions)
+        .expect("versions")
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .expect("the key loads");
+    server.send_tls13_tickets = 0;
+    server
 }
 
 impl Setup {
-    fn new(versions: &'static [&'static SupportedProtocolVersion], suite: SupportedCipherSuite) -> Self {
+    fn web(
+        versions: &'static [&'static SupportedProtocolVersion],
+        suite: SupportedCipherSuite,
+    ) -> Self {
+        let chain = Chain::generate(KeyKind::EcdsaP256, KeyKind::EcdsaP256, HOST);
+        let server = web_server(&chain, versions, suite);
+        let cp = Arc::new(link_provider());
+        let mut store = RootCertStore::empty();
+        store
+            .add(CertificateDer::from(chain.root.clone()))
+            .expect("the root loads");
+        let verifier = WebPkiServerVerifier::builder_with_provider(Arc::new(store), cp.clone())
+            .build()
+            .expect("the verifier builds");
+        let mut client = ClientConfig::builder_with_details(cp, Arc::new(Fixed))
+            .with_protocol_versions(BOTH)
+            .expect("versions")
+            .with_webpki_verifier(verifier)
+            .with_no_client_auth();
+        client.resumption = Resumption::disabled();
+        let mut roots = Roots::new();
+        roots.add(chain.root).expect("the root loads");
+        Self {
+            server: Arc::new(server),
+            client: Arc::new(client),
+            roots: Some(Arc::new(roots)),
+        }
+    }
+
+    fn new(
+        versions: &'static [&'static SupportedProtocolVersion],
+        suite: SupportedCipherSuite,
+    ) -> Self {
         let chain = Chain::generate(KeyKind::EcdsaP256, KeyKind::EcdsaP256, HOST);
         let mut sp = default_provider();
         sp.cipher_suites = vec![suite];
@@ -144,6 +218,7 @@ impl Setup {
         Self {
             server: Arc::new(server),
             client: Arc::new(client),
+            roots: None,
         }
     }
 }
@@ -162,7 +237,9 @@ fn link_connect<'c, P: PrfProvider>(
     // Bound: MAX_PASSES flights each way.
     for _ in 0..MAX_PASSES {
         while !client.output().is_empty() {
-            let n = server.read_tls(&mut client.output()).expect("the server reads");
+            let n = server
+                .read_tls(&mut client.output())
+                .expect("the server reads");
             client.consume_output(n);
             server.process_new_packets().expect("the server accepts");
         }
@@ -207,7 +284,59 @@ fn sdk_connect<P: PrfProvider>(provider: &P, setup: &Setup, wire: &mut Vec<u8>) 
     // Bound: MAX_PASSES flights each way.
     for _ in 0..MAX_PASSES {
         while !client.output().is_empty() {
-            let n = server.read_tls(&mut client.output()).expect("the server reads");
+            let n = server
+                .read_tls(&mut client.output())
+                .expect("the server reads");
+            client.consume_output(n);
+            server.process_new_packets().expect("the server accepts");
+        }
+        wire.clear();
+        while server.wants_write() {
+            server.write_tls(wire).expect("writes to a vector");
+        }
+        let mut at = 0;
+        // Bound: each pass takes at least one octet of the flight.
+        while at < wire.len() {
+            at += client.input(&wire[at..]).expect("the client accepts");
+        }
+        if client.is_connected() && !server.is_handshaking() && client.output().is_empty() {
+            black_box((client, server));
+            return;
+        }
+    }
+    panic!("the handshake didn't finish in {MAX_PASSES} passes");
+}
+
+fn web_connect<P: PrfProvider>(provider: &P, setup: &Setup, wire: &mut Vec<u8>, dual: bool) {
+    let suites = tls_client::CipherSuite::ALL;
+    let groups = [
+        tls_client::NamedGroup::X25519,
+        tls_client::NamedGroup::Secp256r1,
+        tls_client::NamedGroup::Secp384r1,
+    ];
+    let roots = setup.roots.as_ref().expect("a web setup");
+    let config = tls_client::Config {
+        cipher_suites: &suites,
+        groups: &groups,
+        key_shares: &groups[..1],
+        alpn: &[],
+        verifier: Arc::clone(roots),
+        time: NOW,
+    };
+    let name = tls_client::ServerName::Dns(HOST.as_bytes());
+    let mut client = if dual {
+        tls_client::Client::with_tls12(provider, config, name, None)
+    } else {
+        tls_client::Client::new(provider, config, name, None)
+    }
+    .expect("client");
+    let mut server = ServerConnection::new(setup.server.clone()).expect("server");
+    // Bound: MAX_PASSES flights each way.
+    for _ in 0..MAX_PASSES {
+        while !client.output().is_empty() {
+            let n = server
+                .read_tls(&mut client.output())
+                .expect("the server reads");
             client.consume_output(n);
             server.process_new_packets().expect("the server accepts");
         }
@@ -255,8 +384,10 @@ fn rustls_connect(setup: &Setup, wire: &mut Vec<u8>) -> (ClientConnection, Serve
             client.process_new_packets().expect("the client accepts");
         }
         if !client.is_handshaking() && !server.is_handshaking() && !client.wants_write() {
-            let leaf = client.peer_certificates().expect("a chain")[0].as_ref();
-            black_box(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, leaf));
+            if setup.roots.is_none() {
+                let leaf = client.peer_certificates().expect("a chain")[0].as_ref();
+                black_box(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, leaf));
+            }
             return (client, server);
         }
     }
@@ -289,6 +420,13 @@ fn ours<P: PrfProvider>(provider: &P, setup: &Setup, op: &str, iterations: u64) 
     if op == "client-13" {
         for _ in 0..iterations {
             sdk_connect(provider, setup, &mut wire);
+        }
+        return;
+    }
+    if op.starts_with("web-") {
+        let dual = op != "web-handshake-13-new";
+        for _ in 0..iterations {
+            web_connect(provider, setup, &mut wire, dual);
         }
         return;
     }
@@ -336,14 +474,15 @@ fn theirs(setup: &Setup, op: &str, iterations: u64) {
     if op == "hello" {
         let name = ServerName::try_from(HOST).expect("a DNS name");
         for _ in 0..iterations {
-            let mut client = ClientConnection::new(setup.client.clone(), name.clone()).expect("client");
+            let mut client =
+                ClientConnection::new(setup.client.clone(), name.clone()).expect("client");
             wire.clear();
             client.write_tls(&mut wire).expect("writes to a vector");
             black_box(&wire);
         }
         return;
     }
-    if op.starts_with("handshake") {
+    if op.contains("handshake") {
         for _ in 0..iterations {
             black_box(rustls_connect(setup, &mut wire));
         }
@@ -410,6 +549,15 @@ fn prf_theirs(iterations: u64) {
 
 fn setup_for(op: &str) -> Option<Setup> {
     let (versions, suite) = match op {
+        "web-handshake-12" => {
+            return Some(Setup::web(
+                TLS12,
+                cs::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+            ));
+        }
+        "web-handshake-13" | "web-handshake-13-new" => {
+            return Some(Setup::web(TLS13, cs::TLS13_AES_128_GCM_SHA256));
+        }
         "handshake-13" | "hello" | "client-13" => (TLS13, cs::TLS13_AES_128_GCM_SHA256),
         "handshake-12" => (TLS12, cs::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256),
         _ => match op.rsplit_once('-')?.1 {
@@ -423,7 +571,7 @@ fn setup_for(op: &str) -> Option<Setup> {
 
 fn run_case(imp: &str, op: &str, iterations: u64) -> ExitCode {
     let setup = setup_for(op);
-    if (setup.is_none() && op != "prf") || (imp == "rustls" && op == "client-13") {
+    if (setup.is_none() && op != "prf") || (imp == "rustls" && ONLY_OURS.contains(&op)) {
         eprintln!("{USAGE}");
         return ExitCode::FAILURE;
     }
@@ -442,7 +590,10 @@ fn run_case(imp: &str, op: &str, iterations: u64) -> ExitCode {
     let elapsed = start.elapsed().as_nanos();
     println!("wall_ns {elapsed}");
     let after = counting::totals();
-    println!("heap_allocations {}", after.allocations - before.allocations);
+    println!(
+        "heap_allocations {}",
+        after.allocations - before.allocations
+    );
     println!("heap_bytes {}", after.bytes - before.bytes);
     println!("peak_heap {}", after.peak - before.live);
     ExitCode::SUCCESS
@@ -506,7 +657,7 @@ fn sample(exe: &Path, imp: &str, op: &str, iterations: u64) -> Counts {
 }
 
 fn measure(exe: &Path, imp: &str, op: &str, reps: u32) {
-    let iterations = if op.starts_with("handshake") {
+    let iterations = if op.contains("handshake") {
         HANDSHAKE_ITERS
     } else {
         RECORD_ITERS
@@ -566,7 +717,7 @@ fn main() -> ExitCode {
         cases = OPS
             .iter()
             .flat_map(|op| IMPLS.iter().map(move |imp| format!("{imp}:{op}")))
-            .filter(|case| case != "rustls:client-13")
+            .filter(|case| !ONLY_OURS.iter().any(|op| *case == format!("rustls:{op}")))
             .collect();
     }
     let exe = std::env::current_exe().expect("the current executable");

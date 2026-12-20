@@ -24,6 +24,8 @@ pub(crate) const HANDSHAKE_HEADER_LEN: usize = 4;
 pub struct ServerHelloExtensions<'a> {
     pub extended_master_secret: bool,
     pub status_request: bool,
+    pub server_name: bool,
+    pub alpn: Option<&'a [u8]>,
     pub renegotiation_info: Option<&'a [u8]>,
     pub ec_point_formats: Option<&'a [u8]>,
 }
@@ -37,7 +39,7 @@ pub struct ServerHello12<'a> {
     pub extensions: ServerHelloExtensions<'a>,
 }
 
-fn unsupported() -> Error {
+pub(crate) fn unsupported() -> Error {
     Error::Local(
         AlertDescription::UnsupportedExtension,
         Reason::UnofferedExtension,
@@ -66,7 +68,11 @@ fn record_extension<'a>(
             empty(data)?;
             out.status_request = true;
         }
-        E::SERVER_NAME => empty(data)?,
+        E::SERVER_NAME => {
+            empty(data)?;
+            out.server_name = true;
+        }
+        E::ALPN => out.alpn = Some(data),
         RENEGOTIATION_INFO => out.renegotiation_info = Some(data),
         EC_POINT_FORMATS => out.ec_point_formats = Some(data),
         _ => return Err(unsupported()),

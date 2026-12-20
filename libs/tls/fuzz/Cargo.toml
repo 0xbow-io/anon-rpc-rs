@@ -26,6 +26,7 @@ tls-testkit = { path = "../crates/tls-testkit" }
 x509-verify = { path = "../../x509/crates/x509-verify" }
 
 [dev-dependencies]
+ct-base64 = { path = "../../ct/crates/base64" }
 ct-hex = { path = "../../ct/crates/hex" }
 
 [workspace]
@@ -66,6 +67,13 @@ bench = false
 [[bin]]
 name = "link12"
 path = "fuzz_targets/link12.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client12"
+path = "fuzz_targets/client12.rs"
 test = false
 doc = false
 bench = false
