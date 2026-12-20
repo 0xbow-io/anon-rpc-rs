@@ -85,11 +85,21 @@ impl Fake {
     }
 
     pub fn gated() -> Fake {
+        Fake::gated_on(network())
+    }
+
+    pub fn ready_on(net: Arc<dyn Net>) -> Fake {
+        let fake = Fake::gated_on(net);
+        fake.open(Ok(()));
+        fake
+    }
+
+    fn gated_on(net: Arc<dyn Net>) -> Fake {
         Fake {
             state: Arc::new(FakeState {
                 bootstrap: watch::Sender::new(None),
                 knobs: Mutex::new(Knobs::default()),
-                net: network(),
+                net,
             }),
         }
     }

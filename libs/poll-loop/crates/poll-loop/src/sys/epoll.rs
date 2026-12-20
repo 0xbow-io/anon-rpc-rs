@@ -1,9 +1,9 @@
 use core::ffi::{c_int, c_uint};
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 
-use super::{Raw, Readiness, last_error};
+use super::{Raw, Readiness, Writes, last_error};
 
 const EPOLLIN: u32 = 0x1;
 const EPOLLOUT: u32 = 0x4;
@@ -12,6 +12,7 @@ const EPOLLHUP: u32 = 0x10;
 const EPOLLRDHUP: u32 = 0x2000;
 const EPOLLET: u32 = 1 << 31;
 const EPOLL_CTL_ADD: c_int = 1;
+const EPOLL_CTL_DEL: c_int = 2;
 const EPOLL_CLOEXEC: c_int = 0o2_000_000;
 const EFD_CLOEXEC: c_int = 0o2_000_000;
 const EFD_NONBLOCK: c_int = 0o4_000;
@@ -97,6 +98,10 @@ impl Poller {
     }
 
     fn add(&self, raw: Raw, events: u32, token: usize) -> Result<(), ErrorKind> {
+        self.control(EPOLL_CTL_ADD, raw, events, token)
+    }
+
+    fn control(&self, operation: c_int, raw: Raw, events: u32, token: usize) -> Result<(), ErrorKind> {
         let data = u64::try_from(token).map_err(|_| ErrorKind::InvalidInput)?;
         let mut event = EpollEvent { events, data };
         // SAFETY: `event` is one initialized `struct epoll_event` laid out as `sys/epoll.h`
@@ -104,7 +109,7 @@ impl Poller {
         let done = unsafe {
             epoll_ctl(
                 self.queue.as_raw_fd(),
-                EPOLL_CTL_ADD,
+                operation,
                 raw,
                 &raw mut event,
             )
@@ -115,9 +120,17 @@ impl Poller {
         Ok(())
     }
 
-    pub(crate) fn register(&self, raw: Raw, token: usize, _connecting: bool) -> Result<(), ErrorKind> {
+    pub(crate) fn register(&self, raw: Raw, token: usize, _writes: Writes) -> Result<(), ErrorKind> {
         assert!(token != WAKE_TOKEN, "the wake token names no socket");
         self.add(raw, EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET, token)
+    }
+
+    pub(crate) fn deregister(&self, raw: Raw, token: usize, _writes: Writes) {
+        self.control(EPOLL_CTL_DEL, raw, 0, token).unwrap_or(());
+    }
+
+    pub(crate) fn raw_fd(&self) -> RawFd {
+        self.queue.as_raw_fd()
     }
 
     #[expect(

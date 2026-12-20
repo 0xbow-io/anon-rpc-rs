@@ -76,7 +76,7 @@ pub extern "C" fn anon_rpc_pool_free(pool: u64) -> AnonRpcStatus {
     // SAFETY: no output buffer.
     unsafe {
         export(ptr::null_mut(), || {
-            handles::remove(pool, handles::pool)?;
+            handles::remove(pool, handles::owned_pool)?;
             Ok(())
         })
     }

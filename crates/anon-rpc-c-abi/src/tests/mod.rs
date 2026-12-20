@@ -334,7 +334,9 @@ fn fetch_text(worker: u64, url: &str) -> (AnonRpcStatus, Value) {
 mod checks;
 mod constructors;
 mod handles;
+mod heap;
 mod http_provider;
 mod live;
 mod pools;
+mod round_trip;
 mod streaming;

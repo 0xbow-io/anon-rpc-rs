@@ -1,5 +1,6 @@
 mod cell;
 mod executor;
+mod home;
 mod pipe;
 mod rng;
 mod timer;
@@ -14,8 +15,10 @@ use std::sync::Arc;
 use crate::bounds::{ADDRESSES_MAX, STORED_BYTES_MAX};
 use crate::key;
 use crate::seam::{Bound, BoxFuture, ByteStream, Net, NetError};
-use cell::Locked;
+use cell::Kept;
 use executor::{SimTask, TaskKey};
+use home::Homes;
+pub use home::{DRIVERS_MAX, SimDriver};
 pub use pipe::SimListener;
 use pipe::{Conn, ListenerState};
 use rng::SplitMix64;
@@ -61,6 +64,14 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "connect-times-out-early",
         sentence: "A connect whose handshake never answers times out at half of CONNECT_TIMEOUT_MS.",
+    },
+    Canary {
+        name: "driver-close-strands-wakers",
+        sentence: "A caller that stops turning its driver keeps the edges routed to it instead of handing them back.",
+    },
+    Canary {
+        name: "turn-drops-an-edge",
+        sentence: "A driver's turn wakes every waiting caller but the last edge it took.",
     },
 ];
 
@@ -129,9 +140,30 @@ impl State {
     }
 }
 
+pub(super) struct Ready {
+    set: BTreeSet<TaskKey>,
+    woken: std::sync::mpsc::Receiver<TaskKey>,
+}
+
+impl Ready {
+    fn gather(&mut self) -> &mut BTreeSet<TaskKey> {
+        // Bound: one wake a turn; each task is queued at most once a wake, and wakes happen on the world's thread between turns.
+        while let Ok(key) = self.woken.try_recv() {
+            self.set.insert(key);
+        }
+        &mut self.set
+    }
+
+    fn clear(&mut self) {
+        self.gather().clear();
+    }
+}
+
 pub(super) struct Inner {
-    state: Locked<State>,
-    ready: Locked<BTreeSet<TaskKey>>,
+    state: Kept<State>,
+    ready: Kept<Ready>,
+    wakes: std::sync::mpsc::Sender<TaskKey>,
+    homes: Kept<Homes>,
 }
 
 pub struct World {
@@ -172,9 +204,16 @@ impl World {
             conn_seq: 0,
             storage: BTreeMap::new(),
         };
+        let (wakes, woken) = std::sync::mpsc::channel();
+        let ready = Ready {
+            set: BTreeSet::new(),
+            woken,
+        };
         let inner = Arc::new(Inner {
-            state: Locked::new(state),
-            ready: Locked::new(BTreeSet::new()),
+            state: Kept::new(state),
+            ready: Kept::new(ready),
+            wakes,
+            homes: Kept::new(Homes::default()),
         });
         Self { inner, seed }
     }
@@ -217,7 +256,12 @@ impl World {
         }
         let armed = found.flatten().map(|known| known.name);
         self.inner.state.with(|state| state.armed = armed);
+        self.inner.homes.with(|homes| homes.arm(armed));
         true
+    }
+
+    pub fn driver(&self) -> Option<SimDriver> {
+        home::open(&self.inner)
     }
 
     pub fn name(&self, host: &str, addresses: &[IpAddr]) -> Result<(), NetError> {
@@ -274,7 +318,7 @@ impl Drop for World {
             )
         });
         drop(parts);
-        self.inner.ready.with(BTreeSet::clear);
+        self.inner.ready.with(Ready::clear);
     }
 }
 

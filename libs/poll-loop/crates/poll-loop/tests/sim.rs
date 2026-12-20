@@ -1,12 +1,13 @@
 mod support;
 
-use std::future::{pending, poll_fn};
+use std::future::{Future, pending, poll_fn};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::pin::pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use channel::mpsc;
-use poll_loop::sim::{CANARIES, Faults, Injected, SimError, SimListener, World};
+use poll_loop::sim::{CANARIES, Faults, Injected, SimDriver, SimError, SimListener, World};
 use poll_loop::{
     ADDRESSES_MAX, Bound, ByteStream, CONNECT_TIMEOUT_MS, Net, NetError, SOCKETS_MAX, TASKS_MAX,
     TIMERS_MAX,
@@ -88,34 +89,71 @@ async fn serve(net: Arc<dyn Net>, listener: SimListener) {
     }
 }
 
-async fn client(net: Arc<dyn Net>, reports: mpsc::Sender<Report>) {
-    let report = async {
-        let addresses = net.resolve(HOST, 443).await?;
-        let address = *addresses.first().ok_or(NetError::Resolve)?;
-        let length = 1 + draw(&*net, u64::from(PAYLOAD_BYTES_MAX));
-        let mut payload = vec![0_u8; usize::try_from(length).expect("small")];
-        net.fill_entropy(&mut payload)?;
-        let mut refused = NetError::Refused;
-        for _ in 0..ATTEMPTS {
-            let started_ms = net.now_ms();
-            match net.connect(address).await {
-                Ok(mut stream) => {
-                    let received = exchange(&mut *stream, &payload).await?;
-                    return Ok(Report::Echoed {
-                        equal: received == payload,
-                    });
-                }
-                Err(NetError::Timeout) if net.now_ms() - started_ms < CONNECT_TIMEOUT_MS => {
-                    let waited_ms = net.now_ms() - started_ms;
-                    return Ok(Report::TimedOutEarly { waited_ms });
-                }
-                Err(error) => refused = error,
+const PAUSE_MS_MAX: u64 = 4;
+const CLOSE_MS_MAX: u64 = 200;
+
+async fn roam<F: Future>(net: &dyn Net, drivers: &[SimDriver; 2], future: F) -> F::Output {
+    let mut future = pin!(future);
+    poll_fn(|context| match draw(net, 3) {
+        0 => future.as_mut().poll(context),
+        pick => drivers[usize::from(pick == 2)].poll_in(future.as_mut(), context),
+    })
+    .await
+}
+
+async fn turner(net: Arc<dyn Net>, driver: SimDriver, close_ms: Option<u64>) {
+    let mut close = pin!(net.sleep_until_ms(close_ms.unwrap_or(u64::MAX)));
+    while !driver.is_closed() {
+        let mut turned = pin!(driver.turned());
+        let closing = poll_fn(|context| {
+            if close_ms.is_some() && close.as_mut().poll(context).is_ready() {
+                return Poll::Ready(true);
             }
+            turned.as_mut().poll(context).map(|_| false)
+        })
+        .await;
+        if closing {
+            driver.close();
+            return;
         }
-        Err(refused)
-    };
+        if draw(&*net, 4) == 0 {
+            let pause_ms = 1 + draw(&*net, PAUSE_MS_MAX);
+            net.sleep_until_ms(net.now_ms() + pause_ms).await.ok();
+        }
+    }
+}
+
+async fn client(net: Arc<dyn Net>, drivers: [SimDriver; 2], reports: mpsc::Sender<Report>) {
+    let roaming = Arc::clone(&net);
+    let report = roam(&*roaming, &drivers, exchanges(net));
     let report = report.await.unwrap_or_else(Report::Failed);
     reports.send(report).await.ok();
+}
+
+async fn exchanges(net: Arc<dyn Net>) -> Result<Report, NetError> {
+    let addresses = net.resolve(HOST, 443).await?;
+    let address = *addresses.first().ok_or(NetError::Resolve)?;
+    let length = 1 + draw(&*net, u64::from(PAYLOAD_BYTES_MAX));
+    let mut payload = vec![0_u8; usize::try_from(length).expect("small")];
+    net.fill_entropy(&mut payload)?;
+    let mut refused = NetError::Refused;
+    for _ in 0..ATTEMPTS {
+        let started_ms = net.now_ms();
+        match net.connect(address).await {
+            Ok(mut stream) => {
+                let received = exchange(&mut *stream, &payload).await?;
+                return Ok(Report::Echoed {
+                    equal: received == payload,
+                });
+            }
+            Err(NetError::Timeout) if net.now_ms() - started_ms < CONNECT_TIMEOUT_MS => {
+                let waited_ms = net.now_ms() - started_ms;
+                return Ok(Report::TimedOutEarly { waited_ms });
+            }
+            Err(error) => refused = error,
+        }
+    }
+    Err(refused)
 }
 
 async fn timer(net: Arc<dyn Net>, reports: mpsc::Sender<Report>) {
@@ -156,9 +194,15 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
     net.spawn(Box::pin(serve(Arc::clone(&net), listener)))
         .expect("the server");
     let (sender, mut receiver) = mpsc::channel(64);
+    let drivers = [0, 1].map(|_| world.driver().expect("a driver"));
+    let close_ms = draw(&*net, CLOSE_MS_MAX);
+    for (driver, close_ms) in drivers.iter().zip([Some(close_ms), None]) {
+        let turning = turner(Arc::clone(&net), driver.clone(), close_ms);
+        net.spawn(Box::pin(turning)).expect("a turner");
+    }
     for _ in 0..CLIENTS {
-        net.spawn(Box::pin(client(Arc::clone(&net), sender.clone())))
-            .expect("a client");
+        let roaming = client(Arc::clone(&net), drivers.clone(), sender.clone());
+        net.spawn(Box::pin(roaming)).expect("a client");
     }
     for _ in 0..TIMERS {
         net.spawn(Box::pin(timer(Arc::clone(&net), sender.clone())))

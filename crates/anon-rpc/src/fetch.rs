@@ -182,7 +182,7 @@ pub(crate) async fn ticketed(context: &Context, ticket: Ticket) -> Result<Respon
         Err(Halt::Dropped) => return Err(Error::closed()),
     };
     let term = exchanged.conn.term.take().unwrap_or(term);
-    deliver(context, exchanged, term)
+    Ok(deliver(context, exchanged, term))
 }
 
 pub(crate) enum Caller {
@@ -227,17 +227,13 @@ pub(crate) async fn on_caller(context: &Context, request: Request) -> Caller {
         Err(Halt::Dropped) => return Caller::Done(Err(Error::closed())),
     };
     match after(trip, answer, conn) {
-        Ok(Hop::Done(exchanged)) => Caller::Done(deliver(context, exchanged, term)),
+        Ok(Hop::Done(exchanged)) => Caller::Done(Ok(deliver(context, exchanged, term))),
         Ok(Hop::Next(trip)) => Caller::Resume(trip),
         Err(error) => Caller::Done(Err(error)),
     }
 }
 
-fn deliver(
-    context: &Context,
-    exchanged: Exchanged,
-    term: oneshot::Receiver<Error>,
-) -> Result<Response, Error> {
+fn deliver(context: &Context, exchanged: Exchanged, term: oneshot::Receiver<Error>) -> Response {
     let Exchanged {
         parts,
         answer,
@@ -253,15 +249,12 @@ fn deliver(
             conn.term = Some(term);
             context.checkin(conn);
         }
-        return Ok(Response::from_parts(parts, body));
+        return Response::from_parts(parts, body);
     }
-    let (pump, body) = client::incoming();
+    let (pump, incoming) = client::incoming(Arc::clone(&context.shelf));
     let pumping = pumped(context.clone(), conn, answer.body, pump, term);
-    context
-        .net
-        .spawn(Box::pin(pumping))
-        .map_err(|_| Error::closed())?;
-    Ok(Response::from_parts(parts, body))
+    let body = incoming.pumped_by(Box::pin(pumping));
+    Response::from_parts(parts, body)
 }
 
 async fn pumped(
@@ -272,13 +265,17 @@ async fn pumped(
     mut term: oneshot::Receiver<Error>,
 ) {
     let started_ms = context.net.now_ms();
-    let pumped = client::pump(conn, body, pump, &mut term).await;
+    let mut pump = pump;
+    let pumped = client::pump(conn, body, &mut pump, &mut term).await;
     let ended_ms = context.span(Phase::Body, started_ms);
     if let Pumped::Reusable(mut conn) = pumped {
         conn.since_ms = ended_ms;
         conn.term = Some(term);
-        context.checkin(conn);
+        if let Some(back) = pump.back.take() {
+            drop(back.send(conn));
+        }
     }
+    drop(pump);
 }
 
 fn finished(mut answer: Answer, conn: Box<Conn>, url: Url) -> Exchanged {

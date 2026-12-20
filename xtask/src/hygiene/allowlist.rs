@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, path::Path};
 
-use super::{Finding, tree::Tree};
+use super::{Finding, locks, tree::Tree};
 
 pub(crate) const PATH: &str = "xtask/hygiene-allowlist.tsv";
 
@@ -15,7 +15,55 @@ const HASH_VECTORS: &[(&str, u64)] = &[
     ("foobar", 0x8594_4171_f739_67e8),
 ];
 
+const BOUNDARY_NAME_MIN: usize = 16;
+
+const TYPED_CHECKS: &[&str] = &[locks::CHECK];
+
+const BOUNDARY_VECTORS: &[(&str, bool)] = &[
+    (
+        "ffi: the C ABI handle table that host threads pass handles back to",
+        true,
+    ),
+    (
+        "os: a signal handler that runs on a thread the kernel picks",
+        true,
+    ),
+    ("ffi: the FFI", false),
+    ("ffi:", false),
+    ("boundary: a reason that names no kind of boundary", false),
+    ("the C ABI handle table, with no kind", false),
+];
+
 pub(crate) type Row = (String, String, String);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Boundary {
+    Os,
+    Ffi,
+}
+
+pub(crate) fn boundary(field: &str) -> Result<(Boundary, &str), String> {
+    let (kind, name) = field
+        .split_once(':')
+        .ok_or_else(|| format!("`{field}` is `os: <boundary>` or `ffi: <boundary>`"))?;
+    let name = name.trim();
+    if name.len() < BOUNDARY_NAME_MIN {
+        return Err(format!(
+            "`{field}` names no boundary; say which OS or FFI boundary forces the lock"
+        ));
+    }
+    match kind.trim() {
+        "os" => Ok((Boundary::Os, name)),
+        "ffi" => Ok((Boundary::Ffi, name)),
+        other => Err(format!(
+            "`{other}` is not a boundary kind; use `os` or `ffi`"
+        )),
+    }
+}
+
+pub(crate) fn typed(check: &str) -> bool {
+    TYPED_CHECKS.contains(&check)
+}
 
 pub(crate) struct Verdict<'a> {
     pub(crate) unlisted: Vec<(&'a Finding, Row)>,
@@ -29,6 +77,14 @@ pub(crate) fn self_test() -> Result<(), String> {
         if found != *expected {
             return Err(format!(
                 "allowlist-hash: FNV-1a of {text:?} is {found:#018x}, not {expected:#018x}"
+            ));
+        }
+    }
+    for (field, accepted) in BOUNDARY_VECTORS {
+        if boundary(field).is_ok() != *accepted {
+            return Err(format!(
+                "allowlist-boundary: `{field}` should be {}",
+                if *accepted { "accepted" } else { "refused" }
             ));
         }
     }
@@ -65,11 +121,20 @@ pub(crate) fn read(root: &Path) -> Result<BTreeMap<Row, u32>, String> {
             return Err(format!("{PATH}: more than {ROWS_MAX} rows"));
         }
         let fields = line.split('\t').collect::<Vec<_>>();
-        let [check, path, hash] = fields.as_slice() else {
-            return Err(format!(
-                "{PATH}:{}: a row is `check<TAB>path<TAB>hash`",
-                index + 1
-            ));
+        let (check, path, hash) = match fields.as_slice() {
+            [check, path, hash] if !typed(check) => (check, path, hash),
+            [check, path, hash, kind] if typed(check) => {
+                boundary(kind).map_err(|error| format!("{PATH}:{}: {error}", index + 1))?;
+                (check, path, hash)
+            }
+            _ => {
+                return Err(format!(
+                    "{PATH}:{}: a row is `check<TAB>path<TAB>hash`; a {} row adds \
+                     `<TAB>os: <boundary>` or `<TAB>ffi: <boundary>`",
+                    index + 1,
+                    TYPED_CHECKS.join(" or ")
+                ));
+            }
         };
         if hash.len() != 16 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(format!("{PATH}:{}: the hash is 16 hex digits", index + 1));

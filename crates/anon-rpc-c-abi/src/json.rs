@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use anon_rpc::{Body, Error, Request, TorConfig};
 use anon_rpc_wire::{
     BufferedRequest, BufferedResponse, HttpProviderInit, LogEntry, NO_BUNDLE_HOST, PoolGroup,
@@ -70,7 +68,7 @@ pub(crate) fn render(done: Done) -> Vec<u8> {
         Done::Log(entry) => anon_rpc_wire::render(&LogEntry::new(&entry)),
         Done::Response(response) => {
             let (parts, body) = response.into_parts();
-            let body = insert(Object::Body(Arc::new(ResponseBody::new(body))));
+            let body = insert(Object::Body(ResponseBody::new(body)));
             anon_rpc_wire::render(&ResponseHead::new(&parts, body))
         }
         Done::Buffered(parts, body) => anon_rpc_wire::render(&BufferedResponse::new(&parts, &body)),

@@ -1,6 +1,6 @@
 use super::{
     AbiError, AnonRpcBuffer, AnonRpcStatus, AssertUnwindSafe, catch_unwind, export, handles, input,
-    ptr, put, require,
+    operation, operation::ResponseBody, ptr, put, require,
 };
 
 /// # Safety
@@ -14,7 +14,7 @@ pub unsafe extern "C" fn anon_rpc_operation_wait(
     // SAFETY: the caller's contract.
     unsafe {
         export(out_json, || {
-            let result = handles::get(operation, handles::operation)?.wait()?;
+            let result = operation::wait(operation)?;
             put(out_json, AnonRpcBuffer::new(result));
             Ok(())
         })
@@ -26,7 +26,9 @@ pub extern "C" fn anon_rpc_operation_cancel(operation: u64) -> AnonRpcStatus {
     // SAFETY: no output buffer.
     unsafe {
         export(ptr::null_mut(), || {
-            handles::get(operation, handles::operation)?.cancel();
+            handles::with(operation, |object| {
+                handles::operation(object).map(|operation| operation.cancel())
+            })?;
             Ok(())
         })
     }
@@ -37,7 +39,7 @@ pub extern "C" fn anon_rpc_operation_free(operation: u64) -> AnonRpcStatus {
     // SAFETY: no output buffer.
     unsafe {
         export(ptr::null_mut(), || {
-            handles::remove(operation, handles::operation)?.cancel();
+            handles::remove(operation, handles::owned_operation)?.cancel();
             Ok(())
         })
     }
@@ -59,14 +61,13 @@ pub unsafe extern "C" fn anon_rpc_body_read(
     unsafe {
         export(out_error, || {
             put(out_len, 0);
-            let body = handles::get(body, handles::body)?;
             require(out_len)?;
             if buffer.is_null() || capacity == 0 {
                 return Err(
                     AbiError::unsupported("a read needs a buffer of at least one byte").into(),
                 );
             }
-            let n = body.read(buffer, capacity)?;
+            let n = operation::read(body, buffer, capacity)?;
             out_len.write(n);
             Ok(())
         })
@@ -78,7 +79,9 @@ pub extern "C" fn anon_rpc_body_cancel(body: u64) -> AnonRpcStatus {
     // SAFETY: no output buffer.
     unsafe {
         export(ptr::null_mut(), || {
-            handles::get(body, handles::body)?.cancel();
+            handles::with(body, |object| {
+                handles::body(object).map(ResponseBody::cancel)
+            })?;
             Ok(())
         })
     }
@@ -89,7 +92,7 @@ pub extern "C" fn anon_rpc_body_free(body: u64) -> AnonRpcStatus {
     // SAFETY: no output buffer.
     unsafe {
         export(ptr::null_mut(), || {
-            handles::remove(body, handles::body)?.cancel();
+            handles::remove(body, handles::owned_body)?.cancel();
             Ok(())
         })
     }
@@ -110,7 +113,8 @@ pub unsafe extern "C" fn anon_rpc_request_body_write(
     unsafe {
         export(out_error, || {
             let writer = handles::get(request_body, handles::request_body)?;
-            writer.write(input(data, len)?)?;
+            let data = input(data, len)?.to_vec();
+            crate::block_on(writer.write(data)).map_err(AbiError::from)?;
             Ok(())
         })
     }
@@ -132,7 +136,7 @@ pub extern "C" fn anon_rpc_request_body_free(request_body: u64) -> AnonRpcStatus
     // SAFETY: no output buffer.
     unsafe {
         export(ptr::null_mut(), || {
-            handles::remove(request_body, handles::request_body)?.abandon();
+            handles::remove(request_body, handles::owned_request_body)?.abandon();
             Ok(())
         })
     }
