@@ -300,9 +300,10 @@ pub enum Excuse {
     CiphertextVersion,
     RetryInterleavedCcs,
     CcsDropped,
+    ServerHelloExtension,
 }
 
-pub const EXCUSES: [Excuse; 11] = [
+pub const EXCUSES: [Excuse; 12] = [
     Excuse::AlertChoice,
     Excuse::CcsBeforeHello,
     Excuse::CloseNotifyMidHandshake,
@@ -314,6 +315,7 @@ pub const EXCUSES: [Excuse; 11] = [
     Excuse::CiphertextVersion,
     Excuse::RetryInterleavedCcs,
     Excuse::CcsDropped,
+    Excuse::ServerHelloExtension,
 ];
 
 const UNEXPECTED_MESSAGE: u8 = 10;
@@ -321,6 +323,7 @@ const BAD_RECORD_MAC: u8 = 20;
 const BAD_CERTIFICATE: u8 = 42;
 const ILLEGAL_PARAMETER: u8 = 47;
 const DECODE_ERROR: u8 = 50;
+const UNSUPPORTED_EXTENSION: u8 = 110;
 const CLOSE_NOTIFY: u8 = 0;
 const CCS_RECORD: &[u8] = &[20, 3, 3, 0, 1, 1];
 const USER_CANCELED_RECORD: &[u8] = &[21, 3, 3, 0, 2, 1, 90];
@@ -430,6 +433,11 @@ pub fn excuse(sc: &Scenario, ours: &Verdict, theirs: &Verdict) -> Option<Excuse>
             if *round == r + 1 && *ours == refused(r, BAD_CERTIFICATE) =>
         {
             Some(Excuse::LeafDecode)
+        }
+        (Change::Flip, _, Verdict::Rejected { round: 1 })
+            if r == 0 && *ours == refused(0, UNSUPPORTED_EXTENSION) =>
+        {
+            Some(Excuse::ServerHelloExtension)
         }
         _ => None,
     }
