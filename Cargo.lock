@@ -712,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc-catalog",
  "arti-client",
@@ -741,7 +741,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-alloy"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "alloy-json-rpc",
  "alloy-rpc-client",
@@ -754,7 +754,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-bench"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc",
  "serde_json",
@@ -763,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-c-abi"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
@@ -781,11 +781,11 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-catalog"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 
 [[package]]
 name = "anon-rpc-node"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc",
  "anon-rpc-wire",
@@ -801,7 +801,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-specifier"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "alloy",
  "anon-rpc",
@@ -823,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-tor"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "ct-base64",
  "ct-choice",
@@ -845,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-tor-sim"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc-tor",
  "ct-base64",
@@ -880,7 +880,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-tor-wasm"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc-tor",
  "http1",
@@ -894,7 +894,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-tower"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc",
  "bytes",
@@ -908,7 +908,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-wire"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
@@ -8456,7 +8456,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.4.0-beta.3"
+version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc-catalog",
  "cbindgen",

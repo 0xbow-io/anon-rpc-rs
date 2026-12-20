@@ -8,6 +8,36 @@ tag. The [browser harness](impl/browser-harness/CHANGELOG.md) and the
 keep their own changelogs, and specification changes are in the
 [specification changelog](CHANGELOG.md).
 
+## 0.4.0-beta.4 (unreleased)
+
+### Rust
+
+- **Changed: `fetch` takes `anon_rpc::Request` and returns
+  `anon_rpc::Response`.** `Request`, `Response`, `Parts`, `Method`,
+  `Headers`, `Redirect`, `RequestFields`, `Body` and `Stream` are defined
+  in the crate, and `fetch`, `ready` and `accept_log` are plain async
+  functions on std futures. A caller builds a request with
+  `Request::get(url)` or `Request::post(url)`, sets `redirect` and
+  `fields` on it in place of request extensions, and reads the final URL
+  with `Response::url`. `Body::bytes` reads a body to its end.
+- **Changed: direct fetches run on first-party HTTP/1.1, TLS and I/O
+  crates.** hyper, rustls, webpki-roots, url, dirs and tracing leave the
+  dependency tree of `anon-rpc`. Arti keeps a tokio thread of its own
+  behind the `tor` feature. Each worker runs one network thread.
+- **Moved: the tower service and the alloy transport.** `anon-rpc-tower`
+  serves a worker as a `tower_service::Service` over `http::Request`, and
+  `anon-rpc-alloy` provides `AnonRpcTransport::new(worker, url)` in place
+  of `AnonRpcWorker::alloy_transport` and the `alloy` feature.
+- **Added: `TlsRoots` and `AnonRpcWorker::tor_with_roots`,** so the
+  workers of a pool share one parsed copy of the Mozilla roots.
+- **Added: TLS 1.2 for servers without TLS 1.3,** with `secp256r1` among
+  the offered groups.
+- **Removed: the tracing echo of the worker log.** Read the log with
+  `accept_log`.
+- **Removed: TLS session resumption.** Every connection makes a full
+  handshake, so a server cannot link two connections through a resumed
+  session.
+
 ## 0.4.0-beta.3 (2026-12-01)
 
 ### Every native package
