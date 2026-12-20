@@ -428,6 +428,22 @@ fn record_start(rx: &[u8]) -> usize {
     at
 }
 
+fn alert_before_hello(interleaved: bool, fragment: &[u8]) -> Result<Seen, Error> {
+    if interleaved {
+        return Err(Error::Local(
+            AlertDescription::UnexpectedMessage,
+            Reason::UnexpectedRecord,
+        ));
+    }
+    let [_, code] = *fragment else {
+        return Err(Error::decode());
+    };
+    match AlertDescription::from_code(code) {
+        AlertDescription::UserCanceled => Ok(Seen::More),
+        d => Err(Error::Peer(d)),
+    }
+}
+
 fn seen<P: PrfProvider>(h: &mut Hello<P>, at: usize) -> Result<Seen, Error> {
     let rec = h.rx.get(at..).unwrap_or_default();
     if rec.len() < HEADER_LEN {
@@ -437,13 +453,17 @@ fn seen<P: PrfProvider>(h: &mut Hello<P>, at: usize) -> Result<Seen, Error> {
     let len = usize::from(header.len);
     let handshake = header.content_type == ContentType::Handshake.code();
     let ccs = header.content_type == ContentType::ChangeCipherSpec.code();
-    if !(handshake || ccs) || len > MAX_PLAINTEXT {
+    let alert = header.content_type == ContentType::Alert.code();
+    if !(handshake || ccs || alert) || len > MAX_PLAINTEXT {
         return Ok(Seen::Decide(Version::Tls13));
     }
     if rec.len() < HEADER_LEN + len {
         return Ok(Seen::More);
     }
     let fragment = rec.get(HEADER_LEN..).unwrap_or_default();
+    if alert {
+        return alert_before_hello(!h.hs.is_empty(), fragment);
+    }
     if ccs {
         if !h.hs.is_empty() {
             return Err(Error::Local(
