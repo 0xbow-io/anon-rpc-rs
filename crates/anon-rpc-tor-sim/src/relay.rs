@@ -123,6 +123,7 @@ pub(crate) struct Hop {
     circ_id: u32,
     streams: Vec<u16>,
     dir_streams: BTreeMap<u16, Vec<u8>>,
+    served_dir: bool,
     sendme_inc: u32,
     data_cells: u32,
     rend_cookie: Option<[u8; COOKIE_LEN]>,
@@ -141,6 +142,8 @@ pub struct Link {
     pub to_client: Vec<u8>,
     pub(crate) open: bool,
     pub(crate) circuits: BTreeMap<u32, usize>,
+    carried: bool,
+    extended: bool,
 }
 
 impl Link {
@@ -151,6 +154,8 @@ impl Link {
             to_client: Vec::new(),
             open: false,
             circuits: BTreeMap::new(),
+            carried: false,
+            extended: false,
         }
     }
 }
@@ -338,6 +343,7 @@ impl Network {
         };
         let hop = self.push_hop(link.relay, &created, None, raw.circ_id);
         link.circuits.insert(raw.circ_id, hop);
+        link.carried = true;
         self.events.push(Event::Create { relay: link.relay });
         if htype.is_none() {
             cell::encode_fixed(
@@ -371,6 +377,7 @@ impl Network {
             circ_id,
             streams: Vec::new(),
             dir_streams: BTreeMap::new(),
+            served_dir: false,
             sendme_inc: if self.last_cc {
                 u32::from(SENDME_INC_CELLS)
             } else {
@@ -431,6 +438,18 @@ impl Network {
         }
     }
 
+    pub fn holds_no_path(&self, link: &Link) -> bool {
+        link.open
+            && link.carried
+            && !link.extended
+            && link.circuits.values().all(|&first| {
+                self.hops
+                    .get(first)
+                    .and_then(Option::as_ref)
+                    .is_none_or(|hop| hop.next.is_none() && hop.served_dir)
+            })
+    }
+
     pub(crate) fn handle(&mut self, link: &mut Link, at: usize, body: &Body) {
         let cell = RelayCell::decode(body).expect("the client frames relay cells");
         let (command, stream_id, data) = (cell.command, cell.stream_id, cell.data.to_vec());
@@ -438,6 +457,7 @@ impl Network {
             Some(RelayCommand::Extend2) => self.extend(link, at, &data),
             Some(RelayCommand::BeginDir) => {
                 self.hop(at).dir_streams.insert(stream_id, Vec::new());
+                self.hop(at).served_dir = true;
                 self.begun_now.insert((at, stream_id));
                 self.send_back(link, at, RelayCommand::Connected, stream_id, &[]);
             }
@@ -501,6 +521,7 @@ impl Network {
     }
 
     fn extend(&mut self, link: &mut Link, at: usize, data: &[u8]) {
+        link.extended = true;
         let mut pos = 1;
         let mut target = None;
         for _ in 0..data[0] {

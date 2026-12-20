@@ -136,6 +136,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "An open fails at once when every guard is down, where Arti waits for a guard to come back until the open times out.",
     },
     Canary {
+        name: "client-keeps-idle-channels",
+        sentence: "Directory circuits and the channels they leave idle stay open after the microdescriptor backlog is done.",
+    },
+    Canary {
         name: "client-keeps-consensus-text",
         sentence: "The client keeps the consensus text in memory after storing it.",
     },

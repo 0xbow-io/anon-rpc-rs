@@ -152,6 +152,7 @@ pub struct Observed {
     pub redundant_stores: u32,
     pub guard_stores_ms: Vec<u64>,
     pub held_consensus_len: usize,
+    pub idle_links: Option<usize>,
 }
 
 pub struct Outcome {
@@ -988,6 +989,14 @@ impl Driver {
             self.await_stalls();
         }
         self.release_all();
+        if self.md_settled() {
+            let idle = self
+                .links
+                .values()
+                .filter(|link| self.net.holds_no_path(link))
+                .count();
+            self.observed.idle_links = Some(idle);
+        }
         self.save_on_exit();
     }
 

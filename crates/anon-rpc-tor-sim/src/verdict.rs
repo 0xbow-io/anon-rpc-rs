@@ -418,6 +418,15 @@ fn check_early_data(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+fn check_idle_links(outcome: &Outcome) -> Result<(), String> {
+    match outcome.observed.idle_links {
+        Some(idle) if idle > 0 => Err(format!(
+            "{idle} channels stayed open for directory circuits alone after the microdescriptors settled"
+        )),
+        _ => Ok(()),
+    }
+}
+
 fn check_held_text(outcome: &Outcome) -> Result<(), String> {
     let held_len = outcome.observed.held_consensus_len;
     if outcome.observed.bootstrapped > 0 && held_len > 0 {
@@ -598,6 +607,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_md(outcome))
     .and_then(|()| check_stores(outcome))
     .and_then(|()| check_held_text(outcome))
+    .and_then(|()| check_idle_links(outcome))
     .and_then(|()| check_certs(outcome))
     .and_then(|()| check_early_data(outcome));
     match checked {

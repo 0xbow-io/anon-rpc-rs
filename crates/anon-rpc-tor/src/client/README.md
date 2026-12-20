@@ -81,6 +81,11 @@ while let Some(output) = client.poll_output() {
   again each second until a guard comes back or the open's 60 seconds
   run out, as Arti's circuit manager does. It no longer fails at once
   with `TransientFailure`.
+- When the microdescriptor backlog is done, the client retires every
+  directory circuit no fetch is using and closes each channel that is
+  left with no circuit. Arti keeps such circuits until they're ten
+  minutes dirty and closes a channel after 180 to 270 seconds unused;
+  the client frees their buffers once bootstrap needs them no more.
 - The accepted consensus text moves into its `Output::Store` and the
   client drops it, so it holds no copy after the store. The
   microdescriptor text stays in memory, because the next refresh's

@@ -156,6 +156,10 @@ impl Fetches {
         self.find(circ, stream_id).is_some()
     }
 
+    pub(crate) fn uses(&self, circ: CircId) -> bool {
+        self.map.values().any(|fetch| fetch.circ == circ)
+    }
+
     pub(crate) fn has_doc(&self, doc: &Doc) -> bool {
         self.map.values().any(|fetch| fetch.doc == *doc)
     }

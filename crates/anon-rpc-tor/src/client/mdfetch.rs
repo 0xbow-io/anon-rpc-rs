@@ -358,6 +358,7 @@ impl<T: Transport> Client<T> {
         if self.boot.is_usable() && !sim_canary!("client-guards-skip-late-microdescs") {
             self.refresh_guards();
         }
+        self.close_idle_channels();
     }
 
     fn md_give_up(&mut self, kind: Kind) {
