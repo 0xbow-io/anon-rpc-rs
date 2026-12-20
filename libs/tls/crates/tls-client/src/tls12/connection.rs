@@ -57,7 +57,7 @@ fn header_wanted(rx: &[u8]) -> usize {
     }
 }
 
-fn message_len(hs: &[u8]) -> Result<Option<usize>, Error> {
+pub(crate) fn message_len(hs: &[u8]) -> Result<Option<usize>, Error> {
     let [_, a, b, c, ..] = *hs else {
         return Ok(None);
     };
@@ -362,6 +362,9 @@ impl<P: PrfProvider> Connection12<P> {
         start: usize,
         len: usize,
     ) -> Result<(), Error> {
+        if matches!(self.phase, Phase12::Live(State12::WaitChangeCipherSpec(_))) {
+            return Err(unexpected_record());
+        }
         if self.hs.len() + len > MAX_HANDSHAKE_MESSAGE + HANDSHAKE_HEADER_LEN + MAX_PLAINTEXT {
             return Err(Error::Bound(
                 AlertDescription::UnexpectedMessage,

@@ -172,13 +172,15 @@ pub fn theirs(sc: &Scenario) -> Verdict {
     drive(&mut Theirs(c), sc)
 }
 
-struct AcceptAll;
+pub(crate) struct AcceptAll;
 
 impl Verifier for AcceptAll {
     fn verify(&self, _: Scheme, _: &[u8], _: &[u8], _: &[u8]) -> bool {
         true
     }
 }
+
+impl tls_client::prf::PrfProvider for AcceptAll {}
 
 impl Provider for AcceptAll {
     type Hash = <AwsLc as Provider>::Hash;
