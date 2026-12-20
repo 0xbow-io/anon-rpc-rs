@@ -1,11 +1,15 @@
-use std::collections::VecDeque;
 use std::fmt;
 use std::future::poll_fn;
 use std::task::{Context, Poll, Waker};
 
-use crate::sync::{Arc, Lock, register};
+use crate::raw::{Arc, AtomicWaker, Flags, LazyNode, Ring, Tally, WaitStack};
 
 pub const SENDERS_MAX: u32 = 1 << 16;
+const _: () = assert!(SENDERS_MAX > 1);
+
+const RECEIVER_WAITS: u8 = 1;
+const SENDERS_WAIT: u8 = 1 << 1;
+const RECEIVER_GONE: u8 = 1 << 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Closed;
@@ -21,55 +25,33 @@ impl std::error::Error for Closed {}
 #[must_use]
 pub fn channel<T>(capacity: u32) -> (Sender<T>, Receiver<T>) {
     assert!(capacity > 0, "a queue holds at least one value");
-    let shared = Arc::new(Lock::new(State {
-        queue: VecDeque::with_capacity(capacity as usize),
-        capacity,
-        senders: 1,
-        next_sender: 1,
-        receiver_alive: true,
-        receiver_waker: None,
-        waiting: Vec::new(),
-    }));
+    let shared = Arc::new(Shared {
+        ring: Ring::new(capacity),
+        flags: Flags::new(),
+        senders: Tally::new(1),
+        receiver: AtomicWaker::new(),
+        waits: WaitStack::new(),
+    });
     (
         Sender {
             shared: Arc::clone(&shared),
-            id: 0,
+            node: LazyNode::new(),
         },
-        Receiver {
-            shared,
-            waking: Vec::new(),
-        },
+        Receiver { shared },
     )
 }
 
-struct State<T> {
-    queue: VecDeque<T>,
-    capacity: u32,
-    senders: u32,
-    next_sender: u64,
-    receiver_alive: bool,
-    receiver_waker: Option<Waker>,
-    waiting: Vec<(u64, Waker)>,
-}
-
-impl<T> State<T> {
-    fn full(&self) -> bool {
-        assert!(self.queue.len() <= self.capacity as usize);
-        self.queue.len() == self.capacity as usize
-    }
-
-    fn wait(&mut self, id: u64, waker: &Waker) {
-        match self.waiting.iter_mut().find(|(waiting, _)| *waiting == id) {
-            Some((_, kept)) => kept.clone_from(waker),
-            None => self.waiting.push((id, waker.clone())),
-        }
-        assert!(self.waiting.len() <= self.senders as usize);
-    }
+struct Shared<T> {
+    ring: Ring<T>,
+    flags: Flags,
+    senders: Tally,
+    receiver: AtomicWaker,
+    waits: WaitStack,
 }
 
 pub struct Sender<T> {
-    shared: Arc<Lock<State<T>>>,
-    id: u64,
+    shared: Arc<Shared<T>>,
+    node: LazyNode,
 }
 
 impl<T> fmt::Debug for Sender<T> {
@@ -80,20 +62,15 @@ impl<T> fmt::Debug for Sender<T> {
 
 impl<T> Clone for Sender<T> {
     fn clone(&self) -> Self {
-        let id = {
-            let mut state = self.shared.hold();
-            assert!(
-                state.senders < SENDERS_MAX,
-                "a queue has at most SENDERS_MAX senders"
-            );
-            state.senders += 1;
-            let id = state.next_sender;
-            state.next_sender += 1;
-            id
-        };
+        let prior = self.shared.senders.add(1);
+        assert!(prior > 0, "a cloned sender is alive");
+        assert!(
+            prior < SENDERS_MAX,
+            "a queue has at most SENDERS_MAX senders"
+        );
         Self {
             shared: Arc::clone(&self.shared),
-            id,
+            node: LazyNode::new(),
         }
     }
 }
@@ -109,59 +86,58 @@ impl<T> Sender<T> {
         value: &mut Option<T>,
         context: &mut Context<'_>,
     ) -> Poll<Result<(), Closed>> {
-        let waker = {
-            let mut state = self.shared.hold();
-            if !state.receiver_alive {
-                return Poll::Ready(Err(Closed));
-            }
-            if state.full() {
-                state.wait(self.id, context.waker());
-                return Poll::Pending;
-            }
-            assert!(
-                state.waiting.is_empty(),
-                "only a full queue keeps waiting senders"
-            );
-            let Some(value) = value.take() else {
-                return Poll::Ready(Ok(()));
-            };
-            assert!(
-                state.queue.len() < state.capacity as usize,
-                "a send queues only into room"
-            );
-            state.queue.push_back(value);
-            assert!(!state.queue.is_empty());
-            state.receiver_waker.take()
-        };
-        if let Some(waker) = waker {
-            waker.wake();
+        if let Some(sent) = self.offer(value) {
+            return Poll::Ready(sent);
         }
-        Poll::Ready(Ok(()))
+        self.wait(context.waker());
+        self.shared.flags.raise(SENDERS_WAIT);
+        match self.offer(value) {
+            Some(sent) => Poll::Ready(sent),
+            None => Poll::Pending,
+        }
+    }
+
+    fn offer(&self, value: &mut Option<T>) -> Option<Result<(), Closed>> {
+        if self.shared.flags.read() & RECEIVER_GONE != 0 {
+            return Some(Err(Closed));
+        }
+        let Some(taken) = value.take() else {
+            return self.shared.ring.has_room().then_some(Ok(()));
+        };
+        if let Err(back) = self.shared.ring.push(taken) {
+            *value = Some(back);
+            return None;
+        }
+        let prior = self.shared.flags.lower(RECEIVER_WAITS);
+        if prior & RECEIVER_GONE != 0 {
+            self.shared.ring.drain();
+            return Some(Err(Closed));
+        }
+        if prior & RECEIVER_WAITS != 0 {
+            self.shared.receiver.wake();
+        }
+        Some(Ok(()))
+    }
+
+    fn wait(&self, waker: &Waker) {
+        let node = self.node.get();
+        node.waker.register(waker);
+        self.shared.waits.push(node);
     }
 }
 
 impl<T> Drop for Sender<T> {
     fn drop(&mut self) {
-        let waker = {
-            let mut state = self.shared.hold();
-            assert!(state.senders > 0, "a dropping sender is alive");
-            state.senders -= 1;
-            state.waiting.retain(|(waiting, _)| *waiting != self.id);
-            if state.senders == 0 {
-                state.receiver_waker.take()
-            } else {
-                None
-            }
-        };
-        if let Some(waker) = waker {
-            waker.wake();
+        let prior = self.shared.senders.take(1);
+        assert!(prior > 0, "a dropping sender is alive");
+        if prior == 1 && self.shared.flags.lower(RECEIVER_WAITS) & RECEIVER_WAITS != 0 {
+            self.shared.receiver.wake();
         }
     }
 }
 
 pub struct Receiver<T> {
-    shared: Arc<Lock<State<T>>>,
-    waking: Vec<(u64, Waker)>,
+    shared: Arc<Shared<T>>,
 }
 
 impl<T> fmt::Debug for Receiver<T> {
@@ -176,56 +152,52 @@ impl<T> Receiver<T> {
     }
 
     pub fn poll_recv(&mut self, context: &mut Context<'_>) -> Poll<Option<T>> {
-        assert!(self.waking.is_empty(), "each receive wakes all it took");
-        let value = {
-            let mut state = self.shared.hold();
-            match state.queue.pop_front() {
-                Some(value) => {
-                    std::mem::swap(&mut state.waiting, &mut self.waking);
-                    value
-                }
-                None if state.senders == 0 => return Poll::Ready(None),
-                None => {
-                    register(&mut state.receiver_waker, context.waker());
-                    return Poll::Pending;
-                }
-            }
-        };
-        for (_, waker) in self.waking.drain(..) {
-            waker.wake();
+        if let Some(value) = self.arrive() {
+            return Poll::Ready(Some(value));
         }
-        Poll::Ready(Some(value))
+        if self.shared.senders.read() == 0 {
+            return Poll::Ready(self.arrive());
+        }
+        self.shared.receiver.register(context.waker());
+        self.shared.flags.raise(RECEIVER_WAITS);
+        if let Some(value) = self.arrive() {
+            return Poll::Ready(Some(value));
+        }
+        if self.shared.senders.read() == 0 {
+            return Poll::Ready(self.arrive());
+        }
+        Poll::Pending
+    }
+
+    fn arrive(&mut self) -> Option<T> {
+        let value = self.shared.ring.pop()?;
+        if self.shared.flags.lower(SENDERS_WAIT) & SENDERS_WAIT != 0 {
+            self.shared.waits.wake_all();
+        }
+        Some(value)
     }
 }
 
 impl<T> Drop for Receiver<T> {
     fn drop(&mut self) {
-        let (queued, waiting) = {
-            let mut state = self.shared.hold();
-            state.receiver_alive = false;
-            state.receiver_waker = None;
-            (
-                std::mem::take(&mut state.queue),
-                std::mem::take(&mut state.waiting),
-            )
-        };
-        drop(queued);
-        for (_, waker) in waiting {
-            waker.wake();
-        }
+        self.shared.flags.raise(RECEIVER_GONE);
+        self.shared.ring.drain();
+        self.shared.waits.wake_all();
     }
 }
 
 #[cfg(test)]
 #[cfg(loom)]
 mod models {
+    use std::task::Poll;
+
     use loom::thread;
 
     use super::channel;
 
     #[test]
     fn two_senders_on_a_full_queue_each_deliver_in_turn() {
-        crate::sync::model(|| {
+        crate::model_two_senders(|| {
             let (first, mut receiver) = channel::<u32>(1);
             let second = first.clone();
             let sending_one = thread::spawn(move || loom::future::block_on(first.send(1)));
@@ -244,7 +216,7 @@ mod models {
 
     #[test]
     fn two_clones_waiting_on_a_full_queue_both_deliver() {
-        crate::sync::model(|| {
+        crate::model_three_senders(|| {
             let (first, mut receiver) = channel::<u32>(1);
             assert!(loom::future::block_on(first.send(0)).is_ok());
             let second = first.clone();
@@ -267,7 +239,7 @@ mod models {
 
     #[test]
     fn a_clone_dropping_leaves_another_clones_wait_in_place() {
-        crate::sync::model(|| {
+        crate::model(|| {
             let (first, mut receiver) = channel::<u32>(1);
             assert!(loom::future::block_on(first.send(0)).is_ok());
             let second = first.clone();
@@ -285,24 +257,28 @@ mod models {
 
     #[test]
     fn one_senders_values_arrive_in_order_through_a_full_queue() {
-        crate::sync::model(|| {
+        crate::model(|| {
             let (sender, mut receiver) = channel::<u32>(1);
             let sending = thread::spawn(move || {
                 loom::future::block_on(async {
                     assert!(sender.send(1).await.is_ok());
                     assert!(sender.send(2).await.is_ok());
+                    assert!(sender.send(3).await.is_ok());
                 });
             });
-            assert_eq!(loom::future::block_on(receiver.recv()), Some(1));
-            assert_eq!(loom::future::block_on(receiver.recv()), Some(2));
-            assert_eq!(loom::future::block_on(receiver.recv()), None);
+            loom::future::block_on(async {
+                assert_eq!(receiver.recv().await, Some(1));
+                assert_eq!(receiver.recv().await, Some(2));
+                assert_eq!(receiver.recv().await, Some(3));
+                assert_eq!(receiver.recv().await, None);
+            });
             assert!(sending.join().is_ok());
         });
     }
 
     #[test]
     fn a_sender_waiting_on_a_full_queue_sees_the_receiver_drop() {
-        crate::sync::model(|| {
+        crate::model(|| {
             let (sender, receiver) = channel::<u32>(1);
             let sending = thread::spawn(move || {
                 loom::future::block_on(async {
@@ -312,6 +288,59 @@ mod models {
             });
             drop(receiver);
             assert!(sending.join().is_ok_and(|second| second.is_err()));
+        });
+    }
+
+    #[test]
+    fn a_waiting_receiver_sees_the_last_sender_drop() {
+        crate::model(|| {
+            let (sender, mut receiver) = channel::<u32>(1);
+            let second = sender.clone();
+            let dropping_one = thread::spawn(move || drop(sender));
+            let dropping_two = thread::spawn(move || drop(second));
+            assert_eq!(loom::future::block_on(receiver.recv()), None);
+            assert!(dropping_one.join().is_ok());
+            assert!(dropping_two.join().is_ok());
+        });
+    }
+
+    #[test]
+    fn a_receiver_moved_to_another_task_still_gets_the_value() {
+        crate::model(|| {
+            let (sender, mut receiver) = channel::<u32>(1);
+            let sending = thread::spawn(move || loom::future::block_on(sender.send(4)));
+            let first = loom::future::block_on(std::future::poll_fn(|context| {
+                Poll::Ready(receiver.poll_recv(context))
+            }));
+            let arrived = match first {
+                Poll::Ready(arrived) => arrived,
+                Poll::Pending => loom::future::block_on(receiver.recv()),
+            };
+            assert_eq!(arrived, Some(4));
+            assert_eq!(sending.join().ok(), Some(Ok(())));
+        });
+    }
+
+    #[test]
+    fn a_sender_moved_to_another_task_on_a_full_queue_still_delivers() {
+        crate::model(|| {
+            let (sender, mut receiver) = channel::<u32>(1);
+            assert!(loom::future::block_on(sender.send(0)).is_ok());
+            let sending = thread::spawn(move || {
+                let mut value = Some(1);
+                let first = loom::future::block_on(std::future::poll_fn(|context| {
+                    Poll::Ready(sender.poll_send(&mut value, context))
+                }));
+                match first {
+                    Poll::Ready(sent) => sent,
+                    Poll::Pending => loom::future::block_on(std::future::poll_fn(|context| {
+                        sender.poll_send(&mut value, context)
+                    })),
+                }
+            });
+            assert_eq!(loom::future::block_on(receiver.recv()), Some(0));
+            assert_eq!(loom::future::block_on(receiver.recv()), Some(1));
+            assert_eq!(sending.join().ok(), Some(Ok(())));
         });
     }
 }
