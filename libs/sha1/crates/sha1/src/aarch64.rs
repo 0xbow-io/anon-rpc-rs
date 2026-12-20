@@ -1,6 +1,6 @@
 use core::arch::aarch64::{
-    uint32x4_t, vaddq_u32, vcombine_u8, vcombine_u32, vcreate_u8, vcreate_u32, vdupq_n_u32,
-    vgetq_lane_u32, vreinterpretq_u32_u8, vrev32q_u8, vsha1cq_u32, vsha1h_u32, vsha1mq_u32,
+    uint32x4_t, vaddq_u32, vdupq_n_u32, vgetq_lane_u32, vreinterpretq_u8_p128,
+    vreinterpretq_u32_p128, vreinterpretq_u32_u8, vrev32q_u8, vsha1cq_u32, vsha1h_u32, vsha1mq_u32,
     vsha1pq_u32, vsha1su0q_u32, vsha1su1q_u32,
 };
 
@@ -13,15 +13,22 @@ const _: () = assert!(4 * GROUPS_PER_QUARTER * 4 == 80);
 
 #[inline]
 pub(crate) fn available() -> bool {
-    #[cfg(target_feature = "sha2")]
+    #[cfg(all(target_feature = "sha2", target_feature = "aes"))]
     {
         true
     }
-    #[cfg(all(not(target_feature = "sha2"), feature = "std"))]
+    #[cfg(all(
+        not(all(target_feature = "sha2", target_feature = "aes")),
+        feature = "std"
+    ))]
     {
         std::arch::is_aarch64_feature_detected!("sha2")
+            && std::arch::is_aarch64_feature_detected!("aes")
     }
-    #[cfg(all(not(target_feature = "sha2"), not(feature = "std")))]
+    #[cfg(all(
+        not(all(target_feature = "sha2", target_feature = "aes")),
+        not(feature = "std")
+    ))]
     {
         false
     }
@@ -29,21 +36,24 @@ pub(crate) fn available() -> bool {
 
 #[inline]
 pub(crate) fn compress(state: &mut [u32; 5], blocks: &[[u8; BLOCK_LEN]]) {
-    assert!(available(), "the CPU has FEAT_SHA1");
-    // SAFETY: `available` holds, so the CPU has Rust's `sha2` feature, which covers FEAT_SHA1;
-    // `neon` is in the build (the `cfg` on `mod aarch64`). `kernel` takes plain references and
-    // reads no memory through pointers.
+    if blocks.is_empty() {
+        return;
+    }
+    assert!(available(), "the CPU has FEAT_SHA1 and FEAT_AES");
+    // SAFETY: `available` holds, so the CPU has Rust's `sha2` feature, which covers FEAT_SHA1,
+    // and its `aes` feature, which the 128-bit moves need; `neon` is in the build (the `cfg` on
+    // `mod aarch64`). `kernel` takes plain references and reads no memory through pointers.
     unsafe { kernel(state, blocks) }
 }
 
-#[target_feature(enable = "sha2")]
+#[target_feature(enable = "sha2,aes")]
 fn words(a: u32, b: u32, c: u32, d: u32) -> uint32x4_t {
-    let low = u64::from(a) | (u64::from(b) << 32);
-    let high = u64::from(c) | (u64::from(d) << 32);
-    vcombine_u32(vcreate_u32(low), vcreate_u32(high))
+    let packed =
+        u128::from(a) | (u128::from(b) << 32) | (u128::from(c) << 64) | (u128::from(d) << 96);
+    vreinterpretq_u32_p128(packed)
 }
 
-#[target_feature(enable = "sha2")]
+#[target_feature(enable = "sha2,aes")]
 fn kernel(state: &mut [u32; 5], blocks: &[[u8; BLOCK_LEN]]) {
     let [first, second, third, fourth, mut e] = *state;
     let mut abcd = words(first, second, third, fourth);
@@ -72,11 +82,9 @@ fn kernel(state: &mut [u32; 5], blocks: &[[u8; BLOCK_LEN]]) {
 }
 
 #[inline]
-#[target_feature(enable = "sha2")]
+#[target_feature(enable = "sha2,aes")]
 fn big_endian_words(quarter: &[u8; 16]) -> uint32x4_t {
-    let (low, high) = quarter.split_at(8);
-    let half = |octets: &[u8]| u64::from_le_bytes(octets.try_into().unwrap_or_default());
-    let octets = vcombine_u8(vcreate_u8(half(low)), vcreate_u8(half(high)));
+    let octets = vreinterpretq_u8_p128(u128::from_le_bytes(*quarter));
     vreinterpretq_u32_u8(vrev32q_u8(octets))
 }
 

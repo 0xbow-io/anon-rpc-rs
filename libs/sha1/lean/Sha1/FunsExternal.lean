@@ -7,9 +7,9 @@ The items the extraction reaches and Aeneas's library does not define, written b
   shorter rest. Rust rejects `N = 0` at compile time; the model fails there.
 - The FEAT_SHA1 kernel (`src/aarch64.rs`) stays out of the extraction: its intrinsics have no
   model here, and the fuzz differential (`libs/sha1/fuzz`) checks it against the portable code
-  and RustCrypto's `sha1`. Whether the CPU has `FEAT_SHA1` is fixed for a run but unknown here,
-  so `aarch64::available` reads the opaque `cpuHasSha1`, and `aarch64::compress` is the opaque
-  `kernelCompress`. A proof about the hasher covers the portable path outright, and the kernel's
+  and RustCrypto's `sha1`. Whether the CPU has `FEAT_SHA1`, and `FEAT_AES` for the kernel's
+  128-bit moves, is fixed for a run but unknown here, so `aarch64::available` reads the opaque
+  `cpuHasSha1`, and `aarch64::compress` is the opaque `kernelCompress`. A proof about the hasher covers the portable path outright, and the kernel's
   path under `KernelOk` (`Sha1.Proofs.Compress`), the statement the fuzz differential checks.
 -/
 module
@@ -46,7 +46,8 @@ def core.slice.Slice.as_chunks {T : Type _} (N : Std.Usize) (s : Slice T) :
         simp only [List.length_drop]
         omega))
 
-/-- Whether the CPU running the code has `FEAT_SHA1`: fixed for a run, unknown to the proofs. -/
+/-- Whether the CPU running the code has `FEAT_SHA1` and `FEAT_AES`: fixed for a run, unknown to
+the proofs. -/
 opaque cpuHasSha1 : Bool
 
 instance : Nonempty (Result (Array Std.U32 5#usize)) := ⟨fail .panic⟩

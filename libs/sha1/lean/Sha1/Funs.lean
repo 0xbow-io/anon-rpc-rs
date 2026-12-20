@@ -57,14 +57,33 @@ def K : Array Std.U32 4#usize :=
 @[global_simps, irreducible] def ROUNDS_PER_PART : Std.Usize := 20#usize
 
 /-- [sha1::{sha1::Sha1}::new]:
-    Source: 'src/lib.rs', lines 74:4-83:5
+    Source: 'src/lib.rs', lines 73:4-81:5
     Visibility: public -/
 def Sha1.new : Result Sha1 := do
   let a := Array.repeat 64#usize 0#u8
-  ok { state := IV, block := a, used := 0#usize, bytes := 0#u64 }
+  let a1 := Array.repeat 2#usize 0#u32
+  ok { state := IV, block := a, bytes := a1 }
+
+/-- [sha1::{sha1::Sha1}::used]:
+    Source: 'src/lib.rs', lines 91:4-93:5 -/
+def Sha1.used (self : Sha1) : Result Std.Usize := do
+  let i ← Array.index_usize self.bytes 0#usize
+  let i1 ← lift (UScalar.cast .U32 BLOCK_LEN)
+  let i2 ← i % i1
+  ok (UScalar.cast .Usize i2)
+
+/-- [sha1::{sha1::Sha1}::length]:
+    Source: 'src/lib.rs', lines 95:4-97:5 -/
+def Sha1.length (self : Sha1) : Result Std.U64 := do
+  let i ← Array.index_usize self.bytes 0#usize
+  let i1 ← lift (UScalar.cast .U64 i)
+  let i2 ← Array.index_usize self.bytes 1#usize
+  let i3 ← lift (UScalar.cast .U64 i2)
+  let i4 ← i3 <<< 32#i32
+  ok (i1 ||| i4)
 
 /-- [sha1::rounds]: loop body 0:
-    Source: 'src/lib.rs', lines 222:4-237:5 -/
+    Source: 'src/lib.rs', lines 231:4-246:5 -/
 @[rust_loop_body]
 def rounds_loop.body
   (PART : Std.Usize) (w : Array Std.U32 80#usize) (k0 : Std.U32) (k1 : Std.U32)
@@ -116,7 +135,7 @@ def rounds_loop.body
   else ok (done (a, b, c, d, e))
 
 /-- [sha1::rounds]: loop 0:
-    Source: 'src/lib.rs', lines 222:4-237:5 -/
+    Source: 'src/lib.rs', lines 231:4-246:5 -/
 @[rust_loop]
 def rounds_loop
   (PART : Std.Usize) (w : Array Std.U32 80#usize) (a : Std.U32) (b : Std.U32)
@@ -130,7 +149,7 @@ def rounds_loop
     (a, b, c, d, e, t)
 
 /-- [sha1::rounds]:
-    Source: 'src/lib.rs', lines 217:0-239:1 -/
+    Source: 'src/lib.rs', lines 226:0-248:1 -/
 def rounds
   (PART : Std.Usize) (working : Array Std.U32 5#usize)
   (w : Array Std.U32 80#usize) :
@@ -150,7 +169,7 @@ def rounds
   ok (Array.make 5#usize [ a1, b1, c1, d1, e1 ])
 
 /-- [sha1::portable]: loop body 0:
-    Source: 'src/lib.rs', lines 182:4-190:5 -/
+    Source: 'src/lib.rs', lines 191:4-199:5 -/
 @[rust_loop_body]
 def portable_loop0.body
   (block : Array Std.U8 64#usize) (w : Array Std.U32 80#usize) (t : Std.Usize)
@@ -176,7 +195,7 @@ def portable_loop0.body
   else ok (done (w, t))
 
 /-- [sha1::portable]: loop 0:
-    Source: 'src/lib.rs', lines 182:4-190:5 -/
+    Source: 'src/lib.rs', lines 191:4-199:5 -/
 @[rust_loop]
 def portable_loop0
   (block : Array Std.U8 64#usize) (w : Array Std.U32 80#usize) (t : Std.Usize)
@@ -188,7 +207,7 @@ def portable_loop0
     (w, t)
 
 /-- [sha1::portable]: loop body 1:
-    Source: 'src/lib.rs', lines 192:4-195:5 -/
+    Source: 'src/lib.rs', lines 201:4-204:5 -/
 @[rust_loop_body]
 def portable_loop1.body
   (w : Array Std.U32 80#usize) (t : Std.Usize) :
@@ -215,7 +234,7 @@ def portable_loop1.body
   else ok (done w)
 
 /-- [sha1::portable]: loop 1:
-    Source: 'src/lib.rs', lines 192:4-195:5 -/
+    Source: 'src/lib.rs', lines 201:4-204:5 -/
 @[rust_loop]
 def portable_loop1
   (w : Array Std.U32 80#usize) (t : Std.Usize) :
@@ -226,7 +245,7 @@ def portable_loop1
     (w, t)
 
 /-- [sha1::portable]: loop body 2:
-    Source: 'src/lib.rs', lines 203:4-206:5 -/
+    Source: 'src/lib.rs', lines 212:4-215:5 -/
 @[rust_loop_body]
 def portable_loop2.body
   (working : Array Std.U32 5#usize) (state : Array Std.U32 5#usize)
@@ -247,7 +266,7 @@ def portable_loop2.body
   else ok (done state)
 
 /-- [sha1::portable]: loop 2:
-    Source: 'src/lib.rs', lines 203:4-206:5 -/
+    Source: 'src/lib.rs', lines 212:4-215:5 -/
 @[rust_loop]
 def portable_loop2
   (state : Array Std.U32 5#usize) (working : Array Std.U32 5#usize)
@@ -259,7 +278,7 @@ def portable_loop2
     (state, i)
 
 /-- [sha1::portable]:
-    Source: 'src/lib.rs', lines 178:0-207:1 -/
+    Source: 'src/lib.rs', lines 187:0-216:1 -/
 def portable
   (state : Array Std.U32 5#usize) (block : Array Std.U8 64#usize) :
   Result (Array Std.U32 5#usize)
@@ -274,7 +293,7 @@ def portable
   portable_loop2 state working3 0#usize
 
 /-- [sha1::compress]: loop body 0:
-    Source: 'src/lib.rs', lines 169:4-171:5 -/
+    Source: 'src/lib.rs', lines 178:4-180:5 -/
 @[rust_loop_body]
 def compress_loop0.body
   (iter : core.slice.iter.Iter (Array Std.U8 64#usize))
@@ -289,7 +308,7 @@ def compress_loop0.body
                   ok (cont (iter1, state1))
 
 /-- [sha1::compress]: loop 0:
-    Source: 'src/lib.rs', lines 169:4-171:5 -/
+    Source: 'src/lib.rs', lines 178:4-180:5 -/
 @[rust_loop]
 def compress_loop0
   (iter : core.slice.iter.Iter (Array Std.U8 64#usize))
@@ -301,7 +320,7 @@ def compress_loop0
     (iter, state)
 
 /-- [sha1::compress]: loop body 1:
-    Source: 'src/lib.rs', lines 169:4-171:5 -/
+    Source: 'src/lib.rs', lines 178:4-180:5 -/
 @[rust_loop_body]
 def compress_loop1.body
   (iter : core.slice.iter.Iter (Array Std.U8 64#usize))
@@ -316,7 +335,7 @@ def compress_loop1.body
                   ok (cont (iter1, state1))
 
 /-- [sha1::compress]: loop 1:
-    Source: 'src/lib.rs', lines 169:4-171:5 -/
+    Source: 'src/lib.rs', lines 178:4-180:5 -/
 @[rust_loop]
 def compress_loop1
   (iter : core.slice.iter.Iter (Array Std.U8 64#usize))
@@ -328,7 +347,7 @@ def compress_loop1
     (iter, state)
 
 /-- [sha1::compress]:
-    Source: 'src/lib.rs', lines 161:0-172:1 -/
+    Source: 'src/lib.rs', lines 170:0-181:1 -/
 def compress
   (state : Array Std.U32 5#usize) (blocks : Slice (Array Std.U8 64#usize))
   (kernel : Bool) :
@@ -351,7 +370,7 @@ def compress
     compress_loop1 iter state
 
 /-- [sha1::{sha1::Sha1}::compress_blocks]:
-    Source: 'src/lib.rs', lines 92:4-99:5 -/
+    Source: 'src/lib.rs', lines 99:4-106:5 -/
 def Sha1.compress_blocks
   (self : Sha1) (blocks : Option (Slice (Array Std.U8 64#usize))) :
   Result Sha1
@@ -362,67 +381,71 @@ def Sha1.compress_blocks
   ok { self with state := a }
 
 /-- [sha1::{sha1::Sha1}::update]:
-    Source: 'src/lib.rs', lines 105:4-125:5
+    Source: 'src/lib.rs', lines 116:4-135:5
     Visibility: public -/
 def Sha1.update (self : Sha1) (data : Slice Std.U8) : Result Sha1 := do
-  massert (self.used < BLOCK_LEN)
-  let i := Slice.len data
-  let i1 ← lift (UScalar.cast .U64 i)
-  let i2 ← lift (core.num.U64.wrapping_add self.bytes i1)
-  if self.used > 0#usize
+  let used ← Sha1.used self
+  let i ← Sha1.length self
+  let i1 := Slice.len data
+  let i2 ← lift (UScalar.cast .U64 i1)
+  let length ← lift (core.num.U64.wrapping_add i i2)
+  let i3 ← lift (UScalar.cast .U32 length)
+  let i4 ← length >>> 32#i32
+  let i5 ← lift (UScalar.cast .U32 i4)
+  if used > 0#usize
   then
-    let i3 := Slice.len data
-    let i4 ← BLOCK_LEN - self.used
-    let taken ← lift (core.cmp.impls.OrdUsize.min i3 i4)
+    let i6 := Slice.len data
+    let i7 ← BLOCK_LEN - used
+    let taken ← lift (core.cmp.impls.OrdUsize.min i6 i7)
     let (head, tail) ← core.slice.Slice.split_at data taken
-    let i5 ← self.used + taken
+    let i8 ← used + taken
     let (s, index_mut_back) ←
       core.array.Array.index_mut (core.ops.index.IndexMutSlice
         (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) self.block
-        { start := self.used, «end» := i5 }
+        { start := used, «end» := i8 }
     let s1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s head
-    if i5 < BLOCK_LEN
+    if i8 < BLOCK_LEN
     then
       let a := index_mut_back s1
-      ok { self with block := a, used := i5, bytes := i2 }
+      ok { self with block := a, bytes := (Array.make 2#usize [ i3, i5 ]) }
     else
       let a := index_mut_back s1
       let self1 ←
-        Sha1.compress_blocks { self with block := a, used := i5, bytes := i2 }
+        Sha1.compress_blocks
+          { self with block := a, bytes := (Array.make 2#usize [ i3, i5 ]) }
           none
       let (whole, rest) ← core.slice.Slice.as_chunks 64#usize tail
-      let self2 ←
-        Sha1.compress_blocks { self1 with used := 0#usize } (some whole)
-      let i6 := Slice.len rest
+      let self2 ← Sha1.compress_blocks self1 (some whole)
+      let block := Array.repeat 64#usize 0#u8
+      let i9 := Slice.len rest
       let (s2, index_mut_back1) ←
         core.array.Array.index_mut (core.ops.index.IndexMutSlice
-          (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) self2.block
-          { «end» := i6 }
+          (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) block
+          { «end» := i9 }
       let s3 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s2 rest
-      let i7 := Slice.len rest
-      massert (i7 < BLOCK_LEN)
-      let a1 := index_mut_back1 s3
-      ok { self2 with block := a1, used := i7 }
+      let block1 := index_mut_back1 s3
+      ok { self2 with block := block1 }
   else
     let (whole, rest) ← core.slice.Slice.as_chunks 64#usize data
-    let self1 ← Sha1.compress_blocks { self with bytes := i2 } (some whole)
-    let i3 := Slice.len rest
+    let self1 ←
+      Sha1.compress_blocks
+        { self with bytes := (Array.make 2#usize [ i3, i5 ]) } (some whole)
+    let block := Array.repeat 64#usize 0#u8
+    let i6 := Slice.len rest
     let (s, index_mut_back) ←
       core.array.Array.index_mut (core.ops.index.IndexMutSlice
-        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) self1.block
-        { «end» := i3 }
+        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) block
+        { «end» := i6 }
     let s1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s rest
-    let i4 := Slice.len rest
-    massert (i4 < BLOCK_LEN)
-    let a := index_mut_back s1
-    ok { self1 with block := a, used := i4 }
+    let block1 := index_mut_back s1
+    ok { self1 with block := block1 }
 
 /-- [sha1::{sha1::Sha1}::finalize]: loop body 0:
-    Source: 'src/lib.rs', lines 147:8-150:9
+    Source: 'src/lib.rs', lines 156:8-159:9
     Visibility: public -/
 @[rust_loop_body]
 def Sha1.finalize_loop.body
-  (a : Array Std.U32 5#usize) (out : Array Std.U8 20#usize) (i : Std.Usize) :
+  (self : Sha1) (out : Array Std.U8 20#usize) (i : Std.Usize) :
   Result (ControlFlow ((Array Std.U8 20#usize) × Std.Usize) (Array Std.U8
     20#usize))
   := do
@@ -436,9 +459,9 @@ def Sha1.finalize_loop.body
       core.array.Array.index_mut (core.ops.index.IndexMutSlice
         (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) out
         { start := i2, «end» := i3 }
-    let i4 ← Array.index_usize a i
-    let a1 ← lift (core.num.U32.to_be_bytes i4)
-    let s2 ← lift (Array.to_slice a1)
+    let i4 ← Array.index_usize self.state i
+    let a ← lift (core.num.U32.to_be_bytes i4)
+    let s2 ← lift (Array.to_slice a)
     let s3 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s1 s2
     let i5 ← i + 1#usize
     let out1 := index_mut_back s3
@@ -446,53 +469,61 @@ def Sha1.finalize_loop.body
   else ok (done out)
 
 /-- [sha1::{sha1::Sha1}::finalize]: loop 0:
-    Source: 'src/lib.rs', lines 147:8-150:9
+    Source: 'src/lib.rs', lines 156:8-159:9
     Visibility: public -/
 @[rust_loop]
 def Sha1.finalize_loop
-  (a : Array Std.U32 5#usize) (out : Array Std.U8 20#usize) (i : Std.Usize) :
+  (self : Sha1) (out : Array Std.U8 20#usize) (i : Std.Usize) :
   Result (Array Std.U8 20#usize)
   := do
   loop
-    (fun (out1, i1) => Sha1.finalize_loop.body a out1 i1)
+    (fun (out1, i1) => Sha1.finalize_loop.body self out1 i1)
     (out, i)
 
 /-- [sha1::{sha1::Sha1}::finalize]:
-    Source: 'src/lib.rs', lines 131:4-152:5
+    Source: 'src/lib.rs', lines 141:4-161:5
     Visibility: public -/
 def Sha1.finalize (self : Sha1) : Result (Array Std.U8 20#usize) := do
-  let i ← lift (core.num.U64.wrapping_mul self.bytes 8#u64)
-  let bits ← lift (core.num.U64.to_be_bytes i)
-  let padding := Array.repeat 72#usize 0#u8
-  let i1 ← BLOCK_LEN - LENGTH_LEN
-  let pad_len ←
-    if self.used < i1
-    then i1 - self.used
+  let used ← Sha1.used self
+  let i ← Sha1.length self
+  let i1 ← lift (core.num.U64.wrapping_mul i 8#u64)
+  let bits ← lift (core.num.U64.to_be_bytes i1)
+  let (_, index_mut_back) ← Array.index_mut_usize self.block used
+  let i2 ← BLOCK_LEN - LENGTH_LEN
+  let self1 ←
+    if used < i2
+    then
+      do
+      let a := index_mut_back 128#u8
+      let (s, index_mut_back1) ←
+        core.array.Array.index_mut (core.ops.index.IndexMutSlice
+          (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8)) a
+          { start := i2 }
+      let s1 ← lift (Array.to_slice bits)
+      let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
+      let a1 := index_mut_back1 s2
+      Sha1.compress_blocks { self with block := a1 } none
     else
       do
-      let i2 ← 2#usize * BLOCK_LEN
-      let i3 ← i2 - LENGTH_LEN
-      i3 - self.used
-  let padding1 ← Array.update padding 0#usize 128#u8
-  let total ← pad_len + LENGTH_LEN
-  let (s, index_mut_back) ←
-    core.array.Array.index_mut (core.ops.index.IndexMutSlice
-      (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) padding1
-      { start := pad_len, «end» := total }
-  let s1 ← lift (Array.to_slice bits)
-  let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
-  let padding2 := index_mut_back s2
-  let s3 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) padding2
-      { «end» := total }
-  let self1 ← Sha1.update self s3
-  massert (self1.used = 0#usize)
+      let a := index_mut_back 128#u8
+      let a1 := Array.repeat 64#usize 0#u8
+      let (a2, index_mut_back1) ←
+        Array.index_mut_usize (Array.make 2#usize [ a, a1 ]) 1#usize
+      let (s, index_mut_back2) ←
+        core.array.Array.index_mut (core.ops.index.IndexMutSlice
+          (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8)) a2
+          { start := i2 }
+      let s1 ← lift (Array.to_slice bits)
+      let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
+      let a3 := index_mut_back2 s2
+      let last := index_mut_back1 a3
+      let s3 ← lift (Array.to_slice last)
+      Sha1.compress_blocks { self with block := a } (some s3)
   let out := Array.repeat 20#usize 0#u8
-  Sha1.finalize_loop self1.state out 0#usize
+  Sha1.finalize_loop self1 out 0#usize
 
 /-- [sha1::sha1]:
-    Source: 'src/lib.rs', lines 155:0-159:1
+    Source: 'src/lib.rs', lines 164:0-168:1
     Visibility: public -/
 def sha1 (data : Slice Std.U8) : Result (Array Std.U8 20#usize) := do
   let hash ← Sha1.new

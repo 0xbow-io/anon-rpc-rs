@@ -21,12 +21,11 @@ set_option maxRecDepth 2048
 namespace sha1
 
 /-- [sha1::Sha1]
-    Source: 'src/lib.rs', lines 58:0-65:1
+    Source: 'src/lib.rs', lines 58:0-64:1
     Visibility: public -/
 structure Sha1 where
   state : Array Std.U32 5#usize
   block : Array Std.U8 64#usize
-  used : Std.Usize
-  bytes : Std.U64
+  bytes : Array Std.U32 2#usize
 
 end sha1

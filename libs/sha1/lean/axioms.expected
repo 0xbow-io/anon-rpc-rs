@@ -1,4 +1,4 @@
-axiom-audit: 776 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 823 declarations, none beyond propext, Classical.choice, Quot.sound
 'Sha1.portable_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Sha1.portable_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Sha1.compress_portable_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -22,7 +22,7 @@
 #[cfg(all(
     target_arch = "aarch64",
     target_feature = "neon",
-    not(target_feature = "sha2"),
+    not(all(target_feature = "sha2", target_feature = "aes")),
     feature = "std"
 ))]
 extern crate std;
@@ -58,8 +58,7 @@ const _: () = assert!(ROUNDS == K.len() * ROUNDS_PER_PART);
 pub struct Sha1 {
     state: [u32; 5],
     block: [u8; BLOCK_LEN],
-    used: usize,
-    bytes: u64,
+    bytes: [u32; 2],
     #[cfg(feature = "fuzz")]
     portable_only: bool,
 }
@@ -75,8 +74,7 @@ impl Sha1 {
         Self {
             state: IV,
             block: [0; BLOCK_LEN],
-            used: 0,
-            bytes: 0,
+            bytes: [0; 2],
             #[cfg(feature = "fuzz")]
             portable_only: false,
         }
@@ -87,6 +85,15 @@ impl Sha1 {
         let mut hash = Self::new();
         hash.portable_only = true;
         hash
+    }
+
+    #[expect(clippy::cast_possible_truncation, reason = "the remainder is below 64")]
+    const fn used(&self) -> usize {
+        (self.bytes[0] % BLOCK_LEN as u32) as usize
+    }
+
+    const fn length(&self) -> u64 {
+        (self.bytes[0] as u64) | ((self.bytes[1] as u64) << 32)
     }
 
     fn compress_blocks(&mut self, blocks: Option<&[[u8; BLOCK_LEN]]>) {
@@ -102,26 +109,29 @@ impl Sha1 {
         clippy::indexing_slicing,
         reason = "`Sha1.update_spec` proves every range in bounds"
     )]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the length is kept as its low and high 32 bits"
+    )]
     pub fn update(&mut self, mut data: &[u8]) {
-        assert!(self.used < BLOCK_LEN);
-        self.bytes = self.bytes.wrapping_add(data.len() as u64);
-        if self.used > 0 {
-            let taken = data.len().min(BLOCK_LEN - self.used);
+        let used = self.used();
+        let length = self.length().wrapping_add(data.len() as u64);
+        self.bytes = [length as u32, (length >> 32) as u32];
+        if used > 0 {
+            let taken = data.len().min(BLOCK_LEN - used);
             let (head, tail) = data.split_at(taken);
-            self.block[self.used..self.used + taken].copy_from_slice(head);
-            self.used += taken;
+            self.block[used..used + taken].copy_from_slice(head);
             data = tail;
-            if self.used < BLOCK_LEN {
+            if used + taken < BLOCK_LEN {
                 return;
             }
             self.compress_blocks(None);
-            self.used = 0;
         }
         let (whole, rest) = data.as_chunks::<BLOCK_LEN>();
         self.compress_blocks(Some(whole));
-        self.block[..rest.len()].copy_from_slice(rest);
-        self.used = rest.len();
-        assert!(self.used < BLOCK_LEN);
+        let mut block = [0; BLOCK_LEN];
+        block[..rest.len()].copy_from_slice(rest);
+        self.block = block;
     }
 
     #[expect(
@@ -129,18 +139,17 @@ impl Sha1 {
         reason = "`Sha1.finalize_spec` proves every index and range in bounds"
     )]
     pub fn finalize(mut self) -> [u8; DIGEST_LEN] {
-        let bits = self.bytes.wrapping_mul(8).to_be_bytes();
-        let mut padding = [0u8; BLOCK_LEN + LENGTH_LEN];
-        let pad_len = if self.used < BLOCK_LEN - LENGTH_LEN {
-            BLOCK_LEN - LENGTH_LEN - self.used
+        let used = self.used();
+        let bits = self.length().wrapping_mul(8).to_be_bytes();
+        self.block[used] = 0x80;
+        if used < BLOCK_LEN - LENGTH_LEN {
+            self.block[BLOCK_LEN - LENGTH_LEN..].copy_from_slice(&bits);
+            self.compress_blocks(None);
         } else {
-            2 * BLOCK_LEN - LENGTH_LEN - self.used
-        };
-        padding[0] = 0x80;
-        let total = pad_len + LENGTH_LEN;
-        padding[pad_len..total].copy_from_slice(&bits);
-        self.update(&padding[..total]);
-        assert_eq!(self.used, 0);
+            let mut last = [self.block, [0; BLOCK_LEN]];
+            last[1][BLOCK_LEN - LENGTH_LEN..].copy_from_slice(&bits);
+            self.compress_blocks(Some(&last));
+        }
         let mut out = [0; DIGEST_LEN];
         let mut i = 0;
         // Bound: one iteration for each of the five words of the hash value.
