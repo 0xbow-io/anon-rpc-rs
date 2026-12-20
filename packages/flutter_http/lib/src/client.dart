@@ -1,10 +1,12 @@
+import 'package:anon_rpc_rs/anon_rpc_rs.dart';
 import 'package:http/http.dart' as http;
 
-import 'error.dart';
-import 'error_code.g.dart';
-import 'types.dart';
-import 'wire.g.dart';
-import 'worker.dart';
+/// A `package:http` client over the worker.
+extension AnonRpcHttpClient on AnonRpcWorker {
+  /// A `package:http` client that sends every request through this worker.
+  /// Closing it leaves the worker open.
+  http.Client get client => WorkerClient(this);
+}
 
 /// A `package:http` client over a worker. Request bodies stream to the
 /// worker, `followRedirects` picks the worker's redirect mode, and an

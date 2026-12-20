@@ -1,13 +1,8 @@
 package anonrpc
 
 import anonrpc.generated.ErrorCode
-import java.io.IOException
-import java.net.InetAddress
-import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -27,54 +22,6 @@ import org.junit.rules.TemporaryFolder
 /** A test resource: a fixture of the anon-rpc crate's worker host tests, or a wire conformance file. */
 internal fun fixture(name: String) =
     WorkerHostTest::class.java.classLoader!!.getResourceAsStream(name)!!.use { it.readBytes() }
-
-/** A server on 127.0.0.1 that hands each connection to [handle] on a thread of its own. */
-internal class LocalServer(handle: (Socket) -> Unit) : AutoCloseable {
-    private val server = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
-
-    init {
-        thread(isDaemon = true) {
-            while (true) {
-                val socket = try {
-                    server.accept()
-                } catch (_: IOException) {
-                    return@thread
-                }
-                thread(isDaemon = true) { socket.use(handle) }
-            }
-        }
-    }
-
-    fun url(path: String = "/") = "http://127.0.0.1:${server.localPort}$path"
-
-    override fun close() = server.close()
-}
-
-internal fun Socket.readHead(): String {
-    val head = StringBuilder()
-    while (!head.endsWith("\r\n\r\n")) {
-        val byte = getInputStream().read()
-        if (byte < 0) break
-        head.append(byte.toChar())
-    }
-    return head.toString()
-}
-
-internal fun Socket.write(text: String) {
-    getOutputStream().write(text.toByteArray())
-    getOutputStream().flush()
-}
-
-private fun Socket.awaitClose() {
-    val buffer = ByteArray(4096)
-    try {
-        while (getInputStream().read(buffer) >= 0) {
-        }
-    } catch (_: IOException) {
-    }
-}
-
-private fun CountDownLatch.fired() = await(10, TimeUnit.SECONDS)
 
 /**
  * A direct worker through the shipped C ABI, against local servers: the
@@ -341,67 +288,6 @@ class WorkerHostTest {
         for (start in starts) {
             assertRefusesBundles { AnonRpcWorker.replacing(ReplacingInit(start)) }
             assertRefusesBundles { WorkerPool.fromWire(PoolInit(start, 1.0)) }
-        }
-    }
-
-    @Test
-    fun anOkHttpCallStreamsItsResponseThroughTheWorker() {
-        val rest = CountDownLatch(1)
-        LocalServer { socket ->
-            socket.readHead()
-            socket.write("HTTP/1.1 201 Created\r\nx-a: 1\r\ntransfer-encoding: chunked\r\n\r\n5\r\nfirst\r\n")
-            rest.fired()
-            socket.write("4\r\nrest\r\n0\r\n\r\n")
-        }.use { server ->
-            val request = okhttp3.Request.Builder().url(server.url()).build()
-            AnonRpcWorker.direct().okHttpClient().newCall(request).execute().use { response ->
-                assertEquals(201, response.code)
-                assertEquals("1", response.header("x-a"))
-                val source = response.body!!.source()
-                assertEquals("first", source.readUtf8(5))
-                rest.countDown()
-                assertEquals("rest", source.readUtf8())
-            }
-        }
-    }
-
-    @Test
-    fun cancellingAnOkHttpCallCancelsItsFetch() {
-        val arrived = CountDownLatch(1)
-        val closed = CountDownLatch(1)
-        LocalServer { socket ->
-            socket.readHead()
-            arrived.countDown()
-            socket.awaitClose()
-            closed.countDown()
-        }.use { server ->
-            val call = AnonRpcWorker.direct().okHttpClient().newCall(okhttp3.Request.Builder().url(server.url()).build())
-            thread {
-                if (arrived.fired()) call.cancel()
-            }
-            try {
-                call.execute()
-                fail("the call was not cancelled")
-            } catch (error: AnonRpcException) {
-                assertEquals(ErrorCode.CANCELLED, error.code)
-            }
-            assertTrue("the transfer ends", closed.fired())
-        }
-    }
-
-    @Test
-    fun closingAnOkHttpResponseEndsItsTransfer() {
-        val closed = CountDownLatch(1)
-        LocalServer { socket ->
-            chunkedFirst(socket)
-            socket.awaitClose()
-            closed.countDown()
-        }.use { server ->
-            val response = AnonRpcWorker.direct().okHttpClient()
-                .newCall(okhttp3.Request.Builder().url(server.url()).build()).execute()
-            assertEquals("first", response.body!!.source().readUtf8(5))
-            response.close()
-            assertTrue("the transfer ends", closed.fired())
         }
     }
 }

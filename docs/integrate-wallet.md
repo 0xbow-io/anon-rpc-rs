@@ -268,7 +268,8 @@ native Tor client with `AnonRpcWorker.tor()`. Native apps get the same
   [Kotlin](../packages/kotlin/) for Android.
 - [React Native](../packages/react-native/), with the same API, name for
   name, on iOS and Android, and this harness on web.
-- [Flutter](../packages/flutter/), with a `package:http` client.
+- [Flutter](../packages/flutter/), with a `package:http` client in
+  [`anon_rpc_rs_http`](../packages/flutter_http/).
 - [Node](../packages/node/), with matching API names and streaming
   bodies.
 

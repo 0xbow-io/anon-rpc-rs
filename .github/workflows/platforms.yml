@@ -189,7 +189,7 @@ jobs:
 
       # Host JVM unit tests: Gradle builds the host C ABI library and its
       # JNI adapter. The device and live tests run in tor-live.yml.
-      - run: gradle -p packages/kotlin -PagpVersion=${{ matrix.agp }} :anon-rpc:testDebugUnitTest
+      - run: gradle -p packages/kotlin -PagpVersion=${{ matrix.agp }} :anon-rpc:testDebugUnitTest :anon-rpc-okhttp:testDebugUnitTest
 
   swift:
     if: inputs.swift
@@ -233,6 +233,12 @@ jobs:
       # against it.
       - run: flutter test
         working-directory: packages/flutter
+
+      - run: flutter pub get --enforce-lockfile
+        working-directory: packages/flutter_http
+
+      - run: flutter test
+        working-directory: packages/flutter_http
 
   # The Swift SDK and its xcframework, which the React Native package
   # bundles, built once for both example apps.

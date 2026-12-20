@@ -10,7 +10,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 
 /**
  * An anon-rpc worker's `fetch` for Kotlin applications, backed by the Rust
@@ -189,21 +188,14 @@ class AnonRpcWorker internal constructor(
         uploads.cancel()
     }
 
-    /**
-     * An OkHttp client that sends every call through this worker. Redirects
-     * are followed unless a request's [Redirect] tag says otherwise; OkHttp's
-     * redirect, retry, cookie, cache and connection settings do not apply.
-     */
-    fun okHttpClient(): OkHttpClient = workerClient(this)
-
     protected fun finalize() {
         Native.workerFree(handle)
     }
 
-    internal class Started(val operation: Long, val requestBody: Long)
+    private class Started(val operation: Long, val requestBody: Long)
 
     /** Start a fetch with a body of [kind]; the caller writes a streamed body. */
-    internal fun start(
+    private fun start(
         method: String,
         url: String,
         headers: List<Pair<String, String>>,
@@ -237,7 +229,7 @@ class AnonRpcWorker internal constructor(
 }
 
 /** Block until the request takes [length] bytes of [data] from [offset]. */
-internal fun writeRequestBody(requestBody: Long, data: ByteArray, offset: Int, length: Int) {
+private fun writeRequestBody(requestBody: Long, data: ByteArray, offset: Int, length: Int) {
     val error = arrayOfNulls<ByteArray>(1)
     checkStatus(Native.requestBodyWrite(requestBody, data, offset, length, error), error)
 }

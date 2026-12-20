@@ -11,8 +11,6 @@ pub fn render() -> String {
          @file:OptIn(AnonRpcWireApi::class)\n\n\
          package anonrpc\n\n\
          import anonrpc.generated.ErrorCode\n\
-         import okio.ByteString.Companion.decodeBase64\n\
-         import okio.ByteString.Companion.toByteString\n\
          import org.json.JSONArray\n\
          import org.json.JSONObject\n\
          import org.json.JSONTokener\n\n\
@@ -227,9 +225,9 @@ fn union_encoder(out: &mut String, union: &Union) {
                 "    is {class} -> JSONArray().also {{ array -> items.forEach {{ array.put(it.toJson()) }} }}"
             ),
             Form::Unit(tag) => format!("    {class} -> JSONObject().put(\"{tag}\", true)"),
-            Form::Bytes(tag) | Form::Buffer(tag) => format!(
-                "    is {class} -> JSONObject().put(\"{tag}\", value.toByteString().base64())"
-            ),
+            Form::Bytes(tag) | Form::Buffer(tag) => {
+                format!("    is {class} -> JSONObject().put(\"{tag}\", Base64.encode(value))")
+            }
             Form::Entries(tag) => format!(
                 "    is {class} -> JSONObject().put(\"{tag}\", Wire.entries(entries) {{ it.toJson() }})"
             ),
@@ -476,8 +474,7 @@ internal object Wire {
 
     fun bytes(json: Any?, what: String): ByteArray {
         val encoded = string(json, what)
-        return encoded.decodeBase64()?.toByteArray()?.takeIf { it.isNotEmpty() || encoded.isEmpty() }
-            ?: throw invalid(what)
+        return Base64.decode(encoded) ?: throw invalid(what)
     }
 
     fun nonFinite(json: Any?, what: String): Double = when (json) {

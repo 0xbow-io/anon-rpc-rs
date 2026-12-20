@@ -30,8 +30,6 @@
       "version": "0.4.0-beta.3",
       "dependencies": {
         "@0xbow/anon-rpc-rs-harness-core": "0.4.0-beta.3",
-        "@kpstreams/core": "^0.2.1",
-        "@noble/hashes": "^1.8.0 || ^2.0.0",
       },
       "devDependencies": {
         "@types/node": "^24",
@@ -57,10 +55,8 @@
     "harness-core": {
       "name": "@0xbow/anon-rpc-rs-harness-core",
       "version": "0.4.0-beta.3",
-      "dependencies": {
-        "@noble/hashes": "^1.8.0 || ^2.0.0",
-      },
       "devDependencies": {
+        "@noble/hashes": "^1.8.0 || ^2.0.0",
         "@types/node": "^24",
         "esbuild": "^0.28.0",
         "typescript": "^7.0.2",

@@ -3,11 +3,9 @@ import 'dart:ffi';
 import 'dart:io' show Platform;
 
 import 'package:ffi/ffi.dart';
-import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import 'bindings.g.dart';
-import 'client.dart';
 import 'error.dart';
 import 'error_code.g.dart';
 import 'native.dart';
@@ -292,10 +290,6 @@ class AnonRpcWorker {
     _closed = true;
     _handle.then(anon_rpc_worker_close, onError: (_) => 0);
   }
-
-  /// A `package:http` client that sends every request through this worker.
-  /// Closing it leaves the worker open.
-  late final http.Client client = WorkerClient(this);
 }
 
 /// How a replacing worker or a [WorkerPool] starts each worker: the options

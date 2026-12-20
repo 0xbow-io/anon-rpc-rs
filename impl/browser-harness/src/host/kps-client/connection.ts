@@ -8,17 +8,17 @@
 // engine (ConnCore/KpsStream); this file supplies the RTCDataChannel adapter,
 // the SDP/ICE dial, and transport-state forwarding.
 
-import { parseAddress, decodeCerthash } from '@kpstreams/core'
+import { parseAddress, decodeCerthash } from '../kps-core/index.js'
 import {
   generateUfrag, deriveICEPwd, rewriteOfferUfrag, synthesizeAnswer,
   ConnCore, CONTROL_LABEL, CONTROL_ID, DATAGRAM_LABEL, DATAGRAM_ID,
   type ChannelLike,
-} from '@kpstreams/core/webrtc'
+} from '../kps-core/webrtc.js'
 import type {
   KpsReason, DialOptions, ConnCloseInfo, Stream,
   OpenStreamOptions, AcceptStreamOptions,
   Connection as CoreConnection,
-} from '@kpstreams/core'
+} from '../kps-core/index.js'
 
 const DEFAULT_TIMEOUT = 15_000
 

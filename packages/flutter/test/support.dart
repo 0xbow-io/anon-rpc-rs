@@ -8,6 +8,10 @@ Uint8List fixture(String name) => File('../../crates/anon-rpc/src/tests/fixtures
 /// The wire catalog's conformance cases.
 Uint8List conformance() => File('../../crates/anon-rpc-wire/conformance/wire.json').readAsBytesSync();
 
+/// The whole of a response [body].
+Future<Uint8List> bytes(Stream<List<int>> body) async =>
+    (await body.fold(BytesBuilder(copy: false), (builder, chunk) => builder..add(chunk))).takeBytes();
+
 /// One accepted connection of a [LocalServer].
 class Connection {
   Connection(this.socket) {

@@ -22,6 +22,7 @@ const LICENSE: &str = "LICENSE";
 pub const LICENSES: &[&str] = &[
     "crates/anon-rpc/LICENSE",
     "packages/flutter/LICENSE",
+    "packages/flutter_http/LICENSE",
     "packages/kotlin/LICENSE",
     "packages/node/LICENSE",
     "packages/node/npm/darwin-arm64/LICENSE",

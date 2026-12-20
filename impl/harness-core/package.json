@@ -42,10 +42,9 @@
     "test": "node ../test/check-spec-version.mjs . && node test/run.mjs",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
-  "dependencies": {
-    "@noble/hashes": "^1.8.0 || ^2.0.0"
-  },
+  "dependencies": {},
   "devDependencies": {
+    "@noble/hashes": "^1.8.0 || ^2.0.0",
     "@types/node": "^24",
     "esbuild": "^0.28.0",
     "typescript": "^7.0.2"

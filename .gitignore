@@ -28,6 +28,7 @@ packages/kotlin/.kotlin/
 packages/kotlin/build/
 packages/kotlin/anon-rpc/.cxx/
 packages/kotlin/anon-rpc/build/
+packages/kotlin/anon-rpc-okhttp/build/
 packages/kotlin/local.properties
 
 # The site's pages, generated from the repository's Markdown on every build,
