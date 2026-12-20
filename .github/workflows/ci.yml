@@ -104,6 +104,25 @@ jobs:
 
       - run: forge test --root crates/anon-rpc-specifier/contract
 
+  # ct-wipe's residue example on x86_64 Linux: it reads the stack and the
+  # freed heap blocks after each library wipes its secrets, and fails on
+  # any copy left. Each wipe's size comes from the frames of the release
+  # build, and x86_64 lays out its frames, red zone and callee-saved
+  # registers apart from aarch64.
+  residue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: cargo run --release --locked -p ct-wipe --example residue
+
   # The cheaper platform consumers of the wire conformance cases, as
   # platforms.yml runs them: the Node add-on, the Kotlin JVM unit tests and
   # the Flutter tests.
