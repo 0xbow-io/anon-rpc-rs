@@ -91,6 +91,11 @@ fn heads() {
             .unwrap_or_else(|error| panic!("{shown:?}: {error:?}"))
             .unwrap_or_else(|| panic!("{shown:?} is partial"));
         let read: Vec<(&str, &[u8])> = head.headers().collect();
+        let indexed: Vec<(&str, &[u8])> = (0..head.header_count())
+            .map(|at| head.header(at).unwrap())
+            .collect();
+        assert_eq!(indexed, read, "{shown:?}");
+        assert_eq!(head.header(head.header_count()), None, "{shown:?}");
         assert_eq!(
             (head.minor_version, head.status, read.as_slice(), used),
             (minor_version, status, headers, taken),
