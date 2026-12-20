@@ -162,10 +162,34 @@ impl Header {
             _ => Ok(()),
         }
     }
+
+    fn room(&self, room: Room, window: u64) -> Result<(usize, bool)> {
+        match (room, self.content) {
+            (Room::Exact(len), _) => self.check(len, window).map(|()| (len, true)),
+            (Room::UpTo(len_max), Some(content)) => {
+                let len = usize::try_from(content)
+                    .ok()
+                    .filter(|&len| len <= len_max)
+                    .ok_or(Error::Longer { at_least: content })?;
+                self.check(len, window).map(|()| (len, true))
+            }
+            (Room::UpTo(len_max), None) => self.check(len_max, window).map(|()| (len_max, false)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Room {
+    Exact(usize),
+    UpTo(usize),
 }
 
 pub fn decode(frame: &[u8], len: usize, window: u64) -> Result<(Vec<u8>, &[u8])> {
     Decoder::new().decode(frame, len, window)
+}
+
+pub fn decode_up_to(frame: &[u8], len_max: usize, window: u64) -> Result<(Vec<u8>, &[u8])> {
+    Decoder::new().decode_up_to(frame, len_max, window)
 }
 
 pub struct Decoder {
@@ -201,25 +225,34 @@ impl Decoder {
         len: usize,
         window: u64,
     ) -> Result<(Vec<u8>, &'f [u8])> {
-        decode_frame(self, frame, len, window)
+        decode_frame(self, frame, Room::Exact(len), window)
+    }
+
+    pub fn decode_up_to<'f>(
+        &mut self,
+        frame: &'f [u8],
+        len_max: usize,
+        window: u64,
+    ) -> Result<(Vec<u8>, &'f [u8])> {
+        decode_frame(self, frame, Room::UpTo(len_max), window)
     }
 }
 
 fn decode_frame<'f>(
     scratch: &mut Decoder,
     frame: &'f [u8],
-    len: usize,
+    room: Room,
     window: u64,
 ) -> Result<(Vec<u8>, &'f [u8])> {
     let mut bytes = Bytes(frame);
     let header = Header::read(&mut bytes)?;
-    header.check(len, window)?;
+    let (len, exact) = header.room(room, window)?;
     let mut blocks = Blocks::new(frame, len, scratch, &header)?;
     blocks.run(&mut bytes)?;
     if header.checksum {
         bytes.take(4)?;
     }
-    Ok((blocks.finish()?, bytes.0))
+    Ok((blocks.finish(exact)?, bytes.0))
 }
 
 struct Blocks<'a, 's> {
@@ -308,13 +341,13 @@ impl<'a, 's> Blocks<'a, 's> {
         }
     }
 
-    fn finish(self) -> Result<Vec<u8>> {
-        if self.at < self.len {
+    fn finish(self, exact: bool) -> Result<Vec<u8>> {
+        if exact && self.at < self.len {
             return Err(Error::Shorter {
                 held: self.at as u64,
             });
         }
-        assert_eq!(self.at, self.len);
+        assert!(self.at <= self.len);
         #[expect(unsafe_code, reason = "the output's bytes, which the blocks wrote")]
         // SAFETY: `at` counts the bytes the blocks wrote, from the first: `raw`, the RLE
         // fill, and `block`, through `Wild`, each write the bytes up to the `at` they set.
