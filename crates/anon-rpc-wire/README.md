@@ -27,6 +27,52 @@ Until `provisional-json` replaced it, the crate read and wrote its documents wit
 - The workspace in `fuzz/` compares every document type, every tagged value inside one, and every body's Base64 with the `serde_json` codec as it stood before, kept in `fuzz/src/oracle`. It generates documents of each type and damages some. The three cases under "Agreement with the serde codec" are counted, not compared. `cargo run --release --example replay -- random=<count> [seed=<n>]` in `fuzz/` replays the corpus and random inputs, and `cargo +nightly fuzz run wire` runs libFuzzer.
 - `tests/conversions.rs` runs the vectors in `vectors/conversions.json`: malformed documents, request heads and methods, buffered requests, deadlines and counts, default directories, and nesting.
 - `tests/host.rs` runs the vectors in `vectors/host.json`: the rules in the "Host operations" section.
+- `bench/` counts the codec's instructions, allocations and peak heap against the serde codec. The "Performance" section holds the method and the counts.
+
+## Performance
+
+`bench/` runs each workload through this codec and through the serde codec it replaced, kept in `fuzz/src/oracle`, and checks that both give the same answer. Given a workload, a side and a count, it runs only that, so `/usr/bin/time -l` can count retired instructions. With no arguments it prints allocations, peak heap and wall time. It builds with the repository's release profile, opt-level `z` with LTO and one codegen unit, and with the `o3` profile, which differs only in opt-level 3.
+
+The workloads are the work the bindings do for one call:
+
+- `head`: read a request head with four headers and build the request.
+- `head-fields`: the same, with a `fields` map of three entries.
+- `response`: write a response head with eight headers.
+- `buffered-in`: read a buffered request with a body of 1,024 bytes and build the request.
+- `buffered-out`: write a buffered response with a body of 4,096 bytes.
+- `log`: write a log entry of four arguments.
+- `value`: read a plain value, convert it, and write it back.
+
+Instructions per call, Apple M5 Max, 2026-12-20, each the median of three counts over 20,000 calls, which agreed within 2%:
+
+| Workload | This codec, z | serde, z | This codec, opt-level 3 | serde, opt-level 3 |
+| --- | ---: | ---: | ---: | ---: |
+| `head` | 17,822 | 18,607 | 12,223 | 13,584 |
+| `head-fields` | 38,113 | 35,320 | 26,727 | 26,702 |
+| `response` | 17,620 | 26,615 | 11,743 | 14,540 |
+| `buffered-in` | 95,162 | 53,166 | 28,562 | 28,150 |
+| `buffered-out` | 167,359 | 215,306 | 33,473 | 81,017 |
+| `log` | 17,639 | 22,085 | 10,868 | 14,046 |
+| `value` | 80,481 | 87,948 | 57,155 | 65,763 |
+
+Allocations and peak heap bytes per call, the same at both profiles:
+
+| Workload | This codec | serde |
+| --- | ---: | ---: |
+| `head` | 16 / 557 | 17 / 557 |
+| `head-fields` | 35 / 1,465 | 35 / 2,673 |
+| `response` | 19 / 1,093 | 21 / 1,439 |
+| `buffered-in` | 18 / 2,744 | 19 / 2,746 |
+| `buffered-out` | 20 / 11,999 | 24 / 23,709 |
+| `log` | 15 / 867 | 19 / 2,169 |
+| `value` | 85 / 3,849 | 107 / 8,893 |
+
+The codec loses two workloads:
+
+- `head-fields` takes 8% more instructions at `z`. At opt-level 3 it takes 0.1% more, inside the spread of the counts. `provisional-json` reads a small `Value` with more instructions than `serde_json` does.
+- `buffered-in` takes 79% more at `z` and 1.5% more at opt-level 3. The constant-time decode of `ct-base64` takes more than twice the instructions of `base64` 0.23, and more still at `z`.
+
+`head` and `buffered-in` keep the peak heap of the serde codec, which the strings that both keep set. In wall time, with a load average from 8 to 11, `head-fields` and `buffered-in` lose at both profiles. `head` at `z` falls inside the spread of the serde codec's runs.
 
 ## Errors
 
