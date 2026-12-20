@@ -58,6 +58,19 @@ impl AnonRpcWorker {
         let net: Arc<dyn Net> = Arc::new(runtime);
         AnonRpcWorker::with_replacing(Replacing::new(Arc::new(Fresh(start)), options, net))
     }
+
+    #[cfg(feature = "test-route")]
+    #[doc(hidden)]
+    pub fn replacing_for_tests<F>(
+        start: F,
+        options: ReplacingOptions,
+        net: Arc<dyn Net>,
+    ) -> AnonRpcWorker
+    where
+        F: Fn() -> AnonRpcWorker + Send + Sync + 'static,
+    {
+        AnonRpcWorker::with_replacing(Replacing::new(Arc::new(Fresh(start)), options, net))
+    }
 }
 
 #[derive(Clone)]

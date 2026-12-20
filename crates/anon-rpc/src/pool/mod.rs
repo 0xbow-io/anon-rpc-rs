@@ -152,7 +152,28 @@ impl WorkerPool {
             )
         })?;
         let net: Arc<dyn Net> = Arc::new(runtime);
-        let channels = actor::spawn(Arc::new(start), options, &net)?;
+        WorkerPool::on(start, options, &net)
+    }
+
+    #[cfg(feature = "test-route")]
+    #[doc(hidden)]
+    pub fn for_tests<F>(
+        start: F,
+        options: WorkerPoolOptions,
+        net: &Arc<dyn Net>,
+    ) -> Result<WorkerPool, Error>
+    where
+        F: Fn() -> AnonRpcWorker + Send + Sync + 'static,
+    {
+        options.check()?;
+        WorkerPool::on(start, options, net)
+    }
+
+    fn on<F>(start: F, options: WorkerPoolOptions, net: &Arc<dyn Net>) -> Result<WorkerPool, Error>
+    where
+        F: Fn() -> AnonRpcWorker + Send + Sync + 'static,
+    {
+        let channels = actor::spawn(Arc::new(start), options, net)?;
         Ok(WorkerPool {
             handle: Arc::new(PoolHandle {
                 channels,
