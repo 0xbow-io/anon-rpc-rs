@@ -3340,6 +3340,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "http1"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+]
+
+[[package]]
 name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
