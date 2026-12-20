@@ -56,12 +56,12 @@ pub(crate) fn encrypt4(keys: &[Block; MAX_ROUND_KEYS], rounds: usize, blocks: &m
 )]
 fn encrypt4_aes(keys: &[Block; MAX_ROUND_KEYS], rounds: usize, blocks: &mut [Block; 4]) {
     assert!(
-        rounds == 10 || rounds == 12 || rounds == 14,
-        "AES has 10, 12 or 14 rounds"
+        rounds == 10 || rounds == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
     );
     let mut rk = [vdupq_n_u8(0); MAX_ROUND_KEYS];
     let mut i = 0;
-    // Bound: `rounds` is 10, 12 or 14, asserted above.
+    // Bound: `rounds` is 10 or 14, asserted above.
     while i <= rounds {
         rk[i] = load(&keys[i]);
         i += 1;
@@ -253,8 +253,8 @@ fn gctr_aes<const NR: usize>(
     buffer: &mut [u8],
 ) -> Block {
     assert!(
-        NR == 10 || NR == 12 || NR == 14,
-        "AES has 10, 12 or 14 rounds"
+        NR == 10 || NR == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
     );
     let mut rk = [vdupq_n_u8(0); MAX_ROUND_KEYS];
     let mut i = 0;
@@ -438,8 +438,8 @@ fn gcm_aes<const NR: usize>(
     open: bool,
 ) -> Block {
     assert!(
-        NR == 10 || NR == 12 || NR == 14,
-        "AES has 10, 12 or 14 rounds"
+        NR == 10 || NR == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
     );
     let mut rk = [vdupq_n_u8(0); MAX_ROUND_KEYS];
     let mut i = 0;
@@ -538,13 +538,13 @@ pub(crate) fn encrypt_one(keys: &[Block; MAX_ROUND_KEYS], rounds: usize, block: 
 #[target_feature(enable = "aes")]
 #[expect(
     clippy::indexing_slicing,
-    reason = "`NR` is 10, 12 or 14, asserted, and the key array has 15 slots; Kani's \
+    reason = "`NR` is 10 or 14, asserted, and the key array has 15 slots; Kani's \
               `armv8_encrypt_one_stays_in_bounds` checks each"
 )]
 fn encrypt_one_aes<const NR: usize>(keys: &[Block; MAX_ROUND_KEYS], block: &Block) -> Block {
     assert!(
-        NR == 10 || NR == 12 || NR == 14,
-        "AES has 10, 12 or 14 rounds"
+        NR == 10 || NR == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
     );
     let mut rk = [vdupq_n_u8(0); MAX_ROUND_KEYS];
     let mut i = 0;
@@ -603,7 +603,7 @@ fn ctr_xor_rounds<const NR: usize>(
 #[target_feature(enable = "aes")]
 #[expect(
     clippy::indexing_slicing,
-    reason = "`NR` is 10, 12 or 14 and `N` 2 to 4, asserted, so every index is below the \
+    reason = "`NR` is 10 or 14 and `N` 2 to 4, asserted, so every index is below the \
               arrays' lengths; Kani's `armv8_ctr_xor_stays_in_bounds` checks each"
 )]
 fn ctr_xor_aes<const NR: usize, const N: usize>(
@@ -612,8 +612,8 @@ fn ctr_xor_aes<const NR: usize, const N: usize>(
     data: &mut [u8],
 ) {
     assert!(
-        NR == 10 || NR == 12 || NR == 14,
-        "AES has 10, 12 or 14 rounds"
+        NR == 10 || NR == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
     );
     assert!(
         (2..=4).contains(&N) && data.len() == 16 * N,

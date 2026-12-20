@@ -246,25 +246,16 @@ theorem encrypt4_loop1_spec (rk : Array (BitVec 128) 15#usize) (W : _root_.Array
 /-- `encrypt4_aes` runs `CIPHER()` on each of four blocks. -/
 theorem encrypt4_aes_spec (keys : Array (Array Std.U8 16#usize) 15#usize)
     (W : _root_.Array Aes.Word) (rounds : Std.Usize)
-    (hnr : rounds.val = 10 ∨ rounds.val = 12 ∨ rounds.val = 14) (hk : KeysOk keys W rounds.val)
+    (hnr : rounds.val = 10 ∨ rounds.val = 14) (hk : KeysOk keys W rounds.val)
     (blocks : Array (Array Std.U8 16#usize) 4#usize) :
     aes.armv8.encrypt4_aes keys rounds blocks ⦃ r =>
       ∀ k < 4, blocksOf r k = Aes.cipher (blocksOf blocks k) rounds.val W ⦄ := by
   unfold aes.armv8.encrypt4_aes
-  have hpre : (if rounds = 10#usize then (ok () : Result Unit)
-      else massert ((rounds = 12#usize) || (rounds = 14#usize))) = ok () := by
-    split
-    · rfl
-    · rename_i h10
-      have : rounds.val = 12 ∨ rounds.val = 14 := by
-        rcases hnr with h | h | h
-        · exact absurd (UScalar.eq_of_val_eq (by simpa using h)) h10
-        · exact Or.inl h
-        · exact Or.inr h
-      simp only [massert]
-      rcases this with h | h
-      · simp [UScalar.eq_of_val_eq (by simpa using h : rounds.val = (12#usize).val)]
-      · simp [UScalar.eq_of_val_eq (by simpa using h : rounds.val = (14#usize).val)]
+  have hpre : massert ((rounds = 10#usize) || (rounds = 14#usize)) = ok () := by
+    simp only [massert]
+    rcases hnr with h | h
+    · simp [UScalar.eq_of_val_eq (by simpa using h : rounds.val = (10#usize).val)]
+    · simp [UScalar.eq_of_val_eq (by simpa using h : rounds.val = (14#usize).val)]
   rw [hpre]
   simp only [bind_ok]
   step as ⟨z, _⟩
@@ -327,7 +318,7 @@ theorem encrypt4_aes_spec (keys : Array (Array Std.U8 16#usize) 15#usize)
 blocks, on a CPU that has them. -/
 theorem encrypt4_spec (keys : Array (Array Std.U8 16#usize) 15#usize) (W : _root_.Array Aes.Word)
     (rounds : Std.Usize) (hcpu : cpuHasAes = true)
-    (hnr : rounds.val = 10 ∨ rounds.val = 12 ∨ rounds.val = 14) (hk : KeysOk keys W rounds.val)
+    (hnr : rounds.val = 10 ∨ rounds.val = 14) (hk : KeysOk keys W rounds.val)
     (blocks : Array (Array Std.U8 16#usize) 4#usize) :
     aes.armv8.encrypt4 keys rounds blocks ⦃ r =>
       ∀ k < 4, blocksOf r k = Aes.cipher (blocksOf blocks k) rounds.val W ⦄ := by

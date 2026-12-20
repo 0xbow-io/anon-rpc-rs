@@ -176,9 +176,7 @@ def aes.armv8.encrypt4_aes
   (blocks : Array (Array Std.U8 16#usize) 4#usize) :
   Result (Array (Array Std.U8 16#usize) 4#usize)
   := do
-  if rounds = 10#usize
-  then ok ()
-  else massert ((rounds = 12#usize) || (rounds = 14#usize))
+  massert ((rounds = 10#usize) || (rounds = 14#usize))
   let uxt ← core.core_arch.arm_shared.neon.generated.vdupq_n_u8 0#u8
   let rk := Array.repeat 15#usize uxt
   let rk1 ← aes.armv8.encrypt4_aes_loop0 keys rounds rk 0#usize
@@ -816,9 +814,7 @@ def aes.armv8.gctr_aes
   (j0 : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
   Result ((Array Std.U8 16#usize) × (Slice Std.U8))
   := do
-  if NR = 10#usize
-  then ok ()
-  else massert ((NR = 12#usize) || (NR = 14#usize))
+  massert ((NR = 10#usize) || (NR = 14#usize))
   let uxt ← core.core_arch.arm_shared.neon.generated.vdupq_n_u8 0#u8
   let rk := Array.repeat 15#usize uxt
   let rk1 ← aes.armv8.gctr_aes_loop0 NR keys rk 0#usize
@@ -1759,9 +1755,7 @@ def aes.armv8.gcm_aes
   (lengths : Array Std.U8 16#usize) («open» : Bool) :
   Result ((Array Std.U8 16#usize) × (Slice Std.U8))
   := do
-  if NR = 10#usize
-  then ok ()
-  else massert ((NR = 12#usize) || (NR = 14#usize))
+  massert ((NR = 10#usize) || (NR = 14#usize))
   let uxt ← core.core_arch.arm_shared.neon.generated.vdupq_n_u8 0#u8
   let rk := Array.repeat 15#usize uxt
   let rk1 ← aes.armv8.gcm_aes_loop0 NR keys rk 0#usize
