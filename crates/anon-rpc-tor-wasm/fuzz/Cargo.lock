@@ -35,8 +35,10 @@ name = "anon-rpc-tor-wasm"
 version = "0.4.0-beta.3"
 dependencies = [
  "anon-rpc-tor",
+ "http1",
  "provisional-json",
  "provisional-wasm-abi",
+ "tls-client",
  "tls-client-floor",
  "zstd-decoder",
 ]
@@ -220,6 +222,13 @@ name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+
+[[package]]
+name = "http1"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+]
 
 [[package]]
 name = "httparse"

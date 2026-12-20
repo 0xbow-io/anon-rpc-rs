@@ -147,9 +147,11 @@ def Connection.openRecord (c : Connection) (r : Record) :
 /-- The client accepts one record. -/
 inductive Receives {K : Type} (cfg : ClientConfig K) (c : Connection) (r : Record) :
     Connection → Prop where
-  /-- Section 5: a `change_cipher_spec` before the server's Finished is dropped. -/
+  /-- Section 5: a `change_cipher_spec` before the server's Finished is dropped, when no handshake
+  message is partly received (section 5.1). -/
   | changeCipherSpec (ht : r.type = ContentType.changeCipherSpec.code)
-      (h : acceptChangeCipherSpec c.session.handshaking r = .ok true) : Receives cfg c r c
+      (h : acceptChangeCipherSpec c.session.handshaking r = .ok true)
+      (hp : c.pending = ByteArray.empty) : Receives cfg c r c
   /-- Section 5.1: a record carries the next octets of the handshake stream. The client takes the
   messages that they complete. -/
   | handshake {x : ByteArray} {c' : Connection}
@@ -181,6 +183,10 @@ inductive Refuses {K : Type} (cfg : ClientConfig K) (c : Connection) (r : Record
   /-- Section 5: any other `change_cipher_spec`. -/
   | changeCipherSpec {a : AlertDescription} (ht : r.type = ContentType.changeCipherSpec.code)
       (h : acceptChangeCipherSpec c.session.handshaking r = .error a) : Refuses cfg c r c.session a
+  /-- Section 5.1: "Handshake messages MUST NOT be interleaved with other record types", so a
+  `change_cipher_spec` between the fragments of a handshake message is `unexpected_message`. -/
+  | interleavedChange (ht : r.type = ContentType.changeCipherSpec.code)
+      (hp : c.pending ≠ ByteArray.empty) : Refuses cfg c r c.session .unexpectedMessage
   /-- Sections 5.1, 5.2 and 5.4: a record that doesn't open. -/
   | record {a : AlertDescription} (ht : r.type ≠ ContentType.changeCipherSpec.code)
       (ho : c.openRecord r = .error a) : Refuses cfg c r c.session a

@@ -187,8 +187,8 @@ export class AnonRpcWorker {
     const { address } = this.#init;
     checkAddress(address);
     // Shared with the page's other workers booting through the same
-    // provider and specifier (boot-cache.ts), so only the first one's boot
-    // reaches the network.
+    // provider and specifier at the same time (boot-cache.ts), so only one
+    // of their boots reaches the network. A worker booting later reads again.
     const chainId = this.#init.specifierChainId;
     if (chainId !== undefined) {
       // Validated before the lookup, so a cached answer never stands in for

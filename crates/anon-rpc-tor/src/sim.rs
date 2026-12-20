@@ -68,8 +68,44 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client starts from empty guard state when the stored state does not decode.",
     },
     Canary {
+        name: "client-dir-uses-fallback",
+        sentence: "A client that knows directory guards still fetches from fallbacks.",
+    },
+    Canary {
+        name: "client-never-refreshes",
+        sentence: "A client keeps its consensus past the time to fetch the next one.",
+    },
+    Canary {
         name: "client-fetch-never-expires",
         sentence: "A directory request that never answers is waited on forever.",
+    },
+    Canary {
+        name: "client-skip-md-digest",
+        sentence: "A microdescriptor is taken for a relay whatever its digest.",
+    },
+    Canary {
+        name: "client-stale-directory-cache",
+        sentence: "The cached directory index outlives the microdescriptors added after it.",
+    },
+    Canary {
+        name: "client-onion-skip-desc-signature",
+        sentence: "An onion service descriptor is accepted whatever its signature says.",
+    },
+    Canary {
+        name: "client-onion-ack-ignored",
+        sentence: "An INTRODUCE_ACK that refuses the introduction is read as a success.",
+    },
+    Canary {
+        name: "client-onion-rend-never-expires",
+        sentence: "A rendezvous that never completes is waited on forever.",
+    },
+    Canary {
+        name: "client-onion-not-found-kind",
+        sentence: "An onion service no directory holds reports a directory error instead of not found.",
+    },
+    Canary {
+        name: "client-onion-hsdir-ignores-srv",
+        sentence: "The client places onion service descriptors with the wrong shared random value.",
     },
 ];
 

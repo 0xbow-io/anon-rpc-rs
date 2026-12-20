@@ -1,12 +1,15 @@
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::OnceCell;
 use core::net::{IpAddr, SocketAddr};
 
 use crate::dir::{self, Consensus, MD_DIGEST_LEN, Microdesc, ProtoKind, RouterStatus, Weight};
 use crate::handshake::{Ntor3Key, NtorKey};
+use crate::onion::hsdir::SharedRandom as HsDirSrv;
 use crate::path::relay::{Bandwidth, FamilyId, Flags, PortPolicy, PortRange, Relay, RelayIds};
-use crate::path::select::{Directory, DirectoryError};
+use crate::path::select::{Directory, DirectoryError, DirectoryIndex};
 use crate::relay::LinkSpecifier;
 
 pub(crate) const MICRODESCS_MAX: usize = dir::RELAYS_MAX;
@@ -57,17 +60,18 @@ pub(crate) struct NetMd {
     ipv6_ranges: Vec<PortRange>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NetDir {
-    pub(crate) relays: Vec<NetRelay>,
-    pub(crate) mds: Vec<NetMd>,
+    relays: Vec<NetRelay>,
+    mds: Vec<NetMd>,
     weights: Vec<(String, i32)>,
     params: Vec<(String, i32)>,
-    pub(crate) valid_after_s: u64,
+    valid_after_s: u64,
     pub(crate) fresh_until_s: u64,
     pub(crate) valid_until_s: u64,
-    pub(crate) shared_random_current: Option<[u8; 32]>,
-    pub(crate) shared_random_previous: Option<[u8; 32]>,
+    pub(crate) shared_random_current: Option<HsDirSrv>,
+    pub(crate) shared_random_previous: Option<HsDirSrv>,
+    pub(crate) required_relay_mask: u64,
+    index: OnceCell<Result<Box<DirectoryIndex>, DirectoryError>>,
 }
 
 fn flags_of(router: &RouterStatus<'_>) -> Flags {
@@ -141,8 +145,11 @@ pub(crate) fn md_of(md: &Microdesc<'_>) -> NetMd {
     }
 }
 
-fn shared_random(value: Option<&dir::SharedRandom>) -> Option<[u8; 32]> {
-    value.map(|shared| shared.value)
+fn shared_random(value: Option<&dir::SharedRandom>) -> Option<HsDirSrv> {
+    value.map(|shared| HsDirSrv {
+        value: shared.value,
+        timestamp_s: shared.timestamp_s.and_then(|at_s| u64::try_from(at_s).ok()),
+    })
 }
 
 fn seconds(value: i64) -> u64 {
@@ -168,7 +175,19 @@ impl NetDir {
             valid_until_s: seconds(consensus.valid_until_s),
             shared_random_current: shared_random(consensus.shared_random_current.as_ref()),
             shared_random_previous: shared_random(consensus.shared_random_previous.as_ref()),
+            required_relay_mask: consensus
+                .required_relay_protocols()
+                .known_mask(ProtoKind::Relay),
+            index: OnceCell::new(),
         }
+    }
+
+    pub(crate) fn relays(&self) -> &[NetRelay] {
+        &self.relays
+    }
+
+    pub(crate) fn valid_after_s(&self) -> u64 {
+        self.valid_after_s
     }
 
     pub(crate) fn missing_digests(&self) -> Vec<[u8; MD_DIGEST_LEN]> {
@@ -192,6 +211,9 @@ impl NetDir {
             self.mds.push(md.clone());
             relay.md = Some(index);
             added += 1;
+        }
+        if added > 0 && !sim_canary!("client-stale-directory-cache") {
+            self.index = OnceCell::new();
         }
         added
     }
@@ -230,6 +252,13 @@ impl NetDir {
         })
     }
 
+    pub(crate) fn by_ed(&self, ed25519_id: &[u8; 32]) -> Option<usize> {
+        (0..self.relays.len()).find(|&index| {
+            self.md(index)
+                .is_some_and(|md| md.ed25519_id == *ed25519_id)
+        })
+    }
+
     pub(crate) fn hop(&self, index: usize, ntor3_message: Option<&[u8]>) -> Option<HopSpec> {
         let relay = self.relays.get(index)?;
         let md = self.md(index)?;
@@ -252,6 +281,7 @@ impl NetDir {
             kind: key,
             message: ntor3_message.map(<[u8]>::to_vec).unwrap_or_default(),
             flow_control: supports(relay.flowctrl_mask, FLOWCTRL_CC),
+            verbatim: Vec::new(),
         })
     }
 
@@ -280,14 +310,22 @@ impl NetDir {
             .iter()
             .map(|relay| self.view(relay, &arena, &starts))
             .collect();
+        let index = self
+            .index
+            .get_or_init(|| self.build_index(&relays))
+            .as_ref()
+            .map_err(|error| *error)?;
+        Ok(f(&Directory::indexed(&relays, index)))
+    }
+
+    fn build_index(&self, relays: &[Relay<'_>]) -> Result<Box<DirectoryIndex>, DirectoryError> {
         let weights: Vec<(&str, i32)> = self
             .weights
             .iter()
             .map(|(name, value)| (name.as_str(), *value))
             .collect();
         let params = self.param_pairs();
-        let directory = Directory::new(&relays, &weights, &params, self.valid_after_s)?;
-        Ok(f(&directory))
+        DirectoryIndex::new(relays, &weights, &params, self.valid_after_s).map(Box::new)
     }
 
     fn view<'a>(
@@ -344,10 +382,14 @@ pub(crate) struct HopSpec {
     pub(crate) kind: HopKind,
     pub(crate) message: Vec<u8>,
     pub(crate) flow_control: bool,
+    pub(crate) verbatim: Vec<LinkSpecifier>,
 }
 
 impl HopSpec {
     pub(crate) fn specifiers(&self) -> Vec<LinkSpecifier> {
+        if !self.verbatim.is_empty() {
+            return self.verbatim.clone();
+        }
         let mut out = Vec::new();
         match self.address {
             SocketAddr::V4(v4) => out.push(LinkSpecifier::Ipv4(v4.ip().octets(), v4.port())),

@@ -12,7 +12,7 @@ mod time;
 pub use authcert::{AuthCert, VerifiedAuthCert, authcerts};
 pub use authority::{AUTHORITIES, Authority, FALLBACK_DIRS, FallbackDir};
 pub use consensus::{
-    Authority as ConsensusAuthority, Consensus, DigestAlgorithm, DirSource, RouterStatus,
+    Authority as ConsensusAuthority, Consensus, DigestAlgorithm, DirSource, Lifetime, RouterStatus,
     SharedRandom, Signature, Weight, flags,
 };
 pub use lex::{Document, Documents, Item, Lexer};

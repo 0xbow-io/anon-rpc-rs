@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 
@@ -33,13 +34,26 @@ pub enum DirectoryError {
     Params(ParamsError),
 }
 
-pub struct Directory<'a> {
-    relays: &'a [Relay<'a>],
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImpossibleIds;
+
+pub(crate) struct DirectoryIndex {
     weights: Weights,
     params: NetParams,
     valid_after_s: u64,
+    relays_len: usize,
     by_rsa: BTreeMap<[u8; 20], usize>,
     by_ed25519: BTreeMap<[u8; 32], usize>,
+}
+
+enum Index<'a> {
+    Owned(Box<DirectoryIndex>),
+    Shared(&'a DirectoryIndex),
+}
+
+pub struct Directory<'a> {
+    relays: &'a [Relay<'a>],
+    index: Index<'a>,
 }
 
 fn policy_valid(policy: &PortPolicy<'_>) -> bool {
@@ -56,9 +70,9 @@ fn policy_valid(policy: &PortPolicy<'_>) -> bool {
     true
 }
 
-impl<'a> Directory<'a> {
-    pub fn new(
-        relays: &'a [Relay<'a>],
+impl DirectoryIndex {
+    pub(crate) fn new(
+        relays: &[Relay<'_>],
         bandwidth_weights: &[(&str, i32)],
         params: &[(&str, i32)],
         valid_after_s: u64,
@@ -89,13 +103,43 @@ impl<'a> Directory<'a> {
             }
         }
         Ok(Self {
-            relays,
             weights,
             params,
             valid_after_s,
+            relays_len: relays.len(),
             by_rsa,
             by_ed25519,
         })
+    }
+}
+
+impl<'a> Directory<'a> {
+    pub fn new(
+        relays: &'a [Relay<'a>],
+        bandwidth_weights: &[(&str, i32)],
+        params: &[(&str, i32)],
+        valid_after_s: u64,
+    ) -> Result<Self, DirectoryError> {
+        let index = DirectoryIndex::new(relays, bandwidth_weights, params, valid_after_s)?;
+        Ok(Self {
+            relays,
+            index: Index::Owned(Box::new(index)),
+        })
+    }
+
+    pub(crate) fn indexed(relays: &'a [Relay<'a>], index: &'a DirectoryIndex) -> Self {
+        assert_eq!(relays.len(), index.relays_len);
+        Self {
+            relays,
+            index: Index::Shared(index),
+        }
+    }
+
+    fn index(&self) -> &DirectoryIndex {
+        match &self.index {
+            Index::Owned(index) => index,
+            Index::Shared(index) => index,
+        }
     }
 
     pub fn relays(&self) -> &'a [Relay<'a>] {
@@ -107,15 +151,15 @@ impl<'a> Directory<'a> {
     }
 
     pub fn params(&self) -> &NetParams {
-        &self.params
+        &self.index().params
     }
 
     pub fn weights(&self) -> &Weights {
-        &self.weights
+        &self.index().weights
     }
 
     pub fn valid_after_s(&self) -> u64 {
-        self.valid_after_s
+        self.index().valid_after_s
     }
 
     pub fn usable(&self) -> impl Iterator<Item = (usize, &'a Relay<'a>)> + '_ {
@@ -126,14 +170,41 @@ impl<'a> Directory<'a> {
     }
 
     pub fn by_ids(&self, ids: &RelayIds) -> Option<usize> {
-        let index = *self.by_ed25519.get(&ids.ed25519)?;
+        let index = *self.index().by_ed25519.get(&ids.ed25519)?;
         let relay = self.relays.get(index)?;
         relay.usable()?;
         (relay.rsa_id == ids.rsa).then_some(index)
     }
 
+    pub fn lookup(&self, ids: &RelayIds) -> Result<Option<usize>, ImpossibleIds> {
+        let usable = |index: &usize| {
+            self.relays
+                .get(*index)
+                .is_some_and(|relay| relay.usable().is_some())
+        };
+        let by_ed = self
+            .index()
+            .by_ed25519
+            .get(&ids.ed25519)
+            .copied()
+            .filter(usable);
+        let by_rsa = self.index().by_rsa.get(&ids.rsa).copied().filter(usable);
+        let index = match (by_ed, by_rsa) {
+            (None, None) => return Ok(None),
+            (Some(ed), Some(rsa)) if ed != rsa => return Err(ImpossibleIds),
+            (Some(index), _) | (None, Some(index)) => index,
+        };
+        let relay = self.relays.get(index).ok_or(ImpossibleIds)?;
+        let md = relay.usable().ok_or(ImpossibleIds)?;
+        if relay.rsa_id == ids.rsa && md.ed25519_id == ids.ed25519 {
+            Ok(Some(index))
+        } else {
+            Err(ImpossibleIds)
+        }
+    }
+
     pub(crate) fn ids_listed(&self, ids: &RelayIds) -> Option<bool> {
-        let Some(&index) = self.by_rsa.get(&ids.rsa) else {
+        let Some(&index) = self.index().by_rsa.get(&ids.rsa) else {
             return Some(false);
         };
         let relay = self.relays.get(index)?;
@@ -146,11 +217,11 @@ impl<'a> Directory<'a> {
     pub fn weight(&self, index: usize, role: WeightRole) -> u64 {
         self.relays
             .get(index)
-            .map_or(0, |relay| self.weights.weight(relay, role))
+            .map_or(0, |relay| self.index().weights.weight(relay, role))
     }
 
     pub fn weight_by_rsa_id(&self, rsa: &[u8; 20], role: WeightRole) -> Option<u64> {
-        let index = *self.by_rsa.get(rsa)?;
+        let index = *self.index().by_rsa.get(rsa)?;
         Some(self.weight(index, role))
     }
 }

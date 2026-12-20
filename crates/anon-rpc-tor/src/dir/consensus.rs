@@ -151,6 +151,28 @@ pub struct Consensus<'a> {
     signed: &'a str,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lifetime {
+    pub valid_after_s: i64,
+    pub fresh_until_s: i64,
+    pub valid_until_s: i64,
+}
+
+impl Lifetime {
+    pub fn parse(text: &str) -> Result<Self, ParseError> {
+        if text.len() > CONSENSUS_LEN_MAX {
+            return Err(ParseError::TooLarge);
+        }
+        let mut lexer = Lexer::new(text);
+        let header = parse_header(&mut lexer)?;
+        Ok(Self {
+            valid_after_s: required(header.valid_after_s, "valid-after")?,
+            fresh_until_s: required(header.fresh_until_s, "fresh-until")?,
+            valid_until_s: required(header.valid_until_s, "valid-until")?,
+        })
+    }
+}
+
 const PROTOCOL_ITEMS: [&str; 4] = [
     "recommended-client-protocols",
     "required-client-protocols",
@@ -327,8 +349,7 @@ fn is_section_stop(keyword: &str) -> bool {
     matches!(keyword, INTRO | SIGNATURE | DIR_SOURCE | ROUTER | FOOTER)
 }
 
-fn parse_document<'a>(lexer: &mut Lexer<'a>) -> Result<Consensus<'a>, ParseError> {
-    let start = lexer.position();
+fn parse_header<'a>(lexer: &mut Lexer<'a>) -> Result<Header<'a>, ParseError> {
     let intro = lexer.next_item()?.ok_or(ParseError::EmptyDocument)?;
     if intro.keyword != INTRO {
         return Err(ParseError::WrongDocumentType);
@@ -342,6 +363,12 @@ fn parse_document<'a>(lexer: &mut Lexer<'a>) -> Result<Consensus<'a>, ParseError
         }
         header.item(&next_item(lexer)?)?;
     }
+    Ok(header)
+}
+
+fn parse_document<'a>(lexer: &mut Lexer<'a>) -> Result<Consensus<'a>, ParseError> {
+    let start = lexer.position();
+    let header = parse_header(lexer)?;
     let (authorities, superseded_authorities) = authority_section(lexer)?;
     let relays = routers(lexer)?;
     let bandwidth_weights = footer(lexer)?;

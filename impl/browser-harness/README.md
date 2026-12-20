@@ -150,12 +150,13 @@ only the specifier reads, and the worker's fetches can reach any chain.
 `specifierChainId` is an extension of this harness that SPEC.md §5 does not
 define. When it's unset, the harness skips the `eth_chainId` request.
 
-Workers of one specifier in one page share this boot work for the life of the
-page. The chain check and the specifier reads run once per `rpcProvider`
-object, and the harness keeps the verified bundle by its hash. It discards a
-failed read or download, and work in flight stops only after every worker
-waiting on it has closed. A worker started later sees a changed specifier only through
-a different provider object or after a page reload.
+Workers of one specifier that boot at the same time through one
+`rpcProvider` object share the chain check and the specifier reads. A worker
+that boots after those reads settled, such as the one a `ReplacingWorker`
+starts in place of a retired worker, reads the specifier again, so it runs
+whatever the specifier pins by then. The harness keeps the verified bundle by
+its hash for the life of the page. It discards a failed read or download, and
+work in flight stops only after every worker waiting on it has closed.
 
 #### The expected bundle hash
 

@@ -233,6 +233,10 @@ theorem handshaking_spec {inst : provider.Provider P H K E D}
     obtain ⟨-, h⟩ := h
     cases st <;> simp only [StateRep] at h <;> rfl
 
+theorem vec_empty (v : alloc.vec.Vec Std.U8) :
+    alloc.vec.Vec.is_empty v ⦃ b => b = true ↔ v.val = [] ⦄ := by
+  simp [alloc.vec.Vec.is_empty]
+
 theorem change_cipher_spec_spec {inst : provider.Provider P H K E D}
     {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     (cfg : Tls.Spec.ClientConfig Pk)
@@ -250,19 +254,33 @@ theorem change_cipher_spec_spec {inst : provider.Provider P H K E D}
   have hrl : h.len.val = x.rx.val.length - 5 := by unfold recordLen at hl; omega
   have hout : ∃ o, bs x.io.out.val = bs x.io.out.val ++ o := ⟨ByteArray.empty, by simp⟩
   have hfrag : (recordOf x.rx.val).fragment = bs (x.rx.val.drop 5) := rfl
+  have refuseBy : ∀ y : connection.Connection P H K E D, y.io = x.io →
+      Tls.Spec.Refuses cfg c (recordOf x.rx.val) c.session .unexpectedMessage →
+      RecordOk inst Abs env cfg c (recordOf x.rx.val) (bs x.io.out.val)
+        (.Err (.Local .UnexpectedMessage .ChangeCipherSpec), y) := by
+    intro y hy hr
+    exact ⟨by rw [show y.io = x.io from hy]; exact hcap,
+      hkey.of_write (by rw [show y.io = x.io from hy]), Or.inl ⟨.unexpectedMessage, c.session, ws,
+      ByteArray.empty, rfl, hr, hws, by rw [hy]; exact holds_write h0, by rw [hy]; simp⟩⟩
   have refuse : ∀ y : connection.Connection P H K E D, y.io = x.io →
       ¬ (c.session.handshaking = true ∧
         Tls.Spec.bytesEq (recordOf x.rx.val).fragment (Tls.Spec.u8 1) = true) →
       RecordOk inst Abs env cfg c (recordOf x.rx.val) (bs x.io.out.val)
         (.Err (.Local .UnexpectedMessage .ChangeCipherSpec), y) := by
     intro y hy hn
-    refine ⟨by rw [show y.io = x.io from hy]; exact hcap,
-      hkey.of_write (by rw [show y.io = x.io from hy]), Or.inl ⟨.unexpectedMessage, c.session, ws,
-      ByteArray.empty, rfl, .changeCipherSpec ht ?_, hws, by rw [hy]; exact holds_write h0,
-      by rw [hy]; simp⟩⟩
+    refine refuseBy y hy (.changeCipherSpec ht ?_)
     unfold Tls.Spec.acceptChangeCipherSpec
     rw [if_neg (fun hc => hn ⟨hc.2.1, hc.2.2⟩)]; rfl
   unfold connection.Connection.change_cipher_spec
+  step with vec_empty x.hs as ⟨b, hb⟩
+  by_cases hbt : b = true
+  swap
+  · rw [ite_of_neg hbt, WP.spec_ok]
+    refine refuseBy _ rfl (.interleavedChange ht ?_)
+    rw [b1]
+    exact bs_ne_empty (List.length_pos_iff.mpr (fun hn => hbt (hb.mpr hn)))
+  rw [ite_of_pos hbt]
+  have hpe : c.pending = ByteArray.empty := by rw [b1, hb.mp hbt]; rfl
   apply WP.spec_bind (Pₘ := fun p => p = (x.phase, c.session.handshaking))
   · rw [hph, hh]; cases st <;> simp [isConnected]
   rintro _ rfl
@@ -321,7 +339,7 @@ theorem change_cipher_spec_spec {inst : provider.Provider P H K E D}
       simp [connection.MAX_CHANGE_CIPHER_SPEC]
     have hle : ¬ connection.MAX_CHANGE_CIPHER_SPEC.val < i1.val := hle
     simp only [alloc.vec.Vec.clear, bind_ok, WP.spec_ok]
-    refine ⟨hcap, c, ByteArray.empty, .changeCipherSpec ht hacc,
+    refine ⟨hcap, c, ByteArray.empty, .changeCipherSpec ht hacc hpe,
       ⟨⟨st, ws, hph, hws, h0⟩, b1, b2, b3, b4, by dsimp only; omega, b6⟩,
       Or.inl ⟨rfl, rfl, hpl⟩, by simp, hout⟩
 
@@ -401,10 +419,6 @@ theorem Opened.refuse {inst : provider.Provider P H K E D}
   obtain ⟨st, ws, -, hws, h0⟩ := h.next.live
   exact ⟨h.next.cap, holds_keyed h0, Or.inl ⟨a, c.session, ws, ByteArray.empty, ha, hr, hws, holds_write h0,
     by simp⟩⟩
-
-theorem vec_empty (v : alloc.vec.Vec Std.U8) :
-    alloc.vec.Vec.is_empty v ⦃ b => b = true ↔ v.val = [] ⦄ := by
-  simp [alloc.vec.Vec.is_empty]
 
 theorem alert_record_spec {inst : provider.Provider P H K E D}
     {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}

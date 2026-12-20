@@ -1,17 +1,20 @@
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::net::{IpAddr, SocketAddr};
 
 use super::fetch::{Doc, FetchError, Source};
 use super::netdir::{NetDir, NetMd, md_of};
 use super::progress::{self, ConnStatus, DirStatus, SKEW_NOTEWORTHY_MS};
 use super::span::Component;
-use super::{Client, Key, Output, Transport};
+use super::{Client, Key, Now, Output, Transport};
 use crate::channel::Skew;
 use crate::dir::{
     self, AuthCert, Consensus, MD_DIGEST_LEN, ProtoKind, Protocols, VerifiedAuthCert, VerifyError,
 };
 use crate::kind::Kind;
+use crate::path::guard::{GuardUsage, GuardUsageKind};
+use crate::path::manager::PickError;
 use crate::path::relay::RelayIds;
 use crate::rng::RetriesExhausted;
 
@@ -22,7 +25,10 @@ pub(crate) const TEXT_LEN_MAX: usize = dir::DOCUMENTS_LEN_MAX;
 pub(crate) const CERTS_MAX: usize = dir::AUTHORITY_ENTRIES_MAX;
 pub(crate) const PREEMPTIVE_CIRCUITS: usize = 2;
 pub(crate) const PREEMPTIVE_PORT: u16 = 443;
+pub(crate) const PREEMPTIVE_INTERVAL_MS: u64 = 10_000;
 pub(crate) const TRIED_SOURCES_MAX: usize = 64;
+pub(crate) const REFRESH_RETRY_S: u64 = 60;
+const MS_PER_S: u64 = 1_000;
 
 const SUPPORTED: [(ProtoKind, u64); 11] = [
     (ProtoKind::Link, 0b11_0000),
@@ -59,6 +65,26 @@ pub(crate) struct FetchMicrodescs {
 }
 pub(crate) struct Ready {
     started_ms: u64,
+    refresh_at: Deadline,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Deadline {
+    wall_s: u64,
+    mono_ms: u64,
+}
+
+impl Deadline {
+    fn after_s(now: Now, delay_s: u64) -> Self {
+        Self {
+            wall_s: now.wall_s.saturating_add(delay_s),
+            mono_ms: now.mono_ms.saturating_add(delay_s.saturating_mul(MS_PER_S)),
+        }
+    }
+
+    fn passed(self, now: Now) -> bool {
+        now.wall_s >= self.wall_s || now.mono_ms >= self.mono_ms
+    }
 }
 pub(crate) struct Blocked {
     started_ms: u64,
@@ -94,7 +120,7 @@ impl Phase {
             | Self::Consensus(FetchConsensus { started_ms })
             | Self::Certs(FetchCerts { started_ms, .. })
             | Self::Microdescs(FetchMicrodescs { started_ms, .. })
-            | Self::Ready(Ready { started_ms })
+            | Self::Ready(Ready { started_ms, .. })
             | Self::Blocked(Blocked { started_ms }) => *started_ms,
         }
     }
@@ -179,11 +205,29 @@ impl FetchCerts {
 }
 
 impl FetchMicrodescs {
-    fn ready(self, now_ms: u64) -> (Ready, u64) {
-        (
-            Ready { started_ms: now_ms },
-            elapsed(self.started_ms, now_ms),
-        )
+    fn ready(self, now_ms: u64, refresh_at: Deadline) -> (Ready, u64) {
+        let next = Ready {
+            started_ms: now_ms,
+            refresh_at,
+        };
+        (next, elapsed(self.started_ms, now_ms))
+    }
+}
+
+impl FetchConsensus {
+    fn unchanged(self, now_ms: u64, refresh_at: Deadline) -> (Ready, u64) {
+        let next = Ready {
+            started_ms: now_ms,
+            refresh_at,
+        };
+        (next, elapsed(self.started_ms, now_ms))
+    }
+}
+
+impl Ready {
+    fn refresh(self, now_ms: u64) -> (FetchConsensus, u64) {
+        let next = FetchConsensus { started_ms: now_ms };
+        (next, elapsed(self.started_ms, now_ms))
     }
 }
 
@@ -199,7 +243,9 @@ pub(crate) struct Boot {
     conn: ConnStatus,
     skew: Skew,
     announced: bool,
+    usable: bool,
     began_ms: u64,
+    preemptive_next_ms: u64,
     last_text: String,
 }
 
@@ -217,13 +263,30 @@ impl Boot {
             conn: ConnStatus::Unknown,
             skew: Skew::None,
             announced: false,
+            usable: false,
             began_ms: 0,
+            preemptive_next_ms: 0,
             last_text: String::new(),
         }
     }
 
-    pub(crate) fn is_ready(&self) -> bool {
-        matches!(self.phase, Phase::Ready(_))
+    pub(crate) fn preemptive_wake_ms(&self) -> Option<u64> {
+        self.usable.then_some(self.preemptive_next_ms)
+    }
+
+    pub(crate) fn is_usable(&self) -> bool {
+        self.usable
+    }
+
+    pub(crate) fn refresh_at_ms(&self) -> Option<u64> {
+        match &self.phase {
+            Phase::Ready(ready) => Some(ready.refresh_at.mono_ms),
+            _ => None,
+        }
+    }
+
+    fn refreshing(&self) -> bool {
+        self.usable && !matches!(self.phase, Phase::Ready(_) | Phase::Blocked(_))
     }
 
     pub(crate) fn consensus_text(&self) -> &str {
@@ -344,6 +407,13 @@ fn judge(
     Verdict::Accepted(NetDir::new(&consensus))
 }
 
+#[cfg_attr(
+    target_pointer_width = "64",
+    expect(
+        clippy::large_enum_variant,
+        reason = "a verdict is matched as soon as it is returned and never stored"
+    )
+)]
 enum Verdict {
     Accepted(NetDir),
     NeedCerts(Vec<([u8; 20], [u8; 20])>),
@@ -389,6 +459,7 @@ impl<T: Transport> Client<T> {
         let phase = self.take_phase();
         let left = phase.name();
         let (blocked, elapsed_ms) = phase.block(self.now.mono_ms);
+        self.boot.usable = false;
         self.enter(left, elapsed_ms, Phase::Blocked(blocked));
         self.fail(None, kind, detail);
         self.fail_pending(kind);
@@ -434,7 +505,47 @@ impl<T: Transport> Client<T> {
         self.fetch_doc(Doc::Consensus);
     }
 
-    fn pick_source(&mut self) -> Result<Option<Source>, RetriesExhausted> {
+    fn pick_source(&mut self) -> Result<Option<Source>, Kind> {
+        if !sim_canary!("client-dir-uses-fallback") {
+            match self.guard_source() {
+                Ok(source) => return Ok(Some(source)),
+                Err(PickError::NeedFallback) => {}
+                Err(PickError::RetriesExhausted) => return Err(Kind::Internal),
+                Err(PickError::AllGuardsDown { .. } | PickError::TooManyPending) => {
+                    return Err(Kind::TransientFailure);
+                }
+            }
+        }
+        self.fallback_source().map_err(RetriesExhausted::kind)
+    }
+
+    fn guard_source(&mut self) -> Result<Source, PickError> {
+        let usage = GuardUsage {
+            kind: GuardUsageKind::OneHopDirectory,
+            avoid: &[],
+        };
+        let now = self.now;
+        let guards = &mut self.guards;
+        let rng = &mut self.rng;
+        let net = self.boot.net.as_ref().filter(|_| self.boot.announced);
+        let pick = match net {
+            Some(net) => net
+                .with_directory(|dir| guards.select_guard(rng, Some(dir), &usage, None, now))
+                .unwrap_or(Err(PickError::NeedFallback))?,
+            None => guards.select_guard(rng, None, &usage, None, now)?,
+        };
+        let Some(guard) = self.guards.guards().get(&pick.ids) else {
+            return Err(PickError::NeedFallback);
+        };
+        let (octets, port) = guard.addrs.ipv4;
+        Ok(Source {
+            ids: pick.ids,
+            address: SocketAddr::new(IpAddr::from(octets), port),
+            guard: Some(pick.request),
+        })
+    }
+
+    fn fallback_source(&mut self) -> Result<Option<Source>, RetriesExhausted> {
         let tried = &self.boot.tried;
         let candidates: Vec<&super::Fallback> = self
             .config
@@ -458,21 +569,29 @@ impl<T: Transport> Client<T> {
                 rsa: fallback.rsa_id,
             },
             address: fallback.address,
+            guard: None,
         }))
     }
 
     fn fetch_doc(&mut self, doc: Doc) {
+        if self.boot.attempts >= DIR_ATTEMPTS_MAX && self.boot.refreshing() {
+            return self.end_refresh("no directory cache answered");
+        }
         if self.boot.attempts >= DIR_ATTEMPTS_MAX {
             return self.boot_block(Kind::TorDirectoryError, "no directory cache answered");
         }
         self.boot.attempts += 1;
-        let source = match self.pick_source() {
-            Ok(Some(source)) => source,
-            Ok(None) => return self.boot_block(Kind::TorDirectoryError, "no directory cache left"),
-            Err(error) => return self.boot_block(error.kind(), "the random source gave no draw"),
+        let started = match self.pick_source() {
+            Ok(Some(source)) => self.start_fetch(doc, source),
+            Ok(None) => Err(Kind::TorDirectoryError),
+            Err(kind) => Err(kind),
         };
-        if let Err(kind) = self.start_fetch(doc, source) {
-            self.boot_block(kind, "cannot reach a directory cache");
+        match started {
+            Ok(()) => {}
+            Err(_) if self.boot.refreshing() => {
+                self.end_refresh("no directory cache can be reached");
+            }
+            Err(kind) => self.boot_block(kind, "no directory cache can be reached"),
         }
     }
 
@@ -482,6 +601,9 @@ impl<T: Transport> Client<T> {
         source: Source,
         result: Result<Vec<u8>, FetchError>,
     ) {
+        if let Doc::OnionDescriptor(..) = doc {
+            return self.descriptor_fetched(&doc, result);
+        }
         if matches!(self.boot.phase, Phase::Blocked(_)) {
             return;
         }
@@ -489,6 +611,7 @@ impl<T: Transport> Client<T> {
             Ok(body) => body,
             Err(error) => return self.fetch_retry(doc, source, error.kind()),
         };
+        self.note_dir_cache(&source, true);
         let Ok(text) = String::from_utf8(body) else {
             return self.fetch_retry(doc, source, Kind::TorDirectoryError);
         };
@@ -496,11 +619,20 @@ impl<T: Transport> Client<T> {
             Doc::Consensus => self.on_consensus(text, source),
             Doc::Certs(_) => self.on_certs(&text, source),
             Doc::Microdescs(digests) => self.on_microdescs(&text, &digests, source),
+            Doc::OnionDescriptor(..) => {}
         }
+    }
+
+    fn note_dir_cache(&mut self, source: &Source, ok: bool) {
+        let now = self.now;
+        self.guards
+            .note_dir_cache_result(&mut self.rng, &source.ids, ok, now);
+        self.store_guards();
     }
 
     fn fetch_retry(&mut self, doc: Doc, source: Source, kind: Kind) {
         self.span(Component::Boot, "retry", kind.name());
+        self.note_dir_cache(&source, false);
         if self.boot.tried.len() < TRIED_SOURCES_MAX {
             self.boot.tried.push(source.ids.rsa);
         }
@@ -510,6 +642,13 @@ impl<T: Transport> Client<T> {
             mds.in_flight = mds.in_flight.saturating_sub(1);
         }
         self.fetch_doc(doc);
+    }
+
+    fn is_newer(&self, net: &NetDir) -> bool {
+        self.boot
+            .net
+            .as_ref()
+            .is_none_or(|current| net.valid_after_s() > current.valid_after_s())
     }
 
     fn judge_consensus(&self, text: &str) -> Verdict {
@@ -526,6 +665,9 @@ impl<T: Transport> Client<T> {
 
     fn on_consensus(&mut self, text: String, source: Source) {
         match self.judge_consensus(&text) {
+            Verdict::Accepted(net) if self.boot.refreshing() && !self.is_newer(&net) => {
+                self.end_refresh("the cache had no newer consensus");
+            }
             Verdict::Accepted(net) => {
                 self.boot.consensus_text = text;
                 self.store_key(Key::Consensus);
@@ -604,10 +746,13 @@ impl<T: Transport> Client<T> {
     }
 
     fn install(&mut self, mut net: NetDir) {
-        let found = parse_mds(&self.boot.mds_text, None);
+        let mut found = parse_mds(&self.boot.mds_text, None);
+        if sim_canary!("client-skip-md-digest") {
+            found = take_strays(found, &net.missing_digests());
+        }
         net.add_microdescs(&found);
         let missing = net.missing_digests();
-        let want = u32::try_from(net.relays.len()).unwrap_or(u32::MAX);
+        let want = u32::try_from(net.relays().len()).unwrap_or(u32::MAX);
         let queued: Vec<Vec<[u8; MD_DIGEST_LEN]>> =
             missing.chunks(MD_BATCH_MAX).map(<[_]>::to_vec).collect();
         self.boot.net = Some(net);
@@ -699,7 +844,9 @@ impl<T: Transport> Client<T> {
             self.boot.phase = phase;
             return;
         };
-        let (ready, elapsed_ms) = mds.ready(self.now.mono_ms);
+        let refresh_at = self.pick_refresh_at();
+        let (ready, elapsed_ms) = mds.ready(self.now.mono_ms, refresh_at);
+        self.boot.usable = true;
         let now = self.now;
         if let Some(net) = self.boot.net.as_ref() {
             let guards = &mut self.guards;
@@ -722,10 +869,11 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn keep_preemptive(&mut self) {
-        if !self.boot.is_ready() {
+        if !self.boot.is_usable() {
             return;
         }
         let now_ms = self.now.mono_ms;
+        self.boot.preemptive_next_ms = now_ms.saturating_add(PREEMPTIVE_INTERVAL_MS);
         let spare = self
             .circs
             .iter()
@@ -741,9 +889,58 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn boot_tick(&mut self) {
-        if self.boot.is_ready() {
+        if !self.boot.is_usable() {
+            return;
+        }
+        let due =
+            matches!(&self.boot.phase, Phase::Ready(ready) if ready.refresh_at.passed(self.now));
+        if due && !sim_canary!("client-never-refreshes") {
+            self.start_refresh();
+        }
+        if self.now.mono_ms >= self.boot.preemptive_next_ms {
             self.keep_preemptive();
         }
+    }
+
+    fn pick_refresh_at(&mut self) -> Deadline {
+        let Some(net) = self.boot.net.as_ref() else {
+            return Deadline::after_s(self.now, REFRESH_RETRY_S);
+        };
+        let voting_s = net.fresh_until_s.saturating_sub(net.valid_after_s());
+        let whole_s = net.valid_until_s.saturating_sub(net.valid_after_s());
+        let low_s = voting_s + voting_s * 3 / 4;
+        let uncertainty_s = whole_s.saturating_sub(low_s) * 7 / 8;
+        let start_s = net.valid_after_s().saturating_add(low_s);
+        let Ok(offset_s) = self.rng.below(uncertainty_s.saturating_add(1)) else {
+            return Deadline::after_s(self.now, REFRESH_RETRY_S);
+        };
+        let at_s = start_s.saturating_add(offset_s);
+        Deadline::after_s(self.now, at_s.saturating_sub(self.now.wall_s))
+    }
+
+    fn start_refresh(&mut self) {
+        let phase = self.take_phase();
+        let Phase::Ready(ready) = phase else {
+            self.boot.phase = phase;
+            return;
+        };
+        let (consensus, elapsed_ms) = ready.refresh(self.now.mono_ms);
+        self.boot.attempts = 0;
+        self.boot.tried.clear();
+        self.enter("ready", elapsed_ms, Phase::Consensus(consensus));
+        self.fetch_doc(Doc::Consensus);
+    }
+
+    fn end_refresh(&mut self, reason: &str) {
+        let phase = self.take_phase();
+        let Phase::Consensus(consensus) = phase else {
+            self.boot.phase = phase;
+            return;
+        };
+        let refresh_at = Deadline::after_s(self.now, REFRESH_RETRY_S);
+        let (ready, elapsed_ms) = consensus.unchanged(self.now.mono_ms, refresh_at);
+        self.span(Component::Boot, "refresh-deferred", reason);
+        self.enter("consensus", elapsed_ms, Phase::Ready(ready));
     }
 
     pub(crate) fn boot_note_skew(&mut self, skew: Skew) {
@@ -756,7 +953,7 @@ impl<T: Transport> Client<T> {
         if !was_open && self.boot.conn == ConnStatus::Unknown {
             self.boot.conn = ConnStatus::Handshaking;
         }
-        if kind == Kind::ClockSkew && !self.boot.is_ready() {
+        if kind == Kind::ClockSkew && !self.boot.is_usable() {
             self.boot_block(Kind::ClockSkew, "Tor cannot bootstrap: Clock is skewed.");
         }
     }
@@ -800,20 +997,51 @@ fn cert_text<'a>(text: &'a str, cert: &VerifiedAuthCert<'_>) -> &'a str {
         .map_or("", |document| document.text)
 }
 
+fn take_strays(
+    found: BTreeMap<[u8; MD_DIGEST_LEN], NetMd>,
+    listed: &[[u8; MD_DIGEST_LEN]],
+) -> BTreeMap<[u8; MD_DIGEST_LEN], NetMd> {
+    let (kept, strays): (BTreeMap<_, _>, BTreeMap<_, _>) = found
+        .into_iter()
+        .partition(|(digest, _)| listed.contains(digest));
+    let unanswered: Vec<[u8; MD_DIGEST_LEN]> = listed
+        .iter()
+        .filter(|digest| !kept.contains_key(*digest))
+        .copied()
+        .collect();
+    let mut taken = kept;
+    taken.extend(unanswered.into_iter().zip(strays.into_values()));
+    taken
+}
+
 fn parse_mds(
     text: &str,
     wanted: Option<&[[u8; MD_DIGEST_LEN]]>,
 ) -> BTreeMap<[u8; MD_DIGEST_LEN], NetMd> {
     let mut found = BTreeMap::new();
+    let mut strays = Vec::new();
     for document in dir::microdescs(text).take(super::netdir::MICRODESCS_MAX) {
         let Ok(md) = document.parsed else {
             continue;
         };
         let digest = dir::microdesc_digest(document.text);
         if wanted.is_some_and(|wanted| !wanted.contains(&digest)) {
+            if sim_canary!("client-skip-md-digest") {
+                strays.push(md_of(&md));
+            }
             continue;
         }
         found.insert(digest, md_of(&md));
+    }
+    if let Some(wanted) = wanted
+        && !strays.is_empty()
+    {
+        let unanswered: Vec<[u8; MD_DIGEST_LEN]> = wanted
+            .iter()
+            .filter(|digest| !found.contains_key(*digest))
+            .copied()
+            .collect();
+        found.extend(unanswered.into_iter().zip(strays));
     }
     found
 }

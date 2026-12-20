@@ -12,12 +12,12 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
-        name: "skip-consensus-signatures",
-        sentence: "A consensus is accepted whatever its signatures say.",
+        name: "client-skip-signatures",
+        sentence: "The client accepts a consensus whatever its signatures say.",
     },
     Canary {
-        name: "skip-microdesc-digest",
-        sentence: "A microdescriptor counts whatever its digest is.",
+        name: "client-skip-md-digest",
+        sentence: "The client files a microdescriptor under a digest it does not have.",
     },
     Canary {
         name: "accept-stale-cache",
@@ -31,11 +31,28 @@ pub const CANARIES: &[Canary] = &[
         name: "ignore-connect-status",
         sentence: "A tunnel counts as open whatever status the gateway answers CONNECT with.",
     },
+    Canary {
+        name: "tunnel-without-connect",
+        sentence: "A gateway whose metadata leaves out connect is tunnelled through.",
+    },
+    Canary {
+        name: "http-truncated-ok",
+        sentence: "A response cut off before its framing says it ends counts as whole.",
+    },
+    Canary {
+        name: "http-unbounded-interims",
+        sentence: "Interim responses are read past their bound.",
+    },
 ];
+
+const CLIENT_PREFIX: &str = "client-";
 
 static ARMED: AtomicUsize = AtomicUsize::new(0);
 
 pub fn arm(name: Option<&str>) {
+    let client = name.filter(|name| name.starts_with(CLIENT_PREFIX));
+    anon_rpc_tor::sim::arm(client);
+    let name = name.filter(|name| !name.starts_with(CLIENT_PREFIX));
     let index = name.map_or(0, |name| {
         let position = CANARIES.iter().position(|canary| canary.name == name);
         assert!(position.is_some(), "no canary is named {name}");

@@ -2,12 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use anon_rpc_tor::client::{
-    Client, Config, ConnId, Fallback, Input, IsolationKey, Key, Output, RequestId, Span,
+    Client, Component, Config, ConnId, Fallback, Input, IsolationKey, Key, Output, RequestId, Span,
     StorageError, StreamId, Target, Transport,
 };
 use anon_rpc_tor::conn::TlsFailure;
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::path::guard::Now;
+use anon_rpc_tor::path::state;
 use anon_rpc_tor::rng::Drbg;
 use sha2_hmac::Sha256;
 
@@ -16,6 +17,9 @@ use crate::compress::Encoding;
 use crate::dirauth::{self, Authority, ConsensusPlan, OR_PORT, RelayDesc};
 use crate::identity::Identity;
 use crate::keys;
+use crate::onion::{
+    Behavior as OnionBehavior, Consensus as OnionConsensus, RelayKeys, Service, ServicePlan,
+};
 use crate::relay::{Behavior, DirService, Event, Link, Network, Relay};
 use crate::tls::SimTls;
 use crate::world::{NOW_S, seeded};
@@ -24,14 +28,26 @@ pub const RELAYS: usize = 16;
 pub const AUTHORITIES: usize = 3;
 pub const FALLBACKS: usize = 4;
 pub const GUARDS: usize = 6;
+pub const FALLBACKS_FROM: usize = GUARDS;
 pub const EXITS_FROM: usize = 10;
 pub const STEPS_MAX: u32 = 20_000;
 pub const STEP_MS: u64 = 10;
 pub const OPENS_MAX: u64 = 4;
 pub const PAYLOAD_LEN_MAX: u64 = 60_000;
 pub const SKEW_S: u64 = 4 * 24 * 3_600;
+pub const VALID_AFTER_S: u64 = NOW_S - NOW_S % 3_600;
+pub const REFRESH_VALID_AFTER_S: u64 = VALID_AFTER_S + 2 * 3_600;
+pub const REFRESH_WALL_S: u64 = VALID_AFTER_S + dirauth::CONSENSUS_LIFETIME_S - 60;
+const REFRESH_PAYLOAD_LEN: usize = 512;
 const CERTS_LIFETIME_S: u64 = 30 * 24 * 3_600;
 const ECHO_PORT: u16 = 443;
+pub const ONION_REQUEST: u64 = 1_000;
+pub const ONION_PAYLOAD_LEN_MAX: u64 = 4_000;
+pub const INTRO_POINTS: usize = 3;
+pub const SHARED_RANDOM: dirauth::SharedRandom = dirauth::SharedRandom {
+    previous: [0x5a; 32],
+    current: [0xa5; 32],
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
@@ -41,6 +57,7 @@ pub enum Fault {
     SlowCache { relay: usize },
     LyingCache { relay: usize },
     AllCachesLying,
+    LyingMicrodescs { relay: usize },
     TruncatingCache { relay: usize },
     ResetCache { relay: usize },
     SilentRelay { relay: usize },
@@ -51,6 +68,13 @@ pub enum Fault {
     PermissionDenied,
     CacheReadFailed,
     FullDisk,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Warm {
+    Cold,
+    Everything,
+    WithoutMicrodescs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,7 +89,9 @@ pub struct Plan {
     pub encodings: Vec<Encoding>,
     pub fault: Fault,
     pub opens: Vec<OpenPlan>,
-    pub warm: bool,
+    pub warm: Warm,
+    pub refresh: bool,
+    pub onion: Option<OnionBehavior>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,6 +113,11 @@ pub struct Observed {
     pub events: Vec<Event>,
     pub warm_events: Vec<Event>,
     pub warm_bootstrapped: u32,
+    pub warm_connects: Vec<usize>,
+    pub refresh_dir_relays: Vec<usize>,
+    pub unlisted_guards: usize,
+    pub refresh_spans: Vec<Span>,
+    pub refresh_echoed: bool,
     pub sent: BTreeMap<u64, Vec<u8>>,
     pub connects: Vec<usize>,
     pub spans: Vec<Span>,
@@ -104,8 +135,9 @@ fn pick(rng: &mut Drbg, below: u64) -> usize {
 }
 
 fn fault(rng: &mut Drbg) -> Fault {
-    let fallback = pick(rng, FALLBACKS as u64);
-    let middle = GUARDS + pick(rng, (RELAYS - GUARDS) as u64);
+    let fallback = FALLBACKS_FROM + pick(rng, FALLBACKS as u64);
+    let middle =
+        FALLBACKS_FROM + FALLBACKS + pick(rng, (RELAYS - FALLBACKS_FROM - FALLBACKS) as u64);
     match rng.draw(24) {
         0 => Fault::RefuseConnect { relay: fallback },
         1 => Fault::GuardsDown,
@@ -122,6 +154,7 @@ fn fault(rng: &mut Drbg) -> Fault {
         12 => Fault::PermissionDenied,
         13 => Fault::CacheReadFailed,
         14 => Fault::FullDisk,
+        15 => Fault::LyingMicrodescs { relay: middle },
         _ => Fault::None,
     }
 }
@@ -149,7 +182,20 @@ pub fn plan(seed: u64) -> Plan {
         encodings,
         fault: fault(&mut rng),
         opens,
-        warm: rng.draw(4) == 0,
+        warm: match (rng.draw(4) == 0, rng.draw(2) == 0) {
+            (false, _) => Warm::Cold,
+            (true, false) => Warm::Everything,
+            (true, true) => Warm::WithoutMicrodescs,
+        },
+        refresh: rng.draw(4) == 0,
+        onion: match rng.draw(12) {
+            0..=2 => Some(OnionBehavior::Honest),
+            3 => Some(OnionBehavior::Missing),
+            4 => Some(OnionBehavior::BadSignature),
+            5 => Some(OnionBehavior::IntroRefused),
+            6 => Some(OnionBehavior::RendezvousSilent),
+            _ => None,
+        },
     }
 }
 
@@ -196,6 +242,7 @@ pub struct World {
     pub net: Network,
     pub authorities: Vec<Authority>,
     pub descs: Vec<RelayDesc>,
+    pub refreshed: Vec<RelayDesc>,
 }
 
 pub fn world(seed: u64, plan: &Plan) -> World {
@@ -241,18 +288,53 @@ pub fn world(seed: u64, plan: &Plan) -> World {
         docs: docs(plan, &authorities, &descs),
         encodings: plan.encodings.clone(),
     };
+    net.onion = plan
+        .onion
+        .map(|behavior| onion_service(seed, behavior, &net));
+    let refreshed = rotate_ntor_keys(seed, plan, &mut net, &descs);
     World {
         net,
         authorities,
         descs,
+        refreshed,
     }
 }
 
+fn rotate_ntor_keys(
+    seed: u64,
+    plan: &Plan,
+    net: &mut Network,
+    descs: &[RelayDesc],
+) -> Vec<RelayDesc> {
+    let mut refreshed = descs.to_vec();
+    if !plan.refresh {
+        return refreshed;
+    }
+    let mut rng = seeded(seed, b"client-rotate");
+    for (relay, desc) in net.relays.iter_mut().zip(&mut refreshed) {
+        if rng.draw(2) == 0 {
+            relay.identity.rotate_ntor(&mut rng);
+            desc.microdesc = dirauth::microdesc(&relay.identity, desc.exit);
+        }
+    }
+    refreshed
+}
+
 fn docs(plan: &Plan, authorities: &[Authority], descs: &[RelayDesc]) -> dirauth::Docs {
+    docs_at(plan, authorities, descs, VALID_AFTER_S)
+}
+
+fn docs_at(
+    plan: &Plan,
+    authorities: &[Authority],
+    descs: &[RelayDesc],
+    valid_after_s: u64,
+) -> dirauth::Docs {
     let consensus_plan = ConsensusPlan {
-        valid_after_s: NOW_S - NOW_S % 3_600,
+        valid_after_s,
         congestion_control: plan.congestion_control,
         future_protocols: plan.fault == Fault::ObsoleteSoftware,
+        shared_random: Some(SHARED_RANDOM),
     };
     let signers: Vec<usize> = (0..authorities.len()).collect();
     let consensus = dirauth::consensus(consensus_plan, authorities, &signers, descs);
@@ -260,13 +342,61 @@ fn docs(plan: &Plan, authorities: &[Authority], descs: &[RelayDesc]) -> dirauth:
         .iter()
         .map(|authority| authority.cert(NOW_S - 86_400))
         .collect();
-    dirauth::docs(consensus, certs, descs)
+    let mut docs = dirauth::docs(consensus, certs, descs);
+    if let Fault::LyingMicrodescs { relay } = plan.fault {
+        let honest = &descs[relay].microdesc;
+        let altered = honest.replacen("1-65535", "1-65534", 1);
+        assert_ne!(&altered, honest, "the microdescriptor names a port range");
+        docs.microdescs
+            .insert(sha2_hmac::sha256(honest.as_bytes()), altered);
+    }
+    docs
+}
+
+fn onion_service(seed: u64, behavior: OnionBehavior, net: &Network) -> Service {
+    let mut rng = seeded(seed, b"client-onion");
+    let relays: Vec<RelayKeys> = net
+        .relays
+        .iter()
+        .map(|relay| RelayKeys {
+            ed_id: relay.identity.ed_id(),
+            rsa_id: relay.identity.rsa_id(),
+            address: relay.address,
+            port: OR_PORT,
+            ntor: relay.identity.ntor_public,
+        })
+        .collect();
+    let mut intro_relays: Vec<usize> = Vec::new();
+    for _ in 0..RELAYS {
+        let relay = GUARDS + pick(&mut rng, (RELAYS - GUARDS) as u64);
+        if intro_relays.len() < INTRO_POINTS && !intro_relays.contains(&relay) {
+            intro_relays.push(relay);
+        }
+    }
+    let hsdirs: Vec<(usize, [u8; 32])> = relays
+        .iter()
+        .enumerate()
+        .map(|(index, relay)| (index, relay.ed_id))
+        .collect();
+    let plan = ServicePlan {
+        relays: &relays,
+        intro_relays: &intro_relays,
+        hsdirs: &hsdirs,
+        consensus: OnionConsensus {
+            valid_after_s: VALID_AFTER_S,
+            srv_current: SHARED_RANDOM.current,
+            srv_previous: SHARED_RANDOM.previous,
+        },
+        now_s: NOW_S,
+        behavior,
+    };
+    Service::new(&plan, &mut rng)
 }
 
 pub fn config(world: &World) -> Config {
     Config {
         authorities: world.authorities.iter().map(Authority::v3ident).collect(),
-        fallbacks: (0..FALLBACKS)
+        fallbacks: (FALLBACKS_FROM..FALLBACKS_FROM + FALLBACKS)
             .map(|index| {
                 let identity = &world.net.relays[index].identity;
                 Fallback {
@@ -563,6 +693,27 @@ impl Driver {
         true
     }
 
+    fn open_onion(&mut self) {
+        let Some(onion) = self.net.onion.as_ref() else {
+            return;
+        };
+        let host = onion.name.clone();
+        let len = 1 + pick(&mut self.rng, ONION_PAYLOAD_LEN_MAX);
+        let payload: Vec<u8> = (0..len)
+            .map(|_| u8::try_from(self.rng.draw(256)).expect("a byte"))
+            .collect();
+        self.observed.sent.insert(ONION_REQUEST, payload);
+        let target = Target {
+            host,
+            port: ECHO_PORT,
+        };
+        self.feed(Input::Open {
+            request: RequestId(ONION_REQUEST),
+            isolation: IsolationKey(0),
+            target: &target,
+        });
+    }
+
     fn done(&self, opens: usize) -> bool {
         let resolved = self.observed.failed.len()
             + self
@@ -573,7 +724,8 @@ impl Driver {
                     self.observed.echoed.get(request).map(Vec::len) == Some(sent.len())
                 })
                 .count();
-        self.observed.boot_failure.is_some() || resolved >= opens
+        self.observed.boot_failure.is_some()
+            || (self.observed.bootstrapped > 0 && resolved >= opens)
     }
 
     fn run(&mut self, plan: &Plan) {
@@ -594,8 +746,10 @@ impl Driver {
                 target: &target,
             });
         }
+        self.open_onion();
+        let opens = plan.opens.len() + usize::from(plan.onion.is_some());
         for _ in 0..STEPS_MAX {
-            if self.done(plan.opens.len()) {
+            if self.done(opens) {
                 break;
             }
             let delivered = self.deliver_pending();
@@ -610,6 +764,69 @@ impl Driver {
         self.release_all();
     }
 
+    fn refresh(&mut self, plan: &Plan, newer: dirauth::Docs) {
+        let events_from = self.net.events.len();
+        let spans_from = self.observed.spans.len();
+        self.net.dir.docs = newer;
+        self.wall_offset_s = REFRESH_WALL_S.saturating_sub(NOW_S + self.mono_ms / 1_000);
+        let settled = |driver: &Self| {
+            driver.observed.spans[spans_from..].iter().any(|span| {
+                span.component == Component::Boot
+                    && matches!(span.event, "microdescs" | "refresh-deferred")
+            }) || driver.observed.boot_failure.is_some()
+        };
+        self.pump(STEPS_MAX, settled);
+        let request = u64::try_from(plan.opens.len()).expect("few opens");
+        let payload: Vec<u8> = (0..REFRESH_PAYLOAD_LEN)
+            .map(|_| u8::try_from(self.rng.draw(256)).expect("a byte"))
+            .collect();
+        self.observed.sent.insert(request, payload);
+        let target = Target {
+            host: format!("iso0-req{request}.sim"),
+            port: ECHO_PORT,
+        };
+        self.feed(Input::Open {
+            request: RequestId(request),
+            isolation: IsolationKey(0),
+            target: &target,
+        });
+        let answered = |driver: &Self| {
+            driver.observed.failed.contains_key(&request)
+                || driver.observed.echoed.get(&request).map(Vec::len) == Some(REFRESH_PAYLOAD_LEN)
+        };
+        self.pump(STEPS_MAX, answered);
+        self.observed.refresh_echoed =
+            self.observed.echoed.get(&request) == self.observed.sent.get(&request);
+        self.observed.refresh_dir_relays = self.net.events[events_from..]
+            .iter()
+            .filter_map(|event| match event {
+                Event::DirRequest { relay, path } if path.contains("consensus") => Some(*relay),
+                _ => None,
+            })
+            .collect();
+        self.observed.refresh_spans = self.observed.spans[spans_from..].to_vec();
+        self.release_all();
+    }
+
+    fn pump(&mut self, steps: u32, done: impl Fn(&Self) -> bool) {
+        self.feed(Input::Tick {
+            now: now(self.mono_ms, self.wall_offset_s),
+        });
+        for _ in 0..steps {
+            if done(self) {
+                return;
+            }
+            let delivered = self.deliver_pending();
+            let exchanged = self.exchange();
+            let busy = delivered
+                || exchanged
+                || self.links.values().any(|link| !link.from_client.is_empty());
+            if !self.tick(busy) {
+                return;
+            }
+        }
+    }
+
     fn release_all(&mut self) {
         let streams: Vec<StreamId> = self.observed.opened.values().copied().collect();
         for stream in streams {
@@ -620,25 +837,73 @@ impl Driver {
     }
 }
 
+fn unlisted_guards(files: &BTreeMap<Key, Vec<u8>>) -> usize {
+    files
+        .get(&Key::Guards)
+        .and_then(|bytes| state::decode_guards(bytes).ok())
+        .map_or(0, |set| {
+            set.sample()
+                .iter()
+                .filter(|guard| guard.unlisted_since_s.is_some())
+                .count()
+        })
+}
+
+fn refreshed_docs(plan: &Plan, cold: &World) -> dirauth::Docs {
+    let mut newer = docs_at(
+        plan,
+        &cold.authorities,
+        &cold.refreshed,
+        REFRESH_VALID_AFTER_S,
+    );
+    for (digest, text) in &cold.net.dir.docs.microdescs {
+        newer
+            .microdescs
+            .entry(*digest)
+            .or_insert_with(|| text.clone());
+    }
+    newer
+}
+
 pub fn run(seed: u64) -> Outcome {
     run_plan(seed, plan(seed))
 }
 
 pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
-    let mut driver = Driver::new(seed, &plan, world(seed, &plan), BTreeMap::new());
+    let cold = world(seed, &plan);
+    let newer = plan.refresh.then(|| refreshed_docs(&plan, &cold));
+    let mut driver = Driver::new(seed, &plan, cold, BTreeMap::new());
     driver.run(&plan);
+    let mut served = None;
+    if let Some(newer) = newer
+        && driver.observed.bootstrapped == 1
+        && driver.observed.boot_failure.is_none()
+    {
+        served = Some(newer.clone());
+        driver.refresh(&plan, newer);
+    }
     let mut observed = std::mem::take(&mut driver.observed);
+    observed.unlisted_guards = unlisted_guards(&driver.fs.files);
     observed.events = std::mem::take(&mut driver.net.events);
     let mut transcript = driver.transcript;
-    if plan.warm && observed.bootstrapped == 1 {
+    if plan.warm != Warm::Cold && observed.bootstrapped == 1 {
         let warm_plan = Plan {
             opens: Vec::new(),
+            onion: None,
             ..plan.clone()
         };
-        let files = std::mem::take(&mut driver.fs.files);
-        let mut warm = Driver::new(seed ^ 1, &warm_plan, world(seed, &plan), files);
+        let mut files = std::mem::take(&mut driver.fs.files);
+        if plan.warm == Warm::WithoutMicrodescs {
+            files.remove(&Key::Microdescs);
+        }
+        let mut warm_world = world(seed, &plan);
+        if let Some(docs) = served {
+            warm_world.net.dir.docs = docs;
+        }
+        let mut warm = Driver::new(seed ^ 1, &warm_plan, warm_world, files);
         warm.run(&warm_plan);
         observed.warm_bootstrapped = warm.observed.bootstrapped;
+        observed.warm_connects = std::mem::take(&mut warm.observed.connects);
         observed.warm_events = std::mem::take(&mut warm.net.events);
         transcript.update(&warm.transcript.finalize());
     }

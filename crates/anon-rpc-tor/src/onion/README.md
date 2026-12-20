@@ -3,7 +3,7 @@
 This module holds the client side of version 3 onion services, sans I/O.
 It is transcribed from torspec's `rend-spec` (v3), with Arti 0.49 as the
 reference. Arti is also the differential oracle in the fuzz targets. The
-circuit state machine that drives these pieces lives elsewhere.
+client's `onion` module drives these pieces.
 
 ## Modules
 
@@ -47,6 +47,11 @@ circuit state machine that drives these pieces lives elsewhere.
   four-way sponge in `keccak-kmac`, because every index is one SHA3-256
   block over public values. The ring sorts by index and position
   together, which gives the same order as Arti's stable sort by index.
+  The ring holds the relays flagged HSDir that have a microdescriptor and
+  no `NoEdConsensus` flag, the relays Arti's ring holds. The
+  `onion_choose` fuzz target compares the HSDirs a fetch tries with
+  tor-netdir's `hs_dirs_download` across shared random values, time
+  periods, replica counts and spreads.
 - The address checksum input fits one SHA3-256 block, so it is absorbed
   straight into the Keccak state and permuted once.
 - The virtual hop keeps each direction's SHA3-256 digest as a bare
@@ -55,9 +60,13 @@ circuit state machine that drives these pieces lives elsewhere.
   absorbs the received digest field as zeros without copying the cell,
   and puts the state back only when the digest differs. Each cell costs
   the same Keccak permutations in both clients, so the permutation
-  bounds both. On an Apple M5 Max on 2026-12-19, at a load average of
-  18 to 21, `cargo +nightly bench --bench onion` measured 1,000 cells
-  at 0.96 to 1.04 of Arti's time outbound and 0.96 to 0.98 inbound.
+  bounds both. `ClientCrypt::push_virtual` adds the virtual hop as the
+  circuit's last layer, after which the circuit can't be extended. The
+  `onion_crypt` fuzz target runs a three-hop circuit with the virtual hop
+  through `ClientCrypt` against tor-proto's relay layers. On an Apple M5
+  Max on 2026-12-19, at a load average of 18 to 21, `cargo +nightly bench
+  --bench onion` measured 1,000 cells at 0.96 to 1.04 of Arti's time
+  outbound and 0.96 to 0.98 inbound.
 - Key blinding multiplies through `ecc-25519` with non-strict point
   decoding, as Arti does. The blinding factor is clamped and then reduced.
 - `decode` checks in Arti's order, so the first failure a descriptor hits
@@ -87,7 +96,16 @@ circuit state machine that drives these pieces lives elsewhere.
   read before INTRODUCE1 is sent.
 - The retry logic uses Arti's defaults: six descriptor fetch attempts, six
   introduction and rendezvous attempts, and a 900-second requery interval
-  per HSDir.
+  per HSDir. `RetryTime` orders as Arti's `LooseCmpRetryTime` does, which
+  `onion_choose` checks.
+- `intro_target` checks only the link specifiers. The client then looks
+  the identities up with `Directory::lookup`, which answers as Arti's
+  `by_ids_detailed` does. An introduction point whose identities name two
+  relays, or a relay with a different identity, is unusable and never
+  tried. A listed relay's `Relay` protocols pick the handshake, and an
+  unlisted one gets the consensus's required relay protocols, as Arti's
+  `circ_target_from_verbatim_linkspecs` does. `onion_choose` compares the
+  lookup and the usable verdict with Arti's.
 
 ## Where this client differs from Arti
 
@@ -100,6 +118,3 @@ circuit state machine that drives these pieces lives elsewhere.
   which accepts some signatures that strict verification refuses.
 - `decode` refuses text longer than 50,000 bytes and text that is not
   UTF-8. Arti applies both limits when it downloads the descriptor.
-- `intro_target` can't check the introduction point's identities against
-  the network directory, which Arti does to detect impossible identity
-  pairs. The caller holds the directory.

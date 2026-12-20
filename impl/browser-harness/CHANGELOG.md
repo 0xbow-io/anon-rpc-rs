@@ -5,6 +5,15 @@ Changes to this package by version. Specification changes are in the
 spec version named in its README. Every first-party package shares the
 workspace version.
 
+## Unreleased
+
+- **Fixed: a worker started after another one's boot reads the specifier
+  again** (spec §5.1). The page kept each provider's specifier read until
+  it reloaded, so after the specifier's owner called `setWorker`, a
+  `ReplacingWorker` restarted on the bundle the specifier had pinned before.
+  Workers that boot at the same time still share one read, and the page
+  still keeps each verified bundle.
+
 ## 0.4.0-beta.3 (2026-12-01)
 
 - **Fixed: calls through Nym's worker 0.1.3 carry their request headers.**

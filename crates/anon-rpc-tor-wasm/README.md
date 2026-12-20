@@ -7,9 +7,9 @@ The browser side of the first-party Tor client. It builds for
 A browser can't open TCP, so the worker reaches the Tor network through a
 gateway that speaks tor-js-gateway's `PROTOCOL.md` over KPS streams. The
 gateway also serves the directory as one archive, which saves the client
-from fetching every microdescriptor through a relay on first start. The
-module checks that archive: the gateway is trusted to carry bytes,
-not to vouch for them.
+from fetching every microdescriptor through a relay on first start. The Tor
+client checks that archive before it uses it: the gateway is trusted to
+carry bytes, not to vouch for them.
 
 ## Modules
 
@@ -19,38 +19,44 @@ not to vouch for them.
 | `gateway`   | Gateway addresses, the requests the driver sends and the bounded reader for each response.     |
 | `head`      | A strict HTTP/1.1 response head parser for the profile in `PROTOCOL.md`.                     |
 | `metadata`  | The gateway's metadata document, `/metadata.json`.                                             |
-| `bootstrap` | Unpacks `/bootstrap.zip.zst`, checks the consensus signatures and matches each microdescriptor. |
+| `bootstrap` | Unpacks `/bootstrap.zip.zst` and reads the consensus lifetime from its header.                 |
 | `zip`       | A reader for stored zip archives.                                                              |
-| `client`    | Drives the Tor client in `anon-rpc-tor`: CONNECT tunnels, its storage keys and its spans.      |
+| `client`    | Drives the Tor client in `anon-rpc-tor`: CONNECT tunnels, storage keys, calls and spans.       |
+| `http`      | One HTTP/1.1 exchange on a Tor stream, over TLS for `https`, with `http1` and `tls-client`.    |
+| `roots`     | The Mozilla root certificates the TLS client trusts, from `roots/webpki-root-certs.bin`.       |
+| `provider`  | The TLS provider: entropy from the host, or a fixed fill in the simulator.                     |
 | `exports`   | The module's exports, over `libs/host-glue/crates/wasm-abi`.                                   |
-| `sim`       | The simulated host: gateways, storage and faults, driven from a seed.                          |
+| `sim`       | The simulated host and the simulated HTTP server, driven from a seed.                          |
 
 ## The driver
 
 The driver is the only state the module keeps. The worker hands it each
 event with the time it happened and carries out each action it yields.
 An action opens a KPS stream to a gateway, writes, closes, loads or stores
-a key, sets a wake time, logs a line, or signals ready or failed. Clock, entropy, streams and
-storage cross that one seam, so the simulator replaces the browser with no
-change to the driver.
+a key, sets a wake time, logs a line, signals ready or failed, or answers
+a call. Clock, entropy, streams and storage cross that one seam, so the
+simulator replaces the browser with no change to the driver.
 
-1. Load the stored directory. If it verifies and the consensus is still
-   valid, use it.
-2. Otherwise pick a gateway with the seeded DRBG, fetch `/metadata.json`
-   and require the `bootstrap` capability. A gateway that says it's a
-   demonstration instance is logged as a warning.
-3. Fetch `/bootstrap.zip.zst`, which must carry
-   `X-Decompressed-Content-Length`.
-4. Unpack, check the consensus against the authority certificates, then
-   match the microdescriptors, each on its own tick so each logs its own
-   span.
-5. Store the archive and start the Tor client. The client loads the
-   consensus, the certificates and the microdescriptors as its cached
-   directory and checks them again before it uses them.
+1. Load the stored directory and read its consensus lifetime. Keep it if
+   the consensus is still valid.
+2. Pick a gateway with the seeded DRBG, fetch `/metadata.json` and require
+   the `connect` capability, because every channel tunnels through it. A
+   gateway that says it's a demonstration instance is logged as a warning.
+3. With a stored directory, hand it to the Tor client.
+4. Otherwise require the `bootstrap` capability and fetch
+   `/bootstrap.zip.zst`, which must carry `X-Decompressed-Content-Length`.
+   Unpack it and hand it to the Tor client.
+5. The client loads the consensus, the certificates and the
+   microdescriptors as its cached directory, checks the signatures and
+   digests, and becomes ready. Only then does the driver store an archive
+   it fetched.
 
 A gateway that refuses, resets, times out or serves anything that fails a
-check is dropped, and the driver tries the next one. Each step logs a span
-with its elapsed time, so the worker log splits a boot by component.
+check is dropped, and the driver tries the next one. When the client
+refuses a directory before it is ready, the driver sets that client aside.
+A refused stored directory leads to a fresh fetch, and a refused fetched
+one to the next gateway. Each step logs a span with its elapsed time, so the
+worker log splits a boot by component.
 
 ## The client
 
@@ -61,11 +67,28 @@ the same parser, and hands the client `Connected` on a 200 and
 client's guard and circuit-timeout state goes to worker storage, and its
 spans go to the worker log under their component's name.
 
-The client takes all its randomness from the seed the worker draws once
-from `crypto.getRandomValues`. Its TLS provider gets a second DRBG seeded
-from the same draw. The provider has to outlive the client, which borrows
-it, so the driver leaks one provider per driver, and the worker makes one
-driver.
+The client takes its randomness from the seed the worker draws once from
+`crypto.getRandomValues`. The link handshakes and the HTTPS exchanges
+borrow one TLS provider: a `static` that draws from the host's
+`random_fill` import. The simulator passes one with a fixed fill instead.
+The TLS clients borrow the provider for their whole life, so a provider
+inside the driver makes the driver self-referential.
+
+## Calls
+
+A `fetch` call becomes one Tor stream to the URL's host and port. The
+module writes the request with `Host`, `Connection: close` and, when there
+is a body, `Content-Length`; it drops the caller's hop-by-hop headers. For
+`https` it runs `tls-client` over the stream with the Mozilla roots and
+ALPN `http/1.1`. The response head, each body piece and the end go back to
+the worker as actions, so the response streams. The module follows no
+redirects: a `3xx` reaches the caller as it is.
+
+An `anonOptions.isolationKey` maps to the client's `IsolationKey`, so
+calls under different keys never share a circuit. Calls without a key
+share one further key. A call that fails carries `code`, and a failure
+inside Tor carries `torKind` with the client's error kind. Each call logs
+one span with its stream, TLS, head and body times.
 
 The module takes the time only from the events it's handed, so the spans
 of a step that runs inside one call read 0 ms. The worker times each call
@@ -97,17 +120,27 @@ Ours refuses the following inputs, which the oracle accepts:
   output length up front. It refuses an archive past 64 MiB and a packed
   body past 32 MiB.
 
+`roots/webpki-root-certs.bin` must equal the certificates in
+`webpki-root-certs`, and the `roots` test checks it octet for octet and
+loads every one. Set `ROOTS_WRITE` to write the file again after an
+update.
+
 ## Checks
 
 ```sh
 cargo clippy -p anon-rpc-tor-wasm --all-targets -- -D warnings
 cargo clippy -p anon-rpc-tor-wasm --target wasm32-unknown-unknown -- -D warnings
 cargo test --release -p anon-rpc-tor-wasm --features sim --test seeds
+cargo test -p anon-rpc-tor-wasm --test roots
 cd crates/anon-rpc-tor-wasm && cargo +nightly fuzz run -O gateway_head
 ```
 
 The seed test replays each committed seed twice and compares digests,
-then arms each canary and requires a committed seed to catch it. To hunt,
+then arms each canary and requires a committed seed to catch it. The
+canaries named `client-` live in the Tor client; the bundle arms them
+through `anon_rpc_tor::sim`. The HTTP seeds drive one exchange against a
+simulated server that frames its body by length, by chunks or by close,
+sends interim responses, and cuts or resets the stream. To hunt,
 run the ignored `hunt` test with `SIM_FROM` and `SIM_COUNT`. `SIM_SHRINK`
 shrinks a failing plan, `SIM_TRACE` prints the event trace, and
 `find_seeds` picks new seeds for the canaries.
