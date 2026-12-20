@@ -11,11 +11,38 @@ const LOCK_NAME: &str = "state.lock";
 pub struct FileDisk {
     dirs: Dirs,
     lock: Option<File>,
+    made: [bool; 2],
 }
 
 impl FileDisk {
     pub fn new(dirs: Dirs) -> FileDisk {
-        FileDisk { dirs, lock: None }
+        FileDisk {
+            dirs,
+            lock: None,
+            made: [false; 2],
+        }
+    }
+
+    fn made(&mut self, area: Area) -> &mut bool {
+        let [state, cache] = &mut self.made;
+        match area {
+            Area::State => state,
+            Area::Cache => cache,
+        }
+    }
+
+    fn create(&mut self, area: Area, name: &str) -> std::io::Result<File> {
+        if !*self.made(area) {
+            fs::create_dir_all(self.dir(area))?;
+            *self.made(area) = true;
+        }
+        match File::create_new(self.path(area, name)) {
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                fs::create_dir_all(self.dir(area))?;
+                File::create_new(self.path(area, name))
+            }
+            created => created,
+        }
     }
 
     fn dir(&self, area: Area) -> &Path {
@@ -74,8 +101,7 @@ impl Disk for FileDisk {
     }
 
     fn write_new(&mut self, area: Area, name: &str, bytes: &[u8]) -> Result<(), DiskError> {
-        fs::create_dir_all(self.dir(area)).map_err(|e| disk_error(&e))?;
-        let mut file = File::create_new(self.path(area, name)).map_err(|e| disk_error(&e))?;
+        let mut file = self.create(area, name).map_err(|e| disk_error(&e))?;
         file.write_all(bytes).map_err(|e| disk_error(&e))?;
         file.sync_all().map_err(|e| disk_error(&e))
     }
