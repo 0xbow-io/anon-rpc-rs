@@ -391,6 +391,17 @@ fn check_early_data(outcome: &Outcome) -> Result<(), String> {
             "on {late} circuits no stream sent its first bytes with its BEGIN"
         ));
     }
+    let waited = outcome
+        .observed
+        .events
+        .iter()
+        .filter(|event| matches!(event, Event::MicrodescRequest { with_begin: false }))
+        .count();
+    if waited > 0 {
+        return Err(format!(
+            "{waited} microdescriptor requests waited for CONNECTED"
+        ));
+    }
     Ok(())
 }
 

@@ -71,6 +71,7 @@ pub(crate) struct AwaitCircuit {
 pub(crate) struct AwaitConnected {
     stream_id: u16,
     started_ms: u64,
+    requested: bool,
 }
 
 const PLACEHOLDER: FetchPhase = FetchPhase::AwaitCircuit(AwaitCircuit { started_ms: 0 });
@@ -87,10 +88,11 @@ pub(crate) enum FetchPhase {
 }
 
 impl AwaitCircuit {
-    fn begun(self, stream_id: u16, now_ms: u64) -> (AwaitConnected, u64) {
+    fn begun(self, stream_id: u16, now_ms: u64, requested: bool) -> (AwaitConnected, u64) {
         let next = AwaitConnected {
             stream_id,
             started_ms: self.started_ms,
+            requested,
         };
         (next, now_ms.saturating_sub(self.started_ms))
     }
@@ -441,9 +443,13 @@ impl<T: Transport> Client<T> {
             fetch.phase = phase;
             return;
         };
-        let (connecting, waited_ms) = waiting.begun(stream_id, now_ms);
+        let early = fetch.doc != Doc::Consensus && !sim_canary!("client-dir-waits-for-connected");
+        let (connecting, waited_ms) = waiting.begun(stream_id, now_ms, early);
         fetch.phase = FetchPhase::AwaitConnected(connecting);
         self.span_elapsed(Component::Fetch, "circuit-wait", waited_ms, "");
+        if early {
+            self.send_request(id, circ, hop, stream_id);
+        }
     }
 
     pub(crate) fn fetch_connected(&mut self, circ: CircId, stream_id: u16) -> bool {
@@ -468,22 +474,28 @@ impl<T: Transport> Client<T> {
             self.fetch_failed(id, FetchError::Circuit(Kind::TorProtocolViolation));
             return true;
         };
+        let requested = waiting.requested;
         fetch.phase = FetchPhase::Reading(waiting.connected());
         let hop = fetch.hop;
         if racing {
             self.race_won(id);
         }
+        if !requested {
+            self.send_request(id, circ, hop, stream_id);
+        }
+        true
+    }
+
+    fn send_request(&mut self, id: FetchId, circ: CircId, hop: usize, stream_id: u16) {
         let Some(fetch) = self.fetches.map.get(&id) else {
-            return true;
+            return;
         };
         let request = dirclient::request(&request_path(&fetch.doc), fetch.doc.anonymized(), None);
         for chunk in request.chunks(RELAY_DATA_MAX) {
             if let Err(kind) = self.send_request_cell(circ, hop, stream_id, chunk) {
-                self.fetch_failed(id, FetchError::Circuit(kind));
-                return true;
+                return self.fetch_failed(id, FetchError::Circuit(kind));
             }
         }
-        true
     }
 
     fn send_request_cell(

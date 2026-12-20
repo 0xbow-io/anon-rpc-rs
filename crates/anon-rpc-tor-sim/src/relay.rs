@@ -64,6 +64,9 @@ pub enum Event {
         circuit: (usize, u32),
         with_begin: bool,
     },
+    MicrodescRequest {
+        with_begin: bool,
+    },
     Destroyed {
         circuit: (usize, u32),
     },
@@ -435,9 +438,19 @@ impl Network {
             Some(RelayCommand::Extend2) => self.extend(link, at, &data),
             Some(RelayCommand::BeginDir) => {
                 self.hop(at).dir_streams.insert(stream_id, Vec::new());
+                self.begun_now.insert((at, stream_id));
                 self.send_back(link, at, RelayCommand::Connected, stream_id, &[]);
             }
             Some(RelayCommand::Data) if self.hop(at).dir_streams.contains_key(&stream_id) => {
+                let first = self
+                    .hop(at)
+                    .dir_streams
+                    .get(&stream_id)
+                    .is_some_and(Vec::is_empty);
+                if first && data.starts_with(b"GET /tor/micro/d/") {
+                    let with_begin = self.begun_now.contains(&(at, stream_id));
+                    self.events.push(Event::MicrodescRequest { with_begin });
+                }
                 self.dir_data(link, at, stream_id, &data);
             }
             Some(RelayCommand::Begin) => {

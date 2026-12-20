@@ -98,6 +98,12 @@ while let Some(output) = client.poll_output() {
   batch still unanswered after twice the mean batch time, between half
   a second and three seconds, is asked again on the least-loaded built
   lane. The first answer wins and the other copy's stream ends.
+  Digests a cache didn't answer go to the back of the queue, so they're
+  asked for again after every batch not yet sent.
+- A directory request other than the consensus race goes out right
+  behind its `BEGIN_DIR`, without waiting for `CONNECTED`, as Arti's
+  directory streams do. The consensus copies still wait, because the
+  first `CONNECTED` picks the copy that asks.
 - A cache that answers with none of the asked microdescriptors isn't
   counted as a failed directory guard. The batch goes back in the
   queue for another cache.

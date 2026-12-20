@@ -110,8 +110,13 @@ impl MdFetch {
     }
 
     fn requeue(&mut self, digests: Vec<Digest>) {
-        if !digests.is_empty() && self.queued.len() < MD_BATCHES_MAX {
+        if digests.is_empty() || self.queued.len() >= MD_BATCHES_MAX {
+            return;
+        }
+        if sim_canary!("client-md-retries-first") {
             self.queued.push(digests);
+        } else {
+            self.queued.insert(0, digests);
         }
     }
 }
