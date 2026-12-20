@@ -10,3 +10,4 @@ The rsa library has no release, and its API might change before 0.1.0.
 - `rsa-verify`: `Hashes`, the hash functions a verification calls, and `Sha2`, which provides the six SHA-2 functions of `sha2-hmac`.
 - `rsa-verify`: `x509`, RFC 4055's constraints on RSA key and signature algorithm identifiers and on their `RSASSA-PSS-params`, over the decoded values of `asn1`; and `tls`, the RSASSA-PSS and RSASSA-PKCS1-v1_5 signature schemes of TLS 1.3.
 - `rsa-verify`: Lean proofs that `verify_pss`, `verify_pkcs1v15`, `x509` and `tls` return the specification's verdict for every input. The theorems state the two inputs the crate refuses and RFC 8017 allows.
+- `rsa-verify`: `verify_pkcs1v15_unprefixed`, PKCS #1 v1.5 verification of padding around the bare signed data without a DigestInfo, as Tor signs its directory documents.

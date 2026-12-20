@@ -3,9 +3,12 @@
 ## Commands
 
 - `cargo clippy -p <crate> --all-targets` and `cargo test -p <crate> --locked` check one crate. Run only the checks for the crate you change while planned work remains, and the full validation once, on the final commit.
-- `cargo xtask hygiene` runs the static checks on the Rust code: comments, loop bounds, recursion, debug assertions, lint suppressions, copies of code with one home, and locks. `xtask/README.md` describes each check and the allowlist, which only shrinks.
+- `cargo xtask hygiene` runs the static checks on the Rust code: comments, loop bounds, function length, recursion, debug assertions, lint suppressions, lint tables and crate-root lints, copies of code with one home, and locks. It also fails on a crate listed neither in `SHIPPED_CRATES` in `xtask/src/hygiene/scope.rs` nor in `TOOL_CRATES` in the same file, so add a new crate to one of them. `xtask/README.md` describes each check and the allowlist, which only shrinks.
 - Each library under `libs/` keeps its own checks: `libs/<lib>/lean/check.sh` and `libs/<lib>/crates/<crate>/lean/check.sh` run its Lean specification and proofs through `lean/harness/check.sh`, and `libs/<lib>/fuzz` is a separate cargo workspace for `cargo +nightly fuzz run <target>`.
 - `crates/anon-rpc-tor/fuzz` runs the Tor client's parsers beside Arti 0.49's: `cargo +nightly fuzz run link`.
+- The simulation seeds run with their crate's `sim` feature: `cargo test -p anon-rpc-tor-native --features sim --test sim` and `cargo test -p anon-rpc --features test-route,sim --test sim`. `cargo test -p anon-rpc-tor-sim` runs the simulated Tor network's seeds, and its `arti` feature adds the Arti differentials. `SIM_TRACE`, `SIM_FROM`, `SIM_COUNT` and `SIM_SHRINK` drive a hunt, as `crates/anon-rpc-tor-native/README.md` shows.
+- `cargo kani` in a crate's directory runs the Kani proofs in its `proofs.rs` modules, such as `crates/anon-rpc-c-abi` and `libs/poll-loop/crates/poll-loop`.
+- `cargo xtask generate` rewrites the generated files, and `--check` reports each one that differs. It needs `bun install` in `impl/` and the cargo-about version that `CARGO_ABOUT` in `xtask/src/notices.rs` names.
 - `libs/rsa/lean/vectors/tor.py` rewrites `tor-unprefixed.txt` from a saved consensus and authority certificates; its docstring names the inputs.
 - `lean/lakefile.lean` is the Lean workspace, one package per library or crate that has Lean. Add a package with one `require` line.
 
@@ -23,8 +26,8 @@ A seed checks whole operations under every interleaving and fault the simulator 
 
 ## Decisions the code doesn't show
 
-- Every crate in the release dependency trees of `anon-rpc`, `anon-rpc-c-abi`, `anon-rpc-node`, `anon-rpc-wire`, `anon-rpc-catalog` and `anon-rpc-specifier` is first-party. Tests, benches, fuzz targets and xtask use third-party crates only as oracles (Arti, rustls, hyper, serde_json).
-- The Tor client in `crates/anon-rpc-tor` is sans-I/O: the driver gives it the time, randomness, socket events and storage results, and carries out what it asks. Its `clippy.toml` refuses clocks, OS entropy, thread spawns and hash-map iteration.
+- Every crate in the release dependency trees of `anon-rpc`, `anon-rpc-c-abi`, `anon-rpc-wire`, `anon-rpc-catalog` and `anon-rpc-specifier` is first-party, and so is every crate in the release tree of `anon-rpc-node`. `anon-rpc-tower` and `anon-rpc-alloy` are adapters for third-party APIs and sit outside that rule. Tests, benches, fuzz targets and xtask use third-party crates only as oracles (Arti, rustls, hyper, serde_json) and as tooling.
+- The Tor client in `crates/anon-rpc-tor` is sans-I/O and `no_std`: the driver in `crates/anon-rpc-tor-native` gives it the time, randomness, socket events and storage results, and carries out what it asks. The `clippy.toml` of the client, the driver and `anon-rpc` refuses clocks, OS entropy, thread-locals, locks, atomics, `OnceLock`, `LazyLock` and hash-map iteration, and the driver's also refuses thread spawns. Each keeps its state in one owner behind a bounded mailbox.
 - Arti is the oracle for the Tor client. Where this client refuses an input that Arti accepts, the reason is recorded in `plans/active/first-party-floor.progress.md`, and the fuzz target says so in its assertion.
 - `assert!` stays on in release for invariants. Bad input from a relay, a gateway, a host or the user is an operating error with a typed error, so don't assert on it. An expensive check goes behind the `sim` and `fuzz` features.
 - Give every loop, queue, retry and poll a named constant bound and a typed error at the bound. A `while` or `loop` that ends for another reason carries a `// Bound:` marker that says why it ends.
@@ -34,6 +37,7 @@ A seed checks whole operations under every interleaving and fault the simulator 
 - Give state in a release crate one owner instead of a `Mutex`, `RwLock` or `Condvar`: an actor behind a bounded mailbox, a oneshot, std atomics, or thread park and unpark for a blocked C caller. A lock that an OS or FFI boundary forces takes an allowlist row that states the boundary.
 - Never allocate from a length a peer sent; read it against the bytes in hand first.
 - Change a docs page in the commit that changes the code it describes.
+- The root `Cargo.toml` sets the release `opt-level` per crate. `docs/release-profile.md` gives the measurement behind each row; change a row with its measurement on that page.
 
 ## Commits
 

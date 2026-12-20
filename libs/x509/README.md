@@ -8,7 +8,7 @@ The certificate layer of a TLS 1.3 client, in the `no_std` crate `x509-verify`, 
 - Path validation (RFC 5280 section 6.1) with a bounded path search, and server identity (RFC 9525).
 - Merkle Tree Certificates (draft-ietf-plants-merkle-tree-certs-09): the Merkle subtree proofs and section 7.2's verification of a certificate whose signature is an `MTCProof`.
 
-The crate follows the Lean specification under `lean/` (`X509.Spec`) function by function, and each module names the part it implements. The signature primitives sit behind the `Verifier` trait. The `x509-verify-rustls` crate fills it with the algorithms that rustls's aws-lc-rs crypto provider verifies certificates with, from rustls-webpki 0.103.
+The crate follows the Lean specification under `lean/` (`X509.Spec`) function by function, and each module names the part it implements. The signature primitives sit behind the `Verifier` trait. The `x509-verify-rustls` crate fills it with the algorithms that rustls's aws-lc-rs crypto provider verifies certificates with, from rustls-webpki 0.103; it is the reference the fuzz targets and benchmarks compare against, and no released crate depends on it.
 
 ```rust
 use x509_verify::DateTime;

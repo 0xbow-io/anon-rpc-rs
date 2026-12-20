@@ -15,7 +15,7 @@ await build({
   format: "iife",
   platform: "browser",
   target: "es2022",
-  loader: { ".wasm": "binary" },
+  loader: { ".deflate": "binary" },
   legalComments: "none",
   charset: "utf8",
   logLevel: "warning",

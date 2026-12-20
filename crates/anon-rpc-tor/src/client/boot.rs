@@ -1115,7 +1115,7 @@ pub(super) fn parse_mds(
     let mut strays = Vec::new();
     let sorted = wanted.map(|wanted| {
         let mut sorted = wanted.to_vec();
-        sorted.sort_unstable();
+        crate::order::sort_by_prefix(&mut sorted, crate::order::digest_prefix, |digest| *digest);
         sorted
     });
     for document in dir::microdescs(text).take(super::netdir::MICRODESCS_MAX) {

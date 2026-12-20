@@ -35,6 +35,13 @@ header = """
  * caller. A blocking export called on that thread fails with
  * ANON_RPC_STATUS_INTERNAL_ERROR rather than wait on itself.
  *
+ * Workers. ABI 2 starts Tor workers and the replacing workers and pools
+ * built on them. anon_rpc_worker_new, anon_rpc_worker_from_bundle, and a
+ * specifier or bundle start check their JSON, then fail with
+ * ANON_RPC_STATUS_UNSUPPORTED: this library runs no worker bundles. A Tor
+ * worker's failure carries the client's kind of failure as the torKind
+ * entry of the error JSON's "details".
+ *
  * Memory. The caller passes live memory of the sizes it states. A pointer
  * may be null only where its export says so, or where its length is 0.
  */
@@ -42,3 +49,6 @@ header = """
 
 [parse]
 parse_deps = false
+
+[export]
+exclude = ["CFURLCreateFromFileSystemRepresentation", "CFURLSetResourcePropertyForKey", "CFRelease"]
