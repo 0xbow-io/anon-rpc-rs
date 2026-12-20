@@ -151,7 +151,9 @@ impl Shelf {
     }
 
     pub(crate) fn close(&self) {
-        self.core.closed.store(true, Ordering::Release);
+        if self.core.closed.swap(true, Ordering::AcqRel) {
+            return;
+        }
         let gone = with_held(prune);
         drop(gone);
     }
