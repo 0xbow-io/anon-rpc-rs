@@ -101,28 +101,12 @@ mod aarch64 {
     }
 
     #[kani::proof]
-    #[kani::unwind(18)]
-    #[kani::stub(core::arch::aarch64::vaeseq_u8, aese)]
-    #[kani::stub(core::arch::aarch64::vaesmcq_u8, aesmc)]
-    fn armv8_gctr_of_twelve_rounds_stays_in_bounds() {
-        let keys = [[7; 16]; aes::MAX_ROUND_KEYS];
-        let mut text = [3; GCTR_MAX];
-        let len = kani::any();
-        kani::assume(len <= GCTR_MAX);
-        let _ = aes::armv8::gctr(&keys, 12, &[5; 16], &mut text[..len]);
-    }
-
-    #[kani::proof]
     #[kani::unwind(16)]
     #[kani::stub(core::arch::aarch64::vaeseq_u8, aese)]
     #[kani::stub(core::arch::aarch64::vaesmcq_u8, aesmc)]
     fn armv8_encrypt_one_stays_in_bounds() {
         let keys: [[u8; 16]; aes::MAX_ROUND_KEYS] = kani::any();
-        let rounds = match kani::any::<u8>() % 3 {
-            0 => 10,
-            1 => 12,
-            _ => 14,
-        };
+        let rounds = if kani::any() { 10 } else { 14 };
         let _ = aes::armv8::encrypt_one(&keys, rounds, &kani::any());
     }
 
@@ -132,11 +116,7 @@ mod aarch64 {
     #[kani::stub(core::arch::aarch64::vaesmcq_u8, aesmc)]
     fn armv8_ctr_xor_stays_in_bounds() {
         let keys: [[u8; 16]; aes::MAX_ROUND_KEYS] = kani::any();
-        let rounds = match kani::any::<u8>() % 3 {
-            0 => 10,
-            1 => 12,
-            _ => 14,
-        };
+        let rounds = if kani::any() { 10 } else { 14 };
         let mut data: [u8; 64] = kani::any();
         let blocks = 2 + usize::from(kani::any::<u8>() % 3);
         aes::armv8::ctr_xor(&keys, rounds, &kani::any(), &mut data[..16 * blocks]);

@@ -43,12 +43,12 @@ theorem fused_spec (g : gcm.Gcm) (nr : Nat) (W : _root_.Array Aes.Word)
       step with GcmTag.lengths_spec (Slice.len aad) (Slice.len buf) (by simpa using hA)
         (by simpa using hC) as ⟨l, hlv⟩
       simp only [Slice.len_val] at hlv
-      rcases hc with ⟨_, s, hs, _⟩ | ⟨hcpu, hr, keys, hs, hkeys⟩
+      rcases hc with ⟨_, s, hs, _⟩ | ⟨hcpu, h14, hr, keys, hs, hkeys⟩
       · simp only [aes.Aes.gcm, hs, WP.spec_ok]
       · unfold aes.Aes.gcm
         simp only [hs]
         rw [← hr] at hkeys
-        step with Armv8.gcm_spec hcpu hpm keys g.aes.rounds (by rw [hr]; omega) W hkeys
+        step with Armv8.gcm_spec hcpu hpm keys g.aes.rounds (by rw [hr]; exact h14) W hkeys
           (Aes.cipher (ofInt 0) nr W) ps hp J aad buf l op as ⟨t, b2, hd, ht⟩
         rw [hr] at hd ht
         have hsz : ∀ l : List Std.U8, (bytesOf l).size = l.length := bytesOf_size

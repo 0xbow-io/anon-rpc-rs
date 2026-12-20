@@ -201,11 +201,13 @@ pub(crate) fn gctr(
         available(),
         "the AES backend runs only where the CPU has the instructions"
     );
+    assert!(
+        rounds == 10 || rounds == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
     match rounds {
         // SAFETY: `available` found the `aes` feature, the only one `gctr_aes` enables.
         10 => unsafe { gctr_aes::<10>(keys, j0, buffer) },
-        // SAFETY: as for 10 rounds.
-        12 => unsafe { gctr_aes::<12>(keys, j0, buffer) },
         // SAFETY: as for 10 rounds.
         _ => unsafe { gctr_aes::<14>(keys, j0, buffer) },
     }
@@ -408,11 +410,13 @@ pub(super) fn gcm(
         available() && pmull::available(),
         "the fused pass runs only where the CPU has AES and PMULL"
     );
+    assert!(
+        rounds == 10 || rounds == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
     match rounds {
         // SAFETY: `available` found the `aes` feature, the only one `gcm_aes` enables.
         10 => unsafe { gcm_aes::<10>(keys, powers, j0, aad, buffer, lengths, open) },
-        // SAFETY: as for 10 rounds.
-        12 => unsafe { gcm_aes::<12>(keys, powers, j0, aad, buffer, lengths, open) },
         // SAFETY: as for 10 rounds.
         _ => unsafe { gcm_aes::<14>(keys, powers, j0, aad, buffer, lengths, open) },
     }
@@ -518,11 +522,13 @@ pub(crate) fn encrypt_one(keys: &[Block; MAX_ROUND_KEYS], rounds: usize, block: 
         available(),
         "the AES backend runs only where the CPU has the instructions"
     );
+    assert!(
+        rounds == 10 || rounds == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
     match rounds {
         // SAFETY: `available` found the `aes` feature, the only one `encrypt_one_aes` enables.
         10 => unsafe { encrypt_one_aes::<10>(keys, block) },
-        // SAFETY: as for 10 rounds.
-        12 => unsafe { encrypt_one_aes::<12>(keys, block) },
         // SAFETY: as for 10 rounds.
         _ => unsafe { encrypt_one_aes::<14>(keys, block) },
     }
@@ -563,9 +569,12 @@ pub(crate) fn ctr_xor(
         available(),
         "the AES backend runs only where the CPU has the instructions"
     );
+    assert!(
+        rounds == 10 || rounds == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
     match rounds {
         10 => ctr_xor_rounds::<10>(keys, counter, data),
-        12 => ctr_xor_rounds::<12>(keys, counter, data),
         _ => ctr_xor_rounds::<14>(keys, counter, data),
     }
 }
