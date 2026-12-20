@@ -1,3 +1,16 @@
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::expect_used,
+        clippy::get_unwrap,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used,
+    )
+)]
 #![forbid(unsafe_code)]
 
 mod chain;
@@ -10,7 +23,7 @@ mod http;
 mod resolvers;
 mod verify;
 
-use std::process::ExitCode;
+use std::{fmt::Write as _, process::ExitCode};
 
 use clap::{Parser as _, error::ErrorKind};
 use serde_json::{Value, json};
@@ -21,6 +34,13 @@ use crate::{
     config::Env,
     error::{Error, Kind},
 };
+
+pub fn insert(object: &mut Value, key: &str, value: Value) {
+    assert!(object.is_object(), "a command result is a JSON object");
+    if let Value::Object(map) = object {
+        map.insert(key.to_owned(), value);
+    }
+}
 
 pub fn hex(bytes: &[u8]) -> String {
     format!("0x{}", alloy::hex::encode(bytes))
@@ -66,8 +86,8 @@ fn main() -> ExitCode {
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()
-                .expect("a Tokio runtime")
-                .block_on(commands::run(&ctx, cli.command))
+                .map_err(|e| Error::new(Kind::Io, format!("start the Tokio runtime: {e}")))
+                .and_then(|runtime| runtime.block_on(commands::run(&ctx, cli.command)))
         }
         Err(error) => Err(error),
     };
@@ -91,7 +111,7 @@ fn report(json: bool, outcome: Result<Value, Error>, secrets: &[String]) -> Exit
                     "error": { "kind": error.kind.as_str(), "message": error.message },
                 });
                 if let Some(result) = &error.result {
-                    out["result"] = result.clone();
+                    insert(&mut out, "result", result.clone());
                 }
                 println!("{}", redact(out.to_string()));
             } else {
@@ -147,10 +167,10 @@ fn render(value: &Value) -> String {
         let pad = "  ".repeat(open.len() - 1);
         let label = key.map_or_else(|| "-".to_owned(), |key| format!("{key}:"));
         if matches!(item, Value::Object(_) | Value::Array(_)) {
-            out.push_str(&format!("{pad}{label}\n"));
+            let _ = writeln!(out, "{pad}{label}");
             open.push(members(item));
         } else {
-            out.push_str(&format!("{pad}{label} {}\n", scalar(item)));
+            let _ = writeln!(out, "{pad}{label} {}", scalar(item));
         }
     }
     out

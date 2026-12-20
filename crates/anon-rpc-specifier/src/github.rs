@@ -1,4 +1,5 @@
 use std::{
+    fmt::Write as _,
     io::Write as _,
     process::{Command, Stdio},
 };
@@ -7,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::{
     error::{Error, Kind, Result},
-    hex,
+    hex, insert,
 };
 
 fn git(args: &[&str], input: Option<&[u8]>) -> Result<String> {
@@ -26,17 +27,18 @@ fn git(args: &[&str], input: Option<&[u8]>) -> Result<String> {
         command.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
     }
     let failed = |message: String| Error::new(Kind::Git, message);
+    let name = args.first().copied().unwrap_or_default();
     let mut child = command
         .spawn()
         .map_err(|e| failed(format!("run git: {e}")))?;
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
         stdin
             .write_all(input)
-            .map_err(|e| failed(format!("git {}: {e}", args[0])))?;
+            .map_err(|e| failed(format!("git {name}: {e}")))?;
     }
     let output = child
         .wait_with_output()
-        .map_err(|e| failed(format!("git {}: {e}", args[0])))?;
+        .map_err(|e| failed(format!("git {name}: {e}")))?;
     if !output.status.success() {
         return Err(failed(format!(
             "git {} failed: {}",
@@ -52,12 +54,11 @@ fn try_git(args: &[&str]) -> Option<String> {
 }
 
 pub fn parse_github_remote(url: &str) -> Option<(String, String)> {
-    let rest = match url.strip_prefix("git@github.com:") {
-        Some(rest) => rest,
-        None => {
-            let rest = url.strip_prefix("https://github.com/")?;
-            rest.strip_suffix('/').unwrap_or(rest)
-        }
+    let rest = if let Some(rest) = url.strip_prefix("git@github.com:") {
+        rest
+    } else {
+        let rest = url.strip_prefix("https://github.com/")?;
+        rest.strip_suffix('/').unwrap_or(rest)
     };
     let (owner, repo) = rest.split_once('/')?;
     let repo = repo
@@ -87,10 +88,10 @@ fn mktree(mut entries: Vec<(String, String)>, name: &str, meta: String) -> Resul
     entries.retain(|(entry, _)| entry != name);
     entries.push((name.to_owned(), meta));
     entries.sort();
-    let listing: String = entries
-        .iter()
-        .map(|(name, meta)| format!("{meta}\t{name}\n"))
-        .collect();
+    let mut listing = String::new();
+    for (name, meta) in &entries {
+        let _ = writeln!(listing, "{meta}\t{name}");
+    }
     git(&["mktree"], Some(listing.as_bytes()))
 }
 
@@ -134,35 +135,38 @@ pub fn upload(
     });
     if dry_run {
         let mut result = result;
-        result["planned"] = json!({ "push": format!("git push {remote} {refspec}") });
+        insert(
+            &mut result,
+            "planned",
+            json!({ "push": format!("git push {remote} {refspec}") }),
+        );
         return Ok(result);
     }
 
-    let commit = match (&base, present) {
-        (Some(base), true) => base.clone(),
-        _ => {
-            let inner = match &base {
-                Some(base)
-                    if try_git(&["rev-parse", "--verify", &format!("{base}:{dir}")]).is_some() =>
-                {
-                    entries(&format!("{base}:{dir}"))?
-                }
-                _ => Vec::new(),
-            };
-            let inner = mktree(inner, file, format!("100644 blob {blob}"))?;
-            let root = match &base {
-                Some(base) => entries(base)?,
-                None => Vec::new(),
-            };
-            let root = mktree(root, dir, format!("040000 tree {inner}"))?;
-            let message = format!("keccak: add {hash_hex}");
-            let mut args = vec!["commit-tree", root.as_str()];
-            if let Some(base) = &base {
-                args.extend(["-p", base.as_str()]);
+    let commit = if let (Some(base), true) = (&base, present) {
+        base.clone()
+    } else {
+        let inner = match &base {
+            Some(base)
+                if try_git(&["rev-parse", "--verify", &format!("{base}:{dir}")]).is_some() =>
+            {
+                entries(&format!("{base}:{dir}"))?
             }
-            args.extend(["-m", message.as_str()]);
-            git(&args, None)?
+            _ => Vec::new(),
+        };
+        let inner = mktree(inner, file, format!("100644 blob {blob}"))?;
+        let root = match &base {
+            Some(base) => entries(base)?,
+            None => Vec::new(),
+        };
+        let root = mktree(root, dir, format!("040000 tree {inner}"))?;
+        let message = format!("keccak: add {hash_hex}");
+        let mut args = vec!["commit-tree", root.as_str()];
+        if let Some(base) = &base {
+            args.extend(["-p", base.as_str()]);
         }
+        args.extend(["-m", message.as_str()]);
+        git(&args, None)?
     };
     git(
         &["update-ref", &format!("refs/heads/{branch}"), &commit],
@@ -170,6 +174,6 @@ pub fn upload(
     )?;
     git(&["push", remote, &refspec], None)?;
     let mut result = result;
-    result["commit"] = json!(commit);
+    insert(&mut result, "commit", json!(commit));
     Ok(result)
 }

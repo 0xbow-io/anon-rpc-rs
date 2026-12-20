@@ -287,7 +287,7 @@ fn a_read_back_mismatch_exits_4() {
             return (200, Vec::new(), reply);
         }
         ok_json(
-            json!({ "jsonrpc": "2.0", "id": body["id"], "result": format!("0x{}", "ff".repeat(32)) }),
+            &json!({ "jsonrpc": "2.0", "id": body["id"], "result": format!("0x{}", "ff".repeat(32)) }),
         )
     });
     let server = resolver(b"bundle".to_vec());
@@ -330,7 +330,7 @@ fn a_failed_verification_exits_5_with_the_deployment() {
     let Some(anvil) = Anvil::start() else { return };
     let sandbox = Sandbox::new();
     let verifier = serve(|_| {
-        ok_json(json!({ "status": "0", "message": "NOTOK", "result": "Invalid API Key" }))
+        ok_json(&json!({ "status": "0", "message": "NOTOK", "result": "Invalid API Key" }))
     });
     let (run, _server) = publish(
         &sandbox,
@@ -386,9 +386,9 @@ fn verifies_through_sourcify_and_waits_for_the_verdict() {
                 .into_bytes(),
         ),
         _ if counted.fetch_add(1, Ordering::SeqCst) == 0 => {
-            ok_json(json!({ "isJobCompleted": false }))
+            ok_json(&json!({ "isJobCompleted": false }))
         }
-        _ => ok_json(json!({ "isJobCompleted": true, "contract": { "match": "exact_match" } })),
+        _ => ok_json(&json!({ "isJobCompleted": true, "contract": { "match": "exact_match" } })),
     });
     let run = sandbox.run(
         &args(
@@ -437,12 +437,12 @@ fn verifies_through_etherscan_and_waits_for_the_verdict() {
     let counted = polls.clone();
     let verifier = serve(move |request| match request.form("action").as_deref() {
         Some("verifysourcecode") => {
-            ok_json(json!({ "status": "1", "message": "OK", "result": "guid-1" }))
+            ok_json(&json!({ "status": "1", "message": "OK", "result": "guid-1" }))
         }
         _ if counted.fetch_add(1, Ordering::SeqCst) == 0 => {
-            ok_json(json!({ "status": "0", "message": "NOTOK", "result": "Pending in queue" }))
+            ok_json(&json!({ "status": "0", "message": "NOTOK", "result": "Pending in queue" }))
         }
-        _ => ok_json(json!({ "status": "1", "message": "OK", "result": "Pass - Verified" })),
+        _ => ok_json(&json!({ "status": "1", "message": "OK", "result": "Pass - Verified" })),
     });
     let url = format!("{}/v2/api", verifier.url);
     let run = sandbox.run(
