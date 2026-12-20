@@ -177,10 +177,20 @@ impl<T: Tls> Conn<T> {
         if self.inbox.len() + bytes.len() > CIPHER_INBOX_MAX {
             return self.fail(ConnError::InboxFull);
         }
-        self.inbox.extend_from_slice(bytes);
         self.clock = Some(now);
-        let result = self.pump(now);
+        let result = self.stash(bytes).and_then(|()| self.pump(now));
         self.settle(result)
+    }
+
+    fn stash(&mut self, bytes: &[u8]) -> Result<(), ConnError> {
+        let rest = if self.inbox.is_empty() {
+            let used = self.tls.input(bytes).map_err(|TlsFailure| ConnError::Tls)?;
+            bytes.get(used..).unwrap_or_default()
+        } else {
+            bytes
+        };
+        self.inbox.extend_from_slice(rest);
+        Ok(())
     }
 
     pub fn closed_by_peer(&mut self) -> ConnError {
@@ -227,6 +237,7 @@ impl<T: Tls> Conn<T> {
             .write(&self.plain_out)
             .map_err(|TlsFailure| ConnError::Tls)?;
         self.plain_out.drain(..written);
+        crate::wire::release(&mut self.plain_out);
         Ok(())
     }
 
@@ -263,6 +274,7 @@ impl<T: Tls> Conn<T> {
                 .input(&self.inbox)
                 .map_err(|TlsFailure| ConnError::Tls)?;
             self.inbox.drain(..used);
+            crate::wire::release(&mut self.inbox);
             let read = self.read_plain()?;
             self.advance(now)?;
             self.write_plain()?;

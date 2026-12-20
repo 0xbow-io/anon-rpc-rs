@@ -255,11 +255,8 @@ fn unzstd(body: &[u8]) -> Result<Vec<u8>, FetchError> {
         .saturating_mul(ZSTD_RATIO_GUESS)
         .min(DECODED_LEN_MAX);
     for _ in 0..ZSTD_ATTEMPTS_MAX {
-        match decoder.decode(body, len, ZSTD_WINDOW_MAX) {
+        match decoder.decode_up_to(body, len, ZSTD_WINDOW_MAX) {
             Ok((bytes, [])) => return Ok(bytes),
-            Err(zstd_decoder::Error::Shorter { held }) => {
-                len = usize::try_from(held).map_err(|_| FetchError::Decode)?;
-            }
             Err(zstd_decoder::Error::Longer { at_least }) if len < DECODED_LEN_MAX => {
                 let wanted = usize::try_from(at_least).unwrap_or(usize::MAX);
                 len = wanted.max(len.saturating_mul(2)).min(DECODED_LEN_MAX);
@@ -494,7 +491,10 @@ impl<T: Transport> Client<T> {
         }
         let fetched_ms = self.now.mono_ms.saturating_sub(reading.started_ms);
         self.span_elapsed(Component::Fetch, fetch.doc.name(), fetched_ms, "");
-        let decoded = decode_response(&fetch.body, fetch.doc.anonymized());
+        let mut decoded = decode_response(&fetch.body, fetch.doc.anonymized());
+        if let (Doc::Consensus, Ok(kept)) = (&fetch.doc, &mut decoded) {
+            kept.shrink_to_fit();
+        }
         self.defer(Work::FetchDone(fetch.doc, fetch.source, decoded));
         true
     }
