@@ -1,6 +1,6 @@
 use std::{fs, path::Path};
 
-use super::{Audit, Fix, Stale, osv::LOCKFILES, registry};
+use super::{Audit, Finding, Fix, Stale, osv::LOCKFILES, registry};
 
 pub const FILE: &str = "dependency-audit.toml";
 
@@ -128,50 +128,70 @@ pub fn read(root: &Path) -> Result<Vec<Entry>, String> {
 
 pub fn apply(entries: &[Entry], today: &str, audit: &mut Audit) -> Result<(), String> {
     for entry in entries {
-        let matches: Vec<usize> = (0..audit.findings.len())
-            .filter(|&i| {
-                let finding = &audit.findings[i];
-                finding.accepted.is_none()
-                    && finding.package == entry.package
-                    && finding.ids.contains(&entry.id)
-                    && entry.lockfiles.contains(&finding.lockfile)
-            })
-            .collect();
-        if matches.is_empty() {
+        let found: Vec<&Finding> = audit.findings.iter().filter(|f| entry.covers(f)).collect();
+        if found.is_empty() {
             audit.stale.push(Stale {
                 id: entry.id.clone(),
                 package: entry.package.clone(),
             });
             continue;
         }
-
-        let mut shared = Vec::new();
-        if today > entry.review_by.as_str() {
-            shared.push(format!("its review date, {}, has passed", entry.review_by));
+        let shared = entry.lapses(today, &found)?;
+        for finding in audit.findings.iter_mut().filter(|f| entry.covers(f)) {
+            let mut lapsed = shared.clone();
+            lapsed.extend(entry.fix_lapse(&finding.fix));
+            finding.accepted = Some(entry.reason.clone());
+            finding.lapsed = lapsed;
         }
-        for lockfile in &entry.lockfiles {
-            if !matches
-                .iter()
-                .any(|&i| audit.findings[i].lockfile == *lockfile)
-            {
+    }
+    Ok(())
+}
+
+impl Entry {
+    fn covers(&self, finding: &Finding) -> bool {
+        finding.accepted.is_none()
+            && finding.package == self.package
+            && (finding.id == self.id || finding.aliases.contains(&self.id))
+            && self.lockfiles.contains(&finding.lockfile)
+    }
+
+    fn lapses(&self, today: &str, found: &[&Finding]) -> Result<Vec<String>, String> {
+        let mut shared = Vec::new();
+        if today > self.review_by.as_str() {
+            shared.push(format!("its review date, {}, has passed", self.review_by));
+        }
+        for lockfile in &self.lockfiles {
+            if !found.iter().any(|f| f.lockfile == *lockfile) {
                 shared.push(format!("{lockfile} no longer has it"));
             }
         }
-        let mut versions: Vec<String> = matches
-            .iter()
-            .map(|&i| audit.findings[i].version.clone())
-            .collect();
+        let mut versions: Vec<String> = found.iter().map(|f| f.version.clone()).collect();
         versions.sort();
         versions.dedup();
-        if versions != entry.versions {
+        if versions != self.versions {
             shared.push(format!(
                 "it locks {}, where the entry records {}",
                 list(&versions),
-                list(&entry.versions)
+                list(&self.versions)
             ));
         }
-        for blocker in entry.blocked_by.iter().flatten() {
-            let crates = entry.lockfiles.iter().any(|l| l == "Cargo.lock");
+        self.blockers_lapse(&mut shared)?;
+        let mut via: Vec<String> = found.iter().flat_map(|f| f.via.clone()).collect();
+        via.sort();
+        via.dedup();
+        if via != self.via {
+            shared.push(format!(
+                "it is pulled in by {}, where the entry records {}",
+                list(&via),
+                list(&self.via)
+            ));
+        }
+        Ok(shared)
+    }
+
+    fn blockers_lapse(&self, shared: &mut Vec<String>) -> Result<(), String> {
+        for blocker in self.blocked_by.iter().flatten() {
+            let crates = self.lockfiles.iter().any(|l| l == "Cargo.lock");
             let (release, reqs) = registry::newest(crates, &blocker.package, &blocker.dependency)?;
             let now = reqs.join(", ");
             if now.is_empty() {
@@ -186,38 +206,20 @@ pub fn apply(entries: &[Entry], today: &str, audit: &mut Audit) -> Result<(), St
                 ));
             }
         }
-        let mut via: Vec<String> = matches
-            .iter()
-            .flat_map(|&i| audit.findings[i].via.clone())
-            .collect();
-        via.sort();
-        via.dedup();
-        if via != entry.via {
-            shared.push(format!(
-                "it is pulled in by {}, where the entry records {}",
-                list(&via),
-                list(&entry.via)
-            ));
-        }
+        Ok(())
+    }
 
-        for &i in &matches {
-            let finding = &mut audit.findings[i];
-            let mut lapsed = shared.clone();
-            match (&entry.blocked_by, &finding.fix) {
-                (_, Fix::Refresh { .. })
-                | (None, Fix::None)
-                | (Some(_), Fix::Blocked { .. } | Fix::Upgrade { .. }) => {}
-                (None, _) => lapsed.push("a release fixes it, where the entry records none".into()),
-                (Some(_), _) => lapsed.push(
-                    "no release fixes it, where the entry records requirements that block one"
-                        .into(),
-                ),
-            }
-            finding.accepted = Some(entry.reason.clone());
-            finding.lapsed = lapsed;
+    fn fix_lapse(&self, fix: &Fix) -> Option<String> {
+        match (&self.blocked_by, fix) {
+            (_, Fix::Refresh { .. })
+            | (None, Fix::None)
+            | (Some(_), Fix::Blocked { .. } | Fix::Upgrade { .. }) => None,
+            (None, _) => Some("a release fixes it, where the entry records none".into()),
+            (Some(_), _) => Some(
+                "no release fixes it, where the entry records requirements that block one".into(),
+            ),
         }
     }
-    Ok(())
 }
 
 fn list(names: &[String]) -> String {

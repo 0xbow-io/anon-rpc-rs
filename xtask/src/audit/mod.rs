@@ -6,7 +6,14 @@ mod prompt;
 mod registry;
 mod slack;
 
-use std::{collections::BTreeMap, env, fmt::Write as _, fs, path::Path, process::Command};
+use std::{
+    collections::{BTreeMap, btree_map::Entry},
+    env,
+    fmt::Write as _,
+    fs,
+    path::Path,
+    process::Command,
+};
 
 use sha3::{Digest, Sha3_256};
 
@@ -16,7 +23,8 @@ pub struct Finding {
     pub lockfile: String,
     pub package: String,
     pub version: String,
-    pub ids: Vec<String>,
+    pub id: String,
+    pub aliases: Vec<String>,
     pub title: String,
     pub severity: Option<String>,
     pub via: Vec<String>,
@@ -61,7 +69,7 @@ impl Finding {
     }
 
     fn url(&self) -> String {
-        let id = &self.ids[0];
+        let id = &self.id;
         if id.starts_with("RUSTSEC-") {
             format!("https://rustsec.org/advisories/{id}.html")
         } else if id.starts_with("GHSA-") {
@@ -84,7 +92,7 @@ pub fn run(
     for hit in osv::scan(root)? {
         if let Some(kind) = hit.informational.clone() {
             audit.informational.push(Informational {
-                id: hit.ids[0].clone(),
+                id: hit.id.clone(),
                 lockfile: hit.lockfile,
                 package: hit.package,
                 version: hit.version,
@@ -93,46 +101,13 @@ pub fn run(
             });
             continue;
         }
-        let fixes =
-            |to: Option<&str>| to.is_none_or(|to| version(to).is_some_and(|v| !hit.affects(&v)));
-        let blocked = |blockers| {
-            hit.fixed_in()
-                .map_or(Fix::None, |to| Fix::Blocked { to, blockers })
-        };
-        let (fix, via) = if hit.lockfile == "Cargo.lock" {
-            let fix = match cargo::refresh(root, &hit.package, &hit.version)? {
-                Some(to) if fixes(to.as_deref()) => Fix::Refresh {
-                    to,
-                    command: format!("cargo update -p {}@{}", hit.package, hit.version),
-                },
-                _ => blocked(Vec::new()),
-            };
-            let spec = format!("{}@{}", hit.package, hit.version);
-            (fix, cargo::reached_from(root, &spec)?)
-        } else if let Some(project) = hit.lockfile.strip_suffix("/bun.lock") {
-            if !projects.contains_key(project) {
-                projects.insert(project.to_owned(), bun::project(root, project)?);
-            }
-            let plan = &projects[project];
-            let key = (hit.package.clone(), hit.version.clone());
-            let fix = match (plan.fixes.get(&key), plan.blocked.get(&key)) {
-                (Some(to), _) if fixes(Some(to)) => Fix::Refresh {
-                    to: Some(to.clone()),
-                    command: format!("bun audit fix --cwd {project}"),
-                },
-                (_, Some(blockers)) => blocked(blockers.clone()),
-                _ => hit.fixed_in().map_or(Fix::None, |to| Fix::Upgrade { to }),
-            };
-            (fix, plan.via(&hit.package, &hit.version))
-        } else {
-            let fix = hit.fixed_in().map_or(Fix::None, |to| Fix::Upgrade { to });
-            (fix, Vec::new())
-        };
+        let (fix, via) = remedy(root, &hit, &mut projects)?;
         audit.findings.push(Finding {
             lockfile: hit.lockfile,
             package: hit.package,
             version: hit.version,
-            ids: hit.ids,
+            id: hit.id,
+            aliases: hit.aliases,
             title: hit.title,
             severity: hit.severity,
             via,
@@ -167,6 +142,48 @@ pub fn run(
     Ok(!audit.findings.iter().any(Finding::needs_action) && audit.stale.is_empty())
 }
 
+fn remedy(
+    root: &Path,
+    hit: &osv::Hit,
+    projects: &mut BTreeMap<String, bun::Project>,
+) -> Result<(Fix, Vec<String>), String> {
+    let fixes =
+        |to: Option<&str>| to.is_none_or(|to| version(to).is_some_and(|v| !hit.affects(&v)));
+    let blocked = |blockers| {
+        hit.fixed_in()
+            .map_or(Fix::None, |to| Fix::Blocked { to, blockers })
+    };
+    if hit.lockfile == "Cargo.lock" {
+        let fix = match cargo::refresh(root, &hit.package, &hit.version)? {
+            Some(cargo::Refreshed { to }) if fixes(to.as_deref()) => Fix::Refresh {
+                to,
+                command: format!("cargo update -p {}@{}", hit.package, hit.version),
+            },
+            _ => blocked(Vec::new()),
+        };
+        let spec = format!("{}@{}", hit.package, hit.version);
+        return Ok((fix, cargo::reached_from(root, &spec)?));
+    }
+    let Some(project) = hit.lockfile.strip_suffix("/bun.lock") else {
+        let fix = hit.fixed_in().map_or(Fix::None, |to| Fix::Upgrade { to });
+        return Ok((fix, Vec::new()));
+    };
+    let plan = match projects.entry(project.to_owned()) {
+        Entry::Occupied(plan) => plan.into_mut(),
+        Entry::Vacant(slot) => slot.insert(bun::project(root, project)?),
+    };
+    let key = (hit.package.clone(), hit.version.clone());
+    let fix = match (plan.fixes.get(&key), plan.blocked.get(&key)) {
+        (Some(to), _) if fixes(Some(to)) => Fix::Refresh {
+            to: Some(to.clone()),
+            command: format!("bun audit fix --cwd {project}"),
+        },
+        (_, Some(blockers)) => blocked(blockers.clone()),
+        _ => hit.fixed_in().map_or(Fix::None, |to| Fix::Upgrade { to }),
+    };
+    Ok((fix, plan.via(&hit.package, &hit.version)))
+}
+
 fn render(audit: &Audit, pinned_actions: bool) -> String {
     let action: Vec<&Finding> = audit.findings.iter().filter(|f| f.needs_action()).collect();
     let accepted: Vec<&Finding> = audit
@@ -190,13 +207,29 @@ fn render(audit: &Audit, pinned_actions: bool) -> String {
     }
     out.push_str("\n\n");
 
+    needs_action(&mut out, &action);
+    stale_acceptances(&mut out, audit);
+    if let Some(prompt) = prompt::prompt(audit, pinned_actions) {
+        let _ = writeln!(
+            out,
+            "<details><summary>Prompt to fix with an agent</summary>\n\n\
+             ```text\n{prompt}```\n\n</details>\n"
+        );
+    }
+
+    accepted_table(&mut out, &accepted);
+    informational(&mut out, audit);
+    out
+}
+
+fn needs_action(out: &mut String, action: &[&Finding]) {
     if !action.is_empty() {
         out.push_str(
             "### Needs action\n\n\
              | Advisory | Package | Lockfile | Severity | Via | Fix |\n\
              | --- | --- | --- | --- | --- | --- |\n",
         );
-        for finding in &action {
+        for finding in action {
             let _ = writeln!(
                 out,
                 "| {} | {} | {} | {} | {} | {} |",
@@ -210,7 +243,9 @@ fn render(audit: &Audit, pinned_actions: bool) -> String {
         }
         out.push('\n');
     }
+}
 
+fn stale_acceptances(out: &mut String, audit: &Audit) {
     if !audit.stale.is_empty() {
         let _ = writeln!(
             out,
@@ -222,22 +257,16 @@ fn render(audit: &Audit, pinned_actions: bool) -> String {
         }
         out.push('\n');
     }
+}
 
-    if let Some(prompt) = prompt::prompt(audit, pinned_actions) {
-        let _ = writeln!(
-            out,
-            "<details><summary>Prompt to fix with an agent</summary>\n\n\
-             ```text\n{prompt}```\n\n</details>\n"
-        );
-    }
-
+fn accepted_table(out: &mut String, accepted: &[&Finding]) {
     if !accepted.is_empty() {
         out.push_str(
             "### Accepted\n\n\
              | Advisory | Package | Lockfile | Via | Fix | Reason |\n\
              | --- | --- | --- | --- | --- | --- |\n",
         );
-        for finding in &accepted {
+        for finding in accepted {
             let _ = writeln!(
                 out,
                 "| {} | {} | {} | {} | {} | {} |",
@@ -251,7 +280,9 @@ fn render(audit: &Audit, pinned_actions: bool) -> String {
         }
         out.push('\n');
     }
+}
 
+fn informational(out: &mut String, audit: &Audit) {
     if !audit.informational.is_empty() {
         out.push_str(
             "### Informational advisories\n\n\
@@ -273,7 +304,6 @@ fn render(audit: &Audit, pinned_actions: bool) -> String {
         }
         out.push('\n');
     }
-    out
 }
 
 fn highest(audit: &Audit) -> Option<&'static str> {
@@ -323,7 +353,7 @@ fn action_text(finding: &Finding) -> String {
 fn advisory(finding: &Finding) -> String {
     format!(
         "{} {}",
-        linked(&finding.ids[0], &finding.url()),
+        linked(&finding.id, &finding.url()),
         literal(&finding.title)
     )
 }
@@ -375,7 +405,7 @@ fn annotate(audit: &Audit) {
     for finding in audit.findings.iter().filter(|f| f.needs_action()) {
         println!(
             "::error title={} in {} {}::{}",
-            escape(&finding.ids[0]),
+            escape(&finding.id),
             escape(&finding.package),
             escape(&finding.version),
             escape(&format!("{}: {}", finding.lockfile, action_text(finding))),
@@ -409,7 +439,7 @@ fn fingerprint(audit: &Audit) -> String {
                 f.lockfile,
                 f.package,
                 f.version,
-                f.ids[0],
+                f.id,
                 f.severity.as_deref().unwrap_or_default(),
                 f.via.join(", "),
                 action_text(f)
@@ -424,7 +454,10 @@ fn fingerprint(audit: &Audit) -> String {
         .collect();
     keys.sort();
     let digest = Sha3_256::digest(keys.join("\n").as_bytes());
-    digest[..8].iter().map(|b| format!("{b:02x}")).collect()
+    digest.iter().take(8).fold(String::new(), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
 }
 
 fn version(text: &str) -> Option<semver::Version> {
@@ -464,7 +497,8 @@ mod tests {
             lockfile: "Cargo.lock".to_owned(),
             package: "a".to_owned(),
             version: "1.0.0".to_owned(),
-            ids: vec![id.to_owned()],
+            id: id.to_owned(),
+            aliases: Vec::new(),
             title: title.to_owned(),
             severity: None,
             via: Vec::new(),

@@ -75,10 +75,12 @@ fn rewrite_doc(path: &str, contents: &str, version: &str) -> Result<String, Stri
         let mut copied = 0;
         let mut i = 1;
         // Bound: each pass advances `i` by at least one byte of the line.
-        while i < bytes.len() {
-            let after_v = bytes[i - 1] == b'v' && (i < 2 || !bytes[i - 2].is_ascii_alphanumeric());
-            let follows = after_v || matches!(bytes[i - 1], b'-' | b':');
-            match version_len(&bytes[i..]).filter(|_| follows) {
+        while let Some(rest) = bytes.get(i..).filter(|rest| !rest.is_empty()) {
+            let before = bytes.get(i - 1).copied().unwrap_or_default();
+            let word_before = i.checked_sub(2).and_then(|at| bytes.get(at));
+            let after_v = before == b'v' && word_before.is_none_or(|b| !b.is_ascii_alphanumeric());
+            let follows = after_v || matches!(before, b'-' | b':');
+            match version_len(rest).filter(|_| follows) {
                 Some(len) => {
                     out.push_str(&line[copied..i]);
                     out.push_str(version);
@@ -98,7 +100,10 @@ fn rewrite_doc(path: &str, contents: &str, version: &str) -> Result<String, Stri
 }
 
 fn version_len(s: &[u8]) -> Option<usize> {
-    let digits = |from: usize| s[from..].iter().take_while(|b| b.is_ascii_digit()).count();
+    let digits = |from: usize| {
+        let rest = s.get(from..).unwrap_or_default();
+        rest.iter().take_while(|b| b.is_ascii_digit()).count()
+    };
     let mut end = 0;
     for part in 0..3 {
         if part > 0 {
@@ -120,7 +125,9 @@ fn version_len(s: &[u8]) -> Option<usize> {
     };
     if s.get(end) == Some(&b'-') {
         let mut pre = end + 1;
-        let letters = s[pre..]
+        let letters = s
+            .get(pre..)
+            .unwrap_or_default()
             .iter()
             .take_while(|b| b.is_ascii_lowercase())
             .count();
@@ -146,7 +153,8 @@ fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> 
         let trimmed = line.trim_start();
         let indent = &line[..line.len() - trimmed.len()];
         let ending = if line.ends_with('\n') { "\n" } else { "" };
-        let rewritten = if path.ends_with(".json") || path.ends_with("bun.lock") {
+        let extension = Path::new(path).extension().and_then(|ext| ext.to_str());
+        let rewritten = if extension == Some("json") || path.ends_with("bun.lock") {
             let follows = names_package && trimmed.starts_with("\"version\": ");
             names_package = NPM_PACKAGES
                 .iter()
@@ -174,7 +182,7 @@ fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> 
             }
             (names_package && indent == "    " && trimmed.starts_with("version: "))
                 .then(|| format!("{indent}version: \"{version}\"{ending}"))
-        } else if path.ends_with(".yaml") {
+        } else if extension == Some("yaml") {
             trimmed
                 .starts_with("version: ")
                 .then(|| format!("version: {version}{ending}"))

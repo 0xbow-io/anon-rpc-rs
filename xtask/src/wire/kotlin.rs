@@ -142,7 +142,13 @@ fn union_type(out: &mut String, union: &Union) {
         out.push_str("\n\n");
     }
     out.push_str("    companion object\n}\n\n");
+    union_decoder(out, union);
+    union_encoder(out, union);
+    codec_members(out, name);
+}
 
+fn union_decoder(out: &mut String, union: &Union) {
+    let name = union.name;
     let _ = write!(
         out,
         "@AnonRpcWireApi\nfun {name}.Companion.fromJson(json: Any?): {name} = when (json) {{\n"
@@ -175,14 +181,14 @@ fn union_type(out: &mut String, union: &Union) {
                 format!("{class}.also {{ Wire.unit(content, \"{name}\") }}"),
             )),
             Form::Bytes(tag) | Form::Buffer(tag) => {
-                tagged.push((tag, format!("{class}(Wire.bytes(content, \"{name}\"))")))
+                tagged.push((tag, format!("{class}(Wire.bytes(content, \"{name}\"))")));
             }
             Form::Entries(tag) => tagged.push((
                 tag,
                 format!("{class}(Wire.entries(content, \"{name}\") {{ fromJson(it) }})"),
             )),
             Form::Text(tag) => {
-                tagged.push((tag, format!("{class}(Wire.string(content, \"{name}\"))")))
+                tagged.push((tag, format!("{class}(Wire.string(content, \"{name}\"))")));
             }
             Form::Json(tag) => tagged.push((tag, format!("{class}(content)"))),
         }
@@ -201,7 +207,10 @@ fn union_type(out: &mut String, union: &Union) {
         );
     }
     let _ = writeln!(out, "    else -> throw Wire.invalid(\"{name}\")\n}}\n");
+}
 
+fn union_encoder(out: &mut String, union: &Union) {
+    let name = union.name;
     let _ = write!(
         out,
         "@AnonRpcWireApi\nfun {name}.toJson(): Any = when (this) {{\n"
@@ -233,7 +242,6 @@ fn union_type(out: &mut String, union: &Union) {
         out.push('\n');
     }
     out.push_str("}\n");
-    codec_members(out, name);
 }
 
 fn field_type(ty: Ty) -> String {

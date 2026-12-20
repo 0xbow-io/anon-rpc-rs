@@ -28,13 +28,23 @@ pub fn project(root: &Path, project: &str) -> Result<Project, String> {
         ))
     };
     let mut fixes = BTreeMap::new();
-    for fix in plan["fixes"].as_array().into_iter().flatten() {
+    for fix in plan
+        .get("fixes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         if let (Some(key), Some(to)) = (key(fix), fix["to"].as_str()) {
             fixes.insert(key, to.to_owned());
         }
     }
     let mut blocked = BTreeMap::new();
-    for entry in plan["blocked"].as_array().into_iter().flatten() {
+    for entry in plan
+        .get("blocked")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let blockers = entry["blockers"]
             .as_array()
             .into_iter()
@@ -86,8 +96,9 @@ fn dependents(
     let text = fs::read_to_string(root.join(&path)).map_err(|e| format!("read {path}: {e}"))?;
     let lock: Value = serde_json::from_str(&strip_trailing_commas(&text))
         .map_err(|e| format!("parse {path}: {e}"))?;
-    let packages = lock["packages"]
-        .as_object()
+    let packages = lock
+        .get("packages")
+        .and_then(Value::as_object)
         .ok_or(format!("{path} has no packages"))?;
     let locked = |key: &str| -> Option<Package> {
         let spec = packages.get(key)?[0].as_str()?;
@@ -97,14 +108,15 @@ fn dependents(
     let resolve = |key: &str, dependency: &str| -> Option<Package> {
         let segments = segments(key);
         (0..=segments.len()).rev().find_map(|depth| {
-            let mut path = segments[..depth].to_vec();
+            let mut path = segments.get(..depth)?.to_vec();
             path.push(dependency);
             locked(&path.join("/"))
         })
     };
     let mut dependents: BTreeMap<Package, Vec<Result<Package, String>>> = BTreeMap::new();
 
-    for (path, workspace) in lock["workspaces"].as_object().into_iter().flatten() {
+    let workspaces = lock.get("workspaces").and_then(Value::as_object);
+    for (path, workspace) in workspaces.into_iter().flatten() {
         let prefix = workspace["name"]
             .as_str()
             .filter(|_| !path.is_empty())
@@ -146,8 +158,10 @@ fn dependents(
             Err(name)
         };
         for kind in ["dependencies", "optionalDependencies", "peerDependencies"] {
-            for dependency in entry[2][kind]
-                .as_object()
+            for dependency in entry
+                .get(2)
+                .and_then(|meta| meta.get(kind))
+                .and_then(Value::as_object)
                 .into_iter()
                 .flatten()
                 .map(|(n, _)| n)

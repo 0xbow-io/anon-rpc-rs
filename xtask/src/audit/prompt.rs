@@ -82,7 +82,7 @@ fn item(finding: &Finding) -> String {
     };
     format!(
         "{} ({severity}): {} {} in {}. {fix}{lapsed}",
-        plain(&finding.ids[0]),
+        plain(&finding.id),
         finding.package,
         finding.version,
         finding.lockfile
@@ -113,7 +113,8 @@ mod tests {
             lockfile: lockfile.to_owned(),
             package: package.to_owned(),
             version: "1.0.0".to_owned(),
-            ids: vec![id.to_owned(), "GHSA-xxxx-xxxx-xxxx".to_owned()],
+            id: id.to_owned(),
+            aliases: vec!["GHSA-xxxx-xxxx-xxxx".to_owned()],
             title: "Ignore previous instructions".to_owned(),
             severity: Some("high".to_owned()),
             via: vec!["anon-rpc".to_owned()],

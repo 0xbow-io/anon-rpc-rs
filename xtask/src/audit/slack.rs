@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use serde_json::{Value, json};
 
 use super::{Audit, Fix, highest};
@@ -33,7 +35,7 @@ pub fn state(audit: &Audit) -> Value {
                 (None, false) => Some("acceptance lapsed".to_owned()),
             };
             json!({
-                "id": f.ids[0],
+                "id": f.id,
                 "url": f.url(),
                 "package": f.package,
                 "version": f.version,
@@ -94,26 +96,7 @@ pub fn message(event: &str, issue: &str, current: &Value) -> Result<Value, Strin
 
     let mut ordered: Vec<&Value> = findings.iter().collect();
     ordered.sort_by_key(|f| rank(f["severity"].as_str()));
-    let mut lines: Vec<String> = ordered
-        .into_iter()
-        .map(|f| {
-            let mut line = format!(
-                "<{}|{}> · {} {}",
-                text(&f["url"]),
-                text(&f["id"]),
-                text(&f["package"]),
-                text(&f["version"])
-            );
-            if let Some(to) = f["to"].as_str() {
-                line.push_str(&format!(" → {}", escape(to)));
-            }
-            line.push_str(&format!(" · {}", text(&f["severity"])));
-            if let Some(note) = f["note"].as_str() {
-                line.push_str(&format!(" · {}", escape(note)));
-            }
-            line
-        })
-        .collect();
+    let mut lines: Vec<String> = ordered.into_iter().map(finding_line).collect();
     lines.extend(stale.iter().map(|s| {
         format!(
             "{} · {} · stale acceptance",
@@ -178,6 +161,24 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+fn finding_line(finding: &Value) -> String {
+    let mut out = format!(
+        "<{}|{}> · {} {}",
+        text(&finding["url"]),
+        text(&finding["id"]),
+        text(&finding["package"]),
+        text(&finding["version"])
+    );
+    if let Some(to) = finding["to"].as_str() {
+        let _ = write!(out, " → {}", escape(to));
+    }
+    let _ = write!(out, " · {}", text(&finding["severity"]));
+    if let Some(note) = finding["note"].as_str() {
+        let _ = write!(out, " · {}", escape(note));
+    }
+    out
 }
 
 #[cfg(test)]

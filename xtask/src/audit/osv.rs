@@ -21,7 +21,8 @@ pub struct Hit {
     pub lockfile: String,
     pub package: String,
     pub version: String,
-    pub ids: Vec<String>,
+    pub id: String,
+    pub aliases: Vec<String>,
     pub title: String,
     pub severity: Option<String>,
     pub informational: Option<String>,
@@ -53,9 +54,20 @@ impl Hit {
             .affected
             .iter()
             .flat_map(|affected| affected["ranges"].as_array().cloned().unwrap_or_default())
-            .filter(|range| range["type"] != "GIT")
-            .flat_map(|range| range["events"].as_array().cloned().unwrap_or_default())
-            .filter_map(|event| event["fixed"].as_str().map(str::to_owned))
+            .filter(|range| range.get("type").and_then(Value::as_str) != Some("GIT"))
+            .flat_map(|range| {
+                range
+                    .get("events")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .filter_map(|event| {
+                event
+                    .get("fixed")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
             .filter(|fixed| match (version(fixed), &current) {
                 (Some(fixed), Some(current)) => fixed > *current && !self.affects(&fixed),
                 _ => true,
@@ -134,7 +146,10 @@ pub fn scan(root: &Path) -> Result<Vec<Hit>, String> {
 fn hits(report: &Value) -> Result<Vec<Hit>, String> {
     let mut hits = Vec::new();
     for result in report["results"].as_array().into_iter().flatten() {
-        let path = result["source"]["path"].as_str().unwrap_or_default();
+        let path = result
+            .pointer("/source/path")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let lockfile = LOCKFILES
             .iter()
             .find(|lockfile| path.ends_with(*lockfile))
@@ -170,28 +185,32 @@ fn hits(report: &Value) -> Result<Vec<Hit>, String> {
                         .filter_map(|v| v.as_str().map(str::to_owned))
                         .collect()
                 };
-                let mut ids = strings("ids");
-                let Some(vulnerability) = vulnerabilities
-                    .iter()
-                    .find(|v| ids.iter().any(|id| v["id"] == id.as_str()))
-                else {
+                let grouped = strings("ids");
+                let Some(vulnerability) = vulnerabilities.iter().find(|v| {
+                    v.get("id")
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| grouped.iter().any(|g| g == id))
+                }) else {
                     return Err(format!(
-                        "osv-scanner's output groups {ids:?} for {name}, which match none of its advisories"
+                        "osv-scanner's output groups {grouped:?} for {name}, which match none of its advisories"
                     ));
                 };
                 let id = text(vulnerability, "id")?;
-                ids.retain(|other| *other != id);
-                ids.insert(0, id.clone());
+                let mut aliases: Vec<String> =
+                    grouped.into_iter().filter(|other| *other != id).collect();
                 for alias in strings("aliases") {
-                    if !ids.contains(&alias) {
-                        ids.push(alias);
+                    if alias != id && !aliases.contains(&alias) {
+                        aliases.push(alias);
                     }
                 }
                 let affected: Vec<Value> = vulnerability["affected"]
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .filter(|affected| affected["package"]["name"] == name.as_str())
+                    .filter(|affected| {
+                        affected.pointer("/package/name").and_then(Value::as_str)
+                            == Some(name.as_str())
+                    })
                     .cloned()
                     .collect();
                 hits.push(Hit {
@@ -199,20 +218,23 @@ fn hits(report: &Value) -> Result<Vec<Hit>, String> {
                     package: name.clone(),
                     version: text(&package["package"], "version")?,
                     title: vulnerability["summary"].as_str().unwrap_or(&id).to_owned(),
-                    severity: vulnerability["database_specific"]["severity"]
-                        .as_str()
+                    severity: vulnerability
+                        .pointer("/database_specific/severity")
+                        .and_then(Value::as_str)
                         .map(str::to_lowercase)
                         .or_else(|| {
                             let score = group["max_severity"].as_str()?.parse().ok()?;
                             level(score).map(str::to_owned)
                         }),
                     informational: affected.iter().find_map(|affected| {
-                        affected["database_specific"]["informational"]
-                            .as_str()
+                        affected
+                            .pointer("/database_specific/informational")
+                            .and_then(Value::as_str)
                             .map(str::to_owned)
                     }),
                     affected,
-                    ids,
+                    id,
+                    aliases,
                 });
             }
         }
@@ -303,7 +325,8 @@ mod tests {
             json!([{"ids": ["RUSTSEC-2026-0001", "GHSA-xxxx-xxxx-xxxx"]}]),
         ))
         .unwrap();
-        assert_eq!(found[0].ids, ["RUSTSEC-2026-0001", "GHSA-xxxx-xxxx-xxxx"]);
+        assert_eq!(found[0].id, "RUSTSEC-2026-0001");
+        assert_eq!(found[0].aliases, ["GHSA-xxxx-xxxx-xxxx"]);
         assert!(hits(&report(json!([{"ids": ["RUSTSEC-2026-0001"]}]))).is_err());
         assert!(hits(&report(json!([{"ids": ["RUSTSEC-2026-0002"]}]))).is_err());
         assert!(hits(&report(json!([]))).is_err());
