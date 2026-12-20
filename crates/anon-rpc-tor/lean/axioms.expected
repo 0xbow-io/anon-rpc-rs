@@ -1,4 +1,4 @@
-axiom-audit: 4293 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 4493 declarations, none beyond propext, Classical.choice, Quot.sound
 'AnonRpcTor.Proofs.u8_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u16_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u32_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -76,3 +76,5 @@ axiom-audit: 4293 declarations, none beyond propext, Classical.choice, Quot.soun
 'AnonRpcTor.Spec.Http.acceptEncoding_plain' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.Http.codings_anonymized' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Spec.Http.encoding_advertised' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.keyword_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Spec.Netdoc.keywordOf_keywordLine' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -12,6 +12,7 @@ import AnonRpcTor.Proofs.Fenwick
 import AnonRpcTor.Proofs.Weights
 import AnonRpcTor.Proofs.Crypt
 import AnonRpcTor.Proofs.DirClient
+import AnonRpcTor.Proofs.Lex
 
 open Lean Elab Command
 
@@ -117,3 +118,5 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Spec.Http.acceptEncoding_plain
 #print axioms AnonRpcTor.Spec.Http.codings_anonymized
 #print axioms AnonRpcTor.Spec.Http.encoding_advertised
+#print axioms AnonRpcTor.Proofs.keyword_spec
+#print axioms AnonRpcTor.Spec.Netdoc.keywordOf_keywordLine
