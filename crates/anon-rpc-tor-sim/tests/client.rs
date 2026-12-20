@@ -16,6 +16,8 @@ const LARGE_SEEDS: &[u64] = &[0, 1];
 
 const DEAD_FALLBACK_SEEDS: &[u64] = &[0, 4];
 
+const GUARDS_FLAP_SEEDS: &[u64] = &[0, 2];
+
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
 }
@@ -41,11 +43,19 @@ fn dead_fallbacks_fail(seed: u64) -> bool {
     matches!(verdict(&outcome), Verdict::Fail(_))
 }
 
+fn guards_flap_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::guards_flap_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
 fn worlds_catch() -> bool {
     LARGE_SEEDS.iter().any(|&seed| large_fails(seed))
         || DEAD_FALLBACK_SEEDS
             .iter()
             .any(|&seed| dead_fallbacks_fail(seed))
+        || GUARDS_FLAP_SEEDS
+            .iter()
+            .any(|&seed| guards_flap_fails(seed))
 }
 
 fn accepts_mutated(outcome: &Outcome, change: &dyn Fn(&mut Outcome)) -> bool {
@@ -175,6 +185,12 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             panic!("dead fallbacks seed {seed}: {:?}", verdict(&outcome));
         };
     }
+    for &seed in GUARDS_FLAP_SEEDS {
+        let outcome = client::run_plan(seed, client::guards_flap_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("guards flap seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
     let mut uncaught = Vec::new();
     for name in client_canaries() {
         arm(Some(name));
@@ -186,6 +202,11 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                 DEAD_FALLBACK_SEEDS
                     .iter()
                     .find(|&&seed| dead_fallbacks_fail(seed))
+            })
+            .or_else(|| {
+                GUARDS_FLAP_SEEDS
+                    .iter()
+                    .find(|&&seed| guards_flap_fails(seed))
             });
         arm(None);
         match caught {

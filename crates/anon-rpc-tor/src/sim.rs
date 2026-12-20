@@ -124,6 +124,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Guards are judged against the directory only when it first becomes usable, not when the rest of its microdescriptors arrive.",
     },
     Canary {
+        name: "client-unreached-guard-spends-attempt",
+        sentence: "The client counts a directory guard it couldn't reach against the directory attempt budget.",
+    },
+    Canary {
         name: "client-md-retries-first",
         sentence: "The client asks again for unanswered microdescriptors before the batches it hasn't sent yet.",
     },

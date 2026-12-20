@@ -74,7 +74,9 @@ while let Some(output) = client.poll_output() {
 - A fallback that fails is not asked again during that bootstrap, and
   at most eight requests are made before bootstrap fails with
   `TorDirectoryError`. Each answered microdescriptor batch starts the
-  count again.
+  count again. A directory guard the client couldn't reach doesn't use
+  up a request, because the guard manager marks it down and picks the
+  next one; up to 32 such guards are forgiven in a bootstrap.
 - A first start asks three fallbacks for the consensus at once, as Arti
   opens three channels. The first copy whose stream connects sends the
   request, and the others end their streams before they ask. Their

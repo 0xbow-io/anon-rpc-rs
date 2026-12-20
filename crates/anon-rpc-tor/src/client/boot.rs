@@ -27,6 +27,7 @@ pub(crate) const PREEMPTIVE_PORT: u16 = 443;
 pub(crate) const PREEMPTIVE_INTERVAL_MS: u64 = 10_000;
 pub(crate) const CONSENSUS_RACE_MAX: usize = 3;
 pub(crate) const TRIED_SOURCES_MAX: usize = 64;
+pub(crate) const DIR_REFUNDS_MAX: u32 = 32;
 pub(crate) const REFRESH_RETRY_S: u64 = 60;
 const MS_PER_S: u64 = 1_000;
 
@@ -226,6 +227,7 @@ pub(crate) struct Boot {
     mds_text: String,
     pub(super) md: MdFetch,
     pub(super) attempts: u32,
+    pub(super) refunds: u32,
     pub(super) tried: Vec<[u8; 20]>,
     conn: ConnStatus,
     skew: Skew,
@@ -247,6 +249,7 @@ impl Boot {
             mds_text: String::new(),
             md: MdFetch::new(),
             attempts: 0,
+            refunds: 0,
             tried: Vec::new(),
             conn: ConnStatus::Unknown,
             skew: Skew::None,
@@ -433,6 +436,7 @@ impl<T: Transport> Client<T> {
             }
         };
         self.boot.attempts = 0;
+        self.boot.refunds = 0;
         self.boot.tried.clear();
         if !self.boot.announced {
             self.boot.began_ms = now_ms;
@@ -667,6 +671,12 @@ impl<T: Transport> Client<T> {
 
     fn fetch_retry(&mut self, doc: Doc, source: Source, kind: Kind) {
         self.span(Component::Boot, "retry", kind.name());
+        let unreached_guard = kind == Kind::TorAccessFailed && source.guard.is_some();
+        let refund = unreached_guard && !sim_canary!("client-unreached-guard-spends-attempt");
+        if refund && self.boot.refunds < DIR_REFUNDS_MAX {
+            self.boot.refunds += 1;
+            self.boot.attempts = self.boot.attempts.saturating_sub(1);
+        }
         self.note_dir_cache(&source, false);
         if self.boot.tried.len() < TRIED_SOURCES_MAX {
             self.boot.tried.push(source.ids.rsa);
@@ -831,6 +841,7 @@ impl<T: Transport> Client<T> {
             net.has_enough_paths() && !sim_canary!("client-waits-for-every-microdescriptor");
         self.boot.net = Some(net);
         self.boot.attempts = 0;
+        self.boot.refunds = 0;
         self.boot.tried.clear();
         let now_ms = self.now.mono_ms;
         let phase = self.take_phase();
@@ -972,6 +983,7 @@ impl<T: Transport> Client<T> {
         };
         let (consensus, elapsed_ms) = ready.refresh(self.now.mono_ms);
         self.boot.attempts = 0;
+        self.boot.refunds = 0;
         self.boot.tried.clear();
         self.enter("ready", elapsed_ms, Phase::Consensus(consensus));
         self.fetch_doc(Doc::Consensus);

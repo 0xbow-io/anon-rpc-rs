@@ -4,7 +4,8 @@ use anon_rpc_tor::client::Component;
 use anon_rpc_tor::kind::Kind;
 
 use crate::client::{
-    DirectorySize, FALLBACKS, FALLBACKS_FROM, Fault, ONION_REQUEST, Outcome, Plan, Verdict, Warm,
+    DirectorySize, FALLBACKS, FALLBACKS_FROM, Fault, GUARDS, ONION_REQUEST, Outcome, Plan, Verdict,
+    Warm,
 };
 use crate::onion::Behavior as OnionBehavior;
 use crate::relay::Event;
@@ -46,6 +47,7 @@ fn exercised(outcome: &Outcome) -> bool {
         | Fault::TruncatingCache { relay }
         | Fault::ResetCache { relay } => asked(relay),
         Fault::GuardsDown => observed.connects.iter().any(|relay| *relay < 2),
+        Fault::GuardsFlap => observed.connects.iter().any(|relay| *relay < GUARDS),
         Fault::SilentConnect { relay } => observed.connects.contains(&relay),
         Fault::SilentFallbacks => observed
             .connects
@@ -181,11 +183,12 @@ fn check_warm(outcome: &Outcome) -> Result<(), String> {
         ));
     }
     let fallbacks = FALLBACKS_FROM..FALLBACKS_FROM + FALLBACKS;
+    let guards_down = plan.fault == Fault::GuardsFlap;
     if let Some(relay) = outcome
         .observed
         .warm_connects
         .iter()
-        .find(|relay| fallbacks.contains(*relay))
+        .find(|relay| fallbacks.contains(*relay) && !guards_down)
     {
         return Err(format!(
             "the warm start reached fallback {relay} although it knew its directory guards"

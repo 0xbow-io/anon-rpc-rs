@@ -41,6 +41,7 @@ const WRITES_PER_STEP_MAX: usize = 64;
 pub const OPENS_MAX: u64 = 4;
 pub const PAYLOAD_LEN_MAX: u64 = 60_000;
 const BROKEN_TLS_WRITES: u32 = 5;
+pub const GUARDS_BACK_MS: u64 = 3_000;
 pub const SKEW_S: u64 = 4 * 24 * 3_600;
 pub const VALID_AFTER_S: u64 = NOW_S - NOW_S % 3_600;
 pub const REFRESH_VALID_AFTER_S: u64 = VALID_AFTER_S + 2 * 3_600;
@@ -65,6 +66,7 @@ pub enum Fault {
     SilentConnect { relay: usize },
     SilentFallbacks,
     GuardsDown,
+    GuardsFlap,
     SlowCache { relay: usize },
     LyingCache { relay: usize },
     AllCachesLying,
@@ -234,6 +236,16 @@ fn silent(fault: Fault, relay: usize) -> bool {
         Fault::SilentConnect { relay: silent } => silent == relay,
         Fault::SilentFallbacks => (FALLBACKS_FROM + 2..FALLBACKS_FROM + FALLBACKS).contains(&relay),
         _ => false,
+    }
+}
+
+pub fn guards_flap_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::GuardsFlap,
+        warm: Warm::WithoutMicrodescs,
+        opens: Vec::new(),
+        onion: None,
+        ..plan(seed)
     }
 }
 
@@ -716,7 +728,10 @@ impl Driver {
                 if relay.is_some_and(|relay| silent(self.fs.fault, relay)) {
                     return;
                 }
-                let ok = relay.is_some_and(|relay| !self.refused.contains(&relay));
+                let flapping = self.fs.fault == Fault::GuardsFlap && self.mono_ms < GUARDS_BACK_MS;
+                let ok = relay.is_some_and(|relay| {
+                    !self.refused.contains(&relay) && (!flapping || relay >= GUARDS)
+                });
                 if let (true, Some(relay)) = (ok, relay) {
                     self.links.insert(conn, Link::new(relay));
                 }
