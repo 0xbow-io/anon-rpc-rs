@@ -110,6 +110,17 @@ pub(crate) async fn run(job: Job) {
         conn,
         origin,
     } = exchanged;
+    if let http1::Body::Done(end) = &answer.body {
+        let reusable = end.keep_alive && answer.rest.is_empty();
+        if reply
+            .send(Ok(Response::from_parts(parts, Body::empty())))
+            .is_ok()
+            && reusable
+        {
+            context.checkin(origin, conn);
+        }
+        return;
+    }
     let (pump, body) = client::incoming();
     if reply.send(Ok(Response::from_parts(parts, body))).is_err() {
         return;
@@ -132,6 +143,7 @@ async fn exchange(request: Request, route: &Route, context: &Context) -> Result<
         fields: _,
     } = request;
     let mut url = request_url(&url)?;
+    let mut replayable = body.full().is_some();
     for redirects in 0..=REDIRECTS_MAX {
         let (answer, conn, origin) =
             send(context, route, &method, &url, &headers, &mut body).await?;
@@ -162,7 +174,7 @@ async fn exchange(request: Request, route: &Route, context: &Context) -> Result<
         if redirects == REDIRECTS_MAX {
             break;
         }
-        method = redirected(status, method, &mut headers, &mut body)?;
+        method = redirected(status, method, &mut headers, &mut body, &mut replayable)?;
         if !next.same_origin(&url) {
             headers.remove("authorization");
         }
@@ -176,8 +188,9 @@ fn redirected(
     method: Method,
     headers: &mut Headers,
     body: &mut Body,
+    replayable: &mut bool,
 ) -> Result<Method, Error> {
-    if status != 303 && body.full().is_none() {
+    if status != 303 && !*replayable {
         return Err(Error::new(
             ErrorCode::Unsupported,
             "a redirect would resend a streamed request body, which cannot be replayed",
@@ -192,6 +205,7 @@ fn redirected(
         return Ok(method);
     }
     *body = Body::empty();
+    *replayable = true;
     for name in [
         "content-encoding",
         "content-language",

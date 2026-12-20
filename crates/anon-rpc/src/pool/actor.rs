@@ -220,7 +220,7 @@ impl Pool {
                         key: key.to_owned(),
                         current: None,
                         generation: 0,
-                        idle_close,
+                        idle_close: idle_close.or(self.options.idle_close),
                     },
                 );
                 group
@@ -446,6 +446,7 @@ impl Pool {
         self.holders.swap_remove(at);
         self.grant();
         self.refill();
+        self.turnover();
     }
 
     fn grant(&mut self) {
@@ -509,6 +510,7 @@ impl Pool {
         {
             spare.worker.close();
             self.grant();
+            self.turnover();
         }
     }
 

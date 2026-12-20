@@ -443,32 +443,41 @@ async fn starting(
     outcomes: mpsc::Sender<(u64, Result<AnonRpcWorker, Error>)>,
     mut stop_signal: oneshot::Receiver<Error>,
 ) {
-    let deadline = ready_timeout.map(|timeout| {
+    let deadline_ms = ready_timeout.map(|timeout| {
         let timeout_ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
-        net.sleep_until_ms(net.now_ms().saturating_add(timeout_ms))
+        net.now_ms().saturating_add(timeout_ms)
     });
-    let work = async {
-        let worker = starter.start().await?;
-        let ready = worker.ready().await;
-        match ready {
-            Ok(()) => Ok(worker),
-            Err(error) => {
-                starter.retired(worker);
-                Err(error)
+    let until = || deadline_ms.map(|at| net.sleep_until_ms(at));
+    let made = head_or(starter.start(), until());
+    let made = crate::client::guarded(made, &mut stop_signal, |_| false).await;
+    let outcome = match start_outcome(made) {
+        Ok(worker) => {
+            let ready = head_or(worker.ready(), until());
+            let ready = crate::client::guarded(ready, &mut stop_signal, |_| false).await;
+            match start_outcome(ready) {
+                Ok(()) => Ok(worker),
+                Err(error) => {
+                    starter.retired(worker);
+                    Err(error)
+                }
             }
         }
+        Err(error) => Err(error),
     };
-    let timed = head_or(work, deadline);
-    let outcome = crate::client::guarded(timed, &mut stop_signal, |_| false).await;
-    let outcome = match outcome {
+    let _ = outcomes.send((id, outcome)).await;
+}
+
+fn start_outcome<T>(
+    outcome: Result<Option<Result<T, Error>>, crate::client::Halt>,
+) -> Result<T, Error> {
+    match outcome {
         Ok(Some(outcome)) => outcome,
         Ok(None) => Err(Error::new(
             ErrorCode::Timeout,
             "the worker did not start in time",
         )),
         Err(_) => Err(Error::closed()),
-    };
-    let _ = outcomes.send((id, outcome)).await;
+    }
 }
 
 pub(crate) async fn head_or<T>(
