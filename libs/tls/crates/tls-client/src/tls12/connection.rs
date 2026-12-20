@@ -362,6 +362,9 @@ impl<P: PrfProvider> Connection12<P> {
         start: usize,
         len: usize,
     ) -> Result<(), Error> {
+        if matches!(self.phase, Phase12::Live(State12::WaitChangeCipherSpec(_))) {
+            return Err(unexpected_record());
+        }
         if self.hs.len() + len > MAX_HANDSHAKE_MESSAGE + HANDSHAKE_HEADER_LEN + MAX_PLAINTEXT {
             return Err(Error::Bound(
                 AlertDescription::UnexpectedMessage,
