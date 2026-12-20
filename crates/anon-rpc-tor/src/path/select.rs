@@ -147,7 +147,7 @@ impl<'a> Directory<'a> {
         crate::path::weights::has_enough_paths(
             self.relays(),
             self.weights(),
-            self.params().min_paths_pct,
+            self.params().paths_pct_min,
         )
     }
 

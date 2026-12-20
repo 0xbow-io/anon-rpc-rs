@@ -67,8 +67,8 @@ fn rtt_matches_c_tor() {
             &cwnd,
         );
         assert_eq!(stall, ClockStall::NotDetected, "{line}");
-        assert_eq!(rtt.last_us(), Some(num(&f, "last_us")), "{line}");
-        assert_eq!(rtt.ewma_us(), Some(num(&f, "ewma_us")), "{line}");
+        assert_eq!(rtt.us_last(), Some(num(&f, "last_us")), "{line}");
+        assert_eq!(rtt.us_ewma(), Some(num(&f, "ewma_us")), "{line}");
         assert_eq!(rtt.us_min(), Some(num(&f, "min_us")), "{line}");
     }
     assert_eq!(lines.len(), 10);
@@ -101,7 +101,7 @@ fn vegas_matches_c_tor() {
             channel_outbound_cells: 0,
         };
         vegas.sendme_received(rtt, signals, stall);
-        assert_eq!(rtt.ewma_us(), Some(num(&f, "ewma_us")), "{line}");
+        assert_eq!(rtt.us_ewma(), Some(num(&f, "ewma_us")), "{line}");
         assert_eq!(rtt.us_min(), Some(num(&f, "min_us")), "{line}");
         assert_eq!(u64::from(vegas.cwnd().get()), num(&f, "cwnd"), "{line}");
         assert_eq!(vegas.in_slow_start(), num(&f, "slow_start") == 1, "{line}");

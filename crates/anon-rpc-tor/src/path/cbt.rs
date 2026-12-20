@@ -186,19 +186,19 @@ impl Cbt {
     }
 
     pub fn learning(&self) -> bool {
-        !self.params.learning_disabled && self.times.len() < self.min_observations()
+        !self.params.learning_disabled && self.times.len() < self.observations_min()
     }
 
-    fn min_observations(&self) -> usize {
+    fn observations_min(&self) -> usize {
         usize::try_from(self.params.circs_min).unwrap_or(usize::MAX)
     }
 
     pub fn timeouts(&mut self, action: Action) -> Timeouts {
         if self.params.learning_disabled {
-            let initial_ms = u64::from(self.params.initial_timeout_ms);
+            let timeout_ms = u64::from(self.params.timeout_ms_initial);
             return Timeouts {
-                close_ms: initial_ms,
-                abandon_ms: initial_ms,
+                close_ms: timeout_ms,
+                abandon_ms: timeout_ms,
             };
         }
         let (close, abandon) = self.base_q32();
@@ -213,7 +213,7 @@ impl Cbt {
         }
     }
 
-    pub fn current_timeout_ms(&mut self) -> u32 {
+    pub fn timeout_ms_current(&mut self) -> u32 {
         saturate_ms(scaled_ms(self.base_q32().0, 1, 1))
     }
 
@@ -221,7 +221,7 @@ impl Cbt {
         if let Some(cached) = self.cached {
             return cached;
         }
-        if self.times.len() < self.min_observations() {
+        if self.times.len() < self.observations_min() {
             return self.fallback_q32;
         }
         let Some((xm, inv_alpha_log2)) = self.pareto_estimate() else {

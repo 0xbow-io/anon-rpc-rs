@@ -223,7 +223,7 @@ impl RoleTotals {
     }
 }
 
-pub(crate) fn has_enough_paths(relays: &[Relay], weights: &Weights, min_paths_pct: u32) -> bool {
+pub(crate) fn has_enough_paths(relays: &[Relay], weights: &Weights, paths_pct_min: u32) -> bool {
     let mut guard = RoleTotals::default();
     let mut middle = RoleTotals::default();
     let mut exit = RoleTotals::default();
@@ -243,5 +243,5 @@ pub(crate) fn has_enough_paths(relays: &[Relay], weights: &Weights, min_paths_pc
         middle.fraction()
     };
     let product = guard.fraction() * middle.fraction() * exit_fraction;
-    product * PERCENT >= u128::from(min_paths_pct) << (3 * FRACTION_BITS)
+    product * PERCENT >= u128::from(paths_pct_min) << (3 * FRACTION_BITS)
 }

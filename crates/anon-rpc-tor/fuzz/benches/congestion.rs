@@ -294,7 +294,7 @@ fn bench_vegas_receive_and_rtt(params: &CircuitParams, arti_params: &driver::Par
             for round in 0..samples {
                 rtt.update(now_us, now_us + rtt_us(round), false, &cwnd);
                 now_us += rtt_us(round);
-                black_box(rtt.ewma_us());
+                black_box(rtt.us_ewma());
             }
         },
         || {
