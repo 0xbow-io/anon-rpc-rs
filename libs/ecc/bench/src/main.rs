@@ -1,5 +1,6 @@
 mod counting;
 mod ecdsa;
+mod rivals;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -213,6 +214,12 @@ fn main() -> std::process::ExitCode {
         "p384" if GROUP_OPS.contains(&op.as_str()) => p384_group(op, iterations),
         "ours" if ecdsa::OPS.contains(&op.as_str()) => ecdsa::ours(op, iterations),
         "theirs" if ecdsa::OPS.contains(&op.as_str()) => ecdsa::theirs(op, iterations),
+        "ours" if op.starts_with("x25519") => rivals::ours(op, iterations),
+        "dalek" if rivals::OPS.contains(&op.as_str()) => rivals::dalek(op, iterations),
+        #[cfg(not(target_arch = "wasm32"))]
+        "ring" if rivals::OPS.contains(&op.as_str()) => rivals::ring(op, iterations),
+        #[cfg(not(target_arch = "wasm32"))]
+        "awslc" if rivals::OPS.contains(&op.as_str()) => rivals::awslc(op, iterations),
         "fiat" if FIAT_OPS.contains(&op.as_str()) => fiat_field(op, iterations),
         _ => None,
     });

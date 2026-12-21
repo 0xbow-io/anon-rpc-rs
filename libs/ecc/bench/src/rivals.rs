@@ -1,0 +1,192 @@
+//! ring and aws-lc-rs, the strongest prior art for P-256 verify and ECDH.
+//! Their verify hashes the message; `ring:sha256-32` measures that hash
+//! alone so a reader can subtract it from the verify row.
+
+use std::hint::black_box;
+
+use crate::{POOL, values};
+
+pub(crate) const OPS: [&str; 5] = [
+    "p256-verify",
+    "p256-ecdh",
+    "sha256-32",
+    "x25519-base",
+    "x25519",
+];
+
+#[cfg(not(target_arch = "wasm32"))]
+struct Signed {
+    public: Vec<u8>,
+    message: [u8; 32],
+    signature: Vec<u8>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn signed_ring() -> Vec<Signed> {
+    use ring::rand::SystemRandom;
+    use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
+    let rng = SystemRandom::new();
+    values()
+        .iter()
+        .map(|value| {
+            let pkcs8 =
+                EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+            let pair =
+                EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+                    .unwrap();
+            let message: [u8; 32] = *value.first_chunk().expect("48 octets");
+            let signature = pair.sign(&rng, &message).unwrap().as_ref().to_vec();
+            Signed {
+                public: pair.public_key().as_ref().to_vec(),
+                message,
+                signature,
+            }
+        })
+        .collect()
+}
+
+fn pooled(iterations: u64, mut op: impl FnMut(usize)) {
+    for iteration in 0..iterations {
+        op(usize::try_from(iteration).expect("iterations fit usize") % POOL);
+    }
+}
+
+fn scalars() -> Vec<[u8; 32]> {
+    values()
+        .iter()
+        .map(|v| *v.first_chunk().expect("48 octets"))
+        .collect()
+}
+
+/// X25519 on the first-party crate: a key share, then an agreement.
+pub(crate) fn ours(op: &str, count: u64) -> Option<()> {
+    let keys = scalars();
+    let peers: Vec<[u8; 32]> = keys.iter().map(x25519::x25519_base).collect();
+    match op {
+        "x25519-base" => pooled(count, |i| {
+            black_box(x25519::x25519_base(black_box(&keys[i])));
+        }),
+        "x25519" => pooled(count, |i| {
+            black_box(x25519::x25519(black_box(&keys[i]), &peers[POOL - 1 - i]));
+        }),
+        _ => return None,
+    }
+    Some(())
+}
+
+pub(crate) fn dalek(op: &str, count: u64) -> Option<()> {
+    use x25519_dalek::{PublicKey, StaticSecret};
+    let keys: Vec<StaticSecret> = scalars().into_iter().map(StaticSecret::from).collect();
+    let peers: Vec<PublicKey> = keys.iter().map(PublicKey::from).collect();
+    match op {
+        "x25519-base" => pooled(count, |i| {
+            black_box(PublicKey::from(black_box(&keys[i])));
+        }),
+        "x25519" => pooled(count, |i| {
+            black_box(keys[i].diffie_hellman(&peers[POOL - 1 - i]));
+        }),
+        _ => return None,
+    }
+    Some(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn ring(op: &str, count: u64) -> Option<()> {
+    use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
+    match op {
+        "p256-verify" => {
+            let signed = signed_ring();
+            pooled(count, |i| {
+                let s = &signed[i];
+                UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &s.public)
+                    .verify(black_box(&s.message), &s.signature)
+                    .unwrap();
+            });
+        }
+        "sha256-32" => {
+            let pool = values();
+            pooled(count, |i| {
+                let m: &[u8; 32] = pool[i].first_chunk().expect("48 octets");
+                black_box(ring::digest::digest(&ring::digest::SHA256, black_box(m)));
+            });
+        }
+        "p256-ecdh" => {
+            use ring::agreement::{
+                ECDH_P256, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral,
+            };
+            let rng = ring::rand::SystemRandom::new();
+            let peers: Vec<Vec<u8>> = (0..POOL)
+                .map(|_| {
+                    let key = EphemeralPrivateKey::generate(&ECDH_P256, &rng).unwrap();
+                    key.compute_public_key().unwrap().as_ref().to_vec()
+                })
+                .collect();
+            pooled(count, |i| {
+                let key = EphemeralPrivateKey::generate(&ECDH_P256, &rng).unwrap();
+                agree_ephemeral(key, &UnparsedPublicKey::new(&ECDH_P256, &peers[i]), |k| {
+                    black_box(k.len())
+                })
+                .unwrap();
+            });
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn awslc(op: &str, count: u64) -> Option<()> {
+    use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
+    match op {
+        "p256-verify" => {
+            let signed = signed_ring();
+            pooled(count, |i| {
+                let s = &signed[i];
+                UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &s.public)
+                    .verify(black_box(&s.message), &s.signature)
+                    .unwrap();
+            });
+        }
+        "x25519" | "x25519-base" => {
+            use aws_lc_rs::agreement::{PrivateKey, UnparsedPublicKey, X25519, agree};
+            let keys: Vec<PrivateKey> = scalars()
+                .iter()
+                .map(|k| PrivateKey::from_private_key(&X25519, k).unwrap())
+                .collect();
+            let peers: Vec<Vec<u8>> = keys
+                .iter()
+                .map(|k| k.compute_public_key().unwrap().as_ref().to_vec())
+                .collect();
+            if op == "x25519-base" {
+                pooled(count, |i| {
+                    black_box(black_box(&keys[i]).compute_public_key().unwrap());
+                });
+            } else {
+                pooled(count, |i| {
+                    agree(
+                        &keys[i],
+                        UnparsedPublicKey::new(&X25519, &peers[POOL - 1 - i]),
+                        (),
+                        |k| {
+                            black_box(k.len());
+                            Ok(())
+                        },
+                    )
+                    .unwrap();
+                });
+            }
+        }
+        "sha256-32" => {
+            let pool = values();
+            pooled(count, |i| {
+                let m: &[u8; 32] = pool[i].first_chunk().expect("48 octets");
+                black_box(aws_lc_rs::digest::digest(
+                    &aws_lc_rs::digest::SHA256,
+                    black_box(m),
+                ));
+            });
+        }
+        _ => return None,
+    }
+    Some(())
+}
