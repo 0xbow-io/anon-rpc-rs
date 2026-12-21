@@ -5,7 +5,10 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use chains::{Chain, NOW_UNIX};
-use rustls_pki_types::{CertificateDer, ServerName, TrustAnchor as WebpkiAnchor, UnixTime};
+use rustls_pki_types::{
+    AlgorithmIdentifier, CertificateDer, InvalidSignature, ServerName,
+    SignatureVerificationAlgorithm, TrustAnchor as WebpkiAnchor, UnixTime, alg_id,
+};
 use webpki::{EndEntityCert, KeyUsage};
 use x509_verify::DateTime;
 use x509_verify::cert::Certificate;
@@ -42,6 +45,31 @@ impl Verifier for Accept {
         true
     }
 }
+
+/// Accepts every signature of one key and signature algorithm pair, so webpki's `path` op counts
+/// its decode and path work without the signatures, as `Accept` does for ours.
+#[derive(Debug)]
+struct AcceptAlg(AlgorithmIdentifier, AlgorithmIdentifier);
+
+impl SignatureVerificationAlgorithm for AcceptAlg {
+    fn verify_signature(&self, _: &[u8], _: &[u8], _: &[u8]) -> Result<(), InvalidSignature> {
+        Ok(())
+    }
+
+    fn public_key_alg_id(&self) -> AlgorithmIdentifier {
+        self.0
+    }
+
+    fn signature_alg_id(&self) -> AlgorithmIdentifier {
+        self.1
+    }
+}
+
+static ACCEPT_ALGS: [&dyn SignatureVerificationAlgorithm; 3] = [
+    &AcceptAlg(alg_id::ECDSA_P256, alg_id::ECDSA_SHA256),
+    &AcceptAlg(alg_id::ED25519, alg_id::ED25519),
+    &AcceptAlg(alg_id::RSA_ENCRYPTION, alg_id::RSA_PKCS1_SHA256),
+];
 
 fn verify_with<V: Verifier>(
     verifier: &V,
@@ -118,10 +146,15 @@ fn webpki(op: &str, der: &[Vec<u8>; 3], iterations: u64) -> Option<()> {
             "decode" => {
                 black_box(EndEntityCert::try_from(&leaf).expect("decodes"));
             }
-            "verify" => {
+            "verify" | "path" => {
+                let algs = if op == "path" {
+                    &ACCEPT_ALGS[..]
+                } else {
+                    webpki::ALL_VERIFICATION_ALGS
+                };
                 let ee = EndEntityCert::try_from(&leaf).expect("decodes");
                 ee.verify_for_usage(
-                    webpki::ALL_VERIFICATION_ALGS,
+                    algs,
                     &anchors,
                     black_box(&intermediates),
                     time,
