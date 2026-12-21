@@ -79,7 +79,7 @@ def error.Error.Insts.CoreConvertFromDerError : core.convert.From error.Error
 }
 
 /-- [x509_verify::der::decode_length]: loop body 0:
-    Source: 'src/der.rs', lines 249:4-254:5
+    Source: 'src/der.rs', lines 261:4-266:5
     Visibility: public -/
 @[rust_loop_body]
 def der.decode_length_loop.body
@@ -100,7 +100,7 @@ def der.decode_length_loop.body
   else ok (done length)
 
 /-- [x509_verify::der::decode_length]: loop 0:
-    Source: 'src/der.rs', lines 249:4-254:5
+    Source: 'src/der.rs', lines 261:4-266:5
     Visibility: public -/
 @[rust_loop]
 def der.decode_length_loop
@@ -114,7 +114,7 @@ def der.decode_length_loop
     (length, i)
 
 /-- [x509_verify::der::decode_length]:
-    Source: 'src/der.rs', lines 225:0-259:1
+    Source: 'src/der.rs', lines 237:0-271:1
     Visibility: public -/
 def der.decode_length
   (input : Slice Std.U8) (pos : Std.Usize) :
@@ -165,7 +165,7 @@ def der.decode_length
 def der.MAX_TAG_NUMBER_OCTETS : Std.Usize := 4#usize
 
 /-- [x509_verify::der::high_tag_number]: loop body 0:
-    Source: 'src/der.rs', lines 207:4-219:1 -/
+    Source: 'src/der.rs', lines 213:4-225:1 -/
 @[rust_loop_body]
 def der.high_tag_number_loop.body
   (input : Slice Std.U8) (pos : Std.Usize) (number : Std.U32) (i : Std.Usize) :
@@ -193,7 +193,7 @@ def der.high_tag_number_loop.body
   else ok (done (core.result.Result.Err der.DerError.TagNumberOverflow))
 
 /-- [x509_verify::der::high_tag_number]: loop 0:
-    Source: 'src/der.rs', lines 207:4-219:1 -/
+    Source: 'src/der.rs', lines 213:4-225:1 -/
 @[rust_loop]
 def der.high_tag_number_loop
   (input : Slice Std.U8) (pos : Std.Usize) (number : Std.U32) (i : Std.Usize) :
@@ -204,7 +204,7 @@ def der.high_tag_number_loop
     (number, i)
 
 /-- [x509_verify::der::high_tag_number]:
-    Source: 'src/der.rs', lines 204:0-219:1 -/
+    Source: 'src/der.rs', lines 210:0-225:1 -/
 @[reducible]
 def der.high_tag_number
   (input : Slice Std.U8) (pos : Std.Usize) :
@@ -222,7 +222,7 @@ def der.CLASSES : Array der.Class 4#usize :=
     ]
 
 /-- [x509_verify::der::decode_tag]:
-    Source: 'src/der.rs', lines 164:0-198:1
+    Source: 'src/der.rs', lines 170:0-204:1
     Visibility: public -/
 def der.decode_tag
   (input : Slice Std.U8) (pos : Std.Usize) :
@@ -270,7 +270,7 @@ def der.decode_tag
               residual
 
 /-- [x509_verify::der::read_tlv]:
-    Source: 'src/der.rs', lines 261:0-273:1
+    Source: 'src/der.rs', lines 279:0-291:1
     Visibility: public -/
 def der.read_tlv
   (input : Slice Std.U8) (pos : Std.Usize) :
@@ -302,7 +302,7 @@ def der.read_tlv
       der.Tlv (core.convert.FromSame der.DerError) residual
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::any]:
-    Source: 'src/reader.rs', lines 38:4-46:5
+    Source: 'src/reader.rs', lines 47:4-55:5
     Visibility: public -/
 def reader.Reader.any
   (self : reader.Reader) :
@@ -358,7 +358,7 @@ impl_def der.Tag.Insts.CoreCmpPartialEqTag : core.cmp.PartialEq der.Tag der.Tag
 }
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::element]:
-    Source: 'src/reader.rs', lines 48:4-54:5
+    Source: 'src/reader.rs', lines 58:4-64:5
     Visibility: public -/
 def reader.Reader.element
   (self : reader.Reader) (tag : der.Tag) :
@@ -388,14 +388,14 @@ def reader.Reader.element
 @[global_simps, irreducible] def der.MAX_ARC_BITS : Std.U32 := 128#u32
 
 /-- [x509_verify::der::ARC_SHIFT_LIMIT]
-    Source: 'src/der.rs', lines 405:0-405:54 -/
+    Source: 'src/der.rs', lines 429:0-429:54 -/
 @[global_simps, irreducible]
 def der.ARC_SHIFT_LIMIT : Result Std.U128 := do
   let i ← der.MAX_ARC_BITS - 7#u32
   1#u128 <<< i
 
 /-- [x509_verify::der::subidentifier_at]: loop body 0:
-    Source: 'src/der.rs', lines 422:4-434:1
+    Source: 'src/der.rs', lines 446:4-458:1
     Visibility: public -/
 @[rust_loop_body]
 def der.subidentifier_at_loop.body
@@ -422,7 +422,7 @@ def der.subidentifier_at_loop.body
   else ok (done (core.result.Result.Err der.DerError.OidTruncated))
 
 /-- [x509_verify::der::subidentifier_at]: loop 0:
-    Source: 'src/der.rs', lines 422:4-434:1
+    Source: 'src/der.rs', lines 446:4-458:1
     Visibility: public -/
 @[rust_loop]
 def der.subidentifier_at_loop
@@ -434,7 +434,7 @@ def der.subidentifier_at_loop
     (value, i)
 
 /-- [x509_verify::der::subidentifier_at]:
-    Source: 'src/der.rs', lines 411:0-434:1
+    Source: 'src/der.rs', lines 435:0-458:1
     Visibility: public -/
 def der.subidentifier_at
   (contents : Slice Std.U8) (pos : Std.Usize) :
@@ -448,7 +448,7 @@ def der.subidentifier_at
   else der.subidentifier_at_loop contents 0#u128 pos
 
 /-- [x509_verify::der::check_oid]: loop body 0:
-    Source: 'src/der.rs', lines 442:4-447:1
+    Source: 'src/der.rs', lines 472:4-477:1
     Visibility: public -/
 @[rust_loop_body]
 def der.check_oid_loop.body
@@ -472,7 +472,7 @@ def der.check_oid_loop.body
   else ok (done (core.result.Result.Ok ()))
 
 /-- [x509_verify::der::check_oid]: loop 0:
-    Source: 'src/der.rs', lines 442:4-447:1
+    Source: 'src/der.rs', lines 472:4-477:1
     Visibility: public -/
 @[rust_loop]
 def der.check_oid_loop
@@ -484,7 +484,7 @@ def der.check_oid_loop
     pos
 
 /-- [x509_verify::der::check_oid]:
-    Source: 'src/der.rs', lines 436:0-447:1
+    Source: 'src/der.rs', lines 466:0-477:1
     Visibility: public -/
 def der.check_oid
   (contents : Slice Std.U8) :
@@ -508,7 +508,7 @@ def der.Tag.universal (number : Std.U32) : Result der.Tag := do
 def der.OID : Result der.Tag := der.Tag.universal 6#u32
 
 /-- [x509_verify::reader::oid]:
-    Source: 'src/reader.rs', lines 92:0-96:1
+    Source: 'src/reader.rs', lines 118:0-122:1
     Visibility: public -/
 def reader.oid
   (r : reader.Reader) :
@@ -536,14 +536,14 @@ def reader.oid
     ok (r3, r2)
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::is_empty]:
-    Source: 'src/reader.rs', lines 22:4-24:5
+    Source: 'src/reader.rs', lines 29:4-31:5
     Visibility: public -/
 def reader.Reader.is_empty (self : reader.Reader) : Result Bool := do
   let i := Slice.len self.input
   ok (self.pos = i)
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::finish]:
-    Source: 'src/reader.rs', lines 70:4-76:5
+    Source: 'src/reader.rs', lines 83:4-89:5
     Visibility: public -/
 def reader.Reader.finish
   (self : reader.Reader) : Result (core.result.Result Unit error.Error) := do
@@ -553,17 +553,17 @@ def reader.Reader.finish
   else ok (core.result.Result.Err (error.Error.Der der.DerError.TrailingData))
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::new]:
-    Source: 'src/reader.rs', lines 18:4-20:5
+    Source: 'src/reader.rs', lines 24:4-26:5
     Visibility: public -/
 def reader.Reader.new (input : Slice Std.U8) : Result reader.Reader := do
   ok { input, pos := 0#usize }
 
 /-- [x509_verify::der::ASCII_ANY]
-    Source: 'src/der.rs', lines 683:0-683:24 -/
+    Source: 'src/der.rs', lines 713:0-713:24 -/
 @[global_simps, irreducible] def der.ASCII_ANY : Std.U8 := 8#u8
 
 /-- [x509_verify::der::ASCII_SETS]
-    Source: 'src/der.rs', lines 673:0-679:2 -/
+    Source: 'src/der.rs', lines 703:0-709:2 -/
 @[global_simps, irreducible]
 def der.ASCII_SETS : Array Std.U8 128#usize :=
   Array.make 128#usize [
@@ -583,7 +583,7 @@ def der.ASCII_SETS : Array Std.U8 128#usize :=
     ]
 
 /-- [x509_verify::der::in_ascii_set]:
-    Source: 'src/der.rs', lines 702:0-704:1 -/
+    Source: 'src/der.rs', lines 732:0-734:1 -/
 def der.in_ascii_set (bit : Std.U8) (b : Std.U8) : Result Bool := do
   if bit = der.ASCII_ANY
   then ok true
@@ -595,19 +595,19 @@ def der.in_ascii_set (bit : Std.U8) (b : Std.U8) : Result Bool := do
     ok (i3 != 0#u8)
 
 /-- [x509_verify::der::ASCII_VISIBLE]
-    Source: 'src/der.rs', lines 682:0-682:28 -/
+    Source: 'src/der.rs', lines 712:0-712:28 -/
 @[global_simps, irreducible] def der.ASCII_VISIBLE : Std.U8 := 4#u8
 
 /-- [x509_verify::der::ASCII_PRINTABLE]
-    Source: 'src/der.rs', lines 681:0-681:30 -/
+    Source: 'src/der.rs', lines 711:0-711:30 -/
 @[global_simps, irreducible] def der.ASCII_PRINTABLE : Std.U8 := 2#u8
 
 /-- [x509_verify::der::ASCII_NUMERIC]
-    Source: 'src/der.rs', lines 680:0-680:28 -/
+    Source: 'src/der.rs', lines 710:0-710:28 -/
 @[global_simps, irreducible] def der.ASCII_NUMERIC : Std.U8 := 1#u8
 
 /-- [x509_verify::der::ascii_bit]:
-    Source: 'src/der.rs', lines 687:0-694:1 -/
+    Source: 'src/der.rs', lines 717:0-724:1 -/
 def der.ascii_bit (number : Std.U32) : Result Std.U8 := do
   match number with
   | 18#uscalar => ok der.ASCII_NUMERIC
@@ -616,7 +616,7 @@ def der.ascii_bit (number : Std.U32) : Result Std.U8 := do
   | _ => ok der.ASCII_ANY
 
 /-- [x509_verify::der::is_printable]:
-    Source: 'src/der.rs', lines 570:0-576:1
+    Source: 'src/der.rs', lines 600:0-606:1
     Visibility: public -/
 def der.is_printable (b : Std.U8) : Result Bool := do
   let b1 ← core.num.U8.is_ascii_alphanumeric b
@@ -639,14 +639,14 @@ def der.is_printable (b : Std.U8) : Result Bool := do
     | _ => ok false
 
 /-- [x509_verify::der::{impl core::ops::function::FnOnce<(u8,), bool> for x509_verify::der::is_printable}::call_once]:
-    Source: 'src/der.rs', lines 570:0-576:1
+    Source: 'src/der.rs', lines 600:0-606:1
     Visibility: public -/
 def P.Insts.CoreOpsFunctionFnOnceTupleU8Bool.call_once
   (state : Std.U8 → Result Bool) (args : Std.U8) : Result Bool := do
   der.is_printable args
 
 /-- Trait implementation: [x509_verify::der::{impl core::ops::function::FnOnce<(u8,), bool> for x509_verify::der::is_printable}]
-    Source: 'src/der.rs', lines 570:0-576:1 -/
+    Source: 'src/der.rs', lines 600:0-606:1 -/
 @[reducible]
 def P.Insts.CoreOpsFunctionFnOnceTupleU8Bool : core.ops.function.FnOnce (Std.U8
   → Result Bool) Std.U8 Bool := {
@@ -654,7 +654,7 @@ def P.Insts.CoreOpsFunctionFnOnceTupleU8Bool : core.ops.function.FnOnce (Std.U8
 }
 
 /-- [x509_verify::der::in_charset]:
-    Source: 'src/der.rs', lines 659:0-669:1 -/
+    Source: 'src/der.rs', lines 689:0-699:1 -/
 def der.in_charset (number : Std.U32) (cp : Std.U32) : Result Bool := do
   match number with
   | 18#uscalar =>
@@ -691,7 +691,7 @@ def der.in_charset (number : Std.U32) (cp : Std.U32) : Result Bool := do
   | _ => ok true
 
 /-- [x509_verify::der::utf8_lead]:
-    Source: 'src/der.rs', lines 596:0-603:1 -/
+    Source: 'src/der.rs', lines 626:0-633:1 -/
 def der.utf8_lead
   (lead : Std.U8) : Result (Option (Std.Usize × Std.U32 × Std.U32)) := do
   if 192#u8 <= lead
@@ -759,7 +759,7 @@ def der.utf8_lead
       else ok none
 
 /-- [x509_verify::der::utf8_at]: loop body 0:
-    Source: 'src/der.rs', lines 622:4-627:5 -/
+    Source: 'src/der.rs', lines 652:4-657:5 -/
 @[rust_loop_body]
 def der.utf8_at_loop.body
   (contents : Slice Std.U8) (pos : Std.Usize) (len : Std.Usize) (cp : Std.U32)
@@ -781,7 +781,7 @@ def der.utf8_at_loop.body
   else ok (done (cp, continuation))
 
 /-- [x509_verify::der::utf8_at]: loop 0:
-    Source: 'src/der.rs', lines 622:4-627:5 -/
+    Source: 'src/der.rs', lines 652:4-657:5 -/
 @[rust_loop]
 def der.utf8_at_loop
   (contents : Slice Std.U8) (pos : Std.Usize) (len : Std.Usize) (cp : Std.U32)
@@ -794,7 +794,7 @@ def der.utf8_at_loop
     (cp, continuation, i)
 
 /-- [x509_verify::der::utf8_at]:
-    Source: 'src/der.rs', lines 609:0-632:1 -/
+    Source: 'src/der.rs', lines 639:0-662:1 -/
 def der.utf8_at
   (contents : Slice Std.U8) (pos : Std.Usize) :
   Result (Option (Std.U32 × Std.Usize))
@@ -840,7 +840,7 @@ def der.utf8_at
         (Std.U32 × Std.Usize) residual
 
 /-- [x509_verify::der::code_point_at]:
-    Source: 'src/der.rs', lines 638:0-657:1
+    Source: 'src/der.rs', lines 668:0-687:1
     Visibility: public -/
 def der.code_point_at
   (number : Std.U32) (contents : Slice Std.U8) (pos : Std.Usize) :
@@ -884,7 +884,7 @@ def der.code_point_at
     ok (some (i1, 1#usize))
 
 /-- [x509_verify::der::chars_in_set]: loop body 0:
-    Source: 'src/der.rs', lines 739:4-753:1 -/
+    Source: 'src/der.rs', lines 769:4-783:1 -/
 @[rust_loop_body]
 def der.chars_in_set_loop.body
   (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) (bit : Std.U8)
@@ -929,7 +929,7 @@ def der.chars_in_set_loop.body
   else ok (done true)
 
 /-- [x509_verify::der::chars_in_set]: loop 0:
-    Source: 'src/der.rs', lines 739:4-753:1 -/
+    Source: 'src/der.rs', lines 769:4-783:1 -/
 @[rust_loop]
 def der.chars_in_set_loop
   (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) (bit : Std.U8)
@@ -941,7 +941,7 @@ def der.chars_in_set_loop
     pos
 
 /-- [x509_verify::der::chars_in_set]:
-    Source: 'src/der.rs', lines 735:0-753:1 -/
+    Source: 'src/der.rs', lines 765:0-783:1 -/
 def der.chars_in_set
   (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) :
   Result Bool
@@ -950,7 +950,7 @@ def der.chars_in_set
   der.chars_in_set_loop number contents wide bit 0#usize
 
 /-- [x509_verify::der::is_wide_string]:
-    Source: 'src/der.rs', lines 706:0-708:1 -/
+    Source: 'src/der.rs', lines 736:0-738:1 -/
 def der.is_wide_string (number : Std.U32) : Result Bool := do
   match number with
   | 28#uscalar => ok true
@@ -958,7 +958,7 @@ def der.is_wide_string (number : Std.U32) : Result Bool := do
   | _ => ok false
 
 /-- [x509_verify::der::STRING_TYPES]
-    Source: 'src/der.rs', lines 578:0-578:68
+    Source: 'src/der.rs', lines 608:0-608:68
     Visibility: public -/
 @[global_simps, irreducible]
 def der.STRING_TYPES : Array Std.U32 8#usize :=
@@ -967,7 +967,7 @@ def der.STRING_TYPES : Array Std.U32 8#usize :=
     ]
 
 /-- [x509_verify::der::is_string_type]: loop body 0:
-    Source: 'src/der.rs', lines 587:4-594:1
+    Source: 'src/der.rs', lines 617:4-624:1
     Visibility: public -/
 @[rust_loop_body]
 def der.is_string_type_loop.body
@@ -986,7 +986,7 @@ def der.is_string_type_loop.body
   else ok (done false)
 
 /-- [x509_verify::der::is_string_type]: loop 0:
-    Source: 'src/der.rs', lines 587:4-594:1
+    Source: 'src/der.rs', lines 617:4-624:1
     Visibility: public -/
 @[rust_loop]
 def der.is_string_type_loop
@@ -996,14 +996,14 @@ def der.is_string_type_loop
     i
 
 /-- [x509_verify::der::is_string_type]:
-    Source: 'src/der.rs', lines 584:0-594:1
+    Source: 'src/der.rs', lines 614:0-624:1
     Visibility: public -/
 @[reducible]
 def der.is_string_type (number : Std.U32) : Result Bool := do
   der.is_string_type_loop number 0#usize
 
 /-- [x509_verify::der::check_string]:
-    Source: 'src/der.rs', lines 710:0-729:1
+    Source: 'src/der.rs', lines 740:0-759:1
     Visibility: public -/
 def der.check_string
   (number : Std.U32) (contents : Slice Std.U8) :
@@ -1063,7 +1063,7 @@ def der.check_string
   else ok none
 
 /-- [x509_verify::der::two_digits]:
-    Source: 'src/der.rs', lines 499:0-506:1 -/
+    Source: 'src/der.rs', lines 529:0-536:1 -/
 def der.two_digits
   (contents : Slice Std.U8) (pos : Std.Usize) : Result (Option Std.U8) := do
   let a ← Slice.index_usize contents pos
@@ -1084,7 +1084,7 @@ def der.two_digits
   else ok none
 
 /-- [x509_verify::der::is_leap]:
-    Source: 'src/der.rs', lines 463:0-465:1
+    Source: 'src/der.rs', lines 493:0-495:1
     Visibility: public -/
 def der.is_leap (year : Std.U16) : Result Bool := do
   let b ← core.num.U16.is_multiple_of year 4#u16
@@ -1097,7 +1097,7 @@ def der.is_leap (year : Std.U16) : Result Bool := do
   else ok false
 
 /-- [x509_verify::der::days_in_month]:
-    Source: 'src/der.rs', lines 467:0-474:1
+    Source: 'src/der.rs', lines 497:0-504:1
     Visibility: public -/
 def der.days_in_month (year : Std.U16) (month : Std.U8) : Result Std.U8 := do
   match month with
@@ -1112,7 +1112,7 @@ def der.days_in_month (year : Std.U16) (month : Std.U8) : Result Std.U8 := do
   | _ => ok 31#u8
 
 /-- [x509_verify::der::decode_time_tail]: loop body 0:
-    Source: 'src/der.rs', lines 519:4-542:1 -/
+    Source: 'src/der.rs', lines 549:4-572:1 -/
 @[rust_loop_body]
 def der.decode_time_tail_loop.body
   (year : Std.U16) (tail : Slice Std.U8) (fields : Array Std.U8 5#usize)
@@ -1177,7 +1177,7 @@ def der.decode_time_tail_loop.body
                     }))
 
 /-- [x509_verify::der::decode_time_tail]: loop 0:
-    Source: 'src/der.rs', lines 519:4-542:1 -/
+    Source: 'src/der.rs', lines 549:4-572:1 -/
 @[rust_loop]
 def der.decode_time_tail_loop
   (year : Std.U16) (tail : Slice Std.U8) (fields : Array Std.U8 5#usize)
@@ -1189,7 +1189,7 @@ def der.decode_time_tail_loop
     (fields, i)
 
 /-- [x509_verify::der::decode_time_tail]:
-    Source: 'src/der.rs', lines 512:0-542:1 -/
+    Source: 'src/der.rs', lines 542:0-572:1 -/
 def der.decode_time_tail
   (year : Std.U16) (tail : Slice Std.U8) :
   Result (core.result.Result der.DateTime der.DerError)
@@ -1206,7 +1206,7 @@ def der.decode_time_tail
       der.decode_time_tail_loop year tail fields 0#usize
 
 /-- [x509_verify::der::decode_generalized_time]:
-    Source: 'src/der.rs', lines 561:0-568:1
+    Source: 'src/der.rs', lines 591:0-598:1
     Visibility: public -/
 def der.decode_generalized_time
   (contents : Slice Std.U8) :
@@ -1243,7 +1243,7 @@ def der.decode_generalized_time
         der.DateTime (core.convert.FromSame der.DerError) residual
 
 /-- [x509_verify::der::decode_utc_time]:
-    Source: 'src/der.rs', lines 548:0-555:1
+    Source: 'src/der.rs', lines 578:0-585:1
     Visibility: public -/
 def der.decode_utc_time
   (contents : Slice Std.U8) :
@@ -1272,7 +1272,7 @@ def der.decode_utc_time
         der.DateTime (core.convert.FromSame der.DerError) residual
 
 /-- [x509_verify::der::check_relative_oid]:
-    Source: 'src/der.rs', lines 449:0-451:1
+    Source: 'src/der.rs', lines 479:0-481:1
     Visibility: public -/
 def der.check_relative_oid
   (contents : Slice Std.U8) :
@@ -1281,7 +1281,7 @@ def der.check_relative_oid
   der.check_oid contents
 
 /-- [x509_verify::der::decode_null]:
-    Source: 'src/der.rs', lines 397:0-403:1
+    Source: 'src/der.rs', lines 421:0-427:1
     Visibility: public -/
 def der.decode_null
   (contents : Slice Std.U8) :
@@ -1293,7 +1293,7 @@ def der.decode_null
   else ok (core.result.Result.Err der.DerError.NullNotEmpty)
 
 /-- [x509_verify::der::decode_bit_string]:
-    Source: 'src/der.rs', lines 346:0-359:1
+    Source: 'src/der.rs', lines 370:0-383:1
     Visibility: public -/
 def der.decode_bit_string
   (contents : Slice Std.U8) :
@@ -1336,7 +1336,7 @@ def der.decode_bit_string
           else ok (core.result.Result.Ok { unused, bytes })
 
 /-- [x509_verify::der::check_integer]:
-    Source: 'src/der.rs', lines 294:0-305:1
+    Source: 'src/der.rs', lines 318:0-329:1
     Visibility: public -/
 def der.check_integer
   (contents : Slice Std.U8) :
@@ -1372,7 +1372,7 @@ def der.check_integer
     else ok (core.result.Result.Ok ())
 
 /-- [x509_verify::der::decode_boolean]:
-    Source: 'src/der.rs', lines 279:0-288:1
+    Source: 'src/der.rs', lines 297:0-306:1
     Visibility: public -/
 def der.decode_boolean
   (contents : Slice Std.U8) :
@@ -1619,7 +1619,7 @@ def generic.check_open
           else ok (core.result.Result.Ok ())
 
 /-- [x509_verify::der::padded_le]: loop body 0:
-    Source: 'src/der.rs', lines 762:4-770:1
+    Source: 'src/der.rs', lines 792:4-800:1
     Visibility: public -/
 @[rust_loop_body]
 def der.padded_le_loop.body
@@ -1641,7 +1641,7 @@ def der.padded_le_loop.body
   else ok (done true)
 
 /-- [x509_verify::der::padded_le]: loop 0:
-    Source: 'src/der.rs', lines 762:4-770:1
+    Source: 'src/der.rs', lines 792:4-800:1
     Visibility: public -/
 @[rust_loop]
 def der.padded_le_loop
@@ -1651,7 +1651,7 @@ def der.padded_le_loop
     i
 
 /-- [x509_verify::der::padded_le]:
-    Source: 'src/der.rs', lines 759:0-770:1
+    Source: 'src/der.rs', lines 789:0-800:1
     Visibility: public -/
 @[reducible]
 def der.padded_le (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
@@ -2385,7 +2385,7 @@ def cert.Name.is_empty (self : cert.Name) : Result Bool := do
   core.slice.Slice.is_empty self.rdns
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::peek_tag]:
-    Source: 'src/reader.rs', lines 56:4-61:5
+    Source: 'src/reader.rs', lines 67:4-72:5
     Visibility: public -/
 def reader.Reader.peek_tag
   (self : reader.Reader) :
@@ -2535,7 +2535,7 @@ def cert.validity
 def der.BIT_STRING : Result der.Tag := der.Tag.universal 3#u32
 
 /-- [x509_verify::reader::bit_string]:
-    Source: 'src/reader.rs', lines 98:0-101:1
+    Source: 'src/reader.rs', lines 130:0-133:1
     Visibility: public -/
 def reader.bit_string
   (r : reader.Reader) :
@@ -2610,7 +2610,7 @@ def cert.spki
     ok (r3, r2)
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::optional]:
-    Source: 'src/reader.rs', lines 63:4-68:5
+    Source: 'src/reader.rs', lines 75:4-80:5
     Visibility: public -/
 def reader.Reader.optional
   (self : reader.Reader) (tag : der.Tag) :
@@ -2825,7 +2825,7 @@ def cert.KeepExtension.Insts.X509_verifyScanElementStepAOptionExtension :
 }
 
 /-- [x509_verify::reader::{x509_verify::reader::Elements<'a>}::read]:
-    Source: 'src/reader.rs', lines 111:4-118:5
+    Source: 'src/reader.rs', lines 150:4-157:5
     Visibility: public -/
 def reader.Elements.read
   (self : reader.Elements) :
@@ -2842,7 +2842,7 @@ def reader.Elements.read
     ok (o, r)
 
 /-- [x509_verify::reader::{x509_verify::reader::Elements<'a>}::of]:
-    Source: 'src/reader.rs', lines 107:4-109:5
+    Source: 'src/reader.rs', lines 145:4-147:5
     Visibility: public -/
 def reader.Elements.of (contents : Slice Std.U8) : Result reader.Elements := do
   let r ← reader.Reader.new contents
@@ -3330,7 +3330,7 @@ def cert.extensions
 def der.INTEGER : Result der.Tag := der.Tag.universal 2#u32
 
 /-- [x509_verify::reader::integer]:
-    Source: 'src/reader.rs', lines 86:0-90:1
+    Source: 'src/reader.rs', lines 106:0-110:1
     Visibility: public -/
 def reader.integer
   (r : reader.Reader) :
@@ -3452,7 +3452,7 @@ def cert.unique_id
     ok (r3, r2)
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::rest]:
-    Source: 'src/reader.rs', lines 30:4-32:5
+    Source: 'src/reader.rs', lines 38:4-40:5
     Visibility: public -/
 def reader.Reader.rest (self : reader.Reader) : Result (Slice Std.U8) := do
   core.slice.index.Slice.index (core.slice.index.SliceIndexRangeFromUsizeSlice
@@ -3916,7 +3916,7 @@ def der.NULL : Result der.Tag := der.Tag.universal 5#u32
 def der.RELATIVE_OID : Result der.Tag := der.Tag.universal 13#u32
 
 /-- [x509_verify::der::integer_is_negative]:
-    Source: 'src/der.rs', lines 311:0-313:1
+    Source: 'src/der.rs', lines 335:0-337:1
     Visibility: public -/
 def der.integer_is_negative (contents : Slice Std.U8) : Result Bool := do
   let b ← core.slice.Slice.is_empty contents
@@ -3926,7 +3926,7 @@ def der.integer_is_negative (contents : Slice Std.U8) : Result Bool := do
        ok (i >= 128#u8)
 
 /-- [x509_verify::der::integer_to_u128]: loop body 0:
-    Source: 'src/der.rs', lines 333:4-336:5
+    Source: 'src/der.rs', lines 357:4-360:5
     Visibility: public -/
 @[rust_loop_body]
 def der.integer_to_u128_loop.body
@@ -3945,7 +3945,7 @@ def der.integer_to_u128_loop.body
   else ok (done value)
 
 /-- [x509_verify::der::integer_to_u128]: loop 0:
-    Source: 'src/der.rs', lines 333:4-336:5
+    Source: 'src/der.rs', lines 357:4-360:5
     Visibility: public -/
 @[rust_loop]
 def der.integer_to_u128_loop
@@ -3957,7 +3957,7 @@ def der.integer_to_u128_loop
     (value, i)
 
 /-- [x509_verify::der::integer_to_u128]:
-    Source: 'src/der.rs', lines 319:0-338:1
+    Source: 'src/der.rs', lines 343:0-362:1
     Visibility: public -/
 def der.integer_to_u128
   (contents : Slice Std.U8) : Result (Option Std.U128) := do
@@ -3984,7 +3984,7 @@ def der.integer_to_u128
       ok (some value)
 
 /-- [x509_verify::der::{x509_verify::der::BitString<'a>}::octets]:
-    Source: 'src/der.rs', lines 362:4-368:5
+    Source: 'src/der.rs', lines 386:4-392:5
     Visibility: public -/
 def der.BitString.octets
   (self : der.BitString) : Result (Option (Slice Std.U8)) := do
@@ -3993,7 +3993,7 @@ def der.BitString.octets
   else ok none
 
 /-- [x509_verify::der::{x509_verify::der::BitString<'a>}::bit]:
-    Source: 'src/der.rs', lines 374:4-383:5
+    Source: 'src/der.rs', lines 398:4-407:5
     Visibility: public -/
 def der.BitString.bit
   (self : der.BitString) (i : Std.Usize) : Result Bool := do
@@ -4023,7 +4023,7 @@ def der.BitString.bit
       ok (i7 = 1#u8)
 
 /-- [x509_verify::der::{x509_verify::der::BitString<'a>}::named_bits_minimal]:
-    Source: 'src/der.rs', lines 385:4-390:5
+    Source: 'src/der.rs', lines 409:4-414:5
     Visibility: public -/
 def der.BitString.named_bits_minimal (self : der.BitString) : Result Bool := do
   let o ← core.slice.Slice.last self.bytes
@@ -4035,12 +4035,12 @@ def der.BitString.named_bits_minimal (self : der.BitString) : Result Bool := do
     ok (i1 = 1#u8)
 
 /-- [x509_verify::der::same_octets]:
-    Source: 'src/der.rs', lines 393:0-395:1 -/
+    Source: 'src/der.rs', lines 417:0-419:1 -/
 def der.same_octets (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
   core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a b
 
 /-- [x509_verify::der::{x509_verify::der::DateTime}::seconds]:
-    Source: 'src/der.rs', lines 477:4-492:5
+    Source: 'src/der.rs', lines 507:4-522:5
     Visibility: public -/
 def der.DateTime.seconds (self : der.DateTime) : Result Std.U64 := do
   let (y, m) ←
@@ -4113,7 +4113,7 @@ def extensions.u64_saturating (contents : Slice Std.U8) : Result Std.U64 := do
     ok (core.result.Result.unwrap_or r core.num.U64.MAX)
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::only]:
-    Source: 'src/reader.rs', lines 78:4-83:5
+    Source: 'src/reader.rs', lines 92:4-97:5
     Visibility: public -/
 def reader.Reader.only
   (input : Slice Std.U8) (tag : der.Tag) :

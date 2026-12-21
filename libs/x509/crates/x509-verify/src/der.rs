@@ -161,6 +161,12 @@ const CLASSES: [Class; 4] = [
     clippy::indexing_slicing,
     reason = "Lean: `decode_tag_spec` proves every index in range"
 )]
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
+#[inline(always)]
 pub fn decode_tag(input: &[u8], pos: usize) -> Result<(Tag, usize), DerError> {
     if pos >= input.len() {
         return Err(DerError::Truncated);
@@ -222,6 +228,12 @@ fn high_tag_number(input: &[u8], pos: usize) -> Result<(u32, usize), DerError> {
     clippy::indexing_slicing,
     reason = "Lean: `decode_length_spec` proves every index in range"
 )]
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
+#[inline(always)]
 pub fn decode_length(input: &[u8], pos: usize) -> Result<(usize, usize), DerError> {
     if pos >= input.len() {
         return Err(DerError::Truncated);
@@ -258,6 +270,12 @@ pub fn decode_length(input: &[u8], pos: usize) -> Result<(usize, usize), DerErro
     Ok((length, pos + 1 + count))
 }
 
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
+#[inline(always)]
 pub fn read_tlv(input: &[u8], pos: usize) -> Result<Tlv, DerError> {
     let (tag, after_tag) = decode_tag(input, pos)?;
     let (length, contents) = decode_length(input, after_tag)?;
@@ -291,6 +309,12 @@ pub fn decode_boolean(contents: &[u8]) -> Result<bool, DerError> {
     clippy::indexing_slicing,
     reason = "Lean: `check_integer_spec` proves every index in range"
 )]
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
+#[inline(always)]
 pub fn check_integer(contents: &[u8]) -> Result<(), DerError> {
     if contents.is_empty() {
         return Err(DerError::IntegerEmpty);
@@ -433,6 +457,12 @@ pub fn subidentifier_at(contents: &[u8], pos: usize) -> Result<(u128, usize), De
     Err(DerError::OidTruncated)
 }
 
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
+#[inline(always)]
 pub fn check_oid(contents: &[u8]) -> Result<(), DerError> {
     if contents.is_empty() {
         return Err(DerError::OidEmpty);

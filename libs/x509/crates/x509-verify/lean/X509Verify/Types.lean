@@ -166,7 +166,7 @@ structure der.Tlv where
   «end» : Std.Usize
 
 /-- [x509_verify::der::DateTime]
-    Source: 'src/der.rs', lines 454:0-461:1
+    Source: 'src/der.rs', lines 484:0-491:1
     Visibility: public -/
 structure der.DateTime where
   year : Std.U16
@@ -177,7 +177,7 @@ structure der.DateTime where
   second : Std.U8
 
 /-- [x509_verify::der::BitString]
-    Source: 'src/der.rs', lines 341:0-344:1
+    Source: 'src/der.rs', lines 365:0-368:1
     Visibility: public -/
 structure der.BitString where
   unused : Std.U8
@@ -310,7 +310,7 @@ structure scan.ElementStep (Self : Type _) (S : Type _) where
     error.Error) × S)
 
 /-- [x509_verify::reader::Elements]
-    Source: 'src/reader.rs', lines 104:0-104:47
+    Source: 'src/reader.rs', lines 136:0-136:47
     Visibility: public -/
 @[reducible]
 def reader.Elements := reader.Reader
