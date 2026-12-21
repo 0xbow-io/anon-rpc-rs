@@ -33,7 +33,7 @@ pub(crate) struct Kevent {
 }
 
 #[repr(C)]
-struct Timespec {
+pub(crate) struct Timespec {
     seconds: i64,
     nanoseconds: i64,
 }
@@ -47,6 +47,10 @@ const EMPTY: Kevent = Kevent {
     udata: 0,
 };
 
+#[cfg(kani)]
+use crate::proofs::system::{fcntl, kevent, kqueue};
+
+#[cfg(not(kani))]
 unsafe extern "C" {
     fn kqueue() -> c_int;
     fn kevent(

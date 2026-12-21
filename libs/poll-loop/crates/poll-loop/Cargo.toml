@@ -17,6 +17,9 @@ sim = []
 channel = { path = "../../../channel/crates/channel" }
 os-entropy = { package = "provisional-os-entropy", path = "../../../os-entropy/crates/os-entropy" }
 
+[package.metadata.kani.unstable]
+stubbing = true
+
 [[test]]
 name = "sim"
 required-features = ["sim"]
