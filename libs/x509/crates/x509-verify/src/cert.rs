@@ -1,6 +1,6 @@
 use crate::der::{self, BitString, DateTime, DerError, Tag};
 use crate::error::Error;
-use crate::extensions::Values;
+use crate::extensions::{Values, id_ce_arc};
 use crate::generic;
 use crate::reader::{Element, Elements, Reader, bit_string, integer, oid};
 use crate::scan::{Component, ElementStep, Test, components, each_element, position};
@@ -332,6 +332,8 @@ impl Test for KeptId<'_> {
 
 struct Identifiers<'a> {
     seen: Seen<'a>,
+    /// Bit `a` is set once an identifier of id-ce arc `a` (`id_ce_arc`) has been read.
+    ce_arcs: u64,
     duplicate: bool,
     values: Values<'a>,
 }
@@ -344,6 +346,29 @@ impl ListedExtension<'_> {
     fn repeats(&self, seen: &Seen<'_>, count: usize, id: &[u8]) -> bool {
         seen.contains(id) || (count > REMEMBERED_IDS && repeated(self.contents, count, id))
     }
+
+    /// Whether an earlier extension names `id`: an id-ce identifier of arc `a` by bit `a` of
+    /// `ce_arcs`, which one test reads, and any other identifier by `repeats`.
+    fn names_earlier(
+        &self,
+        ids: &Identifiers<'_>,
+        count: usize,
+        id: &[u8],
+        arc: Option<u8>,
+    ) -> bool {
+        match arc {
+            Some(a) => (ids.ce_arcs >> a) & 1 == 1,
+            None => self.repeats(&ids.seen, count, id),
+        }
+    }
+}
+
+/// `arcs` with the bit of `arc` set, if `arc` is an id-ce arc.
+fn with_arc(arcs: u64, arc: Option<u8>) -> u64 {
+    match arc {
+        Some(a) => arcs | (1 << a),
+        None => arcs,
+    }
 }
 
 impl<'a> Component<'a, Identifiers<'a>> for ListedExtension<'_> {
@@ -354,11 +379,13 @@ impl<'a> Component<'a, Identifiers<'a>> for ListedExtension<'_> {
         ids: &mut Identifiers<'a>,
     ) -> Result<(), Error> {
         let e = extension(r)?;
-        if self.repeats(&ids.seen, count, e.id) {
+        let arc = id_ce_arc(e.id);
+        if self.names_earlier(ids, count, e.id, arc) {
             ids.duplicate = true;
         }
+        ids.ce_arcs = with_arc(ids.ce_arcs, arc);
         ids.seen.keep(e.id);
-        ids.values.add(&e);
+        ids.values.add(&e, arc);
         Ok(())
     }
 }
@@ -374,6 +401,7 @@ fn extensions<'a>(r: &mut Reader<'a>) -> Result<(Extensions<'a>, Values<'a>), Er
             ids: [&[]; REMEMBERED_IDS],
             len: 0,
         },
+        ce_arcs: 0,
         duplicate: false,
         values: Values::empty(),
     };

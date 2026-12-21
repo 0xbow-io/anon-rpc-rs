@@ -12,6 +12,33 @@ pub const ID_CE_NAME_CONSTRAINTS: &[u8] = &[0x55, 0x1d, 0x1e];
 pub const ID_CE_EXT_KEY_USAGE: &[u8] = &[0x55, 0x1d, 0x25];
 pub const ID_KP_SERVER_AUTH: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
 
+// The last arc of each `ID_CE_*` identifier: each is id-ce (`2.5.29`, octets `55 1d`) and one arc
+// below 64, so its contents octets are `55 1d` and the arc.
+const ARC_KEY_USAGE: u8 = 0x0f;
+const ARC_SUBJECT_ALT_NAME: u8 = 0x11;
+const ARC_BASIC_CONSTRAINTS: u8 = 0x13;
+const ARC_NAME_CONSTRAINTS: u8 = 0x1e;
+const ARC_EXT_KEY_USAGE: u8 = 0x25;
+/// The first arc `id_ce_arc` doesn't return, which `Values::add` reads for an identifier it
+/// returns none for.
+const ARC_NONE: u8 = 0x40;
+
+/// The last arc of an identifier whose contents octets are `55 1d` and one octet below `0x40`:
+/// id-ce (`2.5.29`) and an arc below 64. The arcs this profile processes, and those of the other
+/// id-ce extensions RFC 5280 defines, are below 64; `cert::extensions` keeps one bit of a `u64`
+/// for each.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Lean: `id_ce_arc_spec` proves every index in range"
+)]
+pub(crate) fn id_ce_arc(id: &[u8]) -> Option<u8> {
+    if id.len() == 3 && id[0] == 0x55 && id[1] == 0x1d && id[2] < ARC_NONE {
+        Some(id[2])
+    } else {
+        None
+    }
+}
+
 pub const KEY_USAGE_DIGITAL_SIGNATURE: usize = 0;
 pub const KEY_USAGE_KEY_CERT_SIGN: usize = 5;
 
@@ -335,16 +362,21 @@ impl<'a> Values<'a> {
         }
     }
 
-    pub(crate) fn add(&mut self, e: &Extension<'a>) {
-        if e.id == ID_CE_BASIC_CONSTRAINTS {
+    /// Adds the extension `e`, whose identifier's id-ce arc is `arc` (`id_ce_arc`).
+    pub(crate) fn add(&mut self, e: &Extension<'a>, arc: Option<u8>) {
+        let a = match arc {
+            Some(a) => a,
+            None => ARC_NONE,
+        };
+        if a == ARC_BASIC_CONSTRAINTS {
             self.basic_constraints = Some(e.value);
-        } else if e.id == ID_CE_KEY_USAGE {
+        } else if a == ARC_KEY_USAGE {
             self.key_usage = Some(e.value);
-        } else if e.id == ID_CE_EXT_KEY_USAGE {
+        } else if a == ARC_EXT_KEY_USAGE {
             self.ext_key_usage = Some(e.value);
-        } else if e.id == ID_CE_SUBJECT_ALT_NAME {
+        } else if a == ARC_SUBJECT_ALT_NAME {
             self.subject_alt_name = Some(e.value);
-        } else if e.id == ID_CE_NAME_CONSTRAINTS {
+        } else if a == ARC_NAME_CONSTRAINTS {
             self.name_constraints = Some(e.value);
         } else if e.critical {
             self.unknown_critical = true;
@@ -364,7 +396,8 @@ struct Collect;
 
 impl<'a> ElementStep<'a, Values<'a>> for Collect {
     fn element(&self, e: &Element<'a>, values: &mut Values<'a>) -> Result<(), Error> {
-        values.add(&checked_extension(e.contents)?);
+        let extension = checked_extension(e.contents)?;
+        values.add(&extension, id_ce_arc(extension.id));
         Ok(())
     }
 }

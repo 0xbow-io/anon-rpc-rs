@@ -334,7 +334,7 @@ structure cert.KeptId where
   id : Slice Std.U8
 
 /-- [x509_verify::extensions::Values]
-    Source: 'src/extensions.rs', lines 317:0-324:1
+    Source: 'src/extensions.rs', lines 344:0-351:1
     Visibility: public -/
 structure extensions.Values where
   basic_constraints : Option (Slice Std.U8)
@@ -345,19 +345,20 @@ structure extensions.Values where
   unknown_critical : Bool
 
 /-- [x509_verify::cert::Identifiers]
-    Source: 'src/cert.rs', lines 333:0-337:1 -/
+    Source: 'src/cert.rs', lines 333:0-339:1 -/
 structure cert.Identifiers where
   seen : cert.Seen
+  ce_arcs : Std.U64
   duplicate : Bool
   values : extensions.Values
 
 /-- [x509_verify::cert::ListedExtension]
-    Source: 'src/cert.rs', lines 339:0-341:1 -/
+    Source: 'src/cert.rs', lines 341:0-343:1 -/
 structure cert.ListedExtension where
   contents : Slice Std.U8
 
 /-- [x509_verify::cert::TbsCertificate]
-    Source: 'src/cert.rs', lines 395:0-409:1
+    Source: 'src/cert.rs', lines 423:0-437:1
     Visibility: public -/
 structure cert.TbsCertificate where
   version : Std.U8
@@ -375,7 +376,7 @@ structure cert.TbsCertificate where
   encoding : Slice Std.U8
 
 /-- [x509_verify::cert::Certificate]
-    Source: 'src/cert.rs', lines 486:0-491:1
+    Source: 'src/cert.rs', lines 514:0-519:1
     Visibility: public -/
 structure cert.Certificate where
   tbs : cert.TbsCertificate
@@ -384,19 +385,19 @@ structure cert.Certificate where
   encoding : Slice Std.U8
 
 /-- [x509_verify::extensions::BasicConstraints]
-    Source: 'src/extensions.rs', lines 19:0-22:1
+    Source: 'src/extensions.rs', lines 46:0-49:1
     Visibility: public -/
 structure extensions.BasicConstraints where
   ca : Bool
   path_len : Option Std.U64
 
 /-- [x509_verify::extensions::KeyPurpose]
-    Source: 'src/extensions.rs', lines 69:0-69:18 -/
+    Source: 'src/extensions.rs', lines 96:0-96:18 -/
 @[reducible]
 def extensions.KeyPurpose := Unit
 
 /-- [x509_verify::extensions::GeneralName]
-    Source: 'src/extensions.rs', lines 91:0-98:1
+    Source: 'src/extensions.rs', lines 118:0-125:1
     Visibility: public -/
 @[discriminant isize]
 inductive extensions.GeneralName where
@@ -408,24 +409,24 @@ inductive extensions.GeneralName where
 | Other : Std.U32 → Slice Std.U8 → extensions.GeneralName
 
 /-- [x509_verify::extensions::AltName]
-    Source: 'src/extensions.rs', lines 174:0-174:15 -/
+    Source: 'src/extensions.rs', lines 201:0-201:15 -/
 @[reducible]
 def extensions.AltName := Unit
 
 /-- [x509_verify::extensions::Subtree]
-    Source: 'src/extensions.rs', lines 262:0-262:15 -/
+    Source: 'src/extensions.rs', lines 289:0-289:15 -/
 @[reducible]
 def extensions.Subtree := Unit
 
 /-- [x509_verify::extensions::NameConstraints]
-    Source: 'src/extensions.rs', lines 282:0-285:1
+    Source: 'src/extensions.rs', lines 309:0-312:1
     Visibility: public -/
 structure extensions.NameConstraints where
   permitted : Option (Slice Std.U8)
   excluded : Option (Slice Std.U8)
 
 /-- [x509_verify::extensions::Decoded]
-    Source: 'src/extensions.rs', lines 305:0-312:1
+    Source: 'src/extensions.rs', lines 332:0-339:1
     Visibility: public -/
 structure extensions.Decoded where
   basic_constraints : Option extensions.BasicConstraints
@@ -436,7 +437,7 @@ structure extensions.Decoded where
   unknown_critical : Bool
 
 /-- [x509_verify::extensions::Collect]
-    Source: 'src/extensions.rs', lines 363:0-363:15 -/
+    Source: 'src/extensions.rs', lines 395:0-395:15 -/
 @[reducible]
 def extensions.Collect := Unit
 

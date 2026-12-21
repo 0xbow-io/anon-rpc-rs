@@ -64,7 +64,9 @@ theorem values_of_spec (e : cert.Extensions) (h : ExtsOk e) :
     refine WP.spec_bind (checked_extension_spec x.contents rfl hx) ?_
     rintro _ ⟨a, rfl, rfl, hok⟩
     accepted
-    refine WP.spec_bind (add_spec hi hok) ?_
+    refine WP.spec_bind (id_ce_arc_spec a.id hok) ?_
+    intro o ho
+    refine WP.spec_bind (add_spec hi ho) ?_
     intro v hv
     simp only [WP.spec_ok]
     rw [extsIn_snoc pre hx]

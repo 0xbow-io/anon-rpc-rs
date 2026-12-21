@@ -4,9 +4,9 @@ import X509.Spec.Extensions
 /-!
 # The extensions of a certificate (RFC 5280 §4.2)
 
-`cert::extensions` refuses a list that names an extension twice. It remembers the first 16
-identifiers and reads the list again for the rest, and the theorems here prove that the two
-together find every duplicate.
+`cert::extensions` refuses a list that names an extension twice. It keeps a bit for each
+identifier `2.5.29.a` with `a` below 64, remembers the first 16 identifiers and reads the list
+again for the rest, and the theorems here prove that together they find every duplicate.
 -/
 
 open Aeneas Aeneas.Std Result
@@ -341,16 +341,176 @@ macro "oid_const " c:ident o:term : tactic => `(tactic| (
     rfl
   rw [h]; rfl))
 
-theorem oid_basic : decodeOid (bytes extensions.ID_CE_BASIC_CONSTRAINTS.val) =
-    .ok idCeBasicConstraints := by oid_const extensions.ID_CE_BASIC_CONSTRAINTS [0x55, 0x1d, 0x13]
-theorem oid_usage : decodeOid (bytes extensions.ID_CE_KEY_USAGE.val) = .ok idCeKeyUsage := by
-  oid_const extensions.ID_CE_KEY_USAGE [0x55, 0x1d, 0x0f]
-theorem oid_purpose : decodeOid (bytes extensions.ID_CE_EXT_KEY_USAGE.val) = .ok idCeExtKeyUsage := by
-  oid_const extensions.ID_CE_EXT_KEY_USAGE [0x55, 0x1d, 0x25]
-theorem oid_alt_name : decodeOid (bytes extensions.ID_CE_SUBJECT_ALT_NAME.val) =
-    .ok idCeSubjectAltName := by oid_const extensions.ID_CE_SUBJECT_ALT_NAME [0x55, 0x1d, 0x11]
-theorem oid_constraints : decodeOid (bytes extensions.ID_CE_NAME_CONSTRAINTS.val) =
-    .ok idCeNameConstraints := by oid_const extensions.ID_CE_NAME_CONSTRAINTS [0x55, 0x1d, 0x1e]
+/-! ### Identifiers under id-ce
+
+`extensions::id_ce_arc` reads the last arc of an identifier `2.5.29.a` with `a` below 64 off its
+third contents octet. `cert::extensions` keeps a bit for each such arc it has read, and
+`Values::add` tells the five values apart by the arc. -/
+
+/-- `o` is the id-ce arc of an identifier whose arcs are `i`: `idCe a` with `a` below 64, or
+`none` when `i` is no such identifier. -/
+def CeArc (i : List Nat) : Option Std.U8 → Prop
+  | some a => a.val < 64 ∧ i = idCe a.val
+  | none => ∀ n < 64, i ≠ idCe n
+
+theorem decodeOid_ce (x : UInt8) (hx : x.toNat < 128) :
+    decodeOid [0x55, 0x1d, x] = .ok (idCe x.toNat) := by
+  have h80 : x ≠ 0x80 := by intro h; subst h; simp at hx
+  have hm : x.toNat % 128 = x.toNat := Nat.mod_eq_of_lt hx
+  simp [decodeOid, subidentifiers, h80, hm, maxArcBits, idCe]
+  rw [ite_eq_right (by omega), ite_eq_right (by omega)]; rfl
+
+/-- An identifier whose arcs are `idCe n`, `n` below 128, has the octets `55 1d n`. -/
+theorem ce_bytes {id : Slice Std.U8} {i : List Nat} (hi : decodeOid (bytes id.val) = .ok i)
+    {n : Nat} (hn : n < 128) (he : i = idCe n) :
+    bytes id.val = [0x55, 0x1d, UInt8.ofNat n] := by
+  have hx : (UInt8.ofNat n).toNat = n := by simp; omega
+  have h := decodeOid_ce (UInt8.ofNat n) (by omega)
+  rw [hx] at h
+  exact (decodeOid_eq_iff hi h).mpr he
+
+theorem id_ce_arc_spec (id : Slice Std.U8) {i : List Nat}
+    (hi : decodeOid (bytes id.val) = .ok i) : extensions.id_ce_arc id ⦃ o => CeArc i o ⦄ := by
+  unfold extensions.id_ce_arc
+  have hnone : (∀ n < 64, bytes id.val ≠ [0x55, 0x1d, UInt8.ofNat n]) → CeArc i none :=
+    fun hn n hlt he => hn n hlt (ce_bytes hi (by omega) he)
+  simp only []
+  by_cases h3 : Slice.len id = 3#usize
+  · rw [ite_eq_left h3]
+    have hl : id.val.length = 3 := by
+      have := Slice.len_val id; rw [h3] at this; simpa using this.symm
+    obtain ⟨p, q, t, hpqt⟩ : ∃ p q t, id.val = [p, q, t] := by
+      match hv : id.val, hl with
+      | [p, q, t], _ => exact ⟨p, q, t, rfl⟩
+    refine WP.spec_bind (Slice.index_usize_spec id 0#usize (by scalar_tac)) ?_
+    rintro x hx
+    rw [show x = p by simp [hx, hpqt]]
+    by_cases hp : p = 85#u8
+    · rw [ite_eq_left (by simpa using hp)]
+      refine WP.spec_bind (Slice.index_usize_spec id 1#usize (by scalar_tac)) ?_
+      rintro x hx
+      rw [show x = q by simp [hx, hpqt]]
+      by_cases hq : q = 29#u8
+      · rw [ite_eq_left (by simpa using hq)]
+        refine WP.spec_bind (Slice.index_usize_spec id 2#usize (by scalar_tac)) ?_
+        rintro x hx
+        rw [show x = t by simp [hx, hpqt]]
+        by_cases ht : t < extensions.ARC_NONE
+        · rw [ite_eq_left (by simpa using ht)]
+          simp only [WP.spec_ok]
+          have ht' : t.val < 64 := by
+            have : t.val < extensions.ARC_NONE.val := ht
+            simpa [extensions.ARC_NONE] using this
+          refine ⟨ht', ?_⟩
+          have hb : bytes id.val = [0x55, 0x1d, UInt8.ofNat t.val] := by
+            rw [hpqt, hp, hq]; rfl
+          have h := decodeOid_ce (UInt8.ofNat t.val) (by simp; omega)
+          rw [← hb] at h
+          rw [hi] at h
+          have hx : (UInt8.ofNat t.val).toNat = t.val := by simp <;> omega
+          rw [hx] at h
+          cases h; rfl
+        · rw [ite_eq_right (by simpa using ht)]
+          simp only [WP.spec_ok]
+          refine hnone fun n hn he => ht ?_
+          rw [hpqt] at he
+          have : byte t = UInt8.ofNat n := by
+            simp only [bytes_cons, bytes_nil, List.cons.injEq] at he; exact he.2.2.1
+          have ht2 : t.val = n := (byte_eq_iff t n (by omega)).mp this
+          show t.val < extensions.ARC_NONE.val
+          simp [extensions.ARC_NONE]; omega
+      · rw [ite_eq_right (by simpa using hq)]
+        simp only [WP.spec_ok]
+        refine hnone fun n hn he => hq ?_
+        rw [hpqt] at he
+        have : byte q = UInt8.ofNat 29 := by
+            simp only [bytes_cons, bytes_nil, List.cons.injEq] at he; exact he.2.1
+        exact UScalar.eq_of_val_eq (by rw [(byte_eq_iff q 29 (by omega)).mp this]; rfl)
+    · rw [ite_eq_right (by simpa using hp)]
+      simp only [WP.spec_ok]
+      refine hnone fun n hn he => hp ?_
+      rw [hpqt] at he
+      have : byte p = UInt8.ofNat 85 := by
+            simp only [bytes_cons, bytes_nil, List.cons.injEq] at he; exact he.1
+      exact UScalar.eq_of_val_eq (by rw [(byte_eq_iff p 85 (by omega)).mp this]; rfl)
+  · rw [ite_eq_right h3]
+    simp only [WP.spec_ok]
+    refine hnone fun n hn he => h3 ?_
+    have := congrArg List.length he
+    simp only [bytes_length, List.length_cons, List.length_nil] at this
+    exact UScalar.eq_of_val_eq (by rw [Slice.len_val]; simpa [Slice.length] using this)
+
+/-- Bit `n` of `s`, below 64, says whether an extension of `l` is `idCe n`. -/
+def Arcs (l : List Extension) (s : Std.U64) : Prop :=
+  ∀ n < 64, s.val.testBit n = l.any fun b => decide (b.id = idCe n)
+
+theorem arcs_empty : Arcs [] 0#u64 := by
+  intro n _; simp
+
+theorem testBit_shift_and (x a : Nat) : ((x >>> a) &&& 1 = 1) ↔ x.testBit a = true := by
+  rw [Nat.and_one_is_mod, Nat.testBit, Nat.and_comm, Nat.and_one_is_mod]; simp
+
+theorem names_earlier_spec (contents : Slice Std.U8) {ids : cert.Identifiers}
+    {l : List Extension} {r : Bytes} (ht : Taken extension l (bytes contents.val) r)
+    (h : Remembers ids.seen l) (ha : Arcs l ids.ce_arcs) (count : Std.Usize)
+    (hc : count.val = l.length) (id : Slice Std.U8) {i : List Nat}
+    (hi : decodeOid (bytes id.val) = .ok i) {o : Option Std.U8} (ho : CeArc i o) :
+    cert.ListedExtension.names_earlier { contents } ids count id o ⦃ x =>
+      x = l.any fun b => decide (b.id = i) ⦄ := by
+  unfold cert.ListedExtension.names_earlier
+  cases o with
+  | none => exact repeats_spec contents ht h count hc id hi
+  | some a =>
+    obtain ⟨ha64, rfl⟩ := ho
+    refine WP.spec_bind (U64.ShiftRight_spec ids.ce_arcs a (by scalar_tac)) ?_
+    rintro y ⟨hy, _⟩
+    simp only [lift, bind_ok, WP.spec_ok]
+    rw [← ha a.val ha64]
+    have hiff : (y &&& 1#u64 = 1#u64) ↔ ids.ce_arcs.val.testBit a.val = true := by
+      rw [← testBit_shift_and, ← hy]
+      constructor
+      · intro he; have := congrArg UScalar.val he; simpa using this
+      · intro he; apply UScalar.eq_of_val_eq; simpa using he
+    by_cases hp : y &&& 1#u64 = 1#u64
+    · rw [decide_eq_true hp, hiff.mp hp]
+    · rw [decide_eq_false hp]
+      cases hb : ids.ce_arcs.val.testBit a.val with
+      | false => rfl
+      | true => exact absurd (hiff.mpr hb) hp
+
+theorem with_arc_spec {l : List Extension} {s : Std.U64} (h : Arcs l s) {b : Extension}
+    {o : Option Std.U8} (ho : CeArc b.id o) : cert.with_arc s o ⦃ x => Arcs (l ++ [b]) x ⦄ := by
+  unfold cert.with_arc
+  cases o with
+  | none =>
+    simp only [WP.spec_ok]
+    intro n hn
+    rw [h n hn, List.any_append]
+    simp [ho n hn]
+  | some a =>
+    obtain ⟨ha, hb⟩ := ho
+    refine WP.spec_bind (U64.ShiftLeft_spec 1#u64 a (by scalar_tac)) ?_
+    rintro y ⟨hy, _⟩
+    simp only [WP.spec_ok]
+    intro n hn
+    have hp : y.val = 2 ^ a.val := by
+      rw [hy, show (1#u64).val = 1 from rfl, Nat.one_shiftLeft]
+      exact Nat.mod_eq_of_lt (by
+        simp [U64.size, U64.numBits]; exact Nat.pow_lt_pow_right (by decide) ha)
+    rw [UScalar.val_or, Nat.testBit_or, h n hn, List.any_append, hp, Nat.testBit_two_pow]
+    simp [hb, idCe]
+
+/-- An id-ce arc equals a constant arc exactly when the identifiers are equal. -/
+theorem arc_eq_iff {i : List Nat} {a k : Std.U8} (h : CeArc i (some a)) {j : List Nat} (n : Nat)
+    (hj : j = idCe n) (hk : k.val = n) : a = k ↔ i = j := by
+  obtain ⟨_, rfl⟩ := h
+  subst hj
+  constructor
+  · rintro rfl; rw [hk]
+  · intro he
+    apply UScalar.eq_of_val_eq
+    rw [hk]
+    simpa [idCe] using he
 
 /-- `o` is the value of an extension `i` among `l`, or none of `l` is `i`. -/
 structure ValueHeld (l : List Extension) (i : List Nat) (o : Option (Slice Std.U8)) : Prop where
@@ -411,43 +571,13 @@ theorem unknown_keep {l : List Extension} {v : extensions.Values} (h : Collected
       subst hc
       exact absurd hr h2
 
-theorem add_spec {l : List Extension} {v : extensions.Values} (h : Collected l v)
-    {e : cert.Extension} (he : ExtOk e) :
-    extensions.Values.add v e ⦃ x => Collected (l ++ [extOf e]) x ⦄ := by
+theorem add_other {l : List Extension} {v : extensions.Values} (h : Collected l v)
+    (e : cert.Extension) (h1 : arcs e.id ≠ idCeBasicConstraints) (h2 : arcs e.id ≠ idCeKeyUsage)
+    (h3 : arcs e.id ≠ idCeExtKeyUsage) (h4 : arcs e.id ≠ idCeSubjectAltName)
+    (h5 : arcs e.id ≠ idCeNameConstraints) :
+    (if e.critical = true then ok { v with unknown_critical := true } else ok v :
+      Result extensions.Values) ⦃ x => Collected (l ++ [extOf e]) x ⦄ := by
   have hid : (extOf e).id = arcs e.id := rfl
-  have known := unknown_keep h (extOf e)
-  unfold extensions.Values.add
-  simp only [eq_const he oid_basic, eq_const he oid_usage, eq_const he oid_purpose,
-    eq_const he oid_alt_name, eq_const he oid_constraints, bind_ok, decide_eq_true_eq]
-  by_cases h1 : arcs e.id = idCeBasicConstraints
-  · rw [ite_eq_left h1]
-    simp only [WP.spec_ok]
-    exact ⟨.keep _ h1 _ rfl, h.usage.skip (by rw [hid, h1]; decide),
-      h.purpose.skip (by rw [hid, h1]; decide), h.altName.skip (by rw [hid, h1]; decide),
-      h.constraints.skip (by rw [hid, h1]; decide), known (by rw [hid, h1]; decide)⟩
-  by_cases h2 : arcs e.id = idCeKeyUsage
-  · rw [ite_eq_right h1, ite_eq_left h2]
-    simp only [WP.spec_ok]
-    exact ⟨h.basic.skip h1, .keep _ h2 _ rfl,
-      h.purpose.skip (by rw [hid, h2]; decide), h.altName.skip (by rw [hid, h2]; decide),
-      h.constraints.skip (by rw [hid, h2]; decide), known (by rw [hid, h2]; decide)⟩
-  by_cases h3 : arcs e.id = idCeExtKeyUsage
-  · rw [ite_eq_right h1, ite_eq_right h2, ite_eq_left h3]
-    simp only [WP.spec_ok]
-    exact ⟨h.basic.skip h1, h.usage.skip h2, .keep _ h3 _ rfl,
-      h.altName.skip (by rw [hid, h3]; decide),
-      h.constraints.skip (by rw [hid, h3]; decide), known (by rw [hid, h3]; decide)⟩
-  by_cases h4 : arcs e.id = idCeSubjectAltName
-  · rw [ite_eq_right h1, ite_eq_right h2, ite_eq_right h3, ite_eq_left h4]
-    simp only [WP.spec_ok]
-    exact ⟨h.basic.skip h1, h.usage.skip h2, h.purpose.skip h3, .keep _ h4 _ rfl,
-      h.constraints.skip (by rw [hid, h4]; decide), known (by rw [hid, h4]; decide)⟩
-  by_cases h5 : arcs e.id = idCeNameConstraints
-  · rw [ite_eq_right h1, ite_eq_right h2, ite_eq_right h3, ite_eq_right h4, ite_eq_left h5]
-    simp only [WP.spec_ok]
-    exact ⟨h.basic.skip h1, h.usage.skip h2, h.purpose.skip h3, h.altName.skip h4,
-      .keep _ h5 _ rfl, known (by rw [hid, h5]; decide)⟩
-  simp only [h1, h2, h3, h4, h5, ite_false]
   have hno : (extOf e).id ∉ recognizedExtensions := by
     simp [recognizedExtensions, hid, h1, h2, h3, h4, h5]
   cases hc : e.critical with
@@ -469,6 +599,69 @@ theorem add_spec {l : List Extension} {v : extensions.Values} (h : Collected l v
         subst hc'
         rw [show (extOf e).critical = e.critical from rfl, hc] at h6
         cases h6
+
+theorem add_spec {l : List Extension} {v : extensions.Values} (h : Collected l v)
+    {e : cert.Extension} {o : Option Std.U8} (ho : CeArc (arcs e.id) o) :
+    extensions.Values.add v e o ⦃ x => Collected (l ++ [extOf e]) x ⦄ := by
+  have hid : (extOf e).id = arcs e.id := rfl
+  have known := unknown_keep h (extOf e)
+  unfold extensions.Values.add
+  cases o with
+  | none =>
+    have hn : ∀ n < 64, arcs e.id ≠ idCe n := ho
+    have c : ∀ k : Std.U8, k.val < 64 → extensions.ARC_NONE ≠ k := by
+      intro k hk he
+      have : extensions.ARC_NONE.val = k.val := by rw [he]
+      simp [extensions.ARC_NONE] at this; omega
+    simp only [c extensions.ARC_BASIC_CONSTRAINTS (by simp [extensions.ARC_BASIC_CONSTRAINTS]),
+      c extensions.ARC_KEY_USAGE (by simp [extensions.ARC_KEY_USAGE]),
+      c extensions.ARC_EXT_KEY_USAGE (by simp [extensions.ARC_EXT_KEY_USAGE]),
+      c extensions.ARC_SUBJECT_ALT_NAME (by simp [extensions.ARC_SUBJECT_ALT_NAME]),
+      c extensions.ARC_NAME_CONSTRAINTS (by simp [extensions.ARC_NAME_CONSTRAINTS]), ite_false]
+    exact add_other h e (hn 19 (by decide)) (hn 15 (by decide)) (hn 37 (by decide))
+      (hn 17 (by decide)) (hn 30 (by decide))
+  | some a =>
+    simp only [
+      arc_eq_iff ho (k := extensions.ARC_BASIC_CONSTRAINTS) (j := idCeBasicConstraints) 19 rfl
+        (by simp [extensions.ARC_BASIC_CONSTRAINTS]),
+      arc_eq_iff ho (k := extensions.ARC_KEY_USAGE) (j := idCeKeyUsage) 15 rfl
+        (by simp [extensions.ARC_KEY_USAGE]),
+      arc_eq_iff ho (k := extensions.ARC_EXT_KEY_USAGE) (j := idCeExtKeyUsage) 37 rfl
+        (by simp [extensions.ARC_EXT_KEY_USAGE]),
+      arc_eq_iff ho (k := extensions.ARC_SUBJECT_ALT_NAME) (j := idCeSubjectAltName) 17 rfl
+        (by simp [extensions.ARC_SUBJECT_ALT_NAME]),
+      arc_eq_iff ho (k := extensions.ARC_NAME_CONSTRAINTS) (j := idCeNameConstraints) 30 rfl
+        (by simp [extensions.ARC_NAME_CONSTRAINTS])]
+    by_cases h1 : arcs e.id = idCeBasicConstraints
+    · rw [ite_eq_left h1]
+      simp only [WP.spec_ok]
+      exact ⟨.keep _ h1 _ rfl, h.usage.skip (by rw [hid, h1]; decide),
+        h.purpose.skip (by rw [hid, h1]; decide), h.altName.skip (by rw [hid, h1]; decide),
+        h.constraints.skip (by rw [hid, h1]; decide), known (by rw [hid, h1]; decide)⟩
+    by_cases h2 : arcs e.id = idCeKeyUsage
+    · rw [ite_eq_right h1, ite_eq_left h2]
+      simp only [WP.spec_ok]
+      exact ⟨h.basic.skip h1, .keep _ h2 _ rfl,
+        h.purpose.skip (by rw [hid, h2]; decide), h.altName.skip (by rw [hid, h2]; decide),
+        h.constraints.skip (by rw [hid, h2]; decide), known (by rw [hid, h2]; decide)⟩
+    by_cases h3 : arcs e.id = idCeExtKeyUsage
+    · rw [ite_eq_right h1, ite_eq_right h2, ite_eq_left h3]
+      simp only [WP.spec_ok]
+      exact ⟨h.basic.skip h1, h.usage.skip h2, .keep _ h3 _ rfl,
+        h.altName.skip (by rw [hid, h3]; decide),
+        h.constraints.skip (by rw [hid, h3]; decide), known (by rw [hid, h3]; decide)⟩
+    by_cases h4 : arcs e.id = idCeSubjectAltName
+    · rw [ite_eq_right h1, ite_eq_right h2, ite_eq_right h3, ite_eq_left h4]
+      simp only [WP.spec_ok]
+      exact ⟨h.basic.skip h1, h.usage.skip h2, h.purpose.skip h3, .keep _ h4 _ rfl,
+        h.constraints.skip (by rw [hid, h4]; decide), known (by rw [hid, h4]; decide)⟩
+    by_cases h5 : arcs e.id = idCeNameConstraints
+    · rw [ite_eq_right h1, ite_eq_right h2, ite_eq_right h3, ite_eq_right h4, ite_eq_left h5]
+      simp only [WP.spec_ok]
+      exact ⟨h.basic.skip h1, h.usage.skip h2, h.purpose.skip h3, h.altName.skip h4,
+        .keep _ h5 _ rfl, known (by rw [hid, h5]; decide)⟩
+    simp only [h1, h2, h3, h4, h5, ite_false]
+    exact add_other h e h1 h2 h3 h4 h5
 
 /-! ## The list -/
 
@@ -514,16 +707,18 @@ theorem extensions_spec {r : reader.Reader} (h : InBounds r) :
       cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers { contents := e.contents }
       e.contents _ extension (fun l (s : cert.Identifiers) =>
         Remembers s.seen l ∧ s.duplicate = !decide (l.map (·.id)).Nodup ∧
-          Collected l s.values) ?_ ?_) ?_
-    · exact ⟨⟨by simp, by intro j hj; simp at hj⟩, by simp, hv0⟩
-    · intro r count l s hb hc hl ht ⟨hi1, hi2, hi3⟩
+          Collected l s.values ∧ Arcs l s.ce_arcs) ?_ ?_) ?_
+    · exact ⟨⟨by simp, by intro j hj; simp at hj⟩, by simp, hv0, arcs_empty⟩
+    · intro r count l s hb hc hl ht ⟨hi1, hi2, hi3, hi4⟩
       change cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers.read _ r count s ⦃ _ ⦄
       unfold cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers.read
       refine WP.spec_bind (extension_spec hb) ?_
       rintro ⟨x, r2⟩ hx
       rcases reads_cases hx with ⟨a, b, rfl, hs, ⟨rfl, hok⟩, hb2⟩ | ⟨e, rfl, hs⟩
       · accepted
-        refine WP.spec_bind (repeats_spec e.contents ht hi1 count hc a.id hok) ?_
+        refine WP.spec_bind (id_ce_arc_spec a.id hok) ?_
+        intro o ho
+        refine WP.spec_bind (names_earlier_spec e.contents ht hi1 hi4 count hc a.id hok ho) ?_
         rintro y rfl
         rw [hs]
         have hdup : (!decide ((l ++ [extOf a]).map (·.id)).Nodup) =
@@ -544,20 +739,24 @@ theorem extensions_spec {r : reader.Reader} (h : InBounds r) :
         cases hy : l.any fun b => decide (b.id = arcs a.id) with
         | true =>
           simp only [ite_true]
+          refine WP.spec_bind (with_arc_spec hi4 (b := extOf a) ho) ?_
+          intro c hc'
           refine WP.spec_bind (keep_spec hi1 a.id (b := extOf a) hok) ?_
           intro k hk
-          refine WP.spec_bind (add_spec hi3 hok) ?_
+          refine WP.spec_bind (add_spec hi3 ho) ?_
           intro w hw
           simp only [WP.spec_ok, Component, match_ok_ok]
-          exact ⟨hb2, trivial, hk, by rw [hdup, hy]; simp, hw⟩
+          exact ⟨hb2, trivial, hk, by rw [hdup, hy]; simp, hw, hc'⟩
         | false =>
           simp only [Bool.false_eq_true, ite_false]
+          refine WP.spec_bind (with_arc_spec hi4 (b := extOf a) ho) ?_
+          intro c hc'
           refine WP.spec_bind (keep_spec hi1 a.id (b := extOf a) hok) ?_
           intro k hk
-          refine WP.spec_bind (add_spec hi3 hok) ?_
+          refine WP.spec_bind (add_spec hi3 ho) ?_
           intro w hw
           simp only [WP.spec_ok, Component, match_ok_ok]
-          exact ⟨hb2, trivial, hk, by rw [hdup, hy]; simp, hw⟩
+          exact ⟨hb2, trivial, hk, by rw [hdup, hy]; simp, hw, hc'⟩
       · refused
         rw [hs]
         simp [Component]
@@ -583,7 +782,7 @@ theorem extensions_spec {r : reader.Reader} (h : InBounds r) :
           · have hx : extsOf e.contents = l := by rw [extsOf, hs]; rfl
             simp only [hnd, hd.mpr hnd, decide_true, Bool.not_true, Bool.false_eq_true, ite_false,
               ne_eq, not_true, WP.spec_ok, Reads, cert_bind_ok, cert_pure_eq, match_ok_ok]
-            exact ⟨⟨hx.symm, ⟨by rw [hx]; exact hs, by rw [hx]; exact hnd⟩, by rw [hx]; exact hi3⟩,
+            exact ⟨⟨hx.symm, ⟨by rw [hx]; exact hs, by rw [hx]; exact hnd⟩, by rw [hx]; exact hi3.1⟩,
               hb1, trivial⟩
           · have : (l.map (·.id)).eraseDups.length ≠ (l.map (·.id)).length := fun he => hnd (hd.mp he)
             simp only [hnd, this, decide_false, Bool.not_false, ite_true, ne_eq, not_false_eq_true,
