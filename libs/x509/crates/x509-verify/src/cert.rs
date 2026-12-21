@@ -332,7 +332,6 @@ impl Test for KeptId<'_> {
 
 struct Identifiers<'a> {
     seen: Seen<'a>,
-    /// Bit `a` is set once an identifier of id-ce arc `a` (`id_ce_arc`) has been read.
     ce_arcs: u64,
     duplicate: bool,
     values: Values<'a>,
@@ -347,8 +346,6 @@ impl ListedExtension<'_> {
         seen.contains(id) || (count > REMEMBERED_IDS && repeated(self.contents, count, id))
     }
 
-    /// Whether an earlier extension names `id`: an id-ce identifier of arc `a` by bit `a` of
-    /// `ce_arcs`, which one test reads, and any other identifier by `repeats`.
     fn names_earlier(
         &self,
         ids: &Identifiers<'_>,
@@ -363,7 +360,6 @@ impl ListedExtension<'_> {
     }
 }
 
-/// `arcs` with the bit of `arc` set, if `arc` is an id-ce arc.
 fn with_arc(arcs: u64, arc: Option<u8>) -> u64 {
     match arc {
         Some(a) => arcs | (1 << a),
@@ -523,8 +519,6 @@ impl<'a> Certificate<'a> {
         Ok(Self::decode_values(input)?.0)
     }
 
-    /// Decodes the certificate and the values of the extensions this profile processes, which
-    /// the extension list's one reading collects.
     #[expect(
         clippy::inline_always,
         reason = "inlined into `Parsed::decode`, the decode's temporaries share one frame; the \

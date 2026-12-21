@@ -557,9 +557,6 @@ pub const MAX_SEARCH_NODES: usize = 1 << 16;
 pub const MAX_NAME_CONSTRAINT_CHECKS: usize = 250_000;
 
 const MAX_CERTS: usize = 1 + MAX_PRESENTED_INTERMEDIATES;
-/// The certificate list's capacity for a chain of at most one intermediate, and of at most three:
-/// a list holds the end entity and every intermediate, so it never reaches the path budget, and
-/// a short chain fills two or four entries instead of `MAX_CERTS`.
 const CERTS_ONE_INTERMEDIATE: usize = 2;
 const CERTS_THREE_INTERMEDIATES: usize = 4;
 const MAX_CHAIN: usize = 1 + MAX_PATH_INTERMEDIATES;

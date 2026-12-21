@@ -12,21 +12,13 @@ pub const ID_CE_NAME_CONSTRAINTS: &[u8] = &[0x55, 0x1d, 0x1e];
 pub const ID_CE_EXT_KEY_USAGE: &[u8] = &[0x55, 0x1d, 0x25];
 pub const ID_KP_SERVER_AUTH: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
 
-// The last arc of each `ID_CE_*` identifier: each is id-ce (`2.5.29`, octets `55 1d`) and one arc
-// below 64, so its contents octets are `55 1d` and the arc.
 const ARC_KEY_USAGE: u8 = 0x0f;
 const ARC_SUBJECT_ALT_NAME: u8 = 0x11;
 const ARC_BASIC_CONSTRAINTS: u8 = 0x13;
 const ARC_NAME_CONSTRAINTS: u8 = 0x1e;
 const ARC_EXT_KEY_USAGE: u8 = 0x25;
-/// The first arc `id_ce_arc` doesn't return, which `Values::add` reads for an identifier it
-/// returns none for.
 const ARC_NONE: u8 = 0x40;
 
-/// The last arc of an identifier whose contents octets are `55 1d` and one octet below `0x40`:
-/// id-ce (`2.5.29`) and an arc below 64. The arcs this profile processes, and those of the other
-/// id-ce extensions RFC 5280 defines, are below 64; `cert::extensions` keeps one bit of a `u64`
-/// for each.
 #[expect(
     clippy::indexing_slicing,
     reason = "Lean: `id_ce_arc_spec` proves every index in range"
@@ -338,8 +330,6 @@ pub struct Decoded<'a> {
     pub unknown_critical: bool,
 }
 
-/// The values of the extensions this profile processes, which `cert::extensions` collects as it
-/// reads the list, so that `Decoded::decode` doesn't read the list again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Values<'a> {
     basic_constraints: Option<&'a [u8]>,
@@ -362,7 +352,6 @@ impl<'a> Values<'a> {
         }
     }
 
-    /// Adds the extension `e`, whose identifier's id-ce arc is `arc` (`id_ce_arc`).
     pub(crate) fn add(&mut self, e: &Extension<'a>, arc: Option<u8>) {
         let a = match arc {
             Some(a) => a,
@@ -407,7 +396,6 @@ impl<'a> Decoded<'a> {
         Self::of(&Values::of(t.extensions)?)
     }
 
-    /// The extensions of a certificate whose list holds `v`.
     pub(crate) fn of(v: &Values<'a>) -> Result<Self, Error> {
         let v = *v;
         let basic_constraints = match v.basic_constraints {

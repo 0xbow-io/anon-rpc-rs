@@ -698,8 +698,6 @@ fn in_charset(number: u32, cp: u32) -> bool {
     }
 }
 
-/// For each character below `0x80`, a bit for each set that holds it: `ASCII_NUMERIC`,
-/// `ASCII_PRINTABLE`, `ASCII_VISIBLE` and `ASCII_ANY`.
 const ASCII_SETS: [u8; 128] = [
     8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
     15, 12, 12, 12, 12, 12, 12, 14, 14, 14, 12, 14, 14, 14, 14, 14, 15, 15, 15, 15, 15, 15, 15, 15,
@@ -712,8 +710,6 @@ const ASCII_PRINTABLE: u8 = 2;
 const ASCII_VISIBLE: u8 = 4;
 const ASCII_ANY: u8 = 8;
 
-/// The bit of `ASCII_SETS` that gives `in_charset` for the string type `number` on characters
-/// below `0x80`.
 fn ascii_bit(number: u32) -> u8 {
     match number {
         18 => ASCII_NUMERIC,
@@ -723,8 +719,6 @@ fn ascii_bit(number: u32) -> u8 {
     }
 }
 
-/// `in_charset` for the string type `number`, whose bit is `bit` (`ascii_bit`), and a character `b`
-/// below `0x80`. The types of `ASCII_ANY` hold every such character and read no table.
 #[expect(
     clippy::indexing_slicing,
     reason = "Lean: `in_ascii_set_spec` proves the index in range"

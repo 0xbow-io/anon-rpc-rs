@@ -46,8 +46,6 @@ impl Verifier for Accept {
     }
 }
 
-/// Accepts every signature of one key and signature algorithm pair, so webpki's `path` op counts
-/// its decode and path work without the signatures, as `Accept` does for ours.
 #[derive(Debug)]
 struct AcceptAlg(AlgorithmIdentifier, AlgorithmIdentifier);
 

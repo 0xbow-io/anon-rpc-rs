@@ -559,11 +559,11 @@ def reader.Reader.new (input : Slice Std.U8) : Result reader.Reader := do
   ok { input, pos := 0#usize }
 
 /-- [x509_verify::der::ASCII_ANY]
-    Source: 'src/der.rs', lines 713:0-713:24 -/
+    Source: 'src/der.rs', lines 711:0-711:24 -/
 @[global_simps, irreducible] def der.ASCII_ANY : Std.U8 := 8#u8
 
 /-- [x509_verify::der::ASCII_SETS]
-    Source: 'src/der.rs', lines 703:0-709:2 -/
+    Source: 'src/der.rs', lines 701:0-707:2 -/
 @[global_simps, irreducible]
 def der.ASCII_SETS : Array Std.U8 128#usize :=
   Array.make 128#usize [
@@ -583,7 +583,7 @@ def der.ASCII_SETS : Array Std.U8 128#usize :=
     ]
 
 /-- [x509_verify::der::in_ascii_set]:
-    Source: 'src/der.rs', lines 732:0-734:1 -/
+    Source: 'src/der.rs', lines 726:0-728:1 -/
 def der.in_ascii_set (bit : Std.U8) (b : Std.U8) : Result Bool := do
   if bit = der.ASCII_ANY
   then ok true
@@ -595,19 +595,19 @@ def der.in_ascii_set (bit : Std.U8) (b : Std.U8) : Result Bool := do
     ok (i3 != 0#u8)
 
 /-- [x509_verify::der::ASCII_VISIBLE]
-    Source: 'src/der.rs', lines 712:0-712:28 -/
+    Source: 'src/der.rs', lines 710:0-710:28 -/
 @[global_simps, irreducible] def der.ASCII_VISIBLE : Std.U8 := 4#u8
 
 /-- [x509_verify::der::ASCII_PRINTABLE]
-    Source: 'src/der.rs', lines 711:0-711:30 -/
+    Source: 'src/der.rs', lines 709:0-709:30 -/
 @[global_simps, irreducible] def der.ASCII_PRINTABLE : Std.U8 := 2#u8
 
 /-- [x509_verify::der::ASCII_NUMERIC]
-    Source: 'src/der.rs', lines 710:0-710:28 -/
+    Source: 'src/der.rs', lines 708:0-708:28 -/
 @[global_simps, irreducible] def der.ASCII_NUMERIC : Std.U8 := 1#u8
 
 /-- [x509_verify::der::ascii_bit]:
-    Source: 'src/der.rs', lines 717:0-724:1 -/
+    Source: 'src/der.rs', lines 713:0-720:1 -/
 def der.ascii_bit (number : Std.U32) : Result Std.U8 := do
   match number with
   | 18#uscalar => ok der.ASCII_NUMERIC
@@ -884,7 +884,7 @@ def der.code_point_at
     ok (some (i1, 1#usize))
 
 /-- [x509_verify::der::chars_in_set]: loop body 0:
-    Source: 'src/der.rs', lines 769:4-783:1 -/
+    Source: 'src/der.rs', lines 763:4-777:1 -/
 @[rust_loop_body]
 def der.chars_in_set_loop.body
   (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) (bit : Std.U8)
@@ -929,7 +929,7 @@ def der.chars_in_set_loop.body
   else ok (done true)
 
 /-- [x509_verify::der::chars_in_set]: loop 0:
-    Source: 'src/der.rs', lines 769:4-783:1 -/
+    Source: 'src/der.rs', lines 763:4-777:1 -/
 @[rust_loop]
 def der.chars_in_set_loop
   (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) (bit : Std.U8)
@@ -941,7 +941,7 @@ def der.chars_in_set_loop
     pos
 
 /-- [x509_verify::der::chars_in_set]:
-    Source: 'src/der.rs', lines 765:0-783:1 -/
+    Source: 'src/der.rs', lines 759:0-777:1 -/
 def der.chars_in_set
   (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) :
   Result Bool
@@ -950,7 +950,7 @@ def der.chars_in_set
   der.chars_in_set_loop number contents wide bit 0#usize
 
 /-- [x509_verify::der::is_wide_string]:
-    Source: 'src/der.rs', lines 736:0-738:1 -/
+    Source: 'src/der.rs', lines 730:0-732:1 -/
 def der.is_wide_string (number : Std.U32) : Result Bool := do
   match number with
   | 28#uscalar => ok true
@@ -1003,7 +1003,7 @@ def der.is_string_type (number : Std.U32) : Result Bool := do
   der.is_string_type_loop number 0#usize
 
 /-- [x509_verify::der::check_string]:
-    Source: 'src/der.rs', lines 740:0-759:1
+    Source: 'src/der.rs', lines 734:0-753:1
     Visibility: public -/
 def der.check_string
   (number : Std.U32) (contents : Slice Std.U8) :
@@ -1619,7 +1619,7 @@ def generic.check_open
           else ok (core.result.Result.Ok ())
 
 /-- [x509_verify::der::padded_le]: loop body 0:
-    Source: 'src/der.rs', lines 792:4-800:1
+    Source: 'src/der.rs', lines 786:4-794:1
     Visibility: public -/
 @[rust_loop_body]
 def der.padded_le_loop.body
@@ -1641,7 +1641,7 @@ def der.padded_le_loop.body
   else ok (done true)
 
 /-- [x509_verify::der::padded_le]: loop 0:
-    Source: 'src/der.rs', lines 792:4-800:1
+    Source: 'src/der.rs', lines 786:4-794:1
     Visibility: public -/
 @[rust_loop]
 def der.padded_le_loop
@@ -1651,7 +1651,7 @@ def der.padded_le_loop
     i
 
 /-- [x509_verify::der::padded_le]:
-    Source: 'src/der.rs', lines 789:0-800:1
+    Source: 'src/der.rs', lines 783:0-794:1
     Visibility: public -/
 @[reducible]
 def der.padded_le (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
@@ -3058,7 +3058,7 @@ def cert.Seen.keep
   else ok self
 
 /-- [x509_verify::cert::{x509_verify::cert::ListedExtension<'_0>}::repeats]:
-    Source: 'src/cert.rs', lines 346:4-348:5 -/
+    Source: 'src/cert.rs', lines 345:4-347:5 -/
 def cert.ListedExtension.repeats
   (self : cert.ListedExtension) (seen : cert.Seen) (count : Std.Usize)
   (id : Slice Std.U8) :
@@ -3073,7 +3073,7 @@ def cert.ListedExtension.repeats
     else ok false
 
 /-- [x509_verify::cert::{x509_verify::cert::ListedExtension<'_0>}::names_earlier]:
-    Source: 'src/cert.rs', lines 352:4-363:5 -/
+    Source: 'src/cert.rs', lines 349:4-360:5 -/
 def cert.ListedExtension.names_earlier
   (self : cert.ListedExtension) (ids : cert.Identifiers) (count : Std.Usize)
   (id : Slice Std.U8) (arc : Option Std.U8) :
@@ -3087,7 +3087,7 @@ def cert.ListedExtension.names_earlier
     ok (i1 = 1#u64)
 
 /-- [x509_verify::cert::with_arc]:
-    Source: 'src/cert.rs', lines 367:0-372:1 -/
+    Source: 'src/cert.rs', lines 363:0-368:1 -/
 def cert.with_arc (arcs : Std.U64) (arc : Option Std.U8) : Result Std.U64 := do
   match arc with
   | none => ok arcs
@@ -3095,34 +3095,34 @@ def cert.with_arc (arcs : Std.U64) (arc : Option Std.U8) : Result Std.U64 := do
               ok (arcs ||| i)
 
 /-- [x509_verify::extensions::ARC_NONE]
-    Source: 'src/extensions.rs', lines 24:0-24:26 -/
+    Source: 'src/extensions.rs', lines 20:0-20:26 -/
 @[global_simps, irreducible] def extensions.ARC_NONE : Std.U8 := 64#u8
 
 /-- [x509_verify::extensions::ARC_EXT_KEY_USAGE]
-    Source: 'src/extensions.rs', lines 21:0-21:35 -/
+    Source: 'src/extensions.rs', lines 19:0-19:35 -/
 @[global_simps, irreducible] def extensions.ARC_EXT_KEY_USAGE : Std.U8 := 37#u8
 
 /-- [x509_verify::extensions::ARC_NAME_CONSTRAINTS]
-    Source: 'src/extensions.rs', lines 20:0-20:38 -/
+    Source: 'src/extensions.rs', lines 18:0-18:38 -/
 @[global_simps, irreducible]
 def extensions.ARC_NAME_CONSTRAINTS : Std.U8 := 30#u8
 
 /-- [x509_verify::extensions::ARC_BASIC_CONSTRAINTS]
-    Source: 'src/extensions.rs', lines 19:0-19:39 -/
+    Source: 'src/extensions.rs', lines 17:0-17:39 -/
 @[global_simps, irreducible]
 def extensions.ARC_BASIC_CONSTRAINTS : Std.U8 := 19#u8
 
 /-- [x509_verify::extensions::ARC_SUBJECT_ALT_NAME]
-    Source: 'src/extensions.rs', lines 18:0-18:38 -/
+    Source: 'src/extensions.rs', lines 16:0-16:38 -/
 @[global_simps, irreducible]
 def extensions.ARC_SUBJECT_ALT_NAME : Std.U8 := 17#u8
 
 /-- [x509_verify::extensions::ARC_KEY_USAGE]
-    Source: 'src/extensions.rs', lines 17:0-17:31 -/
+    Source: 'src/extensions.rs', lines 15:0-15:31 -/
 @[global_simps, irreducible] def extensions.ARC_KEY_USAGE : Std.U8 := 15#u8
 
 /-- [x509_verify::extensions::{x509_verify::extensions::Values<'a>}::add]:
-    Source: 'src/extensions.rs', lines 366:4-384:5 -/
+    Source: 'src/extensions.rs', lines 355:4-373:5 -/
 def extensions.Values.add
   (self : extensions.Values) (e : cert.Extension) (arc : Option Std.U8) :
   Result extensions.Values
@@ -3168,7 +3168,7 @@ def extensions.Values.add
               else ok self
 
 /-- [x509_verify::extensions::id_ce_arc]:
-    Source: 'src/extensions.rs', lines 34:0-40:1 -/
+    Source: 'src/extensions.rs', lines 26:0-32:1 -/
 def extensions.id_ce_arc (id : Slice Std.U8) : Result (Option Std.U8) := do
   let i := Slice.len id
   if i = 3#usize
@@ -3188,7 +3188,7 @@ def extensions.id_ce_arc (id : Slice Std.U8) : Result (Option Std.U8) := do
   else ok none
 
 /-- [x509_verify::cert::{impl x509_verify::scan::Component<'a, x509_verify::cert::Identifiers<'a>> for x509_verify::cert::ListedExtension<'_1>}::read]:
-    Source: 'src/cert.rs', lines 375:4-390:5
+    Source: 'src/cert.rs', lines 371:4-386:5
     Visibility: public -/
 def cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers.read
   (self : cert.ListedExtension) (r : reader.Reader) (count : Std.Usize)
@@ -3222,7 +3222,7 @@ def cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers.read
     ok (r3, r2, ids)
 
 /-- Trait implementation: [x509_verify::cert::{impl x509_verify::scan::Component<'a, x509_verify::cert::Identifiers<'a>> for x509_verify::cert::ListedExtension<'_1>}]
-    Source: 'src/cert.rs', lines 374:0-391:1 -/
+    Source: 'src/cert.rs', lines 370:0-387:1 -/
 @[reducible]
 def cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers :
   scan.Component cert.ListedExtension cert.Identifiers := {
@@ -3230,7 +3230,7 @@ def cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers :
 }
 
 /-- [x509_verify::extensions::{x509_verify::extensions::Values<'a>}::empty]:
-    Source: 'src/extensions.rs', lines 354:4-363:5 -/
+    Source: 'src/extensions.rs', lines 344:4-353:5 -/
 def extensions.Values.empty : Result extensions.Values := do
   ok
     {
@@ -3249,7 +3249,7 @@ def der.Tag.context_constructed (number : Std.U32) : Result der.Tag := do
   ok { «class» := der.Class.ContextSpecific, constructed := true, number }
 
 /-- [x509_verify::cert::extensions]:
-    Source: 'src/cert.rs', lines 393:0-420:1 -/
+    Source: 'src/cert.rs', lines 389:0-416:1 -/
 def cert.extensions
   (r : reader.Reader) :
   Result ((core.result.Result (cert.Extensions × extensions.Values)
@@ -3358,7 +3358,7 @@ def reader.integer
     ok (r3, r2)
 
 /-- [x509_verify::cert::version]:
-    Source: 'src/cert.rs', lines 443:0-459:1 -/
+    Source: 'src/cert.rs', lines 439:0-455:1 -/
 def cert.version
   (r : reader.Reader) :
   Result ((core.result.Result (Std.U8 × (Slice Std.U8)) error.Error) ×
@@ -3420,7 +3420,7 @@ def der.Tag.context (number : Std.U32) : Result der.Tag := do
   ok { «class» := der.Class.ContextSpecific, constructed := false, number }
 
 /-- [x509_verify::cert::unique_id]:
-    Source: 'src/cert.rs', lines 461:0-466:1 -/
+    Source: 'src/cert.rs', lines 457:0-462:1 -/
 def cert.unique_id
   (r : reader.Reader) (n : Std.U32) :
   Result ((core.result.Result (Option der.BitString) error.Error) ×
@@ -3459,7 +3459,7 @@ def reader.Reader.rest (self : reader.Reader) : Result (Slice Std.U8) := do
     Std.U8) self.input { start := self.pos }
 
 /-- [x509_verify::cert::tbs_certificate]:
-    Source: 'src/cert.rs', lines 474:0-511:1 -/
+    Source: 'src/cert.rs', lines 470:0-507:1 -/
 def cert.tbs_certificate
   (r : reader.Reader) :
   Result ((core.result.Result (cert.TbsCertificate × extensions.Values)
@@ -3809,7 +3809,7 @@ def cert.tbs_certificate
     ok (r3, r2)
 
 /-- [x509_verify::cert::{x509_verify::cert::Certificate<'a>}::decode_values]:
-    Source: 'src/cert.rs', lines 534:4-556:5 -/
+    Source: 'src/cert.rs', lines 528:4-550:5 -/
 def cert.Certificate.decode_values
   (input : Slice Std.U8) :
   Result (core.result.Result (cert.Certificate × extensions.Values)
@@ -3887,7 +3887,7 @@ def cert.Certificate.decode_values
       error.Error) residual
 
 /-- [x509_verify::cert::{x509_verify::cert::Certificate<'a>}::decode]:
-    Source: 'src/cert.rs', lines 522:4-524:5
+    Source: 'src/cert.rs', lines 518:4-520:5
     Visibility: public -/
 def cert.Certificate.decode
   (input : Slice Std.U8) :
@@ -4091,19 +4091,19 @@ def extensions.ID_KP_SERVER_AUTH : Slice Std.U8 :=
     (Array.make 8#usize [ 43#u8, 6#u8, 1#u8, 5#u8, 5#u8, 7#u8, 3#u8, 1#u8 ])
 
 /-- [x509_verify::extensions::KEY_USAGE_DIGITAL_SIGNATURE]
-    Source: 'src/extensions.rs', lines 42:0-42:49
+    Source: 'src/extensions.rs', lines 34:0-34:49
     Visibility: public -/
 @[global_simps, irreducible]
 def extensions.KEY_USAGE_DIGITAL_SIGNATURE : Std.Usize := 0#usize
 
 /-- [x509_verify::extensions::KEY_USAGE_KEY_CERT_SIGN]
-    Source: 'src/extensions.rs', lines 43:0-43:45
+    Source: 'src/extensions.rs', lines 35:0-35:45
     Visibility: public -/
 @[global_simps, irreducible]
 def extensions.KEY_USAGE_KEY_CERT_SIGN : Std.Usize := 5#usize
 
 /-- [x509_verify::extensions::u64_saturating]:
-    Source: 'src/extensions.rs', lines 51:0-56:1 -/
+    Source: 'src/extensions.rs', lines 43:0-48:1 -/
 def extensions.u64_saturating (contents : Slice Std.U8) : Result Std.U64 := do
   let o ← der.integer_to_u128 contents
   match o with
@@ -4137,7 +4137,7 @@ def reader.Reader.only
       reader.Element (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::basic_constraints]:
-    Source: 'src/extensions.rs', lines 58:0-82:1 -/
+    Source: 'src/extensions.rs', lines 50:0-74:1 -/
 def extensions.basic_constraints
   (v : Slice Std.U8) :
   Result (core.result.Result extensions.BasicConstraints error.Error)
@@ -4265,7 +4265,7 @@ def extensions.basic_constraints
       extensions.BasicConstraints (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::key_usage]:
-    Source: 'src/extensions.rs', lines 84:0-94:1 -/
+    Source: 'src/extensions.rs', lines 76:0-86:1 -/
 def extensions.key_usage
   (v : Slice Std.U8) :
   Result (core.result.Result der.BitString error.Error)
@@ -4297,7 +4297,7 @@ def extensions.key_usage
       der.BitString (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::{impl x509_verify::scan::Component<'_0, ()> for x509_verify::extensions::KeyPurpose}::read]:
-    Source: 'src/extensions.rs', lines 99:4-102:5
+    Source: 'src/extensions.rs', lines 91:4-94:5
     Visibility: public -/
 def extensions.KeyPurpose.Insts.X509_verifyScanComponent0Tuple.read
   (self : extensions.KeyPurpose) (r : reader.Reader) (_count : Std.Usize)
@@ -4316,7 +4316,7 @@ def extensions.KeyPurpose.Insts.X509_verifyScanComponent0Tuple.read
     ok (r3, r2, ())
 
 /-- Trait implementation: [x509_verify::extensions::{impl x509_verify::scan::Component<'_0, ()> for x509_verify::extensions::KeyPurpose}]
-    Source: 'src/extensions.rs', lines 98:0-103:1 -/
+    Source: 'src/extensions.rs', lines 90:0-95:1 -/
 @[reducible]
 def extensions.KeyPurpose.Insts.X509_verifyScanComponent0Tuple : scan.Component
   extensions.KeyPurpose Unit := {
@@ -4324,7 +4324,7 @@ def extensions.KeyPurpose.Insts.X509_verifyScanComponent0Tuple : scan.Component
 }
 
 /-- [x509_verify::extensions::ext_key_usage]:
-    Source: 'src/extensions.rs', lines 105:0-111:1 -/
+    Source: 'src/extensions.rs', lines 97:0-103:1 -/
 def extensions.ext_key_usage
   (v : Slice Std.U8) :
   Result (core.result.Result (Slice Std.U8) error.Error)
@@ -4387,13 +4387,13 @@ def scan.holds_contents
   scan.holds_contents_loop value list
 
 /-- [x509_verify::extensions::allows_server_auth]:
-    Source: 'src/extensions.rs', lines 113:0-115:1
+    Source: 'src/extensions.rs', lines 105:0-107:1
     Visibility: public -/
 def extensions.allows_server_auth (eku : Slice Std.U8) : Result Bool := do
   scan.holds_contents eku extensions.ID_KP_SERVER_AUTH
 
 /-- [x509_verify::extensions::{x509_verify::extensions::GeneralName<'_0>}::form]:
-    Source: 'src/extensions.rs', lines 128:4-137:5
+    Source: 'src/extensions.rs', lines 120:4-129:5
     Visibility: public -/
 def extensions.GeneralName.form
   (self : extensions.GeneralName) : Result Std.U32 := do
@@ -4406,7 +4406,7 @@ def extensions.GeneralName.form
   | extensions.GeneralName.Other n _ => ok n
 
 /-- [x509_verify::extensions::ia5]:
-    Source: 'src/extensions.rs', lines 140:0-146:1 -/
+    Source: 'src/extensions.rs', lines 132:0-138:1 -/
 def extensions.ia5
   (contents : Slice Std.U8) :
   Result (core.result.Result (Slice Std.U8) error.Error)
@@ -4417,7 +4417,7 @@ def extensions.ia5
   else ok (core.result.Result.Err error.Error.Ia5String)
 
 /-- [x509_verify::extensions::general_name]:
-    Source: 'src/extensions.rs', lines 148:0-175:1
+    Source: 'src/extensions.rs', lines 140:0-167:1
     Visibility: public -/
 def extensions.general_name
   (r : reader.Reader) :
@@ -4900,7 +4900,7 @@ def extensions.general_name
     ok (r3, r2)
 
 /-- [x509_verify::extensions::checked_general_name]:
-    Source: 'src/extensions.rs', lines 177:0-192:1 -/
+    Source: 'src/extensions.rs', lines 169:0-184:1 -/
 def extensions.checked_general_name
   (e : reader.Element) :
   Result (core.result.Result extensions.GeneralName error.Error)
@@ -4930,7 +4930,7 @@ def extensions.checked_general_name
       e.encoding))
 
 /-- [x509_verify::extensions::address_length]:
-    Source: 'src/extensions.rs', lines 194:0-199:1 -/
+    Source: 'src/extensions.rs', lines 186:0-191:1 -/
 def extensions.address_length (g : extensions.GeneralName) : Result Bool := do
   match g with
   | extensions.GeneralName.Rfc822 _ => ok true
@@ -4946,7 +4946,7 @@ def extensions.address_length (g : extensions.GeneralName) : Result Bool := do
   | extensions.GeneralName.Other _ _ => ok true
 
 /-- [x509_verify::extensions::{impl x509_verify::scan::Component<'_0, bool> for x509_verify::extensions::AltName}::read]:
-    Source: 'src/extensions.rs', lines 204:4-209:5
+    Source: 'src/extensions.rs', lines 196:4-201:5
     Visibility: public -/
 def extensions.AltName.Insts.X509_verifyScanComponent0Bool.read
   (self : extensions.AltName) (r : reader.Reader) (_count : Std.Usize)
@@ -4968,7 +4968,7 @@ def extensions.AltName.Insts.X509_verifyScanComponent0Bool.read
     ok (r3, r2, lengths)
 
 /-- Trait implementation: [x509_verify::extensions::{impl x509_verify::scan::Component<'_0, bool> for x509_verify::extensions::AltName}]
-    Source: 'src/extensions.rs', lines 203:0-210:1 -/
+    Source: 'src/extensions.rs', lines 195:0-202:1 -/
 @[reducible]
 def extensions.AltName.Insts.X509_verifyScanComponent0Bool : scan.Component
   extensions.AltName Bool := {
@@ -4976,7 +4976,7 @@ def extensions.AltName.Insts.X509_verifyScanComponent0Bool : scan.Component
 }
 
 /-- [x509_verify::extensions::subject_alt_name]:
-    Source: 'src/extensions.rs', lines 212:0-222:1 -/
+    Source: 'src/extensions.rs', lines 204:0-214:1 -/
 def extensions.subject_alt_name
   (v : Slice Std.U8) :
   Result (core.result.Result (Slice Std.U8) error.Error)
@@ -5005,7 +5005,7 @@ def extensions.subject_alt_name
       (Slice Std.U8) (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::prefix_octet]:
-    Source: 'src/extensions.rs', lines 224:0-226:1 -/
+    Source: 'src/extensions.rs', lines 216:0-218:1 -/
 def extensions.prefix_octet (b : Std.U8) : Result Bool := do
   match b with
   | 0#uscalar => ok true
@@ -5020,7 +5020,7 @@ def extensions.prefix_octet (b : Std.U8) : Result Bool := do
   | _ => ok false
 
 /-- [x509_verify::extensions::prefix_mask]: loop body 0:
-    Source: 'src/extensions.rs', lines 235:4-237:5
+    Source: 'src/extensions.rs', lines 227:4-229:5
     Visibility: public -/
 @[rust_loop_body]
 def extensions.prefix_mask_loop0.body
@@ -5038,7 +5038,7 @@ def extensions.prefix_mask_loop0.body
   else ok (done i)
 
 /-- [x509_verify::extensions::prefix_mask]: loop 0:
-    Source: 'src/extensions.rs', lines 235:4-237:5
+    Source: 'src/extensions.rs', lines 227:4-229:5
     Visibility: public -/
 @[rust_loop]
 def extensions.prefix_mask_loop0
@@ -5048,7 +5048,7 @@ def extensions.prefix_mask_loop0
     i
 
 /-- [x509_verify::extensions::prefix_mask]: loop body 1:
-    Source: 'src/extensions.rs', lines 246:4-253:1
+    Source: 'src/extensions.rs', lines 238:4-245:1
     Visibility: public -/
 @[rust_loop_body]
 def extensions.prefix_mask_loop1.body
@@ -5066,7 +5066,7 @@ def extensions.prefix_mask_loop1.body
   else ok (done true)
 
 /-- [x509_verify::extensions::prefix_mask]: loop 1:
-    Source: 'src/extensions.rs', lines 246:4-253:1
+    Source: 'src/extensions.rs', lines 238:4-245:1
     Visibility: public -/
 @[rust_loop]
 def extensions.prefix_mask_loop1
@@ -5076,7 +5076,7 @@ def extensions.prefix_mask_loop1
     i
 
 /-- [x509_verify::extensions::prefix_mask]:
-    Source: 'src/extensions.rs', lines 232:0-253:1
+    Source: 'src/extensions.rs', lines 224:0-245:1
     Visibility: public -/
 def extensions.prefix_mask (mask : Slice Std.U8) : Result Bool := do
   let i ← extensions.prefix_mask_loop0 mask 0#usize
@@ -5092,7 +5092,7 @@ def extensions.prefix_mask (mask : Slice Std.U8) : Result Bool := do
     else ok false
 
 /-- [x509_verify::extensions::general_subtree]:
-    Source: 'src/extensions.rs', lines 259:0-283:1
+    Source: 'src/extensions.rs', lines 251:0-275:1
     Visibility: public -/
 def extensions.general_subtree
   (r : reader.Reader) :
@@ -5285,7 +5285,7 @@ def extensions.general_subtree
     ok (r3, r2)
 
 /-- [x509_verify::extensions::checked_base]:
-    Source: 'src/extensions.rs', lines 285:0-287:1 -/
+    Source: 'src/extensions.rs', lines 277:0-279:1 -/
 def extensions.checked_base
   (e : reader.Element) :
   Result (core.result.Result extensions.GeneralName error.Error)
@@ -5301,7 +5301,7 @@ def extensions.checked_base
       extensions.GeneralName (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::{impl x509_verify::scan::Component<'_0, ()> for x509_verify::extensions::Subtree}::read]:
-    Source: 'src/extensions.rs', lines 292:4-295:5
+    Source: 'src/extensions.rs', lines 284:4-287:5
     Visibility: public -/
 def extensions.Subtree.Insts.X509_verifyScanComponent0Tuple.read
   (self : extensions.Subtree) (r : reader.Reader) (_count : Std.Usize)
@@ -5320,7 +5320,7 @@ def extensions.Subtree.Insts.X509_verifyScanComponent0Tuple.read
     ok (r3, r2, ())
 
 /-- Trait implementation: [x509_verify::extensions::{impl x509_verify::scan::Component<'_0, ()> for x509_verify::extensions::Subtree}]
-    Source: 'src/extensions.rs', lines 291:0-296:1 -/
+    Source: 'src/extensions.rs', lines 283:0-288:1 -/
 @[reducible]
 def extensions.Subtree.Insts.X509_verifyScanComponent0Tuple : scan.Component
   extensions.Subtree Unit := {
@@ -5328,7 +5328,7 @@ def extensions.Subtree.Insts.X509_verifyScanComponent0Tuple : scan.Component
 }
 
 /-- [x509_verify::extensions::general_subtrees]:
-    Source: 'src/extensions.rs', lines 298:0-306:1 -/
+    Source: 'src/extensions.rs', lines 290:0-298:1 -/
 def extensions.general_subtrees
   (e : Option reader.Element) :
   Result (core.result.Result (Option (Slice Std.U8)) error.Error)
@@ -5350,7 +5350,7 @@ def extensions.general_subtrees
         (Option (Slice Std.U8)) (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::name_constraints]:
-    Source: 'src/extensions.rs', lines 314:0-329:1 -/
+    Source: 'src/extensions.rs', lines 306:0-321:1 -/
 def extensions.name_constraints
   (v : Slice Std.U8) :
   Result (core.result.Result extensions.NameConstraints error.Error)
@@ -5434,7 +5434,7 @@ def extensions.name_constraints
       extensions.NameConstraints (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::{impl x509_verify::scan::ElementStep<'a, x509_verify::extensions::Values<'a>> for x509_verify::extensions::Collect}::element]:
-    Source: 'src/extensions.rs', lines 398:4-402:5
+    Source: 'src/extensions.rs', lines 387:4-391:5
     Visibility: public -/
 def extensions.Collect.Insts.X509_verifyScanElementStepAValues.element
   (self : extensions.Collect) (e : reader.Element) (values : extensions.Values)
@@ -5455,7 +5455,7 @@ def extensions.Collect.Insts.X509_verifyScanElementStepAValues.element
     ok (r1, values)
 
 /-- Trait implementation: [x509_verify::extensions::{impl x509_verify::scan::ElementStep<'a, x509_verify::extensions::Values<'a>> for x509_verify::extensions::Collect}]
-    Source: 'src/extensions.rs', lines 397:0-403:1 -/
+    Source: 'src/extensions.rs', lines 386:0-392:1 -/
 @[reducible]
 def extensions.Collect.Insts.X509_verifyScanElementStepAValues :
   scan.ElementStep extensions.Collect extensions.Values := {
@@ -5463,7 +5463,7 @@ def extensions.Collect.Insts.X509_verifyScanElementStepAValues :
 }
 
 /-- [x509_verify::extensions::{x509_verify::extensions::Values<'a>}::of]:
-    Source: 'src/extensions.rs', lines 388:4-392:5 -/
+    Source: 'src/extensions.rs', lines 377:4-381:5 -/
 def extensions.Values.of
   (list : cert.Extensions) :
   Result (core.result.Result extensions.Values error.Error)
@@ -5481,7 +5481,7 @@ def extensions.Values.of
       extensions.Values (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::{x509_verify::extensions::Decoded<'a>}::of]:
-    Source: 'src/extensions.rs', lines 411:4-441:5 -/
+    Source: 'src/extensions.rs', lines 399:4-429:5 -/
 def extensions.Decoded.of
   (v : extensions.Values) :
   Result (core.result.Result extensions.Decoded error.Error)
@@ -6105,7 +6105,7 @@ def extensions.Decoded.of
         extensions.Decoded (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::{x509_verify::extensions::Decoded<'a>}::decode]:
-    Source: 'src/extensions.rs', lines 406:4-408:5
+    Source: 'src/extensions.rs', lines 395:4-397:5
     Visibility: public -/
 def extensions.Decoded.decode
   (t : cert.TbsCertificate) :
@@ -11534,22 +11534,22 @@ def path.MAX_CERTS : Result Std.Usize :=
   1#usize + path.MAX_PRESENTED_INTERMEDIATES
 
 /-- [x509_verify::path::CERTS_ONE_INTERMEDIATE]
-    Source: 'src/path.rs', lines 563:0-563:40 -/
+    Source: 'src/path.rs', lines 560:0-560:40 -/
 @[global_simps, irreducible]
 def path.CERTS_ONE_INTERMEDIATE : Std.Usize := 2#usize
 
 /-- [x509_verify::path::CERTS_THREE_INTERMEDIATES]
-    Source: 'src/path.rs', lines 564:0-564:43 -/
+    Source: 'src/path.rs', lines 561:0-561:43 -/
 @[global_simps, irreducible]
 def path.CERTS_THREE_INTERMEDIATES : Std.Usize := 4#usize
 
 /-- [x509_verify::path::MAX_CHAIN]
-    Source: 'src/path.rs', lines 565:0-565:52 -/
+    Source: 'src/path.rs', lines 562:0-562:52 -/
 @[global_simps, irreducible]
 def path.MAX_CHAIN : Result Std.Usize := 1#usize + path.MAX_PATH_INTERMEDIATES
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Certs<'a, N>> for x509_verify::path::Intermediates<'_1, 'a>}::at]:
-    Source: 'src/path.rs', lines 579:4-588:5
+    Source: 'src/path.rs', lines 576:4-585:5
     Visibility: public -/
 def path.Intermediates.Insts.X509_verifyScanStepCerts.at
   {N : Std.Usize} (self : path.Intermediates) (i : Std.Usize)
@@ -11569,7 +11569,7 @@ def path.Intermediates.Insts.X509_verifyScanStepCerts.at
   | core.result.Result.Err _ => ok (core.result.Result.Ok (), certs)
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Certs<'a, N>> for x509_verify::path::Intermediates<'_1, 'a>}]
-    Source: 'src/path.rs', lines 574:0-589:1 -/
+    Source: 'src/path.rs', lines 571:0-586:1 -/
 @[reducible]
 def path.Intermediates.Insts.X509_verifyScanStepCerts (N : Std.Usize) :
   scan.Step path.Intermediates (path.Certs N) := {
@@ -11577,7 +11577,7 @@ def path.Intermediates.Insts.X509_verifyScanStepCerts (N : Std.Usize) :
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Anchors<'_0, '_1, '_2>}::at]:
-    Source: 'src/path.rs', lines 608:4-610:5
+    Source: 'src/path.rs', lines 605:4-607:5
     Visibility: public -/
 def path.Anchors.Insts.X509_verifyScanTest.at
   (self : path.Anchors) (i : Std.Usize) : Result Bool := do
@@ -11585,14 +11585,14 @@ def path.Anchors.Insts.X509_verifyScanTest.at
   names.Name.matches ta.subject self.issuer
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Anchors<'_0, '_1, '_2>}]
-    Source: 'src/path.rs', lines 603:0-611:1 -/
+    Source: 'src/path.rs', lines 600:0-608:1 -/
 @[reducible]
 def path.Anchors.Insts.X509_verifyScanTest : scan.Test path.Anchors := {
   «at» := path.Anchors.Insts.X509_verifyScanTest.at
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<u32> for x509_verify::path::Issues<'_0, '_1>}::at]:
-    Source: 'src/path.rs', lines 623:4-628:5
+    Source: 'src/path.rs', lines 620:4-625:5
     Visibility: public -/
 def path.Issues.Insts.X509_verifyScanStepU32.at
   (self : path.Issues) (j : Std.Usize) (bits : Std.U32) :
@@ -11608,7 +11608,7 @@ def path.Issues.Insts.X509_verifyScanStepU32.at
   else ok (core.result.Result.Ok (), bits)
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<u32> for x509_verify::path::Issues<'_0, '_1>}]
-    Source: 'src/path.rs', lines 618:0-629:1 -/
+    Source: 'src/path.rs', lines 615:0-626:1 -/
 @[reducible]
 def path.Issues.Insts.X509_verifyScanStepU32 : scan.Step path.Issues Std.U32
   := {
@@ -11616,7 +11616,7 @@ def path.Issues.Insts.X509_verifyScanStepU32 : scan.Step path.Issues Std.U32
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Encoded<'_0, '_1>}::at]:
-    Source: 'src/path.rs', lines 641:4-643:5
+    Source: 'src/path.rs', lines 638:4-640:5
     Visibility: public -/
 def path.Encoded.Insts.X509_verifyScanTest.at
   (self : path.Encoded) (i : Std.Usize) : Result Bool := do
@@ -11625,14 +11625,14 @@ def path.Encoded.Insts.X509_verifyScanTest.at
     self.encoding
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Encoded<'_0, '_1>}]
-    Source: 'src/path.rs', lines 636:0-644:1 -/
+    Source: 'src/path.rs', lines 633:0-641:1 -/
 @[reducible]
 def path.Encoded.Insts.X509_verifyScanTest : scan.Test path.Encoded := {
   «at» := path.Encoded.Insts.X509_verifyScanTest.at
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Graph> for x509_verify::path::Relate<'_0, '_1>}::at]:
-    Source: 'src/path.rs', lines 656:4-672:5
+    Source: 'src/path.rs', lines 653:4-669:5
     Visibility: public -/
 def path.Relate.Insts.X509_verifyScanStepGraph.at
   (self : path.Relate) (c : Std.Usize) (g : path.Graph) :
@@ -11677,7 +11677,7 @@ def path.Relate.Insts.X509_verifyScanStepGraph.at
     ok (r1, { g with anchored := a })
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Graph> for x509_verify::path::Relate<'_0, '_1>}]
-    Source: 'src/path.rs', lines 651:0-673:1 -/
+    Source: 'src/path.rs', lines 648:0-670:1 -/
 @[reducible]
 def path.Relate.Insts.X509_verifyScanStepGraph : scan.Step path.Relate
   path.Graph := {
@@ -11685,7 +11685,7 @@ def path.Relate.Insts.X509_verifyScanStepGraph : scan.Step path.Relate
 }
 
 /-- [x509_verify::path::{x509_verify::path::Graph}::of]:
-    Source: 'src/path.rs', lines 676:4-689:5 -/
+    Source: 'src/path.rs', lines 673:4-686:5 -/
 def path.Graph.of
   (certs : Slice path.Parsed) (anchors : Slice path.TrustAnchor) :
   Result (core.result.Result path.Graph error.Error)
@@ -11710,27 +11710,27 @@ def path.Graph.of
       path.Graph (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::path::{impl core::clone::Clone for x509_verify::path::Frame}::clone]:
-    Source: 'src/path.rs', lines 692:9-692:14
+    Source: 'src/path.rs', lines 689:9-689:14
     Visibility: public -/
 def path.Frame.Insts.CoreCloneClone.clone
   (self : path.Frame) : Result path.Frame := do
   ok self
 
 /-- Trait implementation: [x509_verify::path::{impl core::clone::Clone for x509_verify::path::Frame}]
-    Source: 'src/path.rs', lines 692:9-692:14 -/
+    Source: 'src/path.rs', lines 689:9-689:14 -/
 @[reducible]
 def path.Frame.Insts.CoreCloneClone : core.clone.Clone path.Frame := {
   clone := path.Frame.Insts.CoreCloneClone.clone
 }
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::new]:
-    Source: 'src/path.rs', lines 705:4-711:5 -/
+    Source: 'src/path.rs', lines 702:4-708:5 -/
 def path.Chain.new : Result path.Chain := do
   let a := Array.repeat 7#usize { cert := 0#usize, next := 1#usize }
   ok { frames := a, len := 1#usize, used := 1#u32 }
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::push]:
-    Source: 'src/path.rs', lines 718:4-722:5 -/
+    Source: 'src/path.rs', lines 715:4-719:5 -/
 def path.Chain.push
   (self : path.Chain) (g : path.Graph) (cert : Std.Usize) :
   Result path.Chain
@@ -11744,7 +11744,7 @@ def path.Chain.push
   ok { frames := a, len := i, used := i3 }
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::pop]:
-    Source: 'src/path.rs', lines 729:4-732:5 -/
+    Source: 'src/path.rs', lines 726:4-729:5 -/
 def path.Chain.pop
   (self : path.Chain) (g : path.Graph) : Result path.Chain := do
   let i ← self.len - 1#usize
@@ -11756,7 +11756,7 @@ def path.Chain.pop
   ok { self with len := i, used := i4 }
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::path]: loop body 0:
-    Source: 'src/path.rs', lines 742:8-745:9 -/
+    Source: 'src/path.rs', lines 739:8-742:9 -/
 @[rust_loop_body]
 def path.Chain.path_loop.body
   (self : path.Chain) (order : Array Std.Usize 7#usize) (i : Std.Usize) :
@@ -11774,7 +11774,7 @@ def path.Chain.path_loop.body
   else ok (done order)
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::path]: loop 0:
-    Source: 'src/path.rs', lines 742:8-745:9 -/
+    Source: 'src/path.rs', lines 739:8-742:9 -/
 @[rust_loop]
 def path.Chain.path_loop
   (self : path.Chain) (order : Array Std.Usize 7#usize) (i : Std.Usize) :
@@ -11785,14 +11785,14 @@ def path.Chain.path_loop
     (order, i)
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::path]:
-    Source: 'src/path.rs', lines 738:4-747:5 -/
+    Source: 'src/path.rs', lines 735:4-744:5 -/
 def path.Chain.path
   (self : path.Chain) : Result (Array Std.Usize 7#usize) := do
   let order := Array.repeat 7#usize 0#usize
   path.Chain.path_loop self order 0#usize
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::next_issuer]: loop body 0:
-    Source: 'src/path.rs', lines 763:8-771:5 -/
+    Source: 'src/path.rs', lines 760:8-768:5 -/
 @[rust_loop_body]
 def path.Chain.next_issuer_loop.body
   (a : Array path.Frame 7#usize) (i : Std.U32) (i1 : Std.Usize)
@@ -11823,7 +11823,7 @@ def path.Chain.next_issuer_loop.body
   else ok (done (none, a))
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::next_issuer]: loop 0:
-    Source: 'src/path.rs', lines 763:8-771:5 -/
+    Source: 'src/path.rs', lines 760:8-768:5 -/
 @[rust_loop]
 def path.Chain.next_issuer_loop
   (a : Array path.Frame 7#usize) (i : Std.U32) (i1 : Std.Usize)
@@ -11836,7 +11836,7 @@ def path.Chain.next_issuer_loop
     j
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::next_issuer]:
-    Source: 'src/path.rs', lines 754:4-771:5 -/
+    Source: 'src/path.rs', lines 751:4-768:5 -/
 def path.Chain.next_issuer
   (self : path.Chain) (g : path.Graph) :
   Result ((Option Std.Usize) × path.Chain)
@@ -11854,7 +11854,7 @@ def path.Chain.next_issuer
     ok (o, { self with frames := a })
 
 /-- [x509_verify::path::{x509_verify::path::Left}::note]:
-    Source: 'src/path.rs', lines 789:4-793:5 -/
+    Source: 'src/path.rs', lines 786:4-790:5 -/
 def path.Left.note
   (self : path.Left) (e : error.Error) : Result path.Left := do
   let b := core.option.Option.is_none self.first_error
@@ -11863,7 +11863,7 @@ def path.Left.note
   else ok self
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<()> for x509_verify::path::IssuerEku<'_0, '_1>}::at]:
-    Source: 'src/path.rs', lines 813:4-815:5
+    Source: 'src/path.rs', lines 810:4-812:5
     Visibility: public -/
 def path.IssuerEku.Insts.X509_verifyScanStepTuple.at
   (self : path.IssuerEku) (i : Std.Usize) (_ : Unit) :
@@ -11875,7 +11875,7 @@ def path.IssuerEku.Insts.X509_verifyScanStepTuple.at
   ok (r, ())
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<()> for x509_verify::path::IssuerEku<'_0, '_1>}]
-    Source: 'src/path.rs', lines 808:0-816:1 -/
+    Source: 'src/path.rs', lines 805:0-813:1 -/
 @[reducible]
 def path.IssuerEku.Insts.X509_verifyScanStepTuple : scan.Step path.IssuerEku
   Unit := {
@@ -11883,7 +11883,7 @@ def path.IssuerEku.Insts.X509_verifyScanStepTuple : scan.Step path.IssuerEku
 }
 
 /-- [x509_verify::path::{x509_verify::path::Search<'_0, '_1, V>}::try_path]:
-    Source: 'src/path.rs', lines 823:4-836:5 -/
+    Source: 'src/path.rs', lines 820:4-833:5 -/
 def path.Search.try_path
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Search V) (anchor : Std.Usize) (chain : path.Chain)
@@ -11929,7 +11929,7 @@ def path.Search.try_path
     ok (r1, checks1)
 
 /-- [x509_verify::path::try_each]: loop body 0:
-    Source: 'src/path.rs', lines 846:4-853:1 -/
+    Source: 'src/path.rs', lines 843:4-850:1 -/
 @[rust_loop_body]
 def path.try_each_loop.body
   {T : Type _} (TryAnchorInst : path.TryAnchor T) (anchors : T)
@@ -11947,7 +11947,7 @@ def path.try_each_loop.body
   else ok (done (path.Tried.None, left))
 
 /-- [x509_verify::path::try_each]: loop 0:
-    Source: 'src/path.rs', lines 846:4-853:1 -/
+    Source: 'src/path.rs', lines 843:4-850:1 -/
 @[rust_loop]
 def path.try_each_loop
   {T : Type _} (TryAnchorInst : path.TryAnchor T) (anchors : T)
@@ -11960,7 +11960,7 @@ def path.try_each_loop
     (left, i)
 
 /-- [x509_verify::path::try_each]:
-    Source: 'src/path.rs', lines 843:0-853:1 -/
+    Source: 'src/path.rs', lines 840:0-850:1 -/
 @[reducible]
 def path.try_each
   {T : Type _} (TryAnchorInst : path.TryAnchor T) (anchors : T)
@@ -11970,7 +11970,7 @@ def path.try_each
   path.try_each_loop TryAnchorInst anchors count left 0#usize
 
 /-- [x509_verify::path::{x509_verify::path::Reached<'_0, '_1, V>}::is_issuer]:
-    Source: 'src/path.rs', lines 865:4-870:5 -/
+    Source: 'src/path.rs', lines 862:4-867:5 -/
 def path.Reached.is_issuer
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Reached V) (i : Std.Usize) :
@@ -11983,7 +11983,7 @@ def path.Reached.is_issuer
   names.Name.matches ta.subject p.cert.tbs.issuer
 
 /-- [x509_verify::path::{impl x509_verify::path::TryAnchor for x509_verify::path::Reached<'_0, '_1, V>}::try_anchor]:
-    Source: 'src/path.rs', lines 874:4-890:5 -/
+    Source: 'src/path.rs', lines 871:4-887:5 -/
 def path.Reached.Insts.X509_verifyPathTryAnchor.try_anchor
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Reached V) (i : Std.Usize) (left : path.Left) :
@@ -12010,7 +12010,7 @@ def path.Reached.Insts.X509_verifyPathTryAnchor.try_anchor
   else ok (path.Tried.None, left)
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::path::TryAnchor for x509_verify::path::Reached<'_0, '_1, V>}]
-    Source: 'src/path.rs', lines 873:0-891:1 -/
+    Source: 'src/path.rs', lines 870:0-888:1 -/
 @[reducible]
 def path.Reached.Insts.X509_verifyPathTryAnchor {V : Type _}
   (signatureVerifierInst : signature.Verifier V) : path.TryAnchor (path.Reached
@@ -12020,7 +12020,7 @@ def path.Reached.Insts.X509_verifyPathTryAnchor {V : Type _}
 }
 
 /-- [x509_verify::path::{impl x509_verify::path::TryAnchors for x509_verify::path::Search<'_0, '_1, V>}::try_anchors]:
-    Source: 'src/path.rs', lines 898:4-904:5 -/
+    Source: 'src/path.rs', lines 895:4-901:5 -/
 def path.Search.Insts.X509_verifyPathTryAnchors.try_anchors
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Search V) (chain : path.Chain) (left : path.Left) :
@@ -12031,7 +12031,7 @@ def path.Search.Insts.X509_verifyPathTryAnchors.try_anchors
     signatureVerifierInst) { search := self, chain } i left
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::path::TryAnchors for x509_verify::path::Search<'_0, '_1, V>}]
-    Source: 'src/path.rs', lines 897:0-905:1 -/
+    Source: 'src/path.rs', lines 894:0-902:1 -/
 @[reducible]
 def path.Search.Insts.X509_verifyPathTryAnchors {V : Type _}
   (signatureVerifierInst : signature.Verifier V) : path.TryAnchors (path.Search
@@ -12041,7 +12041,7 @@ def path.Search.Insts.X509_verifyPathTryAnchors {V : Type _}
 }
 
 /-- [x509_verify::path::{x509_verify::path::Position}::new]:
-    Source: 'src/path.rs', lines 915:4-926:5 -/
+    Source: 'src/path.rs', lines 912:4-923:5 -/
 def path.Position.new : Result path.Position := do
   let c ← path.Chain.new
   ok
@@ -12058,7 +12058,7 @@ def path.Position.new : Result path.Position := do
     }
 
 /-- [x509_verify::path::{x509_verify::path::Position}::try_last]:
-    Source: 'src/path.rs', lines 932:4-936:5 -/
+    Source: 'src/path.rs', lines 929:4-933:5 -/
 def path.Position.try_last
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (self : path.Position)
   (s : T) (g : path.Graph) :
@@ -12074,7 +12074,7 @@ def path.Position.try_last
   else ok self
 
 /-- [x509_verify::path::{x509_verify::path::Position}::goes_on]:
-    Source: 'src/path.rs', lines 938:4-943:5 -/
+    Source: 'src/path.rs', lines 935:4-940:5 -/
 def path.Position.goes_on (self : path.Position) : Result Bool := do
   match self.tried with
   | path.Tried.Valid => ok false
@@ -12082,7 +12082,7 @@ def path.Position.goes_on (self : path.Position) : Result Bool := do
   | path.Tried.Exhausted => ok false
 
 /-- [x509_verify::path::{x509_verify::path::Position}::result]:
-    Source: 'src/path.rs', lines 945:4-953:5 -/
+    Source: 'src/path.rs', lines 942:4-950:5 -/
 def path.Position.result
   (self : path.Position) : Result (core.result.Result Unit error.Error) := do
   match self.tried with
@@ -12097,7 +12097,7 @@ def path.Position.result
     | some e => ok (core.result.Result.Err e)
 
 /-- [x509_verify::path::{x509_verify::path::Position}::step]:
-    Source: 'src/path.rs', lines 955:4-969:5 -/
+    Source: 'src/path.rs', lines 952:4-966:5 -/
 def path.Position.step
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (self : path.Position)
   (s : T) (g : path.Graph) :
@@ -12120,7 +12120,7 @@ def path.Position.step
         { self with chain := c1, nodes := i } s g
 
 /-- [x509_verify::path::search]: loop body 0:
-    Source: 'src/path.rs', lines 978:4-980:5 -/
+    Source: 'src/path.rs', lines 975:4-977:5 -/
 @[rust_loop_body]
 def path.search_loop.body
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (s : T) (g : path.Graph)
@@ -12134,7 +12134,7 @@ def path.search_loop.body
   else ok (done «at»)
 
 /-- [x509_verify::path::search]: loop 0:
-    Source: 'src/path.rs', lines 978:4-980:5 -/
+    Source: 'src/path.rs', lines 975:4-977:5 -/
 @[rust_loop]
 def path.search_loop
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (s : T) (g : path.Graph)
@@ -12146,7 +12146,7 @@ def path.search_loop
     «at»
 
 /-- [x509_verify::path::search]:
-    Source: 'src/path.rs', lines 972:0-982:1 -/
+    Source: 'src/path.rs', lines 969:0-979:1 -/
 def path.search
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (s : T) (g : path.Graph) :
   Result (core.result.Result Unit error.Error)
@@ -12157,7 +12157,7 @@ def path.search
   path.Position.result at2
 
 /-- [x509_verify::path::verify_with]:
-    Source: 'src/path.rs', lines 985:0-1013:1 -/
+    Source: 'src/path.rs', lines 982:0-1010:1 -/
 def path.verify_with
   {V : Type _} (N : Std.Usize) (signatureVerifierInst : signature.Verifier V)
   (verifier : V) (anchors : Slice path.TrustAnchor) (end_entity : Slice Std.U8)
@@ -12199,7 +12199,7 @@ def path.verify_with
       Unit (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::path::verify_server]:
-    Source: 'src/path.rs', lines 1015:0-1031:1
+    Source: 'src/path.rs', lines 1012:0-1028:1
     Visibility: public -/
 def path.verify_server
   {V : Type _} (signatureVerifierInst : signature.Verifier V) (verifier : V)
