@@ -1,6 +1,3 @@
-//! `u1 G + u2 Q` on public scalars: each scalar becomes a width-w NAF, and one chain of doublings
-//! from the top digit adds `Q`'s odd multiples (built per call) and `G`'s (from the table).
-
 use super::field::{Limbs, is_canonical, to_montgomery};
 use super::point::{Affine, Jacobian};
 use super::table::{G_ODD, G_WIDTH, TABLE_ENTRIES};
@@ -9,10 +6,8 @@ use crate::sec1::AffinePoint;
 
 const SCALAR_BITS: usize = 64 * LIMBS;
 
-/// A NAF of a value below 2^256 has at most one digit more than the value has bits.
 const DIGITS: usize = SCALAR_BITS + 1;
 
-/// The width of `u2`'s NAF.
 const Q_WIDTH: u32 = 5;
 
 const Q_ENTRIES: usize = 1 << (Q_WIDTH - 2);
@@ -28,7 +23,6 @@ const _: () = assert!(
     "a NAF digit is odd and nonzero"
 );
 
-/// The `width` bits of `value` from bit `at` up, the bits past the top reading as 0.
 #[expect(
     clippy::indexing_slicing,
     reason = "`at` is below `DIGITS`, so `at / 64` is at most `LIMBS`, which the guard skips"
@@ -46,8 +40,6 @@ const fn bits_at(value: &Limbs, at: usize, width: u32) -> u64 {
     window & ((1u64 << width) - 1)
 }
 
-/// The width-`width` NAF of `value`: `value = sum digits[i] 2^i`, every nonzero digit odd and
-/// below `2^(width - 1)` in magnitude, and any `width` digits in a row holding at most one nonzero.
 #[expect(
     clippy::indexing_slicing,
     reason = "`at` is below `DIGITS` inside the loop"
@@ -103,7 +95,6 @@ fn q_odd(q: &Affine) -> [Jacobian; Q_ENTRIES] {
     out
 }
 
-/// The table index of an odd digit's magnitude: `(|digit| - 1) / 2`.
 const fn index_of(digit: i8) -> usize {
     (digit.unsigned_abs() as usize) >> 1
 }
@@ -134,7 +125,6 @@ fn add_g(acc: &Jacobian, digit: i8) -> Jacobian {
     }
 }
 
-/// `u1 G + u2 Q` for canonical scalars `u1` and `u2`.
 #[expect(
     clippy::indexing_slicing,
     reason = "`at` is below `DIGITS` inside the loop"
@@ -168,7 +158,6 @@ pub(crate) fn double_mul(u1: &Limbs, u2: &Limbs, q: &AffinePoint) -> Jacobian {
     acc
 }
 
-/// True when `point`'s affine x, reduced mod n, is `r` (canonical, below n).
 #[must_use]
 #[expect(
     clippy::indexing_slicing,
@@ -178,7 +167,6 @@ pub(crate) fn x_matches(point: &Jacobian, r: &Limbs) -> bool {
     if point.x_is(&to_montgomery(r)) {
         return true;
     }
-    // x in [n, p) reduces to x - n: r + n is a candidate when it is still below p.
     let n = order();
     let mut sum = [0u64; LIMBS];
     let mut carry = false;

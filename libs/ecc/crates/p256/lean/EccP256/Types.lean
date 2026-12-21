@@ -67,7 +67,7 @@ structure ecdsa.Signature where
   s : ecc_field.element.Fe field.ScalarField 4#usize
 
 /-- [ecc_p256::Error]
-    Source: 'src/lib.rs', lines 33:0-44:1
+    Source: 'src/lib.rs', lines 34:0-45:1
     Visibility: public -/
 @[discriminant isize]
 inductive Error where

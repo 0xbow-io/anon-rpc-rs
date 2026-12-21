@@ -1,7 +1,3 @@
-//! ring and aws-lc-rs, the strongest prior art for P-256 verify and ECDH.
-//! Their verify hashes the message; `ring:sha256-32` measures that hash
-//! alone so a reader can subtract it from the verify row.
-
 use std::hint::black_box;
 
 use crate::{POOL, values};
@@ -58,7 +54,6 @@ fn scalars() -> Vec<[u8; 32]> {
         .collect()
 }
 
-/// X25519 on the first-party crate: a key share, then an agreement.
 pub(crate) fn ours(op: &str, count: u64) -> Option<()> {
     let keys = scalars();
     let peers: Vec<[u8; 32]> = keys.iter().map(x25519::x25519_base).collect();
@@ -158,7 +153,6 @@ pub(crate) fn awslc(op: &str, count: u64) -> Option<()> {
                 .map(|k| k.compute_public_key().unwrap().as_ref().to_vec())
                 .collect();
             if op == "x25519-base" {
-                // A fresh key each time: aws-lc-rs caches a key's public half once computed.
                 let secrets = scalars();
                 pooled(count, |i| {
                     let key =

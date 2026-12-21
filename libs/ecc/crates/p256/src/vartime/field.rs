@@ -1,12 +1,7 @@
-//! The base field on public values, in the crate's Montgomery form (R = 2^256), reduced with
-//! P-256's modulus shape: its low word is all ones, so the Montgomery factor of each round is the
-//! accumulator's low word itself, and the modulus's second and third words fold into a shift.
-
 pub(crate) const LIMBS: usize = 4;
 
 pub(crate) type Limbs = [u64; LIMBS];
 
-/// p = 2^256 - 2^224 + 2^192 + 2^96 - 1.
 pub(crate) const P: Limbs = [
     0xffff_ffff_ffff_ffff,
     0x0000_0000_ffff_ffff,
@@ -18,7 +13,6 @@ const P_TOP: u64 = P[3];
 
 pub(crate) const ZERO: Limbs = [0; LIMBS];
 
-/// R mod p, the Montgomery form of 1.
 pub(crate) const ONE: Limbs = [
     0x0000_0000_0000_0001,
     0xffff_ffff_0000_0000,
@@ -26,7 +20,6 @@ pub(crate) const ONE: Limbs = [
     0x0000_0000_ffff_fffe,
 ];
 
-/// R^2 mod p: a Montgomery product with it moves a canonical value into Montgomery form.
 const R2: Limbs = [
     0x0000_0000_0000_0003,
     0xffff_fffb_ffff_ffff,
@@ -74,7 +67,6 @@ const fn wide_mul(a: u64, b: u64) -> (u64, u64) {
     (product as u64, (product >> 64) as u64)
 }
 
-/// wasm32 has no 64-by-64 product, and a 128-bit one is a call: four 32-bit products instead.
 #[cfg(target_arch = "wasm32")]
 #[inline]
 const fn wide_mul(a: u64, b: u64) -> (u64, u64) {
@@ -87,7 +79,6 @@ const fn wide_mul(a: u64, b: u64) -> (u64, u64) {
     (low, high)
 }
 
-/// `word * b` as five words, low first.
 #[expect(
     clippy::inline_always,
     reason = "a call per field operation costs a fifth of the operation; the point formulas inline them"
@@ -101,13 +92,10 @@ const fn row(word: u64, b: &Limbs) -> [u64; LIMBS + 1] {
     let (r1, carry) = add_carry(l1, h0, false);
     let (r2, carry) = add_carry(l2, h1, carry);
     let (r3, carry) = add_carry(l3, h2, carry);
-    // The product is below 2^320, so the top word takes the carry without overflowing.
     let (r4, _) = add_carry(h3, 0, carry);
     [l0, r1, r2, r3, r4]
 }
 
-/// `value - p` when `value` (with `top` above it) is at least p, else `value`: the value is
-/// below 2p, so one subtraction reduces it.
 #[expect(
     clippy::inline_always,
     reason = "a call per field operation costs a fifth of the operation; the point formulas inline them"
@@ -118,7 +106,6 @@ const fn reduce_once(value: &Limbs, top: bool) -> Limbs {
     let (r1, borrow) = sub_borrow(value[1], P[1], borrow);
     let (r2, borrow) = sub_borrow(value[2], P[2], borrow);
     let (r3, borrow) = sub_borrow(value[3], P[3], borrow);
-    // Public values: a plain choice, which compiles to conditional selects.
     if borrow && !top {
         *value
     } else {
@@ -126,8 +113,6 @@ const fn reduce_once(value: &Limbs, top: bool) -> Limbs {
     }
 }
 
-/// `wide + (word * b) 2^(64 at)` for the row starting at word `at`, whose words above
-/// `at + LIMBS` are still zero.
 #[expect(
     clippy::inline_always,
     reason = "a call per field operation costs a fifth of the operation; the point formulas inline them"
@@ -139,12 +124,10 @@ const fn add_row(low: &Limbs, word: u64, b: &Limbs) -> [u64; LIMBS + 1] {
     let (w1, carry) = add_carry(low[1], next[1], carry);
     let (w2, carry) = add_carry(low[2], next[2], carry);
     let (w3, carry) = add_carry(low[3], next[3], carry);
-    // The partial product is a word longer than the row, so the carry stops here.
     let (w4, _) = add_carry(next[4], 0, carry);
     [w0, w1, w2, w3, w4]
 }
 
-/// `a b` as eight words, low first: four rows, each added one word up.
 #[expect(
     clippy::inline_always,
     reason = "a call per field operation costs a fifth of the operation; the point formulas inline them"
@@ -158,7 +141,6 @@ const fn product(a: &Limbs, b: &Limbs) -> [u64; 2 * LIMBS] {
     [r0[0], r1[0], r2[0], r3[0], r3[1], r3[2], r3[3], r3[4]]
 }
 
-/// `a^2` as eight words: the six cross products once, doubled, then the four squares.
 #[expect(
     clippy::inline_always,
     reason = "a call per field operation costs a fifth of the operation; the point formulas inline them"
@@ -180,7 +162,6 @@ const fn square_product(a: &Limbs) -> [u64; 2 * LIMBS] {
     let (c4, carry) = add_carry(c4, h12, false);
     let (c5, carry) = add_carry(c5, l23, carry);
     let (c6, _) = add_carry(h23, 0, carry);
-    // The cross sum is below 2^383, so doubling it fits seven words.
     let doubled = [
         l01 << 1,
         (c2 << 1) | (l01 >> 63),
@@ -204,12 +185,6 @@ const fn square_product(a: &Limbs) -> [u64; 2 * LIMBS] {
     [d0, x1, x2, x3, x4, x5, x6, x7]
 }
 
-/// Montgomery reduction of a product of two values below p: `wide R^-1 mod p`.
-///
-/// Four rounds fold the low half: with `m` the low word, `w + m p` clears it, and for P-256
-/// `m p = m 2^256 - m 2^224 + m 2^192 + m 2^96 - m`, so the round adds `m 2^32` one word up and
-/// `m p[3]` three words up, the window shifting down a word. The folded low half is at most p,
-/// the high half is below p, and their sum takes one conditional subtraction.
 #[expect(
     clippy::inline_always,
     reason = "a call per field operation costs a fifth of the operation; the point formulas inline them"
@@ -225,7 +200,6 @@ const fn reduce(wide: &[u64; 2 * LIMBS]) -> Limbs {
         let (w0, carry) = add_carry(low[1], m << 32, false);
         let (w1, carry) = add_carry(low[2], m >> 32, carry);
         let (w2, carry) = add_carry(low[3], top_low, carry);
-        // `top_high` is below p[3], so the carry can't overflow the word.
         let (w3, _) = add_carry(top_high, 0, carry);
         low = [w0, w1, w2, w3];
         fold += 1;
@@ -237,7 +211,6 @@ const fn reduce(wide: &[u64; 2 * LIMBS]) -> Limbs {
     reduce_once(&[s0, s1, s2, s3], carry)
 }
 
-/// `a b R^-1 mod p` for `a` and `b` below p.
 #[must_use]
 #[expect(
     clippy::inline_always,
@@ -248,7 +221,6 @@ pub(crate) const fn mul(a: &Limbs, b: &Limbs) -> Limbs {
     reduce(&product(a, b))
 }
 
-/// `a^2 R^-1 mod p` for `a` below p.
 #[must_use]
 #[expect(
     clippy::inline_always,
@@ -314,7 +286,6 @@ pub(crate) const fn eq(a: &Limbs, b: &Limbs) -> bool {
     a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3]
 }
 
-/// True when the canonical value `a` is below p.
 #[must_use]
 pub(crate) const fn is_canonical(a: &Limbs) -> bool {
     let (_, borrow) = sub_borrow(a[0], P[0], false);
@@ -324,19 +295,16 @@ pub(crate) const fn is_canonical(a: &Limbs) -> bool {
     borrow
 }
 
-/// The Montgomery form of a canonical value below p.
 #[must_use]
 pub(crate) const fn to_montgomery(a: &Limbs) -> Limbs {
     mul(a, &R2)
 }
 
-/// The canonical value of a Montgomery form.
 #[must_use]
 pub(crate) const fn from_montgomery(a: &Limbs) -> Limbs {
     mul(a, &CANONICAL_ONE)
 }
 
-/// `a^(p-2)`, the inverse of a nonzero `a`; only the compile-time table calls it.
 #[must_use]
 #[expect(
     clippy::indexing_slicing,

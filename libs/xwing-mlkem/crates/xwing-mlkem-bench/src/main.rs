@@ -306,7 +306,6 @@ fn rustcrypto(op: &str) -> Box<dyn FnMut(usize)> {
     }
 }
 
-/// aws-lc-rs: its keygen draws its own seed, and its encapsulation its own message.
 #[cfg(not(target_arch = "wasm32"))]
 fn awslc(op: &str) -> Box<dyn FnMut(usize)> {
     use aws_lc_rs::kem::{Ciphertext, DecapsulationKey, EncapsulationKey, ML_KEM_768};

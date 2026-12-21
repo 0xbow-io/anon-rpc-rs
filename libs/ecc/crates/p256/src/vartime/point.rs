@@ -1,13 +1,7 @@
-//! Jacobian points `(X : Y : Z)` standing for `(X / Z^2, Y / Z^3)`, the identity at `Z = 0`, with
-//! the a = -3 formulas of the Explicit-Formulas Database. The formulas aren't complete: `add`
-//! and `add_affine` branch to a doubling or to the identity where their operands meet, which only
-//! public inputs may do.
-
 use super::field::{
     Limbs, ONE, ZERO, add, double as double_fe, eq, is_zero, mul, neg as neg_fe, square, sub,
 };
 
-/// A point other than the identity, in affine coordinates (Montgomery form).
 #[derive(Clone, Copy)]
 pub(crate) struct Affine {
     pub(crate) x: Limbs,
@@ -61,7 +55,6 @@ impl Jacobian {
         }
     }
 
-    /// dbl-2001-b: 3M + 5S. The identity (Z = 0) doubles to Z = 2YZ = 0.
     #[must_use]
     pub(crate) const fn double(&self) -> Self {
         let delta = square(&self.z);
@@ -82,7 +75,6 @@ impl Jacobian {
         }
     }
 
-    /// add-1998-cmo-2: 12M + 4S, branching where the operands meet.
     #[must_use]
     pub(crate) const fn add(&self, other: &Self) -> Self {
         if self.is_identity() {
@@ -110,7 +102,6 @@ impl Jacobian {
         finish(&h, &r, &u1, &s1, z3)
     }
 
-    /// madd: 8M + 3S, adding a point given with Z = 1.
     #[must_use]
     pub(crate) const fn add_affine(&self, other: &Affine) -> Self {
         if self.is_identity() {
@@ -132,15 +123,12 @@ impl Jacobian {
         finish(&h, &r, &self.x, &self.y, z3)
     }
 
-    /// True when the point stands for an affine `x` equal to the Montgomery form `x`.
     #[must_use]
     pub(crate) const fn x_is(&self, x: &Limbs) -> bool {
         !self.is_identity() && eq(&mul(x, &square(&self.z)), &self.x)
     }
 }
 
-/// The shared tail of both additions: `X3 = r^2 - H^3 - 2 U1 H^2`,
-/// `Y3 = r (U1 H^2 - X3) - S1 H^3`.
 const fn finish(h: &Limbs, r: &Limbs, u1: &Limbs, s1: &Limbs, z3: Limbs) -> Jacobian {
     let hh = square(h);
     let hhh = mul(h, &hh);

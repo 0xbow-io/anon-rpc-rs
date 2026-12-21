@@ -292,7 +292,6 @@ fn hybrid_b1() {
     assert_eq!(checks, 40);
 }
 
-/// Both verifiers on one input: the constant-time one and the variable-time one must agree.
 fn verify(key: &PublicKey, digest: &[u8], signature: &Signature) -> Result<(), Error> {
     let fixed = ecdsa::verify_prehash(key, digest, signature);
     let vartime = ecc_p256::vartime::verify_prehash(key, digest, signature);
