@@ -1663,23 +1663,19 @@ def public_key.PublicKey.modulus
   ok self.n
 
 /-- [rsa_verify::primitive::rsavp1_limbs]:
-    Source: 'src/primitive.rs', lines 46:0-65:1 -/
+    Source: 'src/primitive.rs', lines 37:0-51:1 -/
 def primitive.rsavp1_limbs
-  (N : Std.Usize) (key : public_key.PublicKey) (s : Slice Std.U8)
-  (m : Slice Std.U8) :
+  (N : Std.Usize) (W : Std.Usize) (key : public_key.PublicKey)
+  (s : Slice Std.U8) (m : Slice Std.U8) :
   Result ((core.result.Result Unit primitive.OutOfRange) × (Slice Std.U8))
   := do
   let s1 ← public_key.PublicKey.modulus key
   let n ← integer.os2ip N s1
   let s2 ← public_key.PublicKey.exponent key
   let e ← integer.os2ip N s2
-  let o ← ecc_field.public.Modulus.new_public n
-  let modulus ←
-    core.option.Option.expect o (toStr
-      "a key\'s modulus is odd and at least 5")
   let representative ← integer.os2ip N s
-  let o1 ← ecc_field.public.Modulus.pow_public modulus representative e
-  match o1 with
+  let o ← ecc_field.wide.pow_vartime W n representative e
+  match o with
   | none => ok (core.result.Result.Err (), m)
   | some power =>
     let (fits, m1) ← integer.i2osp power m
@@ -1687,7 +1683,7 @@ def primitive.rsavp1_limbs
     ok (core.result.Result.Ok (), m1)
 
 /-- [rsa_verify::primitive::rsavp1]:
-    Source: 'src/primitive.rs', lines 13:0-43:1 -/
+    Source: 'src/primitive.rs', lines 13:0-34:1 -/
 def primitive.rsavp1
   (key : public_key.PublicKey) (s : Slice Std.U8) (m : Slice Std.U8) :
   Result ((core.result.Result Unit primitive.OutOfRange) × (Slice Std.U8))
@@ -1706,22 +1702,21 @@ def primitive.rsavp1
   let i5 ← primitive.BUCKETS
   massert (bucket <= i5)
   match bucket.val with
-  | 1 => primitive.rsavp1_limbs 8#usize key s m
-  | 2 => primitive.rsavp1_limbs 16#usize key s m
-  | 3 => primitive.rsavp1_limbs 24#usize key s m
-  | 4 => primitive.rsavp1_limbs 32#usize key s m
-  | 5 => primitive.rsavp1_limbs 40#usize key s m
-  | 6 => primitive.rsavp1_limbs 48#usize key s m
-  | 7 => primitive.rsavp1_limbs 56#usize key s m
-  | 8 => primitive.rsavp1_limbs 64#usize key s m
-  | 9 => primitive.rsavp1_limbs 72#usize key s m
-  | 10 => primitive.rsavp1_limbs 80#usize key s m
-  | 11 => primitive.rsavp1_limbs 88#usize key s m
-  | 12 => primitive.rsavp1_limbs 96#usize key s m
-  | 13 => primitive.rsavp1_limbs 104#usize key s m
-  | 14 => primitive.rsavp1_limbs 112#usize key s m
-  | 15 => primitive.rsavp1_limbs 120#usize key s m
-  | _ => primitive.rsavp1_limbs 128#usize key s m
+  | 1 => primitive.rsavp1_limbs 8#usize 16#usize key s m
+  | 2 => primitive.rsavp1_limbs 16#usize 32#usize key s m
+  | 3 => primitive.rsavp1_limbs 32#usize 64#usize key s m
+  | 4 => primitive.rsavp1_limbs 32#usize 64#usize key s m
+  | 5 => primitive.rsavp1_limbs 48#usize 96#usize key s m
+  | 6 => primitive.rsavp1_limbs 48#usize 96#usize key s m
+  | 7 => primitive.rsavp1_limbs 64#usize 128#usize key s m
+  | 8 => primitive.rsavp1_limbs 64#usize 128#usize key s m
+  | _ =>
+    if 9#usize <= bucket
+    then
+      if bucket <= 12#usize
+      then primitive.rsavp1_limbs 96#usize 192#usize key s m
+      else primitive.rsavp1_limbs 128#usize 256#usize key s m
+    else primitive.rsavp1_limbs 128#usize 256#usize key s m
 
 /-- [rsa_verify::pss::{impl core::clone::Clone for rsa_verify::pss::PssParams}::clone]:
     Source: 'src/pss.rs', lines 6:9-6:14

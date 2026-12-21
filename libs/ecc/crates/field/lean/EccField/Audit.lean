@@ -9,6 +9,7 @@ import EccField.Proofs.Bytes
 import EccField.Proofs.Choice
 import EccField.Proofs.Octets
 import EccField.Proofs.Public
+import EccField.Proofs.WideVartime
 import EccField.Proofs.Wasm32
 import EccField.Proofs.Armv7
 import EccField.Pratt
@@ -86,6 +87,9 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_field.public_mul_spec
 #print axioms ecc_field.new_public_spec
 #print axioms ecc_field.pow_public_spec
+#print axioms ecc_field.wide_mont_mul_spec
+#print axioms ecc_field.wide_mont_square_spec
+#print axioms ecc_field.wide_pow_vartime_spec
 #print axioms ecc_field.wasm32.mac_spec
 #print axioms ecc_field.wasm32.product_spec
 #print axioms ecc_field.wasm32.mul_spec
@@ -117,6 +121,9 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_field.wasm32.CarryOver.limbs_to_le_bytes_spec
 #print axioms ecc_field.wasm32.CarryOver.new_public_spec
 #print axioms ecc_field.wasm32.CarryOver.pow_public_spec
+#print axioms ecc_field.wasm32.CarryOver.wide_pow_vartime_spec
+#print axioms ecc_field.wasm32.CarryOver.wide_mont_mul_spec
+#print axioms ecc_field.wasm32.CarryOver.wide_mont_square_spec
 #print axioms ecc_field.armv7.mul_spec
 #print axioms ecc_field.armv7.square_spec
 #print axioms ecc_field.armv7.sub_mod_spec
@@ -146,3 +153,6 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_field.armv7.CarryOver.limbs_to_le_bytes_spec
 #print axioms ecc_field.armv7.CarryOver.new_public_spec
 #print axioms ecc_field.armv7.CarryOver.pow_public_spec
+#print axioms ecc_field.armv7.CarryOver.wide_pow_vartime_spec
+#print axioms ecc_field.armv7.CarryOver.wide_mont_mul_spec
+#print axioms ecc_field.armv7.CarryOver.wide_mont_square_spec

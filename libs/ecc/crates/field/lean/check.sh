@@ -9,7 +9,7 @@ readonly LIB=EccField
 CRATE=$(dirname "$LEAN_PACKAGE")
 # The extraction roots: every module of the crate, as libs/ecc/scripts/extract.sh extracts them.
 readonly START_FROM=(crate::be_bytes crate::element crate::le_bytes crate::limbs crate::modulus crate::mont
-  crate::public)
+  crate::public crate::wide)
 # ct-choice is opaque here: its own development (libs/ct/lean), which this one imports, extracts
 # and proves it.
 readonly CHARON_ARGS=(--opaque ct_choice)

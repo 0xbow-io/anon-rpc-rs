@@ -28,6 +28,7 @@ mod mont4;
 mod mont6;
 mod public;
 mod safegcd;
+mod wide;
 mod wipe;
 
 pub use be_bytes::{limbs_from_be_bytes, limbs_to_be_bytes};
@@ -36,3 +37,4 @@ pub use element::{Fe, FieldParams};
 pub use le_bytes::{limbs_from_le_bytes, limbs_to_le_bytes};
 pub use modulus::{MAX_LIMBS, Modulus};
 pub use public::MAX_PUBLIC_LIMBS;
+pub use wide::{ROW_DIGITS, pow_vartime};

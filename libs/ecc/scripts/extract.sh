@@ -52,7 +52,7 @@ readonly MANIFEST_LINTS='^warning: unused field `publish` in `workspace\.package
 case "$crate_name" in
   ecc-field)
     module=EccField
-    start_from=(crate::element crate::limbs crate::modulus crate::mont crate::public)
+    start_from=(crate::element crate::limbs crate::modulus crate::mont crate::public crate::wide)
     # `Choice` and its barrier are ct-choice's, which its own library extracts.
     opaque=(--opaque ct_choice)
     ;;

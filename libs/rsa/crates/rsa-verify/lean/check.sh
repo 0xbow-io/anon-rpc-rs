@@ -22,15 +22,15 @@ for borrowing in asn1::SimpleParameters asn1::HashAlgorithm asn1::MaskGenParamet
     --exclude "{impl core::cmp::Eq for crate::$borrowing}")
 done
 readonly CHARON_ARGS
-# ecc-field's modulus and sha2-hmac's hashers are other crates' types.
-# RsaVerify/TypesExternal.lean and FunsExternal.lean take them from those crates' own extractions
-# (libs/ecc/crates/field/lean and libs/sha2/crates/sha2-hmac/lean), where they are proved
-# equal to modular arithmetic and to FIPS 180-4.
-readonly EXTERNAL_TYPES=(ecc_field.modulus.Modulus sha2_hmac.sha256.Sha224 sha2_hmac.sha256.Sha256
+# sha2-hmac's hashers are another crate's types.
+# RsaVerify/TypesExternal.lean and FunsExternal.lean take them, and ecc-field's `pow_vartime`, from
+# those crates' own extractions (libs/ecc/crates/field/lean and libs/sha2/crates/sha2-hmac/lean),
+# where they are proved equal to modular arithmetic and to FIPS 180-4.
+readonly EXTERNAL_TYPES=(sha2_hmac.sha256.Sha224 sha2_hmac.sha256.Sha256
   sha2_hmac.sha512.Sha384 sha2_hmac.sha512.Sha512 sha2_hmac.sha512.Sha512_224
   sha2_hmac.sha512.Sha512_256)
-readonly EXTERNAL_FUNS=(ecc_field.public.MAX_PUBLIC_LIMBS ecc_field.public.Modulus.new_public
-  ecc_field.public.Modulus.pow_public sha2_hmac.sha256.Sha224.finalize
+readonly EXTERNAL_FUNS=(ecc_field.public.MAX_PUBLIC_LIMBS ecc_field.wide.pow_vartime
+  sha2_hmac.sha256.Sha224.finalize
   sha2_hmac.sha256.Sha224.new sha2_hmac.sha256.Sha224.update sha2_hmac.sha256.Sha256.finalize
   sha2_hmac.sha256.Sha256.new sha2_hmac.sha256.Sha256.update sha2_hmac.sha512.Sha384.finalize
   sha2_hmac.sha512.Sha384.new sha2_hmac.sha512.Sha384.update sha2_hmac.sha512.Sha512.finalize

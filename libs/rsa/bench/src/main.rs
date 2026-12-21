@@ -3,8 +3,8 @@ mod vectors;
 use std::hint::black_box;
 use std::time::Instant;
 
+#[cfg(not(target_arch = "wasm32"))]
 use aws_lc_rs::signature::{self, RsaPublicKeyComponents};
-use ecc_field::Modulus;
 use rsa::{BoxedUint, Pkcs1v15Sign, Pss};
 use rsa_bench_meter::{counting, stack};
 use rsa_verify::asn1::{
@@ -14,9 +14,9 @@ use rsa_verify::asn1::{
 use rsa_verify::{PublicKey, tls, x509};
 use sha2::Digest as _;
 
-const USAGE: &str = "usage: ops <ours|aws-lc|rustcrypto> <pss|pkcs1>-<bits> <iterations>
+const USAGE: &str = "usage: ops <ours|aws-lc|ring|rustcrypto> <pss|pkcs1>-<bits> <iterations>
        ops <ours|rustcrypto> unprefixed-<1024|2048> <iterations>
-       ops ours <key|modulus|power>-<bits> <iterations>
+       ops ours <key|power>-<bits> <iterations>
        ops ours identifiers <iterations>
        ops stack <impl> <op>";
 const STACK_RUNS: usize = 3;
@@ -38,6 +38,7 @@ fn verify(imp: &str, pss: bool, n: &[u8], message: &[u8], signature: &[u8]) -> O
             }
             .is_ok()
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "aws-lc" => {
             let params = if pss {
                 &signature::RSA_PSS_2048_8192_SHA256
@@ -45,6 +46,17 @@ fn verify(imp: &str, pss: bool, n: &[u8], message: &[u8], signature: &[u8]) -> O
                 &signature::RSA_PKCS1_2048_8192_SHA256
             };
             RsaPublicKeyComponents { n, e: &E[..] }
+                .verify(params, message, signature)
+                .is_ok()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        "ring" => {
+            let params = if pss {
+                &ring::signature::RSA_PSS_2048_8192_SHA256
+            } else {
+                &ring::signature::RSA_PKCS1_2048_8192_SHA256
+            };
+            ring::signature::RsaPublicKeyComponents { n, e: &E[..] }
                 .verify(params, message, signature)
                 .is_ok()
         }
@@ -75,19 +87,10 @@ fn limbs<const N: usize>(octets: &[u8]) -> [u64; N] {
     out
 }
 
-fn modulus<const N: usize>(n: &[u8]) -> Box<dyn Fn()> {
-    let n = limbs::<N>(n);
+fn power<const N: usize, const W: usize>(n: &[u8], s: &[u8]) -> Box<dyn Fn()> {
+    let (n, s, e) = (limbs::<N>(n), limbs::<N>(s), limbs::<N>(&E));
     Box::new(move || {
-        let modulus = Modulus::new_public(black_box(&n));
-        assert!(black_box(modulus).is_some(), "the modulus is odd");
-    })
-}
-
-fn power<const N: usize>(n: &[u8], s: &[u8]) -> Box<dyn Fn()> {
-    let modulus = Modulus::new_public(&limbs::<N>(n)).expect("the modulus is odd");
-    let (s, e) = (limbs::<N>(s), limbs::<N>(&E));
-    Box::new(move || {
-        let power = modulus.pow_public(black_box(&s), black_box(&e));
+        let power = ecc_field::pow_vartime::<N, W>(black_box(&n), black_box(&s), black_box(&e));
         assert!(black_box(power).is_some(), "the signature is below n");
     })
 }
@@ -160,7 +163,7 @@ fn operation(imp: &'static str, op: &str) -> Option<Box<dyn Fn()>> {
     let n = hex(vector.n);
     let (pss, signature) = match scheme {
         "pkcs1" => (false, hex(vector.pkcs1)),
-        "pss" | "key" | "modulus" | "power" => (true, hex(vector.pss)),
+        "pss" | "key" | "power" => (true, hex(vector.pss)),
         _ => return None,
     };
     match (scheme, imp, bits) {
@@ -171,14 +174,10 @@ fn operation(imp: &'static str, op: &str) -> Option<Box<dyn Fn()>> {
                 assert!(black_box(key).is_ok(), "the key is valid");
             }));
         }
-        ("modulus", "ours", 2048) => return Some(modulus::<32>(&n)),
-        ("modulus", "ours", 3072) => return Some(modulus::<48>(&n)),
-        ("modulus", "ours", 4096) => return Some(modulus::<64>(&n)),
-        ("modulus", "ours", 8192) => return Some(modulus::<128>(&n)),
-        ("power", "ours", 2048) => return Some(power::<32>(&n, &signature)),
-        ("power", "ours", 3072) => return Some(power::<48>(&n, &signature)),
-        ("power", "ours", 4096) => return Some(power::<64>(&n, &signature)),
-        ("power", "ours", 8192) => return Some(power::<128>(&n, &signature)),
+        ("power", "ours", 2048) => return Some(power::<32, 64>(&n, &signature)),
+        ("power", "ours", 3072) => return Some(power::<48, 96>(&n, &signature)),
+        ("power", "ours", 4096) => return Some(power::<64, 128>(&n, &signature)),
+        ("power", "ours", 8192) => return Some(power::<128, 256>(&n, &signature)),
         _ => return None,
     }
     let message = vectors::message();
@@ -196,7 +195,7 @@ fn operation(imp: &'static str, op: &str) -> Option<Box<dyn Fn()>> {
 }
 
 fn implementation(name: &str) -> Option<&'static str> {
-    ["ours", "aws-lc", "rustcrypto"]
+    ["ours", "aws-lc", "ring", "rustcrypto"]
         .into_iter()
         .find(|imp| *imp == name)
 }
