@@ -668,6 +668,41 @@ fn in_charset(number: u32, cp: u32) -> bool {
     }
 }
 
+/// For each character below `0x80`, a bit for each set that holds it: `ASCII_NUMERIC`,
+/// `ASCII_PRINTABLE`, `ASCII_VISIBLE` and `ASCII_ANY`.
+const ASCII_SETS: [u8; 128] = [
+    8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
+    15, 12, 12, 12, 12, 12, 12, 14, 14, 14, 12, 14, 14, 14, 14, 14, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 14, 12, 12, 14, 12, 14, 12, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14,
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 12, 12, 12, 12, 12, 12, 14, 14, 14, 14, 14, 14, 14,
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 12, 12, 12, 12, 8,
+];
+const ASCII_NUMERIC: u8 = 1;
+const ASCII_PRINTABLE: u8 = 2;
+const ASCII_VISIBLE: u8 = 4;
+const ASCII_ANY: u8 = 8;
+
+/// The bit of `ASCII_SETS` that gives `in_charset` for the string type `number` on characters
+/// below `0x80`.
+fn ascii_bit(number: u32) -> u8 {
+    match number {
+        18 => ASCII_NUMERIC,
+        19 => ASCII_PRINTABLE,
+        26 => ASCII_VISIBLE,
+        _ => ASCII_ANY,
+    }
+}
+
+/// `in_charset` for the string type `number`, whose bit is `bit` (`ascii_bit`), and a character `b`
+/// below `0x80`. The types of `ASCII_ANY` hold every such character and read no table.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Lean: `in_ascii_set_spec` proves the index in range"
+)]
+fn in_ascii_set(bit: u8, b: u8) -> bool {
+    bit == ASCII_ANY || ASCII_SETS[usize::from(b & 0x7f)] & bit != 0
+}
+
 fn is_wide_string(number: u32) -> bool {
     matches!(number, 28 | 30)
 }
@@ -698,11 +733,12 @@ pub fn check_string(number: u32, contents: &[u8]) -> Option<Result<(), DerError>
     reason = "Lean: `check_string_spec` proves every index in range"
 )]
 fn chars_in_set(number: u32, contents: &[u8], wide: bool) -> bool {
+    let bit = ascii_bit(number);
     let mut pos = 0;
     // Bound: each step consumes at least one octet.
     while pos < contents.len() {
         if !wide && contents[pos] < 0x80 {
-            if !in_charset(number, u32::from(contents[pos])) {
+            if !in_ascii_set(bit, contents[pos]) {
                 return false;
             }
             pos += 1;

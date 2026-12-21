@@ -558,6 +558,63 @@ def reader.Reader.finish
 def reader.Reader.new (input : Slice Std.U8) : Result reader.Reader := do
   ok { input, pos := 0#usize }
 
+/-- [x509_verify::der::ASCII_ANY]
+    Source: 'src/der.rs', lines 683:0-683:24 -/
+@[global_simps, irreducible] def der.ASCII_ANY : Std.U8 := 8#u8
+
+/-- [x509_verify::der::ASCII_SETS]
+    Source: 'src/der.rs', lines 673:0-679:2 -/
+@[global_simps, irreducible]
+def der.ASCII_SETS : Array Std.U8 128#usize :=
+  Array.make 128#usize [
+    8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8,
+    8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8,
+    8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 15#u8, 12#u8, 12#u8, 12#u8,
+    12#u8, 12#u8, 12#u8, 14#u8, 14#u8, 14#u8, 12#u8, 14#u8, 14#u8, 14#u8,
+    14#u8, 14#u8, 15#u8, 15#u8, 15#u8, 15#u8, 15#u8, 15#u8, 15#u8, 15#u8,
+    15#u8, 15#u8, 14#u8, 12#u8, 12#u8, 14#u8, 12#u8, 14#u8, 12#u8, 14#u8,
+    14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8,
+    14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8,
+    14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 12#u8, 12#u8, 12#u8, 12#u8, 12#u8,
+    12#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8,
+    14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8,
+    14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 12#u8, 12#u8, 12#u8,
+    12#u8, 8#u8
+    ]
+
+/-- [x509_verify::der::in_ascii_set]:
+    Source: 'src/der.rs', lines 702:0-704:1 -/
+def der.in_ascii_set (bit : Std.U8) (b : Std.U8) : Result Bool := do
+  if bit = der.ASCII_ANY
+  then ok true
+  else
+    let i ← lift (b &&& 127#u8)
+    let i1 ← lift (core.convert.num.FromUsizeU8.from i)
+    let i2 ← Array.index_usize der.ASCII_SETS i1
+    let i3 ← lift (i2 &&& bit)
+    ok (i3 != 0#u8)
+
+/-- [x509_verify::der::ASCII_VISIBLE]
+    Source: 'src/der.rs', lines 682:0-682:28 -/
+@[global_simps, irreducible] def der.ASCII_VISIBLE : Std.U8 := 4#u8
+
+/-- [x509_verify::der::ASCII_PRINTABLE]
+    Source: 'src/der.rs', lines 681:0-681:30 -/
+@[global_simps, irreducible] def der.ASCII_PRINTABLE : Std.U8 := 2#u8
+
+/-- [x509_verify::der::ASCII_NUMERIC]
+    Source: 'src/der.rs', lines 680:0-680:28 -/
+@[global_simps, irreducible] def der.ASCII_NUMERIC : Std.U8 := 1#u8
+
+/-- [x509_verify::der::ascii_bit]:
+    Source: 'src/der.rs', lines 687:0-694:1 -/
+def der.ascii_bit (number : Std.U32) : Result Std.U8 := do
+  match number with
+  | 18#uscalar => ok der.ASCII_NUMERIC
+  | 19#uscalar => ok der.ASCII_PRINTABLE
+  | 26#uscalar => ok der.ASCII_VISIBLE
+  | _ => ok der.ASCII_ANY
+
 /-- [x509_verify::der::is_printable]:
     Source: 'src/der.rs', lines 570:0-576:1
     Visibility: public -/
@@ -827,11 +884,11 @@ def der.code_point_at
     ok (some (i1, 1#usize))
 
 /-- [x509_verify::der::chars_in_set]: loop body 0:
-    Source: 'src/der.rs', lines 703:4-717:1 -/
+    Source: 'src/der.rs', lines 739:4-753:1 -/
 @[rust_loop_body]
 def der.chars_in_set_loop.body
-  (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) (pos : Std.Usize)
-  :
+  (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) (bit : Std.U8)
+  (pos : Std.Usize) :
   Result (ControlFlow Std.Usize Bool)
   := do
   let i := Slice.len contents
@@ -853,8 +910,7 @@ def der.chars_in_set_loop.body
       let i1 ← Slice.index_usize contents pos
       if i1 < 128#u8
       then
-        let i2 ← lift (core.convert.num.FromU32U8.from i1)
-        let b ← der.in_charset number i2
+        let b ← der.in_ascii_set bit i1
         if b
         then let pos1 ← pos + 1#usize
              ok (cont pos1)
@@ -873,28 +929,28 @@ def der.chars_in_set_loop.body
   else ok (done true)
 
 /-- [x509_verify::der::chars_in_set]: loop 0:
-    Source: 'src/der.rs', lines 703:4-717:1 -/
+    Source: 'src/der.rs', lines 739:4-753:1 -/
 @[rust_loop]
 def der.chars_in_set_loop
-  (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) (pos : Std.Usize)
-  :
+  (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) (bit : Std.U8)
+  (pos : Std.Usize) :
   Result Bool
   := do
   loop
-    (fun pos1 => der.chars_in_set_loop.body number contents wide pos1)
+    (fun pos1 => der.chars_in_set_loop.body number contents wide bit pos1)
     pos
 
 /-- [x509_verify::der::chars_in_set]:
-    Source: 'src/der.rs', lines 700:0-717:1 -/
-@[reducible]
+    Source: 'src/der.rs', lines 735:0-753:1 -/
 def der.chars_in_set
   (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) :
   Result Bool
   := do
-  der.chars_in_set_loop number contents wide 0#usize
+  let bit ← der.ascii_bit number
+  der.chars_in_set_loop number contents wide bit 0#usize
 
 /-- [x509_verify::der::is_wide_string]:
-    Source: 'src/der.rs', lines 671:0-673:1 -/
+    Source: 'src/der.rs', lines 706:0-708:1 -/
 def der.is_wide_string (number : Std.U32) : Result Bool := do
   match number with
   | 28#uscalar => ok true
@@ -947,7 +1003,7 @@ def der.is_string_type (number : Std.U32) : Result Bool := do
   der.is_string_type_loop number 0#usize
 
 /-- [x509_verify::der::check_string]:
-    Source: 'src/der.rs', lines 675:0-694:1
+    Source: 'src/der.rs', lines 710:0-729:1
     Visibility: public -/
 def der.check_string
   (number : Std.U32) (contents : Slice Std.U8) :
@@ -1563,7 +1619,7 @@ def generic.check_open
           else ok (core.result.Result.Ok ())
 
 /-- [x509_verify::der::padded_le]: loop body 0:
-    Source: 'src/der.rs', lines 726:4-734:1
+    Source: 'src/der.rs', lines 762:4-770:1
     Visibility: public -/
 @[rust_loop_body]
 def der.padded_le_loop.body
@@ -1585,7 +1641,7 @@ def der.padded_le_loop.body
   else ok (done true)
 
 /-- [x509_verify::der::padded_le]: loop 0:
-    Source: 'src/der.rs', lines 726:4-734:1
+    Source: 'src/der.rs', lines 762:4-770:1
     Visibility: public -/
 @[rust_loop]
 def der.padded_le_loop
@@ -1595,7 +1651,7 @@ def der.padded_le_loop
     i
 
 /-- [x509_verify::der::padded_le]:
-    Source: 'src/der.rs', lines 723:0-734:1
+    Source: 'src/der.rs', lines 759:0-770:1
     Visibility: public -/
 @[reducible]
 def der.padded_le (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
