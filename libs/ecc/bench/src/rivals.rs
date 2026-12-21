@@ -2,13 +2,21 @@ use std::hint::black_box;
 
 use crate::{POOL, values};
 
-pub(crate) const OPS: [&str; 5] = [
+pub(crate) const OPS: [&str; 6] = [
     "p256-verify",
     "p256-ecdh",
     "sha256-32",
     "x25519-base",
     "x25519",
+    "edwards-mul",
 ];
+
+fn edwards_points() -> Vec<[u8; 32]> {
+    scalars()
+        .iter()
+        .map(|k| ecc_25519::EdwardsPoint::mul_base(k).compress())
+        .collect()
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 struct Signed {
@@ -64,6 +72,15 @@ pub(crate) fn ours(op: &str, count: u64) -> Option<()> {
         "x25519" => pooled(count, |i| {
             black_box(x25519::x25519(black_box(&keys[i]), &peers[POOL - 1 - i]));
         }),
+        "edwards-mul" => {
+            let points: Vec<ecc_25519::EdwardsPoint> = edwards_points()
+                .iter()
+                .map(|p| ecc_25519::EdwardsPoint::decompress(p, false).unwrap())
+                .collect();
+            pooled(count, |i| {
+                black_box(points[POOL - 1 - i].mul(black_box(&keys[i])));
+            });
+        }
         _ => return None,
     }
     Some(())
@@ -80,6 +97,20 @@ pub(crate) fn dalek(op: &str, count: u64) -> Option<()> {
         "x25519" => pooled(count, |i| {
             black_box(keys[i].diffie_hellman(&peers[POOL - 1 - i]));
         }),
+        "edwards-mul" => {
+            use curve25519_dalek::edwards::CompressedEdwardsY;
+            let points: Vec<_> = edwards_points()
+                .iter()
+                .map(|p| CompressedEdwardsY(*p).decompress().unwrap())
+                .collect();
+            let scalars: Vec<_> = scalars()
+                .into_iter()
+                .map(curve25519_dalek::Scalar::from_bytes_mod_order)
+                .collect();
+            pooled(count, |i| {
+                black_box(points[POOL - 1 - i] * black_box(&scalars[i]));
+            });
+        }
         _ => return None,
     }
     Some(())
