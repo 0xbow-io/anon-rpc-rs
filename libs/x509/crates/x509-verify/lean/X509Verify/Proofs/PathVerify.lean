@@ -356,6 +356,66 @@ theorem verifyServer_eq (anchors : List TrustAnchor) (endEntity : Bytes)
       · rw [ite_eq_left hl, ite_eq_left (by simpa [Bounds.profile] using hl)]; rfl
       · rw [ite_eq_right hl, ite_eq_right (by simpa [Bounds.profile] using hl)]; rfl
 
+/-- A list of capacity `N` that holds every presented intermediate, or of capacity 17, gives the
+specification's verification of the chain after its end entity decodes. -/
+theorem verify_with_spec {V : Type} {inst : signature.Verifier V} {v : V} (hv : Sound inst v)
+    (anchors : Slice path.TrustAnchor) {anchors' : List TrustAnchor}
+    (ha : List.Forall₂ AnchorRel anchors.val anchors') {N : Std.Usize} (hN : 1 ≤ N.val)
+    (hN17 : N.val ≤ 17) (p : path.Parsed) {ee : Parsed} (hr : PRel p ee)
+    (intermediates : Slice (Slice Std.U8))
+    (hcap : N.val = 17 ∨ intermediates.val.length < N.val) (time : der.DateTime)
+    (reference : path.ReferenceId) :
+    path.verify_with N inst v anchors p intermediates time reference ⦃ x =>
+      Match (fun _ _ => True) x
+        (if 16 < (decodable (octetsOf intermediates)).length then .error .pathBudget
+        else match search bd anchors' (decodable (octetsOf intermediates)) (dateTime time)
+            (refOf reference) 6 [ee] ⟨32, none, 1, 250000, false⟩ with
+          | .ok () => .ok ()
+          | .error st => .error (st.firstError.getD .unknownIssuer)) ⦄ := by
+  unfold path.verify_with
+  refine WP.spec_bind (certs_spec hN intermediates p hr) ?_
+  rintro ⟨x, certs⟩ hx
+  cases x with
+  | Err e =>
+    simp only at hx
+    obtain ⟨rfl, hx⟩ := hx
+    have hl : 16 < (decodable (octetsOf intermediates)).length := by
+      rcases hcap with h | h
+      · omega
+      · have : (decodable (octetsOf intermediates)).length ≤ intermediates.val.length := by
+          unfold decodable octetsOf
+          exact (List.length_filterMap_le _ _).trans (by simp)
+        omega
+    rw [ite_eq_left hl]
+    refused
+    rfl
+  | Ok u =>
+    simp only at hx
+    obtain ⟨h1, h2, h3⟩ := hx
+    rw [ite_eq_right (by simp only [List.length_cons] at h2; omega)]
+    accepted
+    unfold core.array.Array.index
+    simp only [core.ops.index.IndexSlice]
+    have hol : certs.list.val.length = N.val := by simpa using certs.list.property
+    refine WP.spec_bind (index_to_spec (Array.to_slice certs.list) certs.len (by
+      show certs.len.val ≤ (Array.to_slice certs.list).val.length
+      rw [Array.val_to_slice, hol, h1]; exact h2)) ?_
+    intro s hs
+    rw [Array.val_to_slice] at hs
+    have hall : AllRel s (ee :: decodable (octetsOf intermediates)) := by
+      refine ⟨by rw [hs, List.length_take, hol, h1]; omega, fun i q hq => ?_⟩
+      obtain ⟨a, ha1, ha2⟩ := h3 i q hq
+      refine ⟨a, ?_, ha2⟩
+      rw [hs, List.getElem?_take_of_lt (by
+        have := (List.getElem?_eq_some_iff.mp hq).1; omega)]
+      exact ha1
+    refine WP.spec_bind (graph_spec s hall (by omega) (by simp) anchors ha) ?_
+    rintro _ ⟨g, rfl, hg⟩
+    accepted
+    have hso : SearchOk inst ⟨v, anchors, s, time, reference⟩
+        (ee :: decodable (octetsOf intermediates)) anchors' := ⟨hv, hall, ha⟩
+    exact search_spec hg (try_anchors_spec hso rfl) rfl
+
 /-- **`verify_server` accepts exactly the chains that the specification's `verifyServer` accepts,
 and refuses every other chain with the specification's error**, for every `Verifier` whose
 primitives are sound and every set of trust anchors that came from certificates or Merkle Tree
@@ -370,40 +430,18 @@ theorem verify_server_spec {V : Type} {inst : signature.Verifier V} {v : V} (hv 
   rw [verifyServer_eq]
   unfold path.verify_server
   matches (parsed_decode_spec endEntity) with p ee hs hr
-  refine WP.spec_bind (certs_spec intermediates p hr) ?_
-  rintro ⟨x, certs⟩ hx
-  cases x with
-  | Err e =>
-    simp only at hx
-    obtain ⟨rfl, hx⟩ := hx
-    rw [ite_eq_left hx]
-    refused
-    rfl
-  | Ok u =>
-    simp only at hx
-    obtain ⟨h1, h2, h3⟩ := hx
-    rw [ite_eq_right (by simp only [List.length_cons] at h2; omega)]
-    accepted
-    unfold core.array.Array.index
-    simp only [core.ops.index.IndexSlice]
-    have hol : certs.list.val.length = 17 := by simpa using certs.list.property
-    refine WP.spec_bind (index_to_spec (Array.to_slice certs.list) certs.len (by
-      show certs.len.val ≤ (Array.to_slice certs.list).val.length
-      rw [Array.val_to_slice, hol, h1]; exact h2)) ?_
-    intro s hs
-    rw [Array.val_to_slice] at hs
-    have hall : AllRel s (ee :: decodable (octetsOf intermediates)) := by
-      refine ⟨by rw [hs, List.length_take, hol, h1]; omega, fun i q hq => ?_⟩
-      obtain ⟨a, ha1, ha2⟩ := h3 i q hq
-      refine ⟨a, ?_, ha2⟩
-      rw [hs, List.getElem?_take_of_lt (by
-        have := (List.getElem?_eq_some_iff.mp hq).1; omega)]
-      exact ha1
-    refine WP.spec_bind (graph_spec s hall h2 (by simp) anchors ha) ?_
-    rintro _ ⟨g, rfl, hg⟩
-    accepted
-    have hso : SearchOk inst ⟨v, anchors, s, time, reference⟩
-        (ee :: decodable (octetsOf intermediates)) anchors' := ⟨hv, hall, ha⟩
-    exact search_spec hg (try_anchors_spec hso rfl) rfl
+  have hlen : (Slice.len intermediates).val = intermediates.val.length := by
+    simp [Slice.length]
+  simp only [path.CERTS_ONE_INTERMEDIATE, path.CERTS_THREE_INTERMEDIATES]
+  split
+  · rename_i h
+    exact verify_with_spec hv anchors ha (by decide) (by decide) p hr intermediates
+      (Or.inr (by scalar_tac)) time reference
+  · split
+    · rename_i _ h
+      exact verify_with_spec hv anchors ha (by decide) (by decide) p hr intermediates
+        (Or.inr (by scalar_tac)) time reference
+    · exact verify_with_spec hv anchors ha (by decide) (by decide) p hr intermediates
+        (Or.inl rfl) time reference
 
 end X509Verify
