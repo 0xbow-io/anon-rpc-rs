@@ -50,7 +50,8 @@ const fn bits_at(value: &Limbs, at: usize, width: u32) -> u64 {
     reason = "a window is below 2^MAX_WIDTH, so the digit fits an i8"
 )]
 fn naf(value: &Limbs, width: u32) -> [i8; DIGITS] {
-    assert!((2..=MAX_WIDTH).contains(&width), "the width is in range");
+    assert!(width >= 2, "a NAF digit is odd and nonzero");
+    assert!(width <= MAX_WIDTH, "a digit fits an i8");
     let full = 1u64 << width;
     let half = full >> 1;
     let mut digits = [0i8; DIGITS];
@@ -95,8 +96,12 @@ fn q_odd(q: &Affine) -> [Jacobian; Q_ENTRIES] {
     out
 }
 
-const fn index_of(digit: i8) -> usize {
-    (digit.unsigned_abs() as usize) >> 1
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "callers pass a digit's magnitude, which is positive"
+)]
+const fn index_of(magnitude: i8) -> usize {
+    (magnitude as usize) >> 1
 }
 
 #[expect(
@@ -104,11 +109,10 @@ const fn index_of(digit: i8) -> usize {
     reason = "a width-Q_WIDTH digit indexes below Q_ENTRIES (`naf` bounds its magnitude)"
 )]
 fn add_q(acc: &Jacobian, table: &[Jacobian; Q_ENTRIES], digit: i8) -> Jacobian {
-    let entry = &table[index_of(digit)];
     if digit > 0 {
-        acc.add(entry)
+        acc.add(&table[index_of(digit)])
     } else {
-        acc.add(&entry.neg())
+        acc.add(&table[index_of(-digit)].neg())
     }
 }
 
@@ -117,11 +121,10 @@ fn add_q(acc: &Jacobian, table: &[Jacobian; Q_ENTRIES], digit: i8) -> Jacobian {
     reason = "a width-G_WIDTH digit indexes below TABLE_ENTRIES (`naf` bounds its magnitude)"
 )]
 fn add_g(acc: &Jacobian, digit: i8) -> Jacobian {
-    let entry = &G_ODD[index_of(digit)];
     if digit > 0 {
-        acc.add_affine(entry)
+        acc.add_affine(&G_ODD[index_of(digit)])
     } else {
-        acc.add_affine(&entry.neg())
+        acc.add_affine(&G_ODD[index_of(-digit)].neg())
     }
 }
 
