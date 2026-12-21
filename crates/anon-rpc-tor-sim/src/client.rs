@@ -74,6 +74,7 @@ pub enum Fault {
     TruncatingCache { relay: usize },
     ResetCache { relay: usize },
     SilentRelay { relay: usize },
+    SilentExit { relay: usize },
     MitmTls { relay: usize },
     BrokenTls { relay: usize },
     ClockSkew,
@@ -157,6 +158,7 @@ pub struct Observed {
     pub held_consensus_len: usize,
     pub held_microdesc_len: usize,
     pub idle_links: Option<usize>,
+    pub guard_link_open: Option<bool>,
 }
 
 pub struct Outcome {
@@ -251,6 +253,19 @@ pub fn guards_flap_plan(seed: u64) -> Plan {
         fault: Fault::GuardsFlap,
         warm: Warm::WithoutMicrodescs,
         opens: Vec::new(),
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+pub fn silent_exit_plan(seed: u64) -> Plan {
+    let mut rng = seeded(seed, b"client-silent-exit");
+    Plan {
+        fault: Fault::SilentExit {
+            relay: EXITS_FROM + pick(&mut rng, (RELAYS - EXITS_FROM) as u64),
+        },
+        warm: Warm::Cold,
+        refresh: false,
         onion: None,
         ..plan(seed)
     }
@@ -361,6 +376,7 @@ fn behavior(plan: &Plan, index: usize) -> Behavior {
         Fault::TruncatingCache { relay } if relay == index => Behavior::TruncatingCache,
         Fault::ResetCache { relay } if relay == index => Behavior::ResetCache,
         Fault::SilentRelay { relay } if relay == index => Behavior::Silent,
+        Fault::SilentExit { relay } if relay == index => Behavior::SilentExit,
         _ => Behavior::Honest,
     }
 }
@@ -711,6 +727,13 @@ impl Driver {
         self.client.handle(input);
         *self.observed.cpu_ns.entry(kind).or_default() += started.elapsed().as_nanos();
         self.drain();
+        if self.observed.guard_link_open.is_none() && self.client.has_open_guard_channel() {
+            let open = self
+                .links
+                .values()
+                .any(|link| link.open && link.relay < GUARDS);
+            self.observed.guard_link_open = Some(open);
+        }
     }
 
     fn drain(&mut self) {
@@ -935,7 +958,14 @@ impl Driver {
     }
 
     fn done(&self, opens: usize) -> bool {
+        let ended = self
+            .observed
+            .opened
+            .values()
+            .filter(|stream| matches!(self.observed.ended.get(&stream.0), Some(Some(_))))
+            .count();
         let resolved = self.observed.failed.len()
+            + ended
             + self
                 .observed
                 .sent

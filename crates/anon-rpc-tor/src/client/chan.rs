@@ -78,6 +78,13 @@ impl<S: Tls> Chans<S> {
             .collect()
     }
 
+    pub(crate) fn open_relays(&self) -> impl Iterator<Item = &RelayIds> {
+        self.map
+            .values()
+            .filter(|chan| chan.open)
+            .map(|chan| &chan.relay)
+    }
+
     pub(crate) fn is_open(&self, conn: ConnId) -> bool {
         self.map.get(&conn).is_some_and(|chan| chan.open)
     }

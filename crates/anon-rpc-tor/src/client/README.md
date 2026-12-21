@@ -106,7 +106,12 @@ while let Some(output) = client.poll_output() {
   paths by Arti's rule. That rule takes the weighted fraction of
   guards, middles and exits that have microdescriptors and multiplies
   them. The product must reach the consensus's
-  `min_paths_for_circs_pct`, 60 by default. The client fetches the
+  `min_paths_for_circs_pct`, 60 by default. The native driver's
+  `bootstrap()` resolves there, as Arti's `TorClient::bootstrap` does
+  at a usable directory. `Client::has_open_guard_channel` says whether
+  a channel to a guard in the sample has finished its handshake; the
+  browser worker waits for that too before it signals ready, as tor-js
+  waits for Arti's `ready_for_traffic`. The client fetches the
   rest in the background. A span named `microdescs-complete` marks the
   end, or `microdescs-deferred` when no cache answers for the
   remainder. An open that finds no path while microdescriptors are
@@ -148,6 +153,20 @@ while let Some(output) = client.poll_output() {
   trip for `CONNECTED`. A refusal or a lost circuit before `CONNECTED`
   ends the stream with `Output::Ended` and the failure's kind. Onion
   streams still wait for `CONNECTED`.
+- An exit gets 10 seconds to answer `BEGIN`, as in C tor. When it
+  doesn't, the client ends the stream there with reason `TIMEOUT` and
+  puts no new stream on that circuit. It begins the stream again on
+  another circuit, within the open's 60 seconds. The stream keeps its
+  `StreamId`. The bytes the driver wrote stay in its outbox until
+  `CONNECTED`, so they go out again behind the new `BEGIN`.
+- `STREAM_ATTEMPTS_MAX` bounds the circuits a stream tries. A stream
+  that reaches it ends with `RemoteNetworkTimeout`, the kind Arti gives
+  an exit that doesn't answer. A retried stream that fails later
+  reports that kind too.
+- An onion stream waits on its rendezvous circuit for the open's whole
+  time. C tor also waits on a joined rendezvous circuit until
+  `SocksTimeout`. The service answers alike on every rendezvous
+  circuit, and another circuit costs a new introduction.
 - `Client::outbox_room` says how many more bytes a stream's outbox
   accepts. A driver writes at most that much and waits for room,
   because a write past it ends the stream with `BadApiUsage`.
@@ -194,6 +213,9 @@ while let Some(output) = client.poll_output() {
 
 ## Where this client differs from Arti
 
+- Arti fails a stream whose exit doesn't answer `BEGIN` within its
+  10-second connect timeout. This client begins the stream again on
+  another circuit, as C tor does, until the open's 60 seconds run out.
 - Arti waits for `CONNECTED` before a stream carries data unless the
   caller asks for an optimistic stream. This client sends a stream's
   first bytes behind its `BEGIN`, so an exit refusal surfaces after

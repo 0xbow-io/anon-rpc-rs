@@ -98,6 +98,7 @@ pub(crate) struct Circ {
     pub(crate) streams: u32,
     pub(crate) joined: bool,
     pub(crate) onion: Option<[u8; 32]>,
+    pub(crate) exit_stalled: bool,
 }
 
 impl Circ {
@@ -150,6 +151,7 @@ impl Circ {
                 || sim_canary!("client-isolation-ignored"))
             && self.allows_port(port)
             && fresh
+            && !self.exit_stalled
             && self.streams < STREAMS_PER_CIRCUIT_MAX
     }
 }
@@ -287,6 +289,7 @@ impl<T: Transport> Client<T> {
             streams: 0,
             joined: false,
             onion: None,
+            exit_stalled: false,
         };
         let id = self.circs.insert(circ).ok_or(Kind::TransientFailure)?;
         self.span(Component::Circuit, "launch", "");

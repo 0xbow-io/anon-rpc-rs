@@ -1,5 +1,6 @@
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec::Vec;
+use core::num::NonZeroU32;
 
 use super::circ::{CircId, EMPTY_EXTENSIONS, Launch, Purpose, circuit_params, last_hop_message};
 use super::span::Component;
@@ -19,6 +20,8 @@ pub(crate) const STREAMS_MAX: usize = 1_024;
 pub(crate) const PENDING_MAX: usize = 256;
 pub(crate) const OPEN_ATTEMPTS_MAX: u8 = 4;
 pub(crate) const OPEN_TIMEOUT_MS: u64 = 60_000;
+pub(crate) const CONNECT_TIMEOUT_MS: u64 = 10_000;
+pub(crate) const STREAM_ATTEMPTS_MAX: u64 = OPEN_TIMEOUT_MS / CONNECT_TIMEOUT_MS;
 pub(crate) const GUARD_WAIT_MS: u64 = 1_000;
 pub(crate) const OUTBOX_LEN_MAX: usize = 1 << 20;
 pub(crate) const HOST_LEN_MAX: usize = 255;
@@ -35,11 +38,20 @@ pub(crate) struct PendingOpen {
     pub(crate) deadline_ms: Option<u64>,
     pub(crate) requested_ms: u64,
     wake_ms: Option<u64>,
+    begins: u8,
+    resume: Option<NonZeroU32>,
+}
+
+impl PendingOpen {
+    fn resumed(&self) -> Option<StreamId> {
+        self.resume.map(|id| StreamId(id.get()))
+    }
 }
 
 pub(crate) struct Connecting {
     pending: PendingOpen,
     early: Option<StreamFlow>,
+    sent: u32,
 }
 
 pub(crate) struct Open {
@@ -49,12 +61,13 @@ pub(crate) struct Open {
 
 pub(crate) enum StreamPhase {
     Connecting(Connecting),
+    Detached,
     Open(Open),
     Ended,
 }
 
 impl Connecting {
-    fn connected(self, flow: StreamFlow) -> (Open, Option<RequestId>) {
+    fn connected(self, flow: StreamFlow) -> (Open, Option<RequestId>, usize) {
         let announced = self.early.is_some();
         (
             Open {
@@ -62,6 +75,7 @@ impl Connecting {
                 retry_at_ms: None,
             },
             (!announced).then_some(self.pending.request),
+            usize::try_from(self.sent).unwrap_or(usize::MAX),
         )
     }
 }
@@ -69,7 +83,7 @@ impl Connecting {
 impl StreamPhase {
     fn writable(&self) -> bool {
         match self {
-            Self::Open(_) => true,
+            Self::Open(_) | Self::Detached => true,
             Self::Connecting(connecting) => connecting.early.is_some(),
             Self::Ended => false,
         }
@@ -83,7 +97,18 @@ impl StreamPhase {
         match self {
             Self::Open(open) => Some(&mut open.flow),
             Self::Connecting(connecting) => connecting.early.as_mut(),
-            Self::Ended => None,
+            Self::Detached | Self::Ended => None,
+        }
+    }
+
+    fn sending(&mut self) -> Option<(&mut StreamFlow, usize)> {
+        match self {
+            Self::Open(open) => Some((&mut open.flow, 0)),
+            Self::Connecting(connecting) => {
+                let sent = usize::try_from(connecting.sent).ok()?;
+                Some((connecting.early.as_mut()?, sent))
+            }
+            Self::Detached | Self::Ended => None,
         }
     }
 }
@@ -91,10 +116,16 @@ impl StreamPhase {
 pub(crate) struct AppStream {
     circ: CircId,
     stream_id: u16,
-    hop: usize,
+    hop: u8,
     phase: StreamPhase,
     outbox: VecDeque<u8>,
     shutdown: bool,
+}
+
+impl AppStream {
+    fn attached_to(&self, circ: CircId) -> bool {
+        self.circ == circ && !matches!(self.phase, StreamPhase::Detached)
+    }
 }
 
 pub(crate) struct Streams {
@@ -139,8 +170,8 @@ impl Streams {
             .flatten();
         let retries = self.map.values().filter_map(|stream| match &stream.phase {
             StreamPhase::Open(open) => open.retry_at_ms,
-            StreamPhase::Connecting(connecting) => connecting.pending.deadline_ms,
-            StreamPhase::Ended => None,
+            StreamPhase::Connecting(connecting) => connecting.pending.wake_ms,
+            StreamPhase::Detached | StreamPhase::Ended => None,
         });
         pending.chain(retries).min()
     }
@@ -148,17 +179,33 @@ impl Streams {
     fn find(&self, circ: CircId, stream_id: u16) -> Option<StreamId> {
         self.map
             .iter()
-            .find(|(_, stream)| stream.circ == circ && stream.stream_id == stream_id)
+            .find(|(_, stream)| stream.attached_to(circ) && stream.stream_id == stream_id)
             .map(|(id, _)| *id)
     }
 
     fn on_circuit(&self, circ: CircId) -> Vec<StreamId> {
         self.map
             .iter()
-            .filter(|(_, stream)| stream.circ == circ)
+            .filter(|(_, stream)| stream.attached_to(circ))
             .map(|(id, _)| *id)
             .collect()
     }
+
+    fn detached(&self, id: StreamId) -> bool {
+        self.map
+            .get(&id)
+            .is_some_and(|stream| matches!(stream.phase, StreamPhase::Detached))
+    }
+}
+
+fn answer_by_ms(pending: &PendingOpen, now_ms: u64) -> u64 {
+    let deadline_ms = pending
+        .deadline_ms
+        .unwrap_or(now_ms.saturating_add(OPEN_TIMEOUT_MS));
+    if is_onion(&pending.target.host) || sim_canary!("client-stream-waits-one-circuit") {
+        return deadline_ms;
+    }
+    deadline_ms.min(now_ms.saturating_add(CONNECT_TIMEOUT_MS))
 }
 
 pub(crate) fn guard_pick_kind(error: PickError) -> Kind {
@@ -179,6 +226,20 @@ pub(crate) fn path_kind(error: PathError) -> Kind {
 pub(crate) fn is_onion(host: &str) -> bool {
     host.rsplit_once('.')
         .is_some_and(|(_, tld)| tld.eq_ignore_ascii_case("onion"))
+}
+
+fn copy_out(outbox: &VecDeque<u8>, from: usize, out: &mut [u8]) -> Option<()> {
+    let (front, back) = outbox.as_slices();
+    let Some(rest) = front.get(from..) else {
+        let back = back.get(from - front.len()..)?;
+        out.copy_from_slice(back.get(..out.len())?);
+        return Some(());
+    };
+    let from_front = rest.len().min(out.len());
+    let (into_front, into_back) = out.split_at_mut(from_front);
+    into_front.copy_from_slice(rest.get(..from_front)?);
+    into_back.copy_from_slice(back.get(..into_back.len())?);
+    Some(())
 }
 
 fn worse(current: Option<Kind>, next: Kind) -> Kind {
@@ -216,6 +277,8 @@ impl<T: Transport> Client<T> {
             deadline_ms: None,
             requested_ms: self.now.mono_ms,
             wake_ms: None,
+            begins: 0,
+            resume: None,
         });
         assert!(self.streams.pending.len() <= PENDING_MAX);
         self.bootstrap();
@@ -241,7 +304,7 @@ impl<T: Transport> Client<T> {
             let Some(pending) = self.streams.pending.pop_front() else {
                 return;
             };
-            self.fail(Some(pending.request), kind, "Tor could not bootstrap");
+            self.give_up(&pending, kind, "Tor could not bootstrap");
         }
     }
 
@@ -265,7 +328,29 @@ impl<T: Transport> Client<T> {
         }
     }
 
+    fn give_up(&mut self, pending: &PendingOpen, kind: Kind, detail: &str) {
+        let Some(id) = pending.resumed() else {
+            return self.fail(Some(pending.request), kind, detail);
+        };
+        if self.streams.detached(id) {
+            self.span(Component::Stream, "failed", kind.name());
+            if let Some(stream) = self.streams.map.get_mut(&id) {
+                stream.phase = StreamPhase::Ended;
+            }
+            self.emit(Output::Ended {
+                stream: id,
+                kind: Some(kind),
+            });
+        }
+    }
+
     fn serve_one(&mut self, mut pending: PendingOpen) {
+        if pending
+            .resumed()
+            .is_some_and(|id| !self.streams.detached(id))
+        {
+            return;
+        }
         if is_onion(&pending.target.host) {
             return self.onion_serve(pending);
         }
@@ -275,7 +360,7 @@ impl<T: Transport> Client<T> {
             .get_or_insert(now_ms.saturating_add(OPEN_TIMEOUT_MS));
         if deadline_ms <= now_ms {
             let kind = pending.worst.unwrap_or(Kind::TorNetworkTimeout);
-            return self.fail(Some(pending.request), kind, "open timed out");
+            return self.give_up(&pending, kind, "open timed out");
         }
         pending.wake_ms = None;
         let ready = self.circs.iter().find(|(_, circ)| {
@@ -290,7 +375,7 @@ impl<T: Transport> Client<T> {
         if !building {
             if pending.attempts >= OPEN_ATTEMPTS_MAX {
                 let kind = pending.worst.unwrap_or(Kind::TransientFailure);
-                return self.fail(Some(pending.request), kind, "no circuit");
+                return self.give_up(&pending, kind, "no circuit");
             }
             match self.launch_exit(Some(pending.isolation), pending.target.port) {
                 Ok(circ) => {
@@ -305,7 +390,7 @@ impl<T: Transport> Client<T> {
                     pending.wake_ms = Some(now_ms.saturating_add(GUARD_WAIT_MS));
                 }
                 Err(kind) => {
-                    return self.fail(Some(pending.request), kind, "cannot build a circuit");
+                    return self.give_up(&pending, kind, "cannot build a circuit");
                 }
             }
         }
@@ -368,23 +453,18 @@ impl<T: Transport> Client<T> {
         })
     }
 
-    pub(crate) fn begin(&mut self, pending: PendingOpen, circ: CircId) {
+    pub(crate) fn begin(&mut self, mut pending: PendingOpen, circ: CircId) {
         let Some(hop) = self.circs.get(circ).map(super::circ::Circ::last_hop) else {
             return self.streams.pending.push_back(pending);
         };
-        if self.streams.map.len() >= STREAMS_MAX {
-            return self.fail(
-                Some(pending.request),
-                Kind::TransientFailure,
-                "too many streams",
-            );
+        if pending.resume.is_none() && self.streams.map.len() >= STREAMS_MAX {
+            return self.give_up(&pending, Kind::TransientFailure, "too many streams");
         }
+        let Ok(hop_index) = u8::try_from(hop) else {
+            return self.give_up(&pending, Kind::Internal, "no such hop");
+        };
         let Some(stream_id) = self.open_stream_id(circ, StreamKind::Data, hop) else {
-            return self.fail(
-                Some(pending.request),
-                Kind::TransientFailure,
-                "no stream id",
-            );
+            return self.give_up(&pending, Kind::TransientFailure, "no stream id");
         };
         let host = if is_onion(&pending.target.host) {
             &[][..]
@@ -401,22 +481,42 @@ impl<T: Transport> Client<T> {
             circ.streams += 1;
             circ.dirty_since_ms.get_or_insert(now_ms);
         }
-        let id = StreamId(self.streams.next_id);
-        self.streams.next_id = self.streams.next_id.wrapping_add(1).max(1);
         self.span(Component::Stream, "begin", "");
         let early = self.early_flow(circ, &pending);
-        let request = early.is_some().then_some(pending.request);
-        self.streams.map.insert(
-            id,
-            AppStream {
-                circ,
-                stream_id,
-                hop,
-                phase: StreamPhase::Connecting(Connecting { pending, early }),
-                outbox: VecDeque::new(),
-                shutdown: false,
-            },
-        );
+        pending.wake_ms = Some(answer_by_ms(&pending, now_ms));
+        pending.begins = pending.begins.saturating_add(1);
+        let resume = pending.resumed();
+        let connecting = Connecting {
+            pending,
+            early,
+            sent: 0,
+        };
+        let attached = AppStream {
+            circ,
+            stream_id,
+            hop: hop_index,
+            phase: StreamPhase::Connecting(connecting),
+            outbox: VecDeque::new(),
+            shutdown: false,
+        };
+        match resume {
+            Some(id) => self.reattach(id, attached),
+            None => self.attach(attached),
+        }
+    }
+
+    fn attach(&mut self, stream: AppStream) {
+        let request = match &stream.phase {
+            StreamPhase::Connecting(Connecting {
+                pending,
+                early: Some(_),
+                ..
+            }) => Some(pending.request),
+            _ => None,
+        };
+        let id = StreamId(self.streams.next_id);
+        self.streams.next_id = self.streams.next_id.wrapping_add(1).max(1);
+        self.streams.map.insert(id, stream);
         assert!(self.streams.map.len() <= STREAMS_MAX);
         if let Some(request) = request {
             self.emit(Output::Opened {
@@ -424,6 +524,26 @@ impl<T: Transport> Client<T> {
                 stream: id,
             });
         }
+    }
+
+    fn reattach(&mut self, id: StreamId, attached: AppStream) {
+        let (circ, hop, stream_id) = (attached.circ, attached.hop, attached.stream_id);
+        let announced = attached.phase.announced();
+        let Some(stream) = self
+            .streams
+            .map
+            .get_mut(&id)
+            .filter(|stream| matches!(stream.phase, StreamPhase::Detached) && announced)
+        else {
+            self.send_end(circ, usize::from(hop), stream_id, relay::END_REASON_DONE);
+            return self.end_stream(id, Some(Kind::Internal));
+        };
+        assert!(stream.outbox.len() <= self.streams.outbox_len_max);
+        stream.circ = circ;
+        stream.hop = hop;
+        stream.stream_id = stream_id;
+        stream.phase = attached.phase;
+        self.pump_stream(id);
     }
 
     fn early_flow(&self, circ: CircId, pending: &PendingOpen) -> Option<StreamFlow> {
@@ -497,8 +617,11 @@ impl<T: Transport> Client<T> {
             return self.end_stream(id, Some(Kind::TorProtocolViolation));
         };
         let requested_ms = connecting.pending.requested_ms;
-        let (open, request) = connecting.connected(flow);
+        let (open, request, sent) = connecting.connected(flow);
         stream.phase = StreamPhase::Open(open);
+        assert!(sent <= stream.outbox.len());
+        stream.outbox.drain(..sent);
+        crate::wire::release_deque(&mut stream.outbox);
         let open_ms = self.now.mono_ms.saturating_sub(requested_ms);
         self.span_elapsed(Component::Stream, "open", open_ms, "");
         if let Some(request) = request {
@@ -612,7 +735,7 @@ impl<T: Transport> Client<T> {
                 let kind = (reason != relay::END_REASON_DONE).then_some(kind);
                 self.emit(Output::Ended { stream: id, kind });
             }
-            Some(StreamPhase::Ended) | None => {}
+            Some(StreamPhase::Detached | StreamPhase::Ended) | None => {}
         }
     }
 
@@ -659,10 +782,12 @@ impl<T: Transport> Client<T> {
                 StreamPhase::Connecting(Connecting {
                     early: None,
                     pending,
+                    ..
                 }) => {
                     let mut pending = pending;
                     pending.worst = Some(worse(pending.worst, kind));
                     pending.circ = None;
+                    pending.wake_ms = None;
                     self.streams.pending.push_back(pending);
                 }
                 StreamPhase::Open(_) | StreamPhase::Connecting(_) => {
@@ -678,7 +803,7 @@ impl<T: Transport> Client<T> {
                         },
                     );
                 }
-                StreamPhase::Ended => {
+                StreamPhase::Detached | StreamPhase::Ended => {
                     self.streams.map.insert(id, stream);
                 }
             }
@@ -693,17 +818,14 @@ impl<T: Transport> Client<T> {
 
     pub(crate) fn expire_streams(&mut self) {
         let now_ms = self.now.mono_ms;
-        let mut expired = Vec::new();
+        let mut late = Vec::new();
         let mut due = Vec::new();
         for (id, stream) in &self.streams.map {
             match &stream.phase {
                 StreamPhase::Connecting(connecting)
-                    if connecting
-                        .pending
-                        .deadline_ms
-                        .is_some_and(|at| at <= now_ms) =>
+                    if connecting.pending.wake_ms.is_some_and(|at| at <= now_ms) =>
                 {
-                    expired.push(*id);
+                    late.push(*id);
                 }
                 StreamPhase::Open(open) if open.retry_at_ms.is_some_and(|at| at <= now_ms) => {
                     due.push(*id);
@@ -711,37 +833,73 @@ impl<T: Transport> Client<T> {
                 _ => {}
             }
         }
-        for id in expired {
-            let Some(stream) = self.streams.map.remove(&id) else {
-                continue;
-            };
-            self.send_end(stream.circ, stream.hop, stream.stream_id);
-            if let StreamPhase::Connecting(connecting) = stream.phase {
-                let kind = connecting.pending.worst.unwrap_or(Kind::TorNetworkTimeout);
-                if connecting.early.is_some() {
-                    self.emit(Output::Ended {
-                        stream: id,
-                        kind: Some(kind),
-                    });
-                    self.streams.map.insert(
-                        id,
-                        AppStream {
-                            phase: StreamPhase::Ended,
-                            ..stream
-                        },
-                    );
-                    continue;
-                }
-                self.fail(
-                    Some(connecting.pending.request),
-                    kind,
-                    "the exit did not answer",
-                );
-            }
+        for id in late {
+            self.stream_late(id);
         }
         for id in due {
             self.pump_stream(id);
         }
+    }
+
+    fn stream_late(&mut self, id: StreamId) {
+        let now_ms = self.now.mono_ms;
+        let Some(mut stream) = self.streams.map.remove(&id) else {
+            return;
+        };
+        let phase = core::mem::replace(&mut stream.phase, StreamPhase::Ended);
+        let StreamPhase::Connecting(connecting) = phase else {
+            stream.phase = phase;
+            self.streams.map.insert(id, stream);
+            return;
+        };
+        self.send_end(
+            stream.circ,
+            usize::from(stream.hop),
+            stream.stream_id,
+            relay::END_REASON_TIMEOUT,
+        );
+        let pending = &connecting.pending;
+        let expired = pending.deadline_ms.is_none_or(|at| at <= now_ms);
+        let exhausted = u64::from(pending.begins) >= STREAM_ATTEMPTS_MAX;
+        let full = self.streams.pending.len() >= PENDING_MAX;
+        let (kind, detail) = match (expired, exhausted, full) {
+            (true, _, _) => (
+                pending.worst.unwrap_or(Kind::TorNetworkTimeout),
+                "the exit did not answer",
+            ),
+            (false, true, _) => (Kind::RemoteNetworkTimeout, "no exit answered"),
+            (false, false, true) => (Kind::TransientFailure, "too many pending"),
+            (false, false, false) => return self.retry_stream(id, stream, connecting),
+        };
+        let announced = connecting.early.is_some();
+        if !announced {
+            return self.fail(Some(connecting.pending.request), kind, detail);
+        }
+        self.emit(Output::Ended {
+            stream: id,
+            kind: Some(kind),
+        });
+        self.streams.map.insert(id, stream);
+    }
+
+    fn retry_stream(&mut self, id: StreamId, mut stream: AppStream, connecting: Connecting) {
+        if let Some(circ) = self.circs.get_mut(stream.circ) {
+            circ.exit_stalled = true;
+        }
+        self.span(Component::Stream, "exit-timeout", "");
+        let Connecting {
+            mut pending, early, ..
+        } = connecting;
+        pending.worst = Some(worse(pending.worst, Kind::RemoteNetworkTimeout));
+        pending.circ = None;
+        pending.wake_ms = None;
+        if early.is_some() {
+            pending.resume = NonZeroU32::new(id.0);
+            stream.phase = StreamPhase::Detached;
+            self.streams.map.insert(id, stream);
+        }
+        assert!(self.streams.pending.len() < PENDING_MAX);
+        self.streams.pending.push_back(pending);
     }
 
     pub(crate) fn write(&mut self, id: StreamId, bytes: &[u8]) {
@@ -773,19 +931,18 @@ impl<T: Transport> Client<T> {
             return;
         };
         if matches!(stream.phase, StreamPhase::Open(_)) || stream.phase.announced() {
-            self.send_end(stream.circ, stream.hop, stream.stream_id);
+            self.send_end(
+                stream.circ,
+                usize::from(stream.hop),
+                stream.stream_id,
+                relay::END_REASON_DONE,
+            );
         }
     }
 
-    fn send_end(&mut self, circ: CircId, hop: usize, stream_id: u16) {
+    fn send_end(&mut self, circ: CircId, hop: usize, stream_id: u16, reason: u8) {
         if self.forget_stream(circ, stream_id)
-            && let Err(kind) = self.send_relay(
-                circ,
-                hop,
-                RelayCommand::End,
-                stream_id,
-                &[relay::END_REASON_DONE],
-            )
+            && let Err(kind) = self.send_relay(circ, hop, RelayCommand::End, stream_id, &[reason])
         {
             self.close_circuit(circ, kind);
         }
@@ -797,9 +954,9 @@ impl<T: Transport> Client<T> {
         };
         let was_open = matches!(stream.phase, StreamPhase::Open(_)) || stream.phase.announced();
         stream.phase = StreamPhase::Ended;
-        let (circ, hop, stream_id) = (stream.circ, stream.hop, stream.stream_id);
+        let (circ, hop, stream_id) = (stream.circ, usize::from(stream.hop), stream.stream_id);
         if was_open {
-            self.send_end(circ, hop, stream_id);
+            self.send_end(circ, hop, stream_id, relay::END_REASON_DONE);
         }
         self.emit(Output::Ended { stream: id, kind });
     }
@@ -835,10 +992,11 @@ impl<T: Transport> Client<T> {
             return Ok(false);
         };
         let phase = &mut stream.phase;
-        let Some(flow) = phase.flow_mut() else {
+        let Some((flow, sent)) = phase.sending() else {
             return Ok(false);
         };
-        if stream.outbox.is_empty() || !flow.can_send_data() {
+        let unsent = stream.outbox.len().saturating_sub(sent);
+        if unsent == 0 || !flow.can_send_data() {
             return Ok(false);
         }
         let circ_ok = self
@@ -849,7 +1007,7 @@ impl<T: Transport> Client<T> {
         if !circ_ok {
             return Ok(false);
         }
-        let wanted = u64::try_from(stream.outbox.len().min(RELAY_DATA_MAX)).unwrap_or(0);
+        let wanted = u64::try_from(unsent.min(RELAY_DATA_MAX)).unwrap_or(0);
         let granted = match flow.admit(now_us, wanted) {
             Admission::Bytes(bytes) => bytes,
             Admission::RetryAtUs(at_us) => {
@@ -866,28 +1024,31 @@ impl<T: Transport> Client<T> {
         let take = usize::try_from(granted)
             .unwrap_or(0)
             .min(RELAY_DATA_MAX)
-            .min(stream.outbox.len());
+            .min(unsent);
         if take == 0 {
             return Ok(false);
         }
         let mut cell = [0u8; RELAY_DATA_MAX];
         let chunk = cell.get_mut(..take).ok_or(Kind::Internal)?;
-        let (front, back) = stream.outbox.as_slices();
-        let from_front = front.len().min(take);
-        let (into_front, into_back) = chunk.split_at_mut(from_front);
-        into_front.copy_from_slice(front.get(..from_front).ok_or(Kind::Internal)?);
-        into_back.copy_from_slice(back.get(..take - from_front).ok_or(Kind::Internal)?);
-        stream.outbox.drain(..take);
-        crate::wire::release_deque(&mut stream.outbox);
+        copy_out(&stream.outbox, sent, chunk).ok_or(Kind::Internal)?;
+        let flow = match &mut stream.phase {
+            StreamPhase::Connecting(connecting) => {
+                connecting.sent += u32::try_from(take).map_err(|_| Kind::Internal)?;
+                connecting.early.as_mut()
+            }
+            StreamPhase::Open(open) => {
+                stream.outbox.drain(..take);
+                crate::wire::release_deque(&mut stream.outbox);
+                Some(&mut open.flow)
+            }
+            StreamPhase::Detached | StreamPhase::Ended => None,
+        };
         let chunk = &*chunk;
         let len = u16::try_from(take).unwrap_or(0);
-        stream
-            .phase
-            .flow_mut()
-            .ok_or(Kind::Internal)?
+        flow.ok_or(Kind::Internal)?
             .data_sent(len)
             .map_err(|_| Kind::Internal)?;
-        let (circ, hop, stream_id) = (stream.circ, stream.hop, stream.stream_id);
+        let (circ, hop, stream_id) = (stream.circ, usize::from(stream.hop), stream.stream_id);
         let tag = self.send_relay(circ, hop, RelayCommand::Data, stream_id, chunk)?;
         if let Some(cc) = self.circs.get_mut(circ).and_then(|circ| circ.cc.as_mut()) {
             cc.data_sent(&tag, now_us).map_err(|_| Kind::Internal)?;

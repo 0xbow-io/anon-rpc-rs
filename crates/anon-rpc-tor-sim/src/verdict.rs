@@ -54,6 +54,10 @@ fn exercised(outcome: &Outcome) -> bool {
             .iter()
             .any(|relay| (FALLBACKS_FROM + 2..FALLBACKS_FROM + FALLBACKS).contains(relay)),
         Fault::SilentRelay { .. } => observed.stalled > 0,
+        Fault::SilentExit { relay } => observed
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::Begin { exit, .. } if *exit == relay)),
         Fault::LyingMicrodescs { .. } => observed.events.iter().any(
             |event| matches!(event, Event::DirRequest { path, .. } if path.starts_with("/tor/micro/")),
         ),
@@ -107,6 +111,10 @@ fn check_opens(outcome: &Outcome, timeouts_allowed: bool) -> Result<(), String> 
             Some(Kind::TorNetworkTimeout) if timeouts_allowed => continue,
             Some(kind) => return Err(format!("request {request} failed {kind:?}")),
             None => {}
+        }
+        let stream = observed.opened.get(request);
+        if let Some(Some(kind)) = stream.and_then(|stream| observed.ended.get(&stream.0)) {
+            return Err(format!("request {request} ended {kind:?}"));
         }
         if observed.echoed.get(request) != Some(sent) {
             return Err(format!("request {request} echoed other bytes than it sent"));
@@ -430,6 +438,19 @@ fn check_early_data(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+fn check_guard_channel(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    match observed.guard_link_open {
+        Some(false) => Err(String::from(
+            "the client reported a guard channel while no guard link was open",
+        )),
+        None if outcome.plan.fault == Fault::None && observed.bootstrapped == 1 => Err(
+            String::from("the client never reported a guard channel after bootstrap"),
+        ),
+        _ => Ok(()),
+    }
+}
+
 fn check_idle_links(outcome: &Outcome) -> Result<(), String> {
     match outcome.observed.idle_links {
         Some(idle) if idle > 0 => Err(format!(
@@ -632,6 +653,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_stores(outcome))
     .and_then(|()| check_held_text(outcome))
     .and_then(|()| check_idle_links(outcome))
+    .and_then(|()| check_guard_channel(outcome))
     .and_then(|()| check_certs(outcome))
     .and_then(|()| check_early_data(outcome));
     match checked {

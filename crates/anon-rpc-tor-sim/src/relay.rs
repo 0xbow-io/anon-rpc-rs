@@ -22,6 +22,7 @@ pub enum Behavior {
     StrayStream,
     BadExtensions,
     Silent,
+    SilentExit,
     SlowCache,
     LyingCache,
     TruncatingCache,
@@ -475,9 +476,12 @@ impl Network {
             }
             Some(RelayCommand::Begin) => {
                 self.log_begin(link, at, &data);
+                let relay = self.hop(at).relay;
+                if self.relays[relay].behavior == Behavior::SilentExit {
+                    return;
+                }
                 self.hop(at).streams.push(stream_id);
                 self.begun_now.insert((at, stream_id));
-                let relay = self.hop(at).relay;
                 if self.relays[relay].behavior == Behavior::DataBeforeConnected {
                     self.send_back(link, at, RelayCommand::Data, stream_id, b"early");
                 }

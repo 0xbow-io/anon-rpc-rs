@@ -48,14 +48,22 @@ simulator replaces the browser with no change to the driver.
    Unpack it and hand it to the Tor client.
 5. The client loads the consensus, the certificates and the
    microdescriptors as its cached directory, checks the signatures and
-   digests, and becomes ready when the directory has enough usable paths.
-   A microdescriptor whose digest doesn't match is dropped and fetched
+   digests, and reports `Bootstrapped` when the directory has enough
+   usable paths. The driver then calls the directory usable. A
+   microdescriptor whose digest doesn't match is dropped and fetched
    again over Tor. The driver stores an archive it fetched only when the
-   client is ready and kept every microdescriptor in it.
+   directory is usable and the client kept every microdescriptor in it.
+6. The driver signals ready after the directory is usable and
+   `Client::has_open_guard_channel` says a channel to a guard in the
+   client's sample is open. tor-js signals ready at Arti's
+   `ready_for_traffic`, which also waits for a channel, so the two
+   workers' ready means the same thing: a call can go out at once. The
+   client starts its spare circuits when the directory is usable, so
+   the guard channel is the first hop of one of them.
 
 A gateway that refuses, resets, times out or serves anything that fails a
 check is dropped, and the driver tries the next one. When the client
-refuses a directory before it is ready, the driver sets that client aside.
+refuses a directory before it is usable, the driver sets that client aside.
 A refused stored directory leads to a fresh fetch, and a refused fetched
 one to the next gateway. Each step logs a span with its elapsed time, so the
 worker log splits a boot by component.

@@ -9,7 +9,9 @@ The worker takes one setting, `config.gateways`: a list of KPS addresses of
 gateways that speak tor-js-gateway's `PROTOCOL.md`. It bootstraps from the
 directory a gateway serves, has the Tor client check it, and stores it in
 worker storage for the next start. The Tor client then builds circuits
-through `CONNECT` tunnels on the same gateway.
+through `CONNECT` tunnels on the same gateway. The worker signals ready,
+and takes calls, after a channel to one of its guards opens, as tor-js
+does.
 
 Each `fetch` call runs as HTTP/1.1 on a Tor stream, over TLS for `https`.
 The response body streams. The worker follows no redirects. Calls under
@@ -47,7 +49,8 @@ npm run test:live:remote
 `test:browser` boots the bundle in headless Chromium through the browser
 harness against a fake gateway on a real KPS peer. The gateway serves the
 directory in `crates/anon-rpc-tor/fixtures` and refuses every tunnel, so
-a call fails with `network-error` and a `torKind`. Set `CHROMIUM_PATH` to
+the client bootstraps but no guard channel opens, and the worker stays
+not ready. Set `CHROMIUM_PATH` to
 use a Chromium other than the one Playwright installs. `measure` times the
 client's directory load in Node. `test:live` boots against the
 demonstration gateway in `adopters.json5`, or the one `GATEWAY` names, and
@@ -74,7 +77,7 @@ the tor-js anon-rpc worker bundle, a `/bootstrap.zip.zst` saved from a
 gateway, and the run count, which defaults to 7. With the archive
 argument empty or left out, it uses the fixture archive.
 
-Ours is `tor_directory_load` up to a ready client. tor-js runs under a
+Ours is `tor_directory_load` up to a usable directory. tor-js runs under a
 stub `anonRpcWorker` whose gateway never connects, timed from taking the
 archive until its directory manager reports the directory complete. Both
 read a clock pinned ten minutes after the consensus's valid-after, so an
