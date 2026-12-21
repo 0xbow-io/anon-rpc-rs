@@ -21,6 +21,12 @@ keep their own changelogs, and specification changes are in the
   the state; others read it. The client doesn't read Arti's state files,
   so the first start after the upgrade chooses new guards and downloads the
   directory again. Arti's files stay on disk.
+- **Changed: a Tor stream whose exit stays silent moves to another
+  circuit.** An exit gets 10 seconds to answer a stream's `BEGIN`. The
+  client then ends the stream there and begins it again on another
+  circuit, as C tor does, within the request's 60 seconds. Before, a
+  silent exit held the request for the whole 60 seconds. A request
+  that no exit answers fails with `torKind` `RemoteNetworkTimeout`.
 - **Removed: the native worker-bundle host.** `AnonRpcWorker::new`,
   `AnonRpcWorker::from_bundle`, the QuickJS sandbox, KPS over QUIC and the
   SQLite storage are gone. The browser lanes still run bundles by address.

@@ -54,6 +54,10 @@ fn exercised(outcome: &Outcome) -> bool {
             .iter()
             .any(|relay| (FALLBACKS_FROM + 2..FALLBACKS_FROM + FALLBACKS).contains(relay)),
         Fault::SilentRelay { .. } => observed.stalled > 0,
+        Fault::SilentExit { relay } => observed
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::Begin { exit, .. } if *exit == relay)),
         Fault::LyingMicrodescs { .. } => observed.events.iter().any(
             |event| matches!(event, Event::DirRequest { path, .. } if path.starts_with("/tor/micro/")),
         ),
@@ -107,6 +111,10 @@ fn check_opens(outcome: &Outcome, timeouts_allowed: bool) -> Result<(), String> 
             Some(Kind::TorNetworkTimeout) if timeouts_allowed => continue,
             Some(kind) => return Err(format!("request {request} failed {kind:?}")),
             None => {}
+        }
+        let stream = observed.opened.get(request);
+        if let Some(Some(kind)) = stream.and_then(|stream| observed.ended.get(&stream.0)) {
+            return Err(format!("request {request} ended {kind:?}"));
         }
         if observed.echoed.get(request) != Some(sent) {
             return Err(format!("request {request} echoed other bytes than it sent"));

@@ -184,6 +184,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client holds a stream's first bytes until the exit answers BEGIN with CONNECTED.",
     },
     Canary {
+        name: "client-stream-waits-one-circuit",
+        sentence: "A stream waits on one exit for CONNECTED until its open runs out of time.",
+    },
+    Canary {
         name: "client-certs-after-consensus",
         sentence: "The client asks for authority certificates only after the consensus arrives.",
     },

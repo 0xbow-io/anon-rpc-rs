@@ -74,6 +74,7 @@ pub enum Fault {
     TruncatingCache { relay: usize },
     ResetCache { relay: usize },
     SilentRelay { relay: usize },
+    SilentExit { relay: usize },
     MitmTls { relay: usize },
     BrokenTls { relay: usize },
     ClockSkew,
@@ -256,6 +257,19 @@ pub fn guards_flap_plan(seed: u64) -> Plan {
     }
 }
 
+pub fn silent_exit_plan(seed: u64) -> Plan {
+    let mut rng = seeded(seed, b"client-silent-exit");
+    Plan {
+        fault: Fault::SilentExit {
+            relay: EXITS_FROM + pick(&mut rng, (RELAYS - EXITS_FROM) as u64),
+        },
+        warm: Warm::Cold,
+        refresh: false,
+        onion: None,
+        ..plan(seed)
+    }
+}
+
 pub fn dead_fallbacks_plan(seed: u64) -> Plan {
     Plan {
         fault: Fault::SilentFallbacks,
@@ -361,6 +375,7 @@ fn behavior(plan: &Plan, index: usize) -> Behavior {
         Fault::TruncatingCache { relay } if relay == index => Behavior::TruncatingCache,
         Fault::ResetCache { relay } if relay == index => Behavior::ResetCache,
         Fault::SilentRelay { relay } if relay == index => Behavior::Silent,
+        Fault::SilentExit { relay } if relay == index => Behavior::SilentExit,
         _ => Behavior::Honest,
     }
 }
@@ -935,7 +950,14 @@ impl Driver {
     }
 
     fn done(&self, opens: usize) -> bool {
+        let ended = self
+            .observed
+            .opened
+            .values()
+            .filter(|stream| matches!(self.observed.ended.get(&stream.0), Some(Some(_))))
+            .count();
         let resolved = self.observed.failed.len()
+            + ended
             + self
                 .observed
                 .sent

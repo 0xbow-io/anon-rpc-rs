@@ -9,7 +9,7 @@ use anon_rpc_tor_sim::verdict::{Expect, expect, verdict};
 
 const SEEDS: &[u64] = &[
     0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 13, 17, 18, 19, 26, 29, 31, 37, 39, 42, 58, 68, 78, 95, 98,
-    201, 374, 727, 1769, 2023, 100, 192, 216, 342, 2825,
+    201, 374, 727, 1769, 2023, 100, 192, 216, 342, 2825, 597,
 ];
 
 const LARGE_SEEDS: &[u64] = &[0, 1];
@@ -17,6 +17,8 @@ const LARGE_SEEDS: &[u64] = &[0, 1];
 const DEAD_FALLBACK_SEEDS: &[u64] = &[0, 4];
 
 const GUARDS_FLAP_SEEDS: &[u64] = &[0, 2, 6];
+
+const SILENT_EXIT_SEEDS: &[u64] = &[2, 19, 27];
 
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
@@ -48,6 +50,11 @@ fn guards_flap_fails(seed: u64) -> bool {
     matches!(verdict(&outcome), Verdict::Fail(_))
 }
 
+fn silent_exit_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::silent_exit_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
 fn worlds_catch() -> bool {
     LARGE_SEEDS.iter().any(|&seed| large_fails(seed))
         || DEAD_FALLBACK_SEEDS
@@ -56,6 +63,9 @@ fn worlds_catch() -> bool {
         || GUARDS_FLAP_SEEDS
             .iter()
             .any(|&seed| guards_flap_fails(seed))
+        || SILENT_EXIT_SEEDS
+            .iter()
+            .any(|&seed| silent_exit_fails(seed))
 }
 
 fn accepts_mutated(outcome: &Outcome, change: &dyn Fn(&mut Outcome)) -> bool {
@@ -191,6 +201,12 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             panic!("guards flap seed {seed}: {:?}", verdict(&outcome));
         };
     }
+    for &seed in SILENT_EXIT_SEEDS {
+        let outcome = client::run_plan(seed, client::silent_exit_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("silent exit seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
     let mut uncaught = Vec::new();
     for name in client_canaries() {
         arm(Some(name));
@@ -207,6 +223,11 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                 GUARDS_FLAP_SEEDS
                     .iter()
                     .find(|&&seed| guards_flap_fails(seed))
+            })
+            .or_else(|| {
+                SILENT_EXIT_SEEDS
+                    .iter()
+                    .find(|&&seed| silent_exit_fails(seed))
             });
         arm(None);
         match caught {
@@ -363,6 +384,19 @@ fn find_client_seeds() {
         "const SEEDS: &[u64] = &{:?};",
         seeds.into_iter().collect::<Vec<_>>()
     );
+}
+
+#[test]
+#[ignore = "lists the silent-exit verdicts of the first SIM_COUNT seeds"]
+fn silent_exit_verdicts() {
+    for seed in 0..env("SIM_COUNT", 16) {
+        let outcome = client::run_plan(seed, client::silent_exit_plan(seed));
+        println!(
+            "seed {seed} {:?}: {:?}",
+            outcome.plan.fault,
+            verdict(&outcome)
+        );
+    }
 }
 
 #[test]
