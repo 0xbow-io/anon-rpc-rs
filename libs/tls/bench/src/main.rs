@@ -17,7 +17,7 @@ use tls_testkit::{Chain, KeyKind, NOW, SERVER_NAME};
 use x509_verify::cert::Certificate;
 use x509_verify::path::TrustAnchor;
 
-const USAGE: &str = "usage: ops <ours|floor|rustls> <handshake-<group>|send-<suite>|recv-<suite>> <iterations>\n       ops <ours|floor> <schedule-<sha256|sha384>|seal-<suite>|open-<suite>|codec-hello|codec-flight> <iterations>\n  group: secp384r1mlkem1024 x25519mlkem768 secp384r1 secp256r1 x25519\n  suite: aes128gcm chacha20poly1305";
+const USAGE: &str = "usage: ops <ours|floor|rustls> <handshake-<group>|send-<suite>|recv-<suite>> <iterations>\n       ops <ours|floor> <schedule-<sha256|sha384>|seal-<suite>|open-<suite>|codec-hello|codec-flight> <iterations>\n  group: secp384r1mlkem1024 x25519mlkem768 secp384r1 secp256r1 x25519 rsa2048 (x25519 with an RSA chain)\n  suite: aes128gcm chacha20poly1305";
 const RECORD: usize = 16_384;
 const MAX_PASSES: usize = 64;
 
@@ -48,8 +48,8 @@ struct Setup {
 }
 
 impl Setup {
-    fn new(group: NamedGroup, suite: CipherSuite) -> Self {
-        let chain = Chain::generate(KeyKind::EcdsaP256, KeyKind::EcdsaP256, SERVER_NAME);
+    fn new(group: NamedGroup, suite: CipherSuite, key: KeyKind) -> Self {
+        let chain = Chain::generate(key, key, SERVER_NAME);
         let server = tls_testkit::server_config(&chain, &NamedGroup::ALL, &CipherSuite::ALL, &[]);
         Self {
             chain,
@@ -238,11 +238,22 @@ fn main() -> std::process::ExitCode {
         return code;
     }
     let parsed = op.split_once('-').and_then(|(kind, arg)| match kind {
-        "handshake" => Some((kind, group(arg)?, CipherSuite::Aes128GcmSha256)),
-        "send" | "recv" => Some((kind, NamedGroup::X25519, suite(arg)?)),
+        "handshake" if arg == "rsa2048" => Some((
+            kind,
+            NamedGroup::X25519,
+            CipherSuite::Aes128GcmSha256,
+            KeyKind::Rsa2048,
+        )),
+        "handshake" => Some((
+            kind,
+            group(arg)?,
+            CipherSuite::Aes128GcmSha256,
+            KeyKind::EcdsaP256,
+        )),
+        "send" | "recv" => Some((kind, NamedGroup::X25519, suite(arg)?, KeyKind::EcdsaP256)),
         _ => None,
     });
-    let (Ok(iterations), Some((kind, g, s)), true) = (
+    let (Ok(iterations), Some((kind, g, s, key)), true) = (
         iterations.parse::<u64>(),
         parsed,
         matches!(imp.as_str(), "ours" | "floor" | "rustls"),
@@ -250,7 +261,7 @@ fn main() -> std::process::ExitCode {
         eprintln!("{USAGE}");
         return std::process::ExitCode::FAILURE;
     };
-    let setup = Setup::new(g, s);
+    let setup = Setup::new(g, s, key);
     #[expect(clippy::disallowed_methods, reason = "the bench times the operation")]
     let start = Instant::now();
     let ((), allocations, bytes) = counting::count(|| match imp.as_str() {

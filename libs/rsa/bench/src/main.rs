@@ -3,6 +3,7 @@ mod vectors;
 use std::hint::black_box;
 use std::time::Instant;
 
+#[cfg(not(target_arch = "wasm32"))]
 use aws_lc_rs::signature::{self, RsaPublicKeyComponents};
 use ecc_field::Modulus;
 use rsa::{BoxedUint, Pkcs1v15Sign, Pss};
@@ -14,7 +15,7 @@ use rsa_verify::asn1::{
 use rsa_verify::{PublicKey, tls, x509};
 use sha2::Digest as _;
 
-const USAGE: &str = "usage: ops <ours|aws-lc|rustcrypto> <pss|pkcs1>-<bits> <iterations>
+const USAGE: &str = "usage: ops <ours|aws-lc|ring|rustcrypto> <pss|pkcs1>-<bits> <iterations>
        ops <ours|rustcrypto> unprefixed-<1024|2048> <iterations>
        ops ours <key|modulus|power>-<bits> <iterations>
        ops ours identifiers <iterations>
@@ -38,6 +39,7 @@ fn verify(imp: &str, pss: bool, n: &[u8], message: &[u8], signature: &[u8]) -> O
             }
             .is_ok()
         }
+        #[cfg(not(target_arch = "wasm32"))]
         "aws-lc" => {
             let params = if pss {
                 &signature::RSA_PSS_2048_8192_SHA256
@@ -45,6 +47,17 @@ fn verify(imp: &str, pss: bool, n: &[u8], message: &[u8], signature: &[u8]) -> O
                 &signature::RSA_PKCS1_2048_8192_SHA256
             };
             RsaPublicKeyComponents { n, e: &E[..] }
+                .verify(params, message, signature)
+                .is_ok()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        "ring" => {
+            let params = if pss {
+                &ring::signature::RSA_PSS_2048_8192_SHA256
+            } else {
+                &ring::signature::RSA_PKCS1_2048_8192_SHA256
+            };
+            ring::signature::RsaPublicKeyComponents { n, e: &E[..] }
                 .verify(params, message, signature)
                 .is_ok()
         }
@@ -196,7 +209,7 @@ fn operation(imp: &'static str, op: &str) -> Option<Box<dyn Fn()>> {
 }
 
 fn implementation(name: &str) -> Option<&'static str> {
-    ["ours", "aws-lc", "rustcrypto"]
+    ["ours", "aws-lc", "ring", "rustcrypto"]
         .into_iter()
         .find(|imp| *imp == name)
 }

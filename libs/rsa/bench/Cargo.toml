@@ -32,9 +32,13 @@ ct-hex = { path = "../../ct/crates/hex" }
 ecc-field = { path = "../../ecc/crates/field" }
 rsa-bench-meter = { path = "../crates/rsa-bench-meter" }
 rsa-verify = { path = "../crates/rsa-verify" }
-aws-lc-rs = "=1.19.0"
 rsa = { version = "=0.10.0", default-features = false, features = ["std", "pkcs1v15"] }
 sha2 = { version = "0.11", features = ["oid"] }
+
+# The native rivals: neither builds for wasm32-wasip1, where RustCrypto's rsa is the comparison.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+aws-lc-rs = "=1.19.0"
+ring = "=0.17.14"
 
 [workspace]
 
