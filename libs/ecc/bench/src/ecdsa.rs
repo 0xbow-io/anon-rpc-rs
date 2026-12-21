@@ -6,7 +6,9 @@ use p256::elliptic_curve::sec1::ToEncodedPoint as _;
 
 use crate::{POOL, values};
 
-pub(crate) const OPS: [&str; 26] = [
+pub(crate) const OPS: [&str; 28] = [
+    "p256-verify-vartime",
+    "p256-verify-full",
     "p256-field-mul",
     "p256-field-invert",
     "p256-scalar-mul",
@@ -132,6 +134,15 @@ fn ours_p256(op: &str, count: u64) -> Option<()> {
         }),
         "p256-verify" => pooled(count, |i| {
             ecdsa::verify_prehash(&publics[i], black_box(&digests[i]), &signatures[i]).unwrap();
+        }),
+        "p256-verify-vartime" => pooled(count, |i| {
+            ecc_p256::vartime::verify_prehash(&publics[i], black_box(&digests[i]), &signatures[i])
+                .unwrap();
+        }),
+        "p256-verify-full" => pooled(count, |i| {
+            let key = PublicKey::from_sec1(black_box(&encoded[i])).unwrap();
+            let signature = Signature::from_bytes(black_box(&raw[i])).unwrap();
+            ecc_p256::vartime::verify_prehash(&key, black_box(&digests[i]), &signature).unwrap();
         }),
         "p256-der-decode" => pooled(count, |i| {
             black_box(ecc_ecdsa::der::decode_signature::<32>(black_box(&der[i])).unwrap());

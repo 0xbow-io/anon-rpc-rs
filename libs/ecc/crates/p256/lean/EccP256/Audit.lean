@@ -19,6 +19,7 @@ import EccP256.Proofs.Sec1
 import EccP256.Proofs.Verify
 import EccP256.Proofs.Sign
 import EccP256.Proofs.Encode
+import EccP256.Proofs.Vartime.Verify
 import EccP256.Proofs.Wasm32
 
 open Lean Elab Command
@@ -84,6 +85,7 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_p256.from_der_spec
 #print axioms ecc_p256.digest_scalar_spec
 #print axioms ecc_p256.verify_prehash_spec
+#print axioms ecc_p256.vartime.verify_prehash_spec
 #print axioms ecc_p256.verify_fixed_spec
 #print axioms ecc_p256.verify_der_spec
 #print axioms EccP256.Curve.verify_sign
@@ -133,6 +135,7 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_p256.wasm32.CarryOver.from_der_spec
 #print axioms ecc_p256.wasm32.CarryOver.digest_scalar_spec
 #print axioms ecc_p256.wasm32.CarryOver.verify_prehash_spec
+#print axioms ecc_p256.wasm32.CarryOver.vartime.verify_prehash_spec
 #print axioms ecc_p256.wasm32.CarryOver.verify_fixed_spec
 #print axioms ecc_p256.wasm32.CarryOver.verify_der_spec
 #print axioms ecc_p256.wasm32.CarryOver.with_public_spec

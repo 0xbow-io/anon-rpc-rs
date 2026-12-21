@@ -89,6 +89,7 @@ case "$crate_name" in
     module=EccP256
     start_from=(
       crate::point crate::mul crate::sec1 crate::keys crate::ecdsa crate::hybrid crate::field
+      crate::vartime
     )
     # As for ecc-k256.
     opaque=(--opaque crate::base_table::data --opaque ecc_ecdsa --opaque ecc_field::dit)

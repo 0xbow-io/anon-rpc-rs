@@ -21,8 +21,8 @@ fn ecdsa_p256(key: &[u8], digest: Digest, message: &[u8], signature: &[u8]) -> b
         return false;
     };
     match digest {
-        Digest::Sha256 => ecc_p256::ecdsa::verify_prehash(&q, &sha256(message), &s).is_ok(),
-        Digest::Sha384 => ecc_p256::ecdsa::verify_prehash(&q, &sha384(message), &s).is_ok(),
+        Digest::Sha256 => ecc_p256::vartime::verify_prehash(&q, &sha256(message), &s).is_ok(),
+        Digest::Sha384 => ecc_p256::vartime::verify_prehash(&q, &sha384(message), &s).is_ok(),
     }
 }
 

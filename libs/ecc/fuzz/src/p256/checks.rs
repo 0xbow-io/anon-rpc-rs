@@ -34,11 +34,12 @@ pub const DER_DECODE: usize = 27;
 pub const DER_ENCODE: usize = 28;
 pub const HYBRID_EXP: usize = 29;
 pub const RANDOM_SCALAR: usize = 30;
+pub const VERIFY_VARTIME: usize = 31;
 const COMPACT: usize = 0;
 const DIGEST_AT_OR_ABOVE_N: usize = 1;
 
 const _: () = assert!(
-    super::CHECKS.len() == RANDOM_SCALAR + 1,
+    super::CHECKS.len() == VERIFY_VARTIME + 1,
     "every check has an index above"
 );
 
@@ -447,6 +448,15 @@ pub fn signatures(input: &Input, counts: &mut Counts) {
             &signature.to_bytes(),
             &incumbent_sign(&theirs, &input.digest).to_bytes(),
         );
+        counts.evaluate(VERIFY_VARTIME);
+        let accepted =
+            ecc_p256::vartime::verify_prehash(&ours.public_key(), &input.digest, &signature);
+        counts.agree(
+            VERIFY_VARTIME,
+            "own signature",
+            &[u8::from(accepted.is_ok())],
+            &[1],
+        );
     }
     let bytes = signature_bytes(input);
     let ours_signature = Signature::from_bytes(&bytes).ok();
@@ -461,6 +471,15 @@ pub fn signatures(input: &Input, counts: &mut Counts) {
     let theirs =
         theirs_signature.is_some_and(|s| theirs_key.verify_prehash(&input.digest, &s).is_ok());
     counts.agree(VERIFY, "p256", &[u8::from(ours)], &[u8::from(theirs)]);
+    counts.evaluate(VERIFY_VARTIME);
+    let vartime = ours_signature
+        .is_some_and(|s| ecc_p256::vartime::verify_prehash(&ours_key, &input.digest, &s).is_ok());
+    counts.agree(
+        VERIFY_VARTIME,
+        "p256",
+        &[u8::from(vartime)],
+        &[u8::from(theirs)],
+    );
 }
 
 pub fn der(input: &Input, counts: &mut Counts) {

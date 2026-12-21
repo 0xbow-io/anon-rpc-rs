@@ -67,7 +67,7 @@ structure ecdsa.Signature where
   s : ecc_field.element.Fe field.ScalarField 4#usize
 
 /-- [ecc_p256::Error]
-    Source: 'src/lib.rs', lines 33:0-44:1
+    Source: 'src/lib.rs', lines 34:0-45:1
     Visibility: public -/
 @[discriminant isize]
 inductive Error where
@@ -164,5 +164,18 @@ def hybrid.element_to_shared_secret.closure := Unit
     Visibility: public -/
 structure keys.SharedSecret where
   bytes : Array Std.U8 32#usize
+
+/-- [ecc_p256::vartime::point::Jacobian]
+    Source: 'src/vartime/point.rs', lines 31:0-35:1 -/
+structure vartime.point.Jacobian where
+  x : Array Std.U64 4#usize
+  y : Array Std.U64 4#usize
+  z : Array Std.U64 4#usize
+
+/-- [ecc_p256::vartime::point::Affine]
+    Source: 'src/vartime/point.rs', lines 6:0-9:1 -/
+structure vartime.point.Affine where
+  x : Array Std.U64 4#usize
+  y : Array Std.U64 4#usize
 
 end ecc_p256

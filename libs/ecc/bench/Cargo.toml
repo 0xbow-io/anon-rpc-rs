@@ -20,10 +20,17 @@ ecc-field = { path = "../crates/field" }
 ecc-k256 = { path = "../crates/k256" }
 ecc-p256 = { path = "../crates/p256" }
 ecc-p384 = { path = "../crates/p384" }
+x25519 = { package = "provisional-x25519", path = "../crates/x25519" }
+x25519-dalek = { version = "2.0.1", default-features = false, features = ["static_secrets"] }
 fiat-crypto = { version = "0.3.0", default-features = false }
 k256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa"] }
 p256 = { version = "0.13.2", default-features = false, features = ["ecdh", "ecdsa"] }
 p384 = { version = "0.13.1", default-features = false, features = ["ecdh", "ecdsa", "expose-field"] }
+
+# The native rivals: neither builds for wasm32-wasip1, where the p256 crate is the comparison.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys"] }
+ring = "0.17.14"
 
 [workspace]
 
