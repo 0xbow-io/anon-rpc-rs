@@ -15,7 +15,7 @@ readonly START_FROM=(crate::der::decode_tag crate::der::decode_length crate::der
   crate::der::BitString::named_bits_minimal crate::der::decode_null crate::der::check_oid
   crate::der::check_relative_oid crate::der::decode_utc_time crate::der::decode_generalized_time
   crate::der::DateTime::seconds crate::der::check_string crate::der::padded_le
-  crate::generic::decode crate::generic::decode_element
+  crate::generic::decode crate::generic::decode_element crate::cert::Certificate::decode
   crate::path::verify_server crate::path::validate_path crate::path::TrustAnchor::from_certificate
   crate::path::TrustAnchor::from_mtc_ca crate::mtc::MtcCa::from_certificate
   crate::mtc::verify_consistency_proof crate::mtc::covering_subtrees)

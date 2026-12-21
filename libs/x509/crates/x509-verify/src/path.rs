@@ -53,8 +53,8 @@ pub struct Parsed<'a> {
 
 impl<'a> Parsed<'a> {
     pub fn decode(input: &'a [u8]) -> Result<Self, Error> {
-        let cert = Certificate::decode(input)?;
-        let ext = Decoded::decode(&cert.tbs)?;
+        let (cert, values) = Certificate::decode_values(input)?;
+        let ext = Decoded::of(&values)?;
         Ok(Self { cert, ext })
     }
 

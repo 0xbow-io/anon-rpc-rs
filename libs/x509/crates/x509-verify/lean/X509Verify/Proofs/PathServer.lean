@@ -18,10 +18,12 @@ theorem parsed_decode_spec (input : Slice Std.U8) :
     path.Parsed.decode input ⦃ x =>
       Match PRel x (Certificate.decode (bytes input.val) >>= Parsed.decode) ⦄ := by
   unfold path.Parsed.decode Parsed.decode
-  matches (certificate_decode_spec input) with c c' hs hr
-  obtain ⟨rfl, hc⟩ := hr
+  matches (certificate_decode_values_spec input) with c c' hs hr
+  obtain ⟨c, v⟩ := c
+  obtain ⟨rfl, hc, hv⟩ := hr
+  simp only
   rw [show (certOf c).tbs = tbsOf c.tbs from rfl]
-  matches (extensions_decode_spec c.tbs hc.tbs.extensions) with e e' hs2 hr2
+  matches (decoded_of_spec c.tbs hc.tbs.extensions v hv) with e e' hs2 hr2
   simp only [WP.spec_ok, match_ok_ok]
   exact ⟨hc, rfl, hr2⟩
 

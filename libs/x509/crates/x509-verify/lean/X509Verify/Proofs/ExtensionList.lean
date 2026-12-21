@@ -1,4 +1,5 @@
 import X509Verify.Proofs.Fields
+import X509.Spec.Extensions
 
 /-!
 # The extensions of a certificate (RFC 5280 §4.2)
@@ -328,6 +329,147 @@ theorem nodup_snoc (l : List Extension) (b : Extension) : ((l ++ [b]).map (·.id
   refine and_congr_right fun _ => ?_
   simp
 
+/-! ## The values this profile processes
+
+`cert::extensions` collects, as it reads the list, the values of the extensions that
+`Decoded::of` decodes and whether an unrecognized extension is critical. -/
+
+/-- The octets of a constant identifier and the arcs they decode to. -/
+macro "oid_const " c:ident o:term : tactic => `(tactic| (
+  have h : bytes ($c).val = $o := by
+    simp only [$c:ident, Array.to_slice, Array.make, bytes, List.map_cons, List.map_nil, byte]
+    rfl
+  rw [h]; rfl))
+
+theorem oid_basic : decodeOid (bytes extensions.ID_CE_BASIC_CONSTRAINTS.val) =
+    .ok idCeBasicConstraints := by oid_const extensions.ID_CE_BASIC_CONSTRAINTS [0x55, 0x1d, 0x13]
+theorem oid_usage : decodeOid (bytes extensions.ID_CE_KEY_USAGE.val) = .ok idCeKeyUsage := by
+  oid_const extensions.ID_CE_KEY_USAGE [0x55, 0x1d, 0x0f]
+theorem oid_purpose : decodeOid (bytes extensions.ID_CE_EXT_KEY_USAGE.val) = .ok idCeExtKeyUsage := by
+  oid_const extensions.ID_CE_EXT_KEY_USAGE [0x55, 0x1d, 0x25]
+theorem oid_alt_name : decodeOid (bytes extensions.ID_CE_SUBJECT_ALT_NAME.val) =
+    .ok idCeSubjectAltName := by oid_const extensions.ID_CE_SUBJECT_ALT_NAME [0x55, 0x1d, 0x11]
+theorem oid_constraints : decodeOid (bytes extensions.ID_CE_NAME_CONSTRAINTS.val) =
+    .ok idCeNameConstraints := by oid_const extensions.ID_CE_NAME_CONSTRAINTS [0x55, 0x1d, 0x1e]
+
+/-- `o` is the value of an extension `i` among `l`, or none of `l` is `i`. -/
+structure ValueHeld (l : List Extension) (i : List Nat) (o : Option (Slice Std.U8)) : Prop where
+  found : ∀ v, o = some v → ∃ b ∈ l, b.id = i ∧ b.value = bytes v.val
+  none : o = none → ∀ b ∈ l, b.id ≠ i
+
+theorem ValueHeld.empty (i : List Nat) : ValueHeld [] i Option.none :=
+  ⟨fun _ h => (by cases h), fun _ b hb => (by cases hb)⟩
+
+theorem ValueHeld.keep {l : List Extension} {i : List Nat} (b : Extension) (hi : b.id = i)
+    (v : Slice Std.U8) (hv : b.value = bytes v.val) : ValueHeld (l ++ [b]) i (some v) :=
+  ⟨fun w hw => by cases hw; exact ⟨b, by simp, hi, hv⟩, fun h => by cases h⟩
+
+theorem ValueHeld.skip {l : List Extension} {i : List Nat} {o : Option (Slice Std.U8)}
+    (h : ValueHeld l i o) {b : Extension} (hi : b.id ≠ i) : ValueHeld (l ++ [b]) i o :=
+  ⟨fun w hw => by
+    obtain ⟨c, hc, h1, h2⟩ := h.found w hw
+    exact ⟨c, List.mem_append_left _ hc, h1, h2⟩,
+   fun hn c hc => by
+    rcases List.mem_append.mp hc with hc | hc
+    · exact h.none hn c hc
+    · simp only [List.mem_singleton] at hc
+      subst hc
+      exact hi⟩
+
+/-- `v` holds the values of the extensions `l` that this profile processes. -/
+structure Collected (l : List Extension) (v : extensions.Values) : Prop where
+  basic : ValueHeld l idCeBasicConstraints v.basic_constraints
+  usage : ValueHeld l idCeKeyUsage v.key_usage
+  purpose : ValueHeld l idCeExtKeyUsage v.ext_key_usage
+  altName : ValueHeld l idCeSubjectAltName v.subject_alt_name
+  constraints : ValueHeld l idCeNameConstraints v.name_constraints
+  unknown : v.unknown_critical = true ↔
+    ∃ b ∈ l, b.critical = true ∧ b.id ∉ recognizedExtensions
+
+theorem empty_spec : extensions.Values.empty ⦃ v => Collected [] v ⦄ := by
+  unfold extensions.Values.empty
+  simp only [WP.spec_ok]
+  exact ⟨.empty _, .empty _, .empty _, .empty _, .empty _, by simp⟩
+
+/-- Comparing contents octets with a constant identifier compares the arcs. -/
+theorem eq_const {a c : Slice Std.U8} {i j : List Nat} (ha : decodeOid (bytes a.val) = .ok i)
+    (hc : decodeOid (bytes c.val) = .ok j) :
+    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a c = ok (decide (i = j)) := by
+  rw [slice_eq_spec, decide_eq_decide.mpr (decodeOid_eq_iff ha hc)]
+
+theorem unknown_keep {l : List Extension} {v : extensions.Values} (h : Collected l v)
+    (b : Extension) (hr : b.id ∈ recognizedExtensions) :
+    v.unknown_critical = true ↔
+      ∃ c ∈ l ++ [b], c.critical = true ∧ c.id ∉ recognizedExtensions := by
+  rw [h.unknown]
+  constructor
+  · rintro ⟨c, hc, r⟩; exact ⟨c, List.mem_append_left _ hc, r⟩
+  · rintro ⟨c, hc, h1, h2⟩
+    rcases List.mem_append.mp hc with hc | hc
+    · exact ⟨c, hc, h1, h2⟩
+    · simp only [List.mem_singleton] at hc
+      subst hc
+      exact absurd hr h2
+
+theorem add_spec {l : List Extension} {v : extensions.Values} (h : Collected l v)
+    {e : cert.Extension} (he : ExtOk e) :
+    extensions.Values.add v e ⦃ x => Collected (l ++ [extOf e]) x ⦄ := by
+  have hid : (extOf e).id = arcs e.id := rfl
+  have known := unknown_keep h (extOf e)
+  unfold extensions.Values.add
+  simp only [eq_const he oid_basic, eq_const he oid_usage, eq_const he oid_purpose,
+    eq_const he oid_alt_name, eq_const he oid_constraints, bind_ok, decide_eq_true_eq]
+  by_cases h1 : arcs e.id = idCeBasicConstraints
+  · rw [ite_eq_left h1]
+    simp only [WP.spec_ok]
+    exact ⟨.keep _ h1 _ rfl, h.usage.skip (by rw [hid, h1]; decide),
+      h.purpose.skip (by rw [hid, h1]; decide), h.altName.skip (by rw [hid, h1]; decide),
+      h.constraints.skip (by rw [hid, h1]; decide), known (by rw [hid, h1]; decide)⟩
+  by_cases h2 : arcs e.id = idCeKeyUsage
+  · rw [ite_eq_right h1, ite_eq_left h2]
+    simp only [WP.spec_ok]
+    exact ⟨h.basic.skip h1, .keep _ h2 _ rfl,
+      h.purpose.skip (by rw [hid, h2]; decide), h.altName.skip (by rw [hid, h2]; decide),
+      h.constraints.skip (by rw [hid, h2]; decide), known (by rw [hid, h2]; decide)⟩
+  by_cases h3 : arcs e.id = idCeExtKeyUsage
+  · rw [ite_eq_right h1, ite_eq_right h2, ite_eq_left h3]
+    simp only [WP.spec_ok]
+    exact ⟨h.basic.skip h1, h.usage.skip h2, .keep _ h3 _ rfl,
+      h.altName.skip (by rw [hid, h3]; decide),
+      h.constraints.skip (by rw [hid, h3]; decide), known (by rw [hid, h3]; decide)⟩
+  by_cases h4 : arcs e.id = idCeSubjectAltName
+  · rw [ite_eq_right h1, ite_eq_right h2, ite_eq_right h3, ite_eq_left h4]
+    simp only [WP.spec_ok]
+    exact ⟨h.basic.skip h1, h.usage.skip h2, h.purpose.skip h3, .keep _ h4 _ rfl,
+      h.constraints.skip (by rw [hid, h4]; decide), known (by rw [hid, h4]; decide)⟩
+  by_cases h5 : arcs e.id = idCeNameConstraints
+  · rw [ite_eq_right h1, ite_eq_right h2, ite_eq_right h3, ite_eq_right h4, ite_eq_left h5]
+    simp only [WP.spec_ok]
+    exact ⟨h.basic.skip h1, h.usage.skip h2, h.purpose.skip h3, h.altName.skip h4,
+      .keep _ h5 _ rfl, known (by rw [hid, h5]; decide)⟩
+  simp only [h1, h2, h3, h4, h5, ite_false]
+  have hno : (extOf e).id ∉ recognizedExtensions := by
+    simp [recognizedExtensions, hid, h1, h2, h3, h4, h5]
+  cases hc : e.critical with
+  | true =>
+    simp only [ite_true, WP.spec_ok]
+    exact ⟨h.basic.skip h1, h.usage.skip h2, h.purpose.skip h3, h.altName.skip h4,
+      h.constraints.skip h5, ⟨fun _ => ⟨extOf e, by simp, hc, hno⟩, fun _ => rfl⟩⟩
+  | false =>
+    simp only [Bool.false_eq_true, ite_false, WP.spec_ok]
+    refine ⟨h.basic.skip h1, h.usage.skip h2, h.purpose.skip h3, h.altName.skip h4,
+      h.constraints.skip h5, ?_⟩
+    rw [h.unknown]
+    constructor
+    · rintro ⟨c, hc', r⟩; exact ⟨c, List.mem_append_left _ hc', r⟩
+    · rintro ⟨c, hc', h6, h7⟩
+      rcases List.mem_append.mp hc' with hc' | hc'
+      · exact ⟨c, hc', h6, h7⟩
+      · simp only [List.mem_singleton] at hc'
+        subst hc'
+        rw [show (extOf e).critical = e.critical from rfl, hc] at h6
+        cases h6
+
 /-! ## The list -/
 
 /-- The extensions that a list's contents octets hold. -/
@@ -340,7 +482,8 @@ structure ExtsOk (e : cert.Extensions) : Prop where
 
 theorem extensions_spec {r : reader.Reader} (h : InBounds r) :
     cert.extensions r ⦃ x =>
-      Reads (fun a b => b = extsOf a ∧ ExtsOk a) x (extensions (left r)) ⦄ := by
+      Reads (fun a b => b = extsOf a.1 ∧ ExtsOk a.1 ∧ Collected (extsOf a.1) a.2) x
+        (extensions (left r)) ⦄ := by
   unfold cert.extensions extensions
   tags
   accepted
@@ -351,8 +494,13 @@ theorem extensions_spec {r : reader.Reader} (h : InBounds r) :
     simp only [Option.map_none, lift, bind_ok]
     have hnil : sequenceOf extension (bytes (Array.to_slice (Std.Array.empty Std.U8)).val) =
         .ok [] := by rw [empty_slice]; rfl
+    refine WP.spec_bind empty_spec ?_
+    intro v hv
     simp only [WP.spec_ok, Reads, parser_pure, match_ok_ok]
-    exact ⟨⟨by rw [extsOf, hnil]; rfl, ⟨by rw [extsOf, hnil]; rfl, by rw [extsOf, hnil]; simp [okOr]⟩⟩,
+    have he : extsOf (Array.to_slice (Std.Array.empty Std.U8)) = [] := by
+      rw [extsOf, hnil]
+      first | rfl | skip
+    exact ⟨⟨by rw [he], ⟨by rw [he, ← hnil], by rw [he]; simp⟩, by rw [he]; exact hv⟩,
       hb1, trivial⟩
   | some p =>
     simp only [Option.map_some]
@@ -360,12 +508,15 @@ theorem extensions_spec {r : reader.Reader} (h : InBounds r) :
     reads (element_spec (inBounds_new p.contents) der.SEQUENCE tag_SEQUENCE) with e s r2 hs2 hr2 hb2
     obtain ⟨⟨rfl, hw⟩, hT⟩ := hr2
     simp only [lift, bind_ok]
+    refine WP.spec_bind empty_spec ?_
+    intro v0 hv0
     refine WP.spec_bind (components_spec
       cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers { contents := e.contents }
       e.contents _ extension (fun l (s : cert.Identifiers) =>
-        Remembers s.seen l ∧ s.duplicate = !decide (l.map (·.id)).Nodup) ?_ ?_) ?_
-    · exact ⟨⟨by simp, by intro j hj; simp at hj⟩, by simp⟩
-    · intro r count l s hb hc hl ht ⟨hi1, hi2⟩
+        Remembers s.seen l ∧ s.duplicate = !decide (l.map (·.id)).Nodup ∧
+          Collected l s.values) ?_ ?_) ?_
+    · exact ⟨⟨by simp, by intro j hj; simp at hj⟩, by simp, hv0⟩
+    · intro r count l s hb hc hl ht ⟨hi1, hi2, hi3⟩
       change cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers.read _ r count s ⦃ _ ⦄
       unfold cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers.read
       refine WP.spec_bind (extension_spec hb) ?_
@@ -395,20 +546,24 @@ theorem extensions_spec {r : reader.Reader} (h : InBounds r) :
           simp only [ite_true]
           refine WP.spec_bind (keep_spec hi1 a.id (b := extOf a) hok) ?_
           intro k hk
+          refine WP.spec_bind (add_spec hi3 hok) ?_
+          intro w hw
           simp only [WP.spec_ok, Component, match_ok_ok]
-          exact ⟨hb2, trivial, hk, by rw [hdup, hy]; simp⟩
+          exact ⟨hb2, trivial, hk, by rw [hdup, hy]; simp, hw⟩
         | false =>
           simp only [Bool.false_eq_true, ite_false]
           refine WP.spec_bind (keep_spec hi1 a.id (b := extOf a) hok) ?_
           intro k hk
+          refine WP.spec_bind (add_spec hi3 hok) ?_
+          intro w hw
           simp only [WP.spec_ok, Component, match_ok_ok]
-          exact ⟨hb2, trivial, hk, by rw [hdup, hy]; simp⟩
+          exact ⟨hb2, trivial, hk, by rw [hdup, hy]; simp, hw⟩
       · refused
         rw [hs]
         simp [Component]
     · rintro ⟨x, s⟩ hx
       unfold Listed at hx
-      rcases match_cases hx with ⟨n, l, hx, hs, hn, hi1, hi2⟩ | ⟨e, hx, hs⟩
+      rcases match_cases hx with ⟨n, l, hx, hs, hn, hi1, hi2, hi3⟩ | ⟨e, hx, hs⟩
       · simp only at hx hi1 hi2
         subst hx
         simp only [elt_contents, hs]
@@ -428,7 +583,8 @@ theorem extensions_spec {r : reader.Reader} (h : InBounds r) :
           · have hx : extsOf e.contents = l := by rw [extsOf, hs]; rfl
             simp only [hnd, hd.mpr hnd, decide_true, Bool.not_true, Bool.false_eq_true, ite_false,
               ne_eq, not_true, WP.spec_ok, Reads, cert_bind_ok, cert_pure_eq, match_ok_ok]
-            exact ⟨⟨hx.symm, ⟨by rw [hx]; exact hs, by rw [hx]; exact hnd⟩⟩, hb1, trivial⟩
+            exact ⟨⟨hx.symm, ⟨by rw [hx]; exact hs, by rw [hx]; exact hnd⟩, by rw [hx]; exact hi3⟩,
+              hb1, trivial⟩
           · have : (l.map (·.id)).eraseDups.length ≠ (l.map (·.id)).length := fun he => hnd (hd.mp he)
             simp only [hnd, this, decide_false, Bool.not_false, ite_true, ne_eq, not_false_eq_true,
               WP.spec_ok, Reads, cert_throw_eq, cert_bind_err, match_err_err, errE]

@@ -48,7 +48,7 @@ structure reader.Element where
   encoding : Slice Std.U8
 
 /-- [x509_verify::cert::AlgorithmIdentifier]
-    Source: 'src/cert.rs', lines 8:0-12:1
+    Source: 'src/cert.rs', lines 9:0-13:1
     Visibility: public -/
 structure cert.AlgorithmIdentifier where
   algorithm : Slice Std.U8
@@ -230,7 +230,7 @@ structure generic.Stack where
 def generic.Check := Unit
 
 /-- [x509_verify::cert::Attribute]
-    Source: 'src/cert.rs', lines 41:0-45:1
+    Source: 'src/cert.rs', lines 42:0-46:1
     Visibility: public -/
 structure cert.Attribute where
   kind : Slice Std.U8
@@ -238,20 +238,20 @@ structure cert.Attribute where
   encoding : Slice Std.U8
 
 /-- [x509_verify::cert::Name]
-    Source: 'src/cert.rs', lines 73:0-76:1
+    Source: 'src/cert.rs', lines 74:0-77:1
     Visibility: public -/
 structure cert.Name where
   rdns : Slice Std.U8
   encoding : Slice Std.U8
 
 /-- [x509_verify::cert::SetOrder]
-    Source: 'src/cert.rs', lines 78:0-81:1 -/
+    Source: 'src/cert.rs', lines 79:0-82:1 -/
 structure cert.SetOrder where
   previous : Slice Std.U8
   sorted : Bool
 
 /-- [x509_verify::cert::RdnAttribute]
-    Source: 'src/cert.rs', lines 83:0-83:20 -/
+    Source: 'src/cert.rs', lines 84:0-84:20 -/
 @[reducible]
 def cert.RdnAttribute := Unit
 
@@ -263,12 +263,12 @@ structure scan.Component (Self : Type _) (S : Type _) where
     ((core.result.Result Unit error.Error) × reader.Reader × S)
 
 /-- [x509_verify::cert::Rdn]
-    Source: 'src/cert.rs', lines 116:0-116:11 -/
+    Source: 'src/cert.rs', lines 117:0-117:11 -/
 @[reducible]
 def cert.Rdn := Unit
 
 /-- [x509_verify::cert::Validity]
-    Source: 'src/cert.rs', lines 144:0-148:1
+    Source: 'src/cert.rs', lines 145:0-149:1
     Visibility: public -/
 structure cert.Validity where
   not_before : der.DateTime
@@ -276,7 +276,7 @@ structure cert.Validity where
   encoding : Slice Std.U8
 
 /-- [x509_verify::cert::Spki]
-    Source: 'src/cert.rs', lines 176:0-180:1
+    Source: 'src/cert.rs', lines 177:0-181:1
     Visibility: public -/
 structure cert.Spki where
   algorithm : cert.AlgorithmIdentifier
@@ -284,7 +284,7 @@ structure cert.Spki where
   encoding : Slice Std.U8
 
 /-- [x509_verify::cert::Extension]
-    Source: 'src/cert.rs', lines 196:0-200:1
+    Source: 'src/cert.rs', lines 197:0-201:1
     Visibility: public -/
 structure cert.Extension where
   id : Slice Std.U8
@@ -292,13 +292,13 @@ structure cert.Extension where
   value : Slice Std.U8
 
 /-- [x509_verify::cert::Extensions]
-    Source: 'src/cert.rs', lines 225:0-225:40
+    Source: 'src/cert.rs', lines 226:0-226:40
     Visibility: public -/
 @[reducible]
 def cert.Extensions := Slice Std.U8
 
 /-- [x509_verify::cert::KeepExtension]
-    Source: 'src/cert.rs', lines 227:0-227:35 -/
+    Source: 'src/cert.rs', lines 228:0-228:35 -/
 @[reducible]
 def cert.KeepExtension := Slice Std.U8
 
@@ -316,7 +316,7 @@ structure scan.ElementStep (Self : Type _) (S : Type _) where
 def reader.Elements := reader.Reader
 
 /-- [x509_verify::cert::Seen]
-    Source: 'src/cert.rs', lines 295:0-298:1 -/
+    Source: 'src/cert.rs', lines 296:0-299:1 -/
 structure cert.Seen where
   ids : Array (Slice Std.U8) 16#usize
   len : Std.Usize
@@ -328,24 +328,36 @@ structure scan.Test (Self : Type _) where
   «at» : Self → Std.Usize → Result Bool
 
 /-- [x509_verify::cert::KeptId]
-    Source: 'src/cert.rs', lines 317:0-320:1 -/
+    Source: 'src/cert.rs', lines 318:0-321:1 -/
 structure cert.KeptId where
   ids : Slice (Slice Std.U8)
   id : Slice Std.U8
 
+/-- [x509_verify::extensions::Values]
+    Source: 'src/extensions.rs', lines 317:0-324:1
+    Visibility: public -/
+structure extensions.Values where
+  basic_constraints : Option (Slice Std.U8)
+  key_usage : Option (Slice Std.U8)
+  ext_key_usage : Option (Slice Std.U8)
+  subject_alt_name : Option (Slice Std.U8)
+  name_constraints : Option (Slice Std.U8)
+  unknown_critical : Bool
+
 /-- [x509_verify::cert::Identifiers]
-    Source: 'src/cert.rs', lines 332:0-335:1 -/
+    Source: 'src/cert.rs', lines 333:0-337:1 -/
 structure cert.Identifiers where
   seen : cert.Seen
   duplicate : Bool
+  values : extensions.Values
 
 /-- [x509_verify::cert::ListedExtension]
-    Source: 'src/cert.rs', lines 337:0-339:1 -/
+    Source: 'src/cert.rs', lines 339:0-341:1 -/
 structure cert.ListedExtension where
   contents : Slice Std.U8
 
 /-- [x509_verify::cert::TbsCertificate]
-    Source: 'src/cert.rs', lines 391:0-405:1
+    Source: 'src/cert.rs', lines 395:0-409:1
     Visibility: public -/
 structure cert.TbsCertificate where
   version : Std.U8
@@ -363,7 +375,7 @@ structure cert.TbsCertificate where
   encoding : Slice Std.U8
 
 /-- [x509_verify::cert::Certificate]
-    Source: 'src/cert.rs', lines 475:0-480:1
+    Source: 'src/cert.rs', lines 486:0-491:1
     Visibility: public -/
 structure cert.Certificate where
   tbs : cert.TbsCertificate
@@ -423,18 +435,8 @@ structure extensions.Decoded where
   name_constraints : Option extensions.NameConstraints
   unknown_critical : Bool
 
-/-- [x509_verify::extensions::Values]
-    Source: 'src/extensions.rs', lines 315:0-322:1 -/
-structure extensions.Values where
-  basic_constraints : Option (Slice Std.U8)
-  key_usage : Option (Slice Std.U8)
-  ext_key_usage : Option (Slice Std.U8)
-  subject_alt_name : Option (Slice Std.U8)
-  name_constraints : Option (Slice Std.U8)
-  unknown_critical : Bool
-
 /-- [x509_verify::extensions::Collect]
-    Source: 'src/extensions.rs', lines 355:0-355:15 -/
+    Source: 'src/extensions.rs', lines 363:0-363:15 -/
 @[reducible]
 def extensions.Collect := Unit
 

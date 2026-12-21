@@ -138,9 +138,12 @@ structure TbsOk (t : cert.TbsCertificate) : Prop where
 theorem bne_val (a b : Std.U8) : (a != b) = decide (a.val ≠ b.val) := by
   rw [Bool.eq_iff_iff, bne_iff_ne, decide_eq_true_eq, ne_eq, UScalar.eq_equiv]
 
+/-- A `TBSCertificate` that decoded, with the values its extensions hold. -/
+def TbsValues (a : cert.TbsCertificate × extensions.Values) (b : TbsCertificate) : Prop :=
+  b = tbsOf a.1 ∧ TbsOk a.1 ∧ Collected (extsOf a.1.extensions) a.2
+
 theorem tbs_certificate_spec {r : reader.Reader} (h : InBounds r) :
-    cert.tbs_certificate r ⦃ x =>
-      Reads (fun a b => b = tbsOf a ∧ TbsOk a) x (tbsCertificate (left r)) ⦄ := by
+    cert.tbs_certificate r ⦃ x => Reads TbsValues x (tbsCertificate (left r)) ⦄ := by
   unfold cert.tbs_certificate tbsCertificate
   accepted
   reads (element_spec h der.SEQUENCE tag_SEQUENCE) with e s r1 hs1 hr1 hb1
@@ -167,16 +170,19 @@ theorem tbs_certificate_spec {r : reader.Reader} (h : InBounds r) :
   reads (unique_id_spec hb9 2#u32 (N := 2) rfl) with w w' r10 hs10 hr10 hb10
   obtain ⟨rfl, hw2⟩ := hr10
   reads (extensions_spec hb10) with x x' r11 hs11 hr11 hb11
-  obtain ⟨rfl, hx⟩ := hr11
+  obtain ⟨x, xv⟩ := x
+  obtain ⟨rfl, hx, hxv⟩ := hr11
+  simp only [Aeneas.Std.uncurry_apply_pair, WP.uncurry'_pair]
   rw [extensions_empty x hx]
   have hv : ∀ n : Std.U8, vn = n ↔ vn.val = n.val := fun n => UScalar.eq_equiv ..
-  have done : ∀ {y : core.result.Result cert.TbsCertificate error.Error} {m : Nat}, m = vn.val →
-      y = .Ok ⟨vn, ve, n, a, i, d, j, k, u, w, x, after, e.encoding⟩ →
-      Reads (fun a b => b = tbsOf a ∧ TbsOk a) (y, r1) (.ok (⟨m, bytes ve.val, intOf n, algOf a,
+  have done : ∀ {y : core.result.Result (cert.TbsCertificate × extensions.Values) error.Error}
+      {m : Nat}, m = vn.val →
+      y = .Ok (⟨vn, ve, n, a, i, d, j, k, u, w, x, after, e.encoding⟩, xv) →
+      Reads TbsValues (y, r1) (.ok (⟨m, bytes ve.val, intOf n, algOf a,
         nameOf i, validityOf d, nameOf j, spkiOf k, u.map bitsOf, w.map bitsOf, extsOf x, left r8,
         bytes e.encoding.val⟩, left r1)) := by
     rintro _ _ rfl rfl
-    exact ⟨⟨by simp [tbsOf, hafter], ⟨hn, ha, hi, hd, hj, hj2, hk, hx⟩⟩, hb1, rfl⟩
+    exact ⟨⟨by simp [tbsOf, hafter], ⟨hn, ha, hi, hd, hj, hj2, hk, hx⟩, hxv⟩, hb1, rfl⟩
   obtain ⟨y, hy, hc⟩ := spec_returns (finish_spec hb11)
   have e2 : (vn != 2#u8) = decide (vn.val ≠ 2) := bne_val vn 2#u8
   simp only [hy, e2, hv 0#u8, show (0#u8 : Std.U8).val = 0 from rfl, Option.isSome_map,
@@ -207,15 +213,21 @@ structure CertParts (c : cert.Certificate) : Prop where
   signature : BitsOk c.signature_value
   whole : c.signature_value.unused.val = 0
 
-theorem certificate_parts_spec (input : Slice Std.U8) :
-    cert.Certificate.decode input ⦃ x =>
-      Match (fun a b => b = certOf a ∧ CertParts a) x (Certificate.decode (bytes input.val)) ⦄ := by
-  unfold cert.Certificate.decode Certificate.decode
+/-- A certificate that decoded, with the values its extensions hold. -/
+def CertValues (a : cert.Certificate × extensions.Values) (b : Certificate) : Prop :=
+  b = certOf a.1 ∧ CertParts a.1 ∧ Collected (extsOf a.1.tbs.extensions) a.2
+
+theorem certificate_values_spec (input : Slice Std.U8) :
+    cert.Certificate.decode_values input ⦃ x =>
+      Match CertValues x (Certificate.decode (bytes input.val)) ⦄ := by
+  unfold cert.Certificate.decode_values Certificate.decode
   accepted
   reads (element_spec (inBounds_new input) der.SEQUENCE tag_SEQUENCE) with e s r1 hs1 hr1 hb1
   obtain ⟨⟨rfl, hw⟩, hT⟩ := hr1
   reads (tbs_certificate_spec (inBounds_new e.contents)) with t t' r2 hs2 hr2 hb2
-  obtain ⟨rfl, ht⟩ := hr2
+  obtain ⟨t, tv⟩ := t
+  obtain ⟨rfl, ht, htv⟩ := hr2
+  simp only [Aeneas.Std.uncurry_apply_pair, WP.uncurry'_pair]
   reads (algorithm_identifier_spec hb2) with a a' r3 hs3 hr3 hb3
   obtain ⟨rfl, ha⟩ := hr3
   reads (bit_string_spec hb3) with b b' r4 hs4 hr4 hb4
@@ -229,8 +241,22 @@ theorem certificate_parts_spec (input : Slice Std.U8) :
         decide_false]
       finishes hb1
       simp only [WP.spec_ok, match_ok_ok]
-      exact ⟨by simp [certOf, algOf, tbsOf, bitsOf, h1, h2], ⟨ht, ha, hb, h2⟩⟩
+      exact ⟨by simp [certOf, algOf, tbsOf, bitsOf, h1, h2], ⟨ht, ha, hb, h2⟩, htv⟩
     · simp [h1, h2, errE, cert_bind_err]
   · simp [h1, errE, cert_bind_err]
+
+theorem certificate_parts_spec (input : Slice Std.U8) :
+    cert.Certificate.decode input ⦃ x =>
+      Match (fun a b => b = certOf a ∧ CertParts a) x (Certificate.decode (bytes input.val)) ⦄ := by
+  unfold cert.Certificate.decode
+  refine WP.spec_bind (certificate_values_spec input) ?_
+  intro x hx
+  rcases match_cases hx with ⟨⟨c, v⟩, b, rfl, hs, rfl, hp, -⟩ | ⟨e, rfl, hs⟩
+  · rw [hs]
+    accepted
+    simp only [WP.spec_ok, match_ok_ok]
+    exact ⟨by trivial, hp⟩
+  · rw [hs]
+    refused
 
 end X509Verify

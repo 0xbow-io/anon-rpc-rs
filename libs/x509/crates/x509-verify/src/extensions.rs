@@ -311,8 +311,10 @@ pub struct Decoded<'a> {
     pub unknown_critical: bool,
 }
 
-#[derive(Clone, Copy)]
-struct Values<'a> {
+/// The values of the extensions this profile processes, which `cert::extensions` collects as it
+/// reads the list, so that `Decoded::decode` doesn't read the list again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Values<'a> {
     basic_constraints: Option<&'a [u8]>,
     key_usage: Option<&'a [u8]>,
     ext_key_usage: Option<&'a [u8]>,
@@ -322,20 +324,18 @@ struct Values<'a> {
 }
 
 impl<'a> Values<'a> {
-    fn of(list: Extensions<'a>) -> Result<Self, Error> {
-        let mut v = Self {
+    pub(crate) const fn empty() -> Self {
+        Self {
             basic_constraints: None,
             key_usage: None,
             ext_key_usage: None,
             subject_alt_name: None,
             name_constraints: None,
             unknown_critical: false,
-        };
-        each_element(list.0, &Collect, &mut v)?;
-        Ok(v)
+        }
     }
 
-    fn add(&mut self, e: &Extension<'a>) {
+    pub(crate) fn add(&mut self, e: &Extension<'a>) {
         if e.id == ID_CE_BASIC_CONSTRAINTS {
             self.basic_constraints = Some(e.value);
         } else if e.id == ID_CE_KEY_USAGE {
@@ -352,6 +352,14 @@ impl<'a> Values<'a> {
     }
 }
 
+impl<'a> Values<'a> {
+    fn of(list: Extensions<'a>) -> Result<Self, Error> {
+        let mut v = Self::empty();
+        each_element(list.0, &Collect, &mut v)?;
+        Ok(v)
+    }
+}
+
 struct Collect;
 
 impl<'a> ElementStep<'a, Values<'a>> for Collect {
@@ -363,7 +371,12 @@ impl<'a> ElementStep<'a, Values<'a>> for Collect {
 
 impl<'a> Decoded<'a> {
     pub fn decode(t: &TbsCertificate<'a>) -> Result<Self, Error> {
-        let v = Values::of(t.extensions)?;
+        Self::of(&Values::of(t.extensions)?)
+    }
+
+    /// The extensions of a certificate whose list holds `v`.
+    pub(crate) fn of(v: &Values<'a>) -> Result<Self, Error> {
+        let v = *v;
         let basic_constraints = match v.basic_constraints {
             Some(b) => Some(basic_constraints(b)?),
             None => None,

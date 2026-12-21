@@ -1,5 +1,6 @@
 use crate::der::{self, BitString, DateTime, DerError, Tag};
 use crate::error::Error;
+use crate::extensions::Values;
 use crate::generic;
 use crate::reader::{Element, Elements, Reader, bit_string, integer, oid};
 use crate::scan::{Component, ElementStep, Test, components, each_element, position};
@@ -332,6 +333,7 @@ impl Test for KeptId<'_> {
 struct Identifiers<'a> {
     seen: Seen<'a>,
     duplicate: bool,
+    values: Values<'a>,
 }
 
 struct ListedExtension<'a> {
@@ -351,18 +353,19 @@ impl<'a> Component<'a, Identifiers<'a>> for ListedExtension<'_> {
         count: usize,
         ids: &mut Identifiers<'a>,
     ) -> Result<(), Error> {
-        let id = extension(r)?.id;
-        if self.repeats(&ids.seen, count, id) {
+        let e = extension(r)?;
+        if self.repeats(&ids.seen, count, e.id) {
             ids.duplicate = true;
         }
-        ids.seen.keep(id);
+        ids.seen.keep(e.id);
+        ids.values.add(&e);
         Ok(())
     }
 }
 
-fn extensions<'a>(r: &mut Reader<'a>) -> Result<Extensions<'a>, Error> {
+fn extensions<'a>(r: &mut Reader<'a>) -> Result<(Extensions<'a>, Values<'a>), Error> {
     let Some(outer) = r.optional(Tag::context_constructed(3))? else {
-        return Ok(Extensions(&[]));
+        return Ok((Extensions(&[]), Values::empty()));
     };
     let mut inner = Reader::new(outer.contents);
     let seq = inner.element(der::SEQUENCE)?;
@@ -372,6 +375,7 @@ fn extensions<'a>(r: &mut Reader<'a>) -> Result<Extensions<'a>, Error> {
             len: 0,
         },
         duplicate: false,
+        values: Values::empty(),
     };
     let listed = ListedExtension {
         contents: seq.contents,
@@ -384,7 +388,7 @@ fn extensions<'a>(r: &mut Reader<'a>) -> Result<Extensions<'a>, Error> {
     if ids.duplicate {
         return Err(Error::DuplicateExtension);
     }
-    Ok(Extensions(seq.contents))
+    Ok((Extensions(seq.contents), ids.values))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -433,7 +437,13 @@ fn unique_id<'a>(r: &mut Reader<'a>, n: u32) -> Result<Option<BitString<'a>>, Er
     }
 }
 
-fn tbs_certificate<'a>(r: &mut Reader<'a>) -> Result<TbsCertificate<'a>, Error> {
+#[expect(
+    clippy::inline_always,
+    reason = "inlined into `Certificate::decode_values`, the decode's temporaries share one frame; \
+              the x509 bench's path stack is smaller than without"
+)]
+#[inline(always)]
+fn tbs_certificate<'a>(r: &mut Reader<'a>) -> Result<(TbsCertificate<'a>, Values<'a>), Error> {
     let e = r.element(der::SEQUENCE)?;
     let mut inner = Reader::new(e.contents);
     let (version, version_encoding) = version(&mut inner)?;
@@ -446,7 +456,7 @@ fn tbs_certificate<'a>(r: &mut Reader<'a>) -> Result<TbsCertificate<'a>, Error> 
     let after_spki = inner.rest();
     let issuer_unique_id = unique_id(&mut inner, 1)?;
     let subject_unique_id = unique_id(&mut inner, 2)?;
-    let extensions = extensions(&mut inner)?;
+    let (extensions, values) = extensions(&mut inner)?;
     if (issuer_unique_id.is_some() || subject_unique_id.is_some()) && version == 0 {
         return Err(Error::Version);
     }
@@ -454,7 +464,7 @@ fn tbs_certificate<'a>(r: &mut Reader<'a>) -> Result<TbsCertificate<'a>, Error> 
         return Err(Error::Version);
     }
     inner.finish()?;
-    Ok(TbsCertificate {
+    let tbs = TbsCertificate {
         version,
         version_encoding,
         serial,
@@ -468,7 +478,8 @@ fn tbs_certificate<'a>(r: &mut Reader<'a>) -> Result<TbsCertificate<'a>, Error> 
         extensions,
         after_spki,
         encoding: e.encoding,
-    })
+    };
+    Ok((tbs, values))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -481,10 +492,22 @@ pub struct Certificate<'a> {
 
 impl<'a> Certificate<'a> {
     pub fn decode(input: &'a [u8]) -> Result<Self, Error> {
+        Ok(Self::decode_values(input)?.0)
+    }
+
+    /// Decodes the certificate and the values of the extensions this profile processes, which
+    /// the extension list's one reading collects.
+    #[expect(
+        clippy::inline_always,
+        reason = "inlined into `Parsed::decode`, the decode's temporaries share one frame; the \
+                  x509 bench's path stack is smaller than without"
+    )]
+    #[inline(always)]
+    pub(crate) fn decode_values(input: &'a [u8]) -> Result<(Self, Values<'a>), Error> {
         let mut outer = Reader::new(input);
         let e = outer.element(der::SEQUENCE)?;
         let mut inner = Reader::new(e.contents);
-        let tbs = tbs_certificate(&mut inner)?;
+        let (tbs, values) = tbs_certificate(&mut inner)?;
         let signature_algorithm = algorithm_identifier(&mut inner)?;
         let signature_value = bit_string(&mut inner)?;
         inner.finish()?;
@@ -495,11 +518,12 @@ impl<'a> Certificate<'a> {
             return Err(Error::BadSignature);
         }
         outer.finish()?;
-        Ok(Self {
+        let c = Self {
             tbs,
             signature_algorithm,
             signature_value,
             encoding: e.encoding,
-        })
+        };
+        Ok((c, values))
     }
 }

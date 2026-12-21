@@ -1,4 +1,4 @@
-axiom-audit: 10093 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 10123 declarations, none beyond propext, Classical.choice, Quot.sound
 'X509Verify.decode_tag_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'X509Verify.decode_length_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'X509Verify.read_tlv_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
