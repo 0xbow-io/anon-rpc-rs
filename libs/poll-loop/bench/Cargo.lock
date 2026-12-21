@@ -48,6 +48,7 @@ name = "poll-loop-bench"
 version = "0.0.0"
 dependencies = [
  "channel",
+ "libc",
  "poll-loop",
  "tokio",
 ]

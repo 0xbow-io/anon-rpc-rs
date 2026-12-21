@@ -32,6 +32,10 @@ pub(crate) struct EpollEvent {
 
 const EMPTY: EpollEvent = EpollEvent { events: 0, data: 0 };
 
+#[cfg(kani)]
+use crate::proofs::system::{epoll_create1, epoll_ctl, epoll_wait, eventfd};
+
+#[cfg(not(kani))]
 unsafe extern "C" {
     fn epoll_create1(flags: c_int) -> c_int;
     fn epoll_ctl(queue: c_int, operation: c_int, fd: c_int, event: *mut EpollEvent) -> c_int;

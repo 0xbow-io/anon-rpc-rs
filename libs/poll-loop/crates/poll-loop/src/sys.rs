@@ -1,5 +1,5 @@
 kernel_queue! {
-    mod socket;
+    pub(crate) mod socket;
     pub(crate) use socket::open_stream;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,12 +22,18 @@ kernel_queue! {
         Watched,
     }
 
+    #[cfg(not(kani))]
     fn last_error() -> std::io::ErrorKind {
         std::io::Error::last_os_error().kind()
     }
+
+    #[cfg(kani)]
+    fn last_error() -> std::io::ErrorKind {
+        std::io::ErrorKind::Other
+    }
 }
 #[cfg(target_vendor = "apple")]
-mod kqueue;
+pub(crate) mod kqueue;
 #[cfg(target_vendor = "apple")]
 pub(crate) use kqueue::{Events, Poller, WAKE_TOKEN};
 #[cfg(all(
@@ -35,7 +41,7 @@ pub(crate) use kqueue::{Events, Poller, WAKE_TOKEN};
     not(target_vendor = "apple")
 ))]
 kernel_queue! {
-    mod epoll;
+    pub(crate) mod epoll;
     pub(crate) use epoll::{Events, Poller, WAKE_TOKEN};
 }
 #[cfg(kani)]

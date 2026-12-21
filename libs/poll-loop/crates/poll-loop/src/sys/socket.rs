@@ -59,6 +59,13 @@ struct Inet6 {
     scope: u32,
 }
 
+#[cfg(kani)]
+#[cfg(target_vendor = "apple")]
+use crate::proofs::system::{fcntl, setsockopt};
+#[cfg(kani)]
+use crate::proofs::system::{connect, socket};
+
+#[cfg(not(kani))]
 unsafe extern "C" {
     fn socket(domain: c_int, kind: c_int, protocol: c_int) -> c_int;
     fn connect(fd: c_int, address: *const c_void, length: u32) -> c_int;
@@ -74,27 +81,41 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
+#[cfg(not(kani))]
+fn os_error() -> io::Error {
+    io::Error::last_os_error()
+}
+
+#[cfg(kani)]
+fn os_error() -> io::Error {
+    io::Error::from(io::ErrorKind::Other)
+}
+
 fn checked(result: c_int) -> io::Result<c_int> {
     if result < 0 {
-        return Err(io::Error::last_os_error());
+        return Err(os_error());
     }
     Ok(result)
 }
 
 #[cfg(target_vendor = "apple")]
-fn prepare(stream: &TcpStream) -> io::Result<()> {
+pub(crate) fn guard(fd: c_int) -> io::Result<()> {
     const F_SETFD: c_int = 2;
     const FD_CLOEXEC: c_int = 1;
     const SOL_SOCKET: c_int = 0xffff;
     const SO_NOSIGPIPE: c_int = 0x1022;
-    let fd = stream.as_raw_fd();
     // SAFETY: `fcntl` with `F_SETFD` reads only its integer arguments.
     checked(unsafe { fcntl(fd, F_SETFD, FD_CLOEXEC) })?;
     let on: c_int = 1;
     let length = u32::try_from(size_of::<c_int>()).map_err(|_| io::ErrorKind::InvalidInput)?;
     // SAFETY: `on` is a live `int` of `length` bytes, which the call only reads.
     let set = unsafe { setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, (&raw const on).cast(), length) };
-    checked(set)?;
+    checked(set).map(drop)
+}
+
+#[cfg(target_vendor = "apple")]
+fn prepare(stream: &TcpStream) -> io::Result<()> {
+    guard(stream.as_raw_fd())?;
     stream.set_nonblocking(true)
 }
 
@@ -107,7 +128,7 @@ fn prepare(_stream: &TcpStream) -> io::Result<()> {
     Ok(())
 }
 
-fn start(fd: c_int, address: SocketAddr) -> c_int {
+pub(crate) fn start(fd: c_int, address: SocketAddr) -> c_int {
     let port = address.port().to_be_bytes();
     match address {
         SocketAddr::V4(v4) => {
@@ -146,20 +167,24 @@ fn start(fd: c_int, address: SocketAddr) -> c_int {
     }
 }
 
+pub(crate) fn open_socket(domain: c_int) -> io::Result<OwnedFd> {
+    // SAFETY: `socket` reads only its three integer arguments and returns a descriptor or -1.
+    let raw = checked(unsafe { socket(domain, SOCK_STREAM | SOCKET_FLAGS, 0) })?;
+    // SAFETY: `raw` is a fresh descriptor that nothing else owns.
+    Ok(unsafe { OwnedFd::from_raw_fd(raw) })
+}
+
 pub(crate) fn open_stream(address: SocketAddr) -> io::Result<(TcpStream, bool)> {
     let domain = c_int::from(match address {
         SocketAddr::V4(_) => AF_INET,
         SocketAddr::V6(_) => AF_INET6,
     });
-    // SAFETY: `socket` reads only its three integer arguments and returns a descriptor or -1.
-    let raw = checked(unsafe { socket(domain, SOCK_STREAM | SOCKET_FLAGS, 0) })?;
-    // SAFETY: `raw` is a fresh descriptor that nothing else owns.
-    let stream = TcpStream::from(unsafe { OwnedFd::from_raw_fd(raw) });
+    let stream = TcpStream::from(open_socket(domain)?);
     prepare(&stream)?;
     if start(stream.as_raw_fd(), address) == 0 {
         return Ok((stream, false));
     }
-    let error = io::Error::last_os_error();
+    let error = os_error();
     match error.raw_os_error() {
         Some(EINPROGRESS | EINTR) => Ok((stream, true)),
         _ => Err(error),
