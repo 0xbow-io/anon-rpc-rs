@@ -3156,4 +3156,1313 @@ def sec1.Point.projective
   | sec1.Point.Identity => point.ProjectivePoint.IDENTITY
   | sec1.Point.Affine affine => sec1.AffinePoint.projective affine
 
+/-- [ecc_p256::vartime::field::LIMBS]
+    Source: 'src/vartime/field.rs', lines 1:0-1:34 -/
+@[global_simps, irreducible] def vartime.field.LIMBS : Std.Usize := 4#usize
+
+/-- [ecc_p256::vartime::field::P]
+    Source: 'src/vartime/field.rs', lines 5:0-10:2 -/
+@[global_simps, irreducible]
+def vartime.field.P : Array Std.U64 4#usize :=
+  Array.make 4#usize [
+    18446744073709551615#u64, 4294967295#u64, 0#u64, 18446744069414584321#u64
+    ]
+
+/-- [ecc_p256::vartime::field::P_TOP]
+    Source: 'src/vartime/field.rs', lines 12:0-12:24 -/
+@[global_simps, irreducible]
+def vartime.field.P_TOP : Result Std.U64 :=
+  Array.index_usize vartime.field.P 3#usize
+
+/-- [ecc_p256::vartime::field::ZERO]
+    Source: 'src/vartime/field.rs', lines 14:0-14:42 -/
+@[global_simps, irreducible]
+def vartime.field.ZERO : Array Std.U64 4#usize := Array.repeat 4#usize 0#u64
+
+/-- [ecc_p256::vartime::field::ONE]
+    Source: 'src/vartime/field.rs', lines 16:0-21:2 -/
+@[global_simps, irreducible]
+def vartime.field.ONE : Array Std.U64 4#usize :=
+  Array.make 4#usize [
+    1#u64, 18446744069414584320#u64, 18446744073709551615#u64, 4294967294#u64
+    ]
+
+/-- [ecc_p256::vartime::field::R2]
+    Source: 'src/vartime/field.rs', lines 23:0-28:2 -/
+@[global_simps, irreducible]
+def vartime.field.R2 : Array Std.U64 4#usize :=
+  Array.make 4#usize [
+    3#u64, 18446744056529682431#u64, 18446744073709551614#u64, 21474836477#u64
+    ]
+
+/-- [ecc_p256::vartime::field::CANONICAL_ONE]
+    Source: 'src/vartime/field.rs', lines 30:0-30:42 -/
+@[global_simps, irreducible]
+def vartime.field.CANONICAL_ONE : Array Std.U64 4#usize :=
+  Array.make 4#usize [ 1#u64, 0#u64, 0#u64, 0#u64 ]
+
+/-- [ecc_p256::vartime::field::eq]:
+    Source: 'src/vartime/field.rs', lines 285:0-287:1 -/
+def vartime.field.eq
+  (a : Array Std.U64 4#usize) (b : Array Std.U64 4#usize) : Result Bool := do
+  let i ← Array.index_usize a 0#usize
+  let i1 ← Array.index_usize b 0#usize
+  if i = i1
+  then
+    let i2 ← Array.index_usize a 1#usize
+    let i3 ← Array.index_usize b 1#usize
+    if i2 = i3
+    then
+      let i4 ← Array.index_usize a 2#usize
+      let i5 ← Array.index_usize b 2#usize
+      if i4 = i5
+      then
+        let i6 ← Array.index_usize a 3#usize
+        let i7 ← Array.index_usize b 3#usize
+        ok (i6 = i7)
+      else ok false
+    else ok false
+  else ok false
+
+/-- [ecc_p256::vartime::field::sub_borrow]:
+    Source: 'src/vartime/field.rs', lines 49:0-53:1 -/
+def vartime.field.sub_borrow
+  (a : Std.U64) (b : Std.U64) (borrow : Bool) : Result (Std.U64 × Bool) := do
+  let (difference, first) ← lift (core.num.U64.overflowing_sub a b)
+  let i ← lift (UScalar.cast_fromBool .U64 borrow)
+  let (difference1, second) ←
+    lift (core.num.U64.overflowing_sub difference i)
+  ok (difference1, first || second)
+
+/-- [ecc_p256::vartime::field::reduce_once]:
+    Source: 'src/vartime/field.rs', lines 104:0-114:1 -/
+def vartime.field.reduce_once
+  (value : Array Std.U64 4#usize) (top : Bool) :
+  Result (Array Std.U64 4#usize)
+  := do
+  let i ← Array.index_usize value 0#usize
+  let i1 ← Array.index_usize vartime.field.P 0#usize
+  let (r0, borrow) ← vartime.field.sub_borrow i i1 false
+  let i2 ← Array.index_usize value 1#usize
+  let i3 ← Array.index_usize vartime.field.P 1#usize
+  let (r1, borrow1) ← vartime.field.sub_borrow i2 i3 borrow
+  let i4 ← Array.index_usize value 2#usize
+  let i5 ← Array.index_usize vartime.field.P 2#usize
+  let (r2, borrow2) ← vartime.field.sub_borrow i4 i5 borrow1
+  let i6 ← Array.index_usize value 3#usize
+  let i7 ← Array.index_usize vartime.field.P 3#usize
+  let (r3, borrow3) ← vartime.field.sub_borrow i6 i7 borrow2
+  if borrow3
+  then if top
+       then ok (Array.make 4#usize [ r0, r1, r2, r3 ])
+       else ok value
+  else ok (Array.make 4#usize [ r0, r1, r2, r3 ])
+
+/-- [ecc_p256::vartime::field::wide_mul]:
+    Source: 'src/vartime/field.rs', lines 65:0-68:1 -/
+def vartime.field.wide_mul
+  (a : Std.U64) (b : Std.U64) : Result (Std.U64 × Std.U64) := do
+  let i ← lift (UScalar.cast .U128 a)
+  let i1 ← lift (UScalar.cast .U128 b)
+  let product ← i * i1
+  let i2 ← lift (UScalar.cast .U64 product)
+  let i3 ← product >>> 64#i32
+  let i4 ← lift (UScalar.cast .U64 i3)
+  ok (i2, i4)
+
+/-- [ecc_p256::vartime::field::add_carry]:
+    Source: 'src/vartime/field.rs', lines 42:0-46:1 -/
+def vartime.field.add_carry
+  (a : Std.U64) (b : Std.U64) (carry : Bool) : Result (Std.U64 × Bool) := do
+  let (sum, first) ← lift (core.num.U64.overflowing_add a b)
+  let i ← lift (UScalar.cast_fromBool .U64 carry)
+  let (sum1, second) ← lift (core.num.U64.overflowing_add sum i)
+  ok (sum1, first || second)
+
+/-- [ecc_p256::vartime::field::reduce]: loop body 0:
+    Source: 'src/vartime/field.rs', lines 197:4-206:5 -/
+@[rust_loop_body]
+def vartime.field.reduce_loop.body
+  (low : Array Std.U64 4#usize) (fold : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 4#usize) × Std.Usize) (Array Std.U64
+    4#usize))
+  := do
+  if fold < vartime.field.LIMBS
+  then
+    let m ← Array.index_usize low 0#usize
+    let i ← vartime.field.P_TOP
+    let (top_low, top_high) ← vartime.field.wide_mul m i
+    let i1 ← Array.index_usize low 1#usize
+    let i2 ← m <<< 32#i32
+    let (w0, carry) ← vartime.field.add_carry i1 i2 false
+    let i3 ← Array.index_usize low 2#usize
+    let i4 ← m >>> 32#i32
+    let (w1, carry1) ← vartime.field.add_carry i3 i4 carry
+    let i5 ← Array.index_usize low 3#usize
+    let (w2, carry2) ← vartime.field.add_carry i5 top_low carry1
+    let (w3, _) ← vartime.field.add_carry top_high 0#u64 carry2
+    let fold1 ← fold + 1#usize
+    ok (cont (Array.make 4#usize [ w0, w1, w2, w3 ], fold1))
+  else ok (done low)
+
+/-- [ecc_p256::vartime::field::reduce]: loop 0:
+    Source: 'src/vartime/field.rs', lines 197:4-206:5 -/
+@[rust_loop]
+def vartime.field.reduce_loop
+  (low : Array Std.U64 4#usize) (fold : Std.Usize) :
+  Result (Array Std.U64 4#usize)
+  := do
+  loop
+    (fun (low1, fold1) => vartime.field.reduce_loop.body low1 fold1)
+    (low, fold)
+
+/-- [ecc_p256::vartime::field::reduce]:
+    Source: 'src/vartime/field.rs', lines 193:0-212:1 -/
+def vartime.field.reduce
+  (wide : Array Std.U64 8#usize) : Result (Array Std.U64 4#usize) := do
+  let i ← Array.index_usize wide 0#usize
+  let i1 ← Array.index_usize wide 1#usize
+  let i2 ← Array.index_usize wide 2#usize
+  let i3 ← Array.index_usize wide 3#usize
+  let low ←
+    vartime.field.reduce_loop (Array.make 4#usize [ i, i1, i2, i3 ]) 0#usize
+  let i4 ← Array.index_usize low 0#usize
+  let i5 ← Array.index_usize wide 4#usize
+  let (s0, carry) ← vartime.field.add_carry i4 i5 false
+  let i6 ← Array.index_usize low 1#usize
+  let i7 ← Array.index_usize wide 5#usize
+  let (s1, carry1) ← vartime.field.add_carry i6 i7 carry
+  let i8 ← Array.index_usize low 2#usize
+  let i9 ← Array.index_usize wide 6#usize
+  let (s2, carry2) ← vartime.field.add_carry i8 i9 carry1
+  let i10 ← Array.index_usize low 3#usize
+  let i11 ← Array.index_usize wide 7#usize
+  let (s3, carry3) ← vartime.field.add_carry i10 i11 carry2
+  vartime.field.reduce_once (Array.make 4#usize [ s0, s1, s2, s3 ]) carry3
+
+/-- [ecc_p256::vartime::field::row]:
+    Source: 'src/vartime/field.rs', lines 87:0-97:1 -/
+def vartime.field.row
+  (word : Std.U64) (b : Array Std.U64 4#usize) :
+  Result (Array Std.U64 5#usize)
+  := do
+  let i ← Array.index_usize b 0#usize
+  let (l0, h0) ← vartime.field.wide_mul word i
+  let i1 ← Array.index_usize b 1#usize
+  let (l1, h1) ← vartime.field.wide_mul word i1
+  let i2 ← Array.index_usize b 2#usize
+  let (l2, h2) ← vartime.field.wide_mul word i2
+  let i3 ← Array.index_usize b 3#usize
+  let (l3, h3) ← vartime.field.wide_mul word i3
+  let (r1, carry) ← vartime.field.add_carry l1 h0 false
+  let (r2, carry1) ← vartime.field.add_carry l2 h1 carry
+  let (r3, carry2) ← vartime.field.add_carry l3 h2 carry1
+  let (r4, _) ← vartime.field.add_carry h3 0#u64 carry2
+  ok (Array.make 5#usize [ l0, r1, r2, r3, r4 ])
+
+/-- [ecc_p256::vartime::field::add_row]:
+    Source: 'src/vartime/field.rs', lines 121:0-129:1 -/
+def vartime.field.add_row
+  (low : Array Std.U64 4#usize) (word : Std.U64) (b : Array Std.U64 4#usize) :
+  Result (Array Std.U64 5#usize)
+  := do
+  let next ← vartime.field.row word b
+  let i ← Array.index_usize low 0#usize
+  let i1 ← Array.index_usize next 0#usize
+  let (w0, carry) ← vartime.field.add_carry i i1 false
+  let i2 ← Array.index_usize low 1#usize
+  let i3 ← Array.index_usize next 1#usize
+  let (w1, carry1) ← vartime.field.add_carry i2 i3 carry
+  let i4 ← Array.index_usize low 2#usize
+  let i5 ← Array.index_usize next 2#usize
+  let (w2, carry2) ← vartime.field.add_carry i4 i5 carry1
+  let i6 ← Array.index_usize low 3#usize
+  let i7 ← Array.index_usize next 3#usize
+  let (w3, carry3) ← vartime.field.add_carry i6 i7 carry2
+  let i8 ← Array.index_usize next 4#usize
+  let (w4, _) ← vartime.field.add_carry i8 0#u64 carry3
+  ok (Array.make 5#usize [ w0, w1, w2, w3, w4 ])
+
+/-- [ecc_p256::vartime::field::product]:
+    Source: 'src/vartime/field.rs', lines 136:0-142:1 -/
+def vartime.field.product
+  (a : Array Std.U64 4#usize) (b : Array Std.U64 4#usize) :
+  Result (Array Std.U64 8#usize)
+  := do
+  let i ← Array.index_usize a 0#usize
+  let r0 ← vartime.field.row i b
+  let i1 ← Array.index_usize r0 1#usize
+  let i2 ← Array.index_usize r0 2#usize
+  let i3 ← Array.index_usize r0 3#usize
+  let i4 ← Array.index_usize r0 4#usize
+  let i5 ← Array.index_usize a 1#usize
+  let r1 ← vartime.field.add_row (Array.make 4#usize [ i1, i2, i3, i4 ]) i5 b
+  let i6 ← Array.index_usize r1 1#usize
+  let i7 ← Array.index_usize r1 2#usize
+  let i8 ← Array.index_usize r1 3#usize
+  let i9 ← Array.index_usize r1 4#usize
+  let i10 ← Array.index_usize a 2#usize
+  let r2 ←
+    vartime.field.add_row (Array.make 4#usize [ i6, i7, i8, i9 ]) i10 b
+  let i11 ← Array.index_usize r2 1#usize
+  let i12 ← Array.index_usize r2 2#usize
+  let i13 ← Array.index_usize r2 3#usize
+  let i14 ← Array.index_usize r2 4#usize
+  let i15 ← Array.index_usize a 3#usize
+  let r3 ←
+    vartime.field.add_row (Array.make 4#usize [ i11, i12, i13, i14 ]) i15 b
+  let i16 ← Array.index_usize r0 0#usize
+  let i17 ← Array.index_usize r1 0#usize
+  let i18 ← Array.index_usize r2 0#usize
+  let i19 ← Array.index_usize r3 0#usize
+  let i20 ← Array.index_usize r3 1#usize
+  let i21 ← Array.index_usize r3 2#usize
+  let i22 ← Array.index_usize r3 3#usize
+  let i23 ← Array.index_usize r3 4#usize
+  ok (Array.make 8#usize [ i16, i17, i18, i19, i20, i21, i22, i23 ])
+
+/-- [ecc_p256::vartime::field::mul]:
+    Source: 'src/vartime/field.rs', lines 220:0-222:1 -/
+def vartime.field.mul
+  (a : Array Std.U64 4#usize) (b : Array Std.U64 4#usize) :
+  Result (Array Std.U64 4#usize)
+  := do
+  let a1 ← vartime.field.product a b
+  vartime.field.reduce a1
+
+/-- [ecc_p256::vartime::field::to_montgomery]:
+    Source: 'src/vartime/field.rs', lines 299:0-301:1 -/
+def vartime.field.to_montgomery
+  (a : Array Std.U64 4#usize) : Result (Array Std.U64 4#usize) := do
+  vartime.field.mul a vartime.field.R2
+
+/-- [ecc_p256::vartime::field::_]
+    Source: 'src/vartime/field.rs', lines 32:0-35:2 -/
+@[global_simps, irreducible]
+def vartime.field._ : Result Unit := do
+  let a ← vartime.field.to_montgomery vartime.field.CANONICAL_ONE
+  let b ← vartime.field.eq a vartime.field.ONE
+  massert b
+
+/-- [ecc_p256::vartime::field::from_montgomery]:
+    Source: 'src/vartime/field.rs', lines 304:0-306:1 -/
+def vartime.field.from_montgomery
+  (a : Array Std.U64 4#usize) : Result (Array Std.U64 4#usize) := do
+  vartime.field.mul a vartime.field.CANONICAL_ONE
+
+/-- [ecc_p256::vartime::field::_#1]
+    Source: 'src/vartime/field.rs', lines 36:0-39:2 -/
+@[global_simps, irreducible]
+def vartime.field.__1 : Result Unit := do
+  let a ← vartime.field.from_montgomery vartime.field.ONE
+  let b ← vartime.field.eq a vartime.field.CANONICAL_ONE
+  massert b
+
+/-- [ecc_p256::vartime::field::square_product]:
+    Source: 'src/vartime/field.rs', lines 149:0-186:1 -/
+def vartime.field.square_product
+  (a : Array Std.U64 4#usize) : Result (Array Std.U64 8#usize) := do
+  let i ← Array.index_usize a 0#usize
+  let i1 ← Array.index_usize a 1#usize
+  let (l01, h01) ← vartime.field.wide_mul i i1
+  let i2 ← Array.index_usize a 2#usize
+  let (l02, h02) ← vartime.field.wide_mul i i2
+  let i3 ← Array.index_usize a 3#usize
+  let (l03, h03) ← vartime.field.wide_mul i i3
+  let (l12, h12) ← vartime.field.wide_mul i1 i2
+  let (l13, h13) ← vartime.field.wide_mul i1 i3
+  let (l23, h23) ← vartime.field.wide_mul i2 i3
+  let (c2, carry) ← vartime.field.add_carry l02 h01 false
+  let (c3, carry1) ← vartime.field.add_carry l03 h02 carry
+  let (c4, _) ← vartime.field.add_carry h03 0#u64 carry1
+  let (c31, carry2) ← vartime.field.add_carry c3 l12 false
+  let (c41, carry3) ← vartime.field.add_carry c4 l13 carry2
+  let (c5, _) ← vartime.field.add_carry h13 0#u64 carry3
+  let (c42, carry4) ← vartime.field.add_carry c41 h12 false
+  let (c51, carry5) ← vartime.field.add_carry c5 l23 carry4
+  let (c6, _) ← vartime.field.add_carry h23 0#u64 carry5
+  let i4 ← l01 <<< 1#i32
+  let i5 ← c2 <<< 1#i32
+  let i6 ← l01 >>> 63#i32
+  let i7 ← lift (i5 ||| i6)
+  let i8 ← c31 <<< 1#i32
+  let i9 ← c2 >>> 63#i32
+  let i10 ← lift (i8 ||| i9)
+  let i11 ← c42 <<< 1#i32
+  let i12 ← c31 >>> 63#i32
+  let i13 ← lift (i11 ||| i12)
+  let i14 ← c51 <<< 1#i32
+  let i15 ← c42 >>> 63#i32
+  let i16 ← lift (i14 ||| i15)
+  let i17 ← c6 <<< 1#i32
+  let i18 ← c51 >>> 63#i32
+  let i19 ← lift (i17 ||| i18)
+  let i20 ← c6 >>> 63#i32
+  let (d0, e0) ← vartime.field.wide_mul i i
+  let (d1, e1) ← vartime.field.wide_mul i1 i1
+  let (d2, e2) ← vartime.field.wide_mul i2 i2
+  let (d3, e3) ← vartime.field.wide_mul i3 i3
+  let i21 ←
+    Array.index_usize (Array.make 7#usize [ i4, i7, i10, i13, i16, i19, i20 ])
+      0#usize
+  let (x1, carry6) ← vartime.field.add_carry i21 e0 false
+  let i22 ←
+    Array.index_usize (Array.make 7#usize [ i4, i7, i10, i13, i16, i19, i20 ])
+      1#usize
+  let (x2, carry7) ← vartime.field.add_carry i22 d1 carry6
+  let i23 ←
+    Array.index_usize (Array.make 7#usize [ i4, i7, i10, i13, i16, i19, i20 ])
+      2#usize
+  let (x3, carry8) ← vartime.field.add_carry i23 e1 carry7
+  let i24 ←
+    Array.index_usize (Array.make 7#usize [ i4, i7, i10, i13, i16, i19, i20 ])
+      3#usize
+  let (x4, carry9) ← vartime.field.add_carry i24 d2 carry8
+  let i25 ←
+    Array.index_usize (Array.make 7#usize [ i4, i7, i10, i13, i16, i19, i20 ])
+      4#usize
+  let (x5, carry10) ← vartime.field.add_carry i25 e2 carry9
+  let i26 ←
+    Array.index_usize (Array.make 7#usize [ i4, i7, i10, i13, i16, i19, i20 ])
+      5#usize
+  let (x6, carry11) ← vartime.field.add_carry i26 d3 carry10
+  let i27 ←
+    Array.index_usize (Array.make 7#usize [ i4, i7, i10, i13, i16, i19, i20 ])
+      6#usize
+  let (x7, _) ← vartime.field.add_carry i27 e3 carry11
+  ok (Array.make 8#usize [ d0, x1, x2, x3, x4, x5, x6, x7 ])
+
+/-- [ecc_p256::vartime::field::square]:
+    Source: 'src/vartime/field.rs', lines 230:0-232:1 -/
+def vartime.field.square
+  (a : Array Std.U64 4#usize) : Result (Array Std.U64 4#usize) := do
+  let a1 ← vartime.field.square_product a
+  vartime.field.reduce a1
+
+/-- [ecc_p256::vartime::field::add]:
+    Source: 'src/vartime/field.rs', lines 240:0-246:1 -/
+def vartime.field.add
+  (a : Array Std.U64 4#usize) (b : Array Std.U64 4#usize) :
+  Result (Array Std.U64 4#usize)
+  := do
+  let i ← Array.index_usize a 0#usize
+  let i1 ← Array.index_usize b 0#usize
+  let (s0, carry) ← vartime.field.add_carry i i1 false
+  let i2 ← Array.index_usize a 1#usize
+  let i3 ← Array.index_usize b 1#usize
+  let (s1, carry1) ← vartime.field.add_carry i2 i3 carry
+  let i4 ← Array.index_usize a 2#usize
+  let i5 ← Array.index_usize b 2#usize
+  let (s2, carry2) ← vartime.field.add_carry i4 i5 carry1
+  let i6 ← Array.index_usize a 3#usize
+  let i7 ← Array.index_usize b 3#usize
+  let (s3, carry3) ← vartime.field.add_carry i6 i7 carry2
+  vartime.field.reduce_once (Array.make 4#usize [ s0, s1, s2, s3 ]) carry3
+
+/-- [ecc_p256::vartime::field::sub]:
+    Source: 'src/vartime/field.rs', lines 254:0-267:1 -/
+def vartime.field.sub
+  (a : Array Std.U64 4#usize) (b : Array Std.U64 4#usize) :
+  Result (Array Std.U64 4#usize)
+  := do
+  let i ← Array.index_usize a 0#usize
+  let i1 ← Array.index_usize b 0#usize
+  let (d0, borrow) ← vartime.field.sub_borrow i i1 false
+  let i2 ← Array.index_usize a 1#usize
+  let i3 ← Array.index_usize b 1#usize
+  let (d1, borrow1) ← vartime.field.sub_borrow i2 i3 borrow
+  let i4 ← Array.index_usize a 2#usize
+  let i5 ← Array.index_usize b 2#usize
+  let (d2, borrow2) ← vartime.field.sub_borrow i4 i5 borrow1
+  let i6 ← Array.index_usize a 3#usize
+  let i7 ← Array.index_usize b 3#usize
+  let (d3, borrow3) ← vartime.field.sub_borrow i6 i7 borrow2
+  if borrow3
+  then
+    let i8 ← Array.index_usize vartime.field.P 0#usize
+    let (r0, carry) ← vartime.field.add_carry d0 i8 false
+    let i9 ← Array.index_usize vartime.field.P 1#usize
+    let (r1, carry1) ← vartime.field.add_carry d1 i9 carry
+    let i10 ← Array.index_usize vartime.field.P 2#usize
+    let (r2, carry2) ← vartime.field.add_carry d2 i10 carry1
+    let i11 ← Array.index_usize vartime.field.P 3#usize
+    let (r3, _) ← vartime.field.add_carry d3 i11 carry2
+    ok (Array.make 4#usize [ r0, r1, r2, r3 ])
+  else ok (Array.make 4#usize [ d0, d1, d2, d3 ])
+
+/-- [ecc_p256::vartime::field::double]:
+    Source: 'src/vartime/field.rs', lines 270:0-272:1 -/
+def vartime.field.double
+  (a : Array Std.U64 4#usize) : Result (Array Std.U64 4#usize) := do
+  vartime.field.add a a
+
+/-- [ecc_p256::vartime::field::neg]:
+    Source: 'src/vartime/field.rs', lines 275:0-277:1 -/
+def vartime.field.neg
+  (a : Array Std.U64 4#usize) : Result (Array Std.U64 4#usize) := do
+  vartime.field.sub vartime.field.ZERO a
+
+/-- [ecc_p256::vartime::field::is_zero]:
+    Source: 'src/vartime/field.rs', lines 280:0-282:1 -/
+def vartime.field.is_zero (a : Array Std.U64 4#usize) : Result Bool := do
+  let i ← Array.index_usize a 0#usize
+  let i1 ← Array.index_usize a 1#usize
+  let i2 ← lift (i ||| i1)
+  let i3 ← Array.index_usize a 2#usize
+  let i4 ← lift (i2 ||| i3)
+  let i5 ← Array.index_usize a 3#usize
+  let i6 ← lift (i4 ||| i5)
+  ok (i6 = 0#u64)
+
+/-- [ecc_p256::vartime::field::is_canonical]:
+    Source: 'src/vartime/field.rs', lines 290:0-296:1 -/
+def vartime.field.is_canonical (a : Array Std.U64 4#usize) : Result Bool := do
+  let i ← Array.index_usize a 0#usize
+  let i1 ← Array.index_usize vartime.field.P 0#usize
+  let (_, borrow) ← vartime.field.sub_borrow i i1 false
+  let i2 ← Array.index_usize a 1#usize
+  let i3 ← Array.index_usize vartime.field.P 1#usize
+  let (_, borrow1) ← vartime.field.sub_borrow i2 i3 borrow
+  let i4 ← Array.index_usize a 2#usize
+  let i5 ← Array.index_usize vartime.field.P 2#usize
+  let (_, borrow2) ← vartime.field.sub_borrow i4 i5 borrow1
+  let i6 ← Array.index_usize a 3#usize
+  let i7 ← Array.index_usize vartime.field.P 3#usize
+  let (_, borrow3) ← vartime.field.sub_borrow i6 i7 borrow2
+  ok borrow3
+
+/-- [ecc_p256::vartime::field::invert]: loop body 0:
+    Source: 'src/vartime/field.rs', lines 318:4-324:5 -/
+@[rust_loop_body]
+def vartime.field.invert_loop.body
+  (a : Array Std.U64 4#usize) (exponent : Array Std.U64 4#usize)
+  (acc : Array Std.U64 4#usize) (bit : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 4#usize) × Std.Usize) (Array Std.U64
+    4#usize))
+  := do
+  if bit > 0#usize
+  then
+    let bit1 ← bit - 1#usize
+    let acc1 ← vartime.field.square acc
+    let i ← bit1 / 64#usize
+    let i1 ← Array.index_usize exponent i
+    let i2 ← bit1 % 64#usize
+    let i3 ← i1 >>> i2
+    let i4 ← lift (i3 &&& 1#u64)
+    if i4 = 1#u64
+    then let acc2 ← vartime.field.mul acc1 a
+         ok (cont (acc2, bit1))
+    else ok (cont (acc1, bit1))
+  else ok (done acc)
+
+/-- [ecc_p256::vartime::field::invert]: loop 0:
+    Source: 'src/vartime/field.rs', lines 318:4-324:5 -/
+@[rust_loop]
+def vartime.field.invert_loop
+  (a : Array Std.U64 4#usize) (exponent : Array Std.U64 4#usize)
+  (acc : Array Std.U64 4#usize) (bit : Std.Usize) :
+  Result (Array Std.U64 4#usize)
+  := do
+  loop
+    (fun (acc1, bit1) => vartime.field.invert_loop.body a exponent acc1 bit1)
+    (acc, bit)
+
+/-- [ecc_p256::vartime::field::invert]:
+    Source: 'src/vartime/field.rs', lines 313:0-326:1 -/
+def vartime.field.invert
+  (a : Array Std.U64 4#usize) : Result (Array Std.U64 4#usize) := do
+  let i ← Array.index_usize vartime.field.P 0#usize
+  let i1 ← i - 2#u64
+  let i2 ← Array.index_usize vartime.field.P 1#usize
+  let i3 ← Array.index_usize vartime.field.P 2#usize
+  let i4 ← Array.index_usize vartime.field.P 3#usize
+  let bit ← 4#usize * 64#usize
+  vartime.field.invert_loop a (Array.make 4#usize [ i1, i2, i3, i4 ])
+    vartime.field.ONE bit
+
+/-- [ecc_p256::vartime::point::{ecc_p256::vartime::point::Jacobian}::is_identity]:
+    Source: 'src/vartime/point.rs', lines 45:4-47:5 -/
+def vartime.point.Jacobian.is_identity
+  (self : vartime.point.Jacobian) : Result Bool := do
+  vartime.field.is_zero self.z
+
+/-- [ecc_p256::vartime::point::{ecc_p256::vartime::point::Jacobian}::x_is]:
+    Source: 'src/vartime/point.rs', lines 127:4-129:5 -/
+def vartime.point.Jacobian.x_is
+  (self : vartime.point.Jacobian) (x : Array Std.U64 4#usize) :
+  Result Bool
+  := do
+  let b ← vartime.point.Jacobian.is_identity self
+  if b
+  then ok false
+  else
+    let a ← vartime.field.square self.z
+    let a1 ← vartime.field.mul x a
+    vartime.field.eq a1 self.x
+
+/-- [ecc_p256::vartime::mul::x_matches]: loop body 0:
+    Source: 'src/vartime/mul.rs', lines 178:4-184:5 -/
+@[rust_loop_body]
+def vartime.mul.x_matches_loop.body
+  (r : Array Std.U64 4#usize) (n : Array Std.U64 4#usize)
+  (sum : Array Std.U64 4#usize) (carry : Bool) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 4#usize) × Bool × Std.Usize) ((Array
+    Std.U64 4#usize) × Bool))
+  := do
+  if i < field.LIMBS
+  then
+    let i1 ← Array.index_usize r i
+    let i2 ← Array.index_usize n i
+    let (s, c1) ← lift (core.num.U64.overflowing_add i1 i2)
+    let i3 ← lift (core.convert.num.FromU64Bool.from carry)
+    let (s1, c2) ← lift (core.num.U64.overflowing_add s i3)
+    let a ← Array.update sum i s1
+    let i4 ← i + 1#usize
+    ok (cont (a, c1 || c2, i4))
+  else ok (done (sum, carry))
+
+/-- [ecc_p256::vartime::mul::x_matches]: loop 0:
+    Source: 'src/vartime/mul.rs', lines 178:4-184:5 -/
+@[rust_loop]
+def vartime.mul.x_matches_loop
+  (r : Array Std.U64 4#usize) (n : Array Std.U64 4#usize)
+  (sum : Array Std.U64 4#usize) (carry : Bool) (i : Std.Usize) :
+  Result ((Array Std.U64 4#usize) × Bool)
+  := do
+  loop
+    (fun (sum1, carry1, i1) => vartime.mul.x_matches_loop.body r n sum1 carry1
+      i1)
+    (sum, carry, i)
+
+/-- [ecc_p256::vartime::mul::x_matches]:
+    Source: 'src/vartime/mul.rs', lines 169:0-186:1 -/
+def vartime.mul.x_matches
+  (point : vartime.point.Jacobian) (r : Array Std.U64 4#usize) :
+  Result Bool
+  := do
+  let a ← vartime.field.to_montgomery r
+  let b ← vartime.point.Jacobian.x_is point a
+  if b
+  then ok true
+  else
+    let n ← field.order
+    let sum := Array.repeat 4#usize 0#u64
+    let (sum1, carry) ← vartime.mul.x_matches_loop r n sum false 0#usize
+    if carry
+    then ok false
+    else
+      let b1 ← vartime.field.is_canonical sum1
+      if b1
+      then
+        let a1 ← vartime.field.to_montgomery sum1
+        vartime.point.Jacobian.x_is point a1
+      else ok false
+
+/-- [ecc_p256::vartime::table::G_WIDTH]
+    Source: 'src/vartime/table.rs', lines 5:0-5:34 -/
+@[global_simps, irreducible] def vartime.table.G_WIDTH : Std.U32 := 7#u32
+
+/-- [ecc_p256::vartime::point::{ecc_p256::vartime::point::Jacobian}::double]:
+    Source: 'src/vartime/point.rs', lines 59:4-76:5 -/
+def vartime.point.Jacobian.double
+  (self : vartime.point.Jacobian) : Result vartime.point.Jacobian := do
+  let delta ← vartime.field.square self.z
+  let gamma ← vartime.field.square self.y
+  let beta ← vartime.field.mul self.x gamma
+  let a ← vartime.field.sub self.x delta
+  let a1 ← vartime.field.add self.x delta
+  let alpha ← vartime.field.mul a a1
+  let a2 ← vartime.field.double alpha
+  let alpha1 ← vartime.field.add a2 alpha
+  let a3 ← vartime.field.double beta
+  let beta4 ← vartime.field.double a3
+  let a4 ← vartime.field.square alpha1
+  let a5 ← vartime.field.double beta4
+  let x3 ← vartime.field.sub a4 a5
+  let a6 ← vartime.field.mul self.y self.z
+  let z3 ← vartime.field.double a6
+  let gamma2 ← vartime.field.square gamma
+  let a7 ← vartime.field.double gamma2
+  let a8 ← vartime.field.double a7
+  let gamma8 ← vartime.field.double a8
+  let a9 ← vartime.field.sub beta4 x3
+  let a10 ← vartime.field.mul alpha1 a9
+  let y3 ← vartime.field.sub a10 gamma8
+  ok { x := x3, y := y3, z := z3 }
+
+/-- [ecc_p256::vartime::point::{ecc_p256::vartime::point::Jacobian}::IDENTITY]
+    Source: 'src/vartime/point.rs', lines 38:4-42:6 -/
+@[global_simps, irreducible]
+def vartime.point.Jacobian.IDENTITY : vartime.point.Jacobian :=
+  { x := vartime.field.ONE, y := vartime.field.ONE, z := vartime.field.ZERO }
+
+/-- [ecc_p256::vartime::table::GENERATOR]
+    Source: 'src/vartime/table.rs', lines 9:0-12:2 -/
+@[global_simps, irreducible]
+def vartime.table.GENERATOR : Result vartime.point.Affine := do
+  let f ← point.GX
+  let a ←
+    ecc_field.element.Fe.to_canonical
+      field.BaseField.Insts.Ecc_fieldElementFieldParams4 f
+  let a1 ← vartime.field.to_montgomery a
+  let f1 ← point.GY
+  let a2 ←
+    ecc_field.element.Fe.to_canonical
+      field.BaseField.Insts.Ecc_fieldElementFieldParams4 f1
+  let a3 ← vartime.field.to_montgomery a2
+  ok { x := a1, y := a3 }
+
+/-- [ecc_p256::vartime::table::TABLE_ENTRIES]
+    Source: 'src/vartime/table.rs', lines 7:0-7:59 -/
+@[global_simps, irreducible]
+def vartime.table.TABLE_ENTRIES : Result Std.Usize := do
+  let i ← vartime.table.G_WIDTH - 2#u32
+  1#usize <<< i
+
+/-- [ecc_p256::vartime::point::finish]:
+    Source: 'src/vartime/point.rs', lines 132:0-143:1 -/
+def vartime.point.finish
+  (h : Array Std.U64 4#usize) (r : Array Std.U64 4#usize)
+  (u1 : Array Std.U64 4#usize) (s1 : Array Std.U64 4#usize)
+  (z3 : Array Std.U64 4#usize) :
+  Result vartime.point.Jacobian
+  := do
+  let hh ← vartime.field.square h
+  let hhh ← vartime.field.mul h hh
+  let v ← vartime.field.mul u1 hh
+  let a ← vartime.field.square r
+  let a1 ← vartime.field.sub a hhh
+  let a2 ← vartime.field.double v
+  let x3 ← vartime.field.sub a1 a2
+  let a3 ← vartime.field.sub v x3
+  let a4 ← vartime.field.mul r a3
+  let a5 ← vartime.field.mul s1 hhh
+  let y3 ← vartime.field.sub a4 a5
+  ok { x := x3, y := y3, z := z3 }
+
+/-- [ecc_p256::vartime::point::{ecc_p256::vartime::point::Jacobian}::add]:
+    Source: 'src/vartime/point.rs', lines 79:4-103:5 -/
+def vartime.point.Jacobian.add
+  (self : vartime.point.Jacobian) (other : vartime.point.Jacobian) :
+  Result vartime.point.Jacobian
+  := do
+  let b ← vartime.point.Jacobian.is_identity self
+  if b
+  then ok other
+  else
+    let b1 ← vartime.point.Jacobian.is_identity other
+    if b1
+    then ok self
+    else
+      let z1z1 ← vartime.field.square self.z
+      let z2z2 ← vartime.field.square other.z
+      let u1 ← vartime.field.mul self.x z2z2
+      let u2 ← vartime.field.mul other.x z1z1
+      let a ← vartime.field.mul other.z z2z2
+      let s1 ← vartime.field.mul self.y a
+      let a1 ← vartime.field.mul self.z z1z1
+      let s2 ← vartime.field.mul other.y a1
+      let h ← vartime.field.sub u2 u1
+      let r ← vartime.field.sub s2 s1
+      let b2 ← vartime.field.is_zero h
+      if b2
+      then
+        let b3 ← vartime.field.is_zero r
+        if b3
+        then vartime.point.Jacobian.double self
+        else ok vartime.point.Jacobian.IDENTITY
+      else
+        let a2 ← vartime.field.mul self.z other.z
+        let z3 ← vartime.field.mul a2 h
+        vartime.point.finish h r u1 s1 z3
+
+/-- [ecc_p256::vartime::point::{impl core::clone::Clone for ecc_p256::vartime::point::Jacobian}::clone]:
+    Source: 'src/vartime/point.rs', lines 30:9-30:14
+    Visibility: public -/
+def vartime.point.Jacobian.Insts.CoreCloneClone.clone
+  (self : vartime.point.Jacobian) : Result vartime.point.Jacobian := do
+  ok self
+
+/-- Trait implementation: [ecc_p256::vartime::point::{impl core::clone::Clone for ecc_p256::vartime::point::Jacobian}]
+    Source: 'src/vartime/point.rs', lines 30:9-30:14 -/
+@[reducible]
+def vartime.point.Jacobian.Insts.CoreCloneClone : core.clone.Clone
+  vartime.point.Jacobian := {
+  clone := vartime.point.Jacobian.Insts.CoreCloneClone.clone
+}
+
+/-- [ecc_p256::vartime::point::{ecc_p256::vartime::point::Affine}::jacobian]:
+    Source: 'src/vartime/point.rs', lines 21:4-27:5 -/
+def vartime.point.Affine.jacobian
+  (self : vartime.point.Affine) : Result vartime.point.Jacobian := do
+  ok { x := self.x, y := self.y, z := vartime.field.ONE }
+
+/-- [ecc_p256::vartime::table::jacobian_multiples]: loop body 0:
+    Source: 'src/vartime/table.rs', lines 23:4-30:5 -/
+@[rust_loop_body]
+def vartime.table.jacobian_multiples_loop.body
+  (twice : vartime.point.Jacobian)
+  (out : Array vartime.point.Jacobian 32#usize) (entry : Std.Usize) :
+  Result (ControlFlow ((Array vartime.point.Jacobian 32#usize) × Std.Usize)
+    (Array vartime.point.Jacobian 32#usize))
+  := do
+  let i ← vartime.table.TABLE_ENTRIES
+  if entry < i
+  then
+    let i1 ← entry - 1#usize
+    let j ← Array.index_usize out i1
+    let j1 ← vartime.point.Jacobian.add j twice
+    let out1 ← Array.update out entry j1
+    let j2 ← Array.index_usize out1 entry
+    let b ← vartime.point.Jacobian.is_identity j2
+    massert (¬ b)
+    let entry1 ← entry + 1#usize
+    ok (cont (out1, entry1))
+  else ok (done out)
+
+/-- [ecc_p256::vartime::table::jacobian_multiples]: loop 0:
+    Source: 'src/vartime/table.rs', lines 23:4-30:5 -/
+@[rust_loop]
+def vartime.table.jacobian_multiples_loop
+  (twice : vartime.point.Jacobian)
+  (out : Array vartime.point.Jacobian 32#usize) (entry : Std.Usize) :
+  Result (Array vartime.point.Jacobian 32#usize)
+  := do
+  loop
+    (fun (out1, entry1) => vartime.table.jacobian_multiples_loop.body twice
+      out1 entry1)
+    (out, entry)
+
+/-- [ecc_p256::vartime::table::jacobian_multiples]:
+    Source: 'src/vartime/table.rs', lines 18:0-32:1 -/
+def vartime.table.jacobian_multiples
+  : Result (Array vartime.point.Jacobian 32#usize) := do
+  let a ← vartime.table.GENERATOR
+  let j ← vartime.point.Affine.jacobian a
+  let twice ← vartime.point.Jacobian.double j
+  let j1 ← vartime.point.Affine.jacobian a
+  let out := Array.repeat 32#usize j1
+  vartime.table.jacobian_multiples_loop twice out 1#usize
+
+/-- [ecc_p256::vartime::point::{impl core::clone::Clone for ecc_p256::vartime::point::Affine}::clone]:
+    Source: 'src/vartime/point.rs', lines 5:9-5:14
+    Visibility: public -/
+def vartime.point.Affine.Insts.CoreCloneClone.clone
+  (self : vartime.point.Affine) : Result vartime.point.Affine := do
+  ok self
+
+/-- Trait implementation: [ecc_p256::vartime::point::{impl core::clone::Clone for ecc_p256::vartime::point::Affine}]
+    Source: 'src/vartime/point.rs', lines 5:9-5:14 -/
+@[reducible]
+def vartime.point.Affine.Insts.CoreCloneClone : core.clone.Clone
+  vartime.point.Affine := {
+  clone := vartime.point.Affine.Insts.CoreCloneClone.clone
+}
+
+/-- [ecc_p256::vartime::table::odd_multiples]: loop body 0:
+    Source: 'src/vartime/table.rs', lines 44:4-48:5 -/
+@[rust_loop_body]
+def vartime.table.odd_multiples_loop0.body
+  (points : Array vartime.point.Jacobian 32#usize)
+  («prefix» : Array (Array Std.U64 4#usize) 32#usize)
+  (running : Array Std.U64 4#usize) (entry : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U64 4#usize) 32#usize) × (Array
+    Std.U64 4#usize) × Std.Usize) ((Array (Array Std.U64 4#usize) 32#usize) ×
+    (Array Std.U64 4#usize) × Std.Usize))
+  := do
+  let i ← vartime.table.TABLE_ENTRIES
+  if entry < i
+  then
+    let a ← Array.update «prefix» entry running
+    let j ← Array.index_usize points entry
+    let running1 ← vartime.field.mul running j.z
+    let entry1 ← entry + 1#usize
+    ok (cont (a, running1, entry1))
+  else ok (done («prefix», running, entry))
+
+/-- [ecc_p256::vartime::table::odd_multiples]: loop 0:
+    Source: 'src/vartime/table.rs', lines 44:4-48:5 -/
+@[rust_loop]
+def vartime.table.odd_multiples_loop0
+  (points : Array vartime.point.Jacobian 32#usize)
+  («prefix» : Array (Array Std.U64 4#usize) 32#usize)
+  (running : Array Std.U64 4#usize) (entry : Std.Usize) :
+  Result ((Array (Array Std.U64 4#usize) 32#usize) × (Array Std.U64 4#usize)
+    × Std.Usize)
+  := do
+  loop
+    (fun (prefix1, running1, entry1) => vartime.table.odd_multiples_loop0.body
+      points prefix1 running1 entry1)
+    («prefix», running, entry)
+
+/-- [ecc_p256::vartime::table::odd_multiples]: loop body 1:
+    Source: 'src/vartime/table.rs', lines 52:4-65:5 -/
+@[rust_loop_body]
+def vartime.table.odd_multiples_loop1.body
+  (points : Array vartime.point.Jacobian 32#usize)
+  («prefix» : Array (Array Std.U64 4#usize) 32#usize) (entry : Std.Usize)
+  (inverse : Array Std.U64 4#usize) (out : Array vartime.point.Affine 32#usize)
+  :
+  Result (ControlFlow (Std.Usize × (Array Std.U64 4#usize) × (Array
+    vartime.point.Affine 32#usize)) (Array vartime.point.Affine 32#usize))
+  := do
+  if entry > 0#usize
+  then
+    let entry1 ← entry - 1#usize
+    let a ← Array.index_usize «prefix» entry1
+    let z_inv ← vartime.field.mul inverse a
+    let j ← Array.index_usize points entry1
+    let inverse1 ← vartime.field.mul inverse j.z
+    let z_inv2 ← vartime.field.square z_inv
+    let a1 ← vartime.field.mul j.x z_inv2
+    let a2 ← vartime.field.mul z_inv2 z_inv
+    let a3 ← vartime.field.mul j.y a2
+    let out1 ←
+      Array.update out entry1 ({ x := a1, y := a3 } : vartime.point.Affine)
+    let a4 ← Array.index_usize out1 entry1
+    let j1 ← vartime.point.Affine.jacobian a4
+    let b ← vartime.point.Jacobian.x_is j1 a4.x
+    massert b
+    ok (cont (entry1, inverse1, out1))
+  else ok (done out)
+
+/-- [ecc_p256::vartime::table::odd_multiples]: loop 1:
+    Source: 'src/vartime/table.rs', lines 52:4-65:5 -/
+@[rust_loop]
+def vartime.table.odd_multiples_loop1
+  (points : Array vartime.point.Jacobian 32#usize)
+  («prefix» : Array (Array Std.U64 4#usize) 32#usize) (entry : Std.Usize)
+  (inverse : Array Std.U64 4#usize) (out : Array vartime.point.Affine 32#usize)
+  :
+  Result (Array vartime.point.Affine 32#usize)
+  := do
+  loop
+    (fun (entry1, inverse1, out1) => vartime.table.odd_multiples_loop1.body
+      points «prefix» entry1 inverse1 out1)
+    (entry, inverse, out)
+
+/-- [ecc_p256::vartime::table::odd_multiples]:
+    Source: 'src/vartime/table.rs', lines 38:0-67:1 -/
+def vartime.table.odd_multiples
+  : Result (Array vartime.point.Affine 32#usize) := do
+  let points ← vartime.table.jacobian_multiples
+  let «prefix» := Array.repeat 32#usize vartime.field.ONE
+  let (prefix1, running, entry) ←
+    vartime.table.odd_multiples_loop0 points «prefix» vartime.field.ONE
+      0#usize
+  let inverse ← vartime.field.invert running
+  let a ← vartime.table.GENERATOR
+  let out := Array.repeat 32#usize a
+  vartime.table.odd_multiples_loop1 points prefix1 entry inverse out
+
+/-- [ecc_p256::vartime::table::G_ODD]
+    Source: 'src/vartime/table.rs', lines 69:0-69:67 -/
+@[global_simps, irreducible]
+def vartime.table.G_ODD : Result (Array vartime.point.Affine 32#usize) :=
+  vartime.table.odd_multiples
+
+/-- [ecc_p256::vartime::point::{ecc_p256::vartime::point::Jacobian}::add_affine]:
+    Source: 'src/vartime/point.rs', lines 106:4-124:5 -/
+def vartime.point.Jacobian.add_affine
+  (self : vartime.point.Jacobian) (other : vartime.point.Affine) :
+  Result vartime.point.Jacobian
+  := do
+  let b ← vartime.point.Jacobian.is_identity self
+  if b
+  then vartime.point.Affine.jacobian other
+  else
+    let z1z1 ← vartime.field.square self.z
+    let u2 ← vartime.field.mul other.x z1z1
+    let a ← vartime.field.mul self.z z1z1
+    let s2 ← vartime.field.mul other.y a
+    let h ← vartime.field.sub u2 self.x
+    let r ← vartime.field.sub s2 self.y
+    let b1 ← vartime.field.is_zero h
+    if b1
+    then
+      let b2 ← vartime.field.is_zero r
+      if b2
+      then vartime.point.Jacobian.double self
+      else ok vartime.point.Jacobian.IDENTITY
+    else
+      let z3 ← vartime.field.mul self.z h
+      vartime.point.finish h r self.x self.y z3
+
+/-- [ecc_p256::vartime::point::{ecc_p256::vartime::point::Affine}::neg]:
+    Source: 'src/vartime/point.rs', lines 13:4-18:5 -/
+def vartime.point.Affine.neg
+  (self : vartime.point.Affine) : Result vartime.point.Affine := do
+  let a ← vartime.field.neg self.y
+  ok { self with y := a }
+
+/-- [ecc_p256::vartime::mul::index_of]:
+    Source: 'src/vartime/mul.rs', lines 103:0-105:1 -/
+def vartime.mul.index_of (magnitude : Std.I8) : Result Std.Usize := do
+  let i ← lift (IScalar.hcast .Usize magnitude)
+  i >>> 1#i32
+
+/-- [ecc_p256::vartime::mul::add_g]:
+    Source: 'src/vartime/mul.rs', lines 123:0-129:1 -/
+def vartime.mul.add_g
+  (acc : vartime.point.Jacobian) (digit : Std.I8) :
+  Result vartime.point.Jacobian
+  := do
+  if digit > 0#i8
+  then
+    let a ← vartime.table.G_ODD
+    let i ← vartime.mul.index_of digit
+    let a1 ← Array.index_usize a i
+    vartime.point.Jacobian.add_affine acc a1
+  else
+    let a ← vartime.table.G_ODD
+    let i ← -. digit
+    let i1 ← vartime.mul.index_of i
+    let a1 ← Array.index_usize a i1
+    let a2 ← vartime.point.Affine.neg a1
+    vartime.point.Jacobian.add_affine acc a2
+
+/-- [ecc_p256::vartime::point::{ecc_p256::vartime::point::Jacobian}::neg]:
+    Source: 'src/vartime/point.rs', lines 50:4-56:5 -/
+def vartime.point.Jacobian.neg
+  (self : vartime.point.Jacobian) : Result vartime.point.Jacobian := do
+  let a ← vartime.field.neg self.y
+  ok { self with y := a }
+
+/-- [ecc_p256::vartime::mul::add_q]:
+    Source: 'src/vartime/mul.rs', lines 111:0-117:1 -/
+def vartime.mul.add_q
+  (acc : vartime.point.Jacobian) (table : Array vartime.point.Jacobian 8#usize)
+  (digit : Std.I8) :
+  Result vartime.point.Jacobian
+  := do
+  if digit > 0#i8
+  then
+    let i ← vartime.mul.index_of digit
+    let j ← Array.index_usize table i
+    vartime.point.Jacobian.add acc j
+  else
+    let i ← -. digit
+    let i1 ← vartime.mul.index_of i
+    let j ← Array.index_usize table i1
+    let j1 ← vartime.point.Jacobian.neg j
+    vartime.point.Jacobian.add acc j1
+
+/-- [ecc_p256::vartime::mul::Q_WIDTH]
+    Source: 'src/vartime/mul.rs', lines 11:0-11:23 -/
+@[global_simps, irreducible] def vartime.mul.Q_WIDTH : Std.U32 := 5#u32
+
+/-- [ecc_p256::vartime::mul::Q_ENTRIES]
+    Source: 'src/vartime/mul.rs', lines 13:0-13:44 -/
+@[global_simps, irreducible]
+def vartime.mul.Q_ENTRIES : Result Std.Usize := do
+  let i ← vartime.mul.Q_WIDTH - 2#u32
+  1#usize <<< i
+
+/-- [ecc_p256::vartime::mul::q_odd]: loop body 0:
+    Source: 'src/vartime/mul.rs', lines 92:4-95:5 -/
+@[rust_loop_body]
+def vartime.mul.q_odd_loop.body
+  (twice : vartime.point.Jacobian) (out : Array vartime.point.Jacobian 8#usize)
+  (entry : Std.Usize) :
+  Result (ControlFlow ((Array vartime.point.Jacobian 8#usize) × Std.Usize)
+    (Array vartime.point.Jacobian 8#usize))
+  := do
+  let i ← vartime.mul.Q_ENTRIES
+  if entry < i
+  then
+    let i1 ← entry - 1#usize
+    let j ← Array.index_usize out i1
+    let j1 ← vartime.point.Jacobian.add j twice
+    let a ← Array.update out entry j1
+    let entry1 ← entry + 1#usize
+    ok (cont (a, entry1))
+  else ok (done out)
+
+/-- [ecc_p256::vartime::mul::q_odd]: loop 0:
+    Source: 'src/vartime/mul.rs', lines 92:4-95:5 -/
+@[rust_loop]
+def vartime.mul.q_odd_loop
+  (twice : vartime.point.Jacobian) (out : Array vartime.point.Jacobian 8#usize)
+  (entry : Std.Usize) :
+  Result (Array vartime.point.Jacobian 8#usize)
+  := do
+  loop
+    (fun (out1, entry1) => vartime.mul.q_odd_loop.body twice out1 entry1)
+    (out, entry)
+
+/-- [ecc_p256::vartime::mul::q_odd]:
+    Source: 'src/vartime/mul.rs', lines 87:0-97:1 -/
+def vartime.mul.q_odd
+  (q : vartime.point.Affine) :
+  Result (Array vartime.point.Jacobian 8#usize)
+  := do
+  let j ← vartime.point.Affine.jacobian q
+  let twice ← vartime.point.Jacobian.double j
+  let out := Array.repeat 8#usize j
+  vartime.mul.q_odd_loop twice out 1#usize
+
+/-- [ecc_p256::vartime::mul::bits_at]:
+    Source: 'src/vartime/mul.rs', lines 30:0-41:1 -/
+def vartime.mul.bits_at
+  (value : Array Std.U64 4#usize) («at» : Std.Usize) (width : Std.U32) :
+  Result Std.U64
+  := do
+  let limb ← «at» / 64#usize
+  let shift ← «at» % 64#usize
+  if limb >= field.LIMBS
+  then ok 0#u64
+  else
+    let i ← Array.index_usize value limb
+    let window ← i >>> shift
+    let window1 ←
+      if shift != 0#usize
+      then
+        do
+        let i1 ← limb + 1#usize
+        if i1 < field.LIMBS
+        then
+          let i2 ← Array.index_usize value i1
+          let i3 ← 64#usize - shift
+          let i4 ← i2 <<< i3
+          ok (window ||| i4)
+        else ok window
+      else ok window
+    let i1 ← 1#u64 <<< width
+    let i2 ← i1 - 1#u64
+    ok (window1 &&& i2)
+
+/-- [ecc_p256::vartime::mul::MAX_WIDTH]
+    Source: 'src/vartime/mul.rs', lines 15:0-15:25 -/
+@[global_simps, irreducible] def vartime.mul.MAX_WIDTH : Std.U32 := 8#u32
+
+/-- [ecc_p256::vartime::mul::SCALAR_BITS]
+    Source: 'src/vartime/mul.rs', lines 7:0-7:38 -/
+@[global_simps, irreducible]
+def vartime.mul.SCALAR_BITS : Result Std.Usize := 64#usize * field.LIMBS
+
+/-- [ecc_p256::vartime::mul::DIGITS]
+    Source: 'src/vartime/mul.rs', lines 9:0-9:38 -/
+@[global_simps, irreducible]
+def vartime.mul.DIGITS : Result Std.Usize := do
+  let i ← vartime.mul.SCALAR_BITS
+  i + 1#usize
+
+/-- [ecc_p256::vartime::mul::naf]: loop body 0:
+    Source: 'src/vartime/mul.rs', lines 61:4-75:5 -/
+@[rust_loop_body]
+def vartime.mul.naf_loop.body
+  (value : Array Std.U64 4#usize) (width : Std.U32) (full : Std.U64)
+  (half : Std.U64) (digits : Array Std.I8 257#usize) (carry : Std.U64)
+  («at» : Std.Usize) :
+  Result (ControlFlow ((Array Std.I8 257#usize) × Std.U64 × Std.Usize)
+    ((Array Std.I8 257#usize) × Std.U64))
+  := do
+  let i ← vartime.mul.DIGITS
+  if «at» < i
+  then
+    let i1 ← vartime.mul.bits_at value «at» 1#u32
+    if i1 = carry
+    then let at1 ← «at» + 1#usize
+         ok (cont (digits, carry, at1))
+    else
+      let i2 ← vartime.mul.bits_at value «at» width
+      let window ← carry + i2
+      let (digits1, carry1) ←
+        if window < half
+        then
+          do
+          let i3 ← lift (UScalar.hcast .I8 window)
+          let a ← Array.update digits «at» i3
+          ok (a, 0#u64)
+        else
+          do
+          let i3 ← lift (UScalar.hcast .I64 window)
+          let i4 ← lift (UScalar.hcast .I64 full)
+          let i5 ← i3 - i4
+          let i6 ← lift (IScalar.cast .I8 i5)
+          let a ← Array.update digits «at» i6
+          ok (a, 1#u64)
+      let i3 ← lift (UScalar.cast .Usize width)
+      let at1 ← «at» + i3
+      ok (cont (digits1, carry1, at1))
+  else ok (done (digits, carry))
+
+/-- [ecc_p256::vartime::mul::naf]: loop 0:
+    Source: 'src/vartime/mul.rs', lines 61:4-75:5 -/
+@[rust_loop]
+def vartime.mul.naf_loop
+  (value : Array Std.U64 4#usize) (width : Std.U32) (full : Std.U64)
+  (half : Std.U64) (digits : Array Std.I8 257#usize) (carry : Std.U64)
+  («at» : Std.Usize) :
+  Result ((Array Std.I8 257#usize) × Std.U64)
+  := do
+  loop
+    (fun (digits1, carry1, at1) => vartime.mul.naf_loop.body value width full
+      half digits1 carry1 at1)
+    (digits, carry, «at»)
+
+/-- [ecc_p256::vartime::mul::naf]:
+    Source: 'src/vartime/mul.rs', lines 52:0-81:1 -/
+def vartime.mul.naf
+  (value : Array Std.U64 4#usize) (width : Std.U32) :
+  Result (Array Std.I8 257#usize)
+  := do
+  massert (width >= 2#u32)
+  massert (width <= vartime.mul.MAX_WIDTH)
+  let full ← 1#u64 <<< width
+  let half ← full >>> 1#i32
+  let digits := Array.repeat 257#usize 0#i8
+  let (digits1, carry) ←
+    vartime.mul.naf_loop value width full half digits 0#u64 0#usize
+  massert (carry = 0#u64)
+  ok digits1
+
+/-- [ecc_p256::vartime::mul::double_mul]: loop body 0:
+    Source: 'src/vartime/mul.rs', lines 149:4-160:5 -/
+@[rust_loop_body]
+def vartime.mul.double_mul_loop.body
+  (g_digits : Array Std.I8 257#usize) (q_digits : Array Std.I8 257#usize)
+  (table : Array vartime.point.Jacobian 8#usize) (acc : vartime.point.Jacobian)
+  («at» : Std.Usize) :
+  Result (ControlFlow (vartime.point.Jacobian × Std.Usize)
+    vartime.point.Jacobian)
+  := do
+  if «at» > 0#usize
+  then
+    let at1 ← «at» - 1#usize
+    let b ← vartime.point.Jacobian.is_identity acc
+    let acc1 ← if b
+                 then ok acc
+                 else vartime.point.Jacobian.double acc
+    let i ← Array.index_usize q_digits at1
+    let acc2 ← if i != 0#i8
+                 then vartime.mul.add_q acc1 table i
+                 else ok acc1
+    let i1 ← Array.index_usize g_digits at1
+    if i1 != 0#i8
+    then let acc3 ← vartime.mul.add_g acc2 i1
+         ok (cont (acc3, at1))
+    else ok (cont (acc2, at1))
+  else ok (done acc)
+
+/-- [ecc_p256::vartime::mul::double_mul]: loop 0:
+    Source: 'src/vartime/mul.rs', lines 149:4-160:5 -/
+@[rust_loop]
+def vartime.mul.double_mul_loop
+  (g_digits : Array Std.I8 257#usize) (q_digits : Array Std.I8 257#usize)
+  (table : Array vartime.point.Jacobian 8#usize) (acc : vartime.point.Jacobian)
+  («at» : Std.Usize) :
+  Result vartime.point.Jacobian
+  := do
+  loop
+    (fun (acc1, at1) => vartime.mul.double_mul_loop.body g_digits q_digits
+      table acc1 at1)
+    (acc, «at»)
+
+/-- [ecc_p256::vartime::mul::double_mul]:
+    Source: 'src/vartime/mul.rs', lines 135:0-162:1 -/
+def vartime.mul.double_mul
+  (u1 : Array Std.U64 4#usize) (u2 : Array Std.U64 4#usize)
+  (q : sec1.AffinePoint) :
+  Result vartime.point.Jacobian
+  := do
+  let f ← sec1.AffinePoint.impl.x q
+  let a ←
+    ecc_field.element.Fe.to_canonical
+      field.BaseField.Insts.Ecc_fieldElementFieldParams4 f
+  let a1 ← vartime.field.to_montgomery a
+  let f1 ← sec1.AffinePoint.impl.y q
+  let a2 ←
+    ecc_field.element.Fe.to_canonical
+      field.BaseField.Insts.Ecc_fieldElementFieldParams4 f1
+  let a3 ← vartime.field.to_montgomery a2
+  let g_digits ← vartime.mul.naf u1 vartime.table.G_WIDTH
+  let q_digits ← vartime.mul.naf u2 vartime.mul.Q_WIDTH
+  let table ← vartime.mul.q_odd { x := a1, y := a3 }
+  let «at» ← vartime.mul.DIGITS
+  vartime.mul.double_mul_loop g_digits q_digits table
+    vartime.point.Jacobian.IDENTITY «at»
+
+/-- [ecc_p256::vartime::verify_prehash]:
+    Source: 'src/vartime/mod.rs', lines 10:0-20:1
+    Visibility: public -/
+def vartime.verify_prehash
+  (key : keys.PublicKey) (digest : Slice Std.U8) (signature : ecdsa.Signature)
+  :
+  Result (core.result.Result Unit Error)
+  := do
+  let f ← ecdsa.Signature.impl.s signature
+  let s_inv ←
+    ecc_field.element.Fe.invert
+      field.ScalarField.Insts.Ecc_fieldElementFieldParams4 f
+  let f1 ← ecdsa.digest_scalar digest
+  let u1 ←
+    ecc_field.element.Fe.mul
+      field.ScalarField.Insts.Ecc_fieldElementFieldParams4 f1 s_inv
+  let f2 ← ecdsa.Signature.impl.r signature
+  let u2 ←
+    ecc_field.element.Fe.mul
+      field.ScalarField.Insts.Ecc_fieldElementFieldParams4 f2 s_inv
+  let a ←
+    ecc_field.element.Fe.to_canonical
+      field.ScalarField.Insts.Ecc_fieldElementFieldParams4 u1
+  let a1 ←
+    ecc_field.element.Fe.to_canonical
+      field.ScalarField.Insts.Ecc_fieldElementFieldParams4 u2
+  let ap ← keys.PublicKey.impl.point key
+  let sum ← vartime.mul.double_mul a a1 ap
+  let a2 ←
+    ecc_field.element.Fe.to_canonical
+      field.ScalarField.Insts.Ecc_fieldElementFieldParams4 f2
+  let b ← vartime.mul.x_matches sum a2
+  if b
+  then ok (core.result.Result.Ok ())
+  else ok (core.result.Result.Err Error.VerificationFailed)
+
+/-- [ecc_p256::vartime::mul::_]
+    Source: 'src/vartime/mul.rs', lines 17:0-20:2 -/
+@[global_simps, irreducible]
+def vartime.mul._ : Result Unit := do
+  massert (vartime.table.G_WIDTH <= vartime.mul.MAX_WIDTH)
+  massert (vartime.mul.Q_WIDTH <= vartime.mul.MAX_WIDTH)
+
+/-- [ecc_p256::vartime::mul::_#1]
+    Source: 'src/vartime/mul.rs', lines 21:0-24:2 -/
+@[global_simps, irreducible]
+def vartime.mul.__1 : Result Unit := do
+  massert (vartime.mul.Q_WIDTH >= 2#u32)
+  massert (vartime.table.G_WIDTH >= 2#u32)
+
+/-- [ecc_p256::vartime::mul::double_mul::_]
+    Source: 'src/vartime/mul.rs', lines 136:4-139:6 -/
+@[global_simps, irreducible]
+def vartime.mul.double_mul._ : Result Unit := do
+  let i ← vartime.table.G_WIDTH - 2#u32
+  let i1 ← 1#usize <<< i
+  let i2 ← vartime.table.TABLE_ENTRIES
+  massert (i2 = i1)
+
+/-- Trait implementation: [ecc_p256::vartime::point::{impl core::marker::Copy for ecc_p256::vartime::point::Affine}]
+    Source: 'src/vartime/point.rs', lines 5:16-5:20 -/
+@[reducible]
+def vartime.point.Affine.Insts.CoreMarkerCopy : core.marker.Copy
+  vartime.point.Affine := {
+  cloneInst := vartime.point.Affine.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [ecc_p256::vartime::point::{impl core::marker::Copy for ecc_p256::vartime::point::Jacobian}]
+    Source: 'src/vartime/point.rs', lines 30:16-30:20 -/
+@[reducible]
+def vartime.point.Jacobian.Insts.CoreMarkerCopy : core.marker.Copy
+  vartime.point.Jacobian := {
+  cloneInst := vartime.point.Jacobian.Insts.CoreCloneClone
+}
+
+/-- [ecc_p256::vartime::table::_]
+    Source: 'src/vartime/table.rs', lines 71:0-71:77 -/
+@[global_simps, irreducible]
+def vartime.table._ : Result Unit := do
+  let i ← vartime.table.TABLE_ENTRIES
+  massert (i = 32#usize)
+
 end ecc_p256

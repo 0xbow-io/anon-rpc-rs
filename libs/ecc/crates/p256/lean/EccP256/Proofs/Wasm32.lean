@@ -182,6 +182,16 @@ theorem verify_prehash_spec (key : keys.PublicKey) (digest : Slice Std.U8)
         then .Ok () else .Err Error.VerificationFailed ⦄ :=
   ecc_p256.wasm32.verify_prehash_spec key digest sig Q σ hkey hQ hsig
 
+/-- **The variable-time `verify_prehash` returns the specification's verdict**, the same theorem
+as the constant-time verifier's. -/
+theorem vartime.verify_prehash_spec (key : keys.PublicKey) (digest : Slice Std.U8)
+    (sig : ecdsa.Signature) (Q : Point P256.curve.F) (σ : Ecdsa.Signature)
+    (hkey : AffRepr key.point Q) (hQ : OnC Q) (hsig : SigOf sig σ) :
+    vartime.verify_prehash key digest sig ⦃ r => r =
+      if Ecdsa.verifyDigest P256.curve Q (_root_.ecc_field.toBytes digest) σ
+        then .Ok () else .Err Error.VerificationFailed ⦄ :=
+  ecc_p256.wasm32.vartime.verify_prehash_spec key digest sig Q σ hkey hQ hsig
+
 /-- **ECDSA verification on P-256 returns the specification's verdict for all public key
 octets, every digest and every 64-octet signature `r ∥ s`.** -/
 theorem verify_fixed_spec (key digest : Slice Std.U8) (sig : Array Std.U8 64#usize) :

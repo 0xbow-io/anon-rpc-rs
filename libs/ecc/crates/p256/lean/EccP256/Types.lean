@@ -165,4 +165,17 @@ def hybrid.element_to_shared_secret.closure := Unit
 structure keys.SharedSecret where
   bytes : Array Std.U8 32#usize
 
+/-- [ecc_p256::vartime::point::Jacobian]
+    Source: 'src/vartime/point.rs', lines 31:0-35:1 -/
+structure vartime.point.Jacobian where
+  x : Array Std.U64 4#usize
+  y : Array Std.U64 4#usize
+  z : Array Std.U64 4#usize
+
+/-- [ecc_p256::vartime::point::Affine]
+    Source: 'src/vartime/point.rs', lines 6:0-9:1 -/
+structure vartime.point.Affine where
+  x : Array Std.U64 4#usize
+  y : Array Std.U64 4#usize
+
 end ecc_p256

@@ -3,6 +3,7 @@ The host's theorems, carried over to the WebAssembly extraction (`EccField.Trans
 ecc-field's WebAssembly theorems. `Wasm32.lean` states what they prove.
 -/
 import EccP256.Wasm32.Transport
+import EccP256.Proofs.Wasm32Words
 import EccP256.Proofs.BaseTable
 import EccP256.Proofs.Card
 import EccP256.Proofs.Field
@@ -17,6 +18,7 @@ import EccP256.Proofs.Sec1
 import EccP256.Proofs.Verify
 import EccP256.Proofs.Sign
 import EccP256.Proofs.Encode
+import EccP256.Proofs.Vartime.Verify
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -35,4 +37,4 @@ carry_over
   ecc_p256.signature_to_bytes_spec ecc_p256.secret_key_to_bytes_spec ecc_p256.point_mul_spec
   ecc_p256.point_mul_base_spec ecc_p256.to_point_spec ecc_p256.point_projective_spec
   ecc_p256.random_scalar_spec ecc_p256.exp_spec ecc_p256.element_to_shared_secret_spec
-  ecc_p256.affine_generator_spec
+  ecc_p256.affine_generator_spec ecc_p256.vartime.verify_prehash_spec
