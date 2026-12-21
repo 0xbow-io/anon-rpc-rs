@@ -3,8 +3,11 @@
     reason = "the benchmark reads the clock and runs its echo peers on threads of their own"
 )]
 
+#[cfg(feature = "heap")]
+mod heap;
 mod ours;
 mod theirs;
+mod usage;
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
@@ -18,7 +21,7 @@ pub(crate) const TIMER_ROUNDS: u32 = 20;
 pub(crate) const SPAWN_TASKS: u32 = 1000;
 pub(crate) const SPAWN_ROUNDS: u32 = 100;
 pub(crate) const IDLE: Duration = Duration::from_secs(3);
-const REPETITIONS: usize = 5;
+const DEFAULT_REPETITIONS: usize = 5;
 const CHILD: &str = "--child";
 
 #[derive(Clone, Copy, Debug)]
@@ -111,6 +114,7 @@ fn echo_server() -> SocketAddr {
     address
 }
 
+#[cfg(target_os = "macos")]
 pub(crate) fn thread_count() -> u64 {
     let output = Command::new("ps")
         .args(["-M", "-p", &std::process::id().to_string()])
@@ -118,6 +122,12 @@ pub(crate) fn thread_count() -> u64 {
         .expect("ps runs");
     let lines = String::from_utf8_lossy(&output.stdout).lines().count();
     u64::try_from(lines.saturating_sub(1)).expect("few")
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn thread_count() -> u64 {
+    let tasks = std::fs::read_dir("/proc/self/task").expect("the task directory");
+    u64::try_from(tasks.count()).expect("few")
 }
 
 fn child(runtime: &str, name: &str, address: SocketAddr) {
@@ -131,18 +141,26 @@ fn child(runtime: &str, name: &str, address: SocketAddr) {
         "tokio" => theirs::run(scenario, address),
         _ => panic!("no runtime {runtime}"),
     };
+    #[cfg(feature = "heap")]
+    let report = format!(
+        "{report} | heap {} allocs, {} peak bytes",
+        heap::allocations(),
+        heap::heap_bytes().1
+    );
     println!("{report}");
+    println!("{}", usage::Usage::read().line());
 }
 
 #[derive(Debug, Default, Clone)]
 struct Measured {
     inner: String,
-    cpu_s: f64,
+    usage: usage::Usage,
     instructions: u64,
+    cycles: u64,
     peak_bytes: u64,
-    rss_bytes: u64,
 }
 
+#[cfg(target_os = "macos")]
 fn field(report: &str, name: &str) -> u64 {
     report
         .lines()
@@ -150,32 +168,41 @@ fn field(report: &str, name: &str) -> u64 {
         .unwrap_or_else(|| panic!("no {name} in: {report}"))
 }
 
-fn seconds(report: &str, name: &str) -> f64 {
-    report
-        .lines()
-        .find_map(|line| {
-            let words: Vec<&str> = line.split_whitespace().collect();
-            let at = words.iter().position(|word| *word == name)?;
-            words.get(at.checked_sub(1)?)?.parse().ok()
-        })
-        .unwrap_or_else(|| panic!("no {name} in: {report}"))
-}
-
 fn measure(runtime: &str, name: &str, address: SocketAddr) -> Measured {
+    let program = std::env::current_exe().expect("this program");
+    let arguments = [CHILD, runtime, name, &address.to_string()];
+    #[cfg(target_os = "macos")]
     let output = Command::new("/usr/bin/time")
         .arg("-l")
-        .arg(std::env::current_exe().expect("this program"))
-        .args([CHILD, runtime, name, &address.to_string()])
+        .arg(program)
+        .args(arguments)
         .output()
         .expect("/usr/bin/time runs");
+    #[cfg(target_os = "linux")]
+    let output = Command::new(program)
+        .args(arguments)
+        .output()
+        .expect("the child runs");
     let report = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{runtime} {name}: {report}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut lines = stdout.lines();
+    let inner = lines.next().unwrap_or_default().trim().to_owned();
+    let usage = usage::Usage::parse(lines.next().unwrap_or_default());
+    #[cfg(target_os = "macos")]
+    let (instructions, cycles, peak_bytes) = (
+        field(&report, "instructions retired"),
+        field(&report, "cycles elapsed"),
+        field(&report, "peak memory footprint"),
+    );
+    #[cfg(target_os = "linux")]
+    let (instructions, cycles, peak_bytes) = (0, 0, usage.max_rss_bytes);
     Measured {
-        inner: String::from_utf8_lossy(&output.stdout).trim().to_owned(),
-        cpu_s: seconds(&report, "user") + seconds(&report, "sys"),
-        instructions: field(&report, "instructions retired"),
-        peak_bytes: field(&report, "peak memory footprint"),
-        rss_bytes: field(&report, "maximum resident set size"),
+        inner,
+        usage,
+        instructions,
+        cycles,
+        peak_bytes,
     }
 }
 
@@ -199,18 +226,29 @@ fn spread<T: Copy + PartialOrd>(runs: &[Measured], value: impl Fn(&Measured) -> 
 
 fn report(name: &str, runtime: &str, runs: &[Measured]) {
     let [i0, i1, i2] = spread(runs, |run| run.instructions);
-    let [c0, c1, c2] = spread(runs, |run| run.cpu_s);
+    let [y0, y1, y2] = spread(runs, |run| run.cycles);
+    let [c0, c1, c2] = spread(runs, |run| run.usage.cpu_us());
     let [p0, p1, p2] = spread(runs, |run| run.peak_bytes / 1024);
-    let [r0, r1, r2] = spread(runs, |run| run.rss_bytes / 1024);
+    let [r0, r1, r2] = spread(runs, |run| run.usage.max_rss_bytes / 1024);
+    let [v0, v1, v2] = spread(runs, |run| run.usage.voluntary);
+    let [n0, n1, n2] = spread(runs, |run| run.usage.involuntary);
     let [w0, w1, w2] = spread(runs, |run| wall(&run.inner));
     let median = runs
         .iter()
         .find(|run| (wall(&run.inner) - w1).abs() < f64::EPSILON)
         .map_or("", |run| run.inner.as_str());
     println!(
-        "{name:<14} {runtime:<17} instr {i0}/{i1}/{i2} cpu {c0:.3}/{c1:.3}/{c2:.3}s \
-         peak {p0}/{p1}/{p2} KiB rss {r0}/{r1}/{r2} KiB wall {w0:.4}/{w1:.4}/{w2:.4}s | {median}"
+        "{name:<14} {runtime:<17} instr {i0}/{i1}/{i2} cycles {y0}/{y1}/{y2} cpu {c0}/{c1}/{c2}us \
+         peak {p0}/{p1}/{p2} KiB rss {r0}/{r1}/{r2} KiB vcsw {v0}/{v1}/{v2} ivcsw {n0}/{n1}/{n2} \
+         wall {w0:.4}/{w1:.4}/{w2:.4}s | {median}"
     );
+}
+
+fn repetitions() -> usize {
+    std::env::var("BENCH_REPEATS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(DEFAULT_REPETITIONS)
 }
 
 fn main() {
@@ -223,17 +261,21 @@ fn main() {
     }
     let address = echo_server();
     let only: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let runtimes: Vec<String> = std::env::var("BENCH_RUNTIMES").map_or_else(
+        |_| RUNTIMES.iter().map(|&runtime| runtime.to_owned()).collect(),
+        |listed| listed.split(',').map(str::to_owned).collect(),
+    );
     for (name, _) in SCENARIOS {
         if !only.is_empty() && !only.contains(&name) {
             continue;
         }
-        let mut runs: Vec<Vec<Measured>> = vec![Vec::new(); RUNTIMES.len()];
-        for _ in 0..REPETITIONS {
-            for (index, runtime) in RUNTIMES.iter().enumerate() {
+        let mut runs: Vec<Vec<Measured>> = vec![Vec::new(); runtimes.len()];
+        for _ in 0..repetitions() {
+            for (index, runtime) in runtimes.iter().enumerate() {
                 runs[index].push(measure(runtime, name, address));
             }
         }
-        for (index, runtime) in RUNTIMES.iter().enumerate() {
+        for (index, runtime) in runtimes.iter().enumerate() {
             report(name, runtime, &runs[index]);
         }
     }
