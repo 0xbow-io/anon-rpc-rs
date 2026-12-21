@@ -12004,43 +12004,7 @@ def path.search
     Source: 'src/path.rs', lines 985:0-1013:1 -/
 def path.verify_with
   {V : Type _} (N : Std.Usize) (signatureVerifierInst : signature.Verifier V)
-  (verifier : V) (anchors : Slice path.TrustAnchor) (ee : path.Parsed)
-  (intermediates : Slice (Slice Std.U8)) (time : der.DateTime)
-  (reference : path.ReferenceId) :
-  Result (core.result.Result Unit error.Error)
-  := do
-  let a := Array.repeat N ee
-  let i := Slice.len intermediates
-  let (r, certs) ←
-    scan.each (path.Intermediates.Insts.X509_verifyScanStepCerts N)
-      intermediates 0#usize i { list := a, len := 1#usize }
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue _ =>
-    let certs1 ←
-      core.array.Array.index (core.ops.index.IndexSlice
-        (core.slice.index.SliceIndexRangeToUsizeSlice path.Parsed)) certs.list
-        { «end» := certs.len }
-    let r1 ← path.Graph.of certs1 anchors
-    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-    match cf1 with
-    | core.ops.control_flow.ControlFlow.Continue val =>
-      path.search (path.Search.Insts.X509_verifyPathTryAnchors
-        signatureVerifierInst)
-        { verifier, anchors, certs := certs1, time, reference } val
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        Unit (core.convert.FromSame error.Error) residual
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-      Unit (core.convert.FromSame error.Error) residual
-
-/-- [x509_verify::path::verify_server]:
-    Source: 'src/path.rs', lines 1015:0-1045:1
-    Visibility: public -/
-def path.verify_server
-  {V : Type _} (signatureVerifierInst : signature.Verifier V) (verifier : V)
-  (anchors : Slice path.TrustAnchor) (end_entity : Slice Std.U8)
+  (verifier : V) (anchors : Slice path.TrustAnchor) (end_entity : Slice Std.U8)
   (intermediates : Slice (Slice Std.U8)) (time : der.DateTime)
   (reference : path.ReferenceId) :
   Result (core.result.Result Unit error.Error)
@@ -12049,22 +12013,58 @@ def path.verify_server
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue p =>
+    let a := Array.repeat N p
     let i := Slice.len intermediates
-    if i < path.CERTS_ONE_INTERMEDIATE
-    then
-      path.verify_with 2#usize signatureVerifierInst verifier anchors p
-        intermediates time reference
-    else
-      let i1 := Slice.len intermediates
-      if i1 < path.CERTS_THREE_INTERMEDIATES
-      then
-        path.verify_with 4#usize signatureVerifierInst verifier anchors p
-          intermediates time reference
-      else
-        path.verify_with 17#usize signatureVerifierInst verifier anchors p
-          intermediates time reference
+    let (r1, certs) ←
+      scan.each (path.Intermediates.Insts.X509_verifyScanStepCerts N)
+        intermediates 0#usize i { list := a, len := 1#usize }
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let certs1 ←
+        core.array.Array.index (core.ops.index.IndexSlice
+          (core.slice.index.SliceIndexRangeToUsizeSlice path.Parsed))
+          certs.list { «end» := certs.len }
+      let r2 ← path.Graph.of certs1 anchors
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        path.search (path.Search.Insts.X509_verifyPathTryAnchors
+          signatureVerifierInst)
+          { verifier, anchors, certs := certs1, time, reference } val
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame error.Error) residual
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame error.Error) residual
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       Unit (core.convert.FromSame error.Error) residual
+
+/-- [x509_verify::path::verify_server]:
+    Source: 'src/path.rs', lines 1015:0-1031:1
+    Visibility: public -/
+def path.verify_server
+  {V : Type _} (signatureVerifierInst : signature.Verifier V) (verifier : V)
+  (anchors : Slice path.TrustAnchor) (end_entity : Slice Std.U8)
+  (intermediates : Slice (Slice Std.U8)) (time : der.DateTime)
+  (reference : path.ReferenceId) :
+  Result (core.result.Result Unit error.Error)
+  := do
+  let i := Slice.len intermediates
+  if i < path.CERTS_ONE_INTERMEDIATE
+  then
+    path.verify_with 2#usize signatureVerifierInst verifier anchors end_entity
+      intermediates time reference
+  else
+    let i1 := Slice.len intermediates
+    if i1 < path.CERTS_THREE_INTERMEDIATES
+    then
+      path.verify_with 4#usize signatureVerifierInst verifier anchors
+        end_entity intermediates time reference
+    else
+      path.verify_with 17#usize signatureVerifierInst verifier anchors
+        end_entity intermediates time reference
 
 end x509_verify

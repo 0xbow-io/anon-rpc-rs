@@ -357,22 +357,19 @@ theorem verifyServer_eq (anchors : List TrustAnchor) (endEntity : Bytes)
       · rw [ite_eq_right hl, ite_eq_right (by simpa [Bounds.profile] using hl)]; rfl
 
 /-- A list of capacity `N` that holds every presented intermediate, or of capacity 17, gives the
-specification's verification of the chain after its end entity decodes. -/
+specification's verification of the chain. -/
 theorem verify_with_spec {V : Type} {inst : signature.Verifier V} {v : V} (hv : Sound inst v)
     (anchors : Slice path.TrustAnchor) {anchors' : List TrustAnchor}
     (ha : List.Forall₂ AnchorRel anchors.val anchors') {N : Std.Usize} (hN : 1 ≤ N.val)
-    (hN17 : N.val ≤ 17) (p : path.Parsed) {ee : Parsed} (hr : PRel p ee)
-    (intermediates : Slice (Slice Std.U8))
+    (hN17 : N.val ≤ 17) (endEntity : Slice Std.U8) (intermediates : Slice (Slice Std.U8))
     (hcap : N.val = 17 ∨ intermediates.val.length < N.val) (time : der.DateTime)
     (reference : path.ReferenceId) :
-    path.verify_with N inst v anchors p intermediates time reference ⦃ x =>
-      Match (fun _ _ => True) x
-        (if 16 < (decodable (octetsOf intermediates)).length then .error .pathBudget
-        else match search bd anchors' (decodable (octetsOf intermediates)) (dateTime time)
-            (refOf reference) 6 [ee] ⟨32, none, 1, 250000, false⟩ with
-          | .ok () => .ok ()
-          | .error st => .error (st.firstError.getD .unknownIssuer)) ⦄ := by
+    path.verify_with N inst v anchors endEntity intermediates time reference ⦃ x =>
+      Match (fun _ _ => True) x (verifyServer anchors' (bytes endEntity.val)
+        (octetsOf intermediates) (dateTime time) (refOf reference)) ⦄ := by
+  rw [verifyServer_eq]
   unfold path.verify_with
+  matches (parsed_decode_spec endEntity) with p ee hs hr
   refine WP.spec_bind (certs_spec hN intermediates p hr) ?_
   rintro ⟨x, certs⟩ hx
   cases x with
@@ -427,21 +424,19 @@ theorem verify_server_spec {V : Type} {inst : signature.Verifier V} {v : V} (hv 
     path.verify_server inst v anchors endEntity intermediates time reference ⦃ x =>
       Match (fun _ _ => True) x (verifyServer anchors' (bytes endEntity.val)
         (octetsOf intermediates) (dateTime time) (refOf reference)) ⦄ := by
-  rw [verifyServer_eq]
   unfold path.verify_server
-  matches (parsed_decode_spec endEntity) with p ee hs hr
   have hlen : (Slice.len intermediates).val = intermediates.val.length := by
     simp [Slice.length]
   simp only [path.CERTS_ONE_INTERMEDIATE, path.CERTS_THREE_INTERMEDIATES]
   split
   · rename_i h
-    exact verify_with_spec hv anchors ha (by decide) (by decide) p hr intermediates
+    exact verify_with_spec hv anchors ha (by decide) (by decide) endEntity intermediates
       (Or.inr (by scalar_tac)) time reference
   · split
     · rename_i _ h
-      exact verify_with_spec hv anchors ha (by decide) (by decide) p hr intermediates
+      exact verify_with_spec hv anchors ha (by decide) (by decide) endEntity intermediates
         (Or.inr (by scalar_tac)) time reference
-    · exact verify_with_spec hv anchors ha (by decide) (by decide) p hr intermediates
+    · exact verify_with_spec hv anchors ha (by decide) (by decide) endEntity intermediates
         (Or.inl rfl) time reference
 
 end X509Verify

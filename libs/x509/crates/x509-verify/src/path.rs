@@ -985,13 +985,13 @@ fn search<T: TryAnchors>(s: &T, g: &Graph) -> Result<(), Error> {
 fn verify_with<V: Verifier + ?Sized, const N: usize>(
     verifier: &V,
     anchors: &[TrustAnchor<'_>],
-    ee: &Parsed<'_>,
+    end_entity: &[u8],
     intermediates: &[&[u8]],
     time: DateTime,
     reference: ReferenceId<'_>,
 ) -> Result<(), Error> {
     let mut certs = Certs {
-        list: [*ee; N],
+        list: [Parsed::decode(end_entity)?; N],
         len: 1,
     };
     each(
@@ -1020,26 +1020,12 @@ pub fn verify_server<V: Verifier + ?Sized>(
     time: DateTime,
     reference: ReferenceId<'_>,
 ) -> Result<(), Error> {
-    let ee = Parsed::decode(end_entity)?;
-    if intermediates.len() < CERTS_ONE_INTERMEDIATE {
-        verify_with::<V, CERTS_ONE_INTERMEDIATE>(
-            verifier,
-            anchors,
-            &ee,
-            intermediates,
-            time,
-            reference,
-        )
-    } else if intermediates.len() < CERTS_THREE_INTERMEDIATES {
-        verify_with::<V, CERTS_THREE_INTERMEDIATES>(
-            verifier,
-            anchors,
-            &ee,
-            intermediates,
-            time,
-            reference,
-        )
+    let (ee, i) = (end_entity, intermediates);
+    if i.len() < CERTS_ONE_INTERMEDIATE {
+        verify_with::<V, CERTS_ONE_INTERMEDIATE>(verifier, anchors, ee, i, time, reference)
+    } else if i.len() < CERTS_THREE_INTERMEDIATES {
+        verify_with::<V, CERTS_THREE_INTERMEDIATES>(verifier, anchors, ee, i, time, reference)
     } else {
-        verify_with::<V, MAX_CERTS>(verifier, anchors, &ee, intermediates, time, reference)
+        verify_with::<V, MAX_CERTS>(verifier, anchors, ee, i, time, reference)
     }
 }
