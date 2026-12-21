@@ -292,6 +292,14 @@ fn hybrid_b1() {
     assert_eq!(checks, 40);
 }
 
+/// Both verifiers on one input: the constant-time one and the variable-time one must agree.
+fn verify(key: &PublicKey, digest: &[u8], signature: &Signature) -> Result<(), Error> {
+    let fixed = ecdsa::verify_prehash(key, digest, signature);
+    let vartime = ecc_p256::vartime::verify_prehash(key, digest, signature);
+    assert_eq!(fixed, vartime, "the two verifiers disagree");
+    fixed
+}
+
 fn vlq(data: &[u8], mut i: usize) -> (usize, usize) {
     let mut value = 0usize;
     for _ in 0..10 {
@@ -356,7 +364,7 @@ fn wycheproof_der() {
         let pass = record[4] == [1];
         let decoded = decode_signature(&record[3], false);
         let got = decoded.is_some_and(|signature| {
-            ecdsa::verify_prehash(&key, &hash("SHA-256", &record[2]), &signature).is_ok()
+            verify(&key, &hash("SHA-256", &record[2]), &signature).is_ok()
         });
         assert_eq!(got, pass, "record {i}");
         checks += 1;
@@ -399,7 +407,7 @@ fn ring_ecdsa(path: &str, fixed_length: bool) -> usize {
             };
             let got = PublicKey::from_sec1(&hex(get("Q"))).is_ok_and(|key| {
                 decode_signature(&hex(get("Sig")), fixed_length).is_some_and(|signature| {
-                    ecdsa::verify_prehash(&key, &hash(get("Digest"), &msg), &signature).is_ok()
+                    verify(&key, &hash(get("Digest"), &msg), &signature).is_ok()
                 })
             });
             assert_eq!(got, value.starts_with('P'), "{path}: Sig = {}", get("Sig"));
@@ -473,7 +481,7 @@ fn cavp_siggen() {
         );
         checks += 1;
         let signature = Signature::from_be_bytes(&r, &s).expect("r and s in range");
-        assert!(ecdsa::verify_prehash(&q, &digest, &signature).is_ok());
+        assert!(verify(&q, &digest, &signature).is_ok());
         checks += 1;
         fields.clear();
     }
@@ -502,7 +510,7 @@ fn cavp_sigver() {
         let digest = hash(&digest_name, &hex(&fields["Msg"]));
         let got = key_of(&hex(&fields["Qx"]), &hex(&fields["Qy"])).is_some_and(|q| {
             Signature::from_be_bytes(&hex32(&fields["R"]), &hex32(&fields["S"]))
-                .is_ok_and(|signature| ecdsa::verify_prehash(&q, &digest, &signature).is_ok())
+                .is_ok_and(|signature| verify(&q, &digest, &signature).is_ok())
         });
         assert_eq!(got, value.starts_with('P'), "{digest_name}: {value}");
         checks += 1;
@@ -535,7 +543,7 @@ fn rfc6979() {
                     [hex32(r), hex32(s)].concat()[..],
                     "{msg}: deterministic signature"
                 );
-                assert!(ecdsa::verify_prehash(&q, &digest, &signature).is_ok());
+                assert!(verify(&q, &digest, &signature).is_ok());
                 assert_eq!(
                     ecdsa::sign_prehash_unhardened(&key, &digest)
                         .expect("signs")

@@ -139,12 +139,12 @@ From `libs/ecc`, these commands replay seed 1 of `differential` and `p256` nativ
 cargo run --release --locked --manifest-path fuzz/Cargo.toml --example replay -- \
   --seed 1 --inputs 2000 --digest 03a21531bcd48007
 cargo run --release --locked --manifest-path fuzz/Cargo.toml --example curves -- \
-  --curve p256 --seed 1 --inputs 2000 --digest 082743e4e000fa07
+  --curve p256 --seed 1 --inputs 2000 --digest f766bc694927da3c
 cargo run --release --locked --manifest-path fuzz/Cargo.toml --features sim --example faults
 cargo build --release --locked --manifest-path fuzz/Cargo.toml \
   --example replay --example curves --target wasm32-wasip1
 node scripts/wasi.mjs fuzz/target/wasm32-wasip1/release/examples/curves.wasm \
-  --curve p256 --seed 1 --inputs 2000 --digest 082743e4e000fa07
+  --curve p256 --seed 1 --inputs 2000 --digest f766bc694927da3c
 RUSTFLAGS=-Ctarget-feature=+simd128 cargo build --release --locked \
   --manifest-path fuzz/Cargo.toml --example curves --target wasm32-wasip1 \
   --target-dir fuzz/target/simd128

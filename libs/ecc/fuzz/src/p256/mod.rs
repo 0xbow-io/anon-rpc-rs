@@ -6,7 +6,7 @@ pub use input::{HEADER, Input, RAW_MAX};
 
 use crate::common::{Counts, Names, comparator_self_test};
 
-pub const CHECKS: [&str; 31] = [
+pub const CHECKS: [&str; 32] = [
     "field-decode",
     "field-add",
     "field-sub",
@@ -38,6 +38,7 @@ pub const CHECKS: [&str; 31] = [
     "der-encode",
     "hybrid-exp",
     "random-scalar",
+    "verify-vartime",
 ];
 
 pub const CANARIES: [&str; 7] = [
