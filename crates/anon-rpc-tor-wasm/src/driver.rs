@@ -230,7 +230,7 @@ pub struct Driver {
     stored: Option<Directory>,
     handed: Option<Handed>,
     handovers: usize,
-    ready: bool,
+    usable: bool,
     actions: VecDeque<Action>,
 }
 
@@ -268,7 +268,7 @@ impl Driver {
             stored: None,
             handed: None,
             handovers: 0,
-            ready: false,
+            usable: false,
             actions: VecDeque::new(),
         };
         driver.push(Action::Load { key: CACHE_KEY });
@@ -285,6 +285,10 @@ impl Driver {
 
     pub fn handovers(&self) -> usize {
         self.handovers
+    }
+
+    pub fn is_usable(&self) -> bool {
+        self.usable
     }
 
     pub fn is_done(&self) -> bool {
@@ -710,7 +714,7 @@ impl Driver {
                 let mut out = Vec::new();
                 tor.bootstrap(&mut out);
                 self.phase = Phase::Tor { tor, source };
-                self.push_all(out);
+                self.after_tor(out);
             }
             Err(error) => self.fail(
                 "internal-error",
@@ -719,23 +723,25 @@ impl Driver {
         }
     }
 
-    fn push_all(&mut self, actions: Vec<Action>) {
+    fn after_tor(&mut self, actions: Vec<Action>) {
+        let usable = matches!(&self.phase, Phase::Tor { tor, .. } if tor.usable());
+        if usable && !self.usable {
+            self.on_usable();
+        }
         for action in actions {
             match action {
-                Action::Failed { code, text } if !self.ready => return self.refused(code, &text),
+                Action::Failed { code, text } if !self.usable => return self.refused(code, &text),
                 Action::Failed { .. } => {
                     self.phase = Phase::Done;
                     self.push(action);
                 }
-                Action::Ready => self.on_ready(),
                 action => self.push(action),
             }
         }
     }
 
-    fn on_ready(&mut self) {
-        self.ready = true;
-        self.push(Action::Ready);
+    fn on_usable(&mut self) {
+        self.usable = true;
         let Phase::Tor { tor, source } = &mut self.phase else {
             return;
         };
@@ -785,7 +791,7 @@ impl Driver {
         };
         let mut out = Vec::new();
         tor.handle(now_ms, event, &mut out);
-        self.push_all(out);
+        self.after_tor(out);
     }
 }
 
@@ -813,7 +819,7 @@ pub fn load_directory(
     tor.bootstrap(&mut out);
     // Bound: each pass answers the loads the last one asked for; LOAD_ROUNDS_MAX pass at most.
     for _ in 0..LOAD_ROUNDS_MAX {
-        if out.iter().any(|action| matches!(action, Action::Ready)) {
+        if tor.usable() {
             return Ok(format!(
                 "ready {} {}",
                 summary.archive_len, summary.valid_until_s

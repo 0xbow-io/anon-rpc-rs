@@ -106,7 +106,12 @@ while let Some(output) = client.poll_output() {
   paths by Arti's rule. That rule takes the weighted fraction of
   guards, middles and exits that have microdescriptors and multiplies
   them. The product must reach the consensus's
-  `min_paths_for_circs_pct`, 60 by default. The client fetches the
+  `min_paths_for_circs_pct`, 60 by default. The native driver's
+  `bootstrap()` resolves there, as Arti's `TorClient::bootstrap` does
+  at a usable directory. `Client::has_open_guard_channel` says whether
+  a channel to a guard in the sample has finished its handshake; the
+  browser worker waits for that too before it signals ready, as tor-js
+  waits for Arti's `ready_for_traffic`. The client fetches the
   rest in the background. A span named `microdescs-complete` marks the
   end, or `microdescs-deferred` when no cache answers for the
   remainder. An open that finds no path while microdescriptors are

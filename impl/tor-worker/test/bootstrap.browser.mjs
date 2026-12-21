@@ -3,13 +3,12 @@
 // tor-js-gateway's PROTOCOL.md and serves the directory fetched on 2026-12-19
 // (crates/anon-rpc-tor/fixtures), signed by the real authorities. The bundle
 // reads the archive's lifetime and hands it to the Tor client, which verifies
-// it and bootstraps from it; once the client is ready the bundle stores the
-// archive, and the client asks the gateway for CONNECT tunnels to relays,
-// which this gateway refuses. A call therefore fails as a network error with
-// a torKind detail: no relay is reachable, so no echo target is either. A
-// second boot reads the gateway's metadata, then uses the stored directory
-// while the consensus is valid, or refuses it and fetches again once it is
-// not. The worker reads the machine's clock, since Playwright's clock does
+// it and bootstraps from it; once the directory is usable the bundle stores
+// the archive, and the client asks the gateway for CONNECT tunnels to relays,
+// which this gateway refuses. The worker signals ready only once a channel to
+// a guard is open, so with every tunnel refused it stays not ready. A second
+// boot reads the gateway's metadata, then uses the stored directory while the
+// consensus is valid, or refuses it and fetches again once it is not. The worker reads the machine's clock, since Playwright's clock does
 // not reach a Web Worker; the simulation seeds cover both cases at any time.
 // The page also times the client's directory load alone and reads its peak
 // memory.
@@ -34,8 +33,9 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 const IMPL = fileURLToPath(new URL("../../", import.meta.url));
 const SPECIFIER = "0xabc0000000000000000000000000000000000007";
 const MEASURE_RUNS = 7;
-const BOOT_TIMEOUT_MS = 120_000;
-const CALL_TIMEOUT_MS = 120_000;
+// Long enough to verify the directory and be refused a tunnel, many times
+// over; ready never comes, because no guard channel can open.
+const READY_WAIT_MS = 15_000;
 // anon_rpc_tor::rng::SEED_LEN.
 const SEED_LEN = 64;
 
@@ -149,16 +149,6 @@ async function boot(page, cfg) {
       new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), cfg.timeoutMs)),
     ]);
     const elapsedMs = performance.now() - started;
-    const callStarted = performance.now();
-    const call = outcome.ready
-      ? await Promise.race([
-          worker
-            .fetch("http://echo.test/", { method: "POST", body: "{}", headers: { "content-type": "application/json" } })
-            .then((r) => ({ status: r.status }), (e) => ({ code: e?.code, torKind: e?.torKind, message: e?.message })),
-          new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), cfg.callTimeoutMs)),
-        ])
-      : undefined;
-    if (call) call.elapsedMs = Math.round(performance.now() - callStarted);
     const logs = [];
     for (;;) {
       const entry = await Promise.race([worker.acceptLog().catch(() => null), new Promise((r) => setTimeout(() => r(null), 500))]);
@@ -166,7 +156,7 @@ async function boot(page, cfg) {
       logs.push(`${entry.level} ${entry.args.join(" ")}`);
     }
     worker.close();
-    return { outcome, elapsedMs, logs, call };
+    return { outcome, elapsedMs, logs };
   }, cfg);
 }
 
@@ -224,14 +214,13 @@ async function main() {
   const page = await browser.newPage();
   await page.goto(`${origin}/`);
   await page.waitForFunction(() => "AnonRpcWorker" in window);
-  const cfg = { address: SPECIFIER, gateway, calls, timeoutMs: BOOT_TIMEOUT_MS, callTimeoutMs: CALL_TIMEOUT_MS };
+  const cfg = { address: SPECIFIER, gateway, calls, timeoutMs: READY_WAIT_MS };
 
   const first = await boot(page, cfg);
   console.log(`first boot in ${first.elapsedMs.toFixed(0)} ms:\n  ${spans(first.logs).join("\n  ")}`);
-  check(first.outcome.ready === true, `the client verifies the directory and bootstraps from it (${JSON.stringify(first.outcome)})`);
   check(first.logs.some((l) => l.includes("handing the client a")), "the bundle handed the client the directory");
-  check(first.logs.some((l) => / tor boot: bootstrap in \d+ ms/.test(l)), "the client reported its bootstrap");
-  check(first.call?.code === "network-error" && typeof first.call?.torKind === "string", `a call with no reachable relay fails as a network error with a torKind (${JSON.stringify(first.call)})`);
+  check(first.logs.some((l) => / tor boot: bootstrap in \d+ ms/.test(l)), "the client verifies the directory and bootstraps from it");
+  check(first.outcome.timeout === true, `with every tunnel refused, no guard channel opens and the worker stays not ready (${JSON.stringify(first.outcome)})`);
   check(first.logs.some((l) => l.includes("demonstration instance")), "the bundle surfaced the gateway's demo flag");
   const gets = requests.filter((line) => line.startsWith("GET "));
   check(gets.join(",") === "GET /metadata.json HTTP/1.1,GET /bootstrap.zip.zst HTTP/1.1", `the gateway saw ${gets.join(", ")}`);
@@ -247,7 +236,8 @@ async function main() {
   } else {
     check(second.logs.some((l) => l.includes("the stored directory is stale")) && secondGets.length === 2, `the second boot refused the stale stored directory and fetched again (the gateway saw ${secondGets.join(", ")})`);
   }
-  check(second.outcome.ready === true, `the second boot became ready (${JSON.stringify(second.outcome)})`);
+  check(second.logs.some((l) => / tor boot: bootstrap in \d+ ms/.test(l)), "the second boot bootstrapped");
+  check(second.outcome.timeout === true, `the second boot stays not ready with every tunnel refused (${JSON.stringify(second.outcome)})`);
 
   const measured = await measure(page);
   console.log(`chromium directory check: ${JSON.stringify(measured)}`);

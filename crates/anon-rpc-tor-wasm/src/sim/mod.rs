@@ -40,7 +40,7 @@ pub const GATEWAYS_SIM_MAX: u8 = 4;
 pub const CHUNK_LEN_MAX: usize = 1 << 17;
 pub const DELAY_MS_MAX: u64 = 400;
 pub const LAGGARD_MS_MAX: u64 = 60_000;
-pub const READY_EVENTS_MAX: u32 = 2_000;
+pub const USABLE_EVENTS_MAX: u32 = 2_000;
 
 const _: () = assert!(GATEWAYS_SIM_MAX as usize <= crate::gateway::GATEWAYS_MAX);
 
@@ -177,7 +177,7 @@ struct Stream {
 }
 
 const CALL_EARLY: u32 = 0;
-const CALL_READY: u32 = 1;
+const CALL_USABLE: u32 = 1;
 
 struct World<'f> {
     plan: Plan,
@@ -191,7 +191,7 @@ struct World<'f> {
     storage: BTreeMap<String, Vec<u8>>,
     used: Vec<u8>,
     outcome: Option<&'static str>,
-    ready_events: u32,
+    usable_events: u32,
     handed: Vec<Handed>,
     asked_metadata: BTreeSet<u8>,
     calls: BTreeMap<u32, Option<FetchError>>,
@@ -246,7 +246,7 @@ impl<'f> World<'f> {
             storage,
             used: Vec::new(),
             outcome: None,
-            ready_events: 0,
+            usable_events: 0,
             handed: Vec::new(),
             asked_metadata: BTreeSet::new(),
             calls: BTreeMap::new(),
@@ -283,11 +283,11 @@ impl<'f> World<'f> {
     fn run(&mut self, driver: &mut Driver) -> Result<(), String> {
         self.drain(driver)?;
         for _ in 0..EVENTS_MAX {
-            if driver.is_done() || self.ready_events >= READY_EVENTS_MAX {
+            if driver.is_done() || self.usable_events >= USABLE_EVENTS_MAX {
                 return Ok(());
             }
-            if self.outcome == Some("ready") {
-                self.ready_events += 1;
+            if self.outcome == Some("usable") {
+                self.usable_events += 1;
             }
             let next = self.queue.first_key_value().map(|(&(at_ms, _), _)| at_ms);
             let event = match (next, self.timer_ms) {
@@ -328,6 +328,10 @@ impl<'f> World<'f> {
 
 impl World<'_> {
     fn drain(&mut self, driver: &mut Driver) -> Result<(), String> {
+        if driver.is_usable() && self.outcome != Some("usable") {
+            self.outcome = Some("usable");
+            self.schedule(0, fetch(CALL_USABLE));
+        }
         if let Some(handed) = driver.handed()
             && self.handed.last() != Some(&handed)
         {
@@ -376,8 +380,9 @@ impl World<'_> {
             Action::WakeAt { at_ms } => self.timer_ms = Some(at_ms),
             Action::Log { .. } => {}
             Action::Ready => {
-                self.outcome = Some("ready");
-                self.schedule(0, fetch(CALL_READY));
+                return Err(String::from(
+                    "the worker signalled ready with no guard channel open: the gateway refuses every CONNECT",
+                ));
             }
             Action::Failed { code, .. } => self.outcome = Some(code),
             Action::Respond { call, .. } | Action::Body { call, .. } | Action::Finish { call } => {
@@ -389,8 +394,8 @@ impl World<'_> {
                 if self.calls.insert(call, Some(error)).is_some() {
                     return Err(format!("call {call} failed twice"));
                 }
-                if self.outcome != Some("ready") && error != FetchError::Unavailable {
-                    return Err(format!("call {call} failed before ready with {error:?}"));
+                if self.outcome != Some("usable") && error != FetchError::Unavailable {
+                    return Err(format!("call {call} failed before usable with {error:?}"));
                 }
             }
         }
@@ -464,8 +469,8 @@ impl World<'_> {
         if bytes != self.fixture.archive {
             return Err("the driver stored an archive no honest gateway served".to_string());
         }
-        if self.outcome != Some("ready") {
-            return Err("the driver stored an archive before the client was ready".to_string());
+        if self.outcome != Some("usable") {
+            return Err("the driver stored an archive before the client was usable".to_string());
         }
         let result = if self.plan.store_fails {
             Err(StorageError)
@@ -657,7 +662,7 @@ impl World<'_> {
         }
     }
 
-    fn check_ready(&self, handed: Handed) -> Result<(), String> {
+    fn check_usable(&self, handed: Handed) -> Result<(), String> {
         let fault = self.fault_of(handed.source);
         let honest = match handed.source {
             Source::Cache { .. } => self.plan.cache == Cache::Intact,
@@ -665,7 +670,7 @@ impl World<'_> {
         };
         if !honest {
             return Err(format!(
-                "the client became ready on {:?} from a {fault:?} gateway",
+                "the client became usable on {:?} from a {fault:?} gateway",
                 handed.source
             ));
         }
@@ -688,26 +693,26 @@ impl World<'_> {
             .iter()
             .any(|fault| fault.passes_metadata() && *fault != Fault::Laggard);
         let any_serves = gateways.iter().any(|fault| fault.serves_usable());
-        let expect_ready = (cache_live && any_metadata) || any_serves;
+        let expect_usable = (cache_live && any_metadata) || any_serves;
         let digest = self.digest.0;
-        if let Some(Some(error)) = self.calls.get(&CALL_READY)
+        if let Some(Some(error)) = self.calls.get(&CALL_USABLE)
             && matches!(error, FetchError::Unavailable)
         {
-            return Err("a call after ready failed as unavailable".to_string());
+            return Err("a call after usable failed as unavailable".to_string());
         }
         match (self.outcome, driver.handed()) {
-            (Some("ready"), Some(handed)) => self.check_ready(handed)?,
-            (Some("ready"), None) => return Err("ready with nothing handed over".to_string()),
+            (Some("usable"), Some(handed)) => self.check_usable(handed)?,
+            (Some("usable"), None) => return Err("usable with nothing handed over".to_string()),
             _ if laggard => return Ok(Verdict::Inconclusive { digest }),
-            (Some("network-error"), _) if !expect_ready => {}
+            (Some("network-error"), _) if !expect_usable => {}
             (outcome, handed) => {
                 return Err(format!(
-                    "outcome {outcome:?} after {handed:?}, expected ready {expect_ready}"
+                    "outcome {outcome:?} after {handed:?}, expected usable {expect_usable}"
                 ));
             }
         }
-        if self.outcome == Some("ready") && !expect_ready && !laggard {
-            return Err("ready where no gateway could serve".to_string());
+        if self.outcome == Some("usable") && !expect_usable && !laggard {
+            return Err("usable where no gateway could serve".to_string());
         }
         if laggard {
             return Ok(Verdict::Inconclusive { digest });

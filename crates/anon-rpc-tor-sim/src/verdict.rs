@@ -438,6 +438,19 @@ fn check_early_data(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+fn check_guard_channel(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    match observed.guard_link_open {
+        Some(false) => Err(String::from(
+            "the client reported a guard channel while no guard link was open",
+        )),
+        None if outcome.plan.fault == Fault::None && observed.bootstrapped == 1 => Err(
+            String::from("the client never reported a guard channel after bootstrap"),
+        ),
+        _ => Ok(()),
+    }
+}
+
 fn check_idle_links(outcome: &Outcome) -> Result<(), String> {
     match outcome.observed.idle_links {
         Some(idle) if idle > 0 => Err(format!(
@@ -640,6 +653,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_stores(outcome))
     .and_then(|()| check_held_text(outcome))
     .and_then(|()| check_idle_links(outcome))
+    .and_then(|()| check_guard_channel(outcome))
     .and_then(|()| check_certs(outcome))
     .and_then(|()| check_early_data(outcome));
     match checked {

@@ -80,7 +80,7 @@ The bundle carries the module deflated by zopfli, which `impl/bun.lock` pins, an
 
 | Bundle | Raw bytes | gzip -9 | brotli -q 11 | Directory load in Node, median ms |
 |---|---:|---:|---:|---:|
-| This profile, deflated | 1,017,732 | 755,413 | 746,159 | 52.9 |
+| This profile, deflated | 1,021,504 | 758,984 | 749,595 | 52.5 |
 | Global 3, base64 | 3,049,190 | 1,118,400 | 880,943 | 52.1 |
 | tor-js | 2,499,330 | 979,300 | 784,857 | 389.4 |
 

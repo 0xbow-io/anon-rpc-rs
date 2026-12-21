@@ -114,6 +114,7 @@ pub(crate) struct Tor {
     stream_end: StreamId,
     origin_ms: u64,
     ticked_ms: u64,
+    usable: bool,
     ready: bool,
     replies: VecDeque<Reply>,
 }
@@ -182,6 +183,7 @@ impl core::fmt::Debug for Tor {
         f.debug_struct("Tor")
             .field("tunnels", &self.tunnels.len())
             .field("calls", &self.calls.len())
+            .field("usable", &self.usable)
             .field("ready", &self.ready)
             .finish_non_exhaustive()
     }
@@ -220,6 +222,7 @@ impl Tor {
             stream_end: next_stream.saturating_add(STREAMS_PER_CLIENT_MAX),
             origin_ms: clock.origin_ms,
             ticked_ms: clock.now_ms,
+            usable: false,
             ready: false,
             replies: VecDeque::new(),
         })
@@ -228,6 +231,10 @@ impl Tor {
     pub(crate) fn bootstrap(&mut self, out: &mut Vec<Action>) {
         self.feed(Input::Bootstrap, out);
         self.answer(out);
+    }
+
+    pub(crate) fn usable(&self) -> bool {
+        self.usable
     }
 
     pub(crate) fn take_archive(&mut self) -> Option<Vec<u8>> {
@@ -260,7 +267,7 @@ impl Tor {
             self.feed(Input::Tick { now }, out);
         }
         match event {
-            Event::Tick if self.ready && self.roots.is_none() => self.load_roots(out),
+            Event::Tick if self.usable && self.roots.is_none() => self.load_roots(out),
             Event::Tick => self.expire_idle(),
             Event::Opened { stream } => self.on_opened(stream, out),
             Event::OpenFailed { stream } | Event::Ended { stream } | Event::Reset { stream } => {
@@ -309,7 +316,7 @@ impl Tor {
         self.client.handle(input);
         for _ in 0..OUTPUTS_MAX {
             let Some(output) = self.client.poll_output() else {
-                return;
+                break;
             };
             self.on_output(output, out);
         }
@@ -317,6 +324,10 @@ impl Tor {
             self.client.poll_output().is_none(),
             "the client holds at most OUTPUTS_MAX outputs"
         );
+        if self.usable && !self.ready && self.client.has_open_guard_channel() {
+            self.ready = true;
+            out.push(Action::Ready);
+        }
     }
 }
 
@@ -425,10 +436,7 @@ impl Tor {
                 text,
             }),
             Output::Span(span) => out.push(span_log(&span)),
-            Output::Bootstrapped => {
-                self.ready = true;
-                out.push(Action::Ready);
-            }
+            Output::Bootstrapped => self.usable = true,
             Output::Failed {
                 request: None,
                 kind,
@@ -440,7 +448,7 @@ impl Tor {
 
     fn failed(&mut self, kind: &str, detail: &str, out: &mut Vec<Action>) {
         let text = format!("{kind}: {detail}");
-        if self.ready {
+        if self.usable {
             out.push(Action::Log {
                 level: Level::Warn,
                 span: "client",

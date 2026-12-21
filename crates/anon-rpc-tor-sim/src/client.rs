@@ -158,6 +158,7 @@ pub struct Observed {
     pub held_consensus_len: usize,
     pub held_microdesc_len: usize,
     pub idle_links: Option<usize>,
+    pub guard_link_open: Option<bool>,
 }
 
 pub struct Outcome {
@@ -726,6 +727,13 @@ impl Driver {
         self.client.handle(input);
         *self.observed.cpu_ns.entry(kind).or_default() += started.elapsed().as_nanos();
         self.drain();
+        if self.observed.guard_link_open.is_none() && self.client.has_open_guard_channel() {
+            let open = self
+                .links
+                .values()
+                .any(|link| link.open && link.relay < GUARDS);
+            self.observed.guard_link_open = Some(open);
+        }
     }
 
     fn drain(&mut self) {

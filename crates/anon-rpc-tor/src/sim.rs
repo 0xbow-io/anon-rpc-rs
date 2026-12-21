@@ -184,6 +184,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client holds a stream's first bytes until the exit answers BEGIN with CONNECTED.",
     },
     Canary {
+        name: "client-guard-channel-any-relay",
+        sentence: "A channel to a relay outside the guard sample counts as a guard channel.",
+    },
+    Canary {
         name: "client-stream-waits-one-circuit",
         sentence: "A stream waits on one exit for CONNECTED until its open runs out of time.",
     },

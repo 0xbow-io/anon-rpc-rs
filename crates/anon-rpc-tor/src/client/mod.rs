@@ -337,6 +337,13 @@ impl<T: Transport> Client<T> {
         self.boot.mds_text().len()
     }
 
+    pub fn has_open_guard_channel(&self) -> bool {
+        let any_relay = sim_canary!("client-guard-channel-any-relay");
+        self.chans
+            .open_relays()
+            .any(|relay| any_relay || self.guards.guards().get(relay).is_some())
+    }
+
     pub fn has_every_microdesc(&self) -> bool {
         self.boot
             .net
