@@ -1,4 +1,4 @@
-axiom-audit: 5906 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 6125 declarations, none beyond propext, Classical.choice, Quot.sound
 'ecc_field.mont4_mul_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.mont4_square_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.mont4_sub_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

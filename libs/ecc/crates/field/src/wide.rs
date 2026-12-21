@@ -83,7 +83,9 @@ fn mont_square<const N: usize, const W: usize>(
     p: &[u64; N],
     inv: &[u64; ROW_DIGITS],
 ) -> [u64; N] {
-    mont_mul::<N, W>(a, a, p, inv)
+    let mut t = square::<N, W>(a);
+    let top = reduce(&mut t, p, inv);
+    finish(&t, top, p)
 }
 
 #[expect(
@@ -197,6 +199,93 @@ fn product<const N: usize, const W: usize>(a: &[u64; N], b: &[u64; N]) -> [u64; 
         i += ROW_DIGITS;
     }
     t
+}
+
+fn square<const N: usize, const W: usize>(a: &[u64; N]) -> [u64; W] {
+    assert!(N.is_multiple_of(ROW_DIGITS) && W == 2 * N, "W is 2N");
+    let mut t = [0u64; W];
+    let mut i = 0;
+    // Bound: `i` rises by `ROW_DIGITS` each pass and stops at `N`.
+    while i < N {
+        let d = digits(a, i);
+        let acc = corner(&mut t, 2 * i, &d);
+        let acc = row(&mut t, i, a, &d, i + ROW_DIGITS, acc);
+        place(&mut t, i + N, &acc);
+        i += ROW_DIGITS;
+    }
+    double_with_squares(&mut t, a);
+    t
+}
+
+fn corner<const W: usize>(t: &mut [u64; W], at: usize, d: &[u64; ROW_DIGITS]) -> [u64; ROW_DIGITS] {
+    assert!(at + ROW_DIGITS <= W, "the corner's columns are in `t`");
+    let acc = [0; ROW_DIGITS];
+    let acc = corner_step(t, at + 1, d[1], &[d[0], 0, 0, 0, 0, 0, 0, 0], acc);
+    let acc = corner_step(t, at + 2, d[2], &[d[0], d[1], 0, 0, 0, 0, 0, 0], acc);
+    let acc = corner_step(t, at + 3, d[3], &[d[0], d[1], d[2], 0, 0, 0, 0, 0], acc);
+    let acc = corner_step(t, at + 4, d[4], &[d[0], d[1], d[2], d[3], 0, 0, 0, 0], acc);
+    let acc = corner_step(
+        t,
+        at + 5,
+        d[5],
+        &[d[0], d[1], d[2], d[3], d[4], 0, 0, 0],
+        acc,
+    );
+    let acc = corner_step(
+        t,
+        at + 6,
+        d[6],
+        &[d[0], d[1], d[2], d[3], d[4], d[5], 0, 0],
+        acc,
+    );
+    corner_step(
+        t,
+        at + 7,
+        d[7],
+        &[d[0], d[1], d[2], d[3], d[4], d[5], d[6], 0],
+        acc,
+    )
+}
+
+#[expect(
+    clippy::inline_always,
+    reason = "the zero digits fold away only when inlined"
+)]
+#[inline(always)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Lean: `corner_step_spec` proves every index in range"
+)]
+fn corner_step<const W: usize>(
+    t: &mut [u64; W],
+    at: usize,
+    x: u64,
+    d: &[u64; ROW_DIGITS],
+    acc: [u64; ROW_DIGITS],
+) -> [u64; ROW_DIGITS] {
+    let (out, next) = step(&acc, t[at], x, d);
+    t[at] = out;
+    next
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Lean: `double_with_squares_spec` proves every index in range"
+)]
+fn double_with_squares<const N: usize, const W: usize>(t: &mut [u64; W], a: &[u64; N]) {
+    assert!(W == 2 * N, "W is 2N");
+    let mut shifted = 0;
+    let mut carry = 0;
+    let mut k = 0;
+    // Bound: `k` rises by one each pass and stops at `N`.
+    while k < N {
+        let (low, high) = mac(0, a[k], a[k], 0);
+        let (x0, x1) = (t[2 * k], t[2 * k + 1]);
+        (t[2 * k], carry) = adc((x0 << 1) | shifted, low, carry);
+        (t[2 * k + 1], carry) = adc((x1 << 1) | (x0 >> 63), high, carry);
+        shifted = x1 >> 63;
+        k += 1;
+    }
 }
 
 #[expect(

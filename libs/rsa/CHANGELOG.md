@@ -14,4 +14,4 @@ The rsa library has no release, and its API might change before 0.1.0.
 
 ### Changed
 
-- `rsa-verify`: RSAVP1 runs on `pow_vartime` of `ecc-field` in place of `Modulus::new_public` and `Modulus::pow_public`, at seven limb counts in place of sixteen.
+- `rsa-verify`: RSAVP1 runs on `pow_vartime` of `ecc-field` in place of `Modulus::new_public` and `Modulus::pow_public`, at seven limb counts in place of sixteen, and an RSASSA-PSS verification retires fewer instructions and cycles than `aws-lc-rs` at 2,048 to 8,192 bits.

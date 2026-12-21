@@ -1,7 +1,8 @@
 /-
 `src/wide.rs`'s row machinery: eight digits read out of an array (`digits`) and written back
 (`place`), the column step run along a row (`row`), the two-chain step of the conversion
-(`chain`) and the low half of an eight-by-eight product (`low_product`).
+(`chain`), the low half of an eight-by-eight product (`low_product`) and the triangle of a
+block's own digits (`corner`).
 -/
 import EccField.Proofs.WideBase
 
@@ -370,5 +371,101 @@ theorem wide_row_spec {N W : Std.Usize} (t : Array Std.U64 W) (base : Std.Usize)
   have hle := wideRow_limbSum_mono x.val from'.val N.val h2
   zify [hle] at hv ⊢
   linear_combination hv
+
+/-- The products of a block's digits with the digits below them, each pair once. -/
+def cornerSum (d : Array Std.U64 8#usize) : Nat :=
+  ∑ k ∈ Finset.range 8, 2^(64*k) * (d.val.getD k 0#u64).val * limbSum d.val k
+
+/-- **`corner_step`**: one `step` at word `at`, the accumulator leaving one word up. -/
+theorem wideRow_corner_step_spec {W : Std.Usize} (t : Array Std.U64 W) (at' : Std.Usize)
+    (x : Std.U64) (d acc : Array Std.U64 8#usize) (h : at'.val < W.val) :
+    wide.corner_step t at' x d acc ⦃ r =>
+      val r.2 + 2^(64*at'.val) * 2^64 * val r.1
+        = val t + 2^(64*at'.val) * (val acc + x.val * val d) ∧
+      ∀ k, k ≠ at'.val → r.2.val.getD k 0#u64 = t.val.getD k 0#u64 ⦄ := by
+  unfold wide.corner_step
+  step as ⟨w, hw⟩
+  step with wide_step_spec as ⟨out, next, hstep⟩
+  step as ⟨t1, ht1⟩
+  refine ⟨?_, fun k hk => by rw [ht1, wideRow_set_getD _ _ _ _ hk]⟩
+  have hs := wideRow_val_set t at' out h
+  have hw' : w.val = (t.val.getD at'.val 0#u64).val := by rw [hw, getElem_eq_getD]
+  rw [← ht1, ← hw'] at hs
+  zify at hs hstep ⊢
+  linear_combination hs + (2:ℤ)^(64*at'.val) * hstep
+
+/-- `cornerSum` written out in the eight digits. -/
+theorem wideRow_cornerSum (d : Array Std.U64 8#usize) :
+    cornerSum d = 2^64 * (d.val.getD 1 0#u64).val * (d.val.getD 0 0#u64).val
+      + 2^128 * (d.val.getD 2 0#u64).val * ((d.val.getD 0 0#u64).val
+        + 2^64 * (d.val.getD 1 0#u64).val)
+      + 2^192 * (d.val.getD 3 0#u64).val * ((d.val.getD 0 0#u64).val
+        + 2^64 * (d.val.getD 1 0#u64).val + 2^128 * (d.val.getD 2 0#u64).val)
+      + 2^256 * (d.val.getD 4 0#u64).val * ((d.val.getD 0 0#u64).val
+        + 2^64 * (d.val.getD 1 0#u64).val + 2^128 * (d.val.getD 2 0#u64).val
+        + 2^192 * (d.val.getD 3 0#u64).val)
+      + 2^320 * (d.val.getD 5 0#u64).val * ((d.val.getD 0 0#u64).val
+        + 2^64 * (d.val.getD 1 0#u64).val + 2^128 * (d.val.getD 2 0#u64).val
+        + 2^192 * (d.val.getD 3 0#u64).val + 2^256 * (d.val.getD 4 0#u64).val)
+      + 2^384 * (d.val.getD 6 0#u64).val * ((d.val.getD 0 0#u64).val
+        + 2^64 * (d.val.getD 1 0#u64).val + 2^128 * (d.val.getD 2 0#u64).val
+        + 2^192 * (d.val.getD 3 0#u64).val + 2^256 * (d.val.getD 4 0#u64).val
+        + 2^320 * (d.val.getD 5 0#u64).val)
+      + 2^448 * (d.val.getD 7 0#u64).val * ((d.val.getD 0 0#u64).val
+        + 2^64 * (d.val.getD 1 0#u64).val + 2^128 * (d.val.getD 2 0#u64).val
+        + 2^192 * (d.val.getD 3 0#u64).val + 2^256 * (d.val.getD 4 0#u64).val
+        + 2^320 * (d.val.getD 5 0#u64).val + 2^384 * (d.val.getD 6 0#u64).val) := by
+  simp only [cornerSum, Finset.sum_range_succ, Finset.sum_range_zero, limbSum_succ, limbSum_zero]
+  ring
+
+/-- **`corner`**: the triangle of the block `d`'s own products, added into `t` from word
+`at + 1`, with the accumulator leaving at word `at + 8`. Only the words from `at + 1` to
+`at + 8` change. -/
+theorem wide_corner_spec {W : Std.Usize} (t : Array Std.U64 W) (at' : Std.Usize)
+    (d : Array Std.U64 8#usize) (h : at'.val + 8 ≤ W.val) :
+    wide.corner t at' d ⦃ r =>
+      val r.2 + 2^(64*(at'.val + 8)) * val r.1 = val t + 2^(64*at'.val) * cornerSum d ∧
+      ∀ k, (k ≤ at'.val ∨ at'.val + 8 ≤ k) → r.2.val.getD k 0#u64 = t.val.getD k 0#u64 ⦄ := by
+  unfold wide.corner
+  rw [wideRow_row_digits]
+  step as ⟨i, hi⟩
+  step
+  step as ⟨i1, hi1⟩
+  step as ⟨d1, hd1⟩
+  step as ⟨d0, hd0⟩
+  step with wideRow_corner_step_spec as ⟨a1, t1, v1, f1⟩
+  step as ⟨i2, hi2⟩
+  step as ⟨d2, hd2⟩
+  step with wideRow_corner_step_spec as ⟨a2, t2, v2, f2⟩
+  step as ⟨i3, hi3⟩
+  step as ⟨d3, hd3⟩
+  step with wideRow_corner_step_spec as ⟨a3, t3, v3, f3⟩
+  step as ⟨i4, hi4⟩
+  step as ⟨d4, hd4⟩
+  step with wideRow_corner_step_spec as ⟨a4, t4, v4, f4⟩
+  step as ⟨i5, hi5⟩
+  step as ⟨d5, hd5⟩
+  step with wideRow_corner_step_spec as ⟨a5, t5, v5, f5⟩
+  step as ⟨i6, hi6⟩
+  step as ⟨d6, hd6⟩
+  step with wideRow_corner_step_spec as ⟨a6, t6, v6, f6⟩
+  step as ⟨i7, hi7⟩
+  step as ⟨d7, hd7⟩
+  step with wideRow_corner_step_spec as ⟨r, v7, f7⟩
+  refine ⟨?_, ?_⟩
+  · have z : (0#u64 : Std.U64).val = 0 := by simp
+    have hc := wideRow_cornerSum d
+    rw [← read_limb8 d 0 (by decide) d0 hd0, ← read_limb8 d 1 (by decide) d1 hd1,
+      ← read_limb8 d 2 (by decide) d2 hd2, ← read_limb8 d 3 (by decide) d3 hd3,
+      ← read_limb8 d 4 (by decide) d4 hd4, ← read_limb8 d 5 (by decide) d5 hd5,
+      ← read_limb8 d 6 (by decide) d6 hd6, ← read_limb8 d 7 (by decide) d7 hd7] at hc
+    simp only [val_make8, val_repeat_zero, hi1, hi2, hi3, hi4, hi5, hi6, hi7,
+      z, mul_zero, add_zero, zero_add] at v1 v2 v3 v4 v5 v6 v7
+    rw [hc]
+    zify at v1 v2 v3 v4 v5 v6 v7 ⊢
+    linear_combination v1 + v2 + v3 + v4 + v5 + v6 + v7
+  · intro k hk
+    rw [f7 k (by scalar_tac), f6 k (by scalar_tac), f5 k (by scalar_tac), f4 k (by scalar_tac),
+      f3 k (by scalar_tac), f2 k (by scalar_tac), f1 k (by scalar_tac)]
 
 end ecc_field

@@ -3389,7 +3389,7 @@ def public.Modulus.pow_public
 @[global_simps, irreducible] def wide.INVERSE_ROUNDS : Std.Usize := 3#usize
 
 /-- [ecc_field::wide::shifted_right]: loop body 0:
-    Source: 'src/wide.rs', lines 573:4-581:5 -/
+    Source: 'src/wide.rs', lines 662:4-670:5 -/
 @[rust_loop_body]
 def wide.shifted_right_loop.body
   {N : Std.Usize} (v : Array Std.U64 N) (shift : Std.U32)
@@ -3415,7 +3415,7 @@ def wide.shifted_right_loop.body
   else ok (done out)
 
 /-- [ecc_field::wide::shifted_right]: loop 0:
-    Source: 'src/wide.rs', lines 573:4-581:5 -/
+    Source: 'src/wide.rs', lines 662:4-670:5 -/
 @[rust_loop]
 def wide.shifted_right_loop
   {N : Std.Usize} (v : Array Std.U64 N) (shift : Std.U32)
@@ -3427,7 +3427,7 @@ def wide.shifted_right_loop
     (out, i)
 
 /-- [ecc_field::wide::shifted_right]:
-    Source: 'src/wide.rs', lines 565:0-583:1 -/
+    Source: 'src/wide.rs', lines 654:0-672:1 -/
 def wide.shifted_right
   {N : Std.Usize} (v : Array Std.U64 N) (shift : Std.U32) :
   Result (Array Std.U64 N)
@@ -3440,7 +3440,7 @@ def wide.shifted_right
     wide.shifted_right_loop v shift out 0#usize
 
 /-- [ecc_field::wide::shifted_left]: loop body 0:
-    Source: 'src/wide.rs', lines 553:4-557:5 -/
+    Source: 'src/wide.rs', lines 642:4-646:5 -/
 @[rust_loop_body]
 def wide.shifted_left_loop.body
   {N : Std.Usize} (v : Array Std.U64 N) (shift : Std.U32)
@@ -3461,7 +3461,7 @@ def wide.shifted_left_loop.body
   else ok (done out)
 
 /-- [ecc_field::wide::shifted_left]: loop 0:
-    Source: 'src/wide.rs', lines 553:4-557:5 -/
+    Source: 'src/wide.rs', lines 642:4-646:5 -/
 @[rust_loop]
 def wide.shifted_left_loop
   {N : Std.Usize} (v : Array Std.U64 N) (shift : Std.U32)
@@ -3474,7 +3474,7 @@ def wide.shifted_left_loop
     (out, carry, i)
 
 /-- [ecc_field::wide::shifted_left]:
-    Source: 'src/wide.rs', lines 544:0-559:1 -/
+    Source: 'src/wide.rs', lines 633:0-648:1 -/
 def wide.shifted_left
   {N : Std.Usize} (v : Array Std.U64 N) (shift : Std.U32) :
   Result (Array Std.U64 N)
@@ -3487,7 +3487,7 @@ def wide.shifted_left
     wide.shifted_left_loop v shift out 0#u64 0#usize
 
 /-- [ecc_field::wide::reciprocal]:
-    Source: 'src/wide.rs', lines 533:0-538:1 -/
+    Source: 'src/wide.rs', lines 622:0-627:1 -/
 def wide.reciprocal (divisor : Std.U64) : Result Std.U64 := do
   if divisor = 0#u64
   then ok 0#u64
@@ -3499,7 +3499,7 @@ def wide.reciprocal (divisor : Std.U64) : Result Std.U64 := do
     ok (UScalar.cast .U64 i3)
 
 /-- [ecc_field::wide::divided]:
-    Source: 'src/wide.rs', lines 510:0-527:1 -/
+    Source: 'src/wide.rs', lines 599:0-616:1 -/
 def wide.divided
   (high : Std.U64) (low : Std.U64) (divisor : Std.U64) (reciprocal : Std.U64) :
   Result (Std.U64 × Std.U64)
@@ -3534,7 +3534,7 @@ def wide.divided
   else ok (q2, remainder1)
 
 /-- [ecc_field::wide::estimate]: loop body 0:
-    Source: 'src/wide.rs', lines 491:4-504:1 -/
+    Source: 'src/wide.rs', lines 580:4-593:1 -/
 @[rust_loop_body]
 def wide.estimate_loop.body
   (after : Std.U64) (divisor : Std.U64) (second : Std.U64) (q : Std.U64)
@@ -3566,7 +3566,7 @@ def wide.estimate_loop.body
   else ok (done q)
 
 /-- [ecc_field::wide::estimate]: loop 0:
-    Source: 'src/wide.rs', lines 491:4-504:1 -/
+    Source: 'src/wide.rs', lines 580:4-593:1 -/
 @[rust_loop]
 def wide.estimate_loop
   (after : Std.U64) (divisor : Std.U64) (second : Std.U64) (q : Std.U64)
@@ -3579,7 +3579,7 @@ def wide.estimate_loop
     (q, remainder, round)
 
 /-- [ecc_field::wide::estimate]:
-    Source: 'src/wide.rs', lines 478:0-504:1 -/
+    Source: 'src/wide.rs', lines 567:0-593:1 -/
 def wide.estimate
   {N : Std.Usize} (r : Array Std.U64 N) (d : Array Std.U64 N)
   (used : Std.Usize) (inverse : Std.U64) :
@@ -3615,7 +3615,7 @@ def wide.estimate
     wide.estimate_loop after divisor second q remainder 0#usize
 
 /-- [ecc_field::wide::chain]:
-    Source: 'src/wide.rs', lines 436:0-472:1 -/
+    Source: 'src/wide.rs', lines 525:0-561:1 -/
 def wide.chain
   (u : Array Std.U64 8#usize) (q : Std.U64) (n : Array Std.U64 8#usize)
   (high : Std.U64) (carries : (Std.U64 × Std.U64)) :
@@ -3666,7 +3666,7 @@ def wide.chain
     high_carry))
 
 /-- [ecc_field::wide::subtract]: loop body 0:
-    Source: 'src/wide.rs', lines 427:4-430:5 -/
+    Source: 'src/wide.rs', lines 516:4-519:5 -/
 @[rust_loop_body]
 def wide.subtract_loop.body
   {N : Std.Usize} (d : Array Std.U64 N) (out : Array Std.U64 N)
@@ -3685,7 +3685,7 @@ def wide.subtract_loop.body
   else ok (done (borrow, out))
 
 /-- [ecc_field::wide::subtract]: loop 0:
-    Source: 'src/wide.rs', lines 427:4-430:5 -/
+    Source: 'src/wide.rs', lines 516:4-519:5 -/
 @[rust_loop]
 def wide.subtract_loop
   {N : Std.Usize} (out : Array Std.U64 N) (d : Array Std.U64 N)
@@ -3697,7 +3697,7 @@ def wide.subtract_loop
     (out, borrow, i)
 
 /-- [ecc_field::wide::subtract]:
-    Source: 'src/wide.rs', lines 423:0-432:1 -/
+    Source: 'src/wide.rs', lines 512:0-521:1 -/
 @[reducible]
 def wide.subtract
   {N : Std.Usize} (out : Array Std.U64 N) (d : Array Std.U64 N) :
@@ -3706,7 +3706,7 @@ def wide.subtract
   wide.subtract_loop out d 0#u64 0#usize
 
 /-- [ecc_field::wide::word_doubled]:
-    Source: 'src/wide.rs', lines 415:0-417:1 -/
+    Source: 'src/wide.rs', lines 504:0-506:1 -/
 def wide.word_doubled
   {N : Std.Usize} (remainder : Array Std.U64 N) (out : Array Std.U64 N)
   (divisor : Array Std.U64 N) :
@@ -3715,7 +3715,7 @@ def wide.word_doubled
   public.doubled remainder 0#usize wide.WORD_BITS divisor
 
 /-- [ecc_field::wide::less]: loop body 0:
-    Source: 'src/wide.rs', lines 308:4-315:1 -/
+    Source: 'src/wide.rs', lines 397:4-404:1 -/
 @[rust_loop_body]
 def wide.less_loop.body
   {N : Std.Usize} (a : Array Std.U64 N) (b : Array Std.U64 N) (i : Std.Usize) :
@@ -3732,7 +3732,7 @@ def wide.less_loop.body
   else ok (done false)
 
 /-- [ecc_field::wide::less]: loop 0:
-    Source: 'src/wide.rs', lines 308:4-315:1 -/
+    Source: 'src/wide.rs', lines 397:4-404:1 -/
 @[rust_loop]
 def wide.less_loop
   {N : Std.Usize} (a : Array Std.U64 N) (b : Array Std.U64 N) (i : Std.Usize) :
@@ -3743,7 +3743,7 @@ def wide.less_loop
     i
 
 /-- [ecc_field::wide::less]:
-    Source: 'src/wide.rs', lines 305:0-315:1 -/
+    Source: 'src/wide.rs', lines 394:0-404:1 -/
 @[reducible]
 def wide.less
   {N : Std.Usize} (a : Array Std.U64 N) (b : Array Std.U64 N) :
@@ -3752,7 +3752,7 @@ def wide.less
   wide.less_loop a b N
 
 /-- [ecc_field::wide::place]: loop body 0:
-    Source: 'src/wide.rs', lines 183:4-186:5 -/
+    Source: 'src/wide.rs', lines 185:4-188:5 -/
 @[rust_loop_body]
 def wide.place_loop.body
   {W : Std.Usize} («at» : Std.Usize) (acc : Array Std.U64 8#usize)
@@ -3769,7 +3769,7 @@ def wide.place_loop.body
   else ok (done t)
 
 /-- [ecc_field::wide::place]: loop 0:
-    Source: 'src/wide.rs', lines 183:4-186:5 -/
+    Source: 'src/wide.rs', lines 185:4-188:5 -/
 @[rust_loop]
 def wide.place_loop
   {W : Std.Usize} (t : Array Std.U64 W) («at» : Std.Usize)
@@ -3781,7 +3781,7 @@ def wide.place_loop
     (t, r)
 
 /-- [ecc_field::wide::place]:
-    Source: 'src/wide.rs', lines 179:0-187:1 -/
+    Source: 'src/wide.rs', lines 181:0-189:1 -/
 def wide.place
   {W : Std.Usize} (t : Array Std.U64 W) («at» : Std.Usize)
   (acc : Array Std.U64 8#usize) :
@@ -3792,7 +3792,7 @@ def wide.place
   wide.place_loop t «at» acc 0#usize
 
 /-- [ecc_field::wide::digits]:
-    Source: 'src/wide.rs', lines 161:0-173:1 -/
+    Source: 'src/wide.rs', lines 163:0-175:1 -/
 def wide.digits
   {M : Std.Usize} (v : Array Std.U64 M) («at» : Std.Usize) :
   Result (Array Std.U64 8#usize)
@@ -3817,7 +3817,7 @@ def wide.digits
   ok (Array.make 8#usize [ i1, i3, i5, i7, i9, i11, i13, i15 ])
 
 /-- [ecc_field::wide::times_word]: loop body 0:
-    Source: 'src/wide.rs', lines 373:4-390:5 -/
+    Source: 'src/wide.rs', lines 462:4-479:5 -/
 @[rust_loop_body]
 def wide.times_word_loop0.body
   {N : Std.Usize} (remainder : Array Std.U64 N) (negated : Array Std.U64 N)
@@ -3858,7 +3858,7 @@ def wide.times_word_loop0.body
   else ok (done (out, high, carries))
 
 /-- [ecc_field::wide::times_word]: loop 0:
-    Source: 'src/wide.rs', lines 373:4-390:5 -/
+    Source: 'src/wide.rs', lines 462:4-479:5 -/
 @[rust_loop]
 def wide.times_word_loop0
   {N : Std.Usize} (remainder : Array Std.U64 N) (out : Array Std.U64 N)
@@ -3872,7 +3872,7 @@ def wide.times_word_loop0
     (out, high, carries, i)
 
 /-- [ecc_field::wide::times_word]: loop body 1:
-    Source: 'src/wide.rs', lines 400:8-407:9 -/
+    Source: 'src/wide.rs', lines 489:8-496:9 -/
 @[rust_loop_body]
 def wide.times_word_loop1.body
   {N : Std.Usize} (divisor : Array Std.U64 N) (out : Array Std.U64 N)
@@ -3905,7 +3905,7 @@ def wide.times_word_loop1.body
     else ok (done (out, done1))
 
 /-- [ecc_field::wide::times_word]: loop 1:
-    Source: 'src/wide.rs', lines 400:8-407:9 -/
+    Source: 'src/wide.rs', lines 489:8-496:9 -/
 @[rust_loop]
 def wide.times_word_loop1
   {N : Std.Usize} (out : Array Std.U64 N) (divisor : Array Std.U64 N)
@@ -3918,7 +3918,7 @@ def wide.times_word_loop1
     (out, done1, excess, fixes)
 
 /-- [ecc_field::wide::times_word]:
-    Source: 'src/wide.rs', lines 359:0-412:1 -/
+    Source: 'src/wide.rs', lines 448:0-501:1 -/
 def wide.times_word
   {N : Std.Usize} (remainder : Array Std.U64 N) (out : Array Std.U64 N)
   (divisor : Array Std.U64 N) (negated : Array Std.U64 N) (quotient : Std.U64)
@@ -3953,7 +3953,7 @@ def wide.times_word
   else wide.word_doubled remainder out1 divisor
 
 /-- [ecc_field::wide::to_montgomery]: loop body 0:
-    Source: 'src/wide.rs', lines 335:4-351:5 -/
+    Source: 'src/wide.rs', lines 424:4-440:5 -/
 @[rust_loop_body]
 def wide.to_montgomery_loop.body
   {N : Std.Usize} (used : Std.Usize) (divisor : Array Std.U64 N)
@@ -3973,7 +3973,7 @@ def wide.to_montgomery_loop.body
   else ok (done even)
 
 /-- [ecc_field::wide::to_montgomery]: loop 0:
-    Source: 'src/wide.rs', lines 335:4-351:5 -/
+    Source: 'src/wide.rs', lines 424:4-440:5 -/
 @[rust_loop]
 def wide.to_montgomery_loop
   {N : Std.Usize} (used : Std.Usize) (divisor : Array Std.U64 N)
@@ -3987,7 +3987,7 @@ def wide.to_montgomery_loop
     (even, odd, round)
 
 /-- [ecc_field::wide::to_montgomery]:
-    Source: 'src/wide.rs', lines 322:0-353:1 -/
+    Source: 'src/wide.rs', lines 411:0-442:1 -/
 def wide.to_montgomery
   {N : Std.Usize} (x : Array Std.U64 N) (p : Array Std.U64 N) :
   Result (Array Std.U64 N)
@@ -4013,7 +4013,7 @@ def wide.to_montgomery
   wide.shifted_right even1 shift
 
 /-- [ecc_field::wide::step]:
-    Source: 'src/wide.rs', lines 94:0-125:1 -/
+    Source: 'src/wide.rs', lines 96:0-127:1 -/
 def wide.step
   (acc : Array Std.U64 8#usize) (w : Std.U64) (x : Std.U64)
   (d : Array Std.U64 8#usize) :
@@ -4064,7 +4064,7 @@ def wide.step
   ok (out, Array.make 8#usize [ n0, n1, n2, n3, n4, n5, n6, i17 ])
 
 /-- [ecc_field::wide::low_product]:
-    Source: 'src/wide.rs', lines 229:0-245:1 -/
+    Source: 'src/wide.rs', lines 318:0-334:1 -/
 def wide.low_product
   (x : Array Std.U64 8#usize) (y : Array Std.U64 8#usize) :
   Result (Array Std.U64 8#usize)
@@ -4112,7 +4112,7 @@ def wide.low_product
   ok (Array.make 8#usize [ o0, o1, o2, o3, o4, o5, o6, o7 ])
 
 /-- [ecc_field::wide::neg_inverse_digits]: loop body 0:
-    Source: 'src/wide.rs', lines 254:4-258:5 -/
+    Source: 'src/wide.rs', lines 343:4-347:5 -/
 @[rust_loop_body]
 def wide.neg_inverse_digits_loop.body
   (p : Array Std.U64 8#usize) (two : Array Std.U64 8#usize)
@@ -4130,7 +4130,7 @@ def wide.neg_inverse_digits_loop.body
   else ok (done x)
 
 /-- [ecc_field::wide::neg_inverse_digits]: loop 0:
-    Source: 'src/wide.rs', lines 254:4-258:5 -/
+    Source: 'src/wide.rs', lines 343:4-347:5 -/
 @[rust_loop]
 def wide.neg_inverse_digits_loop
   (p : Array Std.U64 8#usize) (x : Array Std.U64 8#usize)
@@ -4142,7 +4142,7 @@ def wide.neg_inverse_digits_loop
     (x, round)
 
 /-- [ecc_field::wide::neg_inverse_digits]:
-    Source: 'src/wide.rs', lines 247:0-260:1 -/
+    Source: 'src/wide.rs', lines 336:0-349:1 -/
 def wide.neg_inverse_digits
   (p : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) := do
   let x := Array.repeat 8#usize 0#u64
@@ -4158,7 +4158,7 @@ def wide.neg_inverse_digits
   ok a3
 
 /-- [ecc_field::wide::upper_less]: loop body 0:
-    Source: 'src/wide.rs', lines 292:4-299:1 -/
+    Source: 'src/wide.rs', lines 381:4-388:1 -/
 @[rust_loop_body]
 def wide.upper_less_loop.body
   {N : Std.Usize} {W : Std.Usize} (t : Array Std.U64 W) (p : Array Std.U64 N)
@@ -4178,7 +4178,7 @@ def wide.upper_less_loop.body
   else ok (done false)
 
 /-- [ecc_field::wide::upper_less]: loop 0:
-    Source: 'src/wide.rs', lines 292:4-299:1 -/
+    Source: 'src/wide.rs', lines 381:4-388:1 -/
 @[rust_loop]
 def wide.upper_less_loop
   {N : Std.Usize} {W : Std.Usize} (t : Array Std.U64 W) (p : Array Std.U64 N)
@@ -4190,7 +4190,7 @@ def wide.upper_less_loop
     i
 
 /-- [ecc_field::wide::upper_less]:
-    Source: 'src/wide.rs', lines 288:0-299:1 -/
+    Source: 'src/wide.rs', lines 377:0-388:1 -/
 def wide.upper_less
   {N : Std.Usize} {W : Std.Usize} (t : Array Std.U64 W) (p : Array Std.U64 N) :
   Result Bool
@@ -4200,7 +4200,7 @@ def wide.upper_less
   wide.upper_less_loop t p N
 
 /-- [ecc_field::wide::finish]: loop body 0:
-    Source: 'src/wide.rs', lines 273:4-280:5 -/
+    Source: 'src/wide.rs', lines 362:4-369:5 -/
 @[rust_loop_body]
 def wide.finish_loop.body
   {N : Std.Usize} {W : Std.Usize} (t : Array Std.U64 W) (p : Array Std.U64 N)
@@ -4231,7 +4231,7 @@ def wide.finish_loop.body
   else ok (done out)
 
 /-- [ecc_field::wide::finish]: loop 0:
-    Source: 'src/wide.rs', lines 273:4-280:5 -/
+    Source: 'src/wide.rs', lines 362:4-369:5 -/
 @[rust_loop]
 def wide.finish_loop
   {N : Std.Usize} {W : Std.Usize} (t : Array Std.U64 W) (p : Array Std.U64 N)
@@ -4243,7 +4243,7 @@ def wide.finish_loop
     (out, borrow, i)
 
 /-- [ecc_field::wide::finish]:
-    Source: 'src/wide.rs', lines 266:0-282:1 -/
+    Source: 'src/wide.rs', lines 355:0-371:1 -/
 def wide.finish
   {N : Std.Usize} {W : Std.Usize} (t : Array Std.U64 W) (top : Std.U64)
   (p : Array Std.U64 N) :
@@ -4258,7 +4258,7 @@ def wide.finish
   wide.finish_loop t p keep out 0#u64 0#usize
 
 /-- [ecc_field::wide::row]: loop body 0:
-    Source: 'src/wide.rs', lines 148:4-153:5 -/
+    Source: 'src/wide.rs', lines 150:4-155:5 -/
 @[rust_loop_body]
 def wide.row_loop.body
   {N : Std.Usize} {W : Std.Usize} (base : Std.Usize) (x : Array Std.U64 N)
@@ -4279,7 +4279,7 @@ def wide.row_loop.body
   else ok (done (acc, t))
 
 /-- [ecc_field::wide::row]: loop 0:
-    Source: 'src/wide.rs', lines 148:4-153:5 -/
+    Source: 'src/wide.rs', lines 150:4-155:5 -/
 @[rust_loop]
 def wide.row_loop
   {N : Std.Usize} {W : Std.Usize} (t : Array Std.U64 W) (base : Std.Usize)
@@ -4292,7 +4292,7 @@ def wide.row_loop
     (t, acc, j)
 
 /-- [ecc_field::wide::row]:
-    Source: 'src/wide.rs', lines 136:0-155:1 -/
+    Source: 'src/wide.rs', lines 138:0-157:1 -/
 def wide.row
   {N : Std.Usize} {W : Std.Usize} (t : Array Std.U64 W) (base : Std.Usize)
   (x : Array Std.U64 N) (d : Array Std.U64 8#usize) («from» : Std.Usize)
@@ -4305,7 +4305,7 @@ def wide.row
   wide.row_loop t base x d acc «from»
 
 /-- [ecc_field::wide::reduce]: loop body 1:
-    Source: 'src/wide.rs', lines 220:8-223:9 -/
+    Source: 'src/wide.rs', lines 309:8-312:9 -/
 @[rust_loop_body]
 def wide.reduce_loop0_loop0.body
   (N : Std.Usize) {W : Std.Usize} (block : Std.Usize)
@@ -4328,7 +4328,7 @@ def wide.reduce_loop0_loop0.body
   else ok (done (t, carry))
 
 /-- [ecc_field::wide::reduce]: loop 1:
-    Source: 'src/wide.rs', lines 220:8-223:9 -/
+    Source: 'src/wide.rs', lines 309:8-312:9 -/
 @[rust_loop]
 def wide.reduce_loop0_loop0
   (N : Std.Usize) {W : Std.Usize} (t : Array Std.U64 W) (carry : Std.U64)
@@ -4341,7 +4341,7 @@ def wide.reduce_loop0_loop0
     (t, carry, word)
 
 /-- [ecc_field::wide::reduce]: loop body 0:
-    Source: 'src/wide.rs', lines 215:4-225:5 -/
+    Source: 'src/wide.rs', lines 304:4-314:5 -/
 @[rust_loop_body]
 def wide.reduce_loop0.body
   {N : Std.Usize} {W : Std.Usize} (p : Array Std.U64 N)
@@ -4362,7 +4362,7 @@ def wide.reduce_loop0.body
   else ok (done (carry, t))
 
 /-- [ecc_field::wide::reduce]: loop 0:
-    Source: 'src/wide.rs', lines 215:4-225:5 -/
+    Source: 'src/wide.rs', lines 304:4-314:5 -/
 @[rust_loop]
 def wide.reduce_loop0
   {N : Std.Usize} {W : Std.Usize} (t : Array Std.U64 W) (p : Array Std.U64 N)
@@ -4374,7 +4374,7 @@ def wide.reduce_loop0
     (t, carry, block)
 
 /-- [ecc_field::wide::reduce]:
-    Source: 'src/wide.rs', lines 206:0-227:1 -/
+    Source: 'src/wide.rs', lines 295:0-316:1 -/
 def wide.reduce
   {N : Std.Usize} {W : Std.Usize} (t : Array Std.U64 W) (p : Array Std.U64 N)
   (inv : Array Std.U64 8#usize) :
@@ -4386,8 +4386,182 @@ def wide.reduce
   massert (W = i)
   wide.reduce_loop0 t p inv 0#u64 0#usize
 
+/-- [ecc_field::wide::double_with_squares]: loop body 0:
+    Source: 'src/wide.rs', lines 281:4-288:5 -/
+@[rust_loop_body]
+def wide.double_with_squares_loop.body
+  {N : Std.Usize} {W : Std.Usize} (a : Array Std.U64 N) (t : Array Std.U64 W)
+  (shifted : Std.U64) (carry : Std.U64) (k : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 W) × Std.U64 × Std.U64 × Std.Usize)
+    (Array Std.U64 W))
+  := do
+  if k < N
+  then
+    let i ← Array.index_usize a k
+    let (low, high) ← limbs.mac 0#u64 i i 0#u64
+    let i1 ← 2#usize * k
+    let x0 ← Array.index_usize t i1
+    let i2 ← i1 + 1#usize
+    let x1 ← Array.index_usize t i2
+    let i3 ← x0 <<< 1#i32
+    let i4 ← lift (i3 ||| shifted)
+    let (i5, carry1) ← limbs.adc i4 low carry
+    let t1 ← Array.update t i1 i5
+    let i6 ← x1 <<< 1#i32
+    let i7 ← x0 >>> 63#i32
+    let i8 ← lift (i6 ||| i7)
+    let (i9, carry2) ← limbs.adc i8 high carry1
+    let i10 ← i1 + 1#usize
+    let a1 ← Array.update t1 i10 i9
+    let shifted1 ← x1 >>> 63#i32
+    let k1 ← k + 1#usize
+    ok (cont (a1, shifted1, carry2, k1))
+  else ok (done t)
+
+/-- [ecc_field::wide::double_with_squares]: loop 0:
+    Source: 'src/wide.rs', lines 281:4-288:5 -/
+@[rust_loop]
+def wide.double_with_squares_loop
+  {N : Std.Usize} {W : Std.Usize} (t : Array Std.U64 W) (a : Array Std.U64 N)
+  (shifted : Std.U64) (carry : Std.U64) (k : Std.Usize) :
+  Result (Array Std.U64 W)
+  := do
+  loop
+    (fun (t1, shifted1, carry1, k1) => wide.double_with_squares_loop.body a t1
+      shifted1 carry1 k1)
+    (t, shifted, carry, k)
+
+/-- [ecc_field::wide::double_with_squares]:
+    Source: 'src/wide.rs', lines 275:0-289:1 -/
+def wide.double_with_squares
+  {N : Std.Usize} {W : Std.Usize} (t : Array Std.U64 W) (a : Array Std.U64 N) :
+  Result (Array Std.U64 W)
+  := do
+  let i ← 2#usize * N
+  massert (W = i)
+  wide.double_with_squares_loop t a 0#u64 0#u64 0#usize
+
+/-- [ecc_field::wide::corner_step]:
+    Source: 'src/wide.rs', lines 259:0-269:1 -/
+def wide.corner_step
+  {W : Std.Usize} (t : Array Std.U64 W) («at» : Std.Usize) (x : Std.U64)
+  (d : Array Std.U64 8#usize) (acc : Array Std.U64 8#usize) :
+  Result ((Array Std.U64 8#usize) × (Array Std.U64 W))
+  := do
+  let i ← Array.index_usize t «at»
+  let (out, next) ← wide.step acc i x d
+  let t1 ← Array.update t «at» out
+  ok (next, t1)
+
+/-- [ecc_field::wide::corner]:
+    Source: 'src/wide.rs', lines 220:0-248:1 -/
+def wide.corner
+  {W : Std.Usize} (t : Array Std.U64 W) («at» : Std.Usize)
+  (d : Array Std.U64 8#usize) :
+  Result ((Array Std.U64 8#usize) × (Array Std.U64 W))
+  := do
+  let i ← «at» + wide.ROW_DIGITS
+  massert (i <= W)
+  let acc := Array.repeat 8#usize 0#u64
+  let i1 ← «at» + 1#usize
+  let i2 ← Array.index_usize d 1#usize
+  let i3 ← Array.index_usize d 0#usize
+  let (acc1, t1) ←
+    wide.corner_step t i1 i2
+      (Array.make 8#usize [
+        i3, 0#u64, 0#u64, 0#u64, 0#u64, 0#u64, 0#u64, 0#u64
+        ]) acc
+  let i4 ← «at» + 2#usize
+  let i5 ← Array.index_usize d 2#usize
+  let (acc2, t2) ←
+    wide.corner_step t1 i4 i5
+      (Array.make 8#usize [ i3, i2, 0#u64, 0#u64, 0#u64, 0#u64, 0#u64, 0#u64 ])
+      acc1
+  let i6 ← «at» + 3#usize
+  let i7 ← Array.index_usize d 3#usize
+  let (acc3, t3) ←
+    wide.corner_step t2 i6 i7
+      (Array.make 8#usize [ i3, i2, i5, 0#u64, 0#u64, 0#u64, 0#u64, 0#u64 ])
+      acc2
+  let i8 ← «at» + 4#usize
+  let i9 ← Array.index_usize d 4#usize
+  let (acc4, t4) ←
+    wide.corner_step t3 i8 i9
+      (Array.make 8#usize [ i3, i2, i5, i7, 0#u64, 0#u64, 0#u64, 0#u64 ]) acc3
+  let i10 ← «at» + 5#usize
+  let i11 ← Array.index_usize d 5#usize
+  let (acc5, t5) ←
+    wide.corner_step t4 i10 i11
+      (Array.make 8#usize [ i3, i2, i5, i7, i9, 0#u64, 0#u64, 0#u64 ]) acc4
+  let i12 ← «at» + 6#usize
+  let i13 ← Array.index_usize d 6#usize
+  let (acc6, t6) ←
+    wide.corner_step t5 i12 i13
+      (Array.make 8#usize [ i3, i2, i5, i7, i9, i11, 0#u64, 0#u64 ]) acc5
+  let i14 ← «at» + 7#usize
+  let i15 ← Array.index_usize d 7#usize
+  wide.corner_step t6 i14 i15
+    (Array.make 8#usize [ i3, i2, i5, i7, i9, i11, i13, 0#u64 ]) acc6
+
+/-- [ecc_field::wide::square]: loop body 0:
+    Source: 'src/wide.rs', lines 209:4-215:5 -/
+@[rust_loop_body]
+def wide.square_loop.body
+  {N : Std.Usize} {W : Std.Usize} (a : Array Std.U64 N) (t : Array Std.U64 W)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 W) × Std.Usize) (Array Std.U64 W))
+  := do
+  if i < N
+  then
+    let d ← wide.digits a i
+    let i1 ← 2#usize * i
+    let (acc, t1) ← wide.corner t i1 d
+    let i2 ← i + wide.ROW_DIGITS
+    let (acc1, t2) ← wide.row t1 i a d i2 acc
+    let i3 ← i + N
+    let t3 ← wide.place t2 i3 acc1
+    ok (cont (t3, i2))
+  else ok (done t)
+
+/-- [ecc_field::wide::square]: loop 0:
+    Source: 'src/wide.rs', lines 209:4-215:5 -/
+@[rust_loop]
+def wide.square_loop
+  {N : Std.Usize} {W : Std.Usize} (a : Array Std.U64 N) (t : Array Std.U64 W)
+  (i : Std.Usize) :
+  Result (Array Std.U64 W)
+  := do
+  loop
+    (fun (t1, i1) => wide.square_loop.body a t1 i1)
+    (t, i)
+
+/-- [ecc_field::wide::square]:
+    Source: 'src/wide.rs', lines 204:0-218:1 -/
+def wide.square
+  {N : Std.Usize} (W : Std.Usize) (a : Array Std.U64 N) :
+  Result (Array Std.U64 W)
+  := do
+  let b ← core.num.Usize.is_multiple_of N wide.ROW_DIGITS
+  massert b
+  let i ← 2#usize * N
+  massert (W = i)
+  let t := Array.repeat W 0#u64
+  let t1 ← wide.square_loop a t 0#usize
+  wide.double_with_squares t1 a
+
+/-- [ecc_field::wide::mont_square]:
+    Source: 'src/wide.rs', lines 81:0-89:1 -/
+def wide.mont_square
+  {N : Std.Usize} (W : Std.Usize) (a : Array Std.U64 N) (p : Array Std.U64 N)
+  (inv : Array Std.U64 8#usize) :
+  Result (Array Std.U64 N)
+  := do
+  let t ← wide.square W a
+  let (top, t1) ← wide.reduce t p inv
+  wide.finish t1 top p
+
 /-- [ecc_field::wide::product]: loop body 0:
-    Source: 'src/wide.rs', lines 194:4-198:5 -/
+    Source: 'src/wide.rs', lines 196:4-200:5 -/
 @[rust_loop_body]
 def wide.product_loop.body
   {N : Std.Usize} {W : Std.Usize} (a : Array Std.U64 N) (b : Array Std.U64 N)
@@ -4406,7 +4580,7 @@ def wide.product_loop.body
   else ok (done t)
 
 /-- [ecc_field::wide::product]: loop 0:
-    Source: 'src/wide.rs', lines 194:4-198:5 -/
+    Source: 'src/wide.rs', lines 196:4-200:5 -/
 @[rust_loop]
 def wide.product_loop
   {N : Std.Usize} {W : Std.Usize} (a : Array Std.U64 N) (b : Array Std.U64 N)
@@ -4418,7 +4592,7 @@ def wide.product_loop
     (t, i)
 
 /-- [ecc_field::wide::product]:
-    Source: 'src/wide.rs', lines 189:0-200:1 -/
+    Source: 'src/wide.rs', lines 191:0-202:1 -/
 def wide.product
   {N : Std.Usize} (W : Std.Usize) (a : Array Std.U64 N) (b : Array Std.U64 N) :
   Result (Array Std.U64 W)
@@ -4440,15 +4614,6 @@ def wide.mont_mul
   let t ← wide.product W a b
   let (top, t1) ← wide.reduce t p inv
   wide.finish t1 top p
-
-/-- [ecc_field::wide::mont_square]:
-    Source: 'src/wide.rs', lines 81:0-87:1 -/
-def wide.mont_square
-  {N : Std.Usize} (W : Std.Usize) (a : Array Std.U64 N) (p : Array Std.U64 N)
-  (inv : Array Std.U64 8#usize) :
-  Result (Array Std.U64 N)
-  := do
-  wide.mont_mul W a a p inv
 
 /-- [ecc_field::wide::pow_bits]: loop body 0:
     Source: 'src/wide.rs', lines 60:4-66:5 -/

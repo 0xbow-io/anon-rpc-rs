@@ -584,6 +584,7 @@ theorem wide_mont_square_spec {N : Std.Usize} (W : Std.Usize) (a p : Array Std.U
     (hinv : (words p.val 0 8 * val inv + 1) % 2^512 = 0) (ha : val a < val p) :
     wide.mont_square W a p inv ⦃ r => val r < val p ∧ val r * R N % val p = val a * val a % val p ⦄ := by
   unfold wide.mont_square
-  exact wide_mont_mul_spec W a a p inv h8 hN hW hinv ha
+  step with wide_square_spec W a h8 hW as ⟨t, ht⟩
+  exact wideReduce_reduce_finish t p inv h8 hN hW hinv _ _ ht ha (val_lt a)
 
 end ecc_field
