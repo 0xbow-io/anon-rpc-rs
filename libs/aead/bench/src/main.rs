@@ -265,6 +265,12 @@ fn aead<'a>(imp: &str, name: &str, inputs: &'a Inputs) -> Option<Box<dyn Aead + 
         ("rustcrypto", "chacha") => Box::new(keyed(inputs, |i| {
             chacha20poly1305::ChaCha20Poly1305::new(&inputs.keys[i].into())
         })),
+        ("ring", "chacha") => Box::new(keyed(inputs, |i| {
+            ring_key(&ring::aead::CHACHA20_POLY1305, &inputs.keys[i])
+        })),
+        ("awslc", "chacha") => Box::new(keyed(inputs, |i| {
+            awslc_key(&aws_lc_rs::aead::CHACHA20_POLY1305, &inputs.keys[i])
+        })),
         ("ours", "aes128gcm") => Box::new(keyed(inputs, |i| Aes128Gcm::new(&inputs.key16(i)))),
         ("portable", "aes128gcm") => {
             Box::new(keyed(inputs, |i| Aes128Gcm::new_portable(&inputs.key16(i))))

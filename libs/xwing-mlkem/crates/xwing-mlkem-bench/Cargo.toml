@@ -1,6 +1,6 @@
 [package]
 name = "xwing-mlkem-bench"
-description = "Instruction-count and wall-time benchmarks of ml-kem against libcrux-ml-kem and RustCrypto ml-kem, and of the first-party X25519 against x25519-dalek."
+description = "Instruction-count and wall-time benchmarks of ml-kem against libcrux-ml-kem, RustCrypto ml-kem and aws-lc-rs, and of the first-party X25519 against x25519-dalek."
 version = "0.1.0-alpha.0"
 edition = "2024"
 rust-version = "1.94.1"
@@ -42,6 +42,10 @@ harness = false
 libcrux-ml-kem = { version = "0.0.12", default-features = false, features = ["mlkem768", "mlkem1024"] }
 ml-kem = { package = "provisional-ml-kem", path = "../ml-kem", default-features = false }
 ml-kem-reference = { package = "ml-kem", version = "0.3.4" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# aws-lc-rs, rustls's default provider; it doesn't build for wasm32.
+aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["aws-lc-sys"] }
 
 [target.'cfg(target_arch = "aarch64")'.dependencies]
 libcrux-ml-kem = { version = "0.0.12", default-features = false, features = ["mlkem768", "mlkem1024", "simd128"] }

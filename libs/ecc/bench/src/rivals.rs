@@ -158,8 +158,12 @@ pub(crate) fn awslc(op: &str, count: u64) -> Option<()> {
                 .map(|k| k.compute_public_key().unwrap().as_ref().to_vec())
                 .collect();
             if op == "x25519-base" {
+                // A fresh key each time: aws-lc-rs caches a key's public half once computed.
+                let secrets = scalars();
                 pooled(count, |i| {
-                    black_box(black_box(&keys[i]).compute_public_key().unwrap());
+                    let key =
+                        PrivateKey::from_private_key(&X25519, black_box(&secrets[i])).unwrap();
+                    black_box(key.compute_public_key().unwrap());
                 });
             } else {
                 pooled(count, |i| {

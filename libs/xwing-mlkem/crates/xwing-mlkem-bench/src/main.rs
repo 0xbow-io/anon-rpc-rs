@@ -306,6 +306,55 @@ fn rustcrypto(op: &str) -> Box<dyn FnMut(usize)> {
     }
 }
 
+/// aws-lc-rs: its keygen draws its own seed, and its encapsulation its own message.
+#[cfg(not(target_arch = "wasm32"))]
+fn awslc(op: &str) -> Box<dyn FnMut(usize)> {
+    use aws_lc_rs::kem::{Ciphertext, DecapsulationKey, EncapsulationKey, ML_KEM_768};
+    let dks: Vec<DecapsulationKey> = (0..POOL)
+        .map(|_| DecapsulationKey::generate(&ML_KEM_768).unwrap())
+        .collect();
+    let eks: Vec<Vec<u8>> = dks
+        .iter()
+        .map(|k| {
+            k.encapsulation_key()
+                .unwrap()
+                .key_bytes()
+                .unwrap()
+                .as_ref()
+                .to_vec()
+        })
+        .collect();
+    let cts: Vec<Vec<u8>> = dks
+        .iter()
+        .map(|k| {
+            k.encapsulation_key()
+                .unwrap()
+                .encapsulate()
+                .unwrap()
+                .0
+                .as_ref()
+                .to_vec()
+        })
+        .collect();
+    match op {
+        "keygen" => Box::new(move |_| {
+            black_box(DecapsulationKey::generate(&ML_KEM_768).unwrap());
+        }),
+        "encaps" => Box::new(move |i| {
+            let ek = EncapsulationKey::new(&ML_KEM_768, black_box(&eks[i])).unwrap();
+            black_box(ek.encapsulate().unwrap());
+        }),
+        "decaps-cached" => Box::new(move |i| {
+            black_box(
+                dks[i]
+                    .decapsulate(Ciphertext::from(black_box(&cts[i][..])))
+                    .unwrap(),
+            );
+        }),
+        _ => panic!("unknown op {op}"),
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let [_, imp, op, iters] = &args[..] else {
@@ -320,6 +369,8 @@ fn main() {
         #[cfg(target_arch = "aarch64")]
         "libcrux-neon" => libcrux_any(op, libcrux_neon, libcrux_neon_1024),
         "rustcrypto" => rustcrypto(op),
+        #[cfg(not(target_arch = "wasm32"))]
+        "awslc" => awslc(op),
         _ => panic!("unknown impl {imp}"),
     };
     #[expect(clippy::disallowed_methods, reason = "the bench times the operation")]
