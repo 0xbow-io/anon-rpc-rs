@@ -48,7 +48,7 @@ structure reader.Element where
   encoding : Slice Std.U8
 
 /-- [x509_verify::cert::AlgorithmIdentifier]
-    Source: 'src/cert.rs', lines 8:0-12:1
+    Source: 'src/cert.rs', lines 9:0-13:1
     Visibility: public -/
 structure cert.AlgorithmIdentifier where
   algorithm : Slice Std.U8
@@ -166,7 +166,7 @@ structure der.Tlv where
   «end» : Std.Usize
 
 /-- [x509_verify::der::DateTime]
-    Source: 'src/der.rs', lines 454:0-461:1
+    Source: 'src/der.rs', lines 484:0-491:1
     Visibility: public -/
 structure der.DateTime where
   year : Std.U16
@@ -177,7 +177,7 @@ structure der.DateTime where
   second : Std.U8
 
 /-- [x509_verify::der::BitString]
-    Source: 'src/der.rs', lines 341:0-344:1
+    Source: 'src/der.rs', lines 365:0-368:1
     Visibility: public -/
 structure der.BitString where
   unused : Std.U8
@@ -230,7 +230,7 @@ structure generic.Stack where
 def generic.Check := Unit
 
 /-- [x509_verify::cert::Attribute]
-    Source: 'src/cert.rs', lines 41:0-45:1
+    Source: 'src/cert.rs', lines 42:0-46:1
     Visibility: public -/
 structure cert.Attribute where
   kind : Slice Std.U8
@@ -238,20 +238,20 @@ structure cert.Attribute where
   encoding : Slice Std.U8
 
 /-- [x509_verify::cert::Name]
-    Source: 'src/cert.rs', lines 73:0-76:1
+    Source: 'src/cert.rs', lines 74:0-77:1
     Visibility: public -/
 structure cert.Name where
   rdns : Slice Std.U8
   encoding : Slice Std.U8
 
 /-- [x509_verify::cert::SetOrder]
-    Source: 'src/cert.rs', lines 78:0-81:1 -/
+    Source: 'src/cert.rs', lines 79:0-82:1 -/
 structure cert.SetOrder where
   previous : Slice Std.U8
   sorted : Bool
 
 /-- [x509_verify::cert::RdnAttribute]
-    Source: 'src/cert.rs', lines 83:0-83:20 -/
+    Source: 'src/cert.rs', lines 84:0-84:20 -/
 @[reducible]
 def cert.RdnAttribute := Unit
 
@@ -263,12 +263,12 @@ structure scan.Component (Self : Type _) (S : Type _) where
     ((core.result.Result Unit error.Error) × reader.Reader × S)
 
 /-- [x509_verify::cert::Rdn]
-    Source: 'src/cert.rs', lines 116:0-116:11 -/
+    Source: 'src/cert.rs', lines 117:0-117:11 -/
 @[reducible]
 def cert.Rdn := Unit
 
 /-- [x509_verify::cert::Validity]
-    Source: 'src/cert.rs', lines 144:0-148:1
+    Source: 'src/cert.rs', lines 145:0-149:1
     Visibility: public -/
 structure cert.Validity where
   not_before : der.DateTime
@@ -276,7 +276,7 @@ structure cert.Validity where
   encoding : Slice Std.U8
 
 /-- [x509_verify::cert::Spki]
-    Source: 'src/cert.rs', lines 176:0-180:1
+    Source: 'src/cert.rs', lines 177:0-181:1
     Visibility: public -/
 structure cert.Spki where
   algorithm : cert.AlgorithmIdentifier
@@ -284,7 +284,7 @@ structure cert.Spki where
   encoding : Slice Std.U8
 
 /-- [x509_verify::cert::Extension]
-    Source: 'src/cert.rs', lines 196:0-200:1
+    Source: 'src/cert.rs', lines 197:0-201:1
     Visibility: public -/
 structure cert.Extension where
   id : Slice Std.U8
@@ -292,13 +292,13 @@ structure cert.Extension where
   value : Slice Std.U8
 
 /-- [x509_verify::cert::Extensions]
-    Source: 'src/cert.rs', lines 225:0-225:40
+    Source: 'src/cert.rs', lines 226:0-226:40
     Visibility: public -/
 @[reducible]
 def cert.Extensions := Slice Std.U8
 
 /-- [x509_verify::cert::KeepExtension]
-    Source: 'src/cert.rs', lines 227:0-227:35 -/
+    Source: 'src/cert.rs', lines 228:0-228:35 -/
 @[reducible]
 def cert.KeepExtension := Slice Std.U8
 
@@ -310,13 +310,13 @@ structure scan.ElementStep (Self : Type _) (S : Type _) where
     error.Error) × S)
 
 /-- [x509_verify::reader::Elements]
-    Source: 'src/reader.rs', lines 104:0-104:47
+    Source: 'src/reader.rs', lines 136:0-136:47
     Visibility: public -/
 @[reducible]
 def reader.Elements := reader.Reader
 
 /-- [x509_verify::cert::Seen]
-    Source: 'src/cert.rs', lines 295:0-298:1 -/
+    Source: 'src/cert.rs', lines 296:0-299:1 -/
 structure cert.Seen where
   ids : Array (Slice Std.U8) 16#usize
   len : Std.Usize
@@ -328,24 +328,37 @@ structure scan.Test (Self : Type _) where
   «at» : Self → Std.Usize → Result Bool
 
 /-- [x509_verify::cert::KeptId]
-    Source: 'src/cert.rs', lines 317:0-320:1 -/
+    Source: 'src/cert.rs', lines 318:0-321:1 -/
 structure cert.KeptId where
   ids : Slice (Slice Std.U8)
   id : Slice Std.U8
 
+/-- [x509_verify::extensions::Values]
+    Source: 'src/extensions.rs', lines 334:0-341:1
+    Visibility: public -/
+structure extensions.Values where
+  basic_constraints : Option (Slice Std.U8)
+  key_usage : Option (Slice Std.U8)
+  ext_key_usage : Option (Slice Std.U8)
+  subject_alt_name : Option (Slice Std.U8)
+  name_constraints : Option (Slice Std.U8)
+  unknown_critical : Bool
+
 /-- [x509_verify::cert::Identifiers]
-    Source: 'src/cert.rs', lines 332:0-335:1 -/
+    Source: 'src/cert.rs', lines 333:0-338:1 -/
 structure cert.Identifiers where
   seen : cert.Seen
+  ce_arcs : Std.U64
   duplicate : Bool
+  values : extensions.Values
 
 /-- [x509_verify::cert::ListedExtension]
-    Source: 'src/cert.rs', lines 337:0-339:1 -/
+    Source: 'src/cert.rs', lines 340:0-342:1 -/
 structure cert.ListedExtension where
   contents : Slice Std.U8
 
 /-- [x509_verify::cert::TbsCertificate]
-    Source: 'src/cert.rs', lines 391:0-405:1
+    Source: 'src/cert.rs', lines 419:0-433:1
     Visibility: public -/
 structure cert.TbsCertificate where
   version : Std.U8
@@ -363,7 +376,7 @@ structure cert.TbsCertificate where
   encoding : Slice Std.U8
 
 /-- [x509_verify::cert::Certificate]
-    Source: 'src/cert.rs', lines 475:0-480:1
+    Source: 'src/cert.rs', lines 510:0-515:1
     Visibility: public -/
 structure cert.Certificate where
   tbs : cert.TbsCertificate
@@ -372,19 +385,19 @@ structure cert.Certificate where
   encoding : Slice Std.U8
 
 /-- [x509_verify::extensions::BasicConstraints]
-    Source: 'src/extensions.rs', lines 19:0-22:1
+    Source: 'src/extensions.rs', lines 38:0-41:1
     Visibility: public -/
 structure extensions.BasicConstraints where
   ca : Bool
   path_len : Option Std.U64
 
 /-- [x509_verify::extensions::KeyPurpose]
-    Source: 'src/extensions.rs', lines 69:0-69:18 -/
+    Source: 'src/extensions.rs', lines 88:0-88:18 -/
 @[reducible]
 def extensions.KeyPurpose := Unit
 
 /-- [x509_verify::extensions::GeneralName]
-    Source: 'src/extensions.rs', lines 91:0-98:1
+    Source: 'src/extensions.rs', lines 110:0-117:1
     Visibility: public -/
 @[discriminant isize]
 inductive extensions.GeneralName where
@@ -396,24 +409,24 @@ inductive extensions.GeneralName where
 | Other : Std.U32 → Slice Std.U8 → extensions.GeneralName
 
 /-- [x509_verify::extensions::AltName]
-    Source: 'src/extensions.rs', lines 174:0-174:15 -/
+    Source: 'src/extensions.rs', lines 193:0-193:15 -/
 @[reducible]
 def extensions.AltName := Unit
 
 /-- [x509_verify::extensions::Subtree]
-    Source: 'src/extensions.rs', lines 262:0-262:15 -/
+    Source: 'src/extensions.rs', lines 281:0-281:15 -/
 @[reducible]
 def extensions.Subtree := Unit
 
 /-- [x509_verify::extensions::NameConstraints]
-    Source: 'src/extensions.rs', lines 282:0-285:1
+    Source: 'src/extensions.rs', lines 301:0-304:1
     Visibility: public -/
 structure extensions.NameConstraints where
   permitted : Option (Slice Std.U8)
   excluded : Option (Slice Std.U8)
 
 /-- [x509_verify::extensions::Decoded]
-    Source: 'src/extensions.rs', lines 305:0-312:1
+    Source: 'src/extensions.rs', lines 324:0-331:1
     Visibility: public -/
 structure extensions.Decoded where
   basic_constraints : Option extensions.BasicConstraints
@@ -423,18 +436,8 @@ structure extensions.Decoded where
   name_constraints : Option extensions.NameConstraints
   unknown_critical : Bool
 
-/-- [x509_verify::extensions::Values]
-    Source: 'src/extensions.rs', lines 315:0-322:1 -/
-structure extensions.Values where
-  basic_constraints : Option (Slice Std.U8)
-  key_usage : Option (Slice Std.U8)
-  ext_key_usage : Option (Slice Std.U8)
-  subject_alt_name : Option (Slice Std.U8)
-  name_constraints : Option (Slice Std.U8)
-  unknown_critical : Bool
-
 /-- [x509_verify::extensions::Collect]
-    Source: 'src/extensions.rs', lines 355:0-355:15 -/
+    Source: 'src/extensions.rs', lines 384:0-384:15 -/
 @[reducible]
 def extensions.Collect := Unit
 
@@ -727,18 +730,18 @@ inductive path.ReferenceId where
 def path.Presents := path.ReferenceId
 
 /-- [x509_verify::path::Certs]
-    Source: 'src/path.rs', lines 562:0-565:1 -/
-structure path.Certs where
-  list : Array path.Parsed 17#usize
+    Source: 'src/path.rs', lines 564:0-567:1 -/
+structure path.Certs (N : Std.Usize) where
+  list : Array path.Parsed N
   len : Std.Usize
 
 /-- [x509_verify::path::Intermediates]
-    Source: 'src/path.rs', lines 567:0-567:45 -/
+    Source: 'src/path.rs', lines 569:0-569:45 -/
 @[reducible]
 def path.Intermediates := Slice (Slice Std.U8)
 
 /-- [x509_verify::path::Graph]
-    Source: 'src/path.rs', lines 586:0-591:1 -/
+    Source: 'src/path.rs', lines 588:0-593:1 -/
 structure path.Graph where
   len : Std.Usize
   issues : Array Std.U32 17#usize
@@ -746,44 +749,44 @@ structure path.Graph where
   anchored : Array Bool 17#usize
 
 /-- [x509_verify::path::Anchors]
-    Source: 'src/path.rs', lines 593:0-596:1 -/
+    Source: 'src/path.rs', lines 595:0-598:1 -/
 structure path.Anchors where
   anchors : Slice path.TrustAnchor
   issuer : cert.Name
 
 /-- [x509_verify::path::Issues]
-    Source: 'src/path.rs', lines 608:0-611:1 -/
+    Source: 'src/path.rs', lines 610:0-613:1 -/
 structure path.Issues where
   certs : Slice path.Parsed
   issuer : cert.Name
 
 /-- [x509_verify::path::Encoded]
-    Source: 'src/path.rs', lines 626:0-629:1 -/
+    Source: 'src/path.rs', lines 628:0-631:1 -/
 structure path.Encoded where
   certs : Slice path.Parsed
   encoding : Slice Std.U8
 
 /-- [x509_verify::path::Relate]
-    Source: 'src/path.rs', lines 641:0-644:1 -/
+    Source: 'src/path.rs', lines 643:0-646:1 -/
 structure path.Relate where
   certs : Slice path.Parsed
   anchors : Slice path.TrustAnchor
 
 /-- [x509_verify::path::Frame]
-    Source: 'src/path.rs', lines 688:0-691:1 -/
+    Source: 'src/path.rs', lines 690:0-693:1 -/
 structure path.Frame where
   cert : Std.Usize
   next : Std.Usize
 
 /-- [x509_verify::path::Chain]
-    Source: 'src/path.rs', lines 693:0-697:1 -/
+    Source: 'src/path.rs', lines 695:0-699:1 -/
 structure path.Chain where
   frames : Array path.Frame 7#usize
   len : Std.Usize
   used : Std.U32
 
 /-- [x509_verify::path::Search]
-    Source: 'src/path.rs', lines 769:0-775:1 -/
+    Source: 'src/path.rs', lines 771:0-777:1 -/
 structure path.Search (V : Type _) where
   verifier : V
   anchors : Slice path.TrustAnchor
@@ -792,14 +795,14 @@ structure path.Search (V : Type _) where
   reference : path.ReferenceId
 
 /-- [x509_verify::path::Left]
-    Source: 'src/path.rs', lines 777:0-781:1 -/
+    Source: 'src/path.rs', lines 779:0-783:1 -/
 structure path.Left where
   paths : Std.Usize
   checks : Std.Usize
   first_error : Option error.Error
 
 /-- [x509_verify::path::Tried]
-    Source: 'src/path.rs', lines 792:0-796:1 -/
+    Source: 'src/path.rs', lines 794:0-798:1 -/
 @[discriminant isize]
 inductive path.Tried where
 | Valid : path.Tried
@@ -807,31 +810,31 @@ inductive path.Tried where
 | Exhausted : path.Tried
 
 /-- [x509_verify::path::IssuerEku]
-    Source: 'src/path.rs', lines 798:0-801:1 -/
+    Source: 'src/path.rs', lines 800:0-803:1 -/
 structure path.IssuerEku where
   certs : Slice path.Parsed
   chain : path.Chain
 
 /-- Trait declaration: [x509_verify::path::TryAnchor]
-    Source: 'src/path.rs', lines 834:0-836:1 -/
+    Source: 'src/path.rs', lines 836:0-838:1 -/
 structure path.TryAnchor (Self : Type _) where
   try_anchor : Self → Std.Usize → path.Left → Result (path.Tried ×
     path.Left)
 
 /-- [x509_verify::path::Reached]
-    Source: 'src/path.rs', lines 850:0-853:1 -/
+    Source: 'src/path.rs', lines 852:0-855:1 -/
 structure path.Reached (V : Type _) where
   search : path.Search V
   chain : path.Chain
 
 /-- Trait declaration: [x509_verify::path::TryAnchors]
-    Source: 'src/path.rs', lines 888:0-890:1 -/
+    Source: 'src/path.rs', lines 890:0-892:1 -/
 structure path.TryAnchors (Self : Type _) where
   try_anchors : Self → path.Chain → path.Left → Result (path.Tried ×
     path.Left)
 
 /-- [x509_verify::path::Position]
-    Source: 'src/path.rs', lines 902:0-907:1 -/
+    Source: 'src/path.rs', lines 904:0-909:1 -/
 structure path.Position where
   chain : path.Chain
   tried : path.Tried

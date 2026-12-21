@@ -233,6 +233,116 @@ theorem in_charset_spec (n cp : Std.U32) :
     have a30 : n.val ≠ 30 := ne _ h30
     simp [charsetOk, a18, a19, a22, a26, a28, a30]
 
+/-! ## The ASCII sets
+
+`chars_in_set` tests a character below `0x80` with one bit of `ASCII_SETS`, chosen once per string
+by `ascii_bit`. The table's bits are `charsetOk` on those characters. -/
+
+/-- The bit of `ASCII_SETS` that `ascii_bit` chooses for the string type `n`. -/
+def asciiBit (n : Nat) : Std.U8 :=
+  if n = 18 then der.ASCII_NUMERIC
+  else if n = 19 then der.ASCII_PRINTABLE
+  else if n = 26 then der.ASCII_VISIBLE
+  else der.ASCII_ANY
+
+theorem ascii_bit_eq (n : Std.U32) : der.ascii_bit n = ok (asciiBit n.val) := by
+  unfold der.ascii_bit asciiBit
+  split
+  · rfl
+  · rfl
+  · rfl
+  · rename_i h18 h19 h26
+    have ne : ∀ k : Std.U32, (n = k → False) → n.val ≠ k.val := fun k h e =>
+      h (UScalar.eq_of_val_eq e)
+    have a18 : n.val ≠ 18 := ne _ h18
+    have a19 : n.val ≠ 19 := ne _ h19
+    have a26 : n.val ≠ 26 := ne _ h26
+    simp [a18, a19, a26]
+
+/-- The values of `ASCII_SETS`. -/
+def asciiSets : List Nat := der.ASCII_SETS.val.map (·.val)
+
+set_option maxRecDepth 4096 in
+theorem ascii_sets_eq : asciiSets = [
+    8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
+    15, 12, 12, 12, 12, 12, 12, 14, 14, 14, 12, 14, 14, 14, 14, 14, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 14, 12, 12, 14, 12, 14, 12, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14,
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 12, 12, 12, 12, 12, 12, 14, 14, 14, 14, 14, 14, 14,
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 12, 12, 12, 12, 8] :=
+    by
+  unfold asciiSets der.ASCII_SETS; rfl
+
+theorem table_numeric : ∀ k < 128, (asciiSets.getD k 0 &&& 1 != 0) = charsetOk 18 k := by
+  rw [ascii_sets_eq]; decide
+theorem table_printable : ∀ k < 128, (asciiSets.getD k 0 &&& 2 != 0) = charsetOk 19 k := by
+  rw [ascii_sets_eq]; decide
+theorem table_visible : ∀ k < 128, (asciiSets.getD k 0 &&& 4 != 0) = charsetOk 26 k := by
+  rw [ascii_sets_eq]; decide
+theorem table_any : ∀ k < 128, (asciiSets.getD k 0 &&& 8 != 0) = true := by
+  rw [ascii_sets_eq]; decide
+
+/-- Every character below `0x80` is in the set of a type other than NumericString,
+PrintableString and VisibleString. -/
+theorem charset_any (n k : Nat) (hk : k < 128) (h18 : n ≠ 18) (h19 : n ≠ 19) (h26 : n ≠ 26) :
+    charsetOk n k = true := by
+  simp only [charsetOk, h18, h19, h26, ite_false]
+  split_ifs <;> simp <;> omega
+
+/-- The table's bit for the type `n` is `charsetOk n` on characters below `0x80`. -/
+theorem table_bit (n k : Nat) (hk : k < 128) :
+    (asciiSets.getD k 0 &&& (asciiBit n).val != 0) = charsetOk n k := by
+  unfold asciiBit
+  by_cases h18 : n = 18
+  · subst h18; simp only [ite_true, der.ASCII_NUMERIC]; exact table_numeric k hk
+  by_cases h19 : n = 19
+  · subst h19; simp only [ite_true, der.ASCII_PRINTABLE]; exact table_printable k hk
+  by_cases h26 : n = 26
+  · subst h26; simp only [ite_true, der.ASCII_VISIBLE]; exact table_visible k hk
+  simp only [h18, h19, h26, ite_false, der.ASCII_ANY]
+  rw [show (8#u8 : Std.U8).val = 8 from rfl, table_any k hk, charset_any n k hk h18 h19 h26]
+
+theorem in_ascii_set_spec (n : Nat) (b : Std.U8) (hb : b.val < 128) :
+    der.in_ascii_set (asciiBit n) b ⦃ r => r = charsetOk n b.val ⦄ := by
+  unfold der.in_ascii_set
+  by_cases ha : asciiBit n = der.ASCII_ANY
+  · rw [ite_eq_left ha]
+    simp only [WP.spec_ok]
+    have hn : n ≠ 18 ∧ n ≠ 19 ∧ n ≠ 26 := by
+      unfold asciiBit at ha
+      refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩ <;> subst h <;>
+        simp [der.ASCII_NUMERIC, der.ASCII_PRINTABLE, der.ASCII_VISIBLE, der.ASCII_ANY] at ha
+    exact (charset_any n b.val hb hn.1 hn.2.1 hn.2.2).symm
+  rw [ite_eq_right ha]
+  simp only [lift, bind_ok]
+  have hm : (b &&& 127#u8).val = b.val := by
+    rw [UScalar.val_and, show (127#u8 : Std.U8).val = 2 ^ 7 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hb]
+  have hi : (core.convert.num.FromUsizeU8.from (b &&& 127#u8)).val = b.val := by
+    rw [core.convert.num.FromUsizeU8.from_val_eq, hm]
+  have hlen : der.ASCII_SETS.val.length = 128 := by simp
+  refine WP.spec_bind (Array.index_usize_spec der.ASCII_SETS _
+    (by simp only [Array.length, hlen, hi]; omega)) ?_
+  rintro x rfl
+  rw [← table_bit n b.val hb]
+  have hx : (der.ASCII_SETS.val[(core.convert.num.FromUsizeU8.from (b &&& 127#u8)).val]).val =
+      asciiSets.getD b.val 0 := by
+    simp only [hi, asciiSets, List.getD_eq_getElem?_getD, List.getElem?_map]
+    rw [List.getElem?_eq_getElem (by rw [hlen]; exact hb)]
+    rfl
+  rw [← hx]
+  generalize der.ASCII_SETS.val[(core.convert.num.FromUsizeU8.from (b &&& 127#u8)).val] = u
+  cases h : u.val &&& (asciiBit n).val == 0 with
+  | true =>
+    have h0 : u &&& asciiBit n = 0#u8 := UScalar.eq_of_val_eq (by simpa using h)
+    simp [h0, show u.val &&& (asciiBit n).val = 0 by simpa using h]
+  | false =>
+    have h0 : u &&& asciiBit n ≠ 0#u8 := fun e => by
+      have := congrArg UScalar.val e; simp at this; simp [this] at h
+    rw [show (u &&& asciiBit n != 0#u8) = true from bne_iff_ne.mpr h0]
+    simp only [WP.spec_ok]
+    rw [eq_comm, bne_iff_ne]
+    simpa using h
+
 /-! ## Code points -/
 
 theorem code_point_at_narrow (n : Std.U32) (c : Slice Std.U8) (pos : Std.Usize)
@@ -310,8 +420,10 @@ theorem units_cons (k : Nat) (l : Bytes) (hk : 0 < k) (hl : k ≤ l.length) :
 theorem chars_in_set_narrow (n : Std.U32) (c : Slice Std.U8) (p : UInt8 → Bool)
     (h12 : n.val ≠ 12) (h28 : n.val ≠ 28) (h30 : n.val ≠ 30)
     (hin : ∀ b : Std.U8, der.in_charset n (core.convert.num.FromU32U8.from b) ⦃ r => r = p (byte b) ⦄)
+    {bit : Std.U8}
+    (hasc : ∀ b : Std.U8, b.val < 128 → der.in_ascii_set bit b ⦃ r => r = p (byte b) ⦄)
     (pos : Std.Usize) (hpos : pos.val ≤ c.length) :
-    der.chars_in_set_loop n c Bool.false pos ⦃ r => r = (suffix c pos.val).all p ⦄ := by
+    der.chars_in_set_loop n c Bool.false bit pos ⦃ r => r = (suffix c pos.val).all p ⦄ := by
   unfold der.chars_in_set_loop
   apply loop.spec_decr_nat (fun (j : Std.Usize) => c.length - j.val)
     (fun j => pos.val ≤ j.val ∧ j.val ≤ c.length ∧
@@ -349,8 +461,8 @@ theorem chars_in_set_narrow (n : Std.U32) (c : Slice Std.U8) (p : UInt8 → Bool
           simp only [WP.spec_ok]
           rw [← hb]; simp [hf]
       split
-      · simp only [lift, bind_ok]
-        refine WP.spec_mono (hstep _ (hin _)) ?_
+      · rename_i hb
+        refine WP.spec_mono (hstep _ (hasc _ (by scalar_tac))) ?_
         intro r hr; split <;> simp_all
       · rw [code_point_at_narrow n c j h12 h28 h30 hlt', bind_ok]
         simp only [uncurry_apply_pair]
@@ -364,12 +476,13 @@ theorem chars_in_set_narrow (n : Std.U32) (c : Slice Std.U8) (p : UInt8 → Bool
 
 /-- The wide types: big-endian code units of `k` octets, each tested by `q`. -/
 theorem chars_in_set_wide (n : Std.U32) (c : Slice Std.U8) (k : Std.Usize) (hk : 0 < k.val)
-    (q : Nat → Bool)
+    (q : Nat → Bool) {bit : Std.U8}
     (hcp : ∀ pos : Std.Usize, pos.val + k.val ≤ c.length → der.code_point_at n c pos ⦃ r =>
       ∃ u : Std.U32, r = some (u, k) ∧ u.val = octetsToNat ((suffix c pos.val).take k.val) ⦄)
     (hin : ∀ u : Std.U32, der.in_charset n u ⦃ r => r = q u.val ⦄)
     (pos : Std.Usize) (hpos : pos.val ≤ c.length) (hmod : (c.length - pos.val) % k.val = 0) :
-    der.chars_in_set_loop n c true pos ⦃ r => r = (units k.val (suffix c pos.val)).all q ⦄ := by
+    der.chars_in_set_loop n c true bit pos ⦃ r =>
+      r = (units k.val (suffix c pos.val)).all q ⦄ := by
   unfold der.chars_in_set_loop
   apply loop.spec_decr_nat (fun (j : Std.Usize) => c.length - j.val)
     (fun j => j.val ≤ c.length ∧ (c.length - j.val) % k.val = 0 ∧
@@ -734,7 +847,7 @@ theorem code_point_at_12 (c : Slice Std.U8) (pos : Std.Usize) :
 /-- UTF8String: the scan accepts exactly the contents `decodeUtf8` decodes. -/
 theorem chars_in_set_utf8 (c : Slice Std.U8) (pos : Std.Usize) (hpos : pos.val ≤ c.length)
     (F0 : Nat) (hF : (suffix c pos.val).length + 1 ≤ F0) :
-    der.chars_in_set_loop 12#u32 c false pos ⦃ r =>
+    der.chars_in_set_loop 12#u32 c false (asciiBit 12) pos ⦃ r =>
       r = (decodeUtf8 F0 (suffix c pos.val)).isOk ⦄ := by
   unfold der.chars_in_set_loop
   apply loop.spec_decr_nat (fun (j : Std.Usize) => c.length - j.val)
@@ -754,8 +867,7 @@ theorem chars_in_set_utf8 (c : Slice Std.U8) (pos : Std.Usize) (hpos : pos.val �
       have hs : suffix c j.val = byte (c.val[j.val]!) :: suffix c (j.val + 1) := suffix_cons c _ hlt'
       split
       · rename_i hb
-        simp only [lift, bind_ok]
-        step with in_charset_spec as ⟨b, hb'⟩
+        step with in_ascii_set_spec 12 (c.val[j.val]!) (by scalar_tac) as ⟨b, hb'⟩
         have : b = true := by
           rw [hb']; simp [charsetOk]
         rw [if_pos this]
@@ -876,6 +988,26 @@ theorem narrow_in (n : Std.U32) (p : UInt8 → Bool)
   intro r hr
   rw [hr, core.convert.num.FromU32U8.from_val_eq, hp]
 
+theorem ascii_in (n : Std.U32) (p : UInt8 → Bool)
+    (hp : ∀ b : Std.U8, charsetOk n.val b.val = p (byte b)) (b : Std.U8) (hb : b.val < 128) :
+    der.in_ascii_set (asciiBit n.val) b ⦃ r => r = p (byte b) ⦄ := by
+  apply WP.spec_mono (in_ascii_set_spec _ _ hb)
+  intro r hr
+  rw [hr, hp]
+
+/-- A narrow type's tests: `in_charset` on any octet and the table on those below `0x80`. -/
+theorem narrow_both (n : Std.U32) (p : UInt8 → Bool)
+    (hp : ∀ b : Std.U8, charsetOk n.val b.val = p (byte b)) :
+    (∀ b : Std.U8,
+      der.in_charset n (core.convert.num.FromU32U8.from b) ⦃ r => r = p (byte b) ⦄) ∧
+      ∀ b : Std.U8, b.val < 128 →
+        der.in_ascii_set (asciiBit n.val) b ⦃ r => r = p (byte b) ⦄ :=
+  ⟨narrow_in n p hp, ascii_in n p hp⟩
+
+theorem chars_in_set_eq (n : Std.U32) (c : Slice Std.U8) (w : Bool) :
+    der.chars_in_set n c w = der.chars_in_set_loop n c w (asciiBit n.val) 0#usize := by
+  unfold der.chars_in_set; rw [ascii_bit_eq, bind_ok]
+
 /-- NumericString's characters (X.680 §41.4, Table 9). -/
 def numericOk : UInt8 → Bool := fun b => b = 0x20 ∨ (0x30 ≤ b ∧ b ≤ 0x39)
 
@@ -893,6 +1025,7 @@ otherwise acceptance exactly where the specification decodes, with its error whe
 theorem check_string_spec (n : Std.U32) (c : Slice Std.U8) :
     der.check_string n c ⦃ r => StrAgrees r (decodeString n.val (bytes c.val)) ⦄ := by
   unfold der.check_string
+  simp only [chars_in_set_eq]
   step with is_string_type_spec n as ⟨b, hb⟩
   split
   · rename_i hs
@@ -914,8 +1047,9 @@ theorem check_string_spec (n : Std.U32) (c : Slice Std.U8) :
       exact utf8_agrees _ _ (decodeUtf8_only _ _) (by rw [hr]; simp [suffix])
     · obtain rfl : n = 18#u32 := UScalar.eq_of_val_eq h
       have hK : ((18#u32 : Std.U32)).val = 18 := rfl
-      have hin : ∀ b : Std.U8, der.in_charset 18#u32 (core.convert.num.FromU32U8.from b) ⦃ r =>
-          r = numericOk (byte b) ⦄ := narrow_in _ _ (fun b => by simp only [numericOk, charsetOk, hK, ite_true, byte_eq_lit, byte_le_lit, byte_le_lit']; rfl)
+      obtain ⟨hin, hasc⟩ := narrow_both 18#u32 numericOk
+        (fun b => by simp only [numericOk, charsetOk, hK, ite_true, byte_eq_lit, byte_le_lit, byte_le_lit']; rfl)
+      rw [hK] at hasc
       rw [hK, show decodeString 18 (bytes c.val) = some (if (bytes c.val).all numericOk then
           pure ((bytes c.val).map (·.toNat)) else throw .stringCharacter) from rfl]
       rw [if_neg (show ¬ ((18#u32 : Std.U32) = 12#u32) by decide), bind_ok,
@@ -923,13 +1057,14 @@ theorem check_string_spec (n : Std.U32) (c : Slice Std.U8) :
         if_neg (show ¬ ((18#u32 : Std.U32) = 30#u32) by decide), is_wide_string_eq, bind_ok, hK,
         show decide ((18 : Nat) = 28 ∨ (18 : Nat) = 30) = false from rfl]
       step with chars_in_set_narrow 18#u32 c numericOk (by rw [hK]; decide) (by rw [hK]; decide)
-        (by rw [hK]; decide) hin 0#usize (by simp) as ⟨r, hr⟩
+        (by rw [hK]; decide) hin hasc 0#usize (by simp) as ⟨r, hr⟩
       apply final_agrees
       exact plain_agrees _ _ _ _ rfl (by rw [hr, hc0])
     · obtain rfl : n = 19#u32 := UScalar.eq_of_val_eq h
       have hK : ((19#u32 : Std.U32)).val = 19 := rfl
-      have hin : ∀ b : Std.U8, der.in_charset 19#u32 (core.convert.num.FromU32U8.from b) ⦃ r =>
-          r = isPrintable (byte b) ⦄ := narrow_in _ _ (fun b => by simp [charsetOk, hK, byte, show b.val < 256 by scalar_tac])
+      obtain ⟨hin, hasc⟩ := narrow_both 19#u32 isPrintable
+        (fun b => by simp [charsetOk, hK, byte, show b.val < 256 by scalar_tac])
+      rw [hK] at hasc
       rw [hK, show decodeString 19 (bytes c.val) = some (if (bytes c.val).all isPrintable then
           pure ((bytes c.val).map (·.toNat)) else throw .stringCharacter) from rfl]
       rw [if_neg (show ¬ ((19#u32 : Std.U32) = 12#u32) by decide), bind_ok,
@@ -937,13 +1072,14 @@ theorem check_string_spec (n : Std.U32) (c : Slice Std.U8) :
         if_neg (show ¬ ((19#u32 : Std.U32) = 30#u32) by decide), is_wide_string_eq, bind_ok, hK,
         show decide ((19 : Nat) = 28 ∨ (19 : Nat) = 30) = false from rfl]
       step with chars_in_set_narrow 19#u32 c isPrintable (by rw [hK]; decide) (by rw [hK]; decide)
-        (by rw [hK]; decide) hin 0#usize (by simp) as ⟨r, hr⟩
+        (by rw [hK]; decide) hin hasc 0#usize (by simp) as ⟨r, hr⟩
       apply final_agrees
       exact plain_agrees _ _ _ _ rfl (by rw [hr, hc0])
     · obtain rfl : n = 20#u32 := UScalar.eq_of_val_eq h
       have hK : ((20#u32 : Std.U32)).val = 20 := rfl
-      have hin : ∀ b : Std.U8, der.in_charset 20#u32 (core.convert.num.FromU32U8.from b) ⦃ r =>
-          r = teletexOk (byte b) ⦄ := narrow_in _ _ (fun b => by simp [teletexOk, charsetOk, hK])
+      obtain ⟨hin, hasc⟩ := narrow_both 20#u32 teletexOk
+        (fun b => by simp [teletexOk, charsetOk, hK])
+      rw [hK] at hasc
       rw [hK, show decodeString 20 (bytes c.val) = some (pure ((bytes c.val).map (·.toNat))) from rfl,
         show (pure ((bytes c.val).map (·.toNat)) : Except X509.Spec.Der.Error (List Nat)) =
           (if (bytes c.val).all teletexOk then pure ((bytes c.val).map (·.toNat))
@@ -953,13 +1089,14 @@ theorem check_string_spec (n : Std.U32) (c : Slice Std.U8) :
         if_neg (show ¬ ((20#u32 : Std.U32) = 30#u32) by decide), is_wide_string_eq, bind_ok, hK,
         show decide ((20 : Nat) = 28 ∨ (20 : Nat) = 30) = false from rfl]
       step with chars_in_set_narrow 20#u32 c teletexOk (by rw [hK]; decide) (by rw [hK]; decide)
-        (by rw [hK]; decide) hin 0#usize (by simp) as ⟨r, hr⟩
+        (by rw [hK]; decide) hin hasc 0#usize (by simp) as ⟨r, hr⟩
       apply final_agrees
       exact plain_agrees _ _ _ _ rfl (by rw [hr, hc0])
     · obtain rfl : n = 22#u32 := UScalar.eq_of_val_eq h
       have hK : ((22#u32 : Std.U32)).val = 22 := rfl
-      have hin : ∀ b : Std.U8, der.in_charset 22#u32 (core.convert.num.FromU32U8.from b) ⦃ r =>
-          r = ia5Ok (byte b) ⦄ := narrow_in _ _ (fun b => by simp [ia5Ok, charsetOk, hK, byte_toNat])
+      obtain ⟨hin, hasc⟩ := narrow_both 22#u32 ia5Ok
+        (fun b => by simp [ia5Ok, charsetOk, hK, byte_toNat])
+      rw [hK] at hasc
       rw [hK, show decodeString 22 (bytes c.val) = some (if (bytes c.val).all ia5Ok then
           pure ((bytes c.val).map (·.toNat)) else throw .stringCharacter) from rfl]
       rw [if_neg (show ¬ ((22#u32 : Std.U32) = 12#u32) by decide), bind_ok,
@@ -967,13 +1104,14 @@ theorem check_string_spec (n : Std.U32) (c : Slice Std.U8) :
         if_neg (show ¬ ((22#u32 : Std.U32) = 30#u32) by decide), is_wide_string_eq, bind_ok, hK,
         show decide ((22 : Nat) = 28 ∨ (22 : Nat) = 30) = false from rfl]
       step with chars_in_set_narrow 22#u32 c ia5Ok (by rw [hK]; decide) (by rw [hK]; decide)
-        (by rw [hK]; decide) hin 0#usize (by simp) as ⟨r, hr⟩
+        (by rw [hK]; decide) hin hasc 0#usize (by simp) as ⟨r, hr⟩
       apply final_agrees
       exact plain_agrees _ _ _ _ rfl (by rw [hr, hc0])
     · obtain rfl : n = 26#u32 := UScalar.eq_of_val_eq h
       have hK : ((26#u32 : Std.U32)).val = 26 := rfl
-      have hin : ∀ b : Std.U8, der.in_charset 26#u32 (core.convert.num.FromU32U8.from b) ⦃ r =>
-          r = visibleOk (byte b) ⦄ := narrow_in _ _ (fun b => by simp [visibleOk, charsetOk, hK, byte_le_lit, byte_le_lit'])
+      obtain ⟨hin, hasc⟩ := narrow_both 26#u32 visibleOk
+        (fun b => by simp [visibleOk, charsetOk, hK, byte_le_lit, byte_le_lit'])
+      rw [hK] at hasc
       rw [hK, show decodeString 26 (bytes c.val) = some (if (bytes c.val).all visibleOk then
           pure ((bytes c.val).map (·.toNat)) else throw .stringCharacter) from rfl]
       rw [if_neg (show ¬ ((26#u32 : Std.U32) = 12#u32) by decide), bind_ok,
@@ -981,7 +1119,7 @@ theorem check_string_spec (n : Std.U32) (c : Slice Std.U8) :
         if_neg (show ¬ ((26#u32 : Std.U32) = 30#u32) by decide), is_wide_string_eq, bind_ok, hK,
         show decide ((26 : Nat) = 28 ∨ (26 : Nat) = 30) = false from rfl]
       step with chars_in_set_narrow 26#u32 c visibleOk (by rw [hK]; decide) (by rw [hK]; decide)
-        (by rw [hK]; decide) hin 0#usize (by simp) as ⟨r, hr⟩
+        (by rw [hK]; decide) hin hasc 0#usize (by simp) as ⟨r, hr⟩
       apply final_agrees
       exact plain_agrees _ _ _ _ rfl (by rw [hr, hc0])
     · obtain rfl : n = 28#u32 := UScalar.eq_of_val_eq h

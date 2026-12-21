@@ -161,6 +161,12 @@ const CLASSES: [Class; 4] = [
     clippy::indexing_slicing,
     reason = "Lean: `decode_tag_spec` proves every index in range"
 )]
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
+#[inline(always)]
 pub fn decode_tag(input: &[u8], pos: usize) -> Result<(Tag, usize), DerError> {
     if pos >= input.len() {
         return Err(DerError::Truncated);
@@ -222,6 +228,12 @@ fn high_tag_number(input: &[u8], pos: usize) -> Result<(u32, usize), DerError> {
     clippy::indexing_slicing,
     reason = "Lean: `decode_length_spec` proves every index in range"
 )]
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
+#[inline(always)]
 pub fn decode_length(input: &[u8], pos: usize) -> Result<(usize, usize), DerError> {
     if pos >= input.len() {
         return Err(DerError::Truncated);
@@ -258,6 +270,12 @@ pub fn decode_length(input: &[u8], pos: usize) -> Result<(usize, usize), DerErro
     Ok((length, pos + 1 + count))
 }
 
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
+#[inline(always)]
 pub fn read_tlv(input: &[u8], pos: usize) -> Result<Tlv, DerError> {
     let (tag, after_tag) = decode_tag(input, pos)?;
     let (length, contents) = decode_length(input, after_tag)?;
@@ -291,6 +309,12 @@ pub fn decode_boolean(contents: &[u8]) -> Result<bool, DerError> {
     clippy::indexing_slicing,
     reason = "Lean: `check_integer_spec` proves every index in range"
 )]
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
+#[inline(always)]
 pub fn check_integer(contents: &[u8]) -> Result<(), DerError> {
     if contents.is_empty() {
         return Err(DerError::IntegerEmpty);
@@ -433,6 +457,12 @@ pub fn subidentifier_at(contents: &[u8], pos: usize) -> Result<(u128, usize), De
     Err(DerError::OidTruncated)
 }
 
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
+#[inline(always)]
 pub fn check_oid(contents: &[u8]) -> Result<(), DerError> {
     if contents.is_empty() {
         return Err(DerError::OidEmpty);
@@ -668,6 +698,35 @@ fn in_charset(number: u32, cp: u32) -> bool {
     }
 }
 
+const ASCII_SETS: [u8; 128] = [
+    8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
+    15, 12, 12, 12, 12, 12, 12, 14, 14, 14, 12, 14, 14, 14, 14, 14, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 14, 12, 12, 14, 12, 14, 12, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14,
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 12, 12, 12, 12, 12, 12, 14, 14, 14, 14, 14, 14, 14,
+    14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 12, 12, 12, 12, 8,
+];
+const ASCII_NUMERIC: u8 = 1;
+const ASCII_PRINTABLE: u8 = 2;
+const ASCII_VISIBLE: u8 = 4;
+const ASCII_ANY: u8 = 8;
+
+fn ascii_bit(number: u32) -> u8 {
+    match number {
+        18 => ASCII_NUMERIC,
+        19 => ASCII_PRINTABLE,
+        26 => ASCII_VISIBLE,
+        _ => ASCII_ANY,
+    }
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Lean: `in_ascii_set_spec` proves the index in range"
+)]
+fn in_ascii_set(bit: u8, b: u8) -> bool {
+    bit == ASCII_ANY || ASCII_SETS[usize::from(b & 0x7f)] & bit != 0
+}
+
 fn is_wide_string(number: u32) -> bool {
     matches!(number, 28 | 30)
 }
@@ -698,11 +757,12 @@ pub fn check_string(number: u32, contents: &[u8]) -> Option<Result<(), DerError>
     reason = "Lean: `check_string_spec` proves every index in range"
 )]
 fn chars_in_set(number: u32, contents: &[u8], wide: bool) -> bool {
+    let bit = ascii_bit(number);
     let mut pos = 0;
     // Bound: each step consumes at least one octet.
     while pos < contents.len() {
         if !wide && contents[pos] < 0x80 {
-            if !in_charset(number, u32::from(contents[pos])) {
+            if !in_ascii_set(bit, contents[pos]) {
                 return false;
             }
             pos += 1;

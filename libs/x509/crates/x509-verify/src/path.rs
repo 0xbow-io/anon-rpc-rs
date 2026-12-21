@@ -53,8 +53,8 @@ pub struct Parsed<'a> {
 
 impl<'a> Parsed<'a> {
     pub fn decode(input: &'a [u8]) -> Result<Self, Error> {
-        let cert = Certificate::decode(input)?;
-        let ext = Decoded::decode(&cert.tbs)?;
+        let (cert, values) = Certificate::decode_values(input)?;
+        let ext = Decoded::of(&values)?;
         Ok(Self { cert, ext })
     }
 
@@ -557,23 +557,25 @@ pub const MAX_SEARCH_NODES: usize = 1 << 16;
 pub const MAX_NAME_CONSTRAINT_CHECKS: usize = 250_000;
 
 const MAX_CERTS: usize = 1 + MAX_PRESENTED_INTERMEDIATES;
+const CERTS_ONE_INTERMEDIATE: usize = 2;
+const CERTS_THREE_INTERMEDIATES: usize = 4;
 const MAX_CHAIN: usize = 1 + MAX_PATH_INTERMEDIATES;
 
-struct Certs<'a> {
-    list: [Parsed<'a>; MAX_CERTS],
+struct Certs<'a, const N: usize> {
+    list: [Parsed<'a>; N],
     len: usize,
 }
 
 struct Intermediates<'s, 'a>(&'s [&'a [u8]]);
 
-impl<'a> Step<Certs<'a>> for Intermediates<'_, 'a> {
+impl<'a, const N: usize> Step<Certs<'a, N>> for Intermediates<'_, 'a> {
     #[expect(
         clippy::indexing_slicing,
         reason = "Lean: `certs_spec` proves every index in range"
     )]
-    fn at(&self, i: usize, certs: &mut Certs<'a>) -> Result<(), Error> {
+    fn at(&self, i: usize, certs: &mut Certs<'a, N>) -> Result<(), Error> {
         if let Ok(p) = Parsed::decode(self.0[i]) {
-            if certs.len == MAX_CERTS {
+            if certs.len == N {
                 return Err(Error::PathBudget);
             }
             certs.list[certs.len] = p;
@@ -976,11 +978,8 @@ fn search<T: TryAnchors>(s: &T, g: &Graph) -> Result<(), Error> {
     at.result()
 }
 
-#[expect(
-    clippy::indexing_slicing,
-    reason = "Lean: `verify_server_spec` proves every index in range"
-)]
-pub fn verify_server<V: Verifier + ?Sized>(
+#[inline(never)]
+fn verify_with<V: Verifier + ?Sized, const N: usize>(
     verifier: &V,
     anchors: &[TrustAnchor<'_>],
     end_entity: &[u8],
@@ -988,9 +987,8 @@ pub fn verify_server<V: Verifier + ?Sized>(
     time: DateTime,
     reference: ReferenceId<'_>,
 ) -> Result<(), Error> {
-    let ee = Parsed::decode(end_entity)?;
     let mut certs = Certs {
-        list: [ee; MAX_CERTS],
+        list: [Parsed::decode(end_entity)?; N],
         len: 1,
     };
     each(
@@ -1009,4 +1007,22 @@ pub fn verify_server<V: Verifier + ?Sized>(
         reference,
     };
     search(&s, &g)
+}
+
+pub fn verify_server<V: Verifier + ?Sized>(
+    verifier: &V,
+    anchors: &[TrustAnchor<'_>],
+    end_entity: &[u8],
+    intermediates: &[&[u8]],
+    time: DateTime,
+    reference: ReferenceId<'_>,
+) -> Result<(), Error> {
+    let (ee, i) = (end_entity, intermediates);
+    if i.len() < CERTS_ONE_INTERMEDIATE {
+        verify_with::<V, CERTS_ONE_INTERMEDIATE>(verifier, anchors, ee, i, time, reference)
+    } else if i.len() < CERTS_THREE_INTERMEDIATES {
+        verify_with::<V, CERTS_THREE_INTERMEDIATES>(verifier, anchors, ee, i, time, reference)
+    } else {
+        verify_with::<V, MAX_CERTS>(verifier, anchors, ee, i, time, reference)
+    }
 }

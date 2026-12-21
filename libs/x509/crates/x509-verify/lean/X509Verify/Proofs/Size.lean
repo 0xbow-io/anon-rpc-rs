@@ -302,4 +302,21 @@ theorem certificate_decode_spec (input : Slice Std.U8) :
     exact ⟨rfl, hp, by omega, by omega⟩
   · rw [hs] at hx ⊢; exact hx
 
+/-- `Certificate::decode_values` is the specification's decoder, and gives the values the
+certificate's extensions hold. -/
+theorem certificate_decode_values_spec (input : Slice Std.U8) :
+    cert.Certificate.decode_values input ⦃ x =>
+      Match (fun a b => b = certOf a.1 ∧ CertOk a.1 ∧ Collected (extsOf a.1.tbs.extensions) a.2) x
+        (Certificate.decode (bytes input.val)) ⦄ := by
+  refine WP.spec_mono (certificate_values_spec input) ?_
+  intro x hx
+  rcases match_cases hx with ⟨⟨a, v⟩, b, rfl, hs, rfl, hp, hv⟩ | ⟨e, rfl, hs⟩
+  · rw [hs] at hx ⊢
+    obtain ⟨h1, h2⟩ := certificate_size hs
+    have hmax : input.length ≤ Usize.max := input.property
+    have e1 : ∀ s : Slice Std.U8, (bytes s.val).length = s.length := fun _ => bytes_length _
+    simp only [certOf, tbsOf, bitsOf, nameOf, validityOf, spkiOf, algOf, e1] at h1 h2
+    exact ⟨rfl, ⟨hp, by simp only at h1 h2 ⊢; omega, by simp only at h1 h2 ⊢; omega⟩, hv⟩
+  · rw [hs] at hx ⊢; exact hx
+
 end X509Verify

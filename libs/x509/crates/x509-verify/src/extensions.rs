@@ -12,6 +12,25 @@ pub const ID_CE_NAME_CONSTRAINTS: &[u8] = &[0x55, 0x1d, 0x1e];
 pub const ID_CE_EXT_KEY_USAGE: &[u8] = &[0x55, 0x1d, 0x25];
 pub const ID_KP_SERVER_AUTH: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
 
+const ARC_KEY_USAGE: u8 = 0x0f;
+const ARC_SUBJECT_ALT_NAME: u8 = 0x11;
+const ARC_BASIC_CONSTRAINTS: u8 = 0x13;
+const ARC_NAME_CONSTRAINTS: u8 = 0x1e;
+const ARC_EXT_KEY_USAGE: u8 = 0x25;
+const ARC_NONE: u8 = 0x40;
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Lean: `id_ce_arc_spec` proves every index in range"
+)]
+pub(crate) fn id_ce_arc(id: &[u8]) -> Option<u8> {
+    if id.len() == 3 && id[0] == 0x55 && id[1] == 0x1d && id[2] < ARC_NONE {
+        Some(id[2])
+    } else {
+        None
+    }
+}
+
 pub const KEY_USAGE_DIGITAL_SIGNATURE: usize = 0;
 pub const KEY_USAGE_KEY_CERT_SIGN: usize = 5;
 
@@ -311,8 +330,8 @@ pub struct Decoded<'a> {
     pub unknown_critical: bool,
 }
 
-#[derive(Clone, Copy)]
-struct Values<'a> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Values<'a> {
     basic_constraints: Option<&'a [u8]>,
     key_usage: Option<&'a [u8]>,
     ext_key_usage: Option<&'a [u8]>,
@@ -322,29 +341,31 @@ struct Values<'a> {
 }
 
 impl<'a> Values<'a> {
-    fn of(list: Extensions<'a>) -> Result<Self, Error> {
-        let mut v = Self {
+    pub(crate) const fn empty() -> Self {
+        Self {
             basic_constraints: None,
             key_usage: None,
             ext_key_usage: None,
             subject_alt_name: None,
             name_constraints: None,
             unknown_critical: false,
-        };
-        each_element(list.0, &Collect, &mut v)?;
-        Ok(v)
+        }
     }
 
-    fn add(&mut self, e: &Extension<'a>) {
-        if e.id == ID_CE_BASIC_CONSTRAINTS {
+    pub(crate) fn add(&mut self, e: &Extension<'a>, arc: Option<u8>) {
+        let a = match arc {
+            Some(a) => a,
+            None => ARC_NONE,
+        };
+        if a == ARC_BASIC_CONSTRAINTS {
             self.basic_constraints = Some(e.value);
-        } else if e.id == ID_CE_KEY_USAGE {
+        } else if a == ARC_KEY_USAGE {
             self.key_usage = Some(e.value);
-        } else if e.id == ID_CE_EXT_KEY_USAGE {
+        } else if a == ARC_EXT_KEY_USAGE {
             self.ext_key_usage = Some(e.value);
-        } else if e.id == ID_CE_SUBJECT_ALT_NAME {
+        } else if a == ARC_SUBJECT_ALT_NAME {
             self.subject_alt_name = Some(e.value);
-        } else if e.id == ID_CE_NAME_CONSTRAINTS {
+        } else if a == ARC_NAME_CONSTRAINTS {
             self.name_constraints = Some(e.value);
         } else if e.critical {
             self.unknown_critical = true;
@@ -352,18 +373,31 @@ impl<'a> Values<'a> {
     }
 }
 
+impl<'a> Values<'a> {
+    fn of(list: Extensions<'a>) -> Result<Self, Error> {
+        let mut v = Self::empty();
+        each_element(list.0, &Collect, &mut v)?;
+        Ok(v)
+    }
+}
+
 struct Collect;
 
 impl<'a> ElementStep<'a, Values<'a>> for Collect {
     fn element(&self, e: &Element<'a>, values: &mut Values<'a>) -> Result<(), Error> {
-        values.add(&checked_extension(e.contents)?);
+        let extension = checked_extension(e.contents)?;
+        values.add(&extension, id_ce_arc(extension.id));
         Ok(())
     }
 }
 
 impl<'a> Decoded<'a> {
     pub fn decode(t: &TbsCertificate<'a>) -> Result<Self, Error> {
-        let v = Values::of(t.extensions)?;
+        Self::of(&Values::of(t.extensions)?)
+    }
+
+    pub(crate) fn of(v: &Values<'a>) -> Result<Self, Error> {
+        let v = *v;
         let basic_constraints = match v.basic_constraints {
             Some(b) => Some(basic_constraints(b)?),
             None => None,

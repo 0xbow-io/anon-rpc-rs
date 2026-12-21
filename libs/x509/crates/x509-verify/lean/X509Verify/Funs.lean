@@ -57,7 +57,7 @@ def rsa_verify.hash_id.HashId.Insts.CoreCmpPartialEqHashId.eq
   ok (self1 = other1)
 
 /-- [x509_verify::cert::{x509_verify::cert::AlgorithmIdentifier<'_0>}::is]:
-    Source: 'src/cert.rs', lines 15:4-17:5
+    Source: 'src/cert.rs', lines 16:4-18:5
     Visibility: public -/
 def cert.AlgorithmIdentifier.is
   (self : cert.AlgorithmIdentifier) (id : Slice Std.U8) : Result Bool := do
@@ -79,7 +79,7 @@ def error.Error.Insts.CoreConvertFromDerError : core.convert.From error.Error
 }
 
 /-- [x509_verify::der::decode_length]: loop body 0:
-    Source: 'src/der.rs', lines 249:4-254:5
+    Source: 'src/der.rs', lines 261:4-266:5
     Visibility: public -/
 @[rust_loop_body]
 def der.decode_length_loop.body
@@ -100,7 +100,7 @@ def der.decode_length_loop.body
   else ok (done length)
 
 /-- [x509_verify::der::decode_length]: loop 0:
-    Source: 'src/der.rs', lines 249:4-254:5
+    Source: 'src/der.rs', lines 261:4-266:5
     Visibility: public -/
 @[rust_loop]
 def der.decode_length_loop
@@ -114,7 +114,7 @@ def der.decode_length_loop
     (length, i)
 
 /-- [x509_verify::der::decode_length]:
-    Source: 'src/der.rs', lines 225:0-259:1
+    Source: 'src/der.rs', lines 237:0-271:1
     Visibility: public -/
 def der.decode_length
   (input : Slice Std.U8) (pos : Std.Usize) :
@@ -165,7 +165,7 @@ def der.decode_length
 def der.MAX_TAG_NUMBER_OCTETS : Std.Usize := 4#usize
 
 /-- [x509_verify::der::high_tag_number]: loop body 0:
-    Source: 'src/der.rs', lines 207:4-219:1 -/
+    Source: 'src/der.rs', lines 213:4-225:1 -/
 @[rust_loop_body]
 def der.high_tag_number_loop.body
   (input : Slice Std.U8) (pos : Std.Usize) (number : Std.U32) (i : Std.Usize) :
@@ -193,7 +193,7 @@ def der.high_tag_number_loop.body
   else ok (done (core.result.Result.Err der.DerError.TagNumberOverflow))
 
 /-- [x509_verify::der::high_tag_number]: loop 0:
-    Source: 'src/der.rs', lines 207:4-219:1 -/
+    Source: 'src/der.rs', lines 213:4-225:1 -/
 @[rust_loop]
 def der.high_tag_number_loop
   (input : Slice Std.U8) (pos : Std.Usize) (number : Std.U32) (i : Std.Usize) :
@@ -204,7 +204,7 @@ def der.high_tag_number_loop
     (number, i)
 
 /-- [x509_verify::der::high_tag_number]:
-    Source: 'src/der.rs', lines 204:0-219:1 -/
+    Source: 'src/der.rs', lines 210:0-225:1 -/
 @[reducible]
 def der.high_tag_number
   (input : Slice Std.U8) (pos : Std.Usize) :
@@ -222,7 +222,7 @@ def der.CLASSES : Array der.Class 4#usize :=
     ]
 
 /-- [x509_verify::der::decode_tag]:
-    Source: 'src/der.rs', lines 164:0-198:1
+    Source: 'src/der.rs', lines 170:0-204:1
     Visibility: public -/
 def der.decode_tag
   (input : Slice Std.U8) (pos : Std.Usize) :
@@ -270,7 +270,7 @@ def der.decode_tag
               residual
 
 /-- [x509_verify::der::read_tlv]:
-    Source: 'src/der.rs', lines 261:0-273:1
+    Source: 'src/der.rs', lines 279:0-291:1
     Visibility: public -/
 def der.read_tlv
   (input : Slice Std.U8) (pos : Std.Usize) :
@@ -302,7 +302,7 @@ def der.read_tlv
       der.Tlv (core.convert.FromSame der.DerError) residual
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::any]:
-    Source: 'src/reader.rs', lines 38:4-46:5
+    Source: 'src/reader.rs', lines 47:4-55:5
     Visibility: public -/
 def reader.Reader.any
   (self : reader.Reader) :
@@ -358,7 +358,7 @@ impl_def der.Tag.Insts.CoreCmpPartialEqTag : core.cmp.PartialEq der.Tag der.Tag
 }
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::element]:
-    Source: 'src/reader.rs', lines 48:4-54:5
+    Source: 'src/reader.rs', lines 58:4-64:5
     Visibility: public -/
 def reader.Reader.element
   (self : reader.Reader) (tag : der.Tag) :
@@ -388,14 +388,14 @@ def reader.Reader.element
 @[global_simps, irreducible] def der.MAX_ARC_BITS : Std.U32 := 128#u32
 
 /-- [x509_verify::der::ARC_SHIFT_LIMIT]
-    Source: 'src/der.rs', lines 405:0-405:54 -/
+    Source: 'src/der.rs', lines 429:0-429:54 -/
 @[global_simps, irreducible]
 def der.ARC_SHIFT_LIMIT : Result Std.U128 := do
   let i ← der.MAX_ARC_BITS - 7#u32
   1#u128 <<< i
 
 /-- [x509_verify::der::subidentifier_at]: loop body 0:
-    Source: 'src/der.rs', lines 422:4-434:1
+    Source: 'src/der.rs', lines 446:4-458:1
     Visibility: public -/
 @[rust_loop_body]
 def der.subidentifier_at_loop.body
@@ -422,7 +422,7 @@ def der.subidentifier_at_loop.body
   else ok (done (core.result.Result.Err der.DerError.OidTruncated))
 
 /-- [x509_verify::der::subidentifier_at]: loop 0:
-    Source: 'src/der.rs', lines 422:4-434:1
+    Source: 'src/der.rs', lines 446:4-458:1
     Visibility: public -/
 @[rust_loop]
 def der.subidentifier_at_loop
@@ -434,7 +434,7 @@ def der.subidentifier_at_loop
     (value, i)
 
 /-- [x509_verify::der::subidentifier_at]:
-    Source: 'src/der.rs', lines 411:0-434:1
+    Source: 'src/der.rs', lines 435:0-458:1
     Visibility: public -/
 def der.subidentifier_at
   (contents : Slice Std.U8) (pos : Std.Usize) :
@@ -448,7 +448,7 @@ def der.subidentifier_at
   else der.subidentifier_at_loop contents 0#u128 pos
 
 /-- [x509_verify::der::check_oid]: loop body 0:
-    Source: 'src/der.rs', lines 442:4-447:1
+    Source: 'src/der.rs', lines 472:4-477:1
     Visibility: public -/
 @[rust_loop_body]
 def der.check_oid_loop.body
@@ -472,7 +472,7 @@ def der.check_oid_loop.body
   else ok (done (core.result.Result.Ok ()))
 
 /-- [x509_verify::der::check_oid]: loop 0:
-    Source: 'src/der.rs', lines 442:4-447:1
+    Source: 'src/der.rs', lines 472:4-477:1
     Visibility: public -/
 @[rust_loop]
 def der.check_oid_loop
@@ -484,7 +484,7 @@ def der.check_oid_loop
     pos
 
 /-- [x509_verify::der::check_oid]:
-    Source: 'src/der.rs', lines 436:0-447:1
+    Source: 'src/der.rs', lines 466:0-477:1
     Visibility: public -/
 def der.check_oid
   (contents : Slice Std.U8) :
@@ -508,7 +508,7 @@ def der.Tag.universal (number : Std.U32) : Result der.Tag := do
 def der.OID : Result der.Tag := der.Tag.universal 6#u32
 
 /-- [x509_verify::reader::oid]:
-    Source: 'src/reader.rs', lines 92:0-96:1
+    Source: 'src/reader.rs', lines 118:0-122:1
     Visibility: public -/
 def reader.oid
   (r : reader.Reader) :
@@ -536,14 +536,14 @@ def reader.oid
     ok (r3, r2)
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::is_empty]:
-    Source: 'src/reader.rs', lines 22:4-24:5
+    Source: 'src/reader.rs', lines 29:4-31:5
     Visibility: public -/
 def reader.Reader.is_empty (self : reader.Reader) : Result Bool := do
   let i := Slice.len self.input
   ok (self.pos = i)
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::finish]:
-    Source: 'src/reader.rs', lines 70:4-76:5
+    Source: 'src/reader.rs', lines 83:4-89:5
     Visibility: public -/
 def reader.Reader.finish
   (self : reader.Reader) : Result (core.result.Result Unit error.Error) := do
@@ -553,13 +553,70 @@ def reader.Reader.finish
   else ok (core.result.Result.Err (error.Error.Der der.DerError.TrailingData))
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::new]:
-    Source: 'src/reader.rs', lines 18:4-20:5
+    Source: 'src/reader.rs', lines 24:4-26:5
     Visibility: public -/
 def reader.Reader.new (input : Slice Std.U8) : Result reader.Reader := do
   ok { input, pos := 0#usize }
 
+/-- [x509_verify::der::ASCII_ANY]
+    Source: 'src/der.rs', lines 711:0-711:24 -/
+@[global_simps, irreducible] def der.ASCII_ANY : Std.U8 := 8#u8
+
+/-- [x509_verify::der::ASCII_SETS]
+    Source: 'src/der.rs', lines 701:0-707:2 -/
+@[global_simps, irreducible]
+def der.ASCII_SETS : Array Std.U8 128#usize :=
+  Array.make 128#usize [
+    8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8,
+    8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8,
+    8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 8#u8, 15#u8, 12#u8, 12#u8, 12#u8,
+    12#u8, 12#u8, 12#u8, 14#u8, 14#u8, 14#u8, 12#u8, 14#u8, 14#u8, 14#u8,
+    14#u8, 14#u8, 15#u8, 15#u8, 15#u8, 15#u8, 15#u8, 15#u8, 15#u8, 15#u8,
+    15#u8, 15#u8, 14#u8, 12#u8, 12#u8, 14#u8, 12#u8, 14#u8, 12#u8, 14#u8,
+    14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8,
+    14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8,
+    14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 12#u8, 12#u8, 12#u8, 12#u8, 12#u8,
+    12#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8,
+    14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8,
+    14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 14#u8, 12#u8, 12#u8, 12#u8,
+    12#u8, 8#u8
+    ]
+
+/-- [x509_verify::der::in_ascii_set]:
+    Source: 'src/der.rs', lines 726:0-728:1 -/
+def der.in_ascii_set (bit : Std.U8) (b : Std.U8) : Result Bool := do
+  if bit = der.ASCII_ANY
+  then ok true
+  else
+    let i ← lift (b &&& 127#u8)
+    let i1 ← lift (core.convert.num.FromUsizeU8.from i)
+    let i2 ← Array.index_usize der.ASCII_SETS i1
+    let i3 ← lift (i2 &&& bit)
+    ok (i3 != 0#u8)
+
+/-- [x509_verify::der::ASCII_VISIBLE]
+    Source: 'src/der.rs', lines 710:0-710:28 -/
+@[global_simps, irreducible] def der.ASCII_VISIBLE : Std.U8 := 4#u8
+
+/-- [x509_verify::der::ASCII_PRINTABLE]
+    Source: 'src/der.rs', lines 709:0-709:30 -/
+@[global_simps, irreducible] def der.ASCII_PRINTABLE : Std.U8 := 2#u8
+
+/-- [x509_verify::der::ASCII_NUMERIC]
+    Source: 'src/der.rs', lines 708:0-708:28 -/
+@[global_simps, irreducible] def der.ASCII_NUMERIC : Std.U8 := 1#u8
+
+/-- [x509_verify::der::ascii_bit]:
+    Source: 'src/der.rs', lines 713:0-720:1 -/
+def der.ascii_bit (number : Std.U32) : Result Std.U8 := do
+  match number with
+  | 18#uscalar => ok der.ASCII_NUMERIC
+  | 19#uscalar => ok der.ASCII_PRINTABLE
+  | 26#uscalar => ok der.ASCII_VISIBLE
+  | _ => ok der.ASCII_ANY
+
 /-- [x509_verify::der::is_printable]:
-    Source: 'src/der.rs', lines 570:0-576:1
+    Source: 'src/der.rs', lines 600:0-606:1
     Visibility: public -/
 def der.is_printable (b : Std.U8) : Result Bool := do
   let b1 ← core.num.U8.is_ascii_alphanumeric b
@@ -582,14 +639,14 @@ def der.is_printable (b : Std.U8) : Result Bool := do
     | _ => ok false
 
 /-- [x509_verify::der::{impl core::ops::function::FnOnce<(u8,), bool> for x509_verify::der::is_printable}::call_once]:
-    Source: 'src/der.rs', lines 570:0-576:1
+    Source: 'src/der.rs', lines 600:0-606:1
     Visibility: public -/
 def P.Insts.CoreOpsFunctionFnOnceTupleU8Bool.call_once
   (state : Std.U8 → Result Bool) (args : Std.U8) : Result Bool := do
   der.is_printable args
 
 /-- Trait implementation: [x509_verify::der::{impl core::ops::function::FnOnce<(u8,), bool> for x509_verify::der::is_printable}]
-    Source: 'src/der.rs', lines 570:0-576:1 -/
+    Source: 'src/der.rs', lines 600:0-606:1 -/
 @[reducible]
 def P.Insts.CoreOpsFunctionFnOnceTupleU8Bool : core.ops.function.FnOnce (Std.U8
   → Result Bool) Std.U8 Bool := {
@@ -597,7 +654,7 @@ def P.Insts.CoreOpsFunctionFnOnceTupleU8Bool : core.ops.function.FnOnce (Std.U8
 }
 
 /-- [x509_verify::der::in_charset]:
-    Source: 'src/der.rs', lines 659:0-669:1 -/
+    Source: 'src/der.rs', lines 689:0-699:1 -/
 def der.in_charset (number : Std.U32) (cp : Std.U32) : Result Bool := do
   match number with
   | 18#uscalar =>
@@ -634,7 +691,7 @@ def der.in_charset (number : Std.U32) (cp : Std.U32) : Result Bool := do
   | _ => ok true
 
 /-- [x509_verify::der::utf8_lead]:
-    Source: 'src/der.rs', lines 596:0-603:1 -/
+    Source: 'src/der.rs', lines 626:0-633:1 -/
 def der.utf8_lead
   (lead : Std.U8) : Result (Option (Std.Usize × Std.U32 × Std.U32)) := do
   if 192#u8 <= lead
@@ -702,7 +759,7 @@ def der.utf8_lead
       else ok none
 
 /-- [x509_verify::der::utf8_at]: loop body 0:
-    Source: 'src/der.rs', lines 622:4-627:5 -/
+    Source: 'src/der.rs', lines 652:4-657:5 -/
 @[rust_loop_body]
 def der.utf8_at_loop.body
   (contents : Slice Std.U8) (pos : Std.Usize) (len : Std.Usize) (cp : Std.U32)
@@ -724,7 +781,7 @@ def der.utf8_at_loop.body
   else ok (done (cp, continuation))
 
 /-- [x509_verify::der::utf8_at]: loop 0:
-    Source: 'src/der.rs', lines 622:4-627:5 -/
+    Source: 'src/der.rs', lines 652:4-657:5 -/
 @[rust_loop]
 def der.utf8_at_loop
   (contents : Slice Std.U8) (pos : Std.Usize) (len : Std.Usize) (cp : Std.U32)
@@ -737,7 +794,7 @@ def der.utf8_at_loop
     (cp, continuation, i)
 
 /-- [x509_verify::der::utf8_at]:
-    Source: 'src/der.rs', lines 609:0-632:1 -/
+    Source: 'src/der.rs', lines 639:0-662:1 -/
 def der.utf8_at
   (contents : Slice Std.U8) (pos : Std.Usize) :
   Result (Option (Std.U32 × Std.Usize))
@@ -783,7 +840,7 @@ def der.utf8_at
         (Std.U32 × Std.Usize) residual
 
 /-- [x509_verify::der::code_point_at]:
-    Source: 'src/der.rs', lines 638:0-657:1
+    Source: 'src/der.rs', lines 668:0-687:1
     Visibility: public -/
 def der.code_point_at
   (number : Std.U32) (contents : Slice Std.U8) (pos : Std.Usize) :
@@ -827,11 +884,11 @@ def der.code_point_at
     ok (some (i1, 1#usize))
 
 /-- [x509_verify::der::chars_in_set]: loop body 0:
-    Source: 'src/der.rs', lines 703:4-717:1 -/
+    Source: 'src/der.rs', lines 763:4-777:1 -/
 @[rust_loop_body]
 def der.chars_in_set_loop.body
-  (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) (pos : Std.Usize)
-  :
+  (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) (bit : Std.U8)
+  (pos : Std.Usize) :
   Result (ControlFlow Std.Usize Bool)
   := do
   let i := Slice.len contents
@@ -853,8 +910,7 @@ def der.chars_in_set_loop.body
       let i1 ← Slice.index_usize contents pos
       if i1 < 128#u8
       then
-        let i2 ← lift (core.convert.num.FromU32U8.from i1)
-        let b ← der.in_charset number i2
+        let b ← der.in_ascii_set bit i1
         if b
         then let pos1 ← pos + 1#usize
              ok (cont pos1)
@@ -873,28 +929,28 @@ def der.chars_in_set_loop.body
   else ok (done true)
 
 /-- [x509_verify::der::chars_in_set]: loop 0:
-    Source: 'src/der.rs', lines 703:4-717:1 -/
+    Source: 'src/der.rs', lines 763:4-777:1 -/
 @[rust_loop]
 def der.chars_in_set_loop
-  (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) (pos : Std.Usize)
-  :
+  (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) (bit : Std.U8)
+  (pos : Std.Usize) :
   Result Bool
   := do
   loop
-    (fun pos1 => der.chars_in_set_loop.body number contents wide pos1)
+    (fun pos1 => der.chars_in_set_loop.body number contents wide bit pos1)
     pos
 
 /-- [x509_verify::der::chars_in_set]:
-    Source: 'src/der.rs', lines 700:0-717:1 -/
-@[reducible]
+    Source: 'src/der.rs', lines 759:0-777:1 -/
 def der.chars_in_set
   (number : Std.U32) (contents : Slice Std.U8) (wide : Bool) :
   Result Bool
   := do
-  der.chars_in_set_loop number contents wide 0#usize
+  let bit ← der.ascii_bit number
+  der.chars_in_set_loop number contents wide bit 0#usize
 
 /-- [x509_verify::der::is_wide_string]:
-    Source: 'src/der.rs', lines 671:0-673:1 -/
+    Source: 'src/der.rs', lines 730:0-732:1 -/
 def der.is_wide_string (number : Std.U32) : Result Bool := do
   match number with
   | 28#uscalar => ok true
@@ -902,7 +958,7 @@ def der.is_wide_string (number : Std.U32) : Result Bool := do
   | _ => ok false
 
 /-- [x509_verify::der::STRING_TYPES]
-    Source: 'src/der.rs', lines 578:0-578:68
+    Source: 'src/der.rs', lines 608:0-608:68
     Visibility: public -/
 @[global_simps, irreducible]
 def der.STRING_TYPES : Array Std.U32 8#usize :=
@@ -911,7 +967,7 @@ def der.STRING_TYPES : Array Std.U32 8#usize :=
     ]
 
 /-- [x509_verify::der::is_string_type]: loop body 0:
-    Source: 'src/der.rs', lines 587:4-594:1
+    Source: 'src/der.rs', lines 617:4-624:1
     Visibility: public -/
 @[rust_loop_body]
 def der.is_string_type_loop.body
@@ -930,7 +986,7 @@ def der.is_string_type_loop.body
   else ok (done false)
 
 /-- [x509_verify::der::is_string_type]: loop 0:
-    Source: 'src/der.rs', lines 587:4-594:1
+    Source: 'src/der.rs', lines 617:4-624:1
     Visibility: public -/
 @[rust_loop]
 def der.is_string_type_loop
@@ -940,14 +996,14 @@ def der.is_string_type_loop
     i
 
 /-- [x509_verify::der::is_string_type]:
-    Source: 'src/der.rs', lines 584:0-594:1
+    Source: 'src/der.rs', lines 614:0-624:1
     Visibility: public -/
 @[reducible]
 def der.is_string_type (number : Std.U32) : Result Bool := do
   der.is_string_type_loop number 0#usize
 
 /-- [x509_verify::der::check_string]:
-    Source: 'src/der.rs', lines 675:0-694:1
+    Source: 'src/der.rs', lines 734:0-753:1
     Visibility: public -/
 def der.check_string
   (number : Std.U32) (contents : Slice Std.U8) :
@@ -1007,7 +1063,7 @@ def der.check_string
   else ok none
 
 /-- [x509_verify::der::two_digits]:
-    Source: 'src/der.rs', lines 499:0-506:1 -/
+    Source: 'src/der.rs', lines 529:0-536:1 -/
 def der.two_digits
   (contents : Slice Std.U8) (pos : Std.Usize) : Result (Option Std.U8) := do
   let a ← Slice.index_usize contents pos
@@ -1028,7 +1084,7 @@ def der.two_digits
   else ok none
 
 /-- [x509_verify::der::is_leap]:
-    Source: 'src/der.rs', lines 463:0-465:1
+    Source: 'src/der.rs', lines 493:0-495:1
     Visibility: public -/
 def der.is_leap (year : Std.U16) : Result Bool := do
   let b ← core.num.U16.is_multiple_of year 4#u16
@@ -1041,7 +1097,7 @@ def der.is_leap (year : Std.U16) : Result Bool := do
   else ok false
 
 /-- [x509_verify::der::days_in_month]:
-    Source: 'src/der.rs', lines 467:0-474:1
+    Source: 'src/der.rs', lines 497:0-504:1
     Visibility: public -/
 def der.days_in_month (year : Std.U16) (month : Std.U8) : Result Std.U8 := do
   match month with
@@ -1056,7 +1112,7 @@ def der.days_in_month (year : Std.U16) (month : Std.U8) : Result Std.U8 := do
   | _ => ok 31#u8
 
 /-- [x509_verify::der::decode_time_tail]: loop body 0:
-    Source: 'src/der.rs', lines 519:4-542:1 -/
+    Source: 'src/der.rs', lines 549:4-572:1 -/
 @[rust_loop_body]
 def der.decode_time_tail_loop.body
   (year : Std.U16) (tail : Slice Std.U8) (fields : Array Std.U8 5#usize)
@@ -1121,7 +1177,7 @@ def der.decode_time_tail_loop.body
                     }))
 
 /-- [x509_verify::der::decode_time_tail]: loop 0:
-    Source: 'src/der.rs', lines 519:4-542:1 -/
+    Source: 'src/der.rs', lines 549:4-572:1 -/
 @[rust_loop]
 def der.decode_time_tail_loop
   (year : Std.U16) (tail : Slice Std.U8) (fields : Array Std.U8 5#usize)
@@ -1133,7 +1189,7 @@ def der.decode_time_tail_loop
     (fields, i)
 
 /-- [x509_verify::der::decode_time_tail]:
-    Source: 'src/der.rs', lines 512:0-542:1 -/
+    Source: 'src/der.rs', lines 542:0-572:1 -/
 def der.decode_time_tail
   (year : Std.U16) (tail : Slice Std.U8) :
   Result (core.result.Result der.DateTime der.DerError)
@@ -1150,7 +1206,7 @@ def der.decode_time_tail
       der.decode_time_tail_loop year tail fields 0#usize
 
 /-- [x509_verify::der::decode_generalized_time]:
-    Source: 'src/der.rs', lines 561:0-568:1
+    Source: 'src/der.rs', lines 591:0-598:1
     Visibility: public -/
 def der.decode_generalized_time
   (contents : Slice Std.U8) :
@@ -1187,7 +1243,7 @@ def der.decode_generalized_time
         der.DateTime (core.convert.FromSame der.DerError) residual
 
 /-- [x509_verify::der::decode_utc_time]:
-    Source: 'src/der.rs', lines 548:0-555:1
+    Source: 'src/der.rs', lines 578:0-585:1
     Visibility: public -/
 def der.decode_utc_time
   (contents : Slice Std.U8) :
@@ -1216,7 +1272,7 @@ def der.decode_utc_time
         der.DateTime (core.convert.FromSame der.DerError) residual
 
 /-- [x509_verify::der::check_relative_oid]:
-    Source: 'src/der.rs', lines 449:0-451:1
+    Source: 'src/der.rs', lines 479:0-481:1
     Visibility: public -/
 def der.check_relative_oid
   (contents : Slice Std.U8) :
@@ -1225,7 +1281,7 @@ def der.check_relative_oid
   der.check_oid contents
 
 /-- [x509_verify::der::decode_null]:
-    Source: 'src/der.rs', lines 397:0-403:1
+    Source: 'src/der.rs', lines 421:0-427:1
     Visibility: public -/
 def der.decode_null
   (contents : Slice Std.U8) :
@@ -1237,7 +1293,7 @@ def der.decode_null
   else ok (core.result.Result.Err der.DerError.NullNotEmpty)
 
 /-- [x509_verify::der::decode_bit_string]:
-    Source: 'src/der.rs', lines 346:0-359:1
+    Source: 'src/der.rs', lines 370:0-383:1
     Visibility: public -/
 def der.decode_bit_string
   (contents : Slice Std.U8) :
@@ -1280,7 +1336,7 @@ def der.decode_bit_string
           else ok (core.result.Result.Ok { unused, bytes })
 
 /-- [x509_verify::der::check_integer]:
-    Source: 'src/der.rs', lines 294:0-305:1
+    Source: 'src/der.rs', lines 318:0-329:1
     Visibility: public -/
 def der.check_integer
   (contents : Slice Std.U8) :
@@ -1316,7 +1372,7 @@ def der.check_integer
     else ok (core.result.Result.Ok ())
 
 /-- [x509_verify::der::decode_boolean]:
-    Source: 'src/der.rs', lines 279:0-288:1
+    Source: 'src/der.rs', lines 297:0-306:1
     Visibility: public -/
 def der.decode_boolean
   (contents : Slice Std.U8) :
@@ -1563,7 +1619,7 @@ def generic.check_open
           else ok (core.result.Result.Ok ())
 
 /-- [x509_verify::der::padded_le]: loop body 0:
-    Source: 'src/der.rs', lines 726:4-734:1
+    Source: 'src/der.rs', lines 786:4-794:1
     Visibility: public -/
 @[rust_loop_body]
 def der.padded_le_loop.body
@@ -1585,7 +1641,7 @@ def der.padded_le_loop.body
   else ok (done true)
 
 /-- [x509_verify::der::padded_le]: loop 0:
-    Source: 'src/der.rs', lines 726:4-734:1
+    Source: 'src/der.rs', lines 786:4-794:1
     Visibility: public -/
 @[rust_loop]
 def der.padded_le_loop
@@ -1595,7 +1651,7 @@ def der.padded_le_loop
     i
 
 /-- [x509_verify::der::padded_le]:
-    Source: 'src/der.rs', lines 723:0-734:1
+    Source: 'src/der.rs', lines 783:0-794:1
     Visibility: public -/
 @[reducible]
 def der.padded_le (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
@@ -1981,7 +2037,7 @@ def der.SEQUENCE : der.Tag :=
   { «class» := der.Class.Universal, constructed := true, number := 16#u32 }
 
 /-- [x509_verify::cert::algorithm_identifier]:
-    Source: 'src/cert.rs', lines 20:0-38:1
+    Source: 'src/cert.rs', lines 21:0-39:1
     Visibility: public -/
 def cert.algorithm_identifier
   (r : reader.Reader) :
@@ -2062,7 +2118,7 @@ def cert.algorithm_identifier
     ok (r3, r2)
 
 /-- [x509_verify::cert::attribute]:
-    Source: 'src/cert.rs', lines 47:0-59:1
+    Source: 'src/cert.rs', lines 48:0-60:1
     Visibility: public -/
 def cert.attribute
   (r : reader.Reader) :
@@ -2118,7 +2174,7 @@ def cert.attribute
     ok (r3, r2)
 
 /-- [x509_verify::cert::checked_attribute]:
-    Source: 'src/cert.rs', lines 61:0-70:1 -/
+    Source: 'src/cert.rs', lines 62:0-71:1 -/
 def cert.checked_attribute
   (e : reader.Element) :
   Result (core.result.Result cert.Attribute error.Error)
@@ -2142,7 +2198,7 @@ def cert.checked_attribute
       cert.Attribute (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::cert::{impl x509_verify::scan::Component<'a, x509_verify::cert::SetOrder<'a>> for x509_verify::cert::RdnAttribute}::read]:
-    Source: 'src/cert.rs', lines 86:4-98:5
+    Source: 'src/cert.rs', lines 87:4-99:5
     Visibility: public -/
 def cert.RdnAttribute.Insts.X509_verifyScanComponentASetOrder.read
   (self : cert.RdnAttribute) (r : reader.Reader) (_count : Std.Usize)
@@ -2168,7 +2224,7 @@ def cert.RdnAttribute.Insts.X509_verifyScanComponentASetOrder.read
     ok (r3, r2, order)
 
 /-- Trait implementation: [x509_verify::cert::{impl x509_verify::scan::Component<'a, x509_verify::cert::SetOrder<'a>> for x509_verify::cert::RdnAttribute}]
-    Source: 'src/cert.rs', lines 85:0-99:1 -/
+    Source: 'src/cert.rs', lines 86:0-100:1 -/
 @[reducible]
 def cert.RdnAttribute.Insts.X509_verifyScanComponentASetOrder : scan.Component
   cert.RdnAttribute cert.SetOrder := {
@@ -2239,7 +2295,7 @@ def der.SET : der.Tag :=
   { «class» := der.Class.Universal, constructed := true, number := 17#u32 }
 
 /-- [x509_verify::cert::rdn]:
-    Source: 'src/cert.rs', lines 101:0-114:1 -/
+    Source: 'src/cert.rs', lines 102:0-115:1 -/
 def cert.rdn
   (r : reader.Reader) :
   Result ((core.result.Result Unit error.Error) × reader.Reader)
@@ -2275,7 +2331,7 @@ def cert.rdn
     ok (r3, r2)
 
 /-- [x509_verify::cert::{impl x509_verify::scan::Component<'_0, ()> for x509_verify::cert::Rdn}::read]:
-    Source: 'src/cert.rs', lines 119:4-121:5
+    Source: 'src/cert.rs', lines 120:4-122:5
     Visibility: public -/
 def cert.Rdn.Insts.X509_verifyScanComponent0Tuple.read
   (self : cert.Rdn) (r : reader.Reader) (_count : Std.Usize) (_ : Unit) :
@@ -2285,7 +2341,7 @@ def cert.Rdn.Insts.X509_verifyScanComponent0Tuple.read
   ok (r1, r2, ())
 
 /-- Trait implementation: [x509_verify::cert::{impl x509_verify::scan::Component<'_0, ()> for x509_verify::cert::Rdn}]
-    Source: 'src/cert.rs', lines 118:0-122:1 -/
+    Source: 'src/cert.rs', lines 119:0-123:1 -/
 @[reducible]
 def cert.Rdn.Insts.X509_verifyScanComponent0Tuple : scan.Component cert.Rdn
   Unit := {
@@ -2293,7 +2349,7 @@ def cert.Rdn.Insts.X509_verifyScanComponent0Tuple : scan.Component cert.Rdn
 }
 
 /-- [x509_verify::cert::name]:
-    Source: 'src/cert.rs', lines 124:0-131:1
+    Source: 'src/cert.rs', lines 125:0-132:1
     Visibility: public -/
 def cert.name
   (r : reader.Reader) :
@@ -2323,13 +2379,13 @@ def cert.name
     ok (r3, r2)
 
 /-- [x509_verify::cert::{x509_verify::cert::Name<'a>}::is_empty]:
-    Source: 'src/cert.rs', lines 138:4-140:5
+    Source: 'src/cert.rs', lines 139:4-141:5
     Visibility: public -/
 def cert.Name.is_empty (self : cert.Name) : Result Bool := do
   core.slice.Slice.is_empty self.rdns
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::peek_tag]:
-    Source: 'src/reader.rs', lines 56:4-61:5
+    Source: 'src/reader.rs', lines 67:4-72:5
     Visibility: public -/
 def reader.Reader.peek_tag
   (self : reader.Reader) :
@@ -2362,7 +2418,7 @@ def der.GENERALIZED_TIME : Result der.Tag := der.Tag.universal 24#u32
 def der.UTC_TIME : Result der.Tag := der.Tag.universal 23#u32
 
 /-- [x509_verify::cert::time]:
-    Source: 'src/cert.rs', lines 150:0-160:1 -/
+    Source: 'src/cert.rs', lines 151:0-161:1 -/
 def cert.time
   (r : reader.Reader) :
   Result ((core.result.Result der.DateTime error.Error) × reader.Reader)
@@ -2426,7 +2482,7 @@ def cert.time
     ok (r2, r)
 
 /-- [x509_verify::cert::validity]:
-    Source: 'src/cert.rs', lines 162:0-173:1 -/
+    Source: 'src/cert.rs', lines 163:0-174:1 -/
 def cert.validity
   (r : reader.Reader) :
   Result ((core.result.Result cert.Validity error.Error) × reader.Reader)
@@ -2479,7 +2535,7 @@ def cert.validity
 def der.BIT_STRING : Result der.Tag := der.Tag.universal 3#u32
 
 /-- [x509_verify::reader::bit_string]:
-    Source: 'src/reader.rs', lines 98:0-101:1
+    Source: 'src/reader.rs', lines 130:0-133:1
     Visibility: public -/
 def reader.bit_string
   (r : reader.Reader) :
@@ -2507,7 +2563,7 @@ def reader.bit_string
     ok (r3, r2)
 
 /-- [x509_verify::cert::spki]:
-    Source: 'src/cert.rs', lines 182:0-193:1
+    Source: 'src/cert.rs', lines 183:0-194:1
     Visibility: public -/
 def cert.spki
   (r : reader.Reader) :
@@ -2554,7 +2610,7 @@ def cert.spki
     ok (r3, r2)
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::optional]:
-    Source: 'src/reader.rs', lines 63:4-68:5
+    Source: 'src/reader.rs', lines 75:4-80:5
     Visibility: public -/
 def reader.Reader.optional
   (self : reader.Reader) (tag : der.Tag) :
@@ -2602,7 +2658,7 @@ def der.OCTET_STRING : Result der.Tag := der.Tag.universal 4#u32
 def der.BOOLEAN : Result der.Tag := der.Tag.universal 1#u32
 
 /-- [x509_verify::cert::extension]:
-    Source: 'src/cert.rs', lines 202:0-222:1
+    Source: 'src/cert.rs', lines 203:0-223:1
     Visibility: public -/
 def cert.extension
   (r : reader.Reader) :
@@ -2700,7 +2756,7 @@ def cert.extension
     ok (r3, r2)
 
 /-- [x509_verify::cert::checked_extension]:
-    Source: 'src/cert.rs', lines 251:0-269:1 -/
+    Source: 'src/cert.rs', lines 252:0-270:1 -/
 def cert.checked_extension
   (contents : Slice Std.U8) :
   Result (core.result.Result cert.Extension error.Error)
@@ -2738,7 +2794,7 @@ def cert.checked_extension
       cert.Extension (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::cert::{impl x509_verify::scan::ElementStep<'a, core::option::Option<x509_verify::cert::Extension<'a>>> for x509_verify::cert::KeepExtension<'_1>}::element]:
-    Source: 'src/cert.rs', lines 230:4-236:5
+    Source: 'src/cert.rs', lines 231:4-237:5
     Visibility: public -/
 def cert.KeepExtension.Insts.X509_verifyScanElementStepAOptionExtension.element
   (self : cert.KeepExtension) (e : reader.Element)
@@ -2760,7 +2816,7 @@ def cert.KeepExtension.Insts.X509_verifyScanElementStepAOptionExtension.element
     ok (r1, kept)
 
 /-- Trait implementation: [x509_verify::cert::{impl x509_verify::scan::ElementStep<'a, core::option::Option<x509_verify::cert::Extension<'a>>> for x509_verify::cert::KeepExtension<'_1>}]
-    Source: 'src/cert.rs', lines 229:0-237:1 -/
+    Source: 'src/cert.rs', lines 230:0-238:1 -/
 @[reducible]
 def cert.KeepExtension.Insts.X509_verifyScanElementStepAOptionExtension :
   scan.ElementStep cert.KeepExtension (Option cert.Extension) := {
@@ -2769,7 +2825,7 @@ def cert.KeepExtension.Insts.X509_verifyScanElementStepAOptionExtension :
 }
 
 /-- [x509_verify::reader::{x509_verify::reader::Elements<'a>}::read]:
-    Source: 'src/reader.rs', lines 111:4-118:5
+    Source: 'src/reader.rs', lines 150:4-157:5
     Visibility: public -/
 def reader.Elements.read
   (self : reader.Elements) :
@@ -2786,7 +2842,7 @@ def reader.Elements.read
     ok (o, r)
 
 /-- [x509_verify::reader::{x509_verify::reader::Elements<'a>}::of]:
-    Source: 'src/reader.rs', lines 107:4-109:5
+    Source: 'src/reader.rs', lines 145:4-147:5
     Visibility: public -/
 def reader.Elements.of (contents : Slice Std.U8) : Result reader.Elements := do
   let r ← reader.Reader.new contents
@@ -2842,7 +2898,7 @@ def scan.each_element
   scan.each_element_loop ElementStepInst step state list
 
 /-- [x509_verify::cert::{x509_verify::cert::Extensions<'a>}::find]:
-    Source: 'src/cert.rs', lines 240:4-244:5
+    Source: 'src/cert.rs', lines 241:4-245:5
     Visibility: public -/
 def cert.Extensions.find
   (self : cert.Extensions) (id : Slice Std.U8) :
@@ -2861,13 +2917,13 @@ def cert.Extensions.find
       (Option cert.Extension) (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::cert::{x509_verify::cert::Extensions<'a>}::is_empty]:
-    Source: 'src/cert.rs', lines 246:4-248:5
+    Source: 'src/cert.rs', lines 247:4-249:5
     Visibility: public -/
 def cert.Extensions.is_empty (self : cert.Extensions) : Result Bool := do
   core.slice.Slice.is_empty self
 
 /-- [x509_verify::cert::has_id]:
-    Source: 'src/cert.rs', lines 286:0-291:1 -/
+    Source: 'src/cert.rs', lines 287:0-292:1 -/
 def cert.has_id
   (contents : Slice Std.U8) (id : Slice Std.U8) : Result Bool := do
   let e ← reader.Elements.of contents
@@ -2878,7 +2934,7 @@ def cert.has_id
     core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 e1.contents id
 
 /-- [x509_verify::cert::repeated]: loop body 0:
-    Source: 'src/cert.rs', lines 275:4-284:1 -/
+    Source: 'src/cert.rs', lines 276:4-285:1 -/
 @[rust_loop_body]
 def cert.repeated_loop.body
   (count : Std.Usize) (id : Slice Std.U8) (earlier : reader.Elements)
@@ -2900,7 +2956,7 @@ def cert.repeated_loop.body
   else ok (done false)
 
 /-- [x509_verify::cert::repeated]: loop 0:
-    Source: 'src/cert.rs', lines 275:4-284:1 -/
+    Source: 'src/cert.rs', lines 276:4-285:1 -/
 @[rust_loop]
 def cert.repeated_loop
   (count : Std.Usize) (id : Slice Std.U8) (earlier : reader.Elements)
@@ -2912,7 +2968,7 @@ def cert.repeated_loop
     (earlier, i)
 
 /-- [x509_verify::cert::repeated]:
-    Source: 'src/cert.rs', lines 271:0-284:1 -/
+    Source: 'src/cert.rs', lines 272:0-285:1 -/
 def cert.repeated
   (contents : Slice Std.U8) (count : Std.Usize) (id : Slice Std.U8) :
   Result Bool
@@ -2921,7 +2977,7 @@ def cert.repeated
   cert.repeated_loop count id earlier 0#usize
 
 /-- [x509_verify::cert::REMEMBERED_IDS]
-    Source: 'src/cert.rs', lines 293:0-293:33 -/
+    Source: 'src/cert.rs', lines 294:0-294:33 -/
 @[global_simps, irreducible] def cert.REMEMBERED_IDS : Std.Usize := 16#usize
 
 /-- [x509_verify::scan::position]: loop body 0:
@@ -2966,7 +3022,7 @@ def scan.position
   scan.position_loop TestInst test count 0#usize
 
 /-- [x509_verify::cert::{impl x509_verify::scan::Test for x509_verify::cert::KeptId<'_0>}::at]:
-    Source: 'src/cert.rs', lines 327:4-329:5
+    Source: 'src/cert.rs', lines 328:4-330:5
     Visibility: public -/
 def cert.KeptId.Insts.X509_verifyScanTest.at
   (self : cert.KeptId) (i : Std.Usize) : Result Bool := do
@@ -2974,14 +3030,14 @@ def cert.KeptId.Insts.X509_verifyScanTest.at
   core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 s self.id
 
 /-- Trait implementation: [x509_verify::cert::{impl x509_verify::scan::Test for x509_verify::cert::KeptId<'_0>}]
-    Source: 'src/cert.rs', lines 322:0-330:1 -/
+    Source: 'src/cert.rs', lines 323:0-331:1 -/
 @[reducible]
 def cert.KeptId.Insts.X509_verifyScanTest : scan.Test cert.KeptId := {
   «at» := cert.KeptId.Insts.X509_verifyScanTest.at
 }
 
 /-- [x509_verify::cert::{x509_verify::cert::Seen<'a>}::contains]:
-    Source: 'src/cert.rs', lines 301:4-303:5 -/
+    Source: 'src/cert.rs', lines 302:4-304:5 -/
 def cert.Seen.contains
   (self : cert.Seen) (id : Slice Std.U8) : Result Bool := do
   let s ← lift (Array.to_slice self.ids)
@@ -2991,7 +3047,7 @@ def cert.Seen.contains
   ok (core.option.Option.is_some o)
 
 /-- [x509_verify::cert::{x509_verify::cert::Seen<'a>}::keep]:
-    Source: 'src/cert.rs', lines 309:4-314:5 -/
+    Source: 'src/cert.rs', lines 310:4-315:5 -/
 def cert.Seen.keep
   (self : cert.Seen) (id : Slice Std.U8) : Result cert.Seen := do
   if self.len < cert.REMEMBERED_IDS
@@ -3002,7 +3058,7 @@ def cert.Seen.keep
   else ok self
 
 /-- [x509_verify::cert::{x509_verify::cert::ListedExtension<'_0>}::repeats]:
-    Source: 'src/cert.rs', lines 342:4-344:5 -/
+    Source: 'src/cert.rs', lines 345:4-347:5 -/
 def cert.ListedExtension.repeats
   (self : cert.ListedExtension) (seen : cert.Seen) (count : Std.Usize)
   (id : Slice Std.U8) :
@@ -3016,8 +3072,123 @@ def cert.ListedExtension.repeats
     then cert.repeated self.contents count id
     else ok false
 
+/-- [x509_verify::cert::{x509_verify::cert::ListedExtension<'_0>}::names_earlier]:
+    Source: 'src/cert.rs', lines 349:4-360:5 -/
+def cert.ListedExtension.names_earlier
+  (self : cert.ListedExtension) (ids : cert.Identifiers) (count : Std.Usize)
+  (id : Slice Std.U8) (arc : Option Std.U8) :
+  Result Bool
+  := do
+  match arc with
+  | none => cert.ListedExtension.repeats self ids.seen count id
+  | some a =>
+    let i ← ids.ce_arcs >>> a
+    let i1 ← lift (i &&& 1#u64)
+    ok (i1 = 1#u64)
+
+/-- [x509_verify::cert::with_arc]:
+    Source: 'src/cert.rs', lines 363:0-368:1 -/
+def cert.with_arc (arcs : Std.U64) (arc : Option Std.U8) : Result Std.U64 := do
+  match arc with
+  | none => ok arcs
+  | some a => let i ← 1#u64 <<< a
+              ok (arcs ||| i)
+
+/-- [x509_verify::extensions::ARC_NONE]
+    Source: 'src/extensions.rs', lines 20:0-20:26 -/
+@[global_simps, irreducible] def extensions.ARC_NONE : Std.U8 := 64#u8
+
+/-- [x509_verify::extensions::ARC_EXT_KEY_USAGE]
+    Source: 'src/extensions.rs', lines 19:0-19:35 -/
+@[global_simps, irreducible] def extensions.ARC_EXT_KEY_USAGE : Std.U8 := 37#u8
+
+/-- [x509_verify::extensions::ARC_NAME_CONSTRAINTS]
+    Source: 'src/extensions.rs', lines 18:0-18:38 -/
+@[global_simps, irreducible]
+def extensions.ARC_NAME_CONSTRAINTS : Std.U8 := 30#u8
+
+/-- [x509_verify::extensions::ARC_BASIC_CONSTRAINTS]
+    Source: 'src/extensions.rs', lines 17:0-17:39 -/
+@[global_simps, irreducible]
+def extensions.ARC_BASIC_CONSTRAINTS : Std.U8 := 19#u8
+
+/-- [x509_verify::extensions::ARC_SUBJECT_ALT_NAME]
+    Source: 'src/extensions.rs', lines 16:0-16:38 -/
+@[global_simps, irreducible]
+def extensions.ARC_SUBJECT_ALT_NAME : Std.U8 := 17#u8
+
+/-- [x509_verify::extensions::ARC_KEY_USAGE]
+    Source: 'src/extensions.rs', lines 15:0-15:31 -/
+@[global_simps, irreducible] def extensions.ARC_KEY_USAGE : Std.U8 := 15#u8
+
+/-- [x509_verify::extensions::{x509_verify::extensions::Values<'a>}::add]:
+    Source: 'src/extensions.rs', lines 355:4-373:5 -/
+def extensions.Values.add
+  (self : extensions.Values) (e : cert.Extension) (arc : Option Std.U8) :
+  Result extensions.Values
+  := do
+  match arc with
+  | none =>
+    if extensions.ARC_NONE = extensions.ARC_BASIC_CONSTRAINTS
+    then ok { self with basic_constraints := (some e.value) }
+    else
+      if extensions.ARC_NONE = extensions.ARC_KEY_USAGE
+      then ok { self with key_usage := (some e.value) }
+      else
+        if extensions.ARC_NONE = extensions.ARC_EXT_KEY_USAGE
+        then ok { self with ext_key_usage := (some e.value) }
+        else
+          if extensions.ARC_NONE = extensions.ARC_SUBJECT_ALT_NAME
+          then ok { self with subject_alt_name := (some e.value) }
+          else
+            if extensions.ARC_NONE = extensions.ARC_NAME_CONSTRAINTS
+            then ok { self with name_constraints := (some e.value) }
+            else
+              if e.critical
+              then ok { self with unknown_critical := true }
+              else ok self
+  | some a =>
+    if a = extensions.ARC_BASIC_CONSTRAINTS
+    then ok { self with basic_constraints := (some e.value) }
+    else
+      if a = extensions.ARC_KEY_USAGE
+      then ok { self with key_usage := (some e.value) }
+      else
+        if a = extensions.ARC_EXT_KEY_USAGE
+        then ok { self with ext_key_usage := (some e.value) }
+        else
+          if a = extensions.ARC_SUBJECT_ALT_NAME
+          then ok { self with subject_alt_name := (some e.value) }
+          else
+            if a = extensions.ARC_NAME_CONSTRAINTS
+            then ok { self with name_constraints := (some e.value) }
+            else
+              if e.critical
+              then ok { self with unknown_critical := true }
+              else ok self
+
+/-- [x509_verify::extensions::id_ce_arc]:
+    Source: 'src/extensions.rs', lines 26:0-32:1 -/
+def extensions.id_ce_arc (id : Slice Std.U8) : Result (Option Std.U8) := do
+  let i := Slice.len id
+  if i = 3#usize
+  then
+    let i1 ← Slice.index_usize id 0#usize
+    if i1 = 85#u8
+    then
+      let i2 ← Slice.index_usize id 1#usize
+      if i2 = 29#u8
+      then
+        let i3 ← Slice.index_usize id 2#usize
+        if i3 < extensions.ARC_NONE
+        then ok (some i3)
+        else ok none
+      else ok none
+    else ok none
+  else ok none
+
 /-- [x509_verify::cert::{impl x509_verify::scan::Component<'a, x509_verify::cert::Identifiers<'a>> for x509_verify::cert::ListedExtension<'_1>}::read]:
-    Source: 'src/cert.rs', lines 348:4-360:5
+    Source: 'src/cert.rs', lines 371:4-386:5
     Visibility: public -/
 def cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers.read
   (self : cert.ListedExtension) (r : reader.Reader) (count : Std.Usize)
@@ -3029,14 +3200,21 @@ def cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers.read
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
   match cf with
   | core.ops.control_flow.ControlFlow.Continue e =>
-    let b ← cert.ListedExtension.repeats self ids.seen count e.id
+    let arc ← extensions.id_ce_arc e.id
+    let b ← cert.ListedExtension.names_earlier self ids count e.id arc
     if b
     then
+      let i ← cert.with_arc ids.ce_arcs arc
       let s ← cert.Seen.keep ids.seen e.id
-      ok (core.result.Result.Ok (), r2, { seen := s, duplicate := true })
+      let v ← extensions.Values.add ids.values e arc
+      ok (core.result.Result.Ok (), r2,
+        { seen := s, ce_arcs := i, duplicate := true, values := v })
     else
+      let i ← cert.with_arc ids.ce_arcs arc
       let s ← cert.Seen.keep ids.seen e.id
-      ok (core.result.Result.Ok (), r2, { ids with seen := s })
+      let v ← extensions.Values.add ids.values e arc
+      ok (core.result.Result.Ok (), r2,
+        { ids with seen := s, ce_arcs := i, values := v })
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r3 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -3044,12 +3222,25 @@ def cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers.read
     ok (r3, r2, ids)
 
 /-- Trait implementation: [x509_verify::cert::{impl x509_verify::scan::Component<'a, x509_verify::cert::Identifiers<'a>> for x509_verify::cert::ListedExtension<'_1>}]
-    Source: 'src/cert.rs', lines 347:0-361:1 -/
+    Source: 'src/cert.rs', lines 370:0-387:1 -/
 @[reducible]
 def cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers :
   scan.Component cert.ListedExtension cert.Identifiers := {
   read := cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers.read
 }
+
+/-- [x509_verify::extensions::{x509_verify::extensions::Values<'a>}::empty]:
+    Source: 'src/extensions.rs', lines 344:4-353:5 -/
+def extensions.Values.empty : Result extensions.Values := do
+  ok
+    {
+      basic_constraints := none,
+      key_usage := none,
+      ext_key_usage := none,
+      subject_alt_name := none,
+      name_constraints := none,
+      unknown_critical := false
+    }
 
 /-- [x509_verify::der::{x509_verify::der::Tag}::context_constructed]:
     Source: 'src/der.rs', lines 116:4-122:5
@@ -3058,10 +3249,11 @@ def der.Tag.context_constructed (number : Std.U32) : Result der.Tag := do
   ok { «class» := der.Class.ContextSpecific, constructed := true, number }
 
 /-- [x509_verify::cert::extensions]:
-    Source: 'src/cert.rs', lines 363:0-388:1 -/
+    Source: 'src/cert.rs', lines 389:0-416:1 -/
 def cert.extensions
   (r : reader.Reader) :
-  Result ((core.result.Result cert.Extensions error.Error) × reader.Reader)
+  Result ((core.result.Result (cert.Extensions × extensions.Values)
+    error.Error) × reader.Reader)
   := do
   let t ← der.Tag.context_constructed 3#u32
   let (r1, r2) ← reader.Reader.optional r t
@@ -3071,7 +3263,8 @@ def cert.extensions
     match val with
     | none =>
       let s ← lift (Array.to_slice (Std.Array.empty Std.U8))
-      ok (core.result.Result.Ok s, r2)
+      let v ← extensions.Values.empty
+      ok (core.result.Result.Ok (s, v), r2)
     | some e =>
       let inner ← reader.Reader.new e.contents
       let (r3, inner1) ← reader.Reader.element inner der.SEQUENCE
@@ -3080,11 +3273,17 @@ def cert.extensions
       | core.ops.control_flow.ControlFlow.Continue e1 =>
         let s ← lift (Array.to_slice (Std.Array.empty Std.U8))
         let a := Array.repeat 16#usize s
+        let v ← extensions.Values.empty
         let (r4, ids) ←
           scan.components
             cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers
             e1.contents { contents := e1.contents }
-            { seen := { ids := a, len := 0#usize }, duplicate := false }
+            {
+              seen := { ids := a, len := 0#usize },
+              ce_arcs := 0#u64,
+              duplicate := false,
+              values := v
+            }
         let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r4
         match cf2 with
         | core.ops.control_flow.ControlFlow.Continue val1 =>
@@ -3098,26 +3297,30 @@ def cert.extensions
               if ids.duplicate
               then
                 ok (core.result.Result.Err error.Error.DuplicateExtension, r2)
-              else ok (core.result.Result.Ok e1.contents, r2)
+              else ok (core.result.Result.Ok (e1.contents, ids.values), r2)
           | core.ops.control_flow.ControlFlow.Break residual =>
             let r6 ←
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                cert.Extensions (core.convert.FromSame error.Error) residual
+                (cert.Extensions × extensions.Values) (core.convert.FromSame
+                error.Error) residual
             ok (r6, r2)
         | core.ops.control_flow.ControlFlow.Break residual =>
           let r5 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              cert.Extensions (core.convert.FromSame error.Error) residual
+              (cert.Extensions × extensions.Values) (core.convert.FromSame
+              error.Error) residual
           ok (r5, r2)
       | core.ops.control_flow.ControlFlow.Break residual =>
         let r4 ←
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            cert.Extensions (core.convert.FromSame error.Error) residual
+            (cert.Extensions × extensions.Values) (core.convert.FromSame
+            error.Error) residual
         ok (r4, r2)
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r3 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        cert.Extensions (core.convert.FromSame error.Error) residual
+        (cert.Extensions × extensions.Values) (core.convert.FromSame
+        error.Error) residual
     ok (r3, r2)
 
 /-- [x509_verify::der::INTEGER]
@@ -3127,7 +3330,7 @@ def cert.extensions
 def der.INTEGER : Result der.Tag := der.Tag.universal 2#u32
 
 /-- [x509_verify::reader::integer]:
-    Source: 'src/reader.rs', lines 86:0-90:1
+    Source: 'src/reader.rs', lines 106:0-110:1
     Visibility: public -/
 def reader.integer
   (r : reader.Reader) :
@@ -3155,7 +3358,7 @@ def reader.integer
     ok (r3, r2)
 
 /-- [x509_verify::cert::version]:
-    Source: 'src/cert.rs', lines 411:0-427:1 -/
+    Source: 'src/cert.rs', lines 439:0-455:1 -/
 def cert.version
   (r : reader.Reader) :
   Result ((core.result.Result (Std.U8 × (Slice Std.U8)) error.Error) ×
@@ -3217,7 +3420,7 @@ def der.Tag.context (number : Std.U32) : Result der.Tag := do
   ok { «class» := der.Class.ContextSpecific, constructed := false, number }
 
 /-- [x509_verify::cert::unique_id]:
-    Source: 'src/cert.rs', lines 429:0-434:1 -/
+    Source: 'src/cert.rs', lines 457:0-462:1 -/
 def cert.unique_id
   (r : reader.Reader) (n : Std.U32) :
   Result ((core.result.Result (Option der.BitString) error.Error) ×
@@ -3249,18 +3452,18 @@ def cert.unique_id
     ok (r3, r2)
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::rest]:
-    Source: 'src/reader.rs', lines 30:4-32:5
+    Source: 'src/reader.rs', lines 38:4-40:5
     Visibility: public -/
 def reader.Reader.rest (self : reader.Reader) : Result (Slice Std.U8) := do
   core.slice.index.Slice.index (core.slice.index.SliceIndexRangeFromUsizeSlice
     Std.U8) self.input { start := self.pos }
 
 /-- [x509_verify::cert::tbs_certificate]:
-    Source: 'src/cert.rs', lines 436:0-472:1 -/
+    Source: 'src/cert.rs', lines 470:0-507:1 -/
 def cert.tbs_certificate
   (r : reader.Reader) :
-  Result ((core.result.Result cert.TbsCertificate error.Error) ×
-    reader.Reader)
+  Result ((core.result.Result (cert.TbsCertificate × extensions.Values)
+    error.Error) × reader.Reader)
   := do
   let (r1, r2) ← reader.Reader.element r der.SEQUENCE
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
@@ -3309,7 +3512,8 @@ def cert.tbs_certificate
                       let cf10 ←
                         core.result.Result.Insts.CoreOpsTry.branch r12
                       match cf10 with
-                      | core.ops.control_flow.ControlFlow.Continue e1 =>
+                      | core.ops.control_flow.ControlFlow.Continue p1 =>
+                        let (e1, v1) := p1
                         let b := core.option.Option.is_some val1
                         if b
                         then
@@ -3326,27 +3530,28 @@ def cert.tbs_certificate
                               match cf11 with
                               | core.ops.control_flow.ControlFlow.Continue _ =>
                                 ok (core.result.Result.Ok
-                                  {
-                                    version,
-                                    version_encoding,
-                                    serial := val,
-                                    signature := ai,
-                                    issuer := n,
-                                    validity := v,
-                                    subject := n1,
-                                    spki := s,
-                                    issuer_unique_id := val1,
-                                    subject_unique_id := val2,
-                                    extensions := e1,
-                                    after_spki,
-                                    encoding := e.encoding
-                                  }, r2)
+                                  ({
+                                     version,
+                                     version_encoding,
+                                     serial := val,
+                                     signature := ai,
+                                     issuer := n,
+                                     validity := v,
+                                     subject := n1,
+                                     spki := s,
+                                     issuer_unique_id := val1,
+                                     subject_unique_id := val2,
+                                     extensions := e1,
+                                     after_spki,
+                                     encoding := e.encoding
+                                   }, v1), r2)
                               | core.ops.control_flow.ControlFlow.Break
                                 residual =>
                                 let r14 ←
                                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                    cert.TbsCertificate (core.convert.FromSame
-                                    error.Error) residual
+                                    (cert.TbsCertificate × extensions.Values)
+                                    (core.convert.FromSame error.Error)
+                                    residual
                                 ok (r14, r2)
                             else
                               if version != 2#u8
@@ -3362,28 +3567,28 @@ def cert.tbs_certificate
                                 | core.ops.control_flow.ControlFlow.Continue _
                                   =>
                                   ok (core.result.Result.Ok
-                                    {
-                                      version,
-                                      version_encoding,
-                                      serial := val,
-                                      signature := ai,
-                                      issuer := n,
-                                      validity := v,
-                                      subject := n1,
-                                      spki := s,
-                                      issuer_unique_id := val1,
-                                      subject_unique_id := val2,
-                                      extensions := e1,
-                                      after_spki,
-                                      encoding := e.encoding
-                                    }, r2)
+                                    ({
+                                       version,
+                                       version_encoding,
+                                       serial := val,
+                                       signature := ai,
+                                       issuer := n,
+                                       validity := v,
+                                       subject := n1,
+                                       spki := s,
+                                       issuer_unique_id := val1,
+                                       subject_unique_id := val2,
+                                       extensions := e1,
+                                       after_spki,
+                                       encoding := e.encoding
+                                     }, v1), r2)
                                 | core.ops.control_flow.ControlFlow.Break
                                   residual =>
                                   let r14 ←
                                     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                      cert.TbsCertificate
-                                      (core.convert.FromSame error.Error)
-                                      residual
+                                      (cert.TbsCertificate ×
+                                      extensions.Values) (core.convert.FromSame
+                                      error.Error) residual
                                   ok (r14, r2)
                         else
                           let b1 := core.option.Option.is_some val2
@@ -3405,28 +3610,28 @@ def cert.tbs_certificate
                                 | core.ops.control_flow.ControlFlow.Continue _
                                   =>
                                   ok (core.result.Result.Ok
-                                    {
-                                      version,
-                                      version_encoding,
-                                      serial := val,
-                                      signature := ai,
-                                      issuer := n,
-                                      validity := v,
-                                      subject := n1,
-                                      spki := s,
-                                      issuer_unique_id := val1,
-                                      subject_unique_id := val2,
-                                      extensions := e1,
-                                      after_spki,
-                                      encoding := e.encoding
-                                    }, r2)
+                                    ({
+                                       version,
+                                       version_encoding,
+                                       serial := val,
+                                       signature := ai,
+                                       issuer := n,
+                                       validity := v,
+                                       subject := n1,
+                                       spki := s,
+                                       issuer_unique_id := val1,
+                                       subject_unique_id := val2,
+                                       extensions := e1,
+                                       after_spki,
+                                       encoding := e.encoding
+                                     }, v1), r2)
                                 | core.ops.control_flow.ControlFlow.Break
                                   residual =>
                                   let r14 ←
                                     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                      cert.TbsCertificate
-                                      (core.convert.FromSame error.Error)
-                                      residual
+                                      (cert.TbsCertificate ×
+                                      extensions.Values) (core.convert.FromSame
+                                      error.Error) residual
                                   ok (r14, r2)
                               else
                                 if version != 2#u8
@@ -3442,26 +3647,27 @@ def cert.tbs_certificate
                                   | core.ops.control_flow.ControlFlow.Continue
                                     _ =>
                                     ok (core.result.Result.Ok
-                                      {
-                                        version,
-                                        version_encoding,
-                                        serial := val,
-                                        signature := ai,
-                                        issuer := n,
-                                        validity := v,
-                                        subject := n1,
-                                        spki := s,
-                                        issuer_unique_id := val1,
-                                        subject_unique_id := val2,
-                                        extensions := e1,
-                                        after_spki,
-                                        encoding := e.encoding
-                                      }, r2)
+                                      ({
+                                         version,
+                                         version_encoding,
+                                         serial := val,
+                                         signature := ai,
+                                         issuer := n,
+                                         validity := v,
+                                         subject := n1,
+                                         spki := s,
+                                         issuer_unique_id := val1,
+                                         subject_unique_id := val2,
+                                         extensions := e1,
+                                         after_spki,
+                                         encoding := e.encoding
+                                       }, v1), r2)
                                   | core.ops.control_flow.ControlFlow.Break
                                     residual =>
                                     let r14 ←
                                       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                        cert.TbsCertificate
+                                        (cert.TbsCertificate ×
+                                        extensions.Values)
                                         (core.convert.FromSame error.Error)
                                         residual
                                     ok (r14, r2)
@@ -3475,27 +3681,28 @@ def cert.tbs_certificate
                               match cf11 with
                               | core.ops.control_flow.ControlFlow.Continue _ =>
                                 ok (core.result.Result.Ok
-                                  {
-                                    version,
-                                    version_encoding,
-                                    serial := val,
-                                    signature := ai,
-                                    issuer := n,
-                                    validity := v,
-                                    subject := n1,
-                                    spki := s,
-                                    issuer_unique_id := val1,
-                                    subject_unique_id := val2,
-                                    extensions := e1,
-                                    after_spki,
-                                    encoding := e.encoding
-                                  }, r2)
+                                  ({
+                                     version,
+                                     version_encoding,
+                                     serial := val,
+                                     signature := ai,
+                                     issuer := n,
+                                     validity := v,
+                                     subject := n1,
+                                     spki := s,
+                                     issuer_unique_id := val1,
+                                     subject_unique_id := val2,
+                                     extensions := e1,
+                                     after_spki,
+                                     encoding := e.encoding
+                                   }, v1), r2)
                               | core.ops.control_flow.ControlFlow.Break
                                 residual =>
                                 let r14 ←
                                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                    cert.TbsCertificate (core.convert.FromSame
-                                    error.Error) residual
+                                    (cert.TbsCertificate × extensions.Values)
+                                    (core.convert.FromSame error.Error)
+                                    residual
                                 ok (r14, r2)
                             else
                               if version != 2#u8
@@ -3511,98 +3718,102 @@ def cert.tbs_certificate
                                 | core.ops.control_flow.ControlFlow.Continue _
                                   =>
                                   ok (core.result.Result.Ok
-                                    {
-                                      version,
-                                      version_encoding,
-                                      serial := val,
-                                      signature := ai,
-                                      issuer := n,
-                                      validity := v,
-                                      subject := n1,
-                                      spki := s,
-                                      issuer_unique_id := val1,
-                                      subject_unique_id := val2,
-                                      extensions := e1,
-                                      after_spki,
-                                      encoding := e.encoding
-                                    }, r2)
+                                    ({
+                                       version,
+                                       version_encoding,
+                                       serial := val,
+                                       signature := ai,
+                                       issuer := n,
+                                       validity := v,
+                                       subject := n1,
+                                       spki := s,
+                                       issuer_unique_id := val1,
+                                       subject_unique_id := val2,
+                                       extensions := e1,
+                                       after_spki,
+                                       encoding := e.encoding
+                                     }, v1), r2)
                                 | core.ops.control_flow.ControlFlow.Break
                                   residual =>
                                   let r14 ←
                                     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                      cert.TbsCertificate
-                                      (core.convert.FromSame error.Error)
-                                      residual
+                                      (cert.TbsCertificate ×
+                                      extensions.Values) (core.convert.FromSame
+                                      error.Error) residual
                                   ok (r14, r2)
                       | core.ops.control_flow.ControlFlow.Break residual =>
                         let r13 ←
                           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                            cert.TbsCertificate (core.convert.FromSame
-                            error.Error) residual
+                            (cert.TbsCertificate × extensions.Values)
+                            (core.convert.FromSame error.Error) residual
                         ok (r13, r2)
                     | core.ops.control_flow.ControlFlow.Break residual =>
                       let r12 ←
                         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          cert.TbsCertificate (core.convert.FromSame
-                          error.Error) residual
+                          (cert.TbsCertificate × extensions.Values)
+                          (core.convert.FromSame error.Error) residual
                       ok (r12, r2)
                   | core.ops.control_flow.ControlFlow.Break residual =>
                     let r11 ←
                       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        cert.TbsCertificate (core.convert.FromSame error.Error)
-                        residual
+                        (cert.TbsCertificate × extensions.Values)
+                        (core.convert.FromSame error.Error) residual
                     ok (r11, r2)
                 | core.ops.control_flow.ControlFlow.Break residual =>
                   let r10 ←
                     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      cert.TbsCertificate (core.convert.FromSame error.Error)
-                      residual
+                      (cert.TbsCertificate × extensions.Values)
+                      (core.convert.FromSame error.Error) residual
                   ok (r10, r2)
               | core.ops.control_flow.ControlFlow.Break residual =>
                 let r9 ←
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    cert.TbsCertificate (core.convert.FromSame error.Error)
-                    residual
+                    (cert.TbsCertificate × extensions.Values)
+                    (core.convert.FromSame error.Error) residual
                 ok (r9, r2)
             | core.ops.control_flow.ControlFlow.Break residual =>
               let r8 ←
                 core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                  cert.TbsCertificate (core.convert.FromSame error.Error)
-                  residual
+                  (cert.TbsCertificate × extensions.Values)
+                  (core.convert.FromSame error.Error) residual
               ok (r8, r2)
           | core.ops.control_flow.ControlFlow.Break residual =>
             let r7 ←
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                cert.TbsCertificate (core.convert.FromSame error.Error)
-                residual
+                (cert.TbsCertificate × extensions.Values)
+                (core.convert.FromSame error.Error) residual
             ok (r7, r2)
         | core.ops.control_flow.ControlFlow.Break residual =>
           let r6 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              cert.TbsCertificate (core.convert.FromSame error.Error) residual
+              (cert.TbsCertificate × extensions.Values) (core.convert.FromSame
+              error.Error) residual
           ok (r6, r2)
       | core.ops.control_flow.ControlFlow.Break residual =>
         let r5 ←
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            cert.TbsCertificate (core.convert.FromSame error.Error) residual
+            (cert.TbsCertificate × extensions.Values) (core.convert.FromSame
+            error.Error) residual
         ok (r5, r2)
     | core.ops.control_flow.ControlFlow.Break residual =>
       let r4 ←
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          cert.TbsCertificate (core.convert.FromSame error.Error) residual
+          (cert.TbsCertificate × extensions.Values) (core.convert.FromSame
+          error.Error) residual
       ok (r4, r2)
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r3 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        cert.TbsCertificate (core.convert.FromSame error.Error) residual
+        (cert.TbsCertificate × extensions.Values) (core.convert.FromSame
+        error.Error) residual
     ok (r3, r2)
 
-/-- [x509_verify::cert::{x509_verify::cert::Certificate<'a>}::decode]:
-    Source: 'src/cert.rs', lines 483:4-504:5
-    Visibility: public -/
-def cert.Certificate.decode
+/-- [x509_verify::cert::{x509_verify::cert::Certificate<'a>}::decode_values]:
+    Source: 'src/cert.rs', lines 528:4-550:5 -/
+def cert.Certificate.decode_values
   (input : Slice Std.U8) :
-  Result (core.result.Result cert.Certificate error.Error)
+  Result (core.result.Result (cert.Certificate × extensions.Values)
+    error.Error)
   := do
   let outer ← reader.Reader.new input
   let (r, outer1) ← reader.Reader.element outer der.SEQUENCE
@@ -3613,7 +3824,8 @@ def cert.Certificate.decode
     let (r1, inner1) ← cert.tbs_certificate inner
     let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
     match cf1 with
-    | core.ops.control_flow.ControlFlow.Continue tc =>
+    | core.ops.control_flow.ControlFlow.Continue p =>
+      let (tc, v) := p
       let (r2, inner2) ← cert.algorithm_identifier inner1
       let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
       match cf2 with
@@ -3643,28 +3855,50 @@ def cert.Certificate.decode
                 match cf5 with
                 | core.ops.control_flow.ControlFlow.Continue _ =>
                   ok (core.result.Result.Ok
-                    {
-                      tbs := tc,
-                      signature_algorithm := ai,
-                      signature_value := bs,
-                      encoding := e.encoding
-                    })
+                    ({
+                       tbs := tc,
+                       signature_algorithm := ai,
+                       signature_value := bs,
+                       encoding := e.encoding
+                     }, v))
                 | core.ops.control_flow.ControlFlow.Break residual =>
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    cert.Certificate (core.convert.FromSame error.Error)
-                    residual
+                    (cert.Certificate × extensions.Values)
+                    (core.convert.FromSame error.Error) residual
           | core.ops.control_flow.ControlFlow.Break residual =>
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              cert.Certificate (core.convert.FromSame error.Error) residual
+              (cert.Certificate × extensions.Values) (core.convert.FromSame
+              error.Error) residual
         | core.ops.control_flow.ControlFlow.Break residual =>
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            cert.Certificate (core.convert.FromSame error.Error) residual
+            (cert.Certificate × extensions.Values) (core.convert.FromSame
+            error.Error) residual
       | core.ops.control_flow.ControlFlow.Break residual =>
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          cert.Certificate (core.convert.FromSame error.Error) residual
+          (cert.Certificate × extensions.Values) (core.convert.FromSame
+          error.Error) residual
     | core.ops.control_flow.ControlFlow.Break residual =>
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        cert.Certificate (core.convert.FromSame error.Error) residual
+        (cert.Certificate × extensions.Values) (core.convert.FromSame
+        error.Error) residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (cert.Certificate × extensions.Values) (core.convert.FromSame
+      error.Error) residual
+
+/-- [x509_verify::cert::{x509_verify::cert::Certificate<'a>}::decode]:
+    Source: 'src/cert.rs', lines 518:4-520:5
+    Visibility: public -/
+def cert.Certificate.decode
+  (input : Slice Std.U8) :
+  Result (core.result.Result cert.Certificate error.Error)
+  := do
+  let r ← cert.Certificate.decode_values input
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue p =>
+    let (c, _) := p
+    ok (core.result.Result.Ok c)
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       cert.Certificate (core.convert.FromSame error.Error) residual
@@ -3682,7 +3916,7 @@ def der.NULL : Result der.Tag := der.Tag.universal 5#u32
 def der.RELATIVE_OID : Result der.Tag := der.Tag.universal 13#u32
 
 /-- [x509_verify::der::integer_is_negative]:
-    Source: 'src/der.rs', lines 311:0-313:1
+    Source: 'src/der.rs', lines 335:0-337:1
     Visibility: public -/
 def der.integer_is_negative (contents : Slice Std.U8) : Result Bool := do
   let b ← core.slice.Slice.is_empty contents
@@ -3692,7 +3926,7 @@ def der.integer_is_negative (contents : Slice Std.U8) : Result Bool := do
        ok (i >= 128#u8)
 
 /-- [x509_verify::der::integer_to_u128]: loop body 0:
-    Source: 'src/der.rs', lines 333:4-336:5
+    Source: 'src/der.rs', lines 357:4-360:5
     Visibility: public -/
 @[rust_loop_body]
 def der.integer_to_u128_loop.body
@@ -3711,7 +3945,7 @@ def der.integer_to_u128_loop.body
   else ok (done value)
 
 /-- [x509_verify::der::integer_to_u128]: loop 0:
-    Source: 'src/der.rs', lines 333:4-336:5
+    Source: 'src/der.rs', lines 357:4-360:5
     Visibility: public -/
 @[rust_loop]
 def der.integer_to_u128_loop
@@ -3723,7 +3957,7 @@ def der.integer_to_u128_loop
     (value, i)
 
 /-- [x509_verify::der::integer_to_u128]:
-    Source: 'src/der.rs', lines 319:0-338:1
+    Source: 'src/der.rs', lines 343:0-362:1
     Visibility: public -/
 def der.integer_to_u128
   (contents : Slice Std.U8) : Result (Option Std.U128) := do
@@ -3750,7 +3984,7 @@ def der.integer_to_u128
       ok (some value)
 
 /-- [x509_verify::der::{x509_verify::der::BitString<'a>}::octets]:
-    Source: 'src/der.rs', lines 362:4-368:5
+    Source: 'src/der.rs', lines 386:4-392:5
     Visibility: public -/
 def der.BitString.octets
   (self : der.BitString) : Result (Option (Slice Std.U8)) := do
@@ -3759,7 +3993,7 @@ def der.BitString.octets
   else ok none
 
 /-- [x509_verify::der::{x509_verify::der::BitString<'a>}::bit]:
-    Source: 'src/der.rs', lines 374:4-383:5
+    Source: 'src/der.rs', lines 398:4-407:5
     Visibility: public -/
 def der.BitString.bit
   (self : der.BitString) (i : Std.Usize) : Result Bool := do
@@ -3789,7 +4023,7 @@ def der.BitString.bit
       ok (i7 = 1#u8)
 
 /-- [x509_verify::der::{x509_verify::der::BitString<'a>}::named_bits_minimal]:
-    Source: 'src/der.rs', lines 385:4-390:5
+    Source: 'src/der.rs', lines 409:4-414:5
     Visibility: public -/
 def der.BitString.named_bits_minimal (self : der.BitString) : Result Bool := do
   let o ← core.slice.Slice.last self.bytes
@@ -3801,12 +4035,12 @@ def der.BitString.named_bits_minimal (self : der.BitString) : Result Bool := do
     ok (i1 = 1#u8)
 
 /-- [x509_verify::der::same_octets]:
-    Source: 'src/der.rs', lines 393:0-395:1 -/
+    Source: 'src/der.rs', lines 417:0-419:1 -/
 def der.same_octets (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
   core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a b
 
 /-- [x509_verify::der::{x509_verify::der::DateTime}::seconds]:
-    Source: 'src/der.rs', lines 477:4-492:5
+    Source: 'src/der.rs', lines 507:4-522:5
     Visibility: public -/
 def der.DateTime.seconds (self : der.DateTime) : Result Std.U64 := do
   let (y, m) ←
@@ -3848,41 +4082,6 @@ def der.DateTime.seconds (self : der.DateTime) : Result Std.U64 := do
   let i19 ← lift (core.convert.num.FromU64U8.from self.second)
   i18 + i19
 
-/-- [x509_verify::extensions::ID_CE_KEY_USAGE]
-    Source: 'src/extensions.rs', lines 8:0-8:55
-    Visibility: public -/
-@[global_simps, irreducible]
-def extensions.ID_CE_KEY_USAGE : Slice Std.U8 :=
-  Array.to_slice (Array.make 3#usize [ 85#u8, 29#u8, 15#u8 ])
-
-/-- [x509_verify::extensions::ID_CE_SUBJECT_ALT_NAME]
-    Source: 'src/extensions.rs', lines 9:0-9:62
-    Visibility: public -/
-@[global_simps, irreducible]
-def extensions.ID_CE_SUBJECT_ALT_NAME : Slice Std.U8 :=
-  Array.to_slice (Array.make 3#usize [ 85#u8, 29#u8, 17#u8 ])
-
-/-- [x509_verify::extensions::ID_CE_BASIC_CONSTRAINTS]
-    Source: 'src/extensions.rs', lines 10:0-10:63
-    Visibility: public -/
-@[global_simps, irreducible]
-def extensions.ID_CE_BASIC_CONSTRAINTS : Slice Std.U8 :=
-  Array.to_slice (Array.make 3#usize [ 85#u8, 29#u8, 19#u8 ])
-
-/-- [x509_verify::extensions::ID_CE_NAME_CONSTRAINTS]
-    Source: 'src/extensions.rs', lines 11:0-11:62
-    Visibility: public -/
-@[global_simps, irreducible]
-def extensions.ID_CE_NAME_CONSTRAINTS : Slice Std.U8 :=
-  Array.to_slice (Array.make 3#usize [ 85#u8, 29#u8, 30#u8 ])
-
-/-- [x509_verify::extensions::ID_CE_EXT_KEY_USAGE]
-    Source: 'src/extensions.rs', lines 12:0-12:59
-    Visibility: public -/
-@[global_simps, irreducible]
-def extensions.ID_CE_EXT_KEY_USAGE : Slice Std.U8 :=
-  Array.to_slice (Array.make 3#usize [ 85#u8, 29#u8, 37#u8 ])
-
 /-- [x509_verify::extensions::ID_KP_SERVER_AUTH]
     Source: 'src/extensions.rs', lines 13:0-13:87
     Visibility: public -/
@@ -3892,19 +4091,19 @@ def extensions.ID_KP_SERVER_AUTH : Slice Std.U8 :=
     (Array.make 8#usize [ 43#u8, 6#u8, 1#u8, 5#u8, 5#u8, 7#u8, 3#u8, 1#u8 ])
 
 /-- [x509_verify::extensions::KEY_USAGE_DIGITAL_SIGNATURE]
-    Source: 'src/extensions.rs', lines 15:0-15:49
+    Source: 'src/extensions.rs', lines 34:0-34:49
     Visibility: public -/
 @[global_simps, irreducible]
 def extensions.KEY_USAGE_DIGITAL_SIGNATURE : Std.Usize := 0#usize
 
 /-- [x509_verify::extensions::KEY_USAGE_KEY_CERT_SIGN]
-    Source: 'src/extensions.rs', lines 16:0-16:45
+    Source: 'src/extensions.rs', lines 35:0-35:45
     Visibility: public -/
 @[global_simps, irreducible]
 def extensions.KEY_USAGE_KEY_CERT_SIGN : Std.Usize := 5#usize
 
 /-- [x509_verify::extensions::u64_saturating]:
-    Source: 'src/extensions.rs', lines 24:0-29:1 -/
+    Source: 'src/extensions.rs', lines 43:0-48:1 -/
 def extensions.u64_saturating (contents : Slice Std.U8) : Result Std.U64 := do
   let o ← der.integer_to_u128 contents
   match o with
@@ -3914,7 +4113,7 @@ def extensions.u64_saturating (contents : Slice Std.U8) : Result Std.U64 := do
     ok (core.result.Result.unwrap_or r core.num.U64.MAX)
 
 /-- [x509_verify::reader::{x509_verify::reader::Reader<'a>}::only]:
-    Source: 'src/reader.rs', lines 78:4-83:5
+    Source: 'src/reader.rs', lines 92:4-97:5
     Visibility: public -/
 def reader.Reader.only
   (input : Slice Std.U8) (tag : der.Tag) :
@@ -3938,7 +4137,7 @@ def reader.Reader.only
       reader.Element (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::basic_constraints]:
-    Source: 'src/extensions.rs', lines 31:0-55:1 -/
+    Source: 'src/extensions.rs', lines 50:0-74:1 -/
 def extensions.basic_constraints
   (v : Slice Std.U8) :
   Result (core.result.Result extensions.BasicConstraints error.Error)
@@ -4066,7 +4265,7 @@ def extensions.basic_constraints
       extensions.BasicConstraints (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::key_usage]:
-    Source: 'src/extensions.rs', lines 57:0-67:1 -/
+    Source: 'src/extensions.rs', lines 76:0-86:1 -/
 def extensions.key_usage
   (v : Slice Std.U8) :
   Result (core.result.Result der.BitString error.Error)
@@ -4098,7 +4297,7 @@ def extensions.key_usage
       der.BitString (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::{impl x509_verify::scan::Component<'_0, ()> for x509_verify::extensions::KeyPurpose}::read]:
-    Source: 'src/extensions.rs', lines 72:4-75:5
+    Source: 'src/extensions.rs', lines 91:4-94:5
     Visibility: public -/
 def extensions.KeyPurpose.Insts.X509_verifyScanComponent0Tuple.read
   (self : extensions.KeyPurpose) (r : reader.Reader) (_count : Std.Usize)
@@ -4117,7 +4316,7 @@ def extensions.KeyPurpose.Insts.X509_verifyScanComponent0Tuple.read
     ok (r3, r2, ())
 
 /-- Trait implementation: [x509_verify::extensions::{impl x509_verify::scan::Component<'_0, ()> for x509_verify::extensions::KeyPurpose}]
-    Source: 'src/extensions.rs', lines 71:0-76:1 -/
+    Source: 'src/extensions.rs', lines 90:0-95:1 -/
 @[reducible]
 def extensions.KeyPurpose.Insts.X509_verifyScanComponent0Tuple : scan.Component
   extensions.KeyPurpose Unit := {
@@ -4125,7 +4324,7 @@ def extensions.KeyPurpose.Insts.X509_verifyScanComponent0Tuple : scan.Component
 }
 
 /-- [x509_verify::extensions::ext_key_usage]:
-    Source: 'src/extensions.rs', lines 78:0-84:1 -/
+    Source: 'src/extensions.rs', lines 97:0-103:1 -/
 def extensions.ext_key_usage
   (v : Slice Std.U8) :
   Result (core.result.Result (Slice Std.U8) error.Error)
@@ -4188,13 +4387,13 @@ def scan.holds_contents
   scan.holds_contents_loop value list
 
 /-- [x509_verify::extensions::allows_server_auth]:
-    Source: 'src/extensions.rs', lines 86:0-88:1
+    Source: 'src/extensions.rs', lines 105:0-107:1
     Visibility: public -/
 def extensions.allows_server_auth (eku : Slice Std.U8) : Result Bool := do
   scan.holds_contents eku extensions.ID_KP_SERVER_AUTH
 
 /-- [x509_verify::extensions::{x509_verify::extensions::GeneralName<'_0>}::form]:
-    Source: 'src/extensions.rs', lines 101:4-110:5
+    Source: 'src/extensions.rs', lines 120:4-129:5
     Visibility: public -/
 def extensions.GeneralName.form
   (self : extensions.GeneralName) : Result Std.U32 := do
@@ -4207,7 +4406,7 @@ def extensions.GeneralName.form
   | extensions.GeneralName.Other n _ => ok n
 
 /-- [x509_verify::extensions::ia5]:
-    Source: 'src/extensions.rs', lines 113:0-119:1 -/
+    Source: 'src/extensions.rs', lines 132:0-138:1 -/
 def extensions.ia5
   (contents : Slice Std.U8) :
   Result (core.result.Result (Slice Std.U8) error.Error)
@@ -4218,7 +4417,7 @@ def extensions.ia5
   else ok (core.result.Result.Err error.Error.Ia5String)
 
 /-- [x509_verify::extensions::general_name]:
-    Source: 'src/extensions.rs', lines 121:0-148:1
+    Source: 'src/extensions.rs', lines 140:0-167:1
     Visibility: public -/
 def extensions.general_name
   (r : reader.Reader) :
@@ -4701,7 +4900,7 @@ def extensions.general_name
     ok (r3, r2)
 
 /-- [x509_verify::extensions::checked_general_name]:
-    Source: 'src/extensions.rs', lines 150:0-165:1 -/
+    Source: 'src/extensions.rs', lines 169:0-184:1 -/
 def extensions.checked_general_name
   (e : reader.Element) :
   Result (core.result.Result extensions.GeneralName error.Error)
@@ -4731,7 +4930,7 @@ def extensions.checked_general_name
       e.encoding))
 
 /-- [x509_verify::extensions::address_length]:
-    Source: 'src/extensions.rs', lines 167:0-172:1 -/
+    Source: 'src/extensions.rs', lines 186:0-191:1 -/
 def extensions.address_length (g : extensions.GeneralName) : Result Bool := do
   match g with
   | extensions.GeneralName.Rfc822 _ => ok true
@@ -4747,7 +4946,7 @@ def extensions.address_length (g : extensions.GeneralName) : Result Bool := do
   | extensions.GeneralName.Other _ _ => ok true
 
 /-- [x509_verify::extensions::{impl x509_verify::scan::Component<'_0, bool> for x509_verify::extensions::AltName}::read]:
-    Source: 'src/extensions.rs', lines 177:4-182:5
+    Source: 'src/extensions.rs', lines 196:4-201:5
     Visibility: public -/
 def extensions.AltName.Insts.X509_verifyScanComponent0Bool.read
   (self : extensions.AltName) (r : reader.Reader) (_count : Std.Usize)
@@ -4769,7 +4968,7 @@ def extensions.AltName.Insts.X509_verifyScanComponent0Bool.read
     ok (r3, r2, lengths)
 
 /-- Trait implementation: [x509_verify::extensions::{impl x509_verify::scan::Component<'_0, bool> for x509_verify::extensions::AltName}]
-    Source: 'src/extensions.rs', lines 176:0-183:1 -/
+    Source: 'src/extensions.rs', lines 195:0-202:1 -/
 @[reducible]
 def extensions.AltName.Insts.X509_verifyScanComponent0Bool : scan.Component
   extensions.AltName Bool := {
@@ -4777,7 +4976,7 @@ def extensions.AltName.Insts.X509_verifyScanComponent0Bool : scan.Component
 }
 
 /-- [x509_verify::extensions::subject_alt_name]:
-    Source: 'src/extensions.rs', lines 185:0-195:1 -/
+    Source: 'src/extensions.rs', lines 204:0-214:1 -/
 def extensions.subject_alt_name
   (v : Slice Std.U8) :
   Result (core.result.Result (Slice Std.U8) error.Error)
@@ -4806,7 +5005,7 @@ def extensions.subject_alt_name
       (Slice Std.U8) (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::prefix_octet]:
-    Source: 'src/extensions.rs', lines 197:0-199:1 -/
+    Source: 'src/extensions.rs', lines 216:0-218:1 -/
 def extensions.prefix_octet (b : Std.U8) : Result Bool := do
   match b with
   | 0#uscalar => ok true
@@ -4821,7 +5020,7 @@ def extensions.prefix_octet (b : Std.U8) : Result Bool := do
   | _ => ok false
 
 /-- [x509_verify::extensions::prefix_mask]: loop body 0:
-    Source: 'src/extensions.rs', lines 208:4-210:5
+    Source: 'src/extensions.rs', lines 227:4-229:5
     Visibility: public -/
 @[rust_loop_body]
 def extensions.prefix_mask_loop0.body
@@ -4839,7 +5038,7 @@ def extensions.prefix_mask_loop0.body
   else ok (done i)
 
 /-- [x509_verify::extensions::prefix_mask]: loop 0:
-    Source: 'src/extensions.rs', lines 208:4-210:5
+    Source: 'src/extensions.rs', lines 227:4-229:5
     Visibility: public -/
 @[rust_loop]
 def extensions.prefix_mask_loop0
@@ -4849,7 +5048,7 @@ def extensions.prefix_mask_loop0
     i
 
 /-- [x509_verify::extensions::prefix_mask]: loop body 1:
-    Source: 'src/extensions.rs', lines 219:4-226:1
+    Source: 'src/extensions.rs', lines 238:4-245:1
     Visibility: public -/
 @[rust_loop_body]
 def extensions.prefix_mask_loop1.body
@@ -4867,7 +5066,7 @@ def extensions.prefix_mask_loop1.body
   else ok (done true)
 
 /-- [x509_verify::extensions::prefix_mask]: loop 1:
-    Source: 'src/extensions.rs', lines 219:4-226:1
+    Source: 'src/extensions.rs', lines 238:4-245:1
     Visibility: public -/
 @[rust_loop]
 def extensions.prefix_mask_loop1
@@ -4877,7 +5076,7 @@ def extensions.prefix_mask_loop1
     i
 
 /-- [x509_verify::extensions::prefix_mask]:
-    Source: 'src/extensions.rs', lines 205:0-226:1
+    Source: 'src/extensions.rs', lines 224:0-245:1
     Visibility: public -/
 def extensions.prefix_mask (mask : Slice Std.U8) : Result Bool := do
   let i ← extensions.prefix_mask_loop0 mask 0#usize
@@ -4893,7 +5092,7 @@ def extensions.prefix_mask (mask : Slice Std.U8) : Result Bool := do
     else ok false
 
 /-- [x509_verify::extensions::general_subtree]:
-    Source: 'src/extensions.rs', lines 232:0-256:1
+    Source: 'src/extensions.rs', lines 251:0-275:1
     Visibility: public -/
 def extensions.general_subtree
   (r : reader.Reader) :
@@ -5086,7 +5285,7 @@ def extensions.general_subtree
     ok (r3, r2)
 
 /-- [x509_verify::extensions::checked_base]:
-    Source: 'src/extensions.rs', lines 258:0-260:1 -/
+    Source: 'src/extensions.rs', lines 277:0-279:1 -/
 def extensions.checked_base
   (e : reader.Element) :
   Result (core.result.Result extensions.GeneralName error.Error)
@@ -5102,7 +5301,7 @@ def extensions.checked_base
       extensions.GeneralName (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::{impl x509_verify::scan::Component<'_0, ()> for x509_verify::extensions::Subtree}::read]:
-    Source: 'src/extensions.rs', lines 265:4-268:5
+    Source: 'src/extensions.rs', lines 284:4-287:5
     Visibility: public -/
 def extensions.Subtree.Insts.X509_verifyScanComponent0Tuple.read
   (self : extensions.Subtree) (r : reader.Reader) (_count : Std.Usize)
@@ -5121,7 +5320,7 @@ def extensions.Subtree.Insts.X509_verifyScanComponent0Tuple.read
     ok (r3, r2, ())
 
 /-- Trait implementation: [x509_verify::extensions::{impl x509_verify::scan::Component<'_0, ()> for x509_verify::extensions::Subtree}]
-    Source: 'src/extensions.rs', lines 264:0-269:1 -/
+    Source: 'src/extensions.rs', lines 283:0-288:1 -/
 @[reducible]
 def extensions.Subtree.Insts.X509_verifyScanComponent0Tuple : scan.Component
   extensions.Subtree Unit := {
@@ -5129,7 +5328,7 @@ def extensions.Subtree.Insts.X509_verifyScanComponent0Tuple : scan.Component
 }
 
 /-- [x509_verify::extensions::general_subtrees]:
-    Source: 'src/extensions.rs', lines 271:0-279:1 -/
+    Source: 'src/extensions.rs', lines 290:0-298:1 -/
 def extensions.general_subtrees
   (e : Option reader.Element) :
   Result (core.result.Result (Option (Slice Std.U8)) error.Error)
@@ -5151,7 +5350,7 @@ def extensions.general_subtrees
         (Option (Slice Std.U8)) (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::name_constraints]:
-    Source: 'src/extensions.rs', lines 287:0-302:1 -/
+    Source: 'src/extensions.rs', lines 306:0-321:1 -/
 def extensions.name_constraints
   (v : Slice Std.U8) :
   Result (core.result.Result extensions.NameConstraints error.Error)
@@ -5234,48 +5433,8 @@ def extensions.name_constraints
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       extensions.NameConstraints (core.convert.FromSame error.Error) residual
 
-/-- [x509_verify::extensions::{x509_verify::extensions::Values<'a>}::add]:
-    Source: 'src/extensions.rs', lines 338:4-352:5 -/
-def extensions.Values.add
-  (self : extensions.Values) (e : cert.Extension) :
-  Result extensions.Values
-  := do
-  let b ←
-    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 e.id
-      extensions.ID_CE_BASIC_CONSTRAINTS
-  if b
-  then ok { self with basic_constraints := (some e.value) }
-  else
-    let b1 ←
-      core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 e.id
-        extensions.ID_CE_KEY_USAGE
-    if b1
-    then ok { self with key_usage := (some e.value) }
-    else
-      let b2 ←
-        core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 e.id
-          extensions.ID_CE_EXT_KEY_USAGE
-      if b2
-      then ok { self with ext_key_usage := (some e.value) }
-      else
-        let b3 ←
-          core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 e.id
-            extensions.ID_CE_SUBJECT_ALT_NAME
-        if b3
-        then ok { self with subject_alt_name := (some e.value) }
-        else
-          let b4 ←
-            core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 e.id
-              extensions.ID_CE_NAME_CONSTRAINTS
-          if b4
-          then ok { self with name_constraints := (some e.value) }
-          else
-            if e.critical
-            then ok { self with unknown_critical := true }
-            else ok self
-
 /-- [x509_verify::extensions::{impl x509_verify::scan::ElementStep<'a, x509_verify::extensions::Values<'a>> for x509_verify::extensions::Collect}::element]:
-    Source: 'src/extensions.rs', lines 358:4-361:5
+    Source: 'src/extensions.rs', lines 387:4-391:5
     Visibility: public -/
 def extensions.Collect.Insts.X509_verifyScanElementStepAValues.element
   (self : extensions.Collect) (e : reader.Element) (values : extensions.Values)
@@ -5286,7 +5445,8 @@ def extensions.Collect.Insts.X509_verifyScanElementStepAValues.element
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue e1 =>
-    let values1 ← extensions.Values.add values e1
+    let o ← extensions.id_ce_arc e1.id
+    let values1 ← extensions.Values.add values e1 o
     ok (core.result.Result.Ok (), values1)
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r1 ←
@@ -5295,7 +5455,7 @@ def extensions.Collect.Insts.X509_verifyScanElementStepAValues.element
     ok (r1, values)
 
 /-- Trait implementation: [x509_verify::extensions::{impl x509_verify::scan::ElementStep<'a, x509_verify::extensions::Values<'a>> for x509_verify::extensions::Collect}]
-    Source: 'src/extensions.rs', lines 357:0-362:1 -/
+    Source: 'src/extensions.rs', lines 386:0-392:1 -/
 @[reducible]
 def extensions.Collect.Insts.X509_verifyScanElementStepAValues :
   scan.ElementStep extensions.Collect extensions.Values := {
@@ -5303,45 +5463,183 @@ def extensions.Collect.Insts.X509_verifyScanElementStepAValues :
 }
 
 /-- [x509_verify::extensions::{x509_verify::extensions::Values<'a>}::of]:
-    Source: 'src/extensions.rs', lines 325:4-336:5 -/
+    Source: 'src/extensions.rs', lines 377:4-381:5 -/
 def extensions.Values.of
   (list : cert.Extensions) :
   Result (core.result.Result extensions.Values error.Error)
   := do
-  let (r, v) ←
+  let v ← extensions.Values.empty
+  let (r, v1) ←
     scan.each_element
-      extensions.Collect.Insts.X509_verifyScanElementStepAValues list ()
-      {
-        basic_constraints := none,
-        key_usage := none,
-        ext_key_usage := none,
-        subject_alt_name := none,
-        name_constraints := none,
-        unknown_critical := false
-      }
+      extensions.Collect.Insts.X509_verifyScanElementStepAValues list () v
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue _ =>
-    ok (core.result.Result.Ok v)
+    ok (core.result.Result.Ok v1)
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       extensions.Values (core.convert.FromSame error.Error) residual
 
-/-- [x509_verify::extensions::{x509_verify::extensions::Decoded<'a>}::decode]:
-    Source: 'src/extensions.rs', lines 365:4-395:5
-    Visibility: public -/
-def extensions.Decoded.decode
-  (t : cert.TbsCertificate) :
+/-- [x509_verify::extensions::{x509_verify::extensions::Decoded<'a>}::of]:
+    Source: 'src/extensions.rs', lines 399:4-429:5 -/
+def extensions.Decoded.of
+  (v : extensions.Values) :
   Result (core.result.Result extensions.Decoded error.Error)
   := do
-  let r ← extensions.Values.of t.extensions
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue v =>
-    match v.basic_constraints with
+  match v.basic_constraints with
+  | none =>
+    match v.key_usage with
     | none =>
-      match v.key_usage with
+      match v.ext_key_usage with
       | none =>
+        match v.subject_alt_name with
+        | none =>
+          match v.name_constraints with
+          | none =>
+            ok (core.result.Result.Ok
+              {
+                basic_constraints := none,
+                key_usage := none,
+                ext_key_usage := none,
+                subject_alt_name := none,
+                name_constraints := none,
+                unknown_critical := v.unknown_critical
+              })
+          | some b =>
+            let r ← extensions.name_constraints b
+            let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+            match cf with
+            | core.ops.control_flow.ControlFlow.Continue nc =>
+              ok (core.result.Result.Ok
+                {
+                  basic_constraints := none,
+                  key_usage := none,
+                  ext_key_usage := none,
+                  subject_alt_name := none,
+                  name_constraints := (some nc),
+                  unknown_critical := v.unknown_critical
+                })
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                extensions.Decoded (core.convert.FromSame error.Error) residual
+        | some b =>
+          let r ← extensions.subject_alt_name b
+          let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+          match cf with
+          | core.ops.control_flow.ControlFlow.Continue val =>
+            match v.name_constraints with
+            | none =>
+              ok (core.result.Result.Ok
+                {
+                  basic_constraints := none,
+                  key_usage := none,
+                  ext_key_usage := none,
+                  subject_alt_name := (some val),
+                  name_constraints := none,
+                  unknown_critical := v.unknown_critical
+                })
+            | some b1 =>
+              let r1 ← extensions.name_constraints b1
+              let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+              match cf1 with
+              | core.ops.control_flow.ControlFlow.Continue nc =>
+                ok (core.result.Result.Ok
+                  {
+                    basic_constraints := none,
+                    key_usage := none,
+                    ext_key_usage := none,
+                    subject_alt_name := (some val),
+                    name_constraints := (some nc),
+                    unknown_critical := v.unknown_critical
+                  })
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  extensions.Decoded (core.convert.FromSame error.Error)
+                  residual
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              extensions.Decoded (core.convert.FromSame error.Error) residual
+      | some b =>
+        let r ← extensions.ext_key_usage b
+        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+        match cf with
+        | core.ops.control_flow.ControlFlow.Continue val =>
+          match v.subject_alt_name with
+          | none =>
+            match v.name_constraints with
+            | none =>
+              ok (core.result.Result.Ok
+                {
+                  basic_constraints := none,
+                  key_usage := none,
+                  ext_key_usage := (some val),
+                  subject_alt_name := none,
+                  name_constraints := none,
+                  unknown_critical := v.unknown_critical
+                })
+            | some b1 =>
+              let r1 ← extensions.name_constraints b1
+              let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+              match cf1 with
+              | core.ops.control_flow.ControlFlow.Continue nc =>
+                ok (core.result.Result.Ok
+                  {
+                    basic_constraints := none,
+                    key_usage := none,
+                    ext_key_usage := (some val),
+                    subject_alt_name := none,
+                    name_constraints := (some nc),
+                    unknown_critical := v.unknown_critical
+                  })
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  extensions.Decoded (core.convert.FromSame error.Error)
+                  residual
+          | some b1 =>
+            let r1 ← extensions.subject_alt_name b1
+            let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+            match cf1 with
+            | core.ops.control_flow.ControlFlow.Continue val1 =>
+              match v.name_constraints with
+              | none =>
+                ok (core.result.Result.Ok
+                  {
+                    basic_constraints := none,
+                    key_usage := none,
+                    ext_key_usage := (some val),
+                    subject_alt_name := (some val1),
+                    name_constraints := none,
+                    unknown_critical := v.unknown_critical
+                  })
+              | some b2 =>
+                let r2 ← extensions.name_constraints b2
+                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                match cf2 with
+                | core.ops.control_flow.ControlFlow.Continue nc =>
+                  ok (core.result.Result.Ok
+                    {
+                      basic_constraints := none,
+                      key_usage := none,
+                      ext_key_usage := (some val),
+                      subject_alt_name := (some val1),
+                      name_constraints := (some nc),
+                      unknown_critical := v.unknown_critical
+                    })
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    extensions.Decoded (core.convert.FromSame error.Error)
+                    residual
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                extensions.Decoded (core.convert.FromSame error.Error) residual
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            extensions.Decoded (core.convert.FromSame error.Error) residual
+    | some b =>
+      let r ← extensions.key_usage b
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue bs =>
         match v.ext_key_usage with
         | none =>
           match v.subject_alt_name with
@@ -5351,21 +5649,21 @@ def extensions.Decoded.decode
               ok (core.result.Result.Ok
                 {
                   basic_constraints := none,
-                  key_usage := none,
+                  key_usage := (some bs),
                   ext_key_usage := none,
                   subject_alt_name := none,
                   name_constraints := none,
                   unknown_critical := v.unknown_critical
                 })
-            | some b =>
-              let r1 ← extensions.name_constraints b
+            | some b1 =>
+              let r1 ← extensions.name_constraints b1
               let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
               match cf1 with
               | core.ops.control_flow.ControlFlow.Continue nc =>
                 ok (core.result.Result.Ok
                   {
                     basic_constraints := none,
-                    key_usage := none,
+                    key_usage := (some bs),
                     ext_key_usage := none,
                     subject_alt_name := none,
                     name_constraints := (some nc),
@@ -5375,8 +5673,8 @@ def extensions.Decoded.decode
                 core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                   extensions.Decoded (core.convert.FromSame error.Error)
                   residual
-          | some b =>
-            let r1 ← extensions.subject_alt_name b
+          | some b1 =>
+            let r1 ← extensions.subject_alt_name b1
             let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
             match cf1 with
             | core.ops.control_flow.ControlFlow.Continue val =>
@@ -5385,21 +5683,21 @@ def extensions.Decoded.decode
                 ok (core.result.Result.Ok
                   {
                     basic_constraints := none,
-                    key_usage := none,
+                    key_usage := (some bs),
                     ext_key_usage := none,
                     subject_alt_name := (some val),
                     name_constraints := none,
                     unknown_critical := v.unknown_critical
                   })
-              | some b1 =>
-                let r2 ← extensions.name_constraints b1
+              | some b2 =>
+                let r2 ← extensions.name_constraints b2
                 let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
                 match cf2 with
                 | core.ops.control_flow.ControlFlow.Continue nc =>
                   ok (core.result.Result.Ok
                     {
                       basic_constraints := none,
-                      key_usage := none,
+                      key_usage := (some bs),
                       ext_key_usage := none,
                       subject_alt_name := (some val),
                       name_constraints := (some nc),
@@ -5412,8 +5710,8 @@ def extensions.Decoded.decode
             | core.ops.control_flow.ControlFlow.Break residual =>
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                 extensions.Decoded (core.convert.FromSame error.Error) residual
-        | some b =>
-          let r1 ← extensions.ext_key_usage b
+        | some b1 =>
+          let r1 ← extensions.ext_key_usage b1
           let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
           match cf1 with
           | core.ops.control_flow.ControlFlow.Continue val =>
@@ -5424,21 +5722,21 @@ def extensions.Decoded.decode
                 ok (core.result.Result.Ok
                   {
                     basic_constraints := none,
-                    key_usage := none,
+                    key_usage := (some bs),
                     ext_key_usage := (some val),
                     subject_alt_name := none,
                     name_constraints := none,
                     unknown_critical := v.unknown_critical
                   })
-              | some b1 =>
-                let r2 ← extensions.name_constraints b1
+              | some b2 =>
+                let r2 ← extensions.name_constraints b2
                 let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
                 match cf2 with
                 | core.ops.control_flow.ControlFlow.Continue nc =>
                   ok (core.result.Result.Ok
                     {
                       basic_constraints := none,
-                      key_usage := none,
+                      key_usage := (some bs),
                       ext_key_usage := (some val),
                       subject_alt_name := none,
                       name_constraints := (some nc),
@@ -5448,8 +5746,8 @@ def extensions.Decoded.decode
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                     extensions.Decoded (core.convert.FromSame error.Error)
                     residual
-            | some b1 =>
-              let r2 ← extensions.subject_alt_name b1
+            | some b2 =>
+              let r2 ← extensions.subject_alt_name b2
               let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
               match cf2 with
               | core.ops.control_flow.ControlFlow.Continue val1 =>
@@ -5458,21 +5756,21 @@ def extensions.Decoded.decode
                   ok (core.result.Result.Ok
                     {
                       basic_constraints := none,
-                      key_usage := none,
+                      key_usage := (some bs),
                       ext_key_usage := (some val),
                       subject_alt_name := (some val1),
                       name_constraints := none,
                       unknown_critical := v.unknown_critical
                     })
-                | some b2 =>
-                  let r3 ← extensions.name_constraints b2
+                | some b3 =>
+                  let r3 ← extensions.name_constraints b3
                   let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
                   match cf3 with
                   | core.ops.control_flow.ControlFlow.Continue nc =>
                     ok (core.result.Result.Ok
                       {
                         basic_constraints := none,
-                        key_usage := none,
+                        key_usage := (some bs),
                         ext_key_usage := (some val),
                         subject_alt_name := (some val1),
                         name_constraints := (some nc),
@@ -5489,36 +5787,114 @@ def extensions.Decoded.decode
           | core.ops.control_flow.ControlFlow.Break residual =>
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
               extensions.Decoded (core.convert.FromSame error.Error) residual
-      | some b =>
-        let r1 ← extensions.key_usage b
-        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-        match cf1 with
-        | core.ops.control_flow.ControlFlow.Continue bs =>
-          match v.ext_key_usage with
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          extensions.Decoded (core.convert.FromSame error.Error) residual
+  | some b =>
+    let r ← extensions.basic_constraints b
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match v.key_usage with
+      | none =>
+        match v.ext_key_usage with
+        | none =>
+          match v.subject_alt_name with
           | none =>
+            match v.name_constraints with
+            | none =>
+              ok (core.result.Result.Ok
+                {
+                  basic_constraints := (some val),
+                  key_usage := none,
+                  ext_key_usage := none,
+                  subject_alt_name := none,
+                  name_constraints := none,
+                  unknown_critical := v.unknown_critical
+                })
+            | some b1 =>
+              let r1 ← extensions.name_constraints b1
+              let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+              match cf1 with
+              | core.ops.control_flow.ControlFlow.Continue nc =>
+                ok (core.result.Result.Ok
+                  {
+                    basic_constraints := (some val),
+                    key_usage := none,
+                    ext_key_usage := none,
+                    subject_alt_name := none,
+                    name_constraints := (some nc),
+                    unknown_critical := v.unknown_critical
+                  })
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  extensions.Decoded (core.convert.FromSame error.Error)
+                  residual
+          | some b1 =>
+            let r1 ← extensions.subject_alt_name b1
+            let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+            match cf1 with
+            | core.ops.control_flow.ControlFlow.Continue val1 =>
+              match v.name_constraints with
+              | none =>
+                ok (core.result.Result.Ok
+                  {
+                    basic_constraints := (some val),
+                    key_usage := none,
+                    ext_key_usage := none,
+                    subject_alt_name := (some val1),
+                    name_constraints := none,
+                    unknown_critical := v.unknown_critical
+                  })
+              | some b2 =>
+                let r2 ← extensions.name_constraints b2
+                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                match cf2 with
+                | core.ops.control_flow.ControlFlow.Continue nc =>
+                  ok (core.result.Result.Ok
+                    {
+                      basic_constraints := (some val),
+                      key_usage := none,
+                      ext_key_usage := none,
+                      subject_alt_name := (some val1),
+                      name_constraints := (some nc),
+                      unknown_critical := v.unknown_critical
+                    })
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    extensions.Decoded (core.convert.FromSame error.Error)
+                    residual
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                extensions.Decoded (core.convert.FromSame error.Error) residual
+        | some b1 =>
+          let r1 ← extensions.ext_key_usage b1
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue val1 =>
             match v.subject_alt_name with
             | none =>
               match v.name_constraints with
               | none =>
                 ok (core.result.Result.Ok
                   {
-                    basic_constraints := none,
-                    key_usage := (some bs),
-                    ext_key_usage := none,
+                    basic_constraints := (some val),
+                    key_usage := none,
+                    ext_key_usage := (some val1),
                     subject_alt_name := none,
                     name_constraints := none,
                     unknown_critical := v.unknown_critical
                   })
-              | some b1 =>
-                let r2 ← extensions.name_constraints b1
+              | some b2 =>
+                let r2 ← extensions.name_constraints b2
                 let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
                 match cf2 with
                 | core.ops.control_flow.ControlFlow.Continue nc =>
                   ok (core.result.Result.Ok
                     {
-                      basic_constraints := none,
-                      key_usage := (some bs),
-                      ext_key_usage := none,
+                      basic_constraints := (some val),
+                      key_usage := none,
+                      ext_key_usage := (some val1),
                       subject_alt_name := none,
                       name_constraints := (some nc),
                       unknown_critical := v.unknown_critical
@@ -5527,33 +5903,33 @@ def extensions.Decoded.decode
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                     extensions.Decoded (core.convert.FromSame error.Error)
                     residual
-            | some b1 =>
-              let r2 ← extensions.subject_alt_name b1
+            | some b2 =>
+              let r2 ← extensions.subject_alt_name b2
               let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
               match cf2 with
-              | core.ops.control_flow.ControlFlow.Continue val =>
+              | core.ops.control_flow.ControlFlow.Continue val2 =>
                 match v.name_constraints with
                 | none =>
                   ok (core.result.Result.Ok
                     {
-                      basic_constraints := none,
-                      key_usage := (some bs),
-                      ext_key_usage := none,
-                      subject_alt_name := (some val),
+                      basic_constraints := (some val),
+                      key_usage := none,
+                      ext_key_usage := (some val1),
+                      subject_alt_name := (some val2),
                       name_constraints := none,
                       unknown_critical := v.unknown_critical
                     })
-                | some b2 =>
-                  let r3 ← extensions.name_constraints b2
+                | some b3 =>
+                  let r3 ← extensions.name_constraints b3
                   let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
                   match cf3 with
                   | core.ops.control_flow.ControlFlow.Continue nc =>
                     ok (core.result.Result.Ok
                       {
-                        basic_constraints := none,
-                        key_usage := (some bs),
-                        ext_key_usage := none,
-                        subject_alt_name := (some val),
+                        basic_constraints := (some val),
+                        key_usage := none,
+                        ext_key_usage := (some val1),
+                        subject_alt_name := (some val2),
                         name_constraints := (some nc),
                         unknown_critical := v.unknown_critical
                       })
@@ -5565,34 +5941,113 @@ def extensions.Decoded.decode
                 core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                   extensions.Decoded (core.convert.FromSame error.Error)
                   residual
-          | some b1 =>
-            let r2 ← extensions.ext_key_usage b1
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              extensions.Decoded (core.convert.FromSame error.Error) residual
+      | some b1 =>
+        let r1 ← extensions.key_usage b1
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue bs =>
+          match v.ext_key_usage with
+          | none =>
+            match v.subject_alt_name with
+            | none =>
+              match v.name_constraints with
+              | none =>
+                ok (core.result.Result.Ok
+                  {
+                    basic_constraints := (some val),
+                    key_usage := (some bs),
+                    ext_key_usage := none,
+                    subject_alt_name := none,
+                    name_constraints := none,
+                    unknown_critical := v.unknown_critical
+                  })
+              | some b2 =>
+                let r2 ← extensions.name_constraints b2
+                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                match cf2 with
+                | core.ops.control_flow.ControlFlow.Continue nc =>
+                  ok (core.result.Result.Ok
+                    {
+                      basic_constraints := (some val),
+                      key_usage := (some bs),
+                      ext_key_usage := none,
+                      subject_alt_name := none,
+                      name_constraints := (some nc),
+                      unknown_critical := v.unknown_critical
+                    })
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    extensions.Decoded (core.convert.FromSame error.Error)
+                    residual
+            | some b2 =>
+              let r2 ← extensions.subject_alt_name b2
+              let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+              match cf2 with
+              | core.ops.control_flow.ControlFlow.Continue val1 =>
+                match v.name_constraints with
+                | none =>
+                  ok (core.result.Result.Ok
+                    {
+                      basic_constraints := (some val),
+                      key_usage := (some bs),
+                      ext_key_usage := none,
+                      subject_alt_name := (some val1),
+                      name_constraints := none,
+                      unknown_critical := v.unknown_critical
+                    })
+                | some b3 =>
+                  let r3 ← extensions.name_constraints b3
+                  let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                  match cf3 with
+                  | core.ops.control_flow.ControlFlow.Continue nc =>
+                    ok (core.result.Result.Ok
+                      {
+                        basic_constraints := (some val),
+                        key_usage := (some bs),
+                        ext_key_usage := none,
+                        subject_alt_name := (some val1),
+                        name_constraints := (some nc),
+                        unknown_critical := v.unknown_critical
+                      })
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      extensions.Decoded (core.convert.FromSame error.Error)
+                      residual
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  extensions.Decoded (core.convert.FromSame error.Error)
+                  residual
+          | some b2 =>
+            let r2 ← extensions.ext_key_usage b2
             let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
             match cf2 with
-            | core.ops.control_flow.ControlFlow.Continue val =>
+            | core.ops.control_flow.ControlFlow.Continue val1 =>
               match v.subject_alt_name with
               | none =>
                 match v.name_constraints with
                 | none =>
                   ok (core.result.Result.Ok
                     {
-                      basic_constraints := none,
+                      basic_constraints := (some val),
                       key_usage := (some bs),
-                      ext_key_usage := (some val),
+                      ext_key_usage := (some val1),
                       subject_alt_name := none,
                       name_constraints := none,
                       unknown_critical := v.unknown_critical
                     })
-                | some b2 =>
-                  let r3 ← extensions.name_constraints b2
+                | some b3 =>
+                  let r3 ← extensions.name_constraints b3
                   let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
                   match cf3 with
                   | core.ops.control_flow.ControlFlow.Continue nc =>
                     ok (core.result.Result.Ok
                       {
-                        basic_constraints := none,
+                        basic_constraints := (some val),
                         key_usage := (some bs),
-                        ext_key_usage := (some val),
+                        ext_key_usage := (some val1),
                         subject_alt_name := none,
                         name_constraints := (some nc),
                         unknown_critical := v.unknown_critical
@@ -5601,33 +6056,33 @@ def extensions.Decoded.decode
                     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                       extensions.Decoded (core.convert.FromSame error.Error)
                       residual
-              | some b2 =>
-                let r3 ← extensions.subject_alt_name b2
+              | some b3 =>
+                let r3 ← extensions.subject_alt_name b3
                 let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
                 match cf3 with
-                | core.ops.control_flow.ControlFlow.Continue val1 =>
+                | core.ops.control_flow.ControlFlow.Continue val2 =>
                   match v.name_constraints with
                   | none =>
                     ok (core.result.Result.Ok
                       {
-                        basic_constraints := none,
+                        basic_constraints := (some val),
                         key_usage := (some bs),
-                        ext_key_usage := (some val),
-                        subject_alt_name := (some val1),
+                        ext_key_usage := (some val1),
+                        subject_alt_name := (some val2),
                         name_constraints := none,
                         unknown_critical := v.unknown_critical
                       })
-                  | some b3 =>
-                    let r4 ← extensions.name_constraints b3
+                  | some b4 =>
+                    let r4 ← extensions.name_constraints b4
                     let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
                     match cf4 with
                     | core.ops.control_flow.ControlFlow.Continue nc =>
                       ok (core.result.Result.Ok
                         {
-                          basic_constraints := none,
+                          basic_constraints := (some val),
                           key_usage := (some bs),
-                          ext_key_usage := (some val),
-                          subject_alt_name := (some val1),
+                          ext_key_usage := (some val1),
+                          subject_alt_name := (some val2),
                           name_constraints := (some nc),
                           unknown_critical := v.unknown_critical
                         })
@@ -5645,321 +6100,21 @@ def extensions.Decoded.decode
         | core.ops.control_flow.ControlFlow.Break residual =>
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             extensions.Decoded (core.convert.FromSame error.Error) residual
-    | some b =>
-      let r1 ← extensions.basic_constraints b
-      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-      match cf1 with
-      | core.ops.control_flow.ControlFlow.Continue val =>
-        match v.key_usage with
-        | none =>
-          match v.ext_key_usage with
-          | none =>
-            match v.subject_alt_name with
-            | none =>
-              match v.name_constraints with
-              | none =>
-                ok (core.result.Result.Ok
-                  {
-                    basic_constraints := (some val),
-                    key_usage := none,
-                    ext_key_usage := none,
-                    subject_alt_name := none,
-                    name_constraints := none,
-                    unknown_critical := v.unknown_critical
-                  })
-              | some b1 =>
-                let r2 ← extensions.name_constraints b1
-                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                match cf2 with
-                | core.ops.control_flow.ControlFlow.Continue nc =>
-                  ok (core.result.Result.Ok
-                    {
-                      basic_constraints := (some val),
-                      key_usage := none,
-                      ext_key_usage := none,
-                      subject_alt_name := none,
-                      name_constraints := (some nc),
-                      unknown_critical := v.unknown_critical
-                    })
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    extensions.Decoded (core.convert.FromSame error.Error)
-                    residual
-            | some b1 =>
-              let r2 ← extensions.subject_alt_name b1
-              let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-              match cf2 with
-              | core.ops.control_flow.ControlFlow.Continue val1 =>
-                match v.name_constraints with
-                | none =>
-                  ok (core.result.Result.Ok
-                    {
-                      basic_constraints := (some val),
-                      key_usage := none,
-                      ext_key_usage := none,
-                      subject_alt_name := (some val1),
-                      name_constraints := none,
-                      unknown_critical := v.unknown_critical
-                    })
-                | some b2 =>
-                  let r3 ← extensions.name_constraints b2
-                  let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-                  match cf3 with
-                  | core.ops.control_flow.ControlFlow.Continue nc =>
-                    ok (core.result.Result.Ok
-                      {
-                        basic_constraints := (some val),
-                        key_usage := none,
-                        ext_key_usage := none,
-                        subject_alt_name := (some val1),
-                        name_constraints := (some nc),
-                        unknown_critical := v.unknown_critical
-                      })
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      extensions.Decoded (core.convert.FromSame error.Error)
-                      residual
-              | core.ops.control_flow.ControlFlow.Break residual =>
-                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                  extensions.Decoded (core.convert.FromSame error.Error)
-                  residual
-          | some b1 =>
-            let r2 ← extensions.ext_key_usage b1
-            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-            match cf2 with
-            | core.ops.control_flow.ControlFlow.Continue val1 =>
-              match v.subject_alt_name with
-              | none =>
-                match v.name_constraints with
-                | none =>
-                  ok (core.result.Result.Ok
-                    {
-                      basic_constraints := (some val),
-                      key_usage := none,
-                      ext_key_usage := (some val1),
-                      subject_alt_name := none,
-                      name_constraints := none,
-                      unknown_critical := v.unknown_critical
-                    })
-                | some b2 =>
-                  let r3 ← extensions.name_constraints b2
-                  let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-                  match cf3 with
-                  | core.ops.control_flow.ControlFlow.Continue nc =>
-                    ok (core.result.Result.Ok
-                      {
-                        basic_constraints := (some val),
-                        key_usage := none,
-                        ext_key_usage := (some val1),
-                        subject_alt_name := none,
-                        name_constraints := (some nc),
-                        unknown_critical := v.unknown_critical
-                      })
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      extensions.Decoded (core.convert.FromSame error.Error)
-                      residual
-              | some b2 =>
-                let r3 ← extensions.subject_alt_name b2
-                let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-                match cf3 with
-                | core.ops.control_flow.ControlFlow.Continue val2 =>
-                  match v.name_constraints with
-                  | none =>
-                    ok (core.result.Result.Ok
-                      {
-                        basic_constraints := (some val),
-                        key_usage := none,
-                        ext_key_usage := (some val1),
-                        subject_alt_name := (some val2),
-                        name_constraints := none,
-                        unknown_critical := v.unknown_critical
-                      })
-                  | some b3 =>
-                    let r4 ← extensions.name_constraints b3
-                    let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
-                    match cf4 with
-                    | core.ops.control_flow.ControlFlow.Continue nc =>
-                      ok (core.result.Result.Ok
-                        {
-                          basic_constraints := (some val),
-                          key_usage := none,
-                          ext_key_usage := (some val1),
-                          subject_alt_name := (some val2),
-                          name_constraints := (some nc),
-                          unknown_critical := v.unknown_critical
-                        })
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        extensions.Decoded (core.convert.FromSame error.Error)
-                        residual
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    extensions.Decoded (core.convert.FromSame error.Error)
-                    residual
-            | core.ops.control_flow.ControlFlow.Break residual =>
-              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                extensions.Decoded (core.convert.FromSame error.Error) residual
-        | some b1 =>
-          let r2 ← extensions.key_usage b1
-          let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-          match cf2 with
-          | core.ops.control_flow.ControlFlow.Continue bs =>
-            match v.ext_key_usage with
-            | none =>
-              match v.subject_alt_name with
-              | none =>
-                match v.name_constraints with
-                | none =>
-                  ok (core.result.Result.Ok
-                    {
-                      basic_constraints := (some val),
-                      key_usage := (some bs),
-                      ext_key_usage := none,
-                      subject_alt_name := none,
-                      name_constraints := none,
-                      unknown_critical := v.unknown_critical
-                    })
-                | some b2 =>
-                  let r3 ← extensions.name_constraints b2
-                  let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-                  match cf3 with
-                  | core.ops.control_flow.ControlFlow.Continue nc =>
-                    ok (core.result.Result.Ok
-                      {
-                        basic_constraints := (some val),
-                        key_usage := (some bs),
-                        ext_key_usage := none,
-                        subject_alt_name := none,
-                        name_constraints := (some nc),
-                        unknown_critical := v.unknown_critical
-                      })
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      extensions.Decoded (core.convert.FromSame error.Error)
-                      residual
-              | some b2 =>
-                let r3 ← extensions.subject_alt_name b2
-                let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-                match cf3 with
-                | core.ops.control_flow.ControlFlow.Continue val1 =>
-                  match v.name_constraints with
-                  | none =>
-                    ok (core.result.Result.Ok
-                      {
-                        basic_constraints := (some val),
-                        key_usage := (some bs),
-                        ext_key_usage := none,
-                        subject_alt_name := (some val1),
-                        name_constraints := none,
-                        unknown_critical := v.unknown_critical
-                      })
-                  | some b3 =>
-                    let r4 ← extensions.name_constraints b3
-                    let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
-                    match cf4 with
-                    | core.ops.control_flow.ControlFlow.Continue nc =>
-                      ok (core.result.Result.Ok
-                        {
-                          basic_constraints := (some val),
-                          key_usage := (some bs),
-                          ext_key_usage := none,
-                          subject_alt_name := (some val1),
-                          name_constraints := (some nc),
-                          unknown_critical := v.unknown_critical
-                        })
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        extensions.Decoded (core.convert.FromSame error.Error)
-                        residual
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    extensions.Decoded (core.convert.FromSame error.Error)
-                    residual
-            | some b2 =>
-              let r3 ← extensions.ext_key_usage b2
-              let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-              match cf3 with
-              | core.ops.control_flow.ControlFlow.Continue val1 =>
-                match v.subject_alt_name with
-                | none =>
-                  match v.name_constraints with
-                  | none =>
-                    ok (core.result.Result.Ok
-                      {
-                        basic_constraints := (some val),
-                        key_usage := (some bs),
-                        ext_key_usage := (some val1),
-                        subject_alt_name := none,
-                        name_constraints := none,
-                        unknown_critical := v.unknown_critical
-                      })
-                  | some b3 =>
-                    let r4 ← extensions.name_constraints b3
-                    let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
-                    match cf4 with
-                    | core.ops.control_flow.ControlFlow.Continue nc =>
-                      ok (core.result.Result.Ok
-                        {
-                          basic_constraints := (some val),
-                          key_usage := (some bs),
-                          ext_key_usage := (some val1),
-                          subject_alt_name := none,
-                          name_constraints := (some nc),
-                          unknown_critical := v.unknown_critical
-                        })
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        extensions.Decoded (core.convert.FromSame error.Error)
-                        residual
-                | some b3 =>
-                  let r4 ← extensions.subject_alt_name b3
-                  let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
-                  match cf4 with
-                  | core.ops.control_flow.ControlFlow.Continue val2 =>
-                    match v.name_constraints with
-                    | none =>
-                      ok (core.result.Result.Ok
-                        {
-                          basic_constraints := (some val),
-                          key_usage := (some bs),
-                          ext_key_usage := (some val1),
-                          subject_alt_name := (some val2),
-                          name_constraints := none,
-                          unknown_critical := v.unknown_critical
-                        })
-                    | some b4 =>
-                      let r5 ← extensions.name_constraints b4
-                      let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
-                      match cf5 with
-                      | core.ops.control_flow.ControlFlow.Continue nc =>
-                        ok (core.result.Result.Ok
-                          {
-                            basic_constraints := (some val),
-                            key_usage := (some bs),
-                            ext_key_usage := (some val1),
-                            subject_alt_name := (some val2),
-                            name_constraints := (some nc),
-                            unknown_critical := v.unknown_critical
-                          })
-                      | core.ops.control_flow.ControlFlow.Break residual =>
-                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          extensions.Decoded (core.convert.FromSame
-                          error.Error) residual
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      extensions.Decoded (core.convert.FromSame error.Error)
-                      residual
-              | core.ops.control_flow.ControlFlow.Break residual =>
-                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                  extensions.Decoded (core.convert.FromSame error.Error)
-                  residual
-          | core.ops.control_flow.ControlFlow.Break residual =>
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              extensions.Decoded (core.convert.FromSame error.Error) residual
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          extensions.Decoded (core.convert.FromSame error.Error) residual
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        extensions.Decoded (core.convert.FromSame error.Error) residual
+
+/-- [x509_verify::extensions::{x509_verify::extensions::Decoded<'a>}::decode]:
+    Source: 'src/extensions.rs', lines 395:4-397:5
+    Visibility: public -/
+def extensions.Decoded.decode
+  (t : cert.TbsCertificate) :
+  Result (core.result.Result extensions.Decoded error.Error)
+  := do
+  let r ← extensions.Values.of t.extensions
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue v => extensions.Decoded.of v
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       extensions.Decoded (core.convert.FromSame error.Error) residual
@@ -10410,11 +10565,12 @@ def path.Parsed.decode
   (input : Slice Std.U8) :
   Result (core.result.Result path.Parsed error.Error)
   := do
-  let r ← cert.Certificate.decode input
+  let r ← cert.Certificate.decode_values input
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
-  | core.ops.control_flow.ControlFlow.Continue c =>
-    let r1 ← extensions.Decoded.decode c.tbs
+  | core.ops.control_flow.ControlFlow.Continue p =>
+    let (c, v) := p
+    let r1 ← extensions.Decoded.of v
     let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
     match cf1 with
     | core.ops.control_flow.ControlFlow.Continue d =>
@@ -11377,41 +11533,51 @@ def path.MAX_SEARCH_NODES : Result Std.Usize := 1#usize <<< 16#i32
 def path.MAX_CERTS : Result Std.Usize :=
   1#usize + path.MAX_PRESENTED_INTERMEDIATES
 
+/-- [x509_verify::path::CERTS_ONE_INTERMEDIATE]
+    Source: 'src/path.rs', lines 560:0-560:40 -/
+@[global_simps, irreducible]
+def path.CERTS_ONE_INTERMEDIATE : Std.Usize := 2#usize
+
+/-- [x509_verify::path::CERTS_THREE_INTERMEDIATES]
+    Source: 'src/path.rs', lines 561:0-561:43 -/
+@[global_simps, irreducible]
+def path.CERTS_THREE_INTERMEDIATES : Std.Usize := 4#usize
+
 /-- [x509_verify::path::MAX_CHAIN]
-    Source: 'src/path.rs', lines 560:0-560:52 -/
+    Source: 'src/path.rs', lines 562:0-562:52 -/
 @[global_simps, irreducible]
 def path.MAX_CHAIN : Result Std.Usize := 1#usize + path.MAX_PATH_INTERMEDIATES
 
-/-- [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Certs<'a>> for x509_verify::path::Intermediates<'_1, 'a>}::at]:
-    Source: 'src/path.rs', lines 574:4-583:5
+/-- [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Certs<'a, N>> for x509_verify::path::Intermediates<'_1, 'a>}::at]:
+    Source: 'src/path.rs', lines 576:4-585:5
     Visibility: public -/
 def path.Intermediates.Insts.X509_verifyScanStepCerts.at
-  (self : path.Intermediates) (i : Std.Usize) (certs : path.Certs) :
-  Result ((core.result.Result Unit error.Error) × path.Certs)
+  {N : Std.Usize} (self : path.Intermediates) (i : Std.Usize)
+  (certs : path.Certs N) :
+  Result ((core.result.Result Unit error.Error) × (path.Certs N))
   := do
   let s ← Slice.index_usize self i
   let r ← path.Parsed.decode s
   match r with
   | core.result.Result.Ok p =>
-    let i1 ← path.MAX_CERTS
-    if certs.len = i1
+    if certs.len = N
     then ok (core.result.Result.Err error.Error.PathBudget, certs)
     else
       let a ← Array.update certs.list certs.len p
-      let i2 ← certs.len + 1#usize
-      ok (core.result.Result.Ok (), { list := a, len := i2 })
+      let i1 ← certs.len + 1#usize
+      ok (core.result.Result.Ok (), { list := a, len := i1 })
   | core.result.Result.Err _ => ok (core.result.Result.Ok (), certs)
 
-/-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Certs<'a>> for x509_verify::path::Intermediates<'_1, 'a>}]
-    Source: 'src/path.rs', lines 569:0-584:1 -/
+/-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Certs<'a, N>> for x509_verify::path::Intermediates<'_1, 'a>}]
+    Source: 'src/path.rs', lines 571:0-586:1 -/
 @[reducible]
-def path.Intermediates.Insts.X509_verifyScanStepCerts : scan.Step
-  path.Intermediates path.Certs := {
+def path.Intermediates.Insts.X509_verifyScanStepCerts (N : Std.Usize) :
+  scan.Step path.Intermediates (path.Certs N) := {
   «at» := path.Intermediates.Insts.X509_verifyScanStepCerts.at
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Anchors<'_0, '_1, '_2>}::at]:
-    Source: 'src/path.rs', lines 603:4-605:5
+    Source: 'src/path.rs', lines 605:4-607:5
     Visibility: public -/
 def path.Anchors.Insts.X509_verifyScanTest.at
   (self : path.Anchors) (i : Std.Usize) : Result Bool := do
@@ -11419,14 +11585,14 @@ def path.Anchors.Insts.X509_verifyScanTest.at
   names.Name.matches ta.subject self.issuer
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Anchors<'_0, '_1, '_2>}]
-    Source: 'src/path.rs', lines 598:0-606:1 -/
+    Source: 'src/path.rs', lines 600:0-608:1 -/
 @[reducible]
 def path.Anchors.Insts.X509_verifyScanTest : scan.Test path.Anchors := {
   «at» := path.Anchors.Insts.X509_verifyScanTest.at
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<u32> for x509_verify::path::Issues<'_0, '_1>}::at]:
-    Source: 'src/path.rs', lines 618:4-623:5
+    Source: 'src/path.rs', lines 620:4-625:5
     Visibility: public -/
 def path.Issues.Insts.X509_verifyScanStepU32.at
   (self : path.Issues) (j : Std.Usize) (bits : Std.U32) :
@@ -11442,7 +11608,7 @@ def path.Issues.Insts.X509_verifyScanStepU32.at
   else ok (core.result.Result.Ok (), bits)
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<u32> for x509_verify::path::Issues<'_0, '_1>}]
-    Source: 'src/path.rs', lines 613:0-624:1 -/
+    Source: 'src/path.rs', lines 615:0-626:1 -/
 @[reducible]
 def path.Issues.Insts.X509_verifyScanStepU32 : scan.Step path.Issues Std.U32
   := {
@@ -11450,7 +11616,7 @@ def path.Issues.Insts.X509_verifyScanStepU32 : scan.Step path.Issues Std.U32
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Encoded<'_0, '_1>}::at]:
-    Source: 'src/path.rs', lines 636:4-638:5
+    Source: 'src/path.rs', lines 638:4-640:5
     Visibility: public -/
 def path.Encoded.Insts.X509_verifyScanTest.at
   (self : path.Encoded) (i : Std.Usize) : Result Bool := do
@@ -11459,14 +11625,14 @@ def path.Encoded.Insts.X509_verifyScanTest.at
     self.encoding
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Encoded<'_0, '_1>}]
-    Source: 'src/path.rs', lines 631:0-639:1 -/
+    Source: 'src/path.rs', lines 633:0-641:1 -/
 @[reducible]
 def path.Encoded.Insts.X509_verifyScanTest : scan.Test path.Encoded := {
   «at» := path.Encoded.Insts.X509_verifyScanTest.at
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Graph> for x509_verify::path::Relate<'_0, '_1>}::at]:
-    Source: 'src/path.rs', lines 651:4-667:5
+    Source: 'src/path.rs', lines 653:4-669:5
     Visibility: public -/
 def path.Relate.Insts.X509_verifyScanStepGraph.at
   (self : path.Relate) (c : Std.Usize) (g : path.Graph) :
@@ -11511,7 +11677,7 @@ def path.Relate.Insts.X509_verifyScanStepGraph.at
     ok (r1, { g with anchored := a })
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Graph> for x509_verify::path::Relate<'_0, '_1>}]
-    Source: 'src/path.rs', lines 646:0-668:1 -/
+    Source: 'src/path.rs', lines 648:0-670:1 -/
 @[reducible]
 def path.Relate.Insts.X509_verifyScanStepGraph : scan.Step path.Relate
   path.Graph := {
@@ -11519,7 +11685,7 @@ def path.Relate.Insts.X509_verifyScanStepGraph : scan.Step path.Relate
 }
 
 /-- [x509_verify::path::{x509_verify::path::Graph}::of]:
-    Source: 'src/path.rs', lines 671:4-684:5 -/
+    Source: 'src/path.rs', lines 673:4-686:5 -/
 def path.Graph.of
   (certs : Slice path.Parsed) (anchors : Slice path.TrustAnchor) :
   Result (core.result.Result path.Graph error.Error)
@@ -11544,27 +11710,27 @@ def path.Graph.of
       path.Graph (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::path::{impl core::clone::Clone for x509_verify::path::Frame}::clone]:
-    Source: 'src/path.rs', lines 687:9-687:14
+    Source: 'src/path.rs', lines 689:9-689:14
     Visibility: public -/
 def path.Frame.Insts.CoreCloneClone.clone
   (self : path.Frame) : Result path.Frame := do
   ok self
 
 /-- Trait implementation: [x509_verify::path::{impl core::clone::Clone for x509_verify::path::Frame}]
-    Source: 'src/path.rs', lines 687:9-687:14 -/
+    Source: 'src/path.rs', lines 689:9-689:14 -/
 @[reducible]
 def path.Frame.Insts.CoreCloneClone : core.clone.Clone path.Frame := {
   clone := path.Frame.Insts.CoreCloneClone.clone
 }
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::new]:
-    Source: 'src/path.rs', lines 700:4-706:5 -/
+    Source: 'src/path.rs', lines 702:4-708:5 -/
 def path.Chain.new : Result path.Chain := do
   let a := Array.repeat 7#usize { cert := 0#usize, next := 1#usize }
   ok { frames := a, len := 1#usize, used := 1#u32 }
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::push]:
-    Source: 'src/path.rs', lines 713:4-717:5 -/
+    Source: 'src/path.rs', lines 715:4-719:5 -/
 def path.Chain.push
   (self : path.Chain) (g : path.Graph) (cert : Std.Usize) :
   Result path.Chain
@@ -11578,7 +11744,7 @@ def path.Chain.push
   ok { frames := a, len := i, used := i3 }
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::pop]:
-    Source: 'src/path.rs', lines 724:4-727:5 -/
+    Source: 'src/path.rs', lines 726:4-729:5 -/
 def path.Chain.pop
   (self : path.Chain) (g : path.Graph) : Result path.Chain := do
   let i ← self.len - 1#usize
@@ -11590,7 +11756,7 @@ def path.Chain.pop
   ok { self with len := i, used := i4 }
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::path]: loop body 0:
-    Source: 'src/path.rs', lines 737:8-740:9 -/
+    Source: 'src/path.rs', lines 739:8-742:9 -/
 @[rust_loop_body]
 def path.Chain.path_loop.body
   (self : path.Chain) (order : Array Std.Usize 7#usize) (i : Std.Usize) :
@@ -11608,7 +11774,7 @@ def path.Chain.path_loop.body
   else ok (done order)
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::path]: loop 0:
-    Source: 'src/path.rs', lines 737:8-740:9 -/
+    Source: 'src/path.rs', lines 739:8-742:9 -/
 @[rust_loop]
 def path.Chain.path_loop
   (self : path.Chain) (order : Array Std.Usize 7#usize) (i : Std.Usize) :
@@ -11619,14 +11785,14 @@ def path.Chain.path_loop
     (order, i)
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::path]:
-    Source: 'src/path.rs', lines 733:4-742:5 -/
+    Source: 'src/path.rs', lines 735:4-744:5 -/
 def path.Chain.path
   (self : path.Chain) : Result (Array Std.Usize 7#usize) := do
   let order := Array.repeat 7#usize 0#usize
   path.Chain.path_loop self order 0#usize
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::next_issuer]: loop body 0:
-    Source: 'src/path.rs', lines 758:8-766:5 -/
+    Source: 'src/path.rs', lines 760:8-768:5 -/
 @[rust_loop_body]
 def path.Chain.next_issuer_loop.body
   (a : Array path.Frame 7#usize) (i : Std.U32) (i1 : Std.Usize)
@@ -11657,7 +11823,7 @@ def path.Chain.next_issuer_loop.body
   else ok (done (none, a))
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::next_issuer]: loop 0:
-    Source: 'src/path.rs', lines 758:8-766:5 -/
+    Source: 'src/path.rs', lines 760:8-768:5 -/
 @[rust_loop]
 def path.Chain.next_issuer_loop
   (a : Array path.Frame 7#usize) (i : Std.U32) (i1 : Std.Usize)
@@ -11670,7 +11836,7 @@ def path.Chain.next_issuer_loop
     j
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::next_issuer]:
-    Source: 'src/path.rs', lines 749:4-766:5 -/
+    Source: 'src/path.rs', lines 751:4-768:5 -/
 def path.Chain.next_issuer
   (self : path.Chain) (g : path.Graph) :
   Result ((Option Std.Usize) × path.Chain)
@@ -11688,7 +11854,7 @@ def path.Chain.next_issuer
     ok (o, { self with frames := a })
 
 /-- [x509_verify::path::{x509_verify::path::Left}::note]:
-    Source: 'src/path.rs', lines 784:4-788:5 -/
+    Source: 'src/path.rs', lines 786:4-790:5 -/
 def path.Left.note
   (self : path.Left) (e : error.Error) : Result path.Left := do
   let b := core.option.Option.is_none self.first_error
@@ -11697,7 +11863,7 @@ def path.Left.note
   else ok self
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<()> for x509_verify::path::IssuerEku<'_0, '_1>}::at]:
-    Source: 'src/path.rs', lines 808:4-810:5
+    Source: 'src/path.rs', lines 810:4-812:5
     Visibility: public -/
 def path.IssuerEku.Insts.X509_verifyScanStepTuple.at
   (self : path.IssuerEku) (i : Std.Usize) (_ : Unit) :
@@ -11709,7 +11875,7 @@ def path.IssuerEku.Insts.X509_verifyScanStepTuple.at
   ok (r, ())
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<()> for x509_verify::path::IssuerEku<'_0, '_1>}]
-    Source: 'src/path.rs', lines 803:0-811:1 -/
+    Source: 'src/path.rs', lines 805:0-813:1 -/
 @[reducible]
 def path.IssuerEku.Insts.X509_verifyScanStepTuple : scan.Step path.IssuerEku
   Unit := {
@@ -11717,7 +11883,7 @@ def path.IssuerEku.Insts.X509_verifyScanStepTuple : scan.Step path.IssuerEku
 }
 
 /-- [x509_verify::path::{x509_verify::path::Search<'_0, '_1, V>}::try_path]:
-    Source: 'src/path.rs', lines 818:4-831:5 -/
+    Source: 'src/path.rs', lines 820:4-833:5 -/
 def path.Search.try_path
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Search V) (anchor : Std.Usize) (chain : path.Chain)
@@ -11763,7 +11929,7 @@ def path.Search.try_path
     ok (r1, checks1)
 
 /-- [x509_verify::path::try_each]: loop body 0:
-    Source: 'src/path.rs', lines 841:4-848:1 -/
+    Source: 'src/path.rs', lines 843:4-850:1 -/
 @[rust_loop_body]
 def path.try_each_loop.body
   {T : Type _} (TryAnchorInst : path.TryAnchor T) (anchors : T)
@@ -11781,7 +11947,7 @@ def path.try_each_loop.body
   else ok (done (path.Tried.None, left))
 
 /-- [x509_verify::path::try_each]: loop 0:
-    Source: 'src/path.rs', lines 841:4-848:1 -/
+    Source: 'src/path.rs', lines 843:4-850:1 -/
 @[rust_loop]
 def path.try_each_loop
   {T : Type _} (TryAnchorInst : path.TryAnchor T) (anchors : T)
@@ -11794,7 +11960,7 @@ def path.try_each_loop
     (left, i)
 
 /-- [x509_verify::path::try_each]:
-    Source: 'src/path.rs', lines 838:0-848:1 -/
+    Source: 'src/path.rs', lines 840:0-850:1 -/
 @[reducible]
 def path.try_each
   {T : Type _} (TryAnchorInst : path.TryAnchor T) (anchors : T)
@@ -11804,7 +11970,7 @@ def path.try_each
   path.try_each_loop TryAnchorInst anchors count left 0#usize
 
 /-- [x509_verify::path::{x509_verify::path::Reached<'_0, '_1, V>}::is_issuer]:
-    Source: 'src/path.rs', lines 860:4-865:5 -/
+    Source: 'src/path.rs', lines 862:4-867:5 -/
 def path.Reached.is_issuer
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Reached V) (i : Std.Usize) :
@@ -11817,7 +11983,7 @@ def path.Reached.is_issuer
   names.Name.matches ta.subject p.cert.tbs.issuer
 
 /-- [x509_verify::path::{impl x509_verify::path::TryAnchor for x509_verify::path::Reached<'_0, '_1, V>}::try_anchor]:
-    Source: 'src/path.rs', lines 869:4-885:5 -/
+    Source: 'src/path.rs', lines 871:4-887:5 -/
 def path.Reached.Insts.X509_verifyPathTryAnchor.try_anchor
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Reached V) (i : Std.Usize) (left : path.Left) :
@@ -11844,7 +12010,7 @@ def path.Reached.Insts.X509_verifyPathTryAnchor.try_anchor
   else ok (path.Tried.None, left)
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::path::TryAnchor for x509_verify::path::Reached<'_0, '_1, V>}]
-    Source: 'src/path.rs', lines 868:0-886:1 -/
+    Source: 'src/path.rs', lines 870:0-888:1 -/
 @[reducible]
 def path.Reached.Insts.X509_verifyPathTryAnchor {V : Type _}
   (signatureVerifierInst : signature.Verifier V) : path.TryAnchor (path.Reached
@@ -11854,7 +12020,7 @@ def path.Reached.Insts.X509_verifyPathTryAnchor {V : Type _}
 }
 
 /-- [x509_verify::path::{impl x509_verify::path::TryAnchors for x509_verify::path::Search<'_0, '_1, V>}::try_anchors]:
-    Source: 'src/path.rs', lines 893:4-899:5 -/
+    Source: 'src/path.rs', lines 895:4-901:5 -/
 def path.Search.Insts.X509_verifyPathTryAnchors.try_anchors
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Search V) (chain : path.Chain) (left : path.Left) :
@@ -11865,7 +12031,7 @@ def path.Search.Insts.X509_verifyPathTryAnchors.try_anchors
     signatureVerifierInst) { search := self, chain } i left
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::path::TryAnchors for x509_verify::path::Search<'_0, '_1, V>}]
-    Source: 'src/path.rs', lines 892:0-900:1 -/
+    Source: 'src/path.rs', lines 894:0-902:1 -/
 @[reducible]
 def path.Search.Insts.X509_verifyPathTryAnchors {V : Type _}
   (signatureVerifierInst : signature.Verifier V) : path.TryAnchors (path.Search
@@ -11875,7 +12041,7 @@ def path.Search.Insts.X509_verifyPathTryAnchors {V : Type _}
 }
 
 /-- [x509_verify::path::{x509_verify::path::Position}::new]:
-    Source: 'src/path.rs', lines 910:4-921:5 -/
+    Source: 'src/path.rs', lines 912:4-923:5 -/
 def path.Position.new : Result path.Position := do
   let c ← path.Chain.new
   ok
@@ -11892,7 +12058,7 @@ def path.Position.new : Result path.Position := do
     }
 
 /-- [x509_verify::path::{x509_verify::path::Position}::try_last]:
-    Source: 'src/path.rs', lines 927:4-931:5 -/
+    Source: 'src/path.rs', lines 929:4-933:5 -/
 def path.Position.try_last
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (self : path.Position)
   (s : T) (g : path.Graph) :
@@ -11908,7 +12074,7 @@ def path.Position.try_last
   else ok self
 
 /-- [x509_verify::path::{x509_verify::path::Position}::goes_on]:
-    Source: 'src/path.rs', lines 933:4-938:5 -/
+    Source: 'src/path.rs', lines 935:4-940:5 -/
 def path.Position.goes_on (self : path.Position) : Result Bool := do
   match self.tried with
   | path.Tried.Valid => ok false
@@ -11916,7 +12082,7 @@ def path.Position.goes_on (self : path.Position) : Result Bool := do
   | path.Tried.Exhausted => ok false
 
 /-- [x509_verify::path::{x509_verify::path::Position}::result]:
-    Source: 'src/path.rs', lines 940:4-948:5 -/
+    Source: 'src/path.rs', lines 942:4-950:5 -/
 def path.Position.result
   (self : path.Position) : Result (core.result.Result Unit error.Error) := do
   match self.tried with
@@ -11931,7 +12097,7 @@ def path.Position.result
     | some e => ok (core.result.Result.Err e)
 
 /-- [x509_verify::path::{x509_verify::path::Position}::step]:
-    Source: 'src/path.rs', lines 950:4-964:5 -/
+    Source: 'src/path.rs', lines 952:4-966:5 -/
 def path.Position.step
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (self : path.Position)
   (s : T) (g : path.Graph) :
@@ -11954,7 +12120,7 @@ def path.Position.step
         { self with chain := c1, nodes := i } s g
 
 /-- [x509_verify::path::search]: loop body 0:
-    Source: 'src/path.rs', lines 973:4-975:5 -/
+    Source: 'src/path.rs', lines 975:4-977:5 -/
 @[rust_loop_body]
 def path.search_loop.body
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (s : T) (g : path.Graph)
@@ -11968,7 +12134,7 @@ def path.search_loop.body
   else ok (done «at»)
 
 /-- [x509_verify::path::search]: loop 0:
-    Source: 'src/path.rs', lines 973:4-975:5 -/
+    Source: 'src/path.rs', lines 975:4-977:5 -/
 @[rust_loop]
 def path.search_loop
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (s : T) (g : path.Graph)
@@ -11980,7 +12146,7 @@ def path.search_loop
     «at»
 
 /-- [x509_verify::path::search]:
-    Source: 'src/path.rs', lines 967:0-977:1 -/
+    Source: 'src/path.rs', lines 969:0-979:1 -/
 def path.search
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (s : T) (g : path.Graph) :
   Result (core.result.Result Unit error.Error)
@@ -11990,12 +12156,11 @@ def path.search
   let at2 ← path.search_loop TryAnchorsInst s g at1
   path.Position.result at2
 
-/-- [x509_verify::path::verify_server]:
-    Source: 'src/path.rs', lines 983:0-1012:1
-    Visibility: public -/
-def path.verify_server
-  {V : Type _} (signatureVerifierInst : signature.Verifier V) (verifier : V)
-  (anchors : Slice path.TrustAnchor) (end_entity : Slice Std.U8)
+/-- [x509_verify::path::verify_with]:
+    Source: 'src/path.rs', lines 982:0-1010:1 -/
+def path.verify_with
+  {V : Type _} (N : Std.Usize) (signatureVerifierInst : signature.Verifier V)
+  (verifier : V) (anchors : Slice path.TrustAnchor) (end_entity : Slice Std.U8)
   (intermediates : Slice (Slice Std.U8)) (time : der.DateTime)
   (reference : path.ReferenceId) :
   Result (core.result.Result Unit error.Error)
@@ -12004,11 +12169,11 @@ def path.verify_server
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue p =>
-    let a := Array.repeat 17#usize p
+    let a := Array.repeat N p
     let i := Slice.len intermediates
     let (r1, certs) ←
-      scan.each path.Intermediates.Insts.X509_verifyScanStepCerts intermediates
-        0#usize i { list := a, len := 1#usize }
+      scan.each (path.Intermediates.Insts.X509_verifyScanStepCerts N)
+        intermediates 0#usize i { list := a, len := 1#usize }
     let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
     match cf1 with
     | core.ops.control_flow.ControlFlow.Continue _ =>
@@ -12032,5 +12197,30 @@ def path.verify_server
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       Unit (core.convert.FromSame error.Error) residual
+
+/-- [x509_verify::path::verify_server]:
+    Source: 'src/path.rs', lines 1012:0-1028:1
+    Visibility: public -/
+def path.verify_server
+  {V : Type _} (signatureVerifierInst : signature.Verifier V) (verifier : V)
+  (anchors : Slice path.TrustAnchor) (end_entity : Slice Std.U8)
+  (intermediates : Slice (Slice Std.U8)) (time : der.DateTime)
+  (reference : path.ReferenceId) :
+  Result (core.result.Result Unit error.Error)
+  := do
+  let i := Slice.len intermediates
+  if i < path.CERTS_ONE_INTERMEDIATE
+  then
+    path.verify_with 2#usize signatureVerifierInst verifier anchors end_entity
+      intermediates time reference
+  else
+    let i1 := Slice.len intermediates
+    if i1 < path.CERTS_THREE_INTERMEDIATES
+    then
+      path.verify_with 4#usize signatureVerifierInst verifier anchors
+        end_entity intermediates time reference
+    else
+      path.verify_with 17#usize signatureVerifierInst verifier anchors
+        end_entity intermediates time reference
 
 end x509_verify

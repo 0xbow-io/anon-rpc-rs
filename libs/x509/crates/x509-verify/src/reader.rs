@@ -14,11 +14,18 @@ pub struct Reader<'a> {
     pos: usize,
 }
 
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
 impl<'a> Reader<'a> {
+    #[inline(always)]
     pub const fn new(input: &'a [u8]) -> Self {
         Self { input, pos: 0 }
     }
 
+    #[inline(always)]
     pub const fn is_empty(&self) -> bool {
         self.pos == self.input.len()
     }
@@ -27,6 +34,7 @@ impl<'a> Reader<'a> {
         clippy::indexing_slicing,
         reason = "Lean: `rest_spec` proves every index in range"
     )]
+    #[inline(always)]
     pub fn rest(&self) -> &'a [u8] {
         &self.input[self.pos..]
     }
@@ -35,6 +43,7 @@ impl<'a> Reader<'a> {
         clippy::indexing_slicing,
         reason = "Lean: `any_spec` proves every index in range"
     )]
+    #[inline(always)]
     pub fn any(&mut self) -> Result<Element<'a>, Error> {
         let tlv = der::read_tlv(self.input, self.pos)?;
         self.pos = tlv.end;
@@ -45,6 +54,7 @@ impl<'a> Reader<'a> {
         })
     }
 
+    #[inline(always)]
     pub fn element(&mut self, tag: Tag) -> Result<Element<'a>, Error> {
         let e = self.any()?;
         if e.tag != tag {
@@ -53,6 +63,7 @@ impl<'a> Reader<'a> {
         Ok(e)
     }
 
+    #[inline(always)]
     pub fn peek_tag(&self) -> Result<Option<Tag>, Error> {
         if self.is_empty() {
             return Ok(None);
@@ -60,6 +71,7 @@ impl<'a> Reader<'a> {
         Ok(Some(der::decode_tag(self.input, self.pos)?.0))
     }
 
+    #[inline(always)]
     pub fn optional(&mut self, tag: Tag) -> Result<Option<Element<'a>>, Error> {
         match self.peek_tag()? {
             Some(t) if t == tag => Ok(Some(self.element(tag)?)),
@@ -67,6 +79,7 @@ impl<'a> Reader<'a> {
         }
     }
 
+    #[inline(always)]
     pub fn finish(&self) -> Result<(), Error> {
         if self.is_empty() {
             Ok(())
@@ -75,6 +88,7 @@ impl<'a> Reader<'a> {
         }
     }
 
+    #[inline(always)]
     pub fn only(input: &'a [u8], tag: Tag) -> Result<Element<'a>, Error> {
         let mut r = Self::new(input);
         let e = r.element(tag)?;
@@ -83,18 +97,36 @@ impl<'a> Reader<'a> {
     }
 }
 
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
+#[inline(always)]
 pub fn integer<'a>(r: &mut Reader<'a>) -> Result<&'a [u8], Error> {
     let e = r.element(der::INTEGER)?;
     der::check_integer(e.contents)?;
     Ok(e.contents)
 }
 
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
+#[inline(always)]
 pub fn oid<'a>(r: &mut Reader<'a>) -> Result<&'a [u8], Error> {
     let e = r.element(der::OID)?;
     der::check_oid(e.contents)?;
     Ok(e.contents)
 }
 
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
+#[inline(always)]
 pub fn bit_string<'a>(r: &mut Reader<'a>) -> Result<der::BitString<'a>, Error> {
     let e = r.element(der::BIT_STRING)?;
     Ok(der::decode_bit_string(e.contents)?)
@@ -103,11 +135,18 @@ pub fn bit_string<'a>(r: &mut Reader<'a>) -> Result<der::BitString<'a>, Error> {
 #[derive(Clone, Copy, Debug)]
 pub struct Elements<'a>(pub(crate) Reader<'a>);
 
+#[expect(
+    clippy::inline_always,
+    reason = "a call per element costs more than the read it makes; inlined, the x509 bench's decode \
+              and path rows run fewer instructions"
+)]
 impl<'a> Elements<'a> {
+    #[inline(always)]
     pub const fn of(contents: &'a [u8]) -> Self {
         Self(Reader::new(contents))
     }
 
+    #[inline(always)]
     pub fn read(&mut self) -> Option<Element<'a>> {
         if self.0.is_empty() {
             return None;

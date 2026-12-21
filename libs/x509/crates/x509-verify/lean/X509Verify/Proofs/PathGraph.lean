@@ -92,8 +92,8 @@ theorem max_certs : path.MAX_CERTS = ok 17#usize := by
   rw [h1, show z = 17#usize from UScalar.eq_of_val_eq h2]
 
 /-- The certificates read so far, and the specification's. -/
-def CertsRel (c : path.Certs) (ps : List Parsed) : Prop :=
-  c.len.val = ps.length ∧ ps.length ≤ 17 ∧
+def CertsRel {N : Std.Usize} (c : path.Certs N) (ps : List Parsed) : Prop :=
+  c.len.val = ps.length ∧ ps.length ≤ N.val ∧
     ∀ (i : Nat) (p : Parsed), ps[i]? = some p → ∃ a, c.list.val[i]? = some a ∧ PRel a p
 
 /-- The intermediates that decode. -/
@@ -105,24 +105,26 @@ def decodable (bs : List Bytes) : List Parsed :=
 
 def octetsOf (s : Slice (Slice Std.U8)) : List Bytes := s.val.map fun b => bytes b.val
 
-theorem certs_spec (inters : Slice (Slice Std.U8)) (ee : path.Parsed) {ee' : Parsed}
-    (he : PRel ee ee') :
-    scan.each path.Intermediates.Insts.X509_verifyScanStepCerts inters 0#usize
-      (Slice.len inters) { list := Array.repeat 17#usize ee, len := 1#usize } ⦃ x =>
+/-- A list of capacity `N` holds the end entity and the intermediates that decode, or refuses
+the chain with the path budget once more than `N - 1` of them decode. -/
+theorem certs_spec {N : Std.Usize} (hN : 1 ≤ N.val) (inters : Slice (Slice Std.U8))
+    (ee : path.Parsed) {ee' : Parsed} (he : PRel ee ee') :
+    scan.each (path.Intermediates.Insts.X509_verifyScanStepCerts N) inters 0#usize
+      (Slice.len inters) { list := Array.repeat N ee, len := 1#usize } ⦃ x =>
       match x.1 with
       | .Ok _ => CertsRel x.2 (ee' :: decodable (octetsOf inters))
-      | .Err e => e = .PathBudget ∧ 16 < (decodable (octetsOf inters)).length ⦄ := by
+      | .Err e => e = .PathBudget ∧ N.val - 1 < (decodable (octetsOf inters)).length ⦄ := by
   have hlen : (Slice.len inters).val = inters.val.length := by simp [Slice.length]
   refine WP.spec_mono (each_spec _ inters 0#usize (Slice.len inters) _ (by simp)
     (fun i s => CertsRel s (ee' :: decodable ((octetsOf inters).take i)))
-    (fun e _ => e = .PathBudget ∧ 16 < (decodable (octetsOf inters)).length) ?_ ?_) ?_
-  · refine ⟨by simp [decodable], by simp [decodable], ?_⟩
+    (fun e _ => e = .PathBudget ∧ N.val - 1 < (decodable (octetsOf inters)).length) ?_ ?_) ?_
+  · refine ⟨by simp [decodable], by simpa [decodable] using hN, ?_⟩
     intro i p hp
     cases i with
     | zero =>
       simp only [List.getElem?_cons_zero, Option.some.injEq] at hp
       subst hp
-      exact ⟨ee, by simp, he⟩
+      exact ⟨ee, by simp only [Array.repeat_val, List.getElem?_replicate]; simp; omega, he⟩
     | succ i => simp [decodable] at hp
   · rintro i s - hi ⟨h1, h2, h3⟩
     rw [hlen] at hi
@@ -134,19 +136,19 @@ theorem certs_spec (inters : Slice (Slice Std.U8)) (ee : path.Parsed) {ee' : Par
     have hd : decodable ((octetsOf inters).take (i.val + 1)) =
         decodable ((octetsOf inters).take i.val) ++ decodable [bytes b.val] := by
       rw [ht]; exact List.filterMap_append
-    change path.Intermediates.Insts.X509_verifyScanStepCerts.at inters i s ⦃ _ ⦄
+    change path.Intermediates.Insts.X509_verifyScanStepCerts.at (N := N) inters i s ⦃ _ ⦄
     unfold path.Intermediates.Insts.X509_verifyScanStepCerts.at
     rw [show Slice.index_usize inters i = ok b from index_some hb, bind_ok]
     refine WP.spec_bind (parsed_decode_spec b) ?_
     intro x hx
     rcases match_cases hx with ⟨p, p', rfl, hs, hr⟩ | ⟨e, rfl, hs⟩
     · have hone : decodable [bytes b.val] = [p'] := by simp [decodable, hs]
-      simp only [max_certs, bind_ok]
-      by_cases hf : s.len = 17#usize
+      simp only
+      by_cases hf : s.len = N
       · rw [ite_eq_left hf]
         simp only [WP.spec_ok, true_and]
-        have h4 : (decodable ((octetsOf inters).take i.val)).length = 16 := by
-          have : s.len.val = 17 := by rw [hf]; rfl
+        have h4 : (decodable ((octetsOf inters).take i.val)).length = N.val - 1 := by
+          have : s.len.val = N.val := by rw [hf]
           simp only [List.length_cons] at h1; omega
         have h5 : decodable (octetsOf inters) = decodable ((octetsOf inters).take (i.val + 1)) ++
             decodable ((octetsOf inters).drop (i.val + 1)) := by
@@ -156,11 +158,11 @@ theorem certs_spec (inters : Slice (Slice Std.U8)) (ee : path.Parsed) {ee' : Par
         simp only [List.length_append, List.length_cons, List.length_nil, h4]
         omega
       · rw [ite_eq_right hf]
-        have hlt : s.len.val < 17 := by
-          have : s.len.val ≠ 17 := fun e => hf (UScalar.eq_of_val_eq e)
+        have hlt : s.len.val < N.val := by
+          have : s.len.val ≠ N.val := fun e => hf (UScalar.eq_of_val_eq e)
           omega
         rw [array_set _ _ _ (by simpa using hlt), bind_ok]
-        refine WP.spec_bind (usize_succ (n := 17#usize) (by simpa using hlt)) ?_
+        refine WP.spec_bind (usize_succ (n := N) hlt) ?_
         intro n hn
         simp only [WP.spec_ok]
         rw [hd, hone]
