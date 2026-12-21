@@ -104,9 +104,6 @@ theorem xor_low_byte (x y : Nat) (hy : y % 256 = 0) : (x ^^^ y) % 256 = x % 256 
   rw [show (256 : Nat) = 2 ^ 8 by norm_num, Nat.xor_mod_two_pow, show y % 2 ^ 8 = 0 from hy,
     Nat.xor_zero]
 
-@[step] theorem hide_spec (x : Std.U64) : ct_choice.barrier.hide x ⦃ r => r = x ⦄ := by
-  unfold ct_choice.barrier.hide; simp
-
 /-- The state of `stored_digits`' loop before digit `d`. -/
 def DigitsInv (K : Nat) (stored : Array Std.U64 52#usize) (buffer : Std.U128) (buffered next : Nat)
     (carry : Std.U64) (d : Nat) : Prop :=
@@ -306,8 +303,6 @@ theorem stored_digits_spec (k : Array Std.U8 32#usize) :
     exact hst r (by omega)
 
 /-! ## The comb -/
-
-theorem usz64 : UScalar.size UScalarTy.U64 = 2 ^ 64 := by simp [u64_size]
 
 theorem wrapping_neg_spec (x : Std.U64) :
     core.num.U64.wrapping_neg x ⦃ r => r.val = (0 + (2 ^ 64 - x.val)) % 2 ^ 64 ⦄ := by

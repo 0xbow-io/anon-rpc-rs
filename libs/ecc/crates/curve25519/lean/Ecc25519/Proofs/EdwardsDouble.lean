@@ -405,69 +405,6 @@ theorem naf_spec (k : Array Std.U8 32#usize) (hK : leNat k < 2 ^ 255) (width : S
   · refine ⟨by simp, by simp, by simp, ?_, fun j _ _ => nafD_repeat j, fun j _ => Or.inl (nafD_repeat j)⟩
     simp [nsum, nafD_repeat]
 
-/-! ## Projective Niels points -/
-
-/-- `n` holds `P` as `(Y + X, Y − X, Z, 2 d T)` with `T = XY/Z`. -/
-def PNRepr (n : edwards.ProjectiveNiels) (P : Pt) : Prop :=
-  OnE dE P ∧ ∃ Z : F, Z ≠ 0 ∧ Elem n.y_plus_x ((P.y + P.x) * Z) ∧
-    Elem n.y_minus_x ((P.y - P.x) * Z) ∧ Elem n.z Z ∧ Elem n.t2d (P.x * P.y * Z * (2 * dE))
-
-theorem pniels_spec {a : edwards.EdwardsPoint} {P : Pt} (ha : PtRepr a P) :
-    edwards.EdwardsPoint.niels a ⦃ n => PNRepr n P ⦄ := by
-  obtain ⟨hP, Z, hZ, hx, hy, hz, ht⟩ := ha
-  unfold edwards.EdwardsPoint.niels
-  step with fe_add hy hx as ⟨s, hs⟩
-  step with fe_sub hy hx as ⟨d, hd⟩
-  step with d2_spec as ⟨d2, hd2⟩
-  step with fe_mul ht hd2 as ⟨t, htt⟩
-  refine ⟨hP, Z, hZ, ?_, ?_, hz, htt⟩
-  · convert hs using 1; ring
-  · convert hd using 1; ring
-
-theorem pn_neg_spec {n : edwards.ProjectiveNiels} {P : Pt} (h : PNRepr n P) :
-    edwards.ProjectiveNiels.neg n ⦃ r => PNRepr r (negE P) ⦄ := by
-  obtain ⟨hP, Z, hZ, hp, hm, hz, ht⟩ := h
-  unfold edwards.ProjectiveNiels.neg
-  step with fe_neg ht as ⟨t, htt⟩
-  refine ⟨onE_neg hP, Z, hZ, ?_, ?_, hz, ?_⟩
-  · unfold negE; simp only; convert hm using 1; ring
-  · unfold negE; simp only; convert hp using 1; ring
-  · unfold negE; simp only; convert htt using 1; ring
-
-theorem add_niels_completed_spec {a : edwards.EdwardsPoint} {q : edwards.ProjectiveNiels}
-    {P Q : Pt} (ha : PtRepr a P) (hq : PNRepr q Q) :
-    edwards.EdwardsPoint.add_niels_completed a q ⦃ c => CRepr c (addE dE P Q) ⦄ := by
-  obtain ⟨hP, Z1, hz1, hx1, hy1, hzz1, ht1⟩ := ha
-  obtain ⟨hQ, Z2, hz2, hp, hm, hzz2, ht⟩ := hq
-  unfold edwards.EdwardsPoint.add_niels_completed
-  step with sub_for_mul hy1 hx1 as ⟨s, hs⟩
-  step with sum_mul hs hm as ⟨aa, haa⟩
-  step with add_for_mul hy1 hx1 as ⟨s1, hs1⟩
-  step with sum_mul hs1 hp as ⟨bb, hbb⟩
-  step with fe_mul ht1 ht as ⟨cc, hcc⟩
-  step with fe_mul hzz1 hzz2 as ⟨zz, hzz⟩
-  step with fe_add hzz hzz as ⟨dd, hdd⟩
-  apply WP.spec_mono (new_spec haa hbb hcc hdd)
-  rintro c ⟨he, hf, hg, hh⟩
-  obtain ⟨g0, f0, ex, ey⟩ := add_math P Q hP hQ hz1 hz2
-  refine ⟨onE_add dE_not_sq sqrt_neg_one two_ne_zero_F hP hQ, _, _, _, _, he, hf, hg, hh,
-    ?_, ?_, ?_, ?_⟩
-  · convert g0 using 1; ring
-  · convert f0 using 1; ring
-  · linear_combination ex
-  · linear_combination ey
-
-theorem projective_spec {c : edwards.Completed} {P : Pt} (h : CRepr c P) :
-    edwards.Completed.projective c ⦃ r => ProjRepr r P ⦄ := by
-  obtain ⟨hP, e, f, g, hh, he, hf, hg, hhh, hg0, hf0, rfl, rfl⟩ := h
-  unfold edwards.Completed.projective
-  step with sum_mul_sum he hf as ⟨X, hX⟩
-  step with sum_mul_sum hg hhh as ⟨Y, hY⟩
-  step with sum_mul_sum hg hf as ⟨Z, hZ⟩
-  refine ⟨hP, g * f, mul_ne_zero hg0 hf0, ?_, ?_, hZ⟩
-  · convert hX using 1; ring
-  · convert hY using 1; ring
-
 /-! ## The odd multiples of the point -/
 
 theorem odd_entries_const : edwards.POINT_ODD_ENTRIES ⦃ n => n.val = 8 ⦄ := by
@@ -481,11 +418,6 @@ theorem odd_entries_const : edwards.POINT_ODD_ENTRIES ⦃ n => n.val = 8 ⦄ := 
     lt_of_lt_of_le (by norm_num) (Nat.pow_le_pow_right (by norm_num) hb)
   simp only [Nat.shiftLeft_eq]
   exact Nat.mod_eq_of_lt (by rw [Usize.size]; simpa [Usize.numBits] using h8)
-
-/-- The default entry of the odd-multiples table, never read. -/
-def dPN : edwards.ProjectiveNiels := ⟨field.radix51.FieldElement.ZERO,
-  field.radix51.FieldElement.ZERO, field.radix51.FieldElement.ZERO,
-  field.radix51.FieldElement.ZERO⟩
 
 theorem odd_table_loop_spec (Pc : CPt) (doubled : edwards.ProjectiveNiels)
     (hd : PNRepr doubled (2 • Pc).1) (odd : Array edwards.ProjectiveNiels 8#usize)

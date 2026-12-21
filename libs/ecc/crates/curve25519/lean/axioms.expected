@@ -1,4 +1,4 @@
-axiom-audit: 6964 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 7153 declarations, none beyond propext, Classical.choice, Quot.sound
 'Ecc25519.Primes.p_prime' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Ecc25519.Primes.L_prime' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_25519.fe_from_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

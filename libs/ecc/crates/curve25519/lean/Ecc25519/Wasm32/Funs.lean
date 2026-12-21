@@ -30,6 +30,15 @@ def U8.Insts.Ct_choiceTraitsCtEq : ct_choice.traits.CtEq Std.U8 := {
   ct_difference := U8.Insts.Ct_choiceTraitsCtEq.ct_difference
 }
 
+/-- Trait implementation: [ct_wipe::wipe::{impl ct_wipe::wipe::Plain for u8}]
+    Source: 'libs/ct/crates/wipe/src/wipe.rs', lines 36:29-36:46; this code is generated from a macro invocation at: 'libs/ct/crates/wipe/src/wipe.rs', lines 39:0-41:1
+    Name pattern: [ct_wipe::wipe::Plain<u8>] -/
+@[reducible, rust_trait_impl "ct_wipe::wipe::Plain<u8>"]
+def U8.Insts.Ct_wipeWipePlain : ct_wipe.wipe.Plain Std.U8 := {
+  coremarkerCopyInst := core.marker.CopyU8
+  coredefaultDefaultInst := core.default.DefaultU8
+}
+
 /-- Trait implementation: [ct_wipe::wipe::{impl ct_wipe::wipe::Plain for u64}]
     Source: 'libs/ct/crates/wipe/src/wipe.rs', lines 36:29-36:46; this code is generated from a macro invocation at: 'libs/ct/crates/wipe/src/wipe.rs', lines 39:0-41:1
     Name pattern: [ct_wipe::wipe::Plain<u64>] -/
@@ -1686,26 +1695,34 @@ def edwards.COFACTOR_DOUBLINGS : Std.Usize := 3#usize
     Source: 'src/edwards.rs', lines 40:0-40:29 -/
 @[global_simps, irreducible] def edwards.WINDOW_BITS : Std.Usize := 4#usize
 
-/-- [ecc_25519::edwards::WINDOW_ENTRIES]
-    Source: 'src/edwards.rs', lines 41:0-41:47 -/
-@[global_simps, irreducible]
-def edwards.WINDOW_ENTRIES : Result Std.Usize :=
-  1#usize <<< edwards.WINDOW_BITS
-
 /-- [ecc_25519::edwards::WINDOWS]
-    Source: 'src/edwards.rs', lines 42:0-42:41 -/
+    Source: 'src/edwards.rs', lines 41:0-41:41 -/
 @[global_simps, irreducible]
 def edwards.WINDOWS : Result Std.Usize := 256#usize / edwards.WINDOW_BITS
 
+/-- [ecc_25519::edwards::SIGNED_ENTRIES]
+    Source: 'src/edwards.rs', lines 42:0-42:53 -/
+@[global_simps, irreducible]
+def edwards.SIGNED_ENTRIES : Result Std.Usize := do
+  let i ← edwards.WINDOW_BITS - 1#usize
+  1#usize <<< i
+
+/-- [ecc_25519::edwards::DIGIT_OFFSET]
+    Source: 'src/edwards.rs', lines 43:0-43:48 -/
+@[global_simps, irreducible]
+def edwards.DIGIT_OFFSET : Result Std.U8 := do
+  let i ← edwards.WINDOW_BITS - 1#usize
+  1#u8 <<< i
+
 /-- [ecc_25519::edwards::{impl core::clone::Clone for ecc_25519::edwards::EdwardsPoint}::clone]:
-    Source: 'src/edwards.rs', lines 44:9-44:14
+    Source: 'src/edwards.rs', lines 45:9-45:14
     Visibility: public -/
 def edwards.EdwardsPoint.Insts.CoreCloneClone.clone
   (self : edwards.EdwardsPoint) : Result edwards.EdwardsPoint := do
   ok self
 
 /-- Trait implementation: [ecc_25519::edwards::{impl core::clone::Clone for ecc_25519::edwards::EdwardsPoint}]
-    Source: 'src/edwards.rs', lines 44:9-44:14 -/
+    Source: 'src/edwards.rs', lines 45:9-45:14 -/
 @[reducible]
 def edwards.EdwardsPoint.Insts.CoreCloneClone : core.clone.Clone
   edwards.EdwardsPoint := {
@@ -1713,7 +1730,7 @@ def edwards.EdwardsPoint.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [ecc_25519::edwards::{impl core::marker::Copy for ecc_25519::edwards::EdwardsPoint}]
-    Source: 'src/edwards.rs', lines 44:16-44:20 -/
+    Source: 'src/edwards.rs', lines 45:16-45:20 -/
 @[reducible]
 def edwards.EdwardsPoint.Insts.CoreMarkerCopy : core.marker.Copy
   edwards.EdwardsPoint := {
@@ -1721,7 +1738,7 @@ def edwards.EdwardsPoint.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [ecc_25519::edwards::{impl core::fmt::Debug for ecc_25519::edwards::EdwardsPoint}::fmt]:
-    Source: 'src/edwards.rs', lines 53:4-55:5
+    Source: 'src/edwards.rs', lines 54:4-56:5
     Visibility: public -/
 def edwards.EdwardsPoint.Insts.CoreFmtDebug.fmt
   (self : edwards.EdwardsPoint) (f : core.fmt.Formatter) :
@@ -1730,7 +1747,7 @@ def edwards.EdwardsPoint.Insts.CoreFmtDebug.fmt
   core.fmt.Formatter.write_str f (toStr "EdwardsPoint(..)")
 
 /-- Trait implementation: [ecc_25519::edwards::{impl core::fmt::Debug for ecc_25519::edwards::EdwardsPoint}]
-    Source: 'src/edwards.rs', lines 52:0-56:1 -/
+    Source: 'src/edwards.rs', lines 53:0-57:1 -/
 @[reducible]
 def edwards.EdwardsPoint.Insts.CoreFmtDebug : core.fmt.Debug
   edwards.EdwardsPoint := {
@@ -1738,14 +1755,14 @@ def edwards.EdwardsPoint.Insts.CoreFmtDebug : core.fmt.Debug
 }
 
 /-- [ecc_25519::edwards::{impl core::clone::Clone for ecc_25519::edwards::Completed}::clone]:
-    Source: 'src/edwards.rs', lines 58:9-58:14
+    Source: 'src/edwards.rs', lines 59:9-59:14
     Visibility: public -/
 def edwards.Completed.Insts.CoreCloneClone.clone
   (self : edwards.Completed) : Result edwards.Completed := do
   ok self
 
 /-- Trait implementation: [ecc_25519::edwards::{impl core::clone::Clone for ecc_25519::edwards::Completed}]
-    Source: 'src/edwards.rs', lines 58:9-58:14 -/
+    Source: 'src/edwards.rs', lines 59:9-59:14 -/
 @[reducible]
 def edwards.Completed.Insts.CoreCloneClone : core.clone.Clone edwards.Completed
   := {
@@ -1753,7 +1770,7 @@ def edwards.Completed.Insts.CoreCloneClone : core.clone.Clone edwards.Completed
 }
 
 /-- Trait implementation: [ecc_25519::edwards::{impl core::marker::Copy for ecc_25519::edwards::Completed}]
-    Source: 'src/edwards.rs', lines 58:16-58:20 -/
+    Source: 'src/edwards.rs', lines 59:16-59:20 -/
 @[reducible]
 def edwards.Completed.Insts.CoreMarkerCopy : core.marker.Copy edwards.Completed
   := {
@@ -1870,7 +1887,7 @@ def field.FieldElement.add_for_mul
   ok fe
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::Completed}::new]:
-    Source: 'src/edwards.rs', lines 68:4-80:5 -/
+    Source: 'src/edwards.rs', lines 69:4-81:5 -/
 def edwards.Completed.new
   (aa : field.FieldElement) (bb : field.FieldElement) (cc : field.FieldElement)
   (dd : field.FieldElement) :
@@ -1890,7 +1907,7 @@ def field.Sum.mul_sum
   field.radix25.FieldElement.mul self other
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::Completed}::extended]:
-    Source: 'src/edwards.rs', lines 83:4-90:5 -/
+    Source: 'src/edwards.rs', lines 84:4-91:5 -/
 def edwards.Completed.extended
   (self : edwards.Completed) : Result edwards.EdwardsPoint := do
   let fe ← field.Sum.mul_sum self.e self.f
@@ -1900,7 +1917,7 @@ def edwards.Completed.extended
   ok { x := fe, y := fe1, z := fe2, t := fe3 }
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::Completed}::projective]:
-    Source: 'src/edwards.rs', lines 93:4-100:5 -/
+    Source: 'src/edwards.rs', lines 94:4-101:5 -/
 def edwards.Completed.projective
   (self : edwards.Completed) : Result edwards.EdwardsPoint := do
   let fe ← field.Sum.mul_sum self.e self.f
@@ -1909,14 +1926,14 @@ def edwards.Completed.projective
   ok { x := fe, y := fe1, z := fe2, t := field.radix25.FieldElement.ZERO }
 
 /-- [ecc_25519::edwards::{impl core::clone::Clone for ecc_25519::edwards::ProjectiveNiels}::clone]:
-    Source: 'src/edwards.rs', lines 103:9-103:14
+    Source: 'src/edwards.rs', lines 104:9-104:14
     Visibility: public -/
 def edwards.ProjectiveNiels.Insts.CoreCloneClone.clone
   (self : edwards.ProjectiveNiels) : Result edwards.ProjectiveNiels := do
   ok self
 
 /-- Trait implementation: [ecc_25519::edwards::{impl core::clone::Clone for ecc_25519::edwards::ProjectiveNiels}]
-    Source: 'src/edwards.rs', lines 103:9-103:14 -/
+    Source: 'src/edwards.rs', lines 104:9-104:14 -/
 @[reducible]
 def edwards.ProjectiveNiels.Insts.CoreCloneClone : core.clone.Clone
   edwards.ProjectiveNiels := {
@@ -1924,15 +1941,39 @@ def edwards.ProjectiveNiels.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [ecc_25519::edwards::{impl core::marker::Copy for ecc_25519::edwards::ProjectiveNiels}]
-    Source: 'src/edwards.rs', lines 103:16-103:20 -/
+    Source: 'src/edwards.rs', lines 104:16-104:20 -/
 @[reducible]
 def edwards.ProjectiveNiels.Insts.CoreMarkerCopy : core.marker.Copy
   edwards.ProjectiveNiels := {
   cloneInst := edwards.ProjectiveNiels.Insts.CoreCloneClone
 }
 
+/-- [ecc_25519::edwards::{ecc_25519::edwards::ProjectiveNiels}::IDENTITY]
+    Source: 'src/edwards.rs', lines 113:4-118:6 -/
+@[global_simps, irreducible]
+def edwards.ProjectiveNiels.IDENTITY : edwards.ProjectiveNiels :=
+  {
+    y_plus_x := field.radix25.FieldElement.ONE,
+    y_minus_x := field.radix25.FieldElement.ONE,
+    z := field.radix25.FieldElement.ONE,
+    t2d := field.radix25.FieldElement.ZERO
+  }
+
+/-- [ecc_25519::edwards::{ecc_25519::edwards::ProjectiveNiels}::select]:
+    Source: 'src/edwards.rs', lines 120:4-127:5 -/
+def edwards.ProjectiveNiels.select
+  (a : edwards.ProjectiveNiels) (b : edwards.ProjectiveNiels)
+  (choice : ct_choice.choice.Choice) :
+  Result edwards.ProjectiveNiels
+  := do
+  let fe ← field.radix25.FieldElement.select a.y_plus_x b.y_plus_x choice
+  let fe1 ← field.radix25.FieldElement.select a.y_minus_x b.y_minus_x choice
+  let fe2 ← field.radix25.FieldElement.select a.z b.z choice
+  let fe3 ← field.radix25.FieldElement.select a.t2d b.t2d choice
+  ok { y_plus_x := fe, y_minus_x := fe1, z := fe2, t2d := fe3 }
+
 /-- [ecc_25519::edwards::{ecc_25519::edwards::ProjectiveNiels}::neg]:
-    Source: 'src/edwards.rs', lines 112:4-119:5 -/
+    Source: 'src/edwards.rs', lines 129:4-136:5 -/
 def edwards.ProjectiveNiels.neg
   (self : edwards.ProjectiveNiels) : Result edwards.ProjectiveNiels := do
   let fe ← field.FieldElement.neg self.t2d
@@ -1943,8 +1984,17 @@ def edwards.ProjectiveNiels.neg
         y_plus_x := self.y_minus_x, y_minus_x := self.y_plus_x, t2d := fe
     }
 
+/-- [ecc_25519::edwards::{ecc_25519::edwards::ProjectiveNiels}::projective]:
+    Source: 'src/edwards.rs', lines 138:4-145:5 -/
+def edwards.ProjectiveNiels.projective
+  (self : edwards.ProjectiveNiels) : Result edwards.EdwardsPoint := do
+  let fe ← field.radix25.FieldElement.sub self.y_plus_x self.y_minus_x
+  let fe1 ← field.radix25.FieldElement.add self.y_plus_x self.y_minus_x
+  let fe2 ← field.radix25.FieldElement.add self.z self.z
+  ok { x := fe, y := fe1, z := fe2, t := field.radix25.FieldElement.ZERO }
+
 /-- [ecc_25519::edwards::same_octets]: loop body 0:
-    Source: 'src/edwards.rs', lines 130:4-133:5 -/
+    Source: 'src/edwards.rs', lines 156:4-159:5 -/
 @[rust_loop_body]
 def edwards.same_octets_loop.body
   (a : Array Std.U8 32#usize) (b : Array Std.U8 32#usize)
@@ -1962,7 +2012,7 @@ def edwards.same_octets_loop.body
   else ok (done differences)
 
 /-- [ecc_25519::edwards::same_octets]: loop 0:
-    Source: 'src/edwards.rs', lines 130:4-133:5 -/
+    Source: 'src/edwards.rs', lines 156:4-159:5 -/
 @[rust_loop]
 def edwards.same_octets_loop
   (a : Array Std.U8 32#usize) (b : Array Std.U8 32#usize)
@@ -1975,14 +2025,14 @@ def edwards.same_octets_loop
     (differences, i)
 
 /-- [ecc_25519::edwards::same_octets]:
-    Source: 'src/edwards.rs', lines 126:0-135:1 -/
+    Source: 'src/edwards.rs', lines 152:0-161:1 -/
 def edwards.same_octets
   (a : Array Std.U8 32#usize) (b : Array Std.U8 32#usize) : Result Bool := do
   let differences ← edwards.same_octets_loop a b 0#u8 0#usize
   ok (differences = 0#u8)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::IDENTITY]
-    Source: 'src/edwards.rs', lines 138:4-143:6
+    Source: 'src/edwards.rs', lines 164:4-169:6
     Visibility: public -/
 @[global_simps, irreducible]
 def edwards.EdwardsPoint.IDENTITY : edwards.EdwardsPoint :=
@@ -1994,7 +2044,7 @@ def edwards.EdwardsPoint.IDENTITY : edwards.EdwardsPoint :=
   }
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::BASE]
-    Source: 'src/edwards.rs', lines 145:4-150:6
+    Source: 'src/edwards.rs', lines 171:4-176:6
     Visibility: public -/
 @[global_simps, irreducible]
 def edwards.EdwardsPoint.BASE : Result edwards.EdwardsPoint := do
@@ -2004,7 +2054,7 @@ def edwards.EdwardsPoint.BASE : Result edwards.EdwardsPoint := do
   ok { x := fe, y := fe1, z := field.radix25.FieldElement.ONE, t := fe2 }
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::add]:
-    Source: 'src/edwards.rs', lines 153:4-165:5
+    Source: 'src/edwards.rs', lines 179:4-191:5
     Visibility: public -/
 def edwards.EdwardsPoint.add
   (self : edwards.EdwardsPoint) (other : edwards.EdwardsPoint) :
@@ -2034,7 +2084,7 @@ def field.Sum.mul
   field.radix25.FieldElement.mul self other
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::add_affine_completed]:
-    Source: 'src/edwards.rs', lines 173:4-179:5 -/
+    Source: 'src/edwards.rs', lines 199:4-205:5 -/
 def edwards.EdwardsPoint.add_affine_completed
   (self : edwards.EdwardsPoint) (q : base_table.AffineNiels) :
   Result edwards.Completed
@@ -2048,7 +2098,7 @@ def edwards.EdwardsPoint.add_affine_completed
   edwards.Completed.new aa bb cc dd
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::add_affine]:
-    Source: 'src/edwards.rs', lines 168:4-170:5 -/
+    Source: 'src/edwards.rs', lines 194:4-196:5 -/
 def edwards.EdwardsPoint.add_affine
   (self : edwards.EdwardsPoint) (q : base_table.AffineNiels) :
   Result edwards.EdwardsPoint
@@ -2057,7 +2107,7 @@ def edwards.EdwardsPoint.add_affine
   edwards.Completed.extended c
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::add_niels_completed]:
-    Source: 'src/edwards.rs', lines 181:4-187:5 -/
+    Source: 'src/edwards.rs', lines 207:4-213:5 -/
 def edwards.EdwardsPoint.add_niels_completed
   (self : edwards.EdwardsPoint) (q : edwards.ProjectiveNiels) :
   Result edwards.Completed
@@ -2072,7 +2122,7 @@ def edwards.EdwardsPoint.add_niels_completed
   edwards.Completed.new aa bb cc fe
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::niels]:
-    Source: 'src/edwards.rs', lines 189:4-196:5 -/
+    Source: 'src/edwards.rs', lines 215:4-222:5 -/
 def edwards.EdwardsPoint.niels
   (self : edwards.EdwardsPoint) : Result edwards.ProjectiveNiels := do
   let fe ← field.radix25.FieldElement.add self.y self.x
@@ -2094,7 +2144,7 @@ def field.Sum.of (value : field.FieldElement) : Result field.Sum := do
   ok value
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::double_completed]:
-    Source: 'src/edwards.rs', lines 199:4-214:5 -/
+    Source: 'src/edwards.rs', lines 225:4-240:5 -/
 def edwards.EdwardsPoint.double_completed
   (self : edwards.EdwardsPoint) : Result edwards.Completed := do
   let aa ← field.radix25.FieldElement.square self.x
@@ -2112,7 +2162,7 @@ def edwards.EdwardsPoint.double_completed
   ok { e := ee, f := ff, g := s1, h := s2 }
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::double]:
-    Source: 'src/edwards.rs', lines 217:4-219:5
+    Source: 'src/edwards.rs', lines 243:4-245:5
     Visibility: public -/
 def edwards.EdwardsPoint.double
   (self : edwards.EdwardsPoint) : Result edwards.EdwardsPoint := do
@@ -2120,7 +2170,7 @@ def edwards.EdwardsPoint.double
   edwards.Completed.extended c
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::neg]:
-    Source: 'src/edwards.rs', lines 222:4-229:5
+    Source: 'src/edwards.rs', lines 248:4-255:5
     Visibility: public -/
 def edwards.EdwardsPoint.neg
   (self : edwards.EdwardsPoint) : Result edwards.EdwardsPoint := do
@@ -2129,7 +2179,7 @@ def edwards.EdwardsPoint.neg
   ok { self with x := fe, t := fe1 }
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::sub]:
-    Source: 'src/edwards.rs', lines 232:4-234:5
+    Source: 'src/edwards.rs', lines 258:4-260:5
     Visibility: public -/
 def edwards.EdwardsPoint.sub
   (self : edwards.EdwardsPoint) (other : edwards.EdwardsPoint) :
@@ -2160,7 +2210,7 @@ def field.FieldElement.is_zero
   field.FieldElement.ct_eq self field.radix25.FieldElement.ZERO
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::is_identity]:
-    Source: 'src/edwards.rs', lines 237:4-239:5
+    Source: 'src/edwards.rs', lines 263:4-265:5
     Visibility: public -/
 def edwards.EdwardsPoint.is_identity
   (self : edwards.EdwardsPoint) : Result ct_choice.choice.Choice := do
@@ -2169,7 +2219,7 @@ def edwards.EdwardsPoint.is_identity
   ct_choice.choice.Choice.and c c1
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul_by_cofactor]: loop body 0:
-    Source: 'src/edwards.rs', lines 251:8-254:9
+    Source: 'src/edwards.rs', lines 277:8-280:9
     Visibility: public -/
 @[rust_loop_body]
 def edwards.EdwardsPoint.mul_by_cofactor_loop.body
@@ -2184,7 +2234,7 @@ def edwards.EdwardsPoint.mul_by_cofactor_loop.body
   else ok (done out)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul_by_cofactor]: loop 0:
-    Source: 'src/edwards.rs', lines 251:8-254:9
+    Source: 'src/edwards.rs', lines 277:8-280:9
     Visibility: public -/
 @[rust_loop]
 def edwards.EdwardsPoint.mul_by_cofactor_loop
@@ -2196,7 +2246,7 @@ def edwards.EdwardsPoint.mul_by_cofactor_loop
     (out, i)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul_by_cofactor]:
-    Source: 'src/edwards.rs', lines 247:4-256:5
+    Source: 'src/edwards.rs', lines 273:4-282:5
     Visibility: public -/
 @[reducible]
 def edwards.EdwardsPoint.mul_by_cofactor
@@ -2204,7 +2254,7 @@ def edwards.EdwardsPoint.mul_by_cofactor
   edwards.EdwardsPoint.mul_by_cofactor_loop self 0#usize
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::is_small_order]:
-    Source: 'src/edwards.rs', lines 242:4-244:5
+    Source: 'src/edwards.rs', lines 268:4-270:5
     Visibility: public -/
 def edwards.EdwardsPoint.is_small_order
   (self : edwards.EdwardsPoint) : Result ct_choice.choice.Choice := do
@@ -2212,7 +2262,7 @@ def edwards.EdwardsPoint.is_small_order
   edwards.EdwardsPoint.is_identity ep
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::ct_eq]:
-    Source: 'src/edwards.rs', lines 259:4-263:5
+    Source: 'src/edwards.rs', lines 285:4-289:5
     Visibility: public -/
 def edwards.EdwardsPoint.ct_eq
   (self : edwards.EdwardsPoint) (other : edwards.EdwardsPoint) :
@@ -2227,7 +2277,7 @@ def edwards.EdwardsPoint.ct_eq
   ct_choice.choice.Choice.and x y
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::select]:
-    Source: 'src/edwards.rs', lines 266:4-273:5
+    Source: 'src/edwards.rs', lines 292:4-299:5
     Visibility: public -/
 def edwards.EdwardsPoint.select
   (a : edwards.EdwardsPoint) (b : edwards.EdwardsPoint)
@@ -2338,7 +2388,7 @@ def field.FieldElement.invert
   field.radix25.FieldElement.from_bytes out1
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::affine]:
-    Source: 'src/edwards.rs', lines 275:4-278:5 -/
+    Source: 'src/edwards.rs', lines 301:4-304:5 -/
 def edwards.EdwardsPoint.affine
   (self : edwards.EdwardsPoint) :
   Result (field.FieldElement × field.FieldElement)
@@ -2349,7 +2399,7 @@ def edwards.EdwardsPoint.affine
   ok (fe, fe1)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::to_montgomery]:
-    Source: 'src/edwards.rs', lines 281:4-286:5
+    Source: 'src/edwards.rs', lines 307:4-312:5
     Visibility: public -/
 def edwards.EdwardsPoint.to_montgomery
   (self : edwards.EdwardsPoint) : Result (Array Std.U8 32#usize) := do
@@ -2371,7 +2421,7 @@ def field.FieldElement.is_negative
   ct_choice.choice.Choice.from_bit i2
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::compress]:
-    Source: 'src/edwards.rs', lines 289:4-294:5
+    Source: 'src/edwards.rs', lines 315:4-320:5
     Visibility: public -/
 def edwards.EdwardsPoint.compress
   (self : edwards.EdwardsPoint) : Result (Array Std.U8 32#usize) := do
@@ -2497,7 +2547,7 @@ def field.FieldElement.sqrt_ratio
   ok (root, c)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::decompress]:
-    Source: 'src/edwards.rs', lines 297:4-325:5
+    Source: 'src/edwards.rs', lines 323:4-351:5
     Visibility: public -/
 def edwards.EdwardsPoint.decompress
   (bytes : Array Std.U8 32#usize) (strict : Bool) :
@@ -2629,149 +2679,255 @@ def edwards.EdwardsPoint.decompress
         ok (some { x, y, z := field.radix25.FieldElement.ONE, t := fe3 })
     else ok none
 
-/-- [ecc_25519::edwards::lookup]: loop body 0:
-    Source: 'src/edwards.rs', lines 595:4-598:5 -/
+/-- [ecc_25519::edwards::signed_lookup]: loop body 0:
+    Source: 'src/edwards.rs', lines 662:4-666:5 -/
 @[rust_loop_body]
-def edwards.lookup_loop.body
-  (table : Array edwards.EdwardsPoint 16#usize) (digit : Std.U64)
-  (out : edwards.EdwardsPoint) (entry : Std.Usize) :
-  Result (ControlFlow (edwards.EdwardsPoint × Std.Usize) edwards.EdwardsPoint)
+def edwards.signed_lookup_loop.body
+  (table : Array edwards.ProjectiveNiels 8#usize) (magnitude : Std.U64)
+  (out : edwards.ProjectiveNiels) (entry : Std.Usize) :
+  Result (ControlFlow (edwards.ProjectiveNiels × Std.Usize)
+    edwards.ProjectiveNiels)
   := do
-  let i ← edwards.WINDOW_ENTRIES
+  let i ← edwards.SIGNED_ENTRIES
   if entry < i
   then
-    let ep ← Array.index_usize table entry
     let i1 ← lift (UScalar.cast .U64 entry)
-    let c ← ct_choice.choice.Choice.from_eq i1 digit
-    let out1 ← edwards.EdwardsPoint.select out ep c
+    let i2 ← i1 + 1#u64
+    let hit ← ct_choice.choice.Choice.from_eq i2 magnitude
+    let pn ← Array.index_usize table entry
+    let out1 ← edwards.ProjectiveNiels.select out pn hit
     let entry1 ← entry + 1#usize
     ok (cont (out1, entry1))
   else ok (done out)
 
-/-- [ecc_25519::edwards::lookup]: loop 0:
-    Source: 'src/edwards.rs', lines 595:4-598:5 -/
+/-- [ecc_25519::edwards::signed_lookup]: loop 0:
+    Source: 'src/edwards.rs', lines 662:4-666:5 -/
 @[rust_loop]
-def edwards.lookup_loop
-  (table : Array edwards.EdwardsPoint 16#usize) (digit : Std.U64)
-  (out : edwards.EdwardsPoint) (entry : Std.Usize) :
-  Result edwards.EdwardsPoint
+def edwards.signed_lookup_loop
+  (table : Array edwards.ProjectiveNiels 8#usize) (magnitude : Std.U64)
+  (out : edwards.ProjectiveNiels) (entry : Std.Usize) :
+  Result edwards.ProjectiveNiels
   := do
   loop
-    (fun (out1, entry1) => edwards.lookup_loop.body table digit out1 entry1)
+    (fun (out1, entry1) => edwards.signed_lookup_loop.body table magnitude out1
+      entry1)
     (out, entry)
 
-/-- [ecc_25519::edwards::lookup]:
-    Source: 'src/edwards.rs', lines 591:0-600:1 -/
-@[reducible]
-def edwards.lookup
-  (table : Array edwards.EdwardsPoint 16#usize) (digit : Std.U64) :
-  Result edwards.EdwardsPoint
+/-- [ecc_25519::edwards::signed_lookup]:
+    Source: 'src/edwards.rs', lines 653:0-668:1 -/
+def edwards.signed_lookup
+  (table : Array edwards.ProjectiveNiels 8#usize) (nibble : Std.U64) :
+  Result edwards.ProjectiveNiels
   := do
-  edwards.lookup_loop table digit edwards.EdwardsPoint.IDENTITY 0#usize
+  let i ← edwards.WINDOW_BITS - 1#usize
+  let i1 ← nibble >>> i
+  let i2 ← lift (i1 &&& 1#u64)
+  let i3 ← lift (i2 ^^^ 1#u64)
+  let negative ← ct_choice.choice.Choice.from_bit i3
+  let i4 ← ct_choice.choice.Choice.mask negative
+  let i5 ← lift (i4 &&& 15#u64)
+  let i6 ← lift (nibble ^^^ i5)
+  let i7 ← lift (i4 &&& 1#u64)
+  let i8 ← lift (core.num.U64.wrapping_add i6 i7)
+  let i9 ← edwards.DIGIT_OFFSET
+  let i10 ← lift (core.convert.num.FromU64U8.from i9)
+  let i11 ← lift (core.num.U64.wrapping_sub i8 i10)
+  let magnitude ← lift (i11 &&& 15#u64)
+  let out ←
+    edwards.signed_lookup_loop table magnitude edwards.ProjectiveNiels.IDENTITY
+      0#usize
+  let pn ← edwards.ProjectiveNiels.neg out
+  edwards.ProjectiveNiels.select out pn negative
 
-/-- [ecc_25519::edwards::multiples]: loop body 0:
-    Source: 'src/edwards.rs', lines 580:4-583:5 -/
+/-- [ecc_25519::edwards::signed_multiples]: loop body 0:
+    Source: 'src/edwards.rs', lines 637:4-645:5 -/
 @[rust_loop_body]
-def edwards.multiples_loop.body
-  (point : edwards.EdwardsPoint) (table : Array edwards.EdwardsPoint 16#usize)
-  (entry : Std.Usize) :
-  Result (ControlFlow ((Array edwards.EdwardsPoint 16#usize) × Std.Usize)
-    (Array edwards.EdwardsPoint 16#usize))
+def edwards.signed_multiples_loop.body
+  (single : edwards.ProjectiveNiels)
+  (table : Array edwards.ProjectiveNiels 8#usize)
+  (multiple : edwards.EdwardsPoint) (entry : Std.Usize) :
+  Result (ControlFlow ((Array edwards.ProjectiveNiels 8#usize) ×
+    edwards.EdwardsPoint × Std.Usize) (Array edwards.ProjectiveNiels 8#usize))
   := do
-  let i ← edwards.WINDOW_ENTRIES
+  let i ← edwards.SIGNED_ENTRIES
   if entry < i
   then
-    let i1 ← entry - 1#usize
-    let ep ← Array.index_usize table i1
-    let ep1 ← edwards.EdwardsPoint.add ep point
-    let a ← Array.update table entry ep1
+    let i1 ← entry % 2#usize
+    let multiple1 ←
+      if i1 = 1#usize
+      then
+        do
+        let i2 ← entry / 2#usize
+        let pn ← Array.index_usize table i2
+        let ep ← edwards.ProjectiveNiels.projective pn
+        edwards.EdwardsPoint.double ep
+      else
+        do
+        let c ← edwards.EdwardsPoint.add_niels_completed multiple single
+        edwards.Completed.extended c
+    let pn ← edwards.EdwardsPoint.niels multiple1
+    let a ← Array.update table entry pn
     let entry1 ← entry + 1#usize
-    ok (cont (a, entry1))
+    ok (cont (a, multiple1, entry1))
   else ok (done table)
 
-/-- [ecc_25519::edwards::multiples]: loop 0:
-    Source: 'src/edwards.rs', lines 580:4-583:5 -/
+/-- [ecc_25519::edwards::signed_multiples]: loop 0:
+    Source: 'src/edwards.rs', lines 637:4-645:5 -/
 @[rust_loop]
-def edwards.multiples_loop
-  (point : edwards.EdwardsPoint) (table : Array edwards.EdwardsPoint 16#usize)
-  (entry : Std.Usize) :
-  Result (Array edwards.EdwardsPoint 16#usize)
+def edwards.signed_multiples_loop
+  (single : edwards.ProjectiveNiels)
+  (table : Array edwards.ProjectiveNiels 8#usize)
+  (multiple : edwards.EdwardsPoint) (entry : Std.Usize) :
+  Result (Array edwards.ProjectiveNiels 8#usize)
   := do
   loop
-    (fun (table1, entry1) => edwards.multiples_loop.body point table1 entry1)
-    (table, entry)
+    (fun (table1, multiple1, entry1) => edwards.signed_multiples_loop.body
+      single table1 multiple1 entry1)
+    (table, multiple, entry)
 
-/-- [ecc_25519::edwards::multiples]:
-    Source: 'src/edwards.rs', lines 576:0-585:1 -/
-def edwards.multiples
+/-- [ecc_25519::edwards::signed_multiples]:
+    Source: 'src/edwards.rs', lines 631:0-647:1 -/
+def edwards.signed_multiples
   (point : edwards.EdwardsPoint) :
-  Result (Array edwards.EdwardsPoint 16#usize)
+  Result (Array edwards.ProjectiveNiels 8#usize)
   := do
-  let table := Array.repeat 16#usize edwards.EdwardsPoint.IDENTITY
-  edwards.multiples_loop point table 1#usize
+  let single ← edwards.EdwardsPoint.niels point
+  let table := Array.repeat 8#usize single
+  edwards.signed_multiples_loop single table point 1#usize
+
+/-- [ecc_25519::edwards::offset_scalar]: loop body 0:
+    Source: 'src/edwards.rs', lines 618:4-623:5 -/
+@[rust_loop_body]
+def edwards.offset_scalar_loop.body
+  (k : Array Std.U8 32#usize) (out : Array Std.U8 32#usize) (carry : Std.U16)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 32#usize) × Std.U16 × Std.Usize) ((Array
+    Std.U8 32#usize) × Std.U16))
+  := do
+  if i < 32#usize
+  then
+    let i1 ← Array.index_usize k i
+    let i2 ← lift (core.convert.num.FromU64U8.from i1)
+    let i3 ← ct_choice.barrier.hide i2
+    let a ← lift (core.num.U64.to_le_bytes i3)
+    let i4 ← Array.index_usize a 0#usize
+    let i5 ← lift (core.convert.num.FromU16U8.from i4)
+    let i6 ← i5 + 136#u16
+    let sum ← i6 + carry
+    let a1 ← lift (core.num.U16.to_le_bytes sum)
+    let i7 ← Array.index_usize a1 0#usize
+    let a2 ← Array.update out i i7
+    let carry1 ← sum >>> 8#i32
+    let i8 ← i + 1#usize
+    ok (cont (a2, carry1, i8))
+  else ok (done (out, carry))
+
+/-- [ecc_25519::edwards::offset_scalar]: loop 0:
+    Source: 'src/edwards.rs', lines 618:4-623:5 -/
+@[rust_loop]
+def edwards.offset_scalar_loop
+  (k : Array Std.U8 32#usize) (out : Array Std.U8 32#usize) (carry : Std.U16)
+  (i : Std.Usize) :
+  Result ((Array Std.U8 32#usize) × Std.U16)
+  := do
+  loop
+    (fun (out1, carry1, i1) => edwards.offset_scalar_loop.body k out1 carry1
+      i1)
+    (out, carry, i)
+
+/-- [ecc_25519::edwards::offset_scalar]:
+    Source: 'src/edwards.rs', lines 613:0-625:1 -/
+def edwards.offset_scalar
+  (k : Array Std.U8 32#usize) :
+  Result ((Array Std.U8 32#usize) × Std.U64)
+  := do
+  let out := Array.repeat 32#usize 0#u8
+  let (out1, carry) ← edwards.offset_scalar_loop k out 0#u16 0#usize
+  let i ← lift (core.convert.num.FromU64U16.from carry)
+  ok (out1, i)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul]: loop body 0:
-    Source: 'src/edwards.rs', lines 338:8-343:9
+    Source: 'src/edwards.rs', lines 365:8-379:9
     Visibility: public -/
 @[rust_loop_body]
 def edwards.EdwardsPoint.mul_loop.body
-  (k : Array Std.U8 32#usize) (table : Array edwards.EdwardsPoint 16#usize)
-  (acc : edwards.EdwardsPoint) (window : Std.Usize) :
+  (table : Array edwards.ProjectiveNiels 8#usize)
+  (offset : Array Std.U8 32#usize) (acc : edwards.EdwardsPoint)
+  (window : Std.Usize) :
   Result (ControlFlow (edwards.EdwardsPoint × Std.Usize) edwards.EdwardsPoint)
   := do
   if window > 0#usize
   then
     let window1 ← window - 1#usize
-    let ep ← edwards.EdwardsPoint.double acc
-    let ep1 ← edwards.EdwardsPoint.double ep
-    let ep2 ← edwards.EdwardsPoint.double ep1
-    let acc1 ← edwards.EdwardsPoint.double ep2
+    let c ← edwards.EdwardsPoint.double_completed acc
+    let ep ← edwards.Completed.projective c
+    let step ← edwards.EdwardsPoint.double_completed ep
+    let ep1 ← edwards.Completed.projective step
+    let c1 ← edwards.EdwardsPoint.double_completed ep1
+    let step1 ← edwards.Completed.projective c1
     let i ← window1 / 2#usize
-    let i1 ← Array.index_usize k i
-    let i2 ← window1 % 2#usize
-    let i3 ← 4#usize * i2
-    let i4 ← i1 >>> i3
-    let digit ← lift (i4 &&& 15#u8)
-    let i5 ← lift (core.convert.num.FromU64U8.from digit)
-    let ep3 ← edwards.lookup table i5
-    let acc2 ← edwards.EdwardsPoint.add acc1 ep3
-    ok (cont (acc2, window1))
+    let i1 ← Array.index_usize offset i
+    let i2 ← lift (core.convert.num.FromU64U8.from i1)
+    let i3 ← ct_choice.barrier.hide i2
+    let i4 ← window1 % 2#usize
+    let i5 ← 4#usize * i4
+    let i6 ← i3 >>> i5
+    let nibble ← lift (i6 &&& 15#u64)
+    let c2 ← edwards.EdwardsPoint.double_completed step1
+    let ep2 ← edwards.Completed.extended c2
+    let pn ← edwards.signed_lookup table nibble
+    let added ← edwards.EdwardsPoint.add_niels_completed ep2 pn
+    if window1 = 0#usize
+    then
+      let acc1 ← edwards.Completed.extended added
+      ok (cont (acc1, window1))
+    else
+      let acc1 ← edwards.Completed.projective added
+      ok (cont (acc1, window1))
   else ok (done acc)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul]: loop 0:
-    Source: 'src/edwards.rs', lines 338:8-343:9
+    Source: 'src/edwards.rs', lines 365:8-379:9
     Visibility: public -/
 @[rust_loop]
 def edwards.EdwardsPoint.mul_loop
-  (k : Array Std.U8 32#usize) (table : Array edwards.EdwardsPoint 16#usize)
-  (acc : edwards.EdwardsPoint) (window : Std.Usize) :
+  (table : Array edwards.ProjectiveNiels 8#usize)
+  (offset : Array Std.U8 32#usize) (acc : edwards.EdwardsPoint)
+  (window : Std.Usize) :
   Result edwards.EdwardsPoint
   := do
   loop
-    (fun (acc1, window1) => edwards.EdwardsPoint.mul_loop.body k table acc1
-      window1)
+    (fun (acc1, window1) => edwards.EdwardsPoint.mul_loop.body table offset
+      acc1 window1)
     (acc, window)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul]:
-    Source: 'src/edwards.rs', lines 332:4-345:5
+    Source: 'src/edwards.rs', lines 358:4-382:5
     Visibility: public -/
 def edwards.EdwardsPoint.mul
   (self : edwards.EdwardsPoint) (k : Array Std.U8 32#usize) :
   Result edwards.EdwardsPoint
   := do
   let _ ← ecc_field.dit.no_dit.Guard.set
-  let table ← edwards.multiples self
+  let table ← edwards.signed_multiples self
+  let (offset, carry) ← edwards.offset_scalar k
+  let c ← ct_choice.choice.Choice.from_bit carry
+  let acc ← edwards.EdwardsPoint.select edwards.EdwardsPoint.IDENTITY self c
   let window ← edwards.WINDOWS
-  edwards.EdwardsPoint.mul_loop k table edwards.EdwardsPoint.IDENTITY window
+  let acc1 ← edwards.EdwardsPoint.mul_loop table offset acc window
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) offset
+  ok acc1
 
 /-- [ecc_25519::edwards::IDENTITY_WORDS]
-    Source: 'src/edwards.rs', lines 537:0-537:73 -/
+    Source: 'src/edwards.rs', lines 574:0-574:73 -/
 @[global_simps, irreducible]
 def edwards.IDENTITY_WORDS : Result (Array Std.U64 12#usize) :=
   base_table.AffineNiels.words base_table.AffineNiels.IDENTITY
 
 /-- [ecc_25519::edwards::row_lookup]: loop body 0:
-    Source: 'src/edwards.rs', lines 552:4-555:5 -/
+    Source: 'src/edwards.rs', lines 589:4-592:5 -/
 @[rust_loop_body]
 def edwards.row_lookup_loop0.body
   (zero : Std.U64) (words : Array Std.U64 12#usize) (word : Std.Usize) :
@@ -2790,7 +2946,7 @@ def edwards.row_lookup_loop0.body
   else ok (done words)
 
 /-- [ecc_25519::edwards::row_lookup]: loop 0:
-    Source: 'src/edwards.rs', lines 552:4-555:5 -/
+    Source: 'src/edwards.rs', lines 589:4-592:5 -/
 @[rust_loop]
 def edwards.row_lookup_loop0
   (zero : Std.U64) (words : Array Std.U64 12#usize) (word : Std.Usize) :
@@ -2801,7 +2957,7 @@ def edwards.row_lookup_loop0
     (words, word)
 
 /-- [ecc_25519::edwards::row_lookup]: loop body 2:
-    Source: 'src/edwards.rs', lines 562:8-565:9 -/
+    Source: 'src/edwards.rs', lines 599:8-602:9 -/
 @[rust_loop_body]
 def edwards.row_lookup_loop1_loop0.body
   (row : Array (Array Std.U64 12#usize) 16#usize) (entry : Std.Usize)
@@ -2823,7 +2979,7 @@ def edwards.row_lookup_loop1_loop0.body
   else ok (done words)
 
 /-- [ecc_25519::edwards::row_lookup]: loop 2:
-    Source: 'src/edwards.rs', lines 562:8-565:9 -/
+    Source: 'src/edwards.rs', lines 599:8-602:9 -/
 @[rust_loop]
 def edwards.row_lookup_loop1_loop0
   (row : Array (Array Std.U64 12#usize) 16#usize)
@@ -2837,7 +2993,7 @@ def edwards.row_lookup_loop1_loop0
     (words, word)
 
 /-- [ecc_25519::edwards::row_lookup]: loop body 1:
-    Source: 'src/edwards.rs', lines 558:4-567:5 -/
+    Source: 'src/edwards.rs', lines 595:4-604:5 -/
 @[rust_loop_body]
 def edwards.row_lookup_loop1.body
   (row : Array (Array Std.U64 12#usize) 16#usize) (magnitude : Std.U64)
@@ -2858,7 +3014,7 @@ def edwards.row_lookup_loop1.body
   else ok (done words)
 
 /-- [ecc_25519::edwards::row_lookup]: loop 1:
-    Source: 'src/edwards.rs', lines 558:4-567:5 -/
+    Source: 'src/edwards.rs', lines 595:4-604:5 -/
 @[rust_loop]
 def edwards.row_lookup_loop1
   (row : Array (Array Std.U64 12#usize) 16#usize) (magnitude : Std.U64)
@@ -2871,7 +3027,7 @@ def edwards.row_lookup_loop1
     (words, entry)
 
 /-- [ecc_25519::edwards::row_lookup]:
-    Source: 'src/edwards.rs', lines 543:0-570:1 -/
+    Source: 'src/edwards.rs', lines 580:0-607:1 -/
 def edwards.row_lookup
   (row : Array (Array Std.U64 12#usize) 16#usize) (magnitude : Std.U64)
   (negative : ct_choice.choice.Choice) :
@@ -2887,22 +3043,22 @@ def edwards.row_lookup
   base_table.AffineNiels.select out an negative
 
 /-- [ecc_25519::edwards::SCALAR_WORDS]
-    Source: 'src/edwards.rs', lines 489:0-489:30 -/
+    Source: 'src/edwards.rs', lines 526:0-526:30 -/
 @[global_simps, irreducible] def edwards.SCALAR_WORDS : Std.Usize := 4#usize
 
 /-- [ecc_25519::edwards::DIGIT_BIAS]
-    Source: 'src/edwards.rs', lines 488:0-488:46 -/
+    Source: 'src/edwards.rs', lines 525:0-525:46 -/
 @[global_simps, irreducible]
 def edwards.DIGIT_BIAS : Result Std.U64 := do
   let i ← base_table.DIGIT_BITS - 1#usize
   1#u64 <<< i
 
 /-- [ecc_25519::edwards::DIGIT_MASK]
-    Source: 'src/edwards.rs', lines 487:0-487:29 -/
+    Source: 'src/edwards.rs', lines 524:0-524:29 -/
 @[global_simps, irreducible] def edwards.DIGIT_MASK : Std.U64 := 255#u64
 
 /-- [ecc_25519::edwards::position_bits]:
-    Source: 'src/edwards.rs', lines 483:0-485:1 -/
+    Source: 'src/edwards.rs', lines 520:0-522:1 -/
 def edwards.position_bits (i : Std.Usize) : Result Std.U64 := do
   let i1 ← lift (UScalar.cast .U64 i)
   let i2 ← i1 + 1#u64
@@ -2911,7 +3067,7 @@ def edwards.position_bits (i : Std.Usize) : Result Std.U64 := do
   ok (i3 &&& i4)
 
 /-- [ecc_25519::edwards::stored_digits]: loop body 0:
-    Source: 'src/edwards.rs', lines 507:4-527:5 -/
+    Source: 'src/edwards.rs', lines 544:4-564:5 -/
 @[rust_loop_body]
 def edwards.stored_digits_loop.body
   (k : Array Std.U8 32#usize) (stored : Array Std.U64 52#usize)
@@ -2970,7 +3126,7 @@ def edwards.stored_digits_loop.body
   else ok (done (stored, buffer, buffered, next, carry))
 
 /-- [ecc_25519::edwards::stored_digits]: loop 0:
-    Source: 'src/edwards.rs', lines 507:4-527:5 -/
+    Source: 'src/edwards.rs', lines 544:4-564:5 -/
 @[rust_loop]
 def edwards.stored_digits_loop
   (k : Array Std.U8 32#usize) (stored : Array Std.U64 52#usize)
@@ -2986,7 +3142,7 @@ def edwards.stored_digits_loop
     (stored, buffer, buffered, next, carry, digit)
 
 /-- [ecc_25519::edwards::stored_digits]:
-    Source: 'src/edwards.rs', lines 499:0-535:1 -/
+    Source: 'src/edwards.rs', lines 536:0-572:1 -/
 def edwards.stored_digits
   (k : Array Std.U8 32#usize) : Result (Array Std.U64 52#usize) := do
   let stored := Array.repeat 52#usize 0#u64
@@ -3007,7 +3163,7 @@ def edwards.stored_digits
   Array.update stored1 i8 i7
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul_base]: loop body 0:
-    Source: 'src/edwards.rs', lines 360:8-371:9
+    Source: 'src/edwards.rs', lines 397:8-408:9
     Visibility: public -/
 @[rust_loop_body]
 def edwards.EdwardsPoint.mul_base_loop.body
@@ -3038,7 +3194,7 @@ def edwards.EdwardsPoint.mul_base_loop.body
   else ok (done acc)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul_base]: loop 0:
-    Source: 'src/edwards.rs', lines 360:8-371:9
+    Source: 'src/edwards.rs', lines 397:8-408:9
     Visibility: public -/
 @[rust_loop]
 def edwards.EdwardsPoint.mul_base_loop
@@ -3052,7 +3208,7 @@ def edwards.EdwardsPoint.mul_base_loop
     (acc, row)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul_base]:
-    Source: 'src/edwards.rs', lines 354:4-374:5
+    Source: 'src/edwards.rs', lines 391:4-411:5
     Visibility: public -/
 def edwards.EdwardsPoint.mul_base
   (k : Array Std.U8 32#usize) : Result edwards.EdwardsPoint := do
@@ -3067,11 +3223,11 @@ def edwards.EdwardsPoint.mul_base
   ok acc
 
 /-- [ecc_25519::edwards::NAF_DIGITS]
-    Source: 'src/edwards.rs', lines 432:0-432:30 -/
+    Source: 'src/edwards.rs', lines 469:0-469:30 -/
 @[global_simps, irreducible] def edwards.NAF_DIGITS : Std.Usize := 256#usize
 
 /-- [ecc_25519::edwards::non_adjacent_form]: loop body 0:
-    Source: 'src/edwards.rs', lines 448:4-451:5 -/
+    Source: 'src/edwards.rs', lines 485:4-488:5 -/
 @[rust_loop_body]
 def edwards.non_adjacent_form_loop0.body
   (k : Array Std.U8 32#usize) (limbs : Array Std.U64 5#usize) (i : Std.Usize) :
@@ -3094,7 +3250,7 @@ def edwards.non_adjacent_form_loop0.body
   else ok (done limbs)
 
 /-- [ecc_25519::edwards::non_adjacent_form]: loop 0:
-    Source: 'src/edwards.rs', lines 448:4-451:5 -/
+    Source: 'src/edwards.rs', lines 485:4-488:5 -/
 @[rust_loop]
 def edwards.non_adjacent_form_loop0
   (k : Array Std.U8 32#usize) (limbs : Array Std.U64 5#usize) (i : Std.Usize) :
@@ -3105,7 +3261,7 @@ def edwards.non_adjacent_form_loop0
     (limbs, i)
 
 /-- [ecc_25519::edwards::non_adjacent_form]: loop body 1:
-    Source: 'src/edwards.rs', lines 458:4-479:5 -/
+    Source: 'src/edwards.rs', lines 495:4-516:5 -/
 @[rust_loop_body]
 def edwards.non_adjacent_form_loop1.body
   (width : Std.U32) (limbs : Array Std.U64 5#usize) (window_mask : Std.U64)
@@ -3162,7 +3318,7 @@ def edwards.non_adjacent_form_loop1.body
   else ok (done naf)
 
 /-- [ecc_25519::edwards::non_adjacent_form]: loop 1:
-    Source: 'src/edwards.rs', lines 458:4-479:5 -/
+    Source: 'src/edwards.rs', lines 495:4-516:5 -/
 @[rust_loop]
 def edwards.non_adjacent_form_loop1
   (width : Std.U32) (limbs : Array Std.U64 5#usize) (window_mask : Std.U64)
@@ -3176,7 +3332,7 @@ def edwards.non_adjacent_form_loop1
     (naf, carry, position)
 
 /-- [ecc_25519::edwards::non_adjacent_form]:
-    Source: 'src/edwards.rs', lines 444:0-481:1 -/
+    Source: 'src/edwards.rs', lines 481:0-518:1 -/
 def edwards.non_adjacent_form
   (k : Array Std.U8 32#usize) (width : Std.U32) :
   Result (Array Std.I8 256#usize)
@@ -3192,22 +3348,22 @@ def edwards.non_adjacent_form
     0#usize
 
 /-- [ecc_25519::edwards::BASE_NAF_WIDTH]
-    Source: 'src/edwards.rs', lines 431:0-431:30 -/
+    Source: 'src/edwards.rs', lines 468:0-468:30 -/
 @[global_simps, irreducible] def edwards.BASE_NAF_WIDTH : Std.U32 := 8#u32
 
 /-- [ecc_25519::edwards::POINT_NAF_WIDTH]
-    Source: 'src/edwards.rs', lines 429:0-429:31 -/
+    Source: 'src/edwards.rs', lines 466:0-466:31 -/
 @[global_simps, irreducible] def edwards.POINT_NAF_WIDTH : Std.U32 := 5#u32
 
 /-- [ecc_25519::edwards::POINT_ODD_ENTRIES]
-    Source: 'src/edwards.rs', lines 430:0-430:60 -/
+    Source: 'src/edwards.rs', lines 467:0-467:60 -/
 @[global_simps, irreducible]
 def edwards.POINT_ODD_ENTRIES : Result Std.Usize := do
   let i ← edwards.POINT_NAF_WIDTH - 2#u32
   1#usize <<< i
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul_base_double_vartime]: loop body 0:
-    Source: 'src/edwards.rs', lines 392:8-396:9
+    Source: 'src/edwards.rs', lines 429:8-433:9
     Visibility: public -/
 @[rust_loop_body]
 def edwards.EdwardsPoint.mul_base_double_vartime_loop0.body
@@ -3229,7 +3385,7 @@ def edwards.EdwardsPoint.mul_base_double_vartime_loop0.body
   else ok (done odd)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul_base_double_vartime]: loop 0:
-    Source: 'src/edwards.rs', lines 392:8-396:9
+    Source: 'src/edwards.rs', lines 429:8-433:9
     Visibility: public -/
 @[rust_loop]
 def edwards.EdwardsPoint.mul_base_double_vartime_loop0
@@ -3245,7 +3401,7 @@ def edwards.EdwardsPoint.mul_base_double_vartime_loop0
     (odd, multiple, entry)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul_base_double_vartime]: loop body 1:
-    Source: 'src/edwards.rs', lines 399:8-401:9
+    Source: 'src/edwards.rs', lines 436:8-438:9
     Visibility: public -/
 @[rust_loop_body]
 def edwards.EdwardsPoint.mul_base_double_vartime_loop1.body
@@ -3267,7 +3423,7 @@ def edwards.EdwardsPoint.mul_base_double_vartime_loop1.body
   else ok (done top)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul_base_double_vartime]: loop 1:
-    Source: 'src/edwards.rs', lines 399:8-401:9
+    Source: 'src/edwards.rs', lines 436:8-438:9
     Visibility: public -/
 @[rust_loop]
 def edwards.EdwardsPoint.mul_base_double_vartime_loop1
@@ -3281,7 +3437,7 @@ def edwards.EdwardsPoint.mul_base_double_vartime_loop1
     top
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul_base_double_vartime]: loop body 2:
-    Source: 'src/edwards.rs', lines 404:8-424:9
+    Source: 'src/edwards.rs', lines 441:8-461:9
     Visibility: public -/
 @[rust_loop_body]
 def edwards.EdwardsPoint.mul_base_double_vartime_loop2.body
@@ -3335,7 +3491,7 @@ def edwards.EdwardsPoint.mul_base_double_vartime_loop2.body
   else ok (done acc)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul_base_double_vartime]: loop 2:
-    Source: 'src/edwards.rs', lines 404:8-424:9
+    Source: 'src/edwards.rs', lines 441:8-461:9
     Visibility: public -/
 @[rust_loop]
 def edwards.EdwardsPoint.mul_base_double_vartime_loop2
@@ -3351,7 +3507,7 @@ def edwards.EdwardsPoint.mul_base_double_vartime_loop2
     (top, acc)
 
 /-- [ecc_25519::edwards::{ecc_25519::edwards::EdwardsPoint}::mul_base_double_vartime]:
-    Source: 'src/edwards.rs', lines 384:4-426:5
+    Source: 'src/edwards.rs', lines 421:4-463:5
     Visibility: public -/
 def edwards.EdwardsPoint.mul_base_double_vartime
   (a : Array Std.U8 32#usize) (point : edwards.EdwardsPoint)
@@ -3374,7 +3530,7 @@ def edwards.EdwardsPoint.mul_base_double_vartime
     edwards.EdwardsPoint.IDENTITY
 
 /-- [ecc_25519::edwards::NAF_LIMBS]
-    Source: 'src/edwards.rs', lines 433:0-433:27 -/
+    Source: 'src/edwards.rs', lines 470:0-470:27 -/
 @[global_simps, irreducible] def edwards.NAF_LIMBS : Std.Usize := 5#usize
 
 /-- [ecc_25519::field::radix25::{ecc_25519::field::FieldElement}::mul_a24]: loop body 0:
