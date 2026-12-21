@@ -7238,7 +7238,7 @@ def schedule.master_secret
   schedule.extract providerProviderInst p alg s s1
 
 /-- [tls_client::handshake::application_secrets]:
-    Source: 'src/handshake.rs', lines 813:0-838:1 -/
+    Source: 'src/handshake.rs', lines 820:0-845:1 -/
 def handshake.application_secrets
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -7291,7 +7291,7 @@ def handshake.application_secrets
     }
 
 /-- [tls_client::handshake::EMPTY_CERTIFICATE]
-    Source: 'src/handshake.rs', lines 770:0-770:74 -/
+    Source: 'src/handshake.rs', lines 776:0-776:74 -/
 @[global_simps, irreducible]
 def handshake.EMPTY_CERTIFICATE : Array Std.U8 8#usize :=
   Array.make 8#usize [
@@ -7555,7 +7555,7 @@ def connection.Io.install_read
   ok { self with read := (some p) }
 
 /-- [tls_client::handshake::finished]:
-    Source: 'src/handshake.rs', lines 776:0-811:1 -/
+    Source: 'src/handshake.rs', lines 783:0-818:1 -/
 def handshake.finished
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -7990,7 +7990,7 @@ def messages.Chain.new
   ok { body, spans }
 
 /-- [tls_client::handshake::certificate_verify]:
-    Source: 'src/handshake.rs', lines 747:0-768:1 -/
+    Source: 'src/handshake.rs', lines 753:0-774:1 -/
 def handshake.certificate_verify
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -8874,7 +8874,7 @@ def handshake.OfferData.offer
     }
 
 /-- [tls_client::handshake::certificate]:
-    Source: 'src/handshake.rs', lines 717:0-741:1 -/
+    Source: 'src/handshake.rs', lines 722:0-746:1 -/
 def handshake.certificate
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -8959,7 +8959,7 @@ def messages.decode_certificate_request
       messages.CertificateRequest (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::handshake::certificate_request]:
-    Source: 'src/handshake.rs', lines 693:0-711:1 -/
+    Source: 'src/handshake.rs', lines 697:0-715:1 -/
 def handshake.certificate_request
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -9030,7 +9030,7 @@ def messages.decode_encrypted_extensions
       messages.Extensions (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::handshake::position]: loop body 0:
-    Source: 'src/handshake.rs', lines 683:4-685:5 -/
+    Source: 'src/handshake.rs', lines 686:4-688:5 -/
 @[rust_loop_body]
 def handshake.position_loop.body
   {T : Type _} (coreconvertAsRefTSliceU8Inst : core.convert.AsRef T (Slice
@@ -9052,7 +9052,7 @@ def handshake.position_loop.body
   else ok (done i)
 
 /-- [tls_client::handshake::position]: loop 0:
-    Source: 'src/handshake.rs', lines 683:4-685:5 -/
+    Source: 'src/handshake.rs', lines 686:4-688:5 -/
 @[rust_loop]
 def handshake.position_loop
   {T : Type _} (coreconvertAsRefTSliceU8Inst : core.convert.AsRef T (Slice
@@ -9065,7 +9065,7 @@ def handshake.position_loop
     i
 
 /-- [tls_client::handshake::position]:
-    Source: 'src/handshake.rs', lines 680:0-687:1 -/
+    Source: 'src/handshake.rs', lines 683:0-690:1 -/
 def handshake.position
   {T : Type _} (coreconvertAsRefTSliceU8Inst : core.convert.AsRef T (Slice
   Std.U8)) (list : Slice T) («name» : Slice Std.U8) :
@@ -9079,7 +9079,7 @@ def handshake.position
   else ok none
 
 /-- [tls_client::handshake::encrypted_extensions]:
-    Source: 'src/handshake.rs', lines 659:0-674:1 -/
+    Source: 'src/handshake.rs', lines 662:0-677:1 -/
 def handshake.encrypted_extensions
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -9336,7 +9336,7 @@ def transcript.after_retry
   ok { hash := hash3, alg }
 
 /-- [tls_client::handshake::copy_publics]: loop body 0:
-    Source: 'src/handshake.rs', lines 646:4-652:5 -/
+    Source: 'src/handshake.rs', lines 648:4-654:5 -/
 @[rust_loop_body]
 def handshake.copy_publics_loop.body
   (client_hello : Slice Std.U8) (offer : handshake.OfferData)
@@ -9375,7 +9375,7 @@ def handshake.copy_publics_loop.body
   else ok (done publics)
 
 /-- [tls_client::handshake::copy_publics]: loop 0:
-    Source: 'src/handshake.rs', lines 646:4-652:5 -/
+    Source: 'src/handshake.rs', lines 648:4-654:5 -/
 @[rust_loop]
 def handshake.copy_publics_loop
   (client_hello : Slice Std.U8) (offer : handshake.OfferData)
@@ -9388,7 +9388,7 @@ def handshake.copy_publics_loop
     (publics, «at», i)
 
 /-- [tls_client::handshake::copy_publics]:
-    Source: 'src/handshake.rs', lines 642:0-653:1 -/
+    Source: 'src/handshake.rs', lines 644:0-655:1 -/
 @[reducible]
 def handshake.copy_publics
   (client_hello : Slice Std.U8) (shares_at : Std.Usize)
@@ -9436,7 +9436,7 @@ def group.NamedGroup.from_code
   group.NamedGroup.from_code_loop c 0#usize
 
 /-- [tls_client::handshake::hello_retry_request]:
-    Source: 'src/handshake.rs', lines 585:0-636:1 -/
+    Source: 'src/handshake.rs', lines 587:0-638:1 -/
 def handshake.hello_retry_request
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -9626,7 +9626,7 @@ def handshake.hello_retry_request
       error.AlertDescription.UnexpectedMessage error.Reason.SecondRetry), io)
 
 /-- [tls_client::handshake::install_handshake_keys]:
-    Source: 'src/handshake.rs', lines 565:0-583:1 -/
+    Source: 'src/handshake.rs', lines 566:0-584:1 -/
 def handshake.install_handshake_keys
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -10105,7 +10105,7 @@ def group.KeyShare.agree
         ok (r2, out)
 
 /-- [tls_client::handshake::agree]:
-    Source: 'src/handshake.rs', lines 551:0-563:1 -/
+    Source: 'src/handshake.rs', lines 552:0-564:1 -/
 def handshake.agree
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -10149,7 +10149,7 @@ def group.KeyShare.impl.group
   ok self.group
 
 /-- [tls_client::handshake::is_for]:
-    Source: 'src/handshake.rs', lines 540:0-545:1 -/
+    Source: 'src/handshake.rs', lines 541:0-546:1 -/
 def handshake.is_for
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -10166,7 +10166,7 @@ def handshake.is_for
     ok (i = code)
 
 /-- [tls_client::handshake::take_share]: loop body 0:
-    Source: 'src/handshake.rs', lines 530:4-532:5 -/
+    Source: 'src/handshake.rs', lines 531:4-533:5 -/
 @[rust_loop_body]
 def handshake.take_share_loop.body
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
@@ -10188,7 +10188,7 @@ def handshake.take_share_loop.body
   else ok (done i)
 
 /-- [tls_client::handshake::take_share]: loop 0:
-    Source: 'src/handshake.rs', lines 530:4-532:5 -/
+    Source: 'src/handshake.rs', lines 531:4-533:5 -/
 @[rust_loop]
 def handshake.take_share_loop
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
@@ -10204,7 +10204,7 @@ def handshake.take_share_loop
     i
 
 /-- [tls_client::handshake::take_share]:
-    Source: 'src/handshake.rs', lines 527:0-538:1 -/
+    Source: 'src/handshake.rs', lines 528:0-539:1 -/
 def handshake.take_share
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -10223,7 +10223,7 @@ def handshake.take_share
   else ok none
 
 /-- [tls_client::handshake::server_hello]:
-    Source: 'src/handshake.rs', lines 464:0-521:1 -/
+    Source: 'src/handshake.rs', lines 465:0-522:1 -/
 def handshake.server_hello
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
