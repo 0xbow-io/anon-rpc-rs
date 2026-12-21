@@ -11,10 +11,14 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
+use tls_stream::KnownChain;
+
 use crate::client::Conn;
+use crate::fetch::Origin;
 
 pub(crate) const SHELF_MAX: usize = 64;
 pub(crate) const WORKERS_ON_A_THREAD_MAX: usize = 64;
+pub(crate) const KNOWN_CHAINS_MAX: usize = 16;
 
 pub(crate) enum Fit {
     Take,
@@ -36,9 +40,16 @@ struct Idle {
     keyed_epoch: Option<u64>,
 }
 
+struct Known {
+    origin: Origin,
+    keyed_epoch: Option<u64>,
+    chain: KnownChain,
+}
+
 struct Held {
     owner: Weak<Core>,
     idle: Vec<Idle>,
+    known: Vec<Known>,
 }
 
 thread_local! {
@@ -59,8 +70,18 @@ fn is_open(owner: &Weak<Core>) -> bool {
 
 impl Core {
     fn stale(&self, idle: &Idle) -> bool {
-        idle.keyed_epoch
-            .is_some_and(|epoch| epoch != self.keyed_epoch.load(Ordering::Acquire))
+        self.stale_epoch(idle.keyed_epoch)
+    }
+
+    fn stale_epoch(&self, keyed_epoch: Option<u64>) -> bool {
+        keyed_epoch.is_some_and(|epoch| epoch != self.keyed_epoch.load(Ordering::Acquire))
+    }
+
+    fn epoch_of(&self, origin: &Origin) -> Option<u64> {
+        origin
+            .key
+            .is_some()
+            .then(|| self.keyed_epoch.load(Ordering::Acquire))
     }
 }
 
@@ -82,33 +103,84 @@ impl Shelf {
         if self.is_closed() {
             return;
         }
-        let keyed_epoch = conn
-            .origin
-            .key
-            .is_some()
-            .then(|| self.core.keyed_epoch.load(Ordering::Acquire));
+        let keyed_epoch = self.core.epoch_of(&conn.origin);
         let idle = Idle { conn, keyed_epoch };
         let refused = with_held(|held| {
             let mut gone = prune(held);
-            let at = held.iter().position(|kept| self.owns(kept));
-            let mine = match at {
-                Some(at) => held.get_mut(at),
-                None if held.len() < WORKERS_ON_A_THREAD_MAX => {
-                    held.push(Held {
-                        owner: Arc::downgrade(&self.core),
-                        idle: Vec::new(),
-                    });
-                    held.last_mut()
-                }
-                None => None,
-            };
-            match mine {
+            match self.mine(held) {
                 Some(mine) if mine.idle.len() < SHELF_MAX => mine.idle.push(idle),
                 _ => gone.push(idle),
             }
             gone
         });
         drop(refused);
+    }
+
+    fn mine<'h>(&self, held: &'h mut Vec<Held>) -> Option<&'h mut Held> {
+        match held.iter().position(|kept| self.owns(kept)) {
+            Some(at) => held.get_mut(at),
+            None if held.len() < WORKERS_ON_A_THREAD_MAX => {
+                held.push(Held {
+                    owner: Arc::downgrade(&self.core),
+                    idle: Vec::new(),
+                    known: Vec::new(),
+                });
+                held.last_mut()
+            }
+            None => None,
+        }
+    }
+
+    pub(crate) fn known(&self, origin: &Origin) -> Option<KnownChain> {
+        if self.is_closed() {
+            return None;
+        }
+        with_held(|held| {
+            let mine = held.iter().find(|kept| self.owns(kept))?;
+            mine.known
+                .iter()
+                .find(|known| known.origin == *origin && !self.core.stale_epoch(known.keyed_epoch))
+                .map(|known| known.chain.clone())
+        })
+        .flatten()
+    }
+
+    pub(crate) fn learn(&self, origin: &Origin, chain: KnownChain) {
+        if self.is_closed() {
+            return;
+        }
+        let known = Known {
+            origin: origin.clone(),
+            keyed_epoch: self.core.epoch_of(origin),
+            chain,
+        };
+        let gone = with_held(|held| {
+            let gone = prune(held);
+            let Some(mine) = self.mine(held) else {
+                return gone;
+            };
+            let mut at = mine.known.len();
+            // Bound: `at` falls by one each pass and stops at 0.
+            while at > 0 {
+                at -= 1;
+                let kept = mine.known.get(at).is_some_and(|kept| {
+                    kept.origin != *origin && !self.core.stale_epoch(kept.keyed_epoch)
+                });
+                if !kept {
+                    mine.known.swap_remove(at);
+                }
+            }
+            if mine.known.len() == KNOWN_CHAINS_MAX {
+                mine.known.remove(0);
+            }
+            mine.known.push(known);
+            assert!(
+                mine.known.len() <= KNOWN_CHAINS_MAX,
+                "a shelf keeps at most KNOWN_CHAINS_MAX chains"
+            );
+            gone
+        });
+        drop(gone);
     }
 
     pub(crate) fn take(&self, mut fit: impl FnMut(&mut Conn) -> Fit) -> Option<Box<Conn>> {

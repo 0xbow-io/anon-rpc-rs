@@ -12,6 +12,7 @@ The tls-stream library has no release, and its API might change before 0.1.0.
 - `ROOTS_MAX`, `HANDSHAKE_BYTES_MAX`, `PLAINTEXT_CHUNK_BYTES`, `INCOMING_BYTES`, `INCOMING_BYTES_MAX` and `STEPS_PER_POLL_MAX`, with a typed error at each bound that the server controls.
 - The `sim` feature: `sim::arm` and `sim::CANARIES`, the defects the simulation seeds must catch.
 - `TlsStream::poll_read_into`, which lends the caller's `Vec` to the session: it decrypts straight into it and keeps filling while plaintext is ready.
+- `connect_known` and `TlsStream::take_learned`: a handshake that presents a chain an earlier full check passed, for the same name under the same roots and inside the chain's validity, skips the path check.
 
 ### Changed
 

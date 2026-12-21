@@ -26,6 +26,7 @@ macro_rules! sim_canary {
 mod bounds;
 mod config;
 mod error;
+mod known;
 mod name;
 mod seam;
 mod session;
@@ -39,4 +40,5 @@ pub use bounds::{
 };
 pub use config::TlsConfig;
 pub use error::TlsError;
-pub use stream::{TlsStream, connect};
+pub use known::KnownChain;
+pub use stream::{TlsStream, connect, connect_known};

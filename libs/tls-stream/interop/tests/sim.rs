@@ -13,7 +13,7 @@ use poll_loop::{ByteStream, Net, NetError};
 use rustls::{ServerConfig, ServerConnection};
 use support::{Chain, chain, exchange_for, server_config, write_all};
 use tls_stream::sim::{CANARIES, arm};
-use tls_stream::{TlsConfig, TlsError, TlsStream, connect};
+use tls_stream::{KnownChain, TlsConfig, TlsError, TlsStream, connect, connect_known};
 
 const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const ECHO_CLIENTS: u32 = 3;
@@ -26,6 +26,7 @@ const HEADER_BYTES: usize = 5;
 const SETTLE_MS: u64 = 1_000;
 const HOST: &str = "rpc.sim";
 const WRONG_HOST: &str = "other.sim";
+const UNIX_S_YEAR_5000: u64 = 95_617_584_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Report {
@@ -553,6 +554,70 @@ fn committed_seeds_catch_every_canary() {
             Some("no-such-canary")
         )
         .is_none()
+    );
+}
+
+async fn known_connect(
+    net: &Arc<dyn Net>,
+    config: &Arc<TlsConfig>,
+    name: &str,
+    known: Option<KnownChain>,
+) -> Result<bool, TlsError> {
+    let stream = dial(net).await?;
+    let mut tls = connect_known(config, name, stream, net, known).await?;
+    let learned = tls.take_learned().is_some();
+    poll_fn(|context| tls.poll_close(context))
+        .await
+        .map_err(TlsError::Net)?;
+    Ok(learned)
+}
+
+#[test]
+fn a_known_chain_holds_for_its_name_roots_and_time_alone() {
+    let chain = sim_chain();
+    let world = World::new(0);
+    let server = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)), 443);
+    world.name(HOST, &[server.ip()]).expect("a name");
+    let listener = world.listen(server).expect("a listener");
+    let net = world.net();
+    let config = TlsConfig::from_der_roots(&chain.root).expect("the test root");
+    let same_root = TlsConfig::from_der_roots(&chain.root).expect("the test root again");
+    let (server_reports, _from_server) = mpsc::channel(64);
+    let tls13 = server_config(&chain, &[&rustls::version::TLS13]);
+    net.spawn(Box::pin(serve(
+        Arc::clone(&net),
+        listener,
+        tls13,
+        server_reports,
+    )))
+    .expect("the server");
+    let outcomes = world
+        .block_on(async {
+            let stream = dial(&net).await.expect("a stream");
+            let mut first = connect(&config, HOST, stream, &net)
+                .await
+                .expect("a full check");
+            let known = first.take_learned().expect("a full check teaches its chain");
+            poll_fn(|context| first.poll_close(context))
+                .await
+                .expect("the close");
+            let again = known_connect(&net, &config, HOST, Some(known.clone())).await;
+            let renamed = known_connect(&net, &config, WRONG_HOST, Some(known.clone())).await;
+            let other_roots = known_connect(&net, &same_root, HOST, Some(known.clone())).await;
+            world.set_unix_time_s(UNIX_S_YEAR_5000);
+            let late = known_connect(&net, &config, HOST, Some(known)).await;
+            [again, renamed, other_roots, late]
+        })
+        .expect("the run ends");
+    assert_eq!(
+        outcomes,
+        [
+            Ok(false),
+            Err(TlsError::Certificate(x509_verify::Error::HostnameMismatch)),
+            Ok(true),
+            Err(TlsError::Certificate(x509_verify::Error::Expired)),
+        ],
+        "a known chain skips the check for its own name, roots and validity, and no other"
     );
 }
 

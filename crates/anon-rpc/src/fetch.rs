@@ -392,9 +392,13 @@ async fn connect(
     if !origin.https {
         return Ok(Conn::new(Transport::Plain(stream), started_ms, origin));
     }
-    let tls = tls_stream::connect(&context.tls, &host, stream, &context.net)
+    let known = context.shelf.known(&origin);
+    let mut tls = tls_stream::connect_known(&context.tls, &host, stream, &context.net, known)
         .await
         .map_err(|error| tls_error(&error))?;
+    if let Some(learned) = tls.take_learned() {
+        context.shelf.learn(&origin, learned);
+    }
     context.span(Phase::Tls, started_ms);
     Ok(Conn::new(Transport::Tls(Box::new(tls)), started_ms, origin))
 }

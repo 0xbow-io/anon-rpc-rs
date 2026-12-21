@@ -461,6 +461,7 @@ pub(crate) fn protection<P: Provider>(
     clippy::indexing_slicing,
     reason = "Lean: `server_hello_retry_spec` proves every index in range"
 )]
+#[inline(never)]
 fn server_hello<P: Provider, V: Authenticator<P>>(
     s: WaitServerHello<P>,
     env: &Env<'_, '_, P, V>,
@@ -582,6 +583,7 @@ fn install_handshake_keys<P: Provider>(
     Ok((client_hs, server_hs))
 }
 
+#[inline(never)]
 fn hello_retry_request<P: Provider, V: Authenticator<P>>(
     s: WaitServerHello<P>,
     env: &Env<'_, '_, P, V>,
@@ -656,6 +658,7 @@ fn copy_publics(client_hello: &[u8], shares_at: usize, offer: &OfferData, public
     clippy::indexing_slicing,
     reason = "Lean: `encrypted_extensions_spec` proves every index in range"
 )]
+#[inline(never)]
 fn encrypted_extensions<P: Provider, V: Authenticator<P>>(
     mut k: Keys<P>,
     env: &Env<'_, '_, P, V>,
@@ -690,6 +693,7 @@ fn position<T: AsRef<[u8]>>(list: &[T], name: &[u8]) -> Option<usize> {
     clippy::indexing_slicing,
     reason = "Lean: `certificate_request_spec` proves every index in range"
 )]
+#[inline(never)]
 fn certificate_request<P: Provider>(mut k: Keys<P>, msg: &[u8]) -> Result<State<P>, Error> {
     let cr = messages::decode_certificate_request(&msg[4..])?;
     if !cr.context.is_empty() {
@@ -714,6 +718,7 @@ fn certificate_request<P: Provider>(mut k: Keys<P>, msg: &[u8]) -> Result<State<
     clippy::indexing_slicing,
     reason = "Lean: `certificate_spec` proves every index in range"
 )]
+#[inline(never)]
 fn certificate<P: Provider>(mut k: Keys<P>, msg: &[u8]) -> Result<State<P>, Error> {
     let cert = messages::decode_certificate(&msg[4..], k.offer.offer().extensions)?;
     if !cert.context.is_empty() {
@@ -744,6 +749,7 @@ fn certificate<P: Provider>(mut k: Keys<P>, msg: &[u8]) -> Result<State<P>, Erro
     clippy::indexing_slicing,
     reason = "Lean: `certificate_verify_spec` proves every index in range"
 )]
+#[inline(never)]
 fn certificate_verify<P: Provider, V: Authenticator<P>>(
     s: WaitCertificateVerify<P>,
     env: &Env<'_, '_, P, V>,
@@ -773,6 +779,7 @@ const EMPTY_CERTIFICATE: [u8; 8] = [ht::CERTIFICATE, 0, 0, 4, 0, 0, 0, 0];
     clippy::indexing_slicing,
     reason = "Lean: `finished_spec` proves every index in range"
 )]
+#[inline(never)]
 fn finished<P: Provider, V: Authenticator<P>>(
     mut k: Keys<P>,
     env: &Env<'_, '_, P, V>,

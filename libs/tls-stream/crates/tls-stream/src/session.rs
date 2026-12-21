@@ -5,7 +5,6 @@ use std::sync::mpsc::{Receiver, SyncSender};
 use std::task::{Context, Poll};
 
 use poll_loop::{ByteStream, Net, NetError};
-use tls_client::roots::Roots;
 use tls_client::{Client, Config};
 use tls_client_floor::Floor;
 
@@ -14,6 +13,7 @@ use crate::bounds::{
 };
 use crate::config::{ALPN, GROUPS, KEY_SHARES, SUITES, TlsConfig};
 use crate::error::TlsError;
+use crate::known::{KnownChain, Trust};
 use crate::name::Name;
 use crate::seam::{SeamEntropy, date_time};
 
@@ -27,7 +27,7 @@ pub(crate) enum Request {
 }
 
 pub(crate) enum Answer {
-    Connected,
+    Connected(Option<Box<KnownChain>>),
     Read(Vec<u8>, usize),
     ReadEnd(Vec<u8>),
     Wrote(Vec<u8>),
@@ -68,7 +68,7 @@ impl Reading {
     }
 }
 
-type TlsClient<'c> = Client<'c, Floor<SeamEntropy>, Arc<Roots>>;
+type TlsClient<'c> = Client<'c, Floor<SeamEntropy>, Trust>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -85,6 +85,7 @@ enum Step {
 
 struct Session<'c, S> {
     client: TlsClient<'c>,
+    learned: Receiver<Box<KnownChain>>,
     stream: S,
     mailbox: Mailbox,
     #[cfg(feature = "sim")]
@@ -108,6 +109,7 @@ pub(crate) async fn run<S: ByteStream>(
     stream: S,
     net: Arc<dyn Net>,
     mailbox: Mailbox,
+    known: Option<KnownChain>,
 ) {
     let unix_time_s = net.unix_time_s();
     let time = date_time(unix_time_s);
@@ -119,17 +121,18 @@ pub(crate) async fn run<S: ByteStream>(
         );
     }
     let provider = Floor::new(SeamEntropy(net));
+    let (trust, learned) = Trust::new(Arc::clone(&config.roots), known);
     let client_config = Config {
         cipher_suites: &SUITES,
         groups: &GROUPS,
         key_shares: &KEY_SHARES,
         alpn: &ALPN,
-        verifier: Arc::clone(&config.roots),
+        verifier: trust,
         time,
     };
     match Client::with_tls12(&provider, client_config, name.server_name(), None) {
         Ok(client) => {
-            let mut session = Session::new(client, stream, mailbox, config);
+            let mut session = Session::new(client, learned, stream, mailbox, config);
             poll_fn(|cx| session.poll(cx)).await;
         }
         Err(error) => mailbox.answer(Answer::Failed(TlsError::from_client(error))),
@@ -137,11 +140,18 @@ pub(crate) async fn run<S: ByteStream>(
 }
 
 impl<'c, S: ByteStream> Session<'c, S> {
-    fn new(client: TlsClient<'c>, stream: S, mailbox: Mailbox, config: Arc<TlsConfig>) -> Self {
+    fn new(
+        client: TlsClient<'c>,
+        learned: Receiver<Box<KnownChain>>,
+        stream: S,
+        mailbox: Mailbox,
+        config: Arc<TlsConfig>,
+    ) -> Self {
         #[cfg(not(feature = "sim"))]
         drop(config);
         Self {
             client,
+            learned,
             stream,
             mailbox,
             #[cfg(feature = "sim")]
@@ -249,7 +259,8 @@ impl<'c, S: ByteStream> Session<'c, S> {
     fn after_flush(&mut self, cx: &mut Context<'_>) -> Result<Option<Step>, TlsError> {
         if self.phase == Phase::Connected && !self.announced {
             self.announced = true;
-            self.mailbox.answer(Answer::Connected);
+            let learned = self.learned.try_recv().ok();
+            self.mailbox.answer(Answer::Connected(learned));
             return Ok(Some(Step::Progress));
         }
         if let Some(data) = self.sealed.take() {
