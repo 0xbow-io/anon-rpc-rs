@@ -12,6 +12,7 @@ use poll_loop::{ByteStream, Net, NetError};
 use crate::bounds::{ANSWERS_MAX, PLAINTEXT_CHUNK_BYTES, READ_BYTES_FIRST, REQUESTS_MAX};
 use crate::config::TlsConfig;
 use crate::error::TlsError;
+use crate::known::KnownChain;
 use crate::name::Name;
 use crate::session::{self, Answer, Mailbox, Request};
 
@@ -54,6 +55,7 @@ pub struct TlsStream<S> {
     spare_write: Option<Vec<u8>>,
     read_bytes: usize,
     handshake_ms: u64,
+    learned: Option<Box<KnownChain>>,
     stream: PhantomData<fn() -> S>,
 }
 
@@ -63,6 +65,16 @@ pub async fn connect<S: ByteStream>(
     stream: S,
     net: &Arc<dyn Net>,
 ) -> Result<TlsStream<S>, TlsError> {
+    connect_known(config, server_name, stream, net, None).await
+}
+
+pub async fn connect_known<S: ByteStream>(
+    config: &Arc<TlsConfig>,
+    server_name: &str,
+    stream: S,
+    net: &Arc<dyn Net>,
+    known: Option<KnownChain>,
+) -> Result<TlsStream<S>, TlsError> {
     let name = Name::parse(server_name)?;
     let started_ms = net.now_ms();
     let (requests, requests_in) = sync_channel(REQUESTS_MAX);
@@ -71,7 +83,14 @@ pub async fn connect<S: ByteStream>(
         requests: requests_in,
         answers: answers_out,
     };
-    let driver = session::run(Arc::clone(config), name, stream, Arc::clone(net), mailbox);
+    let driver = session::run(
+        Arc::clone(config),
+        name,
+        stream,
+        Arc::clone(net),
+        mailbox,
+        known,
+    );
     let mut tls = TlsStream {
         driver: Some(Box::pin(driver)),
         requests,
@@ -89,6 +108,7 @@ pub async fn connect<S: ByteStream>(
         spare_write: None,
         read_bytes: READ_BYTES_FIRST,
         handshake_ms: 0,
+        learned: None,
         stream: PhantomData,
     };
     poll_fn(|cx| tls.poll_connected(cx)).await?;
@@ -99,6 +119,10 @@ pub async fn connect<S: ByteStream>(
 impl<S> TlsStream<S> {
     pub fn handshake_ms(&self) -> u64 {
         self.handshake_ms
+    }
+
+    pub fn take_learned(&mut self) -> Option<KnownChain> {
+        self.learned.take().map(|known| *known)
     }
 
     fn poll_connected(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), TlsError>> {
@@ -134,12 +158,13 @@ impl<S> TlsStream<S> {
 
     fn take(&mut self, answer: Answer) {
         match answer {
-            Answer::Connected => {
+            Answer::Connected(learned) => {
                 assert!(
                     matches!(self.life, Life::Handshaking),
                     "a session connects once"
                 );
                 self.life = Life::Open;
+                self.learned = learned;
             }
             Answer::Read(buffer, count) => self.take_read(buffer, count),
             Answer::ReadEnd(buffer) => {
