@@ -495,7 +495,114 @@ fn virtual_hop() {
     report("virtual hop in (1000)", &ours_in, &arti_in);
 }
 
+struct HopCells {
+    material: [u8; MATERIAL_LEN],
+    plain: Vec<Body>,
+    inbound: Vec<Body>,
+}
+
+fn hop_cells() -> HopCells {
+    let material = Sponge::new(b"hop").array::<MATERIAL_LEN>();
+    let plain: Vec<Body> = (0..CELLS)
+        .map(|i| Sponge::new(&i.to_le_bytes()).array())
+        .collect();
+    let (_, mut service_inbound, _) = Pair::initialize(&material)
+        .expect("148")
+        .split_relay_layer();
+    let inbound = plain
+        .iter()
+        .map(|body| {
+            let mut cell = RelayCellBody::from(Box::new(*body));
+            service_inbound.originate(ChanCmd::RELAY, &mut cell);
+            cell.as_ref().try_into().expect("509")
+        })
+        .collect();
+    HopCells {
+        material,
+        plain,
+        inbound,
+    }
+}
+
+fn ops(op: &str, count: usize) {
+    let period = TimePeriod {
+        interval_num: 1234,
+        length_minutes: 1440,
+        offset_s: 43_200,
+    };
+    let arti_period = tor_hscrypto::time::TimePeriod::new(
+        Duration::from_hours(24),
+        UNIX_EPOCH + Duration::from_secs(106_710_633),
+        Duration::from_hours(12),
+    )
+    .expect("period");
+    let key = HsIdKey::try_from(HsId::from(IDENTITY)).expect("valid");
+    let cells = hop_cells();
+    for _ in 0..count {
+        match op {
+            "blind-ours" => {
+                black_box(blind(black_box(&IDENTITY), &period).expect("valid"));
+            }
+            "blind-arti" => {
+                black_box(
+                    black_box(&key)
+                        .compute_blinded_key(arti_period)
+                        .expect("valid"),
+                );
+            }
+            "hop-out-ours" => {
+                let (mut layer, _) = HsLayer::new(&cells.material);
+                let mut body = [0u8; 509];
+                for cell in &cells.plain {
+                    body.copy_from_slice(cell);
+                    black_box(layer.originate(&mut body));
+                }
+            }
+            "hop-out-arti" => {
+                let (mut layer, _, _) = Pair::initialize(&cells.material)
+                    .expect("148")
+                    .split_client_layer();
+                let mut cell = RelayCellBody::from(Box::new([0u8; 509]));
+                for body in &cells.plain {
+                    cell.as_mut().copy_from_slice(body);
+                    black_box(layer.originate_for(ChanCmd::RELAY, &mut cell));
+                }
+            }
+            "hop-in-ours" => {
+                let (mut layer, _) = HsLayer::new(&cells.material);
+                let mut body = [0u8; 509];
+                for cell in &cells.inbound {
+                    body.copy_from_slice(cell);
+                    black_box(layer.decrypt(&mut body).expect("recognized"));
+                }
+            }
+            "hop-in-arti" => {
+                let (_, mut layer, _) = Pair::initialize(&cells.material)
+                    .expect("148")
+                    .split_client_layer();
+                let mut cell = RelayCellBody::from(Box::new([0u8; 509]));
+                for body in &cells.inbound {
+                    cell.as_mut().copy_from_slice(body);
+                    black_box(
+                        layer
+                            .decrypt_inbound(ChanCmd::RELAY, &mut cell)
+                            .expect("recognized"),
+                    );
+                }
+            }
+            _ => panic!("no op {op}"),
+        }
+    }
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if let [_, mode, op, count, ..] = args.as_slice()
+        && mode == "ops"
+    {
+        ops(op, count.parse().expect("a count"));
+        return;
+    }
     address();
     blinding();
     hsdir_index();

@@ -69,7 +69,7 @@ structure base_table.AffineNiels where
   xy2d : field.FieldElement
 
 /-- [ecc_25519::edwards::EdwardsPoint]
-    Source: 'src/edwards.rs', lines 45:0-50:1
+    Source: 'src/edwards.rs', lines 46:0-51:1
     Visibility: public -/
 structure edwards.EdwardsPoint where
   x : field.FieldElement
@@ -84,7 +84,7 @@ structure edwards.EdwardsPoint where
 def field.Sum := field.FieldElement
 
 /-- [ecc_25519::edwards::Completed]
-    Source: 'src/edwards.rs', lines 59:0-64:1 -/
+    Source: 'src/edwards.rs', lines 60:0-65:1 -/
 structure edwards.Completed where
   e : field.Sum
   f : field.Sum
@@ -92,7 +92,7 @@ structure edwards.Completed where
   h : field.Sum
 
 /-- [ecc_25519::edwards::ProjectiveNiels]
-    Source: 'src/edwards.rs', lines 104:0-109:1 -/
+    Source: 'src/edwards.rs', lines 105:0-110:1 -/
 structure edwards.ProjectiveNiels where
   y_plus_x : field.FieldElement
   y_minus_x : field.FieldElement

@@ -284,6 +284,8 @@ name = "ecc-bench"
 version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
+ "curve25519-dalek",
+ "ecc-25519",
  "ecc-ecdsa",
  "ecc-field",
  "ecc-k256",

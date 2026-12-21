@@ -38,8 +38,9 @@ const _: () = assert!(
 const COFACTOR_DOUBLINGS: usize = 3;
 
 const WINDOW_BITS: usize = 4;
-const WINDOW_ENTRIES: usize = 1 << WINDOW_BITS;
 const WINDOWS: usize = 256 / WINDOW_BITS;
+const SIGNED_ENTRIES: usize = 1 << (WINDOW_BITS - 1);
+const DIGIT_OFFSET: u8 = 1 << (WINDOW_BITS - 1);
 
 #[derive(Clone, Copy)]
 pub struct EdwardsPoint {
@@ -109,12 +110,37 @@ struct ProjectiveNiels {
 }
 
 impl ProjectiveNiels {
+    const IDENTITY: Self = Self {
+        y_plus_x: FieldElement::ONE,
+        y_minus_x: FieldElement::ONE,
+        z: FieldElement::ONE,
+        t2d: FieldElement::ZERO,
+    };
+
+    const fn select(a: &Self, b: &Self, choice: Choice) -> Self {
+        Self {
+            y_plus_x: FieldElement::select(&a.y_plus_x, &b.y_plus_x, choice),
+            y_minus_x: FieldElement::select(&a.y_minus_x, &b.y_minus_x, choice),
+            z: FieldElement::select(&a.z, &b.z, choice),
+            t2d: FieldElement::select(&a.t2d, &b.t2d, choice),
+        }
+    }
+
     const fn neg(&self) -> Self {
         Self {
             y_plus_x: self.y_minus_x,
             y_minus_x: self.y_plus_x,
             z: self.z,
             t2d: self.t2d.neg(),
+        }
+    }
+
+    const fn projective(&self) -> EdwardsPoint {
+        EdwardsPoint {
+            x: self.y_plus_x.sub(&self.y_minus_x),
+            y: self.y_plus_x.add(&self.y_minus_x),
+            z: self.z.add(&self.z),
+            t: FieldElement::ZERO,
         }
     }
 }
@@ -331,16 +357,27 @@ impl EdwardsPoint {
     )]
     pub fn mul(&self, k: &[u8; 32]) -> Self {
         let _dit = dit::Guard::set();
-        let table = multiples(self);
-        let mut acc = Self::IDENTITY;
+        let table = signed_multiples(self);
+        let (mut offset, carry) = offset_scalar(k);
+        let mut acc = Self::select(&Self::IDENTITY, self, Choice::from_bit(carry));
         let mut window = WINDOWS;
         // Bound: `window` falls by one each pass and stops at 0.
         while window > 0 {
             window -= 1;
-            acc = acc.double().double().double().double();
-            let digit = (k[window / 2] >> (4 * (window % 2))) & 0x0f;
-            acc = acc.add(&lookup(&table, u64::from(digit)));
+            let step = acc.double_completed().projective().double_completed();
+            let step = step.projective().double_completed().projective();
+            let nibble = (hide(u64::from(offset[window / 2])) >> (4 * (window % 2))) & 0x0f;
+            let added = step
+                .double_completed()
+                .extended()
+                .add_niels_completed(&signed_lookup(&table, nibble));
+            acc = if window == 0 {
+                added.extended()
+            } else {
+                added.projective()
+            };
         }
+        offset.wipe();
         acc
     }
 }
@@ -571,14 +608,39 @@ fn row_lookup(
 
 #[expect(
     clippy::indexing_slicing,
-    reason = "Lean: `multiples_spec` proves every index in range"
+    reason = "Lean: `offset_scalar_spec` proves every index in range"
 )]
-const fn multiples(point: &EdwardsPoint) -> [EdwardsPoint; WINDOW_ENTRIES] {
-    let mut table = [EdwardsPoint::IDENTITY; WINDOW_ENTRIES];
+fn offset_scalar(k: &[u8; 32]) -> ([u8; 32], u64) {
+    let mut out = [0u8; 32];
+    let mut carry = 0u16;
+    let mut i = 0;
+    // Bound: `i` rises by one each pass and stops at 32.
+    while i < 32 {
+        let sum = u16::from(hide(u64::from(k[i])).to_le_bytes()[0]) + 0x88 + carry;
+        out[i] = sum.to_le_bytes()[0];
+        carry = sum >> 8;
+        i += 1;
+    }
+    (out, u64::from(carry))
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Lean: `signed_multiples_spec` proves every index in range"
+)]
+const fn signed_multiples(point: &EdwardsPoint) -> [ProjectiveNiels; SIGNED_ENTRIES] {
+    let single = point.niels();
+    let mut table = [single; SIGNED_ENTRIES];
+    let mut multiple = *point;
     let mut entry = 1;
-    // Bound: `entry` rises by one each pass and stops at `WINDOW_ENTRIES`.
-    while entry < WINDOW_ENTRIES {
-        table[entry] = table[entry - 1].add(point);
+    // Bound: `entry` rises by one each pass and stops at `SIGNED_ENTRIES`.
+    while entry < SIGNED_ENTRIES {
+        multiple = if entry % 2 == 1 {
+            table[entry / 2].projective().double()
+        } else {
+            multiple.add_niels_completed(&single).extended()
+        };
+        table[entry] = multiple.niels();
         entry += 1;
     }
     table
@@ -586,15 +648,21 @@ const fn multiples(point: &EdwardsPoint) -> [EdwardsPoint; WINDOW_ENTRIES] {
 
 #[expect(
     clippy::indexing_slicing,
-    reason = "Lean: `lookup_spec` proves every index in range"
+    reason = "Lean: `signed_lookup_spec` proves every index in range"
 )]
-fn lookup(table: &[EdwardsPoint; WINDOW_ENTRIES], digit: u64) -> EdwardsPoint {
-    let mut out = EdwardsPoint::IDENTITY;
+fn signed_lookup(table: &[ProjectiveNiels; SIGNED_ENTRIES], nibble: u64) -> ProjectiveNiels {
+    let negative = Choice::from_bit(((nibble >> (WINDOW_BITS - 1)) & 1) ^ 1);
+    let magnitude = (nibble ^ (negative.mask() & 0x0f))
+        .wrapping_add(negative.mask() & 1)
+        .wrapping_sub(u64::from(DIGIT_OFFSET))
+        & 0x0f;
+    let mut out = ProjectiveNiels::IDENTITY;
     let mut entry = 0;
-    // Bound: `entry` rises by one each pass and stops at `WINDOW_ENTRIES`.
-    while entry < WINDOW_ENTRIES {
-        out = EdwardsPoint::select(&out, &table[entry], Choice::from_eq(entry as u64, digit));
+    // Bound: `entry` rises by one each pass and stops at `SIGNED_ENTRIES`.
+    while entry < SIGNED_ENTRIES {
+        let hit = Choice::from_eq(entry as u64 + 1, magnitude);
+        out = ProjectiveNiels::select(&out, &table[entry], hit);
         entry += 1;
     }
-    out
+    ProjectiveNiels::select(&out, &out.neg(), negative)
 }
