@@ -6,6 +6,7 @@ import EccField.Proofs.Armv7Words
 import EccField.Proofs.Bytes
 import EccField.Proofs.Octets
 import EccField.Proofs.SafegcdBound
+import EccField.Proofs.WideVartime
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 2000000 in
@@ -22,4 +23,5 @@ carry_over_armv7
   ecc_field.fe_from_montgomery_form_spec ecc_field.fe_to_canonical_spec
   ecc_field.fe_from_be_bytes_spec ecc_field.fe_from_be_bytes_ofOctets
   ecc_field.fe_write_be_bytes_spec ecc_field.public_mul_spec ecc_field.new_public_spec
-  ecc_field.pow_public_spec
+  ecc_field.pow_public_spec ecc_field.wide_mont_mul_spec ecc_field.wide_mont_square_spec
+  ecc_field.wide_pow_vartime_spec

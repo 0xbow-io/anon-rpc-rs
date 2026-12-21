@@ -1,9 +1,10 @@
 /-
 `src/primitive.rs` against RFC 8017 section 5.2.2: `rsavp1` is RSAVP1 for every valid key of at
-most 8,192 bits, at each of its sixteen limb counts, from ecc-field's proof that `pow_public` is
+most 8,192 bits, at each of its seven limb counts, from ecc-field's proof that `pow_vartime` is
 `base ^ exponent mod p`.
 -/
 import RsaVerify.Proofs.Key
+import EccField.Proofs.WideVartime
 
 open Aeneas Aeneas.Std Result
 open rsa_verify
@@ -63,11 +64,13 @@ def Rsavp1Post (key : public_key.PublicKey) (s : Slice Std.U8) (k : Nat)
   | .Err _ => Rsa.Spec.rsavp1 (keyOf key) (osn s.val) = none
   | .Ok _ => m.length = k ∧ Rsa.Spec.rsavp1 (keyOf key) (osn s.val) = some (osn m.val)
 
-/-- RSAVP1 at `N` limbs, for a modulus that fits them. -/
-theorem rsavp1_limbs_spec (N : Std.Usize) (key : public_key.PublicKey) (s m : Slice Std.U8)
-    (hv : ValidKey key) (hN : N.val ≤ 128) (hk : key.n.length ≤ 8 * N.val)
+/-- RSAVP1 at `N` limbs, a multiple of eight, with products of `W = 2N` limbs, for a modulus
+that fits them. -/
+theorem rsavp1_limbs_spec (N W : Std.Usize) (key : public_key.PublicKey) (s m : Slice Std.U8)
+    (hv : ValidKey key) (hN : N.val ≤ 128) (h8 : N.val % 8 = 0) (hN8 : 8 ≤ N.val)
+    (hW : W.val = 2 * N.val) (hk : key.n.length ≤ 8 * N.val)
     (hs : s.length = key.n.length) (hm : m.length = key.n.length) :
-    primitive.rsavp1_limbs N key s m ⦃ r m' => Rsavp1Post key s m.length r m' ⦄ := by
+    primitive.rsavp1_limbs N W key s m ⦃ r m' => Rsavp1Post key s m.length r m' ⦄ := by
   have hmax := usize_max_ge
   have hNm : 8 * N.val ≤ Usize.max := by omega
   obtain ⟨h1, h2, h3, h4⟩ := (check_ok_iff _).mp hv.check
@@ -79,21 +82,18 @@ theorem rsavp1_limbs_spec (N : Std.Usize) (key : public_key.PublicKey) (s m : Sl
   simp only [bind_ok]
   step with os2ip_spec key.n hNm hk as ⟨n, hn⟩
   step with os2ip_spec key.e hNm (by simp only [Slice.length]; omega) as ⟨e, he⟩
-  step with ecc_field.new_public_spec n (by omega) hN as ⟨o, ho⟩
-  cases o with
-  | none => exact absurd ⟨by omega, by omega⟩ ho
-  | some modulus =>
-    obtain ⟨hp, hvalid⟩ := ho
-    simp only [core.option.Option.expect, ofOption, bind_ok]
-    step with os2ip_spec s hNm (by omega) as ⟨x, hx⟩
-    step with ecc_field.pow_public_spec modulus hvalid x e as ⟨o1, ho1⟩
-    rw [hp, hn, hx] at ho1
-    cases o1 with
+  step with os2ip_spec s hNm (by omega) as ⟨x, hx⟩
+  step with ecc_field.wide_pow_vartime_spec W n x e h8 hN8 hN hW as ⟨o1, ho1⟩
+  rw [hn, hx] at ho1
+  cases o1 with
     | none =>
-      have h : Rsavp1Post key s m.length (.Err ()) m := rsavp1_ge (K := keyOf key) ho1
+      have hge : osn key.n.val ≤ osn s.val := by
+        by_contra hc
+        exact ho1 ⟨by omega, by omega, by omega⟩
+      have h : Rsavp1Post key s m.length (.Err ()) m := rsavp1_ge (K := keyOf key) hge
       simpa using h
     | some power =>
-      obtain ⟨hlt, hpow⟩ := ho1
+      obtain ⟨_, _, hlt, hpow⟩ := ho1
       simp only
       step with i2osp_spec power m hNm as ⟨fits, m1, hl, hosn, hfits⟩
       have hpl : val power < 256 ^ m.length := by
@@ -111,28 +111,31 @@ theorem rsavp1_limbs_spec (N : Std.Usize) (key : public_key.PublicKey) (s m : Sl
         rfl
       simpa using h
 
-/-- The sixteen limb counts, as one fact about the match on them. -/
-theorem dispatch {α : Type} (f : Std.Usize → Result α) (p : α → Prop) (b : Nat) (hb : b ≤ 16)
-    (h : ∀ N : Std.Usize, N.val ≤ 128 → 8 * b ≤ N.val → f N ⦃ r => p r ⦄) :
-    (match b with
-      | 1 => f 8#usize
-      | 2 => f 16#usize
-      | 3 => f 24#usize
-      | 4 => f 32#usize
-      | 5 => f 40#usize
-      | 6 => f 48#usize
-      | 7 => f 56#usize
-      | 8 => f 64#usize
-      | 9 => f 72#usize
-      | 10 => f 80#usize
-      | 11 => f 88#usize
-      | 12 => f 96#usize
-      | 13 => f 104#usize
-      | 14 => f 112#usize
-      | 15 => f 120#usize
-      | _ => f 128#usize) ⦃ r => p r ⦄ := by
+/-- The sixteen buckets of 512 bits and the seven limb counts they take, as one fact about the
+match on them. -/
+theorem dispatch {α : Type} (f : Std.Usize → Std.Usize → Result α) (p : α → Prop)
+    (b : Std.Usize) (hb : b.val ≤ 16)
+    (h : ∀ N W : Std.Usize, N.val ≤ 128 → N.val % 8 = 0 → 8 ≤ N.val → W.val = 2 * N.val →
+      8 * b.val ≤ N.val → f N W ⦃ r => p r ⦄) :
+    (match b.val with
+      | 1 => f 8#usize 16#usize
+      | 2 => f 16#usize 32#usize
+      | 3 => f 32#usize 64#usize
+      | 4 => f 32#usize 64#usize
+      | 5 => f 48#usize 96#usize
+      | 6 => f 48#usize 96#usize
+      | 7 => f 64#usize 128#usize
+      | 8 => f 64#usize 128#usize
+      | _ =>
+        if 9#usize <= b
+        then
+          if b <= 12#usize
+          then f 96#usize 192#usize
+          else f 128#usize 256#usize
+        else f 128#usize 256#usize) ⦃ r => p r ⦄ := by
   split
-  all_goals exact h _ (by simp) (by scalar_tac)
+  all_goals try split_ifs
+  all_goals exact h _ _ (by simp) (by simp) (by simp) (by simp) (by scalar_tac)
 
 /-- `rsavp1` is RSAVP1 for every valid key of at most 1,024 octets. -/
 theorem rsavp1_spec (key : public_key.PublicKey) (s m : Slice Std.U8) (hv : ValidKey key)
@@ -168,13 +171,14 @@ theorem rsavp1_spec (key : public_key.PublicKey) (s m : Slice Std.U8) (hv : Vali
     simp
     omega
   simp only [hne, hle, massert, ite_true, bind_ok]
-  have hgo : ∀ N : Std.Usize, N.val ≤ 128 → 8 * bucket.val ≤ N.val →
-      primitive.rsavp1_limbs N key s m ⦃ r m' => Rsavp1Post key s m.length r m' ⦄ := by
-    intro N hN hb
-    apply rsavp1_limbs_spec N key s m hv hN _ hs hm
+  have hgo : ∀ N W : Std.Usize, N.val ≤ 128 → N.val % 8 = 0 → 8 ≤ N.val → W.val = 2 * N.val →
+      8 * bucket.val ≤ N.val →
+      primitive.rsavp1_limbs N W key s m ⦃ r m' => Rsavp1Post key s m.length r m' ⦄ := by
+    intro N W hN h8 hN8 hW hb
+    apply rsavp1_limbs_spec N W key s m hv hN h8 hN8 hW _ hs hm
     simp only [Slice.length]
     omega
-  exact dispatch (fun N => primitive.rsavp1_limbs N key s m) _ bucket.val
-    (by simpa using hle) hgo
+  exact dispatch (fun N W => primitive.rsavp1_limbs N W key s m) _ bucket
+    (by scalar_tac) hgo
 
 end RsaVerify

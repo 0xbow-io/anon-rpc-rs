@@ -48,6 +48,31 @@ theorem pow_public_spec {N : Std.Usize} (m : modulus.Modulus N) (hv : Valid m)
       | some x => val base < val m.p ∧ val x = val base ^ val exponent % val m.p ⦄ :=
   ecc_field.wasm32.pow_public_spec m hv base exponent
 
+/-- **`pow_vartime`** returns `base^exponent mod p` for an odd `p ≥ 3` and `base` below it, and
+`None` for every other `p` and `base`. -/
+theorem wide_pow_vartime_spec {N : Std.Usize} (W : Std.Usize) (p base exponent : Array Std.U64 N)
+    (h8 : N.val % 8 = 0) (hN : 8 ≤ N.val) (hN128 : N.val ≤ 128) (hW : W.val = 2 * N.val) :
+    wide.pow_vartime W p base exponent ⦃ r => match r with
+      | none => ¬ (val p % 2 = 1 ∧ 3 ≤ val p ∧ val base < val p)
+      | some x => val p % 2 = 1 ∧ 3 ≤ val p ∧ val base < val p ∧
+          val x = val base ^ val exponent % val p ⦄ :=
+  ecc_field.wasm32.wide_pow_vartime_spec W p base exponent h8 hN hN128 hW
+
+/-- **`mont_mul`** of `pow_vartime` is Montgomery's product `a b R^-1 mod p`, as
+`public_mul_spec` states it. -/
+theorem wide_mont_mul_spec {N : Std.Usize} (W : Std.Usize) (a b p : Array Std.U64 N)
+    (inv : Array Std.U64 8#usize) (h8 : N.val % 8 = 0) (hN : 8 ≤ N.val) (hW : W.val = 2 * N.val)
+    (hinv : (words p.val 0 8 * val inv + 1) % 2^512 = 0) (ha : val a < val p) :
+    wide.mont_mul W a b p inv ⦃ r => val r < val p ∧ val r * R N % val p = val a * val b % val p ⦄ :=
+  ecc_field.wasm32.wide_mont_mul_spec W a b p inv h8 hN hW hinv ha
+
+/-- **`mont_square`** is `public_mul_spec`'s statement with `b = a`. -/
+theorem wide_mont_square_spec {N : Std.Usize} (W : Std.Usize) (a p : Array Std.U64 N)
+    (inv : Array Std.U64 8#usize) (h8 : N.val % 8 = 0) (hN : 8 ≤ N.val) (hW : W.val = 2 * N.val)
+    (hinv : (words p.val 0 8 * val inv + 1) % 2^512 = 0) (ha : val a < val p) :
+    wide.mont_square W a p inv ⦃ r => val r < val p ∧ val r * R N % val p = val a * val a % val p ⦄ :=
+  ecc_field.wasm32.wide_mont_square_spec W a p inv h8 hN hW hinv ha
+
 section
 variable {F : Type} {N : Std.Usize} (inst : element.FieldParams F N) (m : modulus.Modulus N)
   (hm : inst.MODULUS = ok m) (hv : Valid m) [NeZero (val m.p)]

@@ -50,7 +50,7 @@ Section 3.1 also asks that `n` be a product of distinct odd primes and that `GCD
 
 ## Arithmetic
 
-RSAVP1 runs on the Montgomery arithmetic of `ecc-field`, through a modulus set at run time. `Modulus::new_public` derives `-n^-1 mod 2^64`, `R mod n` by doubling from `2^(modBits - 1)` and `R^2 mod n` by doubling further and squaring five times, and `Modulus::pow_public` exponentiates left to right. Its multiplication adds each digit's product and reduction in one pass over the limbs, two digits per pass. The limb count is a const generic, so the crate compiles 16 instantiations, one per 512 bits from 8 to 128 limbs. Each modulus runs at the smallest that holds it: a 2,048-bit modulus at 32 limbs, a 2,049-bit one at 40.
+RSAVP1 runs on `pow_vartime` of `ecc-field`, Montgomery exponentiation left to right modulo a public modulus. It forms each full product before it reduces it, reduces eight limbs at a time, and converts the signature into Montgomery form by long division. The limb count is a const generic, and the crate compiles seven instantiations, at 8, 16, 32, 48, 64, 96 and 128 limbs, the sizes of the common moduli from 512 to 8,192 bits. Each modulus runs at the smallest that holds it: a 2,048-bit modulus at 32 limbs, a 2,049-bit one at 48. Seven copies keep the program that verifies one signature smaller than one with `rsa`. With sixteen, one per 512 bits, it was larger than with `rsa`.
 
 ## Constant time
 
@@ -99,45 +99,47 @@ cargo build --release --manifest-path libs/rsa/bench/Cargo.toml
 libs/rsa/bench/target/release/measure
 ```
 
-On an Apple M5 Max, an RSASSA-PSS verification takes these instructions and cycles, the least of three runs on a loaded machine:
+On an Apple M5 Max in December 2026, under a load average of 1.4 to 4, an RSASSA-PSS verification takes these instructions and cycles, the median of five runs:
 
-| Modulus | `rsa-verify` | `aws-lc-rs` | `rsa` |
-|---|---|---|---|
-| 2,048 bits | 437,233 instructions, 87,883 cycles | 222,283 instructions, 45,382 cycles | 897,496 instructions, 175,648 cycles |
-| 3,072 bits | 1,009,670 instructions, 194,414 cycles | 448,673 instructions, 82,633 cycles | 2,103,438 instructions, 376,783 cycles |
-| 4,096 bits | 1,771,394 instructions, 316,027 cycles | 757,913 instructions, 153,144 cycles | 3,660,306 instructions, 669,823 cycles |
-| 8,192 bits | 7,038,180 instructions, 1,423,795 cycles | 2,853,719 instructions, 610,789 cycles | 14,204,311 instructions, 2,828,209 cycles |
+| Modulus | `rsa-verify` | `aws-lc-rs` | `ring` | `rsa` |
+|---|---|---|---|---|
+| 2,048 bits | 230,095 instructions, 39,815 cycles | 222,277 instructions, 39,059 cycles | 253,718 instructions, 46,039 cycles | 897,529 instructions, 152,769 cycles |
+| 3,072 bits | 479,902 instructions, 80,450 cycles | 448,765 instructions, 78,969 cycles | 546,087 instructions, 99,022 cycles | 2,103,526 instructions, 332,985 cycles |
+| 4,096 bits | 822,914 instructions, 137,098 cycles | 758,112 instructions, 133,673 cycles | 950,597 instructions, 172,774 cycles | 3,659,905 instructions, 582,392 cycles |
+| 8,192 bits | 3,121,579 instructions, 507,289 cycles | 2,853,189 instructions, 495,693 cycles | 3,689,716 instructions, 676,716 cycles | 14,202,431 instructions, 2,335,332 cycles |
 
-An RSASSA-PKCS1-v1_5 verification retires within 3% of the instructions of an RSASSA-PSS one in each library. `aws-lc-rs` multiplies in ARMv8 assembly and takes 0.43 to 0.52 times the cycles of `rsa-verify`. `rsa-verify` and `aws-lc-rs` allocate nothing on the heap, and `rsa` allocates 45 to 72 times per verification. A stripped program that verifies one signature with `rsa-verify` is 352,304 bytes, against 352,336 with `rsa` and 1,034,800 with `aws-lc-rs`.
+An RSASSA-PKCS1-v1_5 verification retires within 3% of the instructions of an RSASSA-PSS one in each library. `aws-lc-rs` multiplies in ARMv8 assembly and takes 0.97 to 0.98 times the cycles of `rsa-verify`. `rsa-verify` and `aws-lc-rs` allocate nothing on the heap, `ring` allocates 5 times per verification, and `rsa` allocates 45 to 72 times per verification. A stripped program that verifies one signature with `rsa-verify` is 335,776 bytes, against 352,336 with `rsa` and 1,034,800 with `aws-lc-rs`.
 
-`unprefixed-1024` and `unprefixed-2048` verify a signature from `tor-unprefixed.txt` over 32 octets of data, as a Tor client checks an RSA-to-Ed25519 cross-certificate or a consensus signature, against `rsa` with `Pkcs1v15Sign::new_unprefixed`. `aws-lc-rs` has no verification without a `DigestInfo`. On the same machine in December 2026, under a load average of 25 to 35:
+On wasm32 with `simd128`, which `aws-lc-rs` and `ring` don't build for, an RSASSA-PSS verification costs 2,872,119 units of wasmtime fuel and 66,091 ns under Node at 2,048 bits, against 8,126,243 and 167,762 ns with `rsa`, and 10,803,271 and 222,902 ns at 4,096 bits, against 34,918,000 and 610,704 ns.
+
+`unprefixed-1024` and `unprefixed-2048` verify a signature from `tor-unprefixed.txt` over 32 octets of data, as a Tor client checks an RSA-to-Ed25519 cross-certificate or a consensus signature, against `rsa` with `Pkcs1v15Sign::new_unprefixed`. `aws-lc-rs` has no verification without a `DigestInfo`. On the same machine and load:
 
 | Modulus | `rsa-verify` | `rsa` |
 |---|---|---|
-| 1,024 bits | 115,214 instructions, 22,766 cycles, no allocations | 280,917 instructions, 45,523 cycles, 41 allocations |
-| 2,048 bits | 431,445 instructions, 82,095 cycles, no allocations | 891,978 instructions, 160,694 cycles, 43 allocations |
+| 1,024 bits | 64,223 instructions, 11,482 cycles, no allocations | 280,655 instructions, 43,720 cycles, 41 allocations |
+| 2,048 bits | 224,333 instructions, 37,908 cycles, no allocations | 891,892 instructions, 150,936 cycles, 43 allocations |
 
-The benchmark also counts the parts of a verification by `rsa-verify`. `key` is the checks of `PublicKey::new`, `modulus` the Montgomery constants, and `power` the exponentiation. What remains is the conversions, the encoding and the hashes:
+The benchmark also counts the parts of a verification by `rsa-verify`. `key` is the checks of `PublicKey::new`, and `power` the exponentiation with its conversions into and out of Montgomery form. What remains is the conversions of octets, the encoding and the hashes:
 
-| Modulus | `key` | `modulus` | `power` | RSASSA-PSS verification |
-|---|---:|---:|---:|---:|
-| 2,048 bits | 63 | 108,006 | 314,953 | 437,233 |
-| 3,072 bits | 62 | 282,794 | 703,054 | 1,009,670 |
-| 4,096 bits | 62 | 501,446 | 1,238,935 | 1,771,394 |
-| 8,192 bits | 63 | 2,095,570 | 4,896,852 | 7,038,180 |
+| Modulus | `key` | `power` | RSASSA-PSS verification |
+|---|---:|---:|---:|
+| 2,048 bits | 62 | 215,747 | 230,095 |
+| 3,072 bits | 62 | 458,705 | 479,902 |
+| 4,096 bits | 63 | 794,688 | 822,914 |
+| 8,192 bits | 62 | 3,072,938 | 3,121,579 |
 
 Reading a certificate's RSASSA-PSS key and signature identifiers and checking one against the other takes 714 instructions.
 
-`ops stack` measures the stack one verification writes. It paints the stack under its own frame with a pattern, runs the verification, and finds the lowest word that changed. The count leaves out the 512 bytes nearest the measuring frame, and it is the most of three runs after a first. An RSASSA-PSS verification writes this many bytes:
+`ops stack` measures the stack one verification writes. It paints the stack under its own frame with a pattern, runs the verification, and finds the lowest word that changed. The count leaves out the 512 bytes nearest the measuring frame, and it is the most of three runs after a first. An RSASSA-PSS verification writes this many bytes, the median of five runs of `measure`:
 
 | Modulus | `rsa-verify` | `aws-lc-rs` | `rsa` |
 |---|---:|---:|---:|
-| 2,048 bits | 6,712 | 3,952 | 5,648 |
-| 3,072 bits | 8,512 | 4,208 | 18,016 |
-| 4,096 bits | 10,528 | 4,464 | 12,752 |
-| 8,192 bits | 23,296 | 5,488 | 27,424 |
+| 2,048 bits | 6,624 | 4,160 | 6,096 |
+| 3,072 bits | 7,648 | 4,416 | 18,464 |
+| 4,096 bits | 9,160 | 4,672 | 13,200 |
+| 8,192 bits | 15,320 | 5,696 | 27,872 |
 
-The 16 copies of the exponentiation in `rsa-verify` stay out of line, so each verification takes the stack of its own size. The counting allocator and the stack painter are the crate `rsa-bench-meter`, the library's only `unsafe` code.
+The seven copies of the exponentiation in `rsa-verify` stay out of line, so each verification takes the stack of its own size. The counting allocator and the stack painter are the crate `rsa-bench-meter`, the library's only `unsafe` code.
 
 ## Proofs
 

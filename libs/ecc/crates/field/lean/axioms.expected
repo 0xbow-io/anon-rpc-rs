@@ -1,4 +1,4 @@
-axiom-audit: 4582 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 5906 declarations, none beyond propext, Classical.choice, Quot.sound
 'ecc_field.mont4_mul_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.mont4_square_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.mont4_sub_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -45,6 +45,9 @@ axiom-audit: 4582 declarations, none beyond propext, Classical.choice, Quot.soun
 'ecc_field.public_mul_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.new_public_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.pow_public_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_field.wide_mont_mul_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_field.wide_mont_square_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_field.wide_pow_vartime_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.wasm32.mac_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.wasm32.product_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.wasm32.mul_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -76,6 +79,9 @@ axiom-audit: 4582 declarations, none beyond propext, Classical.choice, Quot.soun
 'ecc_field.wasm32.CarryOver.limbs_to_le_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.wasm32.CarryOver.new_public_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.wasm32.CarryOver.pow_public_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_field.wasm32.CarryOver.wide_pow_vartime_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_field.wasm32.CarryOver.wide_mont_mul_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_field.wasm32.CarryOver.wide_mont_square_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.armv7.mul_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.armv7.square_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.armv7.sub_mod_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -105,3 +111,6 @@ axiom-audit: 4582 declarations, none beyond propext, Classical.choice, Quot.soun
 'ecc_field.armv7.CarryOver.limbs_to_le_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.armv7.CarryOver.new_public_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_field.armv7.CarryOver.pow_public_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_field.armv7.CarryOver.wide_pow_vartime_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_field.armv7.CarryOver.wide_mont_mul_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_field.armv7.CarryOver.wide_mont_square_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

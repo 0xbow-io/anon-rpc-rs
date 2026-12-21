@@ -68,7 +68,7 @@ impl<const N: usize> Modulus<N> {
     clippy::indexing_slicing,
     reason = "Lean: `bit_length_spec` proves every index in range"
 )]
-fn bit_length<const N: usize>(value: &[u64; N]) -> usize {
+pub(crate) fn bit_length<const N: usize>(value: &[u64; N]) -> usize {
     let mut top = N;
     // Bound: `top` falls by one each pass and stops at 0.
     while top > 0 && value[top - 1] == 0 {
@@ -86,7 +86,12 @@ fn bit_length<const N: usize>(value: &[u64; N]) -> usize {
     WORD_BITS * (top - 1) + bits
 }
 
-fn doubled<const N: usize>(value: &[u64; N], from: usize, to: usize, p: &[u64; N]) -> [u64; N] {
+pub(crate) fn doubled<const N: usize>(
+    value: &[u64; N],
+    from: usize,
+    to: usize,
+    p: &[u64; N],
+) -> [u64; N] {
     let mut acc = *value;
     let mut step = from;
     // Bound: `step` rises by one each pass and stops at `to`, at most `WORD_BITS * N`.

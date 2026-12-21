@@ -2,10 +2,9 @@
 The functions the extraction reaches and Aeneas's library does not define, written by hand.
 `check.sh` fails when the extraction needs any other.
 
-- ecc-field's `Modulus::new_public` and `Modulus::pow_public` come from that crate's own
-  extraction (`EccField.Funs`), where `ecc_field.new_public_spec` and `ecc_field.pow_public_spec`
-  prove them a Montgomery form of any odd modulus and `base ^ exponent mod p`. Its constant is
-  wrapped below as the computation the extraction expects.
+- ecc-field's `pow_vartime` comes from that crate's own extraction (`EccField.Funs`), where
+  `ecc_field.wide_pow_vartime_spec` proves it `base ^ exponent mod p` for any odd modulus. Its
+  constant is wrapped below as the computation the extraction expects.
 - sha2-hmac's six hashers come from that crate's own extraction (`Sha2Hmac.Funs`), where
   `Sha2Hmac.C256` and `Sha2Hmac.C512` prove them equal to FIPS 180-4.
 -/
