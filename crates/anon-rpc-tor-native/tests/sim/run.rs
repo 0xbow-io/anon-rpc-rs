@@ -33,9 +33,16 @@ const CORRUPT_GUARDS: &[u8] = b"not a guard state file\n";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Opened {
-    Echoed { matches: bool, len: usize },
+    Echoed {
+        matches: bool,
+        len: usize,
+    },
     Refused(Failure),
-    Broke { read: usize, kind: Option<String> },
+    Broke {
+        read: usize,
+        kind: Option<String>,
+        connected: bool,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -277,6 +284,7 @@ fn broke(stream: &TorStream, echoed: &[u8], error: &NetError) -> Opened {
     Opened::Broke {
         read: echoed.len(),
         kind: stream.end_kind().map(|kind| kind.name().to_owned()),
+        connected: stream.is_connected(),
     }
 }
 

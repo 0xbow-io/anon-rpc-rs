@@ -5,8 +5,16 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "write-ignores-room",
+        sentence: "A stream takes writes past the room in its outbox, so a fast writer ends its own stream.",
+    },
+    Canary {
         name: "close-skips-flush",
         sentence: "Closing the client drops the state changes still waiting for their write.",
+    },
+    Canary {
+        name: "flush-drops-rewrites",
+        sentence: "A closing driver drops a state change made while an earlier write of the same file was in flight.",
     },
     Canary {
         name: "flush-spins",

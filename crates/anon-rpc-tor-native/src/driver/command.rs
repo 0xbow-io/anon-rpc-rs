@@ -81,6 +81,7 @@ impl<T: Transport> Driver<T> {
                 reply,
             } => self.open(isolation, &target, Open { reply, mailbox }),
             Command::Write { stream, bytes } => {
+                self.wrote(stream, bytes.len());
                 self.feed(Input::Write {
                     stream,
                     bytes: &bytes,

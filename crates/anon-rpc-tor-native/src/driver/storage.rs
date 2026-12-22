@@ -1,6 +1,6 @@
 use std::task::{Context, Poll};
 
-use anon_rpc_tor::client::{Input, Key, StorageError, Transport};
+use anon_rpc_tor::client::{Input, Key, OUTPUTS_MAX, Output, StorageError, Transport};
 use channel::oneshot;
 use poll_loop::BoxFuture;
 
@@ -42,12 +42,11 @@ impl Pending {
         self.stores.len()
     }
 
-    pub(super) fn poll_stores(&mut self, cx: &mut Context<'_>) {
-        for _ in 0..IN_FLIGHT_MAX {
-            if take_ready(&mut self.stores, cx).is_none() {
-                return;
-            }
-        }
+    pub(super) fn next_stored(
+        &mut self,
+        cx: &mut Context<'_>,
+    ) -> Option<(Key, Result<(), DiskError>)> {
+        take_ready(&mut self.stores, cx).map(|(key, _, stored)| (key, stored))
     }
 
     fn in_flight(&self) -> usize {
@@ -139,6 +138,30 @@ impl<T: Transport> Driver<T> {
             key,
             result: Err(result),
         });
+    }
+
+    pub(super) fn flush_stores(&mut self, cx: &mut Context<'_>) {
+        for _ in 0..IN_FLIGHT_MAX {
+            let Some((key, stored)) = self.storage.next_stored(cx) else {
+                return;
+            };
+            if sim_canary!(self.armed, "flush-drops-rewrites") {
+                continue;
+            }
+            let result = stored.map_err(|error| storage_error(error, self.armed));
+            let Ok(client) = &mut self.client else {
+                return;
+            };
+            client.handle(Input::Stored { key, result });
+            for _ in 0..OUTPUTS_MAX {
+                let Some(output) = client.poll_output() else {
+                    break;
+                };
+                if let Output::Store { key, bytes } = output {
+                    self.storage.store(key, bytes, self.net.now_ms());
+                }
+            }
+        }
     }
 
     fn stored(&mut self, key: Key, started_ms: u64, stored: Result<(), DiskError>) {

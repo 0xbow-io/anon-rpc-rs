@@ -27,13 +27,13 @@ The handle's methods:
 | `bootstrap()` | Resolves when the client has a usable directory, or with the failure that blocked it. A second call after a failure starts again. |
 | `events()` | Progress text, every span the client and the driver record, `Ready`, and `Blocked` with its failure. |
 | `connect(host, port)` | A `TorStream`, a poll-loop `ByteStream`, to `host:port` or to a `.onion` service. |
-| `recover()` | Moves the state files that couldn't be loaded aside, as C tor does, and returns a message per move. It returns `None` when another process holds the state lock. |
+| `recover()` | Moves every state file that exists, `guards` and `build-times`, aside to `<name>.<n>`, whichever one failed to load, and returns a message per move. It returns `None` when another process holds the state lock, on a disk error, when no free `<name>.<n>` is left, or when the recover queue is full. |
 | `close()` | Starts the writes of any state still waiting, then ends the driver when they finish or after `FLUSH_MS_MAX`. Pending opens and bootstraps resolve with `Failure::Closed` at once, and later commands are refused with it. Dropping every handle does the same. |
 
 `Failure` carries the client's `Kind`. `Failure::tor_kind()` names it as Arti's
-`ErrorKind` does, so the cutover can fill `torKind` without a table.
-`is_storage()`, `is_corrupted_state()` and `is_obsolete()` answer the questions
-`anon-rpc` asks of a Tor error.
+`ErrorKind` does, and `anon-rpc` fills `torKind` from it. `anon-rpc` also reads
+`is_storage()` and `is_obsolete()`. It doesn't call `is_corrupted_state()`; it
+compares the `torKind` name instead.
 
 A read or write on a `TorStream` that the exit refused before `CONNECTED`
 fails with `NetError::Failed` and the kind's name. After `CONNECTED`, a stream
@@ -78,6 +78,15 @@ the stream's channel at the end of the pass. The reader then wakes once per
 pass, not once per cell, and the channel holds `STREAM_CHUNKS_MAX` chunks. The
 driver builds a span event only when something subscribes to events.
 
+A writer waits for room. The client holds up to 1 MiB of unsent data per
+stream and ends a stream that would pass it. A stream starts with credit for
+a whole outbox, so a small call never waits for a grant. Past that, the driver
+grants write credit up to the room left in the stream's outbox, over a channel
+of `CREDITS_QUEUED_MAX` grants. `poll_write` takes at most its credit and returns
+`Pending` at none, and the next grant wakes it. The shared command mailbox
+holds no more than a stream's credit, so a slow upload doesn't hold up another
+stream, its own reads or a close.
+
 ## Storage
 
 The client's guard and build-time state lives in the state directory and
@@ -93,7 +102,9 @@ directory was closing takes over once that one ends. Arti tries the lock every
 
 A closing driver writes its waiting state once. It then drops its sockets and
 streams, refuses commands, and waits only for those writes, for at most
-`FLUSH_MS_MAX`. A write still running at that limit is left to finish or stop on
+`FLUSH_MS_MAX`. A state change made during an earlier write of the same file goes
+out after that write finishes. The driver passes each finished write to the
+client and issues only the writes it returns. A write still running at that limit is left to finish or stop on
 its own; the staging file and rename keep the old file or the new one whole.
 
 A refused read or write reaches the client as `StorageError::Permission`, and
@@ -120,6 +131,7 @@ bound returns a typed failure or ends the one stream or socket that hit it.
 | `STREAM_BACKLOG_BYTES_MAX` | 4 MiB per stream | The stream ends with `Kind::Internal`. |
 | `WRITE_BYTES_MAX` | 64 KiB per write | A write takes at most this much. |
 | `STREAM_CHUNKS_MAX` | 2 chunks per stream | Further bytes wait in the stream's backlog. |
+| `CREDITS_QUEUED_MAX` | 2 grants per stream | Further room joins the next grant. |
 | `SUBSCRIBERS_MAX` | 64 subscribers | A new subscriber's events end at once. |
 | `EVENTS_QUEUE_MAX` | 256 events per subscriber | Events for a subscriber that falls behind are dropped. |
 | `STORED_BYTES_MAX` | 64 MiB per file | The read fails with `DiskError::TooLarge`. |
@@ -136,10 +148,6 @@ never nest, which makes that attribution exact.
 
 - A stream whose reader falls behind by more than its backlog bound ends with
   `Kind::Internal`. Arti applies back-pressure through the circuit window.
-- The client accepts up to 1 MiB of unsent data per stream and doesn't report
-  when it drains, so a writer can't wait for room. Arti's `DataStream` waits.
-- A bootstrap waits for every microdescriptor. Arti reports a usable directory
-  when it holds enough to build paths.
 
 ## Checks
 
@@ -147,11 +155,16 @@ never nest, which makes that attribution exact.
 
 `tests/sim` runs the driver under the poll loop's `sim::World` against the
 relays, directory authorities and onion service of `anon-rpc-tor-sim`. Each
-seed plans a run. A run has a fault and opens on three isolation groups, some
-with slow readers. An open echoes up to 200,000 bytes. That stays under the
-stream window of 500 cells, because the simulated exit sends no stream-level
-`SENDME`, and it's enough for a slow reader to fill a stream's channel. Some runs add an onion service, an idle stretch past the
-consensus lifetime, or a restart on the stored state.
+seed plans a run. Most runs have a fault, and every run opens on three
+isolation groups, some with slow readers. An open echoes up to 200,000 bytes, enough for a slow
+reader to fill a stream's channel. On a circuit without congestion control the
+simulated exit sends a stream-level `SENDME` every 50 cells. Some runs add an
+onion service, an idle stretch past the consensus lifetime, or a restart on the
+stored state.
+
+The upload checks send 3 MiB on one stream beside a small call on another
+isolation group, close the driver while a write waits for room, and cut every
+relay link while a write waits.
 
 The faults:
 
@@ -188,6 +201,7 @@ Each canary in `src/sim.rs` arms one driver mistake:
 - A dropped `WakeAt`.
 - Merged isolation keys.
 - Data dropped for a full stream.
+- A write past the room in the client's outbox.
 - A permission failure reported as an access failure.
 
 A committed seed must catch

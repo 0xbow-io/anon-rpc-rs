@@ -16,6 +16,7 @@ pub enum Fault {
     None,
     RefusedConnect { relay: usize },
     SilentRelay { relay: usize },
+    RefusingExits,
     BlackHole { relay: usize },
     MuteRelay { relay: usize },
     LoopFaults,
@@ -137,12 +138,22 @@ pub fn burst(seed: u64) -> Plan {
     }
 }
 
+pub fn refusing(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::RefusingExits,
+        onion: None,
+        warm: false,
+        ..plan(seed)
+    }
+}
+
 pub fn network_plan(plan: &Plan) -> client::Plan {
     client::Plan {
         congestion_control: plan.congestion_control,
         encodings: plan.encodings.clone(),
         fault: match plan.fault {
             Fault::SilentRelay { relay } => client::Fault::SilentRelay { relay },
+            Fault::RefusingExits => client::Fault::RefusingExits,
             _ => client::Fault::None,
         },
         opens: Vec::new(),

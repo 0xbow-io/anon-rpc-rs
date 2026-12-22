@@ -327,7 +327,7 @@ impl<T: Transport> Driver<T> {
             self.drain();
             cx.waker().wake_by_ref();
         }
-        self.storage.poll_stores(cx);
+        self.flush_stores(cx);
         let Some(flush) = self.flush.as_mut() else {
             return Poll::Ready(());
         };

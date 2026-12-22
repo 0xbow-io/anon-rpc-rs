@@ -3,7 +3,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use anon_rpc_tor_native::{Event, Events, FLUSH_MS_MAX, Failure, SpanRecord, Tor};
+use anon_rpc_tor_native::{Area, Event, Events, FLUSH_MS_MAX, Failure, SpanRecord, Tor};
 use poll_loop::ByteStream as _;
 
 use crate::disk::Files;
@@ -16,6 +16,9 @@ const PROMPT_MS_MAX: u64 = 50;
 const WARM_OPENS: u64 = 3;
 const WARM_PAYLOAD_LEN: usize = 64;
 const OPEN_DURING_FLUSH_AFTER_MS: u64 = 10;
+const TIMED_WRITE_WAIT_MS: u64 = 12_000;
+const RELEASE_AFTER_MS: u64 = 10;
+const REWRITE_GROUPS_MAX: u32 = 8;
 const UNDER_TEST: u64 = FIRST_HOLDER + 1;
 const REPLACEMENT: u64 = FIRST_HOLDER + 2;
 
@@ -70,6 +73,22 @@ impl Watch {
             }
         })
         .await;
+    }
+
+    async fn watching<T>(&mut self, future: impl Future<Output = T>) -> T {
+        let mut future = Box::pin(future);
+        poll_fn(|cx| {
+            self.poll(cx);
+            future.as_mut().poll(cx)
+        })
+        .await
+    }
+
+    fn built(&self) -> usize {
+        self.spans
+            .iter()
+            .filter(|span| span.detail.starts_with("build "))
+            .count()
     }
 
     fn flush(&self) -> Option<&SpanRecord> {
@@ -318,7 +337,75 @@ pub fn replacement_check(seed: u64, armed: Option<&'static str>) -> Result<(), S
     Ok(())
 }
 
+fn stored_build_times(files: &Files) -> usize {
+    files
+        .map
+        .get(&(Area::State, String::from("build-times")))
+        .map_or(0, |bytes| {
+            bytes
+                .split(|byte| *byte == b'\n')
+                .filter(|line| line.starts_with(b"t "))
+                .count()
+        })
+}
+
+pub fn rewrite_check(seed: u64, armed: Option<&'static str>) -> Result<(), String> {
+    let (mut started, tor) = under_test(seed, armed);
+    let disk = started.disk.clone();
+    let net = Arc::clone(&started.net);
+    let (watch, held_stored) = drive(&mut started, async move {
+        let mut watch = Watch::new(&tor);
+        watch.subscribe().await;
+        watch.watching(warm(seed, &tor)).await?;
+        disk.hold_stores(UNDER_TEST);
+        let wait = net.sleep_until_ms(net.now_ms() + TIMED_WRITE_WAIT_MS);
+        let _ = watch.watching(wait).await;
+        let held_stored = stored_build_times(&disk.files());
+        for group in 0..REWRITE_GROUPS_MAX {
+            if watch.built() > held_stored {
+                break;
+            }
+            let other = tor.isolated();
+            let host = format!("rewrite{group}.sim");
+            watch
+                .watching(other.connect(&host, ECHO_PORT))
+                .await
+                .map_err(|failure| format!("open: {failure}"))?;
+        }
+        let mut closing = tor.close();
+        let mut closed = false;
+        let mut release = net.sleep_until_ms(net.now_ms() + RELEASE_AFTER_MS);
+        poll_fn(|cx| {
+            if !closed {
+                closed = closing.as_mut().poll(cx).is_ready();
+            }
+            release.as_mut().poll(cx).map(drop)
+        })
+        .await;
+        disk.release_stores();
+        if !closed {
+            closing.await;
+        }
+        watch.until_ended().await;
+        Ok::<(Watch, usize), String>((watch, held_stored))
+    })??;
+    let built = watch.built();
+    let stored = stored_build_times(&started.disk.files());
+    if held_stored == 0 || held_stored >= built {
+        return Err(format!(
+            "rewrite seed {seed}: no write was in flight with newer samples ({held_stored} of {built})"
+        ));
+    }
+    if stored < built {
+        return Err(format!(
+            "rewrite seed {seed}: {stored} of {built} build times on disk after a clean close"
+        ));
+    }
+    Ok(())
+}
+
 pub fn close_checks(seed: u64, armed: Option<&'static str>) -> Result<(), String> {
+    rewrite_check(seed, armed)?;
     dropped_handle_check(seed, armed)?;
     held_store_check(seed, armed)?;
     open_during_flush_check(seed, armed)?;

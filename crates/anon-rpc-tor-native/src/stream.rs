@@ -5,7 +5,7 @@ use anon_rpc_tor::kind::Kind;
 use channel::{mpsc, oneshot};
 use poll_loop::{ByteStream, NetError};
 
-use crate::bounds::WRITE_BYTES_MAX;
+use crate::bounds::{CREDITS_QUEUED_MAX, WRITE_BYTES_MAX};
 use crate::handle::Command;
 
 pub(crate) enum Chunk {
@@ -41,6 +41,8 @@ pub struct TorStream {
     id: StreamId,
     mailbox: mpsc::Sender<Command>,
     inbound: mpsc::Receiver<Chunk>,
+    credits: mpsc::Receiver<usize>,
+    credit: usize,
     _alive: oneshot::Sender<()>,
     held: Vec<u8>,
     held_at: usize,
@@ -55,12 +57,16 @@ impl TorStream {
         id: StreamId,
         mailbox: mpsc::Sender<Command>,
         inbound: mpsc::Receiver<Chunk>,
+        credits: mpsc::Receiver<usize>,
+        credit: usize,
         alive: oneshot::Sender<()>,
     ) -> TorStream {
         TorStream {
             id,
             mailbox,
             inbound,
+            credits,
+            credit,
             _alive: alive,
             held: Vec::new(),
             held_at: 0,
@@ -96,6 +102,22 @@ impl TorStream {
         count
     }
 
+    fn poll_credit(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), NetError>> {
+        for _ in 0..=CREDITS_QUEUED_MAX {
+            match self.credits.poll_recv(cx) {
+                Poll::Ready(Some(more)) => self.credit = self.credit.saturating_add(more),
+                Poll::Ready(None) if self.credit == 0 => {
+                    return Poll::Ready(Err(NetError::Reset));
+                }
+                Poll::Ready(None) | Poll::Pending => break,
+            }
+        }
+        if self.credit == 0 {
+            return Poll::Pending;
+        }
+        Poll::Ready(Ok(()))
+    }
+
     fn poll_command(
         &mut self,
         cx: &mut Context<'_>,
@@ -106,6 +128,10 @@ impl TorStream {
             self.pending = Some(made);
             self.pending_len = len;
         }
+        self.poll_pending(cx)
+    }
+
+    fn poll_pending(&mut self, cx: &mut Context<'_>) -> Poll<Result<usize, NetError>> {
         match self.mailbox.poll_send(&mut self.pending, cx) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Ok(())) => Poll::Ready(Ok(self.pending_len)),
@@ -163,12 +189,22 @@ impl ByteStream for TorStream {
         if buf.is_empty() && self.pending.is_none() {
             return Poll::Ready(Ok(0));
         }
-        let id = self.id;
-        self.poll_command(cx, || {
-            let len = buf.len().min(WRITE_BYTES_MAX);
+        if self.pending.is_none() {
+            match self.poll_credit(cx) {
+                Poll::Ready(Ok(())) => {}
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                Poll::Pending => return Poll::Pending,
+            }
+            let len = buf.len().min(WRITE_BYTES_MAX).min(self.credit);
+            self.credit -= len;
             let bytes = buf.get(..len).unwrap_or_default().to_vec();
-            (Command::Write { stream: id, bytes }, len)
-        })
+            self.pending = Some(Command::Write {
+                stream: self.id,
+                bytes,
+            });
+            self.pending_len = len;
+        }
+        self.poll_pending(cx)
     }
 
     fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), NetError>> {

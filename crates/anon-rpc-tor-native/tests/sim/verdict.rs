@@ -91,12 +91,20 @@ fn booted(outcome: &Outcome) -> bool {
 fn failure_allowed(outcome: &Outcome, opened: &Opened) -> bool {
     match outcome.plan.fault {
         Fault::LoopFaults => true,
+        Fault::RefusingExits => refused_before_connected(opened),
         Fault::SilentRelay { .. } | Fault::BlackHole { .. } | Fault::MuteRelay { .. } => matches!(
             opened,
             Opened::Refused(failure) if failure.kind() == Some(Kind::TorNetworkTimeout)
         ),
         _ => false,
     }
+}
+
+pub fn refused_before_connected(opened: &Opened) -> bool {
+    matches!(
+        opened,
+        Opened::Broke { kind: Some(kind), connected: false, .. } if kind == "ExitPolicyRejected"
+    )
 }
 
 fn check_open(outcome: &Outcome, request: u64, opened: &Opened) -> Result<(), String> {
@@ -313,6 +321,7 @@ fn unexercised(outcome: &Outcome) -> Option<String> {
             span.component == "net" && span.event == "connect-failed" && span.detail == "timed out"
         }),
         Fault::MuteRelay { .. } => !observed.muted_links.is_empty(),
+        Fault::RefusingExits => observed.opens.values().any(refused_before_connected),
         _ => true,
     };
     (!fired).then(|| format!("{:?} never came into play", outcome.plan.fault))

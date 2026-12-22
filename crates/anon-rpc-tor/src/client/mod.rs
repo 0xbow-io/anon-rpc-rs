@@ -327,6 +327,10 @@ impl<T: Transport> Client<T> {
         self.streams.outbox_room(stream)
     }
 
+    pub fn outbox_len_max(&self) -> usize {
+        self.streams.outbox_len_max()
+    }
+
     #[cfg(feature = "sim")]
     pub fn held_consensus_len(&self) -> usize {
         self.boot.consensus_text().len()

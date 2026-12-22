@@ -245,7 +245,12 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                     .find(|&&seed| silent_exit_fails(seed))
             })
             .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)))
-            .or_else(|| KILL_SEEDS.iter().find(|&&seed| kill_check(seed).is_err()));
+            .or_else(|| KILL_SEEDS.iter().find(|&&seed| kill_check(seed).is_err()))
+            .or_else(|| {
+                REFUSING_SEEDS
+                    .iter()
+                    .find(|&&seed| refusal_check(seed).is_err())
+            });
         arm(None);
         match caught {
             Some(seed) => println!("canary {name}: caught by seed {seed}"),
@@ -817,6 +822,44 @@ fn kill_check(seed: u64) -> Result<(), String> {
 fn a_killed_client_keeps_its_guards_and_most_build_times() {
     for &seed in KILL_SEEDS {
         if let Err(message) = kill_check(seed) {
+            panic!("{message}");
+        }
+    }
+}
+
+const REFUSING_SEEDS: &[u64] = &[0, 1];
+
+fn refusal_check(seed: u64) -> Result<(), String> {
+    let plan = Plan {
+        fault: client::Fault::RefusingExits,
+        onion: None,
+        ..client::plan(seed)
+    };
+    let outcome = client::run_plan(seed, plan);
+    let observed = &outcome.observed;
+    let kinds: Vec<Option<Kind>> = observed
+        .failed
+        .values()
+        .map(|kind| Some(*kind))
+        .chain(observed.ended.values().copied())
+        .collect();
+    let unnamed: Vec<&Option<Kind>> = kinds
+        .iter()
+        .filter(|kind| **kind != Some(Kind::ExitPolicyRejected))
+        .collect();
+    if kinds.is_empty() || !unnamed.is_empty() {
+        return Err(format!(
+            "refusing seed {seed}: {} opens refused, {unnamed:?} not read as an exit refusal",
+            kinds.len()
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn an_exit_refusal_reads_as_one() {
+    for &seed in REFUSING_SEEDS {
+        if let Err(message) = refusal_check(seed) {
             panic!("{message}");
         }
     }

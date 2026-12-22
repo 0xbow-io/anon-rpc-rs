@@ -3,14 +3,16 @@ mod disk;
 mod plan;
 mod relays;
 mod run;
+mod upload;
 mod verdict;
 
 use anon_rpc_tor_native::sim::CANARIES;
 
 use crate::close::{CLOSE_SEEDS, close_checks};
-use crate::plan::{Fault, GROUPS, Plan, burst, plan, shrink_steps};
+use crate::plan::{Fault, GROUPS, Plan, burst, plan, refusing, shrink_steps};
 use crate::run::{Opened, Outcome, run};
-use crate::verdict::{Verdict, verdict};
+use crate::upload::{UPLOAD_SEEDS, upload_checks};
+use crate::verdict::{Verdict, refused_before_connected, verdict};
 
 const SEEDS: &[u64] = &[0, 1, 3, 4, 5, 7, 8, 10, 13, 14, 15, 17, 19, 24, 91, 1009];
 
@@ -108,10 +110,47 @@ fn a_burst_of_opens_before_bootstrap_answers_every_open() {
     }
 }
 
+const REFUSING_SEEDS: &[u64] = &[0, 1, 2];
+
+#[test]
+fn a_stream_the_exit_refuses_before_connected_reads_its_kind() {
+    for &seed in REFUSING_SEEDS {
+        let (outcome, verdict) = judged(seed, refusing(seed), None);
+        let refused = outcome
+            .observed
+            .opens
+            .values()
+            .filter(|opened| refused_before_connected(opened))
+            .count();
+        println!(
+            "refusing seed {seed}: {refused} of {} opens refused, {verdict:?}",
+            outcome.plan.opens.len()
+        );
+        assert!(
+            matches!(verdict, Verdict::Pass(_)),
+            "refusing seed {seed}: {verdict:?}"
+        );
+        assert_eq!(
+            refused,
+            outcome.plan.opens.len(),
+            "refusing seed {seed}: every open meets a refusing exit"
+        );
+    }
+}
+
 #[test]
 fn a_closing_driver_flushes_once_and_ends_by_its_limit() {
     for &seed in CLOSE_SEEDS {
         if let Err(reason) = close_checks(seed, None) {
+            panic!("{reason}");
+        }
+    }
+}
+
+#[test]
+fn a_large_upload_waits_for_room_without_stalling_the_driver() {
+    for &seed in UPLOAD_SEEDS {
+        if let Err(reason) = upload_checks(seed, None) {
             panic!("{reason}");
         }
     }
@@ -129,6 +168,13 @@ fn every_canary_is_caught() {
                     Verdict::Pass(_) | Verdict::Inconclusive(_) => None,
                 },
             )
+            .or_else(|| {
+                UPLOAD_SEEDS.iter().find_map(|&seed| {
+                    upload_checks(seed, Some(canary.name))
+                        .err()
+                        .map(|reason| (seed, reason))
+                })
+            })
             .or_else(|| {
                 CLOSE_SEEDS.iter().find_map(|&seed| {
                     close_checks(seed, Some(canary.name))

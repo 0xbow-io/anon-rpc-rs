@@ -159,6 +159,10 @@ impl Streams {
         self.outbox_len_max = outbox_len_max;
     }
 
+    pub(crate) fn outbox_len_max(&self) -> usize {
+        self.outbox_len_max
+    }
+
     pub(crate) fn outbox_room(&self, id: StreamId) -> Option<usize> {
         let stream = self.map.get(&id)?;
         if !stream.phase.writable() || stream.shutdown {

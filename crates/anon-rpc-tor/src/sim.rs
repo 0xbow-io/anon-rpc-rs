@@ -44,6 +44,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A stream takes DATA before its CONNECTED.",
     },
     Canary {
+        name: "client-exit-refusal-unnamed",
+        sentence: "An exit's END with reason EXITPOLICY reads as a generic stream error.",
+    },
+    Canary {
         name: "stream-unknown-ignored",
         sentence: "A message for a stream the client never opened is dropped instead of closing the circuit.",
     },

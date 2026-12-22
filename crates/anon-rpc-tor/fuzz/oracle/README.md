@@ -2,7 +2,7 @@
 
 The `anon-rpc-tor-cc-oracle` crate is a copy of Arti 0.49's congestion control and stream flow control. The `congestion`, `congestion_negotiate`, and `congestion_flow` fuzz targets drive it beside the `congestion` module of the `anon-rpc-tor` crate and compare the two. Only the fuzz workspace uses it, and it isn't published.
 
-Arti keeps this code private to `tor-proto`, so the crate copies the source files and builds them against the published `tor-cell`, `tor-netdir`, `tor-basic-utils`, and `tor-async-utils` 0.49.0 crates. Arti is Copyright (c) The Tor Project, Inc., and licensed under MIT OR Apache-2.0. The published crates carry no license files, so each copied file starts with a header that names its origin and license.
+Arti keeps this code private to `tor-proto`, so the crate copies the source files and builds them against the published `tor-basic-utils`, `tor-async-utils`, `tor-bytes`, `tor-cell`, `tor-config`, `tor-error`, `tor-netdir`, `tor-netdoc`, `tor-rtcompat`, and `tor-units` 0.49.0 crates. Arti is Copyright (c) The Tor Project, Inc., and licensed under MIT OR Apache-2.0. The published crates carry no license files, so each copied file starts with a header that names its origin and license.
 
 ## Copied files
 
