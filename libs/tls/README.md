@@ -65,7 +65,7 @@ fn link(name: &[u8], now: DateTime) -> Result<(), tls_client::Error> {
 }
 ```
 
-`TlsClientFloor.shipped` covers a `Client` from `Client::new`, not `LinkClient`: the Lean extraction leaves out `link`, `tls12` and `prf`, and the hand-over of a buffered ServerHello to the TLS 1.3 states.
+`TlsClientFloor.shipped` is stated over the TLS 1.3 client that `Client::new` wraps, not over the public `Client` or `LinkClient`: the Lean extraction leaves out `versions`, `link`, `tls12` and `prf`, and the hand-over of a buffered ServerHello to the TLS 1.3 states.
 
 ## The TLS 1.2 fallback
 
@@ -161,7 +161,7 @@ The comparisons with third-party code live in the fuzz workspace, which has its 
 
 The Lean package `crates/tls-client/lean` extracts the client, its trust store and its cache of groups with Charon and Aeneas, and proves them against the specifications `Tls.Spec` and `X509.Spec`. These theorems take laws for the provider's primitives. The package `crates/tls-client-floor/lean` extracts the first-party provider, proves those laws from the proofs of each primitive library, and states the result for the two crates together. The extracted code keeps to the shapes Charon and Aeneas translate. Loops carry their error out instead of returning from inside, and take their element as a type parameter instead of looping over a slice of borrows. Messages keep offsets instead of borrows read out of a borrowed array. Each `Connection` call takes the `Env` it reads instead of holding it, because Aeneas can't extract a mutable borrow of a value that holds borrows of borrows. Closures and `Drain` stay out. Each package's `check.sh` checks its proofs, and `cargo xtask test` runs them as the `tls-client-lean` and `tls-client-floor-lean` gates. The theorems use Lean's three standard axioms only.
 
-The main theorem is `TlsClientFloor.shipped`. It covers every client that `Client::new` and then any calls to `input`, `write`, `read` and `consume_output` return. When such a client reports that it's connected:
+The main theorem is `TlsClientFloor.shipped`. It's stated over `client::Client`, the TLS 1.3 client that a `Client` from `Client::new` holds and passes each call to. The extraction leaves that pass-through in `versions` out. The theorem covers every such inner client that `new` and then any calls to `input`, `write`, `read` and `consume_output` return. When such a client reports that it's connected:
 
 - RFC 9846's client, given the same octets from the server, is connected too. Both use the same traffic secrets.
 - The server signed the transcript with the key of its certificate, and its Finished authenticates the whole handshake.
