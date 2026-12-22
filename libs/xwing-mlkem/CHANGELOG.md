@@ -12,7 +12,7 @@ xwing-mlkem is the X-Wing KEM of the Privacy Pools v2 Rust SDK, with first-party
 
 - `mlkem1024`: ML-KEM-1024 per FIPS 203, with the same API as `mlkem768` and the same code: both parameter sets instantiate one implementation generic over k.
 - `mlkem1024_p384`: the MLKEM1024-P384 hybrid KEM of draft-irtf-cfrg-concrete-hybrid-kems-04 over ML-KEM-1024 and `ecc-p384`, with `DecapsulationKey::from_seed`, `EncapsulationKey::from_bytes`, `EncapsulationKey::encapsulate_derand`, `DecapsulationKey::decapsulate`, and `DecapsulationKey::decapsulate_batch`, which shares one field inversion between the P-384 halves of up to 256 ciphertexts. `EncapsulationKey::from_bytes` runs FIPS 203's modulus check on the ML-KEM half, which the draft's `EncapsDerand` skips.
-- Test vectors for ML-KEM-1024 from NIST ACVP and Wycheproof and for both hybrid KEMs of concrete-hybrid-kems-04; differential tests of ML-KEM-1024 against libcrux-ml-kem and RustCrypto `ml-kem`; the `mlkem1024_p384` fuzz target and its seeded replay, `cargo xtask libs xwing-mlkem replay`; dudect tests of ML-KEM-1024 and MLKEM1024-P384 decapsulation; and `scripts/extract.sh`, which extracts the ML-KEM core and MLKEM1024-P384 to Lean with Charon and Aeneas.
+- Test vectors for ML-KEM-1024 from NIST ACVP and Wycheproof and for both hybrid KEMs of concrete-hybrid-kems-04; differential tests of ML-KEM-1024 against libcrux-ml-kem and RustCrypto `ml-kem`; the `mlkem1024_p384` fuzz target and its seeded replay, the `replay` example in `fuzz/`; dudect tests of ML-KEM-1024 and MLKEM1024-P384 decapsulation; and `scripts/extract.sh`, which extracts the ML-KEM core and MLKEM1024-P384 to Lean with Charon and Aeneas.
 
 ### Changed
 
