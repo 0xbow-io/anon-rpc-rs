@@ -1,4 +1,4 @@
-axiom-audit: 4337 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 4365 declarations, none beyond propext, Classical.choice, Quot.sound
 'EccP256.Primes.p_prime' depends on axioms: [propext, Classical.choice, Quot.sound]
 'EccP256.Primes.n_prime' depends on axioms: [propext, Classical.choice, Quot.sound]
 'EccP256.Order.n_smul_g' depends on axioms: [propext, Quot.sound]
@@ -37,6 +37,9 @@ axiom-audit: 4337 declarations, none beyond propext, Classical.choice, Quot.soun
 'ecc_p256.digest_scalar_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p256.verify_prehash_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p256.vartime.verify_prehash_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_p256.vartime.verify_prehash_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_p256.vartime.verdict_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_p256.vartime.verify_der_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p256.verify_fixed_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p256.verify_der_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'EccP256.Curve.verify_sign' depends on axioms: [propext, Classical.choice, Quot.sound]
