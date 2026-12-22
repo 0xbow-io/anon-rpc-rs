@@ -22,6 +22,7 @@ mod fixtures;
 mod hygiene;
 mod jni;
 mod notices;
+mod toml;
 mod tor_kinds;
 mod version;
 mod wire;
@@ -100,7 +101,7 @@ fn audit(report: Option<&Path>, state: Option<&Path>, pinned_actions: bool) -> E
 fn message(event: &str, issue: &str, state: &str) -> ExitCode {
     let payload = fs::read_to_string(state)
         .map_err(|e| format!("read {state}: {e}"))
-        .and_then(|text| serde_json::from_str(&text).map_err(|e| format!("parse {state}: {e}")))
+        .and_then(|text| json::from_str(&text).map_err(|e| format!("parse {state}: {e}")))
         .and_then(|current| audit::message(event, issue, &current));
     match payload {
         Ok(payload) => {

@@ -1,6 +1,6 @@
 # xtask
 
-`xtask` runs the repository's maintenance commands through `cargo xtask`. It is a workspace of its own with its own `Cargo.lock`, so the root workspace resolves no third-party crate, and the `cargo xtask` alias in `.cargo/config.toml` runs it with `--manifest-path xtask/Cargo.toml`:
+`xtask` runs the repository's maintenance commands through `cargo xtask`. It is a workspace of its own with its own `Cargo.lock`, so the root workspace resolves no third-party crate, and the `cargo xtask` alias in `.cargo/config.toml` runs it with `--manifest-path xtask/Cargo.toml`. It reads Rust with syn, for the hygiene checks and the C header. syn, proc-macro2, quote and unicode-ident are its only crates from outside the repository. The commands are:
 
 - `cargo xtask generate [--check]` writes every generated file, copied file, licence copy and synced version, or reports each one that differs.
 - `cargo xtask audit [--report <path> --state <path> [--pinned-actions]]` checks the lockfiles against the advisory databases, and `cargo xtask audit message <event> <issue-url> <state>` prints the Slack message for a change to the tracking issue.
@@ -10,7 +10,7 @@
 
 `cargo xtask generate` renders each file from one source, and `--check` fails on any file that differs from its rendering:
 
-- The C header `crates/anon-rpc-c-abi/include/anon_rpc.h`, which cbindgen renders from the C ABI crate. The Dart FFI bindings come from a copy of the rendered header, so they never bind a stale header on disk.
+- The C header `crates/anon-rpc-c-abi/include/anon_rpc.h`, from the C ABI crate's Rust declarations. The Rust signatures are the source: each export's signature must match its shape in `anon_rpc_catalog::c_abi::c_abi_exports`, and every row of that table must name an export. The Dart FFI bindings come from a copy of the rendered header, so they never bind a stale header on disk.
 - The Kotlin JNI layer, the C adapter `anon_rpc_jni.c` and the `Native` object, rendered from the C ABI's export table. Each shape of export has one rendering, so the adapter only converts arrays and handles.
 - Each lane's `ErrorCode`, in the order of the C ABI's statuses: the status of `ERROR_CODES[i]` is `i + 1`.
 - Each lane's wire types and codecs, rendered from `anon_rpc_catalog::wire`. In Dart and TypeScript, a union with bare alternatives is the matching native value, and a union of tag objects is a sealed class or its JSON form. The Kotlin and Swift codecs are opt-in API for the React Native module, so applications see only the public types. A TypeScript encoder checks a number as its decoder does, because `JSON.stringify` writes `NaN` and `Infinity` as `null`, which a decoder reads as absent.
@@ -42,7 +42,7 @@ Each check finds the code that breaks one rule in `AGENTS.md`:
 
 | Check | Refuses | Scope |
 | --- | --- | --- |
-| `comment` | Any comment except a `// SAFETY:` group, the `# Safety` section of an item's documentation, a `// Bound:` group, and the markers a tool reads (`cbindgen:`, `@generated`, the docs-site region markers) | Every tracked Rust file except the Arti code in `crates/anon-rpc-tor/fuzz/oracle/` |
+| `comment` | Any comment except a `// SAFETY:` group, the `# Safety` section of an item's documentation, a `// Bound:` group, and the markers a tool reads (`@generated`, the docs-site region markers) | Every tracked Rust file except the Arti code in `crates/anon-rpc-tor/fuzz/oracle/` |
 | `loop-bound` | A `while` or `loop` unless its condition or body names a `*_MAX` constant or a `// Bound:` comment sits right before it | Release crate sources and `xtask` |
 | `fn-length` | A function, method or default trait method that spans more than `FN_LINES_MAX` lines, 70, from `fn` to its closing brace | Release crate sources and `xtask` |
 | `recursion` | A cycle in a crate's call graph: a function that calls itself directly, through other functions of the crate, or through a re-export | Release crate sources and `xtask` |
@@ -84,5 +84,9 @@ The allowlist only shrinks. When you fix a finding, remove its row: the command 
 `cargo test --manifest-path xtask/Cargo.toml --locked` runs the known-answer vectors in `xtask/vectors/`:
 
 - `version.json`: the version rewrites of each manifest and lockfile kind, and of the release references in documents.
+- `ffi.json`: headers rendered from small C ABI crates, and the declarations the header generator refuses. It refuses a `cfg`, a type without a C name, a renamed or generic export, and an export table that doesn't match the signatures.
 - `jni.json`: the Kotlin constants generated from the C header.
-- `audit.json`: CVSS levels, OSV ranges and groups, Bun lockfile keys, advisory rendering, the agent prompt and the Slack message.
+- `notices.json`: the fields read from cargo-about's output, which skip the members they don't read, repeated keys included, and refuse a missing, repeated or mistyped field.
+- `toml.json`: the TOML documents that the manifest reader in `src/toml.rs` reads, and the documents it refuses. It reads the TOML that the manifests, `.cargo/config.toml` and `dependency-audit.toml` use: strings, decimal integers, booleans, local dates, arrays, inline tables, tables and arrays of tables. It refuses floats, times, other integer bases, TOML 1.1's additions, and a key or a table defined twice.
+- `semver.json`: the versions that the audit's version reader accepts and refuses, and their precedence, from the Semantic Versioning 2.0.0 specification and its regular-expression test strings. A version's build metadata breaks a tie in precedence, as the `semver` crate's ordering does.
+- `audit.json`: CVSS levels, OSV ranges and groups, Bun lockfile keys, advisory rendering, the report fingerprint, the agent prompt and the Slack message.

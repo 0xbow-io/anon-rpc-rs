@@ -6,7 +6,7 @@ use std::{
     process::Command,
 };
 
-use serde_json::Value;
+use json::{Decode, Parser, de};
 
 pub const PATH: &str = "THIRD-PARTY-LICENSES.md";
 
@@ -91,25 +91,25 @@ fn licenses(root: &Path, cargo: &str) -> Result<(BTreeMap<Crate, String>, Texts)
                 &manifest,
             ],
         )?;
-        let about: Value =
-            serde_json::from_str(&json).map_err(|e| format!("parse cargo-about's output: {e}"))?;
-        for entry in array(&about, "crates")? {
-            let package = &entry["package"];
-            crates.insert(crate_of(package)?, field(entry, "license")?.to_owned());
-        }
-        for license in array(&about, "licenses")? {
-            let key = (
-                field(license, "id")?.to_owned(),
-                field(license, "name")?.to_owned(),
-                normalized(field(license, "text")?),
-            );
-            let used_by = texts.entry(key).or_default();
-            for user in array(license, "used_by")? {
-                used_by.insert(crate_of(&user["crate"])?);
-            }
-        }
+        add(&json, &mut crates, &mut texts)?;
     }
     Ok((crates, texts))
+}
+
+fn add(json: &str, crates: &mut BTreeMap<Crate, String>, texts: &mut Texts) -> Result<(), String> {
+    let about: About =
+        json::from_str(json).map_err(|e| format!("parse cargo-about's output: {e}"))?;
+    for entry in about.crates {
+        crates.insert(entry.package.into(), entry.license);
+    }
+    for license in about.licenses {
+        let key = (license.id, license.name, normalized(&license.text));
+        let used_by = texts.entry(key).or_default();
+        for user in license.used_by {
+            used_by.insert(user.krate.into());
+        }
+    }
+    Ok(())
 }
 
 fn normalized(text: &str) -> String {
@@ -120,23 +120,68 @@ fn longest_backtick_run(text: &str) -> usize {
     text.split(|c| c != '`').map(str::len).max().unwrap_or(0)
 }
 
-fn crate_of(package: &Value) -> Result<Crate, String> {
-    Ok((
-        field(package, "name")?.to_owned(),
-        field(package, "version")?.to_owned(),
-    ))
+macro_rules! projection {
+    ($name:ident { $($field:ident: $type:ty = $key:literal),+ $(,)? }) => {
+        struct $name {
+            $($field: $type,)+
+        }
+
+        impl Decode for $name {
+            fn decode(parser: &mut Parser<'_>) -> json::Result<Self> {
+                const FIELDS: &[&str] = &[$($key),+];
+                const SHAPE: de::StructShape = de::StructShape {
+                    expecting: concat!("struct ", stringify!($name)),
+                    fields: FIELDS,
+                    expected: FIELDS,
+                    index: |key| FIELDS.iter().position(|name| *name == key),
+                    deny_unknown_fields: false,
+                };
+                $(let mut $field: Option<$type> = None;)+
+                de::decode_struct(parser, &SHAPE, &mut |parser, index| {
+                    match FIELDS.get(index).copied() {
+                        $(Some($key) => $field = Some(Decode::decode(parser)?),)+
+                        _ => {}
+                    }
+                    Ok(())
+                })?;
+                Ok(Self {
+                    $($field: de::take($field, $key).map_err(|e| de::fix(parser, e))?,)+
+                })
+            }
+        }
+    };
 }
 
-fn field<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
-    value[key]
-        .as_str()
-        .ok_or_else(|| format!("cargo-about's output has no {key} in {value}"))
-}
+projection!(Package {
+    name: String = "name",
+    version: String = "version",
+});
 
-fn array<'a>(value: &'a Value, key: &str) -> Result<&'a Vec<Value>, String> {
-    value[key]
-        .as_array()
-        .ok_or_else(|| format!("cargo-about's output has no {key}"))
+projection!(Entry {
+    package: Package = "package",
+    license: String = "license",
+});
+
+projection!(User {
+    krate: Package = "crate"
+});
+
+projection!(License {
+    id: String = "id",
+    name: String = "name",
+    text: String = "text",
+    used_by: Vec<User> = "used_by",
+});
+
+projection!(About {
+    crates: Vec<Entry> = "crates",
+    licenses: Vec<License> = "licenses",
+});
+
+impl From<Package> for Crate {
+    fn from(package: Package) -> Self {
+        (package.name, package.version)
+    }
 }
 
 fn run(root: &Path, program: &str, args: &[&str]) -> Result<String, String> {
@@ -153,4 +198,42 @@ fn run(root: &Path, program: &str, args: &[&str]) -> Result<String, String> {
         ));
     }
     String::from_utf8(run.stdout).map_err(|e| format!("{program} {}: {e}", args.join(" ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use json::Value;
+
+    use super::{Texts, add};
+
+    #[test]
+    fn outputs() {
+        let vectors: Value = json::from_str(include_str!("../vectors/notices.json")).unwrap();
+        for case in vectors["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let (mut crates, mut texts) = (BTreeMap::new(), Texts::new());
+            let outcome = add(case["output"].as_str().unwrap(), &mut crates, &mut texts);
+            if let Some(error) = case.get("error") {
+                assert_eq!(outcome.unwrap_err(), error.as_str().unwrap(), "{name}");
+                continue;
+            }
+            outcome.unwrap();
+            let crates: Vec<String> = crates
+                .iter()
+                .map(|((krate, version), license)| format!("{krate} {version} {license}"))
+                .collect();
+            let texts: Vec<String> = texts
+                .iter()
+                .map(|((id, title, text), users)| {
+                    let users: Vec<String> =
+                        users.iter().map(|(n, v)| format!("{n} {v}")).collect();
+                    format!("{id} {title} {text:?}: {}", users.join(", "))
+                })
+                .collect();
+            assert_eq!(json::to_value(&crates).unwrap(), case["crates"], "{name}");
+            assert_eq!(json::to_value(&texts).unwrap(), case["texts"], "{name}");
+        }
+    }
 }

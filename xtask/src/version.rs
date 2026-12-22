@@ -1,5 +1,7 @@
 use std::{fs, path::Path};
 
+use crate::toml;
+
 pub const ROOT_MANIFEST: &str = "Cargo.toml";
 
 pub const MANIFESTS: &[&str] = &[
@@ -92,10 +94,9 @@ const PLATFORM_PACKAGES: &[&str] = &[
 const DART_PACKAGE: &str = "anon_rpc_rs";
 
 pub fn release(root: &Path) -> Result<String, String> {
-    let manifest = fs::read_to_string(root.join(ROOT_MANIFEST))
-        .map_err(|e| format!("read {ROOT_MANIFEST}: {e}"))?
-        .parse::<toml::Table>()
-        .map_err(|e| format!("parse {ROOT_MANIFEST}: {e}"))?;
+    let text = fs::read_to_string(root.join(ROOT_MANIFEST))
+        .map_err(|e| format!("read {ROOT_MANIFEST}: {e}"))?;
+    let manifest = toml::parse(&text).map_err(|e| format!("parse {ROOT_MANIFEST}: {e}"))?;
     manifest
         .get("workspace")
         .and_then(|workspace| workspace.get("package"))
@@ -299,13 +300,13 @@ fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> 
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::{rewrite_doc, rewrite_file};
 
     #[test]
     fn rewrites() {
-        let vectors: Value = serde_json::from_str(include_str!("../vectors/version.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../vectors/version.json")).unwrap();
         let cases = vectors["rewrite"].as_array().unwrap();
         assert!(!cases.is_empty(), "version.json has no cases");
         for case in cases {
