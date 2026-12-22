@@ -517,6 +517,12 @@ impl<T: Transport> Client<T> {
         };
         let begin = relay::begin(host, pending.target.port, BEGIN_FLAGS);
         if let Err(kind) = self.send_relay(circ, hop, RelayCommand::Begin, stream_id, &begin) {
+            if !sim_canary!("client-unsent-begin-drops-open") {
+                pending.attempts = pending.attempts.saturating_add(1);
+                pending.worst = Some(worse(pending.worst, kind));
+                pending.circ = Some(circ);
+                self.hold_pending(pending);
+            }
             return self.close_circuit(circ, kind);
         }
         let now_ms = self.now.mono_ms;
