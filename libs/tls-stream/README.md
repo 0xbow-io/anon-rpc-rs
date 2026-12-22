@@ -55,7 +55,7 @@ A server that speaks only TLS 1.2 gets the TLS 1.2 handshake. The ignored test `
 
 ## Roots
 
-`src/roots.der` is a byte-for-byte copy of the root store in the `privacy-pools-relayer-rs-v2` relayer. It holds the 112 roots of `webpki-root-certs` 1.0.12, the Mozilla set that `webpki-roots` 1.0.12 also carries. Its SHA-256 is `ed6d0b0927d58988bc98281bb8bce64497a2e06b1882396e5aba1e454099d95c`.
+`crates/tls-stream/src/roots.der` is a byte-for-byte copy of the root store in the `privacy-pools-relayer-rs-v2` relayer. It holds the 112 roots of `webpki-root-certs` 1.0.12, the Mozilla set that `webpki-roots` 1.0.12 also carries. Its SHA-256 is `ed6d0b0927d58988bc98281bb8bce64497a2e06b1882396e5aba1e454099d95c`.
 
 `TlsConfig` splits a bundle with the DER reader of the `x509-verify` crate at load. It returns `TlsError::Roots` for an empty bundle, an element that isn't a `SEQUENCE`, a truncated element, a root `libs/tls` won't take, and more than `ROOTS_MAX` roots.
 
