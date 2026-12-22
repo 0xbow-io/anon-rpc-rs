@@ -46,9 +46,21 @@ fn theirs(text: &str) -> Result<Facts, String> {
     Ok(facts)
 }
 
+const SYN_STACK_BYTES: usize = 1 << 30;
+
+fn theirs_on_large_stack(text: &str) -> Result<Facts, String> {
+    let owned = text.to_owned();
+    let worker = std::thread::Builder::new()
+        .stack_size(SYN_STACK_BYTES)
+        .spawn(move || theirs(&owned))
+        .map_err(|error| error.to_string())?;
+    worker
+        .join()
+        .unwrap_or_else(|_| Err("syn panicked".to_owned()))
+}
+
 pub fn compare(text: &str) -> Outcome {
-    let theirs = theirs(text);
-    proc_macro2::extra::invalidate_current_thread_spans();
+    let theirs = theirs_on_large_stack(text);
     let ours = rust::parse(text);
     match (theirs, ours) {
         (Err(_), Err(_)) => Outcome::BothRefuse,
