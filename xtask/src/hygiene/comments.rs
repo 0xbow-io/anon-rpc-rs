@@ -7,7 +7,6 @@ const UNSCANNED: &[&str] = &["crates/anon-rpc-tor/fuzz/oracle/"];
 const GROUP_HEADS: &[&str] = &["SAFETY:", "Bound:"];
 
 const MARKERS: &[&str] = &[
-    "cbindgen:",
     "[!region ",
     "[!endregion ",
     "[!include ",

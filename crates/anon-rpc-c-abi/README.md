@@ -2,7 +2,7 @@
 
 `anon-rpc-c-abi` is the C ABI of `anon-rpc`. It exports `AnonRpcWorker` and `WorkerPool` for Swift, Kotlin and any other caller that can link a C library.
 
-`cargo xtask generate` writes the header, `include/anon_rpc.h`, from this crate with cbindgen. The header opens with the rules for handles, statuses, buffers, threads and memory. `c_abi_exports` in `anon-rpc-catalog` lists every export, and `tests/exports.rs` holds that table, the header and the built library's symbols equal.
+`cargo xtask generate` writes the header, `include/anon_rpc.h`, from this crate's Rust declarations: its public integer constants, type aliases and `#[repr(C)]` structs, and its `#[unsafe(no_mangle)] extern "C"` functions with their documentation. The header opens with `preamble.h`, the rules for handles, statuses, buffers, threads and memory. `c_abi_exports` in `anon-rpc-catalog` lists every export with its shape. `cargo xtask generate` fails when an export's Rust signature doesn't match its shape, and `tests/exports.rs` holds that table, the header and the built library's symbols equal.
 
 Metadata crosses the boundary as JSON and bodies as bytes. Every handle is an opaque `uint64_t`. Nothing calls back into the caller: a caller waits for an operation with a blocking call on a thread of its own. A caller can call every export from any thread.
 
@@ -119,7 +119,7 @@ The blocking exports need a thread that isn't running an asynchronous runtime's 
 
 ## Building
 
-cbindgen reads the export modules in the order `src/abi/mod.rs` declares them, and the header lists the exports in that order. Blank lines between the declarations keep rustfmt from sorting them.
+`cargo xtask generate` reads the export modules in the order `src/abi/mod.rs` declares them, and the header lists the exports in that order. Blank lines between the declarations keep rustfmt from sorting them. The generator refuses a declaration under a `cfg`, because the header can't depend on the target, and any Rust type without a C name.
 
 On Apple targets, `build.rs` makes the shared library's install name relative to the loading binary's run paths. An app that bundles the library then finds it in its own frameworks directory, not at the path it was built at. The header keeps room for a bundler, such as Flutter's, to rewrite the name to a longer one.
 

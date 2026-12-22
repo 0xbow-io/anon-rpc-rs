@@ -28,7 +28,6 @@ must_use_candidate = "allow"
 
 [dependencies]
 anon-rpc-catalog = { path = "../crates/anon-rpc-catalog" }
-cbindgen = { version = "0.29.4", default-features = false }
 keccak-kmac = { path = "../libs/keccak/crates/keccak-kmac" }
 proc-macro2 = { version = "1.0.107", default-features = false, features = ["span-locations"] }
 json = { package = "provisional-json", path = "../libs/json/crates/json" }
