@@ -400,16 +400,12 @@ follows:
   encoding and arrive exactly, including `undefined`, `NaN`, `-0`, and bytes.
   In both modes, a value that is not plain throws a `TypeError` that gives its
   path: from the constructor for `config`, and from `fetch` for an `init`
-  entry.
+  entry. §13 log arguments cross in the same encoding, so `acceptLog()`
+  yields bytes as a `Uint8Array`; an argument that is not plain arrives as
+  a string.
 
-Three behaviors on Chromium are incomplete by design:
+Two behaviors on Chromium are incomplete by design:
 
-- **Log arguments arrive as rendered strings.** §13 entries cross the
-  service-worker boundary as JSON, which turns a `Uint8Array` into
-  `{"0":72,…}` without an error, so `acceptLog()` yields arguments that are
-  already rendered: bytes as `<n bytes>`, and structured values as JSON.
-  Strings are valid `LogArg` values, so this conforms, but it is a lossier
-  snapshot than a harness in the same context produces.
 - **Bodies are always base64.** Chrome 148's opt-in structured clone lets a
   `Uint8Array` cross directly, but it depends on a manifest key the integrator
   sets and on the Chrome version. Base64 works in every case, so the harness
