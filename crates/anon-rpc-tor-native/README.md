@@ -38,7 +38,9 @@ compares the `torKind` name instead.
 A read or write on a `TorStream` that the exit refused before `CONNECTED`
 fails with `NetError::Failed` and the kind's name. After `CONNECTED`, a stream
 that the client ended with a Tor error fails with `NetError::Reset`.
-`TorStream::is_connected()` says whether the stream read `CONNECTED`.
+`TorStream::is_connected()` says whether the stream read `CONNECTED`, and
+`ByteStream::answered()` gives the same answer to code that holds a
+`dyn ByteStream`.
 
 `Dirs::platform()` puts state under the platform's local data directory and the
 directory cache under its cache directory, both in an `anon-rpc` folder.

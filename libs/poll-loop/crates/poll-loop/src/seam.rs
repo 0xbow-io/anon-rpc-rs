@@ -55,6 +55,10 @@ pub trait ByteStream: Send + Unpin + 'static {
     fn poll_write(&mut self, cx: &mut Context<'_>, buf: &[u8]) -> Poll<Result<usize, NetError>>;
 
     fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), NetError>>;
+
+    fn answered(&self) -> Option<bool> {
+        None
+    }
 }
 
 impl ByteStream for Box<dyn ByteStream> {
@@ -68,6 +72,10 @@ impl ByteStream for Box<dyn ByteStream> {
 
     fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), NetError>> {
         (**self).poll_close(cx)
+    }
+
+    fn answered(&self) -> Option<bool> {
+        (**self).answered()
     }
 }
 

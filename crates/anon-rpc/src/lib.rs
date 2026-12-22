@@ -50,6 +50,7 @@ pub mod sim;
     reason = "the specifier module belongs to the quorum branch, which clears these"
 )]
 pub mod specifier;
+mod stall;
 mod tor;
 mod value;
 mod worker;
