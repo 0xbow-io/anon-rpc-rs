@@ -545,3 +545,35 @@ fn queued_opens_share_a_building_circuit_and_survive_its_loss() {
         );
     }
 }
+
+const HANG_UP_SEEDS: &[u64] = &[0, 1, 2];
+
+#[test]
+fn a_guard_that_hangs_up_resets_every_open_stream_with_a_kind() {
+    for &seed in HANG_UP_SEEDS {
+        let outcome = client::run_plan(seed, client::guard_hangs_up_plan(seed));
+        let observed = &outcome.observed;
+        let cut = observed
+            .opened
+            .values()
+            .filter(|stream| observed.ended.contains_key(&stream.0))
+            .count();
+        let clean = observed
+            .ended
+            .values()
+            .filter(|kind| kind.is_none())
+            .count();
+        println!(
+            "hang-up seed {seed}: {} opened, {cut} cut by the hang-up, {clean} ended clean",
+            observed.opened.len()
+        );
+        assert!(
+            cut > 0,
+            "hang-up seed {seed}: no stream was open at the hang-up"
+        );
+        assert_eq!(
+            clean, 0,
+            "hang-up seed {seed}: a lost link read as a clean end"
+        );
+    }
+}
