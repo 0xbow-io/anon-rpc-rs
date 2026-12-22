@@ -94,6 +94,9 @@ A decode refuses a symbol outside the alphabet, padding anywhere but at the end 
 
 Tor's consensuses and microdescriptors carry ed25519 keys, curve25519 `ntor-onion-key` values and digests in the standard alphabet, some with padding and some without. `decode_padding_optional` reads them the way `tor-netdoc` 0.49's `B64` does: a text whose length is a multiple of 4 decodes with `Alphabet::Standard`, and any other with `Alphabet::StandardUnpadded`. So it takes a text exactly when it is the canonical padded or the canonical unpadded encoding of some bytes, and it refuses the same non-canonical last symbols. A PEM object's body decodes with `Alphabet::Standard` once its line breaks are dropped, as `tor-netdoc` reads it.
 
+## Verification
+
+Six kinds of check cover the four crates:
 
 - **Lean proofs.** `lean/` holds a Lean specification of the safe core of `ct-choice`, which Charon and Aeneas extract from the Rust. The proofs cover every input:
   - Each constructor of `Choice` makes the mask of its flag, and `and`, `or`, `xor` and `complement` act on the flags, as do the operators `!`, `&`, `|`, `^` and their assigning forms. `bool::from` reads the flag back.
