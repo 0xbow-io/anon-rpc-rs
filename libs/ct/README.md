@@ -101,7 +101,7 @@ Tor's consensuses and microdescriptors carry ed25519 keys, curve25519 `ntor-onio
   - Every `ct_difference` is zero exactly when its operands are equal, and every `ct_lt` is the choice of `<`.
   - The slice and array implementations, and the traits' provided methods, meet the same specifications for any element type whose implementation does: `ct_gt`, `ct_le` and `ct_ge` are the choices of `>`, `<=` and `>=`.
 
-  The barrier, which the extraction keeps opaque, is defined by hand as the identity, and `u64::wrapping_neg` as Rust documents it. The axiom audit allows only Lean's three standard axioms. The `ct-lean` gate runs `lean/check.sh`.
+  The barrier, which the extraction keeps opaque, is defined by hand as the identity, and `u64::wrapping_neg` as Rust documents it. The axiom audit allows only Lean's three standard axioms. `lean/check.sh` runs the check.
 
   `crates/hex/lean/` does the same for every public function of `ct-hex`, and its constant-time proofs rest on those of `ct-choice`:
   - The digit functions of both paths match the alphabet on all 256 bytes and all 16 nibbles.
@@ -110,7 +110,7 @@ Tor's consensuses and microdescriptors carry ed25519 keys, curve25519 `ntor-onio
   - Lengths that don't fit return the documented error and leave the output as it was.
   - The digits are ASCII, so the contract of `str::from_utf8_unchecked` holds where `encode_to_str` and `ct_encode_to_str` return them as text.
 
-  `encode` and the constant-time proofs assume that a slice holds at most `isize::MAX` octets, as Rust guarantees, which keeps the index arithmetic from overflowing. The standard library's UTF-8 conversions are defined by hand as Rust documents them. The `ct-hex-lean` gate runs `crates/hex/lean/check.sh`.
+  `encode` and the constant-time proofs assume that a slice holds at most `isize::MAX` octets, as Rust guarantees, which keeps the index arithmetic from overflowing. The standard library's UTF-8 conversions are defined by hand as Rust documents them. `crates/hex/lean/check.sh` runs the check.
 
   `crates/base64/lean/` extracts the kernel and every public function of `ct-base64`, and states RFC 4648 Base64 on lists of octets:
   - The symbol and value functions match the alphabet on all 64 values and all 256 octets, for both alphabets.
@@ -120,7 +120,7 @@ Tor's consensuses and microdescriptors carry ed25519 keys, curve25519 `ntor-onio
   - `vartime_decode_in_place` meets the specification of `decode`, so the two return the same bytes and refuse the same texts. Its tables match the alphabet on all 256 octets, for both alphabets.
   - The symbols are ASCII, so the `String` that `encode` returns holds the text.
 
-  `encode` and the length arithmetic assume that a slice holds at most `isize::MAX` octets, as Rust guarantees. The standard library's UTF-8 conversion and `Vec::truncate` are defined by hand as Rust documents them, and the kernel's register barrier as the identity: on aarch64 it is `ct_choice::hide`, which `lean/` models as the identity, and elsewhere it returns its word. The `ct-base64-lean` gate runs `crates/base64/lean/check.sh`.
+  `encode` and the length arithmetic assume that a slice holds at most `isize::MAX` octets, as Rust guarantees. The standard library's UTF-8 conversion and `Vec::truncate` are defined by hand as Rust documents them, and the kernel's register barrier as the identity: on aarch64 it is `ct_choice::hide`, which `lean/` models as the identity, and elsewhere it returns its word. `crates/base64/lean/check.sh` runs the check.
 
   `crates/wipe/lean/` extracts every wipe but those of vectors and strings, and `Secret`:
   - A wipe leaves the type's default value in every item of an array, a slice, a pair or a triple, zeros in a string slice, and `None` in an option. The proofs hold with the assembly barrier and without it, at any length.
