@@ -347,6 +347,9 @@ impl Pool {
     }
 
     fn idle_fire(&mut self, group: u64, generation: u64) {
+        if sim_canary!("pool-idle-never-closes") {
+            return;
+        }
         let Some(state) = self.groups.get_mut(&group) else {
             return;
         };
@@ -399,8 +402,13 @@ impl Pool {
             let _ = waiter.send(Err(Error::closed()));
         }
         let groups: Vec<u64> = self.groups.keys().copied().collect();
-        for group in groups {
-            self.close_group(group);
+        if !sim_canary!("pool-close-spares-groups") {
+            for group in groups {
+                self.close_group(group);
+            }
+        }
+        if sim_canary!("pool-close-keeps-spares") {
+            self.spares.clear();
         }
         for spare in self.spares.drain(..) {
             spare.worker.close();
@@ -412,9 +420,20 @@ impl Pool {
             let _ = reply.send(Err(Error::closed()));
             return;
         }
-        if let Some(spare) = self.spares.pop_front() {
+        let shared = self
+            .holders
+            .first()
+            .filter(|_| sim_canary!("pool-groups-share-a-worker"))
+            .map(|(_, held)| held.clone());
+        if let Some(worker) = shared {
+            self.hand(use_id, worker, reply);
+        } else if !sim_canary!("pool-spare-passed-over")
+            && let Some(spare) = self.spares.pop_front()
+        {
             self.hand(use_id, spare.worker, reply);
-        } else if self.live() < self.options.max_workers {
+        } else if self.live() < self.options.max_workers
+            || sim_canary!("pool-overspends-its-budget")
+        {
             let worker = (self.start)();
             self.hand(use_id, worker, reply);
         } else {
@@ -511,6 +530,9 @@ impl Pool {
             spare.worker.close();
             self.grant();
             self.turnover();
+            if sim_canary!("pool-failed-spare-restarts") {
+                self.refill();
+            }
         }
     }
 
@@ -534,6 +556,9 @@ impl Pool {
             })
             .collect();
         candidates.sort_unstable();
+        if sim_canary!("pool-turnover-drains-newest") {
+            candidates.reverse();
+        }
         for (_, use_id) in candidates
             .into_iter()
             .take(waiting.saturating_sub(draining))

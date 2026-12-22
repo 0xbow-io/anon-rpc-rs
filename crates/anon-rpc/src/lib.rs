@@ -13,6 +13,20 @@
     )
 )]
 
+#[cfg(feature = "sim")]
+macro_rules! sim_canary {
+    ($name:literal) => {
+        $crate::sim::armed($name)
+    };
+}
+
+#[cfg(not(feature = "sim"))]
+macro_rules! sim_canary {
+    ($name:literal) => {
+        false
+    };
+}
+
 mod base;
 mod body;
 mod client;
@@ -26,6 +40,9 @@ mod pool;
 mod replacing;
 mod rpc;
 mod shelf;
+#[cfg(feature = "sim")]
+#[doc(hidden)]
+pub mod sim;
 #[expect(
     clippy::indexing_slicing,
     clippy::expect_used,

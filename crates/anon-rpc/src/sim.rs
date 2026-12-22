@@ -1,0 +1,111 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a simulated world runs on one thread, so each test thread arms its own canary and parallel tests never see another's"
+)]
+
+use std::cell::Cell;
+
+pub struct Canary {
+    pub name: &'static str,
+    pub sentence: &'static str,
+}
+
+pub const CANARIES: &[Canary] = &[
+    Canary {
+        name: "replacing-never-retires-a-route",
+        sentence: "Route health never retires a worker whose route stopped carrying calls.",
+    },
+    Canary {
+        name: "replacing-close-keeps-the-worker",
+        sentence: "Closing a replacing worker leaves the worker in use open.",
+    },
+    Canary {
+        name: "replacing-keeps-a-failed-worker",
+        sentence: "A call that failed because its worker failed leaves that worker in use.",
+    },
+    Canary {
+        name: "replacing-body-outlives-deadline",
+        sentence: "A response body keeps flowing past the call deadline.",
+    },
+    Canary {
+        name: "replacing-counts-abandoned-calls",
+        sentence: "Route health counts an abandoned call as a failed one.",
+    },
+    Canary {
+        name: "replacing-counts-keyed-calls",
+        sentence: "Route health counts calls made under an isolation key.",
+    },
+    Canary {
+        name: "replacing-one-host-for-all",
+        sentence: "Route health files every call under one host.",
+    },
+    Canary {
+        name: "pool-groups-share-a-worker",
+        sentence: "A group that needs a worker gets one that another group holds.",
+    },
+    Canary {
+        name: "pool-overspends-its-budget",
+        sentence: "The pool starts a worker although max_workers are alive.",
+    },
+    Canary {
+        name: "pool-close-spares-groups",
+        sentence: "Closing the pool leaves its groups and their waiting calls running.",
+    },
+    Canary {
+        name: "pool-close-keeps-spares",
+        sentence: "Closing the pool leaves its spares open.",
+    },
+    Canary {
+        name: "pool-spare-passed-over",
+        sentence: "A group that needs a worker starts a new one although a spare is ready.",
+    },
+    Canary {
+        name: "pool-failed-spare-restarts",
+        sentence: "A spare that failed is replaced by another spare at once.",
+    },
+    Canary {
+        name: "pool-idle-never-closes",
+        sentence: "A group's worker with no call pending past idle_close stays open.",
+    },
+    Canary {
+        name: "pool-turnover-drains-newest",
+        sentence: "Turnover drains the most recently used group instead of the least.",
+    },
+    Canary {
+        name: "pool-takes-zero-workers",
+        sentence: "The pool accepts a max_workers of 0.",
+    },
+    Canary {
+        name: "shelf-drops-every-connection",
+        sentence: "The shelf drops each connection checked in instead of keeping it for reuse.",
+    },
+    Canary {
+        name: "shelf-shares-across-workers",
+        sentence: "Every worker on a thread takes idle connections from one shared shelf.",
+    },
+];
+
+thread_local! {
+    static ARMED: Cell<usize> = const { Cell::new(0) };
+}
+
+pub fn arm(name: Option<&str>) {
+    let index = name.map_or(0, |name| {
+        let position = CANARIES.iter().position(|canary| canary.name == name);
+        assert!(position.is_some(), "no canary is named {name}");
+        position.map_or(0, |position| position + 1)
+    });
+    ARMED.set(index);
+}
+
+pub fn is_known(name: &str) -> bool {
+    CANARIES.iter().any(|canary| canary.name == name)
+}
+
+pub fn armed(name: &str) -> bool {
+    let index = ARMED.get();
+    index != 0
+        && CANARIES
+            .get(index - 1)
+            .is_some_and(|canary| canary.name == name)
+}

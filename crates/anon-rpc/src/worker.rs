@@ -379,6 +379,16 @@ impl AnonRpcWorker {
 
     #[cfg(feature = "test-route")]
     #[doc(hidden)]
+    pub fn closed_for_tests(&self) -> bool {
+        match &*self.handle {
+            Handle::Own(own) => own.context.shelf.is_closed(),
+            Handle::Replacing(_) | Handle::Group(_) => false,
+            Handle::Failed(_) => true,
+        }
+    }
+
+    #[cfg(feature = "test-route")]
+    #[doc(hidden)]
     pub fn fail_for_tests(&self, error: Error) {
         if let Handle::Own(own) = &*self.handle {
             offer(&own.closer, error);

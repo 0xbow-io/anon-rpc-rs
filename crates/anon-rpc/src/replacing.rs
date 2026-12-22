@@ -163,7 +163,13 @@ impl Replacing {
 
     pub(crate) async fn fetch(&self, request: Request) -> Result<Response, Error> {
         let keyed = is_keyed(&request);
-        let host = (!keyed).then(|| host_of(&request.url));
+        let host = (!keyed || sim_canary!("replacing-counts-keyed-calls")).then(|| {
+            if sim_canary!("replacing-one-host-for-all") {
+                String::new()
+            } else {
+                host_of(&request.url)
+            }
+        });
         let acquired = self.acquire(host.clone()).await?;
         let mut call = Call {
             replacing: self,
@@ -188,13 +194,17 @@ impl Replacing {
             Some(Ok(response)) => {
                 call.settle(Outcome::Answered);
                 Ok(match deadline_ms {
-                    Some(at) => response.map_body(|body| body.until(net.sleep_until_ms(at))),
-                    None => response,
+                    Some(at) if !sim_canary!("replacing-body-outlives-deadline") => {
+                        response.map_body(|body| body.until(net.sleep_until_ms(at)))
+                    }
+                    _ => response,
                 })
             }
             Some(Err(error)) => {
                 call.settle(Outcome::Failed);
-                if acquired.worker.has_ended().await {
+                if acquired.worker.has_ended().await
+                    && !sim_canary!("replacing-keeps-a-failed-worker")
+                {
                     let _ = self.mailbox.send(Command::Retire(acquired.slot)).await;
                 }
                 Err(error)
@@ -244,7 +254,11 @@ impl Call<'_> {
 impl Drop for Call<'_> {
     fn drop(&mut self) {
         if !self.settled {
-            self.settle(Outcome::Abandoned);
+            if sim_canary!("replacing-counts-abandoned-calls") {
+                self.settle(Outcome::Failed);
+            } else {
+                self.settle(Outcome::Abandoned);
+            }
         }
     }
 }
@@ -318,7 +332,11 @@ impl Supervisor {
             }
             Command::Close => {
                 self.closed = true;
-                self.retire_current();
+                if sim_canary!("replacing-close-keeps-the-worker") {
+                    self.current = None;
+                } else {
+                    self.retire_current();
+                }
             }
         }
     }
@@ -413,6 +431,7 @@ impl Supervisor {
         if slot
             .health
             .settled(&host, settle.outcome, settle.answers_at_send)
+            && !sim_canary!("replacing-never-retires-a-route")
         {
             self.retire_current();
         }

@@ -97,10 +97,11 @@ impl Shelf {
 
     fn owns(&self, held: &Held) -> bool {
         Weak::as_ptr(&held.owner) == Arc::as_ptr(&self.core)
+            || sim_canary!("shelf-shares-across-workers")
     }
 
     pub(crate) fn put(&self, conn: Box<Conn>) {
-        if self.is_closed() {
+        if self.is_closed() || sim_canary!("shelf-drops-every-connection") {
             return;
         }
         let keyed_epoch = self.core.epoch_of(&conn.origin);
