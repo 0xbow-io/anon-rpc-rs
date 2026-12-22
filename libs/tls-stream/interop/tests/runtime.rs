@@ -14,7 +14,8 @@ use std::thread::{self, JoinHandle};
 use poll_loop::{ByteStream, Net, NetError, Runtime, RuntimeConfig};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use support::{
-    Chain, block_on, chain, exchange, exchange_for, pattern, read_to_end, server_config,
+    Chain, block_on, exchange, exchange_for, p256_chain, p256_ip_chain, pattern, read_to_end,
+    server_config,
 };
 use tls_client::AlertDescription;
 use tls_stream::{HANDSHAKE_BYTES_MAX, TlsConfig, TlsError, TlsStream, connect};
@@ -109,7 +110,7 @@ async fn open(
 
 #[test]
 fn tls13_echoes_with_alpn_and_close_notify() {
-    let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
+    let chain = p256_chain();
     let (address, server) = serve(
         server_config(&chain, &[&rustls::version::TLS13]),
         echo_until_close,
@@ -144,7 +145,7 @@ fn tls13_echoes_with_alpn_and_close_notify() {
 
 #[test]
 fn lent_reads_carry_a_large_transfer_with_generic_reads_between() {
-    let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
+    let chain = p256_chain();
     let (address, server) = serve(
         server_config(&chain, &[&rustls::version::TLS13]),
         echo_until_close,
@@ -203,7 +204,7 @@ fn lent_reads_carry_a_large_transfer_with_generic_reads_between() {
 
 #[test]
 fn large_transfers_cross_both_ways() {
-    let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
+    let chain = p256_chain();
     let (address, server) = serve(
         server_config(&chain, &[&rustls::version::TLS13]),
         echo_until_close,
@@ -228,7 +229,7 @@ fn large_transfers_cross_both_ways() {
 
 #[test]
 fn server_close_notify_reads_as_the_end() {
-    let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
+    let chain = p256_chain();
     let body = pattern(50_000, 1);
     let sent = body.clone();
     let (address, server) = serve(
@@ -254,7 +255,7 @@ fn server_close_notify_reads_as_the_end() {
 
 #[test]
 fn a_cut_without_close_notify_is_an_error() {
-    let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
+    let chain = p256_chain();
     let body = pattern(30_000, 2);
     let sent = body.clone();
     let (address, server) = serve(
@@ -305,7 +306,7 @@ fn refused(server: Arc<ServerConfig>, trust: &Arc<TlsConfig>, name: &str) -> Tls
 
 #[test]
 fn a_wrong_name_is_a_certificate_failure() {
-    let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
+    let chain = p256_chain();
     let error = refused(
         server_config(&chain, &[&rustls::version::TLS13]),
         &trusting(&chain),
@@ -320,7 +321,7 @@ fn a_wrong_name_is_a_certificate_failure() {
 
 #[test]
 fn an_untrusted_root_is_a_certificate_failure() {
-    let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
+    let chain = p256_chain();
     let error = refused(
         server_config(&chain, &[&rustls::version::TLS13]),
         &TlsConfig::mozilla().expect("the Mozilla roots"),
@@ -335,7 +336,7 @@ fn an_untrusted_root_is_a_certificate_failure() {
 
 #[test]
 fn a_tls12_only_server_echoes() {
-    let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
+    let chain = p256_chain();
     let (address, server) = serve(
         server_config(&chain, &[&rustls::version::TLS12]),
         echo_until_close,
@@ -363,7 +364,7 @@ fn a_tls12_only_server_echoes() {
 
 #[test]
 fn a_tls12_server_on_p256_alone_echoes() {
-    let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &[HOST]);
+    let chain = p256_chain();
     let mut provider = rustls::crypto::ring::default_provider();
     provider
         .kx_groups
@@ -398,7 +399,7 @@ fn a_tls12_server_on_p256_alone_echoes() {
 
 #[test]
 fn an_ip_literal_name_connects() {
-    let chain = chain(&rcgen::PKCS_ECDSA_P256_SHA256, &["127.0.0.1"]);
+    let chain = p256_ip_chain();
     let (address, server) = serve(
         server_config(&chain, &[&rustls::version::TLS13]),
         echo_until_close,

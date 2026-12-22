@@ -11,7 +11,7 @@ use channel::mpsc;
 use poll_loop::sim::{Faults, Injected, SimListener, World};
 use poll_loop::{ByteStream, Net, NetError};
 use rustls::{ServerConfig, ServerConnection};
-use support::{Chain, chain, exchange_for, server_config, write_all};
+use support::{Chain, ed25519_chain, exchange_for, server_config, write_all};
 use tls_stream::sim::{CANARIES, arm};
 use tls_stream::{KnownChain, TlsConfig, TlsError, TlsStream, connect, connect_known};
 
@@ -496,7 +496,7 @@ fn judge_set(outcomes: &[(u64, Outcome)]) -> Result<(), String> {
 }
 
 fn sim_chain() -> Chain {
-    chain(&rcgen::PKCS_ED25519, &[HOST])
+    ed25519_chain()
 }
 
 #[test]

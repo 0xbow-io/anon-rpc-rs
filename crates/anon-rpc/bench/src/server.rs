@@ -5,16 +5,12 @@ use std::sync::Arc;
 use http_body_util::{BodyExt as _, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper_util::rt::TokioIo;
-use rcgen::{
-    BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose,
-    PKCS_ECDSA_P256_SHA256,
-};
 use rustls::ServerConfig;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::server::NoServerSessionStorage;
 use tokio_rustls::TlsAcceptor;
 
-use crate::scenario::{BIG_BYTES, HOST, RESPONSE};
+use crate::scenario::{BIG_BYTES, RESPONSE};
 
 const SERVER_THREADS: usize = 4;
 
@@ -25,25 +21,10 @@ pub(crate) struct Chain {
 }
 
 pub(crate) fn chain() -> Chain {
-    let root_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).expect("a root key");
-    let mut root_params = CertificateParams::new(Vec::<String>::new()).expect("root params");
-    root_params
-        .distinguished_name
-        .push(DnType::CommonName, "anon-rpc bench root");
-    root_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    root_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-    let root = root_params.self_signed(&root_key).expect("a root");
-    let leaf_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).expect("a leaf key");
-    let mut leaf_params = CertificateParams::new(vec![HOST.to_owned()]).expect("leaf params");
-    leaf_params
-        .distinguished_name
-        .push(DnType::CommonName, "anon-rpc bench leaf");
-    let issuer = Issuer::new(root_params, root_key);
-    let leaf = leaf_params.signed_by(&leaf_key, &issuer).expect("a leaf");
     Chain {
-        root: root.der().to_vec(),
-        leaf: leaf.der().to_vec(),
-        key: leaf_key.serialize_der(),
+        root: include_bytes!("../certs/root.der").to_vec(),
+        leaf: include_bytes!("../certs/leaf.der").to_vec(),
+        key: include_bytes!("../certs/leaf-key.der").to_vec(),
     }
 }
 

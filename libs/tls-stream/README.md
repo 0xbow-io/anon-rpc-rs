@@ -119,6 +119,8 @@ A seed whose faults refused or reset every client is inconclusive. The set fails
 
 The tests run against `rustls` peers and oracles, so they sit in `interop/`, a workspace of its own with its own `Cargo.lock`. Run each command from `libs/tls-stream/interop`.
 
+The peers' certificate chains are committed in `interop/tests/certs/`, one directory for each key type and name, and the benchmark's in `bench/certs/`. Each holds a root, a leaf and the leaf's PKCS#8 key, made once with rcgen 0.14, and is valid from 1975 to 4096.
+
 - `cargo test --test runtime` runs a local `rustls` server on its own thread against the real `poll-loop` runtime. One test checks TLS 1.3, ALPN, the negotiated group and `close_notify`. One echoes several megabytes each way. The rest cover the server's `close_notify`, a transport cut without `close_notify`, a wrong name and an untrusted root. They also cover a TLS 1.2-only server, a TLS 1.2 server with `secp256r1` alone, an IP literal, a server that sends garbage, a handshake past its byte bound, a refused connection and a bad server name.
 - `cargo test --test vectors` checks that the bundled roots are the 112 roots of `webpki-roots` 1.0.12 and that each malformed bundle is refused. It also checks each server name against the `rustls` parser.
 - `cargo test --features sim --test sim` runs the committed seeds twice and compares the outcomes and digests, checks that each canary makes a seed fail, and checks that the comparator sees a changed run. One more check connects once, then with the chain it learned: the chain passes for its own name, roots and time, and fails a wrong name and a time past its validity.

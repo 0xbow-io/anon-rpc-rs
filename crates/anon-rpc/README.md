@@ -195,9 +195,11 @@ The worker's tests against hyper and rustls servers, which stand in for gateways
 cargo test --manifest-path crates/anon-rpc/interop/Cargo.toml --locked
 ```
 
+The tests' TLS server and the benchmark's use committed certificate chains, in `interop/tests/certs/` and `bench/certs/`. Each holds a root, a leaf and the leaf's PKCS#8 key, made once with rcgen 0.14, and is valid from 1975 to 4096.
+
 ## Benchmarks
 
-The `direct` benchmark in `bench/`, a workspace of its own with its own `Cargo.lock`, times a worker's fetches against a hyper 1 client. Both fetch from the same local server: a hyper server behind `tokio-rustls`, with TLS 1.3, HTTP/1.1 keep-alive and an rcgen certificate. The worker dials the server through a test Tor seam that connects to `127.0.0.1` and trusts the server's root. Each client runs in a child process under `/usr/bin/time -l`, five times, interleaved with the other clients, and the median run is reported. CPU time, retired instructions and context switches per request subtract a run that only sets the client up.
+The `direct` benchmark in `bench/`, a workspace of its own with its own `Cargo.lock`, times a worker's fetches against a hyper 1 client. Both fetch from the same local server: a hyper server behind `tokio-rustls`, with TLS 1.3, HTTP/1.1 keep-alive and a committed test certificate. The worker dials the server through a test Tor seam that connects to `127.0.0.1` and trusts the server's root. Each client runs in a child process under `/usr/bin/time -l`, five times, interleaved with the other clients, and the median run is reported. CPU time, retired instructions and context switches per request subtract a run that only sets the client up.
 
 - `anon-rpc` is the worker, with its callers on a `tokio` current-thread runtime that turns a `poll_loop::Driver` from an `AsyncFd`, so responses wake the runtime's thread and not the worker's network thread. `BENCH_DRIVER=0` runs the callers without the driver.
 - `hyper` is the hyper-util legacy client with a `tokio-rustls` connector on a current-thread runtime, with TLS resumption off on the client and the server.

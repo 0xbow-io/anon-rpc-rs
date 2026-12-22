@@ -7,10 +7,6 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
 
 use poll_loop::{ByteStream, NetError};
-use rcgen::{
-    BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose,
-    SignatureAlgorithm,
-};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::{ServerConfig, SupportedProtocolVersion};
 
@@ -20,28 +16,26 @@ pub struct Chain {
     pub key: Vec<u8>,
 }
 
-pub fn chain(alg: &'static SignatureAlgorithm, names: &[&str]) -> Chain {
-    let root_key = KeyPair::generate_for(alg).expect("a root key");
-    let mut root_params = CertificateParams::new(Vec::<String>::new()).expect("root params");
-    root_params
-        .distinguished_name
-        .push(DnType::CommonName, "tls-stream test root");
-    root_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    root_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-    let root = root_params.self_signed(&root_key).expect("a root");
-    let leaf_key = KeyPair::generate_for(alg).expect("a leaf key");
-    let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
-    let mut leaf_params = CertificateParams::new(names).expect("leaf params");
-    leaf_params
-        .distinguished_name
-        .push(DnType::CommonName, "tls-stream test leaf");
-    let issuer = Issuer::new(root_params, root_key);
-    let leaf = leaf_params.signed_by(&leaf_key, &issuer).expect("a leaf");
-    Chain {
-        root: root.der().to_vec(),
-        leaf: leaf.der().to_vec(),
-        key: leaf_key.serialize_der(),
-    }
+macro_rules! chain {
+    ($dir:literal) => {
+        Chain {
+            root: include_bytes!(concat!("../certs/", $dir, "/root.der")).to_vec(),
+            leaf: include_bytes!(concat!("../certs/", $dir, "/leaf.der")).to_vec(),
+            key: include_bytes!(concat!("../certs/", $dir, "/leaf-key.der")).to_vec(),
+        }
+    };
+}
+
+pub fn p256_chain() -> Chain {
+    chain!("p256-rpc.test")
+}
+
+pub fn p256_ip_chain() -> Chain {
+    chain!("p256-127.0.0.1")
+}
+
+pub fn ed25519_chain() -> Chain {
+    chain!("ed25519-rpc.sim")
 }
 
 pub fn server_config(
