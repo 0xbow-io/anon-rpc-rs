@@ -175,12 +175,6 @@ lists the variables that size the runs.
 
 The KPS peers run on this repository's patched copy of `@kpstreams/server` ([`third_party/kpstreams-server`](third_party/kpstreams-server), described in [`third_party/PATCHES.md`](../third_party/PATCHES.md)), so the test runs on any OS. Where `@infisical/quic` has a native build (Linux), each peer serves WebRTC and QUIC on one port behind the package's relay. Elsewhere it serves WebRTC alone, which is all a browser dials. The peers listen on the machine's first external IPv4 address, because Firefox leaves the loopback interface out of WebRTC.
 
-The same peers, serving QUIC, also test the KPS client in the `anon-rpc` crate (quinn) against the Node server's QUIC (quiche). The tests cover streams, datagrams, a pin mismatch, and every §4.2 bundle route. They need QUIC, so they run on Linux only. To run them, install the workspaces and the KPS server as the previous section shows, then run the following from the repository root:
-
-```sh
-cargo test -p anon-rpc --lib kps_interop -- --ignored
-```
-
 Among its checks, the end-to-end test ([`test/run-e2e.mjs`](test/run-e2e.mjs)) asserts the following:
 
 - The iframe is null-origin (`sandbox="allow-scripts"`), per §6.
