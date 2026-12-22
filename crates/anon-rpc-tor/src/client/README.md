@@ -57,6 +57,12 @@ while let Some(output) = client.poll_output() {
   failed channel. Each flush seals and sends every waiting record, up
   to the 1 MiB plain outbox. A burst, such as the `CREATE2` cells of
   every circuit waiting on a new channel, goes out in one pass.
+- An open that finds no built circuit for its isolation key and port
+  waits on a building circuit that takes them, as Arti and C tor do.
+  It launches one only when none is building. If that circuit fails,
+  every open waiting on it counts an attempt and the first launches
+  the next. At most 256 opens wait, so every waiter fits the circuit's
+  256 streams.
 - Directory requests accept `deflate, identity, x-zstd`. Arti also
   accepts `x-tor-lzma`, and a cache then sends the consensus in LZMA,
   which it prefers to zstd for stored documents. On the consensus of

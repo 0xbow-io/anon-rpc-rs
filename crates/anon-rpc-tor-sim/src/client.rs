@@ -271,6 +271,64 @@ pub fn silent_exit_plan(seed: u64) -> Plan {
     }
 }
 
+pub const BURST_OPENS: u64 = 60;
+pub const BURST_KEYS: u64 = 3;
+pub const BURST_PAYLOAD_LEN: usize = 600;
+pub const FULL_CIRCUIT_OPENS: usize = 256;
+
+fn burst_opens() -> Vec<OpenPlan> {
+    (0..BURST_OPENS)
+        .map(|request| OpenPlan {
+            isolation: request % BURST_KEYS,
+            payload_len: BURST_PAYLOAD_LEN,
+        })
+        .collect()
+}
+
+pub fn burst_plan(seed: u64) -> Plan {
+    Plan {
+        opens: burst_opens(),
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+pub fn full_circuit_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::None,
+        opens: (0..FULL_CIRCUIT_OPENS)
+            .map(|_| OpenPlan {
+                isolation: 0,
+                payload_len: BURST_PAYLOAD_LEN,
+            })
+            .collect(),
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+pub fn silent_exit_burst_plan(seed: u64) -> Plan {
+    Plan {
+        opens: burst_opens(),
+        ..silent_exit_plan(seed)
+    }
+}
+
+pub fn silent_relay_burst_plan(seed: u64) -> Plan {
+    let mut rng = seeded(seed, b"client-silent-relay-burst");
+    let middle = FALLBACKS_FROM + FALLBACKS;
+    Plan {
+        fault: Fault::SilentRelay {
+            relay: middle + pick(&mut rng, (RELAYS - middle) as u64),
+        },
+        warm: Warm::Cold,
+        refresh: false,
+        opens: burst_opens(),
+        onion: None,
+        ..plan(seed)
+    }
+}
+
 pub fn dead_fallbacks_plan(seed: u64) -> Plan {
     Plan {
         fault: Fault::SilentFallbacks,

@@ -2,7 +2,10 @@ use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
-use super::circ::{CircId, EMPTY_EXTENSIONS, Launch, Purpose, circuit_params, last_hop_message};
+use super::circ::{
+    CircId, EMPTY_EXTENSIONS, Launch, Purpose, STREAMS_PER_CIRCUIT_MAX, circuit_params,
+    last_hop_message,
+};
 use super::span::Component;
 use super::{Client, ConnId, IsolationKey, Output, RequestId, StreamId, Target, Transport};
 use crate::congestion::bucket::Admission;
@@ -27,6 +30,8 @@ pub(crate) const OUTBOX_LEN_MAX: usize = 1 << 20;
 pub(crate) const HOST_LEN_MAX: usize = 255;
 pub(crate) const BEGIN_FLAGS: u32 = 1;
 pub(crate) const CELLS_PER_PUMP_MAX: u32 = 4_096;
+
+const _: () = assert!(PENDING_MAX <= STREAMS_PER_CIRCUIT_MAX as usize);
 
 pub(crate) struct PendingOpen {
     pub(crate) request: RequestId,
@@ -377,7 +382,15 @@ impl<T: Transport> Client<T> {
                 let kind = pending.worst.unwrap_or(Kind::TransientFailure);
                 return self.give_up(&pending, kind, "no circuit");
             }
-            match self.launch_exit(Some(pending.isolation), pending.target.port) {
+            // Bound: at most PENDING_MAX opens wait on one building circuit, and all of them fit it.
+            let shared = self.circs.iter().find(|(_, circ)| {
+                !circ.is_built() && circ.takes(pending.isolation, pending.target.port, now_ms)
+            });
+            let launched = match shared {
+                Some((circ, _)) => Ok(circ),
+                None => self.launch_exit(Some(pending.isolation), pending.target.port),
+            };
+            match launched {
                 Ok(circ) => {
                     pending.attempts += 1;
                     pending.circ = Some(circ);
