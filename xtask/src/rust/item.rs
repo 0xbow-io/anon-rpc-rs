@@ -76,7 +76,7 @@ impl Parser<'_> {
         container: Container,
     ) -> Result<(), Error> {
         let mut item = Item::new(ItemKind::Macro, begin, attrs);
-        let vis = self.vis(c);
+        let vis = self.vis(c)?;
         item.public = vis.public;
         match container {
             Container::Module => self.module_item(c, &mut item, vis)?,
@@ -90,31 +90,36 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn vis(&self, c: &mut Cur) -> Vis {
+    fn vis(&self, c: &mut Cur) -> Result<Vis, Error> {
         if !self.eat_kw(c, "pub") {
-            return Vis {
+            return Ok(Vis {
                 public: false,
                 inherited: true,
-            };
+            });
         }
         if self.group(c, Delim::Paren) {
-            let inside = self.inside(c.pos);
+            let mut inside = self.inside(c.pos);
             let short = ["crate", "self", "super"]
                 .iter()
                 .any(|word| self.kw(&inside, word))
                 && inside.pos + 1 == inside.end;
-            if short || self.kw(&inside, "in") {
+            let restricted = short || self.eat_kw(&mut inside, "in");
+            if restricted {
+                if !short {
+                    self.mod_style_path(&mut inside)?;
+                    self.expect_end(&inside)?;
+                }
                 c.pos = self.close_of(c.pos) + 1;
-                return Vis {
+                return Ok(Vis {
                     public: false,
                     inherited: false,
-                };
+                });
             }
         }
-        Vis {
+        Ok(Vis {
             public: true,
             inherited: false,
-        }
+        })
     }
 
     fn signature_next(&self, c: &Cur) -> bool {
@@ -650,7 +655,7 @@ impl Parser<'_> {
         // Bound: each pass consumes a field from a finite group.
         while !c.done() {
             self.outer_attrs(&mut c)?;
-            self.vis(&mut c);
+            self.vis(&mut c)?;
             if self.kw(&c, "_") {
                 return self.fail(&c, "unsupported syntax: an unnamed field");
             }
@@ -679,7 +684,7 @@ impl Parser<'_> {
         // Bound: each pass consumes a field from a finite group.
         while !c.done() {
             self.outer_attrs(&mut c)?;
-            self.vis(&mut c);
+            self.vis(&mut c)?;
             let start = c.pos;
             self.ty(&mut c, true)?;
             fields.push(Field {
@@ -711,7 +716,7 @@ impl Parser<'_> {
         // Bound: each pass consumes a variant from a finite group.
         while !inside.done() {
             self.outer_attrs(&mut inside)?;
-            self.vis(&mut inside);
+            self.vis(&mut inside)?;
             self.expect_ident(&mut inside)?;
             if self.group(&inside, Delim::Brace) {
                 let open = self.expect_group(&mut inside, Delim::Brace)?;

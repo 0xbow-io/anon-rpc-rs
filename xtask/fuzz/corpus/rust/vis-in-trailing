@@ -1,0 +1,2 @@
+pub(in crate::a) fn f() {}
+pub(in a b) fn g() {}
