@@ -151,7 +151,7 @@ The Lean specification is under `lean/`. `crates/rsa-verify/lean/check.sh` extra
 
 `certificate_verify_correct` proves that the `x509` module reads a certificate's key and signature identifiers, checks one against the other and verifies as the specification's `Rsa.Spec.X509` does. `pss_schemes_spec`, `pkcs1_schemes_spec` and `key_allowed_spec` prove that the `tls` module's schemes carry the code points, hashes and key rules of `Rsa.Spec.Tls`.
 
-The main theorems build on a proof for each part of the crate: the conversions OS2IP and I2OSP, the checks of section 3.1, RSAVP1, MGF1, EMSA-PSS-VERIFY and EMSA-PKCS1-v1_5. The Montgomery exponentiation comes from `ecc-field`, whose proofs cover its 64-bit and WebAssembly forms. The hashes come from `sha2-hmac`, whose proofs show its portable and aarch64 code equal to FIPS 180-4. The `x86_64` and WebAssembly SIMD code of `sha2-hmac` is outside those proofs. The `rsa-verify-lean` gate of `cargo xtask test` runs the check.
+The main theorems build on a proof for each part of the crate: the conversions OS2IP and I2OSP, the checks of section 3.1, RSAVP1, MGF1, EMSA-PSS-VERIFY and EMSA-PKCS1-v1_5. The Montgomery exponentiation comes from `ecc-field`, whose proofs cover its 64-bit and WebAssembly forms. The hashes come from `sha2-hmac`, whose proofs show its portable and aarch64 code equal to FIPS 180-4, and its `x86_64` and WebAssembly SIMD code equal to the portable code. This crate's theorems are stated for the aarch64 build; no other target has an extraction of `rsa-verify`. The `rsa-verify-lean` gate of `cargo xtask test` runs the check.
 
 Kani proves every `unsafe` block of `rsa-bench-meter`:
 
