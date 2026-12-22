@@ -27,16 +27,12 @@ fn is_doc(span: Span) -> bool {
         .is_some_and(|text| text.starts_with("//") || text.starts_with("/*"))
 }
 
-pub(crate) fn strip(text: &str) -> &str {
-    let mut content = text.strip_prefix('\u{feff}').unwrap_or(text);
-    if let Some(rest) = content.strip_prefix("#!")
-        && !rest
-            .trim_start_matches(char::is_whitespace)
-            .starts_with('[')
-    {
-        content = content.find('\n').map_or("", |index| &content[index..]);
+pub(crate) fn strip<'t>(text: &'t str, file: &syn::File) -> &'t str {
+    let content = text.strip_prefix('\u{feff}').unwrap_or(text);
+    match &file.shebang {
+        Some(shebang) => content.get(shebang.len()..).unwrap_or_default(),
+        None => content,
     }
-    content
 }
 
 pub(crate) fn tokens(stream: TokenStream) -> Vec<String> {

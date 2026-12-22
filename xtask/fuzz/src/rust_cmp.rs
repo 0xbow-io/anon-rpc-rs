@@ -36,11 +36,10 @@ fn first_difference(name: &str, theirs: &[String], ours: &[String]) -> Option<St
 }
 
 fn theirs(text: &str) -> Result<Facts, String> {
-    let content = theirs::strip(text);
-    let stream = content
+    let file = syn::parse_file(text).map_err(|error| error.to_string())?;
+    let stream = theirs::strip(text, &file)
         .parse::<proc_macro2::TokenStream>()
         .map_err(|error| error.to_string())?;
-    let file = syn::parse_file(text).map_err(|error| error.to_string())?;
     let mut facts = theirs::facts(&file);
     facts.tokens = theirs::tokens(stream);
     Ok(facts)
