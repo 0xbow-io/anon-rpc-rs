@@ -23,7 +23,7 @@ The json library has no release, and its API might change before 0.1.0.
 - `de::unit_variant_text` reads a variant's name against a `StructTable` of the enum's names in place of `de::Names`, and `StructTable::index_bytes` looks up a key's octets.
 - `de::TaggedShape` has a `count` field, the number of variants, which bounds a tag given as a variant index. Its `variants` list, like those of `ExternalShape`, `AdjacentShape` and `Names`, holds each variant's name and aliases in sorted order.
 - `de::StructShape` has an `expected` field, the keys an unknown field's error lists: each field's name and aliases in sorted order. Its `fields` list holds one name for each field, which a duplicate field's error reports, and `StructTable::keys` holds each field's keys in the same order as `expected`.
-- `from_value_with_ignored` takes the value by reference. The walk of `from_value` and `from_value_ref` is outside the Lean theorems. For every value without a float, the fuzz replay and the SDK's serde parity tests check that the walk gives what the proved text readers give for the value's text.
+- `from_value_with_ignored` takes the value by reference. The walk of `from_value` and `from_value_ref` is outside the Lean theorems. For every value without a float, the fuzz replay checks that the walk gives what the proved text readers give for the value's text.
 
 ### Fixed
 
