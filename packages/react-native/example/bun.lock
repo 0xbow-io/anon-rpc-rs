@@ -28,7 +28,7 @@
   "packages": {
     "2g": ["2g@1.0.1", "", { "peerDependencies": { "typescript": ">=5.8.0" }, "optionalPeers": ["typescript"], "bin": "bin/cli.js" }, "sha512-+uViadKOS/wwR4pFu5g8TPn3QHpKqoX19JHCnp8k/3cLpImdcXozwvZA6Q/5PeW3AcU8neL8faaMidBcv7o8CA=="],
 
-    "@0xbow/anon-rpc-rs-browser-harness": ["@0xbow/anon-rpc-rs-browser-harness@file:../../../impl/browser-harness", { "dependencies": { "@0xbow/anon-rpc-rs-harness-core": "0.4.0-beta.3", "@kpstreams/core": "^0.2.1", "@noble/hashes": "^1.8.0 || ^2.0.0" }, "devDependencies": { "@types/node": "^24", "esbuild": "^0.28.0", "json5": "^2.2.3", "typescript": "^7.0.2" } }],
+    "@0xbow/anon-rpc-rs-browser-harness": ["@0xbow/anon-rpc-rs-browser-harness@file:../../../impl/browser-harness", { "dependencies": { "@0xbow/anon-rpc-rs-harness-core": "0.4.0-beta.3" }, "devDependencies": { "@types/node": "^24", "esbuild": "^0.28.0", "json5": "^2.2.3", "typescript": "^7.0.2" } }],
 
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
 
@@ -303,8 +303,6 @@
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.6.0", "", {}, "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="],
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
-
-    "@kpstreams/core": ["@kpstreams/core@0.2.1", "", {}, "sha512-cx82IpcAG2OoteTrUbHECIm2jc5rJ0+O8qB7cKAXdvkN5oje4aOIiF8nb7nEk+LSMISz8Zz7znrj+gzSXEBKuw=="],
 
     "@noble/hashes": ["@noble/hashes@2.4.0", "", {}, "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=="],
 
@@ -988,7 +986,7 @@
 
     "yargs-parser": ["yargs-parser@21.1.1", "", {}, "sha512-tVpsJW7DdjecAiFpbIB1e3qxIQsE6NoPc5/eTdrbbIC4h0LVsWhnoa3g+m2HclBIujHzsxZ4VJVA+GUuc2/LBw=="],
 
-    "@0xbow/anon-rpc-rs-browser-harness/@0xbow/anon-rpc-rs-harness-core": ["@0xbow/anon-rpc-rs-harness-core@file:../../../impl/harness-core", { "dependencies": { "@noble/hashes": "^1.8.0 || ^2.0.0" }, "devDependencies": { "@types/node": "^24", "esbuild": "^0.28.0", "typescript": "^7.0.2" } }],
+    "@0xbow/anon-rpc-rs-browser-harness/@0xbow/anon-rpc-rs-harness-core": ["@0xbow/anon-rpc-rs-harness-core@file:../../../impl/harness-core", { "devDependencies": { "@noble/hashes": "^1.8.0 || ^2.0.0", "@types/node": "^24", "esbuild": "^0.28.0", "typescript": "^7.0.2" } }],
 
     "@babel/core/semver": ["semver@6.3.2", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ=="],
 

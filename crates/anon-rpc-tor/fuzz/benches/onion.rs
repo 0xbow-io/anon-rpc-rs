@@ -12,7 +12,7 @@ use anon_rpc_tor::onion::inner::Inner;
 use anon_rpc_tor::onion::keys::{Blinded, TimePeriod, blind};
 use anon_rpc_tor::onion::ntor::{HsNtorClient, ServiceKeys};
 use anon_rpc_tor::onion::rend::introduce1_header;
-use sha3::{Digest, Sha3_256};
+use digest::Digest;
 use tor_cell::chancell::ChanCmd;
 use tor_checkable::Timebound;
 use tor_hscrypto::Subcredential;
@@ -223,7 +223,7 @@ fn blinding() {
 }
 
 fn arti_relay_index(ed: &[u8; 32], srv: &[u8; 32], period: &TimePeriod) -> [u8; 32] {
-    let mut h = Sha3_256::default();
+    let mut h = ArtiSha3::default();
     h.update(b"node-idx");
     h.update(ed);
     h.update(srv);
@@ -233,7 +233,7 @@ fn arti_relay_index(ed: &[u8; 32], srv: &[u8; 32], period: &TimePeriod) -> [u8; 
 }
 
 fn arti_service_index(blinded: &[u8; 32], replica: u8, period: &TimePeriod) -> [u8; 32] {
-    let mut h = Sha3_256::new();
+    let mut h = ArtiSha3::new();
     h.update(b"store-at-idx");
     h.update(blinded);
     h.update(u64::from(replica).to_be_bytes());

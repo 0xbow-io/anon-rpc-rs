@@ -12,7 +12,6 @@ path = "src/main.rs"
 
 [dependencies]
 anon-rpc-tor-sim-arti = { path = "../arti", features = ["bench"] }
-libproc = "=0.15.0"
 
 [workspace]
 

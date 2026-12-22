@@ -6,7 +6,6 @@ use std::{
 
 use anon_rpc::{AnonRpcWorker, ErrorCode, Request, TlsRoots, Value};
 use hyper::{StatusCode, body::Bytes};
-use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
@@ -162,27 +161,10 @@ struct Chain {
 }
 
 fn chain() -> Chain {
-    let alg = &rcgen::PKCS_ECDSA_P256_SHA256;
-    let root_key = KeyPair::generate_for(alg).unwrap();
-    let mut root_params = CertificateParams::new(Vec::<String>::new()).unwrap();
-    root_params
-        .distinguished_name
-        .push(DnType::CommonName, "anon-rpc test root");
-    root_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    root_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-    let root = root_params.self_signed(&root_key).unwrap();
-    let leaf_key = KeyPair::generate_for(alg).unwrap();
-    let mut leaf_params = CertificateParams::new(vec!["localhost".to_owned()]).unwrap();
-    leaf_params
-        .distinguished_name
-        .push(DnType::CommonName, "anon-rpc test leaf");
-    let leaf = leaf_params
-        .signed_by(&leaf_key, &Issuer::new(root_params, root_key))
-        .unwrap();
     Chain {
-        root: root.der().to_vec(),
-        leaf: leaf.der().to_vec(),
-        key: leaf_key.serialize_der(),
+        root: include_bytes!("../certs/root.der").to_vec(),
+        leaf: include_bytes!("../certs/leaf.der").to_vec(),
+        key: include_bytes!("../certs/leaf-key.der").to_vec(),
     }
 }
 

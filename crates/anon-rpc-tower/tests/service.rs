@@ -1,34 +1,58 @@
-use std::future::poll_fn;
+use std::future::{Future, poll_fn};
+use std::io::{Read as _, Write as _};
+use std::net::TcpListener;
+use std::pin::pin;
+use std::sync::{Arc, mpsc};
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
 
 use anon_rpc::AnonRpcWorker;
 use anon_rpc_tower::{AnonRpcService, ResponseUrl};
 use http_body_util::{BodyExt as _, Full, StreamBody};
-use tokio::{
-    io::{AsyncReadExt as _, AsyncWriteExt as _},
-    net::TcpListener,
-    sync::mpsc,
-};
 use tower_service::Service as _;
 
 const REPLY: &[u8] = b"HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: 2\r\n\r\nok";
 
-async fn server() -> (u16, mpsc::Receiver<String>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+struct Unpark(Thread);
+
+impl Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+fn block_on<F: Future>(future: F) -> F::Output {
+    let waker = Waker::from(Arc::new(Unpark(thread::current())));
+    let mut context = Context::from_waker(&waker);
+    let mut future = pin!(future);
+    // Bound: each pass polls the future once; it ends when the future completes.
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+        thread::park();
+    }
+}
+
+fn server() -> (u16, mpsc::Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    let (seen, heads) = mpsc::channel(8);
-    tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.unwrap();
+    let (seen, heads) = mpsc::channel();
+    thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
         let mut request = Vec::new();
         let mut buffer = [0; 4096];
         while !complete(&request) {
-            let read = stream.read(&mut buffer).await.unwrap();
+            let read = stream.read(&mut buffer).unwrap();
             assert_ne!(read, 0, "the client closed before its request ended");
             request.extend_from_slice(&buffer[..read]);
         }
-        seen.send(String::from_utf8(request).unwrap())
-            .await
-            .unwrap();
-        stream.write_all(REPLY).await.unwrap();
+        seen.send(String::from_utf8(request).unwrap()).unwrap();
+        stream.write_all(REPLY).unwrap();
     });
     (port, heads)
 }
@@ -63,16 +87,16 @@ where
     http::Response::from_parts(parts, body)
 }
 
-#[tokio::test]
-async fn serves_fetch_as_a_tower_service() {
-    let (port, mut heads) = server().await;
+#[test]
+fn serves_fetch_as_a_tower_service() {
+    let (port, heads) = server();
     let url = format!("http://127.0.0.1:{port}/path");
     let request = http::Request::post(&url)
         .header("x-test", "1")
         .body(Full::new(bytes::Bytes::from_static(b"abc")))
         .unwrap();
-    let response = call(request).await;
-    let head = heads.recv().await.unwrap();
+    let response = block_on(call(request));
+    let head = heads.recv().unwrap();
     assert!(head.starts_with("POST /path HTTP/1.1\r\n"), "{head}");
     assert!(head.contains("x-test: 1\r\n"), "{head}");
     assert!(head.contains("content-length: 3\r\n"), "{head}");
@@ -83,17 +107,17 @@ async fn serves_fetch_as_a_tower_service() {
     assert_eq!(response.extensions().get(), Some(&ResponseUrl(url)));
 }
 
-#[tokio::test]
-async fn sends_a_streamed_body_chunked() {
-    let (port, mut heads) = server().await;
+#[test]
+fn sends_a_streamed_body_chunked() {
+    let (port, heads) = server();
     let frames = [b"ab".as_slice(), b"cd".as_slice()]
         .map(|chunk| Ok::<_, std::convert::Infallible>(http_body::Frame::data(chunk)));
     let body = StreamBody::new(Pending::new(frames));
     let request = http::Request::put(format!("http://127.0.0.1:{port}/"))
         .body(body)
         .unwrap();
-    let response = call(request).await;
-    let head = heads.recv().await.unwrap();
+    let response = block_on(call(request));
+    let head = heads.recv().unwrap();
     assert!(head.contains("transfer-encoding: chunked\r\n"), "{head}");
     assert!(
         head.ends_with("\r\n\r\n2\r\nab\r\n2\r\ncd\r\n0\r\n\r\n"),
@@ -117,10 +141,7 @@ impl<T> Pending<T> {
 impl<T: Unpin> futures_core::Stream for Pending<T> {
     type Item = T;
 
-    fn poll_next(
-        mut self: std::pin::Pin<&mut Self>,
-        _: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<T>> {
-        std::task::Poll::Ready(self.items.pop_front())
+    fn poll_next(mut self: std::pin::Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<T>> {
+        Poll::Ready(self.items.pop_front())
     }
 }

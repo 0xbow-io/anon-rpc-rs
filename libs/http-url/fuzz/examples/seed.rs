@@ -6,15 +6,15 @@ fn main() {
     let vectors =
         std::fs::read_to_string(format!("{root}/../crates/http-url/tests/urltestdata.json"))
             .expect("the WHATWG vectors");
-    let cases: Vec<serde_json::Value> = serde_json::from_str(&vectors).expect("a JSON array");
+    let cases: Vec<json::Value> = json::from_str(&vectors).expect("a JSON array");
     let mut parse = std::collections::BTreeSet::new();
     let mut join = std::collections::BTreeSet::new();
     for case in &cases {
-        let Some(input) = case.get("input").and_then(serde_json::Value::as_str) else {
+        let Some(input) = case.get("input").and_then(json::Value::as_str) else {
             continue;
         };
         parse.insert(input.as_bytes().to_vec());
-        if let Some(base) = case.get("base").and_then(serde_json::Value::as_str) {
+        if let Some(base) = case.get("base").and_then(json::Value::as_str) {
             parse.insert(base.as_bytes().to_vec());
             if base.starts_with("http:") || base.starts_with("https:") {
                 let mut data = base.as_bytes().to_vec();

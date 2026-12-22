@@ -159,7 +159,6 @@ dependencies = [
  "serde_json",
  "sha1-digest",
  "sha2-hmac",
- "sha3",
  "subtle",
  "tor-basic-utils",
  "tor-bytes",

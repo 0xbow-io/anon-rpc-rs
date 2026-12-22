@@ -9,7 +9,6 @@ publish = false
 [dependencies]
 channel = { path = "../../channel/crates/channel" }
 poll-loop = { path = "../../poll-loop/crates/poll-loop" }
-rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 tls-client = { path = "../../tls/crates/tls-client" }
 tls-client-floor = { path = "../../tls/crates/tls-client-floor" }

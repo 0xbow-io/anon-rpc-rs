@@ -2,14 +2,10 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 
-use rcgen::{
-    BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose,
-    PKCS_ECDSA_P256_SHA256,
-};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
-use crate::scenario::{BLOCK_BYTES, NAME};
+use crate::scenario::BLOCK_BYTES;
 
 pub(crate) struct Chain {
     pub(crate) root: Vec<u8>,
@@ -18,25 +14,10 @@ pub(crate) struct Chain {
 }
 
 pub(crate) fn chain() -> Chain {
-    let root_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).expect("a root key");
-    let mut root_params = CertificateParams::new(Vec::<String>::new()).expect("root params");
-    root_params
-        .distinguished_name
-        .push(DnType::CommonName, "tls-stream bench root");
-    root_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    root_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-    let root = root_params.self_signed(&root_key).expect("a root");
-    let leaf_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).expect("a leaf key");
-    let mut leaf_params = CertificateParams::new(vec![NAME.to_owned()]).expect("leaf params");
-    leaf_params
-        .distinguished_name
-        .push(DnType::CommonName, "tls-stream bench leaf");
-    let issuer = Issuer::new(root_params, root_key);
-    let leaf = leaf_params.signed_by(&leaf_key, &issuer).expect("a leaf");
     Chain {
-        root: root.der().to_vec(),
-        leaf: leaf.der().to_vec(),
-        key: leaf_key.serialize_der(),
+        root: include_bytes!("../certs/root.der").to_vec(),
+        leaf: include_bytes!("../certs/leaf.der").to_vec(),
+        key: include_bytes!("../certs/leaf-key.der").to_vec(),
     }
 }
 

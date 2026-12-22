@@ -1,7 +1,7 @@
 [package]
 name = "tls-stream-interop"
 version = "0.0.0"
-description = "tls-stream against rustls servers as its peers, rcgen certificates, and rustls and webpki-roots as oracles."
+description = "tls-stream against rustls servers as its peers, committed certificates, and rustls and webpki-roots as oracles."
 edition = "2024"
 license = "MIT"
 publish = false
@@ -19,7 +19,6 @@ sim = ["tls-stream/sim"]
 [dev-dependencies]
 channel = { path = "../../channel/crates/channel" }
 poll-loop = { path = "../../poll-loop/crates/poll-loop" }
-rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 tls-client = { path = "../../tls/crates/tls-client" }
 tls-client-floor = { path = "../../tls/crates/tls-client-floor" }
