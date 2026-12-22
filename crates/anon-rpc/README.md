@@ -155,7 +155,7 @@ A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the
 
 A server can send its response before it has read the whole request body. When a body write waits for room, the worker reads what the server sent:
 
-- **A status of 400 or more, or `Connection: close`.** The worker stops sending the body, doesn't reuse the connection, and returns the response. RFC 9112 section 9.5 asks a client to stop sending a body when the server answers with an error and closes the connection. RFC 9110 section 10.1.1 asks a server that answers early to say whether it closes the connection or keeps reading.
+- **A status of 400 or more, or a response head the worker can't parse.** The worker stops sending the body and doesn't reuse the connection. The call returns the response, or the parse error. RFC 9112 section 9.5 asks a client to watch for an error response while it sends a body, and to stop sending when the server also closes the connection. RFC 9110 section 10.1.1 asks a server that answers early to say whether it closes the connection or keeps reading. A 200 with `Connection: close` doesn't stop the send, because the server might still read the body.
 - **Any other final response.** The worker keeps sending the body, because the server might go on reading it, and returns the response after the body is sent. If a later write fails, the worker returns that response instead of the error.
 - **A failed write.** The worker reads what has already arrived and returns a response it finds there.
 

@@ -2014,7 +2014,7 @@ fn early_address() -> SocketAddr {
     SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 2, 0, 1)), 80)
 }
 
-async fn answer_early(net: Arc<dyn Net>, listener: SimListener, close: bool) {
+async fn answer_early(net: Arc<dyn Net>, listener: SimListener, answer: &[u8], close: bool) {
     let Ok(mut stream) = listener.accept().await else {
         return;
     };
@@ -2028,7 +2028,7 @@ async fn answer_early(net: Arc<dyn Net>, listener: SimListener, close: bool) {
             return;
         }
     }
-    if write_all(&mut *stream, EARLY_ANSWER).await.is_err() || close {
+    if write_all(&mut *stream, answer).await.is_err() || close {
         return;
     }
     sleep(&net, EARLY_HOLD_MS).await;
@@ -2077,8 +2077,13 @@ fn early_answer_is_delivered(canary: Option<&str>) -> Result<(), String> {
         let world = world(0, canary);
         let net = world.net();
         let listener = world.listen(early_address()).expect("a listener");
-        net.spawn(Box::pin(answer_early(net.clone(), listener, close)))
-            .expect("a server task");
+        net.spawn(Box::pin(answer_early(
+            net.clone(),
+            listener,
+            EARLY_ANSWER,
+            close,
+        )))
+        .expect("a server task");
         let tor = SimTor {
             net: net.clone(),
             address: early_address(),
@@ -2117,6 +2122,10 @@ fn early_answer_is_delivered(canary: Option<&str>) -> Result<(), String> {
 }
 
 const EARLY_OK_HEAD: &[u8] = b"HTTP/1.1 200 OK\r\ncontent-length: 3\r\n\r\n";
+const EARLY_OK_CLOSE_HEAD: &[u8] =
+    b"HTTP/1.1 200 OK\r\ncontent-length: 3\r\nconnection: close\r\n\r\n";
+const EARLY_OK_CLOSE: &[u8] =
+    b"HTTP/1.1 200 OK\r\ncontent-length: 3\r\nconnection: close\r\n\r\nall";
 const CHUNKED_END: &[u8] = b"\r\n0\r\n\r\n";
 
 fn early_expected(chunked: bool) -> Vec<u8> {
@@ -2144,7 +2153,12 @@ fn unchunk(mut framed: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-async fn answer_then_read(listener: SimListener, chunked: bool, received: mpsc::Sender<bool>) {
+async fn answer_then_read(
+    listener: SimListener,
+    chunked: bool,
+    head: &'static [u8],
+    received: mpsc::Sender<bool>,
+) {
     let Ok(mut stream) = listener.accept().await else {
         return;
     };
@@ -2156,7 +2170,7 @@ async fn answer_then_read(listener: SimListener, chunked: bool, received: mpsc::
         if let Some(end) = head_end(&buffer) {
             let framed = &buffer[end + 4..];
             if !answered && framed.len() >= EARLY_READ_BYTES {
-                if write_all(&mut *stream, EARLY_OK_HEAD).await.is_err() {
+                if write_all(&mut *stream, head).await.is_err() {
                     return;
                 }
                 answered = true;
@@ -2180,13 +2194,78 @@ async fn answer_then_read(listener: SimListener, chunked: bool, received: mpsc::
 
 fn early_ok_keeps_sending(canary: Option<&str>) -> Result<(), String> {
     let mut wrong = Vec::new();
-    for chunked in [false, true] {
+    let variants = [
+        (false, EARLY_OK_HEAD),
+        (true, EARLY_OK_HEAD),
+        (false, EARLY_OK_CLOSE_HEAD),
+        (true, EARLY_OK_CLOSE_HEAD),
+    ];
+    for (chunked, head) in variants {
         let world = world(0, canary);
         let net = world.net();
         let listener = world.listen(early_address()).expect("a listener");
         let (received, mut got_body) = mpsc::channel(1);
-        net.spawn(Box::pin(answer_then_read(listener, chunked, received)))
-            .expect("a server task");
+        net.spawn(Box::pin(answer_then_read(
+            listener, chunked, head, received,
+        )))
+        .expect("a server task");
+        let tor = SimTor {
+            net: net.clone(),
+            address: early_address(),
+            route: Route::Ok,
+            script: None,
+            opened: Arc::default(),
+        };
+        let worker = AnonRpcWorker::for_tests(Arc::new(tor), Some(net.clone()), None);
+        let checked = net.clone();
+        let got = world
+            .block_on(async move {
+                let got = within(&checked, WITHIN_MS, early_call(&worker, chunked)).await;
+                worker.close();
+                got
+            })
+            .map_err(|error| error.to_string())?;
+        let framing = if chunked { "chunked" } else { "known-length" };
+        let then = if head == EARLY_OK_HEAD {
+            "keeps"
+        } else {
+            "closes"
+        };
+        let body = format!("{framing} body, 200 that {then} the connection");
+        let whole = drain(&mut got_body);
+        if whole != [true] {
+            wrong.push(format!(
+                "{body}: after an early 200 the server got the whole body {whole:?}"
+            ));
+        }
+        match got {
+            Some(Ok((200, answer))) if answer == b"all" => {}
+            Some(got) => wrong.push(format!("{body}: an early 200 call gave {got:?}")),
+            None => wrong.push(format!(
+                "{body}: an early 200 call did not end within {WITHIN_MS} ms"
+            )),
+        }
+    }
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+fn early_ok_close_is_delivered(canary: Option<&str>) -> Result<(), String> {
+    let mut wrong = Vec::new();
+    for chunked in [false, true] {
+        let world = world(0, canary);
+        let net = world.net();
+        let listener = world.listen(early_address()).expect("a listener");
+        net.spawn(Box::pin(answer_early(
+            net.clone(),
+            listener,
+            EARLY_OK_CLOSE,
+            true,
+        )))
+        .expect("a server task");
         let tor = SimTor {
             net: net.clone(),
             address: early_address(),
@@ -2204,17 +2283,13 @@ fn early_ok_keeps_sending(canary: Option<&str>) -> Result<(), String> {
             })
             .map_err(|error| error.to_string())?;
         let body = if chunked { "chunked" } else { "known-length" };
-        let whole = drain(&mut got_body);
-        if whole != [true] {
-            wrong.push(format!(
-                "{body} body: after an early 200 the server got the whole body {whole:?}"
-            ));
-        }
         match got {
             Some(Ok((200, answer))) if answer == b"all" => {}
-            Some(got) => wrong.push(format!("{body} body: an early 200 call gave {got:?}")),
+            Some(got) => wrong.push(format!(
+                "{body} body: a 200 that closed without reading gave {got:?}"
+            )),
             None => wrong.push(format!(
-                "{body} body: an early 200 call did not end within {WITHIN_MS} ms"
+                "{body} body: a 200 that closed without reading did not end within {WITHIN_MS} ms"
             )),
         }
     }
@@ -2223,6 +2298,18 @@ fn early_ok_keeps_sending(canary: Option<&str>) -> Result<(), String> {
     } else {
         Err(wrong.join("; "))
     }
+}
+
+#[test]
+fn an_early_200_that_closes_without_reading_is_delivered() {
+    quiet_check(
+        "early-200-close",
+        early_ok_close_is_delivered,
+        &[(
+            "client-write-error-drops-answer",
+            "a 200 that closed without reading gave Err(NetworkError)",
+        )],
+    );
 }
 
 #[test]
