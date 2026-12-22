@@ -6,8 +6,8 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
 
-# Standalone: tiny-keccak is CC0-1.0, which the SDK's licence policy refuses, so the comparison
-# stays out of the SDK's dependency graph and lockfile.
+# Standalone: the comparison keeps tiny-keccak and Plonky3 out of the root dependency graph and
+# lockfile.
 [workspace]
 
 [[bin]]
