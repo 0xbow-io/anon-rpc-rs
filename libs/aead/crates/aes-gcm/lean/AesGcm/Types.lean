@@ -79,6 +79,28 @@ structure aes.Aes where
   rounds : Std.Usize
   schedule : aes.Schedule
 
+/-- [aes_gcm::ctr::Engine]
+    Source: 'src/ctr.rs', lines 46:0-69:1 -/
+@[discriminant isize]
+inductive ctr.Engine (ROUND_KEYS : Std.Usize) where
+| Armv8 :
+  Array (Array Std.U8 16#usize) 15#usize →
+  Array Std.U8 16#usize →
+  Std.U8 →
+  ctr.Engine ROUND_KEYS
+
+/-- [aes_gcm::ctr::Ctr]
+    Source: 'src/ctr.rs', lines 31:0-34:1
+    Visibility: public -/
+structure ctr.Ctr (ROUND_KEYS : Std.Usize) where
+  engine : ctr.Engine ROUND_KEYS
+  counter : Std.U128
+
+/-- [aes_gcm::ctr::armv8_four::{closure}]
+    Source: 'src/ctr.rs', lines 365:29-365:76 -/
+@[reducible]
+def ctr.armv8_four.closure := Std.U128
+
 /-- [aes_gcm::ghash::soft::Key]
     Source: 'src/ghash/soft.rs', lines 26:0-29:1 -/
 structure ghash.soft.Key where

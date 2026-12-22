@@ -59,6 +59,44 @@ structure aes.Aes where
   rounds : Std.Usize
   schedule : aes.Schedule
 
+/-- [aes_gcm::ctr::Batch]
+    Source: 'src/ctr.rs', lines 405:0-408:1 -/
+structure ctr.Batch where
+  keystream : Array Std.U8 64#usize
+  used : Std.U8
+
+/-- [aes_gcm::ctr::Engine]
+    Source: 'src/ctr.rs', lines 46:0-69:1 -/
+@[discriminant isize]
+inductive ctr.Engine (ROUND_KEYS : Std.Usize) where
+| AesNi :
+  Array (Array Std.U8 16#usize) 15#usize →
+  ctr.Batch →
+  ctr.Engine ROUND_KEYS
+| Portable :
+  Array (Array Std.U64 8#usize) ROUND_KEYS →
+  ctr.Batch →
+  ctr.Engine ROUND_KEYS
+
+/-- [aes_gcm::ctr::Ctr]
+    Source: 'src/ctr.rs', lines 31:0-34:1
+    Visibility: public -/
+structure ctr.Ctr (ROUND_KEYS : Std.Usize) where
+  engine : ctr.Engine ROUND_KEYS
+  counter : Std.U128
+
+/-- Trait declaration: [aes_gcm::ctr::Encrypt4]
+    Source: 'src/ctr.rs', lines 479:0-481:1 -/
+structure ctr.Encrypt4 (Self : Type _) where
+  encrypt4 : Self → Array (Array Std.U8 16#usize) 4#usize → Result (Array
+    (Array Std.U8 16#usize) 4#usize)
+
+/-- [aes_gcm::ctr::AesNi]
+    Source: 'src/ctr.rs', lines 484:0-484:76 -/
+@[reducible]
+def ctr.AesNi (ROUND_KEYS : Std.Usize) :=
+  Array (Array Std.U8 16#usize) 15#usize
+
 /-- [aes_gcm::ghash::Form]
     Source: 'src/ghash/mod.rs', lines 45:0-51:1 -/
 @[discriminant isize]

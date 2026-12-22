@@ -8,6 +8,12 @@ The items the extraction reaches and Aeneas's library does not define, written b
 - `u128::from_ne_bytes` and `to_ne_bytes` use the target's byte order. Every target the crate
   builds for (aarch64, x86_64, wasm32) is little-endian, so they are `from_le_bytes` and
   `to_le_bytes`.
+- Counter mode's standard-library calls are as Rust documents them: the integer `try_from`s fail
+  with `Err` outside the target type, `saturating_mul` stops at `usize::MAX`, `contains` checks
+  both bounds of a `RangeInclusive`, the `unwrap_or_default`s and `copied` pass the value on,
+  `as_chunks` and `as_chunks_mut` split off the whole chunks in order, `as_flattened` joins them,
+  and `into_iter` on `&mut [T]` starts an `IterMut` at the front. `u64::from_ne_bytes` and
+  `to_ne_bytes` are little-endian, as for `u128`.
 - `core::hint::black_box` returns its argument. It only hides the value from the optimizer:
   `Gcm::tag` reads the tag mask through it after the hash, so the compiler reloads the mask from
   the wiped array and keeps no copy in a register that the hash's calls save on the stack.
@@ -72,6 +78,128 @@ def Array.Insts.Ct_wipeWipeWipe.wipe {T : Type _} {N : Std.Usize}
     (WipeInst : ct_wipe.wipe.Wipe T) (a : Array T N) : Result (Array T N) := do
   let l ← a.val.mapM WipeInst.wipe
   if h : l.length = N.val then ok (Array.from l h) else fail .panic
+
+/-! ## The standard library's functions that counter mode calls -/
+
+@[rust_fun
+  "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<u8, usize, core::num::error::TryFromIntError>}::try_from"]
+def U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from (i : Std.Usize) :
+    Result (core.result.Result Std.U8 core.num.error.TryFromIntError) :=
+  core.num.tryFromUScalar .U8 i
+
+@[rust_fun
+  "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<usize, u128, core::num::error::TryFromIntError>}::try_from"]
+def Usize.Insts.CoreConvertTryFromU128TryFromIntError.try_from (i : Std.U128) :
+    Result (core.result.Result Std.Usize core.num.error.TryFromIntError) :=
+  core.num.tryFromUScalar .Usize i
+
+@[rust_fun "core::num::{u64}::from_ne_bytes"]
+def core.num.U64.from_ne_bytes (a : Array Std.U8 8#usize) : Result Std.U64 :=
+  ok (core.num.U64.from_le_bytes a)
+
+@[rust_fun "core::num::{u64}::to_ne_bytes"]
+def core.num.U64.to_ne_bytes (x : Std.U64) : Result (Array Std.U8 8#usize) :=
+  ok (core.num.U64.to_le_bytes x)
+
+/-- The product, or `usize::MAX` where it overflows. -/
+@[rust_fun "core::num::{usize}::saturating_mul"]
+def core.num.Usize.saturating_mul (a b : Std.Usize) : Result Std.Usize :=
+  ok ⟨BitVec.ofNat _ (min (a.val * b.val) Std.Usize.max)⟩
+
+/-- `RangeBounds::contains`: `start <= item`, and `item <= end`, or `item < end` once the range
+is exhausted. -/
+@[rust_fun "core::ops::range::{core::ops::range::RangeInclusive<@Idx>}::contains"]
+def core.ops.range.RangeInclusive.contains {Idx : Type _} {U : Type _}
+    (_ : core.cmp.PartialOrd Idx Idx) (startInst : core.cmp.PartialOrd Idx U)
+    (endInst : core.cmp.PartialOrd U Idx) (r : core.ops.range.RangeInclusive Idx) (item : U) :
+    Result Bool := do
+  let low ← startInst.le r.start item
+  let high ← if r.exhausted then endInst.lt item r.«end» else endInst.le item r.«end»
+  ok (low && high)
+
+@[rust_fun "core::option::{core::option::Option<@T>}::unwrap_or_default"]
+def core.option.Option.unwrap_or_default {T : Type _} (inst : core.default.Default T) :
+    Option T → Result T
+  | some x => ok x
+  | none => inst.default
+
+@[rust_fun "core::option::{core::option::Option<&'0 @T>}::copied"]
+def core.option.OptionShared0T.copied {T : Type _} (_ : core.marker.Copy T) (o : Option T) :
+    Result (Option T) :=
+  ok o
+
+@[rust_fun "core::result::{core::result::Result<@T, @E>}::unwrap_or_default"]
+def core.result.Result.unwrap_or_default {T : Type _} {E : Type _}
+    (inst : core.default.Default T) : core.result.Result T E → Result T
+  | .Ok x => ok x
+  | .Err _ => inst.default
+
+/-- The empty slice. -/
+@[rust_fun "core::slice::{core::default::Default<&'0 [@T]>}::default"]
+def Shared0Slice.Insts.CoreDefaultDefault.default (T : Type _) : Result (Slice T) :=
+  ok (Slice.new T)
+
+/-- Chunk `i` of `N` elements of `l`. -/
+def chunkAt {T : Type _} (N : Std.Usize) (l : List T) (i : Fin (l.length / N.val)) :
+    Array T N :=
+  Array.from ((l.drop (i.val * N.val)).take N.val) (by
+    have := i.isLt
+    have : (i.val + 1) * N.val ≤ l.length / N.val * N.val :=
+      Nat.mul_le_mul_right _ (by omega)
+    have := Nat.div_mul_le_self l.length N.val
+    simp only [List.length_take, List.length_drop]
+    rw [Nat.add_mul] at *
+    omega)
+
+/-- The whole chunks of `N` elements at the front of `s`, in order. -/
+def chunksOf {T : Type _} (N : Std.Usize) (s : Slice T) : Slice (Array T N) :=
+  Slice.from (List.ofFn (chunkAt N s.val)) (by
+    have := s.length_ineq
+    have := Nat.div_le_self s.val.length N.val
+    simp only [List.length_ofFn]
+    omega)
+
+/-- The elements after the whole chunks of `N`. -/
+def chunksRest {T : Type _} (N : Std.Usize) (s : Slice T) : Slice T :=
+  Slice.from (s.val.drop (s.val.length / N.val * N.val)) (by
+    have := s.length_ineq
+    simp only [List.length_drop]
+    omega)
+
+/-- `as_chunks` splits `s` into its whole chunks of `N` elements and the rest; `N = 0` fails to
+compile in Rust and fails here. -/
+@[rust_fun "core::slice::{[@T]}::as_chunks"]
+def core.slice.Slice.as_chunks {T : Type _} (N : Std.Usize) (s : Slice T) :
+    Result ((Slice (Array T N)) × (Slice T)) :=
+  if N.val = 0 then fail .panic else ok (chunksOf N s, chunksRest N s)
+
+/-- The elements of the chunks in order, then the rest; the length of a slice bounds it, and a
+longer pair gives the borrowed slice back unchanged. -/
+def unchunk {T : Type _} {N : Std.Usize} (s : Slice T) (p : Slice (Array T N) × Slice T) :
+    Slice T :=
+  let l := p.1.val.flatMap (fun a => a.val) ++ p.2.val
+  if h : l.length ≤ Std.Usize.max then Slice.from l h else s
+
+@[rust_fun "core::slice::{[@T]}::as_chunks_mut"]
+def core.slice.Slice.as_chunks_mut {T : Type _} (N : Std.Usize) (s : Slice T) :
+    Result (((Slice (Array T N)) × (Slice T)) × (((Slice (Array T N)) × (Slice T)) → Slice T)) :=
+  if N.val = 0 then fail .panic else ok ((chunksOf N s, chunksRest N s), unchunk s)
+
+/-- The arrays' elements in order; Rust panics where the length overflows a `usize`. -/
+@[rust_fun "core::slice::{[[@T; @N]]}::as_flattened"]
+def core.slice.SliceArray.as_flattened {T : Type _} {N : Std.Usize} (s : Slice (Array T N)) :
+    Result (Slice T) :=
+  let l := s.val.flatMap (fun a => a.val)
+  if h : l.length ≤ Std.Usize.max then ok (Slice.from l h) else fail .panic
+
+/-- `(&mut [T]).into_iter()`, for the x86_64 and wasm32 extractions: an `IterMut` from the
+start. -/
+@[rust_fun
+  "core::slice::iter::{core::iter::traits::collect::IntoIterator<&'a mut [@T], &'a mut @T, core::slice::iter::IterMut<'a, @T>>}::into_iter"]
+def MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter {T : Type _}
+    (s : Slice T) :
+    Result ((core.slice.iter.IterMut T) × (core.slice.iter.IterMut T → Slice T)) :=
+  ok ({ slice := s }, fun it => it.slice)
 
 /-! ## The aarch64 loads, stores and feature checks -/
 

@@ -9,7 +9,7 @@ source "$LEAN_HARNESS/shared-types.sh"
 
 readonly LIB=AesGcm
 CRATE=$(dirname "$LEAN_PACKAGE")
-readonly START_FROM=(crate::gcm)
+readonly START_FROM=(crate::gcm crate::ctr)
 # The aarch64 backends (src/aes/armv8.rs, src/ghash/pmull.rs) are extracted with their intrinsics
 # external: AesGcm/FunsExternal.lean defines each as the instruction Arm's pseudocode gives
 # (lean/arm-a64). Their feature checks and their loads and stores stay opaque: whether the CPU has
@@ -30,6 +30,9 @@ readonly EXTERNAL_TYPES=(
 # AesGcm/FunsExternal.lean defines each, as the Rust or Arm documents it.
 readonly EXTERNAL_FUNS=(
   Array.Insts.Ct_wipeWipeWipe.wipe
+  Shared0Slice.Insts.CoreDefaultDefault.default
+  U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
+  Usize.Insts.CoreConvertTryFromU128TryFromIntError.try_from
   aead_ciphers.TAG_BYTES
   aead_ciphers.ct.clear
   aead_ciphers.ct.tags_equal
@@ -70,8 +73,18 @@ readonly EXTERNAL_FUNS=(
   core.num.U128.from_ne_bytes
   core.num.U128.to_ne_bytes
   core.num.U32.swap_bytes
+  core.num.U64.from_ne_bytes
   core.num.U64.reverse_bits
+  core.num.U64.to_ne_bytes
+  core.num.Usize.saturating_mul
+  core.ops.range.RangeInclusive.contains
+  core.option.Option.unwrap_or_default
+  core.option.OptionShared0T.copied
   core.panicking.panic_bounds_check
+  core.result.Result.unwrap_or_default
+  core.slice.Slice.as_chunks
+  core.slice.Slice.as_chunks_mut
+  core.slice.SliceArray.as_flattened
   ct_wipe.wipe.Wipe.Blanket.wipe
   ghash.pmull.available
   ghash.pmull.load_block)
@@ -84,7 +97,7 @@ readonly SHARED_OPAQUE=(--opaque aead_ciphers --include aead_ciphers::error
   --opaque crate::aes::bitsliced --opaque crate::aes::key_expansion
   --opaque crate::aes::round_keys --opaque crate::aes::parameters
   --opaque crate::aes::sliced_schedule --opaque crate::ghash::soft --opaque crate::ghash::reduce
-  --opaque crate::gcm::counter_block --opaque crate::gcm::xor_into)
+  --opaque crate::gcm::counter_block --opaque crate::gcm::xor_into --opaque crate::ctr::xor)
 
 # The x86_64 extraction: AES-GCM with AES-NI and PCLMULQDQ. `Aes`, `ghash::Key` and what holds
 # them are this extraction's own types, so what uses them is extracted again. The intrinsics are
@@ -93,7 +106,7 @@ readonly SHARED_OPAQUE=(--opaque aead_ciphers --include aead_ciphers::error
 readonly EXTRACTIONS=(X86 Wasm32)
 readonly X86_TARGET=x86_64-apple-darwin
 readonly X86_NAMESPACE=aes_gcm.x86
-readonly X86_START_FROM=(crate::gcm)
+readonly X86_START_FROM=(crate::gcm crate::ctr)
 readonly X86_CHARON_ARGS=("${SHARED_OPAQUE[@]}"
   --opaque crate::aes::x86::available --opaque crate::ghash::clmul::available)
 readonly X86_EXTERNAL_TYPES=(
@@ -101,14 +114,21 @@ readonly X86_EXTERNAL_TYPES=(
   ghash.soft.Key)
 readonly X86_EXTERNAL_FUNS=(
   Array.Insts.Ct_wipeWipeWipe.wipe
+  MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter
+  Shared0Slice.Insts.CoreDefaultDefault.default
+  U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
   aead_ciphers.TAG_BYTES
   aead_ciphers.ct.clear
   aead_ciphers.ct.tags_equal
   aead_ciphers.vector.open_buffer
   aead_ciphers.vector.seal_buffer
   aead_ciphers.vector.sealed_vec
+  aes.bitsliced.add_round_key
   aes.bitsliced.encrypt
+  aes.bitsliced.mix_columns
   aes.bitsliced.pack
+  aes.bitsliced.shift_rows
+  aes.bitsliced.sub_bytes
   aes.bitsliced.unpack
   aes.key_expansion
   aes.parameters
@@ -127,7 +147,14 @@ readonly X86_EXTERNAL_FUNS=(
   core.hint.black_box
   core.num.U128.from_ne_bytes
   core.num.U128.to_ne_bytes
+  core.num.U64.from_ne_bytes
+  core.num.U64.to_ne_bytes
+  core.option.Option.unwrap_or_default
+  core.result.Result.unwrap_or_default
+  core.slice.Slice.as_chunks_mut
+  core.slice.SliceArray.as_flattened
   ct_wipe.wipe.Wipe.Blanket.wipe
+  ctr.xor
   gcm.counter_block
   gcm.xor_into
   ghash.clmul.available
@@ -141,27 +168,41 @@ readonly X86_EXTERNAL_FUNS=(
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_NAMESPACE=aes_gcm.wasm32
 readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
-readonly Wasm32_START_FROM=(crate::gcm)
+readonly Wasm32_START_FROM=(crate::gcm crate::ctr)
 readonly Wasm32_CHARON_ARGS=("${SHARED_OPAQUE[@]}")
 readonly Wasm32_EXTERNAL_TYPES=(
   ghash.soft.Key)
 readonly Wasm32_EXTERNAL_FUNS=(
   Array.Insts.Ct_wipeWipeWipe.wipe
+  MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter
+  Shared0Slice.Insts.CoreDefaultDefault.default
+  U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
   aead_ciphers.TAG_BYTES
   aead_ciphers.ct.clear
   aead_ciphers.ct.tags_equal
   aead_ciphers.vector.open_buffer
   aead_ciphers.vector.seal_buffer
   aead_ciphers.vector.sealed_vec
+  aes.bitsliced.add_round_key
   aes.bitsliced.encrypt
+  aes.bitsliced.mix_columns
   aes.bitsliced.pack
+  aes.bitsliced.shift_rows
+  aes.bitsliced.sub_bytes
   aes.bitsliced.unpack
   aes.parameters
   aes.sliced_schedule
   core.hint.black_box
   core.num.U128.from_ne_bytes
   core.num.U128.to_ne_bytes
+  core.num.U64.from_ne_bytes
+  core.num.U64.to_ne_bytes
+  core.option.Option.unwrap_or_default
+  core.result.Result.unwrap_or_default
+  core.slice.Slice.as_chunks_mut
+  core.slice.SliceArray.as_flattened
   ct_wipe.wipe.Wipe.Blanket.wipe
+  ctr.xor
   gcm.counter_block
   gcm.xor_into
   ghash.reduce

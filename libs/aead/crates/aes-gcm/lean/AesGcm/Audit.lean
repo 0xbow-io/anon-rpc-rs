@@ -27,6 +27,10 @@ import AesGcm.Proofs.X86Aes
 import AesGcm.Proofs.X86Ghash
 import AesGcm.Proofs.X86Gcm
 import AesGcm.Proofs.Wasm32Gcm
+import AesGcm.Proofs.CtrHost
+import AesGcm.Proofs.CtrEncrypt
+import AesGcm.Proofs.CtrX86
+import AesGcm.Proofs.CtrWasm32
 
 open Lean Elab Command
 
@@ -117,3 +121,19 @@ elab "#audit_axioms" : command => do
 #print axioms AesGcm.Wasm32Gcm.aes256_seal_vec
 #print axioms AesGcm.Wasm32Gcm.aes256_open_vec
 #print axioms AesGcm.Wasm32Gcm.aes256_is_accelerated
+#print axioms AesGcm.CtrXor.xor_spec
+#print axioms AesGcm.CtrArmv8.apply_armv8_spec
+#print axioms AesGcm.CtrHost.new128_spec
+#print axioms AesGcm.CtrHost.new256_spec
+#print axioms AesGcm.CtrHost.apply_spec
+#print axioms AesGcm.CtrHost.restart_spec
+#print axioms AesGcm.CtrMode.encrypt_of_xorAt
+#print axioms AesGcm.CtrX86.batch_apply_spec
+#print axioms AesGcm.CtrX86.new128_spec
+#print axioms AesGcm.CtrX86.new256_spec
+#print axioms AesGcm.CtrX86.apply_spec
+#print axioms AesGcm.CtrX86.restart_spec
+#print axioms AesGcm.CtrWasm32.new128_spec
+#print axioms AesGcm.CtrWasm32.new256_spec
+#print axioms AesGcm.CtrWasm32.apply_spec
+#print axioms AesGcm.CtrWasm32.restart_spec

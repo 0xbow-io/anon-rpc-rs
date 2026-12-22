@@ -142,9 +142,9 @@ impl<const ROUND_KEYS: usize> Ctr<ROUND_KEYS> {
                 apply_armv8(keys, ROUND_KEYS - 1, pad, used, &mut self.counter, data);
             }
             #[cfg(target_arch = "x86_64")]
-            Engine::AesNi { keys, batch } => batch.apply(&mut self.counter, data, |blocks| {
-                aes::x86::encrypt4(keys, ROUND_KEYS - 1, blocks);
-            }),
+            Engine::AesNi { keys, batch } => {
+                batch.apply(&mut self.counter, data, &AesNi::<ROUND_KEYS>(keys));
+            }
             #[cfg(any(
                 feature = "kat",
                 not(all(
@@ -152,11 +152,7 @@ impl<const ROUND_KEYS: usize> Ctr<ROUND_KEYS> {
                     target_feature = "aes"
                 ))
             ))]
-            Engine::Portable { sliced, batch } => {
-                batch.apply(&mut self.counter, data, |blocks| {
-                    encrypt_sliced(sliced, blocks);
-                });
-            }
+            Engine::Portable { sliced, batch } => batch.apply(&mut self.counter, data, &*sliced),
         }
     }
 }
@@ -223,12 +219,19 @@ impl<const ROUND_KEYS: usize> Engine<ROUND_KEYS> {
             target_feature = "aes"
         ))
     ))]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the loop checks its index against both lengths"
+    )]
     fn portable(key: &[u8]) -> Self {
         assert!(Self::key_len_is_valid(key));
         let mut all = aes::sliced_schedule(key, ROUND_KEYS - 1);
         let mut sliced = [[0u64; 8]; ROUND_KEYS];
-        for (slot, key) in sliced.iter_mut().zip(&all) {
-            *slot = *key;
+        let mut i = 0;
+        // Bound: `ROUND_KEYS` round keys.
+        while i < ROUND_KEYS && i < all.len() {
+            sliced[i] = all[i];
+            i += 1;
         }
         all.wipe();
         Self::Portable {
@@ -424,19 +427,19 @@ impl Batch {
         self.used = Self::SPENT;
     }
 
-    fn apply(&mut self, counter: &mut u128, data: &mut [u8], encrypt4: impl Fn(&mut [Block; 4])) {
+    fn apply(&mut self, counter: &mut u128, data: &mut [u8], cipher: &impl Encrypt4) {
         let data = self.xor_cached(data);
         let whole_len = data.len() - data.len() % BATCH_BYTES;
         let (whole, tail) = data.split_at_mut(whole_len);
         for chunk in whole.as_chunks_mut::<BATCH_BYTES>().0 {
             let mut blocks = next_blocks(counter);
-            encrypt4(&mut blocks);
+            cipher.encrypt4(&mut blocks);
             xor(chunk, blocks.as_flattened());
             blocks.wipe();
         }
         if !tail.is_empty() {
             let mut blocks = next_blocks(counter);
-            encrypt4(&mut blocks);
+            cipher.encrypt4(&mut blocks);
             self.keystream.copy_from_slice(blocks.as_flattened());
             blocks.wipe();
             self.used = 0;
@@ -467,6 +470,38 @@ impl Batch {
     not(all(target_arch = "aarch64", target_feature = "aes"))
 ))]
 const _: () = assert!(BATCH_BYTES == 64);
+
+#[cfg(any(
+    target_arch = "x86_64",
+    feature = "kat",
+    not(all(target_arch = "aarch64", target_feature = "aes"))
+))]
+trait Encrypt4 {
+    fn encrypt4(&self, blocks: &mut [Block; 4]);
+}
+
+#[cfg(target_arch = "x86_64")]
+struct AesNi<'a, const ROUND_KEYS: usize>(&'a [Block; aes::MAX_ROUND_KEYS]);
+
+#[cfg(target_arch = "x86_64")]
+impl<const ROUND_KEYS: usize> Encrypt4 for AesNi<'_, ROUND_KEYS> {
+    fn encrypt4(&self, blocks: &mut [Block; 4]) {
+        aes::x86::encrypt4(self.0, ROUND_KEYS - 1, blocks);
+    }
+}
+
+#[cfg(any(
+    feature = "kat",
+    not(all(
+        any(target_arch = "aarch64", target_arch = "x86_64"),
+        target_feature = "aes"
+    ))
+))]
+impl<const ROUND_KEYS: usize> Encrypt4 for [Slices; ROUND_KEYS] {
+    fn encrypt4(&self, blocks: &mut [Block; 4]) {
+        encrypt_sliced(self, blocks);
+    }
+}
 
 #[cfg(any(
     target_arch = "x86_64",
@@ -516,12 +551,33 @@ fn encrypt_sliced<const ROUND_KEYS: usize>(sliced: &[Slices; ROUND_KEYS], blocks
 fn xor(data: &mut [u8], keystream: &[u8]) {
     assert!(data.len() <= keystream.len());
     let (words, rest) = data.as_chunks_mut::<8>();
-    for (word, key) in words.iter_mut().zip(keystream.as_chunks::<8>().0) {
-        *word = (u64::from_ne_bytes(*word) ^ u64::from_ne_bytes(*key)).to_ne_bytes();
+    xor_words(words, keystream.as_chunks::<8>().0);
+    xor_octets(rest, keystream.get(8 * words.len()..).unwrap_or_default());
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the loop checks its index against both lengths"
+)]
+fn xor_words(words: &mut [[u8; 8]], keys: &[[u8; 8]]) {
+    let mut i = 0;
+    // Bound: one word per turn, at most `words.len()` turns.
+    while i < words.len() && i < keys.len() {
+        words[i] = (u64::from_ne_bytes(words[i]) ^ u64::from_ne_bytes(keys[i])).to_ne_bytes();
+        i += 1;
     }
-    let keys = keystream.get(8 * words.len()..).unwrap_or_default();
-    for (byte, key) in rest.iter_mut().zip(keys) {
-        *byte ^= key;
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the loop checks its index against both lengths"
+)]
+fn xor_octets(octets: &mut [u8], keys: &[u8]) {
+    let mut i = 0;
+    // Bound: one octet per turn, at most `octets.len()` turns.
+    while i < octets.len() && i < keys.len() {
+        octets[i] ^= keys[i];
+        i += 1;
     }
 }
 
