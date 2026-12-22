@@ -1,5 +1,6 @@
 use alloc::vec::Vec;
 
+use tls_client::error::Error as TlsError;
 use tls_client::link::{LinkClient, LinkVerifier};
 use tls_client::prf::PrfProvider;
 
@@ -11,6 +12,8 @@ use crate::rng::{Drbg, RetriesExhausted};
 pub const READ_CHUNK_LEN: usize = 4_096;
 pub const CIPHER_INBOX_MAX: usize = 1 << 20;
 pub const PLAIN_OUTBOX_MAX: usize = 1 << 20;
+pub const RECORD_PLAIN_LEN_MAX: usize = tls_client::record::MAX_PLAINTEXT;
+pub const FLUSH_RECORDS_MAX: usize = PLAIN_OUTBOX_MAX.div_ceil(RECORD_PLAIN_LEN_MAX) + 1;
 pub const HANDSHAKE_INPUT_MAX: usize = 1 << 17;
 pub const PUMP_ROUNDS_MAX: u32 = 1_024;
 pub const HOSTNAME_LEN_MIN: u64 = 16;
@@ -51,7 +54,11 @@ impl<P: PrfProvider> Tls for LinkClient<'_, P, LinkVerifier> {
     }
 
     fn write(&mut self, data: &[u8]) -> Result<usize, TlsFailure> {
-        LinkClient::write(self, data).map_err(|_| TlsFailure)
+        match LinkClient::write(self, data) {
+            Ok(written) => Ok(written),
+            Err(TlsError::BufferFull) => Ok(0),
+            Err(_) => Err(TlsFailure),
+        }
     }
 
     fn is_connected(&self) -> bool {
@@ -219,10 +226,20 @@ impl<T: Tls> Conn<T> {
         self.settle(result)
     }
 
-    pub fn flush(&mut self) -> Result<(), ConnError> {
+    pub fn flush(&mut self, sealed: &mut Vec<u8>) -> Result<(), ConnError> {
         self.check()?;
-        let result = self.write_plain();
-        self.settle(result)
+        for _ in 0..FLUSH_RECORDS_MAX {
+            let result = self.write_plain();
+            self.settle(result)?;
+            let output = self.tls.output();
+            if output.is_empty() {
+                return Ok(());
+            }
+            sealed.extend_from_slice(output);
+            let len = output.len();
+            self.tls.consume_output(len);
+        }
+        Ok(())
     }
 
     fn write_plain(&mut self) -> Result<(), ConnError> {

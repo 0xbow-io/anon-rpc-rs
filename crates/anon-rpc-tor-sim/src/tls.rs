@@ -1,4 +1,6 @@
-use anon_rpc_tor::conn::{Tls, TlsFailure};
+use anon_rpc_tor::conn::{RECORD_PLAIN_LEN_MAX, Tls, TlsFailure};
+
+pub const OUTPUT_LEN_MAX: usize = RECORD_PLAIN_LEN_MAX;
 
 pub struct SimTls {
     out: Vec<u8>,
@@ -67,8 +69,10 @@ impl Tls for SimTls {
             }
             *left -= 1;
         }
-        self.out.extend_from_slice(data);
-        Ok(data.len())
+        let held = self.out.len() - self.out_at;
+        let taken = data.len().min(OUTPUT_LEN_MAX.saturating_sub(held));
+        self.out.extend_from_slice(&data[..taken]);
+        Ok(taken)
     }
 
     fn is_connected(&self) -> bool {

@@ -51,6 +51,12 @@ while let Some(output) = client.poll_output() {
   streams, pending requests, fetches, outputs and retries. Peer-sent
   lengths never size an allocation. A response is capped before it's
   decoded, and the zstd decoder grows its guess up to the cap.
+- A channel's link TLS holds one record of output until the client
+  takes it. A write into a full record returns 0 and the cells wait in
+  the channel's plain outbox, so a full record is back-pressure, not a
+  failed channel. Each flush seals and sends every waiting record, up
+  to the 1 MiB plain outbox. A burst, such as the `CREATE2` cells of
+  every circuit waiting on a new channel, goes out in one pass.
 - Directory requests accept `deflate, identity, x-zstd`. Arti also
   accepts `x-tor-lzma`, and a cache then sends the consensus in LZMA,
   which it prefers to zstd for stored documents. On the consensus of

@@ -8,6 +8,8 @@ pub const OPENS_MAX: u64 = 5;
 pub const GROUPS: u64 = 3;
 pub const PAYLOAD_LEN_MAX: usize = 200_000;
 pub const READ_DELAY_MS_MAX: u64 = 2_000;
+pub const BURST_OPENS: u64 = 90;
+pub const BURST_PAYLOAD_LEN: usize = 600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
@@ -22,6 +24,12 @@ pub enum Fault {
     CorruptState,
     ClockSkew,
     TearGuards,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpensAt {
+    AfterBoot,
+    BeforeBoot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +48,7 @@ pub struct Plan {
     pub encodings: Vec<Encoding>,
     pub warm: bool,
     pub idle: bool,
+    pub opens_at: OpensAt,
 }
 
 pub fn seeded(seed: u64, label: &[u8]) -> Drbg {
@@ -104,6 +113,27 @@ pub fn plan(seed: u64) -> Plan {
         encodings,
         warm: fault == Fault::TearGuards || rng.draw(4) == 0,
         idle: rng.draw(3) == 0,
+        opens_at: OpensAt::AfterBoot,
+    }
+}
+
+pub fn burst(seed: u64) -> Plan {
+    let opens = (0..BURST_OPENS)
+        .map(|request| OpenPlan {
+            group: request % GROUPS,
+            payload_len: BURST_PAYLOAD_LEN,
+            read_delay_ms: 0,
+        })
+        .collect();
+    Plan {
+        fault: Fault::None,
+        opens,
+        onion: None,
+        congestion_control: true,
+        warm: false,
+        idle: false,
+        opens_at: OpensAt::BeforeBoot,
+        ..plan(seed)
     }
 }
 
