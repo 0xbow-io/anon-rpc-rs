@@ -195,12 +195,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "semver"
-version = "1.0.28"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
-
-[[package]]
 name = "serde"
 version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -392,7 +386,6 @@ dependencies = [
  "keccak-kmac",
  "proc-macro2",
  "provisional-json",
- "semver",
  "syn 3.0.10",
  "toml 1.2.3+spec-1.1.0",
 ]

@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, path::Path, process::Command};
 
+use super::semver::Version;
 use json::Value;
-use semver::Version;
 
 use super::version;
 

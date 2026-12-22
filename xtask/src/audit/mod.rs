@@ -4,6 +4,7 @@ mod cargo;
 mod osv;
 mod prompt;
 mod registry;
+mod semver;
 mod slack;
 
 use std::{
@@ -464,9 +465,8 @@ fn fingerprint(audit: &Audit) -> String {
 fn version(text: &str) -> Option<semver::Version> {
     let text = text.trim().trim_start_matches('v');
     semver::Version::parse(text)
-        .or_else(|_| semver::Version::parse(&format!("{text}.0")))
-        .or_else(|_| semver::Version::parse(&format!("{text}.0.0")))
-        .ok()
+        .or_else(|| semver::Version::parse(&format!("{text}.0")))
+        .or_else(|| semver::Version::parse(&format!("{text}.0.0")))
 }
 
 fn output(dir: &Path, program: &str, args: &[&str]) -> Result<(bool, String, String), String> {

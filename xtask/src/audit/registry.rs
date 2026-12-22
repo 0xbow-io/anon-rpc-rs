@@ -1,7 +1,7 @@
 use std::env;
 
+use super::semver::Version;
 use json::Value;
-use semver::Version;
 
 use super::run_ok;
 
@@ -57,7 +57,7 @@ fn crate_release(name: &str) -> Result<Release, String> {
         let Some(version) = entry
             .get("vers")
             .and_then(Value::as_str)
-            .and_then(|v| Version::parse(v).ok())
+            .and_then(Version::parse)
         else {
             continue;
         };
