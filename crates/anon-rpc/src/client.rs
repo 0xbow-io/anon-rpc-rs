@@ -20,6 +20,7 @@ pub(crate) const INTERIM_MAX: u32 = 16;
 pub(crate) const CHUNKS_MAX: u32 = 8;
 pub(crate) const CHUNK_BYTES: usize = 64 * 1024;
 const WRITE_BYTES_MAX: usize = 64 * 1024;
+const ERROR_STATUS_MIN: u16 = 400;
 const HEAD_FIELDS_MAX: usize = http1::REQUEST_HEADERS_MAX + 1;
 const LENGTH_DIGITS_MAX: usize = 20;
 
@@ -192,7 +193,8 @@ async fn send_encoded(
         }
         Some(bytes) => {
             write_all(conn, out).await?;
-            write_body(conn, method, bytes).await.map(drop)
+            let mut kept = false;
+            write_body(conn, method, bytes, &mut kept).await.map(drop)
         }
         None => {
             write_all(conn, out).await?;
@@ -253,6 +255,7 @@ fn needs_length(method: &str) -> bool {
 
 async fn send_chunked(conn: &mut Conn, method: &str, body: &mut Body) -> Result<(), Error> {
     let mut out = Vec::new();
+    let mut kept = false;
     // Bound: each turn writes one chunk of a stream that its source ends.
     loop {
         let chunk = match next_piece(conn, method, body).await? {
@@ -265,13 +268,13 @@ async fn send_chunked(conn: &mut Conn, method: &str, body: &mut Body) -> Result<
         };
         out.clear();
         http1::write_chunk(&mut out, &chunk);
-        if write_body(conn, method, &out).await? == Wrote::Answered {
+        if write_body(conn, method, &out, &mut kept).await? == Wrote::Answered {
             return Ok(());
         }
     }
     out.clear();
     http1::write_last_chunk(&mut out);
-    write_body(conn, method, &out).await.map(drop)
+    write_body(conn, method, &out, &mut kept).await.map(drop)
 }
 
 enum Piece {
@@ -293,7 +296,7 @@ async fn next_piece(conn: &mut Conn, method: &str, body: &mut Body) -> Result<Pi
                 )),
             });
         }
-        early_answer(conn, method, cx).map(|answered| answered.map(|()| Piece::Answered))
+        early_answer(conn, method, cx).map(|answered| answered.map(|_| Piece::Answered))
     })
     .await
 }
@@ -304,19 +307,30 @@ enum Wrote {
     Answered,
 }
 
-/// Writes part of a request body. While the write waits, a final response head that arrives
-/// ends the send, and the connection isn't reused. A failed write still returns an answer that
-/// has already arrived, since a server that answers early may close before reading the rest.
-async fn write_body(conn: &mut Conn, method: &str, mut bytes: &[u8]) -> Result<Wrote, Error> {
+async fn write_body(
+    conn: &mut Conn,
+    method: &str,
+    mut bytes: &[u8],
+    kept: &mut bool,
+) -> Result<Wrote, Error> {
     // Bound: each turn writes at least one byte of `bytes`, or ends the send.
     while !bytes.is_empty() {
         let step = poll_fn(|cx| match conn.transport.poll_write(cx, bytes) {
             Poll::Ready(written) => Poll::Ready(Step::Wrote(written)),
-            Poll::Pending if sim_canary!("client-write-ignores-early-answer") => Poll::Pending,
-            Poll::Pending => early_answer(conn, method, cx).map(|read| match read {
-                Ok(()) => Step::Answered,
-                Err(error) => Step::Failed(error),
-            }),
+            Poll::Pending if *kept || sim_canary!("client-write-ignores-early-answer") => {
+                Poll::Pending
+            }
+            Poll::Pending => match early_answer(conn, method, cx) {
+                Poll::Ready(Ok(EarlyHead::KeepsSend))
+                    if !sim_canary!("client-write-stops-on-any-early-answer") =>
+                {
+                    *kept = true;
+                    Poll::Pending
+                }
+                Poll::Ready(Ok(_)) => Poll::Ready(Step::Answered),
+                Poll::Ready(Err(error)) => Poll::Ready(Step::Failed(error)),
+                Poll::Pending => Poll::Pending,
+            },
         })
         .await;
         let failed = match step {
@@ -334,7 +348,7 @@ async fn write_body(conn: &mut Conn, method: &str, mut bytes: &[u8]) -> Result<W
         };
         let mut cx = Context::from_waker(Waker::noop());
         if !sim_canary!("client-write-error-drops-answer")
-            && matches!(early_answer(conn, method, &mut cx), Poll::Ready(Ok(())))
+            && (*kept || matches!(early_answer(conn, method, &mut cx), Poll::Ready(Ok(_))))
         {
             conn.reusable = false;
             return Ok(Wrote::Answered);
@@ -350,7 +364,11 @@ enum Step {
     Failed(Error),
 }
 
-fn early_answer(conn: &mut Conn, method: &str, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
+fn early_answer(
+    conn: &mut Conn,
+    method: &str,
+    cx: &mut Context<'_>,
+) -> Poll<Result<EarlyHead, Error>> {
     // Bound: each turn adds one read to the inbox, which holds at most INBOX_BYTES_MAX.
     loop {
         let room = conn.inbox.room();
@@ -368,28 +386,39 @@ fn early_answer(conn: &mut Conn, method: &str, cx: &mut Context<'_>) -> Poll<Res
             }
             Poll::Ready(Ok(read)) => {
                 conn.inbox.fill(read);
-                if holds_final_head(conn.inbox.held(), method) {
-                    return Poll::Ready(Ok(()));
+                if let Some(head) = final_head(conn.inbox.held(), method) {
+                    return Poll::Ready(Ok(head));
                 }
             }
         }
     }
 }
 
-fn holds_final_head(mut held: &[u8], method: &str) -> bool {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EarlyHead {
+    EndsSend,
+    KeepsSend,
+}
+
+fn final_head(mut held: &[u8], method: &str) -> Option<EarlyHead> {
     let mut reader = http1::AwaitingHead::for_method(method);
     // Bound: each turn passes one interim head, and at most INTERIM_MAX may come first.
     for _ in 0..=INTERIM_MAX {
         match reader.read(held) {
-            Ok(http1::HeadRead::More(_)) => return false,
+            Ok(http1::HeadRead::More(_)) => return None,
             Ok(http1::HeadRead::Interim { next, used_bytes }) => {
                 reader = next;
                 held = held.get(used_bytes..).unwrap_or_default();
             }
-            Ok(http1::HeadRead::Final { .. }) | Err(_) => return true,
+            Ok(http1::HeadRead::Final { head, body, .. })
+                if head.status < ERROR_STATUS_MIN && body.keep_alive() =>
+            {
+                return Some(EarlyHead::KeepsSend);
+            }
+            Ok(http1::HeadRead::Final { .. }) | Err(_) => return Some(EarlyHead::EndsSend),
         }
     }
-    true
+    Some(EarlyHead::EndsSend)
 }
 
 async fn write_all(conn: &mut Conn, mut bytes: &[u8]) -> Result<(), Error> {

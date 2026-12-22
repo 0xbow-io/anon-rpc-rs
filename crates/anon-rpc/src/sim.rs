@@ -16,6 +16,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A request body write that waits never looks for a response that arrived early.",
     },
     Canary {
+        name: "client-write-stops-on-any-early-answer",
+        sentence: "A request body write stops at an early 200 that keeps the connection open.",
+    },
+    Canary {
         name: "client-write-error-drops-answer",
         sentence: "A request body write that fails drops a response that already arrived.",
     },

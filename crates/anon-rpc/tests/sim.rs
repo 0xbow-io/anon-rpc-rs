@@ -2014,8 +2014,6 @@ fn early_address() -> SocketAddr {
     SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 2, 0, 1)), 80)
 }
 
-/// Reads the head and part of the body, answers in full, then stops reading. It closes the
-/// connection if `close`, and otherwise holds it open past any deadline of the call.
 async fn answer_early(net: Arc<dyn Net>, listener: SimListener, close: bool) {
     let Ok(mut stream) = listener.accept().await else {
         return;
@@ -2116,6 +2114,127 @@ fn early_answer_is_delivered(canary: Option<&str>) -> Result<(), String> {
     } else {
         Err(wrong.join("; "))
     }
+}
+
+const EARLY_OK_HEAD: &[u8] = b"HTTP/1.1 200 OK\r\ncontent-length: 3\r\n\r\n";
+const CHUNKED_END: &[u8] = b"\r\n0\r\n\r\n";
+
+fn early_expected(chunked: bool) -> Vec<u8> {
+    if chunked {
+        (0..EARLY_BODY_BYTES / EARLY_CHUNK_BYTES)
+            .flat_map(|_| pattern(EARLY_CHUNK_BYTES))
+            .collect()
+    } else {
+        pattern(EARLY_BODY_BYTES)
+    }
+}
+
+fn unchunk(mut framed: &[u8]) -> Option<Vec<u8>> {
+    let mut body = Vec::new();
+    // Bound: each turn takes one chunk of the framed body.
+    loop {
+        let line = framed.windows(2).position(|pair| pair == b"\r\n")?;
+        let size = usize::from_str_radix(std::str::from_utf8(&framed[..line]).ok()?, 16).ok()?;
+        framed = framed.get(line + 2..)?;
+        if size == 0 {
+            return Some(body);
+        }
+        body.extend_from_slice(framed.get(..size)?);
+        framed = framed.get(size + 2..)?;
+    }
+}
+
+async fn answer_then_read(listener: SimListener, chunked: bool, received: mpsc::Sender<bool>) {
+    let Ok(mut stream) = listener.accept().await else {
+        return;
+    };
+    let mut buffer = Vec::new();
+    let mut answered = false;
+    let expected = early_expected(chunked);
+    // Bound: each turn reads at least one byte, up to the head and the whole body.
+    let body = loop {
+        if let Some(end) = head_end(&buffer) {
+            let framed = &buffer[end + 4..];
+            if !answered && framed.len() >= EARLY_READ_BYTES {
+                if write_all(&mut *stream, EARLY_OK_HEAD).await.is_err() {
+                    return;
+                }
+                answered = true;
+            }
+            if chunked && framed.ends_with(CHUNKED_END) {
+                break unchunk(framed);
+            }
+            if !chunked && framed.len() >= expected.len() {
+                break Some(framed.to_vec());
+            }
+        }
+        if read_some(&mut *stream, &mut buffer).await.unwrap_or(0) == 0 {
+            break None;
+        }
+    };
+    let whole = body.as_deref() == Some(expected.as_slice());
+    received.send(whole).await.ok();
+    let reply: &[u8] = if whole { b"all" } else { b"bad" };
+    write_all(&mut *stream, reply).await.ok();
+}
+
+fn early_ok_keeps_sending(canary: Option<&str>) -> Result<(), String> {
+    let mut wrong = Vec::new();
+    for chunked in [false, true] {
+        let world = world(0, canary);
+        let net = world.net();
+        let listener = world.listen(early_address()).expect("a listener");
+        let (received, mut got_body) = mpsc::channel(1);
+        net.spawn(Box::pin(answer_then_read(listener, chunked, received)))
+            .expect("a server task");
+        let tor = SimTor {
+            net: net.clone(),
+            address: early_address(),
+            route: Route::Ok,
+            script: None,
+            opened: Arc::default(),
+        };
+        let worker = AnonRpcWorker::for_tests(Arc::new(tor), Some(net.clone()), None);
+        let checked = net.clone();
+        let got = world
+            .block_on(async move {
+                let got = within(&checked, WITHIN_MS, early_call(&worker, chunked)).await;
+                worker.close();
+                got
+            })
+            .map_err(|error| error.to_string())?;
+        let body = if chunked { "chunked" } else { "known-length" };
+        let whole = drain(&mut got_body);
+        if whole != [true] {
+            wrong.push(format!(
+                "{body} body: after an early 200 the server got the whole body {whole:?}"
+            ));
+        }
+        match got {
+            Some(Ok((200, answer))) if answer == b"all" => {}
+            Some(got) => wrong.push(format!("{body} body: an early 200 call gave {got:?}")),
+            None => wrong.push(format!(
+                "{body} body: an early 200 call did not end within {WITHIN_MS} ms"
+            )),
+        }
+    }
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+#[test]
+fn a_body_keeps_going_after_an_early_200_that_keeps_reading() {
+    quiet_check(
+        "early-200",
+        early_ok_keeps_sending,
+        &[(
+            "client-write-stops-on-any-early-answer",
+            "after an early 200 the server got the whole body []",
+        )],
+    );
 }
 
 #[test]

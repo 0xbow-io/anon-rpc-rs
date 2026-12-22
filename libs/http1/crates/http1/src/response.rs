@@ -99,6 +99,15 @@ impl AwaitingHead {
     }
 }
 
+impl Body {
+    pub fn keep_alive(&self) -> bool {
+        match self {
+            Body::More(reader) => reader.keep_alive,
+            Body::Done(end) => end.keep_alive,
+        }
+    }
+}
+
 impl BodyReader {
     pub fn read(mut self, input: &[u8], out: &mut Vec<u8>) -> Result<(Body, usize), BodyError> {
         let out_before_bytes = out.len();
