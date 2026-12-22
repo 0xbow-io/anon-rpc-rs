@@ -597,7 +597,9 @@ fn a_known_chain_holds_for_its_name_roots_and_time_alone() {
             let mut first = connect(&config, HOST, stream, &net)
                 .await
                 .expect("a full check");
-            let known = first.take_learned().expect("a full check teaches its chain");
+            let known = first
+                .take_learned()
+                .expect("a full check teaches its chain");
             poll_fn(|context| first.poll_close(context))
                 .await
                 .expect("the close");
