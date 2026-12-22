@@ -10,7 +10,7 @@ use rustls::{
 };
 
 use crate::kx::{self, Group};
-use crate::{FixedTime, Secrets, cert, hex, rand, DETERMINISTIC};
+use crate::{cert, hex, rand, FixedTime, Secrets, DETERMINISTIC};
 
 #[derive(Clone, Copy)]
 struct Suite12 {
@@ -102,7 +102,10 @@ fn handshake(client: &mut ClientConnection, server: &mut ServerConnection) -> (V
             server.write_tls(&mut s).expect("write to a Vec");
         }
         if c.is_empty() && s.is_empty() {
-            assert!(!client.is_handshaking() && !server.is_handshaking(), "handshake done");
+            assert!(
+                !client.is_handshaking() && !server.is_handshaking(),
+                "handshake done"
+            );
             return (to_server, to_client);
         }
         let mut rd = &c[..];
@@ -184,7 +187,11 @@ fn open_finished(suite: Suite12, key: &[u8], iv: &[u8], record: &[u8]) -> Vec<u8
     let k = aead::LessSafeKey::new(aead::UnboundKey::new(suite.aead, key).expect("key"));
     let mut buf = body.to_vec();
     let plain = k
-        .open_in_place(aead::Nonce::assume_unique_for_key(nonce), aead::Aad::from(aad), &mut buf)
+        .open_in_place(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::from(aad),
+            &mut buf,
+        )
         .expect("the Finished record opens");
     plain.to_vec()
 }
@@ -210,17 +217,38 @@ fn connection(id: &cert::Identity, group: &'static Group, suite: Suite12) -> Str
     let keys_used = rand::take_keys();
     assert_eq!(keys_used.len(), 2, "one key share each");
     let pms = kx::ecdh(group, &keys_used[0].ec_private, &keys_used[1].share);
-    assert_eq!(pms, kx::ecdh(group, &keys_used[1].ec_private, &keys_used[0].share));
+    assert_eq!(
+        pms,
+        kx::ecdh(group, &keys_used[1].ec_private, &keys_used[0].share)
+    );
     let master = secrets.get("CLIENT_RANDOM").expect("the master secret");
     let ex = client.dangerous_extract_secrets().expect("client secrets");
     let (client_key, client_iv) = keys(&ex.tx.1);
     let (server_key, server_iv) = keys(&ex.rx.1);
-    let fixed = if suite.aead == &aead::CHACHA20_POLY1305 { 12 } else { 4 };
-    let key_block = [client_key, server_key, &client_iv[..fixed], &server_iv[..fixed]].concat();
+    let fixed = if suite.aead == &aead::CHACHA20_POLY1305 {
+        12
+    } else {
+        4
+    };
+    let key_block = [
+        client_key,
+        server_key,
+        &client_iv[..fixed],
+        &server_iv[..fixed],
+    ]
+    .concat();
     let client_finished = open_finished(suite, client_key, client_iv, &c.finished_record);
     let server_finished = open_finished(suite, server_key, server_iv, &s.finished_record);
-    assert_eq!(client_finished[..4], [20, 0, 0, 12], "the client's Finished");
-    assert_eq!(server_finished[..4], [20, 0, 0, 12], "the server's Finished");
+    assert_eq!(
+        client_finished[..4],
+        [20, 0, 0, 12],
+        "the client's Finished"
+    );
+    assert_eq!(
+        server_finished[..4],
+        [20, 0, 0, 12],
+        "the server's Finished"
+    );
     assert_eq!(
         digest::digest(suite.hash, &session).as_ref().len(),
         suite.hash.output_len(),

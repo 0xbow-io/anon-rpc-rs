@@ -1,4 +1,3 @@
-
 use http_url_fuzz::{Counts, check_join, check_parse};
 
 fn replay(target: &str, dir: &str) {
