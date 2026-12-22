@@ -367,6 +367,13 @@ impl<T: Transport> Client<T> {
         if self.boot.is_usable() && !sim_canary!("client-guards-skip-late-microdescs") {
             self.refresh_guards();
         }
+        self.dir_work_done();
+    }
+
+    pub(super) fn dir_work_done(&mut self) {
+        if self.boot.md.active {
+            return;
+        }
         self.close_idle_channels();
     }
 

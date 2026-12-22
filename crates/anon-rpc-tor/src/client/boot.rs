@@ -1033,6 +1033,9 @@ impl<T: Transport> Client<T> {
             self.boot_ready();
         }
         self.md_begin(&missing);
+        if !sim_canary!("client-install-keeps-dir-channels") {
+            self.dir_work_done();
+        }
     }
 
     fn reserve_mds_text(&mut self, added_len: usize, added_count: usize) {
@@ -1197,6 +1200,9 @@ impl<T: Transport> Client<T> {
         let (ready, elapsed_ms) = consensus.unchanged(self.now.mono_ms, refresh_at);
         self.span(Component::Boot, "refresh-deferred", reason);
         self.enter("consensus", elapsed_ms, Phase::Ready(ready));
+        if !sim_canary!("client-refresh-keeps-dir-channels") {
+            self.dir_work_done();
+        }
     }
 
     pub(crate) fn boot_note_skew(&mut self, skew: Skew) {
