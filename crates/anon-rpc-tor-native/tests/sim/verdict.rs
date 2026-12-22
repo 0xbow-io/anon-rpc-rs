@@ -10,6 +10,8 @@ use anon_rpc_tor_sim::verdict::onion_expect;
 use crate::plan::Fault;
 use crate::run::{ONION_OPEN, Opened, Outcome};
 
+const WAIT_STATUS: &str = "waiting to retry the directory: ";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict {
     Pass([u8; 32]),
@@ -58,8 +60,45 @@ fn check_failed_boot(outcome: &Outcome, kind: Kind) -> Result<(), String> {
     }
 }
 
+fn check_no_network(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    match &observed.boot_waiting {
+        Some(waiting) if waiting.kind() == Some(Kind::TorAccessFailed) => {}
+        other => {
+            return Err(format!(
+                "without a network the bootstrap's wait reason read {other:?}, not TorAccessFailed"
+            ));
+        }
+    }
+    let Some(Err(failure)) = &observed.boot else {
+        return Err(format!(
+            "without a network the bootstrap ended {:?}",
+            observed.boot
+        ));
+    };
+    let shown = observed
+        .progress
+        .iter()
+        .rev()
+        .find_map(|text| text.split_once(WAIT_STATUS).map(|(_, reason)| reason));
+    if failure.kind() != Some(Kind::TorAccessFailed) || shown != Some(&failure.to_string()) {
+        return Err(format!(
+            "without a network the bootstrap blocked with '{failure}' after waiting on {shown:?}"
+        ));
+    }
+    if !observed.blocked.contains(failure) || observed.ready > 0 {
+        return Err(String::from(
+            "the blocked bootstrap never reached the event sink",
+        ));
+    }
+    Ok(())
+}
+
 fn check_boot(outcome: &Outcome) -> Result<(), String> {
     let observed = &outcome.observed;
+    if outcome.plan.fault == Fault::NoNetwork {
+        return check_no_network(outcome);
+    }
     if let Some(kind) = boot_kind(outcome.plan.fault) {
         return check_failed_boot(outcome, kind);
     }

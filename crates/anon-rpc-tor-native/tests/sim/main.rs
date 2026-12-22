@@ -14,7 +14,11 @@ use crate::run::{Opened, Outcome, run};
 use crate::upload::{UPLOAD_SEEDS, upload_checks};
 use crate::verdict::{Verdict, refused_before_connected, verdict};
 
-const SEEDS: &[u64] = &[0, 1, 3, 4, 5, 7, 8, 10, 13, 14, 15, 17, 19, 24, 91, 1009];
+const SEEDS: &[u64] = &[
+    0, 1, 3, 4, 5, 7, 8, 10, 13, 14, 15, 17, 19, 24, 91, 1009, NO_NETWORK,
+];
+
+const NO_NETWORK: u64 = anon_rpc_tor_sim::client::OUTAGE_SEEDS_FROM;
 
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))

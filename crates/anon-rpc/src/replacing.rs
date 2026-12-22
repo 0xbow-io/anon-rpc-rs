@@ -468,6 +468,9 @@ impl Slot {
     }
 }
 
+const LATE_START: &str = "the worker did not start in time";
+const REASON_READ_MS_MAX: u64 = 1_000;
+
 async fn starting(
     starter: Arc<dyn Starter>,
     net: Arc<dyn Net>,
@@ -493,7 +496,12 @@ async fn starting(
     let outcome = match start_outcome(made) {
         Ok(worker) => {
             let ready = head_or(worker.ready(), until());
-            let ready = crate::client::guarded(ready, &mut stop_signal, |_| false).await;
+            let ready = match crate::client::guarded(ready, &mut stop_signal, |_| false).await {
+                Ok(None) => Ok(Some(
+                    Err(late_start(&worker, &*net, &mut stop_signal).await),
+                )),
+                other => other,
+            };
             match start_outcome(ready) {
                 Ok(()) => Ok(worker),
                 Err(error) => {
@@ -511,15 +519,33 @@ async fn starting(
     let _ = outcomes.send((id, outcome)).await;
 }
 
+async fn late_start(
+    worker: &AnonRpcWorker,
+    net: &dyn Net,
+    stop_signal: &mut oneshot::Receiver<Error>,
+) -> Error {
+    let bound = if sim_canary!("replacing-reason-read-unbounded") {
+        None
+    } else {
+        Some(net.sleep_until_ms(net.now_ms().saturating_add(REASON_READ_MS_MAX)))
+    };
+    let read = head_or(worker.boot_waiting(), bound);
+    let waiting = crate::client::guarded(read, stop_signal, |_| false).await;
+    match waiting {
+        Ok(Some(Some(reason))) if !sim_canary!("replacing-late-start-drops-reason") => Error::new(
+            ErrorCode::Timeout,
+            format!("{LATE_START}: {}", reason.message),
+        ),
+        _ => Error::new(ErrorCode::Timeout, LATE_START),
+    }
+}
+
 fn start_outcome<T>(
     outcome: Result<Option<Result<T, Error>>, crate::client::Halt>,
 ) -> Result<T, Error> {
     match outcome {
         Ok(Some(outcome)) => outcome,
-        Ok(None) => Err(Error::new(
-            ErrorCode::Timeout,
-            "the worker did not start in time",
-        )),
+        Ok(None) => Err(Error::new(ErrorCode::Timeout, LATE_START)),
         Err(_) => Err(Error::closed()),
     }
 }

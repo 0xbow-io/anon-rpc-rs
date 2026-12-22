@@ -29,6 +29,12 @@ pub const SKEW_S: u64 = 4 * 24 * 3_600;
 pub const ONION_PAYLOAD_LEN: usize = 3_000;
 pub const ONION_OPEN: u64 = 1_000;
 pub const IDLE_MS: u64 = CONSENSUS_LIFETIME_S * 1_000;
+pub const WAIT_READ_MS: u64 = 30_000;
+const NO_NETWORK: Faults = Faults {
+    connect_refused_per_mille: 1_000,
+    reset_per_mille: 0,
+    delay_ms_max: 0,
+};
 const CORRUPT_GUARDS: &[u8] = b"not a guard state file\n";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +54,7 @@ pub enum Opened {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Observed {
     pub boot: Option<Result<(), Failure>>,
+    pub boot_waiting: Option<Failure>,
     pub moves: Vec<String>,
     pub reboot: Option<Result<(), Failure>>,
     pub opens: BTreeMap<u64, Opened>,
@@ -155,6 +162,9 @@ pub fn start(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) 
         0
     };
     world.set_unix_time_s(NOW_S + skew);
+    if plan.fault == Fault::NoNetwork {
+        world.set_faults(NO_NETWORK);
+    }
     if plan.fault == Fault::LoopFaults {
         world.set_faults(Faults {
             connect_refused_per_mille: 150,
@@ -310,6 +320,25 @@ async fn join_all<T>(mut futures: Vec<BoxFuture<T>>) -> Vec<T> {
         .collect()
 }
 
+async fn boot_without_network(tor: &Tor, net: &Arc<dyn Net>, observed: &mut Observed) -> bool {
+    let mut boot = std::pin::pin!(tor.bootstrap());
+    let mut deadline = net.sleep_until_ms(net.now_ms() + WAIT_READ_MS);
+    let early = poll_fn(|cx| {
+        if let Poll::Ready(ended) = boot.as_mut().poll(cx) {
+            return Poll::Ready(Some(ended));
+        }
+        deadline.as_mut().poll(cx).map(|_| None)
+    })
+    .await;
+    observed.boot_waiting = tor.boot_waiting().await;
+    let booted = match early {
+        Some(ended) => ended,
+        None => boot.await,
+    };
+    observed.boot = Some(booted.clone());
+    booted.is_ok()
+}
+
 async fn boot(tor: &Tor, plan: &Plan, observed: &mut Observed) -> bool {
     let booted = tor.bootstrap().await;
     let corrupted = booted
@@ -382,7 +411,11 @@ async fn scenario(seed: u64, plan: Plan, started: Ctx) -> Observed {
         let results = join_all(futures).await;
         observed.opens = requests.into_iter().zip(results).collect();
     }
-    let booted = boot(&started.tor, &plan, &mut observed).await;
+    let booted = if plan.fault == Fault::NoNetwork {
+        boot_without_network(&started.tor, &started.net, &mut observed).await
+    } else {
+        boot(&started.tor, &plan, &mut observed).await
+    };
     observed.boot_ms = started.net.now_ms() - started_ms;
     if booted && plan.opens_at == OpensAt::AfterBoot {
         let (requests, futures): (Vec<u64>, Vec<BoxFuture<Opened>>) =

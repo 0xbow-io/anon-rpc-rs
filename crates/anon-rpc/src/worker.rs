@@ -78,6 +78,7 @@ pub(crate) enum Command {
     Resume(Box<Trip>, TicketReply),
     Log(Taker),
     Ended(oneshot::Sender<bool>),
+    Booting(oneshot::Sender<Option<Arc<dyn Tor>>>),
     #[cfg(feature = "test-route")]
     Keys(oneshot::Sender<Vec<String>>),
 }
@@ -353,6 +354,14 @@ impl AnonRpcWorker {
         }
     }
 
+    pub(crate) async fn boot_waiting(&self) -> Option<TorError> {
+        let Handle::Own(own) = &*self.handle else {
+            return None;
+        };
+        let tor = own.ask(Command::Booting).await.ok().flatten()?;
+        tor.boot_waiting().await
+    }
+
     pub(crate) async fn has_ended(&self) -> bool {
         match &*self.handle {
             Handle::Own(own) => own.ask(Command::Ended).await.unwrap_or(true),
@@ -516,6 +525,7 @@ async fn bootstrap(
             Err(error) => return Err(client.error(error).await),
         };
         let tor = base.isolated();
+        let _ = inner.send(Inner::Booting(tor.clone())).await;
         let mut notes = tor.notes();
         match bootstrap_tor(&tor, &mut notes, inner).await {
             Ok(()) => {
@@ -625,6 +635,7 @@ struct Worker {
     pending: Vec<(Box<Trip>, TicketReply)>,
     logs: Logs,
     keys: BTreeMap<String, Arc<dyn Tor>>,
+    booting: Option<Arc<dyn Tor>>,
     terms: Vec<Term>,
     lazy_terms: mpsc::Receiver<Term>,
 }
@@ -638,6 +649,7 @@ impl Worker {
             pending: Vec::new(),
             logs: Logs::default(),
             keys: BTreeMap::new(),
+            booting: None,
             terms: Vec::new(),
             lazy_terms,
         }
@@ -672,6 +684,8 @@ impl Worker {
                 Ok(route) => self.booted(route),
                 Err(error) => self.close(error),
             },
+            Inner::Booting(tor) if matches!(self.state, State::Booting) => self.booting = Some(tor),
+            Inner::Booting(_) => {}
             Inner::Note(entry) => self.logs.push(entry),
             Inner::Span(phase, elapsed_ms) => {
                 self.logs.retain(Retained::Span(phase, elapsed_ms));
@@ -707,6 +721,7 @@ impl Worker {
         if !matches!(self.state, State::Booting) {
             return;
         }
+        self.booting = None;
         self.context.base.set(route.clone());
         self.state = State::Ready(route);
         for waiter in self.waiters.drain(..) {
@@ -737,6 +752,9 @@ impl Worker {
             Command::Log(taker) => self.logs.take(taker),
             Command::Ended(reply) => {
                 let _ = reply.send(matches!(self.state, State::Ended(_)));
+            }
+            Command::Booting(reply) => {
+                let _ = reply.send(self.booting.clone());
             }
             #[cfg(feature = "test-route")]
             Command::Keys(reply) => {
@@ -820,6 +838,7 @@ impl Worker {
         if matches!(self.state, State::Ended(_)) {
             return;
         }
+        self.booting = None;
         self.logs.push(entry);
         self.logs.close(error.clone());
         for waiter in self.waiters.drain(..) {

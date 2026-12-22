@@ -66,6 +66,7 @@ impl Origin {
 
 pub(crate) enum Inner {
     Booted(Box<Result<Route, Error>>),
+    Booting(Arc<dyn Tor>),
     Note(LogEntry),
     Span(Phase, u64),
 }

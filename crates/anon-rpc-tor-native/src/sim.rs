@@ -5,6 +5,10 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "boot-waiting-unanswered",
+        sentence: "The driver answers a read of the bootstrap's wait reason with nothing while it waits.",
+    },
+    Canary {
         name: "write-ignores-room",
         sentence: "A stream takes writes past the room in its outbox, so a fast writer ends its own stream.",
     },

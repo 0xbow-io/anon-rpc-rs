@@ -112,6 +112,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A worker whose ready rejected is left open.",
     },
     Canary {
+        name: "replacing-reason-read-unbounded",
+        sentence: "After the ready timeout, the read of the bootstrap's wait reason has no deadline of its own.",
+    },
+    Canary {
+        name: "replacing-late-start-drops-reason",
+        sentence: "A worker that is not ready in time reports a bare timeout while its bootstrap waits to retry.",
+    },
+    Canary {
         name: "replacing-wait-outside-ready-timeout",
         sentence: "ready_timeout bounds the worker's ready but not the wait for its start.",
     },
