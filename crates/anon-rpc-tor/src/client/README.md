@@ -58,8 +58,10 @@ while let Some(output) = client.poll_output() {
   to the 1 MiB plain outbox. A burst, such as the `CREATE2` cells of
   every circuit waiting on a new channel, goes out in one pass.
 - An open that finds no built circuit for its isolation key and port
-  waits on a building circuit that takes them, as Arti and C tor do.
-  It launches one only when none is building. If that circuit fails,
+  waits on a building circuit launched for that key and port, as Arti
+  and C tor do. It launches one only when none is building. It never
+  waits on an unisolated preemptive circuit, which the first stream to
+  begin on it claims for its own key. If that circuit fails,
   every open waiting on it counts an attempt and the first launches
   the next. At most 256 opens wait, so every waiter fits the circuit's
   256 streams.

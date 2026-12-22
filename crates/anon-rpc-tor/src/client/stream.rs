@@ -384,7 +384,9 @@ impl<T: Transport> Client<T> {
             }
             // Bound: at most PENDING_MAX opens wait on one building circuit, and all of them fit it.
             let shared = self.circs.iter().find(|(_, circ)| {
-                !circ.is_built() && circ.takes(pending.isolation, pending.target.port, now_ms)
+                !circ.is_built()
+                    && circ.isolation == Some(pending.isolation)
+                    && circ.takes(pending.isolation, pending.target.port, now_ms)
             });
             let launched = match shared {
                 Some((circ, _)) => Ok(circ),

@@ -8,8 +8,8 @@ use anon_rpc_tor_sim::relay::Event;
 use anon_rpc_tor_sim::verdict::{Expect, expect, verdict};
 
 const SEEDS: &[u64] = &[
-    0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 20, 17, 18, 19, 26, 29, 31, 37, 39, 42, 58, 68, 78, 95, 98,
-    201, 374, 727, 1769, 2023, 100, 192, 216, 342, 2825, 597, 280, 455, 7199,
+    0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 13, 17, 18, 19, 26, 29, 31, 37, 39, 42, 58, 68, 78, 95, 98,
+    201, 374, 727, 1769, 2023, 100, 192, 216, 342, 2825, 597, 280, 1603, 7199,
 ];
 
 const LARGE_SEEDS: &[u64] = &[0, 1];
@@ -18,7 +18,7 @@ const DEAD_FALLBACK_SEEDS: &[u64] = &[0, 4];
 
 const GUARDS_FLAP_SEEDS: &[u64] = &[0, 2, 6];
 
-const SILENT_EXIT_SEEDS: &[u64] = &[19, 29, 33];
+const SILENT_EXIT_SEEDS: &[u64] = &[2, 19, 27];
 
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
@@ -505,7 +505,9 @@ const FULL_CIRCUIT_SEEDS: &[u64] = &[0];
 
 const BURST_LAUNCHES_MAX: usize = 16;
 
-fn burst_outcome(name: &str, seed: u64, make: MakePlan) -> Outcome {
+const BEGINS_SPREAD_MS_MAX: u64 = 1_000;
+
+fn burst_outcome(name: &str, seed: u64, make: MakePlan, retries: bool) -> Outcome {
     let outcome = client::run_plan(seed, make(seed));
     let again = client::run_plan(seed, make(seed));
     assert_eq!(outcome.digest, again.digest, "{name} seed {seed} replays");
@@ -513,7 +515,23 @@ fn burst_outcome(name: &str, seed: u64, make: MakePlan) -> Outcome {
         panic!("{name} seed {seed}: {:?}", verdict(&outcome));
     };
     let launches = span_count(&outcome, Component::Circuit, "launch");
-    println!("{name} seed {seed}: {launches} launches");
+    let begins: Vec<u64> = outcome
+        .observed
+        .spans
+        .iter()
+        .filter(|span| span.component == Component::Stream && span.event == "begin")
+        .map(|span| span.at_ms)
+        .collect();
+    let spread_ms = begins
+        .iter()
+        .max()
+        .zip(begins.iter().min())
+        .map_or(0, |(last, first)| last - first);
+    println!("{name} seed {seed}: {launches} launches, begins spread {spread_ms} ms");
+    assert!(
+        retries || spread_ms <= BEGINS_SPREAD_MS_MAX,
+        "{name} seed {seed}: the first and last streams began {spread_ms} ms apart"
+    );
     assert!(
         launches <= BURST_LAUNCHES_MAX,
         "{name} seed {seed}: {launches} circuits launched for {} keys",
@@ -525,19 +543,19 @@ fn burst_outcome(name: &str, seed: u64, make: MakePlan) -> Outcome {
 #[test]
 fn queued_opens_share_a_building_circuit_and_survive_its_loss() {
     for &seed in BURST_SEEDS {
-        burst_outcome("burst", seed, client::burst_plan);
+        burst_outcome("burst", seed, client::burst_plan, false);
     }
     for &seed in FULL_CIRCUIT_SEEDS {
-        let outcome = burst_outcome("full circuit", seed, client::full_circuit_plan);
+        let outcome = burst_outcome("full circuit", seed, client::full_circuit_plan, false);
         assert_eq!(outcome.observed.echoed.len(), client::FULL_CIRCUIT_OPENS);
     }
     for &seed in SILENT_EXIT_BURST_SEEDS {
-        let outcome = burst_outcome("silent exit", seed, client::silent_exit_burst_plan);
+        let outcome = burst_outcome("silent exit", seed, client::silent_exit_burst_plan, true);
         let retried = span_count(&outcome, Component::Stream, "exit-timeout");
         assert!(retried > 0, "silent exit seed {seed}: no stream retried");
     }
     for &seed in SILENT_RELAY_BURST_SEEDS {
-        let outcome = burst_outcome("silent relay", seed, client::silent_relay_burst_plan);
+        let outcome = burst_outcome("silent relay", seed, client::silent_relay_burst_plan, false);
         let closed = span_count(&outcome, Component::Circuit, "closed");
         assert!(
             closed > 0,
