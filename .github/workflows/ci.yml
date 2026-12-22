@@ -76,13 +76,9 @@ jobs:
           persist-credentials: false
 
       # rustup installs the toolchain rust-toolchain.toml pins on first use.
-      # xtask is its own workspace, with its own target directory.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          workspaces: |
-            .
-            xtask
 
       - run: cargo fmt --all --check
 
@@ -95,12 +91,6 @@ jobs:
       - run: cargo fmt --manifest-path libs/x509/fuzz/Cargo.toml -p x509-verify-rustls --check
 
       - run: cargo clippy --manifest-path libs/x509/fuzz/Cargo.toml -p x509-verify-rustls --all-targets --locked -- -D warnings
-
-      - run: cargo fmt --manifest-path xtask/Cargo.toml --check
-
-      - run: cargo clippy --manifest-path xtask/Cargo.toml --all-targets --locked -- -D warnings
-
-      - run: cargo test --manifest-path xtask/Cargo.toml --locked
 
       # The static checks on the Rust code: comments, loop bounds,
       # recursion, debug assertions, lint suppressions and copies of code
@@ -159,6 +149,8 @@ jobs:
             test: true
           - workspace: libs/zstd-decoder/bench
             test: false
+          - workspace: xtask/fuzz
+            test: false
     env:
       WORKSPACE: ${{ matrix.workspace }}
       PACKAGE: ${{ matrix.package }}
@@ -181,6 +173,14 @@ jobs:
 
       - if: ${{ matrix.test }}
         run: cargo test --manifest-path "$WORKSPACE/Cargo.toml" --all-features --locked
+
+      # xtask's Rust, TOML and semver readers against syn, toml and semver:
+      # every tracked file, then the committed fuzz inputs.
+      - if: ${{ matrix.workspace == 'xtask/fuzz' }}
+        run: |
+          cargo run --release --locked --manifest-path xtask/fuzz/Cargo.toml --example oracle -- rust
+          cargo run --release --locked --manifest-path xtask/fuzz/Cargo.toml --example oracle -- toml
+          cargo run --release --locked --manifest-path xtask/fuzz/Cargo.toml --example oracle -- replay
 
   # ct-wipe's residue example on x86_64 Linux: it reads the stack and the
   # freed heap blocks after each library wipes its secrets, and fails on
@@ -302,9 +302,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          workspaces: |
-            .
-            xtask
 
       - run: cargo xtask audit
 
@@ -355,9 +352,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          workspaces: |
-            .
-            xtask
 
       - run: bun install --frozen-lockfile --cwd impl
 

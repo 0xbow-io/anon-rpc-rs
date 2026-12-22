@@ -1,6 +1,5 @@
-use syn::visit::Visit;
-
 use super::{Finding, cfg::skipped, scope, tree::Tree};
+use crate::rust::{self, Event, ItemKind, Syntax};
 
 const CHECK: &str = "fn-length";
 
@@ -36,12 +35,12 @@ fn negative() -> String {
     )
 }
 
-pub(crate) fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
+pub(crate) fn check(tree: &Tree) -> Vec<Finding> {
     let mut findings = Vec::new();
     for modules in scope::crates(tree) {
         for module in modules {
             let source = module.source;
-            for (line, name, lines) in long_functions(&source.path, &source.text)? {
+            for (line, name, lines) in measure(source.syntax()) {
                 findings.push(Finding {
                     check: CHECK,
                     path: source.path.clone(),
@@ -53,65 +52,46 @@ pub(crate) fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
             }
         }
     }
-    Ok(findings)
+    findings
 }
 
 fn long_functions(path: &str, text: &str) -> Result<Vec<(usize, String, usize)>, String> {
-    let syntax = syn::parse_file(text).map_err(|error| format!("parse {path}: {error}"))?;
-    let mut finder = Finder { found: Vec::new() };
-    finder.visit_file(&syntax);
-    Ok(finder.found)
+    let parsed = rust::parse(text).map_err(|error| format!("parse {path}: {error}"))?;
+    Ok(measure(parsed.view(text)))
 }
 
-struct Finder {
-    found: Vec<(usize, String, usize)>,
-}
-
-impl Finder {
-    fn measure(&mut self, signature: &syn::Signature, block: &syn::Block) {
-        let start = signature.fn_token.span.start().line;
-        let end = block.brace_token.span.close().start().line;
-        let lines = end.saturating_sub(start) + 1;
-        if lines > FN_LINES_MAX {
-            self.found.push((start, signature.ident.to_string(), lines));
+fn measure(syntax: Syntax<'_>) -> Vec<(usize, String, usize)> {
+    let mut found = Vec::new();
+    let mut walk = syntax.walk();
+    // Bound: each event advances the walk through a finite node list.
+    while let Some(event) = walk.next_event() {
+        let Event::Enter(node) = event else {
+            continue;
+        };
+        let Some(item) = syntax.node_item(node) else {
+            continue;
+        };
+        let guarded = matches!(
+            item.kind,
+            ItemKind::Mod | ItemKind::Impl | ItemKind::Fn | ItemKind::ImplFn | ItemKind::TraitFn
+        );
+        if guarded && skipped(&syntax, &item.attrs) {
+            walk.skip();
+            continue;
+        }
+        let function = matches!(
+            item.kind,
+            ItemKind::Fn | ItemKind::ImplFn | ItemKind::TraitFn
+        );
+        if let (true, Some(body)) = (function, item.body) {
+            let start = syntax.line(item.keyword);
+            let end = syntax.line(syntax.close(body));
+            let lines = end.saturating_sub(start) + 1;
+            if lines > FN_LINES_MAX {
+                let name = item.ident.map_or("", |ident| syntax.text(ident));
+                found.push((start, name.to_owned(), lines));
+            }
         }
     }
-}
-
-impl<'ast> Visit<'ast> for Finder {
-    fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
-        if !skipped(&node.attrs) {
-            syn::visit::visit_item_mod(self, node);
-        }
-    }
-
-    fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
-        if !skipped(&node.attrs) {
-            syn::visit::visit_item_impl(self, node);
-        }
-    }
-
-    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
-        if !skipped(&node.attrs) {
-            self.measure(&node.sig, &node.block);
-            syn::visit::visit_item_fn(self, node);
-        }
-    }
-
-    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
-        if !skipped(&node.attrs) {
-            self.measure(&node.sig, &node.block);
-            syn::visit::visit_impl_item_fn(self, node);
-        }
-    }
-
-    fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
-        if skipped(&node.attrs) {
-            return;
-        }
-        if let Some(block) = &node.default {
-            self.measure(&node.sig, block);
-        }
-        syn::visit::visit_trait_item_fn(self, node);
-    }
+    found
 }

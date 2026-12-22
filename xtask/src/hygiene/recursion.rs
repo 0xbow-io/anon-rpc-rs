@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::{Finding, scope, tree::Tree};
+use crate::rust::{self, Syntax};
 
 mod call_graph;
 mod cycles;
@@ -100,7 +101,8 @@ const NEGATIVE_EXPECTED: &[&[&str]] = &[
 ];
 
 pub(crate) fn self_test() -> Result<(), String> {
-    let (functions, cycles) = graph(&[("negative.rs", Vec::new(), NEGATIVE)])?;
+    let parsed = rust::parse(NEGATIVE).map_err(|error| format!("parse negative.rs: {error}"))?;
+    let (functions, cycles) = graph(&[("negative.rs", Vec::new(), parsed.view(NEGATIVE))]);
     let found = cycles
         .iter()
         .map(|cycle| {
@@ -120,7 +122,7 @@ pub(crate) fn self_test() -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
+pub(crate) fn check(tree: &Tree) -> Vec<Finding> {
     let mut findings = Vec::new();
     for modules in scope::crates(tree) {
         let sources = modules
@@ -129,11 +131,11 @@ pub(crate) fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
                 (
                     module.source.path.as_str(),
                     module.path.clone(),
-                    module.source.text.as_str(),
+                    module.source.syntax(),
                 )
             })
             .collect::<Vec<_>>();
-        let (functions, cycles) = graph(&sources)?;
+        let (functions, cycles) = graph(&sources);
         for cycle in cycles {
             let Some(first) = cycle.first().and_then(|position| functions.get(*position)) else {
                 continue;
@@ -149,22 +151,21 @@ pub(crate) fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
             });
         }
     }
-    Ok(findings)
+    findings
 }
 
 type Graph = (Vec<Function>, Vec<Vec<usize>>);
 
-fn graph(sources: &[(&str, Vec<String>, &str)]) -> Result<Graph, String> {
+fn graph(sources: &[(&str, Vec<String>, Syntax<'_>)]) -> Graph {
     let mut graphs = Vec::new();
-    for (path, module, text) in sources {
-        let syntax = syn::parse_file(text).map_err(|error| format!("parse {path}: {error}"))?;
-        graphs.push(call_graph::read_file(path, module.clone(), &syntax));
+    for (path, module, syntax) in sources {
+        graphs.push(call_graph::read_file(path, module.clone(), *syntax));
     }
     let (functions, imports) = merge(graphs);
     let edges = resolve::Index::new(&functions, &imports).edges();
     let mut cycles = cycles::cycles(&edges);
     cycles.sort_unstable();
-    Ok((functions, cycles))
+    (functions, cycles)
 }
 
 fn merge(graphs: Vec<FileGraph>) -> (Vec<Function>, BTreeMap<Vec<String>, Imports>) {

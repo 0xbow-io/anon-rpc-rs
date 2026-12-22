@@ -1,7 +1,12 @@
 use std::{
     collections::BTreeSet,
     fs,
+    ops::Range,
     path::{Path, PathBuf},
+};
+
+use crate::rust::{
+    self, Fields, Item, ItemKind, Kind, LitKind, Meta, Parsed, Syntax, int_digits, str_value,
 };
 
 const MODULE_DEPTH_MAX: usize = 16;
@@ -95,16 +100,36 @@ pub fn read(lib: &Path) -> Result<Api, String> {
     })
 }
 
+struct Loaded {
+    text: String,
+    parsed: Parsed,
+}
+
+impl Loaded {
+    fn syntax(&self) -> Syntax<'_> {
+        self.parsed.view(&self.text)
+    }
+}
+
 pub fn read_with(lib: &Path, load: Load<'_>) -> Result<Api, String> {
-    let items = items(lib, load)?;
+    let mut files = Vec::new();
+    let found = items(lib, load, &mut files)?;
+    let items = found
+        .iter()
+        .filter_map(|&(file, node)| {
+            let syntax = files.get(file)?.syntax();
+            Some((syntax, syntax.node_item(node)?))
+        })
+        .collect::<Vec<_>>();
     let mut names = Names::default();
-    for item in &items {
-        match item {
-            syn::Item::Type(alias) if public(&alias.vis) => {
-                names.aliases.insert(alias.ident.to_string());
+    for &(syntax, item) in &items {
+        let name = || item.ident.map_or("", |ident| syntax.text(ident)).to_owned();
+        match item.kind {
+            ItemKind::Type if item.public => {
+                names.aliases.insert(name());
             }
-            syn::Item::Struct(item) if public(&item.vis) && repr_c(&item.attrs) => {
-                names.structs.insert(item.ident.to_string());
+            ItemKind::Struct if item.public && repr_c(syntax, &item.attrs) => {
+                names.structs.insert(name());
             }
             _ => {}
         }
@@ -114,22 +139,18 @@ pub fn read_with(lib: &Path, load: Load<'_>) -> Result<Api, String> {
         declarations: Vec::new(),
         functions: Vec::new(),
     };
-    for item in &items {
-        if attribute(item_attrs(item), "cfg") && declared(item)? {
+    for &(syntax, item) in &items {
+        if attribute(syntax, item_attrs(item), "cfg") && declared(syntax, item)? {
             return Err("a declaration under a cfg leaves the header target-dependent".into());
         }
-        match item {
-            syn::Item::Const(item) if public(&item.vis) => {
-                api.constants.push(constant(item, &names)?);
+        match item.kind {
+            ItemKind::Const if item.public => api.constants.push(constant(syntax, item, &names)?),
+            ItemKind::Type if item.public => api.declarations.push(alias(syntax, item)?),
+            ItemKind::Struct if item.public && repr_c(syntax, &item.attrs) => {
+                api.declarations.push(structure(syntax, item, &names)?);
             }
-            syn::Item::Type(item) if public(&item.vis) => {
-                api.declarations.push(alias(item)?);
-            }
-            syn::Item::Struct(item) if public(&item.vis) && repr_c(&item.attrs) => {
-                api.declarations.push(structure(item, &names)?);
-            }
-            syn::Item::Fn(item) if exported(&item.attrs)? => {
-                api.functions.push(function(item, &names)?);
+            ItemKind::Fn if exported(syntax, &item.attrs)? => {
+                api.functions.push(function(syntax, item, &names)?);
             }
             _ => {}
         }
@@ -138,148 +159,179 @@ pub fn read_with(lib: &Path, load: Load<'_>) -> Result<Api, String> {
 }
 
 struct Module {
-    items: std::vec::IntoIter<syn::Item>,
+    file: usize,
+    nodes: std::vec::IntoIter<usize>,
     dir: PathBuf,
     gated: bool,
 }
 
-fn parse(path: &Path, text: &str) -> Result<Vec<syn::Item>, String> {
-    let file = syn::parse_file(text).map_err(|e| format!("parse {}: {e}", path.display()))?;
-    Ok(file.items)
+fn parse(path: &Path, text: String, files: &mut Vec<Loaded>) -> Result<usize, String> {
+    let parsed = rust::parse(&text).map_err(|e| format!("parse {}: {e}", path.display()))?;
+    files.push(Loaded { text, parsed });
+    Ok(files.len() - 1)
 }
 
-fn items(lib: &Path, load: Load<'_>) -> Result<Vec<syn::Item>, String> {
+fn top_items(files: &[Loaded], file: usize, parent: Option<usize>) -> Vec<usize> {
+    let Some(loaded) = files.get(file) else {
+        return Vec::new();
+    };
+    let syntax = loaded.syntax();
+    syntax
+        .children(parent)
+        .into_iter()
+        .filter(|&node| syntax.node_item(node).is_some())
+        .collect()
+}
+
+fn items(
+    lib: &Path,
+    load: Load<'_>,
+    files: &mut Vec<Loaded>,
+) -> Result<Vec<(usize, usize)>, String> {
     let dir = lib.parent().ok_or("the crate root has no directory")?;
+    let file = parse(lib, load(lib)?, files)?;
     let mut stack = vec![Module {
-        items: parse(lib, &load(lib)?)?.into_iter(),
+        file,
+        nodes: top_items(files, file, None).into_iter(),
         dir: dir.to_path_buf(),
         gated: false,
     }];
     let mut out = Vec::new();
     // Bound: each pass takes an item of a parsed file, and MODULE_DEPTH_MAX bounds the stack.
     while let Some(module) = stack.last_mut() {
-        let Some(item) = module.items.next() else {
+        let Some(node) = module.nodes.next() else {
             stack.pop();
             continue;
         };
-        let (dir, gated) = (module.dir.clone(), module.gated);
-        let syn::Item::Mod(child) = item else {
+        let (file, dir, gated) = (module.file, module.dir.clone(), module.gated);
+        let syntax = files
+            .get(file)
+            .ok_or("a module file went missing")?
+            .syntax();
+        let item = syntax.node_item(node).ok_or("a module item went missing")?;
+        if item.kind != ItemKind::Mod {
             if !gated {
-                out.push(item);
-            } else if exported(item_attrs(&item))? {
+                out.push((file, node));
+            } else if exported(syntax, item_attrs(item))? {
                 return Err("an export under a cfg leaves the header target-dependent".into());
             }
             continue;
-        };
+        }
         if stack.len() == MODULE_DEPTH_MAX {
             return Err(format!("modules nested deeper than {MODULE_DEPTH_MAX}"));
         }
-        stack.push(submodule(&child, &dir, gated, load)?);
+        let child = submodule(files, file, node, &dir, gated, load)?;
+        stack.push(child);
     }
     Ok(out)
 }
 
 fn submodule(
-    child: &syn::ItemMod,
+    files: &mut Vec<Loaded>,
+    file: usize,
+    node: usize,
     dir: &Path,
     gated: bool,
     load: Load<'_>,
 ) -> Result<Module, String> {
-    let name = child.ident.to_string();
-    if attribute(&child.attrs, "path") {
+    let syntax = files
+        .get(file)
+        .ok_or("a module file went missing")?
+        .syntax();
+    let item = syntax.node_item(node).ok_or("a module item went missing")?;
+    let name = item.ident.map_or("", |ident| syntax.text(ident)).to_owned();
+    if attribute(syntax, &item.attrs, "path") {
         return Err(format!("module {name} sets a #[path]"));
     }
-    let gated = gated || attribute(&child.attrs, "cfg");
-    let items = if let Some((_, items)) = &child.content {
-        items.clone()
+    let gated = gated || attribute(syntax, &item.attrs, "cfg");
+    let (file, parent) = if item.body.is_some() {
+        (file, Some(node))
     } else {
-        let file = dir.join(format!("{name}.rs"));
+        let path = dir.join(format!("{name}.rs"));
         let nested = dir.join(&name).join("mod.rs");
-        match load(&file) {
-            Ok(text) => parse(&file, &text)?,
-            Err(_) => parse(&nested, &load(&nested)?)?,
-        }
+        let child = match load(&path) {
+            Ok(text) => parse(&path, text, files)?,
+            Err(_) => parse(&nested, load(&nested)?, files)?,
+        };
+        (child, None)
     };
     Ok(Module {
-        items: items.into_iter(),
+        file,
+        nodes: top_items(files, file, parent).into_iter(),
         dir: dir.join(name),
         gated,
     })
 }
 
-fn item_attrs(item: &syn::Item) -> &[syn::Attribute] {
-    match item {
-        syn::Item::Fn(item) => &item.attrs,
-        syn::Item::Static(item) => &item.attrs,
-        syn::Item::Const(item) => &item.attrs,
-        syn::Item::Type(item) => &item.attrs,
-        syn::Item::Struct(item) => &item.attrs,
+fn item_attrs(item: &Item) -> &[usize] {
+    match item.kind {
+        ItemKind::Fn | ItemKind::Static | ItemKind::Const | ItemKind::Type | ItemKind::Struct => {
+            &item.attrs
+        }
         _ => &[],
     }
 }
 
-fn declared(item: &syn::Item) -> Result<bool, String> {
-    Ok(match item {
-        syn::Item::Const(item) => public(&item.vis),
-        syn::Item::Type(item) => public(&item.vis),
-        syn::Item::Struct(item) => public(&item.vis) && repr_c(&item.attrs),
-        _ => exported(item_attrs(item))?,
+fn declared(syntax: Syntax<'_>, item: &Item) -> Result<bool, String> {
+    Ok(match item.kind {
+        ItemKind::Const | ItemKind::Type => item.public,
+        ItemKind::Struct => item.public && repr_c(syntax, &item.attrs),
+        _ => exported(syntax, item_attrs(item))?,
     })
 }
 
-fn attribute(attrs: &[syn::Attribute], name: &str) -> bool {
-    attrs.iter().any(|attr| attr.path().is_ident(name))
+fn attribute(syntax: Syntax<'_>, attrs: &[usize], name: &str) -> bool {
+    attrs.iter().any(|&attr| syntax.attr_is(attr, name))
 }
 
-fn public(vis: &syn::Visibility) -> bool {
-    matches!(vis, syn::Visibility::Public(_))
-}
-
-fn repr_c(attrs: &[syn::Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        attr.path().is_ident("repr")
-            && matches!(&attr.meta, syn::Meta::List(list) if list.tokens.to_string() == "C")
+fn list_is(syntax: Syntax<'_>, attr: usize, word: &str) -> bool {
+    syntax.attr_list(attr).is_some_and(|tokens| {
+        tokens.len() == 1
+            && syntax.kind(tokens.start) == Some(Kind::Ident)
+            && syntax.text(tokens.start) == word
     })
 }
 
-fn exported(attrs: &[syn::Attribute]) -> Result<bool, String> {
+fn repr_c(syntax: Syntax<'_>, attrs: &[usize]) -> bool {
+    attrs
+        .iter()
+        .any(|&attr| syntax.attr_is(attr, "repr") && list_is(syntax, attr, "C"))
+}
+
+fn exported(syntax: Syntax<'_>, attrs: &[usize]) -> Result<bool, String> {
     let mut found = false;
-    for attr in attrs {
-        match &attr.meta {
-            syn::Meta::Path(path) if path.is_ident("no_mangle") => found = true,
-            syn::Meta::List(list)
-                if list.path.is_ident("unsafe") && list.tokens.to_string() == "no_mangle" =>
-            {
-                found = true;
-            }
-            meta if meta.path().is_ident("export_name") => {
+    for &attr in attrs {
+        let meta = syntax.attrs.get(attr).map(|attr| &attr.meta);
+        let list = matches!(meta, Some(Meta::List { .. }));
+        let no_mangle = matches!(meta, Some(Meta::Path)) && syntax.attr_is(attr, "no_mangle");
+        if no_mangle || list && syntax.attr_is(attr, "unsafe") && list_is(syntax, attr, "no_mangle")
+        {
+            found = true;
+        } else if syntax.attr_is(attr, "export_name") {
+            return Err("an export renamed by export_name".into());
+        } else if list && syntax.attr_is(attr, "unsafe") {
+            let tokens = syntax
+                .attr_list(attr)
+                .unwrap_or_default()
+                .map(|token| syntax.text(token))
+                .collect::<Vec<_>>()
+                .join(" ");
+            if tokens.starts_with("export_name") {
                 return Err("an export renamed by export_name".into());
             }
-            syn::Meta::List(list) if list.path.is_ident("unsafe") => {
-                let tokens = list.tokens.to_string();
-                if tokens.starts_with("export_name") {
-                    return Err("an export renamed by export_name".into());
-                }
-                return Err(format!("an unknown unsafe attribute: {tokens}"));
-            }
-            _ => {}
+            return Err(format!("an unknown unsafe attribute: {tokens}"));
         }
     }
     Ok(found)
 }
 
-fn scalar(ty: &syn::Type, names: &Names) -> Result<String, String> {
-    let syn::Type::Path(path) = ty else {
+fn scalar(syntax: Syntax<'_>, ty: Range<usize>, names: &Names) -> Result<String, String> {
+    let plain =
+        ty.len() == 1 && syntax.kind(ty.start) == Some(Kind::Ident) && syntax.text(ty.start) != "_";
+    if !plain {
         return Err("no C type for a type that is not a plain name".into());
-    };
-    let ident = match (
-        &path.qself,
-        path.path.segments.len(),
-        path.path.segments.first(),
-    ) {
-        (None, 1, Some(segment)) if segment.arguments.is_none() => segment.ident.to_string(),
-        _ => return Err("no C type for a type that is not a plain name".into()),
-    };
+    }
+    let ident = syntax.text(ty.start).to_owned();
     if let Some((_, c)) = PRIMITIVES.iter().find(|(rust, _)| *rust == ident) {
         return Ok((*c).to_owned());
     }
@@ -292,16 +344,17 @@ fn scalar(ty: &syn::Type, names: &Names) -> Result<String, String> {
     Err(format!("no C type for {ident}"))
 }
 
-fn c_type(ty: &syn::Type, names: &Names) -> Result<CType, String> {
-    let syn::Type::Ptr(pointer) = ty else {
+fn c_type(syntax: Syntax<'_>, ty: Range<usize>, names: &Names) -> Result<CType, String> {
+    if syntax.kind(ty.start) != Some(Kind::Punct(b'*')) || ty.is_empty() {
         return Ok(CType {
-            base: scalar(ty, names)?,
+            base: scalar(syntax, ty, names)?,
             pointer: false,
         });
-    };
-    let target = scalar(&pointer.elem, names)?;
+    }
+    let constant = syntax.text(ty.start + 1) == "const";
+    let target = scalar(syntax, ty.start + 2..ty.end, names)?;
     Ok(CType {
-        base: if matches!(pointer.mutability, syn::PointerMutability::Const(_)) {
+        base: if constant {
             format!("const {target}")
         } else {
             target
@@ -310,27 +363,27 @@ fn c_type(ty: &syn::Type, names: &Names) -> Result<CType, String> {
     })
 }
 
-fn constant(item: &syn::ItemConst, names: &Names) -> Result<Constant, String> {
-    let name = item.ident.to_string();
-    let value = match &*item.expr {
-        syn::Expr::Lit(syn::ExprLit {
-            lit: syn::Lit::Int(int),
-            ..
-        }) => int.base10_digits().to_owned(),
-        syn::Expr::Unary(syn::ExprUnary {
-            op: syn::UnOp::Neg(_),
-            expr,
-            ..
-        }) => match &**expr {
-            syn::Expr::Lit(syn::ExprLit {
-                lit: syn::Lit::Int(int),
-                ..
-            }) => format!("-{}", int.base10_digits()),
-            _ => return Err(format!("{name} is not an integer literal")),
-        },
-        _ => return Err(format!("{name} is not an integer literal")),
+fn int_text(syntax: Syntax<'_>, token: usize) -> Option<String> {
+    if syntax.kind(token) != Some(Kind::Literal(LitKind::Int)) {
+        return None;
+    }
+    let (value, suffix) = int_digits(syntax.text(token))?;
+    (!matches!(suffix, "f32" | "f64")).then(|| value.to_string())
+}
+
+fn constant(syntax: Syntax<'_>, item: &Item, names: &Names) -> Result<Constant, String> {
+    let name = item.ident.map_or("", |ident| syntax.text(ident)).to_owned();
+    let value = item.value.clone().unwrap_or_default();
+    let digits = match value.len() {
+        1 => int_text(syntax, value.start),
+        2 if syntax.kind(value.start) == Some(Kind::Punct(b'-')) => {
+            int_text(syntax, value.start + 1).map(|digits| format!("-{digits}"))
+        }
+        _ => None,
     };
-    let ty = scalar(&item.ty, names).map_err(|e| format!("{name}: {e}"))?;
+    let value = digits.ok_or_else(|| format!("{name} is not an integer literal"))?;
+    let ty = scalar(syntax, item.ty.clone().unwrap_or_default(), names)
+        .map_err(|e| format!("{name}: {e}"))?;
     Ok(Constant {
         aliased: names.aliases.contains(&ty),
         name,
@@ -338,79 +391,76 @@ fn constant(item: &syn::ItemConst, names: &Names) -> Result<Constant, String> {
     })
 }
 
-fn alias(item: &syn::ItemType) -> Result<Declaration, String> {
-    let name = item.ident.to_string();
-    if !item.generics.params.is_empty() {
+fn alias(syntax: Syntax<'_>, item: &Item) -> Result<Declaration, String> {
+    let name = item.ident.map_or("", |ident| syntax.text(ident)).to_owned();
+    if item.generic_params > 0 {
         return Err(format!("{name} is generic"));
     }
-    let target = scalar(&item.ty, &Names::default()).map_err(|e| format!("{name}: {e}"))?;
+    let target = scalar(
+        syntax,
+        item.ty.clone().unwrap_or_default(),
+        &Names::default(),
+    )
+    .map_err(|e| format!("{name}: {e}"))?;
     Ok(Declaration::Alias { name, target })
 }
 
-fn structure(item: &syn::ItemStruct, names: &Names) -> Result<Declaration, String> {
-    let name = item.ident.to_string();
-    let syn::Fields::Named(declared_fields) = &item.fields else {
+fn structure(syntax: Syntax<'_>, item: &Item, names: &Names) -> Result<Declaration, String> {
+    let name = item.ident.map_or("", |ident| syntax.text(ident)).to_owned();
+    if item.shape != Fields::Named {
         return Err(format!("{name} has no named fields"));
-    };
-    if !item.generics.params.is_empty() {
+    }
+    if item.generic_params > 0 {
         return Err(format!("{name} is generic"));
     }
     let mut fields = Vec::new();
-    for field in &declared_fields.named {
-        let field_name = field.ident.as_ref().ok_or("a named field without a name")?;
-        let ty = c_type(&field.ty, names).map_err(|e| format!("{name}.{field_name}: {e}"))?;
-        fields.push((field_name.to_string(), ty));
+    for field in &item.fields {
+        let field_name = field
+            .ident
+            .map(|ident| syntax.text(ident))
+            .ok_or("a named field without a name")?;
+        let ty = c_type(syntax, field.ty.clone(), names)
+            .map_err(|e| format!("{name}.{field_name}: {e}"))?;
+        fields.push((field_name.to_owned(), ty));
     }
     Ok(Declaration::Struct { name, fields })
 }
 
-fn function(item: &syn::ItemFn, names: &Names) -> Result<Function, String> {
-    let name = item.sig.ident.to_string();
-    let abi = item.sig.abi.as_ref().and_then(|abi| abi.name.as_ref());
-    let c_abi = abi.is_some_and(|abi| abi.value() == "C");
-    let generic = !item.sig.generics.params.is_empty();
-    if !public(&item.vis) || !c_abi || generic || item.sig.variadic.is_some() {
+fn function(syntax: Syntax<'_>, item: &Item, names: &Names) -> Result<Function, String> {
+    let name = item.ident.map_or("", |ident| syntax.text(ident)).to_owned();
+    let c_abi = item
+        .abi
+        .and_then(|abi| str_value(syntax.text(abi)))
+        .is_some_and(|abi| abi == "C");
+    let generic = item.generic_params > 0;
+    if !item.public || !c_abi || generic || item.variadic {
         return Err(format!(
             "{name} is not a public, non-generic extern \"C\" function"
         ));
     }
     let mut params = Vec::new();
-    for input in &item.sig.inputs {
-        let syn::FnArg::Typed(typed) = input else {
+    for param in &item.params {
+        if param.receiver {
             return Err(format!("{name} takes self"));
-        };
-        let syn::Pat::Ident(param) = &*typed.pat else {
+        }
+        let Some(binding) = param.binding else {
             return Err(format!("{name} takes a pattern"));
         };
-        let ty = c_type(&typed.ty, names).map_err(|e| format!("{name}: {e}"))?;
-        params.push((param.ident.to_string(), ty));
+        let ty = c_type(syntax, param.ty.clone(), names).map_err(|e| format!("{name}: {e}"))?;
+        params.push((syntax.text(binding).to_owned(), ty));
     }
-    let returns = match &item.sig.output {
-        syn::ReturnType::Default => None,
-        syn::ReturnType::Type(_, ty) => {
-            Some(c_type(ty, names).map_err(|e| format!("{name}: {e}"))?)
-        }
+    let returns = match item.output.clone() {
+        None => None,
+        Some(ty) => Some(c_type(syntax, ty, names).map_err(|e| format!("{name}: {e}"))?),
     };
     Ok(Function {
-        docs: docs(&item.attrs),
+        docs: item
+            .attrs
+            .iter()
+            .filter_map(|&attr| syntax.doc_value(attr))
+            .collect(),
         name,
         params,
         returns,
     })
-}
-
-fn docs(attrs: &[syn::Attribute]) -> Vec<String> {
-    attrs
-        .iter()
-        .filter_map(|attr| match &attr.meta {
-            syn::Meta::NameValue(pair) if pair.path.is_ident("doc") => match &pair.value {
-                syn::Expr::Lit(syn::ExprLit {
-                    lit: syn::Lit::Str(text),
-                    ..
-                }) => Some(text.value()),
-                _ => None,
-            },
-            _ => None,
-        })
-        .collect()
 }

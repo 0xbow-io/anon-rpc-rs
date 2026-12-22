@@ -1,7 +1,10 @@
-use proc_macro2::{Delimiter, TokenStream, TokenTree};
+use std::ops::Range;
 
 use super::{Finding, scope, tree::Tree};
-use crate::toml;
+use crate::{
+    rust::{self, Delim, Kind, Meta, Syntax, Tree as Token},
+    toml,
+};
 
 const TABLE: &str = "lint-table";
 const ROOT: &str = "lint-root";
@@ -103,7 +106,8 @@ pub(crate) fn self_test() -> Result<(), String> {
              {NEGATIVE_MANIFEST_EXPECTED:?}"
         ));
     }
-    let found = missing_denies(NEGATIVE_ROOT)?;
+    let parsed = rust::parse(NEGATIVE_ROOT).map_err(|error| format!("parse: {error}"))?;
+    let found = missing_denies(parsed.view(NEGATIVE_ROOT));
     if found != NEGATIVE_ROOT_EXPECTED {
         return Err(format!(
             "{ROOT}-negative: the scan found {found:?} in its negative case, not \
@@ -117,7 +121,8 @@ pub(crate) fn self_test() -> Result<(), String> {
              {NEGATIVE_CONFIG_EXPECTED:?}"
         ));
     }
-    let found = broad_lines(NEGATIVE_BROAD)?;
+    let parsed = rust::parse(NEGATIVE_BROAD).map_err(|error| format!("{BROAD}: {error}"))?;
+    let found = broad_lines(parsed.view(NEGATIVE_BROAD));
     if found != NEGATIVE_BROAD_EXPECTED {
         return Err(format!(
             "{BROAD}-negative: the scan found lines {found:?} in its negative case, not \
@@ -148,7 +153,7 @@ pub(crate) fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
                 detail: format!("[lints.{group}] sets no {name} of {}", levels.join(" or ")),
             });
         }
-        findings.extend(roots(tree, directory)?);
+        findings.extend(roots(tree, directory));
     }
     if let Some(text) = tree.manifests.get(CARGO_CONFIG) {
         findings.extend(config_keys(text)?.into_iter().map(|key| Finding {
@@ -161,7 +166,7 @@ pub(crate) fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
         }));
     }
     for source in &tree.sources {
-        findings.extend(broad_lines(&source.text)?.into_iter().map(|line| {
+        findings.extend(broad_lines(source.syntax()).into_iter().map(|line| {
             Finding {
                 check: BROAD,
                 path: source.path.clone(),
@@ -175,7 +180,7 @@ pub(crate) fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
     Ok(findings)
 }
 
-fn roots(tree: &Tree, directory: &str) -> Result<Vec<Finding>, String> {
+fn roots(tree: &Tree, directory: &str) -> Vec<Finding> {
     let mut findings = Vec::new();
     let paths = ROOTS
         .iter()
@@ -187,8 +192,7 @@ fn roots(tree: &Tree, directory: &str) -> Result<Vec<Finding>, String> {
         .filter(|source| paths.contains(&source.path))
     {
         findings.extend(
-            missing_denies(&source.text)
-                .map_err(|error| format!("{ROOT}: {}: {error}", source.path))?
+            missing_denies(source.syntax())
                 .into_iter()
                 .map(|lint| Finding {
                     check: ROOT,
@@ -198,7 +202,7 @@ fn roots(tree: &Tree, directory: &str) -> Result<Vec<Finding>, String> {
                 }),
         );
     }
-    Ok(findings)
+    findings
 }
 
 fn missing_levels(text: &str, workspace: Option<&str>) -> Result<Vec<Level>, String> {
@@ -236,55 +240,60 @@ fn missing_in(lints: Option<&toml::Value>) -> Vec<Level> {
         .collect()
 }
 
-fn missing_denies(text: &str) -> Result<Vec<&'static str>, String> {
-    let file = syn::parse_file(text).map_err(|error| format!("parse: {error}"))?;
+fn missing_denies(syntax: Syntax<'_>) -> Vec<&'static str> {
     let mut denied = Vec::new();
-    for attribute in &file.attrs {
-        let syn::Meta::List(list) = &attribute.meta else {
+    for &attribute in &syntax.file_attrs {
+        let Some(Meta::List { open }) =
+            syntax.attrs.get(attribute).map(|attribute| &attribute.meta)
+        else {
             continue;
         };
-        if list.path.is_ident("deny") || list.path.is_ident("forbid") {
-            denied.extend(lint_names(&list.tokens));
-        } else if list.path.is_ident("cfg_attr") {
-            denied.extend(outside_tests(&list.tokens));
+        let tokens = syntax.group(*open);
+        if syntax.attr_is(attribute, "deny") || syntax.attr_is(attribute, "forbid") {
+            denied.extend(lint_names(syntax, tokens));
+        } else if syntax.attr_is(attribute, "cfg_attr") {
+            denied.extend(outside_tests(syntax, tokens));
         }
     }
-    Ok(ROOT_DENIES
+    ROOT_DENIES
         .iter()
         .copied()
         .filter(|lint| !denied.iter().any(|name| name == lint))
-        .collect())
+        .collect()
 }
 
-fn outside_tests(tokens: &TokenStream) -> Vec<String> {
-    let tokens = tokens.clone().into_iter().collect::<Vec<_>>();
+fn outside_tests(syntax: Syntax<'_>, tokens: Range<usize>) -> Vec<String> {
+    let tokens = syntax.stream(tokens);
     let [
-        TokenTree::Ident(not),
-        TokenTree::Group(predicate),
-        TokenTree::Punct(_),
+        Token::Ident(not),
+        Token::Group(predicate),
+        Token::Punct(..),
         rest @ ..,
     ] = tokens.as_slice()
     else {
         return Vec::new();
     };
-    if not != "not" || predicate.stream().to_string() != "test" {
+    let predicate = syntax.group(*predicate);
+    let test = predicate.len() == 1
+        && syntax.kind(predicate.start) == Some(Kind::Ident)
+        && syntax.text(predicate.start) == "test";
+    if syntax.name(*not) != "not" || !test {
         return Vec::new();
     }
     let mut names = Vec::new();
     for pair in rest.windows(2) {
-        if let [TokenTree::Ident(level), TokenTree::Group(group)] = pair
-            && (level == "deny" || level == "forbid")
+        if let [Token::Ident(level), Token::Group(group)] = *pair
+            && matches!(syntax.name(level), "deny" | "forbid")
         {
-            names.extend(lint_names(&group.stream()));
+            names.extend(lint_names(syntax, syntax.group(group)));
         }
     }
     names
 }
 
-fn lint_names(tokens: &TokenStream) -> Vec<String> {
-    tokens
-        .to_string()
-        .split(',')
+fn lint_names(syntax: Syntax<'_>, tokens: Range<usize>) -> Vec<String> {
+    let text = tokens.map(|token| syntax.text(token)).collect::<String>();
+    text.split(',')
         .map(|name| name.split_whitespace().collect::<String>())
         .filter(|name| !name.is_empty())
         .collect()
@@ -315,31 +324,28 @@ fn config_keys(text: &str) -> Result<Vec<String>, String> {
     Ok(found)
 }
 
-fn broad_lines(text: &str) -> Result<Vec<usize>, String> {
-    let stream = text
-        .parse::<TokenStream>()
-        .map_err(|error| format!("{BROAD}: tokenize: {error}"))?;
+fn broad_lines(syntax: Syntax<'_>) -> Vec<usize> {
     let mut found = Vec::new();
-    let mut streams = vec![stream];
+    let mut streams = vec![syntax.all()];
     // Bound: each group's stream is pushed once, and a file holds finitely many.
     while let Some(stream) = streams.pop() {
-        let tokens = stream.into_iter().collect::<Vec<_>>();
+        let tokens = syntax.stream(stream);
         for pair in tokens.windows(2) {
-            if let [TokenTree::Ident(level), TokenTree::Group(group)] = pair
-                && group.delimiter() == Delimiter::Parenthesis
-                && broad(&level.to_string(), &lint_names(&group.stream()))
+            if let [Token::Ident(level), Token::Group(group)] = *pair
+                && syntax.kind(group) == Some(Kind::Open(Delim::Paren))
+                && broad(syntax.name(level), &lint_names(syntax, syntax.group(group)))
             {
-                found.push(level.span().start().line);
+                found.push(syntax.line(level));
             }
         }
         streams.extend(tokens.into_iter().filter_map(|token| match token {
-            TokenTree::Group(group) => Some(group.stream()),
+            Token::Group(group) => Some(syntax.group(group)),
             _ => None,
         }));
     }
     found.sort_unstable();
     found.dedup();
-    Ok(found)
+    found
 }
 
 fn broad(level: &str, names: &[String]) -> bool {

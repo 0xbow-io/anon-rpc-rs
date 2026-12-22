@@ -1,4 +1,4 @@
-use proc_macro2::{Delimiter, TokenTree};
+use crate::rust::{Delim, Kind, Syntax, Tree, int_digits};
 
 use super::{
     Finding,
@@ -95,13 +95,8 @@ const NEGATIVE_EXPECTED: &[(usize, Home)] = &[
 ];
 
 pub(crate) fn self_test() -> Result<(), String> {
-    let negative = Source {
-        path: "negative.rs".to_owned(),
-        text: NEGATIVE.to_owned(),
-        test: false,
-        generated: false,
-    };
-    let (file, _) = shipped::parse(&negative)?;
+    let negative = Source::new("negative.rs".to_owned(), NEGATIVE.to_owned(), false, false)?;
+    let (file, _) = shipped::parse(&negative);
     let found = copies(&file).lines;
     if found != NEGATIVE_EXPECTED {
         return Err(format!(
@@ -154,50 +149,32 @@ struct Found {
 }
 
 fn copies(file: &File<'_>) -> Found {
+    let syntax = file.syntax;
     let mut lines = Vec::new();
     let mut words = Vec::new();
-    for tokens in shipped::runs(file.tokens.clone()) {
+    for tokens in shipped::runs(syntax) {
         for (index, token) in tokens.iter().enumerate() {
-            match token {
-                TokenTree::Literal(literal) => {
-                    let text = literal.to_string();
-                    if let Some(&(word, home)) = int_value(&text)
+            match *token {
+                Tree::Literal(literal) => {
+                    let text = syntax.text(literal);
+                    let line = syntax.line(literal);
+                    if let Some(&(word, home)) = int_value(text)
                         .and_then(|value| WORDS.iter().find(|(word, _)| *word == value))
                     {
-                        if file.ships(literal.span().start().line) {
+                        if file.ships(line) {
                             words.push((word, home));
                         }
-                        lines.push((literal.span().start().line, home));
+                        lines.push((line, home));
                     } else if text.contains(BASE64_LETTERS) {
-                        lines.push((literal.span().start().line, Home::Base64));
+                        lines.push((line, Home::Base64));
                     }
                 }
-                TokenTree::Ident(ident) => {
-                    let next = tokens.get(index + 1);
-                    let home = if ident == "struct"
-                        && matches!(next, Some(TokenTree::Ident(name)) if name == "Choice")
-                        && matches!(tokens.get(index + 2), Some(TokenTree::Group(fields))
-                            if fields.delimiter() == Delimiter::Parenthesis)
-                    {
-                        Some(Home::Choice)
-                    } else if ident == "asm"
-                        && is_barrier(tokens.get(index + 1..).unwrap_or_default())
-                    {
-                        Some(Home::Barrier)
-                    } else if ident == "write_volatile"
-                        || (ident == "black_box"
-                            && matches!(next, Some(TokenTree::Group(arguments))
-                                if takes_mut(arguments)))
-                    {
-                        Some(Home::Volatile)
-                    } else {
-                        None
-                    };
-                    if let Some(home) = home {
-                        lines.push((ident.span().start().line, home));
+                Tree::Ident(ident) => {
+                    if let Some(home) = ident_home(syntax, &tokens, index, ident) {
+                        lines.push((syntax.line(ident), home));
                     }
                 }
-                _ => {}
+                Tree::Punct(..) | Tree::Group(_) | Tree::Doc(_) => {}
             }
         }
     }
@@ -207,26 +184,44 @@ fn copies(file: &File<'_>) -> Found {
     Found { lines, words }
 }
 
-fn int_value(text: &str) -> Option<u128> {
-    syn::parse_str::<syn::LitInt>(text)
-        .ok()?
-        .base10_parse::<u128>()
-        .ok()
+fn ident_home(syntax: Syntax<'_>, tokens: &[Tree], index: usize, ident: usize) -> Option<Home> {
+    let name = syntax.name(ident);
+    let next = tokens.get(index + 1).copied();
+    let paren = |tree: Option<Tree>| matches!(tree, Some(Tree::Group(open)) if syntax.kind(open) == Some(Kind::Open(Delim::Paren)));
+    if name == "struct"
+        && matches!(next, Some(Tree::Ident(next)) if syntax.name(next) == "Choice")
+        && paren(tokens.get(index + 2).copied())
+    {
+        return Some(Home::Choice);
+    }
+    if name == "asm" && is_barrier(syntax, tokens.get(index + 1..).unwrap_or_default()) {
+        return Some(Home::Barrier);
+    }
+    let volatile = name == "write_volatile"
+        || name == "black_box"
+            && matches!(next, Some(Tree::Group(open)) if paren(next) && takes_mut(syntax, open));
+    volatile.then_some(Home::Volatile)
 }
 
-fn is_barrier(tokens: &[TokenTree]) -> bool {
-    let [TokenTree::Punct(bang), TokenTree::Group(arguments), ..] = tokens else {
+fn int_value(text: &str) -> Option<u128> {
+    int_digits(text)
+        .filter(|(_, suffix)| !matches!(*suffix, "f32" | "f64"))
+        .map(|(value, _)| value)
+}
+
+fn is_barrier(syntax: Syntax<'_>, tokens: &[Tree]) -> bool {
+    let [Tree::Punct(_, b'!'), Tree::Group(arguments), ..] = *tokens else {
         return false;
     };
-    if bang.as_char() != '!' || arguments.delimiter() != Delimiter::Parenthesis {
+    if syntax.kind(arguments) != Some(Kind::Open(Delim::Paren)) {
         return false;
     }
-    let templates = arguments
-        .stream()
+    let templates = syntax
+        .stream(syntax.group(arguments))
         .into_iter()
         .map_while(|token| match token {
-            TokenTree::Literal(literal) => Some(Some(literal.to_string())),
-            TokenTree::Punct(comma) if comma.as_char() == ',' => Some(None),
+            Tree::Literal(literal) => Some(Some(syntax.text(literal))),
+            Tree::Punct(_, b',') => Some(None),
             _ => None,
         })
         .flatten()
@@ -257,11 +252,10 @@ fn only_comments(template: &str) -> bool {
     }
 }
 
-fn takes_mut(arguments: &proc_macro2::Group) -> bool {
-    let mut tokens = arguments.stream().into_iter();
+fn takes_mut(syntax: Syntax<'_>, arguments: usize) -> bool {
+    let tokens = syntax.stream(syntax.group(arguments));
     matches!(
-        (tokens.next(), tokens.next()),
-        (Some(TokenTree::Punct(and)), Some(TokenTree::Ident(mutable)))
-            if and.as_char() == '&' && mutable == "mut"
+        tokens.as_slice(),
+        [Tree::Punct(_, b'&'), Tree::Ident(mutable), ..] if syntax.name(*mutable) == "mut"
     )
 }

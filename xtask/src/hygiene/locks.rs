@@ -1,13 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use proc_macro2::TokenTree;
-
 use super::{
     Finding,
     scope::SHIPPED_CRATES,
     shipped::{self, File},
     tree::Source,
 };
+use crate::rust::Tree;
 
 pub(crate) const CHECK: &str = "lock";
 
@@ -61,15 +60,10 @@ pub(crate) fn self_test() -> Result<(), String> {
         ("crates/negative/src/lib.rs", NEGATIVE),
         ("crates/negative/src/other.rs", NEGATIVE_OTHER),
     ]
-    .map(|(path, text)| Source {
-        path: path.to_owned(),
-        text: text.to_owned(),
-        test: false,
-        generated: false,
-    });
+    .map(|(path, text)| Source::new(path.to_owned(), text.to_owned(), false, false));
     let mut files = Vec::new();
     for source in &sources {
-        files.push(shipped::parse(source)?.0);
+        files.push(shipped::parse(source.as_ref()?).0);
     }
     let found = scan(&files, &["crates/negative"]);
     let found = found
@@ -120,12 +114,13 @@ fn scan<'a>(files: &'a [File<'_>], crates: &[&str]) -> Vec<(&'a str, usize)> {
             .and_then(|directory| renames.get(directory))
             .unwrap_or(&empty);
         let mut lines = BTreeSet::new();
-        for run in shipped::runs(file.tokens.clone()) {
+        let syntax = file.syntax;
+        for run in shipped::runs(syntax) {
             for token in run {
-                if let TokenTree::Ident(ident) = token {
-                    let name = ident.to_string();
-                    if NAMES.contains(&name.as_str()) || aliases.contains(&name) {
-                        lines.insert(ident.span().start().line);
+                if let Tree::Ident(ident) = token {
+                    let name = syntax.name(ident);
+                    if NAMES.contains(&name) || aliases.contains(name) {
+                        lines.insert(syntax.line(ident));
                     }
                 }
             }
@@ -142,22 +137,18 @@ fn scan<'a>(files: &'a [File<'_>], crates: &[&str]) -> Vec<(&'a str, usize)> {
 
 fn file_renames(file: &File<'_>) -> Vec<String> {
     let mut renamed = Vec::new();
-    for run in shipped::runs(file.tokens.clone()) {
+    let syntax = file.syntax;
+    for run in shipped::runs(syntax) {
         for window in run.windows(3) {
-            let [
-                TokenTree::Ident(name),
-                TokenTree::Ident(keyword),
-                TokenTree::Ident(alias),
-            ] = window
-            else {
+            let [Tree::Ident(name), Tree::Ident(keyword), Tree::Ident(alias)] = *window else {
                 continue;
             };
-            if keyword == "as"
-                && alias != "_"
-                && NAMES.contains(&name.to_string().as_str())
-                && file.ships(name.span().start().line)
+            if syntax.name(keyword) == "as"
+                && syntax.name(alias) != "_"
+                && NAMES.contains(&syntax.name(name))
+                && file.ships(syntax.line(name))
             {
-                renamed.push(alias.to_string());
+                renamed.push(syntax.name(alias).to_owned());
             }
         }
     }

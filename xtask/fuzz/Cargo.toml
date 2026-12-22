@@ -1,0 +1,67 @@
+[package]
+name = "xtask-fuzz"
+version = "0.0.0"
+description = "Compares xtask's Rust, TOML and semver readers with syn, toml and semver on every tracked file, on mutated files and under libFuzzer."
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[lib]
+path = "src/lib.rs"
+test = false
+doctest = false
+
+[dependencies]
+proc-macro2 = { version = "=1.0.107", default-features = false, features = ["span-locations"] }
+semver = "=1.0.28"
+syn = { version = "=3.0.10", default-features = false, features = ["full", "parsing", "printing", "visit"] }
+toml = "=1.2.3"
+
+[dev-dependencies]
+json = { package = "provisional-json", path = "../../libs/json/crates/json" }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+libfuzzer-sys = "0.4"
+
+[workspace]
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[[bin]]
+name = "rust"
+path = "fuzz_targets/rust.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "toml"
+path = "fuzz_targets/toml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "semver"
+path = "fuzz_targets/semver.rs"
+test = false
+doc = false
+bench = false

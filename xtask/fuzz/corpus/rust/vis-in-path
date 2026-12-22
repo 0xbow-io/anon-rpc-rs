@@ -1,0 +1,2 @@
+pub(in crate::a) fn f() {}
+pub(super) struct S(pub (crate::X));

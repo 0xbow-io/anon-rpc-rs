@@ -22,6 +22,7 @@ members = [
     "libs/poll-loop/crates/poll-loop",
     "libs/tls-stream/crates/tls-stream",
     "bench",
+    "xtask",
 ]
 
 [workspace.package]

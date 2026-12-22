@@ -1,6 +1,6 @@
 # xtask
 
-`xtask` runs the repository's maintenance commands through `cargo xtask`. It is a workspace of its own with its own `Cargo.lock`, so the root workspace resolves no third-party crate, and the `cargo xtask` alias in `.cargo/config.toml` runs it with `--manifest-path xtask/Cargo.toml`. It reads Rust with syn, for the hygiene checks and the C header. syn, proc-macro2, quote and unicode-ident are its only crates from outside the repository. The commands are:
+`xtask` runs the repository's maintenance commands through `cargo xtask`, the alias in `.cargo/config.toml`. It is a member of the root workspace and depends on no crate from outside the repository. It reads Rust with its own reader in `src/rust/`, for the hygiene checks and the C header. The commands are:
 
 - `cargo xtask generate [--check]` writes every generated file, copied file, licence copy and synced version, or reports each one that differs.
 - `cargo xtask audit [--report <path> --state <path> [--pinned-actions]]` checks the lockfiles against the advisory databases, and `cargo xtask audit message <event> <issue-url> <state>` prints the Slack message for a change to the tracking issue.
@@ -81,7 +81,7 @@ The allowlist only shrinks. When you fix a finding, remove its row: the command 
 
 ## Checks
 
-`cargo test --manifest-path xtask/Cargo.toml --locked` runs the known-answer vectors in `xtask/vectors/`:
+`cargo test -p xtask --locked` runs the known-answer vectors in `xtask/vectors/`:
 
 - `version.json`: the version rewrites of each manifest and lockfile kind, and of the release references in documents.
 - `ffi.json`: headers rendered from small C ABI crates, and the declarations the header generator refuses. It refuses a `cfg`, a type without a C name, a renamed or generic export, and an export table that doesn't match the signatures.
@@ -90,3 +90,10 @@ The allowlist only shrinks. When you fix a finding, remove its row: the command 
 - `toml.json`: the TOML documents that the manifest reader in `src/toml.rs` reads, and the documents it refuses. It reads the TOML that the manifests, `.cargo/config.toml` and `dependency-audit.toml` use: strings, decimal integers, booleans, local dates, arrays, inline tables, tables and arrays of tables. It refuses floats, times, other integer bases, TOML 1.1's additions, and a key or a table defined twice.
 - `semver.json`: the versions that the audit's version reader accepts and refuses, and their precedence, from the Semantic Versioning 2.0.0 specification and its regular-expression test strings. A version's build metadata breaks a tie in precedence, as the `semver` crate's ordering does.
 - `audit.json`: CVSS levels, OSV ranges and groups, Bun lockfile keys, advisory rendering, the report fingerprint, the agent prompt and the Slack message.
+
+The side workspace `xtask/fuzz` compares the Rust reader with syn and proc-macro2, the TOML reader with the `toml` crate, and the version reader with the `semver` crate:
+
+- `cargo run --release --manifest-path xtask/fuzz/Cargo.toml --example oracle -- rust [--mutations N]` compares each tracked `.rs` file's tokens, items, attributes, paths, method calls, macros, loops and patterns, with their lines and columns. It then compares N mutations of each file. `toml` and `semver` do the same for the other readers, and `replay` runs the inputs in `xtask/fuzz/corpus/`.
+- `cargo +nightly fuzz run rust`, `toml` and `semver` from `xtask` run the same comparisons under libFuzzer. proc-macro2 keeps no span locations in a fuzzing build, so the `rust` target compares items, attributes and nodes without lines, columns or tokens.
+
+Where syn refuses an input, the Rust reader refuses it too. The reader also refuses identifiers outside ASCII and syntax that the repository doesn't use, such as `become`, `box` patterns, trait aliases and `default` impls. Each refusal is an error that gives the file and line.

@@ -240,7 +240,7 @@
         "src/tests.rs": "#[test]\nfn works() {}\n",
         "src/error.rs": "pub(crate) struct AbiError;\n"
       },
-      "error": "parse src/abi/io.rs: cannot parse string into token stream"
+      "error": "parse src/abi/io.rs: line 1: unclosed delimiter"
     },
     {
       "name": "an export missing from the table",

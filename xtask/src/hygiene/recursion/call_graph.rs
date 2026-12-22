@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use proc_macro2::{Delimiter, TokenStream, TokenTree};
-use syn::visit::Visit;
+use std::ops::Range;
 
 use super::super::cfg::skipped;
+use crate::rust::{Delim, Event, Item, ItemKind, Kind, NodeKind, Receiver, Syntax, Tree, UseEntry};
 
 pub(crate) struct Function {
     pub(crate) file: String,
@@ -39,7 +39,7 @@ pub(crate) struct FileGraph {
     pub(crate) skipped_modules: Vec<Vec<String>>,
 }
 
-pub(crate) fn read_file(file: &str, module: Vec<String>, syntax: &syn::File) -> FileGraph {
+pub(crate) fn read_file(file: &str, module: Vec<String>, syntax: Syntax<'_>) -> FileGraph {
     let mut reader = Reader {
         file: file.to_owned(),
         module,
@@ -48,10 +48,39 @@ pub(crate) fn read_file(file: &str, module: Vec<String>, syntax: &syn::File) -> 
         generic_owner: false,
         generic_trait: false,
         open: Vec::new(),
+        saved: Vec::new(),
         graph: FileGraph::default(),
     };
-    reader.visit_file(syntax);
+    let mut walk = syntax.walk();
+    // Bound: each event advances the walk through a finite node list.
+    while let Some(event) = walk.next_event() {
+        match event {
+            Event::Enter(node) => {
+                if let Some(item) = syntax.node_item(node)
+                    && !reader.enter(syntax, node, item)
+                {
+                    walk.skip();
+                }
+            }
+            Event::Exit(node) => reader.exit(node),
+            Event::Leaf(node) => reader.leaf(syntax, node),
+        }
+    }
     reader.graph
+}
+
+struct Saved {
+    node: usize,
+    function: bool,
+    module: bool,
+    context: Option<Context>,
+}
+
+struct Context {
+    owner: Option<String>,
+    trait_name: Option<String>,
+    generic_owner: bool,
+    generic_trait: bool,
 }
 
 struct Reader {
@@ -62,20 +91,22 @@ struct Reader {
     generic_owner: bool,
     generic_trait: bool,
     open: Vec<usize>,
+    saved: Vec<Saved>,
     graph: FileGraph,
 }
 
 impl Reader {
-    fn open_function(&mut self, ident: &syn::Ident) {
+    fn open_function(&mut self, syntax: Syntax<'_>, ident: Option<usize>) {
+        let ident = ident.unwrap_or_default();
         self.graph.functions.push(Function {
             file: self.file.clone(),
-            line: ident.span().start().line,
+            line: syntax.line(ident),
             module: self.module.clone(),
             owner: self.owner.clone(),
             trait_name: self.trait_name.clone(),
             generic_owner: self.generic_owner,
             generic_trait: self.generic_trait,
-            name: ident.to_string(),
+            name: syntax.text(ident).to_owned(),
             calls: Vec::new(),
             bindings: BTreeSet::new(),
             owner_bindings: BTreeSet::new(),
@@ -115,284 +146,266 @@ impl Reader {
     fn imports(&mut self) -> &mut Imports {
         self.graph.imports.entry(self.module.clone()).or_default()
     }
-}
 
-fn type_name(mut ty: &syn::Type) -> Option<String> {
-    // Bound: each pass strips one reference from a finite type.
-    while let syn::Type::Reference(reference) = ty {
-        ty = &reference.elem;
-    }
-    let syn::Type::Path(path) = ty else {
-        return None;
-    };
-    path.path
-        .segments
-        .last()
-        .map(|segment| segment.ident.to_string())
-}
-
-fn names_type_parameter(generics: &syn::Generics, ty: &syn::Type) -> bool {
-    let mut finder = ParameterFinder {
-        parameters: generics
-            .type_params()
-            .map(|parameter| parameter.ident.to_string())
-            .collect(),
-        found: false,
-    };
-    finder.visit_type(ty);
-    finder.found
-}
-
-struct ParameterFinder {
-    parameters: Vec<String>,
-    found: bool,
-}
-
-impl<'ast> Visit<'ast> for ParameterFinder {
-    fn visit_ident(&mut self, ident: &'ast proc_macro2::Ident) {
-        self.found |= self.parameters.iter().any(|parameter| ident == parameter);
-    }
-}
-
-fn flatten_use(tree: &syn::UseTree, imports: &mut Imports) {
-    let mut pending = vec![(Vec::<String>::new(), tree)];
-    // Bound: each use-tree node is pushed once.
-    while let Some((prefix, tree)) = pending.pop() {
-        match tree {
-            syn::UseTree::Path(path) => {
-                let mut prefix = prefix;
-                prefix.push(path.ident.to_string());
-                pending.push((prefix, &path.tree));
-            }
-            syn::UseTree::Name(name) => {
-                let mut path = prefix;
-                path.push(name.ident.to_string());
-                imports.names.insert(name.ident.to_string(), path);
-            }
-            syn::UseTree::Rename(rename) => {
-                let mut path = prefix;
-                path.push(rename.ident.to_string());
-                imports.names.insert(rename.rename.to_string(), path);
-            }
-            syn::UseTree::Glob(_) => imports.globs.push(prefix),
-            syn::UseTree::Group(group) => {
-                for item in &group.items {
-                    pending.push((prefix.clone(), item));
-                }
-            }
+    fn take_context(&mut self) -> Context {
+        Context {
+            owner: self.owner.take(),
+            trait_name: self.trait_name.take(),
+            generic_owner: std::mem::take(&mut self.generic_owner),
+            generic_trait: std::mem::take(&mut self.generic_trait),
         }
     }
-}
 
-fn local_binding(mut expression: &syn::Expr) -> Option<String> {
-    // Bound: each pass strips one wrapper from a finite expression.
-    loop {
-        expression = match expression {
-            syn::Expr::Path(path) if path.qself.is_none() => {
-                return path
-                    .path
-                    .get_ident()
-                    .filter(|ident| *ident != "self")
-                    .map(ToString::to_string);
-            }
-            syn::Expr::Reference(reference) => &reference.expr,
-            syn::Expr::Unary(unary) => &unary.expr,
-            syn::Expr::Paren(paren) => &paren.expr,
-            _ => return None,
-        };
-    }
-}
-
-fn is_self(expression: &syn::Expr) -> bool {
-    matches!(expression, syn::Expr::Path(path) if path.path.is_ident("self"))
-}
-
-impl<'ast> Visit<'ast> for Reader {
-    fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
-        if skipped(&node.attrs) {
-            if node.content.is_none() {
+    fn enter(&mut self, syntax: Syntax<'_>, node: usize, item: &Item) -> bool {
+        let guarded = matches!(
+            item.kind,
+            ItemKind::Mod
+                | ItemKind::Fn
+                | ItemKind::Impl
+                | ItemKind::ImplFn
+                | ItemKind::Trait
+                | ItemKind::TraitFn
+                | ItemKind::Use
+        );
+        if guarded && skipped(&syntax, &item.attrs) {
+            if item.kind == ItemKind::Mod && item.body.is_none() {
                 let mut module = self.module.clone();
-                module.push(node.ident.to_string());
+                module.push(item.ident.map_or("", |ident| syntax.text(ident)).to_owned());
                 self.graph.skipped_modules.push(module);
             }
+            return false;
+        }
+        match item.kind {
+            ItemKind::Mod => self.enter_mod(syntax, node, item),
+            ItemKind::Fn => {
+                let context = Some(self.take_context());
+                self.open_function(syntax, item.ident);
+                self.saved.push(Saved {
+                    node,
+                    function: true,
+                    module: false,
+                    context,
+                });
+                true
+            }
+            ItemKind::ImplFn => self.enter_method(syntax, node, item, true),
+            ItemKind::TraitFn => self.enter_method(syntax, node, item, item.body.is_some()),
+            ItemKind::Impl => self.enter_impl(syntax, node, item),
+            ItemKind::Trait => self.enter_trait(syntax, node, item),
+            ItemKind::Use => {
+                self.use_item(syntax, item);
+                false
+            }
+            _ => true,
+        }
+    }
+
+    fn enter_mod(&mut self, syntax: Syntax<'_>, node: usize, item: &Item) -> bool {
+        if item.body.is_none() {
+            return false;
+        }
+        self.module
+            .push(item.ident.map_or("", |ident| syntax.text(ident)).to_owned());
+        self.saved.push(Saved {
+            node,
+            function: false,
+            module: true,
+            context: None,
+        });
+        true
+    }
+
+    fn enter_method(&mut self, syntax: Syntax<'_>, node: usize, item: &Item, body: bool) -> bool {
+        if !body {
+            return false;
+        }
+        self.open_function(syntax, item.ident);
+        self.saved.push(Saved {
+            node,
+            function: true,
+            module: false,
+            context: None,
+        });
+        true
+    }
+
+    fn enter_impl(&mut self, syntax: Syntax<'_>, node: usize, item: &Item) -> bool {
+        let saved = Context {
+            owner: self.owner.take(),
+            trait_name: self.trait_name.take(),
+            generic_owner: self.generic_owner,
+            generic_trait: self.generic_trait,
+        };
+        let self_ty = item.ty.clone().unwrap_or_default();
+        self.owner = syntax.type_name(self_ty.clone()).map(str::to_owned);
+        self.trait_name = item.trait_last.map(|token| syntax.text(token).to_owned());
+        let parameters = item
+            .type_params
+            .iter()
+            .map(|&token| syntax.text(token).to_owned())
+            .collect::<Vec<_>>();
+        self.generic_owner = names_any(syntax, self_ty, &parameters);
+        self.generic_trait = item.trait_args;
+        self.saved.push(Saved {
+            node,
+            function: false,
+            module: false,
+            context: Some(saved),
+        });
+        true
+    }
+
+    fn enter_trait(&mut self, syntax: Syntax<'_>, node: usize, item: &Item) -> bool {
+        let saved = Context {
+            owner: self.owner.take(),
+            trait_name: self.trait_name.take(),
+            generic_owner: self.generic_owner,
+            generic_trait: self.generic_trait,
+        };
+        let name = item.ident.map(|ident| syntax.text(ident).to_owned());
+        self.owner.clone_from(&name);
+        self.trait_name = name;
+        self.generic_owner = false;
+        self.saved.push(Saved {
+            node,
+            function: false,
+            module: false,
+            context: Some(saved),
+        });
+        true
+    }
+
+    fn exit(&mut self, node: usize) {
+        if self.saved.last().is_none_or(|saved| saved.node != node) {
             return;
         }
-        if node.content.is_some() {
-            self.module.push(node.ident.to_string());
-            syn::visit::visit_item_mod(self, node);
+        let Some(saved) = self.saved.pop() else {
+            return;
+        };
+        if saved.function {
+            self.close_function();
+        }
+        if saved.module {
             self.module.pop();
         }
+        if let Some(context) = saved.context {
+            self.owner = context.owner;
+            self.trait_name = context.trait_name;
+            self.generic_owner = context.generic_owner;
+            self.generic_trait = context.generic_trait;
+        }
     }
 
-    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
-        if skipped(&node.attrs) {
-            return;
-        }
-        let (owner, trait_name) = (self.owner.take(), self.trait_name.take());
-        let generic_owner = std::mem::take(&mut self.generic_owner);
-        let generic_trait = std::mem::take(&mut self.generic_trait);
-        self.open_function(&node.sig.ident);
-        syn::visit::visit_item_fn(self, node);
-        self.close_function();
-        (self.owner, self.trait_name, self.generic_owner) = (owner, trait_name, generic_owner);
-        self.generic_trait = generic_trait;
-    }
-
-    fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
-        if skipped(&node.attrs) {
-            return;
-        }
-        let saved = (
-            self.owner.take(),
-            self.trait_name.take(),
-            self.generic_owner,
-        );
-        self.owner = type_name(&node.self_ty);
-        self.trait_name = node.trait_.as_ref().and_then(|(path, _)| {
-            path.segments
-                .last()
-                .map(|segment| segment.ident.to_string())
-        });
-        self.generic_owner = names_type_parameter(&node.generics, &node.self_ty);
-        let generic_trait = std::mem::replace(
-            &mut self.generic_trait,
-            node.trait_.as_ref().is_some_and(|(path, _)| {
-                path.segments
-                    .last()
-                    .is_some_and(|segment| !segment.arguments.is_none())
-            }),
-        );
-        syn::visit::visit_item_impl(self, node);
-        (self.owner, self.trait_name, self.generic_owner) = saved;
-        self.generic_trait = generic_trait;
-    }
-
-    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
-        if skipped(&node.attrs) {
-            return;
-        }
-        self.open_function(&node.sig.ident);
-        syn::visit::visit_impl_item_fn(self, node);
-        self.close_function();
-    }
-
-    fn visit_item_trait(&mut self, node: &'ast syn::ItemTrait) {
-        if skipped(&node.attrs) {
-            return;
-        }
-        let saved = (
-            self.owner.take(),
-            self.trait_name.take(),
-            self.generic_owner,
-        );
-        self.owner = Some(node.ident.to_string());
-        self.trait_name = Some(node.ident.to_string());
-        self.generic_owner = false;
-        syn::visit::visit_item_trait(self, node);
-        (self.owner, self.trait_name, self.generic_owner) = saved;
-    }
-
-    fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
-        if skipped(&node.attrs) || node.default.is_none() {
-            return;
-        }
-        self.open_function(&node.sig.ident);
-        syn::visit::visit_trait_item_fn(self, node);
-        self.close_function();
-    }
-
-    fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
-        if skipped(&node.attrs) {
-            return;
-        }
+    fn use_item(&mut self, syntax: Syntax<'_>, item: &Item) {
         let mut imports = Imports::default();
-        flatten_use(&node.tree, &mut imports);
+        for entry in &item.uses {
+            let texts = |path: &[usize]| {
+                path.iter()
+                    .map(|&token| syntax.text(token).to_owned())
+                    .collect::<Vec<_>>()
+            };
+            match entry {
+                UseEntry::Name { alias, path } => {
+                    imports
+                        .names
+                        .insert(syntax.text(*alias).to_owned(), texts(path));
+                }
+                UseEntry::Glob { path } => imports.globs.push(texts(path)),
+            }
+        }
         let scope = self.imports();
         scope.names.extend(imports.names);
         scope.globs.extend(imports.globs);
     }
 
-    fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
-        let mut segments = Vec::new();
-        if let Some(qself) = &node.qself
-            && let Some(name) = type_name(&qself.ty)
+    fn leaf(&mut self, syntax: Syntax<'_>, node: usize) {
+        match syntax.node_kind(node) {
+            Some(NodeKind::Path { qself, segments }) => {
+                let mut names = Vec::new();
+                if let Some(name) = qself.clone().and_then(|range| syntax.type_name(range)) {
+                    names.push(name.to_owned());
+                }
+                names.extend(
+                    syntax
+                        .segment_tokens(segments.clone())
+                        .iter()
+                        .map(|&token| syntax.text(token).to_owned()),
+                );
+                self.record(Call::Path(names));
+            }
+            Some(&NodeKind::MethodCall { method, receiver }) => {
+                let method = syntax.text(method).to_owned();
+                match receiver {
+                    Receiver::SelfValue => self.record(Call::SelfMethod(method)),
+                    Receiver::Local(token) => self.record(Call::LocalMethod {
+                        receiver: syntax.text(token).to_owned(),
+                        method,
+                    }),
+                    Receiver::Other => {}
+                }
+            }
+            Some(&NodeKind::PatIdent(token)) => {
+                if let Some(function) = self.current() {
+                    function.bindings.insert(syntax.text(token).to_owned());
+                }
+            }
+            Some(NodeKind::PatType { binding, ty }) => self.pat_type(syntax, *binding, ty.clone()),
+            Some(&NodeKind::Macro { open, .. }) if !self.open.is_empty() => {
+                for call in macro_calls(syntax, open) {
+                    self.record(call);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn pat_type(&mut self, syntax: Syntax<'_>, binding: Option<usize>, ty: Range<usize>) {
+        let Some(binding) = binding.filter(|_| !self.open.is_empty()) else {
+            return;
+        };
+        let parameters = self
+            .owner
+            .iter()
+            .cloned()
+            .chain(["Self".to_owned()])
+            .collect::<Vec<_>>();
+        if names_any(syntax, ty, &parameters)
+            && let Some(function) = self.current()
         {
-            segments.push(name);
+            function
+                .owner_bindings
+                .insert(syntax.text(binding).to_owned());
         }
-        segments.extend(
-            node.path
-                .segments
-                .iter()
-                .skip(node.qself.as_ref().map_or(0, |qself| qself.position))
-                .map(|segment| segment.ident.to_string()),
-        );
-        self.record(Call::Path(segments));
-        syn::visit::visit_expr_path(self, node);
-    }
-
-    fn visit_expr_method_call(&mut self, node: &'ast syn::ExprMethodCall) {
-        let method = node.method.to_string();
-        if is_self(&node.receiver) {
-            self.record(Call::SelfMethod(method));
-        } else if let Some(receiver) = local_binding(&node.receiver) {
-            self.record(Call::LocalMethod { receiver, method });
-        }
-        syn::visit::visit_expr_method_call(self, node);
-    }
-
-    fn visit_pat_ident(&mut self, node: &'ast syn::PatIdent) {
-        if let Some(function) = self.current() {
-            function.bindings.insert(node.ident.to_string());
-        }
-        syn::visit::visit_pat_ident(self, node);
-    }
-
-    fn visit_pat_type(&mut self, node: &'ast syn::PatType) {
-        if let (false, syn::Pat::Ident(binding)) = (self.open.is_empty(), node.pat.as_ref()) {
-            let mut finder = ParameterFinder {
-                parameters: self
-                    .owner
-                    .iter()
-                    .cloned()
-                    .chain(["Self".to_owned()])
-                    .collect(),
-                found: false,
-            };
-            finder.visit_type(&node.ty);
-            if finder.found
-                && let Some(function) = self.current()
-            {
-                function.owner_bindings.insert(binding.ident.to_string());
-            }
-        }
-        syn::visit::visit_pat_type(self, node);
-    }
-
-    fn visit_macro(&mut self, node: &'ast syn::Macro) {
-        if !self.open.is_empty() {
-            for call in macro_calls(node.tokens.clone()) {
-                self.record(call);
-            }
-        }
-        syn::visit::visit_macro(self, node);
     }
 }
 
-fn macro_calls(tokens: TokenStream) -> Vec<Call> {
+fn names_any(syntax: Syntax<'_>, ty: Range<usize>, names: &[String]) -> bool {
+    let unvisited = syntax.macro_bodies(ty.clone());
+    ty.into_iter().any(|token| {
+        matches!(syntax.kind(token), Some(Kind::Ident | Kind::Lifetime))
+            && names.iter().any(|name| name == syntax.name(token))
+            && !unvisited.iter().any(|range| range.contains(&token))
+    })
+}
+
+fn macro_calls(syntax: Syntax<'_>, open: usize) -> Vec<Call> {
     let mut calls = Vec::new();
-    let mut streams = vec![tokens];
+    let mut streams = vec![syntax.group(open)];
     // Bound: each group's stream is pushed once, and a macro call holds finitely many.
-    while let Some(stream) = streams.pop() {
-        let tokens = stream.into_iter().collect::<Vec<_>>();
-        for (index, token) in tokens.iter().enumerate() {
-            let TokenTree::Group(group) = token else {
+    while let Some(range) = streams.pop() {
+        let trees = syntax.stream(range);
+        for (index, tree) in trees.iter().enumerate() {
+            let Tree::Group(group) = *tree else {
                 continue;
             };
-            streams.push(group.stream());
-            if group.delimiter() != Delimiter::Parenthesis || index == 0 {
+            streams.push(syntax.group(group));
+            if syntax.kind(group) != Some(Kind::Open(Delim::Paren)) || index == 0 {
                 continue;
             }
-            if let Some(call) = tokens.get(..index).and_then(macro_call_before) {
+            if let Some(call) = trees
+                .get(..index)
+                .and_then(|before| macro_call_before(syntax, before))
+            {
                 calls.push(call);
             }
         }
@@ -400,25 +413,27 @@ fn macro_calls(tokens: TokenStream) -> Vec<Call> {
     calls
 }
 
-fn macro_call_before(before: &[TokenTree]) -> Option<Call> {
-    let (TokenTree::Ident(name), rest) = before.split_last()? else {
+fn macro_call_before(syntax: Syntax<'_>, before: &[Tree]) -> Option<Call> {
+    let (Tree::Ident(name), rest) = before.split_last()? else {
         return None;
     };
-    let name = name.to_string();
+    let name = syntax.name(*name).to_owned();
     if matches!(
         name.as_str(),
         "if" | "while" | "match" | "return" | "in" | "for" | "let" | "move"
     ) {
         return None;
     }
-    if let Some((TokenTree::Punct(dot), rest)) = rest.split_last()
-        && dot.as_char() == '.'
-    {
+    if let Some((Tree::Punct(_, b'.'), rest)) = rest.split_last() {
         return match rest.last() {
-            Some(TokenTree::Ident(receiver)) if receiver == "self" => Some(Call::SelfMethod(name)),
-            Some(TokenTree::Ident(receiver)) if !matches!(rest.iter().rev().nth(1), Some(TokenTree::Punct(punct)) if punct.as_char() == '.') => {
+            Some(Tree::Ident(receiver)) if syntax.name(*receiver) == "self" => {
+                Some(Call::SelfMethod(name))
+            }
+            Some(Tree::Ident(receiver))
+                if !matches!(rest.iter().rev().nth(1), Some(Tree::Punct(_, b'.'))) =>
+            {
                 Some(Call::LocalMethod {
-                    receiver: receiver.to_string(),
+                    receiver: syntax.name(*receiver).to_owned(),
                     method: name,
                 })
             }
@@ -430,14 +445,12 @@ fn macro_call_before(before: &[TokenTree]) -> Option<Call> {
     // Bound: each pass drops one path segment from `rest`.
     while let [
         head @ ..,
-        TokenTree::Ident(segment),
-        TokenTree::Punct(first),
-        TokenTree::Punct(second),
+        Tree::Ident(segment),
+        Tree::Punct(_, b':'),
+        Tree::Punct(_, b':'),
     ] = rest
-        && first.as_char() == ':'
-        && second.as_char() == ':'
     {
-        segments.insert(0, segment.to_string());
+        segments.insert(0, syntax.name(*segment).to_owned());
         rest = head;
     }
     Some(Call::Path(segments))
