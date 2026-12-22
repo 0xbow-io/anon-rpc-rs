@@ -2238,7 +2238,7 @@ def path.fixed.ln_ratio
   ok (core.option.Option.unwrap_or o core.num.U128.MAX)
 
 /-- [anon_rpc_tor::path::cbt::quantile_ln_ratio]:
-    Source: 'src/path/cbt.rs', lines 286:0-289:1 -/
+    Source: 'src/path/cbt.rs', lines 294:0-297:1 -/
 def path.cbt.quantile_ln_ratio (pct : Std.U32) : Result Std.U128 := do
   let i ← lift (core.cmp.impls.OrdU32.min pct 99#u32)
   let pct1 ← lift (core.convert.num.FromU64U32.from i)
@@ -2325,7 +2325,7 @@ def path.fixed.exp2_scaled
   | core.result.Result.Err _ => ok core.num.U128.MAX
 
 /-- [anon_rpc_tor::path::cbt::quantile::{impl core::ops::function::FnOnce<(u128,), u128> for anon_rpc_tor::path::cbt::quantile::{closure}<'_0>}::call_once]:
-    Source: 'src/path/cbt.rs', lines 300:31-300:74 -/
+    Source: 'src/path/cbt.rs', lines 308:31-308:74 -/
 def
   path.cbt.quantile.closure.Insts.CoreOpsFunctionFnOnceTupleU128U128.call_once
   (c : path.cbt.quantile.closure) (tupled_args : Std.U128) :
@@ -2334,7 +2334,7 @@ def
   path.fixed.exp2_scaled c tupled_args
 
 /-- Trait implementation: [anon_rpc_tor::path::cbt::quantile::{impl core::ops::function::FnOnce<(u128,), u128> for anon_rpc_tor::path::cbt::quantile::{closure}<'_0>}]
-    Source: 'src/path/cbt.rs', lines 300:31-300:74 -/
+    Source: 'src/path/cbt.rs', lines 308:31-308:74 -/
 @[reducible]
 def path.cbt.quantile.closure.Insts.CoreOpsFunctionFnOnceTupleU128U128 :
   core.ops.function.FnOnce path.cbt.quantile.closure Std.U128 Std.U128 := {
@@ -2343,7 +2343,7 @@ def path.cbt.quantile.closure.Insts.CoreOpsFunctionFnOnceTupleU128U128 :
 }
 
 /-- [anon_rpc_tor::path::cbt::quantile]:
-    Source: 'src/path/cbt.rs', lines 298:0-301:1 -/
+    Source: 'src/path/cbt.rs', lines 306:0-309:1 -/
 def path.cbt.quantile
   (xm : Std.U64) (inv_alpha_log2 : Std.U128) (ln_ratio : Std.U128) :
   Result Std.U128
@@ -2354,7 +2354,7 @@ def path.cbt.quantile
     core.num.U128.MAX xm
 
 /-- [anon_rpc_tor::path::cbt::scaled_ms]:
-    Source: 'src/path/cbt.rs', lines 303:0-310:1 -/
+    Source: 'src/path/cbt.rs', lines 311:0-318:1 -/
 def path.cbt.scaled_ms
   (value_q32 : Std.U128) (scale : Std.U64) (reference : Std.U64) :
   Result Std.U64

@@ -251,7 +251,7 @@ inductive path.cbt.Action where
 | OneWay : Std.U8 → path.cbt.Action
 
 /-- [anon_rpc_tor::path::cbt::quantile::{closure}]
-    Source: 'src/path/cbt.rs', lines 300:31-300:74 -/
+    Source: 'src/path/cbt.rs', lines 308:31-308:74 -/
 @[reducible]
 def path.cbt.quantile.closure := Std.U64
 
