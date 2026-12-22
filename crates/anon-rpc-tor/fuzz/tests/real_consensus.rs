@@ -127,6 +127,10 @@ fn enough_paths_agree_with_arti() {
                     .wrapping_add(u64::from(byte));
                 mixed % PERMILLE < rate
             };
+            #[expect(
+                clippy::redundant_closure_for_method_calls,
+                reason = "the method path is not general over the directory's lifetime"
+            )]
             let ours = fixture
                 .verified_with(keep)
                 .with_directory(|dir| dir.has_enough_paths())

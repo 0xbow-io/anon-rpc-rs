@@ -31,7 +31,8 @@ fn handshake(addr: SocketAddr) -> Result<String, String> {
     let mut client =
         LinkClient::new(&provider, config, host.as_bytes()).map_err(|e| format!("{e:?}"))?;
     let mut sock = TcpStream::connect_timeout(&addr, TIMEOUT).map_err(|e| e.to_string())?;
-    sock.set_read_timeout(Some(TIMEOUT)).map_err(|e| e.to_string())?;
+    sock.set_read_timeout(Some(TIMEOUT))
+        .map_err(|e| e.to_string())?;
     let mut buf = vec![0u8; 16_384];
     for _ in 0..MAX_READS {
         let out = client.output().to_vec();

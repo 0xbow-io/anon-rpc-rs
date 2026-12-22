@@ -168,7 +168,8 @@ fn aead_lines(out: &mut Vec<String>, rng: &mut Rng) {
             v
         };
         let last = ct.len() - 1;
-        let changed: Vec<(Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>)> = vec![
+        type KeyNonceAadCiphertext = (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>);
+        let changed: Vec<KeyNonceAadCiphertext> = vec![
             (key.clone(), nonce.clone(), aad.clone(), flip(&ct, 0, 0)),
             (key.clone(), nonce.clone(), aad.clone(), flip(&ct, 32, 7)),
             (key.clone(), nonce.clone(), aad.clone(), flip(&ct, 33, 0)),

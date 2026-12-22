@@ -1,4 +1,3 @@
-
 use http_url_fuzz::BASE_SEPARATOR;
 
 fn main() {

@@ -1,4 +1,3 @@
-
 use http1_fuzz::{CLASSES, Counts, check_chunked, check_head};
 
 const DEFAULT_SEED: u64 = 1;

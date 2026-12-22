@@ -1,4 +1,3 @@
-
 use http1::ChunkedError;
 
 const LINE_MAX: u32 = 4096;

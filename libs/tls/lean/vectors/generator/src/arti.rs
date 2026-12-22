@@ -1,13 +1,14 @@
 use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 
-use rustls::client::Resumption;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::Resumption;
 use rustls::crypto::{
-    CryptoProvider, GetRandomFailed, SecureRandom, WebPkiSupportedAlgorithms, verify_tls12_signature, verify_tls13_signature,
+    verify_tls12_signature, verify_tls13_signature, CryptoProvider, GetRandomFailed, SecureRandom,
+    WebPkiSupportedAlgorithms,
 };
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{
@@ -119,7 +120,11 @@ fn every_seed(reference: &[u8]) -> String {
         let name = ServerName::try_from(HOSTNAME).expect("server name");
         let mut conn = ClientConnection::new(config.clone(), name).expect("client");
         let record = drain_client(&mut conn);
-        assert_eq!(canonical(&record, &fields(&record)), expected, "seed {seed}: Arti's hello");
+        assert_eq!(
+            canonical(&record, &fields(&record)),
+            expected,
+            "seed {seed}: Arti's hello"
+        );
         for (t, _) in extensions(&record) {
             digest.update(&t.to_be_bytes());
         }
@@ -181,7 +186,11 @@ fn drain_client(c: &mut ClientConnection) -> Vec<u8> {
 
 fn split_retry(flight: &[u8]) -> Vec<u8> {
     const CCS: [u8; 6] = [20, 3, 3, 0, 1, 1];
-    assert_eq!(&flight[..CCS.len()], &CCS, "a compatibility change_cipher_spec first");
+    assert_eq!(
+        &flight[..CCS.len()],
+        &CCS,
+        "a compatibility change_cipher_spec first"
+    );
     let record = &flight[CCS.len()..];
     assert_eq!(record[0], 22, "then the second ClientHello");
     assert_eq!(5 + u16_at(record, 3), record.len(), "in one record");
@@ -197,7 +206,9 @@ fn capture_retry() -> (Vec<u8>, Vec<u8>) {
     while !rd.is_empty() {
         server.read_tls(&mut rd).expect("server reads");
     }
-    server.process_new_packets().expect("the server asks for a retry");
+    server
+        .process_new_packets()
+        .expect("the server asks for a retry");
     let mut retry = Vec::new();
     while server.wants_write() {
         server.write_tls(&mut retry).expect("write to a Vec");
@@ -340,7 +351,11 @@ fn check_samples(kind: &str, samples: &[Vec<u8>]) {
     let mut randoms = std::collections::BTreeSet::new();
     for s in samples {
         let f = fields(s);
-        assert_eq!(canonical(s, &f), c0, "{kind}: only the fields and the order differ");
+        assert_eq!(
+            canonical(s, &f),
+            c0,
+            "{kind}: only the fields and the order differ"
+        );
         orders.insert(recover_seed(s));
         randoms.insert(s[f[0].at..f[0].at + 32].to_vec());
     }
@@ -359,7 +374,11 @@ pub fn write(path: &std::path::Path) {
             canonical(&firsts[0], &fields(&firsts[0])),
             "the in-memory hello is the socket's"
         );
-        assert_eq!(recover_seed(&first), recover_seed(&second), "one seed per connection");
+        assert_eq!(
+            recover_seed(&first),
+            recover_seed(&second),
+            "one seed per connection"
+        );
         pairs.push(second);
     }
     check_samples("retry", &pairs);

@@ -29,7 +29,11 @@ fn aws_lc_prf_matches_the_generic_prf() {
         random(&mut secret[..secret_len]);
         random(&mut label[..label_len]);
         random(&mut seed[..seed_len]);
-        let args = (&secret[..secret_len], &label[..label_len], &seed[..seed_len]);
+        let args = (
+            &secret[..secret_len],
+            &label[..label_len],
+            &seed[..seed_len],
+        );
         let mut native = [0u8; MAX_PRF_OUTPUT];
         let mut generic = [0u8; MAX_PRF_OUTPUT];
         let mut floor = [0u8; MAX_PRF_OUTPUT];
