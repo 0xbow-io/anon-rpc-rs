@@ -115,7 +115,7 @@ Failures are `AnonRpcException` errors whose `code` is an `ErrorCode` from the s
 
 `acceptLog()` returns the worker's log entries one at a time. Entries retained before `close()` stay readable after it; then `acceptLog()` fails with `ErrorCode.closed`. Up to 1,000 undelivered entries are kept.
 
-`AnonRpcWorker.tor(stateDirectory:, cacheDirectory:)` sets the directories the Tor client uses. They default to `anon-rpc/tor-state` in the app's data directory and `anon-rpc/tor-cache` in the cache directory, the same directories as the Swift SDK on iOS and macOS. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
+`AnonRpcWorker.tor(stateDirectory:, cacheDirectory:)` sets the directories the Tor client uses. They default to `anon-rpc/tor-state` in the app's data directory and `anon-rpc/tor-cache` in the cache directory, the same directories as the Swift SDK on iOS and macOS. Each worker runs its own Tor client: the first one on a pair of directories writes the state, and the others read it. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 Blocking calls into the library run on separate isolates, so they never block the calling isolate.
 
