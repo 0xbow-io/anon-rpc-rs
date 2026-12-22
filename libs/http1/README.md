@@ -93,7 +93,7 @@ Each place where http1 refuses an input that httparse or hyper accepts, or accep
 | Input | httparse or hyper | http1 | Why |
 | --- | --- | --- | --- |
 | Status code 000 to 099 | httparse reads it; hyper refuses it | refuses (`Status`) | hyper's `StatusCode` takes 100 to 999 |
-| Response head over 65,536 bytes | hyper reads heads up to its 417,792-byte buffer | refuses (`TooLarge`) | the SDK's bound; RPC responses carry their data in the body |
+| Response head over 65,536 bytes | hyper reads heads up to its 417,792-byte buffer | refuses (`TooLarge`) | http1's bound; RPC responses carry their data in the body |
 | Chunk size with more than 16 hex digits, leading zeros included | hyper reads it while the value fits in 64 bits | refuses | the Lean proof's grammar caps the digits, and 16 hex digits hold every `u64` |
 | Chunk-size line over 4,096 bytes | hyper bounds the extensions of the whole body at 16 KiB instead | refuses a long line, reads many long-extension chunks | a bound per line keeps the decoder's state small |
 | Bare LF after a chunk-size line, after chunk data, or in the trailer section | hyper refuses it | reads it | RFC 9112 section 2.2 lets a recipient take a bare LF as a line end, as httparse does in heads |
@@ -115,4 +115,4 @@ Two differences change no outcome. httparse's `HeaderName`, `HeaderValue` and `N
 
 ## Sources
 
-The head parser is the relayer's port of the httparse response parser, and `framing` is its port of hyper's `Client::decoder`; both are under hyper's MIT license (`LICENSE-MIT-hyper`). The chunked decoder, its Lean development and the shape of the Kani proofs come from the SDK's HTTP crate.
+The head parser is the relayer's port of the httparse response parser, under httparse's MIT license (`LICENSE-MIT-httparse`). `framing` is the relayer's port of hyper's `Client::decoder`, under hyper's MIT license (`LICENSE-MIT-hyper`). The chunked decoder, its Lean development and the shape of the Kani proofs come from the SDK's HTTP crate.

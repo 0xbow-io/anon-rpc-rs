@@ -91,7 +91,7 @@ Deadlines are in seconds. Both types run in the Rust crate, which replaces a wor
 Both types supervise each call:
 
 - **Call deadline.** `callTimeout` runs from the worker being ready to the end of the response body. A call with no response head by then fails with `timeout`, and counts against the route if it has no `isolationKey`; a body still open then fails with `timeout`, and the worker stays.
-- **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `isTorExitFailure`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, set `redirect` to `manual` or `error` on the first attempt and on every resend.
+- **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `isTorExitFailure`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, pass `redirect: .manual` or `.error` on the first attempt and on every resend.
 - **Start failures.** A start that fails retires its worker, and the next call starts another.
 
 A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
@@ -102,7 +102,7 @@ Failures are `AnonRpcError` values whose `code` is one of the specification's er
 
 `acceptLog()` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, and close. Up to 1,000 undelivered entries are kept.
 
-`TorConfig` holds the directories the Tor client uses. By default, state lives in `Library/Application Support/anon-rpc/tor-state` and the cache in `Library/Caches/anon-rpc/tor-cache` under the home directory, which on iOS is the app's container. On iOS, each Tor state directory a worker uses, a directory you pass included, is excluded from iCloud and device backups, so Tor guards stay on the device, as on Android; a directory that can't be created or excluded fails the worker with `permission-denied`. Workers with equal directories share one Tor client. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
+`TorConfig` holds the directories the Tor client uses. By default, state lives in `Library/Application Support/anon-rpc/tor-state` and the cache in `Library/Caches/anon-rpc/tor-cache` under the home directory, which on iOS is the app's container. On iOS, each Tor state directory a worker uses, a directory you pass included, is excluded from iCloud and device backups, so Tor guards stay on the device, as on Android; a directory that can't be created or excluded fails the worker with `permission-denied`. Each worker runs its own Tor client: the first one on a pair of directories writes the state, and the others read it. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 Blocking calls into the library run on dedicated threads, so they never block Swift's cooperative thread pool.
 

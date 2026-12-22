@@ -90,7 +90,7 @@ Each module follows the specification in this table. The group laws write one li
 
 ## Fault hardening
 
-A fault while a deterministic signer works can give away the private key. A voltage glitch or a flipped bit in memory is enough: a faulted signature and a correct signature of the same message together solve for the key. So these signers check each signature before they return it: `sign_prehash` and `sign_prehash_unnormalized` in `ecc-k256`, `sign_prehash` in `ecc-p256`, and `SigningKey::sign` in `ecc-25519`.
+A fault while a deterministic signer works can give away the private key. A voltage glitch or a flipped bit in memory is enough: a faulted signature and a correct signature of the same message together solve for the key. So these signers check each signature before they return it: `sign_prehash` and `sign_prehash_unnormalized` in `ecc-k256`, `sign_prehash` in `ecc-p256`, and `SigningKey::sign` in `ed25519`.
 
 - They derive the nonce a second time and compare it with the nonce they used. A faulted nonce still gives a signature that verifies, so verification alone misses it.
 - They verify the signature under the key's public key, and on secp256k1 also check that the recovery identifier names the signature's `R`.

@@ -8,7 +8,7 @@
 
 `RESERVED_DETAIL_KEYS` lists the properties that a failed call's details (SPEC §8) never set on an error, because the error has its own. Every lane that turns details into properties skips them.
 
-`TOR_EXIT_FAILURE_KINDS` lists the kinds of Tor failure, as a Tor worker reports them in a failed call's `torKind` detail (SPEC §8), that mean the circuit's exit didn't open the stream. They're Arti's `ErrorKind` names, and the `anon-rpc` crate holds the list to Arti's `ErrorKind`. A new `anonOptions.isolationKey` gets a new circuit, where the request can succeed. `RelayTooBusy` is an exit that ended the stream as hibernating or out of resources, which C tor retries on a new circuit. A destination that refused the connection (`RemoteConnectionRefused`) isn't in the list.
+`TOR_EXIT_FAILURE_KINDS` lists the kinds of Tor failure, as a Tor worker reports them in a failed call's `torKind` detail (SPEC §8), that mean the circuit's exit didn't open the stream. They're Arti's `ErrorKind` names. The `anon-rpc` crate's vectors check that each one is a kind of the native Tor client, whose kind names `anon-rpc-tor` checks against vectors written from Arti's `ErrorKind`. A new `anonOptions.isolationKey` gets a new circuit, where the request can succeed. `RelayTooBusy` is an exit that ended the stream as hibernating or out of resources, which C tor retries on a new circuit. A destination that refused the connection (`RemoteConnectionRefused`) isn't in the list.
 
 ## C ABI exports
 

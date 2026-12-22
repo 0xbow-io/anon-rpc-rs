@@ -55,7 +55,7 @@ The `residue` job of `ci.yml` runs it on x86_64 Linux, where the frames, the red
 | `2`, same rows | 12,572,240 | 10,535,944 | +38.1% |
 | `3` throughout | 12,855,360 | 10,866,072 | +42.5% |
 
-The new rows add 0.6% because only `http-url`, `http1`, `tls-stream` and `poll-loop` link into that library today; the Tor client and its decoders link into the browser bundle. A wasm module built at global `z` with the same rows shows their cost where the whole client links. It measures 1,967,005 bytes, against 1,779,028 at `z` and 2,036,333 at 3. Its directory load in Node takes 57.0 ms, against 144.5 ms at `z` and 55.9 ms at 3.
+The new rows added 0.6% because at that tip only `http-url`, `http1`, `tls-stream` and `poll-loop` linked into that library. The first-party Tor client and its decoders linked only into the browser bundle. A wasm module built at global `z` with the same rows shows their cost where the whole client links. It measures 1,967,005 bytes, against 1,779,028 at `z` and 2,036,333 at 3. Its directory load in Node takes 57.0 ms, against 144.5 ms at `z` and 55.9 ms at 3.
 
 ## Target CPU
 

@@ -58,7 +58,7 @@ Verification handles only public values: the key, the message and the signature.
 
 ## Test vectors
 
-`crates/rsa-verify/tests/kat.rs` runs every vector of the Lean specification's files under `lean/vectors/` through the crate, 2,206 of them in 15 files: RFC 8017's `pss-vect` examples, the vector files of ring, RustCrypto and Chromium, the DigestInfo prefixes, public keys that section 3.1 accepts and refuses, and the crafted PSS, PKCS1, X.509 and TLS cases. Each vector's expected verdict must match the one the crate returns, refusals included, and each file's count must match the Lean runner's. SHA-1 signatures run through a SHA-1 the test supplies, which `sha1.txt` checks first.
+`crates/rsa-verify/tests/kat.rs` runs every vector of the Lean specification's files under `lean/vectors/` through the crate, 2,318 of them in 16 files: RFC 8017's `pss-vect` examples, the vector files of ring, RustCrypto and Chromium, the DigestInfo prefixes, public keys that section 3.1 accepts and refuses, the crafted PSS, PKCS1, X.509 and TLS cases, and Tor's signatures without a DigestInfo. Each vector's expected verdict must match the one the crate returns, refusals included, and each file's count must match the Lean runner's. SHA-1 signatures run through a SHA-1 the test supplies, which `sha1.txt` checks first.
 
 ```sh
 cargo test -p rsa-verify --test kat
@@ -66,7 +66,7 @@ cargo test -p rsa-verify --test kat
 
 ## Differences from the incumbents
 
-The differential fuzz target in `fuzz/` compares `rsa-verify` with `aws-lc-rs` 1.19.0, which verifies RSA signatures for the SDK's TLS connections through rustls-webpki, and with RustCrypto's `rsa` 0.10.0. Each input signs a message under RSASSA-PSS or RSASSA-PKCS1-v1_5 with one of seven keys of 1,024 to 8,192 bits, including a 2,049-bit key, where `emLen` is `k - 1`, and a 3,072-bit key with `e = 3`. The hash is SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512, and a PSS salt is empty, as long as the digest, or up to 63 octets. The harness encodes the message itself and signs through RustCrypto's private-key operation. Then at most one mutation changes the encoding before signing, or the signature, message, key presentation or parameters the verifiers receive. An unmutated signature must verify, an unmutated RSASSA-PKCS1-v1_5 signature must equal RustCrypto's, and each oracle must give the verdict `rsa-verify` gives.
+The differential fuzz target in `fuzz/` compares `rsa-verify` with `aws-lc-rs` 1.19.0, which verifies RSA signatures for rustls-webpki, and with RustCrypto's `rsa` 0.10.0. Each input signs a message under RSASSA-PSS or RSASSA-PKCS1-v1_5 with one of seven keys of 1,024 to 8,192 bits, including a 2,049-bit key, where `emLen` is `k - 1`, and a 3,072-bit key with `e = 3`. The hash is SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512, and a PSS salt is empty, as long as the digest, or up to 63 octets. The harness encodes the message itself and signs through RustCrypto's private-key operation. Then at most one mutation changes the encoding before signing, or the signature, message, key presentation or parameters the verifiers receive. An unmutated signature must verify, an unmutated RSASSA-PKCS1-v1_5 signature must equal RustCrypto's, and each oracle must give the verdict `rsa-verify` gives.
 
 The verdicts agree everywhere except in the classes below, where an oracle's policy refuses what RFC 8017 allows. The target asserts the oracle's verdict in each class, so a class can't hide any other difference. `rsa-verify` follows RFC 8017 and the Lean specification in every one:
 

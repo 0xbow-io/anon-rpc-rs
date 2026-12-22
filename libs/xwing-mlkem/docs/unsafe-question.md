@@ -1,10 +1,10 @@
 # Open question for the owner: `unsafe` for SIMD
 
 The crate takes its Keccak from keccak-kmac, a form of option 3 below with a first-party crate:
-keccak-kmac's NEON (`FEAT_SHA3`, chosen at run time) and AVX2 permutations hold one `unsafe`
-call each, and its wasm `simd128` permutation needs none, because a `#[target_feature]`
-function on wasm32 is safe to call. Its sponge wipe holds the only other `unsafe`, one
-volatile write per lane. This crate forbids `unsafe` in its own code. The rest of
+keccak-kmac's NEON (`FEAT_SHA3`, chosen at run time) and AVX2 permutations hold every
+`unsafe` block of its library code, and its wasm `simd128` permutation needs none, because a
+`#[target_feature]` function on wasm32 is safe to call. Its sponge wipe calls `ct-wipe`, whose volatile writes
+hold that crate's `unsafe`. This crate forbids `unsafe` in its own code. The rest of
 this page records the question as it stood before keccak-kmac.
 
 The workspace forbids `unsafe` (`unsafe_code = "forbid"`), and nothing in this crate adds it.

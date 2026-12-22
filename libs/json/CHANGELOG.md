@@ -6,8 +6,8 @@ The json library has no release, and its API might change before 0.1.0.
 
 ### Added
 
-- The codec, moved from this repository's SDK, which gives the text, values and errors of `serde_json` 1.0. It has `Decode`, `Encode`, `Parser`, `Writer`, `Value`, `Map`, `Number`, `RawValue` and `CanonicalJson`, the `json!` macro, and the `from_*`, `to_*` and `encode_*` functions.
-- The `serde-reference` feature, the differential-oracle build with the serde bridge and `via_serde`, and the `invariant-checks` feature.
+- The codec, moved from the Privacy Pools v2 Rust SDK, which gives the text, values and errors of `serde_json` 1.0. It has `Decode`, `Encode`, `Parser`, `Writer`, `Value`, `Map`, `Number`, `RawValue` and `CanonicalJson`, the `json!` macro, and the `from_*`, `to_*` and `encode_*` functions.
+- The `invariant-checks` feature, and the differential-oracle build in `fuzz/reference`, whose `serde-reference` feature adds the serde bridge and `via_serde`.
 - The `Fields` and `Elements` traits, and `de::decode_struct_into`, `de::decode_tuple_into` and `de::decode_elements_into`, which read a struct, tuple or array into a type that owns its state, in place of a closure.
 - `de::StructTable`, `de::FieldSlots` and `de::decode_members`: one members reader for every derived struct, which reads the keys against a table of data and fills the struct's slots by field index.
 - `RawSpan`, a value's text borrowed from the input, and `RawMembers`, an object's members as names and spans, which refuses a repeated key as reading a `Value` does. The proved `value_end` sets the bounds of each span. A caller can read one member to choose a path, then decode the text with the proved readers and no `Value` between. Reading a 64-record array as spans takes 295,457 instructions, against 324,812 for a `Vec<&RawValue>` read by `serde_json`.
@@ -23,7 +23,7 @@ The json library has no release, and its API might change before 0.1.0.
 - `de::unit_variant_text` reads a variant's name against a `StructTable` of the enum's names in place of `de::Names`, and `StructTable::index_bytes` looks up a key's octets.
 - `de::TaggedShape` has a `count` field, the number of variants, which bounds a tag given as a variant index. Its `variants` list, like those of `ExternalShape`, `AdjacentShape` and `Names`, holds each variant's name and aliases in sorted order.
 - `de::StructShape` has an `expected` field, the keys an unknown field's error lists: each field's name and aliases in sorted order. Its `fields` list holds one name for each field, which a duplicate field's error reports, and `StructTable::keys` holds each field's keys in the same order as `expected`.
-- `from_value_with_ignored` takes the value by reference. The walk of `from_value` and `from_value_ref` is outside the Lean theorems. For every value without a float, the fuzz replay and the SDK's serde parity tests check that the walk gives what the proved text readers give for the value's text.
+- `from_value_with_ignored` takes the value by reference. The walk of `from_value` and `from_value_ref` is outside the Lean theorems. For every value without a float, the fuzz replay checks that the walk gives what the proved text readers give for the value's text.
 
 ### Fixed
 

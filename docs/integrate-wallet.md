@@ -187,13 +187,11 @@ Practical notes:
   Sepolia and carries mainnet calls. When you set `specifierChainId` (or
   build the init with `knownWorkerInit`), the harness checks the
   `eth_chainId` of `rpcProvider` before reading the address, and fails with
-  a `SpecifierChainError` on any other chain. The native packages take the
-  same `specifierChainId` and fail `ready` with `protocol-error`.
+  a `SpecifierChainError` on any other chain.
 - A specifier's owner can change the code it pins. To run only the bundle
   you have reviewed, set `expectedWorkerHash` to its hash. The harness
   compares it with `workerHash()` before fetching anything, and when they
-  differ it fails with a `WorkerHashMismatchError` (`protocol-error` in the
-  native packages).
+  differ it fails with a `WorkerHashMismatchError`.
 - Workers of one specifier that boot at the same time through one
   `rpcProvider` object share the chain check and the specifier reads. A
   worker that boots later, such as the next worker of a `ReplacingWorker`,

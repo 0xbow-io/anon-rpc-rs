@@ -1,6 +1,6 @@
 # tls-stream
 
-The HTTPS client side of anon-rpc's direct path. It runs the TLS client from `libs/tls` over a `poll-loop` `ByteStream`, in place of `rustls`, `tokio-rustls` and `webpki-roots`. The crate depends only on libraries in this repository: `poll-loop`, `tls-client`, `tls-client-floor` and `x509-verify`.
+The HTTPS client side of anon-rpc's direct path. It runs the TLS client from `libs/tls` over a `poll-loop` `ByteStream`, in place of `rustls`, `tokio-rustls` and `webpki-roots`. The crate depends only on libraries in this repository: `poll-loop`, `sha2-hmac`, `tls-client`, `tls-client-floor` and `x509-verify`.
 
 ```rust,no_run
 use std::future::poll_fn;
@@ -55,7 +55,7 @@ A server that speaks only TLS 1.2 gets the TLS 1.2 handshake. The ignored test `
 
 ## Roots
 
-`src/roots.der` is a byte-for-byte copy of the root store in the `privacy-pools-relayer-rs-v2` relayer. It holds the 112 roots of `webpki-root-certs` 1.0.12, the Mozilla set that `webpki-roots` 1.0.12 also carries. Its SHA-256 is `ed6d0b0927d58988bc98281bb8bce64497a2e06b1882396e5aba1e454099d95c`.
+`crates/tls-stream/src/roots.der` is a byte-for-byte copy of the root store in the `privacy-pools-relayer-rs-v2` relayer. It holds the 112 roots of `webpki-root-certs` 1.0.12, the Mozilla set that `webpki-roots` 1.0.12 also carries. Its SHA-256 is `ed6d0b0927d58988bc98281bb8bce64497a2e06b1882396e5aba1e454099d95c`.
 
 `TlsConfig` splits a bundle with the DER reader of the `x509-verify` crate at load. It returns `TlsError::Roots` for an empty bundle, an element that isn't a `SEQUENCE`, a truncated element, a root `libs/tls` won't take, and more than `ROOTS_MAX` roots.
 
@@ -65,7 +65,7 @@ The `tls-client` `Client` borrows its crypto provider, and the provider holds th
 
 The stream is a handle, and the block is its session. They trade messages through two bounded `std::sync::mpsc` channels: requests to read, write and close go one way, and answers go back. The handle polls the session inline from `poll_read`, `poll_write` and `poll_close` with the caller's waker, so a connection runs on its caller's thread and executor. Each request carries its buffer and each answer returns it, so no buffer is shared and nothing is locked. The session sends each answer with `try_send`, and the queues are sized so that a full queue is a bug, which a release assertion reports.
 
-The split costs one copy each way. A write copies the caller's bytes before the session seals them. A read copies the opened bytes into the caller's buffer. The read buffer is sized to the caller's read, up to `PLAINTEXT_CHUNK_BYTES`, and kept for the next read.
+The split costs one copy each way. A write copies the caller's bytes before the session seals them. A read copies the opened bytes into the caller's buffer. The read buffer is sized to the caller's read, up to 4 KiB, and kept for the next read. Once a read fills it, later reads can take up to `PLAINTEXT_CHUNK_BYTES`, so an idle connection holds a small buffer.
 
 The session reads the transport into a staging buffer of `INCOMING_BYTES`, the size `rustls` reads at a time. `tls-client` assembles records in a buffer of its own, so a larger staging buffer saves only system calls. Those calls show in a large transfer, so a read that fills the whole buffer widens it to `INCOMING_BYTES_MAX`, two whole records, for the connection's later reads. The session hands `tls-client` the staged bytes from an offset and moves none of them, and it reads the transport again only once `tls-client` has taken them all.
 
@@ -103,9 +103,10 @@ With the `sim` feature, `sim::arm(config, Some(name))` returns a copy of a confi
 
 - `read-drops-a-byte` hands the caller one byte fewer than a record carried.
 - `close-skips-close-notify` closes the transport without sending `close_notify`.
+- `an-empty-read-answers-as-end` reads a read that would wait before any plaintext arrives as a clean end.
 - `eof-reads-as-end` reads a transport that ends without `close_notify` as a clean end.
 
-`tests/sim.rs` runs a `rustls` `ServerConnection` as an in-memory server inside a `poll_loop::sim::World`. Echo clients send a seeded payload and close with `close_notify`. Cut clients have the server close the transport without `close_notify` and expect `Io(UnexpectedEof)`. A wrong-name client expects `Certificate(HostnameMismatch)`. The committed seeds run with no faults, with refused connections and resets, and with delays. A seed fails when any of these happen:
+`interop/tests/sim.rs` runs a `rustls` `ServerConnection` as an in-memory server inside a `poll_loop::sim::World`. Echo clients send a seeded payload and close with `close_notify`. Cut clients have the server close the transport without `close_notify` and expect `Io(UnexpectedEof)`. A wrong-name client expects `Certificate(HostnameMismatch)`. The committed seeds run with no faults, with refused connections and resets, and with delays. A seed fails when any of these happen:
 
 - An echo differs.
 - A cut reads as a clean end.

@@ -86,7 +86,7 @@ The [Swift package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/s
 
 One worker is one isolation group. A worker's requests reuse its HTTP connections and Tor circuits, so a server or exit can link them to each other. Two workers never share a circuit or a connection. Each thread that reads a response to its end keeps that connection for its next fetch through the same worker, so a caller on a multi-threaded executor can hold one idle connection per thread, up to 64 for each worker on each thread. Beside them it keeps the certificate chain whose full check last passed, for up to 16 origins. A new connection to the same origin and key that presents that chain skips the path check. A response body dropped before its end closes its connection. Use a separate worker for each identity that must stay unlinkable, such as each wallet account.
 
-A Tor worker also isolates by key inside one worker. The key is `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes, in the request's `RequestFields` extension, which holds its forwarded entries (SPEC §9.1). Each key gets separate circuits, connections, and TLS session cache: requests with different keys, or with a key and without one, share none of them. The specification defines this option for every worker, and on the web the tor-js bundle that its specifier pins (0.4.4) also gives each key its own circuits and TLS session cache. A top-level `isolationKey`, where 0.4.0-alpha.6 read it, fails the request with `unsupported`. A key that is not a string of 1 to 256 bytes fails the request with `unsupported` here, and with tor-js's `INVALID_OPTIONS` code on the web, where the worker judges the key. Use one key per identity, such as an account or an operation with its receipt polls. Each distinct key builds its circuits, so a key per request adds a circuit build to every request. Calls without a key share circuits across hosts, so an exit can link a worker's unkeyed calls to different hosts.
+A Tor worker also isolates by key inside one worker. The key is `anonOptions.isolationKey` (§9.3), a string of 1 to 256 bytes, in the request's `RequestFields`, which hold its forwarded entries (SPEC §9.1). Each key gets separate circuits, connections, and remembered certificate chains: requests with different keys, or with a key and without one, share none of them. The specification defines this option for every worker, and on the web the tor-js bundle that its specifier pins (0.4.4) also gives each key its own circuits and TLS session cache. A top-level `isolationKey`, where 0.4.0-alpha.6 read it, fails the request with `unsupported`. A key that is not a string of 1 to 256 bytes fails the request with `unsupported` here, and with tor-js's `INVALID_OPTIONS` code on the web, where the worker judges the key. Use one key per identity, such as an account or an operation with its receipt polls. Each distinct key builds its circuits, so a key per request adds a circuit build to every request. Calls without a key share circuits across hosts, so an exit can link a worker's unkeyed calls to different hosts.
 
 `fetch` sets no deadline once the stream to the destination is open: a server that stops sending holds the call. A replacing worker's `call_timeout` (`callTimeoutMs` in the specification) bounds the whole call, its response body included; on a plain worker, put the call and the read under your own timeout, which drops their future.
 
@@ -166,7 +166,7 @@ Where the platform has no such directory, such as Android, the default is the em
 
 Each worker runs its own Tor client on the worker's network thread, so it needs no async runtime of yours. The first client on a pair of directories takes an exclusive lock on `state_dir/state.lock` and writes the state; a client that finds the lock held reads the state but doesn't write it.
 
-When the client cannot load a state file in `state_dir`, the worker moves it aside to `<name>.<n>` with the first unused `n` from 0, logs a warning that names it, and bootstraps again once. It moves files only while its client holds the state lock; otherwise, or when the next bootstrap fails too, the worker fails with `permission-denied` and `torKind` `PersistentStateCorrupted`.
+When the client cannot load a state file in `state_dir`, the worker moves both state files, the guards and the circuit build times, aside. Each goes to `<name>.<n>` with the first unused `n` from 0. It logs a warning that names each file it moved, and bootstraps again once. It moves files only while its client holds the state lock; otherwise, or when the next bootstrap fails too, the worker fails with `permission-denied` and `torKind` `PersistentStateCorrupted`.
 
 ## Startup time
 
@@ -183,7 +183,7 @@ opt-level = 1
 
 ## Logs
 
-`accept_log` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, and close. The worker keeps up to 1,000 undelivered entries and drops the oldest first. Until the first `accept_log` call, each entry is also emitted as a `tracing` event with target `anon_rpc`.
+`accept_log` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, and close. The worker keeps up to 1,000 undelivered entries and drops the oldest first.
 
 ## Obsolete Tor software
 

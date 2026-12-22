@@ -174,7 +174,7 @@ On an Apple M5 Max, a verification takes these instructions per operation, the l
 | RustCrypto's `ml-dsa` | 205,036 |
 | `fips204` | 201,900 |
 
-`ops stack` measures the stack one verification writes, key decoding included, as the ecc library's comparison bench does. It paints the stack under its own frame with a pattern, runs the verification, and finds the lowest word that changed. The count leaves out the 512 bytes nearest the measuring frame, and it is the most of three runs after a first:
+`ops stack` measures the stack one verification writes, key decoding included. It paints the stack under its own frame with a pattern, runs the verification, and finds the lowest word that changed. The count leaves out the 512 bytes nearest the measuring frame, and it is the most of three runs after a first:
 
 | Parameter set | `ml-dsa-verify` | `libcrux-ml-dsa` | RustCrypto's `ml-dsa` | `fips204` |
 |---|---:|---:|---:|---:|
