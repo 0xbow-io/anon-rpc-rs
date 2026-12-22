@@ -77,6 +77,7 @@ pub enum Fault {
     SilentExit { relay: usize },
     ExtendsRefused,
     SlowerThanHistory,
+    RefusingExits,
     GuardHangsUp,
     MitmTls { relay: usize },
     BrokenTls { relay: usize },
@@ -537,6 +538,7 @@ fn behavior(plan: &Plan, index: usize) -> Behavior {
         Fault::ResetCache { relay } if relay == index => Behavior::ResetCache,
         Fault::SilentRelay { relay } if relay == index => Behavior::Silent,
         Fault::SilentExit { relay } if relay == index => Behavior::SilentExit,
+        Fault::RefusingExits => Behavior::RefusingExit,
         _ => Behavior::Honest,
     }
 }

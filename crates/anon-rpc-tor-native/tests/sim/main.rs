@@ -8,9 +8,9 @@ mod verdict;
 use anon_rpc_tor_native::sim::CANARIES;
 
 use crate::close::{CLOSE_SEEDS, close_checks};
-use crate::plan::{Fault, GROUPS, Plan, burst, plan, shrink_steps};
+use crate::plan::{Fault, GROUPS, Plan, burst, plan, refusing, shrink_steps};
 use crate::run::{Opened, Outcome, run};
-use crate::verdict::{Verdict, verdict};
+use crate::verdict::{Verdict, refused_before_connected, verdict};
 
 const SEEDS: &[u64] = &[0, 1, 3, 4, 5, 7, 8, 10, 13, 14, 15, 17, 19, 24, 91, 1009];
 
@@ -104,6 +104,34 @@ fn a_burst_of_opens_before_bootstrap_answers_every_open() {
         assert!(
             matches!(verdict, Verdict::Pass(_)),
             "burst seed {seed}: {verdict:?}"
+        );
+    }
+}
+
+const REFUSING_SEEDS: &[u64] = &[0, 1, 2];
+
+#[test]
+fn a_stream_the_exit_refuses_before_connected_reads_its_kind() {
+    for &seed in REFUSING_SEEDS {
+        let (outcome, verdict) = judged(seed, refusing(seed), None);
+        let refused = outcome
+            .observed
+            .opens
+            .values()
+            .filter(|opened| refused_before_connected(opened))
+            .count();
+        println!(
+            "refusing seed {seed}: {refused} of {} opens refused, {verdict:?}",
+            outcome.plan.opens.len()
+        );
+        assert!(
+            matches!(verdict, Verdict::Pass(_)),
+            "refusing seed {seed}: {verdict:?}"
+        );
+        assert_eq!(
+            refused,
+            outcome.plan.opens.len(),
+            "refusing seed {seed}: every open meets a refusing exit"
         );
     }
 }

@@ -23,6 +23,7 @@ pub enum Behavior {
     BadExtensions,
     Silent,
     SilentExit,
+    RefusingExit,
     SlowCache,
     LyingCache,
     TruncatingCache,
@@ -90,6 +91,7 @@ pub const SENDME_INC_CELLS: u8 = 31;
 const CC_RESPONSE: [u8; 4] = [1, 2, 1, SENDME_INC_CELLS];
 const END_REASON_DONE: u8 = 6;
 const END_REASON_MISC: u8 = 1;
+const END_REASON_EXITPOLICY: u8 = 4;
 const REQUEST_LEN_MAX: usize = 32_768;
 const FIXED_SENDME_INC_CELLS: u32 = 100;
 const TRUNCATED_EXTENSIONS: [u8; 1] = [1];
@@ -481,6 +483,10 @@ impl Network {
                 let relay = self.hop(at).relay;
                 if self.relays[relay].behavior == Behavior::SilentExit {
                     return;
+                }
+                if self.relays[relay].behavior == Behavior::RefusingExit {
+                    let reason = [END_REASON_EXITPOLICY];
+                    return self.send_back(link, at, RelayCommand::End, stream_id, &reason);
                 }
                 self.hop(at).streams.push(stream_id);
                 self.begun_now.insert((at, stream_id));

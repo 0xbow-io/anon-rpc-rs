@@ -72,7 +72,9 @@ pub fn of_end_reason(reason: u8) -> Kind {
     match reason {
         END_REASON_RESOLVEFAILED => Kind::RemoteHostResolutionFailed,
         END_REASON_CONNECTREFUSED => Kind::RemoteConnectionRefused,
-        END_REASON_EXITPOLICY => Kind::ExitPolicyRejected,
+        END_REASON_EXITPOLICY if !sim_canary!("client-exit-refusal-unnamed") => {
+            Kind::ExitPolicyRejected
+        }
         END_REASON_DESTROY => Kind::CircuitCollapse,
         END_REASON_DONE => Kind::RemoteStreamClosed,
         END_REASON_TIMEOUT => Kind::ExitTimeout,
