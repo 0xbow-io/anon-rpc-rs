@@ -85,7 +85,11 @@ impl Stream for Spans {
             match self.0.poll_next(cx) {
                 Poll::Ready(Some(Event::Span(span))) => {
                     let name = format!("tor.{}.{}", span.component, span.event);
-                    return Poll::Ready(Some(LogEntry::span(name, span.elapsed_ms)));
+                    return Poll::Ready(Some(LogEntry::span_with(
+                        name,
+                        span.elapsed_ms,
+                        &span.detail,
+                    )));
                 }
                 Poll::Ready(Some(Event::Progress(_) | Event::Ready | Event::Blocked(_))) => {}
                 Poll::Ready(None) => return Poll::Ready(None),

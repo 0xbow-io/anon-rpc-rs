@@ -394,6 +394,10 @@ impl<T: Transport> Client<T> {
             };
             match launched {
                 Ok(circ) => {
+                    if pending.attempts > 0 {
+                        let attempt = alloc::format!("{}", pending.attempts + 1);
+                        self.span(Component::Stream, "relaunch", &attempt);
+                    }
                     pending.attempts += 1;
                     pending.circ = Some(circ);
                 }

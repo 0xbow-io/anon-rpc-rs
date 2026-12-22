@@ -298,7 +298,13 @@ impl<T: Transport> Client<T> {
                 circ_id,
                 hops,
                 cause,
-            } => self.on_circuit_closed(conn, circ_id, cause.kind(hops)),
+            } => self.on_circuit_closed(
+                conn,
+                circ_id,
+                cause.kind(hops),
+                cause.destroy_reason(),
+                hops,
+            ),
             Note::Connected {
                 circ_id, stream_id, ..
             } => self.on_stream_connected(conn, circ_id, stream_id),

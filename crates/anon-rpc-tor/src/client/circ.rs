@@ -292,7 +292,12 @@ impl<T: Transport> Client<T> {
             exit_stalled: false,
         };
         let id = self.circs.insert(circ).ok_or(Kind::TransientFailure)?;
-        self.span(Component::Circuit, "launch", "");
+        let channel = if self.chans.is_open(conn) {
+            "open"
+        } else {
+            "waiting"
+        };
+        self.span(Component::Circuit, "launch", channel);
         if self.chans.is_open(conn) {
             self.create(id);
         }
@@ -442,14 +447,25 @@ impl<T: Transport> Client<T> {
         self.serve_pending();
     }
 
-    pub(crate) fn on_circuit_closed(&mut self, conn: ConnId, wire: u32, kind: Kind) {
+    pub(crate) fn on_circuit_closed(
+        &mut self,
+        conn: ConnId,
+        wire: u32,
+        kind: Kind,
+        destroy_reason: Option<u8>,
+        hops: usize,
+    ) {
         if let Some(id) = self.circs.by_wire(conn, wire) {
-            self.drop_circuit(id, kind, false);
+            let detail = match destroy_reason {
+                Some(reason) => alloc::format!("{} destroy {reason} hops {hops}", kind.name()),
+                None => alloc::format!("{} hops {hops}", kind.name()),
+            };
+            self.drop_circuit(id, kind, false, &detail);
         }
     }
 
     pub(crate) fn close_circuit(&mut self, id: CircId, kind: Kind) {
-        self.drop_circuit(id, kind, true);
+        self.drop_circuit(id, kind, true, kind.name());
     }
 
     pub(crate) fn retire_circuit(&mut self, id: CircId) {
@@ -476,11 +492,11 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    fn drop_circuit(&mut self, id: CircId, kind: Kind, send_destroy: bool) {
+    fn drop_circuit(&mut self, id: CircId, kind: Kind, send_destroy: bool, detail: &str) {
         let Some(circ) = self.circs.remove(id) else {
             return;
         };
-        self.span(Component::Circuit, "closed", kind.name());
+        self.span(Component::Circuit, "closed", detail);
         if send_destroy && let Some(wire) = circ.wire() {
             let out = self
                 .chans
@@ -508,7 +524,7 @@ impl<T: Transport> Client<T> {
 
     pub(crate) fn circuits_lost(&mut self, conn: ConnId, kind: Kind) {
         for id in self.circs.on_conn(conn) {
-            self.drop_circuit(id, kind, false);
+            self.drop_circuit(id, kind, false, &alloc::format!("{} channel", kind.name()));
         }
     }
 

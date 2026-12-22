@@ -55,16 +55,28 @@ impl LogEntry {
     }
 
     pub(crate) fn span(name: impl std::fmt::Display, elapsed_ms: u64) -> LogEntry {
+        LogEntry::span_with(name, elapsed_ms, "")
+    }
+
+    pub(crate) fn span_with(
+        name: impl std::fmt::Display,
+        elapsed_ms: u64,
+        detail: &str,
+    ) -> LogEntry {
         #[expect(
             clippy::cast_precision_loss,
             reason = "an elapsed time in milliseconds stays far below 2^53"
         )]
         let elapsed = elapsed_ms as f64;
+        let mut fields = vec![("elapsedMs".into(), LogArg::Number(elapsed))];
+        if !detail.is_empty() {
+            fields.push(("detail".into(), LogArg::String(detail.into())));
+        }
         LogEntry {
             level: LogLevel::Debug,
             args: vec![
                 LogArg::String(format!("span {name}")),
-                LogArg::Object(vec![("elapsedMs".into(), LogArg::Number(elapsed))]),
+                LogArg::Object(fields),
             ],
         }
     }
