@@ -35,6 +35,7 @@
     "metro-transform-worker": "0.83.8",
     "postcss": "^8.5.31",
     "uuid": "^14.0.2",
+    "plist": "^5.0.1",
     "js-yaml": "^4.1.0",
     "glob": "^15.0.0",
     "test-exclude": "^8.0.0",

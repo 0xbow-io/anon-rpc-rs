@@ -21,6 +21,7 @@
   "overrides": {
     "@0xbow/anon-rpc-rs-harness-core": "file:../../../impl/harness-core",
     "uuid": "^14.0.2",
+    "plist": "^5.0.1",
     "zod": "^4.6.7",
     "glob": "^15.0.0",
     "minimatch": "^11.0.10"
