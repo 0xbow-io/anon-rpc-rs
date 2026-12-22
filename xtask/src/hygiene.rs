@@ -28,12 +28,12 @@ pub(crate) fn run(root: &Path) -> Result<bool, String> {
     let tree = tree::Tree::read(root)?;
     coverage::check(&tree)?;
     let mut findings = comments::check(&tree)?;
-    findings.extend(loop_bounds::check(&tree)?);
-    findings.extend(fn_length::check(&tree)?);
-    findings.extend(recursion::check(&tree)?);
-    findings.extend(release_assertions::check(&tree)?);
+    findings.extend(loop_bounds::check(&tree));
+    findings.extend(fn_length::check(&tree));
+    findings.extend(recursion::check(&tree));
+    findings.extend(release_assertions::check(&tree));
     findings.extend(lint_set::check(&tree)?);
-    let shipped = shipped::files(&tree)?;
+    let shipped = shipped::files(&tree);
     findings.extend(banned_text::check(&shipped));
     findings.extend(owned_code::check(&shipped)?);
     findings.extend(locks::check(&shipped));

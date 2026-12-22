@@ -5,6 +5,7 @@ use std::{
 };
 
 use super::cfg::marks_test_scope;
+use crate::rust::{self, ItemKind, Kind, LitKind, Meta, Parsed, Syntax, str_value};
 
 const SOURCE_SPECS: &[&str] = &["*.rs", ":(exclude)third_party"];
 const MANIFEST_SPECS: &[&str] = &[
@@ -22,6 +23,29 @@ pub(crate) struct Source {
     pub(crate) text: String,
     pub(crate) test: bool,
     pub(crate) generated: bool,
+    parsed: Parsed,
+}
+
+impl Source {
+    pub(crate) fn new(
+        path: String,
+        text: String,
+        in_tests: bool,
+        generated: bool,
+    ) -> Result<Self, String> {
+        let parsed = rust::parse(&text).map_err(|error| format!("parse {path}: {error}"))?;
+        Ok(Self {
+            path,
+            text,
+            test: in_tests,
+            generated,
+            parsed,
+        })
+    }
+
+    pub(crate) fn syntax(&self) -> Syntax<'_> {
+        self.parsed.view(&self.text)
+    }
 }
 
 pub(crate) struct Tree {
@@ -37,12 +61,13 @@ impl Tree {
         for path in &paths {
             let text = std::fs::read_to_string(root.join(path))
                 .map_err(|error| format!("read {path}: {error}"))?;
-            texts.insert(path.clone(), text);
+            let parsed = rust::parse(&text).map_err(|error| format!("parse {path}: {error}"))?;
+            texts.insert(path.clone(), (text, parsed));
         }
         let test_paths = test_sources(&texts)?;
         let sources = texts
             .into_iter()
-            .map(|(path, text)| Source {
+            .map(|(path, (text, parsed))| Source {
                 test: test_paths.contains(&path),
                 generated: text
                     .lines()
@@ -50,6 +75,7 @@ impl Tree {
                     .any(|line| GENERATED_MARKERS.iter().any(|marker| line.contains(marker))),
                 path,
                 text,
+                parsed,
             })
             .collect();
         let mut manifests = BTreeMap::new();
@@ -114,15 +140,15 @@ fn tracked(root: &Path, specs: &[&str]) -> Result<Vec<String>, String> {
     Ok(paths)
 }
 
-fn test_sources(texts: &BTreeMap<String, String>) -> Result<BTreeSet<String>, String> {
+fn test_sources(texts: &BTreeMap<String, (String, Parsed)>) -> Result<BTreeSet<String>, String> {
     let mut test_children = BTreeMap::new();
     let mut all_children = BTreeMap::new();
-    for (path, text) in texts {
-        let syntax = syn::parse_file(text).map_err(|error| format!("parse {path}: {error}"))?;
+    for (path, (text, parsed)) in texts {
+        let syntax = parsed.view(text);
         let source_dir = Path::new(path).parent().unwrap_or_else(|| Path::new(""));
         let module_dir = module_directory(path);
         let walk = |inherited| -> Result<Vec<String>, String> {
-            let found = child_modules(&syntax.items, source_dir, &module_dir, inherited)?;
+            let found = child_modules(syntax, source_dir, &module_dir, inherited)?;
             Ok(found
                 .into_iter()
                 .filter(|child| texts.contains_key(child))
@@ -149,8 +175,8 @@ fn test_sources(texts: &BTreeMap<String, String>) -> Result<BTreeSet<String>, St
     Ok(found)
 }
 
-struct Scope<'a> {
-    items: &'a [syn::Item],
+struct Scope {
+    parent: Option<usize>,
     module_dir: PathBuf,
     inside_inline: bool,
     test: bool,
@@ -158,14 +184,14 @@ struct Scope<'a> {
 }
 
 fn child_modules(
-    items: &[syn::Item],
+    syntax: Syntax<'_>,
     source_dir: &Path,
     module_dir: &Path,
     inherited: bool,
 ) -> Result<Vec<String>, String> {
     let mut found = Vec::new();
     let mut scopes = vec![Scope {
-        items,
+        parent: None,
         module_dir: module_dir.to_path_buf(),
         inside_inline: false,
         test: inherited,
@@ -176,79 +202,96 @@ fn child_modules(
         if scope.depth == MODULE_NESTING_MAX {
             return Err(format!("modules nest deeper than {MODULE_NESTING_MAX}"));
         }
-        for item in scope.items {
+        for node in syntax.children(scope.parent) {
+            let Some(item) = syntax.node_item(node) else {
+                continue;
+            };
             if scope.test
-                && let Some(included) = included_source(item, source_dir)
+                && let Some(included) = included_source(syntax, item, source_dir)
             {
                 found.push(included);
                 continue;
             }
-            let syn::Item::Mod(module) = item else {
+            if item.kind != ItemKind::Mod {
                 continue;
-            };
-            let test = scope.test || marks_test_scope(&module.attrs);
+            }
+            let test = scope.test || marks_test_scope(&syntax, &item.attrs);
             let declared_in = if scope.inside_inline {
                 scope.module_dir.as_path()
             } else {
                 source_dir
             };
-            if let Some((_, items)) = &module.content {
-                let module_dir = explicit_path(module).map_or_else(
-                    || scope.module_dir.join(module.ident.to_string()),
+            let name = item.ident.map_or("", |ident| syntax.text(ident));
+            if item.body.is_some() {
+                let module_dir = explicit_path(syntax, item).map_or_else(
+                    || scope.module_dir.join(name),
                     |path| declared_in.join(path),
                 );
                 scopes.push(Scope {
-                    items,
+                    parent: Some(node),
                     module_dir,
                     inside_inline: true,
                     test,
                     depth: scope.depth + 1,
                 });
             } else if test {
-                found.extend(module_candidates(declared_in, &scope.module_dir, module));
+                found.extend(module_candidates(
+                    declared_in,
+                    &scope.module_dir,
+                    name,
+                    explicit_path(syntax, item),
+                ));
             }
         }
     }
     Ok(found)
 }
 
-fn included_source(item: &syn::Item, source_dir: &Path) -> Option<String> {
-    let syn::Item::Macro(item) = item else {
-        return None;
-    };
-    if !item.mac.path.is_ident("include") {
+fn included_source(syntax: Syntax<'_>, item: &rust::Item, source_dir: &Path) -> Option<String> {
+    if item.kind != ItemKind::Macro {
         return None;
     }
-    let file = item.mac.parse_body::<syn::LitStr>().ok()?.value();
+    let [segment] = item.path.as_slice() else {
+        return None;
+    };
+    if syntax.text(*segment) != "include" {
+        return None;
+    }
+    let body = syntax.group(item.body?);
+    if body.len() != 1 || syntax.kind(body.start) != Some(Kind::Literal(LitKind::Str)) {
+        return None;
+    }
+    let file = str_value(syntax.text(body.start))?;
     Some(slashed(&source_dir.join(file)))
 }
 
-fn module_candidates(declared_in: &Path, module_dir: &Path, module: &syn::ItemMod) -> Vec<String> {
-    if let Some(path) = explicit_path(module) {
+fn module_candidates(
+    declared_in: &Path,
+    module_dir: &Path,
+    name: &str,
+    explicit: Option<String>,
+) -> Vec<String> {
+    if let Some(path) = explicit {
         return vec![slashed(&declared_in.join(path))];
     }
-    let name = module.ident.to_string();
     vec![
         slashed(&module_dir.join(format!("{name}.rs"))),
         slashed(&module_dir.join(name).join("mod.rs")),
     ]
 }
 
-fn explicit_path(module: &syn::ItemMod) -> Option<String> {
-    module.attrs.iter().find_map(|attribute| {
-        if !attribute.path().is_ident("path") {
+fn explicit_path(syntax: Syntax<'_>, item: &rust::Item) -> Option<String> {
+    item.attrs.iter().find_map(|&attribute| {
+        if !syntax.attr_is(attribute, "path") {
             return None;
         }
-        let syn::Meta::NameValue(value) = &attribute.meta else {
+        let Meta::NameValue { value } = &syntax.attrs.get(attribute)?.meta else {
             return None;
         };
-        let syn::Expr::Lit(expression) = &value.value else {
+        if value.len() != 1 || syntax.kind(value.start) != Some(Kind::Literal(LitKind::Str)) {
             return None;
-        };
-        let syn::Lit::Str(path) = &expression.lit else {
-            return None;
-        };
-        Some(path.value())
+        }
+        str_value(syntax.text(value.start))
     })
 }
 

@@ -36,13 +36,8 @@ mod tests {
 const NEGATIVE_EXPECTED: &[usize] = &[2, 5];
 
 pub(crate) fn self_test() -> Result<(), String> {
-    let negative = Source {
-        path: "negative.rs".to_owned(),
-        text: NEGATIVE.to_owned(),
-        test: false,
-        generated: false,
-    };
-    let (file, _) = shipped::parse(&negative)?;
+    let negative = Source::new("negative.rs".to_owned(), NEGATIVE.to_owned(), false, false)?;
+    let (file, _) = shipped::parse(&negative);
     let found = matches(&file)
         .into_iter()
         .map(|(line, _)| line)

@@ -1,6 +1,5 @@
-use syn::visit::Visit;
-
 use super::{Finding, cfg::skipped, scope, tree::Tree};
+use crate::rust::{self, Event, ItemKind, NodeKind, Syntax};
 
 const CHECK: &str = "debug-assertion";
 
@@ -32,12 +31,12 @@ pub(crate) fn self_test() -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
+pub(crate) fn check(tree: &Tree) -> Vec<Finding> {
     let mut findings = Vec::new();
     for modules in scope::crates(tree) {
         for module in modules {
             let source = module.source;
-            for line in debug_assertions(&source.path, &source.text)? {
+            for line in scan(source.syntax()) {
                 findings.push(Finding {
                     check: CHECK,
                     path: source.path.clone(),
@@ -49,51 +48,44 @@ pub(crate) fn check(tree: &Tree) -> Result<Vec<Finding>, String> {
             }
         }
     }
-    Ok(findings)
+    findings
 }
 
 fn debug_assertions(path: &str, text: &str) -> Result<Vec<usize>, String> {
-    let syntax = syn::parse_file(text).map_err(|error| format!("parse {path}: {error}"))?;
-    let mut finder = Finder { lines: Vec::new() };
-    finder.visit_file(&syntax);
-    Ok(finder.lines)
+    let parsed = rust::parse(text).map_err(|error| format!("parse {path}: {error}"))?;
+    Ok(scan(parsed.view(text)))
 }
 
-struct Finder {
-    lines: Vec<usize>,
-}
-
-impl<'ast> Visit<'ast> for Finder {
-    fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
-        if !skipped(&node.attrs) {
-            syn::visit::visit_item_mod(self, node);
+fn scan(syntax: Syntax<'_>) -> Vec<usize> {
+    let mut lines = Vec::new();
+    let mut walk = syntax.walk();
+    // Bound: each event advances the walk through a finite node list.
+    while let Some(event) = walk.next_event() {
+        match event {
+            Event::Enter(node) => {
+                let Some(item) = syntax.node_item(node) else {
+                    continue;
+                };
+                let guarded = matches!(
+                    item.kind,
+                    ItemKind::Mod | ItemKind::Impl | ItemKind::Fn | ItemKind::ImplFn
+                );
+                if guarded && skipped(&syntax, &item.attrs) {
+                    walk.skip();
+                }
+            }
+            Event::Leaf(node) => {
+                let Some(NodeKind::Macro { path, .. }) = syntax.node_kind(node) else {
+                    continue;
+                };
+                if let Some(&segment) = syntax.segment_tokens(path.clone()).last()
+                    && DEBUG_ASSERTIONS.contains(&syntax.text(segment))
+                {
+                    lines.push(syntax.line(segment));
+                }
+            }
+            Event::Exit(_) => {}
         }
     }
-
-    fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
-        if !skipped(&node.attrs) {
-            syn::visit::visit_item_impl(self, node);
-        }
-    }
-
-    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
-        if !skipped(&node.attrs) {
-            syn::visit::visit_item_fn(self, node);
-        }
-    }
-
-    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
-        if !skipped(&node.attrs) {
-            syn::visit::visit_impl_item_fn(self, node);
-        }
-    }
-
-    fn visit_macro(&mut self, node: &'ast syn::Macro) {
-        if let Some(segment) = node.path.segments.last()
-            && DEBUG_ASSERTIONS.contains(&segment.ident.to_string().as_str())
-        {
-            self.lines.push(segment.ident.span().start().line);
-        }
-        syn::visit::visit_macro(self, node);
-    }
+    lines
 }

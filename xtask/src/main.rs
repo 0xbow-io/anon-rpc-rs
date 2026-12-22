@@ -22,6 +22,7 @@ mod fixtures;
 mod hygiene;
 mod jni;
 mod notices;
+mod rust;
 mod toml;
 mod tor_kinds;
 mod version;
