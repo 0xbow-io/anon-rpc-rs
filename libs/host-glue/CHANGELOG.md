@@ -6,7 +6,7 @@ The host-glue library has no release, and its API might change before 0.1.0.
 
 ### Added
 
-- node-api, moved from this repository's Node.js addon: Node-API 8 declarations, the `method!`, `js_object!` and `module!` macros, value conversions, `Buffer`, `Object`, and promises that any thread settles.
+- node-api, copied from the Privacy Pools SDK: Node-API 8 declarations, the `method!`, `js_object!` and `module!` macros, value conversions, `Buffer`, `Object`, and promises that any thread settles.
 - `External`, which hands JavaScript a tagged Rust value, `deferred_named`, and the `u32` and `()` answers.
 - wasm-abi, the crossing between a WebAssembly module and hand-written glue: argument buffers, the result and thrown errors, handle tables, arrays the glue holds, the host's entropy, and the glue's runtime `js/wasm_abi.js`.
 - `MAX_STRING_BYTES`, the most bytes of UTF-8 that node-api reads from one JavaScript string.
