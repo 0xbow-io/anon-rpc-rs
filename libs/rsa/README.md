@@ -78,16 +78,18 @@ The verdicts agree everywhere except in the classes below, where an oracle's pol
 
 `aws-lc-rs` has no parameters for RSASSA-PSS with SHA-1 or SHA-224, or with a salt other than the digest's length, nor for RSASSA-PKCS1-v1_5 with SHA-224, so the target doesn't compare those inputs with it. Both oracles refuse `e = 1`, as `rsa-verify` does. `rsa` 0.9.10 verified an RSASSA-PSS signature `s >= n`, and a representative with a nonzero octet above `emLen = k - 1`, as the signature the mutation started from. `rsa` 0.10.0 refuses both, as `rsa-verify` does, and the target holds it to that.
 
-The replay runs the target on 2,000 inputs generated from each of two seeds, twice per seed. It requires the two runs to agree on every count, every check and class to be reached, every planted bug to be caught, and each seed's digest of the verdicts to equal the committed one. The digest covers the first-party verdicts only. The `libs-fuzz-check` gate replays without the fuzz crate's `oracle` feature, so it doesn't build `aws-lc-rs` and uses `rsa` only to make the keys and signatures. Each verdict is then checked against the committed digest, and each canary against the first-party verdict:
+The replay runs the target on 2,000 inputs generated from each of two seeds, twice per seed. It requires the two runs to agree on every count, every check and class to be reached, every planted bug to be caught, and each seed's digest of the verdicts to equal the committed one. The digest covers the first-party verdicts only. Without the fuzz crate's `oracle` feature, the replay doesn't build `aws-lc-rs` and uses `rsa` only to make the keys and signatures. It then checks each verdict against the committed digest, and each canary against the first-party verdict. Run both seeds from the repository root:
 
 ```sh
-cargo xtask libs rsa replay
+cargo run --release --locked --manifest-path libs/rsa/fuzz/Cargo.toml --example replay --no-default-features -- --seed 1 --digest 77535481658f0c93
+cargo run --release --locked --manifest-path libs/rsa/fuzz/Cargo.toml --example replay --no-default-features -- --seed 2 --digest 8cd14dde6794f250
 ```
 
-The release gate `libs-fuzz-oracles` replays the same seeds with the oracles and the same digests:
+With the oracles, the same seeds must give the same digests:
 
 ```sh
-cargo xtask libs rsa replay --oracle
+cargo run --release --locked --manifest-path libs/rsa/fuzz/Cargo.toml --example replay -- --seed 1 --digest 77535481658f0c93
+cargo run --release --locked --manifest-path libs/rsa/fuzz/Cargo.toml --example replay -- --seed 2 --digest 8cd14dde6794f250
 ```
 
 ## Benchmarks
@@ -151,13 +153,9 @@ The Lean specification is under `lean/`. `crates/rsa-verify/lean/check.sh` extra
 
 `certificate_verify_correct` proves that the `x509` module reads a certificate's key and signature identifiers, checks one against the other and verifies as the specification's `Rsa.Spec.X509` does. `pss_schemes_spec`, `pkcs1_schemes_spec` and `key_allowed_spec` prove that the `tls` module's schemes carry the code points, hashes and key rules of `Rsa.Spec.Tls`.
 
-The main theorems build on a proof for each part of the crate: the conversions OS2IP and I2OSP, the checks of section 3.1, RSAVP1, MGF1, EMSA-PSS-VERIFY and EMSA-PKCS1-v1_5. The Montgomery exponentiation comes from `ecc-field`, whose proofs cover its 64-bit and WebAssembly forms. The hashes come from `sha2-hmac`, whose proofs show its portable and aarch64 code equal to FIPS 180-4, and its `x86_64` and WebAssembly SIMD code equal to the portable code. This crate's theorems are stated for the aarch64 build; no other target has an extraction of `rsa-verify`. The `rsa-verify-lean` gate of `cargo xtask test` runs the check.
+The main theorems build on a proof for each part of the crate: the conversions OS2IP and I2OSP, the checks of section 3.1, RSAVP1, MGF1, EMSA-PSS-VERIFY and EMSA-PKCS1-v1_5. The Montgomery exponentiation comes from `ecc-field`, whose proofs cover its 64-bit and WebAssembly forms. The hashes come from `sha2-hmac`, whose proofs show its portable and aarch64 code equal to FIPS 180-4, and its `x86_64` and WebAssembly SIMD code equal to the portable code. This crate's theorems are stated for the aarch64 build; no other target has an extraction of `rsa-verify`. `crates/rsa-verify/lean/check.sh` runs the check.
 
-Kani proves every `unsafe` block of `rsa-bench-meter`:
-
-```sh
-cargo xtask kani --package rsa-bench-meter
-```
+Kani proves every `unsafe` block of `rsa-bench-meter` with the three harnesses in its `counting` and `stack` modules.
 
 ## License
 

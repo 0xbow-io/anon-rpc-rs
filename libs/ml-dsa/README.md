@@ -93,10 +93,10 @@ The full sets of NIST's ACVP server and Wycheproof aren't committed. `lean/vecto
 
 ```sh
 python3 -I libs/ml-dsa/lean/vectors-official/official.py DOWNLOAD_DIR
-cargo xtask libs ml-dsa official
+ML_DSA_REQUIRE_VECTORS_FULL=1 cargo test --release --locked -p ml-dsa-verify --test kat official_vector_sets -- --nocapture
 ```
 
-Replace `DOWNLOAD_DIR` with the directory that holds the downloaded sources. `official.py` lists the files it reads and checks each one's SHA-256 digest before it writes anything. In this repository the release gate `ml-dsa-lean-full` runs both steps, with `LEAN_CHECK_OFFICIAL_SOURCES` naming that directory, and runs the specification on the same sets.
+Replace `DOWNLOAD_DIR` with the directory that holds the downloaded sources. `official.py` lists the files it reads and checks each one's SHA-256 digest before it writes anything.
 
 ## Differences from the incumbents
 
@@ -136,16 +136,18 @@ Four canaries stand in for a broken verifier, and the harness must tell each one
 - A verifier that leaves the pre-hash's object identifier out of HashML-DSA's `M'`.
 - A verifier that skips HintBitUnpack's check that the bytes after the last hint position are zero.
 
-The replay runs the target on 2,000 inputs generated from each of two seeds, twice per seed. It fails unless the two runs agree on every count and every check and class is reached. It also fails unless every canary fires each time it is armed and each seed's digest of the verdicts equals the committed one. The digest covers the first-party verdicts only. The `libs-fuzz-check` gate replays without the fuzz crate's `oracle` feature, so it builds neither `libcrux-ml-dsa` nor `fips204`, and uses RustCrypto's `ml-dsa` only to make the keys and signatures. Each verdict is then checked against the committed digest, and each canary against the first-party verdict:
+The replay runs the target on 2,000 inputs generated from each of two seeds, twice per seed. It fails unless the two runs agree on every count and every check and class is reached. It also fails unless every canary fires each time it is armed and each seed's digest of the verdicts equals the committed one. The digest covers the first-party verdicts only. Without the fuzz crate's `oracle` feature, the replay builds neither `libcrux-ml-dsa` nor `fips204`, and uses RustCrypto's `ml-dsa` only to make the keys and signatures. It then checks each verdict against the committed digest, and each canary against the first-party verdict. Run both seeds from the repository root:
 
 ```sh
-cargo xtask libs ml-dsa replay
+cargo run --release --locked --manifest-path libs/ml-dsa/fuzz/Cargo.toml --example replay --no-default-features -- --seed 1 --digest b6b1a54b2a2c8df2
+cargo run --release --locked --manifest-path libs/ml-dsa/fuzz/Cargo.toml --example replay --no-default-features -- --seed 2 --digest e5273c5b5e8b7806
 ```
 
-The release gate `libs-fuzz-oracles` replays the same seeds with the oracles and the same digests:
+With the oracles, the same seeds must give the same digests:
 
 ```sh
-cargo xtask libs ml-dsa replay --oracle
+cargo run --release --locked --manifest-path libs/ml-dsa/fuzz/Cargo.toml --example replay -- --seed 1 --digest b6b1a54b2a2c8df2
+cargo run --release --locked --manifest-path libs/ml-dsa/fuzz/Cargo.toml --example replay -- --seed 2 --digest e5273c5b5e8b7806
 ```
 
 ## Benchmarks
@@ -190,7 +192,7 @@ The Lean specification is under `lean/`. `crates/ml-dsa-verify/lean/check.sh` ex
 
 `verify_correct` is the main theorem. It covers every public key, message, context and signature, of any length. Decoding the key and calling `verify` finishes without a panic, and it accepts exactly when FIPS 204's ML-DSA.Verify returns true under `Bounds.profile`. `verify_prehash_correct` proves the same for `verify_prehash` and HashML-DSA.Verify with each of the 12 pre-hash functions. Both theorems also cover the algorithms without limits: the crate accepts only signatures those accept, and it refuses a signature they accept only when a sampling loop reaches its limit. Each theorem rests on Lean's three standard axioms.
 
-The main theorems build on a proof for each part of the crate. Those proofs show that Montgomery reduction, `reduce32` and the conditional addition of `q` return the representatives their callers rely on, for every input in the range each documents. They show that the division-free Decompose equals FIPS 204's Decompose on all of `[0, q)` for both values of `γ2`, so `high_bits` and `use_hint_row` compute HighBits and UseHint. `ntt` computes FIPS 204's NTT and `invntt_tomont` computes NTT⁻¹ times `2^32`, both modulo `q` and within the bounds their comments give, and the pointwise products are MultiplyNTT times `2^-32`. `unpack_t1` and `unpack_z` read the same coefficients as pkDecode's SimpleBitUnpack and sigDecode's BitUnpack, and `pack_bits` writes the bytes of SimpleBitPack. `hint_is_valid` accepts exactly the hints HintBitUnpack accepts, and `hint_row` returns the strictly increasing positions of the ones in each row of the hint it returns. `rej_ntt_poly` and its two- and four-lane forms return RejNTTPoly's coefficients for each seed, or refuse exactly when RejNTTPoly needs more than six SHAKE128 blocks. `sample_in_ball` returns SampleInBall's challenge, or refuses exactly when SampleInBall needs more than two SHAKE256 blocks. `ParameterSet::oid` writes RFC 9881's algorithm identifiers, `from_oid` returns the parameter set whose identifier it is given and no other, and `PreHash::oid` and `PreHash::digest` give the OID and the digest of each pre-hash function in the specification. `VerifyingKey::decode` refuses every length but the one in Table 2, and otherwise holds what pkDecode returns. The Rust parameter sets carry the values of FIPS 204 Table 1. The `ml-dsa-verify-lean` gate of `cargo xtask test` runs the check.
+The main theorems build on a proof for each part of the crate. Those proofs show that Montgomery reduction, `reduce32` and the conditional addition of `q` return the representatives their callers rely on, for every input in the range each documents. They show that the division-free Decompose equals FIPS 204's Decompose on all of `[0, q)` for both values of `γ2`, so `high_bits` and `use_hint_row` compute HighBits and UseHint. `ntt` computes FIPS 204's NTT and `invntt_tomont` computes NTT⁻¹ times `2^32`, both modulo `q` and within the bounds their comments give, and the pointwise products are MultiplyNTT times `2^-32`. `unpack_t1` and `unpack_z` read the same coefficients as pkDecode's SimpleBitUnpack and sigDecode's BitUnpack, and `pack_bits` writes the bytes of SimpleBitPack. `hint_is_valid` accepts exactly the hints HintBitUnpack accepts, and `hint_row` returns the strictly increasing positions of the ones in each row of the hint it returns. `rej_ntt_poly` and its two- and four-lane forms return RejNTTPoly's coefficients for each seed, or refuse exactly when RejNTTPoly needs more than six SHAKE128 blocks. `sample_in_ball` returns SampleInBall's challenge, or refuses exactly when SampleInBall needs more than two SHAKE256 blocks. `ParameterSet::oid` writes RFC 9881's algorithm identifiers, `from_oid` returns the parameter set whose identifier it is given and no other, and `PreHash::oid` and `PreHash::digest` give the OID and the digest of each pre-hash function in the specification. `VerifyingKey::decode` refuses every length but the one in Table 2, and otherwise holds what pkDecode returns. The Rust parameter sets carry the values of FIPS 204 Table 1.
 
 The functions the crate calls in `keccak-kmac` and `sha2-hmac` are external declarations in the extraction. `MlDsaVerify/FunsExternal.lean` takes each from that crate's own extraction, where its proofs show the sponges equal FIPS 202 and the hashes equal FIPS 180-4.
 

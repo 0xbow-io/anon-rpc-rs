@@ -194,8 +194,7 @@ fn official_vector_sets() {
             dir.display()
         );
         println!(
-            "skipped: {} is missing; `cargo xtask libs ml-dsa official <download dir>` writes and \
-             runs it",
+            "skipped: {} is missing; `libs/ml-dsa/lean/vectors-official/official.py <download dir>` writes it",
             dir.display()
         );
         return;
