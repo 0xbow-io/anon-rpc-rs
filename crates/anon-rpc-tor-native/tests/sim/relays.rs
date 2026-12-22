@@ -65,6 +65,10 @@ impl Relays {
         cx.waker().wake_by_ref();
     }
 
+    pub fn cut_all(&mut self) {
+        self.links.clear();
+    }
+
     fn accept(&mut self, cx: &mut Context<'_>) -> bool {
         let mut moved = false;
         for (relay, listener) in &self.listeners {

@@ -78,6 +78,15 @@ the stream's channel at the end of the pass. The reader then wakes once per
 pass, not once per cell, and the channel holds `STREAM_CHUNKS_MAX` chunks. The
 driver builds a span event only when something subscribes to events.
 
+A writer waits for room. The client holds up to 1 MiB of unsent data per
+stream and ends a stream that would pass it. A stream starts with credit for
+a whole outbox, so a small call never waits for a grant. Past that, the driver
+grants write credit up to the room left in the stream's outbox, over a channel
+of `CREDITS_QUEUED_MAX` grants. `poll_write` takes at most its credit and returns
+`Pending` at none, and the next grant wakes it. The shared command mailbox
+holds no more than a stream's credit, so a slow upload doesn't hold up another
+stream, its own reads or a close.
+
 ## Storage
 
 The client's guard and build-time state lives in the state directory and
@@ -122,6 +131,7 @@ bound returns a typed failure or ends the one stream or socket that hit it.
 | `STREAM_BACKLOG_BYTES_MAX` | 4 MiB per stream | The stream ends with `Kind::Internal`. |
 | `WRITE_BYTES_MAX` | 64 KiB per write | A write takes at most this much. |
 | `STREAM_CHUNKS_MAX` | 2 chunks per stream | Further bytes wait in the stream's backlog. |
+| `CREDITS_QUEUED_MAX` | 2 grants per stream | Further room joins the next grant. |
 | `SUBSCRIBERS_MAX` | 64 subscribers | A new subscriber's events end at once. |
 | `EVENTS_QUEUE_MAX` | 256 events per subscriber | Events for a subscriber that falls behind are dropped. |
 | `STORED_BYTES_MAX` | 64 MiB per file | The read fails with `DiskError::TooLarge`. |
@@ -138,8 +148,6 @@ never nest, which makes that attribution exact.
 
 - A stream whose reader falls behind by more than its backlog bound ends with
   `Kind::Internal`. Arti applies back-pressure through the circuit window.
-- The client accepts up to 1 MiB of unsent data per stream and doesn't report
-  when it drains, so a writer can't wait for room. Arti's `DataStream` waits.
 - A bootstrap waits for every microdescriptor. Arti reports a usable directory
   when it holds enough to build paths.
 
@@ -150,10 +158,15 @@ never nest, which makes that attribution exact.
 `tests/sim` runs the driver under the poll loop's `sim::World` against the
 relays, directory authorities and onion service of `anon-rpc-tor-sim`. Each
 seed plans a run. A run has a fault and opens on three isolation groups, some
-with slow readers. An open echoes up to 200,000 bytes. That stays under the
-stream window of 500 cells, because the simulated exit sends no stream-level
-`SENDME`, and it's enough for a slow reader to fill a stream's channel. Some runs add an onion service, an idle stretch past the
-consensus lifetime, or a restart on the stored state.
+with slow readers. An open echoes up to 200,000 bytes, enough for a slow
+reader to fill a stream's channel. On a circuit without congestion control the
+simulated exit sends a stream-level `SENDME` every 50 cells. Some runs add an
+onion service, an idle stretch past the consensus lifetime, or a restart on the
+stored state.
+
+The upload checks send 3 MiB on one stream beside a small call on another
+isolation group, close the driver while a write waits for room, and cut every
+relay link while a write waits.
 
 The faults:
 
@@ -190,6 +203,7 @@ Each canary in `src/sim.rs` arms one driver mistake:
 - A dropped `WakeAt`.
 - Merged isolation keys.
 - Data dropped for a full stream.
+- A write past the room in the client's outbox.
 - A permission failure reported as an access failure.
 
 A committed seed must catch

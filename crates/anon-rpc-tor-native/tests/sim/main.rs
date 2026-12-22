@@ -3,6 +3,7 @@ mod disk;
 mod plan;
 mod relays;
 mod run;
+mod upload;
 mod verdict;
 
 use anon_rpc_tor_native::sim::CANARIES;
@@ -10,6 +11,7 @@ use anon_rpc_tor_native::sim::CANARIES;
 use crate::close::{CLOSE_SEEDS, close_checks};
 use crate::plan::{Fault, GROUPS, Plan, burst, plan, refusing, shrink_steps};
 use crate::run::{Opened, Outcome, run};
+use crate::upload::{UPLOAD_SEEDS, upload_checks};
 use crate::verdict::{Verdict, refused_before_connected, verdict};
 
 const SEEDS: &[u64] = &[0, 1, 3, 4, 5, 7, 8, 10, 13, 14, 15, 17, 19, 24, 91, 1009];
@@ -146,6 +148,15 @@ fn a_closing_driver_flushes_once_and_ends_by_its_limit() {
 }
 
 #[test]
+fn a_large_upload_waits_for_room_without_stalling_the_driver() {
+    for &seed in UPLOAD_SEEDS {
+        if let Err(reason) = upload_checks(seed, None) {
+            panic!("{reason}");
+        }
+    }
+}
+
+#[test]
 fn every_canary_is_caught() {
     let mut uncaught = Vec::new();
     for canary in CANARIES {
@@ -157,6 +168,13 @@ fn every_canary_is_caught() {
                     Verdict::Pass(_) | Verdict::Inconclusive(_) => None,
                 },
             )
+            .or_else(|| {
+                UPLOAD_SEEDS.iter().find_map(|&seed| {
+                    upload_checks(seed, Some(canary.name))
+                        .err()
+                        .map(|reason| (seed, reason))
+                })
+            })
             .or_else(|| {
                 CLOSE_SEEDS.iter().find_map(|&seed| {
                     close_checks(seed, Some(canary.name))

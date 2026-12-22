@@ -94,6 +94,7 @@ const END_REASON_MISC: u8 = 1;
 const END_REASON_EXITPOLICY: u8 = 4;
 const REQUEST_LEN_MAX: usize = 32_768;
 const FIXED_SENDME_INC_CELLS: u32 = 100;
+const STREAM_SENDME_INC_CELLS: u32 = 50;
 const TRUNCATED_EXTENSIONS: [u8; 1] = [1];
 
 fn extensions_ok(message: &[u8]) -> bool {
@@ -129,6 +130,7 @@ pub struct Hop {
     served_dir: bool,
     sendme_inc: u32,
     data_cells: u32,
+    stream_cells: BTreeMap<u16, u32>,
     rend_cookie: Option<[u8; COOKIE_LEN]>,
     joined: Option<Joined>,
 }
@@ -389,6 +391,7 @@ impl Network {
                 FIXED_SENDME_INC_CELLS
             },
             data_cells: 0,
+            stream_cells: BTreeMap::new(),
             rend_cookie: None,
             joined: None,
         }));
@@ -404,10 +407,15 @@ impl Network {
         for _ in 0..self.hops.len() {
             if let Some(tag) = self.hop(at).layer.decrypt_forward(body) {
                 let data = RelayCell::decode(body)
-                    .is_ok_and(|cell| cell.command == RelayCommand::Data as u8);
+                    .ok()
+                    .filter(|cell| cell.command == RelayCommand::Data as u8)
+                    .map(|cell| cell.stream_id);
                 self.handle(link, at, body);
-                if data && self.hops[at].is_some() {
+                if let Some(stream) = data
+                    && self.hops[at].is_some()
+                {
                     self.count_data(link, at, &tag);
+                    self.count_stream_data(link, at, stream);
                 }
                 return;
             }
@@ -519,6 +527,7 @@ impl Network {
                 self.fed.remove(&(at, stream_id));
                 self.hop(at).streams.retain(|&s| s != stream_id);
                 self.hop(at).dir_streams.remove(&stream_id);
+                self.hop(at).stream_cells.remove(&stream_id);
             }
             Some(RelayCommand::EstablishRendezvous) => {
                 self.log_onion(at, command, &data);
@@ -630,6 +639,18 @@ impl Network {
             0,
             &relay_msg::sendme_v1(tag),
         );
+    }
+
+    fn count_stream_data(&mut self, link: &mut Link, at: usize, stream: u16) {
+        let hop = self.hop(at);
+        if hop.sendme_inc != FIXED_SENDME_INC_CELLS || !hop.streams.contains(&stream) {
+            return;
+        }
+        let cells = hop.stream_cells.entry(stream).or_insert(0);
+        *cells += 1;
+        if cells.is_multiple_of(STREAM_SENDME_INC_CELLS) {
+            self.send_back(link, at, RelayCommand::Sendme, stream, &[]);
+        }
     }
 
     fn first_hop(&mut self, at: usize) -> usize {
