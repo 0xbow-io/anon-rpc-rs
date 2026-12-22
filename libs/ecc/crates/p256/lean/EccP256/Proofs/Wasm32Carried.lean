@@ -19,6 +19,7 @@ import EccP256.Proofs.Verify
 import EccP256.Proofs.Sign
 import EccP256.Proofs.Encode
 import EccP256.Proofs.Vartime.Verify
+import EccP256.Proofs.Vartime.Verdict
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -38,3 +39,4 @@ carry_over
   ecc_p256.point_mul_base_spec ecc_p256.to_point_spec ecc_p256.point_projective_spec
   ecc_p256.random_scalar_spec ecc_p256.exp_spec ecc_p256.element_to_shared_secret_spec
   ecc_p256.affine_generator_spec ecc_p256.vartime.verify_prehash_spec
+  ecc_p256.vartime.verify_prehash_eq ecc_p256.vartime.verdict_eq ecc_p256.vartime.verify_der_spec
