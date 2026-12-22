@@ -78,6 +78,7 @@ pub enum Fault {
     ExtendsRefused,
     SlowerThanHistory,
     RefusingExits,
+    LostTunnels,
     GuardHangsUp,
     MitmTls { relay: usize },
     BrokenTls { relay: usize },
@@ -175,6 +176,7 @@ pub struct Observed {
     pub held_microdesc_len: usize,
     pub idle_links: Option<usize>,
     pub guard_link_open: Option<bool>,
+    pub lost_tunnels: usize,
 }
 
 pub struct Outcome {
@@ -354,6 +356,17 @@ pub fn extends_refused_plan(seed: u64) -> Plan {
         opens: opens_on_keys(1),
         later: new_keys(),
         warm: Warm::Cold,
+        refresh: false,
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+pub fn lost_tunnels_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::LostTunnels,
+        opens: opens_on_keys(1),
+        later: new_keys().into_iter().take(1).collect(),
         refresh: false,
         onion: None,
         ..plan(seed)
@@ -1226,6 +1239,9 @@ impl Driver {
             let first = u64::try_from(plan.opens.len()).expect("few opens");
             if plan.fault == Fault::ExtendsRefused {
                 self.refuse_until_ms = Some(self.mono_ms + EXTENDS_REFUSED_MS);
+            }
+            if plan.fault == Fault::LostTunnels {
+                self.observed.lost_tunnels = self.client.sim_close_unused_exits();
             }
             self.open_wave(&plan.later, first);
             self.drive(plan, opens + plan.later.len());

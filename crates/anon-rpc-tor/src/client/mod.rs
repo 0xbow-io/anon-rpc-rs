@@ -332,6 +332,11 @@ impl<T: Transport> Client<T> {
     }
 
     #[cfg(feature = "sim")]
+    pub fn sim_close_unused_exits(&mut self) -> usize {
+        self.close_unused_exits()
+    }
+
+    #[cfg(feature = "sim")]
     pub fn held_consensus_len(&self) -> usize {
         self.boot.consensus_text().len()
     }

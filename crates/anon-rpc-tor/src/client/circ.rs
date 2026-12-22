@@ -507,6 +507,29 @@ impl<T: Transport> Client<T> {
         self.drop_circuit(id, kind, true, kind.name());
     }
 
+    #[cfg(feature = "sim")]
+    pub(crate) fn close_unused_exits(&mut self) -> usize {
+        let exits: Vec<(ConnId, u32)> = self
+            .circs
+            .iter()
+            .filter(|(_, circ)| {
+                circ.purpose == Purpose::Exit && circ.is_built() && circ.streams == 0
+            })
+            .filter_map(|(_, circ)| circ.wire().map(|wire| (circ.conn, wire)))
+            .collect();
+        for (conn, wire) in &exits {
+            let split = self
+                .chans
+                .get_mut(*conn)
+                .and_then(super::chan::Chan::conn)
+                .and_then(crate::conn::Conn::split);
+            if let Some(tunnel) = split.and_then(|(mux, out)| Some((mux.tunnel(*wire)?, out))) {
+                tunnel.0.circuit.destroy(0, tunnel.1);
+            }
+        }
+        exits.len()
+    }
+
     pub(crate) fn retire_circuit(&mut self, id: CircId) {
         let Some(circ) = self.circs.remove(id) else {
             return;

@@ -250,6 +250,11 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                 REFUSING_SEEDS
                     .iter()
                     .find(|&&seed| refusal_check(seed).is_err())
+            })
+            .or_else(|| {
+                LOST_TUNNEL_SEEDS
+                    .iter()
+                    .find(|&&seed| lost_tunnels_check(seed).is_err())
             });
         arm(None);
         match caught {
@@ -854,6 +859,36 @@ fn refusal_check(seed: u64) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+const LOST_TUNNEL_SEEDS: &[u64] = &[0, 1];
+
+fn lost_tunnels_check(seed: u64) -> Result<(), String> {
+    let outcome = client::run_plan(seed, client::lost_tunnels_plan(seed));
+    let observed = &outcome.observed;
+    if observed.lost_tunnels == 0 {
+        return Err(format!(
+            "lost tunnels seed {seed}: no exit circuit was built to lose"
+        ));
+    }
+    let asked = outcome.plan.opens.len() + outcome.plan.later.len();
+    let answered = observed.echoed.len() + observed.failed.len();
+    if answered < asked {
+        return Err(format!(
+            "lost tunnels seed {seed}: {answered} of {asked} opens got an answer after {} tunnels were lost",
+            observed.lost_tunnels
+        ));
+    }
+    passes("lost tunnels", seed, &outcome)
+}
+
+#[test]
+fn an_open_whose_begin_cannot_be_sent_still_ends() {
+    for &seed in LOST_TUNNEL_SEEDS {
+        if let Err(message) = lost_tunnels_check(seed) {
+            panic!("{message}");
+        }
+    }
 }
 
 #[test]

@@ -100,6 +100,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A circuit past its build timeout is closed, not kept until abandoned.",
     },
     Canary {
+        name: "client-unsent-begin-drops-open",
+        sentence: "An open whose BEGIN cannot be sent is dropped without an answer.",
+    },
+    Canary {
         name: "client-relaunch-without-wait",
         sentence: "An open relaunches at once after its circuit is destroyed.",
     },

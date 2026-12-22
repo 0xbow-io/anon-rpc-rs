@@ -74,6 +74,8 @@ while let Some(output) = client.poll_output() {
   3 times it (`tor-basic-utils` `retry.rs`), and each open draws its
   own, so opens that lose one channel together don't relaunch in the
   same tick. After a build timeout it launches at once, as Arti does.
+  An open whose `BEGIN` can't be sent counts an attempt, closes that
+  circuit and waits the same way.
   The open's error carries the kind of the worst loss.
 - A build is timed from its `CREATE2`, as Arti times it from the moment
   the channel is open (`tor-circmgr` `build.rs`). The estimate learns the
