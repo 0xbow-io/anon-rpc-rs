@@ -255,10 +255,6 @@ jobs:
         with:
           key: android
 
-      # NDK r30's headers reject the unversioned target triple that
-      # cargo-ndk 4.1.2 passes bindgen; ee7329a passes a versioned one.
-      - run: cargo install --locked --git https://github.com/bbqsrc/cargo-ndk --rev ee7329a390d29a8082e9ef01fdb6977a064b56d1 cargo-ndk
-
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
         with:
           gradle-version: "9.8.2"
@@ -291,13 +287,16 @@ jobs:
       - run: npm --prefix packages/react-native run build:native -- android
 
       # The Flutter package's prebuilt libraries, for Flutter 3.47.8's
-      # minimum Android API level.
+      # minimum Android API level: the NDK's clang wrapper for each target
+      # at that level links the library.
       - name: Build the Flutter package's Android libraries
         run: |
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
-          cargo ndk --platform 24 -t arm64-v8a -t armeabi-v7a -t x86_64 \
-            rustc --release --locked -p anon-rpc-c-abi --crate-type cdylib
+          bin="$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for target in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
+            clang=$target
+            if [ "$target" = armv7-linux-androideabi ]; then clang=armv7a-linux-androideabi; fi
+            env "CARGO_TARGET_$(echo "$target" | tr a-z- A-Z_)_LINKER=$bin/${clang}24-clang" \
+              cargo rustc --release --locked -p anon-rpc-c-abi --target "$target" --crate-type cdylib
             mkdir -p "flutter-native/$target"
             cp "target/$target/release/libanon_rpc_c_abi.so" "flutter-native/$target/"
           done

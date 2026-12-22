@@ -163,19 +163,23 @@ dependencies {
 }
 
 // The static C ABI library for each Android ABI, which CMake links into
-// libanon_rpc_jni.so. Building it alone lets the release profile's LTO run,
-// which Cargo skips while the crate's rlib is built in the same step.
-val cargoNdk = tasks.register<Exec>("cargoNdk") {
-    workingDir = repositoryRoot
-    environment("ANDROID_NDK_HOME", androidComponents.sdkComponents.ndkDirectory.get().asFile.absolutePath)
-    commandLine(
-        listOf("cargo", "ndk", "--platform", "23") +
-            rustTargets.keys.flatMap { listOf("-t", it) } +
-            listOf("rustc", "--release", "--locked", "-p", "anon-rpc-c-abi", "--crate-type", "staticlib"),
-    )
+// libanon_rpc_jni.so with the NDK at minSdk. A static library needs no
+// linker, so Cargo builds it without the NDK, one target per task: Cargo
+// takes `--crate-type` for one target only. Building it alone lets the
+// release profile's LTO run, which Cargo skips while the crate's rlib is
+// built in the same step.
+val cargoAndroid = rustTargets.values.map { target ->
+    val name = "cargo" + target.split("-").joinToString("") { it.replaceFirstChar(Char::uppercase) }
+    tasks.register<Exec>(name) {
+        workingDir = repositoryRoot
+        commandLine(
+            "cargo", "rustc", "--release", "--locked", "-p", "anon-rpc-c-abi",
+            "--target", target, "--crate-type", "staticlib",
+        )
+    }
 }
 tasks.matching { it.name.startsWith("configureCMake") || it.name.startsWith("buildCMake") }
-    .configureEach { dependsOn(cargoNdk) }
+    .configureEach { dependsOn(cargoAndroid) }
 
 // The host build of the C ABI and its JNI adapter, for JVM unit tests.
 val hostJniDir = layout.buildDirectory.dir("host-jni").get().asFile

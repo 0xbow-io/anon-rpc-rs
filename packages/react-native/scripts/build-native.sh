@@ -8,7 +8,7 @@
 # repository's notice for the Rust crates both SDKs link.
 #
 # Needs what those packages need: Xcode and the Rust iOS targets; Gradle,
-# the Android NDK, cargo-ndk and the Rust Android targets.
+# the Android NDK and the Rust Android targets.
 set -eu
 
 cd "$(dirname "$0")/.."

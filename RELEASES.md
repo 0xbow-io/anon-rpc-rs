@@ -111,6 +111,10 @@ keep their own changelogs, and specification changes are in the
   codec does. Okio's decoder also took URL-safe symbols, missing padding
   and bits set past the last byte, which the library's own documents never
   carry.
+- **Changed: a build from source no longer needs cargo-ndk.** Gradle
+  builds the static C ABI library for each ABI with Cargo alone, and CMake
+  links it with the NDK as before. The React Native package's Android
+  build runs the same Gradle build.
 
 ### Flutter
 
@@ -119,6 +123,9 @@ keep their own changelogs, and specification changes are in the
   package, a release asset beside `anon_rpc_rs`. Depend on it and import
   `package:anon_rpc_rs_http/anon_rpc_rs_http.dart`, and `worker.client`
   behaves as before. `anon_rpc_rs` no longer depends on `http`.
+- **Changed: a build from source no longer needs cargo-ndk.** For
+  Android, the build hook links the library with the NDK's clang wrapper
+  for the target and the app's minimum API level.
 
 ## 0.4.0-beta.3 (2026-12-01)
 
