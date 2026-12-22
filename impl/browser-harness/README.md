@@ -103,9 +103,8 @@ so it also checks that `rpcProvider` answers for mainnet (see
 [The specifier's chain](#the-specifiers-chain)). The gateway in the example is
 a demonstration relay with limited capacity; for production traffic, run a
 gateway you operate. The Rust crate and the Swift, Kotlin, React Native (on iOS
-and Android), Flutter, and Node packages run workers in a sandbox without
-WebAssembly, so tor-js doesn't run there. Their `tor` constructor uses the native
-Tor client instead.
+and Android), Flutter, and Node packages run no worker bundles, so tor-js
+doesn't run there. Their `tor` constructor uses the native Tor client instead.
 
 ### Nym, Nox, and the other published workers
 
