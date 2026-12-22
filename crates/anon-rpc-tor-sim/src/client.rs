@@ -47,6 +47,8 @@ pub const VALID_AFTER_S: u64 = NOW_S - NOW_S % 3_600;
 pub const REFRESH_VALID_AFTER_S: u64 = VALID_AFTER_S + 2 * 3_600;
 pub const REFRESH_WALL_S: u64 = VALID_AFTER_S + dirauth::CONSENSUS_LIFETIME_S - 60;
 const REFRESH_PAYLOAD_LEN: usize = 512;
+const THROTTLED_PAYLOAD_LEN: usize = 400_000;
+const HELD_XOFF_IDLE_MS: u64 = 5_000;
 const CERTS_LIFETIME_S: u64 = 30 * 24 * 3_600;
 const ECHO_PORT: u16 = 443;
 pub const ONION_REQUEST: u64 = 1_000;
@@ -78,6 +80,7 @@ pub enum Fault {
     ExtendsRefused,
     SlowerThanHistory,
     RefusingExits,
+    ThrottlingExits,
     LostTunnels,
     GuardHangsUp,
     MitmTls { relay: usize },
@@ -176,7 +179,9 @@ pub struct Observed {
     pub held_microdesc_len: usize,
     pub idle_links: Option<usize>,
     pub guard_link_open: Option<bool>,
+    pub stale_wakes: Vec<(u64, u64, &'static str)>,
     pub lost_tunnels: usize,
+    pub released_xoffs: usize,
 }
 
 pub struct Outcome {
@@ -356,6 +361,21 @@ pub fn extends_refused_plan(seed: u64) -> Plan {
         opens: opens_on_keys(1),
         later: new_keys(),
         warm: Warm::Cold,
+        refresh: false,
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+pub fn throttled_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::ThrottlingExits,
+        congestion_control: true,
+        opens: vec![OpenPlan {
+            isolation: 0,
+            payload_len: THROTTLED_PAYLOAD_LEN,
+        }],
+        later: Vec::new(),
         refresh: false,
         onion: None,
         ..plan(seed)
@@ -552,6 +572,7 @@ fn behavior(plan: &Plan, index: usize) -> Behavior {
         Fault::SilentRelay { relay } if relay == index => Behavior::Silent,
         Fault::SilentExit { relay } if relay == index => Behavior::SilentExit,
         Fault::RefusingExits => Behavior::RefusingExit,
+        Fault::ThrottlingExits => Behavior::ThrottlingExit,
         _ => Behavior::Honest,
     }
 }
@@ -1100,19 +1121,48 @@ impl Driver {
             .map(|stalled_ms| stalled_ms + STALL_WAIT_MS)
     }
 
+    fn release_xoffs(&mut self) -> bool {
+        let mut released = false;
+        for link in self.links.values_mut() {
+            released |= self.net.release_xoffs(link);
+        }
+        self.observed.released_xoffs += usize::from(released);
+        released
+    }
+
     fn tick(&mut self, busy: bool) -> bool {
         let next_ms = if busy {
             self.mono_ms + STEP_MS
         } else {
             match self.wake_ms {
-                Some(wake_ms) if wake_ms > self.mono_ms => wake_ms,
-                _ => return false,
+                Some(wake_ms) if wake_ms > self.mono_ms => {
+                    let idle = wake_ms - self.mono_ms > HELD_XOFF_IDLE_MS;
+                    if idle && self.release_xoffs() {
+                        return true;
+                    }
+                    wake_ms
+                }
+                _ => {
+                    if let Some(wanted_ms) = self.client.wanted_wake_ms() {
+                        let source = self.client.stale_wake_source();
+                        self.observed
+                            .stale_wakes
+                            .push((self.mono_ms, wanted_ms, source));
+                    }
+                    return self.release_xoffs();
+                }
             }
         };
         self.mono_ms = next_ms;
         self.feed(Input::Tick {
             now: now(self.mono_ms, self.wall_offset_s),
         });
+        if let Some(stale_ms) = self.client.stale_wake_ms() {
+            let source = self.client.stale_wake_source();
+            self.observed
+                .stale_wakes
+                .push((self.mono_ms, stale_ms, source));
+        }
         true
     }
 

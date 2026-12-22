@@ -337,6 +337,35 @@ impl<T: Transport> Client<T> {
     }
 
     #[cfg(feature = "sim")]
+    pub fn wanted_wake_ms(&self) -> Option<u64> {
+        self.next_wake_ms()
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn stale_wake_ms(&self) -> Option<u64> {
+        self.next_wake_ms()
+            .filter(|at_ms| *at_ms <= self.now.mono_ms)
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn stale_wake_source(&self) -> &'static str {
+        [
+            ("circuits", self.circs.next_deadline_ms()),
+            ("fetches", self.fetches.next_deadline_ms()),
+            ("streams", self.streams.next_deadline_ms()),
+            ("onions", self.onions.next_deadline_ms()),
+            ("refresh", self.boot.refresh_at_ms()),
+            ("preemptive", self.boot.preemptive_wake_ms()),
+            ("hedge", self.boot.md.hedge_wake_ms()),
+            ("flush", self.store.flush_at_ms()),
+        ]
+        .into_iter()
+        .filter_map(|(name, at)| at.map(|at_ms| (at_ms, name)))
+        .min()
+        .map_or("none", |(_, name)| name)
+    }
+
+    #[cfg(feature = "sim")]
     pub fn held_consensus_len(&self) -> usize {
         self.boot.consensus_text().len()
     }

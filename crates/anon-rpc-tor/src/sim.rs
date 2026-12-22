@@ -100,6 +100,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A circuit past its build timeout is closed, not kept until abandoned.",
     },
     Canary {
+        name: "client-stale-retry-kept",
+        sentence: "A stream keeps a passed retry time after a send stops for another reason.",
+    },
+    Canary {
         name: "client-unsent-begin-drops-open",
         sentence: "An open whose BEGIN cannot be sent is dropped without an answer.",
     },

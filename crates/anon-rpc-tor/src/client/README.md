@@ -225,7 +225,9 @@ while let Some(output) = client.poll_output() {
   enables it and the exit lists `FlowCtrl=2`. Otherwise the circuit uses
   the fixed window. Streams on congestion-controlled circuits use
   `XON` and `XOFF`, and streams on fixed-window circuits use stream
-  `SENDME` cells.
+  `SENDME` cells. A stream held to an `XON` rate keeps a timer only
+  when that rate is what stops it. After an `XOFF`, a full window or a
+  full circuit, it waits for the cell that lifts the stop.
 - `BEGIN` carries flags `IPV6_OKAY`, which is what Arti sends for its
   default IPv4-preferred setting. A `BEGIN` to an onion service carries
   an empty address, as Arti's does.

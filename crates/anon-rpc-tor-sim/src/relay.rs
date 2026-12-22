@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anon_rpc_tor::cell::{self, CIRC_ID_LEN, CIRC_ID_LEN_VERSIONS, Command, RawCell};
 use anon_rpc_tor::circuit::DESTROY_REASON_PROTOCOL;
+use anon_rpc_tor::congestion::flow::{self, XonRate};
 use anon_rpc_tor::crypt::Body;
 use anon_rpc_tor::relay::{
     self as relay_msg, HANDSHAKE_NTOR, HANDSHAKE_NTOR_V3, RelayCell, RelayCommand,
@@ -24,6 +25,7 @@ pub enum Behavior {
     Silent,
     SilentExit,
     RefusingExit,
+    ThrottlingExit,
     SlowCache,
     LyingCache,
     TruncatingCache,
@@ -90,6 +92,9 @@ const CC_REQUEST: [u8; 3] = [1, 1, 0];
 pub const SENDME_INC_CELLS: u8 = 31;
 const CC_RESPONSE: [u8; 4] = [1, 2, 1, SENDME_INC_CELLS];
 const END_REASON_DONE: u8 = 6;
+const THROTTLE_FROM_BYTES: usize = 130_000;
+const THROTTLE_HOLD_BYTES: usize = 250_000;
+const THROTTLE_KILOBYTES_PER_S: std::num::NonZeroU32 = std::num::NonZeroU32::new(10).unwrap();
 const END_REASON_MISC: u8 = 1;
 const END_REASON_EXITPOLICY: u8 = 4;
 const REQUEST_LEN_MAX: usize = 32_768;
@@ -177,6 +182,8 @@ pub struct Network {
     last_cc: bool,
     begun_now: BTreeSet<(usize, u16)>,
     fed: BTreeSet<(usize, u16)>,
+    throttled: BTreeMap<(usize, u16), usize>,
+    pub held_xoffs: Vec<(usize, u16)>,
     pub refuse_extends: bool,
 }
 
@@ -196,7 +203,59 @@ impl Network {
             last_cc: false,
             begun_now: BTreeSet::new(),
             fed: BTreeSet::new(),
+            throttled: BTreeMap::new(),
+            held_xoffs: Vec::new(),
             refuse_extends: false,
+        }
+    }
+
+    pub fn release_xoffs(&mut self, link: &mut Link) -> bool {
+        let held = std::mem::take(&mut self.held_xoffs);
+        let mut released = false;
+        for (at, stream_id) in held {
+            let first = self.first_hop(at);
+            if link.circuits.values().any(|hop| *hop == first) {
+                let xon = flow::encode_xon(XonRate::Unlimited);
+                self.send_back(link, at, RelayCommand::Xon, stream_id, &xon);
+                released = true;
+            } else {
+                self.held_xoffs.push((at, stream_id));
+            }
+        }
+        released
+    }
+
+    fn throttle(&mut self, link: &mut Link, at: usize, stream_id: u16, len: usize) {
+        let count = self.throttled.entry((at, stream_id)).or_insert(0);
+        let before = *count;
+        *count += len;
+        let after = *count;
+        if before < THROTTLE_FROM_BYTES && after >= THROTTLE_FROM_BYTES {
+            let rate = XonRate::Limited(THROTTLE_KILOBYTES_PER_S);
+            self.send_back(
+                link,
+                at,
+                RelayCommand::Xoff,
+                stream_id,
+                &flow::encode_xoff(),
+            );
+            self.send_back(
+                link,
+                at,
+                RelayCommand::Xon,
+                stream_id,
+                &flow::encode_xon(rate),
+            );
+        }
+        if before < THROTTLE_HOLD_BYTES && after >= THROTTLE_HOLD_BYTES {
+            self.send_back(
+                link,
+                at,
+                RelayCommand::Xoff,
+                stream_id,
+                &flow::encode_xoff(),
+            );
+            self.held_xoffs.push((at, stream_id));
         }
     }
 
@@ -516,8 +575,11 @@ impl Network {
                             with_begin,
                         });
                     }
-                    self.send_back(link, at, RelayCommand::Data, stream_id, &data);
                     let relay = self.hop(at).relay;
+                    if self.relays[relay].behavior == Behavior::ThrottlingExit {
+                        self.throttle(link, at, stream_id, data.len());
+                    }
+                    self.send_back(link, at, RelayCommand::Data, stream_id, &data);
                     if self.relays[relay].behavior == Behavior::StrayStream {
                         self.send_back(link, at, RelayCommand::Data, stream_id ^ 0x8000, b"stray");
                     }
