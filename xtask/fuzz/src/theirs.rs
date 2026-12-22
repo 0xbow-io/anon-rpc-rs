@@ -114,6 +114,7 @@ fn attr(attr: &syn::Attribute) -> String {
         .collect::<Vec<_>>();
     let meta = match &attr.meta {
         syn::Meta::NameValue(_) if is_doc(attr.pound_token.span) => "doc".to_owned(),
+        syn::Meta::NameValue(pair) if cfg!(fuzzing) && is_doc_value(pair) => "doc".to_owned(),
         syn::Meta::Path(_) => "path".to_owned(),
         syn::Meta::List(list) => format!("list {}", at(list.delimiter.span().open().start())),
         syn::Meta::NameValue(pair) => format!("value {}", span(pair.value.span())),
@@ -126,6 +127,11 @@ fn attr(attr: &syn::Attribute) -> String {
         path.join("::"),
         at(attr.pound_token.span.start())
     )
+}
+
+fn is_doc_value(pair: &syn::MetaNameValue) -> bool {
+    pair.path.is_ident("doc")
+        && matches!(&pair.value, syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(_), attrs }) if attrs.is_empty())
 }
 
 struct Reader {

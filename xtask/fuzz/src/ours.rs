@@ -2,8 +2,8 @@ use std::{fmt::Write as _, ops::Range};
 
 use crate::{
     rust::{
-        Delim, Event, Fields, Item, ItemKind, Kind, Meta, NodeKind, Parsed, Receiver, Syntax,
-        UseEntry,
+        Delim, Event, Fields, Item, ItemKind, Kind, LitKind, Meta, NodeKind, Parsed, Receiver,
+        Syntax, UseEntry,
     },
     rust_cmp::Facts,
 };
@@ -166,6 +166,14 @@ fn attr_fact(view: &View<'_>, attr: usize) -> String {
         Meta::Doc => format!("doc {position}"),
         Meta::Path => format!("{path} path {position}"),
         Meta::List { open } => format!("{path} list {} {position}", view.start(*open)),
+        Meta::NameValue { value }
+            if cfg!(fuzzing)
+                && path == "doc"
+                && value.len() == 1
+                && view.syntax.kind(value.start) == Some(Kind::Literal(LitKind::Str)) =>
+        {
+            format!("doc {position}")
+        }
         Meta::NameValue { value } => format!("{path} value {} {position}", view.span(value)),
     }
 }

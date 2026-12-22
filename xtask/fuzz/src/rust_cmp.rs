@@ -57,6 +57,11 @@ pub fn compare(text: &str) -> Outcome {
         (Ok(theirs), Ok(parsed)) => {
             let mut facts = ours::facts(text, &parsed);
             facts.tokens = ours::tokens(text, &parsed);
+            let (theirs, facts) = if cfg!(fuzzing) {
+                (without_positions(theirs), without_positions(facts))
+            } else {
+                (theirs, facts)
+            };
             let differences = [
                 first_difference("tokens", &theirs.tokens, &facts.tokens),
                 first_difference("file attributes", &theirs.file_attrs, &facts.file_attrs),
@@ -68,6 +73,43 @@ pub fn compare(text: &str) -> Outcome {
                 Some(difference) => Outcome::Differ(difference),
             }
         }
+    }
+}
+
+fn strip_positions(fact: &str) -> String {
+    let mut out = String::with_capacity(fact.len());
+    let bytes = fact.as_bytes();
+    let mut index = 0;
+    // Bound: each pass consumes at least one byte of the fact.
+    while index < bytes.len() {
+        let digits = bytes[index..]
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count();
+        let after = index + digits;
+        let column = bytes.get(after + 1..).map_or(0, |rest| {
+            rest.iter().take_while(|byte| byte.is_ascii_digit()).count()
+        });
+        if digits > 0 && bytes.get(after) == Some(&b':') && column > 0 {
+            out.push('_');
+            index = after + 1 + column;
+        } else if let Some(character) = fact.get(index..).and_then(|rest| rest.chars().next()) {
+            out.push(character);
+            index += character.len_utf8();
+        } else {
+            index += 1;
+        }
+    }
+    out
+}
+
+fn without_positions(facts: Facts) -> Facts {
+    let strip = |list: Vec<String>| list.iter().map(|fact| strip_positions(fact)).collect();
+    Facts {
+        tokens: Vec::new(),
+        items: strip(facts.items),
+        nodes: strip(facts.nodes),
+        file_attrs: strip(facts.file_attrs),
     }
 }
 
