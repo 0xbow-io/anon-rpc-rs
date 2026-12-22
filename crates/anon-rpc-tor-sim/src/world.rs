@@ -178,11 +178,10 @@ impl Driver {
             return false;
         }
         let out = self.conn.as_mut().map_or_else(Vec::new, |conn| {
-            if conn.flush().is_err() {
+            let mut out = Vec::new();
+            if conn.flush(&mut out).is_err() {
                 return Vec::new();
             }
-            let out = conn.output().to_vec();
-            conn.consume_output(out.len());
             out
         });
         self.transcript.update(&[0]);

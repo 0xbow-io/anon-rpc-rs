@@ -6,7 +6,7 @@ mod verdict;
 
 use anon_rpc_tor_native::sim::CANARIES;
 
-use crate::plan::{Fault, Plan, plan, shrink_steps};
+use crate::plan::{Fault, Plan, burst, plan, shrink_steps};
 use crate::run::{Opened, Outcome, run};
 use crate::verdict::{Verdict, verdict};
 
@@ -68,6 +68,31 @@ fn committed_seeds_replay_and_hold() {
         }
     }
     assert!(passed > 0, "no committed seed passed");
+}
+
+const BURST_SEEDS: &[u64] = &[0, 1, 2];
+
+#[test]
+fn a_burst_of_opens_before_bootstrap_answers_every_open() {
+    for &seed in BURST_SEEDS {
+        let (first, verdict) = judged(seed, burst(seed), None);
+        let (again, _) = judged(seed, burst(seed), None);
+        assert_eq!(
+            first.digest, again.digest,
+            "burst seed {seed} replayed differently"
+        );
+        println!(
+            "burst seed {seed}: boot {} ms, done {} ms, {verdict:?}",
+            first.observed.boot_ms, first.observed.done_ms
+        );
+        if let Verdict::Fail(reason) = verdict {
+            panic!("burst seed {seed} failed: {reason}");
+        }
+        assert!(
+            matches!(verdict, Verdict::Pass(_)),
+            "burst seed {seed}: {verdict:?}"
+        );
+    }
 }
 
 #[test]

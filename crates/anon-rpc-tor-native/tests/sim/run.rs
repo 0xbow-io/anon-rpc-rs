@@ -20,7 +20,7 @@ use poll_loop::{BoxFuture, ByteStream, Net, NetError};
 use sha2_hmac::Sha256;
 
 use crate::disk::{DiskFault, Files, SimDisk};
-use crate::plan::{Fault, OpenPlan, Plan, network_plan, seeded};
+use crate::plan::{Fault, OpenPlan, OpensAt, Plan, network_plan, seeded};
 use crate::relays::{MutedLink, Relays};
 
 pub const ECHO_PORT: u16 = 443;
@@ -316,9 +316,15 @@ fn opens(seed: u64, plan: &Plan, started: &Ctx) -> Vec<(u64, BoxFuture<Opened>)>
 async fn scenario(seed: u64, plan: Plan, started: Ctx) -> Observed {
     let mut observed = Observed::default();
     let started_ms = started.net.now_ms();
+    if plan.opens_at == OpensAt::BeforeBoot {
+        let (requests, futures): (Vec<u64>, Vec<BoxFuture<Opened>>) =
+            opens(seed, &plan, &started).into_iter().unzip();
+        let results = join_all(futures).await;
+        observed.opens = requests.into_iter().zip(results).collect();
+    }
     let booted = boot(&started.tor, &plan, &mut observed).await;
     observed.boot_ms = started.net.now_ms() - started_ms;
-    if booted {
+    if booted && plan.opens_at == OpensAt::AfterBoot {
         let (requests, futures): (Vec<u64>, Vec<BoxFuture<Opened>>) =
             opens(seed, &plan, &started).into_iter().unzip();
         let results = join_all(futures).await;

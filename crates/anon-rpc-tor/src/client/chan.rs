@@ -331,15 +331,14 @@ impl<T: Transport> Client<T> {
         let Some(link) = self.chans.get_mut(conn).and_then(Chan::conn) else {
             return;
         };
-        if let Err(error) = link.flush() {
+        let mut bytes = Vec::new();
+        if let Err(error) = link.flush(&mut bytes) {
             self.chan_failed(conn, error.kind());
             return;
         }
-        let bytes = link.output().to_vec();
         if bytes.is_empty() {
             return;
         }
-        link.consume_output(bytes.len());
         self.emit(Output::Send { conn, bytes });
     }
 
