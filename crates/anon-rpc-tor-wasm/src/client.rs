@@ -6,9 +6,9 @@ use alloc::vec::Vec;
 use core::net::SocketAddr;
 
 use anon_rpc_tor::client::{
-    Client, Component, Config, ConfigError, ConnId, Input, IsolationKey, Key, LinkTransport,
-    OUTPUTS_MAX, Output, RequestId, Span, StorageError as TorStorageError, StreamId as TorStreamId,
-    Target,
+    BOOT_RESTARTS_MAX, Client, Component, Config, ConfigError, ConnId, Input, IsolationKey, Key,
+    LinkTransport, OUTPUTS_MAX, Output, RequestId, Span, StorageError as TorStorageError,
+    StreamId as TorStreamId, Target,
 };
 use anon_rpc_tor::path::guard::Now;
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
@@ -29,6 +29,7 @@ pub const GUARDS_KEY: &str = "tor/guards";
 pub const CBT_KEY: &str = "tor/build-times";
 pub const IDLE_MAX: usize = 16;
 pub const IDLE_AGE_MS: u64 = 15_000;
+pub const BROWSER_BOOT_RESTARTS_MAX: u32 = 0;
 const ANSWER_ROUNDS_MAX: usize = 65_536;
 const STATUS_OK: u16 = 200;
 
@@ -204,7 +205,16 @@ impl Tor {
     ) -> Result<Self, ConfigError> {
         let client_seed: [u8; SEED_LEN] = drbg.array();
         let transport = LinkTransport::new(provider);
-        let client = Client::new(Config::tor_network(), transport, &client_seed, clock.now())?;
+        let boot_restarts_max = if sim_canary!("wasm-waits-to-restart") {
+            BOOT_RESTARTS_MAX
+        } else {
+            BROWSER_BOOT_RESTARTS_MAX
+        };
+        let config = Config {
+            boot_restarts_max,
+            ..Config::tor_network()
+        };
+        let client = Client::new(config, transport, &client_seed, clock.now())?;
         Ok(Self {
             client,
             directory: Some(directory),

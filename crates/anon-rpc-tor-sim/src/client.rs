@@ -877,6 +877,7 @@ pub fn config(world: &World) -> Config {
                 }
             })
             .collect(),
+        boot_restarts_max: BOOT_RESTARTS_MAX,
     }
 }
 

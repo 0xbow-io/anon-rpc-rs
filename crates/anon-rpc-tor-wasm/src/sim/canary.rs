@@ -36,6 +36,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A gateway whose metadata leaves out connect is tunnelled through.",
     },
     Canary {
+        name: "wasm-waits-to-restart",
+        sentence: "The browser client waits and restarts on a directory it could not bootstrap from, instead of handing back to the driver.",
+    },
+    Canary {
         name: "http-truncated-ok",
         sentence: "A response cut off before its framing says it ends counts as whole.",
     },

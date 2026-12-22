@@ -378,6 +378,13 @@ impl World<'_> {
             Action::Load { key } => self.load(key),
             Action::Store { key, bytes } => self.store(key, bytes)?,
             Action::WakeAt { at_ms } => self.timer_ms = Some(at_ms),
+            Action::Log { span, text, .. }
+                if span == "boot" && text.starts_with("restart-wait") =>
+            {
+                return Err(format!(
+                    "the browser client waited to restart ({text}) instead of handing back to the driver"
+                ));
+            }
             Action::Log { .. } => {}
             Action::Ready => {
                 return Err(String::from(

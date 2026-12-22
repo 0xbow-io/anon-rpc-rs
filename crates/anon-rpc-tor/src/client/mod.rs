@@ -22,7 +22,7 @@ use crate::path::guard::Now;
 use crate::path::manager::GuardMgr;
 use crate::rng::{Drbg, SEED_LEN};
 
-pub use boot::ATTEMPT_OUTLIVED;
+pub use boot::{ATTEMPT_OUTLIVED, BOOT_RESTARTS_MAX};
 pub use fetch::{DECODED_LEN_MAX, decode_dir_response};
 pub use span::{Component, SPAN_DETAIL_LEN_MAX, Span};
 pub use transport::{LinkTransport, Transport, date_time};
@@ -215,6 +215,7 @@ pub struct Fallback {
 pub struct Config {
     pub authorities: Vec<[u8; 20]>,
     pub fallbacks: Vec<Fallback>,
+    pub boot_restarts_max: u32,
 }
 
 pub const FALLBACKS_MAX: usize = 256;
@@ -225,6 +226,7 @@ pub enum ConfigError {
     TooManyAuthorities,
     NoFallbacks,
     TooManyFallbacks,
+    TooManyBootRestarts,
 }
 
 impl Config {
@@ -248,6 +250,7 @@ impl Config {
         Self {
             authorities,
             fallbacks,
+            boot_restarts_max: BOOT_RESTARTS_MAX,
         }
     }
 }
@@ -293,6 +296,9 @@ impl<T: Transport> Client<T> {
         }
         if config.fallbacks.len() > FALLBACKS_MAX {
             return Err(ConfigError::TooManyFallbacks);
+        }
+        if config.boot_restarts_max > BOOT_RESTARTS_MAX {
+            return Err(ConfigError::TooManyBootRestarts);
         }
         Ok(Self {
             config,
