@@ -321,7 +321,7 @@ cd libs/tls/bench && cargo build --release && ./target/release/measure --reps 3
 
 - `hello` builds the client and its first ClientHello, with the X25519 key share.
 - `prf` derives a TLS 1.2 handshake's secrets: the extended master secret, the key block and both verify_data.
-- `handshake-13` and `handshake-12` run one full handshake on both sides, so the server's work is in every row. The `Client` rows run the SDK's TLS 1.3 `Client` with the same offer and verifier, for comparison.
+- `handshake-13` and `handshake-12` run one full handshake on both sides, so the server's work is in every row. The `Client` rows run the TLS 1.3 `Client` of `tls-client` with the same offer and verifier, for comparison.
 - `send-12` and `recv-12` move one 16 KiB record over an open TLS 1.2 connection. A receive row includes the server's sealing.
 - `web-handshake-12` and `web-handshake-13` run one full handshake of `Client::with_tls12` with a server that speaks only that version. The server sends the end entity and an intermediate. The client holds the root in `Roots` and offers every suite, X25519, P-256 and P-384, with an X25519 share. The rustls client offers the same, checks the chain with `WebPkiServerVerifier` under the same root, and doesn't hash the end entity. `web-handshake-13-new` runs `Client::new` with the same `Config` and server, for comparison.
 
