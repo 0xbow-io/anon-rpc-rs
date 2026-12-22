@@ -115,4 +115,4 @@ Two differences change no outcome. httparse's `HeaderName`, `HeaderValue` and `N
 
 ## Sources
 
-The head parser is the relayer's port of the httparse response parser, and `framing` is its port of hyper's `Client::decoder`; both are under hyper's MIT license (`LICENSE-MIT-hyper`). The chunked decoder, its Lean development and the shape of the Kani proofs come from the SDK's HTTP crate.
+The head parser is the relayer's port of the httparse response parser, under httparse's MIT license (`LICENSE-MIT-httparse`). `framing` is the relayer's port of hyper's `Client::decoder`, under hyper's MIT license (`LICENSE-MIT-hyper`). The chunked decoder, its Lean development and the shape of the Kani proofs come from the SDK's HTTP crate.
