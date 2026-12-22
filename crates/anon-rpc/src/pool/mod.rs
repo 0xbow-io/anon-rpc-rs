@@ -41,7 +41,7 @@ impl WorkerPoolOptions {
     }
 
     pub fn check(&self) -> Result<(), Error> {
-        if self.max_workers == 0 {
+        if self.max_workers == 0 && !sim_canary!("pool-takes-zero-workers") {
             return Err(Error::new(
                 ErrorCode::Unsupported,
                 "max_workers must be at least 1",
