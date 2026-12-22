@@ -76,7 +76,7 @@ This crate no longer runs worker bundles: the native worker-bundle host, its Qui
 
 `Error::details()` carries a failure's details (SPEC §8), plain values keyed by name, such as `torKind` from a Tor worker.
 
-A call whose Tor stream the client ended with a Tor error fails with `network-error` and that error's name as `torKind`, on the native and browser lanes alike. An exit that refused the stream before `CONNECTED` is one such error. `Error::is_tor_exit_failure()` reads the name.
+An `https` call whose exit refused its Tor stream during the TLS handshake, before `CONNECTED`, fails with `network-error` and the Tor error's name as `torKind`. `Error::is_tor_exit_failure()` then returns true, on the native and browser lanes alike. A stream lost after `CONNECTED` fails with `network-error` and no `torKind`, because the destination might have the request. So does a plain `http` call, which writes its request right behind `BEGIN`, wherever its stream fails.
 
 ## Platform packages
 

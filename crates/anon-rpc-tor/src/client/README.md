@@ -166,7 +166,10 @@ while let Some(output) = client.poll_output() {
   the TLS `ClientHello` then reach the exit without waiting a round
   trip for `CONNECTED`. A refusal or a lost circuit before `CONNECTED`
   ends the stream with `Output::Ended` and the failure's kind. Onion
-  streams still wait for `CONNECTED`.
+  streams still wait for `CONNECTED`. The client emits
+  `Output::Connected` when a stream reads `CONNECTED`, so a host can tell
+  a refusal, which the destination never saw, from a stream lost after
+  the exit opened it.
 - An exit gets 10 seconds to answer `BEGIN`, as in C tor. When it
   doesn't, the client ends the stream there with reason `TIMEOUT` and
   puts no new stream on that circuit. It begins the stream again on

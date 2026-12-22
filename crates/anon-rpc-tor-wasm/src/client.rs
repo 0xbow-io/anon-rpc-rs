@@ -737,6 +737,15 @@ impl Tor {
                 }
                 call
             }
+            Output::Connected { stream } => {
+                let Some(&call) = self.call_streams.get(&stream) else {
+                    return;
+                };
+                if let Some(entry) = self.calls.get_mut(&call) {
+                    entry.exchange.connected();
+                }
+                call
+            }
             Output::Data { stream, bytes } => {
                 let Some(&call) = self.call_streams.get(&stream) else {
                     return self.drop_idle(stream);

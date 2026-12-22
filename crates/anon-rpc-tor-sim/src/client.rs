@@ -872,6 +872,7 @@ impl Driver {
             Output::Span(span) => self.observed.spans.push(span),
             Output::Bootstrapped => self.observed.bootstrapped += 1,
             Output::Opened { request, stream } => self.on_opened(request, stream),
+            Output::Connected { .. } => {}
             Output::Data { stream, bytes } => {
                 if let Some(request) = self.requests.get(&stream) {
                     self.observed

@@ -229,11 +229,18 @@ async fn echo(
 }
 
 fn broke(stream: &TorStream, echoed: &[u8], error: &NetError) -> Opened {
-    if let Some(kind) = stream.end_kind() {
-        assert!(
-            error.to_string().ends_with(kind.name()),
-            "a stream that ended with {kind:?} read {error}"
-        );
+    match stream.end_kind() {
+        Some(kind) if stream.is_connected() => assert_eq!(
+            *error,
+            NetError::Reset,
+            "a connected stream that ended with {kind:?} read {error}"
+        ),
+        Some(kind) => assert_eq!(
+            *error,
+            NetError::Failed(kind.name()),
+            "a stream refused before CONNECTED with {kind:?} read {error}"
+        ),
+        None => {}
     }
     Opened::Broke {
         read: echoed.len(),

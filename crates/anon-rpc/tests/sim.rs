@@ -8,7 +8,10 @@ use std::{
     future::{Future, poll_fn},
     net::{IpAddr, Ipv4Addr, SocketAddr},
     pin::pin,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     task::{Context, Poll, Waker},
     time::Duration,
 };
@@ -277,24 +280,68 @@ enum Route {
     Fail,
     Hang,
     Stuck,
-    Refused,
 }
 
-const REFUSAL_KIND: &str = "ExitPolicyRejected";
+#[derive(Clone, Debug)]
+enum Act {
+    Read(&'static [u8]),
+    AwaitWrite,
+    Fail(NetError),
+}
 
-struct Refused;
+#[derive(Clone, Debug)]
+struct Script {
+    acts: &'static [Act],
+    writable: usize,
+    write_error: NetError,
+}
 
-impl ByteStream for Refused {
+struct Scripted {
+    script: Script,
+    at: usize,
+    offset: usize,
+    writable: usize,
+    wrote: bool,
+}
+
+impl ByteStream for Scripted {
     fn poll_read(
         &mut self,
         _cx: &mut Context<'_>,
-        _buf: &mut [u8],
+        buf: &mut [u8],
     ) -> Poll<Result<usize, NetError>> {
-        Poll::Ready(Err(NetError::Failed(REFUSAL_KIND)))
+        if matches!(self.script.acts.get(self.at), Some(Act::AwaitWrite)) {
+            if !self.wrote {
+                return Poll::Pending;
+            }
+            self.at += 1;
+        }
+        match self.script.acts.get(self.at) {
+            None | Some(Act::AwaitWrite) => Poll::Ready(Ok(0)),
+            Some(Act::Fail(error)) => Poll::Ready(Err(error.clone())),
+            Some(Act::Read(bytes)) => {
+                let rest = bytes.get(self.offset..).unwrap_or_default();
+                let count = rest.len().min(buf.len());
+                buf[..count].copy_from_slice(&rest[..count]);
+                self.offset += count;
+                self.wrote = false;
+                if self.offset == bytes.len() {
+                    self.at += 1;
+                    self.offset = 0;
+                }
+                Poll::Ready(Ok(count))
+            }
+        }
     }
 
     fn poll_write(&mut self, _cx: &mut Context<'_>, buf: &[u8]) -> Poll<Result<usize, NetError>> {
-        Poll::Ready(Ok(buf.len()))
+        if self.writable == 0 {
+            return Poll::Ready(Err(self.script.write_error.clone()));
+        }
+        let count = buf.len().min(self.writable);
+        self.writable -= count;
+        self.wrote = true;
+        Poll::Ready(Ok(count))
     }
 
     fn poll_close(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), NetError>> {
@@ -306,6 +353,8 @@ struct SimTor {
     net: Arc<dyn Net>,
     address: SocketAddr,
     route: Route,
+    script: Option<Script>,
+    opened: Arc<AtomicUsize>,
 }
 
 impl Tor for SimTor {
@@ -314,6 +363,8 @@ impl Tor for SimTor {
             net: self.net.clone(),
             address: self.address,
             route: self.route,
+            script: self.script.clone(),
+            opened: self.opened.clone(),
         })
     }
 
@@ -337,14 +388,24 @@ impl Tor for SimTor {
         _port: u16,
     ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
         let (net, address, route) = (self.net.clone(), self.address, self.route);
+        let script = self.script.clone();
+        self.opened.fetch_add(1, Ordering::Relaxed);
         Box::pin(async move {
+            if let Some(script) = script {
+                return Ok(Box::new(Scripted {
+                    writable: script.writable,
+                    script,
+                    at: 0,
+                    offset: 0,
+                    wrote: false,
+                }) as Box<dyn ByteStream>);
+            }
             match route {
                 Route::Fail => Err(TorError {
                     kind: Some("RemoteStreamError".into()),
                     ..TorError::new(ErrorCode::NetworkError, "no route")
                 }),
                 Route::Hang => std::future::pending().await,
-                Route::Refused => Ok(Box::new(Refused) as Box<dyn ByteStream>),
                 Route::Ok | Route::Stuck => net
                     .connect(address)
                     .await
@@ -359,6 +420,8 @@ fn sim_worker(net: &Arc<dyn Net>, worker: u32, route: Route) -> AnonRpcWorker {
         net: net.clone(),
         address: address(worker),
         route,
+        script: None,
+        opened: Arc::default(),
     };
     AnonRpcWorker::for_tests(Arc::new(tor), Some(net.clone()), None)
 }
@@ -596,7 +659,7 @@ async fn open_workers(net: &Arc<dyn Net>, workers: &[AnonRpcWorker]) -> Vec<usiz
 fn expected_code(route: Route) -> Report {
     match route {
         Route::Ok => Ok(true),
-        Route::Fail | Route::Refused => Err(ErrorCode::NetworkError),
+        Route::Fail => Err(ErrorCode::NetworkError),
         Route::Hang | Route::Stuck => Err(ErrorCode::Timeout),
     }
 }
@@ -1004,42 +1067,165 @@ fn drops_a_connection_idle_for_fifteen_seconds() {
     );
 }
 
-#[test]
-fn a_stream_the_exit_refuses_names_the_tor_kind() {
-    let world = World::new(0);
-    let net = world.net();
-    let worker = sim_worker(&net, 0, Route::Refused);
-    let kinds = world.block_on(async move {
-        let mut kinds = Vec::new();
-        for key in KEYS {
-            let request = Request::post("http://rpc.sim/echo").with_body(b"{}".to_vec());
-            let request = match key {
-                Some(key) => request.with_fields(anon_rpc::RequestFields(vec![(
-                    "anonOptions".into(),
-                    anon_rpc::Value::Map(vec![(
-                        "isolationKey".into(),
-                        anon_rpc::Value::String(key.into()),
-                    )]),
-                )])),
-                None => request,
-            };
-            let error = worker.fetch(request).await.expect_err("the exit refuses");
-            let kind = error
-                .details()
-                .iter()
-                .find_map(|(name, value)| match value {
-                    anon_rpc::Value::String(kind) if name == "torKind" => Some(kind.clone()),
-                    _ => None,
-                });
-            kinds.push((key, error.code(), kind, error.is_tor_exit_failure()));
-        }
-        kinds
-    });
-    for (key, code, kind, exit) in kinds.expect("the run finishes") {
-        assert_eq!(code, ErrorCode::NetworkError, "key {key:?}");
-        assert_eq!(kind.as_deref(), Some(REFUSAL_KIND), "key {key:?}");
-        assert!(exit, "key {key:?}: not an exit failure");
+const WHOLE_REPLY: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+const HEAD_PART: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Le";
+const BODY_PART: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n01234";
+const REFUSAL_KIND: &str = "ExitPolicyRejected";
+const REFUSED: NetError = NetError::Failed(REFUSAL_KIND);
+const COLLAPSED: NetError = NetError::Failed("CircuitCollapse");
+const ENDED: NetError = NetError::Failed("RemoteStreamReset");
+const PARTIAL_WRITE_BYTES: usize = 8;
+
+struct Loss {
+    name: &'static str,
+    url: &'static str,
+    script: Script,
+    calls: usize,
+    kind: Option<&'static str>,
+}
+
+const fn script(acts: &'static [Act]) -> Script {
+    Script {
+        acts,
+        writable: usize::MAX,
+        write_error: NetError::Reset,
     }
+}
+
+const LOSSES: &[Loss] = &[
+    Loss {
+        name: "tls refused before CONNECTED",
+        url: "https://rpc.sim/echo",
+        script: script(&[Act::Fail(REFUSED)]),
+        calls: 1,
+        kind: Some(REFUSAL_KIND),
+    },
+    Loss {
+        name: "tls lost in the handshake after CONNECTED",
+        url: "https://rpc.sim/echo",
+        script: script(&[Act::Fail(NetError::Reset)]),
+        calls: 1,
+        kind: None,
+    },
+    Loss {
+        name: "plain refused with the request queued",
+        url: "http://rpc.sim/echo",
+        script: script(&[Act::Fail(REFUSED)]),
+        calls: 1,
+        kind: None,
+    },
+    Loss {
+        name: "lost after part of the request",
+        url: "http://rpc.sim/echo",
+        script: Script {
+            writable: PARTIAL_WRITE_BYTES,
+            write_error: COLLAPSED,
+            ..script(&[])
+        },
+        calls: 1,
+        kind: None,
+    },
+    Loss {
+        name: "circuit collapse after the request",
+        url: "http://rpc.sim/echo",
+        script: script(&[Act::Fail(COLLAPSED)]),
+        calls: 1,
+        kind: None,
+    },
+    Loss {
+        name: "lost in the response head",
+        url: "http://rpc.sim/echo",
+        script: script(&[Act::Read(HEAD_PART), Act::Fail(COLLAPSED)]),
+        calls: 1,
+        kind: None,
+    },
+    Loss {
+        name: "lost in the response body",
+        url: "http://rpc.sim/echo",
+        script: script(&[Act::Read(BODY_PART), Act::Fail(ENDED)]),
+        calls: 1,
+        kind: None,
+    },
+    Loss {
+        name: "lost on a reused connection",
+        url: "http://rpc.sim/echo",
+        script: script(&[
+            Act::Read(WHOLE_REPLY),
+            Act::AwaitWrite,
+            Act::Fail(COLLAPSED),
+        ]),
+        calls: 2,
+        kind: None,
+    },
+];
+
+fn script_worker(net: &Arc<dyn Net>, script: Script) -> (AnonRpcWorker, Arc<AtomicUsize>) {
+    let opened = Arc::new(AtomicUsize::new(0));
+    let tor = SimTor {
+        net: net.clone(),
+        address: address(0),
+        route: Route::Ok,
+        script: Some(script),
+        opened: opened.clone(),
+    };
+    let worker = AnonRpcWorker::for_tests(Arc::new(tor), Some(net.clone()), None);
+    (worker, opened)
+}
+
+async fn lose(worker: &AnonRpcWorker, loss: &Loss) -> Result<anon_rpc::Error, String> {
+    // Bound: a loss makes at most `loss.calls` calls.
+    for call in 1..=loss.calls {
+        let request = Request::post(loss.url).with_body(b"{}".to_vec());
+        let outcome = match worker.fetch(request).await {
+            Ok(response) => response.into_body().bytes().await.map(drop),
+            Err(error) => Err(error),
+        };
+        match (outcome, call == loss.calls) {
+            (Err(error), true) => return Ok(error),
+            (Err(error), false) => return Err(format!("call {call} failed: {error:?}")),
+            (Ok(()), true) => return Err(format!("call {call} succeeded")),
+            (Ok(()), false) => {}
+        }
+    }
+    Err("no call ran".into())
+}
+
+#[test]
+fn only_a_stream_lost_before_any_request_byte_is_an_exit_failure() {
+    let mut wrong = Vec::new();
+    for loss in LOSSES {
+        let world = World::new(0);
+        let net = world.net();
+        let (worker, opened) = script_worker(&net, loss.script.clone());
+        let error = world
+            .block_on(async move { lose(&worker, loss).await })
+            .expect("the run finishes")
+            .unwrap_or_else(|why| panic!("{}: {why}", loss.name));
+        let kind = error
+            .details()
+            .iter()
+            .find_map(|(name, value)| match value {
+                anon_rpc::Value::String(kind) if name == "torKind" => Some(kind.clone()),
+                _ => None,
+            });
+        let got = (
+            opened.load(Ordering::Relaxed),
+            error.code(),
+            kind.as_deref(),
+            error.is_tor_exit_failure(),
+        );
+        let wanted = (1, ErrorCode::NetworkError, loss.kind, loss.kind.is_some());
+        if got != wanted {
+            wrong.push(format!("{}: {got:?}, expected {wanted:?}", loss.name));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} rows:\n{}",
+        wrong.len(),
+        LOSSES.len(),
+        wrong.join("\n")
+    );
 }
 
 #[test]

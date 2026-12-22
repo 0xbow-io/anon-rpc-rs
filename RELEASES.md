@@ -27,6 +27,14 @@ keep their own changelogs, and specification changes are in the
   circuit, as C tor does, within the request's 60 seconds. Before, a
   silent exit held the request for the whole 60 seconds. A request
   that no exit answers fails with `torKind` `RemoteNetworkTimeout`.
+- **Changed: a plain `http` call whose exit refuses the stream has no
+  `torKind`.** The client writes the request in `DATA` cells right
+  behind `BEGIN`, as C tor's optimistic data does, so the request has
+  left when the refusal arrives. The call fails with `network-error` and
+  `Error::is_tor_exit_failure()` returns false. beta.3 waited for
+  `CONNECTED` and gave it Arti's kind. An `https` call refused during the
+  TLS handshake keeps its `torKind`. A stream lost after `CONNECTED` has
+  none, as in beta.3.
 - **Added: `anon_rpc_tor::client::Client::has_open_guard_channel`.** It
   says whether a channel to a guard in the client's sample has finished
   its handshake. The browser Tor worker signals ready only after the

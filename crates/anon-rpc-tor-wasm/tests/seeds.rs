@@ -142,3 +142,8 @@ fn find_seeds() {
         http_seeds.into_iter().collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn a_stream_lost_after_the_request_may_have_left_is_no_exit_failure() {
+    anon_rpc_tor_wasm::sim::http::judge_losses().unwrap_or_else(|failure| panic!("{failure}"));
+}

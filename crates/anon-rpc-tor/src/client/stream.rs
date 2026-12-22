@@ -645,6 +645,7 @@ impl<T: Transport> Client<T> {
                 stream: id,
             });
         }
+        self.emit(Output::Connected { stream: id });
         self.pump_stream(id);
     }
 

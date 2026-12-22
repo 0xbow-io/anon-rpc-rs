@@ -725,11 +725,9 @@ pub(crate) fn net_error(error: NetError) -> Error {
             Error::new(ErrorCode::ProtocolError, "TLS: the peer broke the protocol")
         }
         NetError::Timeout => Error::new(ErrorCode::NetworkError, "HTTP: the connection timed out"),
-        NetError::Reset => Error::new(ErrorCode::NetworkError, "HTTP: connection reset"),
-        NetError::Failed(kind) => tor_kind(
-            Error::new(ErrorCode::NetworkError, "HTTP: connection reset"),
-            kind,
-        ),
+        NetError::Reset | NetError::Failed(_) => {
+            Error::new(ErrorCode::NetworkError, "HTTP: connection reset")
+        }
         NetError::Shutdown => Error::closed(),
         other => Error::new(ErrorCode::NetworkError, format!("HTTP: {other:?}")),
     }
