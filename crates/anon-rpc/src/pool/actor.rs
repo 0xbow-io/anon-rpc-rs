@@ -160,7 +160,11 @@ impl Pool {
             Command::Start { use_id, reply } => self.start_for(use_id, reply),
             Command::SpareFailed(id) => self.spare_failed(id),
             Command::IdleFire { group, generation } => self.idle_fire(group, generation),
-            Command::DeadlineFire(use_id) => self.close_use(use_id),
+            Command::DeadlineFire(use_id) => {
+                if !sim_canary!("pool-drain-never-times-out") {
+                    self.close_use(use_id);
+                }
+            }
             Command::CloseGroup(handle) => {
                 if let Some(group) = self.aliases.get(&handle).copied() {
                     self.close_group(group);
@@ -321,11 +325,11 @@ impl Pool {
     }
 
     fn settle(&mut self, use_id: u64) {
-        if self
-            .uses
-            .get(&use_id)
-            .is_some_and(|used| used.draining && used.busy == 0 && used.reading == 0)
-        {
+        if self.uses.get(&use_id).is_some_and(|used| {
+            used.draining
+                && used.busy == 0
+                && (used.reading == 0 || sim_canary!("pool-drain-ignores-bodies"))
+        }) {
             self.close_use(use_id);
         }
     }
@@ -359,7 +363,9 @@ impl Pool {
         let Some(current) = state.current else {
             return;
         };
-        if self.uses.get(&current).is_some_and(|used| used.busy > 0) {
+        if self.uses.get(&current).is_some_and(|used| {
+            used.busy > 0 || (used.reading > 0 && sim_canary!("pool-idle-waits-for-bodies"))
+        }) {
             return;
         }
         state.current = None;
@@ -463,6 +469,13 @@ impl Pool {
             return;
         };
         self.holders.swap_remove(at);
+        if sim_canary!("pool-freed-place-goes-to-a-spare") {
+            let id = self.id();
+            let worker = (self.start)();
+            self.watch_spare(id, worker.clone());
+            self.spares.push_back(Spare { id, worker });
+            return;
+        }
         self.grant();
         self.refill();
         self.turnover();
@@ -471,7 +484,12 @@ impl Pool {
     fn grant(&mut self) {
         // Bound: each turn removes one waiter, and at most POOL_CALLS_MAX wait.
         while !self.spares.is_empty() || self.live() < self.options.max_workers {
-            let Some((use_id, mut reply)) = self.waiting.pop_front() else {
+            let next = if sim_canary!("pool-serves-newest-waiter-first") {
+                self.waiting.pop_back()
+            } else {
+                self.waiting.pop_front()
+            };
+            let Some((use_id, mut reply)) = next else {
                 return;
             };
             if is_canceled(&mut reply) || !self.uses.contains_key(&use_id) {
@@ -572,7 +590,11 @@ impl Pool {
             return;
         };
         used.draining = true;
-        let (group, idle) = (used.group, used.busy == 0 && used.reading == 0);
+        let (group, idle) = (
+            used.group,
+            ((used.busy == 0) && ((used.reading == 0) | sim_canary!("pool-drain-ignores-bodies")))
+                | sim_canary!("pool-drain-cuts-calls"),
+        );
         if let Some(state) = self.groups.get_mut(&group)
             && state.current == Some(use_id)
         {

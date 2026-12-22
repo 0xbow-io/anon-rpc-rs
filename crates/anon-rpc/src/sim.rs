@@ -95,6 +95,46 @@ pub const CANARIES: &[Canary] = &[
         name: "shelf-shares-across-workers",
         sentence: "Every worker on a thread takes idle connections from one shared shelf.",
     },
+    Canary {
+        name: "replacing-start-error-lost",
+        sentence: "Calls waiting for a worker whose start failed get closed instead of that failure.",
+    },
+    Canary {
+        name: "replacing-keeps-a-rejected-worker",
+        sentence: "A worker whose ready rejected is left open.",
+    },
+    Canary {
+        name: "replacing-wait-outside-ready-timeout",
+        sentence: "ready_timeout bounds the worker's ready but not the wait for its start.",
+    },
+    Canary {
+        name: "replacing-timeout-ignores-answers",
+        sentence: "A timeout retires the route although another call was answered during its deadline.",
+    },
+    Canary {
+        name: "pool-drain-cuts-calls",
+        sentence: "Turnover closes a drained worker at once, with its calls still running.",
+    },
+    Canary {
+        name: "pool-drain-never-times-out",
+        sentence: "A drained worker with a body still held stays open past call_timeout.",
+    },
+    Canary {
+        name: "pool-drain-ignores-bodies",
+        sentence: "A drained worker closes while one of its response bodies is still open.",
+    },
+    Canary {
+        name: "pool-serves-newest-waiter-first",
+        sentence: "A freed place goes to the group that waited least.",
+    },
+    Canary {
+        name: "pool-freed-place-goes-to-a-spare",
+        sentence: "A freed place starts a spare while a group waits.",
+    },
+    Canary {
+        name: "pool-idle-waits-for-bodies",
+        sentence: "A response body still being read keeps a group's worker from idling out.",
+    },
 ];
 
 thread_local! {
