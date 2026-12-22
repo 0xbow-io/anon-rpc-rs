@@ -2,10 +2,10 @@
 
 use std::io::{Cursor, Write};
 
-use anon_rpc_tor_wasm::zip::{self, ENTRIES_MAX, ZipError};
-use libfuzzer_sys::fuzz_target;
 use ::zip::write::SimpleFileOptions;
 use ::zip::{CompressionMethod, ZipWriter};
+use anon_rpc_tor_wasm::zip::{self, ENTRIES_MAX, ZipError};
+use libfuzzer_sys::fuzz_target;
 
 fn files(data: &[u8]) -> Vec<(String, Vec<u8>)> {
     let mut files = Vec::new();
@@ -18,7 +18,10 @@ fn files(data: &[u8]) -> Vec<(String, Vec<u8>)> {
             break;
         };
         let (contents, tail) = tail.split_at(len.min(tail.len()));
-        files.push((String::from_utf8_lossy(name).into_owned(), contents.to_vec()));
+        files.push((
+            String::from_utf8_lossy(name).into_owned(),
+            contents.to_vec(),
+        ));
         rest = tail;
     }
     files

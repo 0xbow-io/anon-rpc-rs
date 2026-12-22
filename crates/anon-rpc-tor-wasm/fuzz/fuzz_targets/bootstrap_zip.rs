@@ -14,7 +14,10 @@ fn theirs(data: &[u8]) -> Option<Vec<Entry>> {
         let mut file = archive.by_index(index).ok()?;
         let name = file.name().ok()?.into_owned();
         let mut contents = Vec::new();
-        let read = file.read_to_end(&mut contents).map(|_| contents).map_err(|error| error.to_string());
+        let read = file
+            .read_to_end(&mut contents)
+            .map(|_| contents)
+            .map_err(|error| error.to_string());
         entries.push((name, read));
     }
     Some(entries)
