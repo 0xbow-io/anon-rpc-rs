@@ -85,4 +85,5 @@ The allowlist only shrinks. When you fix a finding, remove its row: the command 
 
 - `version.json`: the version rewrites of each manifest and lockfile kind, and of the release references in documents.
 - `jni.json`: the Kotlin constants generated from the C header.
+- `notices.json`: the fields read from cargo-about's output, which skip the members they don't read, repeated keys included, and refuse a missing, repeated or mistyped field.
 - `audit.json`: CVSS levels, OSV ranges and groups, Bun lockfile keys, advisory rendering, the report fingerprint, the agent prompt and the Slack message.

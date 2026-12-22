@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, path::Path, process::Command};
 
+use json::Value;
 use semver::Version;
-use serde_json::Value;
 
 use super::version;
 
@@ -142,7 +142,7 @@ pub fn scan(root: &Path) -> Result<Vec<Hit>, String> {
     if !matches!(run.status.code(), Some(0 | 1)) {
         return Err(format!("osv-scanner failed ({}):\n{stderr}", run.status));
     }
-    let report: Value = serde_json::from_slice(&run.stdout)
+    let report: Value = json::from_slice(&run.stdout)
         .map_err(|e| format!("parse osv-scanner's output ({e}):\n{stderr}"))?;
     hits(root, &report)
 }

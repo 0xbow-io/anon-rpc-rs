@@ -1,7 +1,7 @@
 use std::env;
 
+use json::Value;
 use semver::Version;
-use serde_json::Value;
 
 use super::run_ok;
 
@@ -53,7 +53,7 @@ fn crate_release(name: &str) -> Result<Release, String> {
     let mut newest: Option<(Version, Value)> = None;
     for line in index.lines() {
         let entry: Value =
-            serde_json::from_str(line).map_err(|e| format!("parse the index of {name}: {e}"))?;
+            json::from_str(line).map_err(|e| format!("parse the index of {name}: {e}"))?;
         let Some(version) = entry
             .get("vers")
             .and_then(Value::as_str)
@@ -85,7 +85,7 @@ fn crate_release(name: &str) -> Result<Release, String> {
 
 fn npm_release(name: &str) -> Result<Release, String> {
     let url = format!("https://registry.npmjs.org/{}", name.replace('/', "%2f"));
-    let document: Value = serde_json::from_str(&get(&url, "application/vnd.npm.install-v1+json")?)
+    let document: Value = json::from_str(&get(&url, "application/vnd.npm.install-v1+json")?)
         .map_err(|e| format!("parse the npm metadata of {name}: {e}"))?;
     let latest = document
         .pointer("/dist-tags/latest")

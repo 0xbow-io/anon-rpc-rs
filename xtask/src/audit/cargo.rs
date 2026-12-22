@@ -1,6 +1,6 @@
 use std::{env, path::Path};
 
-use serde_json::Value;
+use json::Value;
 
 use super::{output, run_ok};
 
@@ -39,7 +39,7 @@ pub fn refresh(root: &Path, name: &str, version: &str) -> Result<Option<Refreshe
 
 pub fn reached_from(root: &Path, spec: &str) -> Result<Vec<String>, String> {
     let cargo = cargo();
-    let metadata: Value = serde_json::from_str(&run_ok(
+    let metadata: Value = json::from_str(&run_ok(
         root,
         &cargo,
         &["metadata", "--format-version", "1", "--no-deps"],

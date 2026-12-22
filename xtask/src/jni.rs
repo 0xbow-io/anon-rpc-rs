@@ -384,13 +384,13 @@ static void put_handle(JNIEnv *env, jlongArray out, jsize index, uint64_t handle
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::kotlin_native;
 
     #[test]
     fn kotlin_natives() {
-        let vectors: Value = serde_json::from_str(include_str!("../vectors/jni.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../vectors/jni.json")).unwrap();
         let cases = vectors["kotlin_native"].as_array().unwrap();
         assert!(!cases.is_empty(), "jni.json has no cases");
         for case in cases {

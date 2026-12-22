@@ -37,6 +37,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "ct-choice"
+version = "0.1.0-alpha.0"
+
+[[package]]
+name = "ct-hex"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-choice",
+]
+
+[[package]]
 name = "ct-wipe"
 version = "0.1.0-alpha.0"
 
@@ -145,6 +156,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "provisional-json"
+version = "0.1.0-alpha.0"
+dependencies = [
+ "ct-hex",
+ "ct-wipe",
 ]
 
 [[package]]
@@ -372,8 +391,8 @@ dependencies = [
  "cbindgen",
  "keccak-kmac",
  "proc-macro2",
+ "provisional-json",
  "semver",
- "serde_json",
  "syn 3.0.10",
  "toml 1.2.3+spec-1.1.0",
 ]

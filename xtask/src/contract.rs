@@ -1,6 +1,6 @@
 use std::{fs, path::Path, process::Command};
 
-use serde_json::{Value, json};
+use json::{Value, json};
 
 const PROJECT: &str = "crates/anon-rpc-specifier/contract";
 pub const ARTIFACT: &str = "crates/anon-rpc-specifier/contract/artifacts/WorkerSpecifier.json";
@@ -37,7 +37,7 @@ pub fn artifact(root: &Path) -> Result<String, String> {
         },
     });
     let rendered =
-        serde_json::to_string_pretty(&artifact).map_err(|e| format!("render {ARTIFACT}: {e}"))?;
+        json::to_string_pretty(&artifact).map_err(|e| format!("render {ARTIFACT}: {e}"))?;
     Ok(rendered + "\n")
 }
 
@@ -62,5 +62,5 @@ fn forge(project: &Path, args: &[&str]) -> Result<(), String> {
 
 fn read_json(path: &Path) -> Result<Value, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    serde_json::from_str(&text).map_err(|e| format!("parse {}: {e}", path.display()))
+    json::from_str(&text).map_err(|e| format!("parse {}: {e}", path.display()))
 }

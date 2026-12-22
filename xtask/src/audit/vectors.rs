@@ -1,11 +1,11 @@
 use std::sync::LazyLock;
 
-use serde_json::Value;
+use json::Value;
 
 use super::{Finding, Fix};
 
 static VECTORS: LazyLock<Value> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../../vectors/audit.json")).unwrap());
+    LazyLock::new(|| json::from_str(include_str!("../../vectors/audit.json")).unwrap());
 
 pub fn cases(group: &str) -> &'static [Value] {
     let cases = VECTORS[group].as_array().unwrap();

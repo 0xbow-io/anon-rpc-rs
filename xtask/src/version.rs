@@ -299,13 +299,13 @@ fn rewrite(path: &str, contents: &str, version: &str) -> Result<String, String> 
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use json::Value;
 
     use super::{rewrite_doc, rewrite_file};
 
     #[test]
     fn rewrites() {
-        let vectors: Value = serde_json::from_str(include_str!("../vectors/version.json")).unwrap();
+        let vectors: Value = json::from_str(include_str!("../vectors/version.json")).unwrap();
         let cases = vectors["rewrite"].as_array().unwrap();
         assert!(!cases.is_empty(), "version.json has no cases");
         for case in cases {

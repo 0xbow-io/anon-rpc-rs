@@ -4,7 +4,7 @@ use std::{
     path::Path,
 };
 
-use serde_json::Value;
+use json::Value;
 
 use super::output;
 
@@ -19,7 +19,7 @@ pub struct Project {
 pub fn project(root: &Path, project: &str) -> Result<Project, String> {
     let dir = root.join(project);
     let (_, json, stderr) = output(&dir, "bun", &["audit", "fix", "--dry-run", "--json"])?;
-    let plan: Value = serde_json::from_str(&json)
+    let plan: Value = json::from_str(&json)
         .map_err(|e| format!("parse `bun audit fix --dry-run` in {project} ({e}):\n{stderr}"))?;
     let key = |entry: &Value| -> Option<Package> {
         Some((
@@ -91,7 +91,7 @@ impl Project {
 type Dependents = BTreeMap<Package, Vec<Result<Package, String>>>;
 
 struct Lock<'a> {
-    packages: &'a serde_json::Map<String, Value>,
+    packages: &'a json::Map<String, Value>,
 }
 
 impl Lock<'_> {
@@ -114,8 +114,8 @@ impl Lock<'_> {
 fn dependents(root: &Path, project: &str) -> Result<Dependents, String> {
     let path = format!("{project}/bun.lock");
     let text = fs::read_to_string(root.join(&path)).map_err(|e| format!("read {path}: {e}"))?;
-    let lock: Value = serde_json::from_str(&strip_trailing_commas(&text))
-        .map_err(|e| format!("parse {path}: {e}"))?;
+    let lock: Value =
+        json::from_str(&strip_trailing_commas(&text)).map_err(|e| format!("parse {path}: {e}"))?;
     let packages = lock
         .get("packages")
         .and_then(Value::as_object)

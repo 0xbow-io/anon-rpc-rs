@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use serde_json::{Value, json};
+use json::{Value, json};
 
 use super::{Audit, Fix, highest};
 
