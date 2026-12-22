@@ -466,5 +466,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "xtask"
+version = "0.0.0"
+dependencies = [
+ "anon-rpc-catalog",
+ "keccak-kmac",
+ "provisional-json",
+]
+
+[[package]]
 name = "zstd-decoder"
 version = "0.1.0-beta.1"
