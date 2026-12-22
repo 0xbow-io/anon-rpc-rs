@@ -1,4 +1,4 @@
-use anon_rpc_tor::client::{Component, Key};
+use anon_rpc_tor::client::{ATTEMPT_OUTLIVED, Component, Key};
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::sim::{CANARIES, arm};
 use anon_rpc_tor_sim::client::{self, Exit, ONION_REQUEST, Outcome, Plan, Verdict, Warm};
@@ -8,9 +8,53 @@ use anon_rpc_tor_sim::relay::Event;
 use anon_rpc_tor_sim::verdict::{Expect, expect, verdict};
 
 const SEEDS: &[u64] = &[
-    0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 13, 17, 18, 19, 26, 29, 31, 37, 39, 42, 58, 68, 78, 95, 98,
-    201, 374, 727, 1769, 2023, 100, 192, 216, 342, 2825, 597, 280, 1603, 7199, 389,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    9,
+    10,
+    11,
+    13,
+    17,
+    18,
+    19,
+    26,
+    29,
+    31,
+    37,
+    39,
+    42,
+    58,
+    68,
+    78,
+    95,
+    98,
+    201,
+    374,
+    727,
+    1769,
+    2023,
+    100,
+    192,
+    216,
+    342,
+    2825,
+    597,
+    280,
+    1603,
+    7199,
+    389,
+    OUTAGE + 1,
+    OUTAGE + 4,
+    OUTAGE + 6,
+    OUTAGE + 7,
 ];
+
+const OUTAGE: u64 = client::OUTAGE_SEEDS_FROM;
 
 const LARGE_SEEDS: &[u64] = &[0, 1];
 
@@ -33,6 +77,29 @@ fn client_canaries() -> impl Iterator<Item = &'static str> {
 
 fn fails(seed: u64) -> bool {
     matches!(verdict(&client::run(seed)), Verdict::Fail(_))
+}
+
+const ASSERTED_CANARY: &str = "client-wait-keeps-fetches";
+
+fn caught_by_assertion(seed: u64) -> bool {
+    let Err(panic) = std::panic::catch_unwind(|| client::run(seed)) else {
+        return false;
+    };
+    let message = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied());
+    if message != Some(ATTEMPT_OUTLIVED) {
+        std::panic::resume_unwind(panic);
+    }
+    true
+}
+
+fn canary_fails(name: &str, seed: u64) -> bool {
+    if name == ASSERTED_CANARY {
+        return caught_by_assertion(seed);
+    }
+    fails(seed)
 }
 
 fn large_fails(seed: u64) -> bool {
@@ -177,7 +244,10 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             verdict(&again),
             "seed {seed} replayed differently"
         );
-        let opens = !matches!(expect(first.plan.fault), Expect::BootFails(_));
+        let opens = !matches!(
+            expect(first.plan.fault),
+            Expect::BootFails(_) | Expect::Waits(_) | Expect::Outage(_)
+        );
         if !first.plan.opens.is_empty() && opens {
             let missed = comparator_rejects(&first);
             assert!(missed.is_empty(), "the verdict accepts mutated {missed:?}");
@@ -227,7 +297,7 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
         arm(Some(name));
         let caught = SEEDS
             .iter()
-            .find(|&&seed| fails(seed))
+            .find(|&&seed| canary_fails(name, seed))
             .or_else(|| LARGE_SEEDS.iter().find(|&&seed| large_fails(seed)))
             .or_else(|| {
                 DEAD_FALLBACK_SEEDS
@@ -341,13 +411,14 @@ fn shrink(seed: u64, mut plan: Plan) -> Plan {
 }
 
 #[test]
-#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds, SIM_SHRINK shrinks failures, SIM_TRACE prints them"]
+#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds, and as many outage seeds, SIM_SHRINK shrinks failures, SIM_TRACE prints them"]
 fn client_hunt() {
     let from = env("SIM_FROM", 0);
     let count = env("SIM_COUNT", 256);
     let mut failures = Vec::new();
     let mut inconclusive = 0u32;
-    for seed in from..from + count {
+    let seeds = (from..from + count).chain(OUTAGE + from..OUTAGE + from + count);
+    for seed in seeds {
         let outcome = client::run(seed);
         match verdict(&outcome) {
             Verdict::Pass(_) => {}
@@ -362,6 +433,7 @@ fn client_hunt() {
             }
         }
     }
+    let count = 2 * count;
     println!(
         "{count} seeds: {} passed, {} failed, {inconclusive} inconclusive",
         count - u64::try_from(failures.len()).expect("few") - u64::from(inconclusive),

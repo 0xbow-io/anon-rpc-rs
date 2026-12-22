@@ -73,6 +73,7 @@ impl<T: Transport> Driver<T> {
         }
         match command {
             Command::Bootstrap(reply) => self.bootstrap(reply),
+            Command::BootWaiting(reply) => drop(reply.send(self.boot_waiting())),
             Command::Subscribe(subscriber) => self.subscribe(subscriber),
             Command::Open {
                 isolation,
@@ -99,6 +100,17 @@ impl<T: Transport> Driver<T> {
                 self.flush_and_close();
             }
         }
+    }
+
+    fn boot_waiting(&self) -> Option<Failure> {
+        if sim_canary!(self.armed, "boot-waiting-unanswered") {
+            return None;
+        }
+        let (kind, detail) = self.client.as_ref().ok()?.boot_waiting()?;
+        Some(Failure::Tor {
+            kind,
+            detail: detail.into(),
+        })
     }
 
     fn bootstrap(&mut self, reply: oneshot::Sender<Result<(), Failure>>) {
@@ -154,6 +166,7 @@ fn refuse(command: Command, failure: &Failure) {
         Command::Bootstrap(reply) => drop(reply.send(Err(failure.clone()))),
         Command::Open { reply, .. } => drop(reply.send(Err(failure.clone()))),
         Command::Recover(reply) => drop(reply.send(None)),
+        Command::BootWaiting(reply) => drop(reply.send(None)),
         Command::Subscribe(subscriber) => drop(offer(&subscriber, Event::Blocked(failure.clone()))),
         Command::Write { .. } | Command::Shutdown { .. } | Command::Close(_) => {}
     }

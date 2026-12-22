@@ -164,6 +164,12 @@ impl Fetches {
         self.map.values().any(|fetch| fetch.doc == *doc)
     }
 
+    pub(crate) fn has_boot_docs(&self) -> bool {
+        self.map
+            .values()
+            .any(|fetch| !matches!(fetch.doc, Doc::OnionDescriptor(..)))
+    }
+
     pub(crate) fn has_certs(&self) -> bool {
         self.map
             .values()
@@ -605,6 +611,19 @@ impl<T: Transport> Client<T> {
                     Err(FetchError::Circuit(kind)),
                 ));
             }
+        }
+    }
+
+    pub(crate) fn cancel_boot_fetches(&mut self) {
+        let boot: Vec<FetchId> = self
+            .fetches
+            .map
+            .iter()
+            .filter(|(_, fetch)| !matches!(fetch.doc, Doc::OnionDescriptor(..)))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in boot {
+            self.cancel_fetch(id);
         }
     }
 

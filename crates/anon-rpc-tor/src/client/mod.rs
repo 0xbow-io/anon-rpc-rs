@@ -22,6 +22,7 @@ use crate::path::guard::Now;
 use crate::path::manager::GuardMgr;
 use crate::rng::{Drbg, SEED_LEN};
 
+pub use boot::ATTEMPT_OUTLIVED;
 pub use fetch::{DECODED_LEN_MAX, decode_dir_response};
 pub use span::{Component, SPAN_DETAIL_LEN_MAX, Span};
 pub use transport::{LinkTransport, Transport, date_time};
@@ -336,6 +337,20 @@ impl<T: Transport> Client<T> {
         self.close_unused_exits()
     }
 
+    pub fn boot_waiting(&self) -> Option<(Kind, &'static str)> {
+        self.boot.waiting()
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn boot_restarts(&self) -> u32 {
+        self.boot.restarts()
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn boot_restart_at_ms(&self) -> Option<u64> {
+        self.boot.restart_at_ms()
+    }
+
     #[cfg(feature = "sim")]
     pub fn wanted_wake_ms(&self) -> Option<u64> {
         self.next_wake_ms()
@@ -355,6 +370,7 @@ impl<T: Transport> Client<T> {
             ("streams", self.streams.next_deadline_ms()),
             ("onions", self.onions.next_deadline_ms()),
             ("refresh", self.boot.refresh_at_ms()),
+            ("restart", self.boot.restart_at_ms()),
             ("preemptive", self.boot.preemptive_wake_ms()),
             ("hedge", self.boot.md.hedge_wake_ms()),
             ("flush", self.store.flush_at_ms()),
@@ -533,6 +549,7 @@ impl<T: Transport> Client<T> {
             self.streams.next_deadline_ms(),
             self.onions.next_deadline_ms(),
             self.boot.refresh_at_ms(),
+            self.boot.restart_at_ms(),
             self.boot.preemptive_wake_ms(),
             self.boot.md.hedge_wake_ms(),
             self.store.flush_at_ms(),

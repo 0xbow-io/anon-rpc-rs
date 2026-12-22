@@ -3,6 +3,7 @@ use alloc::string::String;
 
 use super::transport::civil;
 use crate::channel::Skew;
+use crate::kind::Kind;
 
 pub(crate) const SKEW_NOTEWORTHY_MS: u64 = 15 * 60 * 1_000;
 const PERMILLE: u64 = 1_000;
@@ -19,6 +20,10 @@ pub(crate) enum ConnStatus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DirStatus {
     Idle,
+    Waiting {
+        kind: Kind,
+        detail: &'static str,
+    },
     Consensus,
     Certs {
         have: u16,
@@ -48,7 +53,7 @@ fn ratio_permille(have: u64, want: u64) -> u64 {
 
 fn dir_permille(status: DirStatus) -> u64 {
     match status {
-        DirStatus::Idle | DirStatus::Consensus => 0,
+        DirStatus::Idle | DirStatus::Waiting { .. } | DirStatus::Consensus => 0,
         DirStatus::Certs { have, want } => {
             250 + ratio_permille(u64::from(have), u64::from(want)) / 10
         }
@@ -78,6 +83,9 @@ fn conn_text(status: ConnStatus) -> &'static str {
 fn dir_text(status: DirStatus) -> String {
     match status {
         DirStatus::Idle => String::from("not downloading"),
+        DirStatus::Waiting { kind, detail } => {
+            format!("waiting to retry the directory: {detail} ({})", kind.name())
+        }
         DirStatus::Consensus => String::from("directory is fetching a consensus"),
         DirStatus::Certs { have, want } => {
             format!("directory is fetching authority certificates ({have}/{want})")

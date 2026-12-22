@@ -58,6 +58,17 @@ const POOL_LIMIT: usize = 4096;
 const WARM_GROUPS: u32 = 6;
 const REFUSED_CODE: ErrorCode = ErrorCode::PermissionDenied;
 const REJECTED_CALLS: u64 = 3;
+const LATE_START: &str = "the worker did not start in time";
+const REASON_READ_MS_MAX: u64 = 1_000;
+const LATE_STREAM: u64 = 0x6c61_7465;
+const POOL_STREAM: u64 = 0x706f_6f6c;
+const LATE_POOL_SEEDS_FROM: u64 = 1 << 32;
+const LATE_POOL_SEEDS: &[u64] = &[
+    LATE_POOL_SEEDS_FROM,
+    LATE_POOL_SEEDS_FROM + 1,
+    LATE_POOL_SEEDS_FROM + 4,
+    LATE_POOL_SEEDS_FROM + 7,
+];
 const HOLD_MS: u64 = 600;
 const LATE_MS: u64 = 100;
 
@@ -313,6 +324,8 @@ enum Route {
     Fail,
     Hang,
     Stuck,
+    Waiting(&'static str),
+    Unread,
     Refused,
 }
 
@@ -438,7 +451,9 @@ impl Tor for SimTor {
         let route = self.route;
         Box::pin(async move {
             match route {
-                Route::Stuck => std::future::pending::<()>().await,
+                Route::Stuck | Route::Waiting(_) | Route::Unread => {
+                    std::future::pending::<()>().await;
+                }
                 Route::Refused => return Err(TorError::new(REFUSED_CODE, "refused")),
                 Route::Ok | Route::Fail | Route::Hang => {}
             }
@@ -448,6 +463,22 @@ impl Tor for SimTor {
 
     fn bootstrap_events(&self) -> Events {
         Box::pin(NoEvents)
+    }
+
+    fn boot_waiting(&self) -> BoxFuture<Option<TorError>> {
+        let route = self.route;
+        Box::pin(async move {
+            if route == Route::Unread {
+                std::future::pending::<()>().await;
+            }
+            let Route::Waiting(kind) = route else {
+                return None;
+            };
+            Some(TorError {
+                kind: Some(kind.into()),
+                ..TorError::new(ErrorCode::NetworkError, wait_reason(kind))
+            })
+        })
     }
 
     fn connect(
@@ -484,10 +515,11 @@ impl Tor for SimTor {
                     ..TorError::new(ErrorCode::NetworkError, "no route")
                 }),
                 Route::Hang => std::future::pending().await,
-                Route::Ok | Route::Stuck | Route::Refused => net
-                    .connect(address)
-                    .await
-                    .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string())),
+                Route::Ok | Route::Stuck | Route::Waiting(_) | Route::Unread | Route::Refused => {
+                    net.connect(address)
+                        .await
+                        .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))
+                }
             }
         })
     }
@@ -508,13 +540,92 @@ fn sim_worker(net: &Arc<dyn Net>, worker: u32, route: Route) -> AnonRpcWorker {
 type Report = Result<bool, ErrorCode>;
 
 async fn call(worker: &AnonRpcWorker, request: Request, expected: &[u8]) -> Report {
-    let response = worker.fetch(request).await.map_err(|error| error.code())?;
-    let body = response
-        .into_body()
-        .bytes()
+    call_kept(worker, request, expected)
         .await
-        .map_err(|error| error.code())?;
+        .map_err(|error| error.code())
+}
+
+async fn call_kept(
+    worker: &AnonRpcWorker,
+    request: Request,
+    expected: &[u8],
+) -> Result<bool, anon_rpc::Error> {
+    let response = worker.fetch(request).await?;
+    let body = response.into_body().bytes().await?;
     Ok(body == expected)
+}
+
+type Timed = (Result<bool, anon_rpc::Error>, u64);
+
+fn mixed(seed: u64, stream: u64, index: u64) -> u64 {
+    let mut z = seed
+        .wrapping_add(stream.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+        .wrapping_add(index.wrapping_mul(0xd1b5_4a32_d192_ed03));
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+fn late_route(seed: u64, stream: u64, index: u64) -> Route {
+    let kinds = anon_rpc_tor::kind::Kind::ALL;
+    let drawn = mixed(seed, stream, index);
+    let kind = drawn / 3 % u64::try_from(kinds.len()).expect("few kinds");
+    match drawn % 3 {
+        0 => Route::Stuck,
+        1 => Route::Unread,
+        _ => Route::Waiting(kinds[usize::try_from(kind).expect("few kinds")].name()),
+    }
+}
+
+fn is_late(route: Route) -> bool {
+    matches!(route, Route::Stuck | Route::Waiting(_) | Route::Unread)
+}
+
+fn wait_reason(kind: &str) -> String {
+    format!("no directory cache can be reached ({kind})")
+}
+
+fn late_start_matches(error: &anon_rpc::Error, route: Route, took_ms: u64) -> Result<(), String> {
+    let wanted = match route {
+        Route::Waiting(kind) => format!("{LATE_START}: {}", wait_reason(kind)),
+        _ => LATE_START.to_owned(),
+    };
+    if error.code() != ErrorCode::Timeout || error.to_string() != wanted {
+        return Err(format!(
+            "a late start on {route:?} ended {:?} {error}, not \"{wanted}\"",
+            error.code()
+        ));
+    }
+    if error.is_tor_exit_failure() || !error.details().is_empty() {
+        return Err(format!(
+            "a late start on {route:?} reads as a Tor exit failure"
+        ));
+    }
+    let read_ms = if route == Route::Unread {
+        REASON_READ_MS_MAX
+    } else {
+        0
+    };
+    let limit_ms = READY_TIMEOUT_MS + read_ms + WITHIN_MS;
+    if took_ms > limit_ms {
+        return Err(format!(
+            "a late start on {route:?} ended after {took_ms} ms, over {limit_ms}"
+        ));
+    }
+    Ok(())
+}
+
+fn judge_late_starts(routes: &[Route], timed: &[Timed]) -> Result<(), String> {
+    for (route, (ended, took_ms)) in routes.iter().zip(timed) {
+        if !is_late(*route) {
+            continue;
+        }
+        let Err(error) = ended else {
+            return Err(format!("a late start on {route:?} answered"));
+        };
+        late_start_matches(error, *route, *took_ms)?;
+    }
+    Ok(())
 }
 
 struct Planned {
@@ -754,17 +865,17 @@ fn expected_code(route: Route) -> Report {
     match route {
         Route::Ok => Ok(true),
         Route::Fail => Err(ErrorCode::NetworkError),
-        Route::Hang | Route::Stuck => Err(ErrorCode::Timeout),
+        Route::Hang | Route::Stuck | Route::Waiting(_) | Route::Unread => Err(ErrorCode::Timeout),
         Route::Refused => Err(REFUSED_CODE),
     }
 }
 
-fn plan_routes(net: &dyn Net) -> Vec<Route> {
+fn plan_routes(net: &dyn Net, seed: u64) -> Vec<Route> {
     (0..draw(net, BAD_ROUTES_MAX + 1))
-        .map(|_| match draw(net, 3) {
+        .map(|index| match draw(net, 3) {
             0 => Route::Fail,
             1 => Route::Hang,
-            _ => Route::Stuck,
+            _ => late_route(seed, LATE_STREAM, index),
         })
         .collect()
 }
@@ -827,10 +938,17 @@ fn run_closing(seed: u64, canary: Option<&str>) -> Outcome {
     outcome(&world, seed, judged, summary)
 }
 
-async fn replace_calls(net: Arc<dyn Net>, worker: AnonRpcWorker, calls: usize) -> Vec<Report> {
-    let mut reports = Vec::new();
+async fn replace_calls(
+    net: Arc<dyn Net>,
+    worker: AnonRpcWorker,
+    calls: usize,
+) -> (Vec<Report>, Vec<Timed>) {
+    let (mut reports, mut timed) = (Vec::new(), Vec::new());
     for _ in 0..calls {
-        reports.push(call(&worker, Request::get("http://rpc.sim/"), b"ok").await);
+        let began_ms = net.now_ms();
+        let ended = call_kept(&worker, Request::get("http://rpc.sim/"), b"ok").await;
+        reports.push(ended.as_ref().copied().map_err(anon_rpc::Error::code));
+        timed.push((ended, net.now_ms() - began_ms));
     }
     let (burst, mut received) = mpsc::channel(4);
     for _ in 0..3 {
@@ -847,13 +965,13 @@ async fn replace_calls(net: Arc<dyn Net>, worker: AnonRpcWorker, calls: usize) -
     }
     worker.close();
     sleep(&net, SETTLE_MS).await;
-    reports
+    (reports, timed)
 }
 
 fn judge_replacing(
     seed: u64,
     routes: &[Route],
-    reports: &[Report],
+    (reports, timed): &(Vec<Report>, Vec<Timed>),
     open: &[usize],
 ) -> Result<u32, String> {
     if !open.is_empty() {
@@ -869,6 +987,7 @@ fn judge_replacing(
     if planned != expected {
         return Err(format!("calls settled as {reports:?} on routes {routes:?}"));
     }
+    judge_late_starts(routes, timed)?;
     judge_reports(seed, rest, &allowed)
 }
 
@@ -877,7 +996,7 @@ fn run_replacing(seed: u64, canary: Option<&str>) -> Outcome {
     let net = world.net();
     let (events, _seen) = mpsc::channel(EVENTS_MAX);
     listen(&world, &net, POOL_WORKERS_MAX, &events);
-    let routes = plan_routes(&*net);
+    let routes = plan_routes(&*net, seed);
     let started = Started::new();
     let mut options = ReplacingOptions::default();
     options.call_timeout = Some(Duration::from_millis(CALL_TIMEOUT_MS));
@@ -895,7 +1014,7 @@ fn run_replacing(seed: u64, canary: Option<&str>) -> Outcome {
     let count = started.all().len();
     let judged = finished
         .map_err(|error| error.to_string())
-        .and_then(|(reports, open)| judge_replacing(seed, &routes, &reports, &open));
+        .and_then(|(ended, open)| judge_replacing(seed, &routes, &ended, &open));
     let summary = format!("{} bad routes, {count} workers", routes.len());
     outcome(&world, seed, judged, summary)
 }
@@ -915,31 +1034,78 @@ fn pool_options(net: &dyn Net) -> WorkerPoolOptions {
 type Served = (u64, Result<u32, ErrorCode>);
 
 async fn who(worker: &AnonRpcWorker, request: Request) -> Result<u32, ErrorCode> {
-    let response = worker.fetch(request).await.map_err(|error| error.code())?;
-    let body = response
-        .into_body()
-        .bytes()
+    who_kept(worker, request)
         .await
-        .map_err(|error| error.code())?;
+        .map_err(|error| error.code())
+}
+
+async fn who_kept(worker: &AnonRpcWorker, request: Request) -> Result<u32, anon_rpc::Error> {
+    let response = worker.fetch(request).await?;
+    let body = response.into_body().bytes().await?;
     std::str::from_utf8(&body)
         .ok()
         .and_then(|text| text.parse().ok())
-        .ok_or(ErrorCode::InternalError)
+        .ok_or_else(|| anon_rpc::Error::new(ErrorCode::InternalError, "not a worker index"))
 }
 
-fn spawn_pool_calls(net: &Arc<dyn Net>, pool: &WorkerPool, reports: &mpsc::Sender<Served>) -> u64 {
+fn pool_late_route(seed: u64) -> Option<Route> {
+    (seed >= LATE_POOL_SEEDS_FROM).then(|| late_route(seed, POOL_STREAM, 0))
+}
+
+type LateEnds = Arc<Mutex<Vec<Result<bool, String>>>>;
+
+fn pool_late_end(error: &anon_rpc::Error, route: Route, took_ms: u64) -> Result<bool, String> {
+    match late_start_matches(error, route, took_ms) {
+        Ok(()) => Ok(matches!(route, Route::Waiting(_))),
+        Err(reason) => late_start_matches(error, Route::Stuck, took_ms)
+            .map(|()| false)
+            .map_err(|_| reason),
+    }
+}
+
+fn judge_pool_late(late: Option<Route>, ends: &[Result<bool, String>]) -> Result<(), String> {
+    let mut reasoned = false;
+    for end in ends {
+        reasoned |= end.clone()?;
+    }
+    if let Some(route @ Route::Waiting(_)) = late
+        && !ends.is_empty()
+        && !reasoned
+    {
+        return Err(format!("no late start on {route:?} gave its reason"));
+    }
+    Ok(())
+}
+
+fn spawn_pool_calls(
+    net: &Arc<dyn Net>,
+    pool: &WorkerPool,
+    reports: &mpsc::Sender<Served>,
+    (late, late_ends): (Option<Route>, &LateEnds),
+) -> u64 {
     let groups = 2 + draw(&**net, 4);
     let calls = 4 + draw(&**net, POOL_CALLS_MAX - 3);
     for _ in 0..calls {
         let key = draw(&**net, groups);
         let (start_ms, delay_ms) = (draw(&**net, 400), draw(&**net, DELAY_MS_MAX));
-        let (task_net, reports) = (net.clone(), reports.clone());
+        let (task_net, reports, late_ends) = (net.clone(), reports.clone(), late_ends.clone());
         let group = pool.group(&format!("g{key}")).expect("an open pool");
         let task = async move {
             sleep(&task_net, start_ms).await;
             let url = format!("http://rpc.sim/who/{delay_ms}");
-            let served = who(&group, Request::get(url)).await;
-            reports.send((key, served)).await.ok();
+            let began_ms = task_net.now_ms();
+            let served = who_kept(&group, Request::get(url)).await;
+            let took_ms = task_net.now_ms() - began_ms;
+            if let (Err(error), Some(route)) = (&served, late)
+                && error.code() == ErrorCode::Timeout
+            {
+                let judged = pool_late_end(error, route, took_ms);
+                late_ends.lock().unwrap().push(judged);
+            }
+            reports
+                .send((key, served.map_err(|error| error.code())))
+                .await
+                .ok();
         };
         net.spawn(Box::pin(task)).expect("a pool call");
     }
@@ -951,13 +1117,18 @@ fn run_pool(seed: u64, canary: Option<&str>) -> Outcome {
     let net = world.net();
     let (events, _seen) = mpsc::channel(EVENTS_MAX);
     listen(&world, &net, POOL_WORKERS_MAX, &events);
-    let options = pool_options(&*net);
+    let mut options = pool_options(&*net);
     let max_workers = options.max_workers;
     let started = Started::new();
-    let pool =
-        WorkerPool::for_tests(started.start(&net, Vec::new()), options, &net).expect("a pool");
+    let late = pool_late_route(seed);
+    if late.is_some() {
+        options.ready_timeout = Some(Duration::from_millis(READY_TIMEOUT_MS));
+    }
+    let routes = late.into_iter().collect();
+    let pool = WorkerPool::for_tests(started.start(&net, routes), options, &net).expect("a pool");
     let (reports, mut received) = mpsc::channel(REPORTS_MAX);
-    let calls = spawn_pool_calls(&net, &pool, &reports);
+    let late_ends = LateEnds::default();
+    let calls = spawn_pool_calls(&net, &pool, &reports, (late, &late_ends));
     drop(reports);
     let (check_net, all) = (net.clone(), started.workers.clone());
     let finished = world.block_on(async move {
@@ -975,9 +1146,13 @@ fn run_pool(seed: u64, canary: Option<&str>) -> Outcome {
         .map_err(|error| error.to_string())
         .and_then(|(reports, open)| {
             judge_budget(count, most_alive, max_workers, &open)?;
-            judge_pool(seed, &reports)
+            judge_pool_late(late, &late_ends.lock().unwrap())?;
+            judge_pool(seed, &reports, late.is_some())
         });
-    let summary = format!("{calls} calls, max {max_workers}, {count} workers");
+    let summary = match late {
+        Some(route) => format!("{calls} calls, max {max_workers}, {count} workers, late {route:?}"),
+        None => format!("{calls} calls, max {max_workers}, {count} workers"),
+    };
     outcome(&world, seed, judged, summary)
 }
 
@@ -1003,7 +1178,7 @@ fn judge_budget(
     Ok(())
 }
 
-fn judge_pool(seed: u64, reports: &[Served]) -> Result<u32, String> {
+fn judge_pool(seed: u64, reports: &[Served], late: bool) -> Result<u32, String> {
     let mut owners = std::collections::BTreeMap::new();
     for (group, served) in reports {
         let Ok(worker) = served else { continue };
@@ -1016,6 +1191,7 @@ fn judge_pool(seed: u64, reports: &[Served]) -> Result<u32, String> {
     }
     let reports: Vec<Report> = reports
         .iter()
+        .filter(|(_, served)| !late || *served != Err(ErrorCode::Timeout))
         .map(|(_, served)| served.map(|_| true))
         .collect();
     judge_reports(
@@ -1874,10 +2050,35 @@ async fn timeouts_with_an_answer_between(
 }
 
 fn run_set(scenario: Scenario, canary: Option<&str>) -> Vec<(u64, Outcome)> {
-    SEEDS
+    run_seeds(SEEDS, scenario, canary)
+}
+
+fn run_seeds(seeds: &[u64], scenario: Scenario, canary: Option<&str>) -> Vec<(u64, Outcome)> {
+    seeds
         .iter()
         .map(|&seed| (seed, scenario(seed, canary)))
         .collect()
+}
+
+fn late_pool_seeds_hold() {
+    let first = run_seeds(LATE_POOL_SEEDS, run_pool, None);
+    let again = run_seeds(LATE_POOL_SEEDS, run_pool, None);
+    assert_eq!(first, again, "late pool: a seed replayed differently");
+    for (seed, outcome) in &first {
+        println!(
+            "  late pool seed {seed}: {:?}, {}",
+            outcome.verdict, outcome.summary
+        );
+        if let Verdict::Fail(reason) = &outcome.verdict {
+            panic!("late pool seed {seed}: {reason}");
+        }
+    }
+    assert!(
+        first
+            .iter()
+            .any(|(_, outcome)| outcome.verdict == Verdict::Pass),
+        "no late pool seed passed"
+    );
 }
 
 fn judge_set(outcomes: &[(u64, Outcome)]) -> Result<(), String> {
@@ -1934,7 +2135,11 @@ fn caught(name: &str, scenario: Scenario) -> Vec<&'static str> {
 }
 
 fn catches(name: &str, scenario: Scenario, canary: &str, reason: &str) {
-    let failures: Vec<String> = run_set(scenario, Some(canary))
+    catches_in(SEEDS, name, scenario, canary, reason);
+}
+
+fn catches_in(seeds: &[u64], name: &str, scenario: Scenario, canary: &str, reason: &str) {
+    let failures: Vec<String> = run_seeds(seeds, scenario, Some(canary))
         .into_iter()
         .filter_map(|(seed, outcome)| match outcome.verdict {
             Verdict::Fail(why) => Some(format!("seed {seed}: {why}")),
@@ -1975,6 +2180,7 @@ fn replacing_seeds_pass_and_replay() {
 #[test]
 fn pool_seeds_pass_and_replay() {
     replays("pool", run_pool);
+    late_pool_seeds_hold();
 }
 
 #[test]
@@ -2018,6 +2224,18 @@ fn replacing_seeds_catch_canaries() {
         "replacing-close-keeps-the-worker",
         "stayed open after close",
     );
+    catches(
+        "replacing",
+        run_replacing,
+        "replacing-late-start-drops-reason",
+        "a late start on",
+    );
+    catches(
+        "replacing",
+        run_replacing,
+        "replacing-reason-read-unbounded",
+        "no event is due",
+    );
 }
 
 #[test]
@@ -2034,6 +2252,12 @@ fn pool_seeds_catch_canaries() {
         ),
     ] {
         catches("pool", run_pool, canary, reason);
+    }
+    for (canary, reason) in [
+        ("replacing-late-start-drops-reason", "late start on"),
+        ("replacing-reason-read-unbounded", "no event is due"),
+    ] {
+        catches_in(LATE_POOL_SEEDS, "late pool", run_pool, canary, reason);
     }
 }
 

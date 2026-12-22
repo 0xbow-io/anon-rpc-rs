@@ -48,6 +48,11 @@ impl Tor for anon_rpc_tor_native::Tor {
         })
     }
 
+    fn boot_waiting(&self) -> BoxFuture<Option<TorError>> {
+        let waiting = anon_rpc_tor_native::Tor::boot_waiting(self);
+        Box::pin(async move { waiting.await.map(|failure| tor_error(&failure)) })
+    }
+
     fn notes(&self) -> Notes {
         Box::pin(Spans(self.events()))
     }

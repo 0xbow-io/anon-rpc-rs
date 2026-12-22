@@ -44,6 +44,10 @@ pub trait Tor: Send + Sync + 'static {
 
     fn connect(&self, host: String, port: u16) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>>;
 
+    fn boot_waiting(&self) -> BoxFuture<Option<TorError>> {
+        Box::pin(async { None })
+    }
+
     fn notes(&self) -> Notes {
         Box::pin(NoNotes)
     }

@@ -25,6 +25,7 @@ pub enum Fault {
     CorruptState,
     ClockSkew,
     TearGuards,
+    NoNetwork,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +83,17 @@ fn fault(rng: &mut Drbg) -> Fault {
 }
 
 pub fn plan(seed: u64) -> Plan {
+    if seed >= client::OUTAGE_SEEDS_FROM {
+        return Plan {
+            fault: Fault::NoNetwork,
+            warm: false,
+            ..drawn_plan(seed)
+        };
+    }
+    drawn_plan(seed)
+}
+
+fn drawn_plan(seed: u64) -> Plan {
     let mut rng = seeded(seed, b"native-plan");
     let encodings = (0..RELAYS)
         .map(|_| match rng.draw(3) {

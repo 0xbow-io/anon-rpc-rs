@@ -33,6 +33,7 @@ pub(crate) enum Command {
         stream: StreamId,
     },
     Recover(oneshot::Sender<Option<Vec<String>>>),
+    BootWaiting(oneshot::Sender<Option<Failure>>),
     Close(oneshot::Sender<()>),
 }
 
@@ -126,6 +127,11 @@ impl Tor {
 
     pub fn isolation(&self) -> Option<u64> {
         self.isolation.as_ref().ok().copied()
+    }
+
+    pub fn boot_waiting(&self) -> BoxFuture<Option<Failure>> {
+        let mailbox = self.mailbox.clone();
+        Box::pin(async move { ask(&mailbox, Command::BootWaiting).await.flatten() })
     }
 
     pub fn bootstrap(&self) -> BoxFuture<Result<(), Failure>> {

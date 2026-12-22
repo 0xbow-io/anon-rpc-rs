@@ -4,8 +4,9 @@ use anon_rpc_tor::client::Component;
 use anon_rpc_tor::kind::Kind;
 
 use crate::client::{
-    DirectorySize, FALLBACKS, FALLBACKS_FROM, Fault, GUARDS, ONION_REQUEST, Outcome, Plan, Verdict,
-    Warm,
+    BOOT_MS_MAX, BOOT_RESTARTS_MAX, CONNECTS_PER_ATTEMPT_MAX, DirectorySize, FALLBACKS,
+    FALLBACKS_FROM, Fault, GUARDS, ONION_REQUEST, OPEN_END_SLACK_MS, OPEN_TIMEOUT_MS, Outage,
+    Outcome, Plan, READY_TIMEOUT_MS, RESTART_DELAY_MAX_MS, RESTART_DELAY_MIN_MS, Verdict, Warm,
 };
 use crate::onion::Behavior as OnionBehavior;
 use crate::relay::Event;
@@ -14,6 +15,8 @@ use crate::relay::Event;
 pub enum Expect {
     Bootstraps,
     BootFails(Kind),
+    Waits(Kind),
+    Outage(Outage),
     OpensOrTimesOut,
 }
 
@@ -24,7 +27,8 @@ pub fn expect(fault: Fault) -> Expect {
         Fault::CorruptState => Expect::BootFails(Kind::PersistentStateCorrupted),
         Fault::PermissionDenied => Expect::BootFails(Kind::FsPermissions),
         Fault::CacheReadFailed => Expect::BootFails(Kind::CacheAccessFailed),
-        Fault::AllCachesLying => Expect::BootFails(Kind::TorDirectoryError),
+        Fault::AllCachesLying => Expect::Waits(Kind::TorDirectoryError),
+        Fault::Outage(outage) => Expect::Outage(outage),
         Fault::SilentRelay { .. } | Fault::SlowerThanHistory => Expect::OpensOrTimesOut,
         _ => Expect::Bootstraps,
     }
@@ -54,6 +58,7 @@ fn exercised(outcome: &Outcome) -> bool {
             .iter()
             .any(|relay| (FALLBACKS_FROM + 2..FALLBACKS_FROM + FALLBACKS).contains(relay)),
         Fault::SilentRelay { .. } => observed.stalled > 0,
+        Fault::Outage(_) => observed.down_connects > 0,
         Fault::SilentExit { relay } => observed
             .events
             .iter()
@@ -86,6 +91,208 @@ fn check_boot_failure(outcome: &Outcome, kind: Kind) -> Result<(), String> {
         return Err(String::from("a request outlived the failed bootstrap"));
     }
     Ok(())
+}
+
+fn check_restart_waits(outcome: &Outcome) -> Result<(), String> {
+    let longest_ms = outcome.observed.longest_wait_ms;
+    if longest_ms > RESTART_DELAY_MAX_MS {
+        return Err(format!(
+            "a bootstrap waited {longest_ms} ms to start again, over {RESTART_DELAY_MAX_MS}"
+        ));
+    }
+    Ok(())
+}
+
+fn check_wait(outcome: &Outcome, kind: Kind) -> Result<(), String> {
+    let observed = &outcome.observed;
+    if let Some(failed) = observed.boot_failure {
+        return Err(format!(
+            "bootstrap gave up {failed:?} before the caller's timeout"
+        ));
+    }
+    if observed.bootstrapped != 0 {
+        return Err(String::from(
+            "bootstrapped although no directory could be had",
+        ));
+    }
+    if observed.boot_waiting != Some(kind) {
+        return Err(format!(
+            "at the caller's timeout the bootstrap waited on {:?}, not {kind:?}",
+            observed.boot_waiting
+        ));
+    }
+    let restarts_max = READY_TIMEOUT_MS / RESTART_DELAY_MIN_MS;
+    if u64::from(observed.boot_restarts) > restarts_max {
+        return Err(format!(
+            "{} restarts in {READY_TIMEOUT_MS} ms, over {restarts_max}",
+            observed.boot_restarts
+        ));
+    }
+    let said = observed
+        .progress
+        .iter()
+        .any(|text| text.contains("waiting to retry the directory") && text.contains(kind.name()));
+    if !said {
+        return Err(String::from(
+            "no bootstrap status said that it waits to retry, or why",
+        ));
+    }
+    if observed.cut_waits > 0 {
+        return Err(String::from(
+            "an open made during the wait started the bootstrap again at once",
+        ));
+    }
+    let opens =
+        outcome.plan.opens.len() + usize::from(outcome.plan.onion.is_some()) + observed.wait_opens;
+    if observed.failed.len() != opens {
+        return Err(format!(
+            "{} of {opens} requests ended while the bootstrap waited",
+            observed.failed.len()
+        ));
+    }
+    if let Some((request, failed)) = observed.failed.iter().find(|(_, failed)| **failed != kind) {
+        return Err(format!("request {request} failed {failed:?}, not {kind:?}"));
+    }
+    Ok(())
+}
+
+fn check_one_attempt(outcome: &Outcome) -> Result<(), String> {
+    let restarted = outcome
+        .observed
+        .spans
+        .iter()
+        .any(|span| span.component == Component::Boot && span.event == "restart-wait");
+    if restarted {
+        return Err(String::from(
+            "the bootstrap started again in a world one attempt can bootstrap",
+        ));
+    }
+    Ok(())
+}
+
+fn check_outage_costs(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    if observed.cut_waits > 0 {
+        return Err(String::from(
+            "an open made during the wait started the bootstrap again at once",
+        ));
+    }
+    if let Some(reason) = observed.stale_reasons.first() {
+        return Err(format!(
+            "the client gave '{reason}', not the reason its last finished attempt ended with"
+        ));
+    }
+    let waits = observed
+        .spans
+        .iter()
+        .filter(|span| span.component == Component::Boot && span.event == "restart-wait")
+        .count();
+    let attempts = u32::try_from(waits).expect("bounded") + 2;
+    if observed.down_connects > attempts * CONNECTS_PER_ATTEMPT_MAX {
+        return Err(format!(
+            "{} connects while the network was down, over {CONNECTS_PER_ATTEMPT_MAX} for each of {attempts} attempts",
+            observed.down_connects
+        ));
+    }
+    if let Some(kind) = observed.reason_after_ready {
+        return Err(format!("a ready client still says it waits on {kind:?}"));
+    }
+    Ok(())
+}
+
+fn check_held_ends(outcome: &Outcome, request: u64) -> Result<(), String> {
+    let observed = &outcome.observed;
+    let asked_ms = observed.asked_ms.get(&request).copied().unwrap_or_default();
+    let by_ms = asked_ms + OPEN_TIMEOUT_MS + OPEN_END_SLACK_MS;
+    let ended_ms = observed
+        .failed_ms
+        .get(&request)
+        .copied()
+        .or(observed.ready_at_ms);
+    if ended_ms.is_none_or(|ended_ms| ended_ms > by_ms) {
+        return Err(format!(
+            "request {request}, asked at {asked_ms} ms, was still held at {by_ms} ms; it ended at {ended_ms:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn check_outage_opens(outcome: &Outcome, kinds: &[Kind]) -> Result<(), String> {
+    let observed = &outcome.observed;
+    for (request, sent) in &observed.sent {
+        check_held_ends(outcome, *request)?;
+        match observed.failed.get(request) {
+            Some(kind) if kinds.contains(kind) => {}
+            Some(kind) => return Err(format!("request {request} failed {kind:?}, not {kinds:?}")),
+            None if observed.echoed.get(request) == Some(sent) => {}
+            None => return Err(format!("request {request} neither failed nor echoed")),
+        }
+    }
+    Ok(())
+}
+
+fn check_block(outcome: &Outcome, outage: Outage) -> Result<(), String> {
+    let observed = &outcome.observed;
+    let kind = outage.block_kind();
+    let Some(block) = &observed.blocked else {
+        return Err(format!(
+            "the bootstrap never blocked; it ended {:?} after {} restarts",
+            observed.boot_failure, observed.boot_restarts
+        ));
+    };
+    if block.kind != kind || block.restarts != BOOT_RESTARTS_MAX {
+        return Err(format!(
+            "blocked {:?} after {} restarts, not {kind:?} after {BOOT_RESTARTS_MAX}",
+            block.kind, block.restarts
+        ));
+    }
+    if block.last_wait.as_deref() != Some(block.reason.as_str()) {
+        return Err(format!(
+            "blocked with '{}' after waiting on {:?}",
+            block.reason, block.last_wait
+        ));
+    }
+    let down = kind == Kind::TorAccessFailed;
+    if down && outage.back_ms.is_some_and(|back_ms| block.at_ms >= back_ms) {
+        return Err(format!(
+            "blocked only at {} ms, after the network returned",
+            block.at_ms
+        ));
+    }
+    if observed.restarts_after_block != Some(0) {
+        return Err(format!(
+            "the next bootstrap kept {:?} restarts",
+            observed.restarts_after_block
+        ));
+    }
+    let after = outage.kind_after_block();
+    let recovered = observed.bootstrapped == 1;
+    if recovered != after.is_none() || (after.is_some() && observed.rewaited != after) {
+        return Err(format!(
+            "after the block the next bootstrap ended ready {recovered}, waiting on {:?}, not {after:?}",
+            observed.rewaited
+        ));
+    }
+    Ok(())
+}
+
+fn check_outage(outcome: &Outcome, outage: Outage) -> Result<(), String> {
+    check_outage_costs(outcome)?;
+    let observed = &outcome.observed;
+    if !outage.recovers() {
+        check_block(outcome, outage)?;
+        return check_outage_opens(outcome, &[Kind::TorAccessFailed, Kind::TorDirectoryError]);
+    }
+    let back_ms = outage.back_ms.unwrap_or_default();
+    let ready_by_ms = back_ms + RESTART_DELAY_MAX_MS + BOOT_MS_MAX;
+    let late = observed.ready_at_ms.is_none_or(|at| at > ready_by_ms);
+    if observed.bootstrapped != 1 || late || observed.blocked.is_some() {
+        return Err(format!(
+            "the network came back at {back_ms} ms; ready at {:?} ms, not by {ready_by_ms}; blocked {:?}",
+            observed.ready_at_ms, observed.blocked
+        ));
+    }
+    check_outage_opens(outcome, &[Kind::TorAccessFailed])
 }
 
 fn check_opens(outcome: &Outcome, timeouts_allowed: bool) -> Result<(), String> {
@@ -180,6 +387,11 @@ fn check_warm(outcome: &Outcome) -> Result<(), String> {
     }
     if outcome.observed.warm_bootstrapped != 1 {
         return Err(String::from("the warm start did not bootstrap"));
+    }
+    if outcome.observed.warm_restarted {
+        return Err(String::from(
+            "the warm start's bootstrap started again in a world one attempt can bootstrap",
+        ));
     }
     let refetched =
         outcome.observed.warm_events.iter().any(
@@ -651,9 +863,14 @@ fn check_wakes(outcome: &Outcome) -> Result<(), String> {
 pub fn verdict(outcome: &Outcome) -> Verdict {
     let checked = match expect(outcome.plan.fault) {
         Expect::BootFails(kind) => check_boot_failure(outcome, kind),
-        Expect::Bootstraps => check_opens(outcome, false),
-        Expect::OpensOrTimesOut => check_opens(outcome, true),
+        Expect::Waits(kind) => check_wait(outcome, kind),
+        Expect::Outage(outage) => check_outage(outcome, outage),
+        Expect::Bootstraps => check_opens(outcome, false).and_then(|()| check_one_attempt(outcome)),
+        Expect::OpensOrTimesOut => {
+            check_opens(outcome, true).and_then(|()| check_one_attempt(outcome))
+        }
     }
+    .and_then(|()| check_restart_waits(outcome))
     .and_then(|()| check_isolation(outcome))
     .and_then(|()| check_congestion(outcome))
     .and_then(|()| check_warm(outcome))

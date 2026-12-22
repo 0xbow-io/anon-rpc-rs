@@ -41,8 +41,8 @@ while let Some(output) = client.poll_output() {
 
 - Each implicit state machine is a typestate. Bootstrap moves through
   `Idle`, `Loading`, `FetchConsensus`, `FetchCerts`, `FetchMicrodescs`,
-  `Ready` and `Blocked`. A circuit is `Waiting`, `Building` or `Built`. A
-  fetch is `AwaitCircuit`, `AwaitConnected` or `Reading`. A channel is
+  `Ready`, `Waiting` and `Blocked`. A circuit is `Waiting`, `Building`
+  or `Built`. A fetch is `AwaitCircuit`, `AwaitConnected` or `Reading`. A channel is
   `Connecting` or `Linked`, and a stream is `Connecting`, `Open` or
   `Ended`. An onion connection is `Describing` until a descriptor
   decodes and `Introducing` until RENDEZVOUS2 joins its circuit. Each transition consumes the state it leaves and returns the
@@ -114,11 +114,31 @@ while let Some(output) = client.poll_output() {
   client directly. Each response is reported back to the guard manager
   as a directory-cache success or failure.
 - A fallback that fails is not asked again during that bootstrap, and
-  at most eight requests are made before bootstrap fails with
-  `TorDirectoryError`. Each answered microdescriptor batch starts the
-  count again. A directory cache the client couldn't reach, guard or
-  fallback, doesn't use up a request, because the client marks it down
-  and picks another; up to 32 such caches are forgiven in a bootstrap.
+  at most eight requests are made before the attempt gives up. Each
+  answered microdescriptor batch starts the count again. A directory
+  cache the client couldn't reach, guard or fallback, doesn't use up a
+  request, because the client marks it down and picks another; up to
+  32 such caches are forgiven in an attempt.
+- An attempt that gives up waits and starts again with fresh requests
+  and fallbacks, as Arti's directory manager does. As in Arti, each
+  wait is drawn from 1 second up to three times the last one. After
+  128 restarts the bootstrap blocks with the last attempt's kind and
+  detail. The next `bootstrap()` starts the count again. The one
+  difference from Arti is a cap of 60 seconds on each wait, the delay
+  a failed refresh uses. The client makes no more restarts than Arti
+  before it gives up, though the cap brings them closer together.
+  While it still tries, it's back within a minute of the network's
+  return. Arti's waits keep growing, so after a long outage a host
+  without a ready timeout could stay offline long after its network
+  came back.
+- While it waits, the status text says so and why, from the attempt
+  that last ended, and `Client::boot_waiting` gives that kind and
+  detail until the directory is usable. A new open doesn't cut the
+  wait short. An open made before or during the wait ends 60 seconds
+  after it was asked, with the last failure's kind. The fetches of an
+  attempt end before its wait begins, so none outlives its attempt. A
+  clock skew, an obsolete protocol list and a storage failure still
+  block at once, the cases Arti treats as fatal.
 - When every guard is down, an open waits and asks the guard manager
   again each second until a guard comes back or the open's 60 seconds
   run out, as Arti's circuit manager does. It no longer fails at once
