@@ -28,7 +28,7 @@ The handle's methods:
 | `events()` | Progress text, every span the client and the driver record, `Ready`, and `Blocked` with its failure. |
 | `connect(host, port)` | A `TorStream`, a poll-loop `ByteStream`, to `host:port` or to a `.onion` service. |
 | `recover()` | Moves the state files that couldn't be loaded aside, as C tor does, and returns a message per move. It returns `None` when another process holds the state lock. |
-| `close()` | Writes any state still waiting for its write, then ends the driver. Pending opens and bootstraps resolve with `Failure::Closed`, and `close()` resolves after the writes finish. |
+| `close()` | Starts the writes of any state still waiting, then ends the driver when they finish or after `FLUSH_MS_MAX`. Pending opens and bootstraps resolve with `Failure::Closed` at once, and later commands are refused with it. Dropping every handle does the same. |
 
 `Failure` carries the client's `Kind`. `Failure::tor_kind()` names it as Arti's
 `ErrorKind` does, so the cutover can fill `torKind` without a table.
@@ -86,7 +86,15 @@ named after the target and a nonce, syncs it, renames it over the target and
 syncs the directory. A crash at any point leaves either the old file or the new
 one whole. The driver takes an exclusive lock on `state.lock` in
 the state directory before it reads state. When another process holds the
-lock, the driver reads state but doesn't write it, as Arti does.
+lock, the driver reads state but doesn't write it. Before each state write it
+tries the lock again, so a driver that started while an earlier one on the same
+directory was closing takes over once that one ends. Arti tries the lock every
+60 seconds (`tor-circmgr` 0.49 `lib.rs`).
+
+A closing driver writes its waiting state once. It then drops its sockets and
+streams, refuses commands, and waits only for those writes, for at most
+`FLUSH_MS_MAX`. A write still running at that limit is left to finish or stop on
+its own; the staging file and rename keep the old file or the new one whole.
 
 A refused read or write reaches the client as `StorageError::Permission`, and
 the bootstrap fails with `Kind::FsPermissions`. A full disk reaches it as
@@ -107,6 +115,7 @@ bound returns a typed failure or ends the one stream or socket that hit it.
 | `STREAMS_MAX` | 1,024 streams | `Failure::Full("streams")`. |
 | `CONNS_MAX` | 32 sockets | The client gets `ConnectFailed`. |
 | `CONNECT_MS_MAX` | 5,000 ms | A dial fails with `NetError::Timeout`, or a socket whose link isn't open closes. |
+| `FLUSH_MS_MAX` | 2,000 ms | A closing driver ends with its last writes unfinished. |
 | `CONN_OUT_BYTES_MAX` | 8 MiB per socket | The socket closes. |
 | `STREAM_BACKLOG_BYTES_MAX` | 4 MiB per stream | The stream ends with `Kind::Internal`. |
 | `WRITE_BYTES_MAX` | 64 KiB per write | A write takes at most this much. |

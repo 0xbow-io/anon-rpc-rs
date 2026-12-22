@@ -23,12 +23,37 @@ pub struct Files {
     pub refused_writes: u32,
     pub torn: bool,
     pub crashed: bool,
+    pub lock_holder: Option<u64>,
+    pub stores_held: Option<u64>,
+    pub state_writes: BTreeMap<u64, u32>,
 }
 
-#[derive(Clone)]
 pub struct SimDisk {
     files: Arc<Mutex<Files>>,
     fault: DiskFault,
+    holder: u64,
+}
+
+const NO_HOLDER: u64 = 0;
+
+impl Clone for SimDisk {
+    fn clone(&self) -> SimDisk {
+        SimDisk {
+            files: Arc::clone(&self.files),
+            fault: self.fault,
+            holder: NO_HOLDER,
+        }
+    }
+}
+
+impl Drop for SimDisk {
+    fn drop(&mut self) {
+        if let Ok(mut files) = self.files.lock()
+            && files.lock_holder == Some(self.holder)
+        {
+            files.lock_holder = None;
+        }
+    }
 }
 
 const CRASHED: DiskError = DiskError::Io(ErrorKind::BrokenPipe);
@@ -38,7 +63,21 @@ impl SimDisk {
         SimDisk {
             files: Arc::new(Mutex::new(files)),
             fault,
+            holder: NO_HOLDER,
         }
+    }
+
+    pub fn holder(&self, holder: u64) -> SimDisk {
+        assert_ne!(holder, NO_HOLDER);
+        SimDisk {
+            files: Arc::clone(&self.files),
+            fault: self.fault,
+            holder,
+        }
+    }
+
+    pub fn hold_stores(&self, holder: u64) {
+        self.files.lock().expect("the disk lock").stores_held = Some(holder);
     }
 
     pub fn files(&self) -> Files {
@@ -63,7 +102,14 @@ fn is_guards(name: &str) -> bool {
 
 impl Disk for SimDisk {
     fn lock_state(&mut self) -> Result<bool, DiskError> {
-        self.with(|_| Ok(true))
+        let holder = self.holder;
+        self.with(|files| match files.lock_holder {
+            Some(other) if other != holder => Ok(false),
+            _ => {
+                files.lock_holder = Some(holder);
+                Ok(true)
+            }
+        })
     }
 
     fn read(&mut self, area: Area, name: &str) -> Result<Option<Vec<u8>>, DiskError> {
@@ -102,12 +148,16 @@ impl Disk for SimDisk {
     }
 
     fn rename(&mut self, area: Area, from: &str, to: &str) -> Result<(), DiskError> {
+        let holder = self.holder;
         self.with(|files| {
             let bytes = files
                 .map
                 .remove(&(area, from.to_owned()))
                 .ok_or(DiskError::Io(ErrorKind::NotFound))?;
             files.map.insert((area, to.to_owned()), bytes);
+            if area == Area::State {
+                *files.state_writes.entry(holder).or_default() += 1;
+            }
             Ok(())
         })
     }
@@ -117,6 +167,13 @@ impl Disk for SimDisk {
             files.map.remove(&(area, name.to_owned()));
             Ok(())
         })
+    }
+
+    fn holds_stores(&self) -> bool {
+        let holder = self.holder;
+        self.files
+            .lock()
+            .is_ok_and(|files| files.stores_held == Some(holder))
     }
 
     fn exists(&mut self, area: Area, name: &str) -> Result<bool, DiskError> {

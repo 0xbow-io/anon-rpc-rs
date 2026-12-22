@@ -42,6 +42,14 @@ impl Pending {
         self.stores.len()
     }
 
+    pub(super) fn poll_stores(&mut self, cx: &mut Context<'_>) {
+        for _ in 0..IN_FLIGHT_MAX {
+            if take_ready(&mut self.stores, cx).is_none() {
+                return;
+            }
+        }
+    }
+
     fn in_flight(&self) -> usize {
         self.loads.len() + self.stores.len() + self.recovers.len()
     }

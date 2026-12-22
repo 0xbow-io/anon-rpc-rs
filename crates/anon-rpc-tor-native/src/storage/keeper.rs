@@ -40,6 +40,18 @@ impl<D: Disk + ?Sized> Keeper<Box<D>> {
         Ok(self.lock)
     }
 
+    #[cfg(feature = "sim")]
+    pub(crate) fn holds_stores(&self) -> bool {
+        self.disk.holds_stores()
+    }
+
+    fn lock_for_state_write(&mut self) -> Result<Lock, DiskError> {
+        if self.lock == Lock::Elsewhere && !sim_canary!(self.armed, "state-lock-never-retried") {
+            self.lock = Lock::Unknown;
+        }
+        self.lock()
+    }
+
     pub(crate) fn load(&mut self, key: Key) -> Result<Option<Vec<u8>>, DiskError> {
         self.lock()?;
         self.disk.read(Area::of(key), key.file_name())
@@ -47,7 +59,12 @@ impl<D: Disk + ?Sized> Keeper<Box<D>> {
 
     pub(crate) fn store(&mut self, key: Key, bytes: &[u8]) -> Result<(), DiskError> {
         let area = Area::of(key);
-        if self.lock()? == Lock::Elsewhere && area == Area::State {
+        let lock = if area == Area::State {
+            self.lock_for_state_write()?
+        } else {
+            self.lock()?
+        };
+        if lock == Lock::Elsewhere && area == Area::State {
             return Ok(());
         }
         let name = key.file_name();

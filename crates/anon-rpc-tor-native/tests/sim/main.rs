@@ -1,3 +1,4 @@
+mod close;
 mod disk;
 mod plan;
 mod relays;
@@ -6,6 +7,7 @@ mod verdict;
 
 use anon_rpc_tor_native::sim::CANARIES;
 
+use crate::close::{CLOSE_SEEDS, close_checks};
 use crate::plan::{Fault, GROUPS, Plan, burst, plan, shrink_steps};
 use crate::run::{Opened, Outcome, run};
 use crate::verdict::{Verdict, verdict};
@@ -107,16 +109,33 @@ fn a_burst_of_opens_before_bootstrap_answers_every_open() {
 }
 
 #[test]
+fn a_closing_driver_flushes_once_and_ends_by_its_limit() {
+    for &seed in CLOSE_SEEDS {
+        if let Err(reason) = close_checks(seed, None) {
+            panic!("{reason}");
+        }
+    }
+}
+
+#[test]
 fn every_canary_is_caught() {
     let mut uncaught = Vec::new();
     for canary in CANARIES {
-        let caught =
-            SEEDS.iter().find_map(
+        let caught = SEEDS
+            .iter()
+            .find_map(
                 |&seed| match judged(seed, plan(seed), Some(canary.name)).1 {
                     Verdict::Fail(reason) => Some((seed, reason)),
                     Verdict::Pass(_) | Verdict::Inconclusive(_) => None,
                 },
-            );
+            )
+            .or_else(|| {
+                CLOSE_SEEDS.iter().find_map(|&seed| {
+                    close_checks(seed, Some(canary.name))
+                        .err()
+                        .map(|reason| (seed, reason))
+                })
+            });
         match caught {
             Some((seed, reason)) => println!("canary {}: seed {seed}: {reason}", canary.name),
             None => uncaught.push(canary.name),

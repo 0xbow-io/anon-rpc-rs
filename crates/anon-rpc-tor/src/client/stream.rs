@@ -23,6 +23,7 @@ pub(crate) const STREAMS_MAX: usize = 1_024;
 pub(crate) const PENDING_MAX: usize = 256;
 pub(crate) const OPEN_ATTEMPTS_MAX: u8 = 16;
 pub(crate) const RELAUNCH_WAIT_MS: u64 = 1_000;
+pub(crate) const RELAUNCH_JITTER_MS: u64 = 2 * RELAUNCH_WAIT_MS;
 pub(crate) const OPEN_TIMEOUT_MS: u64 = 60_000;
 pub(crate) const CONNECT_TIMEOUT_MS: u64 = 10_000;
 pub(crate) const STREAM_ATTEMPTS_MAX: u64 = OPEN_TIMEOUT_MS / CONNECT_TIMEOUT_MS;
@@ -322,11 +323,13 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn opens_lost(&mut self, circ: CircId, kind: Kind) {
-        let retry_at_ms = self.now.mono_ms.saturating_add(RELAUNCH_WAIT_MS);
         let wait = kind != Kind::TorNetworkTimeout && !sim_canary!("client-relaunch-without-wait");
+        let now_ms = self.now.mono_ms;
         for pending in &mut self.streams.pending {
             if pending.circ == Some(circ) {
                 pending.worst = Some(worse(pending.worst, kind));
+                let jitter_ms = self.rng.below(RELAUNCH_JITTER_MS + 1).unwrap_or(0);
+                let retry_at_ms = now_ms.saturating_add(RELAUNCH_WAIT_MS + jitter_ms);
                 pending.retry_at_ms = wait.then_some(retry_at_ms);
             }
         }

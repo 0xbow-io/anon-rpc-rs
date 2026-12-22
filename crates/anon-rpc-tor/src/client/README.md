@@ -68,9 +68,12 @@ while let Some(output) = client.poll_output() {
 - An open makes at most `OPEN_ATTEMPTS_MAX` (16) circuit attempts within
   its 60 seconds, Arti's `request_max_retries` and `request_timeout`
   (`tor-circmgr` 0.49 `config.rs`). After a circuit is destroyed or its
-  channel fails, the open waits `RELAUNCH_WAIT_MS` (1 second) before
-  the next launch, the low bound of Arti's retry delay (`tor-basic-utils`
-  `retry.rs`). After a build timeout it launches at once, as Arti does.
+  channel fails, the open waits `RELAUNCH_WAIT_MS` (1 second) plus a
+  random part up to `RELAUNCH_JITTER_MS` (2 seconds) before the next
+  launch. That is the range of Arti's first retry delay, 1 second to
+  3 times it (`tor-basic-utils` `retry.rs`), and each open draws its
+  own, so opens that lose one channel together don't relaunch in the
+  same tick. After a build timeout it launches at once, as Arti does.
   The open's error carries the kind of the worst loss.
 - A build is timed from its `CREATE2`, as Arti times it from the moment
   the channel is open (`tor-circmgr` `build.rs`). The estimate learns the
@@ -79,8 +82,8 @@ while let Some(output) = client.poll_output() {
   channel is closed after `CHANNEL_WAIT_MS_MAX`, the 60-second fallback.
 - An exit build that passes the close limit counts as a timeout and
   stops taking new opens. The opens waiting on it launch another
-  circuit. The
-  build goes on until the abandon limit, as Arti's double timeout does.
+  circuit. The build goes on until the abandon limit, as Arti's double
+  timeout does.
   A late build that finishes becomes an ordinary circuit for its key
   and port, and any open waiting for that key and port takes it. With
   no open waiting, it stays under the usual idle rules. At most
@@ -252,8 +255,9 @@ while let Some(output) = client.poll_output() {
 - A consensus outside its lifetime blocks bootstrap with `ClockSkew`
   when the channels report a skew of more than fifteen minutes, and with
   `TorDirectoryError` otherwise.
-- State that doesn't decode blocks bootstrap with
-  `PersistentStateCorrupted`. A failed read maps to `FsPermissions`,
+- Guard state that doesn't decode blocks bootstrap with
+  `PersistentStateCorrupted`; build times that don't decode load as an
+  empty history. A failed read maps to `FsPermissions`,
   `PersistentStateAccessFailed` or `CacheAccessFailed`. A failed write
   is logged as a span and the client goes on, as Arti does.
 
@@ -268,7 +272,6 @@ while let Some(output) = client.poll_output() {
   `LATE_PER_KEY_MAX`. Arti bounds them only by its circuit table.
 - The C tor source wasn't reachable while these bounds were set, so C
   tor's values aren't compared here.
-
 - Arti fails a stream whose exit doesn't answer `BEGIN` within its
   10-second connect timeout. This client begins the stream again on
   another circuit, as C tor does, until the open's 60 seconds run out.
