@@ -142,6 +142,9 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_p256.wasm32.CarryOver.vartime.verify_prehash_spec
 #print axioms ecc_p256.wasm32.CarryOver.verify_fixed_spec
 #print axioms ecc_p256.wasm32.CarryOver.verify_der_spec
+#print axioms ecc_p256.wasm32.CarryOver.vartime.verify_prehash_eq
+#print axioms ecc_p256.wasm32.CarryOver.vartime.verdict_eq
+#print axioms ecc_p256.wasm32.CarryOver.vartime.verify_der_spec
 #print axioms ecc_p256.wasm32.CarryOver.with_public_spec
 #print axioms ecc_p256.wasm32.CarryOver.secret_key_from_bytes_spec
 #print axioms ecc_p256.wasm32.CarryOver.from_scalar_spec

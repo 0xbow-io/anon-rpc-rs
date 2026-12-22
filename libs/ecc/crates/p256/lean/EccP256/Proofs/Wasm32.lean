@@ -208,6 +208,30 @@ theorem verify_der_spec (key digest sig : Slice Std.U8) :
         (Der.decodeSignature? (_root_.ecc_field.toBytes sig)) ⦄ :=
   ecc_p256.wasm32.verify_der_spec key digest sig
 
+/-- **The variable-time and constant-time verifiers return the same result** for every key on the
+curve, every digest and every signature in range. -/
+theorem vartime.verify_prehash_eq (key : keys.PublicKey) (digest : Slice Std.U8)
+    (sig : ecdsa.Signature) (Q : Point P256.curve.F) (σ : Ecdsa.Signature)
+    (hkey : AffRepr key.point Q) (hQ : OnC Q) (hsig : SigOf sig σ) :
+    vartime.verify_prehash key digest sig = ecdsa.verify_prehash key digest sig :=
+  ecc_p256.wasm32.vartime.verify_prehash_eq key digest sig Q σ hkey hQ hsig
+
+/-- **The verdict through the variable-time verifier is the constant-time verdict** for every
+public key octets and digest, and every decoder that returns only signatures in range. -/
+theorem vartime.verdict_eq (key digest : Slice Std.U8)
+    (decode : Result (core.result.Result ecdsa.Signature Error))
+    (hdecode : decode ⦃ r => ∀ sig, r = .Ok sig → ∃ σ, SigOf sig σ ⦄) :
+    vartime.verdict key digest decode = verdict key digest decode :=
+  ecc_p256.wasm32.vartime.verdict_eq key digest decode hdecode
+
+/-- **ECDSA verification on P-256 through the variable-time verifier returns the specification's
+verdict for all public key octets, every digest and every signature octets read as DER.** -/
+theorem vartime.verify_der_spec (key digest sig : Slice Std.U8) :
+    vartime.verdict key digest (ecdsa.Signature.from_der sig) ⦃ b => b =
+      specVerdict (_root_.ecc_field.toBytes key) (_root_.ecc_field.toBytes digest)
+        (Der.decodeSignature? (_root_.ecc_field.toBytes sig)) ⦄ :=
+  ecc_p256.wasm32.vartime.verify_der_spec key digest sig
+
 /-- **`with_public` pairs a nonzero scalar with `d G`**, and its fault checks reject nothing. -/
 theorem with_public_spec (scalar : FeS) (d : P256.Fn) (hk : ReprS scalar d) (hd0 : d ≠ 0) :
     keys.SecretKey.with_public scalar ⦃ r => ∃ key, r = .Ok key ∧ KeyOf key d ⦄ :=
