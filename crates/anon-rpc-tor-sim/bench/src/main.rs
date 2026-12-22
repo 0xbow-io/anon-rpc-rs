@@ -15,14 +15,38 @@ struct Sample {
     cycles: u64,
 }
 
+#[cfg(target_os = "macos")]
 fn sample() -> Sample {
-    let pid = i32::try_from(std::process::id()).expect("a pid fits i32");
-    let info = libproc::pid_rusage::pidrusage::<libproc::pid_rusage::RUsageInfoV4>(pid)
-        .expect("this process can read its own usage");
+    let (instructions, cycles) = counters().expect("this process can read its own usage");
     Sample {
-        instructions: info.ri_instructions,
-        cycles: info.ri_cycles,
+        instructions,
+        cycles,
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn sample() -> Sample {
+    Sample::default()
+}
+
+#[cfg(target_os = "macos")]
+#[expect(
+    unsafe_code,
+    reason = "proc_pid_rusage fills one struct rusage_info_v4 that it is given"
+)]
+fn counters() -> Option<(u64, u64)> {
+    const RUSAGE_INFO_V4: i32 = 4;
+    const RUSAGE_INFO_V4_WORDS: usize = 37;
+    const RI_INSTRUCTIONS_WORD: usize = 31;
+    const RI_CYCLES_WORD: usize = 32;
+    unsafe extern "C" {
+        fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut [u64; RUSAGE_INFO_V4_WORDS]) -> i32;
+    }
+    let pid = i32::try_from(std::process::id()).ok()?;
+    let mut info = [0_u64; RUSAGE_INFO_V4_WORDS];
+    // SAFETY: `info` is the 296 bytes of one `struct rusage_info_v4`, writable for the call.
+    let done = unsafe { proc_pid_rusage(pid, RUSAGE_INFO_V4, &raw mut info) };
+    (done == 0).then_some((info[RI_INSTRUCTIONS_WORD], info[RI_CYCLES_WORD]))
 }
 
 #[derive(Clone, Copy, Default)]
