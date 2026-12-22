@@ -122,8 +122,12 @@ while let Some(output) = client.poll_output() {
 - An attempt that gives up waits and starts again with fresh requests
   and fallbacks, as Arti's directory manager does. As in Arti, each
   wait is drawn from 1 second up to three times the last one. After
-  128 restarts the bootstrap blocks with the last attempt's kind and
-  detail. The next `bootstrap()` starts the count again. The one
+  `Config::boot_restarts_max` restarts the bootstrap blocks with the
+  last attempt's kind and detail. The next `bootstrap()` starts the
+  count again. `Config::tor_network()` sets 128, Arti's count, and the
+  client refuses a higher one. The browser worker sets 0: its whole
+  network is one gateway, so its driver retries the next directory
+  source and gateway instead of waiting on the one that failed. The one
   difference from Arti is a cap of 60 seconds on each wait, the delay
   a failed refresh uses. The client makes no more restarts than Arti
   before it gives up, though the cap brings them closer together.

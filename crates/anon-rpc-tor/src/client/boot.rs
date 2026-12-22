@@ -30,7 +30,7 @@ pub(crate) const CONSENSUS_RACE_MAX: usize = 3;
 pub(crate) const TRIED_SOURCES_MAX: usize = 64;
 pub(crate) const DIR_REFUNDS_MAX: u32 = 32;
 pub(crate) const REFRESH_RETRY_S: u64 = 60;
-pub(crate) const BOOT_RESTARTS_MAX: u32 = 128;
+pub const BOOT_RESTARTS_MAX: u32 = 128;
 pub(crate) const RESTART_DELAY_MIN_MS: u64 = 1_000;
 const RESTART_DELAY_GROWTH: u64 = 3;
 pub(crate) const RESTART_DELAY_MAX_MS: u64 = REFRESH_RETRY_S * MS_PER_S;
@@ -568,7 +568,7 @@ impl<T: Transport> Client<T> {
     pub(super) fn boot_retry_later(&mut self, kind: Kind, detail: &'static str) {
         let kind = self.boot.attempt_failure.unwrap_or(kind);
         let restarts = self.boot.retry.map_or(0, |retry| retry.restarts);
-        if restarts >= BOOT_RESTARTS_MAX || sim_canary!("client-boot-blocks-at-once") {
+        if restarts >= self.config.boot_restarts_max || sim_canary!("client-boot-blocks-at-once") {
             return self.boot_block(kind, detail);
         }
         let Some(delay_ms) = self.restart_delay_ms() else {
@@ -1033,6 +1033,9 @@ impl<T: Transport> Client<T> {
             self.boot_ready();
         }
         self.md_begin(&missing);
+        if !sim_canary!("client-install-keeps-dir-channels") {
+            self.dir_work_done();
+        }
     }
 
     fn reserve_mds_text(&mut self, added_len: usize, added_count: usize) {
@@ -1197,6 +1200,9 @@ impl<T: Transport> Client<T> {
         let (ready, elapsed_ms) = consensus.unchanged(self.now.mono_ms, refresh_at);
         self.span(Component::Boot, "refresh-deferred", reason);
         self.enter("consensus", elapsed_ms, Phase::Ready(ready));
+        if !sim_canary!("client-refresh-keeps-dir-channels") {
+            self.dir_work_done();
+        }
     }
 
     pub(crate) fn boot_note_skew(&mut self, skew: Skew) {

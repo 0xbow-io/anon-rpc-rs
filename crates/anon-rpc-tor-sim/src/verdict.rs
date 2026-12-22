@@ -664,6 +664,11 @@ fn check_guard_channel(outcome: &Outcome) -> Result<(), String> {
 }
 
 fn check_idle_links(outcome: &Outcome) -> Result<(), String> {
+    if outcome.observed.refresh_unended {
+        return Err(String::from(
+            "a refresh begun at ready did not end within the step bound",
+        ));
+    }
     if outcome.plan.fault == Fault::SlowerThanHistory {
         return Ok(());
     }

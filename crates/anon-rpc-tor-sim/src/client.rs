@@ -46,6 +46,7 @@ pub const READY_TIMEOUT_MS: u64 = 180_000;
 pub const RESTART_DELAY_MIN_MS: u64 = 1_000;
 pub const RESTART_DELAY_MAX_MS: u64 = 60_000;
 pub const BOOT_RESTARTS_MAX: u32 = 128;
+pub const REFRESH_KEEPS_KEYS_ONE_IN: u64 = 8;
 pub const BOOT_MS_MAX: u64 = 30_000;
 pub const CONNECTS_PER_ATTEMPT_MAX: u32 = 40;
 pub const OUTAGE_SEEDS_FROM: u64 = 1 << 32;
@@ -255,6 +256,7 @@ pub struct Observed {
     pub stored: BTreeMap<Key, Vec<u8>>,
     pub held_microdesc_len: usize,
     pub idle_links: Option<usize>,
+    pub refresh_unended: bool,
     pub guard_link_open: Option<bool>,
     pub stale_wakes: Vec<(u64, u64, &'static str)>,
     pub lost_tunnels: usize,
@@ -772,7 +774,8 @@ fn rotate_ntor_keys(
     descs: &[RelayDesc],
 ) -> Vec<RelayDesc> {
     let mut refreshed = descs.to_vec();
-    if !plan.refresh {
+    let keeps_keys = seeded(seed, b"refresh-keeps-keys").draw(REFRESH_KEEPS_KEYS_ONE_IN) == 0;
+    if !plan.refresh || keeps_keys {
         return refreshed;
     }
     let mut rng = seeded(seed, b"client-rotate");
@@ -874,6 +877,7 @@ pub fn config(world: &World) -> Config {
                 }
             })
             .collect(),
+        boot_restarts_max: BOOT_RESTARTS_MAX,
     }
 }
 
@@ -1378,6 +1382,28 @@ impl Driver {
         })
     }
 
+    fn measure_idle_links(&mut self) {
+        if !self.md_settled() {
+            return;
+        }
+        let idle = self
+            .links
+            .values()
+            .filter(|link| self.net.holds_no_path(link))
+            .count();
+        self.observed.idle_links = Some(idle);
+    }
+
+    fn refresh_in_flight(&self) -> bool {
+        let last = |events: &[&str]| {
+            self.observed
+                .spans
+                .iter()
+                .rposition(|span| span.component == Component::Boot && events.contains(&span.event))
+        };
+        last(&["ready"]) > last(&["microdescs", "refresh-deferred"])
+    }
+
     fn network_down(&self) -> bool {
         match self.fs.fault {
             Fault::Outage(outage) => {
@@ -1526,14 +1552,11 @@ impl Driver {
         if self.observed.bootstrapped > 0 {
             self.observed.reason_after_ready = self.client.boot_waiting().map(|(kind, _)| kind);
         }
-        if self.md_settled() {
-            let idle = self
-                .links
-                .values()
-                .filter(|link| self.net.holds_no_path(link))
-                .count();
-            self.observed.idle_links = Some(idle);
+        if self.refresh_in_flight() {
+            self.pump(STEPS_MAX, |driver| !driver.refresh_in_flight());
+            self.observed.refresh_unended = self.refresh_in_flight();
         }
+        self.measure_idle_links();
         if plan.exit == Exit::Kill {
             self.observed.held_consensus_len = self.client.held_consensus_len();
             self.observed.held_microdesc_len = self.client.held_microdesc_len();
@@ -1678,6 +1701,7 @@ impl Driver {
             }) || driver.observed.boot_failure.is_some()
         };
         self.pump(STEPS_MAX, md_settled);
+        self.measure_idle_links();
         self.save_on_exit();
         self.observed.refresh_echoed =
             self.observed.echoed.get(&request) == self.observed.sent.get(&request);

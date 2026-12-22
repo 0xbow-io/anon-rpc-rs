@@ -52,6 +52,8 @@ const SEEDS: &[u64] = &[
     OUTAGE + 4,
     OUTAGE + 6,
     OUTAGE + 7,
+    OUTAGE + 517,
+    152,
 ];
 
 const OUTAGE: u64 = client::OUTAGE_SEEDS_FROM;

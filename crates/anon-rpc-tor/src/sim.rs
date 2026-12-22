@@ -212,6 +212,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Directory circuits and the channels they leave idle stay open after the microdescriptor backlog is done.",
     },
     Canary {
+        name: "client-refresh-keeps-dir-channels",
+        sentence: "A refresh that finds no newer consensus leaves its directory circuit and channel open after the microdescriptor backlog is done.",
+    },
+    Canary {
+        name: "client-install-keeps-dir-channels",
+        sentence: "A refresh whose newer consensus needs no new microdescriptors leaves its directory circuit and channel open.",
+    },
+    Canary {
         name: "client-keeps-consensus-text",
         sentence: "The client keeps the consensus text in memory after storing it.",
     },
