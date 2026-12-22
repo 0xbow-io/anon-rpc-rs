@@ -534,7 +534,7 @@ def cell.check_circuit
       else ok (core.result.Result.Ok ())
 
 /-- [anon_rpc_tor::wire::{anon_rpc_tor::wire::Reader<'a>}::array]:
-    Source: 'src/wire.rs', lines 28:4-32:5
+    Source: 'src/wire.rs', lines 42:4-46:5
     Visibility: public -/
 def wire.Reader.array
   (N : Std.Usize) (self : wire.Reader) :
@@ -554,7 +554,7 @@ def wire.Reader.array
     ok (r1, self)
 
 /-- [anon_rpc_tor::wire::{anon_rpc_tor::wire::Reader<'a>}::u32]:
-    Source: 'src/wire.rs', lines 43:4-45:5
+    Source: 'src/wire.rs', lines 57:4-59:5
     Visibility: public -/
 def wire.Reader.u32
   (self : wire.Reader) :
@@ -573,7 +573,7 @@ def wire.Reader.u32
     ok (r1, self1)
 
 /-- [anon_rpc_tor::wire::{anon_rpc_tor::wire::Reader<'a>}::u16]:
-    Source: 'src/wire.rs', lines 39:4-41:5
+    Source: 'src/wire.rs', lines 53:4-55:5
     Visibility: public -/
 def wire.Reader.u16
   (self : wire.Reader) :
@@ -592,7 +592,7 @@ def wire.Reader.u16
     ok (r1, self1)
 
 /-- [anon_rpc_tor::wire::{anon_rpc_tor::wire::Reader<'a>}::u8]:
-    Source: 'src/wire.rs', lines 34:4-37:5
+    Source: 'src/wire.rs', lines 48:4-51:5
     Visibility: public -/
 def wire.Reader.u8
   (self : wire.Reader) :
@@ -611,7 +611,7 @@ def wire.Reader.u8
     ok (r1, self1)
 
 /-- [anon_rpc_tor::wire::{anon_rpc_tor::wire::Reader<'a>}::take]:
-    Source: 'src/wire.rs', lines 22:4-26:5
+    Source: 'src/wire.rs', lines 36:4-40:5
     Visibility: public -/
 def wire.Reader.take
   (self : wire.Reader) (len : Std.Usize) :
@@ -631,12 +631,12 @@ def wire.Reader.take
     ok (r1, self)
 
 /-- [anon_rpc_tor::wire::{anon_rpc_tor::wire::Reader<'a>}::remaining]:
-    Source: 'src/wire.rs', lines 14:4-16:5 -/
+    Source: 'src/wire.rs', lines 28:4-30:5 -/
 def wire.Reader.remaining (self : wire.Reader) : Result Std.Usize := do
   ok (Slice.len self.rest)
 
 /-- [anon_rpc_tor::wire::{anon_rpc_tor::wire::Reader<'a>}::new]:
-    Source: 'src/wire.rs', lines 10:4-12:5
+    Source: 'src/wire.rs', lines 24:4-26:5
     Visibility: public -/
 def wire.Reader.new (bytes : Slice Std.U8) : Result wire.Reader := do
   ok { rest := bytes }
@@ -1224,12 +1224,12 @@ def crypt.ClientCrypt.push_virtual
       ok (core.result.Result.Ok (), { self with virtual_hop := (some layer) })
 
 /-- [anon_rpc_tor::dir::lex::KEYWORD_LEN_MAX]
-    Source: 'src/dir/lex.rs', lines 4:0-4:46 -/
+    Source: 'src/dir/lex.rs', lines 6:0-6:46 -/
 @[global_simps, irreducible]
 def dir.lex.KEYWORD_LEN_MAX : Std.Usize := 255#usize
 
 /-- [anon_rpc_tor::dir::lex::keyword::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for anon_rpc_tor::dir::lex::keyword::{closure}<'_0>}::call_mut]:
-    Source: 'src/dir/lex.rs', lines 186:18-186:57 -/
+    Source: 'src/dir/lex.rs', lines 220:18-220:57 -/
 def
   dir.lex.keyword.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
   (c : dir.lex.keyword.closure) (tupled_args : Std.U8) :
@@ -1242,7 +1242,7 @@ def
   | _ => ok (false, ())
 
 /-- [anon_rpc_tor::dir::lex::keyword::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for anon_rpc_tor::dir::lex::keyword::{closure}<'_0>}::call_once]:
-    Source: 'src/dir/lex.rs', lines 186:18-186:57 -/
+    Source: 'src/dir/lex.rs', lines 220:18-220:57 -/
 def
   dir.lex.keyword.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
   (c : dir.lex.keyword.closure) (i : Std.U8) : Result Bool := do
@@ -1252,7 +1252,7 @@ def
   ok b
 
 /-- Trait implementation: [anon_rpc_tor::dir::lex::keyword::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for anon_rpc_tor::dir::lex::keyword::{closure}<'_0>}]
-    Source: 'src/dir/lex.rs', lines 186:18-186:57 -/
+    Source: 'src/dir/lex.rs', lines 220:18-220:57 -/
 @[reducible]
 def dir.lex.keyword.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
   core.ops.function.FnOnce dir.lex.keyword.closure Std.U8 Bool := {
@@ -1261,7 +1261,7 @@ def dir.lex.keyword.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
 }
 
 /-- Trait implementation: [anon_rpc_tor::dir::lex::keyword::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for anon_rpc_tor::dir::lex::keyword::{closure}<'_0>}]
-    Source: 'src/dir/lex.rs', lines 186:18-186:57 -/
+    Source: 'src/dir/lex.rs', lines 220:18-220:57 -/
 @[reducible]
 def dir.lex.keyword.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
   core.ops.function.FnMut dir.lex.keyword.closure Std.U8 Bool := {
@@ -1272,7 +1272,7 @@ def dir.lex.keyword.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
 }
 
 /-- [anon_rpc_tor::dir::lex::keyword]:
-    Source: 'src/dir/lex.rs', lines 181:0-194:1 -/
+    Source: 'src/dir/lex.rs', lines 215:0-228:1 -/
 def dir.lex.keyword
   (line : Str) : Result (core.result.Result Str dir.ParseError) := do
   let bytes ← core.str.Str.as_bytes line
@@ -2402,19 +2402,19 @@ def path.relay.Flags.has
   ok (i = flag)
 
 /-- [anon_rpc_tor::path::select::lowest_bit]:
-    Source: 'src/path/select.rs', lines 703:0-705:1 -/
+    Source: 'src/path/select.rs', lines 711:0-713:1 -/
 def path.select.lowest_bit (i : Std.Usize) : Result Std.Usize := do
   let i1 ← core.num.Usize.wrapping_neg i
   ok (i &&& i1)
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::total]:
-    Source: 'src/path/select.rs', lines 726:4-728:5 -/
+    Source: 'src/path/select.rs', lines 734:4-736:5 -/
 def path.select.Fenwick.impl.total
   (self : path.select.Fenwick) : Result Std.U64 := do
   ok self.total
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::find]: loop body 0:
-    Source: 'src/path/select.rs', lines 735:8-746:9 -/
+    Source: 'src/path/select.rs', lines 743:8-754:9 -/
 @[rust_loop_body]
 def path.select.Fenwick.find_loop.body
   (v : alloc.vec.Vec Std.U64) (iter : core.ops.range.Range Std.U32)
@@ -2451,7 +2451,7 @@ def path.select.Fenwick.find_loop.body
       ok (cont (iter2, position1, remaining1, step1))
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::find]: loop 0:
-    Source: 'src/path/select.rs', lines 735:8-746:9 -/
+    Source: 'src/path/select.rs', lines 743:8-754:9 -/
 @[rust_loop]
 def path.select.Fenwick.find_loop
   (iter : core.ops.range.Range Std.U32) (v : alloc.vec.Vec Std.U64)
@@ -2464,7 +2464,7 @@ def path.select.Fenwick.find_loop
     (iter, position, remaining, step)
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::find]:
-    Source: 'src/path/select.rs', lines 730:4-748:5 -/
+    Source: 'src/path/select.rs', lines 738:4-756:5 -/
 def path.select.Fenwick.find
   (self : path.select.Fenwick) (target : Std.U64) : Result Std.Usize := do
   let i := alloc.vec.Vec.len self.tree
@@ -2480,7 +2480,7 @@ def path.select.Fenwick.find
     step
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::remove]: loop body 0:
-    Source: 'src/path/select.rs', lines 752:8-758:9 -/
+    Source: 'src/path/select.rs', lines 760:8-766:9 -/
 @[rust_loop_body]
 def path.select.Fenwick.remove_loop.body
   (weight : Std.U64) (iter : core.ops.range.Range Std.U32)
@@ -2511,7 +2511,7 @@ def path.select.Fenwick.remove_loop.body
       ok (cont (iter1, { self with tree := v }, i2))
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::remove]: loop 0:
-    Source: 'src/path/select.rs', lines 752:8-758:9 -/
+    Source: 'src/path/select.rs', lines 760:8-766:9 -/
 @[rust_loop]
 def path.select.Fenwick.remove_loop
   (iter : core.ops.range.Range Std.U32) (self : path.select.Fenwick)
@@ -2524,7 +2524,7 @@ def path.select.Fenwick.remove_loop
     (iter, self, i)
 
 /-- [anon_rpc_tor::path::select::{anon_rpc_tor::path::select::Fenwick}::remove]:
-    Source: 'src/path/select.rs', lines 750:4-760:5 -/
+    Source: 'src/path/select.rs', lines 758:4-768:5 -/
 def path.select.Fenwick.remove
   (self : path.select.Fenwick) (position : Std.Usize) (weight : Std.U64) :
   Result path.select.Fenwick
@@ -2994,7 +2994,7 @@ def relay.sendme_v1
   alloc.vec.Vec.extend_from_slice core.clone.CloneU8 data1 s1
 
 /-- [anon_rpc_tor::wire::{anon_rpc_tor::wire::Reader<'a>}::is_empty]:
-    Source: 'src/wire.rs', lines 18:4-20:5
+    Source: 'src/wire.rs', lines 32:4-34:5
     Visibility: public -/
 def wire.Reader.is_empty (self : wire.Reader) : Result Bool := do
   core.slice.Slice.is_empty self.rest
@@ -3184,7 +3184,7 @@ def
 }
 
 /-- [anon_rpc_tor::relay::extend2]: loop body 0:
-    Source: 'src/relay.rs', lines 320:4-327:1
+    Source: 'src/relay.rs', lines 321:4-328:1
     Visibility: public -/
 @[rust_loop_body]
 def relay.extend2_loop.body
@@ -3220,7 +3220,7 @@ def relay.extend2_loop.body
       ok (done r1)
 
 /-- [anon_rpc_tor::relay::extend2]: loop 0:
-    Source: 'src/relay.rs', lines 320:4-327:1
+    Source: 'src/relay.rs', lines 321:4-328:1
     Visibility: public -/
 @[rust_loop]
 def relay.extend2_loop
@@ -3234,7 +3234,7 @@ def relay.extend2_loop
     (iter, data)
 
 /-- [anon_rpc_tor::relay::extend2]:
-    Source: 'src/relay.rs', lines 311:0-327:1
+    Source: 'src/relay.rs', lines 311:0-328:1
     Visibility: public -/
 def relay.extend2
   (specifiers : Slice relay.LinkSpecifier) (handshake_type : Std.U16)
@@ -3259,11 +3259,14 @@ def relay.extend2
     let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r3
     match cf1 with
     | core.ops.control_flow.ControlFlow.Continue val1 =>
-      let data ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U8) val
+      let data ←
+        alloc.vec.Vec.reserve_exact alloc.alloc.Global (alloc.vec.Vec.new
+          Std.U8) relay.RELAY_DATA_MAX
+      let data1 ← alloc.vec.Vec.push data val
       let iter ←
         SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
           specifiers
-      relay.extend2_loop iter handshake_type onionskin val1 data
+      relay.extend2_loop iter handshake_type onionskin val1 data1
     | core.ops.control_flow.ControlFlow.Break residual =>
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         (alloc.vec.Vec Std.U8) (core.convert.FromSame relay.RelayError)
@@ -3273,7 +3276,7 @@ def relay.extend2
       (alloc.vec.Vec Std.U8) (core.convert.FromSame relay.RelayError) residual
 
 /-- [anon_rpc_tor::relay::parse_extended2]:
-    Source: 'src/relay.rs', lines 329:0-333:1
+    Source: 'src/relay.rs', lines 330:0-334:1
     Visibility: public -/
 def relay.parse_extended2
   (data : Slice Std.U8) :
@@ -3298,7 +3301,7 @@ def relay.parse_extended2
       (Slice Std.U8) relay.RelayError.Insts.CoreConvertFromTruncated residual
 
 /-- [anon_rpc_tor::relay::parse_resolved::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::parse_resolved::{closure#1}}::call_once]:
-    Source: 'src/relay.rs', lines 357:59-357:89 -/
+    Source: 'src/relay.rs', lines 358:59-358:89 -/
 def
   relay.parse_resolved.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError.call_once
   (c : relay.parse_resolved.closure_1)
@@ -3308,7 +3311,7 @@ def
   ok relay.RelayError.BadAddressType
 
 /-- Trait implementation: [anon_rpc_tor::relay::parse_resolved::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::parse_resolved::{closure#1}}]
-    Source: 'src/relay.rs', lines 357:59-357:89 -/
+    Source: 'src/relay.rs', lines 358:59-358:89 -/
 @[reducible]
 def
   relay.parse_resolved.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError
@@ -3319,7 +3322,7 @@ def
 }
 
 /-- [anon_rpc_tor::relay::parse_resolved::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::parse_resolved::{closure}}::call_once]:
-    Source: 'src/relay.rs', lines 356:58-356:88 -/
+    Source: 'src/relay.rs', lines 357:58-357:88 -/
 def
   relay.parse_resolved.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError.call_once
   (c : relay.parse_resolved.closure)
@@ -3329,7 +3332,7 @@ def
   ok relay.RelayError.BadAddressType
 
 /-- Trait implementation: [anon_rpc_tor::relay::parse_resolved::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::parse_resolved::{closure}}]
-    Source: 'src/relay.rs', lines 356:58-356:88 -/
+    Source: 'src/relay.rs', lines 357:58-357:88 -/
 @[reducible]
 def
   relay.parse_resolved.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError
@@ -3340,7 +3343,7 @@ def
 }
 
 /-- [anon_rpc_tor::relay::parse_resolved]: loop body 0:
-    Source: 'src/relay.rs', lines 349:4-366:1
+    Source: 'src/relay.rs', lines 350:4-367:1
     Visibility: public -/
 @[rust_loop_body]
 def relay.parse_resolved_loop.body
@@ -3465,7 +3468,7 @@ def relay.parse_resolved_loop.body
       ok (done r1)
 
 /-- [anon_rpc_tor::relay::parse_resolved]: loop 0:
-    Source: 'src/relay.rs', lines 349:4-366:1
+    Source: 'src/relay.rs', lines 350:4-367:1
     Visibility: public -/
 @[rust_loop]
 def relay.parse_resolved_loop
@@ -3479,7 +3482,7 @@ def relay.parse_resolved_loop
     (reader, answers)
 
 /-- [anon_rpc_tor::relay::parse_resolved]:
-    Source: 'src/relay.rs', lines 345:0-366:1
+    Source: 'src/relay.rs', lines 346:0-367:1
     Visibility: public -/
 def relay.parse_resolved
   (data : Slice Std.U8) :
@@ -3491,42 +3494,42 @@ def relay.parse_resolved
     Std.U32))
 
 /-- [anon_rpc_tor::wire::{impl core::clone::Clone for anon_rpc_tor::wire::Truncated}::clone]:
-    Source: 'src/wire.rs', lines 1:9-1:14
+    Source: 'src/wire.rs', lines 15:9-15:14
     Visibility: public -/
 def wire.Truncated.Insts.CoreCloneClone.clone
   (self : wire.Truncated) : Result wire.Truncated := do
   ok self
 
 /-- Trait implementation: [anon_rpc_tor::wire::{impl core::clone::Clone for anon_rpc_tor::wire::Truncated}]
-    Source: 'src/wire.rs', lines 1:9-1:14 -/
+    Source: 'src/wire.rs', lines 15:9-15:14 -/
 @[reducible]
 def wire.Truncated.Insts.CoreCloneClone : core.clone.Clone wire.Truncated := {
   clone := wire.Truncated.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [anon_rpc_tor::wire::{impl core::marker::Copy for anon_rpc_tor::wire::Truncated}]
-    Source: 'src/wire.rs', lines 1:16-1:20 -/
+    Source: 'src/wire.rs', lines 15:16-15:20 -/
 @[reducible]
 def wire.Truncated.Insts.CoreMarkerCopy : core.marker.Copy wire.Truncated := {
   cloneInst := wire.Truncated.Insts.CoreCloneClone
 }
 
 /-- Trait implementation: [anon_rpc_tor::wire::{impl core::marker::StructuralPartialEq for anon_rpc_tor::wire::Truncated}]
-    Source: 'src/wire.rs', lines 1:29-1:38 -/
+    Source: 'src/wire.rs', lines 15:29-15:38 -/
 @[reducible]
 def wire.Truncated.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq wire.Truncated := {
 }
 
 /-- [anon_rpc_tor::wire::{impl core::cmp::PartialEq<anon_rpc_tor::wire::Truncated> for anon_rpc_tor::wire::Truncated}::eq]:
-    Source: 'src/wire.rs', lines 1:29-1:38
+    Source: 'src/wire.rs', lines 15:29-15:38
     Visibility: public -/
 def wire.Truncated.Insts.CoreCmpPartialEqTruncated.eq
   (self : wire.Truncated) (other : wire.Truncated) : Result Bool := do
   ok true
 
 /-- Trait implementation: [anon_rpc_tor::wire::{impl core::cmp::PartialEq<anon_rpc_tor::wire::Truncated> for anon_rpc_tor::wire::Truncated}]
-    Source: 'src/wire.rs', lines 1:29-1:38 -/
+    Source: 'src/wire.rs', lines 15:29-15:38 -/
 @[reducible]
 impl_def wire.Truncated.Insts.CoreCmpPartialEqTruncated : core.cmp.PartialEq
   wire.Truncated wire.Truncated := {
@@ -3536,14 +3539,14 @@ impl_def wire.Truncated.Insts.CoreCmpPartialEqTruncated : core.cmp.PartialEq
 }
 
 /-- [anon_rpc_tor::wire::{impl core::cmp::Eq for anon_rpc_tor::wire::Truncated}::assert_fields_are_eq]:
-    Source: 'src/wire.rs', lines 1:40-1:42
+    Source: 'src/wire.rs', lines 15:40-15:42
     Visibility: public -/
 def wire.Truncated.Insts.CoreCmpEq.assert_fields_are_eq
   (self : wire.Truncated) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [anon_rpc_tor::wire::{impl core::cmp::Eq for anon_rpc_tor::wire::Truncated}]
-    Source: 'src/wire.rs', lines 1:40-1:42 -/
+    Source: 'src/wire.rs', lines 15:40-15:42 -/
 @[reducible]
 def wire.Truncated.Insts.CoreCmpEq : core.cmp.Eq wire.Truncated := {
   partialEqInst := wire.Truncated.Insts.CoreCmpPartialEqTruncated
@@ -3551,7 +3554,7 @@ def wire.Truncated.Insts.CoreCmpEq : core.cmp.Eq wire.Truncated := {
 }
 
 /-- [anon_rpc_tor::wire::{impl core::clone::Clone for anon_rpc_tor::wire::Reader<'a>}::clone]:
-    Source: 'src/wire.rs', lines 4:9-4:14
+    Source: 'src/wire.rs', lines 18:9-18:14
     Visibility: public -/
 def wire.Reader.Insts.CoreCloneClone.clone
   (self : wire.Reader) : Result wire.Reader := do
@@ -3559,14 +3562,14 @@ def wire.Reader.Insts.CoreCloneClone.clone
   ok { rest := s }
 
 /-- Trait implementation: [anon_rpc_tor::wire::{impl core::clone::Clone for anon_rpc_tor::wire::Reader<'a>}]
-    Source: 'src/wire.rs', lines 4:9-4:14 -/
+    Source: 'src/wire.rs', lines 18:9-18:14 -/
 @[reducible]
 def wire.Reader.Insts.CoreCloneClone : core.clone.Clone wire.Reader := {
   clone := wire.Reader.Insts.CoreCloneClone.clone
 }
 
 /-- [anon_rpc_tor::wire::{anon_rpc_tor::wire::Reader<'a>}::u64]:
-    Source: 'src/wire.rs', lines 47:4-49:5
+    Source: 'src/wire.rs', lines 61:4-63:5
     Visibility: public -/
 def wire.Reader.u64
   (self : wire.Reader) :
@@ -3585,7 +3588,7 @@ def wire.Reader.u64
     ok (r1, self1)
 
 /-- [anon_rpc_tor::wire::{anon_rpc_tor::wire::Reader<'a>}::rest]:
-    Source: 'src/wire.rs', lines 51:4-53:5
+    Source: 'src/wire.rs', lines 65:4-67:5
     Visibility: public -/
 def wire.Reader.impl.rest
   (self : wire.Reader) : Result ((Slice Std.U8) × wire.Reader) := do

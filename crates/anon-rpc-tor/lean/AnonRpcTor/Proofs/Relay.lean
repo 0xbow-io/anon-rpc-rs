@@ -986,6 +986,10 @@ theorem extend2_spec (specifiers : Slice relay.LinkSpecifier) (handshake_type : 
     rw [u16_try_from_eq]; simp [ho]
   simp only [ht2, bind_ok,
     SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter]
+  have hr : alloc.vec.Vec.reserve_exact alloc.alloc.Global (alloc.vec.Vec.new Std.U8)
+      relay.RELAY_DATA_MAX = ok (alloc.vec.Vec.new Std.U8) := by
+    simp [alloc.vec.Vec.reserve_exact] <;> scalar_tac
+  simp only [hr, bind_ok]
   step as ⟨data, hdata⟩
   have hcount : nats data.val = [specifiers.val.length] := by
     simp only [nats, alloc.vec.Vec.val] at hdata ⊢

@@ -44,9 +44,12 @@ readonly START_FROM=(crate::wire crate::cell crate::relay::RelayCommand::from_u8
 # state is AES and SHAKE256 from other crates, and `relay::encode` only asks it for padding.
 # SHA-1 and AES-CTR stay opaque, so the relay cell crypto is proved over any hash and keystream
 # (AnonRpcTor/TypesExternal.lean), and so is ct-choice, whose own development proves the digest
-# comparison.
-readonly CHARON_ARGS=(--exclude '{impl core::fmt::Debug for _}' --opaque crate::rng --opaque sha1
-  --opaque aes_gcm --opaque ct_choice)
+# comparison. The wire module's buffer helpers only hand back a drained buffer's capacity, which the
+# Lean model of `Vec` and `VecDeque` doesn't have, so they stay out rather than add `VecDeque` and
+# the capacity functions to the trusted externals.
+readonly CHARON_ARGS=(--exclude '{impl core::fmt::Debug for _}' --exclude crate::wire::release
+  --exclude crate::wire::release_deque --exclude crate::wire::BUFFER_KEPT_LEN_MAX
+  --opaque crate::rng --opaque sha1 --opaque aes_gcm --opaque ct_choice)
 readonly CARGO_ARGS=(--lib)
 # AnonRpcTor/TypesExternal.lean declares each.
 readonly EXTERNAL_TYPES=(aes_gcm.ctr.Ctr ct_choice.choice.Choice rng.Drbg sha1.Sha1)
