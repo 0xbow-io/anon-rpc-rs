@@ -410,9 +410,7 @@ fn final_head(mut held: &[u8], method: &str) -> Option<EarlyHead> {
                 reader = next;
                 held = held.get(used_bytes..).unwrap_or_default();
             }
-            Ok(http1::HeadRead::Final { head, body, .. })
-                if head.status < ERROR_STATUS_MIN && body.keep_alive() =>
-            {
+            Ok(http1::HeadRead::Final { head, .. }) if head.status < ERROR_STATUS_MIN => {
                 return Some(EarlyHead::KeepsSend);
             }
             Ok(http1::HeadRead::Final { .. }) | Err(_) => return Some(EarlyHead::EndsSend),
