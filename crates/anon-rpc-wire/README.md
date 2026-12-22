@@ -95,7 +95,7 @@ The codec writes a number as a JSON number when it's finite and not `-0`, and as
 ## Requests
 
 - A request's `method` follows the Fetch standard's `fetch`. A method the standard normalizes becomes uppercase in any letter case. CONNECT, TRACE and TRACK are `unsupported` in any letter case. Every other method stays as sent.
-- A request head's `fields` must be a `map` plain value. The fields reach the worker as the request's `RequestFields` extension.
+- A request head's `fields` must be a `map` plain value. The fields reach the worker as the request's `RequestFields`.
 - A buffered request, as the React Native module hands it over, carries its head and its body in base64.
 - Headers cross as `[name, value]` pairs, in order, with repeats kept apart.
 
@@ -123,4 +123,3 @@ The `host` module holds the operations both native bindings run for a host. Each
 - A request body writer feeds a streamed request body. A write waits until the request takes its data, and an empty write sends nothing. After the fetch fails, a write reports that failure. Dropping the writer before it finishes fails the body.
 - A response body returns its next nonempty chunk, or the end. A failure repeats on every later read. Cancelling fails a blocked or later read with `cancelled`. Reads that overlap take turns, and at most `WAITERS_MAX` wait for a turn; the next one gets `queue-full`.
 - The operations wait and wake through the bounded queue of `channel` and their own waiter lists, so they run on any executor.
-- A poisoned lock is taken as it is, because a panic reports `internal-error` and leaves the guarded state consistent.
