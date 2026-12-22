@@ -12,6 +12,10 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "tls-stall-unbounded",
+        sentence: "A TLS handshake over Tor that stalls after CONNECTED waits without a bound.",
+    },
+    Canary {
         name: "client-write-ignores-early-answer",
         sentence: "A request body write that waits never looks for a response that arrived early.",
     },

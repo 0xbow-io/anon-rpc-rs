@@ -212,4 +212,8 @@ impl ByteStream for TorStream {
         self.poll_command(cx, || (Command::Shutdown { stream: id }, 0))
             .map_ok(drop)
     }
+
+    fn answered(&self) -> Option<bool> {
+        Some(self.connected)
+    }
 }

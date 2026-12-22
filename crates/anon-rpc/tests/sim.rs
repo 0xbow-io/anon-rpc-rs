@@ -321,6 +321,8 @@ enum Act {
     Read(&'static [u8]),
     AwaitWrite,
     Fail(NetError),
+    Sleep(u64),
+    Stall,
 }
 
 #[derive(Clone, Debug)]
@@ -328,9 +330,13 @@ struct Script {
     acts: &'static [Act],
     writable: usize,
     write_error: NetError,
+    answered: bool,
 }
 
 struct Scripted {
+    net: Arc<dyn Net>,
+    sleep: Option<BoxFuture<Result<(), NetError>>>,
+    closed: Arc<AtomicUsize>,
     script: Script,
     at: usize,
     offset: usize,
@@ -338,12 +344,25 @@ struct Scripted {
     wrote: bool,
 }
 
+impl Drop for Scripted {
+    fn drop(&mut self) {
+        self.closed.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 impl ByteStream for Scripted {
-    fn poll_read(
-        &mut self,
-        _cx: &mut Context<'_>,
-        buf: &mut [u8],
-    ) -> Poll<Result<usize, NetError>> {
+    fn poll_read(&mut self, cx: &mut Context<'_>, buf: &mut [u8]) -> Poll<Result<usize, NetError>> {
+        if let Some(Act::Sleep(ms)) = self.script.acts.get(self.at) {
+            let net = &self.net;
+            let sleep = self
+                .sleep
+                .get_or_insert_with(|| net.sleep_until_ms(net.now_ms().saturating_add(*ms)));
+            if sleep.as_mut().poll(cx).is_pending() {
+                return Poll::Pending;
+            }
+            self.sleep = None;
+            self.at += 1;
+        }
         if matches!(self.script.acts.get(self.at), Some(Act::AwaitWrite)) {
             if !self.wrote {
                 return Poll::Pending;
@@ -351,7 +370,8 @@ impl ByteStream for Scripted {
             self.at += 1;
         }
         match self.script.acts.get(self.at) {
-            None | Some(Act::AwaitWrite) => Poll::Ready(Ok(0)),
+            None | Some(Act::AwaitWrite | Act::Sleep(_)) => Poll::Ready(Ok(0)),
+            Some(Act::Stall) => Poll::Pending,
             Some(Act::Fail(error)) => Poll::Ready(Err(error.clone())),
             Some(Act::Read(bytes)) => {
                 let rest = bytes.get(self.offset..).unwrap_or_default();
@@ -381,6 +401,10 @@ impl ByteStream for Scripted {
     fn poll_close(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), NetError>> {
         Poll::Ready(Ok(()))
     }
+
+    fn answered(&self) -> Option<bool> {
+        Some(self.script.answered)
+    }
 }
 
 struct SimTor {
@@ -389,6 +413,7 @@ struct SimTor {
     route: Route,
     script: Option<Script>,
     opened: Arc<AtomicUsize>,
+    closed: Arc<AtomicUsize>,
 }
 
 impl Tor for SimTor {
@@ -399,6 +424,7 @@ impl Tor for SimTor {
             route: self.route,
             script: self.script.clone(),
             opened: self.opened.clone(),
+            closed: self.closed.clone(),
         })
     }
 
@@ -430,10 +456,14 @@ impl Tor for SimTor {
             self.route
         };
         let script = self.script.clone();
+        let closed = self.closed.clone();
         self.opened.fetch_add(1, Ordering::Relaxed);
         Box::pin(async move {
             if let Some(script) = script {
                 return Ok(Box::new(Scripted {
+                    net,
+                    sleep: None,
+                    closed,
                     writable: script.writable,
                     script,
                     at: 0,
@@ -463,6 +493,7 @@ fn sim_worker(net: &Arc<dyn Net>, worker: u32, route: Route) -> AnonRpcWorker {
         route,
         script: None,
         opened: Arc::default(),
+        closed: Arc::default(),
     };
     AnonRpcWorker::for_tests(Arc::new(tor), Some(net.clone()), None)
 }
@@ -2263,6 +2294,7 @@ const fn script(acts: &'static [Act]) -> Script {
         acts,
         writable: usize::MAX,
         write_error: NetError::Reset,
+        answered: true,
     }
 }
 
@@ -2333,17 +2365,122 @@ const LOSSES: &[Loss] = &[
     },
 ];
 
-fn script_worker(net: &Arc<dyn Net>, script: Script) -> (AnonRpcWorker, Arc<AtomicUsize>) {
-    let opened = Arc::new(AtomicUsize::new(0));
+struct Scripts {
+    worker: AnonRpcWorker,
+    opened: Arc<AtomicUsize>,
+    closed: Arc<AtomicUsize>,
+}
+
+fn script_worker(net: &Arc<dyn Net>, script: Script) -> Scripts {
+    let (opened, closed) = (Arc::default(), Arc::default());
     let tor = SimTor {
         net: net.clone(),
         address: address(0),
         route: Route::Ok,
         script: Some(script),
-        opened: opened.clone(),
+        opened: Arc::clone(&opened),
+        closed: Arc::clone(&closed),
     };
     let worker = AnonRpcWorker::for_tests(Arc::new(tor), Some(net.clone()), None);
-    (worker, opened)
+    Scripts {
+        worker,
+        opened,
+        closed,
+    }
+}
+
+fn tor_kind(error: &anon_rpc::Error) -> Option<String> {
+    error
+        .details()
+        .iter()
+        .find_map(|(name, value)| match value {
+            anon_rpc::Value::String(kind) if name == "torKind" => Some(kind.clone()),
+            _ => None,
+        })
+}
+
+const HANDSHAKE_STALL_MS: u64 = 30_000;
+const STALLED: &[Act] = &[Act::Stall];
+const SLOW: &[Act] = &[
+    Act::Sleep(HANDSHAKE_STALL_MS - 1_000),
+    Act::Fail(NetError::Reset),
+];
+
+fn handshake(canary: Option<&str>, acts: &'static [Act]) -> Result<Handshook, String> {
+    let world = world(0, canary);
+    let net = world.net();
+    let scripts = script_worker(&net, script(acts));
+    let worker = scripts.worker;
+    let task_net = net.clone();
+    let (first, second, elapsed_ms) = world
+        .block_on(async move {
+            let started_ms = task_net.now_ms();
+            let first = worker.fetch(Request::get("https://rpc.sim/")).await.err();
+            let elapsed_ms = task_net.now_ms() - started_ms;
+            let second = worker.fetch(Request::get("https://rpc.sim/")).await.err();
+            (first, second, elapsed_ms)
+        })
+        .map_err(|error| format!("the handshake never ended: {error:?}"))?;
+    let first = first.ok_or("the first call succeeded")?;
+    Ok(Handshook {
+        code: first.code(),
+        kind: tor_kind(&first),
+        exit_failure: first.is_tor_exit_failure(),
+        elapsed_ms,
+        second: second.map(|error| error.code()),
+        opened: scripts.opened.load(Ordering::Relaxed),
+        closed: scripts.closed.load(Ordering::Relaxed),
+    })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Handshook {
+    code: ErrorCode,
+    kind: Option<String>,
+    exit_failure: bool,
+    elapsed_ms: u64,
+    second: Option<ErrorCode>,
+    opened: usize,
+    closed: usize,
+}
+
+fn stalled_handshake(canary: Option<&str>) -> Result<(), String> {
+    let got = handshake(canary, STALLED)?;
+    let wanted = Handshook {
+        code: ErrorCode::Timeout,
+        kind: Some("RemoteNetworkTimeout".into()),
+        exit_failure: true,
+        elapsed_ms: HANDSHAKE_STALL_MS,
+        second: Some(ErrorCode::Timeout),
+        opened: 2,
+        closed: 2,
+    };
+    if got != wanted {
+        return Err(format!("a stalled handshake gave {got:?}, not {wanted:?}"));
+    }
+    let got = handshake(canary, SLOW)?;
+    let wanted = Handshook {
+        code: ErrorCode::NetworkError,
+        kind: None,
+        exit_failure: false,
+        elapsed_ms: HANDSHAKE_STALL_MS - 1_000,
+        second: Some(ErrorCode::NetworkError),
+        opened: 2,
+        closed: 2,
+    };
+    if got != wanted {
+        return Err(format!("a slow handshake gave {got:?}, not {wanted:?}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_tls_handshake_that_stalls_after_connected_ends_as_an_exit_failure() {
+    quiet_check(
+        "stalled handshake",
+        stalled_handshake,
+        &[("tls-stall-unbounded", "the handshake never ended")],
+    );
 }
 
 async fn lose(worker: &AnonRpcWorker, loss: &Loss) -> Result<anon_rpc::Error, String> {
@@ -2370,7 +2507,7 @@ fn only_a_stream_lost_before_any_request_byte_is_an_exit_failure() {
     for loss in LOSSES {
         let world = World::new(0);
         let net = world.net();
-        let (worker, opened) = script_worker(&net, loss.script.clone());
+        let Scripts { worker, opened, .. } = script_worker(&net, loss.script.clone());
         let error = world
             .block_on(async move { lose(&worker, loss).await })
             .expect("the run finishes")
@@ -2530,6 +2667,7 @@ fn early_answer_is_delivered(canary: Option<&str>) -> Result<(), String> {
             route: Route::Ok,
             script: None,
             opened: Arc::default(),
+            closed: Arc::default(),
         };
         let worker = AnonRpcWorker::for_tests(Arc::new(tor), Some(net.clone()), None);
         let checked = net.clone();
@@ -2655,6 +2793,7 @@ fn early_ok_keeps_sending(canary: Option<&str>) -> Result<(), String> {
             route: Route::Ok,
             script: None,
             opened: Arc::default(),
+            closed: Arc::default(),
         };
         let worker = AnonRpcWorker::for_tests(Arc::new(tor), Some(net.clone()), None);
         let checked = net.clone();
@@ -2712,6 +2851,7 @@ fn early_ok_close_is_delivered(canary: Option<&str>) -> Result<(), String> {
             route: Route::Ok,
             script: None,
             opened: Arc::default(),
+            closed: Arc::default(),
         };
         let worker = AnonRpcWorker::for_tests(Arc::new(tor), Some(net.clone()), None);
         let checked = net.clone();

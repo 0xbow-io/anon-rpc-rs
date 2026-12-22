@@ -16,6 +16,7 @@ use crate::{
     log::Phase,
     message::Parts,
     shelf::{Fit, Shelf},
+    stall,
     tor::{SharedClient, Tor, offer},
     worker::IDLE_AGE_MS,
 };
@@ -393,8 +394,11 @@ async fn connect(
         return Ok(Conn::new(Transport::Plain(stream), started_ms, origin));
     }
     let known = context.shelf.known(&origin);
-    let mut tls = tls_stream::connect_known(&context.tls, &host, stream, &context.net, known)
-        .await
+    let (stream, answered) = stall::watched(stream);
+    let handshake = tls_stream::connect_known(&context.tls, &host, stream, &context.net, known);
+    let handshaken = stall::unless_stalled(handshake, answered, &context.net).await;
+    let mut tls = handshaken
+        .ok_or_else(stall::stalled)?
         .map_err(|error| tls_error(&error))?;
     if let Some(learned) = tls.take_learned() {
         context.shelf.learn(&origin, learned);
