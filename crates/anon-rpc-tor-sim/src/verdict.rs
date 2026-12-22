@@ -638,6 +638,16 @@ fn check_onion(outcome: &Outcome) -> Result<(), String> {
     }
 }
 
+fn check_wakes(outcome: &Outcome) -> Result<(), String> {
+    match outcome.observed.stale_wakes.first() {
+        Some((now_ms, wake_ms, source)) => Err(format!(
+            "stale wake: after a tick at {now_ms} ms the next wake was {wake_ms} ms, from {source}, so no timer was armed ({} ticks)",
+            outcome.observed.stale_wakes.len()
+        )),
+        None => Ok(()),
+    }
+}
+
 pub fn verdict(outcome: &Outcome) -> Verdict {
     let checked = match expect(outcome.plan.fault) {
         Expect::BootFails(kind) => check_boot_failure(outcome, kind),
@@ -658,7 +668,8 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_idle_links(outcome))
     .and_then(|()| check_guard_channel(outcome))
     .and_then(|()| check_certs(outcome))
-    .and_then(|()| check_early_data(outcome));
+    .and_then(|()| check_early_data(outcome))
+    .and_then(|()| check_wakes(outcome));
     match checked {
         Err(reason) => Verdict::Fail(reason),
         Ok(()) if !exercised(outcome) => {

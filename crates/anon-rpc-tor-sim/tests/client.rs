@@ -246,16 +246,7 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             })
             .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)))
             .or_else(|| KILL_SEEDS.iter().find(|&&seed| kill_check(seed).is_err()))
-            .or_else(|| {
-                REFUSING_SEEDS
-                    .iter()
-                    .find(|&&seed| refusal_check(seed).is_err())
-            })
-            .or_else(|| {
-                LOST_TUNNEL_SEEDS
-                    .iter()
-                    .find(|&&seed| lost_tunnels_check(seed).is_err())
-            });
+            .or_else(stream_checks_catch);
         arm(None);
         match caught {
             Some(seed) => println!("canary {name}: caught by seed {seed}"),
@@ -266,6 +257,22 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
         uncaught.is_empty(),
         "no committed seed catches {uncaught:?}"
     );
+}
+
+fn stream_checks_catch() -> Option<&'static u64> {
+    REFUSING_SEEDS
+        .iter()
+        .find(|&&seed| refusal_check(seed).is_err())
+        .or_else(|| {
+            LOST_TUNNEL_SEEDS
+                .iter()
+                .find(|&&seed| lost_tunnels_check(seed).is_err())
+        })
+        .or_else(|| {
+            THROTTLED_SEEDS
+                .iter()
+                .find(|&&seed| throttled_check(seed).is_err())
+        })
 }
 
 fn shrink(seed: u64, mut plan: Plan) -> Plan {
@@ -880,6 +887,35 @@ fn lost_tunnels_check(seed: u64) -> Result<(), String> {
         ));
     }
     passes("lost tunnels", seed, &outcome)
+}
+
+const THROTTLED_SEEDS: &[u64] = &[0, 1];
+
+fn throttled_check(seed: u64) -> Result<(), String> {
+    let outcome = client::run_plan(seed, client::throttled_plan(seed));
+    let observed = &outcome.observed;
+    if observed.released_xoffs == 0 {
+        return Err(format!(
+            "throttled seed {seed}: the exit held no XOFF to release"
+        ));
+    }
+    if observed.echoed.len() != outcome.plan.opens.len() {
+        return Err(format!(
+            "throttled seed {seed}: {} of {} opens echoed",
+            observed.echoed.len(),
+            outcome.plan.opens.len()
+        ));
+    }
+    passes("throttled", seed, &outcome)
+}
+
+#[test]
+fn a_rate_limited_stream_held_by_xoff_keeps_its_timer() {
+    for &seed in THROTTLED_SEEDS {
+        if let Err(message) = throttled_check(seed) {
+            panic!("{message}");
+        }
+    }
 }
 
 #[test]

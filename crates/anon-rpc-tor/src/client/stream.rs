@@ -1042,6 +1042,7 @@ impl<T: Transport> Client<T> {
         let Some(stream) = self.streams.map.get_mut(&id) else {
             return Ok(false);
         };
+        forget_retry(&mut stream.phase);
         let phase = &mut stream.phase;
         let Some((flow, sent)) = phase.sending() else {
             return Ok(false);
@@ -1105,5 +1106,13 @@ impl<T: Transport> Client<T> {
             cc.data_sent(&tag, now_us).map_err(|_| Kind::Internal)?;
         }
         Ok(true)
+    }
+}
+
+fn forget_retry(phase: &mut StreamPhase) {
+    if let StreamPhase::Open(open) = phase
+        && !sim_canary!("client-stale-retry-kept")
+    {
+        open.retry_at_ms = None;
     }
 }
