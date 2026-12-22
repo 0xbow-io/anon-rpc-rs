@@ -97,8 +97,8 @@ fn hint_mutations(sig: &[u8], l: &Layout) -> Vec<(&'static str, Vec<u8>)> {
     s[h0 + l.omega + l.k - 1] = (l.omega + 1) as u8;
     out.push(("hint-count-above-omega", s));
     let mut start = 0;
-    for i in 0..l.k {
-        if counts[i] >= start + 2 {
+    for &count in &counts[..l.k] {
+        if count >= start + 2 {
             let mut s = sig.to_vec();
             s[h0 + start + 1] = s[h0 + start];
             out.push(("hint-position-repeated", s));
@@ -107,7 +107,7 @@ fn hint_mutations(sig: &[u8], l: &Layout) -> Vec<(&'static str, Vec<u8>)> {
             out.push(("hint-position-decreasing", s));
             break;
         }
-        start = counts[i];
+        start = count;
     }
     let last = counts[l.k - 1];
     if last < l.omega {

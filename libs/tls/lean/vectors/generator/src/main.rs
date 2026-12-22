@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "rustls calls the key log and the random source through shared references, so the generator keeps their state in a Mutex or an atomic"
+)]
+
 mod arti;
 mod cert;
 mod kx;
