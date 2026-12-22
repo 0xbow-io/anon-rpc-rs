@@ -522,7 +522,13 @@ impl Reader<'_> {
 
     fn skip_whitespace_and_lines(&mut self) {
         self.at += 1;
-        self.skip_while(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r'));
+        // Bound: each pass consumes at least one byte of the document or stops.
+        loop {
+            self.skip_while(|byte| matches!(byte, b' ' | b'\t' | b'\n'));
+            if !self.eat("\r\n") {
+                break;
+            }
+        }
     }
 
     fn literal_string(&mut self) -> Result<String, String> {

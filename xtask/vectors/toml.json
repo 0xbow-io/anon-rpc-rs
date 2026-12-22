@@ -305,6 +305,11 @@
       "error": "line 1: a control character in a string"
     },
     {
+      "name": "a carriage return without a line feed after a line-ending backslash",
+      "text": "a = \"\"\"\\\r\n\rb\"\"\"\n",
+      "error": "line 1: a control character in a string"
+    },
+    {
       "name": "a control character in a comment",
       "text": "# a\u0001b\na = 1\n",
       "error": "line 1: a control character in a comment"
