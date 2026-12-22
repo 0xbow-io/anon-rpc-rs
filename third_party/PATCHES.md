@@ -24,7 +24,7 @@ This repository carries patched copies of the following third-party packages. Ea
 
 ## @kpstreams/server 0.2.1
 
-`impl/third_party/kpstreams-server/` is `kpstreams-server-0.2.1.tgz` from npm (SHA-256 `6c4d06ea590950cd69866eca3a1441abf35cb62da72e610fcaa7e5bef79036a3`): its `dist/` JavaScript and type declarations without source maps, its `LICENSE` (MIT) and `README.md`, and a `package.json` made private, with its build scripts replaced by a test script. It is an `impl` workspace, so the end-to-end test's `@kpstreams/server` resolves to it. Nothing here is published.
+`impl/third_party/kpstreams-server/` is `kpstreams-server-0.2.1.tgz` from npm (SHA-256 `6c4d06ea590950cd69866eca3a1441abf35cb62da72e610fcaa7e5bef79036a3`): its `dist/` JavaScript and type declarations without source maps, its `LICENSE` (MIT) and `README.md`, and a `package.json` made private, with its build scripts replaced by a test script. It installs its dependencies from its own `bun.lock`, outside the `impl` workspaces, so the release doesn't install them, and the tests that start KPS peers import it by path. Nothing here is published.
 
 **Purpose.** Upstream has two defects that keep the end-to-end test off Firefox and off every OS except Linux:
 
@@ -33,7 +33,7 @@ This repository carries patched copies of the following third-party packages. Ea
 
 **Files touched.** `dist/stun-rewrite.js` and its declarations (added), `dist/demux.js`, `dist/demux.d.ts`, `dist/listener.js`, `dist/listener.d.ts`, `package.json`; `test/stun-rewrite.test.mjs` and `test/demux.test.mjs` (added). Each change is marked "anon-rpc-rs patch".
 
-**Removal.** Delete the directory, this entry, its entry in the `workspaces` list of the `impl/package.json` file and the negation in `.gitignore`, and depend on `@kpstreams/server` from npm again, after a release reports each client's real address in binding responses and loads QUIC only when used.
+**Removal.** Delete the directory, this entry, the negation in `.gitignore` and its lockfile in the `LOCKFILES` list of `xtask/src/audit/osv.rs`. Then import `@kpstreams/server` from npm, installed outside the `impl` workspaces. Do so after a release reports each client's real address in binding responses and loads QUIC only when used.
 
 ## @expo/cli 54.0.28
 

@@ -79,6 +79,17 @@ jobs:
 
       - run: npm run typecheck
 
+      # The site and the patched KPS server install from their own
+      # lockfiles. The site builds after the workspaces, whose harness and
+      # demo extension it carries.
+      - run: bun install --frozen-lockfile --cwd site
+
+      - run: npm --prefix site run typecheck
+
+      - run: npm --prefix site run build
+
+      - run: bun install --frozen-lockfile --cwd third_party/kpstreams-server
+
       # Chromium first: the site smoke test, the harness e2e and the browser-
       # extension e2e all drive it. That last one needs the FULL chromium build
       # rather than playwright's default chromium-headless-shell, which has no
@@ -97,9 +108,14 @@ jobs:
 
       # Workspace tests: browser-harness unit suite (node --test), the
       # browser-extension e2es (a real unpacked MV3 extension in Chromium, and
-      # a temporary add-on in Firefox), the demo-extension test, and the site
-      # smoke test (built demo bundle driven against anvil).
+      # a temporary add-on in Firefox) and the demo-extension test.
       - run: npm test
+
+      # The patched KPS server's own tests (node --test).
+      - run: npm --prefix third_party/kpstreams-server test
+
+      # The site smoke test: the built demo bundle driven against anvil.
+      - run: npm --prefix site test
 
       # The browser harness's lifecycle in real engines: what close() and a
       # fatal failure leave behind in the page and on the network.

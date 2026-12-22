@@ -9,6 +9,8 @@ pub const CARGO_LOCKFILE: &str = "Cargo.lock";
 
 pub const LOCKFILES: &[&str] = &[
     "impl/bun.lock",
+    "impl/site/bun.lock",
+    "impl/third_party/kpstreams-server/bun.lock",
     "packages/node/bun.lock",
     "packages/react-native/bun.lock",
     "packages/react-native/example/bun.lock",

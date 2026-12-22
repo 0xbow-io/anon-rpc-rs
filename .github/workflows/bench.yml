@@ -50,6 +50,10 @@ jobs:
       # without an explicit build only because its `npm test` runs one itself.
       - run: npm run build
 
+      # The site installs from its own lockfile.
+      - run: bun install --frozen-lockfile
+        working-directory: impl/site
+
       - run: npx playwright install --with-deps chromium
 
       - name: Run benchmark
