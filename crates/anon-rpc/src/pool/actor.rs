@@ -590,10 +590,11 @@ impl Pool {
             return;
         };
         used.draining = true;
-        let idle = used.busy == 0
-            && (used.reading == 0 || sim_canary!("pool-drain-ignores-bodies"))
-            || sim_canary!("pool-drain-cuts-calls");
-        let group = used.group;
+        let (group, idle) = (
+            used.group,
+            ((used.busy == 0) && ((used.reading == 0) | sim_canary!("pool-drain-ignores-bodies")))
+                | sim_canary!("pool-drain-cuts-calls"),
+        );
         if let Some(state) = self.groups.get_mut(&group)
             && state.current == Some(use_id)
         {
