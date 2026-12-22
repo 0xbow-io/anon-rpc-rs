@@ -100,6 +100,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "An open relaunches at once after its circuit is destroyed.",
     },
     Canary {
+        name: "client-guards-wait-a-minute",
+        sentence: "A guard change after bootstrap waits a minute to reach the disk.",
+    },
+    Canary {
         name: "client-cbt-unreadable-blocks",
         sentence: "An unreadable build-time history stops bootstrap.",
     },

@@ -16,7 +16,7 @@ impl<T: Transport> Driver<T> {
             match self.commands.poll_recv(cx) {
                 Poll::Pending => break,
                 Poll::Ready(None) => {
-                    self.closing = true;
+                    self.flush_and_close();
                     return true;
                 }
                 Poll::Ready(Some(command)) => {
@@ -24,11 +24,23 @@ impl<T: Transport> Driver<T> {
                     self.command(command);
                 }
             }
-            if self.closing {
+            if self.closing || self.flushing {
                 break;
             }
         }
         progressed
+    }
+
+    fn flush_and_close(&mut self) {
+        let Ok(client) = &mut self.client else {
+            self.closing = true;
+            return;
+        };
+        if !sim_canary!(self.armed, "close-skips-flush") {
+            client.save_state();
+            self.drain();
+        }
+        self.flushing = true;
     }
 
     fn command(&mut self, command: Command) {
@@ -55,7 +67,10 @@ impl<T: Transport> Driver<T> {
                 self.boot = Boot::Idle;
                 self.storage.move_aside(reply);
             }
-            Command::Close => self.closing = true,
+            Command::Close(reply) => {
+                self.closers.push(reply);
+                self.flush_and_close();
+            }
         }
     }
 
@@ -113,7 +128,7 @@ fn refuse(command: Command, failure: &Failure) {
         Command::Open { reply, .. } => drop(reply.send(Err(failure.clone()))),
         Command::Recover(reply) => drop(reply.send(None)),
         Command::Subscribe(subscriber) => drop(offer(&subscriber, Event::Blocked(failure.clone()))),
-        Command::Write { .. } | Command::Shutdown { .. } | Command::Close => {}
+        Command::Write { .. } | Command::Shutdown { .. } | Command::Close(_) => {}
     }
 }
 

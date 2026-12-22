@@ -38,6 +38,10 @@ impl Pending {
         }
     }
 
+    pub(super) fn storing(&self) -> usize {
+        self.stores.len()
+    }
+
     fn in_flight(&self) -> usize {
         self.loads.len() + self.stores.len() + self.recovers.len()
     }

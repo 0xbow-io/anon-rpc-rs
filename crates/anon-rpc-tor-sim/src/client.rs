@@ -114,6 +114,14 @@ pub struct Plan {
     pub directory: DirectorySize,
     pub later: Vec<OpenPlan>,
     pub stored_cbt: Option<Vec<u8>>,
+    pub idle_ms: u64,
+    pub exit: Exit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exit {
+    Close,
+    Kill,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,6 +170,7 @@ pub struct Observed {
     pub guard_stores_ms: Vec<u64>,
     pub held_consensus_len: usize,
     pub learned_close_ms: Option<u64>,
+    pub stored: BTreeMap<Key, Vec<u8>>,
     pub held_microdesc_len: usize,
     pub idle_links: Option<usize>,
     pub guard_link_open: Option<bool>,
@@ -245,6 +254,8 @@ pub fn plan(seed: u64) -> Plan {
         directory: DirectorySize::Small,
         later: Vec::new(),
         stored_cbt: None,
+        idle_ms: 0,
+        exit: Exit::Close,
     }
 }
 
@@ -1221,6 +1232,7 @@ impl Driver {
             self.await_stalls();
         }
         self.release_all();
+        self.idle(plan.idle_ms);
         if self.md_settled() {
             let idle = self
                 .links
@@ -1229,7 +1241,31 @@ impl Driver {
                 .count();
             self.observed.idle_links = Some(idle);
         }
-        self.save_on_exit();
+        if plan.exit == Exit::Kill {
+            self.observed.held_consensus_len = self.client.held_consensus_len();
+            self.observed.held_microdesc_len = self.client.held_microdesc_len();
+        } else {
+            self.save_on_exit();
+        }
+    }
+
+    fn idle(&mut self, idle_ms: u64) {
+        let until_ms = self.mono_ms.saturating_add(idle_ms);
+        for _ in 0..STEPS_MAX {
+            if self.mono_ms >= until_ms {
+                return;
+            }
+            let busy = self.deliver_pending() | self.exchange();
+            let next_ms = match self.wake_ms {
+                _ if busy => self.mono_ms + STEP_MS,
+                Some(wake_ms) if wake_ms > self.mono_ms => wake_ms.min(until_ms),
+                _ => until_ms,
+            };
+            self.mono_ms = next_ms;
+            self.feed(Input::Tick {
+                now: now(self.mono_ms, self.wall_offset_s),
+            });
+        }
     }
 
     fn save_on_exit(&mut self) {
@@ -1470,6 +1506,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
     observed.dropped_unlisted =
         dropped_unlisted(&driver.fs.files, &driver.net, &observed.refresh_dropped);
     observed.events = std::mem::take(&mut driver.net.events);
+    observed.stored = driver.fs.files.clone();
     let mut transcript = driver.transcript;
     if plan.warm != Warm::Cold && observed.bootstrapped == 1 {
         let warm_plan = Plan {

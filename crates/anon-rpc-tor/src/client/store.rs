@@ -7,14 +7,17 @@ use crate::kind::Kind;
 use crate::path::guard::GuardSet;
 use crate::path::state;
 
-pub(crate) const STATE_FLUSH_MS: u64 = 60_000;
+pub(crate) const GUARD_WRITE_GAP_MS: u64 = 5_000;
+pub(crate) const CBT_FLUSH_MS: u64 = 10_000;
+pub(crate) const CBT_UNSAVED_MAX: u32 = 32;
 
 pub(crate) struct Store {
     loading: BTreeSet<Key>,
     storing: BTreeSet<Key>,
     dirty: BTreeSet<Key>,
-    deferred: BTreeSet<Key>,
-    flush_at_ms: Option<u64>,
+    due_ms: BTreeMap<Key, u64>,
+    stored_ms: BTreeMap<Key, u64>,
+    unsaved_samples: u32,
     loaded: bool,
     settled: BTreeMap<Key, Vec<u8>>,
     writing: BTreeMap<Key, Vec<u8>>,
@@ -30,8 +33,9 @@ impl Store {
             loading: BTreeSet::new(),
             storing: BTreeSet::new(),
             dirty: BTreeSet::new(),
-            deferred: BTreeSet::new(),
-            flush_at_ms: None,
+            due_ms: BTreeMap::new(),
+            stored_ms: BTreeMap::new(),
+            unsaved_samples: 0,
             loaded: false,
             settled: BTreeMap::new(),
             writing: BTreeMap::new(),
@@ -39,11 +43,11 @@ impl Store {
     }
 
     pub(crate) fn flush_at_ms(&self) -> Option<u64> {
-        self.flush_at_ms
+        self.due_ms.values().copied().min()
     }
 
     pub(crate) fn unsaved(&self) -> bool {
-        !self.deferred.is_empty()
+        !self.due_ms.is_empty()
     }
 }
 
@@ -179,36 +183,61 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn store_guards(&mut self) {
-        self.defer_store(Key::Guards);
+        if self.booting() || sim_canary!("client-stores-state-per-change") {
+            return self.store_key(Key::Guards);
+        }
+        let gap_ms = if sim_canary!("client-guards-wait-a-minute") {
+            60_000
+        } else {
+            GUARD_WRITE_GAP_MS
+        };
+        let last_ms = self.store.stored_ms.get(&Key::Guards).copied();
+        let at_ms = last_ms.map_or(0, |last_ms| last_ms.saturating_add(gap_ms));
+        self.store_by(Key::Guards, at_ms);
     }
 
     pub(crate) fn store_cbt(&mut self) {
-        self.defer_store(Key::Cbt);
+        self.store.unsaved_samples = self.store.unsaved_samples.saturating_add(1);
+        let full = self.store.unsaved_samples >= CBT_UNSAVED_MAX;
+        if self.booting() || full || sim_canary!("client-stores-state-per-change") {
+            return self.store_now(Key::Cbt);
+        }
+        let at_ms = self.now.mono_ms.saturating_add(CBT_FLUSH_MS);
+        self.store_by(Key::Cbt, at_ms);
     }
 
-    fn defer_store(&mut self, key: Key) {
-        let booting = self.boot.md.remaining() || !self.boot.is_usable();
-        if booting || sim_canary!("client-stores-state-per-change") {
-            return self.store_key(key);
+    fn booting(&self) -> bool {
+        self.boot.md.remaining() || !self.boot.is_usable()
+    }
+
+    fn store_by(&mut self, key: Key, at_ms: u64) {
+        if at_ms <= self.now.mono_ms {
+            return self.store_now(key);
         }
-        self.store.deferred.insert(key);
-        if self.store.flush_at_ms.is_none() {
-            self.store.flush_at_ms = Some(self.now.mono_ms.saturating_add(STATE_FLUSH_MS));
+        let due_ms = self.store.due_ms.entry(key).or_insert(at_ms);
+        *due_ms = (*due_ms).min(at_ms);
+    }
+
+    fn store_now(&mut self, key: Key) {
+        self.store.due_ms.remove(&key);
+        if key == Key::Cbt {
+            self.store.unsaved_samples = 0;
         }
+        self.store.stored_ms.insert(key, self.now.mono_ms);
+        self.store_key(key);
     }
 
     pub(crate) fn flush_state(&mut self, force: bool) {
-        let due = self
+        let now_ms = self.now.mono_ms;
+        let due: Vec<Key> = self
             .store
-            .flush_at_ms
-            .is_some_and(|at_ms| at_ms <= self.now.mono_ms);
-        if !(due || force) {
-            return;
-        }
-        self.store.flush_at_ms = None;
-        let keys = core::mem::take(&mut self.store.deferred);
-        for key in keys {
-            self.store_key(key);
+            .due_ms
+            .iter()
+            .filter(|(_, at_ms)| force || **at_ms <= now_ms)
+            .map(|(key, _)| *key)
+            .collect();
+        for key in due {
+            self.store_now(key);
         }
     }
 

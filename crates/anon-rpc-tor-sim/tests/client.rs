@@ -1,7 +1,7 @@
-use anon_rpc_tor::client::Component;
+use anon_rpc_tor::client::{Component, Key};
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::sim::{CANARIES, arm};
-use anon_rpc_tor_sim::client::{self, ONION_REQUEST, Outcome, Plan, Verdict, Warm};
+use anon_rpc_tor_sim::client::{self, Exit, ONION_REQUEST, Outcome, Plan, Verdict, Warm};
 use anon_rpc_tor_sim::compress::Encoding;
 use anon_rpc_tor_sim::onion::Behavior as OnionBehavior;
 use anon_rpc_tor_sim::relay::Event;
@@ -244,7 +244,8 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                     .iter()
                     .find(|&&seed| silent_exit_fails(seed))
             })
-            .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)));
+            .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)))
+            .or_else(|| KILL_SEEDS.iter().find(|&&seed| kill_check(seed).is_err()));
         arm(None);
         match caught {
             Some(seed) => println!("canary {name}: caught by seed {seed}"),
@@ -760,6 +761,62 @@ fn cbt_fails(seed: u64) -> bool {
 fn build_timeouts_follow_whole_builds() {
     for &seed in CBT_SEEDS {
         if let Err(message) = cbt_check(seed) {
+            panic!("{message}");
+        }
+    }
+}
+
+const KILL_SEEDS: &[u64] = &[0, 1, 2];
+
+const KILL_IDLE_MS_MIN: u64 = 5_000;
+
+const KILL_IDLE_SPREAD_MS: u64 = 25_000;
+
+const KILL_SAMPLES_LOST_MAX: usize = 32;
+
+fn samples(outcome: &Outcome) -> usize {
+    outcome.observed.stored.get(&Key::Cbt).map_or(0, |bytes| {
+        bytes
+            .split(|byte| *byte == b'\n')
+            .filter(|line| line.starts_with(b"t "))
+            .count()
+    })
+}
+
+fn kill_check(seed: u64) -> Result<(), String> {
+    let idle_ms = KILL_IDLE_MS_MIN + seed.wrapping_mul(7_919) % KILL_IDLE_SPREAD_MS;
+    let closed_plan = Plan {
+        idle_ms,
+        ..client::burst_plan(seed)
+    };
+    let killed_plan = Plan {
+        exit: Exit::Kill,
+        ..closed_plan.clone()
+    };
+    let closed = client::run_plan(seed, closed_plan);
+    passes("closed", seed, &closed)?;
+    let killed = client::run_plan(seed, killed_plan);
+    let guards = |outcome: &Outcome| outcome.observed.stored.get(&Key::Guards).cloned();
+    if guards(&killed) != guards(&closed) {
+        return Err(format!(
+            "kill seed {seed}: the guards on disk {idle_ms} ms after the last open differ from a clean close"
+        ));
+    }
+    let lost = samples(&closed).saturating_sub(samples(&killed));
+    println!(
+        "kill seed {seed}: idle {idle_ms} ms, {lost} samples lost of {}",
+        samples(&closed)
+    );
+    if lost > KILL_SAMPLES_LOST_MAX {
+        return Err(format!("kill seed {seed}: {lost} build times lost"));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_killed_client_keeps_its_guards_and_most_build_times() {
+    for &seed in KILL_SEEDS {
+        if let Err(message) = kill_check(seed) {
             panic!("{message}");
         }
     }

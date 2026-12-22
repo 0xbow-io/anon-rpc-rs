@@ -5,6 +5,10 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "close-skips-flush",
+        sentence: "Closing the client drops the state changes still waiting for their write.",
+    },
+    Canary {
         name: "store-in-place",
         sentence: "A store overwrites the file in place, so a crash mid-write leaves it torn.",
     },

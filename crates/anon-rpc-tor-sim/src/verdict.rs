@@ -326,7 +326,7 @@ const MD_LANES: usize = 4;
 const MD_HEDGE_DEADLINE_MS: u64 = 60_000;
 const CONSENSUS_RACE_DEADLINE_MS: u64 = 10_000;
 const DEAD_FALLBACKS_READY_MS: u64 = 5_000;
-const STATE_WRITE_GAP_MIN_MS: u64 = 30_000;
+const STATE_WRITE_GAP_MIN_MS: u64 = 5_000;
 
 fn md_caches(outcome: &Outcome) -> Vec<usize> {
     outcome

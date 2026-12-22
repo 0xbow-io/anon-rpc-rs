@@ -28,7 +28,7 @@ The handle's methods:
 | `events()` | Progress text, every span the client and the driver record, `Ready`, and `Blocked` with its failure. |
 | `connect(host, port)` | A `TorStream`, a poll-loop `ByteStream`, to `host:port` or to a `.onion` service. |
 | `recover()` | Moves the state files that couldn't be loaded aside, as C tor does, and returns a message per move. It returns `None` when another process holds the state lock. |
-| `close()` | Ends the driver. Pending opens and bootstraps resolve with `Failure::Closed`. |
+| `close()` | Writes any state still waiting for its write, then ends the driver. Pending opens and bootstraps resolve with `Failure::Closed`, and `close()` resolves after the writes finish. |
 
 `Failure` carries the client's `Kind`. `Failure::tor_kind()` names it as Arti's
 `ErrorKind` does, so the cutover can fill `torKind` without a table.
@@ -80,7 +80,7 @@ driver builds a span event only when something subscribes to events.
 
 ## Storage
 
-The client's guard and circuit-timeout state lives in the state directory and
+The client's guard and build-time state lives in the state directory and
 its directory documents in the cache directory. A store writes a staging file
 named after the target and a nonce, syncs it, renames it over the target and
 syncs the directory. A crash at any point leaves either the old file or the new

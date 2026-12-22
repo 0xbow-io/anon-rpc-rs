@@ -71,6 +71,8 @@ pub(crate) struct Driver<T: Transport> {
     ticked_ms: u64,
     deferred: VecDeque<Deferred>,
     closing: bool,
+    flushing: bool,
+    closers: Vec<oneshot::Sender<()>>,
     read_buf: Box<[u8]>,
     feeding: Feeding,
     armed: Option<&'static str>,
@@ -127,6 +129,8 @@ impl<T: Transport> Driver<T> {
             ticked_ms: started.mono_ms,
             deferred: VecDeque::new(),
             closing: false,
+            flushing: false,
+            closers: Vec::new(),
             read_buf: vec![0; READ_BYTES].into_boxed_slice(),
             feeding: Feeding::Idle,
             armed,
@@ -141,6 +145,9 @@ impl<T: Transport> Driver<T> {
     fn poll_turn(&mut self, cx: &mut Context<'_>) -> Poll<()> {
         for _ in 0..PASSES_MAX {
             let progressed = self.pass(cx);
+            if self.flushing && self.storage.storing() == 0 {
+                self.closing = true;
+            }
             if self.closing {
                 return Poll::Ready(());
             }
@@ -265,6 +272,9 @@ impl<T: Transport> Driver<T> {
     }
 
     fn finish(&mut self) {
+        for closer in self.closers.drain(..) {
+            let _ = closer.send(());
+        }
         for waiter in self.waiters.drain(..) {
             drop(waiter.send(Err(Failure::Closed)));
         }

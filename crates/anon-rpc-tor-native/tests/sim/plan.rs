@@ -153,6 +153,8 @@ pub fn network_plan(plan: &Plan) -> client::Plan {
         directory: client::DirectorySize::Small,
         later: Vec::new(),
         stored_cbt: None,
+        idle_ms: 0,
+        exit: client::Exit::Close,
     }
 }
 

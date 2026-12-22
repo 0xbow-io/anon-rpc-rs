@@ -28,7 +28,7 @@ use tor_proto::client::stream::DataStream;
 use tor_rtcompat::Runtime;
 
 use crate::arti::{self, Pipe, Reactors, Script};
-use anon_rpc_tor_sim::client::{self as sim, DirectorySize, Fault, Plan, SimTransport, Warm};
+use anon_rpc_tor_sim::client::{self as sim, DirectorySize, Exit, Fault, Plan, SimTransport, Warm};
 use anon_rpc_tor_sim::compress::Encoding;
 use anon_rpc_tor_sim::dirauth::Authority;
 use anon_rpc_tor_sim::relay::{Link, Network};
@@ -275,6 +275,8 @@ fn ours_plan() -> Plan {
         directory: DirectorySize::Small,
         later: Vec::new(),
         stored_cbt: None,
+        idle_ms: 0,
+        exit: Exit::Close,
     }
 }
 
