@@ -1,6 +1,8 @@
 #![no_main]
 
-use anon_rpc_tor_wasm::head::{self, HEAD_LEN_MAX, HEADERS_MAX, HeadError, INTERIM_MAX, LENGTH_DIGITS_MAX, Parsed};
+use anon_rpc_tor_wasm::head::{
+    self, HEAD_LEN_MAX, HEADERS_MAX, HeadError, INTERIM_MAX, LENGTH_DIGITS_MAX, Parsed,
+};
 use libfuzzer_sys::fuzz_target;
 
 const HEADERS: usize = HEADERS_MAX as usize;
@@ -8,24 +10,43 @@ const HEADERS: usize = HEADERS_MAX as usize;
 enum Verdict {
     Partial,
     Refused,
-    Complete { status: u16, head_len: usize, content_len: Option<u64>, decompressed_len: Option<u64> },
+    Complete {
+        status: u16,
+        head_len: usize,
+        content_len: Option<u64>,
+        decompressed_len: Option<u64>,
+    },
 }
 
 fn length(slot: &mut Option<u64>, value: &[u8]) -> Result<(), ()> {
-    let digits = value.len() <= LENGTH_DIGITS_MAX as usize && !value.is_empty() && value.iter().all(u8::is_ascii_digit);
+    let digits = value.len() <= LENGTH_DIGITS_MAX as usize
+        && !value.is_empty()
+        && value.iter().all(u8::is_ascii_digit);
     if slot.is_some() || !digits {
         return Err(());
     }
-    *slot = std::str::from_utf8(value).ok().and_then(|text| text.parse().ok());
+    *slot = std::str::from_utf8(value)
+        .ok()
+        .and_then(|text| text.parse().ok());
     Ok(())
 }
 
 fn bare_lf(bytes: &[u8]) -> bool {
-    bytes.iter().enumerate().any(|(at, &byte)| byte == b'\n' && (at == 0 || bytes[at - 1] != b'\r'))
+    bytes
+        .iter()
+        .enumerate()
+        .any(|(at, &byte)| byte == b'\n' && (at == 0 || bytes[at - 1] != b'\r'))
 }
 
-fn profile(response: &httparse::Response<'_, '_>, block: &[u8]) -> Result<(Option<u64>, Option<u64>), ()> {
-    if response.version != Some(1) || bare_lf(block) || response.code == Some(101) || response.code < Some(100) {
+fn profile(
+    response: &httparse::Response<'_, '_>,
+    block: &[u8],
+) -> Result<(Option<u64>, Option<u64>), ()> {
+    if response.version != Some(1)
+        || bare_lf(block)
+        || response.code == Some(101)
+        || response.code < Some(100)
+    {
         return Err(());
     }
     let (mut content_len, mut decompressed_len) = (None, None);
@@ -61,7 +82,12 @@ fn oracle(data: &[u8]) -> Verdict {
         };
         let status = response.code.unwrap_or_default();
         if status >= 200 {
-            return Verdict::Complete { status, head_len: at + used, content_len, decompressed_len };
+            return Verdict::Complete {
+                status,
+                head_len: at + used,
+                content_len,
+                decompressed_len,
+            };
         }
         at += used;
     }
@@ -85,7 +111,15 @@ fuzz_target!(|data: &[u8]| {
     match (head::parse(data), oracle(data)) {
         (Ok(Parsed::Partial), Verdict::Partial) | (Err(_), Verdict::Refused) => {}
         (Err(error), Verdict::Partial) if refused_early(error, data) => {}
-        (Ok(Parsed::Complete { head, head_len }), Verdict::Complete { status, head_len: their_len, content_len, decompressed_len }) => {
+        (
+            Ok(Parsed::Complete { head, head_len }),
+            Verdict::Complete {
+                status,
+                head_len: their_len,
+                content_len,
+                decompressed_len,
+            },
+        ) => {
             assert_eq!(head.status, status);
             assert_eq!(usize::from(head_len), their_len);
             assert_eq!(head.content_len, content_len);

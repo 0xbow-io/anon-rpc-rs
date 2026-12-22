@@ -129,6 +129,13 @@ pub enum Cause {
 }
 
 impl Cause {
+    pub fn destroy_reason(self) -> Option<u8> {
+        match self {
+            Self::Destroyed(reason) => Some(reason),
+            Self::Circuit(_) | Self::Stream(_) => None,
+        }
+    }
+
     pub fn kind(self, hops: usize) -> Kind {
         match self {
             Self::Circuit(error) => error.kind(),

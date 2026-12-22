@@ -16,7 +16,7 @@ impl<T: Transport> Driver<T> {
             match self.commands.poll_recv(cx) {
                 Poll::Pending => break,
                 Poll::Ready(None) => {
-                    self.closing = true;
+                    self.flush_and_close();
                     return true;
                 }
                 Poll::Ready(Some(command)) => {
@@ -24,11 +24,47 @@ impl<T: Transport> Driver<T> {
                     self.command(command);
                 }
             }
-            if self.closing {
+            if self.closing || self.flush.is_some() {
                 break;
             }
         }
         progressed
+    }
+
+    fn flush_and_close(&mut self) {
+        if self.flush.is_some() {
+            return;
+        }
+        let Ok(client) = &mut self.client else {
+            self.closing = true;
+            return;
+        };
+        if !sim_canary!(self.armed, "close-skips-flush") {
+            client.save_state();
+            self.drain();
+        }
+        if !sim_canary!(self.armed, "flush-keeps-client-running") {
+            self.release();
+        }
+        self.start_flush();
+    }
+
+    pub(super) fn refuse_commands(&mut self, cx: &mut Context<'_>) {
+        for _ in 0..COMMANDS_PER_PASS_MAX {
+            match self.commands.poll_recv(cx) {
+                Poll::Ready(Some(Command::Close(reply)))
+                    if self.closers.len() < BOOT_WAITERS_MAX =>
+                {
+                    self.closers.push(reply);
+                }
+                Poll::Ready(Some(command)) if sim_canary!(self.armed, "flush-serves-commands") => {
+                    self.command(command);
+                }
+                Poll::Ready(Some(command)) => refuse(command, &Failure::Closed),
+                Poll::Ready(None) | Poll::Pending => return,
+            }
+        }
+        cx.waker().wake_by_ref();
     }
 
     fn command(&mut self, command: Command) {
@@ -55,7 +91,12 @@ impl<T: Transport> Driver<T> {
                 self.boot = Boot::Idle;
                 self.storage.move_aside(reply);
             }
-            Command::Close => self.closing = true,
+            Command::Close(reply) => {
+                if self.closers.len() < BOOT_WAITERS_MAX {
+                    self.closers.push(reply);
+                }
+                self.flush_and_close();
+            }
         }
     }
 
@@ -113,7 +154,7 @@ fn refuse(command: Command, failure: &Failure) {
         Command::Open { reply, .. } => drop(reply.send(Err(failure.clone()))),
         Command::Recover(reply) => drop(reply.send(None)),
         Command::Subscribe(subscriber) => drop(offer(&subscriber, Event::Blocked(failure.clone()))),
-        Command::Write { .. } | Command::Shutdown { .. } | Command::Close => {}
+        Command::Write { .. } | Command::Shutdown { .. } | Command::Close(_) => {}
     }
 }
 

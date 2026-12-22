@@ -25,7 +25,7 @@ pub fn expect(fault: Fault) -> Expect {
         Fault::PermissionDenied => Expect::BootFails(Kind::FsPermissions),
         Fault::CacheReadFailed => Expect::BootFails(Kind::CacheAccessFailed),
         Fault::AllCachesLying => Expect::BootFails(Kind::TorDirectoryError),
-        Fault::SilentRelay { .. } => Expect::OpensOrTimesOut,
+        Fault::SilentRelay { .. } | Fault::SlowerThanHistory => Expect::OpensOrTimesOut,
         _ => Expect::Bootstraps,
     }
 }
@@ -326,7 +326,7 @@ const MD_LANES: usize = 4;
 const MD_HEDGE_DEADLINE_MS: u64 = 60_000;
 const CONSENSUS_RACE_DEADLINE_MS: u64 = 10_000;
 const DEAD_FALLBACKS_READY_MS: u64 = 5_000;
-const STATE_WRITE_GAP_MIN_MS: u64 = 30_000;
+const STATE_WRITE_GAP_MIN_MS: u64 = 5_000;
 
 fn md_caches(outcome: &Outcome) -> Vec<usize> {
     outcome
@@ -452,6 +452,9 @@ fn check_guard_channel(outcome: &Outcome) -> Result<(), String> {
 }
 
 fn check_idle_links(outcome: &Outcome) -> Result<(), String> {
+    if outcome.plan.fault == Fault::SlowerThanHistory {
+        return Ok(());
+    }
     match outcome.observed.idle_links {
         Some(idle) if idle > 0 => Err(format!(
             "{idle} channels stayed open for directory circuits alone after the microdescriptors settled"

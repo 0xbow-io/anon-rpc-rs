@@ -33,7 +33,7 @@ pub(crate) enum Command {
         stream: StreamId,
     },
     Recover(oneshot::Sender<Option<Vec<String>>>),
-    Close,
+    Close(oneshot::Sender<()>),
 }
 
 #[derive(Clone)]
@@ -175,7 +175,7 @@ impl Tor {
     pub fn close(&self) -> BoxFuture<()> {
         let mailbox = self.mailbox.clone();
         Box::pin(async move {
-            let _ = mailbox.send(Command::Close).await;
+            let _ = ask(&mailbox, Command::Close).await;
         })
     }
 }

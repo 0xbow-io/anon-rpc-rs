@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use anon_rpc_tor::kind::Kind;
+use anon_rpc_tor::path::cbt::TIME_HISTORY_LEN;
 use anon_rpc_tor::path::state;
 use anon_rpc_tor_native::{Area, CONNECT_MS_MAX};
 use anon_rpc_tor_sim::relay::Event as RelayEvent;
@@ -199,6 +200,32 @@ fn check_files(outcome: &Outcome) -> Result<(), String> {
         .contains_key(&(Area::Cache, String::from("consensus-microdesc")))
     {
         return Err(String::from("the consensus was not cached"));
+    }
+    check_build_times(outcome)
+}
+
+fn check_build_times(outcome: &Outcome) -> Result<(), String> {
+    let built = outcome
+        .observed
+        .spans
+        .iter()
+        .filter(|span| span.detail.starts_with("build "))
+        .count();
+    let stored = outcome
+        .observed
+        .files
+        .map
+        .get(&(Area::State, String::from("build-times")))
+        .map_or(0, |bytes| {
+            bytes
+                .split(|byte| *byte == b'\n')
+                .filter(|line| line.starts_with(b"t "))
+                .count()
+        });
+    if stored < built.min(TIME_HISTORY_LEN) {
+        return Err(format!(
+            "a clean close left {stored} of {built} build times on disk"
+        ));
     }
     Ok(())
 }

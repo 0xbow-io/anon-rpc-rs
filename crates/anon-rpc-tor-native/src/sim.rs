@@ -5,6 +5,30 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "close-skips-flush",
+        sentence: "Closing the client drops the state changes still waiting for their write.",
+    },
+    Canary {
+        name: "flush-spins",
+        sentence: "A closing driver wakes itself and saves state on every poll until its stores finish.",
+    },
+    Canary {
+        name: "flush-ignores-deadline",
+        sentence: "A closing driver waits for its stores with no time limit.",
+    },
+    Canary {
+        name: "flush-serves-commands",
+        sentence: "A closing driver still accepts opens and other commands.",
+    },
+    Canary {
+        name: "flush-keeps-client-running",
+        sentence: "A closing driver keeps its connections and runs the client until its stores finish.",
+    },
+    Canary {
+        name: "state-lock-never-retried",
+        sentence: "A driver that found the state lock held never writes state, even after the lock is free.",
+    },
+    Canary {
         name: "store-in-place",
         sentence: "A store overwrites the file in place, so a crash mid-write leaves it torn.",
     },

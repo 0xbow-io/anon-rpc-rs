@@ -110,16 +110,37 @@ fn first_files(fault: Fault) -> Files {
     files
 }
 
-struct Started {
-    world: World,
-    relays: Relays,
-    tor: Tor,
-    net: Arc<dyn Net>,
-    disk: SimDisk,
+pub struct Started {
+    pub world: World,
+    pub relays: Relays,
+    pub tor: Tor,
+    pub net: Arc<dyn Net>,
+    pub disk: SimDisk,
     onion: Option<String>,
+    config: Config,
+    digests: BTreeMap<SocketAddr, [u8; 32]>,
 }
 
-fn start(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) -> Started {
+pub const FIRST_HOLDER: u64 = 1;
+
+impl Started {
+    pub fn launch(&self, seed: u64, holder: u64) -> Tor {
+        let mut storage = Storage::inline(self.disk.holder(holder), seed);
+        storage.arm(self.config.armed);
+        let transport = SimTransport {
+            digests: self.digests.clone(),
+        };
+        Tor::start_with(
+            Arc::clone(&self.net),
+            self.config.clone(),
+            storage,
+            transport,
+        )
+        .expect("the driver starts")
+    }
+}
+
+pub fn start(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) -> Started {
     let world = World::new(seed);
     let skew = if plan.fault == Fault::ClockSkew {
         SKEW_S
@@ -150,17 +171,26 @@ fn start(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) -> S
         Fault::MuteRelay { relay } => Some(relay),
         _ => None,
     };
-    let digests = (0..RELAYS)
+    let digests: BTreeMap<SocketAddr, [u8; 32]> = (0..RELAYS)
         .map(|index| (socket(index), sim.net.relays[index].identity.tls_digest))
         .collect();
     let mut config = Config::with_network(client::config(&sim));
     config.armed = armed;
     let disk = SimDisk::new(files, disk_fault(plan.fault));
-    let mut storage = Storage::inline(disk.clone(), seed);
-    storage.arm(armed);
     let net = world.net();
-    let tor = Tor::start_with(Arc::clone(&net), config, storage, SimTransport { digests })
-        .expect("the driver starts");
+    let tor = Tor::start_with(
+        Arc::clone(&net),
+        config.clone(),
+        {
+            let mut storage = Storage::inline(disk.holder(FIRST_HOLDER), seed);
+            storage.arm(armed);
+            storage
+        },
+        SimTransport {
+            digests: digests.clone(),
+        },
+    )
+    .expect("the driver starts");
     let onion = sim.net.onion.as_ref().map(|service| service.name.clone());
     Started {
         world,
@@ -169,6 +199,8 @@ fn start(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) -> S
         net,
         disk,
         onion,
+        config,
+        digests,
     }
 }
 
@@ -363,7 +395,7 @@ fn collect(event: Event, observed: &mut Vec<Event>) {
     observed.push(event);
 }
 
-fn drive<F: Future<Output = Observed>>(
+pub fn drive<F: Future<Output = Observed>>(
     started: &mut Started,
     scenario: F,
 ) -> (Result<Observed, SimError>, Vec<Event>) {

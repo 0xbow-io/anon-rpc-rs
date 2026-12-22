@@ -87,7 +87,7 @@ impl Key {
     pub fn file_name(self) -> &'static str {
         match self {
             Self::Guards => "guards",
-            Self::Cbt => "circuit-timeouts",
+            Self::Cbt => "build-times",
             Self::Consensus => "consensus-microdesc",
             Self::AuthCerts => "authority-certs",
             Self::Microdescs => "microdescs",
@@ -352,6 +352,15 @@ impl<T: Transport> Client<T> {
             .net
             .as_ref()
             .is_some_and(netdir::NetDir::has_every_microdesc)
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn exit_close_ms(&mut self) -> Option<u64> {
+        let length = 3;
+        let timeouts = self
+            .cbt
+            .timeouts(crate::path::cbt::Action::BuildCircuit { length });
+        (!self.cbt.learning()).then_some(timeouts.close_ms)
     }
 
     #[cfg(feature = "sim")]

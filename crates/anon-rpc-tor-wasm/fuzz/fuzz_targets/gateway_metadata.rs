@@ -18,7 +18,11 @@ fn oracle(data: &[u8]) -> Option<Metadata> {
     if names.len() > CAPABILITIES_MAX {
         return None;
     }
-    let mut found = Metadata { bootstrap: false, connect: false, demo: false };
+    let mut found = Metadata {
+        bootstrap: false,
+        connect: false,
+        demo: false,
+    };
     for name in names {
         match name.as_str()? {
             "bootstrap" => found.bootstrap = true,
@@ -34,7 +38,8 @@ fn oracle(data: &[u8]) -> Option<Metadata> {
 }
 
 fn duplicate_field(data: &[u8]) -> bool {
-    json::from_slice::<json::Value>(data).is_err_and(|error| error.to_string().contains("duplicate field"))
+    json::from_slice::<json::Value>(data)
+        .is_err_and(|error| error.to_string().contains("duplicate field"))
 }
 
 fuzz_target!(|data: &[u8]| {

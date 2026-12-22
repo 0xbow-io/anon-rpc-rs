@@ -65,6 +65,32 @@ while let Some(output) = client.poll_output() {
   every open waiting on it counts an attempt and the first launches
   the next. At most 256 opens wait, so every waiter fits the circuit's
   256 streams.
+- An open makes at most `OPEN_ATTEMPTS_MAX` (16) circuit attempts within
+  its 60 seconds, Arti's `request_max_retries` and `request_timeout`
+  (`tor-circmgr` 0.49 `config.rs`). After a circuit is destroyed or its
+  channel fails, the open waits `RELAUNCH_WAIT_MS` (1 second) plus a
+  random part up to `RELAUNCH_JITTER_MS` (2 seconds) before the next
+  launch. That is the range of Arti's first retry delay, 1 second to
+  3 times it (`tor-basic-utils` `retry.rs`), and each open draws its
+  own, so opens that lose one channel together don't relaunch in the
+  same tick. After a build timeout it launches at once, as Arti does.
+  The open's error carries the kind of the worst loss.
+- A build is timed from its `CREATE2`, as Arti times it from the moment
+  the channel is open (`tor-circmgr` `build.rs`). The estimate learns the
+  time from that start to each hop's completion, and the close and
+  abandon limits run on the same clock. A circuit still waiting for its
+  channel is closed after `CHANNEL_WAIT_MS_MAX`, the 60-second fallback.
+- An exit build that passes the close limit counts as a timeout and
+  stops taking new opens. The opens waiting on it launch another
+  circuit. The build goes on until the abandon limit, as Arti's double
+  timeout does.
+  A late build that finishes becomes an ordinary circuit for its key
+  and port, and any open waiting for that key and port takes it. With
+  no open waiting, it stays under the usual idle rules. At most
+  `LATE_CIRCUITS_MAX` (16) late builds run at once, and at most
+  `LATE_PER_KEY_MAX` (2) for one isolation key; a timeout past either
+  bound closes the build at once. Both bounds sit well under the 128
+  circuits of `CIRCUITS_MAX`.
 - Directory requests accept `deflate, identity, x-zstd`. Arti also
   accepts `x-tor-lzma`, and a cache then sends the consensus in LZMA,
   which it prefers to zstd for stored documents. On the consensus of
@@ -104,13 +130,19 @@ while let Some(output) = client.poll_output() {
   client drops it, so it holds no copy after the store. The
   microdescriptor text stays in memory, because the next refresh's
   store needs the microdescriptors it doesn't fetch again.
-- Once bootstrap has every microdescriptor it will get, guard state and
-  build-time state are written on a timer, as Arti does: a change
-  schedules a write 60 seconds later, and the changes made before it
-  fires go out in that one write. During bootstrap each change is
-  written at once. `Client::has_unsaved_state`
-  says whether a write is waiting, and `Client::save_state` writes it
-  now, for a driver that is about to exit.
+- During bootstrap each state change is written at once. After it, a
+  guard change is written at once, or `GUARD_WRITE_GAP_MS` (5 seconds)
+  after the last guard write if that one was sooner. Build times are
+  written `CBT_FLUSH_MS` (10 seconds) after the first unsaved sample, or
+  when `CBT_UNSAVED_MAX` (32) samples wait. A process stopped without
+  warning keeps every guard change older than 5 seconds and loses fewer
+  than 32 build times, or 10 seconds of them. Mobile hosts stop apps
+  without a callback, so a timer that waits for a clean exit can't keep
+  guards. Arti writes both every 60 seconds and
+  when its circuit manager drops (`tor-circmgr` 0.49 `lib.rs`).
+  `Client::has_unsaved_state` says whether a write is waiting, and
+  `Client::save_state` writes it now, for a driver that is about to
+  exit.
 - A first start asks three fallbacks for the consensus at once, as Arti
   opens three channels. The first copy whose stream connects sends the
   request, and the others end their streams before they ask. Their
@@ -223,13 +255,23 @@ while let Some(output) = client.poll_output() {
 - A consensus outside its lifetime blocks bootstrap with `ClockSkew`
   when the channels report a skew of more than fifteen minutes, and with
   `TorDirectoryError` otherwise.
-- State that doesn't decode blocks bootstrap with
-  `PersistentStateCorrupted`. A failed read maps to `FsPermissions`,
+- Guard state that doesn't decode blocks bootstrap with
+  `PersistentStateCorrupted`; build times that don't decode load as an
+  empty history. A failed read maps to `FsPermissions`,
   `PersistentStateAccessFailed` or `CacheAccessFailed`. A failed write
   is logged as a span and the client goes on, as Arti does.
 
 ## Where this client differs from Arti
 
+- Arti counts the build timeout and completion of every circuit it
+  builds and lets each run to the abandon limit. This client counts exit
+  circuits only, so the one-hop directory circuits don't pull the
+  estimate down, and it closes directory and onion circuits at the close
+  limit.
+- A late build counts against `LATE_CIRCUITS_MAX` and
+  `LATE_PER_KEY_MAX`. Arti bounds them only by its circuit table.
+- The C tor source wasn't reachable while these bounds were set, so C
+  tor's values aren't compared here.
 - Arti fails a stream whose exit doesn't answer `BEGIN` within its
   10-second connect timeout. This client begins the stream again on
   another circuit, as C tor does, until the open's 60 seconds run out.

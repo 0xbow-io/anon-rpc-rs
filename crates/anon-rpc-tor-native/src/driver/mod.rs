@@ -16,7 +16,7 @@ use anon_rpc_tor::rng::SEED_LEN;
 use channel::{mpsc, oneshot};
 use poll_loop::{BoxFuture, Net, NetError};
 
-use crate::bounds::{CONNS_MAX, PASSES_MAX, READ_BYTES, STREAMS_MAX};
+use crate::bounds::{CONNS_MAX, FLUSH_MS_MAX, PASSES_MAX, READ_BYTES, STREAMS_MAX};
 use crate::config::Config;
 use crate::event::{Event, SpanRecord};
 use crate::failure::Failure;
@@ -54,6 +54,13 @@ enum Deferred {
 
 const DEFERRED_MAX: usize = CONNS_MAX + STREAMS_MAX;
 
+struct Flush {
+    deadline: BoxFuture<Result<(), NetError>>,
+    started_ms: u64,
+    expired: bool,
+    polls: u32,
+}
+
 pub(crate) struct Driver<T: Transport> {
     net: Arc<dyn Net>,
     client: Result<Client<T>, Failure>,
@@ -71,6 +78,8 @@ pub(crate) struct Driver<T: Transport> {
     ticked_ms: u64,
     deferred: VecDeque<Deferred>,
     closing: bool,
+    flush: Option<Flush>,
+    closers: Vec<oneshot::Sender<()>>,
     read_buf: Box<[u8]>,
     feeding: Feeding,
     armed: Option<&'static str>,
@@ -127,6 +136,8 @@ impl<T: Transport> Driver<T> {
             ticked_ms: started.mono_ms,
             deferred: VecDeque::new(),
             closing: false,
+            flush: None,
+            closers: Vec::new(),
             read_buf: vec![0; READ_BYTES].into_boxed_slice(),
             feeding: Feeding::Idle,
             armed,
@@ -140,6 +151,9 @@ impl<T: Transport> Driver<T> {
 
     fn poll_turn(&mut self, cx: &mut Context<'_>) -> Poll<()> {
         for _ in 0..PASSES_MAX {
+            if self.flush.is_some() {
+                return self.poll_flush(cx);
+            }
             let progressed = self.pass(cx);
             if self.closing {
                 return Poll::Ready(());
@@ -155,6 +169,9 @@ impl<T: Transport> Driver<T> {
     fn pass(&mut self, cx: &mut Context<'_>) -> bool {
         self.tick_if_moved(false);
         let mut progressed = self.poll_commands(cx);
+        if self.flush.is_some() && !sim_canary!(self.armed, "flush-keeps-client-running") {
+            return true;
+        }
         progressed |= self.poll_dialing(cx);
         progressed |= self.poll_conns(cx);
         progressed |= self.poll_storage(cx);
@@ -265,6 +282,14 @@ impl<T: Transport> Driver<T> {
     }
 
     fn finish(&mut self) {
+        self.release();
+        self.flush = None;
+        for closer in self.closers.drain(..) {
+            let _ = closer.send(());
+        }
+    }
+
+    fn release(&mut self) {
         for waiter in self.waiters.drain(..) {
             drop(waiter.send(Err(Failure::Closed)));
         }
@@ -274,6 +299,50 @@ impl<T: Transport> Driver<T> {
         self.streams = streams::Streams::default();
         self.conns = conns::Conns::default();
         self.timer = None;
+        self.deferred.clear();
+    }
+
+    fn start_flush(&mut self) {
+        let started_ms = self.net.now_ms();
+        self.flush = Some(Flush {
+            deadline: self
+                .net
+                .sleep_until_ms(started_ms.saturating_add(FLUSH_MS_MAX)),
+            started_ms,
+            expired: false,
+            polls: 0,
+        });
+    }
+
+    fn poll_flush(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        if sim_canary!(self.armed, "flush-keeps-client-running") {
+            let _ = self.pass(cx);
+        } else {
+            self.refuse_commands(cx);
+        }
+        if sim_canary!(self.armed, "flush-spins") {
+            if let Ok(client) = &mut self.client {
+                client.save_state();
+            }
+            self.drain();
+            cx.waker().wake_by_ref();
+        }
+        self.storage.poll_stores(cx);
+        let Some(flush) = self.flush.as_mut() else {
+            return Poll::Ready(());
+        };
+        flush.polls = flush.polls.saturating_add(1);
+        if !flush.expired && flush.deadline.as_mut().poll(cx).is_ready() {
+            flush.expired = !sim_canary!(self.armed, "flush-ignores-deadline");
+        }
+        let unfinished = self.storage.storing();
+        if unfinished > 0 && !flush.expired {
+            return Poll::Pending;
+        }
+        let (started_ms, polls) = (flush.started_ms, flush.polls);
+        let detail = format!("{polls} polls, {unfinished} stores unfinished");
+        self.span("storage", "flush", started_ms, &detail);
+        Poll::Ready(())
     }
 }
 

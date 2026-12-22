@@ -75,6 +75,8 @@ pub enum Fault {
     ResetCache { relay: usize },
     SilentRelay { relay: usize },
     SilentExit { relay: usize },
+    ExtendsRefused,
+    SlowerThanHistory,
     GuardHangsUp,
     MitmTls { relay: usize },
     BrokenTls { relay: usize },
@@ -110,6 +112,16 @@ pub struct Plan {
     pub onion: Option<OnionBehavior>,
     pub rotate_guards: bool,
     pub directory: DirectorySize,
+    pub later: Vec<OpenPlan>,
+    pub stored_cbt: Option<Vec<u8>>,
+    pub idle_ms: u64,
+    pub exit: Exit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exit {
+    Close,
+    Kill,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,6 +169,8 @@ pub struct Observed {
     pub redundant_stores: u32,
     pub guard_stores_ms: Vec<u64>,
     pub held_consensus_len: usize,
+    pub learned_close_ms: Option<u64>,
+    pub stored: BTreeMap<Key, Vec<u8>>,
     pub held_microdesc_len: usize,
     pub idle_links: Option<usize>,
     pub guard_link_open: Option<bool>,
@@ -238,6 +252,10 @@ pub fn plan(seed: u64) -> Plan {
         },
         rotate_guards: rng.draw(2) == 0,
         directory: DirectorySize::Small,
+        later: Vec::new(),
+        stored_cbt: None,
+        idle_ms: 0,
+        exit: Exit::Close,
     }
 }
 
@@ -290,6 +308,71 @@ pub fn burst_plan(seed: u64) -> Plan {
     Plan {
         opens: burst_opens(),
         onion: None,
+        ..plan(seed)
+    }
+}
+
+pub const LEARN_OPENS: u64 = 110;
+pub const NEW_KEYS: u64 = 5;
+pub const NEW_KEY_FIRST: u64 = 1_000;
+pub const EXTENDS_REFUSED_MS: u64 = 3_000;
+
+fn new_keys() -> Vec<OpenPlan> {
+    (0..NEW_KEYS)
+        .map(|key| OpenPlan {
+            isolation: NEW_KEY_FIRST + key,
+            payload_len: BURST_PAYLOAD_LEN,
+        })
+        .collect()
+}
+
+fn opens_on_keys(keys: u64) -> Vec<OpenPlan> {
+    (0..keys)
+        .map(|key| OpenPlan {
+            isolation: key,
+            payload_len: BURST_PAYLOAD_LEN,
+        })
+        .collect()
+}
+
+pub fn learned_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::None,
+        opens: opens_on_keys(LEARN_OPENS),
+        later: new_keys(),
+        warm: Warm::Cold,
+        refresh: false,
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+pub fn extends_refused_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::ExtendsRefused,
+        opens: opens_on_keys(1),
+        later: new_keys(),
+        warm: Warm::Cold,
+        refresh: false,
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+pub fn stored_history(times: &[u32]) -> Vec<u8> {
+    let history = cbt::Cbt::from_times(times).expect("a short history");
+    state::encode_cbt(&history).into_bytes()
+}
+
+pub fn stored_history_plan(seed: u64, stored: Vec<u8>, keys: u64, fault: Fault) -> Plan {
+    Plan {
+        fault,
+        opens: opens_on_keys(keys),
+        later: new_keys().into_iter().take(1).collect(),
+        warm: Warm::Cold,
+        refresh: false,
+        onion: None,
+        stored_cbt: Some(stored),
         ..plan(seed)
     }
 }
@@ -722,6 +805,7 @@ pub struct Driver {
     unsent: BTreeMap<StreamId, Vec<u8>>,
     exiting: bool,
     hung_up: bool,
+    refuse_until_ms: Option<u64>,
 }
 
 fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
@@ -787,6 +871,7 @@ impl Driver {
             unsent: BTreeMap::new(),
             exiting: false,
             hung_up: false,
+            refuse_until_ms: None,
         }
     }
 
@@ -1088,10 +1173,9 @@ impl Driver {
         })
     }
 
-    fn run(&mut self, plan: &Plan) {
-        self.feed(Input::Bootstrap);
-        for (index, open) in plan.opens.iter().enumerate() {
-            let request = u64::try_from(index).expect("few opens");
+    fn open_wave(&mut self, opens: &[OpenPlan], first: u64) {
+        for (index, open) in opens.iter().enumerate() {
+            let request = first + u64::try_from(index).expect("few opens");
             let payload: Vec<u8> = (0..open.payload_len)
                 .map(|_| u8::try_from(self.rng.draw(256)).expect("a byte"))
                 .collect();
@@ -1106,12 +1190,16 @@ impl Driver {
                 target: &target,
             });
         }
-        self.open_onion();
-        let opens = plan.opens.len() + usize::from(plan.onion.is_some());
+    }
+
+    fn drive(&mut self, plan: &Plan, opens: usize) {
         for _ in 0..STEPS_MAX {
             if self.done(opens) {
                 break;
             }
+            self.net.refuse_extends = self
+                .refuse_until_ms
+                .is_some_and(|until| self.mono_ms < until);
             let delivered = self.deliver_pending();
             let exchanged = self.exchange();
             if plan.fault == Fault::GuardHangsUp && !self.hung_up && self.mid_stream() {
@@ -1124,10 +1212,27 @@ impl Driver {
                 break;
             }
         }
+    }
+
+    fn run(&mut self, plan: &Plan) {
+        self.feed(Input::Bootstrap);
+        self.open_wave(&plan.opens, 0);
+        self.open_onion();
+        let opens = plan.opens.len() + usize::from(plan.onion.is_some());
+        self.drive(plan, opens);
+        if !plan.later.is_empty() {
+            let first = u64::try_from(plan.opens.len()).expect("few opens");
+            if plan.fault == Fault::ExtendsRefused {
+                self.refuse_until_ms = Some(self.mono_ms + EXTENDS_REFUSED_MS);
+            }
+            self.open_wave(&plan.later, first);
+            self.drive(plan, opens + plan.later.len());
+        }
         if matches!(plan.fault, Fault::SilentRelay { .. }) {
             self.await_stalls();
         }
         self.release_all();
+        self.idle(plan.idle_ms);
         if self.md_settled() {
             let idle = self
                 .links
@@ -1136,11 +1241,36 @@ impl Driver {
                 .count();
             self.observed.idle_links = Some(idle);
         }
-        self.save_on_exit();
+        if plan.exit == Exit::Kill {
+            self.observed.held_consensus_len = self.client.held_consensus_len();
+            self.observed.held_microdesc_len = self.client.held_microdesc_len();
+        } else {
+            self.save_on_exit();
+        }
+    }
+
+    fn idle(&mut self, idle_ms: u64) {
+        let until_ms = self.mono_ms.saturating_add(idle_ms);
+        for _ in 0..STEPS_MAX {
+            if self.mono_ms >= until_ms {
+                return;
+            }
+            let busy = self.deliver_pending() | self.exchange();
+            let next_ms = match self.wake_ms {
+                _ if busy => self.mono_ms + STEP_MS,
+                Some(wake_ms) if wake_ms > self.mono_ms => wake_ms.min(until_ms),
+                _ => until_ms,
+            };
+            self.mono_ms = next_ms;
+            self.feed(Input::Tick {
+                now: now(self.mono_ms, self.wall_offset_s),
+            });
+        }
     }
 
     fn save_on_exit(&mut self) {
         self.observed.held_consensus_len = self.client.held_consensus_len();
+        self.observed.learned_close_ms = self.client.exit_close_ms();
         self.observed.held_microdesc_len = self.client.held_microdesc_len();
         if self.client.has_unsaved_state() {
             self.client.save_state();
@@ -1361,7 +1491,11 @@ pub fn run(seed: u64) -> Outcome {
 
 pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
     let cold = world(seed, &plan);
-    let mut driver = Driver::new(seed, &plan, cold, BTreeMap::new());
+    let mut files = BTreeMap::new();
+    if let Some(bytes) = &plan.stored_cbt {
+        files.insert(Key::Cbt, bytes.clone());
+    }
+    let mut driver = Driver::new(seed, &plan, cold, files);
     driver.run(&plan);
     let mut served = None;
     if plan.refresh && driver.observed.bootstrapped == 1 && driver.observed.boot_failure.is_none() {
@@ -1372,6 +1506,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
     observed.dropped_unlisted =
         dropped_unlisted(&driver.fs.files, &driver.net, &observed.refresh_dropped);
     observed.events = std::mem::take(&mut driver.net.events);
+    observed.stored = driver.fs.files.clone();
     let mut transcript = driver.transcript;
     if plan.warm != Warm::Cold && observed.bootstrapped == 1 {
         let warm_plan = Plan {

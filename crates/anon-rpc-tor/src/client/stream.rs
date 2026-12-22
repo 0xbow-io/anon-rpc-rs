@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
 use super::circ::{
-    CircId, EMPTY_EXTENSIONS, Launch, Purpose, STREAMS_PER_CIRCUIT_MAX, circuit_params,
+    Circ, CircId, EMPTY_EXTENSIONS, Launch, Purpose, STREAMS_PER_CIRCUIT_MAX, circuit_params,
     last_hop_message,
 };
 use super::span::Component;
@@ -21,7 +21,9 @@ use crate::stream::Kind as StreamKind;
 
 pub(crate) const STREAMS_MAX: usize = 1_024;
 pub(crate) const PENDING_MAX: usize = 256;
-pub(crate) const OPEN_ATTEMPTS_MAX: u8 = 4;
+pub(crate) const OPEN_ATTEMPTS_MAX: u8 = 16;
+pub(crate) const RELAUNCH_WAIT_MS: u64 = 1_000;
+pub(crate) const RELAUNCH_JITTER_MS: u64 = 2 * RELAUNCH_WAIT_MS;
 pub(crate) const OPEN_TIMEOUT_MS: u64 = 60_000;
 pub(crate) const CONNECT_TIMEOUT_MS: u64 = 10_000;
 pub(crate) const STREAM_ATTEMPTS_MAX: u64 = OPEN_TIMEOUT_MS / CONNECT_TIMEOUT_MS;
@@ -43,6 +45,7 @@ pub(crate) struct PendingOpen {
     pub(crate) deadline_ms: Option<u64>,
     pub(crate) requested_ms: u64,
     wake_ms: Option<u64>,
+    retry_at_ms: Option<u64>,
     begins: u8,
     resume: Option<NonZeroU32>,
 }
@@ -282,6 +285,7 @@ impl<T: Transport> Client<T> {
             deadline_ms: None,
             requested_ms: self.now.mono_ms,
             wake_ms: None,
+            retry_at_ms: None,
             begins: 0,
             resume: None,
         });
@@ -316,6 +320,19 @@ impl<T: Transport> Client<T> {
     pub(crate) fn hold_pending(&mut self, pending: PendingOpen) {
         assert!(self.streams.pending.len() < PENDING_MAX);
         self.streams.pending.push_back(pending);
+    }
+
+    pub(crate) fn opens_lost(&mut self, circ: CircId, kind: Kind) {
+        let wait = kind != Kind::TorNetworkTimeout && !sim_canary!("client-relaunch-without-wait");
+        let now_ms = self.now.mono_ms;
+        for pending in &mut self.streams.pending {
+            if pending.circ == Some(circ) {
+                pending.worst = Some(worse(pending.worst, kind));
+                let jitter_ms = self.rng.below(RELAUNCH_JITTER_MS + 1).unwrap_or(0);
+                let retry_at_ms = now_ms.saturating_add(RELAUNCH_WAIT_MS + jitter_ms);
+                pending.retry_at_ms = wait.then_some(retry_at_ms);
+            }
+        }
     }
 
     pub(crate) fn onion_pending_failed(
@@ -376,15 +393,19 @@ impl<T: Transport> Client<T> {
         }
         let building = pending
             .circ
-            .is_some_and(|circ| self.circs.get(circ).is_some_and(|circ| !circ.is_built()));
+            .is_some_and(|circ| self.circs.get(circ).is_some_and(Circ::is_building));
         if !building {
+            if let Some(retry_at_ms) = pending.retry_at_ms.filter(|at_ms| *at_ms > now_ms) {
+                pending.wake_ms = Some(retry_at_ms);
+                return self.streams.pending.push_back(pending);
+            }
             if pending.attempts >= OPEN_ATTEMPTS_MAX {
                 let kind = pending.worst.unwrap_or(Kind::TransientFailure);
                 return self.give_up(&pending, kind, "no circuit");
             }
             // Bound: at most PENDING_MAX opens wait on one building circuit, and all of them fit it.
             let shared = self.circs.iter().find(|(_, circ)| {
-                !circ.is_built()
+                circ.is_building()
                     && circ.isolation == Some(pending.isolation)
                     && circ.takes(pending.isolation, pending.target.port, now_ms)
             });
@@ -394,6 +415,10 @@ impl<T: Transport> Client<T> {
             };
             match launched {
                 Ok(circ) => {
+                    if pending.attempts > 0 {
+                        let attempt = alloc::format!("{}", pending.attempts + 1);
+                        self.span(Component::Stream, "relaunch", &attempt);
+                    }
                     pending.attempts += 1;
                     pending.circ = Some(circ);
                 }
@@ -469,7 +494,7 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn begin(&mut self, mut pending: PendingOpen, circ: CircId) {
-        let Some(hop) = self.circs.get(circ).map(super::circ::Circ::last_hop) else {
+        let Some(hop) = self.circs.get(circ).map(Circ::last_hop) else {
             return self.streams.pending.push_back(pending);
         };
         if pending.resume.is_none() && self.streams.map.len() >= STREAMS_MAX {
