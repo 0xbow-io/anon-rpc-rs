@@ -40,7 +40,7 @@ The portable compression functions are safe Rust in the form Charon and Aeneas e
 
 - **aarch64:** the SHA-256 instructions (`FEAT_SHA256`) and the SHA-512 instructions (`FEAT_SHA512`). `aarch64-apple-darwin` enables both at compile time; on iOS and Android the `std` feature (on by default) detects them at run time. Without them, the portable code runs.
 - **x86_64:** the SHA-256 instructions (SHA-NI, on Intel from Ice Lake and Goldmont and AMD from Zen), detected at run time under `std`.
-- **wasm32 with `simd128`:** the message schedules of SHA-256 and SHA-512 in vectors, four words or two to a vector, with scalar rounds. The SDK's web builds enable `simd128`; without it, the portable code runs.
+- **wasm32 with `simd128`:** the message schedules of SHA-256 and SHA-512 in vectors, four words or two to a vector, with scalar rounds. The Tor worker's build in `impl/tor-worker/build.sh` enables `simd128`; without it, the portable code runs.
 
 The aarch64 and x86_64 backends hold the only `unsafe` code: one call into each `#[target_feature]` compression, behind a check that the CPU has the feature, and the NEON loads of message blocks and round constants.
 
