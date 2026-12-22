@@ -179,6 +179,10 @@ impl<T: Transport> Client<T> {
             Key::Consensus | Key::AuthCerts | Key::Microdescs => true,
         });
         self.store.storing.insert(key);
+        if !sim_canary!("client-guard-gap-from-request") {
+            self.store.stored_ms.insert(key, self.now.mono_ms);
+            self.store.due_ms.remove(&key);
+        }
         self.emit(Output::Store { key, bytes });
     }
 
@@ -223,7 +227,9 @@ impl<T: Transport> Client<T> {
         if key == Key::Cbt {
             self.store.unsaved_samples = 0;
         }
-        self.store.stored_ms.insert(key, self.now.mono_ms);
+        if sim_canary!("client-guard-gap-from-request") {
+            self.store.stored_ms.insert(key, self.now.mono_ms);
+        }
         self.store_key(key);
     }
 

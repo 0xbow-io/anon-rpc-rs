@@ -108,6 +108,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "An open relaunches at once after its circuit is destroyed.",
     },
     Canary {
+        name: "client-guard-gap-from-request",
+        sentence: "The guard write gap runs from the last write asked for, not the last one sent.",
+    },
+    Canary {
         name: "client-guards-wait-a-minute",
         sentence: "A guard change after bootstrap waits a minute to reach the disk.",
     },
