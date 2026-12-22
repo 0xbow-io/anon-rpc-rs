@@ -42,12 +42,13 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe aes_gcm.gcm.Aes128Gcm.n
   chacha20_poly1305.chacha20poly1305.ChaCha20Poly1305.seal_in_place_detached
   core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
   core.option.Option.Insts.CoreOpsTry_traitTry.branch core.result.Result.ok
-  ct_wipe.wipe.Wipe.Blanket.wipe ecc_p256.ecdsa.Signature.from_der ecc_p256.ecdsa.verify_prehash
+  ct_wipe.wipe.Wipe.Blanket.wipe ecc_p256.ecdsa.Signature.from_der
   ecc_p256.keys.PublicKey.from_sec1 ecc_p256.keys.PublicKey.point
   ecc_p256.keys.SecretKey.diffie_hellman ecc_p256.keys.SecretKey.from_bytes
   ecc_p256.keys.SecretKey.public_key ecc_p256.keys.SharedSecret.as_bytes
-  ecc_p256.sec1.AffinePoint.to_uncompressed ecc_p384.ecdh.PublicKey.from_sec1
-  ecc_p384.ecdh.PublicKey.point ecc_p384.ecdh.SecretKey.diffie_hellman
+  ecc_p256.sec1.AffinePoint.to_uncompressed ecc_p256.vartime.verify_prehash
+  ecc_p384.ecdh.PublicKey.from_sec1 ecc_p384.ecdh.PublicKey.point
+  ecc_p384.ecdh.SecretKey.diffie_hellman
   ecc_p384.ecdh.SecretKey.from_bytes ecc_p384.ecdh.SecretKey.public_key
   ecc_p384.ecdh.SharedSecret.as_bytes ecc_p384.ecdsa.Signature.from_der
   ecc_p384.ecdsa.verify_prehash ecc_p384.sec1.AffinePoint.to_uncompressed ed25519.verify

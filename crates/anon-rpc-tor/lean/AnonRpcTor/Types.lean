@@ -80,13 +80,13 @@ structure cell.RawCell where
   body : Slice Std.U8
 
 /-- [anon_rpc_tor::wire::Truncated]
-    Source: 'src/wire.rs', lines 2:0-2:21
+    Source: 'src/wire.rs', lines 16:0-16:21
     Visibility: public -/
 @[reducible]
 def wire.Truncated := Unit
 
 /-- [anon_rpc_tor::wire::Reader]
-    Source: 'src/wire.rs', lines 5:0-7:1
+    Source: 'src/wire.rs', lines 19:0-21:1
     Visibility: public -/
 structure wire.Reader where
   rest : Slice Std.U8
@@ -165,7 +165,7 @@ inductive dir.ParseError where
 | RelaysOutOfOrder : dir.ParseError
 
 /-- [anon_rpc_tor::dir::lex::keyword::{closure}]
-    Source: 'src/dir/lex.rs', lines 186:18-186:57 -/
+    Source: 'src/dir/lex.rs', lines 220:18-220:57 -/
 @[reducible]
 def dir.lex.keyword.closure := Unit
 
@@ -304,7 +304,7 @@ structure path.relay.Relay where
   exits_some_port : Bool
 
 /-- [anon_rpc_tor::path::select::Fenwick]
-    Source: 'src/path/select.rs', lines 698:0-701:1 -/
+    Source: 'src/path/select.rs', lines 706:0-709:1 -/
 structure path.select.Fenwick where
   tree : alloc.vec.Vec Std.U64
   total : Std.U64
@@ -434,7 +434,7 @@ def relay.extend2.closure_1 := Unit
 def relay.extend2.closure := Unit
 
 /-- [anon_rpc_tor::relay::Answer]
-    Source: 'src/relay.rs', lines 336:0-343:1
+    Source: 'src/relay.rs', lines 337:0-344:1
     Visibility: public -/
 @[discriminant isize]
 inductive relay.Answer where
@@ -446,12 +446,12 @@ inductive relay.Answer where
 | Unknown : relay.Answer
 
 /-- [anon_rpc_tor::relay::parse_resolved::{closure#1}]
-    Source: 'src/relay.rs', lines 357:59-357:89 -/
+    Source: 'src/relay.rs', lines 358:59-358:89 -/
 @[reducible]
 def relay.parse_resolved.closure_1 := Unit
 
 /-- [anon_rpc_tor::relay::parse_resolved::{closure}]
-    Source: 'src/relay.rs', lines 356:58-356:88 -/
+    Source: 'src/relay.rs', lines 357:58-357:88 -/
 @[reducible]
 def relay.parse_resolved.closure := Unit
 
