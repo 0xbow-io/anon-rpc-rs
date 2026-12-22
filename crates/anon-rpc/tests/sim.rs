@@ -2000,3 +2000,138 @@ fn hunt() {
     }
     assert!(failed.is_empty(), "{failed:#?}");
 }
+
+const EARLY_READ_BYTES: usize = 1024;
+const EARLY_BODY_BYTES: usize = 256 * 1024;
+const EARLY_CHUNK_BYTES: usize = 4096;
+const EARLY_ANSWER: &[u8] =
+    b"HTTP/1.1 413 Payload Too Large\r\ncontent-length: 8\r\nconnection: close\r\n\r\ntoo big!";
+const EARLY_HOLD_MS: u64 = 10 * CALL_TIMEOUT_MS;
+
+const _: () = assert!(EARLY_BODY_BYTES > 2 * 64 * 1024 && EARLY_READ_BYTES < EARLY_BODY_BYTES);
+
+fn early_address() -> SocketAddr {
+    SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 2, 0, 1)), 80)
+}
+
+/// Reads the head and part of the body, answers in full, then stops reading. It closes the
+/// connection if `close`, and otherwise holds it open past any deadline of the call.
+async fn answer_early(net: Arc<dyn Net>, listener: SimListener, close: bool) {
+    let Ok(mut stream) = listener.accept().await else {
+        return;
+    };
+    let mut buffer = Vec::new();
+    // Bound: each turn reads at least one byte, up to the head and EARLY_READ_BYTES more.
+    loop {
+        if head_end(&buffer).is_some_and(|end| buffer.len() >= end + 4 + EARLY_READ_BYTES) {
+            break;
+        }
+        if read_some(&mut *stream, &mut buffer).await.unwrap_or(0) == 0 {
+            return;
+        }
+    }
+    if write_all(&mut *stream, EARLY_ANSWER).await.is_err() || close {
+        return;
+    }
+    sleep(&net, EARLY_HOLD_MS).await;
+}
+
+struct Pieces(usize);
+
+impl anon_rpc::Stream for Pieces {
+    type Item = Result<Vec<u8>, anon_rpc::Error>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+    ) -> Poll<Option<Self::Item>> {
+        if self.0 == 0 {
+            return Poll::Ready(None);
+        }
+        self.0 -= 1;
+        Poll::Ready(Some(Ok(pattern(EARLY_CHUNK_BYTES))))
+    }
+}
+
+fn early_body(chunked: bool) -> anon_rpc::Body {
+    if chunked {
+        anon_rpc::Body::from_stream(Pieces(EARLY_BODY_BYTES / EARLY_CHUNK_BYTES))
+    } else {
+        anon_rpc::Body::from(pattern(EARLY_BODY_BYTES))
+    }
+}
+
+async fn early_call(worker: &AnonRpcWorker, chunked: bool) -> Result<(u16, Vec<u8>), ErrorCode> {
+    let request = Request::post("http://early.sim/upload").with_body(early_body(chunked));
+    let response = worker.fetch(request).await.map_err(|error| error.code())?;
+    let status = response.status();
+    let body = response
+        .into_body()
+        .bytes()
+        .await
+        .map_err(|error| error.code())?;
+    Ok((status, body))
+}
+
+fn early_answer_is_delivered(canary: Option<&str>) -> Result<(), String> {
+    let mut wrong = Vec::new();
+    for (chunked, close) in [(false, false), (true, false), (false, true), (true, true)] {
+        let world = world(0, canary);
+        let net = world.net();
+        let listener = world.listen(early_address()).expect("a listener");
+        net.spawn(Box::pin(answer_early(net.clone(), listener, close)))
+            .expect("a server task");
+        let tor = SimTor {
+            net: net.clone(),
+            address: early_address(),
+            route: Route::Ok,
+            script: None,
+            opened: Arc::default(),
+        };
+        let worker = AnonRpcWorker::for_tests(Arc::new(tor), Some(net.clone()), None);
+        let checked = net.clone();
+        let got = world
+            .block_on(async move {
+                let began_ms = checked.now_ms();
+                let got = within(&checked, WITHIN_MS, early_call(&worker, chunked)).await;
+                let took_ms = checked.now_ms() - began_ms;
+                worker.close();
+                (got, took_ms)
+            })
+            .map_err(|error| error.to_string())?;
+        let body = if chunked { "chunked" } else { "known-length" };
+        let then = if close { "closes" } else { "holds" };
+        match got {
+            (Some(Ok((413, answer))), _) if answer == b"too big!" => {}
+            (Some(got), took_ms) => wrong.push(format!(
+                "{body} body, server {then}: an early answer gave {got:?} after {took_ms} ms"
+            )),
+            (None, _) => wrong.push(format!(
+                "{body} body, server {then}: an early answer was not delivered within {WITHIN_MS} ms"
+            )),
+        }
+    }
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+#[test]
+fn an_answer_sent_before_the_body_ends_is_delivered() {
+    quiet_check(
+        "early-answer",
+        early_answer_is_delivered,
+        &[
+            (
+                "client-write-ignores-early-answer",
+                "server holds: an early answer was not delivered",
+            ),
+            (
+                "client-write-error-drops-answer",
+                "server closes: an early answer gave Err(NetworkError)",
+            ),
+        ],
+    );
+}

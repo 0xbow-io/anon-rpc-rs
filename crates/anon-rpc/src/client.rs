@@ -192,7 +192,7 @@ async fn send_encoded(
         }
         Some(bytes) => {
             write_all(conn, out).await?;
-            write_all(conn, bytes).await
+            write_body(conn, method, bytes).await.map(drop)
         }
         None => {
             write_all(conn, out).await?;
@@ -265,11 +265,13 @@ async fn send_chunked(conn: &mut Conn, method: &str, body: &mut Body) -> Result<
         };
         out.clear();
         http1::write_chunk(&mut out, &chunk);
-        write_all(conn, &out).await?;
+        if write_body(conn, method, &out).await? == Wrote::Answered {
+            return Ok(());
+        }
     }
     out.clear();
     http1::write_last_chunk(&mut out);
-    write_all(conn, &out).await
+    write_body(conn, method, &out).await.map(drop)
 }
 
 enum Piece {
@@ -291,12 +293,64 @@ async fn next_piece(conn: &mut Conn, method: &str, body: &mut Body) -> Result<Pi
                 )),
             });
         }
-        early_answer(conn, method, cx)
+        early_answer(conn, method, cx).map(|answered| answered.map(|()| Piece::Answered))
     })
     .await
 }
 
-fn early_answer(conn: &mut Conn, method: &str, cx: &mut Context<'_>) -> Poll<Result<Piece, Error>> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Wrote {
+    All,
+    Answered,
+}
+
+/// Writes part of a request body. While the write waits, a final response head that arrives
+/// ends the send, and the connection isn't reused. A failed write still returns an answer that
+/// has already arrived, since a server that answers early may close before reading the rest.
+async fn write_body(conn: &mut Conn, method: &str, mut bytes: &[u8]) -> Result<Wrote, Error> {
+    // Bound: each turn writes at least one byte of `bytes`, or ends the send.
+    while !bytes.is_empty() {
+        let step = poll_fn(|cx| match conn.transport.poll_write(cx, bytes) {
+            Poll::Ready(written) => Poll::Ready(Step::Wrote(written)),
+            Poll::Pending if sim_canary!("client-write-ignores-early-answer") => Poll::Pending,
+            Poll::Pending => early_answer(conn, method, cx).map(|read| match read {
+                Ok(()) => Step::Answered,
+                Err(error) => Step::Failed(error),
+            }),
+        })
+        .await;
+        let failed = match step {
+            Step::Wrote(Ok(written)) if written > 0 => {
+                bytes = bytes.get(written..).unwrap_or_default();
+                continue;
+            }
+            Step::Wrote(Ok(_)) => Error::new(ErrorCode::NetworkError, "HTTP: connection closed"),
+            Step::Wrote(Err(error)) => net_error(error),
+            Step::Answered => {
+                conn.reusable = false;
+                return Ok(Wrote::Answered);
+            }
+            Step::Failed(error) => return Err(error),
+        };
+        let mut cx = Context::from_waker(Waker::noop());
+        if !sim_canary!("client-write-error-drops-answer")
+            && matches!(early_answer(conn, method, &mut cx), Poll::Ready(Ok(())))
+        {
+            conn.reusable = false;
+            return Ok(Wrote::Answered);
+        }
+        return Err(failed);
+    }
+    Ok(Wrote::All)
+}
+
+enum Step {
+    Wrote(Result<usize, NetError>),
+    Answered,
+    Failed(Error),
+}
+
+fn early_answer(conn: &mut Conn, method: &str, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
     // Bound: each turn adds one read to the inbox, which holds at most INBOX_BYTES_MAX.
     loop {
         let room = conn.inbox.room();
@@ -315,7 +369,7 @@ fn early_answer(conn: &mut Conn, method: &str, cx: &mut Context<'_>) -> Poll<Res
             Poll::Ready(Ok(read)) => {
                 conn.inbox.fill(read);
                 if holds_final_head(conn.inbox.held(), method) {
-                    return Poll::Ready(Ok(Piece::Answered));
+                    return Poll::Ready(Ok(()));
                 }
             }
         }

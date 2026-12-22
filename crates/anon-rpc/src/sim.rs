@@ -12,6 +12,14 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "client-write-ignores-early-answer",
+        sentence: "A request body write that waits never looks for a response that arrived early.",
+    },
+    Canary {
+        name: "client-write-error-drops-answer",
+        sentence: "A request body write that fails drops a response that already arrived.",
+    },
+    Canary {
         name: "replacing-never-retires-a-route",
         sentence: "Route health never retires a worker whose route stopped carrying calls.",
     },
