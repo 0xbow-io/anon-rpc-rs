@@ -4,7 +4,7 @@ May the `x25519` crate of `libs/ecc` use `unsafe` in one module so the X25519 ba
 
 ## Why the lanes need `unsafe`
 
-Every `core::arch` NEON and AVX2 intrinsic is a `#[target_feature]` function. Rust lets safe code call such a function only from another function that lists the same feature in its own `#[target_feature]` attribute. A feature that the target enables by default doesn't count: rustc 1.99.1 rejects `vaddq_u32` in plain code on `aarch64-apple-darwin` with error E0133, "the neon target feature being enabled in the build configuration does not remove the requirement to list it in `#[target_feature]`". Trait methods can't carry `#[target_feature]`, and the lane code is generic over the `Lanes` trait, so some call must be `unsafe`. Runtime feature detection for AVX2 needs the same `unsafe` call.
+Every `core::arch` NEON and AVX2 intrinsic is a `#[target_feature]` function. Rust lets safe code call such a function only from another function that lists the same feature in its own `#[target_feature]` attribute. A feature that the target enables by default doesn't count: rustc 1.99.1 rejects `vaddq_u32` in plain code on `aarch64-apple-darwin` with error E0133, "the neon target feature being enabled in the build configuration does not remove the requirement to list it in `#[target_feature]`". A public batch function that carried `#[target_feature]` would make each caller's call `unsafe`, so some call must be `unsafe`. Runtime feature detection for AVX2 needs the same `unsafe` call.
 
 wasm32 is different: the `simd128` intrinsics compile without `unsafe`, so the wasm32 batch ladder already uses four `simd128` lanes.
 
