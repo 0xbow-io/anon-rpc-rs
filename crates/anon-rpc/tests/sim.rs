@@ -45,8 +45,20 @@ const DELAY_MS_MAX: u64 = 300;
 const CALL_TIMEOUT_MS: u64 = 500;
 const READY_TIMEOUT_MS: u64 = 300;
 const IDLE_MS: u64 = 15_000;
+const STALL_HEAD: &[u8] = b"HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\n01234";
+const STALL_REST: &[u8] = b"56789";
+const DEAD_HOST: &str = "dead.sim";
+const FAIL_AT_MS_MAX: u64 = 80;
+const FAILED_SLOW_MS: u64 = 200;
+const AFTER_FAILURE_CALLS_MAX: usize = 8;
+const HEALTH_SLOW_MS: u64 = 200;
+const SPARE_READY_MS: u64 = 100;
+const IDLE_CLOSE_MS: u64 = 100;
+const POOL_LIMIT: usize = 4096;
+const WARM_GROUPS: u32 = 6;
 
 const _: () = assert!(WITHIN_MS < SETTLE_MS && READY_TIMEOUT_MS < CALL_TIMEOUT_MS);
+const _: () = assert!(FAILED_SLOW_MS > FAIL_AT_MS_MAX + 40 && HEALTH_SLOW_MS > WITHIN_MS);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Verdict {
@@ -93,7 +105,12 @@ fn draw(net: &dyn Net, bound: u64) -> u64 {
 fn world(seed: u64, canary: Option<&str>) -> World {
     let world = World::new(seed);
     world.set_faults(faults(seed));
-    assert!(world.arm(canary), "a known canary");
+    let ours = canary.filter(|name| anon_rpc::sim::is_known(name));
+    anon_rpc::sim::arm(ours);
+    assert!(
+        world.arm(canary.filter(|_| ours.is_none())),
+        "a known canary"
+    );
     world
 }
 
@@ -220,7 +237,7 @@ fn respond(body: &[u8], chunked: bool) -> Vec<u8> {
     out
 }
 
-async fn answer(net: &Arc<dyn Net>, asked: &Asked) -> Vec<u8> {
+async fn answer(net: &Arc<dyn Net>, asked: &Asked, worker: u32) -> Vec<u8> {
     let mut parts = asked.path.trim_start_matches('/').split('/');
     match (
         asked.method.as_str(),
@@ -236,8 +253,18 @@ async fn answer(net: &Arc<dyn Net>, asked: &Asked) -> Vec<u8> {
             sleep(net, ms.parse().unwrap_or(0)).await;
             respond(b"ok", false)
         }
+        ("GET", Some("who"), Some(ms), _) => {
+            sleep(net, ms.parse().unwrap_or(0)).await;
+            respond(worker.to_string().as_bytes(), false)
+        }
         _ => respond(b"ok", false),
     }
+}
+
+async fn stall(net: &Arc<dyn Net>, stream: &mut dyn ByteStream, ms: u64) -> Result<(), NetError> {
+    write_all(stream, STALL_HEAD).await?;
+    sleep(net, ms).await;
+    write_all(stream, STALL_REST).await
 }
 
 async fn serve_conn(
@@ -249,8 +276,10 @@ async fn serve_conn(
     let mut buffer = Vec::new();
     while let Some(asked) = next_request(&mut *stream, &mut buffer).await {
         events.send(Event::Begin(worker)).await.ok();
-        let out = answer(&net, &asked).await;
-        let written = write_all(&mut *stream, &out).await;
+        let written = match asked.path.strip_prefix("/stall/") {
+            Some(ms) => stall(&net, &mut *stream, ms.parse().unwrap_or(0)).await,
+            None => write_all(&mut *stream, &answer(&net, &asked, worker).await).await,
+        };
         events.send(Event::End(worker)).await.ok();
         if written.is_err() {
             return;
@@ -384,10 +413,15 @@ impl Tor for SimTor {
 
     fn connect(
         &self,
-        _host: String,
+        host: String,
         _port: u16,
     ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
-        let (net, address, route) = (self.net.clone(), self.address, self.route);
+        let (net, address) = (self.net.clone(), self.address);
+        let route = if host == DEAD_HOST {
+            Route::Fail
+        } else {
+            self.route
+        };
         let script = self.script.clone();
         self.opened.fetch_add(1, Ordering::Relaxed);
         Box::pin(async move {
@@ -570,7 +604,9 @@ async fn abandoning(
         if draw(&*net, 2) == 0 {
             let slow = Request::get(format!("http://rpc.sim/delay/{ABANDON_DELAY_MS}"));
             let deadline_ms = 1 + draw(&*net, ABANDON_WITHIN_MS_MAX);
-            let _ = within(&net, deadline_ms, call(&worker, slow, b"ok")).await;
+            if let Some(settled) = within(&net, deadline_ms, call(&worker, slow, b"ok")).await {
+                reports.send(settled).await.ok();
+            }
         }
         let report = call(&worker, plan.request, &plan.expected).await;
         reports.send(report).await.ok();
@@ -615,12 +651,14 @@ fn run_abandoning(seed: u64, canary: Option<&str>) -> Outcome {
 
 struct Started {
     workers: Arc<Mutex<Vec<AnonRpcWorker>>>,
+    most_alive: Arc<AtomicUsize>,
 }
 
 impl Started {
     fn new() -> Started {
         Started {
             workers: Arc::new(Mutex::new(Vec::new())),
+            most_alive: Arc::default(),
         }
     }
 
@@ -630,8 +668,11 @@ impl Started {
         routes: Vec<Route>,
     ) -> impl Fn() -> AnonRpcWorker + Send + Sync + 'static {
         let (workers, net) = (self.workers.clone(), net.clone());
+        let most_alive = self.most_alive.clone();
         move || {
             let mut workers = workers.lock().unwrap();
+            let alive = workers.iter().filter(|old| !old.closed_for_tests()).count();
+            most_alive.fetch_max(alive + 1, Ordering::Relaxed);
             let index = u32::try_from(workers.len()).expect("few workers");
             let route = routes.get(workers.len()).copied().unwrap_or(Route::Ok);
             let worker = sim_worker(&net, index.min(POOL_WORKERS_MAX - 1), route);
@@ -642,6 +683,14 @@ impl Started {
 
     fn all(&self) -> Vec<AnonRpcWorker> {
         self.workers.lock().unwrap().clone()
+    }
+
+    fn count(&self) -> usize {
+        self.workers.lock().unwrap().len()
+    }
+
+    fn most_alive(&self) -> usize {
+        self.most_alive.load(Ordering::Relaxed)
     }
 }
 
@@ -769,9 +818,6 @@ fn judge_replacing(
         ErrorCode::Timeout,
         ErrorCode::Closed,
     ];
-    if faulty(seed) {
-        return judge_reports(seed, reports, &allowed);
-    }
     let (planned, rest) = reports.split_at(routes.len());
     let expected: Vec<Report> = routes.iter().map(|route| expected_code(*route)).collect();
     if planned != expected {
@@ -808,23 +854,6 @@ fn run_replacing(seed: u64, canary: Option<&str>) -> Outcome {
     outcome(&world, seed, judged, summary)
 }
 
-fn busiest(events: &[Event]) -> Result<usize, String> {
-    let mut busy: Vec<u32> = vec![0; POOL_WORKERS_MAX as usize];
-    let mut most = 0;
-    for event in events {
-        match *event {
-            Event::Begin(worker) => busy[worker as usize] += 1,
-            Event::End(worker) => {
-                let slot = &mut busy[worker as usize];
-                *slot = slot.checked_sub(1).ok_or("a request ended twice")?;
-            }
-            Event::Accepted(_) => {}
-        }
-        most = most.max(busy.iter().filter(|count| **count > 0).count());
-    }
-    Ok(most)
-}
-
 fn pool_options(net: &dyn Net) -> WorkerPoolOptions {
     let max_workers = 1 + usize::try_from(draw(net, 3)).expect("small");
     let mut options = WorkerPoolOptions::new(max_workers);
@@ -837,19 +866,34 @@ fn pool_options(net: &dyn Net) -> WorkerPoolOptions {
     options
 }
 
-fn spawn_pool_calls(net: &Arc<dyn Net>, pool: &WorkerPool, reports: &mpsc::Sender<Report>) -> u64 {
+type Served = (u64, Result<u32, ErrorCode>);
+
+async fn who(worker: &AnonRpcWorker, request: Request) -> Result<u32, ErrorCode> {
+    let response = worker.fetch(request).await.map_err(|error| error.code())?;
+    let body = response
+        .into_body()
+        .bytes()
+        .await
+        .map_err(|error| error.code())?;
+    std::str::from_utf8(&body)
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .ok_or(ErrorCode::InternalError)
+}
+
+fn spawn_pool_calls(net: &Arc<dyn Net>, pool: &WorkerPool, reports: &mpsc::Sender<Served>) -> u64 {
     let groups = 2 + draw(&**net, 4);
     let calls = 4 + draw(&**net, POOL_CALLS_MAX - 3);
     for _ in 0..calls {
-        let key = format!("g{}", draw(&**net, groups));
+        let key = draw(&**net, groups);
         let (start_ms, delay_ms) = (draw(&**net, 400), draw(&**net, DELAY_MS_MAX));
         let (task_net, reports) = (net.clone(), reports.clone());
-        let group = pool.group(&key).expect("an open pool");
+        let group = pool.group(&format!("g{key}")).expect("an open pool");
         let task = async move {
             sleep(&task_net, start_ms).await;
-            let url = format!("http://rpc.sim/delay/{delay_ms}");
-            let report = call(&group, Request::get(url), b"ok").await;
-            reports.send(report).await.ok();
+            let url = format!("http://rpc.sim/who/{delay_ms}");
+            let served = who(&group, Request::get(url)).await;
+            reports.send((key, served)).await.ok();
         };
         net.spawn(Box::pin(task)).expect("a pool call");
     }
@@ -859,7 +903,7 @@ fn spawn_pool_calls(net: &Arc<dyn Net>, pool: &WorkerPool, reports: &mpsc::Sende
 fn run_pool(seed: u64, canary: Option<&str>) -> Outcome {
     let world = world(seed, canary);
     let net = world.net();
-    let (events, mut arrivals) = mpsc::channel(EVENTS_MAX);
+    let (events, _seen) = mpsc::channel(EVENTS_MAX);
     listen(&world, &net, POOL_WORKERS_MAX, &events);
     let options = pool_options(&*net);
     let max_workers = options.max_workers;
@@ -880,38 +924,568 @@ fn run_pool(seed: u64, canary: Option<&str>) -> Outcome {
         let workers = all.lock().unwrap().clone();
         (reports, open_workers(&check_net, &workers).await)
     });
-    let count = started.all().len();
-    let events = drain(&mut arrivals);
+    let (count, most_alive) = (started.count(), started.most_alive());
     let judged = finished
         .map_err(|error| error.to_string())
-        .and_then(|(reports, open)| judge_pool(seed, &reports, &open, &events, max_workers, count));
+        .and_then(|(reports, open)| {
+            judge_budget(count, most_alive, max_workers, &open)?;
+            judge_pool(seed, &reports)
+        });
     let summary = format!("{calls} calls, max {max_workers}, {count} workers");
     outcome(&world, seed, judged, summary)
 }
 
-fn judge_pool(
-    seed: u64,
-    reports: &[Report],
-    open: &[usize],
-    events: &[Event],
-    max_workers: usize,
+fn judge_budget(
     count: usize,
-) -> Result<u32, String> {
+    most_alive: usize,
+    max_workers: usize,
+    open: &[usize],
+) -> Result<(), String> {
     if count >= POOL_WORKERS_MAX as usize {
         return Err(format!("the pool started {count} workers"));
+    }
+    if most_alive > max_workers {
+        return Err(format!(
+            "{most_alive} workers alive at once over a budget of {max_workers}"
+        ));
     }
     if !open.is_empty() {
         return Err(format!(
             "workers {open:?} stayed open after the pool closed"
         ));
     }
-    let busiest = busiest(events)?;
-    if !faulty(seed) && busiest > max_workers {
+    Ok(())
+}
+
+fn judge_pool(seed: u64, reports: &[Served]) -> Result<u32, String> {
+    let mut owners = std::collections::BTreeMap::new();
+    for (group, served) in reports {
+        let Ok(worker) = served else { continue };
+        let owner = *owners.entry(*worker).or_insert(*group);
+        if owner != *group {
+            return Err(format!(
+                "worker {worker} served groups g{owner} and g{group}"
+            ));
+        }
+    }
+    let reports: Vec<Report> = reports
+        .iter()
+        .map(|(_, served)| served.map(|_| true))
+        .collect();
+    judge_reports(
+        seed,
+        &reports,
+        &[ErrorCode::NetworkError, ErrorCode::Closed],
+    )
+}
+
+fn keyed(request: Request, key: &str) -> Request {
+    request.with_fields(anon_rpc::RequestFields(vec![(
+        "anonOptions".into(),
+        anon_rpc::Value::Map(vec![(
+            "isolationKey".into(),
+            anon_rpc::Value::String(key.into()),
+        )]),
+    )]))
+}
+
+fn replacing(started: &Started, net: &Arc<dyn Net>, routes: Vec<Route>) -> AnonRpcWorker {
+    let mut options = ReplacingOptions::default();
+    options.call_timeout = Some(Duration::from_millis(CALL_TIMEOUT_MS));
+    options.ready_timeout = Some(Duration::from_millis(READY_TIMEOUT_MS));
+    AnonRpcWorker::replacing_for_tests(started.start(net, routes), options, net.clone())
+}
+
+type Who = Result<u32, ErrorCode>;
+
+struct Failure {
+    failed: Option<usize>,
+    slow: Who,
+    after: Vec<Who>,
+}
+
+async fn fail_mid_call(
+    net: Arc<dyn Net>,
+    worker: AnonRpcWorker,
+    all: Arc<Mutex<Vec<AnonRpcWorker>>>,
+    fail_at_ms: u64,
+) -> Failure {
+    let _ = who(&worker, keyed(Request::get("http://rpc.sim/who/0"), "k0")).await;
+    let (sender, mut slow) = mpsc::channel(1);
+    let task_worker = worker.clone();
+    let task = async move {
+        let slow = Request::get(format!("http://rpc.sim/who/{FAILED_SLOW_MS}"));
+        sender
+            .send(who(&task_worker, keyed(slow, "k0")).await)
+            .await
+            .ok();
+    };
+    net.spawn(Box::pin(task)).expect("a slow call");
+    sleep(&net, fail_at_ms).await;
+    let failed = {
+        let workers = all.lock().unwrap();
+        let last = workers.last().cloned();
+        last.map(|last| {
+            last.fail_for_tests(anon_rpc::Error::new(ErrorCode::InternalError, "failed"));
+            workers.len() - 1
+        })
+    };
+    let slow = slow.recv().await.unwrap_or(Err(ErrorCode::Closed));
+    let mut after = Vec::new();
+    // Bound: at most AFTER_FAILURE_CALLS_MAX calls.
+    for _ in 0..AFTER_FAILURE_CALLS_MAX {
+        let served = who(&worker, keyed(Request::get("http://rpc.sim/who/0"), "k1")).await;
+        let answered = served.is_ok();
+        after.push(served);
+        if answered {
+            break;
+        }
+    }
+    worker.close();
+    sleep(&net, SETTLE_MS).await;
+    Failure {
+        failed,
+        slow,
+        after,
+    }
+}
+
+fn judge_failure(seed: u64, failure: &Failure) -> Result<u32, String> {
+    let Some(failed) = failure.failed else {
+        return Err("no worker started before the failure".to_owned());
+    };
+    if let Ok(worker) = failure.slow {
+        return Err(format!("worker {worker} answered after it failed"));
+    }
+    match failure.after.last() {
+        Some(Ok(worker)) if *worker as usize > failed => Ok(1),
+        Some(Ok(worker)) => Err(format!(
+            "a call after the worker failed reached worker {worker}"
+        )),
+        _ if faulty(seed) => Ok(0),
+        _ => Err(format!(
+            "no call was answered after the worker failed: {:?}",
+            failure.after
+        )),
+    }
+}
+
+fn run_failed_worker(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _seen) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, POOL_WORKERS_MAX, &events);
+    let started = Started::new();
+    let worker = replacing(&started, &net, Vec::new());
+    let fail_at_ms = 1 + draw(&*net, FAIL_AT_MS_MAX);
+    let failing = fail_mid_call(net.clone(), worker, started.workers.clone(), fail_at_ms);
+    let judged = world
+        .block_on(failing)
+        .map_err(|error| error.to_string())
+        .and_then(|failure| judge_failure(seed, &failure));
+    let summary = format!("failed at {fail_at_ms} ms, {} workers", started.count());
+    outcome(&world, seed, judged, summary)
+}
+
+fn run_abandoned(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _seen) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, POOL_WORKERS_MAX, &events);
+    let started = Started::new();
+    let worker = replacing(&started, &net, Vec::new());
+    let clients = 2 + draw(&*net, CLIENTS_MAX - 1);
+    let (reports, mut received) = mpsc::channel(REPORTS_MAX);
+    for _ in 0..clients {
+        let calls = 1 + draw(&*net, CALLS_PER_CLIENT_MAX);
+        let plans = (0..calls).map(|_| plan_call(&*net)).collect();
+        let task = abandoning(net.clone(), worker.clone(), plans, reports.clone());
+        net.spawn(Box::pin(task)).expect("a client");
+    }
+    drop(reports);
+    let settle = net.clone();
+    let finished = world.block_on(async move {
+        let mut all = Vec::new();
+        while let Some(report) = received.recv().await {
+            all.push(report);
+        }
+        worker.close();
+        sleep(&settle, SETTLE_MS).await;
+        all
+    });
+    let count = started.count();
+    let judged = finished
+        .map_err(|error| error.to_string())
+        .and_then(|reports| judge_abandoned(seed, &reports, count));
+    let summary = format!("{clients} clients, {count} workers");
+    outcome(&world, seed, judged, summary)
+}
+
+fn judge_abandoned(seed: u64, reports: &[Report], count: usize) -> Result<u32, String> {
+    let failed = reports
+        .iter()
+        .filter(|report| matches!(report, Err(ErrorCode::NetworkError | ErrorCode::Timeout)))
+        .count();
+    if count > 1 + failed {
         return Err(format!(
-            "{busiest} workers served at once over a budget of {max_workers}"
+            "{count} workers started for {failed} failed calls besides the abandoned ones"
         ));
     }
-    judge_reports(seed, reports, &[ErrorCode::NetworkError, ErrorCode::Closed])
+    let allowed = [
+        ErrorCode::NetworkError,
+        ErrorCode::Timeout,
+        ErrorCode::Closed,
+    ];
+    judge_reports(seed, reports, &allowed)
+}
+
+async fn stalled_body(net: Arc<dyn Net>, worker: AnonRpcWorker, stall_ms: u64) -> (Report, u64) {
+    let began_ms = net.now_ms();
+    let url = format!("http://rpc.sim/stall/{stall_ms}");
+    let report = call(&worker, Request::get(url), b"0123456789").await;
+    let took_ms = net.now_ms() - began_ms;
+    worker.close();
+    sleep(&net, SETTLE_MS).await;
+    (report, took_ms)
+}
+
+fn judge_deadline(seed: u64, report: Report, took_ms: u64) -> Result<u32, String> {
+    match report {
+        Ok(_) => Err(format!(
+            "a body outlived the call deadline, ending after {took_ms} ms"
+        )),
+        Err(ErrorCode::Timeout) if took_ms <= READY_TIMEOUT_MS + CALL_TIMEOUT_MS + WITHIN_MS => {
+            Ok(1)
+        }
+        Err(ErrorCode::Timeout) => Err(format!("a body timed out only after {took_ms} ms")),
+        Err(ErrorCode::NetworkError) if faulty(seed) => Ok(0),
+        Err(code) => Err(format!("a stalled body failed with {code:?}")),
+    }
+}
+
+fn run_deadline(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _seen) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, POOL_WORKERS_MAX, &events);
+    let started = Started::new();
+    let worker = replacing(&started, &net, Vec::new());
+    let stall_ms = CALL_TIMEOUT_MS + WITHIN_MS + draw(&*net, CALL_TIMEOUT_MS);
+    let judged = world
+        .block_on(stalled_body(net.clone(), worker, stall_ms))
+        .map_err(|error| error.to_string())
+        .and_then(|(report, took_ms)| judge_deadline(seed, report, took_ms));
+    let summary = format!("stalled {stall_ms} ms");
+    outcome(&world, seed, judged, summary)
+}
+
+struct Closing {
+    waiting: u32,
+    settled: Vec<Option<Who>>,
+    later: Option<ErrorCode>,
+    open: Vec<usize>,
+}
+
+async fn close_with_a_waiter(
+    net: Arc<dyn Net>,
+    pool: WorkerPool,
+    all: Arc<Mutex<Vec<AnonRpcWorker>>>,
+    (hold_ms, close_at_ms): (u64, u64),
+) -> Closing {
+    // Bound: WARM_GROUPS calls, one after another.
+    for warm in 0..WARM_GROUPS {
+        let group = pool.group(&format!("w{warm}")).expect("an open pool");
+        let _ = who(&group, Request::get("http://rpc.sim/who/0")).await;
+    }
+    let (sender, mut received) = mpsc::channel(2);
+    for (key, ms) in [("a", hold_ms), ("b", 0)] {
+        let (group, sender) = (pool.group(key).expect("an open pool"), sender.clone());
+        let task = async move {
+            let served = who(&group, Request::get(format!("http://rpc.sim/who/{ms}"))).await;
+            sender.send(served).await.ok();
+        };
+        net.spawn(Box::pin(task)).expect("a group call");
+        sleep(&net, close_at_ms / 2).await;
+    }
+    let waiting = pool.waiting_for_tests().await;
+    pool.close();
+    let mut settled = Vec::new();
+    for _ in 0..2 {
+        settled.push(within(&net, WITHIN_MS, received.recv()).await.flatten());
+    }
+    let later = pool.group("c").err().map(|error| error.code());
+    sleep(&net, SETTLE_MS).await;
+    let workers = all.lock().unwrap().clone();
+    let open = open_workers(&net, &workers).await;
+    Closing {
+        waiting,
+        settled,
+        later,
+        open,
+    }
+}
+
+fn judge_closing_pool(seed: u64, closing: &Closing) -> Result<u32, String> {
+    if closing.waiting != 1 {
+        if faulty(seed) {
+            return Ok(0);
+        }
+        return Err(format!("{} groups waited for a place", closing.waiting));
+    }
+    for settled in &closing.settled {
+        match settled {
+            None => return Err("a call was still pending after the pool closed".to_owned()),
+            Some(Ok(worker)) => {
+                return Err(format!("worker {worker} answered after the pool closed"));
+            }
+            Some(Err(ErrorCode::Closed)) => {}
+            Some(Err(ErrorCode::NetworkError)) if faulty(seed) => {}
+            Some(Err(code)) => return Err(format!("a call failed with {code:?} at close")),
+        }
+    }
+    if closing.later != Some(ErrorCode::Closed) {
+        return Err(format!("group() after close gave {:?}", closing.later));
+    }
+    if !closing.open.is_empty() {
+        return Err(format!(
+            "workers {:?} stayed open after the pool closed",
+            closing.open
+        ));
+    }
+    Ok(1)
+}
+
+fn run_closing_pool(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _seen) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, POOL_WORKERS_MAX, &events);
+    let started = Started::new();
+    let start = started.start(&net, Vec::new());
+    let pool = WorkerPool::for_tests(start, WorkerPoolOptions::new(1), &net).expect("a pool");
+    let close_at_ms = CLOSE_AT_MS_MAX + draw(&*net, CLOSE_AT_MS_MAX);
+    let hold_ms = 2 * close_at_ms + draw(&*net, DELAY_MS_MAX);
+    let closing = close_with_a_waiter(
+        net.clone(),
+        pool,
+        started.workers.clone(),
+        (hold_ms, close_at_ms),
+    );
+    let judged = world
+        .block_on(closing)
+        .map_err(|error| error.to_string())
+        .and_then(|closing| judge_closing_pool(seed, &closing));
+    let summary = format!("held {hold_ms} ms, closed at {close_at_ms} ms");
+    outcome(&world, seed, judged, summary)
+}
+
+fn expect(got: Who, wanted: Who, what: &str) -> Result<(), String> {
+    if got == wanted {
+        return Ok(());
+    }
+    Err(format!("{what}: {got:?}, expected {wanted:?}"))
+}
+
+fn quietly<F, Fut>(canary: Option<&str>, check: F) -> Result<(), String>
+where
+    F: FnOnce(Arc<dyn Net>, Started) -> Fut,
+    Fut: Future<Output = Result<(), String>> + 'static,
+{
+    let world = world(0, canary);
+    let net = world.net();
+    let (events, _seen) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, POOL_WORKERS_MAX, &events);
+    world
+        .block_on(check(net.clone(), Started::new()))
+        .map_err(|error| error.to_string())?
+}
+
+fn live(ms: u64) -> Request {
+    Request::get(format!("http://live.sim/who/{ms}"))
+}
+
+async fn fail_dead(worker: &AnonRpcWorker, key: Option<&str>, calls: usize) -> Result<(), String> {
+    // Bound: at most `calls` calls.
+    for _ in 0..calls {
+        let request = Request::get(format!("http://{DEAD_HOST}/"));
+        let request = match key {
+            Some(key) => keyed(request, key),
+            None => request,
+        };
+        if worker.fetch(request).await.is_ok() {
+            return Err(format!("{DEAD_HOST} answered"));
+        }
+    }
+    Ok(())
+}
+
+async fn route_health(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
+    let worker = replacing(&started, &net, Vec::new());
+    expect(who(&worker, live(0)).await, Ok(0), "the first call")?;
+    fail_dead(&worker, Some("k0"), 3).await?;
+    let after_keyed = who(&worker, live(0)).await;
+    expect(after_keyed, Ok(0), "failed keyed calls retired the route")?;
+    let (sender, mut slow) = mpsc::channel(1);
+    let task_worker = worker.clone();
+    let task = async move {
+        let served = who(&task_worker, live(HEALTH_SLOW_MS)).await;
+        sender.send(served).await.ok();
+    };
+    net.spawn(Box::pin(task)).expect("a slow call");
+    sleep(&net, HEALTH_SLOW_MS / 4).await;
+    fail_dead(&worker, None, 2).await?;
+    let slow = slow.recv().await.unwrap_or(Err(ErrorCode::Closed));
+    expect(slow, Ok(0), "failures on another host retired the route")?;
+    fail_dead(&worker, None, 2).await?;
+    let replaced = who(&worker, live(0)).await;
+    expect(
+        replaced,
+        Ok(1),
+        "two failures in a row after an answer kept the route",
+    )?;
+    worker.close();
+    Ok(())
+}
+
+fn spare_options(ready_ms: u64) -> WorkerPoolOptions {
+    let mut options = WorkerPoolOptions::new(2);
+    options.spare = 1;
+    options.ready_timeout = Some(Duration::from_millis(ready_ms));
+    options
+}
+
+async fn spares(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
+    let start = started.start(&net, Vec::new());
+    let pool = WorkerPool::for_tests(start, spare_options(READY_TIMEOUT_MS), &net)
+        .map_err(|error| error.to_string())?;
+    let group = pool.group("a").map_err(|error| error.to_string())?;
+    sleep(&net, WITHIN_MS).await;
+    if started.count() != 1 {
+        return Err(format!("{} workers started for one spare", started.count()));
+    }
+    let served = who(&group, Request::get("http://rpc.sim/who/0")).await;
+    expect(served, Ok(0), "the group did not take the spare")?;
+    sleep(&net, WITHIN_MS).await;
+    if started.count() != 2 {
+        return Err(format!(
+            "{} workers after a group took the spare",
+            started.count()
+        ));
+    }
+    pool.close();
+    Ok(())
+}
+
+async fn failed_spares(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
+    let start = started.start(&net, vec![Route::Stuck; POOL_WORKERS_MAX as usize]);
+    let pool = WorkerPool::for_tests(start, spare_options(SPARE_READY_MS), &net)
+        .map_err(|error| error.to_string())?;
+    let _group = pool.group("a").map_err(|error| error.to_string())?;
+    sleep(&net, 10 * SPARE_READY_MS).await;
+    if started.count() != 1 {
+        return Err(format!(
+            "a failed spare was started again: {} workers",
+            started.count()
+        ));
+    }
+    if !started.all().iter().all(AnonRpcWorker::closed_for_tests) {
+        return Err("the failed spare stayed open".to_owned());
+    }
+    pool.close();
+    Ok(())
+}
+
+async fn idling(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
+    let mut options = WorkerPoolOptions::new(1);
+    options.idle_close = Some(Duration::from_millis(IDLE_CLOSE_MS));
+    let pool = WorkerPool::for_tests(started.start(&net, Vec::new()), options, &net)
+        .map_err(|error| error.to_string())?;
+    let group = pool.group("a").map_err(|error| error.to_string())?;
+    expect(
+        who(&group, Request::get("http://rpc.sim/who/0")).await,
+        Ok(0),
+        "the first call",
+    )?;
+    sleep(&net, IDLE_CLOSE_MS + WITHIN_MS).await;
+    if !started.all().iter().all(AnonRpcWorker::closed_for_tests) {
+        return Err("the idle worker stayed open past idle_close".to_owned());
+    }
+    expect(
+        who(&group, Request::get("http://rpc.sim/who/0")).await,
+        Ok(1),
+        "the call after idling",
+    )?;
+    pool.close();
+    Ok(())
+}
+
+async fn turnover(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
+    let pool = WorkerPool::for_tests(
+        started.start(&net, Vec::new()),
+        WorkerPoolOptions::new(2),
+        &net,
+    )
+    .map_err(|error| error.to_string())?;
+    let group = |key: &str| pool.group(key).expect("an open pool");
+    let (oldest, newest, waiting) = (group("a"), group("c"), group("b"));
+    let call = || Request::get("http://rpc.sim/who/0");
+    expect(who(&oldest, call()).await, Ok(0), "the oldest group")?;
+    sleep(&net, WITHIN_MS / 10).await;
+    expect(who(&newest, call()).await, Ok(1), "the newest group")?;
+    sleep(&net, WITHIN_MS / 10).await;
+    expect(who(&waiting, call()).await, Ok(2), "the waiting group")?;
+    let closed: Vec<bool> = started
+        .all()
+        .iter()
+        .map(AnonRpcWorker::closed_for_tests)
+        .collect();
+    if closed != [true, false, false] {
+        return Err(format!(
+            "turnover closed {closed:?}, not the least recently used group's worker"
+        ));
+    }
+    expect(
+        who(&newest, call()).await,
+        Ok(1),
+        "the newest group after turnover",
+    )?;
+    pool.close();
+    Ok(())
+}
+
+fn refuses_bad_options(canary: Option<&str>) -> Result<(), String> {
+    let world = world(0, canary);
+    let net = world.net();
+    let started = Started::new();
+    for (max_workers, spare) in [(0, 0), (POOL_LIMIT + 1, 0), (2, 3), (1, 1)] {
+        let mut options = WorkerPoolOptions::new(max_workers);
+        options.spare = spare;
+        let made = WorkerPool::for_tests(started.start(&net, Vec::new()), options, &net);
+        let wanted = max_workers == 0 || max_workers > POOL_LIMIT || spare > max_workers;
+        let refused = made.err().map(|error| error.code());
+        if refused != wanted.then_some(ErrorCode::Unsupported) {
+            return Err(format!(
+                "the pool with max_workers {max_workers} and spare {spare} gave {refused:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn quiet_check(
+    name: &str,
+    check: fn(Option<&str>) -> Result<(), String>,
+    canaries: &[(&str, &str)],
+) {
+    check(None).unwrap_or_else(|reason| panic!("{name}: {reason}"));
+    for (canary, reason) in canaries {
+        let got = check(Some(canary)).err();
+        println!("{name}: canary {canary}: {got:?}");
+        assert!(
+            got.as_deref().is_some_and(|got| got.contains(reason)),
+            "{name}: canary {canary} was not caught by the check for \"{reason}\": {got:?}"
+        );
+    }
 }
 
 fn run_set(scenario: Scenario, canary: Option<&str>) -> Vec<(u64, Outcome)> {
@@ -974,6 +1548,25 @@ fn caught(name: &str, scenario: Scenario) -> Vec<&'static str> {
     caught
 }
 
+fn catches(name: &str, scenario: Scenario, canary: &str, reason: &str) {
+    let failures: Vec<String> = run_set(scenario, Some(canary))
+        .into_iter()
+        .filter_map(|(seed, outcome)| match outcome.verdict {
+            Verdict::Fail(why) => Some(format!("seed {seed}: {why}")),
+            Verdict::Pass | Verdict::Inconclusive(_) => None,
+        })
+        .collect();
+    let targeted = failures.iter().filter(|why| why.contains(reason)).count();
+    println!(
+        "{name}: canary {canary} failed {} seeds, {targeted} by \"{reason}\"",
+        failures.len()
+    );
+    assert!(
+        targeted > 0,
+        "{name}: canary {canary} was not caught by the check for \"{reason}\": {failures:#?}"
+    );
+}
+
 #[test]
 fn worker_seeds_pass_and_replay() {
     replays("worker", run_worker);
@@ -1004,6 +1597,12 @@ fn worker_seeds_catch_canaries() {
     let caught = caught("worker", run_worker);
     assert!(caught.contains(&"pipe-drops-a-byte"), "{caught:?}");
     assert!(caught.contains(&"reader-wake-lost"), "{caught:?}");
+    catches(
+        "worker",
+        run_worker,
+        "shelf-drops-every-connection",
+        "connections for",
+    );
 }
 
 #[test]
@@ -1022,12 +1621,149 @@ fn closing_seeds_catch_canaries() {
 fn replacing_seeds_catch_canaries() {
     let caught = caught("replacing", run_replacing);
     assert!(caught.contains(&"pipe-drops-a-byte"), "{caught:?}");
+    catches(
+        "replacing",
+        run_replacing,
+        "replacing-never-retires-a-route",
+        "calls settled as",
+    );
+    catches(
+        "replacing",
+        run_replacing,
+        "replacing-close-keeps-the-worker",
+        "stayed open after close",
+    );
 }
 
 #[test]
 fn pool_seeds_catch_canaries() {
     let caught = caught("pool", run_pool);
     assert!(caught.contains(&"pipe-drops-a-byte"), "{caught:?}");
+    for (canary, reason) in [
+        ("pool-groups-share-a-worker", "served groups"),
+        ("shelf-shares-across-workers", "served groups"),
+        ("pool-overspends-its-budget", "alive at once"),
+        (
+            "pool-close-keeps-spares",
+            "stayed open after the pool closed",
+        ),
+    ] {
+        catches("pool", run_pool, canary, reason);
+    }
+}
+
+#[test]
+fn failed_worker_seeds_pass_and_replay() {
+    replays("failed worker", run_failed_worker);
+}
+
+#[test]
+fn failed_worker_seeds_catch_their_canary() {
+    catches(
+        "failed worker",
+        run_failed_worker,
+        "replacing-keeps-a-failed-worker",
+        "after the worker failed",
+    );
+}
+
+#[test]
+fn abandoned_seeds_pass_and_replay() {
+    replays("abandoned", run_abandoned);
+}
+
+#[test]
+fn abandoned_seeds_catch_their_canary() {
+    catches(
+        "abandoned",
+        run_abandoned,
+        "replacing-counts-abandoned-calls",
+        "besides the abandoned ones",
+    );
+}
+
+#[test]
+fn deadline_seeds_pass_and_replay() {
+    replays("deadline", run_deadline);
+}
+
+#[test]
+fn deadline_seeds_catch_their_canary() {
+    catches(
+        "deadline",
+        run_deadline,
+        "replacing-body-outlives-deadline",
+        "outlived the call deadline",
+    );
+}
+
+#[test]
+fn closing_pool_seeds_pass_and_replay() {
+    replays("closing pool", run_closing_pool);
+}
+
+#[test]
+fn closing_pool_seeds_catch_their_canary() {
+    catches(
+        "closing pool",
+        run_closing_pool,
+        "pool-close-spares-groups",
+        "after the pool closed",
+    );
+}
+
+#[test]
+fn route_health_follows_hosts_and_keys() {
+    quiet_check(
+        "route health",
+        |canary| quietly(canary, route_health),
+        &[
+            ("replacing-counts-keyed-calls", "failed keyed calls"),
+            ("replacing-one-host-for-all", "another host"),
+            ("replacing-never-retires-a-route", "kept the route"),
+        ],
+    );
+}
+
+#[test]
+fn a_group_takes_a_spare_and_a_failed_spare_is_not_restarted() {
+    quiet_check(
+        "spares",
+        |canary| quietly(canary, spares),
+        &[("pool-spare-passed-over", "did not take the spare")],
+    );
+    quiet_check(
+        "failed spares",
+        |canary| quietly(canary, failed_spares),
+        &[("pool-failed-spare-restarts", "started again")],
+    );
+}
+
+#[test]
+fn an_idle_group_frees_its_worker() {
+    quiet_check(
+        "idling",
+        |canary| quietly(canary, idling),
+        &[("pool-idle-never-closes", "past idle_close")],
+    );
+}
+
+#[test]
+fn turnover_drains_the_least_recently_used_group() {
+    quiet_check(
+        "turnover",
+        |canary| quietly(canary, turnover),
+        &[("pool-turnover-drains-newest", "least recently used")],
+    );
+}
+
+#[test]
+fn the_pool_refuses_options_out_of_range() {
+    quiet_check(
+        "options",
+        refuses_bad_options,
+        &[("pool-takes-zero-workers", "max_workers 0")],
+    );
 }
 
 #[test]
@@ -1234,12 +1970,16 @@ fn hunt() {
     let from: u64 = std::env::var("SIM_FROM").map_or(0, |value| value.parse().expect("SIM_FROM"));
     let count: u64 =
         std::env::var("SIM_COUNT").map_or(HUNT_COUNT, |value| value.parse().expect("SIM_COUNT"));
-    let scenarios: [(&str, Scenario); 5] = [
+    let scenarios: [(&str, Scenario); 9] = [
         ("worker", run_worker),
         ("abandoning", run_abandoning),
         ("closing", run_closing),
         ("replacing", run_replacing),
         ("pool", run_pool),
+        ("failed worker", run_failed_worker),
+        ("abandoned", run_abandoned),
+        ("deadline", run_deadline),
+        ("closing pool", run_closing_pool),
     ];
     let mut failed = Vec::new();
     for (name, scenario) in scenarios {
