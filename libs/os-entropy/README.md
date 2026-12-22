@@ -17,7 +17,7 @@ os_entropy::fill_entropy(&mut seed).expect("the operating system's CSPRNG");
 | --- | --- |
 | macOS | `getentropy`, at most 256 bytes a call (`sys/random.h`) |
 | iOS and Apple's other systems | `SecRandomCopyBytes` with the default generator, because the iOS SDK has no public `getentropy` |
-| Linux and Android | the `getrandom` system call through `syscall`, because Android's libc has the `getrandom` wrapper only from API 28 and the SDK supports API 24; with no flags, so it reads the urandom pool and waits only until the kernel has seeded it; when the kernel predates 3.17 (an Android 7 device can run 3.10) or a seccomp filter refuses the call, `/dev/urandom`, once `poll` reports `/dev/random` readable |
+| Linux and Android | the `getrandom` system call through `syscall`, because Android's libc has the `getrandom` wrapper only from API 28 and the Kotlin package supports API 23; with no flags, so it reads the urandom pool and waits only until the kernel has seeded it; when the kernel predates 3.17 (an Android 7 device can run 3.10) or a seccomp filter refuses the call, `/dev/urandom`, once `poll` reports `/dev/random` readable |
 | Windows | `ProcessPrng` from `bcryptprimitives.dll`, which every Windows 10 process has and which never fails |
 | `wasm32-unknown-unknown` | the host's `crypto.getRandomValues`, which its JavaScript glue installs with `install_host_entropy`, in chunks of at most 65,536 bytes (W3C Web Cryptography API, section 10.1.1) |
 
