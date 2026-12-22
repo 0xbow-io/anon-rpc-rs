@@ -4,9 +4,13 @@
   "workspaces": {
     "": {
       "name": "anon-rpc-impl",
+      "dependencies": {
+        "@types/node": "^24",
+        "esbuild": "^0.28.2",
+        "typescript": "^7.0.2",
+      },
       "devDependencies": {
         "@noble/hashes": "^2.4.0",
-        "esbuild": "^0.28.2",
         "playwright": "^1.65.2",
       },
     },

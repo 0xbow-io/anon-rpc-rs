@@ -336,7 +336,10 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - run: bun install --frozen-lockfile --cwd impl
+      # --production installs impl's own dependencies, the harness build's
+      # esbuild and TypeScript, and leaves out every devDependency: the
+      # test engines and oracles that CI installs.
+      - run: bun install --frozen-lockfile --production --cwd impl
 
       - run: npm --prefix impl run build -w harness-core -w browser-harness -w browser-extension-harness
 

@@ -37,7 +37,10 @@ beside them:
   import it by path.
 
 The release installs only the workspaces, so it installs neither the site's
-packages nor the KPS server's.
+packages nor the KPS server's. It installs them with `--production`, which
+takes the `dependencies` of `impl/package.json` (esbuild, TypeScript and the
+Node types that the harness builds use) and leaves out every
+`devDependencies` entry, the test engines and oracles among them.
 
 [crates/anon-rpc-specifier](../crates/anon-rpc-specifier/) holds the onchain
 half of §4: the `WorkerSpecifier` reference contract and the
