@@ -1,0 +1,4 @@
+fn f() {
+    <T as a::Trait<X>>::new();
+    <T>::f();
+}

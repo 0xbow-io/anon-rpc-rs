@@ -1,0 +1,4 @@
+trait Disk: <T as U>::Send {}
+fn f() {
+    <T as <U as V>::W>::g();
+}
