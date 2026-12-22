@@ -56,6 +56,10 @@ const SPARE_READY_MS: u64 = 100;
 const IDLE_CLOSE_MS: u64 = 100;
 const POOL_LIMIT: usize = 4096;
 const WARM_GROUPS: u32 = 6;
+const REFUSED_CODE: ErrorCode = ErrorCode::PermissionDenied;
+const REJECTED_CALLS: u64 = 3;
+const HOLD_MS: u64 = 600;
+const LATE_MS: u64 = 100;
 
 const _: () = assert!(WITHIN_MS < SETTLE_MS && READY_TIMEOUT_MS < CALL_TIMEOUT_MS);
 const _: () = assert!(FAILED_SLOW_MS > FAIL_AT_MS_MAX + 40 && HEALTH_SLOW_MS > WITHIN_MS);
@@ -309,6 +313,7 @@ enum Route {
     Fail,
     Hang,
     Stuck,
+    Refused,
 }
 
 #[derive(Clone, Debug)]
@@ -398,10 +403,12 @@ impl Tor for SimTor {
     }
 
     fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
-        let stuck = self.route == Route::Stuck;
+        let route = self.route;
         Box::pin(async move {
-            if stuck {
-                std::future::pending::<()>().await;
+            match route {
+                Route::Stuck => std::future::pending::<()>().await,
+                Route::Refused => return Err(TorError::new(REFUSED_CODE, "refused")),
+                Route::Ok | Route::Fail | Route::Hang => {}
             }
             Ok(())
         })
@@ -440,7 +447,7 @@ impl Tor for SimTor {
                     ..TorError::new(ErrorCode::NetworkError, "no route")
                 }),
                 Route::Hang => std::future::pending().await,
-                Route::Ok | Route::Stuck => net
+                Route::Ok | Route::Stuck | Route::Refused => net
                     .connect(address)
                     .await
                     .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string())),
@@ -710,6 +717,7 @@ fn expected_code(route: Route) -> Report {
         Route::Ok => Ok(true),
         Route::Fail => Err(ErrorCode::NetworkError),
         Route::Hang | Route::Stuck => Err(ErrorCode::Timeout),
+        Route::Refused => Err(REFUSED_CODE),
     }
 }
 
@@ -1488,6 +1496,345 @@ fn quiet_check(
     }
 }
 
+struct Rejected {
+    waiting: Vec<Who>,
+    after: Vec<Who>,
+}
+
+async fn rejected_start(net: Arc<dyn Net>, worker: AnonRpcWorker) -> Rejected {
+    let (sender, mut received) = mpsc::channel(4);
+    // Bound: REJECTED_CALLS calls.
+    for _ in 0..REJECTED_CALLS {
+        let (worker, sender) = (worker.clone(), sender.clone());
+        let task = async move {
+            let served = who(&worker, Request::get("http://rpc.sim/who/0")).await;
+            sender.send(served).await.ok();
+        };
+        net.spawn(Box::pin(task)).expect("a waiting call");
+    }
+    drop(sender);
+    let mut waiting = Vec::new();
+    while let Some(served) = received.recv().await {
+        waiting.push(served);
+    }
+    let mut after = Vec::new();
+    // Bound: AFTER_FAILURE_CALLS_MAX calls, each under its own key so each opens a connection.
+    for key in 0..AFTER_FAILURE_CALLS_MAX {
+        let request = keyed(Request::get("http://rpc.sim/who/0"), &format!("k{key}"));
+        after.push(who(&worker, request).await);
+    }
+    worker.close();
+    sleep(&net, SETTLE_MS).await;
+    Rejected { waiting, after }
+}
+
+fn judge_rejected(seed: u64, rejected: &Rejected, most_alive: usize) -> Result<u32, String> {
+    let refused = rejected
+        .waiting
+        .iter()
+        .filter(|got| **got == Err(REFUSED_CODE))
+        .count();
+    let wrong = rejected.waiting.iter().any(|got| match got {
+        Ok(worker) => *worker == 0,
+        Err(code) => *code != REFUSED_CODE && !faulty(seed),
+    });
+    if refused == 0 || wrong {
+        return Err(format!(
+            "calls waiting for a rejected worker got {:?}",
+            rejected.waiting
+        ));
+    }
+    if most_alive > 1 {
+        return Err(format!("{most_alive} workers alive at once"));
+    }
+    if rejected.after.contains(&Ok(0)) {
+        return Err("a call reached the rejected worker".to_owned());
+    }
+    let answered = rejected
+        .after
+        .iter()
+        .filter(|served| served.is_ok())
+        .count();
+    if answered == 0 && !faulty(seed) {
+        return Err(format!(
+            "no call was answered after the rejection: {:?}",
+            rejected.after
+        ));
+    }
+    Ok(u32::try_from(answered).expect("few calls"))
+}
+
+fn run_rejected(seed: u64, canary: Option<&str>, pooled: bool) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _seen) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, POOL_WORKERS_MAX, &events);
+    let started = Started::new();
+    let routes = vec![Route::Refused];
+    let mut pool = None;
+    let worker = if pooled {
+        let mut options = WorkerPoolOptions::new(1);
+        options.ready_timeout = Some(Duration::from_millis(READY_TIMEOUT_MS));
+        let made = WorkerPool::for_tests(started.start(&net, routes), options, &net);
+        let made = made.expect("a pool");
+        let group = made
+            .group(&format!("g{}", draw(&*net, 4)))
+            .expect("a group");
+        pool = Some(made);
+        group
+    } else {
+        replacing(&started, &net, routes)
+    };
+    let judged = world
+        .block_on(rejected_start(net.clone(), worker))
+        .map_err(|error| error.to_string())
+        .and_then(|rejected| judge_rejected(seed, &rejected, started.most_alive()));
+    drop(pool);
+    let summary = format!("{} workers", started.count());
+    outcome(&world, seed, judged, summary)
+}
+
+fn run_rejected_replacing(seed: u64, canary: Option<&str>) -> Outcome {
+    run_rejected(seed, canary, false)
+}
+
+fn run_rejected_pool(seed: u64, canary: Option<&str>) -> Outcome {
+    run_rejected(seed, canary, true)
+}
+
+async fn timed(net: Arc<dyn Net>, worker: AnonRpcWorker, url: String) -> (Who, u64) {
+    let served = who(&worker, Request::get(url)).await;
+    (served, net.now_ms())
+}
+
+fn spawn_timed(
+    net: &Arc<dyn Net>,
+    worker: &AnonRpcWorker,
+    url: &str,
+) -> mpsc::Receiver<(Who, u64)> {
+    let (sender, received) = mpsc::channel(1);
+    let task = timed(net.clone(), worker.clone(), url.to_owned());
+    let task = async move {
+        sender.send(task.await).await.ok();
+    };
+    net.spawn(Box::pin(task)).expect("a timed call");
+    received
+}
+
+async fn settled_within(
+    net: &Arc<dyn Net>,
+    ms: u64,
+    received: &mut mpsc::Receiver<(Who, u64)>,
+) -> Option<(Who, u64)> {
+    within(net, ms, received.recv()).await.flatten()
+}
+
+fn pool_with(
+    net: &Arc<dyn Net>,
+    started: &Started,
+    options: WorkerPoolOptions,
+) -> Result<WorkerPool, String> {
+    WorkerPool::for_tests(started.start(net, Vec::new()), options, net)
+        .map_err(|error| error.to_string())
+}
+
+async fn drained_waits_for_calls(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
+    let pool = pool_with(&net, &started, WorkerPoolOptions::new(1))?;
+    let (held, late) = (
+        pool.group("a").expect("a group"),
+        pool.group("b").expect("a group"),
+    );
+    let mut holding = spawn_timed(&net, &held, &format!("http://rpc.sim/who/{HOLD_MS}"));
+    sleep(&net, LATE_MS).await;
+    let mut waiting = spawn_timed(&net, &late, "http://rpc.sim/who/0");
+    let held = settled_within(&net, SETTLE_MS, &mut holding).await;
+    let late = settled_within(&net, SETTLE_MS, &mut waiting).await;
+    let (Some((held, _)), Some((late, late_ms))) = (held, late) else {
+        return Err("a call never settled".to_owned());
+    };
+    expect(held, Ok(0), "the drained worker's call")?;
+    expect(late, Ok(1), "the waiting group")?;
+    if late_ms < HOLD_MS {
+        return Err(format!(
+            "the waiting group was served at {late_ms} ms, before the drained call ended"
+        ));
+    }
+    pool.close();
+    Ok(())
+}
+
+async fn drained_closes_at_call_timeout(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
+    let mut options = WorkerPoolOptions::new(1);
+    options.call_timeout = Some(Duration::from_millis(CALL_TIMEOUT_MS));
+    let pool = pool_with(&net, &started, options)?;
+    let (held, late) = (
+        pool.group("a").expect("a group"),
+        pool.group("b").expect("a group"),
+    );
+    let body = held
+        .fetch(Request::get(format!("http://rpc.sim/stall/{SETTLE_MS}")))
+        .await
+        .map_err(|error| error.to_string())?;
+    let drained_ms = net.now_ms() + LATE_MS;
+    sleep(&net, LATE_MS).await;
+    let mut waiting = spawn_timed(&net, &late, "http://rpc.sim/who/0");
+    let late = settled_within(&net, CALL_TIMEOUT_MS + WITHIN_MS, &mut waiting).await;
+    drop(body);
+    let Some((late, late_ms)) = late else {
+        return Err("the drained worker outlived call_timeout with a body open".to_owned());
+    };
+    expect(late, Ok(1), "the waiting group")?;
+    if late_ms < drained_ms + CALL_TIMEOUT_MS - WITHIN_MS {
+        return Err(format!(
+            "the drained worker closed {} ms after draining, with a body open",
+            late_ms - drained_ms
+        ));
+    }
+    pool.close();
+    Ok(())
+}
+
+async fn waiting_groups_in_order(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
+    let pool = pool_with(&net, &started, WorkerPoolOptions::new(1))?;
+    let group = |key: &str| pool.group(key).expect("an open pool");
+    let _holding = spawn_timed(&net, &group("a"), &format!("http://rpc.sim/who/{HOLD_MS}"));
+    sleep(&net, LATE_MS).await;
+    let mut first = spawn_timed(&net, &group("b"), "http://rpc.sim/who/0");
+    sleep(&net, LATE_MS / 10).await;
+    let mut second = spawn_timed(&net, &group("c"), "http://rpc.sim/who/0");
+    let first = settled_within(&net, SETTLE_MS, &mut first)
+        .await
+        .map(|(who, _)| who);
+    let second = settled_within(&net, SETTLE_MS, &mut second)
+        .await
+        .map(|(who, _)| who);
+    if (first, second) != (Some(Ok(1)), Some(Ok(2))) {
+        return Err(format!(
+            "waiting groups were served out of order: {first:?}, then {second:?}"
+        ));
+    }
+    pool.close();
+    Ok(())
+}
+
+async fn freed_place_before_spare(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
+    let pool = pool_with(&net, &started, spare_options(READY_TIMEOUT_MS))?;
+    let group = |key: &str| pool.group(key).expect("an open pool");
+    let call = || Request::get("http://rpc.sim/who/0");
+    expect(who(&group("a"), call()).await, Ok(0), "the first group")?;
+    expect(who(&group("b"), call()).await, Ok(1), "the second group")?;
+    let mut waiting = spawn_timed(&net, &group("c"), "http://rpc.sim/who/0");
+    let Some((served, _)) = settled_within(&net, SETTLE_MS, &mut waiting).await else {
+        return Err("the waiting group was not served when a place freed".to_owned());
+    };
+    if served != Ok(2) {
+        return Err(format!(
+            "the waiting group was not served when a place freed: {served:?}"
+        ));
+    }
+    pool.close();
+    Ok(())
+}
+
+async fn wait_counts_toward_ready_timeout(
+    net: Arc<dyn Net>,
+    started: Started,
+) -> Result<(), String> {
+    let mut options = WorkerPoolOptions::new(1);
+    options.ready_timeout = Some(Duration::from_millis(READY_TIMEOUT_MS));
+    let pool = pool_with(&net, &started, options)?;
+    let _holding = spawn_timed(
+        &net,
+        &pool.group("a").expect("a group"),
+        &format!("http://rpc.sim/who/{}", 3 * READY_TIMEOUT_MS),
+    );
+    sleep(&net, LATE_MS).await;
+    let asked_ms = net.now_ms();
+    let mut waiting = spawn_timed(
+        &net,
+        &pool.group("b").expect("a group"),
+        "http://rpc.sim/who/0",
+    );
+    let settled = settled_within(&net, SETTLE_MS, &mut waiting).await;
+    match settled {
+        Some((Err(ErrorCode::Timeout), at_ms))
+            if at_ms <= asked_ms + READY_TIMEOUT_MS + WITHIN_MS => {}
+        other => {
+            return Err(format!(
+                "the wait for a place outlived ready_timeout: {other:?}"
+            ));
+        }
+    }
+    pool.close();
+    Ok(())
+}
+
+async fn a_read_body_does_not_hold_off_idling(
+    net: Arc<dyn Net>,
+    started: Started,
+) -> Result<(), String> {
+    let mut options = WorkerPoolOptions::new(1);
+    options.idle_close = Some(Duration::from_millis(IDLE_CLOSE_MS));
+    let pool = pool_with(&net, &started, options)?;
+    let group = pool.group("a").expect("a group");
+    let url = format!("http://rpc.sim/stall/{SETTLE_MS}");
+    let response = group
+        .fetch(Request::get(url))
+        .await
+        .map_err(|error| error.to_string())?;
+    sleep(&net, IDLE_CLOSE_MS + WITHIN_MS).await;
+    let closed = started.all().iter().all(AnonRpcWorker::closed_for_tests);
+    drop(response);
+    if !closed {
+        return Err("a body being read kept the worker from idling out".to_owned());
+    }
+    pool.close();
+    Ok(())
+}
+
+async fn timeouts_with_an_answer_between(
+    net: Arc<dyn Net>,
+    started: Started,
+) -> Result<(), String> {
+    let worker = replacing(&started, &net, Vec::new());
+    let other = |ms: u64| format!("http://other.sim/who/{ms}");
+    expect(who(&worker, live(0)).await, Ok(0), "the first call")?;
+    let slow = format!("http://live.sim/who/{}", 4 * CALL_TIMEOUT_MS);
+    let mut timing = vec![
+        spawn_timed(&net, &worker, &slow),
+        spawn_timed(&net, &worker, &slow),
+    ];
+    let mut answered = spawn_timed(&net, &worker, &other(LATE_MS));
+    sleep(&net, 3 * LATE_MS).await;
+    let mut waiting = spawn_timed(&net, &worker, &other(CALL_TIMEOUT_MS - LATE_MS));
+    for timing in &mut timing {
+        let got = settled_within(&net, SETTLE_MS, timing)
+            .await
+            .map(|(who, _)| who);
+        if got != Some(Err(ErrorCode::Timeout)) {
+            return Err(format!("a call past its deadline gave {got:?}"));
+        }
+    }
+    let answered = settled_within(&net, SETTLE_MS, &mut answered)
+        .await
+        .map(|(who, _)| who);
+    let waiting = settled_within(&net, SETTLE_MS, &mut waiting)
+        .await
+        .map(|(who, _)| who);
+    if (answered, waiting) != (Some(Ok(0)), Some(Ok(0))) {
+        return Err(format!(
+            "timeouts retired a route that answered during their deadline: {answered:?}, {waiting:?}"
+        ));
+    }
+    expect(
+        who(&worker, live(0)).await,
+        Ok(0),
+        "the call after the timeouts",
+    )?;
+    worker.close();
+    Ok(())
+}
+
 fn run_set(scenario: Scenario, canary: Option<&str>) -> Vec<(u64, Outcome)> {
     SEEDS
         .iter()
@@ -1767,6 +2114,97 @@ fn the_pool_refuses_options_out_of_range() {
 }
 
 #[test]
+fn rejected_start_seeds_pass_and_replay() {
+    replays("rejected replacing", run_rejected_replacing);
+    replays("rejected pool", run_rejected_pool);
+}
+
+#[test]
+fn rejected_start_seeds_catch_their_canaries() {
+    for scenario in [run_rejected_replacing as Scenario, run_rejected_pool] {
+        catches(
+            "rejected",
+            scenario,
+            "replacing-start-error-lost",
+            "waiting for a rejected worker",
+        );
+    }
+    catches(
+        "rejected pool",
+        run_rejected_pool,
+        "replacing-keeps-a-rejected-worker",
+        "after the rejection",
+    );
+}
+
+#[test]
+fn a_drained_worker_closes_when_its_calls_end_or_at_call_timeout() {
+    quiet_check(
+        "drained calls",
+        |canary| quietly(canary, drained_waits_for_calls),
+        &[("pool-drain-cuts-calls", "drained worker's call")],
+    );
+    quiet_check(
+        "drained deadline",
+        |canary| quietly(canary, drained_closes_at_call_timeout),
+        &[
+            ("pool-drain-never-times-out", "outlived call_timeout"),
+            ("pool-drain-ignores-bodies", "with a body open"),
+        ],
+    );
+}
+
+#[test]
+fn waiting_groups_take_freed_places_in_order_before_spares() {
+    quiet_check(
+        "waiting order",
+        |canary| quietly(canary, waiting_groups_in_order),
+        &[("pool-serves-newest-waiter-first", "out of order")],
+    );
+    quiet_check(
+        "freed place",
+        |canary| quietly(canary, freed_place_before_spare),
+        &[(
+            "pool-freed-place-goes-to-a-spare",
+            "not served when a place freed",
+        )],
+    );
+}
+
+#[test]
+fn the_wait_for_a_place_counts_toward_ready_timeout() {
+    quiet_check(
+        "wait",
+        |canary| quietly(canary, wait_counts_toward_ready_timeout),
+        &[(
+            "replacing-wait-outside-ready-timeout",
+            "outlived ready_timeout",
+        )],
+    );
+}
+
+#[test]
+fn a_body_being_read_does_not_hold_off_idling() {
+    quiet_check(
+        "idle body",
+        |canary| quietly(canary, a_read_body_does_not_hold_off_idling),
+        &[("pool-idle-waits-for-bodies", "kept the worker from idling")],
+    );
+}
+
+#[test]
+fn timeouts_keep_a_route_that_answered_during_their_deadline() {
+    quiet_check(
+        "timeouts",
+        |canary| quietly(canary, timeouts_with_an_answer_between),
+        &[(
+            "replacing-timeout-ignores-answers",
+            "answered during their deadline",
+        )],
+    );
+}
+
+#[test]
 fn the_comparator_sees_a_changed_run() {
     let first = run_worker(1, None);
     let mut changed = first.clone();
@@ -1970,7 +2408,7 @@ fn hunt() {
     let from: u64 = std::env::var("SIM_FROM").map_or(0, |value| value.parse().expect("SIM_FROM"));
     let count: u64 =
         std::env::var("SIM_COUNT").map_or(HUNT_COUNT, |value| value.parse().expect("SIM_COUNT"));
-    let scenarios: [(&str, Scenario); 9] = [
+    let scenarios: [(&str, Scenario); 11] = [
         ("worker", run_worker),
         ("abandoning", run_abandoning),
         ("closing", run_closing),
@@ -1980,6 +2418,8 @@ fn hunt() {
         ("abandoned", run_abandoned),
         ("deadline", run_deadline),
         ("closing pool", run_closing_pool),
+        ("rejected replacing", run_rejected_replacing),
+        ("rejected pool", run_rejected_pool),
     ];
     let mut failed = Vec::new();
     for (name, scenario) in scenarios {
@@ -1999,4 +2439,345 @@ fn hunt() {
         );
     }
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+const EARLY_READ_BYTES: usize = 1024;
+const EARLY_BODY_BYTES: usize = 256 * 1024;
+const EARLY_CHUNK_BYTES: usize = 4096;
+const EARLY_ANSWER: &[u8] =
+    b"HTTP/1.1 413 Payload Too Large\r\ncontent-length: 8\r\nconnection: close\r\n\r\ntoo big!";
+const EARLY_HOLD_MS: u64 = 10 * CALL_TIMEOUT_MS;
+
+const _: () = assert!(EARLY_BODY_BYTES > 2 * 64 * 1024 && EARLY_READ_BYTES < EARLY_BODY_BYTES);
+
+fn early_address() -> SocketAddr {
+    SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 2, 0, 1)), 80)
+}
+
+async fn answer_early(net: Arc<dyn Net>, listener: SimListener, answer: &[u8], close: bool) {
+    let Ok(mut stream) = listener.accept().await else {
+        return;
+    };
+    let mut buffer = Vec::new();
+    // Bound: each turn reads at least one byte, up to the head and EARLY_READ_BYTES more.
+    loop {
+        if head_end(&buffer).is_some_and(|end| buffer.len() >= end + 4 + EARLY_READ_BYTES) {
+            break;
+        }
+        if read_some(&mut *stream, &mut buffer).await.unwrap_or(0) == 0 {
+            return;
+        }
+    }
+    if write_all(&mut *stream, answer).await.is_err() || close {
+        return;
+    }
+    sleep(&net, EARLY_HOLD_MS).await;
+}
+
+struct Pieces(usize);
+
+impl anon_rpc::Stream for Pieces {
+    type Item = Result<Vec<u8>, anon_rpc::Error>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+    ) -> Poll<Option<Self::Item>> {
+        if self.0 == 0 {
+            return Poll::Ready(None);
+        }
+        self.0 -= 1;
+        Poll::Ready(Some(Ok(pattern(EARLY_CHUNK_BYTES))))
+    }
+}
+
+fn early_body(chunked: bool) -> anon_rpc::Body {
+    if chunked {
+        anon_rpc::Body::from_stream(Pieces(EARLY_BODY_BYTES / EARLY_CHUNK_BYTES))
+    } else {
+        anon_rpc::Body::from(pattern(EARLY_BODY_BYTES))
+    }
+}
+
+async fn early_call(worker: &AnonRpcWorker, chunked: bool) -> Result<(u16, Vec<u8>), ErrorCode> {
+    let request = Request::post("http://early.sim/upload").with_body(early_body(chunked));
+    let response = worker.fetch(request).await.map_err(|error| error.code())?;
+    let status = response.status();
+    let body = response
+        .into_body()
+        .bytes()
+        .await
+        .map_err(|error| error.code())?;
+    Ok((status, body))
+}
+
+fn early_answer_is_delivered(canary: Option<&str>) -> Result<(), String> {
+    let mut wrong = Vec::new();
+    for (chunked, close) in [(false, false), (true, false), (false, true), (true, true)] {
+        let world = world(0, canary);
+        let net = world.net();
+        let listener = world.listen(early_address()).expect("a listener");
+        net.spawn(Box::pin(answer_early(
+            net.clone(),
+            listener,
+            EARLY_ANSWER,
+            close,
+        )))
+        .expect("a server task");
+        let tor = SimTor {
+            net: net.clone(),
+            address: early_address(),
+            route: Route::Ok,
+            script: None,
+            opened: Arc::default(),
+        };
+        let worker = AnonRpcWorker::for_tests(Arc::new(tor), Some(net.clone()), None);
+        let checked = net.clone();
+        let got = world
+            .block_on(async move {
+                let began_ms = checked.now_ms();
+                let got = within(&checked, WITHIN_MS, early_call(&worker, chunked)).await;
+                let took_ms = checked.now_ms() - began_ms;
+                worker.close();
+                (got, took_ms)
+            })
+            .map_err(|error| error.to_string())?;
+        let body = if chunked { "chunked" } else { "known-length" };
+        let then = if close { "closes" } else { "holds" };
+        match got {
+            (Some(Ok((413, answer))), _) if answer == b"too big!" => {}
+            (Some(got), took_ms) => wrong.push(format!(
+                "{body} body, server {then}: an early answer gave {got:?} after {took_ms} ms"
+            )),
+            (None, _) => wrong.push(format!(
+                "{body} body, server {then}: an early answer was not delivered within {WITHIN_MS} ms"
+            )),
+        }
+    }
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+const EARLY_OK_HEAD: &[u8] = b"HTTP/1.1 200 OK\r\ncontent-length: 3\r\n\r\n";
+const EARLY_OK_CLOSE_HEAD: &[u8] =
+    b"HTTP/1.1 200 OK\r\ncontent-length: 3\r\nconnection: close\r\n\r\n";
+const EARLY_OK_CLOSE: &[u8] =
+    b"HTTP/1.1 200 OK\r\ncontent-length: 3\r\nconnection: close\r\n\r\nall";
+const CHUNKED_END: &[u8] = b"\r\n0\r\n\r\n";
+
+fn early_expected(chunked: bool) -> Vec<u8> {
+    if chunked {
+        (0..EARLY_BODY_BYTES / EARLY_CHUNK_BYTES)
+            .flat_map(|_| pattern(EARLY_CHUNK_BYTES))
+            .collect()
+    } else {
+        pattern(EARLY_BODY_BYTES)
+    }
+}
+
+fn unchunk(mut framed: &[u8]) -> Option<Vec<u8>> {
+    let mut body = Vec::new();
+    // Bound: each turn takes one chunk of the framed body.
+    loop {
+        let line = framed.windows(2).position(|pair| pair == b"\r\n")?;
+        let size = usize::from_str_radix(std::str::from_utf8(&framed[..line]).ok()?, 16).ok()?;
+        framed = framed.get(line + 2..)?;
+        if size == 0 {
+            return Some(body);
+        }
+        body.extend_from_slice(framed.get(..size)?);
+        framed = framed.get(size + 2..)?;
+    }
+}
+
+async fn answer_then_read(
+    listener: SimListener,
+    chunked: bool,
+    head: &'static [u8],
+    received: mpsc::Sender<bool>,
+) {
+    let Ok(mut stream) = listener.accept().await else {
+        return;
+    };
+    let mut buffer = Vec::new();
+    let mut answered = false;
+    let expected = early_expected(chunked);
+    // Bound: each turn reads at least one byte, up to the head and the whole body.
+    let body = loop {
+        if let Some(end) = head_end(&buffer) {
+            let framed = &buffer[end + 4..];
+            if !answered && framed.len() >= EARLY_READ_BYTES {
+                if write_all(&mut *stream, head).await.is_err() {
+                    return;
+                }
+                answered = true;
+            }
+            if chunked && framed.ends_with(CHUNKED_END) {
+                break unchunk(framed);
+            }
+            if !chunked && framed.len() >= expected.len() {
+                break Some(framed.to_vec());
+            }
+        }
+        if read_some(&mut *stream, &mut buffer).await.unwrap_or(0) == 0 {
+            break None;
+        }
+    };
+    let whole = body.as_deref() == Some(expected.as_slice());
+    received.send(whole).await.ok();
+    let reply: &[u8] = if whole { b"all" } else { b"bad" };
+    write_all(&mut *stream, reply).await.ok();
+}
+
+fn early_ok_keeps_sending(canary: Option<&str>) -> Result<(), String> {
+    let mut wrong = Vec::new();
+    let variants = [
+        (false, EARLY_OK_HEAD),
+        (true, EARLY_OK_HEAD),
+        (false, EARLY_OK_CLOSE_HEAD),
+        (true, EARLY_OK_CLOSE_HEAD),
+    ];
+    for (chunked, head) in variants {
+        let world = world(0, canary);
+        let net = world.net();
+        let listener = world.listen(early_address()).expect("a listener");
+        let (received, mut got_body) = mpsc::channel(1);
+        net.spawn(Box::pin(answer_then_read(
+            listener, chunked, head, received,
+        )))
+        .expect("a server task");
+        let tor = SimTor {
+            net: net.clone(),
+            address: early_address(),
+            route: Route::Ok,
+            script: None,
+            opened: Arc::default(),
+        };
+        let worker = AnonRpcWorker::for_tests(Arc::new(tor), Some(net.clone()), None);
+        let checked = net.clone();
+        let got = world
+            .block_on(async move {
+                let got = within(&checked, WITHIN_MS, early_call(&worker, chunked)).await;
+                worker.close();
+                got
+            })
+            .map_err(|error| error.to_string())?;
+        let framing = if chunked { "chunked" } else { "known-length" };
+        let then = if head == EARLY_OK_HEAD {
+            "keeps"
+        } else {
+            "closes"
+        };
+        let body = format!("{framing} body, 200 that {then} the connection");
+        let whole = drain(&mut got_body);
+        if whole != [true] {
+            wrong.push(format!(
+                "{body}: after an early 200 the server got the whole body {whole:?}"
+            ));
+        }
+        match got {
+            Some(Ok((200, answer))) if answer == b"all" => {}
+            Some(got) => wrong.push(format!("{body}: an early 200 call gave {got:?}")),
+            None => wrong.push(format!(
+                "{body}: an early 200 call did not end within {WITHIN_MS} ms"
+            )),
+        }
+    }
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+fn early_ok_close_is_delivered(canary: Option<&str>) -> Result<(), String> {
+    let mut wrong = Vec::new();
+    for chunked in [false, true] {
+        let world = world(0, canary);
+        let net = world.net();
+        let listener = world.listen(early_address()).expect("a listener");
+        net.spawn(Box::pin(answer_early(
+            net.clone(),
+            listener,
+            EARLY_OK_CLOSE,
+            true,
+        )))
+        .expect("a server task");
+        let tor = SimTor {
+            net: net.clone(),
+            address: early_address(),
+            route: Route::Ok,
+            script: None,
+            opened: Arc::default(),
+        };
+        let worker = AnonRpcWorker::for_tests(Arc::new(tor), Some(net.clone()), None);
+        let checked = net.clone();
+        let got = world
+            .block_on(async move {
+                let got = within(&checked, WITHIN_MS, early_call(&worker, chunked)).await;
+                worker.close();
+                got
+            })
+            .map_err(|error| error.to_string())?;
+        let body = if chunked { "chunked" } else { "known-length" };
+        match got {
+            Some(Ok((200, answer))) if answer == b"all" => {}
+            Some(got) => wrong.push(format!(
+                "{body} body: a 200 that closed without reading gave {got:?}"
+            )),
+            None => wrong.push(format!(
+                "{body} body: a 200 that closed without reading did not end within {WITHIN_MS} ms"
+            )),
+        }
+    }
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+#[test]
+fn an_early_200_that_closes_without_reading_is_delivered() {
+    quiet_check(
+        "early-200-close",
+        early_ok_close_is_delivered,
+        &[(
+            "client-write-error-drops-answer",
+            "a 200 that closed without reading gave Err(NetworkError)",
+        )],
+    );
+}
+
+#[test]
+fn a_body_keeps_going_after_an_early_200_that_keeps_reading() {
+    quiet_check(
+        "early-200",
+        early_ok_keeps_sending,
+        &[(
+            "client-write-stops-on-any-early-answer",
+            "after an early 200 the server got the whole body []",
+        )],
+    );
+}
+
+#[test]
+fn an_answer_sent_before_the_body_ends_is_delivered() {
+    quiet_check(
+        "early-answer",
+        early_answer_is_delivered,
+        &[
+            (
+                "client-write-ignores-early-answer",
+                "server holds: an early answer was not delivered",
+            ),
+            (
+                "client-write-error-drops-answer",
+                "server closes: an early answer gave Err(NetworkError)",
+            ),
+        ],
+    );
 }

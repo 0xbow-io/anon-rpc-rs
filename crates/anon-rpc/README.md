@@ -151,6 +151,18 @@ They supervise each call as follows:
 
 A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
 
+## Responses that arrive before the request body ends
+
+A server can send its response before it has read the whole request body. When a body write waits for room, the worker reads what the server sent:
+
+- **A status of 400 or more, or a response head the worker can't parse.** The worker stops sending the body and doesn't reuse the connection. The call returns the response, or the parse error. RFC 9112 section 9.5 asks a client to watch for an error response while it sends a body, and to stop sending when the server also closes the connection. RFC 9110 section 10.1.1 asks a server that answers early to say whether it closes the connection or keeps reading. A 200 with `Connection: close` doesn't stop the send, because the server might still read the body.
+- **Any other final response.** The worker keeps sending the body, because the server might go on reading it, and returns the response after the body is sent. If a later write fails, the worker returns that response instead of the error.
+- **A failed write.** The worker reads what has already arrived and returns a response it finds there.
+
+A server that answers 200, keeps the connection open and never reads the rest of the body leaves the call waiting until its deadline.
+
+A body streamed from `Body::from_stream` follows a stricter rule when the worker waits for the stream's next piece: any final response stops the send.
+
 ## Driving responses on your thread
 
 A worker that runs its own network loop hands out a `poll_loop::Driver` for the calling thread with `AnonRpcWorker::driver`. Fetches polled on that thread then take their readiness from the driver's kernel queue, so a response wakes your thread directly instead of the worker's network thread first. Run the fetch with `Driver::block_on`, or register the driver's descriptor with your executor's reactor and call `Driver::turn` whenever it is readable. A thread holds one driver, and it has to keep turning it while fetches it polled are waiting. Replacing workers, pools and workers on a shared network return `unsupported`, as does a system without `kqueue` or `epoll`.

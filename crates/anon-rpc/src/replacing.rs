@@ -410,6 +410,7 @@ impl Supervisor {
         for (host, reply) in waiters {
             let answer = match &outcome {
                 Ok(worker) => Ok(slot.acquired(worker.clone(), host.as_deref())),
+                Err(_) if sim_canary!("replacing-start-error-lost") => Err(Error::closed()),
                 Err(error) => Err(error.clone()),
             };
             let _ = reply.send(answer);
@@ -480,7 +481,14 @@ async fn starting(
         net.now_ms().saturating_add(timeout_ms)
     });
     let until = || deadline_ms.map(|at| net.sleep_until_ms(at));
-    let made = head_or(starter.start(), until());
+    let made = head_or(
+        starter.start(),
+        if sim_canary!("replacing-wait-outside-ready-timeout") {
+            None
+        } else {
+            until()
+        },
+    );
     let made = crate::client::guarded(made, &mut stop_signal, |_| false).await;
     let outcome = match start_outcome(made) {
         Ok(worker) => {
@@ -489,7 +497,11 @@ async fn starting(
             match start_outcome(ready) {
                 Ok(()) => Ok(worker),
                 Err(error) => {
-                    starter.retired(worker);
+                    if sim_canary!("replacing-keeps-a-rejected-worker") {
+                        drop(worker);
+                    } else {
+                        starter.retired(worker);
+                    }
                     Err(error)
                 }
             }
@@ -579,7 +591,9 @@ impl RouteHealth {
         if self.failures < if self.answers > 0 { 2 } else { 1 } {
             return false;
         }
-        if outcome == Outcome::Timeout && self.answers == answers_at_send {
+        if outcome == Outcome::Timeout
+            && (self.answers == answers_at_send || sim_canary!("replacing-timeout-ignores-answers"))
+        {
             return true;
         }
         self.waiting
