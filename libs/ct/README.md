@@ -165,7 +165,7 @@ Six kinds of check cover the four crates:
   cargo run --release --locked --manifest-path libs/ct/fuzz/Cargo.toml --example replay -- --seed 2 --digest 2a2e3a47d9b8ef28
   ```
 
-- **Constant time.** The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct/constant-time-review) lists the branches and selects in the compiled code of every public operation of `ct-choice` and `ct-base64` and every constant-time operation of `ct-hex` on five targets, the stores each wipe keeps, and dudect timing tests of `ct-choice`, `ct-wipe` and `ct-hex`. `tools/ct-taint` runs an encode and a decode of a 32-octet secret in both alphabets under its taint tracker.
+- **Constant time.** The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct/constant-time-review) lists the branches and selects in the compiled code of every public operation of `ct-choice` and `ct-base64` and every constant-time operation of `ct-hex` on five targets, the stores each wipe keeps, and dudect timing tests of `ct-choice`, `ct-wipe` and `ct-hex`. `tools/ct-taint`, in the SDK repository, runs an encode and a decode of a 32-octet secret in both alphabets under its taint tracker.
 
 ## Differences from the incumbents
 
