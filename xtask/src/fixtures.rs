@@ -1,6 +1,6 @@
 use std::{fmt::Write as _, fs, path::Path, process::Command};
 
-use sha3::{Digest, Keccak256};
+use keccak_kmac::keccak256;
 
 pub const DIR: &str = "crates/anon-rpc/src/tests/fixtures";
 pub const MANIFEST: &str = "crates/anon-rpc/src/tests/fixtures/manifest.json";
@@ -58,7 +58,7 @@ pub fn manifest(root: &Path, built: &[(&str, String)]) -> Result<String, String>
             None => fs::read(root.join(&path)).map_err(|e| format!("read {path}: {e}"))?,
         };
         let mut hash = String::new();
-        for byte in Keccak256::digest(&bytes) {
+        for byte in keccak256(&bytes) {
             let _ = write!(hash, "{byte:02x}");
         }
         let comma = if i + 1 < names.len() { "," } else { "" };

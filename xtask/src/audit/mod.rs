@@ -15,7 +15,7 @@ use std::{
     process::Command,
 };
 
-use sha3::{Digest, Sha3_256};
+use keccak_kmac::sha3_256;
 
 pub use slack::message;
 
@@ -454,7 +454,7 @@ fn fingerprint(audit: &Audit) -> String {
         )
         .collect();
     keys.sort();
-    let digest = Sha3_256::digest(keys.join("\n").as_bytes());
+    let digest = sha3_256(keys.join("\n").as_bytes());
     digest.iter().take(8).fold(String::new(), |mut out, b| {
         let _ = write!(out, "{b:02x}");
         out
@@ -494,13 +494,41 @@ mod vectors;
 
 #[cfg(test)]
 mod tests {
-    use super::{advisory, vectors::cases, vectors::finding, vectors::text};
+    use super::{
+        Audit, Stale, advisory, fingerprint, vectors::cases, vectors::finding, vectors::text,
+    };
 
     #[test]
     fn advisories() {
         for case in cases("advisory") {
             let name = case["name"].as_str().unwrap();
             assert_eq!(advisory(&finding(case)), text(&case["rendered"]), "{name}");
+        }
+    }
+
+    #[test]
+    fn fingerprints() {
+        for case in cases("fingerprint") {
+            let name = case["name"].as_str().unwrap();
+            let audit = Audit {
+                findings: case["findings"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(finding)
+                    .collect(),
+                stale: case["stale"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|stale| Stale {
+                        id: text(&stale["id"]),
+                        package: text(&stale["package"]),
+                    })
+                    .collect(),
+                informational: Vec::new(),
+            };
+            assert_eq!(fingerprint(&audit), text(&case["fingerprint"]), "{name}");
         }
     }
 }
