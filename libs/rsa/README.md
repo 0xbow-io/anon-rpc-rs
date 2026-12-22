@@ -58,7 +58,7 @@ Verification handles only public values: the key, the message and the signature.
 
 ## Test vectors
 
-`crates/rsa-verify/tests/kat.rs` runs every vector of the Lean specification's files under `lean/vectors/` through the crate, 2,206 of them in 15 files: RFC 8017's `pss-vect` examples, the vector files of ring, RustCrypto and Chromium, the DigestInfo prefixes, public keys that section 3.1 accepts and refuses, and the crafted PSS, PKCS1, X.509 and TLS cases. Each vector's expected verdict must match the one the crate returns, refusals included, and each file's count must match the Lean runner's. SHA-1 signatures run through a SHA-1 the test supplies, which `sha1.txt` checks first.
+`crates/rsa-verify/tests/kat.rs` runs every vector of the Lean specification's files under `lean/vectors/` through the crate, 2,318 of them in 16 files: RFC 8017's `pss-vect` examples, the vector files of ring, RustCrypto and Chromium, the DigestInfo prefixes, public keys that section 3.1 accepts and refuses, the crafted PSS, PKCS1, X.509 and TLS cases, and Tor's signatures without a DigestInfo. Each vector's expected verdict must match the one the crate returns, refusals included, and each file's count must match the Lean runner's. SHA-1 signatures run through a SHA-1 the test supplies, which `sha1.txt` checks first.
 
 ```sh
 cargo test -p rsa-verify --test kat
