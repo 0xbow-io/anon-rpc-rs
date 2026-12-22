@@ -67,7 +67,7 @@ Netdoc objects use padded base64 and some arguments use unpadded base64. The mod
 
 ```sh
 cd crates/anon-rpc-tor/bench
-cargo run --release
+cargo run --release --bin dir
 cargo build --release --target wasm32-wasip1
 node ../../../libs/sha2/scripts/wasi_run.mjs target/wasm32-wasip1/release/dir.wasm
 ```

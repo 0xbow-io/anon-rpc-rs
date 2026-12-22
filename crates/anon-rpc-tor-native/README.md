@@ -27,13 +27,13 @@ The handle's methods:
 | `bootstrap()` | Resolves when the client has a usable directory, or with the failure that blocked it. A second call after a failure starts again. |
 | `events()` | Progress text, every span the client and the driver record, `Ready`, and `Blocked` with its failure. |
 | `connect(host, port)` | A `TorStream`, a poll-loop `ByteStream`, to `host:port` or to a `.onion` service. |
-| `recover()` | Moves the state files that couldn't be loaded aside, as C tor does, and returns a message per move. It returns `None` when another process holds the state lock. |
+| `recover()` | Moves every state file that exists, `guards` and `build-times`, aside to `<name>.<n>`, whichever one failed to load, and returns a message per move. It returns `None` when another process holds the state lock, on a disk error, when no free `<name>.<n>` is left, or when the recover queue is full. |
 | `close()` | Starts the writes of any state still waiting, then ends the driver when they finish or after `FLUSH_MS_MAX`. Pending opens and bootstraps resolve with `Failure::Closed` at once, and later commands are refused with it. Dropping every handle does the same. |
 
 `Failure` carries the client's `Kind`. `Failure::tor_kind()` names it as Arti's
-`ErrorKind` does, so the cutover can fill `torKind` without a table.
-`is_storage()`, `is_corrupted_state()` and `is_obsolete()` answer the questions
-`anon-rpc` asks of a Tor error.
+`ErrorKind` does, and `anon-rpc` fills `torKind` from it. `anon-rpc` also reads
+`is_storage()` and `is_obsolete()`. It doesn't call `is_corrupted_state()`; it
+compares the `torKind` name instead.
 
 A read or write on a `TorStream` that the exit refused before `CONNECTED`
 fails with `NetError::Failed` and the kind's name. After `CONNECTED`, a stream
@@ -148,8 +148,6 @@ never nest, which makes that attribution exact.
 
 - A stream whose reader falls behind by more than its backlog bound ends with
   `Kind::Internal`. Arti applies back-pressure through the circuit window.
-- A bootstrap waits for every microdescriptor. Arti reports a usable directory
-  when it holds enough to build paths.
 
 ## Checks
 
@@ -157,8 +155,8 @@ never nest, which makes that attribution exact.
 
 `tests/sim` runs the driver under the poll loop's `sim::World` against the
 relays, directory authorities and onion service of `anon-rpc-tor-sim`. Each
-seed plans a run. A run has a fault and opens on three isolation groups, some
-with slow readers. An open echoes up to 200,000 bytes, enough for a slow
+seed plans a run. Most runs have a fault, and every run opens on three
+isolation groups, some with slow readers. An open echoes up to 200,000 bytes, enough for a slow
 reader to fill a stream's channel. On a circuit without congestion control the
 simulated exit sends a stream-level `SENDME` every 50 cells. Some runs add an
 onion service, an idle stretch past the consensus lifetime, or a restart on the

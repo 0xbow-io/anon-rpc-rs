@@ -59,7 +59,7 @@ The Tor client keeps two kinds of files:
 - `state_dir` holds `guards` and `build-times`, the guards it chose and its circuit build times.
 - `cache_dir` holds `consensus-microdesc`, `authority-certs` and `microdescs`, the directory documents it can download again. A later start uses a stored consensus that is still current, with the stored certificates and microdescriptors, instead of downloading them.
 
-The first client on a pair of directories takes an exclusive lock on `state_dir/state.lock` and writes the state. A client that finds the lock held reads the state but doesn't write it. When the client can't load a state file, the worker moves it aside to `<name>.<n>` with the first unused `n` from 0, logs a warning that names it, and bootstraps again once. It moves files only while its client holds the lock. Otherwise, or when the next bootstrap fails too, the worker fails with `permission-denied` and `torKind` `PersistentStateCorrupted`.
+The first client on a pair of directories takes an exclusive lock on `state_dir/state.lock` and writes the state. A client that finds the lock held reads the state but doesn't write it. When the client can't load a state file, the worker moves every state file that exists, `guards` and `build-times`, aside to `<name>.<n>` with the first unused `n` from 0, logs a warning that names each, and bootstraps again once. It moves files only while its client holds the lock. Otherwise, or when the next bootstrap fails too, the worker fails with `permission-denied` and `torKind` `PersistentStateCorrupted`.
 
 ### Tor failures
 
