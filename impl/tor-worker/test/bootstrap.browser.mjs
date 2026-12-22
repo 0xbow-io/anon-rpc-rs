@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { build as esbuild } from "esbuild";
 import { chromium } from "playwright";
-import { listen } from "@kpstreams/server";
+import { listen } from "../../third_party/kpstreams-server/dist/index.js";
 import { bootstrapArchive, VALID_AFTER_S } from "./fixture.mjs";
 
 // The consensus's valid-until: three hours after valid-after.

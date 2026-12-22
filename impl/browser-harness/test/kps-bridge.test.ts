@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Stream, StreamCloseInfo } from "@kpstreams/core";
+import type { Stream, StreamCloseInfo } from "../src/host/kps-core/types.js";
 import { PortRpc } from "../src/protocol.js";
 import { registerKpsBridge, type KpsClient } from "../src/host/kps-bridge-host.js";
 import { makeWorkerApi } from "../src/worker/anon-rpc-worker-api.js";

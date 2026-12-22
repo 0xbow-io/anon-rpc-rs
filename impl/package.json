@@ -11,9 +11,7 @@
     "passthrough-worker",
     "test-worker",
     "tor-worker",
-    "demo-extension",
-    "site",
-    "third_party/kpstreams-server"
+    "demo-extension"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
@@ -23,18 +21,11 @@
     "typecheck:only": "npm run typecheck --workspaces --if-present"
   },
   "devDependencies": {
-    "@kpstreams/server": "^0.2.1",
     "@noble/hashes": "^2.4.0",
     "esbuild": "^0.28.2",
     "playwright": "^1.65.2"
   },
-  "overrides": {
-    "toml": "^5.0.1"
-  },
   "trustedDependencies": [
-    "esbuild",
-    "fsevents",
-    "node-datachannel",
-    "vue-demi"
+    "esbuild"
   ]
 }

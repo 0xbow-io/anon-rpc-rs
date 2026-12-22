@@ -178,7 +178,7 @@ In a checkout of this repository, build the bundled SDKs from source before you 
 npm --prefix packages/react-native run build:native
 ```
 
-The iOS build needs Xcode and the Rust iOS targets, as [`packages/swift`](../swift/) describes. The Android build needs the Android NDK, `cargo-ndk`, and the Rust Android targets, as [`packages/kotlin`](../kotlin/) describes. To limit the Android build to some ABIs, list them in `ANON_RPC_ABIS`, for example `ANON_RPC_ABIS=x86_64`.
+The iOS build needs Xcode and the Rust iOS targets, as [`packages/swift`](../swift/) describes. The Android build needs the Android NDK and the Rust Android targets, as [`packages/kotlin`](../kotlin/) describes. To limit the Android build to some ABIs, list them in `ANON_RPC_ABIS`, for example `ANON_RPC_ABIS=x86_64`.
 
 ## Tests
 

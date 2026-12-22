@@ -53,12 +53,13 @@ Replace `ASSET_NAME` with the filename of an asset. Each package's README lists 
 
 ### Documentation site
 
-On each push to `main`, the `pages` workflow deploys the site and its live demo to [GitHub Pages](https://0xbow-io.github.io/anon-rpc-rs/). To run the site locally, build the workspace and start the development server:
+On each push to `main`, the `pages` workflow deploys the site and its live demo to [GitHub Pages](https://0xbow-io.github.io/anon-rpc-rs/). To run the site locally, build the workspaces, install the site from its own lockfile, and start the development server:
 
 ```sh
 bun install --frozen-lockfile --cwd impl
 npm --prefix impl run build
-npm --prefix impl run dev -w anon-rpc-site
+bun install --frozen-lockfile --cwd impl/site
+npm --prefix impl/site run dev
 ```
 
 The site serves at `http://localhost:5173/anon-rpc-rs/`.

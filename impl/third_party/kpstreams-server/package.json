@@ -47,5 +47,8 @@
   "private": true,
   "scripts": {
     "test": "node --test"
-  }
+  },
+  "trustedDependencies": [
+    "node-datachannel"
+  ]
 }

@@ -65,8 +65,9 @@ const build = (cwd, env = {}) =>
   });
 
 // adopters.json5 lists no wallet yet, so the published /adopters/ renders none.
-// Build everything the page loads once from a copy with a wallet added, check
-// that entry, then rebuild the site from the committed file.
+// Build the site once from a copy with a wallet added, check that entry, then
+// rebuild it from the committed file. Only the site's pages read
+// ANON_RPC_ADOPTERS.
 {
   const target = adoptersFile.workers.at(-1);
   const wallet = {
@@ -81,7 +82,7 @@ const build = (cwd, env = {}) =>
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "adopters.json5");
   await writeFile(file, JSON.stringify({ ...adoptersFile, walletsAndApps: [wallet] }));
-  await build(IMPL, { ANON_RPC_ADOPTERS: file });
+  await build(SITE, { ANON_RPC_ADOPTERS: file });
 
   const html = await htmlOf("adopters");
   const text = textOf(html);

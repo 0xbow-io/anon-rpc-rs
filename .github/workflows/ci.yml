@@ -45,8 +45,14 @@ jobs:
 
       - run: bun install --frozen-lockfile --cwd impl
 
-      # Builds every workspace, the site included, then type-checks them.
+      # Builds every workspace, then type-checks them.
       - run: npm --prefix impl run typecheck
+
+      # The site installs from its own lockfile and type-checks against the
+      # harness source.
+      - run: bun install --frozen-lockfile --cwd impl/site
+
+      - run: npm --prefix impl/site run typecheck
 
       # The browser-harness unit suite (node --test).
       - run: npm --prefix impl/browser-harness test

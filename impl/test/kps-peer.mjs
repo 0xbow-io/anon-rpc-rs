@@ -10,7 +10,7 @@
 // (kps-interop-peer.mjs) leaves the default, which requires QUIC.
 
 import { gzipSync } from "node:zlib";
-import { listen } from "@kpstreams/server";
+import { listen } from "../third_party/kpstreams-server/dist/index.js";
 
 const randomPort = () => 20000 + Math.floor(Math.random() * 20000);
 
