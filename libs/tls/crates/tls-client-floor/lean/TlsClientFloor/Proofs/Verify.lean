@@ -3,7 +3,7 @@ import TlsClientFloor.Proofs.Record
 import TlsClient.Proofs.Trust
 import MlDsaVerify.Proofs.Correct
 import Ed25519.Proofs.Ed25519Verify
-import EccP256.Proofs.Verify
+import EccP256.Proofs.Vartime.Verdict
 import EccP384.Proofs.Verify
 import Sha2Hmac.Proofs.Hash512
 
@@ -11,7 +11,9 @@ import Sha2Hmac.Proofs.Hash512
 # The floor's `Verifier`
 
 Each scheme's check is its specification's, by the correctness theorems of rsa-verify,
-ml-dsa-verify, ecc-25519, ecc-p256 and ecc-p384. Together they are x509-verify's `Sound`.
+ml-dsa-verify, ecc-25519, ecc-p256 and ecc-p384. Together they are x509-verify's `Sound`. P-256
+signatures go through ecc-p256's variable-time verifier, which ecc-p256 proves returns the
+constant-time verifier's result, so its theorem is the same specification's.
 -/
 
 open Aeneas Aeneas.Std Result
@@ -362,9 +364,9 @@ theorem field_bytes (s : Slice Std.U8) : ecc_field.toBytes s = bytes s.val := by
 theorem ecdsa_p256_eq (key message sig : Slice Std.U8) (digest : verify.Digest) :
     ∃ d : Slice Std.U8, bytes d.val = hashOf digest (bytes message.val) ∧
       verify.ecdsa_p256 key digest message sig =
-        ecc_p256.verdict key d (ecc_p256.ecdsa.Signature.from_der sig) := by
+        ecc_p256.vartime.verdict key d (ecc_p256.ecdsa.Signature.from_der sig) := by
   obtain ⟨s, hs, -⟩ := spec_returns (ecc_p256.from_der_spec sig)
-  unfold verify.ecdsa_p256 ecc_p256.verdict
+  unfold verify.ecdsa_p256 ecc_p256.vartime.verdict
   cases digest
   case Sha256 =>
     obtain ⟨d, hd, hb⟩ := spec_returns (sha256_bytes message)
@@ -392,7 +394,7 @@ theorem ecdsa_p256_spec (key message sig : Slice Std.U8) (digest : verify.Digest
       (bytes key.val) (bytes message.val) (bytes sig.val) ⦄ := by
   obtain ⟨d, hd, h⟩ := ecdsa_p256_eq key message sig digest
   rw [h]
-  refine WP.spec_mono (ecc_p256.verify_der_spec key d sig) ?_
+  refine WP.spec_mono (ecc_p256.vartime.verify_der_spec key d sig) ?_
   rintro _ rfl
   rw [field_bytes, field_bytes, field_bytes, hd]
   unfold ecc_p256.specVerdict ecdsaValid
