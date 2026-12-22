@@ -322,6 +322,7 @@ enum Act {
     AwaitWrite,
     Fail(NetError),
     Sleep(u64),
+    Answer,
     Stall,
 }
 
@@ -334,6 +335,7 @@ struct Script {
 }
 
 struct Scripted {
+    answered: bool,
     net: Arc<dyn Net>,
     sleep: Option<BoxFuture<Result<(), NetError>>>,
     closed: Arc<AtomicUsize>,
@@ -363,6 +365,10 @@ impl ByteStream for Scripted {
             self.sleep = None;
             self.at += 1;
         }
+        if matches!(self.script.acts.get(self.at), Some(Act::Answer)) {
+            self.answered = true;
+            self.at += 1;
+        }
         if matches!(self.script.acts.get(self.at), Some(Act::AwaitWrite)) {
             if !self.wrote {
                 return Poll::Pending;
@@ -370,7 +376,7 @@ impl ByteStream for Scripted {
             self.at += 1;
         }
         match self.script.acts.get(self.at) {
-            None | Some(Act::AwaitWrite | Act::Sleep(_)) => Poll::Ready(Ok(0)),
+            None | Some(Act::AwaitWrite | Act::Sleep(_) | Act::Answer) => Poll::Ready(Ok(0)),
             Some(Act::Stall) => Poll::Pending,
             Some(Act::Fail(error)) => Poll::Ready(Err(error.clone())),
             Some(Act::Read(bytes)) => {
@@ -403,7 +409,7 @@ impl ByteStream for Scripted {
     }
 
     fn answered(&self) -> Option<bool> {
-        Some(self.script.answered)
+        Some(self.answered)
     }
 }
 
@@ -461,6 +467,7 @@ impl Tor for SimTor {
         Box::pin(async move {
             if let Some(script) = script {
                 return Ok(Box::new(Scripted {
+                    answered: script.answered,
                     net,
                     sleep: None,
                     closed,
@@ -2406,10 +2413,27 @@ const SLOW: &[Act] = &[
     Act::Fail(NetError::Reset),
 ];
 
-fn handshake(canary: Option<&str>, acts: &'static [Act]) -> Result<Handshook, String> {
+const ANSWERED_MS: u64 = 5_000;
+const ANSWERED_LATE: &[Act] = &[Act::Sleep(ANSWERED_MS), Act::Answer, Act::Stall];
+const NEVER_ANSWERED: &[Act] = &[
+    Act::Sleep(HANDSHAKE_STALL_MS + ANSWERED_MS),
+    Act::Fail(NetError::Reset),
+];
+
+fn handshake(
+    canary: Option<&str>,
+    acts: &'static [Act],
+    answered: bool,
+) -> Result<Handshook, String> {
     let world = world(0, canary);
     let net = world.net();
-    let scripts = script_worker(&net, script(acts));
+    let scripts = script_worker(
+        &net,
+        Script {
+            answered,
+            ..script(acts)
+        },
+    );
     let worker = scripts.worker;
     let task_net = net.clone();
     let (first, second, elapsed_ms) = world
@@ -2445,7 +2469,7 @@ struct Handshook {
 }
 
 fn stalled_handshake(canary: Option<&str>) -> Result<(), String> {
-    let got = handshake(canary, STALLED)?;
+    let got = handshake(canary, STALLED, true)?;
     let wanted = Handshook {
         code: ErrorCode::Timeout,
         kind: Some("RemoteNetworkTimeout".into()),
@@ -2458,7 +2482,7 @@ fn stalled_handshake(canary: Option<&str>) -> Result<(), String> {
     if got != wanted {
         return Err(format!("a stalled handshake gave {got:?}, not {wanted:?}"));
     }
-    let got = handshake(canary, SLOW)?;
+    let got = handshake(canary, SLOW, true)?;
     let wanted = Handshook {
         code: ErrorCode::NetworkError,
         kind: None,
@@ -2474,12 +2498,54 @@ fn stalled_handshake(canary: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
+fn answered_handshake(canary: Option<&str>) -> Result<(), String> {
+    let got = handshake(canary, ANSWERED_LATE, false)?;
+    let wanted = Handshook {
+        code: ErrorCode::Timeout,
+        kind: Some("RemoteNetworkTimeout".into()),
+        exit_failure: true,
+        elapsed_ms: ANSWERED_MS + HANDSHAKE_STALL_MS,
+        second: Some(ErrorCode::Timeout),
+        opened: 2,
+        closed: 2,
+    };
+    if got != wanted {
+        return Err(format!(
+            "a handshake answered late gave {got:?}, not {wanted:?}"
+        ));
+    }
+    let got = handshake(canary, NEVER_ANSWERED, false)?;
+    let wanted = Handshook {
+        code: ErrorCode::NetworkError,
+        kind: None,
+        exit_failure: false,
+        elapsed_ms: HANDSHAKE_STALL_MS + ANSWERED_MS,
+        second: Some(ErrorCode::NetworkError),
+        opened: 2,
+        closed: 2,
+    };
+    if got != wanted {
+        return Err(format!(
+            "an unanswered handshake gave {got:?}, not {wanted:?}"
+        ));
+    }
+    Ok(())
+}
+
 #[test]
 fn a_tls_handshake_that_stalls_after_connected_ends_as_an_exit_failure() {
     quiet_check(
         "stalled handshake",
         stalled_handshake,
         &[("tls-stall-unbounded", "the handshake never ended")],
+    );
+    quiet_check(
+        "answered handshake",
+        answered_handshake,
+        &[
+            ("tls-stall-unbounded", "the handshake never ended"),
+            ("tls-stall-answer-unheard", "the handshake never ended"),
+        ],
     );
 }
 

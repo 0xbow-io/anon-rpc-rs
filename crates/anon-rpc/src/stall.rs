@@ -22,7 +22,10 @@ struct Watched {
 impl ByteStream for Watched {
     fn poll_read(&mut self, cx: &mut Context<'_>, buf: &mut [u8]) -> Poll<Result<usize, NetError>> {
         let read = self.inner.poll_read(cx, buf);
-        if self.answered.is_some() && self.inner.answered() == Some(true) {
+        if self.answered.is_some()
+            && self.inner.answered() == Some(true)
+            && !sim_canary!("tls-stall-answer-unheard")
+        {
             let _ = self.answered.take().map(|answered| answered.send(()));
         }
         read
