@@ -61,7 +61,7 @@ The release crates are the crates in the release dependency trees, listed in `SH
 - An item under a `cfg` that only tests, Kani, Miri or fuzzing set.
 - An item under the `fuzz`, `serde-reference`, `sim` or `test-route` feature.
 
-A `scan-coverage` step fails when a crate's `Cargo.toml` sits in a directory that is neither in `SHIPPED_CRATES` nor exempt. The exempt crates are benchmarks, fuzz targets, vector generators, the simulator, test support and the oracles the fuzz targets compare against; `TOOLING` in `xtask/src/hygiene/coverage.rs` lists each one with its reason.
+A `scan-coverage` step fails when a crate's `Cargo.toml` sits in a directory that is in neither `SHIPPED_CRATES` nor `TOOL_CRATES` and isn't exempt. A crate in a directory named `bench`, `compare` or `fuzz` is exempt. So are the other benchmarks, vector generators, the simulator, test support and the oracles the fuzz targets compare against, which `TOOLING` in `xtask/src/hygiene/coverage.rs` lists with their reasons.
 
 Before it reads the tree, every check runs on a fixed negative case and compares what it finds with the expected lines. A check that misses a case it must catch, or flags one it must pass, stops the command with an error, so a broken scan can't report a clean tree.
 
