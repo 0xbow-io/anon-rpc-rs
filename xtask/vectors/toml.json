@@ -1,0 +1,393 @@
+{
+  "cases": [
+    {
+      "name": "comments, bare, quoted and dotted keys",
+      "text": "# a comment\nbare_key = 1 # after a value\nbare-key = 2\n1234 = 3\n\"quoted key\" = 4\n'literal key' = 5\n\"\" = 6\nsite.\"google.com\" = true\nfruit . color = \"yellow\"\n",
+      "value": {
+        "bare_key": 1,
+        "bare-key": 2,
+        "1234": 3,
+        "quoted key": 4,
+        "literal key": 5,
+        "": 6,
+        "site": {
+          "google.com": true
+        },
+        "fruit": {
+          "color": "yellow"
+        }
+      }
+    },
+    {
+      "name": "basic and literal strings",
+      "text": "basic = \"tab\\there \\\"quoted\\\" \\\\ \\u00E9 \\U0001F600 \\b\\f\\r\\n\"\nwinpath = 'C:\\Users\\nodejs\\templates'\nquoted = 'Tom \"Dubs\" Preston-Werner'\n",
+      "value": {
+        "basic": "tab\there \"quoted\" \\ é 😀 \b\f\r\n",
+        "winpath": "C:\\Users\\nodejs\\templates",
+        "quoted": "Tom \"Dubs\" Preston-Werner"
+      }
+    },
+    {
+      "name": "multi-line strings trim the first newline, join a line-ending backslash and keep CRLF",
+      "text": "a = \"\"\"\nRoses are red\r\nViolets are blue\"\"\"\nb = \"\"\"\\\n   The quick brown \\\n\n   fox.\\\n   \"\"\"\nc = '''\nThe first newline is\n   trimmed in raw strings.\n'''\nd = \"\"\"Here are two quotation marks: \"\". Simple enough.\"\"\"\ne = \"\"\"\"This,\" she said, \"is just a pointless statement.\"\"\"\"\nf = '''Here are fifteen apostrophes: '''''\n",
+      "value": {
+        "a": "Roses are red\r\nViolets are blue",
+        "b": "The quick brown fox.",
+        "c": "The first newline is\n   trimmed in raw strings.\n",
+        "d": "Here are two quotation marks: \"\". Simple enough.",
+        "e": "\"This,\" she said, \"is just a pointless statement.\"",
+        "f": "Here are fifteen apostrophes: ''"
+      }
+    },
+    {
+      "name": "integers, booleans and local dates",
+      "text": "a = +99\nb = 42\nc = 0\nd = -17\ne = 1_000\nf = 5_349_221\ng = -9223372036854775808\nh = true\ni = false\nj = 2027-02-01\nk = 2024-02-29\n",
+      "value": {
+        "a": 99,
+        "b": 42,
+        "c": 0,
+        "d": -17,
+        "e": 1000,
+        "f": 5349221,
+        "g": -9223372036854775808,
+        "h": true,
+        "i": false,
+        "j": {
+          "$date": "2027-02-01"
+        },
+        "k": {
+          "$date": "2024-02-29"
+        }
+      }
+    },
+    {
+      "name": "arrays across lines, with comments and a trailing comma, and nested",
+      "text": "a = [\n  1, # one\n  2,\n]\nb = [ [ 1, 2 ], [\"a\", 'b'], [] ]\nc = [ { x = 1 }, { y.z = 2 } ]\n",
+      "value": {
+        "a": [
+          1,
+          2
+        ],
+        "b": [
+          [
+            1,
+            2
+          ],
+          [
+            "a",
+            "b"
+          ],
+          []
+        ],
+        "c": [
+          {
+            "x": 1
+          },
+          {
+            "y": {
+              "z": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "inline tables with dotted keys",
+      "text": "lints = { level = \"deny\", priority = -1 }\nempty = {}\nd = { a.b = 1, a.c = 2 }\n",
+      "value": {
+        "lints": {
+          "level": "deny",
+          "priority": -1
+        },
+        "empty": {},
+        "d": {
+          "a": {
+            "b": 1,
+            "c": 2
+          }
+        }
+      }
+    },
+    {
+      "name": "tables, implicit tables and sub-tables of dotted tables",
+      "text": "[x.y.z.w]\na = 1\n[x]\nb = 2\n[fruit]\napple.color = \"red\"\n[fruit.apple.texture]\nsmooth = true\n[ dog . \"tater.man\" ]\ntype = \"pug\"\n",
+      "value": {
+        "x": {
+          "b": 2,
+          "y": {
+            "z": {
+              "w": {
+                "a": 1
+              }
+            }
+          }
+        },
+        "fruit": {
+          "apple": {
+            "color": "red",
+            "texture": {
+              "smooth": true
+            }
+          }
+        },
+        "dog": {
+          "tater.man": {
+            "type": "pug"
+          }
+        }
+      }
+    },
+    {
+      "name": "arrays of tables, with sub-tables per element",
+      "text": "[[fruits]]\nname = \"apple\"\n[fruits.physical]\ncolor = \"red\"\n[[fruits.varieties]]\nname = \"red delicious\"\n[[fruits]]\nname = \"banana\"\n[fruits.physical]\ncolor = \"yellow\"\n",
+      "value": {
+        "fruits": [
+          {
+            "name": "apple",
+            "physical": {
+              "color": "red"
+            },
+            "varieties": [
+              {
+                "name": "red delicious"
+              }
+            ]
+          },
+          {
+            "name": "banana",
+            "physical": {
+              "color": "yellow"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "an empty document and CRLF line endings",
+      "text": "\r\n# only a comment\r\na = 1\r\n",
+      "value": {
+        "a": 1
+      }
+    },
+    {
+      "name": "a key defined twice",
+      "text": "a = 1\na = 2\n",
+      "error": "line 2: a is defined twice"
+    },
+    {
+      "name": "a key defined twice through a dotted key",
+      "text": "a.b = 1\na.b = 2\n",
+      "error": "line 2: a.b is defined twice"
+    },
+    {
+      "name": "a table defined twice",
+      "text": "[a]\n[a]\n",
+      "error": "line 2: table a is defined twice"
+    },
+    {
+      "name": "a header for a table that dotted keys defined",
+      "text": "a.b = 1\n[a]\n",
+      "error": "line 2: table a is defined twice"
+    },
+    {
+      "name": "a dotted key into a table that a header defined",
+      "text": "[a.b]\nc = 1\n[a]\nb.d = 2\n",
+      "error": "line 4: a.b is defined twice"
+    },
+    {
+      "name": "a key added to an inline table",
+      "text": "a = { b = 1 }\na.c = 2\n",
+      "error": "line 2: a is defined twice"
+    },
+    {
+      "name": "a header inside an inline table",
+      "text": "a = { b = { c = 1 } }\n[a.b]\n",
+      "error": "line 2: table a.b is defined twice"
+    },
+    {
+      "name": "an array of tables over a static array",
+      "text": "a = []\n[[a]]\n",
+      "error": "line 2: a is not an array of tables"
+    },
+    {
+      "name": "a table header over an array of tables",
+      "text": "[[a]]\n[a]\n",
+      "error": "line 2: table a is defined twice"
+    },
+    {
+      "name": "a repeated key in an inline table",
+      "text": "a = { b = 1, b = 2 }\n",
+      "error": "line 1: b is defined twice"
+    },
+    {
+      "name": "an inline table extended by a dotted key inside it",
+      "text": "a = { b = { c = 1 }, b.d = 2 }\n",
+      "error": "line 1: b is defined twice"
+    },
+    {
+      "name": "a float",
+      "text": "a = 1.5\n",
+      "error": "line 1: expected the end of the line"
+    },
+    {
+      "name": "an exponent",
+      "text": "a = 1e5\n",
+      "error": "line 1: an unsupported value \"1e5\""
+    },
+    {
+      "name": "a date with a time",
+      "text": "a = 1979-05-27T07:32:00\n",
+      "error": "line 1: an unsupported value \"1979-05-27T07\""
+    },
+    {
+      "name": "a date and time with a space",
+      "text": "a = 1979-05-27 07:32:00\n",
+      "error": "line 1: expected the end of the line"
+    },
+    {
+      "name": "a hexadecimal integer",
+      "text": "a = 0xff\n",
+      "error": "line 1: an unsupported value \"0xff\""
+    },
+    {
+      "name": "a leading zero",
+      "text": "a = 012\n",
+      "error": "line 1: an unsupported value \"012\""
+    },
+    {
+      "name": "a doubled underscore",
+      "text": "a = 1__0\n",
+      "error": "line 1: an unsupported value \"1__0\""
+    },
+    {
+      "name": "a trailing underscore",
+      "text": "a = 1_\n",
+      "error": "line 1: an unsupported value \"1_\""
+    },
+    {
+      "name": "an integer past i64",
+      "text": "a = 9223372036854775808\n",
+      "error": "line 1: an unsupported value \"9223372036854775808\""
+    },
+    {
+      "name": "a day past the month's end",
+      "text": "a = 2027-02-29\n",
+      "error": "line 1: an unsupported value \"2027-02-29\""
+    },
+    {
+      "name": "month 13",
+      "text": "a = 2027-13-01\n",
+      "error": "line 1: an unsupported value \"2027-13-01\""
+    },
+    {
+      "name": "infinity",
+      "text": "a = inf\n",
+      "error": "line 1: an unsupported value \"inf\""
+    },
+    {
+      "name": "an unterminated string",
+      "text": "a = \"abc\n",
+      "error": "line 1: an unterminated string"
+    },
+    {
+      "name": "an unterminated literal string",
+      "text": "a = 'abc\n",
+      "error": "line 1: an unterminated string"
+    },
+    {
+      "name": "an unterminated multi-line string",
+      "text": "a = \"\"\"abc\n",
+      "error": "line 1: an unterminated string"
+    },
+    {
+      "name": "a control character in a string",
+      "text": "a = \"a\u0001b\"\n",
+      "error": "line 1: a control character in a string"
+    },
+    {
+      "name": "a control character in a comment",
+      "text": "# a\u0001b\na = 1\n",
+      "error": "line 1: a control character in a comment"
+    },
+    {
+      "name": "a multi-line string as a key",
+      "text": "\"\"\"a\"\"\" = 1\n",
+      "error": "line 1: a multi-line string as a key"
+    },
+    {
+      "name": "a missing value",
+      "text": "a =\n",
+      "error": "line 1: an unsupported value \"\""
+    },
+    {
+      "name": "a missing key",
+      "text": "= 1\n",
+      "error": "line 1: expected a key"
+    },
+    {
+      "name": "two values on a line",
+      "text": "a = 1 b = 2\n",
+      "error": "line 1: expected the end of the line"
+    },
+    {
+      "name": "a newline inside an inline table",
+      "text": "a = { b = 1,\nc = 2 }\n",
+      "error": "line 1: expected a key"
+    },
+    {
+      "name": "a trailing comma in an inline table",
+      "text": "a = { b = 1, }\n",
+      "error": "line 1: expected a key"
+    },
+    {
+      "name": "the \\e escape of TOML 1.1",
+      "text": "a = \"\\e\"\n",
+      "error": "line 1: an unsupported escape \\e"
+    },
+    {
+      "name": "an unknown escape",
+      "text": "a = \"\\q\"\n",
+      "error": "line 1: an unsupported escape \\q"
+    },
+    {
+      "name": "a surrogate escape",
+      "text": "a = \"\\uD800\"\n",
+      "error": "line 1: an escape of no character \\uD800"
+    },
+    {
+      "name": "a short unicode escape",
+      "text": "a = \"\\u12\"\n",
+      "error": "line 1: a short unicode escape"
+    },
+    {
+      "name": "an unclosed array",
+      "text": "a = [1, 2\n",
+      "error": "line 1: expected ',' or ']' in an array"
+    },
+    {
+      "name": "an array without commas",
+      "text": "a = [1 2]\n",
+      "error": "line 1: expected ',' or ']' in an array"
+    },
+    {
+      "name": "an unclosed header",
+      "text": "[a\nb = 1\n",
+      "error": "line 1: expected a key's end"
+    },
+    {
+      "name": "an array of tables header closed by one bracket",
+      "text": "[[a]\n",
+      "error": "line 1: expected \"]]\""
+    },
+    {
+      "name": "arrays nested deeper than the bound",
+      "text": "a = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]\n",
+      "error": "line 1: values nested deeper than 32"
+    },
+    {
+      "name": "a key of more than the bound of parts",
+      "text": "k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k = 1\n",
+      "error": "line 1: a key of more than 32 parts"
+    }
+  ]
+}

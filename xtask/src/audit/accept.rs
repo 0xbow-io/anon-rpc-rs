@@ -1,5 +1,7 @@
 use std::{fs, path::Path};
 
+use crate::toml;
+
 use super::{
     Audit, Finding, Fix, Stale,
     osv::{self, LOCKFILES},
@@ -42,7 +44,7 @@ pub fn read(root: &Path) -> Result<Vec<Entry>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(format!("read {FILE}: {e}")),
     };
-    let table: toml::Table = text.parse().map_err(|e| format!("parse {FILE}: {e}"))?;
+    let table = toml::parse(&text).map_err(|e| format!("parse {FILE}: {e}"))?;
     table
         .get("accept")
         .and_then(toml::Value::as_array)
@@ -94,7 +96,7 @@ fn entry(entry: &toml::Value) -> Result<Entry, String> {
     }
     let blocked_by = blockers(entry, &id, &lockfiles)?;
     let review_by = match entry.get("review_by") {
-        Some(toml::Value::Datetime(date)) if date.time.is_none() => date.to_string(),
+        Some(toml::Value::Date(date)) => date.clone(),
         _ => return Err(missing("a review_by date")),
     };
     Ok(Entry {

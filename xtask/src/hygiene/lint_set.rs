@@ -1,6 +1,7 @@
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
 use super::{Finding, scope, tree::Tree};
+use crate::toml;
 
 const TABLE: &str = "lint-table";
 const ROOT: &str = "lint-root";
@@ -201,9 +202,8 @@ fn roots(tree: &Tree, directory: &str) -> Result<Vec<Finding>, String> {
 }
 
 fn missing_levels(text: &str, workspace: Option<&str>) -> Result<Vec<Level>, String> {
-    let manifest = text
-        .parse::<toml::Table>()
-        .map_err(|error| format!("{TABLE}: parse a manifest: {error}"))?;
+    let manifest =
+        toml::parse(text).map_err(|error| format!("{TABLE}: parse a manifest: {error}"))?;
     let lints = manifest.get("lints");
     let inherits = lints
         .and_then(|lints| lints.get("workspace"))
@@ -212,9 +212,7 @@ fn missing_levels(text: &str, workspace: Option<&str>) -> Result<Vec<Level>, Str
     if !inherits {
         return Ok(missing_in(lints));
     }
-    let workspace = workspace
-        .unwrap_or_default()
-        .parse::<toml::Table>()
+    let workspace = toml::parse(workspace.unwrap_or_default())
         .map_err(|error| format!("{TABLE}: parse {WORKSPACE_MANIFEST}: {error}"))?;
     let inherited = workspace
         .get("workspace")
@@ -293,9 +291,8 @@ fn lint_names(tokens: &TokenStream) -> Vec<String> {
 }
 
 fn config_keys(text: &str) -> Result<Vec<String>, String> {
-    let config = text
-        .parse::<toml::Table>()
-        .map_err(|error| format!("{CONFIG}: parse {CARGO_CONFIG}: {error}"))?;
+    let config =
+        toml::parse(text).map_err(|error| format!("{CONFIG}: parse {CARGO_CONFIG}: {error}"))?;
     let mut found = Vec::new();
     let mut tables = vec![(String::new(), &config)];
     // Bound: each table is pushed once, and the file holds finitely many.

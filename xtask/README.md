@@ -86,5 +86,6 @@ The allowlist only shrinks. When you fix a finding, remove its row: the command 
 - `version.json`: the version rewrites of each manifest and lockfile kind, and of the release references in documents.
 - `jni.json`: the Kotlin constants generated from the C header.
 - `notices.json`: the fields read from cargo-about's output, which skip the members they don't read, repeated keys included, and refuse a missing, repeated or mistyped field.
+- `toml.json`: the TOML documents that the manifest reader in `src/toml.rs` reads, and the documents it refuses. It reads the TOML that the manifests, `.cargo/config.toml` and `dependency-audit.toml` use: strings, decimal integers, booleans, local dates, arrays, inline tables, tables and arrays of tables. It refuses floats, times, other integer bases, TOML 1.1's additions, and a key or a table defined twice.
 - `semver.json`: the versions that the audit's version reader accepts and refuses, and their precedence, from the Semantic Versioning 2.0.0 specification and its regular-expression test strings. A version's build metadata breaks a tie in precedence, as the `semver` crate's ordering does.
 - `audit.json`: CVSS levels, OSV ranges and groups, Bun lockfile keys, advisory rendering, the report fingerprint, the agent prompt and the Slack message.

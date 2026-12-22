@@ -33,4 +33,3 @@ keccak-kmac = { path = "../libs/keccak/crates/keccak-kmac" }
 proc-macro2 = { version = "1.0.107", default-features = false, features = ["span-locations"] }
 json = { package = "provisional-json", path = "../libs/json/crates/json" }
 syn = { version = "3.0.10", default-features = false, features = ["clone-impls", "full", "parsing", "printing", "visit"] }
-toml = "1"
