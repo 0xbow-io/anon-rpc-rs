@@ -129,7 +129,7 @@ fn tooling(syntax: Syntax<'_>) -> (Vec<(usize, usize)>, Vec<String>) {
         let end = syntax
             .tokens
             .get(item.last)
-            .map_or(0, |token| token.end_line);
+            .map_or(0, rust::Token::end_line);
         spans.push((syntax.line(item.first), end));
         if item.kind == ItemKind::Mod && item.body.is_none() {
             modules.push(item.ident.map_or("", |ident| syntax.text(ident)).to_owned());

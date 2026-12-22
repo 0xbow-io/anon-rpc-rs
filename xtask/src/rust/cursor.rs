@@ -25,7 +25,7 @@ impl Parser<'_> {
     pub(crate) fn word(&self, at: usize) -> &str {
         self.tokens
             .get(at)
-            .and_then(|token| self.text.get(token.start..token.end))
+            .and_then(|token| self.text.get(token.start()..token.end()))
             .unwrap_or("")
     }
 
@@ -33,7 +33,7 @@ impl Parser<'_> {
         self.tokens
             .get(at)
             .or_else(|| self.tokens.last())
-            .map_or(0, |token| token.line)
+            .map_or(0, super::Token::line)
     }
 
     pub(crate) fn fail<T>(&self, c: &Cur, message: &str) -> Result<T, Error> {
@@ -43,7 +43,7 @@ impl Parser<'_> {
 
     pub(crate) fn tree_after(&self, at: usize) -> usize {
         match self.tokens.get(at) {
-            Some(token) if matches!(token.kind, Kind::Open(_)) => token.pair + 1,
+            Some(token) if matches!(token.kind, Kind::Open(_)) => token.pair() + 1,
             _ => at + 1,
         }
     }
@@ -178,7 +178,7 @@ impl Parser<'_> {
     }
 
     pub(crate) fn close_of(&self, open: usize) -> usize {
-        self.tokens.get(open).map_or(open, |token| token.pair)
+        self.tokens.get(open).map_or(open, super::Token::pair)
     }
 
     pub(crate) fn expect_group(&self, c: &mut Cur, delim: Delim) -> Result<usize, Error> {

@@ -46,14 +46,14 @@ impl View<'_> {
         self.syntax
             .tokens
             .get(token)
-            .map_or_else(|| "?".to_owned(), |token| self.lines.at(token.start))
+            .map_or_else(|| "?".to_owned(), |token| self.lines.at(token.start()))
     }
 
     fn end(&self, token: usize) -> String {
         self.syntax
             .tokens
             .get(token)
-            .map_or_else(|| "?".to_owned(), |token| self.lines.at(token.end))
+            .map_or_else(|| "?".to_owned(), |token| self.lines.at(token.end()))
     }
 
     fn span(&self, range: &Range<usize>) -> String {
@@ -84,8 +84,8 @@ pub(crate) fn tokens(text: &str, parsed: &Parsed) -> Vec<String> {
     let lines = Lines::new(text);
     let mut out = Vec::new();
     for token in &parsed.tokens {
-        let position = lines.at(token.start);
-        let body = text.get(token.start..token.end).unwrap_or("");
+        let position = lines.at(token.start());
+        let body = text.get(token.start()..token.end()).unwrap_or("");
         match token.kind {
             Kind::Ident => out.push(format!("I {body} {position}")),
             Kind::Lifetime => {
@@ -93,10 +93,10 @@ pub(crate) fn tokens(text: &str, parsed: &Parsed) -> Vec<String> {
                 out.push(format!(
                     "I {} {}",
                     body.get(1..).unwrap_or(""),
-                    lines.at(token.start + 1)
+                    lines.at(token.start() + 1)
                 ));
             }
-            Kind::Literal(_) => out.push(format!("L {body} {position}-{}", lines.at(token.end))),
+            Kind::Literal(_) => out.push(format!("L {body} {position}-{}", lines.at(token.end()))),
             Kind::Punct(byte) => {
                 let joint = if token.joint { 'j' } else { 'a' };
                 out.push(format!("P{}{joint} {position}", char::from(byte)));

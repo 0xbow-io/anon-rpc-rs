@@ -69,12 +69,54 @@ pub(crate) enum Kind {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Token {
     pub(crate) kind: Kind,
-    pub(crate) start: usize,
-    pub(crate) end: usize,
-    pub(crate) line: usize,
-    pub(crate) end_line: usize,
     pub(crate) joint: bool,
-    pub(crate) pair: usize,
+    start_at: u32,
+    end_at: u32,
+    line_at: u32,
+    end_line_at: u32,
+    pair_at: u32,
+}
+
+fn narrow(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+impl Token {
+    fn new(kind: Kind, joint: bool, span: Range<usize>, lines: Range<usize>, pair: usize) -> Self {
+        Token {
+            kind,
+            joint,
+            start_at: narrow(span.start),
+            end_at: narrow(span.end),
+            line_at: narrow(lines.start),
+            end_line_at: narrow(lines.end),
+            pair_at: narrow(pair),
+        }
+    }
+
+    pub(crate) fn start(&self) -> usize {
+        self.start_at as usize
+    }
+
+    pub(crate) fn end(&self) -> usize {
+        self.end_at as usize
+    }
+
+    pub(crate) fn line(&self) -> usize {
+        self.line_at as usize
+    }
+
+    pub(crate) fn end_line(&self) -> usize {
+        self.end_line_at as usize
+    }
+
+    pub(crate) fn pair(&self) -> usize {
+        self.pair_at as usize
+    }
+
+    fn set_pair(&mut self, pair: usize) {
+        self.pair_at = narrow(pair);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -451,7 +493,7 @@ impl Parser<'_> {
     }
 
     fn queue(&mut self, unit: Unit, open: usize, owner: Option<usize>) {
-        let close = self.tokens.get(open).map_or(open, |token| token.pair);
+        let close = self.tokens.get(open).map_or(open, Token::pair);
         self.work.push(Work {
             unit,
             start: open + 1,
@@ -505,7 +547,7 @@ impl<'s> Syntax<'s> {
     }
 
     pub(crate) fn line(&self, token: usize) -> usize {
-        self.tokens.get(token).map_or(0, |token| token.line)
+        self.tokens.get(token).map_or(0, Token::line)
     }
 
     pub(crate) fn name(&self, token: usize) -> &'s str {
@@ -540,7 +582,7 @@ impl Iterator for Trees<'_> {
         }
         let at = self.pos;
         self.pos = match self.tokens.get(at) {
-            Some(token) if matches!(token.kind, Kind::Open(_)) => token.pair + 1,
+            Some(token) if matches!(token.kind, Kind::Open(_)) => token.pair() + 1,
             _ => at + 1,
         };
         Some(at)
@@ -561,7 +603,7 @@ impl Syntax<'_> {
     }
 
     pub(crate) fn group(&self, open: usize) -> Range<usize> {
-        let close = self.tokens.get(open).map_or(open, |token| token.pair);
+        let close = self.tokens.get(open).map_or(open, Token::pair);
         open + 1..close
     }
 
@@ -663,7 +705,7 @@ impl<'s> Syntax<'s> {
 
 impl Syntax<'_> {
     pub(crate) fn close(&self, open: usize) -> usize {
-        self.tokens.get(open).map_or(open, |token| token.pair)
+        self.tokens.get(open).map_or(open, Token::pair)
     }
 }
 
@@ -723,7 +765,7 @@ impl<'s> Syntax<'s> {
         self.parsed
             .tokens
             .get(token)
-            .and_then(|token| self.text.get(token.start..token.end))
+            .and_then(|token| self.text.get(token.start()..token.end()))
             .unwrap_or("")
     }
 }

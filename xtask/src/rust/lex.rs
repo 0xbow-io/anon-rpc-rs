@@ -1,6 +1,7 @@
 use super::{Delim, Error, Kind, LitKind, Token};
 
 const TOKENS_MAX: usize = 4_000_000;
+const TEXT_BYTES_MAX: usize = 1 << 31;
 const DELIMITER_DEPTH_MAX: usize = 512;
 const RAW_HASHES_MAX: usize = 255;
 const UNICODE_ESCAPE_DIGITS_MAX: usize = 6;
@@ -19,6 +20,9 @@ struct Lexer<'a> {
 }
 
 pub(crate) fn lex(text: &str) -> Result<Vec<Token>, Error> {
+    if text.len() > TEXT_BYTES_MAX {
+        return Err(Error::at(1, &format!("more than {TEXT_BYTES_MAX} bytes")));
+    }
     let mut lexer = Lexer {
         text,
         bytes: text.as_bytes(),
@@ -40,10 +44,7 @@ pub(crate) fn lex(text: &str) -> Result<Vec<Token>, Error> {
         lexer.token()?;
     }
     if let Some(&open) = lexer.open.last() {
-        let line = lexer
-            .tokens
-            .get(open)
-            .map_or(lexer.line, |token| token.line);
+        let line = lexer.tokens.get(open).map_or(lexer.line, Token::line);
         return Err(Error::at(line, "unclosed delimiter"));
     }
     Ok(lexer.tokens)
@@ -122,15 +123,8 @@ impl Lexer<'_> {
         let line = self.line;
         self.advance_to(end);
         let index = self.tokens.len();
-        self.tokens.push(Token {
-            kind,
-            start,
-            end,
-            line,
-            end_line: self.line,
-            joint,
-            pair: index,
-        });
+        self.tokens
+            .push(Token::new(kind, joint, start..end, line..self.line, index));
     }
 
     fn token(&mut self) -> Result<(), Error> {
@@ -180,10 +174,10 @@ impl Lexer<'_> {
         let close = self.tokens.len();
         self.push(Kind::Close(delim), self.pos + 1, false);
         if let Some(token) = self.tokens.get_mut(open) {
-            token.pair = close;
+            token.set_pair(close);
         }
         if let Some(token) = self.tokens.get_mut(close) {
-            token.pair = open;
+            token.set_pair(open);
         }
         Ok(())
     }
