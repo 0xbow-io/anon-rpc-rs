@@ -68,9 +68,7 @@ impl Lexer<'_> {
         }
         let rest = self.rest();
         if let Some(after) = rest.strip_prefix("#!")
-            && !after
-                .trim_start_matches(|character: char| is_whitespace(character))
-                .starts_with('[')
+            && !after_trivia(after).starts_with('[')
         {
             self.pos += rest.find('\n').unwrap_or(rest.len());
         }
@@ -237,6 +235,33 @@ fn line_end(rest: &str) -> usize {
         index += 1;
     }
     bytes.len()
+}
+
+fn after_trivia(mut rest: &str) -> &str {
+    // Bound: each pass drops a comment or a whitespace character, or returns.
+    loop {
+        let plain_line = rest.starts_with("//")
+            && (!rest.starts_with("///") || rest.starts_with("////"))
+            && !rest.starts_with("//!");
+        let plain_block = rest.starts_with("/**/")
+            || rest.starts_with("/*")
+                && (!rest.starts_with("/**") || rest.starts_with("/***"))
+                && !rest.starts_with("/*!");
+        let skip = if plain_line {
+            Some(line_end(rest))
+        } else if plain_block {
+            block_comment(rest.as_bytes())
+        } else {
+            rest.chars()
+                .next()
+                .filter(|&character| is_whitespace(character))
+                .map(char::len_utf8)
+        };
+        match skip.and_then(|length| rest.get(length..)) {
+            Some(after) => rest = after,
+            None => return rest,
+        }
+    }
 }
 
 fn block_comment(bytes: &[u8]) -> Option<usize> {
