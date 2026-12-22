@@ -66,6 +66,10 @@ mantissa and a running exponent. Only that product and `xm` take a
 logarithm. The
 quantile ratios are computed when the parameters change.
 
+When more than `cbtmaxtimeouts` (18) of the last `cbtrecentcount` (20)
+builds time out, the history is cleared and builds use the fallback
+until it fills again, as in Arti's `timeouts/pareto.rs`.
+
 ## Persistent state
 
 Guard state is line-oriented text:
@@ -77,8 +81,15 @@ c <ed25519 hex> <rsa hex>
 ```
 
 Sampled guards come first, in sample order; confirmed guards follow, in
-confirmation order. Timeout state is `anon-rpc-tor-cbt 1` and one `t <ms>`
-line per history entry, oldest first. Both formats are canonical: lowercase
+confirmation order. Timeout state, in `build-times`, is `anon-rpc-tor-cbt 1`
+and one `t <ms>` line per history entry, oldest first. Each entry is a whole
+build, from `CREATE2` to the last hop. An older `circuit-timeouts` file held
+the time of the last hop alone, and the client leaves it unread. A timeout
+file that doesn't decode loads as an empty history and the client learns
+again: it's a cache of measurements, so it never stops a start. A guard
+file that doesn't decode stops bootstrap with `PersistentStateCorrupted`;
+the worker then moves the state aside once and starts again with new
+guards. Both formats are canonical: lowercase
 hex, no leading zeros, a final newline, and nothing else. A decoder refuses any
 other text with a typed error, so `encode(decode(text))` returns `text` for
 every accepted input. Arti keeps a sparse histogram and reloads it in random

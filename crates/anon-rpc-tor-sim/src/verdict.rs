@@ -25,7 +25,7 @@ pub fn expect(fault: Fault) -> Expect {
         Fault::PermissionDenied => Expect::BootFails(Kind::FsPermissions),
         Fault::CacheReadFailed => Expect::BootFails(Kind::CacheAccessFailed),
         Fault::AllCachesLying => Expect::BootFails(Kind::TorDirectoryError),
-        Fault::SilentRelay { .. } => Expect::OpensOrTimesOut,
+        Fault::SilentRelay { .. } | Fault::SlowerThanHistory => Expect::OpensOrTimesOut,
         _ => Expect::Bootstraps,
     }
 }
@@ -452,6 +452,9 @@ fn check_guard_channel(outcome: &Outcome) -> Result<(), String> {
 }
 
 fn check_idle_links(outcome: &Outcome) -> Result<(), String> {
+    if outcome.plan.fault == Fault::SlowerThanHistory {
+        return Ok(());
+    }
     match outcome.observed.idle_links {
         Some(idle) if idle > 0 => Err(format!(
             "{idle} channels stayed open for directory circuits alone after the microdescriptors settled"

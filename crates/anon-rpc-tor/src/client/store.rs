@@ -120,7 +120,13 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn decode_cbt(&mut self, bytes: &[u8]) -> Result<(), Kind> {
-        self.cbt = state::decode_cbt(bytes).map_err(|_| Kind::PersistentStateCorrupted)?;
+        match state::decode_cbt(bytes) {
+            Ok(cbt) => self.cbt = cbt,
+            Err(_) if sim_canary!("client-cbt-unreadable-blocks") => {
+                return Err(Kind::PersistentStateCorrupted);
+            }
+            Err(_) => self.span(Component::Store, "discarded", Key::Cbt.file_name()),
+        }
         Ok(())
     }
 

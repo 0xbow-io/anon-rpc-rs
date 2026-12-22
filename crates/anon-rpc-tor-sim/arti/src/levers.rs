@@ -273,6 +273,8 @@ fn ours_plan() -> Plan {
         onion: None,
         rotate_guards: false,
         directory: DirectorySize::Small,
+        later: Vec::new(),
+        stored_cbt: None,
     }
 }
 

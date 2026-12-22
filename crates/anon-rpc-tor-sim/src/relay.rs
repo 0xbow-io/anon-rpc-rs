@@ -173,6 +173,7 @@ pub struct Network {
     last_cc: bool,
     begun_now: BTreeSet<(usize, u16)>,
     fed: BTreeSet<(usize, u16)>,
+    pub refuse_extends: bool,
 }
 
 pub const CELLS_PER_STEP_MAX: usize = 1_024;
@@ -191,6 +192,7 @@ impl Network {
             last_cc: false,
             begun_now: BTreeSet::new(),
             fed: BTreeSet::new(),
+            refuse_extends: false,
         }
     }
 
@@ -526,6 +528,10 @@ impl Network {
 
     fn extend(&mut self, link: &mut Link, at: usize, data: &[u8]) {
         link.extended = true;
+        if self.refuse_extends {
+            let first = self.first_hop(at);
+            return self.destroy_from_first(link, first);
+        }
         let mut pos = 1;
         let mut target = None;
         for _ in 0..data[0] {

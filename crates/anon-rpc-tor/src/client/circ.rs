@@ -20,6 +20,12 @@ pub(crate) const HOPS_MAX: usize = 4;
 pub(crate) const EMPTY_EXTENSIONS: [u8; 1] = [0];
 pub(crate) const DIRTY_MS_MAX: u64 = 600_000;
 pub(crate) const STREAMS_PER_CIRCUIT_MAX: u32 = 256;
+pub(crate) const LATE_CIRCUITS_MAX: usize = 16;
+pub(crate) const CHANNEL_WAIT_MS_MAX: u64 = crate::path::cbt::FALLBACK_MS;
+pub(crate) const LATE_PER_KEY_MAX: usize = 2;
+
+const _: () = assert!(LATE_CIRCUITS_MAX < CIRCUITS_MAX);
+const _: () = assert!(LATE_PER_KEY_MAX <= LATE_CIRCUITS_MAX);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct CircId(pub(crate) u32);
@@ -43,6 +49,7 @@ pub(crate) struct Building {
     pub(crate) wire: u32,
     pub(crate) hops_done: u8,
     hop_started_ms: u64,
+    started_ms: u64,
 }
 
 pub(crate) struct Built {
@@ -61,20 +68,23 @@ impl Waiting {
             wire,
             hops_done: 0,
             hop_started_ms: now_ms,
+            started_ms: now_ms,
         };
         (next, now_ms.saturating_sub(self.since_ms))
     }
 }
 
 impl Building {
-    fn hop_done(self, now_ms: u64) -> (Self, u64) {
+    fn hop_done(self, now_ms: u64) -> (Self, u64, u64) {
         let delay_ms = now_ms.saturating_sub(self.hop_started_ms);
+        let built_ms = now_ms.saturating_sub(self.started_ms);
         let next = Self {
             wire: self.wire,
             hops_done: self.hops_done + 1,
             hop_started_ms: now_ms,
+            started_ms: self.started_ms,
         };
-        (next, delay_ms)
+        (next, delay_ms, built_ms)
     }
 
     fn finish(self) -> Built {
@@ -99,9 +109,29 @@ pub(crate) struct Circ {
     pub(crate) joined: bool,
     pub(crate) onion: Option<[u8; 32]>,
     pub(crate) exit_stalled: bool,
+    pub(crate) late: bool,
 }
 
 impl Circ {
+    pub(crate) fn is_building(&self) -> bool {
+        !self.is_built() && !self.late
+    }
+
+    fn due_ms(&self) -> Option<u64> {
+        match &self.phase {
+            Phase::Built(_) => None,
+            Phase::Building(building) => {
+                let after_ms = if self.late {
+                    self.timeouts.abandon_ms
+                } else {
+                    self.timeouts.close_ms
+                };
+                Some(building.started_ms.saturating_add(after_ms))
+            }
+            Phase::Waiting(_) => Some(self.launched_ms.saturating_add(CHANNEL_WAIT_MS_MAX)),
+        }
+    }
+
     pub(crate) fn wire(&self) -> Option<u32> {
         match &self.phase {
             Phase::Waiting(_) => None,
@@ -221,11 +251,7 @@ impl Circs {
     }
 
     pub(crate) fn next_deadline_ms(&self) -> Option<u64> {
-        self.map
-            .values()
-            .filter(|circ| !circ.is_built())
-            .map(|circ| circ.launched_ms.saturating_add(circ.timeouts.close_ms))
-            .min()
+        self.map.values().filter_map(Circ::due_ms).min()
     }
 }
 
@@ -290,6 +316,7 @@ impl<T: Transport> Client<T> {
             joined: false,
             onion: None,
             exit_stalled: false,
+            late: false,
         };
         let id = self.circs.insert(circ).ok_or(Kind::TransientFailure)?;
         let channel = if self.chans.is_open(conn) {
@@ -373,7 +400,7 @@ impl<T: Transport> Client<T> {
             circ.phase = phase;
             return self.close_circuit(id, Kind::TorProtocolViolation);
         };
-        let (building, delay_ms) = building.hop_done(now_ms);
+        let (building, delay_ms, built_ms) = building.hop_done(now_ms);
         assert_eq!(usize::from(building.hops_done), hop + 1);
         let measured = circ.purpose == Purpose::Exit;
         if is_last {
@@ -384,10 +411,20 @@ impl<T: Transport> Client<T> {
         }
         if measured {
             let hop_u8 = u8::try_from(hop).unwrap_or(u8::MAX);
-            self.cbt.note_hop_completed(hop_u8, delay_ms, is_last);
+            let sample_ms = if sim_canary!("client-cbt-hop-time") {
+                delay_ms
+            } else {
+                built_ms
+            };
+            self.cbt.note_hop_completed(hop_u8, sample_ms, is_last);
         }
         let event = HOP_EVENTS.get(hop).copied().unwrap_or("hop");
-        self.span_elapsed(Component::Circuit, event, delay_ms, "");
+        let detail = if is_last && measured {
+            alloc::format!("build {built_ms}")
+        } else {
+            alloc::string::String::new()
+        };
+        self.span_elapsed(Component::Circuit, event, delay_ms, &detail);
         if is_last {
             self.on_built(id);
         } else {
@@ -432,7 +469,9 @@ impl<T: Transport> Client<T> {
             .get(id)
             .map_or(self.now.mono_ms, |circ| circ.launched_ms);
         let built_ms = self.now.mono_ms.saturating_sub(launched_ms);
-        self.span_elapsed(Component::Circuit, "built", built_ms, "");
+        let late = self.circs.get(id).is_some_and(|circ| circ.late);
+        let detail = if late { "late" } else { "" };
+        self.span_elapsed(Component::Circuit, "built", built_ms, detail);
         if let Some(request) = self.circs.get(id).and_then(|circ| circ.guard) {
             let now = self.now;
             let reported = self
@@ -519,6 +558,7 @@ impl<T: Transport> Client<T> {
             self.note_guard_report(reported);
             self.store_guards();
         }
+        self.opens_lost(id, kind);
         self.defer(Work::CircuitLost(id, kind));
     }
 
@@ -530,33 +570,57 @@ impl<T: Transport> Client<T> {
 
     pub(crate) fn expire_circuits(&mut self) {
         let now_ms = self.now.mono_ms;
-        let expired: Vec<(CircId, u8, u64)> = self
+        let expired: Vec<CircId> = self
             .circs
             .iter()
-            .filter_map(|(id, circ)| {
-                if circ.is_built() {
-                    return None;
-                }
-                let elapsed_ms = now_ms.saturating_sub(circ.launched_ms);
-                let hops_done = match &circ.phase {
-                    Phase::Building(building) => building.hops_done,
-                    _ => 0,
-                };
-                let due = elapsed_ms >= circ.timeouts.close_ms;
-                (due && !sim_canary!("client-circuit-never-times-out"))
-                    .then_some((id, hops_done, elapsed_ms))
-            })
+            .filter(|(_, circ)| circ.due_ms().is_some_and(|due_ms| due_ms <= now_ms))
+            .filter(|_| !sim_canary!("client-circuit-never-times-out"))
+            .map(|(id, _)| id)
             .collect();
-        for (id, hops_done, elapsed_ms) in expired {
-            if self
-                .circs
-                .get(id)
-                .is_some_and(|circ| circ.purpose == Purpose::Exit)
-            {
-                self.cbt.note_circ_timeout(hops_done, elapsed_ms, None);
-            }
-            self.close_circuit(id, Kind::TorNetworkTimeout);
+        for id in expired {
+            self.expire_circuit(id, now_ms);
         }
+    }
+
+    fn expire_circuit(&mut self, id: CircId, now_ms: u64) {
+        let Some(circ) = self.circs.get(id) else {
+            return;
+        };
+        let Phase::Building(building) = &circ.phase else {
+            return self.close_circuit(id, Kind::TorNetworkTimeout);
+        };
+        if circ.late {
+            return self.close_circuit(id, Kind::TorNetworkTimeout);
+        }
+        let abandoned = now_ms >= building.started_ms.saturating_add(circ.timeouts.abandon_ms);
+        let (hops_done, elapsed_ms) = (
+            building.hops_done,
+            now_ms.saturating_sub(building.started_ms),
+        );
+        let isolation = circ.isolation;
+        let measured = circ.purpose == Purpose::Exit;
+        let reset = measured && self.cbt.note_circ_timeout(hops_done, elapsed_ms, None);
+        if reset {
+            self.span(Component::Circuit, "timeouts-reset", "");
+        }
+        let late = self.circs.iter().filter(|(_, circ)| circ.late);
+        let (total, same_key) = late.fold((0, 0), |(total, same), (_, circ)| {
+            (total + 1, same + usize::from(circ.isolation == isolation))
+        });
+        let keep = !abandoned
+            && measured
+            && total < LATE_CIRCUITS_MAX
+            && same_key < LATE_PER_KEY_MAX
+            && !sim_canary!("client-late-circuit-dropped");
+        if !keep {
+            return self.close_circuit(id, Kind::TorNetworkTimeout);
+        }
+        if let Some(circ) = self.circs.get_mut(id) {
+            circ.late = true;
+        }
+        self.opens_lost(id, Kind::TorNetworkTimeout);
+        self.span(Component::Circuit, "late", "");
+        self.serve_pending();
     }
 
     pub(crate) fn send_relay(

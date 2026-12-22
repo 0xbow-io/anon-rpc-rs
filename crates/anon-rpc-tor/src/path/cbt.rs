@@ -163,15 +163,22 @@ impl Cbt {
         }
     }
 
-    pub fn note_circ_timeout(&mut self, hop: u8, delay_ms: u64, since_incoming_ms: Option<u64>) {
+    pub fn note_circ_timeout(
+        &mut self,
+        hop: u8,
+        delay_ms: u64,
+        since_incoming_ms: Option<u64>,
+    ) -> bool {
         let recent_activity = since_incoming_ms.is_none_or(|since_ms| since_ms < delay_ms);
         if hop == 0 || !recent_activity {
-            return;
+            return false;
         }
         self.add_success(false);
         let recent_timeouts = self.successes.iter().filter(|ok| !**ok).count();
-        if recent_timeouts <= usize::try_from(self.params.timeouts_max).unwrap_or(usize::MAX) {
-            return;
+        if recent_timeouts <= usize::try_from(self.params.timeouts_max).unwrap_or(usize::MAX)
+            || sim_canary!("client-cbt-never-resets")
+        {
+            return false;
         }
         let base = self.base_q32();
         self.times.clear();
@@ -183,6 +190,7 @@ impl Cbt {
             self.fallback_q32.0 = self.fallback_q32.0.saturating_mul(2).min(cap);
             self.fallback_q32.1 = self.fallback_q32.1.saturating_mul(2).min(cap);
         }
+        true
     }
 
     pub fn learning(&self) -> bool {

@@ -213,6 +213,9 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             verdict(&client::run_plan(seed, client::burst_plan(seed))),
             Verdict::Fail(_)
         )
+    }) && CBT_SEEDS.iter().all(|&seed| {
+        let outcome = slower_than_history(seed, LATE_FASTEST_MS, RESET_KEYS);
+        matches!(verdict(&outcome), Verdict::Fail(_))
     });
     arm(None);
     assert!(
@@ -240,7 +243,8 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                 SILENT_EXIT_SEEDS
                     .iter()
                     .find(|&&seed| silent_exit_fails(seed))
-            });
+            })
+            .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)));
         arm(None);
         match caught {
             Some(seed) => println!("canary {name}: caught by seed {seed}"),
@@ -593,5 +597,170 @@ fn a_guard_that_hangs_up_resets_every_open_stream_with_a_kind() {
             clean, 0,
             "hang-up seed {seed}: a lost link read as a clean end"
         );
+    }
+}
+
+const CBT_SEEDS: &[u64] = &[0, 1];
+
+const STORED_TIMES: usize = 200;
+
+const LEARNED_OVER_DIVISOR: usize = 3;
+
+const STORED_SPREAD: usize = 10;
+
+const UNREADABLE_HISTORIES: &[&[u8]] =
+    &[b"anon-rpc-tor-cbt 9\nt 40\n", b"anon-rpc-tor-cbt 1\nt x\n"];
+
+const RESET_FASTEST_MS: u32 = 35;
+
+const RESET_KEYS: u64 = 4;
+
+const LATE_FASTEST_MS: u32 = 60;
+
+const LATE_KEYS: &[u64] = &[4, 8];
+
+const LATE_SEEDS: &[u64] = &[0];
+
+fn whole_builds_ms(outcome: &Outcome) -> Vec<u64> {
+    let mut builds: Vec<u64> = outcome
+        .observed
+        .spans
+        .iter()
+        .filter_map(|span| span.detail.strip_prefix("build ")?.parse().ok())
+        .collect();
+    builds.sort_unstable();
+    builds
+}
+
+fn fast_history(fastest_ms: u32) -> Vec<u8> {
+    let times: Vec<u32> = (0..STORED_TIMES)
+        .map(|index| fastest_ms + u32::try_from(index % STORED_SPREAD).expect("small"))
+        .collect();
+    client::stored_history(&times)
+}
+
+fn passes(name: &str, seed: u64, outcome: &Outcome) -> Result<(), String> {
+    match verdict(outcome) {
+        Verdict::Pass(_) => Ok(()),
+        other => Err(format!("{name} seed {seed}: {other:?}")),
+    }
+}
+
+fn learned_check(seed: u64) -> Result<(), String> {
+    let outcome = client::run_plan(seed, client::learned_plan(seed));
+    passes("learned", seed, &outcome)?;
+    let builds = whole_builds_ms(&outcome);
+    let close = outcome.observed.learned_close_ms;
+    let over = close.map(|close_ms| builds.iter().filter(|&&ms| ms > close_ms).count());
+    println!(
+        "learned seed {seed}: {} builds, {over:?} over close {close:?}, median {:?}",
+        builds.len(),
+        builds.get(builds.len() / 2)
+    );
+    let resets = span_count(&outcome, Component::Circuit, "timeouts-reset");
+    if resets > 0 {
+        return Err(format!(
+            "learned seed {seed}: a burst of healthy builds reset the estimate"
+        ));
+    }
+    match over {
+        Some(over) if over * LEARNED_OVER_DIVISOR <= builds.len() => Ok(()),
+        _ => Err(format!(
+            "learned seed {seed}: close {close:?} leaves {over:?} of {} builds over it",
+            builds.len()
+        )),
+    }
+}
+
+fn refused_check(seed: u64) -> Result<(), String> {
+    let outcome = client::run_plan(seed, client::extends_refused_plan(seed));
+    passes("extends refused", seed, &outcome)
+}
+
+fn slower_than_history(seed: u64, fastest_ms: u32, keys: u64) -> Outcome {
+    let stored = fast_history(fastest_ms);
+    let plan = client::stored_history_plan(seed, stored, keys, client::Fault::SlowerThanHistory);
+    client::run_plan(seed, plan)
+}
+
+fn later_open_check(name: &str, seed: u64, outcome: &Outcome) -> Result<(), String> {
+    let later = u64::try_from(outcome.plan.opens.len()).expect("few opens");
+    match outcome.observed.failed.get(&later) {
+        Some(kind) => Err(format!(
+            "{name} seed {seed}: the later open failed {kind:?}"
+        )),
+        None => Ok(()),
+    }
+}
+
+fn reset_check(seed: u64) -> Result<(), String> {
+    let outcome = slower_than_history(seed, RESET_FASTEST_MS, RESET_KEYS);
+    passes("reset", seed, &outcome)?;
+    let resets = span_count(&outcome, Component::Circuit, "timeouts-reset");
+    let failed = outcome.observed.failed.len();
+    println!("reset seed {seed}: {resets} resets, {failed} opens timed out");
+    if resets == 0 {
+        return Err(format!(
+            "reset seed {seed}: a run of timeouts never reset the estimate"
+        ));
+    }
+    later_open_check("reset", seed, &outcome)
+}
+
+fn late_check(seed: u64) -> Result<(), String> {
+    let mut late_built = 0;
+    for &keys in LATE_KEYS {
+        let outcome = slower_than_history(seed, LATE_FASTEST_MS, keys);
+        passes("late", seed, &outcome)?;
+        late_built += outcome
+            .observed
+            .spans
+            .iter()
+            .filter(|span| span.event == "built" && span.detail == "late")
+            .count();
+    }
+    println!("late seed {seed}: {late_built} late builds finished");
+    if late_built == 0 && LATE_SEEDS.contains(&seed) {
+        return Err(format!(
+            "late seed {seed}: no build finished after its close limit"
+        ));
+    }
+    Ok(())
+}
+
+fn unreadable_history_check(seed: u64) -> Result<(), String> {
+    for bytes in UNREADABLE_HISTORIES {
+        let plan =
+            client::stored_history_plan(seed, bytes.to_vec(), RESET_KEYS, client::Fault::None);
+        let outcome = client::run_plan(seed, plan);
+        passes("unreadable history", seed, &outcome)?;
+        let late = span_count(&outcome, Component::Circuit, "late");
+        if late > 0 {
+            return Err(format!(
+                "unreadable history seed {seed}: {late} circuits outlived a discarded history"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn cbt_check(seed: u64) -> Result<(), String> {
+    learned_check(seed)?;
+    refused_check(seed)?;
+    reset_check(seed)?;
+    late_check(seed)?;
+    unreadable_history_check(seed)
+}
+
+fn cbt_fails(seed: u64) -> bool {
+    CBT_SEEDS.contains(&seed) && cbt_check(seed).is_err()
+}
+
+#[test]
+fn build_timeouts_follow_whole_builds() {
+    for &seed in CBT_SEEDS {
+        if let Err(message) = cbt_check(seed) {
+            panic!("{message}");
+        }
     }
 }

@@ -65,6 +65,29 @@ while let Some(output) = client.poll_output() {
   every open waiting on it counts an attempt and the first launches
   the next. At most 256 opens wait, so every waiter fits the circuit's
   256 streams.
+- An open makes at most `OPEN_ATTEMPTS_MAX` (16) circuit attempts within
+  its 60 seconds, Arti's `request_max_retries` and `request_timeout`
+  (`tor-circmgr` 0.49 `config.rs`). After a circuit is destroyed or its
+  channel fails, the open waits `RELAUNCH_WAIT_MS` (1 second) before
+  the next launch, the low bound of Arti's retry delay (`tor-basic-utils`
+  `retry.rs`). After a build timeout it launches at once, as Arti does.
+  The open's error carries the kind of the worst loss.
+- A build is timed from its `CREATE2`, as Arti times it from the moment
+  the channel is open (`tor-circmgr` `build.rs`). The estimate learns the
+  time from that start to each hop's completion, and the close and
+  abandon limits run on the same clock. A circuit still waiting for its
+  channel is closed after `CHANNEL_WAIT_MS_MAX`, the 60-second fallback.
+- An exit build that passes the close limit counts as a timeout and
+  stops taking new opens. The opens waiting on it launch another
+  circuit. The
+  build goes on until the abandon limit, as Arti's double timeout does.
+  A late build that finishes becomes an ordinary circuit for its key
+  and port, and any open waiting for that key and port takes it. With
+  no open waiting, it stays under the usual idle rules. At most
+  `LATE_CIRCUITS_MAX` (16) late builds run at once, and at most
+  `LATE_PER_KEY_MAX` (2) for one isolation key; a timeout past either
+  bound closes the build at once. Both bounds sit well under the 128
+  circuits of `CIRCUITS_MAX`.
 - Directory requests accept `deflate, identity, x-zstd`. Arti also
   accepts `x-tor-lzma`, and a cache then sends the consensus in LZMA,
   which it prefers to zstd for stored documents. On the consensus of
@@ -229,6 +252,16 @@ while let Some(output) = client.poll_output() {
   is logged as a span and the client goes on, as Arti does.
 
 ## Where this client differs from Arti
+
+- Arti counts the build timeout and completion of every circuit it
+  builds and lets each run to the abandon limit. This client counts exit
+  circuits only, so the one-hop directory circuits don't pull the
+  estimate down, and it closes directory and onion circuits at the close
+  limit.
+- A late build counts against `LATE_CIRCUITS_MAX` and
+  `LATE_PER_KEY_MAX`. Arti bounds them only by its circuit table.
+- The C tor source wasn't reachable while these bounds were set, so C
+  tor's values aren't compared here.
 
 - Arti fails a stream whose exit doesn't answer `BEGIN` within its
   10-second connect timeout. This client begins the stream again on

@@ -88,6 +88,26 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A circuit that stops building is never closed.",
     },
     Canary {
+        name: "client-cbt-hop-time",
+        sentence: "The build-time estimate learns one hop's time, not the build's.",
+    },
+    Canary {
+        name: "client-late-circuit-dropped",
+        sentence: "A circuit past its build timeout is closed, not kept until abandoned.",
+    },
+    Canary {
+        name: "client-relaunch-without-wait",
+        sentence: "An open relaunches at once after its circuit is destroyed.",
+    },
+    Canary {
+        name: "client-cbt-unreadable-blocks",
+        sentence: "An unreadable build-time history stops bootstrap.",
+    },
+    Canary {
+        name: "client-cbt-never-resets",
+        sentence: "A run of build timeouts never resets the estimate.",
+    },
+    Canary {
         name: "client-keeps-unlisted-guard",
         sentence: "A guard the new consensus no longer lists stays usable.",
     },

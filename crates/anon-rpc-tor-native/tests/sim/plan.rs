@@ -151,6 +151,8 @@ pub fn network_plan(plan: &Plan) -> client::Plan {
         rotate_guards: false,
         onion: plan.onion,
         directory: client::DirectorySize::Small,
+        later: Vec::new(),
+        stored_cbt: None,
     }
 }
 
