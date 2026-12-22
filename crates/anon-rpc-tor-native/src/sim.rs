@@ -9,6 +9,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Closing the client drops the state changes still waiting for their write.",
     },
     Canary {
+        name: "flush-drops-rewrites",
+        sentence: "A closing driver drops a state change made while an earlier write of the same file was in flight.",
+    },
+    Canary {
         name: "flush-spins",
         sentence: "A closing driver wakes itself and saves state on every poll until its stores finish.",
     },

@@ -83,8 +83,8 @@ pub trait Disk: Send + 'static {
     fn exists(&mut self, area: Area, name: &str) -> Result<bool, DiskError>;
 
     #[cfg(feature = "sim")]
-    fn holds_stores(&self) -> bool {
-        false
+    fn held_store(&self) -> Option<BoxFuture<()>> {
+        None
     }
 }
 
@@ -134,9 +134,17 @@ impl Storage {
 
     pub(crate) fn store(&mut self, key: Key, bytes: Vec<u8>) -> BoxFuture<Result<(), DiskError>> {
         match &mut self.route {
-            #[cfg(feature = "sim")]
-            Route::Inline(keeper) if keeper.holds_stores() => Box::pin(std::future::pending()),
-            Route::Inline(keeper) => ready(keeper.store(key, &bytes)),
+            Route::Inline(keeper) => {
+                #[cfg(feature = "sim")]
+                if let Some(held) = keeper.held_store() {
+                    let stored = keeper.store(key, &bytes);
+                    return Box::pin(async move {
+                        held.await;
+                        stored
+                    });
+                }
+                ready(keeper.store(key, &bytes))
+            }
             Route::Thread(jobs) => ask(
                 jobs.clone(),
                 |reply| Job::Store(key, bytes, reply),

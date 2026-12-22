@@ -41,8 +41,8 @@ impl<D: Disk + ?Sized> Keeper<Box<D>> {
     }
 
     #[cfg(feature = "sim")]
-    pub(crate) fn holds_stores(&self) -> bool {
-        self.disk.holds_stores()
+    pub(crate) fn held_store(&self) -> Option<poll_loop::BoxFuture<()>> {
+        self.disk.held_store()
     }
 
     fn lock_for_state_write(&mut self) -> Result<Lock, DiskError> {

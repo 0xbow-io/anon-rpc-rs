@@ -93,7 +93,9 @@ directory was closing takes over once that one ends. Arti tries the lock every
 
 A closing driver writes its waiting state once. It then drops its sockets and
 streams, refuses commands, and waits only for those writes, for at most
-`FLUSH_MS_MAX`. A write still running at that limit is left to finish or stop on
+`FLUSH_MS_MAX`. A state change made during an earlier write of the same file goes
+out after that write finishes. The driver passes each finished write to the
+client and issues only the writes it returns. A write still running at that limit is left to finish or stop on
 its own; the staging file and rename keep the old file or the new one whole.
 
 A refused read or write reaches the client as `StorageError::Permission`, and

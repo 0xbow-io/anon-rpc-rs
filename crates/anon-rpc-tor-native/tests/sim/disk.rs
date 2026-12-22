@@ -4,10 +4,13 @@
 )]
 
 use std::collections::BTreeMap;
+use std::future::poll_fn;
 use std::io::ErrorKind;
 use std::sync::{Arc, Mutex};
+use std::task::{Poll, Waker};
 
 use anon_rpc_tor_native::{Area, Disk, DiskError};
+use poll_loop::BoxFuture;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiskFault {
@@ -30,6 +33,7 @@ pub struct Files {
 
 pub struct SimDisk {
     files: Arc<Mutex<Files>>,
+    wakers: Arc<Mutex<Vec<Waker>>>,
     fault: DiskFault,
     holder: u64,
 }
@@ -40,6 +44,7 @@ impl Clone for SimDisk {
     fn clone(&self) -> SimDisk {
         SimDisk {
             files: Arc::clone(&self.files),
+            wakers: Arc::clone(&self.wakers),
             fault: self.fault,
             holder: NO_HOLDER,
         }
@@ -62,6 +67,7 @@ impl SimDisk {
     pub fn new(files: Files, fault: DiskFault) -> SimDisk {
         SimDisk {
             files: Arc::new(Mutex::new(files)),
+            wakers: Arc::new(Mutex::new(Vec::new())),
             fault,
             holder: NO_HOLDER,
         }
@@ -71,6 +77,7 @@ impl SimDisk {
         assert_ne!(holder, NO_HOLDER);
         SimDisk {
             files: Arc::clone(&self.files),
+            wakers: Arc::clone(&self.wakers),
             fault: self.fault,
             holder,
         }
@@ -78,6 +85,13 @@ impl SimDisk {
 
     pub fn hold_stores(&self, holder: u64) {
         self.files.lock().expect("the disk lock").stores_held = Some(holder);
+    }
+
+    pub fn release_stores(&self) {
+        self.files.lock().expect("the disk lock").stores_held = None;
+        for waker in self.wakers.lock().expect("the waker lock").drain(..) {
+            waker.wake();
+        }
     }
 
     pub fn files(&self) -> Files {
@@ -169,11 +183,29 @@ impl Disk for SimDisk {
         })
     }
 
-    fn holds_stores(&self) -> bool {
+    fn held_store(&self) -> Option<BoxFuture<()>> {
         let holder = self.holder;
-        self.files
+        let held = self
+            .files
             .lock()
-            .is_ok_and(|files| files.stores_held == Some(holder))
+            .is_ok_and(|files| files.stores_held == Some(holder));
+        held.then(|| {
+            let files = Arc::clone(&self.files);
+            let wakers = Arc::clone(&self.wakers);
+            Box::pin(poll_fn(move |cx| {
+                let still = files
+                    .lock()
+                    .is_ok_and(|files| files.stores_held == Some(holder));
+                if !still {
+                    return Poll::Ready(());
+                }
+                wakers
+                    .lock()
+                    .expect("the waker lock")
+                    .push(cx.waker().clone());
+                Poll::Pending
+            })) as BoxFuture<()>
+        })
     }
 
     fn exists(&mut self, area: Area, name: &str) -> Result<bool, DiskError> {
