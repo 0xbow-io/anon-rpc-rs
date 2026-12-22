@@ -45,7 +45,7 @@ lanes:
   pass --kind per-change|release --tip SITE --frontend DIR [--base SITE] [--repo DIR] [--providers ...] [--skip-devices]
   explore --site SITE [--providers ...] [--engines ...] [--samples N]
   e2e --site SITE [--providers ...] [--engines ...]
-  compare --base SITE --tip SITE [--providers ...] [--engines ...] [--pairs N]
+  compare --base SITE --tip SITE [--providers ...] [--engines ...] [--pairs N] [--throttle N]
   two-tab --site SITE [--engines ...]
   feed --site SITE [--provider P] [--engine E] [--binary PATH] [--throttle N] [--samples N] [--deadline S]
   transport --frontend DIR --preset NAME [--providers ...] [--engines ...] [--samples N]
@@ -227,6 +227,11 @@ fn compare(args: &Args, lane: &str, began: Instant, providers: Vec<String>) -> R
         pairs: args.num("pairs", 8)?,
         base: site(&args.need("base")?)?,
         tip: site(&args.need("tip")?)?,
+        throttle: args
+            .get("throttle")
+            .map(|t| t.parse())
+            .transpose()
+            .map_err(|_| "--throttle: bad number".to_owned())?,
     };
     Ok(finish(&env, lane, began, &lanes::compare::run(&env, &plan)))
 }
