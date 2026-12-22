@@ -295,6 +295,7 @@ impl<T: Transport> Client<T> {
         });
         assert!(self.streams.pending.len() <= PENDING_MAX);
         self.bootstrap();
+        self.expire_held();
         self.serve_pending();
     }
 
@@ -308,6 +309,30 @@ impl<T: Transport> Client<T> {
                 return;
             };
             self.serve_one(pending);
+        }
+    }
+
+    pub(crate) fn expire_held(&mut self) {
+        let Some((kind, detail)) = self.boot.waiting() else {
+            return;
+        };
+        if sim_canary!("client-held-open-outlives-wait") {
+            return;
+        }
+        let now_ms = self.now.mono_ms;
+        let count = self.streams.pending.len();
+        for _ in 0..count {
+            let Some(mut pending) = self.streams.pending.pop_front() else {
+                return;
+            };
+            let deadline_ms = *pending
+                .deadline_ms
+                .get_or_insert(pending.requested_ms.saturating_add(OPEN_TIMEOUT_MS));
+            if deadline_ms <= now_ms {
+                self.give_up(&pending, kind, detail);
+            } else {
+                self.streams.pending.push_back(pending);
+            }
         }
     }
 
@@ -868,6 +893,7 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn expire_streams(&mut self) {
+        self.expire_held();
         let now_ms = self.now.mono_ms;
         let mut late = Vec::new();
         let mut due = Vec::new();

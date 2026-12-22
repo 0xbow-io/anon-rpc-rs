@@ -42,6 +42,22 @@ pub const OPENS_MAX: u64 = 4;
 pub const PAYLOAD_LEN_MAX: u64 = 60_000;
 const BROKEN_TLS_WRITES: u32 = 5;
 pub const GUARDS_BACK_MS: u64 = 30_000;
+pub const READY_TIMEOUT_MS: u64 = 180_000;
+pub const RESTART_DELAY_MIN_MS: u64 = 1_000;
+pub const RESTART_DELAY_MAX_MS: u64 = 60_000;
+pub const BOOT_RESTARTS_MAX: u32 = 128;
+pub const BOOT_MS_MAX: u64 = 30_000;
+pub const CONNECTS_PER_ATTEMPT_MAX: u32 = 40;
+pub const OUTAGE_SEEDS_FROM: u64 = 1 << 32;
+const OUTAGE_FROM_MS_MAX: u64 = 400;
+const OUTAGE_SHORT_MS_MAX: u64 = 600_000;
+pub const OUTAGE_PAST_BOUND_MS: u64 = 4 * 3_600_000;
+const OUTAGE_OPEN_MS_MAX: u64 = 300_000;
+pub const WAIT_REQUEST: u64 = 2_000;
+pub const OPEN_TIMEOUT_MS: u64 = 60_000;
+pub const OPEN_END_SLACK_MS: u64 = 1_000;
+pub const WAIT_STATUS: &str = "waiting to retry the directory: ";
+const STALE_REASONS_MAX: usize = 16;
 pub const SKEW_S: u64 = 4 * 24 * 3_600;
 pub const VALID_AFTER_S: u64 = NOW_S - NOW_S % 3_600;
 pub const REFRESH_VALID_AFTER_S: u64 = VALID_AFTER_S + 2 * 3_600;
@@ -69,6 +85,7 @@ pub enum Fault {
     SilentFallbacks,
     GuardsDown,
     GuardsFlap,
+    Outage(Outage),
     SlowCache { relay: usize },
     LyingCache { relay: usize },
     AllCachesLying,
@@ -91,6 +108,50 @@ pub enum Fault {
     PermissionDenied,
     CacheReadFailed,
     FullDisk,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outage {
+    pub from_ms: u64,
+    pub back_ms: Option<u64>,
+    pub lying_after: bool,
+    pub open_during_ms: Option<u64>,
+}
+
+impl Outage {
+    fn back_within_bound(self) -> bool {
+        self.back_ms
+            .is_some_and(|back_ms| back_ms < OUTAGE_PAST_BOUND_MS)
+    }
+
+    pub fn recovers(self) -> bool {
+        !self.lying_after && self.back_within_bound()
+    }
+
+    pub fn block_kind(self) -> Kind {
+        if self.lying_after && self.back_within_bound() {
+            Kind::TorDirectoryError
+        } else {
+            Kind::TorAccessFailed
+        }
+    }
+
+    pub fn kind_after_block(self) -> Option<Kind> {
+        match (self.back_ms, self.lying_after) {
+            (Some(_), false) => None,
+            (_, true) => Some(Kind::TorDirectoryError),
+            (None, false) => Some(Kind::TorAccessFailed),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Block {
+    pub kind: Kind,
+    pub reason: String,
+    pub at_ms: u64,
+    pub restarts: u32,
+    pub last_wait: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,6 +207,21 @@ pub enum Verdict {
 pub struct Observed {
     pub bootstrapped: u32,
     pub boot_failure: Option<Kind>,
+    pub boot_failure_detail: Option<String>,
+    pub boot_waiting: Option<Kind>,
+    pub boot_restarts: u32,
+    pub down_connects: u32,
+    pub wait_opens: usize,
+    pub cut_waits: u32,
+    pub ready_at_ms: Option<u64>,
+    pub longest_wait_ms: u64,
+    pub stale_reasons: Vec<String>,
+    pub blocked: Option<Block>,
+    pub restarts_after_block: Option<u32>,
+    pub rewaited: Option<Kind>,
+    pub asked_ms: BTreeMap<u64, u64>,
+    pub failed_ms: BTreeMap<u64, u64>,
+    pub reason_after_ready: Option<Kind>,
     pub opened: BTreeMap<u64, StreamId>,
     pub echoed: BTreeMap<u64, Vec<u8>>,
     pub failed: BTreeMap<u64, Kind>,
@@ -154,6 +230,7 @@ pub struct Observed {
     pub events: Vec<Event>,
     pub warm_events: Vec<Event>,
     pub warm_bootstrapped: u32,
+    pub warm_restarted: bool,
     pub warm_held_consensus_len: usize,
     pub warm_refetched: usize,
     pub warm_connects: Vec<usize>,
@@ -222,6 +299,44 @@ fn fault(rng: &mut Drbg) -> Fault {
 }
 
 pub fn plan(seed: u64) -> Plan {
+    if seed >= OUTAGE_SEEDS_FROM {
+        return outage_plan(seed);
+    }
+    drawn_plan(seed)
+}
+
+pub fn wait_reason(text: &str) -> Option<&str> {
+    let (_, rest) = text.split_once(WAIT_STATUS)?;
+    Some(rest.split_once(". ").map_or(rest, |(reason, _)| reason))
+}
+
+fn outage_plan(seed: u64) -> Plan {
+    let mut rng = seeded(seed, b"client-outage");
+    let from_ms = match rng.draw(2) {
+        0 => 0,
+        _ => 1 + rng.draw(OUTAGE_FROM_MS_MAX),
+    };
+    let back_ms = match rng.draw(3) {
+        0 => Some(from_ms + 1 + rng.draw(OUTAGE_SHORT_MS_MAX)),
+        1 => Some(OUTAGE_PAST_BOUND_MS),
+        _ => None,
+    };
+    let outage = Outage {
+        from_ms,
+        back_ms,
+        lying_after: back_ms.is_some() && rng.draw(4) == 0,
+        open_during_ms: (rng.draw(2) == 0).then(|| from_ms + rng.draw(OUTAGE_OPEN_MS_MAX)),
+    };
+    Plan {
+        fault: Fault::Outage(outage),
+        warm: Warm::Cold,
+        refresh: false,
+        onion: None,
+        ..drawn_plan(seed)
+    }
+}
+
+fn drawn_plan(seed: u64) -> Plan {
     let mut rng = seeded(seed, b"client-plan");
     let encodings = (0..RELAYS)
         .map(|_| match rng.draw(4) {
@@ -282,6 +397,13 @@ pub fn guards_flap_plan(seed: u64) -> Plan {
         opens: Vec::new(),
         onion: None,
         ..plan(seed)
+    }
+}
+
+pub fn ready_timeout_ms(plan: &Plan) -> u64 {
+    match plan.fault {
+        Fault::Outage(_) => u64::MAX,
+        _ => READY_TIMEOUT_MS,
     }
 }
 
@@ -566,7 +688,10 @@ fn behavior(plan: &Plan, index: usize) -> Behavior {
     match plan.fault {
         Fault::SlowCache { relay } if relay == index => Behavior::SlowCache,
         Fault::LyingCache { relay } if relay == index => Behavior::LyingCache,
-        Fault::AllCachesLying => Behavior::LyingCache,
+        Fault::AllCachesLying
+        | Fault::Outage(Outage {
+            lying_after: true, ..
+        }) => Behavior::LyingCache,
         Fault::TruncatingCache { relay } if relay == index => Behavior::TruncatingCache,
         Fault::ResetCache { relay } if relay == index => Behavior::ResetCache,
         Fault::SilentRelay { relay } if relay == index => Behavior::Silent,
@@ -960,9 +1085,12 @@ impl Driver {
                     return;
                 }
                 let flapping = self.fs.fault == Fault::GuardsFlap && self.mono_ms < GUARDS_BACK_MS;
-                let ok = relay.is_some_and(|relay| {
-                    !self.refused.contains(&relay) && (!flapping || relay >= GUARDS)
-                });
+                let down = self.network_down();
+                self.observed.down_connects += u32::from(down);
+                let ok = !down
+                    && relay.is_some_and(|relay| {
+                        !self.refused.contains(&relay) && (!flapping || relay >= GUARDS)
+                    });
                 if let (true, Some(relay)) = (ok, relay) {
                     self.links.insert(conn, Link::new(relay));
                 }
@@ -991,7 +1119,10 @@ impl Driver {
             }
             Output::Progress { text } => self.observed.progress.push(text),
             Output::Span(span) => self.observed.spans.push(span),
-            Output::Bootstrapped => self.observed.bootstrapped += 1,
+            Output::Bootstrapped => {
+                self.observed.bootstrapped += 1;
+                self.observed.ready_at_ms.get_or_insert(self.mono_ms);
+            }
             Output::Opened { request, stream } => self.on_opened(request, stream),
             Output::Connected { .. } => {}
             Output::Data { stream, bytes } => {
@@ -1006,12 +1137,19 @@ impl Driver {
             Output::Ended { stream, kind } => {
                 self.observed.ended.insert(stream.0, kind);
             }
-            Output::Failed { request, kind, .. } => match request {
-                Some(RequestId(request)) => {
+            Output::Failed {
+                request,
+                kind,
+                detail,
+            } => {
+                if let Some(RequestId(request)) = request {
                     self.observed.failed.insert(request, kind);
+                    self.observed.failed_ms.insert(request, self.mono_ms);
+                } else {
+                    self.observed.boot_failure = Some(kind);
+                    self.observed.boot_failure_detail = Some(detail);
                 }
-                None => self.observed.boot_failure = Some(kind),
-            },
+            }
         }
     }
 
@@ -1194,6 +1332,7 @@ impl Driver {
             .values()
             .filter(|stream| matches!(self.observed.ended.get(&stream.0), Some(Some(_))))
             .count();
+        let opens = opens + self.observed.wait_opens;
         let resolved = self.observed.failed.len()
             + ended
             + self
@@ -1205,6 +1344,7 @@ impl Driver {
                 })
                 .count();
         self.observed.boot_failure.is_some()
+            || self.observed.boot_waiting.is_some()
             || (self.observed.bootstrapped > 0 && resolved >= opens && self.md_settled())
     }
 
@@ -1238,6 +1378,70 @@ impl Driver {
         })
     }
 
+    fn network_down(&self) -> bool {
+        match self.fs.fault {
+            Fault::Outage(outage) => {
+                self.mono_ms >= outage.from_ms && outage.back_ms.is_none_or(|at| self.mono_ms < at)
+            }
+            _ => false,
+        }
+    }
+
+    fn begin_outage(&mut self) {
+        if !self.network_down() {
+            return;
+        }
+        let links: Vec<ConnId> = self.links.keys().copied().collect();
+        for conn in links {
+            self.links.remove(&conn);
+            self.feed(Input::Closed { conn });
+        }
+    }
+
+    fn note_wait(&mut self) {
+        if let Some(at_ms) = self.client.boot_restart_at_ms() {
+            let wait_ms = at_ms.saturating_sub(self.mono_ms);
+            self.observed.longest_wait_ms = self.observed.longest_wait_ms.max(wait_ms);
+        }
+        let Some((kind, detail)) = self.client.boot_waiting() else {
+            return;
+        };
+        let given = format!("{detail} ({})", kind.name());
+        let shown = self
+            .observed
+            .progress
+            .iter()
+            .rev()
+            .find_map(|text| wait_reason(text));
+        if shown != Some(given.as_str()) && self.observed.stale_reasons.len() < STALE_REASONS_MAX {
+            self.observed.stale_reasons.push(given);
+        }
+    }
+
+    fn open_during_outage(&mut self, plan: &Plan) {
+        let Fault::Outage(Outage {
+            open_during_ms: Some(at_ms),
+            ..
+        }) = plan.fault
+        else {
+            return;
+        };
+        let waiting_ms = self.client.boot_restart_at_ms();
+        let settled = waiting_ms.is_some() || !self.network_down();
+        if self.observed.wait_opens > 0 || self.mono_ms < at_ms || !settled {
+            return;
+        }
+        self.observed.wait_opens += 1;
+        let open = OpenPlan {
+            isolation: 0,
+            payload_len: 1,
+        };
+        self.open_wave(&[open], WAIT_REQUEST);
+        if waiting_ms.is_some() && self.client.boot_restart_at_ms() != waiting_ms {
+            self.observed.cut_waits += 1;
+        }
+    }
+
     fn open_wave(&mut self, opens: &[OpenPlan], first: u64) {
         for (index, open) in opens.iter().enumerate() {
             let request = first + u64::try_from(index).expect("few opens");
@@ -1245,6 +1449,7 @@ impl Driver {
                 .map(|_| u8::try_from(self.rng.draw(256)).expect("a byte"))
                 .collect();
             self.observed.sent.insert(request, payload);
+            self.observed.asked_ms.insert(request, self.mono_ms);
             let target = Target {
                 host: format!("iso{}-req{request}.sim", open.isolation),
                 port: ECHO_PORT,
@@ -1262,6 +1467,18 @@ impl Driver {
             if self.done(opens) {
                 break;
             }
+            self.note_wait();
+            if self.observed.bootstrapped == 0 && self.mono_ms >= ready_timeout_ms(plan) {
+                self.observed.boot_waiting = self.client.boot_waiting().map(|(kind, _)| kind);
+                break;
+            }
+            self.observed.boot_restarts = self.client.boot_restarts();
+            if self.observed.blocked.is_some() && self.client.boot_restart_at_ms().is_some() {
+                self.observed.rewaited = self.client.boot_waiting().map(|(kind, _)| kind);
+                break;
+            }
+            self.begin_outage();
+            self.open_during_outage(plan);
             self.net.refuse_extends = self
                 .refuse_until_ms
                 .is_some_and(|until| self.mono_ms < until);
@@ -1285,6 +1502,11 @@ impl Driver {
         self.open_onion();
         let opens = plan.opens.len() + usize::from(plan.onion.is_some());
         self.drive(plan, opens);
+        if let Fault::Outage(outage) = plan.fault
+            && self.observed.boot_failure.is_some()
+        {
+            self.start_after_block(plan, outage, opens);
+        }
         if !plan.later.is_empty() {
             let first = u64::try_from(plan.opens.len()).expect("few opens");
             if plan.fault == Fault::ExtendsRefused {
@@ -1301,6 +1523,9 @@ impl Driver {
         }
         self.release_all();
         self.idle(plan.idle_ms);
+        if self.observed.bootstrapped > 0 {
+            self.observed.reason_after_ready = self.client.boot_waiting().map(|(kind, _)| kind);
+        }
         if self.md_settled() {
             let idle = self
                 .links
@@ -1315,6 +1540,30 @@ impl Driver {
         } else {
             self.save_on_exit();
         }
+    }
+
+    fn start_after_block(&mut self, plan: &Plan, outage: Outage, opens: usize) {
+        let kind = self.observed.boot_failure.take().expect("blocked");
+        let detail = self.observed.boot_failure_detail.take().unwrap_or_default();
+        let last_wait = self
+            .observed
+            .progress
+            .iter()
+            .rev()
+            .find_map(|text| wait_reason(text).map(str::to_owned));
+        self.observed.blocked = Some(Block {
+            kind,
+            reason: format!("{detail} ({})", kind.name()),
+            at_ms: self.mono_ms,
+            restarts: self.client.boot_restarts(),
+            last_wait,
+        });
+        if let Some(back_ms) = outage.back_ms {
+            self.idle(back_ms.saturating_sub(self.mono_ms));
+        }
+        self.feed(Input::Bootstrap);
+        self.observed.restarts_after_block = Some(self.client.boot_restarts());
+        self.drive(plan, opens);
     }
 
     fn idle(&mut self, idle_ms: u64) {
@@ -1598,6 +1847,11 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         let mut warm = Driver::new(seed ^ 1, &warm_plan, warm_world, files);
         warm.run(&warm_plan);
         observed.warm_bootstrapped = warm.observed.bootstrapped;
+        observed.warm_restarted = warm
+            .observed
+            .spans
+            .iter()
+            .any(|span| span.component == Component::Boot && span.event == "restart-wait");
         observed.warm_held_consensus_len = warm.observed.held_consensus_len;
         observed.warm_refetched = md_requests(&warm.net.events)
             .filter(|digest| stored.contains(digest))

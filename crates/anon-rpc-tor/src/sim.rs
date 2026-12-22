@@ -100,6 +100,38 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A circuit past its build timeout is closed, not kept until abandoned.",
     },
     Canary {
+        name: "client-boot-blocks-at-once",
+        sentence: "A bootstrap that runs out of directory caches blocks instead of starting again.",
+    },
+    Canary {
+        name: "client-boot-restarts-without-wait",
+        sentence: "A bootstrap that runs out of directory caches starts again at once.",
+    },
+    Canary {
+        name: "client-boot-wait-uncapped",
+        sentence: "A bootstrap's wait to start again grows past its 60-second cap.",
+    },
+    Canary {
+        name: "client-wait-keeps-fetches",
+        sentence: "A bootstrap that waits to start again leaves its directory fetches running.",
+    },
+    Canary {
+        name: "client-open-cuts-boot-wait",
+        sentence: "An open made while the bootstrap waits starts it again at once.",
+    },
+    Canary {
+        name: "client-held-open-outlives-wait",
+        sentence: "An open made while the bootstrap waits has no deadline of its own.",
+    },
+    Canary {
+        name: "client-keeps-boot-reason",
+        sentence: "The client still gives its bootstrap's wait reason after the directory is usable.",
+    },
+    Canary {
+        name: "client-wait-status-silent",
+        sentence: "The bootstrap status during a wait does not say that it waits or why.",
+    },
+    Canary {
         name: "client-stale-retry-kept",
         sentence: "A stream keeps a passed retry time after a send stops for another reason.",
     },

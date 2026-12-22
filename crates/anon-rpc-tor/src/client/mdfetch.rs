@@ -370,9 +370,14 @@ impl<T: Transport> Client<T> {
         self.close_idle_channels();
     }
 
+    pub(super) fn md_drop(&mut self) {
+        self.boot.md.queued.clear();
+        self.boot.md.in_flight.clear();
+    }
+
     fn md_give_up(&mut self, kind: Kind) {
         if self.boot.fetching_microdescs() && !self.boot.is_usable() {
-            return self.boot_block(kind, "no directory cache answered");
+            return self.boot_retry_later(kind, "no directory cache answered");
         }
         self.boot.md.queued.clear();
         self.boot.md.in_flight.clear();

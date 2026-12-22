@@ -30,7 +30,12 @@ pub(crate) const CONSENSUS_RACE_MAX: usize = 3;
 pub(crate) const TRIED_SOURCES_MAX: usize = 64;
 pub(crate) const DIR_REFUNDS_MAX: u32 = 32;
 pub(crate) const REFRESH_RETRY_S: u64 = 60;
+pub(crate) const BOOT_RESTARTS_MAX: u32 = 128;
+pub(crate) const RESTART_DELAY_MIN_MS: u64 = 1_000;
+const RESTART_DELAY_GROWTH: u64 = 3;
+pub(crate) const RESTART_DELAY_MAX_MS: u64 = REFRESH_RETRY_S * MS_PER_S;
 const MS_PER_S: u64 = 1_000;
+pub const ATTEMPT_OUTLIVED: &str = "a bootstrap attempt's directory work outlived it";
 
 const SUPPORTED: [(ProtoKind, u64); 11] = [
     (ProtoKind::Link, 0b11_0000),
@@ -89,6 +94,20 @@ impl Deadline {
 pub(crate) struct Blocked {
     started_ms: u64,
 }
+pub(crate) struct Waiting {
+    started_ms: u64,
+    restart_at_ms: u64,
+    kind: Kind,
+    detail: &'static str,
+}
+
+#[derive(Clone, Copy)]
+struct Retry {
+    restarts: u32,
+    delay_ms: u64,
+    kind: Kind,
+    detail: &'static str,
+}
 
 pub(crate) enum Phase {
     Idle(Idle),
@@ -97,6 +116,7 @@ pub(crate) enum Phase {
     Certs(FetchCerts),
     Microdescs(FetchMicrodescs),
     Ready(Ready),
+    Waiting(Waiting),
     Blocked(Blocked),
 }
 
@@ -109,6 +129,7 @@ impl Phase {
             Self::Certs(_) => "authority-certs",
             Self::Microdescs(_) => "microdescs",
             Self::Ready(_) => "ready",
+            Self::Waiting(_) => "waiting",
             Self::Blocked(_) => "blocked",
         }
     }
@@ -121,6 +142,7 @@ impl Phase {
             | Self::Certs(FetchCerts { started_ms, .. })
             | Self::Microdescs(FetchMicrodescs { started_ms, .. })
             | Self::Ready(Ready { started_ms, .. })
+            | Self::Waiting(Waiting { started_ms, .. })
             | Self::Blocked(Blocked { started_ms }) => *started_ms,
         }
     }
@@ -128,6 +150,17 @@ impl Phase {
     fn block(self, now_ms: u64) -> (Blocked, u64) {
         let elapsed_ms = now_ms.saturating_sub(self.started_ms());
         (Blocked { started_ms: now_ms }, elapsed_ms)
+    }
+
+    fn wait(self, now_ms: u64, retry: Retry) -> (Waiting, u64) {
+        let elapsed_ms = now_ms.saturating_sub(self.started_ms());
+        let waiting = Waiting {
+            started_ms: now_ms,
+            restart_at_ms: now_ms.saturating_add(retry.delay_ms),
+            kind: retry.kind,
+            detail: retry.detail,
+        };
+        (waiting, elapsed_ms)
     }
 }
 
@@ -145,6 +178,15 @@ impl Idle {
 }
 
 impl Blocked {
+    fn load(self, now_ms: u64) -> (Loading, u64) {
+        (
+            Loading { started_ms: now_ms },
+            elapsed(self.started_ms, now_ms),
+        )
+    }
+}
+
+impl Waiting {
     fn load(self, now_ms: u64) -> (Loading, u64) {
         (
             Loading { started_ms: now_ms },
@@ -231,6 +273,8 @@ pub(crate) struct Boot {
     pub(super) attempts: u32,
     pub(super) refunds: u32,
     pub(super) tried: Vec<[u8; 20]>,
+    retry: Option<Retry>,
+    pub(super) attempt_failure: Option<Kind>,
     conn: ConnStatus,
     skew: Skew,
     pub(super) announced: bool,
@@ -254,6 +298,8 @@ impl Boot {
             attempts: 0,
             refunds: 0,
             tried: Vec::new(),
+            retry: None,
+            attempt_failure: None,
             conn: ConnStatus::Unknown,
             skew: Skew::None,
             announced: false,
@@ -272,6 +318,25 @@ impl Boot {
         self.usable
     }
 
+    pub(crate) fn restart_at_ms(&self) -> Option<u64> {
+        match &self.phase {
+            Phase::Waiting(waiting) => Some(waiting.restart_at_ms),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn waiting(&self) -> Option<(Kind, &'static str)> {
+        let waited = !self.usable || sim_canary!("client-keeps-boot-reason");
+        self.retry
+            .filter(|_| waited)
+            .map(|retry| (retry.kind, retry.detail))
+    }
+
+    #[cfg(feature = "sim")]
+    pub(crate) fn restarts(&self) -> u32 {
+        self.retry.map_or(0, |retry| retry.restarts)
+    }
+
     pub(crate) fn refresh_at_ms(&self) -> Option<u64> {
         match &self.phase {
             Phase::Ready(ready) => Some(ready.refresh_at.mono_ms),
@@ -284,7 +349,11 @@ impl Boot {
     }
 
     fn refreshing(&self) -> bool {
-        self.usable && !matches!(self.phase, Phase::Ready(_) | Phase::Blocked(_))
+        self.usable
+            && !matches!(
+                self.phase,
+                Phase::Ready(_) | Phase::Waiting(_) | Phase::Blocked(_)
+            )
     }
 
     pub(crate) fn consensus_text(&self) -> &str {
@@ -313,7 +382,15 @@ impl Boot {
 
     fn dir_status(&self) -> DirStatus {
         match &self.phase {
-            Phase::Idle(_) | Phase::Loading(_) | Phase::Blocked(_) => DirStatus::Idle,
+            Phase::Waiting(waiting) if !sim_canary!("client-wait-status-silent") => {
+                DirStatus::Waiting {
+                    kind: waiting.kind,
+                    detail: waiting.detail,
+                }
+            }
+            Phase::Idle(_) | Phase::Loading(_) | Phase::Waiting(_) | Phase::Blocked(_) => {
+                DirStatus::Idle
+            }
             Phase::Consensus(_) => DirStatus::Consensus,
             Phase::Certs(certs) => DirStatus::Certs {
                 have: 0,
@@ -439,12 +516,26 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn bootstrap(&mut self) {
+        match self.boot.phase {
+            Phase::Waiting(_) if !sim_canary!("client-open-cuts-boot-wait") => return,
+            Phase::Idle(_) | Phase::Blocked(_) => self.boot.retry = None,
+            _ => {}
+        }
+        self.begin_boot();
+    }
+
+    fn begin_boot(&mut self) {
         let now_ms = self.now.mono_ms;
         let phase = self.take_phase();
         let left = phase.name();
         let (loading, elapsed_ms) = match phase {
             Phase::Idle(idle) => idle.load(now_ms),
             Phase::Blocked(blocked) => blocked.load(now_ms),
+            Phase::Waiting(waiting) => {
+                assert!(!self.fetches.has_boot_docs(), "{ATTEMPT_OUTLIVED}");
+                assert!(!self.boot.md.remaining(), "{ATTEMPT_OUTLIVED}");
+                waiting.load(now_ms)
+            }
             other => {
                 self.boot.phase = other;
                 return;
@@ -453,6 +544,7 @@ impl<T: Transport> Client<T> {
         self.boot.attempts = 0;
         self.boot.refunds = 0;
         self.boot.tried.clear();
+        self.boot.attempt_failure = None;
         if !self.boot.announced {
             self.boot.began_ms = now_ms;
         }
@@ -471,6 +563,50 @@ impl<T: Transport> Client<T> {
         self.enter(left, elapsed_ms, Phase::Blocked(blocked));
         self.fail(None, kind, detail);
         self.fail_pending(kind);
+    }
+
+    pub(super) fn boot_retry_later(&mut self, kind: Kind, detail: &'static str) {
+        let kind = self.boot.attempt_failure.unwrap_or(kind);
+        let restarts = self.boot.retry.map_or(0, |retry| retry.restarts);
+        if restarts >= BOOT_RESTARTS_MAX || sim_canary!("client-boot-blocks-at-once") {
+            return self.boot_block(kind, detail);
+        }
+        let Some(delay_ms) = self.restart_delay_ms() else {
+            return self.boot_block(kind, detail);
+        };
+        let retry = Retry {
+            restarts: restarts + 1,
+            delay_ms,
+            kind,
+            detail,
+        };
+        self.boot.retry = Some(retry);
+        if !sim_canary!("client-wait-keeps-fetches") {
+            self.cancel_boot_fetches();
+            self.md_drop();
+        }
+        let phase = self.take_phase();
+        let left = phase.name();
+        let (waiting, elapsed_ms) = phase.wait(self.now.mono_ms, retry);
+        self.span(Component::Boot, "restart-wait", kind.name());
+        self.enter(left, elapsed_ms, Phase::Waiting(waiting));
+        self.expire_held();
+    }
+
+    fn restart_delay_ms(&mut self) -> Option<u64> {
+        let low_ms = RESTART_DELAY_MIN_MS;
+        let last_ms = self.boot.retry.map_or(0, |retry| retry.delay_ms);
+        let grown_ms = (low_ms + 1).max(last_ms.saturating_mul(RESTART_DELAY_GROWTH));
+        let high_ms = if sim_canary!("client-boot-wait-uncapped") {
+            grown_ms
+        } else {
+            grown_ms.min(RESTART_DELAY_MAX_MS + 1)
+        };
+        let offset_ms = self.rng.below(high_ms - low_ms).ok()?;
+        if sim_canary!("client-boot-restarts-without-wait") {
+            return Some(0);
+        }
+        Some(low_ms + offset_ms)
     }
 
     pub(crate) fn boot_loaded(&mut self, key: Key, bytes: Vec<u8>) {
@@ -596,7 +732,7 @@ impl<T: Transport> Client<T> {
             return self.end_refresh("no directory cache answered");
         }
         if self.boot.attempts >= DIR_ATTEMPTS_MAX {
-            return self.boot_block(Kind::TorDirectoryError, "no directory cache answered");
+            return self.boot_retry_later(Kind::TorDirectoryError, "no directory cache answered");
         }
         self.boot.attempts += 1;
         let race = doc == Doc::Consensus;
@@ -622,7 +758,7 @@ impl<T: Transport> Client<T> {
             Err(_) if self.boot.refreshing() => {
                 self.end_refresh("no directory cache can be reached");
             }
-            Err(kind) => self.boot_block(kind, "no directory cache can be reached"),
+            Err(kind) => self.boot_retry_later(kind, "no directory cache can be reached"),
         }
     }
 
@@ -660,7 +796,7 @@ impl<T: Transport> Client<T> {
         if let Doc::OnionDescriptor(..) = doc {
             return self.descriptor_fetched(&doc, result);
         }
-        if matches!(self.boot.phase, Phase::Blocked(_)) {
+        if matches!(self.boot.phase, Phase::Waiting(_) | Phase::Blocked(_)) {
             return;
         }
         let body = match result {
@@ -689,6 +825,7 @@ impl<T: Transport> Client<T> {
 
     fn fetch_retry(&mut self, doc: Doc, source: Source, kind: Kind) {
         self.span(Component::Boot, "retry", kind.name());
+        self.boot.attempt_failure = Some(kind);
         let unreached_guard = kind == Kind::TorAccessFailed
             && (source.guard.is_some() || !sim_canary!("client-unreached-fallback-spends-attempt"));
         let refund = unreached_guard && !sim_canary!("client-unreached-guard-spends-attempt");
@@ -999,6 +1136,13 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn boot_tick(&mut self) {
+        if self
+            .boot
+            .restart_at_ms()
+            .is_some_and(|at_ms| self.now.mono_ms >= at_ms)
+        {
+            self.begin_boot();
+        }
         self.md_hedge();
         if !self.boot.is_usable() {
             return;
