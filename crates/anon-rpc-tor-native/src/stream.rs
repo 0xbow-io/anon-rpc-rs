@@ -22,6 +22,10 @@ impl Chunk {
     }
 }
 
+fn failed(kind: Option<Kind>) -> NetError {
+    kind.map_or(NetError::Reset, |kind| NetError::Failed(kind.name()))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Read {
     Open,
@@ -110,7 +114,7 @@ impl ByteStream for TorStream {
         }
         match self.read {
             Read::Ended => return Poll::Ready(Ok(0)),
-            Read::Failed(_) => return Poll::Ready(Err(NetError::Reset)),
+            Read::Failed(kind) => return Poll::Ready(Err(failed(kind))),
             Read::Open => {}
         }
         match self.inbound.poll_recv(cx) {
@@ -125,7 +129,7 @@ impl ByteStream for TorStream {
             }
             Poll::Ready(Some(Chunk::End(kind))) => {
                 self.read = Read::Failed(kind);
-                Poll::Ready(Err(NetError::Reset))
+                Poll::Ready(Err(failed(kind)))
             }
             Poll::Ready(Some(Chunk::Data(bytes))) => {
                 self.held = bytes;
@@ -136,8 +140,8 @@ impl ByteStream for TorStream {
     }
 
     fn poll_write(&mut self, cx: &mut Context<'_>, buf: &[u8]) -> Poll<Result<usize, NetError>> {
-        if let Read::Failed(_) = self.read {
-            return Poll::Ready(Err(NetError::Reset));
+        if let Read::Failed(kind) = self.read {
+            return Poll::Ready(Err(failed(kind)));
         }
         if buf.is_empty() && self.pending.is_none() {
             return Poll::Ready(Ok(0));

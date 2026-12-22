@@ -26,6 +26,7 @@ pub enum NetError {
     Resolve,
     Refused,
     Reset,
+    Failed(&'static str),
     Io(std::io::ErrorKind),
     Storage(std::io::ErrorKind),
 }
@@ -39,6 +40,7 @@ impl fmt::Display for NetError {
             NetError::Resolve => f.write_str("the name did not resolve"),
             NetError::Refused => f.write_str("the connection was refused"),
             NetError::Reset => f.write_str("the connection was reset"),
+            NetError::Failed(cause) => write!(f, "the connection failed: {cause}"),
             NetError::Io(kind) => write!(f, "{kind}"),
             NetError::Storage(kind) => write!(f, "storage: {kind}"),
         }

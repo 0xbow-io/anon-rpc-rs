@@ -14,6 +14,7 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 - `Runtime::driver` and `Driver`: a caller-side kernel queue that takes the readiness of the streams its thread polls, with `Driver::block_on`, `Driver::turn` and the queue's descriptor for another executor's reactor.
 - `World::driver`, `SimDriver`, `DRIVERS_MAX` and the `driver-close-strands-wakers` and `turn-drops-an-edge` canaries.
 - `World::black_hole`: connects to the address wait `CONNECT_TIMEOUT_MS` and fail with `NetError::Timeout`, as a host that drops the SYN makes the real loop do.
+- `NetError::Failed`: a stream that a layer below ended with a named cause, such as a Tor error kind, so the caller can report the cause.
 
 ### Changed
 

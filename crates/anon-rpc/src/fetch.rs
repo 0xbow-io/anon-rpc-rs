@@ -5,7 +5,7 @@ use std::{
 
 use channel::{mpsc, oneshot};
 use http_url::{Host, ParseError, Url};
-use poll_loop::Net;
+use poll_loop::{Net, NetError};
 use tls_stream::{TlsConfig, TlsError};
 
 use crate::{
@@ -473,7 +473,11 @@ fn tls_error(error: &TlsError) -> Error {
         _ if error.is_protocol_violation() => ErrorCode::ProtocolError,
         _ => ErrorCode::NetworkError,
     };
-    Error::new(code, format!("TLS: {error}"))
+    let failure = Error::new(code, format!("TLS: {error}"));
+    match error {
+        TlsError::Net(NetError::Failed(kind)) => client::tor_kind(failure, kind),
+        _ => failure,
+    }
 }
 
 pub(crate) fn isolation_key(fields: Option<&RequestFields>) -> Result<Option<String>, Error> {

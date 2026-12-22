@@ -277,6 +277,29 @@ enum Route {
     Fail,
     Hang,
     Stuck,
+    Refused,
+}
+
+const REFUSAL_KIND: &str = "ExitPolicyRejected";
+
+struct Refused;
+
+impl ByteStream for Refused {
+    fn poll_read(
+        &mut self,
+        _cx: &mut Context<'_>,
+        _buf: &mut [u8],
+    ) -> Poll<Result<usize, NetError>> {
+        Poll::Ready(Err(NetError::Failed(REFUSAL_KIND)))
+    }
+
+    fn poll_write(&mut self, _cx: &mut Context<'_>, buf: &[u8]) -> Poll<Result<usize, NetError>> {
+        Poll::Ready(Ok(buf.len()))
+    }
+
+    fn poll_close(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), NetError>> {
+        Poll::Ready(Ok(()))
+    }
 }
 
 struct SimTor {
@@ -321,6 +344,7 @@ impl Tor for SimTor {
                     ..TorError::new(ErrorCode::NetworkError, "no route")
                 }),
                 Route::Hang => std::future::pending().await,
+                Route::Refused => Ok(Box::new(Refused) as Box<dyn ByteStream>),
                 Route::Ok | Route::Stuck => net
                     .connect(address)
                     .await
@@ -572,7 +596,7 @@ async fn open_workers(net: &Arc<dyn Net>, workers: &[AnonRpcWorker]) -> Vec<usiz
 fn expected_code(route: Route) -> Report {
     match route {
         Route::Ok => Ok(true),
-        Route::Fail => Err(ErrorCode::NetworkError),
+        Route::Fail | Route::Refused => Err(ErrorCode::NetworkError),
         Route::Hang | Route::Stuck => Err(ErrorCode::Timeout),
     }
 }
@@ -978,6 +1002,44 @@ fn drops_a_connection_idle_for_fifteen_seconds() {
         [3, 2, 3],
         "accepted, begun and ended events per call"
     );
+}
+
+#[test]
+fn a_stream_the_exit_refuses_names_the_tor_kind() {
+    let world = World::new(0);
+    let net = world.net();
+    let worker = sim_worker(&net, 0, Route::Refused);
+    let kinds = world.block_on(async move {
+        let mut kinds = Vec::new();
+        for key in KEYS {
+            let request = Request::post("http://rpc.sim/echo").with_body(b"{}".to_vec());
+            let request = match key {
+                Some(key) => request.with_fields(anon_rpc::RequestFields(vec![(
+                    "anonOptions".into(),
+                    anon_rpc::Value::Map(vec![(
+                        "isolationKey".into(),
+                        anon_rpc::Value::String(key.into()),
+                    )]),
+                )])),
+                None => request,
+            };
+            let error = worker.fetch(request).await.expect_err("the exit refuses");
+            let kind = error
+                .details()
+                .iter()
+                .find_map(|(name, value)| match value {
+                    anon_rpc::Value::String(kind) if name == "torKind" => Some(kind.clone()),
+                    _ => None,
+                });
+            kinds.push((key, error.code(), kind, error.is_tor_exit_failure()));
+        }
+        kinds
+    });
+    for (key, code, kind, exit) in kinds.expect("the run finishes") {
+        assert_eq!(code, ErrorCode::NetworkError, "key {key:?}");
+        assert_eq!(kind.as_deref(), Some(REFUSAL_KIND), "key {key:?}");
+        assert!(exit, "key {key:?}: not an exit failure");
+    }
 }
 
 #[test]

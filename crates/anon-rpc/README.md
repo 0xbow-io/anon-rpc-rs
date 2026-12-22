@@ -76,6 +76,8 @@ This crate no longer runs worker bundles: the native worker-bundle host, its Qui
 
 `Error::details()` carries a failure's details (SPEC §8), plain values keyed by name, such as `torKind` from a Tor worker.
 
+A call whose Tor stream the client ended with a Tor error fails with `network-error` and that error's name as `torKind`, on the native and browser lanes alike. An exit that refused the stream before `CONNECTED` is one such error. `Error::is_tor_exit_failure()` reads the name.
+
 ## Platform packages
 
 The [Swift package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/swift), the [Kotlin package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/kotlin), and the [Flutter package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/flutter) bring `AnonRpcWorker` to iOS, macOS, and Android through this crate's C ABI, `anon-rpc-c-abi`. The [Node package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/node) binds the crate through a Node-API add-on. The [React Native package](https://github.com/0xbow-io/anon-rpc-rs/tree/main/packages/react-native) reaches the crate through the Swift and Kotlin packages.

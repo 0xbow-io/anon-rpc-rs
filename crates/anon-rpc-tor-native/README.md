@@ -35,6 +35,9 @@ The handle's methods:
 `is_storage()`, `is_corrupted_state()` and `is_obsolete()` answer the questions
 `anon-rpc` asks of a Tor error.
 
+A read or write on a `TorStream` that the client ended with a Tor error
+fails with `NetError::Failed` and the kind's name.
+
 `Dirs::platform()` puts state under the platform's local data directory and the
 directory cache under its cache directory, both in an `anon-rpc` folder.
 

@@ -11,7 +11,7 @@ use channel::{mpsc, oneshot};
 use poll_loop::{BoxFuture, ByteStream, NetError};
 use tls_stream::TlsStream;
 
-use crate::{Body, Error, ErrorCode, Headers, body::Stream, fetch::Origin, shelf::Shelf};
+use crate::{Body, Error, ErrorCode, Headers, Value, body::Stream, fetch::Origin, shelf::Shelf};
 
 pub(crate) const READ_BYTES: usize = 16 * 1024;
 pub(crate) const INBOX_BYTES_FIRST: usize = 4 * 1024;
@@ -726,9 +726,17 @@ pub(crate) fn net_error(error: NetError) -> Error {
         }
         NetError::Timeout => Error::new(ErrorCode::NetworkError, "HTTP: the connection timed out"),
         NetError::Reset => Error::new(ErrorCode::NetworkError, "HTTP: connection reset"),
+        NetError::Failed(kind) => tor_kind(
+            Error::new(ErrorCode::NetworkError, "HTTP: connection reset"),
+            kind,
+        ),
         NetError::Shutdown => Error::closed(),
         other => Error::new(ErrorCode::NetworkError, format!("HTTP: {other:?}")),
     }
+}
+
+pub(crate) fn tor_kind(error: Error, kind: &str) -> Error {
+    error.with_details(vec![("torKind".into(), Value::String(kind.into()))])
 }
 
 fn head_error(error: http1::HeadError) -> Error {
