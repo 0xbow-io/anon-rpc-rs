@@ -57,6 +57,14 @@ while let Some(output) = client.poll_output() {
   failed channel. Each flush seals and sends every waiting record, up
   to the 1 MiB plain outbox. A burst, such as the `CREATE2` cells of
   every circuit waiting on a new channel, goes out in one pass.
+- An open that finds no built circuit for its isolation key and port
+  waits on a building circuit launched for that key and port, as Arti
+  and C tor do. It launches one only when none is building. It never
+  waits on an unisolated preemptive circuit, which the first stream to
+  begin on it claims for its own key. If that circuit fails,
+  every open waiting on it counts an attempt and the first launches
+  the next. At most 256 opens wait, so every waiter fits the circuit's
+  256 streams.
 - Directory requests accept `deflate, identity, x-zstd`. Arti also
   accepts `x-tor-lzma`, and a cache then sends the consensus in LZMA,
   which it prefers to zstd for stored documents. On the consensus of
@@ -158,7 +166,10 @@ while let Some(output) = client.poll_output() {
   the TLS `ClientHello` then reach the exit without waiting a round
   trip for `CONNECTED`. A refusal or a lost circuit before `CONNECTED`
   ends the stream with `Output::Ended` and the failure's kind. Onion
-  streams still wait for `CONNECTED`.
+  streams still wait for `CONNECTED`. The client emits
+  `Output::Connected` when a stream reads `CONNECTED`, so a host can tell
+  a refusal, which the destination never saw, from a stream lost after
+  the exit opened it.
 - An exit gets 10 seconds to answer `BEGIN`, as in C tor. When it
   doesn't, the client ends the stream there with reason `TIMEOUT` and
   puts no new stream on that circuit. It begins the stream again on

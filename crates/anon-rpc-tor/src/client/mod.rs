@@ -185,6 +185,9 @@ pub enum Output {
         request: RequestId,
         stream: StreamId,
     },
+    Connected {
+        stream: StreamId,
+    },
     Data {
         stream: StreamId,
         bytes: Vec<u8>,

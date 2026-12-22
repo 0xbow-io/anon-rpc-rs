@@ -77,6 +77,7 @@ pub enum FetchError {
     ResponseTooLarge,
     ClosedEarly,
     Tor(Kind),
+    Lost(Kind),
     Busy,
     Unavailable,
 }
@@ -91,7 +92,7 @@ impl FetchError {
             | Self::Body(_)
             | Self::TooManyInterims
             | Self::Stalled => "protocol-error",
-            Self::ClosedEarly | Self::Tor(_) | Self::Unavailable => "network-error",
+            Self::ClosedEarly | Self::Tor(_) | Self::Lost(_) | Self::Unavailable => "network-error",
             Self::Busy => "queue-full",
             Self::NoRoots => "internal-error",
         }
@@ -140,6 +141,7 @@ pub(crate) struct Exchange {
     phase: Phase,
     plain_in: Vec<u8>,
     resumed: bool,
+    connected: bool,
     reusable: bool,
 }
 
@@ -237,6 +239,7 @@ impl Exchange {
             phase: Phase::Opening,
             plain_in: Vec::new(),
             resumed: false,
+            connected: false,
             reusable: false,
         })
     }
@@ -249,6 +252,7 @@ impl Exchange {
             phase: Phase::Opening,
             plain_in: Vec::new(),
             resumed: true,
+            connected: true,
             reusable: false,
         })
     }
@@ -303,8 +307,13 @@ impl Exchange {
         }
     }
 
+    pub(crate) fn connected(&mut self) {
+        self.connected = true;
+    }
+
     pub(crate) fn closed(&mut self, kind: Option<Kind>, out: &mut Vec<Step>) {
         let phase = core::mem::replace(&mut self.phase, Phase::Done);
+        let unsent = matches!(phase, Phase::Opening | Phase::Handshaking) && !self.connected;
         let error = match (phase, kind) {
             (Phase::Done, _) => return,
             (Phase::Body(reader), None) => match reader.close() {
@@ -312,7 +321,8 @@ impl Exchange {
                 Err(_) if sim_canary!("http-truncated-ok") => return out.push(Step::Done),
                 Err(error) => FetchError::Body(error),
             },
-            (_, Some(kind)) => FetchError::Tor(kind),
+            (_, Some(kind)) if unsent => FetchError::Tor(kind),
+            (_, Some(kind)) => FetchError::Lost(kind),
             (_, None) => FetchError::ClosedEarly,
         };
         out.push(Step::Failed(error));

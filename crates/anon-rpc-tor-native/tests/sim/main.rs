@@ -6,11 +6,11 @@ mod verdict;
 
 use anon_rpc_tor_native::sim::CANARIES;
 
-use crate::plan::{Fault, Plan, burst, plan, shrink_steps};
+use crate::plan::{Fault, GROUPS, Plan, burst, plan, shrink_steps};
 use crate::run::{Opened, Outcome, run};
 use crate::verdict::{Verdict, verdict};
 
-const SEEDS: &[u64] = &[0, 1, 3, 4, 5, 7, 8, 10, 13, 14, 15, 17, 19, 24, 1009];
+const SEEDS: &[u64] = &[0, 1, 3, 4, 5, 7, 8, 10, 13, 14, 15, 17, 19, 24, 91, 1009];
 
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
@@ -71,6 +71,7 @@ fn committed_seeds_replay_and_hold() {
 }
 
 const BURST_SEEDS: &[u64] = &[0, 1, 2];
+const BURST_LAUNCHES_PER_GROUP_MAX: u64 = 3;
 
 #[test]
 fn a_burst_of_opens_before_bootstrap_answers_every_open() {
@@ -81,13 +82,23 @@ fn a_burst_of_opens_before_bootstrap_answers_every_open() {
             first.digest, again.digest,
             "burst seed {seed} replayed differently"
         );
+        let launches = first
+            .observed
+            .spans
+            .iter()
+            .filter(|span| span.component == "circuit" && span.event == "launch")
+            .count();
         println!(
-            "burst seed {seed}: boot {} ms, done {} ms, {verdict:?}",
+            "burst seed {seed}: boot {} ms, done {} ms, {launches} launches, {verdict:?}",
             first.observed.boot_ms, first.observed.done_ms
         );
         if let Verdict::Fail(reason) = verdict {
             panic!("burst seed {seed} failed: {reason}");
         }
+        assert!(
+            u64::try_from(launches).expect("few") <= GROUPS * BURST_LAUNCHES_PER_GROUP_MAX,
+            "burst seed {seed} launched {launches} circuits for {GROUPS} isolation groups"
+        );
         assert!(
             matches!(verdict, Verdict::Pass(_)),
             "burst seed {seed}: {verdict:?}"

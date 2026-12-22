@@ -96,9 +96,12 @@ redirects: a `3xx` reaches the caller as it is.
 
 An `anonOptions.isolationKey` maps to the client's `IsolationKey`, so
 calls under different keys never share a circuit. Calls without a key
-share one further key. A call that fails carries `code`, and a failure
-inside Tor carries `torKind` with the client's error kind. Each call logs
-one span with its stream, TLS, head and body times.
+share one further key. A call that fails carries `code`. A call whose
+exit refused its stream before `CONNECTED` and before the request was
+written carries `torKind` with the client's error kind. A stream lost
+after that carries no `torKind`, because the destination might have the
+request. Each call logs one span with its stream, TLS, head and body
+times.
 
 The module takes the time only from the events it's handed, so the spans
 of a step that runs inside one call read 0 ms. The worker times each call

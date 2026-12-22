@@ -31,6 +31,7 @@ impl<T: Transport> Driver<T> {
             }
             Output::Bootstrapped => self.bootstrapped(),
             Output::Opened { request, stream } => self.opened(request, stream),
+            Output::Connected { stream } => self.deliver(stream, Chunk::Connected),
             Output::Data { stream, bytes } => self.deliver(stream, Chunk::Data(bytes)),
             Output::Ended { stream, kind } => self.deliver(stream, Chunk::End(kind)),
             Output::Failed {

@@ -201,8 +201,8 @@ async fn echo(
         Err(failure) => return Opened::Refused(failure),
     };
     let mut echoed = Vec::new();
-    if write_all(&mut stream, &sent).await.is_err() {
-        return broke(&stream, &echoed);
+    if let Err(error) = write_all(&mut stream, &sent).await {
+        return broke(&stream, &echoed, &error);
     }
     if read_delay_ms > 0 {
         let _ = net.sleep_until_ms(net.now_ms() + read_delay_ms).await;
@@ -211,7 +211,14 @@ async fn echo(
     // Bound: each turn reads at least one byte or returns.
     while echoed.len() < sent.len() {
         match poll_fn(|cx| stream.poll_read(cx, &mut buf)).await {
-            Ok(0) | Err(_) => return broke(&stream, &echoed),
+            Ok(0) => {
+                return broke(
+                    &stream,
+                    &echoed,
+                    &NetError::Io(std::io::ErrorKind::UnexpectedEof),
+                );
+            }
+            Err(error) => return broke(&stream, &echoed, &error),
             Ok(read) => echoed.extend_from_slice(&buf[..read]),
         }
     }
@@ -221,7 +228,20 @@ async fn echo(
     }
 }
 
-fn broke(stream: &TorStream, echoed: &[u8]) -> Opened {
+fn broke(stream: &TorStream, echoed: &[u8], error: &NetError) -> Opened {
+    match stream.end_kind() {
+        Some(kind) if stream.is_connected() => assert_eq!(
+            *error,
+            NetError::Reset,
+            "a connected stream that ended with {kind:?} read {error}"
+        ),
+        Some(kind) => assert_eq!(
+            *error,
+            NetError::Failed(kind.name()),
+            "a stream refused before CONNECTED with {kind:?} read {error}"
+        ),
+        None => {}
+    }
     Opened::Broke {
         read: echoed.len(),
         kind: stream.end_kind().map(|kind| kind.name().to_owned()),

@@ -75,6 +75,7 @@ pub enum Fault {
     ResetCache { relay: usize },
     SilentRelay { relay: usize },
     SilentExit { relay: usize },
+    GuardHangsUp,
     MitmTls { relay: usize },
     BrokenTls { relay: usize },
     ClockSkew,
@@ -266,6 +267,82 @@ pub fn silent_exit_plan(seed: u64) -> Plan {
         },
         warm: Warm::Cold,
         refresh: false,
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+pub const BURST_OPENS: u64 = 60;
+pub const BURST_KEYS: u64 = 3;
+pub const BURST_PAYLOAD_LEN: usize = 600;
+pub const FULL_CIRCUIT_OPENS: usize = 256;
+
+fn burst_opens() -> Vec<OpenPlan> {
+    (0..BURST_OPENS)
+        .map(|request| OpenPlan {
+            isolation: request % BURST_KEYS,
+            payload_len: BURST_PAYLOAD_LEN,
+        })
+        .collect()
+}
+
+pub fn burst_plan(seed: u64) -> Plan {
+    Plan {
+        opens: burst_opens(),
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+pub fn full_circuit_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::None,
+        opens: (0..FULL_CIRCUIT_OPENS)
+            .map(|_| OpenPlan {
+                isolation: 0,
+                payload_len: BURST_PAYLOAD_LEN,
+            })
+            .collect(),
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+pub fn silent_exit_burst_plan(seed: u64) -> Plan {
+    Plan {
+        opens: burst_opens(),
+        ..silent_exit_plan(seed)
+    }
+}
+
+pub fn silent_relay_burst_plan(seed: u64) -> Plan {
+    let mut rng = seeded(seed, b"client-silent-relay-burst");
+    let middle = FALLBACKS_FROM + FALLBACKS;
+    Plan {
+        fault: Fault::SilentRelay {
+            relay: middle + pick(&mut rng, (RELAYS - middle) as u64),
+        },
+        warm: Warm::Cold,
+        refresh: false,
+        opens: burst_opens(),
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+pub const HANG_UP_PAYLOAD_LEN: usize = 16_000;
+
+pub fn guard_hangs_up_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::GuardHangsUp,
+        warm: Warm::Cold,
+        refresh: false,
+        opens: (0..BURST_OPENS)
+            .map(|request| OpenPlan {
+                isolation: request % BURST_KEYS,
+                payload_len: HANG_UP_PAYLOAD_LEN,
+            })
+            .collect(),
         onion: None,
         ..plan(seed)
     }
@@ -644,6 +721,7 @@ pub struct Driver {
     events_seen: usize,
     unsent: BTreeMap<StreamId, Vec<u8>>,
     exiting: bool,
+    hung_up: bool,
 }
 
 fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
@@ -708,6 +786,7 @@ impl Driver {
             events_seen: 0,
             unsent: BTreeMap::new(),
             exiting: false,
+            hung_up: false,
         }
     }
 
@@ -793,6 +872,7 @@ impl Driver {
             Output::Span(span) => self.observed.spans.push(span),
             Output::Bootstrapped => self.observed.bootstrapped += 1,
             Output::Opened { request, stream } => self.on_opened(request, stream),
+            Output::Connected { .. } => {}
             Output::Data { stream, bytes } => {
                 if let Some(request) = self.requests.get(&stream) {
                     self.observed
@@ -978,6 +1058,29 @@ impl Driver {
             || (self.observed.bootstrapped > 0 && resolved >= opens && self.md_settled())
     }
 
+    fn mid_stream(&self) -> bool {
+        self.observed.sent.iter().any(|(request, sent)| {
+            self.observed
+                .echoed
+                .get(request)
+                .is_some_and(|echoed| !echoed.is_empty() && echoed.len() < sent.len())
+        })
+    }
+
+    fn hang_up_guards(&mut self) {
+        self.hung_up = true;
+        let guards: Vec<ConnId> = self
+            .links
+            .iter()
+            .filter(|(_, link)| link.relay < GUARDS)
+            .map(|(conn, _)| *conn)
+            .collect();
+        for conn in guards {
+            self.links.remove(&conn);
+            self.feed(Input::Closed { conn });
+        }
+    }
+
     fn md_settled(&self) -> bool {
         self.observed.spans.iter().any(|span| {
             span.component == Component::Boot
@@ -1011,6 +1114,9 @@ impl Driver {
             }
             let delivered = self.deliver_pending();
             let exchanged = self.exchange();
+            if plan.fault == Fault::GuardHangsUp && !self.hung_up && self.mid_stream() {
+                self.hang_up_guards();
+            }
             let busy = delivered
                 || exchanged
                 || self.links.values().any(|link| !link.from_client.is_empty());

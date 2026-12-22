@@ -173,7 +173,7 @@ enum End {
     TooManyInterims,
     ClosedEarly,
     Body,
-    Tor,
+    Lost,
 }
 
 struct Expected {
@@ -184,7 +184,7 @@ struct Expected {
 
 fn expected(plan: &HttpPlan, wire: &Wire, cut: usize) -> Expected {
     let early = match plan.ending {
-        Ending::Reset => End::Tor,
+        Ending::Reset => End::Lost,
         Ending::Clean | Ending::Truncate => End::ClosedEarly,
     };
     let limit = usize::from(INTERIMS_MAX);
@@ -209,7 +209,7 @@ fn expected(plan: &HttpPlan, wire: &Wire, cut: usize) -> Expected {
     let end = match (plan.no_body(), wire.framing, plan.ending) {
         (true, _, _) | (false, Framing::UntilClose, Ending::Clean | Ending::Truncate) => End::Done,
         (false, Framing::Length | Framing::Chunked, _) if whole => End::Done,
-        (false, _, Ending::Reset) => End::Tor,
+        (false, _, Ending::Reset) => End::Lost,
         (false, _, Ending::Clean | Ending::Truncate) => End::Body,
     };
     let body_len = match (end, wire.framing) {
@@ -367,7 +367,7 @@ fn check(
             Step::Failed(FetchError::TooManyInterims) => end = Some(End::TooManyInterims),
             Step::Failed(FetchError::ClosedEarly) => end = Some(End::ClosedEarly),
             Step::Failed(FetchError::Body(_)) => end = Some(End::Body),
-            Step::Failed(FetchError::Tor(kind)) if *kind == RESET_KIND => end = Some(End::Tor),
+            Step::Failed(FetchError::Lost(kind)) if *kind == RESET_KIND => end = Some(End::Lost),
             other => return Err(format!("an unexpected {other:?}")),
         }
     }
@@ -387,4 +387,162 @@ fn check(
         ));
     }
     Ok(())
+}
+
+const LOSS_REPLY_HEAD: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Le";
+const LOSS_REPLY_BODY: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n01234";
+const LOSS_REPLY_WHOLE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+
+#[derive(Clone, Copy, Debug)]
+pub struct Loss {
+    pub name: &'static str,
+    pub scheme: Scheme,
+    pub connected: bool,
+    pub reply: &'static [u8],
+    pub reused: bool,
+    pub kind: Kind,
+    pub exit_failure: bool,
+}
+
+const fn loss(name: &'static str, scheme: Scheme, connected: bool, kind: Kind) -> Loss {
+    Loss {
+        name,
+        scheme,
+        connected,
+        reply: b"",
+        reused: false,
+        kind,
+        exit_failure: false,
+    }
+}
+
+pub const LOSSES: &[Loss] = &[
+    Loss {
+        exit_failure: true,
+        ..loss(
+            "tls refused before CONNECTED",
+            Scheme::Https,
+            false,
+            Kind::ExitPolicyRejected,
+        )
+    },
+    loss(
+        "plain refused with the request queued",
+        Scheme::Http,
+        false,
+        Kind::ExitPolicyRejected,
+    ),
+    loss(
+        "tls lost in the handshake",
+        Scheme::Https,
+        true,
+        Kind::CircuitCollapse,
+    ),
+    loss(
+        "plain lost after the request",
+        Scheme::Http,
+        true,
+        Kind::RemoteStreamReset,
+    ),
+    loss(
+        "circuit collapse after the request",
+        Scheme::Http,
+        true,
+        Kind::CircuitCollapse,
+    ),
+    Loss {
+        reply: LOSS_REPLY_HEAD,
+        ..loss(
+            "lost in the response head",
+            Scheme::Http,
+            true,
+            Kind::CircuitCollapse,
+        )
+    },
+    Loss {
+        reply: LOSS_REPLY_BODY,
+        ..loss(
+            "lost in the response body",
+            Scheme::Http,
+            true,
+            Kind::RemoteStreamReset,
+        )
+    },
+    Loss {
+        reused: true,
+        ..loss(
+            "lost on a reused connection",
+            Scheme::Http,
+            true,
+            Kind::CircuitCollapse,
+        )
+    },
+];
+
+pub fn judge_losses() -> Result<(), String> {
+    let roots = crate::roots::load(crate::roots::ROOTS_FILE)
+        .map_err(|error| format!("the roots are unreadable: {error:?}"))?
+        .roots;
+    let mut wrong = Vec::new();
+    for case in LOSSES {
+        let got = lose(case, &roots).map_err(|why| format!("{}: {why}", case.name))?;
+        let wanted = if case.exit_failure {
+            FetchError::Tor(case.kind)
+        } else {
+            FetchError::Lost(case.kind)
+        };
+        if got != wanted || got.tor_kind().is_some() != case.exit_failure {
+            wrong.push(format!(
+                "{}: ended with {got:?}, expected {wanted:?}",
+                case.name
+            ));
+        }
+    }
+    if wrong.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{} of {} rows:\n{}",
+        wrong.len(),
+        LOSSES.len(),
+        wrong.join("\n")
+    ))
+}
+
+fn lose(
+    case: &Loss,
+    roots: &alloc::sync::Arc<tls_client::roots::Roots>,
+) -> Result<FetchError, String> {
+    let sent = Request {
+        method: "POST".to_string(),
+        scheme: case.scheme,
+        host: "echo.test".to_string(),
+        port: 443,
+        authority: "echo.test".to_string(),
+        target: "/".to_string(),
+        headers: Vec::new(),
+        body: b"{}".to_vec(),
+    };
+    let mut steps = Vec::new();
+    let mut exchange = Exchange::new(&sent, &provider::SIM, Some(roots), 0)
+        .map_err(|error| format!("the exchange refused the request: {error:?}"))?;
+    if case.reused {
+        exchange.connected();
+        exchange.start(&mut steps);
+        exchange.receive(LOSS_REPLY_WHOLE, &mut steps);
+        let wire = exchange
+            .into_idle()
+            .ok_or("a whole response closed the connection")?;
+        exchange = Exchange::resume(wire, &sent)
+            .map_err(|error| format!("the open connection refused the request: {error:?}"))?;
+    } else if case.connected {
+        exchange.connected();
+    }
+    exchange.start(&mut steps);
+    exchange.receive(case.reply, &mut steps);
+    exchange.closed(Some(case.kind), &mut steps);
+    match steps.last() {
+        Some(Step::Failed(error)) => Ok(*error),
+        other => Err(format!("the exchange ended with {other:?}")),
+    }
 }
