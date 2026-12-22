@@ -105,7 +105,7 @@ With the `sim` feature, `sim::arm(config, Some(name))` returns a copy of a confi
 - `close-skips-close-notify` closes the transport without sending `close_notify`.
 - `eof-reads-as-end` reads a transport that ends without `close_notify` as a clean end.
 
-`tests/sim.rs` runs a `rustls` `ServerConnection` as an in-memory server inside a `poll_loop::sim::World`. Echo clients send a seeded payload and close with `close_notify`. Cut clients have the server close the transport without `close_notify` and expect `Io(UnexpectedEof)`. A wrong-name client expects `Certificate(HostnameMismatch)`. The committed seeds run with no faults, with refused connections and resets, and with delays. A seed fails when any of these happen:
+`interop/tests/sim.rs` runs a `rustls` `ServerConnection` as an in-memory server inside a `poll_loop::sim::World`. Echo clients send a seeded payload and close with `close_notify`. Cut clients have the server close the transport without `close_notify` and expect `Io(UnexpectedEof)`. A wrong-name client expects `Certificate(HostnameMismatch)`. The committed seeds run with no faults, with refused connections and resets, and with delays. A seed fails when any of these happen:
 
 - An echo differs.
 - A cut reads as a clean end.
