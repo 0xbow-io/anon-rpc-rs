@@ -165,6 +165,33 @@ impl Disk for SimDisk {
         })
     }
 
+    fn append(
+        &mut self,
+        area: Area,
+        name: &str,
+        offset_bytes: u64,
+        bytes: &[u8],
+    ) -> Result<(), DiskError> {
+        let fault = self.fault;
+        self.with(|files| {
+            if fault == DiskFault::Full {
+                files.refused_writes += 1;
+                return Err(DiskError::Full);
+            }
+            let file = files
+                .map
+                .get_mut(&(area, name.to_owned()))
+                .ok_or(DiskError::Io(ErrorKind::NotFound))?;
+            let offset = usize::try_from(offset_bytes).map_err(|_| DiskError::TooLarge)?;
+            if file.len() < offset {
+                return Err(DiskError::Io(ErrorKind::UnexpectedEof));
+            }
+            file.truncate(offset);
+            file.extend_from_slice(bytes);
+            Ok(())
+        })
+    }
+
     fn rename(&mut self, area: Area, from: &str, to: &str) -> Result<(), DiskError> {
         let holder = self.holder;
         self.with(|files| {

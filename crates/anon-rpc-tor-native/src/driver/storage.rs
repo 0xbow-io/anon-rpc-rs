@@ -73,6 +73,16 @@ impl Pending {
         assert!(self.in_flight() <= IN_FLIGHT_MAX);
     }
 
+    pub(super) fn append(&mut self, key: Key, offset_bytes: u64, bytes: Vec<u8>, started_ms: u64) {
+        let future = self.storage.append(key, offset_bytes, bytes);
+        self.stores.push(Job {
+            key,
+            started_ms,
+            future,
+        });
+        assert!(self.in_flight() <= IN_FLIGHT_MAX);
+    }
+
     pub(super) fn move_aside(&mut self, reply: oneshot::Sender<Option<Vec<String>>>) {
         if self.recovers.len() >= STORAGE_JOBS_MAX as usize {
             drop(reply.send(None));
@@ -157,8 +167,19 @@ impl<T: Transport> Driver<T> {
                 let Some(output) = client.poll_output() else {
                     break;
                 };
-                if let Output::Store { key, bytes } = output {
-                    self.storage.store(key, bytes, self.net.now_ms());
+                match output {
+                    Output::Store { key, bytes } => {
+                        self.storage.store(key, bytes, self.net.now_ms());
+                    }
+                    Output::Append {
+                        key,
+                        offset_bytes,
+                        bytes,
+                    } => {
+                        let now_ms = self.net.now_ms();
+                        self.storage.append(key, offset_bytes, bytes, now_ms);
+                    }
+                    _ => {}
                 }
             }
         }

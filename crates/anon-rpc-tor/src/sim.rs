@@ -168,6 +168,22 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A guard the new consensus no longer lists stays usable.",
     },
     Canary {
+        name: "client-refresh-forgets-microdescs",
+        sentence: "A refresh keeps none of the microdescriptors the client held, and reads none from the store.",
+    },
+    Canary {
+        name: "client-appends-after-torn-tail",
+        sentence: "The client appends microdescriptors after a torn line at the end of the stored file.",
+    },
+    Canary {
+        name: "client-keeps-torn-microdescriptor",
+        sentence: "The client keeps a torn last microdescriptor in the stored file and appends after it.",
+    },
+    Canary {
+        name: "client-compaction-drops-first",
+        sentence: "Rewriting the stored microdescriptors without the stale ones also leaves out the first one still listed.",
+    },
+    Canary {
         name: "client-stale-directory-cache",
         sentence: "The cached directory index outlives the microdescriptors added after it.",
     },

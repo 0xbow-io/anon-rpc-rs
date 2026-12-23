@@ -22,6 +22,7 @@ pub(crate) const RELAY_NTOR_V3: u8 = 4;
 pub(crate) const FLOWCTRL_CC: u8 = 2;
 pub(crate) const DIRCACHE_V2: u8 = 2;
 const PROTOCOL_MEMO_LEN_MAX: usize = 32;
+const ADOPTED_CHUNK_LEN: usize = 512;
 
 const FLAG_MAP: [(u16, u16); 9] = [
     (dir::flags::FAST, Flags::FAST),
@@ -66,6 +67,18 @@ impl NetMd {
                 ranges: &self.ipv6_ranges,
             },
         }
+    }
+}
+
+pub(crate) trait HeldMd {
+    fn md(&self) -> &NetMd;
+
+    fn mark_added(&self) {}
+}
+
+impl HeldMd for NetMd {
+    fn md(&self) -> &NetMd {
+        self
     }
 }
 
@@ -275,7 +288,10 @@ impl NetDir {
             .collect()
     }
 
-    pub(crate) fn add_microdescs(&mut self, found: &BTreeMap<[u8; MD_DIGEST_LEN], NetMd>) -> usize {
+    pub(crate) fn add_microdescs<M: HeldMd>(
+        &mut self,
+        found: &BTreeMap<[u8; MD_DIGEST_LEN], M>,
+    ) -> usize {
         let mut matched = self.matched(found);
         crate::order::sort_by_prefix(
             &mut matched,
@@ -283,7 +299,8 @@ impl NetDir {
             |&(position, _)| position,
         );
         let mut added = 0usize;
-        for (position, md) in matched {
+        for (position, held) in matched {
+            let md = held.md();
             if self.ntor_keys.len() >= MICRODESCS_MAX {
                 break;
             }
@@ -295,6 +312,7 @@ impl NetDir {
             self.ntor_keys.push(md.ntor_key);
             self.table.set_microdesc(position, &md.input());
             relay.md = Some(index);
+            held.mark_added();
             added += 1;
         }
         if added > 0 {
@@ -311,6 +329,78 @@ impl NetDir {
         }
         if added > 0 && !sim_canary!("client-stale-directory-cache") {
             self.index = OnceCell::new();
+        }
+        added
+    }
+
+    fn held_by_digest(&self) -> Vec<u32> {
+        let mut held: Vec<u32> = (0..self.relays.len())
+            .filter(|&position| {
+                self.relays
+                    .get(position)
+                    .is_some_and(|relay| relay.md.is_some())
+            })
+            .filter_map(|position| u32::try_from(position).ok())
+            .collect();
+        let digest = |position: u32| {
+            self.relays
+                .get(position as usize)
+                .map(|relay| relay.md_digest)
+        };
+        crate::order::sort_by_prefix(
+            &mut held,
+            |&position| {
+                digest(position).map_or(u64::MAX, |digest| crate::order::digest_prefix(&digest))
+            },
+            |&position| digest(position),
+        );
+        held
+    }
+
+    fn net_md(&self, position: usize) -> Option<([u8; MD_DIGEST_LEN], NetMd)> {
+        let relay = self.relays.get(position)?;
+        let ntor_key = *self.ntor_keys.get(relay.md? as usize)?;
+        let md = self.table.relays().get(position)?.microdesc.as_ref()?;
+        let net_md = NetMd {
+            ed25519_id: md.ed25519_id,
+            ntor_key,
+            family: self.table.family_ids(md).to_vec(),
+            ipv4_ranges: self.table.policy(md, false).ranges.to_vec(),
+            ipv6_ranges: self.table.policy(md, true).ranges.to_vec(),
+        };
+        Some((relay.md_digest, net_md))
+    }
+
+    pub(crate) fn adoptable(&self, old: &NetDir) -> Vec<u32> {
+        let held = old.held_by_digest();
+        let old_digest = |position: u32| {
+            old.relays
+                .get(position as usize)
+                .map_or([0xff; MD_DIGEST_LEN], |relay| relay.md_digest)
+        };
+        let mut matched: Vec<u32> = Vec::new();
+        for &position in &self.missing {
+            let Some(relay) = self.relays.get(position as usize) else {
+                continue;
+            };
+            let at = held.partition_point(|&held_at| old_digest(held_at) < relay.md_digest);
+            let same = |held_at: &&u32| old_digest(**held_at) == relay.md_digest;
+            if let Some(&held_at) = held.get(at).filter(same) {
+                matched.push(held_at);
+            }
+        }
+        matched.dedup();
+        matched
+    }
+
+    pub(crate) fn adopt(&mut self, old: &NetDir, adoptable: &[u32]) -> usize {
+        let mut added = 0usize;
+        for chunk in adoptable.chunks(ADOPTED_CHUNK_LEN) {
+            let found: BTreeMap<[u8; MD_DIGEST_LEN], NetMd> = chunk
+                .iter()
+                .filter_map(|&held_at| old.net_md(held_at as usize))
+                .collect();
+            added += self.add_microdescs(&found);
         }
         added
     }
@@ -352,10 +442,7 @@ impl NetDir {
             .is_ok_and(|weights| has_enough_paths(relays, &weights, params.paths_pct_min))
     }
 
-    fn matched<'f>(
-        &self,
-        found: &'f BTreeMap<[u8; MD_DIGEST_LEN], NetMd>,
-    ) -> Vec<(usize, &'f NetMd)> {
+    fn matched<'f, M>(&self, found: &'f BTreeMap<[u8; MD_DIGEST_LEN], M>) -> Vec<(usize, &'f M)> {
         let digest_at = |position: u32| {
             self.relays
                 .get(position as usize)

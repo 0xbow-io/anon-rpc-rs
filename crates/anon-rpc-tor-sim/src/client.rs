@@ -111,6 +111,7 @@ pub enum Fault {
     PermissionDenied,
     CacheReadFailed,
     FullDisk,
+    TornAppend,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -260,6 +261,8 @@ pub struct Observed {
     pub learned_close_ms: Option<u64>,
     pub stored: BTreeMap<Key, Vec<u8>>,
     pub held_microdesc_len: usize,
+    pub torn_appends: u32,
+    pub md_file: Option<MdFileCheck>,
     pub idle_links: Option<usize>,
     pub refresh_unended: bool,
     pub guard_link_open: Option<bool>,
@@ -417,6 +420,16 @@ fn silent(fault: Fault, relay: usize) -> bool {
         Fault::SilentConnect { relay: silent } => silent == relay,
         Fault::SilentFallbacks => (FALLBACKS_FROM + 2..FALLBACKS_FROM + FALLBACKS).contains(&relay),
         _ => false,
+    }
+}
+
+pub fn torn_append_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::TornAppend,
+        warm: Warm::Everything,
+        refresh: true,
+        onion: None,
+        ..drawn_plan(seed)
     }
 }
 
@@ -954,6 +967,15 @@ pub fn transport(world: &World, plan: &Plan) -> SimTransport {
 pub struct Fs {
     pub files: BTreeMap<Key, Vec<u8>>,
     fault: Fault,
+    tear: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MdFileCheck {
+    pub unstored: usize,
+    pub live_bytes: u64,
+    pub waste_bytes: u64,
+    pub loaded: bool,
 }
 
 impl Fs {
@@ -968,6 +990,24 @@ impl Fs {
                 .map(Vec::as_slice)
                 .ok_or(StorageError::Missing),
         }
+    }
+
+    fn append(&mut self, key: Key, offset_bytes: u64, bytes: &[u8]) -> Result<bool, StorageError> {
+        if self.fault == Fault::FullDisk {
+            return Err(StorageError::Full);
+        }
+        let file = self.files.entry(key).or_default();
+        let offset = usize::try_from(offset_bytes).map_err(|_| StorageError::AccessFailed)?;
+        if file.len() < offset {
+            return Err(StorageError::AccessFailed);
+        }
+        file.truncate(offset);
+        if std::mem::take(&mut self.tear) {
+            file.extend_from_slice(bytes.get(..=bytes.len().div_ceil(2)).unwrap_or(bytes));
+            return Ok(true);
+        }
+        file.extend_from_slice(bytes);
+        Ok(false)
     }
 
     fn store(&mut self, key: Key, bytes: Vec<u8>) -> Result<(), StorageError> {
@@ -1069,6 +1109,7 @@ impl Driver {
             fs: Fs {
                 files,
                 fault: plan.fault,
+                tear: false,
             },
             rng: seeded(seed, b"client-driver"),
             transcript: Sha256::new(),
@@ -1131,26 +1172,7 @@ impl Driver {
 
     fn on_output(&mut self, output: Output) {
         match output {
-            Output::Connect { conn, address } => {
-                let relay = self.relay_at(address);
-                if let Some(relay) = relay {
-                    self.observed.connects.push(relay);
-                }
-                if relay.is_some_and(|relay| silent(self.fs.fault, relay)) {
-                    return;
-                }
-                let flapping = self.fs.fault == Fault::GuardsFlap && self.mono_ms < GUARDS_BACK_MS;
-                let down = self.network_down();
-                self.observed.down_connects += u32::from(down);
-                let ok = !down
-                    && relay.is_some_and(|relay| {
-                        !self.refused.contains(&relay) && (!flapping || relay >= GUARDS)
-                    });
-                if let (true, Some(relay)) = (ok, relay) {
-                    self.links.insert(conn, Link::new(relay));
-                }
-                self.pending.push(Pending::Connected(conn, ok));
-            }
+            Output::Connect { conn, address } => self.on_connect(conn, address),
             Output::Send { conn, bytes } => {
                 if let Some(link) = self.links.get_mut(&conn) {
                     link.from_client.extend_from_slice(&bytes);
@@ -1161,17 +1183,12 @@ impl Driver {
             }
             Output::WakeAt { now_ms } => self.wake_ms = Some(now_ms),
             Output::Load { key } => self.pending.push(Pending::Loaded(key)),
-            Output::Store { key, bytes } => {
-                let small = matches!(key, Key::Guards | Key::Cbt);
-                if small && self.fs.files.get(&key) == Some(&bytes) {
-                    self.observed.redundant_stores += 1;
-                }
-                if key == Key::Guards && !self.exiting {
-                    self.observed.guard_stores_ms.push(self.mono_ms);
-                }
-                let result = self.fs.store(key, bytes);
-                self.pending.push(Pending::Stored(key, result));
-            }
+            Output::Store { key, bytes } => self.on_store(key, bytes),
+            Output::Append {
+                key,
+                offset_bytes,
+                bytes,
+            } => self.on_append(key, offset_bytes, &bytes),
             Output::Progress { text } => self.observed.progress.push(text),
             Output::Span(span) => self.observed.spans.push(span),
             Output::Bootstrapped => {
@@ -1209,6 +1226,51 @@ impl Driver {
                 }
             }
         }
+    }
+
+    fn on_connect(&mut self, conn: ConnId, address: SocketAddr) {
+        let relay = self.relay_at(address);
+        if let Some(relay) = relay {
+            self.observed.connects.push(relay);
+        }
+        if relay.is_some_and(|relay| silent(self.fs.fault, relay)) {
+            return;
+        }
+        let flapping = self.fs.fault == Fault::GuardsFlap && self.mono_ms < GUARDS_BACK_MS;
+        let down = self.network_down();
+        self.observed.down_connects += u32::from(down);
+        let ok = !down
+            && relay.is_some_and(|relay| {
+                !self.refused.contains(&relay) && (!flapping || relay >= GUARDS)
+            });
+        if let (true, Some(relay)) = (ok, relay) {
+            self.links.insert(conn, Link::new(relay));
+        }
+        self.pending.push(Pending::Connected(conn, ok));
+    }
+
+    fn on_store(&mut self, key: Key, bytes: Vec<u8>) {
+        let small = matches!(key, Key::Guards | Key::Cbt);
+        if small && self.fs.files.get(&key) == Some(&bytes) {
+            self.observed.redundant_stores += 1;
+        }
+        if key == Key::Guards && !self.exiting {
+            self.observed.guard_stores_ms.push(self.mono_ms);
+        }
+        let result = self.fs.store(key, bytes);
+        self.pending.push(Pending::Stored(key, result));
+    }
+
+    fn on_append(&mut self, key: Key, offset_bytes: u64, bytes: &[u8]) {
+        let result = match self.fs.append(key, offset_bytes, bytes) {
+            Ok(true) => {
+                self.observed.torn_appends += 1;
+                Err(StorageError::AccessFailed)
+            }
+            Ok(false) => Ok(()),
+            Err(error) => Err(error),
+        };
+        self.pending.push(Pending::Stored(key, result));
     }
 
     fn on_opened(&mut self, request: RequestId, stream: StreamId) {
@@ -1914,6 +1976,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         files.insert(Key::Cbt, bytes.clone());
     }
     let mut driver = Driver::new(seed, &plan, cold, files);
+    driver.fs.tear = plan.fault == Fault::TornAppend;
     driver.run(&plan);
     let mut served = None;
     if plan.refresh && driver.observed.bootstrapped == 1 && driver.observed.boot_failure.is_none() {
@@ -1925,6 +1988,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         dropped_unlisted(&driver.fs.files, &driver.net, &observed.refresh_dropped);
     observed.events = std::mem::take(&mut driver.net.events);
     observed.stored = driver.fs.files.clone();
+    observed.md_file = Some(md_file_check(&driver.fs.files, &driver.net.dir.docs, false));
     let mut transcript = driver.transcript;
     if plan.warm != Warm::Cold && observed.bootstrapped == 1 {
         let warm_plan = Plan {
@@ -1959,6 +2023,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
             .filter(|digest| stored.contains(digest))
             .count();
         observed.warm_connects = std::mem::take(&mut warm.observed.connects);
+        observed.md_file = Some(md_file_check(&warm.fs.files, &warm.net.dir.docs, true));
         observed.warm_events = std::mem::take(&mut warm.net.events);
         transcript.update(&warm.transcript.finalize());
     }
@@ -1982,6 +2047,44 @@ fn md_requests(events: &[Event]) -> impl Iterator<Item = [u8; 32]> + '_ {
                 ct_base64::decode(name.as_bytes(), ct_base64::Alphabet::StandardUnpadded).ok()?;
             digest.try_into().ok()
         })
+}
+
+fn md_file_check(
+    files: &BTreeMap<Key, Vec<u8>>,
+    docs: &dirauth::Docs,
+    loaded: bool,
+) -> MdFileCheck {
+    let file = files.get(&Key::Microdescs).map_or(&[][..], Vec::as_slice);
+    let text = String::from_utf8_lossy(file);
+    let listed: BTreeSet<[u8; 32]> = anon_rpc_tor::dir::Consensus::parse(&docs.consensus)
+        .map(|consensus| {
+            consensus
+                .relays
+                .iter()
+                .map(|relay| relay.md_digest)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut held = BTreeSet::new();
+    let mut check = MdFileCheck {
+        loaded,
+        ..MdFileCheck::default()
+    };
+    for document in anon_rpc_tor::dir::microdescs(&text) {
+        let len_bytes = u64::try_from(document.text.len()).expect("a length");
+        let digest = anon_rpc_tor::dir::microdesc_digest(document.text);
+        let live = document.parsed.is_ok() && listed.contains(&digest);
+        if live && held.insert(digest) {
+            check.live_bytes += len_bytes;
+        } else {
+            check.waste_bytes += len_bytes;
+        }
+    }
+    check.unstored = listed
+        .iter()
+        .filter(|digest| docs.microdescs.contains_key(*digest) && !held.contains(*digest))
+        .count();
+    check
 }
 
 fn stored_md_digests(files: &BTreeMap<Key, Vec<u8>>, docs: &dirauth::Docs) -> BTreeSet<[u8; 32]> {

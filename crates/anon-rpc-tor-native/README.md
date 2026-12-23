@@ -114,6 +114,9 @@ streams, refuses commands, and waits only for those writes, for at most
 out after that write finishes. The driver passes each finished write to the
 client and issues only the writes it returns. A write still running at that limit is left to finish or stop on
 its own; the staging file and rename keep the old file or the new one whole.
+An append, which the client uses for new microdescriptors only, cuts the file
+to the length the client names and writes after it, with no staging file. A
+write cut short leaves a torn last entry, which the client's next load drops.
 
 A refused read or write reaches the client as `StorageError::Permission`, and
 the bootstrap fails with `Kind::FsPermissions`. A full disk reaches it as

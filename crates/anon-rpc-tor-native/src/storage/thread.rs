@@ -56,6 +56,9 @@ fn run(keeper: &mut Keeper<Box<dyn Disk>>, job: Job) {
             keeper.settle();
         }
         Job::Store(key, bytes, reply) => drop(reply.send(keeper.store(key, &bytes))),
+        Job::Append(key, offset_bytes, bytes, reply) => {
+            reply.send(keeper.append(key, offset_bytes, &bytes)).ok();
+        }
         Job::MoveAside(reply) => drop(reply.send(keeper.move_aside())),
     }
 }

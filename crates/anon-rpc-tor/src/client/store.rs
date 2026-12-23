@@ -1,8 +1,11 @@
 use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::string::String;
 use alloc::vec::Vec;
 
+use super::boot::{Kept, TEXT_LEN_MAX};
 use super::span::Component;
 use super::{Client, Key, Output, StorageError, Transport};
+use crate::dir::Microdesc;
 use crate::kind::Kind;
 use crate::path::guard::GuardSet;
 use crate::path::state;
@@ -10,6 +13,19 @@ use crate::path::state;
 pub(crate) const GUARD_WRITE_GAP_MS: u64 = 5_000;
 pub(crate) const CBT_FLUSH_MS: u64 = 10_000;
 pub(crate) const CBT_UNSAVED_MAX: u32 = 32;
+pub const MD_FILE_WASTE_PERCENT_MAX: u64 = 100;
+const MD_INTRO_LINE: &str = "\nonion-key\n";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MdFile {
+    Unknown,
+    Known { len_bytes: u64, live_bytes: u64 },
+}
+
+fn wasteful(len_bytes: u64, live_bytes: u64) -> bool {
+    let waste_bytes = u128::from(len_bytes.saturating_sub(live_bytes));
+    waste_bytes * 100 > u128::from(live_bytes) * u128::from(MD_FILE_WASTE_PERCENT_MAX)
+}
 
 pub(crate) struct Store {
     loading: BTreeSet<Key>,
@@ -21,6 +37,8 @@ pub(crate) struct Store {
     loaded: bool,
     settled: BTreeMap<Key, Vec<u8>>,
     writing: BTreeMap<Key, Vec<u8>>,
+    md_file: MdFile,
+    md_after: Option<MdFile>,
 }
 
 fn small(key: Key) -> bool {
@@ -39,7 +57,29 @@ impl Store {
             loaded: false,
             settled: BTreeMap::new(),
             writing: BTreeMap::new(),
+            md_file: MdFile::Unknown,
+            md_after: None,
         }
+    }
+
+    pub(crate) fn md_file_keeps(&mut self, adoptable: usize, held: usize) -> bool {
+        let MdFile::Known {
+            len_bytes,
+            live_bytes,
+        } = self.md_file
+        else {
+            return false;
+        };
+        let kept = u128::from(live_bytes) * adoptable as u128 / (held.max(1) as u128);
+        let live_bytes = u64::try_from(kept).unwrap_or(live_bytes).min(live_bytes);
+        if wasteful(len_bytes, live_bytes) {
+            return false;
+        }
+        self.md_file = MdFile::Known {
+            len_bytes,
+            live_bytes,
+        };
+        true
     }
 
     pub(crate) fn flush_at_ms(&self) -> Option<u64> {
@@ -49,6 +89,28 @@ impl Store {
     pub(crate) fn unsaved(&self) -> bool {
         !self.due_ms.is_empty()
     }
+}
+
+pub fn md_file_lines(mut bytes: Vec<u8>) -> (String, usize) {
+    let lines_len = bytes
+        .iter()
+        .rposition(|&byte| byte == b'\n')
+        .map_or(0, |at| at + 1);
+    bytes.truncate(lines_len);
+    let Ok(mut text) = String::from_utf8(bytes) else {
+        return (String::new(), 0);
+    };
+    let last_start = text
+        .rfind(MD_INTRO_LINE)
+        .map_or(0, |at| at + 1)
+        .min(text.len());
+    let last = text.get(last_start..).unwrap_or_default();
+    let whole = last.is_empty() || Microdesc::parse(last).is_ok();
+    if !whole && !sim_canary!("client-keeps-torn-microdescriptor") {
+        text.truncate(last_start);
+    }
+    let len = text.len();
+    (text, len)
 }
 
 pub(crate) fn load_error_kind(key: Key, error: StorageError) -> Option<Kind> {
@@ -88,9 +150,7 @@ impl<T: Transport> Client<T> {
         self.span(Component::Store, "loaded", key.file_name());
         if self.boot.reloading() {
             assert!(key == Key::Microdescs && self.store.loading.is_empty());
-            if let Ok(bytes) = result {
-                self.boot_loaded(key, bytes);
-            }
+            self.boot_loaded(key, result.unwrap_or_default());
             return self.install_reloaded();
         }
         match result {
@@ -110,6 +170,82 @@ impl<T: Transport> Client<T> {
             self.store.loaded = true;
             self.boot_start();
         }
+    }
+
+    pub(super) fn read_md_file(&mut self, bytes: Vec<u8>) -> String {
+        let read_len = bytes.len();
+        let (text, lines_len) = md_file_lines(bytes);
+        let file_len = if sim_canary!("client-appends-after-torn-tail") {
+            read_len
+        } else {
+            lines_len
+        };
+        self.store.md_file = MdFile::Known {
+            len_bytes: u64::try_from(file_len).unwrap_or(u64::MAX),
+            live_bytes: 0,
+        };
+        text
+    }
+
+    pub(super) fn settle_md_file(&mut self, loaded: &str, kept: &Kept) {
+        let MdFile::Known { len_bytes, .. } = self.store.md_file else {
+            return;
+        };
+        self.store.md_file = MdFile::Known {
+            len_bytes,
+            live_bytes: kept.live_bytes,
+        };
+        if !wasteful(len_bytes, kept.live_bytes) {
+            return;
+        }
+        let tail = self.boot.take_mds_text();
+        let live_len = usize::try_from(kept.live_bytes).unwrap_or(usize::MAX);
+        let mut compacted = String::new();
+        compacted.reserve_exact(live_len.saturating_add(tail.len()).min(TEXT_LEN_MAX));
+        let skipped = usize::from(sim_canary!("client-compaction-drops-first"));
+        for &(start, len) in kept.spans.iter().skip(skipped) {
+            let end = start.saturating_add(len);
+            compacted.push_str(loaded.get(start..end).unwrap_or_default());
+        }
+        compacted.push_str(&tail);
+        self.boot.set_whole_mds(compacted);
+        self.span(Component::Store, "compacted", Key::Microdescs.file_name());
+    }
+
+    fn md_output(&mut self, bytes: Vec<u8>) -> Option<Output> {
+        let key = Key::Microdescs;
+        let added_bytes = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        let whole = core::mem::take(&mut self.boot.mds_whole);
+        let MdFile::Known {
+            len_bytes,
+            live_bytes,
+        } = self.store.md_file
+        else {
+            self.span(Component::Store, "dropped", key.file_name());
+            return None;
+        };
+        if whole || len_bytes == 0 {
+            self.store.md_after = Some(MdFile::Known {
+                len_bytes: added_bytes,
+                live_bytes: added_bytes,
+            });
+            return Some(Output::Store { key, bytes });
+        }
+        let after_bytes = len_bytes.saturating_add(added_bytes);
+        if after_bytes > TEXT_LEN_MAX as u64 {
+            self.store.md_file = MdFile::Unknown;
+            self.span(Component::Store, "dropped", key.file_name());
+            return None;
+        }
+        self.store.md_after = Some(MdFile::Known {
+            len_bytes: after_bytes,
+            live_bytes: live_bytes.saturating_add(added_bytes),
+        });
+        Some(Output::Append {
+            key,
+            offset_bytes: len_bytes,
+            bytes,
+        })
     }
 
     pub(crate) fn decode_guards(&mut self, bytes: &[u8]) -> Result<(), Kind> {
@@ -161,7 +297,7 @@ impl<T: Transport> Client<T> {
         if key == Key::Consensus && self.boot.consensus_text().is_empty() {
             return;
         }
-        if key == Key::Microdescs && self.boot.mds_text().is_empty() {
+        if key == Key::Microdescs && self.boot.mds_text().is_empty() && !self.boot.mds_whole {
             return;
         }
         let bytes = self.encode(key);
@@ -178,12 +314,20 @@ impl<T: Transport> Client<T> {
             Key::Cbt => state::decode_cbt(&bytes).is_ok(),
             Key::Consensus | Key::AuthCerts | Key::Microdescs => true,
         });
+        let output = if key == Key::Microdescs {
+            let Some(output) = self.md_output(bytes) else {
+                return;
+            };
+            output
+        } else {
+            Output::Store { key, bytes }
+        };
         self.store.storing.insert(key);
         if !sim_canary!("client-guard-gap-from-request") {
             self.store.stored_ms.insert(key, self.now.mono_ms);
             self.store.due_ms.remove(&key);
         }
-        self.emit(Output::Store { key, bytes });
+        self.emit(output);
     }
 
     pub(crate) fn store_guards(&mut self) {
@@ -252,6 +396,13 @@ impl<T: Transport> Client<T> {
             return;
         }
         let written = self.store.writing.remove(&key);
+        let md_after = self.store.md_after.take();
+        if key == Key::Microdescs {
+            self.store.md_file = match (&result, md_after) {
+                (Ok(()), Some(after)) => after,
+                _ => MdFile::Unknown,
+            };
+        }
         match result {
             Ok(()) => {
                 if let Some(bytes) = written {
