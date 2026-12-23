@@ -2,7 +2,7 @@ use std::hint::black_box;
 
 use crate::{POOL, values};
 
-pub(crate) const OPS: [&str; 9] = [
+pub(crate) const OPS: [&str; 10] = [
     "p256-verify",
     "p256-ecdh",
     "p256-ecdh-full",
@@ -11,6 +11,7 @@ pub(crate) const OPS: [&str; 9] = [
     "sha256-32",
     "x25519-base",
     "x25519",
+    "x25519-full",
     "edwards-mul",
 ];
 
@@ -73,6 +74,10 @@ pub(crate) fn ours(op: &str, count: u64) -> Option<()> {
             black_box(x25519::x25519_base(black_box(&keys[i])));
         }),
         "x25519" => pooled(count, |i| {
+            black_box(x25519::x25519(black_box(&keys[i]), &peers[POOL - 1 - i]));
+        }),
+        "x25519-full" => pooled(count, |i| {
+            black_box(x25519::x25519_base(black_box(&keys[i])));
             black_box(x25519::x25519(black_box(&keys[i]), &peers[POOL - 1 - i]));
         }),
         "p256-ecdh-full" => {
@@ -143,6 +148,28 @@ pub(crate) fn dalek(op: &str, count: u64) -> Option<()> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn ring_agree(alg: &'static ring::agreement::Algorithm, with_public_key: bool, count: u64) {
+    use ring::agreement::{EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral};
+    let rng = ring::rand::SystemRandom::new();
+    let peers: Vec<Vec<u8>> = (0..POOL)
+        .map(|_| {
+            let key = EphemeralPrivateKey::generate(alg, &rng).unwrap();
+            key.compute_public_key().unwrap().as_ref().to_vec()
+        })
+        .collect();
+    pooled(count, |i| {
+        let key = EphemeralPrivateKey::generate(alg, &rng).unwrap();
+        if with_public_key {
+            black_box(key.compute_public_key().unwrap());
+        }
+        agree_ephemeral(key, &UnparsedPublicKey::new(alg, &peers[i]), |k| {
+            black_box(k.len())
+        })
+        .unwrap();
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn ring(op: &str, count: u64) -> Option<()> {
     use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
     match op {
@@ -162,45 +189,10 @@ pub(crate) fn ring(op: &str, count: u64) -> Option<()> {
                 black_box(ring::digest::digest(&ring::digest::SHA256, black_box(m)));
             });
         }
-        "p256-ecdh" => {
-            use ring::agreement::{
-                ECDH_P256, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral,
-            };
-            let rng = ring::rand::SystemRandom::new();
-            let peers: Vec<Vec<u8>> = (0..POOL)
-                .map(|_| {
-                    let key = EphemeralPrivateKey::generate(&ECDH_P256, &rng).unwrap();
-                    key.compute_public_key().unwrap().as_ref().to_vec()
-                })
-                .collect();
-            pooled(count, |i| {
-                let key = EphemeralPrivateKey::generate(&ECDH_P256, &rng).unwrap();
-                agree_ephemeral(key, &UnparsedPublicKey::new(&ECDH_P256, &peers[i]), |k| {
-                    black_box(k.len())
-                })
-                .unwrap();
-            });
-        }
-        "p384-ecdh-full" => {
-            use ring::agreement::{
-                ECDH_P384, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral,
-            };
-            let rng = ring::rand::SystemRandom::new();
-            let peers: Vec<Vec<u8>> = (0..POOL)
-                .map(|_| {
-                    let key = EphemeralPrivateKey::generate(&ECDH_P384, &rng).unwrap();
-                    key.compute_public_key().unwrap().as_ref().to_vec()
-                })
-                .collect();
-            pooled(count, |i| {
-                let key = EphemeralPrivateKey::generate(&ECDH_P384, &rng).unwrap();
-                black_box(key.compute_public_key().unwrap());
-                agree_ephemeral(key, &UnparsedPublicKey::new(&ECDH_P384, &peers[i]), |k| {
-                    black_box(k.len())
-                })
-                .unwrap();
-            });
-        }
+        "x25519-full" => ring_agree(&ring::agreement::X25519, true, count),
+        "p256-ecdh-full" => ring_agree(&ring::agreement::ECDH_P256, true, count),
+        "p256-ecdh" => ring_agree(&ring::agreement::ECDH_P256, false, count),
+        "p384-ecdh-full" => ring_agree(&ring::agreement::ECDH_P384, true, count),
         "p384-verify-message" => {
             use ring::rand::SystemRandom;
             use ring::signature::{
