@@ -268,6 +268,7 @@ pub struct Observed {
     pub lost_tunnels: usize,
     pub released_xoffs: usize,
     pub answered_ms: BTreeMap<u64, u64>,
+    pub hung_up_ms: Option<u64>,
     pub sent_after_ready_len: u64,
 }
 
@@ -394,6 +395,7 @@ fn drawn_plan(seed: u64) -> Plan {
     }
 }
 
+pub const HANG_UP_ONE_IN: u64 = 8;
 pub const LATENCY_ONE_IN: u64 = 4;
 pub const LATENCY_MS_MIN: u64 = 100;
 pub const LATENCY_MS_MAX: u64 = 800;
@@ -444,6 +446,10 @@ fn burst_drawn(seed: u64, drawn: &mut Plan) {
 pub fn hunted_plan(seed: u64) -> Plan {
     let mut drawn = joined_plan(seed);
     burst_drawn(seed, &mut drawn);
+    let mut rng = seeded(seed, b"client-hang-up");
+    if drawn.fault == Fault::None && rng.draw(HANG_UP_ONE_IN) == 0 {
+        drawn.fault = Fault::GuardHangsUp;
+    }
     drawn
 }
 
@@ -1501,11 +1507,16 @@ impl Driver {
     }
 
     fn done(&self, opens: usize) -> bool {
+        let answered = |request: &u64| {
+            self.observed.sent.get(request).map(Vec::len)
+                == self.observed.echoed.get(request).map(Vec::len)
+        };
         let ended = self
             .observed
             .opened
-            .values()
-            .filter(|stream| matches!(self.observed.ended.get(&stream.0), Some(Some(_))))
+            .iter()
+            .filter(|(request, _)| !answered(request))
+            .filter(|(_, stream)| matches!(self.observed.ended.get(&stream.0), Some(Some(_))))
             .count();
         let opens = opens + self.observed.wait_opens;
         let resolved = self.observed.failed.len()
@@ -1543,6 +1554,7 @@ impl Driver {
 
     fn hang_up_guards(&mut self) {
         self.hung_up = true;
+        self.observed.hung_up_ms = Some(self.mono_ms);
         let guards: Vec<ConnId> = self
             .links
             .iter()

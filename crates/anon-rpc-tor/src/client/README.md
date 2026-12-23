@@ -227,7 +227,11 @@ while let Some(output) = client.poll_output() {
   behind the `BEGIN`, as C tor's optimistic data does. The request and
   the TLS `ClientHello` then reach the exit without waiting a round
   trip for `CONNECTED`. A refusal or a lost circuit before `CONNECTED`
-  ends the stream with `Output::Ended` and the failure's kind. Onion
+  ends the stream with `Output::Ended` and the failure's kind. When an
+  open channel closes, its exit and onion circuits and their streams fail
+  with `CircuitCollapse`, the kind Arti gives a closed channel
+  (`tor-proto` 0.49 `ChannelClosed`). A channel that never opened gives
+  `TorAccessFailed`, and directory circuits keep the channel's kind. Onion
   streams still wait for `CONNECTED`. The client emits
   `Output::Connected` when a stream reads `CONNECTED`, so a host can tell
   a refusal, which the destination never saw, from a stream lost after

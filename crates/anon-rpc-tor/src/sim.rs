@@ -272,6 +272,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A channel to a relay outside the guard sample counts as a guard channel.",
     },
     Canary {
+        name: "client-lost-channel-reads-unreached",
+        sentence: "A stream lost with its open guard channel fails with TorAccessFailed, as if the guard was never reached.",
+    },
+    Canary {
         name: "client-opens-fit-one-circuit",
         sentence: "Only as many opens may wait as one circuit carries streams, so a wave on one key loses the rest.",
     },
