@@ -22,6 +22,15 @@ fn a_buffered_fetch_crosses_whole() {
     assert_eq!(status, ANON_RPC_STATUS_OK, "{response}");
     assert_eq!(response["status"], 200);
     assert_eq!(response["body"], "b2s=");
+    assert!(response.get("text").is_none(), "{response}");
+    let request = format!(
+        r#"{{"head": {{"method": "post", "url": "{}"}}, "text": "\u2028", "text_response": true}}"#,
+        url(json_rpc(b"ok"))
+    );
+    let (status, response) = fetch_buffered(worker, &request);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{response}");
+    assert_eq!(response["body"], "");
+    assert_eq!(response["text"], "ok");
     let (status, error) = fetch_buffered(
         worker,
         r#"{"head": {"url": "http://x.invalid/"}, "body": "***"}"#,
