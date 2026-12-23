@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use anon_rpc_tor_sim::relay::{Link, Network};
+use anon_rpc_tor_sim::world::NOW_S;
 use poll_loop::sim::SimListener;
 use poll_loop::{ByteStream, Net};
 
@@ -52,6 +53,7 @@ impl Relays {
     }
 
     pub fn poll(&mut self, cx: &mut Context<'_>) {
+        self.net.now_s = NOW_S + self.clock.now_ms() / 1_000;
         for _ in 0..PASSES_MAX {
             let mut moved = self.accept(cx);
             moved |= self.read(cx);
