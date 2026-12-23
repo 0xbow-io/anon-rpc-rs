@@ -136,6 +136,6 @@ impl ByteStream for TcpByteStream {
 
 impl Drop for TcpByteStream {
     fn drop(&mut self) {
-        self.watched.release();
+        self.watched.release(&self.handle);
     }
 }

@@ -120,7 +120,7 @@ impl Watched {
         &self.socket.stream
     }
 
-    pub(crate) fn release(&self) {
+    pub(crate) fn release(&self, _handle: &Handle) {
         drop(self.socket.stream.shutdown(Shutdown::Both));
     }
 
