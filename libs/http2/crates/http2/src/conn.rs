@@ -147,6 +147,12 @@ pub struct RequestBody {
     stream: StreamId,
 }
 
+impl RequestBody {
+    pub fn stream(&self) -> StreamId {
+        self.stream
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 #[must_use]
 pub enum BodySent {

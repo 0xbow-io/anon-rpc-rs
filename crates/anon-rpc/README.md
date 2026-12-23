@@ -90,7 +90,7 @@ A Tor worker also isolates by key inside one worker. The key is `anonOptions.iso
 
 Over Tor, an `https` call whose exit sent `CONNECTED` but whose TLS handshake hasn't finished 30 seconds later fails with `timeout` and `torKind` `RemoteNetworkTimeout`, so `Error::is_tor_exit_failure()` returns true. No request byte has left by then, so a resend under a new key is always safe. Firefox gives a TLS handshake the same 30 seconds (`network.http.tls-handshake-timeout`). A direct worker has no such bound.
 
-That bound covers the handshake only. After the request is on its way, `fetch` sets no deadline. A slow server is legitimate and a resend is not always safe, so a server that stops sending holds the call. A replacing worker's `call_timeout` (`callTimeoutMs` in the specification) bounds the whole call, its response body included; on a plain worker, put the call and the read under your own timeout, which drops their future.
+That bound covers the handshake only. After the request is on its way, `fetch` sets no deadline on HTTP/1.1. A slow server is legitimate and a resend is not always safe, so a server that stops sending holds the call. On HTTP/2, a connection with calls waiting that hears nothing for 15 seconds sends a PING, and fails its calls with `timeout` once 30 seconds pass without a byte; a server that answers the PING may take as long as it likes. A replacing worker's `call_timeout` (`callTimeoutMs` in the specification) bounds the whole call, its response body included; on a plain worker, put the call and the read under your own timeout, which drops their future.
 
 Every call carries exactly one `user-agent` header, its value empty, after your other headers. It replaces any `user-agent` you set, so a call does not name the library or the platform.
 
@@ -109,6 +109,17 @@ let response = worker.fetch(request).await?;
 # Ok(())
 # }
 ```
+
+## HTTP/2
+
+An `https` call offers `h2` and `http/1.1` in ALPN. When the server picks `h2`, every call to that origin (scheme, host and port) under the same isolation key shares the one connection, each on its own stream. A call that arrives while the first handshake to that origin and key is still running waits for it instead of opening its own. When the server picks `http/1.1`, or picks nothing, the waiting calls connect as before, each on its own connection. The worker remembers that choice for the origin and key, so later calls there connect at once and don't wait. Every connection still offers `h2` and `http/1.1`, so the TLS hello doesn't change with what the worker remembers; a later connection that gets `h2` becomes the shared one. Each connection carries one key and one origin, even when one certificate covers several origins. `http` calls stay on HTTP/1.1.
+
+- **Failures.** A lost connection fails every call on it. Some calls reach no server code: calls never written, calls on streams past the last one a GOAWAY accepted, and calls refused with `REFUSED_STREAM`. Such a call goes once more on a new connection when its body was given as bytes rather than a stream. Any other failure goes to the caller, as on a reused HTTP/1.1 connection.
+- **Windows.** The worker grants 1 MiB per stream and 4 MiB per connection, and returns window as the caller reads. A stream holds at most a quarter of the connection's window, so a large body doesn't stop small answers on the same connection. A response the caller stops reading holds at most its stream's 1 MiB of the connection's window.
+- **Limits.** The connection follows the server's stream limit, and opens up to 100 streams before the server's SETTINGS arrive. A thread keeps up to 64 origins and keys in its registry. Past that it drops the oldest remembered HTTP/1.1 choice first, then the oldest HTTP/2 connection, which finishes its calls and closes. A connection with no call for 15 seconds closes.
+- **What a server sees.** Every worker sends the same SETTINGS, connection window update, and pseudo-header order. A server can tell a worker from a browser, and can't tell one worker from another. A server that picks `h2` learns that the calls on one connection share an isolation key and origin, which it could already infer from one circuit.
+
+The registry is per worker per thread, like idle connections. A caller on a multi-threaded executor can open one HTTP/2 connection per thread to the same origin and key.
 
 ## Replacing workers and pools
 
@@ -211,6 +222,12 @@ The worker's tests against hyper and rustls servers, which stand in for gateways
 cargo test --manifest-path crates/anon-rpc/interop/Cargo.toml --locked
 ```
 
+Its `http2` test runs 12 seeds of the simulated network from `poll-loop`, with an h2 0.4.21 server behind rustls on seven origins. Each seed sends 86 calls under three isolation keys, and draws a server class: small flow-control windows and stream limits; GOAWAY after three requests and refused streams; one HTTP/1.1-only origin and streams reset mid-body; or one origin that stops answering and one that sends a malformed frame. Each seed runs twice and must replay the same way. The canary test turns on each `mux-*` canary in `src/sim.rs` and checks that some seed catches it:
+
+```sh
+cargo test --manifest-path crates/anon-rpc/interop/Cargo.toml --locked --features sim --test http2
+```
+
 The tests' TLS server and the benchmark's use committed certificate chains, in `interop/tests/certs/` and `bench/certs/`. Each holds a root, a leaf and the leaf's PKCS#8 key, made once with rcgen 0.14, and is valid from 1975 to 4096.
 
 ## Benchmarks
@@ -228,4 +245,12 @@ In `small-seq`, `small-c8` and `small-c64`, 1, 8 and 64 callers at once send a 1
 cd crates/anon-rpc/bench
 cargo run --release --locked
 cargo run --release --locked -- small-seq anon-rpc,hyper
+```
+
+The `burst` benchmark in the same workspace serves seven origins, each a hyper server that offers `h2` and `http/1.1`. In `one`, each of 200 rounds sends one call to a new isolation key, so every call shakes hands. In `burst`, each of 30 rounds sends 71 calls at once to the seven origins under a new key, in the first screen's counts per origin. It reports, per call, retired instructions above a run that only sets the client up and allocations; and per round, handshakes and the bytes each way on the servers' sockets. It compares the worker with `hyper-h1` (ALPN `http/1.1`), `hyper-alpn` (ALPN `h2` and `http/1.1`) and `hyper-h2only` (the legacy client with `http2_only`). A child that runs past 10 seconds is retried:
+
+```sh
+cd crates/anon-rpc/bench
+cargo run --release --locked --bin burst
+cargo run --release --locked --bin burst -- anon-rpc,hyper-h2only
 ```

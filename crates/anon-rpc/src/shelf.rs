@@ -10,15 +10,65 @@
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
+use std::task::{Context, Poll, Waker};
 
+use channel::{mpsc, oneshot};
 use tls_stream::{ChainDigest, ChainMemo, KnownChain};
 
+use crate::Error;
 use crate::client::Conn;
 use crate::fetch::Origin;
+use crate::multiplex::Mux;
 
 pub(crate) const SHELF_MAX: usize = 64;
 pub(crate) const WORKERS_ON_A_THREAD_MAX: usize = 64;
 pub(crate) const KNOWN_CHAINS_MAX: usize = 16;
+pub(crate) const LINKS_MAX: usize = 64;
+pub(crate) const WAITERS_MAX: u32 = 64;
+
+#[derive(Clone)]
+pub(crate) enum Joined {
+    Http2(Mux),
+    Http1,
+    Failed(Error),
+}
+
+pub(crate) type Waiter = oneshot::Sender<Joined>;
+
+pub(crate) enum Link {
+    Lead(Leading),
+    Join(oneshot::Receiver<Joined>),
+    Http1,
+}
+
+pub(crate) struct Leading {
+    waiters: mpsc::Receiver<Waiter>,
+}
+
+impl Leading {
+    pub(crate) fn answer(mut self, joined: &Joined) {
+        let mut quiet = Context::from_waker(Waker::noop());
+        // Bound: the queue holds at most WAITERS_MAX waiters, and each turn takes one.
+        for _ in 0..WAITERS_MAX {
+            let Poll::Ready(Some(waiter)) = self.waiters.poll_recv(&mut quiet) else {
+                return;
+            };
+            drop(waiter.send(joined.clone()));
+        }
+    }
+}
+
+enum Way {
+    Connecting(mpsc::Sender<Waiter>),
+    Open(Mux),
+    Http1,
+}
+
+struct Kept {
+    origin: Origin,
+    keyed_epoch: Option<u64>,
+    way: Way,
+}
 
 pub(crate) enum Fit {
     Take,
@@ -50,6 +100,7 @@ struct Held {
     owner: Weak<Core>,
     idle: Vec<Idle>,
     known: Vec<Known>,
+    ways: Vec<Kept>,
 }
 
 thread_local! {
@@ -161,6 +212,92 @@ impl Shelf {
         taken.flatten()
     }
 
+    pub(crate) fn mux(&self, origin: &Origin) -> Option<Mux> {
+        if self.is_closed() {
+            return None;
+        }
+        with_held(|held| {
+            let mine = held.iter_mut().find(|kept| self.owns(kept))?;
+            let core = &self.core;
+            mine.ways
+                .retain(|kept| is_live(&kept.way) && !core.stale_epoch(kept.keyed_epoch));
+            mine.ways.iter().find_map(|kept| match &kept.way {
+                Way::Open(mux) if same_way(core, kept, origin) => Some(mux.clone()),
+                _ => None,
+            })
+        })
+        .flatten()
+    }
+
+    pub(crate) fn link(&self, origin: &Origin) -> Option<Link> {
+        if self.is_closed() {
+            return None;
+        }
+        let core = &self.core;
+        with_held(|held| {
+            let mine = mine(core, held)?;
+            mine.ways
+                .retain(|kept| is_live(&kept.way) && !core.stale_epoch(kept.keyed_epoch));
+            let found = mine.ways.iter().find(|kept| same_way(core, kept, origin));
+            match found.map(|kept| &kept.way) {
+                Some(Way::Http1) => return Some(Link::Http1),
+                Some(Way::Open(_)) => return None,
+                Some(Way::Connecting(waiters)) => return join(waiters),
+                None => {}
+            }
+            if mine.ways.len() >= LINKS_MAX && !evict(&mut mine.ways) {
+                return None;
+            }
+            let (sender, waiters) = mpsc::channel(WAITERS_MAX);
+            mine.ways.push(Kept {
+                origin: origin.clone(),
+                keyed_epoch: core.epoch_of(origin),
+                way: Way::Connecting(sender),
+            });
+            Some(Link::Lead(Leading { waiters }))
+        })
+        .flatten()
+    }
+
+    pub(crate) fn settle(&self, origin: &Origin, joined: &Joined) {
+        let way = match joined {
+            Joined::Http2(mux) => Some(Way::Open(mux.clone())),
+            Joined::Http1 if !sim_canary!("mux-forgets-http1") => Some(Way::Http1),
+            Joined::Http1 | Joined::Failed(_) => None,
+        };
+        let core = &self.core;
+        let gone = with_held(|held| {
+            let gone = prune(held);
+            let Some(mine) = mine(core, held) else {
+                return gone;
+            };
+            mine.ways.retain(|kept| !same_way(core, kept, origin));
+            if let Some(way) = way
+                && (mine.ways.len() < LINKS_MAX || evict(&mut mine.ways))
+            {
+                mine.ways.push(Kept {
+                    origin: origin.clone(),
+                    keyed_epoch: core.epoch_of(origin),
+                    way,
+                });
+            }
+            assert!(
+                mine.ways.len() <= LINKS_MAX,
+                "a shelf keeps at most LINKS_MAX ways"
+            );
+            gone
+        });
+        drop(gone);
+    }
+
+    pub(crate) fn is_current(&self, keyed_epoch: Option<u64>) -> bool {
+        !self.is_closed() && !self.core.stale_epoch(keyed_epoch)
+    }
+
+    pub(crate) fn epoch_of(&self, origin: &Origin) -> Option<u64> {
+        self.core.epoch_of(origin)
+    }
+
     pub(crate) fn forget_keyed(&self) {
         self.core.keyed_epoch.fetch_add(1, Ordering::AcqRel);
     }
@@ -245,6 +382,30 @@ impl ChainMemo for OriginMemo {
     }
 }
 
+fn join(waiters: &mpsc::Sender<Waiter>) -> Option<Link> {
+    if sim_canary!("mux-waiter-opens-its-own") {
+        return None;
+    }
+    let (waiter, joined) = oneshot::channel();
+    let mut quiet = Context::from_waker(Waker::noop());
+    let mut offered = Some(waiter);
+    let handed = waiters.poll_send(&mut offered, &mut quiet);
+    (matches!(handed, Poll::Ready(Ok(()))) && offered.is_none()).then_some(Link::Join(joined))
+}
+
+fn evict(ways: &mut Vec<Kept>) -> bool {
+    let remembered = ways.iter().position(|kept| matches!(kept.way, Way::Http1));
+    let open = || {
+        ways.iter()
+            .position(|kept| matches!(kept.way, Way::Open(_)))
+    };
+    let Some(at) = remembered.or_else(open) else {
+        return false;
+    };
+    ways.remove(at);
+    true
+}
+
 fn owns(core: &Arc<Core>, held: &Held) -> bool {
     Weak::as_ptr(&held.owner) == Arc::as_ptr(core) || sim_canary!("shelf-shares-across-workers")
 }
@@ -257,6 +418,7 @@ fn mine<'h>(core: &Arc<Core>, held: &'h mut Vec<Held>) -> Option<&'h mut Held> {
                 owner: Arc::downgrade(core),
                 idle: Vec::new(),
                 known: Vec::new(),
+                ways: Vec::new(),
             });
             held.last_mut()
         }
@@ -271,9 +433,33 @@ fn prune(held: &mut Vec<Held>) -> Vec<Idle> {
             return true;
         }
         gone.append(&mut kept.idle);
+        kept.ways.clear();
         false
     });
     gone
+}
+
+fn is_live(way: &Way) -> bool {
+    match way {
+        Way::Connecting(waiters) => {
+            let mut quiet = Context::from_waker(Waker::noop());
+            !matches!(
+                waiters.poll_send(&mut None, &mut quiet),
+                Poll::Ready(Err(_))
+            )
+        }
+        Way::Open(mux) => mux.is_open(),
+        Way::Http1 => true,
+    }
+}
+
+fn same_way(core: &Core, kept: &Kept, origin: &Origin) -> bool {
+    let key_matches = kept.origin.key == origin.key || sim_canary!("mux-shared-across-keys");
+    key_matches
+        && kept.origin.host == origin.host
+        && kept.origin.port == origin.port
+        && kept.origin.https == origin.https
+        && kept.keyed_epoch == core.epoch_of(origin)
 }
 
 impl Drop for Shelf {

@@ -84,6 +84,7 @@ pub struct Headers {
 enum Storage {
     Own(Own),
     Head(http1::ResponseHead),
+    Fields(http2::Fields),
 }
 
 impl Default for Storage {
@@ -110,6 +111,13 @@ fn fingerprint(name: &str) -> u32 {
     let bytes = name.as_bytes();
     let length = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
     (length.wrapping_mul(31) ^ lower(bytes.first()).wrapping_mul(7) ^ lower(bytes.last())) % 64
+}
+
+fn field_name(fields: &http2::Fields, at: usize) -> &str {
+    fields
+        .get(at)
+        .and_then(|(name, _)| std::str::from_utf8(name).ok())
+        .unwrap_or_default()
 }
 
 fn at(offset: u32) -> usize {
@@ -190,9 +198,14 @@ impl Own {
     }
 
     fn grouped(head: &http1::ResponseHead) -> bool {
-        let name = |at: usize| head.header(at).map_or("", |(name, _)| name);
+        Own::grouped_by(head.header_count(), |at| {
+            head.header(at).map_or("", |(name, _)| name)
+        })
+    }
+
+    fn grouped_by<'n>(count: usize, name: impl Fn(usize) -> &'n str) -> bool {
         let mut seen = 0u64;
-        (0..head.header_count()).all(|later| {
+        (0..count).all(|later| {
             let current = name(later);
             let bit = 1u64 << fingerprint(current);
             let maybe_seen = seen & bit != 0;
@@ -211,6 +224,17 @@ impl Own {
         };
         for (name, value) in (0..head.header_count()).filter_map(|at| head.header(at)) {
             own.push(name, value);
+        }
+        own
+    }
+
+    fn copied_fields(fields: &http2::Fields) -> Own {
+        let mut own = Own {
+            bytes: Vec::new(),
+            fields: Vec::new(),
+        };
+        for (name, value) in fields.iter() {
+            own.push(std::str::from_utf8(name).unwrap_or_default(), value);
         }
         own
     }
@@ -273,7 +297,20 @@ impl Headers {
         } else {
             Storage::Own(Own::copied(&head))
         };
-        let headers = Headers { storage };
+        Headers::checked(Headers { storage })
+    }
+
+    pub(crate) fn from_fields(fields: http2::Fields) -> Result<Headers, Error> {
+        let grouped = Own::grouped_by(fields.len(), |at| field_name(&fields, at));
+        let storage = if grouped {
+            Storage::Fields(fields)
+        } else {
+            Storage::Own(Own::copied_fields(&fields))
+        };
+        Headers::checked(Headers { storage })
+    }
+
+    fn checked(headers: Headers) -> Result<Headers, Error> {
         let fields_valid = headers.len() <= HEADERS_MAX as usize
             && headers.iter().all(|(name, value)| is_field(name, value));
         if !fields_valid || headers.byte_count() > HEADER_BYTES_MAX as usize {
@@ -288,6 +325,7 @@ impl Headers {
     fn byte_count(&self) -> usize {
         match &self.storage {
             Storage::Own(own) => own.bytes.len(),
+            Storage::Fields(fields) => fields.byte_count(),
             Storage::Head(_) => self
                 .iter()
                 .map(|(name, value)| name.len() + value.len())
@@ -299,6 +337,7 @@ impl Headers {
         match std::mem::take(&mut self.storage) {
             Storage::Own(own) => own,
             Storage::Head(head) => Own::copied(&head),
+            Storage::Fields(fields) => Own::copied_fields(&fields),
         }
     }
 
@@ -343,6 +382,9 @@ impl Headers {
         match &self.storage {
             Storage::Own(own) => own.field(index),
             Storage::Head(head) => head.header(index).unwrap_or(("", &[])),
+            Storage::Fields(fields) => fields.get(index).map_or(("", &[]), |(name, value)| {
+                (std::str::from_utf8(name).unwrap_or_default(), value)
+            }),
         }
     }
 
@@ -370,6 +412,7 @@ impl Headers {
         match &self.storage {
             Storage::Own(own) => own.fields.len(),
             Storage::Head(head) => head.header_count(),
+            Storage::Fields(fields) => fields.len(),
         }
     }
 

@@ -23,6 +23,7 @@ dependencies = [
  "channel",
  "http-url",
  "http1",
+ "http2",
  "keccak-kmac",
  "platform-dirs",
  "poll-loop",

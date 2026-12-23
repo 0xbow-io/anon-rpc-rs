@@ -155,6 +155,30 @@ pub const CANARIES: &[Canary] = &[
         name: "pool-idle-waits-for-bodies",
         sentence: "A response body still being read keeps a group's worker from idling out.",
     },
+    Canary {
+        name: "mux-shared-across-keys",
+        sentence: "Calls under different isolation keys share one HTTP/2 connection to an origin.",
+    },
+    Canary {
+        name: "mux-waiter-opens-its-own",
+        sentence: "A call that arrives during the first handshake to an origin opens its own connection.",
+    },
+    Canary {
+        name: "mux-forgets-http1",
+        sentence: "A call to an origin that chose HTTP/1.1 waits for another call's handshake again.",
+    },
+    Canary {
+        name: "mux-goaway-fails-unprocessed",
+        sentence: "A call the server never processed fails instead of being sent again.",
+    },
+    Canary {
+        name: "mux-window-never-returned",
+        sentence: "Response bytes read by the caller never return window to the server.",
+    },
+    Canary {
+        name: "mux-stall-unbounded",
+        sentence: "A call on an HTTP/2 connection that stopped answering waits without a bound.",
+    },
 ];
 
 thread_local! {
