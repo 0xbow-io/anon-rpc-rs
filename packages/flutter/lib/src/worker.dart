@@ -244,11 +244,10 @@ class AnonRpcWorker {
     late final StreamController<List<int>> controller;
     controller = StreamController<List<int>>(
       onListen: () async {
-        BodyIsolate? reads;
+        final reads = BodyReader(handle);
         try {
-          reads = await BodyIsolate.spawn();
           for (;;) {
-            final chunk = await reads.read(handle);
+            final chunk = await reads.read();
             if (cancelled || chunk.isEmpty) break;
             controller.add(chunk);
             if (controller.isPaused) await (resumed = Completer()).future;
@@ -256,7 +255,7 @@ class AnonRpcWorker {
         } catch (error, stack) {
           if (!cancelled) controller.addError(error, stack);
         } finally {
-          reads?.close();
+          reads.close();
           _bodies.detach(controller);
           anon_rpc_body_free(handle);
           if (!cancelled) unawaited(controller.close());
