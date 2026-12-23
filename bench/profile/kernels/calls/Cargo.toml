@@ -29,3 +29,5 @@ unsafe_code = "forbid"
 [lints.clippy]
 all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
