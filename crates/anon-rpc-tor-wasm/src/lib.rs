@@ -41,8 +41,10 @@ pub mod head;
 pub mod http;
 mod known;
 pub mod metadata;
+mod mux;
 pub mod provider;
 pub mod roots;
+mod route;
 #[cfg(feature = "sim")]
 pub mod sim;
 mod wake;

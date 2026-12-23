@@ -22,7 +22,9 @@ carry bytes, not to vouch for them.
 | `bootstrap` | Unpacks `/bootstrap.zip.zst` and reads the consensus lifetime from its header.                 |
 | `zip`       | A reader for stored zip archives.                                                              |
 | `client`    | Drives the Tor client in `anon-rpc-tor`: CONNECT tunnels, storage keys, calls and spans.       |
+| `route`     | Puts each call on a shared HTTP/2 connection, an idle connection or a stream of its own.       |
 | `http`      | One HTTP/1.1 exchange on a Tor stream, over TLS for `https`, with `http1` and `tls-client`.    |
+| `mux`       | One HTTP/2 connection over TLS that carries many calls, with `http2`.                          |
 | `roots`     | The Mozilla root certificates the TLS client trusts, from `roots/webpki-root-certs.bin`.       |
 | `provider`  | The TLS provider: entropy from the host, or a fixed fill in the simulator.                     |
 | `exports`   | The module's exports, over `libs/host-glue/crates/wasm-abi`.                                   |
@@ -86,12 +88,13 @@ inside the driver makes the driver self-referential.
 
 ## Calls
 
-A `fetch` call becomes one Tor stream to the URL's host and port. The
+A `fetch` call goes out on a Tor stream to the URL's host and port: its
+own, an idle one, or an HTTP/2 connection it shares (below). The
 module writes the request with `Host` and, when there is a body,
 `Content-Length`; it drops the caller's fields that
 `http1::SET_BY_CLIENT` lists, as the native client does. For
-`https` it runs `tls-client` over the stream with the Mozilla roots and
-ALPN `http/1.1`. The response head, each body piece and the end go back to
+`https` it runs `tls-client` over the stream with the Mozilla roots. The
+response head, each body piece and the end go back to
 the worker as actions, so the response streams. The module follows no
 redirects: a `3xx` reaches the caller as it is.
 
@@ -141,6 +144,42 @@ to the same isolation key and origin, at most `IDLE_MAX` of them for
 `IDLE_AGE_MS`. Before it waits, its TLS client frees its record, message
 and output buffers (`Client::release_buffers`), as an idle native
 connection does, and takes them again for the next request.
+
+### HTTP/2
+
+Calls to one isolation key and origin share an HTTP/2 connection when
+the server picks `h2`, with the native client's rules:
+
+- A call alone at its origin offers only `http/1.1`, so a single call
+  sends the same ClientHello as before. The leader of a handshake decides
+  what it offers when its hello goes out: `h2` and `http/1.1` if another
+  call already waits for that origin, `http/1.1` otherwise.
+- A call that finds a handshake under way for its key and origin waits
+  for it instead of opening a connection of its own, at most
+  `WAITERS_MAX` (64) per origin and `LINKS_MAX` (64) origins remembered.
+  When the server picks `h2`, the waiters open streams on that
+  connection. When it picks `http/1.1`, the module remembers the origin as
+  HTTP/1.1 and each waiter opens its own connection. A waiter whose
+  leader failed routes again, at most `TURNS_MAX` (4) times.
+- A shared connection takes a new call while it isn't going away, holds
+  fewer than `QUEUED_MAX` waiting calls, and has heard from the server in
+  the last `PING_QUIET_MS` (15 s) while it carries calls. Calls past the
+  server's stream limit wait on the connection and open in order.
+- A connection that carries more than one call and hears nothing for
+  15 s sends a PING; after 30 s of quiet, its calls fail with code
+  `network-error` and no `torKind`. A connection with one call leaves the
+  first byte to the harness's `callTimeoutMs`, as HTTP/1.1 does.
+- A call is sent at most twice (`RESENDS_MAX` 1). It's sent again only
+  when `http2::Sent::may_send_again` allows it: the request never left
+  the module, or the server reset the stream with `REFUSED_STREAM` or
+  named it as unprocessed in `GOAWAY`. A call the server might have
+  processed fails with no `torKind`.
+- After its last call, a shared connection frees its TLS buffers and
+  waits like an idle HTTP/1.1 connection, for `IDLE_AGE_MS`.
+
+Connections and their HTTP/2 sharing never cross an isolation key or an
+origin. A `fetch` call doesn't tell the server which protocol carried it;
+the call's span notes `h2` or `http/1.1`.
 
 A panic traps at the wasm edge, and the worker turns the trap into
 `signalFailed` with `internal-error`.
@@ -198,17 +237,26 @@ share. An exit answers late, stays silent or drops the stream. Each
 stalled handshake must end at its limit, and each client wake time must
 be kept.
 
-The burst seeds in `interop`, a workspace of its own with `rustls`, open
-up to 71 HTTPS calls at once over up to three isolation keys and seven
-origins against `rustls` servers through `sim::burst::judge_burst`. The
-servers' answers reach the calls in seeded pieces and a seeded order, so
-certificates arrive interleaved. Some calls meet an impostor that presents
-the known chain with another key; each must fail its signature check.
-Each isolation key and origin must check the chain exactly once in a
-burst while they fit in `KNOWN_CHAINS_MAX`; past it, an evicted chain is
-checked again, never more often than handshakes run. Later calls take the idle connections back, and each idle connection
-must hold at most `IDLE_WIRE_BYTES_MAX`, which the test measures with a
-counting allocator. The `PEER_CANARIES`
+The burst seeds in `interop`, a workspace of its own with `rustls` and
+the `h2` crate's server, open up to 71 HTTPS calls at once over up to three
+isolation keys and seven origins through `sim::burst::judge_burst`. Each
+origin draws a server: one that picks `h2`, one that offers only
+`http/1.1`, one that refuses the first stream and resets the second after
+it processed it, one that sends `GOAWAY` after its first answer, one that
+drops the connection after an answer, one that never answers, and one that
+floods PING frames. The servers' answers reach the calls in seeded pieces
+and a seeded order, so certificates arrive interleaved. Some origins
+present the known chain with another key; each call there must fail its
+signature check. Each call must end as its server allows, no connection
+may carry two keys or two origins, no server may process a call twice,
+and a call the server read must carry no `torKind`. A lone call must not
+offer `h2`, and a later call must not wait on a handshake where its origin
+already chose HTTP/1.1. Each isolation key and origin must check the chain
+exactly once in a burst while they fit in `KNOWN_CHAINS_MAX`; past it, an
+evicted chain is checked again, never more often than handshakes run.
+Later waves take the idle connections back, and each idle connection must
+hold at most `IDLE_WIRE_BYTES_MAX` (HTTP/1.1) or `IDLE_SHARED_BYTES_MAX`
+(HTTP/2), which the test measures with a counting allocator. The `PEER_CANARIES`
 need a TLS peer, so these seeds catch them. To hunt,
 run the ignored `hunt` test with `SIM_FROM` and `SIM_COUNT`. `SIM_SHRINK`
 shrinks a failing plan, `SIM_TRACE` prints the event trace, and

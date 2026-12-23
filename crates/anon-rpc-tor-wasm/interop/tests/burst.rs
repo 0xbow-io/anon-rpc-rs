@@ -1,18 +1,23 @@
 #![expect(
     clippy::disallowed_types,
-    reason = "the counting allocator's live total is the test binary's one shared value, read between drops"
+    reason = "the counting allocator's live total and the hello spy's flag are values the test shares across threads"
 )]
+
+#[path = "peer/h2_side.rs"]
+mod h2_side;
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anon_rpc_tor_wasm::sim::Verdict;
-use anon_rpc_tor_wasm::sim::burst::{Burst, BurstPlan, Peer, judge_burst};
+use anon_rpc_tor_wasm::sim::burst::{Burst, BurstPlan, Negotiated, Peer, Server, judge_burst};
 use anon_rpc_tor_wasm::sim::canary::{PEER_CANARIES, arm};
+use h2_side::{H2Side, Records};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::{CertifiedKey, SingleCertAndKey};
 use rustls::{ServerConfig, ServerConnection};
 
@@ -66,32 +71,78 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
+const ALPN_H2: &[u8] = b"h2";
+const ALPN_HTTP1: &[u8] = b"http/1.1";
+const PINGS_IN_A_FLOOD: usize = 200;
+
+#[derive(Debug)]
+struct Spy {
+    inner: Arc<dyn ResolvesServerCert>,
+    offered_h2: Arc<AtomicBool>,
+}
+
+impl ResolvesServerCert for Spy {
+    fn resolve(&self, hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        let offered = hello
+            .alpn()
+            .is_some_and(|mut protocols| protocols.any(|protocol| protocol == ALPN_H2));
+        self.offered_h2.store(offered, Ordering::Relaxed);
+        self.inner.resolve(hello)
+    }
+}
+
+enum Mode {
+    Handshaking,
+    Http1 { request: Vec<u8> },
+    Http2(Box<H2Side>),
+    Silent,
+}
+
 struct Served {
     tls: ServerConnection,
-    request: Vec<u8>,
+    server: Server,
+    mode: Mode,
+    offered_h2: Arc<AtomicBool>,
 }
 
 struct Rustls {
-    honest: Arc<ServerConfig>,
-    impostor: Arc<ServerConfig>,
+    resolvers: [Arc<dyn ResolvesServerCert>; 2],
     conns: BTreeMap<u32, Served>,
+    records: BTreeMap<u32, Records>,
+    negotiated: BTreeMap<u32, Negotiated>,
 }
 
-fn presenting(key: Vec<u8>) -> Arc<ServerConfig> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+fn resolver(key: Vec<u8>) -> Arc<dyn ResolvesServerCert> {
+    let provider = rustls::crypto::ring::default_provider();
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key));
     let signing = provider
         .key_provider
         .load_private_key(key)
         .expect("a signing key");
     let certs = vec![CertificateDer::from(LEAF.to_vec())];
-    let resolver = SingleCertAndKey::from(CertifiedKey::new(certs, signing));
+    Arc::new(SingleCertAndKey::from(CertifiedKey::new(certs, signing)))
+}
+
+fn config(
+    inner: &Arc<dyn ResolvesServerCert>,
+    server: Server,
+    spy: &Arc<AtomicBool>,
+) -> Arc<ServerConfig> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let resolver = Spy {
+        inner: Arc::clone(inner),
+        offered_h2: Arc::clone(spy),
+    };
     let mut config = ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("the versions")
         .with_no_client_auth()
         .with_cert_resolver(Arc::new(resolver));
-    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    config.alpn_protocols = if server == Server::Http1 {
+        vec![ALPN_HTTP1.to_vec()]
+    } else {
+        vec![ALPN_H2.to_vec(), ALPN_HTTP1.to_vec()]
+    };
     config.send_tls13_tickets = 0;
     Arc::new(config)
 }
@@ -101,14 +152,20 @@ impl Rustls {
         let mut impostor = ED25519_PKCS8_PREFIX.to_vec();
         impostor.extend_from_slice(&IMPOSTOR_SEED);
         Self {
-            honest: presenting(LEAF_KEY.to_vec()),
-            impostor: presenting(impostor),
+            resolvers: [resolver(LEAF_KEY.to_vec()), resolver(impostor)],
             conns: BTreeMap::new(),
+            records: BTreeMap::new(),
+            negotiated: BTreeMap::new(),
         }
     }
 }
 
-fn answer(request: &mut Vec<u8>) -> Result<Option<Vec<u8>>, String> {
+struct Answer {
+    body: Vec<u8>,
+    response: Vec<u8>,
+}
+
+fn answer(request: &mut Vec<u8>) -> Result<Option<Answer>, String> {
     let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") else {
         return Ok(None);
     };
@@ -127,11 +184,20 @@ fn answer(request: &mut Vec<u8>) -> Result<Option<Vec<u8>>, String> {
     let mut response =
         format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len()).into_bytes();
     response.extend_from_slice(&body);
-    Ok(Some(response))
+    Ok(Some(Answer { body, response }))
 }
 
-fn serve(served: &mut Served, mut bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
+fn flood() -> Vec<u8> {
+    let mut frames = vec![0, 0, 0, 4, 0, 0, 0, 0, 0];
+    for ping in 0..PINGS_IN_A_FLOOD {
+        frames.extend_from_slice(&[0, 0, 8, 6, 0, 0, 0, 0, 0]);
+        frames.extend_from_slice(&(ping as u64).to_be_bytes());
+    }
+    frames
+}
+
+fn take_in(served: &mut Served, mut bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut plain = Vec::new();
     for _ in 0..IO_ROUNDS_MAX {
         if bytes.is_empty() {
             break;
@@ -141,30 +207,82 @@ fn serve(served: &mut Served, mut bytes: &[u8]) -> Result<Vec<u8>, String> {
             .read_tls(&mut bytes)
             .map_err(|error| format!("read_tls: {error}"))?;
         if served.tls.process_new_packets().is_err() {
-            served
-                .tls
-                .write_tls(&mut out)
-                .map_err(|error| format!("write_tls: {error}"))?;
-            return Ok(out);
+            served.mode = Mode::Silent;
+            return Ok(plain);
         }
     }
     let mut chunk = [0_u8; READ_CHUNK_BYTES];
     for _ in 0..IO_ROUNDS_MAX {
         match served.tls.reader().read(&mut chunk) {
             Ok(0) | Err(_) => break,
-            Ok(read) => served.request.extend_from_slice(&chunk[..read]),
+            Ok(read) => plain.extend_from_slice(&chunk[..read]),
         }
     }
-    if served.request.len() > REQUEST_BYTES_MAX {
+    if plain.len() > REQUEST_BYTES_MAX {
         return Err("a request past its bound".to_owned());
     }
-    while let Some(response) = answer(&mut served.request)? {
-        served
-            .tls
-            .writer()
-            .write_all(&response)
-            .map_err(|error| format!("write: {error}"))?;
+    Ok(plain)
+}
+
+fn begin(served: &mut Served) -> Result<(), String> {
+    if !matches!(served.mode, Mode::Handshaking) || served.tls.is_handshaking() {
+        return Ok(());
     }
+    let h2 = served.tls.alpn_protocol() == Some(ALPN_H2);
+    served.mode = match (h2, served.server) {
+        (true, Server::Flood) => {
+            served
+                .tls
+                .writer()
+                .write_all(&flood())
+                .map_err(|error| format!("write: {error}"))?;
+            Mode::Silent
+        }
+        (true, kind) => Mode::Http2(Box::new(H2Side::new(kind))),
+        (false, _) => Mode::Http1 {
+            request: Vec::new(),
+        },
+    };
+    Ok(())
+}
+
+fn serve(served: &mut Served, bytes: &[u8], records: &mut Records) -> Result<Vec<u8>, String> {
+    let plain = take_in(served, bytes)?;
+    begin(served)?;
+    let mute = served.server == Server::Mute;
+    match &mut served.mode {
+        Mode::Handshaking | Mode::Silent => {}
+        Mode::Http1 { request } => {
+            request.extend_from_slice(&plain);
+            for _ in 0..IO_ROUNDS_MAX {
+                let Some(Answer { body, response }) = answer(request)? else {
+                    break;
+                };
+                records.received.push(body.clone());
+                if mute {
+                    continue;
+                }
+                records.processed.push(body);
+                served
+                    .tls
+                    .writer()
+                    .write_all(&response)
+                    .map_err(|error| format!("write: {error}"))?;
+            }
+        }
+        Mode::Http2(side) => {
+            let answer = side.drive(&plain, records);
+            if mute && !records.received.is_empty() {
+                return Ok(Vec::new());
+            }
+            served
+                .tls
+                .writer()
+                .write_all(&answer)
+                .map_err(|error| format!("write: {error}"))?;
+        }
+    }
+    let mut out = Vec::new();
     for _ in 0..IO_ROUNDS_MAX {
         if !served.tls.wants_write() {
             break;
@@ -190,18 +308,19 @@ impl Peer for Rustls {
         NOW_S
     }
 
-    fn accept(&mut self, conn: u32, impostor: bool) {
-        let config = if impostor {
-            &self.impostor
-        } else {
-            &self.honest
-        };
-        let tls = ServerConnection::new(Arc::clone(config)).expect("a server connection");
+    fn accept(&mut self, conn: u32, server: Server, impostor: bool) {
+        let offered_h2 = Arc::new(AtomicBool::new(false));
+        let inner = &self.resolvers[usize::from(impostor)];
+        let tls =
+            ServerConnection::new(config(inner, server, &offered_h2)).expect("a server connection");
+        self.records.insert(conn, Records::default());
         self.conns.insert(
             conn,
             Served {
                 tls,
-                request: Vec::new(),
+                server,
+                mode: Mode::Handshaking,
+                offered_h2,
             },
         );
     }
@@ -211,7 +330,36 @@ impl Peer for Rustls {
             .conns
             .get_mut(&conn)
             .ok_or("bytes for a closed connection")?;
-        serve(served, bytes)
+        let records = self.records.entry(conn).or_default();
+        let out = serve(served, bytes, records)?;
+        if !served.tls.is_handshaking() {
+            self.negotiated.insert(
+                conn,
+                Negotiated {
+                    offered_h2: served.offered_h2.load(Ordering::Relaxed),
+                    chose_h2: served.tls.alpn_protocol() == Some(ALPN_H2),
+                },
+            );
+        }
+        Ok(out)
+    }
+
+    fn negotiated(&self, conn: u32) -> Option<Negotiated> {
+        self.negotiated.get(&conn).copied()
+    }
+
+    fn received(&self, conn: u32) -> Vec<Vec<u8>> {
+        self.records
+            .get(&conn)
+            .map(|records| records.received.clone())
+            .unwrap_or_default()
+    }
+
+    fn processed(&self, conn: u32) -> Vec<Vec<u8>> {
+        self.records
+            .get(&conn)
+            .map(|records| records.processed.clone())
+            .unwrap_or_default()
     }
 
     fn close(&mut self, conn: u32) {

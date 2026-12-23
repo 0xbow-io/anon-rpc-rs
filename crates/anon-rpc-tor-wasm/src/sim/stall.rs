@@ -9,7 +9,7 @@ use anon_rpc_tor::rng::Drbg;
 use tls_client::roots::Roots;
 
 use super::{Digest, Draw, Verdict, drbg};
-use crate::http::{Exchange, FetchError, HANDSHAKE_STALL_MS, Request, Scheme, Step};
+use crate::http::{Exchange, FetchError, HANDSHAKE_STALL_MS, Offer, Request, Scheme, Step};
 use crate::provider;
 use crate::wake::Wake;
 
@@ -201,7 +201,7 @@ impl Run {
                     0,
                 )
                 .map_err(|error| format!("the exchange refused the request: {error:?}"))?;
-                exchange.start(&mut steps);
+                exchange.start(Offer::Http1, &mut steps);
                 self.exchanges.insert(index, exchange);
                 Some(index)
             }

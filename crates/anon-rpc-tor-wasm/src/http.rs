@@ -30,7 +30,9 @@ pub const HANDSHAKE_STALL_MS: u64 = 30_000;
 
 #[cfg(target_arch = "wasm32")]
 const FIELD_PREFIXES_LEN: usize = 6;
-const ALPN: &[&[u8]] = &[b"http/1.1"];
+const ALPN_HTTP1: &[&[u8]] = &[b"http/1.1"];
+const ALPN_BOTH: &[&[u8]] = &[ALPN_H2, b"http/1.1"];
+const ALPN_H2: &[u8] = b"h2";
 const METHODS_WITH_BODY: [&str; 3] = ["POST", "PUT", "PATCH"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +73,9 @@ pub enum FetchError {
     Lost(Kind),
     Busy,
     Unavailable,
+    Http2(http2::Violation),
+    Stream(http2::StreamError),
+    Reset(u32),
 }
 
 impl FetchError {
@@ -82,8 +87,14 @@ impl FetchError {
             | Self::Head(_)
             | Self::Body(_)
             | Self::TooManyInterims
-            | Self::Stalled => "protocol-error",
-            Self::ClosedEarly | Self::Tor(_) | Self::Lost(_) | Self::Unavailable => "network-error",
+            | Self::Stalled
+            | Self::Http2(_)
+            | Self::Stream(_) => "protocol-error",
+            Self::ClosedEarly
+            | Self::Tor(_)
+            | Self::Lost(_)
+            | Self::Unavailable
+            | Self::Reset(_) => "network-error",
             Self::HandshakeTimeout => "timeout",
             Self::Busy => "queue-full",
             Self::NoRoots => "internal-error",
@@ -102,7 +113,9 @@ impl FetchError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     Write(Vec<u8>),
-    Secured,
+    Secured {
+        h2: bool,
+    },
     Head {
         status: u16,
         headers: Vec<(String, Vec<u8>)>,
@@ -112,22 +125,47 @@ pub enum Step {
     Failed(FetchError),
 }
 
-type Tls = TlsClient<'static, Provider, Trust>;
+pub(crate) type Tls = TlsClient<'static, Provider, Trust>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Offer {
+    Http1,
+    Both,
+}
+
+impl Offer {
+    fn alpn(self) -> &'static [&'static [u8]] {
+        match self {
+            Offer::Http1 => ALPN_HTTP1,
+            Offer::Both => ALPN_BOTH,
+        }
+    }
+}
+
+pub(crate) struct Unbuilt {
+    roots: Arc<Roots>,
+    memo: OriginMemo,
+    host: String,
+    wall_s: u64,
+}
 
 pub(crate) enum Wire {
     Plain,
     Tls(Box<Tls>),
+    Unbuilt(Box<Unbuilt>),
 }
 
 enum Phase {
     Opening,
     Handshaking,
+    Upgraded,
     Head { reader: AwaitingHead, interims: u8 },
     Body(BodyReader),
     Done,
 }
 
 pub(crate) struct Exchange {
+    provider: &'static Provider,
     wire: Wire,
     request: Vec<u8>,
     reader: AwaitingHead,
@@ -137,6 +175,25 @@ pub(crate) struct Exchange {
     connected: bool,
     reusable: bool,
     stall_at_ms: Option<u64>,
+}
+
+pub(crate) fn check(request: &Request) -> Result<(), FetchError> {
+    if request.host.is_empty() || request.host.len() > HOST_LEN_MAX || request.port == 0 {
+        return Err(FetchError::BadHost);
+    }
+    if request.body.len() > REQUEST_BODY_LEN_MAX {
+        return Err(FetchError::BodyTooLarge);
+    }
+    let header_bytes: usize = request
+        .headers
+        .iter()
+        .filter(|(name, _)| !http1::set_by_client(name))
+        .map(|(name, value)| name.len() + value.len())
+        .sum();
+    if header_bytes > REQUEST_HEADER_BYTES_MAX {
+        return Err(FetchError::HeadersTooLarge);
+    }
+    Ok(())
 }
 
 fn request_bytes(request: &Request) -> Result<Vec<u8>, FetchError> {
@@ -175,18 +232,18 @@ fn request_bytes(request: &Request) -> Result<Vec<u8>, FetchError> {
     clippy::trivially_copy_pass_by_ref,
     reason = "the TLS clients borrow the provider for the life of the bundle"
 )]
-fn tls(
-    request: &Request,
-    provider: &'static Provider,
-    trust: Option<(&Arc<Roots>, OriginMemo)>,
-    wall_s: u64,
-) -> Result<Tls, FetchError> {
-    let (roots, memo) = trust.ok_or(FetchError::NoRoots)?;
-    let ip = request.host.parse::<IpAddr>().ok();
+fn tls(unbuilt: Unbuilt, provider: &'static Provider, offer: Offer) -> Result<Tls, FetchError> {
+    let Unbuilt {
+        roots,
+        memo,
+        host,
+        wall_s,
+    } = unbuilt;
+    let ip = host.parse::<IpAddr>().ok();
     let octets = match ip {
         Some(IpAddr::V4(v4)) => v4.octets().to_vec(),
         Some(IpAddr::V6(v6)) => v6.octets().to_vec(),
-        None => request.host.as_bytes().to_vec(),
+        None => host.into_bytes(),
     };
     let server = match ip {
         Some(_) => ServerName::Ip(&octets),
@@ -196,8 +253,8 @@ fn tls(
         cipher_suites: &CipherSuite::DEFAULT,
         groups: &NamedGroup::DEFAULT,
         key_shares: &NamedGroup::DEFAULT_SHARES,
-        alpn: ALPN,
-        verifier: Trust::new(Arc::clone(roots), memo),
+        alpn: offer.alpn(),
+        verifier: Trust::new(roots, memo),
         time: date_time(wall_s),
     };
     TlsClient::new(provider, config, server, None).map_err(FetchError::Tls)
@@ -218,11 +275,18 @@ impl Exchange {
             return Err(FetchError::BadHost);
         }
         let bytes = request_bytes(request)?;
-        let wire = match request.scheme {
-            Scheme::Http => Wire::Plain,
-            Scheme::Https => Wire::Tls(Box::new(tls(request, provider, trust, wall_s)?)),
+        let wire = match (request.scheme, trust) {
+            (Scheme::Http, _) => Wire::Plain,
+            (Scheme::Https, None) => return Err(FetchError::NoRoots),
+            (Scheme::Https, Some((roots, memo))) => Wire::Unbuilt(Box::new(Unbuilt {
+                roots: Arc::clone(roots),
+                memo,
+                host: request.host.clone(),
+                wall_s,
+            })),
         };
         Ok(Self {
+            provider,
             wire,
             request: bytes,
             reader: AwaitingHead::for_method(&request.method),
@@ -235,8 +299,17 @@ impl Exchange {
         })
     }
 
-    pub(crate) fn resume(wire: Wire, request: &Request) -> Result<Self, FetchError> {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the TLS clients borrow the provider for the life of the bundle"
+    )]
+    pub(crate) fn resume(
+        wire: Wire,
+        request: &Request,
+        provider: &'static Provider,
+    ) -> Result<Self, FetchError> {
         Ok(Self {
+            provider,
             wire,
             request: request_bytes(request)?,
             reader: AwaitingHead::for_method(&request.method),
@@ -260,9 +333,27 @@ impl Exchange {
         Some(wire)
     }
 
-    pub(crate) fn start(&mut self, out: &mut Vec<Step>) {
+    pub(crate) fn into_h2(self) -> Option<(Box<Tls>, Vec<u8>)> {
+        match (self.phase, self.wire) {
+            (Phase::Upgraded, Wire::Tls(tls)) => Some((tls, self.plain_in)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn start(&mut self, offer: Offer, out: &mut Vec<Step>) {
         if !matches!(self.phase, Phase::Opening) {
             return;
+        }
+        if matches!(self.wire, Wire::Unbuilt(_))
+            && let Wire::Unbuilt(unbuilt) = core::mem::replace(&mut self.wire, Wire::Plain)
+        {
+            match tls(*unbuilt, self.provider, offer) {
+                Ok(client) => self.wire = Wire::Tls(Box::new(client)),
+                Err(error) => {
+                    self.phase = Phase::Done;
+                    return out.push(Step::Failed(error));
+                }
+            }
         }
         match &mut self.wire {
             Wire::Plain => {
@@ -274,7 +365,7 @@ impl Exchange {
             }
             Wire::Tls(tls) if self.resumed => {
                 assert!(tls.is_connected(), "a resumed session is secured");
-                out.push(Step::Secured);
+                out.push(Step::Secured { h2: false });
                 let request = core::mem::take(&mut self.request);
                 if let Err(error) = tls_write(tls, &request, out) {
                     self.phase = Phase::Done;
@@ -289,11 +380,12 @@ impl Exchange {
                 flush(tls, out);
                 self.phase = Phase::Handshaking;
             }
+            Wire::Unbuilt(_) => {}
         }
     }
 
     pub(crate) fn receive(&mut self, bytes: &[u8], out: &mut Vec<Step>) {
-        if matches!(self.phase, Phase::Done | Phase::Opening) {
+        if matches!(self.phase, Phase::Done | Phase::Opening | Phase::Upgraded) {
             return;
         }
         let result = self
@@ -307,7 +399,7 @@ impl Exchange {
 
     pub(crate) fn connected(&mut self, now_ms: u64) {
         self.connected = true;
-        let handshaking = matches!(self.wire, Wire::Tls(_)) && !self.resumed;
+        let handshaking = matches!(self.wire, Wire::Tls(_) | Wire::Unbuilt(_)) && !self.resumed;
         if handshaking && self.stall_at_ms.is_none() && !sim_canary!("tls-stall-unbounded") {
             self.stall_at_ms = Some(now_ms.saturating_add(HANDSHAKE_STALL_MS));
         }
@@ -353,9 +445,18 @@ impl Exchange {
         let Wire::Tls(tls) = &mut self.wire else {
             return push_plain(&mut self.plain_in, bytes);
         };
+        if matches!(self.phase, Phase::Upgraded) {
+            return Ok(());
+        }
         tls_input(tls, bytes, &mut self.plain_in)?;
         if matches!(self.phase, Phase::Handshaking) && tls.is_connected() {
-            out.push(Step::Secured);
+            let h2 = tls.alpn_protocol() == Some(ALPN_H2);
+            out.push(Step::Secured { h2 });
+            if h2 {
+                self.request = Vec::new();
+                self.phase = Phase::Upgraded;
+                return Ok(());
+            }
             tls_write(tls, &self.request, out)?;
             self.request = Vec::new();
             self.phase = Phase::Head {
@@ -456,7 +557,7 @@ impl Exchange {
     }
 }
 
-fn push_plain(plain_in: &mut Vec<u8>, bytes: &[u8]) -> Result<(), FetchError> {
+pub(crate) fn push_plain(plain_in: &mut Vec<u8>, bytes: &[u8]) -> Result<(), FetchError> {
     if plain_in.len() + bytes.len() > PLAIN_IN_LEN_MAX {
         return Err(FetchError::ResponseTooLarge);
     }
@@ -464,7 +565,7 @@ fn push_plain(plain_in: &mut Vec<u8>, bytes: &[u8]) -> Result<(), FetchError> {
     Ok(())
 }
 
-fn flush(tls: &mut Tls, out: &mut Vec<Step>) {
+pub(crate) fn flush(tls: &mut Tls, out: &mut Vec<Step>) {
     let pending = tls.output();
     if !pending.is_empty() {
         let bytes = pending.to_vec();
@@ -473,7 +574,7 @@ fn flush(tls: &mut Tls, out: &mut Vec<Step>) {
     }
 }
 
-fn read_plain(tls: &mut Tls, plain_in: &mut Vec<u8>) -> Result<usize, FetchError> {
+pub(crate) fn read_plain(tls: &mut Tls, plain_in: &mut Vec<u8>) -> Result<usize, FetchError> {
     let mut chunk = [0u8; READ_CHUNK_LEN];
     let mut total = 0usize;
     // Bound: each pass drains up to READ_CHUNK_LEN of the record the client holds; PUMP_ROUNDS_MAX pass at most.
@@ -488,7 +589,11 @@ fn read_plain(tls: &mut Tls, plain_in: &mut Vec<u8>) -> Result<usize, FetchError
     Err(FetchError::Stalled)
 }
 
-fn tls_input(tls: &mut Tls, bytes: &[u8], plain_in: &mut Vec<u8>) -> Result<(), FetchError> {
+pub(crate) fn tls_input(
+    tls: &mut Tls,
+    bytes: &[u8],
+    plain_in: &mut Vec<u8>,
+) -> Result<(), FetchError> {
     let mut at = 0usize;
     // Bound: each pass takes input or drains plaintext; PUMP_ROUNDS_MAX pass at most.
     for _ in 0..PUMP_ROUNDS_MAX {
@@ -507,7 +612,11 @@ fn tls_input(tls: &mut Tls, bytes: &[u8], plain_in: &mut Vec<u8>) -> Result<(), 
     Err(FetchError::Stalled)
 }
 
-fn tls_write(tls: &mut Tls, bytes: &[u8], out: &mut Vec<Step>) -> Result<(), FetchError> {
+pub(crate) fn tls_write(
+    tls: &mut Tls,
+    bytes: &[u8],
+    out: &mut Vec<Step>,
+) -> Result<(), FetchError> {
     let mut at = 0usize;
     // Bound: each pass seals up to one record or flushes the output; PUMP_ROUNDS_MAX pass at most.
     for _ in 0..PUMP_ROUNDS_MAX {

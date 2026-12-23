@@ -1,18 +1,22 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::boxed::Box;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::format;
 use std::rc::Rc;
 use std::string::{String, ToString};
 use std::sync::Arc;
 use std::vec::Vec;
 
+use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::rng::Drbg;
 use tls_client::roots::Roots;
 
 use super::{Digest, Draw, Verdict, drbg};
-use crate::client::IDLE_MAX;
-use crate::http::{Exchange, FetchError, Request, Scheme, Step, Wire};
-use crate::known::KnownChains;
+use crate::client::IDLE_AGE_MS;
+use crate::driver::{Action, CallId};
+use crate::http::{FetchError, Request, Scheme};
+use crate::known::{KNOWN_CHAINS_MAX, KnownChains};
 use crate::provider;
+use crate::route::{Order, Router, WAITERS_MAX};
 
 pub const BURST_KEYS_MAX: u64 = 3;
 pub const BURST_ORIGINS_MAX: u64 = 7;
@@ -23,13 +27,52 @@ pub const IMPOSTOR_ONE_IN: u64 = 16;
 pub const BURST_STEPS_MAX: usize = 1 << 20;
 pub const BASE_PORT: u16 = 8_443;
 pub const IDLE_WIRE_BYTES_MAX: u64 = 5_120;
+pub const IDLE_SHARED_BYTES_MAX: u64 = 16_384;
+pub const STEP_MS_MAX: u64 = 40;
+pub const LOSE_ONE_IN: u64 = 2;
+
+const SERVERS: [Server; 13] = [
+    Server::Http2,
+    Server::Http2,
+    Server::Http2,
+    Server::Http2,
+    Server::Http2,
+    Server::Http2,
+    Server::Http1,
+    Server::Http1,
+    Server::Refuse,
+    Server::GoAway,
+    Server::Lose,
+    Server::Mute,
+    Server::Flood,
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Server {
+    Http2,
+    Http1,
+    Refuse,
+    GoAway,
+    Lose,
+    Mute,
+    Flood,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Negotiated {
+    pub offered_h2: bool,
+    pub chose_h2: bool,
+}
 
 pub trait Peer {
     fn roots(&self) -> Vec<Vec<u8>>;
     fn host(&self) -> String;
     fn now_s(&self) -> u64;
-    fn accept(&mut self, conn: u32, impostor: bool);
+    fn accept(&mut self, conn: u32, server: Server, impostor: bool);
     fn input(&mut self, conn: u32, bytes: &[u8]) -> Result<Vec<u8>, String>;
+    fn negotiated(&self, conn: u32) -> Option<Negotiated>;
+    fn received(&self, conn: u32) -> Vec<Vec<u8>>;
+    fn processed(&self, conn: u32) -> Vec<Vec<u8>>;
     fn close(&mut self, conn: u32);
     fn heap_bytes(&self) -> u64;
 }
@@ -38,13 +81,15 @@ pub trait Peer {
 pub struct BurstCall {
     pub key: u64,
     pub origin: u16,
-    pub impostor: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BurstPlan {
     pub calls: Vec<BurstCall>,
     pub warm: Vec<BurstCall>,
+    pub again: Vec<BurstCall>,
+    pub servers: Vec<Server>,
+    pub impostors: bool,
     pub piece_bytes_max: u64,
 }
 
@@ -53,30 +98,39 @@ impl BurstPlan {
         let mut drbg = drbg(seed, b'b');
         let keys = 1 + drbg.draw(BURST_KEYS_MAX);
         let origins = 1 + drbg.draw(BURST_ORIGINS_MAX);
+        let servers = (0..origins)
+            .map(|_| SERVERS[usize::try_from(drbg.draw(SERVERS.len() as u64)).unwrap_or(0)])
+            .collect();
         let count = 1 + drbg.draw(BURST_CALLS_MAX);
         let calls = (0..count)
-            .map(|_| draw_call(&mut drbg, keys, origins, true))
+            .map(|_| draw_call(&mut drbg, keys, origins))
             .collect();
         let warm_count = drbg.draw(WARM_CALLS_MAX + 1);
-        let warm = (0..warm_count)
-            .map(|_| draw_call(&mut drbg, keys, origins, false))
+        let warm: Vec<BurstCall> = (0..warm_count)
+            .map(|_| draw_call(&mut drbg, keys, origins))
             .collect();
         Self {
             calls,
+            again: warm.iter().chain(&warm).copied().collect(),
             warm,
+            servers,
+            impostors: drbg.draw(2) == 0,
             piece_bytes_max: 1 + drbg.draw(PIECE_BYTES_MAX),
         }
     }
+
+    fn server(&self, origin: u16) -> Server {
+        self.servers
+            .get(usize::from(origin))
+            .copied()
+            .unwrap_or(Server::Http2)
+    }
 }
 
-fn draw_call(drbg: &mut Drbg, keys: u64, origins: u64, impostors: bool) -> BurstCall {
-    let key = drbg.draw(keys);
-    let origin = u16::try_from(drbg.draw(origins)).unwrap_or(0);
-    let impostor = impostors && drbg.draw(IMPOSTOR_ONE_IN) == 0;
+fn draw_call(drbg: &mut Drbg, keys: u64, origins: u64) -> BurstCall {
     BurstCall {
-        key,
-        origin,
-        impostor,
+        key: drbg.draw(keys),
+        origin: u16::try_from(drbg.draw(origins)).unwrap_or(0),
     }
 }
 
@@ -85,8 +139,11 @@ pub struct Burst {
     pub verdict: Verdict,
     pub handshakes: u32,
     pub checks: u32,
+    pub h2_handshakes: u32,
     pub idle_wires: u32,
     pub idle_wire_bytes: u64,
+    pub idle_shared: u32,
+    pub idle_shared_bytes: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,29 +154,25 @@ enum Outcome {
 }
 
 struct Conn {
-    call: usize,
-    exchange: Option<Exchange>,
-    down: VecDeque<u8>,
-}
-
-struct Idle {
     key: u64,
     origin: u16,
-    conn: u32,
-    wire: Wire,
+    impostor: bool,
+    down: VecDeque<u8>,
 }
 
 struct World<'p> {
     peer: &'p mut dyn Peer,
+    plan: BurstPlan,
     drbg: Drbg,
-    roots: Arc<Roots>,
+    router: Router,
     known: Rc<KnownChains>,
     calls: Vec<BurstCall>,
     bodies: Vec<Vec<u8>>,
     outcomes: Vec<Outcome>,
     conns: BTreeMap<u32, Conn>,
-    idle: Vec<Idle>,
-    next_conn: u32,
+    gone: BTreeMap<u32, Conn>,
+    impostor_calls: BTreeSet<CallId>,
+    first_wave_conns: u32,
     handshakes: u32,
     digest: Digest,
 }
@@ -129,12 +182,12 @@ pub fn judge_burst(seed: u64, peer: &mut dyn Peer) -> Result<Burst, String> {
 }
 
 pub fn judge_burst_plan(seed: u64, plan: &BurstPlan, peer: &mut dyn Peer) -> Result<Burst, String> {
-    let mut world = World::new(seed, peer)?;
-    let judged = world.run(plan).and_then(|()| world.judge_checks(plan));
+    let mut world = World::new(seed, plan.clone(), peer)?;
+    let judged = world.run().and_then(|()| world.judge_checks());
     let held = world.idle_bytes();
     world.close_open();
-    let checks = judged.map_err(|why| format!("seed {seed} {plan:?}: {why}"))?;
-    let (idle_wires, idle_wire_bytes) =
+    let (checks, h2_handshakes) = judged.map_err(|why| format!("seed {seed} {plan:?}: {why}"))?;
+    let (idle_wires, idle_wire_bytes, idle_shared, idle_shared_bytes) =
         held.map_err(|why| format!("seed {seed} {plan:?}: {why}"))?;
     Ok(Burst {
         verdict: Verdict::Pass {
@@ -142,66 +195,113 @@ pub fn judge_burst_plan(seed: u64, plan: &BurstPlan, peer: &mut dyn Peer) -> Res
         },
         handshakes: world.handshakes,
         checks,
+        h2_handshakes,
         idle_wires,
         idle_wire_bytes,
+        idle_shared,
+        idle_shared_bytes,
     })
 }
 
 impl<'p> World<'p> {
-    fn new(seed: u64, peer: &'p mut dyn Peer) -> Result<Self, String> {
+    fn new(seed: u64, plan: BurstPlan, peer: &'p mut dyn Peer) -> Result<Self, String> {
         let mut roots = Roots::new();
         for der in peer.roots() {
             roots
                 .add(der)
                 .map_err(|error| format!("the peer's root was refused: {error:?}"))?;
         }
+        let known = Rc::new(KnownChains::default());
+        let mut router = Router::new(&provider::SIM, Rc::clone(&known), peer.now_s() * 1_000);
+        router.roots = Some(Arc::new(roots));
         Ok(Self {
             peer,
+            plan,
             drbg: drbg(seed, b'B'),
-            roots: Arc::new(roots),
-            known: Rc::new(KnownChains::default()),
+            router,
+            known,
             calls: Vec::new(),
             bodies: Vec::new(),
             outcomes: Vec::new(),
             conns: BTreeMap::new(),
-            idle: Vec::new(),
-            next_conn: 0,
+            gone: BTreeMap::new(),
+            impostor_calls: BTreeSet::new(),
+            first_wave_conns: 0,
             handshakes: 0,
             digest: Digest(Digest::OFFSET),
         })
     }
 
-    fn run(&mut self, plan: &BurstPlan) -> Result<(), String> {
-        for call in &plan.calls {
-            self.open(*call)?;
-        }
-        self.pump(plan.piece_bytes_max)?;
+    fn run(&mut self) -> Result<(), String> {
+        let first = self.plan.calls.clone();
+        self.wave(&first)?;
         self.judge_calls(0)?;
-        let handshakes = self.handshakes;
+        self.first_wave_conns = self.accepted();
         let first_warm = self.calls.len();
-        for call in &plan.warm {
-            self.open(*call)?;
-        }
-        self.pump(plan.piece_bytes_max)?;
+        let warm = self.plan.warm.clone();
+        self.wave(&warm)?;
         self.judge_calls(first_warm)?;
-        let resumed = plan
-            .warm
-            .len()
-            .saturating_sub(usize::try_from(self.handshakes - handshakes).unwrap_or(0));
-        self.digest.add(format!("resumed {resumed}").as_bytes());
-        Ok(())
+        self.judge_sharing()?;
+        let mut out = Vec::new();
+        self.router.now_ms += IDLE_AGE_MS;
+        self.router.tick(&mut out);
+        self.settle(out)?;
+        let proven = self.proven_http1();
+        self.router.joined.clear();
+        let after_idle = self.calls.len();
+        let again = self.plan.again.clone();
+        self.wave(&again)?;
+        self.judge_calls(after_idle)?;
+        if let Some((key, port)) = self
+            .router
+            .joined
+            .iter()
+            .find(|place| proven.contains(place))
+        {
+            return Err(format!(
+                "a call on key {key} to port {port} waited for a handshake where that origin chose HTTP/1.1"
+            ));
+        }
+        self.judge_sharing()
     }
-}
 
-impl World<'_> {
-    fn request(&mut self, call: BurstCall) -> Request {
+    fn accepted(&self) -> u32 {
+        u32::try_from(self.conns.len() + self.gone.len()).unwrap_or(u32::MAX)
+    }
+
+    fn proven_http1(&self) -> BTreeSet<(u64, u16)> {
+        self.conns
+            .iter()
+            .chain(&self.gone)
+            .filter(|(id, _)| {
+                self.peer
+                    .negotiated(**id)
+                    .is_some_and(|chosen| chosen.offered_h2 && !chosen.chose_h2)
+            })
+            .map(|(_, conn)| (conn.key, BASE_PORT + conn.origin))
+            .collect()
+    }
+
+    fn wave(&mut self, calls: &[BurstCall]) -> Result<(), String> {
+        let mut out = Vec::new();
+        for call in calls {
+            self.fetch(*call, &mut out);
+        }
+        self.settle(out)?;
+        self.pump()
+    }
+
+    fn fetch(&mut self, call: BurstCall, out: &mut Vec<Action>) {
+        let index = CallId::try_from(self.calls.len()).unwrap_or(CallId::MAX);
         let host = self.peer.host();
         let port = BASE_PORT + call.origin;
-        let len = usize::try_from(self.drbg.draw(256)).unwrap_or(0);
-        let body: Vec<u8> = (0..len)
+        let len = 8 + usize::try_from(self.drbg.draw(256)).unwrap_or(0);
+        let mut body: Vec<u8> = (0..len)
             .map(|_| u8::try_from(self.drbg.draw(256)).unwrap_or(0))
             .collect();
-        Request {
+        body[..4].copy_from_slice(&index.to_be_bytes());
+        body[4..8].copy_from_slice(&u32::try_from(call.key).unwrap_or(0).to_be_bytes());
+        let request = Request {
             method: "POST".to_string(),
             scheme: Scheme::Https,
             authority: format!("{host}:{port}"),
@@ -209,58 +309,137 @@ impl World<'_> {
             port,
             target: "/".to_string(),
             headers: Vec::new(),
-            body,
-        }
-    }
-
-    fn open(&mut self, call: BurstCall) -> Result<(), String> {
-        let index = self.calls.len();
-        let request = self.request(call);
-        self.calls.push(call);
-        self.bodies.push(request.body.clone());
-        self.outcomes.push(Outcome::Pending);
-        let reused = self
-            .idle
-            .iter()
-            .position(|idle| idle.key == call.key && idle.origin == call.origin)
-            .map(|at| self.idle.swap_remove(at));
-        let (conn, exchange) = match reused {
-            Some(idle) => (idle.conn, Exchange::resume(idle.wire, &request)),
-            None => (self.accept(call), self.fresh(call, &request)),
+            body: body.clone(),
         };
-        let mut exchange = exchange.map_err(|error| format!("call {index} refused: {error:?}"))?;
-        let mut steps = Vec::new();
-        exchange.start(&mut steps);
-        exchange.connected(0);
-        self.conns.insert(
-            conn,
-            Conn {
-                call: index,
-                exchange: Some(exchange),
-                down: VecDeque::new(),
-            },
-        );
-        self.apply(conn, steps)
-    }
-
-    fn accept(&mut self, call: BurstCall) -> u32 {
-        let conn = self.next_conn;
-        self.next_conn += 1;
-        self.handshakes += 1;
-        self.peer.accept(conn, call.impostor);
-        conn
-    }
-
-    fn fresh(&self, call: BurstCall, request: &Request) -> Result<Exchange, FetchError> {
-        let memo = KnownChains::memo(&self.known, call.key, &request.host, request.port);
-        let wall_s = self.peer.now_s();
-        Exchange::new(request, &provider::SIM, Some((&self.roots, memo)), wall_s)
+        self.calls.push(call);
+        self.bodies.push(body);
+        self.outcomes.push(Outcome::Pending);
+        self.router.fetch(index, Box::new(request), call.key, out);
     }
 }
 
 impl World<'_> {
-    fn pump(&mut self, piece_bytes_max: u64) -> Result<(), String> {
-        // Bound: each step moves at least one octet the peer wrote, and the peer writes a bounded handshake and answer per call.
+    fn settle(&mut self, mut out: Vec<Action>) -> Result<(), String> {
+        // Bound: each round applies the actions and orders of the last; a call opens at most TURNS_MAX + 1 streams.
+        for _ in 0..BURST_STEPS_MAX {
+            for action in core::mem::take(&mut out) {
+                self.on_action(action)?;
+            }
+            let Some(order) = self.router.take_order() else {
+                return Ok(());
+            };
+            self.on_order(order, &mut out)?;
+        }
+        Err("the router never ran out of orders".to_string())
+    }
+
+    fn on_order(&mut self, order: Order, out: &mut Vec<Action>) -> Result<(), String> {
+        match order {
+            Order::Open {
+                call,
+                isolation,
+                port,
+                ..
+            } => {
+                let conn = self.accept(call, isolation, port);
+                let stream = anon_rpc_tor::client::StreamId(conn);
+                self.router.opened(call, stream, out);
+                self.router.connected(stream);
+            }
+            Order::Start(call) => self.router.start(call, out),
+            Order::Write(stream, bytes) => self.write(stream.0, &bytes, out)?,
+            Order::Release(stream) => {
+                if let Some(conn) = self.conns.remove(&stream.0) {
+                    self.gone.insert(stream.0, conn);
+                }
+                self.peer.close(stream.0);
+            }
+        }
+        Ok(())
+    }
+
+    fn accept(&mut self, call: CallId, key: u64, port: u16) -> u32 {
+        let conn = u32::try_from(self.conns.len() + self.gone.len()).unwrap_or(u32::MAX);
+        let origin = port - BASE_PORT;
+        let impostor = self.plan.impostors && self.drbg.draw(IMPOSTOR_ONE_IN) == 0;
+        if impostor {
+            self.impostor_calls.insert(call);
+        }
+        self.handshakes += 1;
+        self.peer.accept(conn, self.plan.server(origin), impostor);
+        self.conns.insert(
+            conn,
+            Conn {
+                key,
+                origin,
+                impostor,
+                down: VecDeque::new(),
+            },
+        );
+        conn
+    }
+
+    fn write(&mut self, id: u32, bytes: &[u8], out: &mut Vec<Action>) -> Result<(), String> {
+        if !self.conns.contains_key(&id) {
+            return Ok(());
+        }
+        let answer = self.peer.input(id, bytes)?;
+        let Some(conn) = self.conns.get_mut(&id) else {
+            return Ok(());
+        };
+        conn.down.extend(answer);
+        let lose = self.plan.server(conn.origin) == Server::Lose
+            && !self.peer.processed(id).is_empty()
+            && self.drbg.draw(LOSE_ONE_IN) == 0;
+        if lose {
+            self.digest.add(format!("lose {id}").as_bytes());
+            if let Some(conn) = self.conns.remove(&id) {
+                self.gone.insert(id, conn);
+            }
+            self.peer.close(id);
+            let stream = anon_rpc_tor::client::StreamId(id);
+            self.router
+                .ended(stream, Some(Kind::RemoteNetworkFailed), out);
+        }
+        Ok(())
+    }
+
+    fn on_action(&mut self, action: Action) -> Result<(), String> {
+        let (call, next) = match action {
+            Action::Respond { call, status, .. } => (
+                call,
+                Outcome::Answered {
+                    status,
+                    body: Vec::new(),
+                },
+            ),
+            Action::Body { call, bytes } => {
+                let at = usize::try_from(call).unwrap_or(usize::MAX);
+                if let Some(Outcome::Answered { body, .. }) = self.outcomes.get_mut(at) {
+                    body.extend_from_slice(&bytes);
+                }
+                return Ok(());
+            }
+            Action::CallFailed { call, error, .. } => (call, Outcome::Failed(error)),
+            Action::Finish { call } => {
+                self.digest.add(format!("finish {call}").as_bytes());
+                return Ok(());
+            }
+            _ => return Ok(()),
+        };
+        let at = usize::try_from(call).unwrap_or(usize::MAX);
+        let slot = self.outcomes.get_mut(at).ok_or("an action for no call")?;
+        if matches!(slot, Outcome::Failed(_)) {
+            return Err(format!("call {call} acted on after it failed"));
+        }
+        *slot = next;
+        Ok(())
+    }
+}
+
+impl World<'_> {
+    fn pump(&mut self) -> Result<(), String> {
+        // Bound: each step moves at least one octet the peer wrote, or fires a router wake that ends or pings a connection.
         for _ in 0..BURST_STEPS_MAX {
             let waiting: Vec<u32> = self
                 .conns
@@ -268,85 +447,33 @@ impl World<'_> {
                 .filter(|(_, conn)| !conn.down.is_empty())
                 .map(|(id, _)| *id)
                 .collect();
+            let mut out = Vec::new();
             if waiting.is_empty() {
-                return Ok(());
+                let Some(at_ms) = self.router.wake_ms() else {
+                    return Ok(());
+                };
+                self.router.now_ms = self.router.now_ms.max(at_ms);
+                self.digest.add(format!("wake {at_ms}").as_bytes());
+                self.router.tick(&mut out);
+                self.settle(out)?;
+                continue;
             }
             let pick = usize::try_from(self.drbg.draw(waiting.len() as u64)).unwrap_or(0);
-            let conn = waiting[pick];
-            let len = usize::try_from(1 + self.drbg.draw(piece_bytes_max)).unwrap_or(1);
-            self.deliver(conn, len)?;
+            let id = waiting[pick];
+            let len = usize::try_from(1 + self.drbg.draw(self.plan.piece_bytes_max)).unwrap_or(1);
+            self.router.now_ms += self.drbg.draw(1 + STEP_MS_MAX / waiting.len() as u64);
+            let Some(conn) = self.conns.get_mut(&id) else {
+                continue;
+            };
+            let take = len.min(conn.down.len());
+            let piece: Vec<u8> = conn.down.drain(..take).collect();
+            self.digest.add(format!("{id} {take}").as_bytes());
+            self.router
+                .data(anon_rpc_tor::client::StreamId(id), &piece, &mut out);
+            self.router.tick(&mut out);
+            self.settle(out)?;
         }
         Err(format!("the burst ran past {BURST_STEPS_MAX} steps"))
-    }
-
-    fn deliver(&mut self, id: u32, len: usize) -> Result<(), String> {
-        let Some(conn) = self.conns.get_mut(&id) else {
-            return Ok(());
-        };
-        let take = len.min(conn.down.len());
-        let piece: Vec<u8> = conn.down.drain(..take).collect();
-        let mut steps = Vec::new();
-        if let Some(exchange) = conn.exchange.as_mut() {
-            exchange.receive(&piece, &mut steps);
-        }
-        self.digest.add(format!("{id} {take}").as_bytes());
-        self.apply(id, steps)
-    }
-
-    fn apply(&mut self, id: u32, steps: Vec<Step>) -> Result<(), String> {
-        for step in steps {
-            let Some(conn) = self.conns.get_mut(&id) else {
-                return Ok(());
-            };
-            let call = conn.call;
-            match step {
-                Step::Write(bytes) => {
-                    let answer = self.peer.input(id, &bytes)?;
-                    if let Some(conn) = self.conns.get_mut(&id) {
-                        conn.down.extend(answer);
-                    }
-                }
-                Step::Secured => {}
-                Step::Head { status, .. } => {
-                    self.outcomes[call] = Outcome::Answered {
-                        status,
-                        body: Vec::new(),
-                    };
-                }
-                Step::Body(bytes) => {
-                    if let Outcome::Answered { body, .. } = &mut self.outcomes[call] {
-                        body.extend_from_slice(&bytes);
-                    }
-                }
-                Step::Done => return self.finish(id),
-                Step::Failed(error) => {
-                    self.outcomes[call] = Outcome::Failed(error);
-                    self.conns.remove(&id);
-                    self.peer.close(id);
-                    return Ok(());
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn finish(&mut self, id: u32) -> Result<(), String> {
-        let conn = self
-            .conns
-            .remove(&id)
-            .ok_or("a finished call had no connection")?;
-        let call = self.calls[conn.call];
-        let wire = conn.exchange.and_then(Exchange::into_idle);
-        match wire {
-            Some(wire) if self.idle.len() < IDLE_MAX => self.idle.push(Idle {
-                key: call.key,
-                origin: call.origin,
-                conn: id,
-                wire,
-            }),
-            _ => self.peer.close(id),
-        }
-        Ok(())
     }
 }
 
@@ -354,25 +481,116 @@ impl World<'_> {
     fn judge_calls(&mut self, from: usize) -> Result<(), String> {
         for index in from..self.calls.len() {
             let call = self.calls[index];
+            let id = CallId::try_from(index).unwrap_or(CallId::MAX);
+            let server = self.plan.server(call.origin);
             let outcome = &self.outcomes[index];
             self.digest.add(format!("{index} {outcome:?}").as_bytes());
-            match outcome {
-                Outcome::Failed(FetchError::Tls(_)) if call.impostor => {}
-                Outcome::Answered { status: 200, body }
-                    if !call.impostor && *body == self.bodies[index] => {}
-                other => {
-                    return Err(format!("call {index} {call:?} ended with {other:?}"));
-                }
+            if self.router.waits(id) {
+                return Err(format!(
+                    "call {index} {call:?} was left waiting for a handshake"
+                ));
+            }
+            let fine = match outcome {
+                Outcome::Pending => server == Server::Mute && self.router.alone(id),
+                Outcome::Answered { status: 200, body } => *body == self.bodies[index],
+                Outcome::Answered { .. } => false,
+                Outcome::Failed(FetchError::Tls(_)) => self.impostor_calls.contains(&id),
+                Outcome::Failed(error) => allowed(server, *error),
+            };
+            if !fine {
+                return Err(format!(
+                    "call {index} {call:?} to a {server:?} server ended with {outcome:?}"
+                ));
             }
         }
         Ok(())
     }
 
-    fn judge_checks(&mut self, plan: &BurstPlan) -> Result<u32, String> {
+    fn judge_sharing(&self) -> Result<(), String> {
+        let mut processed: BTreeMap<u32, u32> = BTreeMap::new();
+        let mut received: BTreeSet<u32> = BTreeSet::new();
+        for (id, conn) in self.conns.iter().chain(&self.gone) {
+            for body in self.peer.received(*id) {
+                let index = tag(&body).ok_or("a request without its tag")?;
+                received.insert(index);
+                let call = self
+                    .calls
+                    .get(usize::try_from(index).unwrap_or(usize::MAX))
+                    .ok_or("an unknown tag")?;
+                if call.key != conn.key || call.origin != conn.origin {
+                    return Err(format!(
+                        "call {index} {call:?} rode connection {id} of key {} and origin {}",
+                        conn.key, conn.origin
+                    ));
+                }
+            }
+            for body in self.peer.processed(*id) {
+                let index = tag(&body).ok_or("a processed request without its tag")?;
+                *processed.entry(index).or_default() += 1;
+            }
+        }
+        if let Some((index, count)) = processed.iter().find(|(_, count)| **count > 1) {
+            return Err(format!("the server processed call {index} {count} times"));
+        }
+        for (index, outcome) in self.outcomes.iter().enumerate() {
+            let tag = u32::try_from(index).unwrap_or(u32::MAX);
+            if let Outcome::Failed(error) = outcome
+                && error.tor_kind().is_some()
+                && received.contains(&tag)
+            {
+                return Err(format!(
+                    "call {index} failed with {error:?}, which invites a resend, after the server read it"
+                ));
+            }
+        }
+        self.judge_first_wave()
+    }
+
+    fn judge_first_wave(&self) -> Result<(), String> {
+        let wave = &self.plan.calls;
+        let mut places: BTreeMap<(u64, u16), usize> = BTreeMap::new();
+        for call in wave {
+            *places.entry((call.key, call.origin)).or_default() += 1;
+        }
+        let first: Vec<(&u32, &Conn)> = self
+            .conns
+            .iter()
+            .chain(&self.gone)
+            .filter(|(id, _)| **id < self.first_wave_conns)
+            .collect();
+        for (&(key, origin), &count) in &places {
+            let at_place: Vec<&(&u32, &Conn)> = first
+                .iter()
+                .filter(|(_, conn)| conn.key == key && conn.origin == origin)
+                .collect();
+            let chose_h2 = at_place.iter().any(|(id, _)| {
+                self.peer
+                    .negotiated(**id)
+                    .is_some_and(|chosen| chosen.chose_h2)
+            });
+            if count == 1 && chose_h2 {
+                return Err(format!(
+                    "a lone call on key {key} to origin {origin} offered h2"
+                ));
+            }
+            let honest = self.plan.server(origin) == Server::Http2
+                && at_place.iter().all(|(_, conn)| !conn.impostor);
+            let allowed = 1 + count.saturating_sub(1 + WAITERS_MAX);
+            if honest && count > 1 && at_place.len() > allowed {
+                return Err(format!(
+                    "{count} calls on key {key} to origin {origin} opened {} connections",
+                    at_place.len()
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn judge_checks(&mut self) -> Result<(u32, u32), String> {
         let host = self.peer.host();
         let mut counts: BTreeMap<(u64, u16), u32> = BTreeMap::new();
-        for call in plan.calls.iter().chain(&plan.warm) {
-            counts.insert((call.key, BASE_PORT + call.origin), 0);
+        for conn in self.conns.values().chain(self.gone.values()) {
+            counts.insert((conn.key, BASE_PORT + conn.origin), 0);
         }
         let checked = self.known.take_checked();
         let total = u32::try_from(checked.len()).unwrap_or(u32::MAX);
@@ -381,15 +599,15 @@ impl World<'_> {
                 .get_mut(&(key, port))
                 .filter(|_| name == host)
                 .ok_or_else(|| {
-                    format!("a check for {name}:{port} on key {key}, which no call asked for")
+                    format!("a check for {name}:{port} on key {key}, which no connection made")
                 })?;
             *count += 1;
         }
-        let evicts = counts.len() > crate::known::KNOWN_CHAINS_MAX;
+        let evicts = counts.len() > KNOWN_CHAINS_MAX;
         let wrong = |count: u32| count == 0 || (count > 1 && !evicts);
         if let Some(((key, port), count)) = counts.iter().find(|(_, count)| wrong(**count)) {
             return Err(format!(
-                "key {key} and port {port} checked the chain {count} times in a burst"
+                "key {key} and port {port} checked the chain {count} times"
             ));
         }
         if total > self.handshakes {
@@ -398,33 +616,82 @@ impl World<'_> {
                 self.handshakes
             ));
         }
-        Ok(total)
+        let h2 = self
+            .conns
+            .keys()
+            .chain(self.gone.keys())
+            .filter(|id| {
+                self.peer
+                    .negotiated(**id)
+                    .is_some_and(|chosen| chosen.chose_h2)
+            })
+            .count();
+        Ok((total, u32::try_from(h2).unwrap_or(u32::MAX)))
     }
 
-    fn idle_bytes(&mut self) -> Result<(u32, u64), String> {
-        let wires = core::mem::take(&mut self.idle);
-        let count = u32::try_from(wires.len()).unwrap_or(u32::MAX);
-        let ids: Vec<u32> = wires.iter().map(|idle| idle.conn).collect();
+    fn idle_bytes(&mut self) -> Result<(u32, u64, u32, u64), String> {
+        let (wires, shared) = self.router.take_idle_wires();
+        let ids: Vec<u32> = wires
+            .iter()
+            .map(|(stream, _)| stream.0)
+            .chain(shared.iter().map(|(stream, _)| stream.0))
+            .collect();
+        let wire_count = u32::try_from(wires.len()).unwrap_or(u32::MAX);
+        let shared_count = u32::try_from(shared.len()).unwrap_or(u32::MAX);
         let before = self.peer.heap_bytes();
         drop(wires);
+        let between = self.peer.heap_bytes();
+        drop(shared);
         let after = self.peer.heap_bytes();
         for id in ids {
+            self.conns.remove(&id);
             self.peer.close(id);
         }
-        let held = before.saturating_sub(after);
-        if count > 0 && held > u64::from(count) * IDLE_WIRE_BYTES_MAX {
+        let wire_bytes = before.saturating_sub(between);
+        let shared_bytes = between.saturating_sub(after);
+        if wire_count > 0 && wire_bytes > u64::from(wire_count) * IDLE_WIRE_BYTES_MAX {
             return Err(format!(
-                "{count} idle connections held {held} bytes, over {IDLE_WIRE_BYTES_MAX} each"
+                "{wire_count} idle connections held {wire_bytes} bytes, over {IDLE_WIRE_BYTES_MAX} each"
             ));
         }
-        Ok((count, held.checked_div(u64::from(count)).unwrap_or(0)))
+        if shared_count > 0 && shared_bytes > u64::from(shared_count) * IDLE_SHARED_BYTES_MAX {
+            return Err(format!(
+                "{shared_count} idle HTTP/2 connections held {shared_bytes} bytes, over {IDLE_SHARED_BYTES_MAX} each"
+            ));
+        }
+        Ok((
+            wire_count,
+            wire_bytes.checked_div(u64::from(wire_count)).unwrap_or(0),
+            shared_count,
+            shared_bytes
+                .checked_div(u64::from(shared_count))
+                .unwrap_or(0),
+        ))
     }
 
     fn close_open(&mut self) {
         let open: Vec<u32> = self.conns.keys().copied().collect();
-        self.conns.clear();
         for id in open {
+            if let Some(conn) = self.conns.remove(&id) {
+                self.gone.insert(id, conn);
+            }
             self.peer.close(id);
         }
     }
+}
+
+fn allowed(server: Server, error: FetchError) -> bool {
+    let quiet = error.tor_kind().is_none();
+    match server {
+        Server::Http2 | Server::Http1 => false,
+        Server::Refuse | Server::GoAway => matches!(error, FetchError::Reset(_)),
+        Server::Lose => quiet && error.code() == "network-error",
+        Server::Mute => error == FetchError::Lost(Kind::RemoteNetworkTimeout),
+        Server::Flood => matches!(error, FetchError::Http2(_)),
+    }
+}
+
+fn tag(body: &[u8]) -> Option<u32> {
+    body.first_chunk::<4>()
+        .map(|bytes| u32::from_be_bytes(*bytes))
 }

@@ -22,6 +22,7 @@ zstd-decoder = { path = "../../libs/zstd-decoder" }
 json = { package = "provisional-json", path = "../../libs/json/crates/json" }
 tls-client = { path = "../../libs/tls/crates/tls-client", default-features = false }
 http1 = { path = "../../libs/http1/crates/http1" }
+http2 = { path = "../../libs/http2/crates/http2" }
 x509-verify = { path = "../../libs/x509/crates/x509-verify", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

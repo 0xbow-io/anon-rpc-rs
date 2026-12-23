@@ -21,6 +21,11 @@ sim = ["anon-rpc-tor-wasm/sim"]
 anon-rpc-tor-wasm = { path = ".." }
 # Peer: the TLS server each simulated connection talks to.
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+# The HTTP/2 server behind the peer's TLS, on an in-memory pipe that the test polls.
+h2 = "=0.4.21"
+http = "=1.6.0"
+bytes = "=1.12.2"
+tokio = { version = "=1.54.1", default-features = false, features = ["io-util"] }
 
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }

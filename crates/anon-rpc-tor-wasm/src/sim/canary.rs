@@ -74,6 +74,38 @@ pub const PEER_CANARIES: &[Canary] = &[
         name: "wasm-idle-keeps-buffers",
         sentence: "An idle connection keeps its TLS record buffers.",
     },
+    Canary {
+        name: "wasm-h2-shared-across-keys",
+        sentence: "Calls under different isolation keys share one HTTP/2 connection.",
+    },
+    Canary {
+        name: "wasm-lone-offers-h2",
+        sentence: "A call alone at its origin offers h2 in its ClientHello.",
+    },
+    Canary {
+        name: "wasm-leaves-a-waiter",
+        sentence: "A leader that offers only http/1.1 leaves the calls waiting on its handshake behind.",
+    },
+    Canary {
+        name: "wasm-forgets-http1",
+        sentence: "An origin that chose HTTP/1.1 makes later calls wait for a handshake again.",
+    },
+    Canary {
+        name: "wasm-waiter-opens-its-own",
+        sentence: "A call that finds a handshake running to its origin opens a connection of its own.",
+    },
+    Canary {
+        name: "wasm-h2-resends-written",
+        sentence: "A call whose request reached TLS goes again when its HTTP/2 connection is lost.",
+    },
+    Canary {
+        name: "wasm-h2-resends-a-reset",
+        sentence: "A call the server reset after processing it goes again.",
+    },
+    Canary {
+        name: "wasm-h2-stall-unbounded",
+        sentence: "A shared HTTP/2 connection that falls silent holds its calls forever.",
+    },
 ];
 
 const CLIENT_PREFIX: &str = "client-";
