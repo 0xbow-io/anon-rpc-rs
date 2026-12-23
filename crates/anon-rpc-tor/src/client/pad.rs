@@ -140,6 +140,8 @@ impl<T: Transport> Client<T> {
             return;
         }
         for conn in self.chans.ids() {
+            // Cells this tick queued restart the wait before it's judged.
+            self.flush_conn(conn);
             let Some(padding) = self.chans.get_mut(conn).map(|chan| chan.padding) else {
                 continue;
             };

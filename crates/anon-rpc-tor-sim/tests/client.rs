@@ -75,6 +75,8 @@ const TORN_APPEND_SEEDS: &[u64] = &[3, 5];
 
 const LARGE_ONION_SEEDS: &[u64] = &[0, 1];
 
+const PADDING_TIE_SEEDS: &[u64] = &[3, 13];
+
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
 }
@@ -290,6 +292,12 @@ fn special_worlds_pass() {
         let outcome = client::run_plan(seed, client::large_onion_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
             panic!("large onion seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+    for &seed in PADDING_TIE_SEEDS {
+        let outcome = slower_than_history(seed, LATE_FASTEST_MS, RESET_KEYS);
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("padding tie seed {seed}: {:?}", verdict(&outcome));
         };
     }
 }
