@@ -10,6 +10,10 @@ publish = false
 [lib]
 name = "http1"
 
+[features]
+# A gzip peer for the simulators of the crates that use http1.
+sim = ["inflate-decoder/checksums"]
+
 [dependencies]
 # Decodes a gzip response body.
 inflate-decoder = { version = "=0.1.0-alpha.0", path = "../../../inflate", default-features = false }

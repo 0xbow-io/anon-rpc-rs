@@ -35,7 +35,7 @@ missing_safety_doc = "deny"
 default = ["tor"]
 tor = ["dep:anon-rpc-tor-native"]
 test-route = []
-sim = ["poll-loop/sim", "tls-stream/sim", "anon-rpc-tor-native?/sim"]
+sim = ["http1/sim", "poll-loop/sim", "tls-stream/sim", "anon-rpc-tor-native?/sim"]
 
 [dependencies]
 anon-rpc-tor-native = { path = "../anon-rpc-tor-native", optional = true }
@@ -64,7 +64,6 @@ name = "sim"
 required-features = ["test-route", "sim"]
 
 [dev-dependencies]
-inflate-decoder = { path = "../../libs/inflate", features = ["checksums"] }
 anon-rpc-catalog = { path = "../anon-rpc-catalog" }
 anon-rpc-tor = { path = "../anon-rpc-tor" }
 poll-loop = { path = "../../libs/poll-loop/crates/poll-loop", features = ["sim"] }

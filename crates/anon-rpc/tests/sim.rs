@@ -21,13 +21,11 @@ use anon_rpc::{
     vectors::{Events, NoEvents, Tor, TorError},
 };
 use channel::mpsc;
+use http1::sim::{GzipShape, gzip_peer};
 use poll_loop::{
     BoxFuture, ByteStream, Net, NetError,
     sim::{CANARIES, Faults, Injected, SimListener, World},
 };
-
-#[path = "support/gzip.rs"]
-mod gzip;
 
 const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const HUNT_COUNT: u64 = 256;
@@ -332,9 +330,9 @@ async fn serve(net: Arc<dyn Net>, listener: SimListener, worker: u32, events: mp
     }
 }
 
-fn gzip_plan(plan: &str) -> Option<(gzip::Shape, u64)> {
+fn gzip_plan(plan: &str) -> Option<(GzipShape, u64)> {
     let (shape, seed) = plan.split_once('/')?;
-    let shape = *gzip::Shape::ALL.get(shape.parse::<usize>().ok()?)?;
+    let shape = *GzipShape::ALL.get(shape.parse::<usize>().ok()?)?;
     Some((shape, seed.parse().ok()?))
 }
 
@@ -363,7 +361,7 @@ async fn serve_gzip(
     let Some((shape, seed)) = gzip_plan(plan) else {
         return write_all(stream, &respond(b"no such plan", false)).await;
     };
-    let encoded = gzip::encoded(shape, seed);
+    let encoded = gzip_peer(shape, seed);
     let gzipped = asked
         .coding
         .as_deref()
@@ -2197,7 +2195,7 @@ enum Ask {
 
 #[derive(Clone, Copy, Debug)]
 struct GzipCall {
-    shape: gzip::Shape,
+    shape: GzipShape,
     seed: u64,
     ask: Ask,
     key: u64,
@@ -2219,7 +2217,7 @@ fn plan_gzip(net: &dyn Net) -> GzipCall {
         _ => Ask::Open,
     };
     let shapes = if ask == Ask::Open { 5 } else { 2 };
-    let shape = gzip::Shape::ALL[usize::try_from(draw(net, shapes)).expect("small")];
+    let shape = GzipShape::ALL[usize::try_from(draw(net, shapes)).expect("small")];
     GzipCall {
         shape,
         seed: draw(net, u64::MAX),
@@ -2229,7 +2227,7 @@ fn plan_gzip(net: &dyn Net) -> GzipCall {
 }
 
 async fn gzip_call(worker: &AnonRpcWorker, call: GzipCall) -> Result<Gzipped, anon_rpc::Error> {
-    let shape = gzip::Shape::ALL
+    let shape = GzipShape::ALL
         .iter()
         .position(|shape| *shape == call.shape)
         .expect("a shape");
@@ -2265,9 +2263,9 @@ async fn gzip_call(worker: &AnonRpcWorker, call: GzipCall) -> Result<Gzipped, an
 
 fn judge_failed_gzip(call: GzipCall, code: ErrorCode) -> Result<(), String> {
     let expected = match call.shape {
-        gzip::Shape::Truncated | gzip::Shape::Corrupt => ErrorCode::ProtocolError,
-        gzip::Shape::Bomb => ErrorCode::TooLarge,
-        gzip::Shape::Whole | gzip::Shape::Members => {
+        GzipShape::Truncated | GzipShape::Corrupt => ErrorCode::ProtocolError,
+        GzipShape::Bomb => ErrorCode::TooLarge,
+        GzipShape::Whole | GzipShape::Members => {
             return Err(format!("a gzip call failed with {code:?}: {call:?}"));
         }
     };
@@ -2278,7 +2276,7 @@ fn judge_failed_gzip(call: GzipCall, code: ErrorCode) -> Result<(), String> {
 }
 
 fn judge_gzip(call: GzipCall, got: &Gzipped) -> Result<(), String> {
-    let encoded = gzip::encoded(call.shape, call.seed);
+    let encoded = gzip_peer(call.shape, call.seed);
     let (seen, body, coded) = match call.ask {
         Ask::Open => (Some("gzip"), &encoded.payload[..], false),
         Ask::Coding("gzip") => (Some("gzip"), &encoded.wire[..], true),
@@ -2287,10 +2285,10 @@ fn judge_gzip(call: GzipCall, got: &Gzipped) -> Result<(), String> {
         Ask::Head => (Some("gzip"), &[][..], true),
     };
     match call.shape {
-        gzip::Shape::Truncated if call.ask == Ask::Open => {
+        GzipShape::Truncated if call.ask == Ask::Open => {
             return Err(format!("a truncated gzip body ended clean: {call:?}"));
         }
-        gzip::Shape::Bomb if call.ask == Ask::Open => {
+        GzipShape::Bomb if call.ask == Ask::Open => {
             return Err(format!("a gzip bomb decoded: {call:?}"));
         }
         _ => {}
