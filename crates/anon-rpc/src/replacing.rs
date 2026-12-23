@@ -10,7 +10,9 @@ use std::{
 use channel::{mpsc, oneshot};
 use poll_loop::{BoxFuture, Net};
 
-use crate::{AnonRpcWorker, Error, ErrorCode, Request, Response, Value, tor::offer};
+use crate::{
+    AnonRpcWorker, Error, ErrorCode, Request, Response, Value, host::HostLoop, tor::offer,
+};
 
 pub(crate) const REPLACING_MAILBOX_MAX: u32 = 64;
 pub(crate) const CALLS_MAX: u32 = 4096;
@@ -43,20 +45,55 @@ impl<F: Fn() -> AnonRpcWorker + Send + Sync + 'static> Starter for Fresh<F> {
     }
 }
 
+struct Joining<F> {
+    start: F,
+    net: Arc<dyn Net>,
+}
+
+impl<F: Fn(&Arc<dyn Net>) -> AnonRpcWorker + Send + Sync + 'static> Starter for Joining<F> {
+    fn start(&self) -> BoxFuture<Result<AnonRpcWorker, Error>> {
+        let worker = (self.start)(&self.net);
+        Box::pin(async move { Ok(worker) })
+    }
+
+    fn retired(&self, worker: AnonRpcWorker) {
+        worker.close();
+    }
+}
+
+fn replacing_loop(name: &str) -> Option<Arc<dyn Net>> {
+    let config = poll_loop::RuntimeConfig {
+        name: name.to_owned(),
+        storage_dir: None,
+    };
+    let runtime = poll_loop::Runtime::start(config).ok()?;
+    Some(Arc::new(runtime))
+}
+
 impl AnonRpcWorker {
     pub fn replacing<F>(start: F, options: ReplacingOptions) -> AnonRpcWorker
     where
         F: Fn() -> AnonRpcWorker + Send + Sync + 'static,
     {
-        let config = poll_loop::RuntimeConfig {
-            name: "anon-rpc-replacing".to_owned(),
-            storage_dir: None,
-        };
-        let Ok(runtime) = poll_loop::Runtime::start(config) else {
+        let Some(net) = replacing_loop("anon-rpc-replacing") else {
             return AnonRpcWorker::with_replacing(Replacing::failed());
         };
-        let net: Arc<dyn Net> = Arc::new(runtime);
         AnonRpcWorker::with_replacing(Replacing::new(Arc::new(Fresh(start)), options, net))
+    }
+
+    #[doc(hidden)]
+    pub fn replacing_on_loop<F>(start: F, options: ReplacingOptions) -> AnonRpcWorker
+    where
+        F: Fn(&Arc<dyn Net>) -> AnonRpcWorker + Send + Sync + 'static,
+    {
+        let Some(net) = replacing_loop("anon-rpc-network") else {
+            return AnonRpcWorker::with_replacing(Replacing::failed());
+        };
+        let starter = Joining {
+            start,
+            net: net.clone(),
+        };
+        AnonRpcWorker::with_replacing(Replacing::new(Arc::new(starter), options, net))
     }
 
     #[cfg(feature = "test-route")]
@@ -78,6 +115,7 @@ pub(crate) struct Replacing {
     mailbox: mpsc::Sender<Command>,
     settles: mpsc::Sender<Settle>,
     net: Option<Arc<dyn Net>>,
+    host: Option<HostLoop>,
     options: ReplacingOptions,
 }
 
@@ -130,6 +168,7 @@ impl Replacing {
         Replacing {
             mailbox,
             settles,
+            host: Some(HostLoop::new(net.clone())),
             net: Some(net),
             options,
         }
@@ -142,13 +181,19 @@ impl Replacing {
             mailbox,
             settles,
             net: None,
+            host: None,
             options: ReplacingOptions::default(),
         }
+    }
+
+    pub(crate) fn host_loop(&self) -> Option<HostLoop> {
+        self.host.clone()
     }
 
     async fn acquire(&self, host: Option<String>) -> Result<Acquired, Error> {
         let (reply, answer) = oneshot::channel();
         self.mailbox
+            .clone()
             .send(Command::Acquire { host, reply })
             .await
             .map_err(|_| Error::closed())?;
@@ -205,7 +250,11 @@ impl Replacing {
                 if acquired.worker.has_ended().await
                     && !sim_canary!("replacing-keeps-a-failed-worker")
                 {
-                    let _ = self.mailbox.send(Command::Retire(acquired.slot)).await;
+                    let _ = self
+                        .mailbox
+                        .clone()
+                        .send(Command::Retire(acquired.slot))
+                        .await;
                 }
                 Err(error)
             }
@@ -476,7 +525,7 @@ async fn starting(
     net: Arc<dyn Net>,
     ready_timeout: Option<Duration>,
     id: u64,
-    outcomes: mpsc::Sender<(u64, Result<AnonRpcWorker, Error>)>,
+    mut outcomes: mpsc::Sender<(u64, Result<AnonRpcWorker, Error>)>,
     mut stop_signal: oneshot::Receiver<Error>,
 ) {
     let deadline_ms = ready_timeout.map(|timeout| {

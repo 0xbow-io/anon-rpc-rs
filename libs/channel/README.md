@@ -6,7 +6,7 @@ Bounded `mpsc` and `oneshot` channels whose ends poll from any executor or threa
 use std::future::Future;
 use std::task::{Context, Poll, Waker};
 
-let (sender, mut receiver) = channel::mpsc::channel::<u32>(2);
+let (mut sender, mut receiver) = channel::mpsc::channel::<u32>(2);
 let mut context = Context::from_waker(Waker::noop());
 let mut value = Some(7);
 assert_eq!(sender.poll_send(&mut value, &mut context), Poll::Ready(Ok(())));
@@ -22,7 +22,13 @@ assert_eq!(
 
 ## mpsc
 
-`mpsc::channel(capacity)` returns a `Sender` and a `Receiver` over a queue of at most `capacity` values. `Sender::poll_send` takes the value out of its `Option` when the queue has room. On a full queue it keeps the value, stores the sender's waker and returns `Pending`, and the next receive wakes every waiting sender. Each clone of a sender has its own place among the waiting senders, so two clones that wait on a full queue both get woken. A channel has at most `SENDERS_MAX` senders. `Receiver::poll_recv` returns `None` once the queue is empty and every sender is gone, and a send after the receiver is gone returns `Closed`.
+`mpsc::channel(capacity)` returns a `Sender` and a `Receiver` over a queue of at most `capacity` values. `Sender::poll_send` takes the value out of its `Option` when the queue has room. On a full queue it keeps the value, stores the sender's waker and returns `Pending`, and the next receive wakes every waiting sender. Each clone of a sender has its own place among the waiting senders, so two clones that wait on a full queue both get woken. A sender keeps one waker, so `send` and `poll_send` take it as `&mut`: two tasks can't wait through one sender, and a sender that several tasks share is cloned for each send that may wait. `Sender::try_send` takes `&self` and never waits: on a full queue it keeps the value and returns `Pending` without storing a waker. A channel has at most `SENDERS_MAX` senders. `Receiver::poll_recv` returns `None` once the queue is empty and every sender is gone, and a send after the receiver is gone returns `Closed`. A send through a shared sender doesn't compile:
+
+```rust,compile_fail,E0596
+let (sender, _receiver) = channel::mpsc::channel::<u32>(1);
+let shared = std::sync::Arc::new(sender);
+let _waits = shared.send(1);
+```
 
 ## oneshot
 
@@ -48,7 +54,7 @@ The crate denies `unsafe_code` and allows it on `raw` alone. Each `unsafe` block
 
 `tests/sim.rs` drives both channels on `poll_loop::sim::World`, whose seed picks every task order and every sleep. `poll-loop` is a dev-dependency with its `sim` feature, so the library itself still depends on nothing.
 
-Each seed runs two `mpsc` lanes with two to four producers each and seeded sleeps before each send. One lane runs at capacity 1 and the other at 2 to 4, and the seed's parity picks which. The draining consumer reads until `poll_recv` returns `None`. The closing consumer reads a seeded number of values and then drops the receiver, early enough that at least one send comes after the drop. Each seed also runs eight `oneshot` pairs, two of each kind:
+Each seed runs two `mpsc` lanes with two to four producers each and seeded sleeps before each send. One lane runs at capacity 1 and the other at 2 to 4, and the seed's parity picks which. The seed also picks whether a lane's producers each own a clone or share one sender and clone it for each send. The draining consumer reads until `poll_recv` returns `None`. The closing consumer reads a seeded number of values and then drops the receiver, early enough that at least one send comes after the drop. Each seed also runs eight `oneshot` pairs, two of each kind:
 
 - a value sent to a waiting receiver
 - a sender dropped before it sends
@@ -64,7 +70,7 @@ Every task records what it saw in one log, in the order the world ran it. A seed
 - a `oneshot` pair taking any order of events other than the ones its kind allows
 - the world stalling, every task waiting with no timer due, which is how a lost wake shows
 
-A seed in which no sender ever waited on a full queue is inconclusive. The set passes only when every seed passes or is inconclusive, at least one seed passes, a sender of each lane waited at least once, and the races went both ways.
+A seed in which no sender ever waited on a full queue is inconclusive. The set passes only when every seed passes or is inconclusive, at least one seed passes, a sender of each lane waited at least once, two sends of one shared lane waited, and the races went both ways.
 
 The canaries are defects planted in the test's tasks, because the library has no simulation feature to plant them in. Each one makes every committed seed fail:
 

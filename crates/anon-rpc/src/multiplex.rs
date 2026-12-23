@@ -60,14 +60,10 @@ pub(crate) enum Reply {
 
 impl Mux {
     pub(crate) fn is_open(&self) -> bool {
-        let mut quiet = Context::from_waker(std::task::Waker::noop());
-        !matches!(
-            self.opens.poll_send(&mut None, &mut quiet),
-            Poll::Ready(Err(_))
-        )
+        !matches!(self.opens.try_send(&mut None), Poll::Ready(Err(_)))
     }
 
-    pub(crate) async fn send(&self, trip: Trip) -> Reply {
+    pub(crate) async fn send(&mut self, trip: Trip) -> Reply {
         let (reply, answer) = oneshot::channel();
         let mut open = Some(Open { trip, reply });
         if poll_fn(|cx| self.opens.poll_send(&mut open, cx))
@@ -751,7 +747,7 @@ fn answer(slot: &mut Slot) -> Settled {
 }
 
 fn pass_on(slot: &mut Slot, cx: &mut Context<'_>) -> Settled {
-    let Some(chunks) = slot.chunks.as_ref() else {
+    let Some(chunks) = slot.chunks.as_mut() else {
         return Settled::default();
     };
     if slot.pending.is_none() && !slot.data.is_empty() {
@@ -805,7 +801,7 @@ fn pass_on(slot: &mut Slot, cx: &mut Context<'_>) -> Settled {
     }
 }
 
-fn poll_closed(chunks: &mpsc::Sender<Chunk>, cx: &mut Context<'_>) -> bool {
+fn poll_closed(chunks: &mut mpsc::Sender<Chunk>, cx: &mut Context<'_>) -> bool {
     matches!(chunks.poll_send(&mut None, cx), Poll::Ready(Err(_)))
 }
 
@@ -851,16 +847,6 @@ fn invalid_head() -> Error {
     Error::new(ErrorCode::Unsupported, "invalid request head")
 }
 
-const DROPPED: [&str; 7] = [
-    "host",
-    "content-length",
-    "transfer-encoding",
-    "connection",
-    "keep-alive",
-    "proxy-connection",
-    "upgrade",
-];
-
 fn request_fields<'t>(
     trip: &'t Trip,
     digits: &'t mut [u8; LENGTH_DIGITS_MAX],
@@ -871,11 +857,10 @@ fn request_fields<'t>(
         Some(bytes) => Some(("content-length", decimal(bytes, digits))),
         None => None,
     };
-    let kept = trip.headers.iter().filter(|(name, value)| {
-        let dropped = DROPPED.iter().any(|field| name.eq_ignore_ascii_case(field));
-        let te = name.eq_ignore_ascii_case("te") && !value.eq_ignore_ascii_case(b"trailers");
-        !dropped && !te
-    });
+    let kept = trip
+        .headers
+        .iter()
+        .filter(|(name, _)| !http1::set_by_client(name));
     let mut all = kept.chain(length);
     let mut count = 0;
     for (slot, field) in slots.iter_mut().zip(all.by_ref()) {

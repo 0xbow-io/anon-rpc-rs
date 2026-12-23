@@ -182,6 +182,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "md_file"
+path = "fuzz_targets/md_file.rs"
+test = false
+doc = false
+bench = false
+
 [[bench]]
 name = "congestion"
 path = "benches/congestion.rs"

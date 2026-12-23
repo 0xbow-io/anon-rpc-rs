@@ -189,8 +189,7 @@ pub(crate) fn runtime_of(handle: &Handle) -> usize {
 
 fn post(handle: &Handle, command: Command, context: &Context<'_>) -> Poll<Result<(), NetError>> {
     let mut command = Some(command);
-    let mut quiet = Context::from_waker(Waker::noop());
-    match handle.mailbox.poll_send(&mut command, &mut quiet) {
+    match handle.mailbox.try_send(&mut command) {
         Poll::Ready(Ok(())) => {
             handle.shared.pending.mark(Pending::MAILBOX);
             Poll::Ready(Ok(()))
@@ -229,8 +228,7 @@ impl Watched {
             return;
         }
         let mut forget = Some(Command::Forget { id: self.socket.id });
-        let mut quiet = Context::from_waker(Waker::noop());
-        if let Poll::Ready(Ok(())) = handle.mailbox.poll_send(&mut forget, &mut quiet) {
+        if let Poll::Ready(Ok(())) = handle.mailbox.try_send(&mut forget) {
             handle.shared.pending.mark(Pending::MAILBOX);
         }
     }

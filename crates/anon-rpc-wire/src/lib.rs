@@ -200,22 +200,44 @@ pub struct WorkerStart {
 
 pub type Starter = Arc<dyn Fn() -> AnonRpcWorker + Send + Sync>;
 
+#[derive(Clone, Debug)]
+pub enum Start {
+    #[cfg(feature = "tor")]
+    Tor(anon_rpc::TorConfig),
+    Direct,
+}
+
+impl Start {
+    pub fn worker(&self) -> AnonRpcWorker {
+        match self {
+            #[cfg(feature = "tor")]
+            Start::Tor(config) => AnonRpcWorker::tor(config.clone()),
+            Start::Direct => AnonRpcWorker::direct_for_tests(),
+        }
+    }
+
+    pub fn worker_on(&self, net: &Arc<dyn anon_rpc::Net>) -> AnonRpcWorker {
+        match self {
+            #[cfg(feature = "tor")]
+            Start::Tor(config) => AnonRpcWorker::tor_on(config.clone(), net),
+            Start::Direct => AnonRpcWorker::direct_on(net),
+        }
+    }
+}
+
 impl WorkerStart {
     pub fn data_dirs(&self) -> Vec<PathBuf> {
         self.tor.iter().map(TorInit::state_dir).collect()
     }
 
-    pub fn starter(self) -> Result<Starter, WireError> {
+    pub fn start(self) -> Result<Start, WireError> {
         let direct = self.direct == Some(true);
         match (self.tor, self.specifier, self.bundle, direct) {
             #[cfg(feature = "tor")]
-            (Some(tor), None, None, false) => {
-                let config = tor.config();
-                Ok(Arc::new(move || AnonRpcWorker::tor(config.clone())))
-            }
+            (Some(tor), None, None, false) => Ok(Start::Tor(tor.config())),
             #[cfg(not(feature = "tor"))]
             (Some(_), None, None, false) => Err(WireError::unsupported(NO_TOR_CLIENT)),
-            (None, None, None, true) => Ok(Arc::new(AnonRpcWorker::direct_for_tests)),
+            (None, None, None, true) => Ok(Start::Direct),
             (None, Some(_), None, false) | (None, None, Some(_), false) => {
                 Err(WireError::unsupported(NO_BUNDLE_HOST))
             }
@@ -223,6 +245,11 @@ impl WorkerStart {
                 "start names exactly one of tor, specifier, bundle and direct",
             )),
         }
+    }
+
+    pub fn starter(self) -> Result<Starter, WireError> {
+        let start = self.start()?;
+        Ok(Arc::new(move || start.worker()))
     }
 }
 

@@ -15,6 +15,8 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 - `World::driver`, `SimDriver`, `DRIVERS_MAX` and the `driver-close-strands-wakers` and `turn-drops-an-edge` canaries.
 - `World::black_hole`: connects to the address wait `CONNECT_TIMEOUT_MS` and fail with `NetError::Timeout`, as a host that drops the SYN makes the real loop do.
 - `NetError::Failed`: a stream that a layer below ended with a named cause, such as a Tor error kind, so the caller can report the cause.
+- `Net::spawn_host`, `HOST_TASKS_MAX` and `Bound::HostTasks`: a spawn for a host's call, which counts against 1,024 of the loop's tasks. `TASKS_MAX` is 2,048, so a host's calls and the loop's own work fit together on one loop.
+- The `panic-ends-the-loop` canary: a simulated task that panics is dropped and the world goes on, as on the loop thread.
 - `Runtime::unboxed_sleep_until_ms` and `Sleep`: a sleep that a caller holding the `Runtime` itself awaits without a heap allocation. `Net::sleep_until_ms` boxes the same future.
 
 ### Changed

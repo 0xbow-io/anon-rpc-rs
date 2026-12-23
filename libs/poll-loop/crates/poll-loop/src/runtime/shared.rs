@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use crate::bounds::{HELPERS_MAX, SOCKETS_MAX, TASKS_MAX, TIMERS_MAX};
+use crate::bounds::{HELPERS_MAX, HOST_TASKS_MAX, SOCKETS_MAX, TASKS_MAX, TIMERS_MAX};
 use crate::seam::{Bound, NetError};
 
 pub(crate) struct Flag(AtomicBool);
@@ -303,6 +303,7 @@ impl Counter {
 
 pub(crate) struct Counters {
     tasks: Counter,
+    host_tasks: Counter,
     sockets: Counter,
     helpers: Counter,
 }
@@ -311,6 +312,7 @@ impl Counters {
     pub(crate) fn new() -> Self {
         Self {
             tasks: Counter::new(TASKS_MAX),
+            host_tasks: Counter::new(HOST_TASKS_MAX),
             sockets: Counter::new(SOCKETS_MAX),
             helpers: Counter::new(HELPERS_MAX),
         }
@@ -319,6 +321,7 @@ impl Counters {
     pub(crate) fn get(&self, bound: Bound) -> Option<&Counter> {
         match bound {
             Bound::Tasks => Some(&self.tasks),
+            Bound::HostTasks => Some(&self.host_tasks),
             Bound::Sockets => Some(&self.sockets),
             Bound::Helpers => Some(&self.helpers),
             Bound::Timers | Bound::Addresses | Bound::StoredBytes => None,

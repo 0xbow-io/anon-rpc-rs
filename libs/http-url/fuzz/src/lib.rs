@@ -16,6 +16,7 @@ pub const BASE_SEPARATOR: u8 = 0xFF;
 pub struct Counts {
     pub accepted: u64,
     pub refused_by_design: u64,
+    pub a_labels_url_refuses: u64,
     pub both_refused: u64,
     pub other_scheme: u64,
     pub relative: u64,
@@ -80,7 +81,15 @@ fn needs_idna(input: &str) -> bool {
         .chars()
         .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
         .collect();
-    !clean.is_ascii() || clean.contains('%') || clean.to_ascii_lowercase().contains("xn--")
+    !clean.is_ascii() || clean.contains('%')
+}
+
+fn a_label_url_refuses(input: &str, mine: &http_url::Url) -> bool {
+    input.is_ascii()
+        && mine
+            .host_str()
+            .split('.')
+            .any(|label| label.starts_with("xn--"))
 }
 
 pub fn agree(
@@ -107,6 +116,9 @@ pub fn agree(
                 "{input:?}: refused as needing IDNA, url gives {oracle}"
             );
             counts.refused_by_design += 1;
+        }
+        (Ok(mine), Err(url::ParseError::IdnaError)) if a_label_url_refuses(input, mine) => {
+            counts.a_labels_url_refuses += 1;
         }
         (Err(ParseError::Relative), Err(url::ParseError::RelativeUrlWithoutBase)) => {
             counts.relative += 1;

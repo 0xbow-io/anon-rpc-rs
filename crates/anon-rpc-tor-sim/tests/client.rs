@@ -28,6 +28,7 @@ const SEEDS: &[u64] = &[
     37,
     39,
     42,
+    51,
     58,
     68,
     78,
@@ -46,6 +47,8 @@ const SEEDS: &[u64] = &[
     597,
     280,
     1603,
+    1147,
+    272,
     7199,
     389,
     OUTAGE + 1,
@@ -67,6 +70,8 @@ const DEAD_FALLBACK_SEEDS: &[u64] = &[0, 4];
 const GUARDS_FLAP_SEEDS: &[u64] = &[0, 2, 6];
 
 const SILENT_EXIT_SEEDS: &[u64] = &[2, 19, 27];
+
+const TORN_APPEND_SEEDS: &[u64] = &[3, 5];
 
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
@@ -126,8 +131,16 @@ fn silent_exit_fails(seed: u64) -> bool {
     matches!(verdict(&outcome), Verdict::Fail(_))
 }
 
+fn torn_append_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::torn_append_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
 fn worlds_catch() -> bool {
     LARGE_SEEDS.iter().any(|&seed| large_fails(seed))
+        || TORN_APPEND_SEEDS
+            .iter()
+            .any(|&seed| torn_append_fails(seed))
         || DEAD_FALLBACK_SEEDS
             .iter()
             .any(|&seed| dead_fallbacks_fail(seed))
@@ -235,28 +248,7 @@ fn comparator_rejects(outcome: &Outcome) -> Vec<&'static str> {
     missed
 }
 
-#[test]
-fn committed_client_seeds_hold_replay_and_catch_every_canary() {
-    for &seed in SEEDS {
-        let first = client::run(seed);
-        let Verdict::Pass(digest) = verdict(&first) else {
-            panic!("seed {seed} {:?}: {:?}", first.plan.fault, verdict(&first));
-        };
-        let again = client::run(seed);
-        assert_eq!(
-            Verdict::Pass(digest),
-            verdict(&again),
-            "seed {seed} replayed differently"
-        );
-        let opens = !matches!(
-            expect(first.plan.fault),
-            Expect::BootFails(_) | Expect::Waits(_) | Expect::Outage(_)
-        );
-        if !first.plan.opens.is_empty() && opens {
-            let missed = comparator_rejects(&first);
-            assert!(missed.is_empty(), "the verdict accepts mutated {missed:?}");
-        }
-    }
+fn special_worlds_pass() {
     for &seed in LARGE_SEEDS {
         let outcome = client::run_plan(seed, client::large_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
@@ -281,6 +273,37 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             panic!("silent exit seed {seed}: {:?}", verdict(&outcome));
         };
     }
+    for &seed in TORN_APPEND_SEEDS {
+        let outcome = client::run_plan(seed, client::torn_append_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("torn append seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+}
+
+#[test]
+fn committed_client_seeds_hold_replay_and_catch_every_canary() {
+    for &seed in SEEDS {
+        let first = client::run(seed);
+        let Verdict::Pass(digest) = verdict(&first) else {
+            panic!("seed {seed} {:?}: {:?}", first.plan.fault, verdict(&first));
+        };
+        let again = client::run(seed);
+        assert_eq!(
+            Verdict::Pass(digest),
+            verdict(&again),
+            "seed {seed} replayed differently"
+        );
+        let opens = !matches!(
+            expect(first.plan.fault),
+            Expect::BootFails(_) | Expect::Waits(_) | Expect::Outage(_)
+        );
+        if !first.plan.opens.is_empty() && opens {
+            let missed = comparator_rejects(&first);
+            assert!(missed.is_empty(), "the verdict accepts mutated {missed:?}");
+        }
+    }
+    special_worlds_pass();
     arm(Some("client-isolation-ignored"));
     let crossed = BURST_SEEDS.iter().all(|&seed| {
         matches!(
@@ -317,6 +340,11 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                 SILENT_EXIT_SEEDS
                     .iter()
                     .find(|&&seed| silent_exit_fails(seed))
+            })
+            .or_else(|| {
+                TORN_APPEND_SEEDS
+                    .iter()
+                    .find(|&&seed| torn_append_fails(seed))
             })
             .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)))
             .or_else(|| KILL_SEEDS.iter().find(|&&seed| kill_check(seed).is_err()))

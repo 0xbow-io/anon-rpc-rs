@@ -387,9 +387,8 @@ fn join(waiters: &mpsc::Sender<Waiter>) -> Option<Link> {
         return None;
     }
     let (waiter, joined) = oneshot::channel();
-    let mut quiet = Context::from_waker(Waker::noop());
     let mut offered = Some(waiter);
-    let handed = waiters.poll_send(&mut offered, &mut quiet);
+    let handed = waiters.try_send(&mut offered);
     (matches!(handed, Poll::Ready(Ok(()))) && offered.is_none()).then_some(Link::Join(joined))
 }
 
@@ -441,13 +440,7 @@ fn prune(held: &mut Vec<Held>) -> Vec<Idle> {
 
 fn is_live(way: &Way) -> bool {
     match way {
-        Way::Connecting(waiters) => {
-            let mut quiet = Context::from_waker(Waker::noop());
-            !matches!(
-                waiters.poll_send(&mut None, &mut quiet),
-                Poll::Ready(Err(_))
-            )
-        }
+        Way::Connecting(waiters) => !matches!(waiters.try_send(&mut None), Poll::Ready(Err(_))),
         Way::Open(mux) => mux.is_open(),
         Way::Http1 => true,
     }

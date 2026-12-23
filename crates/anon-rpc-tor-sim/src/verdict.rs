@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use anon_rpc_tor::client::Component;
+use anon_rpc_tor::client::{Component, MD_FILE_WASTE_PERCENT_MAX};
 use anon_rpc_tor::kind::Kind;
 
 use crate::client::{
@@ -66,6 +66,7 @@ fn exercised(outcome: &Outcome) -> bool {
             .events
             .iter()
             .any(|event| matches!(event, Event::Begin { exit, .. } if *exit == relay)),
+        Fault::TornAppend => observed.torn_appends > 0,
         Fault::LyingMicrodescs { .. } => observed.events.iter().any(
             |event| matches!(event, Event::DirRequest { path, .. } if path.starts_with("/tor/micro/")),
         ),
@@ -785,6 +786,42 @@ fn check_stores(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+fn check_md_file(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    let reread = observed.md_rereads.iter().find(|check| {
+        u128::from(check.waste_bytes) * 100
+            <= u128::from(check.live_bytes) * u128::from(MD_FILE_WASTE_PERCENT_MAX)
+    });
+    if let Some(check) = reread {
+        return Err(format!(
+            "the client read or rewrote the whole microdescriptor file with {} stale bytes beside {} live ones and no failed write",
+            check.waste_bytes, check.live_bytes
+        ));
+    }
+    let plain = matches!(outcome.plan.fault, Fault::None | Fault::TornAppend);
+    let warm_failed = outcome.plan.warm != Warm::Cold && observed.warm_bootstrapped != 1;
+    if !plain || observed.bootstrapped != 1 || observed.boot_failure.is_some() || warm_failed {
+        return Ok(());
+    }
+    let Some(check) = observed.md_file else {
+        return Ok(());
+    };
+    if check.unstored > 0 {
+        return Err(format!(
+            "the stored microdescriptors lack {} of the directory's",
+            check.unstored
+        ));
+    }
+    let bound = u128::from(check.live_bytes) * u128::from(MD_FILE_WASTE_PERCENT_MAX);
+    if check.loaded && u128::from(check.waste_bytes) * 100 > bound {
+        return Err(format!(
+            "the stored microdescriptors hold {} stale bytes beside {} live ones",
+            check.waste_bytes, check.live_bytes
+        ));
+    }
+    Ok(())
+}
+
 fn check_md(outcome: &Outcome) -> Result<(), String> {
     let observed = &outcome.observed;
     if observed.bootstrapped != 1 || observed.boot_failure.is_some() {
@@ -935,6 +972,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_md(outcome))
     .and_then(|()| check_stores(outcome))
     .and_then(|()| check_held_text(outcome))
+    .and_then(|()| check_md_file(outcome))
     .and_then(|()| check_idle_links(outcome))
     .and_then(|()| check_guard_channel(outcome))
     .and_then(|()| check_certs(outcome))

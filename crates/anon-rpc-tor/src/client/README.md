@@ -156,8 +156,25 @@ while let Some(output) = client.poll_output() {
   the client frees their buffers once bootstrap needs them no more.
 - The accepted consensus text moves into its `Output::Store` and the
   client drops it, so it holds no copy after the store. The
-  microdescriptor text stays in memory, because the next refresh's
-  store needs the microdescriptors it doesn't fetch again.
+  microdescriptor text goes the same way once it's written.
+- The microdescriptor file is a log. A first start writes it whole.
+  After that the client sends only new microdescriptors, as
+  `Output::Append { offset_bytes }`: the host cuts the file to
+  `offset_bytes` and writes the bytes there. A refresh doesn't read the
+  file: the new relay view takes each microdescriptor the old one held,
+  by digest, and only the rest is fetched and appended. A load ends the
+  file at its last newline and drops a last entry that doesn't parse
+  whole, so the next append starts a fresh entry after a torn one. An
+  entry whose digest no relay lists is waste. When the waste passes
+  `MD_FILE_WASTE_PERCENT_MAX` (100) percent of the live bytes, the
+  refresh reads the file instead and the
+  client writes it whole with only the listed entries. Each write in
+  flight carries the length it leaves, so only its own reply sets the
+  file's length. A failed write forgets the length, so the next write
+  after a read is whole.
+  Arti keeps microdescriptors in SQLite and drops those unlisted for
+  some days; before this log the file grew until it passed its 64 MiB
+  bound.
 - During bootstrap each state change is written at once. After it, a
   guard change is written at once, or `GUARD_WRITE_GAP_MS` (5 seconds)
   after the last guard write if that one was sooner. Build times are

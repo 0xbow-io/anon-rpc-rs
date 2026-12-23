@@ -25,9 +25,25 @@ use crate::tls12::handshake::{MAX_GROUPS_12, MAX_SUITES_12, Offer12};
 use crate::transcript;
 use crate::verify::{self, Authenticator};
 
-const GROUPS_12: [NamedGroup; 2] = [NamedGroup::X25519, NamedGroup::Secp256r1];
 const CCS_RECORD: [u8; 6] = [20, 3, 3, 0, 1, 1];
-const _: () = assert!(GROUPS_12.len() <= MAX_GROUPS_12);
+const _: () = assert!(ecdhe_groups() <= MAX_GROUPS_12);
+
+const fn ecdhe(group: NamedGroup) -> bool {
+    group.parts().mlkem.is_none()
+}
+
+const fn ecdhe_groups() -> usize {
+    let mut n = 0;
+    let mut rest: &[NamedGroup] = &NamedGroup::ALL;
+    // Bound: each turn drops one of the `NamedGroup::ALL.len()` groups.
+    while let [group, tail @ ..] = rest {
+        if ecdhe(*group) {
+            n += 1;
+        }
+        rest = tail;
+    }
+    n
+}
 
 type Step<'c, P, V> = fn(&mut Dual<'c, P, V>, &[u8]) -> Result<usize, Error>;
 
@@ -77,7 +93,7 @@ fn suites_12(suites: &[CipherSuite]) -> ([u16; MAX_SUITES_12], usize) {
 fn groups_12(groups: &[NamedGroup]) -> ([u16; MAX_GROUPS_12], usize) {
     let mut out = [0u16; MAX_GROUPS_12];
     let mut n = 0;
-    for g in groups.iter().filter(|g| GROUPS_12.contains(g)) {
+    for g in groups.iter().filter(|g| ecdhe(**g)) {
         if let Some(slot) = out.get_mut(n) {
             *slot = g.code();
             n += 1;

@@ -2,12 +2,7 @@
 mod native;
 mod seam;
 
-use std::{
-    future::poll_fn,
-    net::SocketAddr,
-    sync::Arc,
-    task::{Context, Poll, Waker},
-};
+use std::{future::poll_fn, net::SocketAddr, sync::Arc, task::Poll};
 
 use channel::{mpsc, oneshot};
 use poll_loop::{BoxFuture, ByteStream, Net, NetError};
@@ -186,12 +181,15 @@ impl SharedClient {
 
     async fn ask<T>(&self, command: impl FnOnce(oneshot::Sender<T>) -> ClientCommand) -> Option<T> {
         let (reply, answer) = oneshot::channel();
-        self.mailbox.send(command(reply)).await.ok()?;
+        (*self.mailbox).clone().send(command(reply)).await.ok()?;
         answer.await.ok()
     }
 
     pub(crate) async fn register(&self, closer: mpsc::Sender<Error>) {
-        let _ = self.mailbox.send(ClientCommand::Register(closer)).await;
+        let _ = (*self.mailbox)
+            .clone()
+            .send(ClientCommand::Register(closer))
+            .await;
     }
 
     pub(crate) async fn tor(&self) -> Result<Arc<dyn Tor>, TorError> {
@@ -267,13 +265,11 @@ impl<S: Source> ClientActor<S> {
 }
 
 pub(crate) fn offer<T>(sender: &mpsc::Sender<T>, value: T) {
-    let mut cx = Context::from_waker(Waker::noop());
-    let _ = sender.poll_send(&mut Some(value), &mut cx);
+    let _ = sender.try_send(&mut Some(value));
 }
 
 fn is_open<T>(sender: &mpsc::Sender<T>) -> bool {
-    let mut cx = Context::from_waker(Waker::noop());
-    !matches!(sender.poll_send(&mut None, &mut cx), Poll::Ready(Err(_)))
+    !matches!(sender.try_send(&mut None), Poll::Ready(Err(_)))
 }
 
 pub(crate) async fn next_event(events: &mut Events) -> Option<Result<String, TorError>> {

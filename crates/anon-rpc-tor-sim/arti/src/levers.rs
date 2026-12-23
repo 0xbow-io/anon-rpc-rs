@@ -133,6 +133,16 @@ impl Ours<'_> {
                 self.files.insert(key, bytes.as_slice().to_vec());
                 self.pending.push(Pending::Stored(key));
             }
+            Output::Append {
+                key,
+                offset_bytes,
+                bytes,
+            } => {
+                let file = self.files.entry(key).or_default();
+                file.truncate(usize::try_from(offset_bytes).unwrap_or(usize::MAX));
+                file.extend_from_slice(&bytes);
+                self.pending.push(Pending::Stored(key));
+            }
             Output::Span(span) if span.component == Component::Circuit && span.event == "built" => {
                 self.built += 1;
             }

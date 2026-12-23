@@ -50,13 +50,12 @@ The parser follows the basic URL parser of the WHATWG URL Standard for the two s
 
 ## What it refuses
 
-The standard runs every host through IDNA: UTS #46 mapping, normalization, and Punycode. http-url leaves IDNA out, because it needs Unicode tables, and returns `ParseError::Unsupported` for each host that needs it:
+The standard runs a host that isn't ASCII through IDNA: UTS #46 mapping, normalization, and Punycode. http-url leaves IDNA out, because it needs Unicode tables, and returns `ParseError::Unsupported` for each host that needs it:
 
 - A host with a non-ASCII code point, such as `bücher.de` or a full-width `Ｇｏ.com`.
-- A host with a label that starts with `xn--` in any case, which IDNA decodes and checks as Punycode.
 - A host with a `%`, which the standard percent-decodes before IDNA.
 
-Hosts like these are the only inputs that `url` accepts and http-url refuses. A host in brackets goes to the IPv6 parser before these checks, as in the standard.
+An ASCII host is lowercased and kept, as the standard of 8 December 2026 does in section 3.3 when beStrict is false, whatever Unicode ToASCII says of it. So a label that starts with `xn--` is kept as it is written, even when it isn't valid Punycode, as in `a.b.c.xn--pokxncvks`. `url` 2.5.9 decodes such labels and refuses an invalid one. A TLS connection to such a host still needs a certificate for that exact name, because `x509-verify` compares the reference name's bytes with the certificate's, without regard to ASCII case. Hosts with a non-ASCII code point or a `%` are the only inputs that `url` accepts and http-url refuses. A host in brackets goes to the IPv6 parser before these checks, as in the standard.
 
 `Url::parse` and `Url::join` read at most `MAX_INPUT_BYTES` (65,536) bytes and return `ParseError::TooLong` for a longer input. `Url` keeps its offsets in 32 bits, so `join` also returns `TooLong` when the base is too long to take another input within them. Each loop runs over the input a bounded number of times, over at most four IPv4 parts or eight IPv6 pieces, or over the 256 byte values of a table.
 
@@ -70,10 +69,10 @@ cargo clippy -p http-url --all-targets -- -D warnings
 
 `cargo test -p http-url` runs the known-answer vectors:
 
-- `tests/whatwg.rs` reads `tests/urltestdata.json`, the WHATWG URL test suite as `url` 2.5.9 includes it. It runs the 469 cases whose input or base is an `http:` or `https:` URL, and checks the serialization, host, port, authority, request target, userinfo, and origin of each. Of these, 212 are URLs that it reads, and 204 are inputs that it refuses as the suite expects. Another 36 resolve to another scheme and return `Scheme`, 10 hosts are refused for IDNA, and 7 are the `join` departures listed earlier.
+- `tests/whatwg.rs` reads `tests/urltestdata.json`, the WHATWG URL test suite as `url` 2.5.9 includes it. It runs the 469 cases whose input or base is an `http:` or `https:` URL, and checks the serialization, host, port, authority, request target, userinfo, and origin of each. Of these, 212 are URLs that it reads, and 197 are inputs that it refuses as the suite expects. Another 36 resolve to another scheme and return `Scheme`, 10 hosts are refused for IDNA, and 7 are the `join` departures listed earlier. The last 7 are ASCII hosts with an `xn--` label that the suite, older than the standard of 8 December 2026, expects to fail, and that http-url reads.
 - `tests/vectors.rs` checks `join` against the examples of RFC 3986 section 5.4.1 and against redirect targets. It checks `same_origin` on pairs that differ in default port, case, IPv6 form, IPv4 form, and userinfo, and one input for each error.
 
-The workspace in `fuzz/` compares http-url with `url` 2.5.9 on every input. For each input that both accept, it compares the serialization, host, port, port with default, request target, authority, and userinfo. It also compares the URL without its fragment, and origin equality with a set of bases. An input that one accepts and the other refuses fails the run, except a refusal for IDNA of an input that holds a non-ASCII code point, a `%`, or `xn--`. A scheme other than `http` or `https` must give `Scheme` when `url` reads it, and an input with no scheme must give `Relative`. The `parse` target reads the bytes as one URL. The `join` target reads a base and an input separated by a 0xFF byte, or takes the base from a fixed list. `corpus/` holds the WHATWG inputs, which `examples/seed.rs` writes. Run each target from `fuzz/`:
+The workspace in `fuzz/` compares http-url with `url` 2.5.9 on every input. For each input that both accept, it compares the serialization, host, port, port with default, request target, authority, and userinfo. It also compares the URL without its fragment, and origin equality with a set of bases. An input that one accepts and the other refuses fails the run, with two exceptions: a refusal for IDNA of an input that holds a non-ASCII code point or a `%`, and an ASCII input whose host has an `xn--` label that `url` refuses as invalid IDNA and http-url reads. A scheme other than `http` or `https` must give `Scheme` when `url` reads it, and an input with no scheme must give `Relative`. The `parse` target reads the bytes as one URL. The `join` target reads a base and an input separated by a 0xFF byte, or takes the base from a fixed list. `corpus/` holds the WHATWG inputs, which `examples/seed.rs` writes. Run each target from `fuzz/`:
 
 ```sh
 cargo +nightly fuzz run --fuzz-dir . -O parse -- -dict=url.dict -runs=5000000

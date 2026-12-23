@@ -481,6 +481,10 @@ impl Tor {
                     self.replies.push_back(Reply::Stored(key));
                 }
             }
+            Output::Append { key, .. } => {
+                self.fetched_documents = true;
+                self.replies.push_back(Reply::Stored(key));
+            }
             Output::Progress { text } => out.push(Action::Log {
                 level: Level::Info,
                 span: "progress",

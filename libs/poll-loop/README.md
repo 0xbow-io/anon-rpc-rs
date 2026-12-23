@@ -62,6 +62,7 @@ Every queue and table has a named bound, and a call past it returns a typed erro
 | Bound | Constant | At the bound |
 | --- | --- | --- |
 | Tasks queued or running | `TASKS_MAX` | `spawn` returns `Full(Bound::Tasks)` |
+| Host tasks queued or running, of those | `HOST_TASKS_MAX` | `spawn_host` returns `Full(Bound::HostTasks)` |
 | Sleeps waiting | `TIMERS_MAX` | the sleep returns `Full(Bound::Timers)` |
 | Open streams | `SOCKETS_MAX` | `connect` returns `Full(Bound::Sockets)` |
 | Sleeps waiting, with a kernel queue | `TIMERS_MAX` | a `connect` still in progress returns `Full(Bound::Timers)` |
@@ -72,6 +73,8 @@ Every queue and table has a named bound, and a call past it returns a typed erro
 | Bytes per key | `KEY_BYTES_MAX` | `Storage(InvalidInput)` |
 
 A slot comes back when its owner is dropped: a stream, a sleep, a finished task or a helper's answer.
+
+A loop holds 2,048 tasks. `spawn_host` takes at most 1,024 of them for calls from a host, so a host that starts many calls at once can't take the slots the loop's own work needs.
 
 ## How the loop works
 
@@ -119,13 +122,13 @@ A task for each stream reads with `poll_read` and feeds `Received` with the byte
 
 ## Simulation
 
-With the `sim` feature, `sim::World::new(seed)` builds a world whose clock, entropy, names, listeners and connections all come from the seed. `World::block_on` runs a future and every spawned task on the calling thread. It picks the next ready task from the seed, and when none is ready it moves the clock to the next timer or delivery. The same seed gives the same run, and `World::digest` hashes every event of the run so two runs can be compared.
+With the `sim` feature, `sim::World::new(seed)` builds a world whose clock, entropy, names, listeners and connections all come from the seed. `World::block_on` runs a future and every spawned task on the calling thread. A task that panics is dropped and the world goes on, as on the loop thread. It picks the next ready task from the seed, and when none is ready it moves the clock to the next timer or delivery. The same seed gives the same run, and `World::digest` hashes every event of the run so two runs can be compared.
 
 - `World::name` adds a host name, and `World::listen` opens a listener whose `accept` returns the server end of each connection.
 - `World::set_faults` sets a refusal rate and a reset rate in parts per thousand, and a largest delivery delay. `World::set_connect_timeouts` sets a rate, in parts per thousand, of connects whose handshake never answers; such a connect returns `NetError::Timeout` once `CONNECT_TIMEOUT_MS` has passed, as the real loop's sleep does. `World::injected` counts the faults that fired.
 - `World::black_hole` makes connects to an address hang, as when a host drops the SYN. Each one fails with `NetError::Timeout` after `CONNECT_TIMEOUT_MS`, as the real loop's connect does.
 - A run that stops with no task ready, no timer and no delivery returns `SimError::Stalled`. One that runs past `STEPS_MAX` steps returns `SimError::StepsExhausted`.
-- `World::arm` turns on one canary, a defect planted on purpose. Each check that the seeds rely on has one: a clock that overshoots a timer, a pipe that drops a byte, a reader's lost wake, faults that ignore their setting, a connect that times out early, a closed driver that strands the wakes routed to it, and a driver turn that drops an edge. `CANARIES` lists them.
+- `World::arm` turns on one canary, a defect planted on purpose. Each check that the seeds rely on has one: a clock that overshoots a timer, a pipe that drops a byte, a reader's lost wake, faults that ignore their setting, a connect that times out early, a closed driver that strands the wakes routed to it, a driver turn that drops an edge, and a panicking task that ends every task on its loop. `CANARIES` lists them.
 - `World::driver` opens a `SimDriver`, a caller-side driver of the simulated world. `SimDriver::poll_in` and `SimDriver::enter` poll a future on the driver's thread, so each stream it parks routes its next wake to the driver, and `SimDriver::turned` waits for routed wakes and delivers them. `SimDriver::close` models a caller that stops turning: it hands its waiting wakes back, and later wakes go straight to their tasks. At most `DRIVERS_MAX` drivers open in one world.
 - `SIM_TRACE=1` prints each event of a run.
 

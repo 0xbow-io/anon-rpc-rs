@@ -1,7 +1,7 @@
 use super::{
     ANON_RPC_BODY_BYTES, ANON_RPC_BODY_NONE, ANON_RPC_BODY_STREAM, AbiError, AnonRpcBuffer,
-    AnonRpcStatus, Arc, Body, Done, Object, Operation, export, handles, host, input, json, ptr,
-    put, require, start,
+    AnonRpcStatus, Arc, Body, Done, Home, Object, Operation, export, handles, host, input, json,
+    ptr, put, require, start,
 };
 
 /// # Safety
@@ -17,7 +17,7 @@ pub unsafe extern "C" fn anon_rpc_worker_ready(
         export(ptr::null_mut(), || {
             let worker = handles::get(worker, handles::worker)?;
             require(out_operation)?;
-            let operation = Operation::start(async move {
+            let operation = Operation::start(Home::of(&worker), async move {
                 worker.ready().await?;
                 Ok(Done::Ready)
             });
@@ -40,7 +40,7 @@ pub unsafe extern "C" fn anon_rpc_worker_accept_log(
         export(ptr::null_mut(), || {
             let worker = handles::get(worker, handles::worker)?;
             require(out_operation)?;
-            let operation = Operation::start(async move {
+            let operation = Operation::start(Home::of(&worker), async move {
                 let entry = worker.accept_log().await?;
                 Ok(Done::Log(entry))
             });
@@ -88,11 +88,12 @@ pub unsafe extern "C" fn anon_rpc_worker_fetch(
             };
             let request = json::request(head, request_body)?;
             let failure = writer.as_ref().map(|writer| writer.fetch_failure());
-            let operation = Operation::start(async move {
+            let home = Home::of(&worker);
+            let operation = Operation::start(home.clone(), async move {
                 let response = worker.fetch(request).await.inspect_err(|error| {
                     failure.inspect(|failure| failure.set(error));
                 })?;
-                Ok(Done::Response(response))
+                Ok(Done::Response(response, home))
             });
             if let Some(writer) = writer {
                 out_request_body.write(handles::insert(Object::RequestBody(writer)));
@@ -122,7 +123,7 @@ pub unsafe extern "C" fn anon_rpc_worker_fetch_buffered(
             let worker = handles::get(worker, handles::worker)?;
             let (request, form) = json::buffered_request(input(request, request_len)?)?;
             require(out_operation)?;
-            let operation = Operation::start(async move {
+            let operation = Operation::start(Home::of(&worker), async move {
                 let (parts, body) = worker.fetch(request).await?.into_parts();
                 let body = body.bytes().await?;
                 Ok(Done::Buffered(parts, body, form))

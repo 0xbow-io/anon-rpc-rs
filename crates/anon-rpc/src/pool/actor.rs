@@ -336,7 +336,7 @@ impl Pool {
 
     fn after(&self, delay: Duration, command: Command) {
         let net = self.net.clone();
-        let mailbox = self.channels.mailbox.clone();
+        let mut mailbox = self.channels.mailbox.clone();
         let delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
         let timer = async move {
             if net
@@ -521,7 +521,7 @@ impl Pool {
 
     fn watch_spare(&self, id: u64, worker: AnonRpcWorker) {
         let net = self.net.clone();
-        let mailbox = self.channels.mailbox.clone();
+        let mut mailbox = self.channels.mailbox.clone();
         let ready_timeout_ms = self
             .options
             .ready_timeout

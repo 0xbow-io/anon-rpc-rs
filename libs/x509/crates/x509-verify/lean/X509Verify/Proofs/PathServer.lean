@@ -35,7 +35,7 @@ theorem from_certificate_spec (c : cert.Certificate) (h : CertOk c) :
   rw [show (certOf c).tbs = tbsOf c.tbs from rfl]
   matches (extensions_decode_spec c.tbs h.tbs.extensions) with e e' hs2 hr2
   simp only [WP.spec_ok, match_ok_ok]
-  exact ⟨h.tbs.subject, rfl, hr2.constraints, h.tbs.spki, rfl, rfl⟩
+  exact ⟨h.tbs.subject, rfl, hr2.constraints, .none, h.tbs.spki, rfl, rfl⟩
 
 /-- **`TrustAnchor::from_mtc_ca` is `TrustAnchor.ofMtcCa`**: the certificate's own subject is the
 distinguished name of the CA ID it carries. -/
@@ -45,7 +45,28 @@ theorem from_mtc_ca_spec (ca : mtc.MtcCa) (h : CaOk ca) :
   unfold path.TrustAnchor.from_mtc_ca mtc.MtcCa.impl.name TrustAnchor.ofMtcCa
   rw [show (caOf ca).caId = bytes ca.ca_id.val from rfl, ca_id_name h.whole h.id, h.whole]
   simp only [bind_ok, WP.spec_ok, cert_bind_ok, cert_pure_eq]
-  exact ⟨_, rfl, h.«name», rfl, .none, h, rfl⟩
+  exact ⟨_, rfl, h.«name», rfl, .none, .none, h, rfl⟩
+
+/-- **`NameConstraints::decode` is `NameConstraints.decode`**. -/
+theorem name_constraints_decode_spec (v : Slice Std.U8) :
+    extensions.NameConstraints.decode v ⦃ x =>
+      Match NcRel x (NameConstraints.decode (bytes v.val)) ⦄ := by
+  unfold extensions.NameConstraints.decode
+  exact name_constraints_spec v
+
+/-- **`TrustAnchor::with_applied_constraints` sets the anchor's applied constraints** and leaves
+the rest, its own constraints among them. -/
+theorem with_applied_constraints_spec {a : path.TrustAnchor} {b : TrustAnchor} (h : AnchorRel a b)
+    {nc : extensions.NameConstraints} {nc' : NameConstraints} (hn : NcRel nc nc') :
+    path.TrustAnchor.with_applied_constraints a nc ⦃ x =>
+      AnchorRel x { b with applied := some nc' } ⦄ := by
+  unfold path.TrustAnchor.with_applied_constraints
+  simp only [WP.spec_ok]
+  refine ⟨h.nameOk, h.subject, h.constraints, .some hn, ?_⟩
+  have hk := h.key
+  revert hk
+  rcases a with ⟨s, k, n, ap⟩
+  cases k <;> exact id
 
 /-! ## The end entity -/
 

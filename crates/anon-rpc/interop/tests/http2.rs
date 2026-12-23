@@ -781,7 +781,8 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
     let calls = calls(&*net, plan);
     let (reports, mut from_calls) = mpsc::channel(256);
     for call in calls.clone() {
-        let (worker, task_net, reports) = (Arc::clone(&worker), Arc::clone(&net), reports.clone());
+        let (worker, task_net, mut reports) =
+            (Arc::clone(&worker), Arc::clone(&net), reports.clone());
         net.spawn(Box::pin(async move {
             let report = place(worker, task_net, call).await;
             let _ = reports.send(report).await;

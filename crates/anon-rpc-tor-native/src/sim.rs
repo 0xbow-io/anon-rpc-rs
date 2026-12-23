@@ -41,6 +41,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A driver that found the state lock held never writes state, even after the lock is free.",
     },
     Canary {
+        name: "append-at-start",
+        sentence: "An append writes the new microdescriptors at the start of the file instead of after the length the client names.",
+    },
+    Canary {
         name: "store-in-place",
         sentence: "A store overwrites the file in place, so a crash mid-write leaves it torn.",
     },

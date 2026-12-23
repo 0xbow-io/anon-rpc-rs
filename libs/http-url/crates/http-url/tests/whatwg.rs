@@ -170,7 +170,13 @@ fn is_http(scheme: Option<&str>) -> bool {
 }
 
 fn needs_idna(input: &str) -> bool {
-    !input.is_ascii() || input.contains('%') || input.to_ascii_lowercase().contains("xn--")
+    !input.is_ascii() || input.contains('%')
+}
+
+fn has_a_label(url: &Url) -> bool {
+    url.host_str()
+        .split('.')
+        .any(|label| label.starts_with("xn--"))
 }
 
 fn check_fields(url: &Url, case: &Case) {
@@ -208,6 +214,7 @@ struct Counts {
     refused: u32,
     other_scheme: u32,
     refused_by_design: u32,
+    a_labels_by_standard: u32,
     url_divergences: u32,
 }
 
@@ -231,8 +238,16 @@ fn run(case: &Case, counts: &mut Counts) {
         assert!(outcome.is_err(), "{label}");
         counts.url_divergences += 1;
     } else if case.get("failure") == Some(&Value::Bool(true)) {
-        assert!(outcome.is_err(), "{label}");
-        counts.refused += 1;
+        match &outcome {
+            Ok(url) if input.is_ascii() && has_a_label(url) => {
+                println!("an A-label the 2026-12-08 standard accepts: {label}");
+                counts.a_labels_by_standard += 1;
+            }
+            _ => {
+                assert!(outcome.is_err(), "{label}");
+                counts.refused += 1;
+            }
+        }
     } else if !is_http(scheme_of(text(case, "href").unwrap()).as_deref()) {
         assert_eq!(outcome, Err(ParseError::Scheme), "{label}");
         counts.other_scheme += 1;
@@ -262,9 +277,10 @@ fn whatwg_url_vectors() {
     let expected = Counts {
         selected: 469,
         accepted: 212,
-        refused: 204,
+        refused: 197,
         other_scheme: 36,
         refused_by_design: 10,
+        a_labels_by_standard: 7,
         url_divergences: 7,
     };
     assert_eq!(counts, expected);

@@ -124,6 +124,8 @@ elab "#audit_axioms" : command => do
 #print axioms X509Verify.verify_mtc_signature_spec
 #print axioms X509Verify.from_mtc_ca_spec
 #print axioms X509Verify.from_certificate_spec
+#print axioms X509Verify.with_applied_constraints_spec
+#print axioms X509Verify.name_constraints_decode_spec
 #print axioms X509Verify.validate_path_spec
 #print axioms X509Verify.check_end_entity_spec
 #print axioms X509Verify.search_spec

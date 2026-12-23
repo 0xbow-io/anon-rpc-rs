@@ -4,7 +4,7 @@
 
 Start documents, request heads and log entries cross the add-on as the wire's JSON, which `anon-rpc-wire` parses and renders. A failure rejects with an `Error` whose message is a wire `Failure`, and the facade turns it into an `RpcError`. Every export catches a panic. A panic in an async export rejects with an `internal-error` failure, and a panic in a synchronous one throws an `Error` with the message `native bridge call failed`.
 
-The add-on runs every call on its own runtime and follows these lifetime rules:
+The add-on runs each call on its worker's network loop, and a replacing worker runs on one loop with every worker it starts. Calls of a pool's groups run on the add-on's own loop. A worker runs at most 1,024 calls at once on its loop, and a call past that rejects with `queue-full`. Calls follow these lifetime rules:
 
 - Dropping a worker's last clone closes it, which fails its unread bodies. A response keeps its worker open for as long as the response lives.
 - An operation hands over its result once, the first time the facade asks for it.

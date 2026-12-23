@@ -852,38 +852,52 @@ Unit
 @[reducible]
 def record.Protection.open.closure (K : Type _) := error.Error
 
+/-- [tls_client::roots::applied::Applied]
+    Source: 'src/roots/applied.rs', lines 4:0-8:1
+    Visibility: public -/
+structure roots.applied.Applied where
+  subject : Slice Std.U8
+  spki : Slice Std.U8
+  constraints : Slice Std.U8
+
+/-- [tls_client::roots::applied::Holds]
+    Source: 'src/roots/applied.rs', lines 55:0-55:42 -/
+@[reducible]
+def roots.applied.Holds := x509_verify.cert.Certificate
+
 /-- [tls_client::roots::Root]
-    Source: 'src/roots.rs', lines 12:0-16:1 -/
+    Source: 'src/roots.rs', lines 17:0-22:1 -/
 structure roots.Root where
   der : alloc.vec.Vec Std.U8
   rdns : alloc.vec.Vec Std.U8
   subject : alloc.vec.Vec Std.U8
+  applied : Option (alloc.vec.Vec Std.U8)
 
 /-- [tls_client::roots::Roots]
-    Source: 'src/roots.rs', lines 32:0-34:1
+    Source: 'src/roots.rs', lines 43:0-45:1
     Visibility: public -/
 structure roots.Roots where
   list : alloc.vec.Vec roots.Root
 
 /-- [tls_client::roots::Issuers]
-    Source: 'src/roots.rs', lines 54:0-57:1 -/
+    Source: 'src/roots.rs', lines 77:0-80:1 -/
 structure roots.Issuers where
   names : Array x509_verify.cert.Name 17#usize
   len : Std.Usize
 
 /-- [tls_client::roots::Intermediates]
-    Source: 'src/roots.rs', lines 59:0-59:45 -/
+    Source: 'src/roots.rs', lines 82:0-82:45 -/
 @[reducible]
 def roots.Intermediates := Slice (Slice Std.U8)
 
 /-- [tls_client::roots::Named]
-    Source: 'src/roots.rs', lines 75:0-78:1 -/
+    Source: 'src/roots.rs', lines 98:0-101:1 -/
 structure roots.Named where
   issuers : roots.Issuers
   subject : x509_verify.cert.Name
 
 /-- [tls_client::roots::Reach]
-    Source: 'src/roots.rs', lines 90:0-93:1 -/
+    Source: 'src/roots.rs', lines 113:0-116:1 -/
 structure roots.Reach where
   trusted : Slice roots.Root
   issuers : roots.Issuers

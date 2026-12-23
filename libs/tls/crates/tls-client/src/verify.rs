@@ -29,9 +29,6 @@ pub mod scheme {
 }
 
 pub const OFFERED_SCHEMES: [u16; 12] = [
-    scheme::MLDSA65,
-    scheme::MLDSA87,
-    scheme::MLDSA44,
     scheme::ECDSA_SECP256R1_SHA256,
     scheme::ECDSA_SECP384R1_SHA384,
     scheme::ED25519,
@@ -41,6 +38,9 @@ pub const OFFERED_SCHEMES: [u16; 12] = [
     scheme::RSA_PKCS1_SHA256,
     scheme::RSA_PKCS1_SHA384,
     scheme::RSA_PKCS1_SHA512,
+    scheme::MLDSA44,
+    scheme::MLDSA65,
+    scheme::MLDSA87,
 ];
 
 pub trait ServerVerifier {

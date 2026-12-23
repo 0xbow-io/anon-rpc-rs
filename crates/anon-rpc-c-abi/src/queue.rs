@@ -10,7 +10,7 @@ use channel::mpsc;
 
 use crate::{
     error::{AbiError, Failure},
-    executor::{LOOP_NAME, Parker},
+    executor::{Parker, on_a_loop},
     handles,
     operation::Lease,
 };
@@ -25,7 +25,7 @@ enum Posted {
 
 fn post(sender: &mpsc::Sender<Posted>, posted: Posted) {
     let mut posted = Some(posted);
-    let sent = sender.poll_send(&mut posted, &mut Context::from_waker(Waker::noop()));
+    let sent = sender.try_send(&mut posted);
     assert!(
         sent.is_ready(),
         "a queue reserves a place for each ticket and for its close"
@@ -146,8 +146,8 @@ fn next(receiver: &mut mpsc::Receiver<Posted>, context: &mut Context<'_>) -> Nex
 
 pub(crate) fn wait(handle: u64, tokens: &mut [u64], timeout_ms: u32) -> Result<usize, Failure> {
     assert!(
-        thread::current().name() != Some(LOOP_NAME),
-        "a queue's waiter never runs on the loop that posts to it"
+        !on_a_loop(),
+        "a queue's waiter never runs on a loop that posts to it"
     );
     let claim = handles::with(handle, |object| handles::queue(object).map(Queue::claim))??;
     let mut lease = Lease {

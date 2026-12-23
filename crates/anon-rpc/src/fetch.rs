@@ -1,7 +1,4 @@
-use std::{
-    sync::Arc,
-    task::{self, Waker},
-};
+use std::{sync::Arc, task};
 
 use channel::{mpsc, oneshot};
 use http_url::{Host, ParseError, Url};
@@ -111,9 +108,8 @@ impl Context {
 }
 
 fn handed<T>(sender: &mpsc::Sender<T>, value: T) -> bool {
-    let mut cx = task::Context::from_waker(Waker::noop());
     let mut value = Some(value);
-    let sent = sender.poll_send(&mut value, &mut cx);
+    let sent = sender.try_send(&mut value);
     matches!(sent, task::Poll::Ready(Ok(()))) && value.is_none()
 }
 
@@ -223,7 +219,7 @@ pub(crate) async fn on_caller(context: &Context, request: Request) -> Caller {
     if origin.https
         && let Some(mux) = context.shelf.mux(&origin)
     {
-        return over_mux(context, &mux, trip, started_ms).await;
+        return over_mux(context, mux, trip, started_ms).await;
     }
     let Some(mut conn) = context.checkout(&trip.url, trip.key.as_deref(), started_ms) else {
         return Caller::Miss(trip);
@@ -245,7 +241,7 @@ pub(crate) async fn on_caller(context: &Context, request: Request) -> Caller {
     }
 }
 
-async fn over_mux(context: &Context, mux: &Mux, trip: Trip, started_ms: u64) -> Caller {
+async fn over_mux(context: &Context, mut mux: Mux, trip: Trip, started_ms: u64) -> Caller {
     match mux.send(trip).await {
         Reply::Answer {
             trip,
@@ -360,7 +356,7 @@ async fn exchange(mut trip: Trip, route: &Route, context: &Context) -> Result<Ex
         let started_ms = context.net.now_ms();
         let mut used = match way(context, route, &trip.url, trip.key.as_deref()).await? {
             Way::H1(conn) => conn,
-            Way::H2(mux) => match mux.send(trip).await {
+            Way::H2(mut mux) => match mux.send(trip).await {
                 Reply::Answer {
                     trip: back,
                     status,

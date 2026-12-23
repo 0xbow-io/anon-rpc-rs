@@ -36,9 +36,7 @@ impl Canceller {
         if self.raised.swap(true, Ordering::AcqRel) {
             return;
         }
-        let sent = self
-            .sender
-            .poll_send(&mut Some(()), &mut Context::from_waker(Waker::noop()));
+        let sent = self.sender.try_send(&mut Some(()));
         assert!(sent.is_ready(), "the one cancel finds its queue empty");
     }
 }
@@ -128,22 +126,29 @@ pub struct Operation<T, E> {
 }
 
 impl<T: Send + 'static, E: From<Error> + Send + 'static> Operation<T, E> {
-    pub fn start<F>(spawn: impl FnOnce(BoxFuture<'static, ()>), work: F) -> Self
+    pub fn start<F>(
+        spawn: impl FnOnce(BoxFuture<'static, ()>) -> Result<(), Error>,
+        work: F,
+    ) -> Self
     where
         F: Future<Output = Result<T, E>> + Send + 'static,
     {
         let (canceller, mut cancel) = cancellation();
         let (sender, receiver) = oneshot::channel();
-        spawn(Box::pin(async move {
+        let spawned = spawn(Box::pin(async move {
             let outcome = match cancel.guard(async { Ok(work.await) }).await {
                 Ok(outcome) => outcome,
                 Err(error) => Err(error.into()),
             };
             let _ = sender.send(outcome);
         }));
+        let settling = match spawned {
+            Ok(()) => Settling::Waiting(receiver),
+            Err(error) => Settling::Settled(Some(Err(error.into()))),
+        };
         Self {
             canceller,
-            outcome: Outcome(Settling::Waiting(receiver)),
+            outcome: Outcome(settling),
         }
     }
 
@@ -210,7 +215,7 @@ impl RequestBody {
         if data.is_empty() {
             return Ok(());
         }
-        self.sender.send(data).await.map_err(|_| {
+        self.sender.clone().send(data).await.map_err(|_| {
             self.shared.failure.get().cloned().unwrap_or_else(|| {
                 Error::new(ErrorCode::Cancelled, "the request no longer reads its body")
             })
@@ -231,11 +236,7 @@ impl RequestBody {
                 .ended
                 .compare_exchange(OPEN, how, Ordering::AcqRel, Ordering::Acquire);
         if ended.is_ok() {
-            let wake = self.sender.clone();
-            let _ = wake.poll_send(
-                &mut Some(Vec::new()),
-                &mut Context::from_waker(Waker::noop()),
-            );
+            let _ = self.sender.try_send(&mut Some(Vec::new()));
         }
     }
 }

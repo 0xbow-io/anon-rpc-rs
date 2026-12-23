@@ -10,6 +10,7 @@ use anon_rpc_wire::host::{self, Canceller, Outcome, WAITERS_MAX};
 use crate::{
     block_on,
     error::{AbiError, Failure},
+    executor::Home,
     handles, json,
     queue::Ticket,
 };
@@ -17,7 +18,7 @@ use crate::{
 pub(crate) enum Done {
     Ready,
     Log(LogEntry),
-    Response(anon_rpc::Response),
+    Response(anon_rpc::Response, Home),
     Buffered(anon_rpc::Parts, Vec<u8>, anon_rpc_wire::BodyForm),
 }
 
@@ -70,6 +71,7 @@ enum Claim {
 }
 
 pub(crate) struct Operation {
+    home: Home,
     canceller: Canceller,
     delivery: Delivery,
     parked: Vec<Thread>,
@@ -77,13 +79,14 @@ pub(crate) struct Operation {
 }
 
 impl Operation {
-    pub(crate) fn start<F>(work: F) -> Self
+    pub(crate) fn start<F>(home: Home, work: F) -> Self
     where
         F: Future<Output = Result<Done, AbiError>> + Send + 'static,
     {
-        let operation = host::Operation::start(crate::spawn, work);
+        let operation = host::Operation::start(|task| home.spawn(task), work);
         let (canceller, outcome) = operation.into_parts();
         Self {
+            home,
             canceller,
             delivery: Delivery::Waiting(outcome),
             parked: Vec::new(),
@@ -191,10 +194,15 @@ pub(crate) fn notify(
     queue: u64,
     ticket: impl FnOnce(&mut crate::queue::Queue) -> Result<Ticket, AbiError>,
 ) -> Result<(), Failure> {
-    let outcome = handles::with_pair(handle, queue, |object, queue| {
+    let (outcome, home) = handles::with_pair(handle, queue, |object, queue| {
         let operation = handles::operation(object)?;
         let queue = handles::queue(queue)?;
-        Some(operation.notify(|| ticket(queue)))
+        let home = operation.home.clone();
+        Some(
+            operation
+                .notify(|| ticket(queue))
+                .map(|outcome| (outcome, home)),
+        )
     })??;
     if let Some(outcome) = outcome {
         let mut lease = Lease {
@@ -202,7 +210,7 @@ pub(crate) fn notify(
             held: Some(outcome),
             restore: restore_outcome,
         };
-        crate::spawn(Box::pin(async move {
+        let _ = home.spawn(Box::pin(async move {
             if let Some(outcome) = lease.held() {
                 outcome.finished().await;
             }
@@ -283,6 +291,7 @@ impl Reader {
 }
 
 pub(crate) struct ResponseBody {
+    home: Home,
     reader: Option<Reader>,
     canceller: Option<Canceller>,
     cancelled: bool,
@@ -291,10 +300,11 @@ pub(crate) struct ResponseBody {
 }
 
 impl ResponseBody {
-    pub(crate) fn new(body: Body) -> Self {
+    pub(crate) fn new(body: Body, home: Home) -> Self {
         let mut body = host::ResponseBody::new(body);
         let canceller = body.canceller();
         Self {
+            home,
             reader: Some(Reader {
                 body,
                 pending: Pending::default(),
@@ -366,10 +376,11 @@ pub(crate) fn notify_body(
     queue: u64,
     ticket: impl FnOnce(&mut crate::queue::Queue) -> Result<Ticket, AbiError>,
 ) -> Result<(), Failure> {
-    let reader = handles::with_pair(handle, queue, |object, queue| {
+    let (reader, home) = handles::with_pair(handle, queue, |object, queue| {
         let body = handles::body(object)?;
         let queue = handles::queue(queue)?;
-        Some(body.notify(|| ticket(queue)))
+        let home = body.home.clone();
+        Some(body.notify(|| ticket(queue)).map(|reader| (reader, home)))
     })??;
     if let Some(reader) = reader {
         let mut lease = Lease {
@@ -377,7 +388,7 @@ pub(crate) fn notify_body(
             held: Some(reader),
             restore: give_back,
         };
-        crate::spawn(Box::pin(async move {
+        let _ = home.spawn(Box::pin(async move {
             if let Some(reader) = lease.held() {
                 let _ = reader.fill_async().await;
             }

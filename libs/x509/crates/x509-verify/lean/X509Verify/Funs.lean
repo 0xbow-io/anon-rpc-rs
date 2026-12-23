@@ -3122,7 +3122,7 @@ def extensions.ARC_SUBJECT_ALT_NAME : Std.U8 := 17#u8
 @[global_simps, irreducible] def extensions.ARC_KEY_USAGE : Std.U8 := 15#u8
 
 /-- [x509_verify::extensions::{x509_verify::extensions::Values<'a>}::add]:
-    Source: 'src/extensions.rs', lines 355:4-373:5 -/
+    Source: 'src/extensions.rs', lines 361:4-379:5 -/
 def extensions.Values.add
   (self : extensions.Values) (e : cert.Extension) (arc : Option Std.U8) :
   Result extensions.Values
@@ -3230,7 +3230,7 @@ def cert.ListedExtension.Insts.X509_verifyScanComponentAIdentifiers :
 }
 
 /-- [x509_verify::extensions::{x509_verify::extensions::Values<'a>}::empty]:
-    Source: 'src/extensions.rs', lines 344:4-353:5 -/
+    Source: 'src/extensions.rs', lines 350:4-359:5 -/
 def extensions.Values.empty : Result extensions.Values := do
   ok
     {
@@ -5350,7 +5350,7 @@ def extensions.general_subtrees
         (Option (Slice Std.U8)) (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::name_constraints]:
-    Source: 'src/extensions.rs', lines 306:0-321:1 -/
+    Source: 'src/extensions.rs', lines 312:0-327:1 -/
 def extensions.name_constraints
   (v : Slice Std.U8) :
   Result (core.result.Result extensions.NameConstraints error.Error)
@@ -5433,8 +5433,17 @@ def extensions.name_constraints
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       extensions.NameConstraints (core.convert.FromSame error.Error) residual
 
+/-- [x509_verify::extensions::{x509_verify::extensions::NameConstraints<'a>}::decode]:
+    Source: 'src/extensions.rs', lines 307:4-309:5
+    Visibility: public -/
+def extensions.NameConstraints.decode
+  (der : Slice Std.U8) :
+  Result (core.result.Result extensions.NameConstraints error.Error)
+  := do
+  extensions.name_constraints der
+
 /-- [x509_verify::extensions::{impl x509_verify::scan::ElementStep<'a, x509_verify::extensions::Values<'a>> for x509_verify::extensions::Collect}::element]:
-    Source: 'src/extensions.rs', lines 387:4-391:5
+    Source: 'src/extensions.rs', lines 393:4-397:5
     Visibility: public -/
 def extensions.Collect.Insts.X509_verifyScanElementStepAValues.element
   (self : extensions.Collect) (e : reader.Element) (values : extensions.Values)
@@ -5455,7 +5464,7 @@ def extensions.Collect.Insts.X509_verifyScanElementStepAValues.element
     ok (r1, values)
 
 /-- Trait implementation: [x509_verify::extensions::{impl x509_verify::scan::ElementStep<'a, x509_verify::extensions::Values<'a>> for x509_verify::extensions::Collect}]
-    Source: 'src/extensions.rs', lines 386:0-392:1 -/
+    Source: 'src/extensions.rs', lines 392:0-398:1 -/
 @[reducible]
 def extensions.Collect.Insts.X509_verifyScanElementStepAValues :
   scan.ElementStep extensions.Collect extensions.Values := {
@@ -5463,7 +5472,7 @@ def extensions.Collect.Insts.X509_verifyScanElementStepAValues :
 }
 
 /-- [x509_verify::extensions::{x509_verify::extensions::Values<'a>}::of]:
-    Source: 'src/extensions.rs', lines 377:4-381:5 -/
+    Source: 'src/extensions.rs', lines 383:4-387:5 -/
 def extensions.Values.of
   (list : cert.Extensions) :
   Result (core.result.Result extensions.Values error.Error)
@@ -5481,7 +5490,7 @@ def extensions.Values.of
       extensions.Values (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::{x509_verify::extensions::Decoded<'a>}::of]:
-    Source: 'src/extensions.rs', lines 399:4-429:5 -/
+    Source: 'src/extensions.rs', lines 405:4-435:5 -/
 def extensions.Decoded.of
   (v : extensions.Values) :
   Result (core.result.Result extensions.Decoded error.Error)
@@ -6105,7 +6114,7 @@ def extensions.Decoded.of
         extensions.Decoded (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::extensions::{x509_verify::extensions::Decoded<'a>}::decode]:
-    Source: 'src/extensions.rs', lines 395:4-397:5
+    Source: 'src/extensions.rs', lines 401:4-403:5
     Visibility: public -/
 def extensions.Decoded.decode
   (t : cert.TbsCertificate) :
@@ -10516,7 +10525,7 @@ def names.ip_within
   else names.ip_within_loop addr base 0#usize
 
 /-- [x509_verify::path::{x509_verify::path::TrustAnchor<'a>}::from_certificate]:
-    Source: 'src/path.rs', lines 30:4-37:5
+    Source: 'src/path.rs', lines 31:4-39:5
     Visibility: public -/
 def path.TrustAnchor.from_certificate
   (c : cert.Certificate) :
@@ -10530,36 +10539,61 @@ def path.TrustAnchor.from_certificate
       {
         subject := c.tbs.subject,
         key := (path.AnchorKey.Spki c.tbs.spki),
-        name_constraints := d.name_constraints
+        name_constraints := d.name_constraints,
+        applied_constraints := none
       })
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       path.TrustAnchor (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::path::{x509_verify::path::TrustAnchor<'a>}::from_mtc_ca]:
-    Source: 'src/path.rs', lines 39:4-45:5
+    Source: 'src/path.rs', lines 41:4-48:5
     Visibility: public -/
 def path.TrustAnchor.from_mtc_ca
   (ca : mtc.MtcCa) : Result path.TrustAnchor := do
   let n ← mtc.MtcCa.impl.name ca
-  ok { subject := n, key := (path.AnchorKey.Mtc ca), name_constraints := none }
+  ok
+    {
+      subject := n,
+      key := (path.AnchorKey.Mtc ca),
+      name_constraints := none,
+      applied_constraints := none
+    }
+
+/-- [x509_verify::path::{x509_verify::path::TrustAnchor<'a>}::unconstrained]:
+    Source: 'src/path.rs', lines 50:4-52:5 -/
+def path.TrustAnchor.unconstrained
+  (self : path.TrustAnchor) : Result Bool := do
+  let b := core.option.Option.is_none self.name_constraints
+  if b
+  then ok (core.option.Option.is_none self.applied_constraints)
+  else ok false
+
+/-- [x509_verify::path::{x509_verify::path::TrustAnchor<'a>}::with_applied_constraints]:
+    Source: 'src/path.rs', lines 55:4-60:5
+    Visibility: public -/
+def path.TrustAnchor.with_applied_constraints
+  (self : path.TrustAnchor) (applied : extensions.NameConstraints) :
+  Result path.TrustAnchor
+  := do
+  ok { self with applied_constraints := (some applied) }
 
 /-- [x509_verify::path::{impl core::clone::Clone for x509_verify::path::Parsed<'a>}::clone]:
-    Source: 'src/path.rs', lines 48:9-48:14
+    Source: 'src/path.rs', lines 63:9-63:14
     Visibility: public -/
 def path.Parsed.Insts.CoreCloneClone.clone
   (self : path.Parsed) : Result path.Parsed := do
   ok self
 
 /-- Trait implementation: [x509_verify::path::{impl core::clone::Clone for x509_verify::path::Parsed<'a>}]
-    Source: 'src/path.rs', lines 48:9-48:14 -/
+    Source: 'src/path.rs', lines 63:9-63:14 -/
 @[reducible]
 def path.Parsed.Insts.CoreCloneClone : core.clone.Clone path.Parsed := {
   clone := path.Parsed.Insts.CoreCloneClone.clone
 }
 
 /-- [x509_verify::path::{x509_verify::path::Parsed<'a>}::decode]:
-    Source: 'src/path.rs', lines 55:4-59:5
+    Source: 'src/path.rs', lines 70:4-74:5
     Visibility: public -/
 def path.Parsed.decode
   (input : Slice Std.U8) :
@@ -10583,13 +10617,13 @@ def path.Parsed.decode
       path.Parsed (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::path::{x509_verify::path::Parsed<'a>}::self_issued]:
-    Source: 'src/path.rs', lines 61:4-63:5
+    Source: 'src/path.rs', lines 76:4-78:5
     Visibility: public -/
 def path.Parsed.self_issued (self : path.Parsed) : Result Bool := do
   names.Name.matches self.cert.tbs.subject self.cert.tbs.issuer
 
 /-- [x509_verify::path::within]:
-    Source: 'src/path.rs', lines 66:0-87:1
+    Source: 'src/path.rs', lines 81:0-102:1
     Visibility: public -/
 def path.within
   (permitted_role : Bool) (n : extensions.GeneralName)
@@ -10640,7 +10674,7 @@ def path.within
   | extensions.GeneralName.Other _ _ => ok (core.result.Result.Ok none)
 
 /-- [x509_verify::path::compare]:
-    Source: 'src/path.rs', lines 89:0-106:1 -/
+    Source: 'src/path.rs', lines 104:0-121:1 -/
 def path.compare
   (permitted_role : Bool) (n : extensions.GeneralName)
   (base : extensions.GeneralName) (checks : Std.Usize) :
@@ -10671,7 +10705,7 @@ def path.compare
         ok (r1, checks1)
 
 /-- [x509_verify::path::{impl x509_verify::scan::ElementStep<'a, x509_verify::path::Permitted> for x509_verify::path::Permit<'_1, '_2>}::element]:
-    Source: 'src/path.rs', lines 117:4-123:5
+    Source: 'src/path.rs', lines 132:4-138:5
     Visibility: public -/
 def path.Permit.Insts.X509_verifyScanElementStepAPermitted.element
   (self : path.Permit) (e : reader.Element) (state : path.Permitted) :
@@ -10707,7 +10741,7 @@ def path.Permit.Insts.X509_verifyScanElementStepAPermitted.element
     ok (r1, state)
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::ElementStep<'a, x509_verify::path::Permitted> for x509_verify::path::Permit<'_1, '_2>}]
-    Source: 'src/path.rs', lines 116:0-124:1 -/
+    Source: 'src/path.rs', lines 131:0-139:1 -/
 @[reducible]
 def path.Permit.Insts.X509_verifyScanElementStepAPermitted : scan.ElementStep
   path.Permit path.Permitted := {
@@ -10715,7 +10749,7 @@ def path.Permit.Insts.X509_verifyScanElementStepAPermitted : scan.ElementStep
 }
 
 /-- [x509_verify::path::check_permitted]:
-    Source: 'src/path.rs', lines 126:0-150:1 -/
+    Source: 'src/path.rs', lines 141:0-165:1 -/
 def path.check_permitted
   (constraints : Option extensions.NameConstraints)
   (n : extensions.GeneralName) (checks : Std.Usize) :
@@ -10749,7 +10783,7 @@ def path.check_permitted
         ok (r, state.checks)
 
 /-- [x509_verify::path::{impl x509_verify::scan::ElementStep<'a, usize> for x509_verify::path::Exclude<'_1, '_2>}::element]:
-    Source: 'src/path.rs', lines 155:4-160:5
+    Source: 'src/path.rs', lines 170:4-175:5
     Visibility: public -/
 def path.Exclude.Insts.X509_verifyScanElementStepAUsize.element
   (self : path.Exclude) (e : reader.Element) (checks : Std.Usize) :
@@ -10781,7 +10815,7 @@ def path.Exclude.Insts.X509_verifyScanElementStepAUsize.element
     ok (r1, checks)
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::ElementStep<'a, usize> for x509_verify::path::Exclude<'_1, '_2>}]
-    Source: 'src/path.rs', lines 154:0-161:1 -/
+    Source: 'src/path.rs', lines 169:0-176:1 -/
 @[reducible]
 def path.Exclude.Insts.X509_verifyScanElementStepAUsize : scan.ElementStep
   path.Exclude Std.Usize := {
@@ -10789,7 +10823,7 @@ def path.Exclude.Insts.X509_verifyScanElementStepAUsize : scan.ElementStep
 }
 
 /-- [x509_verify::path::check_excluded]:
-    Source: 'src/path.rs', lines 163:0-175:1 -/
+    Source: 'src/path.rs', lines 178:0-190:1 -/
 def path.check_excluded
   (constraints : Option extensions.NameConstraints)
   (n : extensions.GeneralName) (checks : Std.Usize) :
@@ -10805,7 +10839,7 @@ def path.check_excluded
         n checks
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<usize> for x509_verify::path::PermitBy<'_0, '_1, '_2>}::at]:
-    Source: 'src/path.rs', lines 188:4-194:5
+    Source: 'src/path.rs', lines 203:4-209:5
     Visibility: public -/
 def path.PermitBy.Insts.X509_verifyScanStepUsize.at
   (self : path.PermitBy) (i : Std.Usize) (checks : Std.Usize) :
@@ -10816,7 +10850,7 @@ def path.PermitBy.Insts.X509_verifyScanStepUsize.at
   path.check_permitted p.ext.name_constraints self.n checks
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<usize> for x509_verify::path::PermitBy<'_0, '_1, '_2>}]
-    Source: 'src/path.rs', lines 183:0-195:1 -/
+    Source: 'src/path.rs', lines 198:0-210:1 -/
 @[reducible]
 def path.PermitBy.Insts.X509_verifyScanStepUsize : scan.Step path.PermitBy
   Std.Usize := {
@@ -10824,7 +10858,7 @@ def path.PermitBy.Insts.X509_verifyScanStepUsize : scan.Step path.PermitBy
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<usize> for x509_verify::path::ExcludeBy<'_0, '_1, '_2>}::at]:
-    Source: 'src/path.rs', lines 208:4-214:5
+    Source: 'src/path.rs', lines 223:4-229:5
     Visibility: public -/
 def path.ExcludeBy.Insts.X509_verifyScanStepUsize.at
   (self : path.ExcludeBy) (i : Std.Usize) (checks : Std.Usize) :
@@ -10835,7 +10869,7 @@ def path.ExcludeBy.Insts.X509_verifyScanStepUsize.at
   path.check_excluded p.ext.name_constraints self.n checks
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<usize> for x509_verify::path::ExcludeBy<'_0, '_1, '_2>}]
-    Source: 'src/path.rs', lines 203:0-215:1 -/
+    Source: 'src/path.rs', lines 218:0-230:1 -/
 @[reducible]
 def path.ExcludeBy.Insts.X509_verifyScanStepUsize : scan.Step path.ExcludeBy
   Std.Usize := {
@@ -10892,9 +10926,10 @@ def scan.each
   scan.each_loop StepInst step count state «from»
 
 /-- [x509_verify::path::check_name]:
-    Source: 'src/path.rs', lines 217:0-228:1 -/
+    Source: 'src/path.rs', lines 232:0-246:1 -/
 def path.check_name
-  (anchor : Option extensions.NameConstraints) (certs : Slice path.Parsed)
+  (anchor : Option extensions.NameConstraints)
+  (applied : Option extensions.NameConstraints) (certs : Slice path.Parsed)
   (issuers : Slice Std.Usize) (n : extensions.GeneralName) (checks : Std.Usize)
   :
   Result ((core.result.Result Unit error.Error) × Std.Usize)
@@ -10903,20 +10938,38 @@ def path.check_name
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue _ =>
-    let i := Slice.len issuers
-    let (r1, checks2) ←
-      scan.each path.PermitBy.Insts.X509_verifyScanStepUsize
-        { certs, issuers, n } 0#usize i checks1
+    let (r1, checks2) ← path.check_permitted applied n checks1
     let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
     match cf1 with
     | core.ops.control_flow.ControlFlow.Continue _ =>
-      let (r2, checks3) ← path.check_excluded anchor n checks2
+      let i := Slice.len issuers
+      let (r2, checks3) ←
+        scan.each path.PermitBy.Insts.X509_verifyScanStepUsize
+          { certs, issuers, n } 0#usize i checks2
       let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
       match cf2 with
       | core.ops.control_flow.ControlFlow.Continue _ =>
-        let i1 := Slice.len issuers
-        scan.each path.ExcludeBy.Insts.X509_verifyScanStepUsize
-          { certs, issuers, n } 0#usize i1 checks3
+        let (r3, checks4) ← path.check_excluded anchor n checks3
+        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let (r4, checks5) ← path.check_excluded applied n checks4
+          let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+          match cf4 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            let i1 := Slice.len issuers
+            scan.each path.ExcludeBy.Insts.X509_verifyScanStepUsize
+              { certs, issuers, n } 0#usize i1 checks5
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r5 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame error.Error) residual
+            ok (r5, checks5)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r4 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame error.Error) residual
+          ok (r4, checks4)
       | core.ops.control_flow.ControlFlow.Break residual =>
         let r3 ←
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -10934,7 +10987,7 @@ def path.check_name
     ok (r1, checks1)
 
 /-- [x509_verify::path::{impl x509_verify::scan::ElementStep<'n, usize> for x509_verify::path::CheckNames<'_1, '_2>}::element]:
-    Source: 'src/path.rs', lines 237:4-245:5
+    Source: 'src/path.rs', lines 256:4-265:5
     Visibility: public -/
 def path.CheckNames.Insts.X509_verifyScanElementStepNUsize.element
   (self : path.CheckNames) (e : reader.Element) (checks : Std.Usize) :
@@ -10944,7 +10997,7 @@ def path.CheckNames.Insts.X509_verifyScanElementStepNUsize.element
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
-    path.check_name self.anchor self.certs self.issuers val checks
+    path.check_name self.anchor self.applied self.certs self.issuers val checks
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r1 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -10952,7 +11005,7 @@ def path.CheckNames.Insts.X509_verifyScanElementStepNUsize.element
     ok (r1, checks)
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::ElementStep<'n, usize> for x509_verify::path::CheckNames<'_1, '_2>}]
-    Source: 'src/path.rs', lines 236:0-246:1 -/
+    Source: 'src/path.rs', lines 255:0-266:1 -/
 @[reducible]
 def path.CheckNames.Insts.X509_verifyScanElementStepNUsize : scan.ElementStep
   path.CheckNames Std.Usize := {
@@ -10960,7 +11013,7 @@ def path.CheckNames.Insts.X509_verifyScanElementStepNUsize : scan.ElementStep
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Constrained<'_0, '_1>}::at]:
-    Source: 'src/path.rs', lines 258:4-260:5
+    Source: 'src/path.rs', lines 278:4-280:5
     Visibility: public -/
 def path.Constrained.Insts.X509_verifyScanTest.at
   (self : path.Constrained) (i : Std.Usize) : Result Bool := do
@@ -10969,7 +11022,7 @@ def path.Constrained.Insts.X509_verifyScanTest.at
   ok (core.option.Option.is_some p.ext.name_constraints)
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Constrained<'_0, '_1>}]
-    Source: 'src/path.rs', lines 253:0-261:1 -/
+    Source: 'src/path.rs', lines 273:0-281:1 -/
 @[reducible]
 def path.Constrained.Insts.X509_verifyScanTest : scan.Test path.Constrained
   := {
@@ -10977,13 +11030,13 @@ def path.Constrained.Insts.X509_verifyScanTest : scan.Test path.Constrained
 }
 
 /-- [x509_verify::path::check_constraints]:
-    Source: 'src/path.rs', lines 263:0-291:1 -/
+    Source: 'src/path.rs', lines 283:0-321:1 -/
 def path.check_constraints
   (anchor : path.TrustAnchor) (certs : Slice path.Parsed)
   (issuers : Slice Std.Usize) (p : path.Parsed) (checks : Std.Usize) :
   Result ((core.result.Result Unit error.Error) × Std.Usize)
   := do
-  let b := core.option.Option.is_none anchor.name_constraints
+  let b ← path.TrustAnchor.unconstrained anchor
   if b
   then
     let i := Slice.len issuers
@@ -11002,11 +11055,17 @@ def path.check_constraints
         | some san =>
           scan.each_element
             path.CheckNames.Insts.X509_verifyScanElementStepNUsize san
-            { anchor := anchor.name_constraints, certs, issuers } checks
+            {
+              anchor := anchor.name_constraints,
+              applied := anchor.applied_constraints,
+              certs,
+              issuers
+            } checks
       else
         let (r, checks1) ←
-          path.check_name anchor.name_constraints certs issuers
-            (extensions.GeneralName.Directory p.cert.tbs.subject) checks
+          path.check_name anchor.name_constraints anchor.applied_constraints
+            certs issuers (extensions.GeneralName.Directory p.cert.tbs.subject)
+            checks
         let cf ← core.result.Result.Insts.CoreOpsTry.branch r
         match cf with
         | core.ops.control_flow.ControlFlow.Continue _ =>
@@ -11015,7 +11074,12 @@ def path.check_constraints
           | some san =>
             scan.each_element
               path.CheckNames.Insts.X509_verifyScanElementStepNUsize san
-              { anchor := anchor.name_constraints, certs, issuers } checks1
+              {
+                anchor := anchor.name_constraints,
+                applied := anchor.applied_constraints,
+                certs,
+                issuers
+              } checks1
         | core.ops.control_flow.ControlFlow.Break residual =>
           let r1 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -11030,11 +11094,17 @@ def path.check_constraints
       | some san =>
         scan.each_element
           path.CheckNames.Insts.X509_verifyScanElementStepNUsize san
-          { anchor := anchor.name_constraints, certs, issuers } checks
+          {
+            anchor := anchor.name_constraints,
+            applied := anchor.applied_constraints,
+            certs,
+            issuers
+          } checks
     else
       let (r, checks1) ←
-        path.check_name anchor.name_constraints certs issuers
-          (extensions.GeneralName.Directory p.cert.tbs.subject) checks
+        path.check_name anchor.name_constraints anchor.applied_constraints
+          certs issuers (extensions.GeneralName.Directory p.cert.tbs.subject)
+          checks
       let cf ← core.result.Result.Insts.CoreOpsTry.branch r
       match cf with
       | core.ops.control_flow.ControlFlow.Continue _ =>
@@ -11043,7 +11113,12 @@ def path.check_constraints
         | some san =>
           scan.each_element
             path.CheckNames.Insts.X509_verifyScanElementStepNUsize san
-            { anchor := anchor.name_constraints, certs, issuers } checks1
+            {
+              anchor := anchor.name_constraints,
+              applied := anchor.applied_constraints,
+              certs,
+              issuers
+            } checks1
       | core.ops.control_flow.ControlFlow.Break residual =>
         let r1 ←
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -11051,7 +11126,7 @@ def path.check_constraints
         ok (r1, checks1)
 
 /-- [x509_verify::path::verify_issued]:
-    Source: 'src/path.rs', lines 293:0-306:1 -/
+    Source: 'src/path.rs', lines 323:0-336:1 -/
 def path.verify_issued
   {V : Type _} (signatureVerifierInst : signature.Verifier V) (verifier : V)
   (key : cert.Spki) (c : cert.Certificate) :
@@ -11068,7 +11143,7 @@ def path.verify_issued
       Unit (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::path::verify_anchored]:
-    Source: 'src/path.rs', lines 308:0-317:1 -/
+    Source: 'src/path.rs', lines 338:0-347:1 -/
 def path.verify_anchored
   {V : Type _} (signatureVerifierInst : signature.Verifier V) (verifier : V)
   (key : path.AnchorKey) (c : cert.Certificate) :
@@ -11081,7 +11156,7 @@ def path.verify_anchored
     mtc.verify_mtc_signature signatureVerifierInst verifier mc c
 
 /-- [x509_verify::path::{x509_verify::path::Validate<'_0, '_1, V>}::verify_working]:
-    Source: 'src/path.rs', lines 324:4-331:5 -/
+    Source: 'src/path.rs', lines 354:4-361:5 -/
 def path.Validate.verify_working
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Validate V) (issuers : Slice Std.Usize) (p : path.Parsed) :
@@ -11101,7 +11176,7 @@ def path.Validate.verify_working
       p.cert
 
 /-- [x509_verify::path::{x509_verify::path::Validate<'_0, '_1, V>}::issuer_matches]:
-    Source: 'src/path.rs', lines 337:4-345:5 -/
+    Source: 'src/path.rs', lines 367:4-375:5 -/
 def path.Validate.issuer_matches
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Validate V) (issuers : Slice Std.Usize) (p : path.Parsed) :
@@ -11118,7 +11193,7 @@ def path.Validate.issuer_matches
     names.Name.matches p.cert.tbs.issuer p1.cert.tbs.subject
 
 /-- [x509_verify::path::check_validity]:
-    Source: 'src/path.rs', lines 348:0-358:1 -/
+    Source: 'src/path.rs', lines 378:0-388:1 -/
 def path.check_validity
   (p : path.Parsed) (time : der.DateTime) :
   Result (core.result.Result Unit error.Error)
@@ -11134,7 +11209,7 @@ def path.check_validity
     else ok (core.result.Result.Ok ())
 
 /-- [x509_verify::path::basic_processing]:
-    Source: 'src/path.rs', lines 360:0-376:1 -/
+    Source: 'src/path.rs', lines 390:0-406:1 -/
 def path.basic_processing
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (v : path.Validate V) (issuers : Slice Std.Usize) (last : Bool)
@@ -11194,7 +11269,7 @@ def path.basic_processing
     ok (r1, checks)
 
 /-- [x509_verify::path::limited_path_len]:
-    Source: 'src/path.rs', lines 378:0-386:1 -/
+    Source: 'src/path.rs', lines 408:0-416:1 -/
 def path.limited_path_len
   (max_len : Std.Usize) (constraint : Option Std.U64) : Result Std.Usize := do
   match constraint with
@@ -11208,7 +11283,7 @@ def path.limited_path_len
     | core.result.Result.Err _ => ok max_len
 
 /-- [x509_verify::path::usage_lacks]:
-    Source: 'src/path.rs', lines 388:0-393:1 -/
+    Source: 'src/path.rs', lines 418:0-423:1 -/
 def path.usage_lacks
   (key_usage : Option der.BitString) (bit : Std.Usize) : Result Bool := do
   match key_usage with
@@ -11217,7 +11292,7 @@ def path.usage_lacks
                ok (¬ b)
 
 /-- [x509_verify::path::prepare_next]:
-    Source: 'src/path.rs', lines 395:0-418:1 -/
+    Source: 'src/path.rs', lines 425:0-448:1 -/
 def path.prepare_next
   (max_path_length : Std.Usize) (p : path.Parsed) :
   Result (core.result.Result Std.Usize error.Error)
@@ -11263,13 +11338,13 @@ def path.prepare_next
       else ok (core.result.Result.Err error.Error.NotCa)
 
 /-- [x509_verify::path::MAX_NAME_CONSTRAINT_CHECKS]
-    Source: 'src/path.rs', lines 557:0-557:54
+    Source: 'src/path.rs', lines 587:0-587:54
     Visibility: public -/
 @[global_simps, irreducible]
 def path.MAX_NAME_CONSTRAINT_CHECKS : Std.Usize := 250000#usize
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::PathState> for x509_verify::path::Validate<'_0, '_1, V>}::at]:
-    Source: 'src/path.rs', lines 455:4-468:5
+    Source: 'src/path.rs', lines 485:4-498:5
     Visibility: public -/
 def path.Validate.Insts.X509_verifyScanStepPathState.at
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
@@ -11314,7 +11389,7 @@ def path.Validate.Insts.X509_verifyScanStepPathState.at
     ok (r1, { state with checks := i4 })
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::PathState> for x509_verify::path::Validate<'_0, '_1, V>}]
-    Source: 'src/path.rs', lines 450:0-469:1 -/
+    Source: 'src/path.rs', lines 480:0-499:1 -/
 @[reducible]
 def path.Validate.Insts.X509_verifyScanStepPathState {V : Type _}
   (signatureVerifierInst : signature.Verifier V) : scan.Step (path.Validate V)
@@ -11324,7 +11399,7 @@ def path.Validate.Insts.X509_verifyScanStepPathState {V : Type _}
 }
 
 /-- [x509_verify::path::{x509_verify::path::Validate<'_0, '_1, V>}::run]:
-    Source: 'src/path.rs', lines 472:4-480:5 -/
+    Source: 'src/path.rs', lines 502:4-510:5 -/
 def path.Validate.run
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Validate V) (checks : Std.Usize) :
@@ -11338,7 +11413,7 @@ def path.Validate.run
   ok (validated, state.checks)
 
 /-- [x509_verify::path::validate_path]:
-    Source: 'src/path.rs', lines 420:0-435:1
+    Source: 'src/path.rs', lines 450:0-465:1
     Visibility: public -/
 def path.validate_path
   {V : Type _} (signatureVerifierInst : signature.Verifier V) (verifier : V)
@@ -11353,7 +11428,7 @@ def path.validate_path
   ok r
 
 /-- [x509_verify::path::{impl x509_verify::scan::ElementTest for x509_verify::path::Presents<'_0>}::holds]:
-    Source: 'src/path.rs', lines 511:4-518:5
+    Source: 'src/path.rs', lines 541:4-548:5
     Visibility: public -/
 def path.Presents.Insts.X509_verifyScanElementTest.holds
   (self : path.Presents) (e : reader.Element) :
@@ -11385,7 +11460,7 @@ def path.Presents.Insts.X509_verifyScanElementTest.holds
       Bool (core.convert.FromSame error.Error) residual
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::ElementTest for x509_verify::path::Presents<'_0>}]
-    Source: 'src/path.rs', lines 510:0-519:1 -/
+    Source: 'src/path.rs', lines 540:0-549:1 -/
 @[reducible]
 def path.Presents.Insts.X509_verifyScanElementTest : scan.ElementTest
   path.Presents := {
@@ -11393,7 +11468,7 @@ def path.Presents.Insts.X509_verifyScanElementTest : scan.ElementTest
 }
 
 /-- [x509_verify::path::matches_reference]:
-    Source: 'src/path.rs', lines 489:0-506:1 -/
+    Source: 'src/path.rs', lines 519:0-536:1 -/
 def path.matches_reference
   (san : Option (Slice Std.U8)) (reference : path.ReferenceId) :
   Result (core.result.Result Bool error.Error)
@@ -11430,7 +11505,7 @@ def path.matches_reference
           reference
 
 /-- [x509_verify::path::check_issuer_eku]:
-    Source: 'src/path.rs', lines 539:0-551:1 -/
+    Source: 'src/path.rs', lines 569:0-581:1 -/
 def path.check_issuer_eku
   (p : path.Parsed) : Result (core.result.Result Unit error.Error) := do
   match p.ext.ext_key_usage with
@@ -11442,7 +11517,7 @@ def path.check_issuer_eku
     else ok (core.result.Result.Err error.Error.ServerAuthMissing)
 
 /-- [x509_verify::path::check_end_entity]:
-    Source: 'src/path.rs', lines 521:0-537:1
+    Source: 'src/path.rs', lines 551:0-567:1
     Visibility: public -/
 def path.check_end_entity
   (p : path.Parsed) (reference : path.ReferenceId) :
@@ -11504,52 +11579,52 @@ def path.check_end_entity
               Unit (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::path::MAX_PATH_INTERMEDIATES]
-    Source: 'src/path.rs', lines 553:0-553:44
+    Source: 'src/path.rs', lines 583:0-583:44
     Visibility: public -/
 @[global_simps, irreducible]
 def path.MAX_PATH_INTERMEDIATES : Std.Usize := 6#usize
 
 /-- [x509_verify::path::MAX_CANDIDATE_PATHS]
-    Source: 'src/path.rs', lines 554:0-554:42
+    Source: 'src/path.rs', lines 584:0-584:42
     Visibility: public -/
 @[global_simps, irreducible]
 def path.MAX_CANDIDATE_PATHS : Std.Usize := 32#usize
 
 /-- [x509_verify::path::MAX_PRESENTED_INTERMEDIATES]
-    Source: 'src/path.rs', lines 555:0-555:50
+    Source: 'src/path.rs', lines 585:0-585:50
     Visibility: public -/
 @[global_simps, irreducible]
 def path.MAX_PRESENTED_INTERMEDIATES : Std.Usize := 16#usize
 
 /-- [x509_verify::path::MAX_SEARCH_NODES]
-    Source: 'src/path.rs', lines 556:0-556:44
+    Source: 'src/path.rs', lines 586:0-586:44
     Visibility: public -/
 @[global_simps, irreducible]
 def path.MAX_SEARCH_NODES : Result Std.Usize := 1#usize <<< 16#i32
 
 /-- [x509_verify::path::MAX_CERTS]
-    Source: 'src/path.rs', lines 559:0-559:57 -/
+    Source: 'src/path.rs', lines 589:0-589:57 -/
 @[global_simps, irreducible]
 def path.MAX_CERTS : Result Std.Usize :=
   1#usize + path.MAX_PRESENTED_INTERMEDIATES
 
 /-- [x509_verify::path::CERTS_ONE_INTERMEDIATE]
-    Source: 'src/path.rs', lines 560:0-560:40 -/
+    Source: 'src/path.rs', lines 590:0-590:40 -/
 @[global_simps, irreducible]
 def path.CERTS_ONE_INTERMEDIATE : Std.Usize := 2#usize
 
 /-- [x509_verify::path::CERTS_THREE_INTERMEDIATES]
-    Source: 'src/path.rs', lines 561:0-561:43 -/
+    Source: 'src/path.rs', lines 591:0-591:43 -/
 @[global_simps, irreducible]
 def path.CERTS_THREE_INTERMEDIATES : Std.Usize := 4#usize
 
 /-- [x509_verify::path::MAX_CHAIN]
-    Source: 'src/path.rs', lines 562:0-562:52 -/
+    Source: 'src/path.rs', lines 592:0-592:52 -/
 @[global_simps, irreducible]
 def path.MAX_CHAIN : Result Std.Usize := 1#usize + path.MAX_PATH_INTERMEDIATES
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Certs<'a, N>> for x509_verify::path::Intermediates<'_1, 'a>}::at]:
-    Source: 'src/path.rs', lines 576:4-585:5
+    Source: 'src/path.rs', lines 606:4-615:5
     Visibility: public -/
 def path.Intermediates.Insts.X509_verifyScanStepCerts.at
   {N : Std.Usize} (self : path.Intermediates) (i : Std.Usize)
@@ -11569,7 +11644,7 @@ def path.Intermediates.Insts.X509_verifyScanStepCerts.at
   | core.result.Result.Err _ => ok (core.result.Result.Ok (), certs)
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Certs<'a, N>> for x509_verify::path::Intermediates<'_1, 'a>}]
-    Source: 'src/path.rs', lines 571:0-586:1 -/
+    Source: 'src/path.rs', lines 601:0-616:1 -/
 @[reducible]
 def path.Intermediates.Insts.X509_verifyScanStepCerts (N : Std.Usize) :
   scan.Step path.Intermediates (path.Certs N) := {
@@ -11577,7 +11652,7 @@ def path.Intermediates.Insts.X509_verifyScanStepCerts (N : Std.Usize) :
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Anchors<'_0, '_1, '_2>}::at]:
-    Source: 'src/path.rs', lines 605:4-607:5
+    Source: 'src/path.rs', lines 635:4-637:5
     Visibility: public -/
 def path.Anchors.Insts.X509_verifyScanTest.at
   (self : path.Anchors) (i : Std.Usize) : Result Bool := do
@@ -11585,14 +11660,14 @@ def path.Anchors.Insts.X509_verifyScanTest.at
   names.Name.matches ta.subject self.issuer
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Anchors<'_0, '_1, '_2>}]
-    Source: 'src/path.rs', lines 600:0-608:1 -/
+    Source: 'src/path.rs', lines 630:0-638:1 -/
 @[reducible]
 def path.Anchors.Insts.X509_verifyScanTest : scan.Test path.Anchors := {
   «at» := path.Anchors.Insts.X509_verifyScanTest.at
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<u32> for x509_verify::path::Issues<'_0, '_1>}::at]:
-    Source: 'src/path.rs', lines 620:4-625:5
+    Source: 'src/path.rs', lines 650:4-655:5
     Visibility: public -/
 def path.Issues.Insts.X509_verifyScanStepU32.at
   (self : path.Issues) (j : Std.Usize) (bits : Std.U32) :
@@ -11608,7 +11683,7 @@ def path.Issues.Insts.X509_verifyScanStepU32.at
   else ok (core.result.Result.Ok (), bits)
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<u32> for x509_verify::path::Issues<'_0, '_1>}]
-    Source: 'src/path.rs', lines 615:0-626:1 -/
+    Source: 'src/path.rs', lines 645:0-656:1 -/
 @[reducible]
 def path.Issues.Insts.X509_verifyScanStepU32 : scan.Step path.Issues Std.U32
   := {
@@ -11616,7 +11691,7 @@ def path.Issues.Insts.X509_verifyScanStepU32 : scan.Step path.Issues Std.U32
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Encoded<'_0, '_1>}::at]:
-    Source: 'src/path.rs', lines 638:4-640:5
+    Source: 'src/path.rs', lines 668:4-670:5
     Visibility: public -/
 def path.Encoded.Insts.X509_verifyScanTest.at
   (self : path.Encoded) (i : Std.Usize) : Result Bool := do
@@ -11625,14 +11700,14 @@ def path.Encoded.Insts.X509_verifyScanTest.at
     self.encoding
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Test for x509_verify::path::Encoded<'_0, '_1>}]
-    Source: 'src/path.rs', lines 633:0-641:1 -/
+    Source: 'src/path.rs', lines 663:0-671:1 -/
 @[reducible]
 def path.Encoded.Insts.X509_verifyScanTest : scan.Test path.Encoded := {
   «at» := path.Encoded.Insts.X509_verifyScanTest.at
 }
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Graph> for x509_verify::path::Relate<'_0, '_1>}::at]:
-    Source: 'src/path.rs', lines 653:4-669:5
+    Source: 'src/path.rs', lines 683:4-699:5
     Visibility: public -/
 def path.Relate.Insts.X509_verifyScanStepGraph.at
   (self : path.Relate) (c : Std.Usize) (g : path.Graph) :
@@ -11677,7 +11752,7 @@ def path.Relate.Insts.X509_verifyScanStepGraph.at
     ok (r1, { g with anchored := a })
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<x509_verify::path::Graph> for x509_verify::path::Relate<'_0, '_1>}]
-    Source: 'src/path.rs', lines 648:0-670:1 -/
+    Source: 'src/path.rs', lines 678:0-700:1 -/
 @[reducible]
 def path.Relate.Insts.X509_verifyScanStepGraph : scan.Step path.Relate
   path.Graph := {
@@ -11685,7 +11760,7 @@ def path.Relate.Insts.X509_verifyScanStepGraph : scan.Step path.Relate
 }
 
 /-- [x509_verify::path::{x509_verify::path::Graph}::of]:
-    Source: 'src/path.rs', lines 673:4-686:5 -/
+    Source: 'src/path.rs', lines 703:4-716:5 -/
 def path.Graph.of
   (certs : Slice path.Parsed) (anchors : Slice path.TrustAnchor) :
   Result (core.result.Result path.Graph error.Error)
@@ -11710,27 +11785,27 @@ def path.Graph.of
       path.Graph (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::path::{impl core::clone::Clone for x509_verify::path::Frame}::clone]:
-    Source: 'src/path.rs', lines 689:9-689:14
+    Source: 'src/path.rs', lines 719:9-719:14
     Visibility: public -/
 def path.Frame.Insts.CoreCloneClone.clone
   (self : path.Frame) : Result path.Frame := do
   ok self
 
 /-- Trait implementation: [x509_verify::path::{impl core::clone::Clone for x509_verify::path::Frame}]
-    Source: 'src/path.rs', lines 689:9-689:14 -/
+    Source: 'src/path.rs', lines 719:9-719:14 -/
 @[reducible]
 def path.Frame.Insts.CoreCloneClone : core.clone.Clone path.Frame := {
   clone := path.Frame.Insts.CoreCloneClone.clone
 }
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::new]:
-    Source: 'src/path.rs', lines 702:4-708:5 -/
+    Source: 'src/path.rs', lines 732:4-738:5 -/
 def path.Chain.new : Result path.Chain := do
   let a := Array.repeat 7#usize { cert := 0#usize, next := 1#usize }
   ok { frames := a, len := 1#usize, used := 1#u32 }
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::push]:
-    Source: 'src/path.rs', lines 715:4-719:5 -/
+    Source: 'src/path.rs', lines 745:4-749:5 -/
 def path.Chain.push
   (self : path.Chain) (g : path.Graph) (cert : Std.Usize) :
   Result path.Chain
@@ -11744,7 +11819,7 @@ def path.Chain.push
   ok { frames := a, len := i, used := i3 }
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::pop]:
-    Source: 'src/path.rs', lines 726:4-729:5 -/
+    Source: 'src/path.rs', lines 756:4-759:5 -/
 def path.Chain.pop
   (self : path.Chain) (g : path.Graph) : Result path.Chain := do
   let i ← self.len - 1#usize
@@ -11756,7 +11831,7 @@ def path.Chain.pop
   ok { self with len := i, used := i4 }
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::path]: loop body 0:
-    Source: 'src/path.rs', lines 739:8-742:9 -/
+    Source: 'src/path.rs', lines 769:8-772:9 -/
 @[rust_loop_body]
 def path.Chain.path_loop.body
   (self : path.Chain) (order : Array Std.Usize 7#usize) (i : Std.Usize) :
@@ -11774,7 +11849,7 @@ def path.Chain.path_loop.body
   else ok (done order)
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::path]: loop 0:
-    Source: 'src/path.rs', lines 739:8-742:9 -/
+    Source: 'src/path.rs', lines 769:8-772:9 -/
 @[rust_loop]
 def path.Chain.path_loop
   (self : path.Chain) (order : Array Std.Usize 7#usize) (i : Std.Usize) :
@@ -11785,14 +11860,14 @@ def path.Chain.path_loop
     (order, i)
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::path]:
-    Source: 'src/path.rs', lines 735:4-744:5 -/
+    Source: 'src/path.rs', lines 765:4-774:5 -/
 def path.Chain.path
   (self : path.Chain) : Result (Array Std.Usize 7#usize) := do
   let order := Array.repeat 7#usize 0#usize
   path.Chain.path_loop self order 0#usize
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::next_issuer]: loop body 0:
-    Source: 'src/path.rs', lines 760:8-768:5 -/
+    Source: 'src/path.rs', lines 790:8-798:5 -/
 @[rust_loop_body]
 def path.Chain.next_issuer_loop.body
   (a : Array path.Frame 7#usize) (i : Std.U32) (i1 : Std.Usize)
@@ -11823,7 +11898,7 @@ def path.Chain.next_issuer_loop.body
   else ok (done (none, a))
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::next_issuer]: loop 0:
-    Source: 'src/path.rs', lines 760:8-768:5 -/
+    Source: 'src/path.rs', lines 790:8-798:5 -/
 @[rust_loop]
 def path.Chain.next_issuer_loop
   (a : Array path.Frame 7#usize) (i : Std.U32) (i1 : Std.Usize)
@@ -11836,7 +11911,7 @@ def path.Chain.next_issuer_loop
     j
 
 /-- [x509_verify::path::{x509_verify::path::Chain}::next_issuer]:
-    Source: 'src/path.rs', lines 751:4-768:5 -/
+    Source: 'src/path.rs', lines 781:4-798:5 -/
 def path.Chain.next_issuer
   (self : path.Chain) (g : path.Graph) :
   Result ((Option Std.Usize) × path.Chain)
@@ -11854,7 +11929,7 @@ def path.Chain.next_issuer
     ok (o, { self with frames := a })
 
 /-- [x509_verify::path::{x509_verify::path::Left}::note]:
-    Source: 'src/path.rs', lines 786:4-790:5 -/
+    Source: 'src/path.rs', lines 816:4-820:5 -/
 def path.Left.note
   (self : path.Left) (e : error.Error) : Result path.Left := do
   let b := core.option.Option.is_none self.first_error
@@ -11863,7 +11938,7 @@ def path.Left.note
   else ok self
 
 /-- [x509_verify::path::{impl x509_verify::scan::Step<()> for x509_verify::path::IssuerEku<'_0, '_1>}::at]:
-    Source: 'src/path.rs', lines 810:4-812:5
+    Source: 'src/path.rs', lines 840:4-842:5
     Visibility: public -/
 def path.IssuerEku.Insts.X509_verifyScanStepTuple.at
   (self : path.IssuerEku) (i : Std.Usize) (_ : Unit) :
@@ -11875,7 +11950,7 @@ def path.IssuerEku.Insts.X509_verifyScanStepTuple.at
   ok (r, ())
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::scan::Step<()> for x509_verify::path::IssuerEku<'_0, '_1>}]
-    Source: 'src/path.rs', lines 805:0-813:1 -/
+    Source: 'src/path.rs', lines 835:0-843:1 -/
 @[reducible]
 def path.IssuerEku.Insts.X509_verifyScanStepTuple : scan.Step path.IssuerEku
   Unit := {
@@ -11883,7 +11958,7 @@ def path.IssuerEku.Insts.X509_verifyScanStepTuple : scan.Step path.IssuerEku
 }
 
 /-- [x509_verify::path::{x509_verify::path::Search<'_0, '_1, V>}::try_path]:
-    Source: 'src/path.rs', lines 820:4-833:5 -/
+    Source: 'src/path.rs', lines 850:4-863:5 -/
 def path.Search.try_path
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Search V) (anchor : Std.Usize) (chain : path.Chain)
@@ -11929,7 +12004,7 @@ def path.Search.try_path
     ok (r1, checks1)
 
 /-- [x509_verify::path::try_each]: loop body 0:
-    Source: 'src/path.rs', lines 843:4-850:1 -/
+    Source: 'src/path.rs', lines 873:4-880:1 -/
 @[rust_loop_body]
 def path.try_each_loop.body
   {T : Type _} (TryAnchorInst : path.TryAnchor T) (anchors : T)
@@ -11947,7 +12022,7 @@ def path.try_each_loop.body
   else ok (done (path.Tried.None, left))
 
 /-- [x509_verify::path::try_each]: loop 0:
-    Source: 'src/path.rs', lines 843:4-850:1 -/
+    Source: 'src/path.rs', lines 873:4-880:1 -/
 @[rust_loop]
 def path.try_each_loop
   {T : Type _} (TryAnchorInst : path.TryAnchor T) (anchors : T)
@@ -11960,7 +12035,7 @@ def path.try_each_loop
     (left, i)
 
 /-- [x509_verify::path::try_each]:
-    Source: 'src/path.rs', lines 840:0-850:1 -/
+    Source: 'src/path.rs', lines 870:0-880:1 -/
 @[reducible]
 def path.try_each
   {T : Type _} (TryAnchorInst : path.TryAnchor T) (anchors : T)
@@ -11970,7 +12045,7 @@ def path.try_each
   path.try_each_loop TryAnchorInst anchors count left 0#usize
 
 /-- [x509_verify::path::{x509_verify::path::Reached<'_0, '_1, V>}::is_issuer]:
-    Source: 'src/path.rs', lines 862:4-867:5 -/
+    Source: 'src/path.rs', lines 892:4-897:5 -/
 def path.Reached.is_issuer
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Reached V) (i : Std.Usize) :
@@ -11983,7 +12058,7 @@ def path.Reached.is_issuer
   names.Name.matches ta.subject p.cert.tbs.issuer
 
 /-- [x509_verify::path::{impl x509_verify::path::TryAnchor for x509_verify::path::Reached<'_0, '_1, V>}::try_anchor]:
-    Source: 'src/path.rs', lines 871:4-887:5 -/
+    Source: 'src/path.rs', lines 901:4-917:5 -/
 def path.Reached.Insts.X509_verifyPathTryAnchor.try_anchor
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Reached V) (i : Std.Usize) (left : path.Left) :
@@ -12010,7 +12085,7 @@ def path.Reached.Insts.X509_verifyPathTryAnchor.try_anchor
   else ok (path.Tried.None, left)
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::path::TryAnchor for x509_verify::path::Reached<'_0, '_1, V>}]
-    Source: 'src/path.rs', lines 870:0-888:1 -/
+    Source: 'src/path.rs', lines 900:0-918:1 -/
 @[reducible]
 def path.Reached.Insts.X509_verifyPathTryAnchor {V : Type _}
   (signatureVerifierInst : signature.Verifier V) : path.TryAnchor (path.Reached
@@ -12020,7 +12095,7 @@ def path.Reached.Insts.X509_verifyPathTryAnchor {V : Type _}
 }
 
 /-- [x509_verify::path::{impl x509_verify::path::TryAnchors for x509_verify::path::Search<'_0, '_1, V>}::try_anchors]:
-    Source: 'src/path.rs', lines 895:4-901:5 -/
+    Source: 'src/path.rs', lines 925:4-931:5 -/
 def path.Search.Insts.X509_verifyPathTryAnchors.try_anchors
   {V : Type _} (signatureVerifierInst : signature.Verifier V)
   (self : path.Search V) (chain : path.Chain) (left : path.Left) :
@@ -12031,7 +12106,7 @@ def path.Search.Insts.X509_verifyPathTryAnchors.try_anchors
     signatureVerifierInst) { search := self, chain } i left
 
 /-- Trait implementation: [x509_verify::path::{impl x509_verify::path::TryAnchors for x509_verify::path::Search<'_0, '_1, V>}]
-    Source: 'src/path.rs', lines 894:0-902:1 -/
+    Source: 'src/path.rs', lines 924:0-932:1 -/
 @[reducible]
 def path.Search.Insts.X509_verifyPathTryAnchors {V : Type _}
   (signatureVerifierInst : signature.Verifier V) : path.TryAnchors (path.Search
@@ -12041,7 +12116,7 @@ def path.Search.Insts.X509_verifyPathTryAnchors {V : Type _}
 }
 
 /-- [x509_verify::path::{x509_verify::path::Position}::new]:
-    Source: 'src/path.rs', lines 912:4-923:5 -/
+    Source: 'src/path.rs', lines 942:4-953:5 -/
 def path.Position.new : Result path.Position := do
   let c ← path.Chain.new
   ok
@@ -12058,7 +12133,7 @@ def path.Position.new : Result path.Position := do
     }
 
 /-- [x509_verify::path::{x509_verify::path::Position}::try_last]:
-    Source: 'src/path.rs', lines 929:4-933:5 -/
+    Source: 'src/path.rs', lines 959:4-963:5 -/
 def path.Position.try_last
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (self : path.Position)
   (s : T) (g : path.Graph) :
@@ -12074,7 +12149,7 @@ def path.Position.try_last
   else ok self
 
 /-- [x509_verify::path::{x509_verify::path::Position}::goes_on]:
-    Source: 'src/path.rs', lines 935:4-940:5 -/
+    Source: 'src/path.rs', lines 965:4-970:5 -/
 def path.Position.goes_on (self : path.Position) : Result Bool := do
   match self.tried with
   | path.Tried.Valid => ok false
@@ -12082,7 +12157,7 @@ def path.Position.goes_on (self : path.Position) : Result Bool := do
   | path.Tried.Exhausted => ok false
 
 /-- [x509_verify::path::{x509_verify::path::Position}::result]:
-    Source: 'src/path.rs', lines 942:4-950:5 -/
+    Source: 'src/path.rs', lines 972:4-980:5 -/
 def path.Position.result
   (self : path.Position) : Result (core.result.Result Unit error.Error) := do
   match self.tried with
@@ -12097,7 +12172,7 @@ def path.Position.result
     | some e => ok (core.result.Result.Err e)
 
 /-- [x509_verify::path::{x509_verify::path::Position}::step]:
-    Source: 'src/path.rs', lines 952:4-966:5 -/
+    Source: 'src/path.rs', lines 982:4-996:5 -/
 def path.Position.step
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (self : path.Position)
   (s : T) (g : path.Graph) :
@@ -12120,7 +12195,7 @@ def path.Position.step
         { self with chain := c1, nodes := i } s g
 
 /-- [x509_verify::path::search]: loop body 0:
-    Source: 'src/path.rs', lines 975:4-977:5 -/
+    Source: 'src/path.rs', lines 1005:4-1007:5 -/
 @[rust_loop_body]
 def path.search_loop.body
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (s : T) (g : path.Graph)
@@ -12134,7 +12209,7 @@ def path.search_loop.body
   else ok (done «at»)
 
 /-- [x509_verify::path::search]: loop 0:
-    Source: 'src/path.rs', lines 975:4-977:5 -/
+    Source: 'src/path.rs', lines 1005:4-1007:5 -/
 @[rust_loop]
 def path.search_loop
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (s : T) (g : path.Graph)
@@ -12146,7 +12221,7 @@ def path.search_loop
     «at»
 
 /-- [x509_verify::path::search]:
-    Source: 'src/path.rs', lines 969:0-979:1 -/
+    Source: 'src/path.rs', lines 999:0-1009:1 -/
 def path.search
   {T : Type _} (TryAnchorsInst : path.TryAnchors T) (s : T) (g : path.Graph) :
   Result (core.result.Result Unit error.Error)
@@ -12157,7 +12232,7 @@ def path.search
   path.Position.result at2
 
 /-- [x509_verify::path::verify_with]:
-    Source: 'src/path.rs', lines 982:0-1010:1 -/
+    Source: 'src/path.rs', lines 1012:0-1040:1 -/
 def path.verify_with
   {V : Type _} (N : Std.Usize) (signatureVerifierInst : signature.Verifier V)
   (verifier : V) (anchors : Slice path.TrustAnchor) (end_entity : Slice Std.U8)
@@ -12199,7 +12274,7 @@ def path.verify_with
       Unit (core.convert.FromSame error.Error) residual
 
 /-- [x509_verify::path::verify_server]:
-    Source: 'src/path.rs', lines 1012:0-1028:1
+    Source: 'src/path.rs', lines 1042:0-1058:1
     Visibility: public -/
 def path.verify_server
   {V : Type _} (signatureVerifierInst : signature.Verifier V) (verifier : V)
