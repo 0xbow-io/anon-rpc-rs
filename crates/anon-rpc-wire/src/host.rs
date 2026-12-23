@@ -323,6 +323,12 @@ impl ResponseBody {
         self.body = None;
     }
 
+    pub fn drop_if_cancelled(&mut self, cx: &mut Context<'_>) {
+        if !self.cancelled && self.cancel.poll_raised(cx).is_ready() {
+            self.cancel();
+        }
+    }
+
     pub async fn next(&mut self) -> Result<Option<Vec<u8>>, Error> {
         // Bound: each pass takes one frame of the body, which a peer sends finitely many of
         // before it ends or fails, or ends the read on cancellation.

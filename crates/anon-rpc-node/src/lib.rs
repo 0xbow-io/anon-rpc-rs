@@ -14,7 +14,7 @@
 
 mod executor;
 
-use std::future::Future;
+use std::future::{Future, poll_fn};
 use std::sync::Arc;
 
 use channel::{mpsc, oneshot};
@@ -178,7 +178,12 @@ impl ResponseBody {
         let (reads, mut requests) = mpsc::channel::<Read>(QUEUE_MAX);
         spawn(Box::pin(async move {
             // Bound: one pass per read request; the loop ends when the response drops.
-            while let Some(reply) = requests.recv().await {
+            while let Some(reply) = poll_fn(|cx| {
+                body.drop_if_cancelled(cx);
+                requests.poll_recv(cx)
+            })
+            .await
+            {
                 let _ = reply.send(body.next().await);
             }
         }));
