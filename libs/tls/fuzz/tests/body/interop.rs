@@ -456,7 +456,7 @@ fn tls12_every_suite_group_and_key() {
     for kind in kinds {
         let chain = Chain::generate(kind, kind, SERVER_NAME);
         for suite in suites_12(kind) {
-            for group in [NamedGroup::X25519, NamedGroup::Secp256r1] {
+            for group in [NamedGroup::X25519, NamedGroup::Secp256r1, NamedGroup::Secp384r1] {
                 let server = dual_server(&chain, &[group], &[suite], &[&rustls::version::TLS12]);
                 let run = connect_dual(&chain.root, SERVER_NAME, server)
                     .expect("the TLS 1.2 handshake completes");
@@ -504,7 +504,7 @@ fn refused_dual(server: std::sync::Arc<rustls::ServerConfig>, anchor: &[u8], nam
 }
 
 #[test]
-fn tls12_untrusted_root_wrong_name_and_p384_are_refused() {
+fn tls12_untrusted_root_and_wrong_name_are_refused() {
     let chain = Chain::generate(KeyKind::Rsa2048, KeyKind::Rsa2048, SERVER_NAME);
     let other = Chain::generate(KeyKind::Rsa2048, KeyKind::Rsa2048, SERVER_NAME);
     let only12: [&'static rustls::SupportedProtocolVersion; 1] = [&rustls::version::TLS12];
@@ -514,7 +514,4 @@ fn tls12_untrusted_root_wrong_name_and_p384_are_refused() {
     assert_eq!(e.alert(), Some(AlertDescription::UnknownCa), "{e}");
     let e = refused_dual(server(), &chain.root, "other.tls-testkit.example");
     assert_eq!(e.alert(), Some(AlertDescription::BadCertificate), "{e}");
-    let p384 = dual_server(&chain, &[NamedGroup::Secp384r1], &suites, &only12);
-    let e = refused_dual(p384, &chain.root, SERVER_NAME);
-    assert_eq!(e.alert(), Some(AlertDescription::IllegalParameter), "{e}");
 }

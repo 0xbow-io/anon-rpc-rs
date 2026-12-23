@@ -58,7 +58,7 @@ fn survey(target: Target, seed: u64, n: u64) {
     for data in inputs(seed, n) {
         let o = compare(target, &data);
         if o.even && o.ours != o.theirs {
-            let class = excuse(target, &o.scenario, &o.ours, &o.theirs)
+            let class = excuse(&o.scenario, &o.ours, &o.theirs)
                 .map_or("unexpected".into(), |c| format!("{c:?}"));
             let key = format!(
                 "{class} {:?}\n  tls-client {:?}\n  rustls     {:?}",
@@ -146,7 +146,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
 
 fn reachable(target: Target, e: Excuse) -> bool {
     match target {
-        Target::Link => !matches!(e, Excuse::CcsDropped | Excuse::Tls12Group),
+        Target::Link => !matches!(e, Excuse::CcsDropped),
         Target::Web => !matches!(e, Excuse::CcsDropped | Excuse::LeafDecode),
     }
 }

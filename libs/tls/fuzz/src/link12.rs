@@ -344,10 +344,9 @@ pub enum Excuse {
     CiphertextVersion,
     CcsDropped,
     ServerHelloExtension,
-    Tls12Group,
 }
 
-pub const EXCUSES: [Excuse; 12] = [
+pub const EXCUSES: [Excuse; 11] = [
     Excuse::AlertChoice,
     Excuse::CcsBeforeHello,
     Excuse::CloseNotifyMidHandshake,
@@ -359,7 +358,6 @@ pub const EXCUSES: [Excuse; 12] = [
     Excuse::CiphertextVersion,
     Excuse::CcsDropped,
     Excuse::ServerHelloExtension,
-    Excuse::Tls12Group,
 ];
 
 const UNEXPECTED_MESSAGE: u8 = 10;
@@ -374,9 +372,6 @@ const CCS_RECORD: &[u8] = &[20, 3, 3, 0, 1, 1];
 const USER_CANCELED_RECORD: &[u8] = &[21, 3, 3, 0, 2, 1, 90];
 const EMPTY_HANDSHAKE_RECORD: &[u8] = &[22, 3, 3, 0, 0];
 const TLS12_RECORD: u16 = 0x0303;
-const TLS12: u16 = 0x0303;
-const SECP384R1: u16 = 0x0018;
-const P384_SERVER: usize = 2;
 const RECORD_MAJOR: u16 = 0xff00;
 const RECORD_MAJOR_3: u16 = 0x0300;
 
@@ -435,24 +430,8 @@ fn excuse_version(sc: &Scenario, ours: &Verdict, theirs: &Verdict) -> Option<Exc
     }
 }
 
-fn tls12_group(sc: &Scenario, ours: &Verdict, theirs: &Verdict) -> bool {
-    let reached = matches!(
-        theirs,
-        Verdict::Connected {
-            version: TLS12,
-            group: SECP384R1,
-            ..
-        }
-    );
-    let offered = sc.versions == Versions::Tls12 && sc.group == P384_SERVER;
-    (reached || offered) && *ours == refused(0, ILLEGAL_PARAMETER)
-}
-
-pub fn excuse(target: Target, sc: &Scenario, ours: &Verdict, theirs: &Verdict) -> Option<Excuse> {
+pub fn excuse(sc: &Scenario, ours: &Verdict, theirs: &Verdict) -> Option<Excuse> {
     let r = sc.round;
-    if target == Target::Web && tls12_group(sc, ours, theirs) {
-        return Some(Excuse::Tls12Group);
-    }
     match (sc.change, ours, theirs) {
         (
             _,
@@ -535,7 +514,6 @@ fn tally(counts: &mut Counts, o: &Outcome) {
 fn canary(counts: &mut Counts, o: &Outcome) {
     let armed = o.scenario.change == Change::SigFlip
         && o.applied
-        && connects(o.target, &o.scenario)
         && o.theirs
             == (Verdict::Refused {
                 round: 0,
@@ -547,7 +525,7 @@ fn canary(counts: &mut Counts, o: &Outcome) {
     counts.canary_armed += 1;
     let (p, t) = planted(o.target, &o.scenario, &AcceptAll, root(&o.scenario));
     assert!(
-        p != t && excuse(o.target, &o.scenario, &p, &t).is_none(),
+        p != t && excuse(&o.scenario, &p, &t).is_none(),
         "the accept-all canary didn't fire on {:?}: {p:?} against {t:?}",
         o.scenario
     );
@@ -557,7 +535,6 @@ fn canary(counts: &mut Counts, o: &Outcome) {
 fn root_canary(counts: &mut Counts, o: &Outcome) {
     let armed = o.target == Target::Web
         && o.scenario.change == Change::None
-        && connects(o.target, &o.scenario)
         && matches!(o.theirs, Verdict::Connected { .. });
     if !armed {
         return;
@@ -571,15 +548,11 @@ fn root_canary(counts: &mut Counts, o: &Outcome) {
                 class: Class::Sent(UNKNOWN_CA),
                 ..
             }
-        ) && excuse(o.target, &o.scenario, &p, &t).is_none(),
+        ) && excuse(&o.scenario, &p, &t).is_none(),
         "the foreign-root canary didn't fire on {:?}: {p:?} against {t:?}",
         o.scenario
     );
     counts.root_canary_fired += 1;
-}
-
-fn connects(target: Target, sc: &Scenario) -> bool {
-    target == Target::Link || sc.versions != Versions::Tls12 || sc.group != P384_SERVER
 }
 
 pub fn check(target: Target, data: &[u8], counts: &mut Counts) {
@@ -589,7 +562,7 @@ pub fn check(target: Target, data: &[u8], counts: &mut Counts) {
         return;
     }
     tally(counts, &o);
-    if o.scenario.change == Change::None && connects(o.target, &o.scenario) {
+    if o.scenario.change == Change::None {
         assert!(
             matches!(o.ours, Verdict::Connected { echoed: true, .. }),
             "an unchanged relay didn't connect {:?}: {:?}",
@@ -603,7 +576,7 @@ pub fn check(target: Target, data: &[u8], counts: &mut Counts) {
             Verdict::Refused { .. } => counts.both_refuse += 1,
             Verdict::Stalled { .. } | Verdict::Rejected { .. } => counts.both_stall += 1,
         }
-    } else if let Some(e) = excuse(o.target, &o.scenario, &o.ours, &o.theirs) {
+    } else if let Some(e) = excuse(&o.scenario, &o.ours, &o.theirs) {
         *counts.excused.entry(e).or_default() += 1;
     } else {
         panic!(
