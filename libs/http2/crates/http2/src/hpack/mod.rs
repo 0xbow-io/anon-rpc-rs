@@ -192,6 +192,11 @@ impl Decoder {
                 continue;
             }
             seen_field = true;
+            if decoded.oversized && first & 0xc0 != INCREMENTAL {
+                let line = self.skip(&mut input, first, fields)?;
+                decoded.list_bytes = decoded.list_bytes.saturating_add(line);
+                continue;
+            }
             let mark = fields.mark();
             let name_end = self.field(&mut input, first, fields)?;
             let line = fields.bytes_from(mark).len() + ENTRY_OVERHEAD_BYTES;
@@ -205,6 +210,33 @@ impl Decoder {
         }
         assert!(input.at == block.len(), "a block decodes to its end");
         Ok(decoded)
+    }
+
+    fn skip(
+        &self,
+        input: &mut Input<'_>,
+        first: u8,
+        fields: &mut Fields,
+    ) -> Result<usize, HpackError> {
+        if first & INDEXED != 0 {
+            let index = input.integer(7)?;
+            let (name, value) = self.table.get(index).ok_or(HpackError::Index)?;
+            return Ok(name.len() + value.len() + ENTRY_OVERHEAD_BYTES);
+        }
+        let mark = fields.mark();
+        let index = input.integer(4)?;
+        let name_bytes = if index == 0 {
+            0
+        } else {
+            self.table.get(index).ok_or(HpackError::Index)?.0.len()
+        };
+        if index == 0 {
+            input.string(fields.scratch())?;
+        }
+        input.string(fields.scratch())?;
+        let line = fields.bytes_from(mark).len() + name_bytes + ENTRY_OVERHEAD_BYTES;
+        fields.truncate(mark);
+        Ok(line)
     }
 
     fn field(

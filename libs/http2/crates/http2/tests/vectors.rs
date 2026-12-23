@@ -1,7 +1,7 @@
 use http2::hpack::{Decoder, Encoder, HpackError, Indexing};
 use http2::{
     BodySent, Connection, ErrorCode, Event, Fields, HEADER_LIST_BYTES_MAX, OpenError, Opened,
-    Request, RequestError, StreamError, Violation,
+    Request, RequestError, SPARE_FIELDS_BYTES_MAX, StreamError, Violation,
 };
 
 fn hex(text: &str) -> Vec<u8> {
@@ -595,6 +595,7 @@ fn resets_malformed_responses() {
         ("value with an edge space", "88 40 0178 026120"),
         ("status 101", "08 03 313031"),
         ("status text", "08 03 32300a"),
+        ("te other than trailers", "88 40 027465 04677a6970"),
     ];
     for (name, block) in cases {
         let (mut connection, _) = settled();
@@ -635,6 +636,18 @@ fn checks_content_length_against_the_data() {
     let _ = connection.open(&head, false, &mut out).unwrap();
     let (_, events, _) = feed(connection, &frame(0x1, 0x5, 1, &hex("88 5c0139")));
     assert_eq!(events, ["head 1 200 [(\"content-length\", \"9\")] true"]);
+    for block in ["88 5c0133", "88"] {
+        let (mut connection, _) = settled();
+        let _ = connection.open(&head, false, &mut out).unwrap();
+        let mut input = frame(0x1, 0x4, 1, &hex(block));
+        input.extend(frame(0x0, 0x1, 1, b"abc"));
+        let (_, events, _) = feed(connection, &input);
+        assert_eq!(
+            events.last().map(String::as_str),
+            Some("failed 1 Malformed"),
+            "a body after HEAD with {block}"
+        );
+    }
 }
 
 #[test]
@@ -1056,4 +1069,76 @@ fn bounds_the_connection_window_across_streams() {
     );
     let (violation, _) = fail(connection, &frame(0x0, 0, 9, b"x"));
     assert_eq!(violation, Violation::FlowControl);
+}
+
+fn priorities(count: usize) -> Vec<u8> {
+    frame(0x2, 0, 1, &hex("0000000010")).repeat(count)
+}
+
+#[test]
+fn counts_only_frames_that_change_a_stream() {
+    let mut out = Vec::new();
+    let (mut connection, _) = settled();
+    let _ = connection.open(&GET, false, &mut out).unwrap();
+    let _ = feed_head(&mut connection);
+    let mut input = Vec::new();
+    for _ in 0..3 {
+        input.extend(priorities(127));
+        input.extend(frame(0x7, 0, 0, &hex("00000001 00000000")));
+    }
+    assert_eq!(
+        fail(connection, &input).0,
+        Violation::IdleFrames,
+        "repeated GOAWAY"
+    );
+
+    let (mut connection, _) = settled();
+    let Ok(Opened::Sent(stream)) = connection.open(&GET, false, &mut out) else {
+        panic!("a GET opens");
+    };
+    connection.cancel(stream, &mut out);
+    let mut split = frame(0x1, 0, 1, &[]);
+    split.extend(frame(0x9, 0x4, 1, &[]));
+    assert_eq!(
+        fail(connection, &split.repeat(65)).0,
+        Violation::IdleFrames,
+        "split heads on a closed stream"
+    );
+
+    let (mut connection, _) = settled();
+    let post = Request {
+        method: "POST",
+        ..GET
+    };
+    let Ok(Opened::Sending(body)) = connection.open(&post, true, &mut out) else {
+        panic!("a POST opens");
+    };
+    let BodySent::More { .. } = connection.send_body(body, b"x", false, &mut out) else {
+        panic!("a body without its end stays open");
+    };
+    let mut ones = frame(0x8, 0, 1, &hex("00000001"));
+    ones.extend(frame(0x8, 0, 0, &hex("00000001")));
+    assert_eq!(
+        fail(connection, &ones.repeat(66)).0,
+        Violation::IdleFrames,
+        "window updates of one"
+    );
+}
+
+#[test]
+fn keeps_no_large_spare_after_trailers() {
+    let (mut connection, _) = settled();
+    let mut out = Vec::new();
+    let _ = connection.open(&GET, false, &mut out).unwrap();
+    let mut block = Vec::new();
+    Encoder::new().field(b"x-big", &vec![b'v'; 12_000], Indexing::Without, &mut block);
+    let mut input = frame(0x1, 0x4, 1, &hex("88"));
+    input.extend(frame(0x1, 0x5, 1, &block));
+    let (connection, events, _) = feed(connection, &input);
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert!(
+        connection.spare_bytes() <= SPARE_FIELDS_BYTES_MAX,
+        "{} spare bytes",
+        connection.spare_bytes()
+    );
 }

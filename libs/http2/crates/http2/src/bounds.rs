@@ -10,3 +10,4 @@ pub const IDLE_FRAMES_MAX: u32 = 128;
 pub const ANSWERS_UNSENT_MAX: u32 = 32;
 pub const PINGS_UNANSWERED_MAX: u32 = 4;
 pub const REQUEST_FIELDS_MAX: usize = 101;
+pub const SPARE_FIELDS_BYTES_MAX: usize = 1024;

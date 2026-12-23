@@ -150,7 +150,7 @@ fn check_regular(fields: &Fields) -> Result<Option<u64>, Malformed> {
         if !value_is_valid(value) {
             return Err(Malformed::Value);
         }
-        if is_connection_specific(name) {
+        if is_connection_specific(name) || (name == b"te" && value != b"trailers") {
             return Err(Malformed::ConnectionField);
         }
         if name == b"content-length" {

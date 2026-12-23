@@ -85,8 +85,9 @@ Each bound is a named constant, and the error at the bound is typed.
 | `ANSWERS_UNSENT_MAX`, SETTINGS and PING answers since the last `flushed` | 32 | `Violation::AnswersUnsent` |
 | `PINGS_UNANSWERED_MAX`, pings the client sent that have no answer | 4 | `ping` returns false |
 | `REQUEST_FIELDS_MAX`, fields in one request: 100 headers and a `content-length` | 101 | `RequestError::TooManyFields` |
+| `SPARE_FIELDS_BYTES_MAX`, the field buffer a connection keeps between header blocks | 1,024 bytes | a larger buffer is dropped; `spare_bytes` reports it |
 
-Idle frames are empty DATA frames, PRIORITY frames, unknown frame types, frames on closed streams, resets of closed streams, SETTINGS acknowledgements nobody asked for and empty CONTINUATION frames. Counting them keeps a peer from holding the connection busy with frames that carry no response. A length in a frame header is checked against `FRAME_BYTES_DEFAULT` when its 3 bytes arrive. No allocation takes its size from a peer-sent length: header block fragments are copied from bytes in hand, up to `HEADER_BLOCK_BYTES_MAX`.
+A frame counts as progress only when it changes an open stream or the connection: a head, trailers, DATA with bytes, a reset of an open stream, the first SETTINGS, an acknowledgement or PING reply the client asked for, the first GOAWAY or one that refuses streams, and a WINDOW_UPDATE that returns credit for DATA the client sent since the last one. Every other frame is idle: empty DATA frames, PRIORITY frames, unknown frame types, frames on closed streams, resets of closed streams, SETTINGS after the first, acknowledgements and PING replies nobody asked for, PINGs the client answers, any CONTINUATION before the last, a later GOAWAY that refuses nothing and a WINDOW_UPDATE with no DATA to credit. Counting them keeps a peer from holding the connection busy with frames that carry no response. A length in a frame header is checked against `FRAME_BYTES_DEFAULT` when its 3 bytes arrive. No allocation takes its size from a peer-sent length: header block fragments are copied from bytes in hand, up to `HEADER_BLOCK_BYTES_MAX`.
 
 ## Differences from h2
 
@@ -94,7 +95,7 @@ Each place where http2 refuses an input that the h2 0.4 crate's client accepts, 
 
 | Input | h2 0.4 | http2 | Why |
 | --- | --- | --- | --- |
-| A header block that decodes past the list bound | decodes up to 4 × its bound, then ends the connection | decodes the whole block to keep the table, keeps none of it, resets the stream | the block bound already caps the work |
+| A header block that decodes past the list bound | decodes up to 4 × its bound, then ends the connection | decodes the whole block to keep the table, keeps none of it, resets the stream | once the list is past its bound, only fields that enter the table are copied, so the work follows the block's bytes |
 | More than 16 CONTINUATION frames, or a block over 65,536 bytes | at least 5 frames, more for a larger list bound; no block byte bound | `HeaderBlockTooLarge` | a byte bound caps memory whatever the frame count |
 | An unfinished header block at the end of the input | decodes each fragment as it arrives, so an HPACK error can end the connection before END_HEADERS | decodes at END_HEADERS | one decode per block |
 | A table size update at the start of a CONTINUATION fragment, after fields in the HEADERS fragment | reads it, because it decodes each fragment as a block of its own | `Compression(SizeUpdateAfterField)` | RFC 7541 section 4.2 allows a size update only at the start of a header block |

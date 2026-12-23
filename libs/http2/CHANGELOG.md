@@ -11,8 +11,14 @@ The http2 library has no release, and its API might change before 0.1.0.
 - `Event`, `StreamError`, `Violation` and `Failed`, which report what the server sent and why a stream or the connection ended.
 - `hpack::Decoder`, `hpack::Encoder` and `Fields`, HPACK after RFC 7541 with Huffman coding.
 - `RequestBody::stream`, the stream a body belongs to.
+- `Connection::spare_bytes` and `SPARE_FIELDS_BYTES_MAX`.
 
 ### Changed
 
+- A frame counts toward `IDLE_FRAMES_MAX` unless it changes an open stream or the connection. A repeated GOAWAY, a HEADERS frame that leaves its block open, a CONTINUATION before the last and a WINDOW_UPDATE with no sent DATA to credit no longer reset the count.
+- Once a field list is past its bound, the decoder copies only the fields that enter the HPACK table, so an indexed field repeated through a block costs no copy.
+- A response that carries `te` with a value other than `trailers` is malformed.
+- DATA with bytes on a response to HEAD, or to a 204 or 304, is malformed.
+- A connection keeps a spare field buffer of at most `SPARE_FIELDS_BYTES_MAX` between header blocks, so one large trailer block leaves no large buffer behind.
 - `REQUEST_FIELDS_MAX` is 101, so a request with 100 headers and a `content-length` opens.
 - A header block's field list reserves room for the block once, and an HPACK table reserves 256 bytes and 8 entries on its first insert, so decoding a response head grows no buffer step by step.

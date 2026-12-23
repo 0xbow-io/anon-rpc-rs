@@ -46,6 +46,10 @@ impl Fields {
         self.bytes.len()
     }
 
+    pub fn capacity_bytes(&self) -> usize {
+        self.bytes.capacity() + self.lines.capacity() * size_of::<Line>()
+    }
+
     pub fn get(&self, index: usize) -> Option<(&[u8], &[u8])> {
         let line = self.lines.get(index)?;
         let name = self.bytes.get(at(line.start)..at(line.name_end))?;
