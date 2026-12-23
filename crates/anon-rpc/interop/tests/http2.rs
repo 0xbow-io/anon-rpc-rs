@@ -44,7 +44,12 @@ const FAIL_ORIGIN: u16 = 13;
 const CUT_ORIGIN: u16 = 14;
 const SLOW_ORIGIN: u16 = 15;
 const CLOSE_ORIGIN: u16 = 16;
-const SERVERS: u16 = 17;
+const UPLOAD_ORIGIN: u16 = 17;
+const SERVERS: u16 = 18;
+const UPLOAD_BYTES: u64 = 2 * 1024 * 1024;
+const UPLOAD_CANCEL_START_MS: u64 = 300;
+const UPLOAD_CANCEL_MS: u64 = 20;
+const DROPPED_ARRIVAL_MS_MAX: u64 = 200;
 const CLOSE_BYTES: u64 = 300_000;
 const CLOSE_READ_MS: u64 = 500;
 const SLOW_BYTES: u64 = 2 * 1024 * 1024;
@@ -56,6 +61,7 @@ const CUT_LARGE_BYTES: u64 = 1_000_000;
 const CUT_WAITS_MAX: u32 = 10_000;
 const LEAD_HOLD_MS: u64 = 20_000;
 const LEAD_CANCEL_MS: u64 = 400;
+const LEAD_PARTNER_HOLD_MS: u64 = 300;
 const LEAD_BODY_BYTES: u64 = 2 * 1024 * 1024;
 const QUEUE_HOLD_MS: u64 = 3_000;
 const QUEUE_CANCEL_START_MS: u64 = 1_000;
@@ -63,6 +69,7 @@ const QUEUE_CANCEL_MS: u64 = 500;
 const CANCEL_EVERY: u64 = 8;
 const CANCEL_MS_MAX: u64 = 1_500;
 const SHUTDOWN_MS: u64 = 2_500;
+const SHUTDOWN_SETTLE_MS: u64 = 500;
 const WRITE_BYTES_MIN: u64 = 512;
 const WRITE_BYTES_SPREAD: u64 = 3_584;
 const WRITE_PAUSE_MS: u64 = 1;
@@ -125,6 +132,14 @@ const CANARIES: &[(&str, &str)] = &[
         "a server processed one request twice",
     ),
     ("mux-drops-a-received-body", "a call failed"),
+    (
+        "mux-stall-invites-a-resend",
+        "a call that reached a server invited a resend",
+    ),
+    (
+        "mux-encodes-behind-a-call",
+        "a dropped call's request left long after it was dropped",
+    ),
     (
         "mux-failed-body-reads-complete",
         "a short body read as complete",
@@ -209,6 +224,7 @@ struct Record {
 struct Ledger {
     records: Vec<Record>,
     tries: BTreeMap<u64, u32>,
+    arrived_ms: BTreeMap<u64, u64>,
     processed: BTreeMap<u64, u32>,
     offered: Option<bool>,
 }
@@ -490,7 +506,16 @@ async fn hostile(server: &Server, mut tls: Box<ServerTls>) {
 async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role: Role) {
     let mut builder = h2::server::Builder::new();
     builder
-        .initial_window_size(server.plan.window)
+        .initial_window_size(if server.origin == UPLOAD_ORIGIN {
+            u32::try_from(UPLOAD_BYTES).unwrap()
+        } else {
+            server.plan.window
+        })
+        .initial_connection_window_size(if server.origin == UPLOAD_ORIGIN {
+            u32::try_from(UPLOAD_BYTES).unwrap()
+        } else {
+            65_535
+        })
         .max_concurrent_streams(if server.origin == QUEUE_ORIGIN {
             1
         } else {
@@ -504,7 +529,13 @@ async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role:
             let _ = poll_fn(|cx| conn.poll_closed(cx)).await;
             return;
         };
+        if let Some(asked) = asked(request.uri().path()) {
+            heard(server, asked.id);
+        }
         if role == Role::Stall {
+            if let Some(asked) = asked(request.uri().path()) {
+                arrive(server, asked.id);
+            }
             sleep(&server.net, STALL_HOLD_MS).await;
             return;
         }
@@ -561,6 +592,12 @@ fn process(server: &Server, id: u64) {
         .processed
         .entry(id)
         .or_default() += 1;
+}
+
+fn heard(server: &Server, id: u64) {
+    let now_ms = server.net.now_ms();
+    let mut ledger = server.ledger.lock().unwrap();
+    ledger.arrived_ms.entry(id).or_insert(now_ms);
 }
 
 fn arrive(server: &Server, id: u64) -> u32 {
@@ -672,6 +709,7 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
             return;
         };
         note(server, index, &asked);
+        arrive(server, asked.id);
         if server.plan.role(server.origin) == Role::Stall {
             sleep(&server.net, STALL_HOLD_MS).await;
             return;
@@ -823,6 +861,7 @@ struct Report {
     id: u64,
     answer: Result<Got, ErrorCode>,
     done_ms: u64,
+    invites_resend: bool,
 }
 
 fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
@@ -875,7 +914,7 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
 
-fn patterns() -> [Pattern; 26] {
+fn patterns() -> [Pattern; 29] {
     [
         (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
         (LONE_ORIGIN, 0, 0, None, None, 0),
@@ -887,7 +926,14 @@ fn patterns() -> [Pattern; 26] {
         (MEMORY_ORIGIN, MEMORY_AGAIN_MS, 0, None, None, 0),
         (MEMORY_ORIGIN, MEMORY_AGAIN_MS, 0, None, None, 0),
         (LEAD_ORIGIN, 0, LEAD_HOLD_MS, Some(LEAD_CANCEL_MS), None, 0),
-        (LEAD_ORIGIN, 0, 0, None, Some(LEAD_BODY_BYTES), 0),
+        (
+            LEAD_ORIGIN,
+            0,
+            LEAD_PARTNER_HOLD_MS,
+            None,
+            Some(LEAD_BODY_BYTES),
+            0,
+        ),
         (QUEUE_ORIGIN, 0, QUEUE_HOLD_MS, None, None, 0),
         (QUEUE_ORIGIN, 0, 0, None, None, 0),
         (
@@ -910,6 +956,16 @@ fn patterns() -> [Pattern; 26] {
         (SLOW_ORIGIN, SLOW_PARTNER_MS, 0, None, None, 0),
         (CLOSE_ORIGIN, 0, 0, None, Some(CLOSE_BYTES), 0),
         (CLOSE_ORIGIN, 0, 0, None, Some(CLOSE_BYTES), 0),
+        (UPLOAD_ORIGIN, 0, 0, None, None, UPLOAD_BYTES),
+        (UPLOAD_ORIGIN, 0, 0, None, None, 0),
+        (
+            UPLOAD_ORIGIN,
+            UPLOAD_CANCEL_START_MS,
+            0,
+            Some(UPLOAD_CANCEL_MS),
+            None,
+            0,
+        ),
     ]
 }
 
@@ -956,20 +1012,25 @@ async fn place(worker: Arc<AnonRpcWorker>, net: Arc<dyn Net>, call: Call) -> Rep
     };
     Report {
         id: call.id,
-        answer,
+        answer: answer.map_err(|(code, _)| code),
         done_ms: net.now_ms(),
+        invites_resend: matches!(answer, Err((_, true))),
     }
+}
+
+fn failure(error: &anon_rpc::Error) -> (ErrorCode, bool) {
+    (error.code(), error.is_tor_exit_failure())
 }
 
 async fn fetch_body(
     worker: &AnonRpcWorker,
     net: &Arc<dyn Net>,
     call: &Call,
-) -> Result<Got, ErrorCode> {
+) -> Result<Got, (ErrorCode, bool)> {
     let response = worker
         .fetch(request(call))
         .await
-        .map_err(|error| error.code())?;
+        .map_err(|error| failure(&error))?;
     if response.status() != 200 {
         return Ok(Got::Differs);
     }
@@ -978,7 +1039,7 @@ async fn fetch_body(
         .into_body()
         .bytes()
         .await
-        .map_err(|error| error.code())?;
+        .map_err(|error| failure(&error))?;
     let wanted = usize::try_from(call.length).unwrap();
     Ok(if bytes.len() < wanted {
         Got::Short
@@ -1261,6 +1322,28 @@ fn judge_sharing(
 ) -> Result<(), String> {
     if ledger.tries.get(&call.id).is_some_and(|tries| *tries > 2) {
         return Err(format!("a call reached a server three times: {call:?}"));
+    }
+    let arrived_late = call.cancel_ms.is_some_and(|cancel_ms| {
+        ledger
+            .arrived_ms
+            .get(&call.id)
+            .is_some_and(|at| *at > call.start_ms + cancel_ms + DROPPED_ARRIVAL_MS_MAX)
+    });
+    if clean(seed) && call.origin == UPLOAD_ORIGIN && arrived_late {
+        return Err(format!(
+            "a dropped call's request left long after it was dropped: {call:?}"
+        ));
+    }
+    let settled_by = SHUTDOWN_MS.max(call.start_ms + call.read_ms) + SHUTDOWN_SETTLE_MS;
+    if plan.shutdown && report.done_ms > settled_by {
+        return Err(format!(
+            "a call outlived the worker's shutdown: {call:?} {report:?}"
+        ));
+    }
+    if report.invites_resend && ledger.tries.contains_key(&call.id) {
+        return Err(format!(
+            "a call that reached a server invited a resend: {call:?} {report:?}"
+        ));
     }
     if report.answer == Ok(Got::Short) {
         return Err(format!(

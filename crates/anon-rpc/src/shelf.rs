@@ -290,7 +290,7 @@ impl Shelf {
         let mut task = Some(task);
         with_held(|held| {
             let mine = held.iter_mut().find(|kept| owns(core, kept))?;
-            let parking = task.as_ref()?;
+            let parking = task.as_mut()?;
             let kept = mine
                 .ways
                 .iter_mut()
@@ -299,6 +299,7 @@ impl Shelf {
                 && parked.is_none()
                 && mux.drives(parking)
             {
+                *mux = parking.reopen();
                 *parked = task.take();
             }
             Some(())

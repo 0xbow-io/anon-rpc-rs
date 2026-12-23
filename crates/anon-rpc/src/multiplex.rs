@@ -26,6 +26,7 @@ pub(crate) const MUX_INBOX_FIRST: usize = 4 * 1024;
 pub(crate) const MUX_INBOX_IDLE: usize = 512;
 pub(crate) const MUX_TURNS_MAX: u32 = 64;
 const BODY_CHUNKS_QUEUED: u32 = 1;
+const UPLOAD_BYTES_PER_FLUSH: usize = 16 * 1024;
 pub(crate) const PING_QUIET_MS: u64 = HANDSHAKE_STALL_MS / 2;
 pub(crate) const INLINE_BODY_BYTES_MAX: usize = 64 * 1024;
 pub(crate) const OUT_FIRST_BYTES: usize = 512;
@@ -62,8 +63,39 @@ impl Drive {
 }
 
 pub(crate) struct Open {
-    trip: Trip,
-    reply: oneshot::Sender<Reply>,
+    held: Option<(Trip, oneshot::Sender<Reply>)>,
+}
+
+impl Open {
+    fn new(trip: Trip, reply: oneshot::Sender<Reply>) -> Self {
+        Self {
+            held: Some((trip, reply)),
+        }
+    }
+
+    fn take(mut self) -> Option<(Trip, oneshot::Sender<Reply>)> {
+        self.held.take()
+    }
+
+    fn is_dropped(&mut self, cx: &mut Context<'_>) -> bool {
+        self.held
+            .as_mut()
+            .is_some_and(|(_, reply)| reply.poll_canceled(cx).is_ready())
+    }
+
+    fn refuse(mut self, error: &Error) {
+        if let Some((trip, reply)) = self.held.take() {
+            drop(reply.send(Reply::Unsent(trip, error.clone())));
+        }
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        if let Some((trip, reply)) = self.held.take() {
+            drop(reply.send(Reply::Unsent(trip, gone())));
+        }
+    }
 }
 
 pub(crate) enum Reply {
@@ -88,13 +120,13 @@ impl Mux {
 
     pub(crate) async fn send(&mut self, trip: Trip) -> Reply {
         let (reply, answer) = oneshot::channel();
-        let mut open = Some(Open { trip, reply });
+        let mut open = Some(Open::new(trip, reply));
         if poll_fn(|cx| self.opens.poll_send(&mut open, cx))
             .await
             .is_err()
         {
-            return match open {
-                Some(open) => Reply::Unsent(open.trip, gone()),
+            return match open.and_then(Open::take) {
+                Some((trip, _)) => Reply::Unsent(trip, gone()),
                 None => Reply::Failed(gone()),
             };
         }
@@ -132,6 +164,7 @@ pub(crate) fn start(net: &Arc<dyn Net>, started: Started) -> (Mux, Box<Task>) {
         slots: Vec::new(),
         out,
         written: 0,
+        calls_end: 0,
         inbox: Vec::new(),
         held: 0,
         heard_ms: now_ms,
@@ -167,13 +200,15 @@ async fn drive(mut task: Box<Task>, trip: Trip) -> Reply {
     task.owner = Owner::Call;
     let now_ms = task.net.now_ms();
     let idle_ms = now_ms.saturating_sub(task.busy_ms);
-    if (task.slots.is_empty() && idle_ms >= IDLE_AGE_MS) || !task.shelf.is_current(task.keyed_epoch)
+    if (task.slots.is_empty() && idle_ms >= IDLE_AGE_MS)
+        || !task.shelf.is_current(task.keyed_epoch)
+        || !task.encodable()
     {
         return Reply::Unsent(trip, gone());
     }
     ready_out(&mut task.out);
     let (reply, mut answer) = oneshot::channel();
-    if task.open(Open { trip, reply }, Answers::AtEnd).is_err() {
+    if task.open(Open::new(trip, reply), Answers::AtEnd).is_err() {
         return Reply::Failed(gone());
     }
     let mut driving = Driving {
@@ -293,6 +328,7 @@ pub(crate) struct Task {
     slots: Vec<Slot>,
     out: Vec<u8>,
     written: usize,
+    calls_end: usize,
     inbox: Vec<u8>,
     held: usize,
     heard_ms: u64,
@@ -332,12 +368,22 @@ impl Task {
             && self.accepting()
     }
 
+    pub(crate) fn reopen(&mut self) -> Mux {
+        let (opens, inbox) = mpsc::channel(OPENS_QUEUED_MAX);
+        drop(self.opens.replace(inbox));
+        Mux {
+            opens,
+            id: self.id(),
+        }
+    }
+
     fn rest(&mut self) {
         self.timer = None;
         self.inbox = Vec::new();
         self.out = Vec::new();
         self.slots = Vec::new();
         self.written = 0;
+        self.calls_end = 0;
     }
 
     async fn run(mut self: Box<Self>) {
@@ -384,8 +430,11 @@ impl Task {
         if let Poll::Ready(ended) = Pin::new(&mut self.term).poll(cx) {
             return Err(ended.unwrap_or_else(|_| Error::closed()));
         }
-        let mut progress = self.take_opens(cx)?;
-        progress |= self.send_bodies(cx)?;
+        let fresh = self.encodable();
+        let mut progress = self.take_opens(cx, fresh)?;
+        if fresh {
+            progress |= self.send_bodies(cx)?;
+        }
         progress |= self.deliver(cx);
         progress |= self.receive(cx)?;
         progress |= self.flush(cx);
@@ -418,7 +467,11 @@ impl Task {
             && self.connection.as_ref().is_some_and(Connection::can_open)
     }
 
-    fn take_opens(&mut self, cx: &mut Context<'_>) -> Result<bool, Error> {
+    fn encodable(&self) -> bool {
+        self.written >= self.calls_end || sim_canary!("mux-encodes-behind-a-call")
+    }
+
+    fn take_opens(&mut self, cx: &mut Context<'_>, fresh: bool) -> Result<bool, Error> {
         if self.opens.is_none() {
             return Ok(false);
         }
@@ -429,33 +482,49 @@ impl Task {
             }
             return Ok(going);
         }
-        let Some(opens) = self.opens.as_mut() else {
+        if !fresh {
             return Ok(false);
-        };
-        match opens.poll_recv(cx) {
-            Poll::Pending => Ok(false),
-            Poll::Ready(None) => {
-                self.opens = None;
-                Ok(true)
+        }
+        let mut progress = false;
+        // Bound: the queue holds at most OPENS_QUEUED_MAX opens.
+        for _ in 0..OPENS_QUEUED_MAX {
+            if !self.accepting() {
+                break;
             }
-            Poll::Ready(Some(mut open)) => {
-                let dropped = open.reply.poll_canceled(cx).is_ready();
-                if !dropped || sim_canary!("mux-sends-a-dropped-call") {
-                    self.open(open, Answers::AtHead)?;
+            let Some(opens) = self.opens.as_mut() else {
+                break;
+            };
+            match opens.poll_recv(cx) {
+                Poll::Pending => break,
+                Poll::Ready(None) => {
+                    self.opens = None;
+                    return Ok(true);
                 }
-                Ok(true)
+                Poll::Ready(Some(mut open)) => {
+                    let dropped = open.is_dropped(cx);
+                    if dropped && !sim_canary!("mux-sends-a-dropped-call") {
+                        drop(open.take());
+                    } else {
+                        self.open(open, Answers::AtHead)?;
+                    }
+                    progress = true;
+                }
             }
         }
+        Ok(progress)
     }
 
     fn take_queued(&mut self) -> bool {
         let mut quiet = Context::from_waker(std::task::Waker::noop());
-        self.take_opens(&mut quiet).is_ok()
+        let fresh = self.encodable();
+        self.take_opens(&mut quiet, fresh).is_ok()
     }
 
     fn open(&mut self, open: Open, answers: Answers) -> Result<(), Error> {
-        let Open { trip, reply } = open;
         let connection = self.connection.as_mut().ok_or_else(gone)?;
+        let Some((trip, reply)) = open.take() else {
+            return Ok(());
+        };
         let mut digits = [0_u8; LENGTH_DIGITS_MAX];
         let mut slots: [(&str, &[u8]); REQUEST_FIELDS_MAX] = [("", &[]); REQUEST_FIELDS_MAX];
         let Some(fields) = request_fields(&trip, &mut digits, &mut slots) else {
@@ -472,6 +541,7 @@ impl Task {
         let has_body = !trip.body.is_end();
         let start = self.out.len();
         let opened = connection.open(&request, has_body, &mut self.out);
+        self.calls_end = self.out.len();
         let (id, sending) = match opened {
             Ok(Opened::Sent(id)) => (id, None),
             Ok(Opened::Sending(body)) => {
@@ -525,7 +595,15 @@ impl Task {
         let mut progress = false;
         let writable = std::mem::take(&mut self.writable);
         let connection = self.connection.as_mut().ok_or_else(gone)?;
+        let mut budget = if sim_canary!("mux-encodes-behind-a-call") {
+            usize::MAX
+        } else {
+            UPLOAD_BYTES_PER_FLUSH
+        };
         for slot in &mut self.slots {
+            if budget == 0 {
+                break;
+            }
             let Some((body, send)) = slot.sending.take() else {
                 continue;
             };
@@ -537,8 +615,10 @@ impl Task {
                 Send::Full(at) => {
                     let data = trip.body.full().unwrap_or_default();
                     let rest = data.get(at..).unwrap_or_default();
+                    let piece = rest.get(..budget.min(rest.len())).unwrap_or_default();
+                    let ends = piece.len() == rest.len();
                     sent(
-                        connection.send_body(body, rest, true, &mut self.out),
+                        connection.send_body(body, piece, ends, &mut self.out),
                         |taken| Send::Full(at + taken),
                     )
                 }
@@ -546,15 +626,25 @@ impl Task {
                     if let Sent::Queued { start } = slot.sent {
                         slot.sent = Sent::Consumed { start };
                     }
-                    let streamed =
-                        stream_body(connection, body, chunk, &mut trip.body, cx, &mut self.out);
+                    let streamed = stream_body(
+                        connection,
+                        (body, chunk, budget),
+                        &mut trip.body,
+                        cx,
+                        &mut self.out,
+                    );
                     streamed.unwrap_or_else(|error| {
                         slot.outcome = Some(Outcome::Failed(error));
                         None
                     })
                 }
             };
-            progress |= self.out.len() > before || (writable && slot.sending.is_none());
+            let grown = self.out.len() - before;
+            budget = budget.saturating_sub(grown);
+            if grown > 0 {
+                self.calls_end = self.out.len();
+            }
+            progress |= grown > 0 || (writable && slot.sending.is_none());
         }
         Ok(progress)
     }
@@ -616,8 +706,11 @@ impl Task {
         if !self.out.is_empty() {
             self.out.clear();
             self.written = 0;
+            self.calls_end = 0;
             for slot in &mut self.slots {
-                slot.sent = Sent::Written;
+                if !sim_canary!("mux-resends-written") {
+                    slot.sent = Sent::Written;
+                }
             }
             if let Some(connection) = self.connection.as_mut() {
                 connection.flushed();
@@ -752,7 +845,7 @@ impl Task {
                 let Poll::Ready(Some(open)) = opens.poll_recv(&mut quiet) else {
                     break;
                 };
-                drop(open.reply.send(Reply::Unsent(open.trip, error.clone())));
+                open.refuse(error);
             }
         }
     }
@@ -767,8 +860,7 @@ fn sent(sent: BodySent, more: impl FnOnce(usize) -> Send) -> Option<(RequestBody
 
 fn stream_body(
     connection: &mut Connection,
-    body: RequestBody,
-    chunk: Option<(Vec<u8>, usize)>,
+    (body, chunk, budget): (RequestBody, Option<(Vec<u8>, usize)>, usize),
     source: &mut Body,
     cx: &mut Context<'_>,
     out: &mut Vec<u8>,
@@ -789,6 +881,7 @@ fn stream_body(
         },
     };
     let rest = data.get(at..).unwrap_or_default();
+    let rest = rest.get(..budget.min(rest.len())).unwrap_or_default();
     Ok(match connection.send_body(body, rest, false, out) {
         BodySent::More { body, taken } if at + taken < data.len() => {
             Some((body, Send::Streamed(Some((data, at + taken)))))
@@ -1082,6 +1175,12 @@ fn fail_slot(mut slot: Slot, error: &Error) {
         drop(reply.send(Reply::Unsent(trip, error.clone())));
         return;
     }
+    let error = if sim_canary!("mux-stall-invites-a-resend") {
+        error.clone()
+    } else {
+        error.without_tor_kind()
+    };
+    let error = &error;
     if slot.ended && !sim_canary!("mux-drops-a-received-body") {
         slot.sending = None;
         if slot.reply.is_some() {

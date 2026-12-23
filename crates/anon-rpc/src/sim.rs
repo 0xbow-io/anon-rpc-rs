@@ -204,6 +204,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A response whose last byte arrived fails when its connection closes before the reader takes it.",
     },
     Canary {
+        name: "mux-stall-invites-a-resend",
+        sentence: "A call that may have reached the server fails with a Tor kind that invites a resend.",
+    },
+    Canary {
+        name: "mux-encodes-behind-a-call",
+        sentence: "A request is encoded while another call's bytes still wait to reach TLS.",
+    },
+    Canary {
         name: "mux-dies-with-its-leader",
         sentence: "Dropping the call that drives a connection drops the connection and the other calls on it.",
     },
