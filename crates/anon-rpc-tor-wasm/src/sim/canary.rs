@@ -12,6 +12,22 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "gzip-asked-over-caller-coding",
+        sentence: "A call that sets Accept-Encoding or Range still gets Accept-Encoding: gzip added.",
+    },
+    Canary {
+        name: "gzip-keeps-length",
+        sentence: "A decoded gzip response keeps its Content-Encoding and Content-Length headers.",
+    },
+    Canary {
+        name: "gzip-truncated-ends-clean",
+        sentence: "A gzip body that ends inside a member ends as if it were whole.",
+    },
+    Canary {
+        name: "gzip-bomb-unbounded",
+        sentence: "A gzip body decodes without the decoded-size bound.",
+    },
+    Canary {
         name: "client-skip-signatures",
         sentence: "The client accepts a consensus whatever its signatures say.",
     },

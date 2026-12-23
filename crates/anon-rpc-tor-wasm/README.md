@@ -94,6 +94,15 @@ ALPN `http/1.1`. The response head, each body piece and the end go back to
 the worker as actions, so the response streams. The module follows no
 redirects: a `3xx` reaches the caller as it is.
 
+A call that sets neither `Accept-Encoding` nor `Range` goes out with
+`Accept-Encoding: gzip`. When the response has a body and its
+`Content-Encoding` is `gzip` alone, the module decodes each body piece
+with the `Gunzip` decoder of `http1`, as the native lanes do, and drops
+`Content-Encoding` and `Content-Length` from the head it hands on. A body
+cut inside a member or holding a bad one fails with `protocol-error`, and
+one that decodes past 1 MiB and 128 times its encoded bytes with
+`too-large`. SPEC §9.2 states the rule.
+
 An `anonOptions.isolationKey` maps to the client's `IsolationKey`, so
 calls under different keys never share a circuit. Calls without a key
 share one further key. A call that fails carries `code`. A call whose
@@ -163,7 +172,10 @@ then arms each canary and requires a committed seed to catch it. The
 canaries named `client-` live in the Tor client; the bundle arms them
 through `anon_rpc_tor::sim`. The HTTP seeds drive one exchange against a
 simulated server that frames its body by length, by chunks or by close,
-sends interim responses, and cuts or resets the stream. The stall seeds
+sends interim responses, and cuts or resets the stream. Some serve a gzip
+body from `http1::sim::gzip_peer`, with a read boundary inside each header
+field, several members, a cut or corrupt member or a bomb, and some calls
+set their own `Accept-Encoding` or `Range`. The stall seeds
 run HTTPS exchanges under one host timer that the client's wake times
 share. An exit answers late, stays silent or drops the stream. Each
 stalled handshake must end at its limit, and each client wake time must

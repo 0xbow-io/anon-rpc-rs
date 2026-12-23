@@ -6,7 +6,7 @@ use anon_rpc_tor_wasm::sim::stall::judge_stall;
 use anon_rpc_tor_wasm::sim::{Fault, Fixture, Plan, Verdict, judge, judge_plan};
 
 const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 13, 14, 23, 32, 45, 68, 91];
-const HTTP_SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const HTTP_SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 66, 107];
 const STALL_SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7];
 
 fn env_u64(name: &str, default: u64) -> u64 {
