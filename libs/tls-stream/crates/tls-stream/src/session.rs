@@ -20,6 +20,18 @@ use crate::stream::Protocol;
 const OUTPUT_WRITES_MAX: u32 = 1 << 15;
 const UNIX_S_YEAR_10000: u64 = 253_402_300_800;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Finished {
+    Flush,
+    WithFirstWrite,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Offer {
+    pub(crate) alpn: &'static [&'static [u8]],
+    pub(crate) finished: Finished,
+}
+
 pub(crate) enum Request {
     Read(Vec<u8>),
     Write(Vec<u8>),
@@ -93,6 +105,8 @@ struct Session<'c, S> {
     handshake_bytes: u32,
     phase: Phase,
     announced: bool,
+    finished: Finished,
+    holding: bool,
     read: Option<Reading>,
     write: Option<(Vec<u8>, usize)>,
     sealed: Option<Vec<u8>>,
@@ -106,7 +120,7 @@ pub(crate) async fn run<S: ByteStream>(
     net: Arc<dyn Net>,
     mailbox: Mailbox,
     memo: Box<dyn ChainMemo>,
-    alpn: &'static [&'static [u8]],
+    offer: Offer,
 ) {
     let unix_time_s = net.unix_time_s();
     let time = date_time(unix_time_s);
@@ -123,13 +137,14 @@ pub(crate) async fn run<S: ByteStream>(
         cipher_suites: &SUITES,
         groups: &GROUPS,
         key_shares: &KEY_SHARES,
-        alpn,
+        alpn: offer.alpn,
         verifier: trust,
         time,
     };
     match Client::with_tls12(&provider, client_config, name.server_name(), None) {
         Ok(client) => {
             let mut session = Session::new(client, stream, mailbox, config);
+            session.finished = offer.finished;
             poll_fn(|cx| session.poll(cx)).await;
         }
         Err(error) => mailbox.answer(Answer::Failed(TlsError::from_client(error))),
@@ -150,6 +165,8 @@ impl<'c, S: ByteStream> Session<'c, S> {
             handshake_bytes: 0,
             phase: Phase::Handshaking,
             announced: false,
+            finished: Finished::Flush,
+            holding: false,
             read: None,
             write: None,
             sealed: None,
@@ -212,6 +229,9 @@ impl<'c, S: ByteStream> Session<'c, S> {
         if self.phase == Phase::Handshaking && self.client.is_connected() {
             self.phase = Phase::Connected;
         }
+        if let Some(step) = self.hold_finished()? {
+            return Ok(step);
+        }
         if self.poll_send(cx)?
             && let Some(step) = self.after_flush(cx)?
         {
@@ -226,6 +246,28 @@ impl<'c, S: ByteStream> Session<'c, S> {
             return self.receive(cx);
         }
         Ok(Step::Wait)
+    }
+
+    fn hold_finished(&mut self) -> Result<Option<Step>, TlsError> {
+        if self.holding {
+            if self.write.is_some() {
+                self.holding = false;
+                return self.seal();
+            }
+            if self.read.is_none() && !self.close {
+                return Ok(Some(Step::Wait));
+            }
+            self.holding = false;
+            return Ok(None);
+        }
+        let first = self.phase == Phase::Connected && !self.announced;
+        if !first || self.finished == Finished::Flush || self.client.output().is_empty() {
+            return Ok(None);
+        }
+        self.announced = true;
+        self.holding = true;
+        self.mailbox.answer(Answer::Connected(self.protocol()));
+        Ok(Some(Step::Wait))
     }
 
     fn poll_send(&mut self, cx: &mut Context<'_>) -> Result<bool, TlsError> {

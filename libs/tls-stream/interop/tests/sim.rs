@@ -394,7 +394,7 @@ async fn serve(
         };
         let turn = usize::try_from(accepted).expect("small").min(last);
         let (config, task_net) = (Arc::clone(&configs[turn]), Arc::clone(&net));
-        let reports = reports.clone();
+        let mut reports = reports.clone();
         net.spawn(Box::pin(async move {
             let report = serve_one(task_net, config, stream).await;
             reports.send(report).await.ok();
@@ -541,7 +541,7 @@ fn spawn_clients(net: &Arc<dyn Net>, config: &Arc<TlsConfig>, reports: &mpsc::Se
     let mut spawned = 0_usize;
     for (count, mode) in roles {
         for _ in 0..count {
-            let (net_task, config, reports) =
+            let (net_task, config, mut reports) =
                 (Arc::clone(net), Arc::clone(config), reports.clone());
             let partition = spawned % PARTITIONS.len();
             let memo = (partition, memo(partition));
@@ -556,7 +556,8 @@ fn spawn_clients(net: &Arc<dyn Net>, config: &Arc<TlsConfig>, reports: &mpsc::Se
         }
     }
     for _ in 0..NAME_CLIENTS {
-        let (net_task, config, reports) = (Arc::clone(net), Arc::clone(config), reports.clone());
+        let (net_task, config, mut reports) =
+            (Arc::clone(net), Arc::clone(config), reports.clone());
         net.spawn(Box::pin(async move {
             let report = wrong_name(net_task, config).await;
             reports.send(report).await.ok();

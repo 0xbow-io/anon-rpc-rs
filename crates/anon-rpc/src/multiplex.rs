@@ -280,6 +280,10 @@ impl Task {
         std::ptr::from_ref(self).addr()
     }
 
+    fn is_shared(&self) -> bool {
+        self.term.is_some() || self.slots.len() > 1
+    }
+
     fn can_park(&self) -> bool {
         self.slots.is_empty()
             && self.written == self.out.len()
@@ -317,7 +321,7 @@ impl Task {
             match self.turn(cx) {
                 Ok(Turn::Progress) => {}
                 Ok(Turn::Wait) => {
-                    if self.poll_timer(cx).is_pending() {
+                    if !self.is_shared() || self.poll_timer(cx).is_pending() {
                         return Poll::Pending;
                     }
                     if let Some(error) = self.on_timer() {

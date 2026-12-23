@@ -51,6 +51,8 @@ const CHILD_LIMIT_S: u64 = 10;
 const HUNG_EXIT: i32 = 3;
 const HUNG_RETRIES: u32 = 40;
 const CLIENTS: [&str; 4] = ["anon-rpc", "hyper-h1", "hyper-alpn", "hyper-h2only"];
+const NAMED_ONLY: [&str; 1] = ["anon-rpc-mt"];
+const MT_THREADS: usize = 4;
 const SCENARIOS: [&str; 5] = ["one", "warm", "big", "idle", "burst"];
 
 fn calls_per_round(scenario: &str) -> u32 {
@@ -536,12 +538,19 @@ async fn turning<F: Future>(driver: Option<poll_loop::Driver>, work: F) -> F::Ou
 }
 
 fn child(client: &str, scenario: &str, ports: Vec<u16>, timed: bool) -> String {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a runtime");
+    let runtime = if client == "anon-rpc-mt" {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(MT_THREADS)
+            .enable_all()
+            .build()
+    } else {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+    }
+    .expect("a runtime");
     let scenario = scenario.to_owned();
-    if client == "anon-rpc" {
+    if client.starts_with("anon-rpc") {
         let config = poll_loop::RuntimeConfig {
             name: "anon-rpc-burst".to_owned(),
             storage_dir: None,
@@ -785,8 +794,9 @@ fn main() {
         if only_scenario.is_some_and(|only| only.split(',').all(|one| one != scenario)) {
             continue;
         }
-        for client in CLIENTS {
-            if only_client.is_some_and(|only| only.split(',').all(|one| one != client)) {
+        for client in CLIENTS.iter().chain(&NAMED_ONLY) {
+            let named = only_client.is_some_and(|only| only.split(',').any(|one| one == *client));
+            if !named && (only_client.is_some() || NAMED_ONLY.contains(client)) {
                 continue;
             }
             row(client, scenario, &ports, &counts);

@@ -830,7 +830,10 @@ fn judge(
         let Some(report) = by_id.get(&call.id) else {
             return Err(format!("a call never settled: {call:?}"));
         };
-        judge_call(seed, plan, call, report)?;
+        let shared = calls.iter().any(|other| {
+            other.id != call.id && other.origin == call.origin && other.key == call.key
+        });
+        judge_call(seed, plan, call, report, shared)?;
     }
     for record in &ledger.records {
         if record.keys.len() > 1 {
@@ -846,7 +849,13 @@ fn judge(
     Ok(())
 }
 
-fn judge_call(seed: u64, plan: Plan, call: &Call, report: &Report) -> Result<(), String> {
+fn judge_call(
+    seed: u64,
+    plan: Plan,
+    call: &Call,
+    report: &Report,
+    shared: bool,
+) -> Result<(), String> {
     if report.answer == Ok(false) {
         return Err(format!("a body differed: {call:?}"));
     }
@@ -855,7 +864,7 @@ fn judge_call(seed: u64, plan: Plan, call: &Call, report: &Report) -> Result<(),
         Role::Http1Only if clean(seed) && call.start_ms >= LATE_MS && waited => Err(format!(
             "a late call to an HTTP/1.1 origin waited: {call:?} {report:?}"
         )),
-        Role::Stall if report.done_ms > STALL_BOUND_MS => Err(format!(
+        Role::Stall if shared && report.done_ms > STALL_BOUND_MS => Err(format!(
             "a stalled call outlived its bound: {call:?} {report:?}"
         )),
         Role::Hostile if report.done_ms > call.start_ms + HOSTILE_BOUND_MS => Err(format!(

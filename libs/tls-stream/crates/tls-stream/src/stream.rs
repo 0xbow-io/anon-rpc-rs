@@ -14,7 +14,7 @@ use crate::config::{ALPN_HTTP1, ALPN_HTTP2, TlsConfig};
 use crate::error::TlsError;
 use crate::known::{ChainMemo, NoMemo};
 use crate::name::Name;
-use crate::session::{self, Answer, Mailbox, Request};
+use crate::session::{self, Answer, Finished, Mailbox, Offer, Request};
 
 type Driver = Pin<Box<dyn Future<Output = ()> + Send>>;
 
@@ -105,7 +105,16 @@ pub async fn connect_known<S: ByteStream>(
     } else {
         &ALPN_HTTP1
     };
-    open(config, server_name, stream, net, memo, offer).await
+    open(
+        config,
+        server_name,
+        stream,
+        net,
+        memo,
+        offer,
+        Finished::Flush,
+    )
+    .await
 }
 
 pub async fn connect_negotiated<S: ByteStream>(
@@ -115,7 +124,16 @@ pub async fn connect_negotiated<S: ByteStream>(
     net: &Arc<dyn Net>,
     memo: Box<dyn ChainMemo>,
 ) -> Result<Negotiated<S>, TlsError> {
-    let tls = open(config, server_name, stream, net, memo, &ALPN_HTTP2).await?;
+    let tls = open(
+        config,
+        server_name,
+        stream,
+        net,
+        memo,
+        &ALPN_HTTP2,
+        Finished::WithFirstWrite,
+    )
+    .await?;
     Ok(match tls.protocol {
         Protocol::Http1 => Negotiated::Http1(tls),
         Protocol::Http2 => Negotiated::Http2(tls),
@@ -129,6 +147,7 @@ async fn open<S: ByteStream>(
     net: &Arc<dyn Net>,
     memo: Box<dyn ChainMemo>,
     offer: &'static [&'static [u8]],
+    finished: Finished,
 ) -> Result<TlsStream<S>, TlsError> {
     let name = Name::parse(server_name)?;
     let started_ms = net.now_ms();
@@ -145,7 +164,10 @@ async fn open<S: ByteStream>(
         Arc::clone(net),
         mailbox,
         memo,
-        offer,
+        Offer {
+            alpn: offer,
+            finished,
+        },
     );
     let mut tls = TlsStream {
         driver: Some(Box::pin(driver)),
