@@ -30,7 +30,7 @@ pub const ANON_RPC_STATUS_PERMISSION_DENIED: AnonRpcStatus = 10;
 pub const ANON_RPC_STATUS_INTERNAL_ERROR: AnonRpcStatus = 11;
 pub const ANON_RPC_STATUS_INVALID_HANDLE: AnonRpcStatus = 100;
 
-pub const ANON_RPC_ABI_VERSION: u32 = 3;
+pub const ANON_RPC_ABI_VERSION: u32 = 4;
 
 pub const ANON_RPC_BODY_NONE: u32 = 0;
 pub const ANON_RPC_BODY_BYTES: u32 = 1;
@@ -126,6 +126,18 @@ unsafe fn input<'a>(data: *const u8, len: usize) -> Result<&'a [u8], Failure> {
 
 /// # Safety
 ///
+/// `data` is null or valid for writes of `len` values for `'a`, and nothing
+/// else reads or writes them for `'a`.
+unsafe fn slots<'a, T>(data: *mut T, len: usize) -> Result<&'a mut [T], Failure> {
+    if data.is_null() || len == 0 {
+        return Err(AbiError::unsupported("a wait needs room for at least one token").into());
+    }
+    // SAFETY: the caller's contract.
+    Ok(unsafe { slice::from_raw_parts_mut(data, len) })
+}
+
+/// # Safety
+///
 /// `out_operation` is valid for writes.
 unsafe fn start(operation: Operation, out_operation: *mut u64) {
     let handle = handles::insert(Object::Operation(operation));
@@ -176,6 +188,8 @@ mod calls;
 
 mod io;
 
+mod queues;
+
 #[cfg(kani)]
 mod proofs;
 
@@ -183,4 +197,5 @@ pub use calls::*;
 pub use checks::*;
 pub use io::*;
 pub use pools::*;
+pub use queues::*;
 pub use workers::*;

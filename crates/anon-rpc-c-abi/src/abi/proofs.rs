@@ -3,7 +3,7 @@ use std::{mem, ptr, thread};
 
 use super::{
     ANON_RPC_STATUS_INVALID_HANDLE, ANON_RPC_STATUS_OK, ANON_RPC_STATUS_UNSUPPORTED, AnonRpcBuffer,
-    anon_rpc_buffer_free, anon_rpc_worker_direct, export, input, output, put,
+    anon_rpc_buffer_free, anon_rpc_worker_direct, export, input, output, put, slots,
 };
 use crate::error::Failure;
 
@@ -62,6 +62,44 @@ fn input_reads_only_the_bytes_it_was_given() {
             assert!(!given && len > 0);
             mem::forget(failure);
         }
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn slots_write_only_the_values_they_were_given() {
+    let (mut values, len, given, at, value): ([u64; LEN_MAX], usize, bool, usize, u64) = (
+        kani::any(),
+        kani::any(),
+        kani::any(),
+        kani::any(),
+        kani::any(),
+    );
+    kani::assume(len <= LEN_MAX && at < LEN_MAX);
+    let before = values;
+    let data = if given {
+        values.as_mut_ptr()
+    } else {
+        ptr::null_mut()
+    };
+    // SAFETY: `data` is null or points at `values`, which holds at least `len` values, outlives
+    // the slice and is touched only through it until the slice's last use.
+    match unsafe { slots(data, len) } {
+        Ok(written) => {
+            assert!(given && len > 0);
+            assert!(written.len() == len);
+            if let Some(slot) = written.get_mut(at) {
+                *slot = value;
+            }
+        }
+        Err(failure) => {
+            assert!(!given || len == 0);
+            mem::forget(failure);
+        }
+    }
+    for i in 0..LEN_MAX {
+        let wrote = given && len > 0 && i == at && at < len;
+        assert!(values[i] == if wrote { value } else { before[i] });
     }
 }
 

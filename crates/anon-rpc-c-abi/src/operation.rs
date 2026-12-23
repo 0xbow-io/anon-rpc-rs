@@ -11,6 +11,7 @@ use crate::{
     block_on,
     error::{AbiError, Failure},
     handles, json,
+    queue::Ticket,
 };
 
 pub(crate) enum Done {
@@ -39,6 +40,16 @@ fn park_once(parked: &mut Vec<Thread>) -> Result<(), AbiError> {
     Ok(())
 }
 
+fn watch(
+    tickets: &[Ticket],
+    ticket: impl FnOnce() -> Result<Ticket, AbiError>,
+) -> Result<Ticket, AbiError> {
+    if tickets.len() == WAITERS_MAX {
+        return Err(crowded());
+    }
+    ticket()
+}
+
 fn unpark_all(parked: &mut Vec<Thread>) {
     // Bound: one pass per parked caller, at most WAITERS_MAX.
     for thread in parked.drain(..) {
@@ -62,6 +73,7 @@ pub(crate) struct Operation {
     canceller: Canceller,
     delivery: Delivery,
     parked: Vec<Thread>,
+    tickets: Vec<Ticket>,
 }
 
 impl Operation {
@@ -75,6 +87,7 @@ impl Operation {
             canceller,
             delivery: Delivery::Waiting(outcome),
             parked: Vec::new(),
+            tickets: Vec::new(),
         }
     }
 
@@ -99,6 +112,29 @@ impl Operation {
     fn deliver(&mut self, result: &Result<Vec<u8>, AbiError>) {
         self.delivery = Delivery::Delivered(result.clone());
         unpark_all(&mut self.parked);
+        self.tickets.clear();
+    }
+
+    fn notify(
+        &mut self,
+        ticket: impl FnOnce() -> Result<Ticket, AbiError>,
+    ) -> Result<Option<Outcome<Done, AbiError>>, AbiError> {
+        let ticket = watch(&self.tickets, ticket)?;
+        match std::mem::replace(&mut self.delivery, Delivery::Taken) {
+            Delivery::Waiting(outcome) => {
+                self.tickets.push(ticket);
+                Ok(Some(outcome))
+            }
+            Delivery::Taken => {
+                self.tickets.push(ticket);
+                Ok(None)
+            }
+            delivered @ Delivery::Delivered(_) => {
+                self.delivery = delivered;
+                drop(ticket);
+                Ok(None)
+            }
+        }
     }
 }
 
@@ -108,14 +144,14 @@ impl Drop for Operation {
     }
 }
 
-struct Lease<T> {
-    handle: u64,
-    held: Option<T>,
-    restore: fn(&mut handles::Object, T) -> Option<()>,
+pub(crate) struct Lease<T> {
+    pub(crate) handle: u64,
+    pub(crate) held: Option<T>,
+    pub(crate) restore: fn(&mut handles::Object, T) -> Option<()>,
 }
 
 impl<T> Lease<T> {
-    fn held(&mut self) -> Option<&mut T> {
+    pub(crate) fn held(&mut self) -> Option<&mut T> {
         self.held.as_mut()
     }
 }
@@ -133,6 +169,7 @@ fn restore_outcome(object: &mut handles::Object, outcome: Outcome<Done, AbiError
     let operation = handles::operation(object)?;
     operation.delivery = Delivery::Waiting(outcome);
     unpark_all(&mut operation.parked);
+    operation.tickets.clear();
     Some(())
 }
 
@@ -147,6 +184,32 @@ fn settle(outcome: &mut Outcome<Done, AbiError>) -> Result<Vec<u8>, AbiError> {
         },
         |outcome| outcome.map(json::render),
     )
+}
+
+pub(crate) fn notify(
+    handle: u64,
+    queue: u64,
+    ticket: impl FnOnce(&mut crate::queue::Queue) -> Result<Ticket, AbiError>,
+) -> Result<(), Failure> {
+    let outcome = handles::with_pair(handle, queue, |object, queue| {
+        let operation = handles::operation(object)?;
+        let queue = handles::queue(queue)?;
+        Some(operation.notify(|| ticket(queue)))
+    })??;
+    if let Some(outcome) = outcome {
+        let mut lease = Lease {
+            handle,
+            held: Some(outcome),
+            restore: restore_outcome,
+        };
+        crate::spawn(Box::pin(async move {
+            if let Some(outcome) = lease.held() {
+                outcome.finished().await;
+            }
+            drop(lease);
+        }));
+    }
+    Ok(())
 }
 
 pub(crate) fn wait(handle: u64) -> Result<Vec<u8>, Failure> {
@@ -198,8 +261,12 @@ struct Reader {
 
 impl Reader {
     fn fill(&mut self) -> Result<(), AbiError> {
+        block_on(self.fill_async())
+    }
+
+    async fn fill_async(&mut self) -> Result<(), AbiError> {
         if self.pending.held().is_empty()
-            && let Some(chunk) = block_on(self.body.next())?
+            && let Some(chunk) = self.body.next().await?
         {
             self.pending = Pending {
                 bytes: chunk,
@@ -220,6 +287,7 @@ pub(crate) struct ResponseBody {
     canceller: Option<Canceller>,
     cancelled: bool,
     parked: Vec<Thread>,
+    tickets: Vec<Ticket>,
 }
 
 impl ResponseBody {
@@ -234,6 +302,7 @@ impl ResponseBody {
             canceller,
             cancelled: false,
             parked: Vec::new(),
+            tickets: Vec::new(),
         }
     }
 
@@ -260,6 +329,25 @@ impl ResponseBody {
         }
         self.reader = Some(reader);
         unpark_all(&mut self.parked);
+        self.tickets.clear();
+    }
+
+    fn notify(
+        &mut self,
+        ticket: impl FnOnce() -> Result<Ticket, AbiError>,
+    ) -> Result<Option<Reader>, AbiError> {
+        let ticket = watch(&self.tickets, ticket)?;
+        match self.reader.take() {
+            Some(reader) if self.cancelled || !reader.pending.held().is_empty() => {
+                self.reader = Some(reader);
+                drop(ticket);
+                Ok(None)
+            }
+            reader => {
+                self.tickets.push(ticket);
+                Ok(reader)
+            }
+        }
     }
 }
 
@@ -271,6 +359,32 @@ impl Drop for ResponseBody {
 
 fn give_back(object: &mut handles::Object, reader: Reader) -> Option<()> {
     handles::body(object).map(|body| body.give_back(reader))
+}
+
+pub(crate) fn notify_body(
+    handle: u64,
+    queue: u64,
+    ticket: impl FnOnce(&mut crate::queue::Queue) -> Result<Ticket, AbiError>,
+) -> Result<(), Failure> {
+    let reader = handles::with_pair(handle, queue, |object, queue| {
+        let body = handles::body(object)?;
+        let queue = handles::queue(queue)?;
+        Some(body.notify(|| ticket(queue)))
+    })??;
+    if let Some(reader) = reader {
+        let mut lease = Lease {
+            handle,
+            held: Some(reader),
+            restore: give_back,
+        };
+        crate::spawn(Box::pin(async move {
+            if let Some(reader) = lease.held() {
+                let _ = reader.fill_async().await;
+            }
+            drop(lease);
+        }));
+    }
+    Ok(())
 }
 
 /// # Safety

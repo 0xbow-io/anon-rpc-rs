@@ -22,6 +22,21 @@ external int anon_rpc_body_free(int body);
 @ffi.Native<
   AnonRpcStatus Function(
     ffi.Uint64,
+    ffi.Uint64,
+    ffi.Uint64,
+    ffi.Pointer<AnonRpcBuffer>,
+  )
+>()
+external int anon_rpc_body_notify(
+  int body,
+  int queue,
+  int token,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
+
+@ffi.Native<
+  AnonRpcStatus Function(
+    ffi.Uint64,
     ffi.Pointer<ffi.Uint8>,
     ffi.Size,
     ffi.Pointer<ffi.Size>,
@@ -59,6 +74,21 @@ external int anon_rpc_operation_cancel(int operation);
 
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
 external int anon_rpc_operation_free(int operation);
+
+@ffi.Native<
+  AnonRpcStatus Function(
+    ffi.Uint64,
+    ffi.Uint64,
+    ffi.Uint64,
+    ffi.Pointer<AnonRpcBuffer>,
+  )
+>()
+external int anon_rpc_operation_notify(
+  int operation,
+  int queue,
+  int token,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
 
 @ffi.Native<AnonRpcStatus Function(ffi.Uint64, ffi.Pointer<AnonRpcBuffer>)>()
 external int anon_rpc_operation_wait(
@@ -101,6 +131,39 @@ external int anon_rpc_pool_new(
   ffi.Pointer<ffi.Uint8> init,
   int init_len,
   ffi.Pointer<ffi.Uint64> out_pool,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
+
+@ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
+external int anon_rpc_queue_close(int queue);
+
+@ffi.Native<AnonRpcStatus Function(ffi.Uint64)>()
+external int anon_rpc_queue_free(int queue);
+
+@ffi.Native<
+  AnonRpcStatus Function(ffi.Pointer<ffi.Uint64>, ffi.Pointer<AnonRpcBuffer>)
+>()
+external int anon_rpc_queue_new(
+  ffi.Pointer<ffi.Uint64> out_queue,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
+
+@ffi.Native<
+  AnonRpcStatus Function(
+    ffi.Uint64,
+    ffi.Pointer<ffi.Uint64>,
+    ffi.Size,
+    ffi.Uint32,
+    ffi.Pointer<ffi.Size>,
+    ffi.Pointer<AnonRpcBuffer>,
+  )
+>()
+external int anon_rpc_queue_wait(
+  int queue,
+  ffi.Pointer<ffi.Uint64> tokens,
+  int capacity,
+  int timeout_ms,
+  ffi.Pointer<ffi.Size> out_len,
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
@@ -223,7 +286,7 @@ external int anon_rpc_worker_tor(
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
-const int ANON_RPC_ABI_VERSION = 3;
+const int ANON_RPC_ABI_VERSION = 4;
 
 const int ANON_RPC_BODY_BYTES = 1;
 

@@ -9,7 +9,14 @@ const NOTICE: &str =
 
 const CLASS: &str = "anonrpc_generated_Native";
 
-const KINDS: &[&str] = &["request_body", "operation", "worker", "pool", "body"];
+const KINDS: &[&str] = &[
+    "request_body",
+    "operation",
+    "worker",
+    "pool",
+    "body",
+    "queue",
+];
 
 fn stem(export: &CAbiExport) -> Result<&'static str, String> {
     export
@@ -29,7 +36,11 @@ fn kind(export: &CAbiExport) -> Result<&'static str, String> {
         CallShape::Wait => "operation",
         CallShape::BodyRead => "body",
         CallShape::BodyWrite => "request_body",
-        CallShape::JsonOperation | CallShape::HandleCreate | CallShape::Handle => {
+        CallShape::QueueWait => "queue",
+        CallShape::JsonOperation
+        | CallShape::HandleCreate
+        | CallShape::Handle
+        | CallShape::Notify => {
             let stem = stem(export)?;
             KINDS
                 .iter()
@@ -67,6 +78,8 @@ fn shape(export: &CAbiExport) -> Result<Option<(String, String)>, String> {
         CallShape::BodyRead => adapter.body_read(),
         CallShape::BodyWrite => adapter.body_write(),
         CallShape::Handle => adapter.handle(),
+        CallShape::QueueWait => adapter.queue_wait(),
+        CallShape::Notify => adapter.notify(),
         CallShape::Buffer | CallShape::Check => return Ok(None),
     }))
 }
@@ -214,6 +227,41 @@ impl Adapter {
                 "    uint8_t *bytes = copy(env, data, offset, count);\n    AnonRpcBuffer failure = {{0}};\n{}    \
                  free(bytes);\n    store(env, error, failure);\n    return status;\n",
                 self.call(&format!("(uint64_t){kind}, bytes, (size_t)count, &failure"))
+            ),
+        )
+    }
+
+    fn queue_wait(&self) -> (String, String) {
+        let kind = self.kind;
+        let handle = &self.handle;
+        (
+            format!(
+                "{handle}: Long, tokens: LongArray, timeoutMs: Int, count: IntArray, error: Array<ByteArray?>"
+            ),
+            format!(
+                "    jsize capacity = (*env)->GetArrayLength(env, tokens);\n    \
+                 uint64_t *slots = capacity > 0 ? malloc((size_t)capacity * sizeof(uint64_t)) : NULL;\n    \
+                 size_t taken = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
+                 if (taken > 0) {{\n        (*env)->SetLongArrayRegion(env, tokens, 0, (jsize)taken, (const jlong *)slots);\n    }}\n    \
+                 free(slots);\n    jint value = (jint)taken;\n    (*env)->SetIntArrayRegion(env, count, 0, 1, &value);\n    \
+                 store(env, error, failure);\n    return status;\n",
+                self.call(&format!(
+                    "(uint64_t){kind}, slots, (size_t)capacity, (uint32_t)timeout_ms, &taken, &failure"
+                ))
+            ),
+        )
+    }
+
+    fn notify(&self) -> (String, String) {
+        let kind = self.kind;
+        let handle = &self.handle;
+        (
+            format!("{handle}: Long, queue: Long, token: Long, error: Array<ByteArray?>"),
+            format!(
+                "    AnonRpcBuffer failure = {{0}};\n{}    store(env, error, failure);\n    return status;\n",
+                self.call(&format!(
+                    "(uint64_t){kind}, (uint64_t)queue, (uint64_t)token, &failure"
+                ))
             ),
         )
     }

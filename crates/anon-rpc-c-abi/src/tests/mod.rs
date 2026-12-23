@@ -259,5 +259,6 @@ mod handles;
 mod heap;
 mod live;
 mod pools;
+mod queues;
 mod round_trip;
 mod streaming;

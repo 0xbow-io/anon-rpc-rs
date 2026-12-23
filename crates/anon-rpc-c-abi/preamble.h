@@ -1,8 +1,8 @@
 /*
  * anon_rpc.h: the C ABI of anon-rpc.
  *
- * Handles. Workers, pools, operations, response bodies and request bodies
- * are opaque uint64_t handles. A handle is never 0 and never reused. A
+ * Handles. Workers, pools, operations, response bodies, request bodies
+ * and completion queues are opaque uint64_t handles. A handle is never 0 and never reused. A
  * freed, unknown or mistyped handle yields ANON_RPC_STATUS_INVALID_HANDLE.
  * The caller frees each handle it receives, once, with its kind's _free.
  *
@@ -19,14 +19,20 @@
  * response content; branch on the code.
  *
  * Threads. Every export may be called from any thread. The blocking
- * exports (anon_rpc_operation_wait, anon_rpc_body_read and
- * anon_rpc_request_body_write) need a thread of the caller's that is not
- * running an asynchronous runtime; anon_rpc_operation_cancel,
- * anon_rpc_body_cancel and anon_rpc_worker_close wake them from another
- * thread. The library runs one event-loop thread of its own,
- * anon-rpc-c-abi, started on first use, and never calls back into the
- * caller. A blocking export called on that thread fails with
- * ANON_RPC_STATUS_INTERNAL_ERROR rather than wait on itself.
+ * exports (anon_rpc_operation_wait, anon_rpc_body_read,
+ * anon_rpc_request_body_write and anon_rpc_queue_wait) need a thread of the
+ * caller's that is not running an asynchronous runtime;
+ * anon_rpc_operation_cancel, anon_rpc_body_cancel, anon_rpc_worker_close
+ * and anon_rpc_queue_close wake them from another thread. The library runs
+ * one event-loop thread of its own, anon-rpc-c-abi, started on first use,
+ * and never calls back into the caller. A blocking export called on that
+ * thread fails with ANON_RPC_STATUS_INTERNAL_ERROR rather than wait on
+ * itself.
+ *
+ * Completion queues. One caller thread can serve every operation and body:
+ * anon_rpc_operation_notify and anon_rpc_body_notify post the caller's
+ * token to a queue once the operation's wait or the body's next read would
+ * not block, and anon_rpc_queue_wait takes a batch of posted tokens.
  *
  * Workers. ABI 2 starts Tor workers and the replacing workers and pools
  * built on them. anon_rpc_worker_new, anon_rpc_worker_from_bundle, and a

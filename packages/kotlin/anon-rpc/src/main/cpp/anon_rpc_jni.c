@@ -199,6 +199,53 @@ JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_requestBodyFree(JNIEnv *env
     return anon_rpc_request_body_free((uint64_t)request_body);
 }
 
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_queueNew(JNIEnv *env, jobject self, jlongArray out, jobjectArray error) {
+    uint64_t handle = 0;
+    AnonRpcBuffer failure = {0};
+    AnonRpcStatus status = anon_rpc_queue_new(&handle, &failure);
+    put_handle(env, out, 0, handle);
+    store(env, error, failure);
+    return status;
+}
+
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_queueWait(JNIEnv *env, jobject self, jlong queue, jlongArray tokens, jint timeout_ms, jintArray count, jobjectArray error) {
+    jsize capacity = (*env)->GetArrayLength(env, tokens);
+    uint64_t *slots = capacity > 0 ? malloc((size_t)capacity * sizeof(uint64_t)) : NULL;
+    size_t taken = 0;
+    AnonRpcBuffer failure = {0};
+    AnonRpcStatus status = anon_rpc_queue_wait((uint64_t)queue, slots, (size_t)capacity, (uint32_t)timeout_ms, &taken, &failure);
+    if (taken > 0) {
+        (*env)->SetLongArrayRegion(env, tokens, 0, (jsize)taken, (const jlong *)slots);
+    }
+    free(slots);
+    jint value = (jint)taken;
+    (*env)->SetIntArrayRegion(env, count, 0, 1, &value);
+    store(env, error, failure);
+    return status;
+}
+
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_operationNotify(JNIEnv *env, jobject self, jlong operation, jlong queue, jlong token, jobjectArray error) {
+    AnonRpcBuffer failure = {0};
+    AnonRpcStatus status = anon_rpc_operation_notify((uint64_t)operation, (uint64_t)queue, (uint64_t)token, &failure);
+    store(env, error, failure);
+    return status;
+}
+
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_bodyNotify(JNIEnv *env, jobject self, jlong body, jlong queue, jlong token, jobjectArray error) {
+    AnonRpcBuffer failure = {0};
+    AnonRpcStatus status = anon_rpc_body_notify((uint64_t)body, (uint64_t)queue, (uint64_t)token, &failure);
+    store(env, error, failure);
+    return status;
+}
+
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_queueClose(JNIEnv *env, jobject self, jlong queue) {
+    return anon_rpc_queue_close((uint64_t)queue);
+}
+
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_queueFree(JNIEnv *env, jobject self, jlong queue) {
+    return anon_rpc_queue_free((uint64_t)queue);
+}
+
 JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_poolNew(JNIEnv *env, jobject self, jbyteArray json, jlongArray out, jobjectArray error) {
     jsize json_len = length(env, json);
     uint8_t *json_bytes = copy(env, json, 0, json_len);

@@ -20,6 +20,8 @@ pub enum CallShape {
     Handle,
     Buffer,
     Check,
+    QueueWait,
+    Notify,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +44,7 @@ const fn export(symbol: &'static str, shape: CallShape, ownership: Ownership) ->
 const EXPORTS: &[CAbiExport] = {
     use CallShape::{
         BodyRead, BodyWrite, Buffer, Check, Create, FetchStart, Handle, HandleCreate, JsonCreate,
-        JsonOperation, Version, Wait, WorkerOperation,
+        JsonOperation, Notify, QueueWait, Version, Wait, WorkerOperation,
     };
     use Ownership::{Borrows, CreatesHandles, FreesBuffer, FreesHandle, ReturnsBuffer};
     &[
@@ -73,6 +75,12 @@ const EXPORTS: &[CAbiExport] = {
         export("anon_rpc_request_body_write", BodyWrite, Borrows),
         export("anon_rpc_request_body_finish", Handle, Borrows),
         export("anon_rpc_request_body_free", Handle, FreesHandle),
+        export("anon_rpc_queue_new", Create, CreatesHandles),
+        export("anon_rpc_queue_wait", QueueWait, Borrows),
+        export("anon_rpc_operation_notify", Notify, Borrows),
+        export("anon_rpc_body_notify", Notify, Borrows),
+        export("anon_rpc_queue_close", Handle, Borrows),
+        export("anon_rpc_queue_free", Handle, FreesHandle),
         export("anon_rpc_pool_new", JsonCreate, CreatesHandles),
         export("anon_rpc_pool_group", HandleCreate, CreatesHandles),
         export("anon_rpc_pool_close", Handle, Borrows),

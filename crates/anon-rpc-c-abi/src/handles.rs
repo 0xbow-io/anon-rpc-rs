@@ -9,6 +9,7 @@ use anon_rpc_wire::host;
 use crate::{
     error::Failure,
     operation::{Operation, ResponseBody},
+    queue::Queue,
 };
 
 pub(crate) enum Object {
@@ -18,6 +19,7 @@ pub(crate) enum Object {
     Operation(Operation),
     Body(ResponseBody),
     RequestBody(Arc<host::RequestBody>),
+    Queue(Queue),
 }
 
 #[derive(Default)]
@@ -53,6 +55,20 @@ pub(crate) fn with<T>(
         .get_mut(&handle)
         .and_then(visit)
         .ok_or(Failure::InvalidHandle)
+}
+
+pub(crate) fn with_pair<T>(
+    first: u64,
+    second: u64,
+    visit: impl FnOnce(&mut Object, &mut Object) -> Option<T>,
+) -> Result<T, Failure> {
+    if first == second {
+        return Err(Failure::InvalidHandle);
+    }
+    match table().objects.get_disjoint_mut([&first, &second]) {
+        [Some(first), Some(second)] => visit(first, second).ok_or(Failure::InvalidHandle),
+        _ => Err(Failure::InvalidHandle),
+    }
 }
 
 pub(crate) fn remove<T>(
@@ -143,6 +159,20 @@ pub(crate) fn request_body(object: &Object) -> Option<Arc<host::RequestBody>> {
 pub(crate) fn owned_request_body(object: Object) -> Result<Arc<host::RequestBody>, Box<Object>> {
     match object {
         Object::RequestBody(body) => Ok(body),
+        other => Err(Box::new(other)),
+    }
+}
+
+pub(crate) fn queue(object: &mut Object) -> Option<&mut Queue> {
+    match object {
+        Object::Queue(queue) => Some(queue),
+        _ => None,
+    }
+}
+
+pub(crate) fn owned_queue(object: Object) -> Result<Queue, Box<Object>> {
+    match object {
+        Object::Queue(queue) => Ok(queue),
         other => Err(Box::new(other)),
     }
 }

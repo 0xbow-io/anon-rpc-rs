@@ -33,6 +33,13 @@ fn signature(shape: CallShape) -> (&'static str, &'static [&'static str]) {
         CallShape::Handle => (STATUS, &["uint64_t"]),
         CallShape::Buffer => ("void", &["struct AnonRpcBuffer"]),
         CallShape::Check => (STATUS, &["uint32_t", BYTES_IN, "size_t", BUFFER_OUT]),
+        CallShape::QueueWait => (
+            STATUS,
+            &[
+                "uint64_t", HANDLE_OUT, "size_t", "uint32_t", "size_t *", BUFFER_OUT,
+            ],
+        ),
+        CallShape::Notify => (STATUS, &["uint64_t", "uint64_t", "uint64_t", BUFFER_OUT]),
     }
 }
 

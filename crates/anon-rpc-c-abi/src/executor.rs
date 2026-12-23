@@ -23,7 +23,7 @@ pub(crate) fn spawn(task: BoxFuture<'static, ()>) {
     }
 }
 
-struct Parker(Thread);
+pub(crate) struct Parker(pub(crate) Thread);
 
 impl Wake for Parker {
     fn wake(self: Arc<Self>) {
