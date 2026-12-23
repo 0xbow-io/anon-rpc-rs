@@ -278,6 +278,33 @@ pub(crate) fn awslc(op: &str, count: u64) -> Option<()> {
                 });
             }
         }
+        "p384-verify-message" => {
+            use aws_lc_rs::rand::SystemRandom;
+            use aws_lc_rs::signature::{
+                ECDSA_P384_SHA384_FIXED, ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair,
+                KeyPair as _,
+            };
+            let rng = SystemRandom::new();
+            let signed: Vec<Signed> = values()
+                .iter()
+                .map(|value| {
+                    let pair = EcdsaKeyPair::generate(&ECDSA_P384_SHA384_FIXED_SIGNING).unwrap();
+                    let message: [u8; 32] = *value.first_chunk().expect("48 octets");
+                    let signature = pair.sign(&rng, &message).unwrap().as_ref().to_vec();
+                    Signed {
+                        public: pair.public_key().as_ref().to_vec(),
+                        message,
+                        signature,
+                    }
+                })
+                .collect();
+            pooled(count, |i| {
+                let s = &signed[i];
+                UnparsedPublicKey::new(&ECDSA_P384_SHA384_FIXED, &s.public)
+                    .verify(black_box(&s.message), &s.signature)
+                    .unwrap();
+            });
+        }
         "sha256-32" => {
             let pool = values();
             pooled(count, |i| {

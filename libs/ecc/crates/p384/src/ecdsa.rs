@@ -91,7 +91,7 @@ fn reduced(value: &[u64; LIMBS]) -> Scalar {
     clippy::indexing_slicing,
     reason = "Lean: `digest_scalar_spec` proves every index in range"
 )]
-fn digest_scalar(digest: &[u8]) -> Scalar {
+pub(crate) fn digest_scalar(digest: &[u8]) -> Scalar {
     let used = if digest.len() < FIELD_BYTES {
         digest.len()
     } else {

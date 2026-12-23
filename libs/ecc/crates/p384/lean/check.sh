@@ -10,7 +10,7 @@ readonly LIB=EccP384
 CRATE=$(dirname "$LEAN_PACKAGE")
 # The extraction roots and opaque items, as libs/ecc/scripts/extract.sh extracts them.
 readonly START_FROM=(crate::point crate::mul crate::sec1 crate::ecdh crate::ecdsa crate::hybrid
-  crate::field)
+  crate::field crate::vartime)
 readonly CHARON_ARGS=(--opaque crate::base_table::data --opaque ecc_ecdsa --opaque ecc_field::dit)
 # EccP384/TypesExternal.lean and EccP384/FunsExternal.lean define each: most are ecc-field's, as
 # its own extraction defines them, the DER decoder is ecc-ecdsa's, and the rest are the comb
@@ -43,7 +43,7 @@ readonly Wasm32_HOST_TYPES=(ct_wipe.wipe.Wipe ct_wipe.wipe.Plain
   field.Ones mul.SignedDigit sec1.Point.from_sec1.closure_1 sec1.Point.from_sec1.closure sec1.Point
   ecdh.PublicKey.from_coordinates.closure ecdsa.Signature ecdsa.Signature.from_bytes.closure_1
   ecdsa.Signature.from_bytes.closure ecdsa.Signature.from_der.closure
-  hybrid.element_to_shared_secret.closure)
+  hybrid.element_to_shared_secret.closure vartime.point.Affine vartime.point.Jacobian)
 readonly Wasm32_EXTERNAL_TYPES=(ct_choice.choice.Choice ecc_ecdsa.der.DerError
   ecc_field.dit.no_dit.Guard ecc_field.element.Fe ecc_field.modulus.Modulus)
 readonly Wasm32_EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe base_table.data.BASE_POINTS
