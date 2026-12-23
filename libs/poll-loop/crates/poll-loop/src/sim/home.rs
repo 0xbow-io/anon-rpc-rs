@@ -7,6 +7,8 @@ use std::task::{Context, Poll, Wake, Waker};
 use super::Inner;
 
 pub const DRIVERS_MAX: u32 = 64;
+pub const TURN_EDGES_MAX: usize = 64;
+const TURN_WAITS_MAX: usize = super::STEPS_MAX as usize / TURN_EDGES_MAX + 1;
 
 pub(super) const LOOP_HOME: u32 = 0;
 
@@ -14,6 +16,8 @@ pub(super) const LOOP_HOME: u32 = 0;
 struct HomeState {
     pending: Vec<Waker>,
     turner: Option<Waker>,
+    told: bool,
+    pending_most: usize,
     closed: bool,
 }
 
@@ -87,8 +91,46 @@ impl Homes {
             state.pending.len() < super::STEPS_MAX as usize,
             "a home holds one waker for each wake"
         );
+        let edge = state.pending.is_empty();
         state.pending.push(waker.clone());
+        state.pending_most = state.pending_most.max(state.pending.len());
+        if !edge {
+            return [None, None];
+        }
+        state.told = true;
         [None, state.turner.take()]
+    }
+}
+
+impl Homes {
+    fn take(&mut self, id: u32, context: &Context<'_>) -> Option<Vec<Waker>> {
+        let drop_last = self.armed("turn-drops-an-edge");
+        let one_batch = self.armed("turn-leaves-edges");
+        let state = self.by_id.get_mut(&id)?;
+        if state.closed {
+            return Some(Vec::new());
+        }
+        if !state.told {
+            state.turner = Some(context.waker().clone());
+            return None;
+        }
+        state.told = false;
+        let mut woken = Vec::new();
+        // Bound: each wait takes up to TURN_EDGES_MAX, and a home holds fewer than STEPS_MAX.
+        for _ in 0..TURN_WAITS_MAX {
+            let batch = state.pending.len().min(TURN_EDGES_MAX);
+            woken.extend(state.pending.drain(..batch));
+            if batch < TURN_EDGES_MAX || one_batch {
+                break;
+            }
+        }
+        if !state.pending.is_empty() && !one_batch {
+            state.told = true;
+        }
+        if drop_last && woken.len() > 1 {
+            woken.pop();
+        }
+        Some(woken)
     }
 }
 
@@ -135,23 +177,7 @@ impl SimDriver {
 
     pub async fn turned(&self) -> usize {
         poll_fn(|context| {
-            let woken = self.inner.homes.with(|homes| {
-                let drop_last = homes.armed("turn-drops-an-edge");
-                let state = homes.by_id.get_mut(&self.id)?;
-                if state.closed {
-                    return Some(Vec::new());
-                }
-                if state.pending.is_empty() {
-                    state.turner = Some(context.waker().clone());
-                    return None;
-                }
-                let mut woken = std::mem::take(&mut state.pending);
-                if drop_last && woken.len() > 1 {
-                    woken.pop();
-                }
-                Some(woken)
-            });
-            let Some(woken) = woken else {
+            let Some(woken) = self.inner.homes.with(|homes| homes.take(self.id, context)) else {
                 return Poll::Pending;
             };
             let count = woken.len();
@@ -161,6 +187,15 @@ impl SimDriver {
             Poll::Ready(count)
         })
         .await
+    }
+
+    pub fn pending_most(&self) -> usize {
+        self.inner.homes.with(|homes| {
+            homes
+                .by_id
+                .get(&self.id)
+                .map_or(0, |state| state.pending_most)
+        })
     }
 
     pub fn close(&self) {

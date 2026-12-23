@@ -17,9 +17,12 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 - `NetError::Failed`: a stream that a layer below ended with a named cause, such as a Tor error kind, so the caller can report the cause.
 - `Net::spawn_host`, `HOST_TASKS_MAX` and `Bound::HostTasks`: a spawn for a host's call, which counts against 1,024 of the loop's tasks. `TASKS_MAX` is 2,048, so a host's calls and the loop's own work fit together on one loop.
 - The `panic-ends-the-loop` canary: a simulated task that panics is dropped and the world goes on, as on the loop thread.
+- `TURN_EDGES_MAX`, `SimDriver::pending_most` and the `turn-leaves-edges` canary.
 - `Runtime::unboxed_sleep_until_ms` and `Sleep`: a sleep that a caller holding the `Runtime` itself awaits without a heap allocation. `Net::sleep_until_ms` boxes the same future.
 
 ### Changed
+
+- `Driver::turn` takes every edge in its queue, not only the first 64. A queue inside an edge-triggered reactor never reports the edges a turn left behind, so a burst of more than 64 ready streams on one driver hung on `kqueue`, and on `epoll` until another edge came. If more edges arrive than the bounded waits take, the turn fires the queue's user event so the reactor turns it again.
 
 - On a kernel queue, a stream polled from a thread without a driver sends its waker to the loop through the mailbox instead of storing it under the stream's lock.
 - The crate's own code takes no lock. Sleeps claim timer slots from atomic bits and send their deadlines and wakers to the loop; spawned tasks, helper waiters and, without a kernel queue, parked stream wakers reach the loop through channels; the simulated world keeps its state in cells of its thread.
