@@ -108,20 +108,32 @@ pub(crate) enum Retained {
     Span(Phase, u64),
 }
 
-const _: () = assert!(size_of::<Retained>() <= 16);
+const NOTE_MARK: u64 = 1 << 63;
+const PHASE_BITS: u32 = 2;
+const SPAN_MS_MAX: u64 = (NOTE_MARK >> PHASE_BITS) - 1;
 
-impl Retained {
-    fn entry(self) -> LogEntry {
-        match self {
-            Retained::Entry(entry) => *entry,
-            Retained::Span(phase, elapsed_ms) => LogEntry::span(phase.name(), elapsed_ms),
-        }
+const _: () = assert!(Phase::ALL.len() <= 1 << PHASE_BITS);
+
+impl Phase {
+    const ALL: [Phase; 4] = [Phase::Stream, Phase::Tls, Phase::Head, Phase::Body];
+
+    fn packed(self, elapsed_ms: u64) -> u64 {
+        let index = Phase::ALL.iter().position(|phase| *phase == self);
+        let index = u64::try_from(index.unwrap_or_default()).unwrap_or_default();
+        elapsed_ms.min(SPAN_MS_MAX) << PHASE_BITS | index
+    }
+
+    fn unpacked(packed: u64) -> LogEntry {
+        let index = usize::try_from(packed & ((1 << PHASE_BITS) - 1)).unwrap_or_default();
+        let phase = Phase::ALL.get(index).copied().unwrap_or(Phase::Stream);
+        LogEntry::span(phase.name(), packed >> PHASE_BITS)
     }
 }
 
 #[derive(Default)]
 pub(crate) struct Logs {
-    entries: VecDeque<Retained>,
+    order: VecDeque<u64>,
+    notes: VecDeque<LogEntry>,
     takers: VecDeque<Taker>,
     closed: Option<Error>,
 }
@@ -135,12 +147,30 @@ impl Logs {
         if self.closed.is_some() {
             return;
         }
-        if self.entries.len() >= LOG_RETENTION {
-            self.entries.pop_front();
+        if self.order.len() >= LOG_RETENTION && self.order.pop_front() == Some(NOTE_MARK) {
+            let note = self.notes.pop_front();
+            assert!(note.is_some(), "each note mark has its note");
         }
-        self.entries.push_back(entry);
-        assert!(self.entries.len() <= LOG_RETENTION);
+        match entry {
+            Retained::Entry(entry) => {
+                self.order.push_back(NOTE_MARK);
+                self.notes.push_back(*entry);
+            }
+            Retained::Span(phase, elapsed_ms) => self.order.push_back(phase.packed(elapsed_ms)),
+        }
+        assert!(self.order.len() <= LOG_RETENTION);
+        assert!(self.notes.len() <= self.order.len());
         self.deliver();
+    }
+
+    fn pop_front(&mut self) -> Option<LogEntry> {
+        let packed = self.order.pop_front()?;
+        if packed != NOTE_MARK {
+            return Some(Phase::unpacked(packed));
+        }
+        let note = self.notes.pop_front();
+        assert!(note.is_some(), "each note mark has its note");
+        note
     }
 
     pub(crate) fn take(&mut self, taker: Taker) {
@@ -165,8 +195,8 @@ impl Logs {
     fn deliver(&mut self) {
         // Bound: each turn removes one taker, and at most LOG_TAKERS_MAX wait.
         while let Some(taker) = self.takers.pop_front() {
-            let next = if let Some(entry) = self.entries.pop_front() {
-                Ok(entry.entry())
+            let next = if let Some(entry) = self.pop_front() {
+                Ok(entry)
             } else {
                 let Some(error) = &self.closed else {
                     self.takers.push_front(taker);
@@ -175,7 +205,8 @@ impl Logs {
                 Err(error.clone())
             };
             if let Err(Ok(entry)) = taker.send(next) {
-                self.entries.push_front(Retained::Entry(Box::new(entry)));
+                self.order.push_front(NOTE_MARK);
+                self.notes.push_front(entry);
             }
         }
     }
