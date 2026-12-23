@@ -250,8 +250,14 @@ pub(crate) fn write_finite_f64(out: &mut String, value: f64) {
     if value == 0.0 {
         return write_zero(out, value.is_sign_negative());
     }
-    if let Some((digits, places)) = plain_decimal(value.abs()) {
-        return write_plain(out, value < 0.0, digits, places);
+    match plain_decimal(value.abs()) {
+        Some(Plain::Short(digits, places)) => {
+            return write_short_plain(out, value < 0.0, digits, places);
+        }
+        Some(Plain::Long(digits, places)) => {
+            return write_long_plain(out, value < 0.0, digits, places);
+        }
+        None => {}
     }
     let mut text = Scientific::of(format_args!("{value:e}"));
     text.break_tie(value, |text| text.parse() == Ok(value));
@@ -269,7 +275,7 @@ const MANTISSA_BITS: u32 = f64::MANTISSA_DIGITS - 1;
     clippy::cast_precision_loss,
     reason = "the digits are positive and below `SHORT_DIGITS_BOUND`, which an `f64` holds exactly"
 )]
-fn plain_decimal(value: f64) -> Option<(u64, usize)> {
+fn plain_decimal(value: f64) -> Option<Plain> {
     if !(PLAIN_LEAST..SHORT_DIGITS_BOUND).contains(&value) {
         return None;
     }
@@ -283,7 +289,8 @@ fn plain_decimal(value: f64) -> Option<(u64, usize)> {
         reason = "the decimal must read back as this very value"
     )]
     if digits as f64 / power != value {
-        return long_decimal(value, places + 1).or_else(|| long_decimal(value, places + 2));
+        let long = long_decimal(value, places + 1).or_else(|| long_decimal(value, places + 2));
+        return long.map(|(digits, places)| Plain::Long(digits, places));
     }
     for (zeros, power) in [(8, 100_000_000), (4, 10_000), (2, 100), (1, 10)] {
         if places >= zeros && digits.is_multiple_of(power) {
@@ -291,7 +298,12 @@ fn plain_decimal(value: f64) -> Option<(u64, usize)> {
             places -= zeros;
         }
     }
-    Some((digits, places))
+    Some(Plain::Short(digits, places))
+}
+
+enum Plain {
+    Short(u64, usize),
+    Long(u64, usize),
 }
 
 fn long_decimal(value: f64, places: usize) -> Option<(u64, usize)> {
@@ -301,7 +313,7 @@ fn long_decimal(value: f64, places: usize) -> Option<(u64, usize)> {
         return None;
     }
     let mantissa = fraction | 1 << MANTISSA_BITS;
-    let five = u128::from(5_u64.checked_pow(u32::try_from(places).ok()?)?);
+    let five = u128::from(*POW5.get(places)?);
     let down = 1075 - i32::try_from(bits >> MANTISSA_BITS).ok()?;
     let shift = u32::try_from(down + 1 - i32::try_from(places).ok()?).ok()?;
     let scaled = u128::from(mantissa) * 2 * five;
@@ -322,7 +334,29 @@ fn nearest_reading_back(scaled: u128, shift: u32, five: u128, odd: bool) -> Opti
     u64::try_from(below + u128::from(up)).ok()
 }
 
-fn write_plain(out: &mut String, negative: bool, digits: u64, places: usize) {
+fn write_long_plain(out: &mut String, negative: bool, digits: u64, places: usize) {
+    assert!(places <= PLAIN_PLACES_MAX, "a plain decimal has few places");
+    let (whole, fraction) = match POW10_U64.get(places) {
+        Some(scale) => (digits / scale, digits % scale),
+        None => (0, digits),
+    };
+    let mut text = [b'0'; PLAIN_TEXT_MAX];
+    let end = PLAIN_TEXT_MAX - usize::from(places == 0);
+    put_pairs(&mut text, end, fraction);
+    let point = end - places.max(1) - 1;
+    put_byte(&mut text, point, b'.');
+    let mut start = put_pairs(&mut text, point, whole);
+    if negative {
+        start -= 1;
+        put_byte(&mut text, start, b'-');
+    }
+    let written = std::str::from_utf8(text.get(start..PLAIN_TEXT_MAX).unwrap_or_default());
+    assert!(written.is_ok(), "a plain decimal is ASCII");
+    out.push_str(written.unwrap_or_default());
+}
+
+const PLAIN_TEXT_MAX: usize = 32;
+fn write_short_plain(out: &mut String, negative: bool, digits: u64, places: usize) {
     if negative {
         out.push('-');
     }
@@ -340,9 +374,59 @@ fn write_plain(out: &mut String, negative: bool, digits: u64, places: usize) {
     }
     push_digits(out, whole);
     out.push('.');
-    let fraction = text.get(point..).unwrap_or_default();
-    push_digits(out, fraction);
+    push_digits(out, text.get(point..).unwrap_or_default());
 }
+const PLAIN_PLACES_MAX: usize = scan::DECIMAL_MAX;
+
+#[rustfmt::skip]
+const DIGIT_PAIRS: &[u8; 200] = b"\
+    0001020304050607080910111213141516171819\
+    2021222324252627282930313233343536373839\
+    4041424344454647484950515253545556575859\
+    6061626364656667686970717273747576777879\
+    8081828384858687888990919293949596979899";
+
+#[inline]
+#[expect(clippy::cast_possible_truncation, reason = "each pair is below 100")]
+fn put_pairs(text: &mut [u8; PLAIN_TEXT_MAX], end: usize, mut value: u64) -> usize {
+    let mut start = end;
+    // Bound: each pass takes two of the at most twenty digits of a `u64`.
+    while value >= 100 {
+        start -= 2;
+        put_pair(text, start, (value % 100) as usize);
+        value /= 100;
+    }
+    if value >= 10 {
+        start -= 2;
+        put_pair(text, start, value as usize);
+    } else {
+        start -= 1;
+        put_byte(text, start, b'0' + value as u8);
+    }
+    start
+}
+
+#[inline]
+fn put_pair(text: &mut [u8; PLAIN_TEXT_MAX], at: usize, pair: usize) {
+    if let (Some(room), Some(pair)) = (
+        text.get_mut(at..at + 2),
+        DIGIT_PAIRS.get(pair * 2..pair * 2 + 2),
+    ) {
+        room.copy_from_slice(pair);
+    }
+}
+
+#[inline]
+fn put_byte(text: &mut [u8; PLAIN_TEXT_MAX], at: usize, byte: u8) {
+    if let Some(room) = text.get_mut(at) {
+        *room = byte;
+    }
+}
+
+#[rustfmt::skip]
+const POW10_U64: [u64; 20] = [
+    1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000, 1_000_000_000, 10_000_000_000, 100_000_000_000, 1_000_000_000_000, 10_000_000_000_000, 100_000_000_000_000, 1_000_000_000_000_000, 10_000_000_000_000_000, 100_000_000_000_000_000, 1_000_000_000_000_000_000, 10_000_000_000_000_000_000,
+];
 
 pub(crate) fn write_finite_f32(out: &mut String, value: f32) {
     if value == 0.0 {
@@ -489,6 +573,11 @@ fn lay_out(out: &mut String, scientific: &str, plain: std::ops::RangeInclusive<i
         out.push_str(fraction);
     }
 }
+
+#[rustfmt::skip]
+const POW5: [u64; 28] = [
+    1, 5, 25, 125, 625, 3_125, 15_625, 78_125, 390_625, 1_953_125, 9_765_625, 48_828_125, 244_140_625, 1_220_703_125, 6_103_515_625, 30_517_578_125, 152_587_890_625, 762_939_453_125, 3_814_697_265_625, 19_073_486_328_125, 95_367_431_640_625, 476_837_158_203_125, 2_384_185_791_015_625, 11_920_928_955_078_125, 59_604_644_775_390_625, 298_023_223_876_953_125, 1_490_116_119_384_765_625, 7_450_580_596_923_828_125,
+];
 
 #[rustfmt::skip]
 const POW10: [f64; 309] = [
