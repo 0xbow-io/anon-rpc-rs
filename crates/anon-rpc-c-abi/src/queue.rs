@@ -10,7 +10,7 @@ use channel::mpsc;
 
 use crate::{
     error::{AbiError, Failure},
-    executor::{LOOP_NAME, Parker},
+    executor::{Parker, on_a_loop},
     handles,
     operation::Lease,
 };
@@ -146,8 +146,8 @@ fn next(receiver: &mut mpsc::Receiver<Posted>, context: &mut Context<'_>) -> Nex
 
 pub(crate) fn wait(handle: u64, tokens: &mut [u64], timeout_ms: u32) -> Result<usize, Failure> {
     assert!(
-        thread::current().name() != Some(LOOP_NAME),
-        "a queue's waiter never runs on the loop that posts to it"
+        !on_a_loop(),
+        "a queue's waiter never runs on a loop that posts to it"
     );
     let claim = handles::with(handle, |object| handles::queue(object).map(Queue::claim))??;
     let mut lease = Lease {

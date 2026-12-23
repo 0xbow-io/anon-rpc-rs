@@ -5,10 +5,11 @@ use std::{
 };
 
 use anon_rpc::{AnonRpcWorker, Body, ErrorCode, ReplacingOptions, WorkerPool, WorkerPoolOptions};
-use anon_rpc_wire::{Starter, WorkerStart, host};
+use anon_rpc_wire::{Start, Starter, WorkerStart, host};
 
 use crate::{
     error::{AbiError, Failure, status},
+    executor::Home,
     handles::{self, Object},
     json,
     operation::{self, Done, Operation},
@@ -152,10 +153,10 @@ fn require<T>(out: *mut T) -> Result<(), Failure> {
     Ok(())
 }
 
-fn replacing_init(init: &[u8]) -> Result<(ReplacingOptions, Starter), Failure> {
+fn replacing_init(init: &[u8]) -> Result<(ReplacingOptions, Start), Failure> {
     let init = json::replacing_init(init)?;
     let options = init.options().map_err(AbiError::from)?;
-    Ok((options, starter(init.start)?))
+    Ok((options, parsed_start(init.start)?))
 }
 
 fn pool_init(init: &[u8]) -> Result<(WorkerPoolOptions, Starter), Failure> {
@@ -166,11 +167,16 @@ fn pool_init(init: &[u8]) -> Result<(WorkerPoolOptions, Starter), Failure> {
 }
 
 fn starter(start: WorkerStart) -> Result<Starter, Failure> {
+    let start = parsed_start(start)?;
+    Ok(Arc::new(move || start.worker()))
+}
+
+fn parsed_start(start: WorkerStart) -> Result<Start, Failure> {
     #[cfg(target_os = "ios")]
     for dir in start.data_dirs() {
         crate::exclude_from_backup(&dir)?;
     }
-    Ok(start.starter().map_err(AbiError::from)?)
+    Ok(start.start().map_err(AbiError::from)?)
 }
 
 #[unsafe(no_mangle)]

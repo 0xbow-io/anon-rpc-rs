@@ -47,9 +47,9 @@ pub(crate) fn render(done: Done) -> Vec<u8> {
     match done {
         Done::Ready => b"null".to_vec(),
         Done::Log(entry) => anon_rpc_wire::render(&LogEntry::new(&entry)),
-        Done::Response(response) => {
+        Done::Response(response, home) => {
             let (parts, body) = response.into_parts();
-            let body = insert(Object::Body(ResponseBody::new(body)));
+            let body = insert(Object::Body(ResponseBody::new(body, home)));
             anon_rpc_wire::render(&ResponseHead::new(&parts, body))
         }
         Done::Buffered(parts, body, form) => {

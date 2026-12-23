@@ -108,7 +108,7 @@ For any other kind, `*out_request_body` receives 0, and the pointer can be null.
 - `anon_rpc_request_body_finish` ends the request body.
 - `anon_rpc_request_body_free` frees the request body handle. An unfinished body ends in an error, which fails its fetch.
 
-The blocking exports need a thread that isn't running an asynchronous runtime's tasks. `anon_rpc_operation_cancel`, `anon_rpc_body_cancel`, `anon_rpc_worker_close` and `anon_rpc_queue_close` wake them from another thread. The library runs one event-loop thread of its own, `anon-rpc-c-abi`, started on first use. A blocking export called on that thread fails with `internal-error` rather than wait on itself.
+The blocking exports need a thread that isn't running an asynchronous runtime's tasks. `anon_rpc_operation_cancel`, `anon_rpc_body_cancel`, `anon_rpc_worker_close` and `anon_rpc_queue_close` wake them from another thread. An operation runs on its worker's network thread, so a call crosses one thread boundary each way. A replacing worker runs on one network thread with every worker it starts. Calls of a pool's groups run on the library's own event-loop thread, `anon-rpc-c-abi`, started on first use. A blocking export called on one of the library's threads fails with `internal-error` rather than wait on itself.
 
 ## Completion queues
 

@@ -72,7 +72,7 @@ fn a_panic_inside_an_export_returns_internal_error() {
     unsafe { anon_rpc_worker_ready(worker, &raw mut operation) };
 
     let (sender, outcome) = std::sync::mpsc::channel();
-    crate::spawn(Box::pin(async move {
+    crate::executor::spawn(Box::pin(async move {
         let mut out = empty();
         let status = unsafe { anon_rpc_operation_wait(operation, &raw mut out) };
         let _ = sender.send((status, json(out)));

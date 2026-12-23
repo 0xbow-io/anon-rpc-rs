@@ -36,7 +36,7 @@ pub use anon_rpc_catalog::c_abi::{CAbiExport, CallShape, Ownership, c_abi_export
 
 mod executor;
 
-pub(crate) use executor::{block_on, spawn};
+pub(crate) use executor::block_on;
 
 #[cfg(any(target_os = "ios", kani))]
 #[expect(

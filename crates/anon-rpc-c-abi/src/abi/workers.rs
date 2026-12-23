@@ -59,7 +59,7 @@ pub unsafe extern "C" fn anon_rpc_worker_replacing(
         export(out_error, || {
             let (options, start) = replacing_init(input(init, init_len)?)?;
             require(out_worker)?;
-            let worker = AnonRpcWorker::replacing(move || start(), options);
+            let worker = AnonRpcWorker::replacing_on_loop(move |net| start.worker_on(net), options);
             output(out_worker, handles::insert(Object::Worker(worker)))
         })
     }
