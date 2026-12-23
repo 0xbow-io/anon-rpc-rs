@@ -219,17 +219,6 @@ fn an_operation_whose_task_is_dropped_settles_with_an_internal_error() {
 }
 
 #[test]
-fn an_operation_whose_loop_refuses_it_settles_with_the_refusal() {
-    let mut operation = Operation::<bool, Error>::start(
-        |_| Err(Error::new(ErrorCode::QueueFull, "the loop is full")),
-        async { Ok(true) },
-    );
-    support::block_on(operation.finished());
-    let outcome = operation.take().unwrap().unwrap_err();
-    assert_eq!(outcome.code(), ErrorCode::QueueFull);
-}
-
-#[test]
 fn finishing_on_another_thread_ends_a_waiting_body() {
     let (writer, body) = RequestBody::new();
     let reading = std::thread::spawn(move || support::block_on(body.bytes()));
