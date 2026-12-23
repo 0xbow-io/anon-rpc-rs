@@ -379,13 +379,17 @@ def ip_subtree(net):
     return ctx(7, n.network_address.packed + n.netmask.packed)
 
 
-def nc(permitted=(), excluded=()):
+def nc_value(permitted=(), excluded=()):
     fields = []
     if permitted:
         fields.append(ctx(0, b"".join(seq(g) for g in permitted), True))
     if excluded:
         fields.append(ctx(1, b"".join(seq(g) for g in excluded), True))
-    return ext("2.5.29.30", seq(*fields), True)
+    return seq(*fields)
+
+
+def nc(permitted=(), excluded=()):
+    return ext("2.5.29.30", nc_value(permitted, excluded), True)
 
 
 def ski(k):
@@ -841,12 +845,35 @@ def platform_suite():
         lines.append(f"# verification_real_world {name}")
         lines.append(f"server ee={hx(chain[0])} inter={hxl(chain[1:])} anchors={hxl(anchors)} "
                      f"dns={host.encode().hex()} time={real_time} result={result}")
+    # Constraints the relying party applies to every anchor of the line (`applied=`), as Mozilla
+    # limits the TUBITAK Kamu SM root to .tr; they hold beside any in the anchor certificate.
+    applied = lambda **k: nc_value(**k).hex()
+    tr = applied(permitted=[gn_dns(".tr")])
+    applied_cases = [
+        ("a .tr limit refuses example.com", ee["example.com-good"], [int1], [root1],
+         f"dns={b'example.com'.hex()}", mock_time, tr, "nameNotPermitted"),
+        ("a limit to example.com takes it", ee["example.com-good"], [int1], [root1],
+         f"dns={b'example.com'.hex()}", mock_time, applied(permitted=[gn_dns("example.com")]),
+         "ok"),
+        ("an excluded example.com refuses it", ee["example.com-good"], [int1], [root1],
+         f"dns={b'example.com'.hex()}", mock_time, applied(excluded=[gn_dns("example.com")]),
+         "nameExcluded"),
+        ("a DNS limit leaves an IP address name alone", ee["127.0.0.1-good"], [int1], [root1],
+         f"ip={v4.hex()}", mock_time, tr, "ok"),
+        ("a .tr limit refuses letsencrypt.org", chains["letsencrypt"][0][0],
+         chains["letsencrypt"][0][1:], chains["letsencrypt"][1],
+         f"dns={b'letsencrypt.org'.hex()}", real_time, tr, "nameNotPermitted"),
+    ]
+    for name, e, inter, anchors, ref, time, constraints, result in applied_cases:
+        lines.append(f"# applied constraints: {name}")
+        lines.append(f"server ee={hx(e)} inter={hxl(inter)} anchors={hxl(anchors)} {ref} "
+                     f"applied={constraints} time={time} result={result}")
     sources += [file_source(p) for p in sorted(real.glob("*_valid_*.crt"))] + \
         [file_source(ROOT_CERTS)]
     write_suite("platform-verifier.txt",
                 "rustls-platform-verifier 0.7.1's mock and real-world chains (anchors of the "
                 "real-world chains from webpki-root-certs 1.0.12)", sources, lines,
-                len(cases) + len(real_cases))
+                len(cases) + len(real_cases) + len(applied_cases))
 
 
 # Where the profile and rustls-webpki 0.103.17 differ on a name, and why.

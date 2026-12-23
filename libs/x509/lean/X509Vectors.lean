@@ -24,7 +24,7 @@ def suites : List (String × Nat) := [
   ("mtc-merkle.txt", 19),
   ("chromium-signed-data.txt", 37),
   ("webpki.txt", 6),
-  ("platform-verifier.txt", 21),
+  ("platform-verifier.txt", 26),
   ("rustls-names.txt", 191),
   ("rfc9881.txt", 18),
   ("pkits.txt", 72),

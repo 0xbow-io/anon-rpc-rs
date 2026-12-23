@@ -18,7 +18,8 @@ refused, which any refusal matches.
 * `selfsigned in result`: a certificate's signature under its own subject public key.
 * `path anchor certs time result`: `validatePath` (RFC 5280 §6.1) from the trust anchor
   certificate over `certs`, the anchor's child first.
-* `server ee inter anchors [mtc …] (dns | ip) time result`: `verifyServer`. `mtc` is a Merkle
+* `server ee inter anchors [mtc …] (dns | ip) [applied] time result`: `verifyServer`. `applied`
+  is a NameConstraints value every anchor of the line carries beside its own. `mtc` is a Merkle
   Tree CA certificate (`MtcCa.ofCertificate`) trusted beside `anchors`, extended by `cosigners`
   (`id:spki:alg` items), `required` and `quorumof` (cosigner IDs joined by `+`), `quorum`,
   `subtrees` (`log:start:end:hash` items) and `revoked` (`lo:hi` items, decimal).
@@ -187,8 +188,12 @@ def evalServer (fs : Fields) : Except String Outcome := do
     | none, some i => ReferenceId.ip <$> parseHex i
     | _, _ => throw "one of dns and ip"
   let mtc ← parseMtc fs
+  let applied ← (fs.lookup "applied").mapM parseHex
   let r : Except Error Unit := do
     let mut tas ← anchors.mapM decodeAnchor
+    if let some a := applied then
+      let nc ← NameConstraints.decode a
+      tas := tas.map fun t => { t with applied := some nc }
     if let some m := mtc then
       tas := tas ++ [← TrustAnchor.ofMtcCa (← m.build)]
     verifyServer tas ee inter time ref

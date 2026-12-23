@@ -7,7 +7,6 @@ const IPV4_PARTS: usize = 4;
 const IPV6_PIECES: usize = 8;
 const IPV6_PIECE_DIGITS: usize = 4;
 const IPV6_IPV4_NUMBERS: u8 = 4;
-const PUNYCODE_PREFIX: &str = "xn--";
 
 enum Number {
     Valid(u32),
@@ -84,12 +83,6 @@ pub(crate) fn parse(host: &str, serialization: &mut String) -> Result<HostKind, 
     let domain = serialization.get_mut(start..).unwrap_or_default();
     domain.make_ascii_lowercase();
     let domain: &str = domain;
-    if domain
-        .split('.')
-        .any(|label| label.starts_with(PUNYCODE_PREFIX))
-    {
-        return Err(ParseError::Unsupported);
-    }
     if ends_in_a_number(domain) {
         let address = parse_ipv4(domain)?;
         serialization.truncate(start);

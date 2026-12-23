@@ -76,8 +76,8 @@ theorem scheme_fits (code : Std.U16) (key : x509_verify.signature.PublicKey) :
       exact ⟨_, rfl, rfl⟩
 
 theorem offered_schemes : verify.OFFERED_SCHEMES.val.map (·.val) =
-    [0x0905, 0x0906, 0x0904, 0x0403, 0x0503, 0x0807, 0x0804, 0x0805, 0x0806, 0x0401, 0x0501,
-      0x0601] := by
+    [0x0403, 0x0503, 0x0807, 0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0904, 0x0905,
+      0x0906] := by
   simp [verify.OFFERED_SCHEMES, Array.make, global_simps]
 
 /-- Section 4.5.2's signed content. -/

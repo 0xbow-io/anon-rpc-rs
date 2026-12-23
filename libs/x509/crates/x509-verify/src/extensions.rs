@@ -303,6 +303,12 @@ pub struct NameConstraints<'a> {
     pub excluded: Option<&'a [u8]>,
 }
 
+impl<'a> NameConstraints<'a> {
+    pub fn decode(der: &'a [u8]) -> Result<Self, Error> {
+        name_constraints(der)
+    }
+}
+
 fn name_constraints(v: &[u8]) -> Result<NameConstraints<'_>, Error> {
     let e = Reader::only(v, der::SEQUENCE)?;
     let mut r = Reader::new(e.contents);

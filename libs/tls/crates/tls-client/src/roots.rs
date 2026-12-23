@@ -1,6 +1,7 @@
 use alloc::vec::Vec;
 
 use x509_verify::cert::{Certificate, Name};
+use x509_verify::extensions::NameConstraints;
 use x509_verify::path::{ReferenceId, TrustAnchor, verify_server};
 use x509_verify::scan::{Step, Test, each, position};
 use x509_verify::signature::Verifier;
@@ -9,10 +10,15 @@ use x509_verify::{DateTime, Error};
 use crate::messages::MAX_CERTIFICATES;
 use crate::verify::ServerVerifier;
 
+mod applied;
+
+pub use applied::{Applied, MOZILLA_APPLIED, applied_constraints};
+
 struct Root {
     der: Vec<u8>,
     rdns: Vec<u8>,
     subject: Vec<u8>,
+    applied: Option<Vec<u8>>,
 }
 
 impl Root {
@@ -24,7 +30,12 @@ impl Root {
     }
 
     fn anchor(&self) -> Result<TrustAnchor<'_>, Error> {
-        TrustAnchor::from_certificate(&Certificate::decode(&self.der)?)
+        let anchor = TrustAnchor::from_certificate(&Certificate::decode(&self.der)?)?;
+        let Some(applied) = &self.applied else {
+            return Ok(anchor);
+        };
+        let applied = NameConstraints::decode(applied)?;
+        Ok(anchor.with_applied_constraints(applied))
     }
 }
 
@@ -40,13 +51,25 @@ impl Roots {
     }
 
     pub fn add(&mut self, der: Vec<u8>) -> Result<(), Error> {
-        let (rdns, subject) = {
+        let (rdns, subject, applied) = {
             let certificate = Certificate::decode(&der)?;
             TrustAnchor::from_certificate(&certificate)?;
+            let applied = match applied_constraints(&certificate) {
+                Some(constraints) => {
+                    NameConstraints::decode(constraints)?;
+                    Some(constraints.to_vec())
+                }
+                None => None,
+            };
             let name = certificate.tbs.subject;
-            (name.rdns.to_vec(), name.encoding.to_vec())
+            (name.rdns.to_vec(), name.encoding.to_vec(), applied)
         };
-        self.list.push(Root { der, rdns, subject });
+        self.list.push(Root {
+            der,
+            rdns,
+            subject,
+            applied,
+        });
         Ok(())
     }
 }

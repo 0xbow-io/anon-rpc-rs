@@ -19,6 +19,17 @@ const JOINS: &[(&str, &str, Result<&str, ParseError>)] = &[
     (RFC_BASE, "../../../g", Ok("http://a/g")),
     (RFC_BASE, "", Ok("http://a/b/c/d;p?q")),
     (
+        RFC_BASE,
+        "http://xn--nxasmq6b.com/",
+        Ok("http://xn--nxasmq6b.com/"),
+    ),
+    (RFC_BASE, "http://a.XN--p1ai/", Ok("http://a.xn--p1ai/")),
+    (
+        RFC_BASE,
+        "http://a.b.c.xn--pokxncvks",
+        Ok("http://a.b.c.xn--pokxncvks/"),
+    ),
+    (
         "https://api.example.com/v1/x",
         "https://cdn.example.com/y",
         Ok("https://cdn.example.com/y"),
@@ -66,8 +77,6 @@ const REFUSALS: &[(&str, ParseError)] = &[
     ("http://1.2.3.256/", ParseError::Ipv4),
     ("http://[::1/", ParseError::Ipv6),
     ("http://[1:2:3:4:5:6:7:8:9]/", ParseError::Ipv6),
-    ("http://xn--nxasmq6b.com/", ParseError::Unsupported),
-    ("http://a.XN--p1ai/", ParseError::Unsupported),
     ("http://b\u{fc}cher.de/", ParseError::Unsupported),
     ("http://%41/", ParseError::Unsupported),
 ];

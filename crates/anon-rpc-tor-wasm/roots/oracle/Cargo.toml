@@ -1,7 +1,7 @@
 [package]
 name = "anon-rpc-tor-wasm-roots-oracle"
 version = "0.0.0"
-description = "Checks that anon-rpc-tor-wasm's roots file holds the certificates of webpki-root-certs, octet for octet."
+description = "Checks that anon-rpc-tor-wasm's roots file holds the certificates of webpki-root-certs, octet for octet, and that every bundled root carries the name constraints webpki-roots applies."
 publish = false
 edition = "2024"
 rust-version = "1.94.1"
@@ -26,3 +26,7 @@ allow_attributes_without_reason = "deny"
 anon-rpc-tor-wasm = { path = "../.." }
 # Oracle: the Mozilla roots that roots/webpki-root-certs.bin must hold, octet for octet.
 webpki-root-certs = "=1.0.12"
+# Oracle: the name constraints Mozilla applies to a root, from CCADB, that the root's certificate omits.
+webpki-roots = "=1.0.12"
+tls-client = { path = "../../../../libs/tls/crates/tls-client" }
+x509-verify = { path = "../../../../libs/x509/crates/x509-verify" }

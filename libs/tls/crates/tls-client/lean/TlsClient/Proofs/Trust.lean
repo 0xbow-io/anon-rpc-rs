@@ -30,11 +30,106 @@ def TrustLaw {T : Type} (inst : verify.ServerVerifier T) (trust : T) (answer : A
         Match (fun _ _ => True) x
           (answer (bytes ee.val) (octetsOf inters) (dateTime now) (refOf server)) ⦄
 
+/-! ## Mozilla's applied constraints -/
+
+/-- The rows of `MOZILLA_APPLIED` as octets: a root's subject and key encodings and the
+NameConstraints value Mozilla applies to that root beside any its certificate carries. The roots
+oracle (`crates/anon-rpc-tor-wasm/roots/oracle`) checks the rows against webpki-roots. -/
+def mozillaApplied : List (Bytes × Bytes × Bytes) :=
+  roots.applied.MOZILLA_APPLIED.val.map fun r =>
+    (bytes r.subject.val, bytes r.spki.val, bytes r.constraints.val)
+
+/-- Whether a row names a certificate's subject and key. -/
+def names (c : X509.Spec.Certificate) (r : Bytes × Bytes × Bytes) : Bool :=
+  decide (r.1 = c.tbs.subject.encoding) && decide (r.2.1 = c.tbs.spki.encoding)
+
+/-- The constraints Mozilla applies to a root certificate: those of the first row that names it. -/
+def appliedOf (c : X509.Spec.Certificate) : Option Bytes :=
+  (mozillaApplied.find? (names c)).map fun r => r.2.2
+
+theorem applied_row {i : Nat} {row : roots.applied.Applied}
+    (h : roots.applied.MOZILLA_APPLIED.val[i]? = some row) :
+    mozillaApplied[i]? = some (bytes row.subject.val, bytes row.spki.val, bytes row.constraints.val) := by
+  simp [mozillaApplied, List.getElem?_map, h]
+
+theorem holds_at_spec (c : x509_verify.cert.Certificate) (i : Std.Usize) (hi : i.val < 1) :
+    roots.applied.Holds.Insts.X509_verifyScanTest.at c i ⦃ b =>
+      b = match mozillaApplied[i.val]? with
+        | some r => names (certOf c) r
+        | none => false ⦄ := by
+  obtain ⟨row, hrow⟩ := array_some roots.applied.MOZILLA_APPLIED (i := i.val) (by simpa using hi)
+  unfold roots.applied.Holds.Insts.X509_verifyScanTest.at
+  rw [array_get hrow, applied_row hrow]
+  have e1 : (certOf c).tbs.subject.encoding = bytes c.tbs.subject.encoding.val := rfl
+  have e2 : (certOf c).tbs.spki.encoding = bytes c.tbs.spki.encoding.val := rfl
+  simp only [bind_ok, slice_eq_spec, names, e1, e2]
+  by_cases h1 : bytes row.subject.val = bytes c.tbs.subject.encoding.val <;> simp [h1, WP.spec_ok]
+
+/-- **`applied_constraints` finds the constraints Mozilla applies to a certificate**, by its
+subject and key. -/
+theorem applied_constraints_spec (c : x509_verify.cert.Certificate) :
+    roots.applied.applied_constraints c ⦃ o =>
+      o.map (fun s => bytes s.val) = appliedOf (certOf c) ⦄ := by
+  have hlen : roots.applied.MOZILLA_APPLIED.val.length = 1 := by
+    simpa using roots.applied.MOZILLA_APPLIED.property
+  have hml : mozillaApplied.length = 1 := by simp [mozillaApplied, hlen]
+  unfold roots.applied.applied_constraints
+  simp only [lift, bind_ok]
+  refine WP.spec_bind (position_spec roots.applied.Holds.Insts.X509_verifyScanTest c _
+    (fun i => match mozillaApplied[i]? with | some r => names (certOf c) r | none => false)
+    (fun i hi => holds_at_spec c i (by simpa [Array.to_slice, Slice.len, hlen] using hi))) ?_
+  intro o ho
+  have hcount : (Slice.len (Array.to_slice roots.applied.MOZILLA_APPLIED)).val = 1 := by
+    simp [Array.to_slice, Slice.len, hlen]
+  cases o with
+  | none =>
+    simp only [tls_client.core.option.Option.Insts.CoreOpsTry_traitTry.branch, bind_ok,
+      tls_client.core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual,
+      WP.spec_ok, Option.map_none]
+    symm
+    unfold appliedOf
+    rw [Option.map_eq_none_iff, List.find?_eq_none]
+    intro r hr
+    obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hr
+    have := ho k (by rw [hcount]; omega)
+    rw [List.getElem?_eq_getElem hk] at this
+    simpa using this
+  | some k =>
+    obtain ⟨hk, hf, -⟩ := ho
+    rw [hcount] at hk
+    simp only [tls_client.core.option.Option.Insts.CoreOpsTry_traitTry.branch, bind_ok]
+    obtain ⟨row, hrow⟩ := array_some roots.applied.MOZILLA_APPLIED (i := k.val) (by simpa using hk)
+    rw [array_get hrow]
+    try simp only [bind_ok]
+    rw [WP.spec_ok]
+    try simp only [Option.map_some]
+    have hm := applied_row hrow
+    rw [hm] at hf
+    have hk0 : k.val = 0 := by omega
+    unfold appliedOf
+    have hfirst : mozillaApplied.find? (names (certOf c)) =
+        some (bytes row.subject.val, bytes row.spki.val, bytes row.constraints.val) := by
+      rw [hk0] at hm
+      obtain ⟨r, rest, he⟩ : ∃ r rest, mozillaApplied = r :: rest := by
+        cases h : mozillaApplied with
+        | nil => simp [h] at hml
+        | cons r rest => exact ⟨r, rest, rfl⟩
+      rw [he] at hm ⊢
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at hm
+      subst hm
+      simp [hf]
+    rw [hfirst]
+    rfl
+
 /-! ## One root -/
 
-/-- The anchor of a root certificate's octets. -/
-def anchorOf (der : Bytes) : Except X509.Spec.Error TrustAnchor :=
-  X509.Spec.Certificate.decode der >>= TrustAnchor.ofCertificate
+/-- The anchor of a root certificate's octets, with the constraints Mozilla applies to it. -/
+def anchorOf (der : Bytes) : Except X509.Spec.Error TrustAnchor := do
+  let c ← X509.Spec.Certificate.decode der
+  let a ← TrustAnchor.ofCertificate c
+  match appliedOf c with
+  | none => pure a
+  | some nc => pure { a with applied := some (← X509.Spec.NameConstraints.decode nc) }
 
 theorem anchor_subject {c : X509.Spec.Certificate} {a : TrustAnchor}
     (h : TrustAnchor.ofCertificate c = .ok a) : a.subject = c.tbs.subject := by
@@ -47,9 +142,12 @@ theorem anchor_subject {c : X509.Spec.Certificate} {a : TrustAnchor}
 def rootName (r : roots.Root) : x509_verify.cert.Name :=
   ⟨alloc.vec.Vec.deref r.rdns, alloc.vec.Vec.deref r.subject⟩
 
-/-- A root stands for an anchor: its octets decode to that anchor, whose subject it copied. -/
+/-- A root stands for an anchor: its octets decode to that anchor, whose subject it copied, and
+it copied the constraints Mozilla applies to it. -/
 structure RootOk (r : roots.Root) (a : TrustAnchor) : Prop where
   anchor : anchorOf (bytes r.der.val) = .ok a
+  applied : ∃ c, X509.Spec.Certificate.decode (bytes r.der.val) = .ok c ∧
+    r.applied.map (fun v => bytes v.val) = appliedOf c
   nameOk : NameOk (rootName r)
   subject : a.subject = nameOf (rootName r)
 
@@ -73,30 +171,34 @@ theorem to_vec_spec (s : Slice Std.U8) :
   intro v hv
   rw [hv]; simp [alloc.vec.Vec.val]
 
-/-- **`Roots::add` trusts exactly the certificates that make a trust anchor**, and leaves the store
-alone when it refuses one. -/
-theorem roots_add {self : roots.Roots} {anchors : List TrustAnchor} (h : RootsRep self anchors)
-    (der : alloc.vec.Vec Std.U8) (hroom : self.list.length < Usize.max) :
-    roots.Roots.add self der ⦃ x => match x.1 with
-      | .Ok _ => ∃ a, anchorOf (bytes der.val) = .ok a ∧ RootsRep x.2 (anchors ++ [a]) ∧
-          x.2.list.length = self.list.length + 1
-      | .Err e => anchorOf (bytes der.val) = .error (errE e) ∧ x.2 = self ⦄ := by
-  unfold roots.Roots.add anchorOf
-  refine WP.spec_bind (certificate_decode_spec (alloc.vec.Vec.deref der)) ?_
-  intro x hx
-  rcases match_cases hx with ⟨c, b, rfl, hs, rfl, hc⟩ | ⟨e, rfl, hs⟩
-  swap
-  · rw [deref_val] at hs
-    rw [hs]; refused; exact ⟨trivial, trivial⟩
-  rw [deref_val] at hs
-  rw [hs]
-  accepted
-  refine WP.spec_bind (from_certificate_spec c hc) ?_
-  intro x hx
-  rcases match_cases hx with ⟨t, a, rfl, ha, hr⟩ | ⟨e, rfl, ha⟩
-  swap
-  · rw [ha]; refused; exact ⟨trivial, trivial⟩
-  accepted
+theorem anchor_of_eq {der : Bytes} {c : X509.Spec.Certificate} {a : TrustAnchor}
+    (hd : X509.Spec.Certificate.decode der = .ok c) (ha : TrustAnchor.ofCertificate c = .ok a) :
+    anchorOf der = match appliedOf c with
+      | none => .ok a
+      | some nc => (X509.Spec.NameConstraints.decode nc).map fun n => { a with applied := some n } := by
+  unfold anchorOf
+  rw [hd, cert_bind_ok, ha, cert_bind_ok]
+  cases appliedOf c with
+  | none => rfl
+  | some nc =>
+    simp only
+    cases X509.Spec.NameConstraints.decode nc <;> rfl
+
+/-- The root `Roots::add` pushes, once its octets decoded to `c`. -/
+theorem push_root {self : roots.Roots} {anchors : List TrustAnchor} (h : RootsRep self anchors)
+    (der : alloc.vec.Vec Std.U8) (c : x509_verify.cert.Certificate) (hc : CertOk c)
+    (hs : X509.Spec.Certificate.decode (bytes der.val) = .ok (certOf c))
+    (applied : Option (alloc.vec.Vec Std.U8)) {a : TrustAnchor}
+    (happ : applied.map (fun v => bytes v.val) = appliedOf (certOf c))
+    (ha : anchorOf (bytes der.val) = .ok a) (hsub : a.subject = (certOf c).tbs.subject)
+    (hroom : self.list.length < Usize.max) :
+    (do
+      let rdns ← alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.rdns
+      let subject ← alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.encoding
+      let v ← alloc.vec.Vec.push self.list ({ der, rdns, subject, applied } : roots.Root)
+      ok ((core.result.Result.Ok () : core.result.Result Unit x509_verify.error.Error),
+        ({ list := v } : roots.Roots))) ⦃ x => RootsRep x.2 (anchors ++ [a]) ∧
+          x.2.list.length = self.list.length + 1 ∧ x.1 = .Ok () ⦄ := by
   refine WP.spec_bind (to_vec_spec _) ?_
   intro rdns hrdns
   refine WP.spec_bind (to_vec_spec _) ?_
@@ -104,19 +206,78 @@ theorem roots_add {self : roots.Roots} {anchors : List TrustAnchor} (h : RootsRe
   refine WP.spec_bind (alloc.vec.Vec.push_spec self.list _ hroom) ?_
   intro v hv
   simp only [WP.spec_ok]
-  have hname : rootName ⟨der, rdns, subject⟩ = c.tbs.subject := by
+  have hname : rootName ⟨der, rdns, subject, applied⟩ = c.tbs.subject := by
     unfold rootName
     rw [show alloc.vec.Vec.deref rdns = c.tbs.subject.rdns from
         slice_ext (by rw [deref_val]; exact hrdns),
       show alloc.vec.Vec.deref subject = c.tbs.subject.encoding from
         slice_ext (by rw [deref_val]; exact hsubject)]
-  refine ⟨a, ha, ?_, by simp [alloc.vec.Vec.length, hv]⟩
+  refine ⟨?_, by simp [alloc.vec.Vec.length, hv], by simp⟩
   unfold RootsRep
   simp only [hv]
-  refine List.rel_append h (.cons ⟨?_, ?_, ?_⟩ .nil)
-  · unfold anchorOf; rw [hs]; exact ha
+  refine List.rel_append h (.cons ⟨ha, ⟨certOf c, hs, happ⟩, ?_, ?_⟩ .nil)
   · rw [hname]; exact hc.tbs.subject
-  · rw [hname]; exact anchor_subject ha
+  · rw [hname, hsub]; rfl
+
+/-- **`Roots::add` trusts exactly the certificates that make a trust anchor**, with the
+constraints Mozilla applies to it, and leaves the store alone when it refuses one. -/
+theorem roots_add {self : roots.Roots} {anchors : List TrustAnchor} (h : RootsRep self anchors)
+    (der : alloc.vec.Vec Std.U8) (hroom : self.list.length < Usize.max) :
+    roots.Roots.add self der ⦃ x => match x.1 with
+      | .Ok _ => ∃ a, anchorOf (bytes der.val) = .ok a ∧ RootsRep x.2 (anchors ++ [a]) ∧
+          x.2.list.length = self.list.length + 1
+      | .Err e => anchorOf (bytes der.val) = .error (errE e) ∧ x.2 = self ⦄ := by
+  unfold roots.Roots.add
+  refine WP.spec_bind (certificate_decode_spec (alloc.vec.Vec.deref der)) ?_
+  intro x hx
+  rcases match_cases hx with ⟨c, b, rfl, hs, rfl, hc⟩ | ⟨e, rfl, hs⟩
+  swap
+  · rw [deref_val] at hs
+    unfold anchorOf
+    rw [hs]; refused; exact ⟨trivial, trivial⟩
+  rw [deref_val] at hs
+  accepted
+  refine WP.spec_bind (from_certificate_spec c hc) ?_
+  intro x hx
+  rcases match_cases hx with ⟨t, a, rfl, ha, hr⟩ | ⟨e, rfl, ha⟩
+  swap
+  · unfold anchorOf
+    rw [hs, cert_bind_ok, ha]; refused; exact ⟨trivial, trivial⟩
+  accepted
+  have hsub : a.subject = (certOf c).tbs.subject := anchor_subject ha
+  have heq := anchor_of_eq hs ha
+  refine WP.spec_bind (applied_constraints_spec c) ?_
+  intro o ho
+  cases o with
+  | none =>
+    simp only [Option.map_none] at ho
+    rw [← ho] at heq
+    simp only at heq ⊢
+    refine WP.spec_mono (push_root h der c hc hs none (by simpa using ho) heq hsub hroom) ?_
+    rintro ⟨r, s'⟩ ⟨h1, h2, h3⟩
+    simp only at h3; subst h3
+    exact ⟨a, heq, h1, h2⟩
+  | some k =>
+    simp only [Option.map_some] at ho
+    rw [← ho] at heq
+    simp only at heq ⊢
+    refine WP.spec_bind (name_constraints_decode_spec k) ?_
+    intro y hy
+    rcases match_cases hy with ⟨n, n', rfl, hd, hn⟩ | ⟨e, rfl, hd⟩
+    swap
+    · rw [hd] at heq
+      refused
+      exact ⟨heq, trivial⟩
+    rw [hd] at heq
+    accepted
+    refine WP.spec_bind (to_vec_spec k) ?_
+    intro v hv
+    have hv' : (some v).map (fun v => bytes v.val) = appliedOf (certOf c) := by
+      rw [← ho]; simp [hv]
+    refine WP.spec_mono (push_root h der c hc hs (some v) hv' heq (by rw [← hsub]) hroom) ?_
+    rintro ⟨r, s'⟩ ⟨h1, h2, h3⟩
+    simp only at h3; subst h3
+    exact ⟨_, heq, h1, h2⟩
 
 /-- Adds certificates in order and leaves out each one that `add` refuses. -/
 def addAll (self : roots.Roots) : List (alloc.vec.Vec Std.U8) → Result roots.Roots
@@ -157,23 +318,55 @@ theorem roots_built (ders : List (alloc.vec.Vec Std.U8)) : ∀ {self : roots.Roo
 theorem root_anchor {r : roots.Root} {a : TrustAnchor} (h : RootOk r a) :
     roots.Root.anchor r ⦃ x => ∃ t, x = .Ok t ∧ AnchorRel t a ⦄ := by
   have hd := h.anchor
-  unfold anchorOf at hd
+  obtain ⟨c0, hc0, happ⟩ := h.applied
   unfold roots.Root.anchor
   refine WP.spec_bind (certificate_decode_spec (alloc.vec.Vec.deref r.der)) ?_
   intro x hx
   rcases match_cases hx with ⟨c, b, rfl, hs, rfl, hc⟩ | ⟨e, rfl, hs⟩
   swap
   · rw [deref_val] at hs
+    unfold anchorOf at hd
     rw [hs, cert_bind_err] at hd; cases hd
   rw [deref_val] at hs
-  rw [hs, cert_bind_ok] at hd
+  rw [hs] at hc0
+  cases hc0
   accepted
-  refine WP.spec_mono (from_certificate_spec c hc) ?_
+  refine WP.spec_bind (from_certificate_spec c hc) ?_
   intro x hx
-  rw [hd] at hx
-  cases x with
-  | Err e => exact hx.elim
-  | Ok t => exact ⟨t, rfl, hx⟩
+  rcases match_cases hx with ⟨t, a0, rfl, ha0, hr⟩ | ⟨e, rfl, ha0⟩
+  swap
+  · unfold anchorOf at hd
+    rw [hs, cert_bind_ok, ha0, cert_bind_err] at hd; cases hd
+  accepted
+  rw [anchor_of_eq hs ha0] at hd
+  cases hap : r.applied with
+  | none =>
+    rw [hap] at happ
+    simp only [Option.map_none] at happ
+    rw [← happ] at hd
+    simp only at hd
+    cases hd
+    simp only [WP.spec_ok]
+    exact ⟨t, rfl, hr⟩
+  | some v =>
+    rw [hap] at happ
+    simp only [Option.map_some] at happ
+    rw [← happ] at hd
+    simp only at hd
+    refine WP.spec_bind (name_constraints_decode_spec (alloc.vec.Vec.deref v)) ?_
+    intro y hy
+    rw [deref_val] at hy
+    rcases match_cases hy with ⟨n, n', rfl, hn, hrel⟩ | ⟨e, rfl, hn⟩
+    swap
+    · rw [hn] at hd; cases hd
+    rw [hn] at hd
+    simp only [Except.map] at hd
+    cases hd
+    accepted
+    refine WP.spec_bind (with_applied_constraints_spec hr hrel) ?_
+    intro t1 ht1
+    simp only [WP.spec_ok]
+    exact ⟨t1, rfl, ht1⟩
 
 /-! ## The issuers a server presented -/
 

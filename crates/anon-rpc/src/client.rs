@@ -234,7 +234,11 @@ fn encode_head(out: &mut Vec<u8>, head: &Head<'_>, body: &Body) -> Result<(), Er
         None => Some(("transfer-encoding", b"chunked")),
     };
     let mut all = std::iter::once(("host", head.authority.as_bytes()))
-        .chain(head.headers.iter().filter(|(name, _)| !is_framing(name)))
+        .chain(
+            head.headers
+                .iter()
+                .filter(|(name, _)| !http1::set_by_client(name)),
+        )
         .chain(framing);
     let mut fields: [(&str, &[u8]); HEAD_FIELDS_MAX] = [("", &[]); HEAD_FIELDS_MAX];
     let mut count = 0;
@@ -263,12 +267,6 @@ fn decimal(mut value: u64, digits: &mut [u8; LENGTH_DIGITS_MAX]) -> &[u8] {
         }
     }
     digits.get(start..).unwrap_or_default()
-}
-
-fn is_framing(name: &str) -> bool {
-    ["host", "content-length", "transfer-encoding", "connection"]
-        .iter()
-        .any(|framing| name.eq_ignore_ascii_case(framing))
 }
 
 fn needs_length(method: &str) -> bool {
