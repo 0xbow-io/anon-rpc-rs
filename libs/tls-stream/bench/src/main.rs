@@ -4,6 +4,8 @@
 )]
 
 mod direct;
+#[cfg(feature = "heap")]
+mod heap;
 mod ours;
 mod raw;
 mod scenario;
@@ -144,7 +146,7 @@ fn main() {
     let root = hex(&chain.root);
     let only: Option<&str> = arguments.first().map(String::as_str);
     for (name, _) in SCENARIOS {
-        if only.is_some_and(|only| only != name) {
+        if only.is_some_and(|only| only != name) || (only.is_none() && name == "heap-64") {
             continue;
         }
         for client in CLIENTS {
