@@ -17,6 +17,7 @@ use crate::{
     Error, ErrorCode, LogEntry, Request, Response,
     base::Base,
     fetch::{self, Caller, Inner, Route, Span, Term, Ticket, Trip},
+    host::HostLoop,
     log::{Logs, Retained, Taker},
     pool::Group,
     replacing::Replacing,
@@ -34,7 +35,8 @@ pub(crate) const ISOLATION_KEYS_MAX: usize = 4096;
 pub(crate) const BOOTSTRAP_EVENTS_MAX: u32 = 1 << 20;
 pub(crate) const NOTES_PER_TURN_MAX: u32 = 64;
 
-const _: () = assert!(TASKS_MAX + 64 <= poll_loop::TASKS_MAX as usize);
+const _: () =
+    assert!(TASKS_MAX + 64 + poll_loop::HOST_TASKS_MAX as usize <= poll_loop::TASKS_MAX as usize);
 const _: () = assert!(PENDING_MAX <= TASKS_MAX);
 
 #[derive(Clone)]
@@ -69,7 +71,13 @@ pub(crate) struct Own {
     mailbox: mpsc::Sender<Command>,
     closer: mpsc::Sender<Error>,
     context: fetch::Context,
-    runtime: Option<poll_loop::Runtime>,
+    host: HostLoop,
+    home: Home,
+}
+
+pub(crate) enum Home {
+    Started(poll_loop::Runtime),
+    Joined,
 }
 
 pub(crate) enum Command {
@@ -132,6 +140,37 @@ impl AnonRpcWorker {
         })
     }
 
+    #[cfg(feature = "tor")]
+    #[doc(hidden)]
+    pub fn tor_on(config: TorConfig, net: &Arc<dyn Net>) -> AnonRpcWorker {
+        let joined = net.clone();
+        let client: ClientStart =
+            Box::pin(async move { crate::tor::native_client(&joined, config) });
+        match TlsRoots::mozilla() {
+            Ok(roots) => AnonRpcWorker::spawn(net, Home::Joined, client, true, &roots),
+            Err(error) => AnonRpcWorker::failed(error),
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn direct_on(net: &Arc<dyn Net>) -> AnonRpcWorker {
+        let joined = net.clone();
+        let client: ClientStart = Box::pin(async move { plain_client(&joined, true) });
+        match TlsRoots::mozilla() {
+            Ok(roots) => AnonRpcWorker::spawn(net, Home::Joined, client, true, &roots),
+            Err(error) => AnonRpcWorker::failed(error),
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn host_loop(&self) -> Option<HostLoop> {
+        match &*self.handle {
+            Handle::Own(own) => Some(own.host.clone()),
+            Handle::Replacing(replacing) => replacing.host_loop(),
+            Handle::Group(_) | Handle::Failed(_) => None,
+        }
+    }
+
     #[cfg(feature = "test-route")]
     #[doc(hidden)]
     pub fn for_tests(
@@ -143,11 +182,11 @@ impl AnonRpcWorker {
             name: "anon-rpc-test-worker".to_owned(),
             storage_dir: None,
         };
-        let mut started = None;
+        let mut home = Home::Joined;
         let net: Arc<dyn Net> = if let Some(net) = net {
             net
         } else if let Ok(runtime) = poll_loop::Runtime::start(config) {
-            started = Some(runtime.clone());
+            home = Home::Started(runtime.clone());
             Arc::new(runtime)
         } else {
             return AnonRpcWorker::failed(Error::new(
@@ -161,7 +200,7 @@ impl AnonRpcWorker {
         };
         let shared = SharedClient::fixed(tor, &*net);
         let client: ClientStart = Box::pin(async move { Ok((shared?, Vec::new())) });
-        AnonRpcWorker::spawn(&net, started, client, true, &roots)
+        AnonRpcWorker::spawn(&net, home, client, true, &roots)
     }
 
     #[doc(hidden)]
@@ -202,7 +241,7 @@ impl AnonRpcWorker {
             Ok(runtime) => {
                 let net: Arc<dyn Net> = Arc::new(runtime.clone());
                 let client = client(net.clone());
-                AnonRpcWorker::spawn(&net, Some(runtime), client, logs_open, roots)
+                AnonRpcWorker::spawn(&net, Home::Started(runtime), client, logs_open, roots)
             }
             Err(_) => AnonRpcWorker::failed(Error::new(
                 ErrorCode::InternalError,
@@ -213,7 +252,7 @@ impl AnonRpcWorker {
 
     fn spawn(
         net: &Arc<dyn Net>,
-        runtime: Option<poll_loop::Runtime>,
+        home: Home,
         client: ClientStart,
         logs_open: bool,
         roots: &TlsRoots,
@@ -259,7 +298,8 @@ impl AnonRpcWorker {
             mailbox,
             closer,
             context,
-            runtime,
+            host: HostLoop::new(net.clone()),
+            home,
         }))
     }
 
@@ -332,7 +372,9 @@ impl AnonRpcWorker {
         };
         match &*self.handle {
             Handle::Own(own) => {
-                let runtime = own.runtime.as_ref().ok_or_else(unsupported)?;
+                let Home::Started(runtime) = &own.home else {
+                    return Err(unsupported());
+                };
                 runtime.driver().map_err(|error| {
                     Error::new(
                         ErrorCode::Unsupported,
@@ -433,6 +475,7 @@ impl Own {
     ) -> Result<T, Error> {
         let (reply, answer) = oneshot::channel();
         self.mailbox
+            .clone()
             .send(command(reply))
             .await
             .map_err(|_| Error::closed())?;
@@ -468,12 +511,12 @@ pub(crate) fn is_canceled<T>(sender: &mut oneshot::Sender<T>) -> bool {
 
 async fn boot(
     client: ClientStart,
-    inner: mpsc::Sender<Inner>,
+    mut inner: mpsc::Sender<Inner>,
     closer: mpsc::Sender<Error>,
     mut term: oneshot::Receiver<Error>,
 ) {
     let booted =
-        crate::client::guarded(bootstrap(client, &inner, closer), &mut term, |_| false).await;
+        crate::client::guarded(bootstrap(client, &mut inner, closer), &mut term, |_| false).await;
     let Ok(booted) = booted else {
         return;
     };
@@ -483,7 +526,7 @@ async fn boot(
     };
     let _ = inner.send(Inner::Booted(Box::new(booted))).await;
     if let Some(mut notes) = notes {
-        let forward = forward_notes(&mut notes, &inner);
+        let forward = forward_notes(&mut notes, &mut inner);
         let _ = crate::client::guarded(forward, &mut term, |_| false).await;
     }
 }
@@ -498,7 +541,7 @@ fn drain_notes(notes: &mut Notes, inner: &mpsc::Sender<Inner>, cx: &mut Context<
     cx.waker().wake_by_ref();
 }
 
-async fn forward_notes(notes: &mut Notes, inner: &mpsc::Sender<Inner>) {
+async fn forward_notes(notes: &mut Notes, inner: &mut mpsc::Sender<Inner>) {
     // Bound: each turn forwards one note, and the loop ends when the Tor client closes.
     while let Some(note) = poll_fn(|cx| notes.as_mut().poll_next(cx)).await {
         if inner.send(Inner::Note(note)).await.is_err() {
@@ -509,7 +552,7 @@ async fn forward_notes(notes: &mut Notes, inner: &mpsc::Sender<Inner>) {
 
 async fn bootstrap(
     client: ClientStart,
-    inner: &mpsc::Sender<Inner>,
+    inner: &mut mpsc::Sender<Inner>,
     closer: mpsc::Sender<Error>,
 ) -> Result<(Route, Notes), Error> {
     let (client, moves) = client.await?;
@@ -549,7 +592,7 @@ async fn bootstrap(
 async fn bootstrap_tor(
     tor: &Arc<dyn Tor>,
     notes: &mut Notes,
-    inner: &mpsc::Sender<Inner>,
+    inner: &mut mpsc::Sender<Inner>,
 ) -> Result<(), TorError> {
     let mut events = tor.bootstrap_events();
     let mut bootstrap = pin!(tor.bootstrap());

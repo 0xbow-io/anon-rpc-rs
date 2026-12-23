@@ -347,9 +347,5 @@ impl<T: Transport> Driver<T> {
 }
 
 fn offer<T>(sender: &mpsc::Sender<T>, value: T) -> bool {
-    let mut cx = Context::from_waker(std::task::Waker::noop());
-    !matches!(
-        sender.poll_send(&mut Some(value), &mut cx),
-        Poll::Ready(Err(_))
-    )
+    !matches!(sender.try_send(&mut Some(value)), Poll::Ready(Err(_)))
 }

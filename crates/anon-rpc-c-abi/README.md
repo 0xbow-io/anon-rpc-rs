@@ -108,7 +108,7 @@ For any other kind, `*out_request_body` receives 0, and the pointer can be null.
 - `anon_rpc_request_body_finish` ends the request body.
 - `anon_rpc_request_body_free` frees the request body handle. An unfinished body ends in an error, which fails its fetch.
 
-The blocking exports need a thread that isn't running an asynchronous runtime's tasks. `anon_rpc_operation_cancel`, `anon_rpc_body_cancel`, `anon_rpc_worker_close` and `anon_rpc_queue_close` wake them from another thread. The library runs one event-loop thread of its own, `anon-rpc-c-abi`, started on first use. A blocking export called on that thread fails with `internal-error` rather than wait on itself.
+The blocking exports need a thread that isn't running an asynchronous runtime's tasks. `anon_rpc_operation_cancel`, `anon_rpc_body_cancel`, `anon_rpc_worker_close` and `anon_rpc_queue_close` wake them from another thread. An operation runs on its worker's network thread, so a call crosses one thread boundary each way. A replacing worker runs on one network thread with every worker it starts. Calls of a pool's groups run on the library's own event-loop thread, `anon-rpc-c-abi`, started on first use. A blocking export called on one of the library's threads fails with `internal-error` rather than wait on itself.
 
 ## Completion queues
 
@@ -120,7 +120,7 @@ A thread blocked in `anon_rpc_operation_wait` or `anon_rpc_body_read` serves one
 - `anon_rpc_queue_wait` blocks until at least one token is posted or `timeout_ms` passes, then copies up to `capacity` tokens into the caller's array and writes their count to `*out_len`. A timeout returns `ANON_RPC_STATUS_OK` with a count of 0. One thread waits on a queue at a time; a second fails with `unsupported`.
 - `anon_rpc_queue_close` wakes the waiting thread and refuses later notifies with `closed`. After a close, a wait never blocks: it returns the tokens already posted, or fails with `closed` when there are none. `anon_rpc_queue_free` closes the queue and frees its handle.
 
-Each successful notify posts its token exactly once, and a notify that fails posts nothing. A token is any `uint64_t`; the library doesn't read it. A queue holds at most 4,096 tokens that are pending, or posted and not taken, and a notify past that fails with `queue-full`. One operation or body holds at most 64 pending notifies.
+Each successful notify posts its token exactly once, and a notify that fails posts nothing. A token is any `uint64_t`; the library doesn't read it. A queue holds at most 4,096 tokens that are pending, or posted and not taken, and a notify past that fails with `queue-full`. One operation or body holds at most 64 pending notifies. A worker runs at most 1,024 operations and notifies at once on its network thread. An operation past that ends with `queue-full`, and a notify past it posts its token at once, so the caller's wait gets the result.
 
 ## Pools
 

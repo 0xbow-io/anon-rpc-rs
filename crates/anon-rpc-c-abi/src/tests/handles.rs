@@ -72,11 +72,13 @@ fn a_panic_inside_an_export_returns_internal_error() {
     unsafe { anon_rpc_worker_ready(worker, &raw mut operation) };
 
     let (sender, outcome) = std::sync::mpsc::channel();
-    crate::spawn(Box::pin(async move {
-        let mut out = empty();
-        let status = unsafe { anon_rpc_operation_wait(operation, &raw mut out) };
-        let _ = sender.send((status, json(out)));
-    }));
+    crate::executor::Home::Host
+        .spawn(Box::pin(async move {
+            let mut out = empty();
+            let status = unsafe { anon_rpc_operation_wait(operation, &raw mut out) };
+            let _ = sender.send((status, json(out)));
+        }))
+        .unwrap();
     let (status, out) = outcome.recv_timeout(super::PROMPTLY).unwrap();
     assert_eq!(status, ANON_RPC_STATUS_INTERNAL_ERROR);
     assert_eq!(out["code"], "internal-error");

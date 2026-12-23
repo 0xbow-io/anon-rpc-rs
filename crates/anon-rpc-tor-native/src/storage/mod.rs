@@ -206,7 +206,7 @@ fn ready<T: Send + 'static>(value: T) -> BoxFuture<T> {
 }
 
 fn ask<T: Send + 'static>(
-    jobs: mpsc::Sender<Job>,
+    mut jobs: mpsc::Sender<Job>,
     job: impl FnOnce(oneshot::Sender<T>) -> Job,
     gone: T,
 ) -> BoxFuture<T> {

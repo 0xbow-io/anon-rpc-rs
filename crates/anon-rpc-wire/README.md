@@ -124,13 +124,13 @@ A Tor directory left out goes inside the `anon-rpc` directory under its root: th
 
 ## Starts
 
-A worker start holds exactly one form: Tor, direct, specifier, or bundle. A direct start, `{"direct": true}`, starts `AnonRpcWorker::direct_for_tests` with or without the `tor` feature, and `{"direct": false}` names no form. `WorkerStart::starter` refuses a specifier or bundle start with `unsupported` and `NO_BUNDLE_HOST`, because worker bundles run only in the browser lanes.
+A worker start holds exactly one form: Tor, direct, specifier, or bundle. A direct start, `{"direct": true}`, starts `AnonRpcWorker::direct_for_tests` with or without the `tor` feature, and `{"direct": false}` names no form. `WorkerStart::start` checks the form once into a `Start`, which starts a worker on a loop of its own or, with `Start::worker_on`, on a loop that the host gives it, as a replacing worker does for the workers it starts. `WorkerStart::start` and `WorkerStart::starter` refuse a specifier or bundle start with `unsupported` and `NO_BUNDLE_HOST`, because worker bundles run only in the browser lanes.
 
 ## Host operations
 
 The `host` module holds the operations both native bindings run for a host. Each binding brings its runtime. These types own none and never block.
 
-- An operation is a call the host waits for or cancels. Cancelling wins over a result that arrives at the same time. The host gets the result once, the first time it asks. An operation whose task ends without a result, as when the task panics, finishes with `internal-error`. At most `WAITERS_MAX` callers (64) wait on one operation at once; the next one gets `queue-full`.
+- An operation is a call the host waits for or cancels. Cancelling wins over a result that arrives at the same time. The host gets the result once, the first time it asks. An operation whose task ends without a result, as when the task panics, finishes with `internal-error`. An operation whose loop refuses its task, as a full loop does, finishes at once with the loop's error, such as `queue-full`. At most `WAITERS_MAX` callers (64) wait on one operation at once; the next one gets `queue-full`.
 - A request body writer feeds a streamed request body. A write waits until the request takes its data, and an empty write sends nothing. After the fetch fails, a write reports that failure. Dropping the writer before it finishes fails the body.
 - A response body returns its next nonempty chunk, or the end. A failure repeats on every later read. Cancelling fails a blocked or later read with `cancelled`. Reads that overlap take turns, and at most `WAITERS_MAX` wait for a turn; the next one gets `queue-full`.
 - The operations wait and wake through the bounded queue of `channel` and their own waiter lists, so they run on any executor.

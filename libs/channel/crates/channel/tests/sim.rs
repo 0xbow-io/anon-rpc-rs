@@ -148,6 +148,7 @@ struct LanePlan {
     producers: u32,
     sends: u32,
     drop_after: Option<u32>,
+    shared: bool,
 }
 
 impl LanePlan {
@@ -223,6 +224,7 @@ fn plan_lane(net: &dyn Net, lane: Lane, small: bool) -> LanePlan {
         producers,
         sends,
         drop_after,
+        shared: draw(net, 2) == 0,
     }
 }
 
@@ -240,12 +242,25 @@ fn spawn(
     joins.push(joined);
 }
 
-async fn produce(rig: Rig, sender: mpsc::Sender<Item>, lane: Lane, producer: u32, sends: u32) {
+enum Feed {
+    Own(mpsc::Sender<Item>),
+    Shared(Arc<mpsc::Sender<Item>>),
+}
+
+async fn produce(rig: Rig, mut feed: Feed, lane: Lane, producer: u32, sends: u32) {
     for seq in 0..sends {
         rig.nap(u32::from(seq == 0)).await;
         let item = Item { producer, seq };
         let mut value = Some(item);
         let mut waited = false;
+        let mut per_send;
+        let sender = match &mut feed {
+            Feed::Own(sender) => sender,
+            Feed::Shared(shared) => {
+                per_send = (**shared).clone();
+                &mut per_send
+            }
+        };
         let sent = poll_fn(|context| {
             let polled = sender.poll_send(&mut value, context);
             waited |= polled.is_pending();
@@ -261,7 +276,7 @@ async fn produce(rig: Rig, sender: mpsc::Sender<Item>, lane: Lane, producer: u32
             waited,
         });
     }
-    drop(sender);
+    drop(feed);
     if sim_canary!(rig.armed, "sender-drop-recorded-late") {
         rig.nap(LATE_MS).await;
     }
@@ -329,10 +344,16 @@ fn spawn_lane(rig: &Rig, plan: LanePlan, joins: &mut Vec<oneshot::Receiver<()>>)
             close_early(rig.clone(), receiver, plan.lane, drop_after),
         ),
     }
+    let shared = plan.shared.then(|| Arc::new(sender.clone()));
     for producer in 0..plan.producers {
-        let task = produce(rig.clone(), sender.clone(), plan.lane, producer, plan.sends);
+        let feed = shared.as_ref().map_or_else(
+            || Feed::Own(sender.clone()),
+            |shared| Feed::Shared(Arc::clone(shared)),
+        );
+        let task = produce(rig.clone(), feed, plan.lane, producer, plan.sends);
         spawn(rig, joins, task);
     }
+    drop(shared);
 }
 
 fn pair_value(pair: u32) -> u32 {
@@ -714,6 +735,19 @@ fn waited_on(outcomes: &[(u64, Outcome)], wanted: Lane) -> bool {
     })
 }
 
+fn shared_waits(outcomes: &[(u64, Outcome)]) -> u32 {
+    let mut most = 0;
+    for (_, outcome) in outcomes {
+        for plan in outcome.plans.iter().filter(|plan| plan.shared) {
+            let waits = outcome.events.iter().filter(|event| {
+                matches!(event, Event::Sent { lane, waited: true, .. } if *lane == plan.lane)
+            });
+            most = most.max(u32::try_from(waits.count()).unwrap_or(u32::MAX));
+        }
+    }
+    most
+}
+
 fn raced(outcomes: &[(u64, Outcome)], first: Step) -> bool {
     outcomes.iter().any(|(_, outcome)| {
         outcome.events.iter().any(|event| {
@@ -739,6 +773,9 @@ fn judge_set(outcomes: &[(u64, Outcome)]) -> Result<(), String> {
         if !waited_on(outcomes, lane) {
             return Err(format!("no {lane:?} sender ever waited on a full queue"));
         }
+    }
+    if shared_waits(outcomes) < 2 {
+        return Err("no two sends waited through clones of one shared sender".to_owned());
     }
     let delivered = Step::Sent {
         delivered: true,

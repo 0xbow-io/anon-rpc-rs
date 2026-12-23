@@ -228,6 +228,7 @@ impl WorkerPool {
             .handle
             .channels
             .mailbox
+            .clone()
             .send(Command::Waiting(reply))
             .await
             .is_err()
@@ -281,6 +282,7 @@ impl Group {
         let (reply, answer) = oneshot::channel();
         self.channels
             .mailbox
+            .clone()
             .send(Command::Begin {
                 key: self.key.clone(),
                 handle: self.handle,
@@ -327,7 +329,7 @@ struct PoolStarter {
 
 impl Starter for PoolStarter {
     fn start(&self) -> BoxFuture<Result<AnonRpcWorker, Error>> {
-        let mailbox = self.channels.mailbox.clone();
+        let mut mailbox = self.channels.mailbox.clone();
         let use_id = self.use_id;
         Box::pin(async move {
             let (reply, answer) = oneshot::channel();

@@ -160,7 +160,7 @@ fn drive(net: &Runtime, mut echoers: Vec<Echoer>, caller: bool) {
     let count = echoers.len();
     let (done, mut finished) = channel::mpsc::channel(u32::try_from(count).expect("few"));
     for mut echoer in echoers {
-        let done = done.clone();
+        let mut done = done.clone();
         let task: BoxFuture<()> = Box::pin(async move {
             poll_fn(|context| echoer.poll(context)).await;
             done.send(()).await.expect("the bench waits");
@@ -228,7 +228,7 @@ fn timer_round(net: &Runtime) -> BoxFuture<()> {
         let (done, mut finished) = channel::mpsc::channel(TIMER_TASKS);
         for index in 0..TIMER_TASKS {
             let sleep = net.unboxed_sleep_until_ms(base_ms + 1 + u64::from(index % 8));
-            let done = done.clone();
+            let mut done = done.clone();
             net.spawn(Box::pin(async move {
                 sleep.await.expect("sleeps");
                 done.send(()).await.expect("the round waits");
@@ -314,8 +314,8 @@ impl Future for YieldOnce {
 }
 
 fn hop(net: &Runtime, round_trips: u32) -> String {
-    let (ask, mut asked) = channel::mpsc::channel::<u32>(1);
-    let (answer, mut answered) = channel::mpsc::channel::<u32>(1);
+    let (mut ask, mut asked) = channel::mpsc::channel::<u32>(1);
+    let (mut answer, mut answered) = channel::mpsc::channel::<u32>(1);
     net.spawn(Box::pin(async move {
         while let Some(value) = asked.recv().await {
             if answer.send(value + 1).await.is_err() {
@@ -344,7 +344,7 @@ fn spawn(net: &Runtime) -> String {
         for _ in 0..SPAWN_ROUNDS {
             let (done, mut finished) = channel::mpsc::channel(SPAWN_TASKS);
             for _ in 0..SPAWN_TASKS {
-                let done = done.clone();
+                let mut done = done.clone();
                 driver
                     .spawn(Box::pin(async move {
                         YieldOnce(false).await;

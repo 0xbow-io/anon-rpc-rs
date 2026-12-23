@@ -1,7 +1,4 @@
-use std::{
-    sync::Arc,
-    task::{self, Waker},
-};
+use std::{sync::Arc, task};
 
 use channel::{mpsc, oneshot};
 use http_url::{Host, ParseError, Url};
@@ -108,9 +105,8 @@ impl Context {
 }
 
 fn handed<T>(sender: &mpsc::Sender<T>, value: T) -> bool {
-    let mut cx = task::Context::from_waker(Waker::noop());
     let mut value = Some(value);
-    let sent = sender.poll_send(&mut value, &mut cx);
+    let sent = sender.try_send(&mut value);
     matches!(sent, task::Poll::Ready(Ok(()))) && value.is_none()
 }
 

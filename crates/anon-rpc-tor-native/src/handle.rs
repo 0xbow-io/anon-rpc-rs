@@ -131,13 +131,13 @@ impl Tor {
 
     pub fn boot_waiting(&self) -> BoxFuture<Option<Failure>> {
         let mailbox = self.mailbox.clone();
-        Box::pin(async move { ask(&mailbox, Command::BootWaiting).await.flatten() })
+        Box::pin(async move { ask(mailbox, Command::BootWaiting).await.flatten() })
     }
 
     pub fn bootstrap(&self) -> BoxFuture<Result<(), Failure>> {
         let mailbox = self.mailbox.clone();
         Box::pin(async move {
-            ask(&mailbox, Command::Bootstrap)
+            ask(mailbox, Command::Bootstrap)
                 .await
                 .unwrap_or(Err(Failure::Closed))
         })
@@ -162,7 +162,7 @@ impl Tor {
         Box::pin(async move {
             let isolation = isolation?;
             let stream_mailbox = mailbox.clone();
-            ask(&mailbox, |reply| Command::Open {
+            ask(mailbox, |reply| Command::Open {
                 isolation,
                 target,
                 mailbox: stream_mailbox,
@@ -175,19 +175,19 @@ impl Tor {
 
     pub fn recover(&self) -> BoxFuture<Option<Vec<String>>> {
         let mailbox = self.mailbox.clone();
-        Box::pin(async move { ask(&mailbox, Command::Recover).await.flatten() })
+        Box::pin(async move { ask(mailbox, Command::Recover).await.flatten() })
     }
 
     pub fn close(&self) -> BoxFuture<()> {
         let mailbox = self.mailbox.clone();
         Box::pin(async move {
-            let _ = ask(&mailbox, Command::Close).await;
+            let _ = ask(mailbox, Command::Close).await;
         })
     }
 }
 
 async fn ask<T>(
-    mailbox: &mpsc::Sender<Command>,
+    mut mailbox: mpsc::Sender<Command>,
     command: impl FnOnce(oneshot::Sender<T>) -> Command,
 ) -> Option<T> {
     let (reply, answer) = oneshot::channel();
@@ -203,7 +203,7 @@ pub struct Events {
 
 impl Events {
     pub fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Option<Event>> {
-        if let Some(mailbox) = &self.mailbox {
+        if let Some(mailbox) = &mut self.mailbox {
             match mailbox.poll_send(&mut self.subscribe, cx) {
                 Poll::Pending => return Poll::Pending,
                 Poll::Ready(Err(_)) => {

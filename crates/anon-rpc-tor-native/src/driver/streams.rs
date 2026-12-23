@@ -38,7 +38,7 @@ enum Sent {
     Gone,
 }
 
-fn send(inbound: &mpsc::Sender<Chunk>, chunk: Chunk, cx: &mut Context<'_>) -> Sent {
+fn send(inbound: &mut mpsc::Sender<Chunk>, chunk: Chunk, cx: &mut Context<'_>) -> Sent {
     let mut slot = Some(chunk);
     match inbound.poll_send(&mut slot, cx) {
         Poll::Ready(Ok(())) => Sent::Delivered,
@@ -79,7 +79,7 @@ impl Entry {
     }
 
     fn grant(&mut self, room: usize, cx: &mut Context<'_>) -> bool {
-        let Some(credits) = &self.credits else {
+        let Some(credits) = &mut self.credits else {
             return false;
         };
         let promised = self.granted.saturating_add(self.owed);
@@ -112,7 +112,7 @@ impl Entry {
                 break;
             };
             let bytes = chunk.len();
-            match send(&self.inbound, chunk, cx) {
+            match send(&mut self.inbound, chunk, cx) {
                 Sent::Delivered => {
                     assert!(self.backlog_bytes >= bytes);
                     self.backlog_bytes -= bytes;
