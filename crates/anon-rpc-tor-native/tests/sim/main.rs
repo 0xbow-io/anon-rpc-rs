@@ -11,7 +11,7 @@ mod verdict;
 use anon_rpc_tor_native::sim::CANARIES;
 
 use crate::close::{CLOSE_SEEDS, close_checks};
-use crate::plan::{Fault, GROUPS, Plan, burst, plan, refusing, shrink_steps};
+use crate::plan::{Fault, GROUPS, Plan, burst, plan, refresh_plan, refusing, shrink_steps};
 use crate::run::{Opened, Outcome, run};
 use crate::upload::{UPLOAD_SEEDS, upload_checks};
 use crate::verdict::{Verdict, refused_before_connected, verdict};
@@ -78,6 +78,40 @@ fn committed_seeds_replay_and_hold() {
         }
     }
     assert!(passed > 0, "no committed seed passed");
+}
+
+const REFRESH_SEEDS: &[u64] = &[1, 3, 8, 13, 14, 21];
+
+#[test]
+fn a_refresh_appends_and_a_restart_loads_what_it_stored_whole() {
+    for &seed in REFRESH_SEEDS {
+        let (first, verdict) = judged(seed, refresh_plan(seed), None);
+        let (again, _) = judged(seed, refresh_plan(seed), None);
+        assert_eq!(
+            first.digest, again.digest,
+            "refresh seed {seed} replayed differently"
+        );
+        println!(
+            "refresh seed {seed} {:?}: {:?}, {verdict:?}",
+            first.plan.refresh, first.observed.refresh
+        );
+        assert!(
+            matches!(verdict, Verdict::Pass(_)),
+            "refresh seed {seed}: {verdict:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "lists the refresh plans' verdicts for the first SIM_COUNT seeds"]
+fn refresh_hunt() {
+    for seed in 0..env("SIM_COUNT", 64) {
+        let (outcome, verdict) = judged(seed, refresh_plan(seed), armed_from_env());
+        println!(
+            "refresh seed {seed} {:?}: {verdict:?}",
+            outcome.plan.refresh
+        );
+    }
 }
 
 const BURST_SEEDS: &[u64] = &[0, 1, 2];
@@ -174,6 +208,14 @@ fn every_canary_is_caught() {
                     Verdict::Pass(_) | Verdict::Inconclusive(_) => None,
                 },
             )
+            .or_else(|| {
+                REFRESH_SEEDS.iter().find_map(|&seed| {
+                    match judged(seed, refresh_plan(seed), Some(canary.name)).1 {
+                        Verdict::Fail(reason) => Some((seed, reason)),
+                        Verdict::Pass(_) | Verdict::Inconclusive(_) => None,
+                    }
+                })
+            })
             .or_else(|| {
                 UPLOAD_SEEDS.iter().find_map(|&seed| {
                     upload_checks(seed, Some(canary.name))

@@ -124,6 +124,11 @@ impl<D: Disk + ?Sized> Keeper<Box<D>> {
         if area == Area::State || self.lock()? == Lock::Elsewhere {
             return Err(DiskError::Permission);
         }
+        let offset_bytes = if sim_canary!(self.armed, "append-at-start") {
+            0
+        } else {
+            offset_bytes
+        };
         let appended = self.disk.append(area, key.file_name(), offset_bytes, bytes);
         self.settle();
         appended

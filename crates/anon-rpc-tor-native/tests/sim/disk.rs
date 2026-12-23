@@ -9,7 +9,7 @@ use std::io::ErrorKind;
 use std::sync::{Arc, Mutex};
 use std::task::{Poll, Waker};
 
-use anon_rpc_tor_native::{Area, Disk, DiskError};
+use anon_rpc_tor_native::{Area, Disk, DiskError, FileDisk};
 use poll_loop::BoxFuture;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +18,11 @@ pub enum DiskFault {
     Full,
     PermissionDenied,
     TearGuards,
+    AppendFull,
+    AppendRefused,
+    PowerLossCut,
+    PowerLossPartial,
+    CacheDeleted,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -30,22 +35,31 @@ pub struct Files {
     pub stores_held: Option<u64>,
     pub state_writes: BTreeMap<u64, u32>,
     pub old_reads: u32,
+    pub appends: u32,
+    pub mirror_mismatches: u32,
 }
 
 pub struct SimDisk {
     files: Arc<Mutex<Files>>,
     wakers: Arc<Mutex<Vec<Waker>>>,
+    mirror: Arc<Mutex<Option<FileDisk>>>,
     fault: DiskFault,
     holder: u64,
 }
 
 const NO_HOLDER: u64 = 0;
 
+enum Mirrored {
+    Appended(Result<(), DiskError>, Option<Vec<u8>>),
+    Unprepared,
+}
+
 impl Clone for SimDisk {
     fn clone(&self) -> SimDisk {
         SimDisk {
             files: Arc::clone(&self.files),
             wakers: Arc::clone(&self.wakers),
+            mirror: Arc::clone(&self.mirror),
             fault: self.fault,
             holder: NO_HOLDER,
         }
@@ -69,6 +83,7 @@ impl SimDisk {
         SimDisk {
             files: Arc::new(Mutex::new(files)),
             wakers: Arc::new(Mutex::new(Vec::new())),
+            mirror: Arc::new(Mutex::new(None)),
             fault,
             holder: NO_HOLDER,
         }
@@ -79,8 +94,37 @@ impl SimDisk {
         SimDisk {
             files: Arc::clone(&self.files),
             wakers: Arc::clone(&self.wakers),
+            mirror: Arc::clone(&self.mirror),
             fault: self.fault,
             holder,
+        }
+    }
+
+    pub fn mirror_to(&self, disk: FileDisk) {
+        *self.mirror.lock().expect("the mirror lock") = Some(disk);
+    }
+
+    fn mirror_append(
+        &self,
+        area: Area,
+        name: &str,
+        offset_bytes: u64,
+        bytes: &[u8],
+        before: Option<&[u8]>,
+    ) -> Option<Mirrored> {
+        let mut mirror = self.mirror.lock().expect("the mirror lock");
+        let disk = mirror.as_mut()?;
+        let prepared = disk.remove(area, name).and_then(|()| match before {
+            Some(before) => disk.write_new(area, name, before),
+            None => Ok(()),
+        });
+        if prepared.is_err() {
+            return Some(Mirrored::Unprepared);
+        }
+        let appended = disk.append(area, name, offset_bytes, bytes);
+        match disk.read(area, name) {
+            Ok(after) => Some(Mirrored::Appended(appended, after)),
+            Err(_) => Some(Mirrored::Unprepared),
         }
     }
 
@@ -109,6 +153,45 @@ impl SimDisk {
         }
         run(&mut files)
     }
+}
+
+fn sim_append(
+    files: &mut Files,
+    fault: DiskFault,
+    key: &(Area, String),
+    offset_bytes: u64,
+    bytes: &[u8],
+) -> Result<(), DiskError> {
+    match fault {
+        DiskFault::Full | DiskFault::AppendFull => {
+            files.refused_writes += 1;
+            return Err(DiskError::Full);
+        }
+        DiskFault::AppendRefused => return Err(DiskError::Permission),
+        _ => {}
+    }
+    let lost = match fault {
+        DiskFault::PowerLossCut if !files.torn => Some(0),
+        DiskFault::PowerLossPartial if !files.torn => Some(bytes.len().div_ceil(2) + 1),
+        _ => None,
+    };
+    let file = files
+        .map
+        .get_mut(key)
+        .ok_or(DiskError::Io(ErrorKind::NotFound))?;
+    let offset = usize::try_from(offset_bytes).map_err(|_| DiskError::TooLarge)?;
+    if file.len() < offset {
+        return Err(DiskError::Io(ErrorKind::UnexpectedEof));
+    }
+    file.truncate(offset);
+    let Some(kept) = lost else {
+        file.extend_from_slice(bytes);
+        return Ok(());
+    };
+    file.extend_from_slice(bytes.get(..kept).unwrap_or(bytes));
+    files.torn = true;
+    files.crashed = true;
+    Err(CRASHED)
 }
 
 fn is_guards(name: &str) -> bool {
@@ -173,23 +256,33 @@ impl Disk for SimDisk {
         bytes: &[u8],
     ) -> Result<(), DiskError> {
         let fault = self.fault;
-        self.with(|files| {
-            if fault == DiskFault::Full {
-                files.refused_writes += 1;
-                return Err(DiskError::Full);
+        let key = (area, name.to_owned());
+        let mut before = None;
+        let appended = self.with(|files| {
+            files.appends += 1;
+            if fault == DiskFault::CacheDeleted && !files.torn {
+                files.torn = true;
+                files.map.remove(&key);
             }
-            let file = files
-                .map
-                .get_mut(&(area, name.to_owned()))
-                .ok_or(DiskError::Io(ErrorKind::NotFound))?;
-            let offset = usize::try_from(offset_bytes).map_err(|_| DiskError::TooLarge)?;
-            if file.len() < offset {
-                return Err(DiskError::Io(ErrorKind::UnexpectedEof));
-            }
-            file.truncate(offset);
-            file.extend_from_slice(bytes);
-            Ok(())
-        })
+            before = Some(files.map.get(&key).cloned());
+            sim_append(files, fault, &key, offset_bytes, bytes)
+        });
+        let Some(before) = before else {
+            return appended;
+        };
+        if let Some(mirrored) =
+            self.mirror_append(area, name, offset_bytes, bytes, before.as_deref())
+        {
+            let mut files = self.files.lock().expect("the disk lock");
+            let same = match mirrored {
+                Mirrored::Appended(real, after) => {
+                    real.is_ok() == appended.is_ok() && after == files.map.get(&key).cloned()
+                }
+                Mirrored::Unprepared => false,
+            };
+            files.mirror_mismatches += u32::from(!same);
+        }
+        appended
     }
 
     fn rename(&mut self, area: Area, from: &str, to: &str) -> Result<(), DiskError> {

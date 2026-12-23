@@ -853,6 +853,31 @@ fn rotate_ntor_keys(
     refreshed
 }
 
+fn newer_docs(
+    plan: &Plan,
+    authorities: &[Authority],
+    listed: &[RelayDesc],
+    served: &dirauth::Docs,
+) -> dirauth::Docs {
+    let mut newer = docs_at(plan, authorities, listed, REFRESH_VALID_AFTER_S);
+    for (digest, text) in &served.microdescs {
+        newer
+            .microdescs
+            .entry(*digest)
+            .or_insert_with(|| text.clone());
+    }
+    newer
+}
+
+pub fn refresh_docs(plan: &Plan, world: &World) -> dirauth::Docs {
+    newer_docs(
+        plan,
+        &world.authorities,
+        &world.refreshed,
+        &world.net.dir.docs,
+    )
+}
+
 fn docs(plan: &Plan, authorities: &[Authority], descs: &[RelayDesc]) -> dirauth::Docs {
     docs_at(plan, authorities, descs, VALID_AFTER_S)
 }
@@ -1918,14 +1943,7 @@ impl Driver {
             .filter(|(index, _)| !dropped.contains(index))
             .map(|(_, desc)| desc.clone())
             .collect();
-        let mut newer = docs_at(plan, &self.authorities, &listed, REFRESH_VALID_AFTER_S);
-        for (digest, text) in &self.net.dir.docs.microdescs {
-            newer
-                .microdescs
-                .entry(*digest)
-                .or_insert_with(|| text.clone());
-        }
-        newer
+        newer_docs(plan, &self.authorities, &listed, &self.net.dir.docs)
     }
 
     fn pump(&mut self, steps: u32, done: impl Fn(&Self) -> bool) {
@@ -2078,7 +2096,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
     }
 }
 
-fn md_requests(events: &[Event]) -> impl Iterator<Item = [u8; 32]> + '_ {
+pub fn md_requests(events: &[Event]) -> impl Iterator<Item = [u8; 32]> + '_ {
     events
         .iter()
         .filter_map(|event| match event {
@@ -2106,7 +2124,7 @@ fn late_stores(seed: u64) -> Option<LateStores> {
     })
 }
 
-fn md_file_check(
+pub fn md_file_check(
     files: &BTreeMap<Key, Vec<u8>>,
     docs: &dirauth::Docs,
     loaded: bool,
@@ -2144,7 +2162,10 @@ fn md_file_check(
     check
 }
 
-fn stored_md_digests(files: &BTreeMap<Key, Vec<u8>>, docs: &dirauth::Docs) -> BTreeSet<[u8; 32]> {
+pub fn stored_md_digests(
+    files: &BTreeMap<Key, Vec<u8>>,
+    docs: &dirauth::Docs,
+) -> BTreeSet<[u8; 32]> {
     let Some(file) = files.get(&Key::Microdescs) else {
         return BTreeSet::new();
     };

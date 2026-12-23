@@ -183,6 +183,11 @@ onion service, an idle stretch past the consensus lifetime, a restart on the
 stored state, or a start from the files an older release left: valid, torn,
 too large or stale.
 
+Refresh runs serve a second, later directory after bootstrap, so the client appends
+new microdescriptors to its file, and then restart on what was stored. Their
+appends also run through `FileDisk` on a temporary directory, and the run fails
+when it and the simulated disk end with different bytes.
+
 The upload checks send 3 MiB on one stream beside a small call on another
 isolation group, close the driver while a write waits for room, and cut every
 relay link while a write waits.
@@ -199,6 +204,10 @@ The faults:
 - Corrupt state.
 - A skewed clock.
 - A crash in the middle of a guard-state write.
+- On a refresh, a full disk or a refused append.
+- On a refresh, a power loss that cuts the microdescriptor file with none of
+  the new bytes or with part of an entry.
+- On a refresh, a microdescriptor file deleted while the client runs.
 
 Each run gets one of three verdicts. It passes, it fails with a reason, or it's
 inconclusive when its fault never came into play. Every committed seed must
@@ -213,6 +222,9 @@ replay to the same digest twice. The verdict checks:
 - A consensus refresh while idle.
 - No connect or link handshake outlives `CONNECT_MS_MAX`.
 - The restart.
+- After a refresh with no failed write, the file holds every listed
+  microdescriptor. The restart loads every entry stored whole, fetches none of
+  them again, ends with every listed entry stored and still echoes.
 - A start from an older release's files keeps its guards and dates. It
   skips the directory fetch when the cache is current and removes the old
   cache. It keeps the old state files and never reads them again.
@@ -220,6 +232,7 @@ replay to the same digest twice. The verdict checks:
 Each canary in `src/sim.rs` arms one driver mistake:
 
 - A store in place.
+- An append at the start of the file.
 - A connect that runs past `CONNECT_MS_MAX`.
 - A link handshake that runs past `CONNECT_MS_MAX`.
 - A dropped `WakeAt`.
