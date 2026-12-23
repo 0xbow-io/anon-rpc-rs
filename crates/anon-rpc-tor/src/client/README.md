@@ -29,6 +29,7 @@ while let Some(output) = client.poll_output() {
 | `mdfetch`   | Microdescriptor batches: lanes over open directory circuits, hedging and the background backlog.       |
 | `netdir`    | The relay view built from the consensus and microdescriptors, and the path views over it.              |
 | `chan`      | Channels: connect, link handshake, clock skew from `NETINFO`.                                          |
+| `pad`       | Channel padding: the idle timer of each channel that carries user circuits.                            |
 | `circ`      | Circuit build hop by hop, build-time tracking, congestion-control negotiation, circuit `SENDME` cells. |
 | `stream`    | Application streams, pending requests, isolation, stream flow control.                                 |
 | `onion`     | Onion connections: descriptor fetch, rendezvous, introduction and the joined circuit.                  |
@@ -50,7 +51,9 @@ while let Some(output) = client.poll_output() {
 - Every table has a named bound and a typed error: channels, circuits,
   streams, pending requests, fetches, outputs and retries. Peer-sent
   lengths never size an allocation. A response is capped before it's
-  decoded, and the zstd decoder grows its guess up to the cap.
+  decoded, and the zstd decoder grows its guess up to the cap. A zstd
+  answer may hold up to 64 frames, skippable ones included, as Arti's
+  multi-member decoder reads it, and the cap covers the whole answer.
 - A channel's link TLS holds one record of output until the client
   takes it. A write into a full record returns 0 and the cells wait in
   the channel's plain outbox, so a full record is back-pressure, not a
@@ -272,7 +275,13 @@ while let Some(output) = client.poll_output() {
   because a write past it ends the stream with `BadApiUsage`.
 - Congestion control is requested at every ntor v3 hop that lists
   `FlowCtrl=2` when the consensus picks Vegas, as Arti requests it.
-  Otherwise the circuit uses the fixed window.
+  Otherwise the circuit uses the fixed window. The last hop of a
+  descriptor, introduction or rendezvous circuit runs Vegas with the
+  consensus's `cc_vegas_*_onion` values, as Arti's
+  `onion_circparams_from_netparams` does. After the join, a rendezvous
+  circuit uses the fixed window with the service, because the client
+  sends no congestion control request in `INTRODUCE1`; Arti does the
+  same without its `negotiate-extensions` feature.
 - Counter Galois Onion relay crypto (proposal 359) is requested at each
   hop that gets congestion control and lists `Relay=5` and `Relay=6`, as
   Arti requests it. That hop's cells use relay cell format 1 and its
@@ -320,8 +329,30 @@ while let Some(output) = client.poll_output() {
   `PersistentStateAccessFailed` or `CacheAccessFailed`. A failed write
   is logged as a span and the client goes on, as Arti does.
 
+- A channel pads as Arti's does at its default padding level. A channel
+  starts its timer when it first carries an exit, onion directory,
+  introduction or rendezvous circuit, and only on link protocol 5; a
+  channel that carries directory circuits alone never pads. The timer
+  waits max(X, X) after the last cell the channel sent, with X uniform
+  from `nf_ito_low` to `nf_ito_high` (1,500 and 9,500 ms by default,
+  each at most 60,000), and then sends one `PADDING` cell. It draws a
+  new wait only after a padding cell, and any cell the client sends
+  restarts the wait. Cells received don't, since each side pads its own
+  direction. A consensus that sets both to 0 stops it, and one with low
+  above high gets the defaults. Like Arti, the client never reads
+  `nf_pad_before_usage` and sends no `PADDING_NEGOTIATE`: Arti leaves
+  out the `START(0, 0)` that the defaults call for. The waits come from
+  their own generator stream, so padding doesn't move the draws for
+  paths and circuit IDs. An idle channel wakes the client once per
+  padding cell, about every 6.8 seconds.
+
 ## Where this client differs from Arti
 
+- Arti's padding timer checks for idleness only when its channel task
+  would otherwise sleep, and after traffic it first wakes at the old
+  deadline and then waits a whole new gap. This client keeps the
+  deadline at the last cell sent plus the gap, as padding-spec says,
+  so it never wakes for a stale deadline.
 - Arti counts the build timeout and completion of every circuit it
   builds and lets each run to the abandon limit. This client counts exit
   circuits only, so the one-hop directory circuits don't pull the

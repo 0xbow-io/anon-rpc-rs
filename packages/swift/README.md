@@ -38,6 +38,10 @@ The framework holds an arm64 slice for iOS devices, and arm64 and x86_64 slices 
 
 To use the checkout, add `packages/swift` to your project as a local package and depend on the `AnonRpc` product.
 
+## Privacy manifest
+
+The package ships `PrivacyInfo.xcprivacy`, Apple's privacy manifest for the library, in its resource bundle: `AnonRpc_AnonRpc.bundle` from Swift Package Manager and `AnonRpcPrivacy.bundle` from CocoaPods. The manifest declares no tracking and no collected data. It declares one required-reason API, file timestamps (`stat` and `fstat`) with reason `C617.1`, because the library reads the size of its state and cache files in the directories the app gives it.
+
 ## Quick start
 
 The following example calls `eth_blockNumber` over Tor:

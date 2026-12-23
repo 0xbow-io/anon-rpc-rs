@@ -40,6 +40,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client asks a relay that offers CGO for tor1 relay crypto.",
     },
     Canary {
+        name: "client-onion-keeps-fixed-window",
+        sentence: "An onion circuit keeps the fixed window at a last hop that runs congestion control.",
+    },
+    Canary {
         name: "channel-skip-tls",
         sentence: "The channel trusts the TLS certificate the CERTS cell does not certify.",
     },
@@ -354,6 +358,14 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "client-onion-hsdir-ignores-srv",
         sentence: "The client places onion service descriptors with the wrong shared random value.",
+    },
+    Canary {
+        name: "client-never-pads",
+        sentence: "The client sends no padding on an idle channel that carries user circuits.",
+    },
+    Canary {
+        name: "client-pad-ignores-traffic",
+        sentence: "The padding timer runs from the last padding cell, whatever the client sent since.",
     },
 ];
 

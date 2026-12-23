@@ -23,6 +23,10 @@ pub(crate) const DEFLATE_MEMBERS_MAX: u32 = 64;
 pub(crate) const ZSTD_ATTEMPTS_MAX: u32 = 4;
 pub(crate) const ZSTD_WINDOW_MAX: u64 = 8 << 20;
 pub(crate) const ZSTD_RATIO_GUESS: usize = 8;
+pub(crate) const ZSTD_FRAMES_MAX: u32 = 64;
+const ZSTD_SKIPPABLE_MAGIC: u32 = 0x184D_2A50;
+const ZSTD_SKIPPABLE_MAGIC_MASK: u32 = 0xFFFF_FFF0;
+const ZSTD_SKIPPABLE_HEADER_LEN: usize = 8;
 
 const _: () = assert!(
     crate::dir::CONSENSUS_LEN_MAX <= DECODED_LEN_MAX
@@ -271,11 +275,11 @@ pub(crate) fn request_path(doc: &Doc) -> String {
 
 fn inflate(body: &[u8]) -> Result<Vec<u8>, FetchError> {
     let mut out = Vec::new();
+    if body.is_empty() {
+        return Ok(out);
+    }
     let mut rest = body;
     for _ in 0..DEFLATE_MEMBERS_MAX {
-        if rest.is_empty() {
-            return Ok(out);
-        }
         let room = DECODED_LEN_MAX.saturating_sub(out.len());
         let (bytes, after) =
             inflate_decoder::decompress(inflate_decoder::Wrapper::Zlib, rest, room)
@@ -286,24 +290,65 @@ fn inflate(body: &[u8]) -> Result<Vec<u8>, FetchError> {
             out.extend_from_slice(&bytes);
         }
         rest = after;
+        if rest.is_empty() {
+            return Ok(out);
+        }
+    }
+    Err(FetchError::Decode)
+}
+
+fn skip_zstd_skippable(frame: &[u8]) -> Result<Option<&[u8]>, FetchError> {
+    let Some((magic, rest)) = frame.split_first_chunk::<4>() else {
+        return Ok(None);
+    };
+    if u32::from_le_bytes(*magic) & ZSTD_SKIPPABLE_MAGIC_MASK != ZSTD_SKIPPABLE_MAGIC {
+        return Ok(None);
+    }
+    let (size, rest) = rest.split_first_chunk::<4>().ok_or(FetchError::Decode)?;
+    let size = usize::try_from(u32::from_le_bytes(*size)).map_err(|_| FetchError::Decode)?;
+    assert!(frame.len() >= ZSTD_SKIPPABLE_HEADER_LEN);
+    rest.get(size..).map(Some).ok_or(FetchError::Decode)
+}
+
+fn unzstd_frame<'f>(
+    decoder: &mut zstd_decoder::Decoder,
+    frame: &'f [u8],
+    room: usize,
+) -> Result<(Vec<u8>, &'f [u8]), FetchError> {
+    let mut len = frame.len().saturating_mul(ZSTD_RATIO_GUESS).min(room);
+    for _ in 0..ZSTD_ATTEMPTS_MAX {
+        match decoder.decode_up_to(frame, len, ZSTD_WINDOW_MAX) {
+            Ok(answer) => return Ok(answer),
+            Err(zstd_decoder::Error::Longer { at_least }) if len < room => {
+                let wanted = usize::try_from(at_least).unwrap_or(usize::MAX);
+                len = wanted.max(len.saturating_mul(2)).min(room);
+            }
+            Err(_) => return Err(FetchError::Decode),
+        }
     }
     Err(FetchError::Decode)
 }
 
 fn unzstd(body: &[u8]) -> Result<Vec<u8>, FetchError> {
     let mut decoder = zstd_decoder::Decoder::new();
-    let mut len = body
-        .len()
-        .saturating_mul(ZSTD_RATIO_GUESS)
-        .min(DECODED_LEN_MAX);
-    for _ in 0..ZSTD_ATTEMPTS_MAX {
-        match decoder.decode_up_to(body, len, ZSTD_WINDOW_MAX) {
-            Ok((bytes, [])) => return Ok(bytes),
-            Err(zstd_decoder::Error::Longer { at_least }) if len < DECODED_LEN_MAX => {
-                let wanted = usize::try_from(at_least).unwrap_or(usize::MAX);
-                len = wanted.max(len.saturating_mul(2)).min(DECODED_LEN_MAX);
+    let mut out = Vec::new();
+    let mut rest = body;
+    for _ in 0..ZSTD_FRAMES_MAX {
+        rest = if let Some(after) = skip_zstd_skippable(rest)? {
+            after
+        } else {
+            let room = DECODED_LEN_MAX - out.len();
+            let (bytes, after) = unzstd_frame(&mut decoder, rest, room)?;
+            if out.is_empty() {
+                out = bytes;
+            } else {
+                out.extend_from_slice(&bytes);
             }
-            Ok(_) | Err(_) => return Err(FetchError::Decode),
+            after
+        };
+        assert!(out.len() <= DECODED_LEN_MAX);
+        if rest.is_empty() {
+            return Ok(out);
         }
     }
     Err(FetchError::Decode)

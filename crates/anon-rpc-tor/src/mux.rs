@@ -90,6 +90,11 @@ pub enum Note {
         tag: SendmeTag,
         len: usize,
     },
+    HalfClosedData {
+        circ_id: u32,
+        hop: usize,
+        tag: SendmeTag,
+    },
     Ended {
         circ_id: u32,
         stream_id: u16,
@@ -410,6 +415,7 @@ fn stream_note(circ_id: u32, hop: usize, tag: SendmeTag, event: StreamEvent<'_>)
                 .map(|(answer, ttl)| (OwnedAnswer::from(answer), *ttl))
                 .collect(),
         }),
+        StreamEvent::HalfClosedData => Some(Note::HalfClosedData { circ_id, hop, tag }),
         StreamEvent::Ignored => None,
     }
 }

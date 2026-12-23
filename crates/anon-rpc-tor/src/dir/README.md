@@ -46,7 +46,7 @@ The module accepts nothing that Arti refuses.
 
 ## Sources
 
-`fallback.rs` holds the nine directory authorities and the 200 fallback directories of `tor-dircommon` 0.49.0, from its `src/authority.rs` and `data/fallback_dirs.rs`. `fixtures/gen-directory-tables.py` generates the file from that crate's source:
+`fallback.rs` holds the nine directory authorities and the 200 fallback directories of `tor-dircommon` 0.49.0, from its `src/authority.rs` and `data/fallback_dirs.rs`. The fallback list is the one generated on 28 October 2026, and `FALLBACK_DIRS_SOURCE` and `FALLBACK_DIRS_GENERATED` record its crate and its "Generated on" line. `fixtures/gen-directory-tables.py` generates the file from that crate's source:
 
 ```sh
 python3 -I fixtures/gen-directory-tables.py \

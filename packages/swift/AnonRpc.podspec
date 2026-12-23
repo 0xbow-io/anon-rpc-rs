@@ -12,5 +12,6 @@ Pod::Spec.new do |s|
   s.platform = :ios, "15.0"
   s.swift_version = "6.0"
   s.source_files = "Sources/AnonRpc/**/*.swift"
+  s.resource_bundles = { "AnonRpcPrivacy" => ["Sources/AnonRpc/PrivacyInfo.xcprivacy"] }
   s.vendored_frameworks = "Artifacts/AnonRpcC.xcframework"
 end

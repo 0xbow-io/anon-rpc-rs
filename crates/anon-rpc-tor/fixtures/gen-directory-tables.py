@@ -6,11 +6,14 @@ Usage (run isolated, from the crate directory):
     python3 -I fixtures/gen-directory-tables.py <tor-dircommon source dir> > src/dir/fallback.rs
 
 The source is the tor-dircommon 0.49.0 crate: src/authority.rs for the nine v3 identities and
-their directory addresses, and data/fallback_dirs.rs for the fallback directories.
+their directory addresses, and data/fallback_dirs.rs for the fallback directories. The file
+records the crate and the list's "Generated on" line as FALLBACK_DIRS_SOURCE and
+FALLBACK_DIRS_GENERATED.
 """
 
 import base64
 import ipaddress
+import os
 import re
 import sys
 
@@ -54,14 +57,25 @@ def fallbacks(source):
     return out
 
 
+def provenance(source):
+    text = open(f"{source}/data/fallback_dirs.rs").read()
+    generated = re.search(r"^// Generated on: (.+)$", text, re.M).group(1).strip()
+    crate = re.fullmatch(r"(tor-dircommon)-(\d+\.\d+\.\d+)", os.path.basename(os.path.normpath(source)))
+    return f"{crate.group(1)} {crate.group(2)} data/fallback_dirs.rs", generated
+
+
 def main():
     source = sys.argv[1]
     auths = authorities(source)
     falls = fallbacks(source)
     assert len(auths) == 9 and len(falls) == 200
+    origin, generated = provenance(source)
     print("use core::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};")
     print()
     print("use super::authority::{Authority, FallbackDir};")
+    print()
+    print(f'pub const FALLBACK_DIRS_SOURCE: &str = "{origin}";')
+    print(f'pub const FALLBACK_DIRS_GENERATED: &str = "{generated}";')
     print()
     print(f"pub const AUTHORITIES: [Authority; {len(auths)}] = [")
     for name, ident, addrs in auths:

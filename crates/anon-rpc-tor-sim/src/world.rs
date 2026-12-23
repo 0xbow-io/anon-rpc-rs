@@ -473,7 +473,10 @@ fn deliver(driver: &mut Driver) -> Result<(), Failure> {
         Note::Connected { .. } | Note::Ended { .. } => Ok(()),
         Note::Relay { command, .. } if command == RelayCommand::Sendme as u8 => Ok(()),
         Note::Extended { .. } => Err(Failure::Violated("an extension after the build")),
-        Note::Resolved { .. } | Note::Relay { .. } | Note::Closed { .. } => {
+        Note::Resolved { .. }
+        | Note::Relay { .. }
+        | Note::Closed { .. }
+        | Note::HalfClosedData { .. } => {
             Err(Failure::Violated("a relay message the exit never sends"))
         }
     }

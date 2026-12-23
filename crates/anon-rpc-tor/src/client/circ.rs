@@ -326,7 +326,7 @@ fn hop_request(vegas: bool, spec: &HopSpec) -> Ntor3Request {
     }
 }
 
-fn requested(spec: &HopSpec) -> Ntor3Request {
+pub(crate) fn requested(spec: &HopSpec) -> Ntor3Request {
     match spec.kind {
         HopKind::Ntor3(_) => Ntor3Request::of(&spec.message).unwrap_or(Ntor3Request::Plain),
         HopKind::Fast | HopKind::Ntor(_) => Ntor3Request::Plain,
