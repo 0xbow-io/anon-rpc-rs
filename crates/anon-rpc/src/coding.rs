@@ -15,10 +15,8 @@ pub(crate) fn ask(headers: &mut Headers) -> bool {
         && headers.append(ACCEPT_ENCODING, GZIP).is_ok()
 }
 
-pub(crate) fn decodes(asked: bool, headers: &mut Headers, body: &http1::Body) -> bool {
-    let decodes = asked
-        && matches!(body, http1::Body::More(_))
-        && http1::is_gzip(headers.get_all("content-encoding"));
+pub(crate) fn decodes(asked: bool, headers: &mut Headers, has_body: bool) -> bool {
+    let decodes = asked && has_body && http1::is_gzip(headers.get_all("content-encoding"));
     if decodes && !sim_canary!("gzip-keeps-length") {
         headers.remove("content-encoding");
         headers.remove("content-length");

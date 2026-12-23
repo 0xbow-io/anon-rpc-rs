@@ -87,7 +87,7 @@ A client that sets neither `Accept-Encoding` nor `Range` can ask for gzip and de
 - The decoder holds the last 32 KiB of the member and at most 16 KiB more, one pass of output, so 48 KiB whatever the length of the body. It grows its window to 48 KiB in one allocation once a body needs more than 16 KiB, and the caller's vector to the rest of the step in one, so no reallocation holds two copies past that. It copies each decoded byte out once.
 - Decoded bytes past `DECODED_BYTES_FREE`, or past `decoded_per_wire_max` times the encoded bytes taken, whichever is larger, are `CodingError::TooLarge`. The caller passes `DECODED_PER_WIRE_MAX`. deflate can expand a byte about 1,032 times, so a small body can't make the caller hold more than that bound.
 
-The `sim` feature adds `sim::gzip_peer`, which writes a gzip body for a simulator from a shape and a seed: one member or several, with the optional header fields and a cut inside each header field, fixed-code blocks whose matches reach back up to 32 KiB, and truncated, corrupt or bomb bodies. The seeds of `anon-rpc` and of the browser worker serve it as an encoded peer.
+The `sim` feature adds `sim::gzip_peer`, which writes a gzip body for a simulator from a shape and a seed: one member or several, with the optional header fields and a cut inside each header field, fixed-code blocks whose matches reach back up to 32 KiB, and truncated, corrupt or bomb bodies. `sim::stored_gzip` wraps a payload in one member of stored blocks, so a large body costs no compression. The seeds of `anon-rpc`, its HTTP/2 seeds and the browser worker's seeds serve them as an encoded peer.
 
 ## Bounds
 

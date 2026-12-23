@@ -12,6 +12,8 @@ const MEMBERS_EXTRA_MAX: u64 = 2;
 const MATCH_BYTES_MIN: usize = 3;
 const MATCH_BYTES_MAX: usize = 258;
 const TRAILER_BYTES: usize = 8;
+const STORED_BLOCK_BYTES_MAX: usize = 0xffff;
+const STORED_HEADER: [u8; 10] = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
 const FHCRC: u8 = 0x02;
 const FEXTRA: u8 = 0x04;
 const FNAME: u8 = 0x08;
@@ -279,4 +281,25 @@ pub fn gzip_peer(shape: GzipShape, seed: u64) -> GzipPeer {
         wire,
         cuts,
     }
+}
+
+pub fn stored_gzip(payload: &[u8]) -> Vec<u8> {
+    let mut out = STORED_HEADER.to_vec();
+    let count = payload.len().div_ceil(STORED_BLOCK_BYTES_MAX).max(1);
+    let empty = payload.is_empty().then_some(&[][..]);
+    // Bound: one pass per block of at most 65,535 bytes, and one for an empty payload.
+    for (at, block) in payload
+        .chunks(STORED_BLOCK_BYTES_MAX)
+        .chain(empty)
+        .enumerate()
+    {
+        let length = u16::try_from(block.len()).unwrap_or(u16::MAX);
+        out.push(u8::from(at + 1 == count));
+        out.extend(length.to_le_bytes());
+        out.extend((!length).to_le_bytes());
+        out.extend_from_slice(block);
+    }
+    out.extend(crc32(0, payload).to_le_bytes());
+    out.extend(u32::try_from(payload.len()).unwrap_or(0).to_le_bytes());
+    out
 }

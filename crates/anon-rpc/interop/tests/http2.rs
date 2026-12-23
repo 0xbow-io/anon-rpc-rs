@@ -19,6 +19,7 @@ use anon_rpc::{
 };
 use channel::mpsc;
 use h2::{Reason, RecvStream, server::SendResponse};
+use http1::sim::{GzipShape, gzip_peer, stored_gzip};
 use hyper::body::Bytes;
 use poll_loop::{
     BoxFuture, ByteStream, Net,
@@ -47,7 +48,13 @@ const CLOSE_ORIGIN: u16 = 16;
 const UPLOAD_ORIGIN: u16 = 17;
 const PAD_ORIGIN: u16 = 18;
 const MUTE_ORIGIN: u16 = 19;
-const SERVERS: u16 = 20;
+const GZIP_ORIGIN: u16 = 20;
+const GZIP_CLOSE_ORIGIN: u16 = 21;
+const SERVERS: u16 = 22;
+const GZIP_CALLS: u64 = 10;
+const GZIP_CLOSE_CALLS: u64 = 3;
+const GZIP_STORED_BYTES: usize = 1 << 20;
+const GZIP_SHAPES: usize = 5;
 const PAD_DATA_BYTES: usize = 64;
 const PAD_BYTES: usize = 255;
 const PAD_FRAME_BYTES: usize = 1 + PAD_DATA_BYTES + PAD_BYTES;
@@ -127,6 +134,19 @@ const HOSTILE_FRAMES: [&[u8]; 4] = [
 ];
 const EMPTY_SETTINGS: &[u8] = &[0, 0, 0, 4, 0, 0, 0, 0, 0];
 const CANARIES: &[(&str, &str)] = &[
+    (
+        "gzip-asked-over-caller-coding",
+        "Accept-Encoding went out over the caller's",
+    ),
+    (
+        "gzip-keeps-length",
+        "a decoded gzip response kept its length or coding",
+    ),
+    (
+        "gzip-truncated-ends-clean",
+        "a truncated gzip body ended clean",
+    ),
+    ("gzip-bomb-unbounded", "a gzip bomb decoded"),
     ("mux-shared-across-keys", "a connection carried two keys"),
     (
         "mux-waiter-opens-its-own",
@@ -703,14 +723,24 @@ async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role:
             sleep(&server.net, STALL_HOLD_MS).await;
             return;
         }
-        let task = Arc::clone(server);
         let path = request.uri().path().to_owned();
+        if let Some(gzip) = gzip_asked(&path) {
+            if let Some(cut) = spawn_gzip(server, gzip, request.headers(), respond) {
+                drive_until_cut(server, &mut conn, &cut).await;
+                return;
+            }
+            continue;
+        }
+        let task = Arc::clone(server);
         let body = request.into_body();
         let spawned = server.net.spawn(Box::pin(async move {
             answer(&task, index, &path, body, respond).await;
         }));
         spawned.unwrap();
-        if server.plan.class == Class::Away && accepted == GOAWAY_AFTER {
+        if server.plan.class == Class::Away
+            && accepted == GOAWAY_AFTER
+            && server.origin < GZIP_ORIGIN
+        {
             conn.graceful_shutdown();
         }
         if server.origin == CLOSE_ORIGIN && accepted == 2 {
@@ -721,6 +751,113 @@ async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role:
         if server.origin == CUT_ORIGIN && accepted == 2 {
             cut_after_one(server, index).await;
             return;
+        }
+    }
+}
+
+fn spawn_gzip(
+    server: &Arc<Server>,
+    gzip: GzipAsked,
+    headers: &hyper::HeaderMap,
+    respond: SendResponse<Bytes>,
+) -> Option<Arc<Mutex<bool>>> {
+    let coding = headers
+        .get("accept-encoding")
+        .map(|value| value.as_bytes().to_vec());
+    let cut = Arc::new(Mutex::new(false));
+    let (task, closes, flag) = (
+        Arc::clone(server),
+        gzip.end == GzipEnd::Close,
+        Arc::clone(&cut),
+    );
+    let spawned = server.net.spawn(Box::pin(async move {
+        answer_gzip(&task, gzip, coding, respond, &flag).await;
+    }));
+    spawned.unwrap();
+    closes.then_some(cut)
+}
+
+async fn drive_until_cut(
+    server: &Server,
+    conn: &mut h2::server::Connection<Box<ServerTls>, Bytes>,
+    cut: &Mutex<bool>,
+) {
+    for _ in 0..CUT_WAITS_MAX {
+        if *cut.lock().unwrap() {
+            return;
+        }
+        let mut tick = server.net.sleep_until_ms(server.net.now_ms() + 1);
+        let closed = poll_fn(|cx| {
+            if conn.poll_closed(cx).is_ready() {
+                return Poll::Ready(true);
+            }
+            tick.as_mut().poll(cx).map(|_| false)
+        })
+        .await;
+        if closed {
+            return;
+        }
+    }
+}
+
+async fn answer_gzip(
+    server: &Server,
+    gzip: GzipAsked,
+    coding: Option<Vec<u8>>,
+    respond: SendResponse<Bytes>,
+    cut: &Mutex<bool>,
+) {
+    let offers = coding
+        .as_deref()
+        .is_some_and(|coding| coding.windows(4).any(|window| window == b"gzip"));
+    let (payload, wire) = gzip.peer;
+    let body = if offers { wire } else { payload };
+    let mut head = hyper::Response::builder().status(200);
+    if let Some(coding) = &coding {
+        head = head.header("x-seen-accept-encoding", coding.as_slice());
+    }
+    if offers {
+        head = head.header("content-encoding", "gzip");
+    }
+    if gzip.sized {
+        head = head.header("content-length", body.len());
+    }
+    let mut respond = respond;
+    let Ok(mut send) = respond.send_response(head.body(()).unwrap(), body.is_empty()) else {
+        return;
+    };
+    let stop = match gzip.end {
+        GzipEnd::Whole => body.len(),
+        GzipEnd::Reset | GzipEnd::Close => body.len() / 2,
+    };
+    let mut at = 0;
+    for _ in 0..REQUESTS_MAX * 64 {
+        if at == stop {
+            break;
+        }
+        let want = usize::try_from(1 + draw(&*server.net, CHUNK_BYTES_MAX))
+            .unwrap()
+            .min(stop - at);
+        send.reserve_capacity(want);
+        let Some(Ok(granted)) = poll_fn(|cx| send.poll_capacity(cx)).await else {
+            return;
+        };
+        let granted = granted.min(want);
+        let chunk = Bytes::copy_from_slice(&body[at..at + granted]);
+        at += granted;
+        let last = at == body.len() && gzip.end == GzipEnd::Whole;
+        if send.send_data(chunk, last).is_err() {
+            return;
+        }
+        sleep(&server.net, draw(&*server.net, GAP_MS_MAX + 1)).await;
+    }
+    match gzip.end {
+        GzipEnd::Whole => {}
+        GzipEnd::Reset => send.send_reset(Reason::INTERNAL_ERROR),
+        GzipEnd::Close => {
+            sleep(&server.net, GAP_MS_MAX + 2).await;
+            *cut.lock().unwrap() = true;
+            sleep(&server.net, SHUTDOWN_MS).await;
         }
     }
 }
@@ -869,6 +1006,12 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
         let line = String::from_utf8_lossy(&held[..end]).into_owned();
         held.drain(..end);
         let path = line.split(' ').nth(1).unwrap_or_default();
+        if let Some(gzip) = gzip_asked(path) {
+            if answer_gzip_h1(server, &mut tls, gzip, &line).await {
+                continue;
+            }
+            return;
+        }
         let Some(asked) = asked(path) else {
             return;
         };
@@ -913,6 +1056,71 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
             return;
         }
     }
+}
+
+fn h1_coding(head: &str) -> Option<Vec<u8>> {
+    head.split("\r\n").find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("accept-encoding")
+            .then(|| value.trim().as_bytes().to_vec())
+    })
+}
+
+fn gzip_body(gzip: GzipAsked, coding: Option<&[u8]>) -> (Vec<u8>, Vec<u8>) {
+    let offers = coding.is_some_and(|coding| coding.windows(4).any(|window| window == b"gzip"));
+    let (payload, wire) = gzip.peer;
+    let body = if offers { wire } else { payload };
+    let mut head = b"HTTP/1.1 200 OK\r\n".to_vec();
+    if let Some(coding) = coding {
+        write!(
+            head,
+            "x-seen-accept-encoding: {}\r\n",
+            String::from_utf8_lossy(coding)
+        )
+        .unwrap();
+    }
+    if offers {
+        head.extend_from_slice(b"content-encoding: gzip\r\n");
+    }
+    if gzip.sized {
+        write!(head, "content-length: {}\r\n\r\n", body.len()).unwrap();
+    } else {
+        write!(
+            head,
+            "transfer-encoding: chunked\r\n\r\n{:x}\r\n",
+            body.len()
+        )
+        .unwrap();
+    }
+    (body, head)
+}
+
+async fn answer_gzip_h1(
+    server: &Server,
+    tls: &mut Box<ServerTls>,
+    gzip: GzipAsked,
+    head: &str,
+) -> bool {
+    let (end, sized) = (gzip.end, gzip.sized);
+    let (body, head) = gzip_body(gzip, h1_coding(head).as_deref());
+    let mut out = head;
+    let whole = end == GzipEnd::Whole;
+    let stop = if whole { body.len() } else { body.len() / 2 };
+    out.extend_from_slice(&body[..stop]);
+    if whole && !sized {
+        out.extend_from_slice(if body.is_empty() {
+            b"\r\n"
+        } else {
+            b"\r\n0\r\n\r\n"
+        });
+    }
+    sleep(&server.net, H1_ANSWER_MS).await;
+    let written = tls.write_all(&out).await.is_ok() && tls.flush().await.is_ok();
+    if !written || !whole {
+        let _ = tls.shutdown().await;
+        return false;
+    }
+    true
 }
 
 struct SimTor {
@@ -1021,6 +1229,30 @@ struct Call {
     hold_ms: u64,
     cancel_ms: Option<u64>,
     read_ms: u64,
+    gzip: Option<GzipCall>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ask {
+    Open,
+    Gzip,
+    Range,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GzipEnd {
+    Whole,
+    Reset,
+    Close,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GzipCall {
+    shape: Option<GzipShape>,
+    seed: u64,
+    ask: Ask,
+    end: GzipEnd,
+    sized: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1029,6 +1261,7 @@ enum Got {
     Differs,
     Short,
     Cancelled,
+    Wrong(&'static str),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1062,6 +1295,7 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
             hold_ms: 0,
             cancel_ms: (id % CANCEL_EVERY == 5).then(|| draw(net, CANCEL_MS_MAX)),
             read_ms: 0,
+            gzip: None,
         });
     }
     let patterns = patterns();
@@ -1083,9 +1317,116 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
                 PAD_ORIGIN => PAD_READ_MS,
                 _ => 0,
             },
+            gzip: None,
         });
     }
+    let first = u64::try_from(calls.len()).unwrap();
+    calls.extend(gzip_calls(net, first));
     calls
+}
+
+fn gzip_call(net: &dyn Net, id: u64, origin: u16, end: GzipEnd) -> Call {
+    let ask = match (end, draw(net, 6)) {
+        (GzipEnd::Whole, 0) => Ask::Gzip,
+        (GzipEnd::Whole, 1) => Ask::Range,
+        _ => Ask::Open,
+    };
+    let shapes = if ask == Ask::Open && end == GzipEnd::Whole {
+        GZIP_SHAPES + 1
+    } else {
+        2
+    };
+    let shape = GzipShape::ALL
+        .get(usize::try_from(draw(net, u64::try_from(shapes).unwrap())).unwrap())
+        .copied();
+    Call {
+        id,
+        origin,
+        key: None,
+        length: 0,
+        body: 0,
+        start_ms: 0,
+        hold_ms: 0,
+        cancel_ms: None,
+        read_ms: 0,
+        gzip: Some(GzipCall {
+            shape,
+            seed: draw(net, u64::MAX),
+            ask,
+            end,
+            sized: draw(net, 2) == 0,
+        }),
+    }
+}
+
+fn gzip_calls(net: &dyn Net, first: u64) -> Vec<Call> {
+    let mut calls = Vec::new();
+    for at in 0..GZIP_CALLS {
+        let end = if at == 0 {
+            GzipEnd::Reset
+        } else {
+            GzipEnd::Whole
+        };
+        let mut call = gzip_call(net, first + at, GZIP_ORIGIN, end);
+        if let (1, Some(gzip)) = (at, call.gzip.as_mut()) {
+            (gzip.ask, gzip.shape) = (Ask::Open, None);
+        }
+        calls.push(call);
+    }
+    for at in 0..GZIP_CLOSE_CALLS {
+        let end = if at == 0 {
+            GzipEnd::Close
+        } else {
+            GzipEnd::Whole
+        };
+        calls.push(gzip_call(
+            net,
+            first + GZIP_CALLS + at,
+            GZIP_CLOSE_ORIGIN,
+            end,
+        ));
+    }
+    calls
+}
+
+fn gzip_path(call: &GzipCall) -> String {
+    let shape = call
+        .shape
+        .and_then(|shape| GzipShape::ALL.iter().position(|each| *each == shape))
+        .unwrap_or(GZIP_SHAPES);
+    let end = match call.end {
+        GzipEnd::Whole => 0,
+        GzipEnd::Reset => 1,
+        GzipEnd::Close => 2,
+    };
+    format!("/gz/{shape}/{}/{end}/{}", call.seed, u8::from(call.sized))
+}
+
+struct GzipAsked {
+    peer: (Vec<u8>, Vec<u8>),
+    end: GzipEnd,
+    sized: bool,
+}
+
+fn gzip_asked(path: &str) -> Option<GzipAsked> {
+    let mut parts = path.strip_prefix("/gz/")?.split('/');
+    let shape: usize = parts.next()?.parse().ok()?;
+    let seed: u64 = parts.next()?.parse().ok()?;
+    let end = match parts.next()? {
+        "0" => GzipEnd::Whole,
+        "1" => GzipEnd::Reset,
+        _ => GzipEnd::Close,
+    };
+    let sized = parts.next()? == "1";
+    let peer = if let Some(shape) = GzipShape::ALL.get(shape) {
+        let peer = gzip_peer(*shape, seed);
+        (peer.payload, peer.wire)
+    } else {
+        let payload = pattern(seed % 251, 0, u64::try_from(GZIP_STORED_BYTES).unwrap());
+        let wire = stored_gzip(&payload);
+        (payload, wire)
+    };
+    Some(GzipAsked { peer, end, sized })
 }
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
@@ -1150,7 +1491,24 @@ fn patterns() -> [Pattern; 34] {
     ]
 }
 
+fn gzip_request(call: &Call, gzip: &GzipCall) -> Request {
+    let url = format!(
+        "https://rpc.sim:{}{}",
+        PORT_BASE + call.origin,
+        gzip_path(gzip)
+    );
+    let request = Request::get(url);
+    match gzip.ask {
+        Ask::Open => request,
+        Ask::Gzip => request.header("Accept-Encoding", "gzip").unwrap(),
+        Ask::Range => request.header("Range", "bytes=0-").unwrap(),
+    }
+}
+
 fn request(call: &Call) -> Request {
+    if let Some(gzip) = &call.gzip {
+        return gzip_request(call, gzip);
+    }
     let url = format!(
         "https://rpc.sim:{}/{}/{}/{}/{}/{}",
         PORT_BASE + call.origin,
@@ -1203,11 +1561,76 @@ fn failure(error: &anon_rpc::Error) -> (ErrorCode, bool) {
     (error.code(), error.is_tor_exit_failure())
 }
 
+fn gzip_got(
+    gzip: &GzipCall,
+    seen: Option<&[u8]>,
+    (coded, sized): (bool, bool),
+    bytes: &[u8],
+) -> Got {
+    let wanted_seen: Option<&[u8]> = match gzip.ask {
+        Ask::Open | Ask::Gzip => Some(b"gzip"),
+        Ask::Range => None,
+    };
+    if seen != wanted_seen {
+        return Got::Wrong("Accept-Encoding went out over the caller's");
+    }
+    if gzip.ask == Ask::Open && (coded || sized) {
+        return Got::Wrong("a decoded gzip response kept its length or coding");
+    }
+    if gzip.end != GzipEnd::Whole {
+        return Got::Wrong("a gzip body cut mid-member reached the caller");
+    }
+    match (gzip.ask, gzip.shape) {
+        (Ask::Open, Some(GzipShape::Truncated)) => {
+            return Got::Wrong("a truncated gzip body ended clean");
+        }
+        (Ask::Open, Some(GzipShape::Corrupt)) => return Got::Wrong("a corrupt gzip body decoded"),
+        (Ask::Open, Some(GzipShape::Bomb)) => return Got::Wrong("a gzip bomb decoded"),
+        _ => {}
+    }
+    let Some(asked) = gzip_asked(&gzip_path(gzip)) else {
+        return Got::Differs;
+    };
+    let (payload, wire) = asked.peer;
+    let wanted = if gzip.ask == Ask::Gzip { wire } else { payload };
+    if bytes == wanted.as_slice() {
+        Got::Intact
+    } else if bytes.len() < wanted.len() {
+        Got::Short
+    } else {
+        Got::Differs
+    }
+}
+
+async fn fetch_gzip(
+    worker: &AnonRpcWorker,
+    call: &Call,
+    gzip: &GzipCall,
+) -> Result<Got, (ErrorCode, bool)> {
+    let response = worker
+        .fetch(request(call))
+        .await
+        .map_err(|error| failure(&error))?;
+    let headers = response.headers();
+    let seen = headers.get("x-seen-accept-encoding").map(<[u8]>::to_vec);
+    let coded = headers.contains("content-encoding");
+    let sized = headers.contains("content-length");
+    let bytes = response
+        .into_body()
+        .bytes()
+        .await
+        .map_err(|error| failure(&error))?;
+    Ok(gzip_got(gzip, seen.as_deref(), (coded, sized), &bytes))
+}
+
 async fn fetch_body(
     worker: &AnonRpcWorker,
     net: &Arc<dyn Net>,
     call: &Call,
 ) -> Result<Got, (ErrorCode, bool)> {
+    if let Some(gzip) = &call.gzip {
+        return fetch_gzip(worker, call, gzip).await;
+    }
     let response = worker
         .fetch(request(call))
         .await
@@ -1601,6 +2024,9 @@ fn judge_call(
     report: &Report,
     (shared, known_http1): (bool, bool),
 ) -> Result<(), String> {
+    if let Some(gzip) = &call.gzip {
+        return judge_gzip(seed, plan, call, gzip, report);
+    }
     if report.answer == Ok(Got::Differs) {
         return Err(format!("a body differed: {call:?}"));
     }
@@ -1637,6 +2063,36 @@ fn judge_call(
         }
         _ => Ok(()),
     }
+}
+
+fn judge_gzip(
+    seed: u64,
+    plan: Plan,
+    call: &Call,
+    gzip: &GzipCall,
+    report: &Report,
+) -> Result<(), String> {
+    let code = match report.answer {
+        Ok(Got::Intact) => return Ok(()),
+        Ok(Got::Wrong(why)) => return Err(format!("{why}: {call:?}")),
+        Ok(got) => return Err(format!("a gzip body came back changed: {got:?} {call:?}")),
+        Err(code) => code,
+    };
+    let expected = match (gzip.ask, gzip.shape, gzip.end) {
+        (_, _, GzipEnd::Reset | GzipEnd::Close) => true,
+        (Ask::Open, Some(GzipShape::Truncated | GzipShape::Corrupt), _) => {
+            code == ErrorCode::ProtocolError
+        }
+        (Ask::Open, Some(GzipShape::Bomb), _) => code == ErrorCode::TooLarge,
+        _ => false,
+    };
+    let excused = !clean(seed)
+        || call.origin == GZIP_CLOSE_ORIGIN
+        || (plan.shutdown && report.done_ms >= SHUTDOWN_MS);
+    if expected || excused {
+        return Ok(());
+    }
+    Err(format!("a gzip call failed with {code:?}: {call:?}"))
 }
 
 fn judge_connections(plan: Plan, calls: &[Call], ledger: &Ledger) -> Result<(), String> {

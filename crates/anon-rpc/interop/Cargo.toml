@@ -58,6 +58,7 @@ anon-rpc-tor = { path = "../../anon-rpc-tor" }
 anon-rpc-tor-native = { path = "../../anon-rpc-tor-native" }
 channel = { path = "../../../libs/channel/crates/channel" }
 h2 = "=0.4.21"
+http1 = { path = "../../../libs/http1/crates/http1", features = ["sim"] }
 http-body-util = "0.1"
 json = { package = "provisional-json", path = "../../../libs/json/crates/json" }
 hyper = { version = "1", features = ["client", "http1", "server"] }

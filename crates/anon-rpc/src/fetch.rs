@@ -278,7 +278,13 @@ fn resent(mut trip: Trip, error: Error) -> Result<Trip, Error> {
     Ok(trip)
 }
 
-fn answered(trip: Trip, status: u16, headers: Headers, body: Body) -> Response {
+fn answered(trip: Trip, status: u16, mut headers: Headers, body: Body) -> Response {
+    let has_body = trip.method != Method::HEAD && !matches!(status, 204 | 304);
+    let body = if coding::decodes(trip.gzip, &mut headers, has_body) {
+        coding::gunzipped(body)
+    } else {
+        body
+    };
     let parts = Parts {
         status,
         headers,
@@ -341,7 +347,8 @@ async fn pumped(
 }
 
 fn finished(mut answer: Answer, conn: Box<Conn>, url: Url, gzip: bool) -> Exchanged {
-    let gunzip = coding::decodes(gzip, &mut answer.headers, &answer.body);
+    let has_body = matches!(answer.body, http1::Body::More(_));
+    let gunzip = coding::decodes(gzip, &mut answer.headers, has_body);
     let parts = Parts {
         status: answer.status,
         headers: std::mem::take(&mut answer.headers),
