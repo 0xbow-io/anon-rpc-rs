@@ -2,9 +2,12 @@ use std::hint::black_box;
 
 use crate::{POOL, values};
 
-pub(crate) const OPS: [&str; 6] = [
+pub(crate) const OPS: [&str; 9] = [
     "p256-verify",
     "p256-ecdh",
+    "p256-ecdh-full",
+    "p384-ecdh-full",
+    "p384-verify-message",
     "sha256-32",
     "x25519-base",
     "x25519",
@@ -72,6 +75,29 @@ pub(crate) fn ours(op: &str, count: u64) -> Option<()> {
         "x25519" => pooled(count, |i| {
             black_box(x25519::x25519(black_box(&keys[i]), &peers[POOL - 1 - i]));
         }),
+        "p256-ecdh-full" => {
+            let peers: Vec<ecc_p256::PublicKey> = scalars()
+                .iter()
+                .map(|k| ecc_p256::SecretKey::from_bytes(k).unwrap().public_key())
+                .collect();
+            pooled(count, |i| {
+                let key = ecc_p256::SecretKey::from_bytes(black_box(&keys[i])).unwrap();
+                black_box(key.public_key());
+                black_box(key.diffie_hellman(&peers[POOL - 1 - i]).unwrap());
+            });
+        }
+        "p384-ecdh-full" => {
+            let secrets: Vec<[u8; 48]> = values();
+            let peers: Vec<ecc_p384::PublicKey> = secrets
+                .iter()
+                .map(|k| ecc_p384::SecretKey::from_bytes(k).unwrap().public_key())
+                .collect();
+            pooled(count, |i| {
+                let key = ecc_p384::SecretKey::from_bytes(black_box(&secrets[i])).unwrap();
+                black_box(key.public_key());
+                black_box(key.diffie_hellman(&peers[POOL - 1 - i]).unwrap());
+            });
+        }
         "edwards-mul" => {
             let points: Vec<ecc_25519::EdwardsPoint> = edwards_points()
                 .iter()
@@ -153,6 +179,61 @@ pub(crate) fn ring(op: &str, count: u64) -> Option<()> {
                     black_box(k.len())
                 })
                 .unwrap();
+            });
+        }
+        "p384-ecdh-full" => {
+            use ring::agreement::{
+                ECDH_P384, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral,
+            };
+            let rng = ring::rand::SystemRandom::new();
+            let peers: Vec<Vec<u8>> = (0..POOL)
+                .map(|_| {
+                    let key = EphemeralPrivateKey::generate(&ECDH_P384, &rng).unwrap();
+                    key.compute_public_key().unwrap().as_ref().to_vec()
+                })
+                .collect();
+            pooled(count, |i| {
+                let key = EphemeralPrivateKey::generate(&ECDH_P384, &rng).unwrap();
+                black_box(key.compute_public_key().unwrap());
+                agree_ephemeral(key, &UnparsedPublicKey::new(&ECDH_P384, &peers[i]), |k| {
+                    black_box(k.len())
+                })
+                .unwrap();
+            });
+        }
+        "p384-verify-message" => {
+            use ring::rand::SystemRandom;
+            use ring::signature::{
+                ECDSA_P384_SHA384_FIXED, ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair,
+                KeyPair as _,
+            };
+            let rng = SystemRandom::new();
+            let signed: Vec<Signed> = values()
+                .iter()
+                .map(|value| {
+                    let pkcs8 =
+                        EcdsaKeyPair::generate_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, &rng)
+                            .unwrap();
+                    let pair = EcdsaKeyPair::from_pkcs8(
+                        &ECDSA_P384_SHA384_FIXED_SIGNING,
+                        pkcs8.as_ref(),
+                        &rng,
+                    )
+                    .unwrap();
+                    let message: [u8; 32] = *value.first_chunk().expect("48 octets");
+                    let signature = pair.sign(&rng, &message).unwrap().as_ref().to_vec();
+                    Signed {
+                        public: pair.public_key().as_ref().to_vec(),
+                        message,
+                        signature,
+                    }
+                })
+                .collect();
+            pooled(count, |i| {
+                let s = &signed[i];
+                UnparsedPublicKey::new(&ECDSA_P384_SHA384_FIXED, &s.public)
+                    .verify(black_box(&s.message), &s.signature)
+                    .unwrap();
             });
         }
         _ => return None,
