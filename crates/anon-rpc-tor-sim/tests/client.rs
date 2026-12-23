@@ -777,7 +777,7 @@ fn a_guard_that_hangs_up_resets_every_open_stream_with_a_kind() {
     }
 }
 
-const CBT_SEEDS: &[u64] = &[0, 1];
+const CBT_SEEDS: &[u64] = &[0, 1, 15];
 
 const STORED_TIMES: usize = 200;
 
@@ -796,7 +796,7 @@ const LATE_FASTEST_MS: u32 = 60;
 
 const LATE_KEYS: &[u64] = &[4, 8];
 
-const LATE_SEEDS: &[u64] = &[0];
+const LATE_SEEDS: &[u64] = &[15];
 
 fn whole_builds_ms(outcome: &Outcome) -> Vec<u64> {
     let mut builds: Vec<u64> = outcome

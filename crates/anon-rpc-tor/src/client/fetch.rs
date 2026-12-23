@@ -275,11 +275,11 @@ pub(crate) fn request_path(doc: &Doc) -> String {
 
 fn inflate(body: &[u8]) -> Result<Vec<u8>, FetchError> {
     let mut out = Vec::new();
+    if body.is_empty() {
+        return Ok(out);
+    }
     let mut rest = body;
     for _ in 0..DEFLATE_MEMBERS_MAX {
-        if rest.is_empty() {
-            return Ok(out);
-        }
         let room = DECODED_LEN_MAX.saturating_sub(out.len());
         let (bytes, after) =
             inflate_decoder::decompress(inflate_decoder::Wrapper::Zlib, rest, room)
@@ -290,6 +290,9 @@ fn inflate(body: &[u8]) -> Result<Vec<u8>, FetchError> {
             out.extend_from_slice(&bytes);
         }
         rest = after;
+        if rest.is_empty() {
+            return Ok(out);
+        }
     }
     Err(FetchError::Decode)
 }
@@ -330,23 +333,23 @@ fn unzstd(body: &[u8]) -> Result<Vec<u8>, FetchError> {
     let mut decoder = zstd_decoder::Decoder::new();
     let mut out = Vec::new();
     let mut rest = body;
-    for index in 0..ZSTD_FRAMES_MAX {
-        if rest.is_empty() && index > 0 {
+    for _ in 0..ZSTD_FRAMES_MAX {
+        rest = if let Some(after) = skip_zstd_skippable(rest)? {
+            after
+        } else {
+            let room = DECODED_LEN_MAX - out.len();
+            let (bytes, after) = unzstd_frame(&mut decoder, rest, room)?;
+            if out.is_empty() {
+                out = bytes;
+            } else {
+                out.extend_from_slice(&bytes);
+            }
+            after
+        };
+        assert!(out.len() <= DECODED_LEN_MAX);
+        if rest.is_empty() {
             return Ok(out);
         }
-        if let Some(after) = skip_zstd_skippable(rest)? {
-            rest = after;
-            continue;
-        }
-        let room = DECODED_LEN_MAX - out.len();
-        let (bytes, after) = unzstd_frame(&mut decoder, rest, room)?;
-        if out.is_empty() {
-            out = bytes;
-        } else {
-            out.extend_from_slice(&bytes);
-        }
-        assert!(out.len() <= DECODED_LEN_MAX);
-        rest = after;
     }
     Err(FetchError::Decode)
 }
