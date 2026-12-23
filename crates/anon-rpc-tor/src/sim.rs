@@ -180,6 +180,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A run of build timeouts never resets the estimate.",
     },
     Canary {
+        name: "client-cbt-resets-early",
+        sentence: "The estimate resets after half the timeouts the consensus allows.",
+    },
+    Canary {
+        name: "client-boot-restarts-early",
+        sentence: "The bootstrap starts again after two directory attempts fail.",
+    },
+    Canary {
         name: "client-keeps-unlisted-guard",
         sentence: "A guard the new consensus no longer lists stays usable.",
     },

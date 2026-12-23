@@ -87,7 +87,12 @@ while let Some(output) = client.poll_output() {
   time from that start to each hop's completion, and the close and
   abandon limits run on the same clock. A circuit still waiting for its
   channel is closed after `CHANNEL_WAIT_MS_MAX`, the 60-second fallback.
-- An exit build that passes the close limit counts as a timeout and
+  A one-hop directory circuit gets a sixth of the three-hop limits, as
+  Arti's `timeout_scale` gives it. A stored estimate faster than the
+  network can then time out every fallback, and the bootstrap starts
+  again on channels that are already open.
+- An exit build that passes the close limit counts as a timeout, which
+  the client reports as a `timeout` span with the hops it built, and
   stops taking new opens. The opens waiting on it launch another
   circuit. The build goes on until the abandon limit, as Arti's double
   timeout does.
