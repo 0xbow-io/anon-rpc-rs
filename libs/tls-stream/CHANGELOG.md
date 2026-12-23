@@ -19,6 +19,7 @@ The tls-stream library has no release, and its API might change before 0.1.0.
 
 ### Changed
 
+- `keep_buffers(false)` reaches a read that already waits, so a connection that goes idle drops its record buffers at its next wait.
 - `connect_negotiated` returns before the client's Finished is written, and sends it in one write with the first data, so the server reads the Finished and the first request together. A first read or a close sends it alone.
 - A handshake draws its random bytes from a 256-byte pool filled once per session, where it asked the seam five times.
 - A copied read starts its buffer at 4 KiB and widens it to a full record only after a read fills it, so an idle connection holds less.

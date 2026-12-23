@@ -69,6 +69,9 @@ pub struct TlsStream<S> {
     returned: Option<Returned>,
     read_bytes: usize,
     buffers: Buffers,
+    told: Buffers,
+    #[cfg(feature = "sim")]
+    kept: crate::sim::Rest,
     handshake_ms: u64,
     protocol: Protocol,
     stream: PhantomData<fn() -> S>,
@@ -135,9 +138,13 @@ async fn open<S: ByteStream>(
     let started_ms = net.now_ms();
     let (requests, requests_in) = sync_channel(REQUESTS_MAX);
     let (answers_out, answers) = sync_channel(ANSWERS_MAX);
+    #[cfg(feature = "sim")]
+    let kept = crate::sim::Rest::default();
     let mailbox = Mailbox {
         requests: requests_in,
         answers: answers_out,
+        #[cfg(feature = "sim")]
+        kept: Arc::clone(&kept),
     };
     let driver = session::run(
         Arc::clone(config),
@@ -162,6 +169,9 @@ async fn open<S: ByteStream>(
         returned: None,
         read_bytes: READ_BYTES_FIRST,
         buffers: Buffers::Release,
+        told: Buffers::Release,
+        #[cfg(feature = "sim")]
+        kept,
         handshake_ms: 0,
         protocol: Protocol::Http1,
         stream: PhantomData,
@@ -178,6 +188,18 @@ impl<S> TlsStream<S> {
         } else {
             Buffers::Release
         };
+        let release = self.buffers == Buffers::Release
+            && self.told == Buffers::Keep
+            && self.reading == Reading::Waiting;
+        if release && !sim_canary!(self.config, "release-waits-for-the-next-read") {
+            self.told = Buffers::Release;
+            self.send(Request::Release);
+        }
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn rests_with_buffers(&self) -> bool {
+        crate::sim::rested_with_buffers(&self.kept)
     }
 
     pub fn handshake_ms(&self) -> u64 {
@@ -322,6 +344,7 @@ impl<S> TlsStream<S> {
         let size = wanted.min(self.read_bytes);
         let buffer = vec![0; size];
         self.reading = Reading::Waiting;
+        self.told = self.buffers;
         self.send(Request::Read(buffer, self.buffers));
     }
 
@@ -331,6 +354,7 @@ impl<S> TlsStream<S> {
         }
         self.reading = Reading::Waiting;
         self.lent = true;
+        self.told = self.buffers;
         self.send(Request::Read(std::mem::take(chunk), self.buffers));
     }
 

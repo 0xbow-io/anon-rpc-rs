@@ -1,4 +1,9 @@
 use std::sync::Arc;
+#[expect(
+    clippy::disallowed_types,
+    reason = "the seeds read how a session last rested, which no message reports"
+)]
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::config::TlsConfig;
 
@@ -38,6 +43,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A connection that offers HTTP/1.1 alone offers h2 too.",
     },
     Canary {
+        name: "release-waits-for-the-next-read",
+        sentence: "A stream told to release its buffers while a read waits keeps them until the next read.",
+    },
+    Canary {
         name: "eof-reads-as-end",
         sentence: "A transport that ends without close_notify reads as a clean end.",
     },
@@ -51,4 +60,18 @@ pub fn arm(config: &Arc<TlsConfig>, canary: Option<&str>) -> Option<Arc<TlsConfi
     let mut copy = TlsConfig::clone(config);
     copy.armed = armed;
     Some(Arc::new(copy))
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the seeds read how a session last rested, which no message reports"
+)]
+pub(crate) type Rest = Arc<AtomicBool>;
+
+pub(crate) fn record_rest(rest: &Rest, kept: bool) {
+    rest.store(kept, Ordering::Relaxed);
+}
+
+pub(crate) fn rested_with_buffers(rest: &Rest) -> bool {
+    rest.load(Ordering::Relaxed)
 }

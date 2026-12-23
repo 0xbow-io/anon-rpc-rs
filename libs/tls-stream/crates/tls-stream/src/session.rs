@@ -57,6 +57,7 @@ impl Offer {
 
 pub(crate) enum Request {
     Read(Vec<u8>, Buffers),
+    Release,
     Write(Vec<u8>),
     Close,
 }
@@ -73,6 +74,8 @@ pub(crate) enum Answer {
 pub(crate) struct Mailbox {
     pub(crate) requests: Receiver<Request>,
     pub(crate) answers: SyncSender<Answer>,
+    #[cfg(feature = "sim")]
+    pub(crate) kept: crate::sim::Rest,
 }
 
 impl Mailbox {
@@ -222,6 +225,8 @@ impl<'c, S: ByteStream> Session<'c, S> {
     }
 
     fn rest(&mut self) {
+        #[cfg(feature = "sim")]
+        crate::sim::record_rest(&self.mailbox.kept, self.buffers == Buffers::Keep);
         if self.buffers == Buffers::Keep {
             return;
         }
@@ -249,6 +254,7 @@ impl<'c, S: ByteStream> Session<'c, S> {
                     assert!(!self.close, "no write follows the close");
                     self.write = Some((data, 0));
                 }
+                Request::Release => self.buffers = Buffers::Release,
                 Request::Close => self.close = true,
             }
         }

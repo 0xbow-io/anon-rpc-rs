@@ -49,6 +49,7 @@ enum Report {
         equal: bool,
         partition: usize,
         chose: Chose,
+        kept: bool,
     },
     Cut {
         equal: bool,
@@ -483,6 +484,18 @@ async fn negotiate(
     Ok((tls, chose))
 }
 
+async fn rests_with_buffers_after_release(tls: &mut TlsStream<Box<dyn ByteStream>>) -> bool {
+    let mut spare = [0_u8; 16];
+    tls.keep_buffers(true);
+    let waiting = poll_fn(|context| Poll::Ready(tls.poll_read(context, &mut spare))).await;
+    if waiting.is_ready() {
+        return false;
+    }
+    tls.keep_buffers(false);
+    let _ = poll_fn(|context| Poll::Ready(tls.poll_read(context, &mut spare))).await;
+    tls.rests_with_buffers()
+}
+
 async fn client(
     net: Arc<dyn Net>,
     config: Arc<TlsConfig>,
@@ -515,6 +528,7 @@ async fn client(
             chose,
         });
     }
+    let kept = rests_with_buffers_after_release(&mut tls).await;
     poll_fn(|context| tls.poll_close(context))
         .await
         .map_err(TlsError::Net)?;
@@ -522,6 +536,7 @@ async fn client(
         equal,
         partition,
         chose,
+        kept,
     })
 }
 
@@ -644,6 +659,9 @@ fn judge_protocol(report: &Report, server_h2: bool) -> Result<(), String> {
 }
 
 fn judge_report(report: &Report, faulty: bool) -> Result<bool, String> {
+    if matches!(report, Report::Echoed { kept: true, .. }) {
+        return Err("a stream told to release its buffers kept them while a read waited".into());
+    }
     let succeeded = matches!(
         report,
         Report::Echoed { equal: true, .. }
