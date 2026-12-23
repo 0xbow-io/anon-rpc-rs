@@ -10,6 +10,8 @@ const CHECK: &str = "scan-coverage";
 const TOOLING_DIRECTORIES: &[&str] = &["bench", "compare", "fuzz"];
 
 const TOOLING: &[(&str, &str)] = &[
+    ("bench/profile/kernels", "benchmarks"),
+    ("bench/profile/kernels/calls", "benchmarks"),
     (
         "crates/anon-rpc/interop",
         "the worker's tests against hyper and rustls peers",

@@ -40,8 +40,9 @@ stubbing = true
 [profile.dev.package."*"]
 opt-level = 1
 
-# Whole-program optimization: one LTO pass over every crate. The
-# package rows below still set how each crate's own code is optimized.
+# Whole-program optimization: one LTO pass over every crate. The package
+# rows below set each crate's pass before the merge, and a crate at `z` or
+# `s` keeps its functions marked for size in the merged pass.
 [profile.release]
 lto = true
 codegen-units = 1
@@ -57,6 +58,12 @@ opt-level = "z"
 [profile.release.package]
 aead-ciphers = { opt-level = 3 }
 anon-rpc = { opt-level = 3 }
+# The final crates set the level of the LTO pass. cargo builds every other
+# crate as bitcode for that pass, and rustc leaves vectorization, unrolling
+# and inlining across crates to it, so at `z` no row above gets them. The
+# browser module's build script sets 3 throughout.
+anon-rpc-c-abi = { opt-level = 3 }
+anon-rpc-node = { opt-level = 3 }
 anon-rpc-tor = { opt-level = 3 }
 anon-rpc-tor-native = { opt-level = 3 }
 ct-base64 = { opt-level = 3 }

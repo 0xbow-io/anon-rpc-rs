@@ -1,6 +1,6 @@
 # Release profile
 
-The root `Cargo.toml` builds release with `opt-level = "z"`, fat LTO and one codegen unit, and sets `opt-level = 3` for the crates where a bootstrap, a Tor circuit and an HTTPS request spend their CPU time. This page gives the measurements behind each row and the method, so the table can be checked again when a crate changes.
+The root `Cargo.toml` builds release with `opt-level = "z"`, fat LTO and one codegen unit. It sets `opt-level = 3` for the crates where a bootstrap, a Tor circuit and an HTTPS request spend their CPU time, and for the final crates of the native libraries. This page gives the measurements behind each row and the method, so the table can be checked again when a crate changes.
 
 ## Method
 
@@ -8,7 +8,7 @@ Each crate's benchmark workspace was built with the release profile: global `z`,
 
 `bench/profile/crate_sizes.py` charges each text symbol of a linked binary the bytes up to the next symbol and groups them by crate, as cargo-bloat does. Code that LTO inlines into another crate's function counts toward that crate. `bench/profile/libsize.sh` reports a library's linked bytes, its bytes after stripping local symbols, and their gzip size.
 
-Under fat LTO a crate's row still sets how its code is optimized before the merge. The final crate (`anon-rpc-c-abi`, `anon-rpc-node`, `anon-rpc-tor-wasm`) sets the merged pass. With the final crate at 3 as well, the Tor directory bench ran 0.9% fewer instructions and its text grew by 13%. The table leaves the final crates at `z`.
+In each benchmark the bench binary was the final crate, at the global level. So the following rows show a crate's level before the merge, and [Final crates](#final-crates) shows what the merged pass adds.
 
 ## Per-crate results
 
@@ -32,6 +32,36 @@ Apple M5 Max, aarch64-apple-darwin, 2026-12-20, load average 11 to 44. Instructi
 | TLS and crypto group | Floor TLS 1.3 handshake, X25519, instructions | 16.02M | 9.01M | 5.66M | 5.68M | 0.354 | bench text 1,257,672, 1,468,768 |
 
 `channel` showed no change at any level, so it stays at `z`. The poll-loop throughput cases spend their time in the kernel, and their runs spread wider than any level's change. The http1 chunked body decoder stays slower than a loop over httparse's `parse_chunk_size` at every level (837 against 674 ns), so that gap is in the code.
+
+## Final crates
+
+cargo builds every dependency of an LTO library as bitcode only (`-C linker-plugin-lto`). rustc runs the ThinLTO pre-link pipeline on that bitcode, which leaves loop and SLP vectorization, unrolling and most inlining across crates to the link step. The fat LTO link step runs at the final crate's level, and at `z` rustc turns both vectorizers off. With `anon-rpc-c-abi` and `anon-rpc-node` at `z`, the rows of 3 got no vectorized code. The `encode_whole` function of `ct-base64` compiled to a loop of `ldrb` and `csel` per symbol in place of `ld3` and `st4`. A crate at `z` or `s` keeps its functions marked for size, so the merged pass doesn't vectorize or unroll them at any final level.
+
+`bench/profile/kernels` builds one binary the way the libraries build, with a caller crate at 3 in place of `anon-rpc` and `anon-rpc-tor`. `bench/profile/kernels.sh` builds it with the final crate at a given level. `bench/profile/kernels_measure.py` times each kernel in each build: 5 interleaved runs and the median per call, on an Apple M5 Max on 2026-12-22 at a load average of 3 to 8. Instructions and cycles per call, final crate at `z`, 2 and 3:
+
+| Kernel | Instructions, `z` | 2 | 3 | Cycles, `z` | 2 | 3 |
+|---|---:|---:|---:|---:|---:|---:|
+| Base64 encode, 16 KiB | 399,565 | 35,658 | 35,657 | 53,102 | 8,432 | 8,419 |
+| Base64 decode, constant time, 16 KiB | 820,588 | 164,930 | 164,915 | 118,317 | 30,169 | 30,249 |
+| ML-KEM-768 encapsulation | 261,552 | 149,536 | 127,900 | 49,002 | 32,216 | 30,111 |
+| ML-KEM-768 decapsulation | 276,180 | 121,498 | 87,374 | 47,328 | 23,975 | 20,285 |
+| Consensus parse | 161,078,192 | 122,016,815 | 122,132,926 | 29,024,131 | 23,585,893 | 23,741,178 |
+| Microdescriptor parse | 340,319,946 | 233,801,385 | 233,578,347 | 56,342,106 | 41,994,855 | 42,256,802 |
+| HTTP response head, 11 headers | 8,281 | 7,796 | 7,796 | 1,319 | 1,246 | 1,248 |
+| P-256 ECDH | 1,032,505 | 1,032,596 | 998,301 | 228,918 | 229,280 | 224,363 |
+
+The consensus and microdescriptor parsers spend the difference in the constant-time Base64 decode. The other kernels use intrinsics or don't vectorize, and stay within 1.1% of instructions at every level. They are SHA-1, SHA-2, SHA-3, ChaCha20-Poly1305, AES-GCM and CTR, X25519, Ed25519, zstd, inflate, JSON, the relay cell crypto and the variable-time Base64 decode. Level 2 matches 3 except in ML-KEM, whose NTT 3 unrolls further, for 15% fewer cycles in decapsulation.
+
+The final crates take 3. `bench/profile/libs.sh` builds the four native libraries as the release does, and `bench/profile/libsize.sh` measures them, in bytes. The disassembly of each library shows the same vector code in these kernels as the bench at 3. beta.3 built Android as `libanon_rpc_jni.so`, and its iOS slice isn't at hand, so its macOS static library stands in:
+
+| Library | Final at `z`, linked | At 3, linked | Change | At 3, stripped | beta.3, linked | beta.3, stripped |
+|---|---:|---:|---:|---:|---:|---:|
+| C ABI, aarch64-apple-darwin | 3,798,592 | 4,001,696 | +5.3% | 3,465,480 | 18,120,128 | 10,800,888 |
+| C ABI, aarch64-apple-ios, static | 10,621,424 | 10,781,544 | +1.5% | | 17,861,048 | |
+| C ABI, aarch64-linux-android | 4,185,904 | 4,283,152 | +2.3% | 3,469,232 | 9,895,480 | 9,895,480 |
+| Node add-on, darwin-arm64 | 3,812,352 | 4,015,568 | +5.3% | 3,466,288 | 12,519,056 | 8,863,840 |
+
+At 2 the libraries take 0.8% to 2.7% more than at `z`. The browser module's build script already builds it at 3 throughout. The `anon-rpc-specifier` tool keeps `z`: it publishes and reads the specifier contract and runs none of these kernels on a hot path.
 
 ## Rows for the wipes
 
