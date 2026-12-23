@@ -30,6 +30,8 @@ A copy can be the source of a bundle built in the same pass, so a pass that writ
 
 An advisory needs action unless `dependency-audit.toml` accepts it. An acceptance records the facts it was made on (the locked versions, the lockfiles, what pulls the package in, and the requirements that hold the fix back) and a review date, and it lapses when any of them changes. A Cargo or Bun acceptance of a fixed advisory names the requirement that holds the fix back, because the audit reads requirements from crates.io and npm. An acceptance that matches no advisory needs removing.
 
+The tracking issue's title and the Slack message say "dev/test only" when no finding is in a lockfile that `RELEASED_LOCKFILES` in `src/audit/osv.rs` lists. Those are the root lock and the locks of the Kotlin, Flutter, Alloy and Tower packages, which have third-party dependencies of their own.
+
 The command exits with 0 when no advisory needs action, 1 when one does, and 2 when the audit can't run. osv-scanner exits with 0 for no advisories and 1 for some; any other status fails the scan. A package whose advisories no group accounts for also fails the scan.
 
 The report escapes every ASCII punctuation character of advisory-database text and folds its line breaks, so that text can't add links, images, HTML or table cells. The prompt that the tracking issue offers to a coding agent holds only what the audit establishes: advisory IDs, severities, packages, versions, lockfiles and fixes. An ID or a version enters the prompt only when it reads as letters, digits and `.+_:~-`, because anything else could carry instructions. `cargo xtask audit message` renders the Slack message for a change to the tracking issue, with Slack's reserved characters escaped.
