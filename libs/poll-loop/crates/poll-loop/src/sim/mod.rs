@@ -355,7 +355,11 @@ impl Net for SimNet {
     }
 
     fn spawn(&self, task: BoxFuture<()>) -> Result<(), NetError> {
-        executor::spawn(&self.inner, task)
+        executor::spawn(&self.inner, task, false)
+    }
+
+    fn spawn_host(&self, task: BoxFuture<()>) -> Result<(), NetError> {
+        executor::spawn(&self.inner, task, true)
     }
 
     fn resolve(&self, host: &str, port: u16) -> BoxFuture<Result<Vec<SocketAddr>, NetError>> {

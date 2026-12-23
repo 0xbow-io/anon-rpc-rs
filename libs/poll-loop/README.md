@@ -62,6 +62,7 @@ Every queue and table has a named bound, and a call past it returns a typed erro
 | Bound | Constant | At the bound |
 | --- | --- | --- |
 | Tasks queued or running | `TASKS_MAX` | `spawn` returns `Full(Bound::Tasks)` |
+| Host tasks queued or running, of those | `HOST_TASKS_MAX` | `spawn_host` returns `Full(Bound::HostTasks)` |
 | Sleeps waiting | `TIMERS_MAX` | the sleep returns `Full(Bound::Timers)` |
 | Open streams | `SOCKETS_MAX` | `connect` returns `Full(Bound::Sockets)` |
 | Sleeps waiting, with a kernel queue | `TIMERS_MAX` | a `connect` still in progress returns `Full(Bound::Timers)` |
@@ -72,6 +73,8 @@ Every queue and table has a named bound, and a call past it returns a typed erro
 | Bytes per key | `KEY_BYTES_MAX` | `Storage(InvalidInput)` |
 
 A slot comes back when its owner is dropped: a stream, a sleep, a finished task or a helper's answer.
+
+A loop holds 2,048 tasks. `spawn_host` takes at most 1,024 of them for calls from a host, so a host that starts many calls at once can't take the slots the loop's own work needs.
 
 ## How the loop works
 

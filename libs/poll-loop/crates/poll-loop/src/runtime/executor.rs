@@ -43,6 +43,7 @@ struct Slot {
 struct Running {
     task: BoxFuture<()>,
     _permit: Permit,
+    _host: Option<Permit>,
 }
 
 pub(super) struct Executor {
@@ -88,6 +89,7 @@ impl Executor {
         place.running = Some(Running {
             task: spawned.task,
             _permit: spawned.permit,
+            _host: spawned.host,
         });
         self.live += 1;
         assert!(self.live <= TASKS_MAX);

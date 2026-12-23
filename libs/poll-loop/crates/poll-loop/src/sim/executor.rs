@@ -6,7 +6,7 @@ use std::task::{Context, Poll, Wake, Waker};
 
 use super::trace::Event;
 use super::{Inner, STEPS_MAX, SimError, State, sim_canary};
-use crate::bounds::TASKS_MAX;
+use crate::bounds::{HOST_TASKS_MAX, TASKS_MAX};
 use crate::seam::{Bound, BoxFuture, NetError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -17,6 +17,7 @@ pub(super) enum TaskKey {
 
 pub(super) struct SimTask {
     generation: u64,
+    host: bool,
     future: Option<BoxFuture<()>>,
 }
 
@@ -48,17 +49,21 @@ fn index(slot: u32) -> usize {
     usize::try_from(slot).unwrap_or(usize::MAX)
 }
 
-pub(super) fn spawn(inner: &Arc<Inner>, task: BoxFuture<()>) -> Result<(), NetError> {
-    let key = inner.state.with(|state| state.adopt(task))?;
+pub(super) fn spawn(inner: &Arc<Inner>, task: BoxFuture<()>, host: bool) -> Result<(), NetError> {
+    let key = inner.state.with(|state| state.adopt(task, host))?;
     inner.wakes.send(key).unwrap_or(());
     Ok(())
 }
 
 impl State {
-    fn adopt(&mut self, task: BoxFuture<()>) -> Result<TaskKey, NetError> {
+    fn adopt(&mut self, task: BoxFuture<()>, host: bool) -> Result<TaskKey, NetError> {
         let live = self.tasks.iter().filter(|slot| slot.is_some()).count();
         if u32::try_from(live).map_or(true, |live| live >= TASKS_MAX) {
             return Err(NetError::Full(Bound::Tasks));
+        }
+        let hosted = self.tasks.iter().flatten().filter(|task| task.host).count();
+        if host && u32::try_from(hosted).map_or(true, |hosted| hosted >= HOST_TASKS_MAX) {
+            return Err(NetError::Full(Bound::HostTasks));
         }
         let slot = self.free.pop().unwrap_or_else(|| {
             self.tasks.push(None);
@@ -71,6 +76,7 @@ impl State {
         if let Some(place) = place {
             *place = Some(SimTask {
                 generation,
+                host,
                 future: Some(task),
             });
         }

@@ -70,6 +70,7 @@ pub(crate) struct Shared {
 pub(crate) struct Spawned {
     task: BoxFuture<()>,
     permit: Permit,
+    host: Option<Permit>,
 }
 
 pub(crate) struct Loose {
@@ -104,6 +105,26 @@ pub(crate) const INTERRUPTS_MAX: u32 = 64;
 const _: () = assert!(MAILBOX_MAX > 0 && INTERRUPTS_MAX > 0);
 
 impl Runtime {
+    fn send_task(&self, task: BoxFuture<()>, host: Option<Permit>) -> Result<(), NetError> {
+        let shared = &self.0.shared;
+        if shared.closed.is_set() {
+            return Err(NetError::Shutdown);
+        }
+        let permit = Permit::take(&shared.counters, Bound::Tasks)?;
+        let mut spawned = Some(Spawned { task, permit, host });
+        let mut quiet = Context::from_waker(Waker::noop());
+        let sent = shared.spawns.poll_send(&mut spawned, &mut quiet);
+        assert!(
+            sent.is_ready(),
+            "every queued task holds one of TASKS_MAX permits"
+        );
+        if !matches!(sent, Poll::Ready(Ok(()))) {
+            return Err(NetError::Shutdown);
+        }
+        shared.queued(Pending::SPAWNS);
+        Ok(())
+    }
+
     pub fn start(config: RuntimeConfig) -> Result<Self, NetError> {
         let (waiter, signal, mailbox) = readiness::open()?;
         let (timers, armed) = Timers::open();
@@ -175,23 +196,12 @@ impl Net for Runtime {
     }
 
     fn spawn(&self, task: BoxFuture<()>) -> Result<(), NetError> {
-        let shared = &self.0.shared;
-        if shared.closed.is_set() {
-            return Err(NetError::Shutdown);
-        }
-        let permit = Permit::take(&shared.counters, Bound::Tasks)?;
-        let mut spawned = Some(Spawned { task, permit });
-        let mut quiet = Context::from_waker(Waker::noop());
-        let sent = shared.spawns.poll_send(&mut spawned, &mut quiet);
-        assert!(
-            sent.is_ready(),
-            "every queued task holds one of TASKS_MAX permits"
-        );
-        if !matches!(sent, Poll::Ready(Ok(()))) {
-            return Err(NetError::Shutdown);
-        }
-        shared.queued(Pending::SPAWNS);
-        Ok(())
+        self.send_task(task, None)
+    }
+
+    fn spawn_host(&self, task: BoxFuture<()>) -> Result<(), NetError> {
+        let host = Permit::take(&self.0.shared.counters, Bound::HostTasks)?;
+        self.send_task(task, Some(host))
     }
 
     fn resolve(&self, host: &str, port: u16) -> BoxFuture<Result<Vec<SocketAddr>, NetError>> {
