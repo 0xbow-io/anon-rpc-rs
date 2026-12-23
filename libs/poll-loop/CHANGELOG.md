@@ -15,6 +15,7 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 - `World::driver`, `SimDriver`, `DRIVERS_MAX` and the `driver-close-strands-wakers` and `turn-drops-an-edge` canaries.
 - `World::black_hole`: connects to the address wait `CONNECT_TIMEOUT_MS` and fail with `NetError::Timeout`, as a host that drops the SYN makes the real loop do.
 - `NetError::Failed`: a stream that a layer below ended with a named cause, such as a Tor error kind, so the caller can report the cause.
+- `Runtime::unboxed_sleep_until_ms` and `Sleep`: a sleep that a caller holding the `Runtime` itself awaits without a heap allocation. `Net::sleep_until_ms` boxes the same future.
 
 ### Changed
 

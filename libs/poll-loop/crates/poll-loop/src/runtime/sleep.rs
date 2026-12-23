@@ -8,7 +8,7 @@ use super::timers::Sent;
 use super::{Handle, TimerKey};
 use crate::seam::NetError;
 
-pub(super) struct Sleep {
+pub struct Sleep {
     handle: Arc<Handle>,
     deadline_ms: u64,
     key: Option<TimerKey>,

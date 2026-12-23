@@ -6,7 +6,7 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
 use std::time::Instant;
 
-use poll_loop::{BoxFuture, ByteStream, Net, Runtime, RuntimeConfig};
+use poll_loop::{BoxFuture, ByteStream, Net, Runtime, RuntimeConfig, Sleep};
 
 use crate::{
     CHUNK_BYTES, IDLE, MESSAGE_BYTES, SPAWN_ROUNDS, SPAWN_TASKS, Scenario, TIMER_ROUNDS,
@@ -227,7 +227,7 @@ fn timer_round(net: &Runtime) -> BoxFuture<()> {
         let base_ms = net.now_ms();
         let (done, mut finished) = channel::mpsc::channel(TIMER_TASKS);
         for index in 0..TIMER_TASKS {
-            let sleep = net.sleep_until_ms(base_ms + 1 + u64::from(index % 8));
+            let sleep = net.unboxed_sleep_until_ms(base_ms + 1 + u64::from(index % 8));
             let done = done.clone();
             net.spawn(Box::pin(async move {
                 sleep.await.expect("sleeps");
@@ -246,11 +246,11 @@ fn timers(net: &Runtime, caller: bool) -> String {
     if caller {
         for _ in 0..TIMER_ROUNDS {
             let base_ms = net.now_ms();
-            let mut sleeps: Vec<BoxFuture<_>> = (0..TIMER_TASKS)
-                .map(|index| net.sleep_until_ms(base_ms + 1 + u64::from(index % 8)))
+            let mut sleeps: Vec<Sleep> = (0..TIMER_TASKS)
+                .map(|index| net.unboxed_sleep_until_ms(base_ms + 1 + u64::from(index % 8)))
                 .collect();
             block_on(poll_fn(|context| {
-                sleeps.retain_mut(|sleep| sleep.as_mut().poll(context).is_pending());
+                sleeps.retain_mut(|sleep| Pin::new(sleep).poll(context).is_pending());
                 if sleeps.is_empty() {
                     Poll::Ready(())
                 } else {
