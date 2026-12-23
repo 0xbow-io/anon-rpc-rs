@@ -168,6 +168,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A call that arrives during the first handshake to an origin opens its own connection.",
     },
     Canary {
+        name: "mux-lone-offers-h2",
+        sentence: "A call alone on its origin and key offers h2 in its TLS hello.",
+    },
+    Canary {
+        name: "mux-leaves-a-waiter",
+        sentence: "A handshake that has a call waiting on it offers HTTP/1.1 alone.",
+    },
+    Canary {
         name: "mux-forgets-http1",
         sentence: "A call to an origin that chose HTTP/1.1 waits for another call's handshake again.",
     },

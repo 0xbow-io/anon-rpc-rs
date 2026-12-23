@@ -14,7 +14,7 @@ use crate::config::{ALPN_HTTP1, ALPN_HTTP2, TlsConfig};
 use crate::error::TlsError;
 use crate::known::{ChainMemo, NoMemo};
 use crate::name::Name;
-use crate::session::{self, Answer, Finished, Mailbox, Offer, Request};
+use crate::session::{self, Answer, Buffers, Finished, Mailbox, Offer, Request};
 
 type Driver = Pin<Box<dyn Future<Output = ()> + Send>>;
 
@@ -68,6 +68,7 @@ pub struct TlsStream<S> {
     lent: bool,
     returned: Option<Returned>,
     read_bytes: usize,
+    buffers: Buffers,
     handshake_ms: u64,
     protocol: Protocol,
     stream: PhantomData<fn() -> S>,
@@ -182,6 +183,7 @@ async fn open<S: ByteStream>(
         lent: false,
         returned: None,
         read_bytes: READ_BYTES_FIRST,
+        buffers: Buffers::Release,
         handshake_ms: 0,
         protocol: Protocol::Http1,
         stream: PhantomData,
@@ -192,6 +194,14 @@ async fn open<S: ByteStream>(
 }
 
 impl<S> TlsStream<S> {
+    pub fn keep_buffers(&mut self, keep: bool) {
+        self.buffers = if keep {
+            Buffers::Keep
+        } else {
+            Buffers::Release
+        };
+    }
+
     pub fn handshake_ms(&self) -> u64 {
         self.handshake_ms
     }
@@ -334,7 +344,7 @@ impl<S> TlsStream<S> {
         let size = wanted.min(self.read_bytes);
         let buffer = vec![0; size];
         self.reading = Reading::Waiting;
-        self.send(Request::Read(buffer));
+        self.send(Request::Read(buffer, self.buffers));
     }
 
     fn lend(&mut self, chunk: &mut Vec<u8>) {
@@ -343,7 +353,7 @@ impl<S> TlsStream<S> {
         }
         self.reading = Reading::Waiting;
         self.lent = true;
-        self.send(Request::Read(std::mem::take(chunk)));
+        self.send(Request::Read(std::mem::take(chunk), self.buffers));
     }
 
     fn give_back(&mut self, chunk: &mut Vec<u8>) -> Option<usize> {

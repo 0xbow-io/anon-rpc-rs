@@ -15,6 +15,7 @@ The tls-stream library has no release, and its API might change before 0.1.0.
 - `connect_known`, `ChainMemo`, `ChainDigest`, `NoMemo` and `PARTITION_BYTES_MAX`: a handshake asks its memo for the chain the server presents when the Certificate arrives, and skips the path check for a chain an earlier full check passed, in the same partition, for the same name under the same roots and inside the chain's validity. A chain that passes goes to the memo at once. In the seeds, a burst of five connections over two partitions checks the chain twice, where a memo read at connection start checked it for each connection.
 
 - `connect_negotiated`, `Negotiated` and `Protocol`: a handshake that offers ALPN `h2` and `http/1.1` and returns the stream typed by the server's choice, and `TlsStream::protocol`, which reports it.
+- `TlsStream::keep_buffers`, which keeps the session's record buffers between waits while the caller streams. An HTTP/2 connection reading a 1 MiB body takes 269 allocations with it, where it took 441.
 
 ### Changed
 

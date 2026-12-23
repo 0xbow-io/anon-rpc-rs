@@ -26,6 +26,12 @@ pub(crate) enum Finished {
     WithFirstWrite,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Buffers {
+    Release,
+    Keep,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Offer {
     pub(crate) alpn: &'static [&'static [u8]],
@@ -33,7 +39,7 @@ pub(crate) struct Offer {
 }
 
 pub(crate) enum Request {
-    Read(Vec<u8>),
+    Read(Vec<u8>, Buffers),
     Write(Vec<u8>),
     Close,
 }
@@ -107,6 +113,7 @@ struct Session<'c, S> {
     announced: bool,
     finished: Finished,
     holding: bool,
+    buffers: Buffers,
     read: Option<Reading>,
     write: Option<(Vec<u8>, usize)>,
     sealed: Option<Vec<u8>>,
@@ -167,6 +174,7 @@ impl<'c, S: ByteStream> Session<'c, S> {
             announced: false,
             finished: Finished::Flush,
             holding: false,
+            buffers: Buffers::Release,
             read: None,
             write: None,
             sealed: None,
@@ -197,6 +205,9 @@ impl<'c, S: ByteStream> Session<'c, S> {
     }
 
     fn rest(&mut self) {
+        if self.buffers == Buffers::Keep {
+            return;
+        }
         self.client.release_buffers();
     }
 
@@ -206,7 +217,8 @@ impl<'c, S: ByteStream> Session<'c, S> {
                 return;
             };
             match request {
-                Request::Read(buffer) => {
+                Request::Read(buffer, buffers) => {
+                    self.buffers = buffers;
                     assert!(self.read.is_none(), "one read waits at a time");
                     assert!(!buffer.is_empty(), "a read has room");
                     self.read = Some(Reading { buffer, count: 0 });
@@ -229,7 +241,9 @@ impl<'c, S: ByteStream> Session<'c, S> {
         if self.phase == Phase::Handshaking && self.client.is_connected() {
             self.phase = Phase::Connected;
         }
-        if let Some(step) = self.hold_finished()? {
+        if (self.holding || !self.announced)
+            && let Some(step) = self.hold_finished()?
+        {
             return Ok(step);
         }
         if self.poll_send(cx)?
@@ -264,10 +278,21 @@ impl<'c, S: ByteStream> Session<'c, S> {
         if !first || self.finished == Finished::Flush || self.client.output().is_empty() {
             return Ok(None);
         }
-        self.announced = true;
+        self.announce();
         self.holding = true;
-        self.mailbox.answer(Answer::Connected(self.protocol()));
         Ok(Some(Step::Wait))
+    }
+
+    #[cold]
+    fn announce(&mut self) {
+        self.announced = true;
+        let chose_h2 = self.client.alpn_protocol() == Some(ALPN_H2);
+        let protocol = if chose_h2 && !sim_canary!(self.config, "h2-reads-as-http1") {
+            Protocol::Http2
+        } else {
+            Protocol::Http1
+        };
+        self.mailbox.answer(Answer::Connected(protocol));
     }
 
     fn poll_send(&mut self, cx: &mut Context<'_>) -> Result<bool, TlsError> {
@@ -292,20 +317,9 @@ impl<'c, S: ByteStream> Session<'c, S> {
         Ok(false)
     }
 
-    fn protocol(&self) -> Protocol {
-        let chose_h2 = self.client.alpn_protocol() == Some(ALPN_H2);
-        if chose_h2 && !sim_canary!(self.config, "h2-reads-as-http1") {
-            Protocol::Http2
-        } else {
-            Protocol::Http1
-        }
-    }
-
     fn after_flush(&mut self, cx: &mut Context<'_>) -> Result<Option<Step>, TlsError> {
         if self.phase == Phase::Connected && !self.announced {
-            self.announced = true;
-            let protocol = self.protocol();
-            self.mailbox.answer(Answer::Connected(protocol));
+            self.announce();
             return Ok(Some(Step::Progress));
         }
         if let Some(data) = self.sealed.take() {

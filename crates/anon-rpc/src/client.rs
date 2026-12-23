@@ -11,7 +11,12 @@ use channel::{mpsc, oneshot};
 use poll_loop::{BoxFuture, ByteStream, NetError};
 use tls_stream::TlsStream;
 
-use crate::{Body, Error, ErrorCode, Headers, Value, body::Stream, fetch::Origin, shelf::Shelf};
+use crate::{
+    Body, Error, ErrorCode, Headers, Value,
+    body::Stream,
+    fetch::Origin,
+    shelf::{Lone, Shelf},
+};
 
 pub(crate) const READ_BYTES: usize = 16 * 1024;
 pub(crate) const INBOX_BYTES_FIRST: usize = 4 * 1024;
@@ -66,6 +71,7 @@ pub(crate) struct Conn {
     pub(crate) origin: Origin,
     pub(crate) term: Option<oneshot::Receiver<Error>>,
     pub(crate) reusable: bool,
+    pub(crate) lone: Option<Lone>,
     outbox: Vec<u8>,
 }
 
@@ -160,6 +166,7 @@ impl Conn {
             origin,
             term: None,
             reusable: true,
+            lone: None,
             outbox: Vec::new(),
         })
     }
@@ -167,6 +174,7 @@ impl Conn {
     pub(crate) fn rest(&mut self) {
         self.inbox.release();
         self.outbox = Vec::new();
+        self.lone = None;
     }
 
     pub(crate) fn is_watched(&mut self) -> bool {

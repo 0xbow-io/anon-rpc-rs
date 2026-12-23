@@ -589,6 +589,7 @@ impl Task {
 
     fn receive(&mut self, cx: &mut Context<'_>) -> Result<bool, Error> {
         self.size_inbox();
+        self.tls.keep_buffers(!self.slots.is_empty());
         let room = self.inbox.get_mut(self.held..).unwrap_or_default();
         assert!(
             !room.is_empty(),

@@ -34,6 +34,13 @@ use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, Re
 
 const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const ORIGINS: u16 = 7;
+const LONE_ORIGIN: u16 = 7;
+const PAIR_ORIGIN: u16 = 8;
+const AFTER_ORIGIN: u16 = 9;
+const SERVERS: u16 = 10;
+const AFTER_MS: u64 = 1_000;
+const AFTER_HOLD_MS: u64 = 3_000;
+const TOR_OPEN_MS: u64 = 50;
 const PORT_BASE: u16 = 4430;
 const SERVER: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1));
 const KEYS: [Option<&str>; 3] = [None, Some("k0"), Some("k1")];
@@ -73,8 +80,10 @@ const CANARIES: &[(&str, &str)] = &[
     ("mux-shared-across-keys", "a connection carried two keys"),
     (
         "mux-waiter-opens-its-own",
-        "an origin and key took two connections",
+        "two calls that arrived together",
     ),
+    ("mux-leaves-a-waiter", "two calls that arrived together"),
+    ("mux-lone-offers-h2", "a lone call offered h2"),
     (
         "mux-forgets-http1",
         "a late call to an HTTP/1.1 origin waited",
@@ -132,7 +141,9 @@ struct Record {
     origin: u16,
     offered_h2: bool,
     h2: bool,
+    at_ms: u64,
     keys: BTreeSet<String>,
+    ids: BTreeSet<u64>,
 }
 
 #[derive(Debug, Default)]
@@ -381,7 +392,9 @@ async fn connection(server: Arc<Server>, config: Arc<ServerConfig>, stream: Box<
             origin: server.origin,
             offered_h2,
             h2,
+            at_ms: server.net.now_ms(),
             keys: BTreeSet::new(),
+            ids: BTreeSet::new(),
         });
         ledger.records.len() - 1
     };
@@ -436,10 +449,11 @@ async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role:
     }
 }
 
-fn note_key(server: &Server, index: usize, key: &str) -> bool {
+fn note(server: &Server, index: usize, asked: &Asked) {
     let mut ledger = server.ledger.lock().unwrap();
-    ledger.records[index].keys.insert(key.to_owned());
-    true
+    let record = &mut ledger.records[index];
+    record.keys.insert(asked.key.clone());
+    record.ids.insert(asked.id);
 }
 
 fn first_try(server: &Server, id: u64) -> bool {
@@ -476,7 +490,7 @@ async fn answer(
         respond.send_reset(Reason::PROTOCOL_ERROR);
         return;
     };
-    note_key(server, index, &asked.key);
+    note(server, index, &asked);
     let intact = read_h2_body(&mut body, asked.id, asked.body).await;
     if server.plan.refuses(asked.id) && first_try(server, asked.id) {
         respond.send_reset(Reason::REFUSED_STREAM);
@@ -543,7 +557,11 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
         let Some(asked) = asked(path) else {
             return;
         };
-        note_key(server, index, &asked.key);
+        note(server, index, &asked);
+        if server.plan.role(server.origin) == Role::Stall {
+            sleep(&server.net, STALL_HOLD_MS).await;
+            return;
+        }
         let wanted = usize::try_from(asked.body).unwrap();
         while held.len() < wanted {
             let Ok(read @ 1..) = tls.read(&mut buffer).await else {
@@ -553,7 +571,12 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
         }
         let intact = held[..wanted] == pattern(asked.id ^ 0x55, 0, asked.body)[..];
         held.drain(..wanted);
-        sleep(&server.net, H1_ANSWER_MS).await;
+        let hold_ms = if server.origin == AFTER_ORIGIN {
+            AFTER_HOLD_MS
+        } else {
+            H1_ANSWER_MS
+        };
+        sleep(&server.net, hold_ms).await;
         let (status, length) = if intact {
             (200, asked.length)
         } else {
@@ -594,6 +617,7 @@ impl Tor for SimTor {
     ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
         let net = Arc::clone(&self.net);
         Box::pin(async move {
+            sleep(&net, TOR_OPEN_MS).await;
             net.connect(SocketAddr::new(SERVER, port))
                 .await
                 .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))
@@ -642,12 +666,28 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
     }
     calls.push(Call {
         id: CALLS + LATE_CALLS,
-        origin: 0,
+        origin: PAIR_ORIGIN,
         key: None,
         length: BIG_BYTES,
         body: 0,
         start_ms: 0,
     });
+    let patterns = [
+        (LONE_ORIGIN, 0),
+        (PAIR_ORIGIN, 0),
+        (AFTER_ORIGIN, 0),
+        (AFTER_ORIGIN, AFTER_MS),
+    ];
+    for (at, (origin, start_ms)) in (CALLS + LATE_CALLS + 1..).zip(patterns) {
+        calls.push(Call {
+            id: at,
+            origin,
+            key: None,
+            length: draw(net, BODY_BYTES_MAX),
+            body: 0,
+            start_ms,
+        });
+    }
     calls
 }
 
@@ -738,7 +778,7 @@ struct Outcome {
 }
 
 fn start_servers(world: &World, net: &Arc<dyn Net>, plan: Plan, ledger: &Shared) {
-    for origin in 0..ORIGINS {
+    for origin in 0..SERVERS {
         let alpn: &[&[u8]] = match plan.role(origin) {
             Role::Http1Only => &[b"http/1.1"],
             _ => &[b"h2", b"http/1.1"],
@@ -830,21 +870,75 @@ fn judge(
         let Some(report) = by_id.get(&call.id) else {
             return Err(format!("a call never settled: {call:?}"));
         };
-        let shared = calls.iter().any(|other| {
-            other.id != call.id && other.origin == call.origin && other.key == call.key
+        let shared = on_h2(ledger, call)
+            && calls.iter().any(|other| {
+                other.id != call.id
+                    && other.origin == call.origin
+                    && other.key == call.key
+                    && on_h2(ledger, other)
+            });
+        let known_http1 = ledger.records.iter().any(|record| {
+            record.origin == call.origin
+                && record.offered_h2
+                && !record.h2
+                && record.at_ms < call.start_ms
+                && record.keys.contains(call.key.unwrap_or("-"))
         });
-        judge_call(seed, plan, call, report, shared)?;
+        judge_call(seed, plan, call, report, (shared, known_http1))?;
     }
     for record in &ledger.records {
         if record.keys.len() > 1 {
             return Err(format!("a connection carried two keys: {record:?}"));
         }
-        if !record.offered_h2 {
-            return Err(format!("a connection offered no h2: {record:?}"));
+        if record.offered_h2 && alone(calls, record) {
+            return Err(format!("a lone call offered h2: {record:?}"));
         }
     }
     if clean(seed) {
         judge_connections(plan, ledger)?;
+    }
+    if clean(seed) && plan.class != Class::Away {
+        judge_patterns(ledger)?;
+    }
+    Ok(())
+}
+
+fn on_h2(ledger: &Ledger, call: &Call) -> bool {
+    !ledger
+        .records
+        .iter()
+        .any(|record| !record.h2 && record.ids.contains(&call.id))
+}
+
+fn alone(calls: &[Call], record: &Record) -> bool {
+    let Some(key) = record.keys.first() else {
+        return false;
+    };
+    let group = calls
+        .iter()
+        .filter(|call| call.origin == record.origin && call.key.unwrap_or("-") == key.as_str());
+    group.count() == 1
+}
+
+fn judge_patterns(ledger: &Ledger) -> Result<(), String> {
+    let at = |origin: u16| -> Vec<&Record> {
+        ledger
+            .records
+            .iter()
+            .filter(|record| record.origin == origin)
+            .collect()
+    };
+    let pair = at(PAIR_ORIGIN);
+    if !matches!(pair.as_slice(), [record] if record.offered_h2) {
+        return Err(format!(
+            "two calls that arrived together did not share one h2 connection: {pair:?}"
+        ));
+    }
+    let after = at(AFTER_ORIGIN);
+    if !matches!(after.as_slice(), [lone, joined] if !lone.offered_h2 && joined.offered_h2) {
+        return Err(format!(
+            "a call after a lone call's hello did not open one connection that offers h2: {after:?}"
+        ));
     }
     Ok(())
 }
@@ -854,14 +948,14 @@ fn judge_call(
     plan: Plan,
     call: &Call,
     report: &Report,
-    shared: bool,
+    (shared, known_http1): (bool, bool),
 ) -> Result<(), String> {
     if report.answer == Ok(false) {
         return Err(format!("a body differed: {call:?}"));
     }
     let waited = report.done_ms.saturating_sub(call.start_ms) >= 2 * H1_HANDSHAKE_MS;
     match plan.role(call.origin) {
-        Role::Http1Only if clean(seed) && call.start_ms >= LATE_MS && waited => Err(format!(
+        Role::Http1Only if clean(seed) && known_http1 && waited => Err(format!(
             "a late call to an HTTP/1.1 origin waited: {call:?} {report:?}"
         )),
         Role::Stall if shared && report.done_ms > STALL_BOUND_MS => Err(format!(
@@ -888,17 +982,20 @@ fn judge_connections(plan: Plan, ledger: &Ledger) -> Result<(), String> {
         let Some(key) = record.keys.first() else {
             continue;
         };
+        if !record.offered_h2 {
+            continue;
+        }
         *counts.entry((record.origin, key.as_str())).or_default() += 1;
         if plan.role(record.origin) == Role::Normal && !record.h2 {
             return Err(format!(
-                "an h2 server was reached over HTTP/1.1: {record:?}"
+                "an h2 server that was offered h2 answered over HTTP/1.1: {record:?}"
             ));
         }
     }
     for ((origin, key), connections) in counts {
         if plan.role(origin) == Role::Normal && plan.class != Class::Away && connections > 1 {
             return Err(format!(
-                "an origin and key took two connections: origin {origin}, key {key}, {connections}"
+                "an origin and key took two connections that offer h2: origin {origin}, key {key}, {connections}"
             ));
         }
     }

@@ -51,12 +51,13 @@ const CHILD_LIMIT_S: u64 = 10;
 const HUNG_EXIT: i32 = 3;
 const HUNG_RETRIES: u32 = 40;
 const CLIENTS: [&str; 4] = ["anon-rpc", "hyper-h1", "hyper-alpn", "hyper-h2only"];
-const NAMED_ONLY: [&str; 1] = ["anon-rpc-mt"];
+const NAMED_ONLY: [&str; 2] = ["anon-rpc-mt", "anon-rpc-host"];
 const MT_THREADS: usize = 4;
-const SCENARIOS: [&str; 5] = ["one", "warm", "big", "idle", "burst"];
+const SCENARIOS: [&str; 7] = ["one", "warm", "big", "big-h2", "idle", "burst", "late"];
+const OURS_ONLY: [&str; 2] = ["big-h2", "late"];
 
 fn calls_per_round(scenario: &str) -> u32 {
-    if scenario == "burst" {
+    if matches!(scenario, "burst" | "late") {
         WAVE.iter().sum()
     } else {
         1
@@ -64,15 +65,19 @@ fn calls_per_round(scenario: &str) -> u32 {
 }
 
 fn reused(scenario: &str) -> bool {
-    matches!(scenario, "warm" | "big")
+    matches!(scenario, "warm" | "big" | "big-h2")
 }
 
 fn path(scenario: &str) -> &'static str {
-    if scenario == "big" { "big" } else { "rpc" }
+    if scenario.starts_with("big") {
+        "big"
+    } else {
+        "rpc"
+    }
 }
 
 fn expected(scenario: &str) -> usize {
-    if scenario == "big" {
+    if scenario.starts_with("big") {
         BIG_BYTES
     } else {
         RESPONSE.len()
@@ -89,7 +94,7 @@ fn rounds(scenario: &str) -> u32 {
     match scenario {
         "one" => ONE_ROUNDS,
         "warm" => WARM_ROUNDS,
-        "big" => BIG_ROUNDS,
+        "big" | "big-h2" => BIG_ROUNDS,
         "idle" => IDLE_ROUNDS,
         _ => BURST_ROUNDS,
     }
@@ -245,14 +250,74 @@ trait Caller: Send + Sync + 'static {
     fn round(&self, round: u32) -> impl Future<Output = Vec<usize>> + Send;
 }
 
+#[derive(Default)]
+struct Hellos {
+    sent: AtomicU64,
+    notify: tokio::sync::Notify,
+}
+
+impl Hellos {
+    async fn reach(&self, target: u64) {
+        // Bound: each turn follows one written hello, and a round writes fewer than TURNS_MAX.
+        for _ in 0..TURNS_MAX {
+            let notified = self.notify.notified();
+            if self.sent.load(Ordering::SeqCst) >= target {
+                return;
+            }
+            notified.await;
+        }
+        panic!("the round's hellos never reached {target}");
+    }
+}
+
+struct Hello {
+    inner: Box<dyn ByteStream>,
+    hellos: Arc<Hellos>,
+    sent: bool,
+}
+
+impl ByteStream for Hello {
+    fn poll_read(
+        &mut self,
+        cx: &mut Context<'_>,
+        buf: &mut [u8],
+    ) -> Poll<Result<usize, poll_loop::NetError>> {
+        self.inner.poll_read(cx, buf)
+    }
+
+    fn poll_write(
+        &mut self,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<Result<usize, poll_loop::NetError>> {
+        let written = self.inner.poll_write(cx, buf);
+        if !self.sent && matches!(written, Poll::Ready(Ok(count)) if count > 0) {
+            self.sent = true;
+            self.hellos.sent.fetch_add(1, Ordering::SeqCst);
+            self.hellos.notify.notify_waiters();
+        }
+        written
+    }
+
+    fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), poll_loop::NetError>> {
+        self.inner.poll_close(cx)
+    }
+
+    fn answered(&self) -> Option<bool> {
+        self.inner.answered()
+    }
+}
+
 struct Loopback {
     net: Arc<dyn Net>,
+    hellos: Arc<Hellos>,
 }
 
 impl Tor for Loopback {
     fn isolated(&self) -> Arc<dyn Tor> {
         Arc::new(Loopback {
             net: Arc::clone(&self.net),
+            hellos: Arc::clone(&self.hellos),
         })
     }
 
@@ -270,10 +335,18 @@ impl Tor for Loopback {
         port: u16,
     ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
         let net = Arc::clone(&self.net);
+        let hellos = Arc::clone(&self.hellos);
         Box::pin(async move {
-            net.connect(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
+            let inner = net
+                .connect(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
                 .await
-                .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))
+                .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))?;
+            let stream: Box<dyn ByteStream> = Box::new(Hello {
+                inner,
+                hellos,
+                sent: false,
+            });
+            Ok(stream)
         })
     }
 }
@@ -282,6 +355,8 @@ struct Ours {
     worker: Arc<AnonRpcWorker>,
     ports: Vec<u16>,
     scenario: String,
+    hellos: Arc<Hellos>,
+    on_host: bool,
 }
 
 fn keyed(url: String, key: &str) -> Request {
@@ -293,6 +368,19 @@ fn keyed(url: String, key: &str) -> Request {
             "anonOptions".into(),
             Value::Map(vec![("isolationKey".into(), Value::String(key.into()))]),
         )]))
+}
+
+fn on_host(
+    worker: &AnonRpcWorker,
+    call: impl Future<Output = usize> + Send + 'static,
+) -> tokio::task::JoinHandle<usize> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let host = worker.host_loop().expect("an own worker has a host loop");
+    host.spawn(Box::pin(async move {
+        let _ = sender.send(call.await);
+    }))
+    .expect("the host loop takes the call");
+    tokio::spawn(async move { receiver.await.expect("the call's size") })
 }
 
 async fn our_call(worker: Arc<AnonRpcWorker>, request: Request) -> usize {
@@ -308,23 +396,34 @@ impl Caller for Ours {
         } else {
             format!("round-{round}")
         };
+        let late = self.scenario == "late";
+        let hellos_before = self.hellos.sent.load(Ordering::SeqCst);
         let mut calls = Vec::new();
-        for (origin, count) in WAVE.iter().enumerate() {
-            let count = if self.scenario == "burst" {
-                *count
-            } else {
-                u32::from(origin == 0)
-            };
-            for _ in 0..count {
-                let url = format!(
-                    "https://{HOST}:{}/{}",
-                    self.ports[origin],
-                    path(&self.scenario)
-                );
-                calls.push(tokio::spawn(our_call(
-                    Arc::clone(&self.worker),
-                    keyed(url, &key),
-                )));
+        for pass in [0, 1] {
+            if late && pass == 1 {
+                self.hellos.reach(hellos_before + WAVE.len() as u64).await;
+            }
+            for (origin, count) in WAVE.iter().enumerate() {
+                let count = match self.scenario.as_str() {
+                    "burst" if pass == 0 => *count,
+                    "late" if pass == 0 => 1,
+                    "late" => count - 1,
+                    "big-h2" if origin == 0 && pass == 0 && round == u32::MAX => 2,
+                    _ => u32::from(origin == 0 && pass == 0),
+                };
+                for _ in 0..count {
+                    let url = format!(
+                        "https://{HOST}:{}/{}",
+                        self.ports[origin],
+                        path(&self.scenario)
+                    );
+                    let call = our_call(Arc::clone(&self.worker), keyed(url, &key));
+                    calls.push(if self.on_host {
+                        on_host(&self.worker, call)
+                    } else {
+                        tokio::spawn(call)
+                    });
+                }
             }
         }
         let mut sizes = Vec::new();
@@ -559,8 +658,10 @@ fn child(client: &str, scenario: &str, ports: Vec<u16>, timed: bool) -> String {
         let driver = (std::env::var("BENCH_DRIVER").as_deref() != Ok("0"))
             .then(|| loop_runtime.driver().expect("a driver"));
         let net: Arc<dyn Net> = Arc::new(loop_runtime);
+        let hellos = Arc::new(Hellos::default());
         let tor = Arc::new(Loopback {
             net: Arc::clone(&net),
+            hellos: Arc::clone(&hellos),
         });
         let roots = TlsRoots::from_der_roots(include_bytes!("../certs/root.der")).expect("a root");
         let worker = Arc::new(AnonRpcWorker::for_tests(tor, Some(net), Some(&roots)));
@@ -568,6 +669,8 @@ fn child(client: &str, scenario: &str, ports: Vec<u16>, timed: bool) -> String {
             worker,
             ports,
             scenario: scenario.clone(),
+            hellos,
+            on_host: client == "anon-rpc-host",
         };
         return runtime.block_on(turning(driver, async move {
             caller.worker.ready().await.expect("ready");
@@ -797,6 +900,9 @@ fn main() {
         for client in CLIENTS.iter().chain(&NAMED_ONLY) {
             let named = only_client.is_some_and(|only| only.split(',').any(|one| one == *client));
             if !named && (only_client.is_some() || NAMED_ONLY.contains(client)) {
+                continue;
+            }
+            if OURS_ONLY.contains(&scenario) && !client.starts_with("anon-rpc") {
                 continue;
             }
             row(client, scenario, &ports, &counts);
