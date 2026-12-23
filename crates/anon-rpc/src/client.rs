@@ -79,10 +79,24 @@ pub(crate) struct Inbox {
 impl Inbox {
     pub(crate) fn new() -> Inbox {
         Inbox {
-            bytes: vec![0; INBOX_BYTES_FIRST],
+            bytes: Vec::new(),
             start: 0,
             end: 0,
             widen: false,
+        }
+    }
+
+    fn release(&mut self) {
+        assert!(
+            self.is_empty(),
+            "an idle connection holds no response bytes"
+        );
+        assert!(self.start == 0, "a drained inbox starts over");
+        self.bytes = Vec::new();
+        self.widen = false;
+        if sim_canary!("inbox-rest-keeps-a-byte") {
+            self.bytes = vec![b'x'; INBOX_BYTES_FIRST];
+            self.end = 1;
         }
     }
 
@@ -121,6 +135,9 @@ impl Inbox {
             self.end -= self.start;
             self.start = 0;
         }
+        if self.bytes.is_empty() {
+            self.bytes = vec![0; INBOX_BYTES_FIRST];
+        }
         let widen = std::mem::take(&mut self.widen);
         if (widen || self.end == self.bytes.len()) && self.bytes.len() < INBOX_BYTES_MAX {
             let mut grown = vec![0; (self.bytes.len() + READ_BYTES).min(INBOX_BYTES_MAX)];
@@ -145,6 +162,11 @@ impl Conn {
             reusable: true,
             outbox: Vec::new(),
         })
+    }
+
+    pub(crate) fn rest(&mut self) {
+        self.inbox.release();
+        self.outbox = Vec::new();
     }
 
     pub(crate) fn is_watched(&mut self) -> bool {

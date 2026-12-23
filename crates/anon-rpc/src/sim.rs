@@ -100,6 +100,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The shelf drops each connection checked in instead of keeping it for reuse.",
     },
     Canary {
+        name: "inbox-rest-keeps-a-byte",
+        sentence: "A connection that goes idle keeps one stale byte for its next response.",
+    },
+    Canary {
         name: "shelf-shares-across-workers",
         sentence: "Every worker on a thread takes idle connections from one shared shelf.",
     },
