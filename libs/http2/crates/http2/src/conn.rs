@@ -798,6 +798,7 @@ impl Connection {
             core::mem::take(&mut self.trailers)
         };
         fields.clear();
+        fields.reserve(block.len(), HEADER_LIST_BYTES_MAX as usize);
         let decoded = self
             .decoder
             .decode(block, &mut fields, HEADER_LIST_BYTES_MAX as usize)

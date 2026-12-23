@@ -1,6 +1,6 @@
 #![expect(
     clippy::disallowed_types,
-    reason = "the servers count connections and bytes in atomics the parent reads"
+    reason = "the servers count connections and bytes in atomics the parent reads, and a hyper caller keeps its clients behind a mutex"
 )]
 
 mod counting;
@@ -39,6 +39,11 @@ const RESPONSE: &[u8] = br#"{"jsonrpc":"2.0","id":1,"result":"0x0000000000000000
 const WAVE: [u32; 7] = [15, 4, 11, 5, 13, 10, 13];
 const ONE_ROUNDS: u32 = 200;
 const BURST_ROUNDS: u32 = 30;
+const WARM_ROUNDS: u32 = 200;
+const BIG_ROUNDS: u32 = 20;
+const IDLE_ROUNDS: u32 = 40;
+const BIG_BYTES: usize = 1 << 20;
+const CELL_BYTES: f64 = 498.0;
 const REPETITIONS: usize = 5;
 const SERVER_THREADS: usize = 4;
 const TURNS_MAX: u32 = 64;
@@ -46,13 +51,29 @@ const CHILD_LIMIT_S: u64 = 10;
 const HUNG_EXIT: i32 = 3;
 const HUNG_RETRIES: u32 = 40;
 const CLIENTS: [&str; 4] = ["anon-rpc", "hyper-h1", "hyper-alpn", "hyper-h2only"];
-const SCENARIOS: [&str; 2] = ["one", "burst"];
+const SCENARIOS: [&str; 5] = ["one", "warm", "big", "idle", "burst"];
 
 fn calls_per_round(scenario: &str) -> u32 {
-    if scenario == "one" {
-        1
-    } else {
+    if scenario == "burst" {
         WAVE.iter().sum()
+    } else {
+        1
+    }
+}
+
+fn reused(scenario: &str) -> bool {
+    matches!(scenario, "warm" | "big")
+}
+
+fn path(scenario: &str) -> &'static str {
+    if scenario == "big" { "big" } else { "rpc" }
+}
+
+fn expected(scenario: &str) -> usize {
+    if scenario == "big" {
+        BIG_BYTES
+    } else {
+        RESPONSE.len()
     }
 }
 
@@ -63,10 +84,12 @@ fn rounds(scenario: &str) -> u32 {
     {
         return rounds;
     }
-    if scenario == "one" {
-        ONE_ROUNDS
-    } else {
-        BURST_ROUNDS
+    match scenario {
+        "one" => ONE_ROUNDS,
+        "warm" => WARM_ROUNDS,
+        "big" => BIG_ROUNDS,
+        "idle" => IDLE_ROUNDS,
+        _ => BURST_ROUNDS,
     }
 }
 
@@ -146,10 +169,16 @@ fn server_config() -> Arc<ServerConfig> {
 async fn handle(
     request: hyper::Request<Incoming>,
 ) -> Result<hyper::Response<Full<Bytes>>, std::convert::Infallible> {
+    let big = request.uri().path() == "/big";
     let _ = request.into_body().collect().await;
+    let body = if big {
+        Bytes::from(vec![b'0'; BIG_BYTES])
+    } else {
+        Bytes::from_static(RESPONSE)
+    };
     Ok(hyper::Response::builder()
         .header("content-type", "application/json")
-        .body(Full::new(Bytes::from_static(RESPONSE)))
+        .body(Full::new(body))
         .expect("a response"))
 }
 
@@ -272,16 +301,24 @@ async fn our_call(worker: Arc<AnonRpcWorker>, request: Request) -> usize {
 
 impl Caller for Ours {
     async fn round(&self, round: u32) -> Vec<usize> {
-        let key = format!("round-{round}");
+        let key = if reused(&self.scenario) {
+            String::from("kept")
+        } else {
+            format!("round-{round}")
+        };
         let mut calls = Vec::new();
         for (origin, count) in WAVE.iter().enumerate() {
-            let count = if self.scenario == "one" {
-                u32::from(origin == 0)
-            } else {
+            let count = if self.scenario == "burst" {
                 *count
+            } else {
+                u32::from(origin == 0)
             };
             for _ in 0..count {
-                let url = format!("https://{HOST}:{}/rpc", self.ports[origin]);
+                let url = format!(
+                    "https://{HOST}:{}/{}",
+                    self.ports[origin],
+                    path(&self.scenario)
+                );
                 calls.push(tokio::spawn(our_call(
                     Arc::clone(&self.worker),
                     keyed(url, &key),
@@ -377,6 +414,25 @@ struct Theirs {
     h2_only: bool,
     ports: Vec<u16>,
     scenario: String,
+    kept: std::sync::Mutex<Vec<Legacy<Connector, Full<Bytes>>>>,
+}
+
+impl Theirs {
+    fn client(&self) -> Legacy<Connector, Full<Bytes>> {
+        let mut kept = self.kept.lock().expect("the clients");
+        if reused(&self.scenario)
+            && let Some(client) = kept.first()
+        {
+            return client.clone();
+        }
+        let client = Legacy::builder(TokioExecutor::new())
+            .http2_only(self.h2_only)
+            .build(self.connector.clone());
+        if self.scenario != "one" && self.scenario != "burst" {
+            kept.push(client.clone());
+        }
+        client
+    }
 }
 
 async fn their_call(client: Legacy<Connector, Full<Bytes>>, uri: String) -> usize {
@@ -397,18 +453,20 @@ async fn their_call(client: Legacy<Connector, Full<Bytes>>, uri: String) -> usiz
 
 impl Caller for Theirs {
     async fn round(&self, _round: u32) -> Vec<usize> {
-        let client = Legacy::builder(TokioExecutor::new())
-            .http2_only(self.h2_only)
-            .build(self.connector.clone());
+        let client = self.client();
         let mut calls = Vec::new();
         for (origin, count) in WAVE.iter().enumerate() {
-            let count = if self.scenario == "one" {
-                u32::from(origin == 0)
-            } else {
+            let count = if self.scenario == "burst" {
                 *count
+            } else {
+                u32::from(origin == 0)
             };
             for _ in 0..count {
-                let uri = format!("https://{HOST}:{}/rpc", self.ports[origin]);
+                let uri = format!(
+                    "https://{HOST}:{}/{}",
+                    self.ports[origin],
+                    path(&self.scenario)
+                );
                 calls.push(tokio::spawn(their_call(client.clone(), uri)));
             }
         }
@@ -422,29 +480,30 @@ impl Caller for Theirs {
 
 async fn drive<C: Caller>(caller: C, scenario: &str, timed: bool) -> String {
     for size in caller.round(u32::MAX).await {
-        assert_eq!(size, RESPONSE.len());
+        assert_eq!(size, expected(scenario));
     }
     if !timed {
         return String::from("setup");
     }
     let allocations = counting::allocations();
-    let (_, peak_before) = counting::heap_bytes();
+    let (live_before, peak_before) = counting::heap_bytes();
     for round in 0..rounds(scenario) {
         if std::env::var_os("BURST_TRACE").is_some() {
             eprintln!("round {round}");
         }
         for size in caller.round(round).await {
-            assert_eq!(size, RESPONSE.len());
+            assert_eq!(size, expected(scenario));
         }
     }
     let allocations = counting::allocations() - allocations;
-    let (_, peak) = counting::heap_bytes();
+    let (live, peak) = counting::heap_bytes();
     let calls = u64::from(rounds(scenario) * calls_per_round(scenario));
     format!(
-        "allocs/call {:.1} heap-peak {} heap-peak-before {}",
+        "allocs/call {:.1} heap-peak {} heap-peak-before {} heap-held {}",
         float(allocations) / float(calls),
         peak,
-        peak_before
+        peak_before,
+        live.saturating_sub(live_before)
     )
 }
 
@@ -531,6 +590,7 @@ fn child(client: &str, scenario: &str, ports: Vec<u16>, timed: bool) -> String {
         h2_only: client == "hyper-h2only",
         ports,
         scenario: scenario.clone(),
+        kept: std::sync::Mutex::new(Vec::new()),
     };
     runtime.block_on(drive(caller, &scenario, timed))
 }
@@ -651,6 +711,9 @@ fn row(client: &str, scenario: &str, ports: &str, counts: &Counts) {
         timed
             .iter()
             .map(|run| {
+                if scenario == "idle" {
+                    return word_after(&run.inner, "heap-held") / rounds;
+                }
                 (word_after(&run.inner, "heap-peak") - word_after(&run.inner, "heap-peak-before"))
                     / f64::from(calls_per_round(scenario))
             })
@@ -680,8 +743,11 @@ fn row(client: &str, scenario: &str, ports: &str, counts: &Counts) {
             .map(|run| (float(run.bytes_down) - base_down) / rounds)
             .collect(),
     );
+    let streams = handshakes.max(1.0);
+    let cells_up = (up / streams / CELL_BYTES).ceil() * streams;
+    let cells_down = (down / streams / CELL_BYTES).ceil() * streams;
     println!(
-        "| {scenario} | {client} | {instructions:.0} | {allocations:.1} | {heap:.0} | {peak:.0} | {handshakes:.1} | {up:.0} | {down:.0} |"
+        "| {scenario} | {client} | {instructions:.0} | {allocations:.1} | {heap:.0} | {peak:.0} | {handshakes:.1} | {up:.0} | {down:.0} | {cells_up:.0} | {cells_down:.0} |"
     );
 }
 
@@ -711,10 +777,14 @@ fn main() {
     }
     let only_client = arguments.first().map(String::as_str);
     println!(
-        "| scenario | client | instr/call | allocs/call | heap peak per call in round, B | process peak KiB | handshakes/round | bytes up/round | bytes down/round |"
+        "| scenario | client | instr/call | allocs/call | heap peak per call in round (idle: held per connection), B | process peak KiB | handshakes/round | bytes up/round | bytes down/round | cells up/round | cells down/round |"
     );
-    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+    let only_scenario = arguments.get(1).map(String::as_str);
     for scenario in SCENARIOS {
+        if only_scenario.is_some_and(|only| only.split(',').all(|one| one != scenario)) {
+            continue;
+        }
         for client in CLIENTS {
             if only_client.is_some_and(|only| only.split(',').all(|one| one != client)) {
                 continue;

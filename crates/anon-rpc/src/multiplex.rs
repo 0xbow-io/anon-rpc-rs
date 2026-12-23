@@ -14,7 +14,7 @@ use crate::{
     Body, Error, ErrorCode, Headers,
     body::Stream,
     client::{CHUNKS_MAX, net_error},
-    fetch::Trip,
+    fetch::{Origin, Trip},
     shelf::Shelf,
     stall::HANDSHAKE_STALL_MS,
     worker::IDLE_AGE_MS,
@@ -26,6 +26,8 @@ pub(crate) const MUX_INBOX_FIRST: usize = 4 * 1024;
 pub(crate) const MUX_INBOX_IDLE: usize = 512;
 pub(crate) const MUX_TURNS_MAX: u32 = 64;
 pub(crate) const PING_QUIET_MS: u64 = HANDSHAKE_STALL_MS / 2;
+pub(crate) const INLINE_BODY_BYTES_MAX: usize = 64 * 1024;
+pub(crate) const OUT_FIRST_BYTES: usize = 512;
 const REQUEST_FIELDS_MAX: usize = http2::REQUEST_FIELDS_MAX;
 const LENGTH_DIGITS_MAX: usize = 20;
 const PING_PAYLOAD: [u8; 8] = *b"anon-rpc";
@@ -40,6 +42,21 @@ type Chunk = Result<Vec<u8>, Error>;
 #[derive(Clone)]
 pub(crate) struct Mux {
     opens: mpsc::Sender<Open>,
+    id: usize,
+}
+
+pub(crate) enum Drive {
+    Own(Box<Task>),
+    Shared(Mux),
+}
+
+impl Drive {
+    pub(crate) async fn send(self, trip: Trip) -> Reply {
+        match self {
+            Drive::Own(task) => drive(task, trip).await,
+            Drive::Shared(mut mux) => mux.send(trip).await,
+        }
+    }
 }
 
 pub(crate) struct Open {
@@ -59,6 +76,10 @@ pub(crate) enum Reply {
 }
 
 impl Mux {
+    pub(crate) fn drives(&self, task: &Task) -> bool {
+        self.id == task.id()
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         !matches!(self.opens.try_send(&mut None), Poll::Ready(Err(_)))
     }
@@ -80,23 +101,25 @@ impl Mux {
 }
 
 pub(crate) struct Started {
+    pub(crate) origin: Origin,
     pub(crate) tls: Box<Tls>,
     pub(crate) terms: mpsc::Sender<oneshot::Sender<Error>>,
     pub(crate) shelf: Arc<Shelf>,
     pub(crate) keyed_epoch: Option<u64>,
 }
 
-pub(crate) fn start(net: &Arc<dyn Net>, started: Started) -> Option<Mux> {
+pub(crate) fn start(net: &Arc<dyn Net>, started: Started) -> (Mux, Box<Task>) {
     let (opens, inbox) = mpsc::channel(OPENS_QUEUED_MAX);
     let mut out = Vec::new();
+    ready_out(&mut out);
     let connection = Connection::start(&mut out);
     let now_ms = net.now_ms();
-    let (term, ended) = oneshot::channel();
-    let task = Task {
+    let task = Box::new(Task {
         net: Arc::clone(net),
+        origin: started.origin,
         tls: started.tls,
-        term: ended,
-        handing: Some(term),
+        term: None,
+        handing: None,
         terms: started.terms,
         shelf: started.shelf,
         keyed_epoch: started.keyed_epoch,
@@ -114,9 +137,69 @@ pub(crate) fn start(net: &Arc<dyn Net>, started: Started) -> Option<Mux> {
         pinged: false,
         writable: false,
         away: false,
-    };
-    net.spawn(Box::pin(task.run())).ok()?;
-    Some(Mux { opens })
+    });
+    let id = task.id();
+    (Mux { opens, id }, task)
+}
+
+async fn drive(mut task: Box<Task>, trip: Trip) -> Reply {
+    let now_ms = task.net.now_ms();
+    let idle_ms = now_ms.saturating_sub(task.busy_ms);
+    if (task.slots.is_empty() && idle_ms >= IDLE_AGE_MS) || !task.shelf.is_current(task.keyed_epoch)
+    {
+        return Reply::Unsent(trip, gone());
+    }
+    ready_out(&mut task.out);
+    let (reply, mut answer) = oneshot::channel();
+    if task.open(Open { trip, reply }, Answers::AtEnd).is_err() {
+        return Reply::Failed(gone());
+    }
+    let mut ended = None;
+    let reply = poll_fn(|cx| {
+        if let Poll::Ready(reply) = Pin::new(&mut answer).poll(cx) {
+            return Poll::Ready(reply.unwrap_or_else(|_| Reply::Failed(gone())));
+        }
+        if ended.is_none()
+            && let Poll::Ready(error) = task.poll(cx)
+        {
+            task.fail_all(&error);
+            ended = Some(error);
+        }
+        match Pin::new(&mut answer).poll(cx) {
+            Poll::Ready(reply) => Poll::Ready(reply.unwrap_or_else(|_| Reply::Failed(gone()))),
+            Poll::Pending if ended.is_some() => Poll::Ready(Reply::Failed(gone())),
+            Poll::Pending => Poll::Pending,
+        }
+    })
+    .await;
+    home(task, ended.is_some());
+    reply
+}
+
+fn home(mut task: Box<Task>, ended: bool) {
+    let net = Arc::clone(&task.net);
+    if ended {
+        drop(net.spawn(Box::pin(task.close())));
+        return;
+    }
+    if task.can_park() {
+        task.rest();
+        let shelf = Arc::clone(&task.shelf);
+        match shelf.park(task) {
+            Ok(()) => return,
+            Err(back) => task = back,
+        }
+    }
+    let (term, stop) = oneshot::channel();
+    task.term = Some(stop);
+    task.handing = Some(term);
+    drop(net.spawn(Box::pin(task.run())));
+}
+
+fn ready_out(out: &mut Vec<u8>) {
+    if out.capacity() < OUT_FIRST_BYTES {
+        out.reserve(OUT_FIRST_BYTES - out.len());
+    }
 }
 
 fn gone() -> Error {
@@ -128,8 +211,15 @@ enum Send {
     Streamed(Option<(Vec<u8>, usize)>),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answers {
+    AtHead,
+    AtEnd,
+}
+
 struct Slot {
     id: StreamId,
+    answers: Answers,
     trip: Option<Trip>,
     reply: Option<oneshot::Sender<Reply>>,
     sending: Option<(RequestBody, Send)>,
@@ -150,10 +240,11 @@ enum Outcome {
     Failed(Error),
 }
 
-struct Task {
+pub(crate) struct Task {
     net: Arc<dyn Net>,
+    origin: Origin,
     tls: Box<Tls>,
-    term: oneshot::Receiver<Error>,
+    term: Option<oneshot::Receiver<Error>>,
     handing: Option<oneshot::Sender<Error>>,
     terms: mpsc::Sender<oneshot::Sender<Error>>,
     shelf: Arc<Shelf>,
@@ -181,9 +272,37 @@ enum Turn {
 }
 
 impl Task {
-    async fn run(mut self) {
+    pub(crate) fn origin(&self) -> &Origin {
+        &self.origin
+    }
+
+    fn id(&self) -> usize {
+        std::ptr::from_ref(self).addr()
+    }
+
+    fn can_park(&self) -> bool {
+        self.slots.is_empty()
+            && self.written == self.out.len()
+            && self.held == 0
+            && self.opens.is_some()
+            && self.accepting()
+    }
+
+    fn rest(&mut self) {
+        self.timer = None;
+        self.inbox = Vec::new();
+        self.out = Vec::new();
+        self.slots = Vec::new();
+        self.written = 0;
+    }
+
+    async fn run(mut self: Box<Self>) {
         let ended = poll_fn(|cx| self.poll(cx)).await;
         self.fail_all(&ended);
+        self.close().await;
+    }
+
+    async fn close(mut self: Box<Self>) {
         if let Some(connection) = self.connection.take() {
             connection.go_away(&mut self.out);
         }
@@ -218,7 +337,9 @@ impl Task {
         if self.shelf.is_closed() {
             return Err(Error::closed());
         }
-        if let Poll::Ready(ended) = Pin::new(&mut self.term).poll(cx) {
+        if let Some(term) = self.term.as_mut()
+            && let Poll::Ready(ended) = Pin::new(term).poll(cx)
+        {
             return Err(ended.unwrap_or_else(|_| Error::closed()));
         }
         let mut progress = self.take_opens(cx)?;
@@ -236,9 +357,8 @@ impl Task {
         let Some(term) = self.handing.take() else {
             return;
         };
-        let mut quiet = Context::from_waker(std::task::Waker::noop());
         let mut offered = Some(term);
-        match self.terms.poll_send(&mut offered, &mut quiet) {
+        match self.terms.try_send(&mut offered) {
             Poll::Ready(Ok(())) if offered.is_none() => {}
             Poll::Ready(Err(_)) => {}
             Poll::Ready(Ok(())) | Poll::Pending => self.handing = offered,
@@ -277,13 +397,13 @@ impl Task {
                 Ok(true)
             }
             Poll::Ready(Some(open)) => {
-                self.open(open)?;
+                self.open(open, Answers::AtHead)?;
                 Ok(true)
             }
         }
     }
 
-    fn open(&mut self, open: Open) -> Result<(), Error> {
+    fn open(&mut self, open: Open, answers: Answers) -> Result<(), Error> {
         let Open { trip, reply } = open;
         let connection = self.connection.as_mut().ok_or_else(gone)?;
         let mut digits = [0_u8; LENGTH_DIGITS_MAX];
@@ -323,6 +443,7 @@ impl Task {
         self.ping_if_quiet();
         self.slots.push(Slot {
             id,
+            answers,
             trip: Some(trip),
             reply: Some(reply),
             sending,
@@ -682,6 +803,9 @@ fn fail_with(slot: &mut Slot, outcome: &Outcome) -> Settled {
 
 fn answer(slot: &mut Slot) -> Settled {
     if slot.sending.is_some() || slot.head.is_none() {
+        return Settled::default();
+    }
+    if slot.answers == Answers::AtEnd && !slot.ended && slot.data.len() < INLINE_BODY_BYTES_MAX {
         return Settled::default();
     }
     let (Some((status, fields)), Some(trip), Some(reply)) =

@@ -1,5 +1,8 @@
 use alloc::vec::Vec;
 
+const FIRST_BYTES: usize = 128;
+const FIRST_LINES: usize = 8;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Line {
     start: u32,
@@ -52,6 +55,15 @@ impl Fields {
 
     pub fn iter(&self) -> impl Iterator<Item = (&[u8], &[u8])> {
         (0..self.lines.len()).filter_map(|index| self.get(index))
+    }
+
+    pub(crate) fn reserve(&mut self, block_bytes: usize, bytes_max: usize) {
+        let bytes = block_bytes
+            .saturating_mul(2)
+            .clamp(FIRST_BYTES, bytes_max.max(FIRST_BYTES));
+        self.bytes.reserve(bytes.saturating_sub(self.bytes.len()));
+        self.lines
+            .reserve(FIRST_LINES.saturating_sub(self.lines.len()));
     }
 
     pub fn clear(&mut self) {

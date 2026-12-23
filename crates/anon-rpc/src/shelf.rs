@@ -18,7 +18,7 @@ use tls_stream::{ChainDigest, ChainMemo, KnownChain};
 use crate::Error;
 use crate::client::Conn;
 use crate::fetch::Origin;
-use crate::multiplex::Mux;
+use crate::multiplex::{Drive, Mux, Task};
 
 pub(crate) const SHELF_MAX: usize = 64;
 pub(crate) const WORKERS_ON_A_THREAD_MAX: usize = 64;
@@ -60,7 +60,7 @@ impl Leading {
 
 enum Way {
     Connecting(mpsc::Sender<Waiter>),
-    Open(Mux),
+    Open(Mux, Option<Box<Task>>),
     Http1,
 }
 
@@ -212,7 +212,7 @@ impl Shelf {
         taken.flatten()
     }
 
-    pub(crate) fn mux(&self, origin: &Origin) -> Option<Mux> {
+    pub(crate) fn mux(&self, origin: &Origin) -> Option<Drive> {
         if self.is_closed() {
             return None;
         }
@@ -221,12 +221,42 @@ impl Shelf {
             let core = &self.core;
             mine.ways
                 .retain(|kept| is_live(&kept.way) && !core.stale_epoch(kept.keyed_epoch));
-            mine.ways.iter().find_map(|kept| match &kept.way {
-                Way::Open(mux) if same_way(core, kept, origin) => Some(mux.clone()),
-                _ => None,
+            mine.ways.iter_mut().find_map(|kept| {
+                let found = same_way(core, kept, origin);
+                match &mut kept.way {
+                    Way::Open(_, parked) if found && parked.is_some() => {
+                        parked.take().map(Drive::Own)
+                    }
+                    Way::Open(mux, _) if found => Some(Drive::Shared(mux.clone())),
+                    _ => None,
+                }
             })
         })
         .flatten()
+    }
+
+    pub(crate) fn park(&self, task: Box<Task>) -> Result<(), Box<Task>> {
+        if self.is_closed() {
+            return Err(task);
+        }
+        let core = &self.core;
+        let mut task = Some(task);
+        with_held(|held| {
+            let mine = held.iter_mut().find(|kept| owns(core, kept))?;
+            let parking = task.as_ref()?;
+            let kept = mine
+                .ways
+                .iter_mut()
+                .find(|kept| same_way(core, kept, parking.origin()))?;
+            if let Way::Open(mux, parked) = &mut kept.way
+                && parked.is_none()
+                && mux.drives(parking)
+            {
+                *parked = task.take();
+            }
+            Some(())
+        });
+        task.map_or(Ok(()), Err)
     }
 
     pub(crate) fn link(&self, origin: &Origin) -> Option<Link> {
@@ -241,7 +271,7 @@ impl Shelf {
             let found = mine.ways.iter().find(|kept| same_way(core, kept, origin));
             match found.map(|kept| &kept.way) {
                 Some(Way::Http1) => return Some(Link::Http1),
-                Some(Way::Open(_)) => return None,
+                Some(Way::Open(..)) => return None,
                 Some(Way::Connecting(waiters)) => return join(waiters),
                 None => {}
             }
@@ -261,7 +291,7 @@ impl Shelf {
 
     pub(crate) fn settle(&self, origin: &Origin, joined: &Joined) {
         let way = match joined {
-            Joined::Http2(mux) => Some(Way::Open(mux.clone())),
+            Joined::Http2(mux) => Some(Way::Open(mux.clone(), None)),
             Joined::Http1 if !sim_canary!("mux-forgets-http1") => Some(Way::Http1),
             Joined::Http1 | Joined::Failed(_) => None,
         };
@@ -396,7 +426,7 @@ fn evict(ways: &mut Vec<Kept>) -> bool {
     let remembered = ways.iter().position(|kept| matches!(kept.way, Way::Http1));
     let open = || {
         ways.iter()
-            .position(|kept| matches!(kept.way, Way::Open(_)))
+            .position(|kept| matches!(kept.way, Way::Open(..)))
     };
     let Some(at) = remembered.or_else(open) else {
         return false;
@@ -441,7 +471,7 @@ fn prune(held: &mut Vec<Held>) -> Vec<Idle> {
 fn is_live(way: &Way) -> bool {
     match way {
         Way::Connecting(waiters) => !matches!(waiters.try_send(&mut None), Poll::Ready(Err(_))),
-        Way::Open(mux) => mux.is_open(),
+        Way::Open(mux, _) => mux.is_open(),
         Way::Http1 => true,
     }
 }

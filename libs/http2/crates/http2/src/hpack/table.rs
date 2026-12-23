@@ -2,6 +2,8 @@ use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
 pub(crate) const ENTRY_OVERHEAD_BYTES: usize = 32;
+const FIRST_BYTES: usize = 256;
+const FIRST_ENTRIES: usize = 8;
 
 pub(crate) const STATIC: [(&[u8], &[u8]); 61] = [
     (b":authority", b""),
@@ -155,6 +157,10 @@ impl Table {
         }
         self.evict_to(self.max - size);
         self.compact();
+        if self.bytes.capacity() == 0 {
+            self.bytes.reserve(FIRST_BYTES.min(self.max));
+            self.entries.reserve(FIRST_ENTRIES);
+        }
         let start = self.bytes.len();
         self.bytes.extend_from_slice(name);
         self.bytes.extend_from_slice(value);

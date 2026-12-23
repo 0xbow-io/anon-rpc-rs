@@ -12,7 +12,7 @@ use crate::{
     client::{self, Answer, Conn, Halt, Head, Pump, Pumped, Transport, guarded},
     log::Phase,
     message::Parts,
-    multiplex::{self, Mux, Reply, Started},
+    multiplex::{self, Drive, Mux, Reply, Started},
     shelf::{Fit, Joined, Leading, Link, Shelf},
     stall,
     tor::{SharedClient, Tor, offer},
@@ -34,32 +34,32 @@ pub(crate) struct Route {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Origin {
     pub(crate) https: bool,
-    pub(crate) host: String,
+    pub(crate) host: Arc<str>,
     pub(crate) port: u16,
-    pub(crate) key: Option<String>,
+    pub(crate) key: Option<Arc<str>>,
 }
 
 impl Origin {
     fn of(url: &Url, key: Option<&str>) -> Origin {
         Origin {
             https: url.is_https(),
-            host: url.host_str().to_owned(),
+            host: Arc::from(url.host_str()),
             port: url.port_or_default(),
-            key: key.map(str::to_owned),
+            key: key.map(Arc::from),
         }
     }
 
     pub(crate) fn serves(&self, url: &Url, key: Option<&str>) -> bool {
         self.https == url.is_https()
             && self.port == url.port_or_default()
-            && self.host == url.host_str()
+            && &*self.host == url.host_str()
             && self.key.as_deref() == key
     }
 
     fn connect_host(&self, url: &Url) -> String {
         match url.host() {
             Host::Ipv6(address) => address.to_string(),
-            Host::Domain(_) | Host::Ipv4(_) => self.host.clone(),
+            Host::Domain(_) | Host::Ipv4(_) => self.host.to_string(),
         }
     }
 }
@@ -217,9 +217,9 @@ pub(crate) async fn on_caller(context: &Context, request: Request) -> Caller {
     let mut trip = Trip::new(request, url, key);
     let origin = Origin::of(&trip.url, trip.key.as_deref());
     if origin.https
-        && let Some(mux) = context.shelf.mux(&origin)
+        && let Some(drive) = context.shelf.mux(&origin)
     {
-        return over_mux(context, mux, trip, started_ms).await;
+        return over_mux(context, drive, trip, started_ms).await;
     }
     let Some(mut conn) = context.checkout(&trip.url, trip.key.as_deref(), started_ms) else {
         return Caller::Miss(trip);
@@ -241,8 +241,8 @@ pub(crate) async fn on_caller(context: &Context, request: Request) -> Caller {
     }
 }
 
-async fn over_mux(context: &Context, mut mux: Mux, trip: Trip, started_ms: u64) -> Caller {
-    match mux.send(trip).await {
+async fn over_mux(context: &Context, drive: Drive, trip: Trip, started_ms: u64) -> Caller {
+    match drive.send(trip).await {
         Reply::Answer {
             trip,
             status,
@@ -345,7 +345,7 @@ enum Exchange {
 
 enum Way {
     H1(Box<Conn>),
-    H2(Mux),
+    H2(Drive),
 }
 
 async fn exchange(mut trip: Trip, route: &Route, context: &Context) -> Result<Exchange, Error> {
@@ -356,7 +356,7 @@ async fn exchange(mut trip: Trip, route: &Route, context: &Context) -> Result<Ex
         let started_ms = context.net.now_ms();
         let mut used = match way(context, route, &trip.url, trip.key.as_deref()).await? {
             Way::H1(conn) => conn,
-            Way::H2(mut mux) => match mux.send(trip).await {
+            Way::H2(drive) => match drive.send(trip).await {
                 Reply::Answer {
                     trip: back,
                     status,
@@ -415,8 +415,8 @@ async fn way(context: &Context, route: &Route, url: &Url, key: Option<&str>) -> 
             }
             Some(Link::Join(joined)) => match joined.await {
                 Ok(Joined::Http2(mux)) => {
-                    context.shelf.settle(&origin, &Joined::Http2(mux.clone()));
-                    return Ok(Way::H2(mux));
+                    let drive = context.shelf.mux(&origin).unwrap_or(Drive::Shared(mux));
+                    return Ok(Way::H2(drive));
                 }
                 Ok(Joined::Failed(error)) => return Err(error),
                 Ok(Joined::Http1) => break,
@@ -435,9 +435,9 @@ async fn unled(context: &Context, route: &Route, origin: Origin, url: &Url) -> R
     match negotiate(context, route, origin.clone(), url).await? {
         Chosen::Http1(conn) => Ok(Way::H1(conn)),
         Chosen::Http2(tls) => {
-            let mux = start_mux(context, &origin, tls).ok_or_else(Error::closed)?;
-            context.shelf.settle(&origin, &Joined::Http2(mux.clone()));
-            Ok(Way::H2(mux))
+            let (mux, task) = start_mux(context, &origin, tls);
+            context.shelf.settle(&origin, &Joined::Http2(mux));
+            Ok(Way::H2(Drive::Own(task)))
         }
     }
 }
@@ -451,10 +451,10 @@ async fn lead(
 ) -> Result<Way, Error> {
     let negotiated = negotiate(context, route, origin.clone(), url).await;
     let (joined, way) = match negotiated {
-        Ok(Chosen::Http2(tls)) => match start_mux(context, &origin, tls) {
-            Some(mux) => (Joined::Http2(mux.clone()), Ok(Way::H2(mux))),
-            None => (Joined::Failed(Error::closed()), Err(Error::closed())),
-        },
+        Ok(Chosen::Http2(tls)) => {
+            let (mux, task) = start_mux(context, &origin, tls);
+            (Joined::Http2(mux), Ok(Way::H2(Drive::Own(task))))
+        }
         Ok(Chosen::Http1(conn)) => (Joined::Http1, Ok(Way::H1(conn))),
         Err(error) => (Joined::Failed(error.clone()), Err(error)),
     };
@@ -463,8 +463,9 @@ async fn lead(
     way
 }
 
-fn start_mux(context: &Context, origin: &Origin, tls: Box<Tls>) -> Option<Mux> {
+fn start_mux(context: &Context, origin: &Origin, tls: Box<Tls>) -> (Mux, Box<multiplex::Task>) {
     let started = Started {
+        origin: origin.clone(),
         tls,
         terms: context.terms.clone(),
         shelf: Arc::clone(&context.shelf),
