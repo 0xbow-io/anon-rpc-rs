@@ -3,7 +3,8 @@ import { TurboModuleRegistry } from "react-native";
 
 /**
  * The native module over the Swift and Kotlin SDKs. Workers and calls are
- * numbered by the JavaScript side; bytes cross as base64 and values as JSON.
+ * numbered by the JavaScript side; values cross as JSON, text bodies as
+ * strings, and other bytes as base64.
  * A failed promise rejects with the error's code (or the worker's own code)
  * as its `code`. The `create` calls, `poolGroup`, `close` and `closePool`
  * are synchronous, so they run in the order JavaScript makes them: each
@@ -23,10 +24,11 @@ export interface Spec extends TurboModule {
   closePool(poolId: number): string | null;
   ready(workerId: number, callId: number): Promise<void>;
   /**
-   * Sends `BufferedRequest` JSON, `{"head", "body"}` with the body as base64,
-   * which the library validates and decodes. Resolves with `BufferedResponse`
-   * JSON, `{"status", "headers", "url", "body"}`, once the whole body has
-   * arrived.
+   * Sends `BufferedRequest` JSON, `{"head", "body", "text", "text_response"}`
+   * with the body as a string in `text` or as base64 in `body`, which the
+   * library validates and decodes. Resolves with `BufferedResponse` JSON,
+   * `{"status", "headers", "url", "body", "text"}`, once the whole body has
+   * arrived: a UTF-8 body in `text`, any other in `body` as base64.
    */
   fetch(workerId: number, callId: number, requestJson: string): Promise<string>;
   /** Resolves with `{"level", "args"}` JSON, args tagged as in the C ABI. */
