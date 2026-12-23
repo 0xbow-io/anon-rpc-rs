@@ -43,6 +43,7 @@ pub const CHUNK_LEN_MAX: usize = 1 << 17;
 pub const DELAY_MS_MAX: u64 = 400;
 pub const LAGGARD_MS_MAX: u64 = 60_000;
 pub const USABLE_EVENTS_MAX: u32 = 2_000;
+pub const WAVE_CALLS: u32 = 420;
 
 const _: () = assert!(GATEWAYS_SIM_MAX as usize <= crate::gateway::GATEWAYS_MAX);
 
@@ -180,6 +181,7 @@ struct Stream {
 
 const CALL_EARLY: u32 = 0;
 const CALL_USABLE: u32 = 1;
+const CALL_WAVE: u32 = 2;
 
 struct World<'f> {
     plan: Plan,
@@ -333,6 +335,10 @@ impl World<'_> {
         if driver.is_usable() && self.outcome != Some("usable") {
             self.outcome = Some("usable");
             self.schedule(0, fetch(CALL_USABLE));
+            // Bound: WAVE_CALLS calls, the app's first wave.
+            for call in CALL_WAVE..CALL_WAVE + WAVE_CALLS {
+                self.schedule(0, fetch(call));
+            }
         }
         if let Some(handed) = driver.handed()
             && self.handed.last() != Some(&handed)
@@ -708,6 +714,15 @@ impl World<'_> {
             && matches!(error, FetchError::Unavailable)
         {
             return Err("a call after usable failed as unavailable".to_string());
+        }
+        if let Some((call, _)) = self
+            .calls
+            .iter()
+            .find(|(_, error)| **error == Some(FetchError::Busy))
+        {
+            return Err(format!(
+                "call {call} of a {WAVE_CALLS}-call wave was refused as busy"
+            ));
         }
         match (self.outcome, driver.handed()) {
             (Some("usable"), Some(handed)) => self.check_usable(handed)?,

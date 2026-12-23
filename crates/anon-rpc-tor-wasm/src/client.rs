@@ -25,7 +25,7 @@ use crate::roots;
 use crate::wake::Wake;
 
 pub const TUNNELS_MAX: usize = 64;
-pub const CALLS_MAX: usize = 256;
+pub const CALLS_MAX: usize = 1_024;
 pub const ISOLATION_KEYS_MAX: usize = 4_096;
 pub const STREAMS_PER_CLIENT_MAX: StreamId = 1 << 24;
 pub const GUARDS_KEY: &str = "tor/guards";

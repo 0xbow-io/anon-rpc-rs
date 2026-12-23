@@ -104,6 +104,15 @@ after that carries no `torKind`, because the destination might have the
 request. Each call logs one span with its stream, TLS, head and body
 times.
 
+The module holds at most `CALLS_MAX` (1,024) calls at once and refuses
+the next with `queue-full`. That is the Tor client's own bound on
+waiting streams, so the module never refuses a call the client would
+take, and the app's first wave of 420 calls fits. Each call holds about
+42 KB at the peak of its handshake, measured with the test server's half
+included, so a full table holds at most about 43 MB. Channels tunnel
+through the gateway, at most `TUNNELS_MAX` (64) of them, twice the
+client's own channel bound; a call never takes a tunnel of its own.
+
 An `https` call whose exit answered `CONNECTED` and whose TLS handshake
 hasn't ended 30 s later fails with code `timeout` and `torKind`
 `RemoteNetworkTimeout`, the native client's rule. The wait for the first
@@ -176,7 +185,9 @@ cargo test --manifest-path crates/anon-rpc-tor-wasm/interop/Cargo.toml --locked 
 cd crates/anon-rpc-tor-wasm && cargo +nightly fuzz run -O gateway_head
 ```
 
-The seed test replays each committed seed twice and compares digests,
+Once the client is usable, each seed sends a wave of `WAVE_CALLS` (420)
+calls at once, and none may be refused as busy. The seed test replays
+each committed seed twice and compares digests,
 then arms each canary and requires a committed seed to catch it. The
 canaries named `client-` live in the Tor client; the bundle arms them
 through `anon_rpc_tor::sim`. The HTTP seeds drive one exchange against a
