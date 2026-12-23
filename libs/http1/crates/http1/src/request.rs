@@ -4,6 +4,19 @@ use crate::head::is_token_byte;
 
 pub const REQUEST_HEADERS_MAX: usize = 100;
 
+pub const SET_BY_CLIENT: [&str; 10] = [
+    "host",
+    "connection",
+    "content-length",
+    "transfer-encoding",
+    "keep-alive",
+    "te",
+    "trailer",
+    "upgrade",
+    "proxy-connection",
+    "expect",
+];
+
 const HEX_DIGITS: &[u8; 16] = b"0123456789ABCDEF";
 
 const _: () = assert!(usize::BITS / 4 <= CHUNK_SIZE_DIGITS_MAX as u32);
@@ -52,6 +65,12 @@ pub fn write_request_head(
     }
     out.extend_from_slice(b"\r\n");
     Ok(())
+}
+
+pub fn set_by_client(name: &str) -> bool {
+    SET_BY_CLIENT
+        .iter()
+        .any(|field| name.eq_ignore_ascii_case(field))
 }
 
 pub fn write_chunk(out: &mut Vec<u8>, data: &[u8]) {

@@ -30,18 +30,6 @@ pub const HANDSHAKE_STALL_MS: u64 = 30_000;
 #[cfg(target_arch = "wasm32")]
 const FIELD_PREFIXES_LEN: usize = 6;
 const ALPN: &[&[u8]] = &[b"http/1.1"];
-const SET_BY_WORKER: [&str; 10] = [
-    "host",
-    "connection",
-    "content-length",
-    "transfer-encoding",
-    "keep-alive",
-    "te",
-    "trailer",
-    "upgrade",
-    "proxy-connection",
-    "expect",
-];
 const METHODS_WITH_BODY: [&str; 3] = ["POST", "PUT", "PATCH"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,11 +145,7 @@ fn request_bytes(request: &Request) -> Result<Vec<u8>, FetchError> {
     let kept: Vec<(&str, &[u8])> = request
         .headers
         .iter()
-        .filter(|(name, _)| {
-            !SET_BY_WORKER
-                .iter()
-                .any(|set| name.eq_ignore_ascii_case(set))
-        })
+        .filter(|(name, _)| !http1::set_by_client(name))
         .map(|(name, value)| (name.as_str(), value.as_slice()))
         .collect();
     let header_bytes: usize = kept

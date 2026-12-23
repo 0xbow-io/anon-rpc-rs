@@ -201,6 +201,17 @@ fn parse_head(head: &str) -> Option<(String, String, usize)> {
     let mut lines = head.split("\r\n");
     let mut request = lines.next()?.split(' ');
     let (method, path) = (request.next()?.to_owned(), request.next()?.to_owned());
+    let hop_by_hop = lines
+        .clone()
+        .filter_map(|line| line.split_once(':'))
+        .any(|(name, _)| {
+            CALLER_FIELDS
+                .iter()
+                .any(|(field, _)| name.eq_ignore_ascii_case(field))
+        });
+    if hop_by_hop {
+        return None;
+    }
     let length = lines
         .filter_map(|line| line.split_once(':'))
         .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
@@ -633,6 +644,24 @@ struct Planned {
     expected: Vec<u8>,
 }
 
+const CALLER_FIELDS: [(&str, &str); 7] = [
+    ("Connection", "upgrade"),
+    ("Keep-Alive", "timeout=5"),
+    ("TE", "trailers"),
+    ("Trailer", "x-sum"),
+    ("Upgrade", "h2c"),
+    ("Proxy-Connection", "keep-alive"),
+    ("Expect", "100-continue"),
+];
+
+fn with_caller_fields(request: Request) -> Request {
+    CALLER_FIELDS
+        .iter()
+        .fold(request, |request, (name, value)| {
+            request.header(name, *value).expect("a valid field")
+        })
+}
+
 fn plan_call(net: &dyn Net) -> Planned {
     let key = KEYS[usize::try_from(draw(net, 3)).expect("small")];
     let length = usize::try_from(draw(net, BODY_BYTES_MAX)).expect("small");
@@ -640,14 +669,16 @@ fn plan_call(net: &dyn Net) -> Planned {
         0 => {
             let body = pattern(length);
             let request = Request::post("http://rpc.sim/echo").with_body(body.clone());
-            (request, body)
+            (with_caller_fields(request), body)
         }
         1 => (
-            Request::get(format!("http://rpc.sim/size/{length}")),
+            with_caller_fields(Request::get(format!("http://rpc.sim/size/{length}"))),
             pattern(length),
         ),
         _ => (
-            Request::get(format!("http://rpc.sim/size/{length}/chunked")),
+            with_caller_fields(Request::get(format!(
+                "http://rpc.sim/size/{length}/chunked"
+            ))),
             pattern(length),
         ),
     };

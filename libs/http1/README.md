@@ -36,7 +36,7 @@ let end = loop {
 
 The reader is built from three functions that are public too. `parse_head` returns `None` while more bytes can complete the head. `framing` gives the body's framing, `Empty`, `Length(n)`, `Chunked` or `UntilClose`, and whether the connection stays open after the body. `ChunkedDecoder::decode` reads a chunked body in pieces of any size.
 
-`write_request_head` writes `METHOD target HTTP/1.1`, each header line as `Name: value`, and the empty line. It checks every input before it writes, so on an error the output is as it was. `write_chunk` and `write_last_chunk` write a chunked request body: a chunk-size line in uppercase hex, the data and CRLF, and `0\r\n\r\n` at the end. An empty `write_chunk` writes nothing, because an empty chunk ends the body.
+`write_request_head` writes `METHOD target HTTP/1.1`, each header line as `Name: value`, and the empty line. It checks every input before it writes, so on an error the output is as it was. `write_chunk` and `write_last_chunk` write a chunked request body: a chunk-size line in uppercase hex, the data and CRLF, and `0\r\n\r\n` at the end. An empty `write_chunk` writes nothing, because an empty chunk ends the body. `SET_BY_CLIENT` lists the request fields a client writes itself or that RFC 9110 section 7.6.1 and RFC 9112 section 9.6 make hop-by-hop: `Host`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Keep-Alive`, `TE`, `Trailer`, `Upgrade`, `Proxy-Connection` and `Expect`. `set_by_client` matches a name against it without regard to case. `anon-rpc` and the browser worker both drop the caller's fields that it matches.
 
 ## What it reads
 
