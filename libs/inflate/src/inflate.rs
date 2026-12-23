@@ -11,7 +11,7 @@ use crate::huffman::{
 use crate::output::{
     CHUNK_BYTES, CHUNKED_MATCH_MAX_BYTES, MATCH_MAX_BYTES, Output, copy_back, copy_chunks,
 };
-use crate::{Error, Status, Wrapper};
+use crate::{Error, Status, WINDOW_BYTES, Wrapper};
 
 const LITERALS_PER_REFILL: u32 = 4;
 const PAIR_LOOKUPS: u32 = 4;
@@ -64,6 +64,10 @@ const _: () = assert!(
 const _: () = assert!(FAST_WRITE_MAX_BYTES >= CHUNKED_MATCH_MAX_BYTES);
 const _: () = assert!(LENGTH_EXTRA_BITS_MAX == extra_bits_max(&LENGTH_EXTRA));
 const _: () = assert!(DISTANCE_EXTRA_BITS_MAX == extra_bits_max(&DISTANCE_EXTRA));
+const _: () = assert!(
+    DISTANCE_BASE[DISTANCE_SYMBOLS - 1] as usize + (1 << DISTANCE_EXTRA[DISTANCE_SYMBOLS - 1]) - 1
+        == WINDOW_BYTES
+);
 
 #[expect(
     clippy::indexing_slicing,
@@ -189,8 +193,8 @@ impl Inflate {
         let start = out.len();
         let held = u64::try_from(start).unwrap_or(u64::MAX);
         assert!(
-            held >= self.produced,
-            "the output holds the stream's earlier bytes"
+            held >= self.produced.min(WINDOW_BYTES as u64),
+            "the output holds the stream's last window of bytes"
         );
         out.reserve_exact(room_bytes);
         let mut output = Output {

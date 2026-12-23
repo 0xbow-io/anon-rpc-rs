@@ -57,6 +57,7 @@ pub mod checksums {
     }
 }
 
+pub const WINDOW_BYTES: usize = 32 << 10;
 const GROW_MIN_BYTES: usize = 4 << 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

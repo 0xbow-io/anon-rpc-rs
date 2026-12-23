@@ -4,6 +4,7 @@
 
 ### Added
 
+- `WINDOW_BYTES`. `Inflate::inflate` needs only the member's last 32 KiB of output in the vector between calls, so a caller can stream a member through a bounded window.
 - `decompress`, which decodes one zlib or gzip member of a whole input under an output cap, and returns the output and the bytes after the member. A stream past the cap is `Error::OutputCap` and a cut one `Error::Truncated`; the output grows by doubling, never past one byte more than the cap.
 - `Inflate`, which decodes a member as it arrives: each call takes input, writes at most the room the caller grants into the caller's vector, and returns `Status::StreamEnd` or `Status::Pending`. `produced_bytes` counts its output.
 - `Error`, with a variant for each fault zlib reports, raised where zlib raises it, and `Error::message`, zlib's message for it. `Error::ALL` lists the variants.

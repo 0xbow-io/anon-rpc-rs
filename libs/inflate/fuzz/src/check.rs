@@ -1,5 +1,5 @@
 use flate2::{FlushDecompress, Status as TheirStatus};
-use inflate_decoder::{Error, Inflate, Status, Wrapper, decompress};
+use inflate_decoder::{Error, Inflate, Status, WINDOW_BYTES, Wrapper, decompress};
 
 use crate::draws::Draws;
 use crate::oracle::{Verdict, decompressor, fault_name, one_shot};
@@ -159,6 +159,7 @@ fn feed(draws: &mut Draws, wrapper: Wrapper, stream: &[u8], counts: &mut Counts)
             "call-by-call differs from zlib-rs on {wrapper:?} {stream:02x?}"
         );
         counts.absorb(&ours_call.given);
+        slide(draws, &mut out);
         at += ours_call.taken;
         if ours_call.outcome != Ok(false) || (piece == 0 && ours_call.given.is_empty()) {
             counts.absorb(format!("{:?}", ours_call.outcome).as_bytes());
@@ -166,6 +167,14 @@ fn feed(draws: &mut Draws, wrapper: Wrapper, stream: &[u8], counts: &mut Counts)
         }
     }
     panic!("the stream took more than {CALLS_MAX} calls");
+}
+
+fn slide(draws: &mut Draws, out: &mut Vec<u8>) {
+    if draws.below(2) == 0 {
+        return;
+    }
+    let kept = (WINDOW_BYTES + draws.below(WINDOW_BYTES)).min(out.len());
+    out.drain(..out.len() - kept);
 }
 
 fn one_shot_check(draws: &mut Draws, wrapper: Wrapper, stream: &[u8], counts: &mut Counts) {

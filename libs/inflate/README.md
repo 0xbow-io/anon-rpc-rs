@@ -44,7 +44,7 @@ assert_eq!(out, b"hello");
 assert_eq!(inflate.produced_bytes(), 5);
 ```
 
-The output vector is the decoder's window: a match reads the bytes before it there, so the caller keeps every byte the member has produced in it, and `inflate` asserts as much. Each call reserves exactly `room_bytes`, so a caller that writes into the same vector grows its room geometrically, as `decompress` does. A caller bounds a member by the room it grants and by `produced_bytes`.
+The output vector is the decoder's window: a match reads the bytes before it there, so between calls the caller keeps at least the member's last `WINDOW_BYTES` (32 KiB) of output in it, or all of it while it is shorter, and `inflate` asserts as much. A caller that streams the output hands on the bytes before that window and drains them, so the decoder holds 32 KiB and the room, however long the member. Each call reserves exactly `room_bytes`, so a caller that writes into the same vector grows its room geometrically, as `decompress` does. A caller bounds a member by the room it grants and by `produced_bytes`.
 
 Each member decodes on its own. Arti's directory client decodes consecutive zlib members of one response as one body; a caller that wants that starts a new `Inflate` on the bytes after each `StreamEnd`.
 
@@ -59,7 +59,7 @@ A WebAssembly build that enables `simd128` computes Adler-32 with 128-bit vector
 
 ## Conformance
 
-The decoder gives zlib's verdict on every stream, which the differential in `fuzz/` checks against zlib-rs 0.6.9, a port of zlib's inflate, through flate2 1.1.11. For each stream it compares, call by call with random input pieces and output room, the bytes each call takes and writes and the status or fault it returns. It also compares `decompress` at a random cap with zlib-rs decoding the whole input in room for one byte more than the cap. zlib-rs has no `Truncated` or `OutputCap`: the oracle reads them as a pass that makes no progress, and as output past the cap. The streams are zlib-rs's at every level, with gzip headers of each optional field, and the same with a bit flipped, a byte replaced, the end cut, random bits after a valid header, any zlib header, a crafted dynamic block header, or the fuzzer's bytes.
+The decoder gives zlib's verdict on every stream, which the differential in `fuzz/` checks against zlib-rs 0.6.9, a port of zlib's inflate, through flate2 1.1.11. For each stream it compares, call by call with random input pieces and output room, and with the output drained to a random length of at least the window between calls, the bytes each call takes and writes and the status or fault it returns. It also compares `decompress` at a random cap with zlib-rs decoding the whole input in room for one byte more than the cap. zlib-rs has no `Truncated` or `OutputCap`: the oracle reads them as a pass that makes no progress, and as output past the cap. The streams are zlib-rs's at every level, with gzip headers of each optional field, and the same with a bit flipped, a byte replaced, the end cut, random bits after a valid header, any zlib header, a crafted dynamic block header, or the fuzzer's bytes.
 
 zlib's choices where the RFCs leave room are the decoder's too, and the known-answer vectors pin each one:
 
