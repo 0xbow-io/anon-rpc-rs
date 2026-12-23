@@ -10,11 +10,11 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use poll_loop::{ByteStream, Net, NetError};
 
 use crate::bounds::{ANSWERS_MAX, PLAINTEXT_CHUNK_BYTES, READ_BYTES_FIRST, REQUESTS_MAX};
-use crate::config::{ALPN_HTTP1, ALPN_HTTP2, TlsConfig};
+use crate::config::TlsConfig;
 use crate::error::TlsError;
 use crate::known::{ChainMemo, NoMemo};
 use crate::name::Name;
-use crate::session::{self, Answer, Buffers, Finished, Mailbox, Offer, Request};
+use crate::session::{self, Answer, Buffers, Mailbox, Offer, Request};
 
 type Driver = Pin<Box<dyn Future<Output = ()> + Send>>;
 
@@ -101,21 +101,12 @@ pub async fn connect_known<S: ByteStream>(
     net: &Arc<dyn Net>,
     memo: Box<dyn ChainMemo>,
 ) -> Result<TlsStream<S>, TlsError> {
-    let offer: &[&[u8]] = if sim_canary!(config, "http1-offers-h2") {
-        &ALPN_HTTP2
+    let offer = if sim_canary!(config, "http1-offers-h2") {
+        Offer::Http1AndH2Flushed
     } else {
-        &ALPN_HTTP1
+        Offer::Http1
     };
-    open(
-        config,
-        server_name,
-        stream,
-        net,
-        memo,
-        offer,
-        Finished::Flush,
-    )
-    .await
+    open(config, server_name, stream, net, memo, offer).await
 }
 
 pub async fn connect_negotiated<S: ByteStream>(
@@ -125,16 +116,7 @@ pub async fn connect_negotiated<S: ByteStream>(
     net: &Arc<dyn Net>,
     memo: Box<dyn ChainMemo>,
 ) -> Result<Negotiated<S>, TlsError> {
-    let tls = open(
-        config,
-        server_name,
-        stream,
-        net,
-        memo,
-        &ALPN_HTTP2,
-        Finished::WithFirstWrite,
-    )
-    .await?;
+    let tls = open(config, server_name, stream, net, memo, Offer::Http1AndH2).await?;
     Ok(match tls.protocol {
         Protocol::Http1 => Negotiated::Http1(tls),
         Protocol::Http2 => Negotiated::Http2(tls),
@@ -147,8 +129,7 @@ async fn open<S: ByteStream>(
     stream: S,
     net: &Arc<dyn Net>,
     memo: Box<dyn ChainMemo>,
-    offer: &'static [&'static [u8]],
-    finished: Finished,
+    offer: Offer,
 ) -> Result<TlsStream<S>, TlsError> {
     let name = Name::parse(server_name)?;
     let started_ms = net.now_ms();
@@ -165,10 +146,7 @@ async fn open<S: ByteStream>(
         Arc::clone(net),
         mailbox,
         memo,
-        Offer {
-            alpn: offer,
-            finished,
-        },
+        offer,
     );
     let mut tls = TlsStream {
         driver: Some(Box::pin(driver)),

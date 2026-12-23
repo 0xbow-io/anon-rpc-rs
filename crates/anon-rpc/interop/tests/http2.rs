@@ -37,7 +37,9 @@ const ORIGINS: u16 = 7;
 const LONE_ORIGIN: u16 = 7;
 const PAIR_ORIGIN: u16 = 8;
 const AFTER_ORIGIN: u16 = 9;
-const SERVERS: u16 = 10;
+const MEMORY_ORIGIN: u16 = 10;
+const SERVERS: u16 = 11;
+const MEMORY_AGAIN_MS: u64 = 4_000;
 const AFTER_MS: u64 = 1_000;
 const AFTER_HOLD_MS: u64 = 3_000;
 const TOR_OPEN_MS: u64 = 50;
@@ -86,7 +88,7 @@ const CANARIES: &[(&str, &str)] = &[
     ("mux-lone-offers-h2", "a lone call offered h2"),
     (
         "mux-forgets-http1",
-        "a late call to an HTTP/1.1 origin waited",
+        "an origin that chose HTTP/1.1 was offered h2 again",
     ),
     ("mux-goaway-fails-unprocessed", "a call failed"),
     ("mux-window-never-returned", "a call never settled"),
@@ -120,7 +122,7 @@ struct Plan {
 impl Plan {
     fn role(&self, origin: u16) -> Role {
         match (self.class, origin) {
-            (Class::Mixed, H1_ORIGIN) => Role::Http1Only,
+            (Class::Mixed, H1_ORIGIN) | (_, MEMORY_ORIGIN) => Role::Http1Only,
             (Class::Broken, HOSTILE_ORIGIN) => Role::Hostile,
             (Class::Broken, STALL_ORIGIN) => Role::Stall,
             _ => Role::Normal,
@@ -582,10 +584,14 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
         } else {
             (400, 0)
         };
+        let closing = server.origin == MEMORY_ORIGIN;
+        let connection = if closing { "connection: close\r\n" } else { "" };
         let mut out =
-            format!("HTTP/1.1 {status} OK\r\ncontent-length: {length}\r\n\r\n").into_bytes();
+            format!("HTTP/1.1 {status} OK\r\ncontent-length: {length}\r\n{connection}\r\n")
+                .into_bytes();
         out.extend_from_slice(&pattern(asked.id, 0, length));
-        if tls.write_all(&out).await.is_err() || tls.flush().await.is_err() {
+        if tls.write_all(&out).await.is_err() || tls.flush().await.is_err() || closing {
+            let _ = tls.shutdown().await;
             return;
         }
     }
@@ -677,6 +683,10 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
         (PAIR_ORIGIN, 0),
         (AFTER_ORIGIN, 0),
         (AFTER_ORIGIN, AFTER_MS),
+        (MEMORY_ORIGIN, 0),
+        (MEMORY_ORIGIN, 0),
+        (MEMORY_ORIGIN, MEMORY_AGAIN_MS),
+        (MEMORY_ORIGIN, MEMORY_AGAIN_MS),
     ];
     for (at, (origin, start_ms)) in (CALLS + LATE_CALLS + 1..).zip(patterns) {
         calls.push(Call {
@@ -866,6 +876,9 @@ fn judge(
     ledger: &Ledger,
 ) -> Result<(), String> {
     let by_id: BTreeMap<u64, &Report> = reports.iter().map(|report| (report.id, report)).collect();
+    if clean(seed) {
+        judge_memory(ledger)?;
+    }
     for call in calls {
         let Some(report) = by_id.get(&call.id) else {
             return Err(format!("a call never settled: {call:?}"));
@@ -938,6 +951,20 @@ fn judge_patterns(ledger: &Ledger) -> Result<(), String> {
     if !matches!(after.as_slice(), [lone, joined] if !lone.offered_h2 && joined.offered_h2) {
         return Err(format!(
             "a call after a lone call's hello did not open one connection that offers h2: {after:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn judge_memory(ledger: &Ledger) -> Result<(), String> {
+    let offers: Vec<&Record> = ledger
+        .records
+        .iter()
+        .filter(|record| record.origin == MEMORY_ORIGIN && record.offered_h2)
+        .collect();
+    if offers.len() > 1 {
+        return Err(format!(
+            "an origin that chose HTTP/1.1 was offered h2 again: {offers:?}"
         ));
     }
     Ok(())

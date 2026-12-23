@@ -9,7 +9,7 @@ use tls_client::{Client, Config};
 use tls_client_floor::Floor;
 
 use crate::bounds::{HANDSHAKE_BYTES_MAX, INCOMING_BYTES_MAX, REQUESTS_MAX, STEPS_PER_POLL_MAX};
-use crate::config::{ALPN_H2, GROUPS, KEY_SHARES, SUITES, TlsConfig};
+use crate::config::{ALPN_H2, ALPN_HTTP1, ALPN_HTTP2, GROUPS, KEY_SHARES, SUITES, TlsConfig};
 use crate::error::TlsError;
 use crate::incoming::{Incoming, Scratch};
 use crate::known::{ChainMemo, Trust};
@@ -33,9 +33,26 @@ pub(crate) enum Buffers {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Offer {
-    pub(crate) alpn: &'static [&'static [u8]],
-    pub(crate) finished: Finished,
+pub(crate) enum Offer {
+    Http1,
+    Http1AndH2,
+    Http1AndH2Flushed,
+}
+
+impl Offer {
+    fn alpn(self) -> &'static [&'static [u8]] {
+        match self {
+            Self::Http1 => &ALPN_HTTP1,
+            Self::Http1AndH2 | Self::Http1AndH2Flushed => &ALPN_HTTP2,
+        }
+    }
+
+    fn finished(self) -> Finished {
+        match self {
+            Self::Http1AndH2 => Finished::WithFirstWrite,
+            Self::Http1 | Self::Http1AndH2Flushed => Finished::Flush,
+        }
+    }
 }
 
 pub(crate) enum Request {
@@ -144,14 +161,14 @@ pub(crate) async fn run<S: ByteStream>(
         cipher_suites: &SUITES,
         groups: &GROUPS,
         key_shares: &KEY_SHARES,
-        alpn: offer.alpn,
+        alpn: offer.alpn(),
         verifier: trust,
         time,
     };
     match Client::with_tls12(&provider, client_config, name.server_name(), None) {
         Ok(client) => {
             let mut session = Session::new(client, stream, mailbox, config);
-            session.finished = offer.finished;
+            session.finished = offer.finished();
             poll_fn(|cx| session.poll(cx)).await;
         }
         Err(error) => mailbox.answer(Answer::Failed(TlsError::from_client(error))),

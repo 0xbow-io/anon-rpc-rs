@@ -37,6 +37,7 @@ const HOST: &str = "localhost";
 const REQUEST: &[u8] = br#"{"jsonrpc":"2.0","id":1,"method":"eth_getBalance","params":["0x00000000219ab540356cbb839cbe05303d7705fa","latest"]}"#;
 const RESPONSE: &[u8] = br#"{"jsonrpc":"2.0","id":1,"result":"0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"}"#;
 const WAVE: [u32; 7] = [15, 4, 11, 5, 13, 10, 13];
+const ORIGINS: u32 = 7;
 const ONE_ROUNDS: u32 = 200;
 const BURST_ROUNDS: u32 = 30;
 const WARM_ROUNDS: u32 = 200;
@@ -53,12 +54,26 @@ const HUNG_RETRIES: u32 = 40;
 const CLIENTS: [&str; 4] = ["anon-rpc", "hyper-h1", "hyper-alpn", "hyper-h2only"];
 const NAMED_ONLY: [&str; 2] = ["anon-rpc-mt", "anon-rpc-host"];
 const MT_THREADS: usize = 4;
-const SCENARIOS: [&str; 7] = ["one", "warm", "big", "big-h2", "idle", "burst", "late"];
+const SCENARIOS: [&str; 9] = [
+    "one",
+    "warm",
+    "big",
+    "big-h2",
+    "idle",
+    "burst",
+    "late",
+    "warm-lone",
+    "warm-burst",
+];
 const OURS_ONLY: [&str; 2] = ["big-h2", "late"];
 
 fn calls_per_round(scenario: &str) -> u32 {
     if matches!(scenario, "burst" | "late") {
         WAVE.iter().sum()
+    } else if scenario == "warm-lone" {
+        ORIGINS
+    } else if scenario == "warm-burst" {
+        WAVE.iter().sum::<u32>() + ORIGINS
     } else {
         1
     }
@@ -103,6 +118,7 @@ fn rounds(scenario: &str) -> u32 {
 #[derive(Default)]
 struct Counts {
     connections: AtomicU64,
+    h2: AtomicU64,
     bytes_up: AtomicU64,
     bytes_down: AtomicU64,
 }
@@ -238,6 +254,9 @@ async fn accept(listener: tokio::net::TcpListener, acceptor: TlsAcceptor, counts
             let Ok(tls) = acceptor.accept(counted).await else {
                 return;
             };
+            if tls.get_ref().1.alpn_protocol() == Some(b"h2") {
+                tls.get_ref().0.counts.h2.fetch_add(1, Ordering::Relaxed);
+            }
             let service = hyper::service::service_fn(handle);
             let _ = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new())
                 .serve_connection(TokioIo::new(tls), service)
@@ -398,16 +417,23 @@ impl Caller for Ours {
         };
         let late = self.scenario == "late";
         let hellos_before = self.hellos.sent.load(Ordering::SeqCst);
-        let mut calls = Vec::new();
+        let mut calls: Vec<tokio::task::JoinHandle<usize>> = Vec::new();
+        let mut sizes = Vec::new();
         for pass in [0, 1] {
             if late && pass == 1 {
                 self.hellos.reach(hellos_before + WAVE.len() as u64).await;
             }
+            if self.scenario == "warm-burst" && pass == 1 {
+                for call in calls.drain(..) {
+                    sizes.push(call.await.expect("a call"));
+                }
+            }
             for (origin, count) in WAVE.iter().enumerate() {
                 let count = match self.scenario.as_str() {
                     "burst" if pass == 0 => *count,
-                    "late" if pass == 0 => 1,
+                    "late" | "warm-lone" | "warm-burst" if pass == 0 => 1,
                     "late" => count - 1,
+                    "warm-burst" => *count,
                     "big-h2" if origin == 0 && pass == 0 && round == u32::MAX => 2,
                     _ => u32::from(origin == 0 && pass == 0),
                 };
@@ -426,7 +452,6 @@ impl Caller for Ours {
                 }
             }
         }
-        let mut sizes = Vec::new();
         for call in calls {
             sizes.push(call.await.expect("a call"));
         }
@@ -555,25 +580,28 @@ async fn their_call(client: Legacy<Connector, Full<Bytes>>, uri: String) -> usiz
 impl Caller for Theirs {
     async fn round(&self, _round: u32) -> Vec<usize> {
         let client = self.client();
-        let mut calls = Vec::new();
-        for (origin, count) in WAVE.iter().enumerate() {
-            let count = if self.scenario == "burst" {
-                *count
-            } else {
-                u32::from(origin == 0)
-            };
-            for _ in 0..count {
-                let uri = format!(
-                    "https://{HOST}:{}/{}",
-                    self.ports[origin],
-                    path(&self.scenario)
-                );
-                calls.push(tokio::spawn(their_call(client.clone(), uri)));
-            }
-        }
         let mut sizes = Vec::new();
-        for call in calls {
-            sizes.push(call.await.expect("a call"));
+        for pass in [0, 1] {
+            let mut calls = Vec::new();
+            for (origin, count) in WAVE.iter().enumerate() {
+                let count = match self.scenario.as_str() {
+                    "burst" if pass == 0 => *count,
+                    "warm-lone" | "warm-burst" if pass == 0 => 1,
+                    "warm-burst" => *count,
+                    _ => u32::from(origin == 0 && pass == 0),
+                };
+                for _ in 0..count {
+                    let uri = format!(
+                        "https://{HOST}:{}/{}",
+                        self.ports[origin],
+                        path(&self.scenario)
+                    );
+                    calls.push(tokio::spawn(their_call(client.clone(), uri)));
+                }
+            }
+            for call in calls {
+                sizes.push(call.await.expect("a call"));
+            }
         }
         sizes
     }
@@ -712,6 +740,7 @@ struct Measured {
     instructions: u64,
     peak_bytes: u64,
     connections: u64,
+    h2: u64,
     bytes_up: u64,
     bytes_down: u64,
 }
@@ -741,6 +770,7 @@ fn attempt(
     timed: bool,
 ) -> Option<Measured> {
     let connections = counts.connections.load(Ordering::SeqCst);
+    let h2 = counts.h2.load(Ordering::SeqCst);
     let up = counts.bytes_up.load(Ordering::SeqCst);
     let down = counts.bytes_down.load(Ordering::SeqCst);
     let output = Command::new("/usr/bin/time")
@@ -766,6 +796,7 @@ fn attempt(
         instructions: field(&report, "instructions retired"),
         peak_bytes: field(&report, "peak memory footprint"),
         connections: counts.connections.load(Ordering::SeqCst) - connections,
+        h2: counts.h2.load(Ordering::SeqCst) - h2,
         bytes_up: counts.bytes_up.load(Ordering::SeqCst) - up,
         bytes_down: counts.bytes_down.load(Ordering::SeqCst) - down,
     })
@@ -794,6 +825,21 @@ fn median(mut values: Vec<f64>) -> f64 {
     values[values.len() / 2]
 }
 
+fn per_round(
+    timed: &[Measured],
+    setup: &[Measured],
+    rounds: f64,
+    count: impl Fn(&Measured) -> u64,
+) -> f64 {
+    let base = median(setup.iter().map(|run| float(count(run))).collect());
+    median(
+        timed
+            .iter()
+            .map(|run| (float(count(run)) - base) / rounds)
+            .collect(),
+    )
+}
+
 fn row(client: &str, scenario: &str, ports: &str, counts: &Counts) {
     let mut timed = Vec::new();
     let mut setup = Vec::new();
@@ -804,9 +850,6 @@ fn row(client: &str, scenario: &str, ports: &str, counts: &Counts) {
     let calls = f64::from(rounds(scenario) * calls_per_round(scenario));
     let rounds = f64::from(rounds(scenario));
     let base = median(setup.iter().map(|run| float(run.instructions)).collect());
-    let base_connections = median(setup.iter().map(|run| float(run.connections)).collect());
-    let base_up = median(setup.iter().map(|run| float(run.bytes_up)).collect());
-    let base_down = median(setup.iter().map(|run| float(run.bytes_down)).collect());
     let instructions = median(
         timed
             .iter()
@@ -837,29 +880,15 @@ fn row(client: &str, scenario: &str, ports: &str, counts: &Counts) {
             .map(|run| float(run.peak_bytes) / 1024.0)
             .collect(),
     );
-    let handshakes = median(
-        timed
-            .iter()
-            .map(|run| (float(run.connections) - base_connections) / rounds)
-            .collect(),
-    );
-    let up = median(
-        timed
-            .iter()
-            .map(|run| (float(run.bytes_up) - base_up) / rounds)
-            .collect(),
-    );
-    let down = median(
-        timed
-            .iter()
-            .map(|run| (float(run.bytes_down) - base_down) / rounds)
-            .collect(),
-    );
+    let handshakes = per_round(&timed, &setup, rounds, |run| run.connections);
+    let h2 = per_round(&timed, &setup, rounds, |run| run.h2);
+    let up = per_round(&timed, &setup, rounds, |run| run.bytes_up);
+    let down = per_round(&timed, &setup, rounds, |run| run.bytes_down);
     let streams = handshakes.max(1.0);
     let cells_up = (up / streams / CELL_BYTES).ceil() * streams;
     let cells_down = (down / streams / CELL_BYTES).ceil() * streams;
     println!(
-        "| {scenario} | {client} | {instructions:.0} | {allocations:.1} | {heap:.0} | {peak:.0} | {handshakes:.1} | {up:.0} | {down:.0} | {cells_up:.0} | {cells_down:.0} |"
+        "| {scenario} | {client} | {instructions:.0} | {allocations:.1} | {heap:.0} | {peak:.0} | {handshakes:.1} | {h2:.1} | {up:.0} | {down:.0} | {cells_up:.0} | {cells_down:.0} |"
     );
 }
 
@@ -889,9 +918,9 @@ fn main() {
     }
     let only_client = arguments.first().map(String::as_str);
     println!(
-        "| scenario | client | instr/call | allocs/call | heap peak per call in round (idle: held per connection), B | process peak KiB | handshakes/round | bytes up/round | bytes down/round | cells up/round | cells down/round |"
+        "| scenario | client | instr/call | allocs/call | heap peak per call in round (idle: held per connection), B | process peak KiB | handshakes/round | h2 connections/round | bytes up/round | bytes down/round | cells up/round | cells down/round |"
     );
-    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     let only_scenario = arguments.get(1).map(String::as_str);
     for scenario in SCENARIOS {
         if only_scenario.is_some_and(|only| only.split(',').all(|one| one != scenario)) {
