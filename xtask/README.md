@@ -40,7 +40,7 @@ The report escapes every ASCII punctuation character of advisory-database text a
 
 `cargo xtask hygiene` reads every tracked `.rs` file outside `third_party/` and runs the checks in the following table. It exits with 0 when every finding is on the allowlist and every allowlist row matches a finding. It exits with 1 on a finding missing from the allowlist or on a stale row, and with 2 when it can't run, for example on a file that doesn't parse. CI runs it in the `rust` job of `.github/workflows/ci.yml`.
 
-Each check finds the code that breaks one rule in `AGENTS.md`:
+Each check finds the code that breaks one rule:
 
 | Check | Refuses | Scope |
 | --- | --- | --- |
