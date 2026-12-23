@@ -28,6 +28,23 @@ impl VerifiedDirectory {
         Ok(Self { net })
     }
 
+    pub fn refreshed(
+        &self,
+        authorities: &[[u8; 20]],
+        consensus: &str,
+        certs: &str,
+        now_s: u64,
+    ) -> Result<Self, Kind> {
+        let mut net = match judge(consensus, certs, authorities, now_s, Skew::None) {
+            Verdict::Accepted(net) => net,
+            Verdict::NeedCerts(_) => return Err(Kind::TorDirectoryError),
+            Verdict::Rejected(kind) => return Err(kind),
+        };
+        let adoptable = net.adoptable(&self.net);
+        net.adopt(&self.net, &adoptable);
+        Ok(Self { net })
+    }
+
     pub fn add_microdescs(&mut self, microdescs: &str) -> usize {
         self.net.add_microdescs(&parse_mds(microdescs, None))
     }

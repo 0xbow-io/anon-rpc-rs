@@ -15,6 +15,14 @@ impl<T: Transport> Driver<T> {
             Output::WakeAt { now_ms } => self.wake_at(now_ms),
             Output::Load { key } => self.storage.load(key, self.net.now_ms()),
             Output::Store { key, bytes } => self.storage.store(key, bytes, self.net.now_ms()),
+            Output::Append {
+                key,
+                offset_bytes,
+                bytes,
+            } => {
+                let now_ms = self.net.now_ms();
+                self.storage.append(key, offset_bytes, bytes, now_ms);
+            }
             Output::Progress { text } => {
                 self.last_progress = Some(text.clone());
                 self.publish(&Event::Progress(text));

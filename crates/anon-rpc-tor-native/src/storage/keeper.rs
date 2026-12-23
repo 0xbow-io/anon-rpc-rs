@@ -114,6 +114,26 @@ impl<D: Disk + ?Sized> Keeper<Box<D>> {
         written
     }
 
+    pub(crate) fn append(
+        &mut self,
+        key: Key,
+        offset_bytes: u64,
+        bytes: &[u8],
+    ) -> Result<(), DiskError> {
+        let area = Area::of(key);
+        if area == Area::State || self.lock()? == Lock::Elsewhere {
+            return Err(DiskError::Permission);
+        }
+        let offset_bytes = if sim_canary!(self.armed, "append-at-start") {
+            0
+        } else {
+            offset_bytes
+        };
+        let appended = self.disk.append(area, key.file_name(), offset_bytes, bytes);
+        self.settle();
+        appended
+    }
+
     fn write(&mut self, key: Key, bytes: &[u8]) -> Result<(), DiskError> {
         let area = Area::of(key);
         let lock = if area == Area::State {

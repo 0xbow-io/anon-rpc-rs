@@ -133,7 +133,7 @@ impl<T: Transport> Client<T> {
         self.boot.md.reset(missing, now_ms);
         if missing.is_empty() {
             if self.store_loaded() && !sim_canary!("client-keeps-microdesc-text") {
-                drop(self.boot.take_mds_text());
+                self.store_key(Key::Microdescs);
             }
             return self.span(Component::Boot, "microdescs-complete", "");
         }

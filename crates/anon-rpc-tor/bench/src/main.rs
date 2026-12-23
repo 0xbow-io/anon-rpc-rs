@@ -1,5 +1,6 @@
 mod chain;
 mod peak;
+mod warm;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -87,6 +88,36 @@ fn verified(fx: &Fixtures) -> VerifiedDirectory {
         VALID_AFTER_S,
     )
     .expect("the fixtures verify")
+}
+
+fn refreshed(fx: &Fixtures, held: &VerifiedDirectory) -> usize {
+    let authorities: Vec<[u8; 20]> = anon_rpc_tor::dir::AUTHORITIES
+        .iter()
+        .map(|authority| authority.v3ident)
+        .collect();
+    held.refreshed(&authorities, &fx.consensus, &fx.certs, VALID_AFTER_S)
+        .expect("the fixtures verify")
+        .usable()
+}
+
+fn refresh_count(fx: &Fixtures, args: &[String]) {
+    let [how, iterations] = args else {
+        panic!("usage: dir refresh <reparse|adopt> <iterations>");
+    };
+    let iterations: u32 = iterations.parse().expect("a count");
+    let held = verified(fx);
+    for _ in 0..iterations {
+        let usable = match how.as_str() {
+            "reparse" => verified(black_box(fx)).usable(),
+            "adopt" => refreshed(black_box(fx), &held),
+            _ => panic!("usage: dir refresh <reparse|adopt> <iterations>"),
+        };
+        assert_eq!(
+            usable,
+            held.usable(),
+            "the refresh keeps every microdescriptor"
+        );
+    }
 }
 
 fn pick_exit(rng: &mut Drbg, dir: &Directory<'_>) -> usize {
@@ -267,6 +298,19 @@ fn main() {
         certs: inflate(CERTS_ZST, CERTS_LEN),
         microdescs: inflate(MICRODESCS_ZST, MICRODESCS_LEN),
     };
+    if args.first().map(String::as_str) == Some("refresh") {
+        return refresh_count(&fx, &args[1..]);
+    }
+    if args.first().map(String::as_str) == Some("warm") {
+        let iterations: usize = args
+            .get(1)
+            .and_then(|text| text.parse().ok())
+            .expect("usage: dir warm <iterations>");
+        for _ in 0..iterations {
+            black_box(warm::warm_start(black_box(&fx), VALID_AFTER_S));
+        }
+        return;
+    }
     println!("{ROUNDS} rounds each, fixtures of 19 December 2026:");
     measure("lex ours", || lex_ours(&fx));
     measure("certs ours", || certs_ours(&fx).len());
@@ -282,6 +326,10 @@ fn main() {
         verified
     });
     println!("  retained ours    {retained_bytes:>9} bytes after verifying and indexing");
+    let held = &verified;
+    measure("refresh reparse", || self::verified(&fx).usable());
+    measure("refresh adopt", || refreshed(&fx, held));
+    measure("warm start ours", || warm::warm_start(&fx, VALID_AFTER_S));
     println!("{PICKS} exit picks per round:");
     measure("select ours", || select_ours(&verified));
     measure("select ours held", || select_ours_held(&verified));

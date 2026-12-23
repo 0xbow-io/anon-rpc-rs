@@ -78,6 +78,14 @@ pub trait Disk: Send + 'static {
 
     fn write_new(&mut self, area: Area, name: &str, bytes: &[u8]) -> Result<(), DiskError>;
 
+    fn append(
+        &mut self,
+        area: Area,
+        name: &str,
+        offset_bytes: u64,
+        bytes: &[u8],
+    ) -> Result<(), DiskError>;
+
     fn rename(&mut self, area: Area, from: &str, to: &str) -> Result<(), DiskError>;
 
     fn remove(&mut self, area: Area, name: &str) -> Result<(), DiskError>;
@@ -98,6 +106,7 @@ pub trait Disk: Send + 'static {
 pub(crate) enum Job {
     Load(Key, oneshot::Sender<Result<Option<Vec<u8>>, DiskError>>),
     Store(Key, Vec<u8>, oneshot::Sender<Result<(), DiskError>>),
+    Append(Key, u64, Vec<u8>, oneshot::Sender<Result<(), DiskError>>),
     MoveAside(oneshot::Sender<Option<Vec<String>>>),
 }
 
@@ -159,6 +168,22 @@ impl Storage {
             Route::Thread(jobs) => ask(
                 jobs.clone(),
                 |reply| Job::Store(key, bytes, reply),
+                closed(),
+            ),
+        }
+    }
+
+    pub(crate) fn append(
+        &mut self,
+        key: Key,
+        offset_bytes: u64,
+        bytes: Vec<u8>,
+    ) -> BoxFuture<Result<(), DiskError>> {
+        match &mut self.route {
+            Route::Inline(keeper) => ready(keeper.append(key, offset_bytes, &bytes)),
+            Route::Thread(jobs) => ask(
+                jobs.clone(),
+                |reply| Job::Append(key, offset_bytes, bytes, reply),
                 closed(),
             ),
         }

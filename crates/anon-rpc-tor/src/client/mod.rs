@@ -25,6 +25,7 @@ use crate::rng::{Drbg, SEED_LEN};
 pub use boot::{ATTEMPT_OUTLIVED, BOOT_RESTARTS_MAX};
 pub use fetch::{DECODED_LEN_MAX, decode_dir_response};
 pub use span::{Component, SPAN_DETAIL_LEN_MAX, Span};
+pub use store::{MD_FILE_WASTE_PERCENT_MAX, md_file_lines};
 pub use transport::{LinkTransport, Transport, date_time};
 pub use verified::{VerifiedDirectory, process_directory};
 
@@ -175,6 +176,11 @@ pub enum Output {
     },
     Store {
         key: Key,
+        bytes: Vec<u8>,
+    },
+    Append {
+        key: Key,
+        offset_bytes: u64,
         bytes: Vec<u8>,
     },
     Progress {
