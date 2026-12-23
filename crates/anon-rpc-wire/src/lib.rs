@@ -394,20 +394,42 @@ impl ResponseHead {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BodyForm {
+    Base64,
+    Text,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct BufferedRequest {
     pub head: RequestHead,
     pub body: Option<String>,
+    pub text: Option<String>,
+    pub text_response: Option<bool>,
 }
 
 impl BufferedRequest {
+    pub fn response_form(&self) -> BodyForm {
+        if self.text_response == Some(true) {
+            BodyForm::Text
+        } else {
+            BodyForm::Base64
+        }
+    }
+
     pub fn request(self) -> Result<Request, WireError> {
-        let body = match self.body {
-            None => Body::empty(),
-            Some(encoded) => Body::from(
+        let body = match (self.body, self.text) {
+            (None, None) => Body::empty(),
+            (Some(encoded), None) => Body::from(
                 ct_base64::vartime_decode_in_place(encoded.into_bytes(), Alphabet::Standard)
                     .map_err(|_| WireError::unsupported("the request body is not base64"))?,
             ),
+            (None, Some(text)) => Body::from(text.into_bytes()),
+            (Some(_), Some(_)) => {
+                return Err(WireError::unsupported(
+                    "the request has both a base64 body and a text body",
+                ));
+            }
         };
         self.head.request(body)
     }
@@ -419,6 +441,7 @@ pub struct BufferedResponse {
     pub headers: Vec<(String, String)>,
     pub url: String,
     pub body: String,
+    pub text: Option<String>,
 }
 
 impl BufferedResponse {
@@ -428,6 +451,23 @@ impl BufferedResponse {
             headers: header_pairs(&parts.headers),
             url: parts.url.clone(),
             body: ct_base64::encode(body, Alphabet::Standard),
+            text: None,
+        }
+    }
+
+    pub fn in_form(parts: &Parts, body: Vec<u8>, form: BodyForm) -> Self {
+        match form {
+            BodyForm::Base64 => Self::new(parts, &body),
+            BodyForm::Text => match String::from_utf8(body) {
+                Ok(text) => Self {
+                    status: parts.status,
+                    headers: header_pairs(&parts.headers),
+                    url: parts.url.clone(),
+                    body: String::new(),
+                    text: Some(text),
+                },
+                Err(binary) => Self::new(parts, binary.as_bytes()),
+            },
         }
     }
 }

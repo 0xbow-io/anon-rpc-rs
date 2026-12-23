@@ -222,6 +222,7 @@ fn ours_buffered_out(f: &Fixture) -> usize {
         headers: f.headers.clone(),
         url: "https://eth.example.org/v1/mainnet".to_owned(),
         body: ct_base64::encode(&f.body, Alphabet::Standard),
+        text: None,
     };
     anon_rpc_wire::render(&response).len()
 }
@@ -232,6 +233,7 @@ fn theirs_buffered_out(f: &Fixture) -> usize {
         headers: f.headers.clone(),
         url: "https://eth.example.org/v1/mainnet".to_owned(),
         body: oracle::encode_body(&f.body),
+        text: None,
     };
     oracle::render(&response).len()
 }

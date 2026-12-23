@@ -218,22 +218,33 @@
     "BufferedRequest": {
       "valid": [
         { "name": "head and body", "json": { "head": { "method": "POST", "url": "https://rpc.example/", "fields": { "map": [["anonOptions", { "map": [["isolationKey", "account-1"]] }]] } }, "body": "e30=" } },
-        { "name": "no body", "json": { "head": { "url": "https://rpc.example/" } } }
+        { "name": "no body", "json": { "head": { "url": "https://rpc.example/" } } },
+        { "name": "text body", "json": { "head": { "method": "POST", "url": "https://rpc.example/" }, "text": "{\"id\":1,\"method\":\"eth_chainId\"}", "text_response": true } },
+        { "name": "text body with NUL, a byte order mark, U+2028 and astral characters", "json": { "head": { "url": "https://rpc.example/" }, "text": "\ufeff\u0000\u2028\u2029\ud83d\ude00\u00e9\"\\\n" } },
+        { "name": "base64 body and a text response", "json": { "head": { "url": "https://rpc.example/" }, "body": "AP8=", "text_response": true } },
+        { "name": "text response off", "json": { "head": { "url": "https://rpc.example/" }, "text_response": false } }
       ],
       "invalid": [
         { "name": "no head", "json": { "body": "e30=" } },
         { "name": "body not a string", "json": { "head": { "url": "https://rpc.example/" }, "body": 1 } },
+        { "name": "text not a string", "json": { "head": { "url": "https://rpc.example/" }, "text": [123] } },
+        { "name": "text response not a boolean", "json": { "head": { "url": "https://rpc.example/" }, "text_response": "true" } },
         { "name": "unknown field", "json": { "head": { "url": "https://rpc.example/" }, "bytes": "" } }
       ]
     },
     "BufferedResponse": {
       "valid": [
         { "name": "response", "json": { "status": 200, "headers": [["x-a", "1"], ["x-a", "2"]], "url": "https://rpc.example/", "body": "b2s=" } },
-        { "name": "empty body", "json": { "status": 404, "headers": [], "url": "https://rpc.example/", "body": "" } }
+        { "name": "empty body", "json": { "status": 404, "headers": [], "url": "https://rpc.example/", "body": "" } },
+        { "name": "text body", "json": { "status": 200, "headers": [["content-type", "application/json"]], "url": "https://rpc.example/", "body": "", "text": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x1\"}" } },
+        { "name": "text body with NUL, a byte order mark, U+2028 and astral characters", "json": { "status": 200, "headers": [], "url": "https://rpc.example/", "body": "", "text": "\ufeff\u0000\u2028\u2029\ud83d\ude00\u00e9\"\\\n" } },
+        { "name": "empty text body", "json": { "status": 200, "headers": [], "url": "https://rpc.example/", "body": "", "text": "" } }
       ],
       "invalid": [
         { "name": "no url", "json": { "status": 404, "headers": [], "url": null, "body": "" } },
-        { "name": "body not a string", "json": { "status": 200, "headers": [], "url": "https://rpc.example/", "body": 1 } }
+        { "name": "body not a string", "json": { "status": 200, "headers": [], "url": "https://rpc.example/", "body": 1 } },
+        { "name": "no body beside text", "json": { "status": 200, "headers": [], "url": "https://rpc.example/", "text": "ok" } },
+        { "name": "text not a string", "json": { "status": 200, "headers": [], "url": "https://rpc.example/", "body": "", "text": 1 } }
       ]
     },
     "ProviderRequest": {

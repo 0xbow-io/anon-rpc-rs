@@ -507,31 +507,43 @@ class ResponseHead {
 
 /// A whole request, as the React Native module hands it over from JavaScript.
 class BufferedRequest {
-  const BufferedRequest({required this.head, this.body});
+  const BufferedRequest({required this.head, this.body, this.text, this.textResponse});
 
   /// The request without its body.
   final RequestHead head;
 
-  /// The whole body, in base64; none when absent.
+  /// The whole body, in base64; none when absent or when `text` holds it.
   final String? body;
 
+  /// The whole body as a string, which crosses as its UTF-8 bytes; none when absent or when `body` holds it. A request
+  /// can't carry both.
+  final String? text;
+
+  /// When true, a response body that is valid UTF-8 comes back in `text`, and any other body in `body`; false when
+  /// absent.
+  final bool? textResponse;
+
   factory BufferedRequest.fromJson(Object? json) {
-    final o = _object(json, 'BufferedRequest', const {'head', 'body'});
+    final o = _object(json, 'BufferedRequest', const {'head', 'body', 'text', 'text_response'});
     return BufferedRequest(
       head: RequestHead.fromJson(_required(o, 'head', 'BufferedRequest')),
       body: o['body'] == null ? null : _string(o['body'], 'BufferedRequest'),
+      text: o['text'] == null ? null : _string(o['text'], 'BufferedRequest'),
+      textResponse: o['text_response'] == null ? null : _bool(o['text_response'], 'BufferedRequest'),
     );
   }
 
   Object? toJson() => {
     'head': head.toJson(),
     'body': ?body,
+    'text': ?text,
+    'text_response': ?textResponse,
   };
 }
 
 /// A whole response, as the React Native module hands it to JavaScript.
 class BufferedResponse {
-  const BufferedResponse({required this.status, required this.headers, required this.url, required this.body});
+  const BufferedResponse({required this.status, required this.headers, required this.url, required this.body, this.text});
 
   /// The response status.
   final int status;
@@ -542,16 +554,20 @@ class BufferedResponse {
   /// The URL the response came from, after any followed redirects; the request's URL when none was followed.
   final String url;
 
-  /// The whole body, in base64.
+  /// The whole body, in base64; empty when `text` holds it.
   final String body;
 
+  /// The whole body as a string, when the request set `text_response` and the body is valid UTF-8; none otherwise.
+  final String? text;
+
   factory BufferedResponse.fromJson(Object? json) {
-    final o = _object(json, 'BufferedResponse', const {'status', 'headers', 'url', 'body'});
+    final o = _object(json, 'BufferedResponse', const {'status', 'headers', 'url', 'body', 'text'});
     return BufferedResponse(
       status: _integer(_required(o, 'status', 'BufferedResponse'), 'BufferedResponse', 0xffff),
       headers: _pairs(_required(o, 'headers', 'BufferedResponse'), 'BufferedResponse'),
       url: _string(_required(o, 'url', 'BufferedResponse'), 'BufferedResponse'),
       body: _string(_required(o, 'body', 'BufferedResponse'), 'BufferedResponse'),
+      text: o['text'] == null ? null : _string(o['text'], 'BufferedResponse'),
     );
   }
 
@@ -560,6 +576,7 @@ class BufferedResponse {
     'headers': [for (final (name, value) in headers) [name, value]],
     'url': url,
     'body': body,
+    'text': ?text,
   };
 }
 

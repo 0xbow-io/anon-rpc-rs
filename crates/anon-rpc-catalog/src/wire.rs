@@ -492,8 +492,20 @@ pub const CATALOG: &[Def] = &[
             },
             Field {
                 name: "body",
-                doc: "The whole body, in base64; none when absent.",
+                doc: "The whole body, in base64; none when absent or when `text` holds it.",
                 ty: Ty::String,
+                presence: Presence::Optional,
+            },
+            Field {
+                name: "text",
+                doc: "The whole body as a string, which crosses as its UTF-8 bytes; none when absent or when `body` holds it. A request can't carry both.",
+                ty: Ty::String,
+                presence: Presence::Optional,
+            },
+            Field {
+                name: "text_response",
+                doc: "When true, a response body that is valid UTF-8 comes back in `text`, and any other body in `body`; false when absent.",
+                ty: Ty::Bool,
                 presence: Presence::Optional,
             },
         ],
@@ -508,9 +520,15 @@ pub const CATALOG: &[Def] = &[
             RESPONSE_URL,
             Field {
                 name: "body",
-                doc: "The whole body, in base64.",
+                doc: "The whole body, in base64; empty when `text` holds it.",
                 ty: Ty::String,
                 presence: Presence::Required,
+            },
+            Field {
+                name: "text",
+                doc: "The whole body as a string, when the request set `text_response` and the body is valid UTF-8; none otherwise.",
+                ty: Ty::String,
+                presence: Presence::Optional,
             },
         ],
     }),

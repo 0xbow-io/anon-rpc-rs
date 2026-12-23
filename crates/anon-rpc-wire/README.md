@@ -6,6 +6,15 @@ The crate's types are the reference codec. They read and write their JSON throug
 
 The crate depends only on first-party crates: `anon-rpc`, `channel`, `ct-base64` and `provisional-json`. It builds `anon-rpc` without its default features. The `tor` feature turns on the Tor client of `anon-rpc` and the Tor start, which the C ABI and the Node add-on enable. Without it, a Tor start is `unsupported`.
 
+## Buffered bodies
+
+A buffered request or response carries its whole body, for a host that can't stream it, such as the React Native module. A body crosses in one of two forms:
+
+- **Text:** the request's `text`, or the response's `text` when the request set `text_response` and the body is valid UTF-8. The string crosses as its UTF-8 bytes, so a byte order mark, NUL and U+2028 survive, and the host reads it without a pass over each byte. JSON can't hold a lone surrogate, so a request whose text has one is refused.
+- **Base64:** `body`, for every other body. A response that carries text leaves `body` empty.
+
+A caller that doesn't set `text_response` gets every response body in base64, as before. `BufferedResponse::in_form` checks the body with `String::from_utf8`, which keeps the body's allocation. A word-at-a-time count of the text's escapes sizes the document, so the writer never grows its buffer.
+
 ## Reading and writing
 
 - `render` sizes its buffer from the document it writes, through the `Document` trait, so a body of any size takes one allocation. A document's `room` is the length its keys and strings take, plus a fixed allowance for each number and value.
@@ -24,8 +33,8 @@ Until `provisional-json` replaced it, the crate read and wrote its documents wit
 
 - `tests/conformance.rs` holds the types to the catalog's fields and variants, and runs the reference codec over the shared cases in `conformance/wire.json`.
 - `tests/documents.rs` reads and renders the documents in `vectors/documents.json` and compares each answer with the one the `serde_json` codec gave: the rendered text, or the refusal's line and column. `fuzz/examples/vectors.rs` writes the file from the oracle.
-- The workspace in `fuzz/` compares every document type, every tagged value inside one, and every body's Base64 with the `serde_json` codec as it stood before, kept in `fuzz/src/oracle`. It generates documents of each type and damages some. The three cases under "Agreement with the serde codec" are counted, not compared. `cargo run --release --example replay -- random=<count> [seed=<n>]` in `fuzz/` replays the corpus and random inputs, and `cargo +nightly fuzz run wire` runs libFuzzer.
-- `tests/conversions.rs` runs the vectors in `vectors/conversions.json`: malformed documents, request heads and methods, buffered requests, deadlines and counts, default directories, and nesting.
+- The workspace in `fuzz/` compares every document type, every tagged value inside one, and every body's Base64 with the `serde_json` codec as it stood before, kept in `fuzz/src/oracle`. It also sends raw and generated bodies, invalid UTF-8 among them, in both body forms. Each must come back as the same bytes, in a document that fits the room it was given. It generates documents of each type and damages some. The three cases under "Agreement with the serde codec" are counted, not compared. `cargo run --release --example replay -- random=<count> [seed=<n>]` in `fuzz/` replays the corpus and random inputs, and `cargo +nightly fuzz run wire` runs libFuzzer.
+- `tests/conversions.rs` runs the vectors in `vectors/conversions.json`: malformed documents, request heads and methods, buffered requests and responses in both body forms, deadlines and counts, default directories, and nesting.
 - `tests/host.rs` runs the vectors in `vectors/host.json`: the rules in the "Host operations" section.
 - `bench/` counts the codec's instructions, allocations and peak heap against the serde codec. The "Performance" section holds the method and the counts.
 

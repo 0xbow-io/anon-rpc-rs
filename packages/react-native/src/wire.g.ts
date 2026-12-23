@@ -587,16 +587,28 @@ export function encodeResponseHead(value: ResponseHead): unknown {
 export type BufferedRequest = {
   /** The request without its body. */
   head: RequestHead;
-  /** The whole body, in base64; none when absent. */
+  /** The whole body, in base64; none when absent or when `text` holds it. */
   body?: string;
+  /**
+   * The whole body as a string, which crosses as its UTF-8 bytes; none when absent or when `body`
+   * holds it. A request can't carry both.
+   */
+  text?: string;
+  /**
+   * When true, a response body that is valid UTF-8 comes back in `text`, and any other body in
+   * `body`; false when absent.
+   */
+  text_response?: boolean;
 };
 
 export function decodeBufferedRequest(json: unknown): BufferedRequest {
-  const o = object(json, "BufferedRequest", ["head", "body"]);
+  const o = object(json, "BufferedRequest", ["head", "body", "text", "text_response"]);
   const value: BufferedRequest = {
     head: decodeRequestHead(required(o, "head", "BufferedRequest")),
   };
   if (o.body != null) value.body = string(o.body, "BufferedRequest");
+  if (o.text != null) value.text = string(o.text, "BufferedRequest");
+  if (o.text_response != null) value.text_response = boolean(o.text_response, "BufferedRequest");
   return value;
 }
 
@@ -604,6 +616,8 @@ export function encodeBufferedRequest(value: BufferedRequest): unknown {
   const o: Record<string, unknown> = {};
   o.head = encodeRequestHead(value.head);
   if (value.body !== undefined) o.body = string(value.body, "BufferedRequest");
+  if (value.text !== undefined) o.text = string(value.text, "BufferedRequest");
+  if (value.text_response !== undefined) o.text_response = boolean(value.text_response, "BufferedRequest");
   return o;
 }
 
@@ -618,18 +632,24 @@ export type BufferedResponse = {
    * followed.
    */
   url: string;
-  /** The whole body, in base64. */
+  /** The whole body, in base64; empty when `text` holds it. */
   body: string;
+  /**
+   * The whole body as a string, when the request set `text_response` and the body is valid UTF-8;
+   * none otherwise.
+   */
+  text?: string;
 };
 
 export function decodeBufferedResponse(json: unknown): BufferedResponse {
-  const o = object(json, "BufferedResponse", ["status", "headers", "url", "body"]);
+  const o = object(json, "BufferedResponse", ["status", "headers", "url", "body", "text"]);
   const value: BufferedResponse = {
     status: integer(required(o, "status", "BufferedResponse"), "BufferedResponse", 0xffff),
     headers: pairs(required(o, "headers", "BufferedResponse"), "BufferedResponse"),
     url: string(required(o, "url", "BufferedResponse"), "BufferedResponse"),
     body: string(required(o, "body", "BufferedResponse"), "BufferedResponse"),
   };
+  if (o.text != null) value.text = string(o.text, "BufferedResponse");
   return value;
 }
 
@@ -639,6 +659,7 @@ export function encodeBufferedResponse(value: BufferedResponse): unknown {
   o.headers = pairs(value.headers, "BufferedResponse");
   o.url = string(value.url, "BufferedResponse");
   o.body = string(value.body, "BufferedResponse");
+  if (value.text !== undefined) o.text = string(value.text, "BufferedResponse");
   return o;
 }
 
