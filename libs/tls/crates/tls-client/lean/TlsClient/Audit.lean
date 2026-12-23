@@ -136,6 +136,7 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.SessionP.record_spec
 #print axioms TlsClient.SessionP.input_spec
 #print axioms TlsClient.SessionP.release_buffers_spec
+#print axioms TlsClient.SessionP.client_release_buffers_spec
 #print axioms TlsClient.SessionP.write_spec
 #print axioms TlsClient.SessionP.read_spec
 #print axioms TlsClient.SessionP.close_spec

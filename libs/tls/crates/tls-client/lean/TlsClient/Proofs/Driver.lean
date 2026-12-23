@@ -399,4 +399,10 @@ theorem release_buffers_spec (inst : provider.Provider P H K E D)
   · next h => rw [r x.io.out h]
   · rfl
 
+/-- A client's `release_buffers` is its connection's, so it too returns the client it was given. -/
+theorem client_release_buffers_spec {V : Type} (inst : provider.Provider P H K E D)
+    (ainst : verify.Authenticator V P H K E D) (x : client.Client P V H K E D) :
+    client.Client.release_buffers inst ainst x = ok x := by
+  simp [client.Client.release_buffers, release_buffers_spec]
+
 end TlsClient.SessionP
