@@ -1,4 +1,6 @@
-use anon_rpc_tor::crypt::{ClientCrypt, TOR1_MATERIAL_LEN, Tor1Layer};
+use anon_rpc_tor::crypt::{ClientCrypt, SendmeTag, TOR1_MATERIAL_LEN, Tor1Layer};
+
+const RELAY: u8 = 3;
 
 const BODY_LEN: usize = 509;
 
@@ -49,9 +51,9 @@ fn client(materials: &str, as_relay: bool) -> ClientCrypt {
     crypt
 }
 
-fn received(result: Option<(usize, [u8; 20])>, body: &[u8]) -> String {
+fn received(result: Option<(usize, SendmeTag)>, body: &[u8]) -> String {
     match result {
-        Some((hop, tag)) => format!("{hop}:{}:{}", to_hex(&tag), to_hex(body)),
+        Some((hop, tag)) => format!("{hop}:{}:{}", to_hex(tag.as_slice()), to_hex(body)),
         None => format!("none:{}", to_hex(body)),
     }
 }
@@ -62,8 +64,8 @@ fn send(fields: &[&str]) -> String {
     let mut out = Vec::new();
     for plain in list(field(fields, "bodies")) {
         let mut cell = body(&plain);
-        let tag = crypt.encrypt(hop, &mut cell).unwrap();
-        out.push(format!("{}:{}", to_hex(&cell), to_hex(&tag)));
+        let tag = crypt.encrypt(hop, RELAY, &mut cell).unwrap();
+        out.push(format!("{}:{}", to_hex(&cell), to_hex(tag.as_slice())));
     }
     out.join(",")
 }
@@ -75,9 +77,9 @@ fn reply(fields: &[&str]) -> String {
     let mut out = Vec::new();
     for plain in list(field(fields, "bodies")) {
         let mut cell = body(&plain);
-        relays.encrypt(hop, &mut cell).unwrap();
+        relays.encrypt(hop, RELAY, &mut cell).unwrap();
         let sent = to_hex(&cell);
-        let result = crypt.decrypt(&mut cell);
+        let result = crypt.decrypt(RELAY, &mut cell);
         out.push(format!("{sent}:{}", received(result, &cell)));
     }
     out.join(",")
@@ -88,7 +90,7 @@ fn recv(fields: &[&str]) -> String {
     let mut out = Vec::new();
     for encrypted in list(field(fields, "cells")) {
         let mut cell = body(&encrypted);
-        let result = crypt.decrypt(&mut cell);
+        let result = crypt.decrypt(RELAY, &mut cell);
         out.push(received(result, &cell));
     }
     out.join(",")

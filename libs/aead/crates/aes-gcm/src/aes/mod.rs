@@ -1,4 +1,12 @@
 pub(crate) mod bitsliced;
+#[cfg(any(
+    feature = "kat",
+    not(all(
+        any(target_arch = "aarch64", target_arch = "x86_64"),
+        target_feature = "aes"
+    ))
+))]
+pub(crate) mod inverse;
 
 #[cfg(target_arch = "aarch64")]
 pub(crate) mod armv8;

@@ -5,8 +5,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
 use super::circ::{
-    Circ, CircId, EMPTY_EXTENSIONS, Launch, Purpose, STREAMS_PER_CIRCUIT_MAX, circuit_params,
-    last_hop_message,
+    Circ, CircId, Launch, Purpose, STREAMS_PER_CIRCUIT_MAX, circuit_params, request_hops,
 };
 use super::span::Component;
 use super::{Client, ConnId, IsolationKey, Output, RequestId, StreamId, Target, Transport};
@@ -508,16 +507,12 @@ impl<T: Transport> Client<T> {
         let negotiate =
             exit_spec.flow_control && matches!(exit_spec.kind, super::netdir::HopKind::Ntor3(_));
         let params = circuit_params(&params_pairs, negotiate);
-        let message = last_hop_message(&params, negotiate);
         let mut hops = Vec::new();
-        for (position, &index) in path.iter().enumerate() {
-            let message = if position == 2 {
-                message.as_slice()
-            } else {
-                EMPTY_EXTENSIONS.as_slice()
-            };
-            hops.push(net.hop(index, Some(message)).ok_or(Kind::NoPath)?);
+        // Bound: an exit path has three hops.
+        for &index in &path {
+            hops.push(net.hop(index, None).ok_or(Kind::NoPath)?);
         }
+        request_hops(&mut hops, &params_pairs);
         let exit_ports = net.exit_ranges(path[2]);
         self.store_guards();
         self.launch(Launch {
@@ -1133,7 +1128,10 @@ impl<T: Transport> Client<T> {
         if !self.circs.window_open(stream.circ, now_us / 1_000) {
             return Ok(false);
         }
-        let wanted = u64::try_from(unsent.min(RELAY_DATA_MAX)).unwrap_or(0);
+        let data_max =
+            self.circs
+                .data_max(stream.circ, usize::from(stream.hop), RelayCommand::Data);
+        let wanted = u64::try_from(unsent.min(data_max)).unwrap_or(0);
         let granted = match flow.admit(now_us, wanted) {
             Admission::Bytes(bytes) => bytes,
             Admission::RetryAtUs(at_us) => {
@@ -1149,7 +1147,7 @@ impl<T: Transport> Client<T> {
         }
         let take = usize::try_from(granted)
             .unwrap_or(0)
-            .min(RELAY_DATA_MAX)
+            .min(data_max)
             .min(unsent);
         if take == 0 {
             return Ok(false);

@@ -68,14 +68,14 @@ def Array.Insts.Ct_wipeWipeWipe {T : Type _} (N : Std.Usize) (WipeInst :
 }
 
 /-- [aes_gcm::aes::{impl core::cmp::PartialEq<aes_gcm::aes::Backend> for aes_gcm::aes::Backend}::eq]:
-    Source: 'src/aes/mod.rs', lines 106:29-106:38
+    Source: 'src/aes/mod.rs', lines 114:29-114:38
     Visibility: public -/
 def aes.Backend.Insts.CoreCmpPartialEqBackend.eq
   (self : aes.Backend) (other : aes.Backend) : Result Bool := do
   ok true
 
 /-- Trait implementation: [aes_gcm::aes::{impl core::cmp::PartialEq<aes_gcm::aes::Backend> for aes_gcm::aes::Backend}]
-    Source: 'src/aes/mod.rs', lines 106:29-106:38 -/
+    Source: 'src/aes/mod.rs', lines 114:29-114:38 -/
 @[reducible]
 impl_def aes.Backend.Insts.CoreCmpPartialEqBackend : core.cmp.PartialEq
   aes.Backend aes.Backend := {
@@ -85,12 +85,12 @@ impl_def aes.Backend.Insts.CoreCmpPartialEqBackend : core.cmp.PartialEq
 }
 
 /-- [aes_gcm::aes::{aes_gcm::aes::Backend}::detect]:
-    Source: 'src/aes/mod.rs', lines 116:4-126:5 -/
+    Source: 'src/aes/mod.rs', lines 124:4-134:5 -/
 def aes.Backend.detect : Result aes.Backend := do
   ok aes.Backend.Portable
 
 /-- [aes_gcm::aes::{impl core::ops::drop::Drop for aes_gcm::aes::Aes}::drop]:
-    Source: 'src/aes/mod.rs', lines 299:4-307:5
+    Source: 'src/aes/mod.rs', lines 307:4-315:5
     Visibility: public -/
 def aes.Aes.Insts.CoreOpsDropDrop.drop (self : aes.Aes) : Result aes.Aes := do
   let ⟨ sliced ⟩ := self.schedule
@@ -100,7 +100,7 @@ def aes.Aes.Insts.CoreOpsDropDrop.drop (self : aes.Aes) : Result aes.Aes := do
   ok { self with schedule := (aes.Schedule.Portable sliced1) }
 
 /-- [aes_gcm::aes::{aes_gcm::aes::Aes}::new]:
-    Source: 'src/aes/mod.rs', lines 170:4-185:5 -/
+    Source: 'src/aes/mod.rs', lines 178:4-193:5 -/
 def aes.Aes.new
   (key : Slice Std.U8) (backend : aes.Backend) : Result aes.Aes := do
   let i := Slice.len key
@@ -109,12 +109,12 @@ def aes.Aes.new
   ok { rounds, schedule := (aes.Schedule.Portable a) }
 
 /-- [aes_gcm::aes::{aes_gcm::aes::Aes}::backend]:
-    Source: 'src/aes/mod.rs', lines 187:4-195:5 -/
+    Source: 'src/aes/mod.rs', lines 195:4-203:5 -/
 def aes.Aes.backend (self : aes.Aes) : Result aes.Backend := do
   ok aes.Backend.Portable
 
 /-- [aes_gcm::aes::{aes_gcm::aes::Aes}::encrypt4]:
-    Source: 'src/aes/mod.rs', lines 197:4-212:5 -/
+    Source: 'src/aes/mod.rs', lines 205:4-220:5 -/
 def aes.Aes.encrypt4
   (self : aes.Aes) (blocks : Array (Array Std.U8 16#usize) 4#usize) :
   Result (Array (Array Std.U8 16#usize) 4#usize)
@@ -132,7 +132,7 @@ def aes.Aes.encrypt4
   ok out
 
 /-- [aes_gcm::aes::{aes_gcm::aes::Aes}::gctr]:
-    Source: 'src/aes/mod.rs', lines 221:4-227:5 -/
+    Source: 'src/aes/mod.rs', lines 229:4-235:5 -/
 def aes.Aes.gctr
   (self : aes.Aes) (j0 : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
   Result ((Option (Array Std.U8 16#usize)) × (Slice Std.U8))
@@ -140,7 +140,7 @@ def aes.Aes.gctr
   ok (none, buffer)
 
 /-- [aes_gcm::aes::{aes_gcm::aes::Aes}::encrypt1]:
-    Source: 'src/aes/mod.rs', lines 255:4-266:5 -/
+    Source: 'src/aes/mod.rs', lines 263:4-274:5 -/
 def aes.Aes.encrypt1
   (self : aes.Aes) (block : Array Std.U8 16#usize) :
   Result (Array Std.U8 16#usize)

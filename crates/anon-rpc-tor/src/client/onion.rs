@@ -3,9 +3,9 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::net::{IpAddr, SocketAddr};
 
-use super::circ::{CircId, EMPTY_EXTENSIONS, Launch, Purpose, circuit_params};
+use super::circ::{CircId, EMPTY_EXTENSIONS, Launch, Purpose, circuit_params, request_hops};
 use super::fetch::{Doc, FetchError, Source};
-use super::netdir::{HopKind, HopSpec, NetDir, RELAY_NTOR_V3, supports};
+use super::netdir::{FLOWCTRL_CC, HopKind, HopSpec, NetDir, RELAY_NTOR_V3, supports};
 use super::span::Component;
 use super::stream::{PendingOpen, guard_pick_kind, path_kind};
 use super::{Client, IsolationKey, Transport, Work};
@@ -304,9 +304,12 @@ fn intro_hop(net: &NetDir, dir: &Directory<'_>, intro: &IntroPoint) -> Result<Ho
     let listed = dir
         .lookup(&ids)
         .map_err(|ImpossibleIds| RendError::ImpossibleIds)?;
-    let relay_mask = match listed {
-        Some(index) => net.relays().get(index).map_or(0, |relay| relay.relay_mask),
-        None => net.required_relay_mask,
+    let (relay_mask, flowctrl_mask) = match listed {
+        Some(index) => net
+            .relays()
+            .get(index)
+            .map_or((0, 0), |relay| (relay.relay_mask, relay.flowctrl_mask)),
+        None => (net.required_relay_mask, 0),
     };
     let address = ipv4_of(&target.link_specifiers).ok_or(RendError::MissingIpv4)?;
     let kind = if supports(relay_mask, RELAY_NTOR_V3) {
@@ -325,7 +328,8 @@ fn intro_hop(net: &NetDir, dir: &Directory<'_>, intro: &IntroPoint) -> Result<Ho
         address,
         kind,
         message: EMPTY_EXTENSIONS.to_vec(),
-        flow_control: false,
+        flow_control: supports(flowctrl_mask, FLOWCTRL_CC),
+        cgo: crate::circuit::relay_supports_cgo(relay_mask),
         verbatim: target.link_specifiers,
     })
 }
@@ -753,6 +757,7 @@ impl<T: Transport> Client<T> {
             );
         }
         hops.extend(target);
+        request_hops(&mut hops, &net.param_pairs());
         let params = onion_params(net);
         self.store_guards();
         self.launch(Launch {

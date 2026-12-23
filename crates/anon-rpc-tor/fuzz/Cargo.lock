@@ -92,6 +92,7 @@ version = "0.4.0-beta.4"
 dependencies = [
  "ct-base64",
  "ct-choice",
+ "ct-wipe",
  "ecc-25519",
  "inflate-decoder",
  "keccak-kmac",
@@ -137,10 +138,12 @@ dependencies = [
 name = "anon-rpc-tor-fuzz"
 version = "0.0.0"
 dependencies = [
+ "aes",
  "anon-rpc-tor",
  "anon-rpc-tor-cc-oracle",
  "bytes",
  "cipher 0.5.2",
+ "ctr",
  "digest 0.11.3",
  "futures",
  "hkdf",
@@ -149,6 +152,7 @@ dependencies = [
  "humantime",
  "keccak-kmac",
  "libfuzzer-sys",
+ "polyval",
  "provisional-aes-gcm",
  "provisional-ed25519",
  "provisional-x25519",

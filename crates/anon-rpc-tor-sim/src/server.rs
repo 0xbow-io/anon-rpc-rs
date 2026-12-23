@@ -1,4 +1,5 @@
 use aes_gcm::ctr::Aes256Ctr;
+use anon_rpc_tor::cgo::CGO_MATERIAL_LEN;
 use anon_rpc_tor::crypt::TOR1_MATERIAL_LEN;
 use anon_rpc_tor::handshake::{NTOR3_CIRCUIT_VERIFICATION, kdf_tor};
 use anon_rpc_tor::rng::Drbg;
@@ -22,7 +23,7 @@ const NTOR3_T_VERIFY: &[u8] = b"ntor3-curve25519-sha3_256-1:verify";
 const NTOR3_T_FINAL: &[u8] = b"ntor3-curve25519-sha3_256-1:kdf_final";
 const NTOR3_T_AUTH: &[u8] = b"ntor3-curve25519-sha3_256-1:auth_final";
 
-pub type Material = [u8; TOR1_MATERIAL_LEN];
+pub type Material = [u8; CGO_MATERIAL_LEN];
 
 pub struct Created {
     pub reply: Vec<u8>,
@@ -39,9 +40,11 @@ pub fn fast(onionskin: &[u8], rng: &mut Drbg) -> Option<Created> {
     kdf_tor(&seed, &mut keys);
     let mut reply = y.to_vec();
     reply.extend_from_slice(&keys[..20]);
+    let mut material = [0u8; CGO_MATERIAL_LEN];
+    material[..TOR1_MATERIAL_LEN].copy_from_slice(&keys[20..]);
     Some(Created {
         reply,
-        material: keys[20..].try_into().ok()?,
+        material,
         client_message: Vec::new(),
     })
 }
@@ -82,8 +85,8 @@ pub fn ntor(identity: &Identity, onionskin: &[u8], rng: &mut Drbg) -> Option<Cre
         NTOR_T_MAC,
         &[&verify, id, &b, &y, &x, NTOR_PROTOID, b"Server"],
     );
-    let mut material = [0u8; TOR1_MATERIAL_LEN];
-    hkdf_expand(&key_seed, NTOR_M_EXPAND, &mut material);
+    let mut material = [0u8; CGO_MATERIAL_LEN];
+    hkdf_expand(&key_seed, NTOR_M_EXPAND, &mut material[..TOR1_MATERIAL_LEN]);
     let mut reply = y.to_vec();
     reply.extend_from_slice(&auth);
     Some(Created {
@@ -197,7 +200,7 @@ pub fn ntor3(
             b"Server",
         ],
     );
-    let mut material = [0u8; TOR1_MATERIAL_LEN];
+    let mut material = [0u8; CGO_MATERIAL_LEN];
     stream.squeeze(&mut material);
     let mut reply = y.to_vec();
     reply.extend_from_slice(&auth);

@@ -1,10 +1,10 @@
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use super::netdir::{HopKind, HopSpec};
+use super::netdir::{HopKind, HopSpec, NetDir};
 use super::span::Component;
 use super::{Client, ConnId, IsolationKey, StreamId, Transport, Work};
-use crate::circuit::HopKey;
+use crate::circuit::{HopKey, Ntor3Request, hop_format};
 use crate::congestion::CongestionControl;
 use crate::congestion::negotiate;
 use crate::congestion::params::{CircuitParams, NetParams as CcParams, PathKind};
@@ -13,7 +13,7 @@ use crate::kind::Kind;
 use crate::path::cbt::{Action, Timeouts};
 use crate::path::manager::{GuardStatus, RequestId as GuardRequest};
 use crate::path::relay::PortRange;
-use crate::relay::{self, RelayCommand};
+use crate::relay::{self, RelayCommand, RelayFormat};
 
 pub(crate) const CIRCUITS_MAX: usize = 128;
 pub(crate) const HOPS_MAX: usize = 4;
@@ -146,6 +146,12 @@ impl Circ {
         matches!(self.phase, Phase::Built(_))
     }
 
+    pub(crate) fn format(&self, hop: usize) -> RelayFormat {
+        self.hops.get(hop).map_or(RelayFormat::V0, |spec| {
+            hop_format(&hop_key(spec.kind), &spec.message)
+        })
+    }
+
     pub(crate) fn last_hop(&self) -> usize {
         assert!(!self.hops.is_empty());
         self.hops.len() - 1 + usize::from(self.joined)
@@ -209,6 +215,13 @@ impl Circs {
 
     pub(crate) fn get_mut(&mut self, id: CircId) -> Option<&mut Circ> {
         self.map.get_mut(&id)
+    }
+
+    pub(crate) fn data_max(&self, id: CircId, hop: usize, command: RelayCommand) -> usize {
+        self.map
+            .get(&id)
+            .map_or(RelayFormat::V1, |circ| circ.format(hop))
+            .data_max(command)
     }
 
     pub(crate) fn window_open(&mut self, id: CircId, now_ms: u64) -> bool {
@@ -294,11 +307,29 @@ pub(crate) fn circuit_params(net_params: &[(&str, i32)], negotiate_cc: bool) -> 
     params
 }
 
-pub(crate) fn last_hop_message(params: &CircuitParams, flow_control: bool) -> Vec<u8> {
-    if flow_control && params.congestion_control() {
-        negotiate::request_message(params)
+pub(crate) fn request_hops(hops: &mut [HopSpec], net_params: &[(&str, i32)]) {
+    let vegas = circuit_params(net_params, true).congestion_control();
+    // Bound: a circuit has at most HOPS_MAX hops.
+    for spec in hops.iter_mut() {
+        spec.message = hop_request(vegas, spec).message().to_vec();
+    }
+}
+
+fn hop_request(vegas: bool, spec: &HopSpec) -> Ntor3Request {
+    if !(vegas && spec.flow_control && matches!(spec.kind, HopKind::Ntor3(_))) {
+        return Ntor3Request::Plain;
+    }
+    if spec.cgo && !sim_canary!("client-never-requests-cgo") {
+        Ntor3Request::Cgo
     } else {
-        EMPTY_EXTENSIONS.to_vec()
+        Ntor3Request::CongestionControl
+    }
+}
+
+fn requested(spec: &HopSpec) -> Ntor3Request {
+    match spec.kind {
+        HopKind::Ntor3(_) => Ntor3Request::of(&spec.message).unwrap_or(Ntor3Request::Plain),
+        HopKind::Fast | HopKind::Ntor(_) => Ntor3Request::Plain,
     }
 }
 
@@ -398,6 +429,8 @@ impl<T: Transport> Client<T> {
         let Some(id) = self.circs.by_wire(conn, wire) else {
             return;
         };
+        let pairs = self.boot.net.as_ref().map(NetDir::param_pairs);
+        let mut scratch = circuit_params(pairs.as_deref().unwrap_or_default(), true);
         let now_ms = self.now.mono_ms;
         let Some(circ) = self.circs.get_mut(id) else {
             return;
@@ -409,6 +442,13 @@ impl<T: Transport> Client<T> {
             if flow_control && negotiate::accept_reply(&mut circ.params, reply).is_err() {
                 return self.close_circuit(id, Kind::TorProtocolViolation);
             }
+        }
+        let middle_cc = circ
+            .hops
+            .get(hop)
+            .is_some_and(|spec| requested(spec).congestion_control());
+        if !is_last && middle_cc && negotiate::accept_reply(&mut scratch, reply).is_err() {
+            return self.close_circuit(id, Kind::TorProtocolViolation);
         }
         let phase = core::mem::replace(&mut circ.phase, Phase::Waiting(Waiting { since_ms: 0 }));
         let Phase::Building(building) = phase else {
@@ -773,7 +813,7 @@ impl<T: Transport> Client<T> {
             return;
         };
         if cc.data_received() {
-            let data = relay::sendme_v1(tag);
+            let data = relay::sendme(tag);
             if let Err(kind) = self.send_relay(id, hop, RelayCommand::Sendme, 0, &data) {
                 self.close_circuit(id, kind);
             }

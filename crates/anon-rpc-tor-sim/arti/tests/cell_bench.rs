@@ -1,3 +1,4 @@
+use anon_rpc_tor::circuit::Ntor3Request;
 use anon_rpc_tor_sim::world::{self, Fault, Kind, Plan, Timing};
 use anon_rpc_tor_sim_arti::arti;
 
@@ -9,6 +10,7 @@ const STREAMS_MANY: usize = 16;
 fn plan(streams: usize, echo_lens: Vec<usize>) -> Plan {
     Plan {
         kinds: vec![Kind::Ntor3, Kind::Ntor3, Kind::Ntor3],
+        requests: vec![Ntor3Request::Plain; 3],
         streams,
         fault: Fault::None,
         echo_lens,

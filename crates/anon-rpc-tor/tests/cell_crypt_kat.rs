@@ -41,7 +41,7 @@ fn tor1_matches_tor() {
         body[9] = 1;
         body[10] = 242;
         stream.squeeze(&mut body[11..]);
-        crypt.encrypt(2, &mut body).unwrap();
+        crypt.encrypt(2, 3, &mut body).unwrap();
         if let Some((_, want)) = expected.iter().find(|(i, _)| *i == index) {
             assert_eq!(body.to_vec(), *want, "cell {index}");
             checked += 1;

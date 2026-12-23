@@ -28,6 +28,18 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A relay cell no hop recognizes is read as the last hop's.",
     },
     Canary {
+        name: "cgo-tampered-cell-accepted",
+        sentence: "A CGO hop accepts a relay cell whose tag doesn't match its nonce.",
+    },
+    Canary {
+        name: "cgo-state-skips-update",
+        sentence: "A CGO hop keeps its keys and nonce after it recognizes a cell.",
+    },
+    Canary {
+        name: "client-never-requests-cgo",
+        sentence: "The client asks a relay that offers CGO for tor1 relay crypto.",
+    },
+    Canary {
         name: "channel-skip-tls",
         sentence: "The channel trusts the TLS certificate the CERTS cell does not certify.",
     },

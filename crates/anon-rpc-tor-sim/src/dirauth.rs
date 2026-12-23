@@ -13,6 +13,8 @@ pub const OR_PORT: u16 = 9001;
 const PEM_LINE_LEN: usize = 64;
 const RELAY_PROTOCOLS: &str = "Conflux=1 Cons=1-2 Desc=1-4 DirCache=2 FlowCtrl=1-2 HSDir=2 \
 HSIntro=4-5 HSRend=1-2 Link=3-5 LinkAuth=3 Microdesc=1-3 Padding=2 Relay=2-6";
+const RELAY_PROTOCOLS_NO_CGO: &str = "Conflux=1 Cons=1-2 Desc=1-4 DirCache=2 FlowCtrl=1-2 HSDir=2 \
+HSIntro=4-5 HSRend=1-2 Link=3-5 LinkAuth=3 Microdesc=1-3 Padding=2 Relay=2-5";
 const RELAY_PROTOCOLS_NO_CC: &str = "Cons=1-2 Desc=1-4 DirCache=2 FlowCtrl=1 HSDir=2 \
 HSIntro=4-5 HSRend=1-2 Link=3-5 LinkAuth=3 Microdesc=1-3 Relay=2-4";
 const REQUIRED_CLIENT: &str = "Cons=2 Desc=2 FlowCtrl=1 Link=4 Microdesc=2 Relay=2";
@@ -41,9 +43,16 @@ pub struct RelayDesc {
     pub guard: bool,
     pub exit: bool,
     pub congestion_control: bool,
+    pub relay_crypt: RelayCrypt,
     pub bandwidth: u32,
     pub microdesc: String,
     pub listing: Listing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayCrypt {
+    Tor1,
+    Cgo,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,10 +186,10 @@ fn flags(relay: &RelayDesc) -> String {
 fn router(relay: &RelayDesc) -> String {
     let [a, b, c, d] = relay.address;
     let digest = sha2_hmac::sha256(relay.microdesc.as_bytes());
-    let protocols = if relay.congestion_control {
-        RELAY_PROTOCOLS
-    } else {
-        RELAY_PROTOCOLS_NO_CC
+    let protocols = match (relay.congestion_control, relay.relay_crypt) {
+        (true, RelayCrypt::Cgo) => RELAY_PROTOCOLS,
+        (true, RelayCrypt::Tor1) => RELAY_PROTOCOLS_NO_CGO,
+        (false, _) => RELAY_PROTOCOLS_NO_CC,
     };
     format!(
         "r {} {} 2038-01-01 00:00:00 {a}.{b}.{c}.{d} {OR_PORT} 0\nm {}\ns {}\nv Tor 0.4.9.18\npr {protocols}\nw Bandwidth={}\n",

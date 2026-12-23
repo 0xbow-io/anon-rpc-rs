@@ -8,11 +8,18 @@ pub const RELAY_HEADER_LEN: usize = 11;
 pub const RELAY_DATA_MAX: usize = 498;
 pub const PADDING_ZEROS: usize = 4;
 pub const SENDME_V1_TAG_LEN: usize = 20;
+pub const V1_TAG_LEN: usize = 16;
+pub const V1_HEADER_LEN: usize = V1_TAG_LEN + 3;
+pub const V1_STREAM_ID_LEN: usize = 2;
+pub const V1_DATA_MAX: usize = crate::cell::CELL_BODY_LEN - V1_HEADER_LEN;
+pub const V1_STREAM_DATA_MAX: usize = V1_DATA_MAX - V1_STREAM_ID_LEN;
 
 pub const LINK_SPECIFIERS_MAX: usize = 8;
 const PORT_DIGITS_MAX: usize = 5;
 
 const _: () = assert!(RELAY_HEADER_LEN + RELAY_DATA_MAX == crate::cell::CELL_BODY_LEN);
+const _: () = assert!(V1_DATA_MAX == 490 && V1_STREAM_DATA_MAX == 488);
+const _: () = assert!(V1_STREAM_DATA_MAX < V1_DATA_MAX && V1_DATA_MAX < RELAY_DATA_MAX);
 const _: () = assert!(u16::MAX.ilog10() as usize + 1 == PORT_DIGITS_MAX);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +85,7 @@ pub enum RelayError {
     EmptyData,
     UnknownSendmeVersion(u8),
     BadAddressType,
+    StreamIdMismatch,
 }
 
 impl From<Truncated> for RelayError {
@@ -115,6 +123,116 @@ impl<'a> RelayCell<'a> {
     pub fn command(&self) -> Result<RelayCommand, RelayError> {
         RelayCommand::from_u8(self.command).ok_or(RelayError::UnknownCommand(self.command))
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayFormat {
+    V0,
+    V1,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StreamIdRule {
+    Required,
+    Absent,
+}
+
+pub fn v1_stream_id_rule(command: u8) -> Option<StreamIdRule> {
+    match command {
+        1..=4 | 11..=13 | 16..=18 | 43 | 44 => Some(StreamIdRule::Required),
+        5..=10 | 14 | 15 | 19..=22 | 32..=40 => Some(StreamIdRule::Absent),
+        _ => None,
+    }
+}
+
+impl RelayFormat {
+    pub fn data_max(self, command: RelayCommand) -> usize {
+        match (self, v1_stream_id_rule(command as u8)) {
+            (Self::V0, _) => RELAY_DATA_MAX,
+            (Self::V1, Some(StreamIdRule::Required)) => V1_STREAM_DATA_MAX,
+            (Self::V1, _) => V1_DATA_MAX,
+        }
+    }
+
+    pub fn encode(
+        self,
+        command: RelayCommand,
+        stream_id: u16,
+        data: &[u8],
+        drbg: &mut Drbg,
+    ) -> Result<Body, RelayError> {
+        if data.len() > self.data_max(command) {
+            return Err(RelayError::LengthTooLarge);
+        }
+        match self {
+            Self::V0 => Ok(encode(command, stream_id, data, drbg)),
+            Self::V1 => encode_v1(command, stream_id, data, drbg),
+        }
+    }
+
+    pub fn decode(self, body: &Body) -> Result<RelayCell<'_>, RelayError> {
+        match self {
+            Self::V0 => RelayCell::decode(body),
+            Self::V1 => RelayCell::decode_v1(body),
+        }
+    }
+}
+
+impl<'a> RelayCell<'a> {
+    pub fn decode_v1(body: &'a Body) -> Result<Self, RelayError> {
+        let mut reader = Reader::new(body);
+        reader.take(V1_TAG_LEN)?;
+        let command = reader.u8()?;
+        let len = usize::from(reader.u16()?);
+        let rule = v1_stream_id_rule(command).ok_or(RelayError::UnknownCommand(command))?;
+        let stream_id = match rule {
+            StreamIdRule::Required => reader.u16()?,
+            StreamIdRule::Absent => 0,
+        };
+        if rule == StreamIdRule::Required && stream_id == 0 {
+            return Err(RelayError::StreamIdMismatch);
+        }
+        let data = reader.take(len)?;
+        Ok(Self {
+            command,
+            stream_id,
+            data,
+        })
+    }
+}
+
+fn encode_v1(
+    command: RelayCommand,
+    stream_id: u16,
+    data: &[u8],
+    drbg: &mut Drbg,
+) -> Result<Body, RelayError> {
+    let rule = v1_stream_id_rule(command as u8).ok_or(RelayError::UnknownCommand(command as u8))?;
+    let routed = rule == StreamIdRule::Required;
+    if routed != (stream_id != 0) {
+        return Err(RelayError::StreamIdMismatch);
+    }
+    let len = u16::try_from(data.len()).map_err(|_| RelayError::LengthTooLarge)?;
+    let mut body = [0u8; crate::cell::CELL_BODY_LEN];
+    let (_, rest) = body.split_at_mut(V1_TAG_LEN);
+    let (head, rest) = rest.split_at_mut(V1_HEADER_LEN - V1_TAG_LEN);
+    let [len_high, len_low] = len.to_be_bytes();
+    head.copy_from_slice(&[command as u8, len_high, len_low]);
+    let rest = if routed {
+        let (id, rest) = rest.split_at_mut(V1_STREAM_ID_LEN);
+        id.copy_from_slice(&stream_id.to_be_bytes());
+        rest
+    } else {
+        rest
+    };
+    let (payload, padding) = rest
+        .split_at_mut_checked(data.len())
+        .ok_or(RelayError::LengthTooLarge)?;
+    payload.copy_from_slice(data);
+    if let Some(random) = padding.get_mut(PADDING_ZEROS..) {
+        drbg.fill_padding(random);
+    }
+    Ok(body)
 }
 
 pub fn encode(command: RelayCommand, stream_id: u16, data: &[u8], drbg: &mut Drbg) -> Body {
@@ -244,6 +362,20 @@ pub fn sendme_v1(tag: &[u8; SENDME_V1_TAG_LEN]) -> Vec<u8> {
     data.extend_from_slice(&[0, 20]);
     data.extend_from_slice(tag);
     data
+}
+
+pub fn sendme(tag: &crate::crypt::SendmeTag) -> Vec<u8> {
+    match tag {
+        crate::crypt::SendmeTag::Digest(digest) => sendme_v1(digest),
+        crate::crypt::SendmeTag::Cgo(cgo) => {
+            let len = u16::try_from(cgo.len()).unwrap_or(0);
+            let mut data = Vec::new();
+            data.push(1);
+            data.extend_from_slice(&len.to_be_bytes());
+            data.extend_from_slice(cgo);
+            data
+        }
+    }
 }
 
 pub fn parse_sendme(data: &[u8]) -> Result<Option<&[u8]>, RelayError> {

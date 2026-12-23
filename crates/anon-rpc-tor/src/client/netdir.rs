@@ -541,6 +541,7 @@ impl NetDir {
             kind: key,
             message: ntor3_message.map(<[u8]>::to_vec).unwrap_or_default(),
             flow_control: supports(relay.flowctrl_mask, FLOWCTRL_CC),
+            cgo: crate::circuit::relay_supports_cgo(relay.relay_mask),
             verbatim: Vec::new(),
         })
     }
@@ -586,6 +587,7 @@ pub(crate) struct HopSpec {
     pub(crate) kind: HopKind,
     pub(crate) message: Vec<u8>,
     pub(crate) flow_control: bool,
+    pub(crate) cgo: bool,
     pub(crate) verbatim: Vec<LinkSpecifier>,
 }
 

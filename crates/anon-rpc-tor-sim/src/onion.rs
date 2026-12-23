@@ -652,7 +652,9 @@ impl ServiceLayer {
             return None;
         }
         self.forward_digest = trial;
-        Some(digest[..20].try_into().expect("20 bytes"))
+        Some(SendmeTag::Digest(
+            digest[..20].try_into().expect("20 bytes"),
+        ))
     }
 
     pub fn originate(&mut self, body: &mut Body) -> SendmeTag {
@@ -662,6 +664,6 @@ impl ServiceLayer {
         let digest = self.backward_digest.clone().finalize();
         body[DIGEST_START..DIGEST_END].copy_from_slice(&digest[..DIGEST_END - DIGEST_START]);
         self.backward_cipher.apply(body);
-        digest[..20].try_into().expect("20 bytes")
+        SendmeTag::Digest(digest[..20].try_into().expect("20 bytes"))
     }
 }
