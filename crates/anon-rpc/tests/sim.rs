@@ -7,7 +7,7 @@ use std::{
     collections::BTreeSet,
     future::{Future, poll_fn},
     net::{IpAddr, Ipv4Addr, SocketAddr},
-    pin::pin,
+    pin::{Pin, pin},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -17,13 +17,14 @@ use std::{
 };
 
 use anon_rpc::{
-    AnonRpcWorker, ErrorCode, ReplacingOptions, Request, WorkerPool, WorkerPoolOptions,
+    AnonRpcWorker, ErrorCode, HostLoop, ReplacingOptions, Request, Stream as _, WorkerPool,
+    WorkerPoolOptions,
     vectors::{Events, NoEvents, Tor, TorError},
 };
 use channel::mpsc;
 use http1::sim::{GzipShape, gzip_peer};
 use poll_loop::{
-    BoxFuture, ByteStream, Net, NetError,
+    BoxFuture, ByteStream, HOST_TASKS_MAX, Net, NetError,
     sim::{CANARIES, Faults, Injected, SimListener, World},
 };
 
@@ -211,8 +212,19 @@ fn header_value<'h>(head: &'h str, name: &str) -> Option<&'h str> {
 }
 
 fn parse_head(head: &str) -> Option<(String, String, usize)> {
-    let mut request = head.split("\r\n").next()?.split(' ');
+    let mut lines = head.split("\r\n");
+    let mut request = lines.next()?.split(' ');
     let (method, path) = (request.next()?.to_owned(), request.next()?.to_owned());
+    let hop_by_hop = lines
+        .filter_map(|line| line.split_once(':'))
+        .any(|(name, _)| {
+            CALLER_FIELDS
+                .iter()
+                .any(|(field, _)| name.eq_ignore_ascii_case(field))
+        });
+    if hop_by_hop {
+        return None;
+    }
     let length =
         header_value(head, "content-length").map_or(Some(0), |value| value.parse().ok())?;
     Some((method, path, length))
@@ -302,7 +314,7 @@ async fn serve_conn(
     net: Arc<dyn Net>,
     mut stream: Box<dyn ByteStream>,
     worker: u32,
-    events: mpsc::Sender<Event>,
+    mut events: mpsc::Sender<Event>,
 ) {
     let mut buffer = Vec::new();
     while let Some(asked) = next_request(&mut *stream, &mut buffer).await {
@@ -322,7 +334,12 @@ async fn serve_conn(
     }
 }
 
-async fn serve(net: Arc<dyn Net>, listener: SimListener, worker: u32, events: mpsc::Sender<Event>) {
+async fn serve(
+    net: Arc<dyn Net>,
+    listener: SimListener,
+    worker: u32,
+    mut events: mpsc::Sender<Event>,
+) {
     while let Ok(stream) = listener.accept().await {
         events.send(Event::Accepted(worker)).await.ok();
         let conn = serve_conn(net.clone(), stream, worker, events.clone());
@@ -719,6 +736,24 @@ struct Planned {
     expected: Vec<u8>,
 }
 
+const CALLER_FIELDS: [(&str, &str); 7] = [
+    ("Connection", "upgrade"),
+    ("Keep-Alive", "timeout=5"),
+    ("TE", "trailers"),
+    ("Trailer", "x-sum"),
+    ("Upgrade", "h2c"),
+    ("Proxy-Connection", "keep-alive"),
+    ("Expect", "100-continue"),
+];
+
+fn with_caller_fields(request: Request) -> Request {
+    CALLER_FIELDS
+        .iter()
+        .fold(request, |request, (name, value)| {
+            request.header(name, *value).expect("a valid field")
+        })
+}
+
 fn plan_call(net: &dyn Net) -> Planned {
     let key = KEYS[usize::try_from(draw(net, 3)).expect("small")];
     let length = usize::try_from(draw(net, BODY_BYTES_MAX)).expect("small");
@@ -726,14 +761,16 @@ fn plan_call(net: &dyn Net) -> Planned {
         0 => {
             let body = pattern(length);
             let request = Request::post("http://rpc.sim/echo").with_body(body.clone());
-            (request, body)
+            (with_caller_fields(request), body)
         }
         1 => (
-            Request::get(format!("http://rpc.sim/size/{length}")),
+            with_caller_fields(Request::get(format!("http://rpc.sim/size/{length}"))),
             pattern(length),
         ),
         _ => (
-            Request::get(format!("http://rpc.sim/size/{length}/chunked")),
+            with_caller_fields(Request::get(format!(
+                "http://rpc.sim/size/{length}/chunked"
+            ))),
             pattern(length),
         ),
     };
@@ -750,7 +787,7 @@ fn plan_call(net: &dyn Net) -> Planned {
     Planned { request, expected }
 }
 
-async fn client(worker: AnonRpcWorker, plans: Vec<Planned>, reports: mpsc::Sender<Report>) {
+async fn client(worker: AnonRpcWorker, plans: Vec<Planned>, mut reports: mpsc::Sender<Report>) {
     for plan in plans {
         let report = call(&worker, plan.request, &plan.expected).await;
         reports.send(report).await.ok();
@@ -840,7 +877,7 @@ async fn abandoning(
     net: Arc<dyn Net>,
     worker: AnonRpcWorker,
     plans: Vec<Planned>,
-    reports: mpsc::Sender<Report>,
+    mut reports: mpsc::Sender<Report>,
 ) {
     for plan in plans {
         if draw(&*net, 2) == 0 {
@@ -990,7 +1027,7 @@ async fn slow_calls(
     let warm = call(&worker, Request::get("http://rpc.sim/"), b"ok").await;
     let (reports, mut received) = mpsc::channel(REPORTS_MAX);
     for _ in 0..clients {
-        let (worker, reports) = (worker.clone(), reports.clone());
+        let (worker, mut reports) = (worker.clone(), reports.clone());
         let task = async move {
             let slow = Request::get(format!("http://rpc.sim/delay/{CLOSING_DELAY_MS}"));
             reports.send(call(&worker, slow, b"ok").await).await.ok();
@@ -1038,7 +1075,7 @@ async fn replace_calls(
     }
     let (burst, mut received) = mpsc::channel(4);
     for _ in 0..3 {
-        let (worker, burst) = (worker.clone(), burst.clone());
+        let (worker, mut burst) = (worker.clone(), burst.clone());
         let task = async move {
             let report = call(&worker, Request::get("http://rpc.sim/delay/50"), b"ok").await;
             burst.send(report).await.ok();
@@ -1174,7 +1211,7 @@ fn spawn_pool_calls(
     for _ in 0..calls {
         let key = draw(&**net, groups);
         let (start_ms, delay_ms) = (draw(&**net, 400), draw(&**net, DELAY_MS_MAX));
-        let (task_net, reports, late_ends) = (net.clone(), reports.clone(), late_ends.clone());
+        let (task_net, mut reports, late_ends) = (net.clone(), reports.clone(), late_ends.clone());
         let group = pool.group(&format!("g{key}")).expect("an open pool");
         let task = async move {
             sleep(&task_net, start_ms).await;
@@ -1319,7 +1356,7 @@ async fn fail_mid_call(
     fail_at_ms: u64,
 ) -> Failure {
     let _ = who(&worker, keyed(Request::get("http://rpc.sim/who/0"), "k0")).await;
-    let (sender, mut slow) = mpsc::channel(1);
+    let (mut sender, mut slow) = mpsc::channel(1);
     let task_worker = worker.clone();
     let task = async move {
         let slow = Request::get(format!("http://rpc.sim/who/{FAILED_SLOW_MS}"));
@@ -1507,7 +1544,7 @@ async fn close_with_a_waiter(
     }
     let (sender, mut received) = mpsc::channel(2);
     for (key, ms) in [("a", hold_ms), ("b", 0)] {
-        let (group, sender) = (pool.group(key).expect("an open pool"), sender.clone());
+        let (group, mut sender) = (pool.group(key).expect("an open pool"), sender.clone());
         let task = async move {
             let served = who(&group, Request::get(format!("http://rpc.sim/who/{ms}"))).await;
             sender.send(served).await.ok();
@@ -1633,7 +1670,7 @@ async fn route_health(net: Arc<dyn Net>, started: Started) -> Result<(), String>
     fail_dead(&worker, Some("k0"), 3).await?;
     let after_keyed = who(&worker, live(0)).await;
     expect(after_keyed, Ok(0), "failed keyed calls retired the route")?;
-    let (sender, mut slow) = mpsc::channel(1);
+    let (mut sender, mut slow) = mpsc::channel(1);
     let task_worker = worker.clone();
     let task = async move {
         let served = who(&task_worker, live(HEALTH_SLOW_MS)).await;
@@ -1805,7 +1842,7 @@ async fn rejected_start(net: Arc<dyn Net>, worker: AnonRpcWorker) -> Rejected {
     let (sender, mut received) = mpsc::channel(4);
     // Bound: REJECTED_CALLS calls.
     for _ in 0..REJECTED_CALLS {
-        let (worker, sender) = (worker.clone(), sender.clone());
+        let (worker, mut sender) = (worker.clone(), sender.clone());
         let task = async move {
             let served = who(&worker, Request::get("http://rpc.sim/who/0")).await;
             sender.send(served).await.ok();
@@ -1912,7 +1949,7 @@ fn spawn_timed(
     worker: &AnonRpcWorker,
     url: &str,
 ) -> mpsc::Receiver<(Who, u64)> {
-    let (sender, received) = mpsc::channel(1);
+    let (mut sender, received) = mpsc::channel(1);
     let task = timed(net.clone(), worker.clone(), url.to_owned());
     let task = async move {
         sender.send(task.await).await.ok();
@@ -2371,6 +2408,308 @@ fn run_encoded(seed: u64, canary: Option<&str>) -> Outcome {
     )
 }
 
+const HOST_CALLS_MAX: u64 = 8;
+const HOST_CLOSE_AT_MS_MAX: u64 = 400;
+const PLANTED_PANIC: &str = "a host call panics on the worker's loop";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HostEnd {
+    Answers,
+    PanicsBeforeFetch,
+    PanicsMidBody,
+}
+
+fn plan_host_end(net: &dyn Net) -> HostEnd {
+    match draw(net, 3) {
+        0 => HostEnd::PanicsBeforeFetch,
+        1 => HostEnd::PanicsMidBody,
+        _ => HostEnd::Answers,
+    }
+}
+
+fn quiet_planted_panics() {
+    static QUIET: std::sync::Once = std::sync::Once::new();
+    QUIET.call_once(|| {
+        let shown = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let payload = info.payload();
+            let text = payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| payload.downcast_ref::<&str>().copied());
+            if text != Some(PLANTED_PANIC) {
+                shown(info);
+            }
+        }));
+    });
+}
+
+async fn host_call(
+    worker: AnonRpcWorker,
+    plan: Planned,
+    end: HostEnd,
+    mut reports: mpsc::Sender<Report>,
+) {
+    assert!(end != HostEnd::PanicsBeforeFetch, "{PLANTED_PANIC}");
+    let report = match worker.fetch(plan.request).await {
+        Ok(response) if end == HostEnd::PanicsMidBody => {
+            let mut body = response.into_body();
+            let _ = poll_fn(|cx| Pin::new(&mut body).poll_next(cx)).await;
+            panic!("{PLANTED_PANIC}")
+        }
+        Ok(response) => match response.into_body().bytes().await {
+            Ok(body) => Ok(body == plan.expected),
+            Err(error) => Err(error.code()),
+        },
+        Err(error) => Err(error.code()),
+    };
+    reports.send(report).await.ok();
+}
+
+fn judge_host(
+    seed: u64,
+    reports: &[Report],
+    last: Option<Report>,
+    closed: bool,
+) -> Result<u32, String> {
+    let mut allowed = vec![ErrorCode::NetworkError];
+    if closed {
+        allowed.push(ErrorCode::Closed);
+    }
+    let answered = judge_reports(seed, reports, &allowed)?;
+    match last {
+        Some(Ok(true)) | None => Ok(answered + 1),
+        Some(Err(ErrorCode::NetworkError)) if faulty(seed) => Ok(answered),
+        Some(other) => Err(format!(
+            "the worker outlived its panicking calls: {other:?}"
+        )),
+    }
+}
+
+fn run_host(seed: u64, canary: Option<&str>) -> Outcome {
+    quiet_planted_panics();
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _seen) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, 1, &events);
+    let worker = sim_worker(&net, 0, Route::Ok);
+    let host = worker.host_loop().expect("a worker names its loop");
+    if !host.runs_on(&net) {
+        return outcome(
+            &world,
+            seed,
+            Err("the worker named another loop".to_owned()),
+            String::new(),
+        );
+    }
+    let calls = 1 + draw(&*net, HOST_CALLS_MAX);
+    let close_at_ms = (draw(&*net, 2) == 0).then(|| draw(&*net, HOST_CLOSE_AT_MS_MAX));
+    let (reports, mut received) = mpsc::channel(REPORTS_MAX);
+    for _ in 0..calls {
+        let task = host_call(
+            worker.clone(),
+            plan_call(&*net),
+            plan_host_end(&*net),
+            reports.clone(),
+        );
+        host.spawn(Box::pin(task)).expect("a host call");
+    }
+    drop(reports);
+    let settle = net.clone();
+    let finished = world.block_on(async move {
+        if let Some(at_ms) = close_at_ms {
+            sleep(&settle, at_ms).await;
+            worker.close();
+        }
+        let mut all = Vec::new();
+        while let Some(report) = received.recv().await {
+            all.push(report);
+        }
+        let plan = plan_call(&*settle);
+        let last = match close_at_ms {
+            Some(_) => None,
+            None => Some(call(&worker, plan.request, &plan.expected).await),
+        };
+        worker.close();
+        sleep(&settle, SETTLE_MS).await;
+        (all, last)
+    });
+    let judged = finished
+        .map_err(|error| error.to_string())
+        .and_then(|(reports, last)| judge_host(seed, &reports, last, close_at_ms.is_some()));
+    let summary = format!("{calls} host calls, closed at {close_at_ms:?} ms");
+    outcome(&world, seed, judged, summary)
+}
+
+const WAVES_MAX: u64 = 3;
+const WAVE_CALLS_MAX: u64 = 600;
+const WAVE_GAP_MS_MAX: u64 = 200;
+const WAVE_HOLD_MS_MAX: u64 = 300;
+const WAVE_RESULTS_MAX: u32 = 2048;
+const WAVE_FETCH_ONE_IN: u64 = 8;
+
+const _: () = assert!(WAVES_MAX * WAVE_CALLS_MAX <= WAVE_RESULTS_MAX as u64);
+
+struct Live(Arc<AtomicUsize>);
+
+impl Live {
+    fn hold(count: &Arc<AtomicUsize>) -> Live {
+        count.fetch_add(1, Ordering::Relaxed);
+        Live(count.clone())
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+#[derive(Default)]
+struct Waves {
+    calls: u32,
+    started: u32,
+    noticed: u32,
+    refused: Vec<(ErrorCode, usize)>,
+}
+
+fn wave_worker(net: &Arc<dyn Net>) -> (AnonRpcWorker, &'static [ErrorCode]) {
+    if draw(&**net, 2) == 0 {
+        return (sim_worker(net, 0, Route::Ok), &[ErrorCode::NetworkError]);
+    }
+    let joined = net.clone();
+    let start = move || sim_worker(&joined, 0, Route::Ok);
+    let worker =
+        AnonRpcWorker::replacing_for_tests(start, ReplacingOptions::default(), net.clone());
+    (worker, &[ErrorCode::NetworkError, ErrorCode::Closed])
+}
+
+fn host_wave(
+    net: &Arc<dyn Net>,
+    host: &HostLoop,
+    worker: &AnonRpcWorker,
+    live: &Arc<AtomicUsize>,
+    results: &mpsc::Sender<Report>,
+    waves: &mut Waves,
+) {
+    let calls = 1 + draw(&**net, WAVE_CALLS_MAX);
+    // Bound: at most WAVE_CALLS_MAX calls a wave.
+    for _ in 0..calls {
+        waves.calls += 1;
+        let (done, finished) = channel::oneshot::channel::<()>();
+        let (task_net, task_worker, mut task_results) =
+            (net.clone(), worker.clone(), results.clone());
+        let hold_ms = draw(&**net, WAVE_HOLD_MS_MAX);
+        let plan = (draw(&**net, WAVE_FETCH_ONE_IN) == 0).then(|| plan_call(&**net));
+        let held = Live::hold(live);
+        let operation = async move {
+            let _held = held;
+            let answer = match plan {
+                Some(plan) => call(&task_worker, plan.request, &plan.expected).await,
+                None => task_worker
+                    .ready()
+                    .await
+                    .map(|()| true)
+                    .map_err(|error| error.code()),
+            };
+            sleep(&task_net, hold_ms).await;
+            let _ = done.send(());
+            task_results.send(answer).await.ok();
+        };
+        if let Err(error) = host.spawn(Box::pin(operation)) {
+            waves
+                .refused
+                .push((error.code(), live.load(Ordering::Relaxed)));
+            continue;
+        }
+        waves.started += 1;
+        let held = Live::hold(live);
+        let notice = async move {
+            let _held = held;
+            let _ = finished.await;
+        };
+        if host.spawn(Box::pin(notice)).is_ok() {
+            waves.noticed += 1;
+        }
+    }
+}
+
+fn judge_waves(
+    seed: u64,
+    waves: &Waves,
+    results: &[Report],
+    allowed: &[ErrorCode],
+) -> Result<u32, String> {
+    let bound = usize::try_from(HOST_TASKS_MAX).unwrap_or(usize::MAX);
+    for (code, live) in &waves.refused {
+        if *code != ErrorCode::QueueFull {
+            return Err(format!("a refused host call ended with {code:?}"));
+        }
+        if *live < bound {
+            return Err(format!(
+                "the loop refused a host call with {live} host tasks live"
+            ));
+        }
+    }
+    let started = usize::try_from(waves.started).unwrap_or(usize::MAX);
+    if results.len() != started {
+        return Err(format!(
+            "a refused host call was reported as started: {} results for {started} calls",
+            results.len()
+        ));
+    }
+    judge_reports(seed, results, allowed)
+}
+
+fn run_wave(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _seen) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, 1, &events);
+    let (worker, allowed) = wave_worker(&net);
+    let count = 1 + draw(&*net, WAVES_MAX);
+    let live = Arc::new(AtomicUsize::new(0));
+    let (results, mut received) = mpsc::channel(WAVE_RESULTS_MAX);
+    let host = worker.host_loop().expect("a worker names its loop");
+    let (driver_net, driver_worker) = (net.clone(), worker.clone());
+    let finished = world.block_on(async move {
+        let mut waves = Waves::default();
+        // Bound: at most WAVES_MAX waves.
+        for _ in 0..count {
+            sleep(&driver_net, draw(&*driver_net, WAVE_GAP_MS_MAX)).await;
+            host_wave(
+                &driver_net,
+                &host,
+                &driver_worker,
+                &live,
+                &results,
+                &mut waves,
+            );
+        }
+        drop(results);
+        let mut all = Vec::new();
+        while let Some(result) = received.recv().await {
+            all.push(result);
+        }
+        driver_worker.close();
+        sleep(&driver_net, SETTLE_MS).await;
+        (waves, all)
+    });
+    let mut summary = String::new();
+    let judged = finished
+        .map_err(|error| error.to_string())
+        .and_then(|(waves, all)| {
+            summary = format!(
+                "{} host calls in {count} waves, {} refused, {} noticed",
+                waves.calls,
+                waves.refused.len(),
+                waves.noticed
+            );
+            judge_waves(seed, &waves, &all, allowed)
+        });
+    outcome(&world, seed, judged, summary)
+}
+
 fn replays(name: &str, scenario: Scenario) {
     let first = run_set(scenario, None);
     let again = run_set(scenario, None);
@@ -2491,6 +2830,12 @@ fn worker_seeds_catch_canaries() {
         "shelf-drops-every-connection",
         "connections for",
     );
+    catches(
+        "worker",
+        run_worker,
+        "inbox-rest-keeps-a-byte",
+        "a call failed",
+    );
 }
 
 #[test]
@@ -2556,6 +2901,26 @@ fn pool_seeds_catch_canaries() {
     ] {
         catches_in(LATE_POOL_SEEDS, "late pool", run_pool, canary, reason);
     }
+}
+
+#[test]
+fn host_seeds_pass_and_replay() {
+    replays("host", run_host);
+}
+
+#[test]
+fn host_seeds_catch_their_canary() {
+    catches("host", run_host, "panic-ends-the-loop", "outlived");
+}
+
+#[test]
+fn wave_seeds_pass_and_replay() {
+    replays("wave", run_wave);
+}
+
+#[test]
+fn wave_seeds_catch_their_canary() {
+    catches("wave", run_wave, "host-refusal-lost", "reported as started");
 }
 
 #[test]
@@ -3204,10 +3569,7 @@ struct Pieces(usize);
 impl anon_rpc::Stream for Pieces {
     type Item = Result<Vec<u8>, anon_rpc::Error>;
 
-    fn poll_next(
-        mut self: std::pin::Pin<&mut Self>,
-        _cx: &mut Context<'_>,
-    ) -> Poll<Option<Self::Item>> {
+    fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         if self.0 == 0 {
             return Poll::Ready(None);
         }
@@ -3323,7 +3685,7 @@ async fn answer_then_read(
     listener: SimListener,
     chunked: bool,
     head: &'static [u8],
-    received: mpsc::Sender<bool>,
+    mut received: mpsc::Sender<bool>,
 ) {
     let Ok(mut stream) = listener.accept().await else {
         return;

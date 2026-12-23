@@ -334,7 +334,7 @@ structure cert.KeptId where
   id : Slice Std.U8
 
 /-- [x509_verify::extensions::Values]
-    Source: 'src/extensions.rs', lines 334:0-341:1
+    Source: 'src/extensions.rs', lines 340:0-347:1
     Visibility: public -/
 structure extensions.Values where
   basic_constraints : Option (Slice Std.U8)
@@ -426,7 +426,7 @@ structure extensions.NameConstraints where
   excluded : Option (Slice Std.U8)
 
 /-- [x509_verify::extensions::Decoded]
-    Source: 'src/extensions.rs', lines 324:0-331:1
+    Source: 'src/extensions.rs', lines 330:0-337:1
     Visibility: public -/
 structure extensions.Decoded where
   basic_constraints : Option extensions.BasicConstraints
@@ -437,7 +437,7 @@ structure extensions.Decoded where
   unknown_critical : Bool
 
 /-- [x509_verify::extensions::Collect]
-    Source: 'src/extensions.rs', lines 384:0-384:15 -/
+    Source: 'src/extensions.rs', lines 390:0-390:15 -/
 @[reducible]
 def extensions.Collect := Unit
 
@@ -636,39 +636,40 @@ inductive path.AnchorKey where
 | Mtc : mtc.MtcCa → path.AnchorKey
 
 /-- [x509_verify::path::TrustAnchor]
-    Source: 'src/path.rs', lines 23:0-27:1
+    Source: 'src/path.rs', lines 23:0-28:1
     Visibility: public -/
 structure path.TrustAnchor where
   subject : cert.Name
   key : path.AnchorKey
   name_constraints : Option extensions.NameConstraints
+  applied_constraints : Option extensions.NameConstraints
 
 /-- [x509_verify::path::Parsed]
-    Source: 'src/path.rs', lines 49:0-52:1
+    Source: 'src/path.rs', lines 64:0-67:1
     Visibility: public -/
 structure path.Parsed where
   cert : cert.Certificate
   ext : extensions.Decoded
 
 /-- [x509_verify::path::Permit]
-    Source: 'src/path.rs', lines 108:0-108:43 -/
+    Source: 'src/path.rs', lines 123:0-123:43 -/
 @[reducible]
 def path.Permit := extensions.GeneralName
 
 /-- [x509_verify::path::Permitted]
-    Source: 'src/path.rs', lines 110:0-114:1 -/
+    Source: 'src/path.rs', lines 125:0-129:1 -/
 structure path.Permitted where
   checks : Std.Usize
   same_form : Bool
   found : Bool
 
 /-- [x509_verify::path::Exclude]
-    Source: 'src/path.rs', lines 152:0-152:44 -/
+    Source: 'src/path.rs', lines 167:0-167:44 -/
 @[reducible]
 def path.Exclude := extensions.GeneralName
 
 /-- [x509_verify::path::PermitBy]
-    Source: 'src/path.rs', lines 177:0-181:1 -/
+    Source: 'src/path.rs', lines 192:0-196:1 -/
 structure path.PermitBy where
   certs : Slice path.Parsed
   issuers : Slice Std.Usize
@@ -682,27 +683,28 @@ structure scan.Step (Self : Type _) (S : Type _) where
     error.Error) × S)
 
 /-- [x509_verify::path::ExcludeBy]
-    Source: 'src/path.rs', lines 197:0-201:1 -/
+    Source: 'src/path.rs', lines 212:0-216:1 -/
 structure path.ExcludeBy where
   certs : Slice path.Parsed
   issuers : Slice Std.Usize
   n : extensions.GeneralName
 
 /-- [x509_verify::path::CheckNames]
-    Source: 'src/path.rs', lines 230:0-234:1 -/
+    Source: 'src/path.rs', lines 248:0-253:1 -/
 structure path.CheckNames where
   anchor : Option extensions.NameConstraints
+  applied : Option extensions.NameConstraints
   certs : Slice path.Parsed
   issuers : Slice Std.Usize
 
 /-- [x509_verify::path::Constrained]
-    Source: 'src/path.rs', lines 248:0-251:1 -/
+    Source: 'src/path.rs', lines 268:0-271:1 -/
 structure path.Constrained where
   certs : Slice path.Parsed
   issuers : Slice Std.Usize
 
 /-- [x509_verify::path::Validate]
-    Source: 'src/path.rs', lines 437:0-443:1 -/
+    Source: 'src/path.rs', lines 467:0-473:1 -/
 structure path.Validate (V : Type _) where
   verifier : V
   anchor : path.TrustAnchor
@@ -711,13 +713,13 @@ structure path.Validate (V : Type _) where
   time : der.DateTime
 
 /-- [x509_verify::path::PathState]
-    Source: 'src/path.rs', lines 445:0-448:1 -/
+    Source: 'src/path.rs', lines 475:0-478:1 -/
 structure path.PathState where
   max_path_length : Std.Usize
   checks : Std.Usize
 
 /-- [x509_verify::path::ReferenceId]
-    Source: 'src/path.rs', lines 484:0-487:1
+    Source: 'src/path.rs', lines 514:0-517:1
     Visibility: public -/
 @[discriminant isize]
 inductive path.ReferenceId where
@@ -725,23 +727,23 @@ inductive path.ReferenceId where
 | Ip : Slice Std.U8 → path.ReferenceId
 
 /-- [x509_verify::path::Presents]
-    Source: 'src/path.rs', lines 508:0-508:37 -/
+    Source: 'src/path.rs', lines 538:0-538:37 -/
 @[reducible]
 def path.Presents := path.ReferenceId
 
 /-- [x509_verify::path::Certs]
-    Source: 'src/path.rs', lines 564:0-567:1 -/
+    Source: 'src/path.rs', lines 594:0-597:1 -/
 structure path.Certs (N : Std.Usize) where
   list : Array path.Parsed N
   len : Std.Usize
 
 /-- [x509_verify::path::Intermediates]
-    Source: 'src/path.rs', lines 569:0-569:45 -/
+    Source: 'src/path.rs', lines 599:0-599:45 -/
 @[reducible]
 def path.Intermediates := Slice (Slice Std.U8)
 
 /-- [x509_verify::path::Graph]
-    Source: 'src/path.rs', lines 588:0-593:1 -/
+    Source: 'src/path.rs', lines 618:0-623:1 -/
 structure path.Graph where
   len : Std.Usize
   issues : Array Std.U32 17#usize
@@ -749,44 +751,44 @@ structure path.Graph where
   anchored : Array Bool 17#usize
 
 /-- [x509_verify::path::Anchors]
-    Source: 'src/path.rs', lines 595:0-598:1 -/
+    Source: 'src/path.rs', lines 625:0-628:1 -/
 structure path.Anchors where
   anchors : Slice path.TrustAnchor
   issuer : cert.Name
 
 /-- [x509_verify::path::Issues]
-    Source: 'src/path.rs', lines 610:0-613:1 -/
+    Source: 'src/path.rs', lines 640:0-643:1 -/
 structure path.Issues where
   certs : Slice path.Parsed
   issuer : cert.Name
 
 /-- [x509_verify::path::Encoded]
-    Source: 'src/path.rs', lines 628:0-631:1 -/
+    Source: 'src/path.rs', lines 658:0-661:1 -/
 structure path.Encoded where
   certs : Slice path.Parsed
   encoding : Slice Std.U8
 
 /-- [x509_verify::path::Relate]
-    Source: 'src/path.rs', lines 643:0-646:1 -/
+    Source: 'src/path.rs', lines 673:0-676:1 -/
 structure path.Relate where
   certs : Slice path.Parsed
   anchors : Slice path.TrustAnchor
 
 /-- [x509_verify::path::Frame]
-    Source: 'src/path.rs', lines 690:0-693:1 -/
+    Source: 'src/path.rs', lines 720:0-723:1 -/
 structure path.Frame where
   cert : Std.Usize
   next : Std.Usize
 
 /-- [x509_verify::path::Chain]
-    Source: 'src/path.rs', lines 695:0-699:1 -/
+    Source: 'src/path.rs', lines 725:0-729:1 -/
 structure path.Chain where
   frames : Array path.Frame 7#usize
   len : Std.Usize
   used : Std.U32
 
 /-- [x509_verify::path::Search]
-    Source: 'src/path.rs', lines 771:0-777:1 -/
+    Source: 'src/path.rs', lines 801:0-807:1 -/
 structure path.Search (V : Type _) where
   verifier : V
   anchors : Slice path.TrustAnchor
@@ -795,14 +797,14 @@ structure path.Search (V : Type _) where
   reference : path.ReferenceId
 
 /-- [x509_verify::path::Left]
-    Source: 'src/path.rs', lines 779:0-783:1 -/
+    Source: 'src/path.rs', lines 809:0-813:1 -/
 structure path.Left where
   paths : Std.Usize
   checks : Std.Usize
   first_error : Option error.Error
 
 /-- [x509_verify::path::Tried]
-    Source: 'src/path.rs', lines 794:0-798:1 -/
+    Source: 'src/path.rs', lines 824:0-828:1 -/
 @[discriminant isize]
 inductive path.Tried where
 | Valid : path.Tried
@@ -810,31 +812,31 @@ inductive path.Tried where
 | Exhausted : path.Tried
 
 /-- [x509_verify::path::IssuerEku]
-    Source: 'src/path.rs', lines 800:0-803:1 -/
+    Source: 'src/path.rs', lines 830:0-833:1 -/
 structure path.IssuerEku where
   certs : Slice path.Parsed
   chain : path.Chain
 
 /-- Trait declaration: [x509_verify::path::TryAnchor]
-    Source: 'src/path.rs', lines 836:0-838:1 -/
+    Source: 'src/path.rs', lines 866:0-868:1 -/
 structure path.TryAnchor (Self : Type _) where
   try_anchor : Self → Std.Usize → path.Left → Result (path.Tried ×
     path.Left)
 
 /-- [x509_verify::path::Reached]
-    Source: 'src/path.rs', lines 852:0-855:1 -/
+    Source: 'src/path.rs', lines 882:0-885:1 -/
 structure path.Reached (V : Type _) where
   search : path.Search V
   chain : path.Chain
 
 /-- Trait declaration: [x509_verify::path::TryAnchors]
-    Source: 'src/path.rs', lines 890:0-892:1 -/
+    Source: 'src/path.rs', lines 920:0-922:1 -/
 structure path.TryAnchors (Self : Type _) where
   try_anchors : Self → path.Chain → path.Left → Result (path.Tried ×
     path.Left)
 
 /-- [x509_verify::path::Position]
-    Source: 'src/path.rs', lines 904:0-909:1 -/
+    Source: 'src/path.rs', lines 934:0-939:1 -/
 structure path.Position where
   chain : path.Chain
   tried : path.Tried

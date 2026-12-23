@@ -13,13 +13,16 @@ pub const OR_PORT: u16 = 9001;
 const PEM_LINE_LEN: usize = 64;
 const RELAY_PROTOCOLS: &str = "Conflux=1 Cons=1-2 Desc=1-4 DirCache=2 FlowCtrl=1-2 HSDir=2 \
 HSIntro=4-5 HSRend=1-2 Link=3-5 LinkAuth=3 Microdesc=1-3 Padding=2 Relay=2-6";
+const RELAY_PROTOCOLS_NO_CGO: &str = "Conflux=1 Cons=1-2 Desc=1-4 DirCache=2 FlowCtrl=1-2 HSDir=2 \
+HSIntro=4-5 HSRend=1-2 Link=3-5 LinkAuth=3 Microdesc=1-3 Padding=2 Relay=2-5";
 const RELAY_PROTOCOLS_NO_CC: &str = "Cons=1-2 Desc=1-4 DirCache=2 FlowCtrl=1 HSDir=2 \
 HSIntro=4-5 HSRend=1-2 Link=3-5 LinkAuth=3 Microdesc=1-3 Relay=2-4";
 const REQUIRED_CLIENT: &str = "Cons=2 Desc=2 FlowCtrl=1 Link=4 Microdesc=2 Relay=2";
 const REQUIRED_CLIENT_FUTURE: &str = "Cons=2 Desc=2 FlowCtrl=1 Link=4 Microdesc=2 Relay=2-7";
 const PARAMS_CC: &str = "cc_alg=2 cc_cwnd_inc=1 cc_cwnd_inc_rate=31 cc_cwnd_min=124 \
 cc_sscap_exit=600 cc_vegas_alpha_exit=186 cc_vegas_delta_exit=310 cbttestfreq=10 \
-guard-n-primary-guards-to-use=2 sendme_accept_min_version=1";
+guard-n-primary-guards-to-use=2 nf_ito_high=8000 nf_ito_low=1000 sendme_accept_min_version=1";
+pub const PAD_WINDOW_CC_MS: (u64, u64) = (1_000, 8_000);
 const PARAMS_FIXED: &str = "cc_alg=0 cbttestfreq=10 guard-n-primary-guards-to-use=2 \
 sendme_accept_min_version=1";
 const WEIGHTS: &str = "Wbd=369 Wbe=0 Wbg=3787 Wbm=10000 Wdb=10000 Web=10000 Wed=9262 \
@@ -41,9 +44,16 @@ pub struct RelayDesc {
     pub guard: bool,
     pub exit: bool,
     pub congestion_control: bool,
+    pub relay_crypt: RelayCrypt,
     pub bandwidth: u32,
     pub microdesc: String,
     pub listing: Listing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayCrypt {
+    Tor1,
+    Cgo,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +68,7 @@ pub struct ConsensusPlan {
     pub congestion_control: bool,
     pub future_protocols: bool,
     pub shared_random: Option<SharedRandom>,
+    pub desc_len_max: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,10 +188,10 @@ fn flags(relay: &RelayDesc) -> String {
 fn router(relay: &RelayDesc) -> String {
     let [a, b, c, d] = relay.address;
     let digest = sha2_hmac::sha256(relay.microdesc.as_bytes());
-    let protocols = if relay.congestion_control {
-        RELAY_PROTOCOLS
-    } else {
-        RELAY_PROTOCOLS_NO_CC
+    let protocols = match (relay.congestion_control, relay.relay_crypt) {
+        (true, RelayCrypt::Cgo) => RELAY_PROTOCOLS,
+        (true, RelayCrypt::Tor1) => RELAY_PROTOCOLS_NO_CGO,
+        (false, _) => RELAY_PROTOCOLS_NO_CC,
     };
     format!(
         "r {} {} 2038-01-01 00:00:00 {a}.{b}.{c}.{d} {OR_PORT} 0\nm {}\ns {}\nv Tor 0.4.9.18\npr {protocols}\nw Bandwidth={}\n",
@@ -216,7 +227,14 @@ fn header(plan: ConsensusPlan, authorities: &[Authority]) -> String {
     } else {
         PARAMS_FIXED
     };
-    let _ = writeln!(out, "params {params}");
+    match plan.desc_len_max {
+        Some(len_max) => {
+            let _ = writeln!(out, "params HSV3MaxDescriptorSize={len_max} {params}");
+        }
+        None => {
+            let _ = writeln!(out, "params {params}");
+        }
+    }
     if let Some(srv) = plan.shared_random {
         let encode = |value: &[u8]| ct_base64::encode(value, Alphabet::Standard);
         let _ = writeln!(

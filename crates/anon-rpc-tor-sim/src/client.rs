@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use anon_rpc_tor::client::{
@@ -15,13 +15,13 @@ use sha2_hmac::Sha256;
 
 use crate::Draw;
 use crate::compress::Encoding;
-use crate::dirauth::{self, Authority, ConsensusPlan, Listing, OR_PORT, RelayDesc};
+use crate::dirauth::{self, Authority, ConsensusPlan, Listing, OR_PORT, RelayCrypt, RelayDesc};
 use crate::identity::Identity;
 use crate::keys;
 use crate::onion::{
     Behavior as OnionBehavior, Consensus as OnionConsensus, RelayKeys, Service, ServicePlan,
 };
-use crate::relay::{Behavior, DirService, Event, Link, Network, Relay};
+use crate::relay::{Behavior, DirService, Event, Link, Network, PaddingLog, Relay};
 use crate::tls::SimTls;
 use crate::world::{NOW_S, seeded};
 
@@ -37,6 +37,7 @@ pub const SIM_MD_BATCH_MAX: usize = 2;
 pub const SIM_OUTBOX_LEN_MAX: usize = 4_096;
 pub const LISTED_ONLY_RELAYS: usize = 1_200;
 const LARGE_MD_BATCH_MAX: usize = 500;
+const DESC_LEN_MAX_LARGE: u32 = 100_000;
 const WRITES_PER_STEP_MAX: usize = 64;
 pub const OPENS_MAX: u64 = 4;
 pub const PAYLOAD_LEN_MAX: u64 = 60_000;
@@ -66,6 +67,7 @@ pub const VALID_AFTER_S: u64 = NOW_S - NOW_S % 3_600;
 pub const REFRESH_VALID_AFTER_S: u64 = VALID_AFTER_S + 2 * 3_600;
 pub const REFRESH_WALL_S: u64 = VALID_AFTER_S + dirauth::CONSENSUS_LIFETIME_S - 60;
 const REFRESH_PAYLOAD_LEN: usize = 512;
+pub const LATE_STORES_ONE_IN: u64 = 2;
 const THROTTLED_PAYLOAD_LEN: usize = 400_000;
 const HELD_XOFF_IDLE_MS: u64 = 5_000;
 const CERTS_LIFETIME_S: u64 = 30 * 24 * 3_600;
@@ -111,6 +113,7 @@ pub enum Fault {
     PermissionDenied,
     CacheReadFailed,
     FullDisk,
+    TornAppend,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,6 +189,7 @@ pub struct Plan {
     pub idle_ms: u64,
     pub exit: Exit,
     pub joining: Vec<OpenPlan>,
+    pub latency_ms: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -260,12 +264,20 @@ pub struct Observed {
     pub learned_close_ms: Option<u64>,
     pub stored: BTreeMap<Key, Vec<u8>>,
     pub held_microdesc_len: usize,
+    pub torn_appends: u32,
+    pub md_write_failures: u32,
+    pub md_rereads: Vec<MdFileCheck>,
+    pub md_file: Option<MdFileCheck>,
     pub idle_links: Option<usize>,
     pub refresh_unended: bool,
     pub guard_link_open: Option<bool>,
     pub stale_wakes: Vec<(u64, u64, &'static str)>,
     pub lost_tunnels: usize,
     pub released_xoffs: usize,
+    pub answered_ms: BTreeMap<u64, u64>,
+    pub hung_up_ms: Option<u64>,
+    pub sent_after_ready_len: u64,
+    pub padding: PaddingLog,
 }
 
 pub struct Outcome {
@@ -387,10 +399,69 @@ fn drawn_plan(seed: u64) -> Plan {
         idle_ms: 0,
         exit: Exit::Close,
         joining: Vec::new(),
+        latency_ms: 0,
     }
 }
 
-fn hunted_plan(seed: u64) -> Plan {
+pub const HANG_UP_ONE_IN: u64 = 8;
+pub const LATENCY_ONE_IN: u64 = 4;
+pub const LATENCY_MS_MIN: u64 = 100;
+pub const LATENCY_MS_MAX: u64 = 800;
+pub const HELLO_BURST_ONE_IN: u64 = 8;
+pub const HELLO_BURST_OPENS_MIN: u64 = 60;
+pub const HELLO_BURST_OPENS_MAX: u64 = 120;
+pub const HELLO_LEN_MIN: u64 = 1_400;
+pub const HELLO_LEN_MAX: u64 = 2_000;
+pub const WAVE_ONE_IN: u64 = 16;
+pub const WAVE_OPENS_MIN: u64 = 300;
+pub const WAVE_OPENS_MAX: u64 = 420;
+
+fn between(rng: &mut Drbg, low: u64, high: u64) -> u64 {
+    assert!(low <= high);
+    low + rng.draw(high - low + 1)
+}
+
+fn burst_drawn(seed: u64, drawn: &mut Plan) {
+    let mut rng = seeded(seed, b"client-burst");
+    if rng.draw(LATENCY_ONE_IN) == 0 {
+        drawn.latency_ms = between(&mut rng, LATENCY_MS_MIN, LATENCY_MS_MAX);
+    }
+    let Some(isolation) = drawn.opens.first().map(|open| open.isolation) else {
+        return;
+    };
+    let (opens, len_min, len_max) = if rng.draw(HELLO_BURST_ONE_IN) == 0 {
+        let opens = between(&mut rng, HELLO_BURST_OPENS_MIN, HELLO_BURST_OPENS_MAX);
+        (opens, HELLO_LEN_MIN, HELLO_LEN_MAX)
+    } else if rng.draw(WAVE_ONE_IN) == 0 {
+        let opens = between(&mut rng, WAVE_OPENS_MIN, WAVE_OPENS_MAX);
+        let len = BURST_PAYLOAD_LEN as u64;
+        (opens, len, len)
+    } else {
+        return;
+    };
+    drawn.opens.extend((0..opens).map(|_| OpenPlan {
+        isolation,
+        payload_len: usize::try_from(between(&mut rng, len_min, len_max)).expect("small"),
+    }));
+    if drawn.joining.is_empty() {
+        drawn.joining.push(OpenPlan {
+            isolation,
+            payload_len: usize::try_from(between(&mut rng, len_min, len_max)).expect("small"),
+        });
+    }
+}
+
+pub fn hunted_plan(seed: u64) -> Plan {
+    let mut drawn = joined_plan(seed);
+    burst_drawn(seed, &mut drawn);
+    let mut rng = seeded(seed, b"client-hang-up");
+    if drawn.fault == Fault::None && rng.draw(HANG_UP_ONE_IN) == 0 {
+        drawn.fault = Fault::GuardHangsUp;
+    }
+    drawn
+}
+
+fn joined_plan(seed: u64) -> Plan {
     let mut drawn = plan(seed);
     let mut rng = seeded(seed, b"client-joining");
     let isolation = match drawn.opens.first() {
@@ -417,6 +488,16 @@ fn silent(fault: Fault, relay: usize) -> bool {
         Fault::SilentConnect { relay: silent } => silent == relay,
         Fault::SilentFallbacks => (FALLBACKS_FROM + 2..FALLBACKS_FROM + FALLBACKS).contains(&relay),
         _ => false,
+    }
+}
+
+pub fn torn_append_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::TornAppend,
+        warm: Warm::Everything,
+        refresh: true,
+        onion: None,
+        ..drawn_plan(seed)
     }
 }
 
@@ -638,6 +719,17 @@ pub fn guard_hangs_up_plan(seed: u64) -> Plan {
     }
 }
 
+pub fn large_onion_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::None,
+        congestion_control: true,
+        onion: Some(OnionBehavior::Large),
+        warm: Warm::Cold,
+        refresh: false,
+        ..plan(seed)
+    }
+}
+
 pub fn dead_fallbacks_plan(seed: u64) -> Plan {
     Plan {
         fault: Fault::SilentFallbacks,
@@ -681,6 +773,7 @@ fn listed_only(index: usize, rng: &mut Drbg) -> RelayDesc {
         guard: false,
         exit: false,
         congestion_control: false,
+        relay_crypt: RelayCrypt::Tor1,
         bandwidth: 0,
         microdesc: format!(
             "onion-key\nntor-onion-key {}\np reject 1-65535\nid ed25519 {}\n",
@@ -753,6 +846,21 @@ fn behavior(plan: &Plan, index: usize) -> Behavior {
     }
 }
 
+pub fn relay_crypt(seed: u64, plan: &Plan) -> Vec<bool> {
+    let mut rng = seeded(seed, b"client-relay-crypt");
+    let mode = rng.draw(3);
+    (0..RELAYS)
+        .map(|_| {
+            let speaks = match mode {
+                0 => false,
+                1 => true,
+                _ => rng.draw(2) == 0,
+            };
+            plan.congestion_control && speaks
+        })
+        .collect()
+}
+
 pub struct World {
     pub net: Network,
     pub authorities: Vec<Authority>,
@@ -762,6 +870,7 @@ pub struct World {
 
 pub fn world(seed: u64, plan: &Plan) -> World {
     let mut rng = seeded(seed, b"client-world");
+    let cgo = relay_crypt(seed, plan);
     let relays: Vec<Relay> = keys::pool(1024)
         .into_iter()
         .take(RELAYS)
@@ -770,6 +879,7 @@ pub fn world(seed: u64, plan: &Plan) -> World {
             identity: Identity::new(&mut rng, rsa, NOW_S + CERTS_LIFETIME_S),
             address: address(index),
             behavior: behavior(plan, index),
+            cgo: cgo[index],
         })
         .collect();
     let mut big = keys::pool(2048).into_iter();
@@ -793,6 +903,11 @@ pub fn world(seed: u64, plan: &Plan) -> World {
                 guard: index < GUARDS,
                 exit,
                 congestion_control: plan.congestion_control,
+                relay_crypt: if relay.cgo {
+                    RelayCrypt::Cgo
+                } else {
+                    RelayCrypt::Tor1
+                },
                 bandwidth: 1_000 + 37 * u32::try_from(index).expect("few"),
                 microdesc: dirauth::microdesc(&relay.identity, exit),
                 listing: Listing::Serving,
@@ -800,6 +915,9 @@ pub fn world(seed: u64, plan: &Plan) -> World {
         })
         .collect();
     let mut net = Network::new(relays, seeded(seed, b"client-relays"), NOW_S);
+    if plan.congestion_control {
+        net.pad_window_ms = dirauth::PAD_WINDOW_CC_MS;
+    }
     net.dir = DirService {
         docs: docs(plan, &authorities, &descs),
         encodings: plan.encodings.clone(),
@@ -837,6 +955,31 @@ fn rotate_ntor_keys(
     refreshed
 }
 
+fn newer_docs(
+    plan: &Plan,
+    authorities: &[Authority],
+    listed: &[RelayDesc],
+    served: &dirauth::Docs,
+) -> dirauth::Docs {
+    let mut newer = docs_at(plan, authorities, listed, REFRESH_VALID_AFTER_S);
+    for (digest, text) in &served.microdescs {
+        newer
+            .microdescs
+            .entry(*digest)
+            .or_insert_with(|| text.clone());
+    }
+    newer
+}
+
+pub fn refresh_docs(plan: &Plan, world: &World) -> dirauth::Docs {
+    newer_docs(
+        plan,
+        &world.authorities,
+        &world.refreshed,
+        &world.net.dir.docs,
+    )
+}
+
 fn docs(plan: &Plan, authorities: &[Authority], descs: &[RelayDesc]) -> dirauth::Docs {
     docs_at(plan, authorities, descs, VALID_AFTER_S)
 }
@@ -852,6 +995,7 @@ fn docs_at(
         congestion_control: plan.congestion_control,
         future_protocols: plan.fault == Fault::ObsoleteSoftware,
         shared_random: Some(SHARED_RANDOM),
+        desc_len_max: (plan.onion == Some(OnionBehavior::Large)).then_some(DESC_LEN_MAX_LARGE),
     };
     let signers: Vec<usize> = (0..authorities.len()).collect();
     let descs = &listed(plan, descs);
@@ -954,6 +1098,15 @@ pub fn transport(world: &World, plan: &Plan) -> SimTransport {
 pub struct Fs {
     pub files: BTreeMap<Key, Vec<u8>>,
     fault: Fault,
+    tear: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MdFileCheck {
+    pub unstored: usize,
+    pub live_bytes: u64,
+    pub waste_bytes: u64,
+    pub loaded: bool,
 }
 
 impl Fs {
@@ -968,6 +1121,24 @@ impl Fs {
                 .map(Vec::as_slice)
                 .ok_or(StorageError::Missing),
         }
+    }
+
+    fn append(&mut self, key: Key, offset_bytes: u64, bytes: &[u8]) -> Result<bool, StorageError> {
+        if self.fault == Fault::FullDisk {
+            return Err(StorageError::Full);
+        }
+        let file = self.files.entry(key).or_default();
+        let offset = usize::try_from(offset_bytes).map_err(|_| StorageError::AccessFailed)?;
+        if file.len() < offset {
+            return Err(StorageError::AccessFailed);
+        }
+        file.truncate(offset);
+        if std::mem::take(&mut self.tear) {
+            file.extend_from_slice(bytes.get(..=bytes.len().div_ceil(2)).unwrap_or(bytes));
+            return Ok(true);
+        }
+        file.extend_from_slice(bytes);
+        Ok(false)
     }
 
     fn store(&mut self, key: Key, bytes: Vec<u8>) -> Result<(), StorageError> {
@@ -1002,6 +1173,7 @@ pub struct Driver {
     pub net: Network,
     links: BTreeMap<ConnId, Link>,
     pending: Vec<Pending>,
+    late_stores: Option<LateStores>,
     pub fs: Fs,
     rng: Drbg,
     transcript: Sha256,
@@ -1021,6 +1193,8 @@ pub struct Driver {
     exiting: bool,
     hung_up: bool,
     refuse_until_ms: Option<u64>,
+    latency_ms: u64,
+    delayed: BTreeMap<ConnId, VecDeque<(u64, Vec<u8>)>>,
 }
 
 fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
@@ -1069,7 +1243,9 @@ impl Driver {
             fs: Fs {
                 files,
                 fault: plan.fault,
+                tear: false,
             },
+            late_stores: late_stores(seed),
             rng: seeded(seed, b"client-driver"),
             transcript: Sha256::new(),
             mono_ms: 0,
@@ -1088,6 +1264,8 @@ impl Driver {
             exiting: false,
             hung_up: false,
             refuse_until_ms: None,
+            latency_ms: plan.latency_ms,
+            delayed: BTreeMap::new(),
         }
     }
 
@@ -1131,27 +1309,11 @@ impl Driver {
 
     fn on_output(&mut self, output: Output) {
         match output {
-            Output::Connect { conn, address } => {
-                let relay = self.relay_at(address);
-                if let Some(relay) = relay {
-                    self.observed.connects.push(relay);
-                }
-                if relay.is_some_and(|relay| silent(self.fs.fault, relay)) {
-                    return;
-                }
-                let flapping = self.fs.fault == Fault::GuardsFlap && self.mono_ms < GUARDS_BACK_MS;
-                let down = self.network_down();
-                self.observed.down_connects += u32::from(down);
-                let ok = !down
-                    && relay.is_some_and(|relay| {
-                        !self.refused.contains(&relay) && (!flapping || relay >= GUARDS)
-                    });
-                if let (true, Some(relay)) = (ok, relay) {
-                    self.links.insert(conn, Link::new(relay));
-                }
-                self.pending.push(Pending::Connected(conn, ok));
-            }
+            Output::Connect { conn, address } => self.on_connect(conn, address),
             Output::Send { conn, bytes } => {
+                if self.observed.bootstrapped > 0 {
+                    self.observed.sent_after_ready_len += bytes.len() as u64;
+                }
                 if let Some(link) = self.links.get_mut(&conn) {
                     link.from_client.extend_from_slice(&bytes);
                 }
@@ -1160,18 +1322,16 @@ impl Driver {
                 self.links.remove(&conn);
             }
             Output::WakeAt { now_ms } => self.wake_ms = Some(now_ms),
-            Output::Load { key } => self.pending.push(Pending::Loaded(key)),
-            Output::Store { key, bytes } => {
-                let small = matches!(key, Key::Guards | Key::Cbt);
-                if small && self.fs.files.get(&key) == Some(&bytes) {
-                    self.observed.redundant_stores += 1;
-                }
-                if key == Key::Guards && !self.exiting {
-                    self.observed.guard_stores_ms.push(self.mono_ms);
-                }
-                let result = self.fs.store(key, bytes);
-                self.pending.push(Pending::Stored(key, result));
+            Output::Load { key } => {
+                self.note_md_reread(key);
+                self.pending.push(Pending::Loaded(key));
             }
+            Output::Store { key, bytes } => self.on_store(key, bytes),
+            Output::Append {
+                key,
+                offset_bytes,
+                bytes,
+            } => self.on_append(key, offset_bytes, &bytes),
             Output::Progress { text } => self.observed.progress.push(text),
             Output::Span(span) => self.observed.spans.push(span),
             Output::Bootstrapped => {
@@ -1181,15 +1341,16 @@ impl Driver {
             Output::Opened { request, stream } => self.on_opened(request, stream),
             Output::Connected { .. } => {}
             Output::Data { stream, bytes } => {
-                if let Some(request) = self.requests.get(&stream) {
-                    if *request == JOIN_REQUEST {
+                if let Some(&request) = self.requests.get(&stream) {
+                    if request == JOIN_REQUEST {
                         self.observed.join_answered_ms.get_or_insert(self.mono_ms);
                     }
-                    self.observed
-                        .echoed
-                        .entry(*request)
-                        .or_default()
-                        .extend_from_slice(&bytes);
+                    let echoed = self.observed.echoed.entry(request).or_default();
+                    echoed.extend_from_slice(&bytes);
+                    let echoed_len = echoed.len();
+                    if self.observed.sent.get(&request).map(Vec::len) == Some(echoed_len) {
+                        self.observed.answered_ms.insert(request, self.mono_ms);
+                    }
                 }
             }
             Output::Ended { stream, kind } => {
@@ -1209,6 +1370,86 @@ impl Driver {
                 }
             }
         }
+    }
+
+    fn on_connect(&mut self, conn: ConnId, address: SocketAddr) {
+        let relay = self.relay_at(address);
+        if let Some(relay) = relay {
+            self.observed.connects.push(relay);
+        }
+        if relay.is_some_and(|relay| silent(self.fs.fault, relay)) {
+            return;
+        }
+        let flapping = self.fs.fault == Fault::GuardsFlap && self.mono_ms < GUARDS_BACK_MS;
+        let down = self.network_down();
+        self.observed.down_connects += u32::from(down);
+        let ok = !down
+            && relay.is_some_and(|relay| {
+                !self.refused.contains(&relay) && (!flapping || relay >= GUARDS)
+            });
+        if let (true, Some(relay)) = (ok, relay) {
+            self.links.insert(conn, Link::new(relay));
+        }
+        self.pending.push(Pending::Connected(conn, ok));
+    }
+
+    fn on_store(&mut self, key: Key, bytes: Vec<u8>) {
+        let small = matches!(key, Key::Guards | Key::Cbt);
+        if small && self.fs.files.get(&key) == Some(&bytes) {
+            self.observed.redundant_stores += 1;
+        }
+        if key == Key::Guards && !self.exiting {
+            self.observed.guard_stores_ms.push(self.mono_ms);
+        }
+        self.note_md_reread(key);
+        let result = self.fs.store(key, bytes);
+        self.reply_stored(key, result);
+    }
+
+    fn note_md_reread(&mut self, key: Key) {
+        let held = self.fs.files.get(&key).is_some_and(|file| !file.is_empty());
+        if key != Key::Microdescs || !held || self.observed.bootstrapped == 0 {
+            return;
+        }
+        if self.observed.md_write_failures == 0 {
+            let check = md_file_check(&self.fs.files, &self.net.dir.docs, false);
+            self.observed.md_rereads.push(check);
+        }
+    }
+
+    fn reply_stored(&mut self, key: Key, result: Result<(), StorageError>) {
+        if key == Key::Microdescs && result.is_err() {
+            self.observed.md_write_failures += 1;
+        }
+        match &mut self.late_stores {
+            Some(late) => late.held.push((key, result)),
+            None => self.pending.push(Pending::Stored(key, result)),
+        }
+    }
+
+    fn release_late_stores(&mut self) -> bool {
+        let Some(LateStores { rng, held }) = &mut self.late_stores else {
+            return false;
+        };
+        // Bound: each pass releases one of the held replies.
+        while !held.is_empty() && rng.draw(2) == 0 {
+            let at = usize::try_from(rng.draw(held.len() as u64)).unwrap_or(0);
+            let (key, result) = held.remove(at);
+            self.pending.push(Pending::Stored(key, result));
+        }
+        !held.is_empty()
+    }
+
+    fn on_append(&mut self, key: Key, offset_bytes: u64, bytes: &[u8]) {
+        let result = match self.fs.append(key, offset_bytes, bytes) {
+            Ok(true) => {
+                self.observed.torn_appends += 1;
+                Err(StorageError::AccessFailed)
+            }
+            Ok(false) => Ok(()),
+            Err(error) => Err(error),
+        };
+        self.reply_stored(key, result);
     }
 
     fn on_opened(&mut self, request: RequestId, stream: StreamId) {
@@ -1271,8 +1512,9 @@ impl Driver {
 
     fn deliver_pending(&mut self) -> bool {
         let wrote = self.write_unsent();
+        let late = self.release_late_stores();
         let pending = std::mem::take(&mut self.pending);
-        let any = wrote || !pending.is_empty();
+        let any = wrote || late || !pending.is_empty();
         for item in pending {
             match item {
                 Pending::Connected(conn, true) => self.feed(Input::Connected { conn }),
@@ -1291,17 +1533,23 @@ impl Driver {
         let conns: Vec<ConnId> = self.links.keys().copied().collect();
         let mut any = false;
         self.net.now_s = now(self.mono_ms, self.relay_offset_s).wall_s;
+        self.net.now_ms = self.mono_ms;
         for conn in conns {
             let Some(link) = self.links.get_mut(&conn) else {
                 continue;
             };
             self.net.serve(link);
-            let available = link.to_client.len();
+            let Some(arrived) = self.arrived(conn) else {
+                continue;
+            };
+            let available = arrived.len();
             if available == 0 {
                 continue;
             }
             let take = 1 + pick(&mut self.rng, available as u64);
-            let chunk: Vec<u8> = link.to_client.drain(..take).collect();
+            let chunk: Vec<u8> = self
+                .arrived(conn)
+                .map_or_else(Vec::new, |arrived| arrived.drain(..take).collect());
             any = true;
             self.feed(Input::Received {
                 conn,
@@ -1310,6 +1558,41 @@ impl Driver {
         }
         self.stamp_stalls();
         any
+    }
+
+    fn delays(&self) -> bool {
+        self.latency_ms > 0 && self.observed.bootstrapped > 0
+    }
+
+    fn arrived(&mut self, conn: ConnId) -> Option<&mut Vec<u8>> {
+        if !self.delays() {
+            return self.links.get_mut(&conn).map(|link| &mut link.to_client);
+        }
+        let link = self.links.get_mut(&conn)?;
+        let queue = self.delayed.entry(conn).or_default();
+        if !link.to_client.is_empty() {
+            let bytes = std::mem::take(&mut link.to_client);
+            queue.push_back((self.mono_ms + self.latency_ms, bytes));
+        }
+        let mut due = Vec::new();
+        // Bound: each turn removes one queued chunk.
+        while let Some((at_ms, _)) = queue.front() {
+            if *at_ms > self.mono_ms {
+                break;
+            }
+            if let Some((_, bytes)) = queue.pop_front() {
+                due.extend_from_slice(&bytes);
+            }
+        }
+        link.arrived.extend_from_slice(&due);
+        Some(&mut link.arrived)
+    }
+
+    fn in_flight(&self) -> bool {
+        self.delayed
+            .iter()
+            .any(|(conn, queue)| self.links.contains_key(conn) && !queue.is_empty())
+            || self.links.values().any(|link| !link.arrived.is_empty())
     }
 
     fn stamp_stalls(&mut self) {
@@ -1396,11 +1679,16 @@ impl Driver {
     }
 
     fn done(&self, opens: usize) -> bool {
+        let answered = |request: &u64| {
+            self.observed.sent.get(request).map(Vec::len)
+                == self.observed.echoed.get(request).map(Vec::len)
+        };
         let ended = self
             .observed
             .opened
-            .values()
-            .filter(|stream| matches!(self.observed.ended.get(&stream.0), Some(Some(_))))
+            .iter()
+            .filter(|(request, _)| !answered(request))
+            .filter(|(_, stream)| matches!(self.observed.ended.get(&stream.0), Some(Some(_))))
             .count();
         let opens = opens + self.observed.wait_opens;
         let resolved = self.observed.failed.len()
@@ -1438,6 +1726,7 @@ impl Driver {
 
     fn hang_up_guards(&mut self) {
         self.hung_up = true;
+        self.observed.hung_up_ms = Some(self.mono_ms);
         let guards: Vec<ConnId> = self
             .links
             .iter()
@@ -1467,6 +1756,13 @@ impl Driver {
             .filter(|link| self.net.holds_no_path(link))
             .count();
         self.observed.idle_links = Some(idle);
+    }
+
+    fn judge_silence(&mut self) {
+        self.net.now_ms = self.mono_ms;
+        for link in self.links.values() {
+            self.net.judge_silence(link);
+        }
     }
 
     fn refresh_in_flight(&self) -> bool {
@@ -1591,6 +1887,7 @@ impl Driver {
             }
             let busy = delivered
                 || exchanged
+                || self.in_flight()
                 || self.links.values().any(|link| !link.from_client.is_empty());
             if !self.tick(busy) {
                 break;
@@ -1633,6 +1930,7 @@ impl Driver {
             self.observed.refresh_unended = self.refresh_in_flight();
         }
         self.measure_idle_links();
+        self.judge_silence();
         if plan.exit == Exit::Kill {
             self.observed.held_consensus_len = self.client.held_consensus_len();
             self.observed.held_microdesc_len = self.client.held_microdesc_len();
@@ -1706,10 +2004,7 @@ impl Driver {
         if let Some(deadline_ms) = self.stall_deadline_ms()
             && deadline_ms > self.mono_ms
         {
-            self.mono_ms = deadline_ms;
-            self.feed(Input::Tick {
-                now: now(self.mono_ms, self.wall_offset_s),
-            });
+            self.idle(deadline_ms - self.mono_ms);
             self.deliver_pending();
             self.exchange();
         }
@@ -1779,6 +2074,7 @@ impl Driver {
         };
         self.pump(STEPS_MAX, md_settled);
         self.measure_idle_links();
+        self.judge_silence();
         self.save_on_exit();
         self.observed.refresh_echoed =
             self.observed.echoed.get(&request) == self.observed.sent.get(&request);
@@ -1812,14 +2108,7 @@ impl Driver {
             .filter(|(index, _)| !dropped.contains(index))
             .map(|(_, desc)| desc.clone())
             .collect();
-        let mut newer = docs_at(plan, &self.authorities, &listed, REFRESH_VALID_AFTER_S);
-        for (digest, text) in &self.net.dir.docs.microdescs {
-            newer
-                .microdescs
-                .entry(*digest)
-                .or_insert_with(|| text.clone());
-        }
-        newer
+        newer_docs(plan, &self.authorities, &listed, &self.net.dir.docs)
     }
 
     fn pump(&mut self, steps: u32, done: impl Fn(&Self) -> bool) {
@@ -1834,6 +2123,7 @@ impl Driver {
             let exchanged = self.exchange();
             let busy = delivered
                 || exchanged
+                || self.in_flight()
                 || self.links.values().any(|link| !link.from_client.is_empty());
             if !self.tick(busy) {
                 return;
@@ -1914,6 +2204,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         files.insert(Key::Cbt, bytes.clone());
     }
     let mut driver = Driver::new(seed, &plan, cold, files);
+    driver.fs.tear = plan.fault == Fault::TornAppend;
     driver.run(&plan);
     let mut served = None;
     if plan.refresh && driver.observed.bootstrapped == 1 && driver.observed.boot_failure.is_none() {
@@ -1924,7 +2215,9 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
     observed.dropped_unlisted =
         dropped_unlisted(&driver.fs.files, &driver.net, &observed.refresh_dropped);
     observed.events = std::mem::take(&mut driver.net.events);
+    observed.padding = std::mem::take(&mut driver.net.padding);
     observed.stored = driver.fs.files.clone();
+    observed.md_file = Some(md_file_check(&driver.fs.files, &driver.net.dir.docs, false));
     let mut transcript = driver.transcript;
     if plan.warm != Warm::Cold && observed.bootstrapped == 1 {
         let warm_plan = Plan {
@@ -1959,7 +2252,12 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
             .filter(|digest| stored.contains(digest))
             .count();
         observed.warm_connects = std::mem::take(&mut warm.observed.connects);
+        observed.md_file = Some(md_file_check(&warm.fs.files, &warm.net.dir.docs, true));
         observed.warm_events = std::mem::take(&mut warm.net.events);
+        let warm_padding = std::mem::take(&mut warm.net.padding);
+        observed.padding.cells += warm_padding.cells;
+        observed.padding.negotiations += warm_padding.negotiations;
+        observed.padding.faults.extend(warm_padding.faults);
         transcript.update(&warm.transcript.finalize());
     }
     Outcome {
@@ -1969,7 +2267,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
     }
 }
 
-fn md_requests(events: &[Event]) -> impl Iterator<Item = [u8; 32]> + '_ {
+pub fn md_requests(events: &[Event]) -> impl Iterator<Item = [u8; 32]> + '_ {
     events
         .iter()
         .filter_map(|event| match event {
@@ -1984,7 +2282,61 @@ fn md_requests(events: &[Event]) -> impl Iterator<Item = [u8; 32]> + '_ {
         })
 }
 
-fn stored_md_digests(files: &BTreeMap<Key, Vec<u8>>, docs: &dirauth::Docs) -> BTreeSet<[u8; 32]> {
+struct LateStores {
+    rng: Drbg,
+    held: Vec<(Key, Result<(), StorageError>)>,
+}
+
+fn late_stores(seed: u64) -> Option<LateStores> {
+    let mut rng = seeded(seed, b"client-store-replies");
+    (rng.draw(LATE_STORES_ONE_IN) == 0).then(|| LateStores {
+        rng,
+        held: Vec::new(),
+    })
+}
+
+pub fn md_file_check(
+    files: &BTreeMap<Key, Vec<u8>>,
+    docs: &dirauth::Docs,
+    loaded: bool,
+) -> MdFileCheck {
+    let file = files.get(&Key::Microdescs).map_or(&[][..], Vec::as_slice);
+    let text = String::from_utf8_lossy(file);
+    let listed: BTreeSet<[u8; 32]> = anon_rpc_tor::dir::Consensus::parse(&docs.consensus)
+        .map(|consensus| {
+            consensus
+                .relays
+                .iter()
+                .map(|relay| relay.md_digest)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut held = BTreeSet::new();
+    let mut check = MdFileCheck {
+        loaded,
+        ..MdFileCheck::default()
+    };
+    for document in anon_rpc_tor::dir::microdescs(&text) {
+        let len_bytes = u64::try_from(document.text.len()).expect("a length");
+        let digest = anon_rpc_tor::dir::microdesc_digest(document.text);
+        let live = document.parsed.is_ok() && listed.contains(&digest);
+        if live && held.insert(digest) {
+            check.live_bytes += len_bytes;
+        } else {
+            check.waste_bytes += len_bytes;
+        }
+    }
+    check.unstored = listed
+        .iter()
+        .filter(|digest| docs.microdescs.contains_key(*digest) && !held.contains(*digest))
+        .count();
+    check
+}
+
+pub fn stored_md_digests(
+    files: &BTreeMap<Key, Vec<u8>>,
+    docs: &dirauth::Docs,
+) -> BTreeSet<[u8; 32]> {
     let Some(file) = files.get(&Key::Microdescs) else {
         return BTreeSet::new();
     };

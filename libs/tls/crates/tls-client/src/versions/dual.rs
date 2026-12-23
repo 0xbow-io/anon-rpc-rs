@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use super::hello;
@@ -24,9 +25,25 @@ use crate::tls12::handshake::{MAX_GROUPS_12, MAX_SUITES_12, Offer12};
 use crate::transcript;
 use crate::verify::{self, Authenticator};
 
-const GROUPS_12: [NamedGroup; 2] = [NamedGroup::X25519, NamedGroup::Secp256r1];
 const CCS_RECORD: [u8; 6] = [20, 3, 3, 0, 1, 1];
-const _: () = assert!(GROUPS_12.len() <= MAX_GROUPS_12);
+const _: () = assert!(ecdhe_groups() <= MAX_GROUPS_12);
+
+const fn ecdhe(group: NamedGroup) -> bool {
+    group.parts().mlkem.is_none()
+}
+
+const fn ecdhe_groups() -> usize {
+    let mut n = 0;
+    let mut rest: &[NamedGroup] = &NamedGroup::ALL;
+    // Bound: each turn drops one of the `NamedGroup::ALL.len()` groups.
+    while let [group, tail @ ..] = rest {
+        if ecdhe(*group) {
+            n += 1;
+        }
+        rest = tail;
+    }
+    n
+}
 
 type Step<'c, P, V> = fn(&mut Dual<'c, P, V>, &[u8]) -> Result<usize, Error>;
 
@@ -38,10 +55,15 @@ struct Hello<P: Provider> {
     inbox: Inbox,
 }
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a TLS 1.3 connection is the phase a client spends its life in, and boxing it too \
+              takes more heap per connection than it saves"
+)]
 enum Phase<P: Provider> {
     Hello(Hello<P>),
     Tls13(Connection<P>),
-    Tls12(Connection12<P>),
+    Tls12(Box<Connection12<P>>),
     Failed(Error, Vec<u8>),
     Closed(Vec<u8>),
 }
@@ -71,7 +93,7 @@ fn suites_12(suites: &[CipherSuite]) -> ([u16; MAX_SUITES_12], usize) {
 fn groups_12(groups: &[NamedGroup]) -> ([u16; MAX_GROUPS_12], usize) {
     let mut out = [0u16; MAX_GROUPS_12];
     let mut n = 0;
-    for g in groups.iter().filter(|g| GROUPS_12.contains(g)) {
+    for g in groups.iter().filter(|g| ecdhe(**g)) {
         if let Some(slot) = out.get_mut(n) {
             *slot = g.code();
             n += 1;
@@ -163,7 +185,7 @@ fn decide<P: PrfProvider, V: Authenticator<P>>(
             Phase::Tls13(c)
         }
         Version::Tls12 => {
-            let mut c = Connection12::new(h.out, h.first, h.offer_12);
+            let mut c = Box::new(Connection12::new(h.out, h.first, h.offer_12));
             let _ = c.input(env, &h.inbox.rx);
             Phase::Tls12(c)
         }
@@ -429,6 +451,14 @@ impl<'c, P: Provider, V: Authenticator<P>> Dual<'c, P, V> {
             Phase::Tls12(c) => c.write(data),
             Phase::Failed(e, _) => Err(*e),
             Phase::Hello(_) | Phase::Closed(_) => Err(Error::Closed),
+        }
+    }
+
+    pub(super) fn release_buffers(&mut self) {
+        match &mut self.phase {
+            Phase::Tls13(c) => c.release_buffers(),
+            Phase::Tls12(c) => c.release_buffers(),
+            Phase::Hello(_) | Phase::Failed(..) | Phase::Closed(_) => {}
         }
     }
 

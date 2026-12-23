@@ -172,6 +172,10 @@ inductive Used {E T : Type} (e : Entropy E) (tinst : _root_.tls_client.verify.Se
       (h : _root_.tls_client.client.Client.consume_output (floor e) (authenticator e tinst) x n =
         ok y) :
       Used e tinst p config server y rcv dlv
+  | release {x rcv dlv y} (hx : Used e tinst p config server x rcv dlv)
+      (h : _root_.tls_client.client.Client.release_buffers (floor e) (authenticator e tinst) x =
+        ok y) :
+      Used e tinst p config server y rcv dlv
 
 theorem of_ok {α : Type} {m : Result α} {a : α} {q : α → Prop} (h : m = ok a) (hs : m ⦃ q ⦄) :
     q a := by
@@ -212,6 +216,10 @@ theorem used_runs {E T : Type} {e : Entropy E} {tinst : _root_.tls_client.verify
   | consume _ hn h ih =>
     obtain ⟨h', c, h1, h2⟩ := ih
     exact ⟨h', c, h1, (of_ok h (client_consume_spec h2 _ hn)).1⟩
+  | release _ h ih =>
+    rw [client_release_buffers_spec] at h
+    obtain rfl := Result.ok_injective h
+    exact ih
 
 /-- **The client the SDK ships, end to end.** A client over `Floor<E>` and a store of `roots` then
 `second`, after any calls, that reports it is connected: the server's octets make RFC 9846's client

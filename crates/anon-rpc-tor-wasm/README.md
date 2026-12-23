@@ -88,7 +88,8 @@ inside the driver makes the driver self-referential.
 
 A `fetch` call becomes one Tor stream to the URL's host and port. The
 module writes the request with `Host`, `Connection: close` and, when there
-is a body, `Content-Length`; it drops the caller's hop-by-hop headers. For
+is a body, `Content-Length`; it drops the caller's fields that
+`http1::SET_BY_CLIENT` lists, as the native client does. For
 `https` it runs `tls-client` over the stream with the Mozilla roots and
 ALPN `http/1.1`. The response head, each body piece and the end go back to
 the worker as actions, so the response streams. The module follows no

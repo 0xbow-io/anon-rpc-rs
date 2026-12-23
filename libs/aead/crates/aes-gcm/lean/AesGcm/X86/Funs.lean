@@ -78,7 +78,7 @@ def Array.Insts.Ct_wipeWipeWipe {T : Type _} (N : Std.Usize) (WipeInst :
 }
 
 /-- [aes_gcm::aes::{impl core::cmp::PartialEq<aes_gcm::aes::Backend> for aes_gcm::aes::Backend}::eq]:
-    Source: 'src/aes/mod.rs', lines 106:29-106:38
+    Source: 'src/aes/mod.rs', lines 114:29-114:38
     Visibility: public -/
 def aes.Backend.Insts.CoreCmpPartialEqBackend.eq
   (self : aes.Backend) (other : aes.Backend) : Result Bool := do
@@ -87,7 +87,7 @@ def aes.Backend.Insts.CoreCmpPartialEqBackend.eq
   ok (self1 = other1)
 
 /-- Trait implementation: [aes_gcm::aes::{impl core::cmp::PartialEq<aes_gcm::aes::Backend> for aes_gcm::aes::Backend}]
-    Source: 'src/aes/mod.rs', lines 106:29-106:38 -/
+    Source: 'src/aes/mod.rs', lines 114:29-114:38 -/
 @[reducible]
 impl_def aes.Backend.Insts.CoreCmpPartialEqBackend : core.cmp.PartialEq
   aes.Backend aes.Backend := {
@@ -97,7 +97,7 @@ impl_def aes.Backend.Insts.CoreCmpPartialEqBackend : core.cmp.PartialEq
 }
 
 /-- [aes_gcm::aes::{aes_gcm::aes::Backend}::detect]:
-    Source: 'src/aes/mod.rs', lines 116:4-126:5 -/
+    Source: 'src/aes/mod.rs', lines 124:4-134:5 -/
 def aes.Backend.detect : Result aes.Backend := do
   let b ← aes.x86.available
   if b
@@ -105,7 +105,7 @@ def aes.Backend.detect : Result aes.Backend := do
   else ok aes.Backend.Portable
 
 /-- [aes_gcm::aes::{impl core::ops::drop::Drop for aes_gcm::aes::Aes}::drop]:
-    Source: 'src/aes/mod.rs', lines 299:4-307:5
+    Source: 'src/aes/mod.rs', lines 307:4-315:5
     Visibility: public -/
 def aes.Aes.Insts.CoreOpsDropDrop.drop (self : aes.Aes) : Result aes.Aes := do
   match self.schedule with
@@ -121,7 +121,7 @@ def aes.Aes.Insts.CoreOpsDropDrop.drop (self : aes.Aes) : Result aes.Aes := do
     ok { self with schedule := (aes.Schedule.AesNi keys1) }
 
 /-- [aes_gcm::aes::{aes_gcm::aes::Aes}::new]:
-    Source: 'src/aes/mod.rs', lines 170:4-185:5 -/
+    Source: 'src/aes/mod.rs', lines 178:4-193:5 -/
 def aes.Aes.new
   (key : Slice Std.U8) (backend : aes.Backend) : Result aes.Aes := do
   let i := Slice.len key
@@ -139,7 +139,7 @@ def aes.Aes.new
     ok { rounds, schedule := (aes.Schedule.AesNi keys) }
 
 /-- [aes_gcm::aes::{aes_gcm::aes::Aes}::backend]:
-    Source: 'src/aes/mod.rs', lines 187:4-195:5 -/
+    Source: 'src/aes/mod.rs', lines 195:4-203:5 -/
 def aes.Aes.backend (self : aes.Aes) : Result aes.Backend := do
   match self.schedule with
   | aes.Schedule.Portable _ => ok aes.Backend.Portable
@@ -159,7 +159,7 @@ def sse.to_u128 (value : core.core_arch.x86.__m128i) : Result Std.U128 := do
   ok (i3 ||| i4)
 
 /-- [aes_gcm::aes::x86::octets]:
-    Source: 'src/aes/x86.rs', lines 33:0-35:1 -/
+    Source: 'src/aes/x86.rs', lines 34:0-36:1 -/
 def aes.x86.octets
   (value : core.core_arch.x86.__m128i) : Result (Array Std.U8 16#usize) := do
   let i ← sse.to_u128 value
@@ -174,14 +174,14 @@ def sse.from_u128 (value : Std.U128) : Result core.core_arch.x86.__m128i := do
   core.core_arch.x86.sse2._mm_set_epi64x i1 i2
 
 /-- [aes_gcm::aes::x86::load]:
-    Source: 'src/aes/x86.rs', lines 27:0-29:1 -/
+    Source: 'src/aes/x86.rs', lines 28:0-30:1 -/
 def aes.x86.load
   (block : Array Std.U8 16#usize) : Result core.core_arch.x86.__m128i := do
   let i ← lift (core.num.U128.from_le_bytes block)
   sse.from_u128 i
 
 /-- [aes_gcm::aes::x86::encrypt4_aesni]: loop body 0:
-    Source: 'src/aes/x86.rs', lines 59:4-62:5 -/
+    Source: 'src/aes/x86.rs', lines 60:4-63:5 -/
 @[rust_loop_body]
 def aes.x86.encrypt4_aesni_loop0.body
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
@@ -199,7 +199,7 @@ def aes.x86.encrypt4_aesni_loop0.body
   else ok (done rk)
 
 /-- [aes_gcm::aes::x86::encrypt4_aesni]: loop 0:
-    Source: 'src/aes/x86.rs', lines 59:4-62:5 -/
+    Source: 'src/aes/x86.rs', lines 60:4-63:5 -/
 @[rust_loop]
 def aes.x86.encrypt4_aesni_loop0
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
@@ -211,7 +211,7 @@ def aes.x86.encrypt4_aesni_loop0
     (rk, i)
 
 /-- [aes_gcm::aes::x86::encrypt4_aesni]: loop body 1:
-    Source: 'src/aes/x86.rs', lines 71:4-77:5 -/
+    Source: 'src/aes/x86.rs', lines 72:4-78:5 -/
 @[rust_loop_body]
 def aes.x86.encrypt4_aesni_loop1.body
   (rounds : Std.Usize) (rk : Array core.core_arch.x86.__m128i 15#usize)
@@ -239,7 +239,7 @@ def aes.x86.encrypt4_aesni_loop1.body
   else ok (done s)
 
 /-- [aes_gcm::aes::x86::encrypt4_aesni]: loop 1:
-    Source: 'src/aes/x86.rs', lines 71:4-77:5 -/
+    Source: 'src/aes/x86.rs', lines 72:4-78:5 -/
 @[rust_loop]
 def aes.x86.encrypt4_aesni_loop1
   (rounds : Std.Usize) (rk : Array core.core_arch.x86.__m128i 15#usize)
@@ -251,7 +251,7 @@ def aes.x86.encrypt4_aesni_loop1
     (s, round)
 
 /-- [aes_gcm::aes::x86::encrypt4_aesni]: loop body 2:
-    Source: 'src/aes/x86.rs', lines 81:4-84:5 -/
+    Source: 'src/aes/x86.rs', lines 82:4-85:5 -/
 @[rust_loop_body]
 def aes.x86.encrypt4_aesni_loop2.body
   (rounds : Std.Usize) (rk : Array core.core_arch.x86.__m128i 15#usize)
@@ -272,7 +272,7 @@ def aes.x86.encrypt4_aesni_loop2.body
   else ok (done out)
 
 /-- [aes_gcm::aes::x86::encrypt4_aesni]: loop 2:
-    Source: 'src/aes/x86.rs', lines 81:4-84:5 -/
+    Source: 'src/aes/x86.rs', lines 82:4-85:5 -/
 @[rust_loop]
 def aes.x86.encrypt4_aesni_loop2
   (rounds : Std.Usize) (rk : Array core.core_arch.x86.__m128i 15#usize)
@@ -285,7 +285,7 @@ def aes.x86.encrypt4_aesni_loop2
     (out, k)
 
 /-- [aes_gcm::aes::x86::encrypt4_aesni]:
-    Source: 'src/aes/x86.rs', lines 51:0-86:1 -/
+    Source: 'src/aes/x86.rs', lines 52:0-87:1 -/
 def aes.x86.encrypt4_aesni
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (blocks : Array (Array Std.U8 16#usize) 4#usize) :
@@ -318,7 +318,7 @@ def aes.x86.encrypt4_aesni
   aes.x86.encrypt4_aesni_loop2 rounds rk1 s out 0#usize
 
 /-- [aes_gcm::aes::x86::encrypt4]:
-    Source: 'src/aes/x86.rs', lines 37:0-44:1 -/
+    Source: 'src/aes/x86.rs', lines 38:0-45:1 -/
 def aes.x86.encrypt4
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (blocks : Array (Array Std.U8 16#usize) 4#usize) :
@@ -329,7 +329,7 @@ def aes.x86.encrypt4
   aes.x86.encrypt4_aesni keys rounds blocks
 
 /-- [aes_gcm::aes::{aes_gcm::aes::Aes}::encrypt4]:
-    Source: 'src/aes/mod.rs', lines 197:4-212:5 -/
+    Source: 'src/aes/mod.rs', lines 205:4-220:5 -/
 def aes.Aes.encrypt4
   (self : aes.Aes) (blocks : Array (Array Std.U8 16#usize) 4#usize) :
   Result (Array (Array Std.U8 16#usize) 4#usize)
@@ -349,7 +349,7 @@ def aes.Aes.encrypt4
   | aes.Schedule.AesNi keys => aes.x86.encrypt4 keys self.rounds blocks
 
 /-- [aes_gcm::aes::{aes_gcm::aes::Aes}::gctr]:
-    Source: 'src/aes/mod.rs', lines 221:4-227:5 -/
+    Source: 'src/aes/mod.rs', lines 229:4-235:5 -/
 def aes.Aes.gctr
   (self : aes.Aes) (j0 : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
   Result ((Option (Array Std.U8 16#usize)) × (Slice Std.U8))
@@ -357,7 +357,7 @@ def aes.Aes.gctr
   ok (none, buffer)
 
 /-- [aes_gcm::aes::{aes_gcm::aes::Aes}::encrypt1]:
-    Source: 'src/aes/mod.rs', lines 255:4-266:5 -/
+    Source: 'src/aes/mod.rs', lines 263:4-274:5 -/
 def aes.Aes.encrypt1
   (self : aes.Aes) (block : Array Std.U8 16#usize) :
   Result (Array Std.U8 16#usize)

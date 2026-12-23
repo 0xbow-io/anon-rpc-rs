@@ -23,11 +23,13 @@
  * anon_rpc_request_body_write and anon_rpc_queue_wait) need a thread of the
  * caller's that is not running an asynchronous runtime;
  * anon_rpc_operation_cancel, anon_rpc_body_cancel, anon_rpc_worker_close
- * and anon_rpc_queue_close wake them from another thread. The library runs
- * one event-loop thread of its own, anon-rpc-c-abi, started on first use,
- * and never calls back into the caller. A blocking export called on that
- * thread fails with ANON_RPC_STATUS_INTERNAL_ERROR rather than wait on
- * itself.
+ * and anon_rpc_queue_close wake them from another thread. An operation
+ * runs on its worker's network thread; a replacing worker shares one with
+ * the workers it starts. Calls of a pool's groups run on the library's own
+ * event-loop thread, anon-rpc-c-abi, started on first use. The library
+ * never calls back into the caller. A blocking export called on one of the
+ * library's threads fails with ANON_RPC_STATUS_INTERNAL_ERROR rather than
+ * wait on itself.
  *
  * Completion queues. One caller thread can serve every operation and body:
  * anon_rpc_operation_notify and anon_rpc_body_notify post the caller's

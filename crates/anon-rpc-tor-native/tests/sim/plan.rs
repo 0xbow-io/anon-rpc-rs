@@ -10,6 +10,7 @@ pub const PAYLOAD_LEN_MAX: usize = 200_000;
 pub const READ_DELAY_MS_MAX: u64 = 2_000;
 pub const BURST_OPENS: u64 = 90;
 pub const BURST_PAYLOAD_LEN: usize = 600;
+pub const REFRESH_PAYLOAD_LEN: usize = 4_096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
@@ -37,6 +38,16 @@ pub enum Upgrade {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refresh {
+    Clean,
+    AppendFull,
+    AppendRefused,
+    PowerLossCut,
+    PowerLossPartial,
+    CacheDeleted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpensAt {
     AfterBoot,
     BeforeBoot,
@@ -60,6 +71,7 @@ pub struct Plan {
     pub idle: bool,
     pub opens_at: OpensAt,
     pub upgrade: Option<Upgrade>,
+    pub refresh: Option<Refresh>,
 }
 
 pub fn seeded(seed: u64, label: &[u8]) -> Drbg {
@@ -148,6 +160,7 @@ fn drawn_plan(seed: u64) -> Plan {
         idle: rng.draw(3) == 0,
         opens_at: OpensAt::AfterBoot,
         upgrade: None,
+        refresh: None,
     };
     plan.upgrade = upgrade(&mut rng, fault);
     if plan.upgrade.is_some() {
@@ -188,6 +201,33 @@ pub fn refusing(seed: u64) -> Plan {
     }
 }
 
+pub fn refresh_plan(seed: u64) -> Plan {
+    let mut rng = seeded(seed, b"native-refresh");
+    let refresh = match rng.draw(6) {
+        0 => Refresh::AppendFull,
+        1 => Refresh::AppendRefused,
+        2 => Refresh::PowerLossCut,
+        3 => Refresh::PowerLossPartial,
+        4 => Refresh::CacheDeleted,
+        _ => Refresh::Clean,
+    };
+    Plan {
+        fault: Fault::None,
+        opens: vec![OpenPlan {
+            group: 0,
+            payload_len: REFRESH_PAYLOAD_LEN,
+            read_delay_ms: 0,
+        }],
+        onion: None,
+        warm: false,
+        idle: false,
+        opens_at: OpensAt::AfterBoot,
+        upgrade: None,
+        refresh: Some(refresh),
+        ..drawn_plan(seed)
+    }
+}
+
 pub fn network_plan(plan: &Plan) -> client::Plan {
     client::Plan {
         congestion_control: plan.congestion_control,
@@ -199,7 +239,7 @@ pub fn network_plan(plan: &Plan) -> client::Plan {
         },
         opens: Vec::new(),
         warm: client::Warm::Cold,
-        refresh: false,
+        refresh: plan.refresh.is_some(),
         rotate_guards: false,
         onion: plan.onion,
         directory: client::DirectorySize::Small,
@@ -208,6 +248,7 @@ pub fn network_plan(plan: &Plan) -> client::Plan {
         idle_ms: 0,
         exit: client::Exit::Close,
         joining: Vec::new(),
+        latency_ms: 0,
     }
 }
 

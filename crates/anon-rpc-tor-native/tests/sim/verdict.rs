@@ -7,7 +7,7 @@ use anon_rpc_tor_native::{Area, CONNECT_MS_MAX};
 use anon_rpc_tor_sim::relay::Event as RelayEvent;
 use anon_rpc_tor_sim::verdict::{check_progress, onion_expect};
 
-use crate::plan::{Fault, Upgrade};
+use crate::plan::{Fault, Refresh, Upgrade};
 use crate::run::{ONION_OPEN, Opened, Outcome};
 
 const WAIT_STATUS: &str = "waiting to retry the directory: ";
@@ -436,8 +436,63 @@ fn check_deadlines(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+fn check_refresh(outcome: &Outcome) -> Result<(), String> {
+    let (Some(refresh), Some(seen)) = (outcome.plan.refresh, &outcome.observed.refresh) else {
+        return Ok(());
+    };
+    if seen.mirror_mismatches > 0 {
+        return Err(format!(
+            "FileDisk and the simulated disk disagreed on {} appends",
+            seen.mirror_mismatches
+        ));
+    }
+    if refresh == Refresh::Clean && seen.unstored > 0 {
+        return Err(format!(
+            "after a refresh with no failed write the stored file lacks {} listed microdescriptors",
+            seen.unstored
+        ));
+    }
+    if let Some(stall) = &seen.restart_stalled {
+        return Err(format!("the restart stalled: {stall}"));
+    }
+    if seen.restart != Some(Ok(())) || !seen.restart_echoed {
+        return Err(format!(
+            "after a {refresh:?} refresh the restart booted {:?} and echoed {}",
+            seen.restart, seen.restart_echoed
+        ));
+    }
+    if seen.refetched_whole > 0 {
+        return Err(format!(
+            "the restart fetched {} microdescriptors it had stored whole",
+            seen.refetched_whole
+        ));
+    }
+    if seen.restart_unstored > 0 {
+        return Err(format!(
+            "after the restart the stored file lacks {} listed microdescriptors",
+            seen.restart_unstored
+        ));
+    }
+    Ok(())
+}
+
 fn unexercised(outcome: &Outcome) -> Option<String> {
     let observed = &outcome.observed;
+    if let Some(refresh) = outcome.plan.refresh {
+        let appended = observed
+            .refresh
+            .as_ref()
+            .is_some_and(|seen| seen.appends > 0);
+        let fired = match refresh {
+            Refresh::PowerLossCut | Refresh::PowerLossPartial | Refresh::CacheDeleted => {
+                observed.files.torn
+            }
+            Refresh::Clean | Refresh::AppendFull | Refresh::AppendRefused => appended,
+        };
+        if !fired {
+            return Some(format!("the {refresh:?} refresh never appended"));
+        }
+    }
     let fired = match outcome.plan.fault {
         Fault::RefusedConnect { .. } => observed
             .spans
@@ -472,6 +527,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
         .and_then(|()| check_deadlines(outcome))
         .and_then(|()| check_warm(outcome))
         .and_then(|()| check_upgrade(outcome))
+        .and_then(|()| check_refresh(outcome))
         .and_then(|()| {
             check_progress(
                 &outcome.observed.progress,

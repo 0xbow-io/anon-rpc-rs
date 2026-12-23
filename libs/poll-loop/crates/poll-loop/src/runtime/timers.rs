@@ -68,8 +68,7 @@ impl Timers {
             deadline_ms,
             waker: context.waker().clone(),
         });
-        let mut quiet = Context::from_waker(Waker::noop());
-        match self.arms.poll_send(&mut arm, &mut quiet) {
+        match self.arms.try_send(&mut arm) {
             Poll::Ready(Ok(())) => Sent::Armed,
             Poll::Ready(Err(_)) => Sent::Closed,
             Poll::Pending => Sent::Full,

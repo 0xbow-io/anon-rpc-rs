@@ -21,6 +21,7 @@ pub mod hybrid;
 mod mul;
 mod point;
 mod sec1;
+pub mod vartime;
 mod wipe;
 
 pub use ecc_field::Choice;

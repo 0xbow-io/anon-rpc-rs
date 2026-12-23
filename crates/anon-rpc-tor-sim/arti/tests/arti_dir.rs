@@ -46,6 +46,7 @@ fn case(seed: u64, authorities: &[Authority], world: &client::World) -> Case {
         congestion_control: true,
         shared_random: None,
         future_protocols: false,
+        desc_len_max: None,
     };
     let mut consensus = dirauth::consensus(plan, authorities, &signers, &world.descs);
     if rng.draw(4) == 0 {

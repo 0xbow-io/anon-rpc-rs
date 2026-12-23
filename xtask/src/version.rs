@@ -10,6 +10,7 @@ pub const MANIFESTS: &[&str] = &[
     "impl/browser-extension-harness/package.json",
     "impl/bun.lock",
     "packages/flutter/pubspec.yaml",
+    "packages/flutter/darwin/anon_rpc_rs.podspec",
     "packages/flutter/example/pubspec.lock",
     "packages/flutter_http/pubspec.yaml",
     "packages/flutter_http/pubspec.lock",

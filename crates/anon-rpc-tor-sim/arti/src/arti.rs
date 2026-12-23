@@ -9,8 +9,9 @@ use std::task::{Context, Poll, Waker};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anon_rpc_tor::cell::{self, CIRC_ID_LEN, CIRC_ID_LEN_VERSIONS, Command, RawCell};
+use anon_rpc_tor::circuit::Ntor3Request;
 use anon_rpc_tor::crypt::Body;
-use anon_rpc_tor::relay::{RelayCell, RelayCommand};
+use anon_rpc_tor::relay::RelayCommand;
 use anon_rpc_tor::rng::Drbg;
 use futures::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use futures::task::SpawnExt as _;
@@ -122,11 +123,16 @@ impl Tap {
         let mut body: Body = raw.body.try_into().expect("a fixed cell body");
         let mut at = first;
         for depth in 0..self.network.hops.len() {
-            if let Some(tag) = self.network.hop(at).layer.decrypt_forward(&mut body) {
-                let command = RelayCell::decode(&body).ok().map(|cell| cell.command);
+            let layer = &mut self.network.hop(at).layer;
+            if let Some(tag) = layer.decrypt_forward(raw.command as u8, &mut body) {
+                let format = layer.format();
+                let cell = format.decode(&body).ok();
+                let command = cell.as_ref().map(|cell| cell.command);
+                let stream = cell.map_or(0, |cell| cell.stream_id);
                 self.network.handle(&mut self.link, at, &body);
                 if command == Some(RelayCommand::Data as u8) && self.network.hops[at].is_some() {
                     self.network.count_data(&mut self.link, at, &tag);
+                    self.network.count_stream_data(&mut self.link, at, stream);
                 }
                 return (Some(depth), command);
             }
@@ -368,7 +374,14 @@ pub(crate) fn arti_world(seed: u64, plan: &Plan) -> (Network, Vec<u8>) {
     (network, guard_cert)
 }
 
-fn circ_target(network: &Network, relay: usize) -> OwnedCircTarget {
+fn circ_target(network: &Network, relay: usize, cgo: bool) -> OwnedCircTarget {
+    let protocols = if cgo {
+        "FlowCtrl=1-2 Relay=2-6"
+            .parse()
+            .expect("a protocol list Arti reads")
+    } else {
+        tor_protover::Protocols::new()
+    };
     let relay = &network.relays[relay];
     let mut builder = OwnedCircTarget::builder();
     builder
@@ -378,7 +391,7 @@ fn circ_target(network: &Network, relay: usize) -> OwnedCircTarget {
         .rsa_identity(RsaIdentity::from(relay.identity.rsa_id()));
     builder
         .ntor_onion_key(NtorPublic::from(relay.identity.ntor_public))
-        .protocols(tor_protover::Protocols::new())
+        .protocols(protocols)
         .build()
         .expect("a complete circuit target")
 }
@@ -409,7 +422,10 @@ pub(crate) fn script(
         .kinds
         .iter()
         .enumerate()
-        .map(|(index, &kind)| (kind, circ_target(network, index)))
+        .map(|(index, &kind)| {
+            let cgo = plan.requests.get(index) == Some(&Ntor3Request::Cgo);
+            (kind, circ_target(network, index, cgo))
+        })
         .collect();
     let params = tor_circmgr::build::exit_circparams_from_netparams(
         &tor_netdir::params::NetParameters::default(),

@@ -24,6 +24,7 @@ pub struct TrustAnchor<'a> {
     pub subject: Name<'a>,
     pub key: AnchorKey<'a>,
     pub name_constraints: Option<NameConstraints<'a>>,
+    pub applied_constraints: Option<NameConstraints<'a>>,
 }
 
 impl<'a> TrustAnchor<'a> {
@@ -33,6 +34,7 @@ impl<'a> TrustAnchor<'a> {
             subject: c.tbs.subject,
             key: AnchorKey::Spki(c.tbs.spki),
             name_constraints: e.name_constraints,
+            applied_constraints: None,
         })
     }
 
@@ -41,6 +43,19 @@ impl<'a> TrustAnchor<'a> {
             subject: ca.name(),
             key: AnchorKey::Mtc(ca),
             name_constraints: None,
+            applied_constraints: None,
+        }
+    }
+
+    const fn unconstrained(&self) -> bool {
+        self.name_constraints.is_none() && self.applied_constraints.is_none()
+    }
+
+    #[must_use]
+    pub const fn with_applied_constraints(self, applied: NameConstraints<'a>) -> Self {
+        Self {
+            applied_constraints: Some(applied),
+            ..self
         }
     }
 }
@@ -216,19 +231,23 @@ impl Step<usize> for ExcludeBy<'_, '_, '_> {
 
 fn check_name(
     anchor: Option<NameConstraints<'_>>,
+    applied: Option<NameConstraints<'_>>,
     certs: &[Parsed<'_>],
     issuers: &[usize],
     n: &GeneralName<'_>,
     checks: &mut usize,
 ) -> Result<(), Error> {
     check_permitted(anchor, n, checks)?;
+    check_permitted(applied, n, checks)?;
     each(&PermitBy { certs, issuers, n }, 0, issuers.len(), checks)?;
     check_excluded(anchor, n, checks)?;
+    check_excluded(applied, n, checks)?;
     each(&ExcludeBy { certs, issuers, n }, 0, issuers.len(), checks)
 }
 
 struct CheckNames<'s, 'a> {
     anchor: Option<NameConstraints<'a>>,
+    applied: Option<NameConstraints<'a>>,
     certs: &'s [Parsed<'a>],
     issuers: &'s [usize],
 }
@@ -237,6 +256,7 @@ impl<'n> ElementStep<'n, usize> for CheckNames<'_, '_> {
     fn element(&self, e: &Element<'n>, checks: &mut usize) -> Result<(), Error> {
         check_name(
             self.anchor,
+            self.applied,
             self.certs,
             self.issuers,
             &checked_general_name(e)?,
@@ -268,12 +288,21 @@ fn check_constraints(
     checks: &mut usize,
 ) -> Result<(), Error> {
     let nc = anchor.name_constraints;
-    if nc.is_none() && position(&Constrained { certs, issuers }, issuers.len()).is_none() {
+    let applied = anchor.applied_constraints;
+    if anchor.unconstrained() && position(&Constrained { certs, issuers }, issuers.len()).is_none()
+    {
         return Ok(());
     }
     let subject = p.cert.tbs.subject;
     if !subject.is_empty() {
-        check_name(nc, certs, issuers, &GeneralName::Directory(subject), checks)?;
+        check_name(
+            nc,
+            applied,
+            certs,
+            issuers,
+            &GeneralName::Directory(subject),
+            checks,
+        )?;
     }
     let san = p.ext.subject_alt_name;
     match san {
@@ -281,6 +310,7 @@ fn check_constraints(
             san,
             &CheckNames {
                 anchor: nc,
+                applied,
                 certs,
                 issuers,
             },

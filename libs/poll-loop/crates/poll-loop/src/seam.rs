@@ -11,6 +11,7 @@ pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Bound {
     Tasks,
+    HostTasks,
     Timers,
     Sockets,
     Helpers,
@@ -89,6 +90,8 @@ pub trait Net: Send + Sync + 'static {
     fn sleep_until_ms(&self, deadline_ms: u64) -> BoxFuture<Result<(), NetError>>;
 
     fn spawn(&self, task: BoxFuture<()>) -> Result<(), NetError>;
+
+    fn spawn_host(&self, task: BoxFuture<()>) -> Result<(), NetError>;
 
     fn resolve(&self, host: &str, port: u16) -> BoxFuture<Result<Vec<SocketAddr>, NetError>>;
 

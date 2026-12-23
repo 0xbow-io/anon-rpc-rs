@@ -15,11 +15,18 @@ const N: [u8; VALUE_BYTES] = hex(
     b"ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973",
 );
 
-pub const CHECKS: [&str; 4] = ["fixed-decode", "der-decode", "der-encode", "verify"];
+pub const CHECKS: [&str; 5] = [
+    "fixed-decode",
+    "der-decode",
+    "der-encode",
+    "verify",
+    "verify-vartime",
+];
 const FIXED_DECODE: usize = 0;
 const DER_DECODE: usize = 1;
 const DER_ENCODE: usize = 2;
 const VERIFY: usize = 3;
+const VERIFY_VARTIME: usize = 4;
 
 pub const CANARIES: [&str; 3] = ["digest-rightmost", "fixed-swapped", "der-trailing-octet"];
 const DIGEST_RIGHTMOST: usize = 0;
@@ -183,6 +190,15 @@ pub fn check(data: &[u8], counts: &mut Counts) {
         VERIFY,
         "p384",
         &[u8::from(verdict(ours, &input.digest))],
+        &[u8::from(theirs_verdict)],
+    );
+    counts.evaluate(VERIFY_VARTIME);
+    let vartime = ours
+        .is_some_and(|s| ecc_p384::vartime::verify_prehash(&ours_key, &input.digest, &s).is_ok());
+    counts.agree(
+        VERIFY_VARTIME,
+        "p384",
+        &[u8::from(vartime)],
         &[u8::from(theirs_verdict)],
     );
 

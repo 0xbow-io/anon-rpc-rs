@@ -35,6 +35,7 @@ macro_rules! sim_canary {
 
 pub mod cell;
 pub mod cert;
+pub mod cgo;
 pub mod channel;
 pub mod circuit;
 pub mod client;

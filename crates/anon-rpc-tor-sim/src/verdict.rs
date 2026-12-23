@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use anon_rpc_tor::client::Component;
+use anon_rpc_tor::client::{Component, MD_FILE_WASTE_PERCENT_MAX};
 use anon_rpc_tor::kind::Kind;
 
 use crate::client::{
@@ -18,6 +18,7 @@ pub enum Expect {
     Waits(Kind),
     Outage(Outage),
     OpensOrTimesOut,
+    StreamsCut(Kind),
 }
 
 pub fn expect(fault: Fault) -> Expect {
@@ -30,6 +31,7 @@ pub fn expect(fault: Fault) -> Expect {
         Fault::AllCachesLying => Expect::Waits(Kind::TorDirectoryError),
         Fault::Outage(outage) => Expect::Outage(outage),
         Fault::SilentRelay { .. } | Fault::SlowerThanHistory => Expect::OpensOrTimesOut,
+        Fault::GuardHangsUp => Expect::StreamsCut(Kind::CircuitCollapse),
         _ => Expect::Bootstraps,
     }
 }
@@ -59,10 +61,12 @@ fn exercised(outcome: &Outcome) -> bool {
             .any(|relay| (FALLBACKS_FROM + 2..FALLBACKS_FROM + FALLBACKS).contains(relay)),
         Fault::SilentRelay { .. } => observed.stalled > 0,
         Fault::Outage(_) => observed.down_connects > 0,
+        Fault::GuardHangsUp => observed.hung_up_ms.is_some(),
         Fault::SilentExit { relay } => observed
             .events
             .iter()
             .any(|event| matches!(event, Event::Begin { exit, .. } if *exit == relay)),
+        Fault::TornAppend => observed.torn_appends > 0,
         Fault::LyingMicrodescs { .. } => observed.events.iter().any(
             |event| matches!(event, Event::DirRequest { path, .. } if path.starts_with("/tor/micro/")),
         ),
@@ -309,6 +313,14 @@ pub fn check_progress(progress: &[String], skewed: bool) -> Result<(), String> {
 }
 
 fn check_opens(outcome: &Outcome, timeouts_allowed: bool) -> Result<(), String> {
+    check_opens_cut(outcome, timeouts_allowed, None)
+}
+
+fn check_opens_cut(
+    outcome: &Outcome,
+    timeouts_allowed: bool,
+    cut: Option<Kind>,
+) -> Result<(), String> {
     let observed = &outcome.observed;
     if let Some(kind) = observed.boot_failure {
         return Err(format!("bootstrap failed {kind:?}"));
@@ -333,8 +345,16 @@ fn check_opens(outcome: &Outcome, timeouts_allowed: bool) -> Result<(), String> 
             None => {}
         }
         let stream = observed.opened.get(request);
-        if let Some(Some(kind)) = stream.and_then(|stream| observed.ended.get(&stream.0)) {
-            return Err(format!("request {request} ended {kind:?}"));
+        match stream.and_then(|stream| observed.ended.get(&stream.0)) {
+            Some(Some(kind)) if Some(*kind) == cut => {
+                let echoed = observed.echoed.get(request).map_or(&[][..], Vec::as_slice);
+                if !sent.starts_with(echoed) {
+                    return Err(format!("request {request} echoed other bytes than it sent"));
+                }
+                continue;
+            }
+            Some(Some(kind)) => return Err(format!("request {request} ended {kind:?}")),
+            _ => {}
         }
         if observed.echoed.get(request) != Some(sent) {
             return Err(format!("request {request} echoed other bytes than it sent"));
@@ -379,11 +399,37 @@ fn check_congestion(outcome: &Outcome) -> Result<(), String> {
         .collect();
     for exit in exits {
         let negotiated = events.iter().any(|event| {
-            matches!(event, Event::Negotiated { relay, congestion_control: true } if *relay == exit)
+            matches!(event, Event::Negotiated { relay, congestion_control: true, .. } if *relay == exit)
         });
         if negotiated != outcome.plan.congestion_control {
             return Err(format!(
                 "exit {exit} negotiated congestion control {negotiated}"
+            ));
+        }
+    }
+    check_cgo(events).and_then(|()| check_flow(events))
+}
+
+fn check_flow(events: &[Event]) -> Result<(), String> {
+    for event in events {
+        if let Event::FlowFault { relay, role, fault } = event {
+            return Err(format!("{role} relay {relay} saw {fault}"));
+        }
+    }
+    Ok(())
+}
+
+fn check_cgo(events: &[Event]) -> Result<(), String> {
+    for event in events {
+        if let Event::Negotiated {
+            relay,
+            congestion_control: true,
+            cgo: false,
+            offered: true,
+        } = event
+        {
+            return Err(format!(
+                "relay {relay} offers CGO and negotiated congestion control, but the client asked for tor1"
             ));
         }
     }
@@ -539,7 +585,7 @@ fn rotation_exercised(outcome: &Outcome) -> bool {
 
 pub fn onion_expect(behavior: OnionBehavior) -> Option<Kind> {
     match behavior {
-        OnionBehavior::Honest => None,
+        OnionBehavior::Honest | OnionBehavior::Large => None,
         OnionBehavior::Missing => Some(Kind::OnionServiceNotFound),
         OnionBehavior::BadSignature => Some(Kind::TorProtocolViolation),
         OnionBehavior::IntroRefused => Some(Kind::OnionServiceConnectionFailed),
@@ -766,6 +812,42 @@ fn check_stores(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+fn check_md_file(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    let reread = observed.md_rereads.iter().find(|check| {
+        u128::from(check.waste_bytes) * 100
+            <= u128::from(check.live_bytes) * u128::from(MD_FILE_WASTE_PERCENT_MAX)
+    });
+    if let Some(check) = reread {
+        return Err(format!(
+            "the client read or rewrote the whole microdescriptor file with {} stale bytes beside {} live ones and no failed write",
+            check.waste_bytes, check.live_bytes
+        ));
+    }
+    let plain = matches!(outcome.plan.fault, Fault::None | Fault::TornAppend);
+    let warm_failed = outcome.plan.warm != Warm::Cold && observed.warm_bootstrapped != 1;
+    if !plain || observed.bootstrapped != 1 || observed.boot_failure.is_some() || warm_failed {
+        return Ok(());
+    }
+    let Some(check) = observed.md_file else {
+        return Ok(());
+    };
+    if check.unstored > 0 {
+        return Err(format!(
+            "the stored microdescriptors lack {} of the directory's",
+            check.unstored
+        ));
+    }
+    let bound = u128::from(check.live_bytes) * u128::from(MD_FILE_WASTE_PERCENT_MAX);
+    if check.loaded && u128::from(check.waste_bytes) * 100 > bound {
+        return Err(format!(
+            "the stored microdescriptors hold {} stale bytes beside {} live ones",
+            check.waste_bytes, check.live_bytes
+        ));
+    }
+    Ok(())
+}
+
 fn check_md(outcome: &Outcome) -> Result<(), String> {
     let observed = &outcome.observed;
     if observed.bootstrapped != 1 || observed.boot_failure.is_some() {
@@ -883,6 +965,20 @@ fn check_onion(outcome: &Outcome) -> Result<(), String> {
     }
 }
 
+fn check_padding(outcome: &Outcome) -> Result<(), String> {
+    let padding = &outcome.observed.padding;
+    if let Some(fault) = padding.faults.first() {
+        return Err(format!("{fault} ({} padding faults)", padding.faults.len()));
+    }
+    if padding.negotiations > 0 {
+        return Err(format!(
+            "the client sent {} PADDING_NEGOTIATE cells; at the consensus defaults Arti sends none",
+            padding.negotiations
+        ));
+    }
+    Ok(())
+}
+
 fn check_wakes(outcome: &Outcome) -> Result<(), String> {
     match outcome.observed.stale_wakes.first() {
         Some((now_ms, wake_ms, source)) => Err(format!(
@@ -902,6 +998,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
         Expect::OpensOrTimesOut => {
             check_opens(outcome, true).and_then(|()| check_one_attempt(outcome))
         }
+        Expect::StreamsCut(kind) => check_opens_cut(outcome, false, Some(kind)),
     }
     .and_then(|()| check_restart_waits(outcome))
     .and_then(|()| check_isolation(outcome))
@@ -915,12 +1012,14 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_md(outcome))
     .and_then(|()| check_stores(outcome))
     .and_then(|()| check_held_text(outcome))
+    .and_then(|()| check_md_file(outcome))
     .and_then(|()| check_idle_links(outcome))
     .and_then(|()| check_guard_channel(outcome))
     .and_then(|()| check_certs(outcome))
     .and_then(|()| check_early_data(outcome))
     .and_then(|()| check_turns(outcome))
     .and_then(|()| check_wakes(outcome))
+    .and_then(|()| check_padding(outcome))
     .and_then(|()| {
         check_progress(
             &outcome.observed.progress,

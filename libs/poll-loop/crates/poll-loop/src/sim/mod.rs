@@ -18,7 +18,7 @@ use crate::seam::{Bound, BoxFuture, ByteStream, Net, NetError};
 use cell::Kept;
 use executor::{SimTask, TaskKey};
 use home::Homes;
-pub use home::{DRIVERS_MAX, SimDriver};
+pub use home::{DRIVERS_MAX, SimDriver, TURN_EDGES_MAX};
 pub use pipe::SimListener;
 use pipe::{Conn, ListenerState};
 use rng::SplitMix64;
@@ -70,8 +70,16 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A caller that stops turning its driver keeps the edges routed to it instead of handing them back.",
     },
     Canary {
+        name: "panic-ends-the-loop",
+        sentence: "A task that panics ends every task on its loop, as a loop without a guard around each poll would.",
+    },
+    Canary {
         name: "turn-drops-an-edge",
         sentence: "A driver's turn wakes every waiting caller but the last edge it took.",
+    },
+    Canary {
+        name: "turn-leaves-edges",
+        sentence: "A driver's turn takes one kernel batch of edges and leaves the rest, which an edge-triggered host never hears of again.",
     },
 ];
 
@@ -351,7 +359,11 @@ impl Net for SimNet {
     }
 
     fn spawn(&self, task: BoxFuture<()>) -> Result<(), NetError> {
-        executor::spawn(&self.inner, task)
+        executor::spawn(&self.inner, task, false)
+    }
+
+    fn spawn_host(&self, task: BoxFuture<()>) -> Result<(), NetError> {
+        executor::spawn(&self.inner, task, true)
     }
 
     fn resolve(&self, host: &str, port: u16) -> BoxFuture<Result<Vec<SocketAddr>, NetError>> {

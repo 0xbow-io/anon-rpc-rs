@@ -28,6 +28,22 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A relay cell no hop recognizes is read as the last hop's.",
     },
     Canary {
+        name: "cgo-tampered-cell-accepted",
+        sentence: "A CGO hop accepts a relay cell whose tag doesn't match its nonce.",
+    },
+    Canary {
+        name: "cgo-state-skips-update",
+        sentence: "A CGO hop keeps its keys and nonce after it recognizes a cell.",
+    },
+    Canary {
+        name: "client-never-requests-cgo",
+        sentence: "The client asks a relay that offers CGO for tor1 relay crypto.",
+    },
+    Canary {
+        name: "client-onion-keeps-fixed-window",
+        sentence: "An onion circuit keeps the fixed window at a last hop that runs congestion control.",
+    },
+    Canary {
         name: "channel-skip-tls",
         sentence: "The channel trusts the TLS certificate the CERTS cell does not certify.",
     },
@@ -168,6 +184,26 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A guard the new consensus no longer lists stays usable.",
     },
     Canary {
+        name: "client-refresh-forgets-microdescs",
+        sentence: "A refresh keeps none of the microdescriptors the client held, and reads none from the store.",
+    },
+    Canary {
+        name: "client-appends-after-torn-tail",
+        sentence: "The client appends microdescriptors after a torn line at the end of the stored file.",
+    },
+    Canary {
+        name: "client-keeps-torn-microdescriptor",
+        sentence: "The client keeps a torn last microdescriptor in the stored file and appends after it.",
+    },
+    Canary {
+        name: "client-store-reply-forgets-md-length",
+        sentence: "Another file's store reply makes the client forget the length a microdescriptor write in flight will leave.",
+    },
+    Canary {
+        name: "client-compaction-drops-first",
+        sentence: "Rewriting the stored microdescriptors without the stale ones also leaves out the first one still listed.",
+    },
+    Canary {
         name: "client-stale-directory-cache",
         sentence: "The cached directory index outlives the microdescriptors added after it.",
     },
@@ -272,6 +308,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A channel to a relay outside the guard sample counts as a guard channel.",
     },
     Canary {
+        name: "client-lost-channel-reads-unreached",
+        sentence: "A stream lost with its open guard channel fails with TorAccessFailed, as if the guard was never reached.",
+    },
+    Canary {
+        name: "client-opens-fit-one-circuit",
+        sentence: "Only as many opens may wait as one circuit carries streams, so a wave on one key loses the rest.",
+    },
+    Canary {
         name: "client-oldest-stream-drains-first",
         sentence: "After a circuit SENDME, the oldest stream sends its whole backlog before the next one sends.",
     },
@@ -314,6 +358,14 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "client-onion-hsdir-ignores-srv",
         sentence: "The client places onion service descriptors with the wrong shared random value.",
+    },
+    Canary {
+        name: "client-never-pads",
+        sentence: "The client sends no padding on an idle channel that carries user circuits.",
+    },
+    Canary {
+        name: "client-pad-ignores-traffic",
+        sentence: "The padding timer runs from the last padding cell, whatever the client sent since.",
     },
 ];
 

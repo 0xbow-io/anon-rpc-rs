@@ -8,12 +8,11 @@ use poll_loop::{ByteStream, Net, NetError};
 use tls_client::{Client, Config};
 use tls_client_floor::Floor;
 
-use crate::bounds::{
-    HANDSHAKE_BYTES_MAX, INCOMING_BYTES, INCOMING_BYTES_MAX, REQUESTS_MAX, STEPS_PER_POLL_MAX,
-};
+use crate::bounds::{HANDSHAKE_BYTES_MAX, INCOMING_BYTES_MAX, REQUESTS_MAX, STEPS_PER_POLL_MAX};
 use crate::config::{ALPN, GROUPS, KEY_SHARES, SUITES, TlsConfig};
 use crate::error::TlsError;
-use crate::known::{KnownChain, Trust};
+use crate::incoming::{Incoming, Scratch};
+use crate::known::{ChainMemo, Trust};
 use crate::name::Name;
 use crate::seam::{SeamEntropy, date_time};
 
@@ -27,7 +26,7 @@ pub(crate) enum Request {
 }
 
 pub(crate) enum Answer {
-    Connected(Option<Box<KnownChain>>),
+    Connected,
     Read(Vec<u8>, usize),
     ReadEnd(Vec<u8>),
     Wrote(Vec<u8>),
@@ -85,15 +84,11 @@ enum Step {
 
 struct Session<'c, S> {
     client: TlsClient<'c>,
-    learned: Receiver<Box<KnownChain>>,
     stream: S,
     mailbox: Mailbox,
     #[cfg(feature = "sim")]
     config: Arc<TlsConfig>,
-    incoming: Box<[u8]>,
-    taken: usize,
-    filled: usize,
-    widen: bool,
+    incoming: Incoming,
     handshake_bytes: u32,
     phase: Phase,
     announced: bool,
@@ -109,7 +104,7 @@ pub(crate) async fn run<S: ByteStream>(
     stream: S,
     net: Arc<dyn Net>,
     mailbox: Mailbox,
-    known: Option<KnownChain>,
+    memo: Box<dyn ChainMemo>,
 ) {
     let unix_time_s = net.unix_time_s();
     let time = date_time(unix_time_s);
@@ -121,7 +116,7 @@ pub(crate) async fn run<S: ByteStream>(
         );
     }
     let provider = Floor::new(SeamEntropy(net));
-    let (trust, learned) = Trust::new(Arc::clone(&config.roots), known);
+    let trust = Trust::new(Arc::clone(&config), memo);
     let client_config = Config {
         cipher_suites: &SUITES,
         groups: &GROUPS,
@@ -132,7 +127,7 @@ pub(crate) async fn run<S: ByteStream>(
     };
     match Client::with_tls12(&provider, client_config, name.server_name(), None) {
         Ok(client) => {
-            let mut session = Session::new(client, learned, stream, mailbox, config);
+            let mut session = Session::new(client, stream, mailbox, config);
             poll_fn(|cx| session.poll(cx)).await;
         }
         Err(error) => mailbox.answer(Answer::Failed(TlsError::from_client(error))),
@@ -140,26 +135,16 @@ pub(crate) async fn run<S: ByteStream>(
 }
 
 impl<'c, S: ByteStream> Session<'c, S> {
-    fn new(
-        client: TlsClient<'c>,
-        learned: Receiver<Box<KnownChain>>,
-        stream: S,
-        mailbox: Mailbox,
-        config: Arc<TlsConfig>,
-    ) -> Self {
+    fn new(client: TlsClient<'c>, stream: S, mailbox: Mailbox, config: Arc<TlsConfig>) -> Self {
         #[cfg(not(feature = "sim"))]
         drop(config);
         Self {
             client,
-            learned,
             stream,
             mailbox,
             #[cfg(feature = "sim")]
             config,
-            incoming: vec![0; INCOMING_BYTES].into_boxed_slice(),
-            taken: 0,
-            filled: 0,
-            widen: false,
+            incoming: Incoming::Released,
             handshake_bytes: 0,
             phase: Phase::Handshaking,
             announced: false,
@@ -178,7 +163,10 @@ impl<'c, S: ByteStream> Session<'c, S> {
             self.take_requests();
             match self.step(cx) {
                 Ok(Step::Progress) => {}
-                Ok(Step::Wait) => return Poll::Pending,
+                Ok(Step::Wait) => {
+                    self.rest();
+                    return Poll::Pending;
+                }
                 Err(error) => {
                     self.fail(cx, error);
                     return Poll::Ready(());
@@ -187,6 +175,10 @@ impl<'c, S: ByteStream> Session<'c, S> {
         }
         cx.waker().wake_by_ref();
         Poll::Pending
+    }
+
+    fn rest(&mut self) {
+        self.client.release_buffers();
     }
 
     fn take_requests(&mut self) {
@@ -259,8 +251,7 @@ impl<'c, S: ByteStream> Session<'c, S> {
     fn after_flush(&mut self, cx: &mut Context<'_>) -> Result<Option<Step>, TlsError> {
         if self.phase == Phase::Connected && !self.announced {
             self.announced = true;
-            let learned = self.learned.try_recv().ok();
-            self.mailbox.answer(Answer::Connected(learned));
+            self.mailbox.answer(Answer::Connected);
             return Ok(Some(Step::Progress));
         }
         if let Some(data) = self.sealed.take() {
@@ -322,29 +313,18 @@ impl<'c, S: ByteStream> Session<'c, S> {
         if self.deliver()? {
             return Ok(Step::Progress);
         }
-        if self.taken < self.filled {
-            let held = self
-                .incoming
-                .get(self.taken..self.filled)
-                .unwrap_or_default();
-            let used = self.client.input(held).map_err(TlsError::from_client)?;
-            assert!(
-                used > 0 || self.client.has_plaintext(),
-                "input takes an octet unless plaintext waits"
-            );
-            assert!(used <= self.filled - self.taken, "input takes held octets");
-            self.taken += used;
-            if self.taken == self.filled {
-                self.taken = 0;
-                self.filled = 0;
-            }
+        let held = self.incoming.unread();
+        if !held.is_empty() {
+            let used = input(&mut self.client, held)?;
+            self.incoming.consume(used);
             return Ok(Step::Progress);
         }
-        if self.widen {
-            self.widen = false;
-            self.incoming = vec![0; INCOMING_BYTES_MAX].into_boxed_slice();
-        }
-        let read = self.stream.poll_read(cx, &mut self.incoming);
+        #[expect(
+            clippy::large_stack_arrays,
+            reason = "one scratch buffer on the loop thread's stack serves every session in turn"
+        )]
+        let mut scratch: Scratch = [0; INCOMING_BYTES_MAX];
+        let read = self.stream.poll_read(cx, &mut scratch);
         if !matches!(read, Poll::Ready(Ok(1..))) && self.answer_partial() {
             return Ok(Step::Progress);
         }
@@ -353,13 +333,14 @@ impl<'c, S: ByteStream> Session<'c, S> {
             Poll::Ready(Err(error)) => Err(TlsError::Net(error)),
             Poll::Ready(Ok(0)) => self.end_of_stream(),
             Poll::Ready(Ok(read)) => {
-                assert!(
-                    read <= self.incoming.len(),
-                    "a read fills at most its buffer"
-                );
-                self.widen = read == self.incoming.len() && read < INCOMING_BYTES_MAX;
-                self.filled = read;
+                assert!(read <= scratch.len(), "a read fills at most its buffer");
                 self.count_handshake(read)?;
+                let fresh = scratch.get(..read).unwrap_or_default();
+                let mut used = input(&mut self.client, fresh)?;
+                if sim_canary!(self.config, "a-kept-remainder-loses-an-octet") && used < read {
+                    used += 1;
+                }
+                self.incoming.keep(fresh.get(used..).unwrap_or_default());
                 Ok(Step::Progress)
             }
         }
@@ -421,4 +402,14 @@ impl<'c, S: ByteStream> Session<'c, S> {
         self.mailbox.answer(Answer::Failed(error));
         self.phase = Phase::Over;
     }
+}
+
+fn input(client: &mut TlsClient<'_>, data: &[u8]) -> Result<usize, TlsError> {
+    let used = client.input(data).map_err(TlsError::from_client)?;
+    assert!(
+        used > 0 || client.has_plaintext(),
+        "input takes an octet unless plaintext waits"
+    );
+    assert!(used <= data.len(), "input takes held octets");
+    Ok(used)
 }

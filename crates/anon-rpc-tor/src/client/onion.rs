@@ -3,12 +3,13 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::net::{IpAddr, SocketAddr};
 
-use super::circ::{CircId, EMPTY_EXTENSIONS, Launch, Purpose, circuit_params};
+use super::circ::{CircId, EMPTY_EXTENSIONS, Launch, Purpose, request_hops, requested};
 use super::fetch::{Doc, FetchError, Source};
-use super::netdir::{HopKind, HopSpec, NetDir, RELAY_NTOR_V3, supports};
+use super::netdir::{FLOWCTRL_CC, HopKind, HopSpec, NetDir, RELAY_NTOR_V3, supports};
 use super::span::Component;
 use super::stream::{PendingOpen, guard_pick_kind, path_kind};
 use super::{Client, IsolationKey, Transport, Work};
+use crate::congestion::CongestionControl;
 use crate::congestion::params::{CircuitParams, NetParams as CcParams, PathKind};
 use crate::handshake::{Ntor3Key, NtorKey};
 use crate::kind::Kind;
@@ -304,9 +305,12 @@ fn intro_hop(net: &NetDir, dir: &Directory<'_>, intro: &IntroPoint) -> Result<Ho
     let listed = dir
         .lookup(&ids)
         .map_err(|ImpossibleIds| RendError::ImpossibleIds)?;
-    let relay_mask = match listed {
-        Some(index) => net.relays().get(index).map_or(0, |relay| relay.relay_mask),
-        None => net.required_relay_mask,
+    let (relay_mask, flowctrl_mask) = match listed {
+        Some(index) => net
+            .relays()
+            .get(index)
+            .map_or((0, 0), |relay| (relay.relay_mask, relay.flowctrl_mask)),
+        None => (net.required_relay_mask, 0),
     };
     let address = ipv4_of(&target.link_specifiers).ok_or(RendError::MissingIpv4)?;
     let kind = if supports(relay_mask, RELAY_NTOR_V3) {
@@ -325,7 +329,8 @@ fn intro_hop(net: &NetDir, dir: &Directory<'_>, intro: &IntroPoint) -> Result<Ho
         address,
         kind,
         message: EMPTY_EXTENSIONS.to_vec(),
-        flow_control: false,
+        flow_control: supports(flowctrl_mask, FLOWCTRL_CC),
+        cgo: crate::circuit::relay_supports_cgo(relay_mask),
         verbatim: target.link_specifiers,
     })
 }
@@ -338,9 +343,13 @@ fn onion_key_of(spec: &HopSpec) -> [u8; KEY_LEN] {
     }
 }
 
-fn onion_params(net: &NetDir) -> CircuitParams {
-    let mut params = circuit_params(&net.param_pairs(), false);
-    params.use_fixed_window();
+fn onion_params(net: &NetDir, last: Option<&HopSpec>) -> CircuitParams {
+    let cc = CcParams::from_pairs(&net.param_pairs()).unwrap_or(CcParams::DEFAULTS);
+    let mut params = CircuitParams::new(&cc, PathKind::Onion);
+    let negotiated = last.is_some_and(|spec| requested(spec).congestion_control());
+    if !negotiated || sim_canary!("client-onion-keeps-fixed-window") {
+        params.use_fixed_window();
+    }
     params
 }
 
@@ -528,10 +537,12 @@ impl<T: Transport> Client<T> {
             return self.connect_failed(id, Kind::BootstrapRequired);
         };
         let sendme_inc = cc_sendme_inc(net);
+        let len_max = desc::desc_len_max(net.param(desc::DESC_LEN_PARAM));
         let Some(connect) = self.onions.map.get(&id) else {
             return;
         };
-        match desc::decode(&body, &connect.blinded, self.now.wall_s, sendme_inc) {
+        let now_s = self.now.wall_s;
+        match desc::decode_within(&body, &connect.blinded, now_s, sendme_inc, len_max) {
             Ok(descriptor) => self.described(id, descriptor),
             Err(error) => self.describe_failed(id, FetchFailure::Descriptor(error)),
         }
@@ -753,7 +764,8 @@ impl<T: Transport> Client<T> {
             );
         }
         hops.extend(target);
-        let params = onion_params(net);
+        request_hops(&mut hops, &net.param_pairs());
+        let params = onion_params(net, hops.last());
         self.store_guards();
         self.launch(Launch {
             purpose,
@@ -984,6 +996,8 @@ impl<T: Transport> Client<T> {
             .map_err(|error| error.kind())?;
         if let Some(circ) = self.circs.get_mut(id) {
             circ.joined = true;
+            circ.params.use_fixed_window();
+            circ.cc = Some(CongestionControl::new(&circ.params));
         }
         Ok(())
     }

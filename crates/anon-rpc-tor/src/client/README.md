@@ -29,6 +29,7 @@ while let Some(output) = client.poll_output() {
 | `mdfetch`   | Microdescriptor batches: lanes over open directory circuits, hedging and the background backlog.       |
 | `netdir`    | The relay view built from the consensus and microdescriptors, and the path views over it.              |
 | `chan`      | Channels: connect, link handshake, clock skew from `NETINFO`.                                          |
+| `pad`       | Channel padding: the idle timer of each channel that carries user circuits.                            |
 | `circ`      | Circuit build hop by hop, build-time tracking, congestion-control negotiation, circuit `SENDME` cells. |
 | `stream`    | Application streams, pending requests, isolation, stream flow control.                                 |
 | `onion`     | Onion connections: descriptor fetch, rendezvous, introduction and the joined circuit.                  |
@@ -50,7 +51,9 @@ while let Some(output) = client.poll_output() {
 - Every table has a named bound and a typed error: channels, circuits,
   streams, pending requests, fetches, outputs and retries. Peer-sent
   lengths never size an allocation. A response is capped before it's
-  decoded, and the zstd decoder grows its guess up to the cap.
+  decoded, and the zstd decoder grows its guess up to the cap. A zstd
+  answer may hold up to 64 frames, skippable ones included, as Arti's
+  multi-member decoder reads it, and the cap covers the whole answer.
 - A channel's link TLS holds one record of output until the client
   takes it. A write into a full record returns 0 and the cells wait in
   the channel's plain outbox, so a full record is back-pressure, not a
@@ -63,8 +66,10 @@ while let Some(output) = client.poll_output() {
   waits on an unisolated preemptive circuit, which the first stream to
   begin on it claims for its own key. If that circuit fails,
   every open waiting on it counts an attempt and the first launches
-  the next. At most 256 opens wait, so every waiter fits the circuit's
-  256 streams.
+  the next. At most 1,024 opens wait, the stream table's bound, because
+  a first screen puts about 420 calls on one key. The opens past a
+  circuit's 256 streams launch the next circuit for their key once the
+  shared one is built. Arti bounds waiting requests only by memory.
 - An open makes at most `OPEN_ATTEMPTS_MAX` (16) circuit attempts within
   its 60 seconds, Arti's `request_max_retries` and `request_timeout`
   (`tor-circmgr` 0.49 `config.rs`). After a circuit is destroyed or its
@@ -154,8 +159,25 @@ while let Some(output) = client.poll_output() {
   the client frees their buffers once bootstrap needs them no more.
 - The accepted consensus text moves into its `Output::Store` and the
   client drops it, so it holds no copy after the store. The
-  microdescriptor text stays in memory, because the next refresh's
-  store needs the microdescriptors it doesn't fetch again.
+  microdescriptor text goes the same way once it's written.
+- The microdescriptor file is a log. A first start writes it whole.
+  After that the client sends only new microdescriptors, as
+  `Output::Append { offset_bytes }`: the host cuts the file to
+  `offset_bytes` and writes the bytes there. A refresh doesn't read the
+  file: the new relay view takes each microdescriptor the old one held,
+  by digest, and only the rest is fetched and appended. A load ends the
+  file at its last newline and drops a last entry that doesn't parse
+  whole, so the next append starts a fresh entry after a torn one. An
+  entry whose digest no relay lists is waste. When the waste passes
+  `MD_FILE_WASTE_PERCENT_MAX` (100) percent of the live bytes, the
+  refresh reads the file instead and the
+  client writes it whole with only the listed entries. Each write in
+  flight carries the length it leaves, so only its own reply sets the
+  file's length. A failed write forgets the length, so the next write
+  after a read is whole.
+  Arti keeps microdescriptors in SQLite and drops those unlisted for
+  some days; before this log the file grew until it passed its 64 MiB
+  bound.
 - During bootstrap each state change is written at once. After it, a
   guard change is written at once, or `GUARD_WRITE_GAP_MS` (5 seconds)
   after the last guard write if that one was sooner. Build times are
@@ -225,7 +247,11 @@ while let Some(output) = client.poll_output() {
   behind the `BEGIN`, as C tor's optimistic data does. The request and
   the TLS `ClientHello` then reach the exit without waiting a round
   trip for `CONNECTED`. A refusal or a lost circuit before `CONNECTED`
-  ends the stream with `Output::Ended` and the failure's kind. Onion
+  ends the stream with `Output::Ended` and the failure's kind. When an
+  open channel closes, its exit and onion circuits and their streams fail
+  with `CircuitCollapse`, the kind Arti gives a closed channel
+  (`tor-proto` 0.49 `ChannelClosed`). A channel that never opened gives
+  `TorAccessFailed`, and directory circuits keep the channel's kind. Onion
   streams still wait for `CONNECTED`. The client emits
   `Output::Connected` when a stream reads `CONNECTED`, so a host can tell
   a refusal, which the destination never saw, from a stream lost after
@@ -247,9 +273,21 @@ while let Some(output) = client.poll_output() {
 - `Client::outbox_room` says how many more bytes a stream's outbox
   accepts. A driver writes at most that much and waits for room,
   because a write past it ends the stream with `BadApiUsage`.
-- Congestion control is requested on the last hop when the consensus
-  enables it and the exit lists `FlowCtrl=2`. Otherwise the circuit uses
-  the fixed window. Streams on congestion-controlled circuits use
+- Congestion control is requested at every ntor v3 hop that lists
+  `FlowCtrl=2` when the consensus picks Vegas, as Arti requests it.
+  Otherwise the circuit uses the fixed window. The last hop of a
+  descriptor, introduction or rendezvous circuit runs Vegas with the
+  consensus's `cc_vegas_*_onion` values, as Arti's
+  `onion_circparams_from_netparams` does. After the join, a rendezvous
+  circuit uses the fixed window with the service, because the client
+  sends no congestion control request in `INTRODUCE1`; Arti does the
+  same without its `negotiate-extensions` feature.
+- Counter Galois Onion relay crypto (proposal 359) is requested at each
+  hop that gets congestion control and lists `Relay=5` and `Relay=6`, as
+  Arti requests it. That hop's cells use relay cell format 1 and its
+  `SENDME` cells carry 16-byte tags. Other hops use tor1, and one
+  circuit can mix the two. The virtual hop to an onion service and
+  directory circuits built with `CREATE_FAST` stay tor1. Streams on congestion-controlled circuits use
   `XON` and `XOFF`, and streams on fixed-window circuits use stream
   `SENDME` cells. A stream held to an `XON` rate keeps a timer only
   when that rate is what stops it. After an `XOFF`, a full window or a
@@ -291,8 +329,31 @@ while let Some(output) = client.poll_output() {
   `PersistentStateAccessFailed` or `CacheAccessFailed`. A failed write
   is logged as a span and the client goes on, as Arti does.
 
+- A channel pads as Arti's does at its default padding level. A channel
+  starts its timer when it first carries an exit, onion directory,
+  introduction or rendezvous circuit, and only on link protocol 5; a
+  channel that carries directory circuits alone never pads. The timer
+  waits max(X, X) after the last cell the channel sent, with X uniform
+  from `nf_ito_low` to `nf_ito_high` (1,500 and 9,500 ms by default,
+  each at most 60,000), and then sends one `PADDING` cell. It draws a
+  new wait only after a padding cell, and any cell the client sends
+  restarts the wait, including one queued in the tick that finds the
+  padding due. Cells received don't, since each side pads its own
+  direction. A consensus that sets both to 0 stops it, and one with low
+  above high gets the defaults. Like Arti, the client never reads
+  `nf_pad_before_usage` and sends no `PADDING_NEGOTIATE`: Arti leaves
+  out the `START(0, 0)` that the defaults call for. The waits come from
+  their own generator stream, so padding doesn't move the draws for
+  paths and circuit IDs. An idle channel wakes the client once per
+  padding cell, about every 6.8 seconds.
+
 ## Where this client differs from Arti
 
+- Arti's padding timer checks for idleness only when its channel task
+  would otherwise sleep, and after traffic it first wakes at the old
+  deadline and then waits a whole new gap. This client keeps the
+  deadline at the last cell sent plus the gap, as padding-spec says,
+  so it never wakes for a stale deadline.
 - Arti counts the build timeout and completion of every circuit it
   builds and lets each run to the abandon limit. This client counts exit
   circuits only, so the one-hop directory circuits don't pull the

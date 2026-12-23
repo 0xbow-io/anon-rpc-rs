@@ -112,6 +112,30 @@ impl Disk for FileDisk {
         sync_file(&file)
     }
 
+    fn append(
+        &mut self,
+        area: Area,
+        name: &str,
+        offset_bytes: u64,
+        bytes: &[u8],
+    ) -> Result<(), DiskError> {
+        let file = File::options()
+            .write(true)
+            .open(self.path(area, name))
+            .map_err(|e| disk_error(&e))?;
+        let len_bytes = file.metadata().map_err(|e| disk_error(&e))?.len();
+        let added = u64::try_from(bytes.len()).map_err(|_| DiskError::TooLarge)?;
+        if len_bytes < offset_bytes {
+            return Err(DiskError::Io(ErrorKind::UnexpectedEof));
+        }
+        if offset_bytes.saturating_add(added) > STORED_BYTES_MAX {
+            return Err(DiskError::TooLarge);
+        }
+        file.set_len(offset_bytes).map_err(|e| disk_error(&e))?;
+        write_at(&file, offset_bytes, bytes).map_err(|e| disk_error(&e))?;
+        sync_file(&file)
+    }
+
     fn rename(&mut self, area: Area, from: &str, to: &str) -> Result<(), DiskError> {
         fs::rename(self.path(area, from), self.path(area, to)).map_err(|e| disk_error(&e))?;
         sync_dir(self.dir(area))
@@ -179,6 +203,26 @@ fn read_at(file: &File, offset: u64, out: &mut [u8]) -> std::io::Result<()> {
             return Err(ErrorKind::UnexpectedEof.into());
         }
         done += read;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn write_at(file: &File, offset: u64, bytes: &[u8]) -> std::io::Result<()> {
+    std::os::unix::fs::FileExt::write_all_at(file, bytes, offset)
+}
+
+#[cfg(windows)]
+fn write_at(file: &File, offset: u64, bytes: &[u8]) -> std::io::Result<()> {
+    let mut done = 0usize;
+    // Bound: each turn writes at least one byte or returns; bytes.len() bytes end it.
+    while done < bytes.len() {
+        let at = offset + u64::try_from(done).map_err(|_| ErrorKind::InvalidInput)?;
+        let wrote = std::os::windows::fs::FileExt::seek_write(file, &bytes[done..], at)?;
+        if wrote == 0 {
+            return Err(ErrorKind::WriteZero.into());
+        }
+        done += wrote;
     }
     Ok(())
 }

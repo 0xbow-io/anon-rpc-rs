@@ -3,7 +3,7 @@
 group law over `F_p` (`EccP384.Group.addK`).
 -/
 import EccP256.Proofs.Vartime.Field
-import EccP256.Proofs.Vartime.Jacobian
+import EccP384.Proofs.Jacobian
 import EccP256.Proofs.Smul
 
 open Aeneas Aeneas.Std Result WP
@@ -55,7 +55,7 @@ theorem double_spec (j : Jacobian) (P : Point Z) (hj : JRep j P) (hP : OnK bZ P)
     have hy0 : y ≠ 0 := y_ne_zero bZ EccP256.Curve.no_root hP
     have hyy : y + y ≠ 0 := by
       rw [← two_mul]; exact mul_ne_zero EccP256.Curve.two_ne_zero' hy0
-    obtain ⟨hZ3, hdbl⟩ := EccP256.Vartime.dbl_ok (x := x) hz0 hy0 EccP256.Curve.two_ne_zero'
+    obtain ⟨hZ3, hdbl⟩ := EccP384.Jacobian.dbl_ok (x := x) hz0 hy0 EccP256.Curve.two_ne_zero'
     simp only [addK, ite_true, hyy, ite_false, hdbl]
     rw [hX, hY] at eX3 eY3
     rw [hY] at eZ3
@@ -188,7 +188,7 @@ theorem add_spec (j1 j2 : Jacobian) (P Q : Point Z) (h1 : JRep j1 P) (h2 : JRep 
         step as ⟨z3, cz3, ez3⟩
         apply spec_mono (finish_spec h r u1 s1 z3 ch cr cu1 cs1)
         rintro j ⟨cx, cy, hjz, ex, ey⟩
-        obtain ⟨hZ3, hadd⟩ := EccP256.Vartime.add_ok (y1 := y1) (y2 := y2) hW hx
+        obtain ⟨hZ3, hadd⟩ := EccP384.Jacobian.add_ok (y1 := y1) (y2 := y2) hW hx
         have ez3' : fe j.z = W * ((x2 - x1) * W ^ 2) := by rw [hjz, ez3, ea2, eh']
         simp only [addK, ite_eq_right hx, hadd]
         refine ⟨cx, cy, by rw [hjz]; exact cz3, by rw [ez3']; exact hZ3, ?_, ?_⟩
@@ -251,7 +251,7 @@ theorem add_affine_spec (j : Jacobian) (q : Affine) (P : Point Z) (hj : JRep j P
       step as ⟨z3, cz3, ez3⟩
       apply spec_mono (finish_spec h r j.x j.y z3 ch cr hx1 hy1)
       rintro j' ⟨cx, cy, hjz, ex, ey⟩
-      obtain ⟨hZ3, hadd⟩ := EccP256.Vartime.add_ok (y1 := y1) (y2 := y2) hz10 hx
+      obtain ⟨hZ3, hadd⟩ := EccP384.Jacobian.add_ok (y1 := y1) (y2 := y2) hz10 hx
       have ez3' : fe j'.z = W * ((x2 - x1) * W ^ 2) := by rw [hjz, ez3, eh']
       simp only [addK, ite_eq_right hx, hadd]
       refine ⟨cx, cy, by rw [hjz]; exact cz3, by rw [ez3']; exact hZ3, ?_, ?_⟩

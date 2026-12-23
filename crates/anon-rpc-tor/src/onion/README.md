@@ -117,4 +117,7 @@ client's `onion` module drives these pieces.
   Arti checks the inner document's certificate signatures as one batch,
   which accepts some signatures that strict verification refuses.
 - `decode` refuses text longer than 50,000 bytes and text that is not
-  UTF-8. Arti applies both limits when it downloads the descriptor.
+  UTF-8, and `decode_within` takes the length limit from the caller. The
+  client passes the consensus parameter `HSV3MaxDescriptorSize`, at least
+  1 and 50,000 when the consensus omits it, as Arti does. Arti applies
+  both limits when it downloads the descriptor.

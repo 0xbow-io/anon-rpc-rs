@@ -2,6 +2,9 @@ use core::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
 
 use super::authority::{Authority, FallbackDir};
 
+pub const FALLBACK_DIRS_SOURCE: &str = "tor-dircommon 0.49.0 data/fallback_dirs.rs";
+pub const FALLBACK_DIRS_GENERATED: &str = "Wed, 28 Oct 2026 13:13:11 +0000";
+
 pub const AUTHORITIES: [Authority; 9] = [
     Authority {
         nickname: "dannenberg",

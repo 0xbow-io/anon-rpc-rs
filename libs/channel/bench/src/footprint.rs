@@ -28,7 +28,7 @@ fn since(before: u64) -> u64 {
 
 pub(crate) fn ours() -> Footprint {
     let before = counting::live();
-    let (sender, mut receiver) = channel::mpsc::channel::<u64>(CAPACITY);
+    let (mut sender, mut receiver) = channel::mpsc::channel::<u64>(CAPACITY);
     let channel = since(before);
     let mut context = Context::from_waker(Waker::noop());
     let mut send = |value| {

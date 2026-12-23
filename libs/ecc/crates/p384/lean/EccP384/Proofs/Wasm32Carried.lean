@@ -14,6 +14,8 @@ import EccP384.Proofs.Sec1
 import EccP384.Proofs.HybridBatch
 import EccP384.Proofs.Verify
 import EccP384.Proofs.Encode
+import EccP384.Proofs.Vartime.Verify
+import EccP384.Proofs.Vartime.Verdict
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -31,3 +33,5 @@ carry_over
   ecc_p384.verify_prehash_spec ecc_p384.verify_fixed_spec ecc_p384.verify_der_spec
   ecc_p384.secret_key_from_bytes_spec ecc_p384.secret_key_to_bytes_spec ecc_p384.public_key_spec
   ecc_p384.check_order_spec ecc_p384.signature_to_bytes_spec ecc_p384.y_bytes_spec
+  ecc_p384.vartime.verify_prehash_spec ecc_p384.vartime.verify_prehash_eq
+  ecc_p384.vartime.verdict_eq ecc_p384.vartime.verify_der_spec

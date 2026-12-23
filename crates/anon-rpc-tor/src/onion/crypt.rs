@@ -3,7 +3,7 @@ use ct_choice::CtEq;
 use keccak_kmac::{Domain, SHA3_256_RATE, State, keccak_f1600};
 
 use crate::cell::CELL_BODY_LEN;
-use crate::crypt::{BINDING_LEN, Body, SENDME_TAG_LEN, SendmeTag};
+use crate::crypt::{BINDING_LEN, Body, DigestTag, SENDME_TAG_LEN};
 
 pub const KEY_LEN: usize = 32;
 pub const DIGEST_LEN: usize = 32;
@@ -117,7 +117,7 @@ impl Direction {
         Self { cipher, digest }
     }
 
-    fn set_digest(&mut self, body: &mut Body) -> SendmeTag {
+    fn set_digest(&mut self, body: &mut Body) -> DigestTag {
         if let Some(field) = body.get_mut(RECOGNIZED_START..RECOGNIZED_END) {
             field.fill(0);
         }
@@ -135,7 +135,7 @@ impl Direction {
         sendme_tag(&digest)
     }
 
-    fn recognize(&mut self, body: &Body) -> Option<SendmeTag> {
+    fn recognize(&mut self, body: &Body) -> Option<DigestTag> {
         let recognized = body.get(RECOGNIZED_START..RECOGNIZED_END)?;
         if recognized != [0, 0] {
             return None;
@@ -157,7 +157,7 @@ impl Direction {
     }
 }
 
-fn sendme_tag(digest: &[u8; DIGEST_LEN]) -> SendmeTag {
+fn sendme_tag(digest: &[u8; DIGEST_LEN]) -> DigestTag {
     let mut tag = [0u8; SENDME_TAG_LEN];
     if let Some(head) = digest.get(..SENDME_TAG_LEN) {
         tag.copy_from_slice(head);
@@ -191,18 +191,18 @@ impl HsLayer {
         (layer, binding_out)
     }
 
-    pub fn originate(&mut self, body: &mut Body) -> SendmeTag {
+    pub fn originate(&mut self, body: &mut Body) -> DigestTag {
         let tag = self.forward.set_digest(body);
         self.forward.cipher.apply(body);
         tag
     }
 
-    pub fn decrypt(&mut self, body: &mut Body) -> Option<SendmeTag> {
+    pub fn decrypt(&mut self, body: &mut Body) -> Option<DigestTag> {
         self.backward.cipher.apply(body);
         self.backward.recognize(body)
     }
 
-    pub(crate) fn set_digest(&mut self, body: &mut Body) -> SendmeTag {
+    pub(crate) fn set_digest(&mut self, body: &mut Body) -> DigestTag {
         self.forward.set_digest(body)
     }
 
@@ -214,7 +214,7 @@ impl HsLayer {
         self.backward.cipher.apply(body);
     }
 
-    pub(crate) fn recognize(&mut self, body: &Body) -> Option<SendmeTag> {
+    pub(crate) fn recognize(&mut self, body: &Body) -> Option<DigestTag> {
         self.backward.recognize(body)
     }
 }

@@ -1,13 +1,13 @@
 use anon_rpc_tor::cert::CertError;
 use anon_rpc_tor::channel::{ChannelError, Clock, Target};
-use anon_rpc_tor::circuit::{CircuitError, HopKey};
+use anon_rpc_tor::circuit::{CircuitError, HopKey, Ntor3Request};
 use anon_rpc_tor::conn::{Conn, ConnError};
 use anon_rpc_tor::crypt::SendmeTag;
 use anon_rpc_tor::handshake::HandshakeError;
 use anon_rpc_tor::kind::Kind as TorKind;
 use anon_rpc_tor::link::NetAddress;
 use anon_rpc_tor::mux::{Cause, Mux, MuxError, Note, Tunnel};
-use anon_rpc_tor::relay::{LinkSpecifier, RelayCommand};
+use anon_rpc_tor::relay::{LinkSpecifier, RelayCommand, RelayFormat};
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
 use anon_rpc_tor::stream::{Kind as StreamKind, StreamError};
 use sha2_hmac::Sha256;
@@ -28,7 +28,6 @@ const BULK_CELLS: usize = 240;
 const CELL_DATA_LEN_MAX: usize = 498;
 const CIRCUIT_SENDME_EVERY: u32 = 100;
 const STREAM_SENDME_EVERY: u32 = 50;
-const NO_EXTENSIONS: [u8; 1] = [0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
@@ -53,6 +52,7 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub kinds: Vec<Kind>,
+    pub requests: Vec<Ntor3Request>,
     pub streams: usize,
     pub fault: Fault,
     pub echo_lens: Vec<usize>,
@@ -117,12 +117,32 @@ pub fn plan(seed: u64) -> Plan {
     if rng.draw(BULK_ONE_IN) == 0 {
         echo_lens = vec![CELL_DATA_LEN_MAX; BULK_CELLS];
     }
+    let requests = requests(&mut rng, &kinds);
     Plan {
         kinds,
+        requests,
         streams,
         fault,
         echo_lens,
     }
+}
+
+fn requests(rng: &mut Drbg, kinds: &[Kind]) -> Vec<Ntor3Request> {
+    let mode = rng.draw(3);
+    kinds
+        .iter()
+        .map(|&kind| {
+            let cgo = match mode {
+                0 => false,
+                1 => true,
+                _ => rng.draw(2) == 0,
+            };
+            match (kind, cgo) {
+                (Kind::Ntor3, true) => Ntor3Request::Cgo,
+                _ => Ntor3Request::Plain,
+            }
+        })
+        .collect()
 }
 
 pub trait Observer {
@@ -232,6 +252,7 @@ pub fn world(seed: u64, plan: &Plan) -> Network {
                 identity: Identity::new(&mut rng, rsa, expires_s),
                 address: [198, 51, 100, u8::try_from(index + 1).expect("few relays")],
                 behavior,
+                cgo: plan.requests.get(index) == Some(&Ntor3Request::Cgo),
             }
         })
         .collect();
@@ -411,7 +432,7 @@ fn build(driver: &mut Driver, plan: &Plan) -> Result<u32, Failure> {
         .and_then(Conn::split)
         .ok_or(Failure::Violated("the channel is not open"))?;
     let circ_id = mux
-        .create(key, &NO_EXTENSIONS, rng, out)
+        .create(key, plan.requests[0].message(), rng, out)
         .map_err(Failure::Mux)?
         .map_err(|error| Failure::Circuit { hops: 0, error })?;
     // Bound: `exchange` stops after `STEPS_MAX` steps.
@@ -421,7 +442,8 @@ fn build(driver: &mut Driver, plan: &Plan) -> Result<u32, Failure> {
                 "a relay message before the circuit was built",
             ));
         };
-        let Some(&kind) = plan.kinds.get(hop + 1) else {
+        let (Some(&kind), Some(request)) = (plan.kinds.get(hop + 1), plan.requests.get(hop + 1))
+        else {
             continue;
         };
         let relay = &driver.net.relays[hop + 1];
@@ -430,7 +452,7 @@ fn build(driver: &mut Driver, plan: &Plan) -> Result<u32, Failure> {
         let (tunnel, out, rng) = open_tunnel(driver, circ_id)?;
         tunnel
             .circuit
-            .extend(&specs, key, &NO_EXTENSIONS, rng, out)
+            .extend(&specs, key, request.message(), rng, out)
             .map_err(|error| Failure::Circuit {
                 hops: hop + 1,
                 error,
@@ -451,7 +473,10 @@ fn deliver(driver: &mut Driver) -> Result<(), Failure> {
         Note::Connected { .. } | Note::Ended { .. } => Ok(()),
         Note::Relay { command, .. } if command == RelayCommand::Sendme as u8 => Ok(()),
         Note::Extended { .. } => Err(Failure::Violated("an extension after the build")),
-        Note::Resolved { .. } | Note::Relay { .. } | Note::Closed { .. } => {
+        Note::Resolved { .. }
+        | Note::Relay { .. }
+        | Note::Closed { .. }
+        | Note::HalfClosedData { .. } => {
             Err(Failure::Violated("a relay message the exit never sends"))
         }
     }
@@ -464,10 +489,19 @@ fn acknowledge(
     hop: usize,
     tag: &SendmeTag,
 ) -> Result<(), Failure> {
+    let cgo = tunnel(driver, circ_id)?.circuit.format(hop) == Some(RelayFormat::V1);
+    let every = if cgo {
+        u32::from(crate::relay::SENDME_INC_CELLS)
+    } else {
+        CIRCUIT_SENDME_EVERY
+    };
     driver.circuit_cells += 1;
-    if driver.circuit_cells.is_multiple_of(CIRCUIT_SENDME_EVERY) {
-        let body = anon_rpc_tor::relay::sendme_v1(tag);
+    if driver.circuit_cells.is_multiple_of(every) {
+        let body = anon_rpc_tor::relay::sendme(tag);
         send(driver, circ_id, hop, RelayCommand::Sendme, 0, &body)?;
+    }
+    if cgo {
+        return Ok(());
     }
     let cells = driver.stream_cells.entry(stream_id).or_default();
     *cells += 1;
@@ -493,8 +527,13 @@ fn echo(driver: &mut Driver, circ_id: u32, plan: &Plan) -> Result<Vec<u8>, Failu
     while !connected(driver, circ_id, &ids)? {
         deliver(driver)?;
     }
+    let data_max = tunnel(driver, circ_id)?
+        .circuit
+        .format(exit)
+        .map_or(0, |format| format.data_max(RelayCommand::Data));
     let mut sent = vec![Vec::new(); ids.len()];
     for (index, &len) in plan.echo_lens.iter().enumerate() {
+        let len = len.min(data_max);
         let which = index % ids.len();
         let data: Vec<u8> = driver.rng.array::<498>()[..len].to_vec();
         send(driver, circ_id, exit, RelayCommand::Data, ids[which], &data)?;

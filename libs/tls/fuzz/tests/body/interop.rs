@@ -456,7 +456,7 @@ fn tls12_every_suite_group_and_key() {
     for kind in kinds {
         let chain = Chain::generate(kind, kind, SERVER_NAME);
         for suite in suites_12(kind) {
-            for group in [NamedGroup::X25519, NamedGroup::Secp256r1] {
+            for group in [NamedGroup::X25519, NamedGroup::Secp256r1, NamedGroup::Secp384r1] {
                 let server = dual_server(&chain, &[group], &[suite], &[&rustls::version::TLS12]);
                 let run = connect_dual(&chain.root, SERVER_NAME, server)
                     .expect("the TLS 1.2 handshake completes");
@@ -504,7 +504,7 @@ fn refused_dual(server: std::sync::Arc<rustls::ServerConfig>, anchor: &[u8], nam
 }
 
 #[test]
-fn tls12_untrusted_root_wrong_name_and_p384_are_refused() {
+fn tls12_untrusted_root_and_wrong_name_are_refused() {
     let chain = Chain::generate(KeyKind::Rsa2048, KeyKind::Rsa2048, SERVER_NAME);
     let other = Chain::generate(KeyKind::Rsa2048, KeyKind::Rsa2048, SERVER_NAME);
     let only12: [&'static rustls::SupportedProtocolVersion; 1] = [&rustls::version::TLS12];
@@ -514,7 +514,51 @@ fn tls12_untrusted_root_wrong_name_and_p384_are_refused() {
     assert_eq!(e.alert(), Some(AlertDescription::UnknownCa), "{e}");
     let e = refused_dual(server(), &chain.root, "other.tls-testkit.example");
     assert_eq!(e.alert(), Some(AlertDescription::BadCertificate), "{e}");
-    let p384 = dual_server(&chain, &[NamedGroup::Secp384r1], &suites, &only12);
-    let e = refused_dual(p384, &chain.root, SERVER_NAME);
-    assert_eq!(e.alert(), Some(AlertDescription::IllegalParameter), "{e}");
+}
+
+fn offered_schemes(hello: &[u8]) -> Vec<rustls::SignatureScheme> {
+    let mut acceptor = rustls::server::Acceptor::default();
+    let mut wire = hello;
+    acceptor.read_tls(&mut wire).expect("the hello is read");
+    let accepted = acceptor
+        .accept()
+        .map_err(|(e, _)| e)
+        .expect("the hello parses")
+        .expect("the hello is whole");
+    accepted.client_hello().signature_schemes().to_vec()
+}
+
+fn ml_dsa_last(schemes: &[rustls::SignatureScheme]) -> bool {
+    use rustls::SignatureScheme as S;
+    let ml_dsa = |s: &S| matches!(s, S::ML_DSA_44 | S::ML_DSA_65 | S::ML_DSA_87);
+    let first = schemes.iter().position(ml_dsa).unwrap_or(schemes.len());
+    schemes.get(first..).unwrap_or_default().iter().all(ml_dsa) && first < schemes.len()
+}
+
+#[test]
+fn hello_offers_ml_dsa_after_the_classical_schemes() {
+    let rustls_schemes = rustls::crypto::aws_lc_rs::default_provider()
+        .signature_verification_algorithms
+        .supported_schemes();
+    assert!(ml_dsa_last(&rustls_schemes), "{rustls_schemes:?}");
+    let chain = Chain::generate(KeyKind::EcdsaP256, KeyKind::EcdsaP256, SERVER_NAME);
+    let root = Certificate::decode(&chain.root).expect("the root decodes");
+    let anchors = [TrustAnchor::from_certificate(&root).expect("the root is an anchor")];
+    let verifier = WebPkiVerifier { anchors: &anchors };
+    let config = Config {
+        cipher_suites: &ALL_SUITES,
+        groups: &DUAL_GROUPS,
+        key_shares: &DUAL_SHARES,
+        alpn: &[b"http/1.1"],
+        verifier: &verifier,
+        time: NOW,
+    };
+    let name = ServerName::Dns(SERVER_NAME.as_bytes());
+    let new = Client::new(&PROVIDER, config.clone(), name, None).expect("client starts");
+    let dual = Client::with_tls12(&PROVIDER, config, name, None).expect("client starts");
+    for hello in [new.output(), dual.output()] {
+        let ours = offered_schemes(hello);
+        assert!(ml_dsa_last(&ours), "{ours:?}");
+        assert!(ours.iter().all(|s| rustls_schemes.contains(s)), "{ours:?}");
+    }
 }

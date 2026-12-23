@@ -1,5 +1,6 @@
 use std::hint::black_box;
 
+use anon_rpc_tor::cgo::{CGO_MATERIAL_LEN, CGO_TAG_LEN, CgoLayer, CgoRelayLayer};
 use anon_rpc_tor::crypt::{
     Body, ClientCrypt, SENDME_TAG_LEN, SendmeTag, TOR1_KEY_LEN, TOR1_MATERIAL_LEN, Tor1Layer,
 };
@@ -8,9 +9,8 @@ use anon_rpc_tor::onion::crypt::{DIGEST_LEN, HsLayer, KEY_LEN, MATERIAL_LEN};
 use crate::harness::{Budget, POOL, SplitMix, Tally, classes, pair, planted_eq};
 
 const HOPS: usize = 3;
+const RELAY: u8 = 3;
 const CELL_BODY_LEN: usize = 509;
-const DIGEST_START: usize = 5;
-const DIGEST_END: usize = 9;
 
 fn reversed<const N: usize>(material: &[u8; N], digest_len: usize, key_len: usize) -> [u8; N] {
     let (df, rest) = material.split_at(digest_len);
@@ -28,6 +28,10 @@ fn reversed<const N: usize>(material: &[u8; N], digest_len: usize, key_len: usiz
 
 pub trait Stack {
     const NAME: &'static str;
+    const CHECKED: (usize, usize);
+    const FORGED: [usize; 2];
+    const FORGERY: &'static str;
+    const PLANTED_ON_ARRIVAL: bool;
     type Keys: Copy;
     fn keys(rng: &mut SplitMix) -> Self::Keys;
     fn originate(keys: &Self::Keys, body: &mut Body) -> SendmeTag;
@@ -56,6 +60,10 @@ fn tor1_stack(path: &Path, reverse: bool) -> ClientCrypt {
 
 impl Stack for Tor1 {
     const NAME: &'static str = "tor1 (3 hops)";
+    const CHECKED: (usize, usize) = (5, 9);
+    const FORGED: [usize; 2] = [5, 8];
+    const FORGERY: &'static str = "digest wrong in octet 0 vs 3";
+    const PLANTED_ON_ARRIVAL: bool = false;
     type Keys = Path;
 
     fn keys(rng: &mut SplitMix) -> Path {
@@ -64,18 +72,18 @@ impl Stack for Tor1 {
 
     fn originate(keys: &Path, body: &mut Body) -> SendmeTag {
         tor1_stack(keys, false)
-            .encrypt(HOPS - 1, body)
+            .encrypt(HOPS - 1, RELAY, body)
             .expect("the hop exists")
     }
 
     fn reply(keys: &Path, body: &mut Body) {
         tor1_stack(keys, true)
-            .encrypt(HOPS - 1, body)
+            .encrypt(HOPS - 1, RELAY, body)
             .expect("the hop exists");
     }
 
     fn receive(keys: &Path, body: &mut Body) -> Option<SendmeTag> {
-        let (hop, tag) = tor1_stack(keys, false).decrypt(body)?;
+        let (hop, tag) = tor1_stack(keys, false).decrypt(RELAY, body)?;
         assert_eq!(hop, HOPS - 1);
         Some(tag)
     }
@@ -85,6 +93,10 @@ pub struct Hs;
 
 impl Stack for Hs {
     const NAME: &'static str = "onion-service hop";
+    const CHECKED: (usize, usize) = (5, 9);
+    const FORGED: [usize; 2] = [5, 8];
+    const FORGERY: &'static str = "digest wrong in octet 0 vs 3";
+    const PLANTED_ON_ARRIVAL: bool = false;
     type Keys = [u8; MATERIAL_LEN];
 
     fn keys(rng: &mut SplitMix) -> Self::Keys {
@@ -92,7 +104,7 @@ impl Stack for Hs {
     }
 
     fn originate(keys: &Self::Keys, body: &mut Body) -> SendmeTag {
-        HsLayer::new(keys).0.originate(body)
+        SendmeTag::Digest(HsLayer::new(keys).0.originate(body))
     }
 
     fn reply(keys: &Self::Keys, body: &mut Body) {
@@ -102,7 +114,55 @@ impl Stack for Hs {
     }
 
     fn receive(keys: &Self::Keys, body: &mut Body) -> Option<SendmeTag> {
-        HsLayer::new(keys).0.decrypt(body)
+        HsLayer::new(keys).0.decrypt(body).map(SendmeTag::Digest)
+    }
+}
+
+pub struct Cgo;
+
+type CgoPath = [[u8; CGO_MATERIAL_LEN]; HOPS];
+
+fn cgo_stack(path: &CgoPath) -> ClientCrypt {
+    let mut crypt = ClientCrypt::new();
+    for material in path {
+        crypt
+            .push_cgo(CgoLayer::new(material).0)
+            .expect("below HOPS_MAX");
+    }
+    crypt
+}
+
+impl Stack for Cgo {
+    const NAME: &'static str = "CGO (3 hops)";
+    const CHECKED: (usize, usize) = (0, 2 * CGO_TAG_LEN);
+    const FORGED: [usize; 2] = [0, 2 * CGO_TAG_LEN - 1];
+    const FORGERY: &'static str = "cell changed in octet 0 vs 31";
+    const PLANTED_ON_ARRIVAL: bool = true;
+    type Keys = CgoPath;
+
+    fn keys(rng: &mut SplitMix) -> CgoPath {
+        [rng.array(), rng.array(), rng.array()]
+    }
+
+    fn originate(keys: &CgoPath, body: &mut Body) -> SendmeTag {
+        cgo_stack(keys)
+            .encrypt(HOPS - 1, RELAY, body)
+            .expect("the hop exists")
+    }
+
+    fn reply(keys: &CgoPath, body: &mut Body) {
+        let [first, second, third] = keys.map(|material| CgoRelayLayer::new(&material).0);
+        let mut third = third;
+        third.originate(RELAY, body);
+        for mut relay in [second, first] {
+            relay.encrypt_inbound(RELAY, body);
+        }
+    }
+
+    fn receive(keys: &CgoPath, body: &mut Body) -> Option<SendmeTag> {
+        let (hop, tag) = cgo_stack(keys).decrypt(RELAY, body)?;
+        assert_eq!(hop, HOPS - 1);
+        Some(tag)
     }
 }
 
@@ -199,30 +259,35 @@ pub fn receive_pair<S: Stack>(
         &inputs,
         receive::<S>,
         |_, (body, tag)| match vary {
-            Vary::Keys => planted_eq(&tag.unwrap_or_default(), &fixed.1.unwrap_or_default()),
+            Vary::Keys => planted_eq(
+                tag.as_ref().map_or(&[], SendmeTag::as_slice),
+                fixed.1.as_ref().map_or(&[], SendmeTag::as_slice),
+            ),
             Vary::Plaintext => planted_eq(body, &fixed.0),
         },
     );
 }
 
 pub fn digest_pair<S: Stack>(tally: &mut Tally, rng: &mut SplitMix, budget: Budget, name: &str) {
-    let planted = format!("{} receive, planted: digest wrong in octet 0 vs 3", S::NAME);
-    let real = format!("{} receive: digest wrong in octet 0 vs 3", S::NAME);
+    let [early, late] = S::FORGED;
+    let planted = format!("{} receive, planted: {}", S::NAME, S::FORGERY);
+    let real = format!("{} receive: {}", S::NAME, S::FORGERY);
     let keys = S::keys(rng);
     let mut cell = rng.array::<CELL_BODY_LEN>();
     S::reply(&keys, &mut cell);
     let (valid, tag) = receive::<S>(&(keys, cell));
     assert!(tag.is_some(), "the relay's cell is recognized");
     let mut forged = [cell; 2];
-    forged[0][DIGEST_START] ^= 1;
-    forged[1][DIGEST_END - 1] ^= 1;
+    forged[0][early] ^= 1;
+    forged[1][late] ^= 1;
     let inputs = forged.map(|cell| vec![(keys, cell); POOL]);
     let refused = inputs
         .iter()
         .flatten()
         .all(|cell| receive::<S>(cell).1.is_none());
-    assert!(refused, "a changed digest is refused");
-    let expected = &valid[DIGEST_START..DIGEST_END];
+    assert!(refused, "a changed cell is refused");
+    let (start, end) = S::CHECKED;
+    let expected = &valid[start..end];
     pair(
         tally,
         rng,
@@ -230,6 +295,12 @@ pub fn digest_pair<S: Stack>(tally: &mut Tally, rng: &mut SplitMix, budget: Budg
         [name, &planted, &real],
         &inputs,
         receive::<S>,
-        |_, (body, _)| planted_eq(expected, &body[DIGEST_START..DIGEST_END]),
+        |(_, arrived), (body, _)| {
+            if S::PLANTED_ON_ARRIVAL {
+                planted_eq(&cell[start..end], &arrived[start..end])
+            } else {
+                planted_eq(expected, &body[start..end])
+            }
+        },
     );
 }

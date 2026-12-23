@@ -1,5 +1,5 @@
-use ecc_p384::PublicKey;
 use ecc_p384::ecdsa::{self, Signature};
+use ecc_p384::{Error, PublicKey};
 
 const FIELD: usize = 48;
 
@@ -117,7 +117,7 @@ fn wycheproof_der() {
         let pass = record[4] == [1];
         let decoded = decode_signature(&record[3], false);
         let got = decoded.is_some_and(|signature| {
-            ecdsa::verify_prehash(&key, &hash("SHA-384", &record[2]), &signature).is_ok()
+            verify(&key, &hash("SHA-384", &record[2]), &signature).is_ok()
         });
         assert_eq!(got, pass, "record {i}");
         checks += 1;
@@ -160,7 +160,7 @@ fn ring_ecdsa(path: &str, fixed_length: bool) -> usize {
             };
             let got = PublicKey::from_sec1(&hex(get("Q"))).is_ok_and(|key| {
                 decode_signature(&hex(get("Sig")), fixed_length).is_some_and(|signature| {
-                    ecdsa::verify_prehash(&key, &hash(get("Digest"), &msg), &signature).is_ok()
+                    verify(&key, &hash(get("Digest"), &msg), &signature).is_ok()
                 })
             });
             assert_eq!(got, value.starts_with('P'), "{path}: Sig = {}", get("Sig"));
@@ -183,9 +183,8 @@ fn wycheproof_p1363(path: &str) -> usize {
         for test in group["tests"].as_array().expect("tests") {
             let msg = hex(test["msg"].as_str().expect("msg"));
             let sig = hex(test["sig"].as_str().expect("sig"));
-            let got = decode_signature(&sig, true).is_some_and(|signature| {
-                ecdsa::verify_prehash(&key, &hash(hash_name, &msg), &signature).is_ok()
-            });
+            let got = decode_signature(&sig, true)
+                .is_some_and(|signature| verify(&key, &hash(hash_name, &msg), &signature).is_ok());
             assert_eq!(
                 got,
                 test["result"] == "valid",
@@ -260,11 +259,18 @@ fn cavp_sigver() {
             let r = fixed(&hex(&fields["R"])).expect("48 octets");
             let s = fixed(&hex(&fields["S"])).expect("48 octets");
             Signature::from_be_bytes(&r, &s)
-                .is_ok_and(|signature| ecdsa::verify_prehash(&q, &digest, &signature).is_ok())
+                .is_ok_and(|signature| verify(&q, &digest, &signature).is_ok())
         });
         assert_eq!(got, value.starts_with('P'), "{digest_name}: {value}");
         checks += 1;
         fields.clear();
     }
     assert_eq!(checks, 60);
+}
+
+fn verify(key: &PublicKey, digest: &[u8], signature: &Signature) -> Result<(), Error> {
+    let fixed = ecdsa::verify_prehash(key, digest, signature);
+    let vartime = ecc_p384::vartime::verify_prehash(key, digest, signature);
+    assert_eq!(fixed, vartime, "the two verifiers disagree");
+    fixed
 }

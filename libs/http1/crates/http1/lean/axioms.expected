@@ -1,3 +1,3 @@
-axiom-audit: 487 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 998 declarations, none beyond propext, Classical.choice, Quot.sound
 'http1.decode_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'http1.new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

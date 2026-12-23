@@ -5,6 +5,7 @@ use libfuzzer_sys::fuzz_target;
 
 const STORED_LEN_MAX: usize = 65_535;
 const ZSTD_MAGIC: u32 = 0xFD2F_B528;
+const ZSTD_SKIPPABLE_MAGIC: u32 = 0x184D_2A50;
 const ADLER_MOD: u32 = 65_521;
 
 fn adler32(data: &[u8]) -> u32 {
@@ -45,12 +46,23 @@ fn zstd_raw(data: &[u8], content_size: bool, out: &mut Vec<u8>) {
     out.extend_from_slice(data);
 }
 
+fn zstd_frames(data: &[u8], out: &mut Vec<u8>) {
+    let (first, second) = data.split_at(data.len() / 2);
+    zstd_raw(first, true, out);
+    let skipped = &data[..data.len().min(16)];
+    let nibble = u32::try_from(data.len() % 16).expect("a nibble");
+    out.extend_from_slice(&(ZSTD_SKIPPABLE_MAGIC | nibble).to_le_bytes());
+    out.extend_from_slice(&u32::try_from(skipped.len()).expect("short").to_le_bytes());
+    out.extend_from_slice(skipped);
+    zstd_raw(second, false, out);
+}
+
 fuzz_target!(|input: &[u8]| {
     let Some((&mode, data)) = input.split_first() else {
         return;
     };
     let mut response = b"HTTP/1.0 200 OK\r\n".to_vec();
-    match mode % 5 {
+    match mode % 6 {
         0 => {
             if let Ok(body) = decode_dir_response(data) {
                 assert!(body.len() <= DECODED_LEN_MAX.max(data.len()));
@@ -67,12 +79,16 @@ fuzz_target!(|input: &[u8]| {
             response.extend_from_slice(b"Content-Encoding: x-zstd\r\n\r\n");
             zstd_raw(data, true, &mut response);
         }
-        _ => {
+        4 => {
             response.extend_from_slice(b"Content-Encoding: x-zstd\r\n\r\n");
             zstd_raw(data, false, &mut response);
         }
+        _ => {
+            response.extend_from_slice(b"Content-Encoding: x-zstd\r\n\r\n");
+            zstd_frames(data, &mut response);
+        }
     }
-    if mode % 5 == 1 {
+    if mode % 6 == 1 {
         response.extend_from_slice(data);
     }
     assert_eq!(decode_dir_response(&response).as_deref(), Ok(data));

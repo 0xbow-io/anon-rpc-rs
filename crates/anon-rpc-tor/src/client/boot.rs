@@ -1,11 +1,12 @@
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::Cell;
 use core::net::{IpAddr, SocketAddr};
 
 use super::fetch::{Doc, FetchError, Source};
 use super::mdfetch::MdFetch;
-use super::netdir::{NetDir, NetMd, md_of};
+use super::netdir::{HeldMd, NetDir, NetMd, md_of};
 use super::progress::{self, ConnStatus, DirStatus, SKEW_NOTEWORTHY_MS};
 use super::span::Component;
 use super::{Client, Key, Now, Output, Transport};
@@ -41,7 +42,7 @@ pub const ATTEMPT_OUTLIVED: &str = "a bootstrap attempt's directory work outlive
 const SUPPORTED: [(ProtoKind, u64); 11] = [
     (ProtoKind::Link, 0b11_0000),
     (ProtoKind::LinkAuth, 0b1000),
-    (ProtoKind::Relay, 0b111_1100),
+    (ProtoKind::Relay, crate::circuit::RELAY_PROTOCOLS),
     (ProtoKind::HSIntro, 0b11_0000),
     (ProtoKind::HSRend, 0b100),
     (ProtoKind::HSDir, 0b100),
@@ -270,6 +271,8 @@ pub(crate) struct Boot {
     pending_net: Option<NetDir>,
     certs_text: String,
     mds_text: String,
+    loaded_mds: Option<String>,
+    pub(super) mds_whole: bool,
     pub(super) md: MdFetch,
     pub(super) attempts: u32,
     pub(super) refunds: u32,
@@ -296,6 +299,8 @@ impl Boot {
             pending_net: None,
             certs_text: String::new(),
             mds_text: String::new(),
+            loaded_mds: None,
+            mds_whole: false,
             md: MdFetch::new(),
             attempts: 0,
             refunds: 0,
@@ -377,6 +382,11 @@ impl Boot {
 
     pub(crate) fn take_mds_text(&mut self) -> String {
         core::mem::take(&mut self.mds_text)
+    }
+
+    pub(crate) fn set_whole_mds(&mut self, text: String) {
+        self.mds_text = text;
+        self.mds_whole = true;
     }
 
     pub(crate) fn reloading(&self) -> bool {
@@ -638,7 +648,7 @@ impl<T: Transport> Client<T> {
                 Ok(())
             }
             Key::Microdescs => {
-                self.boot.mds_text = String::from_utf8(bytes).unwrap_or_default();
+                self.boot.loaded_mds = Some(self.read_md_file(bytes));
                 Ok(())
             }
         };
@@ -1001,13 +1011,32 @@ impl<T: Transport> Client<T> {
         self.fetch_doc(Doc::Consensus);
     }
 
-    fn install(&mut self, net: NetDir) {
-        let reload = self.boot.mds_text.is_empty() && self.store_loaded();
-        if reload && !sim_canary!("client-skips-stored-microdescs") {
+    fn install(&mut self, mut net: NetDir) {
+        if self.adopt_held(&mut net) {
+            return self.install_loaded(net);
+        }
+        let reload = self.store_loaded() && !sim_canary!("client-skips-stored-microdescs");
+        if reload && !self.boot.mds_whole {
             self.boot.pending_net = Some(net);
             return self.load_key(Key::Microdescs);
         }
         self.install_loaded(net);
+    }
+
+    fn adopt_held(&mut self, net: &mut NetDir) -> bool {
+        let Some(old) = self.boot.net.as_ref() else {
+            return false;
+        };
+        if sim_canary!("client-refresh-forgets-microdescs") {
+            return true;
+        }
+        let adoptable = net.adoptable(old);
+        let held = old.md_count();
+        if !self.store.md_file_keeps(adoptable.len(), held) {
+            return false;
+        }
+        net.adopt(old, &adoptable);
+        true
     }
 
     pub(crate) fn install_reloaded(&mut self) {
@@ -1017,6 +1046,10 @@ impl<T: Transport> Client<T> {
     }
 
     fn install_loaded(&mut self, mut net: NetDir) {
+        if let Some(loaded) = self.boot.loaded_mds.take() {
+            let kept = add_loaded_mds(&mut net, &loaded);
+            self.settle_md_file(&loaded, &kept);
+        }
         add_loaded_mds(&mut net, &self.boot.mds_text);
         let missing = net.missing_by_bandwidth();
         let want = u32::try_from(net.relays().len()).unwrap_or(u32::MAX);
@@ -1254,31 +1287,69 @@ fn cert_text<'a>(text: &'a str, cert: &VerifiedAuthCert<'_>) -> &'a str {
         .map_or("", |document| document.text)
 }
 
-fn add_loaded_mds(net: &mut NetDir, text: &str) {
+pub(super) struct Kept {
+    pub(super) live_bytes: u64,
+    pub(super) spans: Vec<(usize, usize)>,
+}
+
+fn add_loaded_mds(net: &mut NetDir, text: &str) -> Kept {
+    let mut kept = Kept {
+        live_bytes: 0,
+        spans: Vec::new(),
+    };
     let mut documents = dir::microdescs(text).take(super::netdir::MICRODESCS_MAX);
     for _ in 0..super::netdir::MICRODESCS_MAX.div_ceil(LOADED_MDS_CHUNK_LEN) {
         let mut found = BTreeMap::new();
         let mut taken = 0usize;
         for document in documents.by_ref().take(LOADED_MDS_CHUNK_LEN) {
             taken += 1;
-            if let Ok(md) = document.parsed {
-                found.insert(dir::microdesc_digest(document.text), md_of(&md));
-            }
+            let Ok(md) = document.parsed else {
+                continue;
+            };
+            let loaded = LoadedMd {
+                md: md_of(&md),
+                start: document.text.as_ptr().addr() - text.as_ptr().addr(),
+                len: document.text.len(),
+                added: Cell::new(false),
+            };
+            found.insert(dir::microdesc_digest(document.text), loaded);
         }
         if taken == 0 {
-            return;
+            return kept;
         }
         if sim_canary!("client-skip-md-digest") {
             found = take_strays(found, &net.missing_digests());
         }
         net.add_microdescs(&found);
+        for loaded in found.values().filter(|loaded| loaded.added.get()) {
+            kept.spans.push((loaded.start, loaded.len));
+            kept.live_bytes += u64::try_from(loaded.len).unwrap_or(u64::MAX);
+        }
+    }
+    kept
+}
+
+struct LoadedMd {
+    md: NetMd,
+    start: usize,
+    len: usize,
+    added: Cell<bool>,
+}
+
+impl HeldMd for LoadedMd {
+    fn md(&self) -> &NetMd {
+        &self.md
+    }
+
+    fn mark_added(&self) {
+        self.added.set(true);
     }
 }
 
-fn take_strays(
-    found: BTreeMap<[u8; MD_DIGEST_LEN], NetMd>,
+fn take_strays<M>(
+    found: BTreeMap<[u8; MD_DIGEST_LEN], M>,
     listed: &[[u8; MD_DIGEST_LEN]],
-) -> BTreeMap<[u8; MD_DIGEST_LEN], NetMd> {
+) -> BTreeMap<[u8; MD_DIGEST_LEN], M> {
     let (kept, strays): (BTreeMap<_, _>, BTreeMap<_, _>) = found
         .into_iter()
         .partition(|(digest, _)| listed.contains(digest));

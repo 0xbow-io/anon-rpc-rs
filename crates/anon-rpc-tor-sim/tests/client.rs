@@ -28,6 +28,7 @@ const SEEDS: &[u64] = &[
     37,
     39,
     42,
+    51,
     58,
     68,
     78,
@@ -46,6 +47,8 @@ const SEEDS: &[u64] = &[
     597,
     280,
     1603,
+    1147,
+    272,
     7199,
     389,
     OUTAGE + 1,
@@ -54,6 +57,8 @@ const SEEDS: &[u64] = &[
     OUTAGE + 7,
     OUTAGE + 517,
     152,
+    155,
+    7,
 ];
 
 const OUTAGE: u64 = client::OUTAGE_SEEDS_FROM;
@@ -65,6 +70,12 @@ const DEAD_FALLBACK_SEEDS: &[u64] = &[0, 4];
 const GUARDS_FLAP_SEEDS: &[u64] = &[0, 2, 6];
 
 const SILENT_EXIT_SEEDS: &[u64] = &[2, 19, 27];
+
+const TORN_APPEND_SEEDS: &[u64] = &[3, 5];
+
+const LARGE_ONION_SEEDS: &[u64] = &[0, 1];
+
+const PADDING_TIE_SEEDS: &[u64] = &[3, 13];
 
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
@@ -109,6 +120,11 @@ fn large_fails(seed: u64) -> bool {
     matches!(verdict(&outcome), Verdict::Fail(_))
 }
 
+fn large_onion_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::large_onion_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
 fn dead_fallbacks_fail(seed: u64) -> bool {
     let outcome = client::run_plan(seed, client::dead_fallbacks_plan(seed));
     matches!(verdict(&outcome), Verdict::Fail(_))
@@ -124,8 +140,16 @@ fn silent_exit_fails(seed: u64) -> bool {
     matches!(verdict(&outcome), Verdict::Fail(_))
 }
 
+fn torn_append_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::torn_append_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
 fn worlds_catch() -> bool {
     LARGE_SEEDS.iter().any(|&seed| large_fails(seed))
+        || TORN_APPEND_SEEDS
+            .iter()
+            .any(|&seed| torn_append_fails(seed))
         || DEAD_FALLBACK_SEEDS
             .iter()
             .any(|&seed| dead_fallbacks_fail(seed))
@@ -233,28 +257,7 @@ fn comparator_rejects(outcome: &Outcome) -> Vec<&'static str> {
     missed
 }
 
-#[test]
-fn committed_client_seeds_hold_replay_and_catch_every_canary() {
-    for &seed in SEEDS {
-        let first = client::run(seed);
-        let Verdict::Pass(digest) = verdict(&first) else {
-            panic!("seed {seed} {:?}: {:?}", first.plan.fault, verdict(&first));
-        };
-        let again = client::run(seed);
-        assert_eq!(
-            Verdict::Pass(digest),
-            verdict(&again),
-            "seed {seed} replayed differently"
-        );
-        let opens = !matches!(
-            expect(first.plan.fault),
-            Expect::BootFails(_) | Expect::Waits(_) | Expect::Outage(_)
-        );
-        if !first.plan.opens.is_empty() && opens {
-            let missed = comparator_rejects(&first);
-            assert!(missed.is_empty(), "the verdict accepts mutated {missed:?}");
-        }
-    }
+fn special_worlds_pass() {
     for &seed in LARGE_SEEDS {
         let outcome = client::run_plan(seed, client::large_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
@@ -279,6 +282,49 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             panic!("silent exit seed {seed}: {:?}", verdict(&outcome));
         };
     }
+    for &seed in TORN_APPEND_SEEDS {
+        let outcome = client::run_plan(seed, client::torn_append_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("torn append seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+    for &seed in LARGE_ONION_SEEDS {
+        let outcome = client::run_plan(seed, client::large_onion_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("large onion seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+    for &seed in PADDING_TIE_SEEDS {
+        let outcome = slower_than_history(seed, LATE_FASTEST_MS, RESET_KEYS);
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("padding tie seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+}
+
+#[test]
+fn committed_client_seeds_hold_replay_and_catch_every_canary() {
+    for &seed in SEEDS {
+        let first = client::run(seed);
+        let Verdict::Pass(digest) = verdict(&first) else {
+            panic!("seed {seed} {:?}: {:?}", first.plan.fault, verdict(&first));
+        };
+        let again = client::run(seed);
+        assert_eq!(
+            Verdict::Pass(digest),
+            verdict(&again),
+            "seed {seed} replayed differently"
+        );
+        let opens = !matches!(
+            expect(first.plan.fault),
+            Expect::BootFails(_) | Expect::Waits(_) | Expect::Outage(_)
+        );
+        if !first.plan.opens.is_empty() && opens {
+            let missed = comparator_rejects(&first);
+            assert!(missed.is_empty(), "the verdict accepts mutated {missed:?}");
+        }
+    }
+    special_worlds_pass();
     arm(Some("client-isolation-ignored"));
     let crossed = BURST_SEEDS.iter().all(|&seed| {
         matches!(
@@ -302,6 +348,11 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             .find(|&&seed| canary_fails(name, seed))
             .or_else(|| LARGE_SEEDS.iter().find(|&&seed| large_fails(seed)))
             .or_else(|| {
+                LARGE_ONION_SEEDS
+                    .iter()
+                    .find(|&&seed| large_onion_fails(seed))
+            })
+            .or_else(|| {
                 DEAD_FALLBACK_SEEDS
                     .iter()
                     .find(|&&seed| dead_fallbacks_fail(seed))
@@ -315,6 +366,11 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                 SILENT_EXIT_SEEDS
                     .iter()
                     .find(|&&seed| silent_exit_fails(seed))
+            })
+            .or_else(|| {
+                TORN_APPEND_SEEDS
+                    .iter()
+                    .find(|&&seed| torn_append_fails(seed))
             })
             .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)))
             .or_else(|| KILL_SEEDS.iter().find(|&&seed| kill_check(seed).is_err()))
@@ -418,10 +474,12 @@ fn shrink(seed: u64, mut plan: Plan) -> Plan {
 }
 
 #[test]
-#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds, and as many outage seeds, SIM_SHRINK shrinks failures, SIM_TRACE prints them"]
+#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds, and as many outage seeds, SIM_ARM arms a canary, SIM_SHRINK shrinks failures, SIM_TRACE prints them"]
 fn client_hunt() {
     let from = env("SIM_FROM", 0);
     let count = env("SIM_COUNT", 256);
+    let armed = std::env::var("SIM_ARM").ok();
+    arm(armed.as_deref());
     let mut failures = Vec::new();
     let mut inconclusive = 0u32;
     let seeds = (from..from + count).chain(OUTAGE + from..OUTAGE + from + count);
@@ -429,7 +487,10 @@ fn client_hunt() {
         let outcome = client::run(seed);
         match verdict(&outcome) {
             Verdict::Pass(_) => {}
-            Verdict::Inconclusive(_) => inconclusive += 1,
+            Verdict::Inconclusive(reason) => {
+                inconclusive += 1;
+                println!("inconclusive seed {seed}: {reason}");
+            }
             Verdict::Fail(reason) => {
                 let plan = if std::env::var_os("SIM_SHRINK").is_some() {
                     shrink(seed, outcome.plan)
@@ -724,7 +785,7 @@ fn a_guard_that_hangs_up_resets_every_open_stream_with_a_kind() {
     }
 }
 
-const CBT_SEEDS: &[u64] = &[0, 1];
+const CBT_SEEDS: &[u64] = &[0, 1, 15];
 
 const STORED_TIMES: usize = 200;
 
@@ -743,7 +804,7 @@ const LATE_FASTEST_MS: u32 = 60;
 
 const LATE_KEYS: &[u64] = &[4, 8];
 
-const LATE_SEEDS: &[u64] = &[0];
+const LATE_SEEDS: &[u64] = &[15];
 
 fn whole_builds_ms(outcome: &Outcome) -> Vec<u64> {
     let mut builds: Vec<u64> = outcome
@@ -1039,5 +1100,59 @@ fn an_exit_refusal_reads_as_one() {
         if let Err(message) = refusal_check(seed) {
             panic!("{message}");
         }
+    }
+}
+
+fn burst_line(seed: u64, outcome: &Outcome) -> String {
+    let observed = &outcome.observed;
+    let mut waits: Vec<u64> = observed
+        .answered_ms
+        .iter()
+        .filter(|(request, _)| **request < client::JOIN_REQUEST)
+        .filter_map(|(request, at_ms)| {
+            let asked_ms = (*observed.asked_ms.get(request)?).max(observed.ready_at_ms?);
+            Some(at_ms - asked_ms)
+        })
+        .collect();
+    waits.sort_unstable();
+    let median_ms = waits.get(waits.len() / 2).copied().unwrap_or(0);
+    let last_ms = waits.last().copied().unwrap_or(0);
+    let join_ms = observed
+        .answered_ms
+        .get(&client::JOIN_REQUEST)
+        .zip(observed.asked_ms.get(&client::JOIN_REQUEST))
+        .map(|(byte_ms, asked_ms)| byte_ms - asked_ms);
+    let window: Vec<u64> = observed
+        .spans
+        .iter()
+        .filter(|span| span.component == Component::Circuit && span.event == "window-wait")
+        .map(|span| span.elapsed_ms)
+        .collect();
+    format!(
+        "seed {seed} latency {} opens {} answered median {median_ms} last {last_ms} join {join_ms:?} cells {} window-waits {} total {} ms launches {} {:?}",
+        outcome.plan.latency_ms,
+        outcome.plan.opens.len(),
+        observed.sent_after_ready_len / 514,
+        window.len(),
+        window.iter().sum::<u64>(),
+        span_count(outcome, Component::Circuit, "launch"),
+        verdict(outcome)
+    )
+}
+
+#[test]
+#[ignore = "lists the first-byte times, cells and window waits of the drawn bursts among SIM_COUNT seeds"]
+fn drawn_burst_profile() {
+    let count = env("SIM_COUNT", 512);
+    let wanted = env("SIM_OPENS_MIN", client::HELLO_BURST_OPENS_MIN);
+    let armed = std::env::var("SIM_ARM").ok();
+    arm(armed.as_deref());
+    for seed in 0..count {
+        let plan = client::hunted_plan(seed);
+        let opens = u64::try_from(plan.opens.len()).expect("few");
+        if plan.fault != client::Fault::None || plan.latency_ms == 0 || opens < wanted {
+            continue;
+        }
+        println!("{}", burst_line(seed, &client::run(seed)));
     }
 }

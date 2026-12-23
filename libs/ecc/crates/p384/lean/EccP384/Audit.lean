@@ -16,6 +16,8 @@ import EccP384.Proofs.Sec1
 import EccP384.Proofs.HybridBatch
 import EccP384.Proofs.Verify
 import EccP384.Proofs.Encode
+import EccP384.Proofs.Vartime.Verify
+import EccP384.Proofs.Vartime.Verdict
 import EccP384.Proofs.Wasm32
 
 open Lean Elab Command
@@ -91,6 +93,10 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_p384.verify_prehash_spec
 #print axioms ecc_p384.verify_fixed_spec
 #print axioms ecc_p384.verify_der_spec
+#print axioms ecc_p384.vartime.verify_prehash_spec
+#print axioms ecc_p384.vartime.verify_prehash_eq
+#print axioms ecc_p384.vartime.verdict_eq
+#print axioms ecc_p384.vartime.verify_der_spec
 #print axioms ecc_p384.secret_key_from_bytes_spec
 #print axioms ecc_p384.secret_key_to_bytes_spec
 #print axioms ecc_p384.public_key_spec
@@ -130,6 +136,10 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_p384.wasm32.CarryOver.verify_prehash_spec
 #print axioms ecc_p384.wasm32.CarryOver.verify_fixed_spec
 #print axioms ecc_p384.wasm32.CarryOver.verify_der_spec
+#print axioms ecc_p384.wasm32.CarryOver.vartime.verify_prehash_spec
+#print axioms ecc_p384.wasm32.CarryOver.vartime.verify_prehash_eq
+#print axioms ecc_p384.wasm32.CarryOver.vartime.verdict_eq
+#print axioms ecc_p384.wasm32.CarryOver.vartime.verify_der_spec
 #print axioms ecc_p384.wasm32.CarryOver.secret_key_from_bytes_spec
 #print axioms ecc_p384.wasm32.CarryOver.secret_key_to_bytes_spec
 #print axioms ecc_p384.wasm32.CarryOver.public_key_spec

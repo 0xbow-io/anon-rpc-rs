@@ -28,9 +28,11 @@ extern crate alloc;
 extern crate std;
 
 mod aes;
+pub mod block;
 pub mod ctr;
 pub mod gcm;
 mod ghash;
+pub mod polyval;
 #[cfg(kani)]
 mod proofs;
 #[cfg(target_arch = "x86_64")]

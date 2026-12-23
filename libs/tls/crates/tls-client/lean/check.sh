@@ -15,7 +15,8 @@ readonly START_FROM=(crate::schedule crate::record crate::codec crate::transcrip
 # The wipes call ct-wipe, whose volatile stores and assembly barrier stay out of the extraction:
 # TlsClient/FunsExternal.lean defines each as the zeros it writes. `ct_equal` is one call of
 # ct-choice's slice compare, which FunsExternal.lean writes with that crate's extraction.
-# `drop_front` is one `Vec::drain`, which Aeneas's library doesn't model.
+# `drop_front` is one `Vec::drain`, which Aeneas's library doesn't model, and `reserve_exact` changes
+# only the capacity, which it doesn't model either.
 # No extracted function calls the derived `Hash` and `Debug` impls, or the `Clone` of a `Config`.
 # The `resume` modules only hand the Tor link client's buffered hello to a handshake state and a
 # connection; the specification's client never reaches them.
@@ -34,15 +35,16 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe Bool.Insts.CoreCmpParti
   U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
   U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
   alloc.sync.Arc.Insts.CoreOpsDerefDeref.deref alloc.vec.Vec.Insts.CoreDefaultDefault.default
-  alloc.vec.Vec.clear alloc.vec.Vec.truncate connection.drop_front
+  alloc.vec.Vec.clear alloc.vec.Vec.reserve_exact alloc.vec.Vec.truncate connection.drop_front
   core.ops.range.RangeInclusive.contains core.option.Option.Insts.CoreCloneClone.clone
   core.option.Option.Insts.CoreCmpPartialEqOption.eq
   core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
   core.option.Option.Insts.CoreOpsTry_traitTry.branch core.option.Option.as_ref
   core.panicking.panic_bounds_check core.result.Result.is_err
   ct_wipe.wipe.Wipe.Blanket.wipe schedule.ct_equal x509_verify.cert.Certificate.decode
-  x509_verify.cert.Name.Insts.CoreCloneClone.clone x509_verify.names.Name.matches
-  x509_verify.path.TrustAnchor.from_certificate x509_verify.path.verify_server
+  x509_verify.cert.Name.Insts.CoreCloneClone.clone x509_verify.extensions.NameConstraints.decode
+  x509_verify.names.Name.matches x509_verify.path.TrustAnchor.from_certificate
+  x509_verify.path.TrustAnchor.with_applied_constraints x509_verify.path.verify_server
   x509_verify.scan.each x509_verify.scan.position x509_verify.signature.PublicKey.decode
   x509_verify.signature.PublicKey.octets)
 readonly RELATIVE_SOURCES=true

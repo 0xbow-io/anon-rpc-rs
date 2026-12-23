@@ -245,7 +245,7 @@ fn timers_fire_in_deadline_order_and_never_early() {
     let (sender, mut fired) = channel::mpsc::channel(8);
     for offset_ms in [30_u64, 10, 20] {
         let task_net = net.clone();
-        let sender = sender.clone();
+        let mut sender = sender.clone();
         net.spawn(Box::pin(async move {
             let deadline_ms = start_ms + offset_ms;
             task_net.sleep_until_ms(deadline_ms).await.expect("sleeps");

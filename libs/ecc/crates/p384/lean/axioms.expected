@@ -1,4 +1,4 @@
-axiom-audit: 3359 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 4265 declarations, none beyond propext, Classical.choice, Quot.sound
 'EccP384.Primes.p_prime' depends on axioms: [propext, Classical.choice, Quot.sound]
 'EccP384.Primes.n_prime' depends on axioms: [propext, Classical.choice, Quot.sound]
 'EccP384.Order.n_smul_g' depends on axioms: [propext, Quot.sound]
@@ -46,6 +46,10 @@ axiom-audit: 3359 declarations, none beyond propext, Classical.choice, Quot.soun
 'ecc_p384.verify_prehash_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p384.verify_fixed_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p384.verify_der_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_p384.vartime.verify_prehash_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_p384.vartime.verify_prehash_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_p384.vartime.verdict_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_p384.vartime.verify_der_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p384.secret_key_from_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p384.secret_key_to_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p384.public_key_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -85,6 +89,10 @@ axiom-audit: 3359 declarations, none beyond propext, Classical.choice, Quot.soun
 'ecc_p384.wasm32.CarryOver.verify_prehash_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p384.wasm32.CarryOver.verify_fixed_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p384.wasm32.CarryOver.verify_der_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_p384.wasm32.CarryOver.vartime.verify_prehash_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_p384.wasm32.CarryOver.vartime.verify_prehash_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_p384.wasm32.CarryOver.vartime.verdict_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_p384.wasm32.CarryOver.vartime.verify_der_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p384.wasm32.CarryOver.secret_key_from_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p384.wasm32.CarryOver.secret_key_to_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_p384.wasm32.CarryOver.public_key_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

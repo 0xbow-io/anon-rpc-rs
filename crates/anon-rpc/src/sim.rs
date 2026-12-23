@@ -116,6 +116,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The shelf drops each connection checked in instead of keeping it for reuse.",
     },
     Canary {
+        name: "inbox-rest-keeps-a-byte",
+        sentence: "A connection that goes idle keeps one stale byte for its next response.",
+    },
+    Canary {
         name: "shelf-shares-across-workers",
         sentence: "Every worker on a thread takes idle connections from one shared shelf.",
     },
@@ -162,6 +166,10 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "pool-freed-place-goes-to-a-spare",
         sentence: "A freed place starts a spare while a group waits.",
+    },
+    Canary {
+        name: "host-refusal-lost",
+        sentence: "A host call that its network loop refuses reports that it started.",
     },
     Canary {
         name: "pool-idle-waits-for-bodies",

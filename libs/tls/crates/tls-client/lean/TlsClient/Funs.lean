@@ -4034,12 +4034,12 @@ def verify.scheme.RSA_PKCS1_SHA256 : Std.U16 := 1025#u16
 @[global_simps, irreducible]
 def verify.OFFERED_SCHEMES : Array Std.U16 12#usize :=
   Array.make 12#usize [
-    verify.scheme.MLDSA65, verify.scheme.MLDSA87, verify.scheme.MLDSA44,
     verify.scheme.ECDSA_SECP256R1_SHA256, verify.scheme.ECDSA_SECP384R1_SHA384,
     verify.scheme.ED25519, verify.scheme.RSA_PSS_RSAE_SHA256,
     verify.scheme.RSA_PSS_RSAE_SHA384, verify.scheme.RSA_PSS_RSAE_SHA512,
     verify.scheme.RSA_PKCS1_SHA256, verify.scheme.RSA_PKCS1_SHA384,
-    verify.scheme.RSA_PKCS1_SHA512
+    verify.scheme.RSA_PKCS1_SHA512, verify.scheme.MLDSA44,
+    verify.scheme.MLDSA65, verify.scheme.MLDSA87
     ]
 
 /-- [tls_client::handshake::{tls_client::handshake::Publics}::entry]:
@@ -6433,7 +6433,7 @@ def messages.MAX_HANDSHAKE_MESSAGE : Std.Usize := 65535#usize
 def connection.MAX_POST_HANDSHAKE_PER_RECORD : Std.Usize := 64#usize
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::counted]:
-    Source: 'src/connection.rs', lines 595:4-609:5 -/
+    Source: 'src/connection.rs', lines 596:4-610:5 -/
 def connection.Connection.counted
   {P : Type _} {E : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst
@@ -6485,7 +6485,7 @@ def connection.message_len
       else ok (core.result.Result.Ok (some i11))
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::messages]: loop body 0:
-    Source: 'src/connection.rs', lines 576:8-588:9 -/
+    Source: 'src/connection.rs', lines 577:8-589:9 -/
 @[rust_loop_body]
 def connection.Connection.messages_loop.body
   {P : Type _} {E : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -6538,7 +6538,7 @@ def connection.Connection.messages_loop.body
   else ok (done (self, done1, failed))
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::messages]: loop 0:
-    Source: 'src/connection.rs', lines 576:8-588:9 -/
+    Source: 'src/connection.rs', lines 577:8-589:9 -/
 @[rust_loop]
 def connection.Connection.messages_loop
   {P : Type _} {E : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -6560,7 +6560,7 @@ def connection.Connection.messages_loop
     (self, done1, count, more, failed)
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::messages]:
-    Source: 'src/connection.rs', lines 570:4-593:5 -/
+    Source: 'src/connection.rs', lines 571:4-594:5 -/
 def connection.Connection.messages
   {P : Type _} {E : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst
@@ -10614,7 +10614,7 @@ def connection.KEY_UPDATE_MESSAGE : Array Std.U8 5#usize :=
     ]
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::update_write_key]:
-    Source: 'src/connection.rs', lines 662:4-673:5 -/
+    Source: 'src/connection.rs', lines 663:4-674:5 -/
 def connection.Connection.update_write_key
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -10661,7 +10661,7 @@ def connection.MAX_KEY_UPDATES : Result Std.U64 := do
   i - 1#u64
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::post_handshake]:
-    Source: 'src/connection.rs', lines 646:4-660:5 -/
+    Source: 'src/connection.rs', lines 647:4-661:5 -/
 def connection.Connection.post_handshake
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -10761,7 +10761,7 @@ def connection.splits_key_change (t : Std.U8) (last : Bool) : Result Bool := do
       else ok (t = messages.handshake_type.KEY_UPDATE)
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::message]:
-    Source: 'src/connection.rs', lines 615:4-640:5 -/
+    Source: 'src/connection.rs', lines 616:4-641:5 -/
 def connection.Connection.message
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -10933,7 +10933,7 @@ def handshake.Env.Insts.Tls_clientConnectionOnMessageConnection {P : Type _} {V
 }
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::handshake_record]:
-    Source: 'src/connection.rs', lines 539:4-564:5 -/
+    Source: 'src/connection.rs', lines 540:4-565:5 -/
 def connection.Connection.handshake_record
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -11089,7 +11089,7 @@ def error.AlertDescription.Insts.CoreCmpPartialEqAlertDescription.eq
   else ok false
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::alert_record]:
-    Source: 'src/connection.rs', lines 511:4-533:5 -/
+    Source: 'src/connection.rs', lines 512:4-534:5 -/
 def connection.Connection.alert_record
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -11164,7 +11164,7 @@ def connection.Connection.alert_record
 def connection.MAX_CHANGE_CIPHER_SPEC : Std.Usize := 2#usize
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::change_cipher_spec]:
-    Source: 'src/connection.rs', lines 479:4-505:5 -/
+    Source: 'src/connection.rs', lines 480:4-506:5 -/
 def connection.Connection.change_cipher_spec
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -11231,7 +11231,7 @@ def connection.Connection.change_cipher_spec
       self)
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::machine_phase]:
-    Source: 'src/connection.rs', lines 448:4-453:5 -/
+    Source: 'src/connection.rs', lines 449:4-454:5 -/
 def connection.Connection.machine_phase
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -11248,7 +11248,7 @@ def connection.Connection.machine_phase
   | connection.Phase.Failed _ => ok none
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::application_record]:
-    Source: 'src/connection.rs', lines 455:4-473:5 -/
+    Source: 'src/connection.rs', lines 456:4-474:5 -/
 def connection.Connection.application_record
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -11295,7 +11295,7 @@ def connection.Connection.application_record
 def connection.MAX_EMPTY_RECORDS : Std.Usize := 32#usize
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::count_empty]:
-    Source: 'src/connection.rs', lines 433:4-446:5 -/
+    Source: 'src/connection.rs', lines 434:4-447:5 -/
 def connection.Connection.count_empty
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -11515,7 +11515,7 @@ def record.check_plaintext_record
     | some t => ok (core.result.Result.Ok t)
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::open]:
-    Source: 'src/connection.rs', lines 423:4-431:5 -/
+    Source: 'src/connection.rs', lines 424:4-432:5 -/
 def connection.Connection.open
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -11542,7 +11542,7 @@ def connection.Connection.open
     ok (r1, { self with io := { self.io with read := (some r2) }, rx := v })
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::record]:
-    Source: 'src/connection.rs', lines 405:4-421:5 -/
+    Source: 'src/connection.rs', lines 406:4-422:5 -/
 def connection.Connection.record
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -11638,7 +11638,7 @@ def connection.wanted (rx : Slice Std.U8) : Result Std.Usize := do
     i2 - i3
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::take]:
-    Source: 'src/connection.rs', lines 387:4-403:5 -/
+    Source: 'src/connection.rs', lines 387:4-404:5 -/
 def connection.Connection.take
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -11661,12 +11661,13 @@ def connection.Connection.take
     massert (want > 0#usize)
     let i := Slice.len data
     let n ← connection.shorter want i
+    let v ← alloc.vec.Vec.reserve_exact alloc.alloc.Global self.rx want
     let s1 ←
       core.slice.index.Slice.index
         (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) data
         { «end» := n }
-    let v ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 self.rx s1
-    let s2 := alloc.vec.Vec.deref v
+    let v1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 v s1
+    let s2 := alloc.vec.Vec.deref v1
     let r ← connection.is_whole s2
     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
     match cf with
@@ -11675,7 +11676,7 @@ def connection.Connection.take
       then
         let (r1, self1) ←
           connection.Connection.record providerProviderInst
-            verifyAuthenticatorInst { self with rx := v } env
+            verifyAuthenticatorInst { self with rx := v1 } env
         let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
         match cf1 with
         | core.ops.control_flow.ControlFlow.Continue _ =>
@@ -11685,12 +11686,12 @@ def connection.Connection.take
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
               Std.Usize (core.convert.FromSame error.Error) residual
           ok (r2, self1)
-      else ok (core.result.Result.Ok n, { self with rx := v })
+      else ok (core.result.Result.Ok n, { self with rx := v1 })
     | core.ops.control_flow.ControlFlow.Break residual =>
       let r1 ←
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
           Std.Usize (core.convert.FromSame error.Error) residual
-      ok (r1, { self with rx := v })
+      ok (r1, { self with rx := v1 })
 
 /-- [tls_client::connection::{impl tls_client::connection::OnPiece<tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>> for tls_client::handshake::Env<'_0, '_1, P, V>}::piece]:
     Source: 'src/connection.rs', lines 255:4-257:5 -/
@@ -11789,7 +11790,7 @@ def client.Client.input
   ok (r, { self with connection := c })
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::read]:
-    Source: 'src/connection.rs', lines 711:4-727:5 -/
+    Source: 'src/connection.rs', lines 712:4-728:5 -/
 def connection.Connection.read
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -11876,7 +11877,7 @@ def connection.KEY_UPDATE_RECORD : Result Std.Usize := do
 def connection.KEY_UPDATE_AFTER : Result Std.U64 := 1#u64 <<< 24#i32
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::refresh_write_key]:
-    Source: 'src/connection.rs', lines 675:4-705:5 -/
+    Source: 'src/connection.rs', lines 676:4-706:5 -/
 def connection.Connection.refresh_write_key
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -11981,7 +11982,7 @@ def connection.is_stuck
   else ok false
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::send]:
-    Source: 'src/connection.rs', lines 745:4-756:5 -/
+    Source: 'src/connection.rs', lines 746:4-757:5 -/
 def connection.Connection.send
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -12031,7 +12032,7 @@ def connection.Connection.send
     ok (r1, self1)
 
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::write]:
-    Source: 'src/connection.rs', lines 729:4-739:5 -/
+    Source: 'src/connection.rs', lines 730:4-740:5 -/
 def connection.Connection.write
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -12114,8 +12115,60 @@ def client.Client.write
       self.provider data
   ok (r, { self with connection := c })
 
+/-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::release_buffers]:
+    Source: 'src/connection.rs', lines 759:4-769:5 -/
+def connection.Connection.release_buffers
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : connection.Connection P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (connection.Connection P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem)
+  := do
+  let b ← alloc.vec.Vec.is_empty self.rx
+  let v ← if b
+            then ok (alloc.vec.Vec.new Std.U8)
+            else ok self.rx
+  let b1 ← alloc.vec.Vec.is_empty self.hs
+  let v1 ← if b1
+             then ok (alloc.vec.Vec.new Std.U8)
+             else ok self.hs
+  let b2 ← alloc.vec.Vec.is_empty self.io.out
+  if b2
+  then
+    ok
+      {
+        self
+          with
+          io := { self.io with out := (alloc.vec.Vec.new Std.U8) },
+          rx := v,
+          hs := v1
+      }
+  else ok { self with rx := v, hs := v1 }
+
+/-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::release_buffers]:
+    Source: 'src/client.rs', lines 237:4-239:5
+    Visibility: public -/
+def client.Client.release_buffers
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem)
+  := do
+  let c ←
+    connection.Connection.release_buffers providerProviderInst self.connection
+  ok { self with connection := c }
+
 /-- [tls_client::connection::{tls_client::connection::Connection<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::close]:
-    Source: 'src/connection.rs', lines 758:4-763:5 -/
+    Source: 'src/connection.rs', lines 771:4-776:5 -/
 def connection.Connection.close
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -12139,7 +12192,7 @@ def connection.Connection.close
   else ok { self with phase := p }
 
 /-- [tls_client::client::{tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::close]:
-    Source: 'src/client.rs', lines 237:4-239:5
+    Source: 'src/client.rs', lines 241:4-243:5
     Visibility: public -/
 def client.Client.close
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -13253,15 +13306,137 @@ def record.Protection.at_sequence
   := do
   ok { self with seq }
 
+/-- [tls_client::roots::applied::MOZILLA_APPLIED]
+    Source: 'src/roots/applied.rs', lines 10:0-53:3
+    Visibility: public -/
+@[global_simps, irreducible]
+def roots.applied.MOZILLA_APPLIED : Array roots.applied.Applied 1#usize :=
+  let s :=
+    Array.to_slice
+      (Array.make 213#usize [
+        48#u8, 129#u8, 210#u8, 49#u8, 11#u8, 48#u8, 9#u8, 6#u8, 3#u8, 85#u8,
+        4#u8, 6#u8, 19#u8, 2#u8, 84#u8, 82#u8, 49#u8, 24#u8, 48#u8, 22#u8,
+        6#u8, 3#u8, 85#u8, 4#u8, 7#u8, 19#u8, 15#u8, 71#u8, 101#u8, 98#u8,
+        122#u8, 101#u8, 32#u8, 45#u8, 32#u8, 75#u8, 111#u8, 99#u8, 97#u8,
+        101#u8, 108#u8, 105#u8, 49#u8, 66#u8, 48#u8, 64#u8, 6#u8, 3#u8, 85#u8,
+        4#u8, 10#u8, 19#u8, 57#u8, 84#u8, 117#u8, 114#u8, 107#u8, 105#u8,
+        121#u8, 101#u8, 32#u8, 66#u8, 105#u8, 108#u8, 105#u8, 109#u8, 115#u8,
+        101#u8, 108#u8, 32#u8, 118#u8, 101#u8, 32#u8, 84#u8, 101#u8, 107#u8,
+        110#u8, 111#u8, 108#u8, 111#u8, 106#u8, 105#u8, 107#u8, 32#u8, 65#u8,
+        114#u8, 97#u8, 115#u8, 116#u8, 105#u8, 114#u8, 109#u8, 97#u8, 32#u8,
+        75#u8, 117#u8, 114#u8, 117#u8, 109#u8, 117#u8, 32#u8, 45#u8, 32#u8,
+        84#u8, 85#u8, 66#u8, 73#u8, 84#u8, 65#u8, 75#u8, 49#u8, 45#u8, 48#u8,
+        43#u8, 6#u8, 3#u8, 85#u8, 4#u8, 11#u8, 19#u8, 36#u8, 75#u8, 97#u8,
+        109#u8, 117#u8, 32#u8, 83#u8, 101#u8, 114#u8, 116#u8, 105#u8, 102#u8,
+        105#u8, 107#u8, 97#u8, 115#u8, 121#u8, 111#u8, 110#u8, 32#u8, 77#u8,
+        101#u8, 114#u8, 107#u8, 101#u8, 122#u8, 105#u8, 32#u8, 45#u8, 32#u8,
+        75#u8, 97#u8, 109#u8, 117#u8, 32#u8, 83#u8, 77#u8, 49#u8, 54#u8, 48#u8,
+        52#u8, 6#u8, 3#u8, 85#u8, 4#u8, 3#u8, 19#u8, 45#u8, 84#u8, 85#u8,
+        66#u8, 73#u8, 84#u8, 65#u8, 75#u8, 32#u8, 75#u8, 97#u8, 109#u8, 117#u8,
+        32#u8, 83#u8, 77#u8, 32#u8, 83#u8, 83#u8, 76#u8, 32#u8, 75#u8, 111#u8,
+        107#u8, 32#u8, 83#u8, 101#u8, 114#u8, 116#u8, 105#u8, 102#u8, 105#u8,
+        107#u8, 97#u8, 115#u8, 105#u8, 32#u8, 45#u8, 32#u8, 83#u8, 117#u8,
+        114#u8, 117#u8, 109#u8, 32#u8, 49#u8
+        ])
+  let s1 :=
+    Array.to_slice
+      (Array.make 294#usize [
+        48#u8, 130#u8, 1#u8, 34#u8, 48#u8, 13#u8, 6#u8, 9#u8, 42#u8, 134#u8,
+        72#u8, 134#u8, 247#u8, 13#u8, 1#u8, 1#u8, 1#u8, 5#u8, 0#u8, 3#u8,
+        130#u8, 1#u8, 15#u8, 0#u8, 48#u8, 130#u8, 1#u8, 10#u8, 2#u8, 130#u8,
+        1#u8, 1#u8, 0#u8, 175#u8, 117#u8, 48#u8, 51#u8, 170#u8, 187#u8, 107#u8,
+        211#u8, 153#u8, 44#u8, 18#u8, 55#u8, 132#u8, 217#u8, 141#u8, 123#u8,
+        151#u8, 128#u8, 211#u8, 110#u8, 231#u8, 255#u8, 155#u8, 80#u8, 149#u8,
+        62#u8, 144#u8, 149#u8, 86#u8, 66#u8, 215#u8, 25#u8, 124#u8, 38#u8,
+        132#u8, 141#u8, 146#u8, 250#u8, 1#u8, 29#u8, 58#u8, 15#u8, 226#u8,
+        100#u8, 56#u8, 183#u8, 140#u8, 188#u8, 232#u8, 136#u8, 249#u8, 139#u8,
+        36#u8, 171#u8, 46#u8, 163#u8, 245#u8, 55#u8, 228#u8, 64#u8, 142#u8,
+        24#u8, 37#u8, 121#u8, 131#u8, 117#u8, 31#u8, 59#u8, 255#u8, 108#u8,
+        168#u8, 197#u8, 198#u8, 86#u8, 248#u8, 180#u8, 237#u8, 138#u8, 68#u8,
+        163#u8, 171#u8, 108#u8, 76#u8, 252#u8, 29#u8, 208#u8, 220#u8, 239#u8,
+        104#u8, 189#u8, 207#u8, 228#u8, 170#u8, 206#u8, 240#u8, 85#u8, 247#u8,
+        162#u8, 52#u8, 212#u8, 131#u8, 107#u8, 55#u8, 124#u8, 28#u8, 194#u8,
+        254#u8, 181#u8, 3#u8, 236#u8, 87#u8, 206#u8, 188#u8, 180#u8, 181#u8,
+        197#u8, 237#u8, 0#u8, 15#u8, 83#u8, 55#u8, 42#u8, 77#u8, 244#u8, 79#u8,
+        12#u8, 131#u8, 251#u8, 134#u8, 207#u8, 203#u8, 254#u8, 140#u8, 78#u8,
+        189#u8, 135#u8, 249#u8, 167#u8, 139#u8, 33#u8, 87#u8, 156#u8, 122#u8,
+        223#u8, 3#u8, 103#u8, 137#u8, 44#u8, 157#u8, 151#u8, 97#u8, 167#u8,
+        16#u8, 184#u8, 85#u8, 144#u8, 127#u8, 14#u8, 45#u8, 39#u8, 56#u8,
+        116#u8, 223#u8, 231#u8, 253#u8, 218#u8, 78#u8, 18#u8, 227#u8, 77#u8,
+        21#u8, 34#u8, 2#u8, 200#u8, 224#u8, 224#u8, 252#u8, 15#u8, 173#u8,
+        138#u8, 215#u8, 201#u8, 84#u8, 80#u8, 204#u8, 59#u8, 15#u8, 202#u8,
+        22#u8, 128#u8, 132#u8, 208#u8, 81#u8, 86#u8, 195#u8, 142#u8, 86#u8,
+        127#u8, 137#u8, 34#u8, 51#u8, 47#u8, 230#u8, 133#u8, 10#u8, 189#u8,
+        165#u8, 168#u8, 27#u8, 54#u8, 222#u8, 211#u8, 220#u8, 44#u8, 109#u8,
+        59#u8, 199#u8, 19#u8, 189#u8, 89#u8, 35#u8, 44#u8, 230#u8, 229#u8,
+        164#u8, 247#u8, 216#u8, 11#u8, 237#u8, 234#u8, 144#u8, 64#u8, 68#u8,
+        168#u8, 149#u8, 187#u8, 147#u8, 213#u8, 208#u8, 128#u8, 52#u8, 182#u8,
+        70#u8, 120#u8, 14#u8, 31#u8, 0#u8, 147#u8, 70#u8, 225#u8, 238#u8,
+        233#u8, 249#u8, 236#u8, 79#u8, 23#u8, 2#u8, 3#u8, 1#u8, 0#u8, 1#u8
+        ])
+  let s2 :=
+    Array.to_slice
+      (Array.make 11#usize [
+        48#u8, 9#u8, 160#u8, 7#u8, 48#u8, 5#u8, 130#u8, 3#u8, 46#u8, 116#u8,
+        114#u8
+        ])
+  Array.make 1#usize [
+    ({ subject := s, spki := s1, constraints := s2 } : roots.applied.Applied)
+    ]
+
+/-- [tls_client::roots::applied::{impl x509_verify::scan::Test for tls_client::roots::applied::Holds<'_0, '_1>}::at]:
+    Source: 'src/roots/applied.rs', lines 62:4-65:5
+    Visibility: public -/
+def roots.applied.Holds.Insts.X509_verifyScanTest.at
+  (self : roots.applied.Holds) (i : Std.Usize) : Result Bool := do
+  let a ← Array.index_usize roots.applied.MOZILLA_APPLIED i
+  let b ←
+    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a.subject
+      self.tbs.subject.encoding
+  if b
+  then
+    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a.spki
+      self.tbs.spki.encoding
+  else ok false
+
+/-- Trait implementation: [tls_client::roots::applied::{impl x509_verify::scan::Test for tls_client::roots::applied::Holds<'_0, '_1>}]
+    Source: 'src/roots/applied.rs', lines 57:0-66:1 -/
+@[reducible]
+def roots.applied.Holds.Insts.X509_verifyScanTest : x509_verify.scan.Test
+  roots.applied.Holds := {
+  «at» := roots.applied.Holds.Insts.X509_verifyScanTest.at
+}
+
+/-- [tls_client::roots::applied::applied_constraints]:
+    Source: 'src/roots/applied.rs', lines 72:0-75:1
+    Visibility: public -/
+def roots.applied.applied_constraints
+  (certificate : x509_verify.cert.Certificate) :
+  Result (Option (Slice Std.U8))
+  := do
+  let s ← lift (Array.to_slice roots.applied.MOZILLA_APPLIED)
+  let i := Slice.len s
+  let o ←
+    x509_verify.scan.position roots.applied.Holds.Insts.X509_verifyScanTest
+      certificate i
+  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let a ← Array.index_usize roots.applied.MOZILLA_APPLIED val
+    ok (some a.constraints)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+      (Slice Std.U8) residual
+
 /-- [tls_client::roots::{tls_client::roots::Root}::name]:
-    Source: 'src/roots.rs', lines 19:4-24:5 -/
+    Source: 'src/roots.rs', lines 25:4-30:5 -/
 def roots.Root.name (self : roots.Root) : Result x509_verify.cert.Name := do
   let s := alloc.vec.Vec.deref self.rdns
   let s1 := alloc.vec.Vec.deref self.subject
   ok { rdns := s, encoding := s1 }
 
 /-- [tls_client::roots::{tls_client::roots::Root}::anchor]:
-    Source: 'src/roots.rs', lines 26:4-28:5 -/
+    Source: 'src/roots.rs', lines 32:4-39:5 -/
 def roots.Root.anchor
   (self : roots.Root) :
   Result (core.result.Result x509_verify.path.TrustAnchor
@@ -13272,21 +13447,43 @@ def roots.Root.anchor
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue c =>
-    x509_verify.path.TrustAnchor.from_certificate c
+    let r1 ← x509_verify.path.TrustAnchor.from_certificate c
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue ta =>
+      match self.applied with
+      | none => ok (core.result.Result.Ok ta)
+      | some applied =>
+        let s1 := alloc.vec.Vec.deref applied
+        let r2 ← x509_verify.extensions.NameConstraints.decode s1
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue nc =>
+          let ta1 ←
+            x509_verify.path.TrustAnchor.with_applied_constraints ta nc
+          ok (core.result.Result.Ok ta1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            x509_verify.path.TrustAnchor (core.convert.FromSame
+            x509_verify.error.Error) residual
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        x509_verify.path.TrustAnchor (core.convert.FromSame
+        x509_verify.error.Error) residual
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       x509_verify.path.TrustAnchor (core.convert.FromSame
       x509_verify.error.Error) residual
 
 /-- [tls_client::roots::{impl core::default::Default for tls_client::roots::Roots}::default]:
-    Source: 'src/roots.rs', lines 31:9-31:16
+    Source: 'src/roots.rs', lines 42:9-42:16
     Visibility: public -/
 def roots.Roots.Insts.CoreDefaultDefault.default : Result roots.Roots := do
   let v ← alloc.vec.Vec.Insts.CoreDefaultDefault.default roots.Root
   ok { list := v }
 
 /-- Trait implementation: [tls_client::roots::{impl core::default::Default for tls_client::roots::Roots}]
-    Source: 'src/roots.rs', lines 31:9-31:16 -/
+    Source: 'src/roots.rs', lines 42:9-42:16 -/
 @[reducible]
 def roots.Roots.Insts.CoreDefaultDefault : core.default.Default roots.Roots
   := {
@@ -13294,13 +13491,13 @@ def roots.Roots.Insts.CoreDefaultDefault : core.default.Default roots.Roots
 }
 
 /-- [tls_client::roots::{tls_client::roots::Roots}::new]:
-    Source: 'src/roots.rs', lines 38:4-40:5
+    Source: 'src/roots.rs', lines 49:4-51:5
     Visibility: public -/
 def roots.Roots.new : Result roots.Roots := do
   ok { list := (alloc.vec.Vec.new roots.Root) }
 
 /-- [tls_client::roots::{tls_client::roots::Roots}::add]:
-    Source: 'src/roots.rs', lines 42:4-51:5
+    Source: 'src/roots.rs', lines 53:4-74:5
     Visibility: public -/
 def roots.Roots.add
   (self : roots.Roots) (der : alloc.vec.Vec Std.U8) :
@@ -13315,13 +13512,36 @@ def roots.Roots.add
     let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
     match cf1 with
     | core.ops.control_flow.ControlFlow.Continue _ =>
-      let rdns ←
-        alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.rdns
-      let subject ←
-        alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.encoding
-      let v ←
-        alloc.vec.Vec.push self.list ({ der, rdns, subject } : roots.Root)
-      ok (core.result.Result.Ok (), { list := v })
+      let o ← roots.applied.applied_constraints c
+      match o with
+      | none =>
+        let rdns ←
+          alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.rdns
+        let subject ←
+          alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.encoding
+        let v ←
+          alloc.vec.Vec.push self.list ({ der, rdns, subject, applied := none }
+            : roots.Root)
+        ok (core.result.Result.Ok (), { list := v })
+      | some constraints =>
+        let r2 ← x509_verify.extensions.NameConstraints.decode constraints
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let v ← alloc.slice.Slice.to_vec core.clone.CloneU8 constraints
+          let rdns ←
+            alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.rdns
+          let subject ←
+            alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.encoding
+          let v1 ←
+            alloc.vec.Vec.push self.list
+              ({ der, rdns, subject, applied := (some v) } : roots.Root)
+          ok (core.result.Result.Ok (), { list := v1 })
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r3 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame x509_verify.error.Error) residual
+          ok (r3, self)
     | core.ops.control_flow.ControlFlow.Break residual =>
       let r2 ←
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -13334,7 +13554,7 @@ def roots.Roots.add
     ok (r1, self)
 
 /-- [tls_client::roots::{impl x509_verify::scan::Step<tls_client::roots::Issuers<'a>> for tls_client::roots::Intermediates<'_1, 'a>}::at]:
-    Source: 'src/roots.rs', lines 66:4-72:5
+    Source: 'src/roots.rs', lines 89:4-95:5
     Visibility: public -/
 def roots.Intermediates.Insts.X509_verifyScanStepIssuers.at
   (self : roots.Intermediates) (i : Std.Usize) (issuers : roots.Issuers) :
@@ -13350,7 +13570,7 @@ def roots.Intermediates.Insts.X509_verifyScanStepIssuers.at
   | core.result.Result.Err _ => ok (core.result.Result.Ok (), issuers)
 
 /-- Trait implementation: [tls_client::roots::{impl x509_verify::scan::Step<tls_client::roots::Issuers<'a>> for tls_client::roots::Intermediates<'_1, 'a>}]
-    Source: 'src/roots.rs', lines 61:0-73:1 -/
+    Source: 'src/roots.rs', lines 84:0-96:1 -/
 @[reducible]
 def roots.Intermediates.Insts.X509_verifyScanStepIssuers :
   x509_verify.scan.Step roots.Intermediates roots.Issuers := {
@@ -13358,7 +13578,7 @@ def roots.Intermediates.Insts.X509_verifyScanStepIssuers :
 }
 
 /-- [tls_client::roots::{impl x509_verify::scan::Test for tls_client::roots::Named<'_0, '_1, '_2>}::at]:
-    Source: 'src/roots.rs', lines 85:4-87:5
+    Source: 'src/roots.rs', lines 108:4-110:5
     Visibility: public -/
 def roots.Named.Insts.X509_verifyScanTest.at
   (self : roots.Named) (i : Std.Usize) : Result Bool := do
@@ -13366,7 +13586,7 @@ def roots.Named.Insts.X509_verifyScanTest.at
   x509_verify.names.Name.matches self.subject n
 
 /-- Trait implementation: [tls_client::roots::{impl x509_verify::scan::Test for tls_client::roots::Named<'_0, '_1, '_2>}]
-    Source: 'src/roots.rs', lines 80:0-88:1 -/
+    Source: 'src/roots.rs', lines 103:0-111:1 -/
 @[reducible]
 def roots.Named.Insts.X509_verifyScanTest : x509_verify.scan.Test roots.Named
   := {
@@ -13374,7 +13594,7 @@ def roots.Named.Insts.X509_verifyScanTest : x509_verify.scan.Test roots.Named
 }
 
 /-- [tls_client::roots::{impl x509_verify::scan::Step<alloc::vec::Vec<x509_verify::path::TrustAnchor<'r>>> for tls_client::roots::Reach<'r, '_1, '_2>}::at]:
-    Source: 'src/roots.rs', lines 100:4-110:5
+    Source: 'src/roots.rs', lines 123:4-133:5
     Visibility: public -/
 def roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor.at
   (self : roots.Reach) (i : Std.Usize)
@@ -13404,7 +13624,7 @@ def roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor.at
   else ok (core.result.Result.Ok (), anchors)
 
 /-- Trait implementation: [tls_client::roots::{impl x509_verify::scan::Step<alloc::vec::Vec<x509_verify::path::TrustAnchor<'r>>> for tls_client::roots::Reach<'r, '_1, '_2>}]
-    Source: 'src/roots.rs', lines 95:0-111:1 -/
+    Source: 'src/roots.rs', lines 118:0-134:1 -/
 @[reducible]
 def roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor : x509_verify.scan.Step
   roots.Reach (alloc.vec.Vec x509_verify.path.TrustAnchor) := {
@@ -13412,7 +13632,7 @@ def roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor : x509_verify.scan.Step
 }
 
 /-- [tls_client::roots::{impl tls_client::verify::ServerVerifier for tls_client::roots::Roots}::verify_chain]:
-    Source: 'src/roots.rs', lines 114:4-143:5
+    Source: 'src/roots.rs', lines 137:4-166:5
     Visibility: public -/
 def roots.Roots.Insts.Tls_clientVerifyServerVerifier.verify_chain
   {V : Type _} (x509_verifysignatureVerifierInst :
@@ -13462,7 +13682,7 @@ def roots.Roots.Insts.Tls_clientVerifyServerVerifier.verify_chain
         Unit (core.convert.FromSame x509_verify.error.Error) residual
 
 /-- Trait implementation: [tls_client::roots::{impl tls_client::verify::ServerVerifier for tls_client::roots::Roots}]
-    Source: 'src/roots.rs', lines 113:0-144:1 -/
+    Source: 'src/roots.rs', lines 136:0-167:1 -/
 @[reducible]
 def roots.Roots.Insts.Tls_clientVerifyServerVerifier : verify.ServerVerifier
   roots.Roots := {

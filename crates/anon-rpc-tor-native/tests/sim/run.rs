@@ -1,14 +1,17 @@
 use std::collections::BTreeMap;
 use std::future::{Future, poll_fn};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::Poll;
 
-use anon_rpc_tor::client::Transport;
+use anon_rpc_tor::client::{Key, Transport};
 use anon_rpc_tor::conn::TlsFailure;
 use anon_rpc_tor::rng::Drbg;
-use anon_rpc_tor_native::{Area, Config, Event, Failure, SpanRecord, Storage, Tor, TorStream};
+use anon_rpc_tor_native::{
+    Area, Config, Dirs, Event, Failure, FileDisk, SpanRecord, Storage, Tor, TorStream,
+};
 use anon_rpc_tor_sim::Draw as _;
 use anon_rpc_tor_sim::client::{self, RELAYS};
 use anon_rpc_tor_sim::dirauth::{CONSENSUS_LIFETIME_S, OR_PORT};
@@ -20,7 +23,7 @@ use poll_loop::{BoxFuture, ByteStream, Net, NetError};
 use sha2_hmac::Sha256;
 
 use crate::disk::{DiskFault, Files, SimDisk};
-use crate::plan::{Fault, OpenPlan, OpensAt, Plan, network_plan, seeded};
+use crate::plan::{Fault, OpenPlan, OpensAt, Plan, Refresh, network_plan, seeded};
 use crate::relays::{MutedLink, Relays};
 use crate::upgrade::{self, Planted};
 
@@ -31,6 +34,8 @@ pub const ONION_PAYLOAD_LEN: usize = 3_000;
 pub const ONION_OPEN: u64 = 1_000;
 pub const IDLE_MS: u64 = CONSENSUS_LIFETIME_S * 1_000;
 pub const WAIT_READ_MS: u64 = 30_000;
+pub const REFRESH_SERVED_S: u64 = client::VALID_AFTER_S + 3_600;
+pub const REFRESH_WAIT_MS: u64 = (client::REFRESH_WALL_S - NOW_S) * 1_000;
 const NO_NETWORK: Faults = Faults {
     connect_refused_per_mille: 1_000,
     reset_per_mille: 0,
@@ -76,6 +81,19 @@ pub struct Observed {
     pub end_ms: u64,
     pub planted: Vec<Planted>,
     pub warm_old_reads: Option<u32>,
+    pub refresh: Option<RefreshSeen>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RefreshSeen {
+    pub appends: u32,
+    pub mirror_mismatches: u32,
+    pub unstored: usize,
+    pub restart: Option<Result<(), Failure>>,
+    pub restart_stalled: Option<String>,
+    pub restart_echoed: bool,
+    pub refetched_whole: usize,
+    pub restart_unstored: usize,
 }
 
 pub struct Outcome {
@@ -108,8 +126,18 @@ fn socket(index: usize) -> SocketAddr {
     SocketAddr::new(IpAddr::V4(Ipv4Addr::new(a, b, c, d)), OR_PORT)
 }
 
-fn disk_fault(fault: Fault) -> DiskFault {
-    match fault {
+fn disk_fault(plan: &Plan) -> DiskFault {
+    if let Some(refresh) = plan.refresh {
+        return match refresh {
+            Refresh::Clean => DiskFault::None,
+            Refresh::AppendFull => DiskFault::AppendFull,
+            Refresh::AppendRefused => DiskFault::AppendRefused,
+            Refresh::PowerLossCut => DiskFault::PowerLossCut,
+            Refresh::PowerLossPartial => DiskFault::PowerLossPartial,
+            Refresh::CacheDeleted => DiskFault::CacheDeleted,
+        };
+    }
+    match plan.fault {
         Fault::FullDisk => DiskFault::Full,
         Fault::PermissionDenied => DiskFault::PermissionDenied,
         Fault::TearGuards => DiskFault::TearGuards,
@@ -158,6 +186,30 @@ impl Started {
 }
 
 pub fn start(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) -> Started {
+    start_serving(seed, plan, files, armed, REFRESH_SERVED_S)
+}
+
+fn sim_disk(seed: u64, plan: &Plan, files: Files, refreshed_at_s: u64) -> SimDisk {
+    let disk = SimDisk::new(files, disk_fault(plan));
+    if matches!(plan.refresh, Some(Refresh::Clean | Refresh::CacheDeleted)) {
+        disk.mirror_to(FileDisk::new(mirror_dirs(seed, refreshed_at_s)));
+    }
+    disk
+}
+
+fn mirror_root(seed: u64, refreshed_at_s: u64) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "anon-rpc-tor-native-sim-{}-{seed}-{refreshed_at_s}",
+        std::process::id()
+    ))
+}
+
+fn mirror_dirs(seed: u64, refreshed_at_s: u64) -> Dirs {
+    let root = mirror_root(seed, refreshed_at_s);
+    Dirs::under(&root.join("data"), &root.join("cache"))
+}
+
+fn sim_world(seed: u64, plan: &Plan) -> World {
     let world = World::new(seed);
     let skew = if plan.fault == Fault::ClockSkew {
         SKEW_S
@@ -175,7 +227,21 @@ pub fn start(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) 
             delay_ms_max: 400,
         });
     }
+    world
+}
+
+fn start_serving(
+    seed: u64,
+    plan: &Plan,
+    files: Files,
+    armed: Option<&'static str>,
+    refreshed_at_s: u64,
+) -> Started {
+    let world = sim_world(seed, plan);
     let sim = client::world(seed, &network_plan(plan));
+    let refreshed = plan
+        .refresh
+        .map(|_| client::refresh_docs(&network_plan(plan), &sim));
     let refused = match plan.fault {
         Fault::RefusedConnect { relay } => Some(relay),
         _ => None,
@@ -196,7 +262,7 @@ pub fn start(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) 
         .collect();
     let mut config = Config::with_network(client::config(&sim));
     config.armed = armed;
-    let disk = SimDisk::new(files, disk_fault(plan.fault));
+    let disk = sim_disk(seed, plan, files, refreshed_at_s);
     let net = world.net();
     let tor = Tor::start_with(
         Arc::clone(&net),
@@ -212,9 +278,13 @@ pub fn start(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) 
     )
     .expect("the driver starts");
     let onion = sim.net.onion.as_ref().map(|service| service.name.clone());
+    let mut relays = Relays::new(sim.net, listeners, Arc::clone(&net), muted);
+    if let Some(docs) = refreshed {
+        relays.refresh_at(refreshed_at_s, docs);
+    }
     Started {
         world,
-        relays: Relays::new(sim.net, listeners, Arc::clone(&net), muted),
+        relays,
         tor,
         net,
         disk,
@@ -420,6 +490,10 @@ async fn scenario(seed: u64, plan: Plan, started: Ctx) -> Observed {
         boot(&started.tor, &plan, &mut observed).await
     };
     observed.boot_ms = started.net.now_ms() - started_ms;
+    if booted && plan.refresh.is_some() {
+        let net = &started.net;
+        let _ = net.sleep_until_ms(net.now_ms() + REFRESH_WAIT_MS).await;
+    }
     if booted && plan.opens_at == OpensAt::AfterBoot {
         let (requests, futures): (Vec<u64>, Vec<BoxFuture<Opened>>) =
             opens(seed, &plan, &started).into_iter().unzip();
@@ -511,6 +585,83 @@ fn warm_run(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) -
     }
 }
 
+fn md_files(files: &Files) -> BTreeMap<Key, Vec<u8>> {
+    let name = (Area::Cache, Key::Microdescs.file_name().to_owned());
+    files
+        .map
+        .get(&name)
+        .map(|bytes| (Key::Microdescs, bytes.clone()))
+        .into_iter()
+        .collect()
+}
+
+fn refresh_seen(seed: u64, plan: &Plan, files: &Files, armed: Option<&'static str>) -> RefreshSeen {
+    let network = network_plan(plan);
+    let docs = client::refresh_docs(&network, &client::world(seed, &network));
+    let stored = md_files(files);
+    let whole = client::stored_md_digests(&stored, &docs);
+    let mut refreshed = RefreshSeen {
+        appends: files.appends,
+        mirror_mismatches: files.mirror_mismatches,
+        unstored: client::md_file_check(&stored, &docs, false).unstored,
+        ..RefreshSeen::default()
+    };
+    let mut kept = files.clone();
+    kept.crashed = false;
+    let restart_plan = Plan {
+        refresh: Some(Refresh::Clean),
+        ..plan.clone()
+    };
+    let mut started = start_serving(seed, &restart_plan, kept, armed, 0);
+    let tor = started.tor.clone();
+    let net = Arc::clone(&started.net);
+    let sent = payload(seed, 0, crate::plan::REFRESH_PAYLOAD_LEN);
+    let (result, _) = drive(&mut started, async move {
+        let booted = tor.bootstrap().await;
+        let mut observed = Observed {
+            boot: Some(booted.clone()),
+            ..Observed::default()
+        };
+        if booted.is_ok() {
+            let opened = echo(
+                net,
+                tor.clone(),
+                String::from("iso0-req0.sim"),
+                ECHO_PORT,
+                sent,
+                0,
+            )
+            .await;
+            observed.opens.insert(0, opened);
+        }
+        tor.close().await;
+        observed
+    });
+    match result {
+        Ok(observed) => {
+            refreshed.restart = observed.boot;
+            refreshed.restart_echoed = matches!(
+                observed.opens.get(&0),
+                Some(Opened::Echoed { matches: true, .. })
+            );
+        }
+        Err(error) => refreshed.restart_stalled = Some(error.to_string()),
+    }
+    refreshed.refetched_whole = client::md_requests(&started.relays.net.events)
+        .filter(|digest| whole.contains(digest))
+        .count();
+    let restarted = md_files(&started.disk.files());
+    refreshed.restart_unstored = client::md_file_check(&restarted, &docs, false).unstored;
+    refreshed.mirror_mismatches += started.disk.files().mirror_mismatches;
+    refreshed
+}
+
+fn remove_mirrors(seed: u64) {
+    for refreshed_at_s in [REFRESH_SERVED_S, 0] {
+        let _ = std::fs::remove_dir_all(mirror_root(seed, refreshed_at_s));
+    }
+}
+
 pub fn run(seed: u64, plan: Plan, armed: Option<&'static str>) -> Outcome {
     let (files, planted) = match plan.upgrade {
         Some(kind) => upgrade::files(seed, &plan, kind),
@@ -543,6 +694,12 @@ pub fn run(seed: u64, plan: Plan, armed: Option<&'static str>) -> Outcome {
         observed.warm = warm.boot;
         observed.warm_stalled = warm.stalled;
         observed.warm_old_reads = Some(warm.old_reads);
+    }
+    if plan.refresh.is_some() && observed.stalled.is_none() {
+        observed.refresh = Some(refresh_seen(seed, &plan, &observed.files, armed));
+    }
+    if plan.refresh.is_some() {
+        remove_mirrors(seed);
     }
     let mut digest = Sha256::new();
     digest.update(format!("{seed} {plan:?} {observed:?}").as_bytes());

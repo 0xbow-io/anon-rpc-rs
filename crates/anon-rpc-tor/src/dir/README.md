@@ -46,7 +46,7 @@ The module accepts nothing that Arti refuses.
 
 ## Sources
 
-`fallback.rs` holds the nine directory authorities and the 200 fallback directories of `tor-dircommon` 0.49.0, from its `src/authority.rs` and `data/fallback_dirs.rs`. `fixtures/gen-directory-tables.py` generates the file from that crate's source:
+`fallback.rs` holds the nine directory authorities and the 200 fallback directories of `tor-dircommon` 0.49.0, from its `src/authority.rs` and `data/fallback_dirs.rs`. The fallback list is the one generated on 28 October 2026, and `FALLBACK_DIRS_SOURCE` and `FALLBACK_DIRS_GENERATED` record its crate and its "Generated on" line. `fixtures/gen-directory-tables.py` generates the file from that crate's source:
 
 ```sh
 python3 -I fixtures/gen-directory-tables.py \
@@ -63,7 +63,7 @@ Netdoc objects use padded base64 and some arguments use unpadded base64. The mod
 
 ## Benchmark
 
-`bench` is a separate cargo workspace that times this module and Arti's `tor-netdoc` 0.49 on the fixtures and counts each one's peak heap. It covers the tokenizer, authority certificates, the consensus with its signature checks, and microdescriptors with their digests. Arti doesn't build for wasm32, so the wasm32 run times this module alone.
+`bench` is a separate cargo workspace that times this module and Arti's `tor-netdoc` 0.49 on the fixtures and counts each one's peak heap. It covers the tokenizer, authority certificates, the consensus with its signature checks, and microdescriptors with their digests. Two rows time a refresh: `refresh reparse` builds the relay view from the consensus and the microdescriptor text, and `refresh adopt` takes the microdescriptors from a view already built. `dir refresh <reparse|adopt> <iterations>` runs one of them alone, to count its instructions. `warm start ours` runs the client from the stored fixture files to its first connection, and `dir warm <iterations>` runs it alone. Arti doesn't build for wasm32, so the wasm32 run times this module alone.
 
 ```sh
 cd crates/anon-rpc-tor/bench

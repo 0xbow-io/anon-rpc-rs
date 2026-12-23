@@ -85,7 +85,7 @@ structure ecdh.SharedSecret where
   bytes : Array Std.U8 48#usize
 
 /-- [ecc_p384::Error]
-    Source: 'src/lib.rs', lines 32:0-42:1
+    Source: 'src/lib.rs', lines 33:0-43:1
     Visibility: public -/
 @[discriminant isize]
 inductive Error where
@@ -169,5 +169,18 @@ def ecdsa.Signature.from_der.closure := Unit
     Source: 'src/hybrid.rs', lines 128:32-128:57 -/
 @[reducible]
 def hybrid.element_to_shared_secret.closure := Unit
+
+/-- [ecc_p384::vartime::point::Jacobian]
+    Source: 'src/vartime/point.rs', lines 37:0-41:1 -/
+structure vartime.point.Jacobian where
+  x : ecc_field.element.Fe field.BaseField 6#usize
+  y : ecc_field.element.Fe field.BaseField 6#usize
+  z : ecc_field.element.Fe field.BaseField 6#usize
+
+/-- [ecc_p384::vartime::point::Affine]
+    Source: 'src/vartime/point.rs', lines 12:0-15:1 -/
+structure vartime.point.Affine where
+  x : ecc_field.element.Fe field.BaseField 6#usize
+  y : ecc_field.element.Fe field.BaseField 6#usize
 
 end ecc_p384

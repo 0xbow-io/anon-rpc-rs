@@ -2,7 +2,9 @@ use core::net::SocketAddr;
 
 use super::args::RSA_ID_LEN;
 
-pub use super::fallback::{AUTHORITIES, FALLBACK_DIRS};
+pub use super::fallback::{
+    AUTHORITIES, FALLBACK_DIRS, FALLBACK_DIRS_GENERATED, FALLBACK_DIRS_SOURCE,
+};
 
 const ED25519_ID_LEN: usize = 32;
 

@@ -79,10 +79,24 @@ pub(crate) struct Inbox {
 impl Inbox {
     pub(crate) fn new() -> Inbox {
         Inbox {
-            bytes: vec![0; INBOX_BYTES_FIRST],
+            bytes: Vec::new(),
             start: 0,
             end: 0,
             widen: false,
+        }
+    }
+
+    fn release(&mut self) {
+        assert!(
+            self.is_empty(),
+            "an idle connection holds no response bytes"
+        );
+        assert!(self.start == 0, "a drained inbox starts over");
+        self.bytes = Vec::new();
+        self.widen = false;
+        if sim_canary!("inbox-rest-keeps-a-byte") {
+            self.bytes = vec![b'x'; INBOX_BYTES_FIRST];
+            self.end = 1;
         }
     }
 
@@ -121,6 +135,9 @@ impl Inbox {
             self.end -= self.start;
             self.start = 0;
         }
+        if self.bytes.is_empty() {
+            self.bytes = vec![0; INBOX_BYTES_FIRST];
+        }
         let widen = std::mem::take(&mut self.widen);
         if (widen || self.end == self.bytes.len()) && self.bytes.len() < INBOX_BYTES_MAX {
             let mut grown = vec![0; (self.bytes.len() + READ_BYTES).min(INBOX_BYTES_MAX)];
@@ -145,6 +162,11 @@ impl Conn {
             reusable: true,
             outbox: Vec::new(),
         })
+    }
+
+    pub(crate) fn rest(&mut self) {
+        self.inbox.release();
+        self.outbox = Vec::new();
     }
 
     pub(crate) fn is_watched(&mut self) -> bool {
@@ -212,7 +234,11 @@ fn encode_head(out: &mut Vec<u8>, head: &Head<'_>, body: &Body) -> Result<(), Er
         None => Some(("transfer-encoding", b"chunked")),
     };
     let mut all = std::iter::once(("host", head.authority.as_bytes()))
-        .chain(head.headers.iter().filter(|(name, _)| !is_framing(name)))
+        .chain(
+            head.headers
+                .iter()
+                .filter(|(name, _)| !http1::set_by_client(name)),
+        )
         .chain(framing);
     let mut fields: [(&str, &[u8]); HEAD_FIELDS_MAX] = [("", &[]); HEAD_FIELDS_MAX];
     let mut count = 0;
@@ -241,12 +267,6 @@ fn decimal(mut value: u64, digits: &mut [u8; LENGTH_DIGITS_MAX]) -> &[u8] {
         }
     }
     digits.get(start..).unwrap_or_default()
-}
-
-fn is_framing(name: &str) -> bool {
-    ["host", "content-length", "transfer-encoding", "connection"]
-        .iter()
-        .any(|framing| name.eq_ignore_ascii_case(framing))
 }
 
 fn needs_length(method: &str) -> bool {
@@ -779,7 +799,7 @@ async fn deliver(
     term: &mut oneshot::Receiver<Error>,
 ) -> bool {
     let mut item = Some(item);
-    let chunks = &pump.chunks;
+    let chunks = &mut pump.chunks;
     let ended = &mut pump.ended;
     let sent = poll_fn(|cx| {
         if let Poll::Ready(stop) = Pin::new(&mut *term).poll(cx) {

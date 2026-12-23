@@ -5,8 +5,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
 use super::circ::{
-    Circ, CircId, EMPTY_EXTENSIONS, Launch, Purpose, STREAMS_PER_CIRCUIT_MAX, circuit_params,
-    last_hop_message,
+    Circ, CircId, Launch, Purpose, STREAMS_PER_CIRCUIT_MAX, circuit_params, request_hops,
 };
 use super::span::Component;
 use super::{Client, ConnId, IsolationKey, Output, RequestId, StreamId, Target, Transport};
@@ -22,7 +21,7 @@ use crate::rng::RetriesExhausted;
 use crate::stream::Kind as StreamKind;
 
 pub(crate) const STREAMS_MAX: usize = 1_024;
-pub(crate) const PENDING_MAX: usize = 256;
+pub(crate) const PENDING_MAX: usize = STREAMS_MAX;
 pub(crate) const OPEN_ATTEMPTS_MAX: u8 = 16;
 pub(crate) const RELAUNCH_WAIT_MS: u64 = 1_000;
 pub(crate) const RELAUNCH_JITTER_MS: u64 = 2 * RELAUNCH_WAIT_MS;
@@ -36,7 +35,7 @@ pub(crate) const BEGIN_FLAGS: u32 = 1;
 pub(crate) const CELLS_PER_PUMP_MAX: u32 = 4_096;
 pub(crate) const TURNS_PER_PUMP_MAX: u32 = CELLS_PER_PUMP_MAX;
 
-const _: () = assert!(PENDING_MAX <= STREAMS_PER_CIRCUIT_MAX as usize);
+const _: () = assert!(PENDING_MAX <= STREAMS_MAX);
 
 pub(crate) struct PendingOpen {
     pub(crate) request: RequestId,
@@ -279,7 +278,12 @@ impl<T: Transport> Client<T> {
         if target.host.is_empty() || target.host.len() > HOST_LEN_MAX || target.port == 0 {
             return self.fail(Some(request), Kind::InvalidStreamTarget, "bad target");
         }
-        if self.streams.pending.len() >= PENDING_MAX {
+        let bound = if sim_canary!("client-opens-fit-one-circuit") {
+            STREAMS_PER_CIRCUIT_MAX as usize
+        } else {
+            PENDING_MAX
+        };
+        if self.streams.pending.len() >= bound {
             return self.fail(Some(request), Kind::TransientFailure, "too many pending");
         }
         self.streams.pending.push_back(PendingOpen {
@@ -435,7 +439,7 @@ impl<T: Transport> Client<T> {
                 let kind = pending.worst.unwrap_or(Kind::TransientFailure);
                 return self.give_up(&pending, kind, "no circuit");
             }
-            // Bound: at most PENDING_MAX opens wait on one building circuit, and all of them fit it.
+            // Bound: at most PENDING_MAX opens wait; those past a circuit's stream cap launch the next.
             let shared = self.circs.iter().find(|(_, circ)| {
                 circ.is_building()
                     && circ.isolation == Some(pending.isolation)
@@ -503,16 +507,12 @@ impl<T: Transport> Client<T> {
         let negotiate =
             exit_spec.flow_control && matches!(exit_spec.kind, super::netdir::HopKind::Ntor3(_));
         let params = circuit_params(&params_pairs, negotiate);
-        let message = last_hop_message(&params, negotiate);
         let mut hops = Vec::new();
-        for (position, &index) in path.iter().enumerate() {
-            let message = if position == 2 {
-                message.as_slice()
-            } else {
-                EMPTY_EXTENSIONS.as_slice()
-            };
-            hops.push(net.hop(index, Some(message)).ok_or(Kind::NoPath)?);
+        // Bound: an exit path has three hops.
+        for &index in &path {
+            hops.push(net.hop(index, None).ok_or(Kind::NoPath)?);
         }
+        request_hops(&mut hops, &params_pairs);
         let exit_ports = net.exit_ranges(path[2]);
         self.store_guards();
         self.launch(Launch {
@@ -1128,7 +1128,10 @@ impl<T: Transport> Client<T> {
         if !self.circs.window_open(stream.circ, now_us / 1_000) {
             return Ok(false);
         }
-        let wanted = u64::try_from(unsent.min(RELAY_DATA_MAX)).unwrap_or(0);
+        let data_max =
+            self.circs
+                .data_max(stream.circ, usize::from(stream.hop), RelayCommand::Data);
+        let wanted = u64::try_from(unsent.min(data_max)).unwrap_or(0);
         let granted = match flow.admit(now_us, wanted) {
             Admission::Bytes(bytes) => bytes,
             Admission::RetryAtUs(at_us) => {
@@ -1144,7 +1147,7 @@ impl<T: Transport> Client<T> {
         }
         let take = usize::try_from(granted)
             .unwrap_or(0)
-            .min(RELAY_DATA_MAX)
+            .min(data_max)
             .min(unsent);
         if take == 0 {
             return Ok(false);

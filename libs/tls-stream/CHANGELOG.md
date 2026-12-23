@@ -12,9 +12,10 @@ The tls-stream library has no release, and its API might change before 0.1.0.
 - `ROOTS_MAX`, `HANDSHAKE_BYTES_MAX`, `PLAINTEXT_CHUNK_BYTES`, `INCOMING_BYTES`, `INCOMING_BYTES_MAX` and `STEPS_PER_POLL_MAX`, with a typed error at each bound that the server controls.
 - The `sim` feature: `sim::arm` and `sim::CANARIES`, the defects the simulation seeds must catch.
 - `TlsStream::poll_read_into`, which lends the caller's `Vec` to the session: it decrypts straight into it and keeps filling while plaintext is ready.
-- `connect_known` and `TlsStream::take_learned`: a handshake that presents a chain an earlier full check passed, for the same name under the same roots and inside the chain's validity, skips the path check.
+- `connect_known`, `ChainMemo`, `ChainDigest`, `NoMemo` and `PARTITION_BYTES_MAX`: a handshake asks its memo for the chain the server presents when the Certificate arrives, and skips the path check for a chain an earlier full check passed, in the same partition, for the same name under the same roots and inside the chain's validity. A chain that passes goes to the memo at once. In the seeds, a burst of five connections over two partitions checks the chain twice, where a memo read at connection start checked it for each connection.
 
 ### Changed
 
 - A handshake draws its random bytes from a 256-byte pool filled once per session, where it asked the seam five times.
 - A copied read starts its buffer at 4 KiB and widens it to a full record only after a read fills it, so an idle connection holds less.
+- A session reads the transport into one scratch buffer on its thread's stack and keeps only the bytes past the end of a record, in a buffer sized to them. The handle drops a read buffer once its bytes are taken and a write's copy once it is sealed, and the session asks `tls-client` to drop its empty buffers each time it waits. A held idle connection takes 6,040 B of heap, where it took 14,479 B, and one idle after a 64 KiB echo 6,040 B, where it took 107,263 B. `INCOMING_BYTES_MAX` bounds the bytes a connection keeps from a read.

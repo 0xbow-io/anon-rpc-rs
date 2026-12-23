@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
+use anon_rpc_tor_sim::dirauth::Docs;
 use anon_rpc_tor_sim::relay::{Link, Network};
 use anon_rpc_tor_sim::world::NOW_S;
 use poll_loop::sim::SimListener;
@@ -32,6 +33,7 @@ pub struct Relays {
     listeners: Vec<(usize, SimListener)>,
     links: Vec<Served>,
     buf: Vec<u8>,
+    refreshed: Option<(u64, Docs)>,
 }
 
 impl Relays {
@@ -49,11 +51,23 @@ impl Relays {
             listeners,
             links: Vec::new(),
             buf: vec![0; READ_BYTES],
+            refreshed: None,
         }
+    }
+
+    pub fn refresh_at(&mut self, at_s: u64, docs: Docs) {
+        self.refreshed = Some((at_s, docs));
     }
 
     pub fn poll(&mut self, cx: &mut Context<'_>) {
         self.net.now_s = NOW_S + self.clock.now_ms() / 1_000;
+        let due = self
+            .refreshed
+            .as_ref()
+            .is_some_and(|(at_s, _)| self.net.now_s >= *at_s);
+        if due && let Some((_, docs)) = self.refreshed.take() {
+            self.net.dir.docs = docs;
+        }
         for _ in 0..PASSES_MAX {
             let mut moved = self.accept(cx);
             moved |= self.read(cx);

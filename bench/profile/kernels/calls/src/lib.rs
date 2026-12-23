@@ -178,7 +178,7 @@ fn ciphers(name: &str) -> Option<Run> {
                 let tag = cipher
                     .seal_in_place_detached(&nonce, &aad, black_box(&mut data))
                     .expect("fits");
-                usize::from(tag[0])
+                usize::from(tag.as_slice()[0])
             })
         }
         "aes128-gcm-seal" => {
@@ -187,7 +187,7 @@ fn ciphers(name: &str) -> Option<Run> {
                 let tag = cipher
                     .seal_in_place_detached(&nonce, &aad, black_box(&mut data))
                     .expect("fits");
-                usize::from(tag[0])
+                usize::from(tag.as_slice()[0])
             })
         }
         "aes128-ctr" => {
@@ -297,14 +297,14 @@ fn tor(name: &str) -> Option<Run> {
             let mut crypt = relay_crypt();
             let mut body: Body = [7; 509];
             Box::new(move || {
-                let tag = crypt.encrypt(HOPS - 1, black_box(&mut body)).expect("hop");
-                usize::from(tag[0])
+                let tag = crypt.encrypt(HOPS - 1, 3, black_box(&mut body)).expect("hop");
+                usize::from(tag.as_slice()[0])
             })
         }
         "relay-decrypt" => {
             let mut crypt = relay_crypt();
             let mut body: Body = [7; 509];
-            Box::new(move || usize::from(crypt.decrypt(black_box(&mut body)).is_some()))
+            Box::new(move || usize::from(crypt.decrypt(3, black_box(&mut body)).is_some()))
         }
         "consensus-parse" => {
             let text = String::from_utf8(consensus_text()).expect("UTF-8");

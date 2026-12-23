@@ -135,6 +135,8 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.SessionP.messages_spec
 #print axioms TlsClient.SessionP.record_spec
 #print axioms TlsClient.SessionP.input_spec
+#print axioms TlsClient.SessionP.release_buffers_spec
+#print axioms TlsClient.SessionP.client_release_buffers_spec
 #print axioms TlsClient.SessionP.write_spec
 #print axioms TlsClient.SessionP.read_spec
 #print axioms TlsClient.SessionP.close_spec
@@ -154,6 +156,7 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.SessionP.connected_spec
 #print axioms TlsClient.TrustP.verifyServer_filter
 #print axioms TlsClient.TrustP.roots_built
+#print axioms TlsClient.TrustP.applied_constraints_spec
 #print axioms TlsClient.TrustP.roots_law
 #print axioms TlsClient.TrustP.web_pki_law
 #print axioms TlsClient.TrustP.either_law

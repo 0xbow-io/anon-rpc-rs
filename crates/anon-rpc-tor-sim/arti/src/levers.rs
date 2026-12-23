@@ -4,6 +4,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
 
+use anon_rpc_tor::circuit::Ntor3Request;
 use anon_rpc_tor::client::{
     Client, Component, ConnId, Input, IsolationKey, Key, Output, RequestId, StorageError, StreamId,
     Target, VerifiedDirectory,
@@ -131,6 +132,16 @@ impl Ours<'_> {
             Output::Load { key } => self.pending.push(Pending::Loaded(key)),
             Output::Store { key, bytes } => {
                 self.files.insert(key, bytes.as_slice().to_vec());
+                self.pending.push(Pending::Stored(key));
+            }
+            Output::Append {
+                key,
+                offset_bytes,
+                bytes,
+            } => {
+                let file = self.files.entry(key).or_default();
+                file.truncate(usize::try_from(offset_bytes).unwrap_or(usize::MAX));
+                file.extend_from_slice(&bytes);
                 self.pending.push(Pending::Stored(key));
             }
             Output::Span(span) if span.component == Component::Circuit && span.event == "built" => {
@@ -275,6 +286,7 @@ fn ours_plan() -> Plan {
         directory: DirectorySize::Small,
         later: Vec::new(),
         joining: Vec::new(),
+        latency_ms: 0,
         stored_cbt: None,
         idle_ms: 0,
         exit: Exit::Close,
@@ -495,6 +507,7 @@ fn target_with_cc(network: &Network, relay: usize) -> OwnedCircTarget {
 fn arti_setup(seed: u64) -> (ArtiWire, Script) {
     let plan = world::Plan {
         kinds: vec![HopKind::Ntor3; 3],
+        requests: vec![Ntor3Request::Plain; 3],
         streams: 1,
         fault: world::Fault::None,
         echo_lens: vec![1],

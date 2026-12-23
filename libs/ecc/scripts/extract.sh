@@ -60,6 +60,7 @@ case "$crate_name" in
     module=EccP384
     start_from=(
       crate::point crate::mul crate::sec1 crate::ecdh crate::ecdsa crate::hybrid crate::field
+      crate::vartime
     )
     # The table's entries are data, checked on the curve by the compiler and against the
     # windowed multiplication by the vectors; a proof takes the table as given. `dit` sets a CPU

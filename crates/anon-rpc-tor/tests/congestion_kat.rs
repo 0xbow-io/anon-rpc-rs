@@ -120,11 +120,11 @@ fn tag(counter: &mut u32) -> SendmeTag {
     *counter += 1;
     let mut tag = [0u8; 20];
     tag[..4].copy_from_slice(&counter.to_be_bytes());
-    tag
+    SendmeTag::Digest(tag)
 }
 
 fn sendme_v1(tag: &SendmeTag) -> Vec<u8> {
-    anon_rpc_tor::relay::sendme_v1(tag)
+    anon_rpc_tor::relay::sendme(tag)
 }
 
 fn circuit_step(cc: &mut CongestionControl, counter: &mut u32, owed: &mut u64, step: &str) {
@@ -144,8 +144,12 @@ fn circuit_step(cc: &mut CongestionControl, counter: &mut u32, owed: &mut u64, s
         }
         "sendme" => {
             let body = match arg {
-                "oldest" => sendme_v1(cc.expected().oldest().unwrap_or(&[0xff; 20])),
-                "wrong" => sendme_v1(&[0xee; 20]),
+                "oldest" => sendme_v1(
+                    cc.expected()
+                        .oldest()
+                        .unwrap_or(&SendmeTag::Digest([0xff; 20])),
+                ),
+                "wrong" => sendme_v1(&SendmeTag::Digest([0xee; 20])),
                 _ => Vec::new(),
             };
             cc.sendme_received(&body, Signals::default(), 0)
