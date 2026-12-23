@@ -22,7 +22,7 @@ use crate::rng::RetriesExhausted;
 use crate::stream::Kind as StreamKind;
 
 pub(crate) const STREAMS_MAX: usize = 1_024;
-pub(crate) const PENDING_MAX: usize = 256;
+pub(crate) const PENDING_MAX: usize = STREAMS_MAX;
 pub(crate) const OPEN_ATTEMPTS_MAX: u8 = 16;
 pub(crate) const RELAUNCH_WAIT_MS: u64 = 1_000;
 pub(crate) const RELAUNCH_JITTER_MS: u64 = 2 * RELAUNCH_WAIT_MS;
@@ -36,7 +36,7 @@ pub(crate) const BEGIN_FLAGS: u32 = 1;
 pub(crate) const CELLS_PER_PUMP_MAX: u32 = 4_096;
 pub(crate) const TURNS_PER_PUMP_MAX: u32 = CELLS_PER_PUMP_MAX;
 
-const _: () = assert!(PENDING_MAX <= STREAMS_PER_CIRCUIT_MAX as usize);
+const _: () = assert!(PENDING_MAX <= STREAMS_MAX);
 
 pub(crate) struct PendingOpen {
     pub(crate) request: RequestId,
@@ -279,7 +279,12 @@ impl<T: Transport> Client<T> {
         if target.host.is_empty() || target.host.len() > HOST_LEN_MAX || target.port == 0 {
             return self.fail(Some(request), Kind::InvalidStreamTarget, "bad target");
         }
-        if self.streams.pending.len() >= PENDING_MAX {
+        let bound = if sim_canary!("client-opens-fit-one-circuit") {
+            STREAMS_PER_CIRCUIT_MAX as usize
+        } else {
+            PENDING_MAX
+        };
+        if self.streams.pending.len() >= bound {
             return self.fail(Some(request), Kind::TransientFailure, "too many pending");
         }
         self.streams.pending.push_back(PendingOpen {
@@ -435,7 +440,7 @@ impl<T: Transport> Client<T> {
                 let kind = pending.worst.unwrap_or(Kind::TransientFailure);
                 return self.give_up(&pending, kind, "no circuit");
             }
-            // Bound: at most PENDING_MAX opens wait on one building circuit, and all of them fit it.
+            // Bound: at most PENDING_MAX opens wait; those past a circuit's stream cap launch the next.
             let shared = self.circs.iter().find(|(_, circ)| {
                 circ.is_building()
                     && circ.isolation == Some(pending.isolation)

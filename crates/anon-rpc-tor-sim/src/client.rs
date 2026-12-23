@@ -402,6 +402,9 @@ pub const HELLO_BURST_OPENS_MIN: u64 = 60;
 pub const HELLO_BURST_OPENS_MAX: u64 = 120;
 pub const HELLO_LEN_MIN: u64 = 1_400;
 pub const HELLO_LEN_MAX: u64 = 2_000;
+pub const WAVE_ONE_IN: u64 = 16;
+pub const WAVE_OPENS_MIN: u64 = 300;
+pub const WAVE_OPENS_MAX: u64 = 420;
 
 fn between(rng: &mut Drbg, low: u64, high: u64) -> u64 {
     assert!(low <= high);
@@ -416,11 +419,16 @@ fn burst_drawn(seed: u64, drawn: &mut Plan) {
     let Some(isolation) = drawn.opens.first().map(|open| open.isolation) else {
         return;
     };
-    if rng.draw(HELLO_BURST_ONE_IN) != 0 {
+    let (opens, len_min, len_max) = if rng.draw(HELLO_BURST_ONE_IN) == 0 {
+        let opens = between(&mut rng, HELLO_BURST_OPENS_MIN, HELLO_BURST_OPENS_MAX);
+        (opens, HELLO_LEN_MIN, HELLO_LEN_MAX)
+    } else if rng.draw(WAVE_ONE_IN) == 0 {
+        let opens = between(&mut rng, WAVE_OPENS_MIN, WAVE_OPENS_MAX);
+        let len = BURST_PAYLOAD_LEN as u64;
+        (opens, len, len)
+    } else {
         return;
-    }
-    let opens = between(&mut rng, HELLO_BURST_OPENS_MIN, HELLO_BURST_OPENS_MAX);
-    let (len_min, len_max) = (HELLO_LEN_MIN, HELLO_LEN_MAX);
+    };
     drawn.opens.extend((0..opens).map(|_| OpenPlan {
         isolation,
         payload_len: usize::try_from(between(&mut rng, len_min, len_max)).expect("small"),

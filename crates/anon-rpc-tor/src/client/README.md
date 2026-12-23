@@ -63,8 +63,10 @@ while let Some(output) = client.poll_output() {
   waits on an unisolated preemptive circuit, which the first stream to
   begin on it claims for its own key. If that circuit fails,
   every open waiting on it counts an attempt and the first launches
-  the next. At most 256 opens wait, so every waiter fits the circuit's
-  256 streams.
+  the next. At most 1,024 opens wait, the stream table's bound, because
+  a first screen puts about 420 calls on one key. The opens past a
+  circuit's 256 streams launch the next circuit for their key once the
+  shared one is built. Arti bounds waiting requests only by memory.
 - An open makes at most `OPEN_ATTEMPTS_MAX` (16) circuit attempts within
   its 60 seconds, Arti's `request_max_retries` and `request_timeout`
   (`tor-circmgr` 0.49 `config.rs`). After a circuit is destroyed or its
