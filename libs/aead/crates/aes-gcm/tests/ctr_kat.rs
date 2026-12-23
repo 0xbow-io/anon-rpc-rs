@@ -133,3 +133,26 @@ fn counter_carries_out_of_its_low_word() {
         }
     }
 }
+
+#[test]
+fn restart_matches_a_fresh_counter() {
+    for keyed in ENGINES {
+        for (key, _) in SP800_38A {
+            let key = hex(key);
+            for iv in low_word_ivs() {
+                let mut fresh = [0u8; 509];
+                keyed(&key, &iv).apply(&mut fresh);
+                let mut reused = keyed(&key, &[0x33; 16]);
+                let mut spent = [0u8; 21];
+                reused.apply(&mut spent);
+                let mut again = [0u8; 509];
+                match &mut reused {
+                    Ctr::Aes128(ctr) => ctr.restart(&iv),
+                    Ctr::Aes256(ctr) => ctr.restart(&iv),
+                }
+                reused.apply(&mut again);
+                assert_eq!(fresh, again, "iv {iv:02x?}");
+            }
+        }
+    }
+}

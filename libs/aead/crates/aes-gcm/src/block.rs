@@ -1,0 +1,181 @@
+use ct_wipe::Wipe;
+
+#[cfg(target_arch = "x86_64")]
+use crate::aes::Block;
+#[cfg(any(
+    feature = "kat",
+    not(all(
+        any(target_arch = "aarch64", target_arch = "x86_64"),
+        target_feature = "aes"
+    ))
+))]
+use crate::aes::bitsliced::{self, Slices};
+#[cfg(any(
+    feature = "kat",
+    not(all(
+        any(target_arch = "aarch64", target_arch = "x86_64"),
+        target_feature = "aes"
+    ))
+))]
+use crate::aes::inverse;
+use crate::aes::{self, Aes, MAX_ROUND_KEYS};
+
+pub const AES128_KEY_LEN: usize = 16;
+pub const BLOCK_LEN: usize = 16;
+const AES128_ROUNDS: usize = 10;
+
+pub struct Aes128Enc(Aes);
+
+impl Aes128Enc {
+    pub fn new(key: &[u8; AES128_KEY_LEN]) -> Self {
+        Self(Aes::new(key, aes::Backend::detect()))
+    }
+
+    #[cfg(feature = "kat")]
+    #[doc(hidden)]
+    pub fn portable(key: &[u8; AES128_KEY_LEN]) -> Self {
+        Self(Aes::new(key, aes::Backend::Portable))
+    }
+
+    pub fn encrypt(&self, block: &mut [u8; BLOCK_LEN]) {
+        self.0.encrypt1(block);
+    }
+}
+
+pub struct Aes128Dec(Inverse);
+
+#[cfg_attr(
+    all(
+        any(target_arch = "aarch64", target_arch = "x86_64"),
+        any(feature = "kat", not(target_feature = "aes"))
+    ),
+    expect(
+        clippy::large_enum_variant,
+        reason = "a box needs `alloc`, which the block cipher doesn't"
+    )
+)]
+enum Inverse {
+    #[cfg(target_arch = "aarch64")]
+    Armv8([[u8; BLOCK_LEN]; MAX_ROUND_KEYS]),
+    #[cfg(target_arch = "x86_64")]
+    AesNi([Block; MAX_ROUND_KEYS]),
+    #[cfg(any(
+        feature = "kat",
+        not(all(
+            any(target_arch = "aarch64", target_arch = "x86_64"),
+            target_feature = "aes"
+        ))
+    ))]
+    Portable([Slices; MAX_ROUND_KEYS]),
+}
+
+impl Aes128Dec {
+    pub fn new(key: &[u8; AES128_KEY_LEN]) -> Self {
+        Self(Inverse::detect(key))
+    }
+
+    #[cfg(feature = "kat")]
+    #[doc(hidden)]
+    pub fn portable(key: &[u8; AES128_KEY_LEN]) -> Self {
+        Self(Inverse::Portable(aes::sliced_schedule(key, AES128_ROUNDS)))
+    }
+
+    pub fn decrypt(&self, block: &mut [u8; BLOCK_LEN]) {
+        match &self.0 {
+            #[cfg(target_arch = "aarch64")]
+            Inverse::Armv8(inverse) => aes::armv8::decrypt_one(inverse, AES128_ROUNDS, block),
+            #[cfg(target_arch = "x86_64")]
+            Inverse::AesNi(inverse) => aes::x86::decrypt_one(inverse, AES128_ROUNDS, block),
+            #[cfg(any(
+                feature = "kat",
+                not(all(
+                    any(target_arch = "aarch64", target_arch = "x86_64"),
+                    target_feature = "aes"
+                ))
+            ))]
+            Inverse::Portable(sliced) => decrypt_sliced(sliced, block),
+        }
+    }
+}
+
+impl Inverse {
+    #[cfg(all(target_arch = "aarch64", target_feature = "aes", not(feature = "kat")))]
+    fn detect(key: &[u8; AES128_KEY_LEN]) -> Self {
+        Self::armv8(key)
+    }
+
+    #[cfg(all(target_arch = "x86_64", target_feature = "aes", not(feature = "kat")))]
+    fn detect(key: &[u8; AES128_KEY_LEN]) -> Self {
+        Self::aes_ni(key)
+    }
+
+    #[cfg(any(
+        feature = "kat",
+        not(all(
+            any(target_arch = "aarch64", target_arch = "x86_64"),
+            target_feature = "aes"
+        ))
+    ))]
+    fn detect(key: &[u8; AES128_KEY_LEN]) -> Self {
+        match aes::Backend::detect() {
+            #[cfg(target_arch = "aarch64")]
+            aes::Backend::Armv8 => Self::armv8(key),
+            #[cfg(target_arch = "x86_64")]
+            aes::Backend::AesNi => Self::aes_ni(key),
+            aes::Backend::Portable => Self::Portable(aes::sliced_schedule(key, AES128_ROUNDS)),
+        }
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    fn armv8(key: &[u8; AES128_KEY_LEN]) -> Self {
+        let mut forward = aes::armv8::expand(key);
+        let inverse = aes::armv8::invert(&forward, AES128_ROUNDS);
+        forward.wipe();
+        Self::Armv8(inverse)
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn aes_ni(key: &[u8; AES128_KEY_LEN]) -> Self {
+        let mut words = aes::key_expansion(key);
+        let mut forward = aes::round_keys(&words);
+        words.wipe();
+        let inverse = aes::x86::invert(&forward, AES128_ROUNDS);
+        forward.wipe();
+        Self::AesNi(inverse)
+    }
+}
+
+#[cfg(any(
+    feature = "kat",
+    not(all(
+        any(target_arch = "aarch64", target_arch = "x86_64"),
+        target_feature = "aes"
+    ))
+))]
+fn decrypt_sliced(sliced: &[Slices; MAX_ROUND_KEYS], block: &mut [u8; BLOCK_LEN]) {
+    let mut q = bitsliced::pack(&[*block, [0; BLOCK_LEN], [0; BLOCK_LEN], [0; BLOCK_LEN]]);
+    inverse::decrypt(sliced, AES128_ROUNDS, &mut q);
+    let [first, mut rest @ ..] = bitsliced::unpack(&q);
+    *block = first;
+    rest.wipe();
+    q.wipe();
+}
+
+impl Drop for Aes128Dec {
+    fn drop(&mut self) {
+        match &mut self.0 {
+            #[cfg(target_arch = "aarch64")]
+            Inverse::Armv8(inverse) => inverse.wipe(),
+            #[cfg(target_arch = "x86_64")]
+            Inverse::AesNi(inverse) => inverse.wipe(),
+            #[cfg(any(
+                feature = "kat",
+                not(all(
+                    any(target_arch = "aarch64", target_arch = "x86_64"),
+                    target_feature = "aes"
+                ))
+            ))]
+            Inverse::Portable(sliced) => sliced.wipe(),
+        }
+    }
+}

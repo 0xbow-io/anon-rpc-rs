@@ -122,6 +122,26 @@ mod aarch64 {
         aes::armv8::ctr_xor(&keys, rounds, &kani::any(), &mut data[..16 * blocks]);
     }
 
+    fn aesd(_: uint8x16_t, _: uint8x16_t) -> uint8x16_t {
+        any_vector()
+    }
+
+    fn aesimc(_: uint8x16_t) -> uint8x16_t {
+        any_vector()
+    }
+
+    #[kani::proof]
+    #[kani::unwind(16)]
+    #[kani::stub(core::arch::aarch64::vaesdq_u8, aesd)]
+    #[kani::stub(core::arch::aarch64::vaesimcq_u8, aesimc)]
+    fn armv8_invert_and_decrypt_one_stay_in_bounds() {
+        let keys: [[u8; 16]; aes::MAX_ROUND_KEYS] = kani::any();
+        let rounds = if kani::any() { 10 } else { 14 };
+        let inverse = aes::armv8::invert(&keys, rounds);
+        let mut block = kani::any();
+        aes::armv8::decrypt_one(&inverse, rounds, &mut block);
+    }
+
     const HASH_MAX: usize = 16 * 8 + 16 + 15;
 
     #[kani::proof]
@@ -267,6 +287,28 @@ mod x86 {
         let rounds = if kani::any() { 10 } else { 14 };
         let mut blocks: [[u8; 16]; 4] = kani::any();
         aes::x86::encrypt4(&keys, rounds, &mut blocks);
+    }
+
+    fn aesimc(_: __m128i) -> __m128i {
+        any_vector()
+    }
+
+    #[kani::proof]
+    #[kani::unwind(16)]
+    #[kani::stub(crate::aes::x86::available, present)]
+    #[kani::stub(core::arch::x86_64::_mm_aesimc_si128, aesimc)]
+    #[kani::stub(core::arch::x86_64::_mm_aesdec_si128, aesenc)]
+    #[kani::stub(core::arch::x86_64::_mm_aesdeclast_si128, aesenc)]
+    fn aes_ni_invert_and_decrypt_one_stay_in_bounds() {
+        let keys: [[u8; 16]; aes::MAX_ROUND_KEYS] = kani::any();
+        let rounds = match kani::any::<u8>() % 3 {
+            0 => 10,
+            1 => 12,
+            _ => 14,
+        };
+        let inverse = aes::x86::invert(&keys, rounds);
+        let mut block = kani::any();
+        aes::x86::decrypt_one(&inverse, rounds, &mut block);
     }
 
     const GCTR_MAX: usize = 16 * 8 + 16 + 15;

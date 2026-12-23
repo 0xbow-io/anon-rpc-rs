@@ -4,9 +4,9 @@
 )]
 
 use core::arch::aarch64::{
-    uint8x16_t, uint32x4_t, vaeseq_u8, vaesmcq_u8, vdupq_laneq_u32, vdupq_n_u8, vdupq_n_u32,
-    veorq_u8, veorq_u32, vextq_u32, vld1q_u8, vreinterpretq_u8_u32, vreinterpretq_u32_u8,
-    vsetq_lane_u32, vshlq_n_u32, vsriq_n_u32, vst1q_u8,
+    uint8x16_t, uint32x4_t, vaesdq_u8, vaeseq_u8, vaesimcq_u8, vaesmcq_u8, vdupq_laneq_u32,
+    vdupq_n_u8, vdupq_n_u32, veorq_u8, veorq_u32, vextq_u32, vld1q_u8, vreinterpretq_u8_u32,
+    vreinterpretq_u32_u8, vsetq_lane_u32, vshlq_n_u32, vsriq_n_u32, vst1q_u8,
 };
 use ct_wipe::Wipe;
 
@@ -655,4 +655,78 @@ fn ctr_xor_aes<const NR: usize, const N: usize>(
         store_at(data, 16 * k, veorq_u8(load_at(data, 16 * k), pad));
         k += 1;
     }
+}
+
+pub(crate) fn invert(keys: &[Block; MAX_ROUND_KEYS], rounds: usize) -> [Block; MAX_ROUND_KEYS] {
+    assert!(
+        available(),
+        "the AES backend runs only where the CPU has the instructions"
+    );
+    assert!(
+        rounds == 10 || rounds == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
+    // SAFETY: `available` found the `aes` feature, the only one `invert_aes` enables.
+    unsafe { invert_aes(keys, rounds) }
+}
+
+#[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`rounds` is 10 or 14, asserted by `invert`, and both arrays have 15 slots; Kani's \
+              `armv8_invert_and_decrypt_one_stay_in_bounds` checks each"
+)]
+fn invert_aes(keys: &[Block; MAX_ROUND_KEYS], rounds: usize) -> [Block; MAX_ROUND_KEYS] {
+    let mut inverse = [[0u8; 16]; MAX_ROUND_KEYS];
+    inverse[0] = keys[rounds];
+    inverse[rounds] = keys[0];
+    let mut i = 1;
+    // Bound: `rounds - 1` middle round keys, and `rounds` is at most 14.
+    while i < rounds {
+        store(&mut inverse[i], vaesimcq_u8(load(&keys[rounds - i])));
+        i += 1;
+    }
+    inverse
+}
+
+pub(crate) fn decrypt_one(inverse: &[Block; MAX_ROUND_KEYS], rounds: usize, block: &mut Block) {
+    assert!(
+        available(),
+        "the AES backend runs only where the CPU has the instructions"
+    );
+    assert!(
+        rounds == 10 || rounds == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
+    match rounds {
+        // SAFETY: `available` found the `aes` feature, the only one `decrypt_one_aes` enables.
+        10 => unsafe { decrypt_one_aes::<10>(inverse, block) },
+        // SAFETY: as for 10 rounds.
+        _ => unsafe { decrypt_one_aes::<14>(inverse, block) },
+    }
+}
+
+#[inline]
+#[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`NR` is 10 or 14, asserted, and the key array has 15 slots; Kani's \
+              `armv8_invert_and_decrypt_one_stay_in_bounds` checks each"
+)]
+fn decrypt_one_aes<const NR: usize>(inverse: &[Block; MAX_ROUND_KEYS], block: &mut Block) {
+    assert!(
+        NR == 10 || NR == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
+    let mut s = load(block);
+    let mut round = 0;
+    // Bound: `NR - 1` middle rounds.
+    while round + 1 < NR {
+        s = vaesimcq_u8(vaesdq_u8(s, load(&inverse[round])));
+        round += 1;
+    }
+    store(
+        block,
+        veorq_u8(vaesdq_u8(s, load(&inverse[NR - 1])), load(&inverse[NR])),
+    );
 }
