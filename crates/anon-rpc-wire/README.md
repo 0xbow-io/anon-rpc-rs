@@ -78,6 +78,8 @@ Allocations and peak heap bytes per call, the same at both profiles:
 
 The codec decodes bodies and tagged bytes with `vartime_decode_in_place`, so `buffered-in` takes 33% fewer instructions than the serde codec at `z` and 7% fewer at opt-level 3. The body decodes in its own allocation, which saves one allocation and 850 bytes of peak heap.
 
+A buffered response in the text form takes fewer instructions than in base64 at every size measured. For an eth_getLogs body of 1,049,019 bytes at the repository's release profile, the envelope takes 11,971,000 instructions as text. In base64 it takes 28,815,000, and the serde codec with `base64` 0.23 took 23,752,000. Inside the React Native module, the same body read through `json()` takes 104,747,000 instructions in Hermes as text against 4,975,952,000 in base64.
+
 The codec loses one workload. `head-fields` takes 9% more instructions at `z` and 1% more at opt-level 3. `provisional-json` reads a small `Value` with more instructions than `serde_json` does.
 
 `head` keeps the peak heap of the serde codec, which the strings that both keep set. Wall time, with a load average from 10 to 13, has a wide spread. `head-fields` loses at `z` and falls inside the serde codec's spread at opt-level 3. `head` falls inside the spread at `z`. `buffered-in` wins at `z`, 1,767 ns against 2,868. At opt-level 3 its runs fall inside the serde codec's spread, which counts as a loss. Its retired cycles came out lower in each of three paired counts: the minimums ran from 3,530 to 3,813 against 4,186 to 4,781.
