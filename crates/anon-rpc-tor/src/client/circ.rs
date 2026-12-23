@@ -107,6 +107,7 @@ pub(crate) struct Circ {
     pub(crate) dirty_since_ms: Option<u64>,
     pub(crate) streams: u32,
     pub(crate) last_served: Option<StreamId>,
+    pub(crate) window_wait_since_ms: Option<u64>,
     pub(crate) joined: bool,
     pub(crate) onion: Option<[u8; 32]>,
     pub(crate) exit_stalled: bool,
@@ -208,6 +209,20 @@ impl Circs {
 
     pub(crate) fn get_mut(&mut self, id: CircId) -> Option<&mut Circ> {
         self.map.get_mut(&id)
+    }
+
+    pub(crate) fn window_open(&mut self, id: CircId, now_ms: u64) -> bool {
+        let Some(circ) = self.map.get_mut(&id) else {
+            return false;
+        };
+        let open = circ
+            .cc
+            .as_ref()
+            .is_some_and(CongestionControl::can_send);
+        if !open {
+            circ.window_wait_since_ms.get_or_insert(now_ms);
+        }
+        open
     }
 
     pub(crate) fn by_wire(&self, conn: ConnId, wire: u32) -> Option<CircId> {
@@ -315,6 +330,7 @@ impl<T: Transport> Client<T> {
             dirty_since_ms: None,
             streams: 0,
             last_served: None,
+            window_wait_since_ms: None,
             joined: false,
             onion: None,
             exit_stalled: false,
@@ -713,7 +729,26 @@ impl<T: Transport> Client<T> {
         if cc.sendme_received(data, signals, now_us).is_err() {
             return self.close_circuit(id, Kind::TorProtocolViolation);
         }
+        self.trace_window_wait(id);
         self.pump_streams(id);
+    }
+
+    fn trace_window_wait(&mut self, id: CircId) {
+        let now_ms = self.now.mono_ms;
+        let Some(since_ms) = self
+            .circs
+            .get_mut(id)
+            .and_then(|circ| circ.window_wait_since_ms.take())
+        else {
+            return;
+        };
+        let detail = self.circuit_detail(id);
+        self.span_elapsed(
+            Component::Circuit,
+            "window-wait",
+            now_ms.saturating_sub(since_ms),
+            &detail,
+        );
     }
 
     pub(crate) fn note_cell_received(
