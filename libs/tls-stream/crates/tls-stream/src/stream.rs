@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use poll_loop::{ByteStream, Net, NetError};
 
 use crate::bounds::{ANSWERS_MAX, PLAINTEXT_CHUNK_BYTES, READ_BYTES_FIRST, REQUESTS_MAX};
-use crate::config::TlsConfig;
+use crate::config::{ALPN_HTTP1, ALPN_HTTP2, TlsConfig};
 use crate::error::TlsError;
 use crate::known::{ChainMemo, NoMemo};
 use crate::name::Name;
@@ -69,7 +69,19 @@ pub struct TlsStream<S> {
     returned: Option<Returned>,
     read_bytes: usize,
     handshake_ms: u64,
+    protocol: Protocol,
     stream: PhantomData<fn() -> S>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Protocol {
+    Http1,
+    Http2,
+}
+
+pub enum Negotiated<S> {
+    Http1(TlsStream<S>),
+    Http2(TlsStream<S>),
 }
 
 pub async fn connect<S: ByteStream>(
@@ -88,6 +100,36 @@ pub async fn connect_known<S: ByteStream>(
     net: &Arc<dyn Net>,
     memo: Box<dyn ChainMemo>,
 ) -> Result<TlsStream<S>, TlsError> {
+    let offer: &[&[u8]] = if sim_canary!(config, "http1-offers-h2") {
+        &ALPN_HTTP2
+    } else {
+        &ALPN_HTTP1
+    };
+    open(config, server_name, stream, net, memo, offer).await
+}
+
+pub async fn connect_negotiated<S: ByteStream>(
+    config: &Arc<TlsConfig>,
+    server_name: &str,
+    stream: S,
+    net: &Arc<dyn Net>,
+    memo: Box<dyn ChainMemo>,
+) -> Result<Negotiated<S>, TlsError> {
+    let tls = open(config, server_name, stream, net, memo, &ALPN_HTTP2).await?;
+    Ok(match tls.protocol {
+        Protocol::Http1 => Negotiated::Http1(tls),
+        Protocol::Http2 => Negotiated::Http2(tls),
+    })
+}
+
+async fn open<S: ByteStream>(
+    config: &Arc<TlsConfig>,
+    server_name: &str,
+    stream: S,
+    net: &Arc<dyn Net>,
+    memo: Box<dyn ChainMemo>,
+    offer: &'static [&'static [u8]],
+) -> Result<TlsStream<S>, TlsError> {
     let name = Name::parse(server_name)?;
     let started_ms = net.now_ms();
     let (requests, requests_in) = sync_channel(REQUESTS_MAX);
@@ -103,6 +145,7 @@ pub async fn connect_known<S: ByteStream>(
         Arc::clone(net),
         mailbox,
         memo,
+        offer,
     );
     let mut tls = TlsStream {
         driver: Some(Box::pin(driver)),
@@ -118,6 +161,7 @@ pub async fn connect_known<S: ByteStream>(
         returned: None,
         read_bytes: READ_BYTES_FIRST,
         handshake_ms: 0,
+        protocol: Protocol::Http1,
         stream: PhantomData,
     };
     poll_fn(|cx| tls.poll_connected(cx)).await?;
@@ -128,6 +172,10 @@ pub async fn connect_known<S: ByteStream>(
 impl<S> TlsStream<S> {
     pub fn handshake_ms(&self) -> u64 {
         self.handshake_ms
+    }
+
+    pub fn protocol(&self) -> Protocol {
+        self.protocol
     }
 
     fn poll_connected(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), TlsError>> {
@@ -163,12 +211,13 @@ impl<S> TlsStream<S> {
 
     fn take(&mut self, answer: Answer) {
         match answer {
-            Answer::Connected => {
+            Answer::Connected(protocol) => {
                 assert!(
                     matches!(self.life, Life::Handshaking),
                     "a session connects once"
                 );
                 self.life = Life::Open;
+                self.protocol = protocol;
             }
             Answer::Read(buffer, count) => self.take_read(buffer, count),
             Answer::ReadEnd(buffer) => {

@@ -14,6 +14,8 @@ The tls-stream library has no release, and its API might change before 0.1.0.
 - `TlsStream::poll_read_into`, which lends the caller's `Vec` to the session: it decrypts straight into it and keeps filling while plaintext is ready.
 - `connect_known`, `ChainMemo`, `ChainDigest`, `NoMemo` and `PARTITION_BYTES_MAX`: a handshake asks its memo for the chain the server presents when the Certificate arrives, and skips the path check for a chain an earlier full check passed, in the same partition, for the same name under the same roots and inside the chain's validity. A chain that passes goes to the memo at once. In the seeds, a burst of five connections over two partitions checks the chain twice, where a memo read at connection start checked it for each connection.
 
+- `connect_negotiated`, `Negotiated` and `Protocol`: a handshake that offers ALPN `h2` and `http/1.1` and returns the stream typed by the server's choice, and `TlsStream::protocol`, which reports it.
+
 ### Changed
 
 - A handshake draws its random bytes from a 256-byte pool filled once per session, where it asked the seam five times.

@@ -9,12 +9,13 @@ use tls_client::{Client, Config};
 use tls_client_floor::Floor;
 
 use crate::bounds::{HANDSHAKE_BYTES_MAX, INCOMING_BYTES_MAX, REQUESTS_MAX, STEPS_PER_POLL_MAX};
-use crate::config::{ALPN, GROUPS, KEY_SHARES, SUITES, TlsConfig};
+use crate::config::{ALPN_H2, GROUPS, KEY_SHARES, SUITES, TlsConfig};
 use crate::error::TlsError;
 use crate::incoming::{Incoming, Scratch};
 use crate::known::{ChainMemo, Trust};
 use crate::name::Name;
 use crate::seam::{SeamEntropy, date_time};
+use crate::stream::Protocol;
 
 const OUTPUT_WRITES_MAX: u32 = 1 << 15;
 const UNIX_S_YEAR_10000: u64 = 253_402_300_800;
@@ -26,7 +27,7 @@ pub(crate) enum Request {
 }
 
 pub(crate) enum Answer {
-    Connected,
+    Connected(Protocol),
     Read(Vec<u8>, usize),
     ReadEnd(Vec<u8>),
     Wrote(Vec<u8>),
@@ -105,6 +106,7 @@ pub(crate) async fn run<S: ByteStream>(
     net: Arc<dyn Net>,
     mailbox: Mailbox,
     memo: Box<dyn ChainMemo>,
+    alpn: &'static [&'static [u8]],
 ) {
     let unix_time_s = net.unix_time_s();
     let time = date_time(unix_time_s);
@@ -121,7 +123,7 @@ pub(crate) async fn run<S: ByteStream>(
         cipher_suites: &SUITES,
         groups: &GROUPS,
         key_shares: &KEY_SHARES,
-        alpn: &ALPN,
+        alpn,
         verifier: trust,
         time,
     };
@@ -248,10 +250,20 @@ impl<'c, S: ByteStream> Session<'c, S> {
         Ok(false)
     }
 
+    fn protocol(&self) -> Protocol {
+        let chose_h2 = self.client.alpn_protocol() == Some(ALPN_H2);
+        if chose_h2 && !sim_canary!(self.config, "h2-reads-as-http1") {
+            Protocol::Http2
+        } else {
+            Protocol::Http1
+        }
+    }
+
     fn after_flush(&mut self, cx: &mut Context<'_>) -> Result<Option<Step>, TlsError> {
         if self.phase == Phase::Connected && !self.announced {
             self.announced = true;
-            self.mailbox.answer(Answer::Connected);
+            let protocol = self.protocol();
+            self.mailbox.answer(Answer::Connected(protocol));
             return Ok(Some(Step::Progress));
         }
         if let Some(data) = self.sealed.take() {

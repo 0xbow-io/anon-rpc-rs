@@ -17,7 +17,8 @@ use rustls::{ServerConfig, ServerConnection};
 use support::{Chain, ed25519_chain, exchange_for, server_config, write_all};
 use tls_stream::sim::{CANARIES, arm};
 use tls_stream::{
-    ChainDigest, ChainMemo, KnownChain, TlsConfig, TlsError, TlsStream, connect, connect_known,
+    ChainDigest, ChainMemo, KnownChain, Negotiated, Protocol, TlsConfig, TlsError, TlsStream,
+    connect, connect_known, connect_negotiated,
 };
 
 const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
@@ -40,17 +41,20 @@ const ED25519_PKCS8_PREFIX: [u8; 16] = [
     0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
 ];
 const IMPOSTOR_SEED: [u8; 32] = [7; 32];
+const SERVER_ALPN: [&[&[u8]]; 3] = [&[b"h2", b"http/1.1"], &[b"http/1.1"], &[]];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Report {
     Echoed {
         equal: bool,
         partition: usize,
+        chose: Chose,
     },
     Cut {
         equal: bool,
         eof: Result<usize, NetError>,
         partition: usize,
+        chose: Chose,
     },
     Refused(TlsError),
     Failed(TlsError),
@@ -60,6 +64,12 @@ enum Report {
         close_notify: bool,
     },
     ServerFailed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Chose {
+    offered_h2: bool,
+    protocol: Protocol,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -448,6 +458,31 @@ async fn dial(net: &Arc<dyn Net>) -> Result<Box<dyn ByteStream>, TlsError> {
     Err(TlsError::Net(last))
 }
 
+async fn negotiate(
+    net: &Arc<dyn Net>,
+    config: &Arc<TlsConfig>,
+    memo: Box<dyn ChainMemo>,
+    offered_h2: bool,
+) -> Result<(TlsStream<Box<dyn ByteStream>>, Chose), TlsError> {
+    let stream = dial(net).await?;
+    let tls = if offered_h2 {
+        match connect_negotiated(config, HOST, stream, net, memo).await? {
+            Negotiated::Http1(tls) if tls.protocol() == Protocol::Http1 => tls,
+            Negotiated::Http2(tls) if tls.protocol() == Protocol::Http2 => tls,
+            Negotiated::Http1(_) | Negotiated::Http2(_) => {
+                panic!("the type and the stream name different protocols")
+            }
+        }
+    } else {
+        connect_known(config, HOST, stream, net, memo).await?
+    };
+    let chose = Chose {
+        offered_h2,
+        protocol: tls.protocol(),
+    };
+    Ok((tls, chose))
+}
+
 async fn client(
     net: Arc<dyn Net>,
     config: Arc<TlsConfig>,
@@ -455,11 +490,11 @@ async fn client(
     memo: (usize, Box<dyn ChainMemo>),
 ) -> Result<Report, TlsError> {
     let (partition, memo) = memo;
+    let offered_h2 = draw(&*net, 2) == 0;
     let length = 1 + draw(&*net, PAYLOAD_BYTES_MAX);
     let mut payload = vec![0_u8; usize::try_from(length).expect("small")];
     net.fill_entropy(&mut payload).map_err(TlsError::Net)?;
-    let stream = dial(&net).await?;
-    let mut tls = connect_known(&config, HOST, stream, &net, memo).await?;
+    let (mut tls, chose) = negotiate(&net, &config, memo, offered_h2).await?;
     let mut header = vec![mode];
     header.extend_from_slice(&u32::try_from(length).expect("small").to_le_bytes());
     header.extend_from_slice(&payload);
@@ -477,12 +512,17 @@ async fn client(
             equal,
             eof,
             partition,
+            chose,
         });
     }
     poll_fn(|context| tls.poll_close(context))
         .await
         .map_err(TlsError::Net)?;
-    Ok(Report::Echoed { equal, partition })
+    Ok(Report::Echoed {
+        equal,
+        partition,
+        chose,
+    })
 }
 
 async fn wrong_name(net: Arc<dyn Net>, config: Arc<TlsConfig>) -> Report {
@@ -534,7 +574,10 @@ fn run(seed: u64, canary: Option<&str>, chain: &Chain) -> Outcome {
     let net = world.net();
     let trusted = TlsConfig::from_der_roots(&chain.root).expect("the test root");
     let config = arm(&trusted, canary).expect("a known canary");
-    let server_config = server_config(chain, &[&rustls::version::TLS13]);
+    let alpn = server_alpn(seed);
+    let mut server_config = ServerConfig::clone(&server_config(chain, &[&rustls::version::TLS13]));
+    server_config.alpn_protocols = alpn.iter().map(|protocol| protocol.to_vec()).collect();
+    let server_config = Arc::new(server_config);
     let (server_reports, mut from_server) = mpsc::channel(64);
     net.spawn(Box::pin(serve(
         Arc::clone(&net),
@@ -576,6 +619,27 @@ fn run(seed: u64, canary: Option<&str>, chain: &Chain) -> Outcome {
         reports,
         checks,
     }
+}
+
+fn server_alpn(seed: u64) -> &'static [&'static [u8]] {
+    SERVER_ALPN[usize::try_from(seed % 3).expect("small")]
+}
+
+fn judge_protocol(report: &Report, server_h2: bool) -> Result<(), String> {
+    let (Report::Echoed { chose, .. } | Report::Cut { chose, .. }) = report else {
+        return Ok(());
+    };
+    let expected = if chose.offered_h2 && server_h2 {
+        Protocol::Http2
+    } else {
+        Protocol::Http1
+    };
+    if chose.protocol == expected {
+        return Ok(());
+    }
+    Err(format!(
+        "a client read {chose:?} from a server that offers h2: {server_h2}"
+    ))
 }
 
 fn judge_report(report: &Report, faulty: bool) -> Result<bool, String> {
@@ -629,8 +693,12 @@ fn judge(seed: u64, reports: &[Report], injected: Injected, checks: [u32; 2]) ->
         return Verdict::Fail(reason);
     }
     let faulty = faults(seed) != Faults::default();
+    let server_h2 = server_alpn(seed).contains(&&b"h2"[..]);
     let mut succeeded = 0;
     for report in reports {
+        if let Err(reason) = judge_protocol(report, server_h2) {
+            return Verdict::Fail(reason);
+        }
         match judge_report(report, faulty) {
             Ok(true) => succeeded += 1,
             Ok(false) => {}

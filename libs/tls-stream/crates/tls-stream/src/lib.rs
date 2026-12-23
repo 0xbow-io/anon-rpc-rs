@@ -42,4 +42,4 @@ pub use bounds::{
 pub use config::TlsConfig;
 pub use error::TlsError;
 pub use known::{ChainDigest, ChainMemo, KnownChain, NoMemo};
-pub use stream::{TlsStream, connect, connect_known};
+pub use stream::{Negotiated, Protocol, TlsStream, connect, connect_known, connect_negotiated};

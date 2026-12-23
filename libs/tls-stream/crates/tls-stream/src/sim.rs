@@ -30,6 +30,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A chain checked in one memo partition skips the check in every other partition.",
     },
     Canary {
+        name: "h2-reads-as-http1",
+        sentence: "A server that chose h2 reads as one that chose HTTP/1.1.",
+    },
+    Canary {
+        name: "http1-offers-h2",
+        sentence: "A connection that offers HTTP/1.1 alone offers h2 too.",
+    },
+    Canary {
         name: "eof-reads-as-end",
         sentence: "A transport that ends without close_notify reads as a clean end.",
     },
