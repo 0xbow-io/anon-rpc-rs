@@ -11,6 +11,8 @@ publish = false
 name = "http1"
 
 [dependencies]
+# Decodes a gzip response body.
+inflate-decoder = { version = "=0.1.0-alpha.0", path = "../../../inflate", default-features = false }
 # Reads the hex digits of a chunk size.
 ct-hex = { version = "=0.1.0-alpha.0", path = "../../../ct/crates/hex", default-features = false }
 

@@ -1,0 +1,153 @@
+use inflate_decoder::{Error as InflateError, Inflate, Status, WINDOW_BYTES, Wrapper};
+
+pub const ACCEPT_ENCODING: &str = "Accept-Encoding";
+pub const GZIP: &[u8] = b"gzip";
+pub const DECODED_STEP_BYTES_MAX: usize = 64 << 10;
+pub const DECODED_PER_WIRE_MAX: u64 = 128;
+pub const DECODED_BYTES_FREE: u64 = 1 << 20;
+pub const DECODE_PASSES_MAX: u32 = 64;
+const ROOM_MIN_BYTES: usize = 4 << 10;
+const GZIP_NAMES: [&[u8]; 2] = [b"gzip", b"x-gzip"];
+
+const _: () = assert!(ROOM_MIN_BYTES <= WINDOW_BYTES);
+const _: () = assert!(WINDOW_BYTES <= DECODED_STEP_BYTES_MAX);
+const _: () = assert!(DECODED_STEP_BYTES_MAX as u64 <= DECODED_BYTES_FREE);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodingError {
+    Corrupt(InflateError),
+    Truncated,
+    TooLarge,
+}
+
+pub fn offers_gzip<'n>(mut names: impl Iterator<Item = &'n str>) -> bool {
+    !names.any(|name| {
+        name.eq_ignore_ascii_case("accept-encoding") || name.eq_ignore_ascii_case("range")
+    })
+}
+
+pub fn is_gzip<'v>(mut values: impl Iterator<Item = &'v [u8]>) -> bool {
+    let (Some(value), None) = (values.next(), values.next()) else {
+        return false;
+    };
+    let value = value.trim_ascii();
+    GZIP_NAMES
+        .iter()
+        .any(|name| value.eq_ignore_ascii_case(name))
+}
+
+enum Member {
+    Between,
+    Open(Box<Inflate>),
+    Failed(CodingError),
+}
+
+#[must_use]
+pub struct Gunzip {
+    member: Member,
+    window: Vec<u8>,
+    wire_bytes: u64,
+    decoded_bytes: u64,
+    decoded_per_wire_max: u64,
+}
+
+impl Gunzip {
+    pub fn new(decoded_per_wire_max: u64) -> Self {
+        Self {
+            member: Member::Between,
+            window: Vec::new(),
+            wire_bytes: 0,
+            decoded_bytes: 0,
+            decoded_per_wire_max,
+        }
+    }
+
+    pub fn decoded_bytes(&self) -> u64 {
+        self.decoded_bytes
+    }
+
+    pub fn decode(&mut self, input: &mut &[u8], out: &mut Vec<u8>) -> Result<(), CodingError> {
+        if let Member::Failed(error) = self.member {
+            return Err(error);
+        }
+        let result = self.passes(input, out);
+        if let Err(error) = result {
+            self.member = Member::Failed(error);
+            self.window = Vec::new();
+        }
+        result
+    }
+
+    pub fn finish(&self) -> Result<(), CodingError> {
+        match self.member {
+            Member::Between => Ok(()),
+            Member::Open(_) => Err(CodingError::Truncated),
+            Member::Failed(error) => Err(error),
+        }
+    }
+
+    fn passes(&mut self, input: &mut &[u8], out: &mut Vec<u8>) -> Result<(), CodingError> {
+        let out_before_bytes = out.len();
+        for _ in 0..DECODE_PASSES_MAX {
+            let step_left_bytes = DECODED_STEP_BYTES_MAX - (out.len() - out_before_bytes);
+            if input.is_empty() || step_left_bytes == 0 {
+                break;
+            }
+            self.pass(input, out, step_left_bytes)?;
+        }
+        assert!(
+            out.len() - out_before_bytes <= DECODED_STEP_BYTES_MAX,
+            "a step writes at most its bound"
+        );
+        Ok(())
+    }
+
+    fn pass(
+        &mut self,
+        input: &mut &[u8],
+        out: &mut Vec<u8>,
+        step_left_bytes: usize,
+    ) -> Result<(), CodingError> {
+        let mut inflate = match core::mem::replace(&mut self.member, Member::Between) {
+            Member::Open(inflate) => inflate,
+            Member::Between | Member::Failed(_) => {
+                self.window.clear();
+                Box::new(Inflate::new(Wrapper::Gzip))
+            }
+        };
+        if self.window.len() > WINDOW_BYTES {
+            self.window.drain(..self.window.len() - WINDOW_BYTES);
+        }
+        let room_bytes = step_left_bytes.min(self.window.len().max(ROOM_MIN_BYTES));
+        let (input_before_bytes, window_before_bytes) = (input.len(), self.window.len());
+        let status = inflate
+            .inflate(input, &mut self.window, room_bytes)
+            .map_err(CodingError::Corrupt)?;
+        let fresh = self.window.get(window_before_bytes..).unwrap_or_default();
+        let fresh_bytes = fresh.len();
+        out.extend_from_slice(fresh);
+        assert!(fresh_bytes <= room_bytes, "a pass writes within its room");
+        let ended = status == Status::StreamEnd;
+        assert!(
+            ended || input.is_empty() || fresh_bytes == room_bytes,
+            "a pass that keeps input fills its room"
+        );
+        if !ended {
+            self.member = Member::Open(inflate);
+        }
+        self.count(input_before_bytes - input.len(), fresh_bytes)
+    }
+
+    fn count(&mut self, taken_bytes: usize, given_bytes: usize) -> Result<(), CodingError> {
+        self.wire_bytes += u64::try_from(taken_bytes).unwrap_or(u64::MAX);
+        self.decoded_bytes += u64::try_from(given_bytes).unwrap_or(u64::MAX);
+        let allowed_bytes = self
+            .wire_bytes
+            .saturating_mul(self.decoded_per_wire_max)
+            .max(DECODED_BYTES_FREE);
+        if self.decoded_bytes > allowed_bytes {
+            return Err(CodingError::TooLarge);
+        }
+        Ok(())
+    }
+}

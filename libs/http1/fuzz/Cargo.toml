@@ -1,7 +1,7 @@
 [package]
 name = "http1-fuzz"
 version = "0.0.0"
-description = "Compares http1's response head parser with httparse, and its chunked decoder, fed in pieces, with a model of the chunked grammar."
+description = "Compares http1's response head parser with httparse, its chunked decoder, fed in pieces, with a model of the chunked grammar, and its gzip body decoder with zlib-rs."
 edition = "2024"
 license = "MIT"
 publish = false
@@ -14,7 +14,10 @@ path = "src/lib.rs"
 
 [dependencies]
 http1 = { path = "../crates/http1" }
+inflate-decoder = { path = "../../inflate", default-features = false }
 httparse = "=1.10.1"
+# The oracle for the gzip body decoder: zlib-rs through flate2, as inflate-decoder's differential uses.
+flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
 
 [dev-dependencies]
 bytes = "=1.12.2"
@@ -47,6 +50,13 @@ must_use_candidate = "allow"
 [[bin]]
 name = "head"
 path = "fuzz_targets/head.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gunzip"
+path = "fuzz_targets/gunzip.rs"
 test = false
 doc = false
 bench = false
