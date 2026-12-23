@@ -234,6 +234,10 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
         self.connection.write(self.provider, data)
     }
 
+    pub fn release_buffers(&mut self) {
+        self.connection.release_buffers();
+    }
+
     pub fn close(&mut self) {
         self.connection.close();
     }

@@ -157,6 +157,13 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
         }
     }
 
+    pub fn release_buffers(&mut self) {
+        match &mut self.mode {
+            Mode::Tls13(c) => c.release_buffers(),
+            Mode::Dual(d) => d.release_buffers(),
+        }
+    }
+
     pub fn close(&mut self) {
         match &mut self.mode {
             Mode::Tls13(c) => c.close(),

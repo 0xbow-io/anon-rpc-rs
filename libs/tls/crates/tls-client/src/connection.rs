@@ -395,6 +395,7 @@ impl<P: Provider> Connection<P> {
         let want = wanted(&self.rx);
         assert!(want > 0, "a whole record was processed when it completed");
         let n = shorter(want, data.len());
+        self.rx.reserve_exact(want);
         self.rx.extend_from_slice(&data[..n]);
         if is_whole(&self.rx)? {
             self.record(env)?;
@@ -753,6 +754,18 @@ impl<P: Provider> Connection<P> {
         }
         self.io.seal(ContentType::ApplicationData, &data[..n])?;
         Ok(n)
+    }
+
+    pub(crate) fn release_buffers(&mut self) {
+        if self.rx.is_empty() {
+            self.rx = Vec::new();
+        }
+        if self.hs.is_empty() {
+            self.hs = Vec::new();
+        }
+        if self.io.out.is_empty() {
+            self.io.out = Vec::new();
+        }
     }
 
     pub(crate) fn close(&mut self) {

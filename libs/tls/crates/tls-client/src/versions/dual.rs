@@ -432,6 +432,14 @@ impl<'c, P: Provider, V: Authenticator<P>> Dual<'c, P, V> {
         }
     }
 
+    pub(super) fn release_buffers(&mut self) {
+        match &mut self.phase {
+            Phase::Tls13(c) => c.release_buffers(),
+            Phase::Tls12(c) => c.release_buffers(),
+            Phase::Hello(_) | Phase::Failed(..) | Phase::Closed(_) => {}
+        }
+    }
+
     pub(super) fn close(&mut self) {
         match &mut self.phase {
             Phase::Tls13(c) => c.close(),

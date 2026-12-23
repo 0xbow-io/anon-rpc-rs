@@ -130,6 +130,12 @@ def alloc.vec.Vec.truncate {T : Type _} (_A : Type _) (v : alloc.vec.Vec T) (n :
     Result (alloc.vec.Vec T) :=
   ok (.from (v.val.take n.val) (by have := v.property; simp only [List.length_take]; omega))
 
+/-- `Vec::reserve_exact`: capacity isn't modeled, so the vector is unchanged. -/
+@[rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::reserve_exact"]
+def alloc.vec.Vec.reserve_exact {T : Type _} (_A : Type _) (v : alloc.vec.Vec T) (_ : Std.Usize) :
+    Result (alloc.vec.Vec T) :=
+  ok v
+
 @[rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::clear"]
 def alloc.vec.Vec.clear {T : Type _} (_A : Type _) (_ : alloc.vec.Vec T) :
     Result (alloc.vec.Vec T) :=
