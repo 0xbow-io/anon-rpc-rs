@@ -12,7 +12,7 @@ use crate::bounds::{HANDSHAKE_BYTES_MAX, INCOMING_BYTES_MAX, REQUESTS_MAX, STEPS
 use crate::config::{ALPN, GROUPS, KEY_SHARES, SUITES, TlsConfig};
 use crate::error::TlsError;
 use crate::incoming::{Incoming, Scratch};
-use crate::known::{KnownChain, Trust};
+use crate::known::{ChainMemo, Trust};
 use crate::name::Name;
 use crate::seam::{SeamEntropy, date_time};
 
@@ -26,7 +26,6 @@ pub(crate) enum Request {
 }
 
 pub(crate) enum Answer {
-    Learned(Box<KnownChain>),
     Connected,
     Read(Vec<u8>, usize),
     ReadEnd(Vec<u8>),
@@ -105,7 +104,7 @@ pub(crate) async fn run<S: ByteStream>(
     stream: S,
     net: Arc<dyn Net>,
     mailbox: Mailbox,
-    known: Option<KnownChain>,
+    memo: Box<dyn ChainMemo>,
 ) {
     let unix_time_s = net.unix_time_s();
     let time = date_time(unix_time_s);
@@ -117,7 +116,7 @@ pub(crate) async fn run<S: ByteStream>(
         );
     }
     let provider = Floor::new(SeamEntropy(net));
-    let trust = Trust::new(Arc::clone(&config.roots), known, mailbox.answers.clone());
+    let trust = Trust::new(Arc::clone(&config), memo);
     let client_config = Config {
         cipher_suites: &SUITES,
         groups: &GROUPS,

@@ -26,6 +26,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The octets of a read that input left over lose their first octet when kept.",
     },
     Canary {
+        name: "a-memo-crosses-partitions",
+        sentence: "A chain checked in one memo partition skips the check in every other partition.",
+    },
+    Canary {
         name: "eof-reads-as-end",
         sentence: "A transport that ends without close_notify reads as a clean end.",
     },

@@ -12,7 +12,7 @@ use poll_loop::{ByteStream, Net, NetError};
 use crate::bounds::{ANSWERS_MAX, PLAINTEXT_CHUNK_BYTES, READ_BYTES_FIRST, REQUESTS_MAX};
 use crate::config::TlsConfig;
 use crate::error::TlsError;
-use crate::known::KnownChain;
+use crate::known::{ChainMemo, NoMemo};
 use crate::name::Name;
 use crate::session::{self, Answer, Mailbox, Request};
 
@@ -69,7 +69,6 @@ pub struct TlsStream<S> {
     returned: Option<Returned>,
     read_bytes: usize,
     handshake_ms: u64,
-    learned: Option<Box<KnownChain>>,
     stream: PhantomData<fn() -> S>,
 }
 
@@ -79,7 +78,7 @@ pub async fn connect<S: ByteStream>(
     stream: S,
     net: &Arc<dyn Net>,
 ) -> Result<TlsStream<S>, TlsError> {
-    connect_known(config, server_name, stream, net, None).await
+    connect_known(config, server_name, stream, net, Box::new(NoMemo)).await
 }
 
 pub async fn connect_known<S: ByteStream>(
@@ -87,7 +86,7 @@ pub async fn connect_known<S: ByteStream>(
     server_name: &str,
     stream: S,
     net: &Arc<dyn Net>,
-    known: Option<KnownChain>,
+    memo: Box<dyn ChainMemo>,
 ) -> Result<TlsStream<S>, TlsError> {
     let name = Name::parse(server_name)?;
     let started_ms = net.now_ms();
@@ -103,7 +102,7 @@ pub async fn connect_known<S: ByteStream>(
         stream,
         Arc::clone(net),
         mailbox,
-        known,
+        memo,
     );
     let mut tls = TlsStream {
         driver: Some(Box::pin(driver)),
@@ -119,7 +118,6 @@ pub async fn connect_known<S: ByteStream>(
         returned: None,
         read_bytes: READ_BYTES_FIRST,
         handshake_ms: 0,
-        learned: None,
         stream: PhantomData,
     };
     poll_fn(|cx| tls.poll_connected(cx)).await?;
@@ -130,10 +128,6 @@ pub async fn connect_known<S: ByteStream>(
 impl<S> TlsStream<S> {
     pub fn handshake_ms(&self) -> u64 {
         self.handshake_ms
-    }
-
-    pub fn take_learned(&mut self) -> Option<KnownChain> {
-        self.learned.take().map(|known| *known)
     }
 
     fn poll_connected(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), TlsError>> {
@@ -169,13 +163,6 @@ impl<S> TlsStream<S> {
 
     fn take(&mut self, answer: Answer) {
         match answer {
-            Answer::Learned(learned) => {
-                assert!(
-                    matches!(self.life, Life::Handshaking),
-                    "a chain is learned during the handshake"
-                );
-                self.learned = Some(learned);
-            }
             Answer::Connected => {
                 assert!(
                     matches!(self.life, Life::Handshaking),
