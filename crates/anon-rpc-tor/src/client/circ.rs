@@ -215,10 +215,7 @@ impl Circs {
         let Some(circ) = self.map.get_mut(&id) else {
             return false;
         };
-        let open = circ
-            .cc
-            .as_ref()
-            .is_some_and(CongestionControl::can_send);
+        let open = circ.cc.as_ref().is_some_and(CongestionControl::can_send);
         if !open {
             circ.window_wait_since_ms.get_or_insert(now_ms);
         }
