@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use super::hello;
@@ -38,10 +39,15 @@ struct Hello<P: Provider> {
     inbox: Inbox,
 }
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a TLS 1.3 connection is the phase a client spends its life in, and boxing it too \
+              takes more heap per connection than it saves"
+)]
 enum Phase<P: Provider> {
     Hello(Hello<P>),
     Tls13(Connection<P>),
-    Tls12(Connection12<P>),
+    Tls12(Box<Connection12<P>>),
     Failed(Error, Vec<u8>),
     Closed(Vec<u8>),
 }
@@ -163,7 +169,7 @@ fn decide<P: PrfProvider, V: Authenticator<P>>(
             Phase::Tls13(c)
         }
         Version::Tls12 => {
-            let mut c = Connection12::new(h.out, h.first, h.offer_12);
+            let mut c = Box::new(Connection12::new(h.out, h.first, h.offer_12));
             let _ = c.input(env, &h.inbox.rx);
             Phase::Tls12(c)
         }
