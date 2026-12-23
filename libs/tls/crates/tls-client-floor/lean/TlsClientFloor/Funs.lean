@@ -1014,12 +1014,12 @@ def verify.ecdsa_p384
       | verify.Digest.Sha256 =>
         let a ← sha2_hmac.sha256.sha256 message
         let s1 ← lift (Array.to_slice a)
-        let r2 ← ecc_p384.ecdsa.verify_prehash q s1 s
+        let r2 ← ecc_p384.vartime.verify_prehash q s1 s
         core.result.Result.is_ok r2
       | verify.Digest.Sha384 =>
         let a ← sha2_hmac.sha512.sha384 message
         let s1 ← lift (Array.to_slice a)
-        let r2 ← ecc_p384.ecdsa.verify_prehash q s1 s
+        let r2 ← ecc_p384.vartime.verify_prehash q s1 s
         core.result.Result.is_ok r2
     | core.result.Result.Err _ => ok false
   | core.result.Result.Err _ => ok false

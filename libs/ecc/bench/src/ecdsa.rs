@@ -6,7 +6,7 @@ use p256::elliptic_curve::sec1::ToEncodedPoint as _;
 
 use crate::{POOL, values};
 
-pub(crate) const OPS: [&str; 28] = [
+pub(crate) const OPS: [&str; 29] = [
     "p256-verify-vartime",
     "p256-verify-full",
     "p256-field-mul",
@@ -35,6 +35,7 @@ pub(crate) const OPS: [&str; 28] = [
     "k256-recover",
     "k256-recover-secret",
     "p384-verify",
+    "p384-verify-vartime",
 ];
 
 fn short() -> Vec<[u8; 32]> {
@@ -387,12 +388,18 @@ fn ours_p384(op: &str, count: u64) -> Option<()> {
             )
         })
         .collect();
-    (op == "p384-verify").then(|| {
-        pooled(count, |i| {
+    match op {
+        "p384-verify" => pooled(count, |i| {
             let (key, digest, signature) = &cases[i];
             ecdsa::verify_prehash(key, black_box(digest), signature).unwrap();
-        });
-    })
+        }),
+        "p384-verify-vartime" => pooled(count, |i| {
+            let (key, digest, signature) = &cases[i];
+            ecc_p384::vartime::verify_prehash(key, black_box(digest), signature).unwrap();
+        }),
+        _ => return None,
+    }
+    Some(())
 }
 
 fn theirs_p384(op: &str, count: u64) -> Option<()> {

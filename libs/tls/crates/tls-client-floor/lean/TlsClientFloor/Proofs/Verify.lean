@@ -4,7 +4,7 @@ import TlsClient.Proofs.Trust
 import MlDsaVerify.Proofs.Correct
 import Ed25519.Proofs.Ed25519Verify
 import EccP256.Proofs.Vartime.Verdict
-import EccP384.Proofs.Verify
+import EccP384.Proofs.Vartime.Verdict
 import Sha2Hmac.Proofs.Hash512
 
 /-!
@@ -403,9 +403,9 @@ theorem ecdsa_p256_spec (key message sig : Slice Std.U8) (digest : verify.Digest
 theorem ecdsa_p384_eq (key message sig : Slice Std.U8) (digest : verify.Digest) :
     ∃ d : Slice Std.U8, bytes d.val = hashOf digest (bytes message.val) ∧
       verify.ecdsa_p384 key digest message sig =
-        ecc_p384.verdict key d (ecc_p384.ecdsa.Signature.from_der sig) := by
+        ecc_p384.vartime.verdict key d (ecc_p384.ecdsa.Signature.from_der sig) := by
   obtain ⟨s, hs, -⟩ := spec_returns (ecc_p384.from_der_spec sig)
-  unfold verify.ecdsa_p384 ecc_p384.verdict
+  unfold verify.ecdsa_p384 ecc_p384.vartime.verdict
   cases digest
   case Sha256 =>
     obtain ⟨d, hd, hb⟩ := spec_returns (sha256_bytes message)
@@ -433,7 +433,7 @@ theorem ecdsa_p384_spec (key message sig : Slice Std.U8) (digest : verify.Digest
       (bytes key.val) (bytes message.val) (bytes sig.val) ⦄ := by
   obtain ⟨d, hd, h⟩ := ecdsa_p384_eq key message sig digest
   rw [h]
-  refine WP.spec_mono (ecc_p384.verify_der_spec key d sig) ?_
+  refine WP.spec_mono (ecc_p384.vartime.verify_der_spec key d sig) ?_
   rintro _ rfl
   rw [field_bytes, field_bytes, field_bytes, hd]
   unfold ecc_p384.specVerdict ecdsaValid
