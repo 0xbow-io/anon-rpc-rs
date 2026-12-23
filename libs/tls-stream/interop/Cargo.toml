@@ -3,7 +3,7 @@ name = "tls-stream-interop"
 version = "0.0.0"
 description = "tls-stream against rustls servers as its peers, committed certificates, and rustls and webpki-roots as oracles."
 edition = "2024"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 # Its own workspace, so the root workspace resolves no third-party crate.

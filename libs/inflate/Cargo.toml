@@ -4,9 +4,9 @@ version = "0.1.0-alpha.0"
 description = "A streaming inflate (RFC 1951) of zlib (RFC 1950) and gzip (RFC 1952) streams, with bounded output and no dependencies, no_std."
 edition = "2024"
 rust-version = "1.94.1"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
-include = ["/src/**/*.rs", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT"]
+include = ["/src/**/*.rs", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 
 [package.metadata.kani.unstable]
 stubbing = true

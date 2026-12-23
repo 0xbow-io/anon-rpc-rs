@@ -100,7 +100,7 @@ Replace `DOWNLOAD_DIR` with the directory that holds the downloaded sources. `of
 
 ## Differences from the incumbents
 
-The differential fuzz target in `fuzz/` compares `ml-dsa-verify` with three verifiers: RustCrypto's `ml-dsa` 0.1.2, `libcrux-ml-dsa` 0.0.12 and `fips204` 0.5.1. The Lean specification's vector oracle writes its vectors with `fips204` and checks the other two against them. Each input picks a parameter set and generates a key pair from a seed with RustCrypto's KeyGen_internal. Then RustCrypto's Sign_internal signs one of four inputs:
+The differential fuzz target in `fuzz/` compares `ml-dsa-verify` with three verifiers: RustCrypto's `ml-dsa` 0.1.2, `libcrux-ml-dsa` 0.0.12 and `fips204` 0.5.2. The Lean specification's vector oracle writes its vectors with `fips204` and checks the other two against them. Each input picks a parameter set and generates a key pair from a seed with RustCrypto's KeyGen_internal. Then RustCrypto's Sign_internal signs one of four inputs:
 
 - ML-DSA's `M'`, with a context of up to 255 bytes.
 - HashML-DSA's `M'`, with one of the 12 pre-hashes.
@@ -152,7 +152,7 @@ cargo run --release --locked --manifest-path libs/ml-dsa/fuzz/Cargo.toml --examp
 
 ## Benchmarks
 
-`bench/` counts the instructions retired, cycles and heap allocations of a verification under `/usr/bin/time -l` on macOS. It compares `ml-dsa-verify` with RustCrypto's `ml-dsa` 0.1.2, `libcrux-ml-dsa` 0.0.12 with its default features, and `fips204` 0.5.1. Each verification decodes the public key from its bytes. Then it checks one ML-DSA.Verify signature over a 130-byte message with an empty context, the length of a TLS 1.3 `CertificateVerify` over SHA-256. The benchmark is a workspace of its own, so the other verifiers stay out of the repository's lockfile:
+`bench/` counts the instructions retired, cycles and heap allocations of a verification under `/usr/bin/time -l` on macOS. It compares `ml-dsa-verify` with RustCrypto's `ml-dsa` 0.1.2, `libcrux-ml-dsa` 0.0.12 with its default features, and `fips204` 0.5.2. Each verification decodes the public key from its bytes. Then it checks one ML-DSA.Verify signature over a 130-byte message with an empty context, the length of a TLS 1.3 `CertificateVerify` over SHA-256. The benchmark is a workspace of its own, so the other verifiers stay out of the repository's lockfile:
 
 ```sh
 cargo build --release --manifest-path libs/ml-dsa/bench/Cargo.toml
@@ -163,28 +163,28 @@ On an Apple M5 Max, a verification takes these instructions per operation, the l
 
 | Parameter set | `ml-dsa-verify` | `libcrux-ml-dsa` | RustCrypto's `ml-dsa` | `fips204` |
 |---|---:|---:|---:|---:|
-| ML-DSA-44 | 485,582 | 489,994 | 1,353,514 | 1,102,168 |
-| ML-DSA-65 | 742,978 | 777,182 | 2,069,037 | 1,768,745 |
-| ML-DSA-87 | 1,157,394 | 1,194,067 | 3,097,796 | 2,897,370 |
+| ML-DSA-44 | 485,311 | 489,829 | 1,353,143 | 1,170,193 |
+| ML-DSA-65 | 742,410 | 777,257 | 2,067,806 | 1,857,219 |
+| ML-DSA-87 | 1,156,982 | 1,193,572 | 3,096,725 | 3,020,711 |
 
-`ml-dsa-verify` retires 1% to 4% fewer instructions than `libcrux-ml-dsa` and 0.36 to 0.37 times those of RustCrypto's `ml-dsa`. Decoding the public key takes 88,016, 130,883 and 173,552 of them, which a caller that keeps the `VerifyingKey` spends once per key. `ml-dsa-verify`, `libcrux-ml-dsa` and `fips204` allocate nothing on the heap, and RustCrypto's `ml-dsa` allocates 8 to 12 times per verification. A stripped program that verifies one ML-DSA-65 signature has this much code in its `__text` section:
+`ml-dsa-verify` retires 1% to 4% fewer instructions than `libcrux-ml-dsa` and 0.36 to 0.37 times those of RustCrypto's `ml-dsa`. Decoding the public key takes 87,857, 130,587 and 173,243 of them, which a caller that keeps the `VerifyingKey` spends once per key. `ml-dsa-verify`, `libcrux-ml-dsa` and `fips204` allocate nothing on the heap, and RustCrypto's `ml-dsa` allocates 8 to 12 times per verification. A stripped program that verifies one ML-DSA-65 signature has this much code in its `__text` section:
 
 | Verifier | `__text` bytes |
 |---|---:|
-| `ml-dsa-verify` | 219,756 |
-| `libcrux-ml-dsa` | 272,300 |
-| RustCrypto's `ml-dsa` | 205,036 |
-| `fips204` | 201,900 |
+| `ml-dsa-verify` | 219,564 |
+| `libcrux-ml-dsa` | 272,620 |
+| RustCrypto's `ml-dsa` | 205,164 |
+| `fips204` | 202,092 |
 
 `ops stack` measures the stack one verification writes, key decoding included. It paints the stack under its own frame with a pattern, runs the verification, and finds the lowest word that changed. The count leaves out the 512 bytes nearest the measuring frame, and it is the most of three runs after a first:
 
 | Parameter set | `ml-dsa-verify` | `libcrux-ml-dsa` | RustCrypto's `ml-dsa` | `fips204` |
 |---|---:|---:|---:|---:|
-| ML-DSA-44 | 34,032 | 40,592 | 61,880 | 96,680 |
-| ML-DSA-65 | 34,032 | 63,408 | 76,840 | 151,320 |
-| ML-DSA-87 | 34,032 | 97,488 | 109,272 | 249,400 |
+| ML-DSA-44 | 33,232 | 40,592 | 61,880 | 96,680 |
+| ML-DSA-65 | 33,232 | 63,408 | 76,840 | 151,320 |
+| ML-DSA-87 | 33,232 | 97,488 | 109,272 | 249,368 |
 
-`ml-dsa-verify` sizes its buffers for ML-DSA-87, so every parameter set takes the same stack. The decoded key holds 8 KiB of `t1` in the NTT domain. Verification adds 20 KiB of polynomials: 7 for `z`, 8 for `w`, 4 for the entries of `Â` it samples at once, and 1 for `c`. SHAKE states, buffers and call frames make up the rest, about 5 KiB. The bench runs on the main thread, so its counts are native ones.
+`ml-dsa-verify` sizes its buffers for ML-DSA-87, so every parameter set takes the same stack. The decoded key holds 8 KiB of `t1` in the NTT domain. Verification adds 20 KiB of polynomials: 7 for `z`, 8 for `w`, 4 for the entries of `Â` it samples at once, and 1 for `c`. SHAKE states, buffers and call frames make up the rest, about 4.5 KiB. The bench runs on the main thread, so its counts are native ones.
 
 ## Proofs
 

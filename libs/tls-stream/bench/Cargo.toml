@@ -3,7 +3,7 @@ name = "tls-stream-bench"
 version = "0.0.0"
 description = "Times tls-stream's handshakes, transfers and memory against tokio-rustls on the same local rustls server."
 edition = "2024"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]

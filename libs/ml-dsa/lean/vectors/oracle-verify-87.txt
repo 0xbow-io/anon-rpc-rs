@@ -1,5 +1,5 @@
 # ML-DSA-87 external-interface verification cases written by `vectors/oracle`: signatures
-# by fips204 0.5.1, every verdict confirmed by fips204, ml-dsa 0.1.2 and libcrux-ml-dsa
+# by fips204 0.5.2, every verdict confirmed by fips204, ml-dsa 0.1.2 and libcrux-ml-dsa
 # 0.0.12 where they implement the case. The first record is the key. Then: case kind
 # sha2_digest pk(= for the key) message ctx signature expect name; kind is pure, sha256,
 # sha512 or shake128; expect is 1, 0 or err (ML-DSA.Verify's ⊥). Wrong lengths follow

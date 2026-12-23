@@ -233,4 +233,4 @@ The decoder comes from the privacy-pools relayer's `http/inflate.rs`, with the A
 
 ## License
 
-MIT.
+MIT or Apache-2.0, at your option.

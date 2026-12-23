@@ -3,7 +3,7 @@ name = "http-url-bench"
 version = "0.0.0"
 description = "Times and counts the instructions and allocations of http-url's parse, join and accessors against the url crate."
 edition = "2024"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]

@@ -99,8 +99,8 @@ jobs:
 
       # The root workspace resolves no third-party crate; each check that
       # needs one runs in a side workspace, in the side job.
-      - name: Root lockfile names no registry package
-        run: "! grep -n 'source = \"registry' Cargo.lock"
+      - name: Root lockfile names no registry or git package
+        run: "! grep -n '^source = ' Cargo.lock"
 
       # anvil for the specifier CLI's tests, which require it under CI, and
       # forge for the contract's tests.

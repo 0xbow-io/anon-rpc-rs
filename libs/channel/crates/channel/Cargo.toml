@@ -4,7 +4,7 @@ description = "Bounded mpsc and oneshot channels whose ends poll from any execut
 version = "0.1.0-alpha.0"
 edition = "2024"
 rust-version = "1.94.1"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [lib]

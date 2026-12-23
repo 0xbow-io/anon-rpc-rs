@@ -3,7 +3,7 @@ name = "sha1-digest-bench"
 version = "0.0.0"
 description = "Counts the instructions and cycles of sha1-digest against RustCrypto's sha1 on Tor's digests: 20 bytes, a relay cell into a running digest, and 1 MiB."
 edition = "2024"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [[bin]]

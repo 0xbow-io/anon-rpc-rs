@@ -12,7 +12,7 @@ publish = false
 [dependencies]
 # The hex codec.
 ct-hex = { path = "../../../../ct/crates/hex" }
-fips204 = { version = "=0.5.1", features = ["default-rng"] }
+fips204 = { version = "=0.5.2", features = ["default-rng"] }
 ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
 libcrux-ml-dsa = "=0.0.12"
 sha2 = "0.10"

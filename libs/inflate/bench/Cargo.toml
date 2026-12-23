@@ -3,7 +3,7 @@ name = "inflate-decoder-bench"
 version = "0.0.0"
 description = "Times inflate-decoder and zlib-rs on a Tor consensus compressed with zlib, and counts their peak heap, and times the checksums against zlib-rs, crc32fast and adler2."
 edition = "2024"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [[bin]]

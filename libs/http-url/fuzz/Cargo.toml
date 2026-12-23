@@ -3,7 +3,7 @@ name = "http-url-fuzz"
 version = "0.0.0"
 description = "Compares http-url with the url crate on every input: acceptance, serialization, host, port, request target, authority, userinfo and origin."
 edition = "2024"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [package.metadata]
