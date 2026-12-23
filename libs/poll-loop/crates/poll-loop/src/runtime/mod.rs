@@ -31,6 +31,7 @@ use readiness::{Mailbox, WakeSignal};
 kernel_queue! {
     pub use driver::Driver;
 }
+pub use sleep::Sleep;
 no_kernel_queue! {
     pub use no_driver::Driver;
 }
@@ -134,6 +135,10 @@ impl Runtime {
         Ok(Self(Arc::new(Handle { shared, mailbox })))
     }
 
+    pub fn unboxed_sleep_until_ms(&self, deadline_ms: u64) -> Sleep {
+        Sleep::new(Arc::clone(&self.0), deadline_ms)
+    }
+
     pub fn shutdown(&self) {
         let shared = &self.0.shared;
         if !shared.closed.set() {
@@ -166,7 +171,7 @@ impl Net for Runtime {
     }
 
     fn sleep_until_ms(&self, deadline_ms: u64) -> BoxFuture<Result<(), NetError>> {
-        Box::pin(sleep::Sleep::new(Arc::clone(&self.0), deadline_ms))
+        Box::pin(self.unboxed_sleep_until_ms(deadline_ms))
     }
 
     fn spawn(&self, task: BoxFuture<()>) -> Result<(), NetError> {

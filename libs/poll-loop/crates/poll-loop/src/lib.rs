@@ -79,5 +79,5 @@ pub use bounds::{
     STORED_BYTES_MAX, TASKS_MAX, TIMERS_MAX,
 };
 #[cfg(any(unix, windows))]
-pub use runtime::{Driver, Runtime, RuntimeConfig};
+pub use runtime::{Driver, Runtime, RuntimeConfig, Sleep};
 pub use seam::{Bound, BoxFuture, ByteStream, Net, NetError};

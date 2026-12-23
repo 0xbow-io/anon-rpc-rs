@@ -42,6 +42,9 @@ pub(crate) enum Command {
         seen: u32,
         waker: Waker,
     },
+    Forget {
+        id: usize,
+    },
 }
 
 pub(crate) type Mailbox = mpsc::Sender<Command>;
@@ -218,11 +221,19 @@ impl Watched {
         !self.socket.edges.ended()
     }
 
-    #[expect(
-        clippy::unused_self,
-        reason = "one signature for both queues: without a kernel queue a dropped stream shuts its socket so the loop forgets it"
-    )]
-    pub(crate) fn release(&self) {}
+    pub(crate) fn release(&self, handle: &Handle) {
+        let Some(home) = self.home.as_ref() else {
+            return;
+        };
+        if local::forget(&home.poller, self.socket.id) || home.id != LOOP_HOME {
+            return;
+        }
+        let mut forget = Some(Command::Forget { id: self.socket.id });
+        let mut quiet = Context::from_waker(Waker::noop());
+        if let Poll::Ready(Ok(())) = handle.mailbox.poll_send(&mut forget, &mut quiet) {
+            handle.shared.pending.mark(Pending::MAILBOX);
+        }
+    }
 
     fn poll_established(
         &mut self,
@@ -379,6 +390,7 @@ impl Waiter {
     fn command(&mut self, command: Command) {
         match command {
             Command::Adopt { id, socket } => self.local.adopt(id, socket),
+            Command::Forget { id } => self.local.remove(id),
             Command::Park {
                 id,
                 write,

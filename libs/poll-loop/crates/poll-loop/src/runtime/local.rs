@@ -75,7 +75,29 @@ pub(crate) fn uninstall(local: &Rc<Local>) {
     cleared.unwrap_or(());
 }
 
+pub(crate) fn forget(poller: &Arc<sys::Poller>, id: usize) -> bool {
+    CURRENT
+        .try_with(|current| {
+            let current = current.borrow();
+            let Some(local) = current
+                .as_ref()
+                .filter(|local| Arc::ptr_eq(&local.poller, poller))
+            else {
+                return false;
+            };
+            local.remove(id);
+            true
+        })
+        .unwrap_or(false)
+}
+
 impl Local {
+    pub(crate) fn remove(&self, id: usize) {
+        if let Ok(mut table) = self.table.try_borrow_mut() {
+            table.remove(&id);
+        }
+    }
+
     pub(crate) fn new(runtime: usize, home: usize, poller: Arc<sys::Poller>) -> Self {
         Self {
             runtime,

@@ -35,7 +35,7 @@ The Tor driver needs sockets, timers, name lookups, storage, a clock and entropy
 - `now_ms` counts milliseconds since the runtime started. It never goes back.
 - `unix_time_s` reads the system's wall clock in seconds since the Unix epoch. Nothing orders it against `now_ms`.
 - `fill_entropy` fills a buffer from `os-entropy`.
-- `sleep_until_ms(deadline_ms)` resolves once `now_ms` has reached the deadline, never earlier. A deadline the loop has already seen pass resolves at the first poll.
+- `sleep_until_ms(deadline_ms)` resolves once `now_ms` has reached the deadline, never earlier. A deadline the loop has already seen pass resolves at the first poll. `Runtime::unboxed_sleep_until_ms` returns the same future as a `Sleep`, without the box.
 - `spawn` queues a task to run on the loop thread. A task that panics is dropped, and the loop goes on.
 - `resolve(host, port)` returns an IP address literal at once. It looks any other name up on a helper thread and returns at most `ADDRESSES_MAX` addresses, or `NetError::Resolve` when there are none.
 - `connect(address)` opens a non-blocking TCP stream and turns off Nagle's algorithm. With a kernel queue the connect runs on the loop and a sleep bounds it at `CONNECT_TIMEOUT_MS`; elsewhere it runs on a helper thread with the same timeout. A refused connection is `NetError::Refused`, and one that times out is `NetError::Timeout`.
