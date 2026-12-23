@@ -13,8 +13,8 @@ extension AnonRpcWorker {
         let handle: UInt64
         /// The worker the body streams from, kept open while the body lives.
         private let worker: AnonRpcWorker
-        /// Reads run one at a time on `reads`, into `buffer`.
-        private let reads = DispatchQueue(label: "anon-rpc.body")
+        /// Reads copy into `buffer`, one at a time.
+        private let reads = NSLock()
         private let buffer = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: 64 * 1024)
 
         init(handle: UInt64, worker: AnonRpcWorker) {
@@ -27,16 +27,26 @@ extension AnonRpcWorker {
             buffer.deallocate()
         }
 
-        /// The next chunk, empty at the end of the body.
+        /// The next chunk, empty at the end of the body. It waits on the
+        /// completion queue, then reads without blocking.
         func read() async throws -> Data {
             let handle = handle
-            return try await blocking(on: reads, cancel: { anon_rpc_body_cancel(handle) }) { [self] in
-                var count = 0
-                var error = AnonRpcBuffer()
-                let status = anon_rpc_body_read(handle, buffer.baseAddress, buffer.count, &count, &error)
-                try check(status, error)
-                return Data(buffer[..<count])
+            try await withTaskCancellationHandler {
+                try await Completions.shared.ready { anon_rpc_body_notify(handle, $0, $1, $2) }
+            } onCancel: {
+                anon_rpc_body_cancel(handle)
             }
+            return try copy()
+        }
+
+        private func copy() throws -> Data {
+            reads.lock()
+            defer { reads.unlock() }
+            var count = 0
+            var error = AnonRpcBuffer()
+            let status = anon_rpc_body_read(handle, buffer.baseAddress, buffer.count, &count, &error)
+            try check(status, error)
+            return Data(buffer[..<count])
         }
 
         public func makeAsyncIterator() -> Iterator {
