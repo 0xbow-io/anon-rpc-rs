@@ -42,8 +42,9 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe Bool.Insts.CoreCmpParti
   core.option.Option.Insts.CoreOpsTry_traitTry.branch core.option.Option.as_ref
   core.panicking.panic_bounds_check core.result.Result.is_err
   ct_wipe.wipe.Wipe.Blanket.wipe schedule.ct_equal x509_verify.cert.Certificate.decode
-  x509_verify.cert.Name.Insts.CoreCloneClone.clone x509_verify.names.Name.matches
-  x509_verify.path.TrustAnchor.from_certificate x509_verify.path.verify_server
+  x509_verify.cert.Name.Insts.CoreCloneClone.clone x509_verify.extensions.NameConstraints.decode
+  x509_verify.names.Name.matches x509_verify.path.TrustAnchor.from_certificate
+  x509_verify.path.TrustAnchor.with_applied_constraints x509_verify.path.verify_server
   x509_verify.scan.each x509_verify.scan.position x509_verify.signature.PublicKey.decode
   x509_verify.signature.PublicKey.octets)
 readonly RELATIVE_SOURCES=true

@@ -38,7 +38,7 @@ fn connect(anchors: &[TrustAnchor<'_>], now: DateTime) -> Result<(), tls_client:
 
 Every refusal is an `Error` that carries the alert the client sends: `Error::Local` with the RFC's alert and the reason, `Error::Peer` for an alert the server sent, `Error::Certificate` with the refusal from `x509-verify`, and `Error::Bound` for one of the limits in the next section.
 
-A Merkle Tree Certificate verifies when the anchors passed to `WebPkiVerifier` include its CA: build it with `MtcCa::from_certificate`, give it the subtree hashes it trusts, and wrap it in `TrustAnchor::from_mtc_ca`. `Roots`, the trust store a client consults before the system's trust, accepts only root certificates, so a client that takes its extra roots as DER certificates can't be configured to trust a Merkle Tree CA. `verify_server` builds paths only through the roots that a certificate of the chain names as its issuer, so the client decodes only those of a system's hundred or more, and the other roots can't change the answer.
+A Merkle Tree Certificate verifies when the anchors passed to `WebPkiVerifier` include its CA: build it with `MtcCa::from_certificate`, give it the subtree hashes it trusts, and wrap it in `TrustAnchor::from_mtc_ca`. `Roots`, the trust store a client consults before the system's trust, accepts only root certificates, so a client that takes its extra roots as DER certificates can't be configured to trust a Merkle Tree CA. `verify_server` builds paths only through the roots that a certificate of the chain names as its issuer, so the client decodes only those of a system's hundred or more, and the other roots can't change the answer. `Roots::add` also gives a root the name constraints Mozilla applies to it beside any its certificate carries, from `roots::MOZILLA_APPLIED`, so no loader can trust that root without them. The table holds the one such root in webpki-roots 1.0.12, the TUBITAK Kamu SM SSL root, limited to `.tr` names. The roots oracle in `crates/anon-rpc-tor-wasm/roots/oracle` checks every root of the native and browser bundles against webpki-roots and fails when a refresh changes a limit.
 
 ## The Tor link client
 
@@ -170,7 +170,7 @@ The main theorem is `TlsClientFloor.shipped`. It's stated over `client::Client`,
 Until then, `read` returns no application data. The theorem assumes three things:
 
 - `EntropyLaw`: the entropy source returns and fills its buffer, and each ML-KEM seed it gives lets FIPS 203's SampleNTT finish within 280 iterations, where `ml-kem` stops. A uniform seed fails the second part with probability below 2^-256.5: its 25 SampleNTT runs, for the ML-KEM-768 and ML-KEM-1024 matrices, each fail with probability 2^-261.2 (`libs/xwing-mlkem/README.md`).
-- `RootsRep`: the `Roots` value stands for the listed anchors. `TlsClient.TrustP.roots_built` proves it for a value built from certificates.
+- `RootsRep`: the `Roots` value stands for the listed anchors, each with the constraints `MOZILLA_APPLIED` gives its root. `TlsClient.TrustP.roots_built` proves it for a value built from certificates.
 - `TrustLaw` for the second trust store of an `Either`. `Roots` meets it.
 
 These modules hold the proofs for each part of the client:

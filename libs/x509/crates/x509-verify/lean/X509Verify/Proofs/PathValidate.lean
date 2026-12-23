@@ -25,6 +25,7 @@ structure AnchorRel (a : path.TrustAnchor) (b : TrustAnchor) : Prop where
   nameOk : NameOk a.subject
   subject : b.subject = nameOf a.subject
   constraints : Option.Rel NcRel a.name_constraints b.nameConstraints
+  applied : Option.Rel NcRel a.applied_constraints b.applied
   key : KeyOk a.key b
 
 /-! ## The specification's steps -/
@@ -181,8 +182,8 @@ theorem verify_anchored_spec {V : Type} {inst : signature.Verifier V} {v : V} (h
 /-- §6.1.2's state before the certificate after `ps`. -/
 def stateOf (a : TrustAnchor) (ps : List Parsed) (len : Nat) : State :=
   match ps.getLast? with
-  | none => ⟨a.spki, a.subject, constraintsOf a.nameConstraints ps, len, a.mtc⟩
-  | some q => ⟨q.cert.tbs.spki, q.cert.tbs.subject, constraintsOf a.nameConstraints ps, len, none⟩
+  | none => ⟨a.spki, a.subject, constraintsOf a.nameConstraints a.applied ps, len, a.mtc⟩
+  | some q => ⟨q.cert.tbs.spki, q.cert.tbs.subject, constraintsOf a.nameConstraints a.applied ps, len, none⟩
 
 theorem OnPath.last {certs : Slice path.Parsed} {is : Slice Std.Usize} {ps : List Parsed}
     (h : OnPath certs is.val ps) {q : Parsed} (hq : ps.getLast? = some q) :
@@ -309,7 +310,7 @@ theorem basic_processing_spec {V : Type} {inst : signature.Verifier V} {v : path
     (hr : PRel p p') (checks : Std.Usize) (len : Nat) :
     path.basic_processing inst v issuers last p checks ⦃ x =>
       Spent x (basicProcessing bd (stateOf a ps len) (dateTime v.time) last p') checks.val ⦄ := by
-  have hc : (stateOf a ps len).constraints = constraintsOf a.nameConstraints ps := by
+  have hc : (stateOf a ps len).constraints = constraintsOf a.nameConstraints a.applied ps := by
     unfold stateOf; cases ps.getLast? <;> rfl
   rw [basicProcessing_eq, hc]
   unfold path.basic_processing
@@ -325,8 +326,8 @@ theorem basic_processing_spec {V : Type} {inst : signature.Verifier V} {v : path
   | true =>
   simp only [ite_true]
   rw [show (Checked.lift (.ok () : Except X509.Spec.Error Unit) >>= fun _ =>
-    if last || !p'.selfIssued bd then checkNames (constraintsOf a.nameConstraints ps) p' else pure ()) =
-    if last || !p'.selfIssued bd then checkNames (constraintsOf a.nameConstraints ps) p' else pure ()
+    if last || !p'.selfIssued bd then checkNames (constraintsOf a.nameConstraints a.applied ps) p' else pure ()) =
+    if last || !p'.selfIssued bd then checkNames (constraintsOf a.nameConstraints a.applied ps) p' else pure ()
     from rfl]
   have checked : (do
       let (r2, checks1) ← path.check_constraints v.anchor v.certs issuers p checks
@@ -337,9 +338,9 @@ theorem basic_processing_spec {V : Type} {inst : signature.Verifier V} {v : path
         let r3 ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
           Unit (core.convert.FromSame error.Error) residual
         ok (r3, checks1)) ⦃ x =>
-      Spent x (checkNames (constraintsOf a.nameConstraints ps) p') checks.val ⦄ := by
-    rw [← bind_pure (checkNames (constraintsOf a.nameConstraints ps) p')]
-    refine spent_spec (check_constraints_spec v.anchor h.anchor.constraints v.certs issuers hp p hr
+      Spent x (checkNames (constraintsOf a.nameConstraints a.applied ps) p') checks.val ⦄ := by
+    rw [← bind_pure (checkNames (constraintsOf a.nameConstraints a.applied ps) p')]
+    refine spent_spec (check_constraints_spec v.anchor h.anchor.constraints h.anchor.applied v.certs issuers hp p hr
       checks) (fun c => ?_) (by passes)
     accepted
     simp [Spent, Ran]
@@ -480,7 +481,7 @@ theorem prepared_state (a : TrustAnchor) (ps : List Parsed) (len : Nat) (p : Par
   rw [prepareNext_eq]
   have h1 : (stateOf a ps len).maxPathLength = len := by
     unfold stateOf; cases ps.getLast? <;> rfl
-  have h2 : (stateOf a ps len).constraints = constraintsOf a.nameConstraints ps := by
+  have h2 : (stateOf a ps len).constraints = constraintsOf a.nameConstraints a.applied ps := by
     unfold stateOf; cases ps.getLast? <;> rfl
   rw [h1, h2, constraintsOf_snoc]
   unfold stateOf
@@ -568,9 +569,9 @@ theorem validate_at_spec {V : Type} {inst : signature.Verifier V} {v : path.Vali
       · rw [h4]; refused
     · refused
 
-theorem constraintsOf_nil (nc : Option NameConstraints) :
-    constraintsOf nc [] = ConstraintState.add ⟨[], []⟩ nc := by
-  rw [add_eq]; simp [constraintsOf]
+theorem constraintsOf_nil (nc ap : Option NameConstraints) :
+    constraintsOf nc ap [] = (ConstraintState.add ⟨[], []⟩ nc).add ap := by
+  rw [add_eq, add_eq]; simp [constraintsOf]
 
 theorem validatePathWith_eq (a : TrustAnchor) (time : DateTime) (path : List Parsed) :
     validatePathWith bd a path time = rest a time path 0 path.length := by

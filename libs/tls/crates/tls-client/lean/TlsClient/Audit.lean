@@ -156,6 +156,7 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.SessionP.connected_spec
 #print axioms TlsClient.TrustP.verifyServer_filter
 #print axioms TlsClient.TrustP.roots_built
+#print axioms TlsClient.TrustP.applied_constraints_spec
 #print axioms TlsClient.TrustP.roots_law
 #print axioms TlsClient.TrustP.web_pki_law
 #print axioms TlsClient.TrustP.either_law

@@ -1,4 +1,4 @@
-axiom-audit: 10196 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 10205 declarations, none beyond propext, Classical.choice, Quot.sound
 'X509Verify.decode_tag_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'X509Verify.decode_length_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'X509Verify.read_tlv_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -67,6 +67,8 @@ axiom-audit: 10196 declarations, none beyond propext, Classical.choice, Quot.sou
 'X509Verify.verify_mtc_signature_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'X509Verify.from_mtc_ca_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'X509Verify.from_certificate_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X509Verify.with_applied_constraints_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'X509Verify.name_constraints_decode_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'X509Verify.validate_path_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'X509Verify.check_end_entity_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'X509Verify.search_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

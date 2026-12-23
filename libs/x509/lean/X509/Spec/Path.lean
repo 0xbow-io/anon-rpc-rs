@@ -38,12 +38,14 @@ open Der
 
 /-- RFC 5280 §6.1.1 d's trust anchor information: the trusted CA's name and public key, and the
 name constraints RFC 5937 §3 lets a trust anchor carry; for a Merkle Tree CA, its §7.1
-configuration. -/
+configuration. `applied` holds constraints the relying party applies beside the certificate's
+own, as Mozilla limits a root its certificate leaves unconstrained; a name must meet both. -/
 structure TrustAnchor where
   subject : Name
   spki : Spki
   nameConstraints : Option NameConstraints
   mtc : Option Mtc.MtcCa
+  applied : Option NameConstraints := none
   deriving Inhabited
 
 /-- A trust anchor from a certificate the relying party trusts: its subject, public key and
@@ -51,14 +53,14 @@ name constraints (RFC 5937 §3); its signature, validity and other extensions ar
 §6.1. -/
 def TrustAnchor.ofCertificate (c : Certificate) : Except Error TrustAnchor := do
   let e ← Extensions.decode c.tbs
-  pure ⟨c.tbs.subject, c.tbs.spki, e.nameConstraints, none⟩
+  pure ⟨c.tbs.subject, c.tbs.spki, e.nameConstraints, none, none⟩
 
 /-- A Merkle Tree CA as a trust anchor (draft-ietf-plants-merkle-tree-certs-09 §7.1): its name
 is the CA ID's distinguished name (§5.2, draft-ietf-tls-trust-anchor-ids-08 §4.1), and its
 public key is never a working key, since §7.2 verifies what it issues. -/
 def TrustAnchor.ofMtcCa (ca : Mtc.MtcCa) : Except Error TrustAnchor := do
   let n ← parseAll name (Mtc.caIdName ca.caId)
-  pure ⟨n, default, none, some ca⟩
+  pure ⟨n, default, none, some ca, none⟩
 
 /-! ## Work bounds -/
 
@@ -228,8 +230,9 @@ entity has passed §6.1.3 and §6.1.5 f. -/
 def validatePathWith (b : Bounds) (anchor : TrustAnchor) (path : List Parsed) (time : DateTime) :
     Checked Unit := do
   let init : State :=
-    ⟨anchor.spki, anchor.subject, ConstraintState.add ⟨[], []⟩ anchor.nameConstraints,
-      path.length, anchor.mtc⟩
+    ⟨anchor.spki, anchor.subject,
+      (ConstraintState.add ⟨[], []⟩ anchor.nameConstraints).add anchor.applied, path.length,
+      anchor.mtc⟩
   let rec go : State → List Parsed → Checked Unit
     | _, [] => pure ()
     | s, [p] => do

@@ -49,13 +49,14 @@ theorem OnPath.index {certs : Slice path.Parsed} {is : Slice Std.Usize} {ps : Li
   obtain ⟨a, h3, h4⟩ := h2.index
   exact ⟨j, a, index_some h1, h3, h4⟩
 
-/-- §6.1.4 g over the certificates before one, from the trust anchor's constraints. -/
-def constraintsOf (nc : Option NameConstraints) (ps : List Parsed) : ConstraintState :=
-  ⟨permittedOf nc ++ ps.flatMap fun p => permittedOf p.ext.nameConstraints,
-    excludedOf nc ++ ps.flatMap fun p => excludedOf p.ext.nameConstraints⟩
+/-- §6.1.4 g over the certificates before one, from the trust anchor's own constraints `nc` and
+those applied to it, `ap`. -/
+def constraintsOf (nc ap : Option NameConstraints) (ps : List Parsed) : ConstraintState :=
+  ⟨permittedOf nc ++ permittedOf ap ++ ps.flatMap fun p => permittedOf p.ext.nameConstraints,
+    excludedOf nc ++ excludedOf ap ++ ps.flatMap fun p => excludedOf p.ext.nameConstraints⟩
 
-theorem constraintsOf_snoc (nc : Option NameConstraints) (ps : List Parsed) (p : Parsed) :
-    (constraintsOf nc ps).add p.ext.nameConstraints = constraintsOf nc (ps ++ [p]) := by
+theorem constraintsOf_snoc (nc ap : Option NameConstraints) (ps : List Parsed) (p : Parsed) :
+    (constraintsOf nc ap ps).add p.ext.nameConstraints = constraintsOf nc ap (ps ++ [p]) := by
   rw [add_eq]; simp [constraintsOf]
 
 theorem foldlM_flatMap {α β : Type} (g : α → List β) (f : Unit → β → Checked Unit) (l : List α) (u : Unit) :
@@ -90,17 +91,21 @@ theorem spent_spec {m : Checked Unit} {f : Unit → Checked Unit} {k : Nat}
   · rw [herr]; simpa only [WP.spec_ok] using h
 
 theorem check_name_spec {nc : Option extensions.NameConstraints} {nc' : Option NameConstraints}
-    (hnc : Option.Rel NcRel nc nc') (certs : Slice path.Parsed) (issuers : Slice Std.Usize)
+    (hnc : Option.Rel NcRel nc nc') {ap : Option extensions.NameConstraints}
+    {ap' : Option NameConstraints} (hap : Option.Rel NcRel ap ap') (certs : Slice path.Parsed)
+    (issuers : Slice Std.Usize)
     {ps : List Parsed} (hp : OnPath certs issuers.val ps) (n : extensions.GeneralName)
     (hn : GnOk n) (hs : GnShort n) (checks : Std.Usize) :
-    path.check_name nc certs issuers n checks ⦃ x =>
-      Spent x ((constraintsOf nc' ps).check bd (gnOf n)) checks.val ⦄ := by
+    path.check_name nc ap certs issuers n checks ⦃ x =>
+      Spent x ((constraintsOf nc' ap' ps).check bd (gnOf n)) checks.val ⦄ := by
   have hlen : (0#usize : Std.Usize).val + ps.length = (Slice.len issuers).val := by
     rw [← hp.length_eq]; simp [Slice.length]
   unfold path.check_name
   rw [check_eq]
   simp only [constraintsOf, List.foldlM_append, foldlM_flatMap, bind_assoc]
-  refine spent_spec (check_permitted_spec hnc n hn hs checks) (fun c1 => ?_) (by passes)
+  refine spent_spec (check_permitted_spec hnc n hn hs checks) (fun c0 => ?_) (by passes)
+  accepted
+  refine spent_spec (check_permitted_spec hap n hn hs c0) (fun c1 => ?_) (by passes)
   accepted
   refine spent_spec (each_run path.PermitBy.Insts.X509_verifyScanStepUsize { certs, issuers, n }
     0#usize (Slice.len issuers) c1 ps hlen
@@ -113,7 +118,9 @@ theorem check_name_spec {nc : Option extensions.NameConstraints} {nc' : Option N
       simp only [h1, h2, bind_ok]
       exact check_permitted_spec h3.ext.constraints n hn hs s)) (fun c2 => ?_) (by passes)
   accepted
-  refine spent_spec (check_excluded_spec hnc n hn hs c2) (fun c3 => ?_) (by passes)
+  refine spent_spec (check_excluded_spec hnc n hn hs c2) (fun c25 => ?_) (by passes)
+  accepted
+  refine spent_spec (check_excluded_spec hap n hn hs c25) (fun c3 => ?_) (by passes)
   accepted
   exact each_run path.ExcludeBy.Insts.X509_verifyScanStepUsize { certs, issuers, n }
     0#usize (Slice.len issuers) c3 ps hlen
@@ -152,8 +159,8 @@ theorem constrained_spec (certs : Slice path.Parsed) (issuers : Slice Std.Usize)
     simpa using this
 
 theorem check_free (ps : List Parsed) (h : ∀ p ∈ ps, p.ext.nameConstraints = none)
-    (n : GeneralName) : (constraintsOf none ps).check bd n = pure () := by
-  have h1 : constraintsOf none ps = ⟨[], []⟩ := by
+    (n : GeneralName) : (constraintsOf none none ps).check bd n = pure () := by
+  have h1 : constraintsOf none none ps = ⟨[], []⟩ := by
     unfold constraintsOf
     congr 1
     · simp only [permittedOf, Option.bind_none, Option.toList_none, List.nil_append]
@@ -184,7 +191,9 @@ theorem short_of {a : extensions.GeneralName} (h : addressLength (gnOf a) = true
   | _ => trivial
 
 theorem check_san_spec {nc : Option extensions.NameConstraints} {nc' : Option NameConstraints}
-    (hnc : Option.Rel NcRel nc nc') (certs : Slice path.Parsed) (issuers : Slice Std.Usize)
+    (hnc : Option.Rel NcRel nc nc') {ap : Option extensions.NameConstraints}
+    {ap' : Option NameConstraints} (hap : Option.Rel NcRel ap ap') (certs : Slice path.Parsed)
+    (issuers : Slice Std.Usize)
     {ps : List Parsed} (hp : OnPath certs issuers.val ps) {san : Option (Slice Std.U8)}
     {san' : Option (List GeneralName)}
     (hs : Option.Rel (fun a b => ListRel generalName a b ∧ b.all addressLength) san san')
@@ -192,8 +201,8 @@ theorem check_san_spec {nc : Option extensions.NameConstraints} {nc' : Option Na
     (match san with
       | none => ok (core.result.Result.Ok (), checks)
       | some san => scan.each_element path.CheckNames.Insts.X509_verifyScanElementStepNUsize san
-          { anchor := nc, certs, issuers } checks) ⦃ x =>
-      Spent x ((san'.getD []).foldlM (fun _ n => (constraintsOf nc' ps).check bd n) ())
+          { anchor := nc, applied := ap, certs, issuers } checks) ⦃ x =>
+      Spent x ((san'.getD []).foldlM (fun _ n => (constraintsOf nc' ap' ps).check bd n) ())
         checks.val ⦄ := by
   cases hs with
   | none => simp [Spent, Ran]
@@ -201,7 +210,7 @@ theorem check_san_spec {nc : Option extensions.NameConstraints} {nc' : Option Na
     obtain ⟨h, hall⟩ := h
     obtain ⟨ts, h1, h2⟩ := san_parts h
     refine each_element_run path.CheckNames.Insts.X509_verifyScanElementStepNUsize _ _ checks h1 h2
-      (fun _ n => (constraintsOf nc' ps).check bd n) () checks.val
+      (fun _ n => (constraintsOf nc' ap' ps).check bd n) () checks.val
       (R := fun s _ k => s.val = k) (E := fun s k => s.val = k) rfl ?_
     rintro e b s ⟨⟩ _ hb hm - rfl
     change path.CheckNames.Insts.X509_verifyScanElementStepNUsize.element _ e s ⦃ _ ⦄
@@ -209,7 +218,8 @@ theorem check_san_spec {nc : Option extensions.NameConstraints} {nc' : Option Na
     refine WP.spec_bind (checked_general_name_spec e hb) ?_
     rintro _ ⟨a, rfl, rfl, ha⟩
     accepted
-    exact check_name_spec hnc certs issuers hp a ha (short_of (List.all_eq_true.mp hall _ hm)) s
+    exact check_name_spec hnc hap certs issuers hp a ha (short_of (List.all_eq_true.mp hall _ hm))
+      s
 
 /-- A name has no RDN exactly when its contents octets are empty. -/
 theorem name_empty (n : cert.Name) (h : NameOk n) :
@@ -234,12 +244,13 @@ theorem name_empty (n : cert.Name) (h : NameOk n) :
       | nil => exact hn rfl
     simp [Slice.length, hv, hl2]
 
-theorem check_constraints_spec (anchor : path.TrustAnchor) {nc' : Option NameConstraints}
-    (hnc : Option.Rel NcRel anchor.name_constraints nc') (certs : Slice path.Parsed)
+theorem check_constraints_spec (anchor : path.TrustAnchor) {nc' ap' : Option NameConstraints}
+    (hnc : Option.Rel NcRel anchor.name_constraints nc')
+    (hap : Option.Rel NcRel anchor.applied_constraints ap') (certs : Slice path.Parsed)
     (issuers : Slice Std.Usize) {ps : List Parsed} (hp : OnPath certs issuers.val ps)
     (p : path.Parsed) {p' : Parsed} (h : PRel p p') (checks : Std.Usize) :
     path.check_constraints anchor certs issuers p checks ⦃ x =>
-      Spent x (checkNames (constraintsOf nc' ps) p') checks.val ⦄ := by
+      Spent x (checkNames (constraintsOf nc' ap' ps) p') checks.val ⦄ := by
   have hsub : p'.cert.tbs.subject = nameOf p.cert.tbs.subject := by rw [h.cert]; rfl
   have hempty : cert.Name.is_empty p.cert.tbs.subject =
       ok (nameOf p.cert.tbs.subject).rdns.isEmpty := name_empty _ h.ok.tbs.subject
@@ -248,59 +259,68 @@ theorem check_constraints_spec (anchor : path.TrustAnchor) {nc' : Option NameCon
       if b then (match p.ext.subject_alt_name with
         | none => ok (core.result.Result.Ok (), checks)
         | some san => scan.each_element path.CheckNames.Insts.X509_verifyScanElementStepNUsize san
-          { anchor := anchor.name_constraints, certs, issuers } checks)
+          { anchor := anchor.name_constraints, applied := anchor.applied_constraints, certs, issuers } checks)
       else do
-        let (r, checks1) ← path.check_name anchor.name_constraints certs issuers
+        let (r, checks1) ← path.check_name anchor.name_constraints anchor.applied_constraints certs issuers
           (extensions.GeneralName.Directory p.cert.tbs.subject) checks
         let cf ← core.result.Result.Insts.CoreOpsTry.branch r
         match cf with
         | core.ops.control_flow.ControlFlow.Continue _ => (match p.ext.subject_alt_name with
           | none => ok (core.result.Result.Ok (), checks1)
           | some san => scan.each_element path.CheckNames.Insts.X509_verifyScanElementStepNUsize san
-            { anchor := anchor.name_constraints, certs, issuers } checks1)
+            { anchor := anchor.name_constraints, applied := anchor.applied_constraints, certs, issuers } checks1)
         | core.ops.control_flow.ControlFlow.Break residual =>
           let r1 ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             Unit (core.convert.FromSame error.Error) residual
           ok (r1, checks1)) ⦃ x =>
-      Spent x (checkNames (constraintsOf nc' ps) p') checks.val ⦄ := by
+      Spent x (checkNames (constraintsOf nc' ap' ps) p') checks.val ⦄ := by
     rw [hempty, bind_ok]
     unfold checkNames Parsed.constrainedNames
     rw [hsub, List.foldlM_append]
     cases (nameOf p.cert.tbs.subject).rdns.isEmpty with
     | true =>
       simp only [ite_true, List.foldlM_nil, pure_bind]
-      exact check_san_spec hnc certs issuers hp h.ext.altName checks
+      exact check_san_spec hnc hap certs issuers hp h.ext.altName checks
     | false =>
       simp only [Bool.false_eq_true, ite_false, List.foldlM_cons, List.foldlM_nil, bind_pure]
-      refine spent_spec (check_name_spec hnc certs issuers hp (.Directory p.cert.tbs.subject)
+      refine spent_spec (check_name_spec hnc hap certs issuers hp (.Directory p.cert.tbs.subject)
         h.ok.tbs.subject trivial checks) (fun c1 => ?_) (by passes)
       accepted
-      exact check_san_spec hnc certs issuers hp h.ext.altName c1
-  unfold path.check_constraints
+      exact check_san_spec hnc hap certs issuers hp h.ext.altName c1
+  unfold path.check_constraints path.TrustAnchor.unconstrained
   cases hn : anchor.name_constraints with
   | some c =>
-    simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ite_false]
+    simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ite_false,
+      bind_ok]
     rw [hn] at main; exact main
   | none =>
-    simp only [core.option.Option.is_none, Option.isNone_none, ite_true]
-    refine WP.spec_bind (constrained_spec certs issuers hp) ?_
-    intro o ho
-    cases o with
-    | some k =>
-      simp only [Option.isNone_some, Bool.false_eq_true, ite_false]
-      rw [hn] at main; exact main
+    cases ha : anchor.applied_constraints with
+    | some c =>
+      simp only [core.option.Option.is_none, Option.isNone_none, Option.isNone_some, ite_true,
+        Bool.false_eq_true, ite_false, bind_ok]
+      rw [hn, ha] at main; exact main
     | none =>
-      rw [hn] at hnc
-      cases hnc
-      simp only [Option.isNone_none, ite_true, WP.spec_ok]
-      unfold checkNames
-      rw [show (fun (_ : Unit) n => (constraintsOf none ps).check bd n) = fun _ _ => pure () from
-        funext fun _ => funext fun n => check_free ps (ho rfl) n]
-      have : ∀ l : List GeneralName, l.foldlM (fun (_ : Unit) _ => (pure () : Checked Unit)) () =
-          pure () := by
-        intro l; induction l with
-        | nil => rfl
-        | cons _ _ ih => rw [List.foldlM_cons, pure_bind, ih]
-      rw [this]; rfl
+      simp only [core.option.Option.is_none, Option.isNone_none, ite_true, bind_ok]
+      refine WP.spec_bind (constrained_spec certs issuers hp) ?_
+      intro o ho
+      cases o with
+      | some k =>
+        simp only [Option.isNone_some, Bool.false_eq_true, ite_false]
+        rw [hn, ha] at main; exact main
+      | none =>
+        rw [hn] at hnc
+        cases hnc
+        rw [ha] at hap
+        cases hap
+        simp only [Option.isNone_none, ite_true, WP.spec_ok]
+        unfold checkNames
+        rw [show (fun (_ : Unit) n => (constraintsOf none none ps).check bd n) =
+            fun _ _ => pure () from funext fun _ => funext fun n => check_free ps (ho rfl) n]
+        have : ∀ l : List GeneralName, l.foldlM (fun (_ : Unit) _ => (pure () : Checked Unit))
+            () = pure () := by
+          intro l; induction l with
+          | nil => rfl
+          | cons _ _ ih => rw [List.foldlM_cons, pure_bind, ih]
+        rw [this]; rfl
 
 end X509Verify

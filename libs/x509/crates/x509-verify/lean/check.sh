@@ -17,7 +17,8 @@ readonly START_FROM=(crate::der::decode_tag crate::der::decode_length crate::der
   crate::der::DateTime::seconds crate::der::check_string crate::der::padded_le
   crate::generic::decode crate::generic::decode_element crate::cert::Certificate::decode
   crate::path::verify_server crate::path::validate_path crate::path::TrustAnchor::from_certificate
-  crate::path::TrustAnchor::from_mtc_ca crate::mtc::MtcCa::from_certificate
+  crate::path::TrustAnchor::from_mtc_ca crate::path::TrustAnchor::with_applied_constraints
+  crate::extensions::NameConstraints::decode crate::mtc::MtcCa::from_certificate
   crate::mtc::verify_consistency_proof crate::mtc::covering_subtrees)
 # rsa-verify's identifier types are extracted with the crate, because it builds and matches them.
 # Its identifier functions are that crate's own extraction.

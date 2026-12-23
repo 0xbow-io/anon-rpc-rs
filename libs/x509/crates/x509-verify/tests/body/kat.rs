@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use x509_verify::cert::{self, Certificate};
 use x509_verify::der::{self, BitString, Class, DateTime, Tag};
 use x509_verify::error::Error;
-use x509_verify::extensions::{self, GeneralName};
+use x509_verify::extensions::{self, GeneralName, NameConstraints};
 use x509_verify::generic::{self, Primitive, Visitor};
 use x509_verify::mtc::{self, Cosigner, CosignerPolicy, HASH_SIZE, Hash, MtcCa, TrustedSubtree};
 use x509_verify::names;
@@ -16,7 +16,7 @@ const SUITES: [(&str, usize); 13] = [
     ("mtc-merkle.txt", 19),
     ("chromium-signed-data.txt", 37),
     ("webpki.txt", 6),
-    ("platform-verifier.txt", 21),
+    ("platform-verifier.txt", 26),
     ("rustls-names.txt", 191),
     ("rfc9881.txt", 18),
     ("pkits.txt", 72),
@@ -414,12 +414,23 @@ fn eval_server(fs: &Fields<'_>) -> String {
         ReferenceId::Ip(&reference.1)
     };
     let m = parse_mtc(fs);
+    let applied = fs.get("applied").map(hex);
     let inter_refs: Vec<&[u8]> = inter.iter().map(Vec::as_slice).collect();
     verdict(&(|| {
+        let applied = applied
+            .as_deref()
+            .map(NameConstraints::decode)
+            .transpose()?;
         let mut tas = anchors
             .iter()
-            .map(|a| decode_anchor(a))
-            .collect::<Result<Vec<_>, _>>()?;
+            .map(|a| {
+                let anchor = decode_anchor(a)?;
+                Ok(match applied {
+                    Some(nc) => anchor.with_applied_constraints(nc),
+                    None => anchor,
+                })
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
         let required: Option<Vec<&[u8]>>;
         let quorum_of: Vec<&[u8]>;
         let extra: Vec<Cosigner<'_>>;
