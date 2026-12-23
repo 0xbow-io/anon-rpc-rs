@@ -1,0 +1,31 @@
+[package]
+name = "shipped-kernels-calls"
+version = "0.0.0"
+description = "Calls each hot kernel the way the libraries' callers do, from a crate held at level 3 like anon-rpc and anon-rpc-tor."
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+anon-rpc-tor = { path = "../../../../crates/anon-rpc-tor" }
+ct-base64 = { path = "../../../../libs/ct/crates/base64" }
+sha1 = { package = "sha1-digest", path = "../../../../libs/sha1/crates/sha1" }
+sha2-hmac = { path = "../../../../libs/sha2/crates/sha2-hmac" }
+keccak-kmac = { path = "../../../../libs/keccak/crates/keccak-kmac" }
+chacha20-poly1305 = { package = "provisional-chacha20-poly1305", path = "../../../../libs/aead/crates/chacha20-poly1305" }
+aes-gcm = { package = "provisional-aes-gcm", path = "../../../../libs/aead/crates/aes-gcm" }
+x25519 = { package = "provisional-x25519", path = "../../../../libs/ecc/crates/x25519" }
+ed25519 = { package = "provisional-ed25519", path = "../../../../libs/ecc/crates/ed25519" }
+ecc-p256 = { path = "../../../../libs/ecc/crates/p256" }
+ml-kem = { package = "provisional-ml-kem", path = "../../../../libs/xwing-mlkem/crates/ml-kem" }
+zstd-decoder = { path = "../../../../libs/zstd-decoder" }
+inflate-decoder = { path = "../../../../libs/inflate" }
+json = { package = "provisional-json", path = "../../../../libs/json/crates/json" }
+http1 = { path = "../../../../libs/http1/crates/http1" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }

@@ -1,0 +1,20 @@
+[package]
+name = "shipped-kernels"
+version = "0.0.0"
+description = "Times the hot kernels in a binary built like the shipped libraries: the final crate at the release profile's level, fat LTO, one codegen unit and the root Cargo.toml's rows."
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+shipped-kernels-calls = { path = "calls" }
+
+[workspace]
+members = ["calls"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
