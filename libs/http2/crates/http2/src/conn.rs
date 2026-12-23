@@ -509,7 +509,11 @@ impl Connection {
 
     pub fn consumed(&mut self, stream: StreamId, bytes: usize, out: &mut Vec<u8>) {
         let bytes = u32::try_from(bytes).unwrap_or(u32::MAX);
-        if let Some(at) = self.find(stream.0)
+        self.credit_stream(stream.0, bytes, out);
+    }
+
+    fn credit_stream(&mut self, id: u32, bytes: u32, out: &mut Vec<u8>) {
+        if let Some(at) = self.find(id)
             && let Some(record) = self.streams.get_mut(at)
             && record.recv == Recv::Body
         {
@@ -520,7 +524,6 @@ impl Connection {
                 record.recv_credit = 0;
             }
         }
-        self.credit_connection(bytes, out);
     }
 
     fn credit_connection(&mut self, bytes: u32, out: &mut Vec<u8>) {
@@ -708,8 +711,9 @@ impl Connection {
             return Ok(true);
         }
         let id = StreamId(stream.id);
+        self.credit_connection(header.length, out);
         if padding > 0 {
-            self.consumed(id, padding as usize, out);
+            self.credit_stream(id.0, padding, out);
         }
         if ends {
             self.end_recv(at);

@@ -42,7 +42,12 @@ const LEAD_ORIGIN: u16 = 11;
 const QUEUE_ORIGIN: u16 = 12;
 const FAIL_ORIGIN: u16 = 13;
 const CUT_ORIGIN: u16 = 14;
-const SERVERS: u16 = 15;
+const SLOW_ORIGIN: u16 = 15;
+const SERVERS: u16 = 16;
+const SLOW_BYTES: u64 = 2 * 1024 * 1024;
+const SLOW_READERS: usize = 4;
+const SLOW_READ_MS: u64 = 8_000;
+const SLOW_PARTNER_MS: u64 = 1_500;
 const CUT_SMALL_BYTES: u64 = 40_000;
 const CUT_LARGE_BYTES: u64 = 1_000_000;
 const CUT_WAITS_MAX: u32 = 10_000;
@@ -793,6 +798,7 @@ struct Call {
     start_ms: u64,
     hold_ms: u64,
     cancel_ms: Option<u64>,
+    read_ms: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -832,9 +838,36 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
             start_ms: draw(net, START_MS_MAX) + if late { LATE_MS } else { 0 },
             hold_ms: 0,
             cancel_ms: (id % CANCEL_EVERY == 5).then(|| draw(net, CANCEL_MS_MAX)),
+            read_ms: 0,
         });
     }
-    let patterns = [
+    let patterns = patterns();
+    for (at, (origin, start_ms, hold_ms, cancel_ms, length, body)) in
+        (CALLS + LATE_CALLS..).zip(patterns)
+    {
+        calls.push(Call {
+            id: at,
+            origin,
+            key: None,
+            length: length.unwrap_or_else(|| draw(net, BODY_BYTES_MAX)),
+            body,
+            start_ms,
+            hold_ms,
+            cancel_ms,
+            read_ms: if length == Some(SLOW_BYTES) && origin == SLOW_ORIGIN {
+                SLOW_READ_MS
+            } else {
+                0
+            },
+        });
+    }
+    calls
+}
+
+type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
+
+fn patterns() -> [Pattern; 24] {
+    [
         (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
         (LONE_ORIGIN, 0, 0, None, None, 0),
         (PAIR_ORIGIN, 0, 0, None, None, 0),
@@ -861,22 +894,12 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
         (FAIL_ORIGIN, 0, 0, None, None, 0),
         (CUT_ORIGIN, 0, 0, None, None, CUT_SMALL_BYTES),
         (CUT_ORIGIN, 0, 0, None, None, CUT_LARGE_BYTES),
-    ];
-    for (at, (origin, start_ms, hold_ms, cancel_ms, length, body)) in
-        (CALLS + LATE_CALLS..).zip(patterns)
-    {
-        calls.push(Call {
-            id: at,
-            origin,
-            key: None,
-            length: length.unwrap_or_else(|| draw(net, BODY_BYTES_MAX)),
-            body,
-            start_ms,
-            hold_ms,
-            cancel_ms,
-        });
-    }
-    calls
+        (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
+        (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
+        (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
+        (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
+        (SLOW_ORIGIN, SLOW_PARTNER_MS, 0, None, None, 0),
+    ]
 }
 
 fn request(call: &Call) -> Request {
@@ -905,7 +928,7 @@ fn request(call: &Call) -> Request {
 
 async fn place(worker: Arc<AnonRpcWorker>, net: Arc<dyn Net>, call: Call) -> Report {
     sleep(&net, call.start_ms).await;
-    let fetched = fetch_body(&worker, &call);
+    let fetched = fetch_body(&worker, &net, &call);
     let answer = match call.cancel_ms {
         None => fetched.await,
         Some(cancel_ms) => {
@@ -927,7 +950,11 @@ async fn place(worker: Arc<AnonRpcWorker>, net: Arc<dyn Net>, call: Call) -> Rep
     }
 }
 
-async fn fetch_body(worker: &AnonRpcWorker, call: &Call) -> Result<Got, ErrorCode> {
+async fn fetch_body(
+    worker: &AnonRpcWorker,
+    net: &Arc<dyn Net>,
+    call: &Call,
+) -> Result<Got, ErrorCode> {
     let response = worker
         .fetch(request(call))
         .await
@@ -935,6 +962,7 @@ async fn fetch_body(worker: &AnonRpcWorker, call: &Call) -> Result<Got, ErrorCod
     if response.status() != 200 {
         return Ok(Got::Differs);
     }
+    sleep(net, call.read_ms).await;
     let bytes = response
         .into_body()
         .bytes()
@@ -1236,6 +1264,13 @@ fn judge_sharing(
         return Err(format!("a cancelled call reached the server: {call:?}"));
     }
     let before_shutdown = !plan.shutdown || report.done_ms < SHUTDOWN_MS;
+    let slow_partner = call.origin == SLOW_ORIGIN && call.read_ms == 0;
+    let streams_free = usize::try_from(plan.streams).unwrap() > SLOW_READERS;
+    if slow_partner && clean(seed) && streams_free && report.done_ms >= SLOW_READ_MS {
+        return Err(format!(
+            "an unread body stopped another call: {call:?} {report:?}"
+        ));
+    }
     let partner = call.origin == LEAD_ORIGIN && call.cancel_ms.is_none();
     if partner && clean(seed) && before_shutdown && report.answer != Ok(Got::Intact) {
         return Err(format!(

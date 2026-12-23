@@ -705,7 +705,7 @@ fn adopts_peer_settings() {
 }
 
 #[test]
-fn credits_the_connection_once_per_byte() {
+fn credits_the_connection_as_data_arrives() {
     let (mut connection, _) = settled();
     let mut out = Vec::new();
     let mut streams = Vec::new();
@@ -718,24 +718,23 @@ fn credits_the_connection_once_per_byte() {
         input.extend(frame(0x1, 0x4, 2 * index + 1, &hex("88")));
         input.extend(frame(0x0, 0, 2 * index + 1, &vec![0; 16_384]).repeat(33));
     }
-    let (mut connection, _, _) = feed(connection, &input);
+    let (mut connection, _, out) = feed(connection, &input);
+    assert_eq!(
+        out,
+        frame(0x8, 0, 0, &(128_u32 * 16_384).to_be_bytes()),
+        "the connection window returns past half, unread"
+    );
     let mut out = Vec::new();
     for stream in &streams[..3] {
-        connection.consumed(*stream, 20 * 16_384, &mut out);
         connection.cancel(*stream, &mut out);
     }
-    connection.consumed(streams[3], 33 * 16_384, &mut out);
-    let is_connection_update = |update: &[u8]| update[3] == 0x8 && update[5..9] == [0; 4];
-    let early = out
-        .chunks(13)
-        .filter(|update| is_connection_update(update))
-        .count();
-    assert_eq!(early, 0, "the consumed bytes are below half the window");
     out.clear();
     for stream in &streams[..3] {
-        connection.consumed(*stream, 13 * 16_384, &mut out);
+        connection.consumed(*stream, 33 * 16_384, &mut out);
     }
-    assert_eq!(out, frame(0x8, 0, 0, &(4_u32 * 33 * 16_384).to_be_bytes()));
+    assert_eq!(out, Vec::<u8>::new(), "a canceled stream takes no window");
+    connection.consumed(streams[3], 33 * 16_384, &mut out);
+    assert_eq!(out, frame(0x8, 0, 7, &(33_u32 * 16_384).to_be_bytes()));
 }
 
 #[test]
@@ -1050,7 +1049,7 @@ fn stream_errors_name_their_codes() {
 }
 
 #[test]
-fn bounds_the_connection_window_across_streams() {
+fn keeps_reading_past_unread_streams() {
     let (mut connection, _) = settled();
     let mut out = Vec::new();
     let mut input = Vec::new();
@@ -1061,14 +1060,21 @@ fn bounds_the_connection_window_across_streams() {
     for index in 0..4_u32 {
         input.extend(frame(0x0, 0, 2 * index + 1, &vec![0; 16_384]).repeat(64));
     }
+    input.extend(frame(0x0, 0x1, 9, b"x"));
     let (connection, events, _) = feed(connection, &input);
     assert_eq!(
         events.len(),
-        5 + 4 * 64,
-        "four streams fill the connection window"
+        5 + 4 * 64 + 1,
+        "four unread streams leave room"
     );
-    let (violation, _) = fail(connection, &frame(0x0, 0, 9, b"x"));
-    assert_eq!(violation, Violation::FlowControl);
+    assert_eq!(events.last().map(String::as_str), Some("data 9 x true"));
+    let (connection, events, _) = feed(connection, &frame(0x0, 0, 1, b"y"));
+    assert_eq!(
+        events,
+        ["failed 1 FlowControl"],
+        "a full stream window ends its stream"
+    );
+    assert_eq!(connection.active_streams(), 3);
 }
 
 fn priorities(count: usize) -> Vec<u8> {

@@ -20,5 +20,6 @@ The http2 library has no release, and its API might change before 0.1.0.
 - A response that carries `te` with a value other than `trailers` is malformed.
 - DATA with bytes on a response to HEAD, or to a 204 or 304, is malformed.
 - A connection keeps a spare field buffer of at most `SPARE_FIELDS_BYTES_MAX` between header blocks, so one large trailer block leaves no large buffer behind.
+- Connection window returns as DATA arrives, and `consumed` returns only the stream's window, so unread bodies on some streams never stop the others.
 - `REQUEST_FIELDS_MAX` is 101, so a request with 100 headers and a `content-length` opens.
 - A header block's field list reserves room for the block once, and an HPACK table reserves 256 bytes and 8 entries on its first insert, so decoding a response head grows no buffer step by step.

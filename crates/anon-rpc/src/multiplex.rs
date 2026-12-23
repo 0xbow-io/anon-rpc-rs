@@ -13,7 +13,7 @@ use tls_stream::TlsStream;
 use crate::{
     Body, Error, ErrorCode, Headers,
     body::Stream,
-    client::{CHUNKS_MAX, net_error},
+    client::net_error,
     fetch::{Origin, Trip},
     shelf::Shelf,
     stall::HANDSHAKE_STALL_MS,
@@ -25,6 +25,7 @@ pub(crate) const MUX_INBOX_BYTES: usize = 32 * 1024;
 pub(crate) const MUX_INBOX_FIRST: usize = 4 * 1024;
 pub(crate) const MUX_INBOX_IDLE: usize = 512;
 pub(crate) const MUX_TURNS_MAX: u32 = 64;
+const BODY_CHUNKS_QUEUED: u32 = 1;
 pub(crate) const PING_QUIET_MS: u64 = HANDSHAKE_STALL_MS / 2;
 pub(crate) const INLINE_BODY_BYTES_MAX: usize = 64 * 1024;
 pub(crate) const OUT_FIRST_BYTES: usize = 512;
@@ -255,6 +256,7 @@ struct Slot {
     chunks: Option<mpsc::Sender<Chunk>>,
     ending: Option<oneshot::Sender<Result<(), Error>>>,
     pending: Option<Chunk>,
+    unread: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -504,6 +506,7 @@ impl Task {
             chunks: None,
             ending: None,
             pending: None,
+            unread: 0,
         });
         Ok(())
     }
@@ -934,7 +937,7 @@ fn answer(slot: &mut Slot) -> Settled {
             finished: true,
         };
     }
-    let (chunks, receiver) = mpsc::channel(CHUNKS_MAX);
+    let (chunks, receiver) = mpsc::channel(BODY_CHUNKS_QUEUED);
     let (ending, ended) = oneshot::channel();
     slot.chunks = Some(chunks);
     slot.ending = Some(ending);
@@ -962,31 +965,39 @@ fn pass_on(slot: &mut Slot, cx: &mut Context<'_>) -> Settled {
     let Some(chunks) = slot.chunks.as_mut() else {
         return Settled::default();
     };
-    if slot.pending.is_none() && !slot.data.is_empty() {
-        slot.pending = Some(Ok(std::mem::take(&mut slot.data)));
-    }
-    let credit = match &slot.pending {
-        Some(Ok(data)) => data.len(),
-        _ => 0,
-    };
     let mut progress = false;
-    if slot.pending.is_some() {
-        match chunks.poll_send(&mut slot.pending, cx) {
-            Poll::Ready(Err(_)) => {
-                let credit = credit + std::mem::take(&mut slot.data).len();
-                return Settled {
-                    progress: true,
-                    credit: Some(credit),
-                    cancel: true,
-                    finished: true,
-                };
+    let mut credit = 0;
+    if slot.unread > 0 {
+        match chunks.poll_send(&mut None, cx) {
+            Poll::Ready(Ok(())) => {
+                credit = std::mem::take(&mut slot.unread);
+                progress = true;
             }
-            Poll::Pending => return Settled::default(),
-            Poll::Ready(Ok(())) => progress = true,
+            Poll::Ready(Err(_)) => return reader_gone(),
+            Poll::Pending => {}
         }
     }
-    let credit =
-        (progress && credit > 0 && !sim_canary!("mux-window-never-returned")).then_some(credit);
+    if slot.unread == 0 {
+        if slot.pending.is_none() && !slot.data.is_empty() {
+            slot.pending = Some(Ok(std::mem::take(&mut slot.data)));
+        }
+        let length = match &slot.pending {
+            Some(Ok(data)) => data.len(),
+            _ => 0,
+        };
+        if slot.pending.is_some() {
+            match chunks.poll_send(&mut slot.pending, cx) {
+                Poll::Ready(Ok(())) => {
+                    slot.unread = length;
+                    progress = true;
+                    let _ = chunks.poll_send(&mut None, cx);
+                }
+                Poll::Ready(Err(_)) => return reader_gone(),
+                Poll::Pending => {}
+            }
+        }
+    }
+    let credit = (credit > 0 && !sim_canary!("mux-window-never-returned")).then_some(credit);
     if slot.ended && slot.data.is_empty() && slot.pending.is_none() {
         if let Some(ending) = slot.ending.take() {
             drop(ending.send(Ok(())));
@@ -999,19 +1010,23 @@ fn pass_on(slot: &mut Slot, cx: &mut Context<'_>) -> Settled {
             finished: slot.sending.is_none(),
         };
     }
-    if slot.data.is_empty() && poll_closed(chunks, cx) {
-        return Settled {
-            progress: true,
-            credit,
-            cancel: true,
-            finished: true,
-        };
+    if slot.data.is_empty() && slot.unread == 0 && poll_closed(chunks, cx) {
+        return reader_gone();
     }
     Settled {
         progress,
         credit,
         cancel: false,
         finished: false,
+    }
+}
+
+fn reader_gone() -> Settled {
+    Settled {
+        progress: true,
+        credit: None,
+        cancel: true,
+        finished: true,
     }
 }
 

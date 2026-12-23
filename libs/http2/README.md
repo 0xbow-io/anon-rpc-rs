@@ -39,7 +39,7 @@ input.drain(..used);
 
 A connection error ends the connection: `read` consumes it, writes a GOAWAY with the code of the `Violation` into `out` and returns `Failed`. Every stream on it is gone. `go_away` ends it the same way with `NO_ERROR`.
 
-The caller calls `consumed(stream, bytes)` for every DATA byte it was handed, after the bytes have left its hands, even after the stream ended or was canceled. The codec returns window to the peer from those calls, so a reader that stops taking data stops the peer. `cancel` resets a stream with `CANCEL`. `flushed` tells the codec that the caller has sent what the codec wrote, which bounds the answers a peer can make it queue.
+The codec returns connection window as DATA arrives. The caller calls `consumed(stream, bytes)` for every DATA byte it was handed, after the bytes have left its hands, and the codec returns that stream's window from those calls. A reader that stops taking data stops its stream and no other, so the caller holds at most `STREAM_WINDOW_BYTES` of unread data per open stream. `cancel` resets a stream with `CANCEL`. `flushed` tells the codec that the caller has sent what the codec wrote, which bounds the answers a peer can make it queue.
 
 ## What it writes
 
@@ -50,7 +50,7 @@ Every connection writes the same opening, whoever the user is:
 
 Request heads put the pseudo-header fields in the order `:method`, `:scheme`, `:authority`, `:path`, as hyper 1.13's client does, then the caller's fields in its order with names in lowercase. HPACK indexes a field when its entry takes at most half the peer's table, never indexes `authorization`, `proxy-authorization` or `cookie`, and doesn't index `content-length`. String literals use Huffman coding when it's shorter. The client never sends PRIORITY, never accepts server push and sends no padding.
 
-Window goes back to the peer when half a window has been consumed, on the stream and on the connection apart. A stream's window is a quarter of the connection's. One large body that the caller reads slowly holds at most a quarter of the connection window, and small answers on other streams keep flowing.
+Window goes back to the peer when half a window has arrived on the connection, or half a stream's window has been consumed. Unread bodies hold no connection window, so however many bodies the caller reads slowly, small answers on other streams keep flowing.
 
 ## What it reads
 
