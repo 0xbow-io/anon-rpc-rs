@@ -4034,12 +4034,12 @@ def verify.scheme.RSA_PKCS1_SHA256 : Std.U16 := 1025#u16
 @[global_simps, irreducible]
 def verify.OFFERED_SCHEMES : Array Std.U16 12#usize :=
   Array.make 12#usize [
-    verify.scheme.MLDSA65, verify.scheme.MLDSA87, verify.scheme.MLDSA44,
     verify.scheme.ECDSA_SECP256R1_SHA256, verify.scheme.ECDSA_SECP384R1_SHA384,
     verify.scheme.ED25519, verify.scheme.RSA_PSS_RSAE_SHA256,
     verify.scheme.RSA_PSS_RSAE_SHA384, verify.scheme.RSA_PSS_RSAE_SHA512,
     verify.scheme.RSA_PKCS1_SHA256, verify.scheme.RSA_PKCS1_SHA384,
-    verify.scheme.RSA_PKCS1_SHA512
+    verify.scheme.RSA_PKCS1_SHA512, verify.scheme.MLDSA44,
+    verify.scheme.MLDSA65, verify.scheme.MLDSA87
     ]
 
 /-- [tls_client::handshake::{tls_client::handshake::Publics}::entry]:
