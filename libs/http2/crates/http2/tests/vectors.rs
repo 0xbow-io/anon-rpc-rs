@@ -1,4 +1,4 @@
-use http2::hpack::{Decoder, Encoder, HpackError, Indexing};
+use http2::hpack::{Decoder, Encoder, HpackError, Indexing, copied_bytes_max};
 use http2::{
     BodySent, Connection, ErrorCode, Event, Fields, HEADER_LIST_BYTES_MAX, OpenError, Opened,
     Request, RequestError, SPARE_FIELDS_BYTES_MAX, StreamError, Violation,
@@ -384,6 +384,39 @@ fn keeps_decoding_past_the_list_bound() {
     );
 }
 
+#[test]
+fn bounds_the_bytes_a_block_copies() {
+    let name = vec![b'n'; 4_062];
+    let mut block = vec![0x40, 0x7f, 0xdf, 0x1e];
+    block.extend_from_slice(&name);
+    block.push(0x00);
+    let first = block.len();
+    block.resize(first + 64 * 1024, 0);
+    for pair in block[first..].chunks_mut(2) {
+        pair.copy_from_slice(&[0x7e, 0x00]);
+    }
+    let mut fields = Fields::new();
+    let refused = Decoder::new().decode(&block, &mut fields, 64 * 1024);
+    assert_eq!(refused, Err(HpackError::Expansion));
+
+    let mut encoder = Encoder::new();
+    let mut honest = Vec::new();
+    let value = vec![b'v'; 1_000];
+    for index in 0..60 {
+        encoder.field(
+            format!("x-{}", index % 3).as_bytes(),
+            &value,
+            Indexing::Incremental,
+            &mut honest,
+        );
+    }
+    let decoded = Decoder::new()
+        .decode(&honest, &mut fields, 64 * 1024)
+        .unwrap();
+    assert!(!decoded.oversized);
+    assert!(decoded.copied_bytes <= copied_bytes_max(honest.len(), 64 * 1024));
+}
+
 fn frame(kind: u8, flags: u8, stream: u32, payload: &[u8]) -> Vec<u8> {
     let length = u32::try_from(payload.len()).unwrap().to_be_bytes();
     let mut out = vec![length[1], length[2], length[3], kind, flags];
@@ -464,7 +497,7 @@ fn starts_with_the_preface_settings_and_window() {
     let connection = Connection::start(&mut out);
     let mut expected = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
     expected.extend(hex(
-        "000012 04 00 00000000 0002 00000000 0004 00100000 0006 00010000",
+        "000012 04 00 00000000 0002 00000000 0004 00020000 0006 00010000",
     ));
     expected.extend(hex("000004 08 00 00000000 003f0001"));
     assert_eq!(out, expected);
@@ -710,13 +743,13 @@ fn credits_the_connection_as_data_arrives() {
     let mut out = Vec::new();
     let mut streams = Vec::new();
     let mut input = Vec::new();
-    for index in 0..4_u32 {
+    for index in 0..16_u32 {
         let Ok(Opened::Sent(stream)) = connection.open(&GET, false, &mut out) else {
             panic!("a GET opens");
         };
         streams.push(stream);
         input.extend(frame(0x1, 0x4, 2 * index + 1, &hex("88")));
-        input.extend(frame(0x0, 0, 2 * index + 1, &vec![0; 16_384]).repeat(33));
+        input.extend(frame(0x0, 0, 2 * index + 1, &vec![0; 16_384]).repeat(8));
     }
     let (mut connection, _, out) = feed(connection, &input);
     assert_eq!(
@@ -730,11 +763,11 @@ fn credits_the_connection_as_data_arrives() {
     }
     out.clear();
     for stream in &streams[..3] {
-        connection.consumed(*stream, 33 * 16_384, &mut out);
+        connection.consumed(*stream, 8 * 16_384, &mut out);
     }
     assert_eq!(out, Vec::<u8>::new(), "a canceled stream takes no window");
-    connection.consumed(streams[3], 33 * 16_384, &mut out);
-    assert_eq!(out, frame(0x8, 0, 7, &(33_u32 * 16_384).to_be_bytes()));
+    connection.consumed(streams[3], 8 * 16_384, &mut out);
+    assert_eq!(out, frame(0x8, 0, 7, &(16_u32 * 16_384).to_be_bytes()));
 }
 
 #[test]
@@ -1023,16 +1056,17 @@ fn returns_window_as_data_is_consumed() {
         panic!("a GET opens");
     };
     let _ = feed_head(&mut connection);
-    let mut input = Vec::new();
-    for _ in 0..33 {
-        input.extend(frame(0x0, 0, 1, &vec![b'd'; 16_384]));
+    let rounds: [(u32, u32); 4] = [(8, 16), (16, 32), (32, 64), (64, 64)];
+    for (frames, returned) in rounds {
+        let input = frame(0x0, 0, 1, &vec![b'd'; 16_384]).repeat(frames as usize);
+        let (mut fed, events, _) = feed(connection, &input);
+        assert_eq!(events.len(), frames as usize, "a full window reads");
+        let mut out = Vec::new();
+        fed.consumed(stream, (frames * 16_384) as usize, &mut out);
+        let expected = frame(0x8, 0, 1, &(returned * 16_384).to_be_bytes());
+        assert_eq!(out, expected, "the window doubles to 1 MiB as it is read");
+        connection = fed;
     }
-    let (mut connection, events, _) = feed(connection, &input);
-    assert_eq!(events.len(), 33);
-    let mut out = Vec::new();
-    connection.consumed(stream, 33 * 16_384, &mut out);
-    let expected = frame(0x8, 0, 1, &(33_u32 * 16_384).to_be_bytes());
-    assert_eq!(out, expected, "the stream window returns past half");
     let mut out = Vec::new();
     connection.cancel(stream, &mut out);
     assert_eq!(out, frame(0x3, 0, 1, &hex("00000008")));
@@ -1058,13 +1092,13 @@ fn keeps_reading_past_unread_streams() {
         input.extend(frame(0x1, 0x4, 2 * index + 1, &hex("88")));
     }
     for index in 0..4_u32 {
-        input.extend(frame(0x0, 0, 2 * index + 1, &vec![0; 16_384]).repeat(64));
+        input.extend(frame(0x0, 0, 2 * index + 1, &vec![0; 16_384]).repeat(8));
     }
     input.extend(frame(0x0, 0x1, 9, b"x"));
     let (connection, events, _) = feed(connection, &input);
     assert_eq!(
         events.len(),
-        5 + 4 * 64 + 1,
+        5 + 4 * 8 + 1,
         "four unread streams leave room"
     );
     assert_eq!(events.last().map(String::as_str), Some("data 9 x true"));
@@ -1147,4 +1181,170 @@ fn keeps_no_large_spare_after_trailers() {
         "{} spare bytes",
         connection.spare_bytes()
     );
+}
+
+const POST: Request<'_> = Request {
+    method: "POST",
+    ..GET
+};
+
+fn sending(connection: &mut Connection) -> http2::RequestBody {
+    let mut out = Vec::new();
+    let Ok(Opened::Sending(body)) = connection.open(&POST, true, &mut out) else {
+        panic!("a POST opens");
+    };
+    body
+}
+
+fn frame_kinds(out: &[u8]) -> Vec<(u8, u8, u32, usize)> {
+    let mut kinds = Vec::new();
+    let mut at = 0;
+    while at + 9 <= out.len() {
+        let length =
+            usize::from(out[at]) << 16 | usize::from(out[at + 1]) << 8 | usize::from(out[at + 2]);
+        let stream = u32::from_be_bytes([out[at + 5], out[at + 6], out[at + 7], out[at + 8]]);
+        kinds.push((out[at + 3], out[at + 4], stream, length));
+        at += 9 + length;
+    }
+    kinds
+}
+
+#[test]
+fn takes_window_returned_in_small_pieces() {
+    let (connection, _) = settled();
+    let mut input = frame(0x4, 0, 0, &hex("0004 00100000"));
+    input.extend(frame(0x8, 0, 0, &hex("000f0000")));
+    let (mut connection, _, _) = feed(connection, &input);
+    let body = sending(&mut connection);
+    let data = vec![b'u'; 600 * 1024];
+    let mut out = Vec::new();
+    let sent = connection.send_body(body, &data, true, &mut out);
+    assert!(matches!(sent, BodySent::Done { .. }), "the upload fits");
+    let mut returned = Vec::new();
+    for _ in 0..150 {
+        returned.extend(frame(0x8, 0, 1, &4_096_u32.to_be_bytes()));
+        returned.extend(frame(0x8, 0, 0, &4_096_u32.to_be_bytes()));
+    }
+    let (connection, _, _) = feed(connection, &returned);
+    let flood = frame(0x8, 0, 0, &1_u32.to_be_bytes()).repeat(129);
+    let (violation, _) = fail(connection, &flood);
+    assert_eq!(
+        violation,
+        Violation::IdleFrames,
+        "window nobody used is idle"
+    );
+}
+
+#[test]
+fn answers_a_server_that_pings_each_second() {
+    let (mut connection, _) = settled();
+    let mut out = Vec::new();
+    let _ = connection.open(&GET, false, &mut out).unwrap();
+    let _ = feed_head(&mut connection);
+    let ping = frame(0x6, 0, 0, &[7; 8]);
+    for second in 0..300_u64 {
+        connection.advance(second * 1_000);
+        let (mut fed, _, _) = feed(connection, &ping);
+        fed.flushed();
+        connection = fed;
+    }
+    let stray_pong = frame(0x6, 0x1, 0, &[9; 8]);
+    let (violation, _) = fail(connection, &stray_pong.repeat(129));
+    assert_eq!(violation, Violation::IdleFrames, "a ping flood still fails");
+}
+
+#[test]
+fn reads_data_in_flight_after_a_cancel() {
+    let (mut connection, _) = settled();
+    let mut out = Vec::new();
+    let mut streams = Vec::new();
+    let mut heads = Vec::new();
+    for index in 0..3_u32 {
+        streams.push(connection.open(&GET, false, &mut out).unwrap());
+        heads.extend(frame(0x1, 0x4, 2 * index + 1, &hex("88")));
+    }
+    let (mut connection, _, _) = feed(connection, &heads);
+    for opened in streams {
+        let Opened::Sent(stream) = opened else {
+            panic!("a GET has no body");
+        };
+        connection.cancel(stream, &mut out);
+    }
+    let mut late = Vec::new();
+    for index in 0..3_u32 {
+        late.extend(frame(0x0, 0, 2 * index + 1, &vec![0; 1_024]).repeat(128));
+    }
+    let (connection, events, _) = feed(connection, &late);
+    assert!(events.is_empty(), "late data goes nowhere");
+    let (violation, _) = fail(connection, &frame(0x0, 0, 1, b"z").repeat(129));
+    assert_eq!(
+        violation,
+        Violation::IdleFrames,
+        "data past the window is idle"
+    );
+}
+
+#[test]
+fn moves_open_streams_with_the_initial_window() {
+    let (mut connection, _) = settled();
+    let body = sending(&mut connection);
+    let mut out = Vec::new();
+    let BodySent::More { body, taken } =
+        connection.send_body(body, &[b'x'; 1_000], false, &mut out)
+    else {
+        panic!("the body goes on");
+    };
+    assert_eq!(taken, 1_000);
+    let steps: [(&str, usize); 3] = [
+        ("0004 00000fa0", 3_000),
+        ("0004 000001f4", 0),
+        ("0004 00010000", 64_535),
+    ];
+    for (setting, capacity) in steps {
+        let (fed, _, _) = feed(connection, &frame(0x4, 0, 0, &hex(setting)));
+        assert_eq!(fed.send_capacity(&body), capacity, "{setting}");
+        connection = fed;
+    }
+}
+
+#[test]
+fn splits_a_large_request_head() {
+    let (mut connection, _) = settled();
+    let value = vec![b'{'; 20_000];
+    let fields: [(&str, &[u8]); 1] = [("x-large", &value)];
+    let request = Request {
+        fields: &fields,
+        ..GET
+    };
+    let mut out = Vec::new();
+    let _ = connection.open(&request, false, &mut out).unwrap();
+    let kinds = frame_kinds(&out);
+    assert_eq!(kinds.len(), 2);
+    assert_eq!(
+        kinds[0],
+        (0x1, 0x1, 1, 16_384),
+        "HEADERS ends the stream only"
+    );
+    assert_eq!((kinds[1].0, kinds[1].1, kinds[1].2), (0x9, 0x4, 1));
+    let mut decoder = Decoder::new();
+    let mut block = out[9..9 + 16_384].to_vec();
+    block.extend_from_slice(&out[9 + 16_384 + 9..]);
+    let mut read = Fields::new();
+    let _ = decoder.decode(&block, &mut read, 64 * 1024).unwrap();
+    assert_eq!(read.get(4).map(|(_, value)| value.len()), Some(20_000));
+}
+
+#[test]
+fn resets_a_stream_on_a_bad_window_update() {
+    let (mut connection, _) = settled();
+    let _ = sending(&mut connection);
+    let _ = sending(&mut connection);
+    let mut input = frame(0x8, 0, 1, &hex("00000000"));
+    input.extend(frame(0x8, 0, 3, &hex("7fffffff")));
+    let (connection, events, out) = feed(connection, &input);
+    assert_eq!(events, ["failed 1 WindowIncrement", "failed 3 FlowControl"]);
+    let mut expected = frame(0x3, 0, 1, &hex("00000001"));
+    expected.extend(frame(0x3, 0, 3, &hex("00000003")));
+    assert_eq!(out, expected);
+    assert_eq!(connection.active_streams(), 0);
 }

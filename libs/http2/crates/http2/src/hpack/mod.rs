@@ -28,6 +28,14 @@ pub enum HpackError {
     Huffman(HuffmanError),
     TableSize,
     SizeUpdateAfterField,
+    Expansion,
+}
+
+pub fn copied_bytes_max(block_bytes: usize, list_bytes_max: usize) -> usize {
+    list_bytes_max
+        .saturating_mul(2)
+        .saturating_add(block_bytes.saturating_mul(4))
+        .saturating_add(DECODER_TABLE_BYTES * 2)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +48,7 @@ pub enum Indexing {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Decoded {
     pub list_bytes: usize,
+    pub copied_bytes: usize,
     pub oversized: bool,
 }
 
@@ -175,8 +184,10 @@ impl Decoder {
         };
         let mut decoded = Decoded {
             list_bytes: 0,
+            copied_bytes: 0,
             oversized: false,
         };
+        let copied_max = copied_bytes_max(block.len(), list_bytes_max);
         let mut seen_field = false;
         // Bound: each turn takes at least one byte of the block.
         while let Some(first) = input.peek() {
@@ -193,13 +204,30 @@ impl Decoder {
             }
             seen_field = true;
             if decoded.oversized && first & 0xc0 != INCREMENTAL {
-                let line = self.skip(&mut input, first, fields)?;
+                let (line, copied) = self.skip(&mut input, first, fields)?;
                 decoded.list_bytes = decoded.list_bytes.saturating_add(line);
+                decoded.copied_bytes = decoded.copied_bytes.saturating_add(copied);
+                if decoded.copied_bytes > copied_max {
+                    return Err(HpackError::Expansion);
+                }
                 continue;
             }
             let mark = fields.mark();
             let name_end = self.field(&mut input, first, fields)?;
-            let line = fields.bytes_from(mark).len() + ENTRY_OVERHEAD_BYTES;
+            let written = fields.bytes_from(mark).len();
+            let inserted = if first & 0xc0 == INCREMENTAL {
+                written
+            } else {
+                0
+            };
+            decoded.copied_bytes = decoded
+                .copied_bytes
+                .saturating_add(written)
+                .saturating_add(inserted);
+            if decoded.copied_bytes > copied_max {
+                return Err(HpackError::Expansion);
+            }
+            let line = written + ENTRY_OVERHEAD_BYTES;
             decoded.list_bytes = decoded.list_bytes.saturating_add(line);
             if decoded.oversized || decoded.list_bytes > list_bytes_max {
                 decoded.oversized = true;
@@ -217,11 +245,11 @@ impl Decoder {
         input: &mut Input<'_>,
         first: u8,
         fields: &mut Fields,
-    ) -> Result<usize, HpackError> {
+    ) -> Result<(usize, usize), HpackError> {
         if first & INDEXED != 0 {
             let index = input.integer(7)?;
             let (name, value) = self.table.get(index).ok_or(HpackError::Index)?;
-            return Ok(name.len() + value.len() + ENTRY_OVERHEAD_BYTES);
+            return Ok((name.len() + value.len() + ENTRY_OVERHEAD_BYTES, 0));
         }
         let mark = fields.mark();
         let index = input.integer(4)?;
@@ -234,9 +262,10 @@ impl Decoder {
             input.string(fields.scratch())?;
         }
         input.string(fields.scratch())?;
-        let line = fields.bytes_from(mark).len() + name_bytes + ENTRY_OVERHEAD_BYTES;
+        let copied = fields.bytes_from(mark).len();
+        let line = copied + name_bytes + ENTRY_OVERHEAD_BYTES;
         fields.truncate(mark);
-        Ok(line)
+        Ok((line, copied))
     }
 
     fn field(

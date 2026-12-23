@@ -15,6 +15,9 @@ The http2 library has no release, and its API might change before 0.1.0.
 
 ### Changed
 
+- A stream's window starts at 131,072 bytes and doubles to `STREAM_WINDOW_BYTES_MAX`, 1,048,576, as its reader takes data, so a hostile server can make a connection hold far less than 100 MiB.
+- The idle-frame allowance refills by one each `IDLE_REFILL_MS`, passed in through the new `Connection::advance`. A WINDOW_UPDATE counts as progress while sent DATA waits for window, and DATA on a stream the client reset counts as progress up to the window that stream left open.
+- A header block that copies more than `hpack::copied_bytes_max` bytes fails with the new `HpackError::Expansion`, and `Decoded::copied_bytes` reports the count.
 - A frame counts toward `IDLE_FRAMES_MAX` unless it changes an open stream or the connection. A repeated GOAWAY, a HEADERS frame that leaves its block open, a CONTINUATION before the last and a WINDOW_UPDATE with no sent DATA to credit no longer reset the count.
 - Once a field list is past its bound, the decoder copies only the fields that enter the HPACK table, so an indexed field repeated through a block costs no copy.
 - A response that carries `te` with a value other than `trailers` is malformed.

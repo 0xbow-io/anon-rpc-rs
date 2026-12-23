@@ -769,7 +769,8 @@ impl Task {
         self.held += read;
         self.heard_ms = self.net.now_ms();
         self.pinged = false;
-        let connection = self.connection.take().ok_or_else(gone)?;
+        let mut connection = self.connection.take().ok_or_else(gone)?;
+        connection.advance(self.heard_ms);
         let input = self.inbox.get(..self.held).unwrap_or_default();
         let slots = &mut self.slots;
         let mut writable = false;

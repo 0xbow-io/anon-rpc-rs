@@ -5,7 +5,7 @@ use std::task::{Context, Poll, Waker};
 use bytes::{BufMut as _, BytesMut};
 use futures_core::Stream;
 use h2::frame::Frame;
-use http2::hpack::{Decoder, Encoder, HpackError, Indexing};
+use http2::hpack::{Decoder, Encoder, HpackError, Indexing, copied_bytes_max};
 use http2::{Connection, Event, Fields, Opened, Request, Violation};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
@@ -220,9 +220,16 @@ pub fn check_hpack(data: &[u8], counts: &mut Counts) {
     let mut decoder = Decoder::new();
     for (at, block) in [one, two].into_iter().enumerate() {
         let mut fields = Fields::new();
-        let ours = decoder
-            .decode(block, &mut fields, LIST_BYTES)
-            .map(|_| lines(&fields));
+        let ours = decoder.decode(block, &mut fields, LIST_BYTES).map(|decoded| {
+            assert!(
+                decoded.copied_bytes <= copied_bytes_max(block.len(), LIST_BYTES),
+                "a block copies more than its bound: {block:02x?}"
+            );
+            lines(&fields)
+        });
+        if ours == Err(HpackError::Expansion) {
+            return counts.reach(1, at as u64);
+        }
         match (items.next(), ours) {
             (Some(Item::GoAway(_)), Err(_)) => return counts.reach(1, at as u64),
             (Some(Item::GoAway(_)), Ok(ours)) => {

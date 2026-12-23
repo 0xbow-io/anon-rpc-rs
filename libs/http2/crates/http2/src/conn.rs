@@ -2,9 +2,9 @@ use alloc::vec::Vec;
 
 use crate::bounds::{
     ANSWERS_UNSENT_MAX, CONNECTION_WINDOW_BYTES, CONTINUATIONS_MAX, HEADER_BLOCK_BYTES_MAX,
-    HEADER_LIST_BYTES_MAX, IDLE_FRAMES_MAX, INTERIM_HEADS_MAX, PEER_STREAMS_ASSUMED,
-    PINGS_UNANSWERED_MAX, REQUEST_FIELDS_MAX, SPARE_FIELDS_BYTES_MAX, STREAM_WINDOW_BYTES,
-    STREAMS_MAX,
+    HEADER_LIST_BYTES_MAX, IDLE_FRAMES_MAX, IDLE_REFILL_MS, INTERIM_HEADS_MAX,
+    PEER_STREAMS_ASSUMED, PINGS_UNANSWERED_MAX, REQUEST_FIELDS_MAX, SPARE_FIELDS_BYTES_MAX,
+    STREAM_WINDOW_BYTES, STREAM_WINDOW_BYTES_MAX, STREAMS_MAX,
 };
 use crate::fields::Fields;
 use crate::frame::{
@@ -189,8 +189,9 @@ struct Stream {
     send_window: i64,
     recv_window: i64,
     recv_credit: u32,
+    recv_target: u32,
     head_request: bool,
-    credit_due: bool,
+    unreturned: i64,
     length: Option<u64>,
     received: u64,
     interims: u32,
@@ -226,7 +227,9 @@ pub struct Connection {
     away: Option<u32>,
     block: Option<Block>,
     idle_frames: u32,
-    credit_due: bool,
+    refilled_ms: Option<u64>,
+    late_bytes: i64,
+    unreturned: i64,
     answers_unsent: u32,
     pings_unanswered: u32,
     settings_unacked: u32,
@@ -235,7 +238,8 @@ pub struct Connection {
 }
 
 const _: () =
-    assert!(STREAM_WINDOW_BYTES <= WINDOW_LIMIT && CONNECTION_WINDOW_BYTES <= WINDOW_LIMIT);
+    assert!(STREAM_WINDOW_BYTES_MAX <= WINDOW_LIMIT && CONNECTION_WINDOW_BYTES <= WINDOW_LIMIT);
+const _: () = assert!(STREAM_WINDOW_BYTES <= STREAM_WINDOW_BYTES_MAX);
 const _: () = assert!(CONNECTION_WINDOW_BYTES >= WINDOW_DEFAULT);
 const _: () = assert!(HEADER_BLOCK_BYTES_MAX >= FRAME_BYTES_DEFAULT as usize);
 
@@ -287,7 +291,9 @@ impl Connection {
             away: None,
             block: None,
             idle_frames: 0,
-            credit_due: false,
+            refilled_ms: None,
+            late_bytes: 0,
+            unreturned: 0,
             answers_unsent: 0,
             pings_unanswered: 0,
             settings_unacked: 1,
@@ -369,8 +375,9 @@ impl Connection {
             send_window: self.peer.initial_window,
             recv_window: signed(STREAM_WINDOW_BYTES),
             recv_credit: 0,
+            recv_target: STREAM_WINDOW_BYTES,
             head_request: request.method == "HEAD",
-            credit_due: false,
+            unreturned: 0,
             length: None,
             received: 0,
             interims: 0,
@@ -473,10 +480,10 @@ impl Connection {
             taken += piece;
             let charged = signed(u32::try_from(piece).unwrap_or(u32::MAX));
             self.send_window -= charged;
-            self.credit_due |= piece > 0;
+            self.unreturned += charged;
             if let Some(stream) = self.streams.get_mut(at) {
                 stream.send_window -= charged;
-                stream.credit_due |= piece > 0;
+                stream.unreturned += charged;
             }
             if ends {
                 self.end_send(at);
@@ -504,7 +511,38 @@ impl Connection {
             return;
         };
         let removed = self.streams.remove(at);
+        self.expect_late(&removed);
         reset(out, removed.id, ErrorCode::CANCEL);
+    }
+
+    pub fn advance(&mut self, now_ms: u64) {
+        let Some(refilled_ms) = self.refilled_ms else {
+            self.refilled_ms = Some(now_ms);
+            return;
+        };
+        let refills = now_ms.saturating_sub(refilled_ms) / IDLE_REFILL_MS;
+        if refills == 0 {
+            return;
+        }
+        self.refilled_ms = Some(refilled_ms + refills * IDLE_REFILL_MS);
+        let refills = u32::try_from(refills).unwrap_or(u32::MAX);
+        self.idle_frames = self.idle_frames.saturating_sub(refills);
+    }
+
+    fn expect_late(&mut self, removed: &Stream) {
+        if removed.recv == Recv::Body || removed.recv == Recv::Head {
+            self.late_bytes =
+                (self.late_bytes + removed.recv_window.max(0)).min(signed(CONNECTION_WINDOW_BYTES));
+        }
+    }
+
+    fn spend_late(&mut self, length: u32) -> bool {
+        let length = signed(length);
+        if length == 0 || length > self.late_bytes {
+            return false;
+        }
+        self.late_bytes -= length;
+        true
     }
 
     pub fn consumed(&mut self, stream: StreamId, bytes: usize, out: &mut Vec<u8>) {
@@ -518,9 +556,12 @@ impl Connection {
             && record.recv == Recv::Body
         {
             record.recv_credit = record.recv_credit.saturating_add(bytes);
-            if record.recv_credit >= STREAM_WINDOW_BYTES / 2 {
-                window_update(out, record.id, record.recv_credit);
-                record.recv_window += signed(record.recv_credit);
+            if record.recv_credit >= record.recv_target / 2 {
+                let grown = (record.recv_target * 2).min(STREAM_WINDOW_BYTES_MAX);
+                let increment = record.recv_credit + (grown - record.recv_target);
+                record.recv_target = grown;
+                window_update(out, record.id, increment);
+                record.recv_window += signed(increment);
                 record.recv_credit = 0;
             }
         }
@@ -633,6 +674,7 @@ impl Connection {
         on: &mut F,
     ) {
         let removed = self.streams.remove(at);
+        self.expect_late(&removed);
         reset(out, removed.id, error.code());
         on(Event::Failed {
             stream: StreamId(removed.id),
@@ -675,7 +717,7 @@ impl Connection {
         on: &mut F,
     ) -> Result<bool, Violation> {
         let Some(at) = self.take_data(header, payload, out)? else {
-            return Ok(false);
+            return Ok(self.spend_late(header.length));
         };
         let (start, end) = frame::unpadded(&header, payload).unwrap_or((0, 0));
         let data = payload.get(start..end).unwrap_or_default();
@@ -1119,18 +1161,18 @@ impl Connection {
             return Err(Violation::FrameSize);
         }
         let increment = signed(frame::read_u32(payload, 0) & WINDOW_LIMIT);
-        let sending = self.streams.iter().any(|stream| stream.send == Send::Body);
         if header.stream == 0 {
             if increment == 0 {
                 return Err(Violation::WindowIncrement);
             }
-            let credited = core::mem::take(&mut self.credit_due);
+            let credited = self.unreturned > 0;
+            self.unreturned = (self.unreturned - increment).max(0);
             self.send_window += increment;
             if self.send_window > signed(WINDOW_LIMIT) {
                 return Err(Violation::FlowControl);
             }
             on(Event::Writable);
-            return Ok(sending && credited);
+            return Ok(credited);
         }
         let Some(at) = self.find(header.stream) else {
             if self.is_idle_id(header.stream) {
@@ -1141,7 +1183,8 @@ impl Connection {
         let Some(stream) = self.streams.get_mut(at) else {
             return Ok(false);
         };
-        let credited = core::mem::take(&mut stream.credit_due);
+        let credited = stream.unreturned > 0;
+        stream.unreturned = (stream.unreturned - increment).max(0);
         stream.send_window += increment;
         let error = if increment == 0 {
             Some(StreamError::WindowIncrement)
@@ -1154,9 +1197,8 @@ impl Connection {
             self.stream_error(at, error, out, on);
             return Ok(true);
         }
-        let progressed = stream.send == Send::Body && credited;
         on(Event::Writable);
-        Ok(progressed)
+        Ok(credited)
     }
 }
 
