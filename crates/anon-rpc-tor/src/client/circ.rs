@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use super::netdir::{HopKind, HopSpec};
 use super::span::Component;
-use super::{Client, ConnId, IsolationKey, Transport, Work};
+use super::{Client, ConnId, IsolationKey, StreamId, Transport, Work};
 use crate::circuit::HopKey;
 use crate::congestion::CongestionControl;
 use crate::congestion::negotiate;
@@ -106,6 +106,7 @@ pub(crate) struct Circ {
     pub(crate) exit_ports: Vec<PortRange>,
     pub(crate) dirty_since_ms: Option<u64>,
     pub(crate) streams: u32,
+    pub(crate) last_served: Option<StreamId>,
     pub(crate) joined: bool,
     pub(crate) onion: Option<[u8; 32]>,
     pub(crate) exit_stalled: bool,
@@ -313,6 +314,7 @@ impl<T: Transport> Client<T> {
             exit_ports: launch.exit_ports,
             dirty_since_ms: None,
             streams: 0,
+            last_served: None,
             joined: false,
             onion: None,
             exit_stalled: false,

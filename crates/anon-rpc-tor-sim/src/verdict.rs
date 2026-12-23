@@ -650,6 +650,21 @@ fn check_early_data(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+const CELLS_PER_TURN: u32 = 1;
+
+fn check_turns(outcome: &Outcome) -> Result<(), String> {
+    for event in &outcome.observed.events {
+        if let Event::FirstTurn { request, overtaken } = event
+            && *overtaken > CELLS_PER_TURN
+        {
+            return Err(format!(
+                "one stream sent {overtaken} cells while request {request} waited to send its first"
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn check_guard_channel(outcome: &Outcome) -> Result<(), String> {
     let observed = &outcome.observed;
     match observed.guard_link_open {
@@ -891,6 +906,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_guard_channel(outcome))
     .and_then(|()| check_certs(outcome))
     .and_then(|()| check_early_data(outcome))
+    .and_then(|()| check_turns(outcome))
     .and_then(|()| check_wakes(outcome));
     match checked {
         Err(reason) => Verdict::Fail(reason),

@@ -55,6 +55,8 @@ const OUTAGE_SHORT_MS_MAX: u64 = 600_000;
 pub const OUTAGE_PAST_BOUND_MS: u64 = 4 * 3_600_000;
 const OUTAGE_OPEN_MS_MAX: u64 = 300_000;
 pub const WAIT_REQUEST: u64 = 2_000;
+pub const JOIN_REQUEST: u64 = 3_000;
+pub const JOINS_ONE_IN: u64 = 4;
 pub const OPEN_TIMEOUT_MS: u64 = 60_000;
 pub const OPEN_END_SLACK_MS: u64 = 1_000;
 pub const WAIT_STATUS: &str = "waiting to retry the directory: ";
@@ -183,6 +185,7 @@ pub struct Plan {
     pub stored_cbt: Option<Vec<u8>>,
     pub idle_ms: u64,
     pub exit: Exit,
+    pub joining: Vec<OpenPlan>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,6 +216,8 @@ pub struct Observed {
     pub boot_restarts: u32,
     pub down_connects: u32,
     pub wait_opens: usize,
+    pub joined_ms: Option<u64>,
+    pub join_answered_ms: Option<u64>,
     pub cut_waits: u32,
     pub ready_at_ms: Option<u64>,
     pub longest_wait_ms: u64,
@@ -381,7 +386,30 @@ fn drawn_plan(seed: u64) -> Plan {
         stored_cbt: None,
         idle_ms: 0,
         exit: Exit::Close,
+        joining: Vec::new(),
     }
+}
+
+fn hunted_plan(seed: u64) -> Plan {
+    let mut drawn = plan(seed);
+    let mut rng = seeded(seed, b"client-joining");
+    let isolation = match drawn.opens.first() {
+        Some(open) if rng.draw(JOINS_ONE_IN) == 0 => open.isolation,
+        _ => return drawn,
+    };
+    let crowd = match rng.draw(2) {
+        0 => rng.draw(BURST_OPENS),
+        _ => 0,
+    };
+    drawn.opens.extend((0..crowd).map(|_| OpenPlan {
+        isolation,
+        payload_len: 1 + pick(&mut rng, BACKLOG_PAYLOAD_LEN as u64),
+    }));
+    drawn.joining.push(OpenPlan {
+        isolation,
+        payload_len: 1 + pick(&mut rng, PAYLOAD_LEN_MAX),
+    });
+    drawn
 }
 
 fn silent(fault: Fault, relay: usize) -> bool {
@@ -439,6 +467,27 @@ fn burst_opens() -> Vec<OpenPlan> {
 pub fn burst_plan(seed: u64) -> Plan {
     Plan {
         opens: burst_opens(),
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+pub const BACKLOG_PAYLOAD_LEN: usize = 20_000;
+
+pub fn backlog_plan(seed: u64) -> Plan {
+    let open = OpenPlan {
+        isolation: 0,
+        payload_len: BACKLOG_PAYLOAD_LEN,
+    };
+    Plan {
+        fault: Fault::None,
+        congestion_control: true,
+        opens: vec![open; usize::try_from(BURST_OPENS).expect("few opens")],
+        joining: vec![OpenPlan {
+            isolation: 0,
+            payload_len: BURST_PAYLOAD_LEN,
+        }],
+        refresh: false,
         onion: None,
         ..plan(seed)
     }
@@ -1131,6 +1180,9 @@ impl Driver {
             Output::Connected { .. } => {}
             Output::Data { stream, bytes } => {
                 if let Some(request) = self.requests.get(&stream) {
+                    if *request == JOIN_REQUEST {
+                        self.observed.join_answered_ms.get_or_insert(self.mono_ms);
+                    }
                     self.observed
                         .echoed
                         .entry(*request)
@@ -1164,19 +1216,25 @@ impl Driver {
             return;
         };
         self.unsent.insert(stream, payload);
-        self.write_unsent();
+        self.write_stream(stream);
+    }
+
+    fn write_stream(&mut self, stream: StreamId) -> bool {
+        let mut wrote = false;
+        for _ in 0..WRITES_PER_STEP_MAX {
+            if !self.write_some(stream) {
+                break;
+            }
+            wrote = true;
+        }
+        wrote
     }
 
     fn write_unsent(&mut self) -> bool {
         let streams: Vec<StreamId> = self.unsent.keys().copied().collect();
         let mut wrote = false;
         for stream in streams {
-            for _ in 0..WRITES_PER_STEP_MAX {
-                if !self.write_some(stream) {
-                    break;
-                }
-                wrote = true;
-            }
+            wrote |= self.write_stream(stream);
         }
         wrote
     }
@@ -1201,6 +1259,11 @@ impl Driver {
             stream,
             bytes: &chunk,
         });
+        if let Some(request) = self.requests.get(&stream) {
+            for link in self.links.values_mut() {
+                link.note_first_write(*request);
+            }
+        }
         true
     }
 
@@ -1361,6 +1424,15 @@ impl Driver {
         })
     }
 
+    fn join_backlog(&mut self, plan: &Plan) {
+        if plan.joining.is_empty() || self.observed.joined_ms.is_some() || !self.mid_stream() {
+            return;
+        }
+        self.observed.joined_ms = Some(self.mono_ms);
+        self.observed.wait_opens += plan.joining.len();
+        self.open_wave(&plan.joining, JOIN_REQUEST);
+    }
+
     fn hang_up_guards(&mut self) {
         self.hung_up = true;
         let guards: Vec<ConnId> = self
@@ -1505,6 +1577,7 @@ impl Driver {
             }
             self.begin_outage();
             self.open_during_outage(plan);
+            self.join_backlog(plan);
             self.net.refuse_extends = self
                 .refuse_until_ms
                 .is_some_and(|until| self.mono_ms < until);
@@ -1827,7 +1900,7 @@ fn dropped_unlisted(files: &BTreeMap<Key, Vec<u8>>, net: &Network, dropped: &[us
 }
 
 pub fn run(seed: u64) -> Outcome {
-    run_plan(seed, plan(seed))
+    run_plan(seed, hunted_plan(seed))
 }
 
 pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
@@ -1852,6 +1925,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
     if plan.warm != Warm::Cold && observed.bootstrapped == 1 {
         let warm_plan = Plan {
             opens: Vec::new(),
+            joining: Vec::new(),
             onion: None,
             ..plan.clone()
         };

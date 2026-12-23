@@ -268,6 +268,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A channel to a relay outside the guard sample counts as a guard channel.",
     },
     Canary {
+        name: "client-oldest-stream-drains-first",
+        sentence: "After a circuit SENDME, the oldest stream sends its whole backlog before the next one sends.",
+    },
+    Canary {
         name: "client-stream-waits-one-circuit",
         sentence: "A stream waits on one exit for CONNECTED until its open runs out of time.",
     },
