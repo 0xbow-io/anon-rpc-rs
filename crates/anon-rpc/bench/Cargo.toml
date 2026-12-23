@@ -29,6 +29,7 @@ ecc-p256 = { opt-level = 3 }
 ecc-p384 = { opt-level = 3 }
 http-url = { opt-level = 3 }
 http1 = { opt-level = 3 }
+inflate-decoder = { opt-level = 3 }
 keccak-kmac = { opt-level = 3 }
 ml-dsa-verify = { opt-level = 3 }
 poll-loop = { opt-level = 3 }
