@@ -1348,3 +1348,69 @@ fn resets_a_stream_on_a_bad_window_update() {
     assert_eq!(out, expected);
     assert_eq!(connection.active_streams(), 0);
 }
+
+#[test]
+fn returns_padding_without_growing_the_window() {
+    let (mut connection, _) = settled();
+    let mut out = Vec::new();
+    let _ = connection.open(&GET, false, &mut out).unwrap();
+    let _ = feed_head(&mut connection);
+    let mut payload = vec![254_u8, b'd'];
+    payload.extend_from_slice(&[0; 254]);
+    let padded = frame(0x0, 0x8, 1, &payload).repeat(1_024);
+    let (connection, _, out) = feed(connection, &padded);
+    let returned: u32 = frame_kinds(&out)
+        .iter()
+        .scan(0, |at, &(kind, _, stream, length)| {
+            let start = *at + 9;
+            *at = start + length;
+            Some((kind, stream, start))
+        })
+        .filter(|&(kind, stream, _)| kind == 0x8 && stream == 1)
+        .map(|(_, _, start)| u32::from_be_bytes(out[start..start + 4].try_into().unwrap()))
+        .sum();
+    assert!(returned > 0, "padding comes back");
+    assert!(
+        returned <= 1_024 * 255,
+        "padding never grows an unread window"
+    );
+    let (_, events, _) = feed(connection, &frame(0x0, 0, 1, &vec![0; 16_384]).repeat(9));
+    assert_eq!(
+        events.last().map(String::as_str),
+        Some("failed 1 FlowControl"),
+        "the window stays at 128 KiB of data"
+    );
+}
+
+#[test]
+fn charges_a_minimum_for_cheap_progress() {
+    let (mut connection, _) = settled();
+    let mut out = Vec::new();
+    let Opened::Sent(stream) = connection.open(&GET, false, &mut out).unwrap() else {
+        panic!("a GET has no body");
+    };
+    let _ = feed_head(&mut connection);
+    connection.cancel(stream, &mut out);
+    let late = frame(0x0, 0, 1, b"z").repeat(128 + 129);
+    let (violation, _) = fail(connection, &late);
+    assert_eq!(
+        violation,
+        Violation::IdleFrames,
+        "a 1-byte frame costs 1 KiB of window"
+    );
+
+    let (connection, _) = settled();
+    let mut input = frame(0x4, 0, 0, &hex("0004 00100000"));
+    input.extend(frame(0x8, 0, 0, &hex("000f0000")));
+    let (mut connection, _, _) = feed(connection, &input);
+    let body = sending(&mut connection);
+    let sent = connection.send_body(body, &vec![b'u'; 600 * 1024], true, &mut out);
+    assert!(matches!(sent, BodySent::Done { .. }), "the upload fits");
+    let ones = frame(0x8, 0, 0, &1_u32.to_be_bytes()).repeat(600 + 129);
+    let (violation, _) = fail(connection, &ones);
+    assert_eq!(
+        violation,
+        Violation::IdleFrames,
+        "a 1-byte update costs 1 KiB"
+    );
+}

@@ -3,8 +3,8 @@ use alloc::vec::Vec;
 use crate::bounds::{
     ANSWERS_UNSENT_MAX, CONNECTION_WINDOW_BYTES, CONTINUATIONS_MAX, HEADER_BLOCK_BYTES_MAX,
     HEADER_LIST_BYTES_MAX, IDLE_FRAMES_MAX, IDLE_REFILL_MS, INTERIM_HEADS_MAX,
-    PEER_STREAMS_ASSUMED, PINGS_UNANSWERED_MAX, REQUEST_FIELDS_MAX, SPARE_FIELDS_BYTES_MAX,
-    STREAM_WINDOW_BYTES, STREAM_WINDOW_BYTES_MAX, STREAMS_MAX,
+    PEER_STREAMS_ASSUMED, PINGS_UNANSWERED_MAX, PROGRESS_BYTES_MIN, REQUEST_FIELDS_MAX,
+    SPARE_FIELDS_BYTES_MAX, STREAM_WINDOW_BYTES, STREAM_WINDOW_BYTES_MAX, STREAMS_MAX,
 };
 use crate::fields::Fields;
 use crate::frame::{
@@ -189,6 +189,7 @@ struct Stream {
     send_window: i64,
     recv_window: i64,
     recv_credit: u32,
+    read_credit: u32,
     recv_target: u32,
     head_request: bool,
     unreturned: i64,
@@ -375,6 +376,7 @@ impl Connection {
             send_window: self.peer.initial_window,
             recv_window: signed(STREAM_WINDOW_BYTES),
             recv_credit: 0,
+            read_credit: 0,
             recv_target: STREAM_WINDOW_BYTES,
             head_request: request.method == "HEAD",
             unreturned: 0,
@@ -537,27 +539,36 @@ impl Connection {
     }
 
     fn spend_late(&mut self, length: u32) -> bool {
-        let length = signed(length);
-        if length == 0 || length > self.late_bytes {
+        let charge = signed(length).max(signed(PROGRESS_BYTES_MIN));
+        if length == 0 || charge > self.late_bytes {
             return false;
         }
-        self.late_bytes -= length;
+        self.late_bytes -= charge;
         true
     }
 
     pub fn consumed(&mut self, stream: StreamId, bytes: usize, out: &mut Vec<u8>) {
         let bytes = u32::try_from(bytes).unwrap_or(u32::MAX);
-        self.credit_stream(stream.0, bytes, out);
+        self.credit_stream(stream.0, bytes, true, out);
     }
 
-    fn credit_stream(&mut self, id: u32, bytes: u32, out: &mut Vec<u8>) {
+    fn credit_stream(&mut self, id: u32, bytes: u32, read: bool, out: &mut Vec<u8>) {
         if let Some(at) = self.find(id)
             && let Some(record) = self.streams.get_mut(at)
             && record.recv == Recv::Body
         {
             record.recv_credit = record.recv_credit.saturating_add(bytes);
+            if read {
+                record.read_credit = record.read_credit.saturating_add(bytes);
+            }
             if record.recv_credit >= record.recv_target / 2 {
-                let grown = (record.recv_target * 2).min(STREAM_WINDOW_BYTES_MAX);
+                let doubles = record.read_credit >= record.recv_target / 2;
+                let grown = if doubles {
+                    record.read_credit = 0;
+                    (record.recv_target * 2).min(STREAM_WINDOW_BYTES_MAX)
+                } else {
+                    record.recv_target
+                };
                 let increment = record.recv_credit + (grown - record.recv_target);
                 record.recv_target = grown;
                 window_update(out, record.id, increment);
@@ -755,7 +766,7 @@ impl Connection {
         let id = StreamId(stream.id);
         self.credit_connection(header.length, out);
         if padding > 0 {
-            self.credit_stream(id.0, padding, out);
+            self.credit_stream(id.0, padding, false, out);
         }
         if ends {
             self.end_recv(at);
@@ -1166,7 +1177,8 @@ impl Connection {
                 return Err(Violation::WindowIncrement);
             }
             let credited = self.unreturned > 0;
-            self.unreturned = (self.unreturned - increment).max(0);
+            let charge = increment.max(signed(PROGRESS_BYTES_MIN));
+            self.unreturned = (self.unreturned - charge).max(0);
             self.send_window += increment;
             if self.send_window > signed(WINDOW_LIMIT) {
                 return Err(Violation::FlowControl);
@@ -1184,7 +1196,8 @@ impl Connection {
             return Ok(false);
         };
         let credited = stream.unreturned > 0;
-        stream.unreturned = (stream.unreturned - increment).max(0);
+        let charge = increment.max(signed(PROGRESS_BYTES_MIN));
+        stream.unreturned = (stream.unreturned - charge).max(0);
         stream.send_window += increment;
         let error = if increment == 0 {
             Some(StreamError::WindowIncrement)

@@ -15,6 +15,8 @@ The http2 library has no release, and its API might change before 0.1.0.
 
 ### Changed
 
+- Padding returns window without counting towards a stream's doubling, so a server can't grow an unread stream's window by padding its DATA.
+- A WINDOW_UPDATE or late DATA frame counts as progress only while it spends at least `PROGRESS_BYTES_MIN` of what the client sent or left open.
 - A stream's window starts at 131,072 bytes and doubles to `STREAM_WINDOW_BYTES_MAX`, 1,048,576, as its reader takes data, so a hostile server can make a connection hold far less than 100 MiB.
 - The idle-frame allowance refills by one each `IDLE_REFILL_MS`, passed in through the new `Connection::advance`. A WINDOW_UPDATE counts as progress while sent DATA waits for window, and DATA on a stream the client reset counts as progress up to the window that stream left open.
 - A header block that copies more than `hpack::copied_bytes_max` bytes fails with the new `HpackError::Expansion`, and `Decoded::copied_bytes` reports the count.

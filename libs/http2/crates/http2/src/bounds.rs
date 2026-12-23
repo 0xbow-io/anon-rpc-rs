@@ -9,6 +9,7 @@ pub const PEER_STREAMS_ASSUMED: u32 = 100;
 pub const INTERIM_HEADS_MAX: u32 = 16;
 pub const IDLE_FRAMES_MAX: u32 = 128;
 pub const IDLE_REFILL_MS: u64 = 100;
+pub const PROGRESS_BYTES_MIN: u32 = 1024;
 pub const ANSWERS_UNSENT_MAX: u32 = 32;
 pub const PINGS_UNANSWERED_MAX: u32 = 4;
 pub const REQUEST_FIELDS_MAX: usize = 101;
