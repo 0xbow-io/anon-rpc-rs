@@ -40,6 +40,8 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch
 
 Android builds also need the NDK that Flutter's Android toolchain uses: the hook links each library with that NDK's clang wrapper for the target and the app's minimum API level. To use the checkout, depend on `packages/flutter` as a path dependency.
 
+On iOS and macOS, the package is also a plugin whose pod, `darwin/anon_rpc_rs.podspec`, carries the library's privacy manifest in `anon_rpc_rs_privacy.bundle`. Flutter's native assets give the library's framework no place for one. The manifest is the Swift SDK's: no tracking, no collected data, and file timestamps with reason `C617.1`. The plugin has no Swift package, because Flutter names a plugin's package after its directory, and the package's directory isn't named `anon_rpc_rs`. A build that uses Swift Package Manager builds this plugin with CocoaPods and warns about it.
+
 ## Quick start
 
 The following example calls `eth_blockNumber` over Tor:

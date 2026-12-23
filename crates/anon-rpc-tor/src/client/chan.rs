@@ -3,6 +3,7 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::net::SocketAddr;
 
+use super::pad::Padding;
 use super::span::Component;
 use super::{Client, ConnId, Output, Transport};
 use crate::channel::{Clock, Skew, Target};
@@ -42,6 +43,7 @@ pub(crate) struct Chan<S: Tls> {
     pub(crate) relay: RelayIds,
     pub(crate) phase: Phase<S>,
     pub(crate) open: bool,
+    pub(crate) padding: Padding,
 }
 
 impl<S: Tls> Chan<S> {
@@ -85,6 +87,10 @@ impl<S: Tls> Chans<S> {
             .map(|chan| &chan.relay)
     }
 
+    pub(crate) fn paddings(&self) -> impl Iterator<Item = Padding> + '_ {
+        self.map.values().map(|chan| chan.padding)
+    }
+
     pub(crate) fn is_open(&self, conn: ConnId) -> bool {
         self.map.get(&conn).is_some_and(|chan| chan.open)
     }
@@ -118,6 +124,7 @@ impl<S: Tls> Chans<S> {
                 relay,
                 phase: Phase::Connecting(Connecting { target, address }),
                 open: false,
+                padding: Padding::Unused,
             };
             self.map.insert(id, chan);
             assert!(self.map.len() <= CHANNELS_MAX);
@@ -191,6 +198,7 @@ impl<T: Transport> Client<T> {
                 relay: chan.relay,
                 phase,
                 open: chan.open,
+                padding: chan.padding,
             },
         );
         self.span(Component::Channel, "tcp-open", "");
@@ -323,6 +331,11 @@ impl<T: Transport> Client<T> {
                 tag,
                 ..
             } => self.on_stream_data(conn, circ_id, stream_id, hop, &tag),
+            Note::HalfClosedData { circ_id, hop, tag } => {
+                if let Some(circ) = self.circs.by_wire(conn, circ_id) {
+                    self.note_cell_received(circ, hop, &tag);
+                }
+            }
             Note::Ended {
                 circ_id,
                 stream_id,
@@ -354,6 +367,7 @@ impl<T: Transport> Client<T> {
             return;
         }
         self.emit(Output::Send { conn, bytes });
+        self.padding_note_sent(conn);
     }
 
     pub(crate) fn flush_all(&mut self) {

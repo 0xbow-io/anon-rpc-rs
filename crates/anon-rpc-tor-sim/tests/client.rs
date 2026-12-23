@@ -73,6 +73,10 @@ const SILENT_EXIT_SEEDS: &[u64] = &[2, 19, 27];
 
 const TORN_APPEND_SEEDS: &[u64] = &[3, 5];
 
+const LARGE_ONION_SEEDS: &[u64] = &[0, 1];
+
+const PADDING_TIE_SEEDS: &[u64] = &[3, 13];
+
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
 }
@@ -113,6 +117,11 @@ fn canary_fails(name: &str, seed: u64) -> bool {
 
 fn large_fails(seed: u64) -> bool {
     let outcome = client::run_plan(seed, client::large_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
+fn large_onion_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::large_onion_plan(seed));
     matches!(verdict(&outcome), Verdict::Fail(_))
 }
 
@@ -279,6 +288,18 @@ fn special_worlds_pass() {
             panic!("torn append seed {seed}: {:?}", verdict(&outcome));
         };
     }
+    for &seed in LARGE_ONION_SEEDS {
+        let outcome = client::run_plan(seed, client::large_onion_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("large onion seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+    for &seed in PADDING_TIE_SEEDS {
+        let outcome = slower_than_history(seed, LATE_FASTEST_MS, RESET_KEYS);
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("padding tie seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
 }
 
 #[test]
@@ -326,6 +347,11 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             .iter()
             .find(|&&seed| canary_fails(name, seed))
             .or_else(|| LARGE_SEEDS.iter().find(|&&seed| large_fails(seed)))
+            .or_else(|| {
+                LARGE_ONION_SEEDS
+                    .iter()
+                    .find(|&&seed| large_onion_fails(seed))
+            })
             .or_else(|| {
                 DEAD_FALLBACK_SEEDS
                     .iter()
@@ -759,7 +785,7 @@ fn a_guard_that_hangs_up_resets_every_open_stream_with_a_kind() {
     }
 }
 
-const CBT_SEEDS: &[u64] = &[0, 1];
+const CBT_SEEDS: &[u64] = &[0, 1, 15];
 
 const STORED_TIMES: usize = 200;
 
@@ -778,7 +804,7 @@ const LATE_FASTEST_MS: u32 = 60;
 
 const LATE_KEYS: &[u64] = &[4, 8];
 
-const LATE_SEEDS: &[u64] = &[0];
+const LATE_SEEDS: &[u64] = &[15];
 
 fn whole_builds_ms(outcome: &Outcome) -> Vec<u64> {
     let mut builds: Vec<u64> = outcome

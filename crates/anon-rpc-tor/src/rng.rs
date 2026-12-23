@@ -11,6 +11,28 @@ const _: () = assert!(PADDING_AES_KEY_LEN <= PADDING_KEY_LEN);
 pub struct Drbg {
     stream: Shake256Reader,
     padding: Padding,
+    timer: Shake256Reader,
+}
+
+fn timer_stream(seed: &[u8]) -> Shake256Reader {
+    let mut xof = Shake256::new();
+    xof.update(b"anon-rpc-tor drbg timer");
+    xof.update(seed);
+    xof.finalize()
+}
+
+fn below_from(stream: &mut Shake256Reader, bound: u64) -> Result<u64, RetriesExhausted> {
+    assert!(bound > 0);
+    let zone = u64::MAX - (u64::MAX % bound);
+    for _ in 0..RETRIES_MAX {
+        let mut word = [0u8; 8];
+        stream.squeeze(&mut word);
+        let value = u64::from_be_bytes(word);
+        if value < zone {
+            return Ok(value % bound);
+        }
+    }
+    Err(RetriesExhausted)
 }
 
 struct Padding {
@@ -44,7 +66,12 @@ impl Drbg {
         xof.update(seed);
         let mut stream = xof.finalize();
         let padding = padding_stream(&mut stream);
-        Self { stream, padding }
+        let timer = timer_stream(seed);
+        Self {
+            stream,
+            padding,
+            timer,
+        }
     }
 
     pub fn reseed(&mut self, seed: &[u8; SEED_LEN]) {
@@ -54,6 +81,7 @@ impl Drbg {
         xof.update(b"anon-rpc-tor drbg reseed");
         xof.update(&carried);
         xof.update(seed);
+        self.timer = timer_stream(&carried);
         carried.fill(0);
         self.stream = xof.finalize();
         self.padding = padding_stream(&mut self.stream);
@@ -79,15 +107,11 @@ impl Drbg {
     }
 
     pub fn below(&mut self, bound: u64) -> Result<u64, RetriesExhausted> {
-        assert!(bound > 0);
-        let zone = u64::MAX - (u64::MAX % bound);
-        for _ in 0..RETRIES_MAX {
-            let value = u64::from_be_bytes(self.array());
-            if value < zone {
-                return Ok(value % bound);
-            }
-        }
-        Err(RetriesExhausted)
+        below_from(&mut self.stream, bound)
+    }
+
+    pub(crate) fn timer_below(&mut self, bound: u64) -> Result<u64, RetriesExhausted> {
+        below_from(&mut self.timer, bound)
     }
 }
 

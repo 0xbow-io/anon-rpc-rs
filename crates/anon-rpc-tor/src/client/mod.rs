@@ -5,6 +5,7 @@ mod fetch;
 mod mdfetch;
 mod netdir;
 mod onion;
+mod pad;
 mod progress;
 mod span;
 mod store;
@@ -24,6 +25,7 @@ use crate::rng::{Drbg, SEED_LEN};
 
 pub use boot::{ATTEMPT_OUTLIVED, BOOT_RESTARTS_MAX};
 pub use fetch::{DECODED_LEN_MAX, decode_dir_response};
+pub use pad::{ITO_HIGH_MS_DEFAULT, ITO_LOW_MS_DEFAULT, ITO_MS_MAX};
 pub use span::{Component, SPAN_DETAIL_LEN_MAX, Span};
 pub use store::{MD_FILE_WASTE_PERCENT_MAX, md_file_lines};
 pub use transport::{LinkTransport, Transport, date_time};
@@ -386,6 +388,7 @@ impl<T: Transport> Client<T> {
             ("preemptive", self.boot.preemptive_wake_ms()),
             ("hedge", self.boot.md.hedge_wake_ms()),
             ("flush", self.store.flush_at_ms()),
+            ("padding", self.next_padding_ms()),
         ]
         .into_iter()
         .filter_map(|(name, at)| at.map(|at_ms| (at_ms, name)))
@@ -542,6 +545,7 @@ impl<T: Transport> Client<T> {
         self.boot_tick();
         self.serve_pending();
         self.flush_state(false);
+        self.pad_idle_channels();
     }
 
     fn settle(&mut self) {
@@ -565,6 +569,7 @@ impl<T: Transport> Client<T> {
             self.boot.preemptive_wake_ms(),
             self.boot.md.hedge_wake_ms(),
             self.store.flush_at_ms(),
+            self.next_padding_ms(),
         ]
         .into_iter()
         .flatten()
