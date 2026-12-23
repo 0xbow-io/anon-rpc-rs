@@ -1,5 +1,5 @@
 # ML-DSA-87 external-interface signing cases written by `vectors/oracle`: fips204
-# 0.5.1's signatures, equal to libcrux-ml-dsa 0.0.12's (pure and SHAKE128) and ml-dsa
+# 0.5.2's signatures, equal to libcrux-ml-dsa 0.0.12's (pure and SHAKE128) and ml-dsa
 # 0.1.2's (pure, deterministic). Fields: case kind sha2_digest seed message ctx
 # rnd(- for {0}^32) signature_sha3 pk_sha3 sk_sha3
 0 pure - 26414827ab3a403787462ca4e170d74bec145e14676e71b8b91f5018f64f217a - - - c8fa3a944b0e9bc4e3f87b24aeb3b140674fd0a57893d35144f9e4166276b90a 7a0b45e663e54c4015a4dfec5b985f7933bdbb86c7e0e6e13fa523d043c7324e 05013bb9c1ae2b47ac7ae90a61b78cb0d4798280053dfda64ccd6980ae41037e

@@ -36,7 +36,7 @@ ct-hex = { path = "../../ct/crates/hex" }
 ml-dsa-verify = { path = "../crates/ml-dsa-verify" }
 ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
 libcrux-ml-dsa = "=0.0.12"
-fips204 = { version = "=0.5.1", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"] }
+fips204 = { version = "=0.5.2", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"] }
 
 [workspace]
 

@@ -138,13 +138,13 @@ macro_rules! oracle {
             let l: Layout = $layout;
             let mut sign_out = format!(
                 "# ML-DSA-{0} external-interface signing cases written by `vectors/oracle`: \
-                 fips204\n# 0.5.1's signatures, equal to libcrux-ml-dsa 0.0.12's (pure and \
+                 fips204\n# 0.5.2's signatures, equal to libcrux-ml-dsa 0.0.12's (pure and \
                  SHAKE128) and ml-dsa\n# 0.1.2's (pure, deterministic). Fields: case kind \
                  sha2_digest seed message ctx\n# rnd(- for {{0}}^32) signature_sha3 pk_sha3 \
                  sk_sha3\n", $set);
             let mut ver_out = format!(
                 "# ML-DSA-{0} external-interface verification cases written by `vectors/oracle`: \
-                 signatures\n# by fips204 0.5.1, every verdict confirmed by fips204, ml-dsa \
+                 signatures\n# by fips204 0.5.2, every verdict confirmed by fips204, ml-dsa \
                  0.1.2 and libcrux-ml-dsa\n# 0.0.12 where they implement the case. The first \
                  record is the key. Then: case kind\n# sha2_digest pk(= for the key) message \
                  ctx signature expect name; kind is pure, sha256,\n# sha512 or shake128; expect \

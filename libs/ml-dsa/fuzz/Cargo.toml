@@ -25,7 +25,7 @@ libfuzzer-sys = "0.4"
 # The oracles. RustCrypto's ml-dsa also generates the keys and signs every input.
 ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
 libcrux-ml-dsa = { version = "=0.0.12", features = ["acvp"], optional = true }
-fips204 = { version = "=0.5.1", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"], optional = true }
+fips204 = { version = "=0.5.2", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"], optional = true }
 # ml-dsa's array type, for its 64-byte message representative.
 hybrid-array = "0.4"
 # The pre-hashes of HashML-DSA, from implementations other than ml-dsa-verify's.
