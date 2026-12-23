@@ -385,9 +385,17 @@ impl World<'_> {
                 })?;
             *count += 1;
         }
-        if let Some(((key, port), count)) = counts.iter().find(|(_, count)| **count != 1) {
+        let evicts = counts.len() > crate::known::KNOWN_CHAINS_MAX;
+        let wrong = |count: u32| count == 0 || (count > 1 && !evicts);
+        if let Some(((key, port), count)) = counts.iter().find(|(_, count)| wrong(**count)) {
             return Err(format!(
                 "key {key} and port {port} checked the chain {count} times in a burst"
+            ));
+        }
+        if total > self.handshakes {
+            return Err(format!(
+                "{total} chain checks for {} handshakes",
+                self.handshakes
             ));
         }
         Ok(total)

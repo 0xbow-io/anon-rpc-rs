@@ -194,7 +194,8 @@ servers' answers reach the calls in seeded pieces and a seeded order, so
 certificates arrive interleaved. Some calls meet an impostor that presents
 the known chain with another key; each must fail its signature check.
 Each isolation key and origin must check the chain exactly once in a
-burst. Later calls take the idle connections back, and each idle connection
+burst while they fit in `KNOWN_CHAINS_MAX`; past it, an evicted chain is
+checked again, never more often than handshakes run. Later calls take the idle connections back, and each idle connection
 must hold at most `IDLE_WIRE_BYTES_MAX`, which the test measures with a
 counting allocator. The `PEER_CANARIES`
 need a TLS peer, so these seeds catch them. To hunt,
