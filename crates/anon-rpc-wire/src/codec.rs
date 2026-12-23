@@ -212,9 +212,7 @@ macro_rules! wire_struct {
         impl Room for $name {
             fn room(&self) -> usize {
                 let mut room: usize = 2;
-                $(room = room
-                    .saturating_add(concat!("\"", $key, "\":,").len())
-                    .saturating_add(wire_struct!(@room $kind (self.$field)));)*
+                $(room = room.saturating_add(wire_struct!(@room $kind $key (self.$field)));)*
                 room
             }
         }
@@ -240,8 +238,14 @@ macro_rules! wire_struct {
     (@take opt $field:ident $key:literal) => { $field.flatten() };
     (@take present $field:ident $key:literal) => { $field };
     (@take text $field:ident $key:literal) => { $field.flatten() };
-    (@room text $value:tt) => { $value.as_deref().map_or(0, escaped_room) };
-    (@room $kind:ident $value:tt) => { Room::room(&$value) };
+    (@room text $key:literal $value:tt) => {
+        $value.as_deref().map_or(0, |text| {
+            escaped_room(text).saturating_add(concat!("\"", $key, "\":,").len())
+        })
+    };
+    (@room $kind:ident $key:literal $value:tt) => {
+        Room::room(&$value).saturating_add(concat!("\"", $key, "\":,").len())
+    };
     (@put req $writer:ident $first:ident $value:tt $key:literal) => {
         $writer.quoted_key(&mut $first, concat!("\"", $key, "\":"));
         $value.encode($writer);
