@@ -433,7 +433,10 @@ fn client_hunt() {
         let outcome = client::run(seed);
         match verdict(&outcome) {
             Verdict::Pass(_) => {}
-            Verdict::Inconclusive(_) => inconclusive += 1,
+            Verdict::Inconclusive(reason) => {
+                inconclusive += 1;
+                println!("inconclusive seed {seed}: {reason}");
+            }
             Verdict::Fail(reason) => {
                 let plan = if std::env::var_os("SIM_SHRINK").is_some() {
                     shrink(seed, outcome.plan)
