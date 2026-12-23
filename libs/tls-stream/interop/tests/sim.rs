@@ -1,11 +1,11 @@
 mod support;
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::future::poll_fn;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use channel::mpsc;
@@ -28,7 +28,7 @@ const ATTEMPTS: u32 = 3;
 const PAYLOAD_BYTES_MAX: u64 = 120_000;
 const CHUNK_BYTES_MAX: u64 = 70_000;
 const HEADER_BYTES: usize = 5;
-const PIECE_BYTES_MAX: u64 = 1_200;
+const CUTS_PER_FLUSH_MAX: u64 = 1;
 const COALESCED_READS_MAX: u64 = 4;
 const SETTLE_MS: u64 = 1_000;
 const HOST: &str = "rpc.sim";
@@ -78,29 +78,46 @@ struct Outcome {
     checks: [u32; 2],
 }
 
-#[derive(Clone, Default)]
-struct Store {
-    chains: Arc<Mutex<Vec<KnownChain>>>,
-    checks: Arc<[AtomicU32; 2]>,
+struct Kept {
+    chains: Vec<KnownChain>,
+    checks: [u32; 2],
 }
 
-impl Store {
-    fn checks(&self) -> [u32; 2] {
-        [0, 1].map(|at| self.checks[at].load(Ordering::Relaxed))
-    }
-
-    fn memo(&self, partition: usize) -> Box<dyn ChainMemo> {
-        assert!(partition < PARTITIONS.len(), "a partition the seeds name");
-        Box::new(Memo {
-            partition,
-            store: self.clone(),
+thread_local! {
+    static KEPT: RefCell<Kept> = const {
+        RefCell::new(Kept {
+            chains: Vec::new(),
+            checks: [0; 2],
         })
-    }
+    };
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a simulated world runs on one thread, so each test thread keeps its own memo store"
+)]
+fn with_kept<R>(body: impl FnOnce(&mut Kept) -> R) -> R {
+    KEPT.with_borrow_mut(body)
+}
+
+fn fresh_store() {
+    with_kept(|kept| {
+        kept.chains.clear();
+        kept.checks = [0; 2];
+    });
+}
+
+fn checks() -> [u32; 2] {
+    with_kept(|kept| kept.checks)
+}
+
+fn memo(partition: usize) -> Box<dyn ChainMemo> {
+    assert!(partition < PARTITIONS.len(), "a partition the seeds name");
+    Box::new(Memo { partition })
 }
 
 struct Memo {
     partition: usize,
-    store: Store,
 }
 
 impl ChainMemo for Memo {
@@ -109,20 +126,22 @@ impl ChainMemo for Memo {
     }
 
     fn recall(&self, digest: &ChainDigest) -> Option<KnownChain> {
-        let chains = self.store.chains.lock().expect("one thread");
-        chains
-            .iter()
-            .find(|known| known.digest() == digest)
-            .cloned()
+        with_kept(|kept| {
+            kept.chains
+                .iter()
+                .find(|known| known.digest() == digest)
+                .cloned()
+        })
     }
 
     fn record(&self, chain: KnownChain) {
-        let mut chains = self.store.chains.lock().expect("one thread");
-        if chains.len() == MEMO_CHAINS_MAX {
-            chains.remove(0);
-        }
-        chains.push(chain);
-        self.store.checks[self.partition].fetch_add(1, Ordering::Relaxed);
+        with_kept(|kept| {
+            if kept.chains.len() == MEMO_CHAINS_MAX {
+                kept.chains.remove(0);
+            }
+            kept.chains.push(chain);
+            kept.checks[self.partition] += 1;
+        });
     }
 }
 
@@ -216,15 +235,20 @@ async fn exchange_mixed(
 
 async fn write_pieces(net: &dyn Net, stream: &mut dyn ByteStream, out: &[u8]) -> bool {
     let mut rest = out;
-    while !rest.is_empty() {
-        let piece = usize::try_from(1 + draw(net, PIECE_BYTES_MAX)).expect("small");
-        let (now, later) = rest.split_at(piece.min(rest.len()));
+    let cuts = draw(net, CUTS_PER_FLUSH_MAX + 1);
+    for _ in 0..cuts {
+        let length = u64::try_from(rest.len()).expect("small");
+        if length < 2 {
+            break;
+        }
+        let at = usize::try_from(1 + draw(net, length - 1)).expect("small");
+        let (now, later) = rest.split_at(at);
         if write_all(stream, now).await.is_err() {
             return false;
         }
         rest = later;
     }
-    true
+    rest.is_empty() || write_all(stream, rest).await.is_ok()
 }
 
 async fn flush(
@@ -472,12 +496,7 @@ async fn wrong_name(net: Arc<dyn Net>, config: Arc<TlsConfig>) -> Report {
     }
 }
 
-fn spawn_clients(
-    net: &Arc<dyn Net>,
-    config: &Arc<TlsConfig>,
-    store: &Store,
-    reports: &mpsc::Sender<Report>,
-) {
+fn spawn_clients(net: &Arc<dyn Net>, config: &Arc<TlsConfig>, reports: &mpsc::Sender<Report>) {
     let roles = [(ECHO_CLIENTS, b'E'), (CUT_CLIENTS, b'T')];
     let mut spawned = 0_usize;
     for (count, mode) in roles {
@@ -485,7 +504,7 @@ fn spawn_clients(
             let (net_task, config, reports) =
                 (Arc::clone(net), Arc::clone(config), reports.clone());
             let partition = spawned % PARTITIONS.len();
-            let memo = (partition, store.memo(partition));
+            let memo = (partition, memo(partition));
             spawned += 1;
             net.spawn(Box::pin(async move {
                 let report = client(net_task, config, mode, memo)
@@ -525,8 +544,8 @@ fn run(seed: u64, canary: Option<&str>, chain: &Chain) -> Outcome {
     )))
     .expect("the server");
     let (sender, mut receiver) = mpsc::channel(64);
-    let store = Store::default();
-    spawn_clients(&net, &config, &store, &sender);
+    fresh_store();
+    spawn_clients(&net, &config, &sender);
     drop(sender);
     let settle = Arc::clone(&net);
     let finished = world.block_on(async move {
@@ -545,7 +564,7 @@ fn run(seed: u64, canary: Option<&str>, chain: &Chain) -> Outcome {
         reports
     });
     let injected = world.injected();
-    let checks = store.checks();
+    let checks = checks();
     let (verdict, reports) = match finished {
         Ok(reports) => (judge(seed, &reports, injected, checks), reports),
         Err(error) => (Verdict::Fail(error.to_string()), Vec::new()),
@@ -735,14 +754,13 @@ async fn known_connect(
     net: &Arc<dyn Net>,
     config: &Arc<TlsConfig>,
     name: &str,
-    store: &Store,
 ) -> Result<u32, TlsError> {
     let stream = dial(net).await?;
-    let mut tls = connect_known(config, name, stream, net, store.memo(0)).await?;
+    let mut tls = connect_known(config, name, stream, net, memo(0)).await?;
     poll_fn(|context| tls.poll_close(context))
         .await
         .map_err(TlsError::Net)?;
-    Ok(store.checks()[0])
+    Ok(checks()[0])
 }
 
 fn presenting(certs: &[&[u8]], key: Vec<u8>) -> Arc<ServerConfig> {
@@ -803,17 +821,17 @@ fn a_memo_skips_the_check_for_the_same_bytes_name_roots_and_time_alone() {
         server_reports,
     )))
     .expect("the server");
-    let store = Store::default();
+    fresh_store();
     let outcomes = world
         .block_on(async {
-            let first = known_connect(&net, &config, HOST, &store).await;
-            let again = known_connect(&net, &config, HOST, &store).await;
-            let renamed = known_connect(&net, &config, WRONG_HOST, &store).await;
-            let other_roots = known_connect(&net, &same_root, HOST, &store).await;
-            let changed = known_connect(&net, &config, HOST, &store).await;
-            let impostor = known_connect(&net, &config, HOST, &store).await;
+            let first = known_connect(&net, &config, HOST).await;
+            let again = known_connect(&net, &config, HOST).await;
+            let renamed = known_connect(&net, &config, WRONG_HOST).await;
+            let other_roots = known_connect(&net, &same_root, HOST).await;
+            let changed = known_connect(&net, &config, HOST).await;
+            let impostor = known_connect(&net, &config, HOST).await;
             world.set_unix_time_s(UNIX_S_YEAR_5000);
-            let late = known_connect(&net, &config, HOST, &store).await;
+            let late = known_connect(&net, &config, HOST).await;
             [first, again, renamed, other_roots, changed, impostor, late]
         })
         .expect("the run ends");
@@ -835,7 +853,7 @@ fn a_memo_skips_the_check_for_the_same_bytes_name_roots_and_time_alone() {
          the server's signature is checked every time"
     );
     assert_eq!(
-        store.checks(),
+        checks(),
         [3, 0],
         "the impostor reused the chain check and failed its signature, and a failed check records nothing"
     );

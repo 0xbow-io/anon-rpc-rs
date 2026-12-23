@@ -99,10 +99,11 @@ impl Shelf {
         owns(&self.core, held)
     }
 
-    pub(crate) fn put(&self, conn: Box<Conn>) {
+    pub(crate) fn put(&self, mut conn: Box<Conn>) {
         if self.is_closed() || sim_canary!("shelf-drops-every-connection") {
             return;
         }
+        conn.rest();
         let keyed_epoch = self.core.epoch_of(&conn.origin);
         let idle = Idle { conn, keyed_epoch };
         let refused = with_held(|held| {

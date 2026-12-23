@@ -2194,6 +2194,12 @@ fn worker_seeds_catch_canaries() {
         "shelf-drops-every-connection",
         "connections for",
     );
+    catches(
+        "worker",
+        run_worker,
+        "inbox-rest-keeps-a-byte",
+        "a call failed",
+    );
 }
 
 #[test]
