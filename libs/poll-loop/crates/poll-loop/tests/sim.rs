@@ -168,6 +168,32 @@ async fn timer(net: Arc<dyn Net>, reports: mpsc::Sender<Report>) {
     reports.send(report).await.ok();
 }
 
+const PANIC_AT_MS_MAX: u64 = 400;
+const PLANTED_PANIC: &str = "a planted panic on the loop";
+
+fn quiet_planted_panics() {
+    static QUIET: std::sync::Once = std::sync::Once::new();
+    QUIET.call_once(|| {
+        let shown = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let payload = info.payload();
+            let text = payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| payload.downcast_ref::<&str>().copied());
+            if text != Some(PLANTED_PANIC) {
+                shown(info);
+            }
+        }));
+    });
+}
+
+async fn panicker(net: Arc<dyn Net>) {
+    let at_ms = net.now_ms() + draw(&*net, PANIC_AT_MS_MAX);
+    let slept = net.sleep_until_ms(at_ms).await;
+    assert!(slept.is_err(), "{PLANTED_PANIC}");
+}
+
 async fn storage(net: &dyn Net) -> Result<(), String> {
     let bytes = vec![7_u8; 3];
     net.store("guards", bytes.clone())
@@ -183,6 +209,7 @@ async fn storage(net: &dyn Net) -> Result<(), String> {
 }
 
 fn run(seed: u64, canary: Option<&str>) -> Outcome {
+    quiet_planted_panics();
     let world = World::new(seed);
     assert!(world.arm(canary), "a known canary");
     world.set_faults(faults(seed));
@@ -208,6 +235,8 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
         net.spawn(Box::pin(timer(Arc::clone(&net), sender.clone())))
             .expect("a timer");
     }
+    net.spawn(Box::pin(panicker(Arc::clone(&net))))
+        .expect("a panicking task");
     drop(sender);
     let finished = world.block_on(async {
         let stored = storage(&*net).await;

@@ -1,10 +1,11 @@
 use std::future::Future;
+use std::panic::AssertUnwindSafe;
 use std::pin::pin;
 use std::sync::{Arc, Weak};
 use std::task::{Context, Poll, Wake, Waker};
 
 use super::trace::Event;
-use super::{Inner, STEPS_MAX, SimError, State};
+use super::{Inner, STEPS_MAX, SimError, State, sim_canary};
 use crate::bounds::TASKS_MAX;
 use crate::seam::{Bound, BoxFuture, NetError};
 
@@ -95,6 +96,11 @@ impl State {
         }
     }
 
+    fn stop_every_task(&mut self) -> Vec<Option<SimTask>> {
+        self.free.clear();
+        std::mem::take(&mut self.tasks)
+    }
+
     fn retire(&mut self, slot: u32) {
         if let Some(place) = self.tasks.get_mut(index(slot)) {
             *place = None;
@@ -117,12 +123,21 @@ fn poll_task(inner: &Arc<Inner>, slot: u32, generation: u64) {
     };
     let waker = waker(inner, TaskKey::Task { slot, generation });
     let mut context = Context::from_waker(&waker);
-    if future.as_mut().poll(&mut context).is_pending() {
+    let polled = std::panic::catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(&mut context)));
+    if matches!(polled, Ok(Poll::Pending)) {
         inner.state.with(|state| state.put_back(slot, future));
         return;
     }
+    let ends_the_loop = polled.is_err()
+        && inner
+            .state
+            .with(|state| sim_canary!(state, "panic-ends-the-loop"));
     inner.state.with(|state| state.retire(slot));
     drop(future);
+    if ends_the_loop {
+        let stopped = inner.state.with(State::stop_every_task);
+        drop(stopped);
+    }
 }
 
 pub(super) fn block_on<F: Future>(inner: &Arc<Inner>, future: F) -> Result<F::Output, SimError> {

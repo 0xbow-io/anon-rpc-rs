@@ -70,6 +70,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A caller that stops turning its driver keeps the edges routed to it instead of handing them back.",
     },
     Canary {
+        name: "panic-ends-the-loop",
+        sentence: "A task that panics ends every task on its loop, as a loop without a guard around each poll would.",
+    },
+    Canary {
         name: "turn-drops-an-edge",
         sentence: "A driver's turn wakes every waiting caller but the last edge it took.",
     },
