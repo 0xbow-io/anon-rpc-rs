@@ -68,6 +68,10 @@ pub enum Event {
         circuit: (usize, u32),
         with_begin: bool,
     },
+    FirstTurn {
+        request: u64,
+        overtaken: u32,
+    },
     MicrodescRequest {
         with_begin: bool,
     },
@@ -101,6 +105,12 @@ const REQUEST_LEN_MAX: usize = 32_768;
 const FIXED_SENDME_INC_CELLS: u32 = 100;
 const STREAM_SENDME_INC_CELLS: u32 = 50;
 const TRUNCATED_EXTENSIONS: [u8; 1] = [1];
+
+fn request_of(host: &str) -> Option<u64> {
+    let (name, _) = host.split_once(".sim")?;
+    let (_, request) = name.rsplit_once("-req")?;
+    request.parse().ok()
+}
 
 fn extensions_ok(message: &[u8]) -> bool {
     let Some((&count, mut rest)) = message.split_first() else {
@@ -136,8 +146,14 @@ pub struct Hop {
     sendme_inc: u32,
     data_cells: u32,
     stream_cells: BTreeMap<u16, u32>,
+    waiting: BTreeMap<u16, Waiting>,
     rend_cookie: Option<[u8; COOKIE_LEN]>,
     joined: Option<Joined>,
+}
+
+struct Waiting {
+    request: u64,
+    overtaken: BTreeMap<u16, u32>,
 }
 
 pub struct Joined {
@@ -154,6 +170,8 @@ pub struct Link {
     pub circuits: BTreeMap<u32, usize>,
     carried: bool,
     extended: bool,
+    taken: usize,
+    written_from: BTreeMap<u64, usize>,
 }
 
 impl Link {
@@ -166,7 +184,20 @@ impl Link {
             circuits: BTreeMap::new(),
             carried: false,
             extended: false,
+            taken: 0,
+            written_from: BTreeMap::new(),
         }
+    }
+
+    pub fn note_first_write(&mut self, request: u64) {
+        let sent = self.taken + self.from_client.len();
+        self.written_from.entry(request).or_insert(sent);
+    }
+
+    fn overtakes(&self, request: u64) -> bool {
+        self.written_from
+            .get(&request)
+            .is_some_and(|from| self.taken > *from)
     }
 }
 
@@ -286,6 +317,7 @@ impl Network {
             };
             let (circ_id, command, body) = (raw.circ_id, raw.command, raw.body.to_owned());
             link.from_client.drain(..used);
+            link.taken += used;
             self.on_cell(
                 link,
                 &RawCell {
@@ -451,6 +483,7 @@ impl Network {
             },
             data_cells: 0,
             stream_cells: BTreeMap::new(),
+            waiting: BTreeMap::new(),
             rend_cookie: None,
             joined: None,
         }));
@@ -546,7 +579,7 @@ impl Network {
                 self.dir_data(link, at, stream_id, &data);
             }
             Some(RelayCommand::Begin) => {
-                self.log_begin(link, at, &data);
+                self.log_begin(link, at, stream_id, &data);
                 let relay = self.hop(at).relay;
                 if self.relays[relay].behavior == Behavior::SilentExit {
                     return;
@@ -566,6 +599,7 @@ impl Network {
             }
             Some(RelayCommand::Data) => {
                 if self.hop(at).streams.contains(&stream_id) {
+                    self.log_turn(link, at, stream_id);
                     if self.fed.insert((at, stream_id)) {
                         let with_begin = self.begun_now.contains(&(at, stream_id));
                         let first = self.first_hop(at);
@@ -590,6 +624,7 @@ impl Network {
                 self.hop(at).streams.retain(|&s| s != stream_id);
                 self.hop(at).dir_streams.remove(&stream_id);
                 self.hop(at).stream_cells.remove(&stream_id);
+                self.hop(at).waiting.remove(&stream_id);
             }
             Some(RelayCommand::EstablishRendezvous) => {
                 self.log_onion(at, command, &data);
@@ -726,7 +761,20 @@ impl Network {
         panic!("a hop chain longer than every hop");
     }
 
-    fn log_begin(&mut self, link: &Link, at: usize, data: &[u8]) {
+    fn log_turn(&mut self, link: &Link, at: usize, stream_id: u16) {
+        let hop = self.hop(at);
+        let turn = hop.waiting.remove(&stream_id);
+        let queued = hop.waiting.values_mut();
+        for waiting in queued.filter(|waiting| link.overtakes(waiting.request)) {
+            *waiting.overtaken.entry(stream_id).or_insert(0) += 1;
+        }
+        if let Some(Waiting { request, overtaken }) = turn {
+            let overtaken = overtaken.into_values().max().unwrap_or(0);
+            self.events.push(Event::FirstTurn { request, overtaken });
+        }
+    }
+
+    fn log_begin(&mut self, link: &Link, at: usize, stream_id: u16, data: &[u8]) {
         let end = data
             .iter()
             .position(|&byte| byte == 0)
@@ -738,6 +786,11 @@ impl Network {
         let first = self.first_hop(at);
         let circ_id = self.hop(first).circ_id;
         let exit = self.hop(at).relay;
+        if let Some(request) = request_of(&host) {
+            let overtaken = BTreeMap::new();
+            let waiting = Waiting { request, overtaken };
+            self.hop(at).waiting.insert(stream_id, waiting);
+        }
         self.events.push(Event::Begin {
             circuit: (link.relay, circ_id),
             exit,

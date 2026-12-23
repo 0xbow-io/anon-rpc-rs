@@ -178,6 +178,7 @@ pub fn network_plan(plan: &Plan) -> client::Plan {
         stored_cbt: None,
         idle_ms: 0,
         exit: client::Exit::Close,
+        joining: Vec::new(),
     }
 }
 

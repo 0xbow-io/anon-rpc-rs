@@ -345,6 +345,11 @@ fn stream_checks_catch() -> Option<&'static u64> {
                 .iter()
                 .find(|&&seed| throttled_check(seed).is_err())
         })
+        .or_else(|| {
+            BACKLOG_SEEDS
+                .iter()
+                .find(|&&seed| backlog_check(seed).is_err())
+        })
 }
 
 fn shrink(seed: u64, mut plan: Plan) -> Plan {
@@ -658,6 +663,33 @@ fn queued_opens_share_a_building_circuit_and_survive_its_loss() {
             "silent relay seed {seed}: no shared circuit failed"
         );
     }
+}
+
+const BACKLOG_SEEDS: &[u64] = &[0, 1, 2, 3];
+
+fn backlog_check(seed: u64) -> Result<(), String> {
+    let outcome = client::run_plan(seed, client::backlog_plan(seed));
+    let observed = &outcome.observed;
+    let wait = observed
+        .join_answered_ms
+        .zip(observed.joined_ms)
+        .map(|(answered_ms, joined_ms)| answered_ms - joined_ms);
+    println!("backlog seed {seed}: the joining stream's first byte took {wait:?} ms");
+    if wait.is_none() {
+        return Err(format!(
+            "backlog seed {seed}: no stream joined the backlog and got an answer"
+        ));
+    }
+    passes("backlog", seed, &outcome)
+}
+
+#[test]
+fn a_stream_that_joins_a_backlog_waits_one_turn() {
+    let failures: Vec<String> = BACKLOG_SEEDS
+        .iter()
+        .filter_map(|&seed| backlog_check(seed).err())
+        .collect();
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 const HANG_UP_SEEDS: &[u64] = &[0, 1, 2];

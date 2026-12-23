@@ -32,6 +32,7 @@ pub(crate) const OUTBOX_LEN_MAX: usize = 1 << 20;
 pub(crate) const HOST_LEN_MAX: usize = 255;
 pub(crate) const BEGIN_FLAGS: u32 = 1;
 pub(crate) const CELLS_PER_PUMP_MAX: u32 = 4_096;
+pub(crate) const TURNS_PER_PUMP_MAX: u32 = CELLS_PER_PUMP_MAX;
 
 const _: () = assert!(PENDING_MAX <= STREAMS_PER_CIRCUIT_MAX as usize);
 
@@ -1039,8 +1040,38 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn pump_streams(&mut self, circ: CircId) {
-        for id in self.streams.on_circuit(circ) {
-            self.pump_stream(id);
+        let mut waiting = self.streams.on_circuit(circ);
+        if sim_canary!("client-oldest-stream-drains-first") {
+            return waiting.into_iter().for_each(|id| self.pump_stream(id));
+        }
+        if let Some(last) = self.circs.get(circ).and_then(|circ| circ.last_served) {
+            let next = waiting.partition_point(|id| *id <= last);
+            waiting.rotate_left(next);
+        }
+        for _ in 0..TURNS_PER_PUMP_MAX {
+            if waiting.is_empty() {
+                return;
+            }
+            waiting.retain(|id| self.take_turn(circ, *id));
+        }
+    }
+
+    fn take_turn(&mut self, circ: CircId, id: StreamId) -> bool {
+        match self.pump_cell(id) {
+            Ok(true) => {
+                if let Some(circ) = self.circs.get_mut(circ) {
+                    circ.last_served = Some(id);
+                }
+                true
+            }
+            Ok(false) => {
+                self.finish_stream(id);
+                false
+            }
+            Err(kind) => {
+                self.end_stream(id, Some(kind));
+                false
+            }
         }
     }
 
@@ -1052,6 +1083,10 @@ impl<T: Transport> Client<T> {
                 Err(kind) => return self.end_stream(id, Some(kind)),
             }
         }
+        self.finish_stream(id);
+    }
+
+    fn finish_stream(&mut self, id: StreamId) {
         let Some(stream) = self.streams.map.get(&id) else {
             return;
         };
