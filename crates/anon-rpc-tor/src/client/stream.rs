@@ -1,4 +1,6 @@
 use alloc::collections::{BTreeMap, VecDeque};
+use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
@@ -557,7 +559,8 @@ impl<T: Transport> Client<T> {
             circ.streams += 1;
             circ.dirty_since_ms.get_or_insert(now_ms);
         }
-        self.span(Component::Stream, "begin", "");
+        let detail = self.circuit_detail(circ);
+        self.span(Component::Stream, "begin", &detail);
         let early = self.early_flow(circ, &pending);
         pending.wake_ms = Some(answer_by_ms(&pending, now_ms));
         pending.begins = pending.begins.saturating_add(1);
@@ -644,6 +647,16 @@ impl<T: Transport> Client<T> {
         let (conn, wire) = (circ.conn, circ.wire()?);
         let (mux, _) = self.chans.get_mut(conn)?.conn()?.split()?;
         mux.tunnel(wire)?.streams.open(kind, hop).ok()
+    }
+
+    pub(crate) fn circuit_detail(&mut self, circ: CircId) -> String {
+        let streams = self
+            .circs
+            .get(circ)
+            .and_then(|c| Some((c.conn, c.wire()?)))
+            .and_then(|(conn, wire)| self.tunnel_streams(conn, wire))
+            .map_or(0, |streams| streams.len());
+        format!("circ={} streams={streams}", circ.0)
     }
 
     fn tunnel_streams(&mut self, conn: ConnId, wire: u32) -> Option<&mut crate::stream::StreamMap> {
@@ -1112,12 +1125,7 @@ impl<T: Transport> Client<T> {
         if unsent == 0 || !flow.can_send_data() {
             return Ok(false);
         }
-        let circ_ok = self
-            .circs
-            .get(stream.circ)
-            .and_then(|circ| circ.cc.as_ref())
-            .is_some_and(crate::congestion::CongestionControl::can_send);
-        if !circ_ok {
+        if !self.circs.window_open(stream.circ, now_us / 1_000) {
             return Ok(false);
         }
         let wanted = u64::try_from(unsent.min(RELAY_DATA_MAX)).unwrap_or(0);
