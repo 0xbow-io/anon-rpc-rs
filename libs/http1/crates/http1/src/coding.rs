@@ -7,10 +7,11 @@ pub const DECODED_PER_WIRE_MAX: u64 = 128;
 pub const DECODED_BYTES_FREE: u64 = 1 << 20;
 pub const DECODE_PASSES_MAX: u32 = 64;
 const ROOM_MIN_BYTES: usize = 4 << 10;
+const ROOM_MAX_BYTES: usize = 16 << 10;
+const WINDOW_HELD_MAX_BYTES: usize = WINDOW_BYTES + ROOM_MAX_BYTES;
 const GZIP_NAMES: [&[u8]; 2] = [b"gzip", b"x-gzip"];
 
-const _: () = assert!(ROOM_MIN_BYTES <= WINDOW_BYTES);
-const _: () = assert!(WINDOW_BYTES <= DECODED_STEP_BYTES_MAX);
+const _: () = assert!(ROOM_MIN_BYTES <= ROOM_MAX_BYTES && ROOM_MAX_BYTES <= DECODED_STEP_BYTES_MAX);
 const _: () = assert!(DECODED_STEP_BYTES_MAX as u64 <= DECODED_BYTES_FREE);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,11 +88,14 @@ impl Gunzip {
     }
 
     fn passes(&mut self, input: &mut &[u8], out: &mut Vec<u8>) -> Result<(), CodingError> {
-        if self.window.len() > WINDOW_BYTES {
-            self.window.drain(..self.window.len() - WINDOW_BYTES);
-        }
         let (out_before_bytes, mut fresh_from) = (out.len(), self.window.len());
         for _ in 0..DECODE_PASSES_MAX {
+            if self.window.len() > WINDOW_BYTES {
+                out.reserve_exact(DECODED_STEP_BYTES_MAX - (out.len() - out_before_bytes));
+                self.flush(out, fresh_from);
+                self.window.drain(..self.window.len() - WINDOW_BYTES);
+                fresh_from = self.window.len();
+            }
             let held_bytes = self.window.len() - fresh_from;
             let written_bytes = out.len() - out_before_bytes + held_bytes;
             let step_left_bytes = DECODED_STEP_BYTES_MAX - written_bytes;
@@ -125,7 +129,14 @@ impl Gunzip {
             Member::Open(inflate) => inflate,
             Member::Between | Member::Failed(_) => Box::new(Inflate::new(Wrapper::Gzip)),
         };
-        let room_bytes = step_left_bytes.min(self.window.len().max(ROOM_MIN_BYTES));
+        let room_bytes = step_left_bytes
+            .min(ROOM_MAX_BYTES)
+            .min(self.window.len().max(ROOM_MIN_BYTES));
+        let needed_bytes = self.window.len() + room_bytes;
+        if needed_bytes > self.window.capacity() && needed_bytes > ROOM_MAX_BYTES {
+            self.window
+                .reserve_exact(WINDOW_HELD_MAX_BYTES - self.window.len());
+        }
         let (input_before_bytes, window_before_bytes) = (input.len(), self.window.len());
         let status = match inflate.inflate(input, &mut self.window, room_bytes) {
             Ok(status) => status,
@@ -136,6 +147,10 @@ impl Gunzip {
         };
         let fresh_bytes = self.window.len() - window_before_bytes;
         assert!(fresh_bytes <= room_bytes, "a pass writes within its room");
+        assert!(
+            self.window.len() <= WINDOW_HELD_MAX_BYTES,
+            "the window holds its history and one room"
+        );
         let ended = status == Status::StreamEnd;
         assert!(
             ended || input.is_empty() || fresh_bytes == room_bytes,
