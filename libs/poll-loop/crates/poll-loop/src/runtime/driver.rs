@@ -11,10 +11,15 @@ use super::local::{self, LOOP_HOME, Local};
 use super::readiness;
 use super::shared::Flag;
 use super::{Handle, Runtime};
+use crate::SOCKETS_MAX;
 use crate::seam::NetError;
 use crate::sys;
 
 const WAIT_FOREVER_MS: i32 = -1;
+const EDGES_MAX: usize = 2 * SOCKETS_MAX as usize + 1;
+const TURN_WAITS_MAX: usize = EDGES_MAX / sys::EVENTS_MAX + 1;
+
+const _: () = assert!(TURN_WAITS_MAX * sys::EVENTS_MAX > EDGES_MAX);
 
 pub struct Driver {
     local: Rc<Local>,
@@ -75,7 +80,16 @@ impl Driver {
     }
 
     pub fn turn(&mut self) -> usize {
-        readiness::turn(&self.local, &mut self.events, 0, &mut self.woken, None)
+        let mut found = 0;
+        // Bound: a queue holds at most EDGES_MAX edges, and each wait takes up to EVENTS_MAX.
+        for _ in 0..TURN_WAITS_MAX {
+            found += readiness::turn(&self.local, &mut self.events, 0, &mut self.woken, None);
+            if !self.events.is_full() {
+                return found;
+            }
+        }
+        self.nudge.poller.wake().unwrap_or(());
+        found
     }
 
     pub fn block_on<F: Future>(&mut self, future: F) -> F::Output {

@@ -20,7 +20,7 @@ const READ_DONE: u32 = EPOLLIN | EPOLLRDHUP | EPOLLHUP | EPOLLERR;
 const WRITE_DONE: u32 = EPOLLOUT | EPOLLHUP | EPOLLERR;
 pub(crate) const WAKE_TOKEN: usize = usize::MAX;
 
-const EVENTS_MAX: usize = 64;
+pub(crate) const EVENTS_MAX: usize = 64;
 
 #[cfg_attr(target_arch = "x86_64", repr(C, packed))]
 #[cfg_attr(not(target_arch = "x86_64"), repr(C))]
@@ -64,6 +64,10 @@ impl Events {
 
     pub(crate) fn len(&self) -> usize {
         self.count
+    }
+
+    pub(crate) fn is_full(&self) -> bool {
+        self.count == EVENTS_MAX
     }
 
     pub(crate) fn get(&self, index: usize) -> Option<Readiness> {

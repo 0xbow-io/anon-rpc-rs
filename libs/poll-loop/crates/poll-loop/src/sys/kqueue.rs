@@ -19,7 +19,7 @@ const FD_CLOEXEC: c_int = 1;
 const WAKE_IDENT: usize = 0;
 pub(crate) const WAKE_TOKEN: usize = usize::MAX;
 
-const EVENTS_MAX: usize = 64;
+pub(crate) const EVENTS_MAX: usize = 64;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -95,6 +95,10 @@ impl Events {
 
     pub(crate) fn len(&self) -> usize {
         self.count
+    }
+
+    pub(crate) fn is_full(&self) -> bool {
+        self.count == EVENTS_MAX
     }
 
     pub(crate) fn get(&self, index: usize) -> Option<Readiness> {
