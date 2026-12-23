@@ -1,9 +1,9 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use anon_rpc_tor::cell::{self, CIRC_ID_LEN, CIRC_ID_LEN_VERSIONS, Command, RawCell};
 use anon_rpc_tor::circuit::{DESTROY_REASON_PROTOCOL, Ntor3Request};
 use anon_rpc_tor::congestion::flow::{self, XonRate};
-use anon_rpc_tor::crypt::Body;
+use anon_rpc_tor::crypt::{Body, SendmeTag};
 use anon_rpc_tor::relay::{
     self as relay_msg, HANDSHAKE_NTOR, HANDSHAKE_NTOR_V3, RelayCell, RelayCommand,
 };
@@ -85,6 +85,11 @@ pub enum Event {
         command: u8,
         data: Vec<u8>,
     },
+    FlowFault {
+        relay: usize,
+        role: &'static str,
+        fault: &'static str,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -105,6 +110,8 @@ const END_REASON_EXITPOLICY: u8 = 4;
 const REQUEST_LEN_MAX: usize = 32_768;
 const FIXED_SENDME_INC_CELLS: u32 = 100;
 const STREAM_SENDME_INC_CELLS: u32 = 50;
+const CIRCUIT_WINDOW_CELLS: u32 = 1_000;
+const STREAM_WINDOW_CELLS: u32 = 500;
 const TRUNCATED_EXTENSIONS: [u8; 1] = [1];
 
 fn request_of(host: &str) -> Option<u64> {
@@ -151,6 +158,70 @@ pub struct Hop {
     waiting: BTreeMap<u16, Waiting>,
     rend_cookie: Option<[u8; COOKIE_LEN]>,
     joined: Option<Joined>,
+    acks: Acks,
+    held: VecDeque<(RelayCommand, u16, Vec<u8>)>,
+    role: &'static str,
+}
+
+#[derive(Default)]
+struct Acks {
+    sent: u32,
+    acked: u32,
+    tags: VecDeque<SendmeTag>,
+    stream_sent: BTreeMap<u16, u32>,
+    stream_acked: BTreeMap<u16, u32>,
+}
+
+impl Acks {
+    fn open(&self, inc: u32, stream: u16) -> bool {
+        if self.sent - self.acked * inc >= CIRCUIT_WINDOW_CELLS {
+            return false;
+        }
+        let sent = self.stream_sent.get(&stream).copied().unwrap_or(0);
+        let acked = self.stream_acked.get(&stream).copied().unwrap_or(0);
+        inc != FIXED_SENDME_INC_CELLS
+            || sent - acked * STREAM_SENDME_INC_CELLS < STREAM_WINDOW_CELLS
+    }
+
+    fn sent(&mut self, inc: u32, stream: u16, tag: SendmeTag) -> Option<&'static str> {
+        self.sent += 1;
+        if self.sent.is_multiple_of(inc) {
+            self.tags.push_back(tag);
+        }
+        if self.sent - self.acked * inc > CIRCUIT_WINDOW_CELLS {
+            return Some("data past the circuit window without a SENDME");
+        }
+        if inc != FIXED_SENDME_INC_CELLS {
+            return None;
+        }
+        let sent = self.stream_sent.entry(stream).or_default();
+        *sent += 1;
+        let acked = self.stream_acked.get(&stream).copied().unwrap_or(0);
+        (*sent - acked * STREAM_SENDME_INC_CELLS > STREAM_WINDOW_CELLS)
+            .then_some("data past a stream window without a SENDME")
+    }
+
+    fn sendme(&mut self, inc: u32, stream: u16, data: &[u8]) -> Option<&'static str> {
+        if stream != 0 {
+            if inc != FIXED_SENDME_INC_CELLS {
+                return Some("a stream SENDME at a hop with congestion control");
+            }
+            let acked = self.stream_acked.entry(stream).or_default();
+            *acked += 1;
+            let sent = self.stream_sent.get(&stream).copied().unwrap_or(0);
+            return (*acked * STREAM_SENDME_INC_CELLS > sent)
+                .then_some("a stream SENDME before its window");
+        }
+        let Some(expected) = self.tags.pop_front() else {
+            return Some("a circuit SENDME before its window");
+        };
+        self.acked += 1;
+        match relay_msg::parse_sendme(data) {
+            Ok(Some(tag)) if tag == expected.as_slice() => None,
+            Ok(Some(_)) => Some("a circuit SENDME with another cell's tag"),
+            Ok(None) | Err(_) => Some("a circuit SENDME without a tag"),
+        }
+    }
 }
 
 struct Waiting {
@@ -162,6 +233,7 @@ pub struct Joined {
     layer: ServiceLayer,
     streams: Vec<u16>,
     data_cells: u32,
+    acks: Acks,
 }
 
 pub struct Link {
@@ -350,6 +422,7 @@ impl Network {
             }
             Command::Destroy => {
                 if let Some(hop) = link.circuits.remove(&raw.circ_id) {
+                    self.check_acknowledged(hop);
                     self.drop_chain(hop);
                     self.events.push(Event::Destroyed {
                         circuit: (link.relay, raw.circ_id),
@@ -507,6 +580,9 @@ impl Network {
             waiting: BTreeMap::new(),
             rend_cookie: None,
             joined: None,
+            acks: Acks::default(),
+            held: VecDeque::new(),
+            role: "middle",
         }));
         self.hops.len() - 1
     }
@@ -560,6 +636,25 @@ impl Network {
         );
     }
 
+    fn check_acknowledged(&mut self, first: usize) {
+        let mut at = Some(first);
+        for _ in 0..self.hops.len() {
+            let Some(index) = at else { return };
+            let Some(hop) = self.hops[index].as_ref() else {
+                return;
+            };
+            let unacked = !hop.acks.tags.is_empty()
+                || hop
+                    .joined
+                    .as_ref()
+                    .is_some_and(|joined| !joined.acks.tags.is_empty());
+            at = hop.next;
+            if unacked {
+                self.flow_fault(index, Some("a full window the client never acknowledged"));
+            }
+        }
+    }
+
     fn drop_chain(&mut self, first: usize) {
         let mut at = Some(first);
         for _ in 0..self.hops.len() {
@@ -584,6 +679,16 @@ impl Network {
         let format = self.hop(at).layer.format();
         let cell = format.decode(body).expect("the client frames relay cells");
         let (command, stream_id, data) = (cell.command, cell.stream_id, cell.data.to_vec());
+        let role = match RelayCommand::from_u8(command) {
+            Some(RelayCommand::BeginDir) => Some("directory"),
+            Some(RelayCommand::Begin) => Some("exit"),
+            Some(RelayCommand::EstablishRendezvous) => Some("rendezvous"),
+            Some(RelayCommand::Introduce1) => Some("introduction"),
+            _ => None,
+        };
+        if let Some(role) = role {
+            self.hop(at).role = role;
+        }
         match RelayCommand::from_u8(command) {
             Some(RelayCommand::Extend2) => self.extend(link, at, &data),
             Some(RelayCommand::BeginDir) => {
@@ -660,7 +765,26 @@ impl Network {
                 self.log_onion(at, command, &data);
                 self.introduce(link, at, &data);
             }
+            Some(RelayCommand::Sendme) => {
+                let hop = self.hop(at);
+                let fault = hop.acks.sendme(hop.sendme_inc, stream_id, &data);
+                self.flow_fault(at, fault);
+                self.release_held(link, at);
+            }
             _ => {}
+        }
+    }
+
+    fn flow_fault(&mut self, at: usize, fault: Option<&'static str>) {
+        if let Some(fault) = fault {
+            let hop = self.hop(at);
+            let (relay, role) = (hop.relay, hop.role);
+            let role = if hop.joined.is_some() {
+                "joined rendezvous"
+            } else {
+                role
+            };
+            self.events.push(Event::FlowFault { relay, role, fault });
         }
     }
 
@@ -723,11 +847,54 @@ impl Network {
         stream_id: u16,
         data: &[u8],
     ) {
+        let flow = matches!(
+            command,
+            RelayCommand::Sendme | RelayCommand::Xon | RelayCommand::Xoff
+        );
+        let hop = self.hop(from);
+        let blocked = !hop.held.is_empty()
+            || (command == RelayCommand::Data && !hop.acks.open(hop.sendme_inc, stream_id));
+        if blocked && !flow {
+            hop.held.push_back((command, stream_id, data.to_vec()));
+            return;
+        }
+        self.send_now(link, from, command, stream_id, data);
+    }
+
+    fn release_held(&mut self, link: &mut Link, at: usize) {
+        for _ in 0..self.hop(at).held.len() {
+            let hop = self.hop(at);
+            let Some((command, stream_id, _)) = hop.held.front() else {
+                return;
+            };
+            if *command == RelayCommand::Data && !hop.acks.open(hop.sendme_inc, *stream_id) {
+                return;
+            }
+            let Some((command, stream_id, data)) = hop.held.pop_front() else {
+                return;
+            };
+            self.send_now(link, at, command, stream_id, &data);
+        }
+    }
+
+    fn send_now(
+        &mut self,
+        link: &mut Link,
+        from: usize,
+        command: RelayCommand,
+        stream_id: u16,
+        data: &[u8],
+    ) {
         let format = self.hop(from).layer.format();
         let mut body = format
             .encode(command, stream_id, data, &mut self.rng)
             .expect("the relay frames what its hop's format carries");
-        self.hop(from).layer.originate(&mut body);
+        let tag = self.hop(from).layer.originate(&mut body);
+        if command == RelayCommand::Data {
+            let hop = self.hop(from);
+            let fault = hop.acks.sent(hop.sendme_inc, stream_id, tag);
+            self.flow_fault(from, fault);
+        }
         self.carry_back(link, from, body);
     }
 
@@ -1021,6 +1188,7 @@ impl Network {
             layer: ServiceLayer::new(&introduction.material),
             streams: Vec::new(),
             data_cells: 0,
+            acks: Acks::default(),
         });
         self.pending_back.push((
             at,
@@ -1049,6 +1217,13 @@ impl Network {
                 self.service_data(link, at, &tag);
             }
             Some(RelayCommand::End) => self.joined(at).streams.retain(|&s| s != stream_id),
+            Some(RelayCommand::Sendme) => {
+                let fault = self
+                    .joined(at)
+                    .acks
+                    .sendme(FIXED_SENDME_INC_CELLS, stream_id, &data);
+                self.flow_fault(at, fault);
+            }
             _ => {}
         }
     }
@@ -1075,7 +1250,14 @@ impl Network {
         data: &[u8],
     ) {
         let mut body = relay_msg::encode(command, stream_id, data, &mut self.rng);
-        self.joined(at).layer.originate(&mut body);
+        let tag = self.joined(at).layer.originate(&mut body);
+        if command == RelayCommand::Data {
+            let fault = self
+                .joined(at)
+                .acks
+                .sent(FIXED_SENDME_INC_CELLS, stream_id, tag);
+            self.flow_fault(at, fault);
+        }
         self.hop(at).layer.encrypt_backward(&mut body);
         self.carry_back(link, at, body);
     }

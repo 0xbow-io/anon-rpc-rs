@@ -407,7 +407,16 @@ fn check_congestion(outcome: &Outcome) -> Result<(), String> {
             ));
         }
     }
-    check_cgo(events)
+    check_cgo(events).and_then(|()| check_flow(events))
+}
+
+fn check_flow(events: &[Event]) -> Result<(), String> {
+    for event in events {
+        if let Event::FlowFault { relay, role, fault } = event {
+            return Err(format!("{role} relay {relay} saw {fault}"));
+        }
+    }
+    Ok(())
 }
 
 fn check_cgo(events: &[Event]) -> Result<(), String> {
