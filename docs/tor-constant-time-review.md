@@ -1,6 +1,6 @@
 # Constant-time review of the Tor client
 
-This review covers every operation of `anon-rpc-tor` on a secret: the ntor and ntor v3 client handshakes and CREATE_FAST in `handshake.rs`, and tor1 relay crypto in `crypt.rs`. The operations also include the onion-service code in `onion/ntor.rs`, `onion/crypt.rs`, `onion/keys.rs` and `onion/desc.rs`. For each branch, loop bound, early return and table lookup on those paths, the review gives the data that decides it and whether that data is secret. It then records three checks of the compiled code: a dudect timing test of every operation, a taint run of the handshakes, and a reading of the compiled comparisons.
+This review covers every operation of `anon-rpc-tor` on a secret: the ntor and ntor v3 client handshakes and CREATE_FAST in `handshake.rs`, tor1 relay crypto in `crypt.rs`, and Counter Galois Onion (CGO) relay crypto in `cgo.rs`. The operations also include the onion-service code in `onion/ntor.rs`, `onion/crypt.rs`, `onion/keys.rs` and `onion/desc.rs`. For each branch, loop bound, early return and table lookup on those paths, the review gives the data that decides it and whether that data is secret. It then records three checks of the compiled code: a dudect timing test of every operation, a taint run of the handshakes, and a reading of the compiled comparisons.
 
 The first-party libraries supply the primitives, and each library's constant-time review covers them: X25519 and the Ed25519 point arithmetic (`ecc`), HMAC-SHA-256 (`sha2`), SHA3-256 and SHAKE256 (`keccak`), AES (`aead`), and `ct-choice`. The SHA-1 library has no review. Its compression combines 32-bit words with additions, rotations and bitwise operations, or runs the FEAT_SHA1 instructions, and reads no table. Its loops count the blocks of the message, so their bounds depend on its length alone. The timing tests of tor1 relay crypto run it on secret data.
 
@@ -10,9 +10,10 @@ Secret data is:
 - The MAC that the client computes before it compares it, and every key that a handshake derives.
 - The CREATE_FAST value `X` and the KDF-TOR output, including `KH` before the comparison.
 - The tor1 and onion-service hop keys, digest seeds and running digests, the AES keystream, the plaintext of every relay cell, and the SENDME tags.
+- The CGO hop keys, each direction's tag and nonce, the POLYVAL hashes and the AES and counter-mode outputs.
 - The INTRODUCE1 encryption and MAC keys and the INTRODUCE1 plaintext.
 
-Public data is every relay identity and onion key, and the onion address with every key derived from it and the time period. Those keys are the blinded key, the subcredential and the descriptor keys. The onionskins and replies on the wire, every length, and the hop count are public too. So is the hop that a cell came from, and whether a handshake or a cell check succeeded.
+Public data is every relay identity and onion key, which hops use CGO, and the onion address with every key derived from it and the time period. Those keys are the blinded key, the subcredential and the descriptor keys. The onionskins and replies on the wire, every length, and the hop count are public too. So is the hop that a cell came from, and whether a handshake or a cell check succeeded.
 
 The code follows one rule: control flow and memory addresses depend only on public data. Secrets flow only through the libraries, through copies of fixed or public length, and through `ct-choice` equality, whose result is the verdict.
 
@@ -64,6 +65,19 @@ Anyone who knows the onion address can compute every input of key blinding and d
 
 The authenticated SENDME check in `congestion/sendme.rs` tests the lengths of the expected tag and the received one. It then compares them with `ct_eq` and tests the result once. The other `==` and `!=` tests in the crate compare public keys, key types and keywords.
 
+CGO (proposal 359) has no data-dependent branch below the verdict:
+
+| Item | Decided by | Secret? |
+| --- | --- | --- |
+| `Uiv::decrypt`, `Uiv::encrypt`, `Et::apply`, `Prf::xor_payload`: the tweak hash, the block cipher and the keystream | fixed lengths: a 16-octet block, a 493-octet payload and a 512-octet tweak | no |
+| `Uiv::update`: the key update | fixed lengths | no |
+| `CgoLayer::decrypt_inbound`: `ct_eq` of the decrypted first block with the nonce, tested once, and the return | the verdict | no (the result) |
+| `ClientCrypt::encrypt`, `ClientCrypt::decrypt`: whether a hop is CGO or tor1 | the circuit's handshakes | no |
+| `Aes128Dec::decrypt`: the Armv8 or AES-NI rounds | the round count | no |
+| `Polyval::hash` on PMULL: the groups of four blocks and the rest | the block count | no |
+
+The CGO checks below time a whole three-hop stack of CGO layers, as the tor1 checks do.
+
 ## Timing test
 
 The `tor_dudect` example in `crates/anon-rpc-tor/examples` runs the dudect method of Reparaz, Balasch and Verbauwhede (2017), as the libraries' timing tests do. Each check times one operation on inputs of two classes. Each sample draws its class and an input at random from a pool of 64 inputs per class, and copies the input to one place before the clock starts, so the timed span holds the operation and nothing else. The example runs Welch's t-test on the two timing distributions, raw and cropped at the fiftieth, seventy-fifth, ninetieth and ninety-ninth percentiles, and takes the largest |t|. A |t| over 4.5 is evidence that the classes take different times. A tor1 or onion-service hop sample runs its operation 16 times, and 64 times in the digest checks, so that one sample spans many ticks of the timer.
@@ -72,6 +86,7 @@ Each check runs twice. The first run times a planted variant: the real operation
 
 - When the classes differ in a secret, the planted variant compares the secret result with the fixed class's result. The result is the derived keys, the ciphertext, the plaintext or the SENDME tag.
 - When the classes differ in where a MAC or digest is wrong, the planted variant compares the expected value with the received one, as code that used `==` does.
+- When the classes differ in where a CGO cell changed, the planted variant compares the arriving cell's first 32 octets with the relay's. A comparison after decryption would exit at the same place in both classes, because the wide-block cipher turns any change into a new random block.
 
 The planted run must show a leak, or the check can't vouch for the real code and the example exits with status 2. The second run times the real operation, and the example exits with status 1 if it shows a leak.
 
@@ -88,6 +103,9 @@ The checks and their classes are:
 | `tor1-send-keys`, `tor1-send-plaintext` | three `Tor1Layer` key setups and `ClientCrypt::encrypt` to the third hop | fixed keys or plaintext against random ones |
 | `tor1-receive-keys`, `tor1-receive-plaintext` | three key setups and `ClientCrypt::decrypt` of a cell from the third hop | fixed keys or plaintext against random ones |
 | `tor1-receive-digest` | the same, refused | digest wrong in octet 0 against octet 3 |
+| `cgo-send-keys`, `cgo-send-plaintext` | three `CgoLayer` key setups and `ClientCrypt::encrypt` to the third hop | fixed keys or plaintext against random ones |
+| `cgo-receive-keys`, `cgo-receive-plaintext` | three key setups and `ClientCrypt::decrypt` of a cell from the third hop | fixed keys or plaintext against random ones |
+| `cgo-receive-tampered` | the same, refused | the cell changed in octet 0 against octet 31 |
 | `hs-introduce` | `HsNtorClient::start` and `encrypt` of an INTRODUCE1 body | a fixed secret against random ones |
 | `hs-ntor-secret` | `HsNtorClient::start`, `encrypt` of an empty INTRODUCE1 body, and `HsNtorSent::finish` on a valid reply, and the key squeeze | a fixed secret against random ones |
 | `hs-ntor-auth` | the same, refused | the MAC wrong in octet 0 against octet 31 |
@@ -146,6 +164,18 @@ These runs predate the change that moved `finish` from `HsNtorClient` to `HsNtor
 | `hs-ntor-auth` | 4.90 | 0.87 | pass |
 
 The real code showed no leak, but the planted leak of `hs-ntor-secret` stayed under the threshold, so that check doesn't vouch for the current code.
+
+The CGO checks ran on 2026-12-23 on the same machine with 1,000,000 samples per run and the same three seeds, at a one-minute load average between 8 and 29:
+
+| Check | Planted \|t\| | Real \|t\| | Verdict |
+| --- | --- | --- | --- |
+| `cgo-send-keys` | 797.06 / 974.00 / 873.24 | 1.69 / 2.25 / 4.81 | pass on rerun |
+| `cgo-send-plaintext` | 962.90 / 410.18 / 1025.69 | 0.92 / 1.19 / 1.41 | pass |
+| `cgo-receive-keys` | 141.06 / 266.20 / 573.84 | 2.08 / 1.16 / 2.50 | pass |
+| `cgo-receive-plaintext` | 232.36 / 693.09 / 476.50 | 0.77 / 0.74 / 0.82 | pass |
+| `cgo-receive-tampered` | 971.95 / 709.08 / 935.44 | 1.27 / 1.45 / 1.69 | pass |
+
+`cgo-send-keys` with seed 2 showed 4.81 at a load near 29. A rerun with the same seed at a load near 9 gave planted 756.17 and real 2.26. A first version of `cgo-receive-tampered` changed octet 0 or octet 508 and planted its comparison after decryption; its planted run showed no leak, so it was replaced by the version above.
 
 Every planted variant showed a leak, and no real operation did. The weakest planted signal, 5.41, came from `hs-blind` with the default seed, so a run with fewer samples can leave that check without a vouched result.
 

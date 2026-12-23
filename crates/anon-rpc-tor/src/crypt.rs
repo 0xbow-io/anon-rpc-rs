@@ -133,24 +133,13 @@ impl Tor1Layer {
     }
 }
 
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a tor1 layer stays inline as before; the larger CGO layer is boxed"
-)]
-pub enum Layer {
-    Tor1(Tor1Layer),
-    Cgo(alloc::boxed::Box<CgoLayer>),
+enum LayerMut<'a> {
+    Tor1(&'a mut Tor1Layer),
+    Cgo(&'a mut CgoLayer),
 }
 
-impl Layer {
-    fn format(&self) -> RelayFormat {
-        match self {
-            Self::Tor1(_) => RelayFormat::V0,
-            Self::Cgo(_) => RelayFormat::V1,
-        }
-    }
-
-    fn originate(&mut self, ad: u8, body: &mut Body) -> SendmeTag {
+impl LayerMut<'_> {
+    fn originate(self, ad: u8, body: &mut Body) -> SendmeTag {
         match self {
             Self::Tor1(layer) => {
                 let tag = layer.forward.set_digest(body);
@@ -161,14 +150,7 @@ impl Layer {
         }
     }
 
-    fn wrap(&mut self, ad: u8, body: &mut Body) {
-        match self {
-            Self::Tor1(layer) => layer.forward.cipher.apply(body),
-            Self::Cgo(layer) => layer.encrypt_outbound(ad, body),
-        }
-    }
-
-    fn unwrap(&mut self, ad: u8, body: &mut Body) -> Option<SendmeTag> {
+    fn unwrap(self, ad: u8, body: &mut Body) -> Option<SendmeTag> {
         match self {
             Self::Tor1(layer) => {
                 layer.backward.cipher.apply(body);
@@ -180,9 +162,14 @@ impl Layer {
 }
 
 pub struct ClientCrypt {
-    layers: alloc::vec::Vec<Layer>,
+    tor1: alloc::vec::Vec<Tor1Layer>,
+    cgo: alloc::vec::Vec<CgoLayer>,
+    cgo_hops: u8,
     virtual_hop: Option<alloc::boxed::Box<HsLayer>>,
 }
+
+const _: () = assert!(HOPS_MAX <= u8::BITS as usize);
+
 impl Default for ClientCrypt {
     fn default() -> Self {
         Self::new()
@@ -192,40 +179,80 @@ impl Default for ClientCrypt {
 impl ClientCrypt {
     pub fn new() -> Self {
         Self {
-            layers: alloc::vec::Vec::new(),
+            tor1: alloc::vec::Vec::new(),
+            cgo: alloc::vec::Vec::new(),
+            cgo_hops: 0,
             virtual_hop: None,
         }
     }
 
     pub fn hops(&self) -> usize {
-        self.layers.len() + usize::from(self.virtual_hop.is_some())
+        self.tor1.len() + self.cgo.len() + usize::from(self.virtual_hop.is_some())
     }
 
     pub fn push(&mut self, layer: Tor1Layer) -> Result<(), CryptError> {
-        self.push_layer(Layer::Tor1(layer))
+        self.next_hop()?;
+        self.tor1.reserve_exact(1);
+        self.tor1.push(layer);
+        Ok(())
     }
 
     pub fn push_cgo(&mut self, layer: CgoLayer) -> Result<(), CryptError> {
-        self.push_layer(Layer::Cgo(alloc::boxed::Box::new(layer)))
+        let hop = self.next_hop()?;
+        self.cgo.reserve_exact(1);
+        self.cgo.push(layer);
+        self.cgo_hops |= 1 << hop;
+        Ok(())
     }
 
-    fn push_layer(&mut self, layer: Layer) -> Result<(), CryptError> {
-        if self.hops() >= HOPS_MAX {
+    fn next_hop(&self) -> Result<usize, CryptError> {
+        let hops = self.hops();
+        if hops >= HOPS_MAX {
             return Err(CryptError::TooManyHops);
         }
         if self.has_virtual() {
             return Err(CryptError::VirtualHopPresent);
         }
-        self.layers.reserve_exact(1);
-        self.layers.push(layer);
-        Ok(())
+        Ok(hops)
+    }
+
+    fn relay_hops(&self) -> usize {
+        self.tor1.len() + self.cgo.len()
+    }
+
+    fn is_cgo(&self, hop: usize) -> bool {
+        hop < HOPS_MAX && (self.cgo_hops >> hop) & 1 == 1
+    }
+
+    fn layer_mut(&mut self, hop: usize) -> Option<LayerMut<'_>> {
+        if hop >= self.relay_hops() {
+            return None;
+        }
+        let cgo_below = self.cgo_below(hop);
+        if self.is_cgo(hop) {
+            self.cgo.get_mut(cgo_below).map(LayerMut::Cgo)
+        } else {
+            self.tor1.get_mut(hop - cgo_below).map(LayerMut::Tor1)
+        }
+    }
+
+    fn cgo_below(&self, hop: usize) -> usize {
+        let below = u32::from(self.cgo_hops) & ((1u32 << hop.min(HOPS_MAX)) - 1);
+        below.count_ones() as usize
     }
 
     pub fn format(&self, hop: usize) -> Option<RelayFormat> {
-        match self.layers.get(hop) {
-            Some(layer) => Some(layer.format()),
-            None if hop == self.layers.len() && self.has_virtual() => Some(RelayFormat::V0),
-            None => None,
+        let relay_hops = self.relay_hops();
+        if hop < relay_hops {
+            Some(if self.is_cgo(hop) {
+                RelayFormat::V1
+            } else {
+                RelayFormat::V0
+            })
+        } else if hop == relay_hops && self.has_virtual() {
+            Some(RelayFormat::V0)
+        } else {
+            None
         }
     }
 
@@ -250,34 +277,69 @@ impl ClientCrypt {
         ad: u8,
         body: &mut Body,
     ) -> Result<SendmeTag, CryptError> {
-        let relay_hops = self.layers.len();
-        let (tag, below) = match (self.layers.get_mut(hop), self.virtual_hop.as_mut()) {
-            (Some(target), _) => (target.originate(ad, body), hop),
-            (None, Some(virtual_hop)) if hop == relay_hops => {
-                let tag = virtual_hop.set_digest(body);
-                virtual_hop.apply_forward(body);
-                (SendmeTag::Digest(tag), relay_hops)
+        let relay_hops = self.relay_hops();
+        let (tag, below) = if let Some(target) = self.layer_mut(hop) {
+            (target.originate(ad, body), hop)
+        } else {
+            match self.virtual_hop.as_mut() {
+                Some(virtual_hop) if hop == relay_hops => {
+                    let tag = virtual_hop.set_digest(body);
+                    virtual_hop.apply_forward(body);
+                    (SendmeTag::Digest(tag), relay_hops)
+                }
+                _ => return Err(CryptError::NoSuchHop),
             }
-            _ => return Err(CryptError::NoSuchHop),
         };
+        let cgo_hops = self.cgo_hops;
+        if cgo_hops == 0 {
+            // Bound: at most HOPS_MAX layers.
+            for layer in self.tor1.iter_mut().take(below).rev() {
+                layer.forward.cipher.apply(body);
+            }
+            return Ok(tag);
+        }
+        let mut cgo_index = self.cgo_below(below);
+        let mut tor1_index = below - cgo_index;
         // Bound: at most HOPS_MAX layers.
-        for layer in self.layers.iter_mut().take(below).rev() {
-            layer.wrap(ad, body);
+        for inner in (0..below).rev() {
+            if (cgo_hops >> inner) & 1 == 1 {
+                cgo_index -= 1;
+                if let Some(layer) = self.cgo.get_mut(cgo_index) {
+                    layer.encrypt_outbound(ad, body);
+                }
+            } else {
+                tor1_index -= 1;
+                if let Some(layer) = self.tor1.get_mut(tor1_index) {
+                    layer.forward.cipher.apply(body);
+                }
+            }
         }
         Ok(tag)
     }
 
     pub fn decrypt(&mut self, ad: u8, body: &mut Body) -> Option<(usize, SendmeTag)> {
+        let relay_hops = self.relay_hops();
+        let mut cgo_index = 0;
+        let mut tor1_index = 0;
         // Bound: at most HOPS_MAX layers.
-        for (hop, layer) in self.layers.iter_mut().enumerate() {
-            if let Some(tag) = layer.unwrap(ad, body) {
+        for hop in 0..relay_hops {
+            let layer = if self.cgo_hops == 0 {
+                self.tor1.get_mut(hop).map(LayerMut::Tor1)
+            } else if self.is_cgo(hop) {
+                cgo_index += 1;
+                self.cgo.get_mut(cgo_index - 1).map(LayerMut::Cgo)
+            } else {
+                tor1_index += 1;
+                self.tor1.get_mut(tor1_index - 1).map(LayerMut::Tor1)
+            };
+            if let Some(tag) = layer.and_then(|layer| layer.unwrap(ad, body)) {
                 return Some((hop, tag));
             }
         }
         if let Some(virtual_hop) = self.virtual_hop.as_mut() {
             virtual_hop.apply_backward(body);
             if let Some(tag) = virtual_hop.recognize(body) {
-                return Some((self.layers.len(), SendmeTag::Digest(tag)));
+                return Some((relay_hops, SendmeTag::Digest(tag)));
             }
         }
         sim_canary!("crypt-last-hop-wins", {

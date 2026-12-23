@@ -1165,57 +1165,72 @@ def crypt.Tor1Layer.new
   ok ({ forward := d, backward := d1 }, binding_out1)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::new]:
-    Source: 'src/crypt.rs', lines 193:4-198:5
+    Source: 'src/crypt.rs', lines 180:4-187:5
     Visibility: public -/
 def crypt.ClientCrypt.new : Result crypt.ClientCrypt := do
-  ok { layers := (alloc.vec.Vec.new crypt.Layer), virtual_hop := none }
+  ok
+    {
+      tor1 := (alloc.vec.Vec.new crypt.Tor1Layer),
+      cgo := (alloc.vec.Vec.new cgo.CgoLayer),
+      cgo_hops := 0#u8,
+      virtual_hop := none
+    }
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::hops]:
-    Source: 'src/crypt.rs', lines 200:4-202:5
+    Source: 'src/crypt.rs', lines 189:4-191:5
     Visibility: public -/
 def crypt.ClientCrypt.hops (self : crypt.ClientCrypt) : Result Std.Usize := do
-  let i := alloc.vec.Vec.len self.layers
+  let i := alloc.vec.Vec.len self.tor1
+  let i1 := alloc.vec.Vec.len self.cgo
+  let i2 ← i + i1
   let b := core.option.Option.is_some self.virtual_hop
-  let i1 ← lift (core.convert.num.FromUsizeBool.from b)
-  i + i1
+  let i3 ← lift (core.convert.num.FromUsizeBool.from b)
+  i2 + i3
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual]:
-    Source: 'src/crypt.rs', lines 243:4-245:5
+    Source: 'src/crypt.rs', lines 270:4-272:5
     Visibility: public -/
 def crypt.ClientCrypt.has_virtual
   (self : crypt.ClientCrypt) : Result Bool := do
   ok (core.option.Option.is_some self.virtual_hop)
 
-/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::push_layer]:
-    Source: 'src/crypt.rs', lines 212:4-222:5 -/
-def crypt.ClientCrypt.push_layer
-  (self : crypt.ClientCrypt) (layer : crypt.Layer) :
-  Result ((core.result.Result Unit crypt.CryptError) × crypt.ClientCrypt)
+/-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::next_hop]:
+    Source: 'src/crypt.rs', lines 208:4-217:5 -/
+def crypt.ClientCrypt.next_hop
+  (self : crypt.ClientCrypt) :
+  Result (core.result.Result Std.Usize crypt.CryptError)
   := do
-  let i ← crypt.ClientCrypt.hops self
-  if i >= crypt.HOPS_MAX
-  then ok (core.result.Result.Err crypt.CryptError.TooManyHops, self)
+  let hops ← crypt.ClientCrypt.hops self
+  if hops >= crypt.HOPS_MAX
+  then ok (core.result.Result.Err crypt.CryptError.TooManyHops)
   else
     let b ← crypt.ClientCrypt.has_virtual self
     if b
-    then ok (core.result.Result.Err crypt.CryptError.VirtualHopPresent, self)
-    else
-      let v ←
-        alloc.vec.Vec.reserve_exact alloc.alloc.Global self.layers 1#usize
-      let v1 ← alloc.vec.Vec.push v layer
-      ok (core.result.Result.Ok (), { self with layers := v1 })
+    then ok (core.result.Result.Err crypt.CryptError.VirtualHopPresent)
+    else ok (core.result.Result.Ok hops)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::push]:
-    Source: 'src/crypt.rs', lines 204:4-206:5
+    Source: 'src/crypt.rs', lines 193:4-198:5
     Visibility: public -/
 def crypt.ClientCrypt.push
   (self : crypt.ClientCrypt) (layer : crypt.Tor1Layer) :
   Result ((core.result.Result Unit crypt.CryptError) × crypt.ClientCrypt)
   := do
-  crypt.ClientCrypt.push_layer self (crypt.Layer.Tor1 layer)
+  let r ← crypt.ClientCrypt.next_hop self
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let v ← alloc.vec.Vec.reserve_exact alloc.alloc.Global self.tor1 1#usize
+    let v1 ← alloc.vec.Vec.push v layer
+    ok (core.result.Result.Ok (), { self with tor1 := v1 })
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame crypt.CryptError) residual
+    ok (r1, self)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::push_virtual]:
-    Source: 'src/crypt.rs', lines 232:4-241:5
+    Source: 'src/crypt.rs', lines 259:4-268:5
     Visibility: public -/
 def crypt.ClientCrypt.push_virtual
   (self : crypt.ClientCrypt) (layer : onion.crypt.HsLayer) :

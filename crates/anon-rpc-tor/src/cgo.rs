@@ -1,6 +1,6 @@
 use aes_gcm::block::{Aes128Dec, Aes128Enc};
 use aes_gcm::ctr::Aes128Ctr;
-use aes_gcm::polyval::Polyval;
+use aes_gcm::polyval::{Polyval, PolyvalBlock};
 use ct_choice::CtEq;
 use ct_wipe::Wipe;
 
@@ -17,15 +17,14 @@ pub const CGO_MATERIAL_LEN: usize = 2 * CGO_STATE_LEN + BINDING_LEN;
 
 const AES_KEY_LEN: usize = 16;
 const TWEAK_BLOCKS: usize = 32;
-const TWEAK_HEAD_LEN: usize = CGO_BLOCK_LEN - 1;
 const PRF_IV_MASK: u8 = 0xc0;
 const PRF_UPDATE_BLOCKS: u128 = 31;
 const ZERO_IV: Block = [0; CGO_BLOCK_LEN];
 
 const _: () = assert!(CGO_PAYLOAD_LEN == 493);
 const _: () = assert!(CGO_MATERIAL_LEN == 180);
-const _: () =
-    assert!(2 + (CGO_PAYLOAD_LEN - TWEAK_HEAD_LEN).div_ceil(CGO_BLOCK_LEN) == TWEAK_BLOCKS);
+const _: () = assert!(CGO_TAG_LEN + 1 + CGO_PAYLOAD_LEN <= TWEAK_BLOCKS * CGO_BLOCK_LEN);
+const _: () = assert!(CGO_TAG_LEN + 1 + CGO_PAYLOAD_LEN > (TWEAK_BLOCKS - 1) * CGO_BLOCK_LEN);
 const _: () = assert!(CGO_PAYLOAD_LEN.div_ceil(CGO_BLOCK_LEN) as u128 <= PRF_UPDATE_BLOCKS);
 const _: () = assert!(PRF_UPDATE_BLOCKS < (PRF_IV_MASK ^ 0xff) as u128 + 1);
 
@@ -93,17 +92,14 @@ impl<D: EtDirection> Et<D> {
 
     fn tweak_hash(&self, tag: &Block, ad: u8, payload: &Payload) -> Block {
         let mut blocks = [[0u8; CGO_BLOCK_LEN]; TWEAK_BLOCKS];
-        let (head, rest) = payload.split_at(TWEAK_HEAD_LEN);
-        let [first, second, tail @ ..] = &mut blocks;
-        *first = *tag;
-        second[0] = ad;
-        if let Some(slot) = second.get_mut(1..) {
-            slot.copy_from_slice(head);
-        }
-        // Bound: thirty blocks, the payload after its head.
-        for (block, chunk) in tail.iter_mut().zip(rest.chunks(CGO_BLOCK_LEN)) {
-            if let Some(slot) = block.get_mut(..chunk.len()) {
-                slot.copy_from_slice(chunk);
+        let flat = blocks.as_flattened_mut();
+        if let Some((head, rest)) = flat.split_first_chunk_mut::<CGO_TAG_LEN>() {
+            *head = *tag;
+            if let Some((slot, tail)) = rest.split_first_mut() {
+                *slot = ad;
+                if let Some(text) = tail.get_mut(..CGO_PAYLOAD_LEN) {
+                    text.copy_from_slice(payload);
+                }
             }
         }
         let hash = self.ku.hash(&blocks);
@@ -122,7 +118,7 @@ impl<D: EtDirection> Et<D> {
 
 pub struct Prf {
     k: Aes128Ctr,
-    b: Polyval,
+    b: PolyvalBlock,
 }
 
 impl Prf {
@@ -130,7 +126,7 @@ impl Prf {
         let (k, b) = halves(keys);
         Self {
             k: Aes128Ctr::new(k, &ZERO_IV),
-            b: Polyval::new(b),
+            b: PolyvalBlock::new(b),
         }
     }
 

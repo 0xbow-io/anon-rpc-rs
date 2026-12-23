@@ -92,34 +92,34 @@ structure wire.Reader where
   rest : Slice Std.U8
 
 /-- [anon_rpc_tor::cgo::Decrypt]
-    Source: 'src/cgo.rs', lines 42:0-42:30
+    Source: 'src/cgo.rs', lines 41:0-41:30
     Visibility: public -/
 @[reducible]
 def cgo.Decrypt := aes_gcm.block.Aes128Dec
 
 /-- [anon_rpc_tor::cgo::Et]
-    Source: 'src/cgo.rs', lines 80:0-83:1
+    Source: 'src/cgo.rs', lines 79:0-82:1
     Visibility: public -/
 structure cgo.Et (D : Type _) where
   kb : D
-  ku : aes_gcm.polyval.Polyval
+  ku : aes_gcm.polyval.Uhf 8#usize
 
 /-- [anon_rpc_tor::cgo::Prf]
-    Source: 'src/cgo.rs', lines 123:0-126:1
+    Source: 'src/cgo.rs', lines 119:0-122:1
     Visibility: public -/
 structure cgo.Prf where
   k : aes_gcm.ctr.Ctr 11#usize
-  b : aes_gcm.polyval.Polyval
+  b : aes_gcm.polyval.Uhf 2#usize
 
 /-- [anon_rpc_tor::cgo::Uiv]
-    Source: 'src/cgo.rs', lines 161:0-164:1
+    Source: 'src/cgo.rs', lines 157:0-160:1
     Visibility: public -/
 structure cgo.Uiv (D : Type _) where
   j : cgo.Et D
   s : cgo.Prf
 
 /-- [anon_rpc_tor::cgo::CgoState]
-    Source: 'src/cgo.rs', lines 219:0-223:1
+    Source: 'src/cgo.rs', lines 215:0-219:1
     Visibility: public -/
 structure cgo.CgoState (D : Type _) where
   uiv : cgo.Uiv D
@@ -127,7 +127,7 @@ structure cgo.CgoState (D : Type _) where
   tag : Array Std.U8 16#usize
 
 /-- [anon_rpc_tor::cgo::CgoLayer]
-    Source: 'src/cgo.rs', lines 274:0-277:1
+    Source: 'src/cgo.rs', lines 270:0-273:1
     Visibility: public -/
 structure cgo.CgoLayer where
   forward : cgo.CgoState cgo.Decrypt
@@ -155,14 +155,6 @@ structure crypt.Tor1Layer where
   forward : crypt.Direction
   backward : crypt.Direction
 
-/-- [anon_rpc_tor::crypt::Layer]
-    Source: 'src/crypt.rs', lines 140:0-143:1
-    Visibility: public -/
-@[discriminant isize]
-inductive crypt.Layer where
-| Tor1 : crypt.Tor1Layer → crypt.Layer
-| Cgo : cgo.CgoLayer → crypt.Layer
-
 /-- [anon_rpc_tor::onion::crypt::RunningSha3]
     Source: 'src/onion/crypt.rs', lines 28:0-31:1 -/
 structure onion.crypt.RunningSha3 where
@@ -183,10 +175,12 @@ structure onion.crypt.HsLayer where
   backward : onion.crypt.Direction
 
 /-- [anon_rpc_tor::crypt::ClientCrypt]
-    Source: 'src/crypt.rs', lines 182:0-185:1
+    Source: 'src/crypt.rs', lines 164:0-169:1
     Visibility: public -/
 structure crypt.ClientCrypt where
-  layers : alloc.vec.Vec crypt.Layer
+  tor1 : alloc.vec.Vec crypt.Tor1Layer
+  cgo : alloc.vec.Vec cgo.CgoLayer
+  cgo_hops : Std.U8
   virtual_hop : Option onion.crypt.HsLayer
 
 /-- [anon_rpc_tor::dir::ParseError]
