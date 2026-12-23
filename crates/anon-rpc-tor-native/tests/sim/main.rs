@@ -17,7 +17,7 @@ use crate::upload::{UPLOAD_SEEDS, upload_checks};
 use crate::verdict::{Verdict, refused_before_connected, verdict};
 
 const SEEDS: &[u64] = &[
-    0, 1, 3, 4, 5, 7, 8, 10, 13, 14, 15, 17, 18, 19, 20, 24, 42, 91, 1009, NO_NETWORK,
+    0, 1, 3, 4, 5, 7, 8, 10, 13, 14, 15, 17, 18, 19, 20, 24, 42, 91, 95, 1009, NO_NETWORK,
 ];
 
 const NO_NETWORK: u64 = anon_rpc_tor_sim::client::OUTAGE_SEEDS_FROM;

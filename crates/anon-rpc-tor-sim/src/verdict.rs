@@ -295,6 +295,19 @@ fn check_outage(outcome: &Outcome, outage: Outage) -> Result<(), String> {
     check_outage_opens(outcome, &[Kind::TorAccessFailed])
 }
 
+pub fn check_progress(progress: &[String], skewed: bool) -> Result<(), String> {
+    let usable = progress.iter().skip_while(|text| !text.starts_with("100%"));
+    if let Some(text) = usable.into_iter().find(|text| !text.starts_with("100%")) {
+        return Err(format!(
+            "progress fell back after the directory was usable: {text}"
+        ));
+    }
+    match progress.iter().find(|text| text.contains("Clock is")) {
+        Some(text) if !skewed => Err(format!("a right clock was called wrong: {text}")),
+        _ => Ok(()),
+    }
+}
+
 fn check_opens(outcome: &Outcome, timeouts_allowed: bool) -> Result<(), String> {
     let observed = &outcome.observed;
     if let Some(kind) = observed.boot_failure {
@@ -907,7 +920,13 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_certs(outcome))
     .and_then(|()| check_early_data(outcome))
     .and_then(|()| check_turns(outcome))
-    .and_then(|()| check_wakes(outcome));
+    .and_then(|()| check_wakes(outcome))
+    .and_then(|()| {
+        check_progress(
+            &outcome.observed.progress,
+            outcome.plan.fault == Fault::ClockSkew,
+        )
+    });
     match checked {
         Err(reason) => Verdict::Fail(reason),
         Ok(()) if !exercised(outcome) => {

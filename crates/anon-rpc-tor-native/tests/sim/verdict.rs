@@ -5,7 +5,7 @@ use anon_rpc_tor::path::cbt::TIME_HISTORY_LEN;
 use anon_rpc_tor::path::state;
 use anon_rpc_tor_native::{Area, CONNECT_MS_MAX};
 use anon_rpc_tor_sim::relay::Event as RelayEvent;
-use anon_rpc_tor_sim::verdict::onion_expect;
+use anon_rpc_tor_sim::verdict::{check_progress, onion_expect};
 
 use crate::plan::{Fault, Upgrade};
 use crate::run::{ONION_OPEN, Opened, Outcome};
@@ -471,7 +471,13 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
         .and_then(|()| check_idle(outcome))
         .and_then(|()| check_deadlines(outcome))
         .and_then(|()| check_warm(outcome))
-        .and_then(|()| check_upgrade(outcome));
+        .and_then(|()| check_upgrade(outcome))
+        .and_then(|()| {
+            check_progress(
+                &outcome.observed.progress,
+                outcome.plan.fault == Fault::ClockSkew,
+            )
+        });
     match (checked, unexercised(outcome)) {
         (Err(reason), _) => Verdict::Fail(reason),
         (Ok(()), Some(reason)) => Verdict::Inconclusive(reason),

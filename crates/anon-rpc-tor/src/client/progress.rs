@@ -122,13 +122,22 @@ pub(crate) fn percent(conn: ConnStatus, dir: DirStatus) -> u64 {
     (weighted + PERMILLE * 5) / (PERMILLE * 10)
 }
 
-pub(crate) fn text(conn: ConnStatus, dir: DirStatus, skew: Skew) -> String {
+pub(crate) fn text(
+    conn: ConnStatus,
+    dir: DirStatus,
+    next: Option<DirStatus>,
+    skew: Skew,
+) -> String {
     let mut out = format!(
         "{}%: {}; {}",
         percent(conn, dir),
         conn_text(conn),
         dir_text(dir)
     );
+    if let Some(next) = next {
+        out.push_str("; next ");
+        out.push_str(&dir_text(next));
+    }
     if let Some(skew) = skew_text(skew) {
         out.push_str(&skew);
     }
