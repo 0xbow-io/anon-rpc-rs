@@ -1,6 +1,8 @@
 use alloc::vec::Vec;
 
 use crate::cell::{self, CELL_BODY_LEN, Command, RawCell};
+use crate::cgo::{CGO_MATERIAL_LEN, CgoLayer};
+use crate::congestion::negotiate::EXT_CC_REQUEST;
 use crate::crypt::{
     Body, ClientCrypt, CryptError, HOPS_MAX, SendmeTag, TOR1_MATERIAL_LEN, Tor1Layer,
 };
@@ -9,7 +11,7 @@ use crate::handshake::{
     NTOR3_CIRCUIT_VERIFICATION, Ntor3Client, Ntor3Key, NtorClient, NtorKey,
 };
 use crate::relay::{
-    self, HANDSHAKE_NTOR, HANDSHAKE_NTOR_V3, LinkSpecifier, RelayCommand, RelayError,
+    self, HANDSHAKE_NTOR, HANDSHAKE_NTOR_V3, LinkSpecifier, RelayCommand, RelayError, RelayFormat,
 };
 use crate::rng::Drbg;
 use crate::wire::Reader;
@@ -19,6 +21,93 @@ pub const CIRC_ID_INITIATOR_BIT: u32 = 0x8000_0000;
 pub const DESTROY_REASON_NONE: u8 = 0;
 pub const DESTROY_REASON_PROTOCOL: u8 = 1;
 pub const DESTROY_REASON_FINISHED: u8 = 9;
+
+pub const PROTOCOL_RELAY: u8 = 2;
+pub const RELAY_NTOR: u8 = 2;
+pub const RELAY_EXTEND_IPV6: u8 = 3;
+pub const RELAY_NTOR_V3: u8 = 4;
+pub const RELAY_NEGOTIATE_SUBPROTO: u8 = 5;
+pub const RELAY_CRYPT_CGO: u8 = 6;
+pub const RELAY_PROTOCOLS: u64 = (1 << RELAY_NTOR)
+    | (1 << RELAY_EXTEND_IPV6)
+    | (1 << RELAY_NTOR_V3)
+    | (1 << RELAY_NEGOTIATE_SUBPROTO)
+    | (1 << RELAY_CRYPT_CGO);
+pub const EXT_SUBPROTOCOL_REQUEST: u8 = 3;
+const SUBPROTOCOL_PAIR_LEN: usize = 2;
+
+const _: () = assert!(RELAY_PROTOCOLS == 0b111_1100);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ntor3Request {
+    Plain,
+    CongestionControl,
+    Cgo,
+}
+
+impl Ntor3Request {
+    pub fn message(self) -> &'static [u8] {
+        match self {
+            Self::Plain => &[0],
+            Self::CongestionControl => &[1, EXT_CC_REQUEST, 0],
+            Self::Cgo => &[
+                2,
+                EXT_CC_REQUEST,
+                0,
+                EXT_SUBPROTOCOL_REQUEST,
+                2,
+                PROTOCOL_RELAY,
+                RELAY_CRYPT_CGO,
+            ],
+        }
+    }
+
+    pub fn of(message: &[u8]) -> Option<Self> {
+        let mut reader = Reader::new(message);
+        let count = reader.u8().ok()?;
+        let (mut cc, mut cgo) = (false, false);
+        // Bound: `count` is one octet, so at most 255 extensions.
+        for _ in 0..count {
+            let kind = reader.u8().ok()?;
+            let len = reader.u8().ok()?;
+            let body = reader.take(usize::from(len)).ok()?;
+            cc |= kind == EXT_CC_REQUEST;
+            if kind == EXT_SUBPROTOCOL_REQUEST {
+                cgo |= requests_cgo(body)?;
+            }
+        }
+        match (reader.is_empty(), cc, cgo) {
+            (false, _, _) | (true, false, true) => None,
+            (true, false, false) => Some(Self::Plain),
+            (true, true, false) => Some(Self::CongestionControl),
+            (true, true, true) => Some(Self::Cgo),
+        }
+    }
+
+    pub fn congestion_control(self) -> bool {
+        self != Self::Plain
+    }
+}
+
+pub fn relay_supports_cgo(relay_mask: u64) -> bool {
+    let wanted = (1 << RELAY_NEGOTIATE_SUBPROTO) | (1 << RELAY_CRYPT_CGO);
+    relay_mask & wanted == wanted
+}
+
+pub fn hop_format(key: &HopKey, message: &[u8]) -> RelayFormat {
+    match (key, Ntor3Request::of(message)) {
+        (HopKey::Ntor3(_), Some(Ntor3Request::Cgo)) => RelayFormat::V1,
+        _ => RelayFormat::V0,
+    }
+}
+
+fn requests_cgo(body: &[u8]) -> Option<bool> {
+    let (pairs, rest) = body.as_chunks::<SUBPROTOCOL_PAIR_LEN>();
+    if !rest.is_empty() {
+        return None;
+    }
+    Some(pairs.contains(&[PROTOCOL_RELAY, RELAY_CRYPT_CGO]))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CircuitError {
@@ -65,7 +154,7 @@ pub enum HopKey {
 enum Pending {
     Fast(FastClient),
     Ntor(NtorClient),
-    Ntor3(Ntor3Client),
+    Ntor3(Ntor3Client, Ntor3Request),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -130,6 +219,10 @@ impl Circuit {
 
     pub fn hops(&self) -> usize {
         self.crypt.hops()
+    }
+
+    pub fn format(&self, hop: usize) -> Option<RelayFormat> {
+        self.crypt.format(hop)
     }
 
     pub fn is_open(&self) -> bool {
@@ -203,11 +296,12 @@ impl Circuit {
         rng: &mut Drbg,
         out: &mut Vec<u8>,
     ) -> Result<SendmeTag, CircuitError> {
-        if data.len() > relay::RELAY_DATA_MAX {
-            return Err(CircuitError::Relay(RelayError::LengthTooLarge));
-        }
-        let mut body = relay::encode(command, stream_id, data, rng);
-        let tag = self.crypt.encrypt(hop, &mut body)?;
+        let format = self
+            .crypt
+            .format(hop)
+            .ok_or(CircuitError::Crypt(CryptError::NoSuchHop))?;
+        let mut body = format.encode(command, stream_id, data, rng)?;
+        let tag = self.crypt.encrypt(hop, link_command as u8, &mut body)?;
         cell::encode_fixed(self.id, link_command, &body, out);
         Ok(tag)
     }
@@ -262,10 +356,10 @@ impl Circuit {
                 server_message,
             }),
             Ok(Inbound::Destroyed { reason }) => Ok(Event::Destroyed { reason }),
-            Ok(Inbound::Relay { hop, tag }) => Ok(Event::Relay {
+            Ok(Inbound::Relay { hop, tag, format }) => Ok(Event::Relay {
                 hop,
                 tag,
-                cell: relay::RelayCell::decode(&self.body)?,
+                cell: format.decode(&self.body)?,
             }),
         }
     }
@@ -276,7 +370,7 @@ impl Circuit {
         }
         let reply = match (raw.command, &self.pending) {
             (Command::CreatedFast, Some(Pending::Fast(_))) => raw.body,
-            (Command::Created2, Some(Pending::Ntor(_) | Pending::Ntor3(_))) => {
+            (Command::Created2, Some(Pending::Ntor(_) | Pending::Ntor3(..))) => {
                 length_prefixed(raw.body)?
             }
             _ => return Err(CircuitError::UnexpectedCell(raw.command as u8)),
@@ -295,11 +389,19 @@ impl Circuit {
         match pending {
             Pending::Fast(client) => client.finish(reply, &mut material)?,
             Pending::Ntor(client) => client.finish(reply, &mut material)?,
-            Pending::Ntor3(client) => {
+            Pending::Ntor3(client, request) => {
                 let mut stream =
                     client.finish(reply, NTOR3_CIRCUIT_VERIFICATION, &mut server_message)?;
                 if !extensions_well_formed(&server_message) {
                     return Err(CircuitError::BadExtensions);
+                }
+                if request == Ntor3Request::Cgo {
+                    let mut wide = [0u8; CGO_MATERIAL_LEN];
+                    stream.squeeze(&mut wide);
+                    let (layer, _binding) = CgoLayer::new(&wide);
+                    wide.fill(0);
+                    self.crypt.push_cgo(layer)?;
+                    return Ok(server_message);
                 }
                 stream.squeeze(&mut material);
             }
@@ -320,9 +422,10 @@ impl Circuit {
         );
         let (hop, tag) = self
             .crypt
-            .decrypt(&mut self.body)
+            .decrypt(Command::Relay as u8, &mut self.body)
             .ok_or(CircuitError::Unrecognized)?;
-        let parsed = relay::RelayCell::decode(&self.body)?;
+        let format = self.crypt.format(hop).ok_or(CircuitError::Unrecognized)?;
+        let parsed = format.decode(&self.body)?;
         match parsed.command() {
             Ok(RelayCommand::Extended2) => {
                 if self.pending.is_none() || hop + 1 != self.crypt.hops() {
@@ -343,15 +446,24 @@ impl Circuit {
             Ok(RelayCommand::Truncated) => Err(CircuitError::Truncated(
                 parsed.data.first().copied().unwrap_or(DESTROY_REASON_NONE),
             )),
-            _ => Ok(Inbound::Relay { hop, tag }),
+            _ => Ok(Inbound::Relay { hop, tag, format }),
         }
     }
 }
 
 enum Inbound {
-    Extended { hop: usize, server_message: Vec<u8> },
-    Relay { hop: usize, tag: SendmeTag },
-    Destroyed { reason: u8 },
+    Extended {
+        hop: usize,
+        server_message: Vec<u8>,
+    },
+    Relay {
+        hop: usize,
+        tag: SendmeTag,
+        format: RelayFormat,
+    },
+    Destroyed {
+        reason: u8,
+    },
 }
 
 fn start(
@@ -372,9 +484,7 @@ fn start(
             (Pending::Ntor(client), Some(HANDSHAKE_NTOR))
         }
         HopKey::Ntor3(relay) => {
-            if !extensions_well_formed(message) {
-                return Err(CircuitError::BadRequestExtensions);
-            }
+            let request = Ntor3Request::of(message).ok_or(CircuitError::BadRequestExtensions)?;
             let client = Ntor3Client::start(
                 relay,
                 rng.array::<KEY_LEN>(),
@@ -382,7 +492,7 @@ fn start(
                 NTOR3_CIRCUIT_VERIFICATION,
                 onionskin,
             )?;
-            (Pending::Ntor3(client), Some(HANDSHAKE_NTOR_V3))
+            (Pending::Ntor3(client, request), Some(HANDSHAKE_NTOR_V3))
         }
     })
 }

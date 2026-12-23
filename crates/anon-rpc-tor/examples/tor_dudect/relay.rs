@@ -8,6 +8,7 @@ use anon_rpc_tor::onion::crypt::{DIGEST_LEN, HsLayer, KEY_LEN, MATERIAL_LEN};
 use crate::harness::{Budget, POOL, SplitMix, Tally, classes, pair, planted_eq};
 
 const HOPS: usize = 3;
+const RELAY: u8 = 3;
 const CELL_BODY_LEN: usize = 509;
 const DIGEST_START: usize = 5;
 const DIGEST_END: usize = 9;
@@ -64,18 +65,18 @@ impl Stack for Tor1 {
 
     fn originate(keys: &Path, body: &mut Body) -> SendmeTag {
         tor1_stack(keys, false)
-            .encrypt(HOPS - 1, body)
+            .encrypt(HOPS - 1, RELAY, body)
             .expect("the hop exists")
     }
 
     fn reply(keys: &Path, body: &mut Body) {
         tor1_stack(keys, true)
-            .encrypt(HOPS - 1, body)
+            .encrypt(HOPS - 1, RELAY, body)
             .expect("the hop exists");
     }
 
     fn receive(keys: &Path, body: &mut Body) -> Option<SendmeTag> {
-        let (hop, tag) = tor1_stack(keys, false).decrypt(body)?;
+        let (hop, tag) = tor1_stack(keys, false).decrypt(RELAY, body)?;
         assert_eq!(hop, HOPS - 1);
         Some(tag)
     }
@@ -92,7 +93,7 @@ impl Stack for Hs {
     }
 
     fn originate(keys: &Self::Keys, body: &mut Body) -> SendmeTag {
-        HsLayer::new(keys).0.originate(body)
+        SendmeTag::Digest(HsLayer::new(keys).0.originate(body))
     }
 
     fn reply(keys: &Self::Keys, body: &mut Body) {
@@ -102,7 +103,7 @@ impl Stack for Hs {
     }
 
     fn receive(keys: &Self::Keys, body: &mut Body) -> Option<SendmeTag> {
-        HsLayer::new(keys).0.decrypt(body)
+        HsLayer::new(keys).0.decrypt(body).map(SendmeTag::Digest)
     }
 }
 
@@ -199,7 +200,10 @@ pub fn receive_pair<S: Stack>(
         &inputs,
         receive::<S>,
         |_, (body, tag)| match vary {
-            Vary::Keys => planted_eq(&tag.unwrap_or_default(), &fixed.1.unwrap_or_default()),
+            Vary::Keys => planted_eq(
+                tag.as_ref().map_or(&[], SendmeTag::as_slice),
+                fixed.1.as_ref().map_or(&[], SendmeTag::as_slice),
+            ),
             Vary::Plaintext => planted_eq(body, &fixed.0),
         },
     );

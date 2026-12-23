@@ -88,7 +88,7 @@ pub fn run(meter: &Meter) {
             1,
             &mut [
                 ("ours", &mut || {
-                    keep(ours.encrypt(hop, keep(&mut body)).expect("hop"));
+                    keep(ours.encrypt(hop, 3, keep(&mut body)).expect("hop"));
                 }),
                 ("arti", &mut || {
                     keep(
@@ -171,7 +171,7 @@ fn onion(meter: &Meter) {
         1,
         &mut [
             ("ours", &mut || {
-                keep(ours.encrypt(3, keep(&mut body)).expect("hop"));
+                keep(ours.encrypt(3, 3, keep(&mut body)).expect("hop"));
             }),
             ("arti", &mut || {
                 keep(
@@ -195,7 +195,7 @@ fn onion(meter: &Meter) {
                 work.copy_from_slice(&cells);
                 let mut crypt = ours_onion(&materials, &hs);
                 for body in &mut work {
-                    assert_eq!(keep(crypt.decrypt(body)).expect("recognized").0, 3);
+                    assert_eq!(keep(crypt.decrypt(3, body)).expect("recognized").0, 3);
                 }
             }),
             ("arti", &mut || {
@@ -238,7 +238,7 @@ fn decrypt(meter: &Meter, materials: &[[u8; TOR1_MATERIAL_LEN]], hops: usize, ho
                 work.copy_from_slice(&cells);
                 let mut crypt = ours_crypt(materials);
                 for body in &mut work {
-                    assert_eq!(keep(crypt.decrypt(body)).expect("recognized").0, hop);
+                    assert_eq!(keep(crypt.decrypt(3, body)).expect("recognized").0, hop);
                 }
             }),
             ("arti", &mut || {

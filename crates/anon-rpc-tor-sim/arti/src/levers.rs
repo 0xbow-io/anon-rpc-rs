@@ -4,6 +4,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
 
+use anon_rpc_tor::circuit::Ntor3Request;
 use anon_rpc_tor::client::{
     Client, Component, ConnId, Input, IsolationKey, Key, Output, RequestId, StorageError, StreamId,
     Target, VerifiedDirectory,
@@ -496,6 +497,7 @@ fn target_with_cc(network: &Network, relay: usize) -> OwnedCircTarget {
 fn arti_setup(seed: u64) -> (ArtiWire, Script) {
     let plan = world::Plan {
         kinds: vec![HopKind::Ntor3; 3],
+        requests: vec![Ntor3Request::Plain; 3],
         streams: 1,
         fault: world::Fault::None,
         echo_lens: vec![1],

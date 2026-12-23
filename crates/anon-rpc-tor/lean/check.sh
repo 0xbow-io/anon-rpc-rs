@@ -25,6 +25,7 @@ readonly START_FROM=(crate::wire crate::cell crate::relay::RelayCommand::from_u8
   crate::crypt::Direction::set_digest crate::crypt::Direction::recognize
   crate::crypt::Tor1Layer::new crate::crypt::ClientCrypt::new
   crate::crypt::ClientCrypt::hops crate::crypt::ClientCrypt::push
+  crate::crypt::ClientCrypt::push_layer
   crate::crypt::ClientCrypt::push_virtual
   crate::path::weights::KindWeights::scaled crate::path::weights::KindWeights::max
   crate::path::weights::KindWeights::for_role crate::path::weights::apply
@@ -52,7 +53,8 @@ readonly CHARON_ARGS=(--exclude '{impl core::fmt::Debug for _}' --exclude crate:
   --opaque crate::rng --opaque sha1 --opaque aes_gcm --opaque ct_choice)
 readonly CARGO_ARGS=(--lib)
 # AnonRpcTor/TypesExternal.lean declares each.
-readonly EXTERNAL_TYPES=(aes_gcm.ctr.Ctr ct_choice.choice.Choice rng.Drbg sha1.Sha1)
+readonly EXTERNAL_TYPES=(aes_gcm.block.Aes128Dec aes_gcm.ctr.Ctr aes_gcm.polyval.Polyval
+  ct_choice.choice.Choice rng.Drbg sha1.Sha1)
 # AnonRpcTor/FunsExternal.lean defines each as the Rust documents it; ct-choice's come from its
 # own extraction (libs/ct/lean), and sha1's and aes_gcm's follow the abstract hash and keystream
 # of AnonRpcTor/TypesExternal.lean.

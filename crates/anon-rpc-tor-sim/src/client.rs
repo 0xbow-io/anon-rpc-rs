@@ -15,7 +15,7 @@ use sha2_hmac::Sha256;
 
 use crate::Draw;
 use crate::compress::Encoding;
-use crate::dirauth::{self, Authority, ConsensusPlan, Listing, OR_PORT, RelayDesc};
+use crate::dirauth::{self, Authority, ConsensusPlan, Listing, OR_PORT, RelayCrypt, RelayDesc};
 use crate::identity::Identity;
 use crate::keys;
 use crate::onion::{
@@ -744,6 +744,7 @@ fn listed_only(index: usize, rng: &mut Drbg) -> RelayDesc {
         guard: false,
         exit: false,
         congestion_control: false,
+        relay_crypt: RelayCrypt::Tor1,
         bandwidth: 0,
         microdesc: format!(
             "onion-key\nntor-onion-key {}\np reject 1-65535\nid ed25519 {}\n",
@@ -816,6 +817,21 @@ fn behavior(plan: &Plan, index: usize) -> Behavior {
     }
 }
 
+pub fn relay_crypt(seed: u64, plan: &Plan) -> Vec<bool> {
+    let mut rng = seeded(seed, b"client-relay-crypt");
+    let mode = rng.draw(3);
+    (0..RELAYS)
+        .map(|_| {
+            let speaks = match mode {
+                0 => false,
+                1 => true,
+                _ => rng.draw(2) == 0,
+            };
+            plan.congestion_control && speaks
+        })
+        .collect()
+}
+
 pub struct World {
     pub net: Network,
     pub authorities: Vec<Authority>,
@@ -825,6 +841,7 @@ pub struct World {
 
 pub fn world(seed: u64, plan: &Plan) -> World {
     let mut rng = seeded(seed, b"client-world");
+    let cgo = relay_crypt(seed, plan);
     let relays: Vec<Relay> = keys::pool(1024)
         .into_iter()
         .take(RELAYS)
@@ -833,6 +850,7 @@ pub fn world(seed: u64, plan: &Plan) -> World {
             identity: Identity::new(&mut rng, rsa, NOW_S + CERTS_LIFETIME_S),
             address: address(index),
             behavior: behavior(plan, index),
+            cgo: cgo[index],
         })
         .collect();
     let mut big = keys::pool(2048).into_iter();
@@ -856,6 +874,11 @@ pub fn world(seed: u64, plan: &Plan) -> World {
                 guard: index < GUARDS,
                 exit,
                 congestion_control: plan.congestion_control,
+                relay_crypt: if relay.cgo {
+                    RelayCrypt::Cgo
+                } else {
+                    RelayCrypt::Tor1
+                },
                 bandwidth: 1_000 + 37 * u32::try_from(index).expect("few"),
                 microdesc: dirauth::microdesc(&relay.identity, exit),
                 listing: Listing::Serving,

@@ -15,8 +15,9 @@ keystream:
 - `tor1_layer_new_spec`: `Tor1Layer::new` is `Tor1.layerOf`, the KDF-RFC5869 split of the key
   material, under the hash `Sha1::new` starts and the keystream `Ctr<11>::new` starts for a key
   and an all-zero IV.
-- `client_new_spec`, `hops_spec`, `push_spec`: a client starts with no hops, counts its tor1
-  layers and its virtual hop, and takes at most `HOPS_MAX` (8); each keeps `Wf`.
+- `client_new_spec`, `hops_spec`, `push_layer_spec`, `push_spec`: a client starts
+  with no hops, counts its tor1 and CGO layers and its virtual hop, and takes at most `HOPS_MAX`
+  (8); each keeps `Wf`.
 - `has_virtual_spec`, `push_virtual_spec`: the client holds an onion service's virtual hop apart
   from its tor1 layers, so the virtual hop is the last by construction: `push` refuses a tor1
   layer once it is set, and `push_virtual` refuses a second.
@@ -261,16 +262,16 @@ theorem has_virtual_spec (c : crypt.ClientCrypt) :
     crypt.ClientCrypt.has_virtual c ⦃ b => b = c.virtual_hop.isSome ⦄ := by
   simp [crypt.ClientCrypt.has_virtual, core.option.Option.is_some]
 
-/-- `push` adds a tor1 layer for the next hop, up to `HOPS_MAX` (8) hops and never once the
-virtual hop is set, and leaves the client as it was when it refuses. -/
-theorem push_spec (c : crypt.ClientCrypt) (layer : crypt.Tor1Layer) (hc : Wf c) :
-    crypt.ClientCrypt.push c layer ⦃ r =>
+/-- `push_layer` adds a layer of either kind for the next hop, up to `HOPS_MAX` (8) hops and never
+once the virtual hop is set, and leaves the client as it was when it refuses. -/
+theorem push_layer_spec (c : crypt.ClientCrypt) (layer : crypt.Layer) (hc : Wf c) :
+    crypt.ClientCrypt.push_layer c layer ⦃ r =>
       if hopsOf c < 8 then
         if c.virtual_hop.isSome then r = (.Err .VirtualHopPresent, c)
         else r.1 = .Ok () ∧ r.2.layers.val = c.layers.val ++ [layer] ∧
           r.2.virtual_hop = none ∧ Wf r.2
       else r = (.Err .TooManyHops, c) ⦄ := by
-  unfold crypt.ClientCrypt.push
+  unfold crypt.ClientCrypt.push_layer
   apply WP.spec_bind (hops_spec c hc)
   intro n hn
   by_cases h : hopsOf c < 8
@@ -290,6 +291,18 @@ theorem push_spec (c : crypt.ClientCrypt) (layer : crypt.Tor1Layer) (hc : Wf c) 
     · simp
   · have hn' : n ≥ crypt.HOPS_MAX := by simp [crypt.HOPS_MAX]; scalar_tac
     simp [hn', h]
+
+/-- `push` adds a tor1 layer for the next hop, up to `HOPS_MAX` (8) hops and never once the
+virtual hop is set, and leaves the client as it was when it refuses. -/
+theorem push_spec (c : crypt.ClientCrypt) (layer : crypt.Tor1Layer) (hc : Wf c) :
+    crypt.ClientCrypt.push c layer ⦃ r =>
+      if hopsOf c < 8 then
+        if c.virtual_hop.isSome then r = (.Err .VirtualHopPresent, c)
+        else r.1 = .Ok () ∧ r.2.layers.val = c.layers.val ++ [.Tor1 layer] ∧
+          r.2.virtual_hop = none ∧ Wf r.2
+      else r = (.Err .TooManyHops, c) ⦄ := by
+  unfold crypt.ClientCrypt.push
+  exact push_layer_spec c (.Tor1 layer) hc
 
 /-- `push_virtual` sets the onion service's virtual hop after the tor1 layers, refuses a second
 one, and otherwise refuses as `push` does. -/

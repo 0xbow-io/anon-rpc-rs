@@ -316,3 +316,27 @@ fn a_flipped_bit_is_never_recognized() {
         send_backward(&mut clients, &mut relays, 2, &mut rng, Some(bit));
     }
 }
+
+#[test]
+fn client_crypt_originates_the_reference_cells() {
+    for v in vectors("client-originate") {
+        let mut crypt = anon_rpc_tor::crypt::ClientCrypt::new();
+        for i in 0..3 {
+            let forward = state(&v[3 * i], &v[3 * i + 1], &v[3 * i + 2]);
+            crypt
+                .push_cgo(CgoLayer::from_states(forward, idle()))
+                .unwrap();
+        }
+        let hop: usize = v[9].parse().unwrap();
+        let mut body = [0u8; 509];
+        body[16..].copy_from_slice(&hex(&v[11]));
+        let tag = crypt
+            .encrypt(hop - 1, arr::<1>(&v[10])[0], &mut body)
+            .unwrap();
+        assert_eq!(body, cell(&v[21], &v[22]));
+        assert_eq!(tag.len(), 16);
+        if hop == 1 {
+            assert_eq!(tag.as_slice(), &body[..16]);
+        }
+    }
+}

@@ -62,13 +62,13 @@ fuzz_target!(|data: &[u8]| {
 
 fn outbound(ours: &mut ClientCrypt, relays: &mut [Relay], hop: usize, plain: &Body) {
     let mut body = *plain;
-    let tag = ours.encrypt(hop, &mut body).expect("the hop exists");
+    let tag = ours.encrypt(hop, 3, &mut body).expect("the hop exists");
     let mut cell = cell_of(&body);
     for (index, relay) in relays.iter_mut().enumerate().take(hop + 1) {
         let seen = relay.outbound.decrypt_outbound(ChanCmd::RELAY, &mut cell);
         if index == hop {
             let seen = seen.expect("the target hop recognizes the cell");
-            assert_eq!(seen.as_ref(), &tag[..]);
+            assert_eq!(seen.as_ref(), tag.as_slice());
         } else {
             assert!(seen.is_none());
         }
@@ -86,9 +86,9 @@ fn inbound(ours: &mut ClientCrypt, relays: &mut [Relay], hop: usize, plain: &Bod
     }
     let mut body = body_of(&cell);
     let (seen_hop, seen_tag) = ours
-        .decrypt(&mut body)
+        .decrypt(3, &mut body)
         .expect("the client recognizes the cell");
     assert_eq!(seen_hop, hop);
-    assert_eq!(&seen_tag[..], tag.as_ref());
+    assert_eq!(seen_tag.as_slice(), tag.as_ref());
     assert_eq!(body[11..], plain[11..]);
 }
