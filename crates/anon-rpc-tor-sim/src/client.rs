@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use anon_rpc_tor::client::{
@@ -186,6 +186,7 @@ pub struct Plan {
     pub idle_ms: u64,
     pub exit: Exit,
     pub joining: Vec<OpenPlan>,
+    pub latency_ms: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -266,6 +267,8 @@ pub struct Observed {
     pub stale_wakes: Vec<(u64, u64, &'static str)>,
     pub lost_tunnels: usize,
     pub released_xoffs: usize,
+    pub answered_ms: BTreeMap<u64, u64>,
+    pub sent_after_ready_len: u64,
 }
 
 pub struct Outcome {
@@ -387,10 +390,56 @@ fn drawn_plan(seed: u64) -> Plan {
         idle_ms: 0,
         exit: Exit::Close,
         joining: Vec::new(),
+        latency_ms: 0,
     }
 }
 
-fn hunted_plan(seed: u64) -> Plan {
+pub const LATENCY_ONE_IN: u64 = 4;
+pub const LATENCY_MS_MIN: u64 = 100;
+pub const LATENCY_MS_MAX: u64 = 800;
+pub const HELLO_BURST_ONE_IN: u64 = 8;
+pub const HELLO_BURST_OPENS_MIN: u64 = 60;
+pub const HELLO_BURST_OPENS_MAX: u64 = 120;
+pub const HELLO_LEN_MIN: u64 = 1_400;
+pub const HELLO_LEN_MAX: u64 = 2_000;
+
+fn between(rng: &mut Drbg, low: u64, high: u64) -> u64 {
+    assert!(low <= high);
+    low + rng.draw(high - low + 1)
+}
+
+fn burst_drawn(seed: u64, drawn: &mut Plan) {
+    let mut rng = seeded(seed, b"client-burst");
+    if rng.draw(LATENCY_ONE_IN) == 0 {
+        drawn.latency_ms = between(&mut rng, LATENCY_MS_MIN, LATENCY_MS_MAX);
+    }
+    let Some(isolation) = drawn.opens.first().map(|open| open.isolation) else {
+        return;
+    };
+    if rng.draw(HELLO_BURST_ONE_IN) != 0 {
+        return;
+    }
+    let opens = between(&mut rng, HELLO_BURST_OPENS_MIN, HELLO_BURST_OPENS_MAX);
+    let (len_min, len_max) = (HELLO_LEN_MIN, HELLO_LEN_MAX);
+    drawn.opens.extend((0..opens).map(|_| OpenPlan {
+        isolation,
+        payload_len: usize::try_from(between(&mut rng, len_min, len_max)).expect("small"),
+    }));
+    if drawn.joining.is_empty() {
+        drawn.joining.push(OpenPlan {
+            isolation,
+            payload_len: usize::try_from(between(&mut rng, len_min, len_max)).expect("small"),
+        });
+    }
+}
+
+pub fn hunted_plan(seed: u64) -> Plan {
+    let mut drawn = joined_plan(seed);
+    burst_drawn(seed, &mut drawn);
+    drawn
+}
+
+fn joined_plan(seed: u64) -> Plan {
     let mut drawn = plan(seed);
     let mut rng = seeded(seed, b"client-joining");
     let isolation = match drawn.opens.first() {
@@ -1021,6 +1070,8 @@ pub struct Driver {
     exiting: bool,
     hung_up: bool,
     refuse_until_ms: Option<u64>,
+    latency_ms: u64,
+    delayed: BTreeMap<ConnId, VecDeque<(u64, Vec<u8>)>>,
 }
 
 fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
@@ -1088,6 +1139,8 @@ impl Driver {
             exiting: false,
             hung_up: false,
             refuse_until_ms: None,
+            latency_ms: plan.latency_ms,
+            delayed: BTreeMap::new(),
         }
     }
 
@@ -1152,6 +1205,9 @@ impl Driver {
                 self.pending.push(Pending::Connected(conn, ok));
             }
             Output::Send { conn, bytes } => {
+                if self.observed.bootstrapped > 0 {
+                    self.observed.sent_after_ready_len += bytes.len() as u64;
+                }
                 if let Some(link) = self.links.get_mut(&conn) {
                     link.from_client.extend_from_slice(&bytes);
                 }
@@ -1181,15 +1237,16 @@ impl Driver {
             Output::Opened { request, stream } => self.on_opened(request, stream),
             Output::Connected { .. } => {}
             Output::Data { stream, bytes } => {
-                if let Some(request) = self.requests.get(&stream) {
-                    if *request == JOIN_REQUEST {
+                if let Some(&request) = self.requests.get(&stream) {
+                    if request == JOIN_REQUEST {
                         self.observed.join_answered_ms.get_or_insert(self.mono_ms);
                     }
-                    self.observed
-                        .echoed
-                        .entry(*request)
-                        .or_default()
-                        .extend_from_slice(&bytes);
+                    let echoed = self.observed.echoed.entry(request).or_default();
+                    echoed.extend_from_slice(&bytes);
+                    let echoed_len = echoed.len();
+                    if self.observed.sent.get(&request).map(Vec::len) == Some(echoed_len) {
+                        self.observed.answered_ms.insert(request, self.mono_ms);
+                    }
                 }
             }
             Output::Ended { stream, kind } => {
@@ -1296,12 +1353,17 @@ impl Driver {
                 continue;
             };
             self.net.serve(link);
-            let available = link.to_client.len();
+            let Some(arrived) = self.arrived(conn) else {
+                continue;
+            };
+            let available = arrived.len();
             if available == 0 {
                 continue;
             }
             let take = 1 + pick(&mut self.rng, available as u64);
-            let chunk: Vec<u8> = link.to_client.drain(..take).collect();
+            let chunk: Vec<u8> = self
+                .arrived(conn)
+                .map_or_else(Vec::new, |arrived| arrived.drain(..take).collect());
             any = true;
             self.feed(Input::Received {
                 conn,
@@ -1310,6 +1372,41 @@ impl Driver {
         }
         self.stamp_stalls();
         any
+    }
+
+    fn delays(&self) -> bool {
+        self.latency_ms > 0 && self.observed.bootstrapped > 0
+    }
+
+    fn arrived(&mut self, conn: ConnId) -> Option<&mut Vec<u8>> {
+        if !self.delays() {
+            return self.links.get_mut(&conn).map(|link| &mut link.to_client);
+        }
+        let link = self.links.get_mut(&conn)?;
+        let queue = self.delayed.entry(conn).or_default();
+        if !link.to_client.is_empty() {
+            let bytes = std::mem::take(&mut link.to_client);
+            queue.push_back((self.mono_ms + self.latency_ms, bytes));
+        }
+        let mut due = Vec::new();
+        // Bound: each turn removes one queued chunk.
+        while let Some((at_ms, _)) = queue.front() {
+            if *at_ms > self.mono_ms {
+                break;
+            }
+            if let Some((_, bytes)) = queue.pop_front() {
+                due.extend_from_slice(&bytes);
+            }
+        }
+        link.arrived.extend_from_slice(&due);
+        Some(&mut link.arrived)
+    }
+
+    fn in_flight(&self) -> bool {
+        self.delayed
+            .iter()
+            .any(|(conn, queue)| self.links.contains_key(conn) && !queue.is_empty())
+            || self.links.values().any(|link| !link.arrived.is_empty())
     }
 
     fn stamp_stalls(&mut self) {
@@ -1591,6 +1688,7 @@ impl Driver {
             }
             let busy = delivered
                 || exchanged
+                || self.in_flight()
                 || self.links.values().any(|link| !link.from_client.is_empty());
             if !self.tick(busy) {
                 break;
@@ -1834,6 +1932,7 @@ impl Driver {
             let exchanged = self.exchange();
             let busy = delivered
                 || exchanged
+                || self.in_flight()
                 || self.links.values().any(|link| !link.from_client.is_empty());
             if !self.tick(busy) {
                 return;

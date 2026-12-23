@@ -166,6 +166,7 @@ pub struct Link {
     pub relay: usize,
     pub from_client: Vec<u8>,
     pub to_client: Vec<u8>,
+    pub arrived: Vec<u8>,
     pub open: bool,
     pub circuits: BTreeMap<u32, usize>,
     carried: bool,
@@ -180,6 +181,7 @@ impl Link {
             relay,
             from_client: Vec::new(),
             to_client: Vec::new(),
+            arrived: Vec::new(),
             open: false,
             circuits: BTreeMap::new(),
             carried: false,
@@ -218,7 +220,7 @@ pub struct Network {
     pub refuse_extends: bool,
 }
 
-pub const CELLS_PER_STEP_MAX: usize = 1_024;
+pub const CELLS_PER_STEP_MAX: usize = 8_192;
 
 impl Network {
     pub fn new(relays: Vec<Relay>, rng: Drbg, now_s: u64) -> Self {
@@ -304,19 +306,21 @@ impl Network {
 
     pub fn serve(&mut self, link: &mut Link) {
         self.begun_now.clear();
+        let mut from = 0;
         for _ in 0..CELLS_PER_STEP_MAX {
             let circ_id_len = if link.open {
                 CIRC_ID_LEN
             } else {
                 CIRC_ID_LEN_VERSIONS
             };
-            let decoded = cell::decode(&link.from_client, circ_id_len)
+            let decoded = cell::decode(&link.from_client[from..], circ_id_len)
                 .expect("the client sends cells the codec reads");
             let Some((raw, used)) = decoded else {
+                link.from_client.drain(..from);
                 return self.flush_pending(link);
             };
             let (circ_id, command, body) = (raw.circ_id, raw.command, raw.body.to_owned());
-            link.from_client.drain(..used);
+            from += used;
             link.taken += used;
             self.on_cell(
                 link,

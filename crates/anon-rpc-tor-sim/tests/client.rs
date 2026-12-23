@@ -54,6 +54,7 @@ const SEEDS: &[u64] = &[
     OUTAGE + 7,
     OUTAGE + 517,
     152,
+    155,
 ];
 
 const OUTAGE: u64 = client::OUTAGE_SEEDS_FROM;
@@ -418,10 +419,12 @@ fn shrink(seed: u64, mut plan: Plan) -> Plan {
 }
 
 #[test]
-#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds, and as many outage seeds, SIM_SHRINK shrinks failures, SIM_TRACE prints them"]
+#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds, and as many outage seeds, SIM_ARM arms a canary, SIM_SHRINK shrinks failures, SIM_TRACE prints them"]
 fn client_hunt() {
     let from = env("SIM_FROM", 0);
     let count = env("SIM_COUNT", 256);
+    let armed = std::env::var("SIM_ARM").ok();
+    arm(armed.as_deref());
     let mut failures = Vec::new();
     let mut inconclusive = 0u32;
     let seeds = (from..from + count).chain(OUTAGE + from..OUTAGE + from + count);
@@ -1039,5 +1042,59 @@ fn an_exit_refusal_reads_as_one() {
         if let Err(message) = refusal_check(seed) {
             panic!("{message}");
         }
+    }
+}
+
+fn burst_line(seed: u64, outcome: &Outcome) -> String {
+    let observed = &outcome.observed;
+    let mut waits: Vec<u64> = observed
+        .answered_ms
+        .iter()
+        .filter(|(request, _)| **request < client::JOIN_REQUEST)
+        .filter_map(|(request, at_ms)| {
+            let asked_ms = (*observed.asked_ms.get(request)?).max(observed.ready_at_ms?);
+            Some(at_ms - asked_ms)
+        })
+        .collect();
+    waits.sort_unstable();
+    let median_ms = waits.get(waits.len() / 2).copied().unwrap_or(0);
+    let last_ms = waits.last().copied().unwrap_or(0);
+    let join_ms = observed
+        .answered_ms
+        .get(&client::JOIN_REQUEST)
+        .zip(observed.asked_ms.get(&client::JOIN_REQUEST))
+        .map(|(byte_ms, asked_ms)| byte_ms - asked_ms);
+    let window: Vec<u64> = observed
+        .spans
+        .iter()
+        .filter(|span| span.component == Component::Circuit && span.event == "window-wait")
+        .map(|span| span.elapsed_ms)
+        .collect();
+    format!(
+        "seed {seed} latency {} opens {} answered median {median_ms} last {last_ms} join {join_ms:?} cells {} window-waits {} total {} ms launches {} {:?}",
+        outcome.plan.latency_ms,
+        outcome.plan.opens.len(),
+        observed.sent_after_ready_len / 514,
+        window.len(),
+        window.iter().sum::<u64>(),
+        span_count(outcome, Component::Circuit, "launch"),
+        verdict(outcome)
+    )
+}
+
+#[test]
+#[ignore = "lists the first-byte times, cells and window waits of the drawn bursts among SIM_COUNT seeds"]
+fn drawn_burst_profile() {
+    let count = env("SIM_COUNT", 512);
+    let wanted = env("SIM_OPENS_MIN", client::HELLO_BURST_OPENS_MIN);
+    let armed = std::env::var("SIM_ARM").ok();
+    arm(armed.as_deref());
+    for seed in 0..count {
+        let plan = client::hunted_plan(seed);
+        let opens = u64::try_from(plan.opens.len()).expect("few");
+        if plan.fault != client::Fault::None || plan.latency_ms == 0 || opens < wanted {
+            continue;
+        }
+        println!("{}", burst_line(seed, &client::run(seed)));
     }
 }
