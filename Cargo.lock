@@ -280,6 +280,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "http2"
+version = "0.1.0-alpha.0"
+
+[[package]]
 name = "inflate-decoder"
 version = "0.1.0-alpha.0"
 

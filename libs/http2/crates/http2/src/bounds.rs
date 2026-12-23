@@ -1,0 +1,12 @@
+pub const STREAM_WINDOW_BYTES: u32 = 1 << 20;
+pub const CONNECTION_WINDOW_BYTES: u32 = 4 << 20;
+pub const HEADER_LIST_BYTES_MAX: u32 = 64 * 1024;
+pub const HEADER_BLOCK_BYTES_MAX: usize = 64 * 1024;
+pub const CONTINUATIONS_MAX: u32 = 16;
+pub const STREAMS_MAX: u32 = 100;
+pub const PEER_STREAMS_ASSUMED: u32 = 100;
+pub const INTERIM_HEADS_MAX: u32 = 16;
+pub const IDLE_FRAMES_MAX: u32 = 128;
+pub const ANSWERS_UNSENT_MAX: u32 = 32;
+pub const PINGS_UNANSWERED_MAX: u32 = 4;
+pub const REQUEST_FIELDS_MAX: usize = 100;
