@@ -17,6 +17,7 @@ dependencies = [
  "channel",
  "http-url",
  "http1",
+ "http2",
  "keccak-kmac",
  "platform-dirs",
  "poll-loop",
@@ -154,6 +155,10 @@ version = "0.1.0-alpha.0"
 dependencies = [
  "ct-hex",
 ]
+
+[[package]]
+name = "http2"
+version = "0.1.0-alpha.0"
 
 [[package]]
 name = "itoa"
