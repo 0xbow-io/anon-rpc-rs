@@ -104,3 +104,11 @@ pub(crate) fn stalled() -> Error {
     );
     client::tor_kind(error, STALL_KIND)
 }
+
+pub(crate) fn stalled_connection() -> Error {
+    let error = Error::new(
+        ErrorCode::Timeout,
+        "HTTP/2: the connection did not answer a ping in time",
+    );
+    client::tor_kind(error, STALL_KIND)
+}

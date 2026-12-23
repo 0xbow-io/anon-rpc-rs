@@ -79,6 +79,19 @@ impl Error {
         &self.details
     }
 
+    pub(crate) fn without_tor_kind(&self) -> Self {
+        let mut error = self.clone();
+        if self.details.iter().any(|(name, _)| name == "torKind") {
+            error.details = self
+                .details
+                .iter()
+                .filter(|(name, _)| name != "torKind")
+                .cloned()
+                .collect();
+        }
+        error
+    }
+
     pub fn is_tor_exit_failure(&self) -> bool {
         self.details.iter().any(|(name, value)| {
             name == "torKind"

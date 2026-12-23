@@ -14,7 +14,7 @@ use crate::config::TlsConfig;
 use crate::error::TlsError;
 use crate::known::{ChainMemo, NoMemo};
 use crate::name::Name;
-use crate::session::{self, Answer, Mailbox, Request};
+use crate::session::{self, Answer, Buffers, Mailbox, Offer, Request};
 
 type Driver = Pin<Box<dyn Future<Output = ()> + Send>>;
 
@@ -68,8 +68,25 @@ pub struct TlsStream<S> {
     lent: bool,
     returned: Option<Returned>,
     read_bytes: usize,
+    buffers: Buffers,
+    told: Buffers,
+    unsendable: Option<TlsError>,
+    #[cfg(feature = "sim")]
+    kept: crate::sim::Rest,
     handshake_ms: u64,
+    protocol: Protocol,
     stream: PhantomData<fn() -> S>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Protocol {
+    Http1,
+    Http2,
+}
+
+pub enum Negotiated<S> {
+    Http1(TlsStream<S>),
+    Http2(TlsStream<S>),
 }
 
 pub async fn connect<S: ByteStream>(
@@ -88,13 +105,47 @@ pub async fn connect_known<S: ByteStream>(
     net: &Arc<dyn Net>,
     memo: Box<dyn ChainMemo>,
 ) -> Result<TlsStream<S>, TlsError> {
+    let offer = if sim_canary!(config, "http1-offers-h2") {
+        Offer::Http1AndH2Flushed
+    } else {
+        Offer::Http1
+    };
+    open(config, server_name, stream, net, memo, offer).await
+}
+
+pub async fn connect_negotiated<S: ByteStream>(
+    config: &Arc<TlsConfig>,
+    server_name: &str,
+    stream: S,
+    net: &Arc<dyn Net>,
+    memo: Box<dyn ChainMemo>,
+) -> Result<Negotiated<S>, TlsError> {
+    let tls = open(config, server_name, stream, net, memo, Offer::Http1AndH2).await?;
+    Ok(match tls.protocol {
+        Protocol::Http1 => Negotiated::Http1(tls),
+        Protocol::Http2 => Negotiated::Http2(tls),
+    })
+}
+
+async fn open<S: ByteStream>(
+    config: &Arc<TlsConfig>,
+    server_name: &str,
+    stream: S,
+    net: &Arc<dyn Net>,
+    memo: Box<dyn ChainMemo>,
+    offer: Offer,
+) -> Result<TlsStream<S>, TlsError> {
     let name = Name::parse(server_name)?;
     let started_ms = net.now_ms();
     let (requests, requests_in) = sync_channel(REQUESTS_MAX);
     let (answers_out, answers) = sync_channel(ANSWERS_MAX);
+    #[cfg(feature = "sim")]
+    let kept = crate::sim::Rest::default();
     let mailbox = Mailbox {
         requests: requests_in,
         answers: answers_out,
+        #[cfg(feature = "sim")]
+        kept: Arc::clone(&kept),
     };
     let driver = session::run(
         Arc::clone(config),
@@ -103,6 +154,7 @@ pub async fn connect_known<S: ByteStream>(
         Arc::clone(net),
         mailbox,
         memo,
+        offer,
     );
     let mut tls = TlsStream {
         driver: Some(Box::pin(driver)),
@@ -117,7 +169,13 @@ pub async fn connect_known<S: ByteStream>(
         lent: false,
         returned: None,
         read_bytes: READ_BYTES_FIRST,
+        buffers: Buffers::Release,
+        told: Buffers::Release,
+        unsendable: None,
+        #[cfg(feature = "sim")]
+        kept,
         handshake_ms: 0,
+        protocol: Protocol::Http1,
         stream: PhantomData,
     };
     poll_fn(|cx| tls.poll_connected(cx)).await?;
@@ -126,8 +184,32 @@ pub async fn connect_known<S: ByteStream>(
 }
 
 impl<S> TlsStream<S> {
+    pub fn keep_buffers(&mut self, keep: bool) {
+        self.buffers = if keep {
+            Buffers::Keep
+        } else {
+            Buffers::Release
+        };
+        let release = self.buffers == Buffers::Release
+            && self.told == Buffers::Keep
+            && self.reading == Reading::Waiting;
+        if release && !sim_canary!(self.config, "release-waits-for-the-next-read") {
+            self.told = Buffers::Release;
+            self.send(Request::Release);
+        }
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn rests_with_buffers(&self) -> bool {
+        crate::sim::rested_with_buffers(&self.kept)
+    }
+
     pub fn handshake_ms(&self) -> u64 {
         self.handshake_ms
+    }
+
+    pub fn protocol(&self) -> Protocol {
+        self.protocol
     }
 
     fn poll_connected(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), TlsError>> {
@@ -163,12 +245,13 @@ impl<S> TlsStream<S> {
 
     fn take(&mut self, answer: Answer) {
         match answer {
-            Answer::Connected => {
+            Answer::Connected(protocol) => {
                 assert!(
                     matches!(self.life, Life::Handshaking),
                     "a session connects once"
                 );
                 self.life = Life::Open;
+                self.protocol = protocol;
             }
             Answer::Read(buffer, count) => self.take_read(buffer, count),
             Answer::ReadEnd(buffer) => {
@@ -183,6 +266,11 @@ impl<S> TlsStream<S> {
                 assert!(self.writing, "a write's answer follows its request");
                 self.writing = false;
                 drop(data);
+            }
+            Answer::WriteFailed(error) => {
+                assert!(self.writing, "a write's answer follows its request");
+                self.writing = false;
+                self.unsendable = Some(error);
             }
             Answer::Closed => {
                 assert!(
@@ -263,7 +351,8 @@ impl<S> TlsStream<S> {
         let size = wanted.min(self.read_bytes);
         let buffer = vec![0; size];
         self.reading = Reading::Waiting;
-        self.send(Request::Read(buffer));
+        self.told = self.buffers;
+        self.send(Request::Read(buffer, self.buffers));
     }
 
     fn lend(&mut self, chunk: &mut Vec<u8>) {
@@ -272,7 +361,8 @@ impl<S> TlsStream<S> {
         }
         self.reading = Reading::Waiting;
         self.lent = true;
-        self.send(Request::Read(std::mem::take(chunk)));
+        self.told = self.buffers;
+        self.send(Request::Read(std::mem::take(chunk), self.buffers));
     }
 
     fn give_back(&mut self, chunk: &mut Vec<u8>) -> Option<usize> {
@@ -369,6 +459,9 @@ impl<S: ByteStream> ByteStream for TlsStream<S> {
             Life::Handshaking | Life::Closing | Life::Closed => {
                 return Poll::Ready(Err(NetError::Io(ErrorKind::BrokenPipe)));
             }
+        }
+        if let Some(error) = &self.unsendable {
+            return Poll::Ready(Err(error.clone().into()));
         }
         if self.writing {
             return Poll::Pending;

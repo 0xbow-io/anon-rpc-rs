@@ -35,6 +35,7 @@ mod fetch;
 mod host;
 mod log;
 mod message;
+mod multiplex;
 pub mod paths;
 mod policy;
 mod pool;
