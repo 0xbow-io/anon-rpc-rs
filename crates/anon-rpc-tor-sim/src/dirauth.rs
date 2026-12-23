@@ -59,6 +59,7 @@ pub struct ConsensusPlan {
     pub congestion_control: bool,
     pub future_protocols: bool,
     pub shared_random: Option<SharedRandom>,
+    pub desc_len_max: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,7 +218,14 @@ fn header(plan: ConsensusPlan, authorities: &[Authority]) -> String {
     } else {
         PARAMS_FIXED
     };
-    let _ = writeln!(out, "params {params}");
+    match plan.desc_len_max {
+        Some(len_max) => {
+            let _ = writeln!(out, "params HSV3MaxDescriptorSize={len_max} {params}");
+        }
+        None => {
+            let _ = writeln!(out, "params {params}");
+        }
+    }
     if let Some(srv) = plan.shared_random {
         let encode = |value: &[u8]| ct_base64::encode(value, Alphabet::Standard);
         let _ = writeln!(

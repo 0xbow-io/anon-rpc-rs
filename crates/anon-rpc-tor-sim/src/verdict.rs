@@ -559,7 +559,7 @@ fn rotation_exercised(outcome: &Outcome) -> bool {
 
 pub fn onion_expect(behavior: OnionBehavior) -> Option<Kind> {
     match behavior {
-        OnionBehavior::Honest => None,
+        OnionBehavior::Honest | OnionBehavior::Large => None,
         OnionBehavior::Missing => Some(Kind::OnionServiceNotFound),
         OnionBehavior::BadSignature => Some(Kind::TorProtocolViolation),
         OnionBehavior::IntroRefused => Some(Kind::OnionServiceConnectionFailed),

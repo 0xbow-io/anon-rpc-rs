@@ -1055,7 +1055,7 @@ impl Network {
         let mut ack = status.to_be_bytes().to_vec();
         ack.push(0);
         self.send_back(link, at, RelayCommand::IntroduceAck, 0, &ack);
-        if let Some((intro, service::Behavior::Honest)) = found {
+        if let Some((intro, service::Behavior::Honest | service::Behavior::Large)) = found {
             self.rendezvous(intro, data);
         }
     }

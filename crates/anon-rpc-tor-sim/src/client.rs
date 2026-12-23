@@ -37,6 +37,7 @@ pub const SIM_MD_BATCH_MAX: usize = 2;
 pub const SIM_OUTBOX_LEN_MAX: usize = 4_096;
 pub const LISTED_ONLY_RELAYS: usize = 1_200;
 const LARGE_MD_BATCH_MAX: usize = 500;
+const DESC_LEN_MAX_LARGE: u32 = 100_000;
 const WRITES_PER_STEP_MAX: usize = 64;
 pub const OPENS_MAX: u64 = 4;
 pub const PAYLOAD_LEN_MAX: u64 = 60_000;
@@ -718,6 +719,17 @@ pub fn guard_hangs_up_plan(seed: u64) -> Plan {
     }
 }
 
+pub fn large_onion_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::None,
+        congestion_control: true,
+        onion: Some(OnionBehavior::Large),
+        warm: Warm::Cold,
+        refresh: false,
+        ..plan(seed)
+    }
+}
+
 pub fn dead_fallbacks_plan(seed: u64) -> Plan {
     Plan {
         fault: Fault::SilentFallbacks,
@@ -960,6 +972,7 @@ fn docs_at(
         congestion_control: plan.congestion_control,
         future_protocols: plan.fault == Fault::ObsoleteSoftware,
         shared_random: Some(SHARED_RANDOM),
+        desc_len_max: (plan.onion == Some(OnionBehavior::Large)).then_some(DESC_LEN_MAX_LARGE),
     };
     let signers: Vec<usize> = (0..authorities.len()).collect();
     let descs = &listed(plan, descs);

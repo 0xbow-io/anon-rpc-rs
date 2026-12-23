@@ -64,6 +64,7 @@ fn stale_consensus(seed: u64, plan: &Plan) -> String {
         congestion_control: plan.congestion_control,
         future_protocols: false,
         shared_random: Some(SHARED_RANDOM),
+        desc_len_max: None,
     };
     dirauth::consensus(stale, &world.authorities, &signers, &world.descs)
 }

@@ -73,6 +73,8 @@ const SILENT_EXIT_SEEDS: &[u64] = &[2, 19, 27];
 
 const TORN_APPEND_SEEDS: &[u64] = &[3, 5];
 
+const LARGE_ONION_SEEDS: &[u64] = &[0, 1];
+
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
 }
@@ -277,6 +279,12 @@ fn special_worlds_pass() {
         let outcome = client::run_plan(seed, client::torn_append_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
             panic!("torn append seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+    for &seed in LARGE_ONION_SEEDS {
+        let outcome = client::run_plan(seed, client::large_onion_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("large onion seed {seed}: {:?}", verdict(&outcome));
         };
     }
 }

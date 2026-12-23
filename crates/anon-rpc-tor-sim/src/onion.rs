@@ -26,6 +26,7 @@ const DESC_LIFETIME_MINUTES: u16 = 180;
 const CERT_LIFETIME_S: u64 = 3 * 24 * 3_600;
 const SECONDS_PER_HOUR: u64 = 3_600;
 const SUPERENCRYPTED_PAD: usize = 10_000;
+const SUPERENCRYPTED_PAD_LARGE: usize = 60_000;
 const CERT_TYPE_BLINDED_ID_V_SIGNING: u8 = 8;
 const CERT_TYPE_HS_IP_V_SIGNING: u8 = 9;
 const CERT_TYPE_HS_IP_CC_SIGNING: u8 = 11;
@@ -58,6 +59,7 @@ pub enum Behavior {
     BadSignature,
     IntroRefused,
     RendezvousSilent,
+    Large,
 }
 
 pub struct RelayKeys {
@@ -413,7 +415,7 @@ impl Service {
         out
     }
 
-    fn middle(inner: &[u8], layer: &Layer<'_>, rng: &mut Drbg) -> Vec<u8> {
+    fn middle(inner: &[u8], layer: &Layer<'_>, pad: usize, rng: &mut Drbg) -> Vec<u8> {
         let mut out = String::from("desc-auth-type x25519\n");
         let _ = writeln!(out, "desc-auth-ephemeral-key {}", b64(&rng.array::<32>()));
         for _ in 0..16 {
@@ -431,7 +433,7 @@ impl Service {
             &layer.encrypt(inner, ENCRYPTED_CONSTANT, rng),
         ));
         let mut bytes = out.into_bytes();
-        bytes.resize(bytes.len().next_multiple_of(SUPERENCRYPTED_PAD), 0);
+        bytes.resize(bytes.len().next_multiple_of(pad), 0);
         bytes
     }
 
@@ -444,7 +446,12 @@ impl Service {
             revision,
         };
         let inner = self.inner(plan, &signing);
-        let middle = Self::middle(inner.as_bytes(), &layer, rng);
+        let pad = if self.behavior == Behavior::Large {
+            SUPERENCRYPTED_PAD_LARGE
+        } else {
+            SUPERENCRYPTED_PAD
+        };
+        let middle = Self::middle(inner.as_bytes(), &layer, pad, rng);
         let sign = |message: &[u8]| blinded.sign(message);
         let signing_cert = cert(
             CERT_TYPE_BLINDED_ID_V_SIGNING,
