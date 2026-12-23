@@ -7,7 +7,9 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use channel::mpsc;
-use poll_loop::sim::{CANARIES, Faults, Injected, SimDriver, SimError, SimListener, World};
+use poll_loop::sim::{
+    CANARIES, Faults, Injected, SimDriver, SimError, SimListener, TURN_EDGES_MAX, World,
+};
 use poll_loop::{
     ADDRESSES_MAX, Bound, ByteStream, CONNECT_TIMEOUT_MS, Net, NetError, SOCKETS_MAX, TASKS_MAX,
     TIMERS_MAX,
@@ -16,6 +18,8 @@ use support::{exchange, write_all};
 
 const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
 const CLIENTS: u32 = 6;
+const PINNED_MAX: u32 = 96;
+const PINNED_START_MS_MAX: u64 = 40;
 const TIMERS: u32 = 8;
 const ATTEMPTS: u32 = 3;
 const PAYLOAD_BYTES_MAX: u32 = 150_000;
@@ -41,6 +45,7 @@ enum Verdict {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Outcome {
     verdict: Verdict,
+    pending_most: usize,
     digest: u64,
     injected: Injected,
     reports: Vec<Report>,
@@ -81,7 +86,7 @@ async fn echo(mut stream: Box<dyn ByteStream>) {
 }
 
 async fn serve(net: Arc<dyn Net>, listener: SimListener) {
-    for _ in 0..CLIENTS * ATTEMPTS {
+    for _ in 0..(CLIENTS + PINNED_MAX) * ATTEMPTS {
         let Ok(stream) = listener.accept().await else {
             return;
         };
@@ -89,7 +94,7 @@ async fn serve(net: Arc<dyn Net>, listener: SimListener) {
     }
 }
 
-const PAUSE_MS_MAX: u64 = 4;
+const PAUSE_MS_MAX: u64 = 30;
 const CLOSE_MS_MAX: u64 = 200;
 
 async fn roam<F: Future>(net: &dyn Net, drivers: &[SimDriver; 2], future: F) -> F::Output {
@@ -128,6 +133,16 @@ async fn client(net: Arc<dyn Net>, drivers: [SimDriver; 2], mut reports: mpsc::S
     let report = roam(&*roaming, &drivers, exchanges(net));
     let report = report.await.unwrap_or_else(Report::Failed);
     reports.send(report).await.ok();
+}
+
+async fn pinned(net: Arc<dyn Net>, driver: SimDriver, mut reports: mpsc::Sender<Report>) {
+    let start_ms = net.now_ms() + draw(&*net, PINNED_START_MS_MAX);
+    net.sleep_until_ms(start_ms).await.ok();
+    let report = driver.enter(exchanges(net)).await;
+    reports
+        .send(report.unwrap_or_else(Report::Failed))
+        .await
+        .ok();
 }
 
 async fn exchanges(net: Arc<dyn Net>) -> Result<Report, NetError> {
@@ -221,6 +236,7 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
     net.spawn(Box::pin(serve(Arc::clone(&net), listener)))
         .expect("the server");
     let (sender, mut receiver) = mpsc::channel(64);
+    let pinned_count = u32::try_from(draw(&*net, u64::from(PINNED_MAX) + 1)).expect("small");
     let drivers = [0, 1].map(|_| world.driver().expect("a driver"));
     let close_ms = draw(&*net, CLOSE_MS_MAX);
     for (driver, close_ms) in drivers.iter().zip([Some(close_ms), None]) {
@@ -230,6 +246,10 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
     for _ in 0..CLIENTS {
         let roaming = client(Arc::clone(&net), drivers.clone(), sender.clone());
         net.spawn(Box::pin(roaming)).expect("a client");
+    }
+    for _ in 0..pinned_count {
+        let task = pinned(Arc::clone(&net), drivers[1].clone(), sender.clone());
+        net.spawn(Box::pin(task)).expect("a pinned client");
     }
     for _ in 0..TIMERS {
         net.spawn(Box::pin(timer(Arc::clone(&net), sender.clone())))
@@ -248,18 +268,28 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
     });
     let injected = world.injected();
     let (verdict, reports) = match finished {
-        Ok((stored, reports)) => (judge(seed, stored, &reports, injected), reports),
+        Ok((stored, reports)) => {
+            let expected = CLIENTS + TIMERS + pinned_count;
+            (judge(seed, stored, &reports, expected, injected), reports)
+        }
         Err(error) => (Verdict::Fail(error.to_string()), Vec::new()),
     };
     Outcome {
         verdict,
+        pending_most: drivers[1].pending_most(),
         digest: world.digest(),
         injected,
         reports,
     }
 }
 
-fn judge(seed: u64, stored: Result<(), String>, reports: &[Report], injected: Injected) -> Verdict {
+fn judge(
+    seed: u64,
+    stored: Result<(), String>,
+    reports: &[Report],
+    expected: u32,
+    injected: Injected,
+) -> Verdict {
     if let Err(reason) = stored {
         return Verdict::Fail(reason);
     }
@@ -289,7 +319,7 @@ fn judge(seed: u64, stored: Result<(), String>, reports: &[Report], injected: In
             Report::Failed(ref error) => return Verdict::Fail(format!("a task failed: {error}")),
         }
     }
-    if reports.len() != usize::try_from(CLIENTS + TIMERS).expect("small") {
+    if reports.len() != usize::try_from(expected).expect("small") {
         return Verdict::Fail(String::from("a task never reported"));
     }
     if !faulty && injected != Injected::default() {
@@ -311,6 +341,14 @@ fn judge_set(outcomes: &[(u64, Outcome)]) -> Result<(), String> {
         total.resets += outcome.injected.resets;
         total.delayed += outcome.injected.delayed;
         total.timeouts += outcome.injected.timeouts;
+    }
+    if outcomes
+        .iter()
+        .all(|(_, outcome)| outcome.pending_most <= TURN_EDGES_MAX)
+    {
+        return Err(format!(
+            "no driver ever held more than {TURN_EDGES_MAX} edges at once"
+        ));
     }
     if total.refused == 0 || total.resets == 0 || total.delayed == 0 || total.timeouts == 0 {
         return Err(format!(

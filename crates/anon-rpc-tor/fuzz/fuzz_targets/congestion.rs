@@ -170,7 +170,10 @@ fn params(input: &mut Input<'_>) -> Option<(CircuitParams, driver::Params)> {
 
 fn sendme_body(input: &mut Input<'_>, ours: &CongestionControl) -> Option<Vec<u8>> {
     Some(match input.u8()? % 5 {
-        0 | 1 => relay::sendme_v1(ours.expected().oldest().unwrap_or(&[0; 20])),
+        0 | 1 => ours
+            .expected()
+            .oldest()
+            .map_or_else(|| relay::sendme_v1(&[0; 20]), relay::sendme),
         2 => relay::sendme_v1(&[0xee; 20]),
         3 => Vec::new(),
         _ => {
@@ -192,7 +195,7 @@ fn step(
             let cells = u32::from(input.u8()?) % BURST_CELLS_MAX + 1;
             for _ in 0..cells {
                 let tag = tag(counter);
-                let mine = ours.data_sent(&tag, *now_us);
+                let mine = ours.data_sent(&anon_rpc_tor::crypt::SendmeTag::Digest(tag), *now_us);
                 if mine == Err(CcError::ExpectedSendmesFull) {
                     return None;
                 }

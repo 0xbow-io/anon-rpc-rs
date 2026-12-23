@@ -12,7 +12,7 @@ use crate::dirclient::{self, Encoding};
 use crate::kind::Kind;
 use crate::path::manager::{GuardStatus, RequestId as GuardRequest};
 use crate::path::relay::RelayIds;
-use crate::relay::{RELAY_DATA_MAX, RelayCommand};
+use crate::relay::RelayCommand;
 use crate::stream::Kind as StreamKind;
 
 pub(crate) const FETCHES_MAX: usize = 32;
@@ -355,6 +355,7 @@ impl<T: Transport> Client<T> {
                     kind: HopKind::Fast,
                     message: Vec::new(),
                     flow_control: false,
+                    cgo: false,
                     verbatim: Vec::new(),
                 }],
                 guard: source.guard,
@@ -501,7 +502,8 @@ impl<T: Transport> Client<T> {
             return;
         };
         let request = dirclient::request(&request_path(&fetch.doc), fetch.doc.anonymized(), None);
-        for chunk in request.chunks(RELAY_DATA_MAX) {
+        let data_max = self.circs.data_max(circ, hop, RelayCommand::Data);
+        for chunk in request.chunks(data_max) {
             if let Err(kind) = self.send_request_cell(circ, hop, stream_id, chunk) {
                 return self.fetch_failed(id, FetchError::Circuit(kind));
             }

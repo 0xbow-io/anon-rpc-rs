@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anon_rpc_tor::cell::{self, CIRC_ID_LEN, CIRC_ID_LEN_VERSIONS, Command, RawCell};
-use anon_rpc_tor::circuit::DESTROY_REASON_PROTOCOL;
+use anon_rpc_tor::circuit::{DESTROY_REASON_PROTOCOL, Ntor3Request};
 use anon_rpc_tor::congestion::flow::{self, XonRate};
 use anon_rpc_tor::crypt::Body;
 use anon_rpc_tor::relay::{
@@ -11,7 +11,7 @@ use anon_rpc_tor::rng::Drbg;
 
 use crate::identity::{Identity, certs_body};
 use crate::onion::{self as service, COOKIE_LEN, ServiceLayer};
-use crate::relay_crypt::RelayLayer;
+use crate::relay_crypt::HopLayer;
 use crate::server::{self, Created};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +47,8 @@ pub enum Event {
     Negotiated {
         relay: usize,
         congestion_control: bool,
+        cgo: bool,
+        offered: bool,
     },
     Introduce {
         relay: usize,
@@ -92,7 +94,6 @@ pub struct DirService {
 }
 
 const NO_EXTENSIONS: [u8; 1] = [0];
-const CC_REQUEST: [u8; 3] = [1, 1, 0];
 pub const SENDME_INC_CELLS: u8 = 31;
 const CC_RESPONSE: [u8; 4] = [1, 2, 1, SENDME_INC_CELLS];
 const END_REASON_DONE: u8 = 6;
@@ -132,11 +133,12 @@ pub struct Relay {
     pub identity: Identity,
     pub address: [u8; 4],
     pub behavior: Behavior,
+    pub cgo: bool,
 }
 
 pub struct Hop {
     relay: usize,
-    pub layer: RelayLayer,
+    pub layer: HopLayer,
     prev: Option<usize>,
     pub next: Option<usize>,
     circ_id: u32,
@@ -213,6 +215,7 @@ pub struct Network {
     pub onion: Option<crate::onion::Service>,
     pending_back: Vec<(usize, RelayCommand, u16, Vec<u8>)>,
     last_cc: bool,
+    last_cgo: bool,
     begun_now: BTreeSet<(usize, u16)>,
     fed: BTreeSet<(usize, u16)>,
     throttled: BTreeMap<(usize, u16), usize>,
@@ -234,6 +237,7 @@ impl Network {
             onion: None,
             pending_back: Vec::new(),
             last_cc: false,
+            last_cgo: false,
             begun_now: BTreeSet::new(),
             fed: BTreeSet::new(),
             throttled: BTreeMap::new(),
@@ -341,7 +345,7 @@ impl Network {
             Command::Relay | Command::RelayEarly => {
                 if let Some(&hop) = link.circuits.get(&raw.circ_id) {
                     let mut body: Body = raw.body.try_into().expect("a fixed cell body");
-                    self.forward(link, hop, &mut body);
+                    self.forward(link, hop, &mut body, raw.command as u8);
                 }
             }
             Command::Destroy => {
@@ -389,38 +393,51 @@ impl Network {
 
     fn handshake(&mut self, relay: usize, htype: Option<u16>, onionskin: &[u8]) -> Option<Created> {
         self.last_cc = false;
+        self.last_cgo = false;
         let identity = &self.relays[relay].identity;
         let mut created = match htype {
             None => server::fast(onionskin, &mut self.rng),
             Some(HANDSHAKE_NTOR) => server::ntor(identity, onionskin, &mut self.rng),
-            Some(HANDSHAKE_NTOR_V3) => {
-                let bad = self.relays[relay].behavior == Behavior::BadExtensions;
-                let requested = std::cell::Cell::new(false);
-                let answer = |client: &[u8]| {
-                    if !extensions_ok(client) {
-                        return None;
-                    }
-                    requested.set(client.get(..2) == Some(&CC_REQUEST[..2]));
-                    Some(match (bad, requested.get()) {
-                        (true, _) => TRUNCATED_EXTENSIONS.to_vec(),
-                        (false, true) => CC_RESPONSE.to_vec(),
-                        (false, false) => NO_EXTENSIONS.to_vec(),
-                    })
-                };
-                let created = server::ntor3(identity, onionskin, &answer, &mut self.rng);
-                self.last_cc = requested.get();
-                self.events.push(Event::Negotiated {
-                    relay,
-                    congestion_control: requested.get(),
-                });
-                created
-            }
+            Some(HANDSHAKE_NTOR_V3) => self.ntor3(relay, onionskin),
             Some(_) => None,
         }?;
         if self.relays[relay].behavior == Behavior::LieOnCreate {
             created.reply[0] ^= 1;
         }
         Some(created)
+    }
+
+    fn ntor3(&mut self, relay: usize, onionskin: &[u8]) -> Option<Created> {
+        let bad = self.relays[relay].behavior == Behavior::BadExtensions;
+        let offered = self.relays[relay].cgo;
+        let requested = std::cell::Cell::new(None);
+        let answer = |client: &[u8]| {
+            if !extensions_ok(client) {
+                return None;
+            }
+            let request = Ntor3Request::of(client)?;
+            if request == Ntor3Request::Cgo && !offered {
+                return None;
+            }
+            requested.set(Some(request));
+            Some(match (bad, request.congestion_control()) {
+                (true, _) => TRUNCATED_EXTENSIONS.to_vec(),
+                (false, true) => CC_RESPONSE.to_vec(),
+                (false, false) => NO_EXTENSIONS.to_vec(),
+            })
+        };
+        let identity = &self.relays[relay].identity;
+        let created = server::ntor3(identity, onionskin, &answer, &mut self.rng);
+        let request = requested.get().unwrap_or(Ntor3Request::Plain);
+        self.last_cc = request.congestion_control();
+        self.last_cgo = request == Ntor3Request::Cgo;
+        self.events.push(Event::Negotiated {
+            relay,
+            congestion_control: self.last_cc,
+            cgo: self.last_cgo,
+            offered,
+        });
+        created
     }
 
     fn create(&mut self, link: &mut Link, raw: &RawCell<'_>) {
@@ -473,7 +490,7 @@ impl Network {
     ) -> usize {
         self.hops.push(Some(Hop {
             relay,
-            layer: RelayLayer::new(&created.material),
+            layer: HopLayer::new(&created.material, self.last_cgo),
             prev,
             next: None,
             circ_id,
@@ -498,11 +515,15 @@ impl Network {
         self.hops[index].as_mut().expect("a live hop")
     }
 
-    fn forward(&mut self, link: &mut Link, first: usize, body: &mut Body) {
+    fn forward(&mut self, link: &mut Link, first: usize, body: &mut Body, ad: u8) {
         let mut at = first;
         for _ in 0..self.hops.len() {
-            if let Some(tag) = self.hop(at).layer.decrypt_forward(body) {
-                let data = RelayCell::decode(body)
+            if let Some(tag) = self.hop(at).layer.decrypt_forward(ad, body) {
+                let data = self
+                    .hop(at)
+                    .layer
+                    .format()
+                    .decode(body)
                     .ok()
                     .filter(|cell| cell.command == RelayCommand::Data as u8)
                     .map(|cell| cell.stream_id);
@@ -560,7 +581,8 @@ impl Network {
     }
 
     pub fn handle(&mut self, link: &mut Link, at: usize, body: &Body) {
-        let cell = RelayCell::decode(body).expect("the client frames relay cells");
+        let format = self.hop(at).layer.format();
+        let cell = format.decode(body).expect("the client frames relay cells");
         let (command, stream_id, data) = (cell.command, cell.stream_id, cell.data.to_vec());
         match RelayCommand::from_u8(command) {
             Some(RelayCommand::Extend2) => self.extend(link, at, &data),
@@ -701,7 +723,10 @@ impl Network {
         stream_id: u16,
         data: &[u8],
     ) {
-        let mut body = relay_msg::encode(command, stream_id, data, &mut self.rng);
+        let format = self.hop(from).layer.format();
+        let mut body = format
+            .encode(command, stream_id, data, &mut self.rng)
+            .expect("the relay frames what its hop's format carries");
         self.hop(from).layer.originate(&mut body);
         self.carry_back(link, from, body);
     }
@@ -730,19 +755,10 @@ impl Network {
         if !hop.data_cells.is_multiple_of(hop.sendme_inc) {
             return;
         }
-        let tag: &[u8; 20] = tag
-            .first_chunk()
-            .expect("a v1 tag is the digest's first 20 bytes");
-        self.send_back(
-            link,
-            at,
-            RelayCommand::Sendme,
-            0,
-            &relay_msg::sendme_v1(tag),
-        );
+        self.send_back(link, at, RelayCommand::Sendme, 0, &relay_msg::sendme(tag));
     }
 
-    fn count_stream_data(&mut self, link: &mut Link, at: usize, stream: u16) {
+    pub fn count_stream_data(&mut self, link: &mut Link, at: usize, stream: u16) {
         let hop = self.hop(at);
         if hop.sendme_inc != FIXED_SENDME_INC_CELLS || !hop.streams.contains(&stream) {
             return;
@@ -847,7 +863,8 @@ impl Network {
         } else {
             response
         };
-        for chunk in response.chunks(relay_msg::RELAY_DATA_MAX) {
+        let data_max = self.hop(at).layer.format().data_max(RelayCommand::Data);
+        for chunk in response.chunks(data_max) {
             self.send_back(link, at, RelayCommand::Data, stream_id, chunk);
         }
         self.hop(at).dir_streams.remove(&stream_id);
@@ -1044,8 +1061,7 @@ impl Network {
         let joined = self.joined(at);
         joined.data_cells += 1;
         if joined.data_cells.is_multiple_of(FIXED_SENDME_INC_CELLS) {
-            let tag: &[u8; 20] = tag.first_chunk().expect("a v1 tag");
-            let body = relay_msg::sendme_v1(tag);
+            let body = relay_msg::sendme(tag);
             self.send_from_service(link, at, RelayCommand::Sendme, 0, &body);
         }
     }

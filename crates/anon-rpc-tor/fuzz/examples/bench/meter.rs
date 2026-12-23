@@ -70,6 +70,7 @@ pub struct Meter {
     pub samples: usize,
     pub sample_ns: u128,
     pub filter: Option<String>,
+    pub count: Option<(String, u64)>,
 }
 
 #[expect(
@@ -130,6 +131,14 @@ impl Meter {
     #[expect(clippy::cast_precision_loss, reason = "op counts are small")]
     pub fn compare(&self, name: &str, ops: u64, runs: &mut [(&str, &mut dyn FnMut())]) {
         if !self.wants(name) {
+            return;
+        }
+        if let Some((label, calls)) = &self.count {
+            for (_, run) in runs.iter_mut().filter(|(run_label, _)| run_label == label) {
+                for _ in 0..*calls {
+                    run();
+                }
+            }
             return;
         }
         let calls: Vec<u64> = runs

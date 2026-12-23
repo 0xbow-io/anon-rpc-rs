@@ -399,11 +399,28 @@ fn check_congestion(outcome: &Outcome) -> Result<(), String> {
         .collect();
     for exit in exits {
         let negotiated = events.iter().any(|event| {
-            matches!(event, Event::Negotiated { relay, congestion_control: true } if *relay == exit)
+            matches!(event, Event::Negotiated { relay, congestion_control: true, .. } if *relay == exit)
         });
         if negotiated != outcome.plan.congestion_control {
             return Err(format!(
                 "exit {exit} negotiated congestion control {negotiated}"
+            ));
+        }
+    }
+    check_cgo(events)
+}
+
+fn check_cgo(events: &[Event]) -> Result<(), String> {
+    for event in events {
+        if let Event::Negotiated {
+            relay,
+            congestion_control: true,
+            cgo: false,
+            offered: true,
+        } = event
+        {
+            return Err(format!(
+                "relay {relay} offers CGO and negotiated congestion control, but the client asked for tor1"
             ));
         }
     }

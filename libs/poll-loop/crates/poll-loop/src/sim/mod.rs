@@ -18,7 +18,7 @@ use crate::seam::{Bound, BoxFuture, ByteStream, Net, NetError};
 use cell::Kept;
 use executor::{SimTask, TaskKey};
 use home::Homes;
-pub use home::{DRIVERS_MAX, SimDriver};
+pub use home::{DRIVERS_MAX, SimDriver, TURN_EDGES_MAX};
 pub use pipe::SimListener;
 use pipe::{Conn, ListenerState};
 use rng::SplitMix64;
@@ -76,6 +76,10 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "turn-drops-an-edge",
         sentence: "A driver's turn wakes every waiting caller but the last edge it took.",
+    },
+    Canary {
+        name: "turn-leaves-edges",
+        sentence: "A driver's turn takes one kernel batch of edges and leaves the rest, which an edge-triggered host never hears of again.",
     },
 ];
 

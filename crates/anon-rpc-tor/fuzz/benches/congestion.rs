@@ -124,6 +124,10 @@ fn bench_fixed_window(pairs: &[(&str, i32)], owned: &[(String, i32)]) {
     let tags: Vec<[u8; 20]> = (0..CELLS_PER_FIXED_ROUND).map(tag).collect();
     let arti_tags: Vec<SendmeTag> = tags.iter().map(|t| SendmeTag::from(*t)).collect();
     let sendme = relay::sendme_v1(&tags[99]);
+    let tags: Vec<anon_rpc_tor::crypt::SendmeTag> = tags
+        .iter()
+        .map(|t| anon_rpc_tor::crypt::SendmeTag::Digest(*t))
+        .collect();
     let clock = FastClock::new();
     let ops = ROUNDS * CELLS_PER_FIXED_ROUND;
     compare(
@@ -183,6 +187,10 @@ fn bench_vegas(pairs: &[(&str, i32)], owned: &[(String, i32)]) {
     let arti_tags: Vec<SendmeTag> = tags.iter().map(|t| SendmeTag::from(*t)).collect();
     let last = tags.len() - 1;
     let sendme = relay::sendme_v1(&tags[last]);
+    let tags: Vec<anon_rpc_tor::crypt::SendmeTag> = tags
+        .iter()
+        .map(|t| anon_rpc_tor::crypt::SendmeTag::Digest(*t))
+        .collect();
     let clock = FastClock::new();
     let ops = ROUNDS * SENDME_INC_CELLS;
     compare(
@@ -236,6 +244,10 @@ fn check_vegas_agrees(params: &CircuitParams, arti_params: &driver::Params) {
     let arti_tags: Vec<SendmeTag> = tags.iter().map(|t| SendmeTag::from(*t)).collect();
     let last = tags.len() - 1;
     let sendme = relay::sendme_v1(&tags[last]);
+    let tags: Vec<anon_rpc_tor::crypt::SendmeTag> = tags
+        .iter()
+        .map(|t| anon_rpc_tor::crypt::SendmeTag::Digest(*t))
+        .collect();
     let clock = FastClock::new();
     let check = |ours: &CongestionControl, arti: &ArtiCc| {
         assert_eq!(ours.vegas().unwrap().0.cwnd().get(), arti.send_window());

@@ -4,7 +4,7 @@ mod onion;
 mod relay;
 
 use harness::{Budget, SplitMix, THRESHOLD, Tally};
-use relay::{Hs, Tor1, Vary};
+use relay::{Cgo, Hs, Tor1, Vary};
 
 const DEFAULT_SAMPLES: usize = 1_000_000;
 const DEFAULT_SEED: u64 = 0x746f_7231_6475_6465;
@@ -37,6 +37,23 @@ const CHECKS: &[(&str, usize, Check)] = &[
         "tor1-receive-digest",
         DIGEST_REPS,
         relay::digest_pair::<Tor1>,
+    ),
+    ("cgo-send-keys", RELAY_REPS, |t, r, n, c| {
+        relay::originate_pair::<Cgo>(t, r, n, c, Vary::Keys);
+    }),
+    ("cgo-send-plaintext", RELAY_REPS, |t, r, n, c| {
+        relay::originate_pair::<Cgo>(t, r, n, c, Vary::Plaintext);
+    }),
+    ("cgo-receive-keys", RELAY_REPS, |t, r, n, c| {
+        relay::receive_pair::<Cgo>(t, r, n, c, Vary::Keys);
+    }),
+    ("cgo-receive-plaintext", RELAY_REPS, |t, r, n, c| {
+        relay::receive_pair::<Cgo>(t, r, n, c, Vary::Plaintext);
+    }),
+    (
+        "cgo-receive-tampered",
+        DIGEST_REPS,
+        relay::digest_pair::<Cgo>,
     ),
     ("hs-introduce", HANDSHAKE_REPS, onion::introduce),
     ("hs-ntor-secret", HANDSHAKE_REPS, onion::hs_ntor_secret),

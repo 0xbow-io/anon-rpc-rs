@@ -20,7 +20,7 @@ Call `CongestionControl` from the circuit layer as follows:
 
 1. Before sending a DATA cell, check `can_send`.
 2. After encrypting the cell, call `data_sent` with the cell's SENDME tag from `ClientCrypt::encrypt` and the send time. It returns `true` when it kept the tag, because the relay acknowledges that cell with a SENDME.
-3. For each DATA cell that arrives on the hop, call `data_received`. When it returns `true`, send a circuit SENDME v1 that carries the arriving cell's tag. The window counts that SENDME as sent.
+3. For each DATA cell that arrives on the hop, call `data_received`. When it returns `true`, send a circuit SENDME v1 that carries the arriving cell's tag: 20 bytes from a tor1 hop, 16 from a CGO hop. The window counts that SENDME as sent.
 4. For each circuit SENDME that arrives, call `sendme_received` with its message body, the channel's state in `Signals`, and the arrival time. An error is a protocol violation, so close the circuit.
 
 `uses_stream_sendme` tells the stream layer which kind of stream flow control the circuit's streams run.

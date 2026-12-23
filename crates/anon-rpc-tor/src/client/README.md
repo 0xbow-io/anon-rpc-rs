@@ -270,9 +270,15 @@ while let Some(output) = client.poll_output() {
 - `Client::outbox_room` says how many more bytes a stream's outbox
   accepts. A driver writes at most that much and waits for room,
   because a write past it ends the stream with `BadApiUsage`.
-- Congestion control is requested on the last hop when the consensus
-  enables it and the exit lists `FlowCtrl=2`. Otherwise the circuit uses
-  the fixed window. Streams on congestion-controlled circuits use
+- Congestion control is requested at every ntor v3 hop that lists
+  `FlowCtrl=2` when the consensus picks Vegas, as Arti requests it.
+  Otherwise the circuit uses the fixed window.
+- Counter Galois Onion relay crypto (proposal 359) is requested at each
+  hop that gets congestion control and lists `Relay=5` and `Relay=6`, as
+  Arti requests it. That hop's cells use relay cell format 1 and its
+  `SENDME` cells carry 16-byte tags. Other hops use tor1, and one
+  circuit can mix the two. The virtual hop to an onion service and
+  directory circuits built with `CREATE_FAST` stay tor1. Streams on congestion-controlled circuits use
   `XON` and `XOFF`, and streams on fixed-window circuits use stream
   `SENDME` cells. A stream held to an `XON` rate keeps a timer only
   when that rate is what stops it. After an `XOFF`, a full window or a

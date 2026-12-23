@@ -97,6 +97,27 @@ impl<const ROUND_KEYS: usize> Ctr<ROUND_KEYS> {
         Self::keyed(Engine::portable(key), iv)
     }
 
+    pub fn restart(&mut self, iv: &[u8; 16]) {
+        self.counter = u128::from_be_bytes(*iv);
+        match &mut self.engine {
+            #[cfg(target_arch = "aarch64")]
+            Engine::Armv8 { pad, used, .. } => {
+                pad.wipe();
+                *used = 0;
+            }
+            #[cfg(target_arch = "x86_64")]
+            Engine::AesNi { batch, .. } => batch.spend(),
+            #[cfg(any(
+                feature = "kat",
+                not(all(
+                    any(target_arch = "aarch64", target_arch = "x86_64"),
+                    target_feature = "aes"
+                ))
+            ))]
+            Engine::Portable { batch, .. } => batch.spend(),
+        }
+    }
+
     pub fn accelerated(&self) -> bool {
         match self.engine {
             #[cfg(target_arch = "aarch64")]
@@ -396,6 +417,11 @@ impl Batch {
             keystream: [0; BATCH_BYTES],
             used: Self::SPENT,
         }
+    }
+
+    fn spend(&mut self) {
+        self.keystream.wipe();
+        self.used = Self::SPENT;
     }
 
     fn apply(&mut self, counter: &mut u128, data: &mut [u8], encrypt4: impl Fn(&mut [Block; 4])) {

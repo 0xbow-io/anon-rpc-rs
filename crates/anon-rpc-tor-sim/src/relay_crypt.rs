@@ -1,5 +1,7 @@
 use aes_gcm::ctr::Aes128Ctr;
+use anon_rpc_tor::cgo::{CGO_MATERIAL_LEN, CgoRelayLayer};
 use anon_rpc_tor::crypt::{Body, SendmeTag, TOR1_MATERIAL_LEN};
+use anon_rpc_tor::relay::RelayFormat;
 
 const DIGEST_START: usize = 5;
 const DIGEST_END: usize = 9;
@@ -42,7 +44,7 @@ impl RelayLayer {
         let tag = trial.clone().finalize();
         if body[DIGEST_START..DIGEST_END] == tag[..DIGEST_END - DIGEST_START] {
             self.forward_digest = trial;
-            Some(tag)
+            Some(SendmeTag::Digest(tag))
         } else {
             None
         }
@@ -55,10 +57,61 @@ impl RelayLayer {
         let tag = self.backward_digest.clone().finalize();
         body[DIGEST_START..DIGEST_END].copy_from_slice(&tag[..DIGEST_END - DIGEST_START]);
         self.backward_cipher.apply(body);
-        tag
+        SendmeTag::Digest(tag)
     }
 
     pub fn encrypt_backward(&mut self, body: &mut Body) {
         self.backward_cipher.apply(body);
+    }
+}
+
+const RELAY: u8 = 3;
+
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a tor1 layer stays inline; the larger CGO layer is boxed"
+)]
+pub enum HopLayer {
+    Tor1(RelayLayer),
+    Cgo(Box<CgoRelayLayer>),
+}
+
+impl HopLayer {
+    pub fn new(material: &[u8; CGO_MATERIAL_LEN], cgo: bool) -> Self {
+        if cgo {
+            return Self::Cgo(Box::new(CgoRelayLayer::new(material).0));
+        }
+        let tor1: &[u8; TOR1_MATERIAL_LEN] = material
+            .first_chunk()
+            .expect("the material holds a tor1 layer's");
+        Self::Tor1(RelayLayer::new(tor1))
+    }
+
+    pub fn format(&self) -> RelayFormat {
+        match self {
+            Self::Tor1(_) => RelayFormat::V0,
+            Self::Cgo(_) => RelayFormat::V1,
+        }
+    }
+
+    pub fn decrypt_forward(&mut self, ad: u8, body: &mut Body) -> Option<SendmeTag> {
+        match self {
+            Self::Tor1(layer) => layer.decrypt_forward(body),
+            Self::Cgo(layer) => layer.decrypt_outbound(ad, body).map(SendmeTag::Cgo),
+        }
+    }
+
+    pub fn originate(&mut self, body: &mut Body) -> SendmeTag {
+        match self {
+            Self::Tor1(layer) => layer.originate(body),
+            Self::Cgo(layer) => SendmeTag::Cgo(layer.originate(RELAY, body)),
+        }
+    }
+
+    pub fn encrypt_backward(&mut self, body: &mut Body) {
+        match self {
+            Self::Tor1(layer) => layer.encrypt_backward(body),
+            Self::Cgo(layer) => layer.encrypt_inbound(RELAY, body),
+        }
     }
 }

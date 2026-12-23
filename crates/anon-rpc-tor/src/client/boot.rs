@@ -42,7 +42,7 @@ pub const ATTEMPT_OUTLIVED: &str = "a bootstrap attempt's directory work outlive
 const SUPPORTED: [(ProtoKind, u64); 11] = [
     (ProtoKind::Link, 0b11_0000),
     (ProtoKind::LinkAuth, 0b1000),
-    (ProtoKind::Relay, 0b111_1100),
+    (ProtoKind::Relay, crate::circuit::RELAY_PROTOCOLS),
     (ProtoKind::HSIntro, 0b11_0000),
     (ProtoKind::HSRend, 0b100),
     (ProtoKind::HSDir, 0b100),
