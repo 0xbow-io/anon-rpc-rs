@@ -8,18 +8,22 @@ pub(crate) const TRANSFER_BYTES: usize = 1 << 20;
 pub(crate) const BLOCK_BYTES: usize = 64 * 1024;
 pub(crate) const HELD: u32 = 64;
 pub(crate) const HELD_ECHO_BYTES: usize = 1024;
+#[cfg(feature = "heap")]
+pub(crate) const LARGE_ECHO_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scenario {
     Handshake,
     Transfer,
     Hold,
+    Heap,
 }
 
-pub(crate) const SCENARIOS: [(&str, Scenario); 3] = [
+pub(crate) const SCENARIOS: [(&str, Scenario); 4] = [
     ("handshake", Scenario::Handshake),
     ("transfer-1mib", Scenario::Transfer),
     ("hold-64", Scenario::Hold),
+    ("heap-64", Scenario::Heap),
 ];
 
 pub(crate) trait Client {
@@ -115,7 +119,59 @@ pub(crate) async fn run<C: Client>(client: &C, scenario: Scenario, address: Sock
                 client.close(conn).await;
             }
         }
+        #[cfg(feature = "heap")]
+        Scenario::Heap => return heap_phases(client, address).await,
+        #[cfg(not(feature = "heap"))]
+        Scenario::Heap => return String::from("heap-64 needs --features heap"),
     }
     timings.wall_s = start.elapsed().as_secs_f64();
     timings.report()
+}
+
+#[cfg(feature = "heap")]
+async fn echo_each<C: Client>(client: &C, held: &mut [C::Conn], sent: usize, read: usize) {
+    let block = vec![0x5a_u8; sent];
+    let mut back = vec![0_u8; read];
+    for conn in held {
+        client.echo(conn, &block, &mut back).await;
+    }
+}
+
+#[cfg(feature = "heap")]
+async fn heap_phases<C: Client>(client: &C, address: SocketAddr) -> String {
+    use crate::heap::{reset_peak, snapshot};
+    let warm = client.open(address).await;
+    client.close(warm).await;
+    let base = snapshot();
+    reset_peak();
+    let per = |live: u64| live.saturating_sub(base.live_bytes) / u64::from(HELD);
+    let mut held = Vec::new();
+    for _ in 0..HELD {
+        held.push(client.open(address).await);
+    }
+    let opened = snapshot();
+    echo_each(client, &mut held, HELD_ECHO_BYTES, HELD_ECHO_BYTES).await;
+    let small = snapshot();
+    reset_peak();
+    echo_each(client, &mut held, LARGE_ECHO_BYTES, 0).await;
+    let writing = snapshot();
+    echo_each(client, &mut held, 0, 1).await;
+    let reading = snapshot();
+    echo_each(client, &mut held, 0, LARGE_ECHO_BYTES - 1).await;
+    let after = snapshot();
+    for conn in held {
+        client.close(conn).await;
+    }
+    format!(
+        "idle {} B/conn, open peak {} B/conn, after 1 KiB echo {} B/conn, writing {} B/conn, \
+         reading {} B/conn, after 64 KiB echo {} B/conn, transfer peak {} B/conn, allocations {}",
+        per(opened.live_bytes),
+        per(opened.peak_bytes),
+        per(small.live_bytes),
+        per(writing.live_bytes),
+        per(reading.live_bytes),
+        per(after.live_bytes),
+        per(after.peak_bytes),
+        after.allocations - base.allocations
+    )
 }

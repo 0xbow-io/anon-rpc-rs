@@ -394,16 +394,13 @@ async fn connect(
     if !origin.https {
         return Ok(Conn::new(Transport::Plain(stream), started_ms, origin));
     }
-    let known = context.shelf.known(&origin);
+    let memo = Box::new(context.shelf.memo(origin.clone()));
     let (stream, answered) = stall::watched(stream);
-    let handshake = tls_stream::connect_known(&context.tls, &host, stream, &context.net, known);
+    let handshake = tls_stream::connect_known(&context.tls, &host, stream, &context.net, memo);
     let handshaken = stall::unless_stalled(handshake, answered, &context.net).await;
-    let mut tls = handshaken
+    let tls = handshaken
         .ok_or_else(stall::stalled)?
         .map_err(|error| tls_error(&error))?;
-    if let Some(learned) = tls.take_learned() {
-        context.shelf.learn(&origin, learned);
-    }
     context.span(Phase::Tls, started_ms);
     Ok(Conn::new(Transport::Tls(Box::new(tls)), started_ms, origin))
 }

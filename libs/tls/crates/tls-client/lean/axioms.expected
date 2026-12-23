@@ -1,4 +1,4 @@
-axiom-audit: 9934 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 9941 declarations, none beyond propext, Classical.choice, Quot.sound
 'TlsClient.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -90,6 +90,8 @@ axiom-audit: 9934 declarations, none beyond propext, Classical.choice, Quot.soun
 'TlsClient.SessionP.messages_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.SessionP.record_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.SessionP.input_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.SessionP.release_buffers_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.SessionP.client_release_buffers_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.SessionP.write_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.SessionP.read_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.SessionP.close_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

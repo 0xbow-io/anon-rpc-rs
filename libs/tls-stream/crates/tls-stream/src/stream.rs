@@ -12,7 +12,7 @@ use poll_loop::{ByteStream, Net, NetError};
 use crate::bounds::{ANSWERS_MAX, PLAINTEXT_CHUNK_BYTES, READ_BYTES_FIRST, REQUESTS_MAX};
 use crate::config::TlsConfig;
 use crate::error::TlsError;
-use crate::known::KnownChain;
+use crate::known::{ChainMemo, NoMemo};
 use crate::name::Name;
 use crate::session::{self, Answer, Mailbox, Request};
 
@@ -38,6 +38,23 @@ struct Returned {
     count: usize,
 }
 
+struct Received {
+    buffer: Vec<u8>,
+    at: usize,
+    end: usize,
+}
+
+impl Received {
+    fn holding(buffer: Vec<u8>, count: usize) -> Option<Self> {
+        assert!(count <= buffer.len(), "a read fills at most its buffer");
+        (count > 0).then_some(Self {
+            buffer,
+            at: 0,
+            end: count,
+        })
+    }
+}
+
 pub struct TlsStream<S> {
     driver: Option<Driver>,
     requests: SyncSender<Request>,
@@ -47,15 +64,11 @@ pub struct TlsStream<S> {
     life: Life,
     reading: Reading,
     writing: bool,
-    received: Option<Vec<u8>>,
-    received_at: usize,
-    received_end: usize,
+    received: Option<Received>,
     lent: bool,
     returned: Option<Returned>,
-    spare_write: Option<Vec<u8>>,
     read_bytes: usize,
     handshake_ms: u64,
-    learned: Option<Box<KnownChain>>,
     stream: PhantomData<fn() -> S>,
 }
 
@@ -65,7 +78,7 @@ pub async fn connect<S: ByteStream>(
     stream: S,
     net: &Arc<dyn Net>,
 ) -> Result<TlsStream<S>, TlsError> {
-    connect_known(config, server_name, stream, net, None).await
+    connect_known(config, server_name, stream, net, Box::new(NoMemo)).await
 }
 
 pub async fn connect_known<S: ByteStream>(
@@ -73,7 +86,7 @@ pub async fn connect_known<S: ByteStream>(
     server_name: &str,
     stream: S,
     net: &Arc<dyn Net>,
-    known: Option<KnownChain>,
+    memo: Box<dyn ChainMemo>,
 ) -> Result<TlsStream<S>, TlsError> {
     let name = Name::parse(server_name)?;
     let started_ms = net.now_ms();
@@ -89,7 +102,7 @@ pub async fn connect_known<S: ByteStream>(
         stream,
         Arc::clone(net),
         mailbox,
-        known,
+        memo,
     );
     let mut tls = TlsStream {
         driver: Some(Box::pin(driver)),
@@ -101,14 +114,10 @@ pub async fn connect_known<S: ByteStream>(
         reading: Reading::Idle,
         writing: false,
         received: None,
-        received_at: 0,
-        received_end: 0,
         lent: false,
         returned: None,
-        spare_write: None,
         read_bytes: READ_BYTES_FIRST,
         handshake_ms: 0,
-        learned: None,
         stream: PhantomData,
     };
     poll_fn(|cx| tls.poll_connected(cx)).await?;
@@ -119,10 +128,6 @@ pub async fn connect_known<S: ByteStream>(
 impl<S> TlsStream<S> {
     pub fn handshake_ms(&self) -> u64 {
         self.handshake_ms
-    }
-
-    pub fn take_learned(&mut self) -> Option<KnownChain> {
-        self.learned.take().map(|known| *known)
     }
 
     fn poll_connected(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), TlsError>> {
@@ -158,13 +163,12 @@ impl<S> TlsStream<S> {
 
     fn take(&mut self, answer: Answer) {
         match answer {
-            Answer::Connected(learned) => {
+            Answer::Connected => {
                 assert!(
                     matches!(self.life, Life::Handshaking),
                     "a session connects once"
                 );
                 self.life = Life::Open;
-                self.learned = learned;
             }
             Answer::Read(buffer, count) => self.take_read(buffer, count),
             Answer::ReadEnd(buffer) => {
@@ -178,7 +182,7 @@ impl<S> TlsStream<S> {
             Answer::Wrote(data) => {
                 assert!(self.writing, "a write's answer follows its request");
                 self.writing = false;
-                self.spare_write = Some(data);
+                drop(data);
             }
             Answer::Closed => {
                 assert!(
@@ -222,16 +226,12 @@ impl<S> TlsStream<S> {
             self.returned = Some(Returned { buffer, count });
             return;
         }
-        self.received = Some(buffer);
-        self.received_at = 0;
-        self.received_end = count;
+        self.received = Received::holding(buffer, count);
     }
 
     fn reclaim(&mut self) {
         if let Some(Returned { buffer, count }) = self.returned.take() {
-            self.received = Some(buffer);
-            self.received_at = 0;
-            self.received_end = count;
+            self.received = Received::holding(buffer, count);
         }
     }
 
@@ -244,14 +244,15 @@ impl<S> TlsStream<S> {
     }
 
     fn take_received(&mut self, out: &mut [u8]) -> Option<usize> {
-        let received = self.received.as_ref()?;
-        let held = received.get(self.received_at..self.received_end)?;
-        if held.is_empty() {
-            return None;
-        }
+        let received = self.received.as_mut()?;
+        let held = received.buffer.get(received.at..received.end)?;
+        assert!(!held.is_empty(), "a held read keeps unread octets");
         let count = held.len().min(out.len());
         out.get_mut(..count)?.copy_from_slice(held.get(..count)?);
-        self.received_at += count;
+        received.at += count;
+        if received.at == received.end {
+            self.received = None;
+        }
         Some(count)
     }
 
@@ -260,10 +261,7 @@ impl<S> TlsStream<S> {
             return;
         }
         let size = wanted.min(self.read_bytes);
-        let buffer = match self.received.take() {
-            Some(buffer) if buffer.len() >= size => buffer,
-            Some(_) | None => vec![0; size],
-        };
+        let buffer = vec![0; size];
         self.reading = Reading::Waiting;
         self.send(Request::Read(buffer));
     }
@@ -376,9 +374,7 @@ impl<S: ByteStream> ByteStream for TlsStream<S> {
             return Poll::Pending;
         }
         let count = buf.len().min(PLAINTEXT_CHUNK_BYTES);
-        let mut data = self.spare_write.take().unwrap_or_default();
-        data.clear();
-        data.extend_from_slice(buf.get(..count).unwrap_or_default());
+        let data = buf.get(..count).unwrap_or_default().to_vec();
         self.writing = true;
         self.send(Request::Write(data));
         self.drive(cx);

@@ -91,6 +91,7 @@ theorem take_spec {inst : provider.Provider P H K E D}
   rw [hlv] at hn
   have hn1 : 0 < n.val := by omega
   have hn2 : n.val ≤ data.val.length := by omega
+  simp only [alloc.vec.Vec.reserve_exact, bind_ok]
   step as ⟨s1, hs1, _⟩
   have hs1 : s1.val = data.val.take n.val := by rw [hs1]; simp [List.slice]
   have hum : 81923 ≤ Usize.max := by scalar_tac
@@ -375,5 +376,33 @@ theorem input_spec {inst : provider.Provider P H K E D}
     dsimp only
     step with fail_spec x1 e hf as ⟨e1, x2, f1, f2, f3, f4⟩
     exact ⟨by rw [f1]; exact f2, n, hn, by rw [f1]; exact f4⟩
+
+/-- An empty vector is `Vec.new`, so dropping the empty buffers leaves the connection the model
+holds unchanged: every theorem about a connection holds after `release_buffers`. -/
+theorem release_buffers_spec (inst : provider.Provider P H K E D)
+    (x : connection.Connection P H K E D) :
+    connection.Connection.release_buffers inst x = ok x := by
+  have r : ∀ v : alloc.vec.Vec Std.U8, v.val.length = 0 → alloc.vec.Vec.new Std.U8 = v := by
+    intro v h
+    apply alloc.vec.Vec.ext
+    simp [List.length_eq_zero_iff.mp h]
+  have k : ∀ v : alloc.vec.Vec Std.U8,
+      (if v.val.length = 0 then ok (alloc.vec.Vec.new Std.U8) else ok v :
+        Result (alloc.vec.Vec Std.U8)) = ok v := by
+    intro v
+    split
+    · next h => rw [r v h]
+    · rfl
+  unfold connection.Connection.release_buffers
+  simp only [alloc.vec.Vec.is_empty, alloc.vec.Vec.length, bind_ok, decide_eq_true_eq, k]
+  split
+  · next h => rw [r x.io.out h]
+  · rfl
+
+/-- A client's `release_buffers` is its connection's, so it too returns the client it was given. -/
+theorem client_release_buffers_spec {V : Type} (inst : provider.Provider P H K E D)
+    (ainst : verify.Authenticator V P H K E D) (x : client.Client P V H K E D) :
+    client.Client.release_buffers inst ainst x = ok x := by
+  simp [client.Client.release_buffers, release_buffers_spec]
 
 end TlsClient.SessionP

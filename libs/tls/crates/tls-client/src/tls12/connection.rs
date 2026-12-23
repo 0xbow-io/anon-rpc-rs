@@ -252,6 +252,18 @@ impl<P: Provider> Connection12<P> {
         }
     }
 
+    pub(crate) fn release_buffers(&mut self) {
+        if self.rx.is_empty() {
+            self.rx = Vec::new();
+        }
+        if self.hs.is_empty() {
+            self.hs = Vec::new();
+        }
+        if self.out.is_empty() {
+            self.out = Vec::new();
+        }
+    }
+
     pub(crate) fn close(&mut self) {
         if matches!(self.phase, Phase12::Live(_)) {
             self.send_alert(WARNING, AlertDescription::CloseNotify);
@@ -290,6 +302,7 @@ impl<P: PrfProvider> Connection12<P> {
         let want = header_wanted(&self.rx);
         assert!(want > 0, "a whole record was processed when it completed");
         let n = want.min(data.len());
+        self.rx.reserve_exact(want);
         self.rx.extend_from_slice(data.get(..n).unwrap_or_default());
         if self.rx.len() >= HEADER_LEN {
             let len = usize::from(Header::read(&self.rx).len);

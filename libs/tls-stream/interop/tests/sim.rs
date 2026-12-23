@@ -4,16 +4,21 @@ use std::collections::BTreeSet;
 use std::future::poll_fn;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
 use channel::mpsc;
 use poll_loop::sim::{Faults, Injected, SimListener, World};
 use poll_loop::{ByteStream, Net, NetError};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls::sign::{CertifiedKey, SingleCertAndKey};
 use rustls::{ServerConfig, ServerConnection};
 use support::{Chain, ed25519_chain, exchange_for, server_config, write_all};
 use tls_stream::sim::{CANARIES, arm};
-use tls_stream::{KnownChain, TlsConfig, TlsError, TlsStream, connect, connect_known};
+use tls_stream::{
+    ChainDigest, ChainMemo, KnownChain, TlsConfig, TlsError, TlsStream, connect, connect_known,
+};
 
 const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const ECHO_CLIENTS: u32 = 3;
@@ -23,19 +28,29 @@ const ATTEMPTS: u32 = 3;
 const PAYLOAD_BYTES_MAX: u64 = 120_000;
 const CHUNK_BYTES_MAX: u64 = 70_000;
 const HEADER_BYTES: usize = 5;
+const PIECE_BYTES_MAX: u64 = 1_200;
+const COALESCED_READS_MAX: u64 = 4;
 const SETTLE_MS: u64 = 1_000;
 const HOST: &str = "rpc.sim";
 const WRONG_HOST: &str = "other.sim";
 const UNIX_S_YEAR_5000: u64 = 95_617_584_000;
+const PARTITIONS: [&[u8]; 2] = [b"", b"isolation key"];
+const MEMO_CHAINS_MAX: usize = 8;
+const ED25519_PKCS8_PREFIX: [u8; 16] = [
+    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+];
+const IMPOSTOR_SEED: [u8; 32] = [7; 32];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Report {
     Echoed {
         equal: bool,
+        partition: usize,
     },
     Cut {
         equal: bool,
         eof: Result<usize, NetError>,
+        partition: usize,
     },
     Refused(TlsError),
     Failed(TlsError),
@@ -60,6 +75,55 @@ struct Outcome {
     digest: u64,
     injected: Injected,
     reports: Vec<Report>,
+    checks: [u32; 2],
+}
+
+#[derive(Clone, Default)]
+struct Store {
+    chains: Arc<Mutex<Vec<KnownChain>>>,
+    checks: Arc<[AtomicU32; 2]>,
+}
+
+impl Store {
+    fn checks(&self) -> [u32; 2] {
+        [0, 1].map(|at| self.checks[at].load(Ordering::Relaxed))
+    }
+
+    fn memo(&self, partition: usize) -> Box<dyn ChainMemo> {
+        assert!(partition < PARTITIONS.len(), "a partition the seeds name");
+        Box::new(Memo {
+            partition,
+            store: self.clone(),
+        })
+    }
+}
+
+struct Memo {
+    partition: usize,
+    store: Store,
+}
+
+impl ChainMemo for Memo {
+    fn partition(&self) -> &[u8] {
+        PARTITIONS[self.partition]
+    }
+
+    fn recall(&self, digest: &ChainDigest) -> Option<KnownChain> {
+        let chains = self.store.chains.lock().expect("one thread");
+        chains
+            .iter()
+            .find(|known| known.digest() == digest)
+            .cloned()
+    }
+
+    fn record(&self, chain: KnownChain) {
+        let mut chains = self.store.chains.lock().expect("one thread");
+        if chains.len() == MEMO_CHAINS_MAX {
+            chains.remove(0);
+        }
+        chains.push(chain);
+        self.store.checks[self.partition].fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 fn faults(seed: u64) -> Faults {
@@ -150,11 +214,28 @@ async fn exchange_mixed(
     Ok(received)
 }
 
-async fn flush(connection: &mut ServerConnection, stream: &mut dyn ByteStream) -> bool {
+async fn write_pieces(net: &dyn Net, stream: &mut dyn ByteStream, out: &[u8]) -> bool {
+    let mut rest = out;
+    while !rest.is_empty() {
+        let piece = usize::try_from(1 + draw(net, PIECE_BYTES_MAX)).expect("small");
+        let (now, later) = rest.split_at(piece.min(rest.len()));
+        if write_all(stream, now).await.is_err() {
+            return false;
+        }
+        rest = later;
+    }
+    true
+}
+
+async fn flush(
+    net: &dyn Net,
+    connection: &mut ServerConnection,
+    stream: &mut dyn ByteStream,
+) -> bool {
     let mut out = Vec::new();
     while connection.wants_write() {
         out.clear();
-        if connection.write_tls(&mut out).is_err() || write_all(stream, &out).await.is_err() {
+        if connection.write_tls(&mut out).is_err() || !write_pieces(net, stream, &out).await {
             return false;
         }
     }
@@ -204,7 +285,11 @@ fn feed(connection: &mut ServerConnection, mut fed: &[u8]) -> bool {
     true
 }
 
-async fn serve_one(config: Arc<ServerConfig>, mut stream: Box<dyn ByteStream>) -> Report {
+async fn serve_one(
+    net: Arc<dyn Net>,
+    config: Arc<ServerConfig>,
+    mut stream: Box<dyn ByteStream>,
+) -> Report {
     let mut connection = ServerConnection::new(config).expect("a server connection");
     let mut echo = Echo {
         header: Vec::new(),
@@ -214,7 +299,7 @@ async fn serve_one(config: Arc<ServerConfig>, mut stream: Box<dyn ByteStream>) -
     let mut incoming = vec![0_u8; 32 * 1024];
     let mut plain = vec![0_u8; 32 * 1024];
     loop {
-        if !flush(&mut connection, &mut *stream).await {
+        if !flush(&*net, &mut connection, &mut *stream).await {
             return Report::ServerFailed;
         }
         if echo.complete() && echo.mode() == b'T' {
@@ -229,14 +314,14 @@ async fn serve_one(config: Arc<ServerConfig>, mut stream: Box<dyn ByteStream>) -
             return Report::ServerFailed;
         };
         if !feed(&mut connection, &incoming[..read]) {
-            flush(&mut connection, &mut *stream).await;
+            flush(&*net, &mut connection, &mut *stream).await;
             return Report::ServerFailed;
         }
         loop {
             match connection.reader().read(&mut plain) {
                 Ok(0) => {
                     connection.send_close_notify();
-                    flush(&mut connection, &mut *stream).await;
+                    flush(&*net, &mut connection, &mut *stream).await;
                     poll_fn(|context| stream.poll_close(context)).await.ok();
                     return Report::Served {
                         mode: echo.mode(),
@@ -245,9 +330,7 @@ async fn serve_one(config: Arc<ServerConfig>, mut stream: Box<dyn ByteStream>) -
                     };
                 }
                 Ok(count) => {
-                    if !echo.take(&mut connection, &plain[..count])
-                        || !flush(&mut connection, &mut *stream).await
-                    {
+                    if !echo.take(&mut connection, &plain[..count]) {
                         return Report::ServerFailed;
                     }
                 }
@@ -267,20 +350,59 @@ async fn serve_one(config: Arc<ServerConfig>, mut stream: Box<dyn ByteStream>) -
 async fn serve(
     net: Arc<dyn Net>,
     listener: SimListener,
-    config: Arc<ServerConfig>,
+    configs: Vec<Arc<ServerConfig>>,
     reports: mpsc::Sender<Report>,
 ) {
-    for _ in 0..(ECHO_CLIENTS + CUT_CLIENTS + NAME_CLIENTS) * ATTEMPTS {
+    let last = configs.len().checked_sub(1).expect("a server config");
+    for accepted in 0..(ECHO_CLIENTS + CUT_CLIENTS + NAME_CLIENTS) * ATTEMPTS {
         let Ok(stream) = listener.accept().await else {
             return;
         };
-        let config = Arc::clone(&config);
+        let turn = usize::try_from(accepted).expect("small").min(last);
+        let (config, task_net) = (Arc::clone(&configs[turn]), Arc::clone(&net));
         let reports = reports.clone();
         net.spawn(Box::pin(async move {
-            let report = serve_one(config, stream).await;
+            let report = serve_one(task_net, config, stream).await;
             reports.send(report).await.ok();
         }))
         .expect("a server task");
+    }
+}
+
+struct Coalescing {
+    inner: Box<dyn ByteStream>,
+    net: Arc<dyn Net>,
+}
+
+impl ByteStream for Coalescing {
+    fn poll_read(
+        &mut self,
+        context: &mut Context<'_>,
+        buf: &mut [u8],
+    ) -> Poll<Result<usize, NetError>> {
+        let mut filled = match self.inner.poll_read(context, buf) {
+            Poll::Ready(Ok(read @ 1..)) => read,
+            other => return other,
+        };
+        for _ in 0..draw(&*self.net, COALESCED_READS_MAX) {
+            match self.inner.poll_read(context, &mut buf[filled..]) {
+                Poll::Ready(Ok(read @ 1..)) => filled += read,
+                Poll::Ready(_) | Poll::Pending => break,
+            }
+        }
+        Poll::Ready(Ok(filled))
+    }
+
+    fn poll_write(
+        &mut self,
+        context: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<Result<usize, NetError>> {
+        self.inner.poll_write(context, buf)
+    }
+
+    fn poll_close(&mut self, context: &mut Context<'_>) -> Poll<Result<(), NetError>> {
+        self.inner.poll_close(context)
     }
 }
 
@@ -290,19 +412,30 @@ async fn dial(net: &Arc<dyn Net>) -> Result<Box<dyn ByteStream>, TlsError> {
     let mut last = NetError::Refused;
     for _ in 0..ATTEMPTS {
         match net.connect(address).await {
-            Ok(stream) => return Ok(stream),
+            Ok(inner) => {
+                return Ok(Box::new(Coalescing {
+                    inner,
+                    net: Arc::clone(net),
+                }));
+            }
             Err(error) => last = error,
         }
     }
     Err(TlsError::Net(last))
 }
 
-async fn client(net: Arc<dyn Net>, config: Arc<TlsConfig>, mode: u8) -> Result<Report, TlsError> {
+async fn client(
+    net: Arc<dyn Net>,
+    config: Arc<TlsConfig>,
+    mode: u8,
+    memo: (usize, Box<dyn ChainMemo>),
+) -> Result<Report, TlsError> {
+    let (partition, memo) = memo;
     let length = 1 + draw(&*net, PAYLOAD_BYTES_MAX);
     let mut payload = vec![0_u8; usize::try_from(length).expect("small")];
     net.fill_entropy(&mut payload).map_err(TlsError::Net)?;
     let stream = dial(&net).await?;
-    let mut tls = connect(&config, HOST, stream, &net).await?;
+    let mut tls = connect_known(&config, HOST, stream, &net, memo).await?;
     let mut header = vec![mode];
     header.extend_from_slice(&u32::try_from(length).expect("small").to_le_bytes());
     header.extend_from_slice(&payload);
@@ -316,12 +449,16 @@ async fn client(net: Arc<dyn Net>, config: Arc<TlsConfig>, mode: u8) -> Result<R
     if mode == b'T' {
         let mut after = [0_u8; 16];
         let eof = read_some(&mut tls, &mut after).await;
-        return Ok(Report::Cut { equal, eof });
+        return Ok(Report::Cut {
+            equal,
+            eof,
+            partition,
+        });
     }
     poll_fn(|context| tls.poll_close(context))
         .await
         .map_err(TlsError::Net)?;
-    Ok(Report::Echoed { equal })
+    Ok(Report::Echoed { equal, partition })
 }
 
 async fn wrong_name(net: Arc<dyn Net>, config: Arc<TlsConfig>) -> Report {
@@ -335,14 +472,23 @@ async fn wrong_name(net: Arc<dyn Net>, config: Arc<TlsConfig>) -> Report {
     }
 }
 
-fn spawn_clients(net: &Arc<dyn Net>, config: &Arc<TlsConfig>, reports: &mpsc::Sender<Report>) {
+fn spawn_clients(
+    net: &Arc<dyn Net>,
+    config: &Arc<TlsConfig>,
+    store: &Store,
+    reports: &mpsc::Sender<Report>,
+) {
     let roles = [(ECHO_CLIENTS, b'E'), (CUT_CLIENTS, b'T')];
+    let mut spawned = 0_usize;
     for (count, mode) in roles {
         for _ in 0..count {
             let (net_task, config, reports) =
                 (Arc::clone(net), Arc::clone(config), reports.clone());
+            let partition = spawned % PARTITIONS.len();
+            let memo = (partition, store.memo(partition));
+            spawned += 1;
             net.spawn(Box::pin(async move {
-                let report = client(net_task, config, mode)
+                let report = client(net_task, config, mode, memo)
                     .await
                     .unwrap_or_else(Report::Failed);
                 reports.send(report).await.ok();
@@ -374,12 +520,13 @@ fn run(seed: u64, canary: Option<&str>, chain: &Chain) -> Outcome {
     net.spawn(Box::pin(serve(
         Arc::clone(&net),
         listener,
-        server_config,
+        vec![server_config],
         server_reports,
     )))
     .expect("the server");
     let (sender, mut receiver) = mpsc::channel(64);
-    spawn_clients(&net, &config, &sender);
+    let store = Store::default();
+    spawn_clients(&net, &config, &store, &sender);
     drop(sender);
     let settle = Arc::clone(&net);
     let finished = world.block_on(async move {
@@ -398,8 +545,9 @@ fn run(seed: u64, canary: Option<&str>, chain: &Chain) -> Outcome {
         reports
     });
     let injected = world.injected();
+    let checks = store.checks();
     let (verdict, reports) = match finished {
-        Ok(reports) => (judge(seed, &reports, injected), reports),
+        Ok(reports) => (judge(seed, &reports, injected, checks), reports),
         Err(error) => (Verdict::Fail(error.to_string()), Vec::new()),
     };
     Outcome {
@@ -407,16 +555,18 @@ fn run(seed: u64, canary: Option<&str>, chain: &Chain) -> Outcome {
         digest: world.digest(),
         injected,
         reports,
+        checks,
     }
 }
 
 fn judge_report(report: &Report, faulty: bool) -> Result<bool, String> {
     let succeeded = matches!(
         report,
-        Report::Echoed { equal: true }
+        Report::Echoed { equal: true, .. }
             | Report::Cut {
                 equal: true,
                 eof: Err(NetError::Io(ErrorKind::UnexpectedEof)),
+                ..
             }
     );
     let expected = matches!(
@@ -440,7 +590,25 @@ fn judge_report(report: &Report, faulty: bool) -> Result<bool, String> {
     Err(format!("an unexpected report: {report:?}"))
 }
 
-fn judge(seed: u64, reports: &[Report], injected: Injected) -> Verdict {
+fn judge_checks(reports: &[Report], checks: [u32; 2]) -> Result<(), String> {
+    for (partition, &count) in checks.iter().enumerate() {
+        let connected = reports.iter().any(|report| {
+            matches!(report, Report::Echoed { partition: at, .. } | Report::Cut { partition: at, .. }
+                if *at == partition)
+        });
+        if count > 1 || (connected && count == 0) {
+            return Err(format!(
+                "partition {partition} checked the chain {count} times in a burst"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn judge(seed: u64, reports: &[Report], injected: Injected, checks: [u32; 2]) -> Verdict {
+    if let Err(reason) = judge_checks(reports, checks) {
+        return Verdict::Fail(reason);
+    }
     let faulty = faults(seed) != Faults::default();
     let mut succeeded = 0;
     for report in reports {
@@ -528,9 +696,15 @@ fn committed_seeds_pass_and_replay() {
         .iter()
         .map(|(_, outcome)| outcome.injected.delayed)
         .sum();
+    let checks: u32 = first
+        .iter()
+        .map(|(_, outcome)| outcome.checks.iter().sum::<u32>())
+        .sum();
     println!(
-        "{} seeds: {passed} passed; faults: {refused} refused, {resets} resets, {delayed} delayed",
-        SEEDS.len()
+        "{} seeds: {passed} passed; faults: {refused} refused, {resets} resets, {delayed} delayed; \
+         {checks} chain checks for {} memo connections",
+        SEEDS.len(),
+        SEEDS.len() * (ECHO_CLIENTS + CUT_CLIENTS) as usize
     );
 }
 
@@ -561,19 +735,46 @@ async fn known_connect(
     net: &Arc<dyn Net>,
     config: &Arc<TlsConfig>,
     name: &str,
-    known: Option<KnownChain>,
-) -> Result<bool, TlsError> {
+    store: &Store,
+) -> Result<u32, TlsError> {
     let stream = dial(net).await?;
-    let mut tls = connect_known(config, name, stream, net, known).await?;
-    let learned = tls.take_learned().is_some();
+    let mut tls = connect_known(config, name, stream, net, store.memo(0)).await?;
     poll_fn(|context| tls.poll_close(context))
         .await
         .map_err(TlsError::Net)?;
-    Ok(learned)
+    Ok(store.checks()[0])
+}
+
+fn presenting(certs: &[&[u8]], key: Vec<u8>) -> Arc<ServerConfig> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key));
+    let signing = provider
+        .key_provider
+        .load_private_key(key)
+        .expect("a signing key");
+    let certs = certs
+        .iter()
+        .map(|cert| CertificateDer::from(cert.to_vec()))
+        .collect();
+    let resolver = SingleCertAndKey::from(CertifiedKey::new(certs, signing));
+    let mut config = ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("the versions")
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(resolver));
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    config.send_tls13_tickets = 0;
+    Arc::new(config)
+}
+
+fn impostor_key() -> Vec<u8> {
+    let mut key = ED25519_PKCS8_PREFIX.to_vec();
+    key.extend_from_slice(&IMPOSTOR_SEED);
+    key
 }
 
 #[test]
-fn a_known_chain_holds_for_its_name_roots_and_time_alone() {
+fn a_memo_skips_the_check_for_the_same_bytes_name_roots_and_time_alone() {
     let chain = sim_chain();
     let world = World::new(0);
     let server = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)), 443);
@@ -584,42 +785,59 @@ fn a_known_chain_holds_for_its_name_roots_and_time_alone() {
     let same_root = TlsConfig::from_der_roots(&chain.root).expect("the test root again");
     let (server_reports, _from_server) = mpsc::channel(64);
     let tls13 = server_config(&chain, &[&rustls::version::TLS13]);
+    let changed = presenting(&[&chain.leaf, &chain.root], chain.key.clone());
+    let impostor = presenting(&[&chain.leaf], impostor_key());
+    let turns = vec![
+        Arc::clone(&tls13),
+        Arc::clone(&tls13),
+        Arc::clone(&tls13),
+        Arc::clone(&tls13),
+        changed,
+        impostor,
+        tls13,
+    ];
     net.spawn(Box::pin(serve(
         Arc::clone(&net),
         listener,
-        tls13,
+        turns,
         server_reports,
     )))
     .expect("the server");
+    let store = Store::default();
     let outcomes = world
         .block_on(async {
-            let stream = dial(&net).await.expect("a stream");
-            let mut first = connect(&config, HOST, stream, &net)
-                .await
-                .expect("a full check");
-            let known = first
-                .take_learned()
-                .expect("a full check teaches its chain");
-            poll_fn(|context| first.poll_close(context))
-                .await
-                .expect("the close");
-            let again = known_connect(&net, &config, HOST, Some(known.clone())).await;
-            let renamed = known_connect(&net, &config, WRONG_HOST, Some(known.clone())).await;
-            let other_roots = known_connect(&net, &same_root, HOST, Some(known.clone())).await;
+            let first = known_connect(&net, &config, HOST, &store).await;
+            let again = known_connect(&net, &config, HOST, &store).await;
+            let renamed = known_connect(&net, &config, WRONG_HOST, &store).await;
+            let other_roots = known_connect(&net, &same_root, HOST, &store).await;
+            let changed = known_connect(&net, &config, HOST, &store).await;
+            let impostor = known_connect(&net, &config, HOST, &store).await;
             world.set_unix_time_s(UNIX_S_YEAR_5000);
-            let late = known_connect(&net, &config, HOST, Some(known)).await;
-            [again, renamed, other_roots, late]
+            let late = known_connect(&net, &config, HOST, &store).await;
+            [first, again, renamed, other_roots, changed, impostor, late]
         })
         .expect("the run ends");
     assert_eq!(
         outcomes,
         [
-            Ok(false),
+            Ok(1),
+            Ok(1),
             Err(TlsError::Certificate(x509_verify::Error::HostnameMismatch)),
-            Ok(true),
+            Ok(2),
+            Ok(3),
+            Err(TlsError::Protocol(tls_client::Error::Local(
+                tls_client::AlertDescription::DecryptError,
+                tls_client::Reason::Signature,
+            ))),
             Err(TlsError::Certificate(x509_verify::Error::Expired)),
         ],
-        "a known chain skips the check for its own name, roots and validity, and no other"
+        "a memo skips the path check for the same octets, name, roots and validity, and \
+         the server's signature is checked every time"
+    );
+    assert_eq!(
+        store.checks(),
+        [3, 0],
+        "the impostor reused the chain check and failed its signature, and a failed check records nothing"
     );
 }
 
