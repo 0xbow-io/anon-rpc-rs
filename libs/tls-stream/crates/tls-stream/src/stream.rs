@@ -12,9 +12,9 @@ use poll_loop::{ByteStream, Net, NetError};
 use crate::bounds::{ANSWERS_MAX, PLAINTEXT_CHUNK_BYTES, READ_BYTES_FIRST, REQUESTS_MAX};
 use crate::config::TlsConfig;
 use crate::error::TlsError;
-use crate::known::{ChainMemo, NoMemo};
 use crate::name::Name;
 use crate::session::{self, Answer, Buffers, Mailbox, Offer, Request};
+use tls_client_floor::known::{ChainMemo, NoMemo};
 
 type Driver = Pin<Box<dyn Future<Output = ()> + Send>>;
 
@@ -103,7 +103,7 @@ pub async fn connect_known<S: ByteStream>(
     server_name: &str,
     stream: S,
     net: &Arc<dyn Net>,
-    memo: Box<dyn ChainMemo>,
+    memo: Box<dyn ChainMemo + Send>,
 ) -> Result<TlsStream<S>, TlsError> {
     let offer = if sim_canary!(config, "http1-offers-h2") {
         Offer::Http1AndH2Flushed
@@ -118,7 +118,7 @@ pub async fn connect_negotiated<S: ByteStream>(
     server_name: &str,
     stream: S,
     net: &Arc<dyn Net>,
-    memo: Box<dyn ChainMemo>,
+    memo: Box<dyn ChainMemo + Send>,
 ) -> Result<Negotiated<S>, TlsError> {
     let tls = open(config, server_name, stream, net, memo, Offer::Http1AndH2).await?;
     Ok(match tls.protocol {
@@ -132,7 +132,7 @@ async fn open<S: ByteStream>(
     server_name: &str,
     stream: S,
     net: &Arc<dyn Net>,
-    memo: Box<dyn ChainMemo>,
+    memo: Box<dyn ChainMemo + Send>,
     offer: Offer,
 ) -> Result<TlsStream<S>, TlsError> {
     let name = Name::parse(server_name)?;

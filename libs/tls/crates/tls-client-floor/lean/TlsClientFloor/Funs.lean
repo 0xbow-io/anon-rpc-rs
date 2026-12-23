@@ -267,7 +267,7 @@ def kex.EcdhKey.public
     kex.put s out
 
 /-- [tls_client_floor::draw]:
-    Source: 'src/lib.rs', lines 89:0-95:1 -/
+    Source: 'src/lib.rs', lines 90:0-96:1 -/
 def draw
   {E : Type _} (EntropyInst : Entropy E) (entropy : E) (out : Slice Std.U8) :
   Result ((core.result.Result Unit tls_client.provider.ProviderError) × (Slice
@@ -1284,7 +1284,7 @@ def record.Key.Insts.Tls_clientProviderRecordKey :
 }
 
 /-- [tls_client_floor::{impl tls_client::provider::Provider<tls_client_floor::hash::Hash, tls_client_floor::record::Key, tls_client_floor::kex::EcdhKey, tls_client_floor::kex::KemKey> for tls_client_floor::Floor<E>}::fill_random]:
-    Source: 'src/lib.rs', lines 84:4-86:5
+    Source: 'src/lib.rs', lines 85:4-87:5
     Visibility: public -/
 def Floor.Insts.Tls_clientProviderProviderHashKeyEcdhKeyKemKey.fill_random
   {E : Type _} (EntropyInst : Entropy E) (self : Floor E) (out : Slice Std.U8)
@@ -1295,7 +1295,7 @@ def Floor.Insts.Tls_clientProviderProviderHashKeyEcdhKeyKemKey.fill_random
   draw EntropyInst self.entropy out
 
 /-- [tls_client_floor::{impl tls_client::provider::Provider<tls_client_floor::hash::Hash, tls_client_floor::record::Key, tls_client_floor::kex::EcdhKey, tls_client_floor::kex::KemKey> for tls_client_floor::Floor<E>}::kem_generate]:
-    Source: 'src/lib.rs', lines 80:4-82:5
+    Source: 'src/lib.rs', lines 81:4-83:5
     Visibility: public -/
 def Floor.Insts.Tls_clientProviderProviderHashKeyEcdhKeyKemKey.kem_generate
   {E : Type _} (EntropyInst : Entropy E) (self : Floor E)
@@ -1306,7 +1306,7 @@ def Floor.Insts.Tls_clientProviderProviderHashKeyEcdhKeyKemKey.kem_generate
   kex.KemKey.generate EntropyInst params self.entropy ek
 
 /-- [tls_client_floor::{impl tls_client::provider::Provider<tls_client_floor::hash::Hash, tls_client_floor::record::Key, tls_client_floor::kex::EcdhKey, tls_client_floor::kex::KemKey> for tls_client_floor::Floor<E>}::ecdh_generate]:
-    Source: 'src/lib.rs', lines 76:4-78:5
+    Source: 'src/lib.rs', lines 77:4-79:5
     Visibility: public -/
 def Floor.Insts.Tls_clientProviderProviderHashKeyEcdhKeyKemKey.ecdh_generate
   {E : Type _} (EntropyInst : Entropy E) (self : Floor E)
@@ -1391,7 +1391,7 @@ def record.Key.new
         residual
 
 /-- [tls_client_floor::{impl tls_client::provider::Provider<tls_client_floor::hash::Hash, tls_client_floor::record::Key, tls_client_floor::kex::EcdhKey, tls_client_floor::kex::KemKey> for tls_client_floor::Floor<E>}::record_key]:
-    Source: 'src/lib.rs', lines 72:4-74:5
+    Source: 'src/lib.rs', lines 73:4-75:5
     Visibility: public -/
 def Floor.Insts.Tls_clientProviderProviderHashKeyEcdhKeyKemKey.record_key
   {E : Type _} (EntropyInst : Entropy E) (self : Floor E)
@@ -1401,7 +1401,7 @@ def Floor.Insts.Tls_clientProviderProviderHashKeyEcdhKeyKemKey.record_key
   record.Key.new aead key
 
 /-- [tls_client_floor::{impl tls_client::provider::Provider<tls_client_floor::hash::Hash, tls_client_floor::record::Key, tls_client_floor::kex::EcdhKey, tls_client_floor::kex::KemKey> for tls_client_floor::Floor<E>}::hmac]:
-    Source: 'src/lib.rs', lines 68:4-70:5
+    Source: 'src/lib.rs', lines 69:4-71:5
     Visibility: public -/
 def Floor.Insts.Tls_clientProviderProviderHashKeyEcdhKeyKemKey.hmac
   {E : Type _} (EntropyInst : Entropy E) (self : Floor E)
@@ -1412,7 +1412,7 @@ def Floor.Insts.Tls_clientProviderProviderHashKeyEcdhKeyKemKey.hmac
   hash.hmac alg key parts out
 
 /-- [tls_client_floor::{impl tls_client::provider::Provider<tls_client_floor::hash::Hash, tls_client_floor::record::Key, tls_client_floor::kex::EcdhKey, tls_client_floor::kex::KemKey> for tls_client_floor::Floor<E>}::hash]:
-    Source: 'src/lib.rs', lines 64:4-66:5
+    Source: 'src/lib.rs', lines 65:4-67:5
     Visibility: public -/
 def Floor.Insts.Tls_clientProviderProviderHashKeyEcdhKeyKemKey.hash
   {E : Type _} (EntropyInst : Entropy E) (self : Floor E)
@@ -1422,7 +1422,7 @@ def Floor.Insts.Tls_clientProviderProviderHashKeyEcdhKeyKemKey.hash
   hash.Hash.new alg
 
 /-- Trait implementation: [tls_client_floor::{impl tls_client::provider::Provider<tls_client_floor::hash::Hash, tls_client_floor::record::Key, tls_client_floor::kex::EcdhKey, tls_client_floor::kex::KemKey> for tls_client_floor::Floor<E>}]
-    Source: 'src/lib.rs', lines 58:0-87:1 -/
+    Source: 'src/lib.rs', lines 59:0-88:1 -/
 @[reducible]
 def Floor.Insts.Tls_clientProviderProviderHashKeyEcdhKeyKemKey {E : Type _}
   (EntropyInst : Entropy E) : tls_client.provider.Provider (Floor E) hash.Hash

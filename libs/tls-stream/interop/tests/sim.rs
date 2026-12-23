@@ -122,7 +122,7 @@ fn checks() -> [u32; 2] {
     with_kept(|kept| kept.checks)
 }
 
-fn memo(partition: usize) -> Box<dyn ChainMemo> {
+fn memo(partition: usize) -> Box<dyn ChainMemo + Send> {
     assert!(partition < PARTITIONS.len(), "a partition the seeds name");
     Box::new(Memo { partition })
 }
@@ -462,7 +462,7 @@ async fn dial(net: &Arc<dyn Net>) -> Result<Box<dyn ByteStream>, TlsError> {
 async fn negotiate(
     net: &Arc<dyn Net>,
     config: &Arc<TlsConfig>,
-    memo: Box<dyn ChainMemo>,
+    memo: Box<dyn ChainMemo + Send>,
     offered_h2: bool,
 ) -> Result<(TlsStream<Box<dyn ByteStream>>, Chose), TlsError> {
     let stream = dial(net).await?;
@@ -500,7 +500,7 @@ async fn client(
     net: Arc<dyn Net>,
     config: Arc<TlsConfig>,
     mode: u8,
-    memo: (usize, Box<dyn ChainMemo>),
+    memo: (usize, Box<dyn ChainMemo + Send>),
 ) -> Result<Report, TlsError> {
     let (partition, memo) = memo;
     let offered_h2 = draw(&*net, 2) == 0;

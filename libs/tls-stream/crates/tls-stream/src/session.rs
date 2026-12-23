@@ -7,6 +7,7 @@ use std::task::{Context, Poll};
 use poll_loop::{ByteStream, Net, NetError};
 use tls_client::{Client, Config};
 use tls_client_floor::Floor;
+use tls_client_floor::known::ChainMemo;
 
 use crate::bounds::{
     HANDSHAKE_BYTES_MAX, INCOMING_BYTES_MAX, REQUESTS_MAX, SMALL_READ_BYTES, STEPS_PER_POLL_MAX,
@@ -14,7 +15,7 @@ use crate::bounds::{
 use crate::config::{ALPN_H2, ALPN_HTTP1, ALPN_HTTP2, GROUPS, KEY_SHARES, SUITES, TlsConfig};
 use crate::error::TlsError;
 use crate::incoming::{Incoming, Scratch};
-use crate::known::{ChainMemo, Trust};
+use crate::known::Trust;
 use crate::name::Name;
 use crate::seam::{SeamEntropy, date_time};
 use crate::stream::Protocol;
@@ -157,7 +158,7 @@ pub(crate) async fn run<S: ByteStream>(
     stream: S,
     net: Arc<dyn Net>,
     mailbox: Mailbox,
-    memo: Box<dyn ChainMemo>,
+    memo: Box<dyn ChainMemo + Send>,
     offer: Offer,
 ) {
     let unix_time_s = net.unix_time_s();
