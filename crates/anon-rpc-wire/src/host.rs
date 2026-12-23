@@ -128,22 +128,29 @@ pub struct Operation<T, E> {
 }
 
 impl<T: Send + 'static, E: From<Error> + Send + 'static> Operation<T, E> {
-    pub fn start<F>(spawn: impl FnOnce(BoxFuture<'static, ()>), work: F) -> Self
+    pub fn start<F>(
+        spawn: impl FnOnce(BoxFuture<'static, ()>) -> Result<(), Error>,
+        work: F,
+    ) -> Self
     where
         F: Future<Output = Result<T, E>> + Send + 'static,
     {
         let (canceller, mut cancel) = cancellation();
         let (sender, receiver) = oneshot::channel();
-        spawn(Box::pin(async move {
+        let spawned = spawn(Box::pin(async move {
             let outcome = match cancel.guard(async { Ok(work.await) }).await {
                 Ok(outcome) => outcome,
                 Err(error) => Err(error.into()),
             };
             let _ = sender.send(outcome);
         }));
+        let settling = match spawned {
+            Ok(()) => Settling::Waiting(receiver),
+            Err(error) => Settling::Settled(Some(Err(error.into()))),
+        };
         Self {
             canceller,
-            outcome: Outcome(Settling::Waiting(receiver)),
+            outcome: Outcome(settling),
         }
     }
 

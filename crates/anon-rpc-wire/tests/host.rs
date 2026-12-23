@@ -109,7 +109,10 @@ fn operations() {
         let task = Arc::new(Mutex::new(None::<BoxFuture<'static, ()>>));
         let holder = task.clone();
         let mut operation = Operation::<bool, Error>::start(
-            move |future| *holder.lock().unwrap() = Some(future),
+            move |future| {
+                *holder.lock().unwrap() = Some(future);
+                Ok(())
+            },
             async { Ok(true) },
         );
         let outcomes: Vec<Value> = case["steps"]
@@ -186,7 +189,10 @@ fn a_dropped_canceller_leaves_the_body_readable() {
 fn an_operation_cancelled_from_another_thread_settles_cancelled() {
     let (sender, task) = std::sync::mpsc::channel::<BoxFuture<'static, ()>>();
     let mut operation = Operation::<bool, Error>::start(
-        move |future| sender.send(future).unwrap(),
+        move |future| {
+            sender.send(future).unwrap();
+            Ok(())
+        },
         std::future::pending(),
     );
     let running = std::thread::spawn(move || support::block_on(task.recv().unwrap()));
@@ -200,10 +206,27 @@ fn an_operation_cancelled_from_another_thread_settles_cancelled() {
 
 #[test]
 fn an_operation_whose_task_is_dropped_settles_with_an_internal_error() {
-    let mut operation = Operation::<bool, Error>::start(drop, async { Ok(true) });
+    let mut operation = Operation::<bool, Error>::start(
+        |future| {
+            drop(future);
+            Ok(())
+        },
+        async { Ok(true) },
+    );
     support::block_on(operation.finished());
     let outcome = operation.take().unwrap().unwrap_err();
     assert_eq!(outcome.code(), ErrorCode::InternalError);
+}
+
+#[test]
+fn an_operation_whose_loop_refuses_it_settles_with_the_refusal() {
+    let mut operation = Operation::<bool, Error>::start(
+        |_| Err(Error::new(ErrorCode::QueueFull, "the loop is full")),
+        async { Ok(true) },
+    );
+    support::block_on(operation.finished());
+    let outcome = operation.take().unwrap().unwrap_err();
+    assert_eq!(outcome.code(), ErrorCode::QueueFull);
 }
 
 #[test]
