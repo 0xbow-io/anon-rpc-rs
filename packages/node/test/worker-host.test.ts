@@ -140,7 +140,8 @@ test("cancelling a body ends the transfer at the server", async (t) => {
   const reader = response.body!.getReader();
   await reader.read();
   await reader.cancel();
-  await within(closed, 10_000, "the server's connection stayed open");
+  // Garbage collection closes it too, but only after several seconds.
+  await within(closed, 2_000, "the server's connection stayed open");
 });
 
 test("an AbortSignal aborts a fetch and its body", async (t) => {
