@@ -16,8 +16,8 @@ The package is an asset of this repository's GitHub releases. Download the packa
 
 ```sh
 curl -fL --create-dirs --output-dir vendor --remote-name-all \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/anon-rpc-rs-flutter-0.4.0-beta.3.tar.gz
-tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-beta.3.tar.gz -C vendor
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.4/anon-rpc-rs-flutter-0.4.0-beta.4.tar.gz
+tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-beta.4.tar.gz -C vendor
 ```
 
 Then depend on it by path:
@@ -25,7 +25,7 @@ Then depend on it by path:
 ```yaml
 dependencies:
   anon_rpc_rs:
-    path: vendor/anon-rpc-rs-flutter-0.4.0-beta.3
+    path: vendor/anon-rpc-rs-flutter-0.4.0-beta.4
 ```
 
 ## Build the native library
@@ -80,14 +80,14 @@ A request body is a `List<int>` or `String`, which a redirect can resend, or a `
 
 ## package:http
 
-The package [`anon_rpc_rs_http`](../flutter_http/) adapts a worker to `package:http`, for code written against `http.Client`. It is a separate package so that this one depends on no HTTP library. Its asset, `anon-rpc-rs-flutter-http-0.4.0-beta.3.tar.gz`, extracts beside this package's:
+The package [`anon_rpc_rs_http`](../flutter_http/) adapts a worker to `package:http`, for code written against `http.Client`. It is a separate package so that this one depends on no HTTP library. Its asset, `anon-rpc-rs-flutter-http-0.4.0-beta.4.tar.gz`, extracts beside this package's:
 
 ```yaml
 dependencies:
   anon_rpc_rs:
-    path: vendor/anon-rpc-rs-flutter-0.4.0-beta.3
+    path: vendor/anon-rpc-rs-flutter-0.4.0-beta.4
   anon_rpc_rs_http:
-    path: vendor/anon-rpc-rs-flutter-http-0.4.0-beta.3
+    path: vendor/anon-rpc-rs-flutter-http-0.4.0-beta.4
 ```
 
 With `package:anon_rpc_rs_http/anon_rpc_rs_http.dart` imported, `worker.client` is a `package:http` client over the worker. It streams request bodies, honors the `abortTrigger` of an `AbortableRequest`, maps `followRedirects: false` to `Redirect.manual`, and wraps failures as `ClientException` (`RequestAbortedException` when `abortTrigger` completes). A failure the worker reports is an `AnonRpcClientException`, which carries the `code`, `workerCode`, and `details` of the `AnonRpcException`. Closing the client leaves the worker open.

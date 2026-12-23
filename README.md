@@ -37,7 +37,7 @@ The native packages run no worker bundles: they send every request over a Tor cl
 Each GitHub release carries every package in the [Packages](#packages) table except the Rust crate, which installs from the release's git tag. To download an asset, run the following command:
 
 ```sh
-curl -fLO https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/ASSET_NAME
+curl -fLO https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.4/ASSET_NAME
 ```
 
 Replace `ASSET_NAME` with the filename of an asset. Each package's README lists the assets it needs and how to depend on them.
