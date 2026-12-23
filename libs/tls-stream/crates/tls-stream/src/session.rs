@@ -67,6 +67,7 @@ pub(crate) enum Answer {
     Read(Vec<u8>, usize),
     ReadEnd(Vec<u8>),
     Wrote(Vec<u8>),
+    WriteFailed(TlsError),
     Closed,
     Failed(TlsError),
 }
@@ -137,6 +138,7 @@ struct Session<'c, S> {
     read: Option<Reading>,
     write: Option<(Vec<u8>, usize)>,
     sealed: Option<Vec<u8>>,
+    unsendable: Option<TlsError>,
     close: bool,
 }
 
@@ -198,6 +200,7 @@ impl<'c, S: ByteStream> Session<'c, S> {
             read: None,
             write: None,
             sealed: None,
+            unsendable: None,
             close: false,
         }
     }
@@ -269,7 +272,7 @@ impl<'c, S: ByteStream> Session<'c, S> {
         {
             return Ok(step);
         }
-        if self.poll_send(cx)?
+        if self.send_or_drop(cx)?
             && let Some(step) = self.after_flush(cx)?
         {
             return Ok(step);
@@ -338,6 +341,30 @@ impl<'c, S: ByteStream> Session<'c, S> {
         }
         cx.waker().wake_by_ref();
         Ok(false)
+    }
+
+    fn send_or_drop(&mut self, cx: &mut Context<'_>) -> Result<bool, TlsError> {
+        if self.unsendable.is_none() {
+            match self.poll_send(cx) {
+                Ok(sent) => return Ok(sent),
+                Err(error)
+                    if self.phase == Phase::Connected
+                        && self.announced
+                        && !sim_canary!(self.config, "a-failed-write-ends-reads") =>
+                {
+                    self.unsendable = Some(error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let held = self.client.output().len();
+        self.client.consume_output(held);
+        if let Some(error) = self.unsendable.as_ref()
+            && (self.write.take().is_some() || self.sealed.take().is_some())
+        {
+            self.mailbox.answer(Answer::WriteFailed(error.clone()));
+        }
+        Ok(true)
     }
 
     fn after_flush(&mut self, cx: &mut Context<'_>) -> Result<Option<Step>, TlsError> {

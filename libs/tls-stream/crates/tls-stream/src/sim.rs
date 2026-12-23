@@ -47,6 +47,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A stream told to release its buffers while a read waits keeps them until the next read.",
     },
     Canary {
+        name: "a-failed-write-ends-reads",
+        sentence: "A write that fails after the handshake fails the reads too, losing what the server already sent.",
+    },
+    Canary {
         name: "eof-reads-as-end",
         sentence: "A transport that ends without close_notify reads as a clean end.",
     },

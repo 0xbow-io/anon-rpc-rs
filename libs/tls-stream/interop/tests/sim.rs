@@ -520,6 +520,7 @@ async fn client(
     let equal = echoed == payload;
     if mode == b'T' {
         let mut after = [0_u8; 16];
+        let _ = poll_fn(|context| tls.poll_write(context, b"after the cut")).await;
         let eof = read_some(&mut tls, &mut after).await;
         return Ok(Report::Cut {
             equal,

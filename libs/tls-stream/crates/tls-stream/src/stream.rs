@@ -70,6 +70,7 @@ pub struct TlsStream<S> {
     read_bytes: usize,
     buffers: Buffers,
     told: Buffers,
+    unsendable: Option<TlsError>,
     #[cfg(feature = "sim")]
     kept: crate::sim::Rest,
     handshake_ms: u64,
@@ -170,6 +171,7 @@ async fn open<S: ByteStream>(
         read_bytes: READ_BYTES_FIRST,
         buffers: Buffers::Release,
         told: Buffers::Release,
+        unsendable: None,
         #[cfg(feature = "sim")]
         kept,
         handshake_ms: 0,
@@ -264,6 +266,11 @@ impl<S> TlsStream<S> {
                 assert!(self.writing, "a write's answer follows its request");
                 self.writing = false;
                 drop(data);
+            }
+            Answer::WriteFailed(error) => {
+                assert!(self.writing, "a write's answer follows its request");
+                self.writing = false;
+                self.unsendable = Some(error);
             }
             Answer::Closed => {
                 assert!(
@@ -452,6 +459,9 @@ impl<S: ByteStream> ByteStream for TlsStream<S> {
             Life::Handshaking | Life::Closing | Life::Closed => {
                 return Poll::Ready(Err(NetError::Io(ErrorKind::BrokenPipe)));
             }
+        }
+        if let Some(error) = &self.unsendable {
+            return Poll::Ready(Err(error.clone().into()));
         }
         if self.writing {
             return Poll::Pending;

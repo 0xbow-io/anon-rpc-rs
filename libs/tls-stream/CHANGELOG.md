@@ -19,6 +19,7 @@ The tls-stream library has no release, and its API might change before 0.1.0.
 
 ### Changed
 
+- A write that fails after the handshake fails later writes only. Reads go on until the transport ends, so a response the server sent before it closed still arrives.
 - `keep_buffers(false)` reaches a read that already waits, so a connection that goes idle drops its record buffers at its next wait.
 - `connect_negotiated` returns before the client's Finished is written, and sends it in one write with the first data, so the server reads the Finished and the first request together. A first read or a close sends it alone.
 - A handshake draws its random bytes from a 256-byte pool filled once per session, where it asked the seam five times.
