@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 
 use json::{Value, json};
 
-use super::{Audit, Fix, highest};
+use super::{Audit, Fix, highest, osv::RELEASED_LOCKFILES};
 
 const LINES: usize = 6;
 
@@ -51,7 +51,16 @@ pub fn state(audit: &Audit) -> Value {
         .iter()
         .map(|s| json!({"id": s.id, "package": s.package}))
         .collect();
-    json!({"severity": highest(audit), "findings": findings, "stale": stale})
+    let dev_only = dev_only(&findings);
+    json!({"severity": highest(audit), "dev_only": dev_only, "findings": findings, "stale": stale})
+}
+
+fn dev_only(findings: &[Value]) -> bool {
+    findings.iter().all(|f| {
+        f["lockfile"]
+            .as_str()
+            .is_some_and(|lockfile| !RELEASED_LOCKFILES.contains(&lockfile))
+    })
 }
 
 pub fn message(event: &str, issue: &str, current: &Value) -> Result<Value, String> {
@@ -82,9 +91,14 @@ pub fn message(event: &str, issue: &str, current: &Value) -> Result<Value, Strin
             } else {
                 ""
             };
+            let scope = if dev_only(&findings) {
+                "dev/test only · "
+            } else {
+                ""
+            };
             (
-                format!("{link} · {changed}{summary}{level}"),
-                format!("{reference}: {changed}{summary}{level}"),
+                format!("{link} · {scope}{changed}{summary}{level}"),
+                format!("{reference}: {scope}{changed}{summary}{level}"),
             )
         }
         "closed" => (

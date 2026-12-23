@@ -32,6 +32,7 @@ pub(crate) const SHIPPED_CRATES: &[&str] = &[
     "libs/http-url/crates/http-url",
     "libs/host-glue/crates/wasm-abi",
     "libs/http1/crates/http1",
+    "libs/http2/crates/http2",
     "libs/inflate",
     "libs/json/crates/json",
     "libs/keccak/crates/keccak-kmac",

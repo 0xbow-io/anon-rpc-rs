@@ -18,7 +18,9 @@ use support::{
     server_config,
 };
 use tls_client::AlertDescription;
-use tls_stream::{HANDSHAKE_BYTES_MAX, TlsConfig, TlsError, TlsStream, connect};
+use tls_stream::{
+    HANDSHAKE_BYTES_MAX, Negotiated, TlsConfig, TlsError, TlsStream, connect, connect_negotiated,
+};
 
 const HOST: &str = "rpc.test";
 const LARGE_BYTES: usize = 8 << 20;
@@ -106,6 +108,35 @@ async fn open(
 ) -> Result<TlsStream<Box<dyn ByteStream>>, TlsError> {
     let stream = net.connect(address).await.map_err(TlsError::Net)?;
     connect(config, name, stream, net).await
+}
+
+#[test]
+fn h2_is_chosen_over_tls13_and_tls12() {
+    let chain = p256_chain();
+    for version in [&rustls::version::TLS13, &rustls::version::TLS12] {
+        let mut config = ServerConfig::clone(&server_config(&chain, &[version]));
+        config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        let (address, server) = serve(Arc::new(config), echo_until_close);
+        let (runtime, net) = runtime();
+        let trusted = trusting(&chain);
+        let chose_h2 = block_on(async {
+            let stream = net.connect(address).await.expect("a socket");
+            let negotiated =
+                connect_negotiated(&trusted, HOST, stream, &net, Box::new(tls_stream::NoMemo))
+                    .await
+                    .expect("a handshake");
+            let (Negotiated::Http2(mut tls) | Negotiated::Http1(mut tls)) = negotiated;
+            let chose_h2 = tls.protocol() == tls_stream::Protocol::Http2;
+            poll_fn(|cx| tls.poll_close(cx))
+                .await
+                .expect("close_notify");
+            chose_h2
+        });
+        let report = server.join().expect("the server");
+        assert!(chose_h2, "{version:?} reads as h2");
+        assert_eq!(report.alpn.as_deref(), Some(&b"h2"[..]), "{version:?}");
+        runtime.shutdown();
+    }
 }
 
 #[test]

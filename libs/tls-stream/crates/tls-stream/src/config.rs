@@ -22,7 +22,9 @@ pub(crate) const GROUPS: [NamedGroup; 5] = [
     NamedGroup::Secp384r1,
 ];
 pub(crate) const KEY_SHARES: [NamedGroup; 2] = [NamedGroup::X25519MlKem768, NamedGroup::X25519];
-pub(crate) const ALPN: [&[u8]; 1] = [b"http/1.1"];
+pub(crate) const ALPN_HTTP1: [&[u8]; 1] = [b"http/1.1"];
+pub(crate) const ALPN_HTTP2: [&[u8]; 2] = [b"h2", b"http/1.1"];
+pub(crate) const ALPN_H2: &[u8] = b"h2";
 
 const _: () = assert!(KEY_SHARES.len() <= tls_client::group::MAX_KEY_SHARES);
 const _: () = assert!(GROUPS.len() == NamedGroup::DEFAULT.len() + 1);

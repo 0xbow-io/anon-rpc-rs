@@ -175,6 +175,78 @@ pub const CANARIES: &[Canary] = &[
         name: "pool-idle-waits-for-bodies",
         sentence: "A response body still being read keeps a group's worker from idling out.",
     },
+    Canary {
+        name: "mux-shared-across-keys",
+        sentence: "Calls under different isolation keys share one HTTP/2 connection to an origin.",
+    },
+    Canary {
+        name: "mux-waiter-opens-its-own",
+        sentence: "A call that arrives during the first handshake to an origin opens its own connection.",
+    },
+    Canary {
+        name: "mux-lone-offers-h2",
+        sentence: "A call alone on its origin and key offers h2 in its TLS hello.",
+    },
+    Canary {
+        name: "mux-leaves-a-waiter",
+        sentence: "A handshake that has a call waiting on it offers HTTP/1.1 alone.",
+    },
+    Canary {
+        name: "mux-forgets-http1",
+        sentence: "A call to an origin that chose HTTP/1.1 waits for another call's handshake again.",
+    },
+    Canary {
+        name: "mux-goaway-fails-unprocessed",
+        sentence: "A call the server never processed fails instead of being sent again.",
+    },
+    Canary {
+        name: "mux-window-never-returned",
+        sentence: "Response bytes read by the caller never return window to the server.",
+    },
+    Canary {
+        name: "mux-stall-unbounded",
+        sentence: "A call on an HTTP/2 connection that stopped answering waits without a bound.",
+    },
+    Canary {
+        name: "mux-resends-written",
+        sentence: "A call whose request left while another call's bytes waited reads as unsent and goes again.",
+    },
+    Canary {
+        name: "mux-failed-body-reads-complete",
+        sentence: "A response body whose stream failed partway reads as complete.",
+    },
+    Canary {
+        name: "mux-drops-a-received-body",
+        sentence: "A response whose last byte arrived fails when its connection closes before the reader takes it.",
+    },
+    Canary {
+        name: "mux-stall-invites-a-resend",
+        sentence: "A call that may have reached the server fails with a Tor kind that invites a resend.",
+    },
+    Canary {
+        name: "mux-unwritable-takes-calls",
+        sentence: "A connection whose writes failed takes new calls and stays alive while the server pings.",
+    },
+    Canary {
+        name: "mux-encodes-behind-a-call",
+        sentence: "A request is encoded while another call's bytes still wait to reach TLS.",
+    },
+    Canary {
+        name: "mux-dies-with-its-leader",
+        sentence: "Dropping the call that drives a connection drops the connection and the other calls on it.",
+    },
+    Canary {
+        name: "mux-sends-a-dropped-call",
+        sentence: "A call dropped while it waits for a stream is still sent.",
+    },
+    Canary {
+        name: "mux-sends-three-times",
+        sentence: "A call the server refused twice goes a third time.",
+    },
+    Canary {
+        name: "mux-waiters-share-a-failure",
+        sentence: "When the call leading a handshake fails, the calls waiting on it fail too.",
+    },
 ];
 
 thread_local! {

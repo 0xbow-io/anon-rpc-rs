@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anon_rpc_tor::client::{Component, MD_FILE_WASTE_PERCENT_MAX};
 use anon_rpc_tor::kind::Kind;
+use anon_rpc_tor::path::params::NetParams;
 
 use crate::client::{
     BOOT_MS_MAX, BOOT_RESTARTS_MAX, CONNECTS_PER_ATTEMPT_MAX, DirectorySize, FALLBACKS,
@@ -161,15 +162,71 @@ fn check_wait(outcome: &Outcome, kind: Kind) -> Result<(), String> {
 }
 
 fn check_one_attempt(outcome: &Outcome) -> Result<(), String> {
-    let restarted = outcome
-        .observed
-        .spans
-        .iter()
-        .any(|span| span.component == Component::Boot && span.event == "restart-wait");
-    if restarted {
-        return Err(String::from(
-            "the bootstrap started again in a world one attempt can bootstrap",
-        ));
+    let slower = outcome.plan.fault == Fault::SlowerThanHistory;
+    let mut timeouts = 0usize;
+    let mut other = false;
+    for span in &outcome.observed.spans {
+        if span.component != Component::Boot {
+            continue;
+        }
+        match span.event {
+            "load-state" => (timeouts, other) = (0, false),
+            "retry" if span.detail == Kind::TorNetworkTimeout.name() => timeouts += 1,
+            "retry" => other = true,
+            "restart-wait" if slower && !other && timeouts >= FALLBACKS => {}
+            "restart-wait" if slower => {
+                return Err(format!(
+                    "the bootstrap started again after {timeouts} directory timeouts, before every fallback timed out"
+                ));
+            }
+            "restart-wait" => {
+                return Err(String::from(
+                    "the bootstrap started again in a world one attempt can bootstrap",
+                ));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn check_timeout_resets(outcome: &Outcome) -> Result<(), String> {
+    let params = NetParams::default().cbt;
+    let recent_len = usize::try_from(params.success_count).unwrap_or(usize::MAX);
+    let timeouts_max = usize::try_from(params.timeouts_max).unwrap_or(usize::MAX);
+    let mut recent: std::collections::VecDeque<bool> = std::collections::VecDeque::new();
+    let mut due = false;
+    for span in &outcome.observed.spans {
+        if span.component != Component::Circuit {
+            continue;
+        }
+        let succeeded = match span.event {
+            "timeouts-reset" if due => {
+                recent.clear();
+                due = false;
+                continue;
+            }
+            "timeouts-reset" => {
+                let late = recent.iter().filter(|ok| !**ok).count();
+                return Err(format!(
+                    "the build-time estimate reset after {late} timeouts in the last {} builds",
+                    recent.len()
+                ));
+            }
+            _ if due => {
+                return Err(format!(
+                    "more than {timeouts_max} of the last {recent_len} builds timed out, and the estimate kept"
+                ));
+            }
+            "timeout" if span.detail != "hops 0" => false,
+            _ if span.detail.starts_with("build ") => true,
+            _ => continue,
+        };
+        if recent.len() >= recent_len {
+            recent.pop_front();
+        }
+        recent.push_back(succeeded);
+        due = recent.iter().filter(|ok| !**ok).count() > timeouts_max;
     }
     Ok(())
 }
@@ -351,6 +408,12 @@ fn check_opens_cut(
                 if !sent.starts_with(echoed) {
                     return Err(format!("request {request} echoed other bytes than it sent"));
                 }
+                continue;
+            }
+            Some(Some(Kind::TorNetworkTimeout))
+                if timeouts_allowed
+                    && stream.is_some_and(|stream| !observed.connected.contains(&stream.0)) =>
+            {
                 continue;
             }
             Some(Some(kind)) => return Err(format!("request {request} ended {kind:?}")),
@@ -1002,6 +1065,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     }
     .and_then(|()| check_restart_waits(outcome))
     .and_then(|()| check_isolation(outcome))
+    .and_then(|()| check_timeout_resets(outcome))
     .and_then(|()| check_congestion(outcome))
     .and_then(|()| check_warm(outcome))
     .and_then(|()| check_refresh(outcome))

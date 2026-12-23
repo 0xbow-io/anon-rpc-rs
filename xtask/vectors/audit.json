@@ -645,6 +645,73 @@
       ]
     },
     {
+      "name": "findings outside the released packages are dev/test only",
+      "event": "opened",
+      "issue": "https://github.com/0xbow-io/anon-rpc-rs/issues/23",
+      "current": {
+        "severity": "high",
+        "findings": [
+          {
+            "id": "RUSTSEC-2026-0001",
+            "url": "https://rustsec.org/advisories/RUSTSEC-2026-0001.html",
+            "package": "tokio",
+            "version": "1.0.0",
+            "lockfile": "libs/tls/fuzz/Cargo.lock",
+            "severity": "high",
+            "to": null,
+            "note": null
+          }
+        ],
+        "stale": [],
+        "actions": null
+      },
+      "color": "#D93F0B",
+      "fallback": "anon-rpc-rs#23: dev/test only · 1 advisory needs action · high",
+      "lines": [
+        "*<https://github.com/0xbow-io/anon-rpc-rs/issues/23|anon-rpc-rs#23>* · dev/test only · 1 advisory needs action · high",
+        "<https://rustsec.org/advisories/RUSTSEC-2026-0001.html|RUSTSEC-2026-0001> · tokio 1.0.0 · high"
+      ]
+    },
+    {
+      "name": "a finding in a released package drops the dev/test label",
+      "event": "opened",
+      "issue": "https://github.com/0xbow-io/anon-rpc-rs/issues/23",
+      "current": {
+        "severity": "high",
+        "findings": [
+          {
+            "id": "RUSTSEC-2026-0001",
+            "url": "https://rustsec.org/advisories/RUSTSEC-2026-0001.html",
+            "package": "tokio",
+            "version": "1.0.0",
+            "lockfile": "libs/tls/fuzz/Cargo.lock",
+            "severity": "high",
+            "to": null,
+            "note": null
+          },
+          {
+            "id": "GHSA-0000-0000-0000",
+            "url": "https://github.com/advisories/GHSA-0000-0000-0000",
+            "package": "kotlinx-coroutines-core",
+            "version": "1.0.0",
+            "lockfile": "packages/kotlin/anon-rpc/gradle.lockfile",
+            "severity": "low",
+            "to": null,
+            "note": null
+          }
+        ],
+        "stale": [],
+        "actions": null
+      },
+      "color": "#D93F0B",
+      "fallback": "anon-rpc-rs#23: 2 advisories need action · high",
+      "lines": [
+        "*<https://github.com/0xbow-io/anon-rpc-rs/issues/23|anon-rpc-rs#23>* · 2 advisories need action · high",
+        "<https://rustsec.org/advisories/RUSTSEC-2026-0001.html|RUSTSEC-2026-0001> · tokio 1.0.0 · high",
+        "<https://github.com/advisories/GHSA-0000-0000-0000|GHSA-0000-0000-0000> · kotlinx-coroutines-core 1.0.0 · low"
+      ]
+    },
+    {
       "name": "a closed issue clears",
       "event": "closed",
       "issue": "https://github.com/0xbow-io/anon-rpc-rs/issues/23",
@@ -808,9 +875,9 @@
         "actions": null
       },
       "color": "#8C959F",
-      "fallback": "anon-rpc-rs#23: findings changed · no advisory needs action",
+      "fallback": "anon-rpc-rs#23: dev/test only · findings changed · no advisory needs action",
       "lines": [
-        "*<https://github.com/0xbow-io/anon-rpc-rs/issues/23|anon-rpc-rs#23>* · findings changed · no advisory needs action"
+        "*<https://github.com/0xbow-io/anon-rpc-rs/issues/23|anon-rpc-rs#23>* · dev/test only · findings changed · no advisory needs action"
       ]
     },
     {

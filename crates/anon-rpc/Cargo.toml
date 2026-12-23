@@ -42,6 +42,7 @@ anon-rpc-tor-native = { path = "../anon-rpc-tor-native", optional = true }
 channel = { path = "../../libs/channel/crates/channel" }
 http-url = { path = "../../libs/http-url/crates/http-url" }
 http1 = { path = "../../libs/http1/crates/http1" }
+http2 = { path = "../../libs/http2/crates/http2" }
 json = { package = "provisional-json", path = "../../libs/json/crates/json" }
 keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac" }
 platform-dirs = { path = "../../libs/platform-dirs/crates/platform-dirs" }

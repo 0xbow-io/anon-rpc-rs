@@ -23,6 +23,7 @@ dependencies = [
  "channel",
  "http-url",
  "http1",
+ "http2",
  "keccak-kmac",
  "platform-dirs",
  "poll-loop",
@@ -280,6 +281,10 @@ dependencies = [
  "ct-hex",
  "inflate-decoder",
 ]
+
+[[package]]
+name = "http2"
+version = "0.1.0-alpha.0"
 
 [[package]]
 name = "inflate-decoder"

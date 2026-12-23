@@ -175,9 +175,11 @@ impl Cbt {
         }
         self.add_success(false);
         let recent_timeouts = self.successes.iter().filter(|ok| !**ok).count();
-        if recent_timeouts <= usize::try_from(self.params.timeouts_max).unwrap_or(usize::MAX)
-            || sim_canary!("client-cbt-never-resets")
-        {
+        let mut timeouts_max = usize::try_from(self.params.timeouts_max).unwrap_or(usize::MAX);
+        if sim_canary!("client-cbt-resets-early") {
+            timeouts_max /= 2;
+        }
+        if recent_timeouts <= timeouts_max || sim_canary!("client-cbt-never-resets") {
             return false;
         }
         let base = self.base_q32();

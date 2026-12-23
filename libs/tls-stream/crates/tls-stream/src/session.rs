@@ -9,27 +9,65 @@ use tls_client::{Client, Config};
 use tls_client_floor::Floor;
 
 use crate::bounds::{HANDSHAKE_BYTES_MAX, INCOMING_BYTES_MAX, REQUESTS_MAX, STEPS_PER_POLL_MAX};
-use crate::config::{ALPN, GROUPS, KEY_SHARES, SUITES, TlsConfig};
+use crate::config::{ALPN_H2, ALPN_HTTP1, ALPN_HTTP2, GROUPS, KEY_SHARES, SUITES, TlsConfig};
 use crate::error::TlsError;
 use crate::incoming::{Incoming, Scratch};
 use crate::known::{ChainMemo, Trust};
 use crate::name::Name;
 use crate::seam::{SeamEntropy, date_time};
+use crate::stream::Protocol;
 
 const OUTPUT_WRITES_MAX: u32 = 1 << 15;
 const UNIX_S_YEAR_10000: u64 = 253_402_300_800;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Finished {
+    Flush,
+    WithFirstWrite,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Buffers {
+    Release,
+    Keep,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Offer {
+    Http1,
+    Http1AndH2,
+    Http1AndH2Flushed,
+}
+
+impl Offer {
+    fn alpn(self) -> &'static [&'static [u8]] {
+        match self {
+            Self::Http1 => &ALPN_HTTP1,
+            Self::Http1AndH2 | Self::Http1AndH2Flushed => &ALPN_HTTP2,
+        }
+    }
+
+    fn finished(self) -> Finished {
+        match self {
+            Self::Http1AndH2 => Finished::WithFirstWrite,
+            Self::Http1 | Self::Http1AndH2Flushed => Finished::Flush,
+        }
+    }
+}
+
 pub(crate) enum Request {
-    Read(Vec<u8>),
+    Read(Vec<u8>, Buffers),
+    Release,
     Write(Vec<u8>),
     Close,
 }
 
 pub(crate) enum Answer {
-    Connected,
+    Connected(Protocol),
     Read(Vec<u8>, usize),
     ReadEnd(Vec<u8>),
     Wrote(Vec<u8>),
+    WriteFailed(TlsError),
     Closed,
     Failed(TlsError),
 }
@@ -37,6 +75,8 @@ pub(crate) enum Answer {
 pub(crate) struct Mailbox {
     pub(crate) requests: Receiver<Request>,
     pub(crate) answers: SyncSender<Answer>,
+    #[cfg(feature = "sim")]
+    pub(crate) kept: crate::sim::Rest,
 }
 
 impl Mailbox {
@@ -92,9 +132,13 @@ struct Session<'c, S> {
     handshake_bytes: u32,
     phase: Phase,
     announced: bool,
+    finished: Finished,
+    holding: bool,
+    buffers: Buffers,
     read: Option<Reading>,
     write: Option<(Vec<u8>, usize)>,
     sealed: Option<Vec<u8>>,
+    unsendable: Option<TlsError>,
     close: bool,
 }
 
@@ -105,6 +149,7 @@ pub(crate) async fn run<S: ByteStream>(
     net: Arc<dyn Net>,
     mailbox: Mailbox,
     memo: Box<dyn ChainMemo>,
+    offer: Offer,
 ) {
     let unix_time_s = net.unix_time_s();
     let time = date_time(unix_time_s);
@@ -121,13 +166,14 @@ pub(crate) async fn run<S: ByteStream>(
         cipher_suites: &SUITES,
         groups: &GROUPS,
         key_shares: &KEY_SHARES,
-        alpn: &ALPN,
+        alpn: offer.alpn(),
         verifier: trust,
         time,
     };
     match Client::with_tls12(&provider, client_config, name.server_name(), None) {
         Ok(client) => {
             let mut session = Session::new(client, stream, mailbox, config);
+            session.finished = offer.finished();
             poll_fn(|cx| session.poll(cx)).await;
         }
         Err(error) => mailbox.answer(Answer::Failed(TlsError::from_client(error))),
@@ -148,9 +194,13 @@ impl<'c, S: ByteStream> Session<'c, S> {
             handshake_bytes: 0,
             phase: Phase::Handshaking,
             announced: false,
+            finished: Finished::Flush,
+            holding: false,
+            buffers: Buffers::Release,
             read: None,
             write: None,
             sealed: None,
+            unsendable: None,
             close: false,
         }
     }
@@ -178,6 +228,11 @@ impl<'c, S: ByteStream> Session<'c, S> {
     }
 
     fn rest(&mut self) {
+        #[cfg(feature = "sim")]
+        crate::sim::record_rest(&self.mailbox.kept, self.buffers == Buffers::Keep);
+        if self.buffers == Buffers::Keep {
+            return;
+        }
         self.client.release_buffers();
     }
 
@@ -187,7 +242,8 @@ impl<'c, S: ByteStream> Session<'c, S> {
                 return;
             };
             match request {
-                Request::Read(buffer) => {
+                Request::Read(buffer, buffers) => {
+                    self.buffers = buffers;
                     assert!(self.read.is_none(), "one read waits at a time");
                     assert!(!buffer.is_empty(), "a read has room");
                     self.read = Some(Reading { buffer, count: 0 });
@@ -201,6 +257,7 @@ impl<'c, S: ByteStream> Session<'c, S> {
                     assert!(!self.close, "no write follows the close");
                     self.write = Some((data, 0));
                 }
+                Request::Release => self.buffers = Buffers::Release,
                 Request::Close => self.close = true,
             }
         }
@@ -210,7 +267,12 @@ impl<'c, S: ByteStream> Session<'c, S> {
         if self.phase == Phase::Handshaking && self.client.is_connected() {
             self.phase = Phase::Connected;
         }
-        if self.poll_send(cx)?
+        if (self.holding || !self.announced)
+            && let Some(step) = self.hold_finished()?
+        {
+            return Ok(step);
+        }
+        if self.send_or_drop(cx)?
             && let Some(step) = self.after_flush(cx)?
         {
             return Ok(step);
@@ -224,6 +286,39 @@ impl<'c, S: ByteStream> Session<'c, S> {
             return self.receive(cx);
         }
         Ok(Step::Wait)
+    }
+
+    fn hold_finished(&mut self) -> Result<Option<Step>, TlsError> {
+        if self.holding {
+            if self.write.is_some() {
+                self.holding = false;
+                return self.seal();
+            }
+            if self.read.is_none() && !self.close {
+                return Ok(Some(Step::Wait));
+            }
+            self.holding = false;
+            return Ok(None);
+        }
+        let first = self.phase == Phase::Connected && !self.announced;
+        if !first || self.finished == Finished::Flush || self.client.output().is_empty() {
+            return Ok(None);
+        }
+        self.announce();
+        self.holding = true;
+        Ok(Some(Step::Wait))
+    }
+
+    #[cold]
+    fn announce(&mut self) {
+        self.announced = true;
+        let chose_h2 = self.client.alpn_protocol() == Some(ALPN_H2);
+        let protocol = if chose_h2 && !sim_canary!(self.config, "h2-reads-as-http1") {
+            Protocol::Http2
+        } else {
+            Protocol::Http1
+        };
+        self.mailbox.answer(Answer::Connected(protocol));
     }
 
     fn poll_send(&mut self, cx: &mut Context<'_>) -> Result<bool, TlsError> {
@@ -248,10 +343,33 @@ impl<'c, S: ByteStream> Session<'c, S> {
         Ok(false)
     }
 
+    fn send_or_drop(&mut self, cx: &mut Context<'_>) -> Result<bool, TlsError> {
+        if self.unsendable.is_none() {
+            match self.poll_send(cx) {
+                Ok(sent) => return Ok(sent),
+                Err(error)
+                    if self.phase == Phase::Connected
+                        && self.announced
+                        && !sim_canary!(self.config, "a-failed-write-ends-reads") =>
+                {
+                    self.unsendable = Some(error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let held = self.client.output().len();
+        self.client.consume_output(held);
+        if let Some(error) = self.unsendable.as_ref()
+            && (self.write.take().is_some() || self.sealed.take().is_some())
+        {
+            self.mailbox.answer(Answer::WriteFailed(error.clone()));
+        }
+        Ok(true)
+    }
+
     fn after_flush(&mut self, cx: &mut Context<'_>) -> Result<Option<Step>, TlsError> {
         if self.phase == Phase::Connected && !self.announced {
-            self.announced = true;
-            self.mailbox.answer(Answer::Connected);
+            self.announce();
             return Ok(Some(Step::Progress));
         }
         if let Some(data) = self.sealed.take() {

@@ -37,6 +37,8 @@ missing_safety_doc = "deny"
 default = ["tor"]
 # The tests of a worker that runs its own Tor client, as anon-rpc's `tor`.
 tor = ["anon-rpc/tor"]
+# The seeded HTTP/2 tests, with anon-rpc's canaries and the simulated network.
+sim = ["anon-rpc/sim", "poll-loop/sim"]
 
 [[example]]
 name = "eth_block_number"
@@ -46,10 +48,16 @@ required-features = ["tor"]
 name = "worker"
 path = "tests/worker/main.rs"
 
+[[test]]
+name = "http2"
+required-features = ["sim"]
+
 [dev-dependencies]
 anon-rpc = { path = "..", default-features = false, features = ["test-route"] }
 anon-rpc-tor = { path = "../../anon-rpc-tor" }
 anon-rpc-tor-native = { path = "../../anon-rpc-tor-native" }
+channel = { path = "../../../libs/channel/crates/channel" }
+h2 = "=0.4.21"
 http-body-util = "0.1"
 json = { package = "provisional-json", path = "../../../libs/json/crates/json" }
 hyper = { version = "1", features = ["client", "http1", "server"] }

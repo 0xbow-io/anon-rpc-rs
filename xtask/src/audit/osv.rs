@@ -22,6 +22,16 @@ pub const LOCKFILES: &[&str] = &[
     "packages/kotlin/anon-rpc-okhttp/gradle.lockfile",
 ];
 
+pub const RELEASED_LOCKFILES: &[&str] = &[
+    CARGO_LOCKFILE,
+    "crates/anon-rpc-alloy/Cargo.lock",
+    "crates/anon-rpc-tower/Cargo.lock",
+    "packages/flutter/pubspec.lock",
+    "packages/flutter_http/pubspec.lock",
+    "packages/kotlin/anon-rpc/gradle.lockfile",
+    "packages/kotlin/anon-rpc-okhttp/gradle.lockfile",
+];
+
 pub struct Hit {
     pub lockfile: String,
     pub package: String,

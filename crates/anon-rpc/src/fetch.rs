@@ -3,7 +3,7 @@ use std::{sync::Arc, task};
 use channel::{mpsc, oneshot};
 use http_url::{Host, ParseError, Url};
 use poll_loop::{Net, NetError};
-use tls_stream::{TlsConfig, TlsError};
+use tls_stream::{Negotiated, TlsConfig, TlsError};
 
 use crate::{
     Body, Error, ErrorCode, Headers, LogEntry, Method, Redirect, Request, RequestFields, Response,
@@ -13,7 +13,8 @@ use crate::{
     coding,
     log::Phase,
     message::Parts,
-    shelf::{Fit, Shelf},
+    multiplex::{self, Drive, Mux, Reply, Started},
+    shelf::{Fit, Joined, Leading, Link, Offer, Shelf},
     stall,
     tor::{SharedClient, Tor, offer},
     worker::IDLE_AGE_MS,
@@ -22,6 +23,8 @@ use crate::{
 pub(crate) const REDIRECTS_MAX: u32 = 20;
 pub(crate) const ISOLATION_KEY_BYTES_MAX: usize = 256;
 pub(crate) const SPANS_MAX: u32 = 256;
+pub(crate) const RESENDS_MAX: u32 = 1;
+pub(crate) const JOINS_MAX: u32 = 2;
 
 #[derive(Clone)]
 pub(crate) struct Route {
@@ -32,32 +35,32 @@ pub(crate) struct Route {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Origin {
     pub(crate) https: bool,
-    pub(crate) host: String,
+    pub(crate) host: Arc<str>,
     pub(crate) port: u16,
-    pub(crate) key: Option<String>,
+    pub(crate) key: Option<Arc<str>>,
 }
 
 impl Origin {
     fn of(url: &Url, key: Option<&str>) -> Origin {
         Origin {
             https: url.is_https(),
-            host: url.host_str().to_owned(),
+            host: Arc::from(url.host_str()),
             port: url.port_or_default(),
-            key: key.map(str::to_owned),
+            key: key.map(Arc::from),
         }
     }
 
     pub(crate) fn serves(&self, url: &Url, key: Option<&str>) -> bool {
         self.https == url.is_https()
             && self.port == url.port_or_default()
-            && self.host == url.host_str()
+            && &*self.host == url.host_str()
             && self.key.as_deref() == key
     }
 
     fn connect_host(&self, url: &Url) -> String {
         match url.host() {
             Host::Ipv6(address) => address.to_string(),
-            Host::Domain(_) | Host::Ipv4(_) => self.host.clone(),
+            Host::Domain(_) | Host::Ipv4(_) => self.host.to_string(),
         }
     }
 }
@@ -122,13 +125,14 @@ fn fit(conn: &mut Conn, url: &Url, key: Option<&str>, now_ms: u64) -> Fit {
 }
 
 pub(crate) struct Trip {
-    method: Method,
-    headers: Headers,
-    body: Body,
+    pub(crate) method: Method,
+    pub(crate) headers: Headers,
+    pub(crate) body: Body,
     redirect: Redirect,
     pub(crate) url: Url,
     pub(crate) key: Option<String>,
     hops: u32,
+    resends: u32,
     replayable: bool,
     gzip: bool,
 }
@@ -153,6 +157,7 @@ impl Trip {
             url,
             key,
             hops: 0,
+            resends: 0,
             replayable,
             gzip,
         }
@@ -180,7 +185,8 @@ pub(crate) async fn ticketed(context: &Context, ticket: Ticket) -> Result<Respon
     } = ticket;
     let exchanged = guarded(exchange(trip, &route, context), &mut term, |_| false).await;
     let mut exchanged = match exchanged {
-        Ok(Ok(exchanged)) => exchanged,
+        Ok(Ok(Exchange::H1(exchanged))) => exchanged,
+        Ok(Ok(Exchange::H2(response))) => return Ok(response),
         Ok(Err(error)) | Err(Halt::Terminated(error)) => return Err(error),
         Err(Halt::Dropped) => return Err(Error::closed()),
     };
@@ -216,6 +222,11 @@ pub(crate) async fn on_caller(context: &Context, request: Request) -> Caller {
     };
     let started_ms = context.net.now_ms();
     let mut trip = Trip::new(request, url, key);
+    if trip.url.is_https()
+        && let Some(drive) = context.shelf.mux(&trip.url, trip.key.as_deref())
+    {
+        return over_mux(context, drive, trip, started_ms).await;
+    }
     let Some(mut conn) = context.checkout(&trip.url, trip.key.as_deref(), started_ms) else {
         return Caller::Miss(trip);
     };
@@ -234,6 +245,46 @@ pub(crate) async fn on_caller(context: &Context, request: Request) -> Caller {
         Ok(Hop::Next(trip)) => Caller::Resume(trip),
         Err(error) => Caller::Done(Err(error)),
     }
+}
+
+async fn over_mux(context: &Context, drive: Drive, trip: Trip, started_ms: u64) -> Caller {
+    match drive.send(trip).await {
+        Reply::Answer {
+            trip,
+            status,
+            headers,
+            body,
+        } => {
+            context.span(Phase::Head, started_ms);
+            match follow(trip, status, &headers) {
+                Ok(Next::Done(trip)) => Caller::Done(Ok(answered(trip, status, headers, body))),
+                Ok(Next::Follow(next)) => Caller::Resume(next),
+                Err(error) => Caller::Done(Err(error)),
+            }
+        }
+        Reply::Unsent(trip, error) => match resent(trip, error) {
+            Ok(trip) => Caller::Miss(trip),
+            Err(error) => Caller::Done(Err(error)),
+        },
+        Reply::Failed(error) => Caller::Done(Err(error)),
+    }
+}
+
+fn resent(mut trip: Trip, error: Error) -> Result<Trip, Error> {
+    if trip.resends >= RESENDS_MAX && !sim_canary!("mux-sends-three-times") {
+        return Err(error);
+    }
+    trip.resends += 1;
+    Ok(trip)
+}
+
+fn answered(trip: Trip, status: u16, headers: Headers, body: Body) -> Response {
+    let parts = Parts {
+        status,
+        headers,
+        url: trip.url.into_string_without_fragment(),
+    };
+    Response::from_parts(parts, body)
 }
 
 fn deliver(context: &Context, exchanged: Exchanged, term: oneshot::Receiver<Error>) -> Response {
@@ -309,38 +360,187 @@ enum Hop {
     Next(Trip),
 }
 
-async fn exchange(mut trip: Trip, route: &Route, context: &Context) -> Result<Exchanged, Error> {
-    // Bound: each turn follows one redirect, and `after` ends the trip past REDIRECTS_MAX hops.
+enum Next {
+    Done(Trip),
+    Follow(Trip),
+}
+
+enum Exchange {
+    H1(Exchanged),
+    H2(Response),
+}
+
+enum Way {
+    H1(Box<Conn>),
+    H2(Drive),
+}
+
+async fn exchange(mut trip: Trip, route: &Route, context: &Context) -> Result<Exchange, Error> {
+    // Bound: each turn follows one redirect or resends once; `follow` ends the trip past
+    // REDIRECTS_MAX hops, and `resent` ends it past RESENDS_MAX resends.
     loop {
         let started_ms = context.net.now_ms();
-        let key = trip.key.as_deref();
-        let mut used = match context.checkout(&trip.url, key, started_ms) {
-            Some(conn) => conn,
-            None => connect(context, route, Origin::of(&trip.url, key), &trip.url).await?,
+        let found = warm(context, &trip.url, trip.key.as_deref());
+        let found = match found {
+            Some(found) => found,
+            None => Box::pin(cold(context, route, &trip.url, trip.key.as_deref())).await?,
+        };
+        let mut used = match found {
+            Way::H1(conn) => conn,
+            Way::H2(drive) => match drive.send(trip).await {
+                Reply::Answer {
+                    trip: back,
+                    status,
+                    headers,
+                    body,
+                } => {
+                    context.span(Phase::Head, started_ms);
+                    match follow(back, status, &headers)? {
+                        Next::Done(back) => {
+                            return Ok(Exchange::H2(answered(back, status, headers, body)));
+                        }
+                        Next::Follow(next) => {
+                            trip = next;
+                            continue;
+                        }
+                    }
+                }
+                Reply::Unsent(back, error) => {
+                    trip = resent(back, error)?;
+                    continue;
+                }
+                Reply::Failed(error) => return Err(error),
+            },
         };
         let answer = hop(context, &mut used, &mut trip, started_ms).await?;
         match after(trip, answer, used)? {
-            Hop::Done(exchanged) => return Ok(exchanged),
+            Hop::Done(exchanged) => return Ok(Exchange::H1(exchanged)),
             Hop::Next(next) => trip = next,
         }
     }
 }
 
-fn after(mut trip: Trip, answer: Answer, conn: Box<Conn>) -> Result<Hop, Error> {
-    let status = answer.status;
-    if !is_redirect(status) || trip.redirect == Redirect::Manual {
+fn warm(context: &Context, url: &Url, key: Option<&str>) -> Option<Way> {
+    if url.is_https()
+        && let Some(mux) = context.shelf.mux(url, key)
+    {
+        return Some(Way::H2(mux));
+    }
+    context
+        .checkout(url, key, context.net.now_ms())
+        .map(Way::H1)
+}
+
+async fn cold(
+    context: &Context,
+    route: &Route,
+    url: &Url,
+    key: Option<&str>,
+) -> Result<Way, Error> {
+    let origin = Origin::of(url, key);
+    if !origin.https {
+        return connect(context, route, origin, url).await.map(Way::H1);
+    }
+    // Bound: at most JOINS_MAX turns, each joining one handshake or leading one.
+    for turn in 1..=JOINS_MAX {
+        match context.shelf.link(&origin) {
+            Some(Link::Lead(leading)) => {
+                return lead(context, route, origin, url, leading).await;
+            }
+            Some(Link::Join(joined)) => match joined.await {
+                Ok(Joined::Http2(mux)) => {
+                    let drive = context.shelf.mux(url, key).unwrap_or(Drive::Shared(mux));
+                    return Ok(Way::H2(drive));
+                }
+                Ok(Joined::Failed(error))
+                    if turn == JOINS_MAX || sim_canary!("mux-waiters-share-a-failure") =>
+                {
+                    return Err(error);
+                }
+                Ok(Joined::Http1) => break,
+                Ok(Joined::Failed(_)) | Err(_) => {}
+            },
+            Some(Link::Http1) | None => break,
+        }
+        if let Some(mux) = context.shelf.mux(url, key) {
+            return Ok(Way::H2(mux));
+        }
+    }
+    connect(context, route, origin, url).await.map(Way::H1)
+}
+
+async fn lead(
+    context: &Context,
+    route: &Route,
+    origin: Origin,
+    url: &Url,
+    leading: Leading,
+) -> Result<Way, Error> {
+    let opened = match open_stream(context, route, &origin, url).await {
+        Ok(opened) => opened,
+        Err(error) => {
+            context
+                .shelf
+                .settle(&origin, &Joined::Failed(error.clone()));
+            leading.answer(&Joined::Failed(error.clone()));
+            return Err(error);
+        }
+    };
+    let leading = match leading.offer(&context.shelf, &origin) {
+        Offer::Both(leading) => leading,
+        Offer::Alone(lone) => {
+            let mut conn = secure(context, origin, opened).await?;
+            conn.lone = Some(lone);
+            return Ok(Way::H1(conn));
+        }
+    };
+    let (joined, way) = match negotiate(context, origin.clone(), opened).await {
+        Ok(Chosen::Http2(tls)) => {
+            let (mux, task) = start_mux(context, &origin, tls);
+            (Joined::Http2(mux), Ok(Way::H2(Drive::Own(task))))
+        }
+        Ok(Chosen::Http1(conn)) => (Joined::Http1, Ok(Way::H1(conn))),
+        Err(error) => (Joined::Failed(error.clone()), Err(error)),
+    };
+    context.shelf.settle(&origin, &joined);
+    leading.answer(&joined);
+    way
+}
+
+fn start_mux(context: &Context, origin: &Origin, tls: Box<Tls>) -> (Mux, Box<multiplex::Task>) {
+    let started = Started {
+        origin: origin.clone(),
+        tls,
+        terms: context.terms.clone(),
+        shelf: Arc::clone(&context.shelf),
+        keyed_epoch: context.shelf.epoch_of(origin),
+    };
+    multiplex::start(&context.net, started)
+}
+
+fn after(trip: Trip, answer: Answer, conn: Box<Conn>) -> Result<Hop, Error> {
+    if !is_redirect(answer.status) || trip.redirect == Redirect::Manual {
         return Ok(Hop::Done(finished(answer, conn, trip.url, trip.gzip)));
+    }
+    match follow(trip, answer.status, &answer.headers)? {
+        Next::Done(trip) => Ok(Hop::Done(finished(answer, conn, trip.url, trip.gzip))),
+        Next::Follow(next) => Ok(Hop::Next(next)),
+    }
+}
+
+fn follow(mut trip: Trip, status: u16, headers: &Headers) -> Result<Next, Error> {
+    if !is_redirect(status) || trip.redirect == Redirect::Manual {
+        return Ok(Next::Done(trip));
     }
     if trip.redirect == Redirect::Error {
         return Err(network(
             "redirect refused: the request's redirect mode is error",
         ));
     }
-    let Some(location) = answer.headers.get("location").map(<[u8]>::to_vec) else {
-        return Ok(Hop::Done(finished(answer, conn, trip.url, trip.gzip)));
+    let Some(location) = headers.get("location") else {
+        return Ok(Next::Done(trip));
     };
-    drop((answer, conn));
-    let next = std::str::from_utf8(&location)
+    let next = std::str::from_utf8(location)
         .ok()
         .and_then(|location| trip.url.join(location).ok())
         .ok_or_else(|| network("redirect to an invalid or non-HTTP URL"))?;
@@ -360,7 +560,7 @@ fn after(mut trip: Trip, answer: Answer, conn: Box<Conn>) -> Result<Hop, Error> 
     }
     trip.url = next;
     trip.hops += 1;
-    Ok(Hop::Next(trip))
+    Ok(Next::Follow(trip))
 }
 
 async fn hop(
@@ -388,12 +588,18 @@ async fn hop(
     Ok(answer)
 }
 
-async fn connect(
+struct Opened {
+    stream: Box<dyn poll_loop::ByteStream>,
+    host: String,
+    started_ms: u64,
+}
+
+async fn open_stream(
     context: &Context,
     route: &Route,
-    origin: Origin,
+    origin: &Origin,
     url: &Url,
-) -> Result<Box<Conn>, Error> {
+) -> Result<Opened, Error> {
     let started_ms = context.net.now_ms();
     let host = origin.connect_host(url);
     let opened = route.tor.connect(host.clone(), origin.port).await;
@@ -402,9 +608,36 @@ async fn connect(
         Err(error) => return Err(route.client.error(error).await),
     };
     let started_ms = context.span(Phase::Stream, started_ms);
+    Ok(Opened {
+        stream,
+        host,
+        started_ms,
+    })
+}
+
+async fn connect(
+    context: &Context,
+    route: &Route,
+    origin: Origin,
+    url: &Url,
+) -> Result<Box<Conn>, Error> {
+    let opened = open_stream(context, route, &origin, url).await?;
     if !origin.https {
-        return Ok(Conn::new(Transport::Plain(stream), started_ms, origin));
+        return Ok(Conn::new(
+            Transport::Plain(opened.stream),
+            opened.started_ms,
+            origin,
+        ));
     }
+    secure(context, origin, opened).await
+}
+
+async fn secure(context: &Context, origin: Origin, opened: Opened) -> Result<Box<Conn>, Error> {
+    let Opened {
+        stream,
+        host,
+        started_ms,
+    } = opened;
     let memo = Box::new(context.shelf.memo(origin.clone()));
     let (stream, answered) = stall::watched(stream);
     let handshake = tls_stream::connect_known(&context.tls, &host, stream, &context.net, memo);
@@ -414,6 +647,35 @@ async fn connect(
         .map_err(|error| tls_error(&error))?;
     context.span(Phase::Tls, started_ms);
     Ok(Conn::new(Transport::Tls(Box::new(tls)), started_ms, origin))
+}
+
+type Tls = tls_stream::TlsStream<Box<dyn poll_loop::ByteStream>>;
+
+enum Chosen {
+    Http2(Box<Tls>),
+    Http1(Box<Conn>),
+}
+
+async fn negotiate(context: &Context, origin: Origin, opened: Opened) -> Result<Chosen, Error> {
+    let Opened {
+        stream,
+        host,
+        started_ms,
+    } = opened;
+    let memo = Box::new(context.shelf.memo(origin.clone()));
+    let (stream, answered) = stall::watched(stream);
+    let handshake = tls_stream::connect_negotiated(&context.tls, &host, stream, &context.net, memo);
+    let handshaken = stall::unless_stalled(handshake, answered, &context.net).await;
+    let negotiated = handshaken
+        .ok_or_else(stall::stalled)?
+        .map_err(|error| tls_error(&error))?;
+    context.span(Phase::Tls, started_ms);
+    Ok(match negotiated {
+        Negotiated::Http2(tls) => Chosen::Http2(Box::new(tls)),
+        Negotiated::Http1(tls) => {
+            Chosen::Http1(Conn::new(Transport::Tls(Box::new(tls)), started_ms, origin))
+        }
+    })
 }
 
 fn redirected(
