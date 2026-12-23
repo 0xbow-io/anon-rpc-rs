@@ -1,8 +1,8 @@
 use http1::{
     AwaitingHead, Body, BodyEnd, BodyError, BodyFraming, CHUNK_LINE_BYTES_MAX, ChunkedDecoder,
-    ChunkedError, HEAD_BYTES_MAX, HEADERS_MAX, HeadError, HeadRead, REQUEST_HEADERS_MAX,
-    RequestError, TRAILER_BYTES_MAX, framing, parse_head, write_chunk, write_last_chunk,
-    write_request_head,
+    ChunkedError, EXTENSION_BYTES_MAX, HEAD_BYTES_MAX, HEADERS_MAX, HeadError, HeadRead,
+    REQUEST_HEADERS_MAX, RequestError, TRAILER_BYTES_MAX, TRAILER_FIELDS_MAX, framing, parse_head,
+    write_chunk, write_last_chunk, write_request_head,
 };
 
 type Headers<'a> = &'a [(&'a str, &'a [u8])];
@@ -279,9 +279,13 @@ const CHUNKED: &[(&[u8], &[u8], usize, bool)] = &[
         24,
         true,
     ),
-    (b"3;a=b\r\nabc\n0 ;x\r\nT: 1\r\n\r\nNEXT", b"abc", 25, true),
+    (
+        b"3;a=b\r\nabc\r\n0 ;x\r\nT: 1\r\n\r\nNEXT",
+        b"abc",
+        26,
+        true,
+    ),
     (b"0\r\n\r\n", b"", 5, true),
-    (b"0\n\n", b"", 3, true),
     (b"0\r\n\r\nHTTP/1.1 200 OK\r\n", b"", 5, true),
     (
         b"A\r\n0123456789\r\na\r\n0123456789\r\n0\r\n\r\n",
@@ -290,10 +294,15 @@ const CHUNKED: &[(&[u8], &[u8], usize, bool)] = &[
         true,
     ),
     (b"0000000000000003\r\nabc\r\n0\r\n\r\n", b"abc", 28, true),
-    (b"1\tx\r\na\r\n0\r\n\r\n", b"a", 13, true),
-    (b"1\r;\r\na\r\n0\r\n\r\n", b"a", 13, true),
+    (
+        b"1 \t; a \t= \"q\\\"\\\x80\" ;b;c=d\r\na\r\n0\r\n\r\n",
+        b"a",
+        34,
+        true,
+    ),
+    (b"1;a\r\na\r\n0;b=\"\"\r\n\r\n", b"a", 18, true),
     (b"0\r\nA: 1\r\nB: 2\r\n\r\n", b"", 17, true),
-    (b"0\r\nA: 1\r\n\r\r\n", b"", 12, true),
+    (b"0\r\nA:\r\nB:\t\x80 2 \r\n\r\n", b"", 18, true),
     (b"5\r\nhel", b"hel", 6, false),
     (b"5\r\nhello\r\n", b"hello", 10, false),
     (b"ffffffffffffffff\r\nab", b"ab", 20, false),
@@ -313,6 +322,36 @@ const NOT_CHUNKED: &[&[u8]] = &[
     b"1\r\na\rb",
     b"1\r\na\r\r",
     b"1\r\na\n\n",
+    b"0\n\n",
+    b"1\na\r\n",
+    b"1\r\na\n0\r\n\r\n",
+    b"1\rx",
+    b"1 \r\n",
+    b"1\tx\r\n",
+    b"1\r;\r\n",
+    b"1;\r\n",
+    b"1; \r\n",
+    b"1;a \r\n",
+    b"1;a=\r\n",
+    b"1;a=b \r\n",
+    b"1;a=b\"\r\n",
+    b"1;a=\"b\r\n",
+    b"1;a=\"b\"c\r\n",
+    b"1;a=\"\x7f\"\r\n",
+    b"1;a=\"\\\n\"\r\n",
+    b"1;a\x00\r\n",
+    b"1;a\n",
+    b"1;=b\r\n",
+    b"1;a=b=c\r\n",
+    b"0\r\nA: 1\n",
+    b"0\r\nA: 1\r\n\n",
+    b"0\r\nA: 1\r\n\r\r\n",
+    b"0\r\n\r\r",
+    b"0\r\nA 1\r\n",
+    b"0\r\n: 1\r\n",
+    b"0\r\n A: 1\r\n",
+    b"0\r\nA: \x7f\r\n",
+    b"0\r\nA: 1\rB\r\n",
 ];
 
 fn decode_in(bytes: &[u8], piece: usize) -> Result<(Vec<u8>, usize, bool), ChunkedError> {
@@ -361,10 +400,12 @@ fn chunked_bodies() {
 fn chunked_bounds() {
     let line_bytes = usize::try_from(CHUNK_LINE_BYTES_MAX).expect("a length");
     let trailer_bytes = usize::try_from(TRAILER_BYTES_MAX).expect("a length");
+    let extension_bytes = usize::try_from(EXTENSION_BYTES_MAX).expect("a length");
+    let fields = usize::try_from(TRAILER_FIELDS_MAX).expect("a count");
     let line = |bytes: usize| {
         let mut line = b"1;".to_vec();
-        line.resize(bytes - 1, b'x');
-        line.extend_from_slice(b"\na\r\n0\r\n\r\n");
+        line.resize(bytes - 2, b'x');
+        line.extend_from_slice(b"\r\na\r\n0\r\n\r\n");
         line
     };
     assert_eq!(
@@ -372,10 +413,31 @@ fn chunked_bounds() {
         Ok((b"a".to_vec(), true))
     );
     assert_eq!(decode_in(&line(line_bytes + 1), 7), Err(ChunkedError));
+    let extensions = |bytes: usize| {
+        let mut body = Vec::new();
+        let mut left = bytes;
+        while left > 0 {
+            let take = left.min(1_000);
+            body.extend_from_slice(b"1;");
+            body.resize(body.len() + take, b'x');
+            body.extend_from_slice(b"\r\na\r\n");
+            left -= take;
+        }
+        body.extend_from_slice(b"0\r\n\r\n");
+        body
+    };
+    assert_eq!(
+        decode_in(&extensions(extension_bytes), 7).map(|(_, _, done)| done),
+        Ok(true)
+    );
+    assert_eq!(
+        decode_in(&extensions(extension_bytes + 1), 7),
+        Err(ChunkedError)
+    );
     let trailer = |bytes: usize| {
         let mut body = b"0\r\nT: ".to_vec();
-        body.resize(bytes, b'x');
-        body.extend_from_slice(b"\n\r\n");
+        body.resize(bytes - 1, b'x');
+        body.extend_from_slice(b"\r\n\r\n");
         body
     };
     assert_eq!(
@@ -383,6 +445,19 @@ fn chunked_bounds() {
         Ok((3 + trailer_bytes, true))
     );
     assert_eq!(decode_in(&trailer(trailer_bytes + 1), 7), Err(ChunkedError));
+    let lines = |count: usize| {
+        let mut body = b"0\r\n".to_vec();
+        for _ in 0..count {
+            body.extend_from_slice(b"T: 1\r\n");
+        }
+        body.extend_from_slice(b"\r\n");
+        body
+    };
+    assert_eq!(
+        decode_in(&lines(fields), 7).map(|(_, _, done)| done),
+        Ok(true)
+    );
+    assert_eq!(decode_in(&lines(fields + 1), 7), Err(ChunkedError));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 [package]
 name = "http1-fuzz"
 version = "0.0.0"
-description = "Compares http1's response head parser with httparse, and its chunked decoder, fed in pieces, with a model of the chunked grammar."
+description = "Compares http1's response head parser with httparse, and its chunked decoder, fed in pieces, with a model of the chunked grammar and with hyper."
 edition = "2024"
 license = "MIT"
 publish = false
@@ -15,8 +15,6 @@ path = "src/lib.rs"
 [dependencies]
 http1 = { path = "../crates/http1" }
 httparse = "=1.10.1"
-
-[dev-dependencies]
 bytes = "=1.12.2"
 http = "=1.6.0"
 http-body-util = "=0.1.5"

@@ -1,3 +1,4 @@
+mod hyper_oracle;
 mod model;
 
 use http1::{
@@ -6,7 +7,7 @@ use http1::{
     write_chunk, write_last_chunk,
 };
 
-pub const CLASSES: [&str; 15] = [
+pub const CLASSES: [&str; 17] = [
     "head complete",
     "head partial",
     "head refused",
@@ -19,6 +20,8 @@ pub const CLASSES: [&str; 15] = [
     "chunked partial",
     "chunked refused",
     "chunked in several pieces",
+    "chunked hyper agrees",
+    "chunked stricter than hyper",
     "reader interim",
     "reader body done",
     "reader body closed",
@@ -327,6 +330,18 @@ pub fn check_chunked(data: &[u8], counts: &mut Counts) {
             Ok((written.1, body.len(), true)),
             "{shown:?} as written"
         );
+    }
+    match &expected {
+        Ok((data, taken, true)) => {
+            assert_eq!(
+                hyper_oracle::decode(&body[..*taken]).as_ref(),
+                Some(data),
+                "{shown:?}: hyper refuses a body http1 reads, or reads other data"
+            );
+            counts.hit("chunked hyper agrees");
+        }
+        Err(_) if hyper_oracle::decode(body).is_some() => counts.hit("chunked stricter than hyper"),
+        _ => {}
     }
     if count > 1 {
         counts.hit("chunked in several pieces");

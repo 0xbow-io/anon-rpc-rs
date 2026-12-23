@@ -20,7 +20,10 @@ mod head;
 mod request;
 mod response;
 
-pub use chunked::{CHUNK_LINE_BYTES_MAX, ChunkedDecoder, ChunkedError, TRAILER_BYTES_MAX};
+pub use chunked::{
+    CHUNK_LINE_BYTES_MAX, ChunkedDecoder, ChunkedError, EXTENSION_BYTES_MAX, TRAILER_BYTES_MAX,
+    TRAILER_FIELDS_MAX,
+};
 pub use framing::{BodyFraming, CONTENT_LENGTH_MAX, framing};
 pub use head::{HEAD_BYTES_MAX, HEADERS_MAX, HeadError, ResponseHead, parse_head};
 pub use request::{
