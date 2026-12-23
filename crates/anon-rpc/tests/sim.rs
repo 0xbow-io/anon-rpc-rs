@@ -7,7 +7,7 @@ use std::{
     collections::BTreeSet,
     future::{Future, poll_fn},
     net::{IpAddr, Ipv4Addr, SocketAddr},
-    pin::pin,
+    pin::{Pin, pin},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -17,7 +17,8 @@ use std::{
 };
 
 use anon_rpc::{
-    AnonRpcWorker, ErrorCode, ReplacingOptions, Request, WorkerPool, WorkerPoolOptions,
+    AnonRpcWorker, ErrorCode, ReplacingOptions, Request, Stream as _, WorkerPool,
+    WorkerPoolOptions,
     vectors::{Events, NoEvents, Tor, TorError},
 };
 use channel::mpsc;
@@ -2099,6 +2100,139 @@ fn judge_set(outcomes: &[(u64, Outcome)]) -> Result<(), String> {
     Ok(())
 }
 
+const HOST_CALLS_MAX: u64 = 8;
+const HOST_CLOSE_AT_MS_MAX: u64 = 400;
+const PLANTED_PANIC: &str = "a host call panics on the worker's loop";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HostEnd {
+    Answers,
+    PanicsBeforeFetch,
+    PanicsMidBody,
+}
+
+fn plan_host_end(net: &dyn Net) -> HostEnd {
+    match draw(net, 3) {
+        0 => HostEnd::PanicsBeforeFetch,
+        1 => HostEnd::PanicsMidBody,
+        _ => HostEnd::Answers,
+    }
+}
+
+fn quiet_planted_panics() {
+    static QUIET: std::sync::Once = std::sync::Once::new();
+    QUIET.call_once(|| {
+        let shown = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let payload = info.payload();
+            let text = payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| payload.downcast_ref::<&str>().copied());
+            if text != Some(PLANTED_PANIC) {
+                shown(info);
+            }
+        }));
+    });
+}
+
+async fn host_call(
+    worker: AnonRpcWorker,
+    plan: Planned,
+    end: HostEnd,
+    reports: mpsc::Sender<Report>,
+) {
+    assert!(end != HostEnd::PanicsBeforeFetch, "{PLANTED_PANIC}");
+    let report = match worker.fetch(plan.request).await {
+        Ok(response) if end == HostEnd::PanicsMidBody => {
+            let mut body = response.into_body();
+            let _ = poll_fn(|cx| Pin::new(&mut body).poll_next(cx)).await;
+            panic!("{PLANTED_PANIC}")
+        }
+        Ok(response) => match response.into_body().bytes().await {
+            Ok(body) => Ok(body == plan.expected),
+            Err(error) => Err(error.code()),
+        },
+        Err(error) => Err(error.code()),
+    };
+    reports.send(report).await.ok();
+}
+
+fn judge_host(
+    seed: u64,
+    reports: &[Report],
+    last: Option<Report>,
+    closed: bool,
+) -> Result<u32, String> {
+    let mut allowed = vec![ErrorCode::NetworkError];
+    if closed {
+        allowed.push(ErrorCode::Closed);
+    }
+    let answered = judge_reports(seed, reports, &allowed)?;
+    match last {
+        Some(Ok(true)) | None => Ok(answered + 1),
+        Some(Err(ErrorCode::NetworkError)) if faulty(seed) => Ok(answered),
+        Some(other) => Err(format!(
+            "the worker outlived its panicking calls: {other:?}"
+        )),
+    }
+}
+
+fn run_host(seed: u64, canary: Option<&str>) -> Outcome {
+    quiet_planted_panics();
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _seen) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, 1, &events);
+    let worker = sim_worker(&net, 0, Route::Ok);
+    let host = worker.network_loop().expect("a worker names its loop");
+    if !std::ptr::addr_eq(Arc::as_ptr(&host), Arc::as_ptr(&net)) {
+        return outcome(
+            &world,
+            seed,
+            Err("the worker named another loop".to_owned()),
+            String::new(),
+        );
+    }
+    let calls = 1 + draw(&*net, HOST_CALLS_MAX);
+    let close_at_ms = (draw(&*net, 2) == 0).then(|| draw(&*net, HOST_CLOSE_AT_MS_MAX));
+    let (reports, mut received) = mpsc::channel(REPORTS_MAX);
+    for _ in 0..calls {
+        let task = host_call(
+            worker.clone(),
+            plan_call(&*net),
+            plan_host_end(&*net),
+            reports.clone(),
+        );
+        host.spawn(Box::pin(task)).expect("a host call");
+    }
+    drop(reports);
+    let settle = net.clone();
+    let finished = world.block_on(async move {
+        if let Some(at_ms) = close_at_ms {
+            sleep(&settle, at_ms).await;
+            worker.close();
+        }
+        let mut all = Vec::new();
+        while let Some(report) = received.recv().await {
+            all.push(report);
+        }
+        let plan = plan_call(&*settle);
+        let last = match close_at_ms {
+            Some(_) => None,
+            None => Some(call(&worker, plan.request, &plan.expected).await),
+        };
+        worker.close();
+        sleep(&settle, SETTLE_MS).await;
+        (all, last)
+    });
+    let judged = finished
+        .map_err(|error| error.to_string())
+        .and_then(|(reports, last)| judge_host(seed, &reports, last, close_at_ms.is_some()));
+    let summary = format!("{calls} host calls, closed at {close_at_ms:?} ms");
+    outcome(&world, seed, judged, summary)
+}
+
 fn replays(name: &str, scenario: Scenario) {
     let first = run_set(scenario, None);
     let again = run_set(scenario, None);
@@ -2259,6 +2393,16 @@ fn pool_seeds_catch_canaries() {
     ] {
         catches_in(LATE_POOL_SEEDS, "late pool", run_pool, canary, reason);
     }
+}
+
+#[test]
+fn host_seeds_pass_and_replay() {
+    replays("host", run_host);
+}
+
+#[test]
+fn host_seeds_catch_their_canary() {
+    catches("host", run_host, "panic-ends-the-loop", "outlived");
 }
 
 #[test]
@@ -2906,10 +3050,7 @@ struct Pieces(usize);
 impl anon_rpc::Stream for Pieces {
     type Item = Result<Vec<u8>, anon_rpc::Error>;
 
-    fn poll_next(
-        mut self: std::pin::Pin<&mut Self>,
-        _cx: &mut Context<'_>,
-    ) -> Poll<Option<Self::Item>> {
+    fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         if self.0 == 0 {
             return Poll::Ready(None);
         }
