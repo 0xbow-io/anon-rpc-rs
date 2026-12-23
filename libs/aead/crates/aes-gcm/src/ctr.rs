@@ -297,15 +297,24 @@ fn armv8_whole(
             .unwrap_or(usize::MAX)
             .saturating_mul(BLOCK_BYTES);
         let (now, later) = whole.split_at_mut(run_len.min(whole.len()));
-        if now.len() == BLOCK_BYTES {
-            armv8_one(keys, rounds, *counter, now);
-        } else if now.len() <= FOUR_BYTES {
-            aes::armv8::ctr_xor(keys, rounds, &counter.to_be_bytes(), now);
-        } else {
+        if now.len() > 2 * FOUR_BYTES {
             let (first, others) = now.split_at_mut(BLOCK_BYTES);
             let mut pad = aes::armv8::gctr(keys, rounds, &counter.to_be_bytes(), others);
             xor(first, &pad);
             pad.wipe();
+        } else if now.len() == BLOCK_BYTES {
+            armv8_one(keys, rounds, *counter, now);
+        } else if now.len() <= FOUR_BYTES {
+            aes::armv8::ctr_xor(keys, rounds, &counter.to_be_bytes(), now);
+        } else {
+            let (four, others) = now.split_at_mut(FOUR_BYTES);
+            aes::armv8::ctr_xor(keys, rounds, &counter.to_be_bytes(), four);
+            let next = counter.wrapping_add(4);
+            if others.len() == BLOCK_BYTES {
+                armv8_one(keys, rounds, next, others);
+            } else {
+                aes::armv8::ctr_xor(keys, rounds, &next.to_be_bytes(), others);
+            }
         }
         *counter = counter.wrapping_add(run);
         whole = later;
