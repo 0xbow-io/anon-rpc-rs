@@ -3209,10 +3209,24 @@ def vartime.point.Jacobian.x_is
     ecc_field.element.Fe.eq_vartime
       field.BaseField.Insts.Ecc_fieldElementFieldParams6 f1 self.x
 
+/-- [ecc_p384::vartime::mul::x_is_value]:
+    Source: 'src/vartime/mul.rs', lines 162:0-165:1 -/
+def vartime.mul.x_is_value
+  (point : vartime.point.Jacobian) (value : Array Std.U64 6#usize) :
+  Result Bool
+  := do
+  let (element, below) ←
+    ecc_field.element.Fe.from_canonical
+      field.BaseField.Insts.Ecc_fieldElementFieldParams6 value
+  let b ← ct_choice.choice.Choice.to_bool below
+  if b
+  then vartime.point.Jacobian.x_is point element
+  else ok false
+
 /-- [ecc_p384::vartime::mul::x_matches]: loop body 0:
-    Source: 'src/vartime/mul.rs', lines 177:4-183:5 -/
+    Source: 'src/vartime/mul.rs', lines 181:4-187:5 -/
 @[rust_loop_body]
-def vartime.mul.x_matches_loop0.body
+def vartime.mul.x_matches_loop.body
   (r : Array Std.U64 6#usize) (n : Array Std.U64 6#usize)
   (sum : Array Std.U64 6#usize) (carry : Bool) (i : Std.Usize) :
   Result (ControlFlow ((Array Std.U64 6#usize) × Bool × Std.Usize) ((Array
@@ -3231,95 +3245,34 @@ def vartime.mul.x_matches_loop0.body
   else ok (done (sum, carry))
 
 /-- [ecc_p384::vartime::mul::x_matches]: loop 0:
-    Source: 'src/vartime/mul.rs', lines 177:4-183:5 -/
+    Source: 'src/vartime/mul.rs', lines 181:4-187:5 -/
 @[rust_loop]
-def vartime.mul.x_matches_loop0
+def vartime.mul.x_matches_loop
   (r : Array Std.U64 6#usize) (n : Array Std.U64 6#usize)
   (sum : Array Std.U64 6#usize) (carry : Bool) (i : Std.Usize) :
   Result ((Array Std.U64 6#usize) × Bool)
   := do
   loop
-    (fun (sum1, carry1, i1) => vartime.mul.x_matches_loop0.body r n sum1 carry1
-      i1)
-    (sum, carry, i)
-
-/-- [ecc_p384::vartime::mul::x_matches]: loop body 1:
-    Source: 'src/vartime/mul.rs', lines 177:4-183:5 -/
-@[rust_loop_body]
-def vartime.mul.x_matches_loop1.body
-  (r : Array Std.U64 6#usize) (n : Array Std.U64 6#usize)
-  (sum : Array Std.U64 6#usize) (carry : Bool) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U64 6#usize) × Bool × Std.Usize) ((Array
-    Std.U64 6#usize) × Bool))
-  := do
-  if i < field.LIMBS
-  then
-    let i1 ← Array.index_usize r i
-    let i2 ← Array.index_usize n i
-    let (s, c1) ← lift (core.num.U64.overflowing_add i1 i2)
-    let i3 ← lift (core.convert.num.FromU64Bool.from carry)
-    let (s1, c2) ← lift (core.num.U64.overflowing_add s i3)
-    let a ← Array.update sum i s1
-    let i4 ← i + 1#usize
-    ok (cont (a, c1 || c2, i4))
-  else ok (done (sum, carry))
-
-/-- [ecc_p384::vartime::mul::x_matches]: loop 1:
-    Source: 'src/vartime/mul.rs', lines 177:4-183:5 -/
-@[rust_loop]
-def vartime.mul.x_matches_loop1
-  (r : Array Std.U64 6#usize) (n : Array Std.U64 6#usize)
-  (sum : Array Std.U64 6#usize) (carry : Bool) (i : Std.Usize) :
-  Result ((Array Std.U64 6#usize) × Bool)
-  := do
-  loop
-    (fun (sum1, carry1, i1) => vartime.mul.x_matches_loop1.body r n sum1 carry1
+    (fun (sum1, carry1, i1) => vartime.mul.x_matches_loop.body r n sum1 carry1
       i1)
     (sum, carry, i)
 
 /-- [ecc_p384::vartime::mul::x_matches]:
-    Source: 'src/vartime/mul.rs', lines 167:0-186:1 -/
+    Source: 'src/vartime/mul.rs', lines 172:0-189:1 -/
 def vartime.mul.x_matches
   (point : vartime.point.Jacobian) (r : Array Std.U64 6#usize) :
   Result Bool
   := do
-  let (r_field, below) ←
-    ecc_field.element.Fe.from_canonical
-      field.BaseField.Insts.Ecc_fieldElementFieldParams6 r
-  let b ← ct_choice.choice.Choice.to_bool below
+  let b ← vartime.mul.x_is_value point r
   if b
-  then
-    let b1 ← vartime.point.Jacobian.x_is point r_field
-    if b1
-    then ok true
-    else
-      let n ← field.order
-      let sum := Array.repeat 6#usize 0#u64
-      let (sum1, carry) ← vartime.mul.x_matches_loop0 r n sum false 0#usize
-      let (sum_field, below1) ←
-        ecc_field.element.Fe.from_canonical
-          field.BaseField.Insts.Ecc_fieldElementFieldParams6 sum1
-      if carry
-      then ok false
-      else
-        let b2 ← ct_choice.choice.Choice.to_bool below1
-        if b2
-        then vartime.point.Jacobian.x_is point sum_field
-        else ok false
+  then ok true
   else
     let n ← field.order
     let sum := Array.repeat 6#usize 0#u64
-    let (sum1, carry) ← vartime.mul.x_matches_loop1 r n sum false 0#usize
-    let (sum_field, below1) ←
-      ecc_field.element.Fe.from_canonical
-        field.BaseField.Insts.Ecc_fieldElementFieldParams6 sum1
+    let (sum1, carry) ← vartime.mul.x_matches_loop r n sum false 0#usize
     if carry
     then ok false
-    else
-      let b1 ← ct_choice.choice.Choice.to_bool below1
-      if b1
-      then vartime.point.Jacobian.x_is point sum_field
-      else ok false
+    else vartime.mul.x_is_value point sum1
 
 /-- [ecc_p384::vartime::table::G_WIDTH]
     Source: 'src/vartime/table.rs', lines 5:0-5:34 -/

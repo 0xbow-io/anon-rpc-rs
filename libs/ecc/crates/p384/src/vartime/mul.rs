@@ -159,14 +159,18 @@ pub(crate) fn double_mul(u1: &Limbs, u2: &Limbs, q: &AffinePoint) -> Jacobian {
     acc
 }
 
+fn x_is_value(point: &Jacobian, value: &Limbs) -> bool {
+    let (element, below) = FieldElement::from_canonical(value);
+    below.to_bool() && point.x_is(&element)
+}
+
 #[must_use]
 #[expect(
     clippy::indexing_slicing,
     reason = "`i` is below `LIMBS` inside the loop"
 )]
 pub(crate) fn x_matches(point: &Jacobian, r: &Limbs) -> bool {
-    let (r_field, below) = FieldElement::from_canonical(r);
-    if below.to_bool() && point.x_is(&r_field) {
+    if x_is_value(point, r) {
         return true;
     }
     let n = order();
@@ -181,6 +185,5 @@ pub(crate) fn x_matches(point: &Jacobian, r: &Limbs) -> bool {
         carry = c1 | c2;
         i += 1;
     }
-    let (sum_field, below) = FieldElement::from_canonical(&sum);
-    !carry && below.to_bool() && point.x_is(&sum_field)
+    !carry && x_is_value(point, &sum)
 }

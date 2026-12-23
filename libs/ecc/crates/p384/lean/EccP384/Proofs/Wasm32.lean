@@ -269,6 +269,40 @@ theorem verify_der_spec (key digest sig : Slice Std.U8) :
         (Der.decodeSignature? (_root_.ecc_field.toBytes sig)) ⦄ :=
   ecc_p384.wasm32.verify_der_spec key digest sig
 
+/-- **The variable-time `verify_prehash` returns the specification's verdict**, the same theorem
+as the constant-time verifier's. -/
+theorem vartime.verify_prehash_spec (key : ecdh.PublicKey) (digest : Slice Std.U8)
+    (sig : ecdsa.Signature) (Q : Point P384.curve.F) (σ : Ecdsa.Signature)
+    (hkey : AffRepr key.point Q) (hQ : OnC Q) (hsig : SigOf sig σ) :
+    vartime.verify_prehash key digest sig ⦃ r => r =
+      if Ecdsa.verifyDigest P384.curve Q (_root_.ecc_field.toBytes digest) σ
+        then .Ok () else .Err Error.VerificationFailed ⦄ :=
+  ecc_p384.wasm32.vartime.verify_prehash_spec key digest sig Q σ hkey hQ hsig
+
+/-- **The variable-time and constant-time verifiers return the same result** for every key on the
+curve, every digest and every signature in range. -/
+theorem vartime.verify_prehash_eq (key : ecdh.PublicKey) (digest : Slice Std.U8)
+    (sig : ecdsa.Signature) (Q : Point P384.curve.F) (σ : Ecdsa.Signature)
+    (hkey : AffRepr key.point Q) (hQ : OnC Q) (hsig : SigOf sig σ) :
+    vartime.verify_prehash key digest sig = ecdsa.verify_prehash key digest sig :=
+  ecc_p384.wasm32.vartime.verify_prehash_eq key digest sig Q σ hkey hQ hsig
+
+/-- **The verdict through the variable-time verifier is the constant-time verdict** for every
+public key octets and digest, and every decoder that returns only signatures in range. -/
+theorem vartime.verdict_eq (key digest : Slice Std.U8)
+    (decode : Result (core.result.Result ecdsa.Signature Error))
+    (hdecode : decode ⦃ r => ∀ sig, r = .Ok sig → ∃ σ, SigOf sig σ ⦄) :
+    vartime.verdict key digest decode = verdict key digest decode :=
+  ecc_p384.wasm32.vartime.verdict_eq key digest decode hdecode
+
+/-- **ECDSA verification on P-384 through the variable-time verifier returns the specification's
+verdict for all public key octets, every digest and every signature octets read as DER.** -/
+theorem vartime.verify_der_spec (key digest sig : Slice Std.U8) :
+    vartime.verdict key digest (ecdsa.Signature.from_der sig) ⦃ b => b =
+      specVerdict (_root_.ecc_field.toBytes key) (_root_.ecc_field.toBytes digest)
+        (Der.decodeSignature? (_root_.ecc_field.toBytes sig)) ⦄ :=
+  ecc_p384.wasm32.vartime.verify_der_spec key digest sig
+
 /-- **`SecretKey::from_bytes` accepts exactly the integers in `[1, n − 1]`.** -/
 theorem secret_key_from_bytes_spec (bytes : Array Std.U8 48#usize) :
     ecdh.SecretKey.from_bytes bytes ⦃ r => SkRes r (octetsToInteger (octs bytes)) ⦄ :=

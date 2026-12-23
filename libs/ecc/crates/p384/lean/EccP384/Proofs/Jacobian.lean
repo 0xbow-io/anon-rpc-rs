@@ -1,12 +1,12 @@
 /-
 Jacobian coordinates for `y² = x³ − 3x + b` over any field: `(X : Y : Z)` with `Z ≠ 0` stands for
-`(X / Z², Y / Z³)`. The doubling and addition formulas of `src/vartime/point.rs` give the
-coordinates of SEC 1's `dblK` and `addDistinctK` (`EccP384.Group`), so these lemmas are the
-algebra the code's proofs rest on.
+`(X / Z², Y / Z³)`. The doubling and addition formulas of the variable-time verifiers
+(`src/vartime/point.rs` of P-256 and of P-384) give the coordinates of SEC 1's `dblK` and
+`addDistinctK` (`EccP384.Group`), so these lemmas are the algebra the code's proofs rest on.
 -/
 import EccP384.Proofs.Group
 
-namespace EccP256.Vartime
+namespace EccP384.Jacobian
 
 open Ecc.Spec EccP384.Group
 
@@ -63,4 +63,4 @@ theorem add_ok {x1 y1 x2 y2 W : K} (hW : W ≠ 0) (hx : x1 ≠ x2) :
     field_simp
     ring
 
-end EccP256.Vartime
+end EccP384.Jacobian
