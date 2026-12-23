@@ -66,6 +66,7 @@ pub const VALID_AFTER_S: u64 = NOW_S - NOW_S % 3_600;
 pub const REFRESH_VALID_AFTER_S: u64 = VALID_AFTER_S + 2 * 3_600;
 pub const REFRESH_WALL_S: u64 = VALID_AFTER_S + dirauth::CONSENSUS_LIFETIME_S - 60;
 const REFRESH_PAYLOAD_LEN: usize = 512;
+pub const LATE_STORES_ONE_IN: u64 = 2;
 const THROTTLED_PAYLOAD_LEN: usize = 400_000;
 const HELD_XOFF_IDLE_MS: u64 = 5_000;
 const CERTS_LIFETIME_S: u64 = 30 * 24 * 3_600;
@@ -262,6 +263,8 @@ pub struct Observed {
     pub stored: BTreeMap<Key, Vec<u8>>,
     pub held_microdesc_len: usize,
     pub torn_appends: u32,
+    pub md_write_failures: u32,
+    pub md_rereads: Vec<MdFileCheck>,
     pub md_file: Option<MdFileCheck>,
     pub idle_links: Option<usize>,
     pub refresh_unended: bool,
@@ -1042,6 +1045,7 @@ pub struct Driver {
     pub net: Network,
     links: BTreeMap<ConnId, Link>,
     pending: Vec<Pending>,
+    late_stores: Option<LateStores>,
     pub fs: Fs,
     rng: Drbg,
     transcript: Sha256,
@@ -1111,6 +1115,7 @@ impl Driver {
                 fault: plan.fault,
                 tear: false,
             },
+            late_stores: late_stores(seed),
             rng: seeded(seed, b"client-driver"),
             transcript: Sha256::new(),
             mono_ms: 0,
@@ -1182,7 +1187,10 @@ impl Driver {
                 self.links.remove(&conn);
             }
             Output::WakeAt { now_ms } => self.wake_ms = Some(now_ms),
-            Output::Load { key } => self.pending.push(Pending::Loaded(key)),
+            Output::Load { key } => {
+                self.note_md_reread(key);
+                self.pending.push(Pending::Loaded(key));
+            }
             Output::Store { key, bytes } => self.on_store(key, bytes),
             Output::Append {
                 key,
@@ -1257,8 +1265,43 @@ impl Driver {
         if key == Key::Guards && !self.exiting {
             self.observed.guard_stores_ms.push(self.mono_ms);
         }
+        self.note_md_reread(key);
         let result = self.fs.store(key, bytes);
-        self.pending.push(Pending::Stored(key, result));
+        self.reply_stored(key, result);
+    }
+
+    fn note_md_reread(&mut self, key: Key) {
+        let held = self.fs.files.get(&key).is_some_and(|file| !file.is_empty());
+        if key != Key::Microdescs || !held || self.observed.bootstrapped == 0 {
+            return;
+        }
+        if self.observed.md_write_failures == 0 {
+            let check = md_file_check(&self.fs.files, &self.net.dir.docs, false);
+            self.observed.md_rereads.push(check);
+        }
+    }
+
+    fn reply_stored(&mut self, key: Key, result: Result<(), StorageError>) {
+        if key == Key::Microdescs && result.is_err() {
+            self.observed.md_write_failures += 1;
+        }
+        match &mut self.late_stores {
+            Some(late) => late.held.push((key, result)),
+            None => self.pending.push(Pending::Stored(key, result)),
+        }
+    }
+
+    fn release_late_stores(&mut self) -> bool {
+        let Some(LateStores { rng, held }) = &mut self.late_stores else {
+            return false;
+        };
+        // Bound: each pass releases one of the held replies.
+        while !held.is_empty() && rng.draw(2) == 0 {
+            let at = usize::try_from(rng.draw(held.len() as u64)).unwrap_or(0);
+            let (key, result) = held.remove(at);
+            self.pending.push(Pending::Stored(key, result));
+        }
+        !held.is_empty()
     }
 
     fn on_append(&mut self, key: Key, offset_bytes: u64, bytes: &[u8]) {
@@ -1270,7 +1313,7 @@ impl Driver {
             Ok(false) => Ok(()),
             Err(error) => Err(error),
         };
-        self.pending.push(Pending::Stored(key, result));
+        self.reply_stored(key, result);
     }
 
     fn on_opened(&mut self, request: RequestId, stream: StreamId) {
@@ -1333,8 +1376,9 @@ impl Driver {
 
     fn deliver_pending(&mut self) -> bool {
         let wrote = self.write_unsent();
+        let late = self.release_late_stores();
         let pending = std::mem::take(&mut self.pending);
-        let any = wrote || !pending.is_empty();
+        let any = wrote || late || !pending.is_empty();
         for item in pending {
             match item {
                 Pending::Connected(conn, true) => self.feed(Input::Connected { conn }),
@@ -2047,6 +2091,19 @@ fn md_requests(events: &[Event]) -> impl Iterator<Item = [u8; 32]> + '_ {
                 ct_base64::decode(name.as_bytes(), ct_base64::Alphabet::StandardUnpadded).ok()?;
             digest.try_into().ok()
         })
+}
+
+struct LateStores {
+    rng: Drbg,
+    held: Vec<(Key, Result<(), StorageError>)>,
+}
+
+fn late_stores(seed: u64) -> Option<LateStores> {
+    let mut rng = seeded(seed, b"client-store-replies");
+    (rng.draw(LATE_STORES_ONE_IN) == 0).then(|| LateStores {
+        rng,
+        held: Vec::new(),
+    })
 }
 
 fn md_file_check(

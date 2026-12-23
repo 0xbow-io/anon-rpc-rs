@@ -180,6 +180,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client keeps a torn last microdescriptor in the stored file and appends after it.",
     },
     Canary {
+        name: "client-store-reply-forgets-md-length",
+        sentence: "Another file's store reply makes the client forget the length a microdescriptor write in flight will leave.",
+    },
+    Canary {
         name: "client-compaction-drops-first",
         sentence: "Rewriting the stored microdescriptors without the stale ones also leaves out the first one still listed.",
     },

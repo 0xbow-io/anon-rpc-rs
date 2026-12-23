@@ -29,16 +29,20 @@ fn wasteful(len_bytes: u64, live_bytes: u64) -> bool {
 
 pub(crate) struct Store {
     loading: BTreeSet<Key>,
-    storing: BTreeSet<Key>,
+    storing: BTreeMap<Key, Write>,
     dirty: BTreeSet<Key>,
     due_ms: BTreeMap<Key, u64>,
     stored_ms: BTreeMap<Key, u64>,
     unsaved_samples: u32,
     loaded: bool,
     settled: BTreeMap<Key, Vec<u8>>,
-    writing: BTreeMap<Key, Vec<u8>>,
     md_file: MdFile,
-    md_after: Option<MdFile>,
+}
+
+enum Write {
+    Small(Vec<u8>),
+    Directory,
+    Microdescs(MdFile),
 }
 
 fn small(key: Key) -> bool {
@@ -49,16 +53,14 @@ impl Store {
     pub(crate) fn new() -> Self {
         Self {
             loading: BTreeSet::new(),
-            storing: BTreeSet::new(),
+            storing: BTreeMap::new(),
             dirty: BTreeSet::new(),
             due_ms: BTreeMap::new(),
             stored_ms: BTreeMap::new(),
             unsaved_samples: 0,
             loaded: false,
             settled: BTreeMap::new(),
-            writing: BTreeMap::new(),
             md_file: MdFile::Unknown,
-            md_after: None,
         }
     }
 
@@ -212,7 +214,7 @@ impl<T: Transport> Client<T> {
         self.span(Component::Store, "compacted", Key::Microdescs.file_name());
     }
 
-    fn md_output(&mut self, bytes: Vec<u8>) -> Option<Output> {
+    fn md_output(&mut self, bytes: Vec<u8>) -> Option<(Output, MdFile)> {
         let key = Key::Microdescs;
         let added_bytes = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         let whole = core::mem::take(&mut self.boot.mds_whole);
@@ -225,11 +227,11 @@ impl<T: Transport> Client<T> {
             return None;
         };
         if whole || len_bytes == 0 {
-            self.store.md_after = Some(MdFile::Known {
+            let after = MdFile::Known {
                 len_bytes: added_bytes,
                 live_bytes: added_bytes,
-            });
-            return Some(Output::Store { key, bytes });
+            };
+            return Some((Output::Store { key, bytes }, after));
         }
         let after_bytes = len_bytes.saturating_add(added_bytes);
         if after_bytes > TEXT_LEN_MAX as u64 {
@@ -237,15 +239,16 @@ impl<T: Transport> Client<T> {
             self.span(Component::Store, "dropped", key.file_name());
             return None;
         }
-        self.store.md_after = Some(MdFile::Known {
+        let after = MdFile::Known {
             len_bytes: after_bytes,
             live_bytes: live_bytes.saturating_add(added_bytes),
-        });
-        Some(Output::Append {
+        };
+        let append = Output::Append {
             key,
             offset_bytes: len_bytes,
             bytes,
-        })
+        };
+        Some((append, after))
     }
 
     pub(crate) fn decode_guards(&mut self, bytes: &[u8]) -> Result<(), Kind> {
@@ -290,7 +293,7 @@ impl<T: Transport> Client<T> {
         if !self.store.loaded {
             return;
         }
-        if self.store.storing.contains(&key) {
+        if self.store.storing.contains_key(&key) {
             self.store.dirty.insert(key);
             return;
         }
@@ -305,24 +308,24 @@ impl<T: Transport> Client<T> {
         if unchanged && !sim_canary!("client-stores-unchanged-state") {
             return;
         }
-        if small(key) {
-            self.store.writing.insert(key, bytes.clone());
-        }
         #[cfg(feature = "sim")]
         assert!(match key {
             Key::Guards => state::decode_guards(&bytes).is_ok(),
             Key::Cbt => state::decode_cbt(&bytes).is_ok(),
             Key::Consensus | Key::AuthCerts | Key::Microdescs => true,
         });
-        let output = if key == Key::Microdescs {
-            let Some(output) = self.md_output(bytes) else {
+        let (output, write) = if key == Key::Microdescs {
+            let Some((output, after)) = self.md_output(bytes) else {
                 return;
             };
-            output
+            (output, Write::Microdescs(after))
+        } else if small(key) {
+            let write = Write::Small(bytes.clone());
+            (Output::Store { key, bytes }, write)
         } else {
-            Output::Store { key, bytes }
+            (Output::Store { key, bytes }, Write::Directory)
         };
-        self.store.storing.insert(key);
+        self.store.storing.insert(key, write);
         if !sim_canary!("client-guard-gap-from-request") {
             self.store.stored_ms.insert(key, self.now.mono_ms);
             self.store.due_ms.remove(&key);
@@ -392,23 +395,24 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn on_stored(&mut self, key: Key, result: Result<(), StorageError>) {
-        if !self.store.storing.remove(&key) {
+        let Some(write) = self.store.storing.remove(&key) else {
             return;
+        };
+        if sim_canary!("client-store-reply-forgets-md-length")
+            && let Some(Write::Microdescs(after)) = self.store.storing.get_mut(&Key::Microdescs)
+        {
+            *after = MdFile::Unknown;
         }
-        let written = self.store.writing.remove(&key);
-        let md_after = self.store.md_after.take();
-        if key == Key::Microdescs {
-            self.store.md_file = match (&result, md_after) {
-                (Ok(()), Some(after)) => after,
-                _ => MdFile::Unknown,
-            };
+        match (write, result.is_ok()) {
+            (Write::Microdescs(after), true) => self.store.md_file = after,
+            (Write::Microdescs(_), false) => self.store.md_file = MdFile::Unknown,
+            (Write::Small(bytes), true) => {
+                self.store.settled.insert(key, bytes);
+            }
+            (Write::Small(_) | Write::Directory, _) => {}
         }
         match result {
-            Ok(()) => {
-                if let Some(bytes) = written {
-                    self.store.settled.insert(key, bytes);
-                }
-            }
+            Ok(()) => {}
             Err(error) => {
                 self.store.settled.remove(&key);
                 let kind = load_error_kind(key, error).unwrap_or(Kind::PersistentStateAccessFailed);

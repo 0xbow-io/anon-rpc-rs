@@ -769,6 +769,16 @@ fn check_stores(outcome: &Outcome) -> Result<(), String> {
 
 fn check_md_file(outcome: &Outcome) -> Result<(), String> {
     let observed = &outcome.observed;
+    let reread = observed.md_rereads.iter().find(|check| {
+        u128::from(check.waste_bytes) * 100
+            <= u128::from(check.live_bytes) * u128::from(MD_FILE_WASTE_PERCENT_MAX)
+    });
+    if let Some(check) = reread {
+        return Err(format!(
+            "the client read or rewrote the whole microdescriptor file with {} stale bytes beside {} live ones and no failed write",
+            check.waste_bytes, check.live_bytes
+        ));
+    }
     let plain = matches!(outcome.plan.fault, Fault::None | Fault::TornAppend);
     let warm_failed = outcome.plan.warm != Warm::Cold && observed.warm_bootstrapped != 1;
     if !plain || observed.bootstrapped != 1 || observed.boot_failure.is_some() || warm_failed {

@@ -166,8 +166,10 @@ while let Some(output) = client.poll_output() {
   entry whose digest no relay lists is waste. When the waste passes
   `MD_FILE_WASTE_PERCENT_MAX` (100) percent of the live bytes, the
   refresh reads the file instead and the
-  client writes it whole with only the listed entries. A failed write
-  forgets the file's length, so the next write after a read is whole.
+  client writes it whole with only the listed entries. Each write in
+  flight carries the length it leaves, so only its own reply sets the
+  file's length. A failed write forgets the length, so the next write
+  after a read is whole.
   Arti keeps microdescriptors in SQLite and drops those unlisted for
   some days; before this log the file grew until it passed its 64 MiB
   bound.
