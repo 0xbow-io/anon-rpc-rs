@@ -2,10 +2,12 @@
 
 use anon_rpc_tor_wasm::sim::canary::{CANARIES, arm};
 use anon_rpc_tor_wasm::sim::http::judge_http;
+use anon_rpc_tor_wasm::sim::stall::judge_stall;
 use anon_rpc_tor_wasm::sim::{Fault, Fixture, Plan, Verdict, judge, judge_plan};
 
 const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 13, 14, 23, 32, 45, 68, 91];
 const HTTP_SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const STALL_SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7];
 
 fn env_u64(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect(name))
@@ -56,6 +58,20 @@ fn committed_seeds_hold_replay_and_catch_every_canary() {
         HTTP_SEEDS.len(),
         "the digest tells http seeds apart"
     );
+    let mut stall_digests = Vec::new();
+    for &seed in STALL_SEEDS {
+        let first = judge_stall(seed).unwrap_or_else(|failure| panic!("{failure}"));
+        let again = judge_stall(seed).unwrap_or_else(|failure| panic!("{failure}"));
+        assert_eq!(first, again, "stall seed {seed} replayed differently");
+        stall_digests.push(digest(first));
+    }
+    stall_digests.sort_unstable();
+    stall_digests.dedup();
+    assert_eq!(
+        stall_digests.len(),
+        STALL_SEEDS.len(),
+        "the digest tells stall seeds apart"
+    );
     let mut uncaught = Vec::new();
     for canary in CANARIES {
         arm(Some(canary.name));
@@ -63,6 +79,12 @@ fn committed_seeds_hold_replay_and_catch_every_canary() {
             .iter()
             .find(|&&seed| judge_http(seed).is_err())
             .map(|seed| format!("http seed {seed}"))
+            .or_else(|| {
+                STALL_SEEDS
+                    .iter()
+                    .find(|&&seed| judge_stall(seed).is_err())
+                    .map(|seed| format!("stall seed {seed}"))
+            })
             .or_else(|| {
                 SEEDS
                     .iter()
@@ -93,6 +115,9 @@ fn hunt() {
         if let Err(failure) = judge_http(seed) {
             failures.push(failure);
         }
+        if let Err(failure) = judge_stall(seed) {
+            failures.push(failure);
+        }
         match judge(seed, &fixture) {
             Ok(Verdict::Pass { .. }) => passed += 1,
             Ok(Verdict::Inconclusive { .. }) => inconclusive += 1,
@@ -116,30 +141,39 @@ fn find_seeds() {
     let count = env_u64("SIM_COUNT", 512);
     let mut seeds = std::collections::BTreeSet::new();
     let mut http_seeds = std::collections::BTreeSet::new();
+    let mut stall_seeds = std::collections::BTreeSet::new();
     for canary in CANARIES {
         arm(Some(canary.name));
         let http = (0..count).find(|&seed| judge_http(seed).is_err());
-        let world = http
+        let stall = http
             .is_none()
+            .then(|| (0..count).find(|&seed| judge_stall(seed).is_err()))
+            .flatten();
+        let world = (http.is_none() && stall.is_none())
             .then(|| (0..count).find(|&seed| judge(seed, &fixture).is_err()))
             .flatten();
         arm(None);
-        match (http, world) {
-            (Some(seed), _) => {
+        match (http, stall, world) {
+            (Some(seed), _, _) => {
                 assert!(judge_http(seed).is_ok(), "http seed {seed} fails unarmed");
                 http_seeds.insert(seed);
             }
-            (None, Some(seed)) => {
+            (None, Some(seed), _) => {
+                assert!(judge_stall(seed).is_ok(), "stall seed {seed} fails unarmed");
+                stall_seeds.insert(seed);
+            }
+            (None, None, Some(seed)) => {
                 assert!(judge(seed, &fixture).is_ok(), "seed {seed} fails unarmed");
                 seeds.insert(seed);
             }
-            (None, None) => panic!("no seed under {count} catches {}", canary.name),
+            (None, None, None) => panic!("no seed under {count} catches {}", canary.name),
         }
     }
     println!(
-        "const SEEDS: &[u64] = &{:?};\nconst HTTP_SEEDS: &[u64] = &{:?};",
+        "const SEEDS: &[u64] = &{:?};\nconst HTTP_SEEDS: &[u64] = &{:?};\nconst STALL_SEEDS: &[u64] = &{:?};",
         seeds.into_iter().collect::<Vec<_>>(),
-        http_seeds.into_iter().collect::<Vec<_>>()
+        http_seeds.into_iter().collect::<Vec<_>>(),
+        stall_seeds.into_iter().collect::<Vec<_>>()
     );
 }
 

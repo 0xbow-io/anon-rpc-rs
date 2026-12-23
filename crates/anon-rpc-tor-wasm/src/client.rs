@@ -20,6 +20,7 @@ use crate::head::{self, HEAD_LEN_MAX, Parsed};
 use crate::http::{Exchange, FetchError, Request, Scheme, Step, Wire};
 use crate::provider::Provider;
 use crate::roots;
+use crate::wake::Wake;
 
 pub const TUNNELS_MAX: usize = 64;
 pub const CALLS_MAX: usize = 256;
@@ -118,6 +119,7 @@ pub(crate) struct Tor {
     usable: bool,
     ready: bool,
     replies: VecDeque<Reply>,
+    wake: Wake,
 }
 
 fn storage_key(key: Key) -> Option<&'static str> {
@@ -235,12 +237,14 @@ impl Tor {
             usable: false,
             ready: false,
             replies: VecDeque::new(),
+            wake: Wake::default(),
         })
     }
 
     pub(crate) fn bootstrap(&mut self, out: &mut Vec<Action>) {
         self.feed(Input::Bootstrap, out);
         self.answer(out);
+        self.settle_wake(out);
     }
 
     pub(crate) fn usable(&self) -> bool {
@@ -271,8 +275,12 @@ impl Tor {
     }
 
     pub(crate) fn handle(&mut self, now_ms: u64, event: Event, out: &mut Vec<Action>) {
+        if event == Event::Tick {
+            self.wake.fired();
+        }
         if now_ms > self.ticked_ms || event == Event::Tick {
             self.ticked_ms = self.ticked_ms.max(now_ms);
+            self.wake.ticked(self.ticked_ms);
             let now = self.clock(self.ticked_ms).now();
             self.feed(Input::Tick { now }, out);
         }
@@ -301,7 +309,42 @@ impl Tor {
             },
             Event::Cancel { call } => self.finish(call),
         }
+        self.expire_handshakes(out);
         self.answer(out);
+        self.settle_wake(out);
+    }
+
+    fn expire_handshakes(&mut self, out: &mut Vec<Action>) {
+        let now_ms = self.ticked_ms;
+        let stalled: Vec<CallId> = self
+            .calls
+            .iter()
+            .filter(|(_, entry)| {
+                entry
+                    .exchange
+                    .stall_at_ms()
+                    .is_some_and(|at_ms| now_ms >= at_ms)
+            })
+            .map(|(call, _)| *call)
+            .collect();
+        for call in stalled {
+            let mut steps = Vec::new();
+            if let Some(entry) = self.calls.get_mut(&call) {
+                entry.exchange.expire(now_ms, &mut steps);
+            }
+            self.apply(call, steps, out);
+        }
+    }
+
+    fn settle_wake(&mut self, out: &mut Vec<Action>) {
+        let stall_ms = self
+            .calls
+            .values()
+            .filter_map(|entry| entry.exchange.stall_at_ms())
+            .min();
+        if let Some(at_ms) = self.wake.settle(stall_ms) {
+            out.push(Action::WakeAt { at_ms });
+        }
     }
 
     fn on_loaded(&mut self, key: &str, result: Result<Option<Vec<u8>>, StorageError>) {
@@ -428,9 +471,7 @@ impl Tor {
                     out.push(Action::Close { stream });
                 }
             }
-            Output::WakeAt { now_ms } => out.push(Action::WakeAt {
-                at_ms: self.origin_ms.saturating_add(now_ms),
-            }),
+            Output::WakeAt { now_ms } => self.wake.client(self.origin_ms.saturating_add(now_ms)),
             Output::Load { key } => self.load(key, out),
             Output::Store { key, bytes } => {
                 if let Some(name) = storage_key(key) {
@@ -752,7 +793,7 @@ impl Tor {
                     return;
                 };
                 if let Some(entry) = self.calls.get_mut(&call) {
-                    entry.exchange.connected();
+                    entry.exchange.connected(self.ticked_ms);
                 }
                 call
             }

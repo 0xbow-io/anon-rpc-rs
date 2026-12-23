@@ -95,7 +95,13 @@ The client's guard and build-time state lives in the state directory and
 its directory documents in the cache directory. A store writes a staging file
 named after the target and a nonce, syncs it, renames it over the target and
 syncs the directory. A crash at any point leaves either the old file or the new
-one whole. The driver takes an exclusive lock on `state.lock` in
+one whole. On Apple systems the store skips both syncs, as Arti's
+`tor-persist` 0.49 does everywhere. There std's sync is `F_FULLFSYNC`, which
+cost 88 KB of logical writes per 98-byte save on APFS, against 28 KB without
+it. A crash of the app still leaves one whole file. A power loss can drop the
+newest write or damage the file. Build times that don't decode load as empty,
+and `anon-rpc` moves damaged guard state aside with `recover()` and starts
+again. The driver takes an exclusive lock on `state.lock` in
 the state directory before it reads state. When another process holds the
 lock, the driver reads state but doesn't write it. Before each state write it
 tries the lock again, so a driver that started while an earlier one on the same

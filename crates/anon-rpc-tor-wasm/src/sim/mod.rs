@@ -8,6 +8,7 @@
 pub mod canary;
 mod fixture;
 pub mod http;
+pub mod stall;
 
 use std::boxed::Box;
 use std::collections::{BTreeMap, BTreeSet};

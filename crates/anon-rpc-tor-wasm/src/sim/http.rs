@@ -527,7 +527,7 @@ fn lose(
     let mut exchange = Exchange::new(&sent, &provider::SIM, Some(roots), 0)
         .map_err(|error| format!("the exchange refused the request: {error:?}"))?;
     if case.reused {
-        exchange.connected();
+        exchange.connected(0);
         exchange.start(&mut steps);
         exchange.receive(LOSS_REPLY_WHOLE, &mut steps);
         let wire = exchange
@@ -536,7 +536,7 @@ fn lose(
         exchange = Exchange::resume(wire, &sent)
             .map_err(|error| format!("the open connection refused the request: {error:?}"))?;
     } else if case.connected {
-        exchange.connected();
+        exchange.connected(0);
     }
     exchange.start(&mut steps);
     exchange.receive(case.reply, &mut steps);
