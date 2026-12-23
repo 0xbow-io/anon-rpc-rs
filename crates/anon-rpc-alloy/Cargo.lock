@@ -1384,6 +1384,7 @@ name = "http1"
 version = "0.1.0-alpha.0"
 dependencies = [
  "ct-hex",
+ "inflate-decoder",
 ]
 
 [[package]]
@@ -1614,6 +1615,10 @@ dependencies = [
  "serde",
  "serde_core",
 ]
+
+[[package]]
+name = "inflate-decoder"
+version = "0.1.0-alpha.0"
 
 [[package]]
 name = "ipnet"
