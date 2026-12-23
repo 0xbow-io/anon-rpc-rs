@@ -311,6 +311,11 @@ impl RelayTable {
         self.rejected.get_or_insert(error);
     }
 
+    pub(crate) fn shrink_to_fit(&mut self) {
+        self.family_ids.shrink_to_fit();
+        self.ranges.shrink_to_fit();
+    }
+
     pub(crate) fn rejected(&self) -> Option<DirectoryError> {
         self.rejected
     }

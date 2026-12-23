@@ -234,10 +234,12 @@ impl NetDir {
             table.push(&input);
         }
         let missing = missing_by_digest(&relays);
+        let mut ntor_keys = Vec::new();
+        ntor_keys.reserve_exact(relays.len());
         Self {
             relays,
             table,
-            ntor_keys: Vec::new(),
+            ntor_keys,
             missing,
             weights: pairs(&consensus.bandwidth_weights),
             params: pairs(&consensus.params),
@@ -304,6 +306,7 @@ impl NetDir {
             });
             if self.missing.is_empty() {
                 self.missing = Vec::new();
+                self.table.shrink_to_fit();
             }
         }
         if added > 0 && !sim_canary!("client-stale-directory-cache") {
