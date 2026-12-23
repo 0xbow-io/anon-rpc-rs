@@ -191,6 +191,30 @@ pub const CANARIES: &[Canary] = &[
         name: "mux-stall-unbounded",
         sentence: "A call on an HTTP/2 connection that stopped answering waits without a bound.",
     },
+    Canary {
+        name: "mux-resends-written",
+        sentence: "A call whose request left while another call's bytes waited reads as unsent and goes again.",
+    },
+    Canary {
+        name: "mux-failed-body-reads-complete",
+        sentence: "A response body whose stream failed partway reads as complete.",
+    },
+    Canary {
+        name: "mux-dies-with-its-leader",
+        sentence: "Dropping the call that drives a connection drops the connection and the other calls on it.",
+    },
+    Canary {
+        name: "mux-sends-a-dropped-call",
+        sentence: "A call dropped while it waits for a stream is still sent.",
+    },
+    Canary {
+        name: "mux-sends-three-times",
+        sentence: "A call the server refused twice goes a third time.",
+    },
+    Canary {
+        name: "mux-waiters-share-a-failure",
+        sentence: "When the call leading a handshake fails, the calls waiting on it fail too.",
+    },
 ];
 
 thread_local! {

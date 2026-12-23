@@ -14,4 +14,5 @@ The http2 library has no release, and its API might change before 0.1.0.
 
 ### Changed
 
+- `REQUEST_FIELDS_MAX` is 101, so a request with 100 headers and a `content-length` opens.
 - A header block's field list reserves room for the block once, and an HPACK table reserves 256 bytes and 8 entries on its first insert, so decoding a response head grows no buffer step by step.

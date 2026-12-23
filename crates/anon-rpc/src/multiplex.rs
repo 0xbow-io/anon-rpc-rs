@@ -2,7 +2,7 @@ use std::{
     future::{Future, poll_fn},
     pin::Pin,
     sync::Arc,
-    task::{Context, Poll},
+    task::{Context, Poll, ready},
 };
 
 use channel::{mpsc, oneshot};
@@ -35,6 +35,7 @@ const PING_PAYLOAD: [u8; 8] = *b"anon-rpc";
 const _: () = assert!(MUX_INBOX_BYTES >= 2 * http2::FRAME_BYTES_DEFAULT as usize);
 const _: () = assert!(MUX_INBOX_IDLE < MUX_INBOX_FIRST && MUX_INBOX_FIRST < MUX_INBOX_BYTES);
 const _: () = assert!(PING_QUIET_MS < HANDSHAKE_STALL_MS);
+const _: () = assert!((crate::message::HEADERS_MAX as usize) < REQUEST_FIELDS_MAX);
 
 type Tls = TlsStream<Box<dyn ByteStream>>;
 type Chunk = Result<Vec<u8>, Error>;
@@ -114,12 +115,14 @@ pub(crate) fn start(net: &Arc<dyn Net>, started: Started) -> (Mux, Box<Task>) {
     ready_out(&mut out);
     let connection = Connection::start(&mut out);
     let now_ms = net.now_ms();
+    let (handing, term) = oneshot::channel();
     let task = Box::new(Task {
         net: Arc::clone(net),
         origin: started.origin,
         tls: started.tls,
-        term: None,
-        handing: None,
+        owner: Owner::Call,
+        term,
+        handing: Some(handing),
         terms: started.terms,
         shelf: started.shelf,
         keyed_epoch: started.keyed_epoch,
@@ -134,6 +137,7 @@ pub(crate) fn start(net: &Arc<dyn Net>, started: Started) -> (Mux, Box<Task>) {
         busy_ms: now_ms,
         timer: None,
         timer_ms: 0,
+        unwritable: None,
         pinged: false,
         writable: false,
         away: false,
@@ -142,7 +146,24 @@ pub(crate) fn start(net: &Arc<dyn Net>, started: Started) -> (Mux, Box<Task>) {
     (Mux { opens, id }, task)
 }
 
+struct Driving {
+    task: Option<Box<Task>>,
+    ended: bool,
+    answered: bool,
+}
+
+impl Drop for Driving {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take()
+            && (self.answered || !sim_canary!("mux-dies-with-its-leader"))
+        {
+            home(task, self.ended);
+        }
+    }
+}
+
 async fn drive(mut task: Box<Task>, trip: Trip) -> Reply {
+    task.owner = Owner::Call;
     let now_ms = task.net.now_ms();
     let idle_ms = now_ms.saturating_sub(task.busy_ms);
     if (task.slots.is_empty() && idle_ms >= IDLE_AGE_MS) || !task.shelf.is_current(task.keyed_epoch)
@@ -154,25 +175,30 @@ async fn drive(mut task: Box<Task>, trip: Trip) -> Reply {
     if task.open(Open { trip, reply }, Answers::AtEnd).is_err() {
         return Reply::Failed(gone());
     }
-    let mut ended = None;
+    let mut driving = Driving {
+        task: Some(task),
+        ended: false,
+        answered: false,
+    };
     let reply = poll_fn(|cx| {
         if let Poll::Ready(reply) = Pin::new(&mut answer).poll(cx) {
             return Poll::Ready(reply.unwrap_or_else(|_| Reply::Failed(gone())));
         }
-        if ended.is_none()
+        if !driving.ended
+            && let Some(task) = driving.task.as_mut()
             && let Poll::Ready(error) = task.poll(cx)
         {
             task.fail_all(&error);
-            ended = Some(error);
+            driving.ended = true;
         }
         match Pin::new(&mut answer).poll(cx) {
             Poll::Ready(reply) => Poll::Ready(reply.unwrap_or_else(|_| Reply::Failed(gone()))),
-            Poll::Pending if ended.is_some() => Poll::Ready(Reply::Failed(gone())),
+            Poll::Pending if driving.ended => Poll::Ready(Reply::Failed(gone())),
             Poll::Pending => Poll::Pending,
         }
     })
     .await;
-    home(task, ended.is_some());
+    driving.answered = true;
     reply
 }
 
@@ -182,7 +208,7 @@ fn home(mut task: Box<Task>, ended: bool) {
         drop(net.spawn(Box::pin(task.close())));
         return;
     }
-    if task.can_park() {
+    if task.take_queued() && task.can_park() {
         task.rest();
         let shelf = Arc::clone(&task.shelf);
         match shelf.park(task) {
@@ -190,9 +216,7 @@ fn home(mut task: Box<Task>, ended: bool) {
             Err(back) => task = back,
         }
     }
-    let (term, stop) = oneshot::channel();
-    task.term = Some(stop);
-    task.handing = Some(term);
+    task.owner = Owner::Loop;
     drop(net.spawn(Box::pin(task.run())));
 }
 
@@ -223,15 +247,27 @@ struct Slot {
     trip: Option<Trip>,
     reply: Option<oneshot::Sender<Reply>>,
     sending: Option<(RequestBody, Send)>,
-    touched: bool,
-    flushed: bool,
+    sent: Sent,
     head: Option<(u16, http2::Fields)>,
     data: Vec<u8>,
     ended: bool,
     outcome: Option<Outcome>,
     chunks: Option<mpsc::Sender<Chunk>>,
-    ending: Option<oneshot::Sender<Error>>,
+    ending: Option<oneshot::Sender<Result<(), Error>>>,
     pending: Option<Chunk>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sent {
+    Queued { start: usize },
+    Consumed { start: usize },
+    Written,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Owner {
+    Call,
+    Loop,
 }
 
 #[derive(Clone)]
@@ -244,7 +280,8 @@ pub(crate) struct Task {
     net: Arc<dyn Net>,
     origin: Origin,
     tls: Box<Tls>,
-    term: Option<oneshot::Receiver<Error>>,
+    owner: Owner,
+    term: oneshot::Receiver<Error>,
     handing: Option<oneshot::Sender<Error>>,
     terms: mpsc::Sender<oneshot::Sender<Error>>,
     shelf: Arc<Shelf>,
@@ -260,6 +297,7 @@ pub(crate) struct Task {
     busy_ms: u64,
     timer: Option<BoxFuture<Result<(), NetError>>>,
     timer_ms: u64,
+    unwritable: Option<Error>,
     pinged: bool,
     writable: bool,
     away: bool,
@@ -281,7 +319,7 @@ impl Task {
     }
 
     fn is_shared(&self) -> bool {
-        self.term.is_some() || self.slots.len() > 1
+        self.owner == Owner::Loop || self.slots.len() > 1 || self.unwritable.is_some()
     }
 
     fn can_park(&self) -> bool {
@@ -341,16 +379,14 @@ impl Task {
         if self.shelf.is_closed() {
             return Err(Error::closed());
         }
-        if let Some(term) = self.term.as_mut()
-            && let Poll::Ready(ended) = Pin::new(term).poll(cx)
-        {
+        if let Poll::Ready(ended) = Pin::new(&mut self.term).poll(cx) {
             return Err(ended.unwrap_or_else(|_| Error::closed()));
         }
         let mut progress = self.take_opens(cx)?;
         progress |= self.send_bodies(cx)?;
         progress |= self.deliver(cx);
-        progress |= self.flush(cx)?;
         progress |= self.receive(cx)?;
+        progress |= self.flush(cx);
         if self.is_done() {
             return Ok(Turn::Done);
         }
@@ -400,11 +436,19 @@ impl Task {
                 self.opens = None;
                 Ok(true)
             }
-            Poll::Ready(Some(open)) => {
-                self.open(open, Answers::AtHead)?;
+            Poll::Ready(Some(mut open)) => {
+                let dropped = open.reply.poll_canceled(cx).is_ready();
+                if !dropped || sim_canary!("mux-sends-a-dropped-call") {
+                    self.open(open, Answers::AtHead)?;
+                }
                 Ok(true)
             }
         }
+    }
+
+    fn take_queued(&mut self) -> bool {
+        let mut quiet = Context::from_waker(std::task::Waker::noop());
+        self.take_opens(&mut quiet).is_ok()
     }
 
     fn open(&mut self, open: Open, answers: Answers) -> Result<(), Error> {
@@ -424,6 +468,7 @@ impl Task {
             fields,
         };
         let has_body = !trip.body.is_end();
+        let start = self.out.len();
         let opened = connection.open(&request, has_body, &mut self.out);
         let (id, sending) = match opened {
             Ok(Opened::Sent(id)) => (id, None),
@@ -451,8 +496,7 @@ impl Task {
             trip: Some(trip),
             reply: Some(reply),
             sending,
-            touched: false,
-            flushed: false,
+            sent: Sent::Queued { start },
             head: None,
             data: Vec::new(),
             ended: false,
@@ -496,7 +540,9 @@ impl Task {
                     )
                 }
                 Send::Streamed(chunk) => {
-                    slot.touched = true;
+                    if let Sent::Queued { start } = slot.sent {
+                        slot.sent = Sent::Consumed { start };
+                    }
                     let streamed =
                         stream_body(connection, body, chunk, &mut trip.body, cx, &mut self.out);
                     streamed.unwrap_or_else(|error| {
@@ -539,18 +585,28 @@ impl Task {
         progress
     }
 
-    fn flush(&mut self, cx: &mut Context<'_>) -> Result<bool, Error> {
+    fn flush(&mut self, cx: &mut Context<'_>) -> bool {
         let mut progress = false;
+        if self.unwritable.is_some() {
+            return false;
+        }
         // Bound: each turn writes at least one byte of `out`, or waits.
         while self.written < self.out.len() {
             let rest = self.out.get(self.written..).unwrap_or_default();
             match self.tls.poll_write(cx, rest) {
-                Poll::Pending => return Ok(progress),
-                Poll::Ready(Err(error)) => return Err(net_error(error)),
-                Poll::Ready(Ok(0)) => return Err(gone()),
+                Poll::Pending => return progress,
+                Poll::Ready(Err(error)) => {
+                    self.unwritable = Some(net_error(error));
+                    return true;
+                }
+                Poll::Ready(Ok(0)) => {
+                    self.unwritable = Some(gone());
+                    return true;
+                }
                 Poll::Ready(Ok(written)) => {
                     self.written += written;
                     progress = true;
+                    self.mark_written();
                 }
             }
         }
@@ -558,13 +614,26 @@ impl Task {
             self.out.clear();
             self.written = 0;
             for slot in &mut self.slots {
-                slot.flushed = true;
+                slot.sent = Sent::Written;
             }
             if let Some(connection) = self.connection.as_mut() {
                 connection.flushed();
             }
         }
-        Ok(progress)
+        progress
+    }
+
+    fn mark_written(&mut self) {
+        if sim_canary!("mux-resends-written") {
+            return;
+        }
+        for slot in &mut self.slots {
+            if let Sent::Queued { start } | Sent::Consumed { start } = slot.sent
+                && self.written > start
+            {
+                slot.sent = Sent::Written;
+            }
+        }
     }
 
     fn size_inbox(&mut self) {
@@ -778,6 +847,19 @@ struct Settled {
 }
 
 fn settle(slot: &mut Slot, cx: &mut Context<'_>) -> Settled {
+    if let Some(reply) = slot.reply.as_mut()
+        && reply.poll_canceled(cx).is_ready()
+        && !sim_canary!("mux-sends-a-dropped-call")
+    {
+        slot.reply = None;
+        slot.sending = None;
+        return Settled {
+            progress: true,
+            credit: Some(std::mem::take(&mut slot.data).len()),
+            cancel: true,
+            finished: true,
+        };
+    }
     if let Some(outcome) = slot.outcome.take() {
         slot.sending = None;
         if !slot.ended {
@@ -792,7 +874,8 @@ fn settle(slot: &mut Slot, cx: &mut Context<'_>) -> Settled {
 
 fn fail_with(slot: &mut Slot, outcome: &Outcome) -> Settled {
     let error = outcome_error(outcome);
-    let resend = matches!(outcome, Outcome::Reset(_, true)) && !slot.touched;
+    let consumed = matches!(slot.sent, Sent::Consumed { .. });
+    let resend = matches!(outcome, Outcome::Reset(_, true)) && !consumed;
     if resend && let (Some(trip), Some(reply)) = (slot.trip.take(), slot.reply.take()) {
         drop(reply.send(Reply::Unsent(trip, error)));
     } else {
@@ -857,7 +940,7 @@ fn answer(slot: &mut Slot) -> Settled {
     slot.ending = Some(ending);
     let body = Body::chunks(Box::pin(Incoming {
         chunks: receiver,
-        ended: Some(ended),
+        end: End::Waiting(ended),
     }));
     let reply_sent = reply.send(Reply::Answer {
         trip,
@@ -905,8 +988,10 @@ fn pass_on(slot: &mut Slot, cx: &mut Context<'_>) -> Settled {
     let credit =
         (progress && credit > 0 && !sim_canary!("mux-window-never-returned")).then_some(credit);
     if slot.ended && slot.data.is_empty() && slot.pending.is_none() {
+        if let Some(ending) = slot.ending.take() {
+            drop(ending.send(Ok(())));
+        }
         slot.chunks = None;
-        slot.ending = None;
         return Settled {
             progress: true,
             credit,
@@ -949,14 +1034,18 @@ fn end_slot(slot: &mut Slot, error: &Error) {
         drop(reply.send(Reply::Failed(error.clone())));
     }
     if let Some(ending) = slot.ending.take() {
-        drop(ending.send(error.clone()));
+        let end = if sim_canary!("mux-failed-body-reads-complete") {
+            Ok(())
+        } else {
+            Err(error.clone())
+        };
+        drop(ending.send(end));
     }
     slot.chunks = None;
 }
 
 fn fail_slot(mut slot: Slot, error: &Error) {
-    if !slot.flushed
-        && !slot.touched
+    if matches!(slot.sent, Sent::Queued { .. })
         && let (Some(trip), Some(reply)) = (slot.trip.take(), slot.reply.take())
     {
         drop(reply.send(Reply::Unsent(trip, error.clone())));
@@ -1020,7 +1109,13 @@ fn decimal(mut value: u64, digits: &mut [u8; LENGTH_DIGITS_MAX]) -> &[u8] {
 
 struct Incoming {
     chunks: mpsc::Receiver<Chunk>,
-    ended: Option<oneshot::Receiver<Error>>,
+    end: End,
+}
+
+enum End {
+    Waiting(oneshot::Receiver<Result<(), Error>>),
+    Complete,
+    Reported,
 }
 
 impl Stream for Incoming {
@@ -1028,14 +1123,25 @@ impl Stream for Incoming {
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Chunk>> {
         let this = self.get_mut();
-        if let Some(ended) = this.ended.as_mut()
+        if let End::Waiting(ended) = &mut this.end
             && let Poll::Ready(ended) = Pin::new(ended).poll(cx)
         {
-            this.ended = None;
-            if let Ok(error) = ended {
-                return Poll::Ready(Some(Err(error)));
+            match ended {
+                Ok(Ok(())) => this.end = End::Complete,
+                Ok(Err(error)) => {
+                    this.end = End::Reported;
+                    return Poll::Ready(Some(Err(error)));
+                }
+                Err(_) => {
+                    this.end = End::Reported;
+                    return Poll::Ready(Some(Err(gone())));
+                }
             }
         }
-        this.chunks.poll_recv(cx)
+        match ready!(this.chunks.poll_recv(cx)) {
+            Some(chunk) => Poll::Ready(Some(chunk)),
+            None if matches!(this.end, End::Waiting(_)) => Poll::Ready(Some(Err(gone()))),
+            None => Poll::Ready(None),
+        }
     }
 }

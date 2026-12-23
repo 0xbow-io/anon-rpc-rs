@@ -131,6 +131,7 @@ pub(crate) struct Trip {
     pub(crate) url: Url,
     pub(crate) key: Option<String>,
     hops: u32,
+    resends: u32,
     replayable: bool,
 }
 
@@ -153,6 +154,7 @@ impl Trip {
             url,
             key,
             hops: 0,
+            resends: 0,
             replayable,
         }
     }
@@ -255,9 +257,20 @@ async fn over_mux(context: &Context, drive: Drive, trip: Trip, started_ms: u64) 
                 Err(error) => Caller::Done(Err(error)),
             }
         }
-        Reply::Unsent(trip, _) => Caller::Miss(trip),
+        Reply::Unsent(trip, error) => match resent(trip, error) {
+            Ok(trip) => Caller::Miss(trip),
+            Err(error) => Caller::Done(Err(error)),
+        },
         Reply::Failed(error) => Caller::Done(Err(error)),
     }
+}
+
+fn resent(mut trip: Trip, error: Error) -> Result<Trip, Error> {
+    if trip.resends >= RESENDS_MAX && !sim_canary!("mux-sends-three-times") {
+        return Err(error);
+    }
+    trip.resends += 1;
+    Ok(trip)
 }
 
 fn answered(trip: Trip, status: u16, headers: Headers, body: Body) -> Response {
@@ -348,9 +361,8 @@ enum Way {
 }
 
 async fn exchange(mut trip: Trip, route: &Route, context: &Context) -> Result<Exchange, Error> {
-    let mut resends = 0;
     // Bound: each turn follows one redirect or resends once; `follow` ends the trip past
-    // REDIRECTS_MAX hops, and at most RESENDS_MAX turns resend.
+    // REDIRECTS_MAX hops, and `resent` ends it past RESENDS_MAX resends.
     loop {
         let started_ms = context.net.now_ms();
         let found = warm(context, &trip.url, trip.key.as_deref());
@@ -378,13 +390,8 @@ async fn exchange(mut trip: Trip, route: &Route, context: &Context) -> Result<Ex
                         }
                     }
                 }
-                Reply::Unsent(back, error) if resends == RESENDS_MAX => {
-                    drop(back);
-                    return Err(error);
-                }
-                Reply::Unsent(back, _) => {
-                    resends += 1;
-                    trip = back;
+                Reply::Unsent(back, error) => {
+                    trip = resent(back, error)?;
                     continue;
                 }
                 Reply::Failed(error) => return Err(error),
@@ -420,7 +427,7 @@ async fn cold(
         return connect(context, route, origin, url).await.map(Way::H1);
     }
     // Bound: at most JOINS_MAX turns, each joining one handshake or leading one.
-    for _ in 0..JOINS_MAX {
+    for turn in 1..=JOINS_MAX {
         match context.shelf.link(&origin) {
             Some(Link::Lead(leading)) => {
                 return lead(context, route, origin, url, leading).await;
@@ -430,9 +437,13 @@ async fn cold(
                     let drive = context.shelf.mux(url, key).unwrap_or(Drive::Shared(mux));
                     return Ok(Way::H2(drive));
                 }
-                Ok(Joined::Failed(error)) => return Err(error),
+                Ok(Joined::Failed(error))
+                    if turn == JOINS_MAX || sim_canary!("mux-waiters-share-a-failure") =>
+                {
+                    return Err(error);
+                }
                 Ok(Joined::Http1) => break,
-                Err(_) => {}
+                Ok(Joined::Failed(_)) | Err(_) => {}
             },
             Some(Link::Http1) | None => break,
         }

@@ -84,7 +84,7 @@ Each bound is a named constant, and the error at the bound is typed.
 | `IDLE_FRAMES_MAX`, frames in a row that move no response forward | 128 | `Violation::IdleFrames` |
 | `ANSWERS_UNSENT_MAX`, SETTINGS and PING answers since the last `flushed` | 32 | `Violation::AnswersUnsent` |
 | `PINGS_UNANSWERED_MAX`, pings the client sent that have no answer | 4 | `ping` returns false |
-| `REQUEST_FIELDS_MAX`, fields in one request | 100 | `RequestError::TooManyFields` |
+| `REQUEST_FIELDS_MAX`, fields in one request: 100 headers and a `content-length` | 101 | `RequestError::TooManyFields` |
 
 Idle frames are empty DATA frames, PRIORITY frames, unknown frame types, frames on closed streams, resets of closed streams, SETTINGS acknowledgements nobody asked for and empty CONTINUATION frames. Counting them keeps a peer from holding the connection busy with frames that carry no response. A length in a frame header is checked against `FRAME_BYTES_DEFAULT` when its 3 bytes arrive. No allocation takes its size from a peer-sent length: header block fragments are copied from bytes in hand, up to `HEADER_BLOCK_BYTES_MAX`.
 

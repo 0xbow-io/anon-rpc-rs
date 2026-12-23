@@ -5,7 +5,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    future::poll_fn,
+    future::{Future, poll_fn},
     io::{self, Read as _, Write as _},
     net::{IpAddr, Ipv4Addr, SocketAddr},
     pin::Pin,
@@ -38,7 +38,26 @@ const LONE_ORIGIN: u16 = 7;
 const PAIR_ORIGIN: u16 = 8;
 const AFTER_ORIGIN: u16 = 9;
 const MEMORY_ORIGIN: u16 = 10;
-const SERVERS: u16 = 11;
+const LEAD_ORIGIN: u16 = 11;
+const QUEUE_ORIGIN: u16 = 12;
+const FAIL_ORIGIN: u16 = 13;
+const CUT_ORIGIN: u16 = 14;
+const SERVERS: u16 = 15;
+const CUT_SMALL_BYTES: u64 = 40_000;
+const CUT_LARGE_BYTES: u64 = 1_000_000;
+const CUT_WAITS_MAX: u32 = 10_000;
+const LEAD_HOLD_MS: u64 = 20_000;
+const LEAD_CANCEL_MS: u64 = 400;
+const LEAD_BODY_BYTES: u64 = 2 * 1024 * 1024;
+const QUEUE_HOLD_MS: u64 = 3_000;
+const QUEUE_CANCEL_START_MS: u64 = 1_000;
+const QUEUE_CANCEL_MS: u64 = 500;
+const CANCEL_EVERY: u64 = 8;
+const CANCEL_MS_MAX: u64 = 1_500;
+const SHUTDOWN_MS: u64 = 2_500;
+const WRITE_BYTES_MIN: u64 = 512;
+const WRITE_BYTES_SPREAD: u64 = 3_584;
+const WRITE_PAUSE_MS: u64 = 1;
 const MEMORY_AGAIN_MS: u64 = 4_000;
 const AFTER_MS: u64 = 1_000;
 const AFTER_HOLD_MS: u64 = 3_000;
@@ -93,6 +112,30 @@ const CANARIES: &[(&str, &str)] = &[
     ("mux-goaway-fails-unprocessed", "a call failed"),
     ("mux-window-never-returned", "a call never settled"),
     ("mux-stall-unbounded", "a stalled call outlived its bound"),
+    (
+        "mux-resends-written",
+        "a server processed one request twice",
+    ),
+    (
+        "mux-failed-body-reads-complete",
+        "a short body read as complete",
+    ),
+    (
+        "mux-dies-with-its-leader",
+        "a call failed when its leader was dropped",
+    ),
+    (
+        "mux-sends-a-dropped-call",
+        "a cancelled call reached the server",
+    ),
+    (
+        "mux-sends-three-times",
+        "a call reached a server three times",
+    ),
+    (
+        "mux-waiters-share-a-failure",
+        "a waiting call failed with its leader",
+    ),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -117,6 +160,7 @@ struct Plan {
     window: u32,
     streams: u32,
     hostile: usize,
+    shutdown: bool,
 }
 
 impl Plan {
@@ -129,8 +173,12 @@ impl Plan {
         }
     }
 
-    fn refuses(&self, id: u64) -> bool {
-        self.class == Class::Away && id.is_multiple_of(REFUSE_EVERY)
+    fn refuses(&self, id: u64) -> u32 {
+        match (self.class, id % (2 * REFUSE_EVERY)) {
+            (Class::Away, 0) => 2,
+            (Class::Away, tail) if tail == REFUSE_EVERY => 1,
+            _ => 0,
+        }
     }
 
     fn resets(&self, id: u64) -> bool {
@@ -151,7 +199,8 @@ struct Record {
 #[derive(Debug, Default)]
 struct Ledger {
     records: Vec<Record>,
-    seen: BTreeSet<u64>,
+    tries: BTreeMap<u64, u32>,
+    processed: BTreeMap<u64, u32>,
     offered: Option<bool>,
 }
 
@@ -338,6 +387,7 @@ struct Asked {
     id: u64,
     length: u64,
     body: u64,
+    hold_ms: u64,
 }
 
 fn asked(path: &str) -> Option<Asked> {
@@ -346,11 +396,13 @@ fn asked(path: &str) -> Option<Asked> {
     let id = parts.next()?.parse().ok()?;
     let length = parts.next()?.parse().ok()?;
     let body = parts.next()?.parse().ok()?;
+    let hold_ms = parts.next()?.parse().ok()?;
     Some(Asked {
         key,
         id,
         length,
         body,
+        hold_ms,
     })
 }
 
@@ -362,10 +414,14 @@ struct Server {
 }
 
 async fn serve(server: Arc<Server>, listener: SimListener, config: Arc<ServerConfig>) {
-    for _ in 0..CONNECTIONS_MAX {
+    for accepted in 0..CONNECTIONS_MAX {
         let Ok(stream) = listener.accept().await else {
             return;
         };
+        if server.origin == FAIL_ORIGIN && accepted == 0 {
+            drop(stream);
+            continue;
+        }
         let (server_task, config) = (Arc::clone(&server), Arc::clone(&config));
         let spawned = server
             .net
@@ -426,12 +482,17 @@ async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role:
     let mut builder = h2::server::Builder::new();
     builder
         .initial_window_size(server.plan.window)
-        .max_concurrent_streams(server.plan.streams);
+        .max_concurrent_streams(if server.origin == QUEUE_ORIGIN {
+            1
+        } else {
+            server.plan.streams
+        });
     let Ok(mut conn) = builder.handshake::<_, Bytes>(tls).await else {
         return;
     };
     for accepted in 1..=REQUESTS_MAX {
         let Some(Ok((request, respond))) = conn.accept().await else {
+            let _ = poll_fn(|cx| conn.poll_closed(cx)).await;
             return;
         };
         if role == Role::Stall {
@@ -448,6 +509,26 @@ async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role:
         if server.plan.class == Class::Away && accepted == GOAWAY_AFTER {
             conn.graceful_shutdown();
         }
+        if server.origin == CUT_ORIGIN && accepted == 2 {
+            cut_after_one(server, index).await;
+            return;
+        }
+    }
+}
+
+async fn cut_after_one(server: &Server, index: usize) {
+    for _ in 0..CUT_WAITS_MAX {
+        let processed = {
+            let ledger = server.ledger.lock().unwrap();
+            ledger.records[index]
+                .ids
+                .iter()
+                .any(|id| ledger.processed.contains_key(id))
+        };
+        if processed {
+            return;
+        }
+        sleep(&server.net, 1).await;
     }
 }
 
@@ -458,8 +539,21 @@ fn note(server: &Server, index: usize, asked: &Asked) {
     record.ids.insert(asked.id);
 }
 
-fn first_try(server: &Server, id: u64) -> bool {
-    server.ledger.lock().unwrap().seen.insert(id)
+fn process(server: &Server, id: u64) {
+    *server
+        .ledger
+        .lock()
+        .unwrap()
+        .processed
+        .entry(id)
+        .or_default() += 1;
+}
+
+fn arrive(server: &Server, id: u64) -> u32 {
+    let mut ledger = server.ledger.lock().unwrap();
+    let tries = ledger.tries.entry(id).or_default();
+    *tries += 1;
+    *tries
 }
 
 async fn read_h2_body(body: &mut RecvStream, id: u64, expected: u64) -> bool {
@@ -494,10 +588,14 @@ async fn answer(
     };
     note(server, index, &asked);
     let intact = read_h2_body(&mut body, asked.id, asked.body).await;
-    if server.plan.refuses(asked.id) && first_try(server, asked.id) {
+    if arrive(server, asked.id) <= server.plan.refuses(asked.id) {
         respond.send_reset(Reason::REFUSED_STREAM);
         return;
     }
+    if intact {
+        process(server, asked.id);
+    }
+    sleep(&server.net, asked.hold_ms).await;
     let status = if intact { 200 } else { 400 };
     let length = if intact { asked.length } else { 0 };
     let head = hyper::Response::builder().status(status).body(()).unwrap();
@@ -573,10 +671,13 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
         }
         let intact = held[..wanted] == pattern(asked.id ^ 0x55, 0, asked.body)[..];
         held.drain(..wanted);
+        if intact {
+            process(server, asked.id);
+        }
         let hold_ms = if server.origin == AFTER_ORIGIN {
             AFTER_HOLD_MS
         } else {
-            H1_ANSWER_MS
+            H1_ANSWER_MS.max(asked.hold_ms)
         };
         sleep(&server.net, hold_ms).await;
         let (status, length) = if intact {
@@ -624,10 +725,61 @@ impl Tor for SimTor {
         let net = Arc::clone(&self.net);
         Box::pin(async move {
             sleep(&net, TOR_OPEN_MS).await;
-            net.connect(SocketAddr::new(SERVER, port))
+            let inner = net
+                .connect(SocketAddr::new(SERVER, port))
                 .await
-                .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))
+                .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))?;
+            let chunk = WRITE_BYTES_MIN + draw(&*net, WRITE_BYTES_SPREAD);
+            Ok(Box::new(Throttled {
+                inner,
+                net,
+                chunk: usize::try_from(chunk).unwrap(),
+                pause: None,
+            }) as Box<dyn ByteStream>)
         })
+    }
+}
+
+struct Throttled {
+    inner: Box<dyn ByteStream>,
+    net: Arc<dyn Net>,
+    chunk: usize,
+    pause: Option<BoxFuture<Result<(), poll_loop::NetError>>>,
+}
+
+impl ByteStream for Throttled {
+    fn poll_read(
+        &mut self,
+        cx: &mut Context<'_>,
+        buf: &mut [u8],
+    ) -> Poll<Result<usize, poll_loop::NetError>> {
+        self.inner.poll_read(cx, buf)
+    }
+
+    fn poll_write(
+        &mut self,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<Result<usize, poll_loop::NetError>> {
+        if let Some(pause) = self.pause.as_mut() {
+            ready!(pause.as_mut().poll(cx)).ok();
+            self.pause = None;
+        }
+        let take = buf.len().min(self.chunk);
+        let written = ready!(self.inner.poll_write(cx, &buf[..take]));
+        if written.is_ok() {
+            let due_ms = self.net.now_ms() + WRITE_PAUSE_MS;
+            self.pause = Some(self.net.sleep_until_ms(due_ms));
+        }
+        Poll::Ready(written)
+    }
+
+    fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), poll_loop::NetError>> {
+        self.inner.poll_close(cx)
+    }
+
+    fn answered(&self) -> Option<bool> {
+        self.inner.answered()
     }
 }
 
@@ -639,12 +791,22 @@ struct Call {
     length: u64,
     body: u64,
     start_ms: u64,
+    hold_ms: u64,
+    cancel_ms: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Got {
+    Intact,
+    Differs,
+    Short,
+    Cancelled,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Report {
     id: u64,
-    answer: Result<bool, ErrorCode>,
+    answer: Result<Got, ErrorCode>,
     done_ms: u64,
 }
 
@@ -668,34 +830,50 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
             length: draw(net, BODY_BYTES_MAX),
             body,
             start_ms: draw(net, START_MS_MAX) + if late { LATE_MS } else { 0 },
+            hold_ms: 0,
+            cancel_ms: (id % CANCEL_EVERY == 5).then(|| draw(net, CANCEL_MS_MAX)),
         });
     }
-    calls.push(Call {
-        id: CALLS + LATE_CALLS,
-        origin: PAIR_ORIGIN,
-        key: None,
-        length: BIG_BYTES,
-        body: 0,
-        start_ms: 0,
-    });
     let patterns = [
-        (LONE_ORIGIN, 0),
-        (PAIR_ORIGIN, 0),
-        (AFTER_ORIGIN, 0),
-        (AFTER_ORIGIN, AFTER_MS),
-        (MEMORY_ORIGIN, 0),
-        (MEMORY_ORIGIN, 0),
-        (MEMORY_ORIGIN, MEMORY_AGAIN_MS),
-        (MEMORY_ORIGIN, MEMORY_AGAIN_MS),
+        (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
+        (LONE_ORIGIN, 0, 0, None, None, 0),
+        (PAIR_ORIGIN, 0, 0, None, None, 0),
+        (AFTER_ORIGIN, 0, 0, None, None, 0),
+        (AFTER_ORIGIN, AFTER_MS, 0, None, None, 0),
+        (MEMORY_ORIGIN, 0, 0, None, None, 0),
+        (MEMORY_ORIGIN, 0, 0, None, None, 0),
+        (MEMORY_ORIGIN, MEMORY_AGAIN_MS, 0, None, None, 0),
+        (MEMORY_ORIGIN, MEMORY_AGAIN_MS, 0, None, None, 0),
+        (LEAD_ORIGIN, 0, LEAD_HOLD_MS, Some(LEAD_CANCEL_MS), None, 0),
+        (LEAD_ORIGIN, 0, 0, None, Some(LEAD_BODY_BYTES), 0),
+        (QUEUE_ORIGIN, 0, QUEUE_HOLD_MS, None, None, 0),
+        (QUEUE_ORIGIN, 0, 0, None, None, 0),
+        (
+            QUEUE_ORIGIN,
+            QUEUE_CANCEL_START_MS,
+            0,
+            Some(QUEUE_CANCEL_MS),
+            None,
+            0,
+        ),
+        (FAIL_ORIGIN, 0, 0, None, None, 0),
+        (FAIL_ORIGIN, 0, 0, None, None, 0),
+        (FAIL_ORIGIN, 0, 0, None, None, 0),
+        (CUT_ORIGIN, 0, 0, None, None, CUT_SMALL_BYTES),
+        (CUT_ORIGIN, 0, 0, None, None, CUT_LARGE_BYTES),
     ];
-    for (at, (origin, start_ms)) in (CALLS + LATE_CALLS + 1..).zip(patterns) {
+    for (at, (origin, start_ms, hold_ms, cancel_ms, length, body)) in
+        (CALLS + LATE_CALLS..).zip(patterns)
+    {
         calls.push(Call {
             id: at,
             origin,
             key: None,
-            length: draw(net, BODY_BYTES_MAX),
-            body: 0,
+            length: length.unwrap_or_else(|| draw(net, BODY_BYTES_MAX)),
+            body,
             start_ms,
+            hold_ms,
+            cancel_ms,
         });
     }
     calls
@@ -703,12 +881,13 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
 
 fn request(call: &Call) -> Request {
     let url = format!(
-        "https://rpc.sim:{}/{}/{}/{}/{}",
+        "https://rpc.sim:{}/{}/{}/{}/{}/{}",
         PORT_BASE + call.origin,
         call.key.unwrap_or("-"),
         call.id,
         call.length,
-        call.body
+        call.body,
+        call.hold_ms
     );
     let request = if call.body == 0 {
         Request::get(url)
@@ -726,19 +905,49 @@ fn request(call: &Call) -> Request {
 
 async fn place(worker: Arc<AnonRpcWorker>, net: Arc<dyn Net>, call: Call) -> Report {
     sleep(&net, call.start_ms).await;
-    let answer = match worker.fetch(request(&call)).await {
-        Ok(response) if response.status() != 200 => Ok(false),
-        Ok(response) => match response.into_body().bytes().await {
-            Ok(bytes) => Ok(bytes == pattern(call.id, 0, call.length)),
-            Err(error) => Err(error.code()),
-        },
-        Err(error) => Err(error.code()),
+    let fetched = fetch_body(&worker, &call);
+    let answer = match call.cancel_ms {
+        None => fetched.await,
+        Some(cancel_ms) => {
+            let mut fetched = Box::pin(fetched);
+            let mut timer = net.sleep_until_ms(net.now_ms() + cancel_ms);
+            poll_fn(|cx| {
+                if let Poll::Ready(answer) = fetched.as_mut().poll(cx) {
+                    return Poll::Ready(answer);
+                }
+                timer.as_mut().poll(cx).map(|_| Ok(Got::Cancelled))
+            })
+            .await
+        }
     };
     Report {
         id: call.id,
         answer,
         done_ms: net.now_ms(),
     }
+}
+
+async fn fetch_body(worker: &AnonRpcWorker, call: &Call) -> Result<Got, ErrorCode> {
+    let response = worker
+        .fetch(request(call))
+        .await
+        .map_err(|error| error.code())?;
+    if response.status() != 200 {
+        return Ok(Got::Differs);
+    }
+    let bytes = response
+        .into_body()
+        .bytes()
+        .await
+        .map_err(|error| error.code())?;
+    let wanted = usize::try_from(call.length).unwrap();
+    Ok(if bytes.len() < wanted {
+        Got::Short
+    } else if bytes == pattern(call.id, 0, call.length) {
+        Got::Intact
+    } else {
+        Got::Differs
+    })
 }
 
 fn faults(seed: u64) -> Faults {
@@ -778,6 +987,7 @@ fn plan(seed: u64, net: &dyn Net) -> Plan {
             100
         },
         hostile: usize::try_from(draw(net, 4)).unwrap(),
+        shutdown: class == Class::Away,
     }
 }
 
@@ -840,6 +1050,14 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
         .unwrap();
     }
     drop(reports);
+    if plan.shutdown {
+        let (closing, closer_net) = (Arc::clone(&worker), Arc::clone(&net));
+        net.spawn(Box::pin(async move {
+            sleep(&closer_net, SHUTDOWN_MS).await;
+            closing.close();
+        }))
+        .unwrap();
+    }
     let deadline = Arc::clone(&net);
     let expected = calls.len();
     let finished = world.block_on(async move {
@@ -876,13 +1094,23 @@ fn judge(
     ledger: &Ledger,
 ) -> Result<(), String> {
     let by_id: BTreeMap<u64, &Report> = reports.iter().map(|report| (report.id, report)).collect();
-    if clean(seed) {
+    if let Some((id, times)) = ledger.processed.iter().find(|(_, times)| **times > 1) {
+        return Err(format!(
+            "a server processed one request twice: id {id}, {times} times"
+        ));
+    }
+    if clean(seed) && !plan.shutdown {
         judge_memory(ledger)?;
+        judge_failed_leader(plan, calls, &by_id)?;
+    }
+    if clean(seed) && plan.class != Class::Away {
+        judge_patterns(ledger)?;
     }
     for call in calls {
         let Some(report) = by_id.get(&call.id) else {
             return Err(format!("a call never settled: {call:?}"));
         };
+        judge_sharing(seed, plan, call, report, ledger)?;
         let shared = on_h2(ledger, call)
             && calls.iter().any(|other| {
                 other.id != call.id
@@ -908,10 +1136,7 @@ fn judge(
         }
     }
     if clean(seed) {
-        judge_connections(plan, ledger)?;
-    }
-    if clean(seed) && plan.class != Class::Away {
-        judge_patterns(ledger)?;
+        judge_connections(plan, calls, ledger)?;
     }
     Ok(())
 }
@@ -970,6 +1195,56 @@ fn judge_memory(ledger: &Ledger) -> Result<(), String> {
     Ok(())
 }
 
+fn judge_failed_leader(
+    plan: Plan,
+    calls: &[Call],
+    by_id: &BTreeMap<u64, &Report>,
+) -> Result<(), String> {
+    let failed: Vec<&Report> = calls
+        .iter()
+        .filter(|call| call.origin == FAIL_ORIGIN)
+        .filter(|call| !plan.resets(call.id) && plan.refuses(call.id) < 2)
+        .filter_map(|call| by_id.get(&call.id).copied())
+        .filter(|report| report.answer != Ok(Got::Intact))
+        .collect();
+    if failed.len() > 1 {
+        return Err(format!("a waiting call failed with its leader: {failed:?}"));
+    }
+    Ok(())
+}
+
+fn judge_sharing(
+    seed: u64,
+    plan: Plan,
+    call: &Call,
+    report: &Report,
+    ledger: &Ledger,
+) -> Result<(), String> {
+    if ledger.tries.get(&call.id).is_some_and(|tries| *tries > 2) {
+        return Err(format!("a call reached a server three times: {call:?}"));
+    }
+    if report.answer == Ok(Got::Short) {
+        return Err(format!(
+            "a short body read as complete: {call:?} {report:?}"
+        ));
+    }
+    let reached = ledger
+        .records
+        .iter()
+        .any(|record| record.ids.contains(&call.id));
+    if clean(seed) && call.origin == QUEUE_ORIGIN && call.cancel_ms.is_some() && reached {
+        return Err(format!("a cancelled call reached the server: {call:?}"));
+    }
+    let before_shutdown = !plan.shutdown || report.done_ms < SHUTDOWN_MS;
+    let partner = call.origin == LEAD_ORIGIN && call.cancel_ms.is_none();
+    if partner && clean(seed) && before_shutdown && report.answer != Ok(Got::Intact) {
+        return Err(format!(
+            "a call failed when its leader was dropped: {call:?} {report:?}"
+        ));
+    }
+    Ok(())
+}
+
 fn judge_call(
     seed: u64,
     plan: Plan,
@@ -977,8 +1252,18 @@ fn judge_call(
     report: &Report,
     (shared, known_http1): (bool, bool),
 ) -> Result<(), String> {
-    if report.answer == Ok(false) {
+    if report.answer == Ok(Got::Differs) {
         return Err(format!("a body differed: {call:?}"));
+    }
+    let refused_twice = plan.refuses(call.id) == 2;
+    let after_shutdown = plan.shutdown && report.done_ms >= SHUTDOWN_MS;
+    if report.answer == Ok(Got::Cancelled)
+        || after_shutdown
+        || refused_twice
+        || call.origin == FAIL_ORIGIN
+        || call.origin == CUT_ORIGIN
+    {
+        return Ok(());
     }
     let waited = report.done_ms.saturating_sub(call.start_ms) >= 2 * H1_HANDSHAKE_MS;
     match plan.role(call.origin) {
@@ -1003,7 +1288,12 @@ fn judge_call(
     }
 }
 
-fn judge_connections(plan: Plan, ledger: &Ledger) -> Result<(), String> {
+fn judge_connections(plan: Plan, calls: &[Call], ledger: &Ledger) -> Result<(), String> {
+    let cancelled: BTreeSet<(u16, &str)> = calls
+        .iter()
+        .filter(|call| call.cancel_ms.is_some())
+        .map(|call| (call.origin, call.key.unwrap_or("-")))
+        .collect();
     let mut counts: BTreeMap<(u16, &str), u32> = BTreeMap::new();
     for record in &ledger.records {
         let Some(key) = record.keys.first() else {
@@ -1020,7 +1310,12 @@ fn judge_connections(plan: Plan, ledger: &Ledger) -> Result<(), String> {
         }
     }
     for ((origin, key), connections) in counts {
-        if plan.role(origin) == Role::Normal && plan.class != Class::Away && connections > 1 {
+        let left = cancelled.contains(&(origin, key));
+        if plan.role(origin) == Role::Normal
+            && plan.class != Class::Away
+            && !left
+            && connections > 1
+        {
             return Err(format!(
                 "an origin and key took two connections that offer h2: origin {origin}, key {key}, {connections}"
             ));

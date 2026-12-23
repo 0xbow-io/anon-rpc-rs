@@ -9,4 +9,4 @@ pub const INTERIM_HEADS_MAX: u32 = 16;
 pub const IDLE_FRAMES_MAX: u32 = 128;
 pub const ANSWERS_UNSENT_MAX: u32 = 32;
 pub const PINGS_UNANSWERED_MAX: u32 = 4;
-pub const REQUEST_FIELDS_MAX: usize = 100;
+pub const REQUEST_FIELDS_MAX: usize = 101;

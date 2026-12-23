@@ -115,6 +115,7 @@ pub(crate) enum Fit {
 struct Core {
     closed: AtomicBool,
     keyed_epoch: AtomicU64,
+    leads: AtomicU64,
 }
 
 pub(crate) struct Shelf {
@@ -137,7 +138,6 @@ struct Held {
     idle: Vec<Idle>,
     known: Vec<Known>,
     ways: Vec<Kept>,
-    leads: u64,
 }
 
 thread_local! {
@@ -179,6 +179,7 @@ impl Shelf {
             core: Arc::new(Core {
                 closed: AtomicBool::new(false),
                 keyed_epoch: AtomicU64::new(0),
+                leads: AtomicU64::new(0),
             }),
         }
     }
@@ -332,16 +333,16 @@ impl Shelf {
                 return None;
             }
             let (sender, waiters) = mpsc::channel(WAITERS_MAX);
-            mine.leads = mine.leads.wrapping_add(1);
+            let lead = core.leads.fetch_add(1, Ordering::Relaxed);
             mine.ways.push(Kept {
                 origin: origin.clone(),
                 keyed_epoch: core.epoch_of(origin),
-                way: Way::Connecting(sender, mine.leads),
+                way: Way::Connecting(sender, lead),
             });
             Some(Link::Lead(Leading {
                 waiters,
                 first: None,
-                lead: mine.leads,
+                lead,
                 alone,
             }))
         })
@@ -529,7 +530,6 @@ fn mine<'h>(core: &Arc<Core>, held: &'h mut Vec<Held>) -> Option<&'h mut Held> {
                 idle: Vec::new(),
                 known: Vec::new(),
                 ways: Vec::new(),
-                leads: 0,
             });
             held.last_mut()
         }
