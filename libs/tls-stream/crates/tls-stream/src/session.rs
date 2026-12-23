@@ -26,7 +26,8 @@ pub(crate) enum Request {
 }
 
 pub(crate) enum Answer {
-    Connected(Option<Box<KnownChain>>),
+    Learned(Box<KnownChain>),
+    Connected,
     Read(Vec<u8>, usize),
     ReadEnd(Vec<u8>),
     Wrote(Vec<u8>),
@@ -84,7 +85,6 @@ enum Step {
 
 struct Session<'c, S> {
     client: TlsClient<'c>,
-    learned: Receiver<Box<KnownChain>>,
     stream: S,
     mailbox: Mailbox,
     #[cfg(feature = "sim")]
@@ -117,7 +117,7 @@ pub(crate) async fn run<S: ByteStream>(
         );
     }
     let provider = Floor::new(SeamEntropy(net));
-    let (trust, learned) = Trust::new(Arc::clone(&config.roots), known);
+    let trust = Trust::new(Arc::clone(&config.roots), known, mailbox.answers.clone());
     let client_config = Config {
         cipher_suites: &SUITES,
         groups: &GROUPS,
@@ -128,7 +128,7 @@ pub(crate) async fn run<S: ByteStream>(
     };
     match Client::with_tls12(&provider, client_config, name.server_name(), None) {
         Ok(client) => {
-            let mut session = Session::new(client, learned, stream, mailbox, config);
+            let mut session = Session::new(client, stream, mailbox, config);
             poll_fn(|cx| session.poll(cx)).await;
         }
         Err(error) => mailbox.answer(Answer::Failed(TlsError::from_client(error))),
@@ -136,18 +136,11 @@ pub(crate) async fn run<S: ByteStream>(
 }
 
 impl<'c, S: ByteStream> Session<'c, S> {
-    fn new(
-        client: TlsClient<'c>,
-        learned: Receiver<Box<KnownChain>>,
-        stream: S,
-        mailbox: Mailbox,
-        config: Arc<TlsConfig>,
-    ) -> Self {
+    fn new(client: TlsClient<'c>, stream: S, mailbox: Mailbox, config: Arc<TlsConfig>) -> Self {
         #[cfg(not(feature = "sim"))]
         drop(config);
         Self {
             client,
-            learned,
             stream,
             mailbox,
             #[cfg(feature = "sim")]
@@ -259,8 +252,7 @@ impl<'c, S: ByteStream> Session<'c, S> {
     fn after_flush(&mut self, cx: &mut Context<'_>) -> Result<Option<Step>, TlsError> {
         if self.phase == Phase::Connected && !self.announced {
             self.announced = true;
-            let learned = self.learned.try_recv().ok();
-            self.mailbox.answer(Answer::Connected(learned));
+            self.mailbox.answer(Answer::Connected);
             return Ok(Some(Step::Progress));
         }
         if let Some(data) = self.sealed.take() {

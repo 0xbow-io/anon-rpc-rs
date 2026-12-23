@@ -1,6 +1,6 @@
 use std::fmt;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::mpsc::SyncSender;
 
 use sha2_hmac::{SHA256_LEN, Sha256};
 use tls_client::messages::MAX_CERTIFICATES;
@@ -10,6 +10,8 @@ use x509_verify::cert::Certificate;
 use x509_verify::path::ReferenceId;
 use x509_verify::signature::Verifier;
 use x509_verify::{DateTime, Error};
+
+use crate::session::Answer;
 
 const DOMAIN: &[u8] = b"tls-stream known chain\0";
 
@@ -40,21 +42,20 @@ impl KnownChain {
 pub(crate) struct Trust {
     roots: Arc<Roots>,
     known: Option<KnownChain>,
-    learned: SyncSender<Box<KnownChain>>,
+    answers: SyncSender<Answer>,
 }
 
 impl Trust {
     pub(crate) fn new(
         roots: Arc<Roots>,
         known: Option<KnownChain>,
-    ) -> (Self, Receiver<Box<KnownChain>>) {
-        let (learned, receiver) = sync_channel(1);
-        let trust = Self {
+        answers: SyncSender<Answer>,
+    ) -> Self {
+        Self {
             roots,
             known,
-            learned,
-        };
-        (trust, receiver)
+            answers,
+        }
     }
 }
 
@@ -132,7 +133,11 @@ impl ServerVerifier for Trust {
             "a chain that passed now holds now"
         );
         if let Some(learned) = learned {
-            self.learned.try_send(Box::new(learned)).ok();
+            let sent = self.answers.try_send(Answer::Learned(Box::new(learned)));
+            assert!(
+                sent.is_ok(),
+                "the answer queue holds the learned chain beside the handshake's outcome"
+            );
         }
         Ok(())
     }

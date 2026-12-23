@@ -169,13 +169,19 @@ impl<S> TlsStream<S> {
 
     fn take(&mut self, answer: Answer) {
         match answer {
-            Answer::Connected(learned) => {
+            Answer::Learned(learned) => {
+                assert!(
+                    matches!(self.life, Life::Handshaking),
+                    "a chain is learned during the handshake"
+                );
+                self.learned = Some(learned);
+            }
+            Answer::Connected => {
                 assert!(
                     matches!(self.life, Life::Handshaking),
                     "a session connects once"
                 );
                 self.life = Life::Open;
-                self.learned = learned;
             }
             Answer::Read(buffer, count) => self.take_read(buffer, count),
             Answer::ReadEnd(buffer) => {
