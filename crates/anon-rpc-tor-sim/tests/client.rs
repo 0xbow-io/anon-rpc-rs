@@ -118,6 +118,11 @@ fn large_fails(seed: u64) -> bool {
     matches!(verdict(&outcome), Verdict::Fail(_))
 }
 
+fn large_onion_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::large_onion_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
 fn dead_fallbacks_fail(seed: u64) -> bool {
     let outcome = client::run_plan(seed, client::dead_fallbacks_plan(seed));
     matches!(verdict(&outcome), Verdict::Fail(_))
@@ -334,6 +339,11 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             .iter()
             .find(|&&seed| canary_fails(name, seed))
             .or_else(|| LARGE_SEEDS.iter().find(|&&seed| large_fails(seed)))
+            .or_else(|| {
+                LARGE_ONION_SEEDS
+                    .iter()
+                    .find(|&&seed| large_onion_fails(seed))
+            })
             .or_else(|| {
                 DEAD_FALLBACK_SEEDS
                     .iter()

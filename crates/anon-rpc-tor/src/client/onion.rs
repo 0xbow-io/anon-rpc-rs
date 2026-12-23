@@ -3,12 +3,13 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::net::{IpAddr, SocketAddr};
 
-use super::circ::{CircId, EMPTY_EXTENSIONS, Launch, Purpose, circuit_params, request_hops};
+use super::circ::{CircId, EMPTY_EXTENSIONS, Launch, Purpose, request_hops, requested};
 use super::fetch::{Doc, FetchError, Source};
 use super::netdir::{FLOWCTRL_CC, HopKind, HopSpec, NetDir, RELAY_NTOR_V3, supports};
 use super::span::Component;
 use super::stream::{PendingOpen, guard_pick_kind, path_kind};
 use super::{Client, IsolationKey, Transport, Work};
+use crate::congestion::CongestionControl;
 use crate::congestion::params::{CircuitParams, NetParams as CcParams, PathKind};
 use crate::handshake::{Ntor3Key, NtorKey};
 use crate::kind::Kind;
@@ -342,9 +343,13 @@ fn onion_key_of(spec: &HopSpec) -> [u8; KEY_LEN] {
     }
 }
 
-fn onion_params(net: &NetDir) -> CircuitParams {
-    let mut params = circuit_params(&net.param_pairs(), false);
-    params.use_fixed_window();
+fn onion_params(net: &NetDir, last: Option<&HopSpec>) -> CircuitParams {
+    let cc = CcParams::from_pairs(&net.param_pairs()).unwrap_or(CcParams::DEFAULTS);
+    let mut params = CircuitParams::new(&cc, PathKind::Onion);
+    let negotiated = last.is_some_and(|spec| requested(spec).congestion_control());
+    if !negotiated || sim_canary!("client-onion-keeps-fixed-window") {
+        params.use_fixed_window();
+    }
     params
 }
 
@@ -760,7 +765,7 @@ impl<T: Transport> Client<T> {
         }
         hops.extend(target);
         request_hops(&mut hops, &net.param_pairs());
-        let params = onion_params(net);
+        let params = onion_params(net, hops.last());
         self.store_guards();
         self.launch(Launch {
             purpose,
@@ -991,6 +996,8 @@ impl<T: Transport> Client<T> {
             .map_err(|error| error.kind())?;
         if let Some(circ) = self.circs.get_mut(id) {
             circ.joined = true;
+            circ.params.use_fixed_window();
+            circ.cc = Some(CongestionControl::new(&circ.params));
         }
         Ok(())
     }

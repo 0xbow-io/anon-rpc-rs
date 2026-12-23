@@ -275,7 +275,13 @@ while let Some(output) = client.poll_output() {
   because a write past it ends the stream with `BadApiUsage`.
 - Congestion control is requested at every ntor v3 hop that lists
   `FlowCtrl=2` when the consensus picks Vegas, as Arti requests it.
-  Otherwise the circuit uses the fixed window.
+  Otherwise the circuit uses the fixed window. The last hop of a
+  descriptor, introduction or rendezvous circuit runs Vegas with the
+  consensus's `cc_vegas_*_onion` values, as Arti's
+  `onion_circparams_from_netparams` does. After the join, a rendezvous
+  circuit uses the fixed window with the service, because the client
+  sends no congestion control request in `INTRODUCE1`; Arti does the
+  same without its `negotiate-extensions` feature.
 - Counter Galois Onion relay crypto (proposal 359) is requested at each
   hop that gets congestion control and lists `Relay=5` and `Relay=6`, as
   Arti requests it. That hop's cells use relay cell format 1 and its

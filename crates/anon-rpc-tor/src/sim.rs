@@ -40,6 +40,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client asks a relay that offers CGO for tor1 relay crypto.",
     },
     Canary {
+        name: "client-onion-keeps-fixed-window",
+        sentence: "An onion circuit keeps the fixed window at a last hop that runs congestion control.",
+    },
+    Canary {
         name: "channel-skip-tls",
         sentence: "The channel trusts the TLS certificate the CERTS cell does not certify.",
     },
