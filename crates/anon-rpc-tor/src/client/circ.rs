@@ -600,8 +600,17 @@ impl<T: Transport> Client<T> {
         self.defer(Work::CircuitLost(id, kind));
     }
 
-    pub(crate) fn circuits_lost(&mut self, conn: ConnId, kind: Kind) {
+    pub(crate) fn circuits_lost(&mut self, conn: ConnId, channel_kind: Kind, circuit_kind: Kind) {
         for id in self.circs.on_conn(conn) {
+            let directory = self
+                .circs
+                .get(id)
+                .is_some_and(|circ| circ.purpose == Purpose::Dir);
+            let kind = if directory {
+                channel_kind
+            } else {
+                circuit_kind
+            };
             self.drop_circuit(id, kind, false, &alloc::format!("{} channel", kind.name()));
         }
     }

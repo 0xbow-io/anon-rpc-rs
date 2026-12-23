@@ -18,6 +18,7 @@ pub enum Expect {
     Waits(Kind),
     Outage(Outage),
     OpensOrTimesOut,
+    StreamsCut(Kind),
 }
 
 pub fn expect(fault: Fault) -> Expect {
@@ -30,6 +31,7 @@ pub fn expect(fault: Fault) -> Expect {
         Fault::AllCachesLying => Expect::Waits(Kind::TorDirectoryError),
         Fault::Outage(outage) => Expect::Outage(outage),
         Fault::SilentRelay { .. } | Fault::SlowerThanHistory => Expect::OpensOrTimesOut,
+        Fault::GuardHangsUp => Expect::StreamsCut(Kind::CircuitCollapse),
         _ => Expect::Bootstraps,
     }
 }
@@ -59,6 +61,7 @@ fn exercised(outcome: &Outcome) -> bool {
             .any(|relay| (FALLBACKS_FROM + 2..FALLBACKS_FROM + FALLBACKS).contains(relay)),
         Fault::SilentRelay { .. } => observed.stalled > 0,
         Fault::Outage(_) => observed.down_connects > 0,
+        Fault::GuardHangsUp => observed.hung_up_ms.is_some(),
         Fault::SilentExit { relay } => observed
             .events
             .iter()
@@ -309,6 +312,14 @@ pub fn check_progress(progress: &[String], skewed: bool) -> Result<(), String> {
 }
 
 fn check_opens(outcome: &Outcome, timeouts_allowed: bool) -> Result<(), String> {
+    check_opens_cut(outcome, timeouts_allowed, None)
+}
+
+fn check_opens_cut(
+    outcome: &Outcome,
+    timeouts_allowed: bool,
+    cut: Option<Kind>,
+) -> Result<(), String> {
     let observed = &outcome.observed;
     if let Some(kind) = observed.boot_failure {
         return Err(format!("bootstrap failed {kind:?}"));
@@ -333,8 +344,16 @@ fn check_opens(outcome: &Outcome, timeouts_allowed: bool) -> Result<(), String> 
             None => {}
         }
         let stream = observed.opened.get(request);
-        if let Some(Some(kind)) = stream.and_then(|stream| observed.ended.get(&stream.0)) {
-            return Err(format!("request {request} ended {kind:?}"));
+        match stream.and_then(|stream| observed.ended.get(&stream.0)) {
+            Some(Some(kind)) if Some(*kind) == cut => {
+                let echoed = observed.echoed.get(request).map_or(&[][..], Vec::as_slice);
+                if !sent.starts_with(echoed) {
+                    return Err(format!("request {request} echoed other bytes than it sent"));
+                }
+                continue;
+            }
+            Some(Some(kind)) => return Err(format!("request {request} ended {kind:?}")),
+            _ => {}
         }
         if observed.echoed.get(request) != Some(sent) {
             return Err(format!("request {request} echoed other bytes than it sent"));
@@ -902,6 +921,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
         Expect::OpensOrTimesOut => {
             check_opens(outcome, true).and_then(|()| check_one_attempt(outcome))
         }
+        Expect::StreamsCut(kind) => check_opens_cut(outcome, false, Some(kind)),
     }
     .and_then(|()| check_restart_waits(outcome))
     .and_then(|()| check_isolation(outcome))

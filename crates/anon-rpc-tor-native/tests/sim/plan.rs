@@ -208,6 +208,7 @@ pub fn network_plan(plan: &Plan) -> client::Plan {
         idle_ms: 0,
         exit: client::Exit::Close,
         joining: Vec::new(),
+        latency_ms: 0,
     }
 }
 

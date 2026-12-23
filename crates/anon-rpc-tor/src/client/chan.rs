@@ -239,7 +239,15 @@ impl<T: Transport> Client<T> {
         self.span(Component::Channel, "failed", kind.name());
         self.emit(Output::Close { conn });
         self.boot_note_channel(chan.open, kind);
-        self.circuits_lost(conn, kind);
+        let collapsed = chan.open
+            && kind == Kind::TorAccessFailed
+            && !sim_canary!("client-lost-channel-reads-unreached");
+        let circuit_kind = if collapsed {
+            Kind::CircuitCollapse
+        } else {
+            kind
+        };
+        self.circuits_lost(conn, kind, circuit_kind);
     }
 
     pub(crate) fn on_received(&mut self, conn: ConnId, bytes: &[u8]) {
