@@ -7,7 +7,7 @@ use anon_rpc_tor_native::{Area, CONNECT_MS_MAX};
 use anon_rpc_tor_sim::relay::Event as RelayEvent;
 use anon_rpc_tor_sim::verdict::onion_expect;
 
-use crate::plan::Fault;
+use crate::plan::{Fault, Upgrade};
 use crate::run::{ONION_OPEN, Opened, Outcome};
 
 const WAIT_STATUS: &str = "waiting to retry the directory: ";
@@ -308,6 +308,98 @@ fn check_warm(outcome: &Outcome) -> Result<(), String> {
     }
 }
 
+fn dir_requests(outcome: &Outcome, part: &str) -> usize {
+    outcome
+        .observed
+        .relay_events
+        .iter()
+        .filter(|event| matches!(event, RelayEvent::DirRequest { path, .. } if path.contains(part)))
+        .count()
+}
+
+fn check_planted_guards(outcome: &Outcome) -> Result<(), String> {
+    let files = &outcome.observed.files;
+    let guards = files
+        .map
+        .get(&(Area::State, String::from("guards")))
+        .and_then(|bytes| state::decode_guards(bytes).ok())
+        .ok_or_else(|| String::from("the upgrade left no readable guard state"))?;
+    for planted in &outcome.observed.planted {
+        let Some(guard) = guards
+            .sample()
+            .iter()
+            .find(|guard| guard.ids == planted.ids)
+        else {
+            return Err(String::from(
+                "the upgrade dropped a guard the older release chose",
+            ));
+        };
+        let confirmed_kept = planted
+            .confirmed_at_s
+            .is_none_or(|at_s| guard.confirmed_at_s == Some(at_s));
+        if guard.added_at_s != planted.added_at_s || !confirmed_kept {
+            return Err(String::from(
+                "the upgrade changed a guard's sampled or confirmed date",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_upgrade(outcome: &Outcome) -> Result<(), String> {
+    let Some(kind) = outcome.plan.upgrade else {
+        return Ok(());
+    };
+    let observed = &outcome.observed;
+    if observed.boot != Some(Ok(())) {
+        return Err(format!(
+            "the first start after the upgrade ended {:?}",
+            observed.boot
+        ));
+    }
+    if observed.warm_old_reads != Some(0) {
+        return Err(format!(
+            "the start after the upgrade read the older release's files {:?} times",
+            observed.warm_old_reads
+        ));
+    }
+    let kept = (Area::State, anon_rpc_tor::upgrade::ARTI_GUARDS.to_owned());
+    if !observed.files.map.contains_key(&kept) {
+        return Err(String::from(
+            "the upgrade deleted the older release's guards",
+        ));
+    }
+    match kind {
+        Upgrade::Valid => {
+            let fetched = dir_requests(outcome, "consensus") + dir_requests(outcome, "/micro/");
+            if fetched > 0 {
+                return Err(format!(
+                    "a valid imported cache still fetched {fetched} documents"
+                ));
+            }
+            let old_db = (Area::Cache, anon_rpc_tor::upgrade::ARTI_DIR_DB.to_owned());
+            if observed.files.map.contains_key(&old_db) {
+                return Err(String::from("the imported directory cache was left behind"));
+            }
+            check_planted_guards(outcome)
+        }
+        Upgrade::Stale => {
+            let at = |component: &str, event: &str| {
+                observed
+                    .spans
+                    .iter()
+                    .position(|span| span.component == component && span.event == event)
+            };
+            let fetched = at("fetch", "fetch-consensus");
+            if fetched.is_none() || fetched > at("boot", "bootstrap") {
+                return Err(String::from("a stale imported consensus was used"));
+            }
+            check_planted_guards(outcome)
+        }
+        Upgrade::Torn | Upgrade::TooLarge => Ok(()),
+    }
+}
+
 fn check_idle(outcome: &Outcome) -> Result<(), String> {
     if !outcome.plan.idle || !booted(outcome) {
         return Ok(());
@@ -378,7 +470,8 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
         .and_then(|()| check_full_disk(outcome))
         .and_then(|()| check_idle(outcome))
         .and_then(|()| check_deadlines(outcome))
-        .and_then(|()| check_warm(outcome));
+        .and_then(|()| check_warm(outcome))
+        .and_then(|()| check_upgrade(outcome));
     match (checked, unexercised(outcome)) {
         (Err(reason), _) => Verdict::Fail(reason),
         (Ok(()), Some(reason)) => Verdict::Inconclusive(reason),

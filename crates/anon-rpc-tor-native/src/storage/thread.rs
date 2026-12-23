@@ -51,7 +51,10 @@ fn serve(mut keeper: Keeper<Box<dyn Disk>>, mut inbox: mpsc::Receiver<Job>) {
 
 fn run(keeper: &mut Keeper<Box<dyn Disk>>, job: Job) {
     match job {
-        Job::Load(key, reply) => drop(reply.send(keeper.load(key))),
+        Job::Load(key, reply) => {
+            drop(reply.send(keeper.load(key)));
+            keeper.settle();
+        }
         Job::Store(key, bytes, reply) => drop(reply.send(keeper.store(key, &bytes))),
         Job::MoveAside(reply) => drop(reply.send(keeper.move_aside())),
     }

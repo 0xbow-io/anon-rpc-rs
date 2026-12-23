@@ -22,6 +22,7 @@ use crate::rng::RetriesExhausted;
 pub(crate) const DIR_ATTEMPTS_MAX: u32 = 8;
 pub(crate) const TEXT_LEN_MAX: usize = dir::DOCUMENTS_LEN_MAX;
 const MD_TEXT_MARGIN_DIVISOR: usize = 4;
+const LOADED_MDS_CHUNK_LEN: usize = 512;
 pub(crate) const CERTS_MAX: usize = dir::AUTHORITY_ENTRIES_MAX;
 pub(crate) const PREEMPTIVE_CIRCUITS: usize = 2;
 pub(crate) const PREEMPTIVE_PORT: u16 = 443;
@@ -1001,11 +1002,7 @@ impl<T: Transport> Client<T> {
     }
 
     fn install_loaded(&mut self, mut net: NetDir) {
-        let mut found = parse_mds(&self.boot.mds_text, None);
-        if sim_canary!("client-skip-md-digest") {
-            found = take_strays(found, &net.missing_digests());
-        }
-        net.add_microdescs(&found);
+        add_loaded_mds(&mut net, &self.boot.mds_text);
         let missing = net.missing_by_bandwidth();
         let want = u32::try_from(net.relays().len()).unwrap_or(u32::MAX);
         let enough =
@@ -1238,6 +1235,27 @@ fn cert_text<'a>(text: &'a str, cert: &VerifiedAuthCert<'_>) -> &'a str {
             })
         })
         .map_or("", |document| document.text)
+}
+
+fn add_loaded_mds(net: &mut NetDir, text: &str) {
+    let mut documents = dir::microdescs(text).take(super::netdir::MICRODESCS_MAX);
+    for _ in 0..super::netdir::MICRODESCS_MAX.div_ceil(LOADED_MDS_CHUNK_LEN) {
+        let mut found = BTreeMap::new();
+        let mut taken = 0usize;
+        for document in documents.by_ref().take(LOADED_MDS_CHUNK_LEN) {
+            taken += 1;
+            if let Ok(md) = document.parsed {
+                found.insert(dir::microdesc_digest(document.text), md_of(&md));
+            }
+        }
+        if taken == 0 {
+            return;
+        }
+        if sim_canary!("client-skip-md-digest") {
+            found = take_strays(found, &net.missing_digests());
+        }
+        net.add_microdescs(&found);
+    }
 }
 
 fn take_strays(

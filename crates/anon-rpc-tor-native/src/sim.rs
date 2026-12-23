@@ -68,4 +68,24 @@ pub const CANARIES: &[Canary] = &[
         name: "ignore-handshake-deadline",
         sentence: "The deadline covers the TCP connect but not the link TLS and handshake after it.",
     },
+    Canary {
+        name: "upgrade-every-start",
+        sentence: "The driver reads the state an older release left on every start, not only until its own state exists.",
+    },
+    Canary {
+        name: "upgrade-skips-guards",
+        sentence: "The first start after an upgrade drops the guards the older release chose.",
+    },
+    Canary {
+        name: "upgrade-skips-cache",
+        sentence: "The first start after an upgrade ignores the directory cache the older release kept.",
+    },
+    Canary {
+        name: "upgrade-bad-file-fails",
+        sentence: "An unreadable directory cache from an older release fails the start instead of starting cold.",
+    },
+    Canary {
+        name: "upgrade-removes-state",
+        sentence: "The upgrade deletes the guards the older release saved, so a rollback picks new guards.",
+    },
 ];

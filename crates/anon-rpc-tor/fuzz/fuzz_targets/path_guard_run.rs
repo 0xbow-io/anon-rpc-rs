@@ -393,6 +393,7 @@ impl Run<'_> {
 
     fn compare_confirmed(&mut self) {
         let json = arti_json(&self.arti, &self.state);
+        compare_import(&json);
         let theirs: Vec<[u8; 20]> = json["default"]["confirmed"]
             .as_array()
             .expect("confirmed list")
@@ -408,4 +409,37 @@ impl Run<'_> {
             .collect();
         assert_eq!(ours, theirs, "the confirmed lists match in order");
     }
+}
+
+fn unix_s(value: &serde_json::Value) -> Option<u64> {
+    let text = value.as_str()?;
+    let time = humantime::parse_rfc3339(text).expect("rfc3339");
+    Some(
+        time.duration_since(SystemTime::UNIX_EPOCH)
+            .expect("after epoch")
+            .as_secs(),
+    )
+}
+
+fn compare_import(json: &serde_json::Value) {
+    let text = serde_json::to_string_pretty(json).expect("serializable");
+    let set = anon_rpc_tor::upgrade::guard_set(text.as_bytes())
+        .expect("the importer reads the guard state Arti wrote");
+    let theirs = json["default"]["guards"].as_array().expect("guard list");
+    let usable: Vec<&serde_json::Value> = theirs.iter().filter(|g| g["disabled"].is_null()).collect();
+    assert_eq!(set.sample().len(), usable.len(), "the importer keeps every usable guard");
+    for (ours, theirs) in set.sample().iter().zip(usable) {
+        assert_eq!(ours.ids.rsa, rsa_of(&theirs["id"]), "the sample order holds");
+        assert_eq!(Some(ours.added_at_s), unix_s(&theirs["added_at"]), "the sampled date holds");
+        assert_eq!(ours.confirmed_at_s, unix_s(&theirs["confirmed_at"]), "the confirmed date holds");
+        assert_eq!(ours.unlisted_since_s, unix_s(&theirs["unlisted_since"]), "the unlisted date holds");
+    }
+    let confirmed: Vec<[u8; 20]> = json["default"]["confirmed"]
+        .as_array()
+        .expect("confirmed list")
+        .iter()
+        .map(rsa_of)
+        .collect();
+    let imported: Vec<[u8; 20]> = set.confirmed().iter().map(|ids| ids.rsa).collect();
+    assert_eq!(imported, confirmed, "the confirmed order holds");
 }
