@@ -38,6 +38,23 @@ struct Returned {
     count: usize,
 }
 
+struct Received {
+    buffer: Vec<u8>,
+    at: usize,
+    end: usize,
+}
+
+impl Received {
+    fn holding(buffer: Vec<u8>, count: usize) -> Option<Self> {
+        assert!(count <= buffer.len(), "a read fills at most its buffer");
+        (count > 0).then_some(Self {
+            buffer,
+            at: 0,
+            end: count,
+        })
+    }
+}
+
 pub struct TlsStream<S> {
     driver: Option<Driver>,
     requests: SyncSender<Request>,
@@ -47,12 +64,9 @@ pub struct TlsStream<S> {
     life: Life,
     reading: Reading,
     writing: bool,
-    received: Option<Vec<u8>>,
-    received_at: usize,
-    received_end: usize,
+    received: Option<Received>,
     lent: bool,
     returned: Option<Returned>,
-    spare_write: Option<Vec<u8>>,
     read_bytes: usize,
     handshake_ms: u64,
     learned: Option<Box<KnownChain>>,
@@ -101,11 +115,8 @@ pub async fn connect_known<S: ByteStream>(
         reading: Reading::Idle,
         writing: false,
         received: None,
-        received_at: 0,
-        received_end: 0,
         lent: false,
         returned: None,
-        spare_write: None,
         read_bytes: READ_BYTES_FIRST,
         handshake_ms: 0,
         learned: None,
@@ -178,7 +189,7 @@ impl<S> TlsStream<S> {
             Answer::Wrote(data) => {
                 assert!(self.writing, "a write's answer follows its request");
                 self.writing = false;
-                self.spare_write = Some(data);
+                drop(data);
             }
             Answer::Closed => {
                 assert!(
@@ -222,16 +233,12 @@ impl<S> TlsStream<S> {
             self.returned = Some(Returned { buffer, count });
             return;
         }
-        self.received = Some(buffer);
-        self.received_at = 0;
-        self.received_end = count;
+        self.received = Received::holding(buffer, count);
     }
 
     fn reclaim(&mut self) {
         if let Some(Returned { buffer, count }) = self.returned.take() {
-            self.received = Some(buffer);
-            self.received_at = 0;
-            self.received_end = count;
+            self.received = Received::holding(buffer, count);
         }
     }
 
@@ -244,14 +251,15 @@ impl<S> TlsStream<S> {
     }
 
     fn take_received(&mut self, out: &mut [u8]) -> Option<usize> {
-        let received = self.received.as_ref()?;
-        let held = received.get(self.received_at..self.received_end)?;
-        if held.is_empty() {
-            return None;
-        }
+        let received = self.received.as_mut()?;
+        let held = received.buffer.get(received.at..received.end)?;
+        assert!(!held.is_empty(), "a held read keeps unread octets");
         let count = held.len().min(out.len());
         out.get_mut(..count)?.copy_from_slice(held.get(..count)?);
-        self.received_at += count;
+        received.at += count;
+        if received.at == received.end {
+            self.received = None;
+        }
         Some(count)
     }
 
@@ -260,10 +268,7 @@ impl<S> TlsStream<S> {
             return;
         }
         let size = wanted.min(self.read_bytes);
-        let buffer = match self.received.take() {
-            Some(buffer) if buffer.len() >= size => buffer,
-            Some(_) | None => vec![0; size],
-        };
+        let buffer = vec![0; size];
         self.reading = Reading::Waiting;
         self.send(Request::Read(buffer));
     }
@@ -376,9 +381,7 @@ impl<S: ByteStream> ByteStream for TlsStream<S> {
             return Poll::Pending;
         }
         let count = buf.len().min(PLAINTEXT_CHUNK_BYTES);
-        let mut data = self.spare_write.take().unwrap_or_default();
-        data.clear();
-        data.extend_from_slice(buf.get(..count).unwrap_or_default());
+        let data = buf.get(..count).unwrap_or_default().to_vec();
         self.writing = true;
         self.send(Request::Write(data));
         self.drive(cx);

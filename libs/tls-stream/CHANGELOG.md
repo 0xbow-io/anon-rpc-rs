@@ -18,3 +18,4 @@ The tls-stream library has no release, and its API might change before 0.1.0.
 
 - A handshake draws its random bytes from a 256-byte pool filled once per session, where it asked the seam five times.
 - A copied read starts its buffer at 4 KiB and widens it to a full record only after a read fills it, so an idle connection holds less.
+- A session reads the transport into one scratch buffer on its thread's stack and keeps only the bytes past the end of a record, in a buffer sized to them. The handle drops a read buffer once its bytes are taken and a write's copy once it is sealed, and the session asks `tls-client` to drop its empty buffers each time it waits. A held idle connection takes 7,864 B of heap, where it took 14,479 B, and one idle after a 64 KiB echo 7,866 B, where it took 107,265 B. `INCOMING_BYTES_MAX` bounds the bytes a connection keeps from a read.

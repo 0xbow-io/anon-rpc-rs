@@ -23,6 +23,8 @@ const ATTEMPTS: u32 = 3;
 const PAYLOAD_BYTES_MAX: u64 = 120_000;
 const CHUNK_BYTES_MAX: u64 = 70_000;
 const HEADER_BYTES: usize = 5;
+const PIECE_BYTES_MAX: u64 = 1_200;
+const COALESCED_READS_MAX: u64 = 4;
 const SETTLE_MS: u64 = 1_000;
 const HOST: &str = "rpc.sim";
 const WRONG_HOST: &str = "other.sim";
@@ -150,11 +152,28 @@ async fn exchange_mixed(
     Ok(received)
 }
 
-async fn flush(connection: &mut ServerConnection, stream: &mut dyn ByteStream) -> bool {
+async fn write_pieces(net: &dyn Net, stream: &mut dyn ByteStream, out: &[u8]) -> bool {
+    let mut rest = out;
+    while !rest.is_empty() {
+        let piece = usize::try_from(1 + draw(net, PIECE_BYTES_MAX)).expect("small");
+        let (now, later) = rest.split_at(piece.min(rest.len()));
+        if write_all(stream, now).await.is_err() {
+            return false;
+        }
+        rest = later;
+    }
+    true
+}
+
+async fn flush(
+    net: &dyn Net,
+    connection: &mut ServerConnection,
+    stream: &mut dyn ByteStream,
+) -> bool {
     let mut out = Vec::new();
     while connection.wants_write() {
         out.clear();
-        if connection.write_tls(&mut out).is_err() || write_all(stream, &out).await.is_err() {
+        if connection.write_tls(&mut out).is_err() || !write_pieces(net, stream, &out).await {
             return false;
         }
     }
@@ -204,7 +223,11 @@ fn feed(connection: &mut ServerConnection, mut fed: &[u8]) -> bool {
     true
 }
 
-async fn serve_one(config: Arc<ServerConfig>, mut stream: Box<dyn ByteStream>) -> Report {
+async fn serve_one(
+    net: Arc<dyn Net>,
+    config: Arc<ServerConfig>,
+    mut stream: Box<dyn ByteStream>,
+) -> Report {
     let mut connection = ServerConnection::new(config).expect("a server connection");
     let mut echo = Echo {
         header: Vec::new(),
@@ -214,7 +237,7 @@ async fn serve_one(config: Arc<ServerConfig>, mut stream: Box<dyn ByteStream>) -
     let mut incoming = vec![0_u8; 32 * 1024];
     let mut plain = vec![0_u8; 32 * 1024];
     loop {
-        if !flush(&mut connection, &mut *stream).await {
+        if !flush(&*net, &mut connection, &mut *stream).await {
             return Report::ServerFailed;
         }
         if echo.complete() && echo.mode() == b'T' {
@@ -229,14 +252,14 @@ async fn serve_one(config: Arc<ServerConfig>, mut stream: Box<dyn ByteStream>) -
             return Report::ServerFailed;
         };
         if !feed(&mut connection, &incoming[..read]) {
-            flush(&mut connection, &mut *stream).await;
+            flush(&*net, &mut connection, &mut *stream).await;
             return Report::ServerFailed;
         }
         loop {
             match connection.reader().read(&mut plain) {
                 Ok(0) => {
                     connection.send_close_notify();
-                    flush(&mut connection, &mut *stream).await;
+                    flush(&*net, &mut connection, &mut *stream).await;
                     poll_fn(|context| stream.poll_close(context)).await.ok();
                     return Report::Served {
                         mode: echo.mode(),
@@ -245,9 +268,7 @@ async fn serve_one(config: Arc<ServerConfig>, mut stream: Box<dyn ByteStream>) -
                     };
                 }
                 Ok(count) => {
-                    if !echo.take(&mut connection, &plain[..count])
-                        || !flush(&mut connection, &mut *stream).await
-                    {
+                    if !echo.take(&mut connection, &plain[..count]) {
                         return Report::ServerFailed;
                     }
                 }
@@ -274,13 +295,50 @@ async fn serve(
         let Ok(stream) = listener.accept().await else {
             return;
         };
-        let config = Arc::clone(&config);
+        let (config, task_net) = (Arc::clone(&config), Arc::clone(&net));
         let reports = reports.clone();
         net.spawn(Box::pin(async move {
-            let report = serve_one(config, stream).await;
+            let report = serve_one(task_net, config, stream).await;
             reports.send(report).await.ok();
         }))
         .expect("a server task");
+    }
+}
+
+struct Coalescing {
+    inner: Box<dyn ByteStream>,
+    net: Arc<dyn Net>,
+}
+
+impl ByteStream for Coalescing {
+    fn poll_read(
+        &mut self,
+        context: &mut Context<'_>,
+        buf: &mut [u8],
+    ) -> Poll<Result<usize, NetError>> {
+        let mut filled = match self.inner.poll_read(context, buf) {
+            Poll::Ready(Ok(read @ 1..)) => read,
+            other => return other,
+        };
+        for _ in 0..draw(&*self.net, COALESCED_READS_MAX) {
+            match self.inner.poll_read(context, &mut buf[filled..]) {
+                Poll::Ready(Ok(read @ 1..)) => filled += read,
+                Poll::Ready(_) | Poll::Pending => break,
+            }
+        }
+        Poll::Ready(Ok(filled))
+    }
+
+    fn poll_write(
+        &mut self,
+        context: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<Result<usize, NetError>> {
+        self.inner.poll_write(context, buf)
+    }
+
+    fn poll_close(&mut self, context: &mut Context<'_>) -> Poll<Result<(), NetError>> {
+        self.inner.poll_close(context)
     }
 }
 
@@ -290,7 +348,12 @@ async fn dial(net: &Arc<dyn Net>) -> Result<Box<dyn ByteStream>, TlsError> {
     let mut last = NetError::Refused;
     for _ in 0..ATTEMPTS {
         match net.connect(address).await {
-            Ok(stream) => return Ok(stream),
+            Ok(inner) => {
+                return Ok(Box::new(Coalescing {
+                    inner,
+                    net: Arc::clone(net),
+                }));
+            }
             Err(error) => last = error,
         }
     }

@@ -65,9 +65,11 @@ The `tls-client` `Client` borrows its crypto provider, and the provider holds th
 
 The stream is a handle, and the block is its session. They trade messages through two bounded `std::sync::mpsc` channels: requests to read, write and close go one way, and answers go back. The handle polls the session inline from `poll_read`, `poll_write` and `poll_close` with the caller's waker, so a connection runs on its caller's thread and executor. Each request carries its buffer and each answer returns it, so no buffer is shared and nothing is locked. The session sends each answer with `try_send`, and the queues are sized so that a full queue is a bug, which a release assertion reports.
 
-The split costs one copy each way. A write copies the caller's bytes before the session seals them. A read copies the opened bytes into the caller's buffer. The read buffer is sized to the caller's read, up to 4 KiB, and kept for the next read. Once a read fills it, later reads can take up to `PLAINTEXT_CHUNK_BYTES`, so an idle connection holds a small buffer.
+The split costs one copy each way. A write copies the caller's bytes before the session seals them, and the session hands the copy back, which the handle drops. A read copies the opened bytes into the caller's buffer. The read buffer is sized to the caller's read, up to 4 KiB, and dropped once the caller has taken its bytes. Once a read fills it, later reads can take up to `PLAINTEXT_CHUNK_BYTES`.
 
-The session reads the transport into a staging buffer of `INCOMING_BYTES`, the size `rustls` reads at a time. `tls-client` assembles records in a buffer of its own, so a larger staging buffer saves only system calls. Those calls show in a large transfer, so a read that fills the whole buffer widens it to `INCOMING_BYTES_MAX`, two whole records, for the connection's later reads. The session hands `tls-client` the staged bytes from an offset and moves none of them, and it reads the transport again only once `tls-client` has taken them all.
+The session reads the transport into a scratch buffer of `INCOMING_BYTES_MAX`, two whole records, on the stack of the thread that polls it. The sessions on one thread run one at a time, so they share the stack's buffer, and a connection doesn't hold one. The session hands `tls-client` the bytes it read. `tls-client` assembles records in a buffer of its own and stops at the end of a record whose plaintext waits, so the session keeps the bytes past that point in a buffer sized to them. It hands those to `tls-client` before it reads the transport again, and drops the buffer once `tls-client` has taken them all.
+
+Each time the session waits, it asks `tls-client` to drop its record, message and output buffers that are empty. `tls-client` sizes its record buffer to the record once the header is in, so a record that comes in pieces grows the buffer once. An idle connection holds no buffer for its records: a read that waits on an idle transport costs no heap.
 
 ## Bounds
 
@@ -76,7 +78,7 @@ The session reads the transport into a staging buffer of `INCOMING_BYTES`, the s
 | Roots in a bundle | `ROOTS_MAX` | `TlsError::Roots` |
 | Bytes the server sends before the handshake ends | `HANDSHAKE_BYTES_MAX` | `TlsError::HandshakeBytes` |
 | Plaintext bytes per write and per read | `PLAINTEXT_CHUNK_BYTES` | `poll_write` takes the first `PLAINTEXT_CHUNK_BYTES` |
-| Bytes read from the transport at a time | `INCOMING_BYTES`, then `INCOMING_BYTES_MAX` once a read fills the buffer | the next read waits until `tls-client` takes these |
+| Bytes read from the transport at a time, and bytes a connection keeps from a read | `INCOMING_BYTES_MAX` | the next read waits until `tls-client` takes the kept bytes |
 | Steps of the session per poll | `STEPS_PER_POLL_MAX` | the session wakes itself and yields |
 
 Nothing is allocated from a length the server sent. `tls-client` and `x509-verify` bound the records, messages and certificates they parse.
@@ -104,9 +106,10 @@ With the `sim` feature, `sim::arm(config, Some(name))` returns a copy of a confi
 - `read-drops-a-byte` hands the caller one byte fewer than a record carried.
 - `close-skips-close-notify` closes the transport without sending `close_notify`.
 - `an-empty-read-answers-as-end` reads a read that would wait before any plaintext arrives as a clean end.
+- `a-kept-remainder-loses-an-octet` drops the first of the bytes a read keeps past the end of a record.
 - `eof-reads-as-end` reads a transport that ends without `close_notify` as a clean end.
 
-`interop/tests/sim.rs` runs a `rustls` `ServerConnection` as an in-memory server inside a `poll_loop::sim::World`. Echo clients send a seeded payload and close with `close_notify`. Cut clients have the server close the transport without `close_notify` and expect `Io(UnexpectedEof)`. A wrong-name client expects `Certificate(HostnameMismatch)`. The committed seeds run with no faults, with refused connections and resets, and with delays. A seed fails when any of these happen:
+`interop/tests/sim.rs` runs a `rustls` `ServerConnection` as an in-memory server inside a `poll_loop::sim::World`. Echo clients send a seeded payload and close with `close_notify`. Cut clients have the server close the transport without `close_notify` and expect `Io(UnexpectedEof)`. A wrong-name client expects `Certificate(HostnameMismatch)`. The server writes its records in pieces of a seeded size, from 1 octet to `PIECE_BYTES_MAX`, so headers and records split across writes, and a client's transport joins up to `COALESCED_READS_MAX` of those pieces into one read, so one read can end one record and start the next. The committed seeds run with no faults, with refused connections and resets, and with delays. A seed fails when any of these happen:
 
 - An echo differs.
 - A cut reads as a clean end.

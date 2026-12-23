@@ -22,6 +22,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A read that would block before any plaintext arrives reads as the end.",
     },
     Canary {
+        name: "a-kept-remainder-loses-an-octet",
+        sentence: "The octets of a read that input left over lose their first octet when kept.",
+    },
+    Canary {
         name: "eof-reads-as-end",
         sentence: "A transport that ends without close_notify reads as a clean end.",
     },
