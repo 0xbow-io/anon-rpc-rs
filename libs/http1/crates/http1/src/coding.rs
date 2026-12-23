@@ -2,7 +2,7 @@ use inflate_decoder::{Error as InflateError, Inflate, Status, WINDOW_BYTES, Wrap
 
 pub const ACCEPT_ENCODING: &str = "Accept-Encoding";
 pub const GZIP: &[u8] = b"gzip";
-pub const DECODED_STEP_BYTES_MAX: usize = 64 << 10;
+pub const DECODED_STEP_BYTES_MAX: usize = 32 << 10;
 pub const DECODED_PER_WIRE_MAX: u64 = 128;
 pub const DECODED_BYTES_FREE: u64 = 1 << 20;
 pub const DECODE_PASSES_MAX: u32 = 64;
@@ -87,14 +87,26 @@ impl Gunzip {
     }
 
     fn passes(&mut self, input: &mut &[u8], out: &mut Vec<u8>) -> Result<(), CodingError> {
-        let out_before_bytes = out.len();
+        if self.window.len() > WINDOW_BYTES {
+            self.window.drain(..self.window.len() - WINDOW_BYTES);
+        }
+        let (out_before_bytes, mut fresh_from) = (out.len(), self.window.len());
         for _ in 0..DECODE_PASSES_MAX {
-            let step_left_bytes = DECODED_STEP_BYTES_MAX - (out.len() - out_before_bytes);
+            let held_bytes = self.window.len() - fresh_from;
+            let written_bytes = out.len() - out_before_bytes + held_bytes;
+            let step_left_bytes = DECODED_STEP_BYTES_MAX - written_bytes;
             if input.is_empty() || step_left_bytes == 0 {
                 break;
             }
-            self.pass(input, out, step_left_bytes)?;
+            let passed = self.pass(input, step_left_bytes);
+            if passed != Ok(false) {
+                self.flush(out, fresh_from);
+                self.window.clear();
+                fresh_from = 0;
+            }
+            passed?;
         }
+        self.flush(out, fresh_from);
         assert!(
             out.len() - out_before_bytes <= DECODED_STEP_BYTES_MAX,
             "a step writes at most its bound"
@@ -102,30 +114,27 @@ impl Gunzip {
         Ok(())
     }
 
-    fn pass(
-        &mut self,
-        input: &mut &[u8],
-        out: &mut Vec<u8>,
-        step_left_bytes: usize,
-    ) -> Result<(), CodingError> {
+    fn flush(&self, out: &mut Vec<u8>, fresh_from: usize) {
+        let fresh = self.window.get(fresh_from..).unwrap_or_default();
+        out.reserve_exact(fresh.len());
+        out.extend_from_slice(fresh);
+    }
+
+    fn pass(&mut self, input: &mut &[u8], step_left_bytes: usize) -> Result<bool, CodingError> {
         let mut inflate = match core::mem::replace(&mut self.member, Member::Between) {
             Member::Open(inflate) => inflate,
-            Member::Between | Member::Failed(_) => {
-                self.window.clear();
-                Box::new(Inflate::new(Wrapper::Gzip))
-            }
+            Member::Between | Member::Failed(_) => Box::new(Inflate::new(Wrapper::Gzip)),
         };
-        if self.window.len() > WINDOW_BYTES {
-            self.window.drain(..self.window.len() - WINDOW_BYTES);
-        }
         let room_bytes = step_left_bytes.min(self.window.len().max(ROOM_MIN_BYTES));
         let (input_before_bytes, window_before_bytes) = (input.len(), self.window.len());
-        let status = inflate
-            .inflate(input, &mut self.window, room_bytes)
-            .map_err(CodingError::Corrupt)?;
-        let fresh = self.window.get(window_before_bytes..).unwrap_or_default();
-        let fresh_bytes = fresh.len();
-        out.extend_from_slice(fresh);
+        let status = match inflate.inflate(input, &mut self.window, room_bytes) {
+            Ok(status) => status,
+            Err(error) => {
+                self.window.truncate(window_before_bytes);
+                return Err(CodingError::Corrupt(error));
+            }
+        };
+        let fresh_bytes = self.window.len() - window_before_bytes;
         assert!(fresh_bytes <= room_bytes, "a pass writes within its room");
         let ended = status == Status::StreamEnd;
         assert!(
@@ -135,7 +144,8 @@ impl Gunzip {
         if !ended {
             self.member = Member::Open(inflate);
         }
-        self.count(input_before_bytes - input.len(), fresh_bytes)
+        self.count(input_before_bytes - input.len(), fresh_bytes)?;
+        Ok(ended)
     }
 
     fn count(&mut self, taken_bytes: usize, given_bytes: usize) -> Result<(), CodingError> {
