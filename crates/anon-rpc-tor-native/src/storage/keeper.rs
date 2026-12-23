@@ -1,5 +1,6 @@
 use anon_rpc_tor::client::Key;
 
+use super::upgrade::{self, Step, Upgrade};
 use super::{Area, Disk, DiskError};
 use crate::bounds::SAVED_NAMES_MAX;
 
@@ -16,6 +17,7 @@ pub(crate) struct Keeper<D> {
     disk: D,
     lock: Lock,
     nonce: u64,
+    upgrade: Upgrade,
     pub(crate) armed: Option<&'static str>,
 }
 
@@ -25,6 +27,7 @@ impl<D: Disk + ?Sized> Keeper<Box<D>> {
             disk,
             lock: Lock::Unknown,
             nonce,
+            upgrade: Upgrade::Unchecked,
             armed: None,
         }
     }
@@ -53,11 +56,66 @@ impl<D: Disk + ?Sized> Keeper<Box<D>> {
     }
 
     pub(crate) fn load(&mut self, key: Key) -> Result<Option<Vec<u8>>, DiskError> {
-        self.lock()?;
+        let lock = self.lock()?;
+        if matches!(self.upgrade, Upgrade::Unchecked) {
+            self.upgrade = if lock == Lock::Held {
+                upgrade::check(&mut *self.disk, self.armed)
+            } else {
+                Upgrade::Settled
+            };
+        }
+        if let Upgrade::Pending(import) = &mut self.upgrade
+            && let Some(served) = import.serve(key, self.armed)
+        {
+            return served;
+        }
         self.disk.read(Area::of(key), key.file_name())
     }
 
+    pub(crate) fn settle(&mut self) {
+        let early = match &mut self.upgrade {
+            Upgrade::Pending(import) => import.take_early(),
+            Upgrade::Unchecked | Upgrade::Settled => None,
+        };
+        if let Some(bytes) = early {
+            let _ = self.write(Key::Microdescs, &bytes);
+            return;
+        }
+        let ready = matches!(&self.upgrade, Upgrade::Pending(import) if import.all_served());
+        if !ready {
+            return;
+        }
+        let Upgrade::Pending(import) = std::mem::replace(&mut self.upgrade, Upgrade::Settled)
+        else {
+            return;
+        };
+        let persisted = import.persist(|step| match step {
+            Step::Write(key, bytes) => self.write(key, bytes),
+            Step::Rename(from, key) => self.disk.rename(Area::of(key), from, key.file_name()),
+        });
+        let Some(old_cache) = persisted else {
+            return;
+        };
+        for name in &old_cache {
+            let _ = self.disk.remove(Area::Cache, name);
+        }
+        if sim_canary!(self.armed, "upgrade-removes-state") {
+            let _ = self
+                .disk
+                .remove(Area::State, anon_rpc_tor::upgrade::ARTI_GUARDS);
+        }
+    }
+
     pub(crate) fn store(&mut self, key: Key, bytes: &[u8]) -> Result<(), DiskError> {
+        if let Upgrade::Pending(import) = &mut self.upgrade {
+            import.superseded(key);
+        }
+        let written = self.write(key, bytes);
+        self.settle();
+        written
+    }
+
+    fn write(&mut self, key: Key, bytes: &[u8]) -> Result<(), DiskError> {
         let area = Area::of(key);
         let lock = if area == Area::State {
             self.lock_for_state_write()?

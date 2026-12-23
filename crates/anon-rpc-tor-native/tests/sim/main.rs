@@ -1,8 +1,10 @@
+mod arti;
 mod close;
 mod disk;
 mod plan;
 mod relays;
 mod run;
+mod upgrade;
 mod upload;
 mod verdict;
 
@@ -15,7 +17,7 @@ use crate::upload::{UPLOAD_SEEDS, upload_checks};
 use crate::verdict::{Verdict, refused_before_connected, verdict};
 
 const SEEDS: &[u64] = &[
-    0, 1, 3, 4, 5, 7, 8, 10, 13, 14, 15, 17, 19, 24, 91, 1009, NO_NETWORK,
+    0, 1, 3, 4, 5, 7, 8, 10, 13, 14, 15, 17, 18, 19, 20, 24, 42, 91, 1009, NO_NETWORK,
 ];
 
 const NO_NETWORK: u64 = anon_rpc_tor_sim::client::OUTAGE_SEEDS_FROM;
@@ -262,8 +264,16 @@ fn hunt() {
     for seed in from..from + count {
         let (outcome, verdict) = judged(seed, plan(seed), armed);
         println!(
-            "seed {seed} {:?}: boot {} ms, done {} ms",
-            outcome.plan.fault, outcome.observed.boot_ms, outcome.observed.done_ms
+            "seed {seed} {:?} {:?}: boot {} ms, done {} ms, {}",
+            outcome.plan.fault,
+            outcome.plan.upgrade,
+            outcome.observed.boot_ms,
+            outcome.observed.done_ms,
+            match &verdict {
+                Verdict::Pass(_) => "pass",
+                Verdict::Fail(_) => "fail",
+                Verdict::Inconclusive(_) => "inconclusive",
+            }
         );
         match verdict {
             Verdict::Pass(_) => tally[0] += 1,

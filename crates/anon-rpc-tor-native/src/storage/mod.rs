@@ -1,11 +1,13 @@
 mod file;
 mod keeper;
 mod thread;
+mod upgrade;
 
 use std::fmt;
 use std::io::ErrorKind;
 
 use anon_rpc_tor::client::{Key, StorageError};
+use anon_rpc_tor::upgrade::sqlite::PageSource;
 use channel::{mpsc, oneshot};
 use poll_loop::BoxFuture;
 
@@ -82,6 +84,11 @@ pub trait Disk: Send + 'static {
 
     fn exists(&mut self, area: Area, name: &str) -> Result<bool, DiskError>;
 
+    fn pages(&mut self, area: Area, name: &str) -> Result<Option<Box<dyn PageSource>>, DiskError> {
+        let bytes = self.read(area, name)?;
+        Ok(bytes.map(|bytes| Box::new(bytes) as Box<dyn PageSource>))
+    }
+
     #[cfg(feature = "sim")]
     fn held_store(&self) -> Option<BoxFuture<()>> {
         None
@@ -127,7 +134,11 @@ impl Storage {
 
     pub(crate) fn load(&mut self, key: Key) -> BoxFuture<Result<Option<Vec<u8>>, DiskError>> {
         match &mut self.route {
-            Route::Inline(keeper) => ready(keeper.load(key)),
+            Route::Inline(keeper) => {
+                let loaded = keeper.load(key);
+                keeper.settle();
+                ready(loaded)
+            }
             Route::Thread(jobs) => ask(jobs.clone(), |reply| Job::Load(key, reply), closed()),
         }
     }

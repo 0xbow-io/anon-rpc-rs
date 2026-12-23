@@ -2,6 +2,8 @@ use std::fs::{self, File, TryLockError};
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
+use anon_rpc_tor::upgrade::sqlite::{DbError, PageSource};
+
 use super::{Area, Disk, DiskError};
 use crate::bounds::STORED_BYTES_MAX;
 use crate::config::Dirs;
@@ -125,6 +127,60 @@ impl Disk for FileDisk {
     fn exists(&mut self, area: Area, name: &str) -> Result<bool, DiskError> {
         fs::exists(self.path(area, name)).map_err(|e| disk_error(&e))
     }
+
+    fn pages(&mut self, area: Area, name: &str) -> Result<Option<Box<dyn PageSource>>, DiskError> {
+        let file = match File::open(self.path(area, name)) {
+            Ok(file) => file,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(disk_error(&error)),
+        };
+        let len_bytes = file.metadata().map_err(|e| disk_error(&e))?.len();
+        if len_bytes > STORED_BYTES_MAX {
+            return Err(DiskError::TooLarge);
+        }
+        Ok(Some(Box::new(FilePages { file, len_bytes })))
+    }
+}
+
+struct FilePages {
+    file: File,
+    len_bytes: u64,
+}
+
+impl PageSource for FilePages {
+    fn len_bytes(&self) -> u64 {
+        self.len_bytes
+    }
+
+    fn read_exact_at(&mut self, offset: u64, out: &mut [u8]) -> Result<(), DbError> {
+        let end = u64::try_from(out.len())
+            .ok()
+            .and_then(|len| offset.checked_add(len));
+        if end.is_none_or(|end| end > self.len_bytes) {
+            return Err(DbError::Unreadable);
+        }
+        read_at(&self.file, offset, out).map_err(|_| DbError::Unreadable)
+    }
+}
+
+#[cfg(unix)]
+fn read_at(file: &File, offset: u64, out: &mut [u8]) -> std::io::Result<()> {
+    std::os::unix::fs::FileExt::read_exact_at(file, out, offset)
+}
+
+#[cfg(windows)]
+fn read_at(file: &File, offset: u64, out: &mut [u8]) -> std::io::Result<()> {
+    let mut done = 0usize;
+    // Bound: each turn reads at least one byte or returns; out.len() bytes end it.
+    while done < out.len() {
+        let at = offset + u64::try_from(done).map_err(|_| ErrorKind::InvalidInput)?;
+        let read = std::os::windows::fs::FileExt::seek_read(file, &mut out[done..], at)?;
+        if read == 0 {
+            return Err(ErrorKind::UnexpectedEof.into());
+        }
+        done += read;
+    }
+    Ok(())
 }
 
 #[cfg(unix)]

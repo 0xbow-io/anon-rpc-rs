@@ -29,6 +29,14 @@ pub enum Fault {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Upgrade {
+    Valid,
+    Torn,
+    TooLarge,
+    Stale,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpensAt {
     AfterBoot,
     BeforeBoot,
@@ -51,6 +59,7 @@ pub struct Plan {
     pub warm: bool,
     pub idle: bool,
     pub opens_at: OpensAt,
+    pub upgrade: Option<Upgrade>,
 }
 
 pub fn seeded(seed: u64, label: &[u8]) -> Drbg {
@@ -93,6 +102,17 @@ pub fn plan(seed: u64) -> Plan {
     drawn_plan(seed)
 }
 
+fn upgrade(rng: &mut Drbg, fault: Fault) -> Option<Upgrade> {
+    let drawn = match rng.draw(8) {
+        0 | 1 => Some(Upgrade::Valid),
+        2 => Some(Upgrade::Torn),
+        3 => Some(Upgrade::TooLarge),
+        4 => Some(Upgrade::Stale),
+        _ => None,
+    };
+    drawn.filter(|_| fault == Fault::None)
+}
+
 fn drawn_plan(seed: u64) -> Plan {
     let mut rng = seeded(seed, b"native-plan");
     let encodings = (0..RELAYS)
@@ -114,7 +134,7 @@ fn drawn_plan(seed: u64) -> Plan {
         })
         .collect();
     let fault = fault(&mut rng);
-    Plan {
+    let mut plan = Plan {
         fault,
         opens,
         onion: match rng.draw(8) {
@@ -127,7 +147,14 @@ fn drawn_plan(seed: u64) -> Plan {
         warm: fault == Fault::TearGuards || rng.draw(4) == 0,
         idle: rng.draw(3) == 0,
         opens_at: OpensAt::AfterBoot,
+        upgrade: None,
+    };
+    plan.upgrade = upgrade(&mut rng, fault);
+    if plan.upgrade.is_some() {
+        plan.warm = true;
+        plan.idle = false;
     }
+    plan
 }
 
 pub fn burst(seed: u64) -> Plan {
@@ -146,6 +173,7 @@ pub fn burst(seed: u64) -> Plan {
         warm: false,
         idle: false,
         opens_at: OpensAt::BeforeBoot,
+        upgrade: None,
         ..plan(seed)
     }
 }
@@ -155,6 +183,7 @@ pub fn refusing(seed: u64) -> Plan {
         fault: Fault::RefusingExits,
         onion: None,
         warm: false,
+        upgrade: None,
         ..plan(seed)
     }
 }
@@ -195,7 +224,13 @@ pub fn shrink_steps(plan: &Plan) -> Vec<Plan> {
             ..plan.clone()
         });
     }
-    if plan.warm && plan.fault != Fault::TearGuards {
+    if plan.upgrade.is_some() {
+        smaller.push(Plan {
+            upgrade: None,
+            ..plan.clone()
+        });
+    }
+    if plan.warm && plan.fault != Fault::TearGuards && plan.upgrade.is_none() {
         smaller.push(Plan {
             warm: false,
             ..plan.clone()

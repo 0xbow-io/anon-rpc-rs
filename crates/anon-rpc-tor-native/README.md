@@ -116,6 +116,14 @@ running on what it holds in memory. The file storage runs on one thread of its
 own, fed through a bounded queue, so a slow disk never stalls the network. The
 simulation runs the same storage protocol inline.
 
+0.4.0-beta.3's Arti keeps its files in the same directories. When the
+state directory lacks a `guards` file, the first load after the lock reads
+Arti's guard, build-time and directory files through the `upgrade` module
+of `anon-rpc-tor`. The driver serves what it converts from memory and writes
+it after the reply, `guards` last. It then removes Arti's directory cache
+and keeps Arti's state files, so a rollback keeps its guards.
+`crates/anon-rpc-tor/src/upgrade/README.md` gives the reasons.
+
 ## Bounds
 
 Every queue, buffer and retry has a named bound in `src/bounds.rs`. Reaching a
@@ -161,8 +169,9 @@ seed plans a run. Most runs have a fault, and every run opens on three
 isolation groups, some with slow readers. An open echoes up to 200,000 bytes, enough for a slow
 reader to fill a stream's channel. On a circuit without congestion control the
 simulated exit sends a stream-level `SENDME` every 50 cells. Some runs add an
-onion service, an idle stretch past the consensus lifetime, or a restart on the
-stored state.
+onion service, an idle stretch past the consensus lifetime, a restart on the
+stored state, or a start from the files an older release left: valid, torn,
+too large or stale.
 
 The upload checks send 3 MiB on one stream beside a small call on another
 isolation group, close the driver while a write waits for room, and cut every
@@ -194,6 +203,9 @@ replay to the same digest twice. The verdict checks:
 - A consensus refresh while idle.
 - No connect or link handshake outlives `CONNECT_MS_MAX`.
 - The restart.
+- A start from an older release's files keeps its guards and dates. It
+  skips the directory fetch when the cache is current and removes the old
+  cache. It keeps the old state files and never reads them again.
 
 Each canary in `src/sim.rs` arms one driver mistake:
 
@@ -205,6 +217,11 @@ Each canary in `src/sim.rs` arms one driver mistake:
 - Data dropped for a full stream.
 - A write past the room in the client's outbox.
 - A permission failure reported as an access failure.
+- An older release's files read on every start.
+- An older release's guards dropped.
+- An older release's directory cache ignored.
+- An unreadable older cache failing the start.
+- An older release's guard file removed.
 
 A committed seed must catch
 every canary. A comparator check confirms that the verdict sees a changed run.

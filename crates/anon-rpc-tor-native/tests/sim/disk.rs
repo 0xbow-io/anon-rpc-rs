@@ -29,6 +29,7 @@ pub struct Files {
     pub lock_holder: Option<u64>,
     pub stores_held: Option<u64>,
     pub state_writes: BTreeMap<u64, u32>,
+    pub old_reads: u32,
 }
 
 pub struct SimDisk {
@@ -131,6 +132,9 @@ impl Disk for SimDisk {
         self.with(|files| {
             if fault == DiskFault::PermissionDenied && area == Area::State {
                 return Err(DiskError::Permission);
+            }
+            if name.starts_with("state/") || name.starts_with("dir") {
+                files.old_reads += 1;
             }
             Ok(files.map.get(&(area, name.to_owned())).cloned())
         })

@@ -22,6 +22,7 @@ use sha2_hmac::Sha256;
 use crate::disk::{DiskFault, Files, SimDisk};
 use crate::plan::{Fault, OpenPlan, OpensAt, Plan, network_plan, seeded};
 use crate::relays::{MutedLink, Relays};
+use crate::upgrade::{self, Planted};
 
 pub const ECHO_PORT: u16 = 443;
 pub const ONION_PORT: u16 = 443;
@@ -73,6 +74,8 @@ pub struct Observed {
     pub done_ms: u64,
     pub muted_links: Vec<MutedLink>,
     pub end_ms: u64,
+    pub planted: Vec<Planted>,
+    pub warm_old_reads: Option<u32>,
 }
 
 pub struct Outcome {
@@ -466,18 +469,21 @@ fn absorb(observed: &mut Observed, events: Vec<Event>) {
     }
 }
 
-fn warm_run(
-    seed: u64,
-    plan: &Plan,
-    files: Files,
-    armed: Option<&'static str>,
-) -> (Option<Result<(), Failure>>, Option<String>) {
+struct Warm {
+    boot: Option<Result<(), Failure>>,
+    stalled: Option<String>,
+    old_reads: u32,
+}
+
+fn warm_run(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) -> Warm {
     let mut files = files;
     files.crashed = false;
+    files.old_reads = 0;
     let warm_plan = Plan {
         fault: Fault::None,
         opens: Vec::new(),
         onion: None,
+        upgrade: None,
         ..plan.clone()
     };
     let mut started = start(seed ^ 1, &warm_plan, files, armed);
@@ -490,14 +496,27 @@ fn warm_run(
             ..Observed::default()
         }
     });
+    let old_reads = started.disk.files().old_reads;
     match result {
-        Ok(observed) => (observed.boot, None),
-        Err(error) => (None, Some(error.to_string())),
+        Ok(observed) => Warm {
+            boot: observed.boot,
+            stalled: None,
+            old_reads,
+        },
+        Err(error) => Warm {
+            boot: None,
+            stalled: Some(error.to_string()),
+            old_reads,
+        },
     }
 }
 
 pub fn run(seed: u64, plan: Plan, armed: Option<&'static str>) -> Outcome {
-    let mut started = start(seed, &plan, first_files(plan.fault), armed);
+    let (files, planted) = match plan.upgrade {
+        Some(kind) => upgrade::files(seed, &plan, kind),
+        None => (first_files(plan.fault), Vec::new()),
+    };
+    let mut started = start(seed, &plan, files, armed);
     let ctx = Ctx {
         tor: started.tor.clone(),
         net: Arc::clone(&started.net),
@@ -518,10 +537,12 @@ pub fn run(seed: u64, plan: Plan, armed: Option<&'static str>) -> Outcome {
     observed.injected = Some(started.world.injected());
     observed.world_digest = started.world.digest();
     observed.files = started.disk.files();
+    observed.planted = planted;
     if plan.warm && observed.stalled.is_none() {
-        let (warm, stalled) = warm_run(seed, &plan, observed.files.clone(), armed);
-        observed.warm = warm;
-        observed.warm_stalled = stalled;
+        let warm = warm_run(seed, &plan, observed.files.clone(), armed);
+        observed.warm = warm.boot;
+        observed.warm_stalled = warm.stalled;
+        observed.warm_old_reads = Some(warm.old_reads);
     }
     let mut digest = Sha256::new();
     digest.update(format!("{seed} {plan:?} {observed:?}").as_bytes());
