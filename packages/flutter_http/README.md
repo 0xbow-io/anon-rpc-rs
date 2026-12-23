@@ -8,10 +8,10 @@ The package is an asset of this repository's GitHub releases, beside `anon_rpc_r
 
 ```sh
 curl -fL --create-dirs --output-dir vendor --remote-name-all \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/anon-rpc-rs-flutter-0.4.0-beta.3.tar.gz \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/anon-rpc-rs-flutter-http-0.4.0-beta.3.tar.gz
-tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-beta.3.tar.gz -C vendor
-tar -xzf vendor/anon-rpc-rs-flutter-http-0.4.0-beta.3.tar.gz -C vendor
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.4/anon-rpc-rs-flutter-0.4.0-beta.4.tar.gz \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.4/anon-rpc-rs-flutter-http-0.4.0-beta.4.tar.gz
+tar -xzf vendor/anon-rpc-rs-flutter-0.4.0-beta.4.tar.gz -C vendor
+tar -xzf vendor/anon-rpc-rs-flutter-http-0.4.0-beta.4.tar.gz -C vendor
 ```
 
 Then depend on both by path:
@@ -19,9 +19,9 @@ Then depend on both by path:
 ```yaml
 dependencies:
   anon_rpc_rs:
-    path: vendor/anon-rpc-rs-flutter-0.4.0-beta.3
+    path: vendor/anon-rpc-rs-flutter-0.4.0-beta.4
   anon_rpc_rs_http:
-    path: vendor/anon-rpc-rs-flutter-http-0.4.0-beta.3
+    path: vendor/anon-rpc-rs-flutter-http-0.4.0-beta.4
 ```
 
 In a checkout of this repository, depend on `packages/flutter` and `packages/flutter_http` as path dependencies.

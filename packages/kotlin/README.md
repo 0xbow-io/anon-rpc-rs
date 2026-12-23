@@ -18,8 +18,8 @@ The library is an asset of this repository's GitHub releases, as a Maven reposit
 
 ```sh
 curl -fL --create-dirs --output-dir vendor --remote-name-all \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.3/anon-rpc-rs-android-maven-0.4.0-beta.3.zip
-unzip vendor/anon-rpc-rs-android-maven-0.4.0-beta.3.zip -d vendor
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.4/anon-rpc-rs-android-maven-0.4.0-beta.4.zip
+unzip vendor/anon-rpc-rs-android-maven-0.4.0-beta.4.zip -d vendor
 ```
 
 Add the directory to your build's repositories:
@@ -30,7 +30,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("vendor/anon-rpc-rs-android-maven-0.4.0-beta.3") }
+        maven { url = uri("vendor/anon-rpc-rs-android-maven-0.4.0-beta.4") }
     }
 }
 ```
@@ -40,7 +40,7 @@ Then depend on the library:
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("io.0xbow:anon-rpc-rs:0.4.0-beta.3")
+    implementation("io.0xbow:anon-rpc-rs:0.4.0-beta.4")
 }
 ```
 
@@ -107,7 +107,7 @@ The Android library module `anon-rpc-okhttp` (Maven coordinates `io.0xbow:anon-r
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("io.0xbow:anon-rpc-rs-okhttp:0.4.0-beta.3")
+    implementation("io.0xbow:anon-rpc-rs-okhttp:0.4.0-beta.4")
 }
 ```
 

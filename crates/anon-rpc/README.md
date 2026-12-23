@@ -9,7 +9,7 @@ The crate installs from the git tag of a release of this repository:
 ```toml
 # Cargo.toml
 [dependencies]
-anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-beta.3" }
+anon-rpc = { git = "https://github.com/0xbow-io/anon-rpc-rs", tag = "v0.4.0-beta.4" }
 ```
 
 ## Quick start
