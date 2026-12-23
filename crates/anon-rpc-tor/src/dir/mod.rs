@@ -10,7 +10,10 @@ mod protover;
 mod time;
 
 pub use authcert::{AuthCert, VerifiedAuthCert, authcerts};
-pub use authority::{AUTHORITIES, Authority, FALLBACK_DIRS, FallbackDir};
+pub use authority::{
+    AUTHORITIES, Authority, FALLBACK_DIRS, FALLBACK_DIRS_GENERATED, FALLBACK_DIRS_SOURCE,
+    FallbackDir,
+};
 pub use consensus::{
     Authority as ConsensusAuthority, Consensus, DigestAlgorithm, DirSource, Lifetime, RouterStatus,
     SharedRandom, Signature, Weight, flags,
