@@ -585,7 +585,7 @@ fn rotation_exercised(outcome: &Outcome) -> bool {
 
 pub fn onion_expect(behavior: OnionBehavior) -> Option<Kind> {
     match behavior {
-        OnionBehavior::Honest => None,
+        OnionBehavior::Honest | OnionBehavior::Large => None,
         OnionBehavior::Missing => Some(Kind::OnionServiceNotFound),
         OnionBehavior::BadSignature => Some(Kind::TorProtocolViolation),
         OnionBehavior::IntroRefused => Some(Kind::OnionServiceConnectionFailed),
@@ -965,6 +965,20 @@ fn check_onion(outcome: &Outcome) -> Result<(), String> {
     }
 }
 
+fn check_padding(outcome: &Outcome) -> Result<(), String> {
+    let padding = &outcome.observed.padding;
+    if let Some(fault) = padding.faults.first() {
+        return Err(format!("{fault} ({} padding faults)", padding.faults.len()));
+    }
+    if padding.negotiations > 0 {
+        return Err(format!(
+            "the client sent {} PADDING_NEGOTIATE cells; at the consensus defaults Arti sends none",
+            padding.negotiations
+        ));
+    }
+    Ok(())
+}
+
 fn check_wakes(outcome: &Outcome) -> Result<(), String> {
     match outcome.observed.stale_wakes.first() {
         Some((now_ms, wake_ms, source)) => Err(format!(
@@ -1005,6 +1019,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_early_data(outcome))
     .and_then(|()| check_turns(outcome))
     .and_then(|()| check_wakes(outcome))
+    .and_then(|()| check_padding(outcome))
     .and_then(|()| {
         check_progress(
             &outcome.observed.progress,

@@ -10,7 +10,11 @@ let package = Package(
     targets: [
         // The C ABI of crates/anon-rpc-c-abi, built by build-xcframework.sh.
         .binaryTarget(name: "AnonRpcC", path: "Artifacts/AnonRpcC.xcframework"),
-        .target(name: "AnonRpc", dependencies: ["AnonRpcC"]),
+        .target(
+            name: "AnonRpc",
+            dependencies: ["AnonRpcC"],
+            resources: [.copy("PrivacyInfo.xcprivacy")]
+        ),
         .testTarget(name: "AnonRpcTests", dependencies: ["AnonRpc"]),
     ]
 )

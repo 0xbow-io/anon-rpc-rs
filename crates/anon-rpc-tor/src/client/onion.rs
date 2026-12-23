@@ -532,10 +532,12 @@ impl<T: Transport> Client<T> {
             return self.connect_failed(id, Kind::BootstrapRequired);
         };
         let sendme_inc = cc_sendme_inc(net);
+        let len_max = desc::desc_len_max(net.param(desc::DESC_LEN_PARAM));
         let Some(connect) = self.onions.map.get(&id) else {
             return;
         };
-        match desc::decode(&body, &connect.blinded, self.now.wall_s, sendme_inc) {
+        let now_s = self.now.wall_s;
+        match desc::decode_within(&body, &connect.blinded, now_s, sendme_inc, len_max) {
             Ok(descriptor) => self.described(id, descriptor),
             Err(error) => self.describe_failed(id, FetchFailure::Descriptor(error)),
         }

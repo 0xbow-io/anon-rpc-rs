@@ -1,6 +1,8 @@
 const STORED_LEN_MAX: usize = 65_535;
 const ZSTD_BLOCK_LEN_MAX: usize = 128 * 1_024;
 const ZSTD_MAGIC: u32 = 0xFD2F_B528;
+const ZSTD_SKIPPABLE_MAGIC: u32 = 0x184D_2A57;
+const ZSTD_SKIPPED: &[u8] = b"skippable";
 const ZSTD_WINDOW_8_MIB: u8 = 13 << 3;
 const ADLER_MOD: u32 = 65_521;
 
@@ -48,6 +50,17 @@ pub fn zlib_stored(data: &[u8]) -> Vec<u8> {
     out
 }
 
+pub fn zstd_frames(data: &[u8]) -> Vec<u8> {
+    let (first, second) = data.split_at(data.len() / 2);
+    let mut out = zstd_raw(first, false);
+    out.extend_from_slice(&ZSTD_SKIPPABLE_MAGIC.to_le_bytes());
+    let skipped = u32::try_from(ZSTD_SKIPPED.len()).expect("short");
+    out.extend_from_slice(&skipped.to_le_bytes());
+    out.extend_from_slice(ZSTD_SKIPPED);
+    out.extend_from_slice(&zstd_raw(second, false));
+    out
+}
+
 pub fn zstd_raw(data: &[u8], content_size: bool) -> Vec<u8> {
     let mut out = ZSTD_MAGIC.to_le_bytes().to_vec();
     if content_size {
@@ -77,6 +90,9 @@ pub fn encode(encoding: Encoding, data: &[u8]) -> Vec<u8> {
     match encoding {
         Encoding::Identity => data.to_vec(),
         Encoding::Deflate => zlib_stored(data),
+        Encoding::Zstd {
+            content_size: false,
+        } if data.len() % 2 == 1 => zstd_frames(data),
         Encoding::Zstd { content_size } => zstd_raw(data, content_size),
     }
 }

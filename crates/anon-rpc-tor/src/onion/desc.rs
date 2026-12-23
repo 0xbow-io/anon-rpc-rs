@@ -11,7 +11,8 @@ use crate::onion::keys::{Blinded, KEY_LEN};
 pub use crate::onion::rules::NetdocError;
 use crate::onion::rules::{Items, ObjectRule, Rule, Section, b64_array, parse_unsigned};
 
-pub const DESC_LEN_MAX: usize = 50_000;
+pub const DESC_LEN_MAX_DEFAULT: usize = 50_000;
+pub const DESC_LEN_PARAM: &str = "HSV3MaxDescriptorSize";
 pub const LIFETIME_MINUTES_MIN: u64 = 30;
 pub const LIFETIME_MINUTES_MAX: u64 = 720;
 pub const SENDME_INC_TOLERANCE: u8 = 1;
@@ -317,7 +318,24 @@ pub fn decode(
     now_s: u64,
     cc_sendme_inc: u8,
 ) -> Result<Descriptor, DescError> {
-    if text.len() > DESC_LEN_MAX {
+    decode_within(text, blinded, now_s, cc_sendme_inc, DESC_LEN_MAX_DEFAULT)
+}
+
+pub fn desc_len_max(param: Option<i32>) -> usize {
+    param.map_or(DESC_LEN_MAX_DEFAULT, |value| {
+        usize::try_from(value.max(1)).unwrap_or(DESC_LEN_MAX_DEFAULT)
+    })
+}
+
+pub fn decode_within(
+    text: &[u8],
+    blinded: &Blinded,
+    now_s: u64,
+    cc_sendme_inc: u8,
+    len_max: usize,
+) -> Result<Descriptor, DescError> {
+    assert!(len_max > 0);
+    if text.len() > len_max {
         return Err(DescError::TooLong);
     }
     let text = core::str::from_utf8(text).map_err(|_| DescError::NotUtf8)?;
