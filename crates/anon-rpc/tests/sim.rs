@@ -17,13 +17,13 @@ use std::{
 };
 
 use anon_rpc::{
-    AnonRpcWorker, ErrorCode, ReplacingOptions, Request, Stream as _, WorkerPool,
+    AnonRpcWorker, ErrorCode, HostLoop, ReplacingOptions, Request, Stream as _, WorkerPool,
     WorkerPoolOptions,
     vectors::{Events, NoEvents, Tor, TorError},
 };
 use channel::mpsc;
 use poll_loop::{
-    BoxFuture, ByteStream, Net, NetError,
+    BoxFuture, ByteStream, HOST_TASKS_MAX, Net, NetError,
     sim::{CANARIES, Faults, Injected, SimListener, World},
 };
 
@@ -2185,8 +2185,8 @@ fn run_host(seed: u64, canary: Option<&str>) -> Outcome {
     let (events, _seen) = mpsc::channel(EVENTS_MAX);
     listen(&world, &net, 1, &events);
     let worker = sim_worker(&net, 0, Route::Ok);
-    let host = worker.network_loop().expect("a worker names its loop");
-    if !std::ptr::addr_eq(Arc::as_ptr(&host), Arc::as_ptr(&net)) {
+    let host = worker.host_loop().expect("a worker names its loop");
+    if !host.runs_on(&net) {
         return outcome(
             &world,
             seed,
@@ -2230,6 +2230,174 @@ fn run_host(seed: u64, canary: Option<&str>) -> Outcome {
         .map_err(|error| error.to_string())
         .and_then(|(reports, last)| judge_host(seed, &reports, last, close_at_ms.is_some()));
     let summary = format!("{calls} host calls, closed at {close_at_ms:?} ms");
+    outcome(&world, seed, judged, summary)
+}
+
+const WAVES_MAX: u64 = 3;
+const WAVE_CALLS_MAX: u64 = 600;
+const WAVE_GAP_MS_MAX: u64 = 200;
+const WAVE_HOLD_MS_MAX: u64 = 300;
+const WAVE_RESULTS_MAX: u32 = 2048;
+const WAVE_FETCH_ONE_IN: u64 = 8;
+
+const _: () = assert!(WAVES_MAX * WAVE_CALLS_MAX <= WAVE_RESULTS_MAX as u64);
+
+struct Live(Arc<AtomicUsize>);
+
+impl Live {
+    fn hold(count: &Arc<AtomicUsize>) -> Live {
+        count.fetch_add(1, Ordering::Relaxed);
+        Live(count.clone())
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+#[derive(Default)]
+struct Waves {
+    calls: u32,
+    started: u32,
+    noticed: u32,
+    refused: Vec<(ErrorCode, usize)>,
+}
+
+fn wave_worker(net: &Arc<dyn Net>) -> (AnonRpcWorker, &'static [ErrorCode]) {
+    if draw(&**net, 2) == 0 {
+        return (sim_worker(net, 0, Route::Ok), &[ErrorCode::NetworkError]);
+    }
+    let joined = net.clone();
+    let start = move || sim_worker(&joined, 0, Route::Ok);
+    let worker =
+        AnonRpcWorker::replacing_for_tests(start, ReplacingOptions::default(), net.clone());
+    (worker, &[ErrorCode::NetworkError, ErrorCode::Closed])
+}
+
+fn host_wave(
+    net: &Arc<dyn Net>,
+    host: &HostLoop,
+    worker: &AnonRpcWorker,
+    live: &Arc<AtomicUsize>,
+    results: &mpsc::Sender<Report>,
+    waves: &mut Waves,
+) {
+    let calls = 1 + draw(&**net, WAVE_CALLS_MAX);
+    // Bound: at most WAVE_CALLS_MAX calls a wave.
+    for _ in 0..calls {
+        waves.calls += 1;
+        let (done, finished) = channel::oneshot::channel::<()>();
+        let (task_net, task_worker, task_results) = (net.clone(), worker.clone(), results.clone());
+        let hold_ms = draw(&**net, WAVE_HOLD_MS_MAX);
+        let plan = (draw(&**net, WAVE_FETCH_ONE_IN) == 0).then(|| plan_call(&**net));
+        let held = Live::hold(live);
+        let operation = async move {
+            let _held = held;
+            let answer = match plan {
+                Some(plan) => call(&task_worker, plan.request, &plan.expected).await,
+                None => task_worker
+                    .ready()
+                    .await
+                    .map(|()| true)
+                    .map_err(|error| error.code()),
+            };
+            sleep(&task_net, hold_ms).await;
+            let _ = done.send(());
+            task_results.send(answer).await.ok();
+        };
+        if let Err(error) = host.spawn(Box::pin(operation)) {
+            waves
+                .refused
+                .push((error.code(), live.load(Ordering::Relaxed)));
+            continue;
+        }
+        waves.started += 1;
+        let held = Live::hold(live);
+        let notice = async move {
+            let _held = held;
+            let _ = finished.await;
+        };
+        if host.spawn(Box::pin(notice)).is_ok() {
+            waves.noticed += 1;
+        }
+    }
+}
+
+fn judge_waves(
+    seed: u64,
+    waves: &Waves,
+    results: &[Report],
+    allowed: &[ErrorCode],
+) -> Result<u32, String> {
+    let bound = usize::try_from(HOST_TASKS_MAX).unwrap_or(usize::MAX);
+    for (code, live) in &waves.refused {
+        if *code != ErrorCode::QueueFull {
+            return Err(format!("a refused host call ended with {code:?}"));
+        }
+        if *live < bound {
+            return Err(format!(
+                "the loop refused a host call with {live} host tasks live"
+            ));
+        }
+    }
+    let started = usize::try_from(waves.started).unwrap_or(usize::MAX);
+    if results.len() != started {
+        return Err(format!(
+            "a refused host call was reported as started: {} results for {started} calls",
+            results.len()
+        ));
+    }
+    judge_reports(seed, results, allowed)
+}
+
+fn run_wave(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _seen) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, 1, &events);
+    let (worker, allowed) = wave_worker(&net);
+    let count = 1 + draw(&*net, WAVES_MAX);
+    let live = Arc::new(AtomicUsize::new(0));
+    let (results, mut received) = mpsc::channel(WAVE_RESULTS_MAX);
+    let host = worker.host_loop().expect("a worker names its loop");
+    let (driver_net, driver_worker) = (net.clone(), worker.clone());
+    let finished = world.block_on(async move {
+        let mut waves = Waves::default();
+        // Bound: at most WAVES_MAX waves.
+        for _ in 0..count {
+            sleep(&driver_net, draw(&*driver_net, WAVE_GAP_MS_MAX)).await;
+            host_wave(
+                &driver_net,
+                &host,
+                &driver_worker,
+                &live,
+                &results,
+                &mut waves,
+            );
+        }
+        drop(results);
+        let mut all = Vec::new();
+        while let Some(result) = received.recv().await {
+            all.push(result);
+        }
+        driver_worker.close();
+        sleep(&driver_net, SETTLE_MS).await;
+        (waves, all)
+    });
+    let mut summary = String::new();
+    let judged = finished
+        .map_err(|error| error.to_string())
+        .and_then(|(waves, all)| {
+            summary = format!(
+                "{} host calls in {count} waves, {} refused, {} noticed",
+                waves.calls,
+                waves.refused.len(),
+                waves.noticed
+            );
+            judge_waves(seed, &waves, &all, allowed)
+        });
     outcome(&world, seed, judged, summary)
 }
 
@@ -2403,6 +2571,16 @@ fn host_seeds_pass_and_replay() {
 #[test]
 fn host_seeds_catch_their_canary() {
     catches("host", run_host, "panic-ends-the-loop", "outlived");
+}
+
+#[test]
+fn wave_seeds_pass_and_replay() {
+    replays("wave", run_wave);
+}
+
+#[test]
+fn wave_seeds_catch_their_canary() {
+    catches("wave", run_wave, "host-refusal-lost", "reported as started");
 }
 
 #[test]

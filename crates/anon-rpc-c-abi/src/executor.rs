@@ -4,8 +4,8 @@ use std::sync::{Arc, LazyLock};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
 
-use anon_rpc::{AnonRpcWorker, BoxFuture, Error, ErrorCode, Net};
-use poll_loop::{Runtime, RuntimeConfig};
+use anon_rpc::{AnonRpcWorker, BoxFuture, Error, ErrorCode, HostLoop};
+use poll_loop::{Net as _, Runtime, RuntimeConfig};
 
 pub(crate) const LOOP_NAME: &str = "anon-rpc-c-abi";
 pub(crate) const LOOPS_PREFIX: &str = "anon-rpc-";
@@ -18,32 +18,31 @@ static LOOP: LazyLock<Option<Runtime>> = LazyLock::new(|| {
     .ok()
 });
 
-pub(crate) fn spawn(task: BoxFuture<'static, ()>) {
-    if let Some(runtime) = LOOP.as_ref() {
-        let _ = runtime.spawn(task);
-    }
-}
-
 #[derive(Clone)]
 pub(crate) enum Home {
-    Worker(Arc<dyn Net>),
+    Worker(HostLoop),
     Host,
 }
 
 impl Home {
     pub(crate) fn of(worker: &AnonRpcWorker) -> Home {
-        worker.network_loop().map_or(Home::Host, Home::Worker)
+        worker.host_loop().map_or(Home::Host, Home::Worker)
     }
 
     pub(crate) fn spawn(&self, task: BoxFuture<'static, ()>) -> Result<(), Error> {
         match self {
-            Home::Worker(net) => net
-                .spawn(task)
-                .map_err(|_| Error::new(ErrorCode::QueueFull, "the worker's network loop is full")),
-            Home::Host => {
-                spawn(task);
-                Ok(())
-            }
+            Home::Worker(host) => host.spawn(task),
+            Home::Host => match LOOP.as_ref().map(|runtime| runtime.spawn(task)) {
+                Some(Ok(())) => Ok(()),
+                Some(Err(_)) => Err(Error::new(
+                    ErrorCode::QueueFull,
+                    "the library's loop is full",
+                )),
+                None => Err(Error::new(
+                    ErrorCode::Closed,
+                    "the library's loop did not start",
+                )),
+            },
         }
     }
 }

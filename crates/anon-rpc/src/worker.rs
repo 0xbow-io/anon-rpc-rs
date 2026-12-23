@@ -17,6 +17,7 @@ use crate::{
     Error, ErrorCode, LogEntry, Request, Response,
     base::Base,
     fetch::{self, Caller, Inner, Route, Span, Term, Ticket, Trip},
+    host::HostLoop,
     log::{Logs, Retained, Taker},
     pool::Group,
     replacing::Replacing,
@@ -34,7 +35,8 @@ pub(crate) const ISOLATION_KEYS_MAX: usize = 4096;
 pub(crate) const BOOTSTRAP_EVENTS_MAX: u32 = 1 << 20;
 pub(crate) const NOTES_PER_TURN_MAX: u32 = 64;
 
-const _: () = assert!(TASKS_MAX + 64 <= poll_loop::TASKS_MAX as usize);
+const _: () =
+    assert!(TASKS_MAX + 64 + poll_loop::HOST_TASKS_MAX as usize <= poll_loop::TASKS_MAX as usize);
 const _: () = assert!(PENDING_MAX <= TASKS_MAX);
 
 #[derive(Clone)]
@@ -69,6 +71,7 @@ pub(crate) struct Own {
     mailbox: mpsc::Sender<Command>,
     closer: mpsc::Sender<Error>,
     context: fetch::Context,
+    host: HostLoop,
     home: Home,
 }
 
@@ -160,10 +163,10 @@ impl AnonRpcWorker {
     }
 
     #[doc(hidden)]
-    pub fn network_loop(&self) -> Option<Arc<dyn Net>> {
+    pub fn host_loop(&self) -> Option<HostLoop> {
         match &*self.handle {
-            Handle::Own(own) => Some(own.context.net.clone()),
-            Handle::Replacing(replacing) => replacing.network_loop(),
+            Handle::Own(own) => Some(own.host.clone()),
+            Handle::Replacing(replacing) => replacing.host_loop(),
             Handle::Group(_) | Handle::Failed(_) => None,
         }
     }
@@ -295,6 +298,7 @@ impl AnonRpcWorker {
             mailbox,
             closer,
             context,
+            host: HostLoop::new(net.clone()),
             home,
         }))
     }

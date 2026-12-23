@@ -148,6 +148,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A freed place starts a spare while a group waits.",
     },
     Canary {
+        name: "host-refusal-lost",
+        sentence: "A host call that its network loop refuses reports that it started.",
+    },
+    Canary {
         name: "pool-idle-waits-for-bodies",
         sentence: "A response body still being read keeps a group's worker from idling out.",
     },

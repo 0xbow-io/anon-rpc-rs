@@ -32,6 +32,7 @@ mod body;
 mod client;
 mod error;
 mod fetch;
+mod host;
 mod log;
 mod message;
 pub mod paths;
@@ -57,6 +58,8 @@ mod worker;
 
 pub use body::{Body, Stream};
 pub use error::{Error, ErrorCode};
+#[doc(hidden)]
+pub use host::HostLoop;
 pub use log::{LogArg, LogEntry, LogLevel};
 pub use message::{Headers, Method, Parts, Redirect, Request, RequestFields, Response};
 #[doc(hidden)]

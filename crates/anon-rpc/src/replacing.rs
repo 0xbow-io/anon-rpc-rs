@@ -10,7 +10,9 @@ use std::{
 use channel::{mpsc, oneshot};
 use poll_loop::{BoxFuture, Net};
 
-use crate::{AnonRpcWorker, Error, ErrorCode, Request, Response, Value, tor::offer};
+use crate::{
+    AnonRpcWorker, Error, ErrorCode, Request, Response, Value, host::HostLoop, tor::offer,
+};
 
 pub(crate) const REPLACING_MAILBOX_MAX: u32 = 64;
 pub(crate) const CALLS_MAX: u32 = 4096;
@@ -113,6 +115,7 @@ pub(crate) struct Replacing {
     mailbox: mpsc::Sender<Command>,
     settles: mpsc::Sender<Settle>,
     net: Option<Arc<dyn Net>>,
+    host: Option<HostLoop>,
     options: ReplacingOptions,
 }
 
@@ -165,6 +168,7 @@ impl Replacing {
         Replacing {
             mailbox,
             settles,
+            host: Some(HostLoop::new(net.clone())),
             net: Some(net),
             options,
         }
@@ -177,12 +181,13 @@ impl Replacing {
             mailbox,
             settles,
             net: None,
+            host: None,
             options: ReplacingOptions::default(),
         }
     }
 
-    pub(crate) fn network_loop(&self) -> Option<Arc<dyn Net>> {
-        self.net.clone()
+    pub(crate) fn host_loop(&self) -> Option<HostLoop> {
+        self.host.clone()
     }
 
     async fn acquire(&self, host: Option<String>) -> Result<Acquired, Error> {

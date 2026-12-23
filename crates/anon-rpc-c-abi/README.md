@@ -120,7 +120,7 @@ A thread blocked in `anon_rpc_operation_wait` or `anon_rpc_body_read` serves one
 - `anon_rpc_queue_wait` blocks until at least one token is posted or `timeout_ms` passes, then copies up to `capacity` tokens into the caller's array and writes their count to `*out_len`. A timeout returns `ANON_RPC_STATUS_OK` with a count of 0. One thread waits on a queue at a time; a second fails with `unsupported`.
 - `anon_rpc_queue_close` wakes the waiting thread and refuses later notifies with `closed`. After a close, a wait never blocks: it returns the tokens already posted, or fails with `closed` when there are none. `anon_rpc_queue_free` closes the queue and frees its handle.
 
-Each successful notify posts its token exactly once, and a notify that fails posts nothing. A token is any `uint64_t`; the library doesn't read it. A queue holds at most 4,096 tokens that are pending, or posted and not taken, and a notify past that fails with `queue-full`. One operation or body holds at most 64 pending notifies.
+Each successful notify posts its token exactly once, and a notify that fails posts nothing. A token is any `uint64_t`; the library doesn't read it. A queue holds at most 4,096 tokens that are pending, or posted and not taken, and a notify past that fails with `queue-full`. One operation or body holds at most 64 pending notifies. A worker runs at most 1,024 operations and notifies at once on its network thread. An operation past that ends with `queue-full`, and a notify past it posts its token at once, so the caller's wait gets the result.
 
 ## Pools
 
