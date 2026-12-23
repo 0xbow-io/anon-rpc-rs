@@ -123,7 +123,7 @@ async fn turner(net: Arc<dyn Net>, driver: SimDriver, close_ms: Option<u64>) {
     }
 }
 
-async fn client(net: Arc<dyn Net>, drivers: [SimDriver; 2], reports: mpsc::Sender<Report>) {
+async fn client(net: Arc<dyn Net>, drivers: [SimDriver; 2], mut reports: mpsc::Sender<Report>) {
     let roaming = Arc::clone(&net);
     let report = roam(&*roaming, &drivers, exchanges(net));
     let report = report.await.unwrap_or_else(Report::Failed);
@@ -156,7 +156,7 @@ async fn exchanges(net: Arc<dyn Net>) -> Result<Report, NetError> {
     Err(refused)
 }
 
-async fn timer(net: Arc<dyn Net>, reports: mpsc::Sender<Report>) {
+async fn timer(net: Arc<dyn Net>, mut reports: mpsc::Sender<Report>) {
     let deadline_ms = net.now_ms() + 1 + draw(&*net, TIMER_MS_MAX);
     let report = match net.sleep_until_ms(deadline_ms).await {
         Ok(()) => Report::Woke {

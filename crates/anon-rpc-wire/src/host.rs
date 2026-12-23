@@ -36,9 +36,7 @@ impl Canceller {
         if self.raised.swap(true, Ordering::AcqRel) {
             return;
         }
-        let sent = self
-            .sender
-            .poll_send(&mut Some(()), &mut Context::from_waker(Waker::noop()));
+        let sent = self.sender.try_send(&mut Some(()));
         assert!(sent.is_ready(), "the one cancel finds its queue empty");
     }
 }
@@ -217,7 +215,7 @@ impl RequestBody {
         if data.is_empty() {
             return Ok(());
         }
-        self.sender.send(data).await.map_err(|_| {
+        self.sender.clone().send(data).await.map_err(|_| {
             self.shared.failure.get().cloned().unwrap_or_else(|| {
                 Error::new(ErrorCode::Cancelled, "the request no longer reads its body")
             })
@@ -238,11 +236,7 @@ impl RequestBody {
                 .ended
                 .compare_exchange(OPEN, how, Ordering::AcqRel, Ordering::Acquire);
         if ended.is_ok() {
-            let wake = self.sender.clone();
-            let _ = wake.poll_send(
-                &mut Some(Vec::new()),
-                &mut Context::from_waker(Waker::noop()),
-            );
+            let _ = self.sender.try_send(&mut Some(Vec::new()));
         }
     }
 }

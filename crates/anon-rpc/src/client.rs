@@ -779,7 +779,7 @@ async fn deliver(
     term: &mut oneshot::Receiver<Error>,
 ) -> bool {
     let mut item = Some(item);
-    let chunks = &pump.chunks;
+    let chunks = &mut pump.chunks;
     let ended = &mut pump.ended;
     let sent = poll_fn(|cx| {
         if let Poll::Ready(stop) = Pin::new(&mut *term).poll(cx) {

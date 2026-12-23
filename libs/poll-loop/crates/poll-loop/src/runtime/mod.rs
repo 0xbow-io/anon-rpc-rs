@@ -22,7 +22,7 @@ use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::task::{Context, Poll, Waker};
+use std::task::{Poll, Waker};
 
 use crate::bounds::{HELPER_WAITERS_MAX, SOCKETS_MAX, TASKS_MAX};
 use crate::seam::{Bound, BoxFuture, ByteStream, Net, NetError};
@@ -112,8 +112,7 @@ impl Runtime {
         }
         let permit = Permit::take(&shared.counters, Bound::Tasks)?;
         let mut spawned = Some(Spawned { task, permit, host });
-        let mut quiet = Context::from_waker(Waker::noop());
-        let sent = shared.spawns.poll_send(&mut spawned, &mut quiet);
+        let sent = shared.spawns.try_send(&mut spawned);
         assert!(
             sent.is_ready(),
             "every queued task holds one of TASKS_MAX permits"

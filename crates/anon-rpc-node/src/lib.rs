@@ -117,7 +117,7 @@ fn start<T: Send + 'static>(
     }
 }
 
-async fn join<T: Send + 'static>(joins: mpsc::Sender<Join<T>>) -> JsResult<T> {
+async fn join<T: Send + 'static>(mut joins: mpsc::Sender<Join<T>>) -> JsResult<T> {
     let (reply, joined) = oneshot::channel();
     joins.send(reply).await.map_err(|_| lost())?;
     joined
@@ -425,7 +425,7 @@ fn cancel_fetch(env: Env, call: Value) -> JsResult<()> {
 }
 
 fn read(env: Env, body: Value) -> JsResult<Promise> {
-    let (home, reads) =
+    let (home, mut reads) =
         External::<ResponseBody>::with(env, body, |body| (body.home.clone(), body.reads.clone()))?;
     promise(env, &home, async move {
         let (reply, read) = oneshot::channel();

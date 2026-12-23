@@ -77,13 +77,13 @@ impl<T> Clone for Sender<T> {
 }
 
 impl<T> Sender<T> {
-    pub async fn send(&self, value: T) -> Result<(), Closed> {
+    pub async fn send(&mut self, value: T) -> Result<(), Closed> {
         let mut value = Some(value);
         poll_fn(|context| self.poll_send(&mut value, context)).await
     }
 
     pub fn poll_send(
-        &self,
+        &mut self,
         value: &mut Option<T>,
         context: &mut Context<'_>,
     ) -> Poll<Result<(), Closed>> {
@@ -96,6 +96,10 @@ impl<T> Sender<T> {
             Some(sent) => Poll::Ready(sent),
             None => Poll::Pending,
         }
+    }
+
+    pub fn try_send(&self, value: &mut Option<T>) -> Poll<Result<(), Closed>> {
+        self.offer(value).map_or(Poll::Pending, Poll::Ready)
     }
 
     fn offer(&self, value: &mut Option<T>) -> Option<Result<(), Closed>> {
@@ -201,8 +205,8 @@ mod models {
     #[test]
     fn two_senders_on_a_full_queue_each_deliver_in_turn() {
         crate::model_two_senders(|| {
-            let (first, mut receiver) = channel::<u32>(1);
-            let second = first.clone();
+            let (mut first, mut receiver) = channel::<u32>(1);
+            let mut second = first.clone();
             let sending_one = thread::spawn(move || loom::future::block_on(first.send(1)));
             let sending_two = thread::spawn(move || loom::future::block_on(second.send(2)));
             let mut arrivals = [
@@ -220,8 +224,8 @@ mod models {
     #[test]
     fn two_senders_racing_into_a_fresh_block_both_deliver() {
         crate::model_two_senders(|| {
-            let (first, mut receiver) = channel::<u32>(2);
-            let second = first.clone();
+            let (mut first, mut receiver) = channel::<u32>(2);
+            let mut second = first.clone();
             let sending_one = thread::spawn(move || loom::future::block_on(first.send(1)));
             let sending_two = thread::spawn(move || loom::future::block_on(second.send(2)));
             let mut arrivals = [
@@ -240,7 +244,7 @@ mod models {
     fn a_send_racing_the_receivers_drop_lets_go_of_its_value() {
         crate::model(|| {
             let value = Arc::new(());
-            let (sender, receiver) = channel::<Arc<()>>(1);
+            let (mut sender, receiver) = channel::<Arc<()>>(1);
             let sent = Arc::clone(&value);
             let sending = thread::spawn(move || {
                 let _outcome = loom::future::block_on(sender.send(sent));
@@ -256,10 +260,10 @@ mod models {
     #[test]
     fn two_clones_waiting_on_a_full_queue_both_deliver() {
         crate::model_three_senders(|| {
-            let (first, mut receiver) = channel::<u32>(1);
+            let (mut first, mut receiver) = channel::<u32>(1);
             assert!(loom::future::block_on(first.send(0)).is_ok());
-            let second = first.clone();
-            let third = first.clone();
+            let mut second = first.clone();
+            let mut third = first.clone();
             drop(first);
             let sending_two = thread::spawn(move || loom::future::block_on(second.send(2)));
             let sending_three = thread::spawn(move || loom::future::block_on(third.send(3)));
@@ -279,9 +283,9 @@ mod models {
     #[test]
     fn a_clone_dropping_leaves_another_clones_wait_in_place() {
         crate::model(|| {
-            let (first, mut receiver) = channel::<u32>(1);
+            let (mut first, mut receiver) = channel::<u32>(1);
             assert!(loom::future::block_on(first.send(0)).is_ok());
-            let second = first.clone();
+            let mut second = first.clone();
             let third = first.clone();
             drop(first);
             let sending = thread::spawn(move || loom::future::block_on(second.send(2)));
@@ -297,7 +301,7 @@ mod models {
     #[test]
     fn one_senders_values_arrive_in_order_through_a_full_queue() {
         crate::model(|| {
-            let (sender, mut receiver) = channel::<u32>(1);
+            let (mut sender, mut receiver) = channel::<u32>(1);
             let sending = thread::spawn(move || {
                 loom::future::block_on(async {
                     assert!(sender.send(1).await.is_ok());
@@ -318,7 +322,7 @@ mod models {
     #[test]
     fn a_sender_waiting_on_a_full_queue_sees_the_receiver_drop() {
         crate::model(|| {
-            let (sender, receiver) = channel::<u32>(1);
+            let (mut sender, receiver) = channel::<u32>(1);
             let sending = thread::spawn(move || {
                 loom::future::block_on(async {
                     let _first = sender.send(1).await;
@@ -346,7 +350,7 @@ mod models {
     #[test]
     fn a_receiver_moved_to_another_task_still_gets_the_value() {
         crate::model(|| {
-            let (sender, mut receiver) = channel::<u32>(1);
+            let (mut sender, mut receiver) = channel::<u32>(1);
             let sending = thread::spawn(move || loom::future::block_on(sender.send(4)));
             let first = loom::future::block_on(std::future::poll_fn(|context| {
                 Poll::Ready(receiver.poll_recv(context))
@@ -363,7 +367,7 @@ mod models {
     #[test]
     fn a_sender_moved_to_another_task_on_a_full_queue_still_delivers() {
         crate::model(|| {
-            let (sender, mut receiver) = channel::<u32>(1);
+            let (mut sender, mut receiver) = channel::<u32>(1);
             assert!(loom::future::block_on(sender.send(0)).is_ok());
             let sending = thread::spawn(move || {
                 let mut value = Some(1);

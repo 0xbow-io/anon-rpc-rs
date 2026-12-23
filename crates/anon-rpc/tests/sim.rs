@@ -287,7 +287,7 @@ async fn serve_conn(
     net: Arc<dyn Net>,
     mut stream: Box<dyn ByteStream>,
     worker: u32,
-    events: mpsc::Sender<Event>,
+    mut events: mpsc::Sender<Event>,
 ) {
     let mut buffer = Vec::new();
     while let Some(asked) = next_request(&mut *stream, &mut buffer).await {
@@ -303,7 +303,12 @@ async fn serve_conn(
     }
 }
 
-async fn serve(net: Arc<dyn Net>, listener: SimListener, worker: u32, events: mpsc::Sender<Event>) {
+async fn serve(
+    net: Arc<dyn Net>,
+    listener: SimListener,
+    worker: u32,
+    mut events: mpsc::Sender<Event>,
+) {
     while let Ok(stream) = listener.accept().await {
         events.send(Event::Accepted(worker)).await.ok();
         let conn = serve_conn(net.clone(), stream, worker, events.clone());
@@ -665,7 +670,7 @@ fn plan_call(net: &dyn Net) -> Planned {
     Planned { request, expected }
 }
 
-async fn client(worker: AnonRpcWorker, plans: Vec<Planned>, reports: mpsc::Sender<Report>) {
+async fn client(worker: AnonRpcWorker, plans: Vec<Planned>, mut reports: mpsc::Sender<Report>) {
     for plan in plans {
         let report = call(&worker, plan.request, &plan.expected).await;
         reports.send(report).await.ok();
@@ -755,7 +760,7 @@ async fn abandoning(
     net: Arc<dyn Net>,
     worker: AnonRpcWorker,
     plans: Vec<Planned>,
-    reports: mpsc::Sender<Report>,
+    mut reports: mpsc::Sender<Report>,
 ) {
     for plan in plans {
         if draw(&*net, 2) == 0 {
@@ -905,7 +910,7 @@ async fn slow_calls(
     let warm = call(&worker, Request::get("http://rpc.sim/"), b"ok").await;
     let (reports, mut received) = mpsc::channel(REPORTS_MAX);
     for _ in 0..clients {
-        let (worker, reports) = (worker.clone(), reports.clone());
+        let (worker, mut reports) = (worker.clone(), reports.clone());
         let task = async move {
             let slow = Request::get(format!("http://rpc.sim/delay/{CLOSING_DELAY_MS}"));
             reports.send(call(&worker, slow, b"ok").await).await.ok();
@@ -953,7 +958,7 @@ async fn replace_calls(
     }
     let (burst, mut received) = mpsc::channel(4);
     for _ in 0..3 {
-        let (worker, burst) = (worker.clone(), burst.clone());
+        let (worker, mut burst) = (worker.clone(), burst.clone());
         let task = async move {
             let report = call(&worker, Request::get("http://rpc.sim/delay/50"), b"ok").await;
             burst.send(report).await.ok();
@@ -1089,7 +1094,7 @@ fn spawn_pool_calls(
     for _ in 0..calls {
         let key = draw(&**net, groups);
         let (start_ms, delay_ms) = (draw(&**net, 400), draw(&**net, DELAY_MS_MAX));
-        let (task_net, reports, late_ends) = (net.clone(), reports.clone(), late_ends.clone());
+        let (task_net, mut reports, late_ends) = (net.clone(), reports.clone(), late_ends.clone());
         let group = pool.group(&format!("g{key}")).expect("an open pool");
         let task = async move {
             sleep(&task_net, start_ms).await;
@@ -1234,7 +1239,7 @@ async fn fail_mid_call(
     fail_at_ms: u64,
 ) -> Failure {
     let _ = who(&worker, keyed(Request::get("http://rpc.sim/who/0"), "k0")).await;
-    let (sender, mut slow) = mpsc::channel(1);
+    let (mut sender, mut slow) = mpsc::channel(1);
     let task_worker = worker.clone();
     let task = async move {
         let slow = Request::get(format!("http://rpc.sim/who/{FAILED_SLOW_MS}"));
@@ -1422,7 +1427,7 @@ async fn close_with_a_waiter(
     }
     let (sender, mut received) = mpsc::channel(2);
     for (key, ms) in [("a", hold_ms), ("b", 0)] {
-        let (group, sender) = (pool.group(key).expect("an open pool"), sender.clone());
+        let (group, mut sender) = (pool.group(key).expect("an open pool"), sender.clone());
         let task = async move {
             let served = who(&group, Request::get(format!("http://rpc.sim/who/{ms}"))).await;
             sender.send(served).await.ok();
@@ -1548,7 +1553,7 @@ async fn route_health(net: Arc<dyn Net>, started: Started) -> Result<(), String>
     fail_dead(&worker, Some("k0"), 3).await?;
     let after_keyed = who(&worker, live(0)).await;
     expect(after_keyed, Ok(0), "failed keyed calls retired the route")?;
-    let (sender, mut slow) = mpsc::channel(1);
+    let (mut sender, mut slow) = mpsc::channel(1);
     let task_worker = worker.clone();
     let task = async move {
         let served = who(&task_worker, live(HEALTH_SLOW_MS)).await;
@@ -1720,7 +1725,7 @@ async fn rejected_start(net: Arc<dyn Net>, worker: AnonRpcWorker) -> Rejected {
     let (sender, mut received) = mpsc::channel(4);
     // Bound: REJECTED_CALLS calls.
     for _ in 0..REJECTED_CALLS {
-        let (worker, sender) = (worker.clone(), sender.clone());
+        let (worker, mut sender) = (worker.clone(), sender.clone());
         let task = async move {
             let served = who(&worker, Request::get("http://rpc.sim/who/0")).await;
             sender.send(served).await.ok();
@@ -1827,7 +1832,7 @@ fn spawn_timed(
     worker: &AnonRpcWorker,
     url: &str,
 ) -> mpsc::Receiver<(Who, u64)> {
-    let (sender, received) = mpsc::channel(1);
+    let (mut sender, received) = mpsc::channel(1);
     let task = timed(net.clone(), worker.clone(), url.to_owned());
     let task = async move {
         sender.send(task.await).await.ok();
@@ -2140,7 +2145,7 @@ async fn host_call(
     worker: AnonRpcWorker,
     plan: Planned,
     end: HostEnd,
-    reports: mpsc::Sender<Report>,
+    mut reports: mpsc::Sender<Report>,
 ) {
     assert!(end != HostEnd::PanicsBeforeFetch, "{PLANTED_PANIC}");
     let report = match worker.fetch(plan.request).await {
@@ -2289,7 +2294,8 @@ fn host_wave(
     for _ in 0..calls {
         waves.calls += 1;
         let (done, finished) = channel::oneshot::channel::<()>();
-        let (task_net, task_worker, task_results) = (net.clone(), worker.clone(), results.clone());
+        let (task_net, task_worker, mut task_results) =
+            (net.clone(), worker.clone(), results.clone());
         let hold_ms = draw(&**net, WAVE_HOLD_MS_MAX);
         let plan = (draw(&**net, WAVE_FETCH_ONE_IN) == 0).then(|| plan_call(&**net));
         let held = Live::hold(live);
@@ -3344,7 +3350,7 @@ async fn answer_then_read(
     listener: SimListener,
     chunked: bool,
     head: &'static [u8],
-    received: mpsc::Sender<bool>,
+    mut received: mpsc::Sender<bool>,
 ) {
     let Ok(mut stream) = listener.accept().await else {
         return;

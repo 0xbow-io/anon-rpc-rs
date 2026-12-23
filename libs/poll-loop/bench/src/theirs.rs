@@ -113,7 +113,7 @@ async fn timers() -> String {
         let (done, mut finished) = channel::mpsc::channel(TIMER_TASKS);
         for index in 0..TIMER_TASKS {
             let deadline = base + Duration::from_millis(1 + u64::from(index % 8));
-            let done = done.clone();
+            let mut done = done.clone();
             tokio::spawn(async move {
                 tokio::time::sleep_until(deadline).await;
                 done.send(()).await.expect("the round waits");
@@ -144,8 +144,8 @@ async fn idle(address: SocketAddr) -> String {
 }
 
 fn hop(round_trips: u32) -> String {
-    let (ask, mut asked) = channel::mpsc::channel::<u32>(1);
-    let (answer, mut answered) = channel::mpsc::channel::<u32>(1);
+    let (mut ask, mut asked) = channel::mpsc::channel::<u32>(1);
+    let (mut answer, mut answered) = channel::mpsc::channel::<u32>(1);
     let server = std::thread::spawn(move || {
         runtime().block_on(async move {
             let task = tokio::spawn(async move {
@@ -177,7 +177,7 @@ async fn spawn() -> String {
     for _ in 0..SPAWN_ROUNDS {
         let (done, mut finished) = channel::mpsc::channel(SPAWN_TASKS);
         for _ in 0..SPAWN_TASKS {
-            let done = done.clone();
+            let mut done = done.clone();
             tokio::spawn(async move {
                 crate::ours::YieldOnce(false).await;
                 done.send(()).await.expect("the round waits");

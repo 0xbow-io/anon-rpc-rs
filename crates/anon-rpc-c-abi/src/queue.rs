@@ -25,7 +25,7 @@ enum Posted {
 
 fn post(sender: &mpsc::Sender<Posted>, posted: Posted) {
     let mut posted = Some(posted);
-    let sent = sender.poll_send(&mut posted, &mut Context::from_waker(Waker::noop()));
+    let sent = sender.try_send(&mut posted);
     assert!(
         sent.is_ready(),
         "a queue reserves a place for each ticket and for its close"

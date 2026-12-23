@@ -511,12 +511,12 @@ pub(crate) fn is_canceled<T>(sender: &mut oneshot::Sender<T>) -> bool {
 
 async fn boot(
     client: ClientStart,
-    inner: mpsc::Sender<Inner>,
+    mut inner: mpsc::Sender<Inner>,
     closer: mpsc::Sender<Error>,
     mut term: oneshot::Receiver<Error>,
 ) {
     let booted =
-        crate::client::guarded(bootstrap(client, &inner, closer), &mut term, |_| false).await;
+        crate::client::guarded(bootstrap(client, &mut inner, closer), &mut term, |_| false).await;
     let Ok(booted) = booted else {
         return;
     };
@@ -526,7 +526,7 @@ async fn boot(
     };
     let _ = inner.send(Inner::Booted(Box::new(booted))).await;
     if let Some(mut notes) = notes {
-        let forward = forward_notes(&mut notes, &inner);
+        let forward = forward_notes(&mut notes, &mut inner);
         let _ = crate::client::guarded(forward, &mut term, |_| false).await;
     }
 }
@@ -541,7 +541,7 @@ fn drain_notes(notes: &mut Notes, inner: &mpsc::Sender<Inner>, cx: &mut Context<
     cx.waker().wake_by_ref();
 }
 
-async fn forward_notes(notes: &mut Notes, inner: &mpsc::Sender<Inner>) {
+async fn forward_notes(notes: &mut Notes, inner: &mut mpsc::Sender<Inner>) {
     // Bound: each turn forwards one note, and the loop ends when the Tor client closes.
     while let Some(note) = poll_fn(|cx| notes.as_mut().poll_next(cx)).await {
         if inner.send(Inner::Note(note)).await.is_err() {
@@ -552,7 +552,7 @@ async fn forward_notes(notes: &mut Notes, inner: &mpsc::Sender<Inner>) {
 
 async fn bootstrap(
     client: ClientStart,
-    inner: &mpsc::Sender<Inner>,
+    inner: &mut mpsc::Sender<Inner>,
     closer: mpsc::Sender<Error>,
 ) -> Result<(Route, Notes), Error> {
     let (client, moves) = client.await?;
@@ -592,7 +592,7 @@ async fn bootstrap(
 async fn bootstrap_tor(
     tor: &Arc<dyn Tor>,
     notes: &mut Notes,
-    inner: &mpsc::Sender<Inner>,
+    inner: &mut mpsc::Sender<Inner>,
 ) -> Result<(), TorError> {
     let mut events = tor.bootstrap_events();
     let mut bootstrap = pin!(tor.bootstrap());

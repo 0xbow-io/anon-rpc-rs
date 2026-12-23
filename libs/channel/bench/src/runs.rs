@@ -73,7 +73,7 @@ pub(crate) fn child(channel: &str, scenario: &str, operations: u64) {
 }
 
 fn ours_mpsc_same(operations: u64) {
-    let (sender, mut receiver) = channel::mpsc::channel::<u64>(CAPACITY);
+    let (mut sender, mut receiver) = channel::mpsc::channel::<u64>(CAPACITY);
     for value in 0..operations {
         ready(sender.send(value)).expect("the receiver lives");
         assert_eq!(ready(receiver.recv()), Some(value));
@@ -119,7 +119,7 @@ fn futures_mpsc_same(operations: u64) {
 }
 
 fn ours_mpsc_cross(operations: u64) {
-    let (sender, mut receiver) = channel::mpsc::channel::<u64>(CAPACITY);
+    let (mut sender, mut receiver) = channel::mpsc::channel::<u64>(CAPACITY);
     let producer = thread::spawn(move || {
         let waker = parker();
         for value in 0..operations {

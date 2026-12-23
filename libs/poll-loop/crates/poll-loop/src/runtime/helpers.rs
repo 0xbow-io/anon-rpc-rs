@@ -52,8 +52,7 @@ fn poll_permit(
         .is_some_and(|kept| kept.will_wake(cx.waker()));
     if !queued {
         let mut waiter = Some(cx.waker().clone());
-        let mut quiet = Context::from_waker(Waker::noop());
-        match shared.helper_waiters.poll_send(&mut waiter, &mut quiet) {
+        match shared.helper_waiters.try_send(&mut waiter) {
             Poll::Ready(Ok(())) => *queued_with = Some(cx.waker().clone()),
             Poll::Ready(Err(_)) => return Poll::Ready(Err(NetError::Shutdown)),
             Poll::Pending => return Poll::Ready(Err(NetError::Full(Bound::Helpers))),

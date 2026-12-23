@@ -525,7 +525,7 @@ async fn starting(
     net: Arc<dyn Net>,
     ready_timeout: Option<Duration>,
     id: u64,
-    outcomes: mpsc::Sender<(u64, Result<AnonRpcWorker, Error>)>,
+    mut outcomes: mpsc::Sender<(u64, Result<AnonRpcWorker, Error>)>,
     mut stop_signal: oneshot::Receiver<Error>,
 ) {
     let deadline_ms = ready_timeout.map(|timeout| {
