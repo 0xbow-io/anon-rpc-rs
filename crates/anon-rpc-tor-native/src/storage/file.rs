@@ -107,7 +107,7 @@ impl Disk for FileDisk {
     fn write_new(&mut self, area: Area, name: &str, bytes: &[u8]) -> Result<(), DiskError> {
         let mut file = self.create(area, name).map_err(|e| disk_error(&e))?;
         file.write_all(bytes).map_err(|e| disk_error(&e))?;
-        file.sync_all().map_err(|e| disk_error(&e))
+        sync_file(&file)
     }
 
     fn rename(&mut self, area: Area, from: &str, to: &str) -> Result<(), DiskError> {
@@ -127,17 +127,31 @@ impl Disk for FileDisk {
     }
 }
 
-#[cfg(unix)]
+#[cfg(not(target_vendor = "apple"))]
+fn sync_file(file: &File) -> Result<(), DiskError> {
+    file.sync_all().map_err(|e| disk_error(&e))
+}
+
+#[cfg(target_vendor = "apple")]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "std's sync on Apple is F_FULLFSYNC; the other systems' twin can fail"
+)]
+fn sync_file(_file: &File) -> Result<(), DiskError> {
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_vendor = "apple")))]
 fn sync_dir(dir: &Path) -> Result<(), DiskError> {
     File::open(dir)
         .and_then(|opened| opened.sync_all())
         .map_err(|e| disk_error(&e))
 }
 
-#[cfg(not(unix))]
+#[cfg(any(not(unix), target_vendor = "apple"))]
 #[expect(
     clippy::unnecessary_wraps,
-    reason = "Windows has no handle to sync a directory through std; the unix twin can fail"
+    reason = "Windows has no handle to sync a directory through std, and std's sync on Apple is F_FULLFSYNC; the twin can fail"
 )]
 fn sync_dir(_dir: &Path) -> Result<(), DiskError> {
     Ok(())
