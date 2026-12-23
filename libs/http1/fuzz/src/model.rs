@@ -81,7 +81,9 @@ fn line_next(line: Line, byte: u8) -> Option<Line> {
     let next = match (line, byte) {
         (Line::Digits | Line::Space, _) if space(byte) => Line::Space,
         (Line::Digits | Line::Space | Line::NameEnd | Line::ValueEnd, b';') => Line::NameStart,
-        (Line::Digits | Line::Name, b'\r') => Line::Lf,
+        (Line::Digits | Line::Space | Line::Name | Line::NameEnd | Line::ValueEnd, b'\r') => {
+            Line::Lf
+        }
         (Line::NameStart, _) if space(byte) => Line::NameStart,
         (Line::NameStart | Line::Name, _) if tchar(byte) => Line::Name,
         (Line::Name | Line::NameEnd, _) if space(byte) => Line::NameEnd,

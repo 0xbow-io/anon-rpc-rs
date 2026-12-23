@@ -69,7 +69,7 @@ The connection stays open for HTTP/1.1 and closes for HTTP/1.0, unless a `Connec
 
 `ChunkedDecoder` reads RFC 9112 section 7.1 chunked coding, and refuses every body outside its grammar:
 
-- A chunk-size line is 1 to 16 hex digits of either case, then `chunk-ext`, then CRLF. `chunk-ext` is `*( BWS ";" BWS ext-name [ BWS "=" BWS ext-val ] )` (section 7.1.1): a name is a token, and a value is a token or a quoted-string (RFC 9110 sections 5.6.2 and 5.6.4). Extensions are checked and then ignored, as section 7.1.1 lets a recipient do.
+- A chunk-size line is 1 to 16 hex digits of either case, then `chunk-ext`, then CRLF. `chunk-ext` is `*( BWS ";" BWS ext-name [ BWS "=" BWS ext-val ] )` (section 7.1.1): a name is a token, and a value is a token or a quoted-string (RFC 9110 sections 5.6.2 and 5.6.4). Extensions are checked and then ignored, as section 7.1.1 lets a recipient do. Unlike that grammar, spaces and tabs may also come before the CR, after the size or after a whole extension name or value, as in `5 \r\n` or `5;a=b\t\r\n`. hyper 1.13 reads them, some servers send them, and a size line with them can be read only one way. An extension without a name, or an `=` without a value, is still refused.
 - Chunk data is followed by CRLF.
 - After the size-0 chunk, the trailer section is field lines, `field-name ":" field-value CRLF`, then CRLF. A name is a token, and a value holds tabs, spaces, visible ASCII and bytes from 0x80 (RFC 9110 section 5.5). Its fields are ignored.
 - Every line ends in CRLF. A bare LF or a CR followed by any other byte is an error: RFC 9112 section 2.2 lets a recipient refuse a bare LF, and hyper 1.13 refuses it in a chunked body.
@@ -99,7 +99,6 @@ Each place where http1 refuses an input that httparse or hyper accepts, or accep
 | Response head over 65,536 bytes | hyper reads heads up to its 417,792-byte buffer | refuses (`TooLarge`) | http1's bound; RPC responses carry their data in the body |
 | Chunk size with more than 16 hex digits, leading zeros included | hyper reads it while the value fits in 64 bits | refuses | the Lean proof's grammar caps the digits, and 16 hex digits hold every `u64` |
 | Chunk-size line over 4,096 bytes | hyper bounds the extensions of the whole body at 16 KiB instead | refuses | a bound per line keeps the decoder's state small; http1 also applies hyper's bound on the whole body |
-| Spaces or tabs after the size with no `;` after them, as in `5 \r\n` | hyper reads them | refuses | RFC 9112 section 7.1 allows BWS only before an extension's `;` |
 | Extension bytes outside `chunk-ext`, such as `;a=b c` or `;a="b` | hyper reads every byte but LF up to the CR as an ignored extension | refuses | section 7.1.1's grammar |
 | Request target with `"`, `<`, `>`, `\`, `^`, a backtick, `{`, `|` or `}` | hyper's `http::Uri` refuses it | writes it | the check refuses only bytes that could break the request line: controls, spaces and bytes from 0x80 |
 | A 2xx response to CONNECT | hyper reads it as an upgrade with no body | frames it by its headers | `framing` knows only whether the request was HEAD, so a caller that sends CONNECT reads its 2xx answer as the start of the tunnel |

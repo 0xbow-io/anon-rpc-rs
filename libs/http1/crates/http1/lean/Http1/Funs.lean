@@ -172,7 +172,7 @@ def chunked.after_value (byte : Std.U8) : Result (Option chunked.Line) := do
          else ok none
 
 /-- [http1::chunked::line_next]:
-    Source: 'src/chunked.rs', lines 131:0-154:1 -/
+    Source: 'src/chunked.rs', lines 131:0-158:1 -/
 def chunked.line_next
   (line : chunked.Line) (byte : Std.U8) : Result (Option chunked.Line) := do
   match line with
@@ -190,9 +190,12 @@ def chunked.line_next
     let b ← chunked.is_space byte
     if b
     then ok (some chunked.Line.Space)
-    else if byte = 59#u8
-         then ok (some chunked.Line.NameStart)
-         else ok none
+    else
+      if byte = 59#u8
+      then ok (some chunked.Line.NameStart)
+      else if byte = 13#u8
+           then ok (some chunked.Line.Lf)
+           else ok none
   | chunked.Line.NameStart =>
     let b ← chunked.is_space byte
     if b
@@ -227,9 +230,13 @@ def chunked.line_next
     else
       if byte = 59#u8
       then ok (some chunked.Line.NameStart)
-      else if byte = 61#u8
-           then ok (some chunked.Line.ValueStart)
-           else ok none
+      else
+        if byte = 13#u8
+        then ok (some chunked.Line.Lf)
+        else
+          if byte = 61#u8
+          then ok (some chunked.Line.ValueStart)
+          else ok none
   | chunked.Line.ValueStart =>
     let b ← chunked.is_space byte
     if b
@@ -268,13 +275,16 @@ def chunked.line_next
     let b ← chunked.is_space byte
     if b
     then ok (some chunked.Line.ValueEnd)
-    else if byte = 59#u8
-         then ok (some chunked.Line.NameStart)
-         else ok none
+    else
+      if byte = 59#u8
+      then ok (some chunked.Line.NameStart)
+      else if byte = 13#u8
+           then ok (some chunked.Line.Lf)
+           else ok none
   | chunked.Line.Lf => ok none
 
 /-- [http1::chunked::field_next]:
-    Source: 'src/chunked.rs', lines 156:0-165:1 -/
+    Source: 'src/chunked.rs', lines 160:0-169:1 -/
 def chunked.field_next
   (field : chunked.Field) (byte : Std.U8) : Result (Option chunked.Field) := do
   match field with
@@ -305,7 +315,7 @@ def chunked.field_next
   | chunked.Field.EndLf => ok none
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::new]:
-    Source: 'src/chunked.rs', lines 168:4-176:5
+    Source: 'src/chunked.rs', lines 172:4-180:5
     Visibility: public -/
 def chunked.ChunkedDecoder.new : Result chunked.ChunkedDecoder := do
   ok
@@ -318,7 +328,7 @@ def chunked.ChunkedDecoder.new : Result chunked.ChunkedDecoder := do
     }
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::is_done]:
-    Source: 'src/chunked.rs', lines 178:4-180:5
+    Source: 'src/chunked.rs', lines 182:4-184:5
     Visibility: public -/
 def chunked.ChunkedDecoder.is_done
   (self : chunked.ChunkedDecoder) : Result Bool := do
@@ -330,7 +340,7 @@ def chunked.ChunkedDecoder.is_done
   | chunked.State.Done => ok true
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::field_end]:
-    Source: 'src/chunked.rs', lines 325:4-331:5 -/
+    Source: 'src/chunked.rs', lines 329:4-335:5 -/
 def chunked.ChunkedDecoder.field_end
   (self : chunked.ChunkedDecoder) (byte : Std.U8) :
   Result ((core.result.Result chunked.State chunked.ChunkedError) ×
@@ -347,7 +357,7 @@ def chunked.ChunkedDecoder.field_end
         { self with trailer_fields := i })
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::trailer_byte]:
-    Source: 'src/chunked.rs', lines 310:4-323:5 -/
+    Source: 'src/chunked.rs', lines 314:4-327:5 -/
 def chunked.ChunkedDecoder.trailer_byte
   (self : chunked.ChunkedDecoder) (byte : Std.U8) (field : chunked.Field) :
   Result ((core.result.Result chunked.State chunked.ChunkedError) ×
@@ -400,7 +410,7 @@ def chunked.ChunkedDecoder.trailer_byte
             { self with trailer_bytes := i })
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::extension_byte]:
-    Source: 'src/chunked.rs', lines 292:4-308:5 -/
+    Source: 'src/chunked.rs', lines 296:4-312:5 -/
 def chunked.ChunkedDecoder.extension_byte
   (self : chunked.ChunkedDecoder) (byte : Std.U8) (size : Std.U64)
   (digits : Std.U8) (line : chunked.Line) :
@@ -426,7 +436,7 @@ def chunked.ChunkedDecoder.extension_byte
         { self with extension_bytes := i1 })
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::line_end]:
-    Source: 'src/chunked.rs', lines 280:4-290:5 -/
+    Source: 'src/chunked.rs', lines 284:4-294:5 -/
 def chunked.ChunkedDecoder.line_end
   (self : chunked.ChunkedDecoder) (byte : Std.U8) (size : Std.U64) :
   Result ((core.result.Result chunked.State chunked.ChunkedError) ×
@@ -444,7 +454,7 @@ def chunked.ChunkedDecoder.line_end
         { self with line_bytes := 0#u32 })
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::size_byte]:
-    Source: 'src/chunked.rs', lines 253:4-278:5 -/
+    Source: 'src/chunked.rs', lines 257:4-282:5 -/
 def chunked.ChunkedDecoder.size_byte
   (self : chunked.ChunkedDecoder) (byte : Std.U8) (size : Std.U64)
   (digits : Std.U8) (line : chunked.Line) :
@@ -510,7 +520,7 @@ def chunked.ChunkedDecoder.size_byte
       chunked.ChunkedDecoder.line_end { self with line_bytes := i } byte size
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::step]:
-    Source: 'src/chunked.rs', lines 242:4-251:5 -/
+    Source: 'src/chunked.rs', lines 246:4-255:5 -/
 def chunked.ChunkedDecoder.step
   (self : chunked.ChunkedDecoder) (byte : Std.U8) :
   Result ((core.result.Result Unit chunked.ChunkedError) ×
@@ -558,7 +568,7 @@ def chunked.ChunkedDecoder.step
   | chunked.State.Done => ok (core.result.Result.Err (), self)
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::size_run]: loop body 0:
-    Source: 'src/chunked.rs', lines 231:8-240:5 -/
+    Source: 'src/chunked.rs', lines 235:8-244:5 -/
 @[rust_loop_body]
 def chunked.ChunkedDecoder.size_run_loop.body
   (rest : Slice Std.U8) (self : chunked.ChunkedDecoder) (state : chunked.State)
@@ -608,7 +618,7 @@ def chunked.ChunkedDecoder.size_run_loop.body
   else ok (done (core.result.Result.Ok taken, { self with state }))
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::size_run]: loop 0:
-    Source: 'src/chunked.rs', lines 231:8-240:5 -/
+    Source: 'src/chunked.rs', lines 235:8-244:5 -/
 @[rust_loop]
 def chunked.ChunkedDecoder.size_run_loop
   (self : chunked.ChunkedDecoder) (rest : Slice Std.U8) (state : chunked.State)
@@ -622,7 +632,7 @@ def chunked.ChunkedDecoder.size_run_loop
     (self, state, taken)
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::size_run]:
-    Source: 'src/chunked.rs', lines 221:4-240:5 -/
+    Source: 'src/chunked.rs', lines 225:4-244:5 -/
 @[reducible]
 def chunked.ChunkedDecoder.size_run
   (self : chunked.ChunkedDecoder) (rest : Slice Std.U8) (size : Std.U64)
@@ -634,7 +644,7 @@ def chunked.ChunkedDecoder.size_run
     digits line) 0#usize
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::data::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), http1::chunked::ChunkedError> for http1::chunked::{http1::chunked::ChunkedDecoder}::data::{closure}}::call_once]:
-    Source: 'src/chunked.rs', lines 212:54-212:70 -/
+    Source: 'src/chunked.rs', lines 216:54-216:70 -/
 def
   chunked.ChunkedDecoder.data.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorChunkedError.call_once
   (c : chunked.ChunkedDecoder.data.closure)
@@ -644,7 +654,7 @@ def
   ok ()
 
 /-- Trait implementation: [http1::chunked::{http1::chunked::ChunkedDecoder}::data::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), http1::chunked::ChunkedError> for http1::chunked::{http1::chunked::ChunkedDecoder}::data::{closure}}]
-    Source: 'src/chunked.rs', lines 212:54-212:70 -/
+    Source: 'src/chunked.rs', lines 216:54-216:70 -/
 @[reducible]
 def
   chunked.ChunkedDecoder.data.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorChunkedError
@@ -655,7 +665,7 @@ def
 }
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::data]:
-    Source: 'src/chunked.rs', lines 209:4-219:5 -/
+    Source: 'src/chunked.rs', lines 213:4-223:5 -/
 def chunked.ChunkedDecoder.data
   (self : chunked.ChunkedDecoder) (rest : Slice Std.U8) (left : Std.U64)
   (out : alloc.vec.Vec Std.U8) :
@@ -702,7 +712,7 @@ def chunked.ChunkedDecoder.data
     ok (r2, self, out)
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::advance]:
-    Source: 'src/chunked.rs', lines 198:4-207:5 -/
+    Source: 'src/chunked.rs', lines 202:4-211:5 -/
 def chunked.ChunkedDecoder.advance
   (self : chunked.ChunkedDecoder) (rest : Slice Std.U8)
   (out : alloc.vec.Vec Std.U8) :
@@ -780,7 +790,7 @@ def chunked.ChunkedDecoder.advance
       ok (r1, self, out)
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::decode]: loop body 0:
-    Source: 'src/chunked.rs', lines 185:8-196:5
+    Source: 'src/chunked.rs', lines 189:8-200:5
     Visibility: public -/
 @[rust_loop_body]
 def chunked.ChunkedDecoder.decode_loop.body
@@ -828,7 +838,7 @@ def chunked.ChunkedDecoder.decode_loop.body
   else ok (done (core.result.Result.Ok index, self, out))
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::decode]: loop 0:
-    Source: 'src/chunked.rs', lines 185:8-196:5
+    Source: 'src/chunked.rs', lines 189:8-200:5
     Visibility: public -/
 @[rust_loop]
 def chunked.ChunkedDecoder.decode_loop
@@ -843,7 +853,7 @@ def chunked.ChunkedDecoder.decode_loop
     (self, out, index)
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::decode]:
-    Source: 'src/chunked.rs', lines 182:4-196:5
+    Source: 'src/chunked.rs', lines 186:4-200:5
     Visibility: public -/
 @[reducible]
 def chunked.ChunkedDecoder.decode

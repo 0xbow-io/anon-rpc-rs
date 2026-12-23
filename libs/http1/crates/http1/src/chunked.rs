@@ -135,7 +135,11 @@ fn line_next(line: Line, byte: u8) -> Option<Line> {
         Line::Digits | Line::Space | Line::NameEnd | Line::ValueEnd if byte == b';' => {
             Some(Line::NameStart)
         }
-        Line::Digits | Line::Name if byte == b'\r' => Some(Line::Lf),
+        Line::Digits | Line::Space | Line::Name | Line::NameEnd | Line::ValueEnd
+            if byte == b'\r' =>
+        {
+            Some(Line::Lf)
+        }
         Line::NameStart if is_space(byte) => Some(Line::NameStart),
         Line::NameStart | Line::Name if is_tchar(byte) => Some(Line::Name),
         Line::Name if is_space(byte) => Some(Line::NameEnd),

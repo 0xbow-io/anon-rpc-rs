@@ -147,7 +147,9 @@ def lineNext : Line → Nat → Option Line
   | .digits, b =>
     if isSpace b then some .space else if b = 59 then some .nameStart
     else if b = 13 then some .lf else none
-  | .space, b => if isSpace b then some .space else if b = 59 then some .nameStart else none
+  | .space, b =>
+    if isSpace b then some .space else if b = 59 then some .nameStart
+    else if b = 13 then some .lf else none
   | .nameStart, b =>
     if isSpace b then some .nameStart else if isTchar b then some .name else none
   | .name, b =>
@@ -156,7 +158,7 @@ def lineNext : Line → Nat → Option Line
     else if b = 59 then some .nameStart else none
   | .nameEnd, b =>
     if isSpace b then some .nameEnd else if b = 59 then some .nameStart
-    else if b = 61 then some .valueStart else none
+    else if b = 61 then some .valueStart else if b = 13 then some .lf else none
   | .valueStart, b =>
     if isSpace b then some .valueStart else if b = 34 then some .quoted
     else if isTchar b then some .token else none
@@ -167,7 +169,8 @@ def lineNext : Line → Nat → Option Line
   | .escape, b => if isFieldByte b then some .quoted else none
   | .closed, b => afterValue b
   | .valueEnd, b =>
-    if isSpace b then some .valueEnd else if b = 59 then some .nameStart else none
+    if isSpace b then some .valueEnd else if b = 59 then some .nameStart
+    else if b = 13 then some .lf else none
   | .lf, _ => none
 
 /-- The next place in a trailer line, before its LF. -/
@@ -287,6 +290,13 @@ example : feed init (ascii "3;a=b\r\nabc\r\n0 ;x\r\nT: 1\r\n\r\nNEXT") =
 example : feed init (ascii "1;a=\"b\\\"\"\r\nx\r\n0\r\n\r\n") =
     some (⟨.done, 0, 2, 7, 0⟩, ascii "x", 19) := by decide
 
+/-- Spaces and tabs may end a size line after the size or after a whole extension, as hyper
+1.13 reads them, though RFC 9112 section 7.1 allows them only before a `;`. -/
+example : feed init (ascii "1 \t\r\na\r\n0;a \r\n\r\n") =
+    some (⟨.done, 0, 2, 2, 0⟩, ascii "a", 16) := by decide
+example : feed init (ascii "1;a=b \r\na\r\n0;c=\"d\"\t\r\n\r\n") =
+    some (⟨.done, 0, 2, 10, 0⟩, ascii "a", 23) := by decide
+
 /-- A size line without digits, or with a byte that is no hex digit, is no body. -/
 example : feed init (ascii "\r\n") = none := by decide
 example : feed init (ascii "1x\r\n") = none := by decide
@@ -297,9 +307,10 @@ example : feed init (ascii "1\r\na\n0\r\n\r\n") = none := by decide
 example : feed init (ascii "0\r\nA: 1\n\r\n") = none := by decide
 example : feed init (ascii "0\r\n\n") = none := by decide
 
-/-- A CR before any octet but LF, BWS that ends the line, and malformed extensions are no body. -/
+/-- A CR before any octet but LF, and malformed extensions, are no body. -/
 example : feed init (ascii "1\rx") = none := by decide
-example : feed init (ascii "1 \r\n") = none := by decide
+example : feed init (ascii "1 ;\r\n") = none := by decide
+example : feed init (ascii "1; a=\r\n") = none := by decide
 example : feed init (ascii "1;\r\n") = none := by decide
 example : feed init (ascii "1;a=\r\n") = none := by decide
 example : feed init (ascii "1;a=\"b\r\n") = none := by decide

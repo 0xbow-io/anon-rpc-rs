@@ -74,7 +74,7 @@ structure chunked.ChunkedDecoder where
   trailer_fields : Std.U32
 
 /-- [http1::chunked::{http1::chunked::ChunkedDecoder}::data::{closure}]
-    Source: 'src/chunked.rs', lines 212:54-212:70 -/
+    Source: 'src/chunked.rs', lines 216:54-216:70 -/
 @[reducible]
 def chunked.ChunkedDecoder.data.closure := Unit
 
