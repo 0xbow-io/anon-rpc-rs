@@ -191,8 +191,16 @@ impl Run {
         let mut steps = Vec::new();
         let index = match happening {
             Some(Happening::Start(index)) => {
-                let mut exchange = Exchange::new(&request(), &provider::SIM, Some(roots), 0)
-                    .map_err(|error| format!("the exchange refused the request: {error:?}"))?;
+                let mut exchange = Exchange::new(
+                    &request(),
+                    &provider::SIM,
+                    Some((
+                        roots,
+                        crate::known::KnownChains::unshared(0, "echo.test", 443),
+                    )),
+                    0,
+                )
+                .map_err(|error| format!("the exchange refused the request: {error:?}"))?;
                 exchange.start(&mut steps);
                 self.exchanges.insert(index, exchange);
                 Some(index)

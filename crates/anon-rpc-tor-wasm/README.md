@@ -117,6 +117,16 @@ of a step that runs inside one call read 0 ms. The worker times each call
 into the module and logs any that runs past 5 ms, which shows how long the
 client spends checking the directory.
 
+An `https` call checks the server's certificate path once per isolation
+key and origin, as the native client does. Each exchange verifies through
+`tls-client-floor`'s `known::Chains` with an `OriginMemo` bound to its
+isolation key, host and port. The memo's partition is the isolation key,
+so a chain checked under one key never matches under another. A chain
+that passes the path check is recorded at once, so the other handshakes of
+a burst find it, and every handshake still checks the server's signature.
+The module keeps at most `KNOWN_CHAINS_MAX` chains, one per isolation key
+and origin, and drops the oldest past that.
+
 A panic traps at the wasm edge, and the worker turns the trap into
 `signalFailed` with `internal-error`.
 
@@ -156,6 +166,7 @@ cargo clippy -p anon-rpc-tor-wasm --target wasm32-unknown-unknown -- -D warnings
 cargo test --release -p anon-rpc-tor-wasm --features sim --test seeds
 cargo test -p anon-rpc-tor-wasm --test roots
 cargo test --manifest-path crates/anon-rpc-tor-wasm/roots/oracle/Cargo.toml --locked
+cargo test --manifest-path crates/anon-rpc-tor-wasm/interop/Cargo.toml --locked --features sim --test burst
 cd crates/anon-rpc-tor-wasm && cargo +nightly fuzz run -O gateway_head
 ```
 
@@ -168,7 +179,17 @@ sends interim responses, and cuts or resets the stream. The stall seeds
 run HTTPS exchanges under one host timer that the client's wake times
 share. An exit answers late, stays silent or drops the stream. Each
 stalled handshake must end at its limit, and each client wake time must
-be kept. To hunt,
+be kept.
+
+The burst seeds in `interop`, a workspace of its own with `rustls`, open
+up to 71 HTTPS calls at once over up to three isolation keys and seven
+origins against `rustls` servers through `sim::burst::judge_burst`. The
+servers' answers reach the calls in seeded pieces and a seeded order, so
+certificates arrive interleaved. Some calls meet an impostor that presents
+the known chain with another key; each must fail its signature check.
+Each isolation key and origin must check the chain exactly once in a
+burst. Later calls take the idle connections back. The `PEER_CANARIES`
+need a TLS peer, so these seeds catch them. To hunt,
 run the ignored `hunt` test with `SIM_FROM` and `SIM_COUNT`. `SIM_SHRINK`
 shrinks a failing plan, `SIM_TRACE` prints the event trace, and
 `find_seeds` picks new seeds for the canaries.

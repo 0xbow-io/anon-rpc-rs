@@ -1,5 +1,6 @@
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -18,6 +19,7 @@ use crate::bootstrap::Directory;
 use crate::driver::{Action, CallId, Event, Level, MS_PER_S, StorageError, StreamId};
 use crate::head::{self, HEAD_LEN_MAX, Parsed};
 use crate::http::{Exchange, FetchError, Request, Scheme, Step, Wire};
+use crate::known::KnownChains;
 use crate::provider::Provider;
 use crate::roots;
 use crate::wake::Wake;
@@ -106,6 +108,7 @@ pub(crate) struct Tor {
     gateway: u16,
     provider: &'static Provider,
     roots: Option<Arc<Roots>>,
+    known: Rc<KnownChains>,
     tunnels: BTreeMap<StreamId, Tunnel>,
     streams: BTreeMap<ConnId, StreamId>,
     calls: BTreeMap<CallId, Call>,
@@ -224,6 +227,7 @@ impl Tor {
             gateway,
             provider,
             roots: None,
+            known: Rc::new(KnownChains::default()),
             tunnels: BTreeMap::new(),
             streams: BTreeMap::new(),
             calls: BTreeMap::new(),
@@ -654,7 +658,9 @@ impl Tor {
             };
         }
         let wall_s = self.ticked_ms / MS_PER_S;
-        let exchange = match Exchange::new(request, self.provider, self.roots.as_ref(), wall_s) {
+        let memo = KnownChains::memo(&self.known, isolation.0, &request.host, request.port);
+        let trust = self.roots.as_ref().map(|roots| (roots, memo));
+        let exchange = match Exchange::new(request, self.provider, trust, wall_s) {
             Ok(exchange) => exchange,
             Err(error) => return call_failed(call, error, out),
         };

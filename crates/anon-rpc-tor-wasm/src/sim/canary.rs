@@ -61,7 +61,22 @@ pub const CANARIES: &[Canary] = &[
     },
 ];
 
+pub const PEER_CANARIES: &[Canary] = &[
+    Canary {
+        name: "wasm-memo-forgets",
+        sentence: "Each handshake checks the server's chain, even when the same isolation key and origin checked it in the burst.",
+    },
+    Canary {
+        name: "wasm-memo-crosses-isolation",
+        sentence: "A chain checked under one isolation key skips the check under another.",
+    },
+];
+
 const CLIENT_PREFIX: &str = "client-";
+
+fn every() -> impl Iterator<Item = &'static Canary> {
+    CANARIES.iter().chain(PEER_CANARIES)
+}
 
 static ARMED: AtomicUsize = AtomicUsize::new(0);
 
@@ -70,7 +85,7 @@ pub fn arm(name: Option<&str>) {
     anon_rpc_tor::sim::arm(client);
     let name = name.filter(|name| !name.starts_with(CLIENT_PREFIX));
     let index = name.map_or(0, |name| {
-        let position = CANARIES.iter().position(|canary| canary.name == name);
+        let position = every().position(|canary| canary.name == name);
         assert!(position.is_some(), "no canary is named {name}");
         position.map_or(0, |position| position + 1)
     });
@@ -80,7 +95,7 @@ pub fn arm(name: Option<&str>) {
 pub fn armed(name: &str) -> bool {
     let index = ARMED.load(Ordering::SeqCst);
     index != 0
-        && CANARIES
-            .get(index - 1)
+        && every()
+            .nth(index - 1)
             .is_some_and(|canary| canary.name == name)
 }

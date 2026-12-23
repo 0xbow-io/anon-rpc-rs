@@ -15,6 +15,7 @@ use tls_client::{
     ServerName,
 };
 
+use crate::known::{OriginMemo, Trust};
 use crate::provider::Provider;
 
 pub const REQUEST_BODY_LEN_MAX: usize = 512 << 10;
@@ -111,7 +112,7 @@ pub enum Step {
     Failed(FetchError),
 }
 
-type Tls = TlsClient<'static, Provider, Arc<Roots>>;
+type Tls = TlsClient<'static, Provider, Trust>;
 
 pub(crate) enum Wire {
     Plain,
@@ -177,10 +178,10 @@ fn request_bytes(request: &Request) -> Result<Vec<u8>, FetchError> {
 fn tls(
     request: &Request,
     provider: &'static Provider,
-    roots: Option<&Arc<Roots>>,
+    trust: Option<(&Arc<Roots>, OriginMemo)>,
     wall_s: u64,
 ) -> Result<Tls, FetchError> {
-    let roots = roots.ok_or(FetchError::NoRoots)?;
+    let (roots, memo) = trust.ok_or(FetchError::NoRoots)?;
     let ip = request.host.parse::<IpAddr>().ok();
     let octets = match ip {
         Some(IpAddr::V4(v4)) => v4.octets().to_vec(),
@@ -196,7 +197,7 @@ fn tls(
         groups: &NamedGroup::DEFAULT,
         key_shares: &NamedGroup::DEFAULT_SHARES,
         alpn: ALPN,
-        verifier: Arc::clone(roots),
+        verifier: Trust::new(Arc::clone(roots), memo),
         time: date_time(wall_s),
     };
     TlsClient::new(provider, config, server, None).map_err(FetchError::Tls)
@@ -210,7 +211,7 @@ impl Exchange {
     pub(crate) fn new(
         request: &Request,
         provider: &'static Provider,
-        roots: Option<&Arc<Roots>>,
+        trust: Option<(&Arc<Roots>, OriginMemo)>,
         wall_s: u64,
     ) -> Result<Self, FetchError> {
         if request.host.is_empty() || request.host.len() > HOST_LEN_MAX || request.port == 0 {
@@ -219,7 +220,7 @@ impl Exchange {
         let bytes = request_bytes(request)?;
         let wire = match request.scheme {
             Scheme::Http => Wire::Plain,
-            Scheme::Https => Wire::Tls(Box::new(tls(request, provider, roots, wall_s)?)),
+            Scheme::Https => Wire::Tls(Box::new(tls(request, provider, trust, wall_s)?)),
         };
         Ok(Self {
             wire,

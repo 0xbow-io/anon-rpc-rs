@@ -5,6 +5,7 @@
     reason = "the simulator indexes its own fixtures and stops on a broken fixture"
 )]
 
+pub mod burst;
 pub mod canary;
 mod fixture;
 pub mod http;

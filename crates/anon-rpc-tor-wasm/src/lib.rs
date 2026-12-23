@@ -39,6 +39,7 @@ mod exports;
 pub mod gateway;
 pub mod head;
 pub mod http;
+mod known;
 pub mod metadata;
 pub mod provider;
 pub mod roots;

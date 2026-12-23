@@ -524,8 +524,16 @@ fn lose(
         body: b"{}".to_vec(),
     };
     let mut steps = Vec::new();
-    let mut exchange = Exchange::new(&sent, &provider::SIM, Some(roots), 0)
-        .map_err(|error| format!("the exchange refused the request: {error:?}"))?;
+    let mut exchange = Exchange::new(
+        &sent,
+        &provider::SIM,
+        Some((
+            roots,
+            crate::known::KnownChains::unshared(0, "echo.test", 443),
+        )),
+        0,
+    )
+    .map_err(|error| format!("the exchange refused the request: {error:?}"))?;
     if case.reused {
         exchange.connected(0);
         exchange.start(&mut steps);

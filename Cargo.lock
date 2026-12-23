@@ -145,6 +145,7 @@ dependencies = [
  "provisional-wasm-abi",
  "tls-client",
  "tls-client-floor",
+ "x509-verify",
  "zstd-decoder",
 ]
 
