@@ -335,15 +335,17 @@ fn nearest_reading_back(scaled: u128, shift: u32, five: u128, odd: bool) -> Opti
 }
 
 fn write_long_plain(out: &mut String, negative: bool, digits: u64, places: usize) {
-    assert!(places <= PLAIN_PLACES_MAX, "a plain decimal has few places");
+    assert!(
+        (1..=PLAIN_PLACES_MAX).contains(&places),
+        "a long decimal has one to a few places"
+    );
     let (whole, fraction) = match POW10_U64.get(places) {
         Some(scale) => (digits / scale, digits % scale),
         None => (0, digits),
     };
     let mut text = [b'0'; PLAIN_TEXT_MAX];
-    let end = PLAIN_TEXT_MAX - usize::from(places == 0);
-    put_pairs(&mut text, end, fraction);
-    let point = end - places.max(1) - 1;
+    put_pairs(&mut text, PLAIN_TEXT_MAX, fraction);
+    let point = PLAIN_TEXT_MAX - places - 1;
     put_byte(&mut text, point, b'.');
     let mut start = put_pairs(&mut text, point, whole);
     if negative {
@@ -355,7 +357,9 @@ fn write_long_plain(out: &mut String, negative: bool, digits: u64, places: usize
     out.push_str(written.unwrap_or_default());
 }
 
+const PLAIN_PLACES_MAX: usize = scan::DECIMAL_MAX;
 const PLAIN_TEXT_MAX: usize = 32;
+
 fn write_short_plain(out: &mut String, negative: bool, digits: u64, places: usize) {
     if negative {
         out.push('-');
@@ -376,7 +380,6 @@ fn write_short_plain(out: &mut String, negative: bool, digits: u64, places: usiz
     out.push('.');
     push_digits(out, text.get(point..).unwrap_or_default());
 }
-const PLAIN_PLACES_MAX: usize = scan::DECIMAL_MAX;
 
 #[rustfmt::skip]
 const DIGIT_PAIRS: &[u8; 200] = b"\
