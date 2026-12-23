@@ -35,7 +35,7 @@ const HANDSHAKE_ITERS: u64 = 1_000;
 const RECORD_ITERS: u64 = 20_000;
 const DEFAULT_REPS: u32 = 5;
 const MAX_REPS: u32 = 20;
-const IMPLS: [&str; 3] = ["ours", "floor", "rustls"];
+const IMPLS: [&str; 4] = ["ours", "floor", "rustls", "rustls-ring"];
 const NOW_UNIX_S: u64 = 1_796_817_600;
 const OPS: [&str; 12] = [
     "web-handshake-12",
@@ -51,8 +51,17 @@ const OPS: [&str; 12] = [
     "send-12-chacha20poly1305",
     "recv-12-chacha20poly1305",
 ];
-const USAGE: &str = "usage: link_bench [--reps R] [IMPL:OP...]\n       link_bench run <ours|floor|rustls> <op> <iterations>\n  op: web-handshake-12 web-handshake-13 web-handshake-13-new (ours and floor only) client-13 (ours and floor only) hello prf handshake-13 handshake-12 send-12-<suite> recv-12-<suite>\n  suite: aes128gcm chacha20poly1305";
+const USAGE: &str = "usage: link_bench [--reps R] [IMPL:OP...]\n       link_bench run <ours|floor|rustls|rustls-ring> <op> <iterations>\n  op: web-handshake-12 web-handshake-13 web-handshake-13-new (ours and floor only) client-13 (ours and floor only) hello prf handshake-13 handshake-12 send-12-<suite> recv-12-<suite>\n  suite: aes128gcm chacha20poly1305";
 const ONLY_OURS: [&str; 2] = ["client-13", "web-handshake-13-new"];
+const RING_OPS: [&str; 7] = [
+    "hello",
+    "handshake-13",
+    "handshake-12",
+    "send-12-aes128gcm",
+    "recv-12-aes128gcm",
+    "send-12-chacha20poly1305",
+    "recv-12-chacha20poly1305",
+];
 
 static TLS12: &[&SupportedProtocolVersion] = &[&rustls::version::TLS12];
 static TLS13: &[&SupportedProtocolVersion] = &[&rustls::version::TLS13];
@@ -101,6 +110,24 @@ impl ServerCertVerifier for AnyCertificate {
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.0.supported_schemes()
     }
+}
+
+fn ring_link_provider() -> CryptoProvider {
+    use rustls::crypto::ring::{cipher_suite as rcs, default_provider, kx_group as rkx};
+    let mut p = default_provider();
+    p.cipher_suites = vec![
+        rcs::TLS13_AES_256_GCM_SHA384,
+        rcs::TLS13_AES_128_GCM_SHA256,
+        rcs::TLS13_CHACHA20_POLY1305_SHA256,
+        rcs::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+        rcs::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+        rcs::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+        rcs::TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+        rcs::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+        rcs::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+    ];
+    p.kx_groups = vec![rkx::X25519, rkx::SECP256R1, rkx::SECP384R1];
+    p
 }
 
 fn link_provider() -> CryptoProvider {
@@ -193,6 +220,7 @@ impl Setup {
     fn new(
         versions: &'static [&'static SupportedProtocolVersion],
         suite: SupportedCipherSuite,
+        ring: bool,
     ) -> Self {
         let chain = Chain::generate(KeyKind::EcdsaP256, KeyKind::EcdsaP256, HOST);
         let mut sp = default_provider();
@@ -206,7 +234,11 @@ impl Setup {
             .with_single_cert(vec![CertificateDer::from(chain.leaf.clone())], key)
             .expect("the key loads");
         server.send_tls13_tickets = 0;
-        let cp = link_provider();
+        let cp = if ring {
+            ring_link_provider()
+        } else {
+            link_provider()
+        };
         let algorithms = cp.signature_verification_algorithms;
         let mut client = ClientConfig::builder_with_provider(Arc::new(cp))
             .with_protocol_versions(BOTH)
@@ -547,7 +579,7 @@ fn prf_theirs(iterations: u64) {
     }
 }
 
-fn setup_for(op: &str) -> Option<Setup> {
+fn setup_for(op: &str, ring: bool) -> Option<Setup> {
     let (versions, suite) = match op {
         "web-handshake-12" => {
             return Some(Setup::web(
@@ -566,12 +598,16 @@ fn setup_for(op: &str) -> Option<Setup> {
             _ => return None,
         },
     };
-    OPS.contains(&op).then(|| Setup::new(versions, suite))
+    OPS.contains(&op).then(|| Setup::new(versions, suite, ring))
 }
 
 fn run_case(imp: &str, op: &str, iterations: u64) -> ExitCode {
-    let setup = setup_for(op);
-    if (setup.is_none() && op != "prf") || (imp == "rustls" && ONLY_OURS.contains(&op)) {
+    let ring = imp == "rustls-ring";
+    let setup = setup_for(op, ring);
+    if (setup.is_none() && op != "prf")
+        || (imp.starts_with("rustls") && ONLY_OURS.contains(&op))
+        || (ring && !RING_OPS.contains(&op))
+    {
         eprintln!("{USAGE}");
         return ExitCode::FAILURE;
     }
@@ -718,6 +754,10 @@ fn main() -> ExitCode {
             .iter()
             .flat_map(|op| IMPLS.iter().map(move |imp| format!("{imp}:{op}")))
             .filter(|case| !ONLY_OURS.iter().any(|op| *case == format!("rustls:{op}")))
+            .filter(|case| {
+                case.strip_prefix("rustls-ring:")
+                    .is_none_or(|op| RING_OPS.contains(&op))
+            })
             .collect();
     }
     let exe = std::env::current_exe().expect("the current executable");

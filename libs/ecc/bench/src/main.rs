@@ -214,7 +214,9 @@ fn main() -> std::process::ExitCode {
         "p384" if GROUP_OPS.contains(&op.as_str()) => p384_group(op, iterations),
         "ours" if ecdsa::OPS.contains(&op.as_str()) => ecdsa::ours(op, iterations),
         "theirs" if ecdsa::OPS.contains(&op.as_str()) => ecdsa::theirs(op, iterations),
-        "ours" if op.starts_with("x25519") || op == "edwards-mul" => rivals::ours(op, iterations),
+        "ours" if op.starts_with("x25519") || op == "edwards-mul" || op.ends_with("-ecdh-full") => {
+            rivals::ours(op, iterations)
+        }
         "dalek" if rivals::OPS.contains(&op.as_str()) => rivals::dalek(op, iterations),
         #[cfg(not(target_arch = "wasm32"))]
         "ring" if rivals::OPS.contains(&op.as_str()) => rivals::ring(op, iterations),

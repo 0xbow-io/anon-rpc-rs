@@ -281,7 +281,7 @@ cd libs/tls/fuzz && cargo run --release --example replay_link12 -- --target web
 
 ## Benchmarks
 
-The bench in `bench/` measures `tls-client` on each provider and the rustls 0.23.46 client on aws-lc-rs 1.19.0, against the same in-process rustls server with an ECDSA P-256 chain. A handshake case counts one full handshake on both sides, so the server's work is in every row. A record case sends or receives one 16 KiB record on an open connection, and a receive case includes the server's one allocation for the record it writes. The table gives the least of three repetitions on an Apple M5 Max, with `measure --reps 3`:
+The bench in `bench/` measures `tls-client` on each provider and the rustls 0.23.46 client on aws-lc-rs 1.19.0 (`rustls`) and on ring 0.17.14 (`rustls-ring`, the provider anon-rpc 0.4.0-beta.3 shipped), against the same in-process rustls server with an ECDSA P-256 chain. A handshake case counts one full handshake on both sides, so the server's work is in every row. A record case sends or receives one 16 KiB record on an open connection, and a receive case includes the server's one allocation for the record it writes. The table gives the least of three repetitions on an Apple M5 Max, with `measure --reps 3`:
 
 | client | op | instructions/op | cycles/op | heap allocations/op | heap bytes/op | peak footprint bytes |
 |---|---|---:|---:|---:|---:|---:|
@@ -312,6 +312,16 @@ The bench in `bench/` measures `tls-client` on each provider and the rustls 0.23
 
 On aws-lc-rs, a handshake costs within 0.8% of rustls's instructions, with fewer allocations and fewer heap bytes, and the record path allocates nothing after the connection opens. On the first-party provider, a handshake takes 1.6 to 1.8 times rustls's instructions, server included. Sending a record takes 1.3 times, and receiving an AES-GCM record 8% fewer. The difference is in the primitives: the client's code is the same on both providers. The machine was under a load average of 44 to 68 during the run, so the cycle counts carry that noise; the instruction and heap counts don't depend on load.
 
+The `rustls-ring` client offers only X25519, P-256 and P-384, the groups ring has. This table compares it with the first-party provider, from `measure --reps 5` on 2026-12-22 at a load average of 8 to 70:
+
+| op | first-party instructions | first-party cycles | `rustls-ring` instructions | `rustls-ring` cycles |
+|---|---:|---:|---:|---:|
+| handshake-secp384r1 | 8,503,907 | 2,078,348 | 12,667,660 | 2,469,788 |
+| handshake-secp256r1 | 3,997,179 | 939,662 | 3,263,989 | 759,207 |
+| handshake-x25519 | 2,730,117 | 702,006 | 2,913,197 | 689,727 |
+| send-aes128gcm | 46,344 | 6,705 | 50,736 | 8,486 |
+| send-chacha20poly1305 | 143,192 | 57,626 | 119,327 | 32,497 |
+
 To build and run the bench, run:
 
 ```sh
@@ -320,7 +330,7 @@ cd libs/tls/bench && cargo build --release && ./target/release/measure --reps 3
 
 ### The Tor link client
 
-`fuzz/examples/link_bench.rs` measures `LinkClient` against the rustls 0.23.46 client that Arti runs, both on aws-lc-rs 1.19.0, and `LinkClient` on the first-party provider. The rustls client offers what the link hello offers: the three TLS 1.3 suites, the six TLS 1.2 ECDHE suites with AES-GCM or ChaCha20-Poly1305, and X25519, P-256 and P-384. Like Arti's, it accepts any certificate and checks the handshake signature. It also hashes the end entity with SHA-256, as Arti does after the handshake and `LinkVerifier` does during it. Resumption is off for both clients. The server is an in-process rustls server with an ECDSA P-256 certificate, X25519, and AES-128-GCM unless the row names ChaCha20-Poly1305. The ops are these:
+`fuzz/examples/link_bench.rs` measures `LinkClient` against the rustls 0.23.46 client that Arti runs, both on aws-lc-rs 1.19.0, and `LinkClient` on the first-party provider. `rustls-ring` runs the same rustls client on ring 0.17.14, as Arti 0.49 in anon-rpc 0.4.0-beta.3 did, for the hello, both handshakes and the TLS 1.2 records. The rustls client offers what the link hello offers: the three TLS 1.3 suites, the six TLS 1.2 ECDHE suites with AES-GCM or ChaCha20-Poly1305, and X25519, P-256 and P-384. Like Arti's, it accepts any certificate and checks the handshake signature. It also hashes the end entity with SHA-256, as Arti does after the handshake and `LinkVerifier` does during it. Resumption is off for both clients. The server is an in-process rustls server with an ECDSA P-256 certificate, X25519, and AES-128-GCM unless the row names ChaCha20-Poly1305. The ops are these:
 
 - `hello` builds the client and its first ClientHello, with the X25519 key share.
 - `prf` derives a TLS 1.2 handshake's secrets: the extended master secret, the key block and both verify_data.

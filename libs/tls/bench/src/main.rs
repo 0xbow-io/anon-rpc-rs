@@ -17,7 +17,7 @@ use tls_testkit::{Chain, KeyKind, NOW, SERVER_NAME};
 use x509_verify::cert::Certificate;
 use x509_verify::path::TrustAnchor;
 
-const USAGE: &str = "usage: ops <ours|floor|rustls> <handshake-<group>|send-<suite>|recv-<suite>> <iterations>\n       ops <ours|floor> <schedule-<sha256|sha384>|seal-<suite>|open-<suite>|codec-hello|codec-flight> <iterations>\n  group: secp384r1mlkem1024 x25519mlkem768 secp384r1 secp256r1 x25519 rsa2048 (x25519 with an RSA chain)\n  suite: aes128gcm chacha20poly1305";
+const USAGE: &str = "usage: ops <ours|floor|rustls|rustls-ring> <handshake-<group>|send-<suite>|recv-<suite>> <iterations>\n       ops <ours|floor> <schedule-<sha256|sha384>|seal-<suite>|open-<suite>|codec-hello|codec-flight> <iterations>\n  group: secp384r1mlkem1024 x25519mlkem768 secp384r1 secp256r1 x25519 rsa2048 (x25519 with an RSA chain)\n  suite: aes128gcm chacha20poly1305";
 const RECORD: usize = 16_384;
 const MAX_PASSES: usize = 64;
 
@@ -59,12 +59,16 @@ impl Setup {
         }
     }
 
-    fn rustls_client(&self) -> Arc<ClientConfig> {
+    fn rustls_client(&self, ring: bool) -> Arc<ClientConfig> {
         let mut roots = RootCertStore::empty();
         roots
             .add(CertificateDer::from(self.chain.root.clone()))
             .expect("the root is an anchor");
-        let provider = tls_testkit::rustls_provider(&[self.group], &[self.suite]);
+        let provider = if ring {
+            ring_provider(self.group, self.suite)
+        } else {
+            tls_testkit::rustls_provider(&[self.group], &[self.suite])
+        };
         let mut c = ClientConfig::builder_with_provider(Arc::new(provider))
             .with_protocol_versions(&[&rustls::version::TLS13])
             .expect("TLS 1.3")
@@ -73,6 +77,22 @@ impl Setup {
         c.resumption = Resumption::disabled();
         Arc::new(c)
     }
+}
+
+fn ring_provider(group: NamedGroup, suite: CipherSuite) -> rustls::crypto::CryptoProvider {
+    use rustls::crypto::ring::{cipher_suite, default_provider, kx_group};
+    let mut p = default_provider();
+    p.kx_groups = vec![match group {
+        NamedGroup::X25519 => kx_group::X25519,
+        NamedGroup::Secp256r1 => kx_group::SECP256R1,
+        NamedGroup::Secp384r1 => kx_group::SECP384R1,
+        _ => panic!("ring offers X25519, P-256 and P-384 only"),
+    }];
+    p.cipher_suites = vec![match suite {
+        CipherSuite::Aes128GcmSha256 => cipher_suite::TLS13_AES_128_GCM_SHA256,
+        _ => cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
+    }];
+    p
 }
 
 fn pump(client: &mut ClientConnection, server: &mut ServerConnection) {
@@ -166,8 +186,8 @@ fn ours<P: Provider>(provider: &P, setup: &Setup, op: &str, iterations: u64) {
     }
 }
 
-fn theirs(setup: &Setup, op: &str, iterations: u64) {
-    let config = setup.rustls_client();
+fn theirs(setup: &Setup, op: &str, iterations: u64, ring: bool) {
+    let config = setup.rustls_client(ring);
     let name = RustlsName::try_from(SERVER_NAME).expect("a DNS name");
     let connect = || {
         let mut server = ServerConnection::new(setup.server.clone()).expect("server");
@@ -256,7 +276,7 @@ fn main() -> std::process::ExitCode {
     let (Ok(iterations), Some((kind, g, s, key)), true) = (
         iterations.parse::<u64>(),
         parsed,
-        matches!(imp.as_str(), "ours" | "floor" | "rustls"),
+        matches!(imp.as_str(), "ours" | "floor" | "rustls" | "rustls-ring"),
     ) else {
         eprintln!("{USAGE}");
         return std::process::ExitCode::FAILURE;
@@ -267,7 +287,8 @@ fn main() -> std::process::ExitCode {
     let ((), allocations, bytes) = counting::count(|| match imp.as_str() {
         "ours" => ours(&AwsLc, &setup, kind, iterations),
         "floor" => ours(&tls_testkit::FLOOR, &setup, kind, iterations),
-        _ => theirs(&setup, kind, iterations),
+        "rustls-ring" => theirs(&setup, kind, iterations, true),
+        _ => theirs(&setup, kind, iterations, false),
     });
     let elapsed = start.elapsed().as_nanos();
     let per_op = |total: u128| total / u128::from(iterations.max(1));
