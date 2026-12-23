@@ -251,7 +251,13 @@ impl Exchange {
 
     pub(crate) fn into_idle(self) -> Option<Wire> {
         let idle = matches!(self.phase, Phase::Done) && self.reusable && self.plain_in.is_empty();
-        (idle || sim_canary!("http-reuse-unended")).then_some(self.wire)
+        let mut wire = (idle || sim_canary!("http-reuse-unended")).then_some(self.wire)?;
+        if let Wire::Tls(tls) = &mut wire
+            && !sim_canary!("wasm-idle-keeps-buffers")
+        {
+            tls.release_buffers();
+        }
+        Some(wire)
     }
 
     pub(crate) fn start(&mut self, out: &mut Vec<Step>) {

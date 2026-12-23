@@ -22,6 +22,7 @@ pub const PIECE_BYTES_MAX: u64 = 4_096;
 pub const IMPOSTOR_ONE_IN: u64 = 16;
 pub const BURST_STEPS_MAX: usize = 1 << 20;
 pub const BASE_PORT: u16 = 8_443;
+pub const IDLE_WIRE_BYTES_MAX: u64 = 5_120;
 
 pub trait Peer {
     fn roots(&self) -> Vec<Vec<u8>>;
@@ -130,9 +131,11 @@ pub fn judge_burst(seed: u64, peer: &mut dyn Peer) -> Result<Burst, String> {
 pub fn judge_burst_plan(seed: u64, plan: &BurstPlan, peer: &mut dyn Peer) -> Result<Burst, String> {
     let mut world = World::new(seed, peer)?;
     let judged = world.run(plan).and_then(|()| world.judge_checks(plan));
-    let (idle_wires, idle_wire_bytes) = world.idle_bytes();
+    let held = world.idle_bytes();
     world.close_open();
     let checks = judged.map_err(|why| format!("seed {seed} {plan:?}: {why}"))?;
+    let (idle_wires, idle_wire_bytes) =
+        held.map_err(|why| format!("seed {seed} {plan:?}: {why}"))?;
     Ok(Burst {
         verdict: Verdict::Pass {
             digest: world.digest.0,
@@ -390,7 +393,7 @@ impl World<'_> {
         Ok(total)
     }
 
-    fn idle_bytes(&mut self) -> (u32, u64) {
+    fn idle_bytes(&mut self) -> Result<(u32, u64), String> {
         let wires = core::mem::take(&mut self.idle);
         let count = u32::try_from(wires.len()).unwrap_or(u32::MAX);
         let ids: Vec<u32> = wires.iter().map(|idle| idle.conn).collect();
@@ -401,7 +404,12 @@ impl World<'_> {
             self.peer.close(id);
         }
         let held = before.saturating_sub(after);
-        (count, held.checked_div(u64::from(count)).unwrap_or(0))
+        if count > 0 && held > u64::from(count) * IDLE_WIRE_BYTES_MAX {
+            return Err(format!(
+                "{count} idle connections held {held} bytes, over {IDLE_WIRE_BYTES_MAX} each"
+            ));
+        }
+        Ok((count, held.checked_div(u64::from(count)).unwrap_or(0)))
     }
 
     fn close_open(&mut self) {

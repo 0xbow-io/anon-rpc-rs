@@ -87,8 +87,8 @@ inside the driver makes the driver self-referential.
 ## Calls
 
 A `fetch` call becomes one Tor stream to the URL's host and port. The
-module writes the request with `Host`, `Connection: close` and, when there
-is a body, `Content-Length`; it drops the caller's fields that
+module writes the request with `Host` and, when there is a body,
+`Content-Length`; it drops the caller's fields that
 `http1::SET_BY_CLIENT` lists, as the native client does. For
 `https` it runs `tls-client` over the stream with the Mozilla roots and
 ALPN `http/1.1`. The response head, each body piece and the end go back to
@@ -126,6 +126,12 @@ that passes the path check is recorded at once, so the other handshakes of
 a burst find it, and every handshake still checks the server's signature.
 The module keeps at most `KNOWN_CHAINS_MAX` chains, one per isolation key
 and origin, and drops the oldest past that.
+
+A connection whose response ended by its framing waits for the next call
+to the same isolation key and origin, at most `IDLE_MAX` of them for
+`IDLE_AGE_MS`. Before it waits, its TLS client frees its record, message
+and output buffers (`Client::release_buffers`), as an idle native
+connection does, and takes them again for the next request.
 
 A panic traps at the wasm edge, and the worker turns the trap into
 `signalFailed` with `internal-error`.
@@ -188,7 +194,9 @@ servers' answers reach the calls in seeded pieces and a seeded order, so
 certificates arrive interleaved. Some calls meet an impostor that presents
 the known chain with another key; each must fail its signature check.
 Each isolation key and origin must check the chain exactly once in a
-burst. Later calls take the idle connections back. The `PEER_CANARIES`
+burst. Later calls take the idle connections back, and each idle connection
+must hold at most `IDLE_WIRE_BYTES_MAX`, which the test measures with a
+counting allocator. The `PEER_CANARIES`
 need a TLS peer, so these seeds catch them. To hunt,
 run the ignored `hunt` test with `SIM_FROM` and `SIM_COUNT`. `SIM_SHRINK`
 shrinks a failing plan, `SIM_TRACE` prints the event trace, and

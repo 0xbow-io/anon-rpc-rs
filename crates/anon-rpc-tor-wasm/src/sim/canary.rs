@@ -70,6 +70,10 @@ pub const PEER_CANARIES: &[Canary] = &[
         name: "wasm-memo-crosses-isolation",
         sentence: "A chain checked under one isolation key skips the check under another.",
     },
+    Canary {
+        name: "wasm-idle-keeps-buffers",
+        sentence: "An idle connection keeps its TLS record buffers.",
+    },
 ];
 
 const CLIENT_PREFIX: &str = "client-";
