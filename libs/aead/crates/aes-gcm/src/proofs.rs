@@ -22,7 +22,7 @@ fn a_counter_block_differs_from_its_start() {
 mod aarch64 {
     use core::arch::aarch64::{poly64x2_t, uint8x16_t, uint32x4_t};
 
-    use crate::{aes, ghash};
+    use crate::{aes, ghash, polyval};
 
     fn any_vector() -> uint8x16_t {
         let octets: [u8; 16] = kani::any();
@@ -138,8 +138,13 @@ mod aarch64 {
         let keys: [[u8; 16]; aes::MAX_ROUND_KEYS] = kani::any();
         let rounds = if kani::any() { 10 } else { 14 };
         let inverse = aes::armv8::invert(&keys, rounds);
+        let kept = if kani::any() {
+            &inverse[..=rounds]
+        } else {
+            &inverse[..]
+        };
         let mut block = kani::any();
-        aes::armv8::decrypt_one(&inverse, rounds, &mut block);
+        aes::armv8::decrypt_one(kept, rounds, &mut block);
     }
 
     const HASH_MAX: usize = 16 * 8 + 16 + 15;
@@ -164,6 +169,23 @@ mod aarch64 {
         hash.padded(any_prefix(&[1; HASH_MAX]));
         hash.block(&[3; 16]);
         let _ = hash.finish();
+    }
+
+    #[kani::proof]
+    #[kani::unwind(34)]
+    #[kani::stub(core::arch::aarch64::vmull_p64, pmull)]
+    #[kani::stub(core::arch::aarch64::vmull_high_p64, pmull2)]
+    fn polyval_pmull_hash_stays_in_bounds() {
+        let key: [u8; 16] = kani::any();
+        let wide = polyval::Polyval::new(&key);
+        let _ = wide.hash(&[[1; 16]; 1]);
+        let _ = wide.hash(&[[1; 16]; 3]);
+        let _ = wide.hash(&[[1; 16]; 4]);
+        let _ = wide.hash(&[[1; 16]; 7]);
+        let _ = wide.hash(&[[1; 16]; 32]);
+        let narrow = polyval::PolyvalBlock::new(&key);
+        let _ = narrow.hash(&[[1; 16]; 1]);
+        let _ = narrow.hash(&[[1; 16]; 3]);
     }
 
     const GCM_MAX: usize = 16 * 8 + 16 + 15;
@@ -307,8 +329,13 @@ mod x86 {
             _ => 14,
         };
         let inverse = aes::x86::invert(&keys, rounds);
+        let kept = if kani::any() {
+            &inverse[..=rounds]
+        } else {
+            &inverse[..]
+        };
         let mut block = kani::any();
-        aes::x86::decrypt_one(&inverse, rounds, &mut block);
+        aes::x86::decrypt_one(kept, rounds, &mut block);
     }
 
     const GCTR_MAX: usize = 16 * 8 + 16 + 15;

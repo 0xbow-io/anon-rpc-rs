@@ -60,21 +60,21 @@ structure ghash.pmull.Twisted where
   swapped : Array core.core_arch.arm_shared.neon.uint64x2_t 8#usize
 
 /-- [aes_gcm::aes::Backend]
-    Source: 'src/aes/mod.rs', lines 107:0-113:1 -/
+    Source: 'src/aes/mod.rs', lines 115:0-121:1 -/
 @[discriminant isize]
 inductive aes.Backend where
 | Portable : aes.Backend
 | Armv8 : aes.Backend
 
 /-- [aes_gcm::aes::Schedule]
-    Source: 'src/aes/mod.rs', lines 160:0-166:1 -/
+    Source: 'src/aes/mod.rs', lines 168:0-174:1 -/
 @[discriminant isize]
 inductive aes.Schedule where
 | Portable : Array (Array Std.U64 8#usize) 15#usize → aes.Schedule
 | Armv8 : Array (Array Std.U8 16#usize) 15#usize → aes.Schedule
 
 /-- [aes_gcm::aes::Aes]
-    Source: 'src/aes/mod.rs', lines 148:0-151:1 -/
+    Source: 'src/aes/mod.rs', lines 156:0-159:1 -/
 structure aes.Aes where
   rounds : Std.Usize
   schedule : aes.Schedule

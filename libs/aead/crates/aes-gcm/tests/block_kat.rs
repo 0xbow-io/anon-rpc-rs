@@ -137,3 +137,37 @@ fn polyval_engines_agree_on_long_inputs() {
     }
     assert_eq!(running, first);
 }
+
+fn chained<const N: usize>(h: &[u8; 16]) {
+    let mut blocks = [[0u8; 16]; N];
+    for (i, block) in blocks.iter_mut().enumerate() {
+        for (j, octet) in block.iter_mut().enumerate() {
+            *octet = u8::try_from((i * 91 + j * 13 + 1) % 256).unwrap();
+        }
+    }
+    let one = aes_gcm::polyval::PolyvalBlock::new(h);
+    let mut running = [0u8; 16];
+    for block in &blocks {
+        for (r, b) in running.iter_mut().zip(block) {
+            *r ^= b;
+        }
+        running = one.hash_one(&running);
+    }
+    for keyed in POLYVALS {
+        assert_eq!(keyed(h).hash(&blocks), running, "{N} blocks");
+    }
+}
+
+#[test]
+fn polyval_every_group_length_matches_one_block_at_a_time() {
+    let h = hex("25629347589242761d31f826ba4b757b");
+    chained::<1>(&h);
+    chained::<2>(&h);
+    chained::<3>(&h);
+    chained::<4>(&h);
+    chained::<5>(&h);
+    chained::<6>(&h);
+    chained::<7>(&h);
+    chained::<9>(&h);
+    chained::<32>(&h);
+}

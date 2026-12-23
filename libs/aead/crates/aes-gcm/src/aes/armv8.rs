@@ -689,7 +689,8 @@ fn invert_aes(keys: &[Block; MAX_ROUND_KEYS], rounds: usize) -> [Block; MAX_ROUN
     inverse
 }
 
-pub(crate) fn decrypt_one(inverse: &[Block; MAX_ROUND_KEYS], rounds: usize, block: &mut Block) {
+#[inline]
+pub(crate) fn decrypt_one(inverse: &[Block], rounds: usize, block: &mut Block) {
     assert!(
         available(),
         "the AES backend runs only where the CPU has the instructions"
@@ -698,6 +699,7 @@ pub(crate) fn decrypt_one(inverse: &[Block; MAX_ROUND_KEYS], rounds: usize, bloc
         rounds == 10 || rounds == 14,
         "an Armv8 schedule holds a 16- or 32-octet key"
     );
+    assert!(inverse.len() > rounds, "a round key per round and one more");
     match rounds {
         // SAFETY: `available` found the `aes` feature, the only one `decrypt_one_aes` enables.
         10 => unsafe { decrypt_one_aes::<10>(inverse, block) },
@@ -710,14 +712,15 @@ pub(crate) fn decrypt_one(inverse: &[Block; MAX_ROUND_KEYS], rounds: usize, bloc
 #[target_feature(enable = "aes")]
 #[expect(
     clippy::indexing_slicing,
-    reason = "`NR` is 10 or 14, asserted, and the key array has 15 slots; Kani's \
+    reason = "`NR` is 10 or 14 and the keys number more than `NR`, both asserted; Kani's \
               `armv8_invert_and_decrypt_one_stay_in_bounds` checks each"
 )]
-fn decrypt_one_aes<const NR: usize>(inverse: &[Block; MAX_ROUND_KEYS], block: &mut Block) {
+fn decrypt_one_aes<const NR: usize>(inverse: &[Block], block: &mut Block) {
     assert!(
         NR == 10 || NR == 14,
         "an Armv8 schedule holds a 16- or 32-octet key"
     );
+    assert!(inverse.len() > NR, "a round key per round and one more");
     let mut s = load(block);
     let mut round = 0;
     // Bound: `NR - 1` middle rounds.

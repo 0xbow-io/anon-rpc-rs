@@ -56,9 +56,9 @@ pub struct Aes128Dec(Inverse);
 )]
 enum Inverse {
     #[cfg(target_arch = "aarch64")]
-    Armv8([[u8; BLOCK_LEN]; MAX_ROUND_KEYS]),
+    Armv8([[u8; BLOCK_LEN]; AES128_ROUNDS + 1]),
     #[cfg(target_arch = "x86_64")]
-    AesNi([Block; MAX_ROUND_KEYS]),
+    AesNi([Block; AES128_ROUNDS + 1]),
     #[cfg(any(
         feature = "kat",
         not(all(
@@ -80,6 +80,7 @@ impl Aes128Dec {
         Self(Inverse::Portable(aes::sliced_schedule(key, AES128_ROUNDS)))
     }
 
+    #[inline]
     pub fn decrypt(&self, block: &mut [u8; BLOCK_LEN]) {
         match &self.0 {
             #[cfg(target_arch = "aarch64")]
@@ -129,9 +130,11 @@ impl Inverse {
     #[cfg(target_arch = "aarch64")]
     fn armv8(key: &[u8; AES128_KEY_LEN]) -> Self {
         let mut forward = aes::armv8::expand(key);
-        let inverse = aes::armv8::invert(&forward, AES128_ROUNDS);
+        let mut inverse = aes::armv8::invert(&forward, AES128_ROUNDS);
         forward.wipe();
-        Self::Armv8(inverse)
+        let kept = Self::Armv8(first_keys(&inverse));
+        inverse.wipe();
+        kept
     }
 
     #[cfg(target_arch = "x86_64")]
@@ -139,9 +142,11 @@ impl Inverse {
         let mut words = aes::key_expansion(key);
         let mut forward = aes::round_keys(&words);
         words.wipe();
-        let inverse = aes::x86::invert(&forward, AES128_ROUNDS);
+        let mut inverse = aes::x86::invert(&forward, AES128_ROUNDS);
         forward.wipe();
-        Self::AesNi(inverse)
+        let kept = Self::AesNi(first_keys(&inverse));
+        inverse.wipe();
+        kept
     }
 }
 
@@ -159,6 +164,15 @@ fn decrypt_sliced(sliced: &[Slices; MAX_ROUND_KEYS], block: &mut [u8; BLOCK_LEN]
     *block = first;
     rest.wipe();
     q.wipe();
+}
+
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+fn first_keys<T: Copy + Default>(keys: &[T; MAX_ROUND_KEYS]) -> [T; AES128_ROUNDS + 1] {
+    let mut kept = [T::default(); AES128_ROUNDS + 1];
+    for (slot, key) in kept.iter_mut().zip(keys) {
+        *slot = *key;
+    }
+    kept
 }
 
 impl Drop for Aes128Dec {

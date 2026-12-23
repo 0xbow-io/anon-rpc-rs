@@ -118,7 +118,8 @@ fn invert_aesni(keys: &[Block; MAX_ROUND_KEYS], rounds: usize) -> [Block; MAX_RO
     inverse
 }
 
-pub(crate) fn decrypt_one(inverse: &[Block; MAX_ROUND_KEYS], rounds: usize, block: &mut Block) {
+#[inline]
+pub(crate) fn decrypt_one(inverse: &[Block], rounds: usize, block: &mut Block) {
     assert!(
         available(),
         "the AES-NI backend runs only where the CPU has the instructions"
@@ -127,6 +128,7 @@ pub(crate) fn decrypt_one(inverse: &[Block; MAX_ROUND_KEYS], rounds: usize, bloc
         rounds == 10 || rounds == 12 || rounds == 14,
         "AES has 10, 12 or 14 rounds"
     );
+    assert!(inverse.len() > rounds, "a round key per round and one more");
     // SAFETY: `available` found the `aes` feature, the only one `decrypt_one_aesni` enables.
     unsafe { decrypt_one_aesni(inverse, rounds, block) }
 }
@@ -134,10 +136,10 @@ pub(crate) fn decrypt_one(inverse: &[Block; MAX_ROUND_KEYS], rounds: usize, bloc
 #[target_feature(enable = "aes")]
 #[expect(
     clippy::indexing_slicing,
-    reason = "`rounds` is at most 14, asserted by `decrypt_one`, and the key array has 15 \
-              slots; Kani's `aes_ni_invert_and_decrypt_one_stay_in_bounds` checks each"
+    reason = "`decrypt_one` asserts more round keys than `rounds`; Kani's \
+              `aes_ni_invert_and_decrypt_one_stay_in_bounds` checks each"
 )]
-fn decrypt_one_aesni(inverse: &[Block; MAX_ROUND_KEYS], rounds: usize, block: &mut Block) {
+fn decrypt_one_aesni(inverse: &[Block], rounds: usize, block: &mut Block) {
     let mut s = _mm_xor_si128(load(block), load(&inverse[0]));
     let mut round = 1;
     // Bound: `rounds - 1` middle rounds, and `rounds` is at most 14.

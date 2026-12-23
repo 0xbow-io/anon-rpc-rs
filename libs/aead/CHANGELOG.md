@@ -13,7 +13,7 @@ The aead library has no release, and its API might change before 0.1.0.
 - `aead-ciphers`: Lean proofs that AES-128-GCM and AES-256-GCM seal and open as SP 800-38D specifies, in place and returning a vector, on the portable, Armv8 and x86-64 backends, and Kani bounds proofs of the Armv8 kernels and, on an x86_64 host, of the AES-NI and PCLMULQDQ kernels.
 - `dudect` example: each class copies its input from a pool of its own before the clock starts. Building the all-zero input inside the timed span, or just before it, made sealing and Poly1305 separate at up to |t| 32 on Apple silicon, with and without `PSTATE.DIT`.
 
-- `aes-gcm`: `block::Aes128Enc` and `block::Aes128Dec` encrypt and decrypt one AES-128 block, decryption on the Armv8 `AESD` and `AESIMC` instructions, on AES-NI, or bitsliced; `polyval::Polyval` hashes whole blocks through the GHASH backends; `Aes128Ctr::restart` and `Aes256Ctr::restart` move the counter to a new block without expanding the key again. Tor's Counter Galois Onion relay encryption uses all three.
+- `aes-gcm`: `block::Aes128Enc` and `block::Aes128Dec` encrypt and decrypt one AES-128 block, decryption on the Armv8 `AESD` and `AESIMC` instructions, on AES-NI, or bitsliced. `polyval::Polyval` hashes whole blocks: on aarch64 with its own PMULL kernel, which folds four blocks per reduction, and elsewhere through the GHASH backends. `polyval::PolyvalBlock` keeps only the key's first power, for short hashes. `Aes128Ctr::restart` and `Aes256Ctr::restart` move the counter to a new block without expanding the key again. Tor's Counter Galois Onion relay encryption uses all three.
 
 ### Changed
 
