@@ -20,6 +20,7 @@ pub use microdesc::{FamilyId, MD_DIGEST_LEN, Microdesc, PortPolicy, microdesc_di
 pub use protover::{ProtoKind, Protocols};
 
 pub use args::Params;
+pub(crate) use time::parse as parse_time;
 
 pub(crate) const CONSENSUS_LEN_MAX: usize = 16 << 20;
 pub(crate) const DOCUMENTS_LEN_MAX: usize = 64 << 20;

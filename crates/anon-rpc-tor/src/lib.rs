@@ -55,4 +55,5 @@ pub mod rng;
 #[cfg(feature = "sim")]
 pub mod sim;
 pub mod stream;
+pub mod upgrade;
 pub mod wire;
