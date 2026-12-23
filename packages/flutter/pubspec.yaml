@@ -16,6 +16,16 @@ dependencies:
     sdk: flutter
   hooks: ^2.2.0
 
+flutter:
+  plugin:
+    platforms:
+      ios:
+        ffiPlugin: true
+        sharedDarwinSource: true
+      macos:
+        ffiPlugin: true
+        sharedDarwinSource: true
+
 dev_dependencies:
   ffigen: 23.0.0
   flutter_lints: ^6.0.0

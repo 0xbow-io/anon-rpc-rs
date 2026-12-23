@@ -381,7 +381,7 @@ jobs:
         run: |
           name=anon-rpc-rs-flutter-$(sed -n 's/^version: //p' packages/flutter/pubspec.yaml)
           mkdir -p "dist/$name"
-          cp -R packages/flutter/pubspec.yaml packages/flutter/lib packages/flutter/hook packages/flutter/README.md packages/flutter/LICENSE THIRD-PARTY-LICENSES.md "dist/$name/"
+          cp -R packages/flutter/pubspec.yaml packages/flutter/lib packages/flutter/hook packages/flutter/darwin packages/flutter/README.md packages/flutter/LICENSE THIRD-PARTY-LICENSES.md "dist/$name/"
           cp -R flutter-native "dist/$name/native"
           # The prebuilt library for each target the build hook supports.
           for target in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android \
