@@ -188,6 +188,7 @@ impl Replacing {
     async fn acquire(&self, host: Option<String>) -> Result<Acquired, Error> {
         let (reply, answer) = oneshot::channel();
         self.mailbox
+            .clone()
             .send(Command::Acquire { host, reply })
             .await
             .map_err(|_| Error::closed())?;
@@ -244,7 +245,11 @@ impl Replacing {
                 if acquired.worker.has_ended().await
                     && !sim_canary!("replacing-keeps-a-failed-worker")
                 {
-                    let _ = self.mailbox.send(Command::Retire(acquired.slot)).await;
+                    let _ = self
+                        .mailbox
+                        .clone()
+                        .send(Command::Retire(acquired.slot))
+                        .await;
                 }
                 Err(error)
             }

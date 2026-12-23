@@ -471,6 +471,7 @@ impl Own {
     ) -> Result<T, Error> {
         let (reply, answer) = oneshot::channel();
         self.mailbox
+            .clone()
             .send(command(reply))
             .await
             .map_err(|_| Error::closed())?;
