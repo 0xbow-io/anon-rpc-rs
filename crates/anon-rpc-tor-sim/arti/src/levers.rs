@@ -274,6 +274,7 @@ fn ours_plan() -> Plan {
         rotate_guards: false,
         directory: DirectorySize::Small,
         later: Vec::new(),
+        joining: Vec::new(),
         stored_cbt: None,
         idle_ms: 0,
         exit: Exit::Close,
