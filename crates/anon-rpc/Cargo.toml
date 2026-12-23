@@ -64,6 +64,7 @@ name = "sim"
 required-features = ["test-route", "sim"]
 
 [dev-dependencies]
+inflate-decoder = { path = "../../libs/inflate", features = ["checksums"] }
 anon-rpc-catalog = { path = "../anon-rpc-catalog" }
 anon-rpc-tor = { path = "../anon-rpc-tor" }
 poll-loop = { path = "../../libs/poll-loop/crates/poll-loop", features = ["sim"] }

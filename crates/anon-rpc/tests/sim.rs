@@ -26,6 +26,9 @@ use poll_loop::{
     sim::{CANARIES, Faults, Injected, SimListener, World},
 };
 
+#[path = "support/gzip.rs"]
+mod gzip;
+
 const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const HUNT_COUNT: u64 = 256;
 const SETTLE_MS: u64 = 1_000;
@@ -70,6 +73,9 @@ const LATE_POOL_SEEDS: &[u64] = &[
     LATE_POOL_SEEDS_FROM + 7,
 ];
 const HOLD_MS: u64 = 600;
+const GZIP_PIECE_GAP_MS: u64 = 1;
+const GZIP_CALLS_MAX: u64 = 10;
+const GZIP_KEYS: u64 = 4;
 const LATE_MS: u64 = 100;
 
 const _: () = assert!(WITHIN_MS < SETTLE_MS && READY_TIMEOUT_MS < CALL_TIMEOUT_MS);
@@ -172,6 +178,7 @@ struct Asked {
     method: String,
     path: String,
     body: Vec<u8>,
+    coding: Option<String>,
 }
 
 async fn read_some(stream: &mut dyn ByteStream, buffer: &mut Vec<u8>) -> Result<usize, NetError> {
@@ -197,14 +204,19 @@ fn head_end(buffer: &[u8]) -> Option<usize> {
     buffer.windows(4).position(|window| window == b"\r\n\r\n")
 }
 
-fn parse_head(head: &str) -> Option<(String, String, usize)> {
-    let mut lines = head.split("\r\n");
-    let mut request = lines.next()?.split(' ');
-    let (method, path) = (request.next()?.to_owned(), request.next()?.to_owned());
-    let length = lines
+fn header_value<'h>(head: &'h str, name: &str) -> Option<&'h str> {
+    head.split("\r\n")
+        .skip(1)
         .filter_map(|line| line.split_once(':'))
-        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
-        .map_or(Some(0), |(_, value)| value.trim().parse().ok())?;
+        .find(|(line_name, _)| line_name.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.trim())
+}
+
+fn parse_head(head: &str) -> Option<(String, String, usize)> {
+    let mut request = head.split("\r\n").next()?.split(' ');
+    let (method, path) = (request.next()?.to_owned(), request.next()?.to_owned());
+    let length =
+        header_value(head, "content-length").map_or(Some(0), |value| value.parse().ok())?;
     Some((method, path, length))
 }
 
@@ -226,7 +238,13 @@ async fn next_request(stream: &mut dyn ByteStream, buffer: &mut Vec<u8>) -> Opti
         }
     }
     let body = buffer.drain(..length).collect();
-    Some(Asked { method, path, body })
+    let coding = header_value(&head, "accept-encoding").map(str::to_owned);
+    Some(Asked {
+        method,
+        path,
+        body,
+        coding,
+    })
 }
 
 fn pattern(length: usize) -> Vec<u8> {
@@ -291,9 +309,13 @@ async fn serve_conn(
     let mut buffer = Vec::new();
     while let Some(asked) = next_request(&mut *stream, &mut buffer).await {
         events.send(Event::Begin(worker)).await.ok();
-        let written = match asked.path.strip_prefix("/stall/") {
-            Some(ms) => stall(&net, &mut *stream, ms.parse().unwrap_or(0)).await,
-            None => write_all(&mut *stream, &answer(&net, &asked, worker).await).await,
+        let written = match (
+            asked.path.strip_prefix("/stall/"),
+            asked.path.strip_prefix("/gz/"),
+        ) {
+            (Some(ms), _) => stall(&net, &mut *stream, ms.parse().unwrap_or(0)).await,
+            (None, Some(plan)) => serve_gzip(&net, &mut *stream, &asked, plan).await,
+            (None, None) => write_all(&mut *stream, &answer(&net, &asked, worker).await).await,
         };
         events.send(Event::End(worker)).await.ok();
         if written.is_err() {
@@ -308,6 +330,72 @@ async fn serve(net: Arc<dyn Net>, listener: SimListener, worker: u32, events: mp
         let conn = serve_conn(net.clone(), stream, worker, events.clone());
         net.spawn(Box::pin(conn)).expect("a connection task");
     }
+}
+
+fn gzip_plan(plan: &str) -> Option<(gzip::Shape, u64)> {
+    let (shape, seed) = plan.split_once('/')?;
+    let shape = *gzip::Shape::ALL.get(shape.parse::<usize>().ok()?)?;
+    Some((shape, seed.parse().ok()?))
+}
+
+fn gzip_head(asked: &Asked, gzipped: bool, chunked: bool, body_bytes: usize) -> String {
+    let mut head = String::from("HTTP/1.1 200 OK\r\n");
+    if gzipped {
+        head.push_str("content-encoding: gzip\r\n");
+    }
+    if let Some(coding) = &asked.coding {
+        head = format!("{head}x-seen-accept-encoding: {coding}\r\n");
+    }
+    if chunked {
+        head.push_str("transfer-encoding: chunked\r\n\r\n");
+    } else {
+        head = format!("{head}content-length: {body_bytes}\r\n\r\n");
+    }
+    head
+}
+
+async fn serve_gzip(
+    net: &Arc<dyn Net>,
+    stream: &mut dyn ByteStream,
+    asked: &Asked,
+    plan: &str,
+) -> Result<(), NetError> {
+    let Some((shape, seed)) = gzip_plan(plan) else {
+        return write_all(stream, &respond(b"no such plan", false)).await;
+    };
+    let encoded = gzip::encoded(shape, seed);
+    let gzipped = asked
+        .coding
+        .as_deref()
+        .is_some_and(|coding| coding.contains("gzip"));
+    let chunked = gzipped && seed % 2 == 0;
+    let (body, cuts) = if gzipped {
+        (&encoded.wire[..], &encoded.cuts[..])
+    } else {
+        (&encoded.payload[..], &[][..])
+    };
+    let head = gzip_head(asked, gzipped, chunked, body.len());
+    write_all(stream, head.as_bytes()).await?;
+    if asked.method == "HEAD" {
+        return Ok(());
+    }
+    let mut from = 0;
+    for &cut in cuts.iter().chain(std::iter::once(&body.len())) {
+        let piece = &body[from..cut];
+        from = cut;
+        if chunked {
+            write_all(stream, format!("{:x}\r\n", piece.len()).as_bytes()).await?;
+            write_all(stream, piece).await?;
+            write_all(stream, b"\r\n").await?;
+        } else {
+            write_all(stream, piece).await?;
+        }
+        sleep(net, GZIP_PIECE_GAP_MS).await;
+    }
+    if chunked {
+        write_all(stream, b"0\r\n\r\n").await?;
+    }
+    Ok(())
 }
 
 fn listen(world: &World, net: &Arc<dyn Net>, workers: u32, events: &mpsc::Sender<Event>) {
@@ -2099,6 +2187,192 @@ fn judge_set(outcomes: &[(u64, Outcome)]) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ask {
+    Open,
+    Coding(&'static str),
+    Range,
+    Head,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct GzipCall {
+    shape: gzip::Shape,
+    seed: u64,
+    ask: Ask,
+    key: u64,
+}
+
+struct Gzipped {
+    body: Vec<u8>,
+    seen: Option<Vec<u8>>,
+    coded: bool,
+    sized: bool,
+}
+
+fn plan_gzip(net: &dyn Net) -> GzipCall {
+    let ask = match draw(net, 9) {
+        0 => Ask::Coding("gzip"),
+        1 => Ask::Coding("identity"),
+        2 => Ask::Range,
+        3 => Ask::Head,
+        _ => Ask::Open,
+    };
+    let shapes = if ask == Ask::Open { 5 } else { 2 };
+    let shape = gzip::Shape::ALL[usize::try_from(draw(net, shapes)).expect("small")];
+    GzipCall {
+        shape,
+        seed: draw(net, u64::MAX),
+        ask,
+        key: draw(net, GZIP_KEYS),
+    }
+}
+
+async fn gzip_call(worker: &AnonRpcWorker, call: GzipCall) -> Result<Gzipped, anon_rpc::Error> {
+    let shape = gzip::Shape::ALL
+        .iter()
+        .position(|shape| *shape == call.shape)
+        .expect("a shape");
+    let url = format!("http://rpc.sim/gz/{shape}/{}", call.seed);
+    let request = match call.ask {
+        Ask::Open => Request::get(url),
+        Ask::Head => Request::new(anon_rpc::Method::HEAD, url),
+        Ask::Coding(coding) => Request::get(url).header("Accept-Encoding", coding)?,
+        Ask::Range => Request::get(url).header("Range", "bytes=0-")?,
+    };
+    let request = request.with_fields(anon_rpc::RequestFields(vec![(
+        "anonOptions".into(),
+        anon_rpc::Value::Map(vec![(
+            "isolationKey".into(),
+            anon_rpc::Value::String(format!("g{}", call.key)),
+        )]),
+    )]));
+    let response = worker.fetch(request).await?;
+    let headers = response.headers();
+    let seen = headers.get("x-seen-accept-encoding").map(<[u8]>::to_vec);
+    let (coded, sized) = (
+        headers.contains("content-encoding"),
+        headers.contains("content-length"),
+    );
+    let body = response.into_body().bytes().await?;
+    Ok(Gzipped {
+        body,
+        seen,
+        coded,
+        sized,
+    })
+}
+
+fn judge_failed_gzip(call: GzipCall, code: ErrorCode) -> Result<(), String> {
+    let expected = match call.shape {
+        gzip::Shape::Truncated | gzip::Shape::Corrupt => ErrorCode::ProtocolError,
+        gzip::Shape::Bomb => ErrorCode::TooLarge,
+        gzip::Shape::Whole | gzip::Shape::Members => {
+            return Err(format!("a gzip call failed with {code:?}: {call:?}"));
+        }
+    };
+    if call.ask != Ask::Open || code != expected {
+        return Err(format!("a gzip call failed with {code:?}: {call:?}"));
+    }
+    Ok(())
+}
+
+fn judge_gzip(call: GzipCall, got: &Gzipped) -> Result<(), String> {
+    let encoded = gzip::encoded(call.shape, call.seed);
+    let (seen, body, coded) = match call.ask {
+        Ask::Open => (Some("gzip"), &encoded.payload[..], false),
+        Ask::Coding("gzip") => (Some("gzip"), &encoded.wire[..], true),
+        Ask::Coding(coding) => (Some(coding), &encoded.payload[..], false),
+        Ask::Range => (None, &encoded.payload[..], false),
+        Ask::Head => (Some("gzip"), &[][..], true),
+    };
+    match call.shape {
+        gzip::Shape::Truncated if call.ask == Ask::Open => {
+            return Err(format!("a truncated gzip body ended clean: {call:?}"));
+        }
+        gzip::Shape::Bomb if call.ask == Ask::Open => {
+            return Err(format!("a gzip bomb decoded: {call:?}"));
+        }
+        _ => {}
+    }
+    if got.seen.as_deref() != seen.map(str::as_bytes) {
+        return Err(format!(
+            "Accept-Encoding went out over the caller's: {call:?} sent {:?}",
+            got.seen.as_deref().map(String::from_utf8_lossy)
+        ));
+    }
+    if call.ask == Ask::Open && (got.coded || got.sized) {
+        return Err(format!(
+            "a decoded gzip response kept its length or coding: {call:?}"
+        ));
+    }
+    if got.body != body || got.coded != coded {
+        return Err(format!("a gzip body came back changed: {call:?}"));
+    }
+    Ok(())
+}
+
+fn judge_gzip_calls(
+    seed: u64,
+    results: &[(GzipCall, Result<Gzipped, ErrorCode>)],
+) -> Result<u32, String> {
+    let mut answered = 0;
+    for (call, result) in results {
+        match result {
+            Ok(got) => {
+                judge_gzip(*call, got)?;
+                answered += 1;
+            }
+            Err(ErrorCode::NetworkError) if faulty(seed) => {}
+            Err(code) => {
+                judge_failed_gzip(*call, *code)?;
+                answered += 1;
+            }
+        }
+    }
+    Ok(answered)
+}
+
+fn run_encoded(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _arrivals) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, 1, &events);
+    let worker = sim_worker(&net, 0, Route::Ok);
+    let count = 1 + draw(&*net, GZIP_CALLS_MAX);
+    let calls: Vec<GzipCall> = (0..count).map(|_| plan_gzip(&*net)).collect();
+    let settle = net.clone();
+    let finished = world.block_on(async move {
+        let mut results = Vec::new();
+        for call in calls {
+            let result = gzip_call(&worker, call).await.map_err(|error| error.code());
+            results.push((call, result));
+        }
+        worker.close();
+        sleep(&settle, SETTLE_MS).await;
+        results
+    });
+    let summary = finished.as_ref().map_or_else(
+        |_| String::new(),
+        |results| {
+            let shapes: Vec<String> = results
+                .iter()
+                .map(|(call, result)| format!("{:?}/{:?}:{}", call.shape, call.ask, result.is_ok()))
+                .collect();
+            shapes.join(" ")
+        },
+    );
+    let judged = finished
+        .map_err(|error| error.to_string())
+        .and_then(|results| judge_gzip_calls(seed, &results));
+    outcome(
+        &world,
+        seed,
+        judged,
+        format!("{count} gzip calls: {summary}"),
+    )
+}
+
 fn replays(name: &str, scenario: Scenario) {
     let first = run_set(scenario, None);
     let again = run_set(scenario, None);
@@ -2181,6 +2455,31 @@ fn replacing_seeds_pass_and_replay() {
 fn pool_seeds_pass_and_replay() {
     replays("pool", run_pool);
     late_pool_seeds_hold();
+}
+
+#[test]
+fn encoded_seeds_pass_and_replay() {
+    replays("encoded", run_encoded);
+}
+
+#[test]
+fn encoded_seeds_catch_canaries() {
+    let caught = caught("encoded", run_encoded);
+    assert!(caught.contains(&"pipe-drops-a-byte"), "{caught:?}");
+    for (canary, reason) in [
+        (
+            "gzip-asked-over-caller-coding",
+            "Accept-Encoding went out over the caller's",
+        ),
+        ("gzip-keeps-length", "kept its length or coding"),
+        (
+            "gzip-truncated-ends-clean",
+            "a truncated gzip body ended clean",
+        ),
+        ("gzip-bomb-unbounded", "a gzip bomb decoded"),
+    ] {
+        catches("encoded", run_encoded, canary, reason);
+    }
 }
 
 #[test]
@@ -2835,8 +3134,9 @@ fn hunt() {
     let from: u64 = std::env::var("SIM_FROM").map_or(0, |value| value.parse().expect("SIM_FROM"));
     let count: u64 =
         std::env::var("SIM_COUNT").map_or(HUNT_COUNT, |value| value.parse().expect("SIM_COUNT"));
-    let scenarios: [(&str, Scenario); 11] = [
+    let scenarios: [(&str, Scenario); 12] = [
         ("worker", run_worker),
+        ("encoded", run_encoded),
         ("abandoning", run_abandoning),
         ("closing", run_closing),
         ("replacing", run_replacing),

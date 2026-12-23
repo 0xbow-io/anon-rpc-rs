@@ -13,6 +13,7 @@ use crate::{
     Value,
     base::Base,
     client::{self, Answer, Conn, Halt, Head, Pump, Pumped, Transport, guarded},
+    coding,
     log::Phase,
     message::Parts,
     shelf::{Fit, Shelf},
@@ -133,6 +134,7 @@ pub(crate) struct Trip {
     pub(crate) key: Option<String>,
     hops: u32,
     replayable: bool,
+    gzip: bool,
 }
 
 impl Trip {
@@ -140,12 +142,13 @@ impl Trip {
         let Request {
             method,
             url: _,
-            headers,
+            mut headers,
             body,
             redirect,
             fields: _,
         } = request;
         let replayable = body.full().is_some();
+        let gzip = coding::ask(&mut headers);
         Trip {
             method,
             headers,
@@ -155,6 +158,7 @@ impl Trip {
             key,
             hops: 0,
             replayable,
+            gzip,
         }
     }
 }
@@ -169,6 +173,7 @@ struct Exchanged {
     parts: Parts,
     answer: Answer,
     conn: Box<Conn>,
+    gunzip: bool,
 }
 
 pub(crate) async fn ticketed(context: &Context, ticket: Ticket) -> Result<Response, Error> {
@@ -240,7 +245,15 @@ fn deliver(context: &Context, exchanged: Exchanged, term: oneshot::Receiver<Erro
         parts,
         answer,
         mut conn,
+        gunzip,
     } = exchanged;
+    let decoded = |body: Body| {
+        if gunzip {
+            coding::gunzipped(body)
+        } else {
+            body
+        }
+    };
     if let Some(settled) = client::settled(&mut conn, &answer.body) {
         let reusable = settled.keep_alive && conn.reusable && conn.inbox.is_empty();
         if settled.data.is_some() {
@@ -251,12 +264,12 @@ fn deliver(context: &Context, exchanged: Exchanged, term: oneshot::Receiver<Erro
             conn.term = Some(term);
             context.checkin(conn);
         }
-        return Response::from_parts(parts, body);
+        return Response::from_parts(parts, decoded(body));
     }
     let (pump, incoming) = client::incoming(Arc::clone(&context.shelf));
     let pumping = pumped(context.clone(), conn, answer.body, pump, term);
     let body = incoming.pumped_by(Box::pin(pumping));
-    Response::from_parts(parts, body)
+    Response::from_parts(parts, decoded(body))
 }
 
 async fn pumped(
@@ -280,7 +293,8 @@ async fn pumped(
     drop(pump);
 }
 
-fn finished(mut answer: Answer, conn: Box<Conn>, url: Url) -> Exchanged {
+fn finished(mut answer: Answer, conn: Box<Conn>, url: Url, gzip: bool) -> Exchanged {
+    let gunzip = coding::decodes(gzip, &mut answer.headers, &answer.body);
     let parts = Parts {
         status: answer.status,
         headers: std::mem::take(&mut answer.headers),
@@ -290,6 +304,7 @@ fn finished(mut answer: Answer, conn: Box<Conn>, url: Url) -> Exchanged {
         parts,
         answer,
         conn,
+        gunzip,
     }
 }
 
@@ -318,7 +333,7 @@ async fn exchange(mut trip: Trip, route: &Route, context: &Context) -> Result<Ex
 fn after(mut trip: Trip, answer: Answer, conn: Box<Conn>) -> Result<Hop, Error> {
     let status = answer.status;
     if !is_redirect(status) || trip.redirect == Redirect::Manual {
-        return Ok(Hop::Done(finished(answer, conn, trip.url)));
+        return Ok(Hop::Done(finished(answer, conn, trip.url, trip.gzip)));
     }
     if trip.redirect == Redirect::Error {
         return Err(network(
@@ -326,7 +341,7 @@ fn after(mut trip: Trip, answer: Answer, conn: Box<Conn>) -> Result<Hop, Error> 
         ));
     }
     let Some(location) = answer.headers.get("location").map(<[u8]>::to_vec) else {
-        return Ok(Hop::Done(finished(answer, conn, trip.url)));
+        return Ok(Hop::Done(finished(answer, conn, trip.url, trip.gzip)));
     };
     drop((answer, conn));
     let next = std::str::from_utf8(&location)

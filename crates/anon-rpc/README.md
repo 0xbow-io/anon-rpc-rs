@@ -165,6 +165,12 @@ A server that answers 200, keeps the connection open and never reads the rest of
 
 A body streamed from `Body::from_stream` follows a stricter rule when the worker waits for the stream's next piece: any final response stops the send.
 
+## Compressed responses
+
+A request that sets neither `Accept-Encoding` nor `Range` goes out with `Accept-Encoding: gzip`, as a browser and Android's client send it. When the response has a body and its `Content-Encoding` is `gzip` alone, the worker decodes the body as it arrives and drops `Content-Encoding` and `Content-Length` from the response, so `Response::into_body` gives the decoded bytes. A body of several gzip members decodes as one. A body that ends inside a member, or holds a bad one, fails with `ProtocolError`, and one that decodes past 1 MiB and 128 times its encoded bytes fails with `TooLarge`. The decoder holds the member's last 32 KiB and at most 64 KiB of new bytes, however long the body. A request that sets `Accept-Encoding` gets the response's bytes and headers as they came. The `Gunzip` decoder of `http1` does the decoding, for the browser worker too, and SPEC §9.2 states the rule.
+
+The simulator's `encoded` seeds put a gzip peer behind the worker. Its bodies have one to three members, every header field split across two reads, and matches that reach back up to 32 KiB; some are cut short, have a bad check value, or are bombs. The seeds check the decoded bytes and headers, the errors, and that a request with its own `Accept-Encoding` or `Range` goes out as the caller wrote it.
+
 ## Driving responses on your thread
 
 A worker that runs its own network loop hands out a `poll_loop::Driver` for the calling thread with `AnonRpcWorker::driver`. Fetches polled on that thread then take their readiness from the driver's kernel queue, so a response wakes your thread directly instead of the worker's network thread first. Run the fetch with `Driver::block_on`, or register the driver's descriptor with your executor's reactor and call `Driver::turn` whenever it is readable. A thread holds one driver, and it has to keep turning it while fetches it polled are waiting. Replacing workers, pools and workers on a shared network return `unsupported`, as does a system without `kqueue` or `epoll`.

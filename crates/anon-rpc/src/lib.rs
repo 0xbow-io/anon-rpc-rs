@@ -30,6 +30,7 @@ macro_rules! sim_canary {
 mod base;
 mod body;
 mod client;
+mod coding;
 mod error;
 mod fetch;
 mod log;
