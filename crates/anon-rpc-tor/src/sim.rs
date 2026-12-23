@@ -343,6 +343,14 @@ pub const CANARIES: &[Canary] = &[
         name: "client-onion-hsdir-ignores-srv",
         sentence: "The client places onion service descriptors with the wrong shared random value.",
     },
+    Canary {
+        name: "client-never-pads",
+        sentence: "The client sends no padding on an idle channel that carries user circuits.",
+    },
+    Canary {
+        name: "client-pad-ignores-traffic",
+        sentence: "The padding timer runs from the last padding cell, whatever the client sent since.",
+    },
 ];
 
 static ARMED: AtomicUsize = AtomicUsize::new(0);

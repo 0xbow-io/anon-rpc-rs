@@ -478,6 +478,13 @@ impl NetDir {
             .count()
     }
 
+    pub(crate) fn param(&self, name: &str) -> Option<i32> {
+        self.params
+            .iter()
+            .find(|(known, _)| known == name)
+            .map(|(_, value)| *value)
+    }
+
     pub(crate) fn param_pairs(&self) -> Vec<(&str, i32)> {
         self.params
             .iter()

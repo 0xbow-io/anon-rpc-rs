@@ -21,7 +21,7 @@ use crate::keys;
 use crate::onion::{
     Behavior as OnionBehavior, Consensus as OnionConsensus, RelayKeys, Service, ServicePlan,
 };
-use crate::relay::{Behavior, DirService, Event, Link, Network, Relay};
+use crate::relay::{Behavior, DirService, Event, Link, Network, PaddingLog, Relay};
 use crate::tls::SimTls;
 use crate::world::{NOW_S, seeded};
 
@@ -276,6 +276,7 @@ pub struct Observed {
     pub answered_ms: BTreeMap<u64, u64>,
     pub hung_up_ms: Option<u64>,
     pub sent_after_ready_len: u64,
+    pub padding: PaddingLog,
 }
 
 pub struct Outcome {
@@ -879,6 +880,9 @@ pub fn world(seed: u64, plan: &Plan) -> World {
         })
         .collect();
     let mut net = Network::new(relays, seeded(seed, b"client-relays"), NOW_S);
+    if plan.congestion_control {
+        net.pad_window_ms = dirauth::PAD_WINDOW_CC_MS;
+    }
     net.dir = DirService {
         docs: docs(plan, &authorities, &descs),
         encodings: plan.encodings.clone(),
@@ -1493,6 +1497,7 @@ impl Driver {
         let conns: Vec<ConnId> = self.links.keys().copied().collect();
         let mut any = false;
         self.net.now_s = now(self.mono_ms, self.relay_offset_s).wall_s;
+        self.net.now_ms = self.mono_ms;
         for conn in conns {
             let Some(link) = self.links.get_mut(&conn) else {
                 continue;
@@ -1717,6 +1722,13 @@ impl Driver {
         self.observed.idle_links = Some(idle);
     }
 
+    fn judge_silence(&mut self) {
+        self.net.now_ms = self.mono_ms;
+        for link in self.links.values() {
+            self.net.judge_silence(link);
+        }
+    }
+
     fn refresh_in_flight(&self) -> bool {
         let last = |events: &[&str]| {
             self.observed
@@ -1882,6 +1894,7 @@ impl Driver {
             self.observed.refresh_unended = self.refresh_in_flight();
         }
         self.measure_idle_links();
+        self.judge_silence();
         if plan.exit == Exit::Kill {
             self.observed.held_consensus_len = self.client.held_consensus_len();
             self.observed.held_microdesc_len = self.client.held_microdesc_len();
@@ -1955,10 +1968,7 @@ impl Driver {
         if let Some(deadline_ms) = self.stall_deadline_ms()
             && deadline_ms > self.mono_ms
         {
-            self.mono_ms = deadline_ms;
-            self.feed(Input::Tick {
-                now: now(self.mono_ms, self.wall_offset_s),
-            });
+            self.idle(deadline_ms - self.mono_ms);
             self.deliver_pending();
             self.exchange();
         }
@@ -2028,6 +2038,7 @@ impl Driver {
         };
         self.pump(STEPS_MAX, md_settled);
         self.measure_idle_links();
+        self.judge_silence();
         self.save_on_exit();
         self.observed.refresh_echoed =
             self.observed.echoed.get(&request) == self.observed.sent.get(&request);
@@ -2168,6 +2179,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
     observed.dropped_unlisted =
         dropped_unlisted(&driver.fs.files, &driver.net, &observed.refresh_dropped);
     observed.events = std::mem::take(&mut driver.net.events);
+    observed.padding = std::mem::take(&mut driver.net.padding);
     observed.stored = driver.fs.files.clone();
     observed.md_file = Some(md_file_check(&driver.fs.files, &driver.net.dir.docs, false));
     let mut transcript = driver.transcript;
@@ -2206,6 +2218,10 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         observed.warm_connects = std::mem::take(&mut warm.observed.connects);
         observed.md_file = Some(md_file_check(&warm.fs.files, &warm.net.dir.docs, true));
         observed.warm_events = std::mem::take(&mut warm.net.events);
+        let warm_padding = std::mem::take(&mut warm.net.padding);
+        observed.padding.cells += warm_padding.cells;
+        observed.padding.negotiations += warm_padding.negotiations;
+        observed.padding.faults.extend(warm_padding.faults);
         transcript.update(&warm.transcript.finalize());
     }
     Outcome {

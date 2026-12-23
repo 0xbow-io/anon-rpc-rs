@@ -19,7 +19,8 @@ const REQUIRED_CLIENT: &str = "Cons=2 Desc=2 FlowCtrl=1 Link=4 Microdesc=2 Relay
 const REQUIRED_CLIENT_FUTURE: &str = "Cons=2 Desc=2 FlowCtrl=1 Link=4 Microdesc=2 Relay=2-7";
 const PARAMS_CC: &str = "cc_alg=2 cc_cwnd_inc=1 cc_cwnd_inc_rate=31 cc_cwnd_min=124 \
 cc_sscap_exit=600 cc_vegas_alpha_exit=186 cc_vegas_delta_exit=310 cbttestfreq=10 \
-guard-n-primary-guards-to-use=2 sendme_accept_min_version=1";
+guard-n-primary-guards-to-use=2 nf_ito_high=8000 nf_ito_low=1000 sendme_accept_min_version=1";
+pub const PAD_WINDOW_CC_MS: (u64, u64) = (1_000, 8_000);
 const PARAMS_FIXED: &str = "cc_alg=0 cbttestfreq=10 guard-n-primary-guards-to-use=2 \
 sendme_accept_min_version=1";
 const WEIGHTS: &str = "Wbd=369 Wbe=0 Wbg=3787 Wbm=10000 Wdb=10000 Web=10000 Wed=9262 \

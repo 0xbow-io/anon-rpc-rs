@@ -173,6 +173,8 @@ pub struct Link {
     extended: bool,
     taken: usize,
     written_from: BTreeMap<u64, usize>,
+    last_cell_ms: Option<u64>,
+    user_circuit_ms: Option<u64>,
 }
 
 impl Link {
@@ -188,6 +190,8 @@ impl Link {
             extended: false,
             taken: 0,
             written_from: BTreeMap::new(),
+            last_cell_ms: None,
+            user_circuit_ms: None,
         }
     }
 
@@ -203,11 +207,23 @@ impl Link {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PaddingLog {
+    pub cells: u64,
+    pub negotiations: u64,
+    pub faults: Vec<String>,
+}
+
+pub const PAD_SLACK_MS: u64 = 20;
+
 pub struct Network {
     pub relays: Vec<Relay>,
     pub hops: Vec<Option<Hop>>,
     pub rng: Drbg,
     pub now_s: u64,
+    pub now_ms: u64,
+    pub pad_window_ms: (u64, u64),
+    pub padding: PaddingLog,
     pub dir: DirService,
     pub events: Vec<Event>,
     pub onion: Option<crate::onion::Service>,
@@ -229,6 +245,12 @@ impl Network {
             hops: Vec::new(),
             rng,
             now_s,
+            now_ms: 0,
+            pad_window_ms: (
+                u64::from(anon_rpc_tor::client::ITO_LOW_MS_DEFAULT),
+                u64::from(anon_rpc_tor::client::ITO_HIGH_MS_DEFAULT),
+            ),
+            padding: PaddingLog::default(),
             dir: DirService::default(),
             events: Vec::new(),
             onion: None,
@@ -322,6 +344,7 @@ impl Network {
             let (circ_id, command, body) = (raw.circ_id, raw.command, raw.body.to_owned());
             from += used;
             link.taken += used;
+            self.judge_padding(link, command, &body);
             self.on_cell(
                 link,
                 &RawCell {
@@ -332,6 +355,64 @@ impl Network {
             );
         }
         panic!("more than {CELLS_PER_STEP_MAX} cells in one step");
+    }
+
+    pub fn judge_silence(&mut self, link: &Link) {
+        let (_, high_ms) = self.pad_window_ms;
+        let Some(last_ms) = link.last_cell_ms.filter(|_| link.user_circuit_ms.is_some()) else {
+            return;
+        };
+        let gap_ms = self.now_ms.saturating_sub(last_ms);
+        if gap_ms > high_ms + PAD_SLACK_MS {
+            self.padding.faults.push(format!(
+                "relay {}: a channel with user circuits was silent for {gap_ms} ms from {last_ms} ms, past nf_ito_high {high_ms} ms",
+                link.relay
+            ));
+        }
+    }
+
+    fn judge_padding(&mut self, link: &mut Link, command: Command, body: &[u8]) {
+        self.judge_silence(link);
+        let (low_ms, _) = self.pad_window_ms;
+        match command {
+            Command::Padding => {
+                self.padding.cells += 1;
+                let gap_ms = link
+                    .last_cell_ms
+                    .map_or(u64::MAX, |last_ms| self.now_ms.saturating_sub(last_ms));
+                if link.user_circuit_ms.is_none() {
+                    self.padding.faults.push(format!(
+                        "relay {}: padding at {} ms on a channel that carries no user circuit",
+                        link.relay, self.now_ms
+                    ));
+                } else if gap_ms + PAD_SLACK_MS < low_ms {
+                    self.padding.faults.push(format!(
+                        "relay {}: padding at {} ms, {gap_ms} ms after the last cell, under nf_ito_low {low_ms} ms",
+                        link.relay, self.now_ms
+                    ));
+                }
+            }
+            Command::PaddingNegotiate => self.answer_negotiation(link, body),
+            Command::Create2 => {
+                link.user_circuit_ms.get_or_insert(self.now_ms);
+            }
+            _ => {}
+        }
+        link.last_cell_ms = Some(self.now_ms);
+    }
+
+    fn answer_negotiation(&mut self, link: &Link, body: &[u8]) {
+        const VERSION: u8 = 0;
+        const STOP: u8 = 1;
+        const START: u8 = 2;
+        self.padding.negotiations += 1;
+        let well_formed = matches!(body, [VERSION, STOP | START, ..] if body.len() >= 6);
+        if !well_formed {
+            self.padding.faults.push(format!(
+                "relay {}: a PADDING_NEGOTIATE body that padding-spec does not define",
+                link.relay
+            ));
+        }
     }
 
     pub fn on_cell(&mut self, link: &mut Link, raw: &RawCell<'_>) {
