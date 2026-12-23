@@ -150,7 +150,6 @@ pub struct Inflate {
     have: u16,
     lengths: [u8; LENGTHS_MAX],
     fixed: bool,
-    codes: Huffman,
     literals: Huffman,
     distances: Huffman,
     pairs: Pairs,
@@ -173,7 +172,6 @@ impl Inflate {
             have: 0,
             lengths: [0; LENGTHS_MAX],
             fixed: false,
-            codes: Huffman::EMPTY,
             literals: Huffman::EMPTY,
             distances: Huffman::EMPTY,
             pairs: Pairs::EMPTY,
@@ -540,7 +538,7 @@ impl Inflate {
             self.have += 1;
         }
         if !self
-            .codes
+            .distances
             .build(&self.lengths[..CODE_LENGTH_CODES], Alphabet::CodeLengths)
         {
             return Err(Error::CodeLengthsSet);
@@ -581,7 +579,7 @@ impl Inflate {
     fn code_length_symbol(&mut self, input: &mut &[u8]) -> Option<(u16, u32)> {
         // Bound: each pass takes one more input byte, and a code has at most 15 bits.
         loop {
-            match self.codes.decode(self.hold, self.bits) {
+            match self.distances.decode(self.hold, self.bits) {
                 Decoded::Symbol(symbol, used) => return Some((symbol, used)),
                 Decoded::Invalid(used) => return Some((0, used)),
                 Decoded::More if self.need(input, self.bits + 1) => {}
