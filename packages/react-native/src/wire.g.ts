@@ -587,16 +587,28 @@ export function encodeResponseHead(value: ResponseHead): unknown {
 export type BufferedRequest = {
   /** The request without its body. */
   head: RequestHead;
-  /** The whole body, in base64; none when absent. */
+  /** The whole body, in base64; none when absent or when `text` holds it. */
   body?: string;
+  /**
+   * The whole body as a string, which crosses as its UTF-8 bytes; none when absent or when `body`
+   * holds it. A request can't carry both.
+   */
+  text?: string;
+  /**
+   * When true, a response body that is valid UTF-8 comes back in `text`, and any other body in
+   * `body`; false when absent.
+   */
+  text_response?: boolean;
 };
 
 export function decodeBufferedRequest(json: unknown): BufferedRequest {
-  const o = object(json, "BufferedRequest", ["head", "body"]);
+  const o = object(json, "BufferedRequest", ["head", "body", "text", "text_response"]);
   const value: BufferedRequest = {
     head: decodeRequestHead(required(o, "head", "BufferedRequest")),
   };
   if (o.body != null) value.body = string(o.body, "BufferedRequest");
+  if (o.text != null) value.text = string(o.text, "BufferedRequest");
+  if (o.text_response != null) value.text_response = boolean(o.text_response, "BufferedRequest");
   return value;
 }
 
@@ -604,6 +616,8 @@ export function encodeBufferedRequest(value: BufferedRequest): unknown {
   const o: Record<string, unknown> = {};
   o.head = encodeRequestHead(value.head);
   if (value.body !== undefined) o.body = string(value.body, "BufferedRequest");
+  if (value.text !== undefined) o.text = string(value.text, "BufferedRequest");
+  if (value.text_response !== undefined) o.text_response = boolean(value.text_response, "BufferedRequest");
   return o;
 }
 
@@ -618,18 +632,24 @@ export type BufferedResponse = {
    * followed.
    */
   url: string;
-  /** The whole body, in base64. */
+  /** The whole body, in base64; empty when `text` holds it. */
   body: string;
+  /**
+   * The whole body as a string, when the request set `text_response` and the body is valid UTF-8;
+   * none otherwise.
+   */
+  text?: string;
 };
 
 export function decodeBufferedResponse(json: unknown): BufferedResponse {
-  const o = object(json, "BufferedResponse", ["status", "headers", "url", "body"]);
+  const o = object(json, "BufferedResponse", ["status", "headers", "url", "body", "text"]);
   const value: BufferedResponse = {
     status: integer(required(o, "status", "BufferedResponse"), "BufferedResponse", 0xffff),
     headers: pairs(required(o, "headers", "BufferedResponse"), "BufferedResponse"),
     url: string(required(o, "url", "BufferedResponse"), "BufferedResponse"),
     body: string(required(o, "body", "BufferedResponse"), "BufferedResponse"),
   };
+  if (o.text != null) value.text = string(o.text, "BufferedResponse");
   return value;
 }
 
@@ -639,6 +659,7 @@ export function encodeBufferedResponse(value: BufferedResponse): unknown {
   o.headers = pairs(value.headers, "BufferedResponse");
   o.url = string(value.url, "BufferedResponse");
   o.body = string(value.body, "BufferedResponse");
+  if (value.text !== undefined) o.text = string(value.text, "BufferedResponse");
   return o;
 }
 
@@ -862,35 +883,64 @@ function bytes(json: unknown, what: string): Uint8Array<ArrayBuffer> {
 }
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const LOOKUP = new Map([...ALPHABET].map((char, index) => [char, index]));
+const PAD = 61;
+const CHUNK = 8192;
+const ENCODE = new Uint8Array(64);
+const DECODE = new Uint8Array(256);
+for (let i = 0; i < 64; i++) {
+  ENCODE[i] = ALPHABET.charCodeAt(i);
+  DECODE[ENCODE[i]!] = i;
+}
 
 /** `bytes` in standard, padded base64. */
 export function encodeBase64(bytes: Uint8Array): string {
+  const length = bytes.length;
+  const codes = new Uint8Array(Math.ceil(length / 3) * 4);
+  const whole = length - (length % 3);
+  let at = 0;
+  for (let i = 0; i < whole; i += 3) {
+    const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!;
+    codes[at++] = ENCODE[n >> 18]!;
+    codes[at++] = ENCODE[(n >> 12) & 63]!;
+    codes[at++] = ENCODE[(n >> 6) & 63]!;
+    codes[at++] = ENCODE[n & 63]!;
+  }
+  if (whole < length) {
+    const two = whole + 1 < length;
+    const n = (bytes[whole]! << 16) | (two ? bytes[whole + 1]! << 8 : 0);
+    codes[at++] = ENCODE[n >> 18]!;
+    codes[at++] = ENCODE[(n >> 12) & 63]!;
+    codes[at++] = two ? ENCODE[(n >> 6) & 63]! : PAD;
+    codes[at++] = PAD;
+  }
   let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const [a, b = 0, c = 0] = [bytes[i]!, bytes[i + 1], bytes[i + 2]];
-    const n = (a << 16) | (b << 8) | c;
-    out += ALPHABET[(n >> 18) & 63]! + ALPHABET[(n >> 12) & 63]!;
-    out += i + 1 < bytes.length ? ALPHABET[(n >> 6) & 63] : "=";
-    out += i + 2 < bytes.length ? ALPHABET[n & 63] : "=";
+  for (let i = 0; i < codes.length; i += CHUNK) {
+    out += String.fromCharCode.apply(null, codes.subarray(i, i + CHUNK) as unknown as number[]);
   }
   return out;
 }
 
 /** The bytes of standard base64 `text`. */
 export function decodeBase64(text: string): Uint8Array<ArrayBuffer> {
-  const clean = text.replace(/=+$/, "");
-  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
-  let bits = 0;
-  let value = 0;
-  let index = 0;
-  for (const char of clean) {
-    value = (value << 6) | LOOKUP.get(char)!;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out[index++] = (value >> bits) & 255;
-    }
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === PAD) end--;
+  const out = new Uint8Array(Math.floor((end * 3) / 4));
+  const whole = end - (end % 4);
+  let at = 0;
+  for (let i = 0; i < whole; i += 4) {
+    const n =
+      (DECODE[text.charCodeAt(i)]! << 18) |
+      (DECODE[text.charCodeAt(i + 1)]! << 12) |
+      (DECODE[text.charCodeAt(i + 2)]! << 6) |
+      DECODE[text.charCodeAt(i + 3)]!;
+    out[at++] = n >> 16;
+    out[at++] = (n >> 8) & 255;
+    out[at++] = n & 255;
+  }
+  if (whole < end) {
+    const n = (DECODE[text.charCodeAt(whole)]! << 18) | (DECODE[text.charCodeAt(whole + 1)]! << 12);
+    if (end - whole > 1) out[at++] = n >> 16;
+    if (end - whole > 2) out[at++] = ((n | (DECODE[text.charCodeAt(whole + 2)]! << 6)) >> 8) & 255;
   }
   return out;
 }

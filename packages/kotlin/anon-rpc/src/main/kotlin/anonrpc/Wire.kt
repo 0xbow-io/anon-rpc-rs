@@ -741,18 +741,30 @@ fun ResponseHead.toWire(): ByteArray = Wire.render(toJson())
 data class BufferedRequest(
     /** The request without its body. */
     val head: RequestHead,
-    /** The whole body, in base64; none when absent. */
+    /** The whole body, in base64; none when absent or when `text` holds it. */
     val body: String? = null,
+    /**
+     * The whole body as a string, which crosses as its UTF-8 bytes; none when absent or when `body`
+     * holds it. A request can't carry both.
+     */
+    val text: String? = null,
+    /**
+     * When true, a response body that is valid UTF-8 comes back in `text`, and any other body in
+     * `body`; false when absent.
+     */
+    val textResponse: Boolean? = null,
 ) {
     companion object
 }
 
 @AnonRpcWireApi
 fun BufferedRequest.Companion.fromJson(json: Any?): BufferedRequest {
-    val o = Wire.obj(json, "BufferedRequest", setOf("head", "body"))
+    val o = Wire.obj(json, "BufferedRequest", setOf("head", "body", "text", "text_response"))
     return BufferedRequest(
         head = RequestHead.fromJson(Wire.required(o, "head", "BufferedRequest")),
         body = Wire.present(o, "body")?.let { Wire.string(it, "BufferedRequest") },
+        text = Wire.present(o, "text")?.let { Wire.string(it, "BufferedRequest") },
+        textResponse = Wire.present(o, "text_response")?.let { Wire.bool(it, "BufferedRequest") },
     )
 }
 
@@ -760,6 +772,8 @@ fun BufferedRequest.Companion.fromJson(json: Any?): BufferedRequest {
 fun BufferedRequest.toJson(): JSONObject = JSONObject().also { o ->
     o.put("head", head.toJson())
     body?.let { o.put("body", it) }
+    text?.let { o.put("text", it) }
+    textResponse?.let { o.put("text_response", it) }
 }
 
 @AnonRpcWireApi
@@ -780,20 +794,26 @@ data class BufferedResponse(
      * followed.
      */
     val url: String,
-    /** The whole body, in base64. */
+    /** The whole body, in base64; empty when `text` holds it. */
     val body: String,
+    /**
+     * The whole body as a string, when the request set `text_response` and the body is valid UTF-8;
+     * none otherwise.
+     */
+    val text: String? = null,
 ) {
     companion object
 }
 
 @AnonRpcWireApi
 fun BufferedResponse.Companion.fromJson(json: Any?): BufferedResponse {
-    val o = Wire.obj(json, "BufferedResponse", setOf("status", "headers", "url", "body"))
+    val o = Wire.obj(json, "BufferedResponse", setOf("status", "headers", "url", "body", "text"))
     return BufferedResponse(
         status = Wire.integer(Wire.required(o, "status", "BufferedResponse"), "BufferedResponse", 0xFFFF).toInt(),
         headers = Wire.pairs(Wire.required(o, "headers", "BufferedResponse"), "BufferedResponse"),
         url = Wire.string(Wire.required(o, "url", "BufferedResponse"), "BufferedResponse"),
         body = Wire.string(Wire.required(o, "body", "BufferedResponse"), "BufferedResponse"),
+        text = Wire.present(o, "text")?.let { Wire.string(it, "BufferedResponse") },
     )
 }
 
@@ -803,6 +823,7 @@ fun BufferedResponse.toJson(): JSONObject = JSONObject().also { o ->
     o.put("headers", Wire.pairs(headers))
     o.put("url", url)
     o.put("body", body)
+    text?.let { o.put("text", it) }
 }
 
 @AnonRpcWireApi

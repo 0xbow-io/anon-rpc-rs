@@ -15,6 +15,53 @@ const NUMBER_ROOM: usize = 24;
 const VALUE_ROOM: usize = 64;
 const DOCUMENT_ROOM: usize = 128;
 
+const WORD: usize = 8;
+const ONES: u64 = u64::MAX / 255;
+const HIGH: u64 = ONES << 7;
+const LOW: u64 = !HIGH;
+const UNICODE_ESCAPE_EXTRA: usize = 4;
+const QUOTE: u64 = b'"' as u64;
+const BACKSLASH: u64 = b'\\' as u64;
+
+const fn zero_bytes(word: u64) -> u64 {
+    !((word & LOW).wrapping_add(LOW) | word) & HIGH
+}
+
+const fn escapes_in(word: u64) -> (u32, u32) {
+    let control = !((word & LOW).wrapping_add(ONES * 0x60) | word) & HIGH;
+    let quote = zero_bytes(word ^ (ONES * QUOTE));
+    let backslash = zero_bytes(word ^ (ONES * BACKSLASH));
+    (
+        (control | quote | backslash).count_ones(),
+        control.count_ones(),
+    )
+}
+
+fn unicode_escapes_in(bytes: &[u8]) -> usize {
+    bytes
+        .iter()
+        .filter(|&&byte| byte < 0x20 && !matches!(byte, 0x08..=0x0A | 0x0C | 0x0D))
+        .count()
+}
+
+fn escaped_room(text: &str) -> usize {
+    let (words, rest) = text.as_bytes().as_chunks::<WORD>();
+    let mut room = text.len().saturating_add(2);
+    for word in words {
+        let (escapes, controls) = escapes_in(u64::from_le_bytes(*word));
+        room = room.saturating_add(escapes as usize);
+        if controls != 0 {
+            room = room.saturating_add(unicode_escapes_in(word) * UNICODE_ESCAPE_EXTRA);
+        }
+    }
+    let escapes = rest
+        .iter()
+        .filter(|&&byte| matches!(byte, 0..=0x1F | b'"' | b'\\'))
+        .count();
+    room.saturating_add(escapes)
+        .saturating_add(unicode_escapes_in(rest) * UNICODE_ESCAPE_EXTRA)
+}
+
 pub(crate) trait Room {
     fn room(&self) -> usize;
 }
@@ -165,9 +212,7 @@ macro_rules! wire_struct {
         impl Room for $name {
             fn room(&self) -> usize {
                 let mut room: usize = 2;
-                $(room = room
-                    .saturating_add(concat!("\"", $key, "\":,").len())
-                    .saturating_add(Room::room(&self.$field));)*
+                $(room = room.saturating_add(wire_struct!(@room $kind $key (self.$field)));)*
                 room
             }
         }
@@ -192,6 +237,15 @@ macro_rules! wire_struct {
     (@take req $field:ident $key:literal) => { de::take($field, $key)? };
     (@take opt $field:ident $key:literal) => { $field.flatten() };
     (@take present $field:ident $key:literal) => { $field };
+    (@take text $field:ident $key:literal) => { $field.flatten() };
+    (@room text $key:literal $value:tt) => {
+        $value.as_deref().map_or(0, |text| {
+            escaped_room(text).saturating_add(concat!("\"", $key, "\":,").len())
+        })
+    };
+    (@room $kind:ident $key:literal $value:tt) => {
+        Room::room(&$value).saturating_add(concat!("\"", $key, "\":,").len())
+    };
     (@put req $writer:ident $first:ident $value:tt $key:literal) => {
         $writer.quoted_key(&mut $first, concat!("\"", $key, "\":"));
         $value.encode($writer);
@@ -329,6 +383,8 @@ wire_struct!(ResponseHead {
 wire_struct!(BufferedRequest {
     0 => head: req "head",
     1 => body: opt "body",
+    2 => text: opt "text",
+    3 => text_response: opt "text_response",
 });
 
 wire_struct!(BufferedResponse {
@@ -336,6 +392,7 @@ wire_struct!(BufferedResponse {
     1 => headers: req "headers" via Pairs,
     2 => url: req "url",
     3 => body: req "body",
+    4 => text: text "text",
 });
 
 wire_struct!(ProviderRequest {

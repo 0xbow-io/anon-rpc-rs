@@ -4,8 +4,8 @@ use std::{path::Path, time::Duration};
 
 use anon_rpc::{Body, RequestFields};
 use anon_rpc_wire::{
-    BufferedRequest, PoolGroup, PoolInit, ReplacingInit, RequestHead, TorInit, WireError,
-    WorkerStart, log_arg, value,
+    BodyForm, BufferedRequest, BufferedResponse, PoolGroup, PoolInit, ReplacingInit, RequestHead,
+    TorInit, WireError, WorkerStart, log_arg, value,
 };
 use json::{Value, json};
 
@@ -90,6 +90,61 @@ fn buffered_requests() {
             Err(error) if !case["error"].is_null() => refused(case, &error),
             outcome => panic!("{}: {:?}", case["name"], outcome.map(|_| ())),
         }
+    }
+}
+
+fn hex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn buffered_responses() {
+    let vectors = vectors();
+    let parts = anon_rpc::Parts {
+        status: 200,
+        headers: anon_rpc::Headers::new(),
+        url: "https://rpc.example/".to_owned(),
+    };
+    for case in cases(&vectors, "buffered_response") {
+        let form = match case["form"].as_str().unwrap() {
+            "text" => BodyForm::Text,
+            _ => BodyForm::Base64,
+        };
+        let response =
+            BufferedResponse::in_form(&parts, hex(case["body_hex"].as_str().unwrap()), form);
+        let expected: BufferedResponse = decoded(&case["response"]);
+        assert_eq!(response, expected, "{}", case["name"]);
+        let rendered = anon_rpc_wire::render(&response);
+        let room = anon_rpc_wire::Document::room(&response);
+        assert_eq!(
+            rendered.capacity(),
+            room,
+            "{}: the writer grew",
+            case["name"]
+        );
+        assert_eq!(
+            json::from_slice::<Value>(&rendered).unwrap(),
+            case["response"],
+            "{}",
+            case["name"]
+        );
+    }
+}
+
+#[test]
+fn buffered_documents() {
+    let vectors = vectors();
+    for case in cases(&vectors, "buffered_document") {
+        let document = case["document"].as_str().unwrap();
+        let error =
+            anon_rpc_wire::parse::<BufferedRequest>(document.as_bytes(), "buffered request")
+                .unwrap_err();
+        assert_eq!(error.code().as_str(), case["code"], "{}", case["name"]);
+        let starts = case["message_starts"].as_str().unwrap();
+        assert!(error.message().starts_with(starts), "{}", case["name"]);
     }
 }
 

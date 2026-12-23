@@ -162,6 +162,140 @@
         "body": "***"
       },
       "error": "unsupported"
+    },
+    {
+      "name": "a text body crosses as its UTF-8 bytes, NUL, byte order mark and U+2028 included",
+      "request": {
+        "head": {
+          "method": "POST",
+          "url": "https://rpc.example/"
+        },
+        "text": "\ufeff{\"a\":\"\u0000\u2028\ud83d\ude00\"}",
+        "text_response": true
+      },
+      "method": "POST",
+      "fields": null,
+      "body": "\ufeff{\"a\":\"\u0000\u2028\ud83d\ude00\"}"
+    },
+    {
+      "name": "an empty text body is an empty body",
+      "request": {
+        "head": {
+          "url": "https://rpc.example/"
+        },
+        "text": ""
+      },
+      "method": "GET",
+      "fields": null,
+      "body": ""
+    },
+    {
+      "name": "a request with both a base64 body and a text body is refused",
+      "request": {
+        "head": {
+          "url": "https://rpc.example/"
+        },
+        "body": "e30=",
+        "text": "{}"
+      },
+      "error": "unsupported",
+      "message": "the request has both a base64 body and a text body"
+    }
+  ],
+  "buffered_response": [
+    {
+      "name": "a JSON-RPC body crosses as text",
+      "form": "text",
+      "body_hex": "7b226a736f6e727063223a22322e30222c226964223a312c22726573756c74223a22307831227d",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "",
+        "text": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x1\"}"
+      }
+    },
+    {
+      "name": "a body that isn't UTF-8 falls back to base64",
+      "form": "text",
+      "body_hex": "7b2261223a22ff227d",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "eyJhIjoi/yJ9"
+      }
+    },
+    {
+      "name": "a byte order mark, NUL, U+2028 and an astral character stay in the text",
+      "form": "text",
+      "body_hex": "efbbbf00e280a8f09f98807f",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "",
+        "text": "\ufeff\u0000\u2028\ud83d\ude00\u007f"
+      }
+    },
+    {
+      "name": "an encoded surrogate isn't UTF-8 and falls back to base64",
+      "form": "text",
+      "body_hex": "eda080",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "7aCA"
+      }
+    },
+    {
+      "name": "a truncated sequence falls back to base64",
+      "form": "text",
+      "body_hex": "6f6be280",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "b2vigA=="
+      }
+    },
+    {
+      "name": "an empty body crosses as empty text",
+      "form": "text",
+      "body_hex": "",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "",
+        "text": ""
+      }
+    },
+    {
+      "name": "without text_response a text body stays in base64",
+      "form": "base64",
+      "body_hex": "7b226f6b223a747275657d",
+      "response": {
+        "status": 200,
+        "headers": [],
+        "url": "https://rpc.example/",
+        "body": "eyJvayI6dHJ1ZX0="
+      }
+    }
+  ],
+  "buffered_document": [
+    {
+      "name": "a text body with a lone leading surrogate is refused",
+      "document": "{\"head\":{\"url\":\"https://rpc.example/\"},\"text\":\"a\\ud800b\"}",
+      "code": "unsupported",
+      "message_starts": "invalid buffered request JSON at line 1"
+    },
+    {
+      "name": "a text body with a lone trailing surrogate is refused",
+      "document": "{\"head\":{\"url\":\"https://rpc.example/\"},\"text\":\"\\udc00\"}",
+      "code": "unsupported",
+      "message_starts": "invalid buffered request JSON at line 1"
     }
   ],
   "pool_options": [

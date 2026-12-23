@@ -18,7 +18,7 @@ pub(crate) enum Done {
     Ready,
     Log(LogEntry),
     Response(anon_rpc::Response),
-    Buffered(anon_rpc::Parts, Vec<u8>),
+    Buffered(anon_rpc::Parts, Vec<u8>, anon_rpc_wire::BodyForm),
 }
 
 fn crowded() -> AbiError {

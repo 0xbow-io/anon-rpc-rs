@@ -54,23 +54,75 @@ export function nextNativeId(): number {
   return nextId++;
 }
 
+/** A request body as it crosses: text when it is a well-formed string, bytes otherwise. */
+type RequestBody = { text: string } | { bytes: Uint8Array } | null;
+
+/** A code unit of a surrogate pair without its partner, which UTF-8 cannot carry. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+let encoder: TextEncoder | undefined;
+
+/** The UTF-8 bytes of `text`, which holds no lone surrogate. */
+function utf8(text: string): Uint8Array {
+  encoder ??= new TextEncoder();
+  return encoder.encode(text);
+}
+
 /**
- * The bytes of a request's body, or `null` without one. React Native's
- * `Request` has no `body` stream, and reads every body, an empty one
- * included, through a native `Blob` whose data can be released before the
- * read completes, so string and byte bodies are copied directly.
+ * A request's body, or `null` without one. React Native's `Request` has no
+ * `body` stream, and reads every body, an empty one included, through a
+ * native `Blob` whose data can be released before the read completes, so
+ * string and byte bodies are copied directly. A string crosses as text
+ * unless it holds a lone surrogate, which `TextEncoder` replaces as before.
  */
 async function requestBody(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
   request: Request,
-): Promise<Uint8Array | null> {
+): Promise<RequestBody> {
   const body = init?.body;
-  if (body == null) return input instanceof Request ? new Uint8Array(await request.arrayBuffer()) : null;
-  if (typeof body === "string") return new TextEncoder().encode(body);
-  if (body instanceof ArrayBuffer) return new Uint8Array(body.slice(0));
-  if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength));
-  return new Uint8Array(await request.arrayBuffer());
+  if (body == null) return input instanceof Request ? { bytes: new Uint8Array(await request.arrayBuffer()) } : null;
+  if (typeof body === "string") return LONE_SURROGATE.test(body) ? { bytes: utf8(body) } : { text: body };
+  if (body instanceof ArrayBuffer) return { bytes: new Uint8Array(body.slice(0)) };
+  if (ArrayBuffer.isView(body)) {
+    return { bytes: new Uint8Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength)) };
+  }
+  return { bytes: new Uint8Array(await request.arrayBuffer()) };
+}
+
+/**
+ * A `Response` over a body that arrived as text. `text()` and `json()` read
+ * the string without a pass over its bytes, a leading byte order mark
+ * dropped as UTF-8 decoding drops it; `arrayBuffer()` encodes the string,
+ * so the bytes are the body's own. A string body would add a `Content-Type`
+ * that the response lacked, so it is removed, and `clone()` builds the same
+ * kind of response.
+ */
+function textResponse(text: string, init: ResponseInit & { url: string }): Response {
+  const typed = new Headers(init.headers).has("content-type");
+  const result = new Response(text, init);
+  if (!typed) result.headers.delete("content-type");
+  const consume = result.text.bind(result);
+  const clone = result.clone.bind(result);
+  const decoded = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  Object.defineProperties(result, {
+    text: { value: () => consume().then(() => decoded) },
+    json: { value: () => consume().then(() => JSON.parse(decoded) as unknown) },
+    arrayBuffer: {
+      value: () =>
+        consume().then(() => {
+          const bytes = utf8(text);
+          return bytes.buffer.byteLength === bytes.byteLength ? bytes.buffer : bytes.slice().buffer;
+        }),
+    },
+    clone: {
+      value: () => {
+        clone();
+        return textResponse(text, { status: result.status, headers: result.headers, url: init.url });
+      },
+    },
+  });
+  return result;
 }
 
 /**
@@ -115,17 +167,23 @@ export async function fetchThrough(
         redirect: init?.redirect ?? (input instanceof Request ? input.redirect : undefined),
         fields,
       },
-      body: body ? encodeBase64(body) : undefined,
+      body: body && "bytes" in body ? encodeBase64(body.bytes) : undefined,
+      text: body && "text" in body ? body.text : undefined,
+      text_response: true,
     }),
   );
   const callId = nextNativeId();
   const response = decodeBufferedResponse(
     JSON.parse(await cancellable(callId, signal, () => native.fetch(id, callId, buffered))),
   );
-  const bytes = NULL_BODY_STATUSES.includes(response.status) ? null : decodeBase64(response.body);
-  const { url } = response;
+  const { status, headers, url } = response;
   // React Native's `Response` takes its `url` as an option.
-  const result = new Response(bytes, { status: response.status, headers: response.headers, url } as ResponseInit);
+  const options = { status, headers, url } as ResponseInit & { url: string };
+  const empty = NULL_BODY_STATUSES.includes(status);
+  const result =
+    !empty && response.text !== undefined
+      ? textResponse(response.text, options)
+      : new Response(empty ? null : decodeBase64(response.body), options);
   if (result.url !== url) Object.defineProperty(result, "url", { value: url });
   return result;
 }

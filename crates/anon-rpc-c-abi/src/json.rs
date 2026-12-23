@@ -1,7 +1,7 @@
 use anon_rpc::{Body, Request, TorConfig};
 use anon_rpc_wire::{
-    BufferedRequest, BufferedResponse, LogEntry, PoolGroup, PoolInit, ReplacingInit, RequestHead,
-    ResponseHead, TorInit, parse,
+    BodyForm, BufferedRequest, BufferedResponse, LogEntry, PoolGroup, PoolInit, ReplacingInit,
+    RequestHead, ResponseHead, TorInit, parse,
 };
 
 use crate::{
@@ -35,10 +35,12 @@ pub(crate) fn request(head: &[u8], body: Body) -> Result<Request, AbiError> {
     Ok(request)
 }
 
-pub(crate) fn buffered_request(bytes: &[u8]) -> Result<Request, AbiError> {
-    let request = parse::<BufferedRequest>(bytes, "buffered request")?.request()?;
+pub(crate) fn buffered_request(bytes: &[u8]) -> Result<(Request, BodyForm), AbiError> {
+    let buffered = parse::<BufferedRequest>(bytes, "buffered request")?;
+    let form = buffered.response_form();
+    let request = buffered.request()?;
     request.check_url()?;
-    Ok(request)
+    Ok((request, form))
 }
 
 pub(crate) fn render(done: Done) -> Vec<u8> {
@@ -50,6 +52,8 @@ pub(crate) fn render(done: Done) -> Vec<u8> {
             let body = insert(Object::Body(ResponseBody::new(body)));
             anon_rpc_wire::render(&ResponseHead::new(&parts, body))
         }
-        Done::Buffered(parts, body) => anon_rpc_wire::render(&BufferedResponse::new(&parts, &body)),
+        Done::Buffered(parts, body, form) => {
+            anon_rpc_wire::render(&BufferedResponse::in_form(&parts, body, form))
+        }
     }
 }

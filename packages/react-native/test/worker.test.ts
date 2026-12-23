@@ -76,7 +76,8 @@ test("fetch works as a free function and returns a WHATWG Response", async () =>
       url: "https://rpc.example/",
       headers: [["content-type", "application/json"]],
     },
-    body: "aGk=",
+    text: "hi",
+    text_response: true,
   });
   expect(mockNative.callsOf("createDirect")[0]).toEqual([workerId]);
   mockNative.pending.get(callId as number)!.resolve(
@@ -129,8 +130,11 @@ test("string and byte bodies cross without reading the Request", async () => {
   bytes.fill(120);
   worker.fetch(new Request("https://rpc.example/", { method: "POST", body: "hi" }));
   await tick();
-  const bodies = mockNative.callsOf("fetch").map(([, , request]) => JSON.parse(request as string).body);
-  expect(bodies).toEqual([undefined, "aGk=", "aGk=", "AGhp", "aGk="]);
+  const bodies = mockNative.callsOf("fetch").map(([, , request]) => {
+    const { body, text } = JSON.parse(request as string);
+    return text === undefined ? body : { text };
+  });
+  expect(bodies).toEqual([undefined, { text: "hi" }, "aGk=", "AGhp", "aGk="]);
   expect(read).toHaveBeenCalledTimes(1);
   read.mockRestore();
 });

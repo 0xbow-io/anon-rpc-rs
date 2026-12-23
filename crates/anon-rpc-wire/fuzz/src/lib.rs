@@ -23,6 +23,8 @@ pub struct Counts {
     pub repeated_key: u64,
     pub struct_array: u64,
     pub not_utf8: u64,
+    pub text_bodies: u64,
+    pub binary_bodies: u64,
 }
 
 struct Input<'a> {
@@ -393,7 +395,7 @@ fn push_typed(out: &mut String, input: &mut Input<'_>, key: &str) {
         | "call_timeout_ms" | "ready_timeout_ms" => {
             out.push_str(NUMBERS[usize::from(input.below(u8::MAX)) % NUMBERS.len()]);
         }
-        "allow_private_networks" => {
+        "allow_private_networks" | "text_response" => {
             out.push_str(["true", "false", "null"][usize::from(input.below(3))]);
         }
         "start" | "tor" | "specifier" | "bundle" | "head" => {
@@ -712,6 +714,8 @@ fn wire_body(text: &str) -> Option<Vec<u8>> {
             fields: None,
         },
         body: Some(text.to_owned()),
+        text: None,
+        text_response: None,
     };
     match request.request() {
         Ok(request) => Some(body_of(request)),
@@ -736,17 +740,118 @@ fn base64(text: &[u8], counts: &mut Counts) {
     }
     let encoded = ct_base64::encode(text, ct_base64::Alphabet::Standard);
     assert_eq!(encoded, oracle::encode_body(text));
-    let response = wire::BufferedResponse::new(
-        &anon_rpc::Parts {
-            status: 200,
-            headers: anon_rpc::Headers::new(),
-            url: String::new(),
-        },
-        text,
-    );
+    let response = wire::BufferedResponse::new(&parts(), text);
     assert_eq!(response.body, encoded);
     assert_eq!(wire_body(&encoded).as_deref(), Some(text));
     assert_eq!(oracle::decode_body(&encoded).as_deref(), Some(text));
+}
+
+fn parts() -> anon_rpc::Parts {
+    anon_rpc::Parts {
+        status: 200,
+        headers: anon_rpc::Headers::new(),
+        url: String::new(),
+    }
+}
+
+fn crossed(response: &wire::BufferedResponse) -> Vec<u8> {
+    let rendered = wire::render(response);
+    assert_eq!(
+        rendered.capacity(),
+        wire::Document::room(response),
+        "the writer grew"
+    );
+    let theirs = oracle::parse::<oracle::BufferedResponse>(&rendered, "case").unwrap();
+    let ours = wire::parse::<wire::BufferedResponse>(&rendered, "case").unwrap();
+    assert_eq!(&ours, response);
+    assert_eq!(ours.text, theirs.text);
+    assert_eq!(ours.body, theirs.body);
+    match ours.text {
+        Some(text) => {
+            assert!(ours.body.is_empty(), "a text body leaves base64 empty");
+            text.into_bytes()
+        }
+        None => wire_body(&ours.body).unwrap(),
+    }
+}
+
+fn text_request(body: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(body).ok()?;
+    let request = wire::BufferedRequest {
+        head: wire::RequestHead {
+            method: Some("POST".to_owned()),
+            url: "https://example.org/".to_owned(),
+            headers: None,
+            redirect: None,
+            fields: None,
+        },
+        body: None,
+        text: Some(text.to_owned()),
+        text_response: Some(true),
+    };
+    let rendered = wire::render(&request);
+    let parsed = wire::parse::<wire::BufferedRequest>(&rendered, "case").unwrap();
+    assert_eq!(parsed.response_form(), wire::BodyForm::Text);
+    Some(body_of(parsed.request().unwrap()))
+}
+
+fn body_forms(body: &[u8], counts: &mut Counts) {
+    let old = wire::BufferedResponse::new(&parts(), body);
+    assert_eq!(
+        wire::BufferedResponse::in_form(&parts(), body.to_vec(), wire::BodyForm::Base64),
+        old
+    );
+    let new = wire::BufferedResponse::in_form(&parts(), body.to_vec(), wire::BodyForm::Text);
+    assert!(old.text.is_none(), "the base64 form never carries text");
+    assert_eq!(new.text.is_some(), std::str::from_utf8(body).is_ok());
+    if new.text.is_some() {
+        counts.text_bodies += 1;
+    } else {
+        counts.binary_bodies += 1;
+        assert_eq!(new, old, "a body that isn't UTF-8 keeps the base64 form");
+    }
+    assert_eq!(crossed(&old), body);
+    assert_eq!(crossed(&new), body);
+    if let Some(sent) = text_request(body) {
+        assert_eq!(sent, body);
+        assert_eq!(wire_body(&old.body).unwrap(), body);
+    }
+}
+
+const TEXT_PIECES: &[&str] = &[
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x1\"}",
+    "\u{feff}",
+    "\u{0}",
+    "\u{2028}",
+    "\u{2029}",
+    "\u{1f600}",
+    "\u{e9}",
+    "\u{7f}",
+    "\u{1b}",
+    "\"\\\n\t",
+    "\u{fffd}",
+    "\u{10ffff}",
+];
+
+const DAMAGE: &[&[u8]] = &[b"\xff", b"\xed\xa0\x80", b"\xed\xbf\xbf", b"\xc0\x80", b"\xe2\x80", b"\x80"];
+
+fn generated_body(data: &[u8]) -> Vec<u8> {
+    let mut input = Input { data, at: 0 };
+    let mut body = Vec::new();
+    // Bound: at most 31 pieces.
+    for _ in 0..input.below(32) {
+        match input.below(8) {
+            0 => body.extend_from_slice(DAMAGE[usize::from(input.byte()) % DAMAGE.len()]),
+            1 => body.push(input.byte()),
+            _ => body.extend_from_slice(
+                TEXT_PIECES[usize::from(input.byte()) % TEXT_PIECES.len()].as_bytes(),
+            ),
+        }
+    }
+    if !body.is_empty() && input.below(4) == 0 {
+        body.truncate(usize::from(input.byte()) % body.len());
+    }
+    body
 }
 
 fn same_text(ours: &[u8], theirs: &[u8], input: &str) {
@@ -809,8 +914,14 @@ pub fn check(data: &[u8], counts: &mut Counts) {
     let kind = usize::from(mode >> 2) % KINDS;
     match mode & 3 {
         0 => kind_document(kind, rest, counts),
-        3 if mode & 4 == 0 => base64(rest, counts),
-        3 => near_base64(rest, counts),
+        3 if mode & 4 == 0 => {
+            base64(rest, counts);
+            body_forms(rest, counts);
+        }
+        3 => {
+            near_base64(rest, counts);
+            body_forms(&generated_body(rest), counts);
+        }
         _ => {
             let text = document(kind, &mut Input { data: rest, at: 0 });
             kind_document(kind, text.as_bytes(), counts);

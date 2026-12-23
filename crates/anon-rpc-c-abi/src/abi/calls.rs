@@ -120,12 +120,12 @@ pub unsafe extern "C" fn anon_rpc_worker_fetch_buffered(
     unsafe {
         export(out_error, || {
             let worker = handles::get(worker, handles::worker)?;
-            let request = json::buffered_request(input(request, request_len)?)?;
+            let (request, form) = json::buffered_request(input(request, request_len)?)?;
             require(out_operation)?;
             let operation = Operation::start(async move {
                 let (parts, body) = worker.fetch(request).await?.into_parts();
                 let body = body.bytes().await?;
-                Ok(Done::Buffered(parts, body))
+                Ok(Done::Buffered(parts, body, form))
             });
             start(operation, out_operation);
             Ok(())
