@@ -337,7 +337,8 @@ while let Some(output) = client.poll_output() {
   from `nf_ito_low` to `nf_ito_high` (1,500 and 9,500 ms by default,
   each at most 60,000), and then sends one `PADDING` cell. It draws a
   new wait only after a padding cell, and any cell the client sends
-  restarts the wait. Cells received don't, since each side pads its own
+  restarts the wait, including one queued in the tick that finds the
+  padding due. Cells received don't, since each side pads its own
   direction. A consensus that sets both to 0 stops it, and one with low
   above high gets the defaults. Like Arti, the client never reads
   `nf_pad_before_usage` and sends no `PADDING_NEGOTIATE`: Arti leaves
