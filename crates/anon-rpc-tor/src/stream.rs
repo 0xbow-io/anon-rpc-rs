@@ -51,6 +51,7 @@ pub enum StreamEvent<'a> {
         stream_id: u16,
         answers: Vec<(Answer<'a>, u32)>,
     },
+    HalfClosedData,
     Ignored,
 }
 
@@ -200,7 +201,8 @@ impl StreamMap {
                 self.half_closed.remove(&stream_id);
                 Ok(StreamEvent::Ignored)
             }
-            RelayCommand::Data | RelayCommand::Connected => Ok(StreamEvent::Ignored),
+            RelayCommand::Data => Ok(StreamEvent::HalfClosedData),
+            RelayCommand::Connected => Ok(StreamEvent::Ignored),
             _ => Err(StreamError::Unexpected {
                 stream_id,
                 command: command as u8,

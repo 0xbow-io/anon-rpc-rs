@@ -331,6 +331,11 @@ impl<T: Transport> Client<T> {
                 tag,
                 ..
             } => self.on_stream_data(conn, circ_id, stream_id, hop, &tag),
+            Note::HalfClosedData { circ_id, hop, tag } => {
+                if let Some(circ) = self.circs.by_wire(conn, circ_id) {
+                    self.note_cell_received(circ, hop, &tag);
+                }
+            }
             Note::Ended {
                 circ_id,
                 stream_id,
