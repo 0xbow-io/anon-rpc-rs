@@ -51,7 +51,9 @@ while let Some(output) = client.poll_output() {
 - Every table has a named bound and a typed error: channels, circuits,
   streams, pending requests, fetches, outputs and retries. Peer-sent
   lengths never size an allocation. A response is capped before it's
-  decoded, and the zstd decoder grows its guess up to the cap.
+  decoded, and the zstd decoder grows its guess up to the cap. A zstd
+  answer may hold up to 64 frames, skippable ones included, as Arti's
+  multi-member decoder reads it, and the cap covers the whole answer.
 - A channel's link TLS holds one record of output until the client
   takes it. A write into a full record returns 0 and the cells wait in
   the channel's plain outbox, so a full record is back-pressure, not a
