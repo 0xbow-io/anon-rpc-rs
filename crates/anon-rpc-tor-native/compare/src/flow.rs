@@ -15,7 +15,9 @@ pub const RPC_HOSTS: &[&str] = &[
 pub const RPC_PORT: u16 = 443;
 const CHAIN_ID_BODY: &str = r#"{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}"#;
 const MAINNET: &str = r#""result":"0x1""#;
-const BURST_HOSTS: usize = 2;
+pub const BURST_HOST: &str = "one.one.one.one";
+const BURST_PATH: &str = "/cdn-cgi/trace";
+const TRACE_MARK: &str = "ip=";
 const LATER_CALLS: usize = 5;
 const LATER_CALLS_MAX: usize = 1_000;
 const BURST_CALLS_MAX: usize = 1_000;
@@ -129,7 +131,12 @@ async fn exchange(
     host: &str,
     started: Instant,
 ) -> Result<(u16, bool, u128), String> {
-    let bytes = http::request(host, CHAIN_ID_BODY).into_bytes();
+    let (bytes, mark) = if host == BURST_HOST {
+        (http::get(host, BURST_PATH), TRACE_MARK)
+    } else {
+        (http::request(host, CHAIN_ID_BODY), MAINNET)
+    };
+    let bytes = bytes.into_bytes();
     let mut at = 0;
     // Bound: each turn writes at least one byte or returns the error.
     while at < bytes.len() {
@@ -153,8 +160,7 @@ async fn exchange(
             Framing::Partial => {}
             Framing::Bad(error) => return Err(error),
             Framing::Done(response) => {
-                if response.status == 200
-                    && !String::from_utf8_lossy(&response.body).contains(MAINNET)
+                if response.status == 200 && !String::from_utf8_lossy(&response.body).contains(mark)
                 {
                     return Err(String::from("answer is not mainnet"));
                 }
@@ -268,11 +274,10 @@ fn burst(engine: &Arc<Engine>, started: Instant) -> Arc<Mutex<Done>> {
         waker: None,
     }));
     let next = Arc::new(AtomicUsize::new(0));
-    for worker in 0..burst_concurrency().min(calls) {
+    for _ in 0..burst_concurrency().min(calls) {
         let spawn = Arc::clone(&engine.spawn);
         let (engine, done, next) = (Arc::clone(engine), Arc::clone(&done), Arc::clone(&next));
-        let mut hosts = RPC_HOSTS.to_vec();
-        hosts.swap(0, worker % BURST_HOSTS);
+        let hosts = [BURST_HOST];
         spawn(Box::pin(async move {
             let mut slot = None;
             for _ in 0..calls {
