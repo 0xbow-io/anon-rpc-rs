@@ -44,4 +44,5 @@ pub mod provider;
 pub mod roots;
 #[cfg(feature = "sim")]
 pub mod sim;
+mod wake;
 pub mod zip;

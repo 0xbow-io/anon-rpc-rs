@@ -48,6 +48,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Interim responses are read past their bound.",
     },
     Canary {
+        name: "tls-stall-unbounded",
+        sentence: "A TLS handshake that stalls after the exit answers CONNECTED waits without a bound.",
+    },
+    Canary {
+        name: "stall-wake-replaces",
+        sentence: "The handshake limit's wake time replaces the Tor client's own instead of joining it.",
+    },
+    Canary {
         name: "http-reuse-unended",
         sentence: "A connection whose response did not end by its framing carries the next request.",
     },

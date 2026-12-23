@@ -25,6 +25,7 @@ pub const READ_CHUNK_LEN: usize = 16_384;
 pub const PUMP_ROUNDS_MAX: usize = 4_096;
 pub const PLAIN_IN_LEN_MAX: usize = HEAD_BYTES_MAX + 4 * READ_CHUNK_LEN;
 pub const RESPONSE_HEADERS_MAX: usize = http1::HEADERS_MAX;
+pub const HANDSHAKE_STALL_MS: u64 = 30_000;
 
 #[cfg(target_arch = "wasm32")]
 const FIELD_PREFIXES_LEN: usize = 6;
@@ -71,6 +72,7 @@ pub enum FetchError {
     NoRoots,
     Tls(TlsError),
     Stalled,
+    HandshakeTimeout,
     Head(HeadError),
     Body(BodyError),
     TooManyInterims,
@@ -93,6 +95,7 @@ impl FetchError {
             | Self::TooManyInterims
             | Self::Stalled => "protocol-error",
             Self::ClosedEarly | Self::Tor(_) | Self::Lost(_) | Self::Unavailable => "network-error",
+            Self::HandshakeTimeout => "timeout",
             Self::Busy => "queue-full",
             Self::NoRoots => "internal-error",
         }
@@ -101,6 +104,7 @@ impl FetchError {
     pub fn tor_kind(self) -> Option<&'static str> {
         match self {
             Self::Tor(kind) => Some(kind.name()),
+            Self::HandshakeTimeout => Some(Kind::RemoteNetworkTimeout.name()),
             _ => None,
         }
     }
@@ -143,6 +147,7 @@ pub(crate) struct Exchange {
     resumed: bool,
     connected: bool,
     reusable: bool,
+    stall_at_ms: Option<u64>,
 }
 
 fn request_bytes(request: &Request) -> Result<Vec<u8>, FetchError> {
@@ -241,6 +246,7 @@ impl Exchange {
             resumed: false,
             connected: false,
             reusable: false,
+            stall_at_ms: None,
         })
     }
 
@@ -254,6 +260,7 @@ impl Exchange {
             resumed: true,
             connected: true,
             reusable: false,
+            stall_at_ms: None,
         })
     }
 
@@ -307,8 +314,24 @@ impl Exchange {
         }
     }
 
-    pub(crate) fn connected(&mut self) {
+    pub(crate) fn connected(&mut self, now_ms: u64) {
         self.connected = true;
+        let handshaking = matches!(self.wire, Wire::Tls(_)) && !self.resumed;
+        if handshaking && self.stall_at_ms.is_none() && !sim_canary!("tls-stall-unbounded") {
+            self.stall_at_ms = Some(now_ms.saturating_add(HANDSHAKE_STALL_MS));
+        }
+    }
+
+    pub(crate) fn stall_at_ms(&self) -> Option<u64> {
+        let handshaking = matches!(self.phase, Phase::Opening | Phase::Handshaking);
+        self.stall_at_ms.filter(|_| handshaking)
+    }
+
+    pub(crate) fn expire(&mut self, now_ms: u64, out: &mut Vec<Step>) {
+        if self.stall_at_ms().is_some_and(|at_ms| now_ms >= at_ms) {
+            self.phase = Phase::Done;
+            out.push(Step::Failed(FetchError::HandshakeTimeout));
+        }
     }
 
     pub(crate) fn closed(&mut self, kind: Option<Kind>, out: &mut Vec<Step>) {

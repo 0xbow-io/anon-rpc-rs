@@ -103,6 +103,14 @@ after that carries no `torKind`, because the destination might have the
 request. Each call logs one span with its stream, TLS, head and body
 times.
 
+An `https` call whose exit answered `CONNECTED` and whose TLS handshake
+hasn't ended 30 s later fails with code `timeout` and `torKind`
+`RemoteNetworkTimeout`, the native client's rule. The wait for the first
+byte after the handshake is left to the harness's `callTimeoutMs`, as the
+native client leaves it to the host's call timeout. The worker keeps one
+timer, so the module asks for the earlier of the limit's wake time and the
+client's.
+
 The module takes the time only from the events it's handed, so the spans
 of a step that runs inside one call read 0 ms. The worker times each call
 into the module and logs any that runs past 5 ms, which shows how long the
@@ -155,7 +163,11 @@ then arms each canary and requires a committed seed to catch it. The
 canaries named `client-` live in the Tor client; the bundle arms them
 through `anon_rpc_tor::sim`. The HTTP seeds drive one exchange against a
 simulated server that frames its body by length, by chunks or by close,
-sends interim responses, and cuts or resets the stream. To hunt,
+sends interim responses, and cuts or resets the stream. The stall seeds
+run HTTPS exchanges under one host timer that the client's wake times
+share. An exit answers late, stays silent or drops the stream. Each
+stalled handshake must end at its limit, and each client wake time must
+be kept. To hunt,
 run the ignored `hunt` test with `SIM_FROM` and `SIM_COUNT`. `SIM_SHRINK`
 shrinks a failing plan, `SIM_TRACE` prints the event trace, and
 `find_seeds` picks new seeds for the canaries.
