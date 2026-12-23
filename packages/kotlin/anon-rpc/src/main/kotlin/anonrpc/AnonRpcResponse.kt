@@ -37,12 +37,11 @@ class AnonRpcResponse internal constructor(
             check(consumed.compareAndSet(false, true)) { "the response body has already been read" }
             try {
                 while (true) {
-                    val chunk = blocking(cancel = { Native.bodyCancel(handle) }) {
-                        val buffer = ByteArray(CHUNK)
-                        val count = read(buffer)
-                        if (count < 0) null else buffer.copyOf(count)
-                    } ?: break
-                    emit(chunk)
+                    awaitBody(handle)
+                    val buffer = ByteArray(CHUNK)
+                    val count = read(buffer)
+                    if (count < 0) break
+                    emit(buffer.copyOf(count))
                 }
             } finally {
                 close()
@@ -56,7 +55,7 @@ class AnonRpcResponse internal constructor(
             return out.toByteArray()
         }
 
-        /** Block until bytes arrive and copy them to [buffer]; -1 at the end. */
+        /** Copy the bytes that arrived to [buffer], blocking until some do; -1 at the end. */
         internal fun read(buffer: ByteArray): Int {
             check(!closed.get()) { "the response body is closed" }
             val count = IntArray(1)

@@ -138,7 +138,7 @@ Failures are `AnonRpcException` errors. `AnonRpcException` extends `IOException`
 
 `TorConfig.default(context)` keeps Tor state in the app's no-backup directory and its cache in the app's cache directory. Each worker runs its own Tor client; the first one on a pair of directories writes the state, and the others read it. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
-Blocking calls into the library run on dedicated threads, so they never block a coroutine dispatcher, and canceling a coroutine takes effect at once.
+Calls never block a coroutine dispatcher, and canceling a coroutine takes effect at once. One daemon thread, `anon-rpc-completions`, waits on the library's completion queue for every pending call and body read, and ends a second after the last one finishes. A streamed upload writes from a thread of its own.
 
 ## Testing without Tor
 

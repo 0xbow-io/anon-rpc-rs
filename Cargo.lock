@@ -47,6 +47,7 @@ dependencies = [
  "anon-rpc-tor",
  "anon-rpc-tor-native",
  "anon-rpc-wire",
+ "channel",
  "poll-loop",
  "provisional-json",
 ]

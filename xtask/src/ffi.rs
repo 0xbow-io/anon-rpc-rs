@@ -133,6 +133,8 @@ mod tests {
             "Handle" => CallShape::Handle,
             "Buffer" => CallShape::Buffer,
             "Check" => CallShape::Check,
+            "QueueWait" => CallShape::QueueWait,
+            "Notify" => CallShape::Notify,
             _ => panic!("no shape {name}"),
         }
     }

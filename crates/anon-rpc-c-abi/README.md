@@ -4,7 +4,7 @@
 
 `cargo xtask generate` writes the header, `include/anon_rpc.h`, from this crate's Rust declarations: its public integer constants, type aliases and `#[repr(C)]` structs, and its `#[unsafe(no_mangle)] extern "C"` functions with their documentation. The header opens with `preamble.h`, the rules for handles, statuses, buffers, threads and memory. `c_abi_exports` in `anon-rpc-catalog` lists every export with its shape. `cargo xtask generate` fails when an export's Rust signature doesn't match its shape, and `tests/exports.rs` holds that table, the header and the built library's symbols equal.
 
-Metadata crosses the boundary as JSON and bodies as bytes. Every handle is an opaque `uint64_t`. Nothing calls back into the caller: a caller waits for an operation with a blocking call on a thread of its own. A caller can call every export from any thread.
+Metadata crosses the boundary as JSON and bodies as bytes. Every handle is an opaque `uint64_t`. Nothing calls back into the caller. A caller waits for an operation with a blocking call on a thread of its own, or serves every operation from one thread with a [completion queue](#completion-queues). A caller can call every export from any thread.
 
 ## Statuses
 
@@ -36,7 +36,7 @@ An `AnonRpcBuffer` holds bytes the library allocated. The caller owns them and f
 
 A handle is never 0 and never reused. The caller frees each handle it receives with its kind's `_free`, a single time. Dropping a worker or a pool closes it.
 
-`anon_rpc_abi_version` returns `ANON_RPC_ABI_VERSION`, the version of the header the caller compiled against. ABI 3 drops the specifier and bundle constructors and the provider exports that ABIs 1 and 2 carried, and adds `anon_rpc_worker_direct`. A `specifier` or `bundle` start fails with `unsupported`, as [Workers](#workers) describes.
+`anon_rpc_abi_version` returns `ANON_RPC_ABI_VERSION`, the version of the header the caller compiled against. ABI 3 drops the specifier and bundle constructors and the provider exports that ABIs 1 and 2 carried, and adds `anon_rpc_worker_direct`. ABI 4 adds the completion queue exports and changes no export of ABI 3. A `specifier` or `bundle` start fails with `unsupported`, as [Workers](#workers) describes.
 
 ## Workers
 
@@ -108,7 +108,19 @@ For any other kind, `*out_request_body` receives 0, and the pointer can be null.
 - `anon_rpc_request_body_finish` ends the request body.
 - `anon_rpc_request_body_free` frees the request body handle. An unfinished body ends in an error, which fails its fetch.
 
-The blocking exports need a thread that isn't running an asynchronous runtime's tasks. `anon_rpc_operation_cancel`, `anon_rpc_body_cancel` and `anon_rpc_worker_close` wake them from another thread. The library runs one event-loop thread of its own, `anon-rpc-c-abi`, started on first use. A blocking export called on that thread fails with `internal-error` rather than wait on itself.
+The blocking exports need a thread that isn't running an asynchronous runtime's tasks. `anon_rpc_operation_cancel`, `anon_rpc_body_cancel`, `anon_rpc_worker_close` and `anon_rpc_queue_close` wake them from another thread. The library runs one event-loop thread of its own, `anon-rpc-c-abi`, started on first use. A blocking export called on that thread fails with `internal-error` rather than wait on itself.
+
+## Completion queues
+
+A thread blocked in `anon_rpc_operation_wait` or `anon_rpc_body_read` serves one operation or body. A completion queue lets one thread serve all of them: the caller asks for a token when an operation or body is ready, and waits for a batch of tokens.
+
+- `anon_rpc_queue_new` creates a queue, which the caller frees with `anon_rpc_queue_free`.
+- `anon_rpc_operation_notify` posts the caller's `token` to the queue when the operation finishes, or at once if it has. After the token arrives, `anon_rpc_operation_wait` returns the result without blocking. Cancelling the operation finishes it, so its token still arrives, and so does the token of an operation freed first, whose wait then reports `ANON_RPC_STATUS_INVALID_HANDLE`.
+- `anon_rpc_body_notify` posts the token once response bytes, the end of the body or its failure have arrived, or at once if they have. After the token arrives, the next `anon_rpc_body_read` returns without blocking, unless another read took the bytes first. A cancelled or freed body posts its token too.
+- `anon_rpc_queue_wait` blocks until at least one token is posted or `timeout_ms` passes, then copies up to `capacity` tokens into the caller's array and writes their count to `*out_len`. A timeout returns `ANON_RPC_STATUS_OK` with a count of 0. One thread waits on a queue at a time; a second fails with `unsupported`.
+- `anon_rpc_queue_close` wakes the waiting thread and refuses later notifies with `closed`. After a close, a wait never blocks: it returns the tokens already posted, or fails with `closed` when there are none. `anon_rpc_queue_free` closes the queue and frees its handle.
+
+Each successful notify posts its token exactly once, and a notify that fails posts nothing. A token is any `uint64_t`; the library doesn't read it. A queue holds at most 4,096 tokens that are pending, or posted and not taken, and a notify past that fails with `queue-full`. One operation or body holds at most 64 pending notifies.
 
 ## Pools
 
@@ -125,4 +137,4 @@ On Apple targets, `build.rs` makes the shared library's install name relative to
 
 ## Tests
 
-The tests in `src/tests/` call the exports as a C caller does. They check what crosses the boundary: JSON in and out, handles, statuses, buffers, and blocking calls woken from another thread. `tests/exports.rs` holds the export table, the header and the library's symbols equal.
+The tests in `src/tests/` call the exports as a C caller does. They check what crosses the boundary: JSON in and out, handles, statuses, buffers, and blocking calls woken from another thread. They also check the tokens a completion queue posts when its operations and bodies finish, are cancelled, or are freed. `tests/exports.rs` holds the export table, the header and the library's symbols equal.

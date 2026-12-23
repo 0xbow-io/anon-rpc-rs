@@ -7,7 +7,7 @@ package anonrpc.generated
  * with outputs in the arrays it is given.
  */
 internal object Native {
-    const val ABI_VERSION = 3
+    const val ABI_VERSION = 4
     const val STATUS_OK = 0
     const val STATUS_INVALID_HANDLE = 100
     const val BODY_NONE = 0
@@ -38,6 +38,12 @@ internal object Native {
     external fun requestBodyWrite(requestBody: Long, data: ByteArray, offset: Int, count: Int, error: Array<ByteArray?>): Int
     external fun requestBodyFinish(requestBody: Long): Int
     external fun requestBodyFree(requestBody: Long): Int
+    external fun queueNew(out: LongArray, error: Array<ByteArray?>): Int
+    external fun queueWait(queue: Long, tokens: LongArray, timeoutMs: Int, count: IntArray, error: Array<ByteArray?>): Int
+    external fun operationNotify(operation: Long, queue: Long, token: Long, error: Array<ByteArray?>): Int
+    external fun bodyNotify(body: Long, queue: Long, token: Long, error: Array<ByteArray?>): Int
+    external fun queueClose(queue: Long): Int
+    external fun queueFree(queue: Long): Int
     external fun poolNew(json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun poolGroup(pool: Long, json: ByteArray, out: LongArray, error: Array<ByteArray?>): Int
     external fun poolClose(pool: Long): Int
