@@ -45,7 +45,21 @@ const CUT_ORIGIN: u16 = 14;
 const SLOW_ORIGIN: u16 = 15;
 const CLOSE_ORIGIN: u16 = 16;
 const UPLOAD_ORIGIN: u16 = 17;
-const SERVERS: u16 = 18;
+const PAD_ORIGIN: u16 = 18;
+const MUTE_ORIGIN: u16 = 19;
+const SERVERS: u16 = 20;
+const PAD_DATA_BYTES: usize = 64;
+const PAD_BYTES: usize = 255;
+const PAD_FRAME_BYTES: usize = 1 + PAD_DATA_BYTES + PAD_BYTES;
+const PAD_DATA_MAX: u64 = 512 * 1024;
+const PAD_WINDOW_BYTES: u64 = 128 * 1024;
+const PAD_CANCEL_MS: u64 = 3_000;
+const PAD_READ_MS: u64 = 8_000;
+const MUTE_AFTER_MS: u64 = 1_500;
+const MUTE_LATE_MS: u64 = 3_000;
+const MUTE_TRICKLE_MS: u64 = 500;
+const MUTE_HOLD_MS: u64 = 150_000;
+const MUTE_BOUND_MS: u64 = 65_000;
 const UPLOAD_BYTES: u64 = 2 * 1024 * 1024;
 const UPLOAD_CANCEL_START_MS: u64 = 300;
 const UPLOAD_CANCEL_MS: u64 = 20;
@@ -137,6 +151,10 @@ const CANARIES: &[(&str, &str)] = &[
         "a call that reached a server invited a resend",
     ),
     (
+        "mux-unwritable-takes-calls",
+        "a call outlived a connection that could not write",
+    ),
+    (
         "mux-encodes-behind-a-call",
         "a dropped call's request left long after it was dropped",
     ),
@@ -226,6 +244,7 @@ struct Ledger {
     tries: BTreeMap<u64, u32>,
     arrived_ms: BTreeMap<u64, u64>,
     processed: BTreeMap<u64, u32>,
+    padded: u64,
     offered: Option<bool>,
 }
 
@@ -483,6 +502,10 @@ async fn connection(server: Arc<Server>, config: Arc<ServerConfig>, stream: Box<
     };
     match (server.plan.role(server.origin), h2) {
         (Role::Hostile, _) => hostile(&server, tls).await,
+        (_, true) if server.origin == PAD_ORIGIN => pad(&server, tls).await,
+        (_, true) if server.origin == MUTE_ORIGIN && first_of(&server, index) => {
+            mute(&server, tls, index).await;
+        }
         (role, true) => serve_h2(&server, tls, index, role).await,
         (_, false) => serve_h1(&server, tls, index).await,
     }
@@ -500,6 +523,146 @@ async fn hostile(server: &Server, mut tls: Box<ServerTls>) {
         if !matches!(tls.read(&mut sink).await, Ok(1..)) {
             return;
         }
+    }
+}
+
+fn first_of(server: &Server, index: usize) -> bool {
+    let ledger = server.ledger.lock().unwrap();
+    !ledger.records[..index]
+        .iter()
+        .any(|record| record.origin == server.origin)
+}
+
+fn pad_frames(stream_window: &mut i64, connection_window: &mut i64, sent: &mut u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    let frame = i64::try_from(PAD_FRAME_BYTES).unwrap();
+    for _ in 0..REQUESTS_MAX * 64 {
+        if *stream_window < frame || *connection_window < frame || *sent >= PAD_DATA_MAX {
+            break;
+        }
+        let length = u32::try_from(PAD_FRAME_BYTES).unwrap().to_be_bytes();
+        out.extend_from_slice(&[length[1], length[2], length[3], 0x0, 0x8, 0, 0, 0, 1]);
+        out.push(u8::try_from(PAD_BYTES).unwrap());
+        out.extend_from_slice(&[b'p'; PAD_DATA_BYTES]);
+        out.extend_from_slice(&[0; PAD_BYTES]);
+        *stream_window -= frame;
+        *connection_window -= frame;
+        *sent += PAD_DATA_BYTES as u64;
+    }
+    out
+}
+
+fn pad_credits(input: &mut Vec<u8>, windows: (&mut i64, &mut i64)) -> bool {
+    let (stream_window, connection_window) = windows;
+    for _ in 0..REQUESTS_MAX * 64 {
+        let Some(header) = input.get(..9) else {
+            return true;
+        };
+        let length =
+            usize::from(header[0]) << 16 | usize::from(header[1]) << 8 | usize::from(header[2]);
+        let (kind, stream) = (
+            header[3],
+            u32::from_be_bytes([header[5], header[6], header[7], header[8]]),
+        );
+        let Some(payload) = input.get(9..9 + length) else {
+            return true;
+        };
+        if kind == 0x3 && stream == 1 {
+            return false;
+        }
+        if kind == 0x8 && payload.len() == 4 {
+            let increment =
+                i64::from(u32::from_be_bytes(payload.try_into().unwrap()) & 0x7fff_ffff);
+            match stream {
+                0 => *connection_window += increment,
+                1 => *stream_window += increment,
+                _ => {}
+            }
+        }
+        input.drain(..9 + length);
+    }
+    true
+}
+
+async fn pad(server: &Server, mut tls: Box<ServerTls>) {
+    let mut out = EMPTY_SETTINGS.to_vec();
+    out.extend_from_slice(&[0, 0, 1, 0x1, 0x4, 0, 0, 0, 1, 0x88]);
+    let (mut stream_window, mut connection_window) =
+        (i64::try_from(PAD_WINDOW_BYTES).unwrap(), 65_535);
+    let mut sent = 0;
+    let mut input = Vec::new();
+    let mut preface = 24;
+    let mut buffer = vec![0_u8; READ_BYTES];
+    for _ in 0..REQUESTS_MAX * 64 {
+        out.extend(pad_frames(
+            &mut stream_window,
+            &mut connection_window,
+            &mut sent,
+        ));
+        if tls.write_all(&out).await.is_err() || tls.flush().await.is_err() {
+            break;
+        }
+        out.clear();
+        if sent >= PAD_DATA_MAX {
+            break;
+        }
+        let Ok(read @ 1..) = tls.read(&mut buffer).await else {
+            break;
+        };
+        let skipped = preface.min(read);
+        preface -= skipped;
+        input.extend_from_slice(&buffer[skipped..read]);
+        if !pad_credits(&mut input, (&mut stream_window, &mut connection_window)) {
+            break;
+        }
+    }
+    let mut ledger = server.ledger.lock().unwrap();
+    ledger.padded = ledger.padded.max(sent);
+}
+
+async fn mute(server: &Arc<Server>, tls: Box<ServerTls>, index: usize) {
+    let Ok(mut conn) = h2::server::Builder::new().handshake::<_, Bytes>(tls).await else {
+        return;
+    };
+    if let Some(mut pinger) = conn.ping_pong() {
+        let net = Arc::clone(&server.net);
+        let spawned = server.net.spawn(Box::pin(async move {
+            sleep(&net, MUTE_AFTER_MS + MUTE_TRICKLE_MS).await;
+            let _ = pinger.ping(h2::Ping::opaque()).await;
+        }));
+        spawned.unwrap();
+    }
+    for accepted in 1..=REQUESTS_MAX {
+        let Some(Ok((request, mut respond))) = conn.accept().await else {
+            return;
+        };
+        if let Some(asked) = asked(request.uri().path()) {
+            note(server, index, &asked);
+            heard(server, asked.id);
+            arrive(server, asked.id);
+        }
+        let net = Arc::clone(&server.net);
+        let spawned = server.net.spawn(Box::pin(async move {
+            if accepted == 1 {
+                sleep(&net, MUTE_HOLD_MS).await;
+                drop(respond);
+                return;
+            }
+            let head = hyper::Response::builder().status(200).body(()).unwrap();
+            let Ok(mut send) = respond.send_response(head, false) else {
+                return;
+            };
+            for _ in 0..MUTE_HOLD_MS / MUTE_TRICKLE_MS {
+                sleep(&net, MUTE_TRICKLE_MS).await;
+                if send
+                    .send_data(Bytes::from_static(b"trickle"), false)
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }));
+        spawned.unwrap();
     }
 }
 
@@ -534,6 +697,7 @@ async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role:
         }
         if role == Role::Stall {
             if let Some(asked) = asked(request.uri().path()) {
+                note(server, index, &asked);
                 arrive(server, asked.id);
             }
             sleep(&server.net, STALL_HOLD_MS).await;
@@ -709,6 +873,7 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
             return;
         };
         note(server, index, &asked);
+        heard(server, asked.id);
         arrive(server, asked.id);
         if server.plan.role(server.origin) == Role::Stall {
             sleep(&server.net, STALL_HOLD_MS).await;
@@ -752,12 +917,14 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
 
 struct SimTor {
     net: Arc<dyn Net>,
+    muted: Arc<Mutex<bool>>,
 }
 
 impl Tor for SimTor {
     fn isolated(&self) -> Arc<dyn Tor> {
         Arc::new(SimTor {
             net: Arc::clone(&self.net),
+            muted: Arc::clone(&self.muted),
         })
     }
 
@@ -775,6 +942,8 @@ impl Tor for SimTor {
         port: u16,
     ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
         let net = Arc::clone(&self.net);
+        let mute = port == PORT_BASE + MUTE_ORIGIN
+            && !std::mem::replace(&mut *self.muted.lock().unwrap(), true);
         Box::pin(async move {
             sleep(&net, TOR_OPEN_MS).await;
             let inner = net
@@ -782,11 +951,13 @@ impl Tor for SimTor {
                 .await
                 .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))?;
             let chunk = WRITE_BYTES_MIN + draw(&*net, WRITE_BYTES_SPREAD);
+            let mute_at_ms = mute.then(|| net.now_ms() + MUTE_AFTER_MS);
             Ok(Box::new(Throttled {
                 inner,
                 net,
                 chunk: usize::try_from(chunk).unwrap(),
                 pause: None,
+                mute_at_ms,
             }) as Box<dyn ByteStream>)
         })
     }
@@ -797,6 +968,7 @@ struct Throttled {
     net: Arc<dyn Net>,
     chunk: usize,
     pause: Option<BoxFuture<Result<(), poll_loop::NetError>>>,
+    mute_at_ms: Option<u64>,
 }
 
 impl ByteStream for Throttled {
@@ -813,6 +985,9 @@ impl ByteStream for Throttled {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<Result<usize, poll_loop::NetError>> {
+        if self.mute_at_ms.is_some_and(|at| self.net.now_ms() >= at) {
+            return Poll::Ready(Err(poll_loop::NetError::Reset));
+        }
         if let Some(pause) = self.pause.as_mut() {
             ready!(pause.as_mut().poll(cx)).ok();
             self.pause = None;
@@ -905,6 +1080,7 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
             read_ms: match origin {
                 SLOW_ORIGIN if length == Some(SLOW_BYTES) => SLOW_READ_MS,
                 CLOSE_ORIGIN => CLOSE_READ_MS,
+                PAD_ORIGIN => PAD_READ_MS,
                 _ => 0,
             },
         });
@@ -914,7 +1090,7 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
 
-fn patterns() -> [Pattern; 29] {
+fn patterns() -> [Pattern; 34] {
     [
         (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
         (LONE_ORIGIN, 0, 0, None, None, 0),
@@ -956,6 +1132,11 @@ fn patterns() -> [Pattern; 29] {
         (SLOW_ORIGIN, SLOW_PARTNER_MS, 0, None, None, 0),
         (CLOSE_ORIGIN, 0, 0, None, Some(CLOSE_BYTES), 0),
         (CLOSE_ORIGIN, 0, 0, None, Some(CLOSE_BYTES), 0),
+        (PAD_ORIGIN, 0, 0, Some(PAD_CANCEL_MS), None, 0),
+        (PAD_ORIGIN, 0, 0, Some(PAD_CANCEL_MS), None, 0),
+        (MUTE_ORIGIN, 0, 0, None, None, 0),
+        (MUTE_ORIGIN, 0, 0, None, None, 0),
+        (MUTE_ORIGIN, MUTE_LATE_MS, 0, None, None, 0),
         (UPLOAD_ORIGIN, 0, 0, None, None, UPLOAD_BYTES),
         (UPLOAD_ORIGIN, 0, 0, None, None, 0),
         (
@@ -1132,6 +1313,7 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
     .unwrap();
     let tor = Arc::new(SimTor {
         net: Arc::clone(&net),
+        muted: Arc::new(Mutex::new(false)),
     });
     let worker = Arc::new(AnonRpcWorker::for_tests(
         tor,
@@ -1206,18 +1388,18 @@ fn judge(
     if clean(seed) && plan.class != Class::Away {
         judge_patterns(ledger)?;
     }
+    if ledger.padded > PAD_WINDOW_BYTES {
+        return Err(format!(
+            "padding grew an unread stream's window: {} bytes of data sent",
+            ledger.padded
+        ));
+    }
     for call in calls {
         let Some(report) = by_id.get(&call.id) else {
             return Err(format!("a call never settled: {call:?}"));
         };
         judge_sharing(seed, plan, call, report, ledger)?;
-        let shared = on_h2(ledger, call)
-            && calls.iter().any(|other| {
-                other.id != call.id
-                    && other.origin == call.origin
-                    && other.key == call.key
-                    && on_h2(ledger, other)
-            });
+        let shared = shares_a_connection(ledger, calls, &by_id, (call, report));
         let known_http1 = ledger.records.iter().any(|record| {
             record.origin == call.origin
                 && record.offered_h2
@@ -1241,11 +1423,34 @@ fn judge(
     Ok(())
 }
 
-fn on_h2(ledger: &Ledger, call: &Call) -> bool {
-    !ledger
+fn shares_a_connection(
+    ledger: &Ledger,
+    calls: &[Call],
+    by_id: &BTreeMap<u64, &Report>,
+    (call, report): (&Call, &Report),
+) -> bool {
+    let Some(record) = ledger
         .records
         .iter()
-        .any(|record| !record.h2 && record.ids.contains(&call.id))
+        .find(|record| record.h2 && record.ids.contains(&call.id))
+    else {
+        return false;
+    };
+    calls.iter().any(|other| {
+        let overlaps = other.start_ms < report.done_ms
+            && by_id
+                .get(&other.id)
+                .is_some_and(|theirs| theirs.done_ms > call.start_ms);
+        let unseen = !ledger
+            .records
+            .iter()
+            .any(|seen| seen.ids.contains(&other.id));
+        other.id != call.id
+            && other.origin == call.origin
+            && other.key == call.key
+            && overlaps
+            && (record.ids.contains(&other.id) || unseen)
+    })
 }
 
 fn alone(calls: &[Call], record: &Record) -> bool {
@@ -1340,7 +1545,22 @@ fn judge_sharing(
             "a call outlived the worker's shutdown: {call:?} {report:?}"
         ));
     }
-    if report.invites_resend && ledger.tries.contains_key(&call.id) {
+    if call.origin == MUTE_ORIGIN && report.done_ms > call.start_ms + MUTE_BOUND_MS {
+        return Err(format!(
+            "a call outlived a connection that could not write: {call:?} {report:?}"
+        ));
+    }
+    if clean(seed)
+        && !plan.shutdown
+        && call.origin == MUTE_ORIGIN
+        && call.start_ms >= MUTE_LATE_MS
+        && report.answer.is_err()
+    {
+        return Err(format!(
+            "a call took a connection that could not write: {call:?} {report:?}"
+        ));
+    }
+    if report.invites_resend && ledger.arrived_ms.contains_key(&call.id) {
         return Err(format!(
             "a call that reached a server invited a resend: {call:?} {report:?}"
         ));
@@ -1391,6 +1611,8 @@ fn judge_call(
         || refused_twice
         || call.origin == FAIL_ORIGIN
         || call.origin == CUT_ORIGIN
+        || call.origin == MUTE_ORIGIN
+        || call.origin == PAD_ORIGIN
     {
         return Ok(());
     }

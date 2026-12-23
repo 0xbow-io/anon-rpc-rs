@@ -208,6 +208,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A call that may have reached the server fails with a Tor kind that invites a resend.",
     },
     Canary {
+        name: "mux-unwritable-takes-calls",
+        sentence: "A connection whose writes failed takes new calls and stays alive while the server pings.",
+    },
+    Canary {
         name: "mux-encodes-behind-a-call",
         sentence: "A request is encoded while another call's bytes still wait to reach TLS.",
     },

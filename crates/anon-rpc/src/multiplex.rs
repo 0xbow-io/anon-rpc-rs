@@ -689,11 +689,11 @@ impl Task {
             match self.tls.poll_write(cx, rest) {
                 Poll::Pending => return progress,
                 Poll::Ready(Err(error)) => {
-                    self.unwritable = Some(net_error(error));
+                    self.stop_writing(net_error(error));
                     return true;
                 }
                 Poll::Ready(Ok(0)) => {
-                    self.unwritable = Some(gone());
+                    self.stop_writing(gone());
                     return true;
                 }
                 Poll::Ready(Ok(written)) => {
@@ -767,8 +767,10 @@ impl Task {
             Poll::Ready(Ok(read)) => read,
         };
         self.held += read;
-        self.heard_ms = self.net.now_ms();
-        self.pinged = false;
+        if self.unwritable.is_none() || sim_canary!("mux-unwritable-takes-calls") {
+            self.heard_ms = self.net.now_ms();
+            self.pinged = false;
+        }
         let mut connection = self.connection.take().ok_or_else(gone)?;
         connection.advance(self.heard_ms);
         let input = self.inbox.get(..self.held).unwrap_or_default();
@@ -829,6 +831,24 @@ impl Task {
             self.pinged = connection.ping(PING_PAYLOAD, &mut self.out);
         }
         None
+    }
+
+    fn stop_writing(&mut self, error: Error) {
+        if !sim_canary!("mux-unwritable-takes-calls") {
+            self.refuse_queued(&error);
+            let (queued, kept): (Vec<Slot>, Vec<Slot>) = self
+                .slots
+                .drain(..)
+                .partition(|slot| matches!(slot.sent, Sent::Queued { .. }));
+            self.slots = kept;
+            for slot in queued {
+                if let Some(connection) = self.connection.as_mut() {
+                    connection.cancel(slot.id, &mut self.out);
+                }
+                fail_slot(slot, &error);
+            }
+        }
+        self.unwritable = Some(error);
     }
 
     fn fail_all(&mut self, error: &Error) {
