@@ -149,13 +149,9 @@ impl Import {
         self.files.remove(&key);
     }
 
-    pub(crate) fn take_early(&mut self) -> Option<Vec<u8>> {
-        let others_served = self
-            .files
-            .iter()
-            .all(|(key, entry)| *key == Key::Microdescs || entry.served);
+    pub(crate) fn take_microdescs(&mut self) -> Option<Vec<u8>> {
         let entry = self.files.get_mut(&Key::Microdescs)?;
-        if !others_served || entry.served || !matches!(entry.persist, Persist::Write) {
+        if entry.served || !matches!(entry.persist, Persist::Write) {
             return None;
         }
         entry.persist = Persist::Done;

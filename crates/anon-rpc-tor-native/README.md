@@ -119,8 +119,9 @@ simulation runs the same storage protocol inline.
 0.4.0-beta.3's Arti keeps its files in the same directories. When the
 state directory lacks a `guards` file, the first load after the lock reads
 Arti's guard, build-time and directory files through the `upgrade` module
-of `anon-rpc-tor`. The driver serves what it converts from memory and writes
-it after the reply, `guards` last. It then removes Arti's directory cache
+of `anon-rpc-tor`. It writes the microdescriptors at once, so the client
+reads them back from the file. It serves the other files from memory and
+writes them after the reply, `guards` last. It then removes Arti's directory cache
 and keeps Arti's state files, so a rollback keeps its guards.
 `crates/anon-rpc-tor/src/upgrade/README.md` gives the reasons.
 

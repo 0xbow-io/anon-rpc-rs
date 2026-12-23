@@ -35,9 +35,10 @@ The `upgrade` module reads the state and directory cache that 0.4.0-beta.3 left 
 ## The driver's part
 
 The driver reads Arti's files once, at the first load after it takes
-the state lock, and only when our `guards` file is missing. It serves
-the converted files from memory, then writes them after the client has
-loaded each one, with `guards` written last. After `guards` exists, the
+the state lock, and only when our `guards` file is missing. It writes
+the microdescriptors at once, which keeps one copy in memory at the
+peak. It serves the other files from memory, then writes them after the
+client has loaded each one, with `guards` written last. After `guards` exists, the
 driver never reads Arti's files again.
 
 After the import is written, the driver removes `dir.sqlite3`,

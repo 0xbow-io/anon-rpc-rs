@@ -63,6 +63,13 @@ impl<D: Disk + ?Sized> Keeper<Box<D>> {
             } else {
                 Upgrade::Settled
             };
+            let microdescs = match &mut self.upgrade {
+                Upgrade::Pending(import) => import.take_microdescs(),
+                Upgrade::Unchecked | Upgrade::Settled => None,
+            };
+            if let Some(bytes) = microdescs {
+                let _ = self.write(Key::Microdescs, &bytes);
+            }
         }
         if let Upgrade::Pending(import) = &mut self.upgrade
             && let Some(served) = import.serve(key, self.armed)
@@ -73,14 +80,6 @@ impl<D: Disk + ?Sized> Keeper<Box<D>> {
     }
 
     pub(crate) fn settle(&mut self) {
-        let early = match &mut self.upgrade {
-            Upgrade::Pending(import) => import.take_early(),
-            Upgrade::Unchecked | Upgrade::Settled => None,
-        };
-        if let Some(bytes) = early {
-            let _ = self.write(Key::Microdescs, &bytes);
-            return;
-        }
         let ready = matches!(&self.upgrade, Upgrade::Pending(import) if import.all_served());
         if !ready {
             return;
