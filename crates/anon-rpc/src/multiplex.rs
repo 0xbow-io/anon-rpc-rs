@@ -254,7 +254,7 @@ struct Slot {
     ended: bool,
     outcome: Option<Outcome>,
     chunks: Option<mpsc::Sender<Chunk>>,
-    ending: Option<oneshot::Sender<Result<(), Error>>>,
+    ending: Option<oneshot::Sender<Result<Vec<u8>, Error>>>,
     pending: Option<Chunk>,
     unread: usize,
 }
@@ -962,6 +962,11 @@ fn answer(slot: &mut Slot) -> Settled {
 }
 
 fn pass_on(slot: &mut Slot, cx: &mut Context<'_>) -> Settled {
+    let drained = slot.data.is_empty() && slot.pending.is_none();
+    if slot.ended && slot.chunks.is_some() && (drained || !sim_canary!("mux-drops-a-received-body"))
+    {
+        return finish_body(slot);
+    }
     let Some(chunks) = slot.chunks.as_mut() else {
         return Settled::default();
     };
@@ -998,18 +1003,6 @@ fn pass_on(slot: &mut Slot, cx: &mut Context<'_>) -> Settled {
         }
     }
     let credit = (credit > 0 && !sim_canary!("mux-window-never-returned")).then_some(credit);
-    if slot.ended && slot.data.is_empty() && slot.pending.is_none() {
-        if let Some(ending) = slot.ending.take() {
-            drop(ending.send(Ok(())));
-        }
-        slot.chunks = None;
-        return Settled {
-            progress: true,
-            credit,
-            cancel: false,
-            finished: slot.sending.is_none(),
-        };
-    }
     if slot.data.is_empty() && slot.unread == 0 && poll_closed(chunks, cx) {
         return reader_gone();
     }
@@ -1018,6 +1011,29 @@ fn pass_on(slot: &mut Slot, cx: &mut Context<'_>) -> Settled {
         credit,
         cancel: false,
         finished: false,
+    }
+}
+
+fn finish_body(slot: &mut Slot) -> Settled {
+    let mut tail = match slot.pending.take() {
+        Some(Ok(data)) => data,
+        Some(Err(_)) | None => Vec::new(),
+    };
+    if tail.is_empty() {
+        tail = std::mem::take(&mut slot.data);
+    } else {
+        tail.extend_from_slice(&slot.data);
+        slot.data = Vec::new();
+    }
+    if let Some(ending) = slot.ending.take() {
+        drop(ending.send(Ok(tail)));
+    }
+    slot.chunks = None;
+    Settled {
+        progress: true,
+        credit: None,
+        cancel: false,
+        finished: slot.sending.is_none(),
     }
 }
 
@@ -1050,7 +1066,7 @@ fn end_slot(slot: &mut Slot, error: &Error) {
     }
     if let Some(ending) = slot.ending.take() {
         let end = if sim_canary!("mux-failed-body-reads-complete") {
-            Ok(())
+            Ok(Vec::new())
         } else {
             Err(error.clone())
         };
@@ -1065,6 +1081,18 @@ fn fail_slot(mut slot: Slot, error: &Error) {
     {
         drop(reply.send(Reply::Unsent(trip, error.clone())));
         return;
+    }
+    if slot.ended && !sim_canary!("mux-drops-a-received-body") {
+        slot.sending = None;
+        if slot.reply.is_some() {
+            let _ = answer(&mut slot);
+        }
+        if slot.reply.is_none() {
+            if slot.chunks.is_some() {
+                let _ = finish_body(&mut slot);
+            }
+            return;
+        }
     }
     end_slot(&mut slot, error);
 }
@@ -1128,7 +1156,8 @@ struct Incoming {
 }
 
 enum End {
-    Waiting(oneshot::Receiver<Result<(), Error>>),
+    Waiting(oneshot::Receiver<Result<Vec<u8>, Error>>),
+    Tail(Vec<u8>),
     Complete,
     Reported,
 }
@@ -1142,7 +1171,7 @@ impl Stream for Incoming {
             && let Poll::Ready(ended) = Pin::new(ended).poll(cx)
         {
             match ended {
-                Ok(Ok(())) => this.end = End::Complete,
+                Ok(Ok(tail)) => this.end = End::Tail(tail),
                 Ok(Err(error)) => {
                     this.end = End::Reported;
                     return Poll::Ready(Some(Err(error)));
@@ -1153,10 +1182,20 @@ impl Stream for Incoming {
                 }
             }
         }
-        match ready!(this.chunks.poll_recv(cx)) {
-            Some(chunk) => Poll::Ready(Some(chunk)),
-            None if matches!(this.end, End::Waiting(_)) => Poll::Ready(Some(Err(gone()))),
-            None => Poll::Ready(None),
+        if let Some(chunk) = ready!(this.chunks.poll_recv(cx)) {
+            return Poll::Ready(Some(chunk));
+        }
+        match std::mem::replace(&mut this.end, End::Complete) {
+            End::Waiting(_) => {
+                this.end = End::Reported;
+                Poll::Ready(Some(Err(gone())))
+            }
+            End::Tail(tail) if !tail.is_empty() => Poll::Ready(Some(Ok(tail))),
+            End::Tail(_) | End::Complete => Poll::Ready(None),
+            End::Reported => {
+                this.end = End::Reported;
+                Poll::Ready(None)
+            }
         }
     }
 }

@@ -200,6 +200,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A response body whose stream failed partway reads as complete.",
     },
     Canary {
+        name: "mux-drops-a-received-body",
+        sentence: "A response whose last byte arrived fails when its connection closes before the reader takes it.",
+    },
+    Canary {
         name: "mux-dies-with-its-leader",
         sentence: "Dropping the call that drives a connection drops the connection and the other calls on it.",
     },

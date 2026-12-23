@@ -43,7 +43,10 @@ const QUEUE_ORIGIN: u16 = 12;
 const FAIL_ORIGIN: u16 = 13;
 const CUT_ORIGIN: u16 = 14;
 const SLOW_ORIGIN: u16 = 15;
-const SERVERS: u16 = 16;
+const CLOSE_ORIGIN: u16 = 16;
+const SERVERS: u16 = 17;
+const CLOSE_BYTES: u64 = 300_000;
+const CLOSE_READ_MS: u64 = 500;
 const SLOW_BYTES: u64 = 2 * 1024 * 1024;
 const SLOW_READERS: usize = 4;
 const SLOW_READ_MS: u64 = 8_000;
@@ -121,6 +124,7 @@ const CANARIES: &[(&str, &str)] = &[
         "mux-resends-written",
         "a server processed one request twice",
     ),
+    ("mux-drops-a-received-body", "a call failed"),
     (
         "mux-failed-body-reads-complete",
         "a short body read as complete",
@@ -514,6 +518,11 @@ async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role:
         if server.plan.class == Class::Away && accepted == GOAWAY_AFTER {
             conn.graceful_shutdown();
         }
+        if server.origin == CLOSE_ORIGIN && accepted == 2 {
+            conn.graceful_shutdown();
+            let _ = poll_fn(|cx| conn.poll_closed(cx)).await;
+            return;
+        }
         if server.origin == CUT_ORIGIN && accepted == 2 {
             cut_after_one(server, index).await;
             return;
@@ -854,10 +863,10 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
             start_ms,
             hold_ms,
             cancel_ms,
-            read_ms: if length == Some(SLOW_BYTES) && origin == SLOW_ORIGIN {
-                SLOW_READ_MS
-            } else {
-                0
+            read_ms: match origin {
+                SLOW_ORIGIN if length == Some(SLOW_BYTES) => SLOW_READ_MS,
+                CLOSE_ORIGIN => CLOSE_READ_MS,
+                _ => 0,
             },
         });
     }
@@ -866,7 +875,7 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
 
-fn patterns() -> [Pattern; 24] {
+fn patterns() -> [Pattern; 26] {
     [
         (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
         (LONE_ORIGIN, 0, 0, None, None, 0),
@@ -899,6 +908,8 @@ fn patterns() -> [Pattern; 24] {
         (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
         (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
         (SLOW_ORIGIN, SLOW_PARTNER_MS, 0, None, None, 0),
+        (CLOSE_ORIGIN, 0, 0, None, Some(CLOSE_BYTES), 0),
+        (CLOSE_ORIGIN, 0, 0, None, Some(CLOSE_BYTES), 0),
     ]
 }
 
