@@ -3,7 +3,7 @@ name = "inflate-decoder-fuzz"
 version = "0.0.0"
 description = "A libFuzzer target, a seeded replay and the vector answers for inflate-decoder, against zlib-rs."
 edition = "2024"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [package.metadata]

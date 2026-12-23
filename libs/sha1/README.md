@@ -100,4 +100,4 @@ The crate builds with Rust 1.94.1 and later.
 
 ## License
 
-MIT.
+MIT or Apache-2.0, at your option.

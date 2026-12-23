@@ -128,4 +128,4 @@ The parser gets there in these ways:
 
 ## License
 
-MIT. The parser follows the structure of the `url` crate's parser, by the rust-url developers, under the license in `LICENSE-MIT-url`. `tests/urltestdata.json` comes from the web-platform-tests project and is under its 3-Clause BSD License.
+MIT or Apache-2.0, at your option. The parser follows the structure of the `url` crate's parser, by the rust-url developers, under the license in `LICENSE-MIT-url`. `tests/urltestdata.json` comes from the web-platform-tests project and is under its 3-Clause BSD License.

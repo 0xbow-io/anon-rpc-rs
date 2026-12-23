@@ -3,7 +3,7 @@ name = "channel-loom"
 version = "0.0.0"
 description = "Runs the channel crate's loom models over every interleaving of its two ends."
 edition = "2024"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [lib]

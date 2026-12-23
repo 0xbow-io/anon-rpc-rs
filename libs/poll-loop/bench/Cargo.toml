@@ -3,7 +3,7 @@ name = "poll-loop-bench"
 version = "0.0.0"
 description = "Times poll-loop's runtime against tokio's current-thread runtime over loopback TCP and timers."
 edition = "2024"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]

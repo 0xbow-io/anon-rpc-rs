@@ -3,7 +3,7 @@ name = "sha1-digest-fuzz"
 version = "0.0.0"
 description = "A libFuzzer target comparing sha1-digest's kernel, its portable code and RustCrypto's sha1."
 edition = "2024"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [package.metadata]
