@@ -236,6 +236,7 @@ pub struct Observed {
     pub echoed: BTreeMap<u64, Vec<u8>>,
     pub failed: BTreeMap<u64, Kind>,
     pub ended: BTreeMap<u32, Option<Kind>>,
+    pub connected: BTreeSet<u32>,
     pub progress: Vec<String>,
     pub events: Vec<Event>,
     pub warm_events: Vec<Event>,
@@ -1339,7 +1340,9 @@ impl Driver {
                 self.observed.ready_at_ms.get_or_insert(self.mono_ms);
             }
             Output::Opened { request, stream } => self.on_opened(request, stream),
-            Output::Connected { .. } => {}
+            Output::Connected { stream } => {
+                self.observed.connected.insert(stream.0);
+            }
             Output::Data { stream, bytes } => {
                 if let Some(&request) = self.requests.get(&stream) {
                     if request == JOIN_REQUEST {

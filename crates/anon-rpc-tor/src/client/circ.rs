@@ -686,6 +686,10 @@ impl<T: Transport> Client<T> {
         );
         let isolation = circ.isolation;
         let measured = circ.purpose == Purpose::Exit;
+        if measured {
+            let detail = alloc::format!("hops {hops_done}");
+            self.span(Component::Circuit, "timeout", &detail);
+        }
         let reset = measured && self.cbt.note_circ_timeout(hops_done, elapsed_ms, None);
         if reset {
             self.span(Component::Circuit, "timeouts-reset", "");

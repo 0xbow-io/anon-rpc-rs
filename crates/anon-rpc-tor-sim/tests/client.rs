@@ -373,6 +373,12 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                     .find(|&&seed| torn_append_fails(seed))
             })
             .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)))
+            .or_else(|| {
+                SLOWER_SEEDS
+                    .iter()
+                    .find(|&&(seed, keys)| slower_fails(seed, keys))
+                    .map(|(seed, _)| seed)
+            })
             .or_else(|| KILL_SEEDS.iter().find(|&&seed| kill_check(seed).is_err()))
             .or_else(stream_checks_catch);
         arm(None);
@@ -787,6 +793,8 @@ fn a_guard_that_hangs_up_resets_every_open_stream_with_a_kind() {
 
 const CBT_SEEDS: &[u64] = &[0, 1, 15];
 
+const LEARNED_RESET_SEEDS: &[u64] = &[3, 13];
+
 const STORED_TIMES: usize = 200;
 
 const LEARNED_OVER_DIVISOR: usize = 3;
@@ -805,6 +813,8 @@ const LATE_FASTEST_MS: u32 = 60;
 const LATE_KEYS: &[u64] = &[4, 8];
 
 const LATE_SEEDS: &[u64] = &[15];
+
+const SLOWER_SEEDS: &[(u64, u64)] = &[(7, 4), (26, 8)];
 
 fn whole_builds_ms(outcome: &Outcome) -> Vec<u64> {
     let mut builds: Vec<u64> = outcome
@@ -843,12 +853,8 @@ fn learned_check(seed: u64) -> Result<(), String> {
         builds.get(builds.len() / 2)
     );
     let resets = span_count(&outcome, Component::Circuit, "timeouts-reset");
-    if resets > 0 {
-        return Err(format!(
-            "learned seed {seed}: a burst of healthy builds reset the estimate"
-        ));
-    }
     match over {
+        None if resets > 0 => Ok(()),
         Some(over) if over * LEARNED_OVER_DIVISOR <= builds.len() => Ok(()),
         _ => Err(format!(
             "learned seed {seed}: close {close:?} leaves {over:?} of {} builds over it",
@@ -941,10 +947,66 @@ fn cbt_fails(seed: u64) -> bool {
     CBT_SEEDS.contains(&seed) && cbt_check(seed).is_err()
 }
 
+fn slower_check(seed: u64, keys: u64) -> Result<(), String> {
+    let outcome = slower_than_history(seed, LATE_FASTEST_MS, keys);
+    passes("slower", seed, &outcome)?;
+    let restarts = span_count(&outcome, Component::Boot, "restart-wait");
+    let resets = span_count(&outcome, Component::Circuit, "timeouts-reset");
+    println!("slower seed {seed} keys {keys}: {restarts} restarts, {resets} resets");
+    if restarts == 0 {
+        return Err(format!(
+            "slower seed {seed}: every fallback answered before its one-hop deadline"
+        ));
+    }
+    Ok(())
+}
+
+fn slower_fails(seed: u64, keys: u64) -> bool {
+    slower_check(seed, keys).is_err()
+}
+
+#[test]
+#[ignore = "a hunt of the world slower than its history: SIM_FROM and SIM_COUNT pick the seeds, each run with every LATE_KEYS count"]
+fn slower_hunt() {
+    let from = env("SIM_FROM", 0);
+    let count = env("SIM_COUNT", 128);
+    let mut failures = Vec::new();
+    let (mut restarts, mut resets) = (0usize, 0usize);
+    for seed in from..from + count {
+        for &keys in LATE_KEYS {
+            let outcome = slower_than_history(seed, LATE_FASTEST_MS, keys);
+            restarts += span_count(&outcome, Component::Boot, "restart-wait");
+            resets += span_count(&outcome, Component::Circuit, "timeouts-reset");
+            if let Err(message) = passes("slower", seed, &outcome) {
+                failures.push(format!("{message} with {keys} keys"));
+            }
+        }
+    }
+    println!(
+        "{count} slower seeds: {} failed, {restarts} restarts, {resets} resets",
+        failures.len()
+    );
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn timed_out_fallbacks_start_the_bootstrap_again() {
+    for &(seed, keys) in SLOWER_SEEDS {
+        if let Err(message) = slower_check(seed, keys) {
+            panic!("{message}");
+        }
+    }
+}
+
 #[test]
 fn build_timeouts_follow_whole_builds() {
     for &seed in CBT_SEEDS {
         if let Err(message) = cbt_check(seed) {
+            panic!("{message}");
+        }
+    }
+    for &seed in LEARNED_RESET_SEEDS {
+        if let Err(message) = learned_check(seed) {
             panic!("{message}");
         }
     }

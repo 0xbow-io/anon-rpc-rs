@@ -757,7 +757,12 @@ impl<T: Transport> Client<T> {
         if self.boot.attempts >= DIR_ATTEMPTS_MAX && self.boot.refreshing() {
             return self.end_refresh("no directory cache answered");
         }
-        if self.boot.attempts >= DIR_ATTEMPTS_MAX {
+        let attempts_max = if sim_canary!("client-boot-restarts-early") {
+            2
+        } else {
+            DIR_ATTEMPTS_MAX
+        };
+        if self.boot.attempts >= attempts_max {
             return self.boot_retry_later(Kind::TorDirectoryError, "no directory cache answered");
         }
         self.boot.attempts += 1;
