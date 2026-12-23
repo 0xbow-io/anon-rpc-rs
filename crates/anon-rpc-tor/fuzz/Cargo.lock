@@ -121,7 +121,6 @@ dependencies = [
  "strum",
  "thiserror 2.0.21",
  "tor-async-utils",
- "tor-basic-utils",
  "tor-bytes",
  "tor-cell",
  "tor-config",

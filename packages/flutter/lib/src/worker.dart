@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:ffi';
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, Platform;
 
 import 'package:ffi/ffi.dart';
-import 'package:path_provider/path_provider.dart';
 
 import 'bindings.g.dart';
 import 'error.dart';
@@ -134,16 +133,12 @@ class AnonRpcWorker {
     _handle.ignore();
   }
 
-  /// The app's data root on this device, under which the library keeps its
-  /// own `anon-rpc` directory, as the Kotlin SDK does: on Android the
-  /// no-backup directory (`Context.getNoBackupFilesDir()`, the `no_backup`
-  /// sibling of the files directory); elsewhere the application-support
-  /// directory.
-  static Future<String?> _dataRoot() async {
-    final support = await getApplicationSupportDirectory();
-    if (Platform.isAndroid) return support.parent.uri.resolve('no_backup').toFilePath();
-    return support.path;
-  }
+  /// The app's data directory on Android (`Context.getDataDir()`), under
+  /// which the library keeps its own `anon-rpc` directories, as the Kotlin
+  /// SDK does. The engine sets dart:io's temporary directory to
+  /// `Context.getCodeCacheDir()`, or to `getCacheDir()` when that has none,
+  /// and both are children of the data directory.
+  static String _androidData() => Directory.systemTemp.parent.path;
 
   /// Completes when the worker is ready, or fails with the error that stops
   /// it becoming ready. Each read asks again: a replacing worker or a pool
@@ -304,16 +299,17 @@ class AnonRpcWorkerStart {
   /// data root, and under its cache root.
   final bool _dataRoot, _cacheRoot;
 
-  /// The start document under this device's roots, asked of the platform
-  /// only for a directory the caller leaves out. On iOS and macOS the
-  /// library picks both roots, as it does for the Swift SDK, and on iOS
+  /// The start document under this device's roots, named only for a
+  /// directory the caller leaves out. On Android the data root is the
+  /// no-backup directory (`Context.getNoBackupFilesDir()`) and the cache
+  /// root `Context.getCacheDir()`, as for the Kotlin SDK. On iOS and macOS
+  /// the library picks both roots, as it does for the Swift SDK, and on iOS
   /// excludes its `anon-rpc` directory from backup.
-  Future<WorkerStart> _rooted() async => Platform.isIOS || Platform.isMacOS
-      ? _document()
-      : _document(
-          dataRoot: _dataRoot ? await AnonRpcWorker._dataRoot() : null,
-          cacheRoot: _cacheRoot ? (await getApplicationCacheDirectory()).path : null,
-        );
+  Future<WorkerStart> _rooted() async {
+    if (!Platform.isAndroid) return _document();
+    final data = AnonRpcWorker._androidData();
+    return _document(dataRoot: _dataRoot ? '$data/no_backup' : null, cacheRoot: _cacheRoot ? '$data/cache' : null);
+  }
 
   /// As [AnonRpcWorker.tor].
   factory AnonRpcWorkerStart.tor({String? stateDirectory, String? cacheDirectory}) => AnonRpcWorkerStart._(
