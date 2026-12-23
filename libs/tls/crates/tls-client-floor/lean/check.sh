@@ -51,7 +51,7 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe aes_gcm.gcm.Aes128Gcm.n
   ecc_p384.ecdh.SecretKey.diffie_hellman
   ecc_p384.ecdh.SecretKey.from_bytes ecc_p384.ecdh.SecretKey.public_key
   ecc_p384.ecdh.SharedSecret.as_bytes ecc_p384.ecdsa.Signature.from_der
-  ecc_p384.ecdsa.verify_prehash ecc_p384.sec1.AffinePoint.to_uncompressed ed25519.verify
+  ecc_p384.sec1.AffinePoint.to_uncompressed ecc_p384.vartime.verify_prehash ed25519.verify
   ml_dsa_verify.verify.VerifyingKey.decode ml_dsa_verify.verify.VerifyingKey.verify
   ml_kem.mlkem.SharedSecret.as_bytes ml_kem.mlkem1024.DecapsulationKey.decapsulate
   ml_kem.mlkem1024.DecapsulationKey.encapsulation_key ml_kem.mlkem1024.DecapsulationKey.from_seed
