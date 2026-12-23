@@ -215,6 +215,8 @@ while let Some(output) = client.poll_output() {
   before it expires. The old consensus stays in use until the new one
   and its microdescriptors are installed. A refresh that fails, or
   that finds no newer consensus, is tried again after a minute.
+  During a refresh, the bootstrap status keeps describing the
+  directory in use and adds the state of the next one, as Arti's does.
 - Directory circuits are one hop with `CREATE_FAST`. Exit circuits go
   through the guard manager, the exit path chooser and the build-time
   estimate. Two unused exit circuits are kept ready.

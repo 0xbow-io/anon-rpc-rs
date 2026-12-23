@@ -1007,6 +1007,7 @@ pub struct Driver {
     transcript: Sha256,
     mono_ms: u64,
     wall_offset_s: u64,
+    relay_offset_s: u64,
     wake_ms: Option<u64>,
     refused: BTreeSet<usize>,
     pub observed: Observed,
@@ -1073,6 +1074,7 @@ impl Driver {
             transcript: Sha256::new(),
             mono_ms: 0,
             wall_offset_s,
+            relay_offset_s: 0,
             wake_ms: None,
             refused: refused(plan),
             observed: Observed::default(),
@@ -1288,6 +1290,7 @@ impl Driver {
     fn exchange(&mut self) -> bool {
         let conns: Vec<ConnId> = self.links.keys().copied().collect();
         let mut any = false;
+        self.net.now_s = now(self.mono_ms, self.relay_offset_s).wall_s;
         for conn in conns {
             let Some(link) = self.links.get_mut(&conn) else {
                 continue;
@@ -1732,6 +1735,7 @@ impl Driver {
         self.observed.refresh_dropped = dropped;
         self.net.dir.docs = newer.clone();
         self.wall_offset_s = REFRESH_WALL_S.saturating_sub(NOW_S + self.mono_ms / 1_000);
+        self.relay_offset_s = self.wall_offset_s;
         let settled = |driver: &Self| {
             driver.observed.spans[spans_from..].iter().any(|span| {
                 span.component == Component::Boot

@@ -132,6 +132,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The bootstrap status during a wait does not say that it waits or why.",
     },
     Canary {
+        name: "client-refresh-hides-directory",
+        sentence: "The bootstrap status during a refresh gives the next directory's progress as if none were in use.",
+    },
+    Canary {
         name: "client-stale-retry-kept",
         sentence: "A stream keeps a passed retry time after a send stops for another reason.",
     },

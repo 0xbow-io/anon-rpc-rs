@@ -280,6 +280,7 @@ pub(crate) struct Boot {
     skew: Skew,
     pub(super) announced: bool,
     usable: bool,
+    in_use: Option<DirStatus>,
     began_ms: u64,
     preemptive_next_ms: u64,
     last_text: String,
@@ -305,6 +306,7 @@ impl Boot {
             skew: Skew::None,
             announced: false,
             usable: false,
+            in_use: None,
             began_ms: 0,
             preemptive_next_ms: 0,
             last_text: String::new(),
@@ -404,13 +406,26 @@ impl Boot {
                     .map_or(0, |net| u32::try_from(net.md_count()).unwrap_or(u32::MAX)),
                 want: mds.want,
             },
-            Phase::Ready(_) => self
-                .net
-                .as_ref()
-                .map_or(DirStatus::Idle, |net| DirStatus::Usable {
-                    fresh_until_s: net.fresh_until_s,
-                    valid_until_s: net.valid_until_s,
-                }),
+            Phase::Ready(_) => self.net_status(),
+        }
+    }
+
+    fn net_status(&self) -> DirStatus {
+        self.net
+            .as_ref()
+            .map_or(DirStatus::Idle, |net| DirStatus::Usable {
+                fresh_until_s: net.fresh_until_s,
+                valid_until_s: net.valid_until_s,
+            })
+    }
+
+    fn dir_statuses(&self) -> (DirStatus, Option<DirStatus>) {
+        let phase = self.dir_status();
+        match self.in_use {
+            Some(in_use) if self.refreshing() && !sim_canary!("client-refresh-hides-directory") => {
+                (in_use, Some(phase))
+            }
+            _ => (phase, None),
         }
     }
 }
@@ -1090,6 +1105,7 @@ impl<T: Transport> Client<T> {
         let refresh_at = self.pick_refresh_at();
         let (ready, elapsed_ms) = mds.ready(self.now.mono_ms, refresh_at);
         self.boot.usable = true;
+        self.boot.in_use = Some(self.boot.net_status());
         self.refresh_guards();
         self.enter("microdescs", elapsed_ms, Phase::Ready(ready));
         if !self.boot.announced {
@@ -1218,7 +1234,8 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn progress(&mut self) {
-        let text = progress::text(self.boot.conn, self.boot.dir_status(), self.boot.skew);
+        let (dir, next) = self.boot.dir_statuses();
+        let text = progress::text(self.boot.conn, dir, next, self.boot.skew);
         if text != self.boot.last_text {
             self.boot.last_text.clone_from(&text);
             self.emit(Output::Progress { text });
