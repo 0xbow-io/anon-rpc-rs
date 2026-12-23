@@ -69,7 +69,12 @@ pub(crate) struct Own {
     mailbox: mpsc::Sender<Command>,
     closer: mpsc::Sender<Error>,
     context: fetch::Context,
-    runtime: Option<poll_loop::Runtime>,
+    home: Home,
+}
+
+pub(crate) enum Home {
+    Started(poll_loop::Runtime),
+    Joined,
 }
 
 pub(crate) enum Command {
@@ -132,6 +137,37 @@ impl AnonRpcWorker {
         })
     }
 
+    #[cfg(feature = "tor")]
+    #[doc(hidden)]
+    pub fn tor_on(config: TorConfig, net: &Arc<dyn Net>) -> AnonRpcWorker {
+        let joined = net.clone();
+        let client: ClientStart =
+            Box::pin(async move { crate::tor::native_client(&joined, config) });
+        match TlsRoots::mozilla() {
+            Ok(roots) => AnonRpcWorker::spawn(net, Home::Joined, client, true, &roots),
+            Err(error) => AnonRpcWorker::failed(error),
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn direct_on(net: &Arc<dyn Net>) -> AnonRpcWorker {
+        let joined = net.clone();
+        let client: ClientStart = Box::pin(async move { plain_client(&joined, true) });
+        match TlsRoots::mozilla() {
+            Ok(roots) => AnonRpcWorker::spawn(net, Home::Joined, client, true, &roots),
+            Err(error) => AnonRpcWorker::failed(error),
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn network_loop(&self) -> Option<Arc<dyn Net>> {
+        match &*self.handle {
+            Handle::Own(own) => Some(own.context.net.clone()),
+            Handle::Replacing(replacing) => replacing.network_loop(),
+            Handle::Group(_) | Handle::Failed(_) => None,
+        }
+    }
+
     #[cfg(feature = "test-route")]
     #[doc(hidden)]
     pub fn for_tests(
@@ -143,11 +179,11 @@ impl AnonRpcWorker {
             name: "anon-rpc-test-worker".to_owned(),
             storage_dir: None,
         };
-        let mut started = None;
+        let mut home = Home::Joined;
         let net: Arc<dyn Net> = if let Some(net) = net {
             net
         } else if let Ok(runtime) = poll_loop::Runtime::start(config) {
-            started = Some(runtime.clone());
+            home = Home::Started(runtime.clone());
             Arc::new(runtime)
         } else {
             return AnonRpcWorker::failed(Error::new(
@@ -161,7 +197,7 @@ impl AnonRpcWorker {
         };
         let shared = SharedClient::fixed(tor, &*net);
         let client: ClientStart = Box::pin(async move { Ok((shared?, Vec::new())) });
-        AnonRpcWorker::spawn(&net, started, client, true, &roots)
+        AnonRpcWorker::spawn(&net, home, client, true, &roots)
     }
 
     #[doc(hidden)]
@@ -202,7 +238,7 @@ impl AnonRpcWorker {
             Ok(runtime) => {
                 let net: Arc<dyn Net> = Arc::new(runtime.clone());
                 let client = client(net.clone());
-                AnonRpcWorker::spawn(&net, Some(runtime), client, logs_open, roots)
+                AnonRpcWorker::spawn(&net, Home::Started(runtime), client, logs_open, roots)
             }
             Err(_) => AnonRpcWorker::failed(Error::new(
                 ErrorCode::InternalError,
@@ -213,7 +249,7 @@ impl AnonRpcWorker {
 
     fn spawn(
         net: &Arc<dyn Net>,
-        runtime: Option<poll_loop::Runtime>,
+        home: Home,
         client: ClientStart,
         logs_open: bool,
         roots: &TlsRoots,
@@ -259,7 +295,7 @@ impl AnonRpcWorker {
             mailbox,
             closer,
             context,
-            runtime,
+            home,
         }))
     }
 
@@ -332,7 +368,9 @@ impl AnonRpcWorker {
         };
         match &*self.handle {
             Handle::Own(own) => {
-                let runtime = own.runtime.as_ref().ok_or_else(unsupported)?;
+                let Home::Started(runtime) = &own.home else {
+                    return Err(unsupported());
+                };
                 runtime.driver().map_err(|error| {
                     Error::new(
                         ErrorCode::Unsupported,

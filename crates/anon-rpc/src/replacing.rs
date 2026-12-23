@@ -43,20 +43,55 @@ impl<F: Fn() -> AnonRpcWorker + Send + Sync + 'static> Starter for Fresh<F> {
     }
 }
 
+struct Joining<F> {
+    start: F,
+    net: Arc<dyn Net>,
+}
+
+impl<F: Fn(&Arc<dyn Net>) -> AnonRpcWorker + Send + Sync + 'static> Starter for Joining<F> {
+    fn start(&self) -> BoxFuture<Result<AnonRpcWorker, Error>> {
+        let worker = (self.start)(&self.net);
+        Box::pin(async move { Ok(worker) })
+    }
+
+    fn retired(&self, worker: AnonRpcWorker) {
+        worker.close();
+    }
+}
+
+fn replacing_loop(name: &str) -> Option<Arc<dyn Net>> {
+    let config = poll_loop::RuntimeConfig {
+        name: name.to_owned(),
+        storage_dir: None,
+    };
+    let runtime = poll_loop::Runtime::start(config).ok()?;
+    Some(Arc::new(runtime))
+}
+
 impl AnonRpcWorker {
     pub fn replacing<F>(start: F, options: ReplacingOptions) -> AnonRpcWorker
     where
         F: Fn() -> AnonRpcWorker + Send + Sync + 'static,
     {
-        let config = poll_loop::RuntimeConfig {
-            name: "anon-rpc-replacing".to_owned(),
-            storage_dir: None,
-        };
-        let Ok(runtime) = poll_loop::Runtime::start(config) else {
+        let Some(net) = replacing_loop("anon-rpc-replacing") else {
             return AnonRpcWorker::with_replacing(Replacing::failed());
         };
-        let net: Arc<dyn Net> = Arc::new(runtime);
         AnonRpcWorker::with_replacing(Replacing::new(Arc::new(Fresh(start)), options, net))
+    }
+
+    #[doc(hidden)]
+    pub fn replacing_on_loop<F>(start: F, options: ReplacingOptions) -> AnonRpcWorker
+    where
+        F: Fn(&Arc<dyn Net>) -> AnonRpcWorker + Send + Sync + 'static,
+    {
+        let Some(net) = replacing_loop("anon-rpc-network") else {
+            return AnonRpcWorker::with_replacing(Replacing::failed());
+        };
+        let starter = Joining {
+            start,
+            net: net.clone(),
+        };
+        AnonRpcWorker::with_replacing(Replacing::new(Arc::new(starter), options, net))
     }
 
     #[cfg(feature = "test-route")]
@@ -144,6 +179,10 @@ impl Replacing {
             net: None,
             options: ReplacingOptions::default(),
         }
+    }
+
+    pub(crate) fn network_loop(&self) -> Option<Arc<dyn Net>> {
+        self.net.clone()
     }
 
     async fn acquire(&self, host: Option<String>) -> Result<Acquired, Error> {

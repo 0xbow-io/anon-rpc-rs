@@ -59,6 +59,8 @@ pub use body::{Body, Stream};
 pub use error::{Error, ErrorCode};
 pub use log::{LogArg, LogEntry, LogLevel};
 pub use message::{Headers, Method, Parts, Redirect, Request, RequestFields, Response};
+#[doc(hidden)]
+pub use poll_loop::Net;
 pub use pool::{WorkerPool, WorkerPoolOptions};
 pub use replacing::ReplacingOptions;
 pub use rpc::{Address, BoxFuture, HttpRpcProvider, RpcProvider};
