@@ -137,6 +137,7 @@ const HOSTILE_ORIGIN: u16 = 5;
 const STALL_ORIGIN: u16 = 6;
 const STALL_HOLD_MS: u64 = 150_000;
 const STALL_BOUND_MS: u64 = 65_000;
+const JOIN_WINDOW_MS: u64 = 1_000;
 const HOSTILE_BOUND_MS: u64 = 10_000;
 const RUN_MS_MAX: u64 = 200_000;
 const HOSTILE_FRAMES: [&[u8]; 4] = [
@@ -1642,7 +1643,10 @@ fn shares_a_connection(
             && other.origin == call.origin
             && other.key == call.key
             && overlaps
-            && (record.ids.contains(&other.id) || unseen && done_ms > record.at_ms)
+            && (record.ids.contains(&other.id)
+                || unseen
+                    && done_ms > record.at_ms
+                    && other.start_ms + JOIN_WINDOW_MS >= record.at_ms)
     })
 }
 
