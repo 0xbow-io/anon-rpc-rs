@@ -59,7 +59,7 @@ fn written(pieces: &[&[u8]], mask: u8) {
     let mut prev = NO_SEGMENT;
     let mut offset = 0u64;
     for (index, body) in pieces.iter().enumerate() {
-        let id = (index as u64 + 1) * 0x9e37_79b9_7f4a_7c15 | 1;
+        let id = (index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
         values.push(dirstore::segment(Header { id, prev, offset }, body));
         prev = id;
         offset += body.len() as u64;

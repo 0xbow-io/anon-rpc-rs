@@ -2261,7 +2261,7 @@ def path.fixed.ln_ratio
   ok (core.option.Option.unwrap_or o core.num.U128.MAX)
 
 /-- [anon_rpc_tor::path::cbt::quantile_ln_ratio]:
-    Source: 'src/path/cbt.rs', lines 294:0-297:1 -/
+    Source: 'src/path/cbt.rs', lines 296:0-299:1 -/
 def path.cbt.quantile_ln_ratio (pct : Std.U32) : Result Std.U128 := do
   let i ← lift (core.cmp.impls.OrdU32.min pct 99#u32)
   let pct1 ← lift (core.convert.num.FromU64U32.from i)
@@ -2348,7 +2348,7 @@ def path.fixed.exp2_scaled
   | core.result.Result.Err _ => ok core.num.U128.MAX
 
 /-- [anon_rpc_tor::path::cbt::quantile::{impl core::ops::function::FnOnce<(u128,), u128> for anon_rpc_tor::path::cbt::quantile::{closure}<'_0>}::call_once]:
-    Source: 'src/path/cbt.rs', lines 308:31-308:74 -/
+    Source: 'src/path/cbt.rs', lines 310:31-310:74 -/
 def
   path.cbt.quantile.closure.Insts.CoreOpsFunctionFnOnceTupleU128U128.call_once
   (c : path.cbt.quantile.closure) (tupled_args : Std.U128) :
@@ -2357,7 +2357,7 @@ def
   path.fixed.exp2_scaled c tupled_args
 
 /-- Trait implementation: [anon_rpc_tor::path::cbt::quantile::{impl core::ops::function::FnOnce<(u128,), u128> for anon_rpc_tor::path::cbt::quantile::{closure}<'_0>}]
-    Source: 'src/path/cbt.rs', lines 308:31-308:74 -/
+    Source: 'src/path/cbt.rs', lines 310:31-310:74 -/
 @[reducible]
 def path.cbt.quantile.closure.Insts.CoreOpsFunctionFnOnceTupleU128U128 :
   core.ops.function.FnOnce path.cbt.quantile.closure Std.U128 Std.U128 := {
@@ -2366,7 +2366,7 @@ def path.cbt.quantile.closure.Insts.CoreOpsFunctionFnOnceTupleU128U128 :
 }
 
 /-- [anon_rpc_tor::path::cbt::quantile]:
-    Source: 'src/path/cbt.rs', lines 306:0-309:1 -/
+    Source: 'src/path/cbt.rs', lines 308:0-311:1 -/
 def path.cbt.quantile
   (xm : Std.U64) (inv_alpha_log2 : Std.U128) (ln_ratio : Std.U128) :
   Result Std.U128
@@ -2377,7 +2377,7 @@ def path.cbt.quantile
     core.num.U128.MAX xm
 
 /-- [anon_rpc_tor::path::cbt::scaled_ms]:
-    Source: 'src/path/cbt.rs', lines 311:0-318:1 -/
+    Source: 'src/path/cbt.rs', lines 313:0-320:1 -/
 def path.cbt.scaled_ms
   (value_q32 : Std.U128) (scale : Std.U64) (reference : Std.U64) :
   Result Std.U64
@@ -2682,22 +2682,22 @@ def path.weights.Weights.weight
   product >>> self.shift
 
 /-- [anon_rpc_tor::relay::RELAY_HEADER_LEN]
-    Source: 'src/relay.rs', lines 7:0-7:39
+    Source: 'src/relay.rs', lines 10:0-10:39
     Visibility: public -/
 @[global_simps, irreducible] def relay.RELAY_HEADER_LEN : Std.Usize := 11#usize
 
 /-- [anon_rpc_tor::relay::RELAY_DATA_MAX]
-    Source: 'src/relay.rs', lines 8:0-8:38
+    Source: 'src/relay.rs', lines 11:0-11:38
     Visibility: public -/
 @[global_simps, irreducible] def relay.RELAY_DATA_MAX : Std.Usize := 498#usize
 
 /-- [anon_rpc_tor::relay::PADDING_ZEROS]
-    Source: 'src/relay.rs', lines 9:0-9:35
+    Source: 'src/relay.rs', lines 12:0-12:35
     Visibility: public -/
 @[global_simps, irreducible] def relay.PADDING_ZEROS : Std.Usize := 4#usize
 
 /-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::RelayCommand}::from_u8]:
-    Source: 'src/relay.rs', lines 52:4-77:5
+    Source: 'src/relay.rs', lines 55:4-80:5
     Visibility: public -/
 def relay.RelayCommand.from_u8
   (value : Std.U8) : Result (Option relay.RelayCommand) := do
@@ -2726,14 +2726,14 @@ def relay.RelayCommand.from_u8
   | _ => ok none
 
 /-- [anon_rpc_tor::relay::{impl core::convert::From<anon_rpc_tor::wire::Truncated> for anon_rpc_tor::relay::RelayError}::from]:
-    Source: 'src/relay.rs', lines 92:4-94:5
+    Source: 'src/relay.rs', lines 95:4-97:5
     Visibility: public -/
 def relay.RelayError.Insts.CoreConvertFromTruncated.from
   (t : wire.Truncated) : Result relay.RelayError := do
   ok relay.RelayError.Truncated
 
 /-- Trait implementation: [anon_rpc_tor::relay::{impl core::convert::From<anon_rpc_tor::wire::Truncated> for anon_rpc_tor::relay::RelayError}]
-    Source: 'src/relay.rs', lines 91:0-95:1 -/
+    Source: 'src/relay.rs', lines 94:0-98:1 -/
 @[reducible]
 def relay.RelayError.Insts.CoreConvertFromTruncated : core.convert.From
   relay.RelayError wire.Truncated := {
@@ -2741,7 +2741,7 @@ def relay.RelayError.Insts.CoreConvertFromTruncated : core.convert.From
 }
 
 /-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::RelayCell<'a>}::decode]:
-    Source: 'src/relay.rs', lines 105:4-121:5
+    Source: 'src/relay.rs', lines 108:4-124:5
     Visibility: public -/
 def relay.RelayCell.decode
   (body : Array Std.U8 509#usize) :
@@ -2805,7 +2805,7 @@ def relay.RelayCell.decode
       relay.RelayCell relay.RelayError.Insts.CoreConvertFromTruncated residual
 
 /-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::RelayCell<'a>}::command]:
-    Source: 'src/relay.rs', lines 123:4-125:5
+    Source: 'src/relay.rs', lines 126:4-128:5
     Visibility: public -/
 def relay.RelayCell.impl.command
   (self : relay.RelayCell) :
@@ -2815,7 +2815,7 @@ def relay.RelayCell.impl.command
   core.option.Option.ok_or o (relay.RelayError.UnknownCommand self.command)
 
 /-- [anon_rpc_tor::relay::encode]:
-    Source: 'src/relay.rs', lines 238:0-264:1
+    Source: 'src/relay.rs', lines 241:0-267:1
     Visibility: public -/
 def relay.encode
   (command : relay.RelayCommand) (stream_id : Std.U16) (data : Slice Std.U8)
@@ -2871,7 +2871,7 @@ def relay.encode
     ok (body1, drbg1)
 
 /-- [anon_rpc_tor::relay::decimal_digit]:
-    Source: 'src/relay.rs', lines 266:0-269:1 -/
+    Source: 'src/relay.rs', lines 269:0-272:1 -/
 def relay.decimal_digit
   (value : Std.U16) (place : Std.U16) : Result Std.U8 := do
   let i ← value / place
@@ -2881,7 +2881,7 @@ def relay.decimal_digit
   48#u8 + digit
 
 /-- [anon_rpc_tor::relay::port_digits]:
-    Source: 'src/relay.rs', lines 271:0-291:1 -/
+    Source: 'src/relay.rs', lines 274:0-294:1 -/
 def relay.port_digits
   (port : Std.U16) : Result ((Array Std.U8 5#usize) × Std.Usize) := do
   let i ← relay.decimal_digit port 10000#u16
@@ -2902,16 +2902,20 @@ def relay.port_digits
         then ok (Array.make 5#usize [ i, i1, i2, i3, i4 ], 3#usize)
         else ok (Array.make 5#usize [ i, i1, i2, i3, i4 ], 4#usize)
 
-/-- [anon_rpc_tor::relay::begin]:
-    Source: 'src/relay.rs', lines 293:0-305:1
-    Visibility: public -/
-def relay.begin
-  (host : Slice Std.U8) (port : Std.U16) (flags : Std.U32) :
+/-- [anon_rpc_tor::relay::BEGIN_TAIL_LEN_MAX]
+    Source: 'src/relay.rs', lines 296:0-296:48 -/
+@[global_simps, irreducible]
+def relay.BEGIN_TAIL_LEN_MAX : Result Std.Usize := do
+  let i ← 1#usize + 5#usize
+  let i1 ← i + 1#usize
+  i1 + 4#usize
+
+/-- [anon_rpc_tor::relay::end_begin]:
+    Source: 'src/relay.rs', lines 321:0-331:1 -/
+def relay.end_begin
+  (data : alloc.vec.Vec Std.U8) (port : Std.U16) (flags : Std.U32) :
   Result (alloc.vec.Vec Std.U8)
   := do
-  let data ←
-    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 (alloc.vec.Vec.new
-      Std.U8) host
   let data1 ← alloc.vec.Vec.push data 58#u8
   let (digits, start) ← relay.port_digits port
   let s ← lift (Array.to_slice digits)
@@ -2926,8 +2930,25 @@ def relay.begin
     alloc.vec.Vec.extend_from_slice core.clone.CloneU8 data3 s1
   else ok data3
 
+/-- [anon_rpc_tor::relay::begin]:
+    Source: 'src/relay.rs', lines 299:0-304:1
+    Visibility: public -/
+def relay.begin
+  (host : Slice Std.U8) (port : Std.U16) (flags : Std.U32) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i := Slice.len host
+  let i1 ← lift (core.cmp.impls.OrdUsize.min i relay.RELAY_DATA_MAX)
+  let i2 ← relay.BEGIN_TAIL_LEN_MAX
+  let i3 ← i1 + i2
+  let data ←
+    alloc.vec.Vec.reserve_exact alloc.alloc.Global (alloc.vec.Vec.new Std.U8)
+      i3
+  let data1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 data host
+  relay.end_begin data1 port flags
+
 /-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::Connected}::parse]:
-    Source: 'src/relay.rs', lines 319:4-337:5
+    Source: 'src/relay.rs', lines 345:4-363:5
     Visibility: public -/
 def relay.Connected.parse
   (data : Slice Std.U8) :
@@ -2993,12 +3014,12 @@ def relay.Connected.parse
         residual
 
 /-- [anon_rpc_tor::relay::END_REASON_MISC]
-    Source: 'src/relay.rs', lines 340:0-340:34
+    Source: 'src/relay.rs', lines 366:0-366:34
     Visibility: public -/
 @[global_simps, irreducible] def relay.END_REASON_MISC : Std.U8 := 1#u8
 
 /-- [anon_rpc_tor::relay::end_reason]:
-    Source: 'src/relay.rs', lines 355:0-357:1
+    Source: 'src/relay.rs', lines 381:0-383:1
     Visibility: public -/
 def relay.end_reason (data : Slice Std.U8) : Result Std.U8 := do
   let o ← core.slice.Slice.first data
@@ -3006,7 +3027,7 @@ def relay.end_reason (data : Slice Std.U8) : Result Std.U8 := do
   ok (core.option.Option.unwrap_or o1 relay.END_REASON_MISC)
 
 /-- [anon_rpc_tor::relay::sendme_v1]:
-    Source: 'src/relay.rs', lines 359:0-365:1
+    Source: 'src/relay.rs', lines 385:0-391:1
     Visibility: public -/
 def relay.sendme_v1
   (tag : Array Std.U8 20#usize) : Result (alloc.vec.Vec Std.U8) := do
@@ -3023,7 +3044,7 @@ def wire.Reader.is_empty (self : wire.Reader) : Result Bool := do
   core.slice.Slice.is_empty self.rest
 
 /-- [anon_rpc_tor::relay::parse_sendme]:
-    Source: 'src/relay.rs', lines 381:0-394:1
+    Source: 'src/relay.rs', lines 407:0-420:1
     Visibility: public -/
 def relay.parse_sendme
   (data : Slice Std.U8) :
@@ -3067,7 +3088,7 @@ def relay.parse_sendme
         residual
 
 /-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::LinkSpecifier}::kind]:
-    Source: 'src/relay.rs', lines 406:4-414:5 -/
+    Source: 'src/relay.rs', lines 432:4-440:5 -/
 def relay.LinkSpecifier.kind (self : relay.LinkSpecifier) : Result Std.U8 := do
   match self with
   | relay.LinkSpecifier.Ipv4 _ _ => ok 0#u8
@@ -3077,7 +3098,7 @@ def relay.LinkSpecifier.kind (self : relay.LinkSpecifier) : Result Std.U8 := do
   | relay.LinkSpecifier.Unrecognized kind _ => ok kind
 
 /-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::LinkSpecifier}::write::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::{anon_rpc_tor::relay::LinkSpecifier}::write::{closure}}::call_once]:
-    Source: 'src/relay.rs', lines 432:62-432:92 -/
+    Source: 'src/relay.rs', lines 458:62-458:92 -/
 def
   relay.LinkSpecifier.write.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorRelayError.call_once
   (c : relay.LinkSpecifier.write.closure)
@@ -3087,7 +3108,7 @@ def
   ok relay.RelayError.LengthTooLarge
 
 /-- Trait implementation: [anon_rpc_tor::relay::{anon_rpc_tor::relay::LinkSpecifier}::write::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::{anon_rpc_tor::relay::LinkSpecifier}::write::{closure}}]
-    Source: 'src/relay.rs', lines 432:62-432:92 -/
+    Source: 'src/relay.rs', lines 458:62-458:92 -/
 @[reducible]
 def
   relay.LinkSpecifier.write.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorRelayError
@@ -3098,7 +3119,7 @@ def
 }
 
 /-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::LinkSpecifier}::write]:
-    Source: 'src/relay.rs', lines 416:4-437:5 -/
+    Source: 'src/relay.rs', lines 442:4-463:5 -/
 def relay.LinkSpecifier.write
   (self : relay.LinkSpecifier) (out : alloc.vec.Vec Std.U8) :
   Result ((core.result.Result Unit relay.RelayError) × (alloc.vec.Vec Std.U8))
@@ -3166,7 +3187,7 @@ def relay.LinkSpecifier.write
     ok (r2, out2)
 
 /-- [anon_rpc_tor::relay::extend2::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::extend2::{closure#1}}::call_once]:
-    Source: 'src/relay.rs', lines 449:53-449:83 -/
+    Source: 'src/relay.rs', lines 475:53-475:83 -/
 def
   relay.extend2.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorRelayError.call_once
   (c : relay.extend2.closure_1) (tupled_args : core.num.error.TryFromIntError)
@@ -3176,7 +3197,7 @@ def
   ok relay.RelayError.LengthTooLarge
 
 /-- Trait implementation: [anon_rpc_tor::relay::extend2::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::extend2::{closure#1}}]
-    Source: 'src/relay.rs', lines 449:53-449:83 -/
+    Source: 'src/relay.rs', lines 475:53-475:83 -/
 @[reducible]
 def
   relay.extend2.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorRelayError
@@ -3187,7 +3208,7 @@ def
 }
 
 /-- [anon_rpc_tor::relay::extend2::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::extend2::{closure}}::call_once]:
-    Source: 'src/relay.rs', lines 448:55-448:85 -/
+    Source: 'src/relay.rs', lines 474:55-474:85 -/
 def
   relay.extend2.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorRelayError.call_once
   (c : relay.extend2.closure) (tupled_args : core.num.error.TryFromIntError) :
@@ -3196,7 +3217,7 @@ def
   ok relay.RelayError.LengthTooLarge
 
 /-- Trait implementation: [anon_rpc_tor::relay::extend2::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::extend2::{closure}}]
-    Source: 'src/relay.rs', lines 448:55-448:85 -/
+    Source: 'src/relay.rs', lines 474:55-474:85 -/
 @[reducible]
 def
   relay.extend2.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorRelayError
@@ -3207,7 +3228,7 @@ def
 }
 
 /-- [anon_rpc_tor::relay::extend2]: loop body 0:
-    Source: 'src/relay.rs', lines 453:4-460:1
+    Source: 'src/relay.rs', lines 479:4-486:1
     Visibility: public -/
 @[rust_loop_body]
 def relay.extend2_loop.body
@@ -3243,7 +3264,7 @@ def relay.extend2_loop.body
       ok (done r1)
 
 /-- [anon_rpc_tor::relay::extend2]: loop 0:
-    Source: 'src/relay.rs', lines 453:4-460:1
+    Source: 'src/relay.rs', lines 479:4-486:1
     Visibility: public -/
 @[rust_loop]
 def relay.extend2_loop
@@ -3257,7 +3278,7 @@ def relay.extend2_loop
     (iter, data)
 
 /-- [anon_rpc_tor::relay::extend2]:
-    Source: 'src/relay.rs', lines 443:0-460:1
+    Source: 'src/relay.rs', lines 469:0-486:1
     Visibility: public -/
 def relay.extend2
   (specifiers : Slice relay.LinkSpecifier) (handshake_type : Std.U16)
@@ -3299,7 +3320,7 @@ def relay.extend2
       (alloc.vec.Vec Std.U8) (core.convert.FromSame relay.RelayError) residual
 
 /-- [anon_rpc_tor::relay::parse_extended2]:
-    Source: 'src/relay.rs', lines 462:0-466:1
+    Source: 'src/relay.rs', lines 488:0-492:1
     Visibility: public -/
 def relay.parse_extended2
   (data : Slice Std.U8) :
@@ -3324,7 +3345,7 @@ def relay.parse_extended2
       (Slice Std.U8) relay.RelayError.Insts.CoreConvertFromTruncated residual
 
 /-- [anon_rpc_tor::relay::parse_resolved::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::parse_resolved::{closure#1}}::call_once]:
-    Source: 'src/relay.rs', lines 490:59-490:89 -/
+    Source: 'src/relay.rs', lines 516:59-516:89 -/
 def
   relay.parse_resolved.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError.call_once
   (c : relay.parse_resolved.closure_1)
@@ -3334,7 +3355,7 @@ def
   ok relay.RelayError.BadAddressType
 
 /-- Trait implementation: [anon_rpc_tor::relay::parse_resolved::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::parse_resolved::{closure#1}}]
-    Source: 'src/relay.rs', lines 490:59-490:89 -/
+    Source: 'src/relay.rs', lines 516:59-516:89 -/
 @[reducible]
 def
   relay.parse_resolved.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError
@@ -3345,7 +3366,7 @@ def
 }
 
 /-- [anon_rpc_tor::relay::parse_resolved::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::parse_resolved::{closure}}::call_once]:
-    Source: 'src/relay.rs', lines 489:58-489:88 -/
+    Source: 'src/relay.rs', lines 515:58-515:88 -/
 def
   relay.parse_resolved.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError.call_once
   (c : relay.parse_resolved.closure)
@@ -3355,7 +3376,7 @@ def
   ok relay.RelayError.BadAddressType
 
 /-- Trait implementation: [anon_rpc_tor::relay::parse_resolved::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::relay::RelayError> for anon_rpc_tor::relay::parse_resolved::{closure}}]
-    Source: 'src/relay.rs', lines 489:58-489:88 -/
+    Source: 'src/relay.rs', lines 515:58-515:88 -/
 @[reducible]
 def
   relay.parse_resolved.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorRelayError
@@ -3366,7 +3387,7 @@ def
 }
 
 /-- [anon_rpc_tor::relay::parse_resolved]: loop body 0:
-    Source: 'src/relay.rs', lines 482:4-499:1
+    Source: 'src/relay.rs', lines 508:4-525:1
     Visibility: public -/
 @[rust_loop_body]
 def relay.parse_resolved_loop.body
@@ -3491,7 +3512,7 @@ def relay.parse_resolved_loop.body
       ok (done r1)
 
 /-- [anon_rpc_tor::relay::parse_resolved]: loop 0:
-    Source: 'src/relay.rs', lines 482:4-499:1
+    Source: 'src/relay.rs', lines 508:4-525:1
     Visibility: public -/
 @[rust_loop]
 def relay.parse_resolved_loop
@@ -3505,7 +3526,7 @@ def relay.parse_resolved_loop
     (reader, answers)
 
 /-- [anon_rpc_tor::relay::parse_resolved]:
-    Source: 'src/relay.rs', lines 478:0-499:1
+    Source: 'src/relay.rs', lines 504:0-525:1
     Visibility: public -/
 def relay.parse_resolved
   (data : Slice Std.U8) :

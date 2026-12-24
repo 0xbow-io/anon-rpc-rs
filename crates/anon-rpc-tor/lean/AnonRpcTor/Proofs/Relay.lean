@@ -1097,13 +1097,19 @@ theorem begin_spec (host : Slice Std.U8) (port : Std.U16) (flags : Std.U32)
     (hh : host.length + 11 ≤ Usize.max) :
     relay.begin host port flags ⦃ v =>
       nats v.val = encodeBegin (nats host.val) port.val flags.val ⦄ := by
-  unfold relay.begin
+  have hm : relay.RELAY_DATA_MAX.val = 498 := by simp [relay.RELAY_DATA_MAX]
+  have hr (n : Std.Usize) : alloc.vec.Vec.reserve_exact alloc.alloc.Global
+      (alloc.vec.Vec.new Std.U8) n = ok (alloc.vec.Vec.new Std.U8) := by
+    simp [alloc.vec.Vec.reserve_exact] <;> scalar_tac
+  unfold relay.begin relay.BEGIN_TAIL_LEN_MAX relay.end_begin
+  simp only [hr]
   step*
   · simp_all [Slice.length, Array.to_slice, alloc.vec.Vec.new]
     scalar_tac
   · simp_all [Slice.length, Array.to_slice, alloc.vec.Vec.new]
     scalar_tac
   · rename_i hf _ _
+    have hhost := ‹(_ : List Std.U8) = (alloc.vec.Vec.new Std.U8).val ++ host.val›
     have hf' : flags.val ≠ 0 := by
       intro h; simp only [bne_iff_ne, ne_eq] at hf; exact hf (UScalar.eq_of_val_eq (by rw [h]; rfl))
     have h4 : nats a.val = beBytes 4 flags.val := by
@@ -1111,14 +1117,15 @@ theorem begin_spec (host : Slice Std.U8) (port : Std.U16) (flags : Std.U32)
     have hd : nats significant.val = decimal port.val := by
       rw [__post3, s_post, ← digits_post1]; simp [nats, Array.to_slice]
     simp only [nats] at h4 hd
-    simp [v_post, data3_post, data2_post, data1_post, data_post, s1_post, Array.to_slice, nats,
+    simp [v_post, data3_post, data2_post, data1_post, hhost, s1_post, Array.to_slice, nats,
       encodeBegin, hf', h4, hd]
   · rename_i hf
+    have hhost := ‹(_ : List Std.U8) = (alloc.vec.Vec.new Std.U8).val ++ host.val›
     have hf' : flags.val = 0 := by
       simp only [bne_iff_ne, ne_eq, not_not] at hf; rw [hf]; rfl
     have hd : nats significant.val = decimal port.val := by
       rw [__post3, s_post, ← digits_post1]; simp [nats, Array.to_slice]
     simp only [nats] at hd
-    simp [data3_post, data2_post, data1_post, data_post, nats, encodeBegin, hf', hd]
+    simp [data3_post, data2_post, data1_post, hhost, nats, encodeBegin, hf', hd]
 
 end AnonRpcTor.Proofs

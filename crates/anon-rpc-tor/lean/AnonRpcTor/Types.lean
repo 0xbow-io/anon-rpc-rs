@@ -184,7 +184,7 @@ structure crypt.ClientCrypt where
   virtual_hop : Option onion.crypt.HsLayer
 
 /-- [anon_rpc_tor::dir::ParseError]
-    Source: 'src/dir/mod.rs', lines 45:0-65:1
+    Source: 'src/dir/mod.rs', lines 48:0-68:1
     Visibility: public -/
 @[discriminant isize]
 inductive dir.ParseError where
@@ -295,7 +295,7 @@ inductive path.cbt.Action where
 | OneWay : Std.U8 → path.cbt.Action
 
 /-- [anon_rpc_tor::path::cbt::quantile::{closure}]
-    Source: 'src/path/cbt.rs', lines 308:31-308:74 -/
+    Source: 'src/path/cbt.rs', lines 310:31-310:74 -/
 @[reducible]
 def path.cbt.quantile.closure := Std.U64
 
@@ -391,7 +391,7 @@ structure path.weights.Weights where
   kinds : Array path.weights.KindWeights 8#usize
 
 /-- [anon_rpc_tor::relay::RelayCommand]
-    Source: 'src/relay.rs', lines 27:0-49:1
+    Source: 'src/relay.rs', lines 30:0-52:1
     Visibility: public -/
 @[discriminant u8 [1,2,3,4,5,7,8,9,10,11,12,13,14,15,33,34,37,39,40,43,44]]
 inductive relay.RelayCommand where
@@ -418,7 +418,7 @@ inductive relay.RelayCommand where
 | Xon : relay.RelayCommand
 
 /-- [anon_rpc_tor::relay::RelayError]
-    Source: 'src/relay.rs', lines 81:0-89:1
+    Source: 'src/relay.rs', lines 84:0-92:1
     Visibility: public -/
 @[discriminant isize]
 inductive relay.RelayError where
@@ -431,7 +431,7 @@ inductive relay.RelayError where
 | StreamIdMismatch : relay.RelayError
 
 /-- [anon_rpc_tor::relay::RelayCell]
-    Source: 'src/relay.rs', lines 98:0-102:1
+    Source: 'src/relay.rs', lines 101:0-105:1
     Visibility: public -/
 structure relay.RelayCell where
   command : Std.U8
@@ -439,7 +439,7 @@ structure relay.RelayCell where
   data : Slice Std.U8
 
 /-- [anon_rpc_tor::relay::Address]
-    Source: 'src/relay.rs', lines 308:0-311:1
+    Source: 'src/relay.rs', lines 334:0-337:1
     Visibility: public -/
 @[discriminant isize]
 inductive relay.Address where
@@ -447,13 +447,13 @@ inductive relay.Address where
 | V6 : Array Std.U8 16#usize → relay.Address
 
 /-- [anon_rpc_tor::relay::Connected]
-    Source: 'src/relay.rs', lines 314:0-316:1
+    Source: 'src/relay.rs', lines 340:0-342:1
     Visibility: public -/
 structure relay.Connected where
   address : Option (relay.Address × Std.U32)
 
 /-- [anon_rpc_tor::relay::LinkSpecifier]
-    Source: 'src/relay.rs', lines 397:0-403:1
+    Source: 'src/relay.rs', lines 423:0-429:1
     Visibility: public -/
 @[discriminant isize]
 inductive relay.LinkSpecifier where
@@ -464,22 +464,22 @@ inductive relay.LinkSpecifier where
 | Unrecognized : Std.U8 → alloc.vec.Vec Std.U8 → relay.LinkSpecifier
 
 /-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::LinkSpecifier}::write::{closure}]
-    Source: 'src/relay.rs', lines 432:62-432:92 -/
+    Source: 'src/relay.rs', lines 458:62-458:92 -/
 @[reducible]
 def relay.LinkSpecifier.write.closure := Unit
 
 /-- [anon_rpc_tor::relay::extend2::{closure#1}]
-    Source: 'src/relay.rs', lines 449:53-449:83 -/
+    Source: 'src/relay.rs', lines 475:53-475:83 -/
 @[reducible]
 def relay.extend2.closure_1 := Unit
 
 /-- [anon_rpc_tor::relay::extend2::{closure}]
-    Source: 'src/relay.rs', lines 448:55-448:85 -/
+    Source: 'src/relay.rs', lines 474:55-474:85 -/
 @[reducible]
 def relay.extend2.closure := Unit
 
 /-- [anon_rpc_tor::relay::Answer]
-    Source: 'src/relay.rs', lines 469:0-476:1
+    Source: 'src/relay.rs', lines 495:0-502:1
     Visibility: public -/
 @[discriminant isize]
 inductive relay.Answer where
@@ -491,12 +491,12 @@ inductive relay.Answer where
 | Unknown : relay.Answer
 
 /-- [anon_rpc_tor::relay::parse_resolved::{closure#1}]
-    Source: 'src/relay.rs', lines 490:59-490:89 -/
+    Source: 'src/relay.rs', lines 516:59-516:89 -/
 @[reducible]
 def relay.parse_resolved.closure_1 := Unit
 
 /-- [anon_rpc_tor::relay::parse_resolved::{closure}]
-    Source: 'src/relay.rs', lines 489:58-489:88 -/
+    Source: 'src/relay.rs', lines 515:58-515:88 -/
 @[reducible]
 def relay.parse_resolved.closure := Unit
 

@@ -1,0 +1,5 @@
+# Clippy reads the file nearest this manifest, not the one beside the source in libs/channel. The
+# source expects its atomics to be refused outside one module, so this names them.
+disallowed-types = [
+    { path = "core::sync::atomic::AtomicUsize", reason = "a channel keeps its atomics in its one unsafe module" },
+]
