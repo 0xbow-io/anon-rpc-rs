@@ -10,8 +10,9 @@ use channel::{mpsc, oneshot};
 use poll_loop::Net;
 
 use super::{
-    Channels, Command, POOL_CALLS_MAX, POOL_MAILBOX_MAX, PoolStarter, RELEASES_MAX, Release,
+    Channels, Command, Lines, POOL_CALLS_MAX, POOL_MAILBOX_MAX, PoolStarter, RELEASES_MAX, Release,
     WorkerPoolOptions,
+    flags::{Binding, Dirty, Ended, Tally},
 };
 use crate::{
     AnonRpcWorker, Error, ErrorCode,
@@ -19,7 +20,7 @@ use crate::{
     worker::is_canceled,
 };
 
-pub(crate) const ALIASES_MAX: usize = 1 << 16;
+const CANARY_TABLE_MAX: u64 = 1 << 16;
 
 type Start = Arc<dyn Fn() -> AnonRpcWorker + Send + Sync>;
 
@@ -37,6 +38,7 @@ struct Use {
     reading: u32,
     last_called: u64,
     draining: bool,
+    tally: Arc<Tally>,
 }
 
 struct Spare {
@@ -51,8 +53,9 @@ struct Pool {
     channels: Channels,
     groups: BTreeMap<u64, GroupState>,
     keys: BTreeMap<String, u64>,
-    aliases: BTreeMap<u64, u64>,
     uses: BTreeMap<u64, Use>,
+    ended: Vec<(u64, Ended)>,
+    canary_bound: u64,
     spares: VecDeque<Spare>,
     waiting: VecDeque<(u64, oneshot::Sender<Result<AnonRpcWorker, Error>>)>,
     holders: Vec<(u64, AnonRpcWorker)>,
@@ -69,7 +72,11 @@ pub(super) fn spawn(
 ) -> Result<Channels, Error> {
     let (mailbox, commands) = mpsc::channel(POOL_MAILBOX_MAX);
     let (releases, release_queue) = mpsc::channel(RELEASES_MAX);
-    let channels = Channels { mailbox, releases };
+    let channels = Arc::new(Lines {
+        mailbox,
+        releases,
+        dirty: Dirty::new(),
+    });
     let pool = Pool {
         start,
         options,
@@ -77,8 +84,9 @@ pub(super) fn spawn(
         channels: channels.clone(),
         groups: BTreeMap::new(),
         keys: BTreeMap::new(),
-        aliases: BTreeMap::new(),
         uses: BTreeMap::new(),
+        ended: Vec::new(),
+        canary_bound: 0,
         spares: VecDeque::new(),
         waiting: VecDeque::new(),
         holders: Vec::new(),
@@ -140,21 +148,21 @@ impl Pool {
         match command {
             Command::Touch {
                 key,
-                handle,
+                binding,
                 idle_close,
             } => {
                 if !self.closed {
-                    self.alias(&key, handle, idle_close);
+                    self.bind(Some(&key), &binding, idle_close);
                     self.refill();
                 }
             }
             Command::Begin {
                 key,
-                handle,
+                binding,
                 idle_close,
                 reply,
             } => {
-                let begun = self.begin(&key, handle, idle_close);
+                let begun = self.begin(key.as_deref(), &binding, idle_close);
                 let _ = reply.send(begun);
             }
             Command::Start { use_id, reply } => self.start_for(use_id, reply),
@@ -165,11 +173,7 @@ impl Pool {
                     self.close_use(use_id);
                 }
             }
-            Command::CloseGroup(handle) => {
-                if let Some(group) = self.aliases.get(&handle).copied() {
-                    self.close_group(group);
-                }
-            }
+            Command::CloseGroup { key, binding } => self.close_bound(&key, &binding),
             Command::Close => self.close(),
             #[cfg(feature = "test-route")]
             Command::Waiting(reply) => {
@@ -181,77 +185,80 @@ impl Pool {
 
     fn release(&mut self, release: Release) {
         match release {
-            Release::EndBusy(use_id) => self.end_busy(use_id),
-            Release::Answered(use_id) => {
-                if let Some(used) = self.uses.get_mut(&use_id) {
-                    used.reading += 1;
-                    self.calls += 1;
-                }
-                self.end_busy(use_id);
-            }
-            Release::EndReading(use_id) => {
-                if let Some(used) = self.uses.get_mut(&use_id) {
-                    assert!(used.reading > 0);
-                    used.reading -= 1;
-                    self.calls -= 1;
-                    self.settle(use_id);
-                }
-            }
+            Release::Tallied => self.tallied(),
             Release::Retired(worker) => self.retired(&worker),
-            Release::Forget { handle, closed } => {
-                let alias = self.aliases.remove(&handle);
-                if let Some(group) = alias.filter(|_| closed)
-                    && !sim_canary!("pool-forget-drops-the-close")
-                {
-                    self.close_group(group);
-                }
-            }
         }
     }
 
-    fn alias(&mut self, key: &str, handle: u64, idle_close: Option<Duration>) -> u64 {
-        if let Some(group) = self.aliases.get(&handle) {
+    fn keyed(&mut self, key: &str, idle_close: Option<Duration>) -> u64 {
+        if let Some(group) = self.keys.get(key) {
             return *group;
         }
-        if self.aliases.len() >= ALIASES_MAX {
-            let groups = &self.groups;
-            self.aliases.retain(|_, group| groups.contains_key(group));
+        let group = self.id();
+        self.keys.insert(key.to_owned(), group);
+        self.groups.insert(
+            group,
+            GroupState {
+                key: key.to_owned(),
+                current: None,
+                generation: 0,
+                idle_close: idle_close.or(self.options.idle_close),
+            },
+        );
+        group
+    }
+
+    fn bind(&mut self, key: Option<&str>, binding: &Binding, idle_close: Option<Duration>) -> u64 {
+        if let Some(group) = binding.group() {
+            return group;
         }
-        let group = if let Some(group) = self.keys.get(key) {
-            *group
-        } else {
-            {
-                let group = self.id();
-                self.keys.insert(key.to_owned(), group);
-                self.groups.insert(
-                    group,
-                    GroupState {
-                        key: key.to_owned(),
-                        current: None,
-                        generation: 0,
-                        idle_close: idle_close.or(self.options.idle_close),
-                    },
-                );
+        let Some(key) = key else {
+            let gone = self.id();
+            binding.bind(gone);
+            return gone;
+        };
+        let group = self.keyed(key, idle_close);
+        if sim_canary!("pool-binds-handles-in-a-table") {
+            if self.canary_bound >= CANARY_TABLE_MAX {
+                return group;
+            }
+            self.canary_bound += 1;
+        }
+        binding.bind(group);
+        group
+    }
+
+    fn close_bound(&mut self, key: &str, binding: &Binding) {
+        if sim_canary!("pool-close-skips-its-group") {
+            return;
+        }
+        let group = match (binding.group(), self.keys.get(key).copied()) {
+            (Some(group), _) => group,
+            (None, _) if sim_canary!("pool-binds-handles-in-a-table") => return,
+            (None, Some(group)) => {
+                binding.bind(group);
                 group
             }
+            (None, None) => {
+                let gone = self.id();
+                binding.bind(gone);
+                return;
+            }
         };
-        if self.aliases.len() < ALIASES_MAX {
-            self.aliases.insert(handle, group);
-        }
-        group
+        self.close_group(group);
     }
 
     fn begin(
         &mut self,
-        key: &str,
-        handle: u64,
+        key: Option<&str>,
+        binding: &Binding,
         idle_close: Option<Duration>,
-    ) -> Result<(u64, Replacing), Error> {
+    ) -> Result<(Replacing, Arc<Tally>), Error> {
         if self.closed {
             return Err(Error::closed());
         }
-        let known = self.aliases.contains_key(&handle);
-        let group = self.alias(key, handle, idle_close);
+        let known = binding.group().is_some();
+        let group = self.bind(key, binding, idle_close);
         if known && !self.groups.contains_key(&group) {
             return Err(Error::closed());
         }
@@ -277,7 +284,7 @@ impl Pool {
         used.busy += 1;
         used.last_called = clock;
         self.calls += 1;
-        Ok((use_id, used.replacing.clone()))
+        Ok((used.replacing.clone(), used.tally.clone()))
     }
 
     fn new_use(&mut self, group: u64) -> u64 {
@@ -300,26 +307,42 @@ impl Pool {
                 reading: 0,
                 last_called: 0,
                 draining: false,
+                tally: Arc::new(Tally::new()),
             },
         );
         use_id
     }
 
-    fn end_busy(&mut self, use_id: u64) {
+    fn tallied(&mut self) {
+        self.channels.dirty.clear();
+        let mut ended = std::mem::take(&mut self.ended);
+        let taken = self.uses.iter().map(|(id, used)| (*id, used.tally.take()));
+        ended.extend(taken.filter(|(_, tally)| !tally.is_empty()));
+        for (use_id, tally) in ended.drain(..) {
+            self.ended_calls(use_id, tally);
+        }
+        self.ended = ended;
+    }
+
+    fn ended_calls(&mut self, use_id: u64, ended: Ended) {
         let Some(used) = self.uses.get_mut(&use_id) else {
             return;
         };
-        assert!(used.busy > 0 && self.calls > 0);
-        used.busy -= 1;
-        self.calls -= 1;
-        if used.busy > 0 {
-            return;
+        let unbusy = ended.busy + ended.answered;
+        let gone = ended.busy + ended.reading;
+        assert!(used.busy >= unbusy && used.reading + ended.answered >= ended.reading);
+        assert!(self.calls >= gone);
+        used.busy -= unbusy;
+        used.reading = used.reading + ended.answered - ended.reading;
+        self.calls -= gone;
+        if unbusy > 0 && used.busy == 0 && !used.draining {
+            let group = used.group;
+            self.idle_after(group);
         }
-        if used.draining {
-            self.settle(use_id);
-            return;
-        }
-        let group = used.group;
+        self.settle(use_id);
+    }
+
+    fn idle_after(&self, group: u64) {
         let Some(state) = self.groups.get(&group) else {
             return;
         };
