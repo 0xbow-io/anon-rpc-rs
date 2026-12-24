@@ -17,6 +17,7 @@ use std::string::{String, ToString};
 use std::vec::Vec;
 
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
+use anon_rpc_tor::sim::{Refused, refused_targets};
 
 use crate::client::{CBT_KEY, GUARDS_KEY};
 use crate::driver::{Action, CACHE_KEY, Driver, Event, Handed, Source, StorageError, StreamId};
@@ -122,6 +123,7 @@ pub struct Plan {
     pub cache: Cache,
     pub store_fails: bool,
     pub stale: bool,
+    pub local: Option<(Refused, Scheme)>,
 }
 
 impl Plan {
@@ -142,8 +144,22 @@ impl Plan {
             cache,
             store_fails: drbg.draw(4) == 0,
             stale: drbg.draw(4) == 0,
+            local: local(seed),
         }
     }
+}
+
+pub const LOCAL_ONE_IN: u64 = 2;
+
+fn local(seed: u64) -> Option<(Refused, Scheme)> {
+    let mut drbg = drbg(seed, b'l');
+    if drbg.draw(LOCAL_ONE_IN) != 0 {
+        return None;
+    }
+    let count = refused_targets().count() as u64;
+    let refused = refused_targets().nth(usize::try_from(drbg.draw(count)).unwrap_or(0))?;
+    let scheme = [Scheme::Http, Scheme::Https][usize::try_from(drbg.draw(2)).unwrap_or(0)];
+    Some((refused, scheme))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,6 +198,7 @@ struct Stream {
 const CALL_EARLY: u32 = 0;
 const CALL_USABLE: u32 = 1;
 const CALL_WAVE: u32 = 2;
+const CALL_LOCAL: u32 = CALL_WAVE + WAVE_CALLS;
 
 struct World<'f> {
     plan: Plan,
@@ -199,6 +216,7 @@ struct World<'f> {
     handed: Vec<Handed>,
     asked_metadata: BTreeSet<u8>,
     calls: BTreeMap<u32, Option<FetchError>>,
+    local_ms: (Option<u64>, Option<u64>),
     tunnels: u32,
     digest: Digest,
     trace: bool,
@@ -254,6 +272,7 @@ impl<'f> World<'f> {
             handed: Vec::new(),
             asked_metadata: BTreeSet::new(),
             calls: BTreeMap::new(),
+            local_ms: (None, None),
             tunnels: 0,
             digest: Digest(Digest::OFFSET),
             trace: std::env::var_os("SIM_TRACE").is_some(),
@@ -339,6 +358,10 @@ impl World<'_> {
             for call in CALL_WAVE..CALL_WAVE + WAVE_CALLS {
                 self.schedule(0, fetch(call));
             }
+            if let Some((refused, scheme)) = self.plan.local {
+                self.local_ms.0 = Some(self.clock_ms);
+                self.schedule(0, fetch_to(CALL_LOCAL, refused.host, refused.port, scheme));
+            }
         }
         if let Some(handed) = driver.handed()
             && self.handed.last() != Some(&handed)
@@ -406,6 +429,9 @@ impl World<'_> {
                 ));
             }
             Action::CallFailed { call, error, .. } => {
+                if call == CALL_LOCAL {
+                    self.local_ms.1 = Some(self.clock_ms);
+                }
                 if self.calls.insert(call, Some(error)).is_some() {
                     return Err(format!("call {call} failed twice"));
                 }
@@ -623,12 +649,16 @@ impl World<'_> {
 }
 
 fn fetch(call: u32) -> Event {
+    fetch_to(call, "echo.test", 80, Scheme::Http)
+}
+
+fn fetch_to(call: u32, host: &str, port: u16, scheme: Scheme) -> Event {
     let request = Request {
         method: "POST".to_string(),
-        scheme: Scheme::Http,
-        host: "echo.test".to_string(),
-        port: 80,
-        authority: "echo.test".to_string(),
+        scheme,
+        host: host.to_string(),
+        port,
+        authority: host.to_string(),
         target: "/".to_string(),
         headers: Vec::new(),
         body: br#"{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}"#.to_vec(),
@@ -641,6 +671,29 @@ fn fetch(call: u32) -> Event {
 }
 
 impl World<'_> {
+    fn check_local(&self) -> Result<(), String> {
+        let Some((refused, scheme)) = self.plan.local else {
+            return Ok(());
+        };
+        if self.outcome != Some("usable") {
+            return Ok(());
+        }
+        let wanted = if refused.host.is_empty() || refused.port == 0 {
+            FetchError::BadHost
+        } else {
+            FetchError::Tor(refused.kind)
+        };
+        let got = self.calls.get(&CALL_LOCAL).copied().flatten();
+        let (asked_ms, failed_ms) = self.local_ms;
+        if got != Some(wanted) || asked_ms != failed_ms {
+            return Err(format!(
+                "a {scheme:?} call to local target {:?} port {} gave {got:?} at {failed_ms:?}, not {wanted:?} at {asked_ms:?}",
+                refused.host, refused.port
+            ));
+        }
+        Ok(())
+    }
+
     fn fault_of(&self, source: Source) -> Fault {
         let count = self.plan.gateways.len();
         let index = match source {
@@ -715,6 +768,7 @@ impl World<'_> {
         {
             return Err("a call after usable failed as unavailable".to_string());
         }
+        self.check_local()?;
         if let Some((call, _)) = self
             .calls
             .iter()
