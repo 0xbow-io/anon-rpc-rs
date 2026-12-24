@@ -94,11 +94,11 @@ A trust anchor can be a Merkle Tree CA, built from its CA certificate with `mtc:
 
 ## Public data
 
-Every value the crate reads is public: certificates, trust anchors, reference identifiers, times, proofs and cosignatures. It holds no key and computes nothing from a secret, so its timing reveals nothing that the peer doesn't already have. The public-data review page of the documentation site lists what enters each module.
+Every value the crate reads is public: certificates, trust anchors, reference identifiers, times, proofs and cosignatures. It holds no key and computes nothing from a secret, so its timing reveals nothing that the peer doesn't already have.
 
 ## Test vectors
 
-`crates/x509-verify/tests/kat.rs` runs every line of the Lean specification's vector files under `lean/vectors/` through the crate, 746 cases: X.690's DER rules, Chromium's signed-data cases, rustls-webpki's and rustls-platform-verifier's chains, rustls's name-matching tables, RFC 9881's ML-DSA certificates, the NIST PKITS paths, generated certificates and chains, each work bound at and one past its limit, generated Merkle Tree Certificates, Appendix C's Merkle tree vectors with their negative checks, and the differential fuzz target's minimized findings with the chains around them. Each DER case must decode and re-encode to the same octets, and the test checks each file's case count against the Lean runner's. It verifies signatures with tls-client-floor's first-party `Verifier`, so it runs in the root workspace's test build:
+`crates/x509-verify/tests/kat.rs` runs every line of the Lean specification's vector files under `lean/vectors/` through the crate, 751 cases in 13 files: X.690's DER rules, Chromium's signed-data cases, rustls-webpki's and rustls-platform-verifier's chains, rustls's name-matching tables, RFC 9881's ML-DSA certificates, the NIST PKITS paths, generated certificates and chains, each work bound at and one past its limit, generated Merkle Tree Certificates, Appendix C's Merkle tree vectors with their negative checks, and the differential fuzz target's minimized findings with the chains around them. Each DER case must decode and re-encode to the same octets, and the test checks each file's case count against the Lean runner's. It verifies signatures with tls-client-floor's first-party `Verifier`, so it runs in the root workspace's test build:
 
 ```sh
 cargo test -p x509-verify --locked --test kat
