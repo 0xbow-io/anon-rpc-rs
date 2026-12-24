@@ -1,6 +1,6 @@
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
 use anon_rpc_tor_sim::Draw as _;
-use anon_rpc_tor_sim::client::{self, FALLBACKS, FALLBACKS_FROM, RELAYS};
+use anon_rpc_tor_sim::client::{self, FALLBACKS, FALLBACKS_FROM, LocalOpen, RELAYS};
 use anon_rpc_tor_sim::compress::Encoding;
 use anon_rpc_tor_sim::onion::Behavior as OnionBehavior;
 
@@ -72,6 +72,7 @@ pub struct Plan {
     pub opens_at: OpensAt,
     pub upgrade: Option<Upgrade>,
     pub refresh: Option<Refresh>,
+    pub local: Vec<LocalOpen>,
 }
 
 pub fn seeded(seed: u64, label: &[u8]) -> Drbg {
@@ -161,6 +162,7 @@ fn drawn_plan(seed: u64) -> Plan {
         opens_at: OpensAt::AfterBoot,
         upgrade: None,
         refresh: None,
+        local: local(seed),
     };
     plan.upgrade = upgrade(&mut rng, fault);
     if plan.upgrade.is_some() {
@@ -168,6 +170,20 @@ fn drawn_plan(seed: u64) -> Plan {
         plan.idle = false;
     }
     plan
+}
+
+pub const LOCAL_ONE_IN: u64 = 4;
+pub const LOCAL_OPENS_MAX: u64 = 3;
+
+fn local(seed: u64) -> Vec<LocalOpen> {
+    let mut rng = seeded(seed, b"native-local");
+    if rng.draw(LOCAL_ONE_IN) != 0 {
+        return Vec::new();
+    }
+    let refused = client::refused_targets();
+    (0..=rng.draw(LOCAL_OPENS_MAX - 1))
+        .map(|_| refused[pick(&mut rng, refused.len())].clone())
+        .collect()
 }
 
 pub fn burst(seed: u64) -> Plan {
@@ -250,11 +266,18 @@ pub fn network_plan(plan: &Plan) -> client::Plan {
         joining: Vec::new(),
         latency_ms: 0,
         readers: std::collections::BTreeMap::new(),
+        local: Vec::new(),
     }
 }
 
 pub fn shrink_steps(plan: &Plan) -> Vec<Plan> {
     let mut smaller = Vec::new();
+    if !plan.local.is_empty() {
+        smaller.push(Plan {
+            local: Vec::new(),
+            ..plan.clone()
+        });
+    }
     for at in 0..plan.opens.len() {
         let mut fewer = plan.clone();
         fewer.opens.remove(at);

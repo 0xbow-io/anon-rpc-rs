@@ -83,6 +83,7 @@ pub struct Observed {
     pub planted: Vec<Planted>,
     pub warm_old_reads: Option<u32>,
     pub refresh: Option<RefreshSeen>,
+    pub local: Vec<(Option<Failure>, u64)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -595,6 +596,13 @@ async fn scenario(seed: u64, plan: Plan, started: Ctx) -> Observed {
     let mut observed = Observed::default();
     let started_ms = started.net.now_ms();
     let mut groups = Groups::new(&started);
+    for open in &plan.local {
+        let asked_ms = started.net.now_ms();
+        let failure = started.tor.connect(&open.host, open.port).await.err();
+        observed
+            .local
+            .push((failure, started.net.now_ms() - asked_ms));
+    }
     if plan.opens_at == OpensAt::BeforeBoot {
         observed.opens = groups.open(seed, &plan, &started).await;
     }
