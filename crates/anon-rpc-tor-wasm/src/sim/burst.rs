@@ -42,6 +42,7 @@ pub const SLOW_READ_EVERY_MS_MAX: u64 = 2_000;
 pub const LARGE_ANSWER_BYTES: usize = 1_536 * 1_024;
 pub const LARGE_MAGIC: [u8; 4] = *b"LRGE";
 pub const TOR_WINDOW_BYTES: u64 = 500 * 498;
+pub const READ_BATCH_BYTES: u64 = 32 * 1_024;
 pub const RECORD_BYTES_MAX: u64 = 16_384;
 pub const HTTP1_UNREAD_BYTES_MAX: u64 =
     UNREAD_BYTES_MAX + RELEASE_PIECE_BYTES as u64 + 2 * RECORD_BYTES_MAX + PIECE_BYTES_MAX;
@@ -283,6 +284,7 @@ struct World<'p> {
     handshakes: u32,
     digest: Digest,
     reads: VecDeque<(CallId, u64)>,
+    unreported: BTreeMap<usize, u64>,
     unread: BTreeMap<usize, u64>,
     unread_max: BTreeMap<usize, u64>,
     slow_next_ms: u64,
@@ -345,6 +347,7 @@ impl<'p> World<'p> {
             handshakes: 0,
             digest: Digest(Digest::OFFSET),
             reads: VecDeque::new(),
+            unreported: BTreeMap::new(),
             unread: BTreeMap::new(),
             unread_max: BTreeMap::new(),
             slow_next_ms: 0,
@@ -674,8 +677,12 @@ impl World<'_> {
         let most = self.unread_max.entry(call).or_default();
         *most = (*most).max(*unread);
         if self.plan.slow.is_none_or(|slow| slow.call != call) {
-            let id = CallId::try_from(call).unwrap_or(CallId::MAX);
-            self.reads.push_back((id, len));
+            let batch = self.unreported.entry(call).or_default();
+            *batch += len;
+            if *batch >= READ_BATCH_BYTES {
+                let id = CallId::try_from(call).unwrap_or(CallId::MAX);
+                self.reads.push_back((id, core::mem::take(batch)));
+            }
         }
     }
 

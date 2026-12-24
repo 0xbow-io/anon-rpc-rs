@@ -313,8 +313,9 @@ the connection is idle but has been quiet for longer than
 `PING_QUIET_MS`. No late call may join an HTTP/2 connection that has
 heard nothing for `PING_QUIET_MS`. One plan in `SLOW_ONE_IN` (4) answers
 one call with 1.5 MiB that the host reads slowly, 8 to 16 KiB every 1 to
-2 s, so the read lasts well past 30 s, and the host reads every other
-body at once. A paced HTTP/1.1 stream gets no more than the Tor stream
+2 s, so the read lasts well past 30 s. The host reads every other body
+as it arrives and reports the reads in batches of `READ_BATCH_BYTES`
+(32 KiB), as the worker does. A paced HTTP/1.1 stream gets no more than the Tor stream
 window until the module reports reads. No call may hold more unread
 bytes than its window allows, the slow call must be answered, and every
 other answered call on its HTTP/2 connection must end first. No call on an HTTP/2 connection may stay pending. Each isolation key and origin must check the chain
