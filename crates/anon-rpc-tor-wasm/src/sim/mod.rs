@@ -385,6 +385,11 @@ impl World<'_> {
             }
             Action::Load { key } => self.load(key),
             Action::Store { key, bytes } => self.store(key, bytes)?,
+            Action::StoreShared { key, head, body } => {
+                let head = head.as_deref().map_or(&[][..], |head| &head[..]);
+                self.store(key, [head, body.bytes()].concat())?;
+            }
+            Action::Remove { key } => return Err(format!("the driver removed {key}")),
             Action::WakeAt { at_ms } => self.timer_ms = Some(at_ms),
             Action::Log { span, text, .. }
                 if span == "boot" && text.starts_with("restart-wait") =>

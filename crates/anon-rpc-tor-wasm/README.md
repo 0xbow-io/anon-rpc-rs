@@ -34,13 +34,17 @@ carry bytes, not to vouch for them.
 
 The driver is the only state the module keeps. The worker hands it each
 event with the time it happened and carries out each action it yields.
-An action opens a KPS stream to a gateway, writes, closes, loads or stores
-a key, sets a wake time, logs a line, signals ready or failed, or answers
+An action opens a KPS stream to a gateway, writes, closes, loads, stores
+or removes a key, sets a wake time, logs a line, signals ready or failed, or answers
 a call. Clock, entropy, streams and storage cross that one seam, so the
 simulator replaces the browser with no change to the driver.
 
-1. Load the stored directory and read its consensus lifetime. Keep it if
-   the consensus is still valid.
+1. Load the stored directory (below) and an older version's
+   `tor/bootstrap.zip` in one round, and read the consensus lifetime.
+   Keep it while the client would accept the consensus: up to
+   `POST_VALID_TOLERANCE_S` (3 days) after its valid-until time, Arti's
+   `post_valid_tolerance`, as the native client does. A set the stored
+   documents can't make falls back to the archive.
 2. Pick a gateway with the seeded DRBG, fetch `/metadata.json` and require
    the `connect` capability, because every channel tunnels through it. A
    gateway that says it's a demonstration instance is logged as a warning.
@@ -53,8 +57,11 @@ simulator replaces the browser with no change to the driver.
    digests, and reports `Bootstrapped` when the directory has enough
    usable paths. The driver then calls the directory usable. A
    microdescriptor whose digest doesn't match is dropped and fetched
-   again over Tor. The driver stores an archive it fetched only when the
-   directory is usable and the client kept every microdescriptor in it.
+   again over Tor. Once the directory is usable, the driver stores the
+   documents of an archive, whether a gateway served it or an older
+   version stored it. Each write reads its document out of the archive
+   in place, so the documents are never copied before the codec copies
+   them out to the worker.
 6. The driver signals ready after the directory is usable and
    `Client::has_open_guard_channel` says a channel to a guard in the
    client's sample is open. tor-js signals ready at Arti's
@@ -62,6 +69,93 @@ simulator replaces the browser with no change to the driver.
    workers' ready means the same thing: a call can go out at once. The
    client starts its spare circuits when the directory is usable, so
    the guard channel is the first hop of one of them.
+
+## The stored directory
+
+The worker stores the documents the client keeps, as the native client and
+tor-js do, under fixed keys, so the host learns nothing about the calls:
+
+| Key | Value |
+| --- | --- |
+| `tor/dir/consensus` | The consensus, whole |
+| `tor/dir/certs` | The authority certificates, whole |
+| `tor/dir/md.0` to `tor/dir/md.7` | Microdescriptor segments (`SEGMENTS_MAX` 8) |
+| `tor/dir/full` | A mark that the documents didn't fit beside the archive |
+
+The client sees the microdescriptors as one file that it writes whole or
+appends to at an offset (`anon-rpc-tor`'s client README). IndexedDB writes
+a value whole, so an append can't add to `md.0`; each append is a segment
+of its own. A segment is a 28-byte header, `md1\n` then its id, the id of
+the segment it follows and its offset, all `u64`, then whole
+microdescriptors. `md.0` follows no segment and has offset 0. A load
+takes `md.0`, then each `md.k` that follows the segment before it at the
+length so far, and stops at the first that doesn't. Each page counts
+its ids up in odd steps from a 64-bit start drawn from the driver's DRBG,
+so a segment that outlived a page closed between two writes fails the
+test and is dropped with everything after it. Ids only link segments and are no secret; a counter
+keeps the writer's state small, where a DRBG of its own took 912 bytes.
+
+- A whole write of the file writes `md.0` with a new id. Segments left
+  after it fail the test, so it deletes nothing.
+- An append is accepted only at the length the chain holds and below
+  `SEGMENTS_MAX`; otherwise the client is told storage is full, forgets
+  the file's length and stores no more microdescriptors on that page.
+- A load that finds `FOLD_AT` (4) segments or more writes them back as
+  one `md.0`, so a page always has room for 4 appends. The client's own
+  waste bound, `MD_FILE_WASTE_PERCENT_MAX`, still applies to the whole.
+- The chain moves only on a write that storage confirmed. The client keeps
+  one microdescriptor write in flight, and the driver queues each write
+  behind the one before it for the same key, at most `JOBS_PER_GROUP_MAX`.
+- Certificates equal to the stored ones aren't written again.
+- The documents of an archive go in this order: `md.0` and the
+  certificates, then the consensus once storage has confirmed both, then
+  the removal of `tor/bootstrap.zip` if an older version left one. Every
+  consensus write waits for `md.0` and the certificates, the client's own
+  too, so a client that lacks microdescriptors or writes the consensus
+  before the page is usable leaves no consensus without them. A page
+  closed or refused at any point leaves a usable archive or a complete
+  set; one closed between the consensus and the removal leaves both, and
+  the next page removes the archive once the set is usable.
+- An archive past its use goes first: the driver removes a stale or
+  refused archive before the documents, since no page could use it.
+- A failed write beside a usable archive stops the set there: the
+  consensus is dropped, the client is told storage is full, and
+  `tor/dir/full` marks the archive. A page that finds that mark beside an
+  archive writes no document beside it and tells the client storage is
+  full, so a quota that holds the archive but not both costs one failed
+  write, not one a page. The archive serves until it goes stale, and is
+  then removed first. Once storage confirms the archive's removal, the
+  driver removes the mark too, so an archive that an older version stores
+  later isn't taken for the one that didn't fit.
+- A refused client's writes may still be in flight when the next client
+  starts. That client holds each such key until its completion arrives,
+  so a completion settles only the write that started it.
+- A microdescriptor reload doesn't wait for segment writes, so a write
+  that never settles doesn't hold back a refreshed consensus.
+
+Nothing stored is trusted. A segment only orders bytes, and the client
+judges every document it loads as if it came from the network: the
+consensus by its signatures and lifetime, each microdescriptor by its
+digest. A stored set without a consensus, the certificates or `md.0`
+falls back to the archive, then to the gateway. A refused write reaches
+the client as a full store, which costs it a refetch on a later page and
+never fails a call or the bootstrap. A failed read counts as an absent
+key. The worker refuses a stored value longer than
+`STORED_VALUE_LEN_MAX` before it copies the value into the module, and
+the driver keeps no more segment bytes than one chain can use. A boot
+retry on stored documents reads the consensus and certificates from
+storage again, as it does the microdescriptors.
+
+A page that loads within the consensus's tolerance takes the stored set
+even after valid-until, where the client bootstraps from it and refreshes
+over Tor at once, as Arti and the native client do. The cost: until the
+refresh lands, the first calls may take a relay that the authorities
+dropped or marked a bad exit since that consensus. The gain: the gateway
+doesn't see an archive fetch that marks a user coming back after
+valid-until. C tor builds circuits only within 24 hours of valid-until.
+Past the tolerance the client would refuse the consensus and fetch every
+document over Tor before it is usable, so the driver fetches the
+gateway's archive instead.
 
 A gateway that refuses, resets, times out or serves anything that fails a
 check is dropped, and the driver tries the next one. When the client
