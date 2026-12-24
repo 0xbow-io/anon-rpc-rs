@@ -191,6 +191,68 @@ pub struct Plan {
     pub removes_fail: bool,
     pub quota_beside: Option<u64>,
     pub local: Option<(Refused, Scheme)>,
+    pub drops: Option<Drops>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loss {
+    Refuse,
+    Reset,
+    Cut,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Drops {
+    pub gateway: u8,
+    pub metadata: bool,
+    pub archive: bool,
+    pub how: Loss,
+}
+
+pub const DROPS_ONE_IN: u64 = 3;
+
+fn drops(seed: u64, gateways: &[Fault]) -> Option<Drops> {
+    let mut drbg = drbg(seed, b'g');
+    if drbg.draw(DROPS_ONE_IN) != 0 {
+        return None;
+    }
+    let gateway = u8::try_from(drbg.draw(gateways.len() as u64)).ok()?;
+    let routes = drbg.draw(3);
+    let how = [Loss::Refuse, Loss::Reset, Loss::Cut][usize::try_from(drbg.draw(3)).unwrap_or(0)];
+    let quick = gateways.iter().enumerate().all(|(index, fault)| {
+        index == usize::from(gateway)
+            || matches!(
+                fault,
+                Fault::Refuse
+                    | Fault::Status
+                    | Fault::BadMetadata
+                    | Fault::NoBootstrap
+                    | Fault::NoConnect
+                    | Fault::ResetMidway
+            )
+    });
+    let serving = matches!(
+        gateways.get(usize::from(gateway)),
+        Some(Fault::Healthy | Fault::Demo)
+    );
+    (serving && quick).then_some(Drops {
+        gateway,
+        metadata: routes != 1,
+        archive: routes != 0,
+        how,
+    })
+}
+
+const EARLY_ONE_IN: u64 = 4;
+const LATE_EARLY_ONE_IN: u64 = 16;
+const EARLY_MS_MAX: u64 = 2_000;
+
+fn early_ms(drbg: &mut Drbg) -> u64 {
+    if drbg.draw(LATE_EARLY_ONE_IN) == 0 {
+        1 + drbg.draw(EARLY_MS_MAX)
+    } else {
+        u64::from(drbg.draw(EARLY_ONE_IN) == 0)
+    }
 }
 
 fn maybe(drbg: &mut Drbg, one_in: u64, bound: u64) -> Option<u64> {
@@ -219,7 +281,7 @@ impl Plan {
     pub fn draw(seed: u64) -> Self {
         let mut drbg = drbg(seed, b'p');
         let count = 1 + drbg.draw(u64::from(GATEWAYS_SIM_MAX));
-        let gateways = (0..count)
+        let gateways: Vec<Fault> = (0..count)
             .map(|_| FAULTS[usize::try_from(drbg.draw(FAULTS.len() as u64)).unwrap_or(0)])
             .collect();
         let cache = [
@@ -235,6 +297,7 @@ impl Plan {
         let next = (drbg.draw(4) != 0).then(|| Next::draw(&mut drbg));
         let removes_fail = drbg.draw(4) == 0;
         let quota_beside = maybe(&mut drbg, 4, QUOTA_BESIDE_SCALE);
+        let drops = drops(seed, &gateways);
         Self {
             gateways,
             cache,
@@ -245,6 +308,7 @@ impl Plan {
             removes_fail,
             quota_beside,
             local: local(seed),
+            drops,
         }
     }
 }
@@ -354,6 +418,8 @@ struct World<'f> {
     seq: u64,
     queue: BTreeMap<(u64, u64), Step>,
     timer_ms: Option<u64>,
+    early: Drbg,
+    early_ms: u64,
     streams: BTreeMap<StreamId, Stream>,
     store: Store,
     used: Vec<u8>,
@@ -379,6 +445,9 @@ struct World<'f> {
     client_pending: BTreeSet<&'static str>,
     outstanding: BTreeSet<&'static str>,
     early_writes: Vec<&'static str>,
+    dropped: BTreeSet<Route>,
+    archive_asks: Vec<u8>,
+    gateway_ms: (Option<u64>, Option<u64>),
 }
 
 pub fn judge(seed: u64, fixture: &Fixture) -> Result<Verdict, String> {
@@ -417,6 +486,7 @@ pub fn judge_plan(seed: u64, plan: &Plan, fixture: &Fixture) -> Result<Verdict, 
 
 impl<'f> World<'f> {
     fn new(seed: u64, plan: Plan, fixture: &'f Fixture) -> Self {
+        let early = drbg(seed, b'e');
         let mut drbg = drbg(seed, b'w');
         let offset_ms = drbg.draw(3_600_000);
         let base_s = if plan.stale {
@@ -447,6 +517,8 @@ impl<'f> World<'f> {
             seq: 0,
             queue: BTreeMap::new(),
             timer_ms: None,
+            early,
+            early_ms: 0,
             streams: BTreeMap::new(),
             store,
             used: Vec::new(),
@@ -472,6 +544,9 @@ impl<'f> World<'f> {
             client_pending: BTreeSet::new(),
             outstanding: BTreeSet::new(),
             early_writes: Vec::new(),
+            dropped: BTreeSet::new(),
+            archive_asks: Vec::new(),
+            gateway_ms: (None, None),
         }
     }
 
@@ -591,7 +666,10 @@ impl<'f> World<'f> {
                 self.usable_events += 1;
             }
             let next = self.queue.first_key_value().map(|(&(at_ms, _), _)| at_ms);
-            let step = match (next, self.timer_ms) {
+            let fire_ms = self
+                .timer_ms
+                .map(|timer_ms| timer_ms.saturating_sub(self.early_ms));
+            let step = match (next, fire_ms) {
                 (Some(at_ms), Some(timer_ms)) if timer_ms < at_ms => self.fire_timer(timer_ms),
                 (None, Some(timer_ms)) => self.fire_timer(timer_ms),
                 (Some(_), _) => {
@@ -616,6 +694,11 @@ impl<'f> World<'f> {
             return Ok(());
         }
         Err(format!("the driver ran past {EVENTS_MAX} events"))
+    }
+
+    fn arm(&mut self, at_ms: u64) {
+        self.timer_ms = Some(at_ms);
+        self.early_ms = early_ms(&mut self.early);
     }
 
     fn fire_timer(&mut self, timer_ms: u64) -> Step {
@@ -760,7 +843,7 @@ impl World<'_> {
                 self.store(key, [head, body.bytes()].concat(), usable)?;
             }
             Action::Remove { key } => self.remove(key)?,
-            Action::WakeAt { at_ms } => self.timer_ms = Some(at_ms),
+            Action::WakeAt { at_ms } => self.arm(at_ms),
             Action::Log { span, text, .. }
                 if span == "boot" && text.starts_with("restart-wait") =>
             {
@@ -774,7 +857,10 @@ impl World<'_> {
                     "the worker signalled ready with no guard channel open: the gateway refuses every CONNECT",
                 ));
             }
-            Action::Failed { code, .. } => self.outcome = Some(code),
+            Action::Failed { code, .. } => {
+                self.outcome = Some(code);
+                self.gateway_ms.1 = Some(self.clock_ms);
+            }
             Action::Respond { call, .. } | Action::Body { call, .. } | Action::Finish { call } => {
                 return Err(format!(
                     "call {call} was answered with no route to answer it"
@@ -808,11 +894,19 @@ impl World<'_> {
         if tunnel && !(fault.passes_metadata() && self.asked_metadata.contains(&index)) {
             return Err(format!("a tunnel through a {fault:?} gateway"));
         }
+        let first_open = !tunnel && !self.used.contains(&index);
         if !tunnel {
             self.used.push(index);
+            self.gateway_ms.0.get_or_insert(self.clock_ms);
         }
         let delay_ms = self.delay();
-        if fault == Fault::Refuse {
+        let refused = self.plan.drops.is_some_and(|drops| {
+            drops.gateway == index && drops.metadata && drops.how == Loss::Refuse && first_open
+        });
+        if refused {
+            self.dropped.insert(Route::Metadata);
+        }
+        if fault == Fault::Refuse || refused {
             self.schedule(delay_ms, Event::OpenFailed { stream });
             return Ok(());
         }
@@ -1254,6 +1348,55 @@ impl World<'_> {
         self.page.held == Held::Good && self.page.window_ok
     }
 
+    fn check_retries(&self) -> Result<(), String> {
+        let count_of = |list: &[u8], index: usize| {
+            list.iter()
+                .filter(|&&used| usize::from(used) == index)
+                .count()
+        };
+        let opens =
+            |index: usize| count_of(&self.used, index) - count_of(&self.archive_asks, index);
+        let probes = 2;
+        let rounds_max = probes * crate::driver::GATEWAY_ROUNDS_MAX;
+        let span_ms = match self.gateway_ms {
+            (Some(first_ms), Some(failed_ms)) => failed_ms - first_ms,
+            _ => u64::MAX,
+        };
+        let room = span_ms.saturating_add(crate::driver::RETRY_DELAY_MS_MIN)
+            <= crate::driver::GATEWAY_RETRY_MS_MAX;
+        for (index, fault) in self.plan.gateways.iter().enumerate() {
+            let asked = opens(index);
+            if asked > rounds_max {
+                return Err(format!("gateway {index} was asked {asked} times"));
+            }
+            let transient = matches!(fault, Fault::Refuse | Fault::Silent | Fault::ResetMidway);
+            if transient && room && asked < 2 {
+                return Err(format!(
+                    "gateway {index} failed in transit ({fault:?}) and was not asked again"
+                ));
+            }
+            let bad = !transient && !fault.serves_usable() && *fault != Fault::Laggard;
+            if bad && asked > probes {
+                return Err(format!(
+                    "gateway {index} served a bad answer ({fault:?}) and was asked {asked} times"
+                ));
+            }
+        }
+        let attempt_ms = crate::driver::METADATA_TIMEOUT_MS + crate::driver::ARCHIVE_TIMEOUT_MS;
+        let count = self.plan.gateways.len() as u64;
+        let bound_ms =
+            probes as u64 * (count * attempt_ms + crate::driver::GATEWAY_RETRY_MS_MAX + attempt_ms);
+        if let (Some(first_ms), Some(failed_ms)) = self.gateway_ms
+            && failed_ms - first_ms > bound_ms
+        {
+            return Err(format!(
+                "the start failed {} ms after the first gateway open, past {bound_ms}",
+                failed_ms - first_ms
+            ));
+        }
+        Ok(())
+    }
+
     fn may_use_store(&self) -> bool {
         matches!(self.page.held, Held::Good | Held::Spoiled) && self.page.window_ok
     }
@@ -1281,11 +1424,30 @@ impl World<'_> {
                     "the archive was fetched while a live stored directory was held".to_string(),
                 );
             }
+            self.archive_asks.push(open.gateway);
             (Route::Archive, self.fixture.archive_response(fault))
         } else {
             return Err(format!("an unknown request: {request:?}"));
         };
         if fault == Fault::Silent {
+            return Ok(());
+        }
+        let drop = self.plan.drops.filter(|drops| {
+            drops.gateway == gateway
+                && match route {
+                    Route::Metadata => drops.metadata,
+                    Route::Archive => drops.archive,
+                }
+                && !self.dropped.contains(&route)
+        });
+        if let Some(drops) = drop {
+            self.dropped.insert(route);
+            let last = if drops.how == Loss::Cut {
+                Event::Ended { stream }
+            } else {
+                Event::Reset { stream }
+            };
+            self.deliver_cut(stream, fault, &response, response.len() / 2, last);
             return Ok(());
         }
         let end_ms = self.deliver(stream, fault, &response);
@@ -1308,10 +1470,21 @@ impl World<'_> {
     }
 
     fn deliver(&mut self, stream: StreamId, fault: Fault, response: &[u8]) -> u64 {
-        let cut = match fault {
-            Fault::ResetMidway => response.len() / 2,
-            _ => response.len(),
+        let (cut, last) = match fault {
+            Fault::ResetMidway => (response.len() / 2, Event::Reset { stream }),
+            _ => (response.len(), Event::Ended { stream }),
         };
+        self.deliver_cut(stream, fault, response, cut, last)
+    }
+
+    fn deliver_cut(
+        &mut self,
+        stream: StreamId,
+        fault: Fault,
+        response: &[u8],
+        cut: usize,
+        last: Event,
+    ) -> u64 {
         let mut at_ms = 0;
         let mut sent = 0;
         let pace_ms = match fault {
@@ -1330,11 +1503,6 @@ impl World<'_> {
             self.schedule(at_ms, Event::Received { stream, bytes });
             sent = end;
         }
-        let last = if fault == Fault::ResetMidway {
-            Event::Reset { stream }
-        } else {
-            Event::Ended { stream }
-        };
         self.schedule(at_ms + 1, last);
         at_ms + 1
     }
@@ -1593,6 +1761,9 @@ impl World<'_> {
                     "outcome {outcome:?} after {handed:?}, expected usable {expect_usable}"
                 ));
             }
+        }
+        if self.outcome == Some("network-error") {
+            self.check_retries()?;
         }
         let on_store = matches!(
             driver.handed().map(|handed| handed.source),
