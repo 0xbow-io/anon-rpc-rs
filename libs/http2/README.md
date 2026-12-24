@@ -108,6 +108,7 @@ Each place where http2 refuses an input that the h2 0.4 crate's client accepts, 
 | A flood of empty DATA, PRIORITY or unknown frames | reads them | `IdleFrames` after 128 faster than one per 100 ms | the peer must move a response forward |
 | A flood of PINGs or SETTINGS the client hasn't sent answers for | bounded by its send buffer | `AnswersUnsent` after 32 | a named bound |
 | WINDOW_UPDATE with increment 0 on a stream | ends the connection | resets the stream, or ignores it on a closed stream | RFC 9113 section 6.9 makes it a stream error |
+| An invalid field, such as one with an empty name, on a stream the server closed | ends the connection | ignores the header block after decoding it | RFC 9113 section 8.1.1 makes it a malformed message, which affects only its stream |
 | Server push | refused when disabled | refused (`Push`) | the client advertises `ENABLE_PUSH` 0 |
 | Field values with control bytes other than NUL, CR and LF | refused by `http::HeaderValue` | refused | same |
 
