@@ -1357,7 +1357,7 @@ pub struct Driver {
     beside: Option<OpenPlan>,
 }
 
-fn beside_of(plan: &Plan) -> Option<OpenPlan> {
+pub fn beside_of(plan: &Plan) -> Option<OpenPlan> {
     let (request, _) = plan
         .readers
         .iter()

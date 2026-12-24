@@ -358,7 +358,11 @@ while let Some(output) = client.poll_output() {
   once 128 KiB sit unread, and the run fails if it holds more than its
   window allows. Once that stream holds 200 KiB unread, the run opens a
   small stream on its circuit and fails if that stream takes longer
-  than the link latency plus `BESIDE_SLACK_MS` (200 ms).
+  than the link latency plus `BESIDE_SLACK_MS` (200 ms), counted from
+  the first circuit `SENDME` after it opens when the circuit's window
+  was shut then. Streams on one circuit take turns, one cell each, as
+  Arti's `streammap.rs` queue does, so the small stream's data goes at
+  the first window it shares with the slow stream's upload.
 - An open checks its target before it queues, with Arti's rule
   (`arti-client` 0.49 `address.rs`), and fails at once, so no exit
   learns a local address. Port 0, and a host that is neither an IP
