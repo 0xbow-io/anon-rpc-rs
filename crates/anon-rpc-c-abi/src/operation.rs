@@ -10,7 +10,7 @@ use anon_rpc_wire::host::{self, Canceller, Outcome, WAITERS_MAX};
 use crate::{
     block_on,
     error::{AbiError, Failure},
-    executor::Home,
+    executor::{Home, poll_now},
     handles, json,
     queue::Ticket,
 };
@@ -210,6 +210,12 @@ pub(crate) fn notify(
             held: Some(outcome),
             restore: restore_outcome,
         };
+        if lease
+            .held()
+            .is_some_and(|outcome| poll_now(outcome.finished()).is_ready())
+        {
+            return Ok(());
+        }
         let _ = home.spawn(Box::pin(async move {
             if let Some(outcome) = lease.held() {
                 outcome.finished().await;
@@ -388,6 +394,12 @@ pub(crate) fn notify_body(
             held: Some(reader),
             restore: give_back,
         };
+        if lease
+            .held()
+            .is_some_and(|reader| poll_now(reader.fill_async()).is_ready())
+        {
+            return Ok(());
+        }
         let _ = home.spawn(Box::pin(async move {
             if let Some(reader) = lease.held() {
                 let _ = reader.fill_async().await;

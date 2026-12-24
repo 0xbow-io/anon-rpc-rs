@@ -94,6 +94,35 @@ fn a_finished_operation_posts_its_token_and_waits_without_blocking() {
     anon_rpc_worker_free(worker);
 }
 
+#[test]
+fn a_notify_that_finds_its_result_in_hand_posts_before_it_returns() {
+    const ROUNDS: u64 = 20;
+    let (worker, queue) = (direct_worker(), queue());
+    for token in 0..ROUNDS {
+        let operation = ready_operation(worker);
+        thread::sleep(SHORTLY);
+        assert_eq!(notify(operation, queue, token).0, ANON_RPC_STATUS_OK);
+        assert_eq!(take(queue, 0).1, [token], "the operation's token");
+        assert_eq!(wait(operation), (ANON_RPC_STATUS_OK, Value::Null));
+        anon_rpc_operation_free(operation);
+    }
+    for token in ROUNDS..2 * ROUNDS {
+        let operation = fetch(
+            worker,
+            &url(hold(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")),
+        );
+        let body = response_body(operation);
+        anon_rpc_operation_free(operation);
+        thread::sleep(SHORTLY);
+        assert_eq!(notify_body(body, queue, token).0, ANON_RPC_STATUS_OK);
+        assert_eq!(take(queue, 0).1, [token], "the body's token");
+        assert_eq!(read(body).1, b"ok");
+        anon_rpc_body_free(body);
+    }
+    anon_rpc_queue_free(queue);
+    anon_rpc_worker_free(worker);
+}
+
 fn held_server(released: Arc<AtomicBool>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();

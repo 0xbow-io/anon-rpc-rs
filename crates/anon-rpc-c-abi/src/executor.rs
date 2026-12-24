@@ -65,6 +65,12 @@ impl Wake for Parker {
     }
 }
 
+pub(crate) fn poll_now<F: Future>(future: F) -> Poll<F::Output> {
+    pin!(future)
+        .as_mut()
+        .poll(&mut Context::from_waker(Waker::noop()))
+}
+
 pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
     assert!(
         !on_a_loop(),
