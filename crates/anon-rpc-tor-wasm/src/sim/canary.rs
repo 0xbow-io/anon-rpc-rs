@@ -123,6 +123,10 @@ pub const PEER_CANARIES: &[Canary] = &[
         sentence: "A call joins a shared HTTP/2 connection that has carried calls in silence for 15 s.",
     },
     Canary {
+        name: "wasm-h2-joins-stale",
+        sentence: "A call joins an HTTP/2 connection idle for longer than IDLE_AGE_MS that no timer has closed yet.",
+    },
+    Canary {
         name: "wasm-window-given-early",
         sentence: "An HTTP/2 stream's window grows back when its data arrives, not when the reader takes it.",
     },

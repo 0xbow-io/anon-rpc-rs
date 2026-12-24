@@ -184,8 +184,10 @@ the server picks `h2`, with the native client's rules:
   one key offers and shares depends only on that key's calls.
 - A shared connection takes a new call while it isn't going away, holds
   fewer than `QUEUED_MAX` waiting calls, has heard from the server in
-  the last `PING_QUIET_MS` (15 s) while it carries calls, and has no PING
-  unanswered, even after its calls were cancelled. Calls past the
+  the last `PING_QUIET_MS` (15 s) while it carries calls, has no PING
+  unanswered, even after its calls were cancelled, and has been idle for
+  less than `IDLE_AGE_MS`, which the module checks itself, because no
+  timer may have run since. Calls past the
   server's stream limit wait on the connection and open in order.
 - An HTTP/2 connection that holds a call and hears nothing for 15 s
   sends a PING; after 30 s of quiet, its calls fail with code `timeout`
@@ -290,7 +292,9 @@ one call with 1.5 MiB that the host reads slowly, 8 to 16 KiB every 1 to
 body at once. A paced HTTP/1.1 stream gets no more than the Tor stream
 window until the module reports reads. No call may hold more unread
 bytes than its window allows, the slow call must be answered, and every
-other answered call on its HTTP/2 connection must end first. No call on an HTTP/2 connection may stay pending. Each isolation key and origin must check the chain
+other answered call on its HTTP/2 connection must end first. An HTTP/2
+connection idle for `IDLE_AGE_MS` takes no new call, even before a
+timer closes it. No call on an HTTP/2 connection may stay pending. Each isolation key and origin must check the chain
 exactly once in a burst while they fit in `KNOWN_CHAINS_MAX`; past it, an
 evicted chain is checked again, never more often than handshakes run.
 Later waves take the idle connections back, and each idle connection must
