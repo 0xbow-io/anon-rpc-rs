@@ -26,7 +26,7 @@ pub use args::Params;
 pub(crate) use time::parse as parse_time;
 
 pub(crate) const CONSENSUS_LEN_MAX: usize = 16 << 20;
-pub(crate) const DOCUMENTS_LEN_MAX: usize = 64 << 20;
+pub const DOCUMENTS_LEN_MAX: usize = 64 << 20;
 pub(crate) const RELAYS_MAX: usize = 1 << 16;
 pub(crate) const AUTHORITY_ENTRIES_MAX: usize = 64;
 pub(crate) const SIGNATURES_MAX: usize = 64;
@@ -39,7 +39,7 @@ pub(crate) const FAMILY_IDS_MAX: usize = 64;
 pub(crate) const PORT_RANGES_MAX: usize = 4096;
 
 pub(crate) const PRE_VALID_TOLERANCE_S: i64 = 86_400;
-pub(crate) const POST_VALID_TOLERANCE_S: i64 = 3 * 86_400;
+pub const POST_VALID_TOLERANCE_S: i64 = 3 * 86_400;
 
 const _: () = assert!(CONSENSUS_LEN_MAX <= DOCUMENTS_LEN_MAX);
 const _: () = assert!(RELAYS_MAX <= u32::MAX as usize);
