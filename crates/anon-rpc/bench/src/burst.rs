@@ -850,6 +850,7 @@ struct Measured {
     h2: u64,
     bytes_up: u64,
     bytes_down: u64,
+    retries: u32,
 }
 
 fn field(report: &str, name: &str) -> u64 {
@@ -860,8 +861,9 @@ fn field(report: &str, name: &str) -> u64 {
 }
 
 fn measure(client: &str, scenario: &str, ports: &str, counts: &Counts, timed: bool) -> Measured {
-    for _ in 0..HUNG_RETRIES {
-        if let Some(measured) = attempt(client, scenario, ports, counts, timed) {
+    for retries in 0..HUNG_RETRIES {
+        if let Some(mut measured) = attempt(client, scenario, ports, counts, timed) {
+            measured.retries = retries;
             return measured;
         }
         eprintln!("{client} {scenario}: a child hung and was retried");
@@ -906,6 +908,7 @@ fn attempt(
         h2: counts.h2.load(Ordering::SeqCst) - h2,
         bytes_up: counts.bytes_up.load(Ordering::SeqCst) - up,
         bytes_down: counts.bytes_down.load(Ordering::SeqCst) - down,
+        retries: 0,
     })
 }
 
@@ -991,11 +994,12 @@ fn row(client: &str, scenario: &str, ports: &str, counts: &Counts) {
     let h2 = per_round(&timed, &setup, rounds, |run| run.h2);
     let up = per_round(&timed, &setup, rounds, |run| run.bytes_up);
     let down = per_round(&timed, &setup, rounds, |run| run.bytes_down);
+    let retries: u32 = timed.iter().chain(&setup).map(|run| run.retries).sum();
     let streams = handshakes.max(1.0);
     let cells_up = (up / streams / CELL_BYTES).ceil() * streams;
     let cells_down = (down / streams / CELL_BYTES).ceil() * streams;
     println!(
-        "| {scenario} | {client} | {instructions:.0} | {allocations:.1} | {heap:.0} | {peak:.0} | {handshakes:.1} | {h2:.1} | {up:.0} | {down:.0} | {cells_up:.0} | {cells_down:.0} |"
+        "| {scenario} | {client} | {instructions:.0} | {allocations:.1} | {heap:.0} | {peak:.0} | {handshakes:.1} | {h2:.1} | {up:.0} | {down:.0} | {cells_up:.0} | {cells_down:.0} | {retries} |"
     );
 }
 
@@ -1025,9 +1029,9 @@ fn main() {
     }
     let only_client = arguments.first().map(String::as_str);
     println!(
-        "| scenario | client | instr/call | allocs/call | heap peak per call in round (idle: held per connection), B | process peak KiB | handshakes/round | h2 connections/round | bytes up/round | bytes down/round | cells up/round | cells down/round |"
+        "| scenario | client | instr/call | allocs/call | heap peak per call in round (idle: held per connection), B | process peak KiB | handshakes/round | h2 connections/round | bytes up/round | bytes down/round | cells up/round | cells down/round | hung children retried |"
     );
-    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     let only_scenario = arguments.get(1).map(String::as_str);
     for scenario in SCENARIOS {
         if only_scenario.is_some_and(|only| only.split(',').all(|one| one != scenario)) {
