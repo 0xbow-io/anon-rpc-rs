@@ -473,9 +473,13 @@ fn check_addressed(outcome: &Outcome) -> Result<(), String> {
                 open.addrport
             ));
         }
-        if observed.opened.contains_key(&request) && !begun.contains(&open.addrport.as_str()) {
+        let connected = observed
+            .opened
+            .get(&request)
+            .is_some_and(|stream| observed.connected.contains(&stream.0));
+        if connected && !begun.contains(&open.addrport.as_str()) {
             return Err(format!(
-                "{as_given:?} opened without a BEGIN for {:?}",
+                "{as_given:?} connected without a BEGIN for {:?}",
                 open.addrport
             ));
         }
