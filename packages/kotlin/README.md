@@ -136,7 +136,7 @@ Failures are `AnonRpcException` errors. `AnonRpcException` extends `IOException`
 
 `acceptLog()` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, and close. Up to 1,000 undelivered entries are kept.
 
-`TorConfig.default(context)` keeps Tor state in the app's no-backup directory and its cache in the app's cache directory. Each worker runs its own Tor client; the first one on a pair of directories writes the state, and the others read it. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
+`TorConfig.default(context)` keeps Tor state in the app's no-backup directory and its cache in the app's cache directory. Workers in one process on the same pair of directories share one Tor client, which closes with the last of them, and each still builds its own circuits and connections. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 Calls never block a coroutine dispatcher, and canceling a coroutine takes effect at once. One daemon thread, `anon-rpc-completions`, waits on the library's completion queue for every pending call and body read, and ends a second after the last one finishes. A streamed upload writes from a thread of its own.
 

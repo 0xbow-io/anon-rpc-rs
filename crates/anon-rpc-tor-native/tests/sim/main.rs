@@ -241,6 +241,43 @@ fn every_canary_is_caught() {
     );
 }
 
+type Mutation = (&'static str, fn(&mut Outcome));
+
+const SPAN_MUTATIONS: [Mutation; 3] = [
+    ("a group saw another's stream", |copy| {
+        let opens: Vec<_> = copy
+            .observed
+            .spans
+            .iter()
+            .filter(|span| (span.component, span.event) == ("stream", "open"))
+            .cloned()
+            .collect();
+        if let Some(group) = copy.observed.group_spans.first_mut() {
+            group.extend(opens.iter().cloned().chain(opens.first().cloned()));
+        }
+    }),
+    ("a group saw a client-wide span", |copy| {
+        let shared = copy
+            .observed
+            .spans
+            .iter()
+            .find(|span| span.component == "channel");
+        if let (Some(group), Some(span)) = (copy.observed.group_spans.first_mut(), shared) {
+            group.push(span.clone());
+        }
+    }),
+    ("a failed isolation saw a stream", |copy| {
+        let opened = copy
+            .observed
+            .spans
+            .iter()
+            .find(|span| span.component == "stream");
+        if let (Some(nobody), Some(span)) = (copy.observed.group_spans.last_mut(), opened) {
+            nobody.push(span.clone());
+        }
+    }),
+];
+
 #[test]
 fn the_comparator_sees_a_changed_run() {
     let seed = SEEDS
@@ -272,6 +309,9 @@ fn the_comparator_sees_a_changed_run() {
     });
     mutated("no ready event", &|copy| copy.observed.ready = 0);
     mutated("no spans", &|copy| copy.observed.spans.clear());
+    for (name, change) in SPAN_MUTATIONS {
+        mutated(name, &change);
+    }
     mutated("an echo differs", &|copy| {
         if let Some(opened) = copy.observed.opens.values_mut().next() {
             *opened = Opened::Echoed {

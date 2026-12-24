@@ -263,3 +263,45 @@ fn headers_refuse_more_than_their_bounds() {
         ErrorCode::Unsupported
     );
 }
+
+#[cfg(all(unix, feature = "tor"))]
+#[test]
+fn workers_share_a_tor_client_exactly_when_their_directories_resolve_alike() {
+    use anon_rpc::{TorConfig, vectors::same_tor_client};
+
+    let root = std::env::temp_dir().join(format!("anon-rpc-client-keys-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("real/state")).unwrap();
+    std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
+    let pair = |state: &str| TorConfig {
+        state_dir: root.join(state),
+        cache_dir: root.join("cache"),
+    };
+    let relative = std::path::absolute(".").unwrap();
+    let cases = [
+        ("real/state", "real/./state", true),
+        ("real/state", "real/state/", true),
+        ("real/state", "real//state", true),
+        ("real/state", "link/state", true),
+        ("real/state", "missing/../real/state", true),
+        ("real/state", "real/missing/../state", true),
+        ("state", "link/../state", true),
+        ("real/new", "link/new", true),
+        ("real/state", "real/other", false),
+        ("real/state", "state", false),
+    ];
+    for (first, second, shared) in cases {
+        let answer = same_tor_client(pair(first), pair(second)).unwrap();
+        assert_eq!(answer, shared, "{first} and {second}");
+    }
+    let near = TorConfig {
+        state_dir: "anon-rpc-missing-state".into(),
+        cache_dir: root.join("cache"),
+    };
+    let far = TorConfig {
+        state_dir: relative.join("anon-rpc-missing-state"),
+        cache_dir: root.join("cache"),
+    };
+    assert!(same_tor_client(near, far).unwrap(), "a relative path");
+    std::fs::remove_dir_all(&root).unwrap();
+}

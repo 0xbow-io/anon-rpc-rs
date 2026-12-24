@@ -11,6 +11,7 @@ pub const READ_BYTES: usize = 64 * 1_024;
 pub const WRITE_BYTES_MAX: usize = 64 * 1_024;
 pub const CREDITS_QUEUED_MAX: u32 = 2;
 pub const SUBSCRIBERS_MAX: usize = 64;
+pub const OWNERS_MAX: usize = 4_096;
 pub const EVENTS_QUEUE_MAX: u32 = 256;
 pub const BOOT_WAITERS_MAX: usize = 1_024;
 pub const STORAGE_JOBS_MAX: u32 = 32;

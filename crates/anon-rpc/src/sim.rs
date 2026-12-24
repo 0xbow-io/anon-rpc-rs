@@ -239,6 +239,46 @@ pub const CANARIES: &[Canary] = &[
         name: "mux-waiters-share-a-failure",
         sentence: "When the call leading a handshake fails, the calls waiting on it fail too.",
     },
+    Canary {
+        name: "registry-ignores-a-live-client",
+        sentence: "A worker starts a new Tor client although its directories already have a live one.",
+    },
+    Canary {
+        name: "worker-shares-the-client-isolation",
+        sentence: "A worker routes through the shared client's own isolation instead of drawing one.",
+    },
+    Canary {
+        name: "client-outlives-its-workers",
+        sentence: "A shared Tor client stays open after its last worker leaves.",
+    },
+    Canary {
+        name: "client-recovers-every-report",
+        sentence: "Every worker that reports corrupt state moves the state aside again.",
+    },
+    Canary {
+        name: "client-closes-on-every-leave",
+        sentence: "A shared Tor client closes when any worker leaves, under the workers still on it.",
+    },
+    Canary {
+        name: "client-retires-under-live-workers",
+        sentence: "A worker whose bootstrap fails closes the shared Tor client under the other workers on it.",
+    },
+    Canary {
+        name: "client-keeps-an-ended-driver",
+        sentence: "The shared client keeps handing out a Tor client whose driver has ended.",
+    },
+    Canary {
+        name: "register-drops-past-the-bound",
+        sentence: "A worker past the bound on one client runs on it unregistered.",
+    },
+    Canary {
+        name: "registry-hands-out-an-ended-actor",
+        sentence: "The registry hands a new worker the actor of a client whose actor has ended.",
+    },
+    Canary {
+        name: "registry-forgets-the-obsolete-version",
+        sentence: "A worker starts a Tor client after the Tor network called this version obsolete.",
+    },
 ];
 
 thread_local! {

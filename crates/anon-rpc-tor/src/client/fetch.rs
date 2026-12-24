@@ -5,7 +5,7 @@ use core::net::SocketAddr;
 
 use super::circ::{CircId, Launch, Purpose, circuit_params};
 use super::netdir::{HopKind, HopSpec};
-use super::span::Component;
+use super::span::{Component, Scope};
 use super::{Client, Transport, Work};
 use crate::congestion::flow::StreamFlow;
 use crate::dirclient::{self, Encoding};
@@ -374,6 +374,20 @@ pub(crate) fn decode_response(response: &[u8], anonymized: bool) -> Result<Vec<u
 }
 
 impl<T: Transport> Client<T> {
+    fn fetch_scope(&self, doc: &Doc) -> Scope {
+        match doc {
+            Doc::OnionDescriptor(_, connect) => self.onion_scope(*connect),
+            _ => Scope::Client,
+        }
+    }
+
+    fn fetch_scope_of(&self, id: FetchId) -> Scope {
+        self.fetches
+            .map
+            .get(&id)
+            .map_or(Scope::Unattributed, |fetch| self.fetch_scope(&fetch.doc))
+    }
+
     pub(crate) fn start_fetch(&mut self, doc: Doc, source: Source) -> Result<(), Kind> {
         if self.fetches.map.len() >= FETCHES_MAX {
             return Err(Kind::TransientFailure);
@@ -436,9 +450,10 @@ impl<T: Transport> Client<T> {
             body: Vec::new(),
             flow: None,
         };
+        let scope = self.fetch_scope(&fetch.doc);
         self.fetches.map.insert(id, fetch);
         assert!(self.fetches.map.len() <= FETCHES_MAX);
-        self.span(Component::Fetch, "start", "");
+        self.span_scoped(scope, Component::Fetch, "start", 0, "");
         self.serve_fetches();
         Ok(())
     }
@@ -502,7 +517,8 @@ impl<T: Transport> Client<T> {
         let early = fetch.doc != Doc::Consensus && !sim_canary!("client-dir-waits-for-connected");
         let (connecting, waited_ms) = waiting.begun(stream_id, now_ms, early);
         fetch.phase = FetchPhase::AwaitConnected(connecting);
-        self.span_elapsed(Component::Fetch, "circuit-wait", waited_ms, "");
+        let scope = self.fetch_scope_of(id);
+        self.span_scoped(scope, Component::Fetch, "circuit-wait", waited_ms, "");
         if early {
             self.send_request(id, circ, hop, stream_id);
         }
@@ -622,7 +638,8 @@ impl<T: Transport> Client<T> {
             return true;
         }
         let fetched_ms = self.now.mono_ms.saturating_sub(reading.started_ms);
-        self.span_elapsed(Component::Fetch, fetch.doc.name(), fetched_ms, "");
+        let scope = self.fetch_scope(&fetch.doc);
+        self.span_scoped(scope, Component::Fetch, fetch.doc.name(), fetched_ms, "");
         let mut decoded = decode_response(&fetch.body, fetch.doc.anonymized());
         if let (Doc::Consensus, Ok(kept)) = (&fetch.doc, &mut decoded) {
             kept.shrink_to_fit();
@@ -638,7 +655,8 @@ impl<T: Transport> Client<T> {
         if let Some(stream_id) = fetch.phase.stream_id() {
             self.forget_stream(fetch.circ, stream_id);
         }
-        self.span(Component::Fetch, "failed", error.kind().name());
+        let scope = self.fetch_scope(&fetch.doc);
+        self.span_scoped(scope, Component::Fetch, "failed", 0, error.kind().name());
         self.defer(Work::FetchDone(fetch.doc, fetch.source, Err(error)));
     }
 
@@ -722,7 +740,8 @@ impl<T: Transport> Client<T> {
         let Some(fetch) = self.fetches.map.remove(&id) else {
             return;
         };
-        self.span(Component::Fetch, "cancelled", fetch.doc.name());
+        let scope = self.fetch_scope(&fetch.doc);
+        self.span_scoped(scope, Component::Fetch, "cancelled", 0, fetch.doc.name());
         let Some(stream_id) = fetch.phase.stream_id() else {
             return;
         };

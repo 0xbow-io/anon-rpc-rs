@@ -51,6 +51,14 @@ pub trait Tor: Send + Sync + 'static {
     fn notes(&self) -> Notes {
         Box::pin(NoNotes)
     }
+
+    fn close(&self) -> BoxFuture<()> {
+        Box::pin(async {})
+    }
+
+    fn ended(&self) -> bool {
+        false
+    }
 }
 
 pub struct NoEvents;

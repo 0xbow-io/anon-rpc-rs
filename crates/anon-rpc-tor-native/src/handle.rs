@@ -18,9 +18,10 @@ use crate::stream::TorStream;
 
 pub(crate) enum Command {
     Bootstrap(oneshot::Sender<Result<(), Failure>>),
-    Subscribe(mpsc::Sender<Event>),
+    Subscribe(mpsc::Sender<Event>, u64),
     Open {
         isolation: u64,
+        owner: u64,
         target: Target,
         mailbox: mpsc::Sender<Command>,
         reply: oneshot::Sender<Result<TorStream, Failure>>,
@@ -37,11 +38,15 @@ pub(crate) enum Command {
     Close(oneshot::Sender<()>),
 }
 
+pub(crate) const WHOLE_CLIENT: u64 = 0;
+pub(crate) const NOBODY: u64 = u64::MAX;
+
 #[derive(Clone)]
 pub struct Tor {
     mailbox: mpsc::Sender<Command>,
     net: Arc<dyn Net>,
     isolation: Result<u64, Failure>,
+    owner: u64,
     armed: Option<&'static str>,
 }
 
@@ -100,6 +105,7 @@ impl Tor {
             mailbox,
             net: Arc::clone(&net),
             isolation: Ok(0),
+            owner: WHOLE_CLIENT,
             armed,
         };
         let parts = Parts {
@@ -119,8 +125,20 @@ impl Tor {
         } else {
             draw_u64(&*self.net)
         };
+        let owner = match (&isolation, self.owner) {
+            (Err(_), WHOLE_CLIENT)
+                if !sim_canary!(self.armed, "failed-isolation-sees-every-span") =>
+            {
+                NOBODY
+            }
+            (Ok(isolation), WHOLE_CLIENT | NOBODY) => {
+                (*isolation).clamp(WHOLE_CLIENT + 1, NOBODY - 1)
+            }
+            _ => self.owner,
+        };
         Tor {
             isolation,
+            owner,
             ..self.clone()
         }
     }
@@ -132,6 +150,10 @@ impl Tor {
     pub fn boot_waiting(&self) -> BoxFuture<Option<Failure>> {
         let mailbox = self.mailbox.clone();
         Box::pin(async move { ask(mailbox, Command::BootWaiting).await.flatten() })
+    }
+
+    pub fn ended(&self) -> bool {
+        matches!(self.mailbox.try_send(&mut None), Poll::Ready(Err(_)))
     }
 
     pub fn bootstrap(&self) -> BoxFuture<Result<(), Failure>> {
@@ -147,7 +169,7 @@ impl Tor {
         let (sender, receiver) = mpsc::channel(EVENTS_QUEUE_MAX);
         Events {
             mailbox: Some(self.mailbox.clone()),
-            subscribe: Some(Command::Subscribe(sender)),
+            subscribe: Some(Command::Subscribe(sender, self.owner)),
             receiver,
         }
     }
@@ -158,12 +180,13 @@ impl Tor {
             host: host.to_owned(),
             port,
         };
-        let isolation = self.isolation.clone();
+        let (isolation, owner) = (self.isolation.clone(), self.owner);
         Box::pin(async move {
             let isolation = isolation?;
             let stream_mailbox = mailbox.clone();
             ask(mailbox, |reply| Command::Open {
                 isolation,
+                owner,
                 target,
                 mailbox: stream_mailbox,
                 reply,

@@ -23,11 +23,12 @@ The handle's methods:
 | --- | --- |
 | `Tor::start(net, config, dirs)` | Spawns the driver with file storage under `dirs` and the link TLS of `tls-client-floor`. |
 | `Tor::start_with(net, config, storage, transport)` | Spawns the driver with the storage and link transport you give it. The simulation uses this. |
-| `isolated()` | A handle with a fresh isolation key. Its streams never share a circuit with another key's. |
+| `isolated()` | A handle with a fresh isolation key. Its streams never share a circuit with another key's. A handle isolated from the one `start` returned owns its key; a handle isolated from that one shares its owner. A handle whose key couldn't be drawn, because the entropy source failed, owns nothing; its opens fail, and a handle isolated from it owns its own key. |
 | `bootstrap()` | Resolves when the client has a usable directory, or with the failure that blocked it. A second call after a failure starts again. |
-| `events()` | Progress text, every span the client and the driver record, `Ready`, and `Blocked` with its failure. |
+| `events()` | Progress text, spans, `Ready`, and `Blocked` with its failure. On the handle that `start` returned, the spans are every span the client and the driver record. On an isolated handle, they are the client-wide spans, such as bootstrap, storage and directory fetches, and those of the keys its owner opened streams on, onion descriptor fetches included. The spans of other owners' keys, those the client attributes to no key, and those of the parts all owners share are left out: channels, guard reports, the reset of the circuit build timeouts, and the driver's `net` spans. Circuit spans carry no circuit id, which is numbered across the whole client. A handle that owns nothing gets the client-wide spans only. |
 | `connect(host, port)` | A `TorStream`, a poll-loop `ByteStream`, to `host:port` or to a `.onion` service. |
 | `recover()` | Moves every state file that exists, `guards` and `build-times`, aside to `<name>.<n>`, whichever one failed to load, and returns a message per move. It returns `None` when another process holds the state lock, on a disk error, when no free `<name>.<n>` is left, or when the recover queue is full. |
+| `ended()` | Whether the driver has ended, because its task panicked, its loop shut down or `close` finished. A shared client's owner checks it to retire a dead client. |
 | `close()` | Starts the writes of any state still waiting, then ends the driver when they finish or after `FLUSH_MS_MAX`. Pending opens and bootstraps resolve with `Failure::Closed` at once, and later commands are refused with it. Dropping every handle does the same. |
 
 `Failure` carries the client's `Kind`. `Failure::tor_kind()` names it as Arti's
@@ -60,7 +61,7 @@ the client's outputs:
 | `Send`, `Close` | Queue bytes on the socket, or drop it. |
 | `WakeAt` | Replace the timer. When it fires, the client gets a `Tick`. |
 | `Load`, `Store` | Ask storage, then feed `Loaded` or `Stored` with a typed error. |
-| `Progress`, `Span` | Publish an event to every subscriber. |
+| `Progress`, `Span` | Publish an event to every subscriber, or a span to the subscribers that see it. |
 | `Opened`, `Data`, `Ended` | Hand the stream to the caller and move its bytes. |
 | `Bootstrapped`, `Failed` | Resolve the bootstraps and opens that wait on them. |
 
@@ -156,6 +157,7 @@ bound returns a typed failure or ends the one stream or socket that hit it.
 | `CREDITS_QUEUED_MAX` | 2 grants per stream | Further room joins the next grant. |
 | `SUBSCRIBERS_MAX` | 64 subscribers | A new subscriber's events end at once. |
 | `EVENTS_QUEUE_MAX` | 256 events per subscriber | Events for a subscriber that falls behind are dropped. |
+| `OWNERS_MAX` | 4,096 isolation keys | The driver forgets the owner of the key whose last open is oldest; that key's spans reach only the handle `start` returned until its next open. The driver also forgets an owner's keys when the last of its subscriptions ends. |
 | `STORED_BYTES_MAX` | 64 MiB per file | The read fails with `DiskError::TooLarge`. |
 
 `CONNECT_MS_MAX` matches the timeout Arti puts on a direct channel, which
@@ -220,6 +222,7 @@ replay to the same digest twice. The verdict checks:
 - Circuit isolation, from the relays' log of stream starts.
 - The failure kind for each fault.
 - Spans from every component.
+- No isolated handle's events carry a span another handle's keys caused: for each span other than the client-wide `boot`, `client`, `fetch` (except `fetch-onion-descriptor`), `storage` and `store` spans, the groups together see no more than the handle `start` returned. No group sees a channel, `net`, guard-report or timeout-reset span, or a circuit id. A handle drawn while the entropy source fails sees only client-wide spans.
 - The stored files.
 - The store failure on a full disk.
 - A consensus refresh while idle.
@@ -240,6 +243,8 @@ Each canary in `src/sim.rs` arms one driver mistake:
 - A link handshake that runs past `CONNECT_MS_MAX`.
 - A dropped `WakeAt`.
 - Merged isolation keys.
+- Spans sent to every owner.
+- A handle whose isolation draw failed getting every owner's spans.
 - Data dropped for a full stream.
 - A write past the room in the client's outbox.
 - A permission failure reported as an access failure.

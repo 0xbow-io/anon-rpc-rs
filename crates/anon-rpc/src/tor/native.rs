@@ -1,5 +1,6 @@
 use std::{
-    path::PathBuf,
+    ffi::OsString,
+    path::{Path, PathBuf},
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
@@ -8,7 +9,9 @@ use std::{
 use anon_rpc_tor_native::{Config, Dirs, Event, Failure};
 use poll_loop::{BoxFuture, ByteStream, Net};
 
-use super::{Events, Notes, SharedClient, Source, Tor, TorError};
+use super::{
+    Events, Notes, SharedClient, Source, Tor, TorError, registry::Registry, retire_current,
+};
 use crate::{Error, ErrorCode, LogEntry, body::Stream};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -55,6 +58,14 @@ impl Tor for anon_rpc_tor_native::Tor {
 
     fn notes(&self) -> Notes {
         Box::pin(Spans(self.events()))
+    }
+
+    fn close(&self) -> BoxFuture<()> {
+        anon_rpc_tor_native::Tor::close(self)
+    }
+
+    fn ended(&self) -> bool {
+        anon_rpc_tor_native::Tor::ended(self)
     }
 }
 
@@ -125,6 +136,45 @@ pub fn failure_error(failure: &Failure) -> Error {
     super::classify(tor_error(failure))
 }
 
+static CLIENTS: Registry<TorConfig> = Registry::new();
+
+impl TorConfig {
+    fn key(&self) -> TorConfig {
+        TorConfig {
+            state_dir: canonical(&self.state_dir),
+            cache_dir: canonical(&self.cache_dir),
+        }
+    }
+}
+
+fn canonical(dir: &Path) -> PathBuf {
+    let absolute = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let mut missing = Vec::new();
+    // Bound: each turn moves one component up the path, which has finitely many.
+    for found in absolute.ancestors() {
+        if let Ok(resolved) = found.canonicalize() {
+            return lexical(resolved, missing.iter().rev());
+        }
+        if let Some(name) = found.file_name() {
+            missing.push(name.to_owned());
+        } else if found.parent().is_some() {
+            missing.push(OsString::from(".."));
+        }
+    }
+    absolute
+}
+
+fn lexical<'a>(mut path: PathBuf, rest: impl Iterator<Item = &'a OsString>) -> PathBuf {
+    for name in rest {
+        if name == ".." {
+            path.pop();
+        } else {
+            path.push(name);
+        }
+    }
+    path
+}
+
 struct NativeSource {
     net: Arc<dyn Net>,
     dirs: Dirs,
@@ -133,6 +183,9 @@ struct NativeSource {
 
 impl Source for NativeSource {
     fn create(&mut self) -> Result<Arc<dyn Tor>, TorError> {
+        if CLIENTS.is_obsolete() {
+            return Err(super::obsolete_tor_error());
+        }
         let tor = anon_rpc_tor_native::Tor::start(
             self.net.clone(),
             Config::tor_network(),
@@ -143,22 +196,21 @@ impl Source for NativeSource {
         Ok(Arc::new(tor))
     }
 
-    fn recover(
-        &mut self,
-        poisoned: Arc<dyn Tor>,
-        current: &mut Option<Arc<dyn Tor>>,
-    ) -> BoxFuture<Option<Vec<String>>> {
-        let stale = current
-            .as_ref()
-            .is_some_and(|tor| !Arc::ptr_eq(tor, &poisoned));
-        match (&self.base, stale) {
-            (_, true) => Box::pin(std::future::ready(Some(Vec::new()))),
-            (Some(base), false) => base.recover(),
-            (None, false) => Box::pin(std::future::ready(None)),
+    fn recover(&mut self, _current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<Option<Vec<String>>> {
+        match &self.base {
+            Some(base) => base.recover(),
+            None => Box::pin(std::future::ready(None)),
         }
     }
 
-    fn obsolete(&mut self) {}
+    fn retire(&mut self, current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<()> {
+        self.base = None;
+        retire_current(current)
+    }
+
+    fn obsolete(&mut self) {
+        CLIENTS.obsolete();
+    }
 }
 
 pub(crate) fn client(
@@ -166,17 +218,30 @@ pub(crate) fn client(
     config: TorConfig,
 ) -> Result<(SharedClient, Vec<String>), Error> {
     crate::paths::check([config.state_dir.as_path(), config.cache_dir.as_path()])?;
-    let mut source = NativeSource {
-        net: net.clone(),
-        dirs: Dirs {
-            state_dir: config.state_dir,
-            cache_dir: config.cache_dir,
-        },
-        base: None,
+    let shared = CLIENTS.client(config.key(), || {
+        let source = NativeSource {
+            net: net.clone(),
+            dirs: Dirs {
+                state_dir: config.state_dir,
+                cache_dir: config.cache_dir,
+            },
+            base: None,
+        };
+        SharedClient::spawned(source, &**net)
+    })?;
+    Ok((shared, Vec::new()))
+}
+
+#[cfg(feature = "test-route")]
+pub fn same_tor_client(first: TorConfig, second: TorConfig) -> Result<bool, Error> {
+    let config = poll_loop::RuntimeConfig {
+        name: "anon-rpc-client-vectors".to_owned(),
+        storage_dir: None,
     };
-    let tor = source.create().map_err(super::classify)?;
-    let (client, actor) = SharedClient::actor(Some(tor), source);
-    net.spawn(actor)
-        .map_err(|_| Error::new(ErrorCode::QueueFull, "the network loop is full"))?;
-    Ok((client, Vec::new()))
+    let runtime = poll_loop::Runtime::start(config)
+        .map_err(|_| Error::new(ErrorCode::InternalError, "cannot start a network thread"))?;
+    let net: Arc<dyn Net> = Arc::new(runtime);
+    let (first, _) = client(&net, first)?;
+    let (second, _) = client(&net, second)?;
+    Ok(Arc::ptr_eq(&first.mailbox, &second.mailbox))
 }

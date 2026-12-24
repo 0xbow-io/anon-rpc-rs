@@ -79,7 +79,7 @@ pub mod vectors {
     pub use crate::error::TOR_EXIT_FAILURE_KINDS;
     pub use crate::policy::is_global;
     pub use crate::replacing::{Outcome, RouteHealth, host_of};
-    pub use crate::tor::{Events, NoEvents, Tor, TorError};
+    pub use crate::tor::{Clients, Events, NoEvents, SharedClients, Tor, TorError};
     #[cfg(feature = "tor")]
-    pub use crate::tor::{failure_error, tor_error};
+    pub use crate::tor::{failure_error, same_tor_client, tor_error};
 }

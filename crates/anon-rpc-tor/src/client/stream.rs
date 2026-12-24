@@ -415,12 +415,16 @@ impl<T: Transport> Client<T> {
         }
     }
 
+    fn stream_span(&mut self, isolation: IsolationKey, event: &'static str, detail: &str) {
+        self.span_in(Some(isolation), Component::Stream, event, 0, detail);
+    }
+
     fn give_up(&mut self, pending: &PendingOpen, kind: Kind, detail: &str) {
         let Some(id) = pending.resumed() else {
             return self.fail(Some(pending.request), kind, detail);
         };
         if self.streams.detached(id) {
-            self.span(Component::Stream, "failed", kind.name());
+            self.stream_span(pending.isolation, "failed", kind.name());
             if let Some(stream) = self.streams.map.get_mut(&id) {
                 stream.phase = StreamPhase::Ended;
             }
@@ -482,7 +486,7 @@ impl<T: Transport> Client<T> {
                 Ok(circ) => {
                     if pending.attempts > 0 {
                         let attempt = alloc::format!("{}", pending.attempts + 1);
-                        self.span(Component::Stream, "relaunch", &attempt);
+                        self.stream_span(pending.isolation, "relaunch", &attempt);
                     }
                     pending.attempts += 1;
                     pending.circ = Some(circ);
@@ -589,7 +593,7 @@ impl<T: Transport> Client<T> {
             circ.dirty_since_ms.get_or_insert(now_ms);
         }
         let detail = self.circuit_detail(circ);
-        self.span(Component::Stream, "begin", &detail);
+        self.stream_span(pending.isolation, "begin", &detail);
         let early = self.early_flow(circ, &pending);
         pending.wake_ms = Some(answer_by_ms(&pending, now_ms));
         pending.begins = pending.begins.saturating_add(1);
@@ -687,7 +691,7 @@ impl<T: Transport> Client<T> {
             .and_then(|c| Some((c.conn, c.wire()?)))
             .and_then(|(conn, wire)| self.tunnel_streams(conn, wire))
             .map_or(0, |streams| streams.len());
-        format!("circ={} streams={streams}", circ.0)
+        format!("streams={streams}")
     }
 
     fn tunnel_streams(&mut self, conn: ConnId, wire: u32) -> Option<&mut crate::stream::StreamMap> {
@@ -736,14 +740,17 @@ impl<T: Transport> Client<T> {
         let (StreamPhase::Connecting(connecting), Some(flow)) = (phase, flow) else {
             return self.end_stream(id, Some(Kind::TorProtocolViolation));
         };
-        let requested_ms = connecting.pending.requested_ms;
+        let (requested_ms, isolation) = (
+            connecting.pending.requested_ms,
+            connecting.pending.isolation,
+        );
         let (open, request, sent) = connecting.connected(flow);
         stream.phase = StreamPhase::Open(open);
         assert!(sent <= stream.outbox.len());
         stream.outbox.drain(..sent);
         crate::wire::release_deque(&mut stream.outbox);
         let open_ms = self.now.mono_ms.saturating_sub(requested_ms);
-        self.span_elapsed(Component::Stream, "open", open_ms, "");
+        self.span_in(Some(isolation), Component::Stream, "open", open_ms, "");
         if let Some(request) = request {
             self.emit(Output::Opened {
                 request,
@@ -1041,7 +1048,7 @@ impl<T: Transport> Client<T> {
         if let Some(circ) = self.circs.get_mut(stream.circ) {
             circ.exit_stalled = true;
         }
-        self.span(Component::Stream, "exit-timeout", "");
+        self.stream_span(connecting.pending.isolation, "exit-timeout", "");
         let Connecting {
             mut pending, early, ..
         } = connecting;
