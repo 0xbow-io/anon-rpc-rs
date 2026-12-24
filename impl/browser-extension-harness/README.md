@@ -190,7 +190,7 @@ carries it twice: about 18 KB minified and gzipped.
 
 Copy only the assets each browser uses: `sandbox.html` and `sandbox.js` for
 both, and `offscreen.html` and `offscreen.js` only for Chromium. A Firefox
-build that copies the whole directory carries about 160 KB that it never
+build that copies the whole directory carries about 177 KB that it never
 loads.
 
 The Firefox manifest differs from Chrome's in three places:
@@ -410,8 +410,13 @@ Two behaviors on Chromium are incomplete by design:
   `Uint8Array` cross directly, but it depends on a manifest key the integrator
   sets and on the Chrome version. Base64 works in every case, so the harness
   uses it.
-- **Errors cross as their name, message, and `code`.** A `TypeError`, a
-  `SpecifierChainError` (with its chain IDs), and a `WorkerHashMismatchError`
-  (with its hashes) are rebuilt as those classes. Any other error arrives as an
-  `Error`, so branch on `name` or `code`; `instanceof` doesn't match its
+- **Errors cross as their name, message, and `code`.** A failed call also
+  carries its error's §8 details, such as tor-js's `torKind`, so
+  `isTorExitFailure(error)` works on it. A `SpecifierChainError` (with its
+  chain IDs) and a `WorkerHashMismatchError` (with its hashes) are rebuilt as
+  those classes. The service worker checks the address, `expectedWorkerHash`,
+  `config`, and a `fetch` call's `init` entries itself, so those failures
+  keep their `TypeError` class. Any other error, including a `TypeError`
+  raised in the offscreen document, arrives as an `RpcError` with the original
+  `name`. Branch on `name` or `code`, because `instanceof` doesn't match its
   original class.
