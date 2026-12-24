@@ -4,7 +4,7 @@ The native packages send every request over a Tor client that this repository wr
 
 The browser lanes are JavaScript harnesses and keep running bundles by address: the web harness, the browser extension harness, and React Native on the web. A browser gets §6 isolation from a Web Worker in a null-origin iframe.
 
-Releases up to 0.4.0-beta.3 ran worker bundles natively, in an embedded QuickJS interpreter. That host is gone. It can return if a network ships a bundle that needs no WebAssembly, which QuickJS doesn't provide. The rest of this page records what the native host learned, for that case.
+Releases up to 0.4.0-beta.3 ran worker bundles natively, in an embedded QuickJS interpreter, which provides no WebAssembly. The rest of this page records what that host found about confining a worker outside the browser, for anyone who builds a native harness.
 
 ## Node's permission model is not a boundary
 
