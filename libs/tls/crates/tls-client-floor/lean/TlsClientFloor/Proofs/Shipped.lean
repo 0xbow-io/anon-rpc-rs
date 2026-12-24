@@ -6,14 +6,16 @@ import TlsClient.Proofs.Authentication
 /-!
 # The client the SDK ships
 
-`Client` over `Floor<E>`, with a trust store that tries its `Roots` first and a second store after
-them. `started` and `connected` are tls-client's theorems for this client, with every primitive's
+`Client` over `Floor<E>`, with a trust store that tries its `RootStore` first and a second store
+after it. `started` and `connected` are tls-client's theorems for this client, with every primitive's
 law discharged by its crate's proofs. What they still assume:
 
 - `EntropyLaw`: the entropy source returns and fills the buffer it is given, and the ML-KEM seeds
   it gives stay within SampleNTT's bound.
-- `TrustLaw` for the second store. `Roots` meets it, so a system whose anchors are read into
-  `Roots` needs nothing more.
+- The prepared and the added roots of the first store together fit in one vector. A store with
+  only one of the two meets this by its type.
+- `TrustLaw` for the second store. `RootStore` meets it, so a system whose anchors are read into
+  one needs nothing more.
 -/
 
 open Aeneas Aeneas.Std Result
@@ -84,15 +86,17 @@ def presented (c : Tls.Spec.Certificate) : List Bytes := c.entries.map fun x => 
 abbrev storeInst {S : Type} (sinst : _root_.tls_client.verify.ServerVerifier S) :=
   _root_.tls_client.alloc.sync.Arc.Insts.Tls_clientVerifyServerVerifier
     (_root_.tls_client.verify.Either.Insts.Tls_clientVerifyServerVerifier
-      _root_.tls_client.roots.Roots.Insts.Tls_clientVerifyServerVerifier sinst)
+      _root_.tls_client.roots.RootStore.Insts.Tls_clientVerifyServerVerifier sinst)
 
 /-- The shipped trust store accepts what path validation accepts under the anchors of `roots`, and
 what `second` accepts. -/
 theorem store_law {S : Type} {sinst : _root_.tls_client.verify.ServerVerifier S} {answer : Answer}
-    {roots : _root_.tls_client.roots.Roots} {anchors : List TrustAnchor} {second : S}
-    (hr : RootsRep roots anchors) (hs : TrustLaw sinst second answer) :
+    {roots : _root_.tls_client.roots.RootStore} {anchors : List TrustAnchor} {second : S}
+    (hr : RootsRep roots anchors)
+    (hroom : roots.prepared.val.length + roots.list.val.length ≤ Usize.max)
+    (hs : TrustLaw sinst second answer) :
     TrustLaw (storeInst sinst) ⟨roots, second⟩ (either (verifyServer anchors) answer) :=
-  arc_law (either_law (roots_law hr) hs)
+  arc_law (either_law (roots_law hr hroom) hs)
 
 /-- **The shipped client authenticates its server.** When `is_connected` returns `true`, RFC 9846's
 client is connected after the same octets, reads and writes under the same traffic secrets, and the
@@ -229,12 +233,14 @@ Until then the caller has read no application data. -/
 theorem shipped {E S : Type} {e : Entropy E} {sinst : _root_.tls_client.verify.ServerVerifier S}
     {p : Floor E} {answer : Answer} {anchors : List TrustAnchor}
     {config : _root_.tls_client.client.Config
-      (_root_.tls_client.verify.Either _root_.tls_client.roots.Roots S)}
+      (_root_.tls_client.verify.Either _root_.tls_client.roots.RootStore S)}
     {server : _root_.tls_client.client.ServerName}
     {x : _root_.tls_client.client.Client (Floor E) _ hash.Hash record.Key kex.EcdhKey kex.KemKey}
     {rcv dlv : ByteArray} (hf : EntropyLaw e p.entropy)
-    (hr : RootsRep config.verifier.first anchors) (hs : TrustLaw sinst config.verifier.second
-      answer)
+    (hr : RootsRep config.verifier.first anchors)
+    (hroom : config.verifier.first.prepared.val.length + config.verifier.first.list.val.length ≤
+      Usize.max)
+    (hs : TrustLaw sinst config.verifier.second answer)
     (hx : Used e (storeInst sinst) p config server x rcv dlv) :
     (_root_.tls_client.client.Client.is_connected (floor e) (authenticator e (storeInst sinst)) x =
         ok true → ∃ h c est, FirstHello config h ∧ c.session = .connected est ∧
@@ -250,7 +256,7 @@ theorem shipped {E S : Type} {e : Entropy E} {sinst : _root_.tls_client.verify.S
           answer ee inters (dateTime config.time) (refOfServer server) = .ok ())) ∧
     (_root_.tls_client.client.Client.is_connected (floor e) (authenticator e (storeInst sinst)) x ≠
         ok true → dlv = ByteArray.empty) := by
-  obtain ⟨h, c, h1, h2⟩ := used_runs hf (store_law hr hs) hx
+  obtain ⟨h, c, h1, h2⟩ := used_runs hf (store_law hr hroom hs) hx
   refine ⟨fun hc => ?_, fun hc => ?_⟩
   · obtain ⟨est, h3⟩ := connected h2 hc
     exact ⟨h, c, est, h1, h3⟩

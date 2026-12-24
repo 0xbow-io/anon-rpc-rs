@@ -490,6 +490,57 @@ fn frame_level(violation: Violation) -> bool {
     }
 }
 
+/// The header block of a unit: its fragments, without padding or priority.
+fn block_of(unit: &[u8]) -> Option<Vec<u8>> {
+    let mut block = Vec::new();
+    let mut at = 0;
+    while at < unit.len() {
+        let length = usize::from(unit[at]) << 16
+            | usize::from(unit[at + 1]) << 8
+            | usize::from(unit[at + 2]);
+        let (kind, flags) = (unit[at + 3], unit[at + 4]);
+        let mut fragment = &unit[at + 9..at + 9 + length];
+        if kind == 0x1 {
+            if flags & 0x8 != 0 {
+                let (&padding, rest) = fragment.split_first()?;
+                fragment = rest.get(..rest.len().checked_sub(usize::from(padding))?)?;
+            }
+            if flags & 0x20 != 0 {
+                fragment = fragment.get(5..)?;
+            }
+        }
+        block.extend_from_slice(fragment);
+        at += 9 + length;
+    }
+    Some(block)
+}
+
+/// Whether the first field h2's HPACK decoder refuses is on a stream the server had closed. h2
+/// ends the connection for it. To http2 it is a malformed response, and a closed stream has none.
+fn refuses_field_after_close(input: &[u8], units: &[(usize, usize, u8)]) -> bool {
+    let mut decoder = Decoder::new();
+    let mut closed = Vec::new();
+    for &(start, end, kind) in units {
+        let stream = &input[start + 5..start + 9];
+        if kind == 0x1 {
+            let mut fields = Fields::new();
+            let Some(block) = block_of(&input[start..end]) else {
+                return false;
+            };
+            if decoder.decode(&block, &mut fields, LIST_BYTES).is_err() {
+                return false;
+            }
+            if h2_refuses(&lines(&fields)) {
+                return closed.contains(&stream);
+            }
+        }
+        if kind == 0x3 || (matches!(kind, 0x0 | 0x1) && input[start + 4] & 0x1 != 0) {
+            closed.push(stream);
+        }
+    }
+    false
+}
+
 fn compare_with_h2(input: &[u8], ours: &Run, counts: &mut Counts) {
     let units = units(input);
     let unfinished = units.last().is_some_and(|unit| unit.2 == UNFINISHED);
@@ -511,7 +562,7 @@ fn compare_with_h2(input: &[u8], ours: &Run, counts: &mut Counts) {
         );
         counts.reach(5, at as u64);
     }
-    if h2_away && zero_stream_increment {
+    if h2_away && (zero_stream_increment || refuses_field_after_close(input, &units)) {
         counts.reach(6, 0);
     } else if h2_away && !unfinished {
         assert!(
