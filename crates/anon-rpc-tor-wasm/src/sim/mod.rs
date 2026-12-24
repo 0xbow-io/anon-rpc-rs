@@ -243,6 +243,18 @@ fn drops(seed: u64, gateways: &[Fault]) -> Option<Drops> {
     })
 }
 
+const EARLY_ONE_IN: u64 = 4;
+const LATE_EARLY_ONE_IN: u64 = 16;
+const EARLY_MS_MAX: u64 = 2_000;
+
+fn early_ms(drbg: &mut Drbg) -> u64 {
+    if drbg.draw(LATE_EARLY_ONE_IN) == 0 {
+        1 + drbg.draw(EARLY_MS_MAX)
+    } else {
+        u64::from(drbg.draw(EARLY_ONE_IN) == 0)
+    }
+}
+
 fn maybe(drbg: &mut Drbg, one_in: u64, bound: u64) -> Option<u64> {
     (drbg.draw(one_in) == 0).then(|| drbg.draw(bound))
 }
@@ -406,6 +418,8 @@ struct World<'f> {
     seq: u64,
     queue: BTreeMap<(u64, u64), Step>,
     timer_ms: Option<u64>,
+    early: Drbg,
+    early_ms: u64,
     streams: BTreeMap<StreamId, Stream>,
     store: Store,
     used: Vec<u8>,
@@ -472,6 +486,7 @@ pub fn judge_plan(seed: u64, plan: &Plan, fixture: &Fixture) -> Result<Verdict, 
 
 impl<'f> World<'f> {
     fn new(seed: u64, plan: Plan, fixture: &'f Fixture) -> Self {
+        let early = drbg(seed, b'e');
         let mut drbg = drbg(seed, b'w');
         let offset_ms = drbg.draw(3_600_000);
         let base_s = if plan.stale {
@@ -502,6 +517,8 @@ impl<'f> World<'f> {
             seq: 0,
             queue: BTreeMap::new(),
             timer_ms: None,
+            early,
+            early_ms: 0,
             streams: BTreeMap::new(),
             store,
             used: Vec::new(),
@@ -649,7 +666,10 @@ impl<'f> World<'f> {
                 self.usable_events += 1;
             }
             let next = self.queue.first_key_value().map(|(&(at_ms, _), _)| at_ms);
-            let step = match (next, self.timer_ms) {
+            let fire_ms = self
+                .timer_ms
+                .map(|timer_ms| timer_ms.saturating_sub(self.early_ms));
+            let step = match (next, fire_ms) {
                 (Some(at_ms), Some(timer_ms)) if timer_ms < at_ms => self.fire_timer(timer_ms),
                 (None, Some(timer_ms)) => self.fire_timer(timer_ms),
                 (Some(_), _) => {
@@ -674,6 +694,11 @@ impl<'f> World<'f> {
             return Ok(());
         }
         Err(format!("the driver ran past {EVENTS_MAX} events"))
+    }
+
+    fn arm(&mut self, at_ms: u64) {
+        self.timer_ms = Some(at_ms);
+        self.early_ms = early_ms(&mut self.early);
     }
 
     fn fire_timer(&mut self, timer_ms: u64) -> Step {
@@ -818,7 +843,7 @@ impl World<'_> {
                 self.store(key, [head, body.bytes()].concat(), usable)?;
             }
             Action::Remove { key } => self.remove(key)?,
-            Action::WakeAt { at_ms } => self.timer_ms = Some(at_ms),
+            Action::WakeAt { at_ms } => self.arm(at_ms),
             Action::Log { span, text, .. }
                 if span == "boot" && text.starts_with("restart-wait") =>
             {

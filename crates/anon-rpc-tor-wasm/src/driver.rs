@@ -349,6 +349,7 @@ pub struct Driver {
     handovers: usize,
     usable: bool,
     retry: Retry,
+    armed_ms: Option<u64>,
     actions: VecDeque<Action>,
     #[cfg(feature = "sim")]
     stored_ids: Vec<u64>,
@@ -392,6 +393,7 @@ impl Driver {
             handovers: 0,
             usable: false,
             retry: Retry::default(),
+            armed_ms: None,
             actions: VecDeque::new(),
             #[cfg(feature = "sim")]
             stored_ids: Vec::new(),
@@ -474,6 +476,9 @@ impl Driver {
             self.actions.len() < ACTIONS_MAX,
             "the host drains actions after every event"
         );
+        if let Action::WakeAt { at_ms } = action {
+            self.armed_ms = Some(at_ms);
+        }
         self.actions.push_back(action);
     }
 
@@ -509,6 +514,9 @@ impl Driver {
         if let Some((span, text)) = self.measured.take() {
             self.span(span, &text);
         }
+        if event == Event::Tick {
+            self.armed_ms = None;
+        }
         if matches!(self.phase, Phase::Tor { .. }) {
             return self.on_tor(event);
         }
@@ -529,6 +537,24 @@ impl Driver {
             Event::Cancel { .. } | Event::Read { .. } => {}
         }
         self.check_deadline();
+        self.arm_again();
+    }
+
+    fn wait_ms(&self) -> Option<u64> {
+        match &self.phase {
+            Phase::Gateway(probe) => Some(probe.exchange.deadline_ms()),
+            Phase::Backoff(backoff) => Some(backoff.at_ms),
+            _ => None,
+        }
+    }
+
+    fn arm_again(&mut self) {
+        let Some(at_ms) = self.wait_ms() else {
+            return;
+        };
+        if self.armed_ms != Some(at_ms) && !sim_canary!("wasm-wake-once") {
+            self.push(Action::WakeAt { at_ms });
+        }
     }
 
     fn exchange_mut(&mut self, stream: StreamId) -> Option<&mut Exchange> {

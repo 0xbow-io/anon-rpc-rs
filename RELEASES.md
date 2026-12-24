@@ -44,11 +44,16 @@ keep their own changelogs, and specification changes are in the
 - **Fixed: the browser Tor worker retries a gateway lost in transit.** A
   gateway that refuses the stream, resets it, times out or ends a body
   short of its `content-length` while the metadata or the archive
-  downloads is tried again, in rounds over the gateways with Arti's
-  `RetryDelay` from 1 s, for up to 60 s after the first such failure and
-  16 rounds. With one gateway, one lost exchange ended the start with
+  downloads is tried again. The driver runs rounds over the gateways with
+  Arti's `RetryDelay` from 1 s, for up to 60 s after the first such
+  failure and 16 rounds. With one gateway, one lost exchange ended the start with
   `network-error`. A gateway that serves a bad directory is still dropped
   at once, and the final failure keeps its code and message.
+- **Fixed: the browser Tor worker re-arms a timer that fires early.** A
+  `setTimeout` can fire before `Date.now()` reaches its target, and a set-back
+  clock moves the target further. A gateway exchange whose deadline had not
+  come, or a wait between gateway rounds, then had no timer. A silent
+  gateway or a start in backoff then stalled until the host gave up.
 - **Removed: the native worker-bundle host.** `AnonRpcWorker::new`,
   `AnonRpcWorker::from_bundle`, the QuickJS sandbox, KPS over QUIC and the
   SQLite storage are gone. The browser lanes still run bundles by address.

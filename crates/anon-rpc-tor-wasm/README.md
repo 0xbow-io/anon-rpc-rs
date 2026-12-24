@@ -168,7 +168,10 @@ failed in transit again. It starts no round past `GATEWAY_RETRY_MS_MAX`
 `GATEWAY_ROUNDS_MAX` (16) rounds, Arti's `request_timeout` and
 `request_max_retries` for a circuit. Then the start fails with
 `network-error`, "no gateway could bootstrap Tor", as before. A retry
-fetches the archive again from its start. A gateway that refuses every
+fetches the archive again from its start. A host timer can fire before
+its time, as a `setTimeout` does against `Date.now()` or after the clock
+is set back. After any tick, a gateway exchange or a wait between rounds
+that is still due later arms its timer again. A gateway that refuses every
 stream fails a start after 29 to 53 s of simulated time, against well
 under 1 s before; a silent one after about 92 s, against 30 s.
 
@@ -409,7 +412,9 @@ fast; the start must still become usable. A start that fails with
 `network-error` must have asked again each gateway that failed in
 transit, when the bound left room for a second round. It must have
 asked a gateway that served a bad answer once a probe, any gateway at
-most `GATEWAY_ROUNDS_MAX` times a probe, and failed within the bound.
+most `GATEWAY_ROUNDS_MAX` times a probe, and failed within the bound. The world sim fires one timer in four 1 ms
+early and one in sixteen up to 2 s early, so a driver that arms a timer
+once and drops it at an early tick waits on nothing.
 
 Most world seeds draw a second page that runs on the first page's
 storage. It opens in one of four windows: before the consensus is fresh,
