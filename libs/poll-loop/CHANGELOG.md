@@ -37,4 +37,5 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 
 - Dropping the last handle of an idle runtime ends its loop thread. Before, the thread waited in the kernel until the process ended.
 - A dropped sleep no longer wakes the loop at its deadline.
+- A simulated task spawned while its `World` drops takes a fresh slot and drops before the world ends. The world kept the free list of the tasks it had dropped, so the spawn found a stale slot and panicked, and a task it took then dropped after the world's state and panicked there.
 - A sleep first polled after its deadline from another thread returns ready. It read the time the loop last saw, which can be stale once the loop sleeps past a deadline, and claimed a timer instead.

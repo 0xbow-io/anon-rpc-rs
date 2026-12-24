@@ -526,3 +526,43 @@ fn a_black_holed_connect_times_out_as_the_runtime_does() {
         Err(NetError::Full(Bound::Addresses))
     );
 }
+
+struct ReadsTimeOnDrop(Arc<dyn Net>);
+
+impl Drop for ReadsTimeOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.now_ms();
+    }
+}
+
+struct SpawnsOnDrop(Arc<dyn Net>);
+
+impl Drop for SpawnsOnDrop {
+    fn drop(&mut self) {
+        let reads = ReadsTimeOnDrop(Arc::clone(&self.0));
+        let spawned = self.0.spawn(Box::pin(async move {
+            let _reads = reads;
+            pending::<()>().await;
+        }));
+        assert!(
+            matches!(spawned, Ok(()) | Err(NetError::Shutdown)),
+            "a task spawned while the world ends is taken or refused: {spawned:?}"
+        );
+    }
+}
+
+#[test]
+fn a_task_dropped_with_the_world_may_spawn() {
+    let world = World::new(5);
+    let net = world.net();
+    net.spawn(Box::pin(async {})).expect("under the bound");
+    let guard = SpawnsOnDrop(Arc::clone(&net));
+    net.spawn(Box::pin(async move {
+        let _guard = guard;
+        pending::<()>().await;
+    }))
+    .expect("under the bound");
+    let later = net.sleep_until_ms(1);
+    assert_eq!(world.block_on(later), Ok(Ok(())));
+    drop(world);
+}

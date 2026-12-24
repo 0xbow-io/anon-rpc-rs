@@ -30,6 +30,7 @@ pub const PIPE_BYTES_MAX: u64 = 64 * 1024;
 pub const BACKLOG_MAX: u32 = 64;
 pub const UNIX_TIME_S_AT_START: u64 = 1_798_761_600;
 pub const PER_MILLE_MAX: u16 = 1000;
+const TEARDOWN_ROUNDS_MAX: u32 = 8;
 
 macro_rules! sim_canary {
     ($state:expr, $name:literal) => {
@@ -317,15 +318,23 @@ impl World {
 
 impl Drop for World {
     fn drop(&mut self) {
-        let parts = self.inner.state.with(|state| {
-            (
-                std::mem::take(&mut state.tasks),
-                std::mem::take(&mut state.timers),
-                std::mem::take(&mut state.conns),
-                std::mem::take(&mut state.listeners),
-            )
-        });
-        drop(parts);
+        // Bound: each round drops the tasks that the last round's drops spawned.
+        for _ in 0..TEARDOWN_ROUNDS_MAX {
+            let parts = self.inner.state.with(|state| {
+                state.free.clear();
+                (
+                    std::mem::take(&mut state.tasks),
+                    std::mem::take(&mut state.timers),
+                    std::mem::take(&mut state.conns),
+                    std::mem::take(&mut state.listeners),
+                )
+            });
+            let spawned = parts.0.iter().any(Option::is_some);
+            drop(parts);
+            if !spawned {
+                break;
+            }
+        }
         self.inner.ready.with(Ready::clear);
     }
 }
