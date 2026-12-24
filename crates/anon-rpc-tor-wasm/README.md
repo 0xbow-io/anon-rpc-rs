@@ -273,7 +273,14 @@ cargo test -p anon-rpc-tor-wasm --test roots
 cargo test --manifest-path crates/anon-rpc-tor-wasm/roots/oracle/Cargo.toml --locked
 cargo test --manifest-path crates/anon-rpc-tor-wasm/interop/Cargo.toml --locked --features sim --test burst
 cd crates/anon-rpc-tor-wasm && cargo +nightly fuzz run -O gateway_head
+cd crates/anon-rpc-tor-wasm && cargo +nightly fuzz run -O dir_segments
 ```
+
+`dir_segments` loads arbitrary values from the eight segment keys and
+checks that each loaded chain links, counts and measures as its headers
+say. It also writes a valid chain, cuts it or forges one link, and checks
+that the load stops at the first broken segment. The `fuzz` feature
+lowers `MD_TEXT_LEN_MAX` to 1 KiB, so its inputs reach the length bound.
 
 Once the client is usable, each seed sends a wave of `WAVE_CALLS` (420)
 calls at once, and none may be refused as busy. The seed test replays
