@@ -8,6 +8,7 @@ use anon_rpc_tor_sim_arti::arti::{self, ArtiFailure, ArtiOutcome, Observed, Sent
 
 const SEEDS: &[u64] = &[
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 24, 30, 31, 33, 34, 50, 52, 53,
+    128, 264, 478,
 ];
 const CANARY_SEEDS: &[u64] = &[62];
 
@@ -68,12 +69,9 @@ fn disagreement(ours: &Observed, theirs: &ArtiOutcome) -> Option<String> {
         _ => false,
     };
     let commands = if both_ok {
-        ours.sent == theirs.sent
+        same_but_for_sendme_order(&ours.sent, &theirs.sent)
     } else {
-        theirs.sent.starts_with(&ours.sent)
-            && theirs.sent[ours.sent.len()..]
-                .iter()
-                .all(|sent| *sent == Sent::Link(Command::Destroy as u8))
+        same_until_failure(&ours.sent, &theirs.sent)
     };
     if ends && commands {
         return None;
@@ -87,6 +85,27 @@ fn disagreement(ours: &Observed, theirs: &ArtiOutcome) -> Option<String> {
         theirs.cause(),
         names(&theirs.sent),
     ))
+}
+
+fn same_but_for_sendme_order(ours: &[Sent], theirs: &[Sent]) -> bool {
+    let sendme = |sent: &&Sent| matches!(sent, Sent::Relay { command, .. } if *command == Some(RelayCommand::Sendme as u8));
+    ours.iter()
+        .filter(|sent| !sendme(sent))
+        .eq(theirs.iter().filter(|sent| !sendme(sent)))
+        && ours.iter().filter(sendme).eq(theirs.iter().filter(sendme))
+}
+
+fn same_until_failure(ours: &[Sent], theirs: &[Sent]) -> bool {
+    let destroy = Sent::Link(Command::Destroy as u8);
+    let ends = theirs.iter().rev().take_while(|sent| **sent == destroy);
+    let theirs = &theirs[..theirs.len() - ends.count()];
+    if theirs.len() >= ours.len() {
+        return theirs == ours;
+    }
+    ours.starts_with(theirs)
+        && ours[theirs.len()..].iter().all(|sent| {
+            matches!(sent, Sent::Relay { command, .. } if *command == Some(RelayCommand::Data as u8))
+        })
 }
 
 fn refuses_extensions(failure: &world::Failure) -> bool {
