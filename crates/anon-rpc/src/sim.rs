@@ -100,6 +100,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The shelf drops each connection checked in instead of keeping it for reuse.",
     },
     Canary {
+        name: "shelf-skips-the-probe",
+        sentence: "A call takes a kept HTTP/1.1 connection without reading it first, so it can take one the server closed.",
+    },
+    Canary {
+        name: "shelf-keeps-the-last-caller",
+        sentence: "A kept connection still holds the waker of the last call that read it.",
+    },
+    Canary {
         name: "inbox-rest-keeps-a-byte",
         sentence: "A connection that goes idle keeps one stale byte for its next response.",
     },

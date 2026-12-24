@@ -14,7 +14,7 @@ use std::{
 };
 
 use anon_rpc::{
-    AnonRpcWorker, ErrorCode, Request, RequestFields, TlsRoots, Value,
+    AnonRpcWorker, Body, ErrorCode, Request, RequestFields, Stream, TlsRoots, Value,
     vectors::{Events, NoEvents, Tor, TorError},
 };
 use channel::mpsc;
@@ -47,7 +47,6 @@ const CLOSE_ORIGIN: u16 = 16;
 const UPLOAD_ORIGIN: u16 = 17;
 const PAD_ORIGIN: u16 = 18;
 const MUTE_ORIGIN: u16 = 19;
-const SERVERS: u16 = 20;
 const PAD_DATA_BYTES: usize = 64;
 const PAD_BYTES: usize = 255;
 const PAD_FRAME_BYTES: usize = 1 + PAD_DATA_BYTES + PAD_BYTES;
@@ -60,6 +59,11 @@ const MUTE_LATE_MS: u64 = 3_000;
 const MUTE_TRICKLE_MS: u64 = 500;
 const MUTE_HOLD_MS: u64 = 150_000;
 const MUTE_BOUND_MS: u64 = 65_000;
+const SHUT_ORIGIN: u16 = 20;
+const SERVERS: u16 = 21;
+const SHUT_IDLE_MS: u64 = 100;
+const SHUT_AGAIN_MS: u64 = 1_500;
+const SHUT_BODY_BYTES: u64 = 1_000;
 const UPLOAD_BYTES: u64 = 2 * 1024 * 1024;
 const UPLOAD_CANCEL_START_MS: u64 = 300;
 const UPLOAD_CANCEL_MS: u64 = 20;
@@ -150,6 +154,7 @@ const CANARIES: &[(&str, &str)] = &[
         "mux-stall-invites-a-resend",
         "a call that reached a server invited a resend",
     ),
+    ("shelf-skips-the-probe", "a call failed"),
     (
         "mux-unwritable-takes-calls",
         "a call outlived a connection that could not write",
@@ -208,7 +213,7 @@ struct Plan {
 impl Plan {
     fn role(&self, origin: u16) -> Role {
         match (self.class, origin) {
-            (Class::Mixed, H1_ORIGIN) | (_, MEMORY_ORIGIN) => Role::Http1Only,
+            (Class::Mixed, H1_ORIGIN) | (_, MEMORY_ORIGIN | SHUT_ORIGIN) => Role::Http1Only,
             (Class::Broken, HOSTILE_ORIGIN) => Role::Hostile,
             (Class::Broken, STALL_ORIGIN) => Role::Stall,
             _ => Role::Normal,
@@ -859,9 +864,63 @@ async fn read_head(tls: &mut Box<ServerTls>, held: &mut Vec<u8>) -> Option<usize
     None
 }
 
+async fn read_sized(tls: &mut Box<ServerTls>, held: &mut Vec<u8>, body: u64) -> Option<Vec<u8>> {
+    let wanted = usize::try_from(body).unwrap();
+    let mut buffer = vec![0_u8; READ_BYTES];
+    for _ in 0..REQUESTS_MAX * 64 {
+        if held.len() >= wanted {
+            return Some(held.drain(..wanted).collect());
+        }
+        let Ok(read @ 1..) = tls.read(&mut buffer).await else {
+            return None;
+        };
+        held.extend_from_slice(&buffer[..read]);
+    }
+    None
+}
+
+fn dechunk(held: &[u8]) -> Option<(Vec<u8>, usize)> {
+    let mut body = Vec::new();
+    let mut at = 0;
+    for _ in 0..REQUESTS_MAX * 64 {
+        let line_end = at
+            + held
+                .get(at..)?
+                .windows(2)
+                .position(|pair| pair == b"\r\n")?;
+        let size =
+            usize::from_str_radix(std::str::from_utf8(&held[at..line_end]).ok()?, 16).ok()?;
+        let data = line_end + 2;
+        let after = data + size + 2;
+        if held.len() < after {
+            return None;
+        }
+        body.extend_from_slice(&held[data..data + size]);
+        at = after;
+        if size == 0 {
+            return Some((body, at));
+        }
+    }
+    None
+}
+
+async fn read_chunked(tls: &mut Box<ServerTls>, held: &mut Vec<u8>) -> Option<Vec<u8>> {
+    let mut buffer = vec![0_u8; READ_BYTES];
+    for _ in 0..REQUESTS_MAX * 64 {
+        if let Some((body, used)) = dechunk(held) {
+            held.drain(..used);
+            return Some(body);
+        }
+        let Ok(read @ 1..) = tls.read(&mut buffer).await else {
+            return None;
+        };
+        held.extend_from_slice(&buffer[..read]);
+    }
+    None
+}
+
 async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
     let mut held = Vec::new();
-    let mut buffer = vec![0_u8; READ_BYTES];
     for _ in 0..REQUESTS_MAX {
         let Some(end) = read_head(&mut tls, &mut held).await else {
             return;
@@ -879,15 +938,18 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
             sleep(&server.net, STALL_HOLD_MS).await;
             return;
         }
-        let wanted = usize::try_from(asked.body).unwrap();
-        while held.len() < wanted {
-            let Ok(read @ 1..) = tls.read(&mut buffer).await else {
-                return;
-            };
-            held.extend_from_slice(&buffer[..read]);
-        }
-        let intact = held[..wanted] == pattern(asked.id ^ 0x55, 0, asked.body)[..];
-        held.drain(..wanted);
+        let chunked = line
+            .to_ascii_lowercase()
+            .contains("transfer-encoding: chunked");
+        let body = if chunked {
+            read_chunked(&mut tls, &mut held).await
+        } else {
+            read_sized(&mut tls, &mut held, asked.body).await
+        };
+        let Some(body) = body else {
+            return;
+        };
+        let intact = body == pattern(asked.id ^ 0x55, 0, asked.body);
         if intact {
             process(server, asked.id);
         }
@@ -912,6 +974,24 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
             let _ = tls.shutdown().await;
             return;
         }
+        if server.origin == SHUT_ORIGIN {
+            sleep(&server.net, SHUT_IDLE_MS).await;
+            let _ = tls.shutdown().await;
+            return;
+        }
+    }
+}
+
+struct OneChunk(Option<Vec<u8>>);
+
+impl Stream for OneChunk {
+    type Item = Result<Vec<u8>, anon_rpc::Error>;
+
+    fn poll_next(
+        mut self: Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+    ) -> Poll<Option<Self::Item>> {
+        Poll::Ready(self.0.take().map(Ok))
     }
 }
 
@@ -1090,7 +1170,7 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
 
-fn patterns() -> [Pattern; 34] {
+fn patterns() -> [Pattern; 36] {
     [
         (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
         (LONE_ORIGIN, 0, 0, None, None, 0),
@@ -1137,6 +1217,8 @@ fn patterns() -> [Pattern; 34] {
         (MUTE_ORIGIN, 0, 0, None, None, 0),
         (MUTE_ORIGIN, 0, 0, None, None, 0),
         (MUTE_ORIGIN, MUTE_LATE_MS, 0, None, None, 0),
+        (SHUT_ORIGIN, 0, 0, None, None, 0),
+        (SHUT_ORIGIN, SHUT_AGAIN_MS, 0, None, None, SHUT_BODY_BYTES),
         (UPLOAD_ORIGIN, 0, 0, None, None, UPLOAD_BYTES),
         (UPLOAD_ORIGIN, 0, 0, None, None, 0),
         (
@@ -1162,6 +1244,9 @@ fn request(call: &Call) -> Request {
     );
     let request = if call.body == 0 {
         Request::get(url)
+    } else if call.origin == SHUT_ORIGIN {
+        let chunk = Some(pattern(call.id ^ 0x55, 0, call.body));
+        Request::post(url).with_body(Body::from_stream(OneChunk(chunk)))
     } else {
         Request::post(url).with_body(pattern(call.id ^ 0x55, 0, call.body))
     };
@@ -1726,4 +1811,94 @@ fn the_canaries_are_known() {
     for (canary, _) in CANARIES {
         assert!(anon_rpc::sim::is_known(canary), "{canary}");
     }
+}
+
+struct Tracked {
+    outer: Mutex<Option<std::task::Waker>>,
+}
+
+impl std::task::Wake for Tracked {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        if let Some(waker) = self.outer.lock().unwrap().as_ref() {
+            waker.wake_by_ref();
+        }
+    }
+}
+
+fn caller_holders(seed: u64, canary: Option<&str>) -> usize {
+    let world = World::new(seed);
+    anon_rpc::sim::arm(canary);
+    let net = world.net();
+    let ledger = Shared::default();
+    let plan = Plan {
+        class: Class::Plain,
+        ..plan(seed, &*net)
+    };
+    start_servers(&world, &net, plan, &ledger);
+    let roots = TlsRoots::from_der_roots(include_bytes!(
+        "../../../../libs/tls-stream/interop/tests/certs/ed25519-rpc.sim/root.der"
+    ))
+    .unwrap();
+    let tor = Arc::new(SimTor {
+        net: Arc::clone(&net),
+        muted: Arc::new(Mutex::new(false)),
+    });
+    let worker = Arc::new(AnonRpcWorker::for_tests(
+        tor,
+        Some(Arc::clone(&net)),
+        Some(&roots),
+    ));
+    let call = Call {
+        id: 0,
+        origin: 0,
+        key: None,
+        length: BODY_BYTES_MAX,
+        body: 0,
+        start_ms: 0,
+        hold_ms: 0,
+        cancel_ms: None,
+        read_ms: 0,
+    };
+    let (task_worker, task_net) = (Arc::clone(&worker), Arc::clone(&net));
+    let held = world.block_on(async move {
+        let tracked = Arc::new(Tracked {
+            outer: Mutex::new(None),
+        });
+        let watch = Arc::downgrade(&tracked);
+        let waker = std::task::Waker::from(tracked);
+        let mut fetched = Box::pin(fetch_body(&task_worker, &task_net, &call));
+        let got = poll_fn(|cx| {
+            if let Some(tracked) = watch.upgrade() {
+                *tracked.outer.lock().unwrap() = Some(cx.waker().clone());
+            }
+            fetched.as_mut().poll(&mut Context::from_waker(&waker))
+        })
+        .await;
+        assert_eq!(got, Ok(Got::Intact), "the call reads its body");
+        drop(fetched);
+        drop(waker);
+        sleep(&task_net, SHUTDOWN_SETTLE_MS).await;
+        watch.strong_count()
+    });
+    drop(worker);
+    held.unwrap()
+}
+
+#[test]
+fn a_kept_connection_holds_no_caller() {
+    for seed in [0, 1, 2] {
+        assert_eq!(
+            caller_holders(seed, None),
+            0,
+            "seed {seed}: a kept connection holds its last caller's waker"
+        );
+    }
+    assert!(
+        caller_holders(0, Some("shelf-keeps-the-last-caller")) > 0,
+        "the count misses a waker a kept connection holds"
+    );
 }
