@@ -431,6 +431,7 @@ impl Task {
             progress |= self.send_bodies(cx)?;
         }
         progress |= self.deliver(cx);
+        progress |= self.flush(cx);
         progress |= self.receive(cx)?;
         progress |= self.flush(cx);
         if self.is_done() {
@@ -540,11 +541,16 @@ impl Task {
         let (id, sending) = match opened {
             Ok(Opened::Sent(id)) => (id, None),
             Ok(Opened::Sending(body)) => {
-                let send = match trip.body.full() {
-                    Some(_) => Send::Full(0),
-                    None => Send::Streamed(None),
+                let id = body.stream();
+                let sending = match trip.body.full() {
+                    Some(data) if data.len() <= UPLOAD_BYTES_PER_FLUSH => sent(
+                        connection.send_body(body, data, true, &mut self.out),
+                        Send::Full,
+                    ),
+                    Some(_) => Some((body, Send::Full(0))),
+                    None => Some((body, Send::Streamed(None))),
                 };
-                (body.stream(), Some((body, send)))
+                (id, sending)
             }
             Err(http2::OpenError::Request(_)) => {
                 drop(reply.send(Reply::Failed(invalid_head())));
@@ -555,6 +561,7 @@ impl Task {
                 return Ok(());
             }
         };
+        self.calls_end = self.out.len();
         self.busy_ms = self.net.now_ms();
         self.ping_if_quiet();
         self.slots.push(Slot {
