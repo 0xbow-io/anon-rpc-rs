@@ -490,7 +490,6 @@ fn frame_level(violation: Violation) -> bool {
     }
 }
 
-/// The header block of a unit: its fragments, without padding or priority.
 fn block_of(unit: &[u8]) -> Option<Vec<u8>> {
     let mut block = Vec::new();
     let mut at = 0;
@@ -515,8 +514,6 @@ fn block_of(unit: &[u8]) -> Option<Vec<u8>> {
     Some(block)
 }
 
-/// Whether the first field h2's HPACK decoder refuses is on a stream the server had closed. h2
-/// ends the connection for it. To http2 it is a malformed response, and a closed stream has none.
 fn refuses_field_after_close(input: &[u8], units: &[(usize, usize, u8)]) -> bool {
     let mut decoder = Decoder::new();
     let mut closed = Vec::new();
