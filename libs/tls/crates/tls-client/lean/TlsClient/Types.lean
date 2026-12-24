@@ -865,39 +865,48 @@ structure roots.applied.Applied where
 @[reducible]
 def roots.applied.Holds := x509_verify.cert.Certificate
 
-/-- [tls_client::roots::Root]
-    Source: 'src/roots.rs', lines 17:0-22:1 -/
-structure roots.Root where
-  der : alloc.vec.Vec Std.U8
-  rdns : alloc.vec.Vec Std.U8
-  subject : alloc.vec.Vec Std.U8
-  applied : Option (alloc.vec.Vec Std.U8)
+/-- [tls_client::roots::Octets]
+    Source: 'src/roots.rs', lines 17:0-20:1 -/
+@[discriminant isize]
+inductive roots.Octets where
+| Borrowed : Slice Std.U8 → roots.Octets
+| Owned : alloc.vec.Vec Std.U8 → roots.Octets
 
-/-- [tls_client::roots::Roots]
-    Source: 'src/roots.rs', lines 43:0-45:1
+/-- [tls_client::roots::Root]
+    Source: 'src/roots.rs', lines 29:0-34:1
     Visibility: public -/
-structure roots.Roots where
+structure roots.Root where
+  der : roots.Octets
+  rdns : roots.Octets
+  subject : roots.Octets
+  applied : Option roots.Octets
+
+/-- [tls_client::roots::RootStore]
+    Source: 'src/roots.rs', lines 97:0-100:1
+    Visibility: public -/
+structure roots.RootStore where
+  prepared : Slice roots.Root
   list : alloc.vec.Vec roots.Root
 
 /-- [tls_client::roots::Issuers]
-    Source: 'src/roots.rs', lines 77:0-80:1 -/
+    Source: 'src/roots.rs', lines 159:0-162:1 -/
 structure roots.Issuers where
   names : Array x509_verify.cert.Name 17#usize
   len : Std.Usize
 
 /-- [tls_client::roots::Intermediates]
-    Source: 'src/roots.rs', lines 82:0-82:45 -/
+    Source: 'src/roots.rs', lines 164:0-164:45 -/
 @[reducible]
 def roots.Intermediates := Slice (Slice Std.U8)
 
 /-- [tls_client::roots::Named]
-    Source: 'src/roots.rs', lines 98:0-101:1 -/
+    Source: 'src/roots.rs', lines 180:0-183:1 -/
 structure roots.Named where
   issuers : roots.Issuers
   subject : x509_verify.cert.Name
 
 /-- [tls_client::roots::Reach]
-    Source: 'src/roots.rs', lines 113:0-116:1 -/
+    Source: 'src/roots.rs', lines 195:0-198:1 -/
 structure roots.Reach where
   trusted : Slice roots.Root
   issuers : roots.Issuers

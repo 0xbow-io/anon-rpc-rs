@@ -14,40 +14,112 @@ mod applied;
 
 pub use applied::{Applied, MOZILLA_APPLIED, applied_constraints};
 
-struct Root {
-    der: Vec<u8>,
-    rdns: Vec<u8>,
-    subject: Vec<u8>,
-    applied: Option<Vec<u8>>,
+enum Octets<'a> {
+    Borrowed(&'a [u8]),
+    Owned(Vec<u8>),
 }
 
-impl Root {
+fn octets<'s>(octets: &'s Octets<'_>) -> &'s [u8] {
+    match octets {
+        Octets::Borrowed(octets) => octets,
+        Octets::Owned(octets) => octets,
+    }
+}
+
+pub struct Root<'a> {
+    der: Octets<'a>,
+    rdns: Octets<'a>,
+    subject: Octets<'a>,
+    applied: Option<Octets<'a>>,
+}
+
+impl<'a> Root<'a> {
+    #[must_use]
+    pub const fn prepared(
+        der: &'a [u8],
+        rdns: &'a [u8],
+        subject: &'a [u8],
+        applied: Option<&'a [u8]>,
+    ) -> Self {
+        Self {
+            der: Octets::Borrowed(der),
+            rdns: Octets::Borrowed(rdns),
+            subject: Octets::Borrowed(subject),
+            applied: match applied {
+                Some(applied) => Some(Octets::Borrowed(applied)),
+                None => None,
+            },
+        }
+    }
+
+    #[must_use]
+    pub fn der(&self) -> &[u8] {
+        octets(&self.der)
+    }
+
+    #[must_use]
+    pub fn rdns(&self) -> &[u8] {
+        octets(&self.rdns)
+    }
+
+    #[must_use]
+    pub fn subject(&self) -> &[u8] {
+        octets(&self.subject)
+    }
+
+    #[must_use]
+    pub fn applied(&self) -> Option<&[u8]> {
+        match &self.applied {
+            Some(applied) => Some(octets(applied)),
+            None => None,
+        }
+    }
+
     fn name(&self) -> Name<'_> {
         Name {
-            rdns: &self.rdns,
-            encoding: &self.subject,
+            rdns: octets(&self.rdns),
+            encoding: octets(&self.subject),
         }
     }
 
     fn anchor(&self) -> Result<TrustAnchor<'_>, Error> {
-        let anchor = TrustAnchor::from_certificate(&Certificate::decode(&self.der)?)?;
+        let anchor = TrustAnchor::from_certificate(&Certificate::decode(octets(&self.der))?)?;
         let Some(applied) = &self.applied else {
             return Ok(anchor);
         };
-        let applied = NameConstraints::decode(applied)?;
+        let applied = NameConstraints::decode(octets(applied))?;
         Ok(anchor.with_applied_constraints(applied))
     }
 }
 
-#[derive(Default)]
-pub struct Roots {
-    list: Vec<Root>,
+pub type Roots = RootStore<'static>;
+
+pub struct RootStore<'a> {
+    prepared: &'a [Root<'a>],
+    list: Vec<Root<'a>>,
 }
 
-impl Roots {
+impl Default for RootStore<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<'a> RootStore<'a> {
     #[must_use]
     pub const fn new() -> Self {
-        Self { list: Vec::new() }
+        Self {
+            prepared: &[],
+            list: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn prepared(table: &'a [Root<'a>]) -> Self {
+        Self {
+            prepared: table,
+            list: Vec::new(),
+        }
     }
 
     pub fn add(&mut self, der: Vec<u8>) -> Result<(), Error> {
@@ -57,7 +129,7 @@ impl Roots {
             let applied = match applied_constraints(&certificate) {
                 Some(constraints) => {
                     NameConstraints::decode(constraints)?;
-                    Some(constraints.to_vec())
+                    Some(Octets::Borrowed(constraints))
                 }
                 None => None,
             };
@@ -65,12 +137,22 @@ impl Roots {
             (name.rdns.to_vec(), name.encoding.to_vec(), applied)
         };
         self.list.push(Root {
-            der,
-            rdns,
-            subject,
+            der: Octets::Owned(der),
+            rdns: Octets::Owned(rdns),
+            subject: Octets::Owned(subject),
             applied,
         });
         Ok(())
+    }
+
+    #[must_use]
+    pub const fn prepared_roots(&self) -> &[Root<'a>] {
+        self.prepared
+    }
+
+    #[must_use]
+    pub fn added_roots(&self) -> &[Root<'a>] {
+        &self.list
     }
 }
 
@@ -111,7 +193,7 @@ impl Test for Named<'_, '_, '_> {
 }
 
 struct Reach<'r, 's, 'a> {
-    trusted: &'r [Root],
+    trusted: &'r [Root<'r>],
     issuers: &'s Issuers<'a>,
 }
 
@@ -133,7 +215,7 @@ impl<'r> Step<Vec<TrustAnchor<'r>>> for Reach<'r, '_, '_> {
     }
 }
 
-impl ServerVerifier for Roots {
+impl ServerVerifier for RootStore<'_> {
     fn verify_chain<V: Verifier + ?Sized>(
         &self,
         verifier: &V,
@@ -156,12 +238,17 @@ impl ServerVerifier for Roots {
             intermediates.len(),
             &mut issuers,
         )?;
-        let reach = Reach {
+        let mut anchors = Vec::new();
+        let prepared = Reach {
+            trusted: self.prepared,
+            issuers: &issuers,
+        };
+        each(&prepared, 0, self.prepared.len(), &mut anchors)?;
+        let added = Reach {
             trusted: &self.list,
             issuers: &issuers,
         };
-        let mut anchors = Vec::new();
-        each(&reach, 0, self.list.len(), &mut anchors)?;
+        each(&added, 0, self.list.len(), &mut anchors)?;
         verify_server(verifier, &anchors, end_entity, intermediates, now, server)
     }
 }

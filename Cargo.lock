@@ -481,6 +481,8 @@ dependencies = [
  "anon-rpc-catalog",
  "keccak-kmac",
  "provisional-json",
+ "tls-client",
+ "x509-verify",
 ]
 
 [[package]]

@@ -29,6 +29,7 @@ mod error;
 mod incoming;
 mod known;
 mod name;
+mod prepared;
 mod seam;
 mod session;
 #[cfg(feature = "sim")]
