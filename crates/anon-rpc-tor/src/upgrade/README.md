@@ -4,16 +4,15 @@ The `upgrade` module reads the state and directory cache that 0.4.0-beta.3 left 
 
 | Arti file | What the module returns |
 | --- | --- |
-| `state/guards.json` | Our guard state, from the default sample, with each guard's `added_at`, `confirmed_at` and `unlisted_since` and the confirmed order. |
-| `state/circuit_timeouts.json` | Our build-time state, from the histogram. |
+| `state/guards.json` | The client's guard state, from the default sample, with each guard's `added_at`, `confirmed_at` and `unlisted_since` and the confirmed order. |
+| `state/circuit_timeouts.json` | The client's build-time state, from the histogram. |
 | `dir.sqlite3` | The newest settled microdescriptor consensus's blob name, the authority certificates and the microdescriptors. |
 | `dir_blobs/con_microdesc_sha3-256-*` | The consensus text, read by the driver under the name the database gives. |
 
 ## Choices
 
-- A first-party reader reads `dir.sqlite3`. Microdescriptors are most
-  of what a warm start saves: with guards and build times alone, the
-  first request took longer than a cold start on the live network.
+- A first-party reader reads `dir.sqlite3`, because microdescriptors
+  are most of what a warm start saves.
 - The SQLite reader handles table b-trees in rollback-journal files
   only. It reads one page at a time from a `PageSource`, visits each
   page once, and stops at `DEPTH_MAX`, `ROWS_MAX` and
@@ -26,7 +25,7 @@ The `upgrade` module reads the state and directory cache that 0.4.0-beta.3 left 
   and lifetime, certificates by their signatures, microdescriptors by
   digest against the consensus.
 - When there are more microdescriptors than `RELAYS_MAX`, only those
-  listed in the newest consensus are kept.
+  with the newest `last_listed` time in the database are kept.
 - Guards that are disabled, have pluggable-transport targets or no IPv4
   address are dropped. The IPv6 address comes from the next consensus.
 - The JSON reader accepts only what `serde_json` accepts. It refuses

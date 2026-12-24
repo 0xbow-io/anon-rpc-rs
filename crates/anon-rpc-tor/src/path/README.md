@@ -32,7 +32,7 @@ same sample and compares every decision after it. To pick several relays in
 one call, Arti runs Efraimidis-Spirakis over `f64` keys, which needs
 floating-point logarithms, and `core` has none. This module draws one relay at
 a time without replacement, with the same weights, and then shuffles. Both yield the same distribution, and the bench's
-`select_n_distribution` case measures it against Arti's on a live consensus.
+`select_n_distribution` case measures it against Arti's on a real consensus.
 
 ## Selection
 
