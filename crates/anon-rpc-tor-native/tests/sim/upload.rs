@@ -3,7 +3,7 @@ use std::future::{Future, poll_fn};
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, Wake, Waker};
 
 use anon_rpc_tor_native::{FLUSH_MS_MAX, Tor, TorStream};
 use poll_loop::{ByteStream as _, Net, NetError};
@@ -274,7 +274,49 @@ pub fn lost_while_blocked_check(seed: u64, armed: Option<&'static str>) -> Resul
     .map_err(|error| format!("lost while blocked seed {seed}: {error}"))
 }
 
+struct Tracked;
+
+#[expect(
+    clippy::manual_noop_waker,
+    reason = "the check counts who holds this waker, which Waker::noop can't show"
+)]
+impl Wake for Tracked {
+    fn wake(self: Arc<Self>) {}
+}
+
+pub fn writer_released_check(seed: u64, armed: Option<&'static str>) -> Result<(), String> {
+    let (mut started, tor, _net) = booted(seed, armed);
+    let links = Rc::new(Cell::new(Links::Flowing));
+    let held = drive(&mut started, &links, async move {
+        tor.bootstrap()
+            .await
+            .map_err(|failure| format!("boot: {failure}"))?;
+        let mut small =
+            Echo::open(&tor, "small.sim", payload(seed, SMALL_REQUEST, SMALL_LEN)).await?;
+        let tracked = Arc::new(Tracked);
+        let watch = Arc::downgrade(&tracked);
+        let waker = Waker::from(tracked);
+        match small.poll_write(&mut Context::from_waker(&waker)) {
+            Poll::Ready(Ok(())) => {}
+            Poll::Ready(Err(error)) => return Err(format!("the small write failed: {error}")),
+            Poll::Pending => return Err(String::from("a small write waited for credit")),
+        }
+        drop(waker);
+        poll_fn(|cx| small.poll_echo(cx))
+            .await
+            .map_err(|error| format!("the small echo failed: {error}"))?;
+        Ok::<usize, String>(watch.strong_count())
+    })??;
+    if held > 0 {
+        return Err(format!(
+            "writer released seed {seed}: a stream with credit holds its last writer's waker"
+        ));
+    }
+    Ok(())
+}
+
 pub fn upload_checks(seed: u64, armed: Option<&'static str>) -> Result<(), String> {
+    writer_released_check(seed, armed)?;
     two_streams_check(seed, armed)?;
     close_while_blocked_check(seed, armed)?;
     lost_while_blocked_check(seed, armed)

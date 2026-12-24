@@ -7,12 +7,15 @@ use std::task::{Context, Poll};
 use poll_loop::{ByteStream, Net, NetError};
 use tls_client::{Client, Config};
 use tls_client_floor::Floor;
+use tls_client_floor::known::ChainMemo;
 
-use crate::bounds::{HANDSHAKE_BYTES_MAX, INCOMING_BYTES_MAX, REQUESTS_MAX, STEPS_PER_POLL_MAX};
+use crate::bounds::{
+    HANDSHAKE_BYTES_MAX, INCOMING_BYTES_MAX, REQUESTS_MAX, SMALL_READ_BYTES, STEPS_PER_POLL_MAX,
+};
 use crate::config::{ALPN_H2, ALPN_HTTP1, ALPN_HTTP2, GROUPS, KEY_SHARES, SUITES, TlsConfig};
 use crate::error::TlsError;
 use crate::incoming::{Incoming, Scratch};
-use crate::known::{ChainMemo, Trust};
+use crate::known::Trust;
 use crate::name::Name;
 use crate::seam::{SeamEntropy, date_time};
 use crate::stream::Protocol;
@@ -55,8 +58,10 @@ impl Offer {
     }
 }
 
+pub(crate) const RELEASED_READ_BYTES: usize = 512;
+
 pub(crate) enum Request {
-    Read(Vec<u8>, Buffers),
+    Read(Vec<u8>, u32, Buffers),
     Release,
     Write(Vec<u8>),
     Close,
@@ -91,15 +96,16 @@ impl Mailbox {
 
 struct Reading {
     buffer: Vec<u8>,
-    count: usize,
+    start: u32,
+    count: u32,
 }
 
 impl Reading {
     fn answer(self) -> Answer {
-        if self.count == 0 {
+        if self.count == self.start {
             return self.end();
         }
-        Answer::Read(self.buffer, self.count)
+        Answer::Read(self.buffer, at(self.count - self.start))
     }
 
     fn end(self) -> Answer {
@@ -122,6 +128,12 @@ enum Step {
     Wait,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Width {
+    Small,
+    Full,
+}
+
 struct Session<'c, S> {
     client: TlsClient<'c>,
     stream: S,
@@ -135,6 +147,7 @@ struct Session<'c, S> {
     finished: Finished,
     holding: bool,
     buffers: Buffers,
+    width: Width,
     read: Option<Reading>,
     write: Option<(Vec<u8>, usize)>,
     sealed: Option<Vec<u8>>,
@@ -148,7 +161,7 @@ pub(crate) async fn run<S: ByteStream>(
     stream: S,
     net: Arc<dyn Net>,
     mailbox: Mailbox,
-    memo: Box<dyn ChainMemo>,
+    memo: Box<dyn ChainMemo + Send>,
     offer: Offer,
 ) {
     let unix_time_s = net.unix_time_s();
@@ -197,6 +210,7 @@ impl<'c, S: ByteStream> Session<'c, S> {
             finished: Finished::Flush,
             holding: false,
             buffers: Buffers::Release,
+            width: Width::Small,
             read: None,
             write: None,
             sealed: None,
@@ -229,11 +243,28 @@ impl<'c, S: ByteStream> Session<'c, S> {
 
     fn rest(&mut self) {
         #[cfg(feature = "sim")]
-        crate::sim::record_rest(&self.mailbox.kept, self.buffers == Buffers::Keep);
+        crate::sim::record_rest(
+            &self.mailbox.kept,
+            self.buffers == Buffers::Keep
+                || self
+                    .read
+                    .as_ref()
+                    .is_some_and(|read| read.buffer.len() > RELEASED_READ_BYTES),
+        );
         if self.buffers == Buffers::Keep {
             return;
         }
         self.client.release_buffers();
+    }
+
+    fn shrink_read(&mut self) {
+        if let Some(read) = self.read.as_mut()
+            && read.start == 0
+            && read.count == 0
+            && read.buffer.len() > RELEASED_READ_BYTES
+        {
+            read.buffer = vec![0; RELEASED_READ_BYTES];
+        }
     }
 
     fn take_requests(&mut self) {
@@ -242,11 +273,25 @@ impl<'c, S: ByteStream> Session<'c, S> {
                 return;
             };
             match request {
-                Request::Read(buffer, buffers) => {
+                Request::Read(buffer, start, buffers) => {
                     self.buffers = buffers;
                     assert!(self.read.is_none(), "one read waits at a time");
-                    assert!(!buffer.is_empty(), "a read has room");
-                    self.read = Some(Reading { buffer, count: 0 });
+                    assert!(at(start) < buffer.len(), "a read has room");
+                    assert!(
+                        u32::try_from(buffer.len()).is_ok(),
+                        "a read buffer is shorter than 4 GiB"
+                    );
+                    let start = if sim_canary!(self.config, "a-lent-read-overwrites-what-it-holds")
+                    {
+                        0
+                    } else {
+                        start
+                    };
+                    self.read = Some(Reading {
+                        buffer,
+                        start,
+                        count: start,
+                    });
                 }
                 Request::Write(data) => {
                     assert!(self.write.is_none(), "one write waits at a time");
@@ -257,7 +302,12 @@ impl<'c, S: ByteStream> Session<'c, S> {
                     assert!(!self.close, "no write follows the close");
                     self.write = Some((data, 0));
                 }
-                Request::Release => self.buffers = Buffers::Release,
+                Request::Release => {
+                    self.buffers = Buffers::Release;
+                    if !sim_canary!(self.config, "a-released-read-keeps-its-lent-buffer") {
+                        self.shrink_read();
+                    }
+                }
                 Request::Close => self.close = true,
             }
         }
@@ -437,12 +487,27 @@ impl<'c, S: ByteStream> Session<'c, S> {
             self.incoming.consume(used);
             return Ok(Step::Progress);
         }
+        if self.width == Width::Small {
+            let mut scratch = [0; SMALL_READ_BYTES];
+            return self.take_input(cx, &mut scratch);
+        }
         #[expect(
             clippy::large_stack_arrays,
             reason = "one scratch buffer on the loop thread's stack serves every session in turn"
         )]
         let mut scratch: Scratch = [0; INCOMING_BYTES_MAX];
-        let read = self.stream.poll_read(cx, &mut scratch);
+        self.take_input(cx, &mut scratch)
+    }
+
+    fn take_input(&mut self, cx: &mut Context<'_>, scratch: &mut [u8]) -> Result<Step, TlsError> {
+        let read = self.stream.poll_read(cx, scratch);
+        if let Poll::Ready(Ok(count)) = read {
+            self.width = if count >= SMALL_READ_BYTES {
+                Width::Full
+            } else {
+                Width::Small
+            };
+        }
         if !matches!(read, Poll::Ready(Ok(1..))) && self.answer_partial() {
             return Ok(Step::Progress);
         }
@@ -468,14 +533,12 @@ impl<'c, S: ByteStream> Session<'c, S> {
         let Some(mut read) = self.read.take() else {
             return Ok(false);
         };
-        let room = read.buffer.get_mut(read.count..).unwrap_or_default();
+        let room = read.buffer.get_mut(at(read.count)..).unwrap_or_default();
         let count = self.client.read(room).map_err(TlsError::from_client)?;
-        read.count += count;
-        assert!(
-            read.count <= read.buffer.len(),
-            "a read fills at most its room"
-        );
-        if read.count == read.buffer.len() || (count == 0 && self.client.peer_closed()) {
+        let filled = at(read.count) + count;
+        assert!(filled <= read.buffer.len(), "a read fills at most its room");
+        read.count = u32::try_from(filled).unwrap_or(u32::MAX);
+        if filled == read.buffer.len() || (count == 0 && self.client.peer_closed()) {
             self.mailbox.answer(read.answer());
             return Ok(true);
         }
@@ -485,7 +548,10 @@ impl<'c, S: ByteStream> Session<'c, S> {
 
     fn answer_partial(&mut self) -> bool {
         let empty_answers = sim_canary!(self.config, "an-empty-read-answers-as-end");
-        let Some(read) = self.read.take_if(|read| read.count > 0 || empty_answers) else {
+        let Some(read) = self
+            .read
+            .take_if(|read| read.count > read.start || empty_answers)
+        else {
             return false;
         };
         self.mailbox.answer(read.answer());
@@ -520,6 +586,10 @@ impl<'c, S: ByteStream> Session<'c, S> {
         self.mailbox.answer(Answer::Failed(error));
         self.phase = Phase::Over;
     }
+}
+
+fn at(offset: u32) -> usize {
+    usize::try_from(offset).unwrap_or(usize::MAX)
 }
 
 fn input(client: &mut TlsClient<'_>, data: &[u8]) -> Result<usize, TlsError> {

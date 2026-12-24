@@ -1,0 +1,40 @@
+[package]
+name = "anon-rpc-tor-wasm-interop"
+version = "0.0.0"
+description = "The browser worker's burst simulator against rustls servers as its peers."
+publish = false
+edition = "2024"
+rust-version = "1.94.1"
+license = "MIT"
+
+# Its own workspace, so the root workspace resolves no third-party crate.
+[workspace]
+
+[[test]]
+name = "burst"
+required-features = ["sim"]
+
+[features]
+sim = ["anon-rpc-tor-wasm/sim"]
+
+[dev-dependencies]
+anon-rpc-tor-wasm = { path = ".." }
+# Peer: the TLS server each simulated connection talks to.
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+# The HTTP/2 server behind the peer's TLS, on an in-memory pipe that the test polls.
+h2 = "=0.4.21"
+http = "=1.6.0"
+bytes = "=1.12.2"
+tokio = { version = "=1.54.1", default-features = false, features = ["io-util"] }
+
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"

@@ -6,9 +6,11 @@
 
 Metadata crosses the boundary as JSON and bodies as bytes. Every handle is an opaque `uint64_t`. Nothing calls back into the caller. A caller waits for an operation with a blocking call on a thread of its own, or serves every operation from one thread with a [completion queue](#completion-queues). A caller can call every export from any thread.
 
+`anon_rpc_functions` returns a table of every other export's address, `AnonRpcFunctions`, under each export's name without `anon_rpc_`. A caller that resolves each symbol at a cost, such as Dart's `@Native`, binds the table once instead. The table opens with its `size` in bytes and its `version`, which is `ANON_RPC_ABI_VERSION`. Check both before reading an entry. Entries are only appended, so a newer library's table is larger. `cargo xtask generate` writes the table from `c_abi_exports`, and `tests/exports.rs` holds each entry equal to its symbol.
+
 ## Statuses
 
-Every export but `anon_rpc_abi_version` and `anon_rpc_buffer_free` returns an `AnonRpcStatus`.
+Every export but `anon_rpc_abi_version`, `anon_rpc_buffer_free` and `anon_rpc_functions` returns an `AnonRpcStatus`.
 
 | Status | Value | Meaning |
 | --- | --- | --- |
@@ -36,13 +38,13 @@ An `AnonRpcBuffer` holds bytes the library allocated. The caller owns them and f
 
 A handle is never 0 and never reused. The caller frees each handle it receives with its kind's `_free`, a single time. Dropping a worker or a pool closes it.
 
-`anon_rpc_abi_version` returns `ANON_RPC_ABI_VERSION`, the version of the header the caller compiled against. ABI 3 drops the specifier and bundle constructors and the provider exports that ABIs 1 and 2 carried, and adds `anon_rpc_worker_direct`. ABI 4 adds the completion queue exports and changes no export of ABI 3. A `specifier` or `bundle` start fails with `unsupported`, as [Workers](#workers) describes.
+`anon_rpc_abi_version` returns `ANON_RPC_ABI_VERSION`, the version of the header the caller compiled against. ABI 3 drops the specifier and bundle constructors and the provider exports that ABIs 1 and 2 carried, and adds `anon_rpc_worker_direct`. ABI 4 adds the completion queue exports and `anon_rpc_body_try_read`, and changes no export of ABI 3. A `specifier` or `bundle` start fails with `unsupported`, as [Workers](#workers) describes.
 
 ## Workers
 
 Each constructor returns at once. On success, `*out_worker` receives a worker handle, which the caller frees with `anon_rpc_worker_free`.
 
-- `anon_rpc_worker_tor` starts a worker over a native Tor client and bootstraps it in the background. Its JSON is `{"state_dir", "cache_dir", "data_root", "cache_root"}`, every field optional. A directory left out goes inside the `anon-rpc` directory under the app's data or cache root, or under the platform's directory without one. Where neither gives a directory, the worker fails with `permission-denied`. Each worker runs its own Tor client; [Tor state](#tor-state) describes what it keeps on disk.
+- `anon_rpc_worker_tor` starts a worker over a native Tor client and bootstraps it in the background. Its JSON is `{"state_dir", "cache_dir", "data_root", "cache_root"}`, every field optional. A directory left out goes inside the `anon-rpc` directory under the app's data or cache root, or under the platform's directory without one. Where neither gives a directory, the worker fails with `permission-denied`. Workers on the same pair of directories share one Tor client, which closes with the last of them; [Tor state](#tor-state) describes what it keeps on disk.
 - `anon_rpc_worker_direct` starts a worker that sends every call straight from this device, without Tor, as `AnonRpcWorker::direct_for_tests` does in Rust, and takes only its output pointers. Its calls reach loopback and private networks, and it anonymizes nothing, so use it only in tests.
 - `anon_rpc_worker_replacing` starts a replacing worker (§5.1). It starts a worker at the first call, and starts a new one when the worker's route stops carrying calls. Its JSON is `{"start", "call_timeout_ms", "ready_timeout_ms"}`, where only `start` is required. A Tor worker whose bootstrap waits to retry at `ready_timeout_ms` fails with `timeout` and a message that gives the bootstrap's last failure. The replacing worker's `anon_rpc_worker_accept_log` fails with `unsupported`.
 
@@ -59,7 +61,7 @@ The Tor client keeps two kinds of files:
 - `state_dir` holds `guards` and `build-times`, the guards it chose and its circuit build times.
 - `cache_dir` holds `consensus-microdesc`, `authority-certs` and `microdescs`, the directory documents it can download again. A later start uses a stored consensus that is still current, with the stored certificates and microdescriptors, instead of downloading them.
 
-The first client on a pair of directories takes an exclusive lock on `state_dir/state.lock` and writes the state. A client that finds the lock held reads the state but doesn't write it. When the client can't load a state file, the worker moves every state file that exists, `guards` and `build-times`, aside to `<name>.<n>` with the first unused `n` from 0, logs a warning that names each, and bootstraps again once. It moves files only while its client holds the lock. Otherwise, or when the next bootstrap fails too, the worker fails with `permission-denied` and `torKind` `PersistentStateCorrupted`.
+The client on a pair of directories takes an exclusive lock on `state_dir/state.lock` and writes the state. A client in another process that finds the lock held reads the state but doesn't write it. When the client can't load a state file, the worker moves every state file that exists, `guards` and `build-times`, aside to `<name>.<n>` with the first unused `n` from 0, logs a warning that names each, and bootstraps again once. It moves files only while its client holds the lock. Otherwise, or when the next bootstrap fails too, the worker fails with `permission-denied` and `torKind` `PersistentStateCorrupted`.
 
 ### Tor failures
 
@@ -117,10 +119,11 @@ A thread blocked in `anon_rpc_operation_wait` or `anon_rpc_body_read` serves one
 - `anon_rpc_queue_new` creates a queue, which the caller frees with `anon_rpc_queue_free`.
 - `anon_rpc_operation_notify` posts the caller's `token` to the queue when the operation finishes, or at once if it has. After the token arrives, `anon_rpc_operation_wait` returns the result without blocking. Cancelling the operation finishes it, so its token still arrives, and so does the token of an operation freed first, whose wait then reports `ANON_RPC_STATUS_INVALID_HANDLE`.
 - `anon_rpc_body_notify` posts the token once response bytes, the end of the body or its failure have arrived, or at once if they have. After the token arrives, the next `anon_rpc_body_read` returns without blocking, unless another read took the bytes first. A cancelled or freed body posts its token too.
+- `anon_rpc_body_try_read` reads as `anon_rpc_body_read` does when the bytes, the end of the body or its failure are in hand, and sets `*out_ready` to 1. Otherwise it returns `ANON_RPC_STATUS_OK` at once with `*out_ready` 0, and the caller notifies. A host tries first, because a body's bytes usually arrive with its head: that skips the queue's post, wake and thread hop, which cost 51K to 147K instructions a read in Swift and Flutter.
 - `anon_rpc_queue_wait` blocks until at least one token is posted or `timeout_ms` passes, then copies up to `capacity` tokens into the caller's array and writes their count to `*out_len`. A timeout returns `ANON_RPC_STATUS_OK` with a count of 0. One thread waits on a queue at a time; a second fails with `unsupported`.
 - `anon_rpc_queue_close` wakes the waiting thread and refuses later notifies with `closed`. After a close, a wait never blocks: it returns the tokens already posted, or fails with `closed` when there are none. `anon_rpc_queue_free` closes the queue and frees its handle.
 
-Each successful notify posts its token exactly once, and a notify that fails posts nothing. A token is any `uint64_t`; the library doesn't read it. A queue holds at most 4,096 tokens that are pending, or posted and not taken, and a notify past that fails with `queue-full`. One operation or body holds at most 64 pending notifies. A worker runs at most 1,024 operations and notifies at once on its network thread. An operation past that ends with `queue-full`, and a notify past it posts its token at once, so the caller's wait gets the result.
+A notify that finds the result or the bytes in hand posts its token before it returns, on the caller's thread; otherwise a task on the worker's network thread posts it when they arrive. Polling once first saves that task's spawn and wake, about 64K instructions of a 209K streamed call. Each successful notify posts its token exactly once, and a notify that fails posts nothing. A token is any `uint64_t`; the library doesn't read it. A queue holds at most 4,096 tokens that are pending, or posted and not taken, and a notify past that fails with `queue-full`. One operation or body holds at most 64 pending notifies. A worker runs at most 1,024 operations and notifies at once on its network thread. An operation past that ends with `queue-full`, and a notify past it posts its token at once, so the caller's wait gets the result.
 
 ## Pools
 

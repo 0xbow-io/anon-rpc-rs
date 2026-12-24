@@ -138,28 +138,37 @@ theorem anchor_subject {c : X509.Spec.Certificate} {a : TrustAnchor}
   | error e => rw [he, cert_bind_err] at h; cases h
   | ok e => rw [he, cert_bind_ok, cert_pure_eq] at h; cases h; rfl
 
-/-- The name a root copied. -/
+/-- The octets a root holds, borrowed from a prepared table or copied. -/
+def octetsSlice : roots.Octets → Slice Std.U8
+  | .Borrowed s => s
+  | .Owned v => alloc.vec.Vec.deref v
+
+theorem octets_eq (o : roots.Octets) : roots.octets o = ok (octetsSlice o) := by
+  cases o <;> rfl
+
+/-- The name a root holds. -/
 def rootName (r : roots.Root) : x509_verify.cert.Name :=
-  ⟨alloc.vec.Vec.deref r.rdns, alloc.vec.Vec.deref r.subject⟩
+  ⟨octetsSlice r.rdns, octetsSlice r.subject⟩
 
 /-- A root stands for an anchor: its octets decode to that anchor, whose subject it copied, and
 it copied the constraints Mozilla applies to it. -/
 structure RootOk (r : roots.Root) (a : TrustAnchor) : Prop where
-  anchor : anchorOf (bytes r.der.val) = .ok a
-  applied : ∃ c, X509.Spec.Certificate.decode (bytes r.der.val) = .ok c ∧
-    r.applied.map (fun v => bytes v.val) = appliedOf c
+  anchor : anchorOf (bytes (octetsSlice r.der).val) = .ok a
+  applied : ∃ c, X509.Spec.Certificate.decode (bytes (octetsSlice r.der).val) = .ok c ∧
+    r.applied.map (fun v => bytes (octetsSlice v).val) = appliedOf c
   nameOk : NameOk (rootName r)
   subject : a.subject = nameOf (rootName r)
 
-/-- A trust store stands for a list of anchors, in order. -/
-def RootsRep (self : roots.Roots) (anchors : List TrustAnchor) : Prop :=
-  List.Forall₂ RootOk self.list.val anchors
+/-- A trust store stands for a list of anchors, in order: its prepared roots, then those it
+added. -/
+def RootsRep (self : roots.RootStore) (anchors : List TrustAnchor) : Prop :=
+  List.Forall₂ RootOk (self.prepared.val ++ self.list.val) anchors
 
-/-- `Roots::new` trusts nothing. -/
-theorem roots_new : roots.Roots.new ⦃ s => RootsRep s [] ∧ s.list.length = 0 ⦄ := by
-  unfold roots.Roots.new
-  simp only [WP.spec_ok]
-  exact ⟨by unfold RootsRep; simp [alloc.vec.Vec.new], by simp [alloc.vec.Vec.new]⟩
+/-- `RootStore::new` trusts nothing. -/
+theorem roots_new : roots.RootStore.new ⦃ s => RootsRep s [] ∧ s.list.length = 0 ⦄ := by
+  unfold roots.RootStore.new
+  simp only [lift, Array.to_slice, bind_ok, WP.spec_ok]
+  exact ⟨by unfold RootsRep; simp [alloc.vec.Vec.new, Std.Array.empty], by simp [alloc.vec.Vec.new]⟩
 
 theorem deref_val {A : Type} (v : alloc.vec.Vec A) : (alloc.vec.Vec.deref v).val = v.val := by
   simp [alloc.vec.Vec.deref, alloc.vec.Vec.val]
@@ -185,19 +194,20 @@ theorem anchor_of_eq {der : Bytes} {c : X509.Spec.Certificate} {a : TrustAnchor}
     cases X509.Spec.NameConstraints.decode nc <;> rfl
 
 /-- The root `Roots::add` pushes, once its octets decoded to `c`. -/
-theorem push_root {self : roots.Roots} {anchors : List TrustAnchor} (h : RootsRep self anchors)
+theorem push_root {self : roots.RootStore} {anchors : List TrustAnchor} (h : RootsRep self anchors)
     (der : alloc.vec.Vec Std.U8) (c : x509_verify.cert.Certificate) (hc : CertOk c)
     (hs : X509.Spec.Certificate.decode (bytes der.val) = .ok (certOf c))
-    (applied : Option (alloc.vec.Vec Std.U8)) {a : TrustAnchor}
-    (happ : applied.map (fun v => bytes v.val) = appliedOf (certOf c))
+    (applied : Option roots.Octets) {a : TrustAnchor}
+    (happ : applied.map (fun v => bytes (octetsSlice v).val) = appliedOf (certOf c))
     (ha : anchorOf (bytes der.val) = .ok a) (hsub : a.subject = (certOf c).tbs.subject)
     (hroom : self.list.length < Usize.max) :
     (do
       let rdns ← alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.rdns
       let subject ← alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.encoding
-      let v ← alloc.vec.Vec.push self.list ({ der, rdns, subject, applied } : roots.Root)
+      let v ← alloc.vec.Vec.push self.list
+        ({ der := .Owned der, rdns := .Owned rdns, subject := .Owned subject, applied } : roots.Root)
       ok ((core.result.Result.Ok () : core.result.Result Unit x509_verify.error.Error),
-        ({ list := v } : roots.Roots))) ⦃ x => RootsRep x.2 (anchors ++ [a]) ∧
+        { self with list := v })) ⦃ x => RootsRep x.2 (anchors ++ [a]) ∧
           x.2.list.length = self.list.length + 1 ∧ x.1 = .Ok () ⦄ := by
   refine WP.spec_bind (to_vec_spec _) ?_
   intro rdns hrdns
@@ -206,28 +216,29 @@ theorem push_root {self : roots.Roots} {anchors : List TrustAnchor} (h : RootsRe
   refine WP.spec_bind (alloc.vec.Vec.push_spec self.list _ hroom) ?_
   intro v hv
   simp only [WP.spec_ok]
-  have hname : rootName ⟨der, rdns, subject, applied⟩ = c.tbs.subject := by
-    unfold rootName
+  have hname : rootName ⟨.Owned der, .Owned rdns, .Owned subject, applied⟩ = c.tbs.subject := by
+    show (⟨alloc.vec.Vec.deref rdns, alloc.vec.Vec.deref subject⟩ : x509_verify.cert.Name) = _
     rw [show alloc.vec.Vec.deref rdns = c.tbs.subject.rdns from
         slice_ext (by rw [deref_val]; exact hrdns),
       show alloc.vec.Vec.deref subject = c.tbs.subject.encoding from
         slice_ext (by rw [deref_val]; exact hsubject)]
   refine ⟨?_, by simp [alloc.vec.Vec.length, hv], by simp⟩
   unfold RootsRep
-  simp only [hv]
-  refine List.rel_append h (.cons ⟨ha, ⟨certOf c, hs, happ⟩, ?_, ?_⟩ .nil)
+  simp only [hv, ← List.append_assoc]
+  refine List.rel_append h (.cons ⟨by simpa [octetsSlice, deref_val] using ha,
+    ⟨certOf c, by simpa [octetsSlice, deref_val] using hs, happ⟩, ?_, ?_⟩ .nil)
   · rw [hname]; exact hc.tbs.subject
   · rw [hname, hsub]; rfl
 
 /-- **`Roots::add` trusts exactly the certificates that make a trust anchor**, with the
 constraints Mozilla applies to it, and leaves the store alone when it refuses one. -/
-theorem roots_add {self : roots.Roots} {anchors : List TrustAnchor} (h : RootsRep self anchors)
+theorem roots_add {self : roots.RootStore} {anchors : List TrustAnchor} (h : RootsRep self anchors)
     (der : alloc.vec.Vec Std.U8) (hroom : self.list.length < Usize.max) :
-    roots.Roots.add self der ⦃ x => match x.1 with
+    roots.RootStore.add self der ⦃ x => match x.1 with
       | .Ok _ => ∃ a, anchorOf (bytes der.val) = .ok a ∧ RootsRep x.2 (anchors ++ [a]) ∧
           x.2.list.length = self.list.length + 1
       | .Err e => anchorOf (bytes der.val) = .error (errE e) ∧ x.2 = self ⦄ := by
-  unfold roots.Roots.add
+  unfold roots.RootStore.add
   refine WP.spec_bind (certificate_decode_spec (alloc.vec.Vec.deref der)) ?_
   intro x hx
   rcases match_cases hx with ⟨c, b, rfl, hs, rfl, hc⟩ | ⟨e, rfl, hs⟩
@@ -270,25 +281,25 @@ theorem roots_add {self : roots.Roots} {anchors : List TrustAnchor} (h : RootsRe
       exact ⟨heq, trivial⟩
     rw [hd] at heq
     accepted
-    refine WP.spec_bind (to_vec_spec k) ?_
-    intro v hv
-    have hv' : (some v).map (fun v => bytes v.val) = appliedOf (certOf c) := by
-      rw [← ho]; simp [hv]
-    refine WP.spec_mono (push_root h der c hc hs (some v) hv' heq (by rw [← hsub]) hroom) ?_
+    have hv' : (some (roots.Octets.Borrowed k)).map (fun v => bytes (octetsSlice v).val) =
+        appliedOf (certOf c) := by
+      rw [← ho]; simp [octetsSlice]
+    refine WP.spec_mono
+      (push_root h der c hc hs (some (.Borrowed k)) hv' heq (by rw [← hsub]) hroom) ?_
     rintro ⟨r, s'⟩ ⟨h1, h2, h3⟩
     simp only at h3; subst h3
     exact ⟨_, heq, h1, h2⟩
 
 /-- Adds certificates in order and leaves out each one that `add` refuses. -/
-def addAll (self : roots.Roots) : List (alloc.vec.Vec Std.U8) → Result roots.Roots
+def addAll (self : roots.RootStore) : List (alloc.vec.Vec Std.U8) → Result roots.RootStore
   | [] => ok self
   | der :: ders => do
-    let (_, self) ← roots.Roots.add self der
+    let (_, self) ← roots.RootStore.add self der
     addAll self ders
 
 /-- **A trust store that `add` built holds the anchors of the certificates it took, and no
 others.** -/
-theorem roots_built (ders : List (alloc.vec.Vec Std.U8)) : ∀ {self : roots.Roots}
+theorem roots_built (ders : List (alloc.vec.Vec Std.U8)) : ∀ {self : roots.RootStore}
     {anchors : List TrustAnchor}, RootsRep self anchors →
     self.list.length + ders.length ≤ Usize.max →
     addAll self ders ⦃ s => RootsRep s
@@ -320,14 +331,13 @@ theorem root_anchor {r : roots.Root} {a : TrustAnchor} (h : RootOk r a) :
   have hd := h.anchor
   obtain ⟨c0, hc0, happ⟩ := h.applied
   unfold roots.Root.anchor
-  refine WP.spec_bind (certificate_decode_spec (alloc.vec.Vec.deref r.der)) ?_
+  rw [octets_eq, bind_ok]
+  refine WP.spec_bind (certificate_decode_spec (octetsSlice r.der)) ?_
   intro x hx
   rcases match_cases hx with ⟨c, b, rfl, hs, rfl, hc⟩ | ⟨e, rfl, hs⟩
   swap
-  · rw [deref_val] at hs
-    unfold anchorOf at hd
+  · unfold anchorOf at hd
     rw [hs, cert_bind_err] at hd; cases hd
-  rw [deref_val] at hs
   rw [hs] at hc0
   cases hc0
   accepted
@@ -353,9 +363,9 @@ theorem root_anchor {r : roots.Root} {a : TrustAnchor} (h : RootOk r a) :
     simp only [Option.map_some] at happ
     rw [← happ] at hd
     simp only at hd
-    refine WP.spec_bind (name_constraints_decode_spec (alloc.vec.Vec.deref v)) ?_
+    simp only [octets_eq, bind_ok]
+    refine WP.spec_bind (name_constraints_decode_spec (octetsSlice v)) ?_
     intro y hy
-    rw [deref_val] at hy
     rcases match_cases hy with ⟨n, n', rfl, hn, hrel⟩ | ⟨e, rfl, hn⟩
     swap
     · rw [hn] at hd; cases hd
@@ -474,21 +484,24 @@ theorem named_spec (s : roots.Issuers) (hlen : s.len.val ≤ 17)
       intro k hk
       rw [ho k (List.mem_range.mp hk)]; simp
 
+/-- One root of a pass over `trusted`, after the anchors `base` an earlier pass kept. -/
 theorem reach_step (s : roots.Issuers) (hlen : s.len.val ≤ 17)
     (hn : ∀ (k : Nat) (n : x509_verify.cert.Name), s.names.val[k]? = some n → NameOk n)
-    (self : roots.Roots) {anchors : List TrustAnchor} (h : RootsRep self anchors) (i : Std.Usize)
-    (out : alloc.vec.Vec x509_verify.path.TrustAnchor) (hi : i.val < self.list.val.length)
-    (hinv : out.val.length ≤ i.val ∧
-      List.Forall₂ AnchorRel out.val ((anchors.take i.val).filter (reached s))) :
+    (trusted : Slice roots.Root) {anchors : List TrustAnchor}
+    (h : List.Forall₂ RootOk trusted.val anchors) (base : List TrustAnchor)
+    (hbase : base.length + trusted.val.length ≤ Usize.max) (i : Std.Usize)
+    (out : alloc.vec.Vec x509_verify.path.TrustAnchor) (hi : i.val < trusted.val.length)
+    (hinv : out.val.length ≤ base.length + i.val ∧
+      List.Forall₂ AnchorRel out.val (base ++ (anchors.take i.val).filter (reached s))) :
     roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor.at
-      { trusted := alloc.vec.Vec.deref self.list, issuers := s } i out ⦃ x =>
+      { trusted, issuers := s } i out ⦃ x =>
       match x.1 with
-      | .Ok _ => x.2.val.length ≤ i.val + 1 ∧
-          List.Forall₂ AnchorRel x.2.val ((anchors.take (i.val + 1)).filter (reached s))
+      | .Ok _ => x.2.val.length ≤ base.length + (i.val + 1) ∧
+          List.Forall₂ AnchorRel x.2.val (base ++ (anchors.take (i.val + 1)).filter (reached s))
       | .Err _ => False ⦄ := by
   obtain ⟨hl, hf⟩ := hinv
   have hal : i.val < anchors.length := by rw [← List.Forall₂.length_eq h]; exact hi
-  have hr : RootOk self.list.val[i.val] anchors[i.val] := by
+  have hr : RootOk trusted.val[i.val] anchors[i.val] := by
     exact List.Forall₂.get h hi hal
   have ht : (anchors.take (i.val + 1)).filter (reached s) =
       (anchors.take i.val).filter (reached s) ++
@@ -497,9 +510,9 @@ theorem reach_step (s : roots.Issuers) (hlen : s.len.val ≤ 17)
   rw [ht]
   unfold roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor.at
   simp only
-  rw [show Slice.index_usize (alloc.vec.Vec.deref self.list) i = ok self.list.val[i.val] from
-    index_some (by rw [deref_val]; exact List.getElem?_eq_getElem hi)]
-  simp only [bind_ok, roots.Root.name]
+  rw [show Slice.index_usize trusted i = ok trusted.val[i.val] from
+    index_some (List.getElem?_eq_getElem hi)]
+  simp only [bind_ok, roots.Root.name, octets_eq]
   refine WP.spec_bind (named_spec s hlen hn hr) ?_
   intro o ho
   simp only [ho]
@@ -512,25 +525,27 @@ theorem reach_step (s : roots.Issuers) (hlen : s.len.val ≤ 17)
     refine WP.spec_bind (root_anchor hr) ?_
     rintro _ ⟨t, rfl, hrel⟩
     accepted
-    have hmax : self.list.val.length ≤ Usize.max := self.list.property
     refine WP.spec_bind (alloc.vec.Vec.push_spec out t (by
       show out.val.length < _; omega)) ?_
     intro v hv
     simp only [WP.spec_ok, hv]
-    exact ⟨by simp; omega, List.rel_append hf (.cons hrel .nil)⟩
+    exact ⟨by simp; omega, by
+      rw [← List.append_assoc]; exact List.rel_append hf (.cons hrel .nil)⟩
 
 /-! ## The trust stores -/
 
 set_option maxHeartbeats 1000000 in
-/-- **`Roots` answers as `verifyServer` does over the anchors of every certificate it was given**,
-the ones it doesn't decode included. -/
-theorem roots_law {self : roots.Roots} {anchors : List TrustAnchor} (h : RootsRep self anchors) :
-    TrustLaw roots.Roots.Insts.Tls_clientVerifyServerVerifier self (verifyServer anchors) := by
+/-- **A `RootStore` answers as `verifyServer` does over the anchors of every root it holds**,
+prepared or added, the ones it doesn't decode included. Its two lists fit in one vector of
+anchors. -/
+theorem roots_law {self : roots.RootStore} {anchors : List TrustAnchor} (h : RootsRep self anchors)
+    (hroom : self.prepared.val.length + self.list.val.length ≤ Usize.max) :
+    TrustLaw roots.RootStore.Insts.Tls_clientVerifyServerVerifier self (verifyServer anchors) := by
   intro V vinst v hv ee inters server now hlen
   have hl : inters.val.length ≤ 16 := by simpa using hlen
-  show roots.Roots.Insts.Tls_clientVerifyServerVerifier.verify_chain vinst self v ee inters server
-    now ⦃ _ ⦄
-  unfold roots.Roots.Insts.Tls_clientVerifyServerVerifier.verify_chain
+  show roots.RootStore.Insts.Tls_clientVerifyServerVerifier.verify_chain vinst self v ee inters
+    server now ⦃ _ ⦄
+  unfold roots.RootStore.Insts.Tls_clientVerifyServerVerifier.verify_chain
   simp only
   rw [ite_eq_right (by simp [messages.MAX_CERTIFICATES]; scalar_tac)]
   refine WP.spec_bind (certificate_decode_spec ee) ?_
@@ -555,24 +570,51 @@ theorem roots_law {self : roots.Roots} {anchors : List TrustAnchor} (h : RootsRe
   simp only at hx
   accepted
   have hsl : s.len.val ≤ 17 := by have := hx.len; simp at this; omega
+  have hp : List.Forall₂ RootOk self.prepared.val (anchors.take self.prepared.val.length) := by
+    simpa using List.forall₂_take self.prepared.val.length h
+  have hq : List.Forall₂ RootOk (alloc.vec.Vec.deref self.list).val
+      (anchors.drop self.prepared.val.length) := by
+    rw [deref_val]; simpa using List.forall₂_drop self.prepared.val.length h
+  refine WP.spec_bind (each_spec roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor
+    { trusted := self.prepared, issuers := s } 0#usize (Slice.len self.prepared) _ (by simp)
+    (fun i out => out.val.length ≤ ([] : List TrustAnchor).length + i ∧ List.Forall₂ AnchorRel
+      out.val ([] ++ ((anchors.take self.prepared.val.length).take i).filter (reached s)))
+    (fun _ _ => False) ?_ (fun i out _ hi hinv => reach_step s hsl hx.names self.prepared hp []
+      (by simpa using self.prepared.property) i out (by simpa using hi) hinv)) ?_
+  · simp [alloc.vec.Vec.new]
+  rintro ⟨x, first⟩ hfirst
+  cases x with
+  | Err e => exact hfirst.elim
+  | Ok u =>
+  simp only [Slice.len_val, List.take_take, Nat.min_self, List.nil_append, List.length_nil,
+    Nat.zero_add] at hfirst
+  accepted
+  have hbase : ((anchors.take self.prepared.val.length).filter (reached s)).length +
+      (alloc.vec.Vec.deref self.list).val.length ≤ Usize.max := by
+    have h1 := List.length_filter_le (reached s) (anchors.take self.prepared.val.length)
+    have h2 := List.length_take_le self.prepared.val.length anchors
+    rw [deref_val]; omega
   refine WP.spec_bind (each_spec roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor
     { trusted := alloc.vec.Vec.deref self.list, issuers := s } 0#usize
     (alloc.vec.Vec.len self.list) _ (by simp)
-    (fun i out => out.val.length ≤ i ∧
-      List.Forall₂ AnchorRel out.val ((anchors.take i).filter (reached s)))
-    (fun _ _ => False) ?_ (fun i out _ hi hinv => reach_step s hsl hx.names self h i out
-      (by simpa using hi) hinv)) ?_
-  · simp [alloc.vec.Vec.new]
+    (fun i out => out.val.length ≤
+        ((anchors.take self.prepared.val.length).filter (reached s)).length + i ∧
+      List.Forall₂ AnchorRel out.val ((anchors.take self.prepared.val.length).filter (reached s) ++
+        ((anchors.drop self.prepared.val.length).take i).filter (reached s)))
+    (fun _ _ => False) ?_ (fun i out _ hi hinv => reach_step s hsl hx.names _ hq _ hbase i out
+      (by simpa [deref_val] using hi) hinv)) ?_
+  · refine ⟨by rw [List.Forall₂.length_eq hfirst.2]; simp, by simpa using hfirst.2⟩
   rintro ⟨x, out⟩ ho
   cases x with
   | Err e => exact ho.elim
   | Ok u =>
   simp only at ho
   accepted
-  have hall : anchors.take (alloc.vec.Vec.len self.list).val = anchors := by
+  have hall : (anchors.drop self.prepared.val.length).take (alloc.vec.Vec.len self.list).val =
+      anchors.drop self.prepared.val.length := by
     apply List.take_of_length_le
-    rw [← List.Forall₂.length_eq h]; simp
-  rw [hall] at ho
+    rw [← List.Forall₂.length_eq hq, deref_val]; simp
+  rw [hall, ← List.filter_append, List.take_append_drop] at ho
   rw [← verifyServer_filter anchors (bytes ee.val) (octetsOf inters) (dateTime now) (refOf server)
     (reached s) ?_]
   · exact verify_server_spec hv (alloc.vec.Vec.deref out) (by rw [deref_val]; exact ho.2) ee
@@ -592,6 +634,21 @@ theorem roots_law {self : roots.Roots} {anchors : List TrustAnchor} (h : RootsRe
     rw [List.any_eq_true]
     refine ⟨k, List.mem_range.mpr h1, ?_⟩
     simp only [h2, h3]; exact ha
+
+/-- A store with nothing prepared answers as `verifyServer` does with no other condition: its roots
+are one vector. -/
+theorem roots_law_added {self : roots.RootStore} {anchors : List TrustAnchor}
+    (h : RootsRep self anchors) (hp : self.prepared.val = []) :
+    TrustLaw roots.RootStore.Insts.Tls_clientVerifyServerVerifier self (verifyServer anchors) :=
+  roots_law h (by rw [hp]; simpa using self.list.property)
+
+/-- `RootStore::prepared` stands for the anchors its table stands for, and adds none. -/
+theorem roots_prepared (table : Slice roots.Root) {anchors : List TrustAnchor}
+    (h : List.Forall₂ RootOk table.val anchors) :
+    roots.RootStore.impl.prepared table ⦃ s => RootsRep s anchors ∧ s.list.length = 0 ⦄ := by
+  unfold roots.RootStore.impl.prepared
+  simp only [WP.spec_ok]
+  exact ⟨by unfold RootsRep; simpa [alloc.vec.Vec.new] using h, by simp [alloc.vec.Vec.new]⟩
 
 /-- `WebPkiVerifier` answers as `verifyServer` does over its anchors, when the caller built them
 with `from_certificate` or `from_mtc_ca`. -/

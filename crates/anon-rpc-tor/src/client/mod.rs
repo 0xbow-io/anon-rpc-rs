@@ -5,6 +5,7 @@ mod fetch;
 mod mdfetch;
 mod netdir;
 mod onion;
+mod paced;
 mod pad;
 mod progress;
 mod span;
@@ -26,7 +27,7 @@ use crate::rng::{Drbg, SEED_LEN};
 pub use boot::{ATTEMPT_OUTLIVED, BOOT_RESTARTS_MAX};
 pub use fetch::{DECODED_LEN_MAX, decode_dir_response};
 pub use pad::{ITO_HIGH_MS_DEFAULT, ITO_LOW_MS_DEFAULT, ITO_MS_MAX};
-pub use span::{Component, SPAN_DETAIL_LEN_MAX, Span};
+pub use span::{Component, SPAN_DETAIL_LEN_MAX, Scope, Span};
 pub use store::{MD_FILE_WASTE_PERCENT_MAX, md_file_lines};
 pub use transport::{LinkTransport, Transport, date_time};
 pub use verified::{VerifiedDirectory, process_directory};
@@ -154,6 +155,13 @@ pub enum Input<'a> {
     },
     Release {
         stream: StreamId,
+    },
+    Pace {
+        stream: StreamId,
+    },
+    Read {
+        stream: StreamId,
+        bytes: u64,
     },
 }
 
@@ -461,6 +469,8 @@ impl<T: Transport> Client<T> {
             Input::Write { stream, bytes } => self.write(stream, bytes),
             Input::Shutdown { stream } => self.shutdown(stream),
             Input::Release { stream } => self.release(stream),
+            Input::Pace { stream } => self.pace(stream),
+            Input::Read { stream, bytes } => self.read(stream, bytes),
         }
         // Bound: a round that leaves work behind removed a channel in its flush.
         for _ in 0..=chan::CHANNELS_MAX {
@@ -506,7 +516,8 @@ impl<T: Transport> Client<T> {
     }
 
     fn fail(&mut self, request: Option<RequestId>, kind: Kind, detail: &str) {
-        self.span(Component::Client, "failed", kind.name());
+        let scope = request.map_or(Scope::Client, |_| Scope::Unattributed);
+        self.span_scoped(scope, Component::Client, "failed", 0, kind.name());
         self.emit(Output::Failed {
             request,
             kind,
@@ -525,12 +536,36 @@ impl<T: Transport> Client<T> {
         elapsed_ms: u64,
         detail: &str,
     ) {
+        self.span_in(None, component, event, elapsed_ms, detail);
+    }
+
+    fn span_in(
+        &mut self,
+        isolation: Option<IsolationKey>,
+        component: Component,
+        event: &'static str,
+        elapsed_ms: u64,
+        detail: &str,
+    ) {
+        let scope = Scope::of(component, isolation);
+        self.span_scoped(scope, component, event, elapsed_ms, detail);
+    }
+
+    fn span_scoped(
+        &mut self,
+        scope: Scope,
+        component: Component,
+        event: &'static str,
+        elapsed_ms: u64,
+        detail: &str,
+    ) {
         self.emit(Output::Span(Span {
             at_ms: self.now.mono_ms,
             elapsed_ms,
             component,
             event,
             detail: span::clip(detail),
+            scope,
         }));
     }
 

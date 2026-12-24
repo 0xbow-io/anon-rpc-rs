@@ -1,4 +1,4 @@
-axiom-audit: 10133 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 10184 declarations, none beyond propext, Classical.choice, Quot.sound
 'TlsClient.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -113,6 +113,8 @@ axiom-audit: 10133 declarations, none beyond propext, Classical.choice, Quot.sou
 'TlsClient.TrustP.roots_built' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.TrustP.applied_constraints_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.TrustP.roots_law' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.TrustP.roots_law_added' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.TrustP.roots_prepared' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.TrustP.web_pki_law' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.TrustP.either_law' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.TrustP.arc_law' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -14,7 +14,7 @@ use std::{
 };
 
 use anon_rpc::{
-    AnonRpcWorker, ErrorCode, Request, RequestFields, TlsRoots, Value,
+    AnonRpcWorker, Body, ErrorCode, Request, RequestFields, Stream, TlsRoots, Value,
     vectors::{Events, NoEvents, Tor, TorError},
 };
 use channel::mpsc;
@@ -48,9 +48,6 @@ const CLOSE_ORIGIN: u16 = 16;
 const UPLOAD_ORIGIN: u16 = 17;
 const PAD_ORIGIN: u16 = 18;
 const MUTE_ORIGIN: u16 = 19;
-const GZIP_ORIGIN: u16 = 20;
-const GZIP_CLOSE_ORIGIN: u16 = 21;
-const SERVERS: u16 = 22;
 const GZIP_CALLS: u64 = 10;
 const GZIP_CLOSE_CALLS: u64 = 3;
 const GZIP_STORED_BYTES: usize = 1 << 20;
@@ -67,6 +64,33 @@ const MUTE_LATE_MS: u64 = 3_000;
 const MUTE_TRICKLE_MS: u64 = 500;
 const MUTE_HOLD_MS: u64 = 150_000;
 const MUTE_BOUND_MS: u64 = 65_000;
+const SHUT_ORIGIN: u16 = 20;
+const GROUP_ORIGIN: u16 = 21;
+const ALONE_ORIGIN: u16 = 22;
+const PING_ORIGIN: u16 = 23;
+const QUIET_ORIGIN: u16 = 24;
+const FULL_ORIGIN: u16 = 25;
+const GZIP_ORIGIN: u16 = 26;
+const GZIP_CLOSE_ORIGIN: u16 = 27;
+const SERVERS: u16 = 28;
+const PING_CANCEL_MS: u64 = 20_000;
+const PING_LATE_MS: u64 = 28_000;
+const QUIET_CANCEL_MS: u64 = 10_000;
+const QUIET_LATE_MS: u64 = 22_000;
+const QUIET_NEXT_MS: u64 = 22_500;
+const PING_JOIN_BOUND_MS: u64 = 2_000;
+const FULL_LATE_MS: u64 = 5_000;
+const FULL_CANCEL_MS: u64 = 25_000;
+const FULL_BOUND_MS: u64 = 18_000;
+const CROWD_BASE: u16 = 100;
+const CROWD_ORIGINS: u16 = 64;
+const CROWD_PAIR_MS: u64 = 10;
+const CROWD_EVERY: u64 = 6;
+const GROUP_AGAIN_MS: u64 = 1_000;
+const GROUP_LAST_MS: u64 = 2_000;
+const SHUT_IDLE_MS: u64 = 100;
+const SHUT_AGAIN_MS: u64 = 1_500;
+const SHUT_BODY_BYTES: u64 = 1_000;
 const UPLOAD_BYTES: u64 = 2 * 1024 * 1024;
 const UPLOAD_CANCEL_START_MS: u64 = 300;
 const UPLOAD_CANCEL_MS: u64 = 20;
@@ -124,6 +148,7 @@ const HOSTILE_ORIGIN: u16 = 5;
 const STALL_ORIGIN: u16 = 6;
 const STALL_HOLD_MS: u64 = 150_000;
 const STALL_BOUND_MS: u64 = 65_000;
+const JOIN_WINDOW_MS: u64 = 1_000;
 const HOSTILE_BOUND_MS: u64 = 10_000;
 const RUN_MS_MAX: u64 = 200_000;
 const HOSTILE_FRAMES: [&[u8]; 4] = [
@@ -133,6 +158,7 @@ const HOSTILE_FRAMES: [&[u8]; 4] = [
     &[0, 0, 4, 5, 4, 0, 0, 0, 1, 0, 0, 0, 2],
 ];
 const EMPTY_SETTINGS: &[u8] = &[0, 0, 0, 4, 0, 0, 0, 0, 0];
+const TWO_STREAMS_SETTINGS: &[u8] = &[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 2];
 const CANARIES: &[(&str, &str)] = &[
     (
         "gzip-asked-over-caller-coding",
@@ -158,6 +184,18 @@ const CANARIES: &[(&str, &str)] = &[
         "mux-forgets-http1",
         "an origin that chose HTTP/1.1 was offered h2 again",
     ),
+    (
+        "mux-forgets-grouped",
+        "a lone call to an origin that chose h2 before offered HTTP/1.1 alone",
+    ),
+    (
+        "mux-remembers-a-lone-connection",
+        "a lone call to an origin whose last connection carried one lone call offered h2",
+    ),
+    (
+        "mux-grouped-after-http1",
+        "an origin that chose HTTP/1.1 was offered h2 again",
+    ),
     ("mux-goaway-fails-unprocessed", "a call failed"),
     ("mux-window-never-returned", "a call never settled"),
     ("mux-stall-unbounded", "a stalled call outlived its bound"),
@@ -170,6 +208,7 @@ const CANARIES: &[(&str, &str)] = &[
         "mux-stall-invites-a-resend",
         "a call that reached a server invited a resend",
     ),
+    ("shelf-skips-the-probe", "a call failed"),
     (
         "mux-unwritable-takes-calls",
         "a call outlived a connection that could not write",
@@ -190,6 +229,20 @@ const CANARIES: &[(&str, &str)] = &[
         "mux-sends-a-dropped-call",
         "a cancelled call reached the server",
     ),
+    ("mux-joins-a-quiet-connection", "a call joined a connection"),
+    (
+        "mux-holds-calls-behind-a-ping",
+        "a call joined a connection",
+    ),
+    (
+        "mux-holds-calls-on-a-full-connection",
+        "a call waited for a stream on a connection quiet for 15 s",
+    ),
+    (
+        "shelf-ways-cross-keys",
+        "two calls on one key took no shared connection while another key's handshakes were under way",
+    ),
+    ("mux-body-ends-before-its-end", "a call failed"),
     (
         "mux-sends-three-times",
         "a call reached a server three times",
@@ -223,12 +276,13 @@ struct Plan {
     streams: u32,
     hostile: usize,
     shutdown: bool,
+    crowd: bool,
 }
 
 impl Plan {
     fn role(&self, origin: u16) -> Role {
         match (self.class, origin) {
-            (Class::Mixed, H1_ORIGIN) | (_, MEMORY_ORIGIN) => Role::Http1Only,
+            (Class::Mixed, H1_ORIGIN) | (_, MEMORY_ORIGIN | SHUT_ORIGIN) => Role::Http1Only,
             (Class::Broken, HOSTILE_ORIGIN) => Role::Hostile,
             (Class::Broken, STALL_ORIGIN) => Role::Stall,
             _ => Role::Normal,
@@ -478,6 +532,7 @@ struct Server {
 }
 
 async fn serve(server: Arc<Server>, listener: SimListener, config: Arc<ServerConfig>) {
+    let refusing = server_config(&[b"http/1.1"], &server.ledger);
     for accepted in 0..CONNECTIONS_MAX {
         let Ok(stream) = listener.accept().await else {
             return;
@@ -486,7 +541,12 @@ async fn serve(server: Arc<Server>, listener: SimListener, config: Arc<ServerCon
             drop(stream);
             continue;
         }
-        let (server_task, config) = (Arc::clone(&server), Arc::clone(&config));
+        let config = if server.origin == GROUP_ORIGIN && accepted > 0 {
+            &refusing
+        } else {
+            &config
+        };
+        let (server_task, config) = (Arc::clone(&server), Arc::clone(config));
         let spawned = server
             .net
             .spawn(Box::pin(connection(server_task, config, stream)));
@@ -525,6 +585,12 @@ async fn connection(server: Arc<Server>, config: Arc<ServerConfig>, stream: Box<
         (_, true) if server.origin == PAD_ORIGIN => pad(&server, tls).await,
         (_, true) if server.origin == MUTE_ORIGIN && first_of(&server, index) => {
             mute(&server, tls, index).await;
+        }
+        (_, true)
+            if matches!(server.origin, PING_ORIGIN | QUIET_ORIGIN | FULL_ORIGIN)
+                && first_of(&server, index) =>
+        {
+            hush(&server, tls).await;
         }
         (role, true) => serve_h2(&server, tls, index, role).await,
         (_, false) => serve_h1(&server, tls, index).await,
@@ -686,6 +752,18 @@ async fn mute(server: &Arc<Server>, tls: Box<ServerTls>, index: usize) {
     }
 }
 
+async fn hush(server: &Server, mut tls: Box<ServerTls>) {
+    let settings = if server.origin == FULL_ORIGIN {
+        TWO_STREAMS_SETTINGS
+    } else {
+        EMPTY_SETTINGS
+    };
+    if tls.write_all(settings).await.is_err() || tls.flush().await.is_err() {
+        return;
+    }
+    sleep(&server.net, MUTE_HOLD_MS).await;
+}
+
 async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role: Role) {
     let mut builder = h2::server::Builder::new();
     builder
@@ -739,11 +817,17 @@ async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role:
         spawned.unwrap();
         if server.plan.class == Class::Away
             && accepted == GOAWAY_AFTER
-            && server.origin < GZIP_ORIGIN
+            && !matches!(server.origin, GZIP_ORIGIN | GZIP_CLOSE_ORIGIN)
         {
             conn.graceful_shutdown();
         }
-        if server.origin == CLOSE_ORIGIN && accepted == 2 {
+        let closes_at = if server.origin == ALONE_ORIGIN && !first_of(server, index) {
+            1
+        } else {
+            2
+        };
+        let closing = matches!(server.origin, CLOSE_ORIGIN | GROUP_ORIGIN | ALONE_ORIGIN);
+        if closing && accepted == closes_at {
             conn.graceful_shutdown();
             let _ = poll_fn(|cx| conn.poll_closed(cx)).await;
             return;
@@ -996,9 +1080,63 @@ async fn read_head(tls: &mut Box<ServerTls>, held: &mut Vec<u8>) -> Option<usize
     None
 }
 
+async fn read_sized(tls: &mut Box<ServerTls>, held: &mut Vec<u8>, body: u64) -> Option<Vec<u8>> {
+    let wanted = usize::try_from(body).unwrap();
+    let mut buffer = vec![0_u8; READ_BYTES];
+    for _ in 0..REQUESTS_MAX * 64 {
+        if held.len() >= wanted {
+            return Some(held.drain(..wanted).collect());
+        }
+        let Ok(read @ 1..) = tls.read(&mut buffer).await else {
+            return None;
+        };
+        held.extend_from_slice(&buffer[..read]);
+    }
+    None
+}
+
+fn dechunk(held: &[u8]) -> Option<(Vec<u8>, usize)> {
+    let mut body = Vec::new();
+    let mut at = 0;
+    for _ in 0..REQUESTS_MAX * 64 {
+        let line_end = at
+            + held
+                .get(at..)?
+                .windows(2)
+                .position(|pair| pair == b"\r\n")?;
+        let size =
+            usize::from_str_radix(std::str::from_utf8(&held[at..line_end]).ok()?, 16).ok()?;
+        let data = line_end + 2;
+        let after = data + size + 2;
+        if held.len() < after {
+            return None;
+        }
+        body.extend_from_slice(&held[data..data + size]);
+        at = after;
+        if size == 0 {
+            return Some((body, at));
+        }
+    }
+    None
+}
+
+async fn read_chunked(tls: &mut Box<ServerTls>, held: &mut Vec<u8>) -> Option<Vec<u8>> {
+    let mut buffer = vec![0_u8; READ_BYTES];
+    for _ in 0..REQUESTS_MAX * 64 {
+        if let Some((body, used)) = dechunk(held) {
+            held.drain(..used);
+            return Some(body);
+        }
+        let Ok(read @ 1..) = tls.read(&mut buffer).await else {
+            return None;
+        };
+        held.extend_from_slice(&buffer[..read]);
+    }
+    None
+}
+
 async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
     let mut held = Vec::new();
-    let mut buffer = vec![0_u8; READ_BYTES];
     for _ in 0..REQUESTS_MAX {
         let Some(end) = read_head(&mut tls, &mut held).await else {
             return;
@@ -1022,15 +1160,18 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
             sleep(&server.net, STALL_HOLD_MS).await;
             return;
         }
-        let wanted = usize::try_from(asked.body).unwrap();
-        while held.len() < wanted {
-            let Ok(read @ 1..) = tls.read(&mut buffer).await else {
-                return;
-            };
-            held.extend_from_slice(&buffer[..read]);
-        }
-        let intact = held[..wanted] == pattern(asked.id ^ 0x55, 0, asked.body)[..];
-        held.drain(..wanted);
+        let chunked = line
+            .to_ascii_lowercase()
+            .contains("transfer-encoding: chunked");
+        let body = if chunked {
+            read_chunked(&mut tls, &mut held).await
+        } else {
+            read_sized(&mut tls, &mut held, asked.body).await
+        };
+        let Some(body) = body else {
+            return;
+        };
+        let intact = body == pattern(asked.id ^ 0x55, 0, asked.body);
         if intact {
             process(server, asked.id);
         }
@@ -1045,7 +1186,7 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
         } else {
             (400, 0)
         };
-        let closing = server.origin == MEMORY_ORIGIN;
+        let closing = matches!(server.origin, MEMORY_ORIGIN | GROUP_ORIGIN);
         let connection = if closing { "connection: close\r\n" } else { "" };
         let mut out =
             format!("HTTP/1.1 {status} OK\r\ncontent-length: {length}\r\n{connection}\r\n")
@@ -1055,6 +1196,21 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
             let _ = tls.shutdown().await;
             return;
         }
+        if server.origin == SHUT_ORIGIN {
+            sleep(&server.net, SHUT_IDLE_MS).await;
+            let _ = tls.shutdown().await;
+            return;
+        }
+    }
+}
+
+struct OneChunk(Option<Vec<u8>>);
+
+impl Stream for OneChunk {
+    type Item = Result<Vec<u8>, anon_rpc::Error>;
+
+    fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        Poll::Ready(self.0.take().map(Ok))
     }
 }
 
@@ -1320,10 +1476,33 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
             gzip: None,
         });
     }
+    if plan.crowd {
+        crowd(net, &mut calls);
+    }
     let first = u64::try_from(calls.len()).unwrap();
     calls.extend(gzip_calls(net, first));
     calls
 }
+
+fn crowd(net: &dyn Net, calls: &mut Vec<Call>) {
+    let crowded = (CROWD_BASE..CROWD_BASE + CROWD_ORIGINS).map(|origin| (origin, "k0", 0));
+    let pair = [(CROWD_BASE, "k1", CROWD_PAIR_MS); 2];
+    for (origin, key, start_ms) in crowded.chain(pair) {
+        calls.push(Call {
+            id: u64::try_from(calls.len()).unwrap(),
+            origin,
+            key: Some(key),
+            length: draw(net, BODY_BYTES_MAX),
+            body: 0,
+            start_ms,
+            hold_ms: 0,
+            cancel_ms: None,
+            read_ms: 0,
+            gzip: None,
+        });
+    }
+}
+
 
 fn gzip_call(net: &dyn Net, id: u64, origin: u16, end: GzipEnd) -> Call {
     let ask = match (end, draw(net, 6)) {
@@ -1431,7 +1610,7 @@ fn gzip_asked(path: &str) -> Option<GzipAsked> {
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
 
-fn patterns() -> [Pattern; 34] {
+fn patterns() -> [Pattern; 54] {
     [
         (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
         (LONE_ORIGIN, 0, 0, None, None, 0),
@@ -1478,6 +1657,23 @@ fn patterns() -> [Pattern; 34] {
         (MUTE_ORIGIN, 0, 0, None, None, 0),
         (MUTE_ORIGIN, 0, 0, None, None, 0),
         (MUTE_ORIGIN, MUTE_LATE_MS, 0, None, None, 0),
+        (SHUT_ORIGIN, 0, 0, None, None, 0),
+        (SHUT_ORIGIN, SHUT_AGAIN_MS, 0, None, None, SHUT_BODY_BYTES),
+        (GROUP_ORIGIN, 0, 0, None, None, 0),
+        (GROUP_ORIGIN, 0, 0, None, None, 0),
+        (GROUP_ORIGIN, GROUP_AGAIN_MS, 0, None, None, 0),
+        (GROUP_ORIGIN, GROUP_LAST_MS, 0, None, None, 0),
+        (ALONE_ORIGIN, 0, 0, None, None, 0),
+        (ALONE_ORIGIN, 0, 0, None, None, 0),
+        (ALONE_ORIGIN, GROUP_AGAIN_MS, 0, None, None, 0),
+        (ALONE_ORIGIN, GROUP_LAST_MS, 0, None, None, 0),
+        (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
+        (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
+        (PING_ORIGIN, PING_LATE_MS, 0, None, None, 0),
+        (QUIET_ORIGIN, 0, 0, Some(QUIET_CANCEL_MS), None, 0),
+        (QUIET_ORIGIN, 0, 0, Some(QUIET_CANCEL_MS), None, 0),
+        (QUIET_ORIGIN, QUIET_LATE_MS, 0, None, None, 0),
+        (QUIET_ORIGIN, QUIET_NEXT_MS, 0, None, None, 0),
         (UPLOAD_ORIGIN, 0, 0, None, None, UPLOAD_BYTES),
         (UPLOAD_ORIGIN, 0, 0, None, None, 0),
         (
@@ -1488,6 +1684,9 @@ fn patterns() -> [Pattern; 34] {
             None,
             0,
         ),
+        (FULL_ORIGIN, 0, 0, Some(FULL_CANCEL_MS), None, 0),
+        (FULL_ORIGIN, 0, 0, Some(FULL_CANCEL_MS), None, 0),
+        (FULL_ORIGIN, FULL_LATE_MS, 0, None, None, 0),
     ]
 }
 
@@ -1520,6 +1719,9 @@ fn request(call: &Call) -> Request {
     );
     let request = if call.body == 0 {
         Request::get(url)
+    } else if call.origin == SHUT_ORIGIN {
+        let chunk = Some(pattern(call.id ^ 0x55, 0, call.body));
+        Request::post(url).with_body(Body::from_stream(OneChunk(chunk)))
     } else {
         Request::post(url).with_body(pattern(call.id ^ 0x55, 0, call.body))
     };
@@ -1692,6 +1894,7 @@ fn plan(seed: u64, net: &dyn Net) -> Plan {
         },
         hostile: usize::try_from(draw(net, 4)).unwrap(),
         shutdown: class == Class::Away,
+        crowd: seed.is_multiple_of(CROWD_EVERY),
     }
 }
 
@@ -1702,7 +1905,12 @@ struct Outcome {
 }
 
 fn start_servers(world: &World, net: &Arc<dyn Net>, plan: Plan, ledger: &Shared) {
-    for origin in 0..SERVERS {
+    let crowd = if plan.crowd {
+        CROWD_BASE..CROWD_BASE + CROWD_ORIGINS
+    } else {
+        0..0
+    };
+    for origin in (0..SERVERS).chain(crowd) {
         let alpn: &[&[u8]] = match plan.role(origin) {
             Role::Http1Only => &[b"http/1.1"],
             _ => &[b"h2", b"http/1.1"],
@@ -1804,12 +2012,19 @@ fn judge(
             "a server processed one request twice: id {id}, {times} times"
         ));
     }
+    if clean(seed) && !plan.shutdown && plan.crowd {
+        judge_crowd(ledger)?;
+    }
     if clean(seed) && !plan.shutdown {
         judge_memory(ledger)?;
         judge_failed_leader(plan, calls, &by_id)?;
     }
     if clean(seed) && plan.class != Class::Away {
         judge_patterns(ledger)?;
+    }
+    if clean(seed) && !plan.shutdown {
+        judge_group(ledger)?;
+        judge_alone(ledger)?;
     }
     if ledger.padded > PAD_WINDOW_BYTES {
         return Err(format!(
@@ -1860,10 +2075,8 @@ fn shares_a_connection(
         return false;
     };
     calls.iter().any(|other| {
-        let overlaps = other.start_ms < report.done_ms
-            && by_id
-                .get(&other.id)
-                .is_some_and(|theirs| theirs.done_ms > call.start_ms);
+        let done_ms = by_id.get(&other.id).map_or(0, |theirs| theirs.done_ms);
+        let overlaps = other.start_ms < report.done_ms && done_ms > call.start_ms;
         let unseen = !ledger
             .records
             .iter()
@@ -1872,7 +2085,10 @@ fn shares_a_connection(
             && other.origin == call.origin
             && other.key == call.key
             && overlaps
-            && (record.ids.contains(&other.id) || unseen)
+            && (record.ids.contains(&other.id)
+                || unseen
+                    && done_ms > record.at_ms
+                    && other.start_ms + JOIN_WINDOW_MS >= record.at_ms)
     })
 }
 
@@ -1909,6 +2125,20 @@ fn judge_patterns(ledger: &Ledger) -> Result<(), String> {
     Ok(())
 }
 
+fn judge_crowd(ledger: &Ledger) -> Result<(), String> {
+    let pair: Vec<&Record> = ledger
+        .records
+        .iter()
+        .filter(|record| record.origin == CROWD_BASE && record.keys.contains("k1"))
+        .collect();
+    if !matches!(pair.as_slice(), [record] if record.h2) {
+        return Err(format!(
+            "two calls on one key took no shared connection while another key's handshakes were under way: {pair:?}"
+        ));
+    }
+    Ok(())
+}
+
 fn judge_memory(ledger: &Ledger) -> Result<(), String> {
     let offers: Vec<&Record> = ledger
         .records
@@ -1918,6 +2148,54 @@ fn judge_memory(ledger: &Ledger) -> Result<(), String> {
     if offers.len() > 1 {
         return Err(format!(
             "an origin that chose HTTP/1.1 was offered h2 again: {offers:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn judge_group(ledger: &Ledger) -> Result<(), String> {
+    let records: Vec<&Record> = ledger
+        .records
+        .iter()
+        .filter(|record| record.origin == GROUP_ORIGIN)
+        .collect();
+    let [grouped, again, last] = records.as_slice() else {
+        return Err(format!(
+            "an origin that chose h2 and then refused it did not take three connections: {records:?}"
+        ));
+    };
+    if !grouped.h2 || !again.offered_h2 {
+        return Err(format!(
+            "a lone call to an origin that chose h2 before offered HTTP/1.1 alone: {records:?}"
+        ));
+    }
+    if again.h2 || last.offered_h2 {
+        return Err(format!(
+            "an origin that chose HTTP/1.1 was offered h2 again: {records:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn judge_alone(ledger: &Ledger) -> Result<(), String> {
+    let records: Vec<&Record> = ledger
+        .records
+        .iter()
+        .filter(|record| record.origin == ALONE_ORIGIN)
+        .collect();
+    let [grouped, again, last] = records.as_slice() else {
+        return Err(format!(
+            "an origin whose lone call used h2 alone did not take three connections: {records:?}"
+        ));
+    };
+    if !grouped.h2 || !again.h2 {
+        return Err(format!(
+            "a lone call to an origin that chose h2 before offered HTTP/1.1 alone: {records:?}"
+        ));
+    }
+    if last.offered_h2 {
+        return Err(format!(
+            "a lone call to an origin whose last connection carried one lone call offered h2: {records:?}"
         ));
     }
     Ok(())
@@ -1968,21 +2246,7 @@ fn judge_sharing(
             "a call outlived the worker's shutdown: {call:?} {report:?}"
         ));
     }
-    if call.origin == MUTE_ORIGIN && report.done_ms > call.start_ms + MUTE_BOUND_MS {
-        return Err(format!(
-            "a call outlived a connection that could not write: {call:?} {report:?}"
-        ));
-    }
-    if clean(seed)
-        && !plan.shutdown
-        && call.origin == MUTE_ORIGIN
-        && call.start_ms >= MUTE_LATE_MS
-        && report.answer.is_err()
-    {
-        return Err(format!(
-            "a call took a connection that could not write: {call:?} {report:?}"
-        ));
-    }
+    judge_quiet(seed, plan, call, report)?;
     if report.invites_resend && ledger.arrived_ms.contains_key(&call.id) {
         return Err(format!(
             "a call that reached a server invited a resend: {call:?} {report:?}"
@@ -2012,6 +2276,59 @@ fn judge_sharing(
     if partner && clean(seed) && before_shutdown && report.answer != Ok(Got::Intact) {
         return Err(format!(
             "a call failed when its leader was dropped: {call:?} {report:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn judge_quiet(seed: u64, plan: Plan, call: &Call, report: &Report) -> Result<(), String> {
+    if call.origin == MUTE_ORIGIN && report.done_ms > call.start_ms + MUTE_BOUND_MS {
+        return Err(format!(
+            "a call outlived a connection that could not write: {call:?} {report:?}"
+        ));
+    }
+    if clean(seed)
+        && !plan.shutdown
+        && call.origin == MUTE_ORIGIN
+        && call.start_ms >= MUTE_LATE_MS
+        && report.answer.is_err()
+        && !plan.resets(call.id)
+    {
+        return Err(format!(
+            "a call took a connection that could not write: {call:?} {report:?}"
+        ));
+    }
+    if clean(seed)
+        && !plan.shutdown
+        && call.origin == PING_ORIGIN
+        && call.cancel_ms.is_none()
+        && (report.answer.is_err() || report.done_ms > call.start_ms + PING_JOIN_BOUND_MS)
+        && !plan.resets(call.id)
+    {
+        return Err(format!(
+            "a call joined a connection whose ping went unanswered: {call:?} {report:?}"
+        ));
+    }
+    if clean(seed)
+        && !plan.shutdown
+        && call.origin == QUIET_ORIGIN
+        && call.cancel_ms.is_none()
+        && (report.answer.is_err() || report.done_ms > call.start_ms + PING_JOIN_BOUND_MS)
+        && !plan.resets(call.id)
+    {
+        return Err(format!(
+            "a call joined a connection quiet for 15 s: {call:?} {report:?}"
+        ));
+    }
+    if clean(seed)
+        && !plan.shutdown
+        && call.origin == FULL_ORIGIN
+        && call.cancel_ms.is_none()
+        && (report.answer.is_err() || report.done_ms > FULL_BOUND_MS)
+        && !plan.resets(call.id)
+    {
+        return Err(format!(
+            "a call waited for a stream on a connection quiet for 15 s: {call:?} {report:?}"
         ));
     }
     Ok(())
@@ -2106,7 +2423,8 @@ fn judge_connections(plan: Plan, calls: &[Call], ledger: &Ledger) -> Result<(), 
         let Some(key) = record.keys.first() else {
             continue;
         };
-        if !record.offered_h2 {
+        if !record.offered_h2 || matches!(record.origin, GROUP_ORIGIN | ALONE_ORIGIN | MUTE_ORIGIN)
+        {
             continue;
         }
         *counts.entry((record.origin, key.as_str())).or_default() += 1;
@@ -2182,4 +2500,95 @@ fn the_canaries_are_known() {
     for (canary, _) in CANARIES {
         assert!(anon_rpc::sim::is_known(canary), "{canary}");
     }
+}
+
+struct Tracked {
+    outer: Mutex<Option<std::task::Waker>>,
+}
+
+impl std::task::Wake for Tracked {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        if let Some(waker) = self.outer.lock().unwrap().as_ref() {
+            waker.wake_by_ref();
+        }
+    }
+}
+
+fn caller_holders(seed: u64, canary: Option<&str>) -> usize {
+    let world = World::new(seed);
+    anon_rpc::sim::arm(canary);
+    let net = world.net();
+    let ledger = Shared::default();
+    let plan = Plan {
+        class: Class::Plain,
+        ..plan(seed, &*net)
+    };
+    start_servers(&world, &net, plan, &ledger);
+    let roots = TlsRoots::from_der_roots(include_bytes!(
+        "../../../../libs/tls-stream/interop/tests/certs/ed25519-rpc.sim/root.der"
+    ))
+    .unwrap();
+    let tor = Arc::new(SimTor {
+        net: Arc::clone(&net),
+        muted: Arc::new(Mutex::new(false)),
+    });
+    let worker = Arc::new(AnonRpcWorker::for_tests(
+        tor,
+        Some(Arc::clone(&net)),
+        Some(&roots),
+    ));
+    let call = Call {
+        id: 0,
+        origin: 0,
+        key: None,
+        length: BODY_BYTES_MAX,
+        body: 0,
+        start_ms: 0,
+        hold_ms: 0,
+        cancel_ms: None,
+        read_ms: 0,
+        gzip: None,
+    };
+    let (task_worker, task_net) = (Arc::clone(&worker), Arc::clone(&net));
+    let held = world.block_on(async move {
+        let tracked = Arc::new(Tracked {
+            outer: Mutex::new(None),
+        });
+        let watch = Arc::downgrade(&tracked);
+        let waker = std::task::Waker::from(tracked);
+        let mut fetched = Box::pin(fetch_body(&task_worker, &task_net, &call));
+        let got = poll_fn(|cx| {
+            if let Some(tracked) = watch.upgrade() {
+                *tracked.outer.lock().unwrap() = Some(cx.waker().clone());
+            }
+            fetched.as_mut().poll(&mut Context::from_waker(&waker))
+        })
+        .await;
+        assert_eq!(got, Ok(Got::Intact), "the call reads its body");
+        drop(fetched);
+        drop(waker);
+        sleep(&task_net, SHUTDOWN_SETTLE_MS).await;
+        watch.strong_count()
+    });
+    drop(worker);
+    held.unwrap()
+}
+
+#[test]
+fn a_kept_connection_holds_no_caller() {
+    for seed in [0, 1, 2] {
+        assert_eq!(
+            caller_holders(seed, None),
+            0,
+            "seed {seed}: a kept connection holds its last caller's waker"
+        );
+    }
+    assert!(
+        caller_holders(0, Some("shelf-keeps-the-last-caller")) > 0,
+        "the count misses a waker a kept connection holds"
+    );
 }

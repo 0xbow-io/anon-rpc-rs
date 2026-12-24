@@ -74,6 +74,41 @@ pub unsafe extern "C" fn anon_rpc_body_read(
     }
 }
 
+/// # Safety
+///
+/// `buffer` is valid for writes of `capacity` bytes, which must be at least
+/// 1; `out_len` and `out_ready` are valid for writes; `out_error` is null or
+/// valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn anon_rpc_body_try_read(
+    body: u64,
+    buffer: *mut u8,
+    capacity: usize,
+    out_len: *mut usize,
+    out_ready: *mut u32,
+    out_error: *mut AnonRpcBuffer,
+) -> AnonRpcStatus {
+    // SAFETY: the caller's contract.
+    unsafe {
+        export(out_error, || {
+            put(out_len, 0);
+            put(out_ready, 0);
+            require(out_len)?;
+            require(out_ready)?;
+            if buffer.is_null() || capacity == 0 {
+                return Err(
+                    AbiError::unsupported("a read needs a buffer of at least one byte").into(),
+                );
+            }
+            if let Some(n) = operation::try_read(body, buffer, capacity)? {
+                out_len.write(n);
+                out_ready.write(1);
+            }
+            Ok(())
+        })
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn anon_rpc_body_cancel(body: u64) -> AnonRpcStatus {
     // SAFETY: no output buffer.

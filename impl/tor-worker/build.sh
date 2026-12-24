@@ -30,6 +30,7 @@ CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037' \
   --config 'profile.release.package.ecc-p256.opt-level="s"' \
   --config 'profile.release.package.ecc-p384.opt-level="s"' \
   --config 'profile.release.package.http1.opt-level="s"' \
+  --config 'profile.release.package.http2.opt-level="s"' \
   --config 'profile.release.package.inflate-decoder.opt-level="s"' \
   --config 'profile.release.package.ml-dsa-verify.opt-level="s"' \
   --config 'profile.release.package.provisional-json.opt-level="s"' \

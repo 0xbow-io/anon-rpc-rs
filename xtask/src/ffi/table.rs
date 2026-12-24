@@ -7,7 +7,7 @@ const BUFFER_OUT: &str = "struct AnonRpcBuffer *";
 const BYTES_IN: &str = "const uint8_t *";
 const HANDLE_OUT: &str = "uint64_t *";
 
-fn signature(shape: CallShape) -> (&'static str, &'static [&'static str]) {
+pub fn signature(shape: CallShape) -> (&'static str, &'static [&'static str]) {
     match shape {
         CallShape::Version => ("uint32_t", &[]),
         CallShape::Create => (STATUS, &[HANDLE_OUT, BUFFER_OUT]),
@@ -29,6 +29,17 @@ fn signature(shape: CallShape) -> (&'static str, &'static [&'static str]) {
             STATUS,
             &["uint64_t", "uint8_t *", "size_t", "size_t *", BUFFER_OUT],
         ),
+        CallShape::BodyTryRead => (
+            STATUS,
+            &[
+                "uint64_t",
+                "uint8_t *",
+                "size_t",
+                "size_t *",
+                "uint32_t *",
+                BUFFER_OUT,
+            ],
+        ),
         CallShape::BodyWrite => (STATUS, &["uint64_t", BYTES_IN, "size_t", BUFFER_OUT]),
         CallShape::Handle => (STATUS, &["uint64_t"]),
         CallShape::Buffer => ("void", &["struct AnonRpcBuffer"]),
@@ -40,6 +51,7 @@ fn signature(shape: CallShape) -> (&'static str, &'static [&'static str]) {
             ],
         ),
         CallShape::Notify => (STATUS, &["uint64_t", "uint64_t", "uint64_t", BUFFER_OUT]),
+        CallShape::Functions => ("const struct AnonRpcFunctions *", &[]),
     }
 }
 

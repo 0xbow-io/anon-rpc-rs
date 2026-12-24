@@ -1,7 +1,8 @@
+use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::String;
-use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::net::SocketAddr;
 
@@ -12,18 +13,19 @@ use anon_rpc_tor::client::{
 };
 use anon_rpc_tor::path::guard::Now;
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
-use tls_client::roots::Roots;
 
 use crate::bootstrap::Directory;
 use crate::driver::{Action, CallId, Event, Level, MS_PER_S, StorageError, StreamId};
 use crate::head::{self, HEAD_LEN_MAX, Parsed};
-use crate::http::{Exchange, FetchError, Request, Scheme, Step, Wire};
+use crate::http::{FetchError, Request, Scheme};
+use crate::known::KnownChains;
 use crate::provider::Provider;
 use crate::roots;
+use crate::route::{Order, Router, call_failed};
 use crate::wake::Wake;
 
 pub const TUNNELS_MAX: usize = 64;
-pub const CALLS_MAX: usize = 256;
+pub const CALLS_MAX: usize = 1_024;
 pub const ISOLATION_KEYS_MAX: usize = 4_096;
 pub const STREAMS_PER_CLIENT_MAX: StreamId = 1 << 24;
 pub const GUARDS_KEY: &str = "tor/guards";
@@ -60,43 +62,14 @@ enum Reply {
     ConnectFailed(ConnId),
     Write(TorStreamId, Vec<u8>),
     Release(TorStreamId),
+    Pace(TorStreamId),
+    Read(TorStreamId, u64),
     Start(CallId),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Origin {
-    isolation: u64,
-    scheme: Scheme,
-    host: String,
-    port: u16,
-}
-
-impl Origin {
-    fn of(request: &Request, isolation: IsolationKey) -> Self {
-        Self {
-            isolation: isolation.0,
-            scheme: request.scheme,
-            host: request.host.clone(),
-            port: request.port,
-        }
-    }
-}
-
-struct Idle {
-    origin: Origin,
-    wire: Wire,
-    since_ms: u64,
-}
-
-struct Call {
-    origin: Origin,
-    exchange: Exchange,
-    stream: Option<TorStreamId>,
-    started_ms: u64,
-    opened_ms: Option<u64>,
-    secured_ms: Option<u64>,
-    head_ms: Option<u64>,
-    body_bytes: u64,
+    Open {
+        call: CallId,
+        isolation: u64,
+        target: Target,
+    },
 }
 
 pub(crate) struct Tor {
@@ -104,18 +77,15 @@ pub(crate) struct Tor {
     directory: Option<Directory>,
     fetched_documents: bool,
     gateway: u16,
-    provider: &'static Provider,
-    roots: Option<Arc<Roots>>,
+    router: Router,
     tunnels: BTreeMap<StreamId, Tunnel>,
     streams: BTreeMap<ConnId, StreamId>,
-    calls: BTreeMap<CallId, Call>,
-    call_streams: BTreeMap<TorStreamId, CallId>,
-    idle: BTreeMap<TorStreamId, Idle>,
     isolation_keys: BTreeMap<String, u64>,
     next_stream: StreamId,
     stream_end: StreamId,
     origin_ms: u64,
     ticked_ms: u64,
+    due_ms: Option<u64>,
     usable: bool,
     ready: bool,
     replies: VecDeque<Reply>,
@@ -174,18 +144,10 @@ pub(crate) fn connect_request(address: SocketAddr) -> Vec<u8> {
     format!("CONNECT {address} HTTP/1.1\r\nHost: {address}\r\n\r\n").into_bytes()
 }
 
-fn stage(elapsed_ms: Option<u64>) -> String {
-    elapsed_ms.map_or_else(
-        || String::from("-"),
-        |elapsed_ms| format!("{elapsed_ms} ms"),
-    )
-}
-
 impl core::fmt::Debug for Tor {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Tor")
             .field("tunnels", &self.tunnels.len())
-            .field("calls", &self.calls.len())
             .field("usable", &self.usable)
             .field("ready", &self.ready)
             .finish_non_exhaustive()
@@ -222,18 +184,15 @@ impl Tor {
             directory: Some(directory),
             fetched_documents: false,
             gateway,
-            provider,
-            roots: None,
+            router: Router::new(provider, Rc::new(KnownChains::default()), clock.now_ms),
             tunnels: BTreeMap::new(),
             streams: BTreeMap::new(),
-            calls: BTreeMap::new(),
-            call_streams: BTreeMap::new(),
-            idle: BTreeMap::new(),
             isolation_keys: BTreeMap::new(),
             next_stream,
             stream_end: next_stream.saturating_add(STREAMS_PER_CLIENT_MAX),
             origin_ms: clock.origin_ms,
             ticked_ms: clock.now_ms,
+            due_ms: None,
             usable: false,
             ready: false,
             replies: VecDeque::new(),
@@ -263,30 +222,24 @@ impl Tor {
         }
         self.tunnels.clear();
         self.streams.clear();
-        self.idle.clear();
-        let calls = core::mem::take(&mut self.calls);
-        for call in calls.into_keys() {
-            out.push(Action::CallFailed {
-                call,
-                error: FetchError::Unavailable,
-                text: String::from("the Tor client stopped"),
-            });
-        }
+        self.router.close_all(out);
     }
 
     pub(crate) fn handle(&mut self, now_ms: u64, event: Event, out: &mut Vec<Action>) {
-        if event == Event::Tick {
+        let tick = event == Event::Tick;
+        if tick {
             self.wake.fired();
         }
-        if now_ms > self.ticked_ms || event == Event::Tick {
+        if now_ms > self.ticked_ms || tick {
             self.ticked_ms = self.ticked_ms.max(now_ms);
+            self.router.now_ms = self.ticked_ms;
             self.wake.ticked(self.ticked_ms);
             let now = self.clock(self.ticked_ms).now();
             self.feed(Input::Tick { now }, out);
         }
         match event {
-            Event::Tick if self.usable && self.roots.is_none() => self.load_roots(out),
-            Event::Tick => self.expire_idle(),
+            Event::Tick if self.usable && self.router.roots.is_none() => self.load_roots(out),
+            Event::Tick => {}
             Event::Opened { stream } => self.on_opened(stream, out),
             Event::OpenFailed { stream } | Event::Ended { stream } | Event::Reset { stream } => {
                 self.on_lost(stream, out);
@@ -304,45 +257,23 @@ impl Tor {
                 request,
                 isolation,
             } => match request {
-                Ok(request) => self.fetch(call, &request, isolation, out),
+                Ok(request) => self.fetch(call, request, isolation, out),
                 Err(error) => call_failed(call, error, out),
             },
-            Event::Cancel { call } => self.finish(call),
+            Event::Cancel { call } => self.router.cancel(call, out),
+            Event::Read { call, bytes } => self.router.read(call, bytes, out),
         }
-        self.expire_handshakes(out);
+        if tick || self.due_ms.is_some_and(|at_ms| self.ticked_ms >= at_ms) {
+            self.router.tick(out);
+        }
+        self.take_orders();
         self.answer(out);
         self.settle_wake(out);
     }
 
-    fn expire_handshakes(&mut self, out: &mut Vec<Action>) {
-        let now_ms = self.ticked_ms;
-        let stalled: Vec<CallId> = self
-            .calls
-            .iter()
-            .filter(|(_, entry)| {
-                entry
-                    .exchange
-                    .stall_at_ms()
-                    .is_some_and(|at_ms| now_ms >= at_ms)
-            })
-            .map(|(call, _)| *call)
-            .collect();
-        for call in stalled {
-            let mut steps = Vec::new();
-            if let Some(entry) = self.calls.get_mut(&call) {
-                entry.exchange.expire(now_ms, &mut steps);
-            }
-            self.apply(call, steps, out);
-        }
-    }
-
     fn settle_wake(&mut self, out: &mut Vec<Action>) {
-        let stall_ms = self
-            .calls
-            .values()
-            .filter_map(|entry| entry.exchange.stall_at_ms())
-            .min();
-        if let Some(at_ms) = self.wake.settle(stall_ms) {
+        self.due_ms = self.router.wake_ms();
+        if let Some(at_ms) = self.wake.settle(self.due_ms) {
             out.push(Action::WakeAt { at_ms });
         }
     }
@@ -444,13 +375,24 @@ impl Tor {
                 out,
             ),
             Reply::Release(stream) => self.feed(Input::Release { stream }, out),
+            Reply::Pace(stream) => self.feed(Input::Pace { stream }, out),
+            Reply::Read(stream, bytes) => self.feed(Input::Read { stream, bytes }, out),
             Reply::Start(call) => {
-                let mut steps = Vec::new();
-                if let Some(entry) = self.calls.get_mut(&call) {
-                    entry.exchange.start(&mut steps);
-                }
-                self.apply(call, steps, out);
+                self.router.start(call, out);
+                self.take_orders();
             }
+            Reply::Open {
+                call,
+                isolation,
+                target,
+            } => self.feed(
+                Input::Open {
+                    request: RequestId(u64::from(call)),
+                    isolation: IsolationKey(isolation),
+                    target: &target,
+                },
+                out,
+            ),
         }
     }
 
@@ -630,132 +572,54 @@ impl Tor {
     fn fetch(
         &mut self,
         call: CallId,
-        request: &Request,
+        request: Box<Request>,
         isolation: Option<String>,
         out: &mut Vec<Action>,
     ) {
-        if self.calls.len() >= CALLS_MAX || self.calls.contains_key(&call) {
+        if self.router.is_full(call) {
             return call_failed(call, FetchError::Busy, out);
         }
-        if request.scheme == Scheme::Https && self.roots.is_none() {
+        if request.scheme == Scheme::Https && self.router.roots.is_none() {
             self.load_roots(out);
         }
         let Some(isolation) = self.isolation_key(isolation) else {
             return call_failed(call, FetchError::Busy, out);
         };
-        let origin = Origin::of(request, isolation);
-        if let Some((stream, wire)) = self.take_idle(&origin) {
-            return match Exchange::resume(wire, request) {
-                Ok(exchange) => self.resume(call, origin, stream, exchange),
-                Err(error) => {
-                    self.replies.push_back(Reply::Release(stream));
-                    call_failed(call, error, out);
-                }
+        self.router.fetch(call, request, isolation.0, out);
+    }
+
+    fn take_orders(&mut self) {
+        // Bound: each turn moves one order; the router's orders come from this turn's calls and streams.
+        while let Some(order) = self.router.take_order() {
+            let reply = match order {
+                Order::Open {
+                    call,
+                    isolation,
+                    host,
+                    port,
+                } => Reply::Open {
+                    call,
+                    isolation,
+                    target: Target { host, port },
+                },
+                Order::Start(call) => Reply::Start(call),
+                Order::Write(stream, bytes) => Reply::Write(stream, bytes),
+                Order::Release(stream) => Reply::Release(stream),
+                Order::Pace(stream) => Reply::Pace(stream),
+                Order::Read(stream, bytes) => Reply::Read(stream, bytes),
             };
-        }
-        let wall_s = self.ticked_ms / MS_PER_S;
-        let exchange = match Exchange::new(request, self.provider, self.roots.as_ref(), wall_s) {
-            Ok(exchange) => exchange,
-            Err(error) => return call_failed(call, error, out),
-        };
-        self.calls.insert(
-            call,
-            Call {
-                origin,
-                exchange,
-                stream: None,
-                started_ms: self.ticked_ms,
-                opened_ms: None,
-                secured_ms: None,
-                head_ms: None,
-                body_bytes: 0,
-            },
-        );
-        let target = Target {
-            host: request.host.clone(),
-            port: request.port,
-        };
-        let request = RequestId(u64::from(call));
-        self.feed(
-            Input::Open {
-                request,
-                isolation,
-                target: &target,
-            },
-            out,
-        );
-    }
-
-    fn resume(&mut self, call: CallId, origin: Origin, stream: TorStreamId, exchange: Exchange) {
-        let now_ms = self.ticked_ms;
-        self.call_streams.insert(stream, call);
-        self.calls.insert(
-            call,
-            Call {
-                origin,
-                exchange,
-                stream: Some(stream),
-                started_ms: now_ms,
-                opened_ms: Some(now_ms),
-                secured_ms: None,
-                head_ms: None,
-                body_bytes: 0,
-            },
-        );
-        self.replies.push_back(Reply::Start(call));
-    }
-
-    fn take_idle(&mut self, origin: &Origin) -> Option<(TorStreamId, Wire)> {
-        let now_ms = self.ticked_ms;
-        let stream = self
-            .idle
-            .iter()
-            .find(|(_, idle)| {
-                idle.origin == *origin && now_ms.saturating_sub(idle.since_ms) < IDLE_AGE_MS
-            })
-            .map(|(stream, _)| *stream)?;
-        self.idle.remove(&stream).map(|idle| (stream, idle.wire))
-    }
-
-    fn expire_idle(&mut self) {
-        let now_ms = self.ticked_ms;
-        let stale: Vec<TorStreamId> = self
-            .idle
-            .iter()
-            .filter(|(_, idle)| now_ms.saturating_sub(idle.since_ms) >= IDLE_AGE_MS)
-            .map(|(stream, _)| *stream)
-            .collect();
-        for stream in stale {
-            self.drop_idle(stream);
-        }
-    }
-
-    fn drop_idle(&mut self, stream: TorStreamId) {
-        if self.idle.remove(&stream).is_some() {
-            self.replies.push_back(Reply::Release(stream));
+            self.replies.push_back(reply);
         }
     }
 
     fn load_roots(&mut self, out: &mut Vec<Action>) {
-        match roots::load(roots::ROOTS_FILE) {
-            Ok(loaded) => {
-                let text = format!(
-                    "loaded {} web roots, refused {}",
-                    loaded.added, loaded.refused
-                );
-                out.push(Action::Log {
-                    level: Level::Info,
-                    span: "fetch",
-                    text,
-                });
-                self.roots = Some(loaded.roots);
-            }
-            Err(error) => out.push(Action::Log {
-                level: Level::Error,
-                span: "fetch",
-                text: format!("the web roots are unreadable: {error:?}"),
-            }),
-        }
+        let roots = roots::mozilla();
+        out.push(Action::Log {
+            level: Level::Info,
+            span: "fetch",
+            text: format!("{} web roots", roots.prepared_roots().len()),
+        });
+        self.router.roots = Some(roots);
     }
 
     fn isolation_key(&mut self, isolation: Option<String>) -> Option<IsolationKey> {
@@ -774,161 +638,25 @@ impl Tor {
     }
 
     fn on_call_output(&mut self, output: Output, out: &mut Vec<Action>) {
-        let mut steps = Vec::new();
-        let call = match output {
-            Output::Opened { request, stream } => {
-                let Some(call) = CallId::try_from(request.0)
-                    .ok()
-                    .filter(|call| self.calls.contains_key(call))
-                else {
-                    self.replies.push_back(Reply::Release(stream));
-                    return;
-                };
-                self.call_streams.insert(stream, call);
-                if let Some(entry) = self.calls.get_mut(&call) {
-                    entry.stream = Some(stream);
-                    entry.opened_ms = Some(self.ticked_ms);
-                    entry.exchange.start(&mut steps);
-                }
-                call
-            }
-            Output::Connected { stream } => {
-                let Some(&call) = self.call_streams.get(&stream) else {
-                    return;
-                };
-                if let Some(entry) = self.calls.get_mut(&call) {
-                    entry.exchange.connected(self.ticked_ms);
-                }
-                call
-            }
-            Output::Data { stream, bytes } => {
-                let Some(&call) = self.call_streams.get(&stream) else {
-                    return self.drop_idle(stream);
-                };
-                if let Some(entry) = self.calls.get_mut(&call) {
-                    entry.exchange.receive(&bytes, &mut steps);
-                }
-                call
-            }
-            Output::Ended { stream, kind } => {
-                let Some(call) = self.call_streams.remove(&stream) else {
-                    return self.drop_idle(stream);
-                };
-                if let Some(entry) = self.calls.get_mut(&call) {
-                    entry.exchange.closed(kind, &mut steps);
-                }
-                call
-            }
+        match output {
+            Output::Opened { request, stream } => match CallId::try_from(request.0) {
+                Ok(call) => self.router.opened(call, stream, out),
+                Err(_) => self.replies.push_back(Reply::Release(stream)),
+            },
+            Output::Connected { stream } => self.router.connected(stream),
+            Output::Data { stream, bytes } => self.router.data(stream, &bytes, out),
+            Output::Ended { stream, kind } => self.router.ended(stream, kind, out),
             Output::Failed {
                 request: Some(request),
                 kind,
                 ..
             } => {
-                let Some(call) = CallId::try_from(request.0).ok() else {
-                    return;
-                };
-                if let Some(entry) = self.calls.get_mut(&call) {
-                    entry.exchange.fail(FetchError::Tor(kind), &mut steps);
+                if let Ok(call) = CallId::try_from(request.0) {
+                    self.router.refused(call, kind, out);
                 }
-                call
             }
             _ => return,
-        };
-        self.apply(call, steps, out);
-    }
-
-    fn apply(&mut self, call: CallId, steps: Vec<Step>, out: &mut Vec<Action>) {
-        for step in steps {
-            let now_ms = self.ticked_ms;
-            let Some(entry) = self.calls.get_mut(&call) else {
-                return;
-            };
-            match step {
-                Step::Write(bytes) => {
-                    if let Some(stream) = entry.stream {
-                        self.replies.push_back(Reply::Write(stream, bytes));
-                    }
-                }
-                Step::Secured => entry.secured_ms = Some(now_ms),
-                Step::Head { status, headers } => {
-                    entry.head_ms = Some(now_ms);
-                    out.push(Action::Respond {
-                        call,
-                        status,
-                        headers,
-                    });
-                }
-                Step::Body(bytes) => {
-                    entry.body_bytes += u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-                    out.push(Action::Body { call, bytes });
-                }
-                Step::Done => {
-                    out.push(Action::Finish { call });
-                    out.push(self.call_span(call));
-                    return self.finish(call);
-                }
-                Step::Failed(error) => {
-                    call_failed(call, error, out);
-                    out.push(self.call_span(call));
-                    return self.finish(call);
-                }
-            }
         }
+        self.take_orders();
     }
-
-    fn call_span(&self, call: CallId) -> Action {
-        let now_ms = self.ticked_ms;
-        let text = self.calls.get(&call).map_or_else(String::new, |entry| {
-            let opened = entry.opened_ms.map(|at_ms| at_ms - entry.started_ms);
-            let after_open_ms = entry.opened_ms.unwrap_or(entry.started_ms);
-            let secured = entry.secured_ms.map(|at_ms| at_ms - after_open_ms);
-            let before_head_ms = entry.secured_ms.unwrap_or(after_open_ms);
-            let head = entry.head_ms.map(|at_ms| at_ms - before_head_ms);
-            let body = entry.head_ms.map(|at_ms| now_ms - at_ms);
-            format!(
-                "call {call}: stream {}, tls {}, head {}, body {}, {} bytes, total {} ms",
-                stage(opened),
-                stage(secured),
-                stage(head),
-                stage(body),
-                entry.body_bytes,
-                now_ms - entry.started_ms,
-            )
-        });
-        Action::Log {
-            level: Level::Info,
-            span: "fetch",
-            text,
-        }
-    }
-
-    fn finish(&mut self, call: CallId) {
-        let Some(entry) = self.calls.remove(&call) else {
-            return;
-        };
-        let Some(stream) = entry.stream else {
-            return;
-        };
-        let ended = self.call_streams.remove(&stream).is_none();
-        let wire = entry.exchange.into_idle();
-        match wire {
-            Some(wire) if !ended && self.idle.len() < IDLE_MAX => {
-                let idle = Idle {
-                    origin: entry.origin,
-                    wire,
-                    since_ms: self.ticked_ms,
-                };
-                self.idle.insert(stream, idle);
-            }
-            _ => self.replies.push_back(Reply::Release(stream)),
-        }
-    }
-}
-
-fn call_failed(call: CallId, error: FetchError, out: &mut Vec<Action>) {
-    out.push(Action::CallFailed {
-        call,
-        error,
-        text: format!("{error:?}"),
-    });
 }

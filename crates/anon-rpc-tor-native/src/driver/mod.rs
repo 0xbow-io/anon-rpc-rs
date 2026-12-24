@@ -1,6 +1,7 @@
 mod command;
 mod conns;
 mod output;
+mod owners;
 mod storage;
 mod streams;
 
@@ -9,7 +10,9 @@ use std::future::poll_fn;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use anon_rpc_tor::client::{Client, ConnId, Input, OUTPUTS_MAX, RequestId, StreamId, Transport};
+use anon_rpc_tor::client::{
+    Client, ConnId, Input, OUTPUTS_MAX, RequestId, Scope, StreamId, Transport,
+};
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::path::guard::Now;
 use anon_rpc_tor::rng::SEED_LEN;
@@ -20,7 +23,7 @@ use crate::bounds::{CONNS_MAX, FLUSH_MS_MAX, PASSES_MAX, READ_BYTES, STREAMS_MAX
 use crate::config::Config;
 use crate::event::{Event, SpanRecord};
 use crate::failure::Failure;
-use crate::handle::Command;
+use crate::handle::{Command, NOBODY, WHOLE_CLIENT};
 use crate::storage::Storage;
 use crate::stream::TorStream;
 
@@ -72,7 +75,8 @@ pub(crate) struct Driver<T: Transport> {
     next_request: u64,
     boot: Boot,
     waiters: Vec<oneshot::Sender<Result<(), Failure>>>,
-    subscribers: Vec<mpsc::Sender<Event>>,
+    subscribers: Vec<(mpsc::Sender<Event>, u64)>,
+    owners: owners::Owners,
     last_progress: Option<String>,
     timer: Option<BoxFuture<Result<(), NetError>>>,
     ticked_ms: u64,
@@ -131,6 +135,7 @@ impl<T: Transport> Driver<T> {
             boot: Boot::Idle,
             waiters: Vec::new(),
             subscribers: Vec::new(),
+            owners: owners::Owners::default(),
             last_progress: None,
             timer: None,
             ticked_ms: started.mono_ms,
@@ -257,8 +262,51 @@ impl<T: Transport> Driver<T> {
     }
 
     fn publish(&mut self, event: &Event) {
-        self.subscribers
-            .retain(|subscriber| offer(subscriber, event.clone()));
+        self.offer_each(event, |_| true);
+    }
+
+    fn publish_span(&mut self, scope: Scope, span: SpanRecord) {
+        let owner = match scope {
+            Scope::Client => None,
+            Scope::Isolation(isolation) => Some(self.owners.owner_of(isolation.0)),
+            Scope::Shared | Scope::Unattributed => Some(None),
+        };
+        let armed = self.armed;
+        let owner = if sim_canary!(armed, "spans-reach-another-owner") {
+            owner.map(|owner| owner.map(|owner| self.another_owner(owner)))
+        } else {
+            owner
+        };
+        self.offer_each(&Event::Span(span), |subscribed| {
+            subscribed == WHOLE_CLIENT
+                || owner.is_none_or(|owner| owner == Some(subscribed))
+                || sim_canary!(armed, "spans-reach-every-owner")
+        });
+    }
+
+    fn another_owner(&self, owner: u64) -> u64 {
+        let others = self.subscribers.iter().map(|(_, other)| *other);
+        others
+            .filter(|other| ![WHOLE_CLIENT, NOBODY, owner].contains(other))
+            .min()
+            .unwrap_or(owner)
+    }
+
+    fn offer_each(&mut self, event: &Event, sees: impl Fn(u64) -> bool) {
+        let mut gone = Vec::new();
+        self.subscribers.retain(|(subscriber, subscribed)| {
+            let kept = !sees(*subscribed) || offer(subscriber, event.clone());
+            if !kept {
+                gone.push(*subscribed);
+            }
+            kept
+        });
+        for owner in gone {
+            let held = self.subscribers.iter().any(|(_, other)| *other == owner);
+            if !held && owner != WHOLE_CLIENT && owner != NOBODY {
+                self.owners.forget(owner);
+            }
+        }
     }
 
     fn span(
@@ -272,13 +320,19 @@ impl<T: Transport> Driver<T> {
             return;
         }
         let at_ms = self.net.now_ms();
-        self.publish(&Event::Span(SpanRecord {
+        let span = SpanRecord {
             component,
             event,
             at_ms,
             elapsed_ms: at_ms.saturating_sub(started_ms),
             detail: detail.to_owned(),
-        }));
+        };
+        let scope = if component == "net" {
+            Scope::Shared
+        } else {
+            Scope::Client
+        };
+        self.publish_span(scope, span);
     }
 
     fn finish(&mut self) {

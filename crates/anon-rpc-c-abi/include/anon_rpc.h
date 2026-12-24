@@ -35,6 +35,8 @@
  * anon_rpc_operation_notify and anon_rpc_body_notify post the caller's
  * token to a queue once the operation's wait or the body's next read would
  * not block, and anon_rpc_queue_wait takes a batch of posted tokens.
+ * anon_rpc_body_try_read reads without blocking when the body's next read
+ * would not block, so a caller can try it before it notifies.
  *
  * Workers. ABI 2 starts Tor workers and the replacing workers and pools
  * built on them. anon_rpc_worker_new, anon_rpc_worker_from_bundle, and a
@@ -79,6 +81,43 @@ typedef struct AnonRpcBuffer {
   uint8_t *ptr;
   size_t len;
 } AnonRpcBuffer;
+
+typedef struct AnonRpcFunctions {
+  uint32_t size;
+  uint32_t version;
+  uint32_t (*abi_version)(void);
+  AnonRpcStatus (*worker_tor)(const uint8_t *, size_t, uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*worker_direct)(uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*worker_replacing)(const uint8_t *, size_t, uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*worker_ready)(uint64_t, uint64_t *);
+  AnonRpcStatus (*worker_accept_log)(uint64_t, uint64_t *);
+  AnonRpcStatus (*worker_fetch)(uint64_t, const uint8_t *, size_t, uint32_t, const uint8_t *, size_t, uint64_t *, uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*worker_fetch_buffered)(uint64_t, const uint8_t *, size_t, uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*worker_close)(uint64_t);
+  AnonRpcStatus (*worker_free)(uint64_t);
+  AnonRpcStatus (*operation_wait)(uint64_t, struct AnonRpcBuffer *);
+  AnonRpcStatus (*operation_cancel)(uint64_t);
+  AnonRpcStatus (*operation_free)(uint64_t);
+  AnonRpcStatus (*body_read)(uint64_t, uint8_t *, size_t, size_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*body_try_read)(uint64_t, uint8_t *, size_t, size_t *, uint32_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*body_cancel)(uint64_t);
+  AnonRpcStatus (*body_free)(uint64_t);
+  AnonRpcStatus (*request_body_write)(uint64_t, const uint8_t *, size_t, struct AnonRpcBuffer *);
+  AnonRpcStatus (*request_body_finish)(uint64_t);
+  AnonRpcStatus (*request_body_free)(uint64_t);
+  AnonRpcStatus (*queue_new)(uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*queue_wait)(uint64_t, uint64_t *, size_t, uint32_t, size_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*operation_notify)(uint64_t, uint64_t, uint64_t, struct AnonRpcBuffer *);
+  AnonRpcStatus (*body_notify)(uint64_t, uint64_t, uint64_t, struct AnonRpcBuffer *);
+  AnonRpcStatus (*queue_close)(uint64_t);
+  AnonRpcStatus (*queue_free)(uint64_t);
+  AnonRpcStatus (*pool_new)(const uint8_t *, size_t, uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*pool_group)(uint64_t, const uint8_t *, size_t, uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*pool_close)(uint64_t);
+  AnonRpcStatus (*pool_free)(uint64_t);
+  AnonRpcStatus (*init_check)(uint32_t, const uint8_t *, size_t, struct AnonRpcBuffer *);
+  void (*buffer_free)(struct AnonRpcBuffer);
+} AnonRpcFunctions;
 
 #define ANON_RPC_STATUS_OK 0
 
@@ -228,6 +267,18 @@ AnonRpcStatus anon_rpc_body_read(uint64_t body,
                                  size_t *out_len,
                                  struct AnonRpcBuffer *out_error);
 
+// # Safety
+//
+// `buffer` is valid for writes of `capacity` bytes, which must be at least
+// 1; `out_len` and `out_ready` are valid for writes; `out_error` is null or
+// valid for writes.
+AnonRpcStatus anon_rpc_body_try_read(uint64_t body,
+                                     uint8_t *buffer,
+                                     size_t capacity,
+                                     size_t *out_len,
+                                     uint32_t *out_ready,
+                                     struct AnonRpcBuffer *out_error);
+
 AnonRpcStatus anon_rpc_body_cancel(uint64_t body);
 
 AnonRpcStatus anon_rpc_body_free(uint64_t body);
@@ -285,6 +336,8 @@ AnonRpcStatus anon_rpc_body_notify(uint64_t body,
 AnonRpcStatus anon_rpc_queue_close(uint64_t queue);
 
 AnonRpcStatus anon_rpc_queue_free(uint64_t queue);
+
+const struct AnonRpcFunctions *anon_rpc_functions(void);
 
 #ifdef __cplusplus
 }  // extern "C"

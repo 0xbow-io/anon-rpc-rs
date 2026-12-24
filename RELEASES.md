@@ -15,10 +15,10 @@ keep their own changelogs, and specification changes are in the
 - **Changed: Tor runs on a first-party Tor client.** `AnonRpcWorker::tor`
   runs `anon-rpc-tor-native` in place of Arti, and Arti, tokio and their
   dependencies leave the tree. Failures keep the status codes and the
-  `torKind` names that Arti's `ErrorKind` gave them. Each worker runs its
-  own client, where workers on the same directories shared one. The first
-  client on a pair of directories locks `state_dir/state.lock` and writes
-  the state; others read it. The client doesn't read Arti's state files,
+  `torKind` names that Arti's `ErrorKind` gave them. Workers on the same
+  directories in one process share one client, as before, and it closes
+  with the last of them. The client locks `state_dir/state.lock` and
+  writes the state; a client in another process reads it. The client doesn't read Arti's state files,
   so the first start after the upgrade chooses new guards and downloads the
   directory again. Arti's files stay on disk.
 - **Changed: a Tor stream whose exit stays silent moves to another

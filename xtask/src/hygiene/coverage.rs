@@ -22,6 +22,10 @@ const TOOLING: &[(&str, &str)] = &[
         "the simulator's Arti differentials and the kind vectors' generator",
     ),
     (
+        "crates/anon-rpc-tor-wasm/interop",
+        "the browser worker's burst seeds against rustls peers",
+    ),
+    (
         "crates/anon-rpc-tor-wasm/roots/oracle",
         "the Mozilla roots that the roots file must hold",
     ),

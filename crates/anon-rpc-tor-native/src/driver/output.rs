@@ -34,7 +34,8 @@ impl<T: Transport> Driver<T> {
                     self.linked(conn);
                 }
                 if !self.subscribers.is_empty() {
-                    self.publish(&Event::Span(span.into()));
+                    let scope = span.scope;
+                    self.publish_span(scope, span.into());
                 }
             }
             Output::Bootstrapped => self.bootstrapped(),

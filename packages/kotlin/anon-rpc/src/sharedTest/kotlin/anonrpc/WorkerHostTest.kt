@@ -2,9 +2,13 @@ package anonrpc
 
 import anonrpc.generated.ErrorCode
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -12,6 +16,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -98,40 +103,148 @@ class WorkerHostTest {
         }
     }
 
+    /**
+     * The dispatchers a call can wait from: a call on [Dispatchers.IO] serves
+     * the completion queue on its own thread until its answer, one on
+     * [Dispatchers.Default] for a few milliseconds, and any other leaves it to
+     * the completions thread.
+     */
+    private val callers = listOf(EmptyCoroutineContext, Dispatchers.IO, Dispatchers.Default)
+
+    /**
+     * Ends the completions thread that an earlier wait left, so that the next
+     * wait on [caller] can serve the queue: a wait that could serve it makes
+     * the thread end once no wait is left.
+     */
+    private suspend fun settle(caller: CoroutineContext) = okServer().use { server ->
+        withContext(caller) { AnonRpcWorker.direct().text(server.url()) }
+        delay(50)
+    }
+
     @Test
     fun cancellingAFetchEndsTheTransfer() = runBlocking<Unit> {
-        val asked = CountDownLatch(1)
-        val closed = CountDownLatch(1)
-        LocalServer { socket ->
-            socket.readHead()
-            asked.countDown()
-            socket.awaitClose()
-            closed.countDown()
-        }.use { server ->
-            val fetch = async { AnonRpcWorker.direct().fetch(AnonRpcRequest(server.url())) }
-            assertTrue(withContext(Dispatchers.IO) { asked.fired() })
-            fetch.cancel()
-            // The server never answered; its connection closes when the native operation is cancelled.
-            assertTrue(withContext(Dispatchers.IO) { closed.fired() })
+        for (caller in callers) {
+            val asked = CountDownLatch(1)
+            val closed = CountDownLatch(1)
+            LocalServer { socket ->
+                socket.readHead()
+                asked.countDown()
+                socket.awaitClose()
+                closed.countDown()
+            }.use { server ->
+                settle(caller)
+                // Outside this scope, so that a wait that never ends fails the test rather than hangs it.
+                val fetch = CoroutineScope(caller).async { AnonRpcWorker.direct().fetch(AnonRpcRequest(server.url())) }
+                assertTrue(withContext(Dispatchers.IO) { asked.fired() })
+                fetch.cancel()
+                // The server never answered; its connection closes when the native operation is cancelled.
+                assertTrue("$caller", withContext(Dispatchers.IO) { closed.fired() })
+                withTimeout(10_000) { fetch.join() }
+            }
         }
     }
 
     @Test
     fun cancellingABlockedReadEndsTheTransfer() = runBlocking<Unit> {
-        val closed = CountDownLatch(1)
-        LocalServer { socket ->
-            chunkedFirst(socket)
-            socket.awaitClose()
-            closed.countDown()
-        }.use { server ->
-            val response = AnonRpcWorker.direct().fetch(AnonRpcRequest(server.url()))
-            val first = CompletableDeferred<Unit>()
-            val read = launch { response.body.asFlow().collect { first.complete(Unit) } }
-            first.await()
-            delay(100)
-            read.cancel()
-            read.join()
-            assertTrue(closed.fired())
+        for (caller in callers) {
+            val closed = CountDownLatch(1)
+            LocalServer { socket ->
+                chunkedFirst(socket)
+                socket.awaitClose()
+                closed.countDown()
+            }.use { server ->
+                val response = AnonRpcWorker.direct().fetch(AnonRpcRequest(server.url()))
+                settle(caller)
+                val first = CompletableDeferred<Unit>()
+                val read = CoroutineScope(caller).launch { response.body.asFlow().collect { first.complete(Unit) } }
+                first.await()
+                delay(100)
+                read.cancel()
+                assertTrue("$caller", withContext(Dispatchers.IO) { closed.fired() })
+                withTimeout(10_000) { read.join() }
+            }
+        }
+    }
+
+    @Test
+    fun aCallAnswersWhileAnotherServesTheQueueAndAfterItLeaves() = runBlocking<Unit> {
+        for (caller in callers) {
+            val asked = ConcurrentHashMap<String, CountDownLatch>()
+            val answer = ConcurrentHashMap<String, CountDownLatch>()
+            fun latch(map: ConcurrentHashMap<String, CountDownLatch>, path: String) =
+                map.computeIfAbsent(path) { CountDownLatch(1) }
+            val worker = AnonRpcWorker.direct()
+            LocalServer { socket ->
+                val path = socket.readHead().substringAfter(" ").substringBefore(" ")
+                latch(asked, path).countDown()
+                latch(answer, path).await()
+                socket.write("HTTP/1.1 200 OK\r\ncontent-length: ${path.length}\r\n\r\n$path")
+            }.use { server ->
+                // [first] waits first and serves the queue, if its dispatcher lets it.
+                suspend fun pair(first: String, second: String, answerFirst: String) {
+                    settle(caller)
+                    val calls = listOf(first, second).map { path ->
+                        async(caller) { worker.text(server.url(path)) }.also {
+                            assertTrue(withContext(Dispatchers.IO) { latch(asked, path).fired() })
+                        }
+                    }
+                    for (path in listOf(answerFirst, if (answerFirst == first) second else first)) {
+                        latch(answer, path).countDown()
+                        val call = calls[if (path == first) 0 else 1]
+                        assertEquals("$caller", path, withTimeout(10_000) { call.await() })
+                    }
+                }
+                // The second call answers while the first still serves the queue.
+                pair("/a", "/b", answerFirst = "/b")
+                // The first answers and stops serving; the completions thread serves the second.
+                pair("/c", "/d", answerFirst = "/c")
+            }
+            worker.close()
+        }
+    }
+
+    /** The live completions threads, by id. */
+    private fun completionsThreads() =
+        Thread.getAllStackTraces().keys.filter { it.name == "anon-rpc-completions" && it.isAlive }.map { it.id }.toSet()
+
+    @Test
+    fun slowCallsKeepTheCompletionsThreadThatServedThem() = runBlocking<Unit> {
+        for (caller in listOf(Dispatchers.IO, Dispatchers.Default)) {
+            val asked = ConcurrentHashMap<String, CountDownLatch>()
+            val answer = ConcurrentHashMap<String, CountDownLatch>()
+            fun latch(map: ConcurrentHashMap<String, CountDownLatch>, path: String) =
+                map.computeIfAbsent(path) { CountDownLatch(1) }
+            val worker = AnonRpcWorker.direct()
+            LocalServer { socket ->
+                val path = socket.readHead().substringAfter(" ").substringBefore(" ")
+                latch(asked, path).countDown()
+                latch(answer, path).await()
+                socket.write("HTTP/1.1 200 OK\r\ncontent-length: ${path.length}\r\n\r\n$path")
+            }.use { server ->
+                settle(caller)
+                // The first call serves the queue; it answers and leaves the second to the thread.
+                val calls = listOf("/a", "/b").map { path ->
+                    async(caller) { worker.text(server.url(path)) }.also {
+                        assertTrue(withContext(Dispatchers.IO) { latch(asked, path).fired() })
+                    }
+                }
+                latch(answer, "/a").countDown()
+                assertEquals("/a", withTimeout(10_000) { calls[0].await() })
+                delay(30)
+                val served = completionsThreads()
+                assertTrue("$caller", served.isNotEmpty())
+                latch(answer, "/b").countDown()
+                assertEquals("/b", withTimeout(10_000) { calls[1].await() })
+                // The second call was slow, so the next call goes to the same thread rather than
+                // serving the queue itself or starting another.
+                val next = async(caller) { worker.text(server.url("/c")) }
+                assertTrue(withContext(Dispatchers.IO) { latch(asked, "/c").fired() })
+                delay(30)
+                assertEquals("$caller", served, completionsThreads())
+                latch(answer, "/c").countDown()
+                assertEquals("/c", withTimeout(10_000) { next.await() })
+            }
+            worker.close()
         }
     }
 

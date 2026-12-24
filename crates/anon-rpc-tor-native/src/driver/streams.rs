@@ -167,7 +167,16 @@ impl<T: Transport> Driver<T> {
         };
         assert!(self.streams.map.insert(stream, entry).is_none());
         let credit = self.outbox_len_max();
-        let handle = TorStream::new(stream, open.mailbox, chunks, credit_rx, credit, alive_tx);
+        let keeps_writer = sim_canary!(self.armed, "stream-keeps-the-writer");
+        let handle = TorStream::new(
+            stream,
+            open.mailbox,
+            chunks,
+            credit_rx,
+            credit,
+            alive_tx,
+            keeps_writer,
+        );
         if open.reply.send(Ok(handle)).is_err() {
             self.streams.map.remove(&stream);
             self.defer(Deferred::Release(stream));

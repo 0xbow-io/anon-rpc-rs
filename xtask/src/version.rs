@@ -34,6 +34,7 @@ pub const CARGO_FILES: &[&str] = &[
     "crates/anon-rpc-tor-sim/arti/Cargo.lock",
     "crates/anon-rpc-tor-sim/bench/Cargo.lock",
     "crates/anon-rpc-tor-wasm/fuzz/Cargo.lock",
+    "crates/anon-rpc-tor-wasm/interop/Cargo.lock",
     "crates/anon-rpc-tor-wasm/roots/oracle/Cargo.lock",
     "crates/anon-rpc-tor/bench/Cargo.lock",
     "crates/anon-rpc-tor/fuzz/Cargo.lock",

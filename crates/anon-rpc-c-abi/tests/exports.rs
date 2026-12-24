@@ -1,4 +1,14 @@
-use std::{collections::BTreeSet, env, path::PathBuf};
+#![expect(
+    unsafe_code,
+    reason = "the table test loads the built library and reads its table"
+)]
+
+use std::{
+    collections::BTreeSet,
+    env,
+    ffi::{CString, c_char, c_int, c_void},
+    path::PathBuf,
+};
 
 use anon_rpc_c_abi::c_abi_exports;
 
@@ -180,4 +190,84 @@ fn the_table_the_header_and_the_library_export_the_same_symbols() {
         "symbols exported by {}",
         path.display()
     );
+}
+
+unsafe extern "C" {
+    fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+}
+
+const RTLD_NOW: c_int = 2;
+
+fn table_fields(header: &str) -> Vec<String> {
+    let body = header
+        .split_once("typedef struct AnonRpcFunctions {")
+        .and_then(|(_, rest)| rest.split_once("} AnonRpcFunctions;"))
+        .map(|(body, _)| body)
+        .expect("the header declares AnonRpcFunctions");
+    body.lines()
+        .filter_map(|line| line.split_once("(*")?.1.split_once(')'))
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
+#[test]
+fn the_function_table_holds_every_other_export_in_the_header_order() {
+    let header =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/include/anon_rpc.h"))
+            .unwrap();
+    let fields = table_fields(&header);
+    let others: BTreeSet<String> = c_abi_exports()
+        .iter()
+        .map(|export| export.symbol.to_owned())
+        .filter(|symbol| symbol != "anon_rpc_functions")
+        .map(|symbol| symbol.trim_start_matches("anon_rpc_").to_owned())
+        .collect();
+    assert_eq!(
+        fields.iter().cloned().collect::<BTreeSet<_>>(),
+        others,
+        "table fields"
+    );
+    assert_eq!(fields.len(), others.len(), "a table field appears twice");
+
+    let path = CString::new(library().into_os_string().into_encoded_bytes()).unwrap();
+    // SAFETY: the path is a NUL-terminated string; loading runs the library's initializers only.
+    let library = unsafe { dlopen(path.as_ptr(), RTLD_NOW) };
+    assert!(!library.is_null(), "load the built library");
+    let symbol = |name: &str| {
+        let name = CString::new(name).unwrap();
+        // SAFETY: the handle is a loaded library and the name is NUL-terminated.
+        let address = unsafe { dlsym(library, name.as_ptr()) };
+        assert!(!address.is_null(), "the library exports {name:?}");
+        address
+    };
+    // SAFETY: anon_rpc_functions has the type the header declares.
+    let functions: extern "C" fn() -> *const *mut c_void =
+        unsafe { std::mem::transmute(symbol("anon_rpc_functions")) };
+    // SAFETY: anon_rpc_abi_version has the type the header declares.
+    let version: extern "C" fn() -> u32 =
+        unsafe { std::mem::transmute(symbol("anon_rpc_abi_version")) };
+    let table = functions();
+    // SAFETY: the table is pointer-aligned and starts with two u32s, one pointer wide,
+    // then holds one pointer per field, as the header declares.
+    let (size, table_version, entries) = unsafe {
+        (
+            table.cast::<u32>().read(),
+            table.cast::<u32>().add(1).read(),
+            std::slice::from_raw_parts(table.add(1), fields.len()),
+        )
+    };
+    assert_eq!(
+        size as usize,
+        (1 + fields.len()) * size_of::<usize>(),
+        "size"
+    );
+    assert_eq!(table_version, version(), "version");
+    for (field, entry) in fields.iter().zip(entries) {
+        assert_eq!(
+            *entry,
+            symbol(&format!("anon_rpc_{field}")),
+            "the table's {field}"
+        );
+    }
 }

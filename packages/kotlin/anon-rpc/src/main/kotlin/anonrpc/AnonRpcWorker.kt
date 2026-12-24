@@ -144,7 +144,7 @@ class AnonRpcWorker internal constructor(
         }
         val upload = (body as? AnonRpcRequest.Body.Stream)?.let { upload(it.chunks, started.requestBody) }
         try {
-            awaitOperation(started.operation)
+            awaitOperation(started.operation, inline = upload == null)
             return AnonRpcResponse.parse(waitFor(started.operation), this)
         } catch (error: Throwable) {
             upload?.cancel()
@@ -163,7 +163,7 @@ class AnonRpcWorker internal constructor(
     @AnonRpcWireApi
     suspend fun fetchBuffered(request: String): String {
         val error = arrayOfNulls<ByteArray>(1)
-        val json = runOperation { out ->
+        val json = runOperation(inline = true) { out ->
             Native.workerFetchBuffered(handle, request.toByteArray(), out, error).also { checkStatus(it, error) }
         }
         return json.decodeToString()

@@ -6,6 +6,8 @@
 crates/*/fuzz/corpus/** -text
 libs/*/fuzz/corpus/** -text
 
+crates/anon-rpc-c-abi/src/abi/functions.rs linguist-generated=true
+packages/flutter/lib/src/functions.g.dart linguist-generated=true
 crates/anon-rpc-c-abi/include/anon_rpc.h linguist-generated=true
 packages/flutter/lib/src/bindings.g.dart linguist-generated=true
 packages/swift/Sources/AnonRpc/Generated/ErrorCode.swift linguist-generated=true
@@ -37,3 +39,5 @@ crates/anon-rpc/src/tests/fixtures/passthrough-worker.js linguist-generated=true
 crates/anon-rpc/src/tests/fixtures/test-worker.js linguist-generated=true
 crates/anon-rpc-specifier/contract/artifacts/WorkerSpecifier.json linguist-generated=true
 THIRD-PARTY-LICENSES.md linguist-generated=true
+libs/tls-stream/crates/tls-stream/src/prepared.rs linguist-generated=true
+crates/anon-rpc-tor-wasm/src/prepared.rs linguist-generated=true

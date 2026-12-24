@@ -372,6 +372,18 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The client sends no padding on an idle channel that carries user circuits.",
     },
     Canary {
+        name: "client-sendme-on-arrival",
+        sentence: "A paced stream without congestion control counts each cell toward its SENDME when it arrives, not when the reader takes it.",
+    },
+    Canary {
+        name: "client-never-xoffs",
+        sentence: "A paced stream under congestion control never sends XOFF, however much the reader leaves unread.",
+    },
+    Canary {
+        name: "client-never-xons",
+        sentence: "A paced stream that sent XOFF never sends XON after its reader drains it.",
+    },
+    Canary {
         name: "client-pad-ignores-traffic",
         sentence: "The padding timer runs from the last padding cell, whatever the client sent since.",
     },

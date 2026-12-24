@@ -12,6 +12,7 @@ The http2 library has no release, and its API might change before 0.1.0.
 - `hpack::Decoder`, `hpack::Encoder` and `Fields`, HPACK after RFC 7541 with Huffman coding.
 - `RequestBody::stream`, the stream a body belongs to.
 - `Connection::spare_bytes` and `SPARE_FIELDS_BYTES_MAX`.
+- `Sent` and `Loss`, the rule for when a request may go again, with no I/O.
 
 ### Changed
 

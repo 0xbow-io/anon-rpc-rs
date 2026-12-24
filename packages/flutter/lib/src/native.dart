@@ -8,24 +8,22 @@ import 'package:ffi/ffi.dart';
 import 'bindings.g.dart';
 import 'error.dart';
 import 'error_code.g.dart';
+import 'functions.g.dart';
 import 'wire.g.dart';
 
 /// Throws when the linked library is not the one these bindings were
 /// generated for, before any handle is made: every call would otherwise
 /// cross a mismatched ABI.
-void requireMatchingLibrary() {
-  if (!_libraryMatches) {
-    throw StateError('the anon-rpc native library does not match this package; rebuild it');
-  }
-}
+void requireMatchingLibrary() => abi;
 
-final bool _libraryMatches = anon_rpc_abi_version() == ANON_RPC_ABI_VERSION;
+/// The library's exports, bound on first use.
+final Exports abi = bindExports();
 
 /// The bytes of a buffer the library returned, which this frees.
 Uint8List take(AnonRpcBuffer buffer) {
   if (buffer.ptr == nullptr) return Uint8List(0);
   final bytes = Uint8List.fromList(buffer.ptr.asTypedList(buffer.len));
-  anon_rpc_buffer_free(buffer);
+  abi.anon_rpc_buffer_free(buffer);
   return bytes;
 }
 
@@ -102,19 +100,19 @@ Future<Uint8List> runOperation(int Function(Pointer<Uint64>) start) {
 /// the operation.
 Future<Uint8List> finishOperation(int operation) async {
   try {
-    await completions.ready((queue, token, error) => anon_rpc_operation_notify(operation, queue, token, error));
+    await completions.ready((queue, token, error) => abi.anon_rpc_operation_notify(operation, queue, token, error));
     final (status, json) = _wait(operation);
     check(status, json);
     return json;
   } finally {
-    anon_rpc_operation_free(operation);
+    abi.anon_rpc_operation_free(operation);
   }
 }
 
 (int, Uint8List) _wait(int operation) {
   final json = calloc<AnonRpcBuffer>();
   try {
-    final status = anon_rpc_operation_wait(operation, json);
+    final status = abi.anon_rpc_operation_wait(operation, json);
     return (status, take(json.ref));
   } finally {
     calloc.free(json);
@@ -161,7 +159,7 @@ class Completions {
     final out = calloc<Uint64>();
     final int queue;
     try {
-      checked((error) => anon_rpc_queue_new(out, error));
+      checked((error) => abi.anon_rpc_queue_new(out, error));
       queue = out.value;
     } finally {
       calloc.free(out);
@@ -179,7 +177,7 @@ class Completions {
           replies.close();
           if (_queue == queue) {
             _queue = null;
-            anon_rpc_queue_free(queue);
+            abi.anon_rpc_queue_free(queue);
             _failAll(status, error);
           }
         default:
@@ -190,7 +188,7 @@ class Completions {
       replies.close();
       if (_queue == queue) {
         _queue = null;
-        anon_rpc_queue_free(queue);
+        abi.anon_rpc_queue_free(queue);
         _failAll(ANON_RPC_STATUS_INTERNAL_ERROR, Uint8List(0));
       }
       return Isolate.current;
@@ -219,7 +217,7 @@ class Completions {
       final queue = _queue;
       if (_waiting.isNotEmpty || queue == null) return;
       _queue = null;
-      anon_rpc_queue_free(queue);
+      abi.anon_rpc_queue_free(queue);
     });
   }
 }
@@ -235,7 +233,7 @@ void _serveQueue((int, SendPort) start) {
   final error = calloc<AnonRpcBuffer>();
   try {
     for (;;) {
-      final status = anon_rpc_queue_wait(queue, tokens, batchMax, forever, count, error);
+      final status = abi.anon_rpc_queue_wait(queue, tokens, batchMax, forever, count, error);
       if (status != ANON_RPC_STATUS_OK) {
         replies.send((status, take(error.ref)));
         return;
@@ -303,7 +301,7 @@ void _serve(SendPort replies) {
       case (final int requestBody, final TransferableTypedData data):
         final status = withBytes(
           data.materialize().asUint8List(),
-          (pointer, length) => anon_rpc_request_body_write(requestBody, pointer, length, error),
+          (pointer, length) => abi.anon_rpc_request_body_write(requestBody, pointer, length, error),
         );
         replies.send((status, take(error.ref)));
       default:
@@ -325,11 +323,22 @@ class BodyReader {
   final _count = calloc<Size>();
 
   /// Waits until bytes of the body arrive; an empty list marks the end.
+  /// Bytes already in hand return without a trip through the queue.
   Future<Uint8List> read() async {
-    await completions.ready((queue, token, error) => anon_rpc_body_notify(_body, queue, token, error));
+    final ready = calloc<Uint32>();
+    final inHand = calloc<AnonRpcBuffer>();
+    try {
+      final status = abi.anon_rpc_body_try_read(_body, _buffer, _capacity, _count, ready, inHand);
+      check(status, take(inHand.ref));
+      if (ready.value == 1) return Uint8List.fromList(_buffer.asTypedList(_count.value));
+    } finally {
+      calloc.free(ready);
+      calloc.free(inHand);
+    }
+    await completions.ready((queue, token, error) => abi.anon_rpc_body_notify(_body, queue, token, error));
     final error = calloc<AnonRpcBuffer>();
     try {
-      final status = anon_rpc_body_read(_body, _buffer, _capacity, _count, error);
+      final status = abi.anon_rpc_body_read(_body, _buffer, _capacity, _count, error);
       check(status, take(error.ref));
       return Uint8List.fromList(_buffer.asTypedList(_count.value));
     } finally {

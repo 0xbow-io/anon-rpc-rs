@@ -185,7 +185,25 @@ impl Conn {
         Pin::new(term).poll(&mut cx).is_pending()
     }
 
+    pub(crate) fn shelve(&mut self) -> bool {
+        self.rest();
+        if sim_canary!("shelf-keeps-the-last-caller") {
+            return true;
+        }
+        let mut cx = Context::from_waker(Waker::noop());
+        if let Some(term) = self.term.as_mut()
+            && Pin::new(term).poll(&mut cx).is_ready()
+        {
+            return false;
+        }
+        let mut probe = [0_u8; 1];
+        matches!(self.transport.poll_read(&mut cx, &mut probe), Poll::Pending)
+    }
+
     pub(crate) fn is_open(&mut self) -> bool {
+        if sim_canary!("shelf-skips-the-probe") {
+            return true;
+        }
         let mut cx = Context::from_waker(Waker::noop());
         let mut probe = [0_u8; 1];
         matches!(self.transport.poll_read(&mut cx, &mut probe), Poll::Pending)

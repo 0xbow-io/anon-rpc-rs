@@ -31,10 +31,11 @@ fn kind(export: &CAbiExport) -> Result<&'static str, String> {
         | CallShape::Create
         | CallShape::JsonCreate
         | CallShape::Buffer
-        | CallShape::Check => "",
+        | CallShape::Check
+        | CallShape::Functions => "",
         CallShape::WorkerOperation | CallShape::FetchStart => "worker",
         CallShape::Wait => "operation",
-        CallShape::BodyRead => "body",
+        CallShape::BodyRead | CallShape::BodyTryRead => "body",
         CallShape::BodyWrite => "request_body",
         CallShape::QueueWait => "queue",
         CallShape::JsonOperation
@@ -76,11 +77,12 @@ fn shape(export: &CAbiExport) -> Result<Option<(String, String)>, String> {
         CallShape::FetchStart => adapter.fetch_start(),
         CallShape::Wait => adapter.wait(),
         CallShape::BodyRead => adapter.body_read(),
+        CallShape::BodyTryRead => adapter.body_try_read(),
         CallShape::BodyWrite => adapter.body_write(),
         CallShape::Handle => adapter.handle(),
         CallShape::QueueWait => adapter.queue_wait(),
         CallShape::Notify => adapter.notify(),
-        CallShape::Buffer | CallShape::Check => return Ok(None),
+        CallShape::Buffer | CallShape::Check | CallShape::Functions => return Ok(None),
     }))
 }
 
@@ -211,6 +213,25 @@ impl Adapter {
                  store(env, error, failure);\n    return status;\n",
                 self.call(&format!(
                     "(uint64_t){kind}, bytes, (size_t)capacity, &read, &failure"
+                ))
+            ),
+        )
+    }
+
+    fn body_try_read(&self) -> (String, String) {
+        let kind = self.kind;
+        let handle = &self.handle;
+        (
+            format!("{handle}: Long, buffer: ByteArray, count: IntArray, error: Array<ByteArray?>"),
+            format!(
+                "    jsize capacity = length(env, buffer);\n    \
+                 uint8_t *bytes = capacity > 0 ? malloc((size_t)capacity) : NULL;\n    \
+                 size_t read = 0;\n    uint32_t ready = 0;\n    AnonRpcBuffer failure = {{0}};\n{}    \
+                 if (read > 0) {{\n        (*env)->SetByteArrayRegion(env, buffer, 0, (jsize)read, (const jbyte *)bytes);\n    }}\n    \
+                 free(bytes);\n    jint value = ready ? (jint)read : -1;\n    (*env)->SetIntArrayRegion(env, count, 0, 1, &value);\n    \
+                 store(env, error, failure);\n    return status;\n",
+                self.call(&format!(
+                    "(uint64_t){kind}, bytes, (size_t)capacity, &read, &ready, &failure"
                 ))
             ),
         )

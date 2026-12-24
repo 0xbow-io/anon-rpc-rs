@@ -249,6 +249,7 @@ pub fn network_plan(plan: &Plan) -> client::Plan {
         exit: client::Exit::Close,
         joining: Vec::new(),
         latency_ms: 0,
+        readers: std::collections::BTreeMap::new(),
     }
 }
 

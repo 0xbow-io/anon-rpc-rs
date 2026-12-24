@@ -23,6 +23,7 @@ mod fields;
 mod frame;
 pub mod hpack;
 mod message;
+mod sent;
 
 pub use bounds::{
     ANSWERS_UNSENT_MAX, CONNECTION_WINDOW_BYTES, CONTINUATIONS_MAX, HEADER_BLOCK_BYTES_MAX,
@@ -40,3 +41,4 @@ pub use frame::{
     STREAM_ID_LIMIT, WINDOW_DEFAULT, WINDOW_LIMIT,
 };
 pub use message::{CONTENT_LENGTH_MAX, Request, RequestError, STATUS_MAX, STATUS_MIN};
+pub use sent::{Loss, Sent};

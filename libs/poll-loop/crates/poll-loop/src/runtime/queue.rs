@@ -305,9 +305,6 @@ impl Watched {
         if handle.shared.closed.is_set() {
             return Poll::Ready(Err(NetError::Shutdown));
         }
-        if context.waker().will_wake(Waker::noop()) {
-            return Poll::Pending;
-        }
         let write = is_write(direction);
         if write && self.writes == Writes::Unwatched {
             self.writes = Writes::Watched;

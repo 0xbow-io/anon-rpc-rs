@@ -36,10 +36,9 @@ class AnonRpcResponse internal constructor(
         fun asFlow(): Flow<ByteArray> = flow {
             check(consumed.compareAndSet(false, true)) { "the response body has already been read" }
             try {
+                val buffer = ByteArray(CHUNK)
                 while (true) {
-                    awaitBody(handle)
-                    val buffer = ByteArray(CHUNK)
-                    val count = read(buffer)
+                    val count = next(buffer)
                     if (count < 0) break
                     emit(buffer.copyOf(count))
                 }
@@ -50,9 +49,25 @@ class AnonRpcResponse internal constructor(
 
         /** The whole body. */
         suspend fun bytes(): ByteArray {
-            val out = ByteArrayOutputStream()
-            asFlow().collect { out.write(it) }
-            return out.toByteArray()
+            check(consumed.compareAndSet(false, true)) { "the response body has already been read" }
+            try {
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(CHUNK)
+                while (true) {
+                    val count = next(buffer)
+                    if (count < 0) break
+                    out.write(buffer, 0, count)
+                }
+                return out.toByteArray()
+            } finally {
+                close()
+            }
+        }
+
+        /** Copy the next bytes to [buffer], waiting until some arrive; -1 at the end. */
+        private suspend fun next(buffer: ByteArray): Int = readInHand(buffer) ?: run {
+            awaitBody(handle)
+            read(buffer)
         }
 
         /** Copy the bytes that arrived to [buffer], blocking until some do; -1 at the end. */
@@ -62,6 +77,19 @@ class AnonRpcResponse internal constructor(
             val error = arrayOfNulls<ByteArray>(1)
             checkStatus(Native.bodyRead(handle, buffer, count, error), error)
             return if (count[0] == 0) -1 else count[0]
+        }
+
+        /** Copy the bytes in hand to [buffer] without blocking; -1 at the end, null when none are in hand. */
+        internal fun readInHand(buffer: ByteArray): Int? {
+            check(!closed.get()) { "the response body is closed" }
+            val count = IntArray(1)
+            val error = arrayOfNulls<ByteArray>(1)
+            checkStatus(Native.bodyTryRead(handle, buffer, count, error), error)
+            return when (count[0]) {
+                -1 -> null
+                0 -> -1
+                else -> count[0]
+            }
         }
 
         override fun close() {
@@ -76,7 +104,8 @@ class AnonRpcResponse internal constructor(
     }
 
     internal companion object {
-        const val CHUNK = 64 * 1024
+        /** The most bytes one read takes, below the size that the runtime allocates apart from its heap. */
+        const val CHUNK = 8 * 1024
 
         fun parse(json: ByteArray, worker: AnonRpcWorker): AnonRpcResponse {
             val head = ResponseHead.fromWire(json)

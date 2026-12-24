@@ -40,12 +40,18 @@ const TAG = {
 } as const;
 // The request body the module takes: crate::http::REQUEST_BODY_LEN_MAX.
 const REQUEST_BODY_LEN_MAX = 512 << 10;
+// The body queue's mark, the module's unread cap on HTTP/1.1
+// (crate::route::UNREAD_BYTES_MAX). On HTTP/2 the queue can grow to the
+// stream window, which grows to http2::STREAM_WINDOW_BYTES_MAX (1 MiB).
+const BODY_MARK_BYTES = 128 << 10;
+// Reads go back to the module in batches of a quarter of that window.
+const READ_BATCH_BYTES = BODY_MARK_BYTES / 4;
 const SCHEMES: Record<string, number> = { "http:": 0, "https:": 1 };
 const DEFAULT_PORTS: Record<string, number> = { "http:": 80, "https:": 443 };
 const ISOLATION_ABSENT = 0;
 const ISOLATION_PRESENT = 1;
 // The calls the glue tracks at once: crate::client::CALLS_MAX.
-const CALLS_MAX = 256;
+const CALLS_MAX = 1_024;
 const LEVELS = ["debug", "info", "warn", "error"] as const;
 // A module turn at least this long is logged with its duration. The module
 // reads no clock, so its own spans cannot see how long its compute runs.
@@ -71,6 +77,8 @@ type Pending = {
   resolve(response: AnonFetchResponse): void;
   reject(error: Error): void;
   body?: ReadableStreamDefaultController<Uint8Array>;
+  enqueued?: number;
+  reported?: number;
 };
 
 class FetchRefused extends Error {
@@ -91,6 +99,10 @@ class Worker {
   #driver = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #over = false;
+  // Read reports wait for a microtask: `enqueue` inside a pump runs `pull` at once, and the
+  // module takes the next event only once the host has drained its actions.
+  readonly #reads = new Map<number, number>();
+  #readsQueued = false;
 
   constructor(gateways: string[]) {
     this.#gateways = gateways;
@@ -193,7 +205,7 @@ class Worker {
       case TAG.respond:
         return this.#respond(stream, action, view);
       case TAG.body:
-        return this.#pending.get(stream)?.body?.enqueue(action.slice(5));
+        return this.#body(stream, action);
       case TAG.finish:
         return this.#finish(stream);
       case TAG.callFailed:
@@ -339,13 +351,51 @@ class Worker {
       headers.push([name, latin1(action.subarray(start, start + valueLen))]);
       at = start + valueLen;
     }
-    const body = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        pending.body = controller;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        start: (controller) => {
+          pending.body = controller;
+          pending.enqueued = 0;
+          pending.reported = 0;
+        },
+        pull: (controller) => this.#pulled(id, pending, controller),
+        cancel: (reason) => this.#cancel(id, reason),
       },
-      cancel: (reason) => this.#cancel(id, reason),
-    });
+      new ByteLengthQueuingStrategy({ highWaterMark: BODY_MARK_BYTES }),
+    );
     pending.resolve({ status, headers, body, url: pending.url });
+  }
+
+  #body(id: number, action: Uint8Array): void {
+    const pending = this.#pending.get(id);
+    if (pending?.body === undefined) return;
+    const piece = action.slice(5);
+    pending.enqueued = (pending.enqueued ?? 0) + piece.length;
+    pending.body.enqueue(piece);
+  }
+
+  // Runs on each read while the queue is under the mark, so a batch the
+  // module still waits for is always sent before its window closes.
+  #pulled(id: number, pending: Pending, controller: ReadableStreamDefaultController<Uint8Array>): void {
+    if (!this.#pending.has(id)) return;
+    const queued = BODY_MARK_BYTES - (controller.desiredSize ?? BODY_MARK_BYTES);
+    const taken = (pending.enqueued ?? 0) - queued;
+    const bytes = taken - (pending.reported ?? 0);
+    if (bytes < READ_BATCH_BYTES) return;
+    pending.reported = taken;
+    this.#reads.set(id, (this.#reads.get(id) ?? 0) + bytes);
+    if (this.#readsQueued) return;
+    this.#readsQueued = true;
+    queueMicrotask(() => this.#sendReads());
+  }
+
+  #sendReads(): void {
+    this.#readsQueued = false;
+    const reads = [...this.#reads];
+    this.#reads.clear();
+    for (const [id, bytes] of reads) {
+      if (this.#pending.has(id)) this.#event("tor_bundle_read", () => [id, bytes]);
+    }
   }
 
   #finish(id: number): void {

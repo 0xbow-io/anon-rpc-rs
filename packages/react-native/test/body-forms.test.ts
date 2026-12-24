@@ -161,7 +161,10 @@ describe.each(platforms)("on %s's Response", (platform, platformResponse, platfo
     let texts = 0;
     for (let index = 0; index < BODIES; index++) {
       const bytes = generatedBody(next);
-      const headers: [string, string][] = next() < 0.5 ? [] : [["content-type", "application/json"]];
+      // A server's own spelling of the name reaches the response as sent.
+      const typedAs = next();
+      const headers: [string, string][] =
+        typedAs < 0.5 ? [] : [[typedAs < 0.75 ? "content-type" : "Content-Type", "application/json"]];
       const reply = envelope(bytes, headers, true);
       if (JSON.parse(reply).text !== undefined) texts++;
       const old = await read(await fetched(worker, envelope(bytes, headers, false)));

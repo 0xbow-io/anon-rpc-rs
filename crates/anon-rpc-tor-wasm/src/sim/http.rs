@@ -9,7 +9,7 @@ use http1::CodingError;
 use http1::sim::{GzipPeer, GzipShape, gzip_peer};
 
 use super::{Digest, Draw, Verdict, drbg};
-use crate::http::{Exchange, FetchError, INTERIMS_MAX, Request, Scheme, Step};
+use crate::http::{Exchange, FetchError, INTERIMS_MAX, Offer, Request, Scheme, Step};
 use crate::provider;
 
 pub const HTTP_BODY_LEN_MAX: u64 = 1 << 16;
@@ -455,7 +455,7 @@ fn run(seed: u64, plan: &HttpPlan) -> Result<Verdict, String> {
     let mut exchange = Exchange::new(&sent, &provider::SIM, None, 0)
         .map_err(|error| format!("the exchange refused the request: {error:?}"))?;
     let mut steps = Vec::new();
-    exchange.start(&mut steps);
+    exchange.start(Offer::Http1, &mut steps);
     let mut sent_at = 0;
     for _ in 0..wire.bytes.len() {
         if sent_at >= cut {
@@ -489,10 +489,10 @@ fn run(seed: u64, plan: &HttpPlan) -> Result<Verdict, String> {
         (None, true) => return Err("a response ended by its framing closed the connection".into()),
         (Some(_), false) => return Err("a response not ended by its framing kept it open".into()),
     };
-    let mut again = Exchange::resume(conn, &sent)
+    let mut again = Exchange::resume(conn, &sent, &provider::SIM)
         .map_err(|error| format!("the open connection refused the request: {error:?}"))?;
     let mut steps = Vec::new();
-    again.start(&mut steps);
+    again.start(Offer::Http1, &mut steps);
     again.receive(&wire.bytes, &mut steps);
     digest.add(format!("again {steps:?}").as_bytes());
     check(
@@ -675,9 +675,7 @@ pub const LOSSES: &[Loss] = &[
 ];
 
 pub fn judge_losses() -> Result<(), String> {
-    let roots = crate::roots::load(crate::roots::ROOTS_FILE)
-        .map_err(|error| format!("the roots are unreadable: {error:?}"))?
-        .roots;
+    let roots = crate::roots::mozilla();
     let mut wrong = Vec::new();
     for case in LOSSES {
         let got = lose(case, &roots).map_err(|why| format!("{}: {why}", case.name))?;
@@ -719,21 +717,29 @@ fn lose(
         body: b"{}".to_vec(),
     };
     let mut steps = Vec::new();
-    let mut exchange = Exchange::new(&sent, &provider::SIM, Some(roots), 0)
-        .map_err(|error| format!("the exchange refused the request: {error:?}"))?;
+    let mut exchange = Exchange::new(
+        &sent,
+        &provider::SIM,
+        Some((
+            roots,
+            crate::known::KnownChains::unshared(0, "echo.test", 443),
+        )),
+        0,
+    )
+    .map_err(|error| format!("the exchange refused the request: {error:?}"))?;
     if case.reused {
         exchange.connected(0);
-        exchange.start(&mut steps);
+        exchange.start(Offer::Http1, &mut steps);
         exchange.receive(LOSS_REPLY_WHOLE, &mut steps);
         let wire = exchange
             .into_idle()
             .ok_or("a whole response closed the connection")?;
-        exchange = Exchange::resume(wire, &sent)
+        exchange = Exchange::resume(wire, &sent, &provider::SIM)
             .map_err(|error| format!("the open connection refused the request: {error:?}"))?;
     } else if case.connected {
         exchange.connected(0);
     }
-    exchange.start(&mut steps);
+    exchange.start(Offer::Http1, &mut steps);
     exchange.receive(case.reply, &mut steps);
     exchange.closed(Some(case.kind), &mut steps);
     match steps.last() {

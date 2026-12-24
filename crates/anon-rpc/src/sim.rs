@@ -116,6 +116,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The shelf drops each connection checked in instead of keeping it for reuse.",
     },
     Canary {
+        name: "shelf-skips-the-probe",
+        sentence: "A call takes a kept HTTP/1.1 connection without reading it first, so it can take one the server closed.",
+    },
+    Canary {
+        name: "shelf-keeps-the-last-caller",
+        sentence: "A kept connection still holds the waker of the last call that read it.",
+    },
+    Canary {
         name: "inbox-rest-keeps-a-byte",
         sentence: "A connection that goes idle keeps one stale byte for its next response.",
     },
@@ -196,6 +204,18 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A call to an origin that chose HTTP/1.1 waits for another call's handshake again.",
     },
     Canary {
+        name: "mux-forgets-grouped",
+        sentence: "A lone call to an origin and key whose calls chose h2 before offers HTTP/1.1 alone.",
+    },
+    Canary {
+        name: "mux-remembers-a-lone-connection",
+        sentence: "An origin whose last HTTP/2 connection carried one lone call is offered h2 on the next lone call.",
+    },
+    Canary {
+        name: "mux-grouped-after-http1",
+        sentence: "An origin that chose HTTP/1.1 when offered h2 is offered h2 again.",
+    },
+    Canary {
         name: "mux-goaway-fails-unprocessed",
         sentence: "A call the server never processed fails instead of being sent again.",
     },
@@ -240,12 +260,72 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A call dropped while it waits for a stream is still sent.",
     },
     Canary {
+        name: "mux-joins-a-quiet-connection",
+        sentence: "A connection that has heard nothing for 15 s, or whose PING went unanswered, takes new calls, and stays open after its last call leaves.",
+    },
+    Canary {
+        name: "mux-holds-calls-behind-a-ping",
+        sentence: "Calls queued on a connection that has gone quiet wait for it instead of going elsewhere.",
+    },
+    Canary {
+        name: "mux-holds-calls-on-a-full-connection",
+        sentence: "A call that waits for a stream on a quiet connection at its stream limit keeps waiting instead of going elsewhere.",
+    },
+    Canary {
+        name: "shelf-ways-cross-keys",
+        sentence: "The registry's ways share one bound of 64 across isolation keys, so one key's handshakes and remembered ways push out another key's.",
+    },
+    Canary {
+        name: "mux-body-ends-before-its-end",
+        sentence: "A body reads as cut short when its piece channel closes before the body's end arrives.",
+    },
+    Canary {
         name: "mux-sends-three-times",
         sentence: "A call the server refused twice goes a third time.",
     },
     Canary {
         name: "mux-waiters-share-a-failure",
         sentence: "When the call leading a handshake fails, the calls waiting on it fail too.",
+    },
+    Canary {
+        name: "registry-ignores-a-live-client",
+        sentence: "A worker starts a new Tor client although its directories already have a live one.",
+    },
+    Canary {
+        name: "worker-shares-the-client-isolation",
+        sentence: "A worker routes through the shared client's own isolation instead of drawing one.",
+    },
+    Canary {
+        name: "client-outlives-its-workers",
+        sentence: "A shared Tor client stays open after its last worker leaves.",
+    },
+    Canary {
+        name: "client-recovers-every-report",
+        sentence: "Every worker that reports corrupt state moves the state aside again.",
+    },
+    Canary {
+        name: "client-closes-on-every-leave",
+        sentence: "A shared Tor client closes when any worker leaves, under the workers still on it.",
+    },
+    Canary {
+        name: "client-retires-under-live-workers",
+        sentence: "A worker whose bootstrap fails closes the shared Tor client under the other workers on it.",
+    },
+    Canary {
+        name: "client-keeps-an-ended-driver",
+        sentence: "The shared client keeps handing out a Tor client whose driver has ended.",
+    },
+    Canary {
+        name: "register-drops-past-the-bound",
+        sentence: "A worker past the bound on one client runs on it unregistered.",
+    },
+    Canary {
+        name: "registry-hands-out-an-ended-actor",
+        sentence: "The registry hands a new worker the actor of a client whose actor has ended.",
+    },
+    Canary {
+        name: "registry-forgets-the-obsolete-version",
+        sentence: "A worker starts a Tor client after the Tor network called this version obsolete.",
     },
 ];
 
@@ -272,4 +352,28 @@ pub fn armed(name: &str) -> bool {
         && CANARIES
             .get(index - 1)
             .is_some_and(|canary| canary.name == name)
+}
+
+pub(crate) fn ends_late(
+    net: &std::sync::Arc<dyn poll_loop::Net>,
+) -> Option<std::sync::Arc<dyn poll_loop::Net>> {
+    let mut drawn = [0_u8; 1];
+    net.fill_entropy(&mut drawn).ok()?;
+    (drawn[0] & 1 == 1).then(|| std::sync::Arc::clone(net))
+}
+
+pub(crate) fn send_late(net: &std::sync::Arc<dyn poll_loop::Net>, send: Box<dyn FnOnce() + Send>) {
+    let mut send = Some(send);
+    let mut yielded = false;
+    let late = std::future::poll_fn(move |cx| {
+        if !std::mem::replace(&mut yielded, true) {
+            cx.waker().wake_by_ref();
+            return std::task::Poll::Pending;
+        }
+        if let Some(send) = send.take() {
+            send();
+        }
+        std::task::Poll::Ready(())
+    });
+    drop(net.spawn(Box::pin(late)));
 }

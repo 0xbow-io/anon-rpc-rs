@@ -1,5 +1,5 @@
 mod source;
-mod table;
+pub mod table;
 
 use std::{fmt::Write as _, fs, path::Path};
 
@@ -129,6 +129,7 @@ mod tests {
             "FetchStart" => CallShape::FetchStart,
             "Wait" => CallShape::Wait,
             "BodyRead" => CallShape::BodyRead,
+            "BodyTryRead" => CallShape::BodyTryRead,
             "BodyWrite" => CallShape::BodyWrite,
             "Handle" => CallShape::Handle,
             "Buffer" => CallShape::Buffer,

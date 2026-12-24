@@ -13,6 +13,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A stream takes writes past the room in its outbox, so a fast writer ends its own stream.",
     },
     Canary {
+        name: "stream-keeps-the-writer",
+        sentence: "A stream that has credit still holds the waker of the last call that wrote to it.",
+    },
+    Canary {
         name: "close-skips-flush",
         sentence: "Closing the client drops the state changes still waiting for their write.",
     },
@@ -51,6 +55,18 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "wake-dropped",
         sentence: "A WakeAt that comes while a timer is armed is dropped.",
+    },
+    Canary {
+        name: "spans-reach-every-owner",
+        sentence: "A handle's events carry the spans of streams that another isolated handle opened.",
+    },
+    Canary {
+        name: "spans-reach-another-owner",
+        sentence: "The driver sends each owner's spans to one other owner instead.",
+    },
+    Canary {
+        name: "failed-isolation-sees-every-span",
+        sentence: "A handle whose isolation draw failed gets the spans of every owner.",
     },
     Canary {
         name: "isolation-merged",

@@ -3,12 +3,12 @@ use std::collections::BTreeMap;
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::path::cbt::TIME_HISTORY_LEN;
 use anon_rpc_tor::path::state;
-use anon_rpc_tor_native::{Area, CONNECT_MS_MAX};
+use anon_rpc_tor_native::{Area, CONNECT_MS_MAX, EVENTS_QUEUE_MAX, SpanRecord};
 use anon_rpc_tor_sim::relay::Event as RelayEvent;
 use anon_rpc_tor_sim::verdict::{check_progress, onion_expect};
 
 use crate::plan::{Fault, Refresh, Upgrade};
-use crate::run::{ONION_OPEN, Opened, Outcome};
+use crate::run::{ONION_OPEN, Observed, Opened, Outcome};
 
 const WAIT_STATUS: &str = "waiting to retry the directory: ";
 
@@ -204,7 +204,130 @@ fn check_isolation(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+const CLIENT_WIDE: [&str; 5] = ["boot", "client", "fetch", "storage", "store"];
+
+fn shared_span(span: &SpanRecord) -> bool {
+    matches!(span.component, "channel" | "net")
+        || (span.component, span.event) == ("circuit", "guard-report")
+        || (span.component, span.event) == ("circuit", "timeouts-reset")
+}
+
+fn owned_span(span: &SpanRecord) -> bool {
+    !CLIENT_WIDE.contains(&span.component) || span.event == "fetch-onion-descriptor"
+}
+
+fn tally<'a>(spans: impl Iterator<Item = &'a SpanRecord>) -> BTreeMap<(&'a str, &'a str), u64> {
+    let mut counts = BTreeMap::new();
+    for span in spans.filter(|span| owned_span(span)) {
+        *counts.entry((span.component, span.event)).or_insert(0) += 1;
+    }
+    counts
+}
+
+fn check_owned_spans(observed: &Observed) -> Result<(), String> {
+    let Some((nobody, groups)) = observed.group_spans.split_last() else {
+        return Ok(());
+    };
+    if let Some(span) = groups.iter().flatten().find(|span| shared_span(span)) {
+        return Err(format!(
+            "an isolated handle saw the client's {}.{} span",
+            span.component, span.event
+        ));
+    }
+    if let Some(span) = nobody
+        .iter()
+        .find(|span| owned_span(span) || shared_span(span))
+    {
+        return Err(format!(
+            "a handle whose isolation failed saw a {}.{} span",
+            span.component, span.event
+        ));
+    }
+    if let Some(span) = groups
+        .iter()
+        .flatten()
+        .find(|span| span.detail.contains("circ="))
+    {
+        return Err(format!(
+            "an isolated handle saw a process-wide circuit id in {}.{}",
+            span.component, span.event
+        ));
+    }
+    let whole = tally(observed.spans.iter());
+    for (key, seen) in tally(groups.iter().flatten()) {
+        let made = whole.get(&key).copied().unwrap_or(0);
+        if seen > made {
+            return Err(format!(
+                "the isolation groups saw {seen} {}.{} spans of the client's {made}: a group saw another's",
+                key.0, key.1
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn stream_opens(spans: &[SpanRecord]) -> usize {
+    spans
+        .iter()
+        .filter(|span| (span.component, span.event) == ("stream", "open"))
+        .count()
+}
+
+fn group_bounds(outcome: &Outcome, group: u64) -> (usize, usize) {
+    let observed = &outcome.observed;
+    let mut requests: Vec<u64> = (0..outcome.plan.opens.len())
+        .filter(|&index| outcome.plan.opens[index].group == group)
+        .map(|index| u64::try_from(index).expect("few opens"))
+        .collect();
+    if group == 0 && observed.opens.contains_key(&ONION_OPEN) {
+        requests.push(ONION_OPEN);
+    }
+    let connected = requests
+        .iter()
+        .filter(|request| {
+            matches!(
+                observed.opens.get(request),
+                Some(
+                    Opened::Echoed { .. }
+                        | Opened::Broke {
+                            connected: true,
+                            ..
+                        }
+                )
+            )
+        })
+        .count();
+    (connected, requests.len())
+}
+
+fn check_group_owners(outcome: &Outcome) -> Result<(), String> {
+    let Some((_, groups)) = outcome.observed.group_spans.split_last() else {
+        return Ok(());
+    };
+    let whole_queue = usize::try_from(EVENTS_QUEUE_MAX).expect("small");
+    for (group, spans) in (0u64..).zip(groups) {
+        let (connected, planned) = group_bounds(outcome, group);
+        let seen = stream_opens(spans);
+        if seen > planned || (spans.len() < whole_queue && seen < connected) {
+            return Err(format!(
+                "group {group} saw {seen} stream opens for {connected} connected of {planned} planned: a span reached the wrong group"
+            ));
+        }
+        if group != 0
+            && let Some(span) = spans.iter().find(|span| span.component == "onion")
+        {
+            return Err(format!(
+                "group {group}, which opened no onion connection, saw onion.{}",
+                span.event
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn check_spans(outcome: &Outcome) -> Result<(), String> {
+    check_owned_spans(&outcome.observed)?;
+    check_group_owners(outcome)?;
     if !booted(outcome) {
         return Ok(());
     }

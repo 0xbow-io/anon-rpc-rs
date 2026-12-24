@@ -5,12 +5,22 @@ use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::path::params::NetParams;
 
 use crate::client::{
-    BOOT_MS_MAX, BOOT_RESTARTS_MAX, CONNECTS_PER_ATTEMPT_MAX, DirectorySize, FALLBACKS,
-    FALLBACKS_FROM, Fault, GUARDS, ONION_REQUEST, OPEN_END_SLACK_MS, OPEN_TIMEOUT_MS, Outage,
-    Outcome, Plan, READY_TIMEOUT_MS, RESTART_DELAY_MAX_MS, RESTART_DELAY_MIN_MS, Verdict, Warm,
+    BESIDE_REQUEST, BESIDE_SLACK_MS, BOOT_MS_MAX, BOOT_RESTARTS_MAX, CONNECTS_PER_ATTEMPT_MAX,
+    DirectorySize, FALLBACKS, FALLBACKS_FROM, Fault, GUARDS, ONION_REQUEST, OPEN_END_SLACK_MS,
+    OPEN_TIMEOUT_MS, Outage, Outcome, Plan, READY_TIMEOUT_MS, RESTART_DELAY_MAX_MS,
+    RESTART_DELAY_MIN_MS, Verdict, Warm,
 };
 use crate::onion::Behavior as OnionBehavior;
 use crate::relay::Event;
+
+pub const RELAY_DATA_BYTES_MAX: u64 = 498;
+pub const PACED_WINDOW_CELLS: u64 = 500;
+pub const XOFF_CELLS: u64 = 500;
+pub const XOFF_BYTES_PER_CELL: u64 = 488;
+pub const CIRCUIT_WINDOW_CELLS: u64 = 1_000;
+pub const PACED_WINDOW_BYTES_MAX: u64 = PACED_WINDOW_CELLS * RELAY_DATA_BYTES_MAX;
+pub const PACED_XOFF_BYTES_MAX: u64 =
+    XOFF_CELLS * XOFF_BYTES_PER_CELL + CIRCUIT_WINDOW_CELLS * RELAY_DATA_BYTES_MAX;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Expect {
@@ -471,6 +481,53 @@ fn check_congestion(outcome: &Outcome) -> Result<(), String> {
         }
     }
     check_cgo(events).and_then(|()| check_flow(events))
+}
+
+fn check_beside_slow(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    let (Some(asked_ms), Some(answered_ms)) = (
+        observed.asked_ms.get(&BESIDE_REQUEST),
+        observed.answered_ms.get(&BESIDE_REQUEST),
+    ) else {
+        return Ok(());
+    };
+    let took_ms = answered_ms - asked_ms;
+    let most_ms = outcome.plan.latency_ms + BESIDE_SLACK_MS;
+    if took_ms > most_ms {
+        return Err(format!(
+            "the stream opened beside the slow body took {took_ms} ms, over {most_ms} ms"
+        ));
+    }
+    Ok(())
+}
+
+fn check_paced(outcome: &Outcome) -> Result<(), String> {
+    let bound_bytes = if outcome.plan.congestion_control {
+        PACED_XOFF_BYTES_MAX
+    } else {
+        PACED_WINDOW_BYTES_MAX
+    };
+    for request in outcome.plan.readers.keys() {
+        let unread = outcome
+            .observed
+            .unread_max
+            .get(request)
+            .copied()
+            .unwrap_or(0);
+        let backlog = outcome
+            .observed
+            .paced_backlog
+            .get(request)
+            .copied()
+            .unwrap_or(0);
+        let most_bytes = bound_bytes + 2 * backlog;
+        if unread > most_bytes {
+            return Err(format!(
+                "request {request} held {unread} unread bytes, over {most_bytes}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn check_flow(events: &[Event]) -> Result<(), String> {
@@ -1067,6 +1124,8 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_isolation(outcome))
     .and_then(|()| check_timeout_resets(outcome))
     .and_then(|()| check_congestion(outcome))
+    .and_then(|()| check_paced(outcome))
+    .and_then(|()| check_beside_slow(outcome))
     .and_then(|()| check_warm(outcome))
     .and_then(|()| check_refresh(outcome))
     .and_then(|()| check_guards(outcome))

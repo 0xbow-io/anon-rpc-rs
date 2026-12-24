@@ -16,8 +16,9 @@ The items the extraction reaches and Aeneas's library does not define, written b
 - `Vec::truncate` keeps the first `n` elements, or all of a shorter vector; `clear` keeps none.
 - `drop_front` is the crate's `Vec::drain(..n)`: the elements from `n` on, and a panic past the
   end.
+- `octets` is the borrowed slice of `Borrowed` and the vector's slice of `Owned`.
 - `panic_bounds_check` panics.
-- `Arc`'s `deref` is its referent, and a `Vec`'s default is empty.
+- `Arc`'s `deref` is its referent.
 - x509-verify's functions are its own extraction's. Its `Name` derives `Clone`, which copies it.
 - The wipes write zeros through `ct-wipe`, whose volatile stores, compiler fence and assembly
   barrier keep the stores in the compiled code: each is the zeros it writes.
@@ -141,6 +142,13 @@ def alloc.vec.Vec.clear {T : Type _} (_A : Type _) (_ : alloc.vec.Vec T) :
     Result (alloc.vec.Vec T) :=
   ok (alloc.vec.Vec.new T)
 
+/-- The octets of either variant. -/
+@[rust_fun "tls_client::roots::octets"]
+def roots.octets (o : roots.Octets) : Result (Slice Std.U8) :=
+  match o with
+  | .Borrowed s => ok s
+  | .Owned v => ok (alloc.vec.Vec.deref v)
+
 /-- `Vec::drain(..n)`, dropped at once. -/
 @[rust_fun "tls_client::connection::drop_front"]
 def connection.drop_front (v : alloc.vec.Vec Std.U8) (n : Std.Usize) :
@@ -153,10 +161,6 @@ def connection.drop_front (v : alloc.vec.Vec Std.U8) (n : Std.Usize) :
 def alloc.sync.Arc.Insts.CoreOpsDerefDeref.deref {T : Type _} (_ : Type _)
     (a : alloc.sync.Arc T) : Result T := ok a
 
-@[rust_fun
-  "alloc::vec::{core::default::Default<alloc::vec::Vec<@T>>}::default"]
-def alloc.vec.Vec.Insts.CoreDefaultDefault.default (T : Type _) : Result (alloc.vec.Vec T) :=
-  ok (alloc.vec.Vec.new T)
 
 /-- The derived clone of a pair of borrows. -/
 def x509_verify.cert.Name.Insts.CoreCloneClone.clone (n : x509_verify.cert.Name) :

@@ -196,11 +196,14 @@ mod io;
 
 mod queues;
 
+mod functions;
+
 #[cfg(kani)]
 mod proofs;
 
 pub use calls::*;
 pub use checks::*;
+pub use functions::*;
 pub use io::*;
 pub use pools::*;
 pub use queues::*;
