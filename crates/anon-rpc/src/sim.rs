@@ -239,6 +239,26 @@ pub const CANARIES: &[Canary] = &[
         name: "mux-waiters-share-a-failure",
         sentence: "When the call leading a handshake fails, the calls waiting on it fail too.",
     },
+    Canary {
+        name: "registry-ignores-a-live-client",
+        sentence: "A worker starts a new Tor client although its directories already have a live one.",
+    },
+    Canary {
+        name: "worker-shares-the-client-isolation",
+        sentence: "A worker routes through the shared client's own isolation instead of drawing one.",
+    },
+    Canary {
+        name: "client-outlives-its-workers",
+        sentence: "A shared Tor client stays open after its last worker leaves.",
+    },
+    Canary {
+        name: "client-recovers-every-report",
+        sentence: "Every worker that reports corrupt state moves the state aside again.",
+    },
+    Canary {
+        name: "client-closes-on-every-leave",
+        sentence: "A shared Tor client closes when any worker leaves, under the workers still on it.",
+    },
 ];
 
 thread_local! {

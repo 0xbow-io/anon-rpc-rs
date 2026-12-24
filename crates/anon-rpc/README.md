@@ -192,7 +192,16 @@ A worker that runs its own network loop hands out a `poll_loop::Driver` for the 
 
 Where the platform has no such directory, such as Android, the default is the empty path, and starting a worker on it fails with `unsupported`; pass the directories there.
 
-Each worker runs its own Tor client on the worker's network thread, so it needs no async runtime of yours. The first client on a pair of directories takes an exclusive lock on `state_dir/state.lock` and writes the state; a client that finds the lock held reads the state but doesn't write it.
+Tor workers in one process on the same pair of directories share one Tor client, as 0.4.0-beta.3 did: one directory load, one set of guards, and one set of channels to relays. The directories are compared once made absolute, with symlinks resolved as far as they exist. Each worker still draws its own isolation, so it builds its own circuits and streams, and it keeps its own connections, HTTP/2 connections and remembered certificate chains. Workers on other directories, and other processes, share nothing. The client runs on the network thread of the worker that started it, so it needs no async runtime of yours, and it closes when the last worker on it closes. The next worker on those directories starts a new one.
+
+The client takes an exclusive lock on `state_dir/state.lock` and writes the state. A client in another process that finds the lock held reads the state but doesn't write it.
+
+### How workers find the shared client
+
+- **Where it lives.** A host can start standalone workers on threads of its own, through `AnonRpcWorker::tor`, the C ABI's `anon_rpc_worker_tor` or Node's `tor()`, and pools start their workers that way too. Such workers share no network loop, so a registry owned by a loop would miss them. The process is the only place they meet. A process-wide table, behind the one lock that this boundary forces, maps each pair of directories to a weak handle on the client's actor. The table holds no client state: the actor owns the client, its recovery and its obsolete error, and a worker that finds a live handle sends it messages like any other. A worker holds the handle, so the actor and the client end with the last worker. The table holds at most 64 pairs, and a worker on a 65th fails with `queue-full`.
+- **Starting and closing at once.** A worker registers with the actor before it asks for the client, and the actor handles both in order, so a worker that closes meanwhile can't close the client under one that is starting. When the last registered worker leaves, the actor closes the client, which saves its state, and the next request starts a new one.
+- **Corrupt state.** The actor numbers each client it hands out. The first worker to report corrupt state for a number moves the state aside, through the client, and later reports for that number do nothing; those workers bootstrap again.
+- **A failed client.** A bootstrap failure other than corrupt state or obsolete software retires the client for its number, as does a worker that closes while the client waits to retry its bootstrap. The next worker starts a new client, as it did when each worker had its own. A worker whose bootstrap finds its client closed asks once for the new one. A route that went bad retires only its worker, because the replacement draws a fresh isolation on the same client.
 
 When the client cannot load a state file in `state_dir`, the worker moves both state files, the guards and the circuit build times, aside. Each goes to `<name>.<n>` with the first unused `n` from 0. It logs a warning that names each file it moved, and bootstraps again once. It moves files only while its client holds the state lock; otherwise, or when the next bootstrap fails too, the worker fails with `permission-denied` and `torKind` `PersistentStateCorrupted`.
 
@@ -215,7 +224,7 @@ opt-level = 1
 
 ## Obsolete Tor software
 
-When the Tor network starts requiring a protocol that this release's Tor client lacks, the worker fails with `unsupported` and a message asking you to update, and so does every later call on it. Your process keeps running.
+When the Tor network starts requiring a protocol that this release's Tor client lacks, the worker fails with `unsupported` and a message asking you to update, and so does every later call on it. So does every other worker on the same client. Your process keeps running.
 
 ## Tests
 
@@ -230,6 +239,8 @@ Its `http2` test runs 12 seeds of the simulated network from `poll-loop`, with a
 ```sh
 cargo test --manifest-path crates/anon-rpc/interop/Cargo.toml --locked --features sim --test http2
 ```
+
+The client simulation, `cargo test -p anon-rpc --features test-route,sim --test sim`, runs the worker, replacing worker and pool over the simulated network. Its shared-client seeds start two to six workers, standalone or replacing, on one or two pairs of directories, at seeded times, with seeded calls under isolation keys, closes, drops, failed routes that force replacements, and corrupt state on a seeded pair. A seed fails when two clients are live at once on one pair, when one isolation carries calls of two workers, which also catches a connection kept for one worker and taken by another, when the state of a pair moves aside twice, when a bootstrap finds its client closed under it on a seed without corrupt state, or when a client stays open after every worker closed. The canary test checks that each `registry-*`, `client-*` and `worker-shares-*` canary in `src/sim.rs`, and `shelf-shares-across-workers`, fails some seed for its reason.
 
 The tests' TLS server and the benchmark's use committed certificate chains, in `interop/tests/certs/` and `bench/certs/`. Each holds a root, a leaf and the leaf's PKCS#8 key, made once with rcgen 0.14, and is valid from 1975 to 4096.
 

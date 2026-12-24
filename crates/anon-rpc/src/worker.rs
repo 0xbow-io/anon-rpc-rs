@@ -34,6 +34,7 @@ pub(crate) const IDLE_AGE_MS: u64 = 15_000;
 pub(crate) const ISOLATION_KEYS_MAX: usize = 4096;
 pub(crate) const BOOTSTRAP_EVENTS_MAX: u32 = 1 << 20;
 pub(crate) const NOTES_PER_TURN_MAX: u32 = 64;
+pub(crate) const BOOT_READ_MS_MAX: u64 = 1_000;
 
 const _: () =
     assert!(TASKS_MAX + 64 + poll_loop::HOST_TASKS_MAX as usize <= poll_loop::TASKS_MAX as usize);
@@ -203,6 +204,22 @@ impl AnonRpcWorker {
         AnonRpcWorker::spawn(&net, home, client, true, &roots)
     }
 
+    #[cfg(feature = "test-route")]
+    #[doc(hidden)]
+    pub fn shared_for_tests(
+        clients: &crate::tor::SharedClients,
+        pair: u32,
+        net: &Arc<dyn Net>,
+    ) -> AnonRpcWorker {
+        let (clients, joined) = (clients.clone(), net.clone());
+        let client: ClientStart =
+            Box::pin(async move { Ok((clients.client(pair, &*joined)?, Vec::new())) });
+        match TlsRoots::mozilla() {
+            Ok(roots) => AnonRpcWorker::spawn(net, Home::Joined, client, true, &roots),
+            Err(error) => AnonRpcWorker::failed(error),
+        }
+    }
+
     #[doc(hidden)]
     pub fn direct_for_tests() -> AnonRpcWorker {
         AnonRpcWorker::with_mozilla("anon-rpc-test-worker", true, |net| {
@@ -278,7 +295,7 @@ impl AnonRpcWorker {
             worker.logs.close(Error::closed());
         }
         worker.terms.push(boot_term);
-        let boot = boot(client, inner, closer.clone(), term);
+        let boot = boot(net.clone(), client, inner, closer.clone(), term);
         let channels = Channels {
             commands,
             closes: close_queue,
@@ -510,14 +527,19 @@ pub(crate) fn is_canceled<T>(sender: &mut oneshot::Sender<T>) -> bool {
 }
 
 async fn boot(
+    net: Arc<dyn Net>,
     client: ClientStart,
     mut inner: mpsc::Sender<Inner>,
     closer: mpsc::Sender<Error>,
     mut term: oneshot::Receiver<Error>,
 ) {
-    let booted =
-        crate::client::guarded(bootstrap(client, &mut inner, closer), &mut term, |_| false).await;
+    let mut lease = None;
+    let booting = bootstrap(client, &mut inner, closer, &mut lease);
+    let booted = crate::client::guarded(booting, &mut term, |_| false).await;
     let Ok(booted) = booted else {
+        if let Some(lease) = lease {
+            lease.end(Some(&*net)).await;
+        }
         return;
     };
     let (booted, notes) = match booted {
@@ -528,6 +550,31 @@ async fn boot(
     if let Some(mut notes) = notes {
         let forward = forward_notes(&mut notes, &mut inner);
         let _ = crate::client::guarded(forward, &mut term, |_| false).await;
+    }
+    if let Some(lease) = lease {
+        let _ = (&mut term).await;
+        lease.end(None).await;
+    }
+}
+
+struct Lease {
+    client: SharedClient,
+    presence: Arc<()>,
+    booting: Option<(Arc<dyn Tor>, u64)>,
+}
+
+impl Lease {
+    async fn end(self, halted: Option<&dyn Net>) {
+        if let Some(net) = halted
+            && let Some((base, generation)) = &self.booting
+        {
+            let bound = net.sleep_until_ms(net.now_ms().saturating_add(BOOT_READ_MS_MAX));
+            let waiting = crate::replacing::head_or(base.boot_waiting(), Some(bound)).await;
+            if matches!(waiting, Some(Some(_))) {
+                self.client.retire(*generation).await;
+            }
+        }
+        self.client.leave(self.presence).await;
     }
 }
 
@@ -554,38 +601,61 @@ async fn bootstrap(
     client: ClientStart,
     inner: &mut mpsc::Sender<Inner>,
     closer: mpsc::Sender<Error>,
+    lease: &mut Option<Lease>,
 ) -> Result<(Route, Notes), Error> {
     let (client, moves) = client.await?;
     for moved in moves {
         let _ = inner.send(Inner::Note(LogEntry::warn(moved))).await;
     }
-    client.register(closer).await;
-    let mut recovered = false;
-    // Bound: the second turn comes only after a recovery, which runs once.
+    let presence = Arc::new(());
+    if !client.register(&presence, closer).await {
+        return Err(Error::closed());
+    }
+    let lease = lease.insert(Lease {
+        client: client.clone(),
+        presence,
+        booting: None,
+    });
+    let mut retried = false;
+    // Bound: the second turn comes only after one recovery or one retired client.
     loop {
-        let base = match client.tor().await {
-            Ok(base) => base,
+        let (base, generation) = match client.tor().await {
+            Ok(current) => (current.tor, current.generation),
             Err(error) => return Err(client.error(error).await),
         };
-        let tor = base.isolated();
+        let tor = if sim_canary!("worker-shares-the-client-isolation") {
+            base.clone()
+        } else {
+            base.isolated()
+        };
+        lease.booting = Some((base, generation));
         let _ = inner.send(Inner::Booting(tor.clone())).await;
         let mut notes = tor.notes();
-        match bootstrap_tor(&tor, &mut notes, inner).await {
+        let error = match bootstrap_tor(&tor, &mut notes, inner).await {
             Ok(()) => {
+                lease.booting = None;
                 return Ok((Route { tor, client }, notes));
             }
-            Err(error) if error.corrupted() && !recovered => {
-                drop(tor);
-                recovered = true;
-                let Some(moves) = client.recover(base).await else {
-                    return Err(client.error(error).await);
-                };
-                for moved in moves {
-                    let _ = inner.send(Inner::Note(LogEntry::warn(moved))).await;
-                }
-            }
-            Err(error) => return Err(client.error(error).await),
+            Err(error) => error,
+        };
+        drop(tor);
+        if error.obsolete || (error.corrupted() && retried) {
+            return Err(client.error(error).await);
         }
+        if error.corrupted() {
+            let Some(moves) = client.recover(generation).await else {
+                return Err(client.error(error).await);
+            };
+            for moved in moves {
+                let _ = inner.send(Inner::Note(LogEntry::warn(moved))).await;
+            }
+        } else {
+            client.retire(generation).await;
+            if error.code != ErrorCode::Closed || retried {
+                return Err(client.error(error).await);
+            }
+        }
+        retried = true;
     }
 }
 

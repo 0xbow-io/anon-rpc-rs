@@ -10,7 +10,7 @@ use std::{
     pin::{Pin, pin},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     task::{Context, Poll, Waker},
     time::Duration,
@@ -19,7 +19,7 @@ use std::{
 use anon_rpc::{
     AnonRpcWorker, ErrorCode, HostLoop, ReplacingOptions, Request, Stream as _, WorkerPool,
     WorkerPoolOptions,
-    vectors::{Events, NoEvents, Tor, TorError},
+    vectors::{Clients, Events, NoEvents, SharedClients, Tor, TorError},
 };
 use channel::mpsc;
 use poll_loop::{
@@ -3200,7 +3200,7 @@ fn hunt() {
     let from: u64 = std::env::var("SIM_FROM").map_or(0, |value| value.parse().expect("SIM_FROM"));
     let count: u64 =
         std::env::var("SIM_COUNT").map_or(HUNT_COUNT, |value| value.parse().expect("SIM_COUNT"));
-    let scenarios: [(&str, Scenario); 11] = [
+    let scenarios: [(&str, Scenario); 12] = [
         ("worker", run_worker),
         ("abandoning", run_abandoning),
         ("closing", run_closing),
@@ -3212,6 +3212,7 @@ fn hunt() {
         ("closing pool", run_closing_pool),
         ("rejected replacing", run_rejected_replacing),
         ("rejected pool", run_rejected_pool),
+        ("shared", run_shared),
     ];
     let mut failed = Vec::new();
     for (name, scenario) in scenarios {
@@ -3572,4 +3573,384 @@ fn an_answer_sent_before_the_body_ends_is_delivered() {
             ),
         ],
     );
+}
+
+const SHARED_PAIRS_MAX: u64 = 2;
+const SHARED_WORKERS_MAX: u64 = 6;
+const SHARED_CALLS_MAX: u64 = 6;
+const SHARED_START_MS_MAX: u64 = 400;
+const SHARED_BOOT_MS_MAX: u64 = 60;
+const SHARED_CORRUPT_MS: u64 = SHARED_START_MS_MAX;
+const SHARED_CALL_LIMIT_MS: u64 = 4_000;
+const SHARED_ISOLATIONS_MAX: u32 = 192;
+const SHARED_URL: &str = "http://rpc.sim/who/0";
+
+#[derive(Default)]
+struct Ledger {
+    live: std::collections::BTreeMap<u32, u32>,
+    most_live: std::collections::BTreeMap<u32, u32>,
+    moves: std::collections::BTreeMap<u32, u32>,
+    corrupt: BTreeSet<u32>,
+    started: u32,
+    isolations: u32,
+    booted_on_closed: u32,
+}
+
+impl Ledger {
+    fn isolation(&mut self) -> u32 {
+        self.isolations += 1;
+        self.isolations
+    }
+
+    fn live_total(&self) -> u32 {
+        self.live.values().sum()
+    }
+}
+
+type Shared = Arc<Mutex<Ledger>>;
+
+struct PairTor {
+    net: Arc<dyn Net>,
+    pair: u32,
+    isolation: u32,
+    corrupt: bool,
+    started_ms: u64,
+    closed: Arc<AtomicBool>,
+    ledger: Shared,
+}
+
+impl Tor for PairTor {
+    fn isolated(&self) -> Arc<dyn Tor> {
+        Arc::new(PairTor {
+            net: self.net.clone(),
+            pair: self.pair,
+            isolation: self.ledger.lock().unwrap().isolation(),
+            corrupt: self.corrupt,
+            started_ms: self.started_ms,
+            closed: self.closed.clone(),
+            ledger: self.ledger.clone(),
+        })
+    }
+
+    fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
+        let (net, closed, ledger) = (self.net.clone(), self.closed.clone(), self.ledger.clone());
+        let corrupt = self.corrupt;
+        let until_ms = if corrupt {
+            self.started_ms + SHARED_CORRUPT_MS
+        } else {
+            net.now_ms() + draw(&*net, SHARED_BOOT_MS_MAX)
+        };
+        Box::pin(async move {
+            net.sleep_until_ms(until_ms).await.expect("a sleep");
+            if corrupt {
+                return Err(TorError {
+                    kind: Some("PersistentStateCorrupted".into()),
+                    ..TorError::new(ErrorCode::PermissionDenied, "corrupt state")
+                });
+            }
+            if closed.load(Ordering::SeqCst) {
+                ledger.lock().unwrap().booted_on_closed += 1;
+                return Err(TorError::new(ErrorCode::Closed, "the Tor client ended"));
+            }
+            Ok(())
+        })
+    }
+
+    fn bootstrap_events(&self) -> Events {
+        Box::pin(NoEvents)
+    }
+
+    fn connect(
+        &self,
+        host: String,
+        _port: u16,
+    ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
+        let (net, closed) = (self.net.clone(), self.closed.clone());
+        let isolation = self.isolation;
+        Box::pin(async move {
+            if closed.load(Ordering::SeqCst) {
+                return Err(TorError::new(ErrorCode::Closed, "the Tor client ended"));
+            }
+            if host == DEAD_HOST {
+                return Err(TorError {
+                    kind: Some("RemoteStreamError".into()),
+                    ..TorError::new(ErrorCode::NetworkError, "no route")
+                });
+            }
+            if isolation >= SHARED_ISOLATIONS_MAX {
+                return Err(TorError::new(
+                    ErrorCode::InternalError,
+                    "ran out of isolations",
+                ));
+            }
+            net.connect(address(isolation))
+                .await
+                .map_err(|error| TorError::new(ErrorCode::NetworkError, error.to_string()))
+        })
+    }
+
+    fn close(&self) -> BoxFuture<()> {
+        if !self.closed.swap(true, Ordering::SeqCst) {
+            let mut ledger = self.ledger.lock().unwrap();
+            if let Some(live) = ledger.live.get_mut(&self.pair) {
+                *live -= 1;
+            }
+        }
+        Box::pin(async {})
+    }
+}
+
+struct PairClients {
+    net: Arc<dyn Net>,
+    ledger: Shared,
+}
+
+impl Clients for PairClients {
+    fn start(&self, pair: u32) -> Result<Arc<dyn Tor>, TorError> {
+        let mut ledger = self.ledger.lock().unwrap();
+        ledger.started += 1;
+        let live = *ledger
+            .live
+            .entry(pair)
+            .and_modify(|live| *live += 1)
+            .or_insert(1);
+        let most = ledger.most_live.entry(pair).or_default();
+        *most = (*most).max(live);
+        Ok(Arc::new(PairTor {
+            net: self.net.clone(),
+            pair,
+            isolation: ledger.isolation(),
+            corrupt: ledger.corrupt.contains(&pair),
+            started_ms: self.net.now_ms(),
+            closed: Arc::default(),
+            ledger: self.ledger.clone(),
+        }))
+    }
+
+    fn move_aside(&self, pair: u32) -> Option<Vec<String>> {
+        let mut ledger = self.ledger.lock().unwrap();
+        *ledger.moves.entry(pair).or_default() += 1;
+        ledger.corrupt.remove(&pair);
+        Some(vec![format!("moved the state of pair {pair} aside")])
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum SharedEnd {
+    Close,
+    Drop,
+    CloseAt(u64),
+}
+
+struct SharedPlan {
+    pair: u32,
+    replacing: bool,
+    start_ms: u64,
+    calls: Vec<(Option<&'static str>, bool)>,
+    end: SharedEnd,
+}
+
+type SharedReport = (usize, Result<u32, ErrorCode>);
+
+fn plan_shared(net: &dyn Net, pairs: u32) -> SharedPlan {
+    let pair = u32::try_from(draw(net, u64::from(pairs))).expect("few pairs");
+    let replacing = draw(net, 3) == 0;
+    let start_ms = draw(net, SHARED_START_MS_MAX);
+    let calls = (0..=draw(net, SHARED_CALLS_MAX))
+        .map(|_| {
+            let key = KEYS[usize::try_from(draw(net, 3)).expect("small")];
+            (key, replacing && draw(net, 4) == 0)
+        })
+        .collect();
+    let end = match draw(net, 4) {
+        0 => SharedEnd::Drop,
+        1 => SharedEnd::CloseAt(draw(net, SHARED_START_MS_MAX)),
+        _ => SharedEnd::Close,
+    };
+    SharedPlan {
+        pair,
+        replacing,
+        start_ms,
+        calls,
+        end,
+    }
+}
+
+fn shared_start(clients: &SharedClients, net: &Arc<dyn Net>, plan: &SharedPlan) -> AnonRpcWorker {
+    let pair = plan.pair;
+    if !plan.replacing {
+        return AnonRpcWorker::shared_for_tests(clients, pair, net);
+    }
+    let (clients, joined) = (clients.clone(), net.clone());
+    let mut options = ReplacingOptions::default();
+    options.call_timeout = Some(Duration::from_millis(CALL_TIMEOUT_MS));
+    AnonRpcWorker::replacing_for_tests(
+        move || AnonRpcWorker::shared_for_tests(&clients, pair, &joined),
+        options,
+        net.clone(),
+    )
+}
+
+async fn shared_worker(
+    net: Arc<dyn Net>,
+    clients: SharedClients,
+    index: usize,
+    plan: SharedPlan,
+    mut reports: mpsc::Sender<SharedReport>,
+) {
+    sleep(&net, plan.start_ms).await;
+    let worker = shared_start(&clients, &net, &plan);
+    if let SharedEnd::CloseAt(ms) = plan.end {
+        let (closing, at) = (worker.clone(), net.clone());
+        let close = async move {
+            sleep(&at, ms).await;
+            closing.close();
+        };
+        net.spawn(Box::pin(close)).expect("a closing task");
+    }
+    for (key, dead) in plan.calls {
+        let url = if dead {
+            format!("http://{DEAD_HOST}/who/0")
+        } else {
+            SHARED_URL.to_owned()
+        };
+        let request = match key {
+            Some(key) => keyed(Request::get(url), key),
+            None => Request::get(url),
+        };
+        let answer = within(&net, SHARED_CALL_LIMIT_MS, who(&worker, request))
+            .await
+            .unwrap_or(Err(ErrorCode::Timeout));
+        if !dead {
+            reports.send((index, answer)).await.ok();
+        }
+    }
+    match plan.end {
+        SharedEnd::Drop => drop(worker),
+        SharedEnd::Close | SharedEnd::CloseAt(_) => worker.close(),
+    }
+}
+
+fn judge_shared_calls(
+    seed: u64,
+    plans: &[SharedEnd],
+    reports: &[SharedReport],
+) -> Result<u32, String> {
+    let mut owners = std::collections::BTreeMap::new();
+    let mut answered = 0;
+    for (index, answer) in reports {
+        match answer {
+            Ok(isolation) => {
+                let owner = *owners.entry(*isolation).or_insert(*index);
+                if owner != *index {
+                    return Err(format!(
+                        "isolation {isolation} carried calls of workers {owner} and {index}"
+                    ));
+                }
+                answered += 1;
+            }
+            Err(ErrorCode::Closed) if matches!(plans[*index], SharedEnd::CloseAt(_)) => {}
+            Err(ErrorCode::NetworkError | ErrorCode::Timeout) if faulty(seed) => {}
+            Err(code) => return Err(format!("worker {index} had a call fail with {code:?}")),
+        }
+    }
+    Ok(answered)
+}
+
+fn judge_ledger(ledger: &Ledger, corrupt: bool) -> Result<(), String> {
+    if let Some((pair, most)) = ledger.most_live.iter().find(|(_, most)| **most > 1) {
+        return Err(format!("{most} clients were live at once on pair {pair}"));
+    }
+    if let Some((pair, moves)) = ledger.moves.iter().find(|(_, moves)| **moves > 1) {
+        return Err(format!(
+            "the state of pair {pair} moved aside {moves} times"
+        ));
+    }
+    if !corrupt && ledger.booted_on_closed > 0 {
+        return Err(format!(
+            "{} bootstraps ran on a client that closed under them",
+            ledger.booted_on_closed
+        ));
+    }
+    let live = ledger.live_total();
+    if live > 0 {
+        return Err(format!(
+            "{live} clients stayed open after every worker closed"
+        ));
+    }
+    Ok(())
+}
+
+fn run_shared(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _seen) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, SHARED_ISOLATIONS_MAX, &events);
+    let pairs = 1 + u32::try_from(draw(&*net, SHARED_PAIRS_MAX)).expect("few pairs");
+    let ledger = Shared::default();
+    let corrupt: Vec<u32> = (0..pairs).filter(|_| draw(&*net, 3) == 0).collect();
+    ledger.lock().unwrap().corrupt.extend(&corrupt);
+    let clients = SharedClients::new(Arc::new(PairClients {
+        net: net.clone(),
+        ledger: ledger.clone(),
+    }));
+    let count = 2 + draw(&*net, SHARED_WORKERS_MAX - 1);
+    let plans: Vec<SharedPlan> = (0..count).map(|_| plan_shared(&*net, pairs)).collect();
+    let ends: Vec<SharedEnd> = plans.iter().map(|plan| plan.end).collect();
+    let replacing = plans.iter().filter(|plan| plan.replacing).count();
+    let (reports, mut received) = mpsc::channel(REPORTS_MAX);
+    for (index, plan) in plans.into_iter().enumerate() {
+        let task = shared_worker(net.clone(), clients.clone(), index, plan, reports.clone());
+        net.spawn(Box::pin(task)).expect("a worker task");
+    }
+    drop((reports, clients));
+    let settle = net.clone();
+    let finished = world.block_on(async move {
+        let mut all = Vec::new();
+        while let Some(report) = received.recv().await {
+            all.push(report);
+        }
+        sleep(&settle, SETTLE_MS).await;
+        all
+    });
+    let ledger = ledger.lock().unwrap();
+    let judged = finished
+        .map_err(|error| error.to_string())
+        .and_then(|reports| {
+            judge_ledger(&ledger, !corrupt.is_empty())?;
+            judge_shared_calls(seed, &ends, &reports)
+        });
+    let summary = format!(
+        "{count} workers ({replacing} replacing) on {pairs} pairs, {} clients, corrupt {corrupt:?}",
+        ledger.started
+    );
+    outcome(&world, seed, judged, summary)
+}
+
+#[test]
+fn shared_client_seeds_pass_and_replay() {
+    replays("shared", run_shared);
+}
+
+#[test]
+fn shared_client_seeds_catch_canaries() {
+    for (canary, reason) in [
+        (
+            "registry-ignores-a-live-client",
+            "clients were live at once",
+        ),
+        (
+            "worker-shares-the-client-isolation",
+            "carried calls of workers",
+        ),
+        ("shelf-shares-across-workers", "carried calls of workers"),
+        (
+            "client-outlives-its-workers",
+            "stayed open after every worker closed",
+        ),
+        ("client-recovers-every-report", "moved aside"),
+        ("client-closes-on-every-leave", "closed under them"),
+    ] {
+        catches("shared", run_shared, canary, reason);
+    }
 }
