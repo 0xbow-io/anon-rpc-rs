@@ -60,7 +60,10 @@ internal suspend fun <T> blocking(cancel: () -> Unit, call: () -> T): T =
  * for at most [LEAD_DEFAULT_MS] on [Dispatchers.Default]. Every other wait,
  * and one whose caller stops serving first, is served by a completions
  * thread. That thread starts when such a wait begins. It ends when no wait
- * is left, [LINGER_MS] later if the last wait to begin could not serve.
+ * is left, or [LINGER_MS] later if the last wait it saw end was slow: one
+ * that could not serve, or one that took longer than [LEAD_DEFAULT_MS].
+ * While it stays, new waits go to it, so slow calls neither block a pool
+ * thread nor start a thread each.
  */
 internal object Completions {
     /** Tokens taken from the library in one wait. */
@@ -77,9 +80,12 @@ internal object Completions {
     private var nextToken = 0L
     /** Whether a thread, a caller's or the completions thread, waits on the queue. */
     private var serving = false
-    /** Whether the last wait to begin could not serve the queue, so that the thread stays for the next. */
+    /** Whether the last wait to end was slow, so that the thread stays for the next. */
     private var lingers = false
-    private val waiting = HashMap<Long, CompletableDeferred<Unit>>()
+    private val waiting = HashMap<Long, Pending>()
+
+    /** A wait's deferred, whether its caller could serve, and its start in [System.nanoTime]. */
+    private class Pending(val ready: CompletableDeferred<Unit>, val serves: Boolean, val startNs: Long)
 
     /**
      * A registered wait: [ready] completes when the library posts its token.
@@ -127,8 +133,7 @@ internal object Completions {
             queue = out[0]
         }
         val token = nextToken++
-        waiting[token] = ready
-        lingers = leadMs == null
+        waiting[token] = Pending(ready, leadMs != null, System.nanoTime())
         val leads = if (serving) null else leadMs
         if (!serving) {
             serving = true
@@ -216,11 +221,14 @@ internal object Completions {
         val failure = runCatching { checkStatus(status, error) }.exceptionOrNull()
         val ready = ArrayList<CompletableDeferred<Unit>>(count[0])
         synchronized(lock) {
+            val nowNs = System.nanoTime()
             for (i in 0 until count[0]) {
-                waiting.remove(tokens[i])?.let(ready::add)
+                val pending = waiting.remove(tokens[i]) ?: continue
+                ready.add(pending.ready)
+                lingers = !pending.serves || nowNs - pending.startNs > LEAD_DEFAULT_MS * 1_000_000L
             }
             if (failure != null) {
-                ready.addAll(waiting.values)
+                waiting.values.mapTo(ready) { it.ready }
                 waiting.clear()
                 serving = false
             }

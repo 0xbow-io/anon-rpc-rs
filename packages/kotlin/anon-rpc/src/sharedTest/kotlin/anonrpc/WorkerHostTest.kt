@@ -203,6 +203,51 @@ class WorkerHostTest {
         }
     }
 
+    /** The live completions threads, by id. */
+    private fun completionsThreads() =
+        Thread.getAllStackTraces().keys.filter { it.name == "anon-rpc-completions" && it.isAlive }.map { it.id }.toSet()
+
+    @Test
+    fun slowCallsKeepTheCompletionsThreadThatServedThem() = runBlocking<Unit> {
+        for (caller in listOf(Dispatchers.IO, Dispatchers.Default)) {
+            val asked = ConcurrentHashMap<String, CountDownLatch>()
+            val answer = ConcurrentHashMap<String, CountDownLatch>()
+            fun latch(map: ConcurrentHashMap<String, CountDownLatch>, path: String) =
+                map.computeIfAbsent(path) { CountDownLatch(1) }
+            val worker = AnonRpcWorker.direct()
+            LocalServer { socket ->
+                val path = socket.readHead().substringAfter(" ").substringBefore(" ")
+                latch(asked, path).countDown()
+                latch(answer, path).await()
+                socket.write("HTTP/1.1 200 OK\r\ncontent-length: ${path.length}\r\n\r\n$path")
+            }.use { server ->
+                settle(caller)
+                // The first call serves the queue; it answers and leaves the second to the thread.
+                val calls = listOf("/a", "/b").map { path ->
+                    async(caller) { worker.text(server.url(path)) }.also {
+                        assertTrue(withContext(Dispatchers.IO) { latch(asked, path).fired() })
+                    }
+                }
+                latch(answer, "/a").countDown()
+                assertEquals("/a", withTimeout(10_000) { calls[0].await() })
+                delay(30)
+                val served = completionsThreads()
+                assertTrue("$caller", served.isNotEmpty())
+                latch(answer, "/b").countDown()
+                assertEquals("/b", withTimeout(10_000) { calls[1].await() })
+                // The second call was slow, so the next call goes to the same thread rather than
+                // serving the queue itself or starting another.
+                val next = async(caller) { worker.text(server.url("/c")) }
+                assertTrue(withContext(Dispatchers.IO) { latch(asked, "/c").fired() })
+                delay(30)
+                assertEquals("$caller", served, completionsThreads())
+                latch(answer, "/c").countDown()
+                assertEquals("/c", withTimeout(10_000) { next.await() })
+            }
+            worker.close()
+        }
+    }
+
     @Test
     fun closingAnUnreadBodyEndsTheTransfer() = runBlocking<Unit> {
         val closed = CountDownLatch(1)
