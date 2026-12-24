@@ -15,8 +15,8 @@ pub(super) async fn run<T: Send + 'static>(
     shared: &Arc<Shared>,
     job: impl FnOnce() -> Result<T, NetError> + Send + 'static,
 ) -> Result<T, NetError> {
-    let mut queued_with = None;
-    let permit = poll_fn(|cx| poll_permit(shared, &mut queued_with, cx)).await?;
+    let mut queued = None;
+    let permit = poll_fn(|cx| poll_permit(shared, &mut queued, cx)).await?;
     let (answer, answered) = oneshot::channel();
     let releaser = Arc::clone(shared);
     let started = start_thread(format!("{}-helper", shared.name), move || {
@@ -36,9 +36,14 @@ pub(super) async fn run<T: Send + 'static>(
     result
 }
 
+struct Queued {
+    waker: Waker,
+    round: u32,
+}
+
 fn poll_permit(
     shared: &Shared,
-    queued_with: &mut Option<Waker>,
+    queued: &mut Option<Queued>,
     cx: &mut Context<'_>,
 ) -> Poll<Result<Permit, NetError>> {
     if shared.closed.is_set() {
@@ -47,13 +52,19 @@ fn poll_permit(
     if let Ok(permit) = Permit::take(&shared.counters, Bound::Helpers) {
         return Poll::Ready(Ok(permit));
     }
-    let queued = queued_with
+    let round = shared.helper_rounds.read();
+    let waits = queued
         .as_ref()
-        .is_some_and(|kept| kept.will_wake(cx.waker()));
-    if !queued {
+        .is_some_and(|kept| kept.round == round && kept.waker.will_wake(cx.waker()));
+    if !waits {
         let mut waiter = Some(cx.waker().clone());
         match shared.helper_waiters.try_send(&mut waiter) {
-            Poll::Ready(Ok(())) => *queued_with = Some(cx.waker().clone()),
+            Poll::Ready(Ok(())) => {
+                *queued = Some(Queued {
+                    waker: cx.waker().clone(),
+                    round,
+                });
+            }
             Poll::Ready(Err(_)) => return Poll::Ready(Err(NetError::Shutdown)),
             Poll::Pending => return Poll::Ready(Err(NetError::Full(Bound::Helpers))),
         }
