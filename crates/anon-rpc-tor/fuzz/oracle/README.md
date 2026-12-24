@@ -2,7 +2,7 @@
 
 The `anon-rpc-tor-cc-oracle` crate is a copy of Arti 0.49's congestion control and stream flow control. The `congestion`, `congestion_negotiate`, and `congestion_flow` fuzz targets drive it beside the `congestion` module of the `anon-rpc-tor` crate and compare the two. Only the fuzz workspace uses it, and it isn't published.
 
-Arti keeps this code private to `tor-proto`, so the crate copies the source files and builds them against the published `tor-basic-utils`, `tor-async-utils`, `tor-bytes`, `tor-cell`, `tor-config`, `tor-error`, `tor-netdir`, `tor-netdoc`, `tor-rtcompat`, and `tor-units` 0.49.0 crates. Arti is Copyright (c) The Tor Project, Inc., and licensed under MIT OR Apache-2.0. The published crates carry no license files, so each copied file starts with a header that names its origin and license.
+Arti keeps this code private to `tor-proto`, so the crate copies the source files and builds them against the published `tor-async-utils`, `tor-bytes`, `tor-cell`, `tor-config`, `tor-error`, `tor-netdir`, `tor-netdoc`, `tor-rtcompat`, and `tor-units` 0.49.0 crates. Arti is Copyright (c) The Tor Project, Inc., and licensed under MIT OR Apache-2.0. The published crates carry no license files, so each copied file starts with a header that names its origin and license.
 
 ## Copied files
 
@@ -24,7 +24,7 @@ Two files are extracts:
 
 The copies differ from Arti in these places:
 
-- Every copied file and extract starts with a two-line header naming its origin and license.
+- Every copied file and extract starts with a header that gives its origin and license, two lines long in each file except the three of `extender.rs`.
 - `congestion.rs`: the `send_window` method of `CongestionControlAlgorithm` drops its `#[cfg(test)]`, `CongestionControl` gains three accessors, `state`, `is_next_cell_sendme`, and `send_window`, that the driver reads, and the `rtt` module becomes `pub(crate)` so `bench.rs` can reach the round-trip estimator. It also drops its declaration of the test-only `test_utils` module, whose file isn't copied.
 - `congestion/fixed.rs` and `congestion/vegas.rs`: each `send_window` implementation drops its `#[cfg(test)]`.
 - `circmgr.rs`: the extract is preceded by imports, a `Result` alias for `tor_error::Bug`, and a `CircParameters` struct that keeps only the congestion and flow-control parameters, in place of the one in `tor-proto`.
