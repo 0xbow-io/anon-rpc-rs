@@ -1220,7 +1220,7 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
             read_ms: 0,
         });
     }
-    let patterns = patterns();
+    let patterns = patterns().into_iter().chain(silent_patterns());
     for (at, (origin, start_ms, hold_ms, cancel_ms, length, body)) in
         (CALLS + LATE_CALLS..).zip(patterns)
     {
@@ -1267,7 +1267,7 @@ fn crowd(net: &dyn Net, calls: &mut Vec<Call>) {
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
 
-fn patterns() -> [Pattern; 54] {
+fn patterns() -> [Pattern; 41] {
     [
         (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
         (LONE_ORIGIN, 0, 0, None, None, 0),
@@ -1324,6 +1324,11 @@ fn patterns() -> [Pattern; 54] {
         (ALONE_ORIGIN, 0, 0, None, None, 0),
         (ALONE_ORIGIN, GROUP_AGAIN_MS, 0, None, None, 0),
         (ALONE_ORIGIN, GROUP_LAST_MS, 0, None, None, 0),
+    ]
+}
+
+fn silent_patterns() -> [Pattern; 13] {
+    [
         (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
         (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
         (PING_ORIGIN, PING_LATE_MS, 0, None, None, 0),
