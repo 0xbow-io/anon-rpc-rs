@@ -17,7 +17,7 @@ use crate::http::{FetchError, Request, Scheme};
 use crate::known::{KNOWN_CHAINS_MAX, KnownChains};
 use crate::mux::PING_QUIET_MS;
 use crate::provider;
-use crate::route::{LINKS_MAX, Order, Router, WAITERS_MAX};
+use crate::route::{LINKS_MAX, Order, RELEASE_PIECE_BYTES, Router, UNREAD_BYTES_MAX, WAITERS_MAX};
 
 pub const BURST_KEYS_MAX: u64 = 3;
 pub const BURST_ORIGINS_MAX: u64 = 7;
@@ -34,6 +34,39 @@ pub const LOSE_ONE_IN: u64 = 2;
 pub const LATE_CALLS: usize = 2;
 pub const WIDE_ONE_IN: u64 = 16;
 pub const ABANDON_ONE_IN: u64 = 4;
+pub const SLOW_ONE_IN: u64 = 4;
+pub const SLOW_READ_BYTES_MIN: u64 = 8_192;
+pub const SLOW_READ_BYTES_MAX: u64 = 16_384;
+pub const SLOW_READ_EVERY_MS_MIN: u64 = 1_000;
+pub const SLOW_READ_EVERY_MS_MAX: u64 = 2_000;
+pub const LARGE_ANSWER_BYTES: usize = 1_536 * 1_024;
+pub const LARGE_MAGIC: [u8; 4] = *b"LRGE";
+pub const TOR_WINDOW_BYTES: u64 = 500 * 498;
+pub const RECORD_BYTES_MAX: u64 = 16_384;
+pub const HTTP1_UNREAD_BYTES_MAX: u64 =
+    UNREAD_BYTES_MAX + RELEASE_PIECE_BYTES as u64 + 2 * RECORD_BYTES_MAX + PIECE_BYTES_MAX;
+pub const H2_UNREAD_BYTES_MAX: u64 = http2::STREAM_WINDOW_BYTES_MAX as u64;
+const TAG_BYTES: usize = 8;
+const MAGIC_END: usize = TAG_BYTES + LARGE_MAGIC.len();
+
+pub fn answer_of(request_body: &[u8]) -> Vec<u8> {
+    if request_body.get(TAG_BYTES..MAGIC_END) != Some(&LARGE_MAGIC[..]) {
+        return request_body.to_vec();
+    }
+    request_body
+        .iter()
+        .copied()
+        .cycle()
+        .take(LARGE_ANSWER_BYTES)
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slow {
+    pub call: usize,
+    pub bytes: u64,
+    pub every_ms: u64,
+}
 
 const SERVERS: [Server; 13] = [
     Server::Http2,
@@ -97,6 +130,7 @@ pub struct BurstPlan {
     pub impostors: bool,
     pub piece_bytes_max: u64,
     pub abandon: bool,
+    pub slow: Option<Slow>,
 }
 
 impl BurstPlan {
@@ -126,7 +160,9 @@ impl BurstPlan {
             impostors: drbg.draw(2) == 0,
             piece_bytes_max: 1 + drbg.draw(PIECE_BYTES_MAX),
             abandon: drbg.draw(ABANDON_ONE_IN) == 0,
+            slow: None,
         }
+        .with_slow(&mut drbg)
     }
 
     fn wide(drbg: &mut Drbg) -> Self {
@@ -148,7 +184,23 @@ impl BurstPlan {
             impostors: false,
             piece_bytes_max: 1 + drbg.draw(PIECE_BYTES_MAX),
             abandon: false,
+            slow: None,
         }
+    }
+
+    fn with_slow(mut self, drbg: &mut Drbg) -> Self {
+        if drbg.draw(SLOW_ONE_IN) != 0 {
+            return self;
+        }
+        self.abandon = false;
+        self.piece_bytes_max = PIECE_BYTES_MAX;
+        self.slow = Some(Slow {
+            call: usize::try_from(drbg.draw(self.calls.len() as u64)).unwrap_or(0),
+            bytes: SLOW_READ_BYTES_MIN + drbg.draw(SLOW_READ_BYTES_MAX - SLOW_READ_BYTES_MIN + 1),
+            every_ms: SLOW_READ_EVERY_MS_MIN
+                + drbg.draw(SLOW_READ_EVERY_MS_MAX - SLOW_READ_EVERY_MS_MIN + 1),
+        });
+        self
     }
 
     fn server(&self, origin: u16) -> Server {
@@ -192,6 +244,16 @@ struct Conn {
     impostor: bool,
     down: VecDeque<u8>,
     heard_ms: u64,
+    window_bytes: Option<u64>,
+}
+
+impl Conn {
+    fn deliverable(&self) -> usize {
+        let window = self
+            .window_bytes
+            .map_or(usize::MAX, |bytes| usize::try_from(bytes).unwrap_or(0));
+        self.down.len().min(window)
+    }
 }
 
 struct World<'p> {
@@ -211,6 +273,11 @@ struct World<'p> {
     quiet_at_late: Vec<(u32, BTreeSet<u32>)>,
     handshakes: u32,
     digest: Digest,
+    reads: VecDeque<(CallId, u64)>,
+    unread: BTreeMap<usize, u64>,
+    unread_max: BTreeMap<usize, u64>,
+    slow_next_ms: u64,
+    finished_ms: BTreeMap<usize, u64>,
 }
 
 pub fn judge_burst(seed: u64, peer: &mut dyn Peer) -> Result<Burst, String> {
@@ -267,6 +334,11 @@ impl<'p> World<'p> {
             quiet_at_late: Vec::new(),
             handshakes: 0,
             digest: Digest(Digest::OFFSET),
+            reads: VecDeque::new(),
+            unread: BTreeMap::new(),
+            unread_max: BTreeMap::new(),
+            slow_next_ms: 0,
+            finished_ms: BTreeMap::new(),
         })
     }
 
@@ -277,6 +349,7 @@ impl<'p> World<'p> {
         self.late.clear();
         self.judge_calls(0)?;
         self.judge_quiet()?;
+        self.judge_reads()?;
         self.first_wave_conns = self.first_wave_conns.min(self.accepted());
         let first_warm = self.calls.len();
         let warm = self.plan.warm.clone();
@@ -342,6 +415,16 @@ impl<'p> World<'p> {
             .collect();
         body[..4].copy_from_slice(&index.to_be_bytes());
         body[4..8].copy_from_slice(&u32::try_from(call.key).unwrap_or(0).to_be_bytes());
+        let large = self
+            .plan
+            .slow
+            .is_some_and(|slow| slow.call == self.calls.len());
+        if large {
+            body.resize(body.len().max(MAGIC_END), 0);
+            body[TAG_BYTES..MAGIC_END].copy_from_slice(&LARGE_MAGIC);
+        } else if body.get(TAG_BYTES..MAGIC_END) == Some(&LARGE_MAGIC[..]) {
+            body[TAG_BYTES] ^= 1;
+        }
         let request = Request {
             method: "POST".to_string(),
             scheme: Scheme::Https,
@@ -366,6 +449,10 @@ impl World<'_> {
             for action in core::mem::take(&mut out) {
                 self.on_action(action)?;
             }
+            if let Some((call, bytes)) = self.reads.pop_front() {
+                self.read(call, bytes, &mut out);
+                continue;
+            }
             let Some(order) = self.router.take_order() else {
                 return Ok(());
             };
@@ -389,6 +476,16 @@ impl World<'_> {
             }
             Order::Start(call) => self.router.start(call, out),
             Order::Write(stream, bytes) => self.write(stream.0, &bytes, out)?,
+            Order::Pace(stream) => {
+                if let Some(conn) = self.conns.get_mut(&stream.0) {
+                    conn.window_bytes = Some(TOR_WINDOW_BYTES);
+                }
+            }
+            Order::Read(stream, bytes) => {
+                if let Some(conn) = self.conns.get_mut(&stream.0) {
+                    conn.window_bytes = conn.window_bytes.map(|window| window + bytes);
+                }
+            }
             Order::Release(stream) => {
                 self.judge_goodbye(stream.0)?;
                 if let Some(conn) = self.conns.remove(&stream.0) {
@@ -417,6 +514,7 @@ impl World<'_> {
                 impostor,
                 down: VecDeque::new(),
                 heard_ms: self.router.now_ms,
+                window_bytes: None,
             },
         );
         conn
@@ -461,11 +559,14 @@ impl World<'_> {
                 if let Some(Outcome::Answered { body, .. }) = self.outcomes.get_mut(at) {
                     body.extend_from_slice(&bytes);
                 }
+                self.arrived(at, bytes.len() as u64);
                 return Ok(());
             }
             Action::CallFailed { call, error, .. } => (call, Outcome::Failed(error)),
             Action::Finish { call } => {
                 self.digest.add(format!("finish {call}").as_bytes());
+                let at = usize::try_from(call).unwrap_or(usize::MAX);
+                self.finished_ms.insert(at, self.router.now_ms);
                 return Ok(());
             }
             _ => return Ok(()),
@@ -489,22 +590,21 @@ impl World<'_> {
             let waiting: Vec<u32> = self
                 .conns
                 .iter()
-                .filter(|(_, conn)| !conn.down.is_empty())
+                .filter(|(_, conn)| conn.deliverable() > 0)
                 .map(|(id, _)| *id)
                 .collect();
             let mut out = Vec::new();
             if waiting.is_empty() {
-                let Some(at_ms) = self.router.wake_ms() else {
+                let router_ms = self.router.wake_ms();
+                let Some(at_ms) = router_ms.into_iter().chain(self.slow_due_ms()).min() else {
                     return Ok(());
                 };
                 self.router.now_ms = self.router.now_ms.max(at_ms);
                 self.digest.add(format!("wake {at_ms}").as_bytes());
-                if self.plan.abandon && !self.late.is_empty() {
-                    self.router.tick(&mut out);
-                    self.settle(core::mem::take(&mut out))?;
+                if router_ms == Some(at_ms) {
+                    self.on_wake(&mut out)?;
                 }
-                self.fetch_late(&mut out);
-                self.router.tick(&mut out);
+                self.read_slowly(&mut out);
                 self.settle(out)?;
                 continue;
             }
@@ -516,15 +616,71 @@ impl World<'_> {
                 continue;
             };
             conn.heard_ms = self.router.now_ms;
-            let take = len.min(conn.down.len());
+            let take = len.min(conn.deliverable());
+            conn.window_bytes = conn.window_bytes.map(|window| window - take as u64);
             let piece: Vec<u8> = conn.down.drain(..take).collect();
             self.digest.add(format!("{id} {take}").as_bytes());
             self.router
                 .data(anon_rpc_tor::client::StreamId(id), &piece, &mut out);
             self.router.tick(&mut out);
+            self.read_slowly(&mut out);
             self.settle(out)?;
         }
         Err(format!("the burst ran past {BURST_STEPS_MAX} steps"))
+    }
+
+    fn on_wake(&mut self, out: &mut Vec<Action>) -> Result<(), String> {
+        if self.plan.abandon && !self.late.is_empty() {
+            self.router.tick(out);
+            self.settle(core::mem::take(out))?;
+        }
+        self.fetch_late(out);
+        self.router.tick(out);
+        Ok(())
+    }
+
+    fn arrived(&mut self, call: usize, len: u64) {
+        let unread = self.unread.entry(call).or_default();
+        *unread += len;
+        let most = self.unread_max.entry(call).or_default();
+        *most = (*most).max(*unread);
+        if self.plan.slow.is_none_or(|slow| slow.call != call) {
+            let id = CallId::try_from(call).unwrap_or(CallId::MAX);
+            self.reads.push_back((id, len));
+        }
+    }
+
+    fn read(&mut self, call: CallId, bytes: u64, out: &mut Vec<Action>) {
+        let at = usize::try_from(call).unwrap_or(usize::MAX);
+        if let Some(unread) = self.unread.get_mut(&at) {
+            *unread = unread.saturating_sub(bytes);
+        }
+        self.router.read(call, bytes, out);
+    }
+
+    fn slow_due_ms(&self) -> Option<u64> {
+        let slow = self.plan.slow?;
+        let unread = self.unread.get(&slow.call).copied().unwrap_or(0);
+        (unread > 0).then(|| self.slow_next_ms.max(self.router.now_ms))
+    }
+
+    fn read_slowly(&mut self, out: &mut Vec<Action>) {
+        let (Some(slow), Some(due_ms)) = (self.plan.slow, self.slow_due_ms()) else {
+            return;
+        };
+        if due_ms > self.router.now_ms {
+            return;
+        }
+        let unread = self.unread.get(&slow.call).copied().unwrap_or(0);
+        let bytes = slow.bytes.min(unread);
+        self.digest
+            .add(format!("read {} {bytes}", slow.call).as_bytes());
+        self.slow_next_ms = self.router.now_ms + slow.every_ms;
+        self.read(
+            CallId::try_from(slow.call).unwrap_or(CallId::MAX),
+            bytes,
+            out,
+        );
     }
 }
 
@@ -544,7 +700,7 @@ impl World<'_> {
             let fine = match outcome {
                 Outcome::Pending => server == Server::Mute && self.router.on_http1(id),
                 Outcome::Cancelled => true,
-                Outcome::Answered { status: 200, body } => *body == self.bodies[index],
+                Outcome::Answered { status: 200, body } => *body == answer_of(&self.bodies[index]),
                 Outcome::Answered { .. } => false,
                 Outcome::Failed(FetchError::Tls(_)) => self.impostor_calls.contains(&id),
                 Outcome::Failed(error) => allowed(server, *error),
@@ -588,6 +744,64 @@ impl World<'_> {
         }
     }
 
+    fn judge_reads(&self) -> Result<(), String> {
+        for (&call, &most) in &self.unread_max {
+            let call_tag = u32::try_from(call).unwrap_or(u32::MAX);
+            let conn = self.conn_of(call_tag);
+            let h2 = conn.is_some_and(|id| self.peer.negotiated(id).is_some_and(|n| n.chose_h2));
+            let bound = if h2 {
+                H2_UNREAD_BYTES_MAX
+            } else {
+                HTTP1_UNREAD_BYTES_MAX
+            };
+            if most > bound {
+                return Err(format!(
+                    "call {call} held {most} unread bytes, over {bound}"
+                ));
+            }
+        }
+        let Some(slow) = self.plan.slow else {
+            return Ok(());
+        };
+        let slow_tag = u32::try_from(slow.call).unwrap_or(u32::MAX);
+        let (Some(conn), Some(&done_ms)) =
+            (self.conn_of(slow_tag), self.finished_ms.get(&slow.call))
+        else {
+            return Ok(());
+        };
+        if !self.peer.negotiated(conn).is_some_and(|n| n.chose_h2) {
+            return Ok(());
+        }
+        for body in self.peer.received(conn) {
+            let Some(other) = tag(&body).filter(|other| *other != slow_tag) else {
+                continue;
+            };
+            let other = usize::try_from(other).unwrap_or(usize::MAX);
+            let later = self.finished_ms.get(&other).is_none_or(|at| *at > done_ms);
+            let answered = matches!(self.outcomes.get(other), Some(Outcome::Answered { .. }));
+            if later && answered {
+                return Err(format!(
+                    "call {other} on connection {conn} ended after the slow call {} it shared",
+                    slow.call
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn conn_of(&self, wanted: u32) -> Option<u32> {
+        self.conns
+            .keys()
+            .chain(self.gone.keys())
+            .copied()
+            .find(|id| {
+                self.peer
+                    .received(*id)
+                    .iter()
+                    .any(|body| tag(body) == Some(wanted))
+            })
+    }
+
     fn judge_goodbye(&self, id: u32) -> Result<(), String> {
         let Some(conn) = self.conns.get(&id) else {
             return Ok(());
@@ -611,8 +825,9 @@ impl World<'_> {
     }
 
     fn cancel_one(&mut self, out: &mut Vec<Action>) {
+        let slow = self.plan.slow.map(|slow| slow.call);
         let pending: Vec<usize> = (0..self.outcomes.len())
-            .filter(|index| self.outcomes[*index] == Outcome::Pending)
+            .filter(|index| self.outcomes[*index] == Outcome::Pending && slow != Some(*index))
             .collect();
         if pending.is_empty() {
             return;

@@ -206,6 +206,16 @@ impl Shared {
         self.send_bodies();
     }
 
+    pub(crate) fn read(&mut self, call: CallId, bytes: u64) {
+        let Some(slot) = self.slots.iter().find(|slot| slot.call == call) else {
+            return;
+        };
+        if let Some(connection) = self.connection.as_mut() {
+            let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
+            connection.consumed(slot.id, bytes, &mut self.out);
+        }
+    }
+
     pub(crate) fn cancel(&mut self, call: CallId) {
         self.queued.retain(|(queued, _)| *queued != call);
         let Some(at) = self.slots.iter().position(|slot| slot.call == call) else {
@@ -316,7 +326,9 @@ impl Shared {
         let len = bytes.len();
         if len > 0 {
             notes.push(Note::Body { call, bytes });
-            if let Some(connection) = self.connection.as_mut() {
+            if sim_canary!("wasm-window-given-early")
+                && let Some(connection) = self.connection.as_mut()
+            {
                 connection.consumed(stream, len, &mut self.out);
             }
         }

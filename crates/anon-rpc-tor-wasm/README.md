@@ -98,6 +98,21 @@ response head, each body piece and the end go back to
 the worker as actions, so the response streams. The module follows no
 redirects: a `3xx` reaches the caller as it is.
 
+A response body applies stream backpressure, as `SPEC.md` asks. The
+worker reports the bytes its reader takes through `tor_bundle_read`, in
+batches of up to a quarter of the HTTP/2 stream window. On a shared
+HTTP/2 connection a stream's window grows back only on those reports,
+while `http2` credits the connection window when data arrives, as native
+does, so one slow body can't stop the other calls on its connection. On
+HTTP/1.1 the module counts each call's unread body bytes; past
+`UNREAD_BYTES_MAX` (128 KiB) it holds the Tor bytes back, at most
+`HELD_BYTES_MAX` (4 MiB, native's per-stream backlog), and paces the
+Tor stream, which then gives its window back only as the module hands
+held bytes on. A paced stream is closed after its call rather than kept
+idle. A prompt reader never passes the mark, so its path is unchanged.
+A slow reader is not a silent server: an HTTP/2 connection whose window
+is closed still sends its PING after 15 s, and the server answers it.
+
 An `anonOptions.isolationKey` maps to the client's `IsolationKey`, so
 calls under different keys never share a circuit. Calls without a key
 share one further key. A call that fails carries `code`. A call whose
@@ -269,7 +284,13 @@ more calls go out, and none may join a connection that has carried calls
 in silence for `PING_QUIET_MS`; at the same moment one pending call is
 cancelled. One plan in `ABANDON_ONE_IN` (4) lets the timer send its PINGs
 first and cancels every pending call, and the late calls then may not join
-a connection whose PING is unanswered. No call on an HTTP/2 connection may stay pending. Each isolation key and origin must check the chain
+a connection whose PING is unanswered. One plan in `SLOW_ONE_IN` (4) answers
+one call with 1.5 MiB that the host reads slowly, 8 to 16 KiB every 1 to
+2 s, so the read lasts well past 30 s, and the host reads every other
+body at once. A paced HTTP/1.1 stream gets no more than the Tor stream
+window until the module reports reads. No call may hold more unread
+bytes than its window allows, the slow call must be answered, and every
+other answered call on its HTTP/2 connection must end first. No call on an HTTP/2 connection may stay pending. Each isolation key and origin must check the chain
 exactly once in a burst while they fit in `KNOWN_CHAINS_MAX`; past it, an
 evicted chain is checked again, never more often than handshakes run.
 Later waves take the idle connections back, and each idle connection must

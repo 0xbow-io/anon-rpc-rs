@@ -22,6 +22,10 @@ pub const HTTP1_MEMORY_MAX: usize = CALLS_MAX;
 pub const WAITERS_MAX: usize = 64;
 pub const TURNS_MAX: u8 = 4;
 pub const RESENDS_MAX: u8 = 1;
+pub const UNREAD_BYTES_MAX: u64 = 128 * 1024;
+pub const HELD_BYTES_MAX: usize = 4 << 20;
+pub const RELEASE_PIECE_BYTES: usize = 16 * 1024;
+const RELEASE_ROUNDS_MAX: usize = HELD_BYTES_MAX / RELEASE_PIECE_BYTES + 1;
 const TEND_ROUNDS_MAX: usize = 8;
 const WORK_ROUNDS_MAX: usize = CALLS_MAX * (TURNS_MAX as usize + 3);
 
@@ -70,6 +74,8 @@ pub(crate) enum Order {
     Start(CallId),
     Write(TorStreamId, Vec<u8>),
     Release(TorStreamId),
+    Pace(TorStreamId),
+    Read(TorStreamId, u64),
 }
 
 struct Idle {
@@ -91,6 +97,21 @@ struct Call {
     secured_ms: Option<u64>,
     head_ms: Option<u64>,
     body_bytes: u64,
+    unread_bytes: u64,
+    held: Option<Held>,
+}
+
+#[derive(Default)]
+struct Held {
+    bytes: VecDeque<u8>,
+    stream: StreamEnd,
+}
+
+#[derive(Clone, Copy, Default)]
+enum StreamEnd {
+    #[default]
+    Open,
+    Ended(Option<Kind>),
 }
 
 enum Way {
@@ -185,6 +206,8 @@ impl Router {
                 secured_ms: None,
                 head_ms: None,
                 body_bytes: 0,
+                unread_bytes: 0,
+                held: None,
             },
         );
         self.route(call, out);
@@ -228,6 +251,11 @@ impl Router {
 
     pub(crate) fn cancel(&mut self, call: CallId, out: &mut Vec<Action>) {
         self.on_cancel(call);
+        self.drain(out);
+    }
+
+    pub(crate) fn read(&mut self, call: CallId, bytes: u64, out: &mut Vec<Action>) {
+        self.on_read(call, bytes, out);
         self.drain(out);
     }
 
@@ -494,6 +522,22 @@ impl Router {
         let Some(&call) = self.call_streams.get(&stream) else {
             return self.drop_idle(stream);
         };
+        if let Some(held) = self
+            .calls
+            .get_mut(&call)
+            .and_then(|entry| entry.held.as_mut())
+        {
+            if held.bytes.len() + bytes.len() > HELD_BYTES_MAX {
+                return self.fail(call, FetchError::Lost(Kind::Internal), out);
+            }
+            held.bytes.extend(bytes);
+            return self.release(call, out);
+        }
+        self.hand(call, bytes, out);
+        self.pace_behind(call, stream);
+    }
+
+    fn hand(&mut self, call: CallId, bytes: &[u8], out: &mut Vec<Action>) {
         let mut steps = Vec::new();
         if let Some(exchange) = self
             .calls
@@ -503,6 +547,61 @@ impl Router {
             exchange.receive(bytes, &mut steps);
         }
         self.apply(call, steps, out);
+    }
+
+    fn pace_behind(&mut self, call: CallId, stream: TorStreamId) {
+        let Some(entry) = self.calls.get_mut(&call) else {
+            return;
+        };
+        let behind = entry.unread_bytes > UNREAD_BYTES_MAX && !entry.shared;
+        if behind && entry.held.is_none() && !sim_canary!("wasm-http1-reads-ahead") {
+            entry.held = Some(Held::default());
+            self.orders.push_back(Order::Pace(stream));
+        }
+    }
+
+    fn release(&mut self, call: CallId, out: &mut Vec<Action>) {
+        // Bound: each pass hands on one piece of at most RELEASE_PIECE_BYTES, and at most HELD_BYTES_MAX are held.
+        for _ in 0..RELEASE_ROUNDS_MAX {
+            let Some(entry) = self.calls.get_mut(&call) else {
+                return;
+            };
+            let (Some(held), Some(stream)) = (entry.held.as_mut(), entry.stream) else {
+                return;
+            };
+            if held.bytes.is_empty() {
+                if let StreamEnd::Ended(kind) = core::mem::take(&mut held.stream) {
+                    self.end_exchange(call, kind, out);
+                }
+                return;
+            }
+            if entry.unread_bytes >= UNREAD_BYTES_MAX {
+                return;
+            }
+            let take = held.bytes.len().min(RELEASE_PIECE_BYTES);
+            let piece: Vec<u8> = held.bytes.drain(..take).collect();
+            let read = u64::try_from(take).unwrap_or(u64::MAX);
+            self.orders.push_back(Order::Read(stream, read));
+            self.hand(call, &piece, out);
+        }
+    }
+
+    fn on_read(&mut self, call: CallId, bytes: u64, out: &mut Vec<Action>) {
+        let Some(entry) = self.calls.get_mut(&call) else {
+            return;
+        };
+        let bytes = bytes.min(entry.unread_bytes);
+        entry.unread_bytes -= bytes;
+        if !entry.shared {
+            return self.release(call, out);
+        }
+        let Some(stream) = entry.stream else {
+            return;
+        };
+        if let Some(shared) = self.shared.get_mut(&stream) {
+            shared.read(call, bytes);
+        }
+        self.tend(stream, out);
     }
 
     fn on_ended(&mut self, stream: TorStreamId, kind: Option<Kind>, out: &mut Vec<Action>) {
@@ -516,6 +615,19 @@ impl Router {
         let Some(call) = self.call_streams.remove(&stream) else {
             return self.drop_idle(stream);
         };
+        if let Some(held) = self
+            .calls
+            .get_mut(&call)
+            .and_then(|entry| entry.held.as_mut())
+            .filter(|held| !held.bytes.is_empty())
+        {
+            held.stream = StreamEnd::Ended(kind);
+            return;
+        }
+        self.end_exchange(call, kind, out);
+    }
+
+    fn end_exchange(&mut self, call: CallId, kind: Option<Kind>, out: &mut Vec<Action>) {
         let mut steps = Vec::new();
         if let Some(exchange) = self
             .calls
@@ -578,7 +690,9 @@ impl Router {
                     });
                 }
                 Step::Body(bytes) => {
-                    entry.body_bytes += u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+                    let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+                    entry.body_bytes += len;
+                    entry.unread_bytes = entry.unread_bytes.saturating_add(len);
                     out.push(Action::Body { call, bytes });
                 }
                 Step::Done => {
@@ -720,7 +834,9 @@ impl Router {
                 }
                 Note::Body { call, bytes } => {
                     if let Some(entry) = self.calls.get_mut(&call) {
-                        entry.body_bytes += u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+                        let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+                        entry.body_bytes += len;
+                        entry.unread_bytes = entry.unread_bytes.saturating_add(len);
                         out.push(Action::Body { call, bytes });
                     }
                 }
@@ -834,7 +950,7 @@ impl Router {
             }
             return self.work.push_back(Work::Tend(stream));
         }
-        let ended = self.call_streams.remove(&stream).is_none();
+        let ended = self.call_streams.remove(&stream).is_none() || entry.held.is_some();
         let wire = entry.exchange.and_then(Exchange::into_idle);
         match wire {
             Some(wire) if !ended && self.idle.len() < IDLE_MAX => {

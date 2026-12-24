@@ -13,7 +13,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anon_rpc_tor_wasm::sim::Verdict;
-use anon_rpc_tor_wasm::sim::burst::{Burst, BurstPlan, Negotiated, Peer, Server, judge_burst};
+use anon_rpc_tor_wasm::sim::burst::{
+    Burst, BurstPlan, Negotiated, Peer, Server, answer_of, judge_burst,
+};
 use anon_rpc_tor_wasm::sim::canary::{PEER_CANARIES, arm};
 use h2_side::{H2Side, Records};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -21,7 +23,7 @@ use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::{CertifiedKey, SingleCertAndKey};
 use rustls::{ServerConfig, ServerConnection};
 
-const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 25, 49];
+const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 20, 25, 49];
 const HOST: &str = "rpc.sim";
 const NOW_S: u64 = 1_766_000_000;
 const ROOT: &[u8] =
@@ -184,9 +186,13 @@ fn answer(request: &mut Vec<u8>) -> Result<Option<Answer>, String> {
     }
     let body = request[end + 4..whole].to_vec();
     request.drain(..whole);
-    let mut response =
-        format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len()).into_bytes();
-    response.extend_from_slice(&body);
+    let answer = answer_of(&body);
+    let mut response = format!(
+        "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
+        answer.len()
+    )
+    .into_bytes();
+    response.extend_from_slice(&answer);
     Ok(Some(Answer { body, response }))
 }
 
@@ -316,8 +322,9 @@ impl Peer for Rustls {
     fn accept(&mut self, conn: u32, server: Server, impostor: bool) {
         let offered_h2 = Arc::new(AtomicBool::new(false));
         let inner = &self.resolvers[usize::from(impostor)];
-        let tls =
+        let mut tls =
             ServerConnection::new(config(inner, server, &offered_h2)).expect("a server connection");
+        tls.set_buffer_limit(None);
         self.records.insert(conn, Records::default());
         self.conns.insert(
             conn,
