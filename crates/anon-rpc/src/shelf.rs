@@ -497,6 +497,9 @@ impl Shelf {
                 });
             }
             let keyed = mine.ways.find(key)?;
+            if keyed.open == 0 {
+                return None;
+            }
             tidy(core, &mut keyed.ways);
             let found = keyed
                 .ways
