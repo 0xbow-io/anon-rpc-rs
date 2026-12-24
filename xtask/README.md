@@ -14,7 +14,9 @@
 - The Kotlin JNI layer, the C adapter `anon_rpc_jni.c` and the `Native` object, rendered from the C ABI's export table. Each shape of export has one rendering, so the adapter only converts arrays and handles.
 - Each lane's `ErrorCode`, in the order of the C ABI's statuses: the status of `ERROR_CODES[i]` is `i + 1`.
 - Each lane's wire types and codecs, rendered from `anon_rpc_catalog::wire`. In Dart and TypeScript, a union with bare alternatives is the matching native value, and a union of tag objects is a sealed class or its JSON form. The Kotlin and Swift codecs are opt-in API for the React Native module, so applications see only the public types. A TypeScript encoder checks a number as its decoder does, because `JSON.stringify` writes `NaN` and `Infinity` as `null`, which a decoder reads as absent.
-- Each lane's test for a Tor exit failure, from `anon_rpc_catalog::TOR_EXIT_FAILURE_KINDS`.
+- Each lane's set of Tor exit failure kinds and its check of a failure's `torKind`, from `anon_rpc_catalog::TOR_EXIT_FAILURE_KINDS`.
+- The C ABI's function table, `crates/anon-rpc-c-abi/src/abi/functions.rs`, and its Dart binding `packages/flutter/lib/src/functions.g.dart`, from `anon_rpc_catalog::c_abi::c_abi_exports`.
+- The prepared root tables of `tls-stream` and the browser worker, each `prepared.rs`, from the certificates in `libs/tls-stream/crates/tls-stream/src/roots.der`.
 - The source files a package carries as a copy of another package's, so that it builds on its own. Each copy starts with a notice naming its source, and the React Native copies import a sibling module by its name, as a bundler resolves it. The same pass checks that the worker types' `KpsErrorCode` lists exactly `ERROR_CODES`, that every harness models the same fetch-init members (SPEC §9.1), and that every harness reserves the same failure detail keys (SPEC §8).
 - The worker fixtures of the `anon-rpc` tests, built from the workers in `impl/` by their `build.mjs`, and a manifest of every fixture's keccak256 that each lane's tests read.
 - The `WorkerSpecifier` artifact that `anon-rpc-specifier` deploys and verifies, from a clean `forge build`: the solc version, the ABI, the creation bytecode and the standard-JSON input with only the keys solc reads, because forge's own keys carry absolute paths.
@@ -44,26 +46,27 @@ Each check finds the code that breaks one rule:
 
 | Check | Refuses | Scope |
 | --- | --- | --- |
-| `comment` | Any comment except a `// SAFETY:` group, the `# Safety` section of an item's documentation, a `// Bound:` group, and the markers a tool reads (`@generated`, the docs-site region markers) | Every tracked Rust file except the Arti code in `crates/anon-rpc-tor/fuzz/oracle/` |
-| `loop-bound` | A `while` or `loop` unless its condition or body names a `*_MAX` constant or a `// Bound:` comment sits right before it | Release crate sources and `xtask` |
-| `fn-length` | A function, method or default trait method that spans more than `FN_LINES_MAX` lines, 70, from `fn` to its closing brace | Release crate sources and `xtask` |
-| `recursion` | A cycle in a crate's call graph: a function that calls itself directly, through other functions of the crate, or through a re-export | Release crate sources and `xtask` |
-| `debug-assertion` | `debug_assert!`, `debug_assert_eq!` and `debug_assert_ne!`, because an invariant check stays on in release | Release crate sources and `xtask` |
+| `comment` | Any comment except a `// SAFETY:` group, the `# Safety` section of an item's documentation, a `// Bound:` group, and the markers a tool reads (`@generated`, a generated file's notice, and the docs-site `[!region`, `[!include` and `[!code` markers) | Every tracked Rust file except the Arti code in `crates/anon-rpc-tor/fuzz/oracle/` |
+| `loop-bound` | A `while` or `loop` unless its condition or body names an upper-case constant with a `MAX` segment, such as `RETRIES_MAX`, or a `// Bound:` comment sits right before it | Release and tool crate sources |
+| `fn-length` | A function, method or default trait method that spans more than `FN_LINES_MAX` lines, 70, from `fn` to its closing brace | Release and tool crate sources |
+| `recursion` | A cycle in a crate's call graph: a function that calls itself directly, through other functions of the crate, or through a re-export | Release and tool crate sources |
+| `debug-assertion` | `debug_assert!`, `debug_assert_eq!` and `debug_assert_ne!`, because an invariant check stays on in release | Release and tool crate sources |
 | `banned-text` | `#[allow(` and `#![allow(`, because a lint is suppressed only with `#[expect(lint, reason = "...")]` on the narrowest item | Release files |
 | `owned-code` | A copy of code that has one home: the secp256k1, P-256 and P-384 constants of `libs/ecc`, the base64 alphabet of `ct-base64`, the `Choice` type of `ct-choice`, assembly barriers and volatile writes | Release files |
 | `lock` | `Mutex`, `RwLock`, `Condvar` and the parking_lot and spin lock types, by name or through a `use` rename anywhere in the crate, because state has one owner | Release files |
-| `lint-table` | A crate manifest whose `[lints]` table doesn't set clippy's `all`, `pedantic`, `allow_attributes` and `allow_attributes_without_reason` to `warn` or `deny`, and `unsafe_code` to `deny` or `forbid`, either itself or through `[workspace.lints]` | Release crates and `xtask` |
-| `lint-root` | A crate root, `src/lib.rs` or `src/main.rs`, that doesn't deny `clippy::expect_used`, `clippy::indexing_slicing`, `clippy::panic`, `clippy::unreachable` and `clippy::unwrap_used` outside tests | Release crates and `xtask` |
+| `lint-table` | A crate manifest whose `[lints]` table doesn't set clippy's `all`, `pedantic`, `allow_attributes` and `allow_attributes_without_reason` to `warn` or `deny`, and `unsafe_code` to `deny` or `forbid`, either itself or through `[workspace.lints]` | Release and tool crates |
+| `lint-root` | A crate root, `src/lib.rs` or `src/main.rs`, that doesn't deny `clippy::expect_used`, `clippy::indexing_slicing`, `clippy::panic`, `clippy::unreachable` and `clippy::unwrap_used` outside tests | Release and tool crates |
 | `lint-config` | A `rustflags`, `rustdocflags`, `linker`, `runner`, `rustc`, `rustdoc` or wrapper key, or `build.target`, in `.cargo/config.toml`, which changes how every crate compiles or lints | `.cargo/config.toml` |
 | `lint-broad` | An `allow` of `warnings`, `clippy::all`, `clippy::pedantic` or `unsafe_code`, and a `deny(warnings)`, which breaks the build on a new toolchain's lint instead of in CI | Every tracked Rust file |
 
-The release crates are the crates in the release dependency trees, listed in `SHIPPED_CRATES` in `xtask/src/hygiene/scope.rs`. A `lint-table` or `lint-root` finding is on the manifest's `[package]` line or the root's first line. CI runs clippy with `-D warnings`, so a group at `warn` fails CI like one at `deny`. Their sources are the files under each crate's `src/`, except test modules: files under a `tests/` directory, `src/**/tests.rs`, and every module declared under `#[cfg(test)]`. The release files are those sources outside `bench`, `examples`, `fuzz`, `tests` and `vectors` directories. Within a file, every check skips three kinds of item:
+The release crates are the crates in the release dependency trees, listed in `SHIPPED_CRATES` in `xtask/src/hygiene/scope.rs`. The tool crates are `bench`, `x509-verify-rustls` and `xtask`, listed in `TOOL_CRATES` in the same file. A `lint-table` or `lint-root` finding is on the manifest's `[package]` line or the root's first line. CI runs clippy with `-D warnings`, so a group at `warn` fails CI like one at `deny`. Their sources are the files under each crate's `src/`, except test modules: files under a `tests/` directory, `src/**/tests.rs`, and every module declared under `#[cfg(test)]`. The release files are the release crates' sources outside directories named `bench`, `benches`, `compare`, `examples`, `extensions`, `fuzz`, `tests` or `vectors`, or ending in `-bench` or `-fuzz`. Within a file, every check skips four kinds of item:
 
 - An item under `#[test]`.
 - An item under a `cfg` that only tests, Kani, Miri or fuzzing set.
 - An item under the `fuzz`, `serde-reference`, `sim` or `test-route` feature.
+- An item under a `cfg` that is always false, such as `cfg(any())`.
 
-A `scan-coverage` step fails when a crate's `Cargo.toml` sits in a directory that is in neither `SHIPPED_CRATES` nor `TOOL_CRATES` and isn't exempt. A crate in a directory named `bench`, `compare` or `fuzz` is exempt. So are the other benchmarks, vector generators, the simulator, test support and the oracles the fuzz targets compare against, which `TOOLING` in `xtask/src/hygiene/coverage.rs` lists with their reasons.
+A `scan-coverage` step fails when a crate's `Cargo.toml` sits in a directory that is in neither `SHIPPED_CRATES` nor `TOOL_CRATES` and isn't exempt. A crate in a directory named `bench`, `compare` or `fuzz` is exempt. So are the other benchmarks, vector generators, the simulator, test support and the oracles the fuzz targets compare against, which `TOOLING` in `xtask/src/hygiene/coverage.rs` lists with their reasons. The step also fails on an entry of either list that holds no crate, and on a directory that is in both. A `scan-coverage` failure exits with 2.
 
 Before it reads the tree, every check runs on a fixed negative case and compares what it finds with the expected lines. A check that misses a case it must catch, or flags one it must pass, stops the command with an error, so a broken scan can't report a clean tree.
 
@@ -75,7 +78,7 @@ Before it reads the tree, every check runs on a fixed negative case and compares
 2. The file's path from the repository root.
 3. The 64-bit FNV-1a hash of the finding's line with its leading and trailing whitespace removed, as 16 lowercase hex digits.
 
-A `lock` row adds a fourth field, `os: <boundary>` or `ffi: <boundary>`, with the OS or FFI boundary that forces the lock. The command refuses a `lock` row without one, and a row of any other check with one.
+A `lock` row adds a fourth field, `os: <boundary>` or `ffi: <boundary>`, with the OS or FFI boundary that forces the lock. The boundary's description has at least 16 characters. The command refuses a `lock` row without one, and a row of any other check with one.
 
 A row matches one finding, so a file with the same line twice needs two rows. The hash keys a row to the line's text and not its number, so code that moves keeps its rows, and a changed line is a new finding.
 
@@ -95,7 +98,7 @@ The allowlist only shrinks. When you fix a finding, remove its row: the command 
 
 The side workspace `xtask/fuzz` compares the Rust reader with syn and proc-macro2, the TOML reader with the `toml` crate, and the version reader with the `semver` crate:
 
-- `cargo run --release --manifest-path xtask/fuzz/Cargo.toml --example oracle -- rust [--mutations N]` compares each tracked `.rs` file's tokens, items, attributes, paths, method calls, macros, loops and patterns, with their lines and columns. It then compares N mutations of each file. `toml` and `semver` do the same for the other readers, and `replay` runs the inputs in `xtask/fuzz/corpus/`.
+- `cargo run --release --manifest-path xtask/fuzz/Cargo.toml --example oracle -- rust [--mutations N]` compares each tracked `.rs` file's tokens, items, attributes, paths, method calls, macros, loops and patterns, with their lines and columns. It then compares N mutations of each file. `toml [--mutations N]` does the same for the TOML reader, `semver [--inputs N]` compares N generated versions, 1,000,000 by default, and `replay` runs the inputs in `xtask/fuzz/corpus/`.
 - `cargo +nightly fuzz run rust`, `toml` and `semver` from `xtask` run the same comparisons under libFuzzer. proc-macro2 keeps no span locations in a fuzzing build, so the `rust` target compares items, attributes and nodes without lines, columns or tokens.
 
 Where syn refuses an input, the Rust reader refuses it too. The reader also refuses identifiers outside ASCII and syntax that the repository doesn't use, such as `become`, `box` patterns, trait aliases and `default` impls. Each refusal is an error that gives the file and line.
