@@ -2010,7 +2010,13 @@ impl Driver {
             .filter(|(_, stream)| matches!(self.observed.ended.get(&stream.0), Some(Some(_))))
             .count();
         let opens = opens + self.observed.wait_opens;
-        let resolved = self.observed.failed.len()
+        let failed = self
+            .observed
+            .failed
+            .keys()
+            .filter(|request| !(ADDRESSED_REQUEST..).contains(*request))
+            .count();
+        let resolved = failed
             + ended
             + self
                 .observed
