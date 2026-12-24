@@ -42,6 +42,7 @@ pub mod http;
 mod known;
 pub mod metadata;
 mod mux;
+mod prepared;
 pub mod provider;
 pub mod roots;
 mod route;

@@ -25,7 +25,7 @@ carry bytes, not to vouch for them.
 | `route`     | Puts each call on a shared HTTP/2 connection, an idle connection or a stream of its own.       |
 | `http`      | One HTTP/1.1 exchange on a Tor stream, over TLS for `https`, with `http1` and `tls-client`.    |
 | `mux`       | One HTTP/2 connection over TLS that carries many calls, with `http2`.                          |
-| `roots`     | The Mozilla root certificates the TLS client trusts, from `roots/webpki-root-certs.bin`.       |
+| `roots`     | The Mozilla roots the TLS client trusts, a table built into the module from tls-stream's.      |
 | `provider`  | The TLS provider: entropy from the host, or a fixed fill in the simulator.                     |
 | `exports`   | The module's exports, over `libs/host-glue/crates/wasm-abi`.                                   |
 | `sim`       | The simulated host and the simulated HTTP server, driven from a seed.                          |
@@ -215,11 +215,14 @@ Ours refuses the following inputs, which the oracle accepts:
   output length up front. It refuses an archive past 64 MiB and a packed
   body past 32 MiB.
 
-`roots/webpki-root-certs.bin` must equal the certificates in
-`webpki-root-certs`. The `roots` test loads every one. The test in
-`roots/oracle`, a workspace of its own that holds `webpki-root-certs`,
-checks the file octet for octet; set `ROOTS_WRITE` there to write the file
-again after an update.
+The roots come from `libs/tls-stream/crates/tls-stream/src/roots.der`,
+the one copy in the repository. `cargo xtask generate` renders it into
+`src/prepared.rs`, a table of slices that `RootStore::prepared` borrows,
+so a worker parses no certificate when it starts. The `roots` test
+checks each row against a fresh parse of the bundle. The test in
+`roots/oracle`, a workspace of its own that holds `webpki-root-certs`
+and `webpki-roots`, checks the bundle octet for octet and each root's
+applied name constraints.
 
 ## Checks
 

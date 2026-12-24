@@ -136,9 +136,7 @@ fn schedule(plan: &StallPlan) -> BTreeSet<(u64, Happening)> {
 }
 
 fn run(plan: &StallPlan) -> Result<Verdict, String> {
-    let roots = crate::roots::load(crate::roots::ROOTS_FILE)
-        .map_err(|error| format!("the roots are unreadable: {error:?}"))?
-        .roots;
+    let roots = crate::roots::mozilla();
     let mut queue = schedule(plan);
     let mut run = Run {
         exchanges: BTreeMap::new(),

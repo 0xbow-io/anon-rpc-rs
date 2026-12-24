@@ -214,7 +214,9 @@ fn outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     outputs.extend(built);
     outputs.push((contract::ARTIFACT, contract::artifact(root)?));
     outputs.push((notices::PATH, notices::render(root)?));
-    outputs.push((roots::PATH, roots::render(root)?));
+    for (path, span) in roots::TABLES {
+        outputs.push((path, roots::render(root, span)?));
+    }
     let generated: Vec<&str> = outputs.iter().map(|(path, _)| *path).collect();
     outputs.push((ATTRIBUTES, attributes(root, &generated)));
     let release = version::release(root)?;

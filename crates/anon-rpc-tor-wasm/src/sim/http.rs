@@ -480,9 +480,7 @@ pub const LOSSES: &[Loss] = &[
 ];
 
 pub fn judge_losses() -> Result<(), String> {
-    let roots = crate::roots::load(crate::roots::ROOTS_FILE)
-        .map_err(|error| format!("the roots are unreadable: {error:?}"))?
-        .roots;
+    let roots = crate::roots::mozilla();
     let mut wrong = Vec::new();
     for case in LOSSES {
         let got = lose(case, &roots).map_err(|why| format!("{}: {why}", case.name))?;

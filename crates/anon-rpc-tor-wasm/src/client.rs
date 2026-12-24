@@ -606,25 +606,13 @@ impl Tor {
     }
 
     fn load_roots(&mut self, out: &mut Vec<Action>) {
-        match roots::load(roots::ROOTS_FILE) {
-            Ok(loaded) => {
-                let text = format!(
-                    "loaded {} web roots, refused {}",
-                    loaded.added, loaded.refused
-                );
-                out.push(Action::Log {
-                    level: Level::Info,
-                    span: "fetch",
-                    text,
-                });
-                self.router.roots = Some(loaded.roots);
-            }
-            Err(error) => out.push(Action::Log {
-                level: Level::Error,
-                span: "fetch",
-                text: format!("the web roots are unreadable: {error:?}"),
-            }),
-        }
+        let roots = roots::mozilla();
+        out.push(Action::Log {
+            level: Level::Info,
+            span: "fetch",
+            text: format!("{} web roots", roots.prepared_roots().len()),
+        });
+        self.router.roots = Some(roots);
     }
 
     fn isolation_key(&mut self, isolation: Option<String>) -> Option<IsolationKey> {
