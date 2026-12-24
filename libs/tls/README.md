@@ -178,13 +178,14 @@ The main theorem is `TlsClientFloor.shipped`. It's stated over `client::Client`,
 
 - RFC 9846's client, given the same octets from the server, is connected too. Both use the same traffic secrets.
 - The server signed the transcript with the key of its certificate, and its Finished authenticates the whole handshake.
-- RFC 5280's path validation accepts the server's chain under the trust anchors of `Roots` for the server's name, or the second trust store accepts it.
+- RFC 5280's path validation accepts the server's chain under the trust anchors of the `RootStore` for the server's name, or the second trust store accepts it.
 
-Until then, `read` returns no application data. The theorem assumes three things:
+Until then, `read` returns no application data. The theorem assumes four things:
 
 - `EntropyLaw`: the entropy source returns and fills its buffer, and each ML-KEM seed it gives lets FIPS 203's SampleNTT finish within 280 iterations, where `ml-kem` stops. A uniform seed fails the second part with probability below 2^-256.5: its 25 SampleNTT runs, for the ML-KEM-768 and ML-KEM-1024 matrices, each fail with probability 2^-261.2 (`libs/xwing-mlkem/README.md`).
-- `RootsRep`: the `Roots` value stands for the listed anchors, each with the constraints `MOZILLA_APPLIED` gives its root. `TlsClient.TrustP.roots_built` proves it for a value built from certificates.
-- `TrustLaw` for the second trust store of an `Either`. `Roots` meets it.
+- `RootsRep`: the `RootStore` value stands for the listed anchors, each with the constraints `MOZILLA_APPLIED` gives its root. `TlsClient.TrustP.roots_built` proves it for a value built from certificates.
+- The store's prepared and added roots together fit in one vector. A store that holds only one of the two meets this by its type.
+- `TrustLaw` for the second trust store of an `Either`. `RootStore` meets it.
 
 These modules hold the proofs for each part of the client:
 
