@@ -50,10 +50,11 @@ Each member decodes on its own. Arti's directory client decodes consecutive zlib
 
 ## Features
 
-The crate has two features:
+The crate has three features:
 
 - `std`, on by default, detects the Armv8 CRC32 instructions at run time on an aarch64 build that doesn't enable them. Without it, the crate uses only the instructions the build enables.
 - `checksums` makes public the `checksums` module, which gives Adler-32 and CRC-32 with and without the CPU kernels. The fuzz targets that compare the two turn it on.
+- `fuzz` turns on the fast loop's check that each code takes only held bits. The libFuzzer targets turn it on.
 
 A WebAssembly build that enables `simd128` computes Adler-32 with 128-bit vector instructions.
 
@@ -75,10 +76,10 @@ The decoder reads no raw deflate stream, which Tor doesn't send, and no `x-tor-l
 ## Checks
 
 - `tests/kat.rs` runs the known answers in `vectors/inflate.txt` through `decompress`, and every case with no cap through `Inflate` in pieces of 1, 7, 64 and 4096 bytes. `vectors/generate.py` writes the cases: zlib's own streams at every level, window, memory level and strategy, with flushes between blocks; gzip headers with each optional field; streams written bit by bit for each fault and each of zlib's choices above; the prefixes of short streams; caps around each stream's length; and mutated streams. zlib-rs answers them through `fuzz/examples/answer.rs`, since the zlib that macOS's Python links reports some faults under other messages.
-- `lean/` holds a specification in Lean, written from the RFCs rather than from the Rust, and a runner that checks it against every known answer. It reads the input one bit at a time and states where zlib raises each fault, where it stops for output room, and when a truncated stream is `OutputCap` rather than `Truncated`. It states no theorem yet.
+- `lean/` holds a specification in Lean, written from the RFCs rather than from the Rust, and a runner that checks it against every known answer. It reads the input one bit at a time and states where zlib raises each fault, where it stops for output room, and when a truncated stream is `OutputCap` rather than `Truncated`. It states no theorem: the runner's vectors are its check.
 - `fuzz/` holds the differential as a libFuzzer target and as a seeded replay that runs each seed twice and checks that the runs agree. Four planted bugs check the comparator: an output byte changed, a count of trailing bytes off by one, a fault renamed, and the cap ignored. Each must fire wherever it is armed. A bug planted in the decoder, a pair table kept from the block before a new dynamic table, must change the output of some seed. The seeds include bodies of fixed-code blocks alone, written by the generator, and bodies flushed into many blocks, each over an alphabet of its own; their blocks are short, or long enough to build the pair table partway through. A second libFuzzer target, `checksums`, compares Adler-32 and CRC-32 from the CPU kernels with the portable code, on any starting value and at each of the first four offsets into the input. `fuzz/examples/checksums.rs` makes the same comparison as a seeded replay, with a planted bit flip that must fire, so that it also runs as WebAssembly, where libFuzzer doesn't.
 - `fuzz/wasi.mjs` runs the known answers and both replays as WebAssembly under Node.js, with and without `simd128`. Each replay gives the same digest there as natively.
-- Release builds keep every assertion but one. The fast loop's check that each code takes only held bits slowed wasm decoding, so it sits behind the `fuzz` feature, which the libFuzzer targets turn on; a debug build still catches the same fault as an overflow in the subtraction that follows. Constant assertions show that a refill always leaves enough bits for the codes that follow it.
+- Release builds keep every assertion but one: the fast loop's check that each code takes only held bits runs only with the `fuzz` feature. A debug build without it catches the same fault as an overflow in the subtraction that follows. Constant assertions show that a refill always leaves enough bits for the codes that follow it.
 - `src/arch/aarch64/proofs.rs` holds Kani harnesses for the `unsafe` blocks, which the [Safety](#safety) section describes.
 - Miri runs the known answers through the CPU kernels, and `--cfg inflate_portable` runs them through the portable code alone.
 
@@ -107,7 +108,7 @@ RUSTFLAGS="-C target-feature=+simd128" cargo test -p inflate-decoder --release -
 
 ## Speed and memory
 
-`bench/` times the decoder and zlib-rs 0.6.9 on a Tor microdescriptor consensus, and counts the peak heap of each. It compresses the consensus with zlib at levels 1, 6 and 9, and with gzip at level 6. Each round runs every decoder once, in turn, and the bench reports the median and the minimum of 41 rounds. The target is for `decompress` and `Inflate` to beat zlib-rs in time and peak heap on every stream, natively and as WebAssembly:
+`bench/` times the decoder and zlib-rs 0.6.9 on a Tor microdescriptor consensus, and counts the peak heap of each. It compresses the consensus with zlib at levels 1, 6 and 9, and with gzip at level 6. Each round runs every decoder once, in turn, and the bench reports the median and the minimum of 41 rounds:
 
 ```sh
 cargo run --release --manifest-path libs/inflate/bench/Cargo.toml -- CONSENSUS_PATH
@@ -143,7 +144,7 @@ The decoder is `ours` or `theirs`, and the stream `zlib1`, `zlib6`, `zlib9` or `
 | zlib level 9 | 28,972,217 | 29,467,424 | 66,173,387 | 44,960,532 |
 | gzip level 6 | 28,050,051 | 41,381,009 | 63,658,147 | 99,244,874 |
 
-anon-rpc's release build uses `z` for every crate it doesn't list for 3. At `z`, LLVM leaves the bit buffer's refill, the table lookups and the match copy out of line. It also keeps the loops with a constant trip count rolled and outlines repeated sequences into calls, so the decoder loses every zlib stream. Marking those helpers `#[inline(always)]` took 13 to 17% off at `z` but added 7 to 8% at 3. The crate keeps its attributes and needs `opt-level = 3` in the release profile.
+anon-rpc's release build uses `z` for every crate it doesn't list for 3. At `z`, LLVM leaves the bit buffer's refill, the table lookups and the match copy out of line. It also keeps the loops with a constant trip count rolled and outlines repeated sequences into calls, so the decoder loses every zlib stream. The crate needs `opt-level = 3`, and the release profile's `[profile.release.package]` table in the root `Cargo.toml` file sets it for `inflate-decoder`.
 
 To run the bench as WebAssembly, build it for `wasm32-wasip1` and run it under Node.js:
 
@@ -170,8 +171,6 @@ With both crates built for `simd128`, in the same session, the medians were:
 | zlib level 9 | 3.132 | 3.106 | 3.501 |
 | gzip level 6 | 3.395 | 3.447 | 3.893 |
 
-The previous version ran interleaved with these in the same session. Under wasm it took 4.102 ms to zlib-rs's 3.918 ms on gzip. With `simd128` it took 3.834 ms to 3.429 ms on zlib level 6.
-
 The peak heap is 6,291,456 bytes for both of the crate's decoders and 6,338,944 bytes for zlib-rs natively, or 6,338,816 bytes under wasm. `decompress` holds nothing on the heap but its output, which ends in a vector of 4 MiB grown from 2 MiB. zlib-rs reads into a vector that grows the same way and keeps its 32 KiB window and state on the heap too, 47,488 bytes in all natively. An `Inflate` is 26,376 bytes natively, 16 KiB of it the pair table, and lives where the caller puts it. It decodes a dynamic block's code-length code through the distance table, which it builds only after the code lengths, so it keeps no third table.
 
 The fast loop reads literals through a pair table of 4,096 entries, indexed by the next 12 bits of input. Each entry holds one literal, or two whose codes fit in those 12 bits together. The loop takes up to four entries, so up to eight literals, from each 64-bit refill of the bit buffer. Building the pair table costs about 100,000 instructions, more than a short block saves with it, so a block builds it only after it has written `PAIRS_AFTER_BYTES`, 8,192 bytes, or at its start when the block before it wrote that much. Until then the block decodes up to four literals per refill from its code's table. Small answers, which arrive as one short block, never build it: a 225-byte answer decodes in about 11,000 instructions against flate2's 17,000. Some literal/length codes pair no literals: the fixed code's literals take 8 or 9 bits. Those decode up to four literals per refill from the code's table of 1,024 entries. Each entry keeps its code length in its low bits, so one shift drops the bits a code used. The low 10 bits of input index the code's table, with no mask kept per code. A complete code writes every entry of that table, so a build marks entries for the slow path first only for an incomplete code. The fixed code's literal/length and distance tables are built at compile time and copied in, which adds 9.5 KB of constants. A code-length code has codes of at most 7 bits, so its build writes only the table's first 128 entries, and its lookup takes the low 7 bits of input. The loop copies a match at least 16 bytes back in 16-byte chunks. The loop is a function of its own, so a WebAssembly engine that compiles a function again once it runs hot replaces the loop on its next call.
@@ -197,7 +196,7 @@ On the same machine on 2026-12-20, natively on arm64 at a load average near 7, t
 | Adler-32 | 16,384 | 343.6 | 396.5 | 1,828.3 |
 | Adler-32 | 1,048,576 | 21,946.6 | 24,894.5 | 124,641.9 |
 
-Adler-32, which a zlib stream ends with, is the fastest of the three at every length. CRC-32, which a gzip stream ends with, runs at about 28 GiB/s on the CRC32 instructions in three lanes, against about 97 GiB/s for `crc32fast`, which folds 16-byte lanes with carry-less multiplies (PMULL) from 64 bytes on. The CRC-32 kernel is the relayer's. A PMULL folding kernel, with its Kani harness and a run of the `checksums` fuzz target, is the next step for gzip.
+Adler-32, which a zlib stream ends with, is the fastest of the three at every length. CRC-32, which a gzip stream ends with, runs at about 28 GiB/s on the CRC32 instructions in three lanes, against about 97 GiB/s for `crc32fast`, which folds 16-byte lanes with carry-less multiplies (PMULL) from 64 bytes on. The CRC-32 kernel is the relayer's.
 
 ## Safety
 
@@ -211,7 +210,7 @@ A second module, `arch::wasm32`, holds the `simd128` Adler-32 kernel and has no 
 
 The Kani harnesses run the CRC-32 kernel on any input of up to 63 bytes, and on any input of 1,551 bytes: one block of three 512-byte lanes, then words and bytes. They run the Adler-32 kernel on any input of up to 127 bytes, three 32-byte blocks and a tail, and the load on any 16 bytes. No call panics or reads out of bounds, whatever the instructions return, and the load returns the bytes it was given. Kani has no model of some NEON intrinsics and reports the defined wrap of a lane as an overflow. So the harnesses stub each with any value, as they do the CRC32 instructions and the CPU check. Those values reach only registers and the checksum, and no address or branch depends on them. Miri runs the known answers through both kernels.
 
-The kernels earn their `unsafe`. Natively, in the same session as the first table of [Speed and memory](#speed-and-memory), a build with `--cfg inflate_portable` took these medians:
+Natively, in the same session as the first table of [Speed and memory](#speed-and-memory), a build with `--cfg inflate_portable`, which leaves out the kernels, took these medians:
 
 | Stream | Portable `decompress` ms | With the kernels ms | zlib-rs ms |
 | --- | --- | --- | --- |
@@ -222,10 +221,10 @@ The kernels earn their `unsafe`. Natively, in the same session as the first tabl
 
 The zlib-rs column comes from the portable run, which interleaved it with the portable decoder. The kernels take 11 to 13 percent off the portable decoder's time on every stream, and without them the crate is slower than zlib-rs at level 1 and level 9.
 
-Two more changes were measured and left out:
+Two designs stay out of the crate:
 
-- WebAssembly's `simd128` has no carry-less multiply, so CRC-32 can't fold 16 bytes at a time there as it does with the Armv8 or x86 instructions. V8 compiles a 64-bit lane multiply, `i64x2.mul`, to seven Arm instructions, and building a carry-less multiply from it costs more per 16 bytes than the seven scalar lanes do.
-- The output vector's new room is zeroed before the decoder writes it. Skipping that with `Vec::spare_capacity_mut` and `set_len` needs an `unsafe` block. Its precondition, that the decoder wrote every byte up to its position, spans the whole decoder, which no Kani harness can bound. A build that skipped the zeroing unsoundly bounds the gain: 2 percent fewer cycles natively, and none under wasm. The crate keeps the zeroing.
+- WebAssembly's `simd128` has no carry-less multiply, so CRC-32 can't fold 16 bytes at a time there as it does with the Armv8 or x86 instructions. V8 compiles a 64-bit lane multiply, `i64x2.mul`, to seven Arm instructions, and a carry-less multiply built from it costs more per 16 bytes than the seven scalar lanes do.
+- The output vector's new room is zeroed before the decoder writes it. Skipping that with `Vec::spare_capacity_mut` and `set_len` needs an `unsafe` block whose precondition, that the decoder wrote every byte up to its position, spans the whole decoder, which no Kani harness can bound. The crate keeps the zeroing.
 
 ## Origin
 

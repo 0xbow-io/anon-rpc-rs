@@ -42,7 +42,7 @@ The crate shares state through atomics instead of a lock. Its one module with `u
 - An `mpsc` channel allocates its shared state and a table of entries when it's made, and no value cells. Each entry stands for one block of cells. A block holds 32 cells, or the capacity rounded up to a power of two when that's fewer. The table has an entry for each block the capacity fills, plus one more. The first send into an entry's block allocates the block, or takes a spare one.
 - A send claims the next position by moving `tail` forward while `tail - head` is below the capacity, so the capacity bounds the queued values exactly. It writes its value into the position's cell, then raises the cell's bit in the entry's ready word. The receiver reads the cell at `head` once that bit is up, and after it reads a block's last cell it clears the entry. It keeps the block as one of `SPARES_MAX` spares, or frees it when every spare slot is taken.
 - A claim stays less than the capacity ahead of `head`, so a send reaches an entry only after the receiver cleared that entry's last block. Memory follows the queued values: a channel holds the blocks its queued values sit in and at most `SPARES_MAX` spares. A send allocates only when its entry has no block and every spare slot is empty, and a receive allocates nothing.
-- One flag byte records a waiting receiver, waiting senders and a dropped receiver. The receiver keeps one waker. A dropping receiver lowers its waiting flag before it raises the dropped one, so the last sender's drop never wakes the task that held a receiver already gone. Such a stale wake cost a C ABI call a wake of the network loop when it freed its operation. On its first wait, each sender clone allocates a node that it pushes on a lock-free stack of waiting senders. A receive that frees a cell while senders wait takes the whole stack and wakes each node once.
+- One flag byte records a waiting receiver, waiting senders and a dropped receiver. The receiver keeps one waker. A dropping receiver lowers its waiting flag before it raises the dropped one, so the last sender's drop never wakes the task that held a receiver already gone. On its first wait, each sender clone allocates a node that it pushes on a lock-free stack of waiting senders. A receive that frees a cell while senders wait takes the whole stack and wakes each node once.
 - When the receiver drops, it drops the values left in the queue. A send that finds the receiver gone after it wrote its value asks for a drain. A count of drain requests lets one thread drain at a time, and the draining thread drains again for each request that arrived while it drained.
 - A claim that keeps losing its race gives up after `TRIES_MAX` tries and takes the waiting path, which tries again after it raises its flag.
 
@@ -73,7 +73,13 @@ Every task records what it saw in one log, in the order the world ran it. A seed
 - the world stalling, every task waiting with no timer due, which is how a lost wake shows
 - the parked receiver's waker woken after the receiver dropped
 
-A seed in which no sender ever waited on a full queue is inconclusive. The set passes only when every seed passes or is inconclusive, at least one seed passes, a sender of each lane waited at least once, two sends of one shared lane waited, and the races went both ways, and the parked receiver dropped before its last sender in some seeds and after it in others.
+A seed in which no sender ever waited on a full queue is inconclusive. The set passes only when every seed passes or is inconclusive and the seeds together cover each of these:
+
+- at least one passing seed
+- a sender of each lane that waited on a full queue
+- two sends that waited through clones of one shared sender
+- a racing `oneshot` pair that delivered its value, and one that saw the cancel
+- the parked receiver dropped before its last sender in some seeds and after it in others
 
 The canaries are defects planted in the test's tasks, because the library has no simulation feature to plant them in. Each one makes every committed seed fail:
 
