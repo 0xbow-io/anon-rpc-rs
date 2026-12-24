@@ -6,7 +6,9 @@ use std::{
 };
 
 use channel::{mpsc, oneshot};
-use http2::{BodySent, Connection, ErrorCode as H2Code, Event, Opened, RequestBody, StreamId};
+use http2::{
+    BodySent, Connection, ErrorCode as H2Code, Event, Loss, Opened, RequestBody, Sent, StreamId,
+};
 use poll_loop::{BoxFuture, ByteStream, Net, NetError};
 use tls_stream::TlsStream;
 
@@ -292,13 +294,6 @@ struct Slot {
     ending: Option<oneshot::Sender<Result<Vec<u8>, Error>>>,
     pending: Option<Chunk>,
     unread: usize,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Sent {
-    Queued { start: usize },
-    Consumed { start: usize },
-    Written,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -623,9 +618,7 @@ impl Task {
                     )
                 }
                 Send::Streamed(chunk) => {
-                    if let Sent::Queued { start } = slot.sent {
-                        slot.sent = Sent::Consumed { start };
-                    }
+                    slot.sent = slot.sent.body_taken();
                     let streamed = stream_body(
                         connection,
                         (body, chunk, budget),
@@ -724,11 +717,7 @@ impl Task {
             return;
         }
         for slot in &mut self.slots {
-            if let Sent::Queued { start } | Sent::Consumed { start } = slot.sent
-                && self.written > start
-            {
-                slot.sent = Sent::Written;
-            }
+            slot.sent = slot.sent.after_write(self.written);
         }
     }
 
@@ -991,8 +980,8 @@ fn settle(slot: &mut Slot, cx: &mut Context<'_>) -> Settled {
 
 fn fail_with(slot: &mut Slot, outcome: &Outcome) -> Settled {
     let error = outcome_error(outcome);
-    let consumed = matches!(slot.sent, Sent::Consumed { .. });
-    let resend = matches!(outcome, Outcome::Reset(_, true)) && !consumed;
+    let resend =
+        matches!(outcome, Outcome::Reset(_, true)) && slot.sent.may_send_again(Loss::Unprocessed);
     if resend && let (Some(trip), Some(reply)) = (slot.trip.take(), slot.reply.take()) {
         drop(reply.send(Reply::Unsent(trip, error)));
     } else {
@@ -1190,7 +1179,7 @@ fn end_slot(slot: &mut Slot, error: &Error) {
 }
 
 fn fail_slot(mut slot: Slot, error: &Error) {
-    if matches!(slot.sent, Sent::Queued { .. })
+    if slot.sent.may_send_again(Loss::Connection)
         && let (Some(trip), Some(reply)) = (slot.trip.take(), slot.reply.take())
     {
         drop(reply.send(Reply::Unsent(trip, error.clone())));

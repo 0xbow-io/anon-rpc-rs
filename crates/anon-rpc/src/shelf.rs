@@ -120,6 +120,17 @@ struct Core {
 
 pub(crate) struct Shelf {
     core: Arc<Core>,
+    quiet: Waker,
+}
+
+struct Quiet;
+
+#[expect(
+    clippy::manual_noop_waker,
+    reason = "the loop skips a noop waker and keeps the one it holds, so a kept connection parks a waker of its own in the caller's place"
+)]
+impl std::task::Wake for Quiet {
+    fn wake(self: Arc<Self>) {}
 }
 
 struct Idle {
@@ -181,6 +192,7 @@ impl Shelf {
                 keyed_epoch: AtomicU64::new(0),
                 leads: AtomicU64::new(0),
             }),
+            quiet: Waker::from(Arc::new(Quiet)),
         }
     }
 
@@ -193,7 +205,9 @@ impl Shelf {
             return;
         }
         let was_lone = conn.lone.is_some();
-        conn.rest();
+        if !conn.shelve(&self.quiet) {
+            return;
+        }
         let keyed_epoch = self.core.epoch_of(&conn.origin);
         let idle = Idle { conn, keyed_epoch };
         let refused = with_held(|held| {

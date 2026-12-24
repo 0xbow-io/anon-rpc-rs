@@ -13,6 +13,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A stream takes writes past the room in its outbox, so a fast writer ends its own stream.",
     },
     Canary {
+        name: "stream-keeps-the-writer",
+        sentence: "A stream that has credit still holds the waker of the last call that wrote to it.",
+    },
+    Canary {
         name: "close-skips-flush",
         sentence: "Closing the client drops the state changes still waiting for their write.",
     },

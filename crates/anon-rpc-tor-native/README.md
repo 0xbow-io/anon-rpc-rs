@@ -85,7 +85,9 @@ stream and ends a stream that would pass it. A stream starts with credit for
 a whole outbox, so a small call never waits for a grant. Past that, the driver
 grants write credit up to the room left in the stream's outbox, over a channel
 of `CREDITS_QUEUED_MAX` grants. `poll_write` takes at most its credit and returns
-`Pending` at none, and the next grant wakes it. The shared command mailbox
+`Pending` at none, and the next grant wakes it. A writer that has credit
+leaves no waker behind, so a kept connection doesn't hold its last caller's
+task until a `SENDME` arrives. The shared command mailbox
 holds no more than a stream's credit, so a slow upload doesn't hold up another
 stream, its own reads or a close.
 
@@ -190,7 +192,8 @@ when it and the simulated disk end with different bytes.
 
 The upload checks send 3 MiB on one stream beside a small call on another
 isolation group, close the driver while a write waits for room, and cut every
-relay link while a write waits.
+relay link while a write waits. They also check that a stream keeps no waker
+from a small write that finished.
 
 The faults:
 

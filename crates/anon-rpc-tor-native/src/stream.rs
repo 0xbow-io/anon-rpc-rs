@@ -1,4 +1,4 @@
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, Waker};
 
 use anon_rpc_tor::client::StreamId;
 use anon_rpc_tor::kind::Kind;
@@ -50,6 +50,7 @@ pub struct TorStream {
     connected: bool,
     pending: Option<Command>,
     pending_len: usize,
+    keeps_writer: bool,
 }
 
 impl TorStream {
@@ -60,6 +61,7 @@ impl TorStream {
         credits: mpsc::Receiver<usize>,
         credit: usize,
         alive: oneshot::Sender<()>,
+        keeps_writer: bool,
     ) -> TorStream {
         TorStream {
             id,
@@ -74,6 +76,7 @@ impl TorStream {
             connected: false,
             pending: None,
             pending_len: 0,
+            keeps_writer,
         }
     }
 
@@ -103,19 +106,30 @@ impl TorStream {
     }
 
     fn poll_credit(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), NetError>> {
+        let mut quiet = Context::from_waker(Waker::noop());
+        // Bound: the credit queue holds at most CREDITS_QUEUED_MAX grants.
         for _ in 0..=CREDITS_QUEUED_MAX {
-            match self.credits.poll_recv(cx) {
+            let polled = if self.keeps_writer {
+                self.credits.poll_recv(cx)
+            } else {
+                self.credits.poll_recv(&mut quiet)
+            };
+            match polled {
                 Poll::Ready(Some(more)) => self.credit = self.credit.saturating_add(more),
-                Poll::Ready(None) if self.credit == 0 => {
-                    return Poll::Ready(Err(NetError::Reset));
-                }
                 Poll::Ready(None) | Poll::Pending => break,
             }
         }
-        if self.credit == 0 {
-            return Poll::Pending;
+        if self.credit > 0 {
+            return Poll::Ready(Ok(()));
         }
-        Poll::Ready(Ok(()))
+        match self.credits.poll_recv(cx) {
+            Poll::Ready(Some(more)) => {
+                self.credit = self.credit.saturating_add(more);
+                Poll::Ready(Ok(()))
+            }
+            Poll::Ready(None) => Poll::Ready(Err(NetError::Reset)),
+            Poll::Pending => Poll::Pending,
+        }
     }
 
     fn poll_command(
