@@ -81,7 +81,12 @@ while let Some(output) = client.poll_output() {
   same tick. After a build timeout it launches at once, as Arti does.
   An open whose `BEGIN` can't be sent counts an attempt, closes that
   circuit and waits the same way.
-  The open's error carries the kind of the worst loss.
+  The open's error carries the kind of the worst loss, ranked as Arti
+  ranks the errors of one request (`tor-circmgr` 0.49 `err.rs`
+  `severity`). An open held while the bootstrap waits on a failure
+  counts that failure as a loss. An outage that ends just before the
+  open's 60 seconds then reports `TorAccessFailed`, not the timeout of
+  the circuit launched in the last moment.
 - Two spare exit circuits for port 443 are kept as Arti's preemptive
   builder keeps them (`tor-circmgr` 0.49 `lib.rs` and `mgr.rs`
   `get_or_launch`). Each look launches the missing ones, and a spare

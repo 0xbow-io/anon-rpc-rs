@@ -179,6 +179,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "An open made while the bootstrap waits starts it again at once.",
     },
     Canary {
+        name: "client-held-open-forgets-boot-failure",
+        sentence: "An open held while the bootstrap waits on a failure keeps no record of it, so its deadline reports a timeout instead.",
+    },
+    Canary {
         name: "client-held-open-outlives-wait",
         sentence: "An open made while the bootstrap waits has no deadline of its own.",
     },
