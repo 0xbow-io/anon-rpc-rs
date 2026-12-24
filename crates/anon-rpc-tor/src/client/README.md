@@ -105,9 +105,9 @@ while let Some(output) = client.poll_output() {
   circuits of `CIRCUITS_MAX`.
 - Directory requests accept `deflate, identity, x-zstd`. Arti also
   accepts `x-tor-lzma`, and a cache then sends the consensus in LZMA,
-  which it prefers to zstd for stored documents. On the consensus of
-  19 December 2026, LZMA saves 4% of the zstd size and takes about 25
-  times as long to decode, so the client leaves it out. An onion
+  which it prefers to zstd for stored documents. On the consensus in
+  `fixtures/dir-2026-12-19`, LZMA saves 4% of the zstd size and takes
+  about 25 times as long to decode, so the client leaves it out. An onion
   descriptor request is anonymized: as in Arti, it accepts only
   `deflate, identity` and refuses a zstd answer.
 - The client emits `Output::Span` for each bootstrap phase, directory
@@ -169,8 +169,7 @@ while let Some(output) = client.poll_output() {
   block at once, the cases Arti treats as fatal.
 - When every guard is down, an open waits and asks the guard manager
   again each second until a guard comes back or the open's 60 seconds
-  run out, as Arti's circuit manager does. It no longer fails at once
-  with `TransientFailure`.
+  run out, as Arti's circuit manager does.
 - When the microdescriptor backlog is done, the client retires every
   directory circuit no fetch is using and closes each channel that is
   left with no circuit. Arti keeps such circuits until they're ten
@@ -195,8 +194,7 @@ while let Some(output) = client.poll_output() {
   file's length. A failed write forgets the length, so the next write
   after a read is whole.
   Arti keeps microdescriptors in SQLite and drops those unlisted for
-  some days; before this log the file grew until it passed its 64 MiB
-  bound.
+  some days.
 - During bootstrap each state change is written at once. After it, a
   guard change is written at once, or `GUARD_WRITE_GAP_MS` (5 seconds)
   after the last guard write if that one was sooner. Build times are
@@ -372,13 +370,12 @@ while let Some(output) = client.poll_output() {
   empty history. A failed read maps to `FsPermissions`,
   `PersistentStateAccessFailed` or `CacheAccessFailed`. A failed write
   is logged as a span and the client goes on, as Arti does.
-
 - A channel pads as Arti's does at its default padding level. A channel
   starts its timer when it first carries an exit, onion directory,
   introduction or rendezvous circuit, and only on link protocol 5; a
   channel that carries directory circuits alone never pads. The timer
-  waits max(X, X) after the last cell the channel sent, with X uniform
-  from `nf_ito_low` to `nf_ito_high` (1,500 and 9,500 ms by default,
+  waits the larger of two draws of X after the last cell the channel
+  sent, with X uniform from `nf_ito_low` to `nf_ito_high` (1,500 and 9,500 ms by default,
   each at most 60,000), and then sends one `PADDING` cell. It draws a
   new wait only after a padding cell, and any cell the client sends
   restarts the wait, including one queued in the tick that finds the
