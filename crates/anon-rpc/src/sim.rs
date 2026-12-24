@@ -76,6 +76,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Closing the pool leaves its spares open.",
     },
     Canary {
+        name: "pool-forget-drops-the-close",
+        sentence: "A group handle closed and then dropped leaves its group open.",
+    },
+    Canary {
         name: "pool-spare-passed-over",
         sentence: "A group that needs a worker starts a new one although a spare is ready.",
     },

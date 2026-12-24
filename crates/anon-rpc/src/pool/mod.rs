@@ -132,7 +132,7 @@ pub(crate) enum Release {
     Answered(u64),
     EndReading(u64),
     Retired(AnonRpcWorker),
-    Forget(u64),
+    Forget { handle: u64, closed: bool },
 }
 
 impl WorkerPool {
@@ -213,6 +213,7 @@ impl WorkerPool {
             handle,
             key: key.to_owned(),
             idle_close,
+            closing: flags::Closing::new(),
         })))
     }
 
@@ -244,11 +245,16 @@ pub(crate) struct Group {
     handle: u64,
     key: String,
     idle_close: Option<Duration>,
+    closing: flags::Closing,
 }
 
 impl Drop for Group {
     fn drop(&mut self) {
-        offer(&self.channels.releases, Release::Forget(self.handle));
+        let forget = Release::Forget {
+            handle: self.handle,
+            closed: self.closing.is_closed(),
+        };
+        offer(&self.channels.releases, forget);
     }
 }
 
@@ -318,6 +324,7 @@ impl Group {
     }
 
     pub(crate) fn close(&self) {
+        self.closing.close();
         offer(&self.channels.mailbox, Command::CloseGroup(self.handle));
     }
 }
