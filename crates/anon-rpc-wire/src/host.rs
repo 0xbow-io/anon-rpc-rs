@@ -1,15 +1,30 @@
+#[cfg(loom)]
+use loom::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+#[cfg(not(loom))]
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::{
     future::{Future, poll_fn},
     pin::{Pin, pin},
-    sync::{
-        Arc, OnceLock,
-        atomic::{AtomicBool, AtomicU8, Ordering},
-    },
+    sync::{Arc, OnceLock},
     task::{Context, Poll, Waker},
 };
 
 use anon_rpc::{Body, BoxFuture, Error, ErrorCode};
 use channel::{mpsc, oneshot};
+
+#[cfg(loom)]
+macro_rules! loom_canary {
+    ($name:literal) => {
+        std::env::var_os("ANON_RPC_WIRE_LOOM_CANARY").is_some_and(|armed| armed == $name)
+    };
+}
+
+#[cfg(not(loom))]
+macro_rules! loom_canary {
+    ($name:literal) => {
+        false
+    };
+}
 
 pub const WAITERS_MAX: usize = 64;
 
@@ -180,22 +195,30 @@ struct Shared {
 
 pub struct RequestBody {
     sender: mpsc::Sender<Vec<u8>>,
+    ends: mpsc::Sender<u8>,
     shared: Arc<Shared>,
 }
 
 impl RequestBody {
     pub fn new() -> (Self, Body) {
         let (sender, receiver) = mpsc::channel(BODY_CHUNKS_MAX);
+        let (ends, end) = mpsc::channel(1);
         let shared = Arc::new(Shared {
             ended: AtomicU8::new(OPEN),
             failure: OnceLock::new(),
         });
         let chunks = Chunks {
             receiver,
-            shared: shared.clone(),
+            end,
+            ended: None,
             done: false,
         };
-        (Self { sender, shared }, Body::from_stream(chunks))
+        let writer = Self {
+            sender,
+            ends,
+            shared,
+        };
+        (writer, Body::from_stream(chunks))
     }
 
     pub fn fetch_failure(&self) -> FetchFailure {
@@ -215,11 +238,15 @@ impl RequestBody {
         if data.is_empty() {
             return Ok(());
         }
-        self.sender.clone().send(data).await.map_err(|_| {
-            self.shared.failure.get().cloned().unwrap_or_else(|| {
-                Error::new(ErrorCode::Cancelled, "the request no longer reads its body")
-            })
-        })
+        if self.sender.clone().send(data).await.is_ok() {
+            return Ok(());
+        }
+        if loom_canary!("a-refused-write-waits-for-its-fetch") {
+            std::future::pending::<()>().await;
+        }
+        Err(self.shared.failure.get().cloned().unwrap_or_else(|| {
+            Error::new(ErrorCode::Cancelled, "the request no longer reads its body")
+        }))
     }
 
     pub fn finish(&self) {
@@ -236,7 +263,8 @@ impl RequestBody {
                 .ended
                 .compare_exchange(OPEN, how, Ordering::AcqRel, Ordering::Acquire);
         if ended.is_ok() {
-            let _ = self.sender.try_send(&mut Some(Vec::new()));
+            let sent = self.ends.try_send(&mut Some(how));
+            assert!(sent.is_ready(), "the one end finds its queue empty");
         }
     }
 }
@@ -249,8 +277,30 @@ impl Drop for RequestBody {
 
 struct Chunks {
     receiver: mpsc::Receiver<Vec<u8>>,
-    shared: Arc<Shared>,
+    end: mpsc::Receiver<u8>,
+    ended: Option<u8>,
     done: bool,
+}
+
+impl Chunks {
+    fn watch_end(&mut self, cx: &mut Context<'_>) {
+        if self.ended.is_none()
+            && let Poll::Ready(how) = self.end.poll_recv(cx)
+        {
+            self.ended = Some(how.unwrap_or(ABANDONED));
+        }
+    }
+
+    fn end(&mut self, how: u8) -> Poll<Option<Result<Vec<u8>, Error>>> {
+        self.done = true;
+        if how == FINISHED || loom_canary!("an-abandoned-body-reads-as-complete") {
+            return Poll::Ready(None);
+        }
+        Poll::Ready(Some(Err(Error::new(
+            ErrorCode::NetworkError,
+            "request body stream failed",
+        ))))
+    }
 }
 
 impl anon_rpc::Stream for Chunks {
@@ -260,28 +310,25 @@ impl anon_rpc::Stream for Chunks {
         if self.done {
             return Poll::Ready(None);
         }
-        // Bound: each pass takes one queued chunk; only `end` queues an empty one, and it
-        // runs once, so a second empty pass cannot follow the first.
-        let closed = loop {
-            match self.receiver.poll_recv(cx) {
-                Poll::Ready(Some(data)) if !data.is_empty() => return Poll::Ready(Some(Ok(data))),
-                Poll::Ready(Some(_)) => {}
-                Poll::Ready(None) => break true,
-                Poll::Pending => break false,
+        let late = loom_canary!("a-body-ends-before-its-last-piece");
+        if !late {
+            self.watch_end(cx);
+        }
+        match self.receiver.poll_recv(cx) {
+            Poll::Ready(Some(data)) => Poll::Ready(Some(Ok(data))),
+            Poll::Ready(None) => {
+                self.watch_end(cx);
+                let how = self.ended.unwrap_or(ABANDONED);
+                self.end(how)
             }
-        };
-        match self.shared.ended.load(Ordering::Acquire) {
-            OPEN if !closed => Poll::Pending,
-            FINISHED => {
-                self.done = true;
-                Poll::Ready(None)
-            }
-            _ => {
-                self.done = true;
-                Poll::Ready(Some(Err(Error::new(
-                    ErrorCode::NetworkError,
-                    "request body stream failed",
-                ))))
+            Poll::Pending => {
+                if late {
+                    self.watch_end(cx);
+                }
+                match self.ended {
+                    Some(how) => self.end(how),
+                    None => Poll::Pending,
+                }
             }
         }
     }

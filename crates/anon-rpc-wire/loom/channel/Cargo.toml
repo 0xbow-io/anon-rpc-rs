@@ -1,0 +1,17 @@
+[package]
+name = "channel"
+version = "0.0.0"
+description = "The channel crate's source, built with loom's atomics for the host models."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "channel"
+path = "../../../../libs/channel/crates/channel/src/lib.rs"
+
+[target.'cfg(loom)'.dependencies]
+loom = { version = "=0.7.3", features = ["futures"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)'] }

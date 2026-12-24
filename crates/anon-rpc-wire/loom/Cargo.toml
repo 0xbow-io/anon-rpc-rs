@@ -1,0 +1,27 @@
+[package]
+name = "anon-rpc-wire-loom"
+version = "0.0.0"
+description = "Runs loom models of the host module's request body over every interleaving of its writer, its reader and its fetch."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "host"
+path = "../src/host.rs"
+
+[dependencies]
+anon-rpc = { package = "anon-rpc-loom-body", path = "anon-rpc" }
+channel = { path = "channel" }
+
+[target.'cfg(loom)'.dependencies]
+loom = { version = "=0.7.3", features = ["futures"] }
+
+[workspace]
+members = [".", "anon-rpc", "channel", "poll-loop"]
+
+[profile.test]
+opt-level = 3
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)'] }

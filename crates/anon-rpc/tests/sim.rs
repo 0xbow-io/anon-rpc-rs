@@ -31,6 +31,7 @@ const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const HUNT_COUNT: u64 = 256;
 const SETTLE_MS: u64 = 1_000;
 const WITHIN_MS: u64 = 100;
+const CLOSED_WITHIN_MS: u64 = 10;
 const EVENTS_MAX: u32 = 4096;
 const REPORTS_MAX: u32 = 256;
 const READ_BYTES: usize = 4096;
@@ -1149,6 +1150,27 @@ fn spawn_pool_calls(
     calls
 }
 
+async fn close_and_free(
+    net: &Arc<dyn Net>,
+    pool: &WorkerPool,
+    all: &Mutex<Vec<AnonRpcWorker>>,
+) -> Result<(), String> {
+    let group = pool.group("closing").expect("an open pool");
+    let Ok(index) = who(&group, Request::get("http://rpc.sim/who/0")).await else {
+        return Ok(());
+    };
+    group.close();
+    drop(group);
+    sleep(net, CLOSED_WITHIN_MS).await;
+    let served = all.lock().unwrap().get(index as usize).cloned();
+    if served.is_some_and(|worker| !worker.closed_for_tests()) {
+        return Err(format!(
+            "worker {index} stayed open after its group closed and its handle was freed"
+        ));
+    }
+    Ok(())
+}
+
 fn run_pool(seed: u64, canary: Option<&str>) -> Outcome {
     let world = world(seed, canary);
     let net = world.net();
@@ -1173,15 +1195,17 @@ fn run_pool(seed: u64, canary: Option<&str>) -> Outcome {
         while let Some(report) = received.recv().await {
             reports.push(report);
         }
+        let freed = close_and_free(&check_net, &pool, &all).await;
         pool.close();
         sleep(&check_net, SETTLE_MS).await;
         let workers = all.lock().unwrap().clone();
-        (reports, open_workers(&check_net, &workers).await)
+        (reports, freed, open_workers(&check_net, &workers).await)
     });
     let (count, most_alive) = (started.count(), started.most_alive());
     let judged = finished
         .map_err(|error| error.to_string())
-        .and_then(|(reports, open)| {
+        .and_then(|(reports, freed, open)| {
+            freed?;
             judge_budget(count, most_alive, max_workers, &open)?;
             judge_pool_late(late, &late_ends.lock().unwrap())?;
             judge_pool(seed, &reports, late.is_some())
@@ -2594,6 +2618,10 @@ fn pool_seeds_catch_canaries() {
         (
             "pool-close-keeps-spares",
             "stayed open after the pool closed",
+        ),
+        (
+            "pool-forget-drops-the-close",
+            "stayed open after its group closed",
         ),
     ] {
         catches("pool", run_pool, canary, reason);

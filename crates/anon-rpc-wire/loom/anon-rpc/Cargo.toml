@@ -1,0 +1,14 @@
+[package]
+name = "anon-rpc-loom-body"
+version = "0.0.0"
+description = "The body, error and value modules of anon-rpc, which the host module reads and writes through."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "anon_rpc"
+path = "lib.rs"
+
+[dependencies]
+poll-loop = { package = "poll-loop-loom-seam", path = "../poll-loop" }

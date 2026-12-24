@@ -159,6 +159,8 @@ async fn workers() -> Result<(), anon_rpc::Error> {
 
 Both return an ordinary `AnonRpcWorker`, so they serve `tower` and alloy clients as any worker does. Their `accept_log` fails with `unsupported`. When the budget is spent, a group that needs a worker waits, first come, first served. The least recently used group gives up its worker to it after that worker's calls and response bodies finish, or `call_timeout` after the group gave up its place. That group's later calls then wait for a place in turn. Which traffic shares a group is yours to decide.
 
+Closing a group's handle closes the group, also when the handle is dropped at once. The pool reads its queue of releases, where a drop's message goes, before its mailbox, where the close goes, so the drop's message carries the close too. The handle keeps its close in a relaxed flag: the drop of the last reference to a handle comes after every close made through any reference to it.
+
 They supervise each call as follows:
 
 - **Call deadline.** `call_timeout` runs from the worker being ready to the end of the response body. A call with no response head by then fails with `timeout`, and counts against the route if it has no `isolationKey`; a body still open then fails with `timeout`, and the worker stays.

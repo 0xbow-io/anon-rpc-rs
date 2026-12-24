@@ -198,8 +198,13 @@ impl Pool {
                 }
             }
             Release::Retired(worker) => self.retired(&worker),
-            Release::Forget(handle) => {
-                self.aliases.remove(&handle);
+            Release::Forget { handle, closed } => {
+                let alias = self.aliases.remove(&handle);
+                if let Some(group) = alias.filter(|_| closed)
+                    && !sim_canary!("pool-forget-drops-the-close")
+                {
+                    self.close_group(group);
+                }
             }
         }
     }
