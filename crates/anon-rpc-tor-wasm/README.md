@@ -251,7 +251,9 @@ signature check. Each call must end as its server allows, no connection
 may carry two keys or two origins, no server may process a call twice,
 and a call the server read must carry no `torKind`. A lone call must not
 offer `h2`, and a later call must not wait on a handshake where its origin
-already chose HTTP/1.1. Each isolation key and origin must check the chain
+already chose HTTP/1.1. At the first timer of the first wave, `LATE_CALLS`
+more calls go out, and none may join a connection that has carried calls
+in silence for `PING_QUIET_MS`. Each isolation key and origin must check the chain
 exactly once in a burst while they fit in `KNOWN_CHAINS_MAX`; past it, an
 evicted chain is checked again, never more often than handshakes run.
 Later waves take the idle connections back, and each idle connection must

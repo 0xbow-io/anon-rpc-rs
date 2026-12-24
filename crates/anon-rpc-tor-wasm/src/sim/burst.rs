@@ -15,6 +15,7 @@ use crate::client::IDLE_AGE_MS;
 use crate::driver::{Action, CallId};
 use crate::http::{FetchError, Request, Scheme};
 use crate::known::{KNOWN_CHAINS_MAX, KnownChains};
+use crate::mux::PING_QUIET_MS;
 use crate::provider;
 use crate::route::{Order, Router, WAITERS_MAX};
 
@@ -30,6 +31,7 @@ pub const IDLE_WIRE_BYTES_MAX: u64 = 5_120;
 pub const IDLE_SHARED_BYTES_MAX: u64 = 16_384;
 pub const STEP_MS_MAX: u64 = 40;
 pub const LOSE_ONE_IN: u64 = 2;
+pub const LATE_CALLS: usize = 2;
 
 const SERVERS: [Server; 13] = [
     Server::Http2,
@@ -158,6 +160,7 @@ struct Conn {
     origin: u16,
     impostor: bool,
     down: VecDeque<u8>,
+    heard_ms: u64,
 }
 
 struct World<'p> {
@@ -173,6 +176,8 @@ struct World<'p> {
     gone: BTreeMap<u32, Conn>,
     impostor_calls: BTreeSet<CallId>,
     first_wave_conns: u32,
+    late: Vec<BurstCall>,
+    quiet_at_late: Vec<(u32, BTreeSet<u32>)>,
     handshakes: u32,
     digest: Digest,
 }
@@ -226,7 +231,9 @@ impl<'p> World<'p> {
             conns: BTreeMap::new(),
             gone: BTreeMap::new(),
             impostor_calls: BTreeSet::new(),
-            first_wave_conns: 0,
+            first_wave_conns: u32::MAX,
+            late: Vec::new(),
+            quiet_at_late: Vec::new(),
             handshakes: 0,
             digest: Digest(Digest::OFFSET),
         })
@@ -234,9 +241,12 @@ impl<'p> World<'p> {
 
     fn run(&mut self) -> Result<(), String> {
         let first = self.plan.calls.clone();
+        self.late = first.iter().take(LATE_CALLS).copied().collect();
         self.wave(&first)?;
+        self.late.clear();
         self.judge_calls(0)?;
-        self.first_wave_conns = self.accepted();
+        self.judge_quiet()?;
+        self.first_wave_conns = self.first_wave_conns.min(self.accepted());
         let first_warm = self.calls.len();
         let warm = self.plan.warm.clone();
         self.wave(&warm)?;
@@ -374,6 +384,7 @@ impl World<'_> {
                 origin,
                 impostor,
                 down: VecDeque::new(),
+                heard_ms: self.router.now_ms,
             },
         );
         conn
@@ -454,6 +465,7 @@ impl World<'_> {
                 };
                 self.router.now_ms = self.router.now_ms.max(at_ms);
                 self.digest.add(format!("wake {at_ms}").as_bytes());
+                self.fetch_late(&mut out);
                 self.router.tick(&mut out);
                 self.settle(out)?;
                 continue;
@@ -465,6 +477,7 @@ impl World<'_> {
             let Some(conn) = self.conns.get_mut(&id) else {
                 continue;
             };
+            conn.heard_ms = self.router.now_ms;
             let take = len.min(conn.down.len());
             let piece: Vec<u8> = conn.down.drain(..take).collect();
             self.digest.add(format!("{id} {take}").as_bytes());
@@ -501,6 +514,49 @@ impl World<'_> {
                 return Err(format!(
                     "call {index} {call:?} to a {server:?} server ended with {outcome:?}"
                 ));
+            }
+        }
+        Ok(())
+    }
+
+    fn fetch_late(&mut self, out: &mut Vec<Action>) {
+        let now_ms = self.router.now_ms;
+        let quiet: BTreeSet<u32> = self
+            .conns
+            .iter()
+            .filter(|(id, conn)| {
+                now_ms.saturating_sub(conn.heard_ms) >= PING_QUIET_MS
+                    && self.peer.received(**id).iter().any(|body| {
+                        tag(body)
+                            .and_then(|index| self.outcomes.get(usize::try_from(index).ok()?))
+                            .is_some_and(|outcome| *outcome == Outcome::Pending)
+                    })
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        if !self.late.is_empty() {
+            self.first_wave_conns = self.first_wave_conns.min(self.accepted());
+        }
+        for call in core::mem::take(&mut self.late) {
+            let index = u32::try_from(self.calls.len()).unwrap_or(u32::MAX);
+            self.quiet_at_late.push((index, quiet.clone()));
+            self.fetch(call, out);
+        }
+    }
+
+    fn judge_quiet(&self) -> Result<(), String> {
+        for (index, quiet) in &self.quiet_at_late {
+            for id in quiet {
+                let rode = self
+                    .peer
+                    .received(*id)
+                    .iter()
+                    .any(|body| tag(body) == Some(*index));
+                if rode {
+                    return Err(format!(
+                        "call {index} joined connection {id}, quiet for {PING_QUIET_MS} ms with calls open"
+                    ));
+                }
             }
         }
         Ok(())

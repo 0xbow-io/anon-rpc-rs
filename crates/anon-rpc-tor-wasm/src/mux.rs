@@ -154,7 +154,9 @@ impl Shared {
     }
 
     pub(crate) fn joinable(&self, now_ms: u64) -> bool {
-        let quiet = self.calls() > 0 && now_ms.saturating_sub(self.heard_ms) >= PING_QUIET_MS;
+        let quiet = self.calls() > 0
+            && now_ms.saturating_sub(self.heard_ms) >= PING_QUIET_MS
+            && !sim_canary!("wasm-h2-joins-quiet");
         let room = self.queued.len() < QUEUED_MAX;
         self.connection
             .as_ref()
