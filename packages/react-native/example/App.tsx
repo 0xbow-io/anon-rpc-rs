@@ -88,8 +88,11 @@ const cases: [string, () => Promise<string>][] = [
           });
           // What the facade hands the native module, and what the library's
           // ordered response fields become in a React Native Response. The
-          // library adds the empty user-agent (§9.1).
-          const sent = JSON.stringify([...(new Headers(request) as unknown as Iterable<[string, string]>), ["user-agent", ""]]);
+          // library adds the empty user-agent (§9.1), and asks for gzip when
+          // the call doesn't set accept-encoding (§9.2).
+          const fromHost = [...(new Headers(request) as unknown as Iterable<[string, string]>), ["user-agent", ""]];
+          const gzip = new Headers(request).has("accept-encoding") ? [] : [["accept-encoding", "gzip"]];
+          const sent = JSON.stringify([...fromHost, ...gzip]);
           const received = JSON.stringify(await reply.json());
           if (received !== sent) throw new Error(`${name}: the server received ${received}, not ${sent}`);
           const expected = JSON.stringify([...(new Headers(ordered) as unknown as Iterable<[string, string]>)]);
