@@ -222,6 +222,8 @@ opt-level = 1
 
 `accept_log` returns the worker's log entries one at a time: bootstrap progress, readiness, failure, and close. The worker keeps up to 1,000 undelivered entries and drops the oldest first.
 
+The `tor.*` spans come from the Tor client, so every worker on a shared client logs all of them, those of the other workers' streams included. A client feeds up to 64 subscriptions, one for each live worker and one for each bootstrap in progress; a worker that finds them taken logs none of its client's spans and bootstraps as before.
+
 ## Obsolete Tor software
 
 When the Tor network starts requiring a protocol that this release's Tor client lacks, the worker fails with `unsupported` and a message asking you to update, and so does every later call on it. So does every other worker on the same client. Your process keeps running.
