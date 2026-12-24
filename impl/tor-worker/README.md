@@ -11,14 +11,20 @@ directory a gateway serves, has the Tor client check it, and stores its
 documents in worker storage for the next start, with what the client
 fetches later over Tor. The Tor client then builds circuits
 through `CONNECT` tunnels on the same gateway. The worker signals ready,
-and takes calls, after a channel to one of its guards opens, as tor-js
-does.
+and takes calls, after a channel to one of its guards opens. tor-js also
+waits for a channel, to any relay.
 
-Each `fetch` call runs as HTTP/1.1 on a Tor stream, over TLS for `https`.
-The response body streams. The worker follows no redirects. Calls under
+Each `fetch` call runs on a Tor stream, over TLS for `https`. A call alone
+at its origin uses HTTP/1.1, and calls to the same isolation key and
+origin can share an HTTP/2 connection. A call that sets neither
+`Accept-Encoding` nor `Range` asks for gzip, and the worker hands the host
+the decoded body, as SPEC §9.2 states. The response body streams. The
+worker follows no redirects. Calls under
 different `anonOptions.isolationKey` values never share a circuit. A
 failed call's error carries `code` and, for a failure inside Tor,
-`torKind`.
+`torKind`. The [`anon-rpc-tor-wasm` README](../../crates/anon-rpc-tor-wasm/README.md)
+has the rules, the bounds and where the worker differs from Arti and
+tor-js.
 
 Every gateway exchange and `CONNECT` tunnel is a stream on one KPS
 connection per gateway, as in tor-js, so the page holds one WebRTC
@@ -65,8 +71,12 @@ npm run test:live:remote
 harness against a fake gateway on a real KPS peer. The gateway serves the
 directory in `crates/anon-rpc-tor/fixtures` and refuses every tunnel, so
 the client bootstraps but no guard channel opens, and the worker stays
-not ready. Set `CHROMIUM_PATH` to
-use a Chromium other than the one Playwright installs. `measure` times the
+not ready. Each boot must make one KPS connection to the gateway. A
+second boot must use the stored directory, and a third, with the
+worker's clock past the consensus's tolerance, must fetch the directory
+again. Playwright's clock doesn't reach a Web Worker, so the test pins
+the worker's clock in the bundle bytes it serves and hashes. Set
+`CHROMIUM_PATH` to use a Chromium other than the one Playwright installs. `measure` times the
 client's directory load in Node. `test:live` boots against the
 demonstration gateway in `adopters.json5`, or the one `GATEWAY` names, and
 asks a public Ethereum RPC, or the one `RPC` names, for `eth_chainId` over
