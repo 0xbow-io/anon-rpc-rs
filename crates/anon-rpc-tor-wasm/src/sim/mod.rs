@@ -192,6 +192,7 @@ pub struct Plan {
     pub quota_beside: Option<u64>,
     pub local: Option<(Refused, Scheme)>,
     pub drops: Option<Drops>,
+    pub quota_slack: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,6 +242,18 @@ fn drops(seed: u64, gateways: &[Fault]) -> Option<Drops> {
         archive: routes != 0,
         how,
     })
+}
+
+pub const QUOTA_SLACK_ONE_IN: u64 = 8;
+pub const QUOTA_SLACK_MAX: u64 = 16 * 1024;
+
+fn quota_slack(seed: u64) -> Option<u64> {
+    let mut drbg = drbg(seed, b'q');
+    (drbg.draw(QUOTA_SLACK_ONE_IN) == 0).then(|| drbg.draw(QUOTA_SLACK_MAX))
+}
+
+fn state_store(action: &Action) -> bool {
+    matches!(action, Action::Store { key, .. } if *key == GUARDS_KEY || *key == CBT_KEY)
 }
 
 const EARLY_ONE_IN: u64 = 4;
@@ -309,6 +322,7 @@ impl Plan {
             quota_beside,
             local: local(seed),
             drops,
+            quota_slack: quota_slack(seed),
         }
     }
 }
@@ -448,6 +462,7 @@ struct World<'f> {
     dropped: BTreeSet<Route>,
     archive_asks: Vec<u8>,
     gateway_ms: (Option<u64>, Option<u64>),
+    state_bytes_max: usize,
 }
 
 pub fn judge(seed: u64, fixture: &Fixture) -> Result<Verdict, String> {
@@ -547,6 +562,7 @@ impl<'f> World<'f> {
             dropped: BTreeSet::new(),
             archive_asks: Vec::new(),
             gateway_ms: (None, None),
+            state_bytes_max: 0,
         }
     }
 
@@ -558,7 +574,7 @@ impl<'f> World<'f> {
         let fits = self
             .store
             .quota_bytes
-            .is_none_or(|quota| quota >= self.fixture.archive.len());
+            .is_none_or(|quota| quota >= self.fixture.archive.len() + self.state_bytes_max);
         let stored = !self.plan.store_fails && !self.plan.removes_fail && fits;
         let settled = !self.marks.closed && self.storage_settled();
         archive_live || (self.outcome == Some("usable") && from_gateway && stored && settled)
@@ -761,13 +777,24 @@ impl World<'_> {
             self.handed.push(handed);
         }
         self.take_replies(driver);
+        let asks = driver.take_sim_state_asks();
+        let mut stores = 0;
         for _ in 0..crate::driver::ACTIONS_MAX {
             if self.marks.closed {
-                return Ok(());
+                // Bound: the driver queues at most ACTIONS_MAX actions, and each pass takes one.
+                while let Some(action) = driver.poll() {
+                    stores += usize::from(state_store(&action));
+                }
             }
             let Some(action) = driver.poll() else {
+                if stores < asks {
+                    return Err(String::from(
+                        "the client asked to store its guards or circuit times and the driver held the write back",
+                    ));
+                }
                 return Ok(());
             };
+            stores += usize::from(state_store(&action));
             let line = match &action {
                 Action::Write { stream, bytes } => format!("write {stream} {}", bytes.len()),
                 Action::Store { key, bytes } => format!("store {key} {}", bytes.len()),
@@ -950,6 +977,14 @@ impl World<'_> {
     fn store(&mut self, key: &'static str, bytes: Vec<u8>, usable: bool) -> Result<(), String> {
         if key == GUARDS_KEY || key == CBT_KEY {
             self.store.values.insert(key.to_string(), bytes);
+            if !self.second {
+                let held = [GUARDS_KEY, CBT_KEY]
+                    .iter()
+                    .filter_map(|key| self.store.values.get(*key))
+                    .map(Vec::len)
+                    .sum::<usize>();
+                self.state_bytes_max = self.state_bytes_max.max(held);
+            }
             let delay_ms = self.delay();
             let key = key.to_string();
             self.schedule(
@@ -1237,6 +1272,9 @@ fn first_store(plan: &Plan, fixture: &Fixture) -> Store {
             + SEGMENT_HEADER_LEN;
         let share = documents as u64 * beside / QUOTA_BESIDE_SCALE;
         store.quota_bytes = Some(fixture.archive.len() + usize::try_from(share).unwrap_or(0));
+    }
+    if let Some(slack) = plan.quota_slack {
+        store.quota_bytes = Some(fixture.archive.len() + usize::try_from(slack).unwrap_or(0));
     }
     store
 }

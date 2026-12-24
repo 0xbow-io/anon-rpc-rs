@@ -49,6 +49,12 @@ keep their own changelogs, and specification changes are in the
   failure and 16 rounds. With one gateway, one lost exchange ended the start with
   `network-error`. A gateway that serves a bad directory is still dropped
   at once, and the final failure keeps its code and message.
+- **Fixed: the browser Tor worker stores a fetched directory before new
+  microdescriptors.** While a page writes a directory's documents, the
+  client's microdescriptor appends wait until the consensus write
+  settles. Near a full storage quota, appends took the last room and the
+  consensus write failed, so every later page downloaded the directory
+  again. Guards and circuit-timeout state are still written at once.
 - **Fixed: the browser Tor worker re-arms a timer that fires early.** A
   `setTimeout` can fire before `Date.now()` reaches its target, and a set-back
   clock moves the target further. A gateway exchange whose deadline had not
