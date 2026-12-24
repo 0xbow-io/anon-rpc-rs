@@ -503,7 +503,8 @@ impl Task {
             return Ok(false);
         }
         if !self.accepting() {
-            let going = !self.shelf.is_current(self.keyed_epoch) || self.away;
+            let quiet = self.is_quiet() && !sim_canary!("mux-holds-calls-on-a-full-connection");
+            let going = quiet || !self.shelf.is_current(self.keyed_epoch) || self.away;
             if going {
                 self.refuse_queued(&gone());
             }

@@ -252,6 +252,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Calls queued on a connection that has gone quiet wait for it instead of going elsewhere.",
     },
     Canary {
+        name: "mux-holds-calls-on-a-full-connection",
+        sentence: "A call that waits for a stream on a quiet connection at its stream limit keeps waiting instead of going elsewhere.",
+    },
+    Canary {
         name: "shelf-ways-cross-keys",
         sentence: "The registry's ways share one bound of 64 across isolation keys, so one key's handshakes and remembered ways push out another key's.",
     },

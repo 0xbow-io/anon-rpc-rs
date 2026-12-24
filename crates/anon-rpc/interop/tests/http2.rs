@@ -64,13 +64,17 @@ const GROUP_ORIGIN: u16 = 21;
 const ALONE_ORIGIN: u16 = 22;
 const PING_ORIGIN: u16 = 23;
 const QUIET_ORIGIN: u16 = 24;
-const SERVERS: u16 = 25;
+const FULL_ORIGIN: u16 = 25;
+const SERVERS: u16 = 26;
 const PING_CANCEL_MS: u64 = 20_000;
 const PING_LATE_MS: u64 = 28_000;
 const QUIET_CANCEL_MS: u64 = 10_000;
 const QUIET_LATE_MS: u64 = 22_000;
 const QUIET_NEXT_MS: u64 = 22_500;
 const PING_JOIN_BOUND_MS: u64 = 2_000;
+const FULL_LATE_MS: u64 = 5_000;
+const FULL_CANCEL_MS: u64 = 25_000;
+const FULL_BOUND_MS: u64 = 18_000;
 const CROWD_BASE: u16 = 100;
 const CROWD_ORIGINS: u16 = 64;
 const CROWD_PAIR_MS: u64 = 10;
@@ -147,6 +151,7 @@ const HOSTILE_FRAMES: [&[u8]; 4] = [
     &[0, 0, 4, 5, 4, 0, 0, 0, 1, 0, 0, 0, 2],
 ];
 const EMPTY_SETTINGS: &[u8] = &[0, 0, 0, 4, 0, 0, 0, 0, 0];
+const TWO_STREAMS_SETTINGS: &[u8] = &[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 2];
 const CANARIES: &[(&str, &str)] = &[
     ("mux-shared-across-keys", "a connection carried two keys"),
     (
@@ -208,6 +213,10 @@ const CANARIES: &[(&str, &str)] = &[
     (
         "mux-holds-calls-behind-a-ping",
         "a call joined a connection",
+    ),
+    (
+        "mux-holds-calls-on-a-full-connection",
+        "a call waited for a stream on a connection quiet for 15 s",
     ),
     (
         "shelf-ways-cross-keys",
@@ -558,7 +567,7 @@ async fn connection(server: Arc<Server>, config: Arc<ServerConfig>, stream: Box<
             mute(&server, tls, index).await;
         }
         (_, true)
-            if (server.origin == PING_ORIGIN || server.origin == QUIET_ORIGIN)
+            if matches!(server.origin, PING_ORIGIN | QUIET_ORIGIN | FULL_ORIGIN)
                 && first_of(&server, index) =>
         {
             hush(&server, tls).await;
@@ -724,7 +733,12 @@ async fn mute(server: &Arc<Server>, tls: Box<ServerTls>, index: usize) {
 }
 
 async fn hush(server: &Server, mut tls: Box<ServerTls>) {
-    if tls.write_all(EMPTY_SETTINGS).await.is_err() || tls.flush().await.is_err() {
+    let settings = if server.origin == FULL_ORIGIN {
+        TWO_STREAMS_SETTINGS
+    } else {
+        EMPTY_SETTINGS
+    };
+    if tls.write_all(settings).await.is_err() || tls.flush().await.is_err() {
         return;
     }
     sleep(&server.net, MUTE_HOLD_MS).await;
@@ -1253,7 +1267,7 @@ fn crowd(net: &dyn Net, calls: &mut Vec<Call>) {
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
 
-fn patterns() -> [Pattern; 51] {
+fn patterns() -> [Pattern; 54] {
     [
         (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
         (LONE_ORIGIN, 0, 0, None, None, 0),
@@ -1327,6 +1341,9 @@ fn patterns() -> [Pattern; 51] {
             None,
             0,
         ),
+        (FULL_ORIGIN, 0, 0, Some(FULL_CANCEL_MS), None, 0),
+        (FULL_ORIGIN, 0, 0, Some(FULL_CANCEL_MS), None, 0),
+        (FULL_ORIGIN, FULL_LATE_MS, 0, None, None, 0),
     ]
 }
 
@@ -1876,6 +1893,17 @@ fn judge_quiet(seed: u64, plan: Plan, call: &Call, report: &Report) -> Result<()
     {
         return Err(format!(
             "a call joined a connection quiet for 15 s: {call:?} {report:?}"
+        ));
+    }
+    if clean(seed)
+        && !plan.shutdown
+        && call.origin == FULL_ORIGIN
+        && call.cancel_ms.is_none()
+        && (report.answer.is_err() || report.done_ms > FULL_BOUND_MS)
+        && !plan.resets(call.id)
+    {
+        return Err(format!(
+            "a call waited for a stream on a connection quiet for 15 s: {call:?} {report:?}"
         ));
     }
     Ok(())
