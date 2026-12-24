@@ -718,21 +718,10 @@ pub(crate) fn valid_nickname(nickname: &str) -> bool {
 }
 
 fn valid_hostname(hostname: &str) -> bool {
-    const HOSTNAME_LEN_MAX: usize = 253;
-    const LABEL_LEN_MAX: usize = 63;
-    let chars_ok = hostname
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.');
-    let labels_ok = hostname.split('.').all(|label| {
-        !label.is_empty()
-            && label.len() <= LABEL_LEN_MAX
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-    });
     let numeric = hostname
         .bytes()
         .all(|byte| byte.is_ascii_digit() || byte == b'.');
-    chars_ok && labels_ok && !hostname.is_empty() && hostname.len() <= HOSTNAME_LEN_MAX && !numeric
+    crate::target::is_hostname(hostname) && !numeric
 }
 
 fn routers<'a>(lexer: &mut Lexer<'a>) -> Result<Vec<RouterStatus<'a>>, ParseError> {

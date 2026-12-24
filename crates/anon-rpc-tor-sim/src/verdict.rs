@@ -1,14 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::IpAddr;
 
 use anon_rpc_tor::client::{Component, MD_FILE_WASTE_PERCENT_MAX};
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::path::params::NetParams;
 
 use crate::client::{
-    BESIDE_REQUEST, BESIDE_SLACK_MS, BOOT_MS_MAX, BOOT_RESTARTS_MAX, CONNECTS_PER_ATTEMPT_MAX,
-    DirectorySize, FALLBACKS, FALLBACKS_FROM, Fault, GUARDS, ONION_REQUEST, OPEN_END_SLACK_MS,
-    OPEN_TIMEOUT_MS, Outage, Outcome, Plan, READY_TIMEOUT_MS, RESTART_DELAY_MAX_MS,
-    RESTART_DELAY_MIN_MS, Verdict, Warm,
+    ADDRESSED_REQUEST, BESIDE_REQUEST, BESIDE_SLACK_MS, BOOT_MS_MAX, BOOT_RESTARTS_MAX,
+    CONNECTS_PER_ATTEMPT_MAX, DirectorySize, FALLBACKS, FALLBACKS_FROM, Fault, GUARDS,
+    LOCAL_REQUEST, ONION_REQUEST, OPEN_END_SLACK_MS, OPEN_TIMEOUT_MS, Outage, Outcome, Plan,
+    READY_TIMEOUT_MS, RESTART_DELAY_MAX_MS, RESTART_DELAY_MIN_MS, Verdict, Warm,
 };
 use crate::onion::Behavior as OnionBehavior;
 use crate::relay::Event;
@@ -101,7 +102,9 @@ fn check_boot_failure(outcome: &Outcome, kind: Kind) -> Result<(), String> {
             return Err(format!("request {request} failed {failed:?}, not {kind:?}"));
         }
     }
-    let opens = outcome.plan.opens.len() + usize::from(outcome.plan.onion.is_some());
+    let opens = outcome.plan.opens.len()
+        + usize::from(outcome.plan.onion.is_some())
+        + outcome.plan.addressed.len();
     if observed.failed.len() != opens {
         return Err(String::from("a request outlived the failed bootstrap"));
     }
@@ -157,8 +160,10 @@ fn check_wait(outcome: &Outcome, kind: Kind) -> Result<(), String> {
             "an open made during the wait started the bootstrap again at once",
         ));
     }
-    let opens =
-        outcome.plan.opens.len() + usize::from(outcome.plan.onion.is_some()) + observed.wait_opens;
+    let opens = outcome.plan.opens.len()
+        + usize::from(outcome.plan.onion.is_some())
+        + outcome.plan.addressed.len()
+        + observed.wait_opens;
     if observed.failed.len() != opens {
         return Err(format!(
             "{} of {opens} requests ended while the bootstrap waited",
@@ -436,6 +441,77 @@ fn check_opens_cut(
     Ok(())
 }
 
+fn names(begun: &str, host: &str) -> bool {
+    let bare = |text: &str| {
+        text.strip_prefix('[')
+            .and_then(|inner| inner.strip_suffix(']'))
+            .map_or_else(|| text.to_owned(), str::to_owned)
+    };
+    match (bare(begun).parse::<IpAddr>(), bare(host).parse::<IpAddr>()) {
+        (Ok(begun), Ok(host)) => begun == host,
+        _ => begun.eq_ignore_ascii_case(host),
+    }
+}
+
+fn check_addressed(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    let begun: Vec<&str> = observed
+        .events
+        .iter()
+        .chain(&observed.warm_events)
+        .filter_map(|event| match event {
+            Event::Begin { host, .. } => Some(host.as_str()),
+            _ => None,
+        })
+        .collect();
+    for (request, open) in (ADDRESSED_REQUEST..).zip(&outcome.plan.addressed) {
+        let as_given = format!("{}:{}", open.host, open.port);
+        if begun.contains(&as_given.as_str()) {
+            return Err(format!(
+                "an exit received a BEGIN for {as_given:?}, where Arti writes {:?}",
+                open.addrport
+            ));
+        }
+        if observed.opened.contains_key(&request) && !begun.contains(&open.addrport.as_str()) {
+            return Err(format!(
+                "{as_given:?} opened without a BEGIN for {:?}",
+                open.addrport
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_local(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    for (request, open) in (LOCAL_REQUEST..).zip(&outcome.plan.local) {
+        let target = (open.host.as_str(), open.port);
+        let began = observed
+            .events
+            .iter()
+            .chain(&observed.warm_events)
+            .any(|event| {
+                matches!(event, Event::Begin { host, .. }
+                if host.rsplit_once(':').is_some_and(|(begun, _)| names(begun, &open.host)))
+            });
+        if began {
+            return Err(format!(
+                "an exit received a BEGIN for local target {target:?}"
+            ));
+        }
+        match observed.local_failed.get(&request) {
+            Some(&(kind, 0)) if kind == open.kind => {}
+            other => {
+                return Err(format!(
+                    "local target {target:?} gave {other:?}, not {:?} at once",
+                    open.kind
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn check_isolation(outcome: &Outcome) -> Result<(), String> {
     let mut keys: BTreeMap<(usize, u32), &str> = BTreeMap::new();
     for event in &outcome.observed.events {
@@ -451,7 +527,15 @@ fn check_isolation(outcome: &Outcome) -> Result<(), String> {
         if *flags != 1 {
             return Err(format!("BEGIN flags {flags}, not IPV6_OKAY"));
         }
-        let key = host.split('-').next().unwrap_or_default();
+        let addressed =
+            outcome.plan.addressed.iter().any(|open| {
+                *host == open.addrport || *host == format!("{}:{}", open.host, open.port)
+            });
+        let key = if addressed {
+            "iso0"
+        } else {
+            host.split('-').next().unwrap_or_default()
+        };
         if let Some(other) = keys.insert(*circuit, key)
             && other != key
         {
@@ -1121,6 +1205,8 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
         Expect::StreamsCut(kind) => check_opens_cut(outcome, false, Some(kind)),
     }
     .and_then(|()| check_restart_waits(outcome))
+    .and_then(|()| check_local(outcome))
+    .and_then(|()| check_addressed(outcome))
     .and_then(|()| check_isolation(outcome))
     .and_then(|()| check_timeout_resets(outcome))
     .and_then(|()| check_congestion(outcome))
