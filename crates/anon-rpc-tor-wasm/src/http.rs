@@ -23,6 +23,7 @@ pub const REQUEST_HEADER_BYTES_MAX: usize = 64 << 10;
 pub const HOST_LEN_MAX: usize = 255;
 pub const INTERIMS_MAX: u8 = 8;
 pub const READ_CHUNK_LEN: usize = 16_384;
+pub const SMALL_READ_LEN: usize = 4_096;
 pub const PUMP_ROUNDS_MAX: usize = 4_096;
 pub const PLAIN_IN_LEN_MAX: usize = HEAD_BYTES_MAX + 4 * READ_CHUNK_LEN;
 pub const RESPONSE_HEADERS_MAX: usize = http1::HEADERS_MAX;
@@ -575,8 +576,17 @@ pub(crate) fn flush(tls: &mut Tls, out: &mut Vec<Step>) {
 }
 
 pub(crate) fn read_plain(tls: &mut Tls, plain_in: &mut Vec<u8>) -> Result<usize, FetchError> {
+    if !tls.has_plaintext() {
+        return tls.error().map_or(Ok(0), |error| Err(FetchError::Tls(error)));
+    }
+    let mut small = [0u8; SMALL_READ_LEN];
+    let read = tls.read(&mut small).map_err(FetchError::Tls)?;
+    push_plain(plain_in, small.get(..read).unwrap_or_default())?;
+    if read < SMALL_READ_LEN {
+        return Ok(read);
+    }
     let mut chunk = [0u8; READ_CHUNK_LEN];
-    let mut total = 0usize;
+    let mut total = read;
     // Bound: each pass drains up to READ_CHUNK_LEN of the record the client holds; PUMP_ROUNDS_MAX pass at most.
     for _ in 0..PUMP_ROUNDS_MAX {
         let read = tls.read(&mut chunk).map_err(FetchError::Tls)?;
