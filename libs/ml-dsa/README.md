@@ -72,7 +72,7 @@ Decompose takes the multiply-and-shift form of the Dilithium reference's `roundi
 
 ## Constant time
 
-Verification reads only public values: the public key, the message, the context and the signature. Its time depends on them, which reveals nothing that an observer doesn't already hold. The constant-time review page of the documentation site confirms that no secret enters any function.
+Verification reads only public values: the public key, the message, the context and the signature. Its time depends on them, which reveals nothing that an observer doesn't already hold. The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ml-dsa/constant-time-review) confirms that no secret enters any function.
 
 ## Test vectors
 
