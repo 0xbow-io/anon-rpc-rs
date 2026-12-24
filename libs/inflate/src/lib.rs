@@ -28,6 +28,10 @@ extern crate std;
 
 mod adler32;
 mod arch;
+#[cfg(feature = "fuzz")]
+pub mod canary;
+#[cfg(not(feature = "fuzz"))]
+mod canary;
 mod crc32;
 mod huffman;
 mod inflate;
@@ -37,6 +41,8 @@ use alloc::vec::Vec;
 use core::fmt;
 
 pub use inflate::Inflate;
+#[cfg(feature = "fuzz")]
+pub use inflate::PAIRS_AFTER_BYTES;
 
 #[cfg(feature = "checksums")]
 pub mod checksums {
@@ -57,6 +63,7 @@ pub mod checksums {
     }
 }
 
+pub const WINDOW_BYTES: usize = 32 << 10;
 const GROW_MIN_BYTES: usize = 4 << 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

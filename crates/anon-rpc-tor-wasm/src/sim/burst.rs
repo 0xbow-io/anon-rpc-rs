@@ -8,10 +8,12 @@ use std::vec::Vec;
 
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::rng::Drbg;
+use http1::sim::fixed_gzip;
 use tls_client::roots::Roots;
 
 use super::{Digest, Draw, Verdict, drbg};
 use crate::client::IDLE_AGE_MS;
+use crate::coding::{DECODED_HELD_BYTES_MAX, READ_BATCH_BYTES};
 use crate::driver::{Action, CallId};
 use crate::http::{FetchError, Request, Scheme};
 use crate::known::{KNOWN_CHAINS_MAX, KnownChains};
@@ -42,24 +44,100 @@ pub const SLOW_READ_EVERY_MS_MAX: u64 = 2_000;
 pub const LARGE_ANSWER_BYTES: usize = 1_536 * 1_024;
 pub const LARGE_MAGIC: [u8; 4] = *b"LRGE";
 pub const TOR_WINDOW_BYTES: u64 = 500 * 498;
-pub const READ_BATCH_BYTES: u64 = 32 * 1_024;
 pub const RECORD_BYTES_MAX: u64 = 16_384;
 pub const HTTP1_UNREAD_BYTES_MAX: u64 =
     UNREAD_BYTES_MAX + RELEASE_PIECE_BYTES as u64 + 2 * RECORD_BYTES_MAX + PIECE_BYTES_MAX;
 pub const H2_UNREAD_BYTES_MAX: u64 = http2::STREAM_WINDOW_BYTES_MAX as u64;
+pub const CODED_MAGIC: [u8; 4] = *b"GZIP";
+pub const CODED_LARGE_MAGIC: [u8; 4] = *b"LRGZ";
+pub const CODED_RESET_MAGIC: [u8; 4] = *b"GZRS";
+pub const CODED_EDGE_BYTES: usize = 64 * 1_024;
+pub const CODED_TAIL_BYTES: usize = 1_536 * 1_024;
+pub const CODED_ONE_IN: u64 = 4;
+pub const GZIP_LARGE_ONE_IN: u64 = 2;
+pub const GZIP_RESET_ONE_IN: u64 = 2;
+pub const GZIP_SLOW_ONE_IN: u64 = 2;
+pub const MATCH_DISTANCE_MAX: usize = 32 * 1_024;
+pub const SENT_CODED: &str = "x-sent-coded";
+pub const STILL_MS_MAX: u64 = 40 * IDLE_AGE_MS;
+pub const H2_ENCODED_HELD_BYTES_MAX: u64 = http2::STREAM_WINDOW_BYTES_MAX as u64;
+pub const HTTP1_ENCODED_HELD_BYTES_MAX: u64 = HTTP1_UNREAD_BYTES_MAX - UNREAD_BYTES_MAX;
 const TAG_BYTES: usize = 8;
 const MAGIC_END: usize = TAG_BYTES + LARGE_MAGIC.len();
+const MAGICS: [[u8; 4]; 4] = [
+    LARGE_MAGIC,
+    CODED_MAGIC,
+    CODED_LARGE_MAGIC,
+    CODED_RESET_MAGIC,
+];
+
+fn magic(request_body: &[u8]) -> Option<[u8; 4]> {
+    let at: [u8; 4] = request_body.get(TAG_BYTES..MAGIC_END)?.try_into().ok()?;
+    MAGICS.contains(&at).then_some(at)
+}
+
+fn coded_magic(request_body: &[u8]) -> bool {
+    magic(request_body).is_some_and(|at| at != LARGE_MAGIC)
+}
+
+fn noise(request_body: &[u8], salt: u64, len: usize) -> Vec<u8> {
+    let mut state = request_body.iter().fold(salt | 1, |state, byte| {
+        (state ^ u64::from(*byte)).rotate_left(9) | 1
+    });
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        })
+        .collect()
+}
 
 pub fn answer_of(request_body: &[u8]) -> Vec<u8> {
-    if request_body.get(TAG_BYTES..MAGIC_END) != Some(&LARGE_MAGIC[..]) {
-        return request_body.to_vec();
+    let repeated = || {
+        request_body
+            .iter()
+            .copied()
+            .cycle()
+            .take(LARGE_ANSWER_BYTES)
+    };
+    match magic(request_body) {
+        Some(LARGE_MAGIC) => repeated().collect(),
+        Some(CODED_LARGE_MAGIC | CODED_RESET_MAGIC) => {
+            let mut answer = noise(request_body, 1, CODED_EDGE_BYTES);
+            answer.extend(repeated());
+            answer.extend(noise(request_body, 2, CODED_TAIL_BYTES));
+            answer
+        }
+        _ => request_body.to_vec(),
     }
-    request_body
-        .iter()
-        .copied()
-        .cycle()
-        .take(LARGE_ANSWER_BYTES)
-        .collect()
+}
+
+pub struct Reply {
+    pub coded: bool,
+    pub data: Vec<u8>,
+    pub reset_at: Option<usize>,
+}
+
+pub fn reply_to(request_body: &[u8], gzip_asked: bool) -> Reply {
+    let answer = answer_of(request_body);
+    if !gzip_asked || !coded_magic(request_body) {
+        return Reply {
+            coded: false,
+            data: answer,
+            reset_at: None,
+        };
+    }
+    let period = request_body.len().max(1);
+    let distance = (MATCH_DISTANCE_MAX / period * period).max(1);
+    let data = fixed_gzip(&answer, distance);
+    let reset_at = (magic(request_body) == Some(CODED_RESET_MAGIC)).then_some(data.len() / 3);
+    Reply {
+        coded: true,
+        data,
+        reset_at,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,6 +211,45 @@ pub struct BurstPlan {
     pub abandon: bool,
     pub slow: Option<Slow>,
     pub abandon_early: bool,
+    pub gzip: GzipPlan,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GzipPlan {
+    pub seed: u64,
+    pub slow: bool,
+    pub large: Option<usize>,
+    pub reset: Option<usize>,
+}
+
+impl GzipPlan {
+    fn draw(seed: u64, calls: usize, slow: Option<Slow>) -> Self {
+        let mut drbg = drbg(seed, b'g');
+        let mut pick = |one_in: u64| {
+            let index = usize::try_from(drbg.draw(calls as u64)).unwrap_or(0);
+            let taken = slow.is_some_and(|slow| slow.call == index);
+            (drbg.draw(one_in) == 0 && !taken).then_some(index)
+        };
+        let large = pick(GZIP_LARGE_ONE_IN);
+        let reset = pick(GZIP_RESET_ONE_IN).filter(|index| Some(*index) != large);
+        Self {
+            seed: drbg.draw(u64::MAX),
+            slow: slow.is_some() && drbg.draw(GZIP_SLOW_ONE_IN) == 0,
+            large,
+            reset,
+        }
+    }
+
+    fn magic(&self, index: usize, slow: bool) -> Option<[u8; 4]> {
+        let small = (self.seed ^ index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 61;
+        match (slow, self.large == Some(index), self.reset == Some(index)) {
+            (true, _, _) if self.slow => Some(CODED_LARGE_MAGIC),
+            (true, _, _) => Some(LARGE_MAGIC),
+            (false, true, _) => Some(CODED_LARGE_MAGIC),
+            (false, false, true) => Some(CODED_RESET_MAGIC),
+            (false, false, false) => (small < 8 / CODED_ONE_IN).then_some(CODED_MAGIC),
+        }
+    }
 }
 
 impl BurstPlan {
@@ -164,9 +281,16 @@ impl BurstPlan {
             abandon: drbg.draw(ABANDON_ONE_IN) == 0,
             slow: None,
             abandon_early: false,
+            gzip: GzipPlan::default(),
         }
         .with_slow(&mut drbg)
         .with_early(&mut drbg)
+        .with_gzip(seed)
+    }
+
+    fn with_gzip(mut self, seed: u64) -> Self {
+        self.gzip = GzipPlan::draw(seed, self.calls.len(), self.slow);
+        self
     }
 
     fn wide(drbg: &mut Drbg) -> Self {
@@ -190,6 +314,7 @@ impl BurstPlan {
             abandon: false,
             slow: None,
             abandon_early: false,
+            gzip: GzipPlan::default(),
         }
     }
 
@@ -290,6 +415,15 @@ struct World<'p> {
     slow_next_ms: u64,
     late_at_ms: Option<u64>,
     finished_ms: BTreeMap<usize, u64>,
+    heads: BTreeMap<usize, Coded>,
+    encoded_held_max: BTreeMap<usize, u64>,
+    moved_ms: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Coded {
+    sent: bool,
+    kept: bool,
 }
 
 pub fn judge_burst(seed: u64, peer: &mut dyn Peer) -> Result<Burst, String> {
@@ -327,7 +461,8 @@ impl<'p> World<'p> {
                 .map_err(|error| format!("the peer's root was refused: {error:?}"))?;
         }
         let known = Rc::new(KnownChains::default());
-        let mut router = Router::new(&provider::SIM, Rc::clone(&known), peer.now_s() * 1_000);
+        let router_ms = peer.now_s() * 1_000;
+        let mut router = Router::new(&provider::SIM, Rc::clone(&known), router_ms);
         router.roots = Some(Arc::new(roots));
         Ok(Self {
             peer,
@@ -353,6 +488,9 @@ impl<'p> World<'p> {
             slow_next_ms: 0,
             late_at_ms: None,
             finished_ms: BTreeMap::new(),
+            heads: BTreeMap::new(),
+            encoded_held_max: BTreeMap::new(),
+            moved_ms: router_ms,
         })
     }
 
@@ -429,15 +567,16 @@ impl<'p> World<'p> {
             .collect();
         body[..4].copy_from_slice(&index.to_be_bytes());
         body[4..8].copy_from_slice(&u32::try_from(call.key).unwrap_or(0).to_be_bytes());
-        let large = self
+        let slow = self
             .plan
             .slow
             .is_some_and(|slow| slow.call == self.calls.len());
-        if large {
-            body.resize(body.len().max(MAGIC_END), 0);
-            body[TAG_BYTES..MAGIC_END].copy_from_slice(&LARGE_MAGIC);
-        } else if body.get(TAG_BYTES..MAGIC_END) == Some(&LARGE_MAGIC[..]) {
+        if magic(&body).is_some() {
             body[TAG_BYTES] ^= 1;
+        }
+        if let Some(magic) = self.plan.gzip.magic(self.calls.len(), slow) {
+            body.resize(body.len().max(MAGIC_END), 0);
+            body[TAG_BYTES..MAGIC_END].copy_from_slice(&magic);
         }
         let request = Request {
             method: "POST".to_string(),
@@ -560,14 +699,37 @@ impl World<'_> {
     }
 
     fn on_action(&mut self, action: Action) -> Result<(), String> {
+        let moved = matches!(
+            action,
+            Action::Respond { .. }
+                | Action::Body { .. }
+                | Action::CallFailed { .. }
+                | Action::Finish { .. }
+        );
+        if moved {
+            self.moved_ms = self.router.now_ms;
+        }
         let (call, next) = match action {
-            Action::Respond { call, status, .. } => (
+            Action::Respond {
                 call,
-                Outcome::Answered {
-                    status,
-                    body: Vec::new(),
-                },
-            ),
+                status,
+                headers,
+            } => {
+                let has = |wanted: &str| headers.iter().any(|(name, _)| name == wanted);
+                let coded = Coded {
+                    sent: has(SENT_CODED),
+                    kept: has("content-encoding") || has("content-length"),
+                };
+                self.heads
+                    .insert(usize::try_from(call).unwrap_or(usize::MAX), coded);
+                (
+                    call,
+                    Outcome::Answered {
+                        status,
+                        body: Vec::new(),
+                    },
+                )
+            }
             Action::Body { call, bytes } => {
                 let at = usize::try_from(call).unwrap_or(usize::MAX);
                 if let Some(Outcome::Answered { body, .. }) = self.outcomes.get_mut(at) {
@@ -608,6 +770,10 @@ impl World<'_> {
                 .map(|(id, _)| *id)
                 .collect();
             let mut out = Vec::new();
+            self.sample_held();
+            if self.router.now_ms.saturating_sub(self.moved_ms) > STILL_MS_MAX {
+                return Err(format!("no call moved for {STILL_MS_MAX} ms"));
+            }
             if waiting.is_empty() {
                 let router_ms = self.router.wake_ms();
                 let Some(at_ms) = router_ms
@@ -646,6 +812,18 @@ impl World<'_> {
             self.settle(out)?;
         }
         Err(format!("the burst ran past {BURST_STEPS_MAX} steps"))
+    }
+
+    fn sample_held(&mut self) {
+        for (index, body) in self.bodies.iter().enumerate() {
+            if !coded_magic(body) {
+                continue;
+            }
+            let call = CallId::try_from(index).unwrap_or(CallId::MAX);
+            let held = self.router.held_encoded_bytes(call) as u64;
+            let most = self.encoded_held_max.entry(index).or_default();
+            *most = (*most).max(held);
+        }
     }
 
     fn on_wake(&mut self, out: &mut Vec<Action>) -> Result<(), String> {
@@ -733,11 +911,21 @@ impl World<'_> {
                     "call {index} {call:?} was left waiting for a handshake"
                 ));
             }
+            let request = &self.bodies[index];
+            let coded_well = !coded_magic(request)
+                || self
+                    .heads
+                    .get(&index)
+                    .is_some_and(|coded| coded.sent && !coded.kept);
+            let reset = magic(request) == Some(CODED_RESET_MAGIC) && self.chose_h2(index);
             let fine = match outcome {
                 Outcome::Pending => server == Server::Mute && self.router.on_http1(id),
                 Outcome::Cancelled => true,
-                Outcome::Answered { status: 200, body } => *body == answer_of(&self.bodies[index]),
+                Outcome::Answered { status: 200, body } => {
+                    !reset && coded_well && *body == answer_of(request)
+                }
                 Outcome::Answered { .. } => false,
+                Outcome::Failed(FetchError::Reset(_)) if reset => true,
                 Outcome::Failed(FetchError::Tls(_)) => self.impostor_calls.contains(&id),
                 Outcome::Failed(error) => allowed(server, *error),
             };
@@ -779,19 +967,36 @@ impl World<'_> {
         }
     }
 
+    fn chose_h2(&self, index: usize) -> bool {
+        let tag = u32::try_from(index).unwrap_or(u32::MAX);
+        self.conn_of(tag)
+            .is_some_and(|id| self.peer.negotiated(id).is_some_and(|n| n.chose_h2))
+    }
+
     fn judge_reads(&self) -> Result<(), String> {
         for (&call, &most) in &self.unread_max {
-            let call_tag = u32::try_from(call).unwrap_or(u32::MAX);
-            let conn = self.conn_of(call_tag);
-            let h2 = conn.is_some_and(|id| self.peer.negotiated(id).is_some_and(|n| n.chose_h2));
-            let bound = if h2 {
-                H2_UNREAD_BYTES_MAX
-            } else {
-                HTTP1_UNREAD_BYTES_MAX
+            let h2 = self.chose_h2(call);
+            let decoded = self.heads.get(&call).is_some_and(|coded| coded.sent);
+            let bound = match (decoded, h2) {
+                (true, _) => DECODED_HELD_BYTES_MAX,
+                (false, true) => H2_UNREAD_BYTES_MAX,
+                (false, false) => HTTP1_UNREAD_BYTES_MAX,
             };
             if most > bound {
                 return Err(format!(
                     "call {call} held {most} unread bytes, over {bound}"
+                ));
+            }
+        }
+        for (&call, &most) in &self.encoded_held_max {
+            let bound = if self.chose_h2(call) {
+                H2_ENCODED_HELD_BYTES_MAX
+            } else {
+                HTTP1_ENCODED_HELD_BYTES_MAX
+            };
+            if most > bound {
+                return Err(format!(
+                    "call {call} held {most} encoded bytes, over {bound}"
                 ));
             }
         }

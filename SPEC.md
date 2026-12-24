@@ -426,6 +426,14 @@ export type AnonFetchResponse = {
 
 - When `body` is a streaming `ByteBody`, the call is **not complete** until the body stream closes or errors; `respond()` returning does not mark completion. A harness MUST keep the transfer alive until the body is fully drained or aborted.
 
+A native lane, and a worker that builds its own HTTP request, decode gzip for the host, as a browser's `fetch` does:
+
+- When the call's headers hold neither `Accept-Encoding` nor `Range`, in any letter case, the request MUST carry `Accept-Encoding: gzip`. A call that sets `Accept-Encoding` gets the response's bytes as they came.
+- The lane decodes a response to a request that carried that header when the response has a body and its `Content-Encoding` is one value, `gzip` or `x-gzip` in any letter case. The delivered body MUST then be the decoded bytes, and the delivered headers MUST omit `Content-Encoding` and `Content-Length`. A response with another coding or a list of codings, and a response with no body (to `HEAD`, or with status 204 or 304), is delivered as it came.
+- The decoder MUST read a body of several gzip members as their decoded bytes in order. A body that ends inside a member, or that holds a bad member or bytes after a member that don't start one, MUST fail with `protocol-error`.
+- Decoded bytes past 1 MiB that are also past 128 times the encoded bytes read MUST fail with `too-large`. The decoder MUST hold a bounded window, not the body.
+- A worker that passes the call to a browser's `fetch` gets this from the browser.
+
 ### 9.3 Anon options
 
 `anonOptions` is addressed to the worker, not the destination: it says how a call should be carried. The harness forwards it as a whole (§9.1), including keys it does not recognize, so a harness written against an earlier version of this specification still delivers options defined later.

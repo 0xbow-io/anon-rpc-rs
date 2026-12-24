@@ -3,15 +3,16 @@ use alloc::vec::Vec;
 use crate::adler32::adler32;
 use crate::crc32::crc32;
 use crate::huffman::{
-    Alphabet, CODE_BITS_MAX, DISTANCE_BASE, DISTANCE_EXTRA, DISTANCE_SYMBOLS, Decoded,
-    END_OF_BLOCK, FAST_BITS, Huffman, LENGTH_BASE, LENGTH_EXTRA, LITERAL_ENTRY, PAIR_BITS, Pairs,
-    entry_base, entry_byte, entry_ends_block, entry_extra, entry_is_literal, entry_is_special,
-    entry_used, index, pair_bytes, pair_count, pair_is_miss,
+    Alphabet, CODE_BITS_MAX, CODE_LENGTH_BITS_MAX, DISTANCE_BASE, DISTANCE_EXTRA, DISTANCE_SYMBOLS,
+    Decoded, END_OF_BLOCK, FAST_BITS, FIXED_DISTANCE_CODE, FIXED_LITERAL_CODE, Huffman,
+    LENGTH_BASE, LENGTH_EXTRA, LITERAL_ENTRY, PAIR_BITS, Pairs, entry_base, entry_byte,
+    entry_ends_block, entry_extra, entry_is_literal, entry_is_special, entry_used, index,
+    pair_bytes, pair_count, pair_is_miss,
 };
 use crate::output::{
     CHUNK_BYTES, CHUNKED_MATCH_MAX_BYTES, MATCH_MAX_BYTES, Output, copy_back, copy_chunks,
 };
-use crate::{Error, Status, Wrapper};
+use crate::{Error, Status, WINDOW_BYTES, Wrapper};
 
 const LITERALS_PER_REFILL: u32 = 4;
 const PAIR_LOOKUPS: u32 = 4;
@@ -28,8 +29,7 @@ const CODE_LENGTH_CODES: usize = 19;
 const LITERALS_MAX: u16 = 286;
 const DISTANCES_MAX: u16 = 30;
 const LENGTHS_MAX: usize = 320;
-const FIXED_LITERALS: usize = 288;
-const FIXED_DISTANCES: usize = 32;
+pub const PAIRS_AFTER_BYTES: usize = 8192;
 const ORDER: [u8; CODE_LENGTH_CODES] = [
     16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
 ];
@@ -43,7 +43,6 @@ const NAME: u16 = 0x0800;
 const COMMENT: u16 = 0x1000;
 const RESERVED_FLAGS: u16 = 0xe000;
 const _: () = assert!(LITERALS_MAX as usize + DISTANCES_MAX as usize <= LENGTHS_MAX);
-const _: () = assert!(FIXED_LITERALS <= LENGTHS_MAX);
 const _: () = assert!(REFILLED_BITS_MIN >= LITERALS_PER_REFILL * FAST_BITS);
 const _: () = assert!(REFILLED_BITS_MIN >= DISTANCE_BITS_MAX);
 const _: () = assert!(
@@ -64,6 +63,10 @@ const _: () = assert!(
 const _: () = assert!(FAST_WRITE_MAX_BYTES >= CHUNKED_MATCH_MAX_BYTES);
 const _: () = assert!(LENGTH_EXTRA_BITS_MAX == extra_bits_max(&LENGTH_EXTRA));
 const _: () = assert!(DISTANCE_EXTRA_BITS_MAX == extra_bits_max(&DISTANCE_EXTRA));
+const _: () = assert!(
+    DISTANCE_BASE[DISTANCE_SYMBOLS - 1] as usize + (1 << DISTANCE_EXTRA[DISTANCE_SYMBOLS - 1]) - 1
+        == WINDOW_BYTES
+);
 
 #[expect(
     clippy::indexing_slicing,
@@ -142,11 +145,12 @@ pub struct Inflate {
     distance: u32,
     check: u32,
     produced: u64,
+    block_start: u32,
+    after_long: bool,
     counts: Counts,
     have: u16,
     lengths: [u8; LENGTHS_MAX],
     fixed: bool,
-    codes: Huffman,
     literals: Huffman,
     distances: Huffman,
     pairs: Pairs,
@@ -165,11 +169,12 @@ impl Inflate {
             distance: 0,
             check: 0,
             produced: 0,
+            block_start: 0,
+            after_long: false,
             counts: Counts::default(),
             have: 0,
             lengths: [0; LENGTHS_MAX],
             fixed: false,
-            codes: Huffman::EMPTY,
             literals: Huffman::EMPTY,
             distances: Huffman::EMPTY,
             pairs: Pairs::EMPTY,
@@ -189,8 +194,8 @@ impl Inflate {
         let start = out.len();
         let held = u64::try_from(start).unwrap_or(u64::MAX);
         assert!(
-            held >= self.produced,
-            "the output holds the stream's earlier bytes"
+            held >= self.produced.min(WINDOW_BYTES as u64),
+            "the output holds the stream's last window of bytes"
         );
         out.reserve_exact(room_bytes);
         let mut output = Output {
@@ -441,6 +446,8 @@ impl Inflate {
             return Ok(Step::Wait);
         };
         self.last = header & 1 != 0;
+        self.after_long = self.block_shown() >= PAIRS_AFTER_BYTES;
+        self.block_start = self.produced_low();
         Ok(Step::Next(match header >> 1 {
             0 => Mode::Stored,
             1 => {
@@ -453,6 +460,14 @@ impl Inflate {
             }
             _ => return Err(Error::BlockType),
         }))
+    }
+
+    fn produced_low(&self) -> u32 {
+        u32::try_from(self.produced % (1 << u32::BITS)).unwrap_or(0)
+    }
+
+    fn block_shown(&self) -> usize {
+        index(self.produced_low().wrapping_sub(self.block_start))
     }
 
     fn stored(&mut self, input: &mut &[u8]) -> Flow {
@@ -489,16 +504,9 @@ impl Inflate {
             return;
         }
         self.fixed = true;
-        let mut lengths = [8u8; FIXED_LITERALS];
-        lengths.get_mut(144..256).unwrap_or_default().fill(9);
-        lengths.get_mut(256..280).unwrap_or_default().fill(7);
-        let literals = self.literals.build(&lengths, Alphabet::Literals);
-        self.pairs.build(&self.literals);
-        let distances = self
-            .distances
-            .build(&[5; FIXED_DISTANCES], Alphabet::Distances);
-        assert!(literals, "the fixed literal/length code is complete");
-        assert!(distances, "the fixed distance code is complete");
+        self.literals.clone_from(&FIXED_LITERAL_CODE);
+        self.distances.clone_from(&FIXED_DISTANCE_CODE);
+        self.pairs.stale();
     }
 
     #[expect(
@@ -536,7 +544,7 @@ impl Inflate {
             self.have += 1;
         }
         if !self
-            .codes
+            .distances
             .build(&self.lengths[..CODE_LENGTH_CODES], Alphabet::CodeLengths)
         {
             return Err(Error::CodeLengthsSet);
@@ -566,7 +574,9 @@ impl Inflate {
         if !self.literals.build(lengths, Alphabet::Literals) {
             return Err(Error::LiteralLengthsSet);
         }
-        self.pairs.build(&self.literals);
+        if !(self.pairs.useful() && crate::canary::planted(crate::canary::PAIRS_KEPT)) {
+            self.pairs.stale();
+        }
         let distances = rest.get(..total - literals).unwrap_or_default();
         if !self.distances.build(distances, Alphabet::Distances) {
             return Err(Error::DistancesSet);
@@ -577,7 +587,8 @@ impl Inflate {
     fn code_length_symbol(&mut self, input: &mut &[u8]) -> Option<(u16, u32)> {
         // Bound: each pass takes one more input byte, and a code has at most 15 bits.
         loop {
-            match self.codes.decode(self.hold, self.bits) {
+            let hold = self.hold % (1 << CODE_LENGTH_BITS_MAX);
+            match self.distances.decode(hold, self.bits) {
                 Decoded::Symbol(symbol, used) => return Some((symbol, used)),
                 Decoded::Invalid(used) => return Some((0, used)),
                 Decoded::More if self.need(input, self.bits + 1) => {}
@@ -744,6 +755,15 @@ impl Inflate {
             floor: out.at.saturating_sub(produced),
         };
         let start = out.at;
+        let shown = if self.after_long {
+            PAIRS_AFTER_BYTES
+        } else {
+            self.block_shown()
+        };
+        let mut pairs_at = self
+            .pairs
+            .due()
+            .then(|| start + PAIRS_AFTER_BYTES.saturating_sub(shown));
         // Bound: each pass writes up to its stop, which the readied bytes move on by 280 or
         // more, or takes input bytes, until fewer than 8 remain or the room runs short.
         let result = loop {
@@ -753,6 +773,14 @@ impl Inflate {
             out.at = run.to;
             out.ready(FAST_WRITE_MAX_BYTES);
             run.stop = out.end.min(out.bytes.len()) - FAST_WRITE_MAX_BYTES;
+            if let Some(at) = pairs_at {
+                if run.to >= at {
+                    self.pairs.build(&self.literals);
+                    pairs_at = None;
+                } else {
+                    run.stop = run.stop.min(at);
+                }
+            }
             match self.stretch(input, out.bytes.as_mut_slice(), &mut run) {
                 Ok(None) => {}
                 Ok(Some(mode)) => break Ok(mode),
@@ -787,7 +815,7 @@ impl Inflate {
             }
             local.refill(input);
             let entry = self.literals_run(bytes, &mut local);
-            if entry_is_literal(entry) {
+            if entry == LITERAL_ENTRY {
                 continue;
             }
             match self.fast_symbol(input, bytes, &mut local, entry) {

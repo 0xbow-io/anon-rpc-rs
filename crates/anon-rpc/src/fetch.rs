@@ -10,6 +10,7 @@ use crate::{
     Value,
     base::Base,
     client::{self, Answer, Conn, Halt, Head, Pump, Pumped, Transport, guarded},
+    coding,
     log::Phase,
     message::Parts,
     multiplex::{self, Drive, Mux, Reply, Started},
@@ -133,6 +134,7 @@ pub(crate) struct Trip {
     hops: u32,
     resends: u32,
     replayable: bool,
+    gzip: bool,
 }
 
 impl Trip {
@@ -140,12 +142,13 @@ impl Trip {
         let Request {
             method,
             url: _,
-            headers,
+            mut headers,
             body,
             redirect,
             fields: _,
         } = request;
         let replayable = body.full().is_some();
+        let gzip = coding::ask(&mut headers);
         Trip {
             method,
             headers,
@@ -156,6 +159,7 @@ impl Trip {
             hops: 0,
             resends: 0,
             replayable,
+            gzip,
         }
     }
 }
@@ -170,6 +174,7 @@ struct Exchanged {
     parts: Parts,
     answer: Answer,
     conn: Box<Conn>,
+    gunzip: bool,
 }
 
 pub(crate) async fn ticketed(context: &Context, ticket: Ticket) -> Result<Response, Error> {
@@ -273,7 +278,13 @@ fn resent(mut trip: Trip, error: Error) -> Result<Trip, Error> {
     Ok(trip)
 }
 
-fn answered(trip: Trip, status: u16, headers: Headers, body: Body) -> Response {
+fn answered(trip: Trip, status: u16, mut headers: Headers, body: Body) -> Response {
+    let has_body = trip.method != Method::HEAD && !matches!(status, 204 | 304);
+    let body = if coding::decodes(trip.gzip, &mut headers, has_body) {
+        coding::gunzipped(body)
+    } else {
+        body
+    };
     let parts = Parts {
         status,
         headers,
@@ -287,7 +298,15 @@ fn deliver(context: &Context, exchanged: Exchanged, term: oneshot::Receiver<Erro
         parts,
         answer,
         mut conn,
+        gunzip,
     } = exchanged;
+    let decoded = |body: Body| {
+        if gunzip {
+            coding::gunzipped(body)
+        } else {
+            body
+        }
+    };
     if let Some(settled) = client::settled(&mut conn, &answer.body) {
         let reusable = settled.keep_alive && conn.reusable && conn.inbox.is_empty();
         if settled.data.is_some() {
@@ -298,12 +317,12 @@ fn deliver(context: &Context, exchanged: Exchanged, term: oneshot::Receiver<Erro
             conn.term = Some(term);
             context.checkin(conn);
         }
-        return Response::from_parts(parts, body);
+        return Response::from_parts(parts, decoded(body));
     }
     let (pump, incoming) = client::incoming(Arc::clone(&context.shelf));
     let pumping = pumped(context.clone(), conn, answer.body, pump, term);
     let body = incoming.pumped_by(Box::pin(pumping));
-    Response::from_parts(parts, body)
+    Response::from_parts(parts, decoded(body))
 }
 
 async fn pumped(
@@ -327,7 +346,9 @@ async fn pumped(
     drop(pump);
 }
 
-fn finished(mut answer: Answer, conn: Box<Conn>, url: Url) -> Exchanged {
+fn finished(mut answer: Answer, conn: Box<Conn>, url: Url, gzip: bool) -> Exchanged {
+    let has_body = matches!(answer.body, http1::Body::More(_));
+    let gunzip = coding::decodes(gzip, &mut answer.headers, has_body);
     let parts = Parts {
         status: answer.status,
         headers: std::mem::take(&mut answer.headers),
@@ -337,6 +358,7 @@ fn finished(mut answer: Answer, conn: Box<Conn>, url: Url) -> Exchanged {
         parts,
         answer,
         conn,
+        gunzip,
     }
 }
 
@@ -505,10 +527,10 @@ fn start_mux(context: &Context, origin: &Origin, tls: Box<Tls>) -> (Mux, Box<mul
 
 fn after(trip: Trip, answer: Answer, conn: Box<Conn>) -> Result<Hop, Error> {
     if !is_redirect(answer.status) || trip.redirect == Redirect::Manual {
-        return Ok(Hop::Done(finished(answer, conn, trip.url)));
+        return Ok(Hop::Done(finished(answer, conn, trip.url, trip.gzip)));
     }
     match follow(trip, answer.status, &answer.headers)? {
-        Next::Done(trip) => Ok(Hop::Done(finished(answer, conn, trip.url))),
+        Next::Done(trip) => Ok(Hop::Done(finished(answer, conn, trip.url, trip.gzip))),
         Next::Follow(next) => Ok(Hop::Next(next)),
     }
 }

@@ -33,6 +33,7 @@ pub mod bootstrap;
 mod client;
 #[cfg(target_arch = "wasm32")]
 mod codec;
+mod coding;
 pub mod dirstore;
 mod dirwrite;
 pub mod driver;

@@ -2,7 +2,8 @@ use std::io::Write;
 
 use flate2::Compression;
 use flate2::write::{DeflateEncoder, ZlibEncoder};
-use inflate_decoder::Wrapper;
+use inflate_decoder::checksums::adler32;
+use inflate_decoder::{PAIRS_AFTER_BYTES, WINDOW_BYTES, Wrapper};
 
 use crate::draws::Draws;
 
@@ -10,8 +11,32 @@ const ORDER: [usize; 19] = [
     16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
 ];
 const PLAIN_LENGTHS: [usize; 6] = [0, 1, 300, 5000, 40_000, 70_000];
+const BLOCKS_MAX: usize = 24;
+const SHORT_BLOCK_BYTES_MAX: usize = 40;
+const LONG_BLOCK_BYTES_SPREAD: usize = 12_000;
+const MATCH_BYTES_MIN: usize = 3;
+const ALPHABET_SPAN_MAX: usize = 200;
+const MATCH_BYTES_SPREAD: usize = 256;
+const END_OF_BLOCK: usize = 256;
+const LENGTH_BASE: [usize; 29] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
+    163, 195, 227, 258,
+];
+const LENGTH_EXTRA: [u32; 29] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+];
+const DISTANCE_BASE: [usize; 30] = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+    2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+];
+const DISTANCE_EXTRA: [u32; 30] = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
+    13,
+];
+const ZLIB_HEADER: [u8; 2] = [0x78, 0x01];
+const GZIP_HEADER: [u8; 10] = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
 
-pub const KINDS: [&str; 8] = [
+pub const KINDS: [&str; 10] = [
     "valid",
     "bit-flipped",
     "byte-replaced",
@@ -20,6 +45,8 @@ pub const KINDS: [&str; 8] = [
     "any-zlib-header",
     "random-dynamic-table",
     "raw-input",
+    "fixed-blocks",
+    "many-flushes",
 ];
 
 pub fn plain(draws: &mut Draws) -> Vec<u8> {
@@ -133,6 +160,14 @@ pub fn stream(draws: &mut Draws, wrapper: Wrapper, raw: &[u8]) -> (usize, Vec<u8
             stream.truncate(if draws.below(2) == 0 { header } else { 0 });
             stream.extend_from_slice(raw);
         }
+        8 => {
+            let (data, deflate) = fixed_blocks(draws);
+            stream = wrapped(wrapper, &data, &deflate);
+        }
+        9 => {
+            let (data, deflate) = flushed(draws);
+            stream = wrapped(wrapper, &data, &deflate);
+        }
         _ => {}
     }
     (kind, stream)
@@ -241,4 +276,105 @@ fn dynamic_symbol(draws: &mut Draws, bits: &mut Bits) -> usize {
             1
         }
     }
+}
+
+fn block_bytes(draws: &mut Draws) -> usize {
+    if draws.below(3) == 0 {
+        PAIRS_AFTER_BYTES + draws.below(LONG_BLOCK_BYTES_SPREAD)
+    } else {
+        1 + draws.below(SHORT_BLOCK_BYTES_MAX)
+    }
+}
+
+fn fixed_blocks(draws: &mut Draws) -> (Vec<u8>, Vec<u8>) {
+    let mut bits = Bits::default();
+    let mut data = Vec::new();
+    let blocks = 1 + draws.below(BLOCKS_MAX);
+    for block in 0..blocks {
+        bits.put(u32::from(block + 1 == blocks), 1);
+        bits.put(1, 2);
+        let end = data.len() + block_bytes(draws);
+        // Bound: each pass adds one or more bytes up to the block's end.
+        while data.len() < end {
+            if data.len() >= MATCH_BYTES_MIN && draws.below(4) == 0 {
+                let distance = 1 + draws.below(data.len().min(WINDOW_BYTES));
+                let length = MATCH_BYTES_MIN + draws.below(MATCH_BYTES_SPREAD);
+                fixed_match(&mut bits, length, distance);
+                for _ in 0..length {
+                    data.push(data[data.len() - distance]);
+                }
+            } else {
+                let byte = draws.byte();
+                fixed_symbol(&mut bits, usize::from(byte));
+                data.push(byte);
+            }
+        }
+        fixed_symbol(&mut bits, END_OF_BLOCK);
+    }
+    (data, bits.bytes)
+}
+
+fn fixed_symbol(bits: &mut Bits, symbol: usize) {
+    let symbol = u32::try_from(symbol).expect("a fixed symbol");
+    match symbol {
+        0..144 => bits.code(0x30 + symbol, 8),
+        144..256 => bits.code(0x190 + symbol - 144, 9),
+        256..280 => bits.code(symbol - 256, 7),
+        _ => bits.code(0xc0 + symbol - 280, 8),
+    }
+}
+
+fn fixed_match(bits: &mut Bits, length: usize, distance: usize) {
+    let code = LENGTH_BASE
+        .iter()
+        .rposition(|&base| base <= length)
+        .expect("a length code");
+    fixed_symbol(bits, 257 + code);
+    let extra = u32::try_from(length - LENGTH_BASE[code]).expect("extra bits");
+    bits.put(extra, LENGTH_EXTRA[code]);
+    let code = DISTANCE_BASE
+        .iter()
+        .rposition(|&base| base <= distance)
+        .expect("a distance code");
+    bits.code(u32::try_from(code).expect("five bits"), 5);
+    let extra = u32::try_from(distance - DISTANCE_BASE[code]).expect("extra bits");
+    bits.put(extra, DISTANCE_EXTRA[code]);
+}
+
+fn flushed(draws: &mut Draws) -> (Vec<u8>, Vec<u8>) {
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::new(draws.bits(10)));
+    let mut data = Vec::new();
+    for _ in 0..=draws.below(BLOCKS_MAX) {
+        let (first, span) = (draws.byte(), 2 + draws.below(ALPHABET_SPAN_MAX));
+        let piece: Vec<u8> = (0..block_bytes(draws))
+            .map(|_| {
+                let skewed = draws.below(span);
+                first.wrapping_add(u8::try_from(draws.below(skewed + 1)).expect("a byte"))
+            })
+            .collect();
+        encoder.write_all(&piece).expect("written");
+        encoder.flush().expect("flushed");
+        data.extend(piece);
+    }
+    (data, encoder.finish().expect("finished"))
+}
+
+fn wrapped(wrapper: Wrapper, data: &[u8], deflate: &[u8]) -> Vec<u8> {
+    let mut stream = Vec::new();
+    match wrapper {
+        Wrapper::Zlib => {
+            stream.extend_from_slice(&ZLIB_HEADER);
+            stream.extend_from_slice(deflate);
+            stream.extend_from_slice(&adler32(1, data).to_be_bytes());
+        }
+        Wrapper::Gzip => {
+            stream.extend_from_slice(&GZIP_HEADER);
+            stream.extend_from_slice(deflate);
+            let mut crc = flate2::Crc::new();
+            crc.update(data);
+            stream.extend_from_slice(&crc.sum().to_le_bytes());
+            stream.extend_from_slice(&u32::try_from(data.len()).expect("short").to_le_bytes());
+        }
+    }
+    stream
 }

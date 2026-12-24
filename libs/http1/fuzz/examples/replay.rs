@@ -1,8 +1,9 @@
-use http1_fuzz::{CLASSES, Counts, check_chunked, check_head};
+use http1_fuzz::{CLASSES, Counts, check_chunked, check_gunzip, check_head};
 
 const DEFAULT_SEED: u64 = 1;
 const DEFAULT_INPUTS: u64 = 200_000;
 const INPUT_BYTES_MAX: u64 = 256;
+const GUNZIP_EVERY: u64 = 20;
 
 struct Rng(u64);
 
@@ -62,9 +63,10 @@ fn run(seed: u64, inputs: u64) -> Counts {
     let mut counts = Counts::default();
     committed("head", check_head, &mut counts);
     committed("chunked", check_chunked, &mut counts);
+    committed("gunzip", check_gunzip, &mut counts);
     let mut rng = Rng(seed);
     let mut data = Vec::new();
-    for _ in 0..inputs {
+    for index in 0..inputs {
         let len = rng.next_u64() % (INPUT_BYTES_MAX + 1);
         data.clear();
         data.push(rng.next_u64().to_le_bytes()[0]);
@@ -78,6 +80,9 @@ fn run(seed: u64, inputs: u64) -> Counts {
         }));
         check_head(&data, &mut counts);
         check_chunked(&data, &mut counts);
+        if index.is_multiple_of(GUNZIP_EVERY) {
+            check_gunzip(&data, &mut counts);
+        }
     }
     counts
 }

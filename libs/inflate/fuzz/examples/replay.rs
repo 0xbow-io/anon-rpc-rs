@@ -1,6 +1,6 @@
 use inflate_decoder_fuzz::check::SEED_BYTES;
 use inflate_decoder_fuzz::draws::Draws;
-use inflate_decoder_fuzz::{CANARIES, CHECKS, Counts, KINDS, check, outcome_names};
+use inflate_decoder_fuzz::{CANARIES, CHECKS, Counts, KINDS, PLANTS, check, outcome_names};
 
 const DEFAULT_SEED: u64 = 1;
 const DEFAULT_INPUTS: u64 = 2_000;
@@ -72,6 +72,11 @@ fn report(seed: u64, inputs: u64, counts: &Counts) {
         assert!(armed > 0, "canary {name} was never armed");
         assert_eq!(armed, fired, "canary {name} fired on every arming");
         println!("canary    {name:<22} armed {armed} fired {fired}");
+    }
+    for (k, (name, _)) in PLANTS.iter().enumerate() {
+        let (planted, caught) = (counts.planted[k], counts.caught[k]);
+        assert!(caught > 0, "plant {name} was never caught");
+        println!("plant     {name:<22} planted {planted} caught {caught}");
     }
     println!(
         "replay ok: seed {seed}, {} inputs, digest {:016x}, run twice, compared with zlib-rs",

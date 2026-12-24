@@ -1,5 +1,5 @@
 use flate2::{FlushDecompress, Status as TheirStatus};
-use inflate_decoder::{Error, Inflate, Status, Wrapper, decompress};
+use inflate_decoder::{Error, Inflate, Status, WINDOW_BYTES, Wrapper, canary, decompress};
 
 use crate::draws::Draws;
 use crate::oracle::{Verdict, decompressor, fault_name, one_shot};
@@ -12,6 +12,7 @@ pub const CANARIES: [&str; 4] = [
     "fault-renamed",
     "cap-ignored",
 ];
+pub const PLANTS: [(&str, u8); 1] = [("pairs-kept-across-tables", canary::PAIRS_KEPT)];
 pub const OUTCOMES: usize = Error::ALL.len() + 1;
 const CALLS_MAX: usize = 20_000;
 const PIECE_MAX_BYTES: usize = 64;
@@ -28,6 +29,8 @@ pub struct Counts {
     pub outcomes: [u64; OUTCOMES],
     pub armed: [u64; CANARIES.len()],
     pub fired: [u64; CANARIES.len()],
+    pub planted: [u64; PLANTS.len()],
+    pub caught: [u64; PLANTS.len()],
     pub digest: u64,
 }
 
@@ -40,6 +43,8 @@ impl Default for Counts {
             outcomes: [0; OUTCOMES],
             armed: [0; CANARIES.len()],
             fired: [0; CANARIES.len()],
+            planted: [0; PLANTS.len()],
+            caught: [0; PLANTS.len()],
             digest: FNV_OFFSET,
         }
     }
@@ -114,6 +119,21 @@ pub fn check(data: &[u8], counts: &mut Counts) {
     feed(&mut draws, wrapper, &stream, counts);
     counts.evaluated[1] += 1;
     one_shot_check(&mut draws, wrapper, &stream, counts);
+    plants(wrapper, &stream, counts);
+}
+
+fn plants(wrapper: Wrapper, stream: &[u8], counts: &mut Counts) {
+    let right = Verdict::of(decompress(wrapper, stream, usize::MAX));
+    if !matches!(right, Verdict::Decoded { .. }) {
+        return;
+    }
+    for (at, (_, bug)) in PLANTS.iter().enumerate() {
+        canary::plant(*bug);
+        let planted = Verdict::of(decompress(wrapper, stream, usize::MAX));
+        canary::plant(canary::NONE);
+        counts.planted[at] += 1;
+        counts.caught[at] += u64::from(planted != right);
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -159,6 +179,7 @@ fn feed(draws: &mut Draws, wrapper: Wrapper, stream: &[u8], counts: &mut Counts)
             "call-by-call differs from zlib-rs on {wrapper:?} {stream:02x?}"
         );
         counts.absorb(&ours_call.given);
+        slide(draws, &mut out);
         at += ours_call.taken;
         if ours_call.outcome != Ok(false) || (piece == 0 && ours_call.given.is_empty()) {
             counts.absorb(format!("{:?}", ours_call.outcome).as_bytes());
@@ -166,6 +187,14 @@ fn feed(draws: &mut Draws, wrapper: Wrapper, stream: &[u8], counts: &mut Counts)
         }
     }
     panic!("the stream took more than {CALLS_MAX} calls");
+}
+
+fn slide(draws: &mut Draws, out: &mut Vec<u8>) {
+    if draws.below(2) == 0 {
+        return;
+    }
+    let kept = (WINDOW_BYTES + draws.below(WINDOW_BYTES)).min(out.len());
+    out.drain(..out.len() - kept);
 }
 
 fn one_shot_check(draws: &mut Draws, wrapper: Wrapper, stream: &[u8], counts: &mut Counts) {

@@ -7,6 +7,7 @@ The http1 library has no release, and its API might change before 0.1.0.
 ### Added
 
 - `SET_BY_CLIENT` and `set_by_client`, the request fields a client writes itself or drops as hop-by-hop, so `anon-rpc` and the browser worker drop the same ones.
+- `offers_gzip`, `is_gzip` and `Gunzip`, which ask for a gzip response body when the caller leaves the coding open and decode it as it arrives, member after member, through a 32 KiB window, with `CodingError` for a corrupt, truncated or too large body. The `gunzip` fuzz target compares it with flate2's `MultiGzDecoder`.
 - `AwaitingHead`, `HeadRead`, `Body`, `BodyReader`, `BodyEnd` and `BodyError`, a response reader in typed states: it skips interim responses, frames the final one, and reads its body up to its last byte.
 - `parse_head`, `ResponseHead` and `HeadError`, which read a response head as httparse 1.10.1 and hyper 1.13's client read it, under `HEAD_BYTES_MAX` and `HEADERS_MAX`.
 - `ResponseHead::headers` and `ResponseHead::values`, which give its header lines, and `ResponseHead::is_interim`, which names the 1xx responses that hyper skips.

@@ -1,5 +1,8 @@
+mod gunzip;
 mod hyper_oracle;
 mod model;
+
+pub use gunzip::check_gunzip;
 
 use http1::{
     AwaitingHead, Body, BodyEnd, BodyError, BodyFraming, ChunkedDecoder, ChunkedError,
@@ -7,7 +10,7 @@ use http1::{
     write_chunk, write_last_chunk,
 };
 
-pub const CLASSES: [&str; 17] = [
+pub const CLASSES: [&str; 24] = [
     "head complete",
     "head partial",
     "head refused",
@@ -25,6 +28,13 @@ pub const CLASSES: [&str; 17] = [
     "reader interim",
     "reader body done",
     "reader body closed",
+    "gunzip decoded",
+    "gunzip multi-member",
+    "gunzip header fields",
+    "gunzip empty",
+    "gunzip truncated",
+    "gunzip corrupt",
+    "gunzip too large",
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

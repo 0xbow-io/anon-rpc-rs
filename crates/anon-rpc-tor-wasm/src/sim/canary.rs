@@ -12,6 +12,22 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "gzip-asked-over-caller-coding",
+        sentence: "A call that sets Accept-Encoding or Range still gets Accept-Encoding: gzip added.",
+    },
+    Canary {
+        name: "gzip-keeps-length",
+        sentence: "A decoded gzip response keeps its Content-Encoding and Content-Length headers.",
+    },
+    Canary {
+        name: "gzip-truncated-ends-clean",
+        sentence: "A gzip body that ends inside a member ends as if it were whole.",
+    },
+    Canary {
+        name: "gzip-bomb-unbounded",
+        sentence: "A gzip body decodes without the decoded-size bound.",
+    },
+    Canary {
         name: "client-skip-signatures",
         sentence: "The client accepts a consensus whatever its signatures say.",
     },
@@ -185,6 +201,26 @@ pub const PEER_CANARIES: &[Canary] = &[
     Canary {
         name: "wasm-http1-reads-ahead",
         sentence: "An HTTP/1.1 call takes Tor bytes however far its reader falls behind.",
+    },
+    Canary {
+        name: "wasm-h2-asks-no-gzip",
+        sentence: "A call on HTTP/2 that leaves the coding open goes out without Accept-Encoding: gzip.",
+    },
+    Canary {
+        name: "wasm-gunzip-ignores-room",
+        sentence: "A gzip body decodes however far its reader falls behind.",
+    },
+    Canary {
+        name: "wasm-gunzip-room-under-batch",
+        sentence: "A gzip body waits for room smaller than the host's read report, so a reader that keeps up never gets more.",
+    },
+    Canary {
+        name: "wasm-h2-credits-decoded",
+        sentence: "An HTTP/2 stream that carries a gzip body grows its window by the decoded bytes its reader takes.",
+    },
+    Canary {
+        name: "wasm-h2-reset-reads-as-end",
+        sentence: "An HTTP/2 stream reset inside a gzip body ends the body as if the server had sent END_STREAM.",
     },
 ];
 

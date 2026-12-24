@@ -35,7 +35,7 @@ missing_safety_doc = "deny"
 default = ["tor"]
 tor = ["dep:anon-rpc-tor-native"]
 test-route = []
-sim = ["poll-loop/sim", "tls-stream/sim", "anon-rpc-tor-native?/sim"]
+sim = ["http1/sim", "poll-loop/sim", "tls-stream/sim", "anon-rpc-tor-native?/sim"]
 
 [dependencies]
 anon-rpc-tor-native = { path = "../anon-rpc-tor-native", optional = true }

@@ -55,11 +55,13 @@ const CLIENTS: [&str; 4] = ["anon-rpc", "hyper-h1", "hyper-alpn", "hyper-h2only"
 const NAMED_ONLY: [&str; 2] = ["anon-rpc-mt", "anon-rpc-host"];
 const MT_THREADS: usize = 4;
 const SETTLE_MS: u64 = 20;
-const SCENARIOS: [&str; 11] = [
+const SCENARIOS: [&str; 13] = [
     "one",
     "warm",
     "big",
     "big-h2",
+    "page",
+    "page-h2",
     "idle",
     "burst",
     "late",
@@ -68,7 +70,8 @@ const SCENARIOS: [&str; 11] = [
     "regroup",
     "lone-again",
 ];
-const OURS_ONLY: [&str; 2] = ["big-h2", "late"];
+const OURS_ONLY: [&str; 3] = ["big-h2", "page-h2", "late"];
+const PAGE_ENV: &str = "BURST_PAGE";
 
 fn calls_per_round(scenario: &str) -> u32 {
     if matches!(scenario, "burst" | "late") {
@@ -119,12 +122,14 @@ fn in_passes(scenario: &str) -> bool {
 }
 
 fn reused(scenario: &str) -> bool {
-    matches!(scenario, "warm" | "big" | "big-h2")
+    matches!(scenario, "warm" | "big" | "big-h2" | "page" | "page-h2")
 }
 
 fn path(scenario: &str) -> &'static str {
     if scenario.starts_with("big") {
         "big"
+    } else if scenario.starts_with("page") {
+        "page"
     } else {
         "rpc"
     }
@@ -133,9 +138,26 @@ fn path(scenario: &str) -> &'static str {
 fn expected(scenario: &str) -> usize {
     if scenario.starts_with("big") {
         BIG_BYTES
+    } else if scenario.starts_with("page") {
+        page().expect("BURST_PAGE names the page").plain.len()
     } else {
         RESPONSE.len()
     }
+}
+
+struct Page {
+    plain: Bytes,
+    gzip: Bytes,
+}
+
+fn page() -> Option<Page> {
+    let plain = std::env::var_os(PAGE_ENV)?;
+    let mut gzip = plain.clone();
+    gzip.push(".gz");
+    Some(Page {
+        plain: Bytes::from(std::fs::read(plain).expect("the page")),
+        gzip: Bytes::from(std::fs::read(gzip).expect("the page's gzip")),
+    })
 }
 
 fn rounds(scenario: &str) -> u32 {
@@ -148,7 +170,7 @@ fn rounds(scenario: &str) -> u32 {
     match scenario {
         "one" => ONE_ROUNDS,
         "warm" => WARM_ROUNDS,
-        "big" | "big-h2" => BIG_ROUNDS,
+        "big" | "big-h2" | "page" | "page-h2" => BIG_ROUNDS,
         "idle" => IDLE_ROUNDS,
         _ => BURST_ROUNDS,
     }
@@ -230,18 +252,25 @@ fn server_config() -> Arc<ServerConfig> {
 
 async fn handle(
     request: hyper::Request<Incoming>,
+    page: Option<Arc<Page>>,
 ) -> Result<hyper::Response<Full<Bytes>>, std::convert::Infallible> {
-    let big = request.uri().path() == "/big";
+    let path = request.uri().path().to_owned();
+    let gzip = request
+        .headers()
+        .get("accept-encoding")
+        .is_some_and(|coding| coding.as_bytes() == b"gzip");
     let _ = request.into_body().collect().await;
-    let body = if big {
-        Bytes::from(vec![b'0'; BIG_BYTES])
-    } else {
-        Bytes::from_static(RESPONSE)
+    let mut response = hyper::Response::builder().header("content-type", "application/json");
+    let body = match (path.as_str(), page) {
+        ("/big", _) => Bytes::from(vec![b'0'; BIG_BYTES]),
+        ("/page", Some(page)) if gzip => {
+            response = response.header("content-encoding", "gzip");
+            page.gzip.clone()
+        }
+        ("/page", Some(page)) => page.plain.clone(),
+        _ => Bytes::from_static(RESPONSE),
     };
-    Ok(hyper::Response::builder()
-        .header("content-type", "application/json")
-        .body(Full::new(body))
-        .expect("a response"))
+    Ok(response.body(Full::new(body)).expect("a response"))
 }
 
 fn start_servers(counts: &Arc<Counts>) -> Vec<u16> {
@@ -255,6 +284,7 @@ fn start_servers(counts: &Arc<Counts>) -> Vec<u16> {
         .map(|listener| listener.local_addr().expect("an address").port())
         .collect();
     let counts = Arc::clone(counts);
+    let page = page().map(Arc::new);
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(SERVER_THREADS)
@@ -270,6 +300,7 @@ fn start_servers(counts: &Arc<Counts>) -> Vec<u16> {
                     listener,
                     acceptor.clone(),
                     Arc::clone(&counts),
+                    page.clone(),
                 )));
             }
             for task in tasks {
@@ -280,11 +311,16 @@ fn start_servers(counts: &Arc<Counts>) -> Vec<u16> {
     ports
 }
 
-async fn accept(listener: tokio::net::TcpListener, acceptor: TlsAcceptor, counts: Arc<Counts>) {
+async fn accept(
+    listener: tokio::net::TcpListener,
+    acceptor: TlsAcceptor,
+    counts: Arc<Counts>,
+    page: Option<Arc<Page>>,
+) {
     while let Ok((socket, _)) = listener.accept().await {
         socket.set_nodelay(true).expect("no delay");
         counts.connections.fetch_add(1, Ordering::Relaxed);
-        let acceptor = acceptor.clone();
+        let (acceptor, page) = (acceptor.clone(), page.clone());
         let counted = Counted {
             inner: socket,
             counts: Arc::clone(&counts),
@@ -302,7 +338,7 @@ async fn accept(listener: tokio::net::TcpListener, acceptor: TlsAcceptor, counts
                 if request.uri().path() == "/last" {
                     asked.notify_one();
                 }
-                handle(request)
+                handle(request, page.clone())
             });
             let builder = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
             let mut serving = pin!(builder.serve_connection(TokioIo::new(tls), service));
@@ -517,7 +553,7 @@ impl Caller for Ours {
                     "late" | "warm-lone" | "warm-burst" if pass == 0 => 1,
                     "late" => count - 1,
                     "warm-burst" => *count,
-                    "big-h2" if origin == 0 && pass == 0 && round == u32::MAX => 2,
+                    "big-h2" | "page-h2" if origin == 0 && pass == 0 && round == u32::MAX => 2,
                     _ => u32::from(origin == 0 && pass == 0),
                 };
                 for _ in 0..count {
@@ -715,8 +751,9 @@ impl Caller for Theirs {
 }
 
 async fn drive<C: Caller>(caller: C, scenario: &str, timed: bool) -> String {
+    let wanted = expected(scenario);
     for size in caller.round(u32::MAX).await {
-        assert_eq!(size, expected(scenario));
+        assert_eq!(size, wanted);
     }
     if !timed {
         return String::from("setup");
@@ -728,7 +765,7 @@ async fn drive<C: Caller>(caller: C, scenario: &str, timed: bool) -> String {
             eprintln!("round {round}");
         }
         for size in caller.round(round).await {
-            assert_eq!(size, expected(scenario));
+            assert_eq!(size, wanted);
         }
     }
     let allocations = counting::allocations() - allocations;
@@ -1035,6 +1072,9 @@ fn main() {
     let only_scenario = arguments.get(1).map(String::as_str);
     for scenario in SCENARIOS {
         if only_scenario.is_some_and(|only| only.split(',').all(|one| one != scenario)) {
+            continue;
+        }
+        if scenario.starts_with("page") && std::env::var_os(PAGE_ENV).is_none() {
             continue;
         }
         for client in CLIENTS.iter().chain(&NAMED_ONLY) {

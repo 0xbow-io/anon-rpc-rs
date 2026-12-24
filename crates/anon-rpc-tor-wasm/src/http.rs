@@ -7,7 +7,8 @@ use core::net::IpAddr;
 use anon_rpc_tor::client::date_time;
 use anon_rpc_tor::kind::Kind;
 use http1::{
-    AwaitingHead, Body, BodyError, BodyReader, HEAD_BYTES_MAX, HeadError, HeadRead, RequestError,
+    ACCEPT_ENCODING, AwaitingHead, Body, BodyError, BodyReader, CodingError, GZIP, HEAD_BYTES_MAX,
+    HeadError, HeadRead, RequestError,
 };
 use tls_client::roots::Roots;
 use tls_client::{
@@ -35,6 +36,7 @@ const ALPN_HTTP1: &[&[u8]] = &[b"http/1.1"];
 const ALPN_BOTH: &[&[u8]] = &[ALPN_H2, b"http/1.1"];
 const ALPN_H2: &[u8] = b"h2";
 const METHODS_WITH_BODY: [&str; 3] = ["POST", "PUT", "PATCH"];
+pub(crate) const DROPPED_WHEN_DECODED: [&str; 2] = ["content-encoding", "content-length"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scheme {
@@ -69,6 +71,7 @@ pub enum FetchError {
     Body(BodyError),
     TooManyInterims,
     ResponseTooLarge,
+    Gunzip(CodingError),
     ClosedEarly,
     Tor(Kind),
     Lost(Kind),
@@ -84,11 +87,15 @@ impl FetchError {
     pub fn code(self) -> &'static str {
         match self {
             Self::BadHost | Self::BadHeaders | Self::Request(_) => "bad-request",
-            Self::BodyTooLarge | Self::HeadersTooLarge | Self::ResponseTooLarge => "too-large",
+            Self::BodyTooLarge
+            | Self::HeadersTooLarge
+            | Self::ResponseTooLarge
+            | Self::Gunzip(CodingError::TooLarge) => "too-large",
             Self::Tls(_)
             | Self::Head(_)
             | Self::Body(_)
             | Self::TooManyInterims
+            | Self::Gunzip(CodingError::Corrupt(_) | CodingError::Truncated)
             | Self::Stalled
             | Self::Http2(_)
             | Self::Stream(_) => "protocol-error",
@@ -121,6 +128,7 @@ pub enum Step {
     Head {
         status: u16,
         headers: Vec<(String, Vec<u8>)>,
+        coded: bool,
     },
     Body(Vec<u8>),
     Done,
@@ -166,10 +174,17 @@ enum Phase {
     Done,
 }
 
+#[derive(Clone, Copy)]
+enum Coding {
+    Left,
+    Asked,
+}
+
 pub(crate) struct Exchange {
     provider: &'static Provider,
     wire: Wire,
     request: Vec<u8>,
+    coding: Coding,
     reader: AwaitingHead,
     phase: Phase,
     plain_in: Vec<u8>,
@@ -198,7 +213,7 @@ pub(crate) fn check(request: &Request) -> Result<(), FetchError> {
     Ok(())
 }
 
-fn request_bytes(request: &Request) -> Result<Vec<u8>, FetchError> {
+fn request_bytes(request: &Request) -> Result<(Vec<u8>, bool), FetchError> {
     if request.body.len() > REQUEST_BODY_LEN_MAX {
         return Err(FetchError::BodyTooLarge);
     }
@@ -223,11 +238,15 @@ fn request_bytes(request: &Request) -> Result<Vec<u8>, FetchError> {
     if !request.body.is_empty() || METHODS_WITH_BODY.contains(&method) {
         headers.push(("Content-Length", length.as_bytes()));
     }
+    let gzip = asks_gzip(request);
+    if gzip {
+        headers.push((ACCEPT_ENCODING, GZIP));
+    }
     let mut out = Vec::new();
     http1::write_request_head(&mut out, method, &request.target, &headers)
         .map_err(FetchError::Request)?;
     out.extend_from_slice(&request.body);
-    Ok(out)
+    Ok((out, gzip))
 }
 
 #[expect(
@@ -276,7 +295,7 @@ impl Exchange {
         if request.host.is_empty() || request.host.len() > HOST_LEN_MAX || request.port == 0 {
             return Err(FetchError::BadHost);
         }
-        let bytes = request_bytes(request)?;
+        let (bytes, gzip) = request_bytes(request)?;
         let wire = match (request.scheme, trust) {
             (Scheme::Http, _) => Wire::Plain,
             (Scheme::Https, None) => return Err(FetchError::NoRoots),
@@ -291,6 +310,7 @@ impl Exchange {
             provider,
             wire,
             request: bytes,
+            coding: if gzip { Coding::Asked } else { Coding::Left },
             reader: AwaitingHead::for_method(&request.method),
             phase: Phase::Opening,
             plain_in: Vec::new(),
@@ -310,10 +330,12 @@ impl Exchange {
         request: &Request,
         provider: &'static Provider,
     ) -> Result<Self, FetchError> {
+        let (bytes, gzip) = request_bytes(request)?;
         Ok(Self {
             provider,
             wire,
-            request: request_bytes(request)?,
+            request: bytes,
+            coding: if gzip { Coding::Asked } else { Coding::Left },
             reader: AwaitingHead::for_method(&request.method),
             phase: Phase::Opening,
             plain_in: Vec::new(),
@@ -425,7 +447,7 @@ impl Exchange {
         let error = match (phase, kind) {
             (Phase::Done, _) => return,
             (Phase::Body(reader), None) => match reader.close() {
-                Ok(_) => return out.push(Step::Done),
+                Ok(_) => return self.done(false, out),
                 Err(_) if sim_canary!("http-truncated-ok") => return out.push(Step::Done),
                 Err(error) => FetchError::Body(error),
             },
@@ -519,14 +541,20 @@ impl Exchange {
                 used_bytes,
             } => {
                 self.plain_in.drain(..used_bytes.min(self.plain_in.len()));
+                let coded = matches!(self.coding, Coding::Asked)
+                    && matches!(body, Body::More(_))
+                    && http1::is_gzip(head.values("content-encoding"));
+                let dropped = coded && !sim_canary!("gzip-keeps-length");
                 let headers = head
                     .headers()
+                    .filter(|(name, _)| !dropped || !DROPPED_WHEN_DECODED.contains(name))
                     .take(RESPONSE_HEADERS_MAX)
                     .map(|(name, value)| (String::from(name), value.to_vec()))
                     .collect();
                 out.push(Step::Head {
                     status: head.status,
                     headers,
+                    coded,
                 });
                 match body {
                     Body::Done(end) => self.done(end.keep_alive, out),
@@ -554,9 +582,15 @@ impl Exchange {
     }
 
     fn done(&mut self, keep_alive: bool, out: &mut Vec<Step>) {
+        self.phase = Phase::Done;
         self.reusable = keep_alive;
         out.push(Step::Done);
     }
+}
+
+pub(crate) fn asks_gzip(request: &Request) -> bool {
+    let open = http1::offers_gzip(request.headers.iter().map(|(name, _)| name.as_str()));
+    open || sim_canary!("gzip-asked-over-caller-coding")
 }
 
 pub(crate) fn push_plain(plain_in: &mut Vec<u8>, bytes: &[u8]) -> Result<(), FetchError> {

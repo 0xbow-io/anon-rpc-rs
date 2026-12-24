@@ -8,8 +8,8 @@ use http2::{BodySent, Connection, Event, Loss, OpenError, Opened, RequestBody, S
 
 use crate::driver::CallId;
 use crate::http::{
-    FetchError, HANDSHAKE_STALL_MS, PUMP_ROUNDS_MAX, RESPONSE_HEADERS_MAX, Request, Step, Tls,
-    read_plain, tls_write,
+    DROPPED_WHEN_DECODED, FetchError, HANDSHAKE_STALL_MS, PUMP_ROUNDS_MAX, RESPONSE_HEADERS_MAX,
+    Request, Step, Tls, asks_gzip, read_plain, tls_write,
 };
 
 pub const PING_QUIET_MS: u64 = HANDSHAKE_STALL_MS / 2;
@@ -17,6 +17,8 @@ pub const QUEUED_MAX: usize = crate::client::CALLS_MAX;
 const LENGTH_DIGITS_MAX: usize = 20;
 const PING_PAYLOAD: [u8; 8] = *b"anon-rpc";
 const METHODS_WITH_BODY: [&str; 3] = ["POST", "PUT", "PATCH"];
+const STATUSES_WITHOUT_BODY: [u16; 2] = [204, 304];
+const ACCEPT_ENCODING: &str = "accept-encoding";
 
 const _: () = assert!(PING_QUIET_MS < HANDSHAKE_STALL_MS);
 
@@ -25,6 +27,7 @@ pub(crate) enum Note {
         call: CallId,
         status: u16,
         headers: Vec<(String, Vec<u8>)>,
+        coded: bool,
     },
     Body {
         call: CallId,
@@ -45,6 +48,8 @@ struct Slot {
     sent: Sent,
     request: Box<Request>,
     body: Option<(RequestBody, usize)>,
+    gzip_asked: bool,
+    coded: bool,
 }
 
 enum Owned {
@@ -177,7 +182,8 @@ impl Shared {
             return self.queued.push_back((call, request));
         }
         let start = self.out.len();
-        let opened = encode(connection, &request, &mut self.out);
+        let gzip_asked = asks_gzip(&request) && !sim_canary!("wasm-h2-asks-no-gzip");
+        let opened = encode(connection, &request, gzip_asked, &mut self.out);
         let (id, body) = match opened {
             Ok(Opened::Sent(id)) => (id, None),
             Ok(Opened::Sending(body)) => (body.stream(), Some((body, 0))),
@@ -199,6 +205,8 @@ impl Shared {
             sent: Sent::Queued { start },
             request,
             body,
+            gzip_asked,
+            coded: false,
         });
         self.send_bodies();
     }
@@ -288,19 +296,7 @@ impl Shared {
                 status,
                 headers,
                 end,
-            } => {
-                let Some(call) = self.call_of(stream) else {
-                    return;
-                };
-                notes.push(Note::Head {
-                    call,
-                    status,
-                    headers,
-                });
-                if end {
-                    self.settle(stream, notes);
-                }
-            }
+            } => self.on_head(stream, status, headers, end, notes),
             Owned::Data { stream, bytes, end } => self.on_data(stream, bytes, end, notes),
             Owned::Reset {
                 stream,
@@ -313,6 +309,42 @@ impl Shared {
                 }
             }
             Owned::Other => {}
+        }
+    }
+
+    fn on_head(
+        &mut self,
+        stream: StreamId,
+        status: u16,
+        mut headers: Vec<(String, Vec<u8>)>,
+        end: bool,
+        notes: &mut Vec<Note>,
+    ) {
+        let Some(slot) = self.slots.iter_mut().find(|slot| slot.id == stream) else {
+            return;
+        };
+        let has_body =
+            !end && slot.request.method != "HEAD" && !STATUSES_WITHOUT_BODY.contains(&status);
+        let encodings = headers
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("content-encoding"))
+            .map(|(_, value)| value.as_slice());
+        slot.coded = slot.gzip_asked && has_body && http1::is_gzip(encodings);
+        if slot.coded && !sim_canary!("gzip-keeps-length") {
+            headers.retain(|(name, _)| {
+                !DROPPED_WHEN_DECODED
+                    .iter()
+                    .any(|dropped| name.eq_ignore_ascii_case(dropped))
+            });
+        }
+        notes.push(Note::Head {
+            call: slot.call,
+            status,
+            headers,
+            coded: slot.coded,
+        });
+        if end {
+            self.settle(stream, notes);
         }
     }
 
@@ -345,6 +377,8 @@ impl Shared {
                 request: slot.request,
                 sent: true,
             });
+        } else if slot.coded && sim_canary!("wasm-h2-reset-reads-as-end") {
+            notes.push(Note::Done(slot.call));
         } else {
             notes.push(Note::Failed(slot.call, FetchError::Reset(code)));
         }
@@ -546,6 +580,7 @@ impl Shared {
 fn encode(
     connection: &mut Connection,
     request: &Request,
+    gzip_asked: bool,
     out: &mut Vec<u8>,
 ) -> Result<Opened, OpenError> {
     let mut digits = [0_u8; LENGTH_DIGITS_MAX];
@@ -558,6 +593,7 @@ fn encode(
         .filter(|(name, _)| !http1::set_by_client(name))
         .map(|(name, value)| (name.as_str(), value.as_slice()))
         .chain(length.map(|digits| ("content-length", digits)))
+        .chain(gzip_asked.then_some((ACCEPT_ENCODING, http1::GZIP)))
         .collect();
     let head = http2::Request {
         method: &request.method,

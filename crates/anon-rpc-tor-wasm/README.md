@@ -25,6 +25,7 @@ carry bytes, not to vouch for them.
 | `route`     | Puts each call on a shared HTTP/2 connection, an idle connection or a stream of its own.       |
 | `http`      | One HTTP/1.1 exchange on a Tor stream, over TLS for `https`, with `http1` and `tls-client`.    |
 | `mux`       | One HTTP/2 connection over TLS that carries many calls, with `http2`.                          |
+| `coding`    | Decodes a gzip body as its reader makes room, and counts the encoded bytes it took.            |
 | `roots`     | The Mozilla roots the TLS client trusts, a table built into the module from tls-stream's.      |
 | `provider`  | The TLS provider: entropy from the host, or a fixed fill in the simulator.                     |
 | `exports`   | The module's exports, over `libs/host-glue/crates/wasm-abi`.                                   |
@@ -209,6 +210,19 @@ response head, each body piece and the end go back to
 the worker as actions, so the response streams. The module follows no
 redirects: a `3xx` reaches the caller as it is.
 
+A call that sets neither `Accept-Encoding` nor `Range` goes out with
+`Accept-Encoding: gzip`, on HTTP/1.1 and HTTP/2 alike. When the response
+has a body and its `Content-Encoding` is `gzip` alone, the router decodes
+the body with the `Gunzip` decoder of `http1`, as the native lanes do,
+and the head it hands on lacks `Content-Encoding` and `Content-Length`. On
+HTTP/2 a response has a body when its head doesn't end the stream, the
+method isn't `HEAD` and the status isn't 204 or 304. A body cut inside a
+member or holding a bad one fails with `protocol-error`, and one that
+decodes past 1 MiB and 128 times its encoded bytes with `too-large`. A
+stream reset inside a member fails with `network-error`, never as a
+short body. A call that fails to decode never hands its connection on.
+SPEC §9.2 states the rule.
+
 A response body applies stream backpressure, as `SPEC.md` asks. The
 worker's body queue has a 128 KiB mark, and the worker reports the bytes
 its reader takes through `tor_bundle_read` in batches of 32 KiB. It sends
@@ -235,12 +249,56 @@ the module takes the next event only after the host drains its actions.
 - A slow reader is not a silent server: an HTTP/2 connection whose
   window is closed still sends its PING after 15 s, and the server
   answers it.
+- With gzip the host's reports count decoded bytes, while an HTTP/2
+  stream window and a Tor stream window count the encoded bytes the
+  server sent, and one encoded byte can decode to 128. The read window
+  with gzip below says how the counts meet.
 - The module can't tell a slow reader from a host that dropped the body.
   A body over 128 KiB that is dropped without being read or cancelled
   keeps its call slot and its stream until the worker stops. The worker
   holds the body's controller, so the stream is never collected and no
   finalizer can fire. A host that stops reading cancels the body or
   aborts the call's signal.
+
+### The read window with gzip
+
+`coding` decodes for both HTTP versions under one rule. The decoder takes
+encoded bytes only while the call's decoded bytes that the reader hasn't
+taken are at most `DECODED_ROOM_BYTES` (128 KiB). A window grows back only
+by the encoded bytes the decoder took, a `Taken` that only the decoder
+makes. The host's report of decoded bytes never credits an HTTP/2 stream
+that carries gzip.
+
+- **Decoded bytes held.** A step writes at most `DECODED_STEP_BYTES_MAX`
+  (32 KiB) and starts only within the room, so a call holds at most
+  `DECODED_HELD_BYTES_MAX` (160 KiB) decoded and unread. The decoder
+  asserts it.
+- **No credit past what was sent.** `Taken` counts bytes the decoder
+  consumed, and the decoder asserts that it consumed only bytes it was
+  given. An HTTP/2 stream window therefore stays at most
+  `http2::STREAM_WINDOW_BYTES_MAX`, and so do the encoded bytes a call
+  holds.
+- **No stall.** Encoded bytes wait without credit only while the decoded
+  bytes unread are past the room. The reader then has more than one
+  report's worth, `READ_BATCH_BYTES` (32 KiB), to take, so a report comes
+  and makes room. A const assertion keeps the room at least one report.
+  Bytes the decoder took are credited at once, those that decode to
+  nothing, such as a member's header, included.
+- **HTTP/1.1.** The Tor stream is still credited by the bytes the module
+  hands to the exchange, which are encoded, and the 4 MiB hold still
+  counts encoded Tor bytes. The pace starts when the decoded bytes unread
+  pass `UNREAD_BYTES_MAX`, the same mark as the room, so the decoder holds
+  at most what the exchange gave it since: one released piece and two TLS
+  records. `ENCODED_HELD_BYTES_MAX` (4 MiB) caps a decoder's encoded bytes
+  as the hold caps Tor bytes, with `internal`.
+- **The end.** A body whose end arrives while encoded bytes wait ends
+  when its reader has made room for them, and only then is a cut member
+  found.
+- **Native lanes** follow the same rule by pulling. `Gunzipped` takes
+  the next encoded piece from the body queue only after the caller took
+  the decoded bytes of the last, and the HTTP/2 window grows back as
+  pieces leave that queue. The native queue, its 4 MiB backlog and its
+  windows count encoded bytes, and the decoded bytes held are one step.
 
 An `anonOptions.isolationKey` maps to the client's `IsolationKey`, so
 calls under different keys never share a circuit. Calls without a key
@@ -400,7 +458,10 @@ then arms each canary and requires a committed seed to catch it. The
 canaries named `client-` live in the Tor client; the bundle arms them
 through `anon_rpc_tor::sim`. The HTTP seeds drive one exchange against a
 simulated server that frames its body by length, by chunks or by close,
-sends interim responses, and cuts or resets the stream. The stall seeds
+sends interim responses, and cuts or resets the stream. Some serve a gzip
+body from `http1::sim::gzip_peer`, with a read boundary inside each header
+field, several members, a cut or corrupt member or a bomb, and some calls
+set their own `Accept-Encoding` or `Range`. The stall seeds
 run HTTPS exchanges under one host timer that the client's wake times
 share. An exit answers late, stays silent or drops the stream. Each
 stalled handshake must end at its limit, and each client wake time must
@@ -467,7 +528,19 @@ heard nothing for `PING_QUIET_MS`. One plan in `SLOW_ONE_IN` (4) answers
 one call with 1.5 MiB that the host reads slowly, 8 to 16 KiB every 1 to
 2 s, so the read lasts well past 30 s. The host reads every other body
 as it arrives and reports the reads in batches of `READ_BATCH_BYTES`
-(32 KiB), as the worker does. A paced HTTP/1.1 stream gets no more than the Tor stream
+(32 KiB), as the worker does. Every request goes out with
+`Accept-Encoding: gzip`, and a server that sees it gzips some answers
+with fixed codes and marks them with `x-sent-coded`. One call in
+`CODED_ONE_IN` (4) gets a small gzip answer. Half the slow calls get a
+gzip answer instead, and half the plans give one more call, read as it
+arrives, a gzip answer of 64 KiB of noise, 1.5 MiB that compresses about
+80 to 1, and 1.5 MiB more noise. In half the plans one more call gets
+that answer cut a third of the way in by `RST_STREAM` on HTTP/2. Each
+gzip answer must read whole and without `Content-Encoding` or
+`Content-Length`, and the cut one must fail with a reset. A call holds at
+most `DECODED_HELD_BYTES_MAX` decoded bytes unread, and at most the stream
+window's 1 MiB of encoded bytes on HTTP/2 or `HTTP1_ENCODED_HELD_BYTES_MAX`
+on HTTP/1.1. A seed fails when no call moves for `STILL_MS_MAX` (10 min). A paced HTTP/1.1 stream gets no more than the Tor stream
 window until the module reports reads. No call may hold more unread
 bytes than its window allows, the slow call must be answered, and every
 other answered call on its HTTP/2 connection must end first. No call on an HTTP/2 connection may stay pending. Each isolation key and origin must check the chain

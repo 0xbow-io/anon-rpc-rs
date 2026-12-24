@@ -56,6 +56,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
+name = "flate2"
+version = "1.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
+dependencies = [
+ "zlib-rs",
+]
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -110,6 +119,7 @@ name = "http1"
 version = "0.1.0-alpha.0"
 dependencies = [
  "ct-hex",
+ "inflate-decoder",
 ]
 
 [[package]]
@@ -117,11 +127,13 @@ name = "http1-fuzz"
 version = "0.0.0"
 dependencies = [
  "bytes",
+ "flate2",
  "http",
  "http-body-util",
  "http1",
  "httparse",
  "hyper",
+ "inflate-decoder",
  "libfuzzer-sys",
 ]
 
@@ -149,6 +161,10 @@ dependencies = [
  "tokio",
  "want",
 ]
+
+[[package]]
+name = "inflate-decoder"
+version = "0.1.0-alpha.0"
 
 [[package]]
 name = "itoa"
@@ -229,3 +245,9 @@ checksum = "ec4cdd0dd910afe868b7ef477227d8d538b46b3075031afee8a9f2acb0a2ed0b"
 dependencies = [
  "try-lock",
 ]
+
+[[package]]
+name = "zlib-rs"
+version = "0.6.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14"
