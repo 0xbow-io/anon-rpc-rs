@@ -205,6 +205,7 @@ async fn drive(mut task: Box<Task>, trip: Trip) -> Reply {
     let now_ms = task.net.now_ms();
     let idle_ms = now_ms.saturating_sub(task.busy_ms);
     if (task.slots.is_empty() && idle_ms >= IDLE_AGE_MS)
+        || task.is_quiet()
         || !task.shelf.is_current(task.keyed_epoch)
         || !task.encodable()
     {
@@ -372,6 +373,7 @@ impl Task {
             && self.held == 0
             && self.opens.is_some()
             && self.accepting()
+            && !self.is_quiet()
     }
 
     pub(crate) fn reopen(&mut self) -> Mux {
@@ -472,12 +474,18 @@ impl Task {
     }
 
     fn is_unanswered(&self) -> bool {
-        self.pinged && !sim_canary!("mux-joins-a-pinged-connection")
+        self.pinged && !sim_canary!("mux-joins-a-quiet-connection")
+    }
+
+    fn is_quiet(&self) -> bool {
+        if sim_canary!("mux-joins-a-quiet-connection") {
+            return false;
+        }
+        self.pinged || self.net.now_ms().saturating_sub(self.heard_ms) >= PING_QUIET_MS
     }
 
     fn accepting(&self) -> bool {
         !self.away
-            && !self.is_unanswered()
             && self.shelf.is_current(self.keyed_epoch)
             && self.connection.as_ref().is_some_and(Connection::can_open)
     }
@@ -490,8 +498,10 @@ impl Task {
         if self.opens.is_none() {
             return Ok(false);
         }
-        if !self.accepting() {
-            let going = !self.shelf.is_current(self.keyed_epoch) || self.away;
+        let quiet = self.is_quiet();
+        if quiet || !self.accepting() {
+            let held = quiet && sim_canary!("mux-holds-calls-behind-a-ping");
+            let going = (quiet && !held) || !self.shelf.is_current(self.keyed_epoch) || self.away;
             if going {
                 self.refuse_queued(&gone());
             }
@@ -1364,7 +1374,11 @@ impl Stream for Incoming {
         }
         match std::mem::replace(&mut this.end, End::Complete) {
             End::Tail(tail) if !tail.is_empty() => Poll::Ready(Some(Ok(tail))),
-            End::Waiting(_) | End::Tail(_) | End::Complete => Poll::Ready(None),
+            End::Waiting(_) => {
+                this.end = End::Reported;
+                Poll::Ready(Some(Err(gone())))
+            }
+            End::Tail(_) | End::Complete => Poll::Ready(None),
             End::Reported => {
                 this.end = End::Reported;
                 Poll::Ready(None)

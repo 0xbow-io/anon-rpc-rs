@@ -63,9 +63,13 @@ const SHUT_ORIGIN: u16 = 20;
 const GROUP_ORIGIN: u16 = 21;
 const ALONE_ORIGIN: u16 = 22;
 const PING_ORIGIN: u16 = 23;
-const SERVERS: u16 = 24;
+const QUIET_ORIGIN: u16 = 24;
+const SERVERS: u16 = 25;
 const PING_CANCEL_MS: u64 = 20_000;
 const PING_LATE_MS: u64 = 28_000;
+const QUIET_CANCEL_MS: u64 = 10_000;
+const QUIET_LATE_MS: u64 = 22_000;
+const QUIET_NEXT_MS: u64 = 22_500;
 const PING_JOIN_BOUND_MS: u64 = 2_000;
 const CROWD_BASE: u16 = 100;
 const CROWD_ORIGINS: u16 = 64;
@@ -199,9 +203,10 @@ const CANARIES: &[(&str, &str)] = &[
         "mux-sends-a-dropped-call",
         "a cancelled call reached the server",
     ),
+    ("mux-joins-a-quiet-connection", "a call joined a connection"),
     (
-        "mux-joins-a-pinged-connection",
-        "a call joined a connection whose ping went unanswered",
+        "mux-holds-calls-behind-a-ping",
+        "a call joined a connection",
     ),
     (
         "shelf-ways-cross-keys",
@@ -551,7 +556,10 @@ async fn connection(server: Arc<Server>, config: Arc<ServerConfig>, stream: Box<
         (_, true) if server.origin == MUTE_ORIGIN && first_of(&server, index) => {
             mute(&server, tls, index).await;
         }
-        (_, true) if server.origin == PING_ORIGIN && first_of(&server, index) => {
+        (_, true)
+            if (server.origin == PING_ORIGIN || server.origin == QUIET_ORIGIN)
+                && first_of(&server, index) =>
+        {
             hush(&server, tls).await;
         }
         (role, true) => serve_h2(&server, tls, index, role).await,
@@ -1244,7 +1252,7 @@ fn crowd(net: &dyn Net, calls: &mut Vec<Call>) {
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
 
-fn patterns() -> [Pattern; 47] {
+fn patterns() -> [Pattern; 51] {
     [
         (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
         (LONE_ORIGIN, 0, 0, None, None, 0),
@@ -1304,6 +1312,10 @@ fn patterns() -> [Pattern; 47] {
         (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
         (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
         (PING_ORIGIN, PING_LATE_MS, 0, None, None, 0),
+        (QUIET_ORIGIN, 0, 0, Some(QUIET_CANCEL_MS), None, 0),
+        (QUIET_ORIGIN, 0, 0, Some(QUIET_CANCEL_MS), None, 0),
+        (QUIET_ORIGIN, QUIET_LATE_MS, 0, None, None, 0),
+        (QUIET_ORIGIN, QUIET_NEXT_MS, 0, None, None, 0),
         (UPLOAD_ORIGIN, 0, 0, None, None, UPLOAD_BYTES),
         (UPLOAD_ORIGIN, 0, 0, None, None, 0),
         (
@@ -1849,6 +1861,17 @@ fn judge_quiet(seed: u64, plan: Plan, call: &Call, report: &Report) -> Result<()
     {
         return Err(format!(
             "a call joined a connection whose ping went unanswered: {call:?} {report:?}"
+        ));
+    }
+    if clean(seed)
+        && !plan.shutdown
+        && call.origin == QUIET_ORIGIN
+        && call.cancel_ms.is_none()
+        && (report.answer.is_err() || report.done_ms > call.start_ms + PING_JOIN_BOUND_MS)
+        && !plan.resets(call.id)
+    {
+        return Err(format!(
+            "a call joined a connection quiet for 15 s: {call:?} {report:?}"
         ));
     }
     Ok(())

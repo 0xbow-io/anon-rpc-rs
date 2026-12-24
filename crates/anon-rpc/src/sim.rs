@@ -244,8 +244,12 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A call dropped while it waits for a stream is still sent.",
     },
     Canary {
-        name: "mux-joins-a-pinged-connection",
-        sentence: "A connection whose PING went unanswered takes new calls, and stays open after its last call leaves.",
+        name: "mux-joins-a-quiet-connection",
+        sentence: "A connection that has heard nothing for 15 s, or whose PING went unanswered, takes new calls, and stays open after its last call leaves.",
+    },
+    Canary {
+        name: "mux-holds-calls-behind-a-ping",
+        sentence: "Calls queued on a connection that has gone quiet wait for it instead of going elsewhere.",
     },
     Canary {
         name: "shelf-ways-cross-keys",
