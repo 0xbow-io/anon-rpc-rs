@@ -37,19 +37,19 @@ export function native<T>(f: () => T): T {
 }
 
 /** A `Response` whose body reads from `response` as the caller pulls. */
-function toResponse(response: Binding.NativeResponse, signal: AbortSignal): Response {
+function toResponse(response: Binding.NativeResponse, signal: AbortSignal | undefined): Response {
   // An abort that landed as the head arrived fails the fetch, as fetch does.
-  if (signal.aborted) {
+  if (signal?.aborted) {
     response.cancel();
     throw signal.reason;
   }
   const cancel = () => response.cancel();
-  const done = () => signal.removeEventListener("abort", cancel);
+  const done = () => signal?.removeEventListener("abort", cancel);
   let body: ReadableStream<Uint8Array> | null = null;
   if (NULL_BODY_STATUSES.includes(response.status)) {
     response.cancel();
   } else {
-    signal.addEventListener("abort", cancel, { once: true });
+    signal?.addEventListener("abort", cancel, { once: true });
     body = new ReadableStream<Uint8Array>(
       {
         async pull(controller) {
@@ -63,7 +63,7 @@ function toResponse(response: Binding.NativeResponse, signal: AbortSignal): Resp
             }
           } catch (error) {
             done();
-            controller.error(signal.aborted ? signal.reason : rpcError(error));
+            controller.error(signal?.aborted ? signal.reason : rpcError(error));
           }
         },
         cancel() {
@@ -94,6 +94,74 @@ async function upload(body: ReadableStream<Uint8Array>, call: Binding.FetchCall)
   }
 }
 
+/** The methods Fetch writes in uppercase from any letter case, and those it refuses. */
+const NORMALIZED_METHODS: ReadonlySet<string> = new Set(["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"]);
+const FORBIDDEN_METHODS: ReadonlySet<string> = new Set(["CONNECT", "TRACE", "TRACK"]);
+const METHOD_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const REDIRECTS: ReadonlySet<string> = new Set(["follow", "error", "manual"]);
+/** The `RequestInit` members a `Request` reads that a plain request leaves unset. */
+const REQUEST_ONLY_KEYS = [
+  "referrer",
+  "referrerPolicy",
+  "mode",
+  "credentials",
+  "cache",
+  "integrity",
+  "keepalive",
+  "window",
+  "duplex",
+  "priority",
+  "dispatcher",
+] as const;
+
+/** A request as `new Request` would make it, made without one. */
+interface PlainRequest {
+  method: string;
+  url: string;
+  headers: [string, string][];
+  redirect: NonNullable<RequestInit["redirect"]>;
+  signal: AbortSignal | undefined;
+  bytes: Buffer | undefined;
+}
+
+/**
+ * The request `new Request(input, init)` makes, for a string or URL input
+ * with no body or a string or byte body, and no member beyond method,
+ * headers, body, redirect and signal. Undefined for any other request, and
+ * for one that `new Request` refuses, so that it throws its own error.
+ */
+export function plainRequest(input: string | URL | Request, init: RequestInit | undefined): PlainRequest | undefined {
+  if (typeof input !== "string" && !(input instanceof URL)) return undefined;
+  const members = (init ?? {}) as Record<string, unknown>;
+  if (REQUEST_ONLY_KEYS.some((key) => members[key] !== undefined)) return undefined;
+  const body = init?.body;
+  let bytes: Buffer | undefined;
+  if (typeof body === "string") bytes = Buffer.from(body);
+  else if (body instanceof ArrayBuffer) bytes = Buffer.from(new Uint8Array(body));
+  else if (ArrayBuffer.isView(body)) bytes = Buffer.from(new Uint8Array(body.buffer, body.byteOffset, body.byteLength));
+  else if (body != null) return undefined;
+  let method = init?.method ?? "GET";
+  if (typeof method !== "string") return undefined;
+  const upper = method.toUpperCase();
+  if (NORMALIZED_METHODS.has(upper)) method = upper;
+  else if (!METHOD_TOKEN.test(method) || FORBIDDEN_METHODS.has(upper)) return undefined;
+  if (body != null && (method === "GET" || method === "HEAD")) return undefined;
+  const redirect = init?.redirect ?? "follow";
+  if (!REDIRECTS.has(redirect)) return undefined;
+  const signal = init?.signal ?? undefined;
+  if (signal !== undefined && !(signal instanceof AbortSignal)) return undefined;
+  let url: URL;
+  try {
+    url = new URL(input);
+  } catch {
+    return undefined;
+  }
+  if (url.username !== "" || url.password !== "") return undefined;
+  const headers = new Headers(init?.headers);
+  if (typeof body === "string" && !headers.has("content-type")) headers.set("content-type", "text/plain;charset=UTF-8");
+  return { method, url: url.href, headers: [...headers], redirect, signal, bytes };
+}
+
 /** Send a standard fetch through `worker`. */
 export async function fetchThrough(
   worker: Binding.NativeWorker,
@@ -103,6 +171,20 @@ export async function fetchThrough(
   // Copied before anything is awaited (§9.1); a Request carries no forwarded
   // entries, only init does, and one that is not plain rejects the fetch.
   const fields = copyForwardedEntries(init);
+  const plain = plainRequest(input, init);
+  if (plain) {
+    plain.signal?.throwIfAborted();
+    const head = JSON.stringify(
+      encodeRequestHead({
+        method: plain.method,
+        url: plain.url,
+        headers: plain.headers,
+        redirect: plain.redirect,
+        fields,
+      }),
+    );
+    return send(worker, head, plain.bytes, undefined, plain.signal);
+  }
   // A stream body, or a `Request` input's body (which is only exposed as a
   // stream), streams; any other body is buffered so a redirect can resend it.
   const streamed =
@@ -121,16 +203,26 @@ export async function fetchThrough(
       fields,
     }),
   );
-  const call = native(() => worker.fetch(head, bytes, streamed));
+  return send(worker, head, bytes, streamed ? request.body! : undefined, signal);
+}
+
+async function send(
+  worker: Binding.NativeWorker,
+  head: string,
+  bytes: Buffer | undefined,
+  stream: ReadableStream<Uint8Array> | undefined,
+  signal: AbortSignal | undefined,
+): Promise<Response> {
+  const call = native(() => worker.fetch(head, bytes, stream !== undefined));
   const cancel = () => call.cancel();
-  signal.addEventListener("abort", cancel, { once: true });
-  if (streamed) void upload(request.body!, call);
+  signal?.addEventListener("abort", cancel, { once: true });
+  if (stream) void upload(stream, call);
   try {
     return toResponse(await call.response(), signal);
   } catch (error) {
-    throw signal.aborted ? signal.reason : rpcError(error);
+    throw signal?.aborted ? signal.reason : rpcError(error);
   } finally {
-    signal.removeEventListener("abort", cancel);
+    signal?.removeEventListener("abort", cancel);
   }
 }
 

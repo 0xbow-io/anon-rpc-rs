@@ -174,6 +174,23 @@ JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_bodyRead(JNIEnv *env, jobje
     return status;
 }
 
+JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_bodyTryRead(JNIEnv *env, jobject self, jlong body, jbyteArray buffer, jintArray count, jobjectArray error) {
+    jsize capacity = length(env, buffer);
+    uint8_t *bytes = capacity > 0 ? malloc((size_t)capacity) : NULL;
+    size_t read = 0;
+    uint32_t ready = 0;
+    AnonRpcBuffer failure = {0};
+    AnonRpcStatus status = anon_rpc_body_try_read((uint64_t)body, bytes, (size_t)capacity, &read, &ready, &failure);
+    if (read > 0) {
+        (*env)->SetByteArrayRegion(env, buffer, 0, (jsize)read, (const jbyte *)bytes);
+    }
+    free(bytes);
+    jint value = ready ? (jint)read : -1;
+    (*env)->SetIntArrayRegion(env, count, 0, 1, &value);
+    store(env, error, failure);
+    return status;
+}
+
 JNIEXPORT jint JNICALL Java_anonrpc_generated_Native_bodyCancel(JNIEnv *env, jobject self, jlong body) {
     return anon_rpc_body_cancel((uint64_t)body);
 }

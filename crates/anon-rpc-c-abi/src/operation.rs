@@ -1,6 +1,7 @@
 use std::{
     future::Future,
     ptr::copy_nonoverlapping,
+    task::Poll,
     thread::{self, Thread},
 };
 
@@ -10,7 +11,7 @@ use anon_rpc_wire::host::{self, Canceller, Outcome, WAITERS_MAX};
 use crate::{
     block_on,
     error::{AbiError, Failure},
-    executor::Home,
+    executor::{Home, poll_now},
     handles, json,
     queue::Ticket,
 };
@@ -210,6 +211,12 @@ pub(crate) fn notify(
             held: Some(outcome),
             restore: restore_outcome,
         };
+        if lease
+            .held()
+            .is_some_and(|outcome| poll_now(outcome.finished()).is_ready())
+        {
+            return Ok(());
+        }
         let _ = home.spawn(Box::pin(async move {
             if let Some(outcome) = lease.held() {
                 outcome.finished().await;
@@ -388,6 +395,12 @@ pub(crate) fn notify_body(
             held: Some(reader),
             restore: give_back,
         };
+        if lease
+            .held()
+            .is_some_and(|reader| poll_now(reader.fill_async()).is_ready())
+        {
+            return Ok(());
+        }
         let _ = home.spawn(Box::pin(async move {
             if let Some(reader) = lease.held() {
                 let _ = reader.fill_async().await;
@@ -419,11 +432,49 @@ pub(crate) unsafe fn read(handle: u64, buffer: *mut u8, capacity: usize) -> Resu
     };
     let reader = lease.held().ok_or(Failure::InvalidHandle)?;
     reader.fill()?;
+    // SAFETY: the caller's contract.
+    Ok(unsafe { copy_out(reader, buffer, capacity) })
+}
+
+/// # Safety
+///
+/// `buffer` is valid for writes of `capacity` bytes.
+unsafe fn copy_out(reader: &mut Reader, buffer: *mut u8, capacity: usize) -> usize {
     let held = reader.pending.held();
     let n = held.len().min(capacity);
     // SAFETY: the caller guarantees `buffer` holds `capacity` bytes, and
     // `n <= capacity` and `n <= held.len()`.
     unsafe { copy_nonoverlapping(held.as_ptr(), buffer, n) };
     reader.pending.at += n;
-    Ok(n)
+    n
+}
+
+/// # Safety
+///
+/// `buffer` is valid for writes of `capacity` bytes.
+pub(crate) unsafe fn try_read(
+    handle: u64,
+    buffer: *mut u8,
+    capacity: usize,
+) -> Result<Option<usize>, Failure> {
+    let reader = handles::with(handle, |object| {
+        handles::body(object).map(|body| body.reader.take())
+    })?;
+    let Some(reader) = reader else {
+        return Ok(None);
+    };
+    let mut lease = Lease {
+        handle,
+        held: Some(reader),
+        restore: give_back,
+    };
+    let reader = lease.held().ok_or(Failure::InvalidHandle)?;
+    match poll_now(reader.fill_async()) {
+        Poll::Pending => Ok(None),
+        Poll::Ready(filled) => {
+            filled?;
+            // SAFETY: the caller's contract.
+            Ok(Some(unsafe { copy_out(reader, buffer, capacity) }))
+        }
+    }
 }

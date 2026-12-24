@@ -15,7 +15,10 @@
 mod executor;
 
 use std::future::{Future, poll_fn};
+use std::pin::pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll, Waker};
 
 use channel::{mpsc, oneshot};
 
@@ -176,24 +179,61 @@ struct NativeResponse {
     status: u16,
     headers: String,
     url: String,
+    in_hand: InHand,
     body: ResponseBody,
+}
+
+const CHUNKS_IN_HAND_MAX: u32 = 16;
+
+#[derive(Default)]
+struct InHand {
+    bytes: Vec<u8>,
+    ended: bool,
+}
+
+fn in_hand(body: &mut host::ResponseBody) -> InHand {
+    let mut held = InHand::default();
+    let mut context = Context::from_waker(Waker::noop());
+    // Bound: at most CHUNKS_IN_HAND_MAX polls; a pending, failed or ended body stops sooner,
+    // and a later read reports a failure again.
+    for _ in 0..CHUNKS_IN_HAND_MAX {
+        match pin!(body.next()).as_mut().poll(&mut context) {
+            Poll::Ready(Ok(Some(chunk))) if held.bytes.is_empty() => held.bytes = chunk,
+            Poll::Ready(Ok(Some(chunk))) => held.bytes.extend_from_slice(&chunk),
+            Poll::Ready(Ok(None)) => {
+                held.ended = true;
+                break;
+            }
+            Poll::Ready(Err(_)) | Poll::Pending => break,
+        }
+    }
+    held
 }
 
 type Read = oneshot::Sender<Result<Option<Vec<u8>>, Error>>;
 
 struct ResponseBody {
     home: Home,
-    reads: mpsc::Sender<Read>,
+    reads: Option<mpsc::Sender<Read>>,
     canceller: Option<Canceller>,
+    cancelled: AtomicBool,
     _worker: AnonRpcWorker,
 }
 
 impl ResponseBody {
-    fn new(body: Body, worker: AnonRpcWorker) -> Self {
-        let mut body = host::ResponseBody::new(body);
+    fn new(mut body: host::ResponseBody, ended: bool, worker: AnonRpcWorker) -> Self {
         let canceller = body.canceller();
-        let (reads, mut requests) = mpsc::channel::<Read>(QUEUE_MAX);
         let home = Home::of(&worker);
+        if ended {
+            return Self {
+                home,
+                reads: None,
+                canceller,
+                cancelled: AtomicBool::new(false),
+                _worker: worker,
+            };
+        }
+        let (reads, mut requests) = mpsc::channel::<Read>(QUEUE_MAX);
         let _ = home.spawn(Box::pin(async move {
             // Bound: one pass per read request; the loop ends when the response drops.
             while let Some(reply) = poll_fn(|cx| {
@@ -207,13 +247,15 @@ impl ResponseBody {
         }));
         Self {
             home,
-            reads,
+            reads: Some(reads),
             canceller,
+            cancelled: AtomicBool::new(false),
             _worker: worker,
         }
     }
 
     fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
         if let Some(canceller) = &self.canceller {
             canceller.cancel();
         }
@@ -244,11 +286,15 @@ impl NativeResponse {
             headers.push('\n');
             headers.push_str(value);
         }
+        let mut body = host::ResponseBody::new(body);
+        let in_hand = in_hand(&mut body);
+        let ended = in_hand.ended;
         Self {
             status: head.status,
             headers,
             url: head.url,
-            body: ResponseBody::new(body, worker),
+            in_hand,
+            body: ResponseBody::new(body, ended, worker),
         }
     }
 }
@@ -257,6 +303,8 @@ const STATUS: Name = Name::new("status\0");
 const HEADERS: Name = Name::new("headers\0");
 const URL: Name = Name::new("url\0");
 const BODY: Name = Name::new("body\0");
+const CHUNK: Name = Name::new("chunk\0");
+const ENDED: Name = Name::new("ended\0");
 
 impl ToJs for NativeResponse {
     fn to_js(self, env: Env) -> JsResult<Value> {
@@ -267,6 +315,15 @@ impl ToJs for NativeResponse {
                 (HEADERS, self.headers.to_js(env)?),
                 (URL, self.url.to_js(env)?),
                 (BODY, External(self.body).to_js(env)?),
+                (
+                    CHUNK,
+                    if self.in_hand.bytes.is_empty() {
+                        ().to_js(env)?
+                    } else {
+                        Buffer(self.in_hand.bytes).to_js(env)?
+                    },
+                ),
+                (ENDED, self.in_hand.ended.to_js(env)?),
             ],
         )?;
         Ok(object.into_value())
@@ -425,9 +482,20 @@ fn cancel_fetch(env: Env, call: Value) -> JsResult<()> {
 }
 
 fn read(env: Env, body: Value) -> JsResult<Promise> {
-    let (home, mut reads) =
-        External::<ResponseBody>::with(env, body, |body| (body.home.clone(), body.reads.clone()))?;
+    let (home, mut reads, cancelled) = External::<ResponseBody>::with(env, body, |body| {
+        (
+            body.home.clone(),
+            body.reads.clone(),
+            body.cancelled.load(Ordering::Acquire),
+        )
+    })?;
     promise(env, &home, async move {
+        let Some(reads) = reads.as_mut() else {
+            if cancelled {
+                return Err(reject(ErrorCode::Cancelled, "operation cancelled"));
+            }
+            return Ok(Either::B(()));
+        };
         let (reply, read) = oneshot::channel();
         reads.send(reply).await.map_err(|_| lost())?;
         let chunk = read

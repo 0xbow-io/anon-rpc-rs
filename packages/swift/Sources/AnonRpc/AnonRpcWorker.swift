@@ -102,12 +102,16 @@ public final class AnonRpcWorker: Sendable {
         for request: AnonRpcRequest,
         redirect: Redirect = .follow
     ) async throws -> (Body, HTTPResponse) {
-        let head = try RequestHead(
-            method: request.method, url: request.url.absoluteString, headers: request.headers,
-            redirect: redirect,
-            fields: request.fields.isEmpty
-                ? nil : .map(request.fields.map { (key: $0.name, value: $0.value) })
-        ).wire()
+        let url = request.url.absoluteString
+        let urlBytes = Data(url.utf8)
+        let head =
+            request.fields.isEmpty
+            ? HeadCodec.requestHead(
+                method: request.method, url: urlBytes, headers: request.headers, redirect: redirect)
+            : try RequestHead(
+                method: request.method, url: url, headers: request.headers, redirect: redirect,
+                fields: .map(request.fields.map { (key: $0.name, value: $0.value) })
+            ).wire()
         nonisolated(unsafe) var stream: InputStream?
         var bytes = Data()
         let kind: Int32
@@ -138,11 +142,21 @@ public final class AnonRpcWorker: Sendable {
             }
         }
 
-        let decoded = try ResponseHead(wire: json)
+        let decoded: HeadCodec.Response
+        if let fast = HeadCodec.responseHead(json) {
+            decoded = fast
+        } else {
+            let head = try ResponseHead(wire: json)
+            decoded = HeadCodec.Response(
+                status: head.status, headers: head.headers, url: head.url, urlBytes: nil, body: head.body)
+        }
         let body = Body(handle: decoded.body, worker: self)
+        let responseURL =
+            decoded.urlBytes == urlBytes && request.url.baseURL == nil
+            ? request.url : URL(string: decoded.url) ?? request.url
         guard
             let response = HTTPResponse(
-                url: URL(string: decoded.url) ?? request.url,
+                url: responseURL,
                 statusCode: Int(decoded.status),
                 headerFieldList: decoded.headers
             )

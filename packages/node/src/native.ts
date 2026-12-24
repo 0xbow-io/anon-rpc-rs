@@ -16,6 +16,10 @@ interface Head {
   headers: string;
   url: string;
   body: Handle<"body">;
+  /** The body's bytes that arrived with the head, if any. */
+  chunk: Buffer | undefined;
+  /** Whether the whole body arrived with the head. */
+  ended: boolean;
 }
 
 /** The add-on's exports. */
@@ -73,6 +77,8 @@ export class NativeResponse {
   readonly headers: string[][];
   readonly url: string;
   #body: Handle<"body">;
+  #chunk: Buffer | undefined;
+  #ended: boolean;
 
   constructor(head: Head) {
     this.status = head.status;
@@ -82,13 +88,24 @@ export class NativeResponse {
     this.headers = headers;
     this.url = head.url;
     this.#body = head.body;
+    this.#chunk = head.chunk;
+    this.#ended = head.ended;
   }
 
+  /** The next chunk, or null at the end; bytes that came with the head take no trip to the add-on. */
   async read(): Promise<Buffer | null> {
+    const chunk = this.#chunk;
+    if (chunk !== undefined) {
+      this.#chunk = undefined;
+      return chunk;
+    }
+    if (this.#ended) return null;
     return (await addon.read(this.#body)) ?? null;
   }
 
   cancel(): void {
+    this.#chunk = undefined;
+    this.#ended = false;
     addon.cancelBody(this.#body);
   }
 }

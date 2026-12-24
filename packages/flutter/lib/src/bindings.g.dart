@@ -51,6 +51,25 @@ external int anon_rpc_body_read(
   ffi.Pointer<AnonRpcBuffer> out_error,
 );
 
+@ffi.Native<
+  AnonRpcStatus Function(
+    ffi.Uint64,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Size>,
+    ffi.Pointer<ffi.Uint32>,
+    ffi.Pointer<AnonRpcBuffer>,
+  )
+>()
+external int anon_rpc_body_try_read(
+  int body,
+  ffi.Pointer<ffi.Uint8> buffer,
+  int capacity,
+  ffi.Pointer<ffi.Size> out_len,
+  ffi.Pointer<ffi.Uint32> out_ready,
+  ffi.Pointer<AnonRpcBuffer> out_error,
+);
+
 @ffi.Native<ffi.Void Function(AnonRpcBuffer)>()
 external void anon_rpc_buffer_free(AnonRpcBuffer buffer);
 

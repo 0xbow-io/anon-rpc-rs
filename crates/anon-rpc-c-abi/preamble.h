@@ -35,6 +35,8 @@
  * anon_rpc_operation_notify and anon_rpc_body_notify post the caller's
  * token to a queue once the operation's wait or the body's next read would
  * not block, and anon_rpc_queue_wait takes a batch of posted tokens.
+ * anon_rpc_body_try_read reads without blocking when the body's next read
+ * would not block, so a caller can try it before it notifies.
  *
  * Workers. ABI 2 starts Tor workers and the replacing workers and pools
  * built on them. anon_rpc_worker_new, anon_rpc_worker_from_bundle, and a
