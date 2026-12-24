@@ -261,6 +261,7 @@ impl Tor {
                 Err(error) => call_failed(call, error, out),
             },
             Event::Cancel { call } => self.router.cancel(call, out),
+            Event::Read { call, bytes } => self.router.read(call, bytes, out),
         }
         if tick || self.due_ms.is_some_and(|at_ms| self.ticked_ms >= at_ms) {
             self.router.tick(out);

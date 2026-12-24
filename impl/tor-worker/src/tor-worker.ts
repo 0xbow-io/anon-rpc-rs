@@ -40,6 +40,11 @@ const TAG = {
 } as const;
 // The request body the module takes: crate::http::REQUEST_BODY_LEN_MAX.
 const REQUEST_BODY_LEN_MAX = 512 << 10;
+// A body holds up to the module's window before the worker stops reading:
+// crate::route::UNREAD_BYTES_MAX, http2::STREAM_WINDOW_BYTES.
+const BODY_MARK_BYTES = 128 << 10;
+// Reads go back to the module in batches of a quarter of that window.
+const READ_BATCH_BYTES = BODY_MARK_BYTES / 4;
 const SCHEMES: Record<string, number> = { "http:": 0, "https:": 1 };
 const DEFAULT_PORTS: Record<string, number> = { "http:": 80, "https:": 443 };
 const ISOLATION_ABSENT = 0;
@@ -71,6 +76,8 @@ type Pending = {
   resolve(response: AnonFetchResponse): void;
   reject(error: Error): void;
   body?: ReadableStreamDefaultController<Uint8Array>;
+  enqueued?: number;
+  reported?: number;
 };
 
 class FetchRefused extends Error {
@@ -193,7 +200,7 @@ class Worker {
       case TAG.respond:
         return this.#respond(stream, action, view);
       case TAG.body:
-        return this.#pending.get(stream)?.body?.enqueue(action.slice(5));
+        return this.#body(stream, action);
       case TAG.finish:
         return this.#finish(stream);
       case TAG.callFailed:
@@ -339,13 +346,39 @@ class Worker {
       headers.push([name, latin1(action.subarray(start, start + valueLen))]);
       at = start + valueLen;
     }
-    const body = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        pending.body = controller;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        start: (controller) => {
+          pending.body = controller;
+          pending.enqueued = 0;
+          pending.reported = 0;
+        },
+        pull: (controller) => this.#pulled(id, pending, controller),
+        cancel: (reason) => this.#cancel(id, reason),
       },
-      cancel: (reason) => this.#cancel(id, reason),
-    });
+      new ByteLengthQueuingStrategy({ highWaterMark: BODY_MARK_BYTES }),
+    );
     pending.resolve({ status, headers, body, url: pending.url });
+  }
+
+  #body(id: number, action: Uint8Array): void {
+    const pending = this.#pending.get(id);
+    if (pending?.body === undefined) return;
+    const piece = action.slice(5);
+    pending.enqueued = (pending.enqueued ?? 0) + piece.length;
+    pending.body.enqueue(piece);
+  }
+
+  // Runs on each read while the queue is under the mark, so a batch the
+  // module still waits for is always sent before its window closes.
+  #pulled(id: number, pending: Pending, controller: ReadableStreamDefaultController<Uint8Array>): void {
+    if (!this.#pending.has(id)) return;
+    const queued = BODY_MARK_BYTES - (controller.desiredSize ?? BODY_MARK_BYTES);
+    const taken = (pending.enqueued ?? 0) - queued;
+    const bytes = taken - (pending.reported ?? 0);
+    if (bytes < READ_BATCH_BYTES) return;
+    pending.reported = taken;
+    this.#event("tor_bundle_read", () => [id, bytes]);
   }
 
   #finish(id: number): void {
