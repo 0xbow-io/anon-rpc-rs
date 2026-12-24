@@ -1,7 +1,7 @@
 [package]
 name = "ct-bench"
 version = "0.0.0"
-description = "Counts the instructions, cycles and code size of ct-choice, ct-wipe, ct-hex and ct-base64 on their callers' hot paths against subtle, zeroize, ecc-field's choice and sdk-core's hex_bytes and base64."
+description = "Counts the instructions, cycles and code size of ct-choice, ct-wipe, ct-hex and ct-base64 on their callers' hot paths against subtle, zeroize and sdk-core's hex_bytes and base64."
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
@@ -19,7 +19,6 @@ ct-base64 = { path = "../crates/base64" }
 ct-choice = { path = "../crates/choice" }
 ct-hex = { path = "../crates/hex" }
 ct-wipe = { path = "../crates/wipe" }
-ecc-field = { path = "../../ecc/crates/field" }
 # The releases ct-choice and ct-wipe replace, with the features the workspace builds.
 subtle = { version = "=2.6.1", default-features = false, features = ["std", "i128", "const-generics"] }
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }

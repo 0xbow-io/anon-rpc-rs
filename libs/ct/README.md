@@ -188,7 +188,7 @@ From `zeroize` 1.9.2:
 
 ## Benchmarks
 
-`bench/` counts the instructions retired and cycles of each operation on the callers' hot paths, and the code size of the function that runs it, against `subtle` 2.6.1, `zeroize` 1.9.2 and, for the selections, ecc's own `Choice`. It runs under `/usr/bin/time -l` on macOS. `measure` runs each operation's function, `case_<impl>_<op>`, with zero iterations and with `N`, and divides the difference by `N`, so setup and process start cancel. It keeps the smallest of `R` repetitions, at most 20, because other load on the machine only adds. The default `N` gives the slowest implementation about 10^9 instructions. The code size is the distance from the function to the next symbol in the listing of `nm -n`, and a function that LLVM merged with an identical one has none. The benchmark is a workspace of its own, so the incumbents stay out of the repository's lockfile:
+`bench/` counts the instructions retired and cycles of each operation on the callers' hot paths, and the code size of the function that runs it, against `subtle` 2.6.1 and `zeroize` 1.9.2. It runs under `/usr/bin/time -l` on macOS. `measure` runs each operation's function, `case_<impl>_<op>`, with zero iterations and with `N`, and divides the difference by `N`, so setup and process start cancel. It keeps the smallest of `R` repetitions, at most 20, because other load on the machine only adds. The default `N` gives the slowest implementation about 10^9 instructions. The code size is the distance from the function to the next symbol in the listing of `nm -n`, and a function that LLVM merged with an identical one has none. The benchmark is a workspace of its own, so the incumbents stay out of the repository's lockfile:
 
 ```sh
 cargo build --release --manifest-path libs/ct/bench/Cargo.toml
@@ -281,7 +281,7 @@ Tor's documents carry keys, digests and certificates in the standard alphabet wi
 
 `ct-base64` encodes faster than both from 300 octets and faster than `base64ct` at every length. It decodes a 32-octet key or digest faster than `base64ct`, and slower from 300 octets. `base64` decodes about twice as fast at every length. The unpadded alphabet adds no work over the padded one: both run the kernel above. A decode in 64-bit words, which tests four ranges a byte with carries kept inside each byte and packs eight 6-bit values in two steps, is the lever for the decode. It changes the kernel that the Lean proofs in `crates/base64/lean` cover, so it needs those proofs redone.
 
-ecc's own `Choice`, whose barrier is `black_box`, takes 38 instructions to select a field element in 112 octets and 481 for the lookup in 196 octets. The comparisons, selections and lookup lost a store and a load per choice when the barrier became a register: before, `ct-choice` took 24, 35, 38, 482 and 76 instructions for them.
+The comparisons, selections and lookup lost a store and a load per choice when the barrier became a register: before, `ct-choice` took 24, 35, 38, 482 and 76 instructions for them.
 
 ## License
 
