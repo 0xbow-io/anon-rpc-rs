@@ -7,6 +7,7 @@ use core::net::{IpAddr, SocketAddr};
 use super::fetch::{Doc, FetchError, Source};
 use super::mdfetch::MdFetch;
 use super::netdir::{HeldMd, NetDir, NetMd, md_of};
+use super::preemptive::Preemptive;
 use super::progress::{self, ConnStatus, DirStatus, SKEW_NOTEWORTHY_MS};
 use super::span::Component;
 use super::{Client, Key, Now, Output, Transport};
@@ -25,9 +26,6 @@ pub(crate) const TEXT_LEN_MAX: usize = dir::DOCUMENTS_LEN_MAX;
 const MD_TEXT_MARGIN_DIVISOR: usize = 4;
 const LOADED_MDS_CHUNK_LEN: usize = 512;
 pub(crate) const CERTS_MAX: usize = dir::AUTHORITY_ENTRIES_MAX;
-pub(crate) const PREEMPTIVE_CIRCUITS: usize = 2;
-pub(crate) const PREEMPTIVE_PORT: u16 = 443;
-pub(crate) const PREEMPTIVE_INTERVAL_MS: u64 = 10_000;
 pub(crate) const CONSENSUS_RACE_MAX: usize = 3;
 pub(crate) const TRIED_SOURCES_MAX: usize = 64;
 pub(crate) const DIR_REFUNDS_MAX: u32 = 32;
@@ -285,7 +283,7 @@ pub(crate) struct Boot {
     usable: bool,
     in_use: Option<DirStatus>,
     began_ms: u64,
-    preemptive_next_ms: u64,
+    pub(super) preemptive: Preemptive,
     last_text: String,
 }
 
@@ -313,13 +311,13 @@ impl Boot {
             usable: false,
             in_use: None,
             began_ms: 0,
-            preemptive_next_ms: 0,
+            preemptive: Preemptive::new(),
             last_text: String::new(),
         }
     }
 
     pub(crate) fn preemptive_wake_ms(&self) -> Option<u64> {
-        self.usable.then_some(self.preemptive_next_ms)
+        self.usable.then(|| self.preemptive.wake_ms())
     }
 
     pub(crate) fn is_usable(&self) -> bool {
@@ -1169,26 +1167,6 @@ impl<T: Transport> Client<T> {
         self.store_guards();
     }
 
-    pub(crate) fn keep_preemptive(&mut self) {
-        if !self.boot.is_usable() {
-            return;
-        }
-        let now_ms = self.now.mono_ms;
-        self.boot.preemptive_next_ms = now_ms.saturating_add(PREEMPTIVE_INTERVAL_MS);
-        let spare = self
-            .circs
-            .iter()
-            .filter(|(_, circ)| circ.isolation.is_none() && circ.streams == 0)
-            .filter(|(_, circ)| circ.purpose == super::circ::Purpose::Exit)
-            .filter(|(_, circ)| circ.dirty_since_ms.is_none_or(|since| now_ms >= since))
-            .count();
-        for _ in spare..PREEMPTIVE_CIRCUITS {
-            if self.launch_exit(None, PREEMPTIVE_PORT).is_err() {
-                return;
-            }
-        }
-    }
-
     pub(crate) fn boot_tick(&mut self) {
         if self
             .boot
@@ -1206,7 +1184,7 @@ impl<T: Transport> Client<T> {
         if due && !sim_canary!("client-never-refreshes") {
             self.start_refresh();
         }
-        if self.now.mono_ms >= self.boot.preemptive_next_ms {
+        if self.now.mono_ms >= self.boot.preemptive.wake_ms() {
             self.keep_preemptive();
         }
     }

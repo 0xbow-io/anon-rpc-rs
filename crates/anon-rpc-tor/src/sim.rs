@@ -367,6 +367,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A BEGIN carries the host as the caller wrote it, not in Arti's lower-case, bracketed form.",
     },
     Canary {
+        name: "client-preemptive-waits-for-the-look",
+        sentence: "A spare circuit that fails to build waits for the next look instead of Arti's retry schedule.",
+    },
+    Canary {
         name: "client-local-target-reaches-exit",
         sentence: "An open to a local or invalid host goes to an exit instead of failing before its BEGIN.",
     },
