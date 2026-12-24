@@ -4,7 +4,9 @@ use anon_rpc_tor::client::{Input, IsolationKey, RequestId, Target, Transport};
 use channel::{mpsc, oneshot};
 
 use super::{Boot, Driver, Open, offer};
-use crate::bounds::{BOOT_WAITERS_MAX, COMMANDS_PER_PASS_MAX, OPENS_MAX, SUBSCRIBERS_MAX};
+use crate::bounds::{
+    BOOT_WAITERS_MAX, COMMANDS_PER_PASS_MAX, OPENS_MAX, OWNERS_MAX, SUBSCRIBERS_MAX,
+};
 use crate::event::Event;
 use crate::failure::Failure;
 use crate::handle::Command;
@@ -74,13 +76,17 @@ impl<T: Transport> Driver<T> {
         match command {
             Command::Bootstrap(reply) => self.bootstrap(reply),
             Command::BootWaiting(reply) => drop(reply.send(self.boot_waiting())),
-            Command::Subscribe(subscriber) => self.subscribe(subscriber),
+            Command::Subscribe(subscriber, owner) => self.subscribe(subscriber, owner),
             Command::Open {
                 isolation,
+                owner,
                 target,
                 mailbox,
                 reply,
-            } => self.open(isolation, &target, Open { reply, mailbox }),
+            } => {
+                self.own(isolation, owner);
+                self.open(isolation, &target, Open { reply, mailbox });
+            }
             Command::Write { stream, bytes } => {
                 self.wrote(stream, bytes.len());
                 self.feed(Input::Write {
@@ -130,7 +136,14 @@ impl<T: Transport> Driver<T> {
         }
     }
 
-    fn subscribe(&mut self, subscriber: mpsc::Sender<Event>) {
+    fn own(&mut self, isolation: u64, owner: u64) {
+        if self.owners.len() >= OWNERS_MAX && !self.owners.contains_key(&isolation) {
+            self.owners.pop_first();
+        }
+        self.owners.insert(isolation, owner);
+    }
+
+    fn subscribe(&mut self, subscriber: mpsc::Sender<Event>, owner: u64) {
         if self.subscribers.len() >= SUBSCRIBERS_MAX {
             return;
         }
@@ -140,7 +153,7 @@ impl<T: Transport> Driver<T> {
             Boot::Idle | Boot::Running => self.last_progress.clone().map(Event::Progress),
         };
         if latest.is_none_or(|event| offer(&subscriber, event)) {
-            self.subscribers.push(subscriber);
+            self.subscribers.push((subscriber, owner));
         }
     }
 
@@ -167,7 +180,9 @@ fn refuse(command: Command, failure: &Failure) {
         Command::Open { reply, .. } => drop(reply.send(Err(failure.clone()))),
         Command::Recover(reply) => drop(reply.send(None)),
         Command::BootWaiting(reply) => drop(reply.send(None)),
-        Command::Subscribe(subscriber) => drop(offer(&subscriber, Event::Blocked(failure.clone()))),
+        Command::Subscribe(subscriber, _) => {
+            let _ = offer(&subscriber, Event::Blocked(failure.clone()));
+        }
         Command::Write { .. } | Command::Shutdown { .. } | Command::Close(_) => {}
     }
 }

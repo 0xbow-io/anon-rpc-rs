@@ -9,7 +9,9 @@ use std::future::poll_fn;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use anon_rpc_tor::client::{Client, ConnId, Input, OUTPUTS_MAX, RequestId, StreamId, Transport};
+use anon_rpc_tor::client::{
+    Client, ConnId, Input, OUTPUTS_MAX, RequestId, Scope, StreamId, Transport,
+};
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::path::guard::Now;
 use anon_rpc_tor::rng::SEED_LEN;
@@ -72,7 +74,8 @@ pub(crate) struct Driver<T: Transport> {
     next_request: u64,
     boot: Boot,
     waiters: Vec<oneshot::Sender<Result<(), Failure>>>,
-    subscribers: Vec<mpsc::Sender<Event>>,
+    subscribers: Vec<(mpsc::Sender<Event>, u64)>,
+    owners: BTreeMap<u64, u64>,
     last_progress: Option<String>,
     timer: Option<BoxFuture<Result<(), NetError>>>,
     ticked_ms: u64,
@@ -131,6 +134,7 @@ impl<T: Transport> Driver<T> {
             boot: Boot::Idle,
             waiters: Vec::new(),
             subscribers: Vec::new(),
+            owners: BTreeMap::new(),
             last_progress: None,
             timer: None,
             ticked_ms: started.mono_ms,
@@ -258,7 +262,22 @@ impl<T: Transport> Driver<T> {
 
     fn publish(&mut self, event: &Event) {
         self.subscribers
-            .retain(|subscriber| offer(subscriber, event.clone()));
+            .retain(|(subscriber, _)| offer(subscriber, event.clone()));
+    }
+
+    fn publish_span(&mut self, scope: Scope, span: SpanRecord) {
+        let owner = match scope {
+            Scope::Client => None,
+            Scope::Isolation(isolation) => Some(self.owners.get(&isolation.0).copied()),
+            Scope::Unattributed => Some(None),
+        };
+        let (event, armed) = (Event::Span(span), self.armed);
+        self.subscribers.retain(|(subscriber, subscribed)| {
+            let sees = *subscribed == 0
+                || owner.is_none_or(|owner| owner == Some(*subscribed))
+                || sim_canary!(armed, "spans-reach-every-owner");
+            !sees || offer(subscriber, event.clone())
+        });
     }
 
     fn span(
@@ -272,13 +291,14 @@ impl<T: Transport> Driver<T> {
             return;
         }
         let at_ms = self.net.now_ms();
-        self.publish(&Event::Span(SpanRecord {
+        let span = SpanRecord {
             component,
             event,
             at_ms,
             elapsed_ms: at_ms.saturating_sub(started_ms),
             detail: detail.to_owned(),
-        }));
+        };
+        self.publish_span(Scope::Client, span);
     }
 
     fn finish(&mut self) {

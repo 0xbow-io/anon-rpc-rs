@@ -10,7 +10,7 @@ use anon_rpc_tor::client::{Key, Transport};
 use anon_rpc_tor::conn::TlsFailure;
 use anon_rpc_tor::rng::Drbg;
 use anon_rpc_tor_native::{
-    Area, Config, Dirs, Event, Failure, FileDisk, SpanRecord, Storage, Tor, TorStream,
+    Area, Config, Dirs, Event, Events, Failure, FileDisk, SpanRecord, Storage, Tor, TorStream,
 };
 use anon_rpc_tor_sim::Draw as _;
 use anon_rpc_tor_sim::client::{self, RELAYS};
@@ -66,6 +66,7 @@ pub struct Observed {
     pub opens: BTreeMap<u64, Opened>,
     pub progress: Vec<String>,
     pub spans: Vec<SpanRecord>,
+    pub group_stream_opens: Vec<u32>,
     pub ready: u32,
     pub blocked: Vec<Failure>,
     pub stalled: Option<String>,
@@ -435,10 +436,7 @@ struct Ctx {
     onion: Option<String>,
 }
 
-fn opens(seed: u64, plan: &Plan, started: &Ctx) -> Vec<(u64, BoxFuture<Opened>)> {
-    let groups: Vec<Tor> = (0..crate::plan::GROUPS)
-        .map(|_| started.tor.isolated())
-        .collect();
+fn opens(seed: u64, plan: &Plan, started: &Ctx, groups: &[Tor]) -> Vec<(u64, BoxFuture<Opened>)> {
     let mut futures: Vec<(u64, BoxFuture<Opened>)> = Vec::new();
     for (index, open) in plan.opens.iter().enumerate() {
         let OpenPlan {
@@ -475,14 +473,59 @@ fn opens(seed: u64, plan: &Plan, started: &Ctx) -> Vec<(u64, BoxFuture<Opened>)>
     futures
 }
 
+struct Groups {
+    handles: Vec<Tor>,
+    watches: Vec<Events>,
+    stream_opens: Vec<u32>,
+}
+
+impl Groups {
+    fn new(root: &Tor) -> Groups {
+        let handles: Vec<Tor> = (0..crate::plan::GROUPS).map(|_| root.isolated()).collect();
+        let watches = handles.iter().map(Tor::events).collect();
+        let stream_opens = vec![0; handles.len()];
+        Groups {
+            handles,
+            watches,
+            stream_opens,
+        }
+    }
+
+    async fn watch(&mut self) {
+        poll_fn(|cx| {
+            for (watch, seen) in self.watches.iter_mut().zip(&mut self.stream_opens) {
+                // Bound: the event queue holds at most EVENTS_QUEUE_MAX events.
+                while let Poll::Ready(Some(event)) = watch.poll_next(cx) {
+                    if let Event::Span(span) = event
+                        && (span.component, span.event) == ("stream", "open")
+                    {
+                        *seen += 1;
+                    }
+                }
+            }
+            Poll::Ready(())
+        })
+        .await;
+    }
+
+    async fn open(&mut self, seed: u64, plan: &Plan, started: &Ctx) -> BTreeMap<u64, Opened> {
+        self.watch().await;
+        let (requests, futures): (Vec<u64>, Vec<BoxFuture<Opened>>) =
+            opens(seed, plan, started, &self.handles)
+                .into_iter()
+                .unzip();
+        let results = join_all(futures).await;
+        self.watch().await;
+        requests.into_iter().zip(results).collect()
+    }
+}
+
 async fn scenario(seed: u64, plan: Plan, started: Ctx) -> Observed {
     let mut observed = Observed::default();
     let started_ms = started.net.now_ms();
+    let mut groups = Groups::new(&started.tor);
     if plan.opens_at == OpensAt::BeforeBoot {
-        let (requests, futures): (Vec<u64>, Vec<BoxFuture<Opened>>) =
-            opens(seed, &plan, &started).into_iter().unzip();
-        let results = join_all(futures).await;
-        observed.opens = requests.into_iter().zip(results).collect();
+        observed.opens = groups.open(seed, &plan, &started).await;
     }
     let booted = if plan.fault == Fault::NoNetwork {
         boot_without_network(&started.tor, &started.net, &mut observed).await
@@ -495,16 +538,15 @@ async fn scenario(seed: u64, plan: Plan, started: Ctx) -> Observed {
         let _ = net.sleep_until_ms(net.now_ms() + REFRESH_WAIT_MS).await;
     }
     if booted && plan.opens_at == OpensAt::AfterBoot {
-        let (requests, futures): (Vec<u64>, Vec<BoxFuture<Opened>>) =
-            opens(seed, &plan, &started).into_iter().unzip();
-        let results = join_all(futures).await;
-        observed.opens = requests.into_iter().zip(results).collect();
+        observed.opens = groups.open(seed, &plan, &started).await;
         if plan.idle {
             let net = &started.net;
             let _ = net.sleep_until_ms(net.now_ms() + IDLE_MS).await;
         }
     }
     observed.done_ms = started.net.now_ms() - started_ms;
+    groups.watch().await;
+    observed.group_stream_opens = groups.stream_opens;
     started.tor.close().await;
     observed
 }

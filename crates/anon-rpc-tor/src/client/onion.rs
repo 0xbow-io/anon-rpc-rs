@@ -361,6 +361,10 @@ fn cc_sendme_inc(net: &NetDir) -> u8 {
 }
 
 impl<T: Transport> Client<T> {
+    fn onion_isolation(&self, id: ConnectId) -> Option<IsolationKey> {
+        self.onions.map.get(&id).map(|connect| connect.isolation)
+    }
+
     pub(crate) fn onion_serve(&mut self, mut pending: PendingOpen) {
         let Ok(address) = OnionAddress::from_host(&pending.target.host) else {
             return self.fail(
@@ -445,7 +449,7 @@ impl<T: Transport> Client<T> {
             return Err(Kind::Internal);
         }
         assert!(self.onions.map.len() <= CONNECTS_MAX);
-        self.span(Component::Onion, "start", "");
+        self.span_in(Some(isolation), Component::Onion, "start", 0, "");
         self.defer(Work::OnionDescribe(id));
         Ok(())
     }
@@ -500,7 +504,14 @@ impl<T: Transport> Client<T> {
     }
 
     fn describe_failed(&mut self, id: ConnectId, failure: FetchFailure) {
-        self.span(Component::Onion, "descriptor-failed", failure.kind().name());
+        let kind = failure.kind().name();
+        self.span_in(
+            self.onion_isolation(id),
+            Component::Onion,
+            "descriptor-failed",
+            0,
+            kind,
+        );
         if let Some(Phase::Describing(describing)) = self
             .onions
             .map
@@ -593,7 +604,8 @@ impl<T: Transport> Client<T> {
         let (introducing, started_ms) = describing.described(descriptor, usable);
         connect.phase = Phase::Introducing(Box::new(introducing));
         let elapsed_ms = self.now.mono_ms.saturating_sub(started_ms);
-        self.span_elapsed(Component::Onion, "descriptor", elapsed_ms, "");
+        let isolation = self.onion_isolation(id);
+        self.span_in(isolation, Component::Onion, "descriptor", elapsed_ms, "");
         self.attempt_next(id);
     }
 
@@ -619,7 +631,14 @@ impl<T: Transport> Client<T> {
     }
 
     fn attempt_failed(&mut self, id: ConnectId, failure: AttemptFailure, retry: bool) {
-        self.span(Component::Onion, "attempt-failed", failure.kind().name());
+        let kind = failure.kind().name();
+        self.span_in(
+            self.onion_isolation(id),
+            Component::Onion,
+            "attempt-failed",
+            0,
+            kind,
+        );
         let Some(introducing) = self.introducing(id) else {
             return;
         };
@@ -875,7 +894,14 @@ impl<T: Transport> Client<T> {
         }
         rend.step = RendStep::Established { early: None };
         let elapsed_ms = now_ms.saturating_sub(rend.started_ms);
-        self.span_elapsed(Component::Onion, "rendezvous-established", elapsed_ms, "");
+        let isolation = self.onion_isolation(id);
+        self.span_in(
+            isolation,
+            Component::Onion,
+            "rendezvous-established",
+            elapsed_ms,
+            "",
+        );
         self.attempt_step(id);
     }
 
@@ -902,7 +928,8 @@ impl<T: Transport> Client<T> {
         if !accepted {
             return self.attempt_failed(id, AttemptFailure::IntroductionFailed(status), true);
         }
-        self.span_elapsed(
+        self.span_in(
+            self.onion_isolation(id),
             Component::Onion,
             "intro",
             now_ms.saturating_sub(intro.started_ms),
@@ -978,7 +1005,8 @@ impl<T: Transport> Client<T> {
             circ.isolation = Some(connect.isolation);
         }
         let elapsed_ms = self.now.mono_ms.saturating_sub(connect.started_ms);
-        self.span_elapsed(Component::Onion, "rendezvous", elapsed_ms, "");
+        let isolation = Some(connect.isolation);
+        self.span_in(isolation, Component::Onion, "rendezvous", elapsed_ms, "");
         self.serve_pending();
     }
 
@@ -1006,7 +1034,8 @@ impl<T: Transport> Client<T> {
         let Some(connect) = self.onions.map.remove(&id) else {
             return;
         };
-        self.span(Component::Onion, "failed", kind.name());
+        let isolation = Some(connect.isolation);
+        self.span_in(isolation, Component::Onion, "failed", 0, kind.name());
         match connect.phase {
             Phase::Describing(describing) => {
                 if let Some(circ) = describing.circ {

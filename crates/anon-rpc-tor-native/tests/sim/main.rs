@@ -272,6 +272,9 @@ fn the_comparator_sees_a_changed_run() {
     });
     mutated("no ready event", &|copy| copy.observed.ready = 0);
     mutated("no spans", &|copy| copy.observed.spans.clear());
+    mutated("a group saw another's stream", &|copy| {
+        copy.observed.group_stream_opens.push(u32::MAX);
+    });
     mutated("an echo differs", &|copy| {
         if let Some(opened) = copy.observed.opens.values_mut().next() {
             *opened = Opened::Echoed {

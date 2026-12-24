@@ -57,6 +57,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A WakeAt that comes while a timer is armed is dropped.",
     },
     Canary {
+        name: "spans-reach-every-owner",
+        sentence: "A handle's events carry the spans of streams that another isolated handle opened.",
+    },
+    Canary {
         name: "isolation-merged",
         sentence: "An isolated handle keeps its parent's isolation key.",
     },

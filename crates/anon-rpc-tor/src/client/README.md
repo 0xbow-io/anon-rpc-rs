@@ -113,7 +113,16 @@ while let Some(output) = client.poll_output() {
 - The client emits `Output::Span` for each bootstrap phase, directory
   fetch, circuit hop, built circuit and opened stream. The embedding
   forwards them to its log, so a run's time splits by component without
-  a tracing crate.
+  a tracing crate. Each span carries a `Scope`, so an embedding that
+  shares one client among several callers can give each caller only
+  its own spans. `Isolation` names the isolation key of the stream,
+  onion connection or circuit the span is about; a circuit has one once
+  a stream took it or it was launched for one. `Client` marks the spans
+  of the whole client: bootstrap, storage, directory fetches, channels,
+  guard reports, the reset of the circuit build timeouts, and a failure
+  that no request caused. `Unattributed` marks the rest: circuit spans
+  of a circuit no stream has taken yet, such as a preemptive or
+  directory circuit, and the `client` `failed` span of a request.
 - Every directory request asks the guard manager for a directory guard
   first, as Arti does. The guard manager answers with a guard from its
   sample, and the client falls back to the fallback caches only when

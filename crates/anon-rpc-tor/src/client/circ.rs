@@ -2,7 +2,7 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use super::netdir::{HopKind, HopSpec, NetDir};
-use super::span::Component;
+use super::span::{Component, Scope};
 use super::{Client, ConnId, IsolationKey, StreamId, Transport, Work};
 use crate::circuit::{HopKey, Ntor3Request, hop_format};
 use crate::congestion::CongestionControl;
@@ -370,7 +370,13 @@ impl<T: Transport> Client<T> {
         } else {
             "waiting"
         };
-        self.span(Component::Circuit, "launch", channel);
+        self.span_in(
+            self.circ_isolation(id),
+            Component::Circuit,
+            "launch",
+            0,
+            channel,
+        );
         if self.chans.is_open(conn) {
             self.create(id);
         }
@@ -422,7 +428,8 @@ impl<T: Transport> Client<T> {
         let (building, waited_ms) = waiting.created(wire, now_ms);
         circ.phase = Phase::Building(building);
         self.circs.bind(id, conn, wire);
-        self.span_elapsed(Component::Circuit, "channel-wait", waited_ms, "");
+        let isolation = self.circ_isolation(id);
+        self.span_in(isolation, Component::Circuit, "channel-wait", waited_ms, "");
     }
 
     pub(crate) fn on_extended(&mut self, conn: ConnId, wire: u32, hop: usize, reply: &[u8]) {
@@ -479,7 +486,8 @@ impl<T: Transport> Client<T> {
         } else {
             alloc::string::String::new()
         };
-        self.span_elapsed(Component::Circuit, event, delay_ms, &detail);
+        let isolation = self.circ_isolation(id);
+        self.span_in(isolation, Component::Circuit, event, delay_ms, &detail);
         if is_last {
             self.on_built(id);
         } else {
@@ -526,7 +534,8 @@ impl<T: Transport> Client<T> {
         let built_ms = self.now.mono_ms.saturating_sub(launched_ms);
         let late = self.circs.get(id).is_some_and(|circ| circ.late);
         let detail = if late { "late" } else { "" };
-        self.span_elapsed(Component::Circuit, "built", built_ms, detail);
+        let isolation = self.circ_isolation(id);
+        self.span_in(isolation, Component::Circuit, "built", built_ms, detail);
         if let Some(request) = self.circs.get(id).and_then(|circ| circ.guard) {
             let now = self.now;
             let reported = self
@@ -585,11 +594,15 @@ impl<T: Transport> Client<T> {
         exits.len()
     }
 
+    pub(crate) fn circ_isolation(&self, id: CircId) -> Option<IsolationKey> {
+        self.circs.get(id).and_then(|circ| circ.isolation)
+    }
+
     pub(crate) fn retire_circuit(&mut self, id: CircId) {
         let Some(circ) = self.circs.remove(id) else {
             return;
         };
-        self.span(Component::Circuit, "retired", "");
+        self.span_in(circ.isolation, Component::Circuit, "retired", 0, "");
         let out = circ.wire().and_then(|wire| {
             let (mux, out) = self
                 .chans
@@ -605,7 +618,8 @@ impl<T: Transport> Client<T> {
 
     pub(crate) fn note_guard_report(&mut self, reported: Result<(), crate::rng::RetriesExhausted>) {
         if let Err(error) = reported {
-            self.span(Component::Circuit, "guard-report", error.kind().name());
+            let kind = error.kind().name();
+            self.span_scoped(Scope::Client, Component::Circuit, "guard-report", 0, kind);
         }
     }
 
@@ -613,7 +627,7 @@ impl<T: Transport> Client<T> {
         let Some(circ) = self.circs.remove(id) else {
             return;
         };
-        self.span(Component::Circuit, "closed", detail);
+        self.span_in(circ.isolation, Component::Circuit, "closed", 0, detail);
         if send_destroy && let Some(wire) = circ.wire() {
             let out = self
                 .chans
@@ -688,11 +702,11 @@ impl<T: Transport> Client<T> {
         let measured = circ.purpose == Purpose::Exit;
         if measured {
             let detail = alloc::format!("hops {hops_done}");
-            self.span(Component::Circuit, "timeout", &detail);
+            self.span_in(isolation, Component::Circuit, "timeout", 0, &detail);
         }
         let reset = measured && self.cbt.note_circ_timeout(hops_done, elapsed_ms, None);
         if reset {
-            self.span(Component::Circuit, "timeouts-reset", "");
+            self.span_scoped(Scope::Client, Component::Circuit, "timeouts-reset", 0, "");
         }
         let late = self.circs.iter().filter(|(_, circ)| circ.late);
         let (total, same_key) = late.fold((0, 0), |(total, same), (_, circ)| {
@@ -710,7 +724,7 @@ impl<T: Transport> Client<T> {
             circ.late = true;
         }
         self.opens_lost(id, Kind::TorNetworkTimeout);
-        self.span(Component::Circuit, "late", "");
+        self.span_in(self.circ_isolation(id), Component::Circuit, "late", 0, "");
         self.serve_pending();
     }
 
@@ -793,7 +807,8 @@ impl<T: Transport> Client<T> {
             return;
         };
         let detail = self.circuit_detail(id);
-        self.span_elapsed(
+        self.span_in(
+            self.circ_isolation(id),
             Component::Circuit,
             "window-wait",
             now_ms.saturating_sub(since_ms),

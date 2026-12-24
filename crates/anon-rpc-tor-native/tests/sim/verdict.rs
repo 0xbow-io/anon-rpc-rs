@@ -205,6 +205,22 @@ fn check_isolation(outcome: &Outcome) -> Result<(), String> {
 }
 
 fn check_spans(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    let opened = observed
+        .spans
+        .iter()
+        .filter(|span| (span.component, span.event) == ("stream", "open"))
+        .count();
+    let seen: u64 = observed
+        .group_stream_opens
+        .iter()
+        .map(|n| u64::from(*n))
+        .sum();
+    if seen > u64::try_from(opened).expect("few spans") {
+        return Err(format!(
+            "the isolation groups saw {seen} stream opens of the client's {opened}: a group saw another's"
+        ));
+    }
     if !booted(outcome) {
         return Ok(());
     }

@@ -18,9 +18,10 @@ use crate::stream::TorStream;
 
 pub(crate) enum Command {
     Bootstrap(oneshot::Sender<Result<(), Failure>>),
-    Subscribe(mpsc::Sender<Event>),
+    Subscribe(mpsc::Sender<Event>, u64),
     Open {
         isolation: u64,
+        owner: u64,
         target: Target,
         mailbox: mpsc::Sender<Command>,
         reply: oneshot::Sender<Result<TorStream, Failure>>,
@@ -42,6 +43,7 @@ pub struct Tor {
     mailbox: mpsc::Sender<Command>,
     net: Arc<dyn Net>,
     isolation: Result<u64, Failure>,
+    owner: u64,
     armed: Option<&'static str>,
 }
 
@@ -100,6 +102,7 @@ impl Tor {
             mailbox,
             net: Arc::clone(&net),
             isolation: Ok(0),
+            owner: 0,
             armed,
         };
         let parts = Parts {
@@ -119,8 +122,13 @@ impl Tor {
         } else {
             draw_u64(&*self.net)
         };
+        let owner = match (&isolation, self.owner) {
+            (Ok(isolation), 0) => (*isolation).max(1),
+            _ => self.owner,
+        };
         Tor {
             isolation,
+            owner,
             ..self.clone()
         }
     }
@@ -147,7 +155,7 @@ impl Tor {
         let (sender, receiver) = mpsc::channel(EVENTS_QUEUE_MAX);
         Events {
             mailbox: Some(self.mailbox.clone()),
-            subscribe: Some(Command::Subscribe(sender)),
+            subscribe: Some(Command::Subscribe(sender, self.owner)),
             receiver,
         }
     }
@@ -158,12 +166,13 @@ impl Tor {
             host: host.to_owned(),
             port,
         };
-        let isolation = self.isolation.clone();
+        let (isolation, owner) = (self.isolation.clone(), self.owner);
         Box::pin(async move {
             let isolation = isolation?;
             let stream_mailbox = mailbox.clone();
             ask(mailbox, |reply| Command::Open {
                 isolation,
+                owner,
                 target,
                 mailbox: stream_mailbox,
                 reply,
