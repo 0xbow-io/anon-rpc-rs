@@ -16,9 +16,9 @@ pub const MD_KEYS: [&str; SEGMENTS_MAX] = [
 pub const FOLD_AT: usize = 4;
 pub const SEGMENT_TAG: [u8; 4] = *b"md1\n";
 pub const SEGMENT_HEADER_LEN: usize = 28;
-#[cfg(not(feature = "fuzz"))]
+#[cfg(any(not(feature = "fuzz"), feature = "sim"))]
 pub const MD_TEXT_LEN_MAX: usize = anon_rpc_tor::dir::DOCUMENTS_LEN_MAX;
-#[cfg(feature = "fuzz")]
+#[cfg(all(feature = "fuzz", not(feature = "sim")))]
 pub const MD_TEXT_LEN_MAX: usize = 1 << 10;
 pub const NO_SEGMENT: u64 = 0;
 

@@ -246,6 +246,12 @@ impl Shared {
         self.pump(notes);
     }
 
+    pub(crate) fn receive_carried(&mut self, now_ms: u64, notes: &mut Vec<Note>) {
+        if !self.plain_in.is_empty() && !sim_canary!("wasm-h2-carried-unread") {
+            self.receive(&[], now_ms, notes);
+        }
+    }
+
     fn take_in(&mut self, bytes: &[u8], notes: &mut Vec<Note>) -> Result<(), FetchError> {
         let mut at = 0usize;
         // Bound: each pass takes one record or drains plaintext; PUMP_ROUNDS_MAX pass at most.

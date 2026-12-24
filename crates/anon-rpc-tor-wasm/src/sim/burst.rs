@@ -30,6 +30,7 @@ pub const IMPOSTOR_ONE_IN: u64 = 16;
 pub const BURST_STEPS_MAX: usize = 1 << 20;
 pub const BASE_PORT: u16 = 8_443;
 pub const IDLE_WIRE_BYTES_MAX: u64 = 5_120;
+pub const IDLE_WIRE_TLS12_BYTES_MAX: u64 = 8_192;
 pub const IDLE_SHARED_BYTES_MAX: u64 = 16_384;
 pub const STEP_MS_MAX: u64 = 40;
 pub const LOSE_ONE_IN: u64 = 2;
@@ -178,6 +179,7 @@ pub enum Server {
 pub struct Negotiated {
     pub offered_h2: bool,
     pub chose_h2: bool,
+    pub tls12: bool,
 }
 
 pub trait Peer {
@@ -1237,6 +1239,20 @@ impl World<'_> {
             .map(|(stream, _)| stream.0)
             .chain(shared.iter().map(|(stream, _)| stream.0))
             .collect();
+        let wire_bytes_max: u64 = wires
+            .iter()
+            .map(|(stream, _)| {
+                let tls12 = self
+                    .peer
+                    .negotiated(stream.0)
+                    .is_some_and(|chosen| chosen.tls12);
+                if tls12 {
+                    IDLE_WIRE_TLS12_BYTES_MAX
+                } else {
+                    IDLE_WIRE_BYTES_MAX
+                }
+            })
+            .sum();
         let wire_count = u32::try_from(wires.len()).unwrap_or(u32::MAX);
         let shared_count = u32::try_from(shared.len()).unwrap_or(u32::MAX);
         let before = self.peer.heap_bytes();
@@ -1250,9 +1266,9 @@ impl World<'_> {
         }
         let wire_bytes = before.saturating_sub(between);
         let shared_bytes = between.saturating_sub(after);
-        if wire_count > 0 && wire_bytes > u64::from(wire_count) * IDLE_WIRE_BYTES_MAX {
+        if wire_count > 0 && wire_bytes > wire_bytes_max {
             return Err(format!(
-                "{wire_count} idle connections held {wire_bytes} bytes, over {IDLE_WIRE_BYTES_MAX} each"
+                "{wire_count} idle connections held {wire_bytes} bytes, over {wire_bytes_max} in all"
             ));
         }
         if shared_count > 0 && shared_bytes > u64::from(shared_count) * IDLE_SHARED_BYTES_MAX {

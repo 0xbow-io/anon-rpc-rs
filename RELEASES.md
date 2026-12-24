@@ -168,7 +168,8 @@ keep their own changelogs, and specification changes are in the
   `config.gateways`, the KPS addresses of gateways that speak
   tor-js-gateway's `PROTOCOL.md`, bootstraps from the directory a gateway
   serves and checks it, and builds circuits through `CONNECT` tunnels on
-  that gateway. It signals ready once the directory is usable and a
+  that gateway. An `https` call speaks TLS 1.3, or TLS 1.2 to a server
+  without it. It signals ready once the directory is usable and a
   channel to a guard in the client's sample is open. Calls take HTTP/2
   and gzip as in the native packages, and calls under different
   `anonOptions.isolationKey` values never share a circuit.
