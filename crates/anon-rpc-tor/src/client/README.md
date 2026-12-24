@@ -82,6 +82,25 @@ while let Some(output) = client.poll_output() {
   An open whose `BEGIN` can't be sent counts an attempt, closes that
   circuit and waits the same way.
   The open's error carries the kind of the worst loss.
+- Two spare exit circuits for port 443 are kept as Arti's preemptive
+  builder keeps them (`tor-circmgr` 0.49 `lib.rs` and `mgr.rs`
+  `get_or_launch`). Each look launches the missing ones, and a spare
+  whose launch or build fails launches again on its own schedule: the
+  guards' next retry time when every guard is down, otherwise Arti's
+  `RetryDelay` from 1 second. A spare stops after 16 tries or 60
+  seconds, Arti's `request_max_retries` and `request_timeout`. The next
+  look comes 10 seconds after a look ends with a built spare or no
+  failure, and after a `RetryDelay` from 10 seconds when it built
+  nothing and failed. A start whose guard channel fails while its
+  spares build launches again 1 second later, not at the next look.
+  The first retry delay is exactly 1 second, Arti's first value, and
+  draws no randomness.
+- Every 10 seconds during a look, the client replaces a spare that a
+  stream took. Arti's look waits on its pending spare and launches
+  nothing more, so on a path that stalls, a new open whose own circuit
+  stalls too waits out its 60 seconds. The new spare can serve that
+  open sooner. A start with no failure launches the same circuits as
+  before.
 - A build is timed from its `CREATE2`, as Arti times it from the moment
   the channel is open (`tor-circmgr` `build.rs`). The estimate learns the
   time from that start to each hop's completion, and the close and

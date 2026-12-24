@@ -66,6 +66,10 @@ pub struct GuardMgr {
 }
 
 impl GuardMgr {
+    pub(crate) fn next_retry_ms(&self, usage: &GuardUsage<'_>) -> Option<u64> {
+        self.set.next_retry_ms(usage)
+    }
+
     pub fn new(set: GuardSet, now: Now) -> Self {
         Self {
             set,

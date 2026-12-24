@@ -7,6 +7,7 @@ mod netdir;
 mod onion;
 mod paced;
 mod pad;
+mod preemptive;
 mod progress;
 mod span;
 mod store;
@@ -364,6 +365,16 @@ impl<T: Transport> Client<T> {
     }
 
     #[cfg(feature = "sim")]
+    pub fn spare_exit_launches_ms(&self) -> Vec<u64> {
+        self.circs
+            .iter()
+            .filter(|(_, circ)| circ.purpose == circ::Purpose::Exit && circ.is_built())
+            .filter(|(_, circ)| circ.isolation.is_none() && circ.streams == 0)
+            .map(|(_, circ)| circ.launched_ms)
+            .collect()
+    }
+
+    #[cfg(feature = "sim")]
     pub fn boot_restarts(&self) -> u32 {
         self.boot.restarts()
     }
@@ -500,6 +511,7 @@ impl<T: Transport> Client<T> {
                     self.fetches_lost(id, kind);
                     self.onions_lost(id, kind);
                     self.streams_lost(id, kind);
+                    self.preemptive_lost(id);
                     self.serve_pending();
                 }
                 Work::OnionDescribe(id) => self.describe_next(id),

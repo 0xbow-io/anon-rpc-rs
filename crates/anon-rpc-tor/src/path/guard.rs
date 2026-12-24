@@ -47,6 +47,14 @@ impl RetryDelay {
         delay_ms
     }
 
+    pub fn next_ms_first_fixed(&mut self, rng: &mut Drbg) -> u32 {
+        if self.last_ms == 0 {
+            self.last_ms = self.low_ms;
+            return self.low_ms;
+        }
+        self.next_ms(rng)
+    }
+
     pub fn reset(&mut self) {
         self.last_ms = 0;
     }

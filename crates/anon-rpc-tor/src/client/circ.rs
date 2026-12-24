@@ -545,6 +545,7 @@ impl<T: Transport> Client<T> {
             self.store_guards();
             self.store_cbt();
         }
+        self.preemptive_built(id);
         self.serve_fetches();
         self.onion_circuit_built(id);
         self.serve_pending();

@@ -105,6 +105,8 @@ pub enum Fault {
     ThrottlingExits,
     LostTunnels,
     GuardHangsUp,
+    GuardLostAtReady,
+    OfflineAtReady,
     MitmTls { relay: usize },
     BrokenTls { relay: usize },
     ClockSkew,
@@ -307,6 +309,8 @@ pub struct Observed {
     pub paced_backlog: BTreeMap<u64, u64>,
     pub answered_ms: BTreeMap<u64, u64>,
     pub hung_up_ms: Option<u64>,
+    pub spare_relaunched_ms: Option<u64>,
+    pub down_ticks: u32,
     pub sent_after_ready_len: u64,
     pub padding: PaddingLog,
 }
@@ -851,6 +855,22 @@ pub fn guard_hangs_up_plan(seed: u64) -> Plan {
             })
             .collect(),
         onion: None,
+        ..plan(seed)
+    }
+}
+
+pub const OFFLINE_MS: u64 = 60_000;
+pub const PREEMPTIVE_WATCH_MS: u64 = 90_000;
+
+pub fn preemptive_plan(seed: u64, fault: Fault) -> Plan {
+    Plan {
+        fault,
+        opens: Vec::new(),
+        later: Vec::new(),
+        joining: Vec::new(),
+        onion: None,
+        refresh: false,
+        warm: Warm::Cold,
         ..plan(seed)
     }
 }
@@ -1990,7 +2010,13 @@ impl Driver {
             .filter(|(_, stream)| matches!(self.observed.ended.get(&stream.0), Some(Some(_))))
             .count();
         let opens = opens + self.observed.wait_opens;
-        let resolved = self.observed.failed.len()
+        let failed = self
+            .observed
+            .failed
+            .keys()
+            .filter(|request| !(ADDRESSED_REQUEST..).contains(*request))
+            .count();
+        let resolved = failed
             + ended
             + self
                 .observed
@@ -2038,6 +2064,52 @@ impl Driver {
         }
     }
 
+    fn watch_preemptive(&mut self, plan: &Plan) {
+        let Some(ready_ms) = self.observed.ready_at_ms else {
+            return;
+        };
+        let until_ms = ready_ms + PREEMPTIVE_WATCH_MS;
+        for _ in 0..STEPS_MAX {
+            if self.mono_ms >= until_ms || self.observed.spare_relaunched_ms.is_some() {
+                break;
+            }
+            self.begin_outage();
+            if plan.fault == Fault::GuardLostAtReady && !self.hung_up {
+                self.hang_up_guards();
+            }
+            let delivered = self.deliver_pending();
+            let exchanged = self.exchange();
+            self.observed.down_ticks += u32::from(self.network_down());
+            self.note_relaunch(ready_ms);
+            let busy = delivered
+                || exchanged
+                || self.in_flight()
+                || self.links.values().any(|link| !link.from_client.is_empty());
+            if !self.tick(busy) {
+                break;
+            }
+        }
+    }
+
+    fn note_relaunch(&mut self, ready_ms: u64) {
+        let after_ms = match self.fs.fault {
+            Fault::OfflineAtReady => ready_ms + OFFLINE_MS,
+            _ => match self.observed.hung_up_ms {
+                Some(hung_up_ms) => hung_up_ms + 1,
+                None => return,
+            },
+        };
+        let relaunched = self
+            .client
+            .spare_exit_launches_ms()
+            .into_iter()
+            .filter(|launched_ms| *launched_ms >= after_ms)
+            .min();
+        if self.observed.spare_relaunched_ms.is_none() {
+            self.observed.spare_relaunched_ms = relaunched;
+        }
+    }
+
     fn md_settled(&self) -> bool {
         self.observed.spans.iter().any(|span| {
             span.component == Component::Boot
@@ -2076,6 +2148,9 @@ impl Driver {
 
     fn network_down(&self) -> bool {
         match self.fs.fault {
+            Fault::OfflineAtReady => self.observed.ready_at_ms.is_some_and(|ready_ms| {
+                self.mono_ms >= ready_ms && self.mono_ms < ready_ms + OFFLINE_MS
+            }),
             Fault::Outage(outage) => {
                 self.mono_ms >= outage.from_ms && outage.back_ms.is_none_or(|at| self.mono_ms < at)
             }
@@ -2205,6 +2280,9 @@ impl Driver {
         self.open_onion();
         let opens = plan.opens.len() + usize::from(plan.onion.is_some());
         self.drive(plan, opens);
+        if matches!(plan.fault, Fault::GuardLostAtReady | Fault::OfflineAtReady) {
+            self.watch_preemptive(plan);
+        }
         if let Fault::Outage(outage) = plan.fault
             && self.observed.boot_failure.is_some()
         {

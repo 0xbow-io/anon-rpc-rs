@@ -73,7 +73,8 @@ fn exercised(outcome: &Outcome) -> bool {
             .any(|relay| (FALLBACKS_FROM + 2..FALLBACKS_FROM + FALLBACKS).contains(relay)),
         Fault::SilentRelay { .. } => observed.stalled > 0,
         Fault::Outage(_) => observed.down_connects > 0,
-        Fault::GuardHangsUp => observed.hung_up_ms.is_some(),
+        Fault::GuardHangsUp | Fault::GuardLostAtReady => observed.hung_up_ms.is_some(),
+        Fault::OfflineAtReady => observed.down_ticks > 0,
         Fault::SilentExit { relay } => observed
             .events
             .iter()
@@ -472,14 +473,54 @@ fn check_addressed(outcome: &Outcome) -> Result<(), String> {
                 open.addrport
             ));
         }
-        if observed.opened.contains_key(&request) && !begun.contains(&open.addrport.as_str()) {
+        let connected = observed
+            .opened
+            .get(&request)
+            .is_some_and(|stream| observed.connected.contains(&stream.0));
+        if connected && !begun.contains(&open.addrport.as_str()) {
             return Err(format!(
-                "{as_given:?} opened without a BEGIN for {:?}",
+                "{as_given:?} connected without a BEGIN for {:?}",
                 open.addrport
             ));
         }
     }
     Ok(())
+}
+
+pub const RELAUNCH_FIRST_MS: u64 = 1_000;
+pub const RELAUNCH_GROWTH: u64 = 3;
+pub const RELAUNCH_BY_MS: u64 = RELAUNCH_FIRST_MS + RELAUNCH_FIRST_MS * RELAUNCH_GROWTH;
+pub const SPARE_CIRCUITS: u32 = 2;
+pub const SPARE_TRIES_MAX: u32 = 16;
+pub const OFFLINE_CONNECTS_MAX: u32 = SPARE_CIRCUITS * SPARE_TRIES_MAX;
+pub const OFFLINE_TICKS_MAX: u32 = 60;
+
+fn check_preemptive(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    match outcome.plan.fault {
+        Fault::GuardLostAtReady => {
+            let Some(lost_ms) = observed.hung_up_ms else {
+                return Err(String::from("the guard channel never failed"));
+            };
+            match observed.spare_relaunched_ms {
+                Some(at_ms) if at_ms <= lost_ms + RELAUNCH_BY_MS => Ok(()),
+                other => Err(format!(
+                    "the guard channel failed at {lost_ms} ms; the next spare circuit launched at {other:?}, not by {} ms",
+                    lost_ms + RELAUNCH_BY_MS
+                )),
+            }
+        }
+        Fault::OfflineAtReady => {
+            let (connects, ticks) = (observed.down_connects, observed.down_ticks);
+            if connects > OFFLINE_CONNECTS_MAX || ticks > OFFLINE_TICKS_MAX {
+                return Err(format!(
+                    "offline for a minute the client connected {connects} times and woke {ticks} times, past {OFFLINE_CONNECTS_MAX} and {OFFLINE_TICKS_MAX}"
+                ));
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
 fn check_local(outcome: &Outcome) -> Result<(), String> {
@@ -1206,6 +1247,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     }
     .and_then(|()| check_restart_waits(outcome))
     .and_then(|()| check_local(outcome))
+    .and_then(|()| check_preemptive(outcome))
     .and_then(|()| check_addressed(outcome))
     .and_then(|()| check_isolation(outcome))
     .and_then(|()| check_timeout_resets(outcome))

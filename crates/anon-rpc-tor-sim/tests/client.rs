@@ -1,7 +1,7 @@
 use anon_rpc_tor::client::{ATTEMPT_OUTLIVED, Component, Key};
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::sim::{CANARIES, arm};
-use anon_rpc_tor_sim::client::{self, Exit, ONION_REQUEST, Outcome, Plan, Verdict, Warm};
+use anon_rpc_tor_sim::client::{self, Exit, Fault, ONION_REQUEST, Outcome, Plan, Verdict, Warm};
 use anon_rpc_tor_sim::compress::Encoding;
 use anon_rpc_tor_sim::onion::Behavior as OnionBehavior;
 use anon_rpc_tor_sim::relay::Event;
@@ -79,6 +79,16 @@ const TORN_APPEND_SEEDS: &[u64] = &[3, 5];
 const LARGE_ONION_SEEDS: &[u64] = &[0, 1];
 
 const PADDING_TIE_SEEDS: &[u64] = &[3, 13];
+
+const PREEMPTIVE_SEEDS: &[u64] = &[0, 1, 2];
+const PREEMPTIVE_FAULTS: [Fault; 2] = [Fault::GuardLostAtReady, Fault::OfflineAtReady];
+
+fn preemptive_fails(seed: u64) -> bool {
+    PREEMPTIVE_FAULTS.iter().any(|&fault| {
+        let outcome = client::run_plan(seed, client::preemptive_plan(seed, fault));
+        matches!(verdict(&outcome), Verdict::Fail(_))
+    })
+}
 
 fn env(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().expect("a number"))
@@ -383,6 +393,11 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                     .map(|(seed, _)| seed)
             })
             .or_else(|| KILL_SEEDS.iter().find(|&&seed| kill_check(seed).is_err()))
+            .or_else(|| {
+                PREEMPTIVE_SEEDS
+                    .iter()
+                    .find(|&&seed| preemptive_fails(seed))
+            })
             .or_else(stream_checks_catch);
         arm(None);
         match caught {
@@ -1219,5 +1234,50 @@ fn drawn_burst_profile() {
             continue;
         }
         println!("{}", burst_line(seed, &client::run(seed)));
+    }
+}
+
+#[test]
+fn spare_circuits_relaunch_on_arti_schedule() {
+    for &seed in PREEMPTIVE_SEEDS {
+        for fault in PREEMPTIVE_FAULTS {
+            let outcome = client::run_plan(seed, client::preemptive_plan(seed, fault));
+            let Verdict::Pass(_) = verdict(&outcome) else {
+                panic!("seed {seed} {fault:?}: {:?}", verdict(&outcome));
+            };
+        }
+    }
+}
+
+#[test]
+#[ignore = "lists the spare-circuit relaunch and the offline minute of the first SIM_COUNT seeds"]
+fn preemptive_rows() {
+    for seed in 0..env("SIM_COUNT", 16) {
+        let lost = client::run_plan(seed, client::preemptive_plan(seed, Fault::GuardLostAtReady));
+        let relaunch = lost
+            .observed
+            .spare_relaunched_ms
+            .zip(lost.observed.hung_up_ms)
+            .map(|(at, from)| at - from);
+        let offline = client::run_plan(seed, client::preemptive_plan(seed, Fault::OfflineAtReady));
+        let back = offline
+            .observed
+            .spare_relaunched_ms
+            .zip(offline.observed.ready_at_ms)
+            .map(|(at, ready)| at - ready - client::OFFLINE_MS);
+        println!(
+            "seed {seed}: relaunch {relaunch:?} ms, lost verdict {:?}; offline connects {}, ticks {}, spare after back {back:?} ms, verdict {:?}",
+            short(&verdict(&lost)),
+            offline.observed.down_connects,
+            offline.observed.down_ticks,
+            short(&verdict(&offline)),
+        );
+    }
+}
+
+fn short(verdict: &Verdict) -> String {
+    match verdict {
+        Verdict::Pass(_) => String::from("pass"),
+        other => format!("{other:?}").chars().take(160).collect(),
     }
 }
