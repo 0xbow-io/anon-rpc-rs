@@ -522,19 +522,22 @@ impl Router {
         let Some(&call) = self.call_streams.get(&stream) else {
             return self.drop_idle(stream);
         };
-        if let Some(held) = self
-            .calls
-            .get_mut(&call)
-            .and_then(|entry| entry.held.as_mut())
-        {
-            if held.bytes.len() + bytes.len() > HELD_BYTES_MAX {
-                return self.fail(call, FetchError::Lost(Kind::Internal), out);
+        let Some(entry) = self.calls.get_mut(&call) else {
+            return;
+        };
+        let mut steps = Vec::new();
+        match (entry.held.as_mut(), entry.exchange.as_mut()) {
+            (Some(held), _) => {
+                if held.bytes.len() + bytes.len() > HELD_BYTES_MAX {
+                    return self.fail(call, FetchError::Lost(Kind::Internal), out);
+                }
+                held.bytes.extend(bytes);
+                return self.release(call, out);
             }
-            held.bytes.extend(bytes);
-            return self.release(call, out);
+            (None, Some(exchange)) => exchange.receive(bytes, &mut steps),
+            (None, None) => {}
         }
-        self.hand(call, bytes, out);
-        self.pace_behind(call, stream);
+        self.apply(call, steps, out);
     }
 
     fn hand(&mut self, call: CallId, bytes: &[u8], out: &mut Vec<Action>) {
@@ -549,12 +552,13 @@ impl Router {
         self.apply(call, steps, out);
     }
 
-    fn pace_behind(&mut self, call: CallId, stream: TorStreamId) {
-        let Some(entry) = self.calls.get_mut(&call) else {
+    fn pace(&mut self, call: CallId, stream: TorStreamId) {
+        if sim_canary!("wasm-http1-reads-ahead") {
             return;
-        };
-        let behind = entry.unread_bytes > UNREAD_BYTES_MAX && !entry.shared;
-        if behind && entry.held.is_none() && !sim_canary!("wasm-http1-reads-ahead") {
+        }
+        if let Some(entry) = self.calls.get_mut(&call)
+            && entry.held.is_none()
+        {
             entry.held = Some(Held::default());
             self.orders.push_back(Order::Pace(stream));
         }
@@ -664,6 +668,7 @@ impl Router {
 
 impl Router {
     fn apply(&mut self, call: CallId, steps: Vec<Step>, out: &mut Vec<Action>) {
+        let mut behind = None;
         for step in steps {
             let now_ms = self.now_ms;
             let Some(entry) = self.calls.get_mut(&call) else {
@@ -693,6 +698,12 @@ impl Router {
                     let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
                     entry.body_bytes += len;
                     entry.unread_bytes = entry.unread_bytes.saturating_add(len);
+                    if entry.unread_bytes > UNREAD_BYTES_MAX
+                        && entry.held.is_none()
+                        && !entry.shared
+                    {
+                        behind = entry.stream;
+                    }
                     out.push(Action::Body { call, bytes });
                 }
                 Step::Done => {
@@ -702,6 +713,9 @@ impl Router {
                 }
                 Step::Failed(error) => return self.fail(call, error, out),
             }
+        }
+        if let Some(stream) = behind {
+            self.pace(call, stream);
         }
     }
 
