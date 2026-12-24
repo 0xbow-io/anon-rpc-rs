@@ -220,13 +220,15 @@ pub fn check_hpack(data: &[u8], counts: &mut Counts) {
     let mut decoder = Decoder::new();
     for (at, block) in [one, two].into_iter().enumerate() {
         let mut fields = Fields::new();
-        let ours = decoder.decode(block, &mut fields, LIST_BYTES).map(|decoded| {
-            assert!(
-                decoded.copied_bytes <= copied_bytes_max(block.len(), LIST_BYTES),
-                "a block copies more than its bound: {block:02x?}"
-            );
-            lines(&fields)
-        });
+        let ours = decoder
+            .decode(block, &mut fields, LIST_BYTES)
+            .map(|decoded| {
+                assert!(
+                    decoded.copied_bytes <= copied_bytes_max(block.len(), LIST_BYTES),
+                    "a block copies more than its bound: {block:02x?}"
+                );
+                lines(&fields)
+            });
         if ours == Err(HpackError::Expansion) {
             return counts.reach(1, at as u64);
         }
