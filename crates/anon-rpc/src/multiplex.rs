@@ -29,6 +29,7 @@ pub(crate) const MUX_INBOX_IDLE: usize = 512;
 pub(crate) const MUX_TURNS_MAX: u32 = 64;
 const BODY_CHUNKS_QUEUED: u32 = 1;
 const UPLOAD_BYTES_PER_FLUSH: usize = 16 * 1024;
+const PIECE_BYTES_FIRST: usize = 64 * 1024;
 pub(crate) const PING_QUIET_MS: u64 = HANDSHAKE_STALL_MS / 2;
 pub(crate) const INLINE_BODY_BYTES_MAX: usize = 64 * 1024;
 pub(crate) const OUT_FIRST_BYTES: usize = 512;
@@ -942,6 +943,9 @@ fn on_event(slots: &mut [Slot], event: Event<'_>, writable: &mut bool, away: &mu
         }
         Event::Data { stream, data, end } => {
             if let Some(slot) = slots.iter_mut().find(|slot| slot.id == stream) {
+                if slot.data.capacity() == 0 && data.len() == http2::FRAME_BYTES_DEFAULT as usize {
+                    slot.data.reserve(PIECE_BYTES_FIRST);
+                }
                 slot.data.extend_from_slice(data);
                 slot.ended |= end;
             }
