@@ -133,7 +133,24 @@ At 2 or 3 throughout, the library takes 0.7% less text than the release. The bur
 
 ## Browser bundle
 
-The browser downloads the bundle before its first call, so `impl/tor-worker/build.sh` trades speed for size where the speed buys little. It builds `anon-rpc-tor-wasm` at global 3 with `simd128` and sets `s` for the parsers, the protocol state machines and the verify-only public-key crates: `ecc-ecdsa`, `ecc-p256`, `ecc-p384`, `http1`, `http2`, `inflate-decoder`, `ml-dsa-verify`, `provisional-json`, `rsa-verify`, `tls-client`, `tls-client-floor` and `x509-verify`. The Tor client, its decoders and every crate that handles secrets stay at 3, so the stack wipes keep their inlined frames.
+The browser downloads the bundle before its first call, so `impl/tor-worker/build.sh` trades speed for size where the speed buys little. It builds `anon-rpc-tor-wasm` at global 3 with `simd128` and sets `s` for the TLS, JSON and HTTP/2 parsers and state machines and the verify-only public-key crates: `ecc-ecdsa`, `ecc-p256`, `ecc-p384`, `http2`, `ml-dsa-verify`, `provisional-json`, `rsa-verify`, `tls-client`, `tls-client-floor` and `x509-verify`. The Tor client, its decoders, the gzip body decoder (`http1` over `inflate-decoder`) and every crate that handles secrets stay at 3, so the stack wipes keep their inlined frames.
+
+The worker asks for gzip and decodes every answer with `http1`'s `Gunzip` over `inflate-decoder`, so both run on each call. `http1`'s `gunzip` example, built for wasm32-wasip1 as the module builds (global 3, `simd128`, fat LTO, one codegen unit) and run in Node 24's WASI, counts the instructions V8's code retires for each body: the count over 20,001 decodes less the count over one, the median of 5 interleaved runs, each run within 3.6% of it. flate2 1.1.11 over zlib-rs ran in the same module at 3. The module's sizes are those of `anon-rpc-tor-wasm` at `02236b14`, the gzip worker's tip, built by `build.sh` with only these two rows changed:
+
+| Body: plain and gzip bytes | Both at `s` | `inflate-decoder` at 3 | Both at 2 | Both at 3 | flate2 |
+|---|---:|---:|---:|---:|---:|
+| `eth_getBalance`, 60 and 80 | 28,848 | 26,302 | 20,971 | 20,856 | 31,634 |
+| `eth_call`, 103 and 71 | 30,167 | 26,948 | 21,708 | 21,906 | 31,394 |
+| A batch, 1,028 and 369 | 88,071 | 82,853 | 77,477 | 77,577 | 85,842 |
+| A slice of a page, 1,000 and 490 | 91,024 | 84,982 | 79,633 | 79,624 | 91,636 |
+| A slice of a page, 4,000 and 968 | 142,144 | 127,842 | 124,253 | 121,942 | 147,507 |
+| A block, 18,363 and 8,896 | 1,014,028 | 867,202 | 871,449 | 855,413 | 829,434 |
+| Module, raw bytes | 2,197,014 | 2,225,003 | 2,220,525 | 2,227,855 | |
+| Module, brotli -q 11 | 721,964 | 724,219 | 724,415 | 723,396 | |
+
+Both at 3 cut a small answer's decode by 28% and a block's by 16%, for 1,432 bytes of brotli, and beat flate2 on every body but the block, which flate2 decodes 3% faster. At `s` the batch lost to flate2 as well. `inflate-decoder` at 3 alone takes more bytes and keeps two thirds of the cost. Level 2 matches 3 within the spread for more bytes. Both build at 3.
+
+`http2` stays at `s` in the module. Through the C ABI, `http2` at 3 left a 1 MiB body within its runs' spread and cut the burst by 1.9%, a share of a native call that a Tor call's cell crypto makes smaller still, and in the module it costs 1,851 bytes of brotli. That burst row is native: the module's HTTP/2 path has no instruction count of its own.
 
 At `s`, the verify-only crates still beat the RustCrypto crates tor-js uses at 3, in instructions per verify on aarch64:
 

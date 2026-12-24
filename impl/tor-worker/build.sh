@@ -5,9 +5,10 @@
 # reads no clock, so the same tree gives the same bytes.
 #
 # The bundle is downloaded before every first call, so its profile trades
-# speed for size where the speed buys little: `s` for the parsers, the
-# protocol state machines and the verify-only public-key code, which still
-# beats RustCrypto's at 3. The Tor client, its decoders and every crate that
+# speed for size where the speed buys little: `s` for the TLS, JSON and
+# HTTP/2 parsers and state machines and the verify-only public-key code,
+# which still beats RustCrypto's at 3. The Tor client, its decoders, the
+# gzip body decoder that every answer runs through, and every crate that
 # handles secrets stay at 3; docs/release-profile.md has the measurements.
 set -eu
 
@@ -29,9 +30,7 @@ CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037' \
   --config 'profile.release.package.ecc-ecdsa.opt-level="s"' \
   --config 'profile.release.package.ecc-p256.opt-level="s"' \
   --config 'profile.release.package.ecc-p384.opt-level="s"' \
-  --config 'profile.release.package.http1.opt-level="s"' \
   --config 'profile.release.package.http2.opt-level="s"' \
-  --config 'profile.release.package.inflate-decoder.opt-level="s"' \
   --config 'profile.release.package.ml-dsa-verify.opt-level="s"' \
   --config 'profile.release.package.provisional-json.opt-level="s"' \
   --config 'profile.release.package.rsa-verify.opt-level="s"' \
