@@ -769,21 +769,11 @@ impl Task {
             self.size_inbox();
         }
         self.tls.keep_buffers(!self.slots.is_empty());
-        let read = if self.held == 0 {
-            let read = self.tls.poll_read_into(cx, &mut self.inbox);
-            self.landing = if read.is_pending() && self.inbox.is_empty() {
-                Landing::Lent
-            } else {
-                Landing::Inbox
-            };
-            read
+        let read = self.tls.poll_read_into_at(cx, &mut self.inbox, self.held);
+        self.landing = if read.is_pending() && self.inbox.is_empty() {
+            Landing::Lent
         } else {
-            let room = self.inbox.get_mut(self.held..).unwrap_or_default();
-            assert!(
-                !room.is_empty(),
-                "the inbox holds two frames of the largest size"
-            );
-            self.tls.poll_read(cx, room)
+            Landing::Inbox
         };
         let read = match read {
             Poll::Pending => return Ok(false),
