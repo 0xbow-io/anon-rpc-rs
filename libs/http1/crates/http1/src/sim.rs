@@ -303,3 +303,15 @@ pub fn stored_gzip(payload: &[u8]) -> Vec<u8> {
     out.extend(u32::try_from(payload.len()).unwrap_or(0).to_le_bytes());
     out
 }
+
+pub fn fixed_gzip(payload: &[u8], distance: usize) -> Vec<u8> {
+    assert!(
+        (1..=WINDOW_BYTES).contains(&distance),
+        "a match distance is within the window"
+    );
+    let mut out = STORED_HEADER.to_vec();
+    out.extend(deflate_fixed(payload, distance));
+    out.extend(crc32(0, payload).to_le_bytes());
+    out.extend(u32::try_from(payload.len()).unwrap_or(0).to_le_bytes());
+    out
+}
