@@ -18,9 +18,11 @@ keep their own changelogs, and specification changes are in the
   `torKind` names that Arti's `ErrorKind` gave them. Workers on the same
   directories in one process share one client, as before, and it closes
   with the last of them. The client locks `state_dir/state.lock` and
-  writes the state; a client in another process reads it. The client doesn't read Arti's state files,
-  so the first start after the upgrade chooses new guards and downloads the
-  directory again. Arti's files stay on disk.
+  writes the state; a client in another process reads it. The first start
+  after the upgrade reads beta.3's guards, build times and directory cache
+  from Arti's files, so it keeps its guards and doesn't download the
+  directory again. It then removes Arti's directory cache and keeps Arti's
+  state files.
 - **Changed: a Tor stream whose exit stays silent moves to another
   circuit.** An exit gets 10 seconds to answer a stream's `BEGIN`. The
   client then ends the stream there and begins it again on another
@@ -89,12 +91,22 @@ keep their own changelogs, and specification changes are in the
 
 ### C ABI
 
-- **Changed: ABI version 3.** `anon_rpc_worker_new`,
+- **Changed: ABI version 4.** `anon_rpc_worker_new`,
   `anon_rpc_worker_from_bundle`, the provider exports and the plain HTTP
   provider are removed, with `ANON_RPC_INIT_SPECIFIER` and
   `ANON_RPC_INIT_BUNDLE`. `anon_rpc_worker_replacing` and
   `anon_rpc_pool_new` take only their JSON and output pointers, without
   bundle bytes or a provider. `anon_rpc_worker_direct` is added.
+- **Added: completion queues,** so one caller thread can serve every
+  operation and body. `anon_rpc_queue_new`, `anon_rpc_queue_wait`,
+  `anon_rpc_queue_close` and `anon_rpc_queue_free` manage a queue.
+  `anon_rpc_operation_notify` and `anon_rpc_body_notify` post the caller's
+  token to it once the operation's wait or the body's next read would not
+  block, and `anon_rpc_body_try_read` reads without blocking when the next
+  read would not block.
+- **Added: `anon_rpc_functions`,** a table of every other export's address
+  that opens with its size and `ANON_RPC_ABI_VERSION`, so a caller binds
+  the library once.
 - **Changed: the library runs on its own poll loop instead of tokio.** On
   iOS it declares the Core Foundation calls of the backup exclusion
   itself, so its iOS build links only first-party crates.
