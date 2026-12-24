@@ -60,7 +60,7 @@ Responses are read as RFC 9113 section 8 asks of a client:
 
 - A head's first field is `:status`, three digits from 100 to 999, and no other pseudo-header field appears. 101 is malformed.
 - Field names are lowercase; values hold no NUL, CR or LF, and no space or tab at either end. `connection`, `keep-alive`, `proxy-connection`, `transfer-encoding` and `upgrade` are malformed, and so is `te` with any value but `trailers`.
-- Every `content-length` value is the same decimal number, and the DATA bytes add up to it. A response to HEAD carries none.
+- Every `content-length` value is the same decimal number, and the DATA bytes add up to it. A response to HEAD, and a 204 or 304 response, carries none.
 - Trailers carry no pseudo-header field.
 
 A malformed response resets its stream with `PROTOCOL_ERROR` and reports `Event::Failed`. The HPACK decoder keeps the dynamic table in step even then, because the table belongs to the connection.

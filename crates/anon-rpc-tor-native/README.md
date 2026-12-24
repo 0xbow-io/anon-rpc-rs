@@ -1,8 +1,8 @@
 # anon-rpc-tor-native
 
 `anon-rpc-tor-native` runs the first-party sans-I/O Tor client,
-`anon_rpc_tor::client::Client`, on the poll loop. It's the native Tor seam: the
-piece that replaces Arti behind the `tor()` function of `anon-rpc`. The crate depends only on
+`anon_rpc_tor::client::Client`, on the poll loop. It's the native Tor seam
+behind `AnonRpcWorker::tor` in `anon-rpc`. The crate depends only on
 first-party crates; `cargo tree -e normal -p anon-rpc-tor-native` lists no
 third-party crate.
 
@@ -24,6 +24,8 @@ The handle's methods:
 | `Tor::start(net, config, dirs)` | Spawns the driver with file storage under `dirs` and the link TLS of `tls-client-floor`. |
 | `Tor::start_with(net, config, storage, transport)` | Spawns the driver with the storage and link transport you give it. The simulation uses this. |
 | `isolated()` | A handle with a fresh isolation key. Its streams never share a circuit with another key's. A handle isolated from the one `start` returned owns its key; a handle isolated from that one shares its owner. A handle whose key couldn't be drawn, because the entropy source failed, owns nothing; its opens fail, and a handle isolated from it owns its own key. |
+| `isolation()` | The handle's isolation key, or `None` when its draw failed. |
+| `boot_waiting()` | While the client has no usable directory, the failure that its bootstrap is retrying after; otherwise `None`. |
 | `bootstrap()` | Resolves when the client has a usable directory, or with the failure that blocked it. A second call after a failure starts again. |
 | `events()` | Progress text, spans, `Ready`, and `Blocked` with its failure. On the handle that `start` returned, the spans are every span the client and the driver record. On an isolated handle, they are the client-wide spans, such as bootstrap, storage and directory fetches, and those of the keys its owner opened streams on, onion descriptor fetches included. The spans of other owners' keys, those the client attributes to no key, and those of the parts all owners share are left out: channels, guard reports, the reset of the circuit build timeouts, and the driver's `net` spans. Circuit spans carry no circuit id, which is numbered across the whole client. A handle that owns nothing gets the client-wide spans only. |
 | `connect(host, port)` | A `TorStream`, a poll-loop `ByteStream`, to `host:port` or to a `.onion` service. |
@@ -39,12 +41,15 @@ compares the `torKind` name instead.
 A read or write on a `TorStream` that the exit refused before `CONNECTED`
 fails with `NetError::Failed` and the kind's name. After `CONNECTED`, a stream
 that the client ended with a Tor error fails with `NetError::Reset`.
+`TorStream::end_kind()` gives the `Kind` that ended a failed stream.
 `TorStream::is_connected()` says whether the stream read `CONNECTED`, and
 `ByteStream::answered()` gives the same answer to code that holds a
 `dyn ByteStream`.
 
-`Dirs::platform()` puts state under the platform's local data directory and the
-directory cache under its cache directory, both in an `anon-rpc` folder.
+`Dirs::platform()` puts state in `anon-rpc/tor-state` under the platform's
+local data directory and the directory cache in `anon-rpc/tor-cache` under its
+cache directory. `Dirs::under(data_root, cache_root)` uses the same folders
+under the roots you give it.
 
 ## How the driver works
 
@@ -98,7 +103,8 @@ The client's guard and build-time state lives in the state directory and
 its directory documents in the cache directory. A store writes a staging file
 named after the target and a nonce, syncs it, renames it over the target and
 syncs the directory. A crash at any point leaves either the old file or the new
-one whole. On Apple systems the store skips both syncs, as Arti's
+one whole. On Windows the store skips the directory sync, because std has no
+handle to sync a directory through. On Apple systems the store skips both syncs, as Arti's
 `tor-persist` 0.49 does everywhere. There std's sync is `F_FULLFSYNC`, which
 cost 88 KB of logical writes per 98-byte save on APFS, against 28 KB without
 it. A crash of the app still leaves one whole file. A power loss can drop the
@@ -158,6 +164,9 @@ bound returns a typed failure or ends the one stream or socket that hit it.
 | `SUBSCRIBERS_MAX` | 64 subscribers | A new subscriber's events end at once. |
 | `EVENTS_QUEUE_MAX` | 256 events per subscriber | Events for a subscriber that falls behind are dropped. |
 | `OWNERS_MAX` | 4,096 isolation keys | The driver forgets the owner of the key whose last open is oldest; that key's spans reach only the handle `start` returned until its next open. The driver also forgets an owner's keys when the last of its subscriptions ends. |
+| `BOOT_WAITERS_MAX` | 1,024 waiting bootstraps | `Failure::Full("bootstrap waiters")`. |
+| `STORAGE_JOBS_MAX` | 32 storage jobs | A job waits for room in the storage thread's queue, and a `recover()` past 32 waiting returns `None`. |
+| `SAVED_NAMES_MAX` | 1,024 names per state file | `recover()` returns `None` when `<name>.0` to `<name>.1023` are all taken. |
 | `STORED_BYTES_MAX` | 64 MiB per file | The read fails with `DiskError::TooLarge`. |
 
 `CONNECT_MS_MAX` matches the timeout Arti puts on a direct channel, which
@@ -197,6 +206,13 @@ isolation group, close the driver while a write waits for room, and cut every
 relay link while a write waits. They also check that a stream keeps no waker
 from a small write that finished.
 
+The close checks close a driver with every handle dropped, with a store held,
+with an open sent during the flush, during a bootstrap, with a replacement
+driver on the same directory, and with a state change during a write. The
+burst checks send opens on every isolation group before bootstrap, and every
+open must answer. The refusal checks read the kind of a stream that the exit
+refused before `CONNECTED`.
+
 The faults:
 
 - Refused connects to one relay.
@@ -235,27 +251,8 @@ replay to the same digest twice. The verdict checks:
   skips the directory fetch when the cache is current and removes the old
   cache. It keeps the old state files and never reads them again.
 
-Each canary in `src/sim.rs` arms one driver mistake:
-
-- A store in place.
-- An append at the start of the file.
-- A connect that runs past `CONNECT_MS_MAX`.
-- A link handshake that runs past `CONNECT_MS_MAX`.
-- A dropped `WakeAt`.
-- Merged isolation keys.
-- Spans sent to every owner.
-- Spans sent to one other owner instead of their own.
-- A handle whose isolation draw failed getting every owner's spans.
-- Data dropped for a full stream.
-- A write past the room in the client's outbox.
-- A permission failure reported as an access failure.
-- An older release's files read on every start.
-- An older release's guards dropped.
-- An older release's directory cache ignored.
-- An unreadable older cache failing the start.
-- An older release's guard file removed.
-
-A committed seed must catch
+`src/sim.rs` lists each canary with a sentence that gives the driver mistake
+it arms. A committed seed must catch
 every canary. A comparator check confirms that the verdict sees a changed run.
 
 ```sh
@@ -292,10 +289,12 @@ one `block_on`, so no hand-off between threads counts in the per-request
 figures. Each request opens a Tor stream and an HTTPS connection and sends
 `Connection: close`. Arti's rustls runs with resumption off, as `tls-stream`
 always does, so both sides make a full TLS handshake and check the
-certificate chain on every request. Run each under `time` for the peak
-resident set size:
+certificate chain on every request.
 
-`compare` is a workspace of its own with its own `Cargo.lock`, which holds Arti, so the root workspace resolves no third-party crate. Its release profile copies the root's:
+`compare` is a workspace of its own with its own `Cargo.lock`, which holds
+Arti, so the root workspace resolves no third-party crate. Its release profile
+copies the root's rows for the crates it builds. To build it and run each
+engine under `time` for the peak resident set size, run:
 
 ```sh
 cd crates/anon-rpc-tor-native/compare
@@ -304,7 +303,7 @@ cargo build --release --locked
 /usr/bin/time -l target/release/anon-rpc-tor-native-compare arti
 ```
 
-`COMPARE_REPEATS` sets the number of repeat requests, 10 by default.
+`COMPARE_REPEATS` sets the number of repeat requests, 5 by default and at most 1,000.
 `COMPARE_TRACE` prints our driver's spans. The harness prints a mark at the
 start, at the ready point, after the first request and after the repeats. On
 Linux, each mark also prints every thread's CPU time and voluntary context

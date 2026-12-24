@@ -63,10 +63,7 @@ client's `onion` module drives these pieces.
   bounds both. `ClientCrypt::push_virtual` adds the virtual hop as the
   circuit's last layer, after which the circuit can't be extended. The
   `onion_crypt` fuzz target runs a three-hop circuit with the virtual hop
-  through `ClientCrypt` against tor-proto's relay layers. On an Apple M5
-  Max on 2026-12-19, at a load average of 18 to 21, `cargo +nightly bench
-  --bench onion` measured 1,000 cells at 0.96 to 1.04 of Arti's time
-  outbound and 0.96 to 0.98 inbound.
+  through `ClientCrypt` against tor-proto's relay layers.
 - Key blinding multiplies through `ecc-25519` with non-strict point
   decoding, as Arti does. The blinding factor is clamped and then reduced.
 - `decode` checks in Arti's order, so the first failure a descriptor hits

@@ -5,11 +5,12 @@ the record layer, the handshake messages and the client's checks on the server's
 covers the client state machine of RFC 9846 appendix A.1 and the hybrid ML-KEM key shares.
 `Tls.Spec.Tls12` adds the TLS 1.2 key schedule: RFC 5246's PRF, key block and verify_data, and RFC
 7627's extended master secret. The `tls-vectors` runner evaluates the specification on the traces,
-refusal vectors and TLS 1.2 key schedules under `vectors/`.
+refusal vectors and TLS 1.2 key schedules under `vectors/`, and on the official sets under
+`vectors-official/` when that is its argument. `check.sh` builds the specification and runs both,
+through the repository's Lean harness, which unsets git's variables before Lake runs:
 
 ```sh
-lake build
-.lake/build/bin/tls-vectors vectors
+bash libs/tls/lean/check.sh
 ```
 
 ## Which RFCs the section numbers cite

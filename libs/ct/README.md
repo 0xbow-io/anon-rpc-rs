@@ -32,7 +32,7 @@ A `Choice` holds a 64-bit mask, `0` or `u64::MAX`. A selection is `a ^ (mask & (
 - `CtOrd` compares unsigned integers through the upper half of their 128-bit difference, which is all ones exactly when the first is smaller.
 - `CtSelect` selects integers of every width, `usize`, choices and arrays of them, and swaps and assigns by a choice.
 
-The barrier was `core::hint::black_box` on every target until the timing test of `babyjubjub-eddsa` found a leak. `black_box` takes its argument's address, so the compiled code stores every mask to one stack slot and loads it back. On an Apple M5 Max with data-independent timing (DIT) off, a scalar multiplication by a fixed scalar then took a different time from one by random scalars. dudect's largest |t| was 78 to 290, where `subtle` gave 1.8 to 20. The instruction count of both classes was the same, so no branch was taken; the time depended on the values stored and loaded. With DIT on, or with the register barrier, |t| stayed under 3. The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct/constant-time-review) has the runs.
+The barrier is an inline-assembly block, not `core::hint::black_box`, where the target has one. `black_box` takes its argument's address, so the compiled code stores every mask to one stack slot and loads it back. On an Apple M5 Max with data-independent timing (DIT) off, a `babyjubjub-eddsa` scalar multiplication with that barrier took a different time for a fixed scalar than for random ones. dudect's largest |t| was 78 to 290, where `subtle` gave 1.8 to 20. The instruction count of both classes was the same, so no branch was taken; the time depended on the values stored and loaded. With DIT on, or with the register barrier, |t| stayed under 3. The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/ct/constant-time-review) has the runs.
 
 The combinators of `Choice` and `Choice::select` on `u64` are `const fn`. The constructors are not, because inline assembly can't run in a `const` context; a constant uses `Choice::TRUE` or `Choice::FALSE`, which skip the barrier because a constant is public. The traits' methods are not `const` either, because Rust has no stable `const` trait methods.
 
@@ -75,7 +75,7 @@ Lengths, the alphabet and the case are public on both paths: `Error::OddLength` 
 
 ## Base64
 
-`ct-base64` reads and writes the two alphabets of RFC 4648 the Privacy Pools SDK uses, `Alphabet::Standard`, `+` and `/` with `=` padding, and `Alphabet::UrlUnpadded`, `-` and `_` without padding, and the one Tor's directory documents add, `Alphabet::StandardUnpadded`, `+` and `/` without padding. `Base64`, `Base64UrlUnpadded` and `Base64Unpadded` give the same functions as an `Encoding` trait. `Encoding::encode_into` panics when the buffer has another length, where `encode_to_slice` returns `Error::InvalidLength`.
+`ct-base64` reads and writes three RFC 4648 alphabets: `Alphabet::Standard`, `+` and `/` with `=` padding, `Alphabet::UrlUnpadded`, `-` and `_` without padding, and `Alphabet::StandardUnpadded`, `+` and `/` without padding, which Tor's directory documents use. `Base64`, `Base64UrlUnpadded` and `Base64Unpadded` give the same functions as an `Encoding` trait. `Encoding::encode_into` panics when the buffer has another length, where `encode_to_slice` returns `Error::InvalidLength`.
 
 ```rust
 use ct_base64::{Alphabet, Base64, Encoding as _};
@@ -188,7 +188,7 @@ From `zeroize` 1.9.2:
 
 ## Benchmarks
 
-`bench/` counts the instructions retired and cycles of each operation on the callers' hot paths, and the code size of the function that runs it, against `subtle` 2.6.1 and `zeroize` 1.9.2. It runs under `/usr/bin/time -l` on macOS. `measure` runs each operation's function, `case_<impl>_<op>`, with zero iterations and with `N`, and divides the difference by `N`, so setup and process start cancel. It keeps the smallest of `R` repetitions, at most 20, because other load on the machine only adds. The default `N` gives the slowest implementation about 10^9 instructions. The code size is the distance from the function to the next symbol in the listing of `nm -n`, and a function that LLVM merged with an identical one has none. The benchmark is a workspace of its own, so the incumbents stay out of the repository's lockfile:
+`bench/` counts the instructions retired and cycles of each operation on the callers' hot paths, and the code size of the function that runs it, against `subtle` 2.6.1 and `zeroize` 1.9.2. It runs under `/usr/bin/time -l` on macOS. `measure` runs each operation's function, `case_<impl>_<op>`, with zero iterations and with `N`, and divides the difference by `N`, so setup and process start cancel. It keeps the smallest of `R` repetitions, because other load on the machine only adds. `--reps R` sets `R`, 3 by default and at most 20. The default `N` is 400,000,000 divided by the operation's length in octets plus 40, from 200 to 10,000,000. The code size is the distance from the function to the next symbol in the listing of `nm -n`, and a function that LLVM merged with an identical one has none. The benchmark is a workspace of its own, so the incumbents stay out of the repository's lockfile:
 
 ```sh
 cargo build --release --manifest-path libs/ct/bench/Cargo.toml
@@ -240,7 +240,7 @@ For Base64, the benchmark compares `ct-base64` with a copy of the `base64` modul
 
 The kernel maps 16 blocks at a time, 48 bytes or 64 symbols, as many as four 16-lane vector registers hold, in a loop with a constant trip count. It maps symbols in byte lanes, not wider ones, so a vector register maps as many symbols as it holds bytes. On aarch64, LLVM vectorizes that loop whole, and interleaved loads and stores move the bytes and symbols between memory and the vector registers. Mapped one block at a time, LLVM gathered a block's values from the general-purpose registers into a vector register through `FMOV` (general), which Arm doesn't list among the instructions with data-independent timing. The bytes or symbols after the last whole chunk go through a chunk buffer, so every input runs the same vector code. The whole-chunk functions aren't inlined, so the whole chunks and the last part share one copy of it, and a 2-octet encode or decode costs about as much as a 32-octet one. The decode moves each block's value word out of the vector registers through `ct_choice::hide`, which LLVM compiles to a `UMOV` per word, ORs the words in a general-purpose register and tests the result once.
 
-`ops` also runs `ct-base64` beside the crates it replaced in anon-rpc: `base64ct` 1.8.3, which Arti's `tor-netdoc` 0.49 decodes with, and `base64` 0.23.1 and 0.22.1, which anon-rpc and anon-rpc-wire used at `12ac10eb`. Each operation decodes to or encodes into a new buffer. The cases are `ours`, `base64ct`, `base64-0.22` or `base64-0.23` with `r64-<form>-<decode|encode>-<octets>`, where the form is `tor-arg`, `tor-object`, `std`, `std-nopad` or `url-nopad`:
+`ops` also runs `ct-base64` beside the crates it replaced in anon-rpc: `base64ct` 1.8.3, which Arti's `tor-netdoc` 0.49 decodes with, and `base64` 0.23.1 and 0.22.1, which anon-rpc and anon-rpc-wire used before it. Each operation decodes to or encodes into a new buffer. The cases are `ours`, `base64ct`, `base64-0.22` or `base64-0.23` with `r64-<form>-<decode|encode>-<octets>`, where the form is `tor-arg`, `tor-object`, `std`, `std-nopad` or `url-nopad`:
 
 ```sh
 cargo build --release --manifest-path libs/ct/bench/Cargo.toml
@@ -279,9 +279,7 @@ Tor's documents carry keys, digests and certificates in the standard alphabet wi
 | Decode 300 octets | 746 | 646 | 375 |
 | Decode 1,400 octets | 2,849 | 2,556 | 1,396 |
 
-`ct-base64` encodes faster than both from 300 octets and faster than `base64ct` at every length. It decodes a 32-octet key or digest faster than `base64ct`, and slower from 300 octets. `base64` decodes about twice as fast at every length. The unpadded alphabet adds no work over the padded one: both run the kernel above. A decode in 64-bit words, which tests four ranges a byte with carries kept inside each byte and packs eight 6-bit values in two steps, is the lever for the decode. It changes the kernel that the Lean proofs in `crates/base64/lean` cover, so it needs those proofs redone.
-
-The comparisons, selections and lookup lost a store and a load per choice when the barrier became a register: before, `ct-choice` took 24, 35, 38, 482 and 76 instructions for them.
+`ct-base64` encodes faster than both from 300 octets and faster than `base64ct` at every length. It decodes a 32-octet key or digest faster than `base64ct`, and slower from 300 octets. `base64` decodes about twice as fast at every length. The unpadded alphabet adds no work over the padded one: both run the kernel above.
 
 ## License
 

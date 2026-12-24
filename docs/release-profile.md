@@ -99,7 +99,7 @@ The final crates take 3. `bench/profile/libs.sh` builds the four native librarie
 | C ABI, aarch64-linux-android | 4,185,904 | 4,283,152 | +2.3% | 3,469,232 | 9,895,480 | 9,895,480 |
 | Node add-on, darwin-arm64 | 3,812,352 | 4,015,568 | +5.3% | 3,466,288 | 12,519,056 | 8,863,840 |
 
-At 2 the libraries take 0.8% to 2.7% more than at `z`. The browser module's build script already builds it at 3 throughout. The `anon-rpc-specifier` tool keeps `z`: it publishes and reads the specifier contract and runs none of these kernels on a hot path.
+At 2 the libraries take 0.8% to 2.7% more than at `z`. The browser module's build script sets its own levels, as [Browser bundle](#browser-bundle) shows. The `anon-rpc-specifier` tool keeps `z`: it publishes and reads the specifier contract and runs none of these kernels on a hot path.
 
 ## Rows for the wipes
 
@@ -126,10 +126,10 @@ At 2 or 3 throughout, the library takes 0.7% less text than the release. The bur
 
 ## Target CPU
 
-- aarch64-apple-darwin already defaults to `apple-m1`.
+- aarch64-apple-darwin defaults to `apple-m1`.
 - aarch64-apple-ios defaults to the A7 feature set, which matches the A9, the oldest CPU iOS 15 runs on.
 - aarch64-linux-android defaults to plain ARMv8.0 with NEON. The AES, SHA-2 and CRC-32 kernels in `libs/` detect those extensions at run time, and a higher target CPU refuses devices that lack them.
-- x86_64 targets default to SSE2. Under Rosetta, which counts translated instructions and only roughly guides, `x86-64-v2` cut the inflate bench process a further 6.4% at level 3. The AES-NI and PCLMULQDQ paths already detect those extensions at run time. The release keeps the default.
+- x86_64 targets default to SSE2. Under Rosetta, which counts translated instructions and only roughly guides, `x86-64-v2` cut the inflate bench process a further 6.4% at level 3. The AES-NI and PCLMULQDQ paths detect those extensions at run time. The release keeps the default.
 
 ## Browser bundle
 

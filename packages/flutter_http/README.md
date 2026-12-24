@@ -28,6 +28,8 @@ In a checkout of this repository, depend on `packages/flutter` and `packages/flu
 
 ## Use
 
+With `package:anon_rpc_rs_http/anon_rpc_rs_http.dart` imported, `worker.client` is a `package:http` client over the worker. The following example asks the Tor Project's check service for the exit's address:
+
 ```dart
 import 'package:anon_rpc_rs/anon_rpc_rs.dart';
 import 'package:anon_rpc_rs_http/anon_rpc_rs_http.dart';

@@ -129,9 +129,9 @@ while let Some(output) = client.poll_output() {
   circuits of `CIRCUITS_MAX`.
 - Directory requests accept `deflate, identity, x-zstd`. Arti also
   accepts `x-tor-lzma`, and a cache then sends the consensus in LZMA,
-  which it prefers to zstd for stored documents. On the consensus of
-  19 December 2026, LZMA saves 4% of the zstd size and takes about 25
-  times as long to decode, so the client leaves it out. An onion
+  which it prefers to zstd for stored documents. On the consensus in
+  `fixtures/dir-2026-12-19`, LZMA saves 4% of the zstd size and takes
+  about 25 times as long to decode, so the client leaves it out. An onion
   descriptor request is anonymized: as in Arti, it accepts only
   `deflate, identity` and refuses a zstd answer.
 - The client emits `Output::Span` for each bootstrap phase, directory
@@ -193,8 +193,7 @@ while let Some(output) = client.poll_output() {
   block at once, the cases Arti treats as fatal.
 - When every guard is down, an open waits and asks the guard manager
   again each second until a guard comes back or the open's 60 seconds
-  run out, as Arti's circuit manager does. It no longer fails at once
-  with `TransientFailure`.
+  run out, as Arti's circuit manager does.
 - When the microdescriptor backlog is done, the client retires every
   directory circuit no fetch is using and closes each channel that is
   left with no circuit. Arti keeps such circuits until they're ten
@@ -219,8 +218,7 @@ while let Some(output) = client.poll_output() {
   file's length. A failed write forgets the length, so the next write
   after a read is whole.
   Arti keeps microdescriptors in SQLite and drops those unlisted for
-  some days; before this log the file grew until it passed its 64 MiB
-  bound.
+  some days.
 - During bootstrap each state change is written at once. After it, a
   guard change is written at once, or `GUARD_WRITE_GAP_MS` (5 seconds)
   after the last guard write if that one was sooner. Build times are
@@ -429,13 +427,12 @@ while let Some(output) = client.poll_output() {
   empty history. A failed read maps to `FsPermissions`,
   `PersistentStateAccessFailed` or `CacheAccessFailed`. A failed write
   is logged as a span and the client goes on, as Arti does.
-
 - A channel pads as Arti's does at its default padding level. A channel
   starts its timer when it first carries an exit, onion directory,
   introduction or rendezvous circuit, and only on link protocol 5; a
   channel that carries directory circuits alone never pads. The timer
-  waits max(X, X) after the last cell the channel sent, with X uniform
-  from `nf_ito_low` to `nf_ito_high` (1,500 and 9,500 ms by default,
+  waits the larger of two draws of X after the last cell the channel
+  sent, with X uniform from `nf_ito_low` to `nf_ito_high` (1,500 and 9,500 ms by default,
   each at most 60,000), and then sends one `PADDING` cell. It draws a
   new wait only after a padding cell, and any cell the client sends
   restarts the wait, including one queued in the tick that finds the
@@ -462,8 +459,6 @@ while let Some(output) = client.poll_output() {
   limit.
 - A late build counts against `LATE_CIRCUITS_MAX` and
   `LATE_PER_KEY_MAX`. Arti bounds them only by its circuit table.
-- The C tor source wasn't reachable while these bounds were set, so C
-  tor's values aren't compared here.
 - Arti fails a stream whose exit doesn't answer `BEGIN` within its
   10-second connect timeout. This client begins the stream again on
   another circuit, as C tor does, until the open's 60 seconds run out.
@@ -482,11 +477,10 @@ while let Some(output) = client.poll_output() {
 - A refresh that can't fetch every microdescriptor goes on with the
   new directory when it has enough paths. Arti keeps the old directory
   until the new one has enough paths.
-
 - Arti keeps retrying a consensus that is outside its lifetime and
   reports `CantBootstrap`. This client stops with `ClockSkew` when the
-  channels show a large skew, which is what Arti's bootstrap status
-  then reports as the blockage.
+  channels show a skew of more than 15 minutes, which is what Arti's
+  bootstrap status then reports as the blockage.
 - Each onion connection fetches the descriptor again and starts every
   introduction point untried. Arti caches descriptors and remembers how
   each introduction point fared.
@@ -498,3 +492,11 @@ while let Some(output) = client.poll_output() {
 - A descriptor fetch has the directory request timeout of 60 seconds
   from its start. Arti times the fetch with the round-trip estimate once
   the circuit is built.
+- A relay's `CERTS` cell must hold exactly one certificate of each type
+  the channel handshake checks, as tor-spec says, or the channel fails
+  with `DuplicateCert` or `MissingCert`. Arti takes the first of
+  duplicates.
+- The RSA identity key in that cell is read as DER only.
+- Ed25519 certificates and descriptor signatures are checked with
+  `verify_strict`, which refuses small-order keys that Arti's check
+  accepts.

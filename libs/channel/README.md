@@ -1,6 +1,6 @@
 # channel
 
-Bounded `mpsc` and `oneshot` channels whose ends poll from any executor or thread. The public API comes from the `privacy-pools-v2-sdk-channel` crate of the Privacy Pools SDK. The shared state under it is rewritten here without a lock. The SDK crate's `workers` and `batches` modules aren't copied, because nothing here uses them.
+Bounded `mpsc` and `oneshot` channels whose ends poll from any executor or thread. The public API comes from the `privacy-pools-v2-sdk-channel` crate of the Privacy Pools SDK. The shared state under it is rewritten here without a lock.
 
 ```rust
 use std::future::Future;
@@ -22,7 +22,7 @@ assert_eq!(
 
 ## mpsc
 
-`mpsc::channel(capacity)` returns a `Sender` and a `Receiver` over a queue of at most `capacity` values. `Sender::poll_send` takes the value out of its `Option` when the queue has room. On a full queue it keeps the value, stores the sender's waker and returns `Pending`, and the next receive wakes every waiting sender. Each clone of a sender has its own place among the waiting senders, so two clones that wait on a full queue both get woken. A sender keeps one waker, so `send` and `poll_send` take it as `&mut`: two tasks can't wait through one sender, and a sender that several tasks share is cloned for each send that may wait. `Sender::try_send` takes `&self` and never waits: on a full queue it keeps the value and returns `Pending` without storing a waker. A channel has at most `SENDERS_MAX` senders. `Receiver::poll_recv` returns `None` once the queue is empty and every sender is gone, and a send after the receiver is gone returns `Closed`. A send through a shared sender doesn't compile:
+`mpsc::channel(capacity)` returns a `Sender` and a `Receiver` over a queue of at most `capacity` values. `Sender::poll_send` takes the value out of its `Option` when the queue has room. On a full queue it keeps the value, stores the sender's waker and returns `Pending`, and the next receive wakes every waiting sender. Each clone of a sender has its own place among the waiting senders, so two clones that wait on a full queue both get woken. A sender keeps one waker, so `send` and `poll_send` take it as `&mut`: two tasks can't wait through one sender, and a sender that several tasks share is cloned for each send that might wait. `Sender::try_send` takes `&self` and never waits: on a full queue it keeps the value and returns `Pending` without storing a waker. A channel has at most `SENDERS_MAX` senders. `Receiver::poll_recv` returns `None` once the queue is empty and every sender is gone, and a send after the receiver is gone returns `Closed`. A send through a shared sender doesn't compile:
 
 ```rust,compile_fail,E0596
 let (sender, _receiver) = channel::mpsc::channel::<u32>(1);

@@ -51,7 +51,7 @@ Two callers compress independent blocks in pairs where that pays:
 
 The Lean proofs cover both callers: HMAC, HKDF and MGF1 equal the spec whether or not the CPU check picks the pairs, and each paired kernel returns the spec's compression of each state and block.
 
-HMAC-SHA-256 finishes in one pass when the inner hasher holds fewer than 56 bytes, so that the padding fits its last block. The finish under `Hmac::finalize`, its unwiped form and the one-call `hmac` passes the buffered bytes, the bit length and both keyed states to `Sealed::finish_tail`, which writes the tag into the buffer the general path would. The one-pass finish then copies the tag out and wipes that buffer, so the kernel's tag leaves no moved copy in the caller's frame; the general path returns the buffer as before. On aarch64 with the SHA-256 instructions, one kernel builds the padded block in registers, as the buffered words XOR a `0x80` mask loaded at an offset, with the bit length inserted into the last two lanes. It then compresses that block into the inner state and the inner digest into the outer state. Elsewhere the portable function writes the same block into a copy of the buffer. The Lean proofs show that both equal the spec's HMAC (`C256.finish_tail_spec`, `C256.tail_tag_eq`).
+HMAC-SHA-256 finishes in one pass when the inner hasher holds fewer than 56 bytes, so that the padding fits its last block. The finish under `Hmac::finalize`, its unwiped form and the one-call `hmac` passes the buffered bytes, the bit length and both keyed states to `Sealed::finish_tail`, which writes the tag into the buffer the general path would. The one-pass finish then copies the tag out and wipes that buffer, so the kernel's tag leaves no moved copy in the caller's frame; the general path returns the buffer. On aarch64 with the SHA-256 instructions, one kernel builds the padded block in registers, as the buffered words XOR a `0x80` mask loaded at an offset, with the bit length inserted into the last two lanes. It then compresses that block into the inner state and the inner digest into the outer state. Elsewhere the portable function writes the same block into a copy of the buffer. The Lean proofs show that both equal the spec's HMAC (`C256.finish_tail_spec`, `C256.tail_tag_eq`).
 
 ### Code-shape decisions
 
@@ -65,47 +65,9 @@ Each of these choices has a reason that the code doesn't show:
 - `Hmac::new` copies a digest-length key, such as HKDF's PRK, at a constant length, which compiles to register moves; a variable-length copy calls `memcpy` on the latency chain from the extract. `Engine::update` is inlined so that a short update of known length, such as hashing a 32-byte digest, folds to a copy into the buffer.
 - `Sealed::finish_tail` is a required method, which each SHA-2 type implements, rather than a provided one. The crates that share sha2-hmac's extraction declare the trait's required methods, so their instances stay the same Lean values as sha2-hmac's. The SHA-512 family's returns `false`, which sends the finish down the general path.
 
-### Measured levers
+### Performance
 
-Each lever in the following table was measured against the incumbent and a byte-identical copy of it, in rounds with the order rotated. The aarch64 figures are the median ratio of cycles per call on Apple M-series; the wasm32 figures are wasmtime fuel (instructions executed) and Node.js wall time with `simd128`.
-
-| Lever | aarch64 | wasm32 | Verdict |
-| --- | --- | --- | --- |
-| HMAC-SHA-512 keying, both pads in one interleaved kernel | keying 0.81 to 0.83 times the cycles, a chain of HMACs 0.93 to 0.95 | not applied: the backend has no instruction latency to overlap | kept |
-| HMAC-SHA-256 keying, both pads in one interleaved kernel | a chain of HMACs 1.03 times the cycles, the payment-request key 1.07 | not applied | rejected: the core overlaps the two pads unaided and finishes the inner one first |
-| MGF1 counter blocks built once, compressed in pairs | SHA-256 masks of 223 and 1,024 bytes 0.60 to 0.71 times the cycles, SHA-512 masks of 446 and 1,024 bytes 0.54 to 0.61, with 13 to 19% fewer instructions | masks of 128 to 1,024 bytes 0.85 to 0.93 times the fuel; the 223-byte SHA-256 mask and the 446- and 1,024-byte SHA-512 masks 0.86 to 0.93 times the Node.js time | kept |
-| SHA-256 pair kernel with SHA-NI on x86_64 | not measured: it matches the portable path under QEMU, but no host with SHA-NI was available to time it | not applicable | left out |
-| SHA-512 message schedule across two blocks, one per `i64x2` lane | not applicable | 1.36 to 1.53 times the fuel, 1.46 times the Node.js time for 16 KiB | rejected: each round extracts its lane's word from an 80-vector array in memory, and those loads cost more than the shuffles of the in-block schedule |
-| The same across-block schedule with AVX2 on x86_64 without SHA-NI | not measured: no such host was available | not applicable | not built |
-
-Without `simd128`, wasm32 runs the portable code, and every measured lever leaves it unchanged. No lever allocates. For SHA-512 on aarch64, MGF1's counter loop and the pair kernel take 976 bytes of stack together.
-
-### Measured residual: HMAC-SHA256 latency on aarch64
-
-On Apple silicon with the SHA-256 instructions, sha2-hmac and the `hkdf` crate retire fewer instructions than RustCrypto's `hmac` and `hkdf` in every HKDF-SHA256 call the SDK makes. They take 2 to 3.5% more cycles in most of them, and 9% in the payment-request key, whose 86-byte info makes the inner hash two blocks. The cost is latency, not work:
-
-- A chain of SHA-256 hashes, each of the 32-byte digest before it, takes 124 cycles a link against 121 with the `sha2` crate, and retires 3 more instructions a link.
-- A chain of HMACs, each keyed with the tag before it, takes 440 cycles a link against 377.
-- Independent compressions tie, at about 93 cycles a block.
-
-A cycle profile puts both libraries' time in the `sha256h` and `sha256h2` chain, with no load stall in the block function. Four changes left the chains unchanged:
-
-- loading the round constants from their address
-- assembling the final block's padding in NEON registers
-- copying short message tails without `memcpy`
-- aligning functions and loops to 64 bytes
-
-The gap is at most 0.5% of the SDK's key derivation from a wallet signature, and 0.02 to 0.23% of the other operations that derive keys. The final quiet benchmark run rechecks it.
-
-A single keyed HMAC-SHA256 from a cloned state (`hmac256k-<length>`) takes 148 cycles for 32 bytes and 244 for 80. RustCrypto's `hmac` takes 171 and 252 cycles, and ring 286 and 322. HMAC-SHA256 of 32 bytes takes 296 cycles and of 64 bytes 396, and HKDF-SHA256 of 32 bytes takes 859. RustCrypto takes 352, 396 and 959 cycles for the three, and ring 429, 471 and 1,145. The table gives each lever on an Apple M5 Max, as the least of nine runs in one session. Every build wipes once per call. On aarch64 with the SHA-2 instructions, the keyed state's per-call wipe compiles to nothing, but the one-call `hmac` still wipes the 384 octets of stack its callee `mac` used.
-
-| Lever | Keyed 32 B | Keyed 80 B | HMAC 32 B | HMAC 64 B | HKDF 32 B |
-| --- | --- | --- | --- | --- | --- |
-| Two-pass finish | 237 | 267 | 371 | 475 | 934 |
-| One-pass finish, kernel returns words | 214 | 245 | 337 | 447 | 879 |
-| Kernel returns the tag's bytes | 148 | 244 | 296 | 396 | 859 |
-
-The kernel that returned words stored eight words in a buffer, which the finish converted to bytes and then wiped. Returning the bytes from the kernel's registers drops that round trip through memory. Three levers were rejected. Building the padded block in memory in place of registers stalled on store forwarding. Dropping the copy of the tag that `Hmac::tag` wipes took 147 and 395 cycles for keyed 32 B and HMAC 64 B, within noise, so the copy stays. Compiling out the one-call wipe on aarch64 takes HMAC of 64 bytes to 373 cycles. But the residue example then finds 64 octets of keyed state in the frame of `mac`, so the wipe stays.
+On an Apple M5 Max, as the least of nine runs in one session, a keyed HMAC-SHA256 from a cloned state (`hmac256k-<length>`) takes 148 cycles for 32 bytes and 244 for 80. RustCrypto's `hmac` takes 171 and 252 cycles, and ring 286 and 322. HMAC-SHA256 of 32 bytes takes 296 cycles and of 64 bytes 396, and HKDF-SHA256 of 32 bytes takes 859. RustCrypto takes 352, 396 and 959 cycles for the three, and ring 429, 471 and 1,145. Every build wipes once per call. On aarch64 with the SHA-2 instructions, the keyed state's per-call wipe compiles to nothing, but the one-call `hmac` still wipes the 384 octets of stack its callee `mac` used. For SHA-512 on aarch64, MGF1's counter loop and the pair kernel take 976 bytes of stack together.
 
 ## Verification
 

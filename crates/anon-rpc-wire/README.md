@@ -13,7 +13,7 @@ A buffered request or response carries its whole body, for a host that can't str
 - **Text:** the request's `text`, or the response's `text` when the request set `text_response` and the body is valid UTF-8. The string crosses as its UTF-8 bytes, so a byte order mark, NUL and U+2028 survive, and the host reads it without a pass over each byte. JSON can't hold a lone surrogate, so a request whose text has one is refused.
 - **Base64:** `body`, for every other body. A response that carries text leaves `body` empty.
 
-A caller that doesn't set `text_response` gets every response body in base64, as before. `BufferedResponse::in_form` checks the body with `String::from_utf8`, which keeps the body's allocation. A word-at-a-time count of the text's escapes sizes the document, so the writer never grows its buffer.
+A caller that doesn't set `text_response` gets every response body in base64. `BufferedResponse::in_form` checks the body with `String::from_utf8`, which keeps the body's allocation. A word-at-a-time count of the text's escapes sizes the document, so the writer never grows its buffer.
 
 ## Reading and writing
 
@@ -24,20 +24,20 @@ A caller that doesn't set `text_response` gets every response body in base64, as
 
 ## Agreement with the serde codec
 
-Until `provisional-json` replaced it, the crate read and wrote its documents with `serde_json` 1.0.157 and its bodies with `base64` 0.23.1. The codec writes the same bytes for every document and reads the same documents, with the same line and column in each refusal, except in three cases:
+The serde codec in `fuzz/src/oracle` reads and writes the documents with `serde_json` 1.0.157 and the bodies with `base64` 0.23.1. This crate's codec writes the same bytes for every document and reads the same documents, with the same line and column in each refusal, except in three cases:
 
-- A struct given as a JSON array is refused. `serde_json` read an array's elements as the struct's fields in order.
-- An object that repeats a key is refused, in a document and in any value inside one. `serde_json` kept the last value of a repeated key in a value, and refused a repeated field.
-- In a document that isn't UTF-8, both refuse, but the line and column can differ. The codec reports the first byte that isn't UTF-8, where `serde_json` reported the first fault it read up to.
+- A struct given as a JSON array is refused. `serde_json` reads an array's elements as the struct's fields in order.
+- An object that repeats a key is refused, in a document and in any value inside one. `serde_json` keeps the last value of a repeated key in a value, and refuses a repeated field.
+- In a document that isn't UTF-8, both refuse, but the line and column can differ. The codec reports the first byte that isn't UTF-8, where `serde_json` reports the first fault it reads up to.
 
 ## Checks
 
 - `tests/conformance.rs` holds the types to the catalog's fields and variants, and runs the reference codec over the shared cases in `conformance/wire.json`.
-- `tests/documents.rs` reads and renders the documents in `vectors/documents.json` and compares each answer with the one the `serde_json` codec gave: the rendered text, or the refusal's line and column. `fuzz/examples/vectors.rs` writes the file from the oracle.
-- The workspace in `fuzz/` compares every document type, every tagged value inside one, and every body's Base64 with the `serde_json` codec as it stood before, kept in `fuzz/src/oracle`. It also sends raw and generated bodies, invalid UTF-8 among them, in both body forms. Each must come back as the same bytes, in a document that fits the room it was given. It generates documents of each type and damages some. The three cases under "Agreement with the serde codec" are counted, not compared. `cargo run --release --example replay -- random=<count> [seed=<n>]` in `fuzz/` replays the corpus and random inputs, and `cargo +nightly fuzz run wire` runs libFuzzer.
+- `tests/documents.rs` reads and renders the documents in `vectors/documents.json` and compares each answer with the one the serde codec gives: the rendered text, or the refusal's line and column. `fuzz/examples/vectors.rs` writes the file from the oracle.
+- The workspace in `fuzz/` compares every document type, every tagged value inside one, and every body's Base64 with the serde codec in `fuzz/src/oracle`. It also sends raw and generated bodies, invalid UTF-8 among them, in both body forms. Each must come back as the same bytes, in a document that fits the room it was given. It generates documents of each type and damages some. The three cases under "Agreement with the serde codec" are counted, not compared. `cargo run --release --example replay -- random=<count> [seed=<n>]` in `fuzz/` replays the corpus and random inputs, and `cargo +nightly fuzz run wire` runs libFuzzer.
 - `tests/conversions.rs` runs the vectors in `vectors/conversions.json`: malformed documents, request heads and methods, buffered requests and responses in both body forms, deadlines and counts, default directories, and nesting.
 - `tests/host.rs` runs the vectors in `vectors/host.json`: the rules in the "Host operations" section.
-- The workspace in `loom/` runs loom models of the request body over every interleaving of its writer, its reader and its fetch. A finished body delivers its last piece, with the writer kept or dropped. An abandoned body fails, and a refused write returns while its fetch goes on. `tests/canaries.rs` runs each model again in a child process with one canary armed through `ANON_RPC_WIRE_LOOM_CANARY`, and checks that the child fails. A child, because loom aborts the process on a deadlock. Run them with `RUSTFLAGS="--cfg loom" cargo test --release` in `loom/`. The models build `host.rs`, `channel` and anon-rpc's body, error and value modules from their sources.
+- The workspace in `loom/` runs loom models of the request body over every interleaving of its writer, its reader and its fetch. A finished body delivers its last piece, with the writer kept or dropped. An abandoned body fails, and a refused write returns while its fetch goes on. `loom/tests/canaries.rs` runs each model again in a child process with one canary armed through `ANON_RPC_WIRE_LOOM_CANARY`, and checks that the child fails. A child, because loom aborts the process on a deadlock. Run them with `RUSTFLAGS="--cfg loom" cargo test --release` in `loom/`. The models build `host.rs`, `channel` and anon-rpc's body, error and value modules from their sources.
 - `bench/` counts the codec's instructions, allocations and peak heap against the serde codec. The "Performance" section holds the method and the counts.
 
 ## Performance
@@ -80,7 +80,7 @@ Allocations and peak heap bytes per call, the same at both profiles:
 
 The codec decodes bodies and tagged bytes with `vartime_decode_in_place`, so `buffered-in` takes 9% fewer instructions than the serde codec at the release profile and 7% fewer at `o3`. The body decodes in its own allocation, which saves one allocation and 850 bytes of peak heap.
 
-A buffered response in the text form takes fewer instructions than in base64 at every size measured. For an eth_getLogs body of 1,049,019 bytes with this crate at opt-level `z`, the envelope takes 11,971,000 instructions as text. In base64 it takes 28,815,000, and the serde codec with `base64` 0.23 took 23,752,000. Inside the React Native module, the same body read through `json()` takes 104,747,000 instructions in Hermes as text against 4,975,952,000 in base64.
+A buffered response in the text form takes fewer instructions than in base64 at every size measured. For an eth_getLogs body of 1,049,019 bytes with this crate at opt-level `z`, the envelope takes 11,971,000 instructions as text. In base64 it takes 28,815,000, and the serde codec with `base64` 0.23 takes 23,752,000. Inside the React Native module, the same body read through `json()` takes 104,747,000 instructions in Hermes as text against 4,975,952,000 in base64.
 
 The codec loses one workload at `o3`: `head-fields` takes 1% more instructions there, and 3% fewer at the release profile. `provisional-json` reads a small `Value` with more instructions than `serde_json` does.
 

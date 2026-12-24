@@ -19,6 +19,7 @@ Each `CallShape` value is one calling pattern:
 | Shape | Arguments and results |
 | --- | --- |
 | `Version` | No arguments; returns a version number. |
+| `Create` | No arguments; a new handle out. |
 | `JsonCreate` | JSON in; a new handle out. |
 | `HandleCreate` | A handle and JSON in; a new handle out. |
 | `WorkerOperation` | A worker handle in; a new operation handle out. |
@@ -31,6 +32,9 @@ Each `CallShape` value is one calling pattern:
 | `Handle` | A handle in; nothing out. |
 | `Buffer` | A buffer that the library returned, in. |
 | `Check` | A constructor's kind and JSON in; nothing out. |
+| `QueueWait` | A queue handle, a token buffer with its capacity, and a timeout in; blocks until a token is posted, the queue ends or the timeout passes, then returns the count of tokens it took. |
+| `Notify` | An operation or body handle, a queue handle and a token in; nothing out. |
+| `Functions` | No arguments; returns the table of every other export. |
 
 Each `Ownership` value says what the caller owns afterward. Any export with an error buffer also hands the caller that buffer.
 
@@ -52,7 +56,7 @@ A named type is one of three kinds:
 - An `Enum` is a string from a fixed set, each member spelled in lowercase.
 - A `Union` is a recursive value. JSON scalars and arrays stand for themselves. Every JSON object is a tag: an object with one field, whose name says what its content is, so that no map key is reserved.
 
-Each type's audience is either applications, as part of each lane's public API, or the bindings only, which includes the React Native module built on the Swift and Kotlin packages.
+Each type's `Visibility` is `Public`, for applications, as part of each lane's public API, or `Binding`, for the bindings only, which includes the React Native module built on the Swift and Kotlin packages.
 
 A field's `Presence` is one of four rules:
 

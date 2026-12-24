@@ -66,7 +66,7 @@ Each function returns `Option<PathBuf>` and has no other failure. The code has n
 
 ## Checks
 
-- **Known-answer vectors.** `tests/vectors.rs` runs 28 vectors through every rule, covering a set home, a home with a trailing separator, the root home, a relative home, an empty or unset home, absolute, relative, tilde and empty `XDG_*` values with and without a home, each `XDG_*` variable on its own, and each rule ignoring the other rules' variables. Each vector checks the result byte for byte and that the rule read only its own variables. Two more tables check the absolute-path decisions: 11 `XDG_*` values against `Path::is_absolute` on a Unix host, and 30 `LOCALAPPDATA` values covering drives, UNC, verbatim and device prefixes, which a Windows host also checks against `Path::is_absolute`. A Unix-only vector passes bytes that aren't UTF-8.
+- **Known-answer vectors.** `crates/platform-dirs/tests/vectors.rs` runs 28 vectors through every rule, covering a set home, a home with a trailing separator, the root home, a relative home, an empty or unset home, absolute, relative, tilde and empty `XDG_*` values with and without a home, each `XDG_*` variable on its own, and each rule ignoring the other rules' variables. Each vector checks the result byte for byte and that the rule read only its own variables. Two more tables check the absolute-path decisions: 11 `XDG_*` values against `Path::is_absolute` on a Unix host, and 30 `LOCALAPPDATA` values covering drives, UNC, verbatim and device prefixes, which a Windows host also checks against `Path::is_absolute`. A Unix-only vector passes bytes that aren't UTF-8.
 - **Differential against `dirs` 7.0.0.** `compare/tests/differential.rs`, in a workspace of its own that holds `dirs`, runs the host's `data_local_dir` and `cache_dir` beside `dirs` in 33 child processes, so changing the environment can't race other tests: the inherited environment, each of 6 `HOME` values (unset, empty, absolute, absolute with a trailing separator, `/`, relative) with each of 5 `XDG_*` settings (unset, empty, absolute, relative, tilde), and an unset and a relative `LOCALAPPDATA`. Each result must match `dirs` byte for byte, or be one of the differences in the preceding section: platform-dirs returns `None` and `dirs` returns a path. On macOS, 46 calls match and 20 are the `HOME` difference.
 - **Lints on every target.** Clippy with `-D warnings` passes on the host and on `x86_64-pc-windows-msvc`, `aarch64-unknown-linux-gnu`, `aarch64-linux-android`, `aarch64-apple-ios` and `wasm32-unknown-unknown`.
 
@@ -74,7 +74,7 @@ Run the vectors with `cargo test -p platform-dirs` and the differential with `ca
 
 ## Performance
 
-The target is to be at least as fast as `dirs` 7.0.0 and to allocate no more. `bench/` calls each function 200,000 times per sample, over 31 rounds that rotate the order of the four cases, and reports the median and the minimum sample. It counts allocations, reallocations included, with a counting global allocator over 100,000 calls. These numbers come from an Apple M5 Max on 2026-12-19, with load averages of 2.06, 5.86 and 9.63 before the run, in the workspace's release profile (`opt-level = "z"`, LTO, one codegen unit):
+`bench/` compares both functions with `dirs` 7.0.0. It calls each function 200,000 times per sample, over 31 rounds that rotate the order of the four cases, and reports the median and the minimum sample. It counts allocations, reallocations included, with a counting global allocator over 100,000 calls. These numbers come from an Apple M5 Max on 2026-12-19, with load averages of 2.06, 5.86 and 9.63 before the run, in the workspace's release profile (`opt-level = "z"`, LTO, one codegen unit):
 
 | Function | Library | ns/call, median | ns/call, minimum | Allocations/call | Bytes/call |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -87,7 +87,7 @@ At `opt-level = 3` the medians are 52.4 and 92.3 for `data_local_dir`, and 51.8 
 
 `dirs` reads the home into one buffer, then `join` copies it into a second buffer and grows that buffer once or twice as it appends, so a call makes three or four allocations, depending on the lengths. platform-dirs grows the buffer that `var_os` returns, once, to its final length, and returns it as the `PathBuf`. On Windows, platform-dirs reads one variable where `dirs` calls into the shell, and this bench doesn't measure that.
 
-Run it with `cargo run --release` from `bench/`, or `cargo run --profile release-o3`.
+To run it, run `cargo run --release` from `bench/`, or `cargo run --profile release-o3` for the `opt-level = 3` figures.
 
 ## License
 

@@ -2,7 +2,7 @@
 
 Anonymized HTTP for React Native and Expo apps on iOS, Android, and web. `AnonRpcWorker` is the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged. Start it with `AnonRpcWorker.tor()`, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. On iOS and Android, a native module calls the [Swift](../swift/) and [Kotlin](../kotlin/) SDKs, which send every request over a native Tor client inside the app. On web, the same import is the browser harness.
 
-Worker bundles, which a specifier address names, run only in the browser lanes, so on iOS and Android the package has no address or bundle constructor. On web, the browser harness runs them, as [Web](#web) describes. The native bundle host can return if a network publishes a bundle that needs no WebAssembly.
+Worker bundles, which a specifier address names, run only in the browser harnesses, so on iOS and Android the package has no address or bundle constructor. On web, the browser harness runs them, as [Web](#web) describes.
 
 ## Requirements
 
@@ -149,7 +149,7 @@ Both constructors take the following options:
 
 Both types also supervise each call:
 
-- **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `isTorExitFailure(error)`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, set `redirect` to `manual` or `error` on the first attempt and on every resend.
+- **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `isTorExitFailure(error)`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one might have arrived, so for a call that is not safe to repeat, set `redirect` to `manual` or `error` on the first attempt and on every resend.
 - **Start failures.** A start that fails retires its worker, and the next call starts another.
 
 A failure whose `torKind`, on the error or its `cause`, is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
