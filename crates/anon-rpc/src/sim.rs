@@ -76,8 +76,16 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Closing the pool leaves its spares open.",
     },
     Canary {
-        name: "pool-forget-drops-the-close",
-        sentence: "A group handle closed and then dropped leaves its group open.",
+        name: "pool-close-skips-its-group",
+        sentence: "Closing a group handle leaves its group open.",
+    },
+    Canary {
+        name: "pool-ends-a-call-on-a-full-queue",
+        sentence: "Freed group handles fill the queue that ends a call, so a cut call stays counted.",
+    },
+    Canary {
+        name: "pool-binds-handles-in-a-table",
+        sentence: "Freed group handles fill a bounded table, so a later handle's close is lost.",
     },
     Canary {
         name: "pool-spare-passed-over",
