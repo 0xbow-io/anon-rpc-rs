@@ -98,6 +98,39 @@ response head, each body piece and the end go back to
 the worker as actions, so the response streams. The module follows no
 redirects: a `3xx` reaches the caller as it is.
 
+A response body applies stream backpressure, as `SPEC.md` asks. The
+worker's body queue has a 128 KiB mark, and the worker reports the bytes
+its reader takes through `tor_bundle_read` in batches of 32 KiB. It sends
+each report from a microtask, because `enqueue` runs `pull` at once and
+the module takes the next event only after the host drains its actions.
+
+- On a shared HTTP/2 connection a stream's window grows back only on
+  those reports. A call then holds at most the stream window unread:
+  128 KiB, growing to `http2::STREAM_WINDOW_BYTES_MAX` (1 MiB) as its
+  reader keeps up. `http2` credits the connection window when data
+  arrives, as native does, so one slow body can't stop the other calls
+  on its connection.
+- On HTTP/1.1 the module counts each call's unread body bytes. Past
+  `UNREAD_BYTES_MAX` (128 KiB) it holds the Tor bytes back and paces the
+  Tor stream, which then gives its window back only as the module hands
+  held bytes on. A paced stream is closed after its call rather than
+  kept idle.
+- The hold is capped at `HELD_BYTES_MAX` (4 MiB), native's per-stream
+  backlog, and a call past it fails with `internal`. In window mode the
+  exit can't send that much. Under congestion control, after the `XOFF`
+  the cells already in flight can number up to the circuit's `cwnd`, so
+  a slow reader on a circuit whose `cwnd` passes about 7,900 cells ends
+  with `internal`, as a native stream past its backlog does.
+- A slow reader is not a silent server: an HTTP/2 connection whose
+  window is closed still sends its PING after 15 s, and the server
+  answers it.
+- The module can't tell a slow reader from a host that dropped the body.
+  A body over 128 KiB that is dropped without being read or cancelled
+  keeps its call slot and its stream until the worker stops. The worker
+  holds the body's controller, so the stream is never collected and no
+  finalizer can fire. A host that stops reading cancels the body or
+  aborts the call's signal.
+
 An `anonOptions.isolationKey` maps to the client's `IsolationKey`, so
 calls under different keys never share a circuit. Calls without a key
 share one further key. A call that fails carries `code`. A call whose
@@ -168,9 +201,14 @@ the server picks `h2`, with the native client's rules:
   first, and `HTTP1_MEMORY_MAX` (1,024) in all. Below that total, what
   one key offers and shares depends only on that key's calls.
 - A shared connection takes a new call while it isn't going away, holds
-  fewer than `QUEUED_MAX` waiting calls, has heard from the server in
-  the last `PING_QUIET_MS` (15 s) while it carries calls, and has no PING
-  unanswered, even after its calls were cancelled. Calls past the
+  fewer than `QUEUED_MAX` waiting calls, and has heard from the server
+  in the last `PING_QUIET_MS` (15 s), with calls or without. Its calls
+  may have been cancelled while the server was silent, and a call that
+  joined then would fail with `timeout` at the next tick, before a PING
+  could be answered. The rule also covers a connection whose PING is
+  unanswered, since the PING goes out only after 15 s of quiet, and a
+  connection idle past `IDLE_AGE_MS` that no timer has closed yet.
+  Calls past the
   server's stream limit wait on the connection and open in order.
 - An HTTP/2 connection that holds a call and hears nothing for 15 s
   sends a PING; after 30 s of quiet, its calls fail with code `timeout`
@@ -267,9 +305,20 @@ offer `h2`, and a later call must not wait on a handshake where its origin
 already chose HTTP/1.1. At the first timer of the first wave, `LATE_CALLS`
 more calls go out, and none may join a connection that has carried calls
 in silence for `PING_QUIET_MS`; at the same moment one pending call is
-cancelled. One plan in `ABANDON_ONE_IN` (4) lets the timer send its PINGs
-first and cancels every pending call, and the late calls then may not join
-a connection whose PING is unanswered. No call on an HTTP/2 connection may stay pending. Each isolation key and origin must check the chain
+cancelled. One plan in `ABANDON_ONE_IN` (4) cancels every pending call:
+half of those let the timer send its PINGs first, and the late calls then
+may not join a connection whose PING is unanswered; the other half cancel
+before the PINGs and send the late calls just before `IDLE_AGE_MS`, when
+the connection is idle but has been quiet for longer than
+`PING_QUIET_MS`. No late call may join an HTTP/2 connection that has
+heard nothing for `PING_QUIET_MS`. One plan in `SLOW_ONE_IN` (4) answers
+one call with 1.5 MiB that the host reads slowly, 8 to 16 KiB every 1 to
+2 s, so the read lasts well past 30 s. The host reads every other body
+as it arrives and reports the reads in batches of `READ_BATCH_BYTES`
+(32 KiB), as the worker does. A paced HTTP/1.1 stream gets no more than the Tor stream
+window until the module reports reads. No call may hold more unread
+bytes than its window allows, the slow call must be answered, and every
+other answered call on its HTTP/2 connection must end first. No call on an HTTP/2 connection may stay pending. Each isolation key and origin must check the chain
 exactly once in a burst while they fit in `KNOWN_CHAINS_MAX`; past it, an
 evicted chain is checked again, never more often than handshakes run.
 Later waves take the idle connections back, and each idle connection must

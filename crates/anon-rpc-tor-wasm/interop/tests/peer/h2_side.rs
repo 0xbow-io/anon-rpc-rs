@@ -6,7 +6,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
-use anon_rpc_tor_wasm::sim::burst::Server;
+use anon_rpc_tor_wasm::sim::burst::{Server, answer_of};
 use bytes::Bytes;
 use h2::server::{Connection, Handshake, SendResponse};
 use h2::{Reason, RecvStream};
@@ -198,14 +198,15 @@ async fn handle(
         }
         _ => {}
     }
-    shared.borrow_mut().processed.push(got.clone());
+    let answer = answer_of(&got);
+    shared.borrow_mut().processed.push(got);
     let response = http::Response::builder()
         .status(200)
-        .header("content-length", got.len())
+        .header("content-length", answer.len())
         .body(())
         .expect("a response head");
     let Ok(mut send) = respond.send_response(response, false) else {
         return;
     };
-    let _ = send.send_data(Bytes::from(got), true);
+    let _ = send.send_data(Bytes::from(answer), true);
 }

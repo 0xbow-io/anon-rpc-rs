@@ -311,3 +311,9 @@ pub extern "C" fn tor_bundle_fetch(
 pub extern "C" fn tor_bundle_cancel(driver: u32, now_ms: f64, call: CallId) -> u32 {
     handle_event(driver, now_ms, Event::Cancel { call })
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tor_bundle_read(driver: u32, now_ms: f64, call: CallId, bytes: u32) -> u32 {
+    let bytes = u64::from(bytes);
+    handle_event(driver, now_ms, Event::Read { call, bytes })
+}

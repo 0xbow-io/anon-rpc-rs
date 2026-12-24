@@ -128,6 +128,10 @@ pub enum Event {
     Cancel {
         call: CallId,
     },
+    Read {
+        call: CallId,
+        bytes: u64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -361,7 +365,7 @@ impl Driver {
                 error: FetchError::Unavailable,
                 text: String::from("Tor is not bootstrapped"),
             }),
-            Event::Cancel { .. } => {}
+            Event::Cancel { .. } | Event::Read { .. } => {}
         }
         self.check_deadline();
     }

@@ -154,17 +154,14 @@ impl Shared {
     }
 
     pub(crate) fn joinable(&self, now_ms: u64) -> bool {
-        let quiet = self.calls() > 0
-            && now_ms.saturating_sub(self.heard_ms) >= PING_QUIET_MS
+        let quiet = now_ms.saturating_sub(self.heard_ms) >= PING_QUIET_MS
             && !sim_canary!("wasm-h2-joins-quiet");
-        let unanswered = self.pinged && !sim_canary!("wasm-h2-joins-pinged");
         let room = self.queued.len() < QUEUED_MAX;
         self.connection
             .as_ref()
             .is_some_and(|connection| !connection.is_going_away())
             && room
             && !quiet
-            && !unanswered
     }
 
     pub(crate) fn open(&mut self, call: CallId, request: Box<Request>, notes: &mut Vec<Note>) {
@@ -204,6 +201,16 @@ impl Shared {
             body,
         });
         self.send_bodies();
+    }
+
+    pub(crate) fn read(&mut self, call: CallId, bytes: u64) {
+        let Some(slot) = self.slots.iter().find(|slot| slot.call == call) else {
+            return;
+        };
+        if let Some(connection) = self.connection.as_mut() {
+            let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
+            connection.consumed(slot.id, bytes, &mut self.out);
+        }
     }
 
     pub(crate) fn cancel(&mut self, call: CallId) {
@@ -316,7 +323,9 @@ impl Shared {
         let len = bytes.len();
         if len > 0 {
             notes.push(Note::Body { call, bytes });
-            if let Some(connection) = self.connection.as_mut() {
+            if sim_canary!("wasm-window-given-early")
+                && let Some(connection) = self.connection.as_mut()
+            {
                 connection.consumed(stream, len, &mut self.out);
             }
         }

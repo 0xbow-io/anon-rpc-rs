@@ -62,6 +62,8 @@ enum Reply {
     ConnectFailed(ConnId),
     Write(TorStreamId, Vec<u8>),
     Release(TorStreamId),
+    Pace(TorStreamId),
+    Read(TorStreamId, u64),
     Start(CallId),
     Open {
         call: CallId,
@@ -259,6 +261,7 @@ impl Tor {
                 Err(error) => call_failed(call, error, out),
             },
             Event::Cancel { call } => self.router.cancel(call, out),
+            Event::Read { call, bytes } => self.router.read(call, bytes, out),
         }
         if tick || self.due_ms.is_some_and(|at_ms| self.ticked_ms >= at_ms) {
             self.router.tick(out);
@@ -372,6 +375,8 @@ impl Tor {
                 out,
             ),
             Reply::Release(stream) => self.feed(Input::Release { stream }, out),
+            Reply::Pace(stream) => self.feed(Input::Pace { stream }, out),
+            Reply::Read(stream, bytes) => self.feed(Input::Read { stream, bytes }, out),
             Reply::Start(call) => {
                 self.router.start(call, out);
                 self.take_orders();
@@ -600,6 +605,8 @@ impl Tor {
                 Order::Start(call) => Reply::Start(call),
                 Order::Write(stream, bytes) => Reply::Write(stream, bytes),
                 Order::Release(stream) => Reply::Release(stream),
+                Order::Pace(stream) => Reply::Pace(stream),
+                Order::Read(stream, bytes) => Reply::Read(stream, bytes),
             };
             self.replies.push_back(reply);
         }
