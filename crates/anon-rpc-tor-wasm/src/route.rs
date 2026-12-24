@@ -11,6 +11,7 @@ use anon_rpc_tor::kind::Kind;
 use tls_client::roots::Roots;
 
 use crate::client::{CALLS_MAX, IDLE_AGE_MS, IDLE_MAX};
+use crate::coding::Decoder;
 use crate::driver::{Action, CallId, Level, MS_PER_S};
 use crate::http::{self, Exchange, FetchError, Offer, Request, Scheme, Step, Wire};
 use crate::known::KnownChains;
@@ -99,6 +100,8 @@ struct Call {
     body_bytes: u64,
     unread_bytes: u64,
     held: Option<Held>,
+    decoder: Option<Box<Decoder>>,
+    body_ended: bool,
 }
 
 #[derive(Default)]
@@ -208,6 +211,8 @@ impl Router {
                 body_bytes: 0,
                 unread_bytes: 0,
                 held: None,
+                decoder: None,
+                body_ended: false,
             },
         );
         self.route(call, out);
@@ -596,13 +601,18 @@ impl Router {
         };
         let bytes = bytes.min(entry.unread_bytes);
         entry.unread_bytes -= bytes;
-        if !entry.shared {
+        let (coded, shared, stream) = (entry.decoder.is_some(), entry.shared, entry.stream);
+        if coded {
+            self.take_coded(call, &[], out);
+        }
+        if !shared {
             return self.release(call, out);
         }
-        let Some(stream) = entry.stream else {
+        let Some(stream) = stream else {
             return;
         };
-        if let Some(shared) = self.shared.get_mut(&stream) {
+        let credits_read = !coded || sim_canary!("wasm-h2-credits-decoded");
+        if credits_read && let Some(shared) = self.shared.get_mut(&stream) {
             shared.read(call, bytes);
         }
         self.tend(stream, out);
@@ -686,13 +696,22 @@ impl Router {
                         return;
                     }
                 }
-                Step::Head { status, headers } => {
+                Step::Head {
+                    status,
+                    headers,
+                    coded,
+                } => {
                     entry.head_ms = Some(now_ms);
+                    entry.decoder = coded.then(|| Box::new(Decoder::new()));
                     out.push(Action::Respond {
                         call,
                         status,
                         headers,
                     });
+                }
+                Step::Body(bytes) if entry.decoder.is_some() => {
+                    self.take_coded(call, &bytes, out);
+                    behind = self.behind(call).or(behind);
                 }
                 Step::Body(bytes) => {
                     let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
@@ -706,11 +725,7 @@ impl Router {
                     }
                     out.push(Action::Body { call, bytes });
                 }
-                Step::Done => {
-                    out.push(Action::Finish { call });
-                    out.push(self.call_span(call));
-                    return self.finish(call);
-                }
+                Step::Done => return self.end_body(call, out),
                 Step::Failed(error) => return self.fail(call, error, out),
             }
         }
@@ -719,7 +734,80 @@ impl Router {
         }
     }
 
+    #[cfg(feature = "sim")]
+    pub(crate) fn held_encoded_bytes(&self, call: CallId) -> usize {
+        self.calls
+            .get(&call)
+            .and_then(|entry| entry.decoder.as_ref())
+            .map_or(0, |decoder| decoder.held_bytes())
+    }
+
+    fn behind(&self, call: CallId) -> Option<TorStreamId> {
+        let entry = self.calls.get(&call)?;
+        let behind = entry.unread_bytes > UNREAD_BYTES_MAX && entry.held.is_none() && !entry.shared;
+        entry.stream.filter(|_| behind)
+    }
+
+    fn take_coded(&mut self, call: CallId, encoded: &[u8], out: &mut Vec<Action>) {
+        let Some(entry) = self.calls.get_mut(&call) else {
+            return;
+        };
+        let Some(decoder) = entry.decoder.as_mut() else {
+            return;
+        };
+        let mut pieces = Vec::new();
+        let result = decoder
+            .push(encoded)
+            .and_then(|()| decoder.decode(entry.unread_bytes, &mut pieces));
+        let drained = decoder.is_drained();
+        for bytes in pieces {
+            let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+            entry.body_bytes += len;
+            entry.unread_bytes = entry.unread_bytes.saturating_add(len);
+            out.push(Action::Body { call, bytes });
+        }
+        let taken = match result {
+            Ok(taken) => taken,
+            Err(error) => return self.fail(call, error, out),
+        };
+        if entry.shared
+            && !sim_canary!("wasm-h2-credits-decoded")
+            && let Some(shared) = entry.stream.and_then(|stream| self.shared.get_mut(&stream))
+        {
+            shared.read(call, taken.bytes());
+        }
+        if entry.body_ended && drained {
+            self.end_body(call, out);
+        }
+    }
+
+    fn end_body(&mut self, call: CallId, out: &mut Vec<Action>) {
+        let Some(entry) = self.calls.get_mut(&call) else {
+            return;
+        };
+        if let Some(decoder) = entry.decoder.as_ref() {
+            if !decoder.is_drained() {
+                entry.body_ended = true;
+                return;
+            }
+            if let Err(error) = decoder.finish() {
+                return self.fail(call, error, out);
+            }
+        }
+        let shared = entry.shared;
+        out.push(Action::Finish { call });
+        out.push(self.call_span(call));
+        if shared {
+            self.calls.remove(&call);
+        } else {
+            self.finish(call);
+        }
+    }
+
     fn fail(&mut self, call: CallId, error: FetchError, out: &mut Vec<Action>) {
+        if let Some(entry) = self.calls.get_mut(&call) {
+            entry.exchange = None;
+        }
         self.leader_gone(call, Some(error));
         call_failed(call, error, out);
         out.push(self.call_span(call));
@@ -836,15 +924,25 @@ impl Router {
                     call,
                     status,
                     headers,
+                    coded,
                 } => {
                     if let Some(entry) = self.calls.get_mut(&call) {
                         entry.head_ms = Some(now_ms);
+                        entry.decoder = coded.then(|| Box::new(Decoder::new()));
                         out.push(Action::Respond {
                             call,
                             status,
                             headers,
                         });
                     }
+                }
+                Note::Body { call, bytes }
+                    if self
+                        .calls
+                        .get(&call)
+                        .is_some_and(|entry| entry.decoder.is_some()) =>
+                {
+                    self.take_coded(call, &bytes, out);
                 }
                 Note::Body { call, bytes } => {
                     if let Some(entry) = self.calls.get_mut(&call) {
@@ -854,11 +952,7 @@ impl Router {
                         out.push(Action::Body { call, bytes });
                     }
                 }
-                Note::Done(call) => {
-                    out.push(Action::Finish { call });
-                    out.push(self.call_span(call));
-                    self.calls.remove(&call);
-                }
+                Note::Done(call) => self.end_body(call, out),
                 Note::Failed(call, error) => self.fail(call, error, out),
                 Note::Again {
                     call,
@@ -876,6 +970,8 @@ impl Router {
         entry.request = Some(request);
         entry.stream = None;
         entry.shared = false;
+        entry.decoder = None;
+        entry.body_ended = false;
         entry.turns = entry.turns.saturating_add(1);
         if sent {
             entry.resends = entry.resends.saturating_add(1);

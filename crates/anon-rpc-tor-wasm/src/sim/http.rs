@@ -9,6 +9,7 @@ use http1::CodingError;
 use http1::sim::{GzipPeer, GzipShape, gzip_peer};
 
 use super::{Digest, Draw, Verdict, drbg};
+use crate::coding::Decoder;
 use crate::http::{Exchange, FetchError, INTERIMS_MAX, Offer, Request, Scheme, Step};
 use crate::provider;
 
@@ -21,6 +22,7 @@ pub const INTERIMS_DRAWN_MAX: u64 = INTERIMS_MAX as u64 + 3;
 const METHODS: [&str; 4] = ["GET", "POST", "HEAD", "PUT"];
 const STATUSES: [u16; 6] = [200, 200, 404, 204, 304, 500];
 const RESET_KIND: Kind = Kind::TorNetworkTimeout;
+const DRAIN_ROUNDS_MAX: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Framing {
@@ -471,6 +473,7 @@ fn run(seed: u64, plan: &HttpPlan) -> Result<Verdict, String> {
     }
     let kind = (plan.ending == Ending::Reset).then_some(RESET_KIND);
     exchange.closed(kind, &mut steps);
+    let steps = read_all(steps);
     let mut digest = Digest(Digest::OFFSET);
     digest.add(format!("{plan:?} cut {cut}").as_bytes());
     for step in &steps {
@@ -482,7 +485,9 @@ fn run(seed: u64, plan: &HttpPlan) -> Result<Verdict, String> {
     }
     let first = expected(plan, &wire, cut);
     check(plan, &sent, &wire, &steps, &first)?;
-    let reusable = first.end == End::Done && wire.framing != Framing::UntilClose;
+    let framed = first.end == End::Done
+        || (plan.decodes() && first.status.is_some() && cut == wire.bytes.len());
+    let reusable = framed && wire.framing != Framing::UntilClose;
     let conn = match (exchange.into_idle(), reusable) {
         (Some(conn), true) => conn,
         (None, false) => return Ok(Verdict::Pass { digest: digest.0 }),
@@ -494,6 +499,7 @@ fn run(seed: u64, plan: &HttpPlan) -> Result<Verdict, String> {
     let mut steps = Vec::new();
     again.start(Offer::Http1, &mut steps);
     again.receive(&wire.bytes, &mut steps);
+    let steps = read_all(steps);
     digest.add(format!("again {steps:?}").as_bytes());
     check(
         plan,
@@ -527,6 +533,7 @@ fn check(
             Step::Head {
                 status: got,
                 headers,
+                ..
             } if status.is_none() => {
                 check_head_coding(plan, headers)?;
                 status = Some(*got);
@@ -566,6 +573,48 @@ fn check(
         ));
     }
     Ok(())
+}
+
+fn read_all(steps: Vec<Step>) -> Vec<Step> {
+    let mut decoder: Option<Decoder> = None;
+    let mut out = Vec::new();
+    for step in steps {
+        match step {
+            Step::Head { coded: true, .. } => {
+                decoder = Some(Decoder::new());
+                out.push(step);
+            }
+            Step::Body(bytes) => match decoder.as_mut() {
+                Some(decoder) => {
+                    if let Err(error) = drain(decoder, &bytes, &mut out) {
+                        out.push(Step::Failed(error));
+                        return out;
+                    }
+                }
+                None => out.push(Step::Body(bytes)),
+            },
+            Step::Done => match decoder.as_ref().map(Decoder::finish) {
+                Some(Err(error)) => out.push(Step::Failed(error)),
+                Some(Ok(())) | None => out.push(Step::Done),
+            },
+            step => out.push(step),
+        }
+    }
+    out
+}
+
+fn drain(decoder: &mut Decoder, encoded: &[u8], out: &mut Vec<Step>) -> Result<(), FetchError> {
+    decoder.push(encoded)?;
+    // Bound: each round decodes the reader's whole room or drains the decoder; a body here decodes to at most 2 MiB.
+    for _ in 0..DRAIN_ROUNDS_MAX {
+        let mut pieces = Vec::new();
+        let _ = decoder.decode(0, &mut pieces)?;
+        out.extend(pieces.into_iter().map(Step::Body));
+        if decoder.is_drained() {
+            return Ok(());
+        }
+    }
+    Err(FetchError::ResponseTooLarge)
 }
 
 fn check_head_coding(plan: &HttpPlan, headers: &[(String, Vec<u8>)]) -> Result<(), String> {

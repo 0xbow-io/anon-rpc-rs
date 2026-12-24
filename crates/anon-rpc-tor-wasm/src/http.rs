@@ -7,8 +7,8 @@ use core::net::IpAddr;
 use anon_rpc_tor::client::date_time;
 use anon_rpc_tor::kind::Kind;
 use http1::{
-    ACCEPT_ENCODING, AwaitingHead, Body, BodyError, BodyReader, CodingError, DECODED_PER_WIRE_MAX,
-    DECODED_STEP_BYTES_MAX, GZIP, Gunzip, HEAD_BYTES_MAX, HeadError, HeadRead, RequestError,
+    ACCEPT_ENCODING, AwaitingHead, Body, BodyError, BodyReader, CodingError, GZIP, HEAD_BYTES_MAX,
+    HeadError, HeadRead, RequestError,
 };
 use tls_client::roots::Roots;
 use tls_client::{
@@ -29,13 +29,6 @@ pub const PUMP_ROUNDS_MAX: usize = 4_096;
 pub const PLAIN_IN_LEN_MAX: usize = HEAD_BYTES_MAX + 4 * READ_CHUNK_LEN;
 pub const RESPONSE_HEADERS_MAX: usize = http1::HEADERS_MAX;
 pub const HANDSHAKE_STALL_MS: u64 = 30_000;
-pub const DEFLATE_DECODED_PER_WIRE_MAX: u64 = 1_032;
-pub const GZIP_MEMBER_BYTES_MIN: u64 = 18;
-// Bound: a body piece is at most `PLAIN_IN_LEN_MAX` bytes and deflate decodes a byte to at most 1,032. A step that keeps input either writes a whole `DECODED_STEP_BYTES_MAX` or ends a member, and a member takes at least 18 bytes.
-pub const GUNZIP_STEPS_MAX: u64 = PLAIN_IN_LEN_MAX as u64 * DEFLATE_DECODED_PER_WIRE_MAX
-    / DECODED_STEP_BYTES_MAX as u64
-    + PLAIN_IN_LEN_MAX as u64 / GZIP_MEMBER_BYTES_MIN
-    + 2;
 
 #[cfg(target_arch = "wasm32")]
 const FIELD_PREFIXES_LEN: usize = 6;
@@ -43,7 +36,7 @@ const ALPN_HTTP1: &[&[u8]] = &[b"http/1.1"];
 const ALPN_BOTH: &[&[u8]] = &[ALPN_H2, b"http/1.1"];
 const ALPN_H2: &[u8] = b"h2";
 const METHODS_WITH_BODY: [&str; 3] = ["POST", "PUT", "PATCH"];
-const DROPPED_WHEN_DECODED: [&str; 2] = ["content-encoding", "content-length"];
+pub(crate) const DROPPED_WHEN_DECODED: [&str; 2] = ["content-encoding", "content-length"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scheme {
@@ -135,6 +128,7 @@ pub enum Step {
     Head {
         status: u16,
         headers: Vec<(String, Vec<u8>)>,
+        coded: bool,
     },
     Body(Vec<u8>),
     Done,
@@ -180,10 +174,10 @@ enum Phase {
     Done,
 }
 
+#[derive(Clone, Copy)]
 enum Coding {
     Left,
     Asked,
-    Decoding(Box<Gunzip>),
 }
 
 pub(crate) struct Exchange {
@@ -244,8 +238,7 @@ fn request_bytes(request: &Request) -> Result<(Vec<u8>, bool), FetchError> {
     if !request.body.is_empty() || METHODS_WITH_BODY.contains(&method) {
         headers.push(("Content-Length", length.as_bytes()));
     }
-    let open = http1::offers_gzip(request.headers.iter().map(|(name, _)| name.as_str()));
-    let gzip = open || sim_canary!("gzip-asked-over-caller-coding");
+    let gzip = asks_gzip(request);
     if gzip {
         headers.push((ACCEPT_ENCODING, GZIP));
     }
@@ -548,22 +541,20 @@ impl Exchange {
                 used_bytes,
             } => {
                 self.plain_in.drain(..used_bytes.min(self.plain_in.len()));
-                let decodes = matches!(self.coding, Coding::Asked)
+                let coded = matches!(self.coding, Coding::Asked)
                     && matches!(body, Body::More(_))
                     && http1::is_gzip(head.values("content-encoding"));
-                let dropped = decodes && !sim_canary!("gzip-keeps-length");
+                let dropped = coded && !sim_canary!("gzip-keeps-length");
                 let headers = head
                     .headers()
                     .filter(|(name, _)| !dropped || !DROPPED_WHEN_DECODED.contains(name))
                     .take(RESPONSE_HEADERS_MAX)
                     .map(|(name, value)| (String::from(name), value.to_vec()))
                     .collect();
-                if decodes {
-                    self.coding = Coding::Decoding(Box::new(Gunzip::new(decoded_per_wire_max())));
-                }
                 out.push(Step::Head {
                     status: head.status,
                     headers,
+                    coded,
                 });
                 match body {
                     Body::Done(end) => self.done(end.keep_alive, out),
@@ -580,10 +571,8 @@ impl Exchange {
             .read(&self.plain_in, &mut data)
             .map_err(FetchError::Body)?;
         self.plain_in.drain(..used.min(self.plain_in.len()));
-        match &mut self.coding {
-            Coding::Decoding(gunzip) => gunzip_body(gunzip, &data, out)?,
-            Coding::Left | Coding::Asked if !data.is_empty() => out.push(Step::Body(data)),
-            Coding::Left | Coding::Asked => {}
+        if !data.is_empty() {
+            out.push(Step::Body(data));
         }
         match body {
             Body::Done(end) => self.done(end.keep_alive, out),
@@ -594,43 +583,14 @@ impl Exchange {
 
     fn done(&mut self, keep_alive: bool, out: &mut Vec<Step>) {
         self.phase = Phase::Done;
-        let finished = match &self.coding {
-            Coding::Decoding(gunzip) => gunzip.finish(),
-            Coding::Left | Coding::Asked => Ok(()),
-        };
-        match finished {
-            Err(CodingError::Truncated) if sim_canary!("gzip-truncated-ends-clean") => {}
-            Err(error) => return out.push(Step::Failed(FetchError::Gunzip(error))),
-            Ok(()) => {}
-        }
         self.reusable = keep_alive;
         out.push(Step::Done);
     }
 }
 
-fn decoded_per_wire_max() -> u64 {
-    if sim_canary!("gzip-bomb-unbounded") {
-        u64::MAX
-    } else {
-        DECODED_PER_WIRE_MAX
-    }
-}
-
-fn gunzip_body(gunzip: &mut Gunzip, data: &[u8], out: &mut Vec<Step>) -> Result<(), FetchError> {
-    let mut input = data;
-    for _ in 0..GUNZIP_STEPS_MAX {
-        if input.is_empty() {
-            return Ok(());
-        }
-        let mut decoded = Vec::new();
-        gunzip
-            .decode(&mut input, &mut decoded)
-            .map_err(FetchError::Gunzip)?;
-        if !decoded.is_empty() {
-            out.push(Step::Body(decoded));
-        }
-    }
-    Err(FetchError::ResponseTooLarge)
+pub(crate) fn asks_gzip(request: &Request) -> bool {
+    let open = http1::offers_gzip(request.headers.iter().map(|(name, _)| name.as_str()));
+    open || sim_canary!("gzip-asked-over-caller-coding")
 }
 
 pub(crate) fn push_plain(plain_in: &mut Vec<u8>, bytes: &[u8]) -> Result<(), FetchError> {
