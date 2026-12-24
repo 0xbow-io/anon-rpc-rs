@@ -244,6 +244,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A call dropped while it waits for a stream is still sent.",
     },
     Canary {
+        name: "mux-joins-a-pinged-connection",
+        sentence: "A connection whose PING went unanswered takes new calls, and stays open after its last call leaves.",
+    },
+    Canary {
         name: "mux-sends-three-times",
         sentence: "A call the server refused twice goes a third time.",
     },

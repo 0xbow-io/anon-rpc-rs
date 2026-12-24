@@ -453,12 +453,20 @@ impl Task {
     }
 
     fn is_done(&self) -> bool {
+        if self.slots.is_empty() && self.is_unanswered() {
+            return true;
+        }
         let idle = self.slots.is_empty() && self.out.len() == self.written;
         idle && (self.opens.is_none() || self.away)
     }
 
+    fn is_unanswered(&self) -> bool {
+        self.pinged && !sim_canary!("mux-joins-a-pinged-connection")
+    }
+
     fn accepting(&self) -> bool {
         !self.away
+            && !self.is_unanswered()
             && self.shelf.is_current(self.keyed_epoch)
             && self.connection.as_ref().is_some_and(Connection::can_open)
     }

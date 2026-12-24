@@ -62,7 +62,11 @@ const MUTE_BOUND_MS: u64 = 65_000;
 const SHUT_ORIGIN: u16 = 20;
 const GROUP_ORIGIN: u16 = 21;
 const ALONE_ORIGIN: u16 = 22;
-const SERVERS: u16 = 23;
+const PING_ORIGIN: u16 = 23;
+const SERVERS: u16 = 24;
+const PING_CANCEL_MS: u64 = 20_000;
+const PING_LATE_MS: u64 = 28_000;
+const PING_JOIN_BOUND_MS: u64 = 2_000;
 const GROUP_AGAIN_MS: u64 = 1_000;
 const GROUP_LAST_MS: u64 = 2_000;
 const SHUT_IDLE_MS: u64 = 100;
@@ -190,6 +194,10 @@ const CANARIES: &[(&str, &str)] = &[
     (
         "mux-sends-a-dropped-call",
         "a cancelled call reached the server",
+    ),
+    (
+        "mux-joins-a-pinged-connection",
+        "a call joined a connection whose ping went unanswered",
     ),
     (
         "mux-sends-three-times",
@@ -533,6 +541,9 @@ async fn connection(server: Arc<Server>, config: Arc<ServerConfig>, stream: Box<
         (_, true) if server.origin == MUTE_ORIGIN && first_of(&server, index) => {
             mute(&server, tls, index).await;
         }
+        (_, true) if server.origin == PING_ORIGIN && first_of(&server, index) => {
+            hush(&server, tls).await;
+        }
         (role, true) => serve_h2(&server, tls, index, role).await,
         (_, false) => serve_h1(&server, tls, index).await,
     }
@@ -691,6 +702,13 @@ async fn mute(server: &Arc<Server>, tls: Box<ServerTls>, index: usize) {
         }));
         spawned.unwrap();
     }
+}
+
+async fn hush(server: &Server, mut tls: Box<ServerTls>) {
+    if tls.write_all(EMPTY_SETTINGS).await.is_err() || tls.flush().await.is_err() {
+        return;
+    }
+    sleep(&server.net, MUTE_HOLD_MS).await;
 }
 
 async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role: Role) {
@@ -1015,10 +1033,7 @@ struct OneChunk(Option<Vec<u8>>);
 impl Stream for OneChunk {
     type Item = Result<Vec<u8>, anon_rpc::Error>;
 
-    fn poll_next(
-        mut self: Pin<&mut Self>,
-        _cx: &mut Context<'_>,
-    ) -> Poll<Option<Self::Item>> {
+    fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         Poll::Ready(self.0.take().map(Ok))
     }
 }
@@ -1198,7 +1213,7 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
 
-fn patterns() -> [Pattern; 44] {
+fn patterns() -> [Pattern; 47] {
     [
         (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
         (LONE_ORIGIN, 0, 0, None, None, 0),
@@ -1255,6 +1270,9 @@ fn patterns() -> [Pattern; 44] {
         (ALONE_ORIGIN, 0, 0, None, None, 0),
         (ALONE_ORIGIN, GROUP_AGAIN_MS, 0, None, None, 0),
         (ALONE_ORIGIN, GROUP_LAST_MS, 0, None, None, 0),
+        (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
+        (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
+        (PING_ORIGIN, PING_LATE_MS, 0, None, None, 0),
         (UPLOAD_ORIGIN, 0, 0, None, None, UPLOAD_BYTES),
         (UPLOAD_ORIGIN, 0, 0, None, None, 0),
         (
@@ -1716,22 +1734,7 @@ fn judge_sharing(
             "a call outlived the worker's shutdown: {call:?} {report:?}"
         ));
     }
-    if call.origin == MUTE_ORIGIN && report.done_ms > call.start_ms + MUTE_BOUND_MS {
-        return Err(format!(
-            "a call outlived a connection that could not write: {call:?} {report:?}"
-        ));
-    }
-    if clean(seed)
-        && !plan.shutdown
-        && call.origin == MUTE_ORIGIN
-        && call.start_ms >= MUTE_LATE_MS
-        && report.answer.is_err()
-        && !plan.resets(call.id)
-    {
-        return Err(format!(
-            "a call took a connection that could not write: {call:?} {report:?}"
-        ));
-    }
+    judge_quiet(seed, plan, call, report)?;
     if report.invites_resend && ledger.arrived_ms.contains_key(&call.id) {
         return Err(format!(
             "a call that reached a server invited a resend: {call:?} {report:?}"
@@ -1761,6 +1764,37 @@ fn judge_sharing(
     if partner && clean(seed) && before_shutdown && report.answer != Ok(Got::Intact) {
         return Err(format!(
             "a call failed when its leader was dropped: {call:?} {report:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn judge_quiet(seed: u64, plan: Plan, call: &Call, report: &Report) -> Result<(), String> {
+    if call.origin == MUTE_ORIGIN && report.done_ms > call.start_ms + MUTE_BOUND_MS {
+        return Err(format!(
+            "a call outlived a connection that could not write: {call:?} {report:?}"
+        ));
+    }
+    if clean(seed)
+        && !plan.shutdown
+        && call.origin == MUTE_ORIGIN
+        && call.start_ms >= MUTE_LATE_MS
+        && report.answer.is_err()
+        && !plan.resets(call.id)
+    {
+        return Err(format!(
+            "a call took a connection that could not write: {call:?} {report:?}"
+        ));
+    }
+    if clean(seed)
+        && !plan.shutdown
+        && call.origin == PING_ORIGIN
+        && call.cancel_ms.is_none()
+        && (report.answer.is_err() || report.done_ms > call.start_ms + PING_JOIN_BOUND_MS)
+        && !plan.resets(call.id)
+    {
+        return Err(format!(
+            "a call joined a connection whose ping went unanswered: {call:?} {report:?}"
         ));
     }
     Ok(())
@@ -1822,7 +1856,8 @@ fn judge_connections(plan: Plan, calls: &[Call], ledger: &Ledger) -> Result<(), 
         let Some(key) = record.keys.first() else {
             continue;
         };
-        if !record.offered_h2 || matches!(record.origin, GROUP_ORIGIN | ALONE_ORIGIN | MUTE_ORIGIN) {
+        if !record.offered_h2 || matches!(record.origin, GROUP_ORIGIN | ALONE_ORIGIN | MUTE_ORIGIN)
+        {
             continue;
         }
         *counts.entry((record.origin, key.as_str())).or_default() += 1;
