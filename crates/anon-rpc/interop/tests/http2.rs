@@ -764,7 +764,7 @@ async fn hush(server: &Server, mut tls: Box<ServerTls>) {
     sleep(&server.net, MUTE_HOLD_MS).await;
 }
 
-async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role: Role) {
+fn h2_builder(server: &Server) -> h2::server::Builder {
     let mut builder = h2::server::Builder::new();
     builder
         .initial_window_size(if server.origin == UPLOAD_ORIGIN {
@@ -782,7 +782,11 @@ async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role:
         } else {
             server.plan.streams
         });
-    let Ok(mut conn) = builder.handshake::<_, Bytes>(tls).await else {
+    builder
+}
+
+async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role: Role) {
+    let Ok(mut conn) = h2_builder(server).handshake::<_, Bytes>(tls).await else {
         return;
     };
     for accepted in 1..=REQUESTS_MAX {
@@ -1454,7 +1458,7 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
             gzip: None,
         });
     }
-    let patterns = patterns();
+    let patterns = PATTERNS;
     for (at, (origin, start_ms, hold_ms, cancel_ms, length, body)) in
         (CALLS + LATE_CALLS..).zip(patterns)
     {
@@ -1502,7 +1506,6 @@ fn crowd(net: &dyn Net, calls: &mut Vec<Call>) {
         });
     }
 }
-
 
 fn gzip_call(net: &dyn Net, id: u64, origin: u16, end: GzipEnd) -> Call {
     let ask = match (end, draw(net, 6)) {
@@ -1610,85 +1613,83 @@ fn gzip_asked(path: &str) -> Option<GzipAsked> {
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
 
-fn patterns() -> [Pattern; 54] {
-    [
-        (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
-        (LONE_ORIGIN, 0, 0, None, None, 0),
-        (PAIR_ORIGIN, 0, 0, None, None, 0),
-        (AFTER_ORIGIN, 0, 0, None, None, 0),
-        (AFTER_ORIGIN, AFTER_MS, 0, None, None, 0),
-        (MEMORY_ORIGIN, 0, 0, None, None, 0),
-        (MEMORY_ORIGIN, 0, 0, None, None, 0),
-        (MEMORY_ORIGIN, MEMORY_AGAIN_MS, 0, None, None, 0),
-        (MEMORY_ORIGIN, MEMORY_AGAIN_MS, 0, None, None, 0),
-        (LEAD_ORIGIN, 0, LEAD_HOLD_MS, Some(LEAD_CANCEL_MS), None, 0),
-        (
-            LEAD_ORIGIN,
-            0,
-            LEAD_PARTNER_HOLD_MS,
-            None,
-            Some(LEAD_BODY_BYTES),
-            0,
-        ),
-        (QUEUE_ORIGIN, 0, QUEUE_HOLD_MS, None, None, 0),
-        (QUEUE_ORIGIN, 0, 0, None, None, 0),
-        (
-            QUEUE_ORIGIN,
-            QUEUE_CANCEL_START_MS,
-            0,
-            Some(QUEUE_CANCEL_MS),
-            None,
-            0,
-        ),
-        (FAIL_ORIGIN, 0, 0, None, None, 0),
-        (FAIL_ORIGIN, 0, 0, None, None, 0),
-        (FAIL_ORIGIN, 0, 0, None, None, 0),
-        (CUT_ORIGIN, 0, 0, None, None, CUT_SMALL_BYTES),
-        (CUT_ORIGIN, 0, 0, None, None, CUT_LARGE_BYTES),
-        (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
-        (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
-        (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
-        (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
-        (SLOW_ORIGIN, SLOW_PARTNER_MS, 0, None, None, 0),
-        (CLOSE_ORIGIN, 0, 0, None, Some(CLOSE_BYTES), 0),
-        (CLOSE_ORIGIN, 0, 0, None, Some(CLOSE_BYTES), 0),
-        (PAD_ORIGIN, 0, 0, Some(PAD_CANCEL_MS), None, 0),
-        (PAD_ORIGIN, 0, 0, Some(PAD_CANCEL_MS), None, 0),
-        (MUTE_ORIGIN, 0, 0, None, None, 0),
-        (MUTE_ORIGIN, 0, 0, None, None, 0),
-        (MUTE_ORIGIN, MUTE_LATE_MS, 0, None, None, 0),
-        (SHUT_ORIGIN, 0, 0, None, None, 0),
-        (SHUT_ORIGIN, SHUT_AGAIN_MS, 0, None, None, SHUT_BODY_BYTES),
-        (GROUP_ORIGIN, 0, 0, None, None, 0),
-        (GROUP_ORIGIN, 0, 0, None, None, 0),
-        (GROUP_ORIGIN, GROUP_AGAIN_MS, 0, None, None, 0),
-        (GROUP_ORIGIN, GROUP_LAST_MS, 0, None, None, 0),
-        (ALONE_ORIGIN, 0, 0, None, None, 0),
-        (ALONE_ORIGIN, 0, 0, None, None, 0),
-        (ALONE_ORIGIN, GROUP_AGAIN_MS, 0, None, None, 0),
-        (ALONE_ORIGIN, GROUP_LAST_MS, 0, None, None, 0),
-        (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
-        (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
-        (PING_ORIGIN, PING_LATE_MS, 0, None, None, 0),
-        (QUIET_ORIGIN, 0, 0, Some(QUIET_CANCEL_MS), None, 0),
-        (QUIET_ORIGIN, 0, 0, Some(QUIET_CANCEL_MS), None, 0),
-        (QUIET_ORIGIN, QUIET_LATE_MS, 0, None, None, 0),
-        (QUIET_ORIGIN, QUIET_NEXT_MS, 0, None, None, 0),
-        (UPLOAD_ORIGIN, 0, 0, None, None, UPLOAD_BYTES),
-        (UPLOAD_ORIGIN, 0, 0, None, None, 0),
-        (
-            UPLOAD_ORIGIN,
-            UPLOAD_CANCEL_START_MS,
-            0,
-            Some(UPLOAD_CANCEL_MS),
-            None,
-            0,
-        ),
-        (FULL_ORIGIN, 0, 0, Some(FULL_CANCEL_MS), None, 0),
-        (FULL_ORIGIN, 0, 0, Some(FULL_CANCEL_MS), None, 0),
-        (FULL_ORIGIN, FULL_LATE_MS, 0, None, None, 0),
-    ]
-}
+const PATTERNS: [Pattern; 54] = [
+    (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
+    (LONE_ORIGIN, 0, 0, None, None, 0),
+    (PAIR_ORIGIN, 0, 0, None, None, 0),
+    (AFTER_ORIGIN, 0, 0, None, None, 0),
+    (AFTER_ORIGIN, AFTER_MS, 0, None, None, 0),
+    (MEMORY_ORIGIN, 0, 0, None, None, 0),
+    (MEMORY_ORIGIN, 0, 0, None, None, 0),
+    (MEMORY_ORIGIN, MEMORY_AGAIN_MS, 0, None, None, 0),
+    (MEMORY_ORIGIN, MEMORY_AGAIN_MS, 0, None, None, 0),
+    (LEAD_ORIGIN, 0, LEAD_HOLD_MS, Some(LEAD_CANCEL_MS), None, 0),
+    (
+        LEAD_ORIGIN,
+        0,
+        LEAD_PARTNER_HOLD_MS,
+        None,
+        Some(LEAD_BODY_BYTES),
+        0,
+    ),
+    (QUEUE_ORIGIN, 0, QUEUE_HOLD_MS, None, None, 0),
+    (QUEUE_ORIGIN, 0, 0, None, None, 0),
+    (
+        QUEUE_ORIGIN,
+        QUEUE_CANCEL_START_MS,
+        0,
+        Some(QUEUE_CANCEL_MS),
+        None,
+        0,
+    ),
+    (FAIL_ORIGIN, 0, 0, None, None, 0),
+    (FAIL_ORIGIN, 0, 0, None, None, 0),
+    (FAIL_ORIGIN, 0, 0, None, None, 0),
+    (CUT_ORIGIN, 0, 0, None, None, CUT_SMALL_BYTES),
+    (CUT_ORIGIN, 0, 0, None, None, CUT_LARGE_BYTES),
+    (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
+    (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
+    (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
+    (SLOW_ORIGIN, 0, 0, None, Some(SLOW_BYTES), 0),
+    (SLOW_ORIGIN, SLOW_PARTNER_MS, 0, None, None, 0),
+    (CLOSE_ORIGIN, 0, 0, None, Some(CLOSE_BYTES), 0),
+    (CLOSE_ORIGIN, 0, 0, None, Some(CLOSE_BYTES), 0),
+    (PAD_ORIGIN, 0, 0, Some(PAD_CANCEL_MS), None, 0),
+    (PAD_ORIGIN, 0, 0, Some(PAD_CANCEL_MS), None, 0),
+    (MUTE_ORIGIN, 0, 0, None, None, 0),
+    (MUTE_ORIGIN, 0, 0, None, None, 0),
+    (MUTE_ORIGIN, MUTE_LATE_MS, 0, None, None, 0),
+    (SHUT_ORIGIN, 0, 0, None, None, 0),
+    (SHUT_ORIGIN, SHUT_AGAIN_MS, 0, None, None, SHUT_BODY_BYTES),
+    (GROUP_ORIGIN, 0, 0, None, None, 0),
+    (GROUP_ORIGIN, 0, 0, None, None, 0),
+    (GROUP_ORIGIN, GROUP_AGAIN_MS, 0, None, None, 0),
+    (GROUP_ORIGIN, GROUP_LAST_MS, 0, None, None, 0),
+    (ALONE_ORIGIN, 0, 0, None, None, 0),
+    (ALONE_ORIGIN, 0, 0, None, None, 0),
+    (ALONE_ORIGIN, GROUP_AGAIN_MS, 0, None, None, 0),
+    (ALONE_ORIGIN, GROUP_LAST_MS, 0, None, None, 0),
+    (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
+    (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
+    (PING_ORIGIN, PING_LATE_MS, 0, None, None, 0),
+    (QUIET_ORIGIN, 0, 0, Some(QUIET_CANCEL_MS), None, 0),
+    (QUIET_ORIGIN, 0, 0, Some(QUIET_CANCEL_MS), None, 0),
+    (QUIET_ORIGIN, QUIET_LATE_MS, 0, None, None, 0),
+    (QUIET_ORIGIN, QUIET_NEXT_MS, 0, None, None, 0),
+    (UPLOAD_ORIGIN, 0, 0, None, None, UPLOAD_BYTES),
+    (UPLOAD_ORIGIN, 0, 0, None, None, 0),
+    (
+        UPLOAD_ORIGIN,
+        UPLOAD_CANCEL_START_MS,
+        0,
+        Some(UPLOAD_CANCEL_MS),
+        None,
+        0,
+    ),
+    (FULL_ORIGIN, 0, 0, Some(FULL_CANCEL_MS), None, 0),
+    (FULL_ORIGIN, 0, 0, Some(FULL_CANCEL_MS), None, 0),
+    (FULL_ORIGIN, FULL_LATE_MS, 0, None, None, 0),
+];
 
 fn gzip_request(call: &Call, gzip: &GzipCall) -> Request {
     let url = format!(
