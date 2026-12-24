@@ -249,7 +249,7 @@ pub const CANARIES: &[Canary] = &[
     },
     Canary {
         name: "shelf-ways-cross-keys",
-        sentence: "One isolation key's handshakes under way fill the registry's bound, so another key's calls get no way to share.",
+        sentence: "The registry's ways share one bound of 64 across isolation keys, so one key's handshakes and remembered ways push out another key's.",
     },
     Canary {
         name: "mux-body-ends-before-its-end",
