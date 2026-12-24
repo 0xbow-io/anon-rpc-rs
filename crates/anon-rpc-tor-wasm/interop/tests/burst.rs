@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anon_rpc_tor_wasm::sim::Verdict;
 use anon_rpc_tor_wasm::sim::burst::{
-    Burst, BurstPlan, Negotiated, Peer, Server, answer_of, judge_burst,
+    Burst, BurstPlan, Negotiated, Peer, Reply, SENT_CODED, Server, judge_burst, reply_to,
 };
 use anon_rpc_tor_wasm::sim::canary::{PEER_CANARIES, arm};
 use h2_side::{H2Side, Records};
@@ -186,13 +186,19 @@ fn answer(request: &mut Vec<u8>) -> Result<Option<Answer>, String> {
     }
     let body = request[end + 4..whole].to_vec();
     request.drain(..whole);
-    let answer = answer_of(&body);
+    let asked = head.lines().any(|line| line == "accept-encoding: gzip");
+    let Reply { coded, data, .. } = reply_to(&body, asked);
+    let coding = if coded {
+        format!("content-encoding: gzip\r\n{SENT_CODED}: gzip\r\n")
+    } else {
+        String::new()
+    };
     let mut response = format!(
-        "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
-        answer.len()
+        "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n{coding}\r\n",
+        data.len()
     )
     .into_bytes();
-    response.extend_from_slice(&answer);
+    response.extend_from_slice(&data);
     Ok(Some(Answer { body, response }))
 }
 

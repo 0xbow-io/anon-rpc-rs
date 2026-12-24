@@ -146,6 +146,26 @@ pub const PEER_CANARIES: &[Canary] = &[
         name: "wasm-http1-reads-ahead",
         sentence: "An HTTP/1.1 call takes Tor bytes however far its reader falls behind.",
     },
+    Canary {
+        name: "wasm-h2-asks-no-gzip",
+        sentence: "A call on HTTP/2 that leaves the coding open goes out without Accept-Encoding: gzip.",
+    },
+    Canary {
+        name: "wasm-gunzip-ignores-room",
+        sentence: "A gzip body decodes however far its reader falls behind.",
+    },
+    Canary {
+        name: "wasm-gunzip-room-under-batch",
+        sentence: "A gzip body waits for room smaller than the host's read report, so a reader that keeps up never gets more.",
+    },
+    Canary {
+        name: "wasm-h2-credits-decoded",
+        sentence: "An HTTP/2 stream that carries a gzip body grows its window by the decoded bytes its reader takes.",
+    },
+    Canary {
+        name: "wasm-h2-reset-reads-as-end",
+        sentence: "An HTTP/2 stream reset inside a gzip body ends the body as if the server had sent END_STREAM.",
+    },
 ];
 
 const CLIENT_PREFIX: &str = "client-";

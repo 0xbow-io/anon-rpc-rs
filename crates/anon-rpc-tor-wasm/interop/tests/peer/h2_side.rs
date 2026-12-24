@@ -6,7 +6,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
-use anon_rpc_tor_wasm::sim::burst::{Server, answer_of};
+use anon_rpc_tor_wasm::sim::burst::{Reply, SENT_CODED, Server, reply_to};
 use bytes::Bytes;
 use h2::server::{Connection, Handshake, SendResponse};
 use h2::{Reason, RecvStream};
@@ -152,9 +152,13 @@ impl H2Side {
                 Poll::Ready(Some(Ok((request, respond)))) => {
                     let at = self.streams;
                     self.streams += 1;
+                    let asked = request
+                        .headers()
+                        .get("accept-encoding")
+                        .is_some_and(|value| value.as_bytes() == b"gzip");
                     let handler = handle(
                         self.server,
-                        at,
+                        (at, asked),
                         request.into_body(),
                         respond,
                         Rc::clone(&self.shared),
@@ -173,9 +177,23 @@ impl H2Side {
     }
 }
 
+struct YieldOnce(bool);
+
+impl Future for YieldOnce {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<()> {
+        if self.0 {
+            return Poll::Ready(());
+        }
+        self.0 = true;
+        Poll::Pending
+    }
+}
+
 async fn handle(
     server: Server,
-    at: u32,
+    (at, asked): (u32, bool),
     mut body: RecvStream,
     mut respond: SendResponse<Bytes>,
     shared: Rc<RefCell<Records>>,
@@ -198,15 +216,30 @@ async fn handle(
         }
         _ => {}
     }
-    let answer = answer_of(&got);
+    let Reply {
+        coded,
+        data,
+        reset_at,
+    } = reply_to(&got, asked);
     shared.borrow_mut().processed.push(got);
-    let response = http::Response::builder()
+    let mut response = http::Response::builder()
         .status(200)
-        .header("content-length", answer.len())
-        .body(())
-        .expect("a response head");
+        .header("content-length", data.len());
+    if coded {
+        response = response
+            .header("content-encoding", "gzip")
+            .header(SENT_CODED, "gzip");
+    }
+    let response = response.body(()).expect("a response head");
     let Ok(mut send) = respond.send_response(response, false) else {
         return;
     };
-    let _ = send.send_data(Bytes::from(answer), true);
+    let Some(at) = reset_at else {
+        let _ = send.send_data(Bytes::from(data), true);
+        return;
+    };
+    let mut data = Bytes::from(data);
+    let _ = send.send_data(data.split_to(at), false);
+    YieldOnce(false).await;
+    send.send_reset(Reason::INTERNAL_ERROR);
 }
