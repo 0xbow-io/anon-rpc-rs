@@ -252,6 +252,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "One isolation key's handshakes under way fill the registry's bound, so another key's calls get no way to share.",
     },
     Canary {
+        name: "mux-body-ends-before-its-end",
+        sentence: "A body reads as cut short when its piece channel closes before the body's end arrives.",
+    },
+    Canary {
         name: "mux-sends-three-times",
         sentence: "A call the server refused twice goes a third time.",
     },
@@ -324,4 +328,28 @@ pub fn armed(name: &str) -> bool {
         && CANARIES
             .get(index - 1)
             .is_some_and(|canary| canary.name == name)
+}
+
+pub(crate) fn ends_late(
+    net: &std::sync::Arc<dyn poll_loop::Net>,
+) -> Option<std::sync::Arc<dyn poll_loop::Net>> {
+    let mut drawn = [0_u8; 1];
+    net.fill_entropy(&mut drawn).ok()?;
+    (drawn[0] & 1 == 1).then(|| std::sync::Arc::clone(net))
+}
+
+pub(crate) fn send_late(net: &std::sync::Arc<dyn poll_loop::Net>, send: Box<dyn FnOnce() + Send>) {
+    let mut send = Some(send);
+    let mut yielded = false;
+    let late = std::future::poll_fn(move |cx| {
+        if !std::mem::replace(&mut yielded, true) {
+            cx.waker().wake_by_ref();
+            return std::task::Poll::Pending;
+        }
+        if let Some(send) = send.take() {
+            send();
+        }
+        std::task::Poll::Ready(())
+    });
+    drop(net.spawn(Box::pin(late)));
 }

@@ -296,6 +296,8 @@ struct Slot {
     ending: Option<oneshot::Sender<Result<Vec<u8>, Error>>>,
     pending: Option<Chunk>,
     unread: usize,
+    #[cfg(feature = "sim")]
+    late: Option<Arc<dyn Net>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -596,6 +598,8 @@ impl Task {
             ending: None,
             pending: None,
             unread: 0,
+            #[cfg(feature = "sim")]
+            late: crate::sim::ends_late(&self.net),
         });
         Ok(())
     }
@@ -1158,10 +1162,7 @@ fn finish_body(slot: &mut Slot) -> Settled {
         tail.extend_from_slice(&slot.data);
         slot.data = Vec::new();
     }
-    if let Some(ending) = slot.ending.take() {
-        drop(ending.send(Ok(tail)));
-    }
-    slot.chunks = None;
+    send_end(slot, Ok(tail));
     Settled {
         progress: true,
         credit: None,
@@ -1197,14 +1198,26 @@ fn end_slot(slot: &mut Slot, error: &Error) {
     if let Some(reply) = slot.reply.take() {
         drop(reply.send(Reply::Failed(error.clone())));
     }
-    if let Some(ending) = slot.ending.take() {
-        let end = if sim_canary!("mux-failed-body-reads-complete") {
-            Ok(Vec::new())
-        } else {
-            Err(error.clone())
-        };
-        drop(ending.send(end));
+    let end = if sim_canary!("mux-failed-body-reads-complete") {
+        Ok(Vec::new())
+    } else {
+        Err(error.clone())
+    };
+    send_end(slot, end);
+}
+
+fn send_end(slot: &mut Slot, end: Result<Vec<u8>, Error>) {
+    let Some(ending) = slot.ending.take() else {
+        slot.chunks = None;
+        return;
+    };
+    #[cfg(feature = "sim")]
+    if let Some(net) = slot.late.take() {
+        slot.chunks = None;
+        crate::sim::send_late(&net, Box::new(move || drop(ending.send(end))));
+        return;
     }
+    drop(ending.send(end));
     slot.chunks = None;
 }
 
@@ -1301,36 +1314,57 @@ enum End {
     Reported,
 }
 
+impl Incoming {
+    fn poll_end(&mut self, cx: &mut Context<'_>) -> Option<Error> {
+        let End::Waiting(ended) = &mut self.end else {
+            return None;
+        };
+        let Poll::Ready(ended) = Pin::new(ended).poll(cx) else {
+            return None;
+        };
+        match ended {
+            Ok(Ok(tail)) => {
+                self.end = End::Tail(tail);
+                None
+            }
+            Ok(Err(error)) => {
+                self.end = End::Reported;
+                Some(error)
+            }
+            Err(_) => {
+                self.end = End::Reported;
+                Some(gone())
+            }
+        }
+    }
+}
+
 impl Stream for Incoming {
     type Item = Chunk;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Chunk>> {
         let this = self.get_mut();
-        if let End::Waiting(ended) = &mut this.end
-            && let Poll::Ready(ended) = Pin::new(ended).poll(cx)
-        {
-            match ended {
-                Ok(Ok(tail)) => this.end = End::Tail(tail),
-                Ok(Err(error)) => {
-                    this.end = End::Reported;
-                    return Poll::Ready(Some(Err(error)));
-                }
-                Err(_) => {
-                    this.end = End::Reported;
-                    return Poll::Ready(Some(Err(gone())));
-                }
-            }
+        if let Some(error) = this.poll_end(cx) {
+            return Poll::Ready(Some(Err(error)));
         }
         if let Some(chunk) = ready!(this.chunks.poll_recv(cx)) {
             return Poll::Ready(Some(chunk));
         }
-        match std::mem::replace(&mut this.end, End::Complete) {
-            End::Waiting(_) => {
+        if matches!(this.end, End::Waiting(_)) {
+            if sim_canary!("mux-body-ends-before-its-end") {
                 this.end = End::Reported;
-                Poll::Ready(Some(Err(gone())))
+                return Poll::Ready(Some(Err(gone())));
             }
+            if let Some(error) = this.poll_end(cx) {
+                return Poll::Ready(Some(Err(error)));
+            }
+            if matches!(this.end, End::Waiting(_)) {
+                return Poll::Pending;
+            }
+        }
+        match std::mem::replace(&mut this.end, End::Complete) {
             End::Tail(tail) if !tail.is_empty() => Poll::Ready(Some(Ok(tail))),
-            End::Tail(_) | End::Complete => Poll::Ready(None),
+            End::Waiting(_) | End::Tail(_) | End::Complete => Poll::Ready(None),
             End::Reported => {
                 this.end = End::Reported;
                 Poll::Ready(None)

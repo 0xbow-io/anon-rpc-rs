@@ -207,6 +207,7 @@ const CANARIES: &[(&str, &str)] = &[
         "shelf-ways-cross-keys",
         "two calls on one key took no shared connection while another key's handshakes were under way",
     ),
+    ("mux-body-ends-before-its-end", "a call failed"),
     (
         "mux-sends-three-times",
         "a call reached a server three times",
