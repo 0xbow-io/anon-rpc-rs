@@ -724,12 +724,18 @@ impl Router {
             .iter()
             .any(|kept| matches!(kept.way, Way::Open(open) if open == stream));
         if shared.is_dead() || (shared.calls() == 0 && !kept) {
-            self.shared.remove(&stream);
-            self.forget_open(stream);
-            self.orders.push_back(Order::Release(stream));
+            self.close_shared(stream);
         } else if shared.calls() == 0 && !sim_canary!("wasm-idle-keeps-buffers") {
             shared.release_buffers();
         }
+    }
+
+    fn close_shared(&mut self, stream: TorStreamId) {
+        if let Some(bytes) = self.shared.remove(&stream).and_then(Shared::close) {
+            self.orders.push_back(Order::Write(stream, bytes));
+        }
+        self.forget_open(stream);
+        self.orders.push_back(Order::Release(stream));
     }
 
     fn forget_open(&mut self, stream: TorStreamId) {
@@ -816,10 +822,7 @@ impl Router {
             .idle_since_ms()
             .is_some_and(|since_ms| now_ms.saturating_sub(since_ms) >= IDLE_AGE_MS)
         {
-            self.shared.remove(&stream);
-            self.forget_open(stream);
-            self.orders.push_back(Order::Release(stream));
-            return;
+            return self.close_shared(stream);
         }
         let mut notes = Vec::new();
         shared.expire(now_ms, &mut notes);

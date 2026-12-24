@@ -432,6 +432,29 @@ impl Shared {
         Some(bytes)
     }
 
+    pub(crate) fn close(mut self) -> Option<Vec<u8>> {
+        if sim_canary!("wasm-h2-closes-silently") {
+            return None;
+        }
+        if let Some(connection) = self.connection.take() {
+            connection.go_away(&mut self.out);
+        }
+        let plain = core::mem::take(&mut self.out);
+        let mut steps = Vec::new();
+        let _ = tls_write(&mut self.tls, &plain, &mut steps);
+        self.tls.close();
+        let mut bytes = Vec::new();
+        for step in steps {
+            if let Step::Write(piece) = step {
+                bytes.extend_from_slice(&piece);
+            }
+        }
+        if let Some(rest) = self.flush_tls() {
+            bytes.extend_from_slice(&rest);
+        }
+        (!bytes.is_empty()).then_some(bytes)
+    }
+
     pub(crate) fn release_buffers(&mut self) {
         if self.calls() == 0 && self.out.is_empty() {
             self.tls.release_buffers();

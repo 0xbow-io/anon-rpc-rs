@@ -76,6 +76,7 @@ pub trait Peer {
     fn negotiated(&self, conn: u32) -> Option<Negotiated>;
     fn received(&self, conn: u32) -> Vec<Vec<u8>>;
     fn processed(&self, conn: u32) -> Vec<Vec<u8>>;
+    fn said_goodbye(&self, conn: u32) -> bool;
     fn close(&mut self, conn: u32);
     fn heap_bytes(&self) -> u64;
 }
@@ -385,6 +386,7 @@ impl World<'_> {
             Order::Start(call) => self.router.start(call, out),
             Order::Write(stream, bytes) => self.write(stream.0, &bytes, out)?,
             Order::Release(stream) => {
+                self.judge_goodbye(stream.0)?;
                 if let Some(conn) = self.conns.remove(&stream.0) {
                     self.gone.insert(stream.0, conn);
                 }
@@ -574,6 +576,28 @@ impl World<'_> {
             self.quiet_at_late.push((index, quiet.clone()));
             self.fetch(call, out);
         }
+    }
+
+    fn judge_goodbye(&self, id: u32) -> Result<(), String> {
+        let Some(conn) = self.conns.get(&id) else {
+            return Ok(());
+        };
+        let honest = self.plan.server(conn.origin) == Server::Http2 && !conn.impostor;
+        let chose_h2 = self
+            .peer
+            .negotiated(id)
+            .is_some_and(|chosen| chosen.chose_h2);
+        let settled = self.peer.received(id).iter().all(|body| {
+            tag(body)
+                .and_then(|index| self.outcomes.get(usize::try_from(index).ok()?))
+                .is_some_and(|outcome| *outcome != Outcome::Pending)
+        });
+        if honest && chose_h2 && settled && !self.peer.said_goodbye(id) {
+            return Err(format!(
+                "connection {id} closed without GOAWAY and close_notify"
+            ));
+        }
+        Ok(())
     }
 
     fn cancel_one(&mut self, out: &mut Vec<Action>) {

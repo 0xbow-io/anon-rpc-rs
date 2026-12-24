@@ -74,6 +74,7 @@ static ALLOCATOR: Counting = Counting;
 const ALPN_H2: &[u8] = b"h2";
 const ALPN_HTTP1: &[u8] = b"http/1.1";
 const PINGS_IN_A_FLOOD: usize = 200;
+const GOAWAY: u8 = 0x7;
 
 #[derive(Debug)]
 struct Spy {
@@ -103,6 +104,8 @@ struct Served {
     server: Server,
     mode: Mode,
     offered_h2: Arc<AtomicBool>,
+    goaway: bool,
+    close_notify: bool,
 }
 
 struct Rustls {
@@ -206,10 +209,11 @@ fn take_in(served: &mut Served, mut bytes: &[u8]) -> Result<Vec<u8>, String> {
             .tls
             .read_tls(&mut bytes)
             .map_err(|error| format!("read_tls: {error}"))?;
-        if served.tls.process_new_packets().is_err() {
+        let Ok(state) = served.tls.process_new_packets() else {
             served.mode = Mode::Silent;
             return Ok(plain);
-        }
+        };
+        served.close_notify |= state.peer_has_closed();
     }
     let mut chunk = [0_u8; READ_CHUNK_BYTES];
     for _ in 0..IO_ROUNDS_MAX {
@@ -271,6 +275,7 @@ fn serve(served: &mut Served, bytes: &[u8], records: &mut Records) -> Result<Vec
             }
         }
         Mode::Http2(side) => {
+            served.goaway |= plain.get(3) == Some(&GOAWAY);
             let answer = side.drive(&plain, records);
             if mute && !records.received.is_empty() {
                 return Ok(Vec::new());
@@ -321,6 +326,8 @@ impl Peer for Rustls {
                 server,
                 mode: Mode::Handshaking,
                 offered_h2,
+                goaway: false,
+                close_notify: false,
             },
         );
     }
@@ -360,6 +367,12 @@ impl Peer for Rustls {
             .get(&conn)
             .map(|records| records.processed.clone())
             .unwrap_or_default()
+    }
+
+    fn said_goodbye(&self, conn: u32) -> bool {
+        self.conns
+            .get(&conn)
+            .is_some_and(|served| served.goaway && served.close_notify)
     }
 
     fn close(&mut self, conn: u32) {

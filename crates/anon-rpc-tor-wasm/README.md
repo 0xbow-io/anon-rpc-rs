@@ -181,6 +181,10 @@ the server picks `h2`, with the native client's rules:
   processed fails with no `torKind`.
 - After its last call, a shared connection frees its TLS buffers and
   waits like an idle HTTP/1.1 connection, for `IDLE_AGE_MS`.
+- A shared connection that closes sends `GOAWAY` and then TLS
+  `close_notify`, as native does. When the driver hands the network to a
+  new Tor client, the old client's tunnels close with it, so nothing more
+  reaches the servers.
 
 Connections and their HTTP/2 sharing never cross an isolation key or an
 origin. A `fetch` call doesn't tell the server which protocol carried it;
