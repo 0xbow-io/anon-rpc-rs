@@ -880,6 +880,7 @@ impl Router {
 fn unsent(error: FetchError) -> FetchError {
     match error {
         FetchError::Lost(kind) => FetchError::Tor(kind),
+        FetchError::Silent => FetchError::HandshakeTimeout,
         other => other,
     }
 }
@@ -931,17 +932,9 @@ impl Router {
         )
     }
 
-    pub(crate) fn alone(&self, call: CallId) -> bool {
-        let Some(entry) = self.calls.get(&call) else {
-            return false;
-        };
-        match (entry.shared, entry.stream) {
-            (true, Some(stream)) => self
-                .shared
-                .get(&stream)
-                .is_some_and(|shared| shared.calls() == 1),
-            (false, Some(_)) => true,
-            (_, None) => false,
-        }
+    pub(crate) fn on_http1(&self, call: CallId) -> bool {
+        self.calls
+            .get(&call)
+            .is_some_and(|entry| !entry.shared && entry.stream.is_some())
     }
 }

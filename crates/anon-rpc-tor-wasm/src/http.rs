@@ -77,6 +77,7 @@ pub enum FetchError {
     Http2(http2::Violation),
     Stream(http2::StreamError),
     Reset(u32),
+    Silent,
 }
 
 impl FetchError {
@@ -96,7 +97,7 @@ impl FetchError {
             | Self::Lost(_)
             | Self::Unavailable
             | Self::Reset(_) => "network-error",
-            Self::HandshakeTimeout => "timeout",
+            Self::HandshakeTimeout | Self::Silent => "timeout",
             Self::Busy => "queue-full",
             Self::NoRoots => "internal-error",
         }
@@ -577,7 +578,9 @@ pub(crate) fn flush(tls: &mut Tls, out: &mut Vec<Step>) {
 
 pub(crate) fn read_plain(tls: &mut Tls, plain_in: &mut Vec<u8>) -> Result<usize, FetchError> {
     if !tls.has_plaintext() {
-        return tls.error().map_or(Ok(0), |error| Err(FetchError::Tls(error)));
+        return tls
+            .error()
+            .map_or(Ok(0), |error| Err(FetchError::Tls(error)));
     }
     let mut small = [0u8; SMALL_READ_LEN];
     let read = tls.read(&mut small).map_err(FetchError::Tls)?;

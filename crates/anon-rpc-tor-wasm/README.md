@@ -165,10 +165,9 @@ the server picks `h2`, with the native client's rules:
   fewer than `QUEUED_MAX` waiting calls, and has heard from the server in
   the last `PING_QUIET_MS` (15 s) while it carries calls. Calls past the
   server's stream limit wait on the connection and open in order.
-- A connection that carries more than one call and hears nothing for
-  15 s sends a PING; after 30 s of quiet, its calls fail with code
-  `network-error` and no `torKind`. A connection with one call leaves the
-  first byte to the harness's `callTimeoutMs`, as HTTP/1.1 does.
+- An HTTP/2 connection that holds a call and hears nothing for 15 s
+  sends a PING; after 30 s of quiet, its calls fail with code `timeout`
+  and no `torKind`, as native's do. A call that never left goes again.
 - A call is sent at most twice (`RESENDS_MAX` 1). It's sent again only
   when `http2::Sent::may_send_again` allows it: the request never left
   the module, or the server reset the stream with `REFUSED_STREAM` or
@@ -253,7 +252,8 @@ and a call the server read must carry no `torKind`. A lone call must not
 offer `h2`, and a later call must not wait on a handshake where its origin
 already chose HTTP/1.1. At the first timer of the first wave, `LATE_CALLS`
 more calls go out, and none may join a connection that has carried calls
-in silence for `PING_QUIET_MS`. Each isolation key and origin must check the chain
+in silence for `PING_QUIET_MS`; at the same moment one pending call is
+cancelled. No call on an HTTP/2 connection may stay pending. Each isolation key and origin must check the chain
 exactly once in a burst while they fit in `KNOWN_CHAINS_MAX`; past it, an
 evicted chain is checked again, never more often than handshakes run.
 Later waves take the idle connections back, and each idle connection must

@@ -475,12 +475,13 @@ impl Shared {
         }
     }
 
-    fn shared(&self) -> bool {
-        self.calls() > 1 && !sim_canary!("wasm-h2-stall-unbounded")
+    fn timed(&self) -> bool {
+        self.calls() > usize::from(sim_canary!("wasm-h2-times-only-shared"))
+            && !sim_canary!("wasm-h2-stall-unbounded")
     }
 
     pub(crate) fn wake_ms(&self) -> Option<u64> {
-        if !self.shared() || self.connection.is_none() {
+        if !self.timed() || self.connection.is_none() {
             return None;
         }
         let wait_ms = if self.pinged {
@@ -492,12 +493,12 @@ impl Shared {
     }
 
     pub(crate) fn expire(&mut self, now_ms: u64, notes: &mut Vec<Note>) {
-        if !self.shared() {
+        if !self.timed() {
             return;
         }
         let quiet_ms = now_ms.saturating_sub(self.heard_ms);
         if quiet_ms >= HANDSHAKE_STALL_MS {
-            return self.end(FetchError::Lost(Kind::RemoteNetworkTimeout), notes);
+            return self.end(FetchError::Silent, notes);
         }
         if quiet_ms >= PING_QUIET_MS
             && !self.pinged

@@ -151,6 +151,7 @@ pub struct Burst {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Outcome {
     Pending,
+    Cancelled,
     Answered { status: u16, body: Vec<u8> },
     Failed(FetchError),
 }
@@ -440,8 +441,10 @@ impl World<'_> {
         };
         let at = usize::try_from(call).unwrap_or(usize::MAX);
         let slot = self.outcomes.get_mut(at).ok_or("an action for no call")?;
-        if matches!(slot, Outcome::Failed(_)) {
-            return Err(format!("call {call} acted on after it failed"));
+        if matches!(slot, Outcome::Failed(_) | Outcome::Cancelled) {
+            return Err(format!(
+                "call {call} acted on after it failed or was cancelled"
+            ));
         }
         *slot = next;
         Ok(())
@@ -504,7 +507,8 @@ impl World<'_> {
                 ));
             }
             let fine = match outcome {
-                Outcome::Pending => server == Server::Mute && self.router.alone(id),
+                Outcome::Pending => server == Server::Mute && self.router.on_http1(id),
+                Outcome::Cancelled => true,
                 Outcome::Answered { status: 200, body } => *body == self.bodies[index],
                 Outcome::Answered { .. } => false,
                 Outcome::Failed(FetchError::Tls(_)) => self.impostor_calls.contains(&id),
@@ -537,11 +541,28 @@ impl World<'_> {
         if !self.late.is_empty() {
             self.first_wave_conns = self.first_wave_conns.min(self.accepted());
         }
+        if !self.late.is_empty() {
+            self.cancel_one(out);
+        }
         for call in core::mem::take(&mut self.late) {
             let index = u32::try_from(self.calls.len()).unwrap_or(u32::MAX);
             self.quiet_at_late.push((index, quiet.clone()));
             self.fetch(call, out);
         }
+    }
+
+    fn cancel_one(&mut self, out: &mut Vec<Action>) {
+        let pending: Vec<usize> = (0..self.outcomes.len())
+            .filter(|index| self.outcomes[*index] == Outcome::Pending)
+            .collect();
+        if pending.is_empty() {
+            return;
+        }
+        let pick = usize::try_from(self.drbg.draw(pending.len() as u64)).unwrap_or(0);
+        let index = pending[pick];
+        self.outcomes[index] = Outcome::Cancelled;
+        self.router
+            .cancel(CallId::try_from(index).unwrap_or(CallId::MAX), out);
     }
 
     fn judge_quiet(&self) -> Result<(), String> {
@@ -742,7 +763,7 @@ fn allowed(server: Server, error: FetchError) -> bool {
         Server::Http2 | Server::Http1 => false,
         Server::Refuse | Server::GoAway => matches!(error, FetchError::Reset(_)),
         Server::Lose => quiet && error.code() == "network-error",
-        Server::Mute => error == FetchError::Lost(Kind::RemoteNetworkTimeout),
+        Server::Mute => error == FetchError::Silent,
         Server::Flood => matches!(error, FetchError::Http2(_)),
     }
 }
