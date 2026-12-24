@@ -290,6 +290,35 @@ fn closing_a_queue_wakes_its_waiter_and_refuses_new_tokens() {
     anon_rpc_worker_free(worker);
 }
 
+fn wait_after_close(canary: Option<&'static str>) -> [(AnonRpcStatus, Vec<u64>); 2] {
+    let port = hold(b"");
+    let (worker, queue) = (direct_worker(), queue());
+    let operation = fetch(worker, &url(port));
+    assert_eq!(notify(operation, queue, 1).0, ANON_RPC_STATUS_OK);
+    assert_eq!(anon_rpc_queue_close(queue), ANON_RPC_STATUS_OK);
+    assert_eq!(anon_rpc_operation_free(operation), ANON_RPC_STATUS_OK);
+    crate::queue::CANARY.set(canary);
+    let waits = [take(queue, 0), take(queue, 0)].map(|(status, tokens, _)| (status, tokens));
+    crate::queue::CANARY.set(None);
+    anon_rpc_queue_free(queue);
+    anon_rpc_worker_free(worker);
+    waits
+}
+
+#[test]
+fn a_wait_after_close_returns_a_token_posted_after_the_close() {
+    let closed = (ANON_RPC_STATUS_CLOSED, Vec::new());
+    assert_eq!(
+        wait_after_close(None),
+        [(ANON_RPC_STATUS_OK, vec![1]), closed.clone()]
+    );
+    let hidden = wait_after_close(Some("queue-close-hides-later-tokens"));
+    assert_eq!(
+        hidden[0], closed,
+        "the canary hides the token behind the close"
+    );
+}
+
 #[test]
 fn freeing_a_queue_wakes_its_waiter_and_leaves_operations_whole() {
     let port = hold(b"");

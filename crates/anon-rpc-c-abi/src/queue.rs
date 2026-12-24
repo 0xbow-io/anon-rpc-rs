@@ -15,6 +15,22 @@ use crate::{
     operation::Lease,
 };
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static CANARY: std::cell::Cell<Option<&'static str>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn canary(name: &str) -> bool {
+    CANARY.get() == Some(name)
+}
+
+#[cfg(not(test))]
+fn canary(_: &str) -> bool {
+    false
+}
+
 pub(crate) const QUEUE_PENDING_MAX: u32 = 4096;
 const QUEUE_CAPACITY: u32 = QUEUE_PENDING_MAX + 1;
 
@@ -132,6 +148,7 @@ fn give_back(object: &mut handles::Object, held: Held) -> Option<()> {
 
 enum Next {
     Token(u64),
+    Closed,
     Ended,
     Empty,
 }
@@ -139,7 +156,8 @@ enum Next {
 fn next(receiver: &mut mpsc::Receiver<Posted>, context: &mut Context<'_>) -> Next {
     match receiver.poll_recv(context) {
         Poll::Ready(Some(Posted::Done(token))) => Next::Token(token),
-        Poll::Ready(Some(Posted::Closed) | None) => Next::Ended,
+        Poll::Ready(Some(Posted::Closed)) => Next::Closed,
+        Poll::Ready(None) => Next::Ended,
         Poll::Pending => Next::Empty,
     }
 }
@@ -164,8 +182,9 @@ pub(crate) fn wait(handle: u64, tokens: &mut [u64], timeout_ms: u32) -> Result<u
     let mut context = Context::from_waker(&waker);
     let mut ended = claim.closed;
     let mut count = 0;
-    // Bound: each pass fills one of the caller's slots, or parks once until a post or the
-    // deadline; the loop ends when the slots are full, the queue ends, or the deadline passes.
+    // Bound: each pass fills one of the caller's slots, takes the queue's one close, or parks
+    // once until a post or the deadline; the loop ends when the slots are full, the queue
+    // ends, or the deadline passes.
     while let Some(slot) = tokens.get_mut(count) {
         match next(&mut held.receiver, &mut context) {
             Next::Token(token) => {
@@ -173,7 +192,8 @@ pub(crate) fn wait(handle: u64, tokens: &mut [u64], timeout_ms: u32) -> Result<u
                 count += 1;
                 held.received += 1;
             }
-            Next::Ended => {
+            Next::Closed if !canary("queue-close-hides-later-tokens") => ended = true,
+            Next::Closed | Next::Ended => {
                 ended = true;
                 break;
             }
