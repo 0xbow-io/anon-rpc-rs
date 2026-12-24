@@ -8,7 +8,9 @@ use poll_loop::{ByteStream, Net, NetError};
 use tls_client::{Client, Config};
 use tls_client_floor::Floor;
 
-use crate::bounds::{HANDSHAKE_BYTES_MAX, INCOMING_BYTES_MAX, REQUESTS_MAX, STEPS_PER_POLL_MAX};
+use crate::bounds::{
+    HANDSHAKE_BYTES_MAX, INCOMING_BYTES_MAX, REQUESTS_MAX, SMALL_READ_BYTES, STEPS_PER_POLL_MAX,
+};
 use crate::config::{ALPN_H2, ALPN_HTTP1, ALPN_HTTP2, GROUPS, KEY_SHARES, SUITES, TlsConfig};
 use crate::error::TlsError;
 use crate::incoming::{Incoming, Scratch};
@@ -122,6 +124,12 @@ enum Step {
     Wait,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Width {
+    Small,
+    Full,
+}
+
 struct Session<'c, S> {
     client: TlsClient<'c>,
     stream: S,
@@ -135,6 +143,7 @@ struct Session<'c, S> {
     finished: Finished,
     holding: bool,
     buffers: Buffers,
+    width: Width,
     read: Option<Reading>,
     write: Option<(Vec<u8>, usize)>,
     sealed: Option<Vec<u8>>,
@@ -197,6 +206,7 @@ impl<'c, S: ByteStream> Session<'c, S> {
             finished: Finished::Flush,
             holding: false,
             buffers: Buffers::Release,
+            width: Width::Small,
             read: None,
             write: None,
             sealed: None,
@@ -437,12 +447,27 @@ impl<'c, S: ByteStream> Session<'c, S> {
             self.incoming.consume(used);
             return Ok(Step::Progress);
         }
+        if self.width == Width::Small {
+            let mut scratch = [0; SMALL_READ_BYTES];
+            return self.take_input(cx, &mut scratch);
+        }
         #[expect(
             clippy::large_stack_arrays,
             reason = "one scratch buffer on the loop thread's stack serves every session in turn"
         )]
         let mut scratch: Scratch = [0; INCOMING_BYTES_MAX];
-        let read = self.stream.poll_read(cx, &mut scratch);
+        self.take_input(cx, &mut scratch)
+    }
+
+    fn take_input(&mut self, cx: &mut Context<'_>, scratch: &mut [u8]) -> Result<Step, TlsError> {
+        let read = self.stream.poll_read(cx, scratch);
+        if let Poll::Ready(Ok(count)) = read {
+            self.width = if count >= SMALL_READ_BYTES {
+                Width::Full
+            } else {
+                Width::Small
+            };
+        }
         if !matches!(read, Poll::Ready(Ok(1..))) && self.answer_partial() {
             return Ok(Step::Progress);
         }
