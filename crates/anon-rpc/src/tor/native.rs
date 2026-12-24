@@ -63,6 +63,10 @@ impl Tor for anon_rpc_tor_native::Tor {
     fn close(&self) -> BoxFuture<()> {
         anon_rpc_tor_native::Tor::close(self)
     }
+
+    fn ended(&self) -> bool {
+        anon_rpc_tor_native::Tor::ended(self)
+    }
 }
 
 struct Statuses(anon_rpc_tor_native::Events);
@@ -179,6 +183,9 @@ struct NativeSource {
 
 impl Source for NativeSource {
     fn create(&mut self) -> Result<Arc<dyn Tor>, TorError> {
+        if CLIENTS.is_obsolete() {
+            return Err(super::obsolete_tor_error());
+        }
         let tor = anon_rpc_tor_native::Tor::start(
             self.net.clone(),
             Config::tor_network(),

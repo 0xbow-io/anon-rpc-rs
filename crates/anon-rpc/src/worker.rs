@@ -616,8 +616,8 @@ async fn bootstrap(
         presence,
         booting: None,
     });
-    let mut recovered = false;
-    // Bound: the second turn comes only after a recovery, which runs once.
+    let (mut recovered, mut restarted) = (false, false);
+    // Bound: a recovery and a restart each run once, so the loop turns at most three times.
     loop {
         let (base, generation) = match client.tor(&lease.presence).await {
             Ok(current) => (current.tor, current.generation),
@@ -639,6 +639,10 @@ async fn bootstrap(
             Err(error) => error,
         };
         drop(tor);
+        if !error.obsolete && !restarted && client.gone(generation).await {
+            restarted = true;
+            continue;
+        }
         if !error.corrupted() || error.obsolete || recovered {
             if !error.obsolete {
                 client.retire(generation, &lease.presence).await;

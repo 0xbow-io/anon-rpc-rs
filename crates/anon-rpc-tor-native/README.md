@@ -28,6 +28,7 @@ The handle's methods:
 | `events()` | Progress text, spans, `Ready`, and `Blocked` with its failure. On the handle that `start` returned, the spans are every span the client and the driver record. On an isolated handle, they are the spans of the whole client and those of the keys its owner opened streams on; the spans of other owners' keys, and those the client attributes to no key, are left out. |
 | `connect(host, port)` | A `TorStream`, a poll-loop `ByteStream`, to `host:port` or to a `.onion` service. |
 | `recover()` | Moves every state file that exists, `guards` and `build-times`, aside to `<name>.<n>`, whichever one failed to load, and returns a message per move. It returns `None` when another process holds the state lock, on a disk error, when no free `<name>.<n>` is left, or when the recover queue is full. |
+| `ended()` | Whether the driver has ended, because its task panicked, its loop shut down or `close` finished. A shared client's owner checks it to retire a dead client. |
 | `close()` | Starts the writes of any state still waiting, then ends the driver when they finish or after `FLUSH_MS_MAX`. Pending opens and bootstraps resolve with `Failure::Closed` at once, and later commands are refused with it. Dropping every handle does the same. |
 
 `Failure` carries the client's `Kind`. `Failure::tor_kind()` names it as Arti's

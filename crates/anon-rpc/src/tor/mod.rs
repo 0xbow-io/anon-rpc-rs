@@ -25,7 +25,10 @@ pub use seam::{Events, NoEvents, Notes, Tor, TorError};
 use crate::{Error, ErrorCode, Value, policy::is_global};
 
 pub(crate) const CLIENT_MAILBOX_MAX: u32 = 64;
+#[cfg(not(feature = "sim"))]
 pub(crate) const CLIENT_WORKERS_MAX: usize = 4096;
+#[cfg(feature = "sim")]
+pub(crate) const CLIENT_WORKERS_MAX: usize = 3;
 
 pub(crate) struct Plain {
     pub(crate) net: Arc<dyn Net>,
@@ -99,6 +102,16 @@ pub(crate) fn classify(error: TorError) -> Error {
     }
 }
 
+pub(crate) fn obsolete_tor_error() -> TorError {
+    TorError {
+        obsolete: true,
+        ..TorError::new(
+            ErrorCode::Unsupported,
+            "the Tor network called this version obsolete",
+        )
+    }
+}
+
 pub(crate) fn obsolete_error() -> Error {
     Error::new(
         ErrorCode::Unsupported,
@@ -120,6 +133,7 @@ pub(crate) enum ClientCommand {
     Tor(Weak<()>, oneshot::Sender<Result<Current, TorError>>),
     Recover(u64, oneshot::Sender<Option<Vec<String>>>),
     Retire(u64, Weak<()>, oneshot::Sender<()>),
+    Gone(u64, oneshot::Sender<bool>),
     Register(Weak<()>, mpsc::Sender<Error>),
     Leave(oneshot::Sender<()>),
     Obsolete(oneshot::Sender<Error>),
@@ -240,6 +254,12 @@ impl SharedClient {
             .flatten()
     }
 
+    pub(crate) async fn gone(&self, generation: u64) -> bool {
+        self.ask(|reply| ClientCommand::Gone(generation, reply))
+            .await
+            .unwrap_or(false)
+    }
+
     pub(crate) async fn retire(&self, generation: u64, presence: &Arc<()>) {
         let presence = Arc::downgrade(presence);
         let _ = self
@@ -263,7 +283,12 @@ impl<S: Source> ClientActor<S> {
         while let Some(command) = commands.recv().await {
             match command {
                 ClientCommand::Tor(presence, reply) => {
+                    self.drop_ended().await;
                     let _ = reply.send(self.current(&presence));
+                }
+                ClientCommand::Gone(generation, reply) => {
+                    self.drop_ended().await;
+                    let _ = reply.send(generation != self.generation);
                 }
                 ClientCommand::Recover(generation, reply) => {
                     let moves = self.recover(generation).await;
@@ -287,21 +312,22 @@ impl<S: Source> ClientActor<S> {
         }
     }
 
+    async fn drop_ended(&mut self) {
+        let ended = self.tor.as_ref().is_some_and(|tor| tor.ended());
+        if ended && !sim_canary!("client-keeps-an-ended-driver") {
+            self.retire().await;
+        }
+    }
+
     fn current(&mut self, presence: &Weak<()>) -> Result<Current, TorError> {
         if self.obsolete.is_some() {
-            return Err(TorError {
-                obsolete: true,
-                ..TorError::new(
-                    ErrorCode::Unsupported,
-                    "the Tor network called this version obsolete",
-                )
-            });
+            return Err(obsolete_tor_error());
         }
-        if !self
+        let registered = self
             .workers
             .iter()
-            .any(|(worker, _)| worker.ptr_eq(presence))
-        {
+            .any(|(worker, _)| worker.ptr_eq(presence));
+        if !registered && !sim_canary!("register-drops-past-the-bound") {
             return Err(TorError::new(
                 ErrorCode::QueueFull,
                 "too many workers share this Tor client",
@@ -364,12 +390,13 @@ impl<S: Source> ClientActor<S> {
     }
 
     fn end_obsolete(&mut self) -> Error {
-        if self.obsolete.is_none() {
-            self.source.obsolete();
+        if let Some(error) = &self.obsolete {
+            return error.clone();
         }
-        let error = self.obsolete.get_or_insert_with(obsolete_error).clone();
-        for (_, closer) in self.workers.drain(..) {
-            offer(&closer, error.clone());
+        self.source.obsolete();
+        let error = self.obsolete.insert(obsolete_error()).clone();
+        for (_, closer) in &self.workers {
+            offer(closer, error.clone());
         }
         error
     }
@@ -428,6 +455,9 @@ struct PairSource {
 #[cfg(feature = "test-route")]
 impl Source for PairSource {
     fn create(&mut self) -> Result<Arc<dyn Tor>, TorError> {
+        if self.registry.is_obsolete() && !sim_canary!("registry-forgets-the-obsolete-version") {
+            return Err(obsolete_tor_error());
+        }
         self.clients.start(self.pair)
     }
 

@@ -264,6 +264,18 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A worker whose bootstrap fails closes the shared Tor client under the other workers on it.",
     },
     Canary {
+        name: "client-keeps-an-ended-driver",
+        sentence: "The shared client keeps handing out a Tor client whose driver has ended.",
+    },
+    Canary {
+        name: "register-drops-past-the-bound",
+        sentence: "A worker past the bound on one client runs on it unregistered.",
+    },
+    Canary {
+        name: "registry-hands-out-an-ended-actor",
+        sentence: "The registry hands a new worker the actor of a client whose actor has ended.",
+    },
+    Canary {
         name: "registry-forgets-the-obsolete-version",
         sentence: "A worker starts a Tor client after the Tor network called this version obsolete.",
     },

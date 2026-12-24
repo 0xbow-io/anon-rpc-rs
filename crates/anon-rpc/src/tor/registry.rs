@@ -35,6 +35,13 @@ impl<K: Ord> Registry<K> {
         }))
     }
 
+    pub(crate) fn is_obsolete(&self) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .obsolete
+    }
+
     pub(crate) fn obsolete(&self) {
         self.0
             .lock()
@@ -55,7 +62,7 @@ impl<K: Ord> Registry<K> {
             .clients
             .get(&key)
             .and_then(Weak::upgrade)
-            .filter(|mailbox| open(mailbox));
+            .filter(|mailbox| open(mailbox) || sim_canary!("registry-hands-out-an-ended-actor"));
         if let Some(mailbox) = live
             && !sim_canary!("registry-ignores-a-live-client")
         {

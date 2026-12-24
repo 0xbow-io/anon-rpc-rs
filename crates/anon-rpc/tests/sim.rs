@@ -3195,7 +3195,7 @@ fn only_a_stream_lost_before_any_request_byte_is_an_exit_failure() {
 }
 
 #[test]
-#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds, SIM_SCENARIO one scenario, SIM_TRACE prints each event"]
+#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds, SIM_SCENARIO one scenario, SIM_CANARY arms a canary, SIM_TRACE prints each event"]
 fn hunt() {
     let from: u64 = std::env::var("SIM_FROM").map_or(0, |value| value.parse().expect("SIM_FROM"));
     let count: u64 =
@@ -3216,13 +3216,14 @@ fn hunt() {
     ];
     let mut failed = Vec::new();
     let only = std::env::var("SIM_SCENARIO").ok();
+    let canary = std::env::var("SIM_CANARY").ok();
     for (name, scenario) in scenarios {
         if only.as_deref().is_some_and(|only| only != name) {
             continue;
         }
         let (mut passed, mut inconclusive, mut failures) = (0, 0, 0);
         for seed in from..from + count {
-            match scenario(seed, None).verdict {
+            match scenario(seed, canary.as_deref()).verdict {
                 Verdict::Pass => passed += 1,
                 Verdict::Inconclusive(_) => inconclusive += 1,
                 Verdict::Fail(reason) => {
@@ -3588,6 +3589,9 @@ const SHARED_CORRUPT_MS: u64 = SHARED_START_MS_MAX;
 const SHARED_OUTAGE_MS_MAX: u64 = 600;
 const SHARED_BOOT_WAIT_MS: u64 = 300;
 const SHARED_PAUSE_MS_MAX: u64 = 300;
+const SHARED_RECOVERY_MS: u64 = SHARED_BOOT_MS_MAX;
+const SHARED_LEAVE_MS: u64 = 100;
+const SHARED_CLIENT_WORKERS_MAX: usize = 3;
 const SHARED_CALL_LIMIT_MS: u64 = 4_000;
 const SHARED_ISOLATIONS_MAX: u32 = 192;
 const SHARED_URL: &str = "http://rpc.sim/who/0";
@@ -3603,12 +3607,17 @@ struct Ledger {
     isolations: u32,
     booted_on_closed: u32,
     weather: Weather,
+    drivers: Vec<(Arc<AtomicBool>, Arc<AtomicBool>, u32)>,
+    starts_tried: u32,
+    panic_start: Option<u32>,
+    panicked_ms: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Weather {
     outage: Option<(u64, u64)>,
     obsolete_ms: Option<u64>,
+    driver_end_ms: Option<u64>,
 }
 
 impl Weather {
@@ -3618,9 +3627,11 @@ impl Weather {
             (from_ms, from_ms + 1 + draw(net, SHARED_OUTAGE_MS_MAX))
         });
         let obsolete_ms = (draw(net, 4) == 0).then(|| draw(net, 2 * SHARED_START_MS_MAX));
+        let driver_end_ms = (draw(net, 4) == 0).then(|| draw(net, SHARED_START_MS_MAX));
         Weather {
             outage,
             obsolete_ms,
+            driver_end_ms,
         }
     }
 
@@ -3630,8 +3641,9 @@ impl Weather {
     }
 
     fn overlaps(&self, from_ms: u64, until_ms: u64) -> bool {
-        self.outage
-            .is_some_and(|(out_ms, back_ms)| from_ms < back_ms && until_ms >= out_ms)
+        self.outage.is_some_and(|(out_ms, back_ms)| {
+            from_ms < back_ms + SHARED_RECOVERY_MS && until_ms >= out_ms
+        })
     }
 
     fn obsolete(&self, now_ms: u64) -> bool {
@@ -3662,7 +3674,12 @@ struct PairTor {
     isolation: u32,
     started_ms: u64,
     closed: Arc<AtomicBool>,
+    ended: Arc<AtomicBool>,
     ledger: Shared,
+}
+
+fn ended_error() -> TorError {
+    TorError::new(ErrorCode::Closed, "the Tor client's driver ended")
 }
 
 impl Tor for PairTor {
@@ -3673,12 +3690,14 @@ impl Tor for PairTor {
             isolation: self.ledger.lock().unwrap().isolation(),
             started_ms: self.started_ms,
             closed: self.closed.clone(),
+            ended: self.ended.clone(),
             ledger: self.ledger.clone(),
         })
     }
 
     fn bootstrap(&self) -> BoxFuture<Result<(), TorError>> {
         let (net, closed, ledger) = (self.net.clone(), self.closed.clone(), self.ledger.clone());
+        let ended = self.ended.clone();
         let (corrupt, weather) = {
             let ledger = ledger.lock().unwrap();
             (ledger.corrupt.contains(&self.pair), ledger.weather)
@@ -3691,6 +3710,9 @@ impl Tor for PairTor {
         };
         Box::pin(async move {
             net.sleep_until_ms(until_ms).await.expect("a sleep");
+            if ended.load(Ordering::SeqCst) {
+                return Err(ended_error());
+            }
             if corrupt {
                 return Err(TorError {
                     kind: Some("PersistentStateCorrupted".into()),
@@ -3729,9 +3751,12 @@ impl Tor for PairTor {
         _port: u16,
     ) -> BoxFuture<Result<Box<dyn ByteStream>, TorError>> {
         let (net, closed) = (self.net.clone(), self.closed.clone());
-        let isolation = self.isolation;
+        let (isolation, ended) = (self.isolation, self.ended.load(Ordering::SeqCst));
         let out = self.ledger.lock().unwrap().weather.out(net.now_ms());
         Box::pin(async move {
+            if ended {
+                return Err(ended_error());
+            }
             if closed.load(Ordering::SeqCst) {
                 return Err(TorError::new(ErrorCode::Closed, "the Tor client ended"));
             }
@@ -3757,13 +3782,30 @@ impl Tor for PairTor {
     }
 
     fn close(&self) -> BoxFuture<()> {
-        if !self.closed.swap(true, Ordering::SeqCst) {
-            let mut ledger = self.ledger.lock().unwrap();
-            if let Some(live) = ledger.live.get_mut(&self.pair) {
-                *live -= 1;
-            }
-        }
+        let mut ledger = self.ledger.lock().unwrap();
+        end_client(&mut ledger, &self.closed, self.pair);
         Box::pin(async {})
+    }
+
+    fn ended(&self) -> bool {
+        self.ended.load(Ordering::SeqCst)
+    }
+}
+
+fn end_client(ledger: &mut Ledger, closed: &AtomicBool, pair: u32) {
+    if !closed.swap(true, Ordering::SeqCst)
+        && let Some(live) = ledger.live.get_mut(&pair)
+    {
+        *live -= 1;
+    }
+}
+
+fn end_drivers(ledger: &Shared) {
+    let mut ledger = ledger.lock().unwrap();
+    let drivers = std::mem::take(&mut ledger.drivers);
+    for (closed, ended, pair) in drivers {
+        end_client(&mut ledger, &closed, pair);
+        ended.store(true, Ordering::SeqCst);
     }
 }
 
@@ -3775,6 +3817,12 @@ struct PairClients {
 impl Clients for PairClients {
     fn start(&self, pair: u32) -> Result<Arc<dyn Tor>, TorError> {
         let mut ledger = self.ledger.lock().unwrap();
+        ledger.starts_tried += 1;
+        if ledger.panic_start == Some(ledger.starts_tried) {
+            ledger.panicked_ms = Some(self.net.now_ms());
+            drop(ledger);
+            panic!("a drawn panic in the client factory");
+        }
         ledger.started += 1;
         ledger.starts_ms.push(self.net.now_ms());
         let live = *ledger
@@ -3784,12 +3832,18 @@ impl Clients for PairClients {
             .or_insert(1);
         let most = ledger.most_live.entry(pair).or_default();
         *most = (*most).max(live);
+        let (closed, ended) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        ledger.drivers.push((closed.clone(), ended.clone(), pair));
         Ok(Arc::new(PairTor {
             net: self.net.clone(),
             pair,
             isolation: ledger.isolation(),
             started_ms: self.net.now_ms(),
-            closed: Arc::default(),
+            closed,
+            ended,
             ledger: self.ledger.clone(),
         }))
     }
@@ -3862,19 +3916,27 @@ fn shared_start(clients: &SharedClients, net: &Arc<dyn Net>, plan: &SharedPlan) 
     )
 }
 
+type EndsMs = Arc<Mutex<Vec<u64>>>;
+
+fn ended_at(ends_ms: &EndsMs, index: usize, now_ms: u64) {
+    let mut ends_ms = ends_ms.lock().unwrap();
+    ends_ms[index] = ends_ms[index].min(now_ms);
+}
+
 async fn shared_worker(
     net: Arc<dyn Net>,
     clients: SharedClients,
-    index: usize,
+    (index, ends_ms): (usize, EndsMs),
     plan: SharedPlan,
     mut reports: mpsc::Sender<SharedReport>,
 ) {
     sleep(&net, plan.start_ms).await;
     let worker = shared_start(&clients, &net, &plan);
     if let SharedEnd::CloseAt(ms) = plan.end {
-        let (closing, at) = (worker.clone(), net.clone());
+        let (closing, at, ends) = (worker.clone(), net.clone(), ends_ms.clone());
         let close = async move {
             sleep(&at, ms).await;
+            ended_at(&ends, index, at.now_ms());
             closing.close();
         };
         net.spawn(Box::pin(close)).expect("a closing task");
@@ -3899,26 +3961,87 @@ async fn shared_worker(
             reports.send((index, span, answer)).await.ok();
         }
     }
+    ended_at(&ends_ms, index, net.now_ms());
     match plan.end {
         SharedEnd::Drop => drop(worker),
         SharedEnd::Close | SharedEnd::CloseAt(_) => worker.close(),
     }
 }
 
+struct Roster {
+    pair: u32,
+    replacing: bool,
+    start_ms: u64,
+    end: SharedEnd,
+}
+
 struct SharedCalls<'a> {
     seed: u64,
-    ends: &'a [SharedEnd],
+    roster: &'a [Roster],
+    ends_ms: &'a [u64],
     weather: Weather,
     starts_ms: &'a [u64],
+    panicked_ms: Option<u64>,
+}
+
+impl SharedCalls<'_> {
+    fn closed_excused(
+        &self,
+        (index, from_ms): (usize, u64),
+        replaced: &mut BTreeSet<usize>,
+    ) -> bool {
+        let worker = &self.roster[index];
+        let lost = [self.weather.driver_end_ms, self.panicked_ms]
+            .into_iter()
+            .flatten()
+            .any(|at_ms| worker.start_ms <= at_ms);
+        matches!(worker.end, SharedEnd::CloseAt(_))
+            || (lost
+                && (!worker.replacing || replaced.insert(index) || self.crowded(index, from_ms)))
+    }
+
+    fn crowded(&self, index: usize, from_ms: u64) -> bool {
+        let worker = &self.roster[index];
+        let at_ms = if worker.replacing {
+            from_ms
+        } else {
+            worker.start_ms
+        };
+        let others: usize = self
+            .roster
+            .iter()
+            .zip(self.ends_ms)
+            .enumerate()
+            .filter(|(other, (peer, end_ms))| {
+                *other != index
+                    && peer.pair == worker.pair
+                    && peer.start_ms <= at_ms
+                    && **end_ms + SHARED_LEAVE_MS > at_ms
+            })
+            .map(|(_, (peer, _))| 1 + usize::from(peer.replacing))
+            .sum();
+        others + usize::from(worker.replacing) >= SHARED_CLIENT_WORKERS_MAX
+    }
+
+    fn obsolete_late(&self, until_ms: u64) -> Result<(), String> {
+        match self.starts_ms.iter().find(|ms| **ms > until_ms) {
+            Some(late) => Err(format!(
+                "a client started at {late} ms after a worker learned at {until_ms} ms that the version is obsolete"
+            )),
+            None => Ok(()),
+        }
+    }
 }
 
 fn judge_shared_calls(calls: &SharedCalls<'_>, reports: &[SharedReport]) -> Result<u32, String> {
     let mut owners = std::collections::BTreeMap::new();
     let mut answered = BTreeSet::new();
     let mut failed_boot = BTreeSet::new();
+    let mut replaced = BTreeSet::new();
     let mut count = 0;
     for (index, (from_ms, until_ms), answer) in reports {
         let outage = calls.weather.overlaps(*from_ms, *until_ms);
+        let plain = !calls.roster[*index].replacing;
         match answer {
             Ok(isolation) => {
                 let owner = *owners.entry(*isolation).or_insert(*index);
@@ -3930,20 +4053,22 @@ fn judge_shared_calls(calls: &SharedCalls<'_>, reports: &[SharedReport]) -> Resu
                 answered.insert(*index);
                 count += 1;
             }
-            Err(ErrorCode::Closed) if matches!(calls.ends[*index], SharedEnd::CloseAt(_)) => {}
+            Err(ErrorCode::Closed) if calls.closed_excused((*index, *from_ms), &mut replaced) => {}
             Err(ErrorCode::Closed) => {
                 return Err(format!(
                     "worker {index}, which its plan never closed, had a call fail with Closed"
                 ));
             }
-            Err(ErrorCode::Unsupported) if calls.weather.obsolete_ms.is_some() => {
-                if let Some(late) = calls.starts_ms.iter().find(|ms| **ms > *until_ms) {
-                    return Err(format!(
-                        "a client started at {late} ms after a worker learned at {until_ms} ms that the version is obsolete"
-                    ));
-                }
+            Err(ErrorCode::QueueFull) if calls.crowded(*index, *from_ms) => {}
+            Err(ErrorCode::QueueFull) => {
+                return Err(format!(
+                    "worker {index} failed with QueueFull with fewer than {SHARED_CLIENT_WORKERS_MAX} workers on its pair"
+                ));
             }
-            Err(ErrorCode::NetworkError) if outage && !answered.contains(index) => {
+            Err(ErrorCode::Unsupported) if calls.weather.obsolete_ms.is_some() => {
+                calls.obsolete_late(*until_ms)?;
+            }
+            Err(ErrorCode::NetworkError) if outage && plain && !answered.contains(index) => {
                 failed_boot.insert(*index);
             }
             Err(ErrorCode::NetworkError) if outage || failed_boot.contains(index) => {}
@@ -3978,31 +4103,56 @@ fn judge_ledger(ledger: &Ledger) -> Result<(), String> {
     Ok(())
 }
 
+fn shared_ledger(net: &Arc<dyn Net>, pairs: u32) -> Shared {
+    let ledger = Shared::default();
+    let corrupt: Vec<u32> = (0..pairs).filter(|_| draw(&**net, 3) == 0).collect();
+    let weather = Weather::draw(&**net);
+    let panic_start =
+        (draw(&**net, 4) == 0).then(|| 1 + u32::try_from(draw(&**net, 3)).expect("small"));
+    {
+        let mut ledger = ledger.lock().unwrap();
+        ledger.corrupt.extend(&corrupt);
+        ledger.weather = weather;
+        ledger.panic_start = panic_start;
+    }
+    if let Some(end_ms) = weather.driver_end_ms {
+        let (at, ending) = (net.clone(), ledger.clone());
+        let end = async move {
+            sleep(&at, end_ms).await;
+            end_drivers(&ending);
+        };
+        net.spawn(Box::pin(end)).expect("a driver end");
+    }
+    ledger
+}
+
 fn run_shared(seed: u64, canary: Option<&str>) -> Outcome {
     let world = world(seed, canary);
     let net = world.net();
     let (events, _seen) = mpsc::channel(EVENTS_MAX);
     listen(&world, &net, SHARED_ISOLATIONS_MAX, &events);
     let pairs = 1 + u32::try_from(draw(&*net, SHARED_PAIRS_MAX)).expect("few pairs");
-    let ledger = Shared::default();
-    let corrupt: Vec<u32> = (0..pairs).filter(|_| draw(&*net, 3) == 0).collect();
-    let weather = Weather::draw(&*net);
-    {
-        let mut ledger = ledger.lock().unwrap();
-        ledger.corrupt.extend(&corrupt);
-        ledger.weather = weather;
-    }
+    let ledger = shared_ledger(&net, pairs);
     let clients = SharedClients::new(Arc::new(PairClients {
         net: net.clone(),
         ledger: ledger.clone(),
     }));
     let count = 2 + draw(&*net, SHARED_WORKERS_MAX - 1);
     let plans: Vec<SharedPlan> = (0..count).map(|_| plan_shared(&*net, pairs)).collect();
-    let ends: Vec<SharedEnd> = plans.iter().map(|plan| plan.end).collect();
-    let replacing = plans.iter().filter(|plan| plan.replacing).count();
+    let roster: Vec<Roster> = plans
+        .iter()
+        .map(|plan| Roster {
+            pair: plan.pair,
+            replacing: plan.replacing,
+            start_ms: plan.start_ms,
+            end: plan.end,
+        })
+        .collect();
+    let ends_ms: EndsMs = Arc::new(Mutex::new(vec![u64::MAX; plans.len()]));
     let (reports, mut received) = mpsc::channel(REPORTS_MAX);
     for (index, plan) in plans.into_iter().enumerate() {
-        let task = shared_worker(net.clone(), clients.clone(), index, plan, reports.clone());
+        let worker = (index, ends_ms.clone());
+        let task = shared_worker(net.clone(), clients.clone(), worker, plan, reports.clone());
         net.spawn(Box::pin(task)).expect("a worker task");
     }
     drop((reports, clients));
@@ -4016,21 +4166,27 @@ fn run_shared(seed: u64, canary: Option<&str>) -> Outcome {
         all
     });
     let ledger = ledger.lock().unwrap();
+    let ends_ms = ends_ms.lock().unwrap();
+    let mut recovered = 0;
     let judged = finished
         .map_err(|error| error.to_string())
         .and_then(|reports| {
+            recovered = recovered_after_outage(ledger.weather, &roster, &reports);
             judge_ledger(&ledger)?;
             let calls = SharedCalls {
                 seed,
-                ends: &ends,
-                weather,
+                roster: &roster,
+                ends_ms: &ends_ms,
+                weather: ledger.weather,
                 starts_ms: &ledger.starts_ms,
+                panicked_ms: ledger.panicked_ms,
             };
             judge_shared_calls(&calls, &reports)
         });
+    let replacing = roster.iter().filter(|worker| worker.replacing).count();
     let summary = format!(
-        "{count} workers ({replacing} replacing) on {pairs} pairs, {} clients, corrupt {corrupt:?}, {weather:?}",
-        ledger.started
+        "{count} workers ({replacing} replacing) on {pairs} pairs, {} clients, corrupt {:?}, {:?}, panic {:?}, {SHARED_RECOVERED}{recovered}",
+        ledger.started, ledger.corrupt, ledger.weather, ledger.panicked_ms
     );
     outcome(&world, seed, judged, summary)
 }
@@ -4040,30 +4196,84 @@ fn shared_client_seeds_pass_and_replay() {
     replays("shared", run_shared);
 }
 
+const SHARED_RECOVERED: &str = "replacing calls answered after an outage ";
+
+fn recovered_after_outage(weather: Weather, roster: &[Roster], reports: &[SharedReport]) -> u32 {
+    let Some((_, back_ms)) = weather.outage else {
+        return 0;
+    };
+    let recovered = reports.iter().filter(|(index, (from_ms, _), answer)| {
+        roster[*index].replacing && *from_ms >= back_ms && answer.is_ok()
+    });
+    u32::try_from(recovered.count()).expect("few calls")
+}
+
+#[test]
+fn shared_client_replacing_workers_recover_after_an_outage() {
+    let recovered = SEEDS.iter().find(|&&seed| {
+        let outcome = run_shared(seed, None);
+        let count = outcome.summary.rsplit(SHARED_RECOVERED).next();
+        matches!(outcome.verdict, Verdict::Pass) && count.is_some_and(|count| count != "0")
+    });
+    assert!(
+        recovered.is_some(),
+        "no committed shared seed shows a replacing worker answer after an outage"
+    );
+}
+
+const SHARED_RETIRE_SEEDS: &[u64] = &[24, 47, 53];
+const SHARED_ENDED_DRIVER_SEEDS: &[u64] = &[37, 49, 50, 55];
+const SHARED_ENDED_ACTOR_SEEDS: &[u64] = &[59];
+const SHARED_BOUND_SEEDS: &[u64] = &[4, 52];
+
 #[test]
 fn shared_client_seeds_catch_canaries() {
-    for (canary, reason) in [
+    let closed = "never closed, had a call fail with Closed";
+    for (canary, reason, seeds) in [
         (
             "registry-ignores-a-live-client",
             "clients were live at once",
+            SEEDS,
         ),
         (
             "worker-shares-the-client-isolation",
             "carried calls of workers",
+            SEEDS,
         ),
-        ("shelf-shares-across-workers", "carried calls of workers"),
+        (
+            "shelf-shares-across-workers",
+            "carried calls of workers",
+            SEEDS,
+        ),
         (
             "client-outlives-its-workers",
             "stayed open after every worker closed",
+            SEEDS,
         ),
-        ("client-recovers-every-report", "moved aside"),
-        ("client-closes-on-every-leave", "closed under them"),
-        ("client-retires-under-live-workers", "closed under them"),
+        ("client-recovers-every-report", "moved aside", SEEDS),
+        ("client-closes-on-every-leave", "closed under them", SEEDS),
+        (
+            "client-retires-under-live-workers",
+            "closed under them",
+            SHARED_RETIRE_SEEDS,
+        ),
         (
             "registry-forgets-the-obsolete-version",
             "that the version is obsolete",
+            SEEDS,
         ),
+        (
+            "client-keeps-an-ended-driver",
+            closed,
+            SHARED_ENDED_DRIVER_SEEDS,
+        ),
+        (
+            "registry-hands-out-an-ended-actor",
+            closed,
+            SHARED_ENDED_ACTOR_SEEDS,
+        ),
+        ("register-drops-past-the-bound", closed, SHARED_BOUND_SEEDS),
     ] {
-        catches("shared", run_shared, canary, reason);
+        catches_in(seeds, "shared", run_shared, canary, reason);
     }
 }

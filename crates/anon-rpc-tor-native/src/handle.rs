@@ -142,6 +142,10 @@ impl Tor {
         Box::pin(async move { ask(mailbox, Command::BootWaiting).await.flatten() })
     }
 
+    pub fn ended(&self) -> bool {
+        matches!(self.mailbox.try_send(&mut None), Poll::Ready(Err(_)))
+    }
+
     pub fn bootstrap(&self) -> BoxFuture<Result<(), Failure>> {
         let mailbox = self.mailbox.clone();
         Box::pin(async move {
