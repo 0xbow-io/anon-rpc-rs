@@ -33,6 +33,22 @@ const TOOLING: &[(&str, &str)] = &[
         "crates/anon-rpc-tor/fuzz/oracle",
         "Arti's code that the fuzz targets compare against",
     ),
+    (
+        "crates/anon-rpc-wire/loom",
+        "the loom models of the host module's request body",
+    ),
+    (
+        "crates/anon-rpc-wire/loom/anon-rpc",
+        "anon-rpc's body, error and value modules for the host loom models",
+    ),
+    (
+        "crates/anon-rpc-wire/loom/channel",
+        "the channel crate with loom's atomics for the host loom models",
+    ),
+    (
+        "crates/anon-rpc-wire/loom/poll-loop",
+        "the two poll-loop types that the host loom models name",
+    ),
     ("libs/aead/lean/vectors/oracle", "a vector oracle"),
     ("libs/channel/loom", "the loom models of the channels"),
     (
