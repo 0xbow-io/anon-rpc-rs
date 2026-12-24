@@ -173,6 +173,12 @@ pub struct OpenPlan {
     pub payload_len: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reader {
+    Prompt,
+    Slow { bytes: u64, every_ms: u64 },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub congestion_control: bool,
@@ -190,6 +196,7 @@ pub struct Plan {
     pub exit: Exit,
     pub joining: Vec<OpenPlan>,
     pub latency_ms: u64,
+    pub readers: BTreeMap<u64, Reader>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -275,6 +282,7 @@ pub struct Observed {
     pub stale_wakes: Vec<(u64, u64, &'static str)>,
     pub lost_tunnels: usize,
     pub released_xoffs: usize,
+    pub unread_max: BTreeMap<u64, u64>,
     pub answered_ms: BTreeMap<u64, u64>,
     pub hung_up_ms: Option<u64>,
     pub sent_after_ready_len: u64,
@@ -401,6 +409,7 @@ fn drawn_plan(seed: u64) -> Plan {
         exit: Exit::Close,
         joining: Vec::new(),
         latency_ms: 0,
+        readers: BTreeMap::new(),
     }
 }
 
@@ -452,9 +461,46 @@ fn burst_drawn(seed: u64, drawn: &mut Plan) {
     }
 }
 
+pub const PACED_ONE_IN: u64 = 8;
+pub const PACED_PAYLOAD_LEN_MIN: u64 = 900_000;
+pub const PACED_PAYLOAD_LEN_MAX: u64 = 1_000_000;
+pub const SLOW_READ_BYTES_MIN: u64 = 8_192;
+pub const SLOW_READ_BYTES_MAX: u64 = 32_768;
+pub const SLOW_READ_EVERY_MS_MIN: u64 = 100;
+pub const SLOW_READ_EVERY_MS_MAX: u64 = 250;
+
+fn paced_drawn(seed: u64, drawn: &mut Plan) {
+    let mut rng = seeded(seed, b"client-paced");
+    if rng.draw(PACED_ONE_IN) != 0 {
+        return;
+    }
+    for request in 0..drawn.opens.len() {
+        if rng.draw(2) == 0 {
+            let request = u64::try_from(request).expect("few opens");
+            drawn.readers.insert(request, Reader::Prompt);
+        }
+    }
+    let request = u64::try_from(drawn.opens.len()).expect("few opens");
+    drawn.opens.push(OpenPlan {
+        isolation: rng.draw(3),
+        payload_len: usize::try_from(between(
+            &mut rng,
+            PACED_PAYLOAD_LEN_MIN,
+            PACED_PAYLOAD_LEN_MAX,
+        ))
+        .expect("small"),
+    });
+    let reader = Reader::Slow {
+        bytes: between(&mut rng, SLOW_READ_BYTES_MIN, SLOW_READ_BYTES_MAX),
+        every_ms: between(&mut rng, SLOW_READ_EVERY_MS_MIN, SLOW_READ_EVERY_MS_MAX),
+    };
+    drawn.readers.insert(request, reader);
+}
+
 pub fn hunted_plan(seed: u64) -> Plan {
     let mut drawn = joined_plan(seed);
     burst_drawn(seed, &mut drawn);
+    paced_drawn(seed, &mut drawn);
     let mut rng = seeded(seed, b"client-hang-up");
     if drawn.fault == Fault::None && rng.draw(HANG_UP_ONE_IN) == 0 {
         drawn.fault = Fault::GuardHangsUp;
@@ -1160,6 +1206,7 @@ fn input_name(input: &Input<'_>) -> &'static str {
         Input::Bootstrap => "bootstrap",
         Input::Open { .. } => "open",
         Input::Write { .. } | Input::Shutdown { .. } | Input::Release { .. } => "write",
+        Input::Pace { .. } | Input::Read { .. } => "read",
     }
 }
 
@@ -1196,6 +1243,15 @@ pub struct Driver {
     refuse_until_ms: Option<u64>,
     latency_ms: u64,
     delayed: BTreeMap<ConnId, VecDeque<(u64, Vec<u8>)>>,
+    readers: BTreeMap<u64, Reader>,
+    reading: BTreeMap<StreamId, Reading>,
+}
+
+struct Reading {
+    request: u64,
+    reader: Reader,
+    unread_bytes: u64,
+    next_read_ms: u64,
 }
 
 fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
@@ -1267,6 +1323,8 @@ impl Driver {
             refuse_until_ms: None,
             latency_ms: plan.latency_ms,
             delayed: BTreeMap::new(),
+            readers: plan.readers.clone(),
+            reading: BTreeMap::new(),
         }
     }
 
@@ -1355,6 +1413,7 @@ impl Driver {
                         self.observed.answered_ms.insert(request, self.mono_ms);
                     }
                 }
+                self.arrive(stream, bytes.len() as u64);
             }
             Output::Ended { stream, kind } => {
                 self.observed.ended.insert(stream.0, kind);
@@ -1458,11 +1517,67 @@ impl Driver {
     fn on_opened(&mut self, request: RequestId, stream: StreamId) {
         self.observed.opened.insert(request.0, stream);
         self.requests.insert(stream, request.0);
+        if let Some(&reader) = self.readers.get(&request.0) {
+            self.reading.insert(
+                stream,
+                Reading {
+                    request: request.0,
+                    reader,
+                    unread_bytes: 0,
+                    next_read_ms: self.mono_ms,
+                },
+            );
+            self.feed(Input::Pace { stream });
+        }
         let Some(payload) = self.observed.sent.get(&request.0).cloned() else {
             return;
         };
         self.unsent.insert(stream, payload);
         self.write_stream(stream);
+    }
+
+    fn arrive(&mut self, stream: StreamId, len: u64) {
+        let Some(reading) = self.reading.get_mut(&stream) else {
+            return;
+        };
+        reading.unread_bytes += len;
+        let most = self.observed.unread_max.entry(reading.request).or_default();
+        *most = (*most).max(reading.unread_bytes);
+        if reading.reader == Reader::Prompt {
+            reading.unread_bytes = 0;
+            self.feed(Input::Read { stream, bytes: len });
+        }
+    }
+
+    fn read_slowly(&mut self) -> bool {
+        let now_ms = self.mono_ms;
+        let due: Vec<(StreamId, u64)> = self
+            .reading
+            .iter_mut()
+            .filter(|(_, reading)| reading.unread_bytes > 0 && reading.next_read_ms <= now_ms)
+            .filter_map(|(stream, reading)| {
+                let Reader::Slow { bytes, every_ms } = reading.reader else {
+                    return None;
+                };
+                let take = bytes.min(reading.unread_bytes);
+                reading.unread_bytes -= take;
+                reading.next_read_ms = now_ms + every_ms;
+                Some((*stream, take))
+            })
+            .collect();
+        for (stream, bytes) in &due {
+            self.feed(Input::Read {
+                stream: *stream,
+                bytes: *bytes,
+            });
+        }
+        !due.is_empty()
+    }
+
+    fn unread(&self) -> bool {
+        self.reading
+            .values()
+            .any(|reading| reading.unread_bytes > 0)
     }
 
     fn write_stream(&mut self, stream: StreamId) -> bool {
@@ -1884,12 +1999,15 @@ impl Driver {
                 .refuse_until_ms
                 .is_some_and(|until| self.mono_ms < until);
             let delivered = self.deliver_pending();
+            let read = self.read_slowly();
             let exchanged = self.exchange();
             if plan.fault == Fault::GuardHangsUp && !self.hung_up && self.mid_stream() {
                 self.hang_up_guards();
             }
             let busy = delivered
+                || read
                 || exchanged
+                || self.unread()
                 || self.in_flight()
                 || self.links.values().any(|link| !link.from_client.is_empty());
             if !self.tick(busy) {

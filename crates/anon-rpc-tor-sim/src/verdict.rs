@@ -12,6 +12,15 @@ use crate::client::{
 use crate::onion::Behavior as OnionBehavior;
 use crate::relay::Event;
 
+pub const RELAY_DATA_BYTES_MAX: u64 = 498;
+pub const PACED_WINDOW_CELLS: u64 = 500;
+pub const XOFF_CELLS: u64 = 500;
+pub const XOFF_BYTES_PER_CELL: u64 = 488;
+pub const CIRCUIT_WINDOW_CELLS: u64 = 1_000;
+pub const PACED_WINDOW_BYTES_MAX: u64 = PACED_WINDOW_CELLS * RELAY_DATA_BYTES_MAX;
+pub const PACED_XOFF_BYTES_MAX: u64 =
+    XOFF_CELLS * XOFF_BYTES_PER_CELL + CIRCUIT_WINDOW_CELLS * RELAY_DATA_BYTES_MAX;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Expect {
     Bootstraps,
@@ -471,6 +480,28 @@ fn check_congestion(outcome: &Outcome) -> Result<(), String> {
         }
     }
     check_cgo(events).and_then(|()| check_flow(events))
+}
+
+fn check_paced(outcome: &Outcome) -> Result<(), String> {
+    let bound_bytes = if outcome.plan.congestion_control {
+        PACED_XOFF_BYTES_MAX
+    } else {
+        PACED_WINDOW_BYTES_MAX
+    };
+    for request in outcome.plan.readers.keys() {
+        let unread = outcome
+            .observed
+            .unread_max
+            .get(request)
+            .copied()
+            .unwrap_or(0);
+        if unread > bound_bytes {
+            return Err(format!(
+                "request {request} held {unread} unread bytes, over {bound_bytes}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn check_flow(events: &[Event]) -> Result<(), String> {
@@ -1067,6 +1098,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_isolation(outcome))
     .and_then(|()| check_timeout_resets(outcome))
     .and_then(|()| check_congestion(outcome))
+    .and_then(|()| check_paced(outcome))
     .and_then(|()| check_warm(outcome))
     .and_then(|()| check_refresh(outcome))
     .and_then(|()| check_guards(outcome))

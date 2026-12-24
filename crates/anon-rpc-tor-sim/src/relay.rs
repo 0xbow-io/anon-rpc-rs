@@ -160,7 +160,15 @@ pub struct Hop {
     joined: Option<Joined>,
     acks: Acks,
     held: VecDeque<(RelayCommand, u16, Vec<u8>)>,
+    xoffed: BTreeSet<u16>,
     role: &'static str,
+}
+
+impl Hop {
+    fn holds(&self, command: RelayCommand, stream_id: u16) -> bool {
+        command == RelayCommand::Data
+            && (!self.acks.open(self.sendme_inc, stream_id) || self.xoffed.contains(&stream_id))
+    }
 }
 
 #[derive(Default)]
@@ -663,6 +671,7 @@ impl Network {
             joined: None,
             acks: Acks::default(),
             held: VecDeque::new(),
+            xoffed: BTreeSet::new(),
             role: "middle",
         }));
         self.hops.len() - 1
@@ -831,13 +840,7 @@ impl Network {
                     }
                 }
             }
-            Some(RelayCommand::End) => {
-                self.fed.remove(&(at, stream_id));
-                self.hop(at).streams.retain(|&s| s != stream_id);
-                self.hop(at).dir_streams.remove(&stream_id);
-                self.hop(at).stream_cells.remove(&stream_id);
-                self.hop(at).waiting.remove(&stream_id);
-            }
+            Some(RelayCommand::End) => self.client_end(link, at, stream_id),
             Some(RelayCommand::EstablishRendezvous) => {
                 self.log_onion(at, command, &data);
                 self.establish_rendezvous(link, at, &data);
@@ -852,7 +855,54 @@ impl Network {
                 self.flow_fault(at, fault);
                 self.release_held(link, at);
             }
+            Some(command @ (RelayCommand::Xoff | RelayCommand::Xon)) => {
+                self.client_xon_xoff(link, at, command, stream_id, &data);
+            }
             _ => {}
+        }
+    }
+
+    fn client_end(&mut self, link: &mut Link, at: usize, stream_id: u16) {
+        self.fed.remove(&(at, stream_id));
+        let hop = self.hop(at);
+        hop.streams.retain(|&s| s != stream_id);
+        hop.dir_streams.remove(&stream_id);
+        hop.stream_cells.remove(&stream_id);
+        hop.waiting.remove(&stream_id);
+        if hop.xoffed.remove(&stream_id) {
+            self.release_held(link, at);
+        }
+    }
+
+    fn client_xon_xoff(
+        &mut self,
+        link: &mut Link,
+        at: usize,
+        command: RelayCommand,
+        stream_id: u16,
+        data: &[u8],
+    ) {
+        let hop = self.hop(at);
+        let parsed = if command == RelayCommand::Xoff {
+            flow::parse_xoff(data).is_ok()
+        } else {
+            flow::parse_xon(data).is_ok()
+        };
+        let fault = if hop.sendme_inc == FIXED_SENDME_INC_CELLS {
+            Some("an XON or XOFF at a hop without congestion control")
+        } else if !hop.streams.contains(&stream_id) || !parsed {
+            Some("an XON or XOFF for no open stream")
+        } else {
+            None
+        };
+        if fault.is_some() {
+            return self.flow_fault(at, fault);
+        }
+        if command == RelayCommand::Xoff {
+            hop.xoffed.insert(stream_id);
+        } else {
+            hop.xoffed.remove(&stream_id);
+            self.release_held(link, at);
         }
     }
 
@@ -933,8 +983,7 @@ impl Network {
             RelayCommand::Sendme | RelayCommand::Xon | RelayCommand::Xoff
         );
         let hop = self.hop(from);
-        let blocked = !hop.held.is_empty()
-            || (command == RelayCommand::Data && !hop.acks.open(hop.sendme_inc, stream_id));
+        let blocked = !hop.held.is_empty() || hop.holds(command, stream_id);
         if blocked && !flow {
             hop.held.push_back((command, stream_id, data.to_vec()));
             return;
@@ -948,7 +997,7 @@ impl Network {
             let Some((command, stream_id, _)) = hop.held.front() else {
                 return;
             };
-            if *command == RelayCommand::Data && !hop.acks.open(hop.sendme_inc, *stream_id) {
+            if hop.holds(*command, *stream_id) {
                 return;
             }
             let Some((command, stream_id, data)) = hop.held.pop_front() else {

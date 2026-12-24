@@ -5,6 +5,7 @@ mod fetch;
 mod mdfetch;
 mod netdir;
 mod onion;
+mod paced;
 mod pad;
 mod progress;
 mod span;
@@ -154,6 +155,13 @@ pub enum Input<'a> {
     },
     Release {
         stream: StreamId,
+    },
+    Pace {
+        stream: StreamId,
+    },
+    Read {
+        stream: StreamId,
+        bytes: u64,
     },
 }
 
@@ -461,6 +469,8 @@ impl<T: Transport> Client<T> {
             Input::Write { stream, bytes } => self.write(stream, bytes),
             Input::Shutdown { stream } => self.shutdown(stream),
             Input::Release { stream } => self.release(stream),
+            Input::Pace { stream } => self.pace(stream),
+            Input::Read { stream, bytes } => self.read(stream, bytes),
         }
         // Bound: a round that leaves work behind removed a channel in its flush.
         for _ in 0..=chan::CHANNELS_MAX {
