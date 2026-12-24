@@ -41,7 +41,7 @@ class WorkerPool {
     _handle = () async {
       final handle = _create(init(await start._rooted()).toJson(), anon_rpc_pool_new);
       _pools.attach(this, handle);
-      if (_closed) anon_rpc_pool_close(handle);
+      if (_closed) abi.anon_rpc_pool_close(handle);
       return handle;
     }();
     _handle.ignore();

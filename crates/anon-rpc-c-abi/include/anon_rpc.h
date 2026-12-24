@@ -82,6 +82,43 @@ typedef struct AnonRpcBuffer {
   size_t len;
 } AnonRpcBuffer;
 
+typedef struct AnonRpcFunctions {
+  uint32_t size;
+  uint32_t version;
+  uint32_t (*abi_version)(void);
+  AnonRpcStatus (*worker_tor)(const uint8_t *, size_t, uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*worker_direct)(uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*worker_replacing)(const uint8_t *, size_t, uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*worker_ready)(uint64_t, uint64_t *);
+  AnonRpcStatus (*worker_accept_log)(uint64_t, uint64_t *);
+  AnonRpcStatus (*worker_fetch)(uint64_t, const uint8_t *, size_t, uint32_t, const uint8_t *, size_t, uint64_t *, uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*worker_fetch_buffered)(uint64_t, const uint8_t *, size_t, uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*worker_close)(uint64_t);
+  AnonRpcStatus (*worker_free)(uint64_t);
+  AnonRpcStatus (*operation_wait)(uint64_t, struct AnonRpcBuffer *);
+  AnonRpcStatus (*operation_cancel)(uint64_t);
+  AnonRpcStatus (*operation_free)(uint64_t);
+  AnonRpcStatus (*body_read)(uint64_t, uint8_t *, size_t, size_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*body_try_read)(uint64_t, uint8_t *, size_t, size_t *, uint32_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*body_cancel)(uint64_t);
+  AnonRpcStatus (*body_free)(uint64_t);
+  AnonRpcStatus (*request_body_write)(uint64_t, const uint8_t *, size_t, struct AnonRpcBuffer *);
+  AnonRpcStatus (*request_body_finish)(uint64_t);
+  AnonRpcStatus (*request_body_free)(uint64_t);
+  AnonRpcStatus (*queue_new)(uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*queue_wait)(uint64_t, uint64_t *, size_t, uint32_t, size_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*operation_notify)(uint64_t, uint64_t, uint64_t, struct AnonRpcBuffer *);
+  AnonRpcStatus (*body_notify)(uint64_t, uint64_t, uint64_t, struct AnonRpcBuffer *);
+  AnonRpcStatus (*queue_close)(uint64_t);
+  AnonRpcStatus (*queue_free)(uint64_t);
+  AnonRpcStatus (*pool_new)(const uint8_t *, size_t, uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*pool_group)(uint64_t, const uint8_t *, size_t, uint64_t *, struct AnonRpcBuffer *);
+  AnonRpcStatus (*pool_close)(uint64_t);
+  AnonRpcStatus (*pool_free)(uint64_t);
+  AnonRpcStatus (*init_check)(uint32_t, const uint8_t *, size_t, struct AnonRpcBuffer *);
+  void (*buffer_free)(struct AnonRpcBuffer);
+} AnonRpcFunctions;
+
 #define ANON_RPC_STATUS_OK 0
 
 #define ANON_RPC_STATUS_CANCELLED 1
@@ -299,6 +336,9 @@ AnonRpcStatus anon_rpc_body_notify(uint64_t body,
 AnonRpcStatus anon_rpc_queue_close(uint64_t queue);
 
 AnonRpcStatus anon_rpc_queue_free(uint64_t queue);
+
+// The table of every other export, which lives as long as the library.
+const struct AnonRpcFunctions *anon_rpc_functions(void);
 
 #ifdef __cplusplus
 }  // extern "C"

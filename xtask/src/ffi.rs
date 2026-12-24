@@ -1,5 +1,5 @@
 mod source;
-mod table;
+pub mod table;
 
 use std::{fmt::Write as _, fs, path::Path};
 

@@ -6,6 +6,8 @@
 crates/*/fuzz/corpus/** -text
 libs/*/fuzz/corpus/** -text
 
+crates/anon-rpc-c-abi/src/abi/functions.rs linguist-generated=true
+packages/flutter/lib/src/functions.g.dart linguist-generated=true
 crates/anon-rpc-c-abi/include/anon_rpc.h linguist-generated=true
 packages/flutter/lib/src/bindings.g.dart linguist-generated=true
 packages/swift/Sources/AnonRpc/Generated/ErrorCode.swift linguist-generated=true

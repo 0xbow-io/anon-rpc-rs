@@ -19,6 +19,7 @@ mod error_code;
 mod ffi;
 mod ffigen;
 mod fixtures;
+mod functions;
 mod hygiene;
 mod jni;
 mod notices;
@@ -126,6 +127,8 @@ fn codec_outputs(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     copies::check_modeled_keys(root)?;
     copies::check_reserved_keys(root)?;
     let outputs = vec![
+        (functions::RUST, functions::rust()?),
+        (functions::DART, functions::dart()?),
         ("crates/anon-rpc-c-abi/include/anon_rpc.h", header),
         ("packages/flutter/lib/src/bindings.g.dart", bindings),
         (
