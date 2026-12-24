@@ -54,7 +54,8 @@ const HUNG_RETRIES: u32 = 40;
 const CLIENTS: [&str; 4] = ["anon-rpc", "hyper-h1", "hyper-alpn", "hyper-h2only"];
 const NAMED_ONLY: [&str; 2] = ["anon-rpc-mt", "anon-rpc-host"];
 const MT_THREADS: usize = 4;
-const SCENARIOS: [&str; 9] = [
+const SETTLE_MS: u64 = 20;
+const SCENARIOS: [&str; 11] = [
     "one",
     "warm",
     "big",
@@ -64,6 +65,8 @@ const SCENARIOS: [&str; 9] = [
     "late",
     "warm-lone",
     "warm-burst",
+    "regroup",
+    "lone-again",
 ];
 const OURS_ONLY: [&str; 2] = ["big-h2", "late"];
 
@@ -74,9 +77,45 @@ fn calls_per_round(scenario: &str) -> u32 {
         ORIGINS
     } else if scenario == "warm-burst" {
         WAVE.iter().sum::<u32>() + ORIGINS
+    } else if scenario == "regroup" {
+        WAVE.iter().sum::<u32>() + 4 * ORIGINS
     } else {
         1
     }
+}
+
+struct Pass {
+    calls: Vec<(usize, &'static str)>,
+    closes: bool,
+}
+
+fn each(count: u32, path: &'static str) -> Vec<(usize, &'static str)> {
+    (0..WAVE.len())
+        .flat_map(|origin| (0..count).map(move |_| (origin, path)))
+        .collect()
+}
+
+fn passes(scenario: &str, round: u32) -> Vec<Pass> {
+    let pass = |calls, closes| Pass { calls, closes };
+    let mut passes = Vec::new();
+    if scenario == "regroup" {
+        passes.push(pass(each(2, "rpc"), false));
+        passes.push(pass(each(1, "last"), true));
+        passes.push(pass(each(1, "rpc"), false));
+        let burst = WAVE.iter().enumerate();
+        let calls = burst.flat_map(|(origin, count)| (0..*count).map(move |_| (origin, "rpc")));
+        passes.push(pass(calls.collect(), false));
+    } else if round == u32::MAX {
+        passes.push(pass(vec![(0, "rpc"), (0, "rpc")], false));
+        passes.push(pass(vec![(0, "last")], true));
+    } else {
+        passes.push(pass(vec![(0, "last")], true));
+    }
+    passes
+}
+
+fn in_passes(scenario: &str) -> bool {
+    matches!(scenario, "regroup" | "lone-again")
 }
 
 fn reused(scenario: &str) -> bool {
@@ -257,10 +296,21 @@ async fn accept(listener: tokio::net::TcpListener, acceptor: TlsAcceptor, counts
             if tls.get_ref().1.alpn_protocol() == Some(b"h2") {
                 tls.get_ref().0.counts.h2.fetch_add(1, Ordering::Relaxed);
             }
-            let service = hyper::service::service_fn(handle);
-            let _ = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new())
-                .serve_connection(TokioIo::new(tls), service)
-                .await;
+            let last = Arc::new(tokio::sync::Notify::new());
+            let asked = Arc::clone(&last);
+            let service = hyper::service::service_fn(move |request: hyper::Request<Incoming>| {
+                if request.uri().path() == "/last" {
+                    asked.notify_one();
+                }
+                handle(request)
+            });
+            let builder = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
+            let mut serving = pin!(builder.serve_connection(TokioIo::new(tls), service));
+            tokio::select! {
+                _ = serving.as_mut() => return,
+                () = last.notified() => serving.as_mut().graceful_shutdown(),
+            }
+            let _ = serving.await;
         });
     }
 }
@@ -408,8 +458,41 @@ async fn our_call(worker: Arc<AnonRpcWorker>, request: Request) -> usize {
     response.into_body().bytes().await.expect("the body").len()
 }
 
+impl Ours {
+    async fn in_passes(&self, round: u32) -> Vec<usize> {
+        let key = if self.scenario == "lone-again" {
+            String::from("again")
+        } else {
+            format!("round-{round}")
+        };
+        let mut sizes = Vec::new();
+        for pass in passes(&self.scenario, round) {
+            let mut calls = Vec::new();
+            for (origin, path) in pass.calls {
+                let url = format!("https://{HOST}:{}/{path}", self.ports[origin]);
+                let call = our_call(Arc::clone(&self.worker), keyed(url, &key));
+                calls.push(if self.on_host {
+                    on_host(&self.worker, call)
+                } else {
+                    tokio::spawn(call)
+                });
+            }
+            for call in calls {
+                sizes.push(call.await.expect("a call"));
+            }
+            if pass.closes {
+                tokio::time::sleep(std::time::Duration::from_millis(SETTLE_MS)).await;
+            }
+        }
+        sizes
+    }
+}
+
 impl Caller for Ours {
     async fn round(&self, round: u32) -> Vec<usize> {
+        if in_passes(&self.scenario) {
+            return self.in_passes(round).await;
+        }
         let key = if reused(&self.scenario) {
             String::from("kept")
         } else {
@@ -546,7 +629,7 @@ struct Theirs {
 impl Theirs {
     fn client(&self) -> Legacy<Connector, Full<Bytes>> {
         let mut kept = self.kept.lock().expect("the clients");
-        if reused(&self.scenario)
+        if (reused(&self.scenario) || self.scenario == "lone-again")
             && let Some(client) = kept.first()
         {
             return client.clone();
@@ -577,8 +660,32 @@ async fn their_call(client: Legacy<Connector, Full<Bytes>>, uri: String) -> usiz
         .len()
 }
 
+impl Theirs {
+    async fn in_passes(&self, round: u32) -> Vec<usize> {
+        let client = self.client();
+        let mut sizes = Vec::new();
+        for pass in passes(&self.scenario, round) {
+            let mut calls = Vec::new();
+            for (origin, path) in pass.calls {
+                let uri = format!("https://{HOST}:{}/{path}", self.ports[origin]);
+                calls.push(tokio::spawn(their_call(client.clone(), uri)));
+            }
+            for call in calls {
+                sizes.push(call.await.expect("a call"));
+            }
+            if pass.closes {
+                tokio::time::sleep(std::time::Duration::from_millis(SETTLE_MS)).await;
+            }
+        }
+        sizes
+    }
+}
+
 impl Caller for Theirs {
-    async fn round(&self, _round: u32) -> Vec<usize> {
+    async fn round(&self, round: u32) -> Vec<usize> {
+        if in_passes(&self.scenario) {
+            return self.in_passes(round).await;
+        }
         let client = self.client();
         let mut sizes = Vec::new();
         for pass in [0, 1] {
