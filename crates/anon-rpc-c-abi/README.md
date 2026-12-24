@@ -36,7 +36,7 @@ An `AnonRpcBuffer` holds bytes the library allocated. The caller owns them and f
 
 A handle is never 0 and never reused. The caller frees each handle it receives with its kind's `_free`, a single time. Dropping a worker or a pool closes it.
 
-`anon_rpc_abi_version` returns `ANON_RPC_ABI_VERSION`, the version of the header the caller compiled against. ABI 3 drops the specifier and bundle constructors and the provider exports that ABIs 1 and 2 carried, and adds `anon_rpc_worker_direct`. ABI 4 adds the completion queue exports and changes no export of ABI 3. A `specifier` or `bundle` start fails with `unsupported`, as [Workers](#workers) describes.
+`anon_rpc_abi_version` returns `ANON_RPC_ABI_VERSION`, the version of the header the caller compiled against. ABI 3 drops the specifier and bundle constructors and the provider exports that ABIs 1 and 2 carried, and adds `anon_rpc_worker_direct`. ABI 4 adds the completion queue exports and `anon_rpc_body_try_read`, and changes no export of ABI 3. A `specifier` or `bundle` start fails with `unsupported`, as [Workers](#workers) describes.
 
 ## Workers
 
@@ -117,6 +117,7 @@ A thread blocked in `anon_rpc_operation_wait` or `anon_rpc_body_read` serves one
 - `anon_rpc_queue_new` creates a queue, which the caller frees with `anon_rpc_queue_free`.
 - `anon_rpc_operation_notify` posts the caller's `token` to the queue when the operation finishes, or at once if it has. After the token arrives, `anon_rpc_operation_wait` returns the result without blocking. Cancelling the operation finishes it, so its token still arrives, and so does the token of an operation freed first, whose wait then reports `ANON_RPC_STATUS_INVALID_HANDLE`.
 - `anon_rpc_body_notify` posts the token once response bytes, the end of the body or its failure have arrived, or at once if they have. After the token arrives, the next `anon_rpc_body_read` returns without blocking, unless another read took the bytes first. A cancelled or freed body posts its token too.
+- `anon_rpc_body_try_read` reads as `anon_rpc_body_read` does when the bytes, the end of the body or its failure are in hand, and sets `*out_ready` to 1. Otherwise it returns `ANON_RPC_STATUS_OK` at once with `*out_ready` 0, and the caller notifies. A host tries first, because a body's bytes usually arrive with its head: that skips the queue's post, wake and thread hop, which cost 51K to 147K instructions a read in Swift and Flutter.
 - `anon_rpc_queue_wait` blocks until at least one token is posted or `timeout_ms` passes, then copies up to `capacity` tokens into the caller's array and writes their count to `*out_len`. A timeout returns `ANON_RPC_STATUS_OK` with a count of 0. One thread waits on a queue at a time; a second fails with `unsupported`.
 - `anon_rpc_queue_close` wakes the waiting thread and refuses later notifies with `closed`. After a close, a wait never blocks: it returns the tokens already posted, or fails with `closed` when there are none. `anon_rpc_queue_free` closes the queue and frees its handle.
 

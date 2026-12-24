@@ -1,6 +1,7 @@
 use std::{
     io::{Read as _, Write as _},
     net::TcpListener,
+    ptr,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -12,10 +13,11 @@ use super::{
     ANON_RPC_STATUS_CANCELLED, ANON_RPC_STATUS_CLOSED, ANON_RPC_STATUS_INVALID_HANDLE,
     ANON_RPC_STATUS_OK, ANON_RPC_STATUS_QUEUE_FULL, ANON_RPC_STATUS_UNSUPPORTED, AnonRpcStatus,
     PROMPTLY, SHORTLY, STREAMING, Value, anon_rpc_body_cancel, anon_rpc_body_free,
-    anon_rpc_body_notify, anon_rpc_operation_cancel, anon_rpc_operation_free,
-    anon_rpc_operation_notify, anon_rpc_queue_close, anon_rpc_queue_free, anon_rpc_queue_new,
-    anon_rpc_queue_wait, anon_rpc_worker_free, anon_rpc_worker_ready, direct_worker, empty, fetch,
-    hold, json, mpsc, promptly, read, response_body, serve, thread, url, wait,
+    anon_rpc_body_notify, anon_rpc_body_try_read, anon_rpc_operation_cancel,
+    anon_rpc_operation_free, anon_rpc_operation_notify, anon_rpc_queue_close, anon_rpc_queue_free,
+    anon_rpc_queue_new, anon_rpc_queue_wait, anon_rpc_worker_free, anon_rpc_worker_ready,
+    direct_worker, empty, fetch, hold, json, mpsc, promptly, read, response_body, serve, thread,
+    url, wait,
 };
 
 const TOKENS_MAX: usize = 64;
@@ -343,6 +345,75 @@ fn a_body_posts_when_bytes_arrive_and_reads_without_blocking() {
     anon_rpc_worker_free(worker);
 }
 
+fn try_read(body: u64) -> (AnonRpcStatus, Option<Vec<u8>>, Value) {
+    let mut buffer = [0; 1024];
+    let (mut len, mut ready, mut error) = (0, 0, empty());
+    let status = unsafe {
+        anon_rpc_body_try_read(
+            body,
+            buffer.as_mut_ptr(),
+            buffer.len(),
+            &raw mut len,
+            &raw mut ready,
+            &raw mut error,
+        )
+    };
+    let read = (ready == 1).then(|| buffer[..len].to_vec());
+    (status, read, json(error))
+}
+
+#[test]
+fn a_try_read_takes_bytes_in_hand_and_never_blocks() {
+    let (rest, on_rest) = mpsc::channel::<()>();
+    let port = serve(move |mut stream| {
+        stream.write_all(STREAMING).unwrap();
+        stream.write_all(b"5\r\nfirst\r\n").unwrap();
+        on_rest.recv().unwrap();
+        stream.write_all(b"4\r\nrest\r\n0\r\n\r\n").unwrap();
+    });
+    let (worker, queue) = (direct_worker(), queue());
+    let operation = fetch(worker, &url(port));
+    let body = response_body(operation);
+    anon_rpc_operation_free(operation);
+
+    assert_eq!(notify_body(body, queue, 1).0, ANON_RPC_STATUS_OK);
+    assert_eq!(take_all(queue, 1), [1]);
+    assert_eq!(try_read(body).1.as_deref(), Some(&b"first"[..]));
+    let started = Instant::now();
+    assert_eq!(try_read(body), (ANON_RPC_STATUS_OK, None, Value::Null));
+    assert!(started.elapsed() < SHORTLY, "a try read returns at once");
+    rest.send(()).unwrap();
+    assert_eq!(notify_body(body, queue, 2).0, ANON_RPC_STATUS_OK);
+    assert_eq!(take_all(queue, 1), [2]);
+    assert_eq!(try_read(body).1.as_deref(), Some(&b"rest"[..]));
+    assert_eq!(notify_body(body, queue, 3).0, ANON_RPC_STATUS_OK);
+    assert_eq!(take_all(queue, 1), [3]);
+    assert_eq!(
+        try_read(body),
+        (ANON_RPC_STATUS_OK, Some(Vec::new()), Value::Null)
+    );
+
+    anon_rpc_body_cancel(body);
+    let (status, read, error) = try_read(body);
+    assert_eq!((status, read), (ANON_RPC_STATUS_CANCELLED, None), "{error}");
+    anon_rpc_body_free(body);
+    assert_eq!(try_read(body).0, ANON_RPC_STATUS_INVALID_HANDLE);
+    let (mut len, mut error) = (0, empty());
+    let null_ready = unsafe {
+        anon_rpc_body_try_read(
+            body,
+            [0u8; 1].as_mut_ptr(),
+            1,
+            &raw mut len,
+            ptr::null_mut(),
+            &raw mut error,
+        )
+    };
+    assert_eq!(null_ready, ANON_RPC_STATUS_UNSUPPORTED, "{}", json(error));
+    anon_rpc_queue_free(queue);
+    anon_rpc_worker_free(worker);
+}
+
 #[test]
 fn a_cancelled_or_freed_body_still_posts_once() {
     let (worker, queue) = (direct_worker(), queue());
@@ -387,8 +458,8 @@ fn a_wait_needs_room_and_a_length_pointer() {
             tokens.as_mut_ptr(),
             1,
             0,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
         )
     };
     assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED);

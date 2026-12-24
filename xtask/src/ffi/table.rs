@@ -29,6 +29,17 @@ fn signature(shape: CallShape) -> (&'static str, &'static [&'static str]) {
             STATUS,
             &["uint64_t", "uint8_t *", "size_t", "size_t *", BUFFER_OUT],
         ),
+        CallShape::BodyTryRead => (
+            STATUS,
+            &[
+                "uint64_t",
+                "uint8_t *",
+                "size_t",
+                "size_t *",
+                "uint32_t *",
+                BUFFER_OUT,
+            ],
+        ),
         CallShape::BodyWrite => (STATUS, &["uint64_t", BYTES_IN, "size_t", BUFFER_OUT]),
         CallShape::Handle => (STATUS, &["uint64_t"]),
         CallShape::Buffer => ("void", &["struct AnonRpcBuffer"]),

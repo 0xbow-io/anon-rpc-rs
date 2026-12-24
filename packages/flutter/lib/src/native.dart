@@ -325,7 +325,18 @@ class BodyReader {
   final _count = calloc<Size>();
 
   /// Waits until bytes of the body arrive; an empty list marks the end.
+  /// Bytes already in hand return without a trip through the queue.
   Future<Uint8List> read() async {
+    final ready = calloc<Uint32>();
+    final inHand = calloc<AnonRpcBuffer>();
+    try {
+      final status = anon_rpc_body_try_read(_body, _buffer, _capacity, _count, ready, inHand);
+      check(status, take(inHand.ref));
+      if (ready.value == 1) return Uint8List.fromList(_buffer.asTypedList(_count.value));
+    } finally {
+      calloc.free(ready);
+      calloc.free(inHand);
+    }
     await completions.ready((queue, token, error) => anon_rpc_body_notify(_body, queue, token, error));
     final error = calloc<AnonRpcBuffer>();
     try {

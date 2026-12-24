@@ -129,6 +129,7 @@ mod tests {
             "FetchStart" => CallShape::FetchStart,
             "Wait" => CallShape::Wait,
             "BodyRead" => CallShape::BodyRead,
+            "BodyTryRead" => CallShape::BodyTryRead,
             "BodyWrite" => CallShape::BodyWrite,
             "Handle" => CallShape::Handle,
             "Buffer" => CallShape::Buffer,

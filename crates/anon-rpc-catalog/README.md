@@ -26,6 +26,7 @@ Each `CallShape` value is one calling pattern:
 | `FetchStart` | A worker handle, a JSON request head and a body in; an operation handle and, for a streamed body, a request body handle out. |
 | `Wait` | An operation handle in; blocks, then returns its JSON result. |
 | `BodyRead` | A body handle and a caller buffer in; blocks, then returns a count. |
+| `BodyTryRead` | As `BodyRead`, but returns at once, with a flag that says whether it read. |
 | `BodyWrite` | A request body handle and bytes in; blocks until they're taken. |
 | `Handle` | A handle in; nothing out. |
 | `Buffer` | A buffer that the library returned, in. |

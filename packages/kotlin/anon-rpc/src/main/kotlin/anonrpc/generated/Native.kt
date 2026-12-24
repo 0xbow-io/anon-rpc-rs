@@ -33,6 +33,7 @@ internal object Native {
     external fun operationCancel(operation: Long): Int
     external fun operationFree(operation: Long): Int
     external fun bodyRead(body: Long, buffer: ByteArray, count: IntArray, error: Array<ByteArray?>): Int
+    external fun bodyTryRead(body: Long, buffer: ByteArray, count: IntArray, error: Array<ByteArray?>): Int
     external fun bodyCancel(body: Long): Int
     external fun bodyFree(body: Long): Int
     external fun requestBodyWrite(requestBody: Long, data: ByteArray, offset: Int, count: Int, error: Array<ByteArray?>): Int

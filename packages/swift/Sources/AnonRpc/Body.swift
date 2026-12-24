@@ -27,16 +27,36 @@ extension AnonRpcWorker {
             buffer.deallocate()
         }
 
-        /// The next chunk, empty at the end of the body. It waits on the
-        /// completion queue, then reads without blocking.
+        /// The next chunk, empty at the end of the body. It takes bytes
+        /// already in hand at once; otherwise it waits on the completion
+        /// queue, then reads without blocking.
         func read() async throws -> Data {
             let handle = handle
+            if Task.isCancelled {
+                anon_rpc_body_cancel(handle)
+            }
+            if let chunk = try copyInHand() {
+                return chunk
+            }
             try await withTaskCancellationHandler {
                 try await Completions.shared.ready { anon_rpc_body_notify(handle, $0, $1, $2) }
             } onCancel: {
                 anon_rpc_body_cancel(handle)
             }
             return try copy()
+        }
+
+        /// The bytes in hand, the end of the body as an empty chunk, or nil
+        /// when a read would block.
+        private func copyInHand() throws -> Data? {
+            reads.lock()
+            defer { reads.unlock() }
+            var count = 0
+            var ready: UInt32 = 0
+            var error = AnonRpcBuffer()
+            let status = anon_rpc_body_try_read(handle, buffer.baseAddress, buffer.count, &count, &ready, &error)
+            try check(status, error)
+            return ready == 1 ? Data(buffer[..<count]) : nil
         }
 
         private func copy() throws -> Data {
