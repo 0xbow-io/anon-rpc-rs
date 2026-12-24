@@ -2,12 +2,6 @@
 
 use super::{ANON_RPC_ABI_VERSION, AnonRpcBuffer, AnonRpcStatus};
 
-/// Every other export's address, under its name without `anon_rpc_`,
-/// for a caller that binds them once rather than looking each up.
-/// `size` is the table's size in bytes and `version` is
-/// `ANON_RPC_ABI_VERSION`: a caller checks both before it reads an
-/// entry, so that a library of another ABI fails clearly. Entries are
-/// only appended, so a newer library's table is larger.
 #[repr(C)]
 #[rustfmt::skip]
 pub struct AnonRpcFunctions {
@@ -86,7 +80,6 @@ static FUNCTIONS: AnonRpcFunctions = AnonRpcFunctions {
     buffer_free: super::anon_rpc_buffer_free,
 };
 
-/// The table of every other export, which lives as long as the library.
 #[unsafe(no_mangle)]
 pub extern "C" fn anon_rpc_functions() -> *const AnonRpcFunctions {
     &raw const FUNCTIONS

@@ -74,7 +74,6 @@ fn dart_fn(shape: CallShape) -> Result<String, String> {
     Ok(format!("{} Function({params})", dart_type(returns)?))
 }
 
-/// An export's field in the table: its name without the `anon_rpc_` prefix.
 fn field(export: &CAbiExport) -> &'static str {
     export
         .symbol
@@ -82,17 +81,10 @@ fn field(export: &CAbiExport) -> &'static str {
         .unwrap_or(export.symbol)
 }
 
-/// The table's Rust side: the struct, its one static and `anon_rpc_functions`.
 pub fn rust() -> Result<String, String> {
     let mut out = format!(
         "// {NOTICE}\n\n\
          use super::{{ANON_RPC_ABI_VERSION, AnonRpcBuffer, AnonRpcStatus}};\n\n\
-         /// Every other export's address, under its name without `anon_rpc_`,\n\
-         /// for a caller that binds them once rather than looking each up.\n\
-         /// `size` is the table's size in bytes and `version` is\n\
-         /// `ANON_RPC_ABI_VERSION`: a caller checks both before it reads an\n\
-         /// entry, so that a library of another ABI fails clearly. Entries are\n\
-         /// only appended, so a newer library's table is larger.\n\
          #[repr(C)]\n\
          #[rustfmt::skip]\n\
          pub struct AnonRpcFunctions {{\n    \
@@ -120,7 +112,6 @@ pub fn rust() -> Result<String, String> {
     }
     out.push_str(
         "};\n\n\
-         /// The table of every other export, which lives as long as the library.\n\
          #[unsafe(no_mangle)]\n\
          pub extern \"C\" fn anon_rpc_functions() -> *const AnonRpcFunctions {\n    \
          &raw const FUNCTIONS\n\
@@ -129,7 +120,6 @@ pub fn rust() -> Result<String, String> {
     Ok(out)
 }
 
-/// The table's Dart side: one binding per export, made from the table.
 pub fn dart() -> Result<String, String> {
     let mut out = format!(
         "// {NOTICE}\n\

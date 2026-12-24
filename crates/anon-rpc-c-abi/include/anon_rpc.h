@@ -337,7 +337,6 @@ AnonRpcStatus anon_rpc_queue_close(uint64_t queue);
 
 AnonRpcStatus anon_rpc_queue_free(uint64_t queue);
 
-// The table of every other export, which lives as long as the library.
 const struct AnonRpcFunctions *anon_rpc_functions(void);
 
 #ifdef __cplusplus
