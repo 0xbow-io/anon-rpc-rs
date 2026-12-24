@@ -117,6 +117,18 @@ keeps the writer's state small, where a DRBG of its own took 912 bytes.
   closed or refused at any point leaves a usable archive or a complete
   set; one closed between the consensus and the removal leaves both, and
   the next page removes the archive once the set is usable.
+- While a page writes an archive's set, the client's microdescriptor
+  appends wait, so they can't take the room the consensus needs. They
+  go out when a consensus write settles, when a write of the set fails,
+  or when the page has no whole set to write. An append also waits for
+  its chain's `md.0` to be stored, and once the hold ends without one,
+  the client is told storage is full. A page that never becomes usable
+  never sends a held append, so it leaves no segment that follows
+  nothing. The set holds the archive's stored entries with one 28-byte
+  segment header, less than the zip headers, so a quota that holds the
+  archive and the guards and circuit-timeout state holds the set.
+- Guards and circuit-timeout writes go to storage when the client asks,
+  so a page that closes early or never becomes usable keeps them.
 - An archive past its use goes first: the driver removes a stale or
   refused archive before the documents, since no page could use it.
 - A failed write beside a usable archive stops the set there: the
@@ -483,8 +495,8 @@ storage. It opens in one of four windows: before the consensus is fresh,
 in the refresh window, after valid-until within the tolerance, and past
 the tolerance. Its plan may close the first page at a seeded write, with
 or without that write landing; write a stray segment at a seeded write;
-set a storage quota, or one that holds the archive but not the documents
-beside it; fail the first page's removals; fail one read on the second
+set a storage quota, one that holds the archive but not the documents
+beside it, or one up to 16 KiB above the archive; fail the first page's removals; fail one read on the second
 page; leave one of its writes unsettled for good; spoil one stored value
 with garbage, an old tag, a truncation or a forged link; and send fewer
 than `CLIENT_WRITES_MAX` client writes through `Driver::sim_client_output`.
@@ -495,9 +507,11 @@ advance the chain on a failed write, never tell the client a stored
 consensus or certificate is missing, answer every microdescriptor reload,
 never leave the old archive beside a stored consensus unless its
 removal failed, and never keep the mark after its archive is removed.
-The second page must find the archive or a complete set wherever the
-first page started on a usable archive, or fetched one that the base
-would have stored, and the documents may not fail beside the same
+Every guards or circuit-timeout write the client asks for must reach
+storage in the same event. The second page must find the archive or a
+complete set wherever the first page started on a usable archive, or
+fetched one with room for it and the largest guards and circuit-timeout
+state the first page stored, and the documents may not fail beside the same
 archive on both pages. The oracle parses segment headers with a parser
 of its own.
 

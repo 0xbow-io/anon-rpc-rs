@@ -95,6 +95,8 @@ pub(crate) struct Tor {
     sim_replies: Vec<(Key, bool)>,
     #[cfg(feature = "sim")]
     sim_missing: Vec<Key>,
+    #[cfg(feature = "sim")]
+    sim_state_asks: usize,
 }
 
 fn storage_key(key: Key) -> Option<&'static str> {
@@ -238,6 +240,8 @@ impl Tor {
             sim_replies: Vec::new(),
             #[cfg(feature = "sim")]
             sim_missing: Vec::new(),
+            #[cfg(feature = "sim")]
+            sim_state_asks: 0,
         })
     }
 
@@ -281,6 +285,11 @@ impl Tor {
     #[cfg(feature = "sim")]
     pub(crate) fn take_sim_replies(&mut self) -> Vec<(Key, bool)> {
         core::mem::take(&mut self.sim_replies)
+    }
+
+    #[cfg(feature = "sim")]
+    pub(crate) fn take_sim_state_asks(&mut self) -> usize {
+        core::mem::take(&mut self.sim_state_asks)
     }
 
     #[cfg(feature = "sim")]
@@ -492,6 +501,13 @@ impl Tor {
             Output::Load { key } => self.load(key, out),
             Output::Store { key, bytes } => {
                 if let Some(name) = storage_key(key) {
+                    #[cfg(feature = "sim")]
+                    let Some(bytes) = ({
+                        self.sim_state_asks += 1;
+                        self.writes.sim_hold_state(name, bytes)
+                    }) else {
+                        return;
+                    };
                     out.push(Action::Store { key: name, bytes });
                 } else {
                     self.writes.client_store(key, bytes, out);

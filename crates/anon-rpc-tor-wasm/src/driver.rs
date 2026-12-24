@@ -441,6 +441,14 @@ impl Driver {
     }
 
     #[cfg(feature = "sim")]
+    pub fn take_sim_state_asks(&mut self) -> usize {
+        match &mut self.phase {
+            Phase::Tor { tor, .. } => tor.take_sim_state_asks(),
+            _ => 0,
+        }
+    }
+
+    #[cfg(feature = "sim")]
     pub fn sim_missing(&self) -> Vec<anon_rpc_tor::client::Key> {
         match &self.phase {
             Phase::Tor { tor, .. } => tor.sim_missing().to_vec(),

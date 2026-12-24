@@ -184,6 +184,9 @@ pub struct Writes {
     stage: Stage,
     seed_consensus: Option<Body>,
     confirmed: Confirmed,
+    appends_held: bool,
+    #[cfg(feature = "sim")]
+    sim_held_state: Vec<(&'static str, Vec<u8>)>,
     reload: Reload,
     replies: Vec<(Key, Result<(), TorStorageError>)>,
 }
@@ -240,6 +243,9 @@ impl Writes {
             stage: Stage::Idle,
             seed_consensus: None,
             confirmed: Confirmed::default(),
+            appends_held: false,
+            #[cfg(feature = "sim")]
+            sim_held_state: Vec::new(),
             reload: Reload::default(),
             replies: Vec::new(),
         };
@@ -249,6 +255,8 @@ impl Writes {
                 writes.legacy = legacy;
                 writes.archive_id = Some(id);
                 writes.chain = Some(Chain::first(id, md_len));
+                writes.appends_held =
+                    !writes.holding_back() && !sim_canary!("wasm-dir-appends-before-set");
             }
             Kept::Documents {
                 chain,
@@ -337,6 +345,30 @@ impl Writes {
             .unwrap_or(false)
     }
 
+    #[cfg(feature = "sim")]
+    pub fn sim_hold_state(&mut self, key: &'static str, bytes: Vec<u8>) -> Option<Vec<u8>> {
+        if self.appends_held && sim_canary!("wasm-dir-holds-state") {
+            self.sim_held_state.push((key, bytes));
+            return None;
+        }
+        Some(bytes)
+    }
+
+    fn release(&mut self, out: &mut Vec<Action>) {
+        if !self.appends_held {
+            return;
+        }
+        self.appends_held = false;
+        if !self.confirmed.md {
+            self.chain = None;
+        }
+        #[cfg(feature = "sim")]
+        for (key, bytes) in core::mem::take(&mut self.sim_held_state) {
+            out.push(Action::Store { key, bytes });
+        }
+        self.pump(Group::Md, out);
+    }
+
     fn push(&mut self, group: Group, job: Job) {
         let Some(jobs) = self.jobs.get_mut(group.index()) else {
             return;
@@ -396,10 +428,12 @@ impl Writes {
             return;
         }
         let Some(documents) = documents else {
+            self.release(out);
             return;
         };
         self.stage = Stage::Seeding;
         if self.holding_back() {
+            self.release(out);
             return;
         }
         let md_whole = self.client_stored(Group::Md);
@@ -429,12 +463,20 @@ impl Writes {
 
     fn sow(&mut self, seeds: Seeds, out: &mut Vec<Action>) {
         self.stage = Stage::Seeding;
+        let md = seeds.md.is_some() || self.client_stored(Group::Md) || self.confirmed.md;
+        let certs =
+            seeds.certs.is_some() || self.client_stored(Group::Certs) || self.confirmed.certs;
+        let consensus = seeds.consensus.is_some() || self.client_stored(Group::Consensus);
+        let whole_set = md && certs && consensus && !self.confirmed.consensus;
         if let Some(microdescs) = seeds.md {
             self.seed_md(microdescs, out);
         }
         if let Some(body) = seeds.certs {
             self.push(Group::Certs, Job::Seed { body });
             self.pump(Group::Certs, out);
+        }
+        if !whole_set {
+            self.release(out);
         }
         self.seed_consensus = seeds.consensus;
         self.release_consensus(out);
@@ -496,11 +538,20 @@ impl Writes {
             if self.inflight.get(group.index()).is_none_or(Option::is_some) {
                 return;
             }
-            let Some(job) = self
-                .jobs
-                .get_mut(group.index())
-                .and_then(VecDeque::pop_front)
-            else {
+            let headless = !self.confirmed.md && self.chain.is_some();
+            let held = group == Group::Md
+                && (self.appends_held || headless)
+                && !sim_canary!("wasm-dir-appends-before-set");
+            let Some(jobs) = self.jobs.get_mut(group.index()) else {
+                return;
+            };
+            let next = if held {
+                jobs.iter()
+                    .position(|job| !matches!(job, Job::Append { .. }))
+            } else {
+                Some(0)
+            };
+            let Some(job) = next.and_then(|at| jobs.remove(at)) else {
                 return;
             };
             self.send(group, job, out);
@@ -685,10 +736,15 @@ impl Writes {
             return true;
         };
         let advances = ok || sim_canary!("wasm-dir-advances-on-failed-write");
-        if !advances && group != Group::Legacy && !matches!(sent, Sent::Orphan) {
+        let refused = !advances && group != Group::Legacy && !matches!(sent, Sent::Orphan);
+        if refused {
             self.refuse_beside(out);
         }
+        let set_settled = group == Group::Consensus && !matches!(sent, Sent::Orphan);
         self.settle(sent, ok, advances, out);
+        if refused || set_settled {
+            self.release(out);
+        }
         self.pump(group, out);
         self.release_consensus(out);
         true

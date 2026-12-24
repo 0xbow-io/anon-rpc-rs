@@ -88,6 +88,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The full mark stays in storage after the archive it describes is removed.",
     },
     Canary {
+        name: "wasm-dir-appends-before-set",
+        sentence: "The client's microdescriptor appends take the room the fetched directory's set needs.",
+    },
+    Canary {
+        name: "wasm-dir-holds-state",
+        sentence: "The guards and circuit times wait for the fetched directory's set.",
+    },
+    Canary {
         name: "wasm-wake-once",
         sentence: "A tick that comes before its time leaves the gateway phase with no timer.",
     },
