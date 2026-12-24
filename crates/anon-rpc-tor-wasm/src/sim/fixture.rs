@@ -28,6 +28,12 @@ const TRUNCATE_LEN: usize = 1_000;
 
 pub struct Fixture {
     pub archive: Vec<u8>,
+    pub consensus: Vec<u8>,
+    pub certs: Vec<u8>,
+    pub microdescs: Vec<u8>,
+    pub changed_microdesc: Vec<u8>,
+    pub md_starts: Vec<usize>,
+    pub fresh_until_s: u64,
     pub corrupt_consensus: Vec<u8>,
     pub corrupt_microdesc: Vec<u8>,
     pub valid_after_s: u64,
@@ -130,6 +136,17 @@ fn corrupt_at(text: &[u8], marker: &[u8], pair: [u8; 2]) -> Vec<u8> {
     changed
 }
 
+fn changed_entry(honest: &[u8], changed: &[u8], starts: &[usize]) -> Vec<u8> {
+    let at = honest
+        .iter()
+        .zip(changed)
+        .position(|(a, b)| a != b)
+        .expect("the corrupt fixture differs");
+    let index = starts.partition_point(|&start| start <= at) - 1;
+    let end = starts.get(index + 1).copied().unwrap_or(changed.len());
+    changed[starts[index]..end].to_vec()
+}
+
 impl Fixture {
     pub fn load() -> Self {
         let consensus = inflate(CONSENSUS_ZST, CONSENSUS_LEN);
@@ -152,6 +169,11 @@ impl Fixture {
             anon_rpc_tor::dir::Consensus::parse(consensus_text).expect("the fixture parses");
         let valid_after_s = u64::try_from(parsed.valid_after_s).expect("after 1970");
         let valid_until_s = u64::try_from(parsed.valid_until_s).expect("after 1970");
+        let fresh_until_s = u64::try_from(parsed.fresh_until_s).expect("after 1970");
+        let md_starts: Vec<usize> =
+            anon_rpc_tor::dir::microdescs(core::str::from_utf8(&microdescs).expect("UTF-8"))
+                .map(|document| document.text.as_ptr().addr() - microdescs.as_ptr().addr())
+                .collect();
         let addresses = parsed
             .relays
             .iter()
@@ -167,8 +189,15 @@ impl Fixture {
             opened.summary.valid_until_s == parsed.valid_until_s,
             "the header lifetime matches the full parse"
         );
+        let changed_microdesc = changed_entry(&microdescs, &changed_microdesc, &md_starts);
         Self {
             archive,
+            consensus,
+            certs,
+            microdescs,
+            changed_microdesc,
+            md_starts,
+            fresh_until_s,
             corrupt_consensus,
             corrupt_microdesc,
             valid_after_s,

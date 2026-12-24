@@ -22,6 +22,8 @@ const ACTIONS_MAX = 65_600;
 const LOADED_ABSENT = 0;
 const LOADED_PRESENT = 1;
 const LOADED_FAILED = 2;
+// The largest stored value the module takes: crate::driver::STORED_VALUE_LEN_MAX.
+const STORED_VALUE_LEN_MAX = (64 << 20) + 28;
 const TAG = {
   open: 1,
   write: 2,
@@ -37,6 +39,7 @@ const TAG = {
   body: 12,
   finish: 13,
   callFailed: 14,
+  remove: 15,
 } as const;
 // The request body the module takes: crate::http::REQUEST_BODY_LEN_MAX.
 const REQUEST_BODY_LEN_MAX = 512 << 10;
@@ -217,6 +220,8 @@ class Worker {
         return this.#finish(stream);
       case TAG.callFailed:
         return this.#callFailed(stream, action);
+      case TAG.remove:
+        return this.#remove(decoder.decode(action.subarray(1)));
       default:
         return this.#end({ code: "internal-error", message: `unknown action ${action[0]}` });
     }
@@ -296,7 +301,9 @@ class Worker {
         this.#event("tor_bundle_loaded", (h) =>
           value === undefined
             ? [h.string(key), LOADED_ABSENT, 0, 0]
-            : [h.string(key), LOADED_PRESENT, h.bytes(value)],
+            : value.length > STORED_VALUE_LEN_MAX
+              ? [h.string(key), LOADED_FAILED, 0, 0]
+              : [h.string(key), LOADED_PRESENT, h.bytes(value)],
         ),
       () => this.#event("tor_bundle_loaded", (h) => [h.string(key), LOADED_FAILED, 0, 0]),
     );
@@ -305,6 +312,13 @@ class Worker {
   #store(action: Uint8Array): void {
     const [key, bytes] = [decoder.decode(action.subarray(2, 2 + action[1])), action.slice(2 + action[1])];
     anonRpcWorker.storage.set(key, bytes).then(
+      () => this.#event("tor_bundle_stored", (h) => [h.string(key), 1]),
+      () => this.#event("tor_bundle_stored", (h) => [h.string(key), 0]),
+    );
+  }
+
+  #remove(key: string): void {
+    anonRpcWorker.storage.delete(key).then(
       () => this.#event("tor_bundle_stored", (h) => [h.string(key), 1]),
       () => this.#event("tor_bundle_stored", (h) => [h.string(key), 0]),
     );

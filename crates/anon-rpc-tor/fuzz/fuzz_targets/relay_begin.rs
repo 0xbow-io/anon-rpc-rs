@@ -21,4 +21,23 @@ fuzz_target!(|data: &[u8]| {
         .encode_onto(&mut arti)
         .expect("a BEGIN body always encodes");
     assert_eq!(ours, arti);
+    let Ok(target) = std::str::from_utf8(host) else {
+        return;
+    };
+    let addr = match target.parse() {
+        Ok(ip) => BeginAddr::Ip(ip),
+        Err(_) => match BeginHostname::new(target) {
+            Ok(hostname) => BeginAddr::Hostname(hostname),
+            Err(_) => return,
+        },
+    };
+    let mut arti = Vec::new();
+    Begin::new(addr.encode(), port, flags)
+        .encode_onto(&mut arti)
+        .expect("a BEGIN body always encodes");
+    assert_eq!(
+        relay::begin_target(target, port.get(), flags),
+        arti,
+        "{target:?}"
+    );
 });

@@ -7,8 +7,9 @@ holds the glue that runs it under `anonRpcWorker` (§7), and the build.
 
 The worker takes one setting, `config.gateways`: a list of KPS addresses of
 gateways that speak tor-js-gateway's `PROTOCOL.md`. It bootstraps from the
-directory a gateway serves, has the Tor client check it, and stores it in
-worker storage for the next start. The Tor client then builds circuits
+directory a gateway serves, has the Tor client check it, and stores its
+documents in worker storage for the next start, with what the client
+fetches later over Tor. The Tor client then builds circuits
 through `CONNECT` tunnels on the same gateway. The worker signals ready,
 and takes calls, after a channel to one of its guards opens, as tor-js
 does.

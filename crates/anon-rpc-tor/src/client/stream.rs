@@ -31,7 +31,6 @@ pub(crate) const CONNECT_TIMEOUT_MS: u64 = 10_000;
 pub(crate) const STREAM_ATTEMPTS_MAX: u64 = OPEN_TIMEOUT_MS / CONNECT_TIMEOUT_MS;
 pub(crate) const GUARD_WAIT_MS: u64 = 1_000;
 pub(crate) const OUTBOX_LEN_MAX: usize = 1 << 20;
-pub(crate) const HOST_LEN_MAX: usize = 255;
 pub(crate) const BEGIN_FLAGS: u32 = 1;
 pub(crate) const CELLS_PER_PUMP_MAX: u32 = 4_096;
 pub(crate) const TURNS_PER_PUMP_MAX: u32 = CELLS_PER_PUMP_MAX;
@@ -304,8 +303,14 @@ fn severity(kind: Kind) -> u8 {
 
 impl<T: Transport> Client<T> {
     pub(crate) fn open(&mut self, request: RequestId, isolation: IsolationKey, target: &Target) {
-        if target.host.is_empty() || target.host.len() > HOST_LEN_MAX || target.port == 0 {
-            return self.fail(Some(request), Kind::InvalidStreamTarget, "bad target");
+        if let Some(kind) = crate::target::refusal(&target.host, target.port)
+            && !sim_canary!("client-local-target-reaches-exit")
+        {
+            let detail = match kind {
+                Kind::ForbiddenStreamTarget => "local target",
+                _ => "bad target",
+            };
+            return self.fail(Some(request), kind, detail);
         }
         let bound = if sim_canary!("client-opens-fit-one-circuit") {
             STREAMS_PER_CIRCUIT_MAX as usize
@@ -571,12 +576,14 @@ impl<T: Transport> Client<T> {
         let Some(stream_id) = self.open_stream_id(circ, StreamKind::Data, hop) else {
             return self.give_up(&pending, Kind::TransientFailure, "no stream id");
         };
-        let host = if is_onion(&pending.target.host) {
-            &[][..]
+        let host = pending.target.host.as_str();
+        let begin = if is_onion(host) {
+            relay::begin(&[], pending.target.port, BEGIN_FLAGS)
+        } else if sim_canary!("client-begin-sends-host-as-given") {
+            relay::begin(host.as_bytes(), pending.target.port, BEGIN_FLAGS)
         } else {
-            pending.target.host.as_bytes()
+            relay::begin_target(host, pending.target.port, BEGIN_FLAGS)
         };
-        let begin = relay::begin(host, pending.target.port, BEGIN_FLAGS);
         if let Err(kind) = self.send_relay(circ, hop, RelayCommand::Begin, stream_id, &begin) {
             if !sim_canary!("client-unsent-begin-drops-open") {
                 pending.attempts = pending.attempts.saturating_add(1);

@@ -14,7 +14,9 @@ use anon_rpc_tor::client::{
 use anon_rpc_tor::path::guard::Now;
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
 
-use crate::bootstrap::Directory;
+use crate::bootstrap::{Directory, Part};
+use crate::dirstore::{self, CERTS_KEY, CONSENSUS_KEY};
+use crate::dirwrite::{Ids, Kept, Orphans, Writes};
 use crate::driver::{Action, CallId, Event, Level, MS_PER_S, StorageError, StreamId};
 use crate::head::{self, HEAD_LEN_MAX, Parsed};
 use crate::http::{FetchError, Request, Scheme};
@@ -56,8 +58,7 @@ impl Tunnel {
 
 enum Reply {
     Loaded(Key, Result<Vec<u8>, TorStorageError>),
-    Document(Key),
-    Stored(Key),
+    Stored(Key, Result<(), TorStorageError>),
     Connected(ConnId, Vec<u8>),
     ConnectFailed(ConnId),
     Write(TorStreamId, Vec<u8>),
@@ -75,7 +76,7 @@ enum Reply {
 pub(crate) struct Tor {
     client: TorClient,
     directory: Option<Directory>,
-    fetched_documents: bool,
+    writes: Writes,
     gateway: u16,
     router: Router,
     tunnels: BTreeMap<StreamId, Tunnel>,
@@ -90,6 +91,10 @@ pub(crate) struct Tor {
     ready: bool,
     replies: VecDeque<Reply>,
     wake: Wake,
+    #[cfg(feature = "sim")]
+    sim_replies: Vec<(Key, bool)>,
+    #[cfg(feature = "sim")]
+    sim_missing: Vec<Key>,
 }
 
 fn storage_key(key: Key) -> Option<&'static str> {
@@ -97,6 +102,31 @@ fn storage_key(key: Key) -> Option<&'static str> {
         Key::Guards => Some(GUARDS_KEY),
         Key::Cbt => Some(CBT_KEY),
         Key::Consensus | Key::AuthCerts | Key::Microdescs => None,
+    }
+}
+
+fn part(key: Key) -> Option<Part> {
+    match key {
+        Key::Consensus => Some(Part::Consensus),
+        Key::AuthCerts => Some(Part::Certs),
+        Key::Microdescs => Some(Part::Microdescs),
+        Key::Guards | Key::Cbt => None,
+    }
+}
+
+fn stored_key(key: Key) -> Option<&'static str> {
+    match key {
+        Key::Consensus => Some(CONSENSUS_KEY),
+        Key::AuthCerts => Some(CERTS_KEY),
+        Key::Microdescs | Key::Guards | Key::Cbt => None,
+    }
+}
+
+fn document_key(key: &str) -> Option<Key> {
+    match key {
+        CONSENSUS_KEY => Some(Key::Consensus),
+        CERTS_KEY => Some(Key::AuthCerts),
+        _ => None,
     }
 }
 
@@ -161,6 +191,7 @@ impl Tor {
     )]
     pub(crate) fn start(
         directory: Directory,
+        kept: (Kept, Orphans),
         gateway: u16,
         provider: &'static Provider,
         drbg: &mut Drbg,
@@ -168,6 +199,12 @@ impl Tor {
         next_stream: StreamId,
     ) -> Result<Self, ConfigError> {
         let client_seed: [u8; SEED_LEN] = drbg.array();
+        let seed: [u8; SEED_LEN] = drbg.array();
+        let ids = Ids::new(seed.first_chunk().copied().unwrap_or_default());
+        let md_text = directory.part(Part::Microdescs);
+        let md_len = u64::try_from(md_text.len()).unwrap_or(u64::MAX);
+        let (kept, orphans) = kept;
+        let writes = Writes::new(ids, kept, orphans, (md_len, Some(md_text)));
         let transport = LinkTransport::new(provider);
         let boot_restarts_max = if sim_canary!("wasm-waits-to-restart") {
             BOOT_RESTARTS_MAX
@@ -182,7 +219,7 @@ impl Tor {
         Ok(Self {
             client,
             directory: Some(directory),
-            fetched_documents: false,
+            writes,
             gateway,
             router: Router::new(provider, Rc::new(KnownChains::default()), clock.now_ms),
             tunnels: BTreeMap::new(),
@@ -197,10 +234,15 @@ impl Tor {
             ready: false,
             replies: VecDeque::new(),
             wake: Wake::default(),
+            #[cfg(feature = "sim")]
+            sim_replies: Vec::new(),
+            #[cfg(feature = "sim")]
+            sim_missing: Vec::new(),
         })
     }
 
     pub(crate) fn bootstrap(&mut self, out: &mut Vec<Action>) {
+        self.writes.start(out);
         self.feed(Input::Bootstrap, out);
         self.answer(out);
         self.settle_wake(out);
@@ -210,10 +252,53 @@ impl Tor {
         self.usable
     }
 
-    pub(crate) fn take_archive(&mut self) -> Option<Vec<u8>> {
-        let directory = self.directory.take()?;
-        let whole = !self.fetched_documents && self.client.has_every_microdesc();
-        whole.then(|| directory.into_archive())
+    pub(crate) fn orphans(&self) -> Orphans {
+        self.writes.orphans()
+    }
+
+    pub(crate) fn on_archive(&self) -> bool {
+        self.writes.on_archive()
+    }
+
+    pub(crate) fn on_usable(&mut self, out: &mut Vec<Action>) {
+        let parts = self.directory.take().and_then(|directory| {
+            let rewrite = sim_canary!("wasm-dir-rewrites-stored");
+            (directory.is_archive() || rewrite).then(|| directory.into_documents())
+        });
+        let whole = self.client.has_every_microdesc();
+        self.writes.on_usable(parts, whole, out);
+        self.take_writes();
+    }
+
+    #[cfg(feature = "sim")]
+    pub(crate) fn sim_output(&mut self, now_ms: u64, output: Output, out: &mut Vec<Action>) {
+        self.ticked_ms = self.ticked_ms.max(now_ms);
+        self.on_output(output, out);
+        self.answer(out);
+        self.settle_wake(out);
+    }
+
+    #[cfg(feature = "sim")]
+    pub(crate) fn take_sim_replies(&mut self) -> Vec<(Key, bool)> {
+        core::mem::take(&mut self.sim_replies)
+    }
+
+    #[cfg(feature = "sim")]
+    pub(crate) fn sim_missing(&self) -> &[Key] {
+        &self.sim_missing
+    }
+
+    #[cfg(feature = "sim")]
+    pub(crate) fn sim_reload_asked(&self) -> bool {
+        self.writes.reload_asked()
+    }
+
+    fn take_writes(&mut self) {
+        for (key, result) in self.writes.take_replies() {
+            #[cfg(feature = "sim")]
+            self.sim_replies.push((key, result.is_ok()));
+            self.replies.push_back(Reply::Stored(key, result));
+        }
     }
 
     pub(crate) fn close_all(&mut self, out: &mut Vec<Action>) {
@@ -250,6 +335,8 @@ impl Tor {
                 if let Some(key) = tor_key(&key) {
                     let result = result.map_err(|StorageError| TorStorageError::AccessFailed);
                     self.feed(Input::Stored { key, result }, out);
+                } else if self.writes.on_stored(&key, result.is_ok(), out) {
+                    self.take_writes();
                 }
             }
             Event::Fetch {
@@ -279,7 +366,19 @@ impl Tor {
     }
 
     fn on_loaded(&mut self, key: &str, result: Result<Option<Vec<u8>>, StorageError>) {
-        if let Some(key) = tor_key(key) {
+        if dirstore::md_index(key).is_some() {
+            if let Some(text) = self.writes.on_loaded(key, result.ok().flatten()) {
+                let result = if text.is_empty() {
+                    Err(TorStorageError::Missing)
+                } else {
+                    Ok(text)
+                };
+                self.replies
+                    .push_back(Reply::Loaded(Key::Microdescs, result));
+            }
+            return;
+        }
+        if let Some(key) = tor_key(key).or_else(|| document_key(key)) {
             let result = match result {
                 Ok(Some(bytes)) => Ok(bytes),
                 Ok(None) => Err(TorStorageError::Missing),
@@ -315,20 +414,6 @@ impl Tor {
     }
 }
 
-fn document(directory: Option<&Directory>, key: Key) -> Result<&[u8], TorStorageError> {
-    let directory = directory.ok_or(TorStorageError::Missing)?;
-    let bytes = match key {
-        Key::Consensus => directory.consensus(),
-        Key::AuthCerts => directory.certs(),
-        Key::Microdescs => directory.microdescs(),
-        Key::Guards | Key::Cbt => &[],
-    };
-    if bytes.is_empty() {
-        return Err(TorStorageError::Missing);
-    }
-    Ok(bytes)
-}
-
 impl Tor {
     fn answer(&mut self, out: &mut Vec<Action>) {
         for _ in 0..ANSWER_ROUNDS_MAX {
@@ -343,17 +428,7 @@ impl Tor {
     fn answer_one(&mut self, reply: Reply, out: &mut Vec<Action>) {
         match reply {
             Reply::Loaded(key, result) => self.feed(Input::Loaded { key, result }, out),
-            Reply::Document(key) => {
-                let result = document(self.directory.as_ref(), key).map(<[u8]>::to_vec);
-                self.feed(Input::Loaded { key, result }, out);
-            }
-            Reply::Stored(key) => self.feed(
-                Input::Stored {
-                    key,
-                    result: Ok(()),
-                },
-                out,
-            ),
+            Reply::Stored(key, result) => self.feed(Input::Stored { key, result }, out),
             Reply::Connected(conn, early) => {
                 self.feed(Input::Connected { conn }, out);
                 if !early.is_empty() {
@@ -419,13 +494,17 @@ impl Tor {
                 if let Some(name) = storage_key(key) {
                     out.push(Action::Store { key: name, bytes });
                 } else {
-                    self.fetched_documents = true;
-                    self.replies.push_back(Reply::Stored(key));
+                    self.writes.client_store(key, bytes, out);
+                    self.take_writes();
                 }
             }
-            Output::Append { key, .. } => {
-                self.fetched_documents = true;
-                self.replies.push_back(Reply::Stored(key));
+            Output::Append {
+                key,
+                offset_bytes,
+                bytes,
+            } => {
+                self.writes.client_append(key, offset_bytes, bytes, out);
+                self.take_writes();
             }
             Output::Progress { text } => out.push(Action::Log {
                 level: Level::Info,
@@ -460,9 +539,27 @@ impl Tor {
     }
 
     fn load(&mut self, key: Key, out: &mut Vec<Action>) {
-        match storage_key(key) {
-            Some(name) => out.push(Action::Load { key: name }),
-            None => self.replies.push_back(Reply::Document(key)),
+        if let Some(name) = storage_key(key) {
+            return out.push(Action::Load { key: name });
+        }
+        let held = part(key)
+            .zip(self.directory.as_mut())
+            .map(|(part, directory)| directory.take(part))
+            .filter(|bytes| !bytes.is_empty());
+        match held {
+            Some(bytes) => self.replies.push_back(Reply::Loaded(key, Ok(bytes))),
+            None if key == Key::Microdescs => self.writes.reload(out),
+            None if stored_key(key).is_some() && !sim_canary!("wasm-dir-refetches-stored") => {
+                if let Some(name) = stored_key(key) {
+                    out.push(Action::Load { key: name });
+                }
+            }
+            None => {
+                #[cfg(feature = "sim")]
+                self.sim_missing.push(key);
+                self.replies
+                    .push_back(Reply::Loaded(key, Err(TorStorageError::Missing)));
+            }
         }
     }
 }

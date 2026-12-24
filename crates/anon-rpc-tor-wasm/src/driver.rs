@@ -6,8 +6,12 @@ use alloc::vec::Vec;
 
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
 
-use crate::bootstrap::{self, ARCHIVE_LEN_MAX, BootstrapError, Directory, Summary};
+use crate::bootstrap::{self, ARCHIVE_LEN_MAX, BootstrapError, Directory, Parts, Shared, Summary};
 use crate::client::{Clock, Tor};
+use crate::dirstore::{
+    self, CERTS_KEY, CONSENSUS_KEY, MD_KEYS, Read, SEGMENT_HEADER_LEN, SEGMENTS_MAX,
+};
+use crate::dirwrite::{FULL_KEY, Kept, Legacy, Orphans};
 use crate::gateway::{ExchangeError, Gateway, Reading, Response, Route};
 use crate::http::{FetchError, Request};
 use crate::metadata::{self, MetadataError};
@@ -20,7 +24,22 @@ pub const CACHE_KEY: &str = "tor/bootstrap.zip";
 pub const MS_PER_S: u64 = 1_000;
 pub const HANDOVERS_MAX: usize = 1 + crate::gateway::GATEWAYS_MAX;
 
+const STORE_LOADS_AT_START: usize =
+    [CONSENSUS_KEY, CERTS_KEY, CACHE_KEY, FULL_KEY].len() + MD_KEYS.len();
+pub const STORED_VALUE_LEN_MAX: usize = if ARCHIVE_LEN_MAX as usize > SEGMENT_VALUE_LEN_MAX {
+    ARCHIVE_LEN_MAX as usize
+} else {
+    SEGMENT_VALUE_LEN_MAX
+};
+const SEGMENT_VALUE_LEN_MAX: usize = SEGMENT_HEADER_LEN + dirstore::MD_TEXT_LEN_MAX;
+const SEGMENTS_LEN_MAX: usize = SEGMENTS_MAX * SEGMENT_HEADER_LEN + dirstore::MD_TEXT_LEN_MAX;
+const STORE_ACTIONS_PER_EVENT_MAX: usize = crate::dirwrite::GROUPS + SEGMENTS_MAX;
+
 const _: () = assert!(ACTIONS_MAX >= 8);
+const _: () = assert!(
+    ACTIONS_MAX - anon_rpc_tor::client::OUTPUTS_MAX
+        >= STORE_LOADS_AT_START + STORE_ACTIONS_PER_EVENT_MAX
+);
 const _: () = assert!(METADATA_TIMEOUT_MS < ARCHIVE_TIMEOUT_MS);
 
 pub type StreamId = u32;
@@ -60,6 +79,14 @@ pub enum Action {
     Store {
         key: &'static str,
         bytes: Vec<u8>,
+    },
+    StoreShared {
+        key: &'static str,
+        head: Option<Box<[u8; SEGMENT_HEADER_LEN]>>,
+        body: Shared,
+    },
+    Remove {
+        key: &'static str,
     },
     WakeAt {
         at_ms: u64,
@@ -212,9 +239,57 @@ struct Unpack {
     tried: u16,
 }
 
+#[derive(Debug, Default)]
+struct Loading {
+    consensus: Read,
+    certs: Read,
+    segments: [Read; SEGMENTS_MAX],
+    segments_len: usize,
+    mark: Read,
+    archive: Option<Result<Option<Vec<u8>>, StorageError>>,
+}
+
+impl Loading {
+    fn answer(&mut self, key: &str, result: Result<Option<Vec<u8>>, StorageError>) {
+        if key == CACHE_KEY {
+            if self.archive.is_none() {
+                self.archive = Some(result);
+            }
+            return;
+        }
+        let mut value = result.ok().flatten();
+        if dirstore::md_index(key).is_some() {
+            let len = value.as_ref().map_or(0, Vec::len);
+            if self.segments_len.saturating_add(len) > SEGMENTS_LEN_MAX {
+                value = None;
+            }
+            self.segments_len += value.as_ref().map_or(0, Vec::len);
+        }
+        let slot = match key {
+            CONSENSUS_KEY => &mut self.consensus,
+            CERTS_KEY => &mut self.certs,
+            FULL_KEY => &mut self.mark,
+            _ => match dirstore::md_index(key).and_then(|index| self.segments.get_mut(index)) {
+                Some(slot) => slot,
+                None => return,
+            },
+        };
+        slot.answer(value);
+    }
+
+    fn answered(&self) -> bool {
+        self.consensus.is_done()
+            && self.certs.is_done()
+            && self.mark.is_done()
+            && self.archive.is_some()
+            && self.segments.iter().all(Read::is_done)
+    }
+}
+
 #[derive(Debug)]
 enum Phase {
-    Cache,
+    Loading(Box<Loading>),
+    Loaded,
     Gateway(Probe),
     Unpack(Unpack),
     Tor { tor: Box<Tor>, source: Source },
@@ -231,11 +306,15 @@ pub struct Driver {
     measured: Option<(&'static str, String)>,
     next_stream: StreamId,
     phase: Phase,
-    stored: Option<Directory>,
+    stored: Option<(Directory, Kept)>,
+    legacy: Legacy,
+    orphans: Orphans,
     handed: Option<Handed>,
     handovers: usize,
     usable: bool,
     actions: VecDeque<Action>,
+    #[cfg(feature = "sim")]
+    stored_ids: Vec<u64>,
 }
 
 impl core::fmt::Debug for Driver {
@@ -268,14 +347,23 @@ impl Driver {
             span_ms: now_ms,
             measured: None,
             next_stream: 1,
-            phase: Phase::Cache,
+            phase: Phase::Loading(Box::default()),
             stored: None,
+            legacy: Legacy::Absent,
+            orphans: [None; crate::dirwrite::GROUPS],
             handed: None,
             handovers: 0,
             usable: false,
             actions: VecDeque::new(),
+            #[cfg(feature = "sim")]
+            stored_ids: Vec::new(),
         };
-        driver.push(Action::Load { key: CACHE_KEY });
+        for key in [CONSENSUS_KEY, CERTS_KEY, CACHE_KEY, FULL_KEY]
+            .into_iter()
+            .chain(MD_KEYS)
+        {
+            driver.push(Action::Load { key });
+        }
         driver
     }
 
@@ -297,6 +385,46 @@ impl Driver {
 
     pub fn is_done(&self) -> bool {
         matches!(self.phase, Phase::Done)
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn stored_ids(&self) -> &[u64] {
+        &self.stored_ids
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn take_sim_replies(&mut self) -> Vec<(anon_rpc_tor::client::Key, bool)> {
+        match &mut self.phase {
+            Phase::Tor { tor, .. } => tor.take_sim_replies(),
+            _ => Vec::new(),
+        }
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn sim_missing(&self) -> Vec<anon_rpc_tor::client::Key> {
+        match &self.phase {
+            Phase::Tor { tor, .. } => tor.sim_missing().to_vec(),
+            _ => Vec::new(),
+        }
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn sim_reload_asked(&self) -> bool {
+        match &self.phase {
+            Phase::Tor { tor, .. } => tor.sim_reload_asked(),
+            _ => false,
+        }
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn sim_client_output(&mut self, now_ms: u64, output: anon_rpc_tor::client::Output) {
+        self.now_ms = self.now_ms.max(now_ms);
+        let Phase::Tor { tor, .. } = &mut self.phase else {
+            return;
+        };
+        let mut out = Vec::new();
+        tor.sim_output(now_ms, output, &mut out);
+        self.after_tor(out);
     }
 
     pub fn poll(&mut self) -> Option<Action> {
@@ -344,11 +472,6 @@ impl Driver {
             self.span(span, &text);
         }
         if matches!(self.phase, Phase::Tor { .. }) {
-            if let Event::Stored { key, result } = &event
-                && key == CACHE_KEY
-            {
-                return self.on_stored(key, *result);
-            }
             return self.on_tor(event);
         }
         match event {
@@ -359,12 +482,12 @@ impl Driver {
             Event::Received { stream, bytes } => self.on_received(stream, &bytes),
             Event::Ended { stream } => self.on_ended(stream),
             Event::Loaded { key, result } => self.on_loaded(&key, result),
-            Event::Stored { key, result } => self.on_stored(&key, result),
             Event::Fetch { call, .. } => self.push(Action::CallFailed {
                 call,
                 error: FetchError::Unavailable,
                 text: String::from("Tor is not bootstrapped"),
             }),
+            Event::Stored { key, .. } => self.settle_orphan(&key),
             Event::Cancel { .. } | Event::Read { .. } => {}
         }
         self.check_deadline();
@@ -400,34 +523,124 @@ impl Driver {
 
 impl Driver {
     fn on_loaded(&mut self, key: &str, result: Result<Option<Vec<u8>>, StorageError>) {
-        if !matches!(self.phase, Phase::Cache) || key != CACHE_KEY {
+        let Phase::Loading(loading) = &mut self.phase else {
+            return;
+        };
+        loading.answer(key, result);
+        if !loading.answered() {
             return;
         }
-        match result {
-            Ok(Some(archive)) => match bootstrap::open(archive) {
-                Ok(directory)
-                    if self.live(&directory.summary) || sim_canary!("accept-stale-cache") =>
+        let Phase::Loading(mut loading) = core::mem::replace(&mut self.phase, Phase::Loaded) else {
+            return;
+        };
+        self.actions.shrink_to_fit();
+        let archive = loading.archive.take().unwrap_or(Ok(None));
+        let mark = core::mem::take(&mut loading.mark).into_value();
+        self.legacy = match &archive {
+            Ok(None) => Legacy::Absent,
+            Ok(Some(archive)) => {
+                Legacy::held(u32::try_from(archive.len()).unwrap_or(0), mark.as_deref())
+            }
+            Err(StorageError) => Legacy::held(0, mark.as_deref()),
+        };
+        if !self.keep_documents(*loading) {
+            self.on_legacy(archive);
+        }
+        self.probe();
+    }
+
+    fn settle_orphan(&mut self, key: &str) {
+        if let Some(slot) = self.orphans.iter_mut().find(|slot| **slot == Some(key)) {
+            *slot = None;
+        }
+    }
+
+    fn keep_documents(&mut self, loading: Loading) -> bool {
+        let Loading {
+            consensus,
+            certs,
+            segments,
+            ..
+        } = loading;
+        let Some(consensus) = consensus.into_value() else {
+            return false;
+        };
+        let certs = certs.into_value().unwrap_or_default();
+        let assembled = dirstore::assemble(segments.map(Read::into_value));
+        let Some(assembled) = assembled.filter(|_| !certs.is_empty()) else {
+            self.log(
+                Level::Info,
+                "cache",
+                String::from("the stored directory is incomplete"),
+            );
+            return false;
+        };
+        let parts = Parts {
+            consensus,
+            certs: certs.clone(),
+            microdescs: assembled.text,
+        };
+        match Directory::from_parts(parts) {
+            Ok(directory) if self.usable_from_store(&directory.summary) => {
+                let text = format!(
+                    "opened the stored directory: {} segments, {} bytes of microdescriptors",
+                    assembled.chain.count, assembled.chain.len_bytes
+                );
+                self.span("cache", &text);
+                #[cfg(feature = "sim")]
                 {
-                    self.span("cache", "opened the stored directory");
-                    self.stored = Some(directory);
+                    self.stored_ids = assembled.ids;
                 }
-                Ok(_) => self.log(
-                    Level::Info,
-                    "cache",
-                    String::from("the stored directory is stale"),
-                ),
-                Err(error) => {
-                    let text = format!("the stored directory was refused: {error:?}");
-                    self.log(Level::Warn, "cache", text);
-                }
-            },
-            Ok(None) => {}
-            Err(StorageError) => {
-                let text = String::from("storage refused the read");
+                let kept = Kept::Documents {
+                    chain: assembled.chain,
+                    certs,
+                    legacy: self.legacy,
+                };
+                self.stored = Some((directory, kept));
+                return true;
+            }
+            Ok(_) => self.log(
+                Level::Info,
+                "cache",
+                String::from("the stored directory is stale"),
+            ),
+            Err(error) => {
+                let text = format!("the stored directory was refused: {error:?}");
                 self.log(Level::Warn, "cache", text);
             }
         }
-        self.probe();
+        false
+    }
+
+    fn on_legacy(&mut self, result: Result<Option<Vec<u8>>, StorageError>) {
+        let archive = match result {
+            Ok(Some(archive)) => archive,
+            Ok(None) => return,
+            Err(StorageError) => {
+                let text = String::from("storage refused the read");
+                return self.log(Level::Warn, "cache", text);
+            }
+        };
+        match bootstrap::open(archive) {
+            Ok(directory) if self.usable_from_store(&directory.summary) => {
+                self.span("cache", "opened the stored directory");
+                let kept = Kept::Archive {
+                    legacy: self.legacy,
+                };
+                self.stored = Some((directory, kept));
+                return;
+            }
+            Ok(_) => self.log(
+                Level::Info,
+                "cache",
+                String::from("the stored directory is stale"),
+            ),
+            Err(error) => {
+                let text = format!("the stored directory was refused: {error:?}");
+                self.log(Level::Warn, "cache", text);
+            }
+        }
+        self.legacy = Legacy::Stale;
     }
 
     fn pick_gateway(&mut self) -> u16 {
@@ -445,8 +658,12 @@ impl Driver {
         self.start(first, 0, Route::Metadata);
     }
 
-    fn live(&self, summary: &Summary) -> bool {
-        i64::try_from(self.now_s()).is_ok_and(|now_s| now_s < summary.valid_until_s)
+    fn usable_from_store(&self, summary: &Summary) -> bool {
+        let until_s = summary
+            .valid_until_s
+            .saturating_add(anon_rpc_tor::dir::POST_VALID_TOLERANCE_S);
+        let within = i64::try_from(self.now_s()).is_ok_and(|now_s| now_s <= until_s);
+        (within || sim_canary!("accept-stale-cache")) && !sim_canary!("wasm-dir-ignores-stored")
     }
 
     fn gateway_index(&self, first: u16, tried: u16) -> u16 {
@@ -606,8 +823,8 @@ impl Driver {
         if !metadata.connect && !sim_canary!("tunnel-without-connect") {
             return Err(Abandoned::NoConnect);
         }
-        if let Some(directory) = self.stored.take() {
-            self.hand_over(directory, Source::Cache { gateway });
+        if let Some((directory, kept)) = self.stored.take() {
+            self.hand_over(directory, kept, Source::Cache { gateway });
             return Ok(());
         }
         if !metadata.bootstrap {
@@ -666,21 +883,16 @@ impl Driver {
                     first: step.first,
                     tried: step.tried,
                 };
-                self.hand_over(directory, source);
+                let kept = Kept::Archive {
+                    legacy: self.legacy,
+                };
+                self.hand_over(directory, kept, source);
             }
             Err(error) => self.next_gateway(step.first, step.tried, Abandoned::Directory(error)),
         }
     }
 
-    fn on_stored(&mut self, key: &str, result: Result<(), StorageError>) {
-        if key == CACHE_KEY && result.is_err() {
-            let text =
-                String::from("storage refused the directory; the next start fetches it again");
-            self.log(Level::Warn, "cache", text);
-        }
-    }
-
-    fn hand_over(&mut self, directory: Directory, source: Source) {
+    fn hand_over(&mut self, directory: Directory, kept: Kept, source: Source) {
         let summary = directory.summary;
         assert!(
             self.handovers < HANDOVERS_MAX,
@@ -705,8 +917,10 @@ impl Driver {
         self.next_stream = self
             .next_stream
             .saturating_add(crate::client::STREAMS_PER_CLIENT_MAX);
+        let orphans = core::mem::replace(&mut self.orphans, [None; crate::dirwrite::GROUPS]);
         match Tor::start(
             directory,
+            (kept, orphans),
             gateway,
             self.provider,
             &mut self.drbg,
@@ -746,18 +960,13 @@ impl Driver {
 
     fn on_usable(&mut self) {
         self.usable = true;
-        let Phase::Tor { tor, source } = &mut self.phase else {
+        let Phase::Tor { tor, .. } = &mut self.phase else {
             return;
         };
-        let archive = match source {
-            Source::Gateway { .. } => tor.take_archive(),
-            Source::Cache { .. } => None,
-        };
-        if let Some(bytes) = archive {
-            self.push(Action::Store {
-                key: CACHE_KEY,
-                bytes,
-            });
+        let mut out = Vec::new();
+        tor.on_usable(&mut out);
+        for action in out {
+            self.push(action);
         }
     }
 
@@ -770,6 +979,10 @@ impl Driver {
         tor.close_all(&mut out);
         for action in out {
             self.push(action);
+        }
+        self.orphans = tor.orphans();
+        if matches!(source, Source::Cache { .. }) && tor.on_archive() {
+            self.legacy = Legacy::Stale;
         }
         let reason = format!("the client could not bootstrap from it ({code}: {text})");
         match source {
@@ -817,7 +1030,11 @@ pub fn load_directory(
         origin_ms: now_ms,
         now_ms,
     };
-    let mut tor = Tor::start(directory, 0, provider, &mut drbg, clock, 1)
+    let kept = Kept::Archive {
+        legacy: Legacy::Absent,
+    };
+    let orphans = [None; crate::dirwrite::GROUPS];
+    let mut tor = Tor::start(directory, (kept, orphans), 0, provider, &mut drbg, clock, 1)
         .map_err(|error| format!("{error:?}"))?;
     let mut out = Vec::new();
     tor.bootstrap(&mut out);

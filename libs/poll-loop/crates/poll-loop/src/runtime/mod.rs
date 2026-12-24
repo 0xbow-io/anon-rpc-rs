@@ -36,7 +36,7 @@ no_kernel_queue! {
     pub use no_driver::Driver;
 }
 use channel::mpsc;
-use shared::{Clock, Counters, Flag, Pending, Permit};
+use shared::{Clock, Counters, Flag, Pending, Permit, Rounds};
 use timers::{TimerKey, Timers};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +63,7 @@ pub(crate) struct Shared {
     signal: Arc<WakeSignal>,
     spawns: mpsc::Sender<Spawned>,
     helper_waiters: mpsc::Sender<Waker>,
+    helper_rounds: Rounds,
     storage_dir: Option<PathBuf>,
     name: String,
 }
@@ -144,6 +145,7 @@ impl Runtime {
             signal: Arc::new(signal),
             spawns,
             helper_waiters,
+            helper_rounds: Rounds::new(),
             storage_dir: config.storage_dir,
             name: config.name,
         });

@@ -5,6 +5,49 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::kind::Kind;
+
+pub const TARGET_VECTORS: &str = include_str!("../tests/vectors/targets.txt");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub host: &'static str,
+    pub port: u16,
+    pub kind: Kind,
+}
+
+pub fn refused_targets() -> impl Iterator<Item = Refused> {
+    TARGET_VECTORS.lines().filter_map(|line| {
+        let mut fields = line.strip_prefix("target ")?.splitn(3, ' ');
+        let (name, port, host) = (fields.next()?, fields.next()?, fields.next()?);
+        let kind = *Kind::ALL.iter().find(|kind| kind.name() == name)?;
+        Some(Refused {
+            host,
+            port: port.parse().ok()?,
+            kind,
+        })
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Addressed {
+    pub host: &'static str,
+    pub port: u16,
+    pub addrport: &'static str,
+}
+
+pub fn addressed_targets() -> impl Iterator<Item = Addressed> {
+    TARGET_VECTORS.lines().filter_map(|line| {
+        let (addrport, host) = line.strip_prefix("begin ")?.split_once(' ')?;
+        let (_, port) = addrport.rsplit_once(':')?;
+        Some(Addressed {
+            host,
+            port: port.parse().ok()?,
+            addrport,
+        })
+    })
+}
+
 pub struct Canary {
     pub name: &'static str,
     pub sentence: &'static str,
@@ -318,6 +361,14 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "client-lost-channel-reads-unreached",
         sentence: "A stream lost with its open guard channel fails with TorAccessFailed, as if the guard was never reached.",
+    },
+    Canary {
+        name: "client-begin-sends-host-as-given",
+        sentence: "A BEGIN carries the host as the caller wrote it, not in Arti's lower-case, bracketed form.",
+    },
+    Canary {
+        name: "client-local-target-reaches-exit",
+        sentence: "An open to a local or invalid host goes to an exit instead of failing before its BEGIN.",
     },
     Canary {
         name: "client-opens-fit-one-circuit",

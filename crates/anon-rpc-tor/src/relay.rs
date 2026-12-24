@@ -1,4 +1,7 @@
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write as _;
+use core::net::IpAddr;
 
 use crate::crypt::Body;
 use crate::rng::Drbg;
@@ -290,9 +293,32 @@ fn port_digits(port: u16) -> ([u8; PORT_DIGITS_MAX], usize) {
     (digits, start)
 }
 
+const BEGIN_TAIL_LEN_MAX: usize = 1 + 5 + 1 + 4;
+const BRACKETED_V6_LEN_MAX: usize = 2 + 39;
+
 pub fn begin(host: &[u8], port: u16, flags: u32) -> Vec<u8> {
     let mut data = Vec::new();
+    data.reserve_exact(host.len().min(RELAY_DATA_MAX) + BEGIN_TAIL_LEN_MAX);
     data.extend_from_slice(host);
+    end_begin(data, port, flags)
+}
+
+pub fn begin_target(host: &str, port: u16, flags: u32) -> Vec<u8> {
+    let data = if let Ok(IpAddr::V6(address)) = host.parse::<IpAddr>() {
+        let mut text = String::with_capacity(BRACKETED_V6_LEN_MAX + BEGIN_TAIL_LEN_MAX);
+        let _ = write!(text, "[{address}]");
+        text.into_bytes()
+    } else {
+        let mut data = Vec::new();
+        data.reserve_exact(host.len().min(RELAY_DATA_MAX) + BEGIN_TAIL_LEN_MAX);
+        data.extend_from_slice(host.as_bytes());
+        data.make_ascii_lowercase();
+        data
+    };
+    end_begin(data, port, flags)
+}
+
+fn end_begin(mut data: Vec<u8>, port: u16, flags: u32) -> Vec<u8> {
     data.push(b':');
     let (digits, start) = port_digits(port);
     let (_, significant) = digits.split_at(start);

@@ -41,6 +41,7 @@ required-features = ["bench"]
 anon-rpc-tor = { path = "../../anon-rpc-tor", features = ["sim"] }
 anon-rpc-tor-sim = { path = ".." }
 sha2-hmac = { path = "../../../libs/sha2/crates/sha2-hmac" }
+arti-client = { version = "=0.49.0", default-features = false }
 futures = "=0.3.34"
 safelog = "=0.10.2"
 rand_core = "=0.10.1"

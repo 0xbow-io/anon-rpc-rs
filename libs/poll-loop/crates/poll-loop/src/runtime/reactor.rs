@@ -119,6 +119,7 @@ impl Reactor {
             };
             self.due.push(waker);
         }
+        self.shared.helper_rounds.end();
         for waker in self.due.drain(..) {
             waker.wake();
         }

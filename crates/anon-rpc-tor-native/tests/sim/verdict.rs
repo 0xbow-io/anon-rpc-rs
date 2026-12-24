@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::path::cbt::TIME_HISTORY_LEN;
 use anon_rpc_tor::path::state;
-use anon_rpc_tor_native::{Area, CONNECT_MS_MAX, EVENTS_QUEUE_MAX, SpanRecord};
+use anon_rpc_tor_native::{Area, CONNECT_MS_MAX, EVENTS_QUEUE_MAX, Failure, SpanRecord};
 use anon_rpc_tor_sim::relay::Event as RelayEvent;
 use anon_rpc_tor_sim::verdict::{check_progress, onion_expect};
 
@@ -184,6 +184,37 @@ fn check_opens(outcome: &Outcome) -> Result<(), String> {
         && let Some(Opened::Echoed { .. }) = observed.opens.get(&ONION_OPEN)
     {
         return Err(format!("an onion service that fails {wanted:?} answered"));
+    }
+    Ok(())
+}
+
+fn check_local(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    if observed.local.len() != outcome.plan.local.len() {
+        return Err(format!(
+            "{} of {} local targets answered",
+            observed.local.len(),
+            outcome.plan.local.len()
+        ));
+    }
+    for (open, (failure, waited_ms)) in outcome.plan.local.iter().zip(&observed.local) {
+        let target = (open.host.as_str(), open.port);
+        let began = observed.relay_events.iter().any(|event| {
+            matches!(event, RelayEvent::Begin { host, .. }
+                if host.rsplit_once(':').is_some_and(|(begun, _)| begun == open.host))
+        });
+        if began {
+            return Err(format!(
+                "an exit received a BEGIN for local target {target:?}"
+            ));
+        }
+        let kind = failure.as_ref().and_then(Failure::tor_kind);
+        if kind != Some(open.kind.name()) || *waited_ms != 0 {
+            return Err(format!(
+                "local target {target:?} gave {failure:?} after {waited_ms} ms, not {:?} at once",
+                open.kind
+            ));
+        }
     }
     Ok(())
 }
@@ -642,6 +673,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     }
     let checked = check_boot(outcome)
         .and_then(|()| check_opens(outcome))
+        .and_then(|()| check_local(outcome))
         .and_then(|()| check_isolation(outcome))
         .and_then(|()| check_spans(outcome))
         .and_then(|()| check_files(outcome))
