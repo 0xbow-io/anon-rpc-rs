@@ -111,6 +111,10 @@ pub const PEER_CANARIES: &[Canary] = &[
         sentence: "An HTTP/2 connection left with one call stops its PING and stall timer.",
     },
     Canary {
+        name: "wasm-ways-cross-keys",
+        sentence: "The handshakes one isolation key has pending change what another key offers and shares.",
+    },
+    Canary {
         name: "wasm-h2-joins-quiet",
         sentence: "A call joins a shared HTTP/2 connection that has carried calls in silence for 15 s.",
     },

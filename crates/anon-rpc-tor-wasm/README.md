@@ -156,11 +156,17 @@ the server picks `h2`, with the native client's rules:
   call already waits for that origin, `http/1.1` otherwise.
 - A call that finds a handshake under way for its key and origin waits
   for it instead of opening a connection of its own, at most
-  `WAITERS_MAX` (64) per origin and `LINKS_MAX` (64) origins remembered.
-  When the server picks `h2`, the waiters open streams on that
-  connection. When it picks `http/1.1`, the module remembers the origin as
-  HTTP/1.1 and each waiter opens its own connection. A waiter whose
-  leader failed routes again, at most `TURNS_MAX` (4) times.
+  `WAITERS_MAX` (64) per origin. When the server picks `h2`, the waiters
+  open streams on that connection. When it picks `http/1.1`, the module
+  remembers the origin as HTTP/1.1 and each waiter opens its own
+  connection. A waiter whose leader failed routes again, at most
+  `TURNS_MAX` (4) times.
+- A handshake under way is remembered for as long as its leader call
+  lives, and a shared connection for as long as it's open, so the calls
+  and the connections bound them. HTTP/1.1 origins are remembered up to
+  `LINKS_MAX` (64) per isolation key, the oldest of that key dropped
+  first, and `HTTP1_MEMORY_MAX` (1,024) in all. Below that total, what
+  one key offers and shares depends only on that key's calls.
 - A shared connection takes a new call while it isn't going away, holds
   fewer than `QUEUED_MAX` waiting calls, and has heard from the server in
   the last `PING_QUIET_MS` (15 s) while it carries calls. Calls past the

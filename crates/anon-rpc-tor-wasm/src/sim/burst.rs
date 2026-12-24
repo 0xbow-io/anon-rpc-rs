@@ -17,7 +17,7 @@ use crate::http::{FetchError, Request, Scheme};
 use crate::known::{KNOWN_CHAINS_MAX, KnownChains};
 use crate::mux::PING_QUIET_MS;
 use crate::provider;
-use crate::route::{Order, Router, WAITERS_MAX};
+use crate::route::{LINKS_MAX, Order, Router, WAITERS_MAX};
 
 pub const BURST_KEYS_MAX: u64 = 3;
 pub const BURST_ORIGINS_MAX: u64 = 7;
@@ -32,6 +32,7 @@ pub const IDLE_SHARED_BYTES_MAX: u64 = 16_384;
 pub const STEP_MS_MAX: u64 = 40;
 pub const LOSE_ONE_IN: u64 = 2;
 pub const LATE_CALLS: usize = 2;
+pub const WIDE_ONE_IN: u64 = 16;
 
 const SERVERS: [Server; 13] = [
     Server::Http2,
@@ -98,6 +99,9 @@ pub struct BurstPlan {
 impl BurstPlan {
     pub fn draw(seed: u64) -> Self {
         let mut drbg = drbg(seed, b'b');
+        if drbg.draw(WIDE_ONE_IN) == 0 {
+            return Self::wide(&mut drbg);
+        }
         let keys = 1 + drbg.draw(BURST_KEYS_MAX);
         let origins = 1 + drbg.draw(BURST_ORIGINS_MAX);
         let servers = (0..origins)
@@ -117,6 +121,27 @@ impl BurstPlan {
             warm,
             servers,
             impostors: drbg.draw(2) == 0,
+            piece_bytes_max: 1 + drbg.draw(PIECE_BYTES_MAX),
+        }
+    }
+
+    fn wide(drbg: &mut Drbg) -> Self {
+        let filled = u16::try_from(LINKS_MAX).unwrap_or(u16::MAX);
+        let mut calls: Vec<BurstCall> = (0..filled)
+            .map(|origin| BurstCall { key: 0, origin })
+            .collect();
+        let shared = u16::try_from(drbg.draw(u64::from(filled))).unwrap_or(0);
+        let pair = BurstCall {
+            key: 1,
+            origin: shared,
+        };
+        calls.extend([pair, pair]);
+        Self {
+            calls,
+            warm: Vec::new(),
+            again: Vec::new(),
+            servers: vec![Server::Http2; usize::from(filled)],
+            impostors: false,
             piece_bytes_max: 1 + drbg.draw(PIECE_BYTES_MAX),
         }
     }

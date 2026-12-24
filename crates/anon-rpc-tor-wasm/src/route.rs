@@ -18,6 +18,7 @@ use crate::mux::{Note, Shared};
 use crate::provider::Provider;
 
 pub const LINKS_MAX: usize = 64;
+pub const HTTP1_MEMORY_MAX: usize = CALLS_MAX;
 pub const WAITERS_MAX: usize = 64;
 pub const TURNS_MAX: u8 = 4;
 pub const RESENDS_MAX: u8 = 1;
@@ -263,26 +264,41 @@ impl Router {
     }
 
     fn remember(&mut self, origin: Origin, way: Way) {
-        if self.ways.len() >= LINKS_MAX {
-            let remembered = self
-                .ways
-                .iter()
-                .position(|kept| matches!(kept.way, Way::Http1 | Way::Lone(_)));
-            let open = || {
+        if matches!(way, Way::Http1) {
+            let key = origin.isolation;
+            let mine = |kept: &Kept| kept.origin.isolation == key && matches!(kept.way, Way::Http1);
+            let crosses = sim_canary!("wasm-ways-cross-keys");
+            let full = if crosses {
+                self.ways.len() >= LINKS_MAX
+            } else {
+                self.ways.iter().filter(|kept| mine(kept)).count() >= LINKS_MAX
+            };
+            let oldest = if crosses {
                 self.ways
                     .iter()
-                    .position(|kept| matches!(kept.way, Way::Open(_)))
+                    .position(|kept| matches!(kept.way, Way::Http1))
+            } else {
+                self.ways.iter().position(mine)
             };
-            let Some(at) = remembered.or_else(open) else {
-                return;
-            };
-            self.ways.remove(at);
+            if full && let Some(at) = oldest {
+                self.ways.remove(at);
+            }
+            let total = self
+                .ways
+                .iter()
+                .filter(|kept| matches!(kept.way, Way::Http1));
+            if total.count() >= HTTP1_MEMORY_MAX
+                && let Some(at) = self
+                    .ways
+                    .iter()
+                    .position(|kept| matches!(kept.way, Way::Http1))
+            {
+                self.ways.remove(at);
+            }
+        } else if sim_canary!("wasm-ways-cross-keys") && self.ways.len() >= LINKS_MAX {
+            return;
         }
         self.ways.push(Kept { origin, way });
-        assert!(
-            self.ways.len() <= LINKS_MAX,
-            "the router keeps at most LINKS_MAX ways"
-        );
     }
 
     fn own(&mut self, call: CallId, out: &mut Vec<Action>) {
