@@ -18,7 +18,7 @@ pub use native::TorConfig;
 #[cfg(feature = "tor")]
 pub(crate) use native::client as native_client;
 #[cfg(all(feature = "tor", feature = "test-route"))]
-pub use native::{failure_error, tor_error};
+pub use native::{failure_error, same_tor_client, tor_error};
 
 pub use seam::{Events, NoEvents, Notes, Tor, TorError};
 
@@ -117,9 +117,9 @@ pub(crate) struct Current {
 }
 
 pub(crate) enum ClientCommand {
-    Tor(oneshot::Sender<Result<Current, TorError>>),
+    Tor(Weak<()>, oneshot::Sender<Result<Current, TorError>>),
     Recover(u64, oneshot::Sender<Option<Vec<String>>>),
-    Retire(u64, oneshot::Sender<()>),
+    Retire(u64, Weak<()>, oneshot::Sender<()>),
     Register(Weak<()>, mpsc::Sender<Error>),
     Leave(oneshot::Sender<()>),
     Obsolete(oneshot::Sender<Error>),
@@ -131,6 +131,8 @@ pub(crate) trait Source: Send + 'static {
     fn recover(&mut self, current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<Option<Vec<String>>>;
 
     fn retire(&mut self, current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<()>;
+
+    fn obsolete(&mut self);
 }
 
 struct Fixed;
@@ -153,6 +155,8 @@ impl Source for Fixed {
             None => Box::pin(std::future::ready(())),
         }
     }
+
+    fn obsolete(&mut self) {}
 }
 
 #[cfg(any(feature = "tor", feature = "test-route"))]
@@ -223,8 +227,9 @@ impl SharedClient {
         let _ = self.ask(ClientCommand::Leave).await;
     }
 
-    pub(crate) async fn tor(&self) -> Result<Current, TorError> {
-        self.ask(ClientCommand::Tor)
+    pub(crate) async fn tor(&self, presence: &Arc<()>) -> Result<Current, TorError> {
+        let presence = Arc::downgrade(presence);
+        self.ask(|reply| ClientCommand::Tor(presence, reply))
             .await
             .unwrap_or_else(|| Err(TorError::new(ErrorCode::Closed, "the Tor client ended")))
     }
@@ -235,9 +240,10 @@ impl SharedClient {
             .flatten()
     }
 
-    pub(crate) async fn retire(&self, generation: u64) {
+    pub(crate) async fn retire(&self, generation: u64, presence: &Arc<()>) {
+        let presence = Arc::downgrade(presence);
         let _ = self
-            .ask(|reply| ClientCommand::Retire(generation, reply))
+            .ask(|reply| ClientCommand::Retire(generation, presence, reply))
             .await;
     }
 
@@ -256,15 +262,15 @@ impl<S: Source> ClientActor<S> {
         // Bound: each turn takes one command, and the loop ends when every handle is gone.
         while let Some(command) = commands.recv().await {
             match command {
-                ClientCommand::Tor(reply) => {
-                    let _ = reply.send(self.current());
+                ClientCommand::Tor(presence, reply) => {
+                    let _ = reply.send(self.current(&presence));
                 }
                 ClientCommand::Recover(generation, reply) => {
                     let moves = self.recover(generation).await;
                     let _ = reply.send(moves);
                 }
-                ClientCommand::Retire(generation, reply) => {
-                    if generation == self.generation {
+                ClientCommand::Retire(generation, presence, reply) => {
+                    if generation == self.generation && self.held_only_by(&presence) {
                         self.retire().await;
                     }
                     let _ = reply.send(());
@@ -281,7 +287,26 @@ impl<S: Source> ClientActor<S> {
         }
     }
 
-    fn current(&mut self) -> Result<Current, TorError> {
+    fn current(&mut self, presence: &Weak<()>) -> Result<Current, TorError> {
+        if self.obsolete.is_some() {
+            return Err(TorError {
+                obsolete: true,
+                ..TorError::new(
+                    ErrorCode::Unsupported,
+                    "the Tor network called this version obsolete",
+                )
+            });
+        }
+        if !self
+            .workers
+            .iter()
+            .any(|(worker, _)| worker.ptr_eq(presence))
+        {
+            return Err(TorError::new(
+                ErrorCode::QueueFull,
+                "too many workers share this Tor client",
+            ));
+        }
         let tor = if let Some(tor) = &self.tor {
             tor.clone()
         } else {
@@ -308,6 +333,15 @@ impl<S: Source> ClientActor<S> {
         self.source.retire(&mut self.tor).await;
     }
 
+    fn held_only_by(&mut self, presence: &Weak<()>) -> bool {
+        self.workers.retain(|(worker, _)| worker.strong_count() > 0);
+        let others = self
+            .workers
+            .iter()
+            .any(|(worker, _)| !worker.ptr_eq(presence));
+        !others || sim_canary!("client-retires-under-live-workers")
+    }
+
     fn register(&mut self, presence: Weak<()>, closer: mpsc::Sender<Error>) {
         if let Some(error) = &self.obsolete {
             offer(&closer, error.clone());
@@ -330,6 +364,9 @@ impl<S: Source> ClientActor<S> {
     }
 
     fn end_obsolete(&mut self) -> Error {
+        if self.obsolete.is_none() {
+            self.source.obsolete();
+        }
         let error = self.obsolete.get_or_insert_with(obsolete_error).clone();
         for (_, closer) in self.workers.drain(..) {
             offer(&closer, error.clone());
@@ -374,6 +411,7 @@ impl SharedClients {
             let source = PairSource {
                 pair,
                 clients: self.clients.clone(),
+                registry: self.registry.clone(),
             };
             SharedClient::spawned(source, net)
         })
@@ -384,6 +422,7 @@ impl SharedClients {
 struct PairSource {
     pair: u32,
     clients: Arc<dyn Clients>,
+    registry: Arc<registry::Registry<u32>>,
 }
 
 #[cfg(feature = "test-route")]
@@ -393,15 +432,17 @@ impl Source for PairSource {
     }
 
     fn recover(&mut self, current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<Option<Vec<String>>> {
-        let closed = retire_current(current);
-        let moves = self.clients.move_aside(self.pair);
-        Box::pin(async move {
-            closed.await;
-            moves
-        })
+        let moves = current
+            .as_ref()
+            .and_then(|_| self.clients.move_aside(self.pair));
+        Box::pin(std::future::ready(moves))
     }
 
     fn retire(&mut self, current: &mut Option<Arc<dyn Tor>>) -> BoxFuture<()> {
         retire_current(current)
+    }
+
+    fn obsolete(&mut self) {
+        self.registry.obsolete();
     }
 }

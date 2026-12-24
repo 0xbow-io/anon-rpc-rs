@@ -81,5 +81,5 @@ pub mod vectors {
     pub use crate::replacing::{Outcome, RouteHealth, host_of};
     pub use crate::tor::{Clients, Events, NoEvents, SharedClients, Tor, TorError};
     #[cfg(feature = "tor")]
-    pub use crate::tor::{failure_error, tor_error};
+    pub use crate::tor::{failure_error, same_tor_client, tor_error};
 }

@@ -571,7 +571,7 @@ impl Lease {
             let bound = net.sleep_until_ms(net.now_ms().saturating_add(BOOT_READ_MS_MAX));
             let waiting = crate::replacing::head_or(base.boot_waiting(), Some(bound)).await;
             if matches!(waiting, Some(Some(_))) {
-                self.client.retire(*generation).await;
+                self.client.retire(*generation, &self.presence).await;
             }
         }
         self.client.leave(self.presence).await;
@@ -616,10 +616,10 @@ async fn bootstrap(
         presence,
         booting: None,
     });
-    let mut retried = false;
-    // Bound: the second turn comes only after one recovery or one retired client.
+    let mut recovered = false;
+    // Bound: the second turn comes only after a recovery, which runs once.
     loop {
-        let (base, generation) = match client.tor().await {
+        let (base, generation) = match client.tor(&lease.presence).await {
             Ok(current) => (current.tor, current.generation),
             Err(error) => return Err(client.error(error).await),
         };
@@ -639,23 +639,19 @@ async fn bootstrap(
             Err(error) => error,
         };
         drop(tor);
-        if error.obsolete || (error.corrupted() && retried) {
+        if !error.corrupted() || error.obsolete || recovered {
+            if !error.obsolete {
+                client.retire(generation, &lease.presence).await;
+            }
             return Err(client.error(error).await);
         }
-        if error.corrupted() {
-            let Some(moves) = client.recover(generation).await else {
-                return Err(client.error(error).await);
-            };
-            for moved in moves {
-                let _ = inner.send(Inner::Note(LogEntry::warn(moved))).await;
-            }
-        } else {
-            client.retire(generation).await;
-            if error.code != ErrorCode::Closed || retried {
-                return Err(client.error(error).await);
-            }
+        recovered = true;
+        let Some(moves) = client.recover(generation).await else {
+            return Err(client.error(error).await);
+        };
+        for moved in moves {
+            let _ = inner.send(Inner::Note(LogEntry::warn(moved))).await;
         }
-        retried = true;
     }
 }
 

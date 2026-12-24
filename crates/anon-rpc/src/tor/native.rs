@@ -200,6 +200,10 @@ impl Source for NativeSource {
         self.base = None;
         retire_current(current)
     }
+
+    fn obsolete(&mut self) {
+        CLIENTS.obsolete();
+    }
 }
 
 pub(crate) fn client(
@@ -219,4 +223,18 @@ pub(crate) fn client(
         SharedClient::spawned(source, &**net)
     })?;
     Ok((shared, Vec::new()))
+}
+
+#[cfg(feature = "test-route")]
+pub fn same_tor_client(first: TorConfig, second: TorConfig) -> Result<bool, Error> {
+    let config = poll_loop::RuntimeConfig {
+        name: "anon-rpc-client-vectors".to_owned(),
+        storage_dir: None,
+    };
+    let runtime = poll_loop::Runtime::start(config)
+        .map_err(|_| Error::new(ErrorCode::InternalError, "cannot start a network thread"))?;
+    let net: Arc<dyn Net> = Arc::new(runtime);
+    let (first, _) = client(&net, first)?;
+    let (second, _) = client(&net, second)?;
+    Ok(Arc::ptr_eq(&first.mailbox, &second.mailbox))
 }

@@ -259,6 +259,14 @@ pub const CANARIES: &[Canary] = &[
         name: "client-closes-on-every-leave",
         sentence: "A shared Tor client closes when any worker leaves, under the workers still on it.",
     },
+    Canary {
+        name: "client-retires-under-live-workers",
+        sentence: "A worker whose bootstrap fails closes the shared Tor client under the other workers on it.",
+    },
+    Canary {
+        name: "registry-forgets-the-obsolete-version",
+        sentence: "A worker starts a Tor client after the Tor network called this version obsolete.",
+    },
 ];
 
 thread_local! {
