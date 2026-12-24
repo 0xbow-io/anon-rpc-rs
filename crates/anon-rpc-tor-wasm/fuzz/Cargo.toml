@@ -48,3 +48,10 @@ path = "fuzz_targets/bootstrap_zip_written.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "dir_segments"
+path = "fuzz_targets/dir_segments.rs"
+test = false
+doc = false
+bench = false

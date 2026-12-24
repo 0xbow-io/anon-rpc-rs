@@ -138,6 +138,10 @@ fn loaded_result(
 ) -> Result<Result<Option<Vec<u8>>, StorageError>, Thrown> {
     match status {
         LOADED_ABSENT => Ok(Ok(None)),
+        LOADED_PRESENT if len > driver::STORED_VALUE_LEN_MAX => {
+            drop(take_bytes(ptr, len)?);
+            Ok(Err(StorageError))
+        }
         LOADED_PRESENT => Ok(Ok(Some(take_bytes(ptr, len)?))),
         _ => Ok(Err(StorageError)),
     }
