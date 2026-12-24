@@ -23,6 +23,13 @@ pub const WAITERS_MAX: usize = 64;
 pub const TURNS_MAX: u8 = 4;
 pub const RESENDS_MAX: u8 = 1;
 const TEND_ROUNDS_MAX: usize = 8;
+const WORK_ROUNDS_MAX: usize = CALLS_MAX * (TURNS_MAX as usize + 2);
+
+enum Work {
+    Route(CallId),
+    Fail(CallId, FetchError),
+    Tend(TorStreamId),
+}
 const REFUSED_STREAM: u32 = 0x7;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +119,7 @@ pub(crate) struct Router {
     shared: BTreeMap<TorStreamId, Shared>,
     ways: Vec<Kept>,
     orders: VecDeque<Order>,
+    work: VecDeque<Work>,
     pub(crate) now_ms: u64,
     #[cfg(feature = "sim")]
     pub(crate) joined: Vec<(u64, u16)>,
@@ -133,6 +141,7 @@ impl Router {
             shared: BTreeMap::new(),
             ways: Vec::new(),
             orders: VecDeque::new(),
+            work: VecDeque::new(),
             now_ms,
             #[cfg(feature = "sim")]
             joined: Vec::new(),
@@ -147,7 +156,7 @@ impl Router {
         self.calls.len() >= CALLS_MAX || self.calls.contains_key(&call)
     }
 
-    pub(crate) fn fetch(
+    fn on_fetch(
         &mut self,
         call: CallId,
         request: Box<Request>,
@@ -181,12 +190,59 @@ impl Router {
         self.route(call, out);
     }
 
+    pub(crate) fn fetch(
+        &mut self,
+        call: CallId,
+        request: Box<Request>,
+        isolation: u64,
+        out: &mut Vec<Action>,
+    ) {
+        self.on_fetch(call, request, isolation, out);
+        self.drain(out);
+    }
+
+    pub(crate) fn opened(&mut self, call: CallId, stream: TorStreamId, out: &mut Vec<Action>) {
+        self.on_opened(call, stream, out);
+        self.drain(out);
+    }
+
+    pub(crate) fn start(&mut self, call: CallId, out: &mut Vec<Action>) {
+        self.on_start(call, out);
+        self.drain(out);
+    }
+
+    pub(crate) fn data(&mut self, stream: TorStreamId, bytes: &[u8], out: &mut Vec<Action>) {
+        self.on_data(stream, bytes, out);
+        self.drain(out);
+    }
+
+    pub(crate) fn ended(&mut self, stream: TorStreamId, kind: Option<Kind>, out: &mut Vec<Action>) {
+        self.on_ended(stream, kind, out);
+        self.drain(out);
+    }
+
+    pub(crate) fn refused(&mut self, call: CallId, kind: Kind, out: &mut Vec<Action>) {
+        self.on_refused(call, kind, out);
+        self.drain(out);
+    }
+
+    pub(crate) fn cancel(&mut self, call: CallId, out: &mut Vec<Action>) {
+        self.on_cancel(call);
+        self.drain(out);
+    }
+
+    pub(crate) fn tick(&mut self, out: &mut Vec<Action>) {
+        self.on_tick(out);
+        self.drain(out);
+    }
+
     pub(crate) fn close_all(&mut self, out: &mut Vec<Action>) {
         self.idle.clear();
         self.shared.clear();
         self.ways.clear();
         self.call_streams.clear();
         self.orders.clear();
+        self.work.clear();
         let calls = core::mem::take(&mut self.calls);
         for call in calls.into_keys() {
             out.push(Action::CallFailed {
@@ -383,7 +439,7 @@ impl Router {
 }
 
 impl Router {
-    pub(crate) fn opened(&mut self, call: CallId, stream: TorStreamId, out: &mut Vec<Action>) {
+    fn on_opened(&mut self, call: CallId, stream: TorStreamId, out: &mut Vec<Action>) {
         let fresh = self
             .calls
             .get(&call)
@@ -404,7 +460,7 @@ impl Router {
         self.apply(call, steps, out);
     }
 
-    pub(crate) fn start(&mut self, call: CallId, out: &mut Vec<Action>) {
+    fn on_start(&mut self, call: CallId, out: &mut Vec<Action>) {
         let mut steps = Vec::new();
         if let Some(exchange) = self
             .calls
@@ -428,7 +484,7 @@ impl Router {
         }
     }
 
-    pub(crate) fn data(&mut self, stream: TorStreamId, bytes: &[u8], out: &mut Vec<Action>) {
+    fn on_data(&mut self, stream: TorStreamId, bytes: &[u8], out: &mut Vec<Action>) {
         if let Some(shared) = self.shared.get_mut(&stream) {
             let mut notes = Vec::new();
             shared.receive(bytes, self.now_ms, &mut notes);
@@ -449,7 +505,7 @@ impl Router {
         self.apply(call, steps, out);
     }
 
-    pub(crate) fn ended(&mut self, stream: TorStreamId, kind: Option<Kind>, out: &mut Vec<Action>) {
+    fn on_ended(&mut self, stream: TorStreamId, kind: Option<Kind>, out: &mut Vec<Action>) {
         if let Some(mut shared) = self.shared.remove(&stream) {
             self.forget_open(stream);
             let mut notes = Vec::new();
@@ -471,7 +527,7 @@ impl Router {
         self.apply(call, steps, out);
     }
 
-    pub(crate) fn refused(&mut self, call: CallId, kind: Kind, out: &mut Vec<Action>) {
+    fn on_refused(&mut self, call: CallId, kind: Kind, out: &mut Vec<Action>) {
         let mut steps = Vec::new();
         if let Some(exchange) = self
             .calls
@@ -483,14 +539,14 @@ impl Router {
         self.apply(call, steps, out);
     }
 
-    pub(crate) fn cancel(&mut self, call: CallId, out: &mut Vec<Action>) {
+    fn on_cancel(&mut self, call: CallId) {
         for kept in &mut self.ways {
             if let Way::Connecting { waiting, .. } = &mut kept.way {
                 waiting.retain(|waiter| *waiter != call);
             }
         }
-        self.leader_gone(call, None, out);
-        self.finish(call, out);
+        self.leader_gone(call, None);
+        self.finish(call);
     }
 }
 
@@ -528,7 +584,7 @@ impl Router {
                 Step::Done => {
                     out.push(Action::Finish { call });
                     out.push(self.call_span(call));
-                    return self.finish(call, out);
+                    return self.finish(call);
                 }
                 Step::Failed(error) => return self.fail(call, error, out),
             }
@@ -536,10 +592,10 @@ impl Router {
     }
 
     fn fail(&mut self, call: CallId, error: FetchError, out: &mut Vec<Action>) {
-        self.leader_gone(call, Some(error), out);
+        self.leader_gone(call, Some(error));
         call_failed(call, error, out);
         out.push(self.call_span(call));
-        self.finish(call, out);
+        self.finish(call);
     }
 
     fn settle(&mut self, call: CallId, h2: bool, out: &mut Vec<Action>) -> bool {
@@ -596,7 +652,7 @@ impl Router {
     fn attach(&mut self, call: CallId, stream: TorStreamId, out: &mut Vec<Action>) {
         let now_ms = self.now_ms;
         if !self.shared.contains_key(&stream) {
-            return self.route(call, out);
+            return self.work.push_back(Work::Route(call));
         }
         let Some(entry) = self.calls.get_mut(&call) else {
             return;
@@ -616,7 +672,7 @@ impl Router {
         self.on_notes(notes, out);
     }
 
-    fn leader_gone(&mut self, call: CallId, error: Option<FetchError>, out: &mut Vec<Action>) {
+    fn leader_gone(&mut self, call: CallId, error: Option<FetchError>) {
         let Some(at) = self
             .ways
             .iter()
@@ -634,8 +690,10 @@ impl Router {
                 entry.turns
             });
             match error {
-                Some(error) if turns > TURNS_MAX => self.fail(waiter, unsent(error), out),
-                _ => self.route(waiter, out),
+                Some(error) if turns > TURNS_MAX => {
+                    self.work.push_back(Work::Fail(waiter, unsent(error)));
+                }
+                _ => self.work.push_back(Work::Route(waiter)),
             }
         }
     }
@@ -676,12 +734,12 @@ impl Router {
                     call,
                     request,
                     sent,
-                } => self.again(call, request, sent, out),
+                } => self.again(call, request, sent),
             }
         }
     }
 
-    fn again(&mut self, call: CallId, request: Box<Request>, sent: bool, out: &mut Vec<Action>) {
+    fn again(&mut self, call: CallId, request: Box<Request>, sent: bool) {
         let Some(entry) = self.calls.get_mut(&call) else {
             return;
         };
@@ -692,13 +750,14 @@ impl Router {
         if sent {
             entry.resends = entry.resends.saturating_add(1);
         }
-        if entry.resends > RESENDS_MAX {
-            return self.fail(call, FetchError::Reset(REFUSED_STREAM), out);
-        }
-        if entry.turns > TURNS_MAX {
-            return self.fail(call, FetchError::ClosedEarly, out);
-        }
-        self.route(call, out);
+        let work = if entry.resends > RESENDS_MAX {
+            Work::Fail(call, FetchError::Reset(REFUSED_STREAM))
+        } else if entry.turns > TURNS_MAX {
+            Work::Fail(call, FetchError::ClosedEarly)
+        } else {
+            Work::Route(call)
+        };
+        self.work.push_back(work);
     }
 
     fn tend(&mut self, stream: TorStreamId, out: &mut Vec<Action>) {
@@ -730,6 +789,23 @@ impl Router {
         }
     }
 
+    fn drain(&mut self, out: &mut Vec<Action>) {
+        // Bound: a call routes at most TURNS_MAX + 1 times and fails once, and each ends one tend, so WORK_ROUNDS_MAX covers every call.
+        for _ in 0..WORK_ROUNDS_MAX {
+            let Some(work) = self.work.pop_front() else {
+                return;
+            };
+            match work {
+                Work::Route(call) => self.route(call, out),
+                Work::Fail(call, error) if self.calls.contains_key(&call) => {
+                    self.fail(call, error, out);
+                }
+                Work::Fail(..) => {}
+                Work::Tend(stream) => self.tend(stream, out),
+            }
+        }
+    }
+
     fn close_shared(&mut self, stream: TorStreamId) {
         if let Some(bytes) = self.shared.remove(&stream).and_then(Shared::close) {
             self.orders.push_back(Order::Write(stream, bytes));
@@ -743,7 +819,7 @@ impl Router {
             .retain(|kept| !matches!(kept.way, Way::Open(open) if open == stream));
     }
 
-    fn finish(&mut self, call: CallId, out: &mut Vec<Action>) {
+    fn finish(&mut self, call: CallId) {
         self.ways
             .retain(|kept| !matches!(kept.way, Way::Lone(lone) if lone == call));
         let Some(entry) = self.calls.remove(&call) else {
@@ -756,7 +832,7 @@ impl Router {
             if let Some(shared) = self.shared.get_mut(&stream) {
                 shared.cancel(call);
             }
-            return self.tend(stream, out);
+            return self.work.push_back(Work::Tend(stream));
         }
         let ended = self.call_streams.remove(&stream).is_none();
         let wire = entry.exchange.and_then(Exchange::into_idle);
@@ -781,7 +857,7 @@ impl Router {
 }
 
 impl Router {
-    pub(crate) fn tick(&mut self, out: &mut Vec<Action>) {
+    fn on_tick(&mut self, out: &mut Vec<Action>) {
         let now_ms = self.now_ms;
         let aged = |since_ms: u64| now_ms.saturating_sub(since_ms) >= IDLE_AGE_MS;
         if self.idle.values().any(|idle| aged(idle.since_ms)) {
