@@ -1,7 +1,7 @@
 use anon_rpc::{Body, Request, TorConfig};
 use anon_rpc_wire::{
-    BodyForm, BufferedRequest, BufferedResponse, LogEntry, PoolGroup, PoolInit, ReplacingInit,
-    RequestHead, ResponseHead, TorInit, parse,
+    BodyForm, BufferedRequest, BufferedView, HeadView, LogEntry, PoolGroup, PoolInit,
+    ReplacingInit, RequestHead, TorInit, parse,
 };
 
 use crate::{
@@ -50,10 +50,10 @@ pub(crate) fn render(done: Done) -> Vec<u8> {
         Done::Response(response, home) => {
             let (parts, body) = response.into_parts();
             let body = insert(Object::Body(ResponseBody::new(body, home)));
-            anon_rpc_wire::render(&ResponseHead::new(&parts, body))
+            anon_rpc_wire::render(&HeadView::new(&parts, body))
         }
         Done::Buffered(parts, body, form) => {
-            anon_rpc_wire::render(&BufferedResponse::in_form(&parts, body, form))
+            anon_rpc_wire::render(&BufferedView::in_form(&parts, body, form))
         }
     }
 }

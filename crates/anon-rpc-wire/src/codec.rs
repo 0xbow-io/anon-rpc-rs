@@ -1,9 +1,10 @@
 use json::{Decode, Encode, Parser, Writer, de};
 
 use crate::{
-    BufferedRequest, BufferedResponse, Document, Failure, HttpProviderInit, LogEntry, LogLevel,
-    PoolGroup, PoolInit, ProviderRequest, ProviderResponse, Redirect, ReplacingInit, RequestHead,
-    ResponseHead, RpcCall, SpecifierInit, TorInit, Value, WorkerSettings, WorkerStart,
+    BufferedRequest, BufferedResponse, BufferedView, Document, Failure, HeadView, HeaderList,
+    HttpProviderInit, LogEntry, LogLevel, PoolGroup, PoolInit, ProviderRequest, ProviderResponse,
+    Redirect, ReplacingInit, RequestHead, ResponseHead, RpcCall, SpecifierInit, TorInit, Value,
+    WorkerSettings, WorkerStart,
 };
 
 fn built<T>(parser: &Parser<'_>, build: impl FnOnce() -> json::Result<T>) -> json::Result<T> {
@@ -181,6 +182,33 @@ impl Decode for Pairs {
     }
 }
 
+macro_rules! wire_encode {
+    ($name:ty { $($field:ident: $kind:ident $key:literal),* $(,)? }) => {
+        impl Room for $name {
+            fn room(&self) -> usize {
+                let mut room: usize = 2;
+                $(room = room.saturating_add(wire_struct!(@room $kind $key (self.$field)));)*
+                room
+            }
+        }
+
+        impl Document for $name {
+            fn room(&self) -> usize {
+                Room::room(self)
+            }
+        }
+
+        impl Encode for $name {
+            fn encode(&self, writer: &mut Writer) {
+                writer.begin_object();
+                let mut first = true;
+                $(wire_struct!(@put $kind writer first (self.$field) $key);)*
+                writer.end_object();
+            }
+        }
+    };
+}
+
 macro_rules! wire_struct {
     ($name:ident { $($index:literal => $field:ident: $kind:ident $key:literal $(via $via:ident)?),* $(,)? }) => {
         impl Decode for $name {
@@ -209,28 +237,7 @@ macro_rules! wire_struct {
             }
         }
 
-        impl Room for $name {
-            fn room(&self) -> usize {
-                let mut room: usize = 2;
-                $(room = room.saturating_add(wire_struct!(@room $kind $key (self.$field)));)*
-                room
-            }
-        }
-
-        impl Document for $name {
-            fn room(&self) -> usize {
-                Room::room(self)
-            }
-        }
-
-        impl Encode for $name {
-            fn encode(&self, writer: &mut Writer) {
-                writer.begin_object();
-                let mut first = true;
-                $(wire_struct!(@put $kind writer first (self.$field) $key);)*
-                writer.end_object();
-            }
-        }
+        wire_encode!($name { $($field: $kind $key),* });
     };
     (@take req $field:ident $key:literal Pairs) => { de::take::<Pairs>($field, $key)?.0 };
     (@take opt $field:ident $key:literal Pairs) => { $field.flatten().map(|pairs: Pairs| pairs.0) };
@@ -394,6 +401,53 @@ wire_struct!(BufferedResponse {
     3 => body: req "body",
     4 => text: text "text",
 });
+
+wire_encode!(BufferedView<'_> {
+    status: req "status",
+    headers: req "headers",
+    url: req "url",
+    body: req "body",
+    text: text "text",
+});
+
+wire_encode!(HeadView<'_> {
+    status: req "status",
+    headers: req "headers",
+    url: req "url",
+    body: req "body",
+});
+
+impl Room for &str {
+    fn room(&self) -> usize {
+        self.len().saturating_add(2)
+    }
+}
+
+impl Room for HeaderList<'_> {
+    fn room(&self) -> usize {
+        self.0.iter().fold(2, |room, (name, value)| {
+            room.saturating_add(name.len())
+                .saturating_add(value.len())
+                .saturating_add(8)
+        })
+    }
+}
+
+impl Encode for HeaderList<'_> {
+    fn encode(&self, writer: &mut Writer) {
+        writer.begin_array();
+        let mut first = true;
+        for (name, value) in self.0.iter() {
+            writer.element(&mut first);
+            writer.begin_array();
+            writer.str(name);
+            writer.raw(",");
+            writer.str(&String::from_utf8_lossy(value));
+            writer.end_array();
+        }
+        writer.end_array();
+    }
+}
 
 wire_struct!(ProviderRequest {
     0 => id: req "id",

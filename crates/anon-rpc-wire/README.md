@@ -18,6 +18,7 @@ A caller that doesn't set `text_response` gets every response body in base64, as
 ## Reading and writing
 
 - `render` sizes its buffer from the document it writes, through the `Document` trait, so a body of any size takes one allocation. A document's `room` is the length its keys and strings take, plus a fixed allowance for each number and value.
+- The C ABI and the Node add-on write a response from its parts, through `HeadView` and `BufferedView`, which borrow the headers and the URL, so a header is copied only into the document. With the 14 headers that `ethereum-rpc.publicnode.com` sends, a buffered C ABI call takes about 17,000 fewer instructions than when it built a `BufferedResponse` first. The fuzz target checks that each view writes the same bytes as the document it stands for.
 - A request's headers read through a decoder of their own, which reads each `[name, value]` pair without the general tuple reader's closure.
 - A method that the Fetch standard normalizes matches in any letter case without an uppercase copy.
 
