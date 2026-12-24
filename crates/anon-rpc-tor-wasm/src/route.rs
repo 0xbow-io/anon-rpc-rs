@@ -851,6 +851,11 @@ impl Router {
         for waiter in waiting {
             self.attach(waiter, stream, out);
         }
+        let mut notes = Vec::new();
+        if let Some(shared) = self.shared.get_mut(&stream) {
+            shared.receive_carried(self.now_ms, &mut notes);
+        }
+        self.on_notes(notes, out);
         self.tend(stream, out);
         true
     }

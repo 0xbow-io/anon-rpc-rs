@@ -32,9 +32,17 @@ pub const HANDSHAKE_STALL_MS: u64 = 30_000;
 
 #[cfg(target_arch = "wasm32")]
 const FIELD_PREFIXES_LEN: usize = 6;
+const GROUPS: [NamedGroup; 5] = [
+    NamedGroup::SecP384r1MlKem1024,
+    NamedGroup::X25519MlKem768,
+    NamedGroup::Secp384r1,
+    NamedGroup::X25519,
+    NamedGroup::Secp256r1,
+];
 const ALPN_HTTP1: &[&[u8]] = &[b"http/1.1"];
 const ALPN_BOTH: &[&[u8]] = &[ALPN_H2, b"http/1.1"];
 const ALPN_H2: &[u8] = b"h2";
+const _: () = assert!(GROUPS.len() == NamedGroup::DEFAULT.len() + 1);
 const METHODS_WITH_BODY: [&str; 3] = ["POST", "PUT", "PATCH"];
 pub(crate) const DROPPED_WHEN_DECODED: [&str; 2] = ["content-encoding", "content-length"];
 
@@ -272,13 +280,13 @@ fn tls(unbuilt: Unbuilt, provider: &'static Provider, offer: Offer) -> Result<Tl
     };
     let config = TlsConfig {
         cipher_suites: &CipherSuite::DEFAULT,
-        groups: &NamedGroup::DEFAULT,
+        groups: &GROUPS,
         key_shares: &NamedGroup::DEFAULT_SHARES,
         alpn: offer.alpn(),
         verifier: Trust::new(roots, memo),
         time: date_time(wall_s),
     };
-    TlsClient::new(provider, config, server, None).map_err(FetchError::Tls)
+    TlsClient::with_tls12(provider, config, server, None).map_err(FetchError::Tls)
 }
 
 impl Exchange {

@@ -14,8 +14,8 @@ through `CONNECT` tunnels on the same gateway. The worker signals ready,
 and takes calls, after a channel to one of its guards opens. tor-js also
 waits for a channel, to any relay.
 
-Each `fetch` call runs on a Tor stream, over TLS for `https`. A call alone
-at its origin uses HTTP/1.1, and calls to the same isolation key and
+Each `fetch` call runs on a Tor stream, over TLS 1.3 or TLS 1.2 for
+`https`. A call alone at its origin uses HTTP/1.1, and calls to the same isolation key and
 origin can share an HTTP/2 connection. A call that sets neither
 `Accept-Encoding` nor `Range` asks for gzip, and the worker hands the host
 the decoded body, as SPEC §9.2 states. The response body streams. The

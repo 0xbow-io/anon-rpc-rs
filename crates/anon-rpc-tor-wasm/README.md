@@ -362,6 +362,12 @@ to the same isolation key and origin, at most `IDLE_MAX` of them for
 and output buffers (`Client::release_buffers`), as an idle native
 connection does, and takes them again for the next request.
 
+A TLS session offers TLS 1.3 and TLS 1.2 in one ClientHello, with
+`secp256r1` among its groups, as a native `https` call does. The TLS 1.2
+part is `Client::with_tls12`'s: ECDHE, AEAD suites and the extended
+master secret. An idle TLS 1.2 connection holds more memory than a TLS
+1.3 one, so the simulator gives each its own bound.
+
 ### HTTP/2
 
 Calls to one isolation key and origin share an HTTP/2 connection when
@@ -401,6 +407,9 @@ the server picks `h2`, with the native client's rules:
   the module, or the server reset the stream with `REFUSED_STREAM` or
   named it as unprocessed in `GOAWAY`. A call the server might have
   processed fails with no `torKind`.
+- A TLS 1.2 server can send its first frames with the last message of the
+  handshake. The module reads them when the connection opens, before
+  the server sends more.
 - After its last call, a shared connection frees its TLS buffers and
   waits like an idle HTTP/1.1 connection, for `IDLE_AGE_MS`.
 - A shared connection that closes sends `GOAWAY` and then TLS
@@ -579,9 +588,11 @@ an HTTP/2 connection may stay pending. Each isolation key and origin must
 check the chain exactly once in a burst while they fit in `KNOWN_CHAINS_MAX`; past it, an
 evicted chain is checked again, never more often than handshakes run.
 Later waves take the idle connections back, and each idle connection must
-hold at most `IDLE_WIRE_BYTES_MAX` (HTTP/1.1) or `IDLE_SHARED_BYTES_MAX`
-(HTTP/2), which the test measures with a counting allocator. The
-`PEER_CANARIES` need a TLS peer, so these seeds catch them.
+hold at most `IDLE_WIRE_BYTES_MAX` (HTTP/1.1 over TLS 1.3),
+`IDLE_WIRE_TLS12_BYTES_MAX` (HTTP/1.1 over TLS 1.2) or
+`IDLE_SHARED_BYTES_MAX` (HTTP/2), which the test measures with a counting allocator. The
+servers of a seed speak TLS 1.3, TLS 1.3 over P-256 alone, or TLS 1.2
+over P-256. The `PEER_CANARIES` need a TLS peer, so these seeds catch them.
 
 To hunt, run the ignored `hunt` test of `tests/seeds.rs` or of
 `interop/tests/burst.rs` with `SIM_FROM` and `SIM_COUNT`. In `seeds.rs`,

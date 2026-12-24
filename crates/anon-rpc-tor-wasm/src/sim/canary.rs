@@ -187,6 +187,10 @@ pub const PEER_CANARIES: &[Canary] = &[
         sentence: "A shared HTTP/2 connection that falls silent holds its calls forever.",
     },
     Canary {
+        name: "wasm-h2-carried-unread",
+        sentence: "HTTP/2 frames that arrive with the last handshake flight wait for the next bytes.",
+    },
+    Canary {
         name: "wasm-h2-times-only-shared",
         sentence: "An HTTP/2 connection left with one call stops its PING and stall timer.",
     },

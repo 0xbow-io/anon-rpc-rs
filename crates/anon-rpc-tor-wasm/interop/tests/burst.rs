@@ -18,12 +18,15 @@ use anon_rpc_tor_wasm::sim::burst::{
 };
 use anon_rpc_tor_wasm::sim::canary::{PEER_CANARIES, arm};
 use h2_side::{H2Side, Records};
+use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::{CertifiedKey, SingleCertAndKey};
-use rustls::{ServerConfig, ServerConnection};
+use rustls::{ProtocolVersion, ServerConfig, ServerConnection, SupportedProtocolVersion};
 
-const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 20, 24, 25, 49, 95];
+const SEEDS: &[u64] = &[
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 20, 24, 25, 49, 95, 2161,
+];
 const HOST: &str = "rpc.sim";
 const NOW_S: u64 = 1_766_000_000;
 const ROOT: &[u8] =
@@ -110,7 +113,40 @@ struct Served {
     close_notify: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Speaks {
+    Tls13,
+    Tls13P256,
+    Tls12P256,
+}
+
+impl Speaks {
+    fn draw(seed: u64) -> Self {
+        match seed % 3 {
+            0 => Self::Tls13,
+            1 => Self::Tls12P256,
+            _ => Self::Tls13P256,
+        }
+    }
+
+    fn provider(self) -> CryptoProvider {
+        let mut provider = rustls::crypto::ring::default_provider();
+        if self != Self::Tls13 {
+            provider.kx_groups = vec![rustls::crypto::ring::kx_group::SECP256R1];
+        }
+        provider
+    }
+
+    fn version(self) -> &'static SupportedProtocolVersion {
+        match self {
+            Self::Tls13 | Self::Tls13P256 => &rustls::version::TLS13,
+            Self::Tls12P256 => &rustls::version::TLS12,
+        }
+    }
+}
+
 struct Rustls {
+    speaks: Speaks,
     resolvers: [Arc<dyn ResolvesServerCert>; 2],
     conns: BTreeMap<u32, Served>,
     records: BTreeMap<u32, Records>,
@@ -129,17 +165,18 @@ fn resolver(key: Vec<u8>) -> Arc<dyn ResolvesServerCert> {
 }
 
 fn config(
+    speaks: Speaks,
     inner: &Arc<dyn ResolvesServerCert>,
     server: Server,
     spy: &Arc<AtomicBool>,
 ) -> Arc<ServerConfig> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(speaks.provider());
     let resolver = Spy {
         inner: Arc::clone(inner),
         offered_h2: Arc::clone(spy),
     };
     let mut config = ServerConfig::builder_with_provider(provider)
-        .with_protocol_versions(&[&rustls::version::TLS13])
+        .with_protocol_versions(&[speaks.version()])
         .expect("the versions")
         .with_no_client_auth()
         .with_cert_resolver(Arc::new(resolver));
@@ -153,10 +190,11 @@ fn config(
 }
 
 impl Rustls {
-    fn new() -> Self {
+    fn new(seed: u64) -> Self {
         let mut impostor = ED25519_PKCS8_PREFIX.to_vec();
         impostor.extend_from_slice(&IMPOSTOR_SEED);
         Self {
+            speaks: Speaks::draw(seed),
             resolvers: [resolver(LEAF_KEY.to_vec()), resolver(impostor)],
             conns: BTreeMap::new(),
             records: BTreeMap::new(),
@@ -328,8 +366,8 @@ impl Peer for Rustls {
     fn accept(&mut self, conn: u32, server: Server, impostor: bool) {
         let offered_h2 = Arc::new(AtomicBool::new(false));
         let inner = &self.resolvers[usize::from(impostor)];
-        let mut tls =
-            ServerConnection::new(config(inner, server, &offered_h2)).expect("a server connection");
+        let mut tls = ServerConnection::new(config(self.speaks, inner, server, &offered_h2))
+            .expect("a server connection");
         tls.set_buffer_limit(None);
         self.records.insert(conn, Records::default());
         self.conns.insert(
@@ -358,6 +396,7 @@ impl Peer for Rustls {
                 Negotiated {
                     offered_h2: served.offered_h2.load(Ordering::Relaxed),
                     chose_h2: served.tls.alpn_protocol() == Some(ALPN_H2),
+                    tls12: served.tls.protocol_version() == Some(ProtocolVersion::TLSv1_2),
                 },
             );
         }
@@ -398,7 +437,7 @@ impl Peer for Rustls {
 }
 
 fn run(seed: u64) -> Result<Burst, String> {
-    judge_burst(seed, &mut Rustls::new())
+    judge_burst(seed, &mut Rustls::new(seed))
 }
 
 fn digest(burst: &Burst) -> u64 {
