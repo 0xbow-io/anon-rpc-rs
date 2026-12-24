@@ -122,7 +122,7 @@ The library checks deadlines and counts once, here, for every binding:
 
 ## Directories
 
-A Tor directory left out goes inside the `anon-rpc` directory under its root: the state directory under `data_root` and the cache directory under `cache_root`. Without a root, each goes under the platform's matching directory.
+A Tor directory left out goes inside the `anon-rpc` directory under its root: the state directory under `data_root` and the cache directory under `cache_root`. Without a root, each goes under the platform's matching directory. The `storage_dir` and `data_root` fields of a specifier or bundle start parse, but nothing in the crate resolves them, because it refuses those starts with `NO_BUNDLE_HOST`.
 
 ## Starts
 

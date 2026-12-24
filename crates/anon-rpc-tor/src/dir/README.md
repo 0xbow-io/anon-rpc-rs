@@ -38,7 +38,7 @@ Where the specification and Arti differ, the module does what Arti 0.49 does, be
 
 The module refuses some inputs that Arti 0.49 accepts. Each refusal has its own `ParseError` variant, and the fuzz targets excuse exactly these variants:
 
-- `TooLarge`: a consensus longer than 16 MiB, or a multi-document input longer than 64 MiB. The real consensus is a fraction of the first limit. The second limit matches the unpacked size the browser bundle allows, and exceeds the whole microdescriptor text of every fixture set; the largest is 39 MB.
+- `TooLarge`: a consensus longer than 16 MiB, or a multi-document input longer than 64 MiB. The real consensus is a fraction of the first limit. The second limit, `DOCUMENTS_LEN_MAX`, equals `ARCHIVE_LEN_MAX` in `anon-rpc-tor-wasm`, the unpacked size the browser bundle allows, and exceeds the whole microdescriptor text of every fixture set; the largest is 39 MB.
 - `TooMany`: a list longer than its named bound in `mod.rs`. The bounds cover relays, authority entries, signatures, known flags, parameters, versions, unknown protocols, addresses per relay, family identifiers and port ranges. Every bound exceeds what the real documents carry, and none of them allocates from a length the peer sends.
 - `RelaysOutOfOrder`: the routers of a consensus must be in strictly ascending order of RSA identity, as dir-spec requires. Arti doesn't check the order. The order lets `Consensus::relay` look a relay up by binary search.
 

@@ -12,4 +12,4 @@ The add-on runs each call on its worker's network loop, and a replacing worker r
 - Dropping a fetch in flight cancels the fetch and fails an unfinished streamed body. Cancelling a fetch has no effect after its headers arrive.
 - A streamed request body takes each chunk when the request reads it. Ending the body finishes the request, and failing the body fails the fetch.
 - A response body returns its next chunk, or `null` at its end, and the facade can cancel its transfer.
-- A response head carries the body's bytes that arrived with it, at most 16 chunks of them, and says whether the body ended. A small body then costs no read promise and no task on the loop: each read was a threadsafe function and a spawn, about 135K instructions of a 596K call. A body cancelled after it ended still reads as cancelled.
+- A response head carries the body's bytes that arrived with it, at most 16 chunks of them, and says whether the body ended. A small body then costs no read promise and no task on the loop. A body cancelled after it ended still reads as cancelled.
