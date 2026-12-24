@@ -194,8 +194,11 @@ resolvers so that one host's outage doesn't block a wallet's boot:
   bundle from your KPS endpoint, pinned by certificate hash, with no domain,
   certificate authority, or hosting provider involved. Each stream carries
   one `GET` in plain HTTP/1.1 syntax; §4.2 is self-contained and about a
-  page long. Harnesses advertise `Accept-Encoding` and decode the codings
-  they advertise, such as gzip and deflate. KPS hosting is optional, but if
+  page long. The browser harnesses list in `Accept-Encoding` each of
+  `zstd`, `br`, `gzip` and `deflate` that the browser's
+  `DecompressionStream` decodes, and decode the one coding your response
+  names in `Content-Encoding` before they check the hash, so you can serve
+  the bundle compressed. KPS hosting is optional, but if
   your network already runs KPS endpoints, it makes wallet bootstrap as
   decentralized as the network. A reference responder over
   `@kpstreams/server` is about 40 lines; see the bundle server in

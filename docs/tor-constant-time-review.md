@@ -187,7 +187,7 @@ With seeds `0xc77a17` and `1`, ct-taint reported these findings:
 | --- | --- | --- | --- |
 | `tor_ntor` | `NtorClient::start` and `finish` on a valid reply | one branch, the test of the verdict | the same branch, and secret data through DIT-listed instructions of HMAC-SHA-256 |
 | `tor_ntor3` | `Ntor3Client::start` and `finish` on a valid reply, and the key squeeze | one branch, the test of the verdict | the same branch, and secret data through DIT-listed instructions of SHA-3 and AES |
-| `tor_hs_ntor` | `HsNtorClient::start` and `finish` on a valid reply, and the key squeeze | one branch, the test of the verdict | the same branch, and secret data through DIT-listed instructions of SHA-3 |
+| `tor_hs_ntor` | `HsNtorClient::start` and `HsNtorSent::finish` on a valid reply, and the key squeeze | one branch, the test of the verdict | the same branch, and secret data through DIT-listed instructions of SHA-3 |
 | `tor_hs_introduce` | `HsNtorClient::start` and `encrypt` | none | secret data through DIT-listed instructions of SHA-3 and AES |
 | `tor_hs_hop` | `HsLayer::new`, `decrypt` of a valid cell, and `originate` | two branches, the tests of `recognized` and of the digest verdict | the same branches, and secret data through DIT-listed instructions of SHA-3 and AES |
 

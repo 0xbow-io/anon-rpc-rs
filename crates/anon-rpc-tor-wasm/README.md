@@ -21,13 +21,18 @@ carry bytes, not to vouch for them.
 | `metadata`  | The gateway's metadata document, `/metadata.json`.                                             |
 | `bootstrap` | Unpacks `/bootstrap.zip.zst` and reads the consensus lifetime from its header.                 |
 | `zip`       | A reader for stored zip archives.                                                              |
+| `dirstore`  | The stored directory's keys and the microdescriptor segment chain (below).                     |
+| `dirwrite`  | Orders the stored directory's writes and removals in four queues.                              |
 | `client`    | Drives the Tor client in `anon-rpc-tor`: CONNECT tunnels, storage keys, calls and spans.       |
 | `route`     | Puts each call on a shared HTTP/2 connection, an idle connection or a stream of its own.       |
 | `http`      | One HTTP/1.1 exchange on a Tor stream, over TLS for `https`, with `http1` and `tls-client`.    |
 | `mux`       | One HTTP/2 connection over TLS that carries many calls, with `http2`.                          |
+| `known`     | The certificate chains already checked, one per isolation key and origin.                      |
 | `coding`    | Decodes a gzip body as its reader makes room, and counts the encoded bytes it took.            |
 | `roots`     | The Mozilla roots the TLS client trusts, a table built into the module from tls-stream's.      |
 | `provider`  | The TLS provider: entropy from the host, or a fixed fill in the simulator.                     |
+| `wake`      | The one wake time the module asks for: the earlier of the client's and a handshake's limit.    |
+| `codec`     | Encodes the driver's actions for the worker.                                                   |
 | `exports`   | The module's exports, over `libs/host-glue/crates/wasm-abi`.                                   |
 | `sim`       | The simulated host and the simulated HTTP server, driven from a seed.                          |
 
@@ -66,9 +71,8 @@ simulator replaces the browser with no change to the driver.
 6. The driver signals ready after the directory is usable and
    `Client::has_open_guard_channel` says a channel to a guard in the
    client's sample is open. tor-js signals ready at Arti's
-   `ready_for_traffic`, which also waits for a channel, so the two
-   workers' ready means the same thing: a call can go out at once. The
-   client starts its spare circuits when the directory is usable, so
+   `ready_for_traffic`, which also waits for a channel, so in both
+   workers a call can go out at once after ready. The client starts its spare circuits when the directory is usable, so
    the guard channel is the first hop of one of them.
 
 ## The stored directory
@@ -84,7 +88,8 @@ tor-js do, under fixed keys, so the host learns nothing about the calls:
 | `tor/dir/full` | A mark that the documents didn't fit beside the archive |
 
 The client sees the microdescriptors as one file that it writes whole or
-appends to at an offset (`anon-rpc-tor`'s client README). IndexedDB writes
+appends to at an offset, as the
+[client README](../anon-rpc-tor/src/client/README.md) describes. IndexedDB writes
 a value whole, so an append can't add to `md.0`; each append is a segment
 of its own. A segment is a 28-byte header, `md1\n` then its id, the id of
 the segment it follows and its offset, all `u64`, then whole
@@ -93,8 +98,8 @@ takes `md.0`, then each `md.k` that follows the segment before it at the
 length so far, and stops at the first that doesn't. Each page counts
 its ids up in odd steps from a 64-bit start drawn from the driver's DRBG,
 so a segment that outlived a page closed between two writes fails the
-test and is dropped with everything after it. Ids only link segments and are no secret; a counter
-keeps the writer's state small, where a DRBG of its own took 912 bytes.
+test and is dropped with everything after it. Ids only link segments and
+are no secret.
 
 - A whole write of the file writes `md.0` with a new id. Segments left
   after it fail the test, so it deletes nothing.
@@ -106,7 +111,9 @@ keeps the writer's state small, where a DRBG of its own took 912 bytes.
   waste bound, `MD_FILE_WASTE_PERCENT_MAX`, still applies to the whole.
 - The chain moves only on a write that storage confirmed. The client keeps
   one microdescriptor write in flight, and the driver queues each write
-  behind the one before it for the same key, at most `JOBS_PER_GROUP_MAX`.
+  behind the one before it in its group, at most `JOBS_PER_GROUP_MAX` (4).
+  The groups are the consensus, the certificates, the segments and an
+  archive with its `tor/dir/full` mark.
 - Certificates equal to the stored ones aren't written again.
 - The documents of an archive go in this order: `md.0` and the
   certificates, then the consensus once storage has confirmed both, then
@@ -180,13 +187,13 @@ failed in transit again. It starts no round past `GATEWAY_RETRY_MS_MAX`
 (60 s) after the first such failure, and no more than
 `GATEWAY_ROUNDS_MAX` (16) rounds, Arti's `request_timeout` and
 `request_max_retries` for a circuit. Then the start fails with
-`network-error`, "no gateway could bootstrap Tor", as before. A retry
-fetches the archive again from its start. A host timer can fire before
-its time, as a `setTimeout` does against `Date.now()` or after the clock
-is set back. After any tick, a gateway exchange or a wait between rounds
-that is still due later arms its timer again. A gateway that refuses every
-stream fails a start after 29 to 53 s of simulated time, against well
-under 1 s before; a silent one after about 92 s, against 30 s.
+`network-error`, "no gateway could bootstrap Tor". A retry fetches the
+archive again from its start. A metadata exchange has
+`METADATA_TIMEOUT_MS` (30 s) and an archive download
+`ARCHIVE_TIMEOUT_MS` (180 s). A host timer can fire before its time, as a
+`setTimeout` does against `Date.now()` or after the clock is set back.
+After any tick, a gateway exchange or a wait between rounds that is still
+due later arms its timer again.
 
 When the client refuses a directory before it is usable, the driver sets
 that client aside. A refused stored directory leads to a fresh fetch, and
@@ -287,7 +294,7 @@ that carries gzip.
   asserts it.
 - **No credit past what was sent.** `Taken` counts bytes the decoder
   consumed, and the decoder asserts that it consumed only bytes it was
-  given. An HTTP/2 stream window therefore stays at most
+  given. An HTTP/2 stream window so stays at most
   `http2::STREAM_WINDOW_BYTES_MAX`, and so do the encoded bytes a call
   holds.
 - **No stall.** Encoded bytes wait without credit only while the decoded
@@ -306,11 +313,6 @@ that carries gzip.
 - **The end.** A body whose end arrives while encoded bytes wait ends
   when its reader has made room for them, and only then is a cut member
   found.
-- **Native lanes** follow the same rule by pulling. `Gunzipped` takes
-  the next encoded piece from the body queue only after the caller took
-  the decoded bytes of the last, and the HTTP/2 window grows back as
-  pieces leave that queue. The native queue, its 4 MiB backlog and its
-  windows count encoded bytes, and the decoded bytes held are one step.
 
 An `anonOptions.isolationKey` maps to the client's `IsolationKey`, so
 calls under different keys never share a circuit. Calls without a key
@@ -319,7 +321,8 @@ exit refused its stream before `CONNECTED` and before the request was
 written carries `torKind` with the client's error kind. A stream lost
 after that carries no `torKind`, because the destination might have the
 request. Each call logs one span with its stream, TLS, head and body
-times.
+times. A panic traps at the wasm edge, and the worker turns the trap into
+`signalFailed` with `internal-error`.
 
 The module holds at most `CALLS_MAX` (1,024) calls at once and refuses
 the next with `queue-full`. That is the Tor client's own bound on
@@ -340,12 +343,12 @@ client's.
 
 The module takes the time only from the events it's handed, so the spans
 of a step that runs inside one call read 0 ms. The worker times each call
-into the module and logs any that runs past 5 ms, which shows how long the
+into the module and logs any that runs 5 ms or longer, which shows how long the
 client spends checking the directory.
 
 An `https` call checks the server's certificate path once per isolation
 key and origin, as the native client does. Each exchange verifies through
-`tls-client-floor`'s `known::Chains` with an `OriginMemo` bound to its
+`known::Chains` of `tls-client-floor` with an `OriginMemo` bound to its
 isolation key, host and port. The memo's partition is the isolation key,
 so a chain checked under one key never matches under another. A chain
 that passes the path check is recorded at once, so the other handshakes of
@@ -364,8 +367,7 @@ connection does, and takes them again for the next request.
 Calls to one isolation key and origin share an HTTP/2 connection when
 the server picks `h2`, with the native client's rules:
 
-- A call alone at its origin offers only `http/1.1`, so a single call
-  sends the same ClientHello as before. The leader of a handshake decides
+- A call alone at its origin offers only `http/1.1`. The leader of a handshake decides
   what it offers when its hello goes out: `h2` and `http/1.1` if another
   call already waits for that origin, `http/1.1` otherwise.
 - A call that finds a handshake under way for its key and origin waits
@@ -410,8 +412,22 @@ Connections and their HTTP/2 sharing never cross an isolation key or an
 origin. A `fetch` call doesn't tell the server which protocol carried it;
 the call's span notes `h2` or `http/1.1`.
 
-A panic traps at the wasm edge, and the worker turns the trap into
-`signalFailed` with `internal-error`.
+## Where the worker differs from Arti and tor-js
+
+Arti decides how the Tor client behaves, and the client's own differences
+are in the READMEs under `crates/anon-rpc-tor/src/`. The browser worker
+adds these:
+
+- `ready` needs a channel to a guard in the client's sample. Arti's
+  `ready_for_traffic`, which tor-js waits for, counts a channel to any
+  relay.
+- The gateway's response head must be HTTP/1.1 with CRLF line ends and no
+  `Transfer-Encoding`. The body runs to the end of the stream, and one
+  shorter than its `Content-Length` counts as cut short in transit. The
+  archive's response must carry `X-Decompressed-Content-Length`.
+- The archive holds stored zip entries only.
+
+The parsers below list every input they refuse.
 
 ## Where the parsers refuse more than their oracles
 
@@ -422,8 +438,9 @@ Ours refuses the following inputs, which the oracle accepts:
   `Transfer-Encoding`, `Upgrade` and `101`. It refuses a repeated or
   malformed `Content-Length` or `X-Decompressed-Content-Length` and a
   status under 100. It also refuses more than 64 headers, more than four
-  interim responses and heads past 16 KiB. `httparse` accepts many of these. `PROTOCOL.md` forbids most of
-  them, and the rest keep the reader bounded.
+  interim responses and heads past 16 KiB. `httparse` accepts many of
+  these. `PROTOCOL.md` forbids most of them, and the rest keep the reader
+  bounded.
 - `metadata` refuses duplicate keys. `serde_json` keeps the last one.
 - `zip` reads stored entries only. It refuses compression, encryption,
   Zip64, multiple disks, more than 16 entries, duplicate names, a local
@@ -486,8 +503,8 @@ fast; the start must still become usable. A start that fails with
 `network-error` must have asked again each gateway that failed in
 transit, when the bound left room for a second round. It must have
 asked a gateway that served a bad answer once a probe, any gateway at
-most `GATEWAY_ROUNDS_MAX` times a probe, and failed within the bound. The world sim fires one timer in four 1 ms
-early and one in sixteen up to 2 s early, so a driver that arms a timer
+most `GATEWAY_ROUNDS_MAX` times a probe, and failed within the bound.
+The world sim fires one timer in four 1 ms early and one in sixteen up to 2 s early, so a driver that arms a timer
 once and drops it at an early tick waits on nothing.
 
 Most world seeds draw a second page that runs on the first page's
@@ -537,8 +554,7 @@ half of those let the timer send its PINGs first, and the late calls then
 may not join a connection whose PING is unanswered; the other half cancel
 before the PINGs and send the late calls just before `IDLE_AGE_MS`, when
 the connection is idle but has been quiet for longer than
-`PING_QUIET_MS`. No late call may join an HTTP/2 connection that has
-heard nothing for `PING_QUIET_MS`. One plan in `SLOW_ONE_IN` (4) answers
+`PING_QUIET_MS`. One plan in `SLOW_ONE_IN` (4) answers
 one call with 1.5 MiB that the host reads slowly, 8 to 16 KiB every 1 to
 2 s, so the read lasts well past 30 s. The host reads every other body
 as it arrives and reports the reads in batches of `READ_BATCH_BYTES`
@@ -554,17 +570,21 @@ gzip answer must read whole and without `Content-Encoding` or
 `Content-Length`, and the cut one must fail with a reset. A call holds at
 most `DECODED_HELD_BYTES_MAX` decoded bytes unread, and at most the stream
 window's 1 MiB of encoded bytes on HTTP/2 or `HTTP1_ENCODED_HELD_BYTES_MAX`
-on HTTP/1.1. A seed fails when no call moves for `STILL_MS_MAX` (10 min). A paced HTTP/1.1 stream gets no more than the Tor stream
-window until the module reports reads. No call may hold more unread
+on HTTP/1.1. A seed fails when no call moves for `STILL_MS_MAX` (10 min).
+A paced HTTP/1.1 stream gets no more than the Tor stream window until the
+module reports reads. No call may hold more unread
 bytes than its window allows, the slow call must be answered, and every
-other answered call on its HTTP/2 connection must end first. No call on an HTTP/2 connection may stay pending. Each isolation key and origin must check the chain
-exactly once in a burst while they fit in `KNOWN_CHAINS_MAX`; past it, an
+other answered call on its HTTP/2 connection must end first. No call on
+an HTTP/2 connection may stay pending. Each isolation key and origin must
+check the chain exactly once in a burst while they fit in `KNOWN_CHAINS_MAX`; past it, an
 evicted chain is checked again, never more often than handshakes run.
 Later waves take the idle connections back, and each idle connection must
 hold at most `IDLE_WIRE_BYTES_MAX` (HTTP/1.1) or `IDLE_SHARED_BYTES_MAX`
-(HTTP/2), which the test measures with a counting allocator. The `PEER_CANARIES`
-need a TLS peer, so these seeds catch them. To hunt,
-run the ignored `hunt` test with `SIM_FROM` and `SIM_COUNT`, and
-`SIM_CANARY` to arm one canary. `SIM_SHRINK`
-shrinks a failing plan, `SIM_TRACE` prints the event trace, and
-`find_seeds` picks new seeds for the canaries.
+(HTTP/2), which the test measures with a counting allocator. The
+`PEER_CANARIES` need a TLS peer, so these seeds catch them.
+
+To hunt, run the ignored `hunt` test of `tests/seeds.rs` or of
+`interop/tests/burst.rs` with `SIM_FROM` and `SIM_COUNT`. In `seeds.rs`,
+`SIM_SHRINK` shrinks a failing plan and the ignored `find_seeds` picks new
+seeds for the canaries. In `burst.rs`, `SIM_CANARY` arms one canary.
+`SIM_TRACE` prints the event trace.

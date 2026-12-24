@@ -42,7 +42,7 @@ The serde codec in `fuzz/src/oracle` reads and writes the documents with `serde_
 
 ## Performance
 
-`bench/` runs each workload through this codec and through the serde codec it replaced, kept in `fuzz/src/oracle`, and checks that both give the same answer. Given a workload, a side and a count, it runs only that, so `/usr/bin/time -l` can count retired instructions. With no arguments it prints allocations, peak heap and wall time. It builds with the repository's release profile, as the C ABI and Node libraries build this crate: opt-level `z` with LTO and one codegen unit, the root rows of 3 for the crates here, this crate among them, and the bench as the final crate at 3. The `o3` profile differs only in opt-level 3 throughout, so it also builds the serde codec at 3.
+`bench/` runs each workload through this codec and through the serde codec in `fuzz/src/oracle`, and checks that both give the same answer. Given a workload, a side and a count, it runs only that, so `/usr/bin/time -l` can count retired instructions. With no arguments it prints allocations, peak heap and wall time. It builds with the repository's release profile, as the C ABI and Node libraries build this crate: opt-level `z` with LTO and one codegen unit, the root rows of 3 for the crates here, this crate among them, and the bench as the final crate at 3. The `o3` profile differs only in opt-level 3 throughout, so it also builds the serde codec at 3.
 
 The workloads are the work the bindings do for one call:
 
