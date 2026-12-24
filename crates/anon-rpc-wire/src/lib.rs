@@ -421,6 +421,26 @@ impl ResponseHead {
     }
 }
 
+pub struct HeaderList<'a>(&'a Headers);
+
+pub struct HeadView<'a> {
+    status: u16,
+    headers: HeaderList<'a>,
+    url: &'a str,
+    body: u64,
+}
+
+impl<'a> HeadView<'a> {
+    pub fn new(parts: &'a Parts, body: u64) -> Self {
+        Self {
+            status: parts.status,
+            headers: HeaderList(&parts.headers),
+            url: &parts.url,
+            body,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BodyForm {
     Base64,
@@ -495,6 +515,36 @@ impl BufferedResponse {
                 },
                 Err(binary) => Self::new(parts, binary.as_bytes()),
             },
+        }
+    }
+}
+
+pub struct BufferedView<'a> {
+    status: u16,
+    headers: HeaderList<'a>,
+    url: &'a str,
+    body: String,
+    text: Option<String>,
+}
+
+impl<'a> BufferedView<'a> {
+    pub fn in_form(parts: &'a Parts, body: Vec<u8>, form: BodyForm) -> Self {
+        let (body, text) = match form {
+            BodyForm::Text => match String::from_utf8(body) {
+                Ok(text) => (String::new(), Some(text)),
+                Err(binary) => (
+                    ct_base64::encode(binary.as_bytes(), Alphabet::Standard),
+                    None,
+                ),
+            },
+            BodyForm::Base64 => (ct_base64::encode(&body, Alphabet::Standard), None),
+        };
+        Self {
+            status: parts.status,
+            headers: HeaderList(&parts.headers),
+            url: &parts.url,
+            body,
+            text,
         }
     }
 }

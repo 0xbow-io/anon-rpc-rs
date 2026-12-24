@@ -186,6 +186,7 @@ impl<T> Receiver<T> {
 
 impl<T> Drop for Receiver<T> {
     fn drop(&mut self) {
+        self.shared.flags.lower(RECEIVER_WAITS);
         self.shared.flags.raise(RECEIVER_GONE);
         self.shared.queue.close(&mut self.taker);
         self.shared.waits.wake_all();
