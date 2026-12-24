@@ -19,6 +19,11 @@ different `anonOptions.isolationKey` values never share a circuit. A
 failed call's error carries `code` and, for a failure inside Tor,
 `torKind`.
 
+Every gateway exchange and `CONNECT` tunnel is a stream on one KPS
+connection per gateway, as in tor-js, so the page holds one WebRTC
+connection rather than one per stream. A connection that closes resets
+its streams, and the next stream dials again.
+
 ## Build
 
 [`build.sh`](build.sh) builds the bundle reproducibly and prints its

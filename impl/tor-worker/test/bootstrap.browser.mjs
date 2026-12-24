@@ -16,6 +16,9 @@
 // Needs the bundle (./build.sh) and the harness (npm run build -w
 // browser-harness). Run: node test/bootstrap.browser.mjs. CHROMIUM_PATH
 // names a Chromium other than Playwright's own.
+//
+// Every exchange and tunnel of a boot is a stream on one KPS connection to
+// the gateway, as tor-js's are, so the gateway accepts one connection a boot.
 
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -81,7 +84,7 @@ async function readRequestHead(reader) {
   }
 }
 
-async function startGateway({ packed, zipLen, requests }) {
+async function startGateway({ packed, zipLen, requests, accepted }) {
   const listener = await listen({
     port: 20000 + Math.floor(Math.random() * 20000),
     address: "127.0.0.1",
@@ -110,6 +113,7 @@ async function startGateway({ packed, zipLen, requests }) {
     for (;;) {
       const conn = await listener.accept().catch(() => null);
       if (!conn) return;
+      accepted.count += 1;
       void (async () => {
         for (;;) {
           const stream = await conn.acceptStream().catch(() => null);
@@ -195,7 +199,8 @@ async function main() {
   const host = (await esbuild({ entryPoints: [`${IMPL}browser-harness/dist/host.js`], bundle: true, format: "esm", platform: "browser", target: "es2022", write: false, logLevel: "warning" })).outputFiles[0].contents;
   const { zip, packed } = bootstrapArchive();
   const requests = [];
-  const gateway = await startGateway({ packed, zipLen: zip.length, requests });
+  const accepted = { count: 0 };
+  const gateway = await startGateway({ packed, zipLen: zip.length, requests, accepted });
   const origin = await startHttp({
     "/": { type: "text/html", body: await readFile(`${IMPL}test/page.html`) },
     "/dist/host.js": { type: "text/javascript", body: host },
@@ -219,6 +224,7 @@ async function main() {
   const first = await boot(page, cfg);
   console.log(`first boot in ${first.elapsedMs.toFixed(0)} ms:\n  ${spans(first.logs).join("\n  ")}`);
   check(first.logs.some((l) => l.includes("handing the client a")), "the bundle handed the client the directory");
+  check(accepted.count === 1, `the boot's ${requests.length} exchanges and tunnels went over one KPS connection (it accepted ${accepted.count})`);
   check(first.logs.some((l) => / tor boot: bootstrap in \d+ ms/.test(l)), "the client verifies the directory and bootstraps from it");
   check(first.outcome.timeout === true, `with every tunnel refused, no guard channel opens and the worker stays not ready (${JSON.stringify(first.outcome)})`);
   check(first.logs.some((l) => l.includes("demonstration instance")), "the bundle surfaced the gateway's demo flag");
@@ -227,6 +233,7 @@ async function main() {
   check(requests.some((line) => /^CONNECT \d+\.\d+\.\d+\.\d+:\d+ HTTP\/1\.1$/.test(line)), "the client asked the gateway for a CONNECT tunnel to a relay");
 
   requests.length = 0;
+  accepted.count = 0;
   const second = await boot(page, cfg);
   console.log(`second boot in ${second.elapsedMs.toFixed(0)} ms:\n  ${spans(second.logs).join("\n  ")}`);
   const secondGets = requests.filter((line) => line.startsWith("GET "));
@@ -237,6 +244,7 @@ async function main() {
     check(second.logs.some((l) => l.includes("the stored directory is stale")) && secondGets.length === 2, `the second boot refused the stale stored directory and fetched again (the gateway saw ${secondGets.join(", ")})`);
   }
   check(second.logs.some((l) => / tor boot: bootstrap in \d+ ms/.test(l)), "the second boot bootstrapped");
+  check(accepted.count === 1, `the second boot's ${requests.length} exchanges and tunnels went over one KPS connection (it accepted ${accepted.count})`);
   check(second.outcome.timeout === true, `the second boot stays not ready with every tunnel refused (${JSON.stringify(second.outcome)})`);
 
   const measured = await measure(page);
