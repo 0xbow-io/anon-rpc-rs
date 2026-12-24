@@ -146,7 +146,7 @@ The client refuses input past these bounds, each a named constant:
 | `messages::MAX_CERTIFICATES` | 17 certificates: the end entity and the 16 presented intermediates that `x509-verify` accepts | `Bound::Certificates` |
 | `messages::MAX_EXTENSIONS` | 32 extensions in one message | `Bound::Extensions` |
 | `MAX_CHANGE_CIPHER_SPEC` | 2 compatibility records, one after each `ClientHello` (appendix E.4) | `Bound::ChangeCipherSpec` |
-| `MAX_EMPTY_RECORDS` | 32 empty application data records in a row, which make no progress and could otherwise keep the client busy without end | `Bound::EmptyRecords` |
+| `MAX_EMPTY_RECORDS` | 32 empty records in a row, of any content type under TLS 1.3 and of application data under TLS 1.2, which make no progress and could otherwise keep the client busy without end | `Bound::EmptyRecords` |
 | `MAX_POST_HANDSHAKE_PER_RECORD` | 64 handshake messages in one record | `Bound::PostHandshakeMessages` |
 | `MAX_KEY_UPDATES` | 2^48 - 1 KeyUpdates the client sends (section 4.7.3) | `Bound::KeyUpdates`, when the write key is due for another |
 | `schedule::MAX_HKDF_BLOCKS` | 255 HKDF-Expand blocks (RFC 5869 section 2.3) | an assertion: the schedule's lengths stay below it; the exporter's length comes from the caller and is refused instead |

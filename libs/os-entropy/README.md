@@ -58,7 +58,7 @@ The bytes themselves are random, so no differential compares them with another l
 
 ## Performance
 
-`bench/` counts the instructions of one fill on an Apple M5 Max, the kernel's part included, beside getrandom 0.4.4, the crate that os-entropy replaces. The lengths are a field element's seed, a Groth16 proof's two wide scalars, the 256-byte limit of `getentropy` and one byte more, and a long buffer. Each case runs the bench again under `/usr/bin/time -l` with zero fills and with many, so setup and process start cancel. It keeps the smallest of the repetitions, because other load on the machine only adds. The bench runs only on macOS, where `/usr/bin/time -l` reports the hardware counters:
+`bench/` counts the instructions of one fill on an Apple M5 Max, the kernel's part included, beside getrandom 0.4.4, the crate that os-entropy replaces. The lengths are a field element's seed, a Groth16 proof's two wide scalars, the 256-byte limit of `getentropy` and one byte more, and a long buffer. Each case runs the bench again under `/usr/bin/time -l` with zero fills and with many, so setup and process start cancel. It keeps the smallest of the repetitions, because other load on the machine only adds. The bench runs only on macOS, where `/usr/bin/time -l` reports the hardware counters. The table gives the counts for every length except 257 bytes:
 
 | Bytes | os-entropy | getrandom |
 | ---: | ---: | ---: |
