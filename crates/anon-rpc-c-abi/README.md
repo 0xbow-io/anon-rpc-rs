@@ -6,9 +6,11 @@
 
 Metadata crosses the boundary as JSON and bodies as bytes. Every handle is an opaque `uint64_t`. Nothing calls back into the caller. A caller waits for an operation with a blocking call on a thread of its own, or serves every operation from one thread with a [completion queue](#completion-queues). A caller can call every export from any thread.
 
+`anon_rpc_functions` returns a table of every other export's address, `AnonRpcFunctions`, under each export's name without `anon_rpc_`. A caller that resolves each symbol at a cost, such as Dart's `@Native`, binds the table once instead. The table opens with its `size` in bytes and its `version`, which is `ANON_RPC_ABI_VERSION`. Check both before reading an entry. Entries are only appended, so a newer library's table is larger. `cargo xtask generate` writes the table from `c_abi_exports`, and `tests/exports.rs` holds each entry equal to its symbol.
+
 ## Statuses
 
-Every export but `anon_rpc_abi_version` and `anon_rpc_buffer_free` returns an `AnonRpcStatus`.
+Every export but `anon_rpc_abi_version`, `anon_rpc_buffer_free` and `anon_rpc_functions` returns an `AnonRpcStatus`.
 
 | Status | Value | Meaning |
 | --- | --- | --- |

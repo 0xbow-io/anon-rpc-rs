@@ -14,9 +14,9 @@ import 'wire.g.dart';
 part 'pool.dart';
 
 /// Frees the native handles of objects that are no longer referenced.
-final _workers = Finalizer<int>((handle) => anon_rpc_worker_free(handle));
-final _bodies = Finalizer<int>((handle) => anon_rpc_body_free(handle));
-final _pools = Finalizer<int>((handle) => anon_rpc_pool_free(handle));
+final _workers = Finalizer<int>((handle) => abi.anon_rpc_worker_free(handle));
+final _bodies = Finalizer<int>((handle) => abi.anon_rpc_body_free(handle));
+final _pools = Finalizer<int>((handle) => abi.anon_rpc_pool_free(handle));
 
 /// The pool of each pool's group, which the group keeps open.
 final _groupPools = Expando<WorkerPool>();
@@ -51,7 +51,7 @@ class AnonRpcWorker {
       final out = calloc<Uint64>();
       try {
         withBytes(renderWire(init.toJson()), (pointer, length) {
-          checked((error) => anon_rpc_worker_tor(pointer, length, out, error));
+          checked((error) => abi.anon_rpc_worker_tor(pointer, length, out, error));
         });
         return out.value;
       } finally {
@@ -70,7 +70,7 @@ class AnonRpcWorker {
     _start(() async {
       final out = calloc<Uint64>();
       try {
-        checked((error) => anon_rpc_worker_direct(out, error));
+        checked((error) => abi.anon_rpc_worker_direct(out, error));
         return out.value;
       } finally {
         calloc.free(out);
@@ -115,7 +115,7 @@ class AnonRpcWorker {
       final out = calloc<Uint64>();
       try {
         withBytes(renderWire(group.toJson()), (pointer, length) {
-          checked((error) => anon_rpc_pool_group(handle, pointer, length, out, error));
+          checked((error) => abi.anon_rpc_pool_group(handle, pointer, length, out, error));
         });
         return out.value;
       } finally {
@@ -127,7 +127,7 @@ class AnonRpcWorker {
   void _start(Future<int> Function() create) {
     _handle = create().then((handle) {
       _workers.attach(this, handle);
-      if (_closed) anon_rpc_worker_close(handle);
+      if (_closed) abi.anon_rpc_worker_close(handle);
       return handle;
     });
     _handle.ignore();
@@ -145,7 +145,7 @@ class AnonRpcWorker {
   /// group starts a worker when it has none.
   Future<void> get ready async {
     final handle = await _handle;
-    await runOperation((out) => anon_rpc_worker_ready(handle, out));
+    await runOperation((out) => abi.anon_rpc_worker_ready(handle, out));
   }
 
   /// Send [request] through the worker, completing once the response
@@ -175,7 +175,7 @@ class AnonRpcWorker {
             _ => ANON_RPC_BODY_STREAM,
           };
           checked(
-            (error) => anon_rpc_worker_fetch(handle, head, headLength, kind, bytes, bytesLength, out, out + 1, error),
+            (error) => abi.anon_rpc_worker_fetch(handle, head, headLength, kind, bytes, bytesLength, out, out + 1, error),
           );
         });
       });
@@ -193,15 +193,15 @@ class AnonRpcWorker {
     abortTrigger?.then((_) {
       aborted = true;
       if (responseBody case final body?) {
-        anon_rpc_body_cancel(body);
+        abi.anon_rpc_body_cancel(body);
       } else {
-        anon_rpc_operation_cancel(operation);
+        abi.anon_rpc_operation_cancel(operation);
       }
     });
     final response = ResponseHead.fromJson(parseWire(await finishOperation(operation), 'response head'));
     // An abort that landed as the head arrived fails the fetch.
     if (aborted) {
-      anon_rpc_body_free(response.body);
+      abi.anon_rpc_body_free(response.body);
       throw AnonRpcException(ErrorCode.cancelled, 'operation cancelled');
     }
     responseBody = response.body;
@@ -222,12 +222,12 @@ class AnonRpcWorker {
       await for (final chunk in body) {
         await writes.write(writer, chunk);
       }
-      anon_rpc_request_body_finish(writer);
+      abi.anon_rpc_request_body_finish(writer);
     } catch (_) {
       // Freeing an unfinished body fails the fetch.
     } finally {
       writes?.close();
-      anon_rpc_request_body_free(writer);
+      abi.anon_rpc_request_body_free(writer);
     }
   }
 
@@ -252,7 +252,7 @@ class AnonRpcWorker {
         } finally {
           reads.close();
           _bodies.detach(controller);
-          anon_rpc_body_free(handle);
+          abi.anon_rpc_body_free(handle);
           if (!cancelled) unawaited(controller.close());
         }
       },
@@ -260,7 +260,7 @@ class AnonRpcWorker {
       onResume: () => resumed?.complete(),
       onCancel: () {
         cancelled = true;
-        anon_rpc_body_cancel(handle);
+        abi.anon_rpc_body_cancel(handle);
         resumed?.complete();
       },
     );
@@ -274,7 +274,7 @@ class AnonRpcWorker {
   /// this throws.
   Future<LogEntry> acceptLog() async {
     final handle = await _handle;
-    final json = await runOperation((out) => anon_rpc_worker_accept_log(handle, out));
+    final json = await runOperation((out) => abi.anon_rpc_worker_accept_log(handle, out));
     return LogEntry.fromJson(parseWire(json, 'log entry'));
   }
 
@@ -330,7 +330,7 @@ class AnonRpcWorkerStart {
 void _check(int kind, Object? init) {
   requireMatchingLibrary();
   withBytes(renderWire(init), (pointer, length) {
-    checked((error) => anon_rpc_init_check(kind, pointer, length, error));
+    checked((error) => abi.anon_rpc_init_check(kind, pointer, length, error));
   });
 }
 

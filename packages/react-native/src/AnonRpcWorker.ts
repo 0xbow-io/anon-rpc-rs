@@ -72,57 +72,84 @@ function utf8(text: string): Uint8Array {
  * A request's body, or `null` without one. React Native's `Request` has no
  * `body` stream, and reads every body, an empty one included, through a
  * native `Blob` whose data can be released before the read completes, so
- * string and byte bodies are copied directly. A string crosses as text
- * unless it holds a lone surrogate, which `TextEncoder` replaces as before.
+ * string and byte bodies are copied directly, without a promise. A string
+ * crosses as text unless it holds a lone surrogate, which `TextEncoder`
+ * replaces as before. Any other body is read from `request`.
  */
-async function requestBody(
+function requestBody(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
   request: Request,
-): Promise<RequestBody> {
+): RequestBody | Promise<RequestBody> {
   const body = init?.body;
-  if (body == null) return input instanceof Request ? { bytes: new Uint8Array(await request.arrayBuffer()) } : null;
+  if (body == null) return input instanceof Request ? readBody(request) : null;
   if (typeof body === "string") return LONE_SURROGATE.test(body) ? { bytes: utf8(body) } : { text: body };
   if (body instanceof ArrayBuffer) return { bytes: new Uint8Array(body.slice(0)) };
   if (ArrayBuffer.isView(body)) {
     return { bytes: new Uint8Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength)) };
   }
+  return readBody(request);
+}
+
+async function readBody(request: Request): Promise<RequestBody> {
   return { bytes: new Uint8Array(await request.arrayBuffer()) };
 }
 
+/** Whether `headers` has a `Content-Type`; pairs are read without building a `Headers`. */
+function typed(headers: HeadersInit | undefined): boolean {
+  if (!Array.isArray(headers)) return new Headers(headers).has("content-type");
+  for (const [name] of headers) if (name.toLowerCase() === "content-type") return true;
+  return false;
+}
+
+/** The body text of a `TextResponse`, under a key that no listing shows. */
+const TEXT = Symbol("text");
+
+type TextResponseClass = new (text: string, init: ResponseInit & { url: string }) => Response;
+
+let textBase: typeof Response | undefined;
+let textClass: TextResponseClass | undefined;
+
 /**
- * A `Response` over a body that arrived as text. `text()` and `json()` read
- * the string without a pass over its bytes, a leading byte order mark
- * dropped as UTF-8 decoding drops it; `arrayBuffer()` encodes the string,
- * so the bytes are the body's own. A string body would add a `Content-Type`
- * that the response lacked, so it is removed, and `clone()` builds the same
- * kind of response.
+ * A `Response` over a body that arrived as text, as a subclass of the
+ * platform's `Response`, made again when the platform's changes.
+ * `text()` and `json()` read the string without a pass over its bytes, a
+ * leading byte order mark dropped as UTF-8 decoding drops it;
+ * `arrayBuffer()` encodes the string, so the bytes are the body's own. A
+ * string body would add a `Content-Type` that the response lacked, so it is
+ * removed, and `clone()` builds the same kind of response.
  */
 function textResponse(text: string, init: ResponseInit & { url: string }): Response {
-  const typed = new Headers(init.headers).has("content-type");
-  const result = new Response(text, init);
-  if (!typed) result.headers.delete("content-type");
-  const consume = result.text.bind(result);
-  const clone = result.clone.bind(result);
-  const decoded = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  Object.defineProperties(result, {
-    text: { value: () => consume().then(() => decoded) },
-    json: { value: () => consume().then(() => JSON.parse(decoded) as unknown) },
-    arrayBuffer: {
-      value: () =>
-        consume().then(() => {
-          const bytes = utf8(text);
-          return bytes.buffer.byteLength === bytes.byteLength ? bytes.buffer : bytes.slice().buffer;
-        }),
-    },
-    clone: {
-      value: () => {
-        clone();
-        return textResponse(text, { status: result.status, headers: result.headers, url: init.url });
-      },
-    },
-  });
-  return result;
+  if (textBase !== Response || textClass === undefined) {
+    textBase = Response;
+    textClass = class TextResponse extends Response {
+      [TEXT]: string;
+      constructor(body: string, options: ResponseInit & { url: string }) {
+        super(body, options);
+        this[TEXT] = body;
+        if (!typed(options.headers)) this.headers.delete("content-type");
+      }
+      override text(): Promise<string> {
+        const body = this[TEXT];
+        return super.text().then(() => (body.charCodeAt(0) === 0xfeff ? body.slice(1) : body));
+      }
+      override json(): Promise<unknown> {
+        return this.text().then((decoded) => JSON.parse(decoded) as unknown);
+      }
+      override arrayBuffer(): Promise<ArrayBuffer> {
+        const body = this[TEXT];
+        return super.text().then(() => {
+          const bytes = utf8(body);
+          return (bytes.buffer.byteLength === bytes.byteLength ? bytes.buffer : bytes.slice().buffer) as ArrayBuffer;
+        });
+      }
+      override clone(): Response {
+        super.clone();
+        return textResponse(this[TEXT], { status: this.status, headers: this.headers, url: this.url });
+      }
+    } as unknown as TextResponseClass;
+  }
+  return new textClass(text, init);
 }
 
 /**
@@ -130,18 +157,18 @@ function textResponse(text: string, init: ResponseInit & { url: string }): Respo
  * `signal` aborts, the call is cancelled and the promise rejects at once with
  * the abort reason.
  */
-function cancellable<T>(callId: number, signal: AbortSignal | null | undefined, start: () => Promise<T>): Promise<T> {
-  if (signal?.aborted) return Promise.reject(abortReason(signal));
+function cancellable<T>(callId: number, signal: AbortSignal, start: () => Promise<T>): Promise<T> {
+  if (signal.aborted) return Promise.reject(abortReason(signal));
   const call = start();
   return new Promise<T>((resolve, reject) => {
     const cancel = () => {
       native.cancel(callId);
-      reject(abortReason(signal!));
+      reject(abortReason(signal));
     };
-    signal?.addEventListener("abort", cancel);
+    signal.addEventListener("abort", cancel);
     call
       .then(resolve, (error: unknown) => reject(rpcError(error)))
-      .finally(() => signal?.removeEventListener("abort", cancel));
+      .finally(() => signal.removeEventListener("abort", cancel));
   });
 }
 
@@ -155,15 +182,19 @@ export async function fetchThrough(
   // entries, only init does, and one that is not plain rejects the fetch.
   const fields = copyForwardedEntries(init);
   const request = new Request(input as RequestInfo, init);
-  const signal = init?.signal ?? request.signal;
+  // A Request made from a string has a signal of its own that never aborts.
+  const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
   if (signal?.aborted) throw abortReason(signal);
-  const body = await requestBody(input, init, request);
+  const pending = requestBody(input, init, request);
+  const body = pending instanceof Promise ? await pending : pending;
+  const sent: [string, string][] = [];
+  request.headers.forEach((value, name) => sent.push([name, value]));
   const buffered = JSON.stringify(
     encodeBufferedRequest({
       head: {
         method: request.method,
         url: request.url,
-        headers: [...(request.headers as unknown as Iterable<[string, string]>)],
+        headers: sent,
         redirect: init?.redirect ?? (input instanceof Request ? input.redirect : undefined),
         fields,
       },
@@ -173,9 +204,18 @@ export async function fetchThrough(
     }),
   );
   const callId = nextNativeId();
-  const response = decodeBufferedResponse(
-    JSON.parse(await cancellable(callId, signal, () => native.fetch(id, callId, buffered))),
-  );
+  let json: string;
+  if (signal == null) {
+    const call = native.fetch(id, callId, buffered);
+    try {
+      json = await call;
+    } catch (error) {
+      throw rpcError(error);
+    }
+  } else {
+    json = await cancellable(callId, signal, () => native.fetch(id, callId, buffered));
+  }
+  const response = decodeBufferedResponse(JSON.parse(json));
   const { status, headers, url } = response;
   // React Native's `Response` takes its `url` as an option.
   const options = { status, headers, url } as ResponseInit & { url: string };

@@ -7,7 +7,7 @@ const BUFFER_OUT: &str = "struct AnonRpcBuffer *";
 const BYTES_IN: &str = "const uint8_t *";
 const HANDLE_OUT: &str = "uint64_t *";
 
-fn signature(shape: CallShape) -> (&'static str, &'static [&'static str]) {
+pub fn signature(shape: CallShape) -> (&'static str, &'static [&'static str]) {
     match shape {
         CallShape::Version => ("uint32_t", &[]),
         CallShape::Create => (STATUS, &[HANDLE_OUT, BUFFER_OUT]),
@@ -51,6 +51,7 @@ fn signature(shape: CallShape) -> (&'static str, &'static [&'static str]) {
             ],
         ),
         CallShape::Notify => (STATUS, &["uint64_t", "uint64_t", "uint64_t", BUFFER_OUT]),
+        CallShape::Functions => ("const struct AnonRpcFunctions *", &[]),
     }
 }
 

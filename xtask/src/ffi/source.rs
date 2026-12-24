@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::rust::{
-    self, Fields, Item, ItemKind, Kind, LitKind, Meta, Parsed, Syntax, int_digits, str_value,
+    self, Delim, Fields, Item, ItemKind, Kind, LitKind, Meta, Parsed, Syntax, int_digits, str_value,
 };
 
 const MODULE_DEPTH_MAX: usize = 16;
@@ -29,6 +29,7 @@ const PRIMITIVES: &[(&str, &str)] = &[
 pub struct CType {
     base: String,
     pointer: bool,
+    fn_params: Option<Vec<String>>,
 }
 
 impl CType {
@@ -36,22 +37,31 @@ impl CType {
         Self {
             base: "void".to_owned(),
             pointer: false,
+            fn_params: None,
+        }
+    }
+
+    fn param_list(params: &[String]) -> String {
+        if params.is_empty() {
+            "void".to_owned()
+        } else {
+            params.join(", ")
         }
     }
 
     pub fn declare(&self, name: &str) -> String {
-        if self.pointer {
-            format!("{} *{name}", self.base)
-        } else {
-            format!("{} {name}", self.base)
+        match &self.fn_params {
+            Some(params) => format!("{} (*{name})({})", self.base, Self::param_list(params)),
+            None if self.pointer => format!("{} *{name}", self.base),
+            None => format!("{} {name}", self.base),
         }
     }
 
     pub fn text(&self) -> String {
-        if self.pointer {
-            format!("{} *", self.base)
-        } else {
-            self.base.clone()
+        match &self.fn_params {
+            Some(params) => format!("{} (*)({})", self.base, Self::param_list(params)),
+            None if self.pointer => format!("{} *", self.base),
+            None => self.base.clone(),
         }
     }
 }
@@ -345,10 +355,22 @@ fn scalar(syntax: Syntax<'_>, ty: Range<usize>, names: &Names) -> Result<String,
 }
 
 fn c_type(syntax: Syntax<'_>, ty: Range<usize>, names: &Names) -> Result<CType, String> {
+    let word = |at: usize| {
+        syntax.kind(at) == Some(Kind::Ident)
+            && matches!(syntax.text(at), "unsafe" | "extern" | "fn")
+    };
+    if !ty.is_empty() && word(ty.start) {
+        return function_pointer(syntax, ty, names);
+    }
+    plain_type(syntax, ty, names)
+}
+
+fn plain_type(syntax: Syntax<'_>, ty: Range<usize>, names: &Names) -> Result<CType, String> {
     if syntax.kind(ty.start) != Some(Kind::Punct(b'*')) || ty.is_empty() {
         return Ok(CType {
             base: scalar(syntax, ty, names)?,
             pointer: false,
+            fn_params: None,
         });
     }
     let constant = syntax.text(ty.start + 1) == "const";
@@ -360,6 +382,60 @@ fn c_type(syntax: Syntax<'_>, ty: Range<usize>, names: &Names) -> Result<CType, 
             target
         },
         pointer: true,
+        fn_params: None,
+    })
+}
+
+fn function_pointer(syntax: Syntax<'_>, ty: Range<usize>, names: &Names) -> Result<CType, String> {
+    let mut at = ty.start;
+    if syntax.text(at) == "unsafe" {
+        at += 1;
+    }
+    let c_abi =
+        syntax.text(at) == "extern" && str_value(syntax.text(at + 1)).is_some_and(|abi| abi == "C");
+    if !c_abi
+        || syntax.text(at + 2) != "fn"
+        || syntax.kind(at + 3) != Some(Kind::Open(Delim::Paren))
+    {
+        return Err("a function pointer that is not extern \"C\"".into());
+    }
+    let mut params = Vec::new();
+    let (mut start, mut depth) = (at + 4, 0usize);
+    let mut close = None;
+    // Bound: each pass reads one token of the type.
+    for index in at + 4..ty.end {
+        match syntax.kind(index) {
+            Some(Kind::Open(_)) => depth += 1,
+            Some(Kind::Close(_)) if depth > 0 => depth -= 1,
+            Some(Kind::Close(Delim::Paren)) => {
+                if index > start {
+                    params.push(plain_type(syntax, start..index, names)?.text());
+                }
+                close = Some(index);
+                break;
+            }
+            Some(Kind::Punct(b',')) if depth == 0 => {
+                params.push(plain_type(syntax, start..index, names)?.text());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    let close = close.ok_or("a function pointer without its parameter list's end")?;
+    let rest = close + 1..ty.end;
+    let base = if rest.is_empty() {
+        "void".to_owned()
+    } else if syntax.kind(rest.start) == Some(Kind::Punct(b'-'))
+        && syntax.kind(rest.start + 1) == Some(Kind::Punct(b'>'))
+    {
+        plain_type(syntax, rest.start + 2..rest.end, names)?.text()
+    } else {
+        return Err("a function pointer with tokens after its parameters".into());
+    };
+    Ok(CType {
+        base,
+        pointer: false,
+        fn_params: Some(params),
     })
 }
 

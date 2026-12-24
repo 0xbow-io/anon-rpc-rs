@@ -31,7 +31,8 @@ fn kind(export: &CAbiExport) -> Result<&'static str, String> {
         | CallShape::Create
         | CallShape::JsonCreate
         | CallShape::Buffer
-        | CallShape::Check => "",
+        | CallShape::Check
+        | CallShape::Functions => "",
         CallShape::WorkerOperation | CallShape::FetchStart => "worker",
         CallShape::Wait => "operation",
         CallShape::BodyRead | CallShape::BodyTryRead => "body",
@@ -81,7 +82,7 @@ fn shape(export: &CAbiExport) -> Result<Option<(String, String)>, String> {
         CallShape::Handle => adapter.handle(),
         CallShape::QueueWait => adapter.queue_wait(),
         CallShape::Notify => adapter.notify(),
-        CallShape::Buffer | CallShape::Check => return Ok(None),
+        CallShape::Buffer | CallShape::Check | CallShape::Functions => return Ok(None),
     }))
 }
 
