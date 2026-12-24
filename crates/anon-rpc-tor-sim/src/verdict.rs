@@ -865,6 +865,27 @@ fn md_span(outcome: &Outcome, event: &str) -> Option<u64> {
         .map(|span| span.elapsed_ms)
 }
 
+fn lanes_built_in_time(outcome: &Outcome) -> usize {
+    let fallbacks = FALLBACKS_FROM..FALLBACKS_FROM + FALLBACKS;
+    let events = &outcome.observed.events;
+    let last_md = events.iter().rposition(|event| {
+        matches!(event, Event::DirRequest { relay, path }
+            if path.starts_with("/tor/micro/") && fallbacks.contains(relay))
+    });
+    let Some(last_md) = last_md else {
+        return 0;
+    };
+    events
+        .iter()
+        .take(last_md)
+        .filter_map(|event| match event {
+            Event::Create { relay } if fallbacks.contains(relay) => Some(*relay),
+            _ => None,
+        })
+        .collect::<BTreeSet<usize>>()
+        .len()
+}
+
 fn check_md_lanes(outcome: &Outcome) -> Result<(), String> {
     let retry = outcome
         .observed
@@ -886,7 +907,8 @@ fn check_md_lanes(outcome: &Outcome) -> Result<(), String> {
         .into_iter()
         .partition(|relay| fallbacks.contains(relay));
     let distinct = |caches: &[usize]| caches.iter().copied().collect::<BTreeSet<usize>>().len();
-    if distinct(&early) != early.len().min(lanes) || distinct(&late) > lanes {
+    let spread = early.len().min(lanes).min(lanes_built_in_time(outcome));
+    if distinct(&early) > lanes || distinct(&early) < spread || distinct(&late) > lanes {
         return Err(format!(
             "microdescriptor batches did not keep to {lanes} lanes: {early:?} then {late:?}"
         ));

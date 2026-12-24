@@ -253,7 +253,11 @@ while let Some(output) = client.poll_output() {
   A batch takes an idle lane. With fewer than four lanes it opens a new
   one to another cache, and otherwise it shares the least-loaded lane.
   Lanes whose circuit is built come before lanes still connecting, so a
-  dead cache doesn't hold a request while a live lane sits idle. A
+  dead cache doesn't hold a request while a live lane sits idle. The
+  simulator requires the batches to use every lane built before the
+  last batch went out, at most four. A lane still connecting then may
+  get no request. Arti spreads nothing: each request takes any open
+  directory circuit (`tor-dirclient` 0.49 `get_resource`). A
   batch still unanswered after twice the mean batch time, between half
   a second and three seconds, is asked again on the least-loaded built
   lane. The first answer wins and the other copy's stream ends.
