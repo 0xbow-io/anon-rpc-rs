@@ -1,41 +1,50 @@
 {
-  "description": "Header cases every lane runs through header-echo-worker.js. A request sends `request`, plus an `x-respond` field holding `response` as JSON. A lane with ordered header fields expects the worker to receive `received` and the response to carry `ordered`: the library keeps each name at its first position and gathers its repeats there, in order. A lane with the Fetch standard's `Headers` expects `fetchReceived` and `fetchResponse`: the standard sorts fields by name and combines repeats, keeping only `set-cookie` fields apart in a response. Every harness delivers one empty `user-agent` field after the host's (§9.1), so both lists end with it.",
+  "description": "Header cases every lane runs through header-echo-worker.js. A request sends `request`, plus an `x-respond` field holding `response` as JSON. A lane with ordered header fields expects the worker to receive `received` and the response to carry `ordered`: the library keeps each name at its first position and gathers its repeats there, in order. A lane with the Fetch standard's `Headers` expects `fetchReceived` and `fetchResponse`: the standard sorts fields by name and combines repeats, keeping only `set-cookie` fields apart in a response. Every harness delivers one empty `user-agent` field after the host's (§9.1), and `accept-encoding: gzip` when the call sets no `accept-encoding` (§9.2), so both lists end with them.",
   "cases": [
     {
       "name": "order and repeats",
       "request": [["x-b", "2"], ["x-a", "1"], ["x-b", "3"]],
       "response": [["x-z", "1"], ["x-y", "2"], ["x-z", "3"]],
-      "received": [["x-b", "2"], ["x-b", "3"], ["x-a", "1"], ["user-agent", ""]],
+      "received": [["x-b", "2"], ["x-b", "3"], ["x-a", "1"], ["user-agent", ""], ["accept-encoding", "gzip"]],
       "ordered": [["x-z", "1"], ["x-z", "3"], ["x-y", "2"]],
-      "fetchReceived": [["x-a", "1"], ["x-b", "2, 3"], ["user-agent", ""]],
+      "fetchReceived": [["x-a", "1"], ["x-b", "2, 3"], ["user-agent", ""], ["accept-encoding", "gzip"]],
       "fetchResponse": [["x-y", "2"], ["x-z", "1, 3"]]
     },
     {
       "name": "set-cookie fields stay apart",
       "request": [],
       "response": [["set-cookie", "a=1"], ["x-a", "v"], ["set-cookie", "b=2"]],
-      "received": [["user-agent", ""]],
+      "received": [["user-agent", ""], ["accept-encoding", "gzip"]],
       "ordered": [["set-cookie", "a=1"], ["set-cookie", "b=2"], ["x-a", "v"]],
-      "fetchReceived": [["user-agent", ""]],
+      "fetchReceived": [["user-agent", ""], ["accept-encoding", "gzip"]],
       "fetchResponse": [["set-cookie", "a=1"], ["set-cookie", "b=2"], ["x-a", "v"]]
     },
     {
       "name": "names arrive in lowercase",
       "request": [["X-Mixed-Case", "v"]],
       "response": [["X-Reply", "r"]],
-      "received": [["x-mixed-case", "v"], ["user-agent", ""]],
+      "received": [["x-mixed-case", "v"], ["user-agent", ""], ["accept-encoding", "gzip"]],
       "ordered": [["x-reply", "r"]],
-      "fetchReceived": [["x-mixed-case", "v"], ["user-agent", ""]],
+      "fetchReceived": [["x-mixed-case", "v"], ["user-agent", ""], ["accept-encoding", "gzip"]],
       "fetchResponse": [["x-reply", "r"]]
     },
     {
       "name": "values keep their commas and spaces",
       "request": [["x-list", "a, b"]],
       "response": [["x-list", "c, d"]],
-      "received": [["x-list", "a, b"], ["user-agent", ""]],
+      "received": [["x-list", "a, b"], ["user-agent", ""], ["accept-encoding", "gzip"]],
       "ordered": [["x-list", "c, d"]],
-      "fetchReceived": [["x-list", "a, b"], ["user-agent", ""]],
+      "fetchReceived": [["x-list", "a, b"], ["user-agent", ""], ["accept-encoding", "gzip"]],
       "fetchResponse": [["x-list", "c, d"]]
+    },
+    {
+      "name": "a caller's accept-encoding stands alone",
+      "request": [["Accept-Encoding", "identity"]],
+      "response": [["x-a", "v"]],
+      "received": [["accept-encoding", "identity"], ["user-agent", ""]],
+      "ordered": [["x-a", "v"]],
+      "fetchReceived": [["accept-encoding", "identity"], ["user-agent", ""]],
+      "fetchResponse": [["x-a", "v"]]
     }
   ]
 }
