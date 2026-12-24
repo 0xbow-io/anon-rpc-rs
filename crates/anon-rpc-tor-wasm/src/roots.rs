@@ -2,73 +2,53 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use tls_client::roots::Roots;
+use x509_verify::der::{SEQUENCE, read_tlv};
 
-pub const ROOTS_FILE: &[u8] = include_bytes!("../roots/webpki-root-certs.bin");
+use crate::prepared::PREPARED;
+
+pub const MOZILLA_ROOTS: &[u8] =
+    include_bytes!("../../../libs/tls-stream/crates/tls-stream/src/roots.der");
 pub const ROOTS_MAX: usize = 512;
-pub const LEN_PREFIX_LEN: usize = 2;
+
+pub(crate) const fn span(start: usize, end: usize) -> &'static [u8] {
+    MOZILLA_ROOTS.split_at(end).0.split_at(start).1
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RootsError {
-    Truncated,
+    NotACertificate,
     TooMany,
 }
 
-pub fn certificates(file: &[u8]) -> Result<Vec<&[u8]>, RootsError> {
+pub fn certificates(bundle: &[u8]) -> Result<Vec<&[u8]>, RootsError> {
     let mut certs = Vec::new();
-    let mut rest = file;
-    // Bound: each pass takes a length prefix and its certificate, and at most ROOTS_MAX pass.
-    while !rest.is_empty() {
+    let mut at = 0;
+    // Bound: each pass takes one whole certificate, and at most ROOTS_MAX pass.
+    while at < bundle.len() {
         if certs.len() >= ROOTS_MAX {
             return Err(RootsError::TooMany);
         }
-        let (prefix, tail) = rest
-            .split_first_chunk::<LEN_PREFIX_LEN>()
-            .ok_or(RootsError::Truncated)?;
-        let len = usize::from(u16::from_be_bytes(*prefix));
-        let (cert, tail) = tail.split_at_checked(len).ok_or(RootsError::Truncated)?;
+        let tlv = read_tlv(bundle, at).map_err(|_| RootsError::NotACertificate)?;
+        let cert = bundle
+            .get(at..tlv.end)
+            .filter(|_| tlv.tag == SEQUENCE && tlv.end > at)
+            .ok_or(RootsError::NotACertificate)?;
         certs.push(cert);
-        rest = tail;
+        at = tlv.end;
     }
     Ok(certs)
 }
 
-pub fn encode(certs: &[&[u8]]) -> Vec<u8> {
-    assert!(
-        certs.len() <= ROOTS_MAX,
-        "the roots file holds at most ROOTS_MAX"
-    );
-    let mut file = Vec::new();
-    for cert in certs {
-        let len = u16::try_from(cert.len()).unwrap_or(u16::MAX);
-        assert!(
-            usize::from(len) == cert.len(),
-            "a root certificate fits a u16 length"
-        );
-        file.extend_from_slice(&len.to_be_bytes());
-        file.extend_from_slice(cert);
-    }
-    file
+pub fn mozilla() -> Arc<Roots> {
+    Arc::new(Roots::prepared(&PREPARED))
 }
 
-pub struct Loaded {
-    pub roots: Arc<Roots>,
-    pub added: u16,
-    pub refused: u16,
-}
-
-pub fn load(file: &[u8]) -> Result<Loaded, RootsError> {
-    let certs = certificates(file)?;
+pub fn parse(bundle: &[u8]) -> Result<Roots, RootsError> {
     let mut roots = Roots::new();
-    let (mut added, mut refused) = (0u16, 0u16);
-    for cert in certs {
-        match roots.add(cert.to_vec()) {
-            Ok(()) => added += 1,
-            Err(_) => refused += 1,
-        }
+    for cert in certificates(bundle)? {
+        roots
+            .add(cert.to_vec())
+            .map_err(|_| RootsError::NotACertificate)?;
     }
-    Ok(Loaded {
-        roots: Arc::new(roots),
-        added,
-        refused,
-    })
+    Ok(roots)
 }

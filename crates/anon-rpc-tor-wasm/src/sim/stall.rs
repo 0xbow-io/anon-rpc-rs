@@ -9,7 +9,7 @@ use anon_rpc_tor::rng::Drbg;
 use tls_client::roots::Roots;
 
 use super::{Digest, Draw, Verdict, drbg};
-use crate::http::{Exchange, FetchError, HANDSHAKE_STALL_MS, Request, Scheme, Step};
+use crate::http::{Exchange, FetchError, HANDSHAKE_STALL_MS, Offer, Request, Scheme, Step};
 use crate::provider;
 use crate::wake::Wake;
 
@@ -136,9 +136,7 @@ fn schedule(plan: &StallPlan) -> BTreeSet<(u64, Happening)> {
 }
 
 fn run(plan: &StallPlan) -> Result<Verdict, String> {
-    let roots = crate::roots::load(crate::roots::ROOTS_FILE)
-        .map_err(|error| format!("the roots are unreadable: {error:?}"))?
-        .roots;
+    let roots = crate::roots::mozilla();
     let mut queue = schedule(plan);
     let mut run = Run {
         exchanges: BTreeMap::new(),
@@ -191,9 +189,17 @@ impl Run {
         let mut steps = Vec::new();
         let index = match happening {
             Some(Happening::Start(index)) => {
-                let mut exchange = Exchange::new(&request(), &provider::SIM, Some(roots), 0)
-                    .map_err(|error| format!("the exchange refused the request: {error:?}"))?;
-                exchange.start(&mut steps);
+                let mut exchange = Exchange::new(
+                    &request(),
+                    &provider::SIM,
+                    Some((
+                        roots,
+                        crate::known::KnownChains::unshared(0, "echo.test", 443),
+                    )),
+                    0,
+                )
+                .map_err(|error| format!("the exchange refused the request: {error:?}"))?;
+                exchange.start(Offer::Http1, &mut steps);
                 self.exchanges.insert(index, exchange);
                 Some(index)
             }

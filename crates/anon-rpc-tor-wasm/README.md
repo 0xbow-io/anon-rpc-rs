@@ -22,8 +22,10 @@ carry bytes, not to vouch for them.
 | `bootstrap` | Unpacks `/bootstrap.zip.zst` and reads the consensus lifetime from its header.                 |
 | `zip`       | A reader for stored zip archives.                                                              |
 | `client`    | Drives the Tor client in `anon-rpc-tor`: CONNECT tunnels, storage keys, calls and spans.       |
+| `route`     | Puts each call on a shared HTTP/2 connection, an idle connection or a stream of its own.       |
 | `http`      | One HTTP/1.1 exchange on a Tor stream, over TLS for `https`, with `http1` and `tls-client`.    |
-| `roots`     | The Mozilla root certificates the TLS client trusts, from `roots/webpki-root-certs.bin`.       |
+| `mux`       | One HTTP/2 connection over TLS that carries many calls, with `http2`.                          |
+| `roots`     | The Mozilla roots the TLS client trusts, a table built into the module from tls-stream's.      |
 | `provider`  | The TLS provider: entropy from the host, or a fixed fill in the simulator.                     |
 | `exports`   | The module's exports, over `libs/host-glue/crates/wasm-abi`.                                   |
 | `sim`       | The simulated host and the simulated HTTP server, driven from a seed.                          |
@@ -86,12 +88,13 @@ inside the driver makes the driver self-referential.
 
 ## Calls
 
-A `fetch` call becomes one Tor stream to the URL's host and port. The
-module writes the request with `Host`, `Connection: close` and, when there
-is a body, `Content-Length`; it drops the caller's fields that
+A `fetch` call goes out on a Tor stream to the URL's host and port: its
+own, an idle one, or an HTTP/2 connection it shares (below). The
+module writes the request with `Host` and, when there is a body,
+`Content-Length`; it drops the caller's fields that
 `http1::SET_BY_CLIENT` lists, as the native client does. For
-`https` it runs `tls-client` over the stream with the Mozilla roots and
-ALPN `http/1.1`. The response head, each body piece and the end go back to
+`https` it runs `tls-client` over the stream with the Mozilla roots. The
+response head, each body piece and the end go back to
 the worker as actions, so the response streams. The module follows no
 redirects: a `3xx` reaches the caller as it is.
 
@@ -103,6 +106,15 @@ written carries `torKind` with the client's error kind. A stream lost
 after that carries no `torKind`, because the destination might have the
 request. Each call logs one span with its stream, TLS, head and body
 times.
+
+The module holds at most `CALLS_MAX` (1,024) calls at once and refuses
+the next with `queue-full`. That is the Tor client's own bound on
+waiting streams, so the module never refuses a call the client would
+take, and the app's first wave of 420 calls fits. Each call holds about
+42 KB at the peak of its handshake, measured with the test server's half
+included, so a full table holds at most about 43 MB. Channels tunnel
+through the gateway, at most `TUNNELS_MAX` (64) of them, twice the
+client's own channel bound; a call never takes a tunnel of its own.
 
 An `https` call whose exit answered `CONNECTED` and whose TLS handshake
 hasn't ended 30 s later fails with code `timeout` and `torKind`
@@ -116,6 +128,67 @@ The module takes the time only from the events it's handed, so the spans
 of a step that runs inside one call read 0 ms. The worker times each call
 into the module and logs any that runs past 5 ms, which shows how long the
 client spends checking the directory.
+
+An `https` call checks the server's certificate path once per isolation
+key and origin, as the native client does. Each exchange verifies through
+`tls-client-floor`'s `known::Chains` with an `OriginMemo` bound to its
+isolation key, host and port. The memo's partition is the isolation key,
+so a chain checked under one key never matches under another. A chain
+that passes the path check is recorded at once, so the other handshakes of
+a burst find it, and every handshake still checks the server's signature.
+The module keeps at most `KNOWN_CHAINS_MAX` chains, one per isolation key
+and origin, and drops the oldest past that.
+
+A connection whose response ended by its framing waits for the next call
+to the same isolation key and origin, at most `IDLE_MAX` of them for
+`IDLE_AGE_MS`. Before it waits, its TLS client frees its record, message
+and output buffers (`Client::release_buffers`), as an idle native
+connection does, and takes them again for the next request.
+
+### HTTP/2
+
+Calls to one isolation key and origin share an HTTP/2 connection when
+the server picks `h2`, with the native client's rules:
+
+- A call alone at its origin offers only `http/1.1`, so a single call
+  sends the same ClientHello as before. The leader of a handshake decides
+  what it offers when its hello goes out: `h2` and `http/1.1` if another
+  call already waits for that origin, `http/1.1` otherwise.
+- A call that finds a handshake under way for its key and origin waits
+  for it instead of opening a connection of its own, at most
+  `WAITERS_MAX` (64) per origin. When the server picks `h2`, the waiters
+  open streams on that connection. When it picks `http/1.1`, the module
+  remembers the origin as HTTP/1.1 and each waiter opens its own
+  connection. A waiter whose leader failed routes again, at most
+  `TURNS_MAX` (4) times.
+- A handshake under way is remembered for as long as its leader call
+  lives, and a shared connection for as long as it's open, so the calls
+  and the connections bound them. HTTP/1.1 origins are remembered up to
+  `LINKS_MAX` (64) per isolation key, the oldest of that key dropped
+  first, and `HTTP1_MEMORY_MAX` (1,024) in all. Below that total, what
+  one key offers and shares depends only on that key's calls.
+- A shared connection takes a new call while it isn't going away, holds
+  fewer than `QUEUED_MAX` waiting calls, and has heard from the server in
+  the last `PING_QUIET_MS` (15 s) while it carries calls. Calls past the
+  server's stream limit wait on the connection and open in order.
+- An HTTP/2 connection that holds a call and hears nothing for 15 s
+  sends a PING; after 30 s of quiet, its calls fail with code `timeout`
+  and no `torKind`, as native's do. A call that never left goes again.
+- A call is sent at most twice (`RESENDS_MAX` 1). It's sent again only
+  when `http2::Sent::may_send_again` allows it: the request never left
+  the module, or the server reset the stream with `REFUSED_STREAM` or
+  named it as unprocessed in `GOAWAY`. A call the server might have
+  processed fails with no `torKind`.
+- After its last call, a shared connection frees its TLS buffers and
+  waits like an idle HTTP/1.1 connection, for `IDLE_AGE_MS`.
+- A shared connection that closes sends `GOAWAY` and then TLS
+  `close_notify`, as native does. When the driver hands the network to a
+  new Tor client, the old client's tunnels close with it, so nothing more
+  reaches the servers.
+
+Connections and their HTTP/2 sharing never cross an isolation key or an
+origin. A `fetch` call doesn't tell the server which protocol carried it;
+the call's span notes `h2` or `http/1.1`.
 
 A panic traps at the wasm edge, and the worker turns the trap into
 `signalFailed` with `internal-error`.
@@ -142,11 +215,14 @@ Ours refuses the following inputs, which the oracle accepts:
   output length up front. It refuses an archive past 64 MiB and a packed
   body past 32 MiB.
 
-`roots/webpki-root-certs.bin` must equal the certificates in
-`webpki-root-certs`. The `roots` test loads every one. The test in
-`roots/oracle`, a workspace of its own that holds `webpki-root-certs`,
-checks the file octet for octet; set `ROOTS_WRITE` there to write the file
-again after an update.
+The roots come from `libs/tls-stream/crates/tls-stream/src/roots.der`,
+the one copy in the repository. `cargo xtask generate` renders it into
+`src/prepared.rs`, a table of slices that `RootStore::prepared` borrows,
+so a worker parses no certificate when it starts. The `roots` test
+checks each row against a fresh parse of the bundle. The test in
+`roots/oracle`, a workspace of its own that holds `webpki-root-certs`
+and `webpki-roots`, checks the bundle octet for octet and each root's
+applied name constraints.
 
 ## Checks
 
@@ -156,10 +232,13 @@ cargo clippy -p anon-rpc-tor-wasm --target wasm32-unknown-unknown -- -D warnings
 cargo test --release -p anon-rpc-tor-wasm --features sim --test seeds
 cargo test -p anon-rpc-tor-wasm --test roots
 cargo test --manifest-path crates/anon-rpc-tor-wasm/roots/oracle/Cargo.toml --locked
+cargo test --manifest-path crates/anon-rpc-tor-wasm/interop/Cargo.toml --locked --features sim --test burst
 cd crates/anon-rpc-tor-wasm && cargo +nightly fuzz run -O gateway_head
 ```
 
-The seed test replays each committed seed twice and compares digests,
+Once the client is usable, each seed sends a wave of `WAVE_CALLS` (420)
+calls at once, and none may be refused as busy. The seed test replays
+each committed seed twice and compares digests,
 then arms each canary and requires a committed seed to catch it. The
 canaries named `client-` live in the Tor client; the bundle arms them
 through `anon_rpc_tor::sim`. The HTTP seeds drive one exchange against a
@@ -168,7 +247,32 @@ sends interim responses, and cuts or resets the stream. The stall seeds
 run HTTPS exchanges under one host timer that the client's wake times
 share. An exit answers late, stays silent or drops the stream. Each
 stalled handshake must end at its limit, and each client wake time must
-be kept. To hunt,
+be kept.
+
+The burst seeds in `interop`, a workspace of its own with `rustls` and
+the `h2` crate's server, open up to 71 HTTPS calls at once over up to three
+isolation keys and seven origins through `sim::burst::judge_burst`. Each
+origin draws a server: one that picks `h2`, one that offers only
+`http/1.1`, one that refuses the first stream and resets the second after
+it processed it, one that sends `GOAWAY` after its first answer, one that
+drops the connection after an answer, one that never answers, and one that
+floods PING frames. The servers' answers reach the calls in seeded pieces
+and a seeded order, so certificates arrive interleaved. Some origins
+present the known chain with another key; each call there must fail its
+signature check. Each call must end as its server allows, no connection
+may carry two keys or two origins, no server may process a call twice,
+and a call the server read must carry no `torKind`. A lone call must not
+offer `h2`, and a later call must not wait on a handshake where its origin
+already chose HTTP/1.1. At the first timer of the first wave, `LATE_CALLS`
+more calls go out, and none may join a connection that has carried calls
+in silence for `PING_QUIET_MS`; at the same moment one pending call is
+cancelled. No call on an HTTP/2 connection may stay pending. Each isolation key and origin must check the chain
+exactly once in a burst while they fit in `KNOWN_CHAINS_MAX`; past it, an
+evicted chain is checked again, never more often than handshakes run.
+Later waves take the idle connections back, and each idle connection must
+hold at most `IDLE_WIRE_BYTES_MAX` (HTTP/1.1) or `IDLE_SHARED_BYTES_MAX`
+(HTTP/2), which the test measures with a counting allocator. The `PEER_CANARIES`
+need a TLS peer, so these seeds catch them. To hunt,
 run the ignored `hunt` test with `SIM_FROM` and `SIM_COUNT`. `SIM_SHRINK`
 shrinks a failing plan, `SIM_TRACE` prints the event trace, and
 `find_seeds` picks new seeds for the canaries.

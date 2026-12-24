@@ -57,7 +57,7 @@ inductive kex.EcdhKey where
 | P384 : ecc_p384.ecdh.SecretKey → kex.EcdhKey
 
 /-- Trait declaration: [tls_client_floor::Entropy]
-    Source: 'src/lib.rs', lines 34:0-36:1
+    Source: 'src/lib.rs', lines 35:0-37:1
     Visibility: public -/
 structure Entropy (Self : Type _) where
   fill : Self → Slice Std.U8 → Result (Bool × (Slice Std.U8))
@@ -116,7 +116,7 @@ def kex.KemSecretKemKey.decapsulate.closure_1 := Unit
 def kex.KemSecretKemKey.decapsulate.closure := Unit
 
 /-- [tls_client_floor::Floor]
-    Source: 'src/lib.rs', lines 47:0-49:1
+    Source: 'src/lib.rs', lines 48:0-50:1
     Visibility: public -/
 structure Floor (E : Type _) where
   entropy : E

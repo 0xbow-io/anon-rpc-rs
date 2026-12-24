@@ -61,7 +61,74 @@ pub const CANARIES: &[Canary] = &[
     },
 ];
 
+pub const PEER_CANARIES: &[Canary] = &[
+    Canary {
+        name: "wasm-memo-forgets",
+        sentence: "Each handshake checks the server's chain, even when the same isolation key and origin checked it in the burst.",
+    },
+    Canary {
+        name: "wasm-memo-crosses-isolation",
+        sentence: "A chain checked under one isolation key skips the check under another.",
+    },
+    Canary {
+        name: "wasm-idle-keeps-buffers",
+        sentence: "An idle connection keeps its TLS record buffers.",
+    },
+    Canary {
+        name: "wasm-h2-shared-across-keys",
+        sentence: "Calls under different isolation keys share one HTTP/2 connection.",
+    },
+    Canary {
+        name: "wasm-lone-offers-h2",
+        sentence: "A call alone at its origin offers h2 in its ClientHello.",
+    },
+    Canary {
+        name: "wasm-leaves-a-waiter",
+        sentence: "A leader that offers only http/1.1 leaves the calls waiting on its handshake behind.",
+    },
+    Canary {
+        name: "wasm-forgets-http1",
+        sentence: "An origin that chose HTTP/1.1 makes later calls wait for a handshake again.",
+    },
+    Canary {
+        name: "wasm-waiter-opens-its-own",
+        sentence: "A call that finds a handshake running to its origin opens a connection of its own.",
+    },
+    Canary {
+        name: "wasm-h2-resends-written",
+        sentence: "A call whose request reached TLS goes again when its HTTP/2 connection is lost.",
+    },
+    Canary {
+        name: "wasm-h2-resends-a-reset",
+        sentence: "A call the server reset after processing it goes again.",
+    },
+    Canary {
+        name: "wasm-h2-stall-unbounded",
+        sentence: "A shared HTTP/2 connection that falls silent holds its calls forever.",
+    },
+    Canary {
+        name: "wasm-h2-times-only-shared",
+        sentence: "An HTTP/2 connection left with one call stops its PING and stall timer.",
+    },
+    Canary {
+        name: "wasm-ways-cross-keys",
+        sentence: "The handshakes one isolation key has pending change what another key offers and shares.",
+    },
+    Canary {
+        name: "wasm-h2-closes-silently",
+        sentence: "An idle HTTP/2 connection closes without GOAWAY or close_notify.",
+    },
+    Canary {
+        name: "wasm-h2-joins-quiet",
+        sentence: "A call joins a shared HTTP/2 connection that has carried calls in silence for 15 s.",
+    },
+];
+
 const CLIENT_PREFIX: &str = "client-";
+
+fn every() -> impl Iterator<Item = &'static Canary> {
+    CANARIES.iter().chain(PEER_CANARIES)
+}
 
 static ARMED: AtomicUsize = AtomicUsize::new(0);
 
@@ -70,7 +137,7 @@ pub fn arm(name: Option<&str>) {
     anon_rpc_tor::sim::arm(client);
     let name = name.filter(|name| !name.starts_with(CLIENT_PREFIX));
     let index = name.map_or(0, |name| {
-        let position = CANARIES.iter().position(|canary| canary.name == name);
+        let position = every().position(|canary| canary.name == name);
         assert!(position.is_some(), "no canary is named {name}");
         position.map_or(0, |position| position + 1)
     });
@@ -80,7 +147,7 @@ pub fn arm(name: Option<&str>) {
 pub fn armed(name: &str) -> bool {
     let index = ARMED.load(Ordering::SeqCst);
     index != 0
-        && CANARIES
-            .get(index - 1)
+        && every()
+            .nth(index - 1)
             .is_some_and(|canary| canary.name == name)
 }

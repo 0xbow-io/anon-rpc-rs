@@ -20,6 +20,7 @@ extern crate alloc;
 
 mod hash;
 mod kex;
+pub mod known;
 mod record;
 mod verify;
 

@@ -141,10 +141,12 @@ version = "0.4.0-beta.4"
 dependencies = [
  "anon-rpc-tor",
  "http1",
+ "http2",
  "provisional-json",
  "provisional-wasm-abi",
  "tls-client",
  "tls-client-floor",
+ "x509-verify",
  "zstd-decoder",
 ]
 

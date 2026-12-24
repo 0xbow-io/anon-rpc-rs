@@ -138,6 +138,8 @@ jobs:
             test: false
           - workspace: crates/anon-rpc-tor-sim/arti
             test: true
+          - workspace: crates/anon-rpc-tor-wasm/interop
+            test: true
           - workspace: crates/anon-rpc-tor-wasm/roots/oracle
             test: true
           - workspace: libs/json/fuzz

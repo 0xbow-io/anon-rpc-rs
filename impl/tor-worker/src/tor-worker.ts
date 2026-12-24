@@ -45,7 +45,7 @@ const DEFAULT_PORTS: Record<string, number> = { "http:": 80, "https:": 443 };
 const ISOLATION_ABSENT = 0;
 const ISOLATION_PRESENT = 1;
 // The calls the glue tracks at once: crate::client::CALLS_MAX.
-const CALLS_MAX = 256;
+const CALLS_MAX = 1_024;
 const LEVELS = ["debug", "info", "warn", "error"] as const;
 // A module turn at least this long is logged with its duration. The module
 // reads no clock, so its own spans cannot see how long its compute runs.
