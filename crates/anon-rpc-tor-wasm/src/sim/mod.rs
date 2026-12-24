@@ -10,6 +10,7 @@ pub mod canary;
 mod fixture;
 pub mod http;
 pub mod stall;
+mod store;
 
 use std::boxed::Box;
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,13 +19,19 @@ use std::vec::Vec;
 
 use anon_rpc_tor::rng::{Drbg, SEED_LEN};
 
+use anon_rpc_tor::client::{Key, Output};
+
 use crate::client::{CBT_KEY, GUARDS_KEY};
+use crate::dirstore::{self, CERTS_KEY, CONSENSUS_KEY, MD_KEYS, NO_SEGMENT, SEGMENT_HEADER_LEN};
+use crate::dirwrite::FULL_KEY;
 use crate::driver::{Action, CACHE_KEY, Driver, Event, Handed, Source, StorageError, StreamId};
 use crate::gateway::Gateway;
 use crate::http::{FetchError, Request, Scheme};
 use crate::provider;
 
 pub use fixture::Fixture;
+use store::Store;
+pub use store::{HOSTILES, Hostile};
 
 trait Draw {
     fn draw(&mut self, bound: u64) -> u64;
@@ -42,8 +49,30 @@ pub const GATEWAYS_SIM_MAX: u8 = 4;
 pub const CHUNK_LEN_MAX: usize = 1 << 17;
 pub const DELAY_MS_MAX: u64 = 400;
 pub const LAGGARD_MS_MAX: u64 = 60_000;
+const LAG_MARGIN_MS: u64 = DELAY_MS_MAX * 8;
 pub const USABLE_EVENTS_MAX: u32 = 2_000;
 pub const WAVE_CALLS: u32 = 420;
+pub const CLIENT_WRITES_MAX: u64 = 17;
+pub const CLIENT_GAP_MS_MAX: u64 = 8_000;
+pub const MD_RUN_MAX: u64 = 24;
+pub const QUOTA_BYTES_MAX: u64 = 16 << 20;
+pub const TOLERANCE_S: u64 = 3 * 86_400;
+pub const QUOTA_BESIDE_SCALE: u64 = 1 << 20;
+pub const HANG_AT_MAX: u64 = 12;
+
+const READ_KEYS: [&str; 11] = [
+    CONSENSUS_KEY,
+    CERTS_KEY,
+    MD_KEYS[0],
+    MD_KEYS[1],
+    MD_KEYS[2],
+    MD_KEYS[3],
+    MD_KEYS[4],
+    MD_KEYS[5],
+    MD_KEYS[6],
+    MD_KEYS[7],
+    CACHE_KEY,
+];
 
 const _: () = assert!(GATEWAYS_SIM_MAX as usize <= crate::gateway::GATEWAYS_MAX);
 
@@ -108,6 +137,12 @@ impl Fault {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Route {
+    Metadata,
+    Archive,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cache {
     Absent,
@@ -116,12 +151,66 @@ pub enum Cache {
     ReadFails,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Window {
+    BeforeFresh,
+    Refresh,
+    Expired,
+    PastTolerance,
+}
+
+const WINDOWS: [Window; 4] = [
+    Window::BeforeFresh,
+    Window::Refresh,
+    Window::Expired,
+    Window::PastTolerance,
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Next {
+    pub window: Window,
+    pub close_at: Option<u32>,
+    pub lands: bool,
+    pub tab_at: Option<u32>,
+    pub hostile: Option<Hostile>,
+    pub client_writes: u64,
+    pub read_fails: Option<u8>,
+    pub hang_at: Option<u32>,
+    pub old_archive: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub gateways: Vec<Fault>,
     pub cache: Cache,
     pub store_fails: bool,
     pub stale: bool,
+    pub quota_bytes: Option<usize>,
+    pub next: Option<Next>,
+    pub removes_fail: bool,
+    pub quota_beside: Option<u64>,
+}
+
+fn maybe(drbg: &mut Drbg, one_in: u64, bound: u64) -> Option<u64> {
+    (drbg.draw(one_in) == 0).then(|| drbg.draw(bound))
+}
+
+impl Next {
+    fn draw(drbg: &mut Drbg) -> Self {
+        Self {
+            window: WINDOWS[usize::try_from(drbg.draw(WINDOWS.len() as u64)).unwrap_or(0)],
+            close_at: maybe(drbg, 4, 12).and_then(|at| u32::try_from(at).ok()),
+            lands: drbg.draw(2) == 0,
+            tab_at: maybe(drbg, 4, 8).and_then(|at| u32::try_from(at).ok()),
+            hostile: (drbg.draw(4) == 0)
+                .then(|| HOSTILES[usize::try_from(drbg.draw(HOSTILES.len() as u64)).unwrap_or(0)]),
+            client_writes: drbg.draw(CLIENT_WRITES_MAX),
+            read_fails: maybe(drbg, 4, READ_KEYS.len() as u64)
+                .and_then(|index| u8::try_from(index).ok()),
+            hang_at: maybe(drbg, 4, HANG_AT_MAX).and_then(|at| u32::try_from(at).ok()),
+            old_archive: drbg.draw(8) == 0,
+        }
+    }
 }
 
 impl Plan {
@@ -137,11 +226,22 @@ impl Plan {
             Cache::Corrupt,
             Cache::ReadFails,
         ][usize::try_from(drbg.draw(4)).unwrap_or(0)];
+        let store_fails = drbg.draw(4) == 0;
+        let stale = drbg.draw(4) == 0;
+        let quota_bytes =
+            maybe(&mut drbg, 4, QUOTA_BYTES_MAX).and_then(|bytes| usize::try_from(bytes).ok());
+        let next = (drbg.draw(4) != 0).then(|| Next::draw(&mut drbg));
+        let removes_fail = drbg.draw(4) == 0;
+        let quota_beside = maybe(&mut drbg, 4, QUOTA_BESIDE_SCALE);
         Self {
             gateways,
             cache,
-            store_fails: drbg.draw(4) == 0,
-            stale: drbg.draw(4) == 0,
+            store_fails,
+            stale,
+            quota_bytes,
+            next,
+            removes_fail,
+            quota_beside,
         }
     }
 }
@@ -182,6 +282,52 @@ struct Stream {
 const CALL_EARLY: u32 = 0;
 const CALL_USABLE: u32 = 1;
 const CALL_WAVE: u32 = 2;
+const SECOND_PAGE: u64 = 0x5ec0_9d00;
+
+enum Step {
+    Event(Event),
+    Client,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Held {
+    Nothing,
+    Good,
+    Spoiled,
+    Bad,
+}
+
+#[derive(Clone, Debug)]
+struct Page {
+    held: Held,
+    window_ok: bool,
+    legacy_at_start: bool,
+    mark_fits: bool,
+    documents_at_start: Option<store::Oracle>,
+    documents_len: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ClientMd {
+    Idle,
+    Append(u64),
+    Whole(u64),
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Marks {
+    closed: bool,
+    client_fired: bool,
+    consensus_landed: bool,
+    archive: Archive,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Archive {
+    #[default]
+    Untouched,
+    Removed,
+}
 
 struct World<'f> {
     plan: Plan,
@@ -189,19 +335,32 @@ struct World<'f> {
     drbg: Drbg,
     clock_ms: u64,
     seq: u64,
-    queue: BTreeMap<(u64, u64), Event>,
+    queue: BTreeMap<(u64, u64), Step>,
     timer_ms: Option<u64>,
     streams: BTreeMap<StreamId, Stream>,
-    storage: BTreeMap<String, Vec<u8>>,
+    store: Store,
     used: Vec<u8>,
     outcome: Option<&'static str>,
     usable_events: u32,
     handed: Vec<Handed>,
     asked_metadata: BTreeSet<u8>,
+    lag_in_time: BTreeSet<(u8, Route)>,
+    lag_unsure: bool,
     calls: BTreeMap<u32, Option<FetchError>>,
     tunnels: u32,
     digest: Digest,
     trace: bool,
+    page: Page,
+    second: bool,
+    writes_issued: u32,
+    client_steps: u64,
+    marks: Marks,
+    client_len: Option<u64>,
+    client_md: ClientMd,
+    client_keys: BTreeSet<&'static str>,
+    client_pending: BTreeSet<&'static str>,
+    outstanding: BTreeSet<&'static str>,
+    early_writes: Vec<&'static str>,
 }
 
 pub fn judge(seed: u64, fixture: &Fixture) -> Result<Verdict, String> {
@@ -209,14 +368,33 @@ pub fn judge(seed: u64, fixture: &Fixture) -> Result<Verdict, String> {
 }
 
 pub fn judge_plan(seed: u64, plan: &Plan, fixture: &Fixture) -> Result<Verdict, String> {
+    let fail = |why: String| format!("seed {seed} {plan:?}: {why}");
     let mut world = World::new(seed, plan.clone(), fixture);
     let mut driver = world.driver(seed);
-    world
-        .run(&mut driver)
-        .map_err(|why| format!("seed {seed} {plan:?}: {why}"))?;
-    world
+    world.run(&mut driver).map_err(fail)?;
+    let first = if world.marks.closed {
+        None
+    } else {
+        Some(world.check(&driver).map_err(fail)?)
+    };
+    let Some(next) = plan.next.clone() else {
+        return first.ok_or_else(|| fail(String::from("a page closed with no next page")));
+    };
+    let base_holds = world.base_holds(&driver);
+    drop(driver);
+    let mut world = world.next_page(&next, base_holds).map_err(fail)?;
+    let mut driver = world.driver(seed ^ SECOND_PAGE);
+    world.run(&mut driver).map_err(fail)?;
+    let second = world
         .check(&driver)
-        .map_err(|why| format!("seed {seed} {plan:?}: {why}"))
+        .map_err(|why| fail(format!("second page: {why}")))?;
+    let inconclusive =
+        |verdict: Option<Verdict>| matches!(verdict, Some(Verdict::Inconclusive { .. }));
+    let digest = world.digest.0;
+    if inconclusive(first) || inconclusive(Some(second)) {
+        return Ok(Verdict::Inconclusive { digest });
+    }
+    Ok(Verdict::Pass { digest })
 }
 
 impl<'f> World<'f> {
@@ -228,16 +406,21 @@ impl<'f> World<'f> {
         } else {
             fixture.valid_after_s
         };
-        let mut storage = BTreeMap::new();
-        match plan.cache {
-            Cache::Intact | Cache::ReadFails => {
-                storage.insert(CACHE_KEY.to_string(), fixture.archive.clone());
-            }
-            Cache::Corrupt => {
-                storage.insert(CACHE_KEY.to_string(), fixture.corrupt_consensus.clone());
-            }
-            Cache::Absent => {}
-        }
+        let store = first_store(&plan, fixture);
+        let held = match plan.cache {
+            Cache::Intact => Held::Good,
+            Cache::Corrupt => Held::Bad,
+            Cache::Absent | Cache::ReadFails => Held::Nothing,
+        };
+        let page = Page {
+            held,
+            window_ok: true,
+            legacy_at_start: store.holds_legacy(),
+            mark_fits: true,
+            documents_at_start: None,
+            documents_len: None,
+        };
+        let client_steps = plan.next.as_ref().map_or(0, |next| next.client_writes);
         Self {
             plan,
             fixture,
@@ -247,17 +430,104 @@ impl<'f> World<'f> {
             queue: BTreeMap::new(),
             timer_ms: None,
             streams: BTreeMap::new(),
-            storage,
+            store,
             used: Vec::new(),
             outcome: None,
             usable_events: 0,
             handed: Vec::new(),
             asked_metadata: BTreeSet::new(),
+            lag_in_time: BTreeSet::new(),
+            lag_unsure: false,
             calls: BTreeMap::new(),
             tunnels: 0,
             digest: Digest(Digest::OFFSET),
             trace: std::env::var_os("SIM_TRACE").is_some(),
+            page,
+            second: false,
+            writes_issued: 0,
+            client_steps,
+            marks: Marks::default(),
+            client_len: None,
+            client_md: ClientMd::Idle,
+            client_keys: BTreeSet::new(),
+            client_pending: BTreeSet::new(),
+            outstanding: BTreeSet::new(),
+            early_writes: Vec::new(),
         }
+    }
+
+    fn base_holds(&self, driver: &Driver) -> bool {
+        let archive_live = self.page.held == Held::Good && !self.plan.stale;
+        let from_gateway = driver.handed().is_some_and(|handed| {
+            matches!(handed.source, Source::Gateway { .. }) && self.fault_of(handed.source).serves()
+        });
+        let fits = self
+            .store
+            .quota_bytes
+            .is_none_or(|quota| quota >= self.fixture.archive.len());
+        let stored = !self.plan.store_fails && !self.plan.removes_fail && fits;
+        let settled = !self.marks.closed && self.storage_settled();
+        archive_live || (self.outcome == Some("usable") && from_gateway && stored && settled)
+    }
+
+    fn next_page(self, next: &Next, base_holds: bool) -> Result<Self, String> {
+        let archive = self.store.values.get(CACHE_KEY) == Some(&self.fixture.archive);
+        let complete = self.store.values.contains_key(CONSENSUS_KEY)
+            && self.store.judge_documents(self.fixture) == Held::Good;
+        if base_holds && !archive && !complete {
+            return Err(String::from(
+                "the next page found neither the archive nor a complete set where the base kept an archive",
+            ));
+        }
+        let mark_fits = !self.marks.closed
+            && self
+                .store
+                .quota_bytes
+                .is_none_or(|quota| self.store.total_bytes() + 4 <= quota);
+        let mut world = Self::new(0, self.plan.clone(), self.fixture);
+        world.drbg = self.drbg;
+        world.digest = self.digest;
+        world.store = self.store;
+        world.store.failed_replied.clear();
+        world.store.attempted.clear();
+        world.second = true;
+        if let Some(hostile) = next.hostile {
+            world.store.spoil(hostile, &mut world.drbg);
+        }
+        let fixture = self.fixture;
+        let window_s = match next.window {
+            Window::BeforeFresh => {
+                fixture.valid_after_s
+                    + world
+                        .drbg
+                        .draw(fixture.fresh_until_s - fixture.valid_after_s)
+            }
+            Window::Refresh => {
+                fixture.fresh_until_s
+                    + world
+                        .drbg
+                        .draw(fixture.valid_until_s - fixture.fresh_until_s)
+            }
+            Window::Expired => fixture.valid_until_s + world.drbg.draw(TOLERANCE_S),
+            Window::PastTolerance => {
+                fixture.valid_until_s + TOLERANCE_S + 1 + world.drbg.draw(86_400)
+            }
+        };
+        world.clock_ms = (self.clock_ms + 1_000).max(window_s * 1_000);
+        let now_s = world.clock_ms / 1_000;
+        if !world.store.holds_legacy() {
+            world.store.failed_beside[0] = false;
+        }
+        if next.old_archive && world.store.values.contains_key(CONSENSUS_KEY) {
+            world
+                .store
+                .values
+                .insert(CACHE_KEY.to_string(), fixture.archive.clone());
+        }
+        let window_ok = now_s <= fixture.valid_until_s + TOLERANCE_S;
+        world.page = start_page(&world.store, next, fixture, window_ok);
+        world.page.mark_fits = mark_fits;
+        Ok(world)
     }
 
     fn driver(&mut self, seed: u64) -> Driver {
@@ -275,9 +545,13 @@ impl<'f> World<'f> {
     }
 
     fn schedule(&mut self, delay_ms: u64, event: Event) {
+        self.schedule_step(delay_ms, Step::Event(event));
+    }
+
+    fn schedule_step(&mut self, delay_ms: u64, step: Step) {
         self.seq += 1;
         self.queue
-            .insert((self.clock_ms + delay_ms, self.seq), event);
+            .insert((self.clock_ms + delay_ms, self.seq), step);
     }
 
     fn delay(&mut self) -> u64 {
@@ -287,26 +561,36 @@ impl<'f> World<'f> {
     fn run(&mut self, driver: &mut Driver) -> Result<(), String> {
         self.drain(driver)?;
         for _ in 0..EVENTS_MAX {
-            if driver.is_done() || self.usable_events >= USABLE_EVENTS_MAX {
+            let writing = self.queue.values().any(|step| matches!(step, Step::Client));
+            if self.marks.closed
+                || driver.is_done()
+                || (self.usable_events >= USABLE_EVENTS_MAX && !writing)
+            {
                 return Ok(());
             }
             if self.outcome == Some("usable") {
                 self.usable_events += 1;
             }
             let next = self.queue.first_key_value().map(|(&(at_ms, _), _)| at_ms);
-            let event = match (next, self.timer_ms) {
+            let step = match (next, self.timer_ms) {
                 (Some(at_ms), Some(timer_ms)) if timer_ms < at_ms => self.fire_timer(timer_ms),
                 (None, Some(timer_ms)) => self.fire_timer(timer_ms),
                 (Some(_), _) => {
-                    let ((at_ms, _), event) = self.queue.pop_first().expect("a queued event");
+                    let ((at_ms, _), step) = self.queue.pop_first().expect("a queued event");
                     self.clock_ms = self.clock_ms.max(at_ms);
-                    event
+                    step
                 }
                 (None, None) if driver.handed().is_some() => return Ok(()),
                 (None, None) => return Err("the driver waits on nothing".to_string()),
             };
-            self.record(&format!("{} {event:?}", self.clock_ms));
-            driver.handle(self.clock_ms, event);
+            match step {
+                Step::Event(event) => {
+                    self.record(&format!("{} {event:?}", self.clock_ms));
+                    self.note_delivered(&event);
+                    driver.handle(self.clock_ms, event);
+                }
+                Step::Client => self.client_write(driver),
+            }
             self.drain(driver)?;
         }
         if driver.handed().is_some() {
@@ -315,10 +599,10 @@ impl<'f> World<'f> {
         Err(format!("the driver ran past {EVENTS_MAX} events"))
     }
 
-    fn fire_timer(&mut self, timer_ms: u64) -> Event {
+    fn fire_timer(&mut self, timer_ms: u64) -> Step {
         self.timer_ms = None;
         self.clock_ms = self.clock_ms.max(timer_ms);
-        Event::Tick
+        Step::Event(Event::Tick)
     }
 
     fn record(&mut self, line: &str) {
@@ -327,6 +611,23 @@ impl<'f> World<'f> {
             std::eprintln!("{line}");
         }
         self.digest.add(line.as_bytes());
+    }
+
+    fn note_delivered(&mut self, event: &Event) {
+        if let Event::Stored { key, result } = event {
+            self.outstanding.remove(key.as_str());
+            if result.is_err() && dirstore::is_document_key(key) && self.store.holds_legacy() {
+                self.store.failed_beside[usize::from(self.second)] = true;
+            }
+        }
+        if let Event::Stored {
+            key,
+            result: Err(_),
+        } = event
+            && let Some(id) = self.store.attempted.get(key)
+        {
+            self.store.failed_replied.insert(*id);
+        }
     }
 }
 
@@ -343,25 +644,69 @@ impl World<'_> {
         if let Some(handed) = driver.handed()
             && self.handed.last() != Some(&handed)
         {
-            self.check_handover(handed)?;
+            self.check_handover(handed, driver)?;
+            if self.handed.is_empty() {
+                self.client_len = self.handed_md_len(driver);
+                for _ in 0..self.client_steps {
+                    let gap_ms = self.drbg.draw(CLIENT_GAP_MS_MAX);
+                    self.schedule_step(gap_ms, Step::Client);
+                }
+            }
             self.handed.push(handed);
         }
+        self.take_replies(driver);
         for _ in 0..crate::driver::ACTIONS_MAX {
+            if self.marks.closed {
+                return Ok(());
+            }
             let Some(action) = driver.poll() else {
                 return Ok(());
             };
             let line = match &action {
                 Action::Write { stream, bytes } => format!("write {stream} {}", bytes.len()),
                 Action::Store { key, bytes } => format!("store {key} {}", bytes.len()),
+                Action::StoreShared { key, head, body } => {
+                    let head_len = head.as_ref().map_or(0, |head| head.len());
+                    format!("store {key} {}", head_len + body.bytes().len())
+                }
                 other => format!("{other:?}"),
             };
             self.record(&format!("{} > {line}", self.clock_ms));
-            self.act(action)?;
+            self.act(action, driver.is_usable())?;
         }
         Err("the driver queued more than its bound".to_string())
     }
 
-    fn act(&mut self, action: Action) -> Result<(), String> {
+    fn handed_md_len(&self, driver: &Driver) -> Option<u64> {
+        match driver.handed()?.source {
+            Source::Gateway { .. } => Some(self.fixture.microdescs.len() as u64),
+            Source::Cache { .. } => match &self.page.documents_at_start {
+                Some(oracle) if !driver.stored_ids().is_empty() => Some(oracle.len_bytes as u64),
+                _ => Some(self.fixture.microdescs.len() as u64),
+            },
+        }
+    }
+
+    fn take_replies(&mut self, driver: &mut Driver) {
+        for (key, ok) in driver.take_sim_replies() {
+            match key {
+                Key::Consensus => self.client_pending.remove(CONSENSUS_KEY),
+                Key::AuthCerts => self.client_pending.remove(CERTS_KEY),
+                _ => false,
+            };
+            if key != Key::Microdescs {
+                continue;
+            }
+            self.client_len = match (self.client_md, ok) {
+                (ClientMd::Append(added), true) => self.client_len.map(|len| len + added),
+                (ClientMd::Whole(len), true) => Some(len),
+                (_, false) | (ClientMd::Idle, true) => None,
+            };
+            self.client_md = ClientMd::Idle;
+        }
+    }
+
+    fn act(&mut self, action: Action, usable: bool) -> Result<(), String> {
         match action {
             Action::Open {
                 stream,
@@ -380,16 +725,18 @@ impl World<'_> {
             Action::CloseWrite { stream } => self.respond(stream)?,
             Action::Close { stream } => {
                 self.streams.remove(&stream);
-                self.queue
-                    .retain(|_, event| event_stream(event) != Some(stream));
+                self.queue.retain(|_, step| match step {
+                    Step::Event(event) => event_stream(event) != Some(stream),
+                    Step::Client => true,
+                });
             }
             Action::Load { key } => self.load(key),
-            Action::Store { key, bytes } => self.store(key, bytes)?,
+            Action::Store { key, bytes } => self.store(key, bytes, usable)?,
             Action::StoreShared { key, head, body } => {
                 let head = head.as_deref().map_or(&[][..], |head| &head[..]);
-                self.store(key, [head, body.bytes()].concat())?;
+                self.store(key, [head, body.bytes()].concat(), usable)?;
             }
-            Action::Remove { key } => return Err(format!("the driver removed {key}")),
+            Action::Remove { key } => self.remove(key)?,
             Action::WakeAt { at_ms } => self.timer_ms = Some(at_ms),
             Action::Log { span, text, .. }
                 if span == "boot" && text.starts_with("restart-wait") =>
@@ -456,9 +803,17 @@ impl World<'_> {
     }
 
     fn load(&mut self, key: &'static str) {
+        let read_fails = self
+            .plan
+            .next
+            .as_ref()
+            .and_then(|next| next.read_fails)
+            .and_then(|index| READ_KEYS.get(usize::from(index)))
+            .is_some_and(|failing| *failing == key && self.second);
         let result = match self.plan.cache {
-            Cache::ReadFails if key == CACHE_KEY => Err(StorageError),
-            _ => Ok(self.storage.get(key).cloned()),
+            _ if read_fails => Err(StorageError),
+            Cache::ReadFails if key == CACHE_KEY && !self.second => Err(StorageError),
+            _ => Ok(self.store.values.get(key).cloned()),
         };
         let delay_ms = self.delay();
         self.schedule(
@@ -469,36 +824,94 @@ impl World<'_> {
             },
         );
     }
+}
 
-    fn store(&mut self, key: &'static str, bytes: Vec<u8>) -> Result<(), String> {
+impl World<'_> {
+    fn store(&mut self, key: &'static str, bytes: Vec<u8>, usable: bool) -> Result<(), String> {
         if key == GUARDS_KEY || key == CBT_KEY {
-            self.storage.insert(key.to_string(), bytes);
+            self.store.values.insert(key.to_string(), bytes);
             let delay_ms = self.delay();
+            let key = key.to_string();
             self.schedule(
                 delay_ms,
                 Event::Stored {
-                    key: key.to_string(),
+                    key,
                     result: Ok(()),
                 },
             );
             return Ok(());
         }
-        if key != CACHE_KEY {
+        if key == CACHE_KEY {
+            return Err("the driver stored the old archive".to_string());
+        }
+        if key == FULL_KEY {
+            let len = u32::try_from(self.fixture.archive.len()).unwrap_or(0);
+            if bytes != len.to_le_bytes() && bytes != [0; 4] {
+                return Err(format!("the driver marked an archive of {bytes:?}"));
+            }
+            return self.issue(key, Some(bytes));
+        }
+        if !dirstore::is_document_key(key) {
             return Err(format!("the driver stored under {key}"));
         }
-        if bytes != self.fixture.archive {
-            return Err("the driver stored an archive no honest gateway served".to_string());
+        self.check_document(key, &bytes, usable)?;
+        if !self.marks.client_fired && self.page.documents_at_start.is_some() {
+            self.early_writes.push(key);
         }
-        if self.outcome != Some("usable") {
-            return Err("the driver stored an archive before the client was usable".to_string());
+        self.issue(key, Some(bytes))
+    }
+
+    fn remove(&mut self, key: &'static str) -> Result<(), String> {
+        if key != CACHE_KEY && key != FULL_KEY {
+            return Err(format!("the driver removed {key}"));
         }
-        let result = if self.plan.store_fails {
-            Err(StorageError)
-        } else {
-            self.storage.insert(key.to_string(), bytes);
-            Ok(())
+        self.issue(key, None)
+    }
+
+    fn issue(&mut self, key: &'static str, bytes: Option<Vec<u8>>) -> Result<(), String> {
+        if !self.outstanding.insert(key) {
+            return Err(format!(
+                "a second write to {key} went out before the first settled"
+            ));
+        }
+        self.writes_issued += 1;
+        let next = self.plan.next.clone().filter(|_| !self.second);
+        if next.as_ref().and_then(|next| next.tab_at) == Some(self.writes_issued) {
+            self.tab_write();
+        }
+        let closing = next.as_ref().and_then(|next| next.close_at) == Some(self.writes_issued);
+        if closing && !next.as_ref().is_some_and(|next| next.lands) {
+            self.marks.closed = true;
+            return Ok(());
+        }
+        let hangs = self.second
+            && self.plan.next.as_ref().and_then(|next| next.hang_at) == Some(self.writes_issued);
+        if hangs {
+            self.record(&format!("{} hang {key}", self.clock_ms));
+            return Ok(());
+        }
+        let failing = self.plan.store_fails && !self.second;
+        let ok = match bytes {
+            None if self.plan.removes_fail && !self.second => false,
+            None => {
+                self.store.values.remove(key);
+                if key == CACHE_KEY {
+                    self.marks.archive = Archive::Removed;
+                }
+                true
+            }
+            Some(_) if failing => false,
+            Some(bytes) => self.store.set(key, bytes),
         };
+        if ok && key == CONSENSUS_KEY {
+            self.marks.consensus_landed = true;
+        }
+        if closing {
+            self.marks.closed = true;
+            return Ok(());
+        }
         let delay_ms = self.delay();
+        let result = if ok { Ok(()) } else { Err(StorageError) };
         self.schedule(
             delay_ms,
             Event::Stored {
@@ -508,6 +921,255 @@ impl World<'_> {
         );
         Ok(())
     }
+
+    fn check_document(
+        &mut self,
+        key: &'static str,
+        bytes: &[u8],
+        usable: bool,
+    ) -> Result<(), String> {
+        let honest = match key {
+            CONSENSUS_KEY => Some(&self.fixture.consensus),
+            CERTS_KEY => Some(&self.fixture.certs),
+            _ => None,
+        };
+        if let Some(honest) = honest {
+            if bytes != honest.as_slice() {
+                return Err(format!(
+                    "the driver stored a {key} no honest gateway served"
+                ));
+            }
+            return self.check_early(key, usable);
+        }
+        let index = dirstore::md_index(key).ok_or("an unknown key")?;
+        let (id, prev, offset) =
+            store::read_header(bytes).ok_or_else(|| format!("{key} has no segment header"))?;
+        self.store.attempted.insert(key.to_string(), id);
+        if index == 0 {
+            self.check_first(key, bytes, usable)?;
+        }
+        if index == 0 && (prev != NO_SEGMENT || offset != 0) {
+            return Err(format!("{key} follows a segment"));
+        }
+        let shared = MD_KEYS.iter().filter(|other| **other != key).any(|other| {
+            self.store
+                .values
+                .get(*other)
+                .and_then(|value| store::read_header(value))
+                .is_some_and(|(held, _, _)| held == id)
+        });
+        if shared {
+            return Err(format!("{key} reuses the id of another stored segment"));
+        }
+        if index > 0 && (prev == NO_SEGMENT || self.store.failed_replied.contains(&prev)) {
+            return Err(format!(
+                "{key} follows a segment whose write the driver was told had failed"
+            ));
+        }
+        let overwrites = self
+            .store
+            .values
+            .get(key)
+            .and_then(|value| store::read_header(value))
+            .is_some_and(|(held, _, _)| held == prev);
+        if index > 0 && overwrites {
+            return Err(format!("{key} overwrote the segment it follows"));
+        }
+        Ok(())
+    }
+
+    fn check_early(&self, key: &'static str, usable: bool) -> Result<(), String> {
+        if !usable && !self.client_keys.contains(key) {
+            return Err(format!(
+                "the driver stored {key} before the client was usable"
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_first(&self, key: &'static str, bytes: &[u8], usable: bool) -> Result<(), String> {
+        if contains(
+            &bytes[SEGMENT_HEADER_LEN..],
+            &self.fixture.changed_microdesc,
+        ) {
+            return Err(format!(
+                "{key} holds a microdescriptor whose digest no relay lists"
+            ));
+        }
+        let fold = self
+            .page
+            .documents_at_start
+            .as_ref()
+            .is_some_and(|oracle| oracle.ids.len() >= dirstore::FOLD_AT);
+        if fold {
+            return Ok(());
+        }
+        self.check_early(key, usable)
+    }
+
+    fn tab_write(&mut self) {
+        let Some(oracle) = self.store.chain() else {
+            return;
+        };
+        let Some(key) = MD_KEYS.get(oracle.ids.len()) else {
+            return;
+        };
+        let body = self.md_run();
+        let header = dirstore::Header {
+            id: self.drbg.draw(u64::MAX) | 1,
+            prev: *oracle.ids.last().expect("a chain has a first segment"),
+            offset: oracle.len_bytes as u64,
+        };
+        self.record(&format!("{} tab {key} {}", self.clock_ms, body.len()));
+        self.store.set(key, dirstore::segment(header, &body));
+    }
+
+    fn md_run(&mut self) -> Vec<u8> {
+        let starts = &self.fixture.md_starts;
+        let first = usize::try_from(self.drbg.draw(starts.len() as u64)).unwrap_or(0);
+        let count = 1 + usize::try_from(self.drbg.draw(MD_RUN_MAX)).unwrap_or(0);
+        let start = starts[first];
+        let end = starts
+            .get(first + count)
+            .copied()
+            .unwrap_or(self.fixture.microdescs.len());
+        self.fixture.microdescs[start..end].to_vec()
+    }
+
+    fn client_write(&mut self, driver: &mut Driver) {
+        self.marks.client_fired = true;
+        let output = match self.drbg.draw(12) {
+            10 => Output::Load {
+                key: [Key::Consensus, Key::AuthCerts][usize::from(self.drbg.draw(2) == 1)],
+            },
+            11 => Output::Load {
+                key: Key::Microdescs,
+            },
+            0 if !self.client_pending.insert(CONSENSUS_KEY) => return,
+            1 if !self.client_pending.insert(CERTS_KEY) => return,
+            0 => {
+                self.client_keys.insert(CONSENSUS_KEY);
+                Output::Store {
+                    key: Key::Consensus,
+                    bytes: self.fixture.consensus.clone(),
+                }
+            }
+            1 => {
+                self.client_keys.insert(CERTS_KEY);
+                Output::Store {
+                    key: Key::AuthCerts,
+                    bytes: self.fixture.certs.clone(),
+                }
+            }
+            _ if self.client_md != ClientMd::Idle => return,
+            2 => {
+                self.client_keys.insert(MD_KEYS[0]);
+                self.client_md = ClientMd::Whole(self.fixture.microdescs.len() as u64);
+                Output::Store {
+                    key: Key::Microdescs,
+                    bytes: self.fixture.microdescs.clone(),
+                }
+            }
+            _ => {
+                let Some(offset_bytes) = self.client_len else {
+                    return;
+                };
+                let bytes = self.md_run();
+                self.client_md = ClientMd::Append(bytes.len() as u64);
+                Output::Append {
+                    key: Key::Microdescs,
+                    offset_bytes,
+                    bytes,
+                }
+            }
+        };
+        let line = match &output {
+            Output::Append {
+                offset_bytes,
+                bytes,
+                ..
+            } => format!("append {offset_bytes} {}", bytes.len()),
+            Output::Store { key, bytes } => format!("client store {key:?} {}", bytes.len()),
+            Output::Load { key } => format!("client load {key:?}"),
+            _ => String::new(),
+        };
+        self.record(&format!("{} {line}", self.clock_ms));
+        driver.sim_client_output(self.clock_ms, output);
+    }
+}
+
+fn first_store(plan: &Plan, fixture: &Fixture) -> Store {
+    let mut store = Store::new();
+    match plan.cache {
+        Cache::Intact | Cache::ReadFails => {
+            store.set(CACHE_KEY, fixture.archive.clone());
+        }
+        Cache::Corrupt => {
+            store.set(CACHE_KEY, fixture.corrupt_consensus.clone());
+        }
+        Cache::Absent => {}
+    }
+    store.quota_bytes = plan.quota_bytes;
+    if let Some(beside) = plan.quota_beside {
+        let documents = fixture.consensus.len()
+            + fixture.certs.len()
+            + fixture.microdescs.len()
+            + SEGMENT_HEADER_LEN;
+        let share = documents as u64 * beside / QUOTA_BESIDE_SCALE;
+        store.quota_bytes = Some(fixture.archive.len() + usize::try_from(share).unwrap_or(0));
+    }
+    store
+}
+
+fn start_page(store: &Store, next: &Next, fixture: &Fixture, window_ok: bool) -> Page {
+    let mut read = Store::new();
+    read.values = store.values.clone();
+    if let Some(failing) = next
+        .read_fails
+        .and_then(|index| READ_KEYS.get(usize::from(index)))
+    {
+        read.values.remove(*failing);
+    }
+    let has_documents = read.values.contains_key(CONSENSUS_KEY);
+    let whole = has_documents
+        && read
+            .values
+            .get(CERTS_KEY)
+            .is_some_and(|certs| !certs.is_empty())
+        && read.chain().is_some();
+    let documents = whole.then(|| read.judge_documents(fixture));
+    let archive = read
+        .values
+        .get(CACHE_KEY)
+        .map(|legacy| *legacy == fixture.archive);
+    let held = match (documents, archive) {
+        (Some(Held::Good), _) | (None, Some(true)) => Held::Good,
+        (Some(_), Some(true)) => Held::Spoiled,
+        (Some(documents), _) => documents,
+        (None, None) if has_documents => Held::Spoiled,
+        (None, Some(false)) => Held::Bad,
+        (None, None) => Held::Nothing,
+    };
+    let documents_at_start = has_documents.then(|| read.chain()).flatten();
+    let held_len = |key: &str| read.values.get(key).map_or(0, Vec::len);
+    let documents_len = documents_at_start
+        .as_ref()
+        .map(|oracle| held_len(CONSENSUS_KEY) + held_len(CERTS_KEY) + oracle.len_bytes);
+    Page {
+        held,
+        window_ok,
+        legacy_at_start: store.holds_legacy(),
+        mark_fits: true,
+        documents_at_start,
+        documents_len,
+    }
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty()
+        && haystack
+            .windows(needle.len())
+            .any(|window| window == needle)
 }
 
 fn event_stream(event: &Event) -> Option<StreamId> {
@@ -562,6 +1224,14 @@ impl World<'_> {
         Ok(())
     }
 
+    fn live(&self) -> bool {
+        self.page.held == Held::Good && self.page.window_ok
+    }
+
+    fn may_use_store(&self) -> bool {
+        matches!(self.page.held, Held::Good | Held::Spoiled) && self.page.window_ok
+    }
+
     fn respond(&mut self, stream: StreamId) -> Result<(), String> {
         let Some(open) = self.streams.get(&stream) else {
             return Ok(());
@@ -572,30 +1242,46 @@ impl World<'_> {
         if !request.contains(&expected_host) || !request.ends_with("\r\n\r\n") {
             return Err(format!("a malformed request: {request:?}"));
         }
-        let response = if request.starts_with("GET /metadata.json HTTP/1.1\r\n") {
+        let gateway = open.gateway;
+        let (route, response) = if request.starts_with("GET /metadata.json HTTP/1.1\r\n") {
             self.asked_metadata.insert(open.gateway);
-            self.fixture.metadata(fault)
+            (Route::Metadata, self.fixture.metadata(fault))
         } else if request.starts_with("GET /bootstrap.zip.zst HTTP/1.1\r\n") {
             if !self.asked_metadata.contains(&open.gateway) {
                 return Err("the archive was asked for before the metadata".to_string());
             }
-            if self.plan.cache == Cache::Intact && !self.plan.stale {
+            if self.live() && self.handed.is_empty() {
                 return Err(
                     "the archive was fetched while a live stored directory was held".to_string(),
                 );
             }
-            self.fixture.archive_response(fault)
+            (Route::Archive, self.fixture.archive_response(fault))
         } else {
             return Err(format!("an unknown request: {request:?}"));
         };
         if fault == Fault::Silent {
             return Ok(());
         }
-        self.deliver(stream, fault, &response);
+        let end_ms = self.deliver(stream, fault, &response);
+        if fault == Fault::Laggard {
+            self.judge_lag(gateway, route, end_ms);
+        }
         Ok(())
     }
 
-    fn deliver(&mut self, stream: StreamId, fault: Fault, response: &[u8]) {
+    fn judge_lag(&mut self, gateway: u8, route: Route, end_ms: u64) {
+        let timeout_ms = match route {
+            Route::Metadata => crate::driver::METADATA_TIMEOUT_MS,
+            Route::Archive => crate::driver::ARCHIVE_TIMEOUT_MS,
+        };
+        if end_ms + LAG_MARGIN_MS < timeout_ms {
+            self.lag_in_time.insert((gateway, route));
+        } else if end_ms < timeout_ms + LAG_MARGIN_MS {
+            self.lag_unsure = true;
+        }
+    }
+
+    fn deliver(&mut self, stream: StreamId, fault: Fault, response: &[u8]) -> u64 {
         let cut = match fault {
             Fault::ResetMidway => response.len() / 2,
             _ => response.len(),
@@ -624,6 +1310,7 @@ impl World<'_> {
             Event::Ended { stream }
         };
         self.schedule(at_ms + 1, last);
+        at_ms + 1
     }
 }
 
@@ -655,18 +1342,18 @@ impl World<'_> {
         self.plan.gateways[index]
     }
 
-    fn check_handover(&self, handed: Handed) -> Result<(), String> {
+    fn check_handover(&self, handed: Handed, driver: &Driver) -> Result<(), String> {
         let fault = self.fault_of(handed.source);
         if !fault.passes_metadata() {
             return Err(format!("a hand-over through a {fault:?} gateway"));
         }
-        let cache_ok =
-            matches!(self.plan.cache, Cache::Intact | Cache::Corrupt) && !self.plan.stale;
+        let cache_ok = self.page.held != Held::Nothing && self.page.window_ok;
         match handed.source {
             Source::Cache { .. } if !cache_ok => Err(format!(
-                "a {:?} stored directory was handed over (stale {})",
-                self.plan.cache, self.plan.stale
+                "a {:?} stored directory was handed over (in its window {})",
+                self.page.held, self.page.window_ok
             )),
+            Source::Cache { .. } => self.check_chain(driver),
             Source::Gateway { .. }
                 if !(fault.serves()
                     || matches!(
@@ -678,14 +1365,41 @@ impl World<'_> {
                     "a directory from a {fault:?} gateway was handed over"
                 ))
             }
-            Source::Cache { .. } | Source::Gateway { .. } => Ok(()),
+            Source::Gateway { .. } => Ok(()),
         }
     }
 
-    fn check_usable(&self, handed: Handed) -> Result<(), String> {
+    fn check_chain(&self, driver: &Driver) -> Result<(), String> {
+        let expected = self
+            .page
+            .documents_at_start
+            .as_ref()
+            .map(|oracle| oracle.ids.as_slice())
+            .unwrap_or_default();
+        let handed = driver.stored_ids();
+        if !handed.is_empty() && handed != expected {
+            return Err(format!(
+                "the driver assembled segments {handed:x?} where the stored chain is {expected:x?}"
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_usable(&self, handed: Handed, driver: &Driver) -> Result<(), String> {
+        let on_documents = !driver.stored_ids().is_empty();
+        let expected_len = match handed.source {
+            Source::Cache { .. } if on_documents => self.page.documents_len,
+            _ => Some(self.fixture.archive.len()),
+        };
+        if expected_len != usize::try_from(handed.summary.archive_len).ok() {
+            return Err(format!(
+                "handed {} bytes, expected {expected_len:?}",
+                handed.summary.archive_len
+            ));
+        }
         let fault = self.fault_of(handed.source);
         let honest = match handed.source {
-            Source::Cache { .. } => self.plan.cache == Cache::Intact,
+            Source::Cache { .. } => self.may_use_store(),
             Source::Gateway { .. } => fault.serves_usable() || fault == Fault::Laggard,
         };
         if !honest {
@@ -694,27 +1408,113 @@ impl World<'_> {
                 handed.source
             ));
         }
-        let summary = handed.summary;
-        let archive_len = u32::try_from(self.fixture.archive.len()).unwrap_or(u32::MAX);
         let valid_until_s = i64::try_from(self.fixture.valid_until_s).unwrap_or(i64::MAX);
-        if summary.archive_len != archive_len || summary.valid_until_s != valid_until_s {
+        if handed.summary.valid_until_s != valid_until_s {
             return Err(format!(
-                "handed {summary:?}, expected {archive_len} bytes until {valid_until_s}"
+                "handed {:?}, expected a directory valid until {valid_until_s}",
+                handed.summary
+            ));
+        }
+        Ok(())
+    }
+
+    fn storage_settled(&self) -> bool {
+        !self.queue.values().any(|step| {
+            matches!(
+                step,
+                Step::Client | Step::Event(Event::Stored { .. } | Event::Loaded { .. })
+            )
+        })
+    }
+
+    fn check_writes(&self, driver: &Driver) -> Result<(), String> {
+        let on_documents = matches!(
+            driver.handed().map(|handed| handed.source),
+            Some(Source::Cache { .. })
+        ) && !driver.stored_ids().is_empty();
+        if on_documents {
+            let fold = self
+                .page
+                .documents_at_start
+                .as_ref()
+                .is_some_and(|oracle| oracle.ids.len() >= dirstore::FOLD_AT);
+            let allowed: &[&str] = if fold { &[MD_KEYS[0]] } else { &[] };
+            if self.early_writes.as_slice() != allowed {
+                return Err(format!(
+                    "a page on stored documents wrote {:?} before anything new",
+                    self.early_writes
+                ));
+            }
+        }
+        let archive_unread = self
+            .plan
+            .next
+            .as_ref()
+            .and_then(|next| next.read_fails)
+            .and_then(|index| READ_KEYS.get(usize::from(index)))
+            == Some(&CACHE_KEY);
+        let learned =
+            !self.plan.store_fails && !archive_unread && self.page.mark_fits && self.page.window_ok;
+        if self.second && learned && self.store.failed_beside == [true, true] {
+            return Err(String::from(
+                "the documents failed beside the archive on both pages: a loop of failing writes",
+            ));
+        }
+        let missing = driver.sim_missing();
+        if let Some(key) = missing
+            .iter()
+            .find(|key| on_documents && matches!(key, Key::Consensus | Key::AuthCerts))
+        {
+            return Err(format!("the client was told the stored {key:?} is missing"));
+        }
+        if driver.sim_reload_asked() && self.storage_settled() {
+            return Err(String::from(
+                "the client's microdescriptor reload was never answered",
+            ));
+        }
+        let removal_failed = self.plan.removes_fail && !self.second;
+        let replaced =
+            self.marks.consensus_landed || (on_documents && self.outcome == Some("usable"));
+        if self.page.legacy_at_start
+            && replaced
+            && !removal_failed
+            && !self.outstanding.contains(CACHE_KEY)
+            && self.store.holds_legacy()
+            && self.storage_settled()
+        {
+            return Err("the old archive was left beside the stored documents".to_string());
+        }
+        if self.marks.archive == Archive::Removed
+            && !self.marks.closed
+            && !self.outstanding.contains(FULL_KEY)
+            && self.store.values.contains_key(FULL_KEY)
+            && !self.store.holds_legacy()
+            && self.storage_settled()
+        {
+            return Err(String::from(
+                "the full mark outlived the archive it describes",
             ));
         }
         Ok(())
     }
 
     fn check(&self, driver: &Driver) -> Result<Verdict, String> {
-        let cache_live = self.plan.cache == Cache::Intact && !self.plan.stale;
+        let live = self.live();
         let gateways = &self.plan.gateways;
-        let laggard = gateways.contains(&Fault::Laggard);
-        let any_metadata = gateways
-            .iter()
-            .any(|fault| fault.passes_metadata() && *fault != Fault::Laggard);
-        let any_serves = gateways.iter().any(|fault| fault.serves_usable());
-        let expect_usable = (cache_live && any_metadata) || any_serves;
+        let laggard = self.lag_unsure;
+        let lag = |route: Route| self.lag_in_time.iter().any(|&(_, lagged)| lagged == route);
+        let lag_serves = self.lag_in_time.iter().any(|&(gateway, route)| {
+            route == Route::Archive && self.lag_in_time.contains(&(gateway, Route::Metadata))
+        });
+        let any_metadata = lag(Route::Metadata)
+            || gateways
+                .iter()
+                .any(|fault| fault.passes_metadata() && *fault != Fault::Laggard);
+        let any_serves = (lag_serves || gateways.iter().any(|fault| fault.serves_usable()))
+            && self.page.window_ok;
+        let expect_usable = (live && any_metadata) || any_serves;
         let digest = self.digest.0;
+        self.check_writes(driver)?;
         if let Some(Some(error)) = self.calls.get(&CALL_USABLE)
             && matches!(error, FetchError::Unavailable)
         {
@@ -730,7 +1530,7 @@ impl World<'_> {
             ));
         }
         match (self.outcome, driver.handed()) {
-            (Some("usable"), Some(handed)) => self.check_usable(handed)?,
+            (Some("usable"), Some(handed)) => self.check_usable(handed, driver)?,
             (Some("usable"), None) => return Err("usable with nothing handed over".to_string()),
             _ if laggard => return Ok(Verdict::Inconclusive { digest }),
             (Some("network-error"), _) if !expect_usable => {}
@@ -740,7 +1540,11 @@ impl World<'_> {
                 ));
             }
         }
-        if self.outcome == Some("usable") && !expect_usable && !laggard {
+        let on_store = matches!(
+            driver.handed().map(|handed| handed.source),
+            Some(Source::Cache { .. })
+        ) && self.may_use_store();
+        if self.outcome == Some("usable") && !expect_usable && !laggard && !on_store {
             return Err("usable where no gateway could serve".to_string());
         }
         if laggard {

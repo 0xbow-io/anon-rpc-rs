@@ -5,7 +5,10 @@ use anon_rpc_tor_wasm::sim::http::judge_http;
 use anon_rpc_tor_wasm::sim::stall::judge_stall;
 use anon_rpc_tor_wasm::sim::{Fault, Fixture, Plan, Verdict, judge, judge_plan};
 
-const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 13, 14, 23, 32, 45, 68, 91];
+const SEEDS: &[u64] = &[
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 13, 14, 16, 17, 19, 23, 25, 27, 28, 32, 36, 45, 68, 91, 94, 95, 97,
+    125, 1187, 1701, 1705, 2161, 3234,
+];
 const HTTP_SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const STALL_SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7];
 

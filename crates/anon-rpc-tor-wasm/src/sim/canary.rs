@@ -21,7 +21,55 @@ pub const CANARIES: &[Canary] = &[
     },
     Canary {
         name: "accept-stale-cache",
-        sentence: "A stored directory past its valid-until time is used.",
+        sentence: "A stored directory past the client's tolerance after its valid-until time is used.",
+    },
+    Canary {
+        name: "wasm-dir-ignores-stored",
+        sentence: "A page always fetches the gateway's archive, whatever directory it stored.",
+    },
+    Canary {
+        name: "wasm-dir-keeps-archive",
+        sentence: "The old archive stays in storage after the documents replace it.",
+    },
+    Canary {
+        name: "wasm-dir-trusts-mixed-segment",
+        sentence: "A microdescriptor segment joins the chain without following the one before it.",
+    },
+    Canary {
+        name: "wasm-dir-appends-past-bound",
+        sentence: "An append past the last segment key overwrites the last segment.",
+    },
+    Canary {
+        name: "wasm-dir-rewrites-stored",
+        sentence: "A page that loaded stored documents writes them all again.",
+    },
+    Canary {
+        name: "wasm-dir-advances-on-failed-write",
+        sentence: "A refused segment write still moves the chain, so the next append follows a segment storage never held.",
+    },
+    Canary {
+        name: "wasm-dir-seeds-consensus-early",
+        sentence: "The consensus is written before md.0 and the certificates are confirmed, so a page that closes or fails there leaves an incomplete set.",
+    },
+    Canary {
+        name: "wasm-dir-seeds-beside-mark",
+        sentence: "A page seeds the documents again beside an archive where they already failed to fit.",
+    },
+    Canary {
+        name: "wasm-dir-reload-waits-on-writes",
+        sentence: "A microdescriptor reload waits for the segment writes, so a write that never settles holds a refresh back.",
+    },
+    Canary {
+        name: "wasm-dir-refetches-stored",
+        sentence: "A boot retry on stored documents fetches the consensus and certificates again instead of reading them.",
+    },
+    Canary {
+        name: "wasm-dir-settles-orphan",
+        sentence: "A refused client's late write completion settles the next client's write to the same key.",
+    },
+    Canary {
+        name: "wasm-dir-keeps-mark",
+        sentence: "The full mark stays in storage after the archive it describes is removed.",
     },
     Canary {
         name: "ignore-deadline",

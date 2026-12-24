@@ -389,6 +389,29 @@ share. An exit answers late, stays silent or drops the stream. Each
 stalled handshake must end at its limit, and each client wake time must
 be kept.
 
+Most world seeds draw a second page that runs on the first page's
+storage. It opens in one of four windows: before the consensus is fresh,
+in the refresh window, after valid-until within the tolerance, and past
+the tolerance. Its plan may close the first page at a seeded write, with
+or without that write landing; write a stray segment at a seeded write;
+set a storage quota, or one that holds the archive but not the documents
+beside it; fail the first page's removals; fail one read on the second
+page; leave one of its writes unsettled for good; spoil one stored value
+with garbage, an old tag, a truncation or a forged link; and send fewer
+than `CLIENT_WRITES_MAX` client writes through `Driver::sim_client_output`.
+Each page must use only stored documents it may trust, hand over the
+length it loaded, write no document before the client is usable unless
+the client asks or a fold runs, never append past `SEGMENTS_MAX` or
+advance the chain on a failed write, never tell the client a stored
+consensus or certificate is missing, answer every microdescriptor reload,
+never leave the old archive beside a stored consensus unless its
+removal failed, and never keep the mark after its archive is removed.
+The second page must find the archive or a complete set wherever the
+first page started on a usable archive, or fetched one that the base
+would have stored, and the documents may not fail beside the same
+archive on both pages. The oracle parses segment headers with a parser
+of its own.
+
 The burst seeds in `interop`, a workspace of its own with `rustls` and
 the `h2` crate's server, open up to 71 HTTPS calls at once over up to three
 isolation keys and seven origins through `sim::burst::judge_burst`. Each
