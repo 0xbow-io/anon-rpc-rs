@@ -2,7 +2,7 @@
 
 Anonymized HTTP for Flutter apps on iOS, Android, and macOS. `AnonRpcWorker` gives Dart code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): start it with `AnonRpcWorker.tor()`, optionally await `ready`, fetch, pull logs, and `close()`. The worker sends every request over a native Tor client in your app, from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
 
-Worker bundles, which a specifier address names, run only in the browser lanes, such as the browser harness, so this package has no address or bundle constructor. The native bundle host can return if a network publishes a bundle that needs no WebAssembly.
+Worker bundles, which a specifier address names, run only in the browser harnesses, so this package has no address or bundle constructor.
 
 The package requires Flutter 3.47.0 or later and Dart 3.13 or a later Dart 3 release. Its prebuilt libraries target the minimums of Flutter 3.47.8:
 
@@ -82,17 +82,7 @@ A request body is a `List<int>` or `String`, which a redirect can resend, or a `
 
 ## package:http
 
-The package [`anon_rpc_rs_http`](../flutter_http/) adapts a worker to `package:http`, for code written against `http.Client`. It is a separate package so that this one depends on no HTTP library. Its asset, `anon-rpc-rs-flutter-http-0.4.0-beta.4.tar.gz`, extracts beside this package's:
-
-```yaml
-dependencies:
-  anon_rpc_rs:
-    path: vendor/anon-rpc-rs-flutter-0.4.0-beta.4
-  anon_rpc_rs_http:
-    path: vendor/anon-rpc-rs-flutter-http-0.4.0-beta.4
-```
-
-With `package:anon_rpc_rs_http/anon_rpc_rs_http.dart` imported, `worker.client` is a `package:http` client over the worker. It streams request bodies, honors the `abortTrigger` of an `AbortableRequest`, maps `followRedirects: false` to `Redirect.manual`, and wraps failures as `ClientException` (`RequestAbortedException` when `abortTrigger` completes). A failure the worker reports is an `AnonRpcClientException`, which carries the `code`, `workerCode`, and `details` of the `AnonRpcException`. Closing the client leaves the worker open.
+The package [`anon_rpc_rs_http`](../flutter_http/) adapts a worker to `package:http`, for code written against `http.Client`. It's a separate package so that this one depends on no HTTP library. Its README describes how to install it beside this package and how its client maps requests and failures.
 
 ## Replacing workers and pools
 
@@ -106,7 +96,7 @@ Both types run in the Rust crate, which replaces a worker by the route-health ru
 Both types supervise each call:
 
 - **Call deadline.** `callTimeout` runs from the worker being ready to the end of the response body. A call with no response head by then fails with `timeout`, and counts against the route if it has no `isolationKey`; a body still open then fails with `timeout`, and the worker stays.
-- **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `isTorExitFailure`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, set `redirect` to `Redirect.manual` or `Redirect.error` on the first attempt and on every resend.
+- **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `isTorExitFailure`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one might have arrived, so for a call that is not safe to repeat, set `redirect` to `Redirect.manual` or `Redirect.error` on the first attempt and on every resend.
 - **Start failures.** A start that fails retires its worker, and the next call starts another.
 
 A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.
@@ -117,7 +107,7 @@ Failures are `AnonRpcException` errors whose `code` is an `ErrorCode` from the s
 
 `acceptLog()` returns the worker's log entries one at a time. Entries retained before `close()` stay readable after it; then `acceptLog()` fails with `ErrorCode.closed`. Up to 1,000 undelivered entries are kept.
 
-`AnonRpcWorker.tor(stateDirectory:, cacheDirectory:)` sets the directories the Tor client uses. They default to `anon-rpc/tor-state` in the app's data directory and `anon-rpc/tor-cache` in the cache directory, the same directories as the Swift SDK on iOS and macOS. Workers in one process on the same pair of directories share one Tor client, which closes with the last of them, and each still builds its own circuits and connections. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
+`AnonRpcWorker.tor(stateDirectory:, cacheDirectory:)` sets the directories the Tor client uses. They default to `anon-rpc/tor-state` under the app's data directory and `anon-rpc/tor-cache` under its cache directory. On Android those are the no-backup and cache directories that the Kotlin SDK uses, and on iOS and macOS the directories that the Swift SDK uses. Workers in one process on the same pair of directories share one Tor client, which closes with the last of them, and each still builds its own circuits and connections. Each worker is a separate isolation group, so use one worker for each identity that must stay unlinkable.
 
 Calls never block the calling isolate. One helper isolate waits on the library's completion queue for every pending call and body read, and ends a second after the last one finishes. A streamed upload writes from an isolate of its own.
 
