@@ -433,14 +433,21 @@ fn committed_burst_seeds_hold_replay_and_catch_every_canary() {
 }
 
 #[test]
-#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds"]
+#[ignore = "a hunt: SIM_FROM and SIM_COUNT pick the seeds, SIM_CANARY arms a canary"]
 fn hunt() {
     let from: u64 = std::env::var("SIM_FROM").map_or(0, |value| value.parse().expect("SIM_FROM"));
     let count: u64 =
         std::env::var("SIM_COUNT").map_or(256, |value| value.parse().expect("SIM_COUNT"));
+    let canary = std::env::var("SIM_CANARY").ok();
+    arm(canary.as_deref());
     let failures: Vec<String> = (from..from + count)
-        .filter_map(|seed| run(seed).err())
+        .filter_map(|seed| {
+            run(seed)
+                .err()
+                .map(|failure| format!("seed {seed}: {failure}"))
+        })
         .collect();
+    arm(None);
     println!("{count} seeds: {} failed", failures.len());
     assert!(failures.is_empty(), "{failures:#?}");
 }

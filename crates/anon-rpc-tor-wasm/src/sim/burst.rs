@@ -33,6 +33,7 @@ pub const STEP_MS_MAX: u64 = 40;
 pub const LOSE_ONE_IN: u64 = 2;
 pub const LATE_CALLS: usize = 2;
 pub const WIDE_ONE_IN: u64 = 16;
+pub const ABANDON_ONE_IN: u64 = 4;
 
 const SERVERS: [Server; 13] = [
     Server::Http2,
@@ -95,6 +96,7 @@ pub struct BurstPlan {
     pub servers: Vec<Server>,
     pub impostors: bool,
     pub piece_bytes_max: u64,
+    pub abandon: bool,
 }
 
 impl BurstPlan {
@@ -123,6 +125,7 @@ impl BurstPlan {
             servers,
             impostors: drbg.draw(2) == 0,
             piece_bytes_max: 1 + drbg.draw(PIECE_BYTES_MAX),
+            abandon: drbg.draw(ABANDON_ONE_IN) == 0,
         }
     }
 
@@ -144,6 +147,7 @@ impl BurstPlan {
             servers: vec![Server::Http2; usize::from(filled)],
             impostors: false,
             piece_bytes_max: 1 + drbg.draw(PIECE_BYTES_MAX),
+            abandon: false,
         }
     }
 
@@ -495,6 +499,10 @@ impl World<'_> {
                 };
                 self.router.now_ms = self.router.now_ms.max(at_ms);
                 self.digest.add(format!("wake {at_ms}").as_bytes());
+                if self.plan.abandon && !self.late.is_empty() {
+                    self.router.tick(&mut out);
+                    self.settle(core::mem::take(&mut out))?;
+                }
                 self.fetch_late(&mut out);
                 self.router.tick(&mut out);
                 self.settle(out)?;
@@ -568,7 +576,9 @@ impl World<'_> {
         if !self.late.is_empty() {
             self.first_wave_conns = self.first_wave_conns.min(self.accepted());
         }
-        if !self.late.is_empty() {
+        if !self.late.is_empty() && self.plan.abandon {
+            self.cancel_all(out);
+        } else if !self.late.is_empty() {
             self.cancel_one(out);
         }
         for call in core::mem::take(&mut self.late) {
@@ -614,6 +624,16 @@ impl World<'_> {
             .cancel(CallId::try_from(index).unwrap_or(CallId::MAX), out);
     }
 
+    fn cancel_all(&mut self, out: &mut Vec<Action>) {
+        for index in 0..self.outcomes.len() {
+            if self.outcomes[index] == Outcome::Pending {
+                self.outcomes[index] = Outcome::Cancelled;
+                self.router
+                    .cancel(CallId::try_from(index).unwrap_or(CallId::MAX), out);
+            }
+        }
+    }
+
     fn judge_quiet(&self) -> Result<(), String> {
         for (index, quiet) in &self.quiet_at_late {
             for id in quiet {
@@ -624,7 +644,7 @@ impl World<'_> {
                     .any(|body| tag(body) == Some(*index));
                 if rode {
                     return Err(format!(
-                        "call {index} joined connection {id}, quiet for {PING_QUIET_MS} ms with calls open"
+                        "call {index} joined connection {id}, quiet for {PING_QUIET_MS} ms with calls open or a PING unanswered"
                     ));
                 }
             }

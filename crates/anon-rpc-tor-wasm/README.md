@@ -168,8 +168,9 @@ the server picks `h2`, with the native client's rules:
   first, and `HTTP1_MEMORY_MAX` (1,024) in all. Below that total, what
   one key offers and shares depends only on that key's calls.
 - A shared connection takes a new call while it isn't going away, holds
-  fewer than `QUEUED_MAX` waiting calls, and has heard from the server in
-  the last `PING_QUIET_MS` (15 s) while it carries calls. Calls past the
+  fewer than `QUEUED_MAX` waiting calls, has heard from the server in
+  the last `PING_QUIET_MS` (15 s) while it carries calls, and has no PING
+  unanswered, even after its calls were cancelled. Calls past the
   server's stream limit wait on the connection and open in order.
 - An HTTP/2 connection that holds a call and hears nothing for 15 s
   sends a PING; after 30 s of quiet, its calls fail with code `timeout`
@@ -266,13 +267,16 @@ offer `h2`, and a later call must not wait on a handshake where its origin
 already chose HTTP/1.1. At the first timer of the first wave, `LATE_CALLS`
 more calls go out, and none may join a connection that has carried calls
 in silence for `PING_QUIET_MS`; at the same moment one pending call is
-cancelled. No call on an HTTP/2 connection may stay pending. Each isolation key and origin must check the chain
+cancelled. One plan in `ABANDON_ONE_IN` (4) lets the timer send its PINGs
+first and cancels every pending call, and the late calls then may not join
+a connection whose PING is unanswered. No call on an HTTP/2 connection may stay pending. Each isolation key and origin must check the chain
 exactly once in a burst while they fit in `KNOWN_CHAINS_MAX`; past it, an
 evicted chain is checked again, never more often than handshakes run.
 Later waves take the idle connections back, and each idle connection must
 hold at most `IDLE_WIRE_BYTES_MAX` (HTTP/1.1) or `IDLE_SHARED_BYTES_MAX`
 (HTTP/2), which the test measures with a counting allocator. The `PEER_CANARIES`
 need a TLS peer, so these seeds catch them. To hunt,
-run the ignored `hunt` test with `SIM_FROM` and `SIM_COUNT`. `SIM_SHRINK`
+run the ignored `hunt` test with `SIM_FROM` and `SIM_COUNT`, and
+`SIM_CANARY` to arm one canary. `SIM_SHRINK`
 shrinks a failing plan, `SIM_TRACE` prints the event trace, and
 `find_seeds` picks new seeds for the canaries.
