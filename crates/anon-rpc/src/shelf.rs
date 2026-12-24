@@ -25,6 +25,8 @@ pub(crate) const SHELF_MAX: usize = 64;
 pub(crate) const WORKERS_ON_A_THREAD_MAX: usize = 64;
 pub(crate) const KNOWN_CHAINS_MAX: usize = 16;
 pub(crate) const LINKS_MAX: usize = 64;
+pub(crate) const CONNECTING_PER_KEY_MAX: usize = 64;
+pub(crate) const CONNECTING_MAX: usize = 1024;
 pub(crate) const WAITERS_MAX: u32 = 64;
 
 #[derive(Clone)]
@@ -341,7 +343,7 @@ impl Shelf {
             if let Some(at) = found {
                 mine.ways.swap_remove(at);
             }
-            if mine.ways.len() >= LINKS_MAX && !evict(&mut mine.ways) {
+            if !room_to_connect(&mut mine.ways, origin) {
                 return None;
             }
             let (sender, waiters) = mpsc::channel(WAITERS_MAX);
@@ -370,6 +372,9 @@ impl Shelf {
                     && matches!(kept.way, Way::Connecting(_, id) if id == lead)
             })?;
             let kept = mine.ways.swap_remove(at);
+            if !room_to_remember(&mut mine.ways) {
+                return None;
+            }
             let way = match kept.way {
                 Way::Connecting(sender, _) => Way::Lone(sender),
                 way => way,
@@ -396,7 +401,7 @@ impl Shelf {
             };
             mine.ways.retain(|kept| !same_way(core, kept, origin));
             if let Some(way) = way
-                && (mine.ways.len() < LINKS_MAX || evict(&mut mine.ways))
+                && room_to_remember(&mut mine.ways)
             {
                 mine.ways.push(Kept {
                     origin: origin.clone(),
@@ -405,8 +410,8 @@ impl Shelf {
                 });
             }
             assert!(
-                mine.ways.len() <= LINKS_MAX,
-                "a shelf keeps at most LINKS_MAX ways"
+                mine.ways.len() <= LINKS_MAX + CONNECTING_MAX,
+                "a shelf keeps at most LINKS_MAX settled ways and CONNECTING_MAX handshakes"
             );
             gone
         });
@@ -513,6 +518,26 @@ fn join(waiters: &mpsc::Sender<Waiter>) -> Option<Link> {
     let mut offered = Some(waiter);
     let handed = waiters.try_send(&mut offered);
     (matches!(handed, Poll::Ready(Ok(()))) && offered.is_none()).then_some(Link::Join(joined))
+}
+
+fn room_to_connect(ways: &mut Vec<Kept>, origin: &Origin) -> bool {
+    if sim_canary!("shelf-ways-cross-keys") {
+        return ways.len() < LINKS_MAX || evict(ways);
+    }
+    let connecting = ways.iter().filter(|kept| is_connecting(kept));
+    let (keyed, all) = connecting.fold((0, 0), |(keyed, all), kept| {
+        (keyed + usize::from(kept.origin.key == origin.key), all + 1)
+    });
+    keyed < CONNECTING_PER_KEY_MAX && all < CONNECTING_MAX
+}
+
+fn room_to_remember(ways: &mut Vec<Kept>) -> bool {
+    let settled = ways.iter().filter(|kept| !is_connecting(kept)).count();
+    settled < LINKS_MAX || evict(ways)
+}
+
+fn is_connecting(kept: &Kept) -> bool {
+    matches!(kept.way, Way::Connecting(..))
 }
 
 fn evict(ways: &mut Vec<Kept>) -> bool {

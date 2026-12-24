@@ -67,6 +67,10 @@ const SERVERS: u16 = 24;
 const PING_CANCEL_MS: u64 = 20_000;
 const PING_LATE_MS: u64 = 28_000;
 const PING_JOIN_BOUND_MS: u64 = 2_000;
+const CROWD_BASE: u16 = 100;
+const CROWD_ORIGINS: u16 = 64;
+const CROWD_PAIR_MS: u64 = 10;
+const CROWD_EVERY: u64 = 6;
 const GROUP_AGAIN_MS: u64 = 1_000;
 const GROUP_LAST_MS: u64 = 2_000;
 const SHUT_IDLE_MS: u64 = 100;
@@ -200,6 +204,10 @@ const CANARIES: &[(&str, &str)] = &[
         "a call joined a connection whose ping went unanswered",
     ),
     (
+        "shelf-ways-cross-keys",
+        "two calls on one key took no shared connection while another key's handshakes were under way",
+    ),
+    (
         "mux-sends-three-times",
         "a call reached a server three times",
     ),
@@ -232,6 +240,7 @@ struct Plan {
     streams: u32,
     hostile: usize,
     shutdown: bool,
+    crowd: bool,
 }
 
 impl Plan {
@@ -1208,7 +1217,28 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
             },
         });
     }
+    if plan.crowd {
+        crowd(net, &mut calls);
+    }
     calls
+}
+
+fn crowd(net: &dyn Net, calls: &mut Vec<Call>) {
+    let crowded = (CROWD_BASE..CROWD_BASE + CROWD_ORIGINS).map(|origin| (origin, "k0", 0));
+    let pair = [(CROWD_BASE, "k1", CROWD_PAIR_MS); 2];
+    for (origin, key, start_ms) in crowded.chain(pair) {
+        calls.push(Call {
+            id: u64::try_from(calls.len()).unwrap(),
+            origin,
+            key: Some(key),
+            length: draw(net, BODY_BYTES_MAX),
+            body: 0,
+            start_ms,
+            hold_ms: 0,
+            cancel_ms: None,
+            read_ms: 0,
+        });
+    }
 }
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
@@ -1408,6 +1438,7 @@ fn plan(seed: u64, net: &dyn Net) -> Plan {
         },
         hostile: usize::try_from(draw(net, 4)).unwrap(),
         shutdown: class == Class::Away,
+        crowd: seed.is_multiple_of(CROWD_EVERY),
     }
 }
 
@@ -1418,7 +1449,12 @@ struct Outcome {
 }
 
 fn start_servers(world: &World, net: &Arc<dyn Net>, plan: Plan, ledger: &Shared) {
-    for origin in 0..SERVERS {
+    let crowd = if plan.crowd {
+        CROWD_BASE..CROWD_BASE + CROWD_ORIGINS
+    } else {
+        0..0
+    };
+    for origin in (0..SERVERS).chain(crowd) {
         let alpn: &[&[u8]] = match plan.role(origin) {
             Role::Http1Only => &[b"http/1.1"],
             _ => &[b"h2", b"http/1.1"],
@@ -1519,6 +1555,9 @@ fn judge(
         return Err(format!(
             "a server processed one request twice: id {id}, {times} times"
         ));
+    }
+    if clean(seed) && !plan.shutdown && plan.crowd {
+        judge_crowd(ledger)?;
     }
     if clean(seed) && !plan.shutdown {
         judge_memory(ledger)?;
@@ -1622,6 +1661,20 @@ fn judge_patterns(ledger: &Ledger) -> Result<(), String> {
     if !matches!(after.as_slice(), [lone, joined] if !lone.offered_h2 && joined.offered_h2) {
         return Err(format!(
             "a call after a lone call's hello did not open one connection that offers h2: {after:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn judge_crowd(ledger: &Ledger) -> Result<(), String> {
+    let pair: Vec<&Record> = ledger
+        .records
+        .iter()
+        .filter(|record| record.origin == CROWD_BASE && record.keys.contains("k1"))
+        .collect();
+    if !matches!(pair.as_slice(), [record] if record.h2) {
+        return Err(format!(
+            "two calls on one key took no shared connection while another key's handshakes were under way: {pair:?}"
         ));
     }
     Ok(())

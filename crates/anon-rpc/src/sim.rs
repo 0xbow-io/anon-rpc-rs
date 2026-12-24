@@ -248,6 +248,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A connection whose PING went unanswered takes new calls, and stays open after its last call leaves.",
     },
     Canary {
+        name: "shelf-ways-cross-keys",
+        sentence: "One isolation key's handshakes under way fill the registry's bound, so another key's calls get no way to share.",
+    },
+    Canary {
         name: "mux-sends-three-times",
         sentence: "A call the server refused twice goes a third time.",
     },
