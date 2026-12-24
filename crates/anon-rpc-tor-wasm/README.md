@@ -157,12 +157,25 @@ Past the tolerance the client would refuse the consensus and fetch every
 document over Tor before it is usable, so the driver fetches the
 gateway's archive instead.
 
-A gateway that refuses, resets, times out or serves anything that fails a
-check is dropped, and the driver tries the next one. When the client
-refuses a directory before it is usable, the driver sets that client aside.
-A refused stored directory leads to a fresh fetch, and a refused fetched
-one to the next gateway. Each step logs a span with its elapsed time, so the
-worker log splits a boot by component.
+A gateway that serves anything that fails a check is dropped, and the
+driver tries the next one. A gateway that fails in transit, one that
+refuses the stream, resets it, times out or ends a body short of its
+`content-length`, is tried again. Once every gateway has had its turn,
+the driver waits as Arti's `RetryDelay` does, from `RETRY_DELAY_MS_MIN`
+(1 s) up to three times the last wait, then tries the gateways that only
+failed in transit again. It starts no round past `GATEWAY_RETRY_MS_MAX`
+(60 s) after the first such failure, and no more than
+`GATEWAY_ROUNDS_MAX` (16) rounds, Arti's `request_timeout` and
+`request_max_retries` for a circuit. Then the start fails with
+`network-error`, "no gateway could bootstrap Tor", as before. A retry
+fetches the archive again from its start. A gateway that refuses every
+stream fails a start after 29 to 53 s of simulated time, against well
+under 1 s before; a silent one after about 92 s, against 30 s.
+
+When the client refuses a directory before it is usable, the driver sets
+that client aside. A refused stored directory leads to a fresh fetch, and
+a refused fetched one to the next gateway, with no retry. Each step logs a
+span with its elapsed time, so the worker log splits a boot by component.
 
 ## The client
 
@@ -388,6 +401,15 @@ run HTTPS exchanges under one host timer that the client's wake times
 share. An exit answers late, stays silent or drops the stream. Each
 stalled handshake must end at its limit, and each client wake time must
 be kept.
+
+One world seed in `DROPS_ONE_IN` (3) lets a serving gateway drop its first
+metadata exchange, its first archive exchange or both, by a refused
+stream, a reset or a body cut short, where every other gateway fails
+fast; the start must still become usable. A start that fails with
+`network-error` must have asked again each gateway that failed in
+transit, when the bound left room for a second round. It must have
+asked a gateway that served a bad answer once a probe, any gateway at
+most `GATEWAY_ROUNDS_MAX` times a probe, and failed within the bound.
 
 Most world seeds draw a second page that runs on the first page's
 storage. It opens in one of four windows: before the consensus is fresh,

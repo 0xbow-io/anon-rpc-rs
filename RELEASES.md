@@ -41,6 +41,14 @@ keep their own changelogs, and specification changes are in the
   directory is usable and this holds, as tor-js waits for Arti's
   `ready_for_traffic`. The native `bootstrap()` still resolves at a usable
   directory, as Arti's `TorClient::bootstrap` does.
+- **Fixed: the browser Tor worker retries a gateway lost in transit.** A
+  gateway that refuses the stream, resets it, times out or ends a body
+  short of its `content-length` while the metadata or the archive
+  downloads is tried again, in rounds over the gateways with Arti's
+  `RetryDelay` from 1 s, for up to 60 s after the first such failure and
+  16 rounds. With one gateway, one lost exchange ended the start with
+  `network-error`. A gateway that serves a bad directory is still dropped
+  at once, and the final failure keeps its code and message.
 - **Removed: the native worker-bundle host.** `AnonRpcWorker::new`,
   `AnonRpcWorker::from_bundle`, the QuickJS sandbox, KPS over QUIC and the
   SQLite storage are gone. The browser lanes still run bundles by address.

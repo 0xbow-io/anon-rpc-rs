@@ -72,6 +72,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "The full mark stays in storage after the archive it describes is removed.",
     },
     Canary {
+        name: "wasm-gateway-tries-once",
+        sentence: "The driver tries each gateway once, so one lost exchange ends the start.",
+    },
+    Canary {
         name: "ignore-deadline",
         sentence: "A gateway that never answers is waited on forever.",
     },

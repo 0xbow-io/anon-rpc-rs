@@ -20,6 +20,10 @@ use crate::provider::Provider;
 pub const ACTIONS_MAX: usize = anon_rpc_tor::client::OUTPUTS_MAX + 64;
 pub const METADATA_TIMEOUT_MS: u64 = 30_000;
 pub const ARCHIVE_TIMEOUT_MS: u64 = 180_000;
+pub const GATEWAY_RETRY_MS_MAX: u64 = 60_000;
+pub const GATEWAY_ROUNDS_MAX: usize = 16;
+pub const RETRY_DELAY_MS_MIN: u64 = 1_000;
+const RETRY_DELAY_GROWTH: u64 = 3;
 pub const CACHE_KEY: &str = "tor/bootstrap.zip";
 pub const MS_PER_S: u64 = 1_000;
 pub const HANDOVERS_MAX: usize = 1 + crate::gateway::GATEWAYS_MAX;
@@ -41,6 +45,8 @@ const _: () = assert!(
         >= STORE_LOADS_AT_START + STORE_ACTIONS_PER_EVENT_MAX
 );
 const _: () = assert!(METADATA_TIMEOUT_MS < ARCHIVE_TIMEOUT_MS);
+const _: () = assert!(crate::gateway::GATEWAYS_MAX <= u32::BITS as usize);
+const _: () = assert!(RETRY_DELAY_MS_MIN < GATEWAY_RETRY_MS_MAX);
 
 pub type StreamId = u32;
 pub type CallId = u32;
@@ -232,6 +238,35 @@ struct Probe {
 }
 
 #[derive(Debug)]
+struct Backoff {
+    first: u16,
+    at_ms: u64,
+}
+
+#[derive(Debug, Default)]
+struct Retry {
+    rounds: usize,
+    delay_ms_last: u64,
+    first_failure_ms: Option<u64>,
+    terminal: u32,
+}
+
+impl Retry {
+    fn open(&self, gateway: u16) -> bool {
+        self.terminal & (1 << gateway) == 0
+    }
+}
+
+impl Abandoned {
+    fn in_transit(self) -> bool {
+        matches!(
+            self,
+            Self::Refused | Self::Reset | Self::Timeout | Self::Exchange(ExchangeError::Truncated)
+        )
+    }
+}
+
+#[derive(Debug)]
 struct Unpack {
     packed: Response,
     archive_len: u32,
@@ -291,6 +326,7 @@ enum Phase {
     Loading(Box<Loading>),
     Loaded,
     Gateway(Probe),
+    Backoff(Backoff),
     Unpack(Unpack),
     Tor { tor: Box<Tor>, source: Source },
     Done,
@@ -312,6 +348,7 @@ pub struct Driver {
     handed: Option<Handed>,
     handovers: usize,
     usable: bool,
+    retry: Retry,
     actions: VecDeque<Action>,
     #[cfg(feature = "sim")]
     stored_ids: Vec<u64>,
@@ -354,6 +391,7 @@ impl Driver {
             handed: None,
             handovers: 0,
             usable: false,
+            retry: Retry::default(),
             actions: VecDeque::new(),
             #[cfg(feature = "sim")]
             stored_ids: Vec::new(),
@@ -655,6 +693,7 @@ impl Driver {
 
     fn probe(&mut self) {
         let first = self.pick_gateway();
+        self.retry = Retry::default();
         self.start(first, 0, Route::Metadata);
     }
 
@@ -853,18 +892,68 @@ impl Driver {
         let gateway = self.gateway_index(first, tried);
         let text = format!("gateway {gateway} abandoned: {abandoned:?}");
         self.log(Level::Warn, "gateway", text);
-        let next = tried + 1;
-        if usize::from(next) >= self.gateways.len() {
+        if abandoned.in_transit() {
+            self.retry.first_failure_ms.get_or_insert(self.now_ms);
+        } else {
+            self.retry.terminal |= 1 << gateway;
+        }
+        if let Some(next) = self.open_from(first, tried + 1) {
+            self.start(first, next, Route::Metadata);
+            return;
+        }
+        let Some(delay_ms) = self.next_round() else {
             let text = String::from("no gateway could bootstrap Tor");
             self.fail("network-error", text);
             return;
+        };
+        let at_ms = self.now_ms.saturating_add(delay_ms);
+        let text = format!(
+            "round {} of the gateways in {delay_ms} ms",
+            self.retry.rounds + 1
+        );
+        self.log(Level::Info, "gateway", text);
+        self.phase = Phase::Backoff(Backoff { first, at_ms });
+        self.push(Action::WakeAt { at_ms });
+    }
+
+    fn open_from(&self, first: u16, tried: u16) -> Option<u16> {
+        let count = u16::try_from(self.gateways.len()).unwrap_or(1);
+        (tried..count).find(|&tried| self.retry.open(self.gateway_index(first, tried)))
+    }
+
+    fn next_round(&mut self) -> Option<u64> {
+        let first_failure_ms = self.retry.first_failure_ms?;
+        let count = u16::try_from(self.gateways.len()).unwrap_or(1);
+        let any_open = (0..count).any(|gateway| self.retry.open(gateway));
+        if !any_open
+            || self.retry.rounds + 1 >= GATEWAY_ROUNDS_MAX
+            || sim_canary!("wasm-gateway-tries-once")
+        {
+            return None;
         }
-        self.start(first, next, Route::Metadata);
+        let low_ms = RETRY_DELAY_MS_MIN;
+        let high_ms = (low_ms + 1).max(self.retry.delay_ms_last.saturating_mul(RETRY_DELAY_GROWTH));
+        let delay_ms = low_ms + self.drbg.below(high_ms - low_ms).ok()?;
+        if self.now_ms.saturating_add(delay_ms) > first_failure_ms + GATEWAY_RETRY_MS_MAX {
+            return None;
+        }
+        self.retry.delay_ms_last = delay_ms;
+        self.retry.rounds += 1;
+        Some(delay_ms)
     }
 }
 
 impl Driver {
     fn on_tick(&mut self) {
+        if let Phase::Backoff(backoff) = &self.phase {
+            let first = backoff.first;
+            if self.now_ms >= backoff.at_ms
+                && let Some(tried) = self.open_from(first, 0)
+            {
+                self.start(first, tried, Route::Metadata);
+            }
+            return;
+        }
         if !matches!(self.phase, Phase::Unpack(_)) {
             return;
         }
