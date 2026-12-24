@@ -157,12 +157,14 @@ impl Shared {
         let quiet = self.calls() > 0
             && now_ms.saturating_sub(self.heard_ms) >= PING_QUIET_MS
             && !sim_canary!("wasm-h2-joins-quiet");
+        let unanswered = self.pinged && !sim_canary!("wasm-h2-joins-pinged");
         let room = self.queued.len() < QUEUED_MAX;
         self.connection
             .as_ref()
             .is_some_and(|connection| !connection.is_going_away())
             && room
             && !quiet
+            && !unanswered
     }
 
     pub(crate) fn open(&mut self, call: CallId, request: Box<Request>, notes: &mut Vec<Note>) {

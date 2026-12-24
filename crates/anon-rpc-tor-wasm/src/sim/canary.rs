@@ -122,6 +122,10 @@ pub const PEER_CANARIES: &[Canary] = &[
         name: "wasm-h2-joins-quiet",
         sentence: "A call joins a shared HTTP/2 connection that has carried calls in silence for 15 s.",
     },
+    Canary {
+        name: "wasm-h2-joins-pinged",
+        sentence: "A call joins an HTTP/2 connection whose PING is unanswered, after its calls were cancelled.",
+    },
 ];
 
 const CLIENT_PREFIX: &str = "client-";
