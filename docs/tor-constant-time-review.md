@@ -175,7 +175,27 @@ The CGO checks ran on 2026-12-23 on the same machine with 1,000,000 samples per 
 
 `cgo-send-keys` with seed 2 showed 4.81 at a load near 29. A rerun with the same seed at a load near 9 gave planted 756.17 and real 2.26.
 
-No real operation showed a leak. Every planted variant did except that of `hs-ntor-secret`. The next weakest planted signals, 4.90 from `hs-ntor-auth` and 5.41 from `hs-blind` with the default seed, sit near the threshold, so a run with fewer samples can leave those checks without a vouched result.
+In these runs of 1,000,000 samples, no real operation showed a leak on its last run. Every planted variant did except that of `hs-ntor-secret`. The next weakest planted signals, 4.90 from `hs-ntor-auth` and 5.41 from `hs-blind` with the default seed, sit near the threshold, so a run with fewer samples can leave those checks without a vouched result.
+
+### Repeated inputs in relay crypto
+
+A later run on 2026-12-24 did show a difference in four relay checks. With 1,000,000 samples and the default seed, `tor1-send-keys` gave 10.20, `tor1-send-plaintext` 7.06, `tor1-receive-keys` 4.99 and `hs-hop-receive-plaintext` 4.74. A scratch copy of the example then ran those checks on the same machine with 5,000,000 samples per run, in four settings that took turns:
+
+- **Fixed against varied:** the check as it stands. One class repeats one input, and the other draws from 64 inputs.
+- **Varied against varied:** both classes draw from the same 64 inputs.
+- **Fixed against fixed:** each class repeats one input, and the two inputs differ.
+- **Fixed against varied, DIT on:** the check as it stands, with `PSTATE.DIT` set.
+
+Each cell gives the real \|t\| for seeds 44, 55 and 66. `tor1-send-keys` also ran with seeds 77, 88 and 99.
+
+| Check | Fixed against varied | Varied against varied | Fixed against fixed | Fixed against varied, DIT on |
+| --- | --- | --- | --- | --- |
+| `tor1-send-keys` | 6.11 / 5.30 / 11.31 / 2.12 / 6.75 / 1.25 | 1.49 / 1.02 / 0.48 / 2.18 / 0.93 / 1.84 | 0.97 / 1.00 / 1.24 / 0.94 / 1.80 / 1.41 | 0.88 / 0.67 / 0.96 / 1.47 / 1.57 / 2.25 |
+| `tor1-send-plaintext` | 6.07 / 4.83 / 5.90 | 2.03 / 1.49 / 1.54 | not run | 2.18 / 2.00 / 0.77 |
+| `tor1-receive-keys` | 14.81 / 3.36 / 5.40 | 1.66 / 2.02 / 1.45 | not run | 1.32 / 1.11 / 2.98 |
+| `hs-hop-receive-plaintext` | 4.54 / 4.24 / 0.94 | 0.64 / 1.36 / 1.38 | not run | 1.81 / 1.28 / 0.82 |
+
+With DIT off, the relay code takes a slightly different time when the same input comes back than when inputs vary. Two different keys that each repeat take the same time, so these runs show no dependence on the value of a key. The difference is gone with DIT on, which points to the processor and not to a branch or a table lookup in the code. The runs don't identify which part of the processor causes it. The other checks ran only with 1,000,000 samples, so they can't exclude a difference this small.
 
 ## Taint run
 
@@ -201,4 +221,4 @@ In the release build of the `tor_dudect` example, every `ct_eq` on a MAC, `KH` o
 
 ## Data-independent timing
 
-In the code this review covers, only X25519 and the Ed25519 point arithmetic set `PSTATE.DIT`, through the guard in `ecc-field`. The client never sets it, so HMAC-SHA-256, SHA-3, AES, SHA-1 and the comparisons run on secret data with DIT off. Arm guarantees data-independent timing for the instructions it lists only while DIT is on. The timing tests run in the mode the client runs in.
+In the code this review covers, only X25519 and the Ed25519 point arithmetic set `PSTATE.DIT`, through the guard in `ecc-field`. The client never sets it, so HMAC-SHA-256, SHA-3, AES, SHA-1 and the comparisons run on secret data with DIT off. Arm guarantees data-independent timing for the instructions it lists only while DIT is on. The timing tests run in the mode the client runs in. In relay crypto they show the small difference that "Repeated inputs in relay crypto" describes. Setting DIT removed it, and raised the median time of the four checks by between 2% and 7%, key setup included.
