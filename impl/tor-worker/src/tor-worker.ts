@@ -40,8 +40,9 @@ const TAG = {
 } as const;
 // The request body the module takes: crate::http::REQUEST_BODY_LEN_MAX.
 const REQUEST_BODY_LEN_MAX = 512 << 10;
-// A body holds up to the module's window before the worker stops reading:
-// crate::route::UNREAD_BYTES_MAX, http2::STREAM_WINDOW_BYTES.
+// The body queue's mark, the module's unread cap on HTTP/1.1
+// (crate::route::UNREAD_BYTES_MAX). On HTTP/2 the queue can grow to the
+// stream window, which grows to http2::STREAM_WINDOW_BYTES_MAX (1 MiB).
 const BODY_MARK_BYTES = 128 << 10;
 // Reads go back to the module in batches of a quarter of that window.
 const READ_BATCH_BYTES = BODY_MARK_BYTES / 4;
@@ -98,6 +99,10 @@ class Worker {
   #driver = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #over = false;
+  // Read reports wait for a microtask: `enqueue` inside a pump runs `pull` at once, and the
+  // module takes the next event only once the host has drained its actions.
+  readonly #reads = new Map<number, number>();
+  #readsQueued = false;
 
   constructor(gateways: string[]) {
     this.#gateways = gateways;
@@ -378,7 +383,19 @@ class Worker {
     const bytes = taken - (pending.reported ?? 0);
     if (bytes < READ_BATCH_BYTES) return;
     pending.reported = taken;
-    this.#event("tor_bundle_read", () => [id, bytes]);
+    this.#reads.set(id, (this.#reads.get(id) ?? 0) + bytes);
+    if (this.#readsQueued) return;
+    this.#readsQueued = true;
+    queueMicrotask(() => this.#sendReads());
+  }
+
+  #sendReads(): void {
+    this.#readsQueued = false;
+    const reads = [...this.#reads];
+    this.#reads.clear();
+    for (const [id, bytes] of reads) {
+      if (this.#pending.has(id)) this.#event("tor_bundle_read", () => [id, bytes]);
+    }
   }
 
   #finish(id: number): void {
