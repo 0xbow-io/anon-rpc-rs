@@ -9,6 +9,10 @@ wallets run the bundle in a sandbox that grants it a small capability API.
 The sandbox limits a wallet's trust to the RPC path, and the hash pins that
 trust to bytes anyone can audit.
 
+The browser harnesses run bundles: in a web page, in a browser extension,
+and in React Native on the web. The native packages run no bundles, as
+[Worker isolation outside the browser](worker-isolation.md) explains.
+
 This guide is for network developers. It covers three deliverables:
 
 1. A conforming worker bundle: your network client, in one file.
@@ -163,8 +167,10 @@ anon-rpc-specifier publish --bundle dist/worker.js \
 ```
 
 `publish` hashes the bundle and runs two checks before spending gas. Each
-resolver (`http:` and `https:` URLs and `kps:` resolver strings) must serve
-the pinned bytes, and the balance must cover the estimated cost. `publish`
+resolver must be an `http:` or `https:` URL that serves the pinned bytes,
+and the balance must cover the estimated cost. The tool doesn't fetch
+`kps:` resolvers, so a `kps:` entry fails the check: to list one, pass
+`--skip-resolver-check` and check that resolver yourself. `publish`
 then deploys, reads the contract back, and, with `--verify`, verifies the
 source. Deployment costs about 1.1 million gas. `--github` also commits the
 bundle to a content-addressed branch of your repository and adds its raw URL

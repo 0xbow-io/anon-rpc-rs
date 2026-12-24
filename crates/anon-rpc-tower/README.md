@@ -14,7 +14,7 @@ let response = service.call(request).await?;
 # }
 ```
 
-A request body that is complete at its first frame goes out with a `content-length`; any other body goes out chunked. The `Redirect` and `RequestFields` extensions of a request carry over, and a response carries its final URL as the `ResponseUrl` extension.
+A request body that is complete at its first frame goes out with a `content-length`. Any other body streams, chunked on HTTP/1.1. The `Redirect` and `RequestFields` extensions of a request carry over, and a response carries its final URL as the `ResponseUrl` extension.
 
 ## Checks
 

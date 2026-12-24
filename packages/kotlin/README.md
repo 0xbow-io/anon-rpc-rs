@@ -2,7 +2,7 @@
 
 Anonymized HTTP for Android applications. `AnonRpcWorker` gives Kotlin code the experience of the JavaScript `AnonRpcWorker` from the [anon-rpc specification](../../SPEC.md): start it with `AnonRpcWorker.tor(...)`, optionally call `ready()`, fetch, pull logs, and `close()`. The worker sends every request over a native Tor client in your process, from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through its C ABI.
 
-Worker bundles, which a specifier address names, run only in the browser lanes, such as the browser harness, so this package has no address or bundle constructor. The native bundle host can return if a network publishes a bundle that needs no WebAssembly.
+Worker bundles, which a specifier address names, run only in the browser harnesses, so this package has no address or bundle constructor.
 
 The Android library module `anon-rpc` (Maven coordinates `io.0xbow:anon-rpc-rs`) has the following requirements:
 
@@ -67,8 +67,6 @@ Replace `REPOSITORY_PATH` with the path to your checkout of this repository.
 
 Your build needs the Android Gradle Plugin (AGP) 8.11 or later and the Gradle version that it requires. On AGP 8, and on AGP 9 with built-in Kotlin turned off, the module applies the Kotlin Android plugin from your build's classpath. Otherwise, the built-in Kotlin of AGP 9 compiles the module. This repository builds the module with AGP 9.4.1 and Kotlin 2.4.21.
 
-The library's native code is about 9.9 MB for `arm64-v8a`, 7.8 MB for `armeabi-v7a`, 10.9 MB for `x86`, and 11.1 MB for `x86_64`. An app bundle delivers one ABI to each device.
-
 ## Quick start
 
 The following example calls `eth_blockNumber` over Tor:
@@ -125,7 +123,7 @@ Both types run in the Rust crate, which replaces a worker by the route-health ru
 Both types supervise each call:
 
 - **Call deadline.** `callTimeoutMillis` runs from the worker being ready to the end of the response body. A call with no response head by then fails with `timeout`, and counts against the route if it has no `isolationKey`; a body still open then fails with `timeout`, and the worker stays.
-- **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `isTorExitFailure`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, set `redirect` to `Redirect.MANUAL` or `Redirect.ERROR` on the first attempt and on every resend.
+- **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `isTorExitFailure`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one might have arrived, so for a call that is not safe to repeat, set `redirect` to `Redirect.MANUAL` or `Redirect.ERROR` on the first attempt and on every resend.
 - **Start failures.** A start that fails retires its worker, and the next call starts another.
 
 A failure whose `torKind` detail is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.

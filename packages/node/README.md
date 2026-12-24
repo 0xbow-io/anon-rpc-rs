@@ -2,7 +2,7 @@
 
 Anonymized HTTP for Node applications. `AnonRpcWorker` follows the browser harness's [`AnonRpcWorker`](../../impl/browser-harness/) API, name for name, so viem and ethers code moves over unchanged. Start it with `AnonRpcWorker.tor()`, optionally await `ready`, `fetch`, pull logs with `acceptLog`, and `close()`. The worker sends every request over a native Tor client inside your process, which comes from the Rust crate [`anon-rpc`](../../crates/anon-rpc/) through a Node-API add-on.
 
-Worker bundles, which a specifier address names, run only in the browser lanes, such as the browser harness, so this package has no address or bundle constructor. The native bundle host can return if a network publishes a bundle that needs no WebAssembly.
+Worker bundles, which a specifier address names, run only in the browser harnesses, so this package has no address or bundle constructor.
 
 ## Requirements
 
@@ -108,7 +108,13 @@ worker.close();
 To use the worker with viem, pass its `fetch` to the `http` transport:
 
 ```ts
-const client = createPublicClient({ chain: mainnet, transport: http(url, { fetchFn: worker.fetch }) });
+import { createPublicClient, http } from "viem";
+import { mainnet } from "viem/chains";
+
+const client = createPublicClient({
+  chain: mainnet,
+  transport: http("https://ethereum-rpc.publicnode.com", { fetchFn: worker.fetch }),
+});
 ```
 
 ## Fetch
@@ -151,7 +157,7 @@ Both constructors take the following options:
 
 Both types also supervise each call:
 
-- **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `isTorExitFailure(error)`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one may have arrived, so for a call that is not safe to repeat, set `redirect` to `manual` or `error` on the first attempt and on every resend.
+- **Exit failures.** No call is sent twice, and a call with an `isolationKey` replaces a worker only if the worker has failed. When one fails with `isTorExitFailure(error)`, you can resend it under a new random key, such as 16 random bytes in hex, which gets a new circuit. A followed redirect is several requests and an earlier one might have arrived, so for a call that is not safe to repeat, set `redirect` to `manual` or `error` on the first attempt and on every resend.
 - **Start failures.** A start that fails retires its worker, and the next call starts another.
 
 A failure whose `torKind`, on the error or its `cause`, is `ClockSkew` means a clock disagreed with the Tor network's, which a new worker or key does not fix.

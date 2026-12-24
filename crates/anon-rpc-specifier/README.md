@@ -43,7 +43,7 @@ A flag overrides the environment, which overrides the dotenv file: `--env-file <
 Addresses print checksummed, hashes as `0x`-prefixed hex, and wei amounts as decimal strings.
 
 - `hash <bundle>`: the bundle's keccak256. Result: `hash`, `bytes`.
-- `check-resolvers --bundle <path> --resolver <r>...` or `check-resolvers --address <specifier>`: fetches each resolver (`http:`, `https:` or `kps:`, up to 64 MiB) and compares its bytes with the bundle's hash or the specifier's `workerHash()`, up to 4 attempts 3 seconds apart. The retries give a CDN time to see a bundle after its push. Result: `hash`, `resolvers` (one verdict per resolver: `resolver`, `ok`, `attempts`, and `error` when it failed), and `address` with `--address`.
+- `check-resolvers --bundle <path> --resolver <r>...` or `check-resolvers --address <specifier>`: fetches each `http:` or `https:` resolver, up to 64 MiB, and compares its bytes with the bundle's hash or the specifier's `workerHash()`, up to 4 attempts 3 seconds apart. The retries give a CDN time to see a bundle after its push. Any other resolver, such as a `kps:` string, fails at once, so `deploy`, `set-worker` or `publish` with one needs `--skip-resolver-check`. Result: `hash`, `resolvers` (one verdict per resolver: `resolver`, `ok`, `attempts`, and `error` when it failed), and `address` with `--address`.
 - `read <address>`: reads the specifier. Result: `address`, `hash`, `resolvers`, `owner`.
 - `deploy --bundle <path> --resolver <r>... [--skip-resolver-check]`: checks the resolvers, then deploys. Result: `address`, `transaction`, `chainId`, `owner`, `hash`, `resolvers`, `resolverCheck` (the verdicts, or `"skipped"`).
 - `set-worker <address> --bundle <path> --resolver <r>... [--skip-resolver-check]`: checks the resolvers, then points the specifier at the bundle. Result: `address`, `transaction`, `hash`, `resolvers`, `resolverCheck`.
@@ -95,7 +95,7 @@ The workspace in `bench/` runs three workloads through this tool's codecs and th
 - `sign`: encode and sign an EIP-1559 `setWorker` transaction with a parsed key.
 - `rpc`: write the `owner()` `eth_call` request, then read a reply that holds the `string[]` result as hex. On the `alloy` side this is its typed request writer and reply reader, without the JSON tree that the `anon-rpc` transport added in the old build.
 
-With no arguments, the bench prints each workload's allocations, peak heap and time. Given a workload, a side and a count, it runs that workload the given number of times and exits, so `/usr/bin/time -l` can count retired instructions. Run it with a count of zero and of `N`, and divide the difference by `N`:
+With no arguments, the bench prints each workload's allocations, peak heap and time. Given a workload, a side (`ours` or `theirs`) and a count, it runs that workload the given number of times and exits, so `/usr/bin/time -l` can count retired instructions. Run it with a count of zero and of `N`, and divide the difference by `N`:
 
 ```sh
 cd crates/anon-rpc-specifier/bench

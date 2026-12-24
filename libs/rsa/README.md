@@ -50,11 +50,11 @@ Section 3.1 also asks that `n` be a product of distinct odd primes and that `GCD
 
 ## Arithmetic
 
-RSAVP1 runs on `pow_vartime` of `ecc-field`, Montgomery exponentiation left to right modulo a public modulus. It forms each full product or square before it reduces it, reduces eight limbs at a time, and converts the signature into Montgomery form by long division. The limb count is a const generic, and the crate compiles seven instantiations, at 8, 16, 32, 48, 64, 96 and 128 limbs, the sizes of the common moduli from 512 to 8,192 bits. Each modulus runs at the smallest that holds it: a 2,048-bit modulus at 32 limbs, a 2,049-bit one at 48. Seven copies keep the program that verifies one signature smaller than one with `rsa`. With sixteen, one per 512 bits, it was larger than with `rsa`.
+RSAVP1 runs on `pow_vartime` of `ecc-field`, Montgomery exponentiation left to right modulo a public modulus. It forms each full product or square before it reduces it, reduces eight limbs at a time, and converts the signature into Montgomery form by long division. The limb count is a const generic, and the crate compiles seven instantiations, at 8, 16, 32, 48, 64, 96 and 128 limbs, the sizes of the common moduli from 512 to 8,192 bits. Each modulus runs at the smallest that holds it: a 2,048-bit modulus at 32 limbs, a 2,049-bit one at 48. Seven copies keep the program that verifies one signature smaller than one with `rsa`.
 
 ## Constant time
 
-Verification handles only public values: the key, the message and the signature. Its time depends on them, which reveals nothing that isn't already public. The constant-time review page of the documentation site confirms that no secret enters any function.
+Verification handles only public values: the key, the message and the signature. Its time depends on them, which reveals nothing that isn't already public.
 
 ## Test vectors
 
@@ -76,7 +76,7 @@ The verdicts agree everywhere except in the classes below, where an oracle's pol
 | Modulus or exponent with leading zero octets | reads them as integers | `aws-lc-rs` refuses | `RsaPublicKeyComponents` requires minimal encodings. OS2IP reads leading zeros as zero digits. |
 | Exponent above `2^33 - 1` | verifies | both refuse | Both libraries cap `e` at 33 bits. Section 3.1 bounds `e` only by `n - 1`. |
 
-`aws-lc-rs` has no parameters for RSASSA-PSS with SHA-1 or SHA-224, or with a salt other than the digest's length, nor for RSASSA-PKCS1-v1_5 with SHA-224, so the target doesn't compare those inputs with it. Both oracles refuse `e = 1`, as `rsa-verify` does. `rsa` 0.9.10 verified an RSASSA-PSS signature `s >= n`, and a representative with a nonzero octet above `emLen = k - 1`, as the signature the mutation started from. `rsa` 0.10.0 refuses both, as `rsa-verify` does, and the target holds it to that.
+`aws-lc-rs` has no parameters for RSASSA-PSS with SHA-1 or SHA-224, or with a salt other than the digest's length, nor for RSASSA-PKCS1-v1_5 with SHA-224, so the target doesn't compare those inputs with it. Both oracles refuse `e = 1`, as `rsa-verify` does. `rsa` 0.10.0 refuses an RSASSA-PSS signature `s >= n`, and a representative with a nonzero octet above `emLen = k - 1`, as `rsa-verify` does, and the target holds it to that.
 
 The replay runs the target on 2,000 inputs generated from each of two seeds, twice per seed. It requires the two runs to agree on every count, every check and class to be reached, every planted bug to be caught, and each seed's digest of the verdicts to equal the committed one. The digest covers the first-party verdicts only. Without the fuzz crate's `oracle` feature, the replay doesn't build `aws-lc-rs` and uses `rsa` only to make the keys and signatures. It then checks each verdict against the committed digest, and each canary against the first-party verdict. Run both seeds from the repository root:
 
@@ -94,7 +94,7 @@ cargo run --release --locked --manifest-path libs/rsa/fuzz/Cargo.toml --example 
 
 ## Benchmarks
 
-`bench/` counts the instructions retired, cycles and heap allocations of a verification against `aws-lc-rs` 1.19.0 and RustCrypto's `rsa` 0.10.0, under `/usr/bin/time -l` on macOS. Each verification builds its key from the modulus and exponent octets and checks one SHA-256 signature over a 130-octet message, as a TLS 1.3 client checks `CertificateVerify`, with `e = 65537`. The benchmark is a workspace of its own, so `aws-lc-rs` and `rsa` stay out of the repository's lockfile:
+`bench/` counts the instructions retired, cycles and heap allocations of a verification against `aws-lc-rs` 1.19.0, `ring` 0.17.14 and RustCrypto's `rsa` 0.10.0, under `/usr/bin/time -l` on macOS. Each verification builds its key from the modulus and exponent octets and checks one SHA-256 signature over a 130-octet message, as a TLS 1.3 client checks `CertificateVerify`, with `e = 65537`. The benchmark is a workspace of its own, so `aws-lc-rs`, `ring` and `rsa` stay out of the repository's lockfile:
 
 ```sh
 cargo build --release --manifest-path libs/rsa/bench/Cargo.toml
@@ -153,7 +153,7 @@ The Lean specification is under `lean/`. `crates/rsa-verify/lean/check.sh` extra
 
 `certificate_verify_correct` proves that the `x509` module reads a certificate's key and signature identifiers, checks one against the other and verifies as the specification's `Rsa.Spec.X509` does. `pss_schemes_spec`, `pkcs1_schemes_spec` and `key_allowed_spec` prove that the `tls` module's schemes carry the code points, hashes and key rules of `Rsa.Spec.Tls`.
 
-The main theorems build on a proof for each part of the crate: the conversions OS2IP and I2OSP, the checks of section 3.1, RSAVP1, MGF1, EMSA-PSS-VERIFY and EMSA-PKCS1-v1_5. The Montgomery exponentiation comes from `ecc-field`, whose proofs cover its 64-bit and WebAssembly forms. The hashes come from `sha2-hmac`, whose proofs show its portable and aarch64 code equal to FIPS 180-4, and its `x86_64` and WebAssembly SIMD code equal to the portable code. This crate's theorems are stated for the aarch64 build; no other target has an extraction of `rsa-verify`. `crates/rsa-verify/lean/check.sh` runs the check.
+The main theorems build on a proof for each part of the crate: the conversions OS2IP and I2OSP, the checks of section 3.1, RSAVP1, MGF1, EMSA-PSS-VERIFY and EMSA-PKCS1-v1_5. The Montgomery exponentiation comes from `ecc-field`, whose proofs cover its 64-bit and WebAssembly forms. The hashes come from `sha2-hmac`, whose proofs show its portable and aarch64 code equal to FIPS 180-4, and its `x86_64` and WebAssembly SIMD code equal to the portable code. This crate's theorems are stated for the aarch64 build; no other target has an extraction of `rsa-verify`.
 
 Kani proves every `unsafe` block of `rsa-bench-meter` with the three harnesses in its `counting` and `stack` modules.
 

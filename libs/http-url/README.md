@@ -25,7 +25,7 @@ assert!(!next.same_origin(&url));
 | `port`, `port_or_default` | The port when it differs from the scheme's default, and the port with 80 or 443 filled in |
 | `authority` | `host[:port]`, without the userinfo |
 | `path_and_query` | The path and any query, the target of an HTTP request |
-| `without_fragment` | A copy without the fragment |
+| `without_fragment`, `without_fragment_str`, `into_string_without_fragment` | The URL without the fragment, as a copy, as a borrowed `&str`, or as the `String` that holds the serialization |
 | `same_origin` | Whether two URLs share scheme, host, and port |
 
 `ParseError` tells the cases apart: `TooLong`, `Relative` (an input without a scheme, parsed without a base), `Scheme` (a scheme other than `http` or `https`), `Host`, `Ipv4`, `Ipv6`, `Port`, and `Unsupported`.
