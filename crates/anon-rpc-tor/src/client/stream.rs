@@ -372,6 +372,9 @@ impl<T: Transport> Client<T> {
             if deadline_ms <= now_ms {
                 self.give_up(&pending, kind, detail);
             } else {
+                if !sim_canary!("client-held-open-forgets-boot-failure") {
+                    pending.worst = Some(worse(pending.worst, kind));
+                }
                 self.streams.pending.push_back(pending);
             }
         }

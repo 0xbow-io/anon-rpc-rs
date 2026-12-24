@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
-use anon_rpc_tor::client::{Component, MD_FILE_WASTE_PERCENT_MAX};
+use anon_rpc_tor::client::{Component, IsolationKey, MD_FILE_WASTE_PERCENT_MAX, Scope};
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::path::params::NetParams;
 
@@ -617,13 +617,29 @@ fn check_beside_slow(outcome: &Outcome) -> Result<(), String> {
         return Ok(());
     };
     let took_ms = answered_ms - asked_ms;
-    let most_ms = outcome.plan.latency_ms + BESIDE_SLACK_MS;
+    let window_wait_ms = beside_window_wait_ms(outcome, *asked_ms);
+    let most_ms = window_wait_ms + outcome.plan.latency_ms + BESIDE_SLACK_MS;
     if took_ms > most_ms {
         return Err(format!(
-            "the stream opened beside the slow body took {took_ms} ms, over {most_ms} ms"
+            "the stream opened beside the slow body took {took_ms} ms, over {most_ms} ms after {window_wait_ms} ms waiting for the circuit window"
         ));
     }
     Ok(())
+}
+
+fn beside_window_wait_ms(outcome: &Outcome, asked_ms: u64) -> u64 {
+    let Some(beside) = crate::client::beside_of(&outcome.plan) else {
+        return 0;
+    };
+    let scope = Scope::Isolation(IsolationKey(beside.isolation));
+    outcome
+        .observed
+        .spans
+        .iter()
+        .filter(|span| span.component == Component::Circuit && span.event == "window-wait")
+        .filter(|span| span.scope == scope && span.at_ms > asked_ms)
+        .find(|span| span.at_ms.saturating_sub(span.elapsed_ms) <= asked_ms)
+        .map_or(0, |span| span.at_ms - asked_ms)
 }
 
 fn check_paced(outcome: &Outcome) -> Result<(), String> {
@@ -865,6 +881,27 @@ fn md_span(outcome: &Outcome, event: &str) -> Option<u64> {
         .map(|span| span.elapsed_ms)
 }
 
+fn lanes_built_in_time(outcome: &Outcome) -> usize {
+    let fallbacks = FALLBACKS_FROM..FALLBACKS_FROM + FALLBACKS;
+    let events = &outcome.observed.events;
+    let last_md = events.iter().rposition(|event| {
+        matches!(event, Event::DirRequest { relay, path }
+            if path.starts_with("/tor/micro/") && fallbacks.contains(relay))
+    });
+    let Some(last_md) = last_md else {
+        return 0;
+    };
+    events
+        .iter()
+        .take(last_md)
+        .filter_map(|event| match event {
+            Event::Create { relay } if fallbacks.contains(relay) => Some(*relay),
+            _ => None,
+        })
+        .collect::<BTreeSet<usize>>()
+        .len()
+}
+
 fn check_md_lanes(outcome: &Outcome) -> Result<(), String> {
     let retry = outcome
         .observed
@@ -886,7 +923,8 @@ fn check_md_lanes(outcome: &Outcome) -> Result<(), String> {
         .into_iter()
         .partition(|relay| fallbacks.contains(relay));
     let distinct = |caches: &[usize]| caches.iter().copied().collect::<BTreeSet<usize>>().len();
-    if distinct(&early) != early.len().min(lanes) || distinct(&late) > lanes {
+    let spread = early.len().min(lanes).min(lanes_built_in_time(outcome));
+    if distinct(&early) > lanes || distinct(&early) < spread || distinct(&late) > lanes {
         return Err(format!(
             "microdescriptor batches did not keep to {lanes} lanes: {early:?} then {late:?}"
         ));
