@@ -29,6 +29,7 @@ pub struct Span {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     Client,
+    Shared,
     Isolation(IsolationKey),
     Unattributed,
 }
@@ -40,6 +41,7 @@ impl Scope {
             (None, Component::Circuit | Component::Stream | Component::Onion) => {
                 Scope::Unattributed
             }
+            (None, Component::Channel) => Scope::Shared,
             (None, _) => Scope::Client,
         }
     }

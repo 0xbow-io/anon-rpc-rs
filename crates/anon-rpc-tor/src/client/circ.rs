@@ -619,7 +619,7 @@ impl<T: Transport> Client<T> {
     pub(crate) fn note_guard_report(&mut self, reported: Result<(), crate::rng::RetriesExhausted>) {
         if let Err(error) = reported {
             let kind = error.kind().name();
-            self.span_scoped(Scope::Client, Component::Circuit, "guard-report", 0, kind);
+            self.span_scoped(Scope::Shared, Component::Circuit, "guard-report", 0, kind);
         }
     }
 
@@ -706,7 +706,7 @@ impl<T: Transport> Client<T> {
         }
         let reset = measured && self.cbt.note_circ_timeout(hops_done, elapsed_ms, None);
         if reset {
-            self.span_scoped(Scope::Client, Component::Circuit, "timeouts-reset", 0, "");
+            self.span_scoped(Scope::Shared, Component::Circuit, "timeouts-reset", 0, "");
         }
         let late = self.circs.iter().filter(|(_, circ)| circ.late);
         let (total, same_key) = late.fold((0, 0), |(total, same), (_, circ)| {

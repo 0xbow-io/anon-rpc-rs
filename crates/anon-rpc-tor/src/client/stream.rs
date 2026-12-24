@@ -660,7 +660,7 @@ impl<T: Transport> Client<T> {
             .and_then(|c| Some((c.conn, c.wire()?)))
             .and_then(|(conn, wire)| self.tunnel_streams(conn, wire))
             .map_or(0, |streams| streams.len());
-        format!("circ={} streams={streams}", circ.0)
+        format!("streams={streams}")
     }
 
     fn tunnel_streams(&mut self, conn: ConnId, wire: u32) -> Option<&mut crate::stream::StreamMap> {

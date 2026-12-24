@@ -38,6 +38,9 @@ pub(crate) enum Command {
     Close(oneshot::Sender<()>),
 }
 
+pub(crate) const WHOLE_CLIENT: u64 = 0;
+pub(crate) const NOBODY: u64 = u64::MAX;
+
 #[derive(Clone)]
 pub struct Tor {
     mailbox: mpsc::Sender<Command>,
@@ -102,7 +105,7 @@ impl Tor {
             mailbox,
             net: Arc::clone(&net),
             isolation: Ok(0),
-            owner: 0,
+            owner: WHOLE_CLIENT,
             armed,
         };
         let parts = Parts {
@@ -123,7 +126,14 @@ impl Tor {
             draw_u64(&*self.net)
         };
         let owner = match (&isolation, self.owner) {
-            (Ok(isolation), 0) => (*isolation).max(1),
+            (Err(_), WHOLE_CLIENT)
+                if !sim_canary!(self.armed, "failed-isolation-sees-every-span") =>
+            {
+                NOBODY
+            }
+            (Ok(isolation), WHOLE_CLIENT | NOBODY) => {
+                (*isolation).clamp(WHOLE_CLIENT + 1, NOBODY - 1)
+            }
             _ => self.owner,
         };
         Tor {

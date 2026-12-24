@@ -66,7 +66,7 @@ pub struct Observed {
     pub opens: BTreeMap<u64, Opened>,
     pub progress: Vec<String>,
     pub spans: Vec<SpanRecord>,
-    pub group_stream_opens: Vec<u32>,
+    pub group_spans: Vec<Vec<SpanRecord>>,
     pub ready: u32,
     pub blocked: Vec<Failure>,
     pub stalled: Option<String>,
@@ -156,11 +156,72 @@ fn first_files(fault: Fault) -> Files {
     files
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the scenario arms an entropy failure for one call from outside the world's tasks"
+)]
+pub struct Starved {
+    inner: Arc<dyn Net>,
+    starved: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Starved {
+    fn starve(&self, on: bool) {
+        self.starved.store(on, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl Net for Starved {
+    fn now_ms(&self) -> u64 {
+        self.inner.now_ms()
+    }
+
+    fn unix_time_s(&self) -> u64 {
+        self.inner.unix_time_s()
+    }
+
+    fn fill_entropy(&self, out: &mut [u8]) -> Result<(), NetError> {
+        if self.starved.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(NetError::Failed("the entropy source failed"));
+        }
+        self.inner.fill_entropy(out)
+    }
+
+    fn sleep_until_ms(&self, deadline_ms: u64) -> BoxFuture<Result<(), NetError>> {
+        self.inner.sleep_until_ms(deadline_ms)
+    }
+
+    fn spawn(&self, task: BoxFuture<()>) -> Result<(), NetError> {
+        self.inner.spawn(task)
+    }
+
+    fn spawn_host(&self, task: BoxFuture<()>) -> Result<(), NetError> {
+        self.inner.spawn_host(task)
+    }
+
+    fn resolve(&self, host: &str, port: u16) -> BoxFuture<Result<Vec<SocketAddr>, NetError>> {
+        self.inner.resolve(host, port)
+    }
+
+    fn connect(&self, address: SocketAddr) -> BoxFuture<Result<Box<dyn ByteStream>, NetError>> {
+        self.inner.connect(address)
+    }
+
+    fn load(&self, key: &str) -> BoxFuture<Result<Option<Vec<u8>>, NetError>> {
+        self.inner.load(key)
+    }
+
+    fn store(&self, key: &str, bytes: Vec<u8>) -> BoxFuture<Result<(), NetError>> {
+        self.inner.store(key, bytes)
+    }
+}
+
 pub struct Started {
     pub world: World,
     pub relays: Relays,
     pub tor: Tor,
     pub net: Arc<dyn Net>,
+    starved: Arc<Starved>,
     pub disk: SimDisk,
     onion: Option<String>,
     config: Config,
@@ -264,7 +325,11 @@ fn start_serving(
     let mut config = Config::with_network(client::config(&sim));
     config.armed = armed;
     let disk = sim_disk(seed, plan, files, refreshed_at_s);
-    let net = world.net();
+    let starved = Arc::new(Starved {
+        inner: world.net(),
+        starved: Arc::default(),
+    });
+    let net: Arc<dyn Net> = starved.clone();
     let tor = Tor::start_with(
         Arc::clone(&net),
         config.clone(),
@@ -288,6 +353,7 @@ fn start_serving(
         relays,
         tor,
         net,
+        starved,
         disk,
         onion,
         config,
@@ -433,6 +499,7 @@ async fn boot(tor: &Tor, plan: &Plan, observed: &mut Observed) -> bool {
 struct Ctx {
     tor: Tor,
     net: Arc<dyn Net>,
+    starved: Arc<Starved>,
     onion: Option<String>,
 }
 
@@ -476,30 +543,34 @@ fn opens(seed: u64, plan: &Plan, started: &Ctx, groups: &[Tor]) -> Vec<(u64, Box
 struct Groups {
     handles: Vec<Tor>,
     watches: Vec<Events>,
-    stream_opens: Vec<u32>,
+    spans: Vec<Vec<SpanRecord>>,
 }
 
 impl Groups {
-    fn new(root: &Tor) -> Groups {
-        let handles: Vec<Tor> = (0..crate::plan::GROUPS).map(|_| root.isolated()).collect();
-        let watches = handles.iter().map(Tor::events).collect();
-        let stream_opens = vec![0; handles.len()];
+    fn new(started: &Ctx) -> Groups {
+        let handles: Vec<Tor> = (0..crate::plan::GROUPS)
+            .map(|_| started.tor.isolated())
+            .collect();
+        started.starved.starve(true);
+        let nobody = started.tor.isolated();
+        started.starved.starve(false);
+        let mut watches: Vec<Events> = handles.iter().map(Tor::events).collect();
+        watches.push(nobody.events());
+        let spans = vec![Vec::new(); watches.len()];
         Groups {
             handles,
             watches,
-            stream_opens,
+            spans,
         }
     }
 
     async fn watch(&mut self) {
         poll_fn(|cx| {
-            for (watch, seen) in self.watches.iter_mut().zip(&mut self.stream_opens) {
+            for (watch, seen) in self.watches.iter_mut().zip(&mut self.spans) {
                 // Bound: the event queue holds at most EVENTS_QUEUE_MAX events.
                 while let Poll::Ready(Some(event)) = watch.poll_next(cx) {
-                    if let Event::Span(span) = event
-                        && (span.component, span.event) == ("stream", "open")
-                    {
-                        *seen += 1;
+                    if let Event::Span(span) = event {
+                        seen.push(span);
                     }
                 }
             }
@@ -523,7 +594,7 @@ impl Groups {
 async fn scenario(seed: u64, plan: Plan, started: Ctx) -> Observed {
     let mut observed = Observed::default();
     let started_ms = started.net.now_ms();
-    let mut groups = Groups::new(&started.tor);
+    let mut groups = Groups::new(&started);
     if plan.opens_at == OpensAt::BeforeBoot {
         observed.opens = groups.open(seed, &plan, &started).await;
     }
@@ -546,7 +617,7 @@ async fn scenario(seed: u64, plan: Plan, started: Ctx) -> Observed {
     }
     observed.done_ms = started.net.now_ms() - started_ms;
     groups.watch().await;
-    observed.group_stream_opens = groups.stream_opens;
+    observed.group_spans = groups.spans;
     started.tor.close().await;
     observed
 }
@@ -713,6 +784,7 @@ pub fn run(seed: u64, plan: Plan, armed: Option<&'static str>) -> Outcome {
     let ctx = Ctx {
         tor: started.tor.clone(),
         net: Arc::clone(&started.net),
+        starved: Arc::clone(&started.starved),
         onion: started.onion.clone(),
     };
     let (result, events) = drive(&mut started, scenario(seed, plan.clone(), ctx));

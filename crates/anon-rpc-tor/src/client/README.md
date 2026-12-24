@@ -118,11 +118,16 @@ while let Some(output) = client.poll_output() {
   its own spans. `Isolation` names the isolation key of the stream,
   onion connection or circuit the span is about; a circuit has one once
   a stream took it or it was launched for one. `Client` marks the spans
-  of the whole client: bootstrap, storage, directory fetches, channels,
-  guard reports, the reset of the circuit build timeouts, and a failure
-  that no request caused. `Unattributed` marks the rest: circuit spans
-  of a circuit no stream has taken yet, such as a preemptive or
-  directory circuit, and the `client` `failed` span of a request.
+  of the whole client that any caller may see: bootstrap, storage,
+  directory fetches, and a failure that no request caused. An onion
+  descriptor fetch carries the `Isolation` of the onion connection it
+  serves. `Shared` marks spans about parts that every caller shares,
+  which no single caller caused: channels, guard reports and the reset
+  of the circuit build timeouts. `Unattributed` marks the rest: circuit
+  spans of a circuit no stream has taken yet, such as a preemptive or
+  directory circuit, and the `client` `failed` span of a request. Span
+  details carry no circuit id, which the client numbers across all
+  callers.
 - Every directory request asks the guard manager for a directory guard
   first, as Arti does. The guard manager answers with a guard from its
   sample, and the client falls back to the fallback caches only when

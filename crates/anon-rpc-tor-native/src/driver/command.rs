@@ -4,9 +4,7 @@ use anon_rpc_tor::client::{Input, IsolationKey, RequestId, Target, Transport};
 use channel::{mpsc, oneshot};
 
 use super::{Boot, Driver, Open, offer};
-use crate::bounds::{
-    BOOT_WAITERS_MAX, COMMANDS_PER_PASS_MAX, OPENS_MAX, OWNERS_MAX, SUBSCRIBERS_MAX,
-};
+use crate::bounds::{BOOT_WAITERS_MAX, COMMANDS_PER_PASS_MAX, OPENS_MAX, SUBSCRIBERS_MAX};
 use crate::event::Event;
 use crate::failure::Failure;
 use crate::handle::Command;
@@ -84,7 +82,7 @@ impl<T: Transport> Driver<T> {
                 mailbox,
                 reply,
             } => {
-                self.own(isolation, owner);
+                self.owners.own(isolation, owner);
                 self.open(isolation, &target, Open { reply, mailbox });
             }
             Command::Write { stream, bytes } => {
@@ -134,13 +132,6 @@ impl<T: Transport> Driver<T> {
             self.boot = Boot::Running;
             self.feed(Input::Bootstrap);
         }
-    }
-
-    fn own(&mut self, isolation: u64, owner: u64) {
-        if self.owners.len() >= OWNERS_MAX && !self.owners.contains_key(&isolation) {
-            self.owners.pop_first();
-        }
-        self.owners.insert(isolation, owner);
     }
 
     fn subscribe(&mut self, subscriber: mpsc::Sender<Event>, owner: u64) {

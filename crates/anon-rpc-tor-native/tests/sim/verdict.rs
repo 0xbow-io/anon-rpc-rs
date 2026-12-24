@@ -3,12 +3,12 @@ use std::collections::BTreeMap;
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::path::cbt::TIME_HISTORY_LEN;
 use anon_rpc_tor::path::state;
-use anon_rpc_tor_native::{Area, CONNECT_MS_MAX};
+use anon_rpc_tor_native::{Area, CONNECT_MS_MAX, SpanRecord};
 use anon_rpc_tor_sim::relay::Event as RelayEvent;
 use anon_rpc_tor_sim::verdict::{check_progress, onion_expect};
 
 use crate::plan::{Fault, Refresh, Upgrade};
-use crate::run::{ONION_OPEN, Opened, Outcome};
+use crate::run::{ONION_OPEN, Observed, Opened, Outcome};
 
 const WAIT_STATUS: &str = "waiting to retry the directory: ";
 
@@ -204,23 +204,70 @@ fn check_isolation(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
-fn check_spans(outcome: &Outcome) -> Result<(), String> {
-    let observed = &outcome.observed;
-    let opened = observed
-        .spans
-        .iter()
-        .filter(|span| (span.component, span.event) == ("stream", "open"))
-        .count();
-    let seen: u64 = observed
-        .group_stream_opens
-        .iter()
-        .map(|n| u64::from(*n))
-        .sum();
-    if seen > u64::try_from(opened).expect("few spans") {
+const CLIENT_WIDE: [&str; 5] = ["boot", "client", "fetch", "storage", "store"];
+
+fn shared_span(span: &SpanRecord) -> bool {
+    matches!(span.component, "channel" | "net")
+        || (span.component, span.event) == ("circuit", "guard-report")
+        || (span.component, span.event) == ("circuit", "timeouts-reset")
+}
+
+fn owned_span(span: &SpanRecord) -> bool {
+    !CLIENT_WIDE.contains(&span.component) || span.event == "fetch-onion-descriptor"
+}
+
+fn tally<'a>(spans: impl Iterator<Item = &'a SpanRecord>) -> BTreeMap<(&'a str, &'a str), u64> {
+    let mut counts = BTreeMap::new();
+    for span in spans.filter(|span| owned_span(span)) {
+        *counts.entry((span.component, span.event)).or_insert(0) += 1;
+    }
+    counts
+}
+
+fn check_owned_spans(observed: &Observed) -> Result<(), String> {
+    let Some((nobody, groups)) = observed.group_spans.split_last() else {
+        return Ok(());
+    };
+    if let Some(span) = groups.iter().flatten().find(|span| shared_span(span)) {
         return Err(format!(
-            "the isolation groups saw {seen} stream opens of the client's {opened}: a group saw another's"
+            "an isolated handle saw the client's {}.{} span",
+            span.component, span.event
         ));
     }
+    if let Some(span) = nobody
+        .iter()
+        .find(|span| owned_span(span) || shared_span(span))
+    {
+        return Err(format!(
+            "a handle whose isolation failed saw a {}.{} span",
+            span.component, span.event
+        ));
+    }
+    if let Some(span) = groups
+        .iter()
+        .flatten()
+        .find(|span| span.detail.contains("circ="))
+    {
+        return Err(format!(
+            "an isolated handle saw a process-wide circuit id in {}.{}",
+            span.component, span.event
+        ));
+    }
+    let whole = tally(observed.spans.iter());
+    for (key, seen) in tally(groups.iter().flatten()) {
+        let made = whole.get(&key).copied().unwrap_or(0);
+        if seen > made {
+            return Err(format!(
+                "the isolation groups saw {seen} {}.{} spans of the client's {made}: a group saw another's",
+                key.0, key.1
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_spans(outcome: &Outcome) -> Result<(), String> {
+    check_owned_spans(&outcome.observed)?;
     if !booted(outcome) {
         return Ok(());
     }

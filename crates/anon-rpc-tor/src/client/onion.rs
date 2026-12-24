@@ -6,7 +6,7 @@ use core::net::{IpAddr, SocketAddr};
 use super::circ::{CircId, EMPTY_EXTENSIONS, Launch, Purpose, request_hops, requested};
 use super::fetch::{Doc, FetchError, Source};
 use super::netdir::{FLOWCTRL_CC, HopKind, HopSpec, NetDir, RELAY_NTOR_V3, supports};
-use super::span::Component;
+use super::span::{Component, Scope};
 use super::stream::{PendingOpen, guard_pick_kind, path_kind};
 use super::{Client, IsolationKey, Transport, Work};
 use crate::congestion::CongestionControl;
@@ -363,6 +363,11 @@ fn cc_sendme_inc(net: &NetDir) -> u8 {
 impl<T: Transport> Client<T> {
     fn onion_isolation(&self, id: ConnectId) -> Option<IsolationKey> {
         self.onions.map.get(&id).map(|connect| connect.isolation)
+    }
+
+    pub(crate) fn onion_scope(&self, connect: u32) -> Scope {
+        self.onion_isolation(ConnectId(connect))
+            .map_or(Scope::Unattributed, Scope::Isolation)
     }
 
     pub(crate) fn onion_serve(&mut self, mut pending: PendingOpen) {
