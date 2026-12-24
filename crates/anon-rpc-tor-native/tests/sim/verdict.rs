@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::path::cbt::TIME_HISTORY_LEN;
 use anon_rpc_tor::path::state;
-use anon_rpc_tor_native::{Area, CONNECT_MS_MAX, SpanRecord};
+use anon_rpc_tor_native::{Area, CONNECT_MS_MAX, EVENTS_QUEUE_MAX, SpanRecord};
 use anon_rpc_tor_sim::relay::Event as RelayEvent;
 use anon_rpc_tor_sim::verdict::{check_progress, onion_expect};
 
@@ -266,8 +266,68 @@ fn check_owned_spans(observed: &Observed) -> Result<(), String> {
     Ok(())
 }
 
+fn stream_opens(spans: &[SpanRecord]) -> usize {
+    spans
+        .iter()
+        .filter(|span| (span.component, span.event) == ("stream", "open"))
+        .count()
+}
+
+fn group_bounds(outcome: &Outcome, group: u64) -> (usize, usize) {
+    let observed = &outcome.observed;
+    let mut requests: Vec<u64> = (0..outcome.plan.opens.len())
+        .filter(|&index| outcome.plan.opens[index].group == group)
+        .map(|index| u64::try_from(index).expect("few opens"))
+        .collect();
+    if group == 0 && observed.opens.contains_key(&ONION_OPEN) {
+        requests.push(ONION_OPEN);
+    }
+    let connected = requests
+        .iter()
+        .filter(|request| {
+            matches!(
+                observed.opens.get(request),
+                Some(
+                    Opened::Echoed { .. }
+                        | Opened::Broke {
+                            connected: true,
+                            ..
+                        }
+                )
+            )
+        })
+        .count();
+    (connected, requests.len())
+}
+
+fn check_group_owners(outcome: &Outcome) -> Result<(), String> {
+    let Some((_, groups)) = outcome.observed.group_spans.split_last() else {
+        return Ok(());
+    };
+    let whole_queue = usize::try_from(EVENTS_QUEUE_MAX).expect("small");
+    for (group, spans) in (0u64..).zip(groups) {
+        let (connected, planned) = group_bounds(outcome, group);
+        let seen = stream_opens(spans);
+        if seen > planned || (spans.len() < whole_queue && seen < connected) {
+            return Err(format!(
+                "group {group} saw {seen} stream opens for {connected} connected of {planned} planned: a span reached the wrong group"
+            ));
+        }
+        if group != 0
+            && let Some(span) = spans.iter().find(|span| span.component == "onion")
+        {
+            return Err(format!(
+                "group {group}, which opened no onion connection, saw onion.{}",
+                span.event
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn check_spans(outcome: &Outcome) -> Result<(), String> {
     check_owned_spans(&outcome.observed)?;
+    check_group_owners(outcome)?;
     if !booted(outcome) {
         return Ok(());
     }

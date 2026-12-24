@@ -272,11 +272,24 @@ impl<T: Transport> Driver<T> {
             Scope::Shared | Scope::Unattributed => Some(None),
         };
         let armed = self.armed;
+        let owner = if sim_canary!(armed, "spans-reach-another-owner") {
+            owner.map(|owner| owner.map(|owner| self.another_owner(owner)))
+        } else {
+            owner
+        };
         self.offer_each(&Event::Span(span), |subscribed| {
             subscribed == WHOLE_CLIENT
                 || owner.is_none_or(|owner| owner == Some(subscribed))
                 || sim_canary!(armed, "spans-reach-every-owner")
         });
+    }
+
+    fn another_owner(&self, owner: u64) -> u64 {
+        let others = self.subscribers.iter().map(|(_, other)| *other);
+        others
+            .filter(|other| ![WHOLE_CLIENT, NOBODY, owner].contains(other))
+            .min()
+            .unwrap_or(owner)
     }
 
     fn offer_each(&mut self, event: &Event, sees: impl Fn(u64) -> bool) {

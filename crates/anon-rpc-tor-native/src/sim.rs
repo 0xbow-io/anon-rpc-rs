@@ -61,6 +61,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A handle's events carry the spans of streams that another isolated handle opened.",
     },
     Canary {
+        name: "spans-reach-another-owner",
+        sentence: "The driver sends each owner's spans to one other owner instead.",
+    },
+    Canary {
         name: "failed-isolation-sees-every-span",
         sentence: "A handle whose isolation draw failed gets the spans of every owner.",
     },
