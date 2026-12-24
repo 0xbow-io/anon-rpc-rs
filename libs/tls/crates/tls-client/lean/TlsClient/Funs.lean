@@ -13428,21 +13428,75 @@ def roots.applied.applied_constraints
     core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
       (Slice Std.U8) residual
 
-/-- [tls_client::roots::{tls_client::roots::Root}::name]:
-    Source: 'src/roots.rs', lines 25:4-30:5 -/
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::prepared]:
+    Source: 'src/roots.rs', lines 38:4-53:5
+    Visibility: public -/
+def roots.Root.prepared
+  (der : Slice Std.U8) (rdns : Slice Std.U8) (subject : Slice Std.U8)
+  (applied : Option (Slice Std.U8)) :
+  Result roots.Root
+  := do
+  match applied with
+  | none =>
+    ok
+      {
+        der := (roots.Octets.Borrowed der),
+        rdns := (roots.Octets.Borrowed rdns),
+        subject := (roots.Octets.Borrowed subject),
+        applied := none
+      }
+  | some applied1 =>
+    ok
+      {
+        der := (roots.Octets.Borrowed der),
+        rdns := (roots.Octets.Borrowed rdns),
+        subject := (roots.Octets.Borrowed subject),
+        applied := (some (roots.Octets.Borrowed applied1))
+      }
+
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::der]:
+    Source: 'src/roots.rs', lines 56:4-58:5
+    Visibility: public -/
+def roots.Root.impl.der (self : roots.Root) : Result (Slice Std.U8) := do
+  roots.octets self.der
+
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::rdns]:
+    Source: 'src/roots.rs', lines 61:4-63:5
+    Visibility: public -/
+def roots.Root.impl.rdns (self : roots.Root) : Result (Slice Std.U8) := do
+  roots.octets self.rdns
+
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::subject]:
+    Source: 'src/roots.rs', lines 66:4-68:5
+    Visibility: public -/
+def roots.Root.impl.subject (self : roots.Root) : Result (Slice Std.U8) := do
+  roots.octets self.subject
+
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::applied]:
+    Source: 'src/roots.rs', lines 71:4-76:5
+    Visibility: public -/
+def roots.Root.impl.applied
+  (self : roots.Root) : Result (Option (Slice Std.U8)) := do
+  match self.applied with
+  | none => ok none
+  | some applied => let s ← roots.octets applied
+                    ok (some s)
+
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::name]:
+    Source: 'src/roots.rs', lines 78:4-83:5 -/
 def roots.Root.name (self : roots.Root) : Result x509_verify.cert.Name := do
-  let s := alloc.vec.Vec.deref self.rdns
-  let s1 := alloc.vec.Vec.deref self.subject
+  let s ← roots.octets self.rdns
+  let s1 ← roots.octets self.subject
   ok { rdns := s, encoding := s1 }
 
-/-- [tls_client::roots::{tls_client::roots::Root}::anchor]:
-    Source: 'src/roots.rs', lines 32:4-39:5 -/
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::anchor]:
+    Source: 'src/roots.rs', lines 85:4-92:5 -/
 def roots.Root.anchor
   (self : roots.Root) :
   Result (core.result.Result x509_verify.path.TrustAnchor
     x509_verify.error.Error)
   := do
-  let s := alloc.vec.Vec.deref self.der
+  let s ← roots.octets self.der
   let r ← x509_verify.cert.Certificate.decode s
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
@@ -13454,7 +13508,7 @@ def roots.Root.anchor
       match self.applied with
       | none => ok (core.result.Result.Ok ta)
       | some applied =>
-        let s1 := alloc.vec.Vec.deref applied
+        let s1 ← roots.octets applied
         let r2 ← x509_verify.extensions.NameConstraints.decode s1
         let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
         match cf2 with
@@ -13475,33 +13529,41 @@ def roots.Root.anchor
       x509_verify.path.TrustAnchor (core.convert.FromSame
       x509_verify.error.Error) residual
 
-/-- [tls_client::roots::{impl core::default::Default for tls_client::roots::Roots}::default]:
-    Source: 'src/roots.rs', lines 42:9-42:16
+/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::new]:
+    Source: 'src/roots.rs', lines 110:4-115:5
     Visibility: public -/
-def roots.Roots.Insts.CoreDefaultDefault.default : Result roots.Roots := do
-  let v ← alloc.vec.Vec.Insts.CoreDefaultDefault.default roots.Root
-  ok { list := v }
+def roots.RootStore.new : Result roots.RootStore := do
+  let s ← lift (Array.to_slice (Std.Array.empty roots.Root))
+  ok { prepared := s, list := (alloc.vec.Vec.new roots.Root) }
 
-/-- Trait implementation: [tls_client::roots::{impl core::default::Default for tls_client::roots::Roots}]
-    Source: 'src/roots.rs', lines 42:9-42:16 -/
+/-- [tls_client::roots::{impl core::default::Default for tls_client::roots::RootStore<'_0>}::default]:
+    Source: 'src/roots.rs', lines 103:4-105:5
+    Visibility: public -/
+def roots.RootStore.Insts.CoreDefaultDefault.default
+  : Result roots.RootStore := do
+  roots.RootStore.new
+
+/-- Trait implementation: [tls_client::roots::{impl core::default::Default for tls_client::roots::RootStore<'_0>}]
+    Source: 'src/roots.rs', lines 102:0-106:1 -/
 @[reducible]
-def roots.Roots.Insts.CoreDefaultDefault : core.default.Default roots.Roots
-  := {
-  default := roots.Roots.Insts.CoreDefaultDefault.default
+def roots.RootStore.Insts.CoreDefaultDefault : core.default.Default
+  roots.RootStore := {
+  default := roots.RootStore.Insts.CoreDefaultDefault.default
 }
 
-/-- [tls_client::roots::{tls_client::roots::Roots}::new]:
-    Source: 'src/roots.rs', lines 49:4-51:5
+/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::prepared]:
+    Source: 'src/roots.rs', lines 118:4-123:5
     Visibility: public -/
-def roots.Roots.new : Result roots.Roots := do
-  ok { list := (alloc.vec.Vec.new roots.Root) }
+def roots.RootStore.impl.prepared
+  (table : Slice roots.Root) : Result roots.RootStore := do
+  ok { prepared := table, list := (alloc.vec.Vec.new roots.Root) }
 
-/-- [tls_client::roots::{tls_client::roots::Roots}::add]:
-    Source: 'src/roots.rs', lines 53:4-74:5
+/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::add]:
+    Source: 'src/roots.rs', lines 125:4-146:5
     Visibility: public -/
-def roots.Roots.add
-  (self : roots.Roots) (der : alloc.vec.Vec Std.U8) :
-  Result ((core.result.Result Unit x509_verify.error.Error) × roots.Roots)
+def roots.RootStore.add
+  (self : roots.RootStore) (der : alloc.vec.Vec Std.U8) :
+  Result ((core.result.Result Unit x509_verify.error.Error) × roots.RootStore)
   := do
   let s := alloc.vec.Vec.deref der
   let r ← x509_verify.cert.Certificate.decode s
@@ -13520,23 +13582,32 @@ def roots.Roots.add
         let subject ←
           alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.encoding
         let v ←
-          alloc.vec.Vec.push self.list ({ der, rdns, subject, applied := none }
-            : roots.Root)
-        ok (core.result.Result.Ok (), { list := v })
+          alloc.vec.Vec.push self.list
+            ({
+               der := (roots.Octets.Owned der),
+               rdns := (roots.Octets.Owned rdns),
+               subject := (roots.Octets.Owned subject),
+               applied := none
+             } : roots.Root)
+        ok (core.result.Result.Ok (), { self with list := v })
       | some constraints =>
         let r2 ← x509_verify.extensions.NameConstraints.decode constraints
         let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
         match cf2 with
         | core.ops.control_flow.ControlFlow.Continue _ =>
-          let v ← alloc.slice.Slice.to_vec core.clone.CloneU8 constraints
           let rdns ←
             alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.rdns
           let subject ←
             alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.encoding
-          let v1 ←
+          let v ←
             alloc.vec.Vec.push self.list
-              ({ der, rdns, subject, applied := (some v) } : roots.Root)
-          ok (core.result.Result.Ok (), { list := v1 })
+              ({
+                 der := (roots.Octets.Owned der),
+                 rdns := (roots.Octets.Owned rdns),
+                 subject := (roots.Octets.Owned subject),
+                 applied := (some (roots.Octets.Borrowed constraints))
+               } : roots.Root)
+          ok (core.result.Result.Ok (), { self with list := v })
         | core.ops.control_flow.ControlFlow.Break residual =>
           let r3 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -13553,8 +13624,22 @@ def roots.Roots.add
         Unit (core.convert.FromSame x509_verify.error.Error) residual
     ok (r1, self)
 
+/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::prepared_roots]:
+    Source: 'src/roots.rs', lines 149:4-151:5
+    Visibility: public -/
+def roots.RootStore.prepared_roots
+  (self : roots.RootStore) : Result (Slice roots.Root) := do
+  ok self.prepared
+
+/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::added_roots]:
+    Source: 'src/roots.rs', lines 154:4-156:5
+    Visibility: public -/
+def roots.RootStore.added_roots
+  (self : roots.RootStore) : Result (Slice roots.Root) := do
+  ok (alloc.vec.Vec.deref self.list)
+
 /-- [tls_client::roots::{impl x509_verify::scan::Step<tls_client::roots::Issuers<'a>> for tls_client::roots::Intermediates<'_1, 'a>}::at]:
-    Source: 'src/roots.rs', lines 89:4-95:5
+    Source: 'src/roots.rs', lines 171:4-177:5
     Visibility: public -/
 def roots.Intermediates.Insts.X509_verifyScanStepIssuers.at
   (self : roots.Intermediates) (i : Std.Usize) (issuers : roots.Issuers) :
@@ -13570,7 +13655,7 @@ def roots.Intermediates.Insts.X509_verifyScanStepIssuers.at
   | core.result.Result.Err _ => ok (core.result.Result.Ok (), issuers)
 
 /-- Trait implementation: [tls_client::roots::{impl x509_verify::scan::Step<tls_client::roots::Issuers<'a>> for tls_client::roots::Intermediates<'_1, 'a>}]
-    Source: 'src/roots.rs', lines 84:0-96:1 -/
+    Source: 'src/roots.rs', lines 166:0-178:1 -/
 @[reducible]
 def roots.Intermediates.Insts.X509_verifyScanStepIssuers :
   x509_verify.scan.Step roots.Intermediates roots.Issuers := {
@@ -13578,7 +13663,7 @@ def roots.Intermediates.Insts.X509_verifyScanStepIssuers :
 }
 
 /-- [tls_client::roots::{impl x509_verify::scan::Test for tls_client::roots::Named<'_0, '_1, '_2>}::at]:
-    Source: 'src/roots.rs', lines 108:4-110:5
+    Source: 'src/roots.rs', lines 190:4-192:5
     Visibility: public -/
 def roots.Named.Insts.X509_verifyScanTest.at
   (self : roots.Named) (i : Std.Usize) : Result Bool := do
@@ -13586,7 +13671,7 @@ def roots.Named.Insts.X509_verifyScanTest.at
   x509_verify.names.Name.matches self.subject n
 
 /-- Trait implementation: [tls_client::roots::{impl x509_verify::scan::Test for tls_client::roots::Named<'_0, '_1, '_2>}]
-    Source: 'src/roots.rs', lines 103:0-111:1 -/
+    Source: 'src/roots.rs', lines 185:0-193:1 -/
 @[reducible]
 def roots.Named.Insts.X509_verifyScanTest : x509_verify.scan.Test roots.Named
   := {
@@ -13594,7 +13679,7 @@ def roots.Named.Insts.X509_verifyScanTest : x509_verify.scan.Test roots.Named
 }
 
 /-- [tls_client::roots::{impl x509_verify::scan::Step<alloc::vec::Vec<x509_verify::path::TrustAnchor<'r>>> for tls_client::roots::Reach<'r, '_1, '_2>}::at]:
-    Source: 'src/roots.rs', lines 123:4-133:5
+    Source: 'src/roots.rs', lines 205:4-215:5
     Visibility: public -/
 def roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor.at
   (self : roots.Reach) (i : Std.Usize)
@@ -13602,41 +13687,41 @@ def roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor.at
   Result ((core.result.Result Unit x509_verify.error.Error) × (alloc.vec.Vec
     x509_verify.path.TrustAnchor))
   := do
-  let root ← Slice.index_usize self.trusted i
-  let n ← roots.Root.name root
+  let r ← Slice.index_usize self.trusted i
+  let n ← roots.Root.name r
   let o ←
     x509_verify.scan.position roots.Named.Insts.X509_verifyScanTest
       { issuers := self.issuers, subject := n } self.issuers.len
   let b := core.option.Option.is_some o
   if b
   then
-    let r ← roots.Root.anchor root
-    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    let r1 ← roots.Root.anchor r
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
     match cf with
     | core.ops.control_flow.ControlFlow.Continue ta =>
       let anchors1 ← alloc.vec.Vec.push anchors ta
       ok (core.result.Result.Ok (), anchors1)
     | core.ops.control_flow.ControlFlow.Break residual =>
-      let r1 ←
+      let r2 ←
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
           Unit (core.convert.FromSame x509_verify.error.Error) residual
-      ok (r1, anchors)
+      ok (r2, anchors)
   else ok (core.result.Result.Ok (), anchors)
 
 /-- Trait implementation: [tls_client::roots::{impl x509_verify::scan::Step<alloc::vec::Vec<x509_verify::path::TrustAnchor<'r>>> for tls_client::roots::Reach<'r, '_1, '_2>}]
-    Source: 'src/roots.rs', lines 118:0-134:1 -/
+    Source: 'src/roots.rs', lines 200:0-216:1 -/
 @[reducible]
 def roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor : x509_verify.scan.Step
   roots.Reach (alloc.vec.Vec x509_verify.path.TrustAnchor) := {
   «at» := roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor.at
 }
 
-/-- [tls_client::roots::{impl tls_client::verify::ServerVerifier for tls_client::roots::Roots}::verify_chain]:
-    Source: 'src/roots.rs', lines 137:4-166:5
+/-- [tls_client::roots::{impl tls_client::verify::ServerVerifier for tls_client::roots::RootStore<'_0>}::verify_chain]:
+    Source: 'src/roots.rs', lines 219:4-253:5
     Visibility: public -/
-def roots.Roots.Insts.Tls_clientVerifyServerVerifier.verify_chain
+def roots.RootStore.Insts.Tls_clientVerifyServerVerifier.verify_chain
   {V : Type _} (x509_verifysignatureVerifierInst :
-  x509_verify.signature.Verifier V) (self : roots.Roots) (verifier : V)
+  x509_verify.signature.Verifier V) (self : roots.RootStore) (verifier : V)
   (end_entity : Slice Std.U8) (intermediates : Slice (Slice Std.U8))
   (server : x509_verify.path.ReferenceId) (now : x509_verify.der.DateTime) :
   Result (core.result.Result Unit x509_verify.error.Error)
@@ -13658,19 +13743,30 @@ def roots.Roots.Insts.Tls_clientVerifyServerVerifier.verify_chain
       let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
       match cf1 with
       | core.ops.control_flow.ControlFlow.Continue _ =>
-        let s := alloc.vec.Vec.deref self.list
-        let i2 := alloc.vec.Vec.len self.list
+        let i2 := Slice.len self.prepared
         let (r2, anchors) ←
           x509_verify.scan.each
             roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor
-            { trusted := s, issuers } 0#usize i2 (alloc.vec.Vec.new
+            { trusted := self.prepared, issuers } 0#usize i2 (alloc.vec.Vec.new
             x509_verify.path.TrustAnchor)
         let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
         match cf2 with
         | core.ops.control_flow.ControlFlow.Continue _ =>
-          let s1 := alloc.vec.Vec.deref anchors
-          x509_verify.path.verify_server x509_verifysignatureVerifierInst
-            verifier s1 end_entity intermediates now server
+          let s := alloc.vec.Vec.deref self.list
+          let i3 := alloc.vec.Vec.len self.list
+          let (r3, anchors1) ←
+            x509_verify.scan.each
+              roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor
+              { trusted := s, issuers } 0#usize i3 anchors
+          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+          match cf3 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            let s1 := alloc.vec.Vec.deref anchors1
+            x509_verify.path.verify_server x509_verifysignatureVerifierInst
+              verifier s1 end_entity intermediates now server
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame x509_verify.error.Error) residual
         | core.ops.control_flow.ControlFlow.Break residual =>
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             Unit (core.convert.FromSame x509_verify.error.Error) residual
@@ -13681,14 +13777,14 @@ def roots.Roots.Insts.Tls_clientVerifyServerVerifier.verify_chain
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         Unit (core.convert.FromSame x509_verify.error.Error) residual
 
-/-- Trait implementation: [tls_client::roots::{impl tls_client::verify::ServerVerifier for tls_client::roots::Roots}]
-    Source: 'src/roots.rs', lines 136:0-167:1 -/
+/-- Trait implementation: [tls_client::roots::{impl tls_client::verify::ServerVerifier for tls_client::roots::RootStore<'_0>}]
+    Source: 'src/roots.rs', lines 218:0-254:1 -/
 @[reducible]
-def roots.Roots.Insts.Tls_clientVerifyServerVerifier : verify.ServerVerifier
-  roots.Roots := {
+def roots.RootStore.Insts.Tls_clientVerifyServerVerifier :
+  verify.ServerVerifier roots.RootStore := {
   verify_chain := fun {V : Type} (x509_verifysignatureVerifierInst :
     x509_verify.signature.Verifier V) =>
-    roots.Roots.Insts.Tls_clientVerifyServerVerifier.verify_chain
+    roots.RootStore.Insts.Tls_clientVerifyServerVerifier.verify_chain
     x509_verifysignatureVerifierInst
 }
 

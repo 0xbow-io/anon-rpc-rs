@@ -24,6 +24,8 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 
 [dependencies]
+tls-client = { path = "../libs/tls/crates/tls-client" }
+x509-verify = { path = "../libs/x509/crates/x509-verify" }
 anon-rpc-catalog = { path = "../crates/anon-rpc-catalog" }
 keccak-kmac = { path = "../libs/keccak/crates/keccak-kmac" }
 json = { package = "provisional-json", path = "../libs/json/crates/json" }
