@@ -169,6 +169,7 @@ pub(crate) fn start(net: &Arc<dyn Net>, started: Started) -> (Mux, Box<Task>) {
         calls_end: 0,
         inbox: Vec::new(),
         held: 0,
+        landing: Landing::Inbox,
         heard_ms: now_ms,
         busy_ms: now_ms,
         timer: None,
@@ -297,6 +298,12 @@ struct Slot {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum Landing {
+    Inbox,
+    Lent,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Owner {
     Call,
     Loop,
@@ -326,6 +333,7 @@ pub(crate) struct Task {
     calls_end: usize,
     inbox: Vec<u8>,
     held: usize,
+    landing: Landing,
     heard_ms: u64,
     busy_ms: u64,
     timer: Option<BoxFuture<Result<(), NetError>>>,
@@ -757,14 +765,27 @@ impl Task {
     }
 
     fn receive(&mut self, cx: &mut Context<'_>) -> Result<bool, Error> {
-        self.size_inbox();
+        if self.landing == Landing::Inbox {
+            self.size_inbox();
+        }
         self.tls.keep_buffers(!self.slots.is_empty());
-        let room = self.inbox.get_mut(self.held..).unwrap_or_default();
-        assert!(
-            !room.is_empty(),
-            "the inbox holds two frames of the largest size"
-        );
-        let read = match self.tls.poll_read(cx, room) {
+        let read = if self.held == 0 {
+            let read = self.tls.poll_read_into(cx, &mut self.inbox);
+            self.landing = if read.is_pending() && self.inbox.is_empty() {
+                Landing::Lent
+            } else {
+                Landing::Inbox
+            };
+            read
+        } else {
+            let room = self.inbox.get_mut(self.held..).unwrap_or_default();
+            assert!(
+                !room.is_empty(),
+                "the inbox holds two frames of the largest size"
+            );
+            self.tls.poll_read(cx, room)
+        };
+        let read = match read {
             Poll::Pending => return Ok(false),
             Poll::Ready(Err(error)) => return Err(net_error(error)),
             Poll::Ready(Ok(0)) => return Err(gone()),
