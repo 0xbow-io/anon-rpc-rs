@@ -84,12 +84,10 @@ fn needs_idna(input: &str) -> bool {
     !clean.is_ascii() || clean.contains('%')
 }
 
-fn a_label_url_refuses(input: &str, mine: &http_url::Url) -> bool {
-    input.is_ascii()
-        && mine
-            .host_str()
-            .split('.')
-            .any(|label| label.starts_with("xn--"))
+fn a_label_url_refuses(mine: &http_url::Url) -> bool {
+    mine.host_str()
+        .split('.')
+        .any(|label| label.starts_with("xn--"))
 }
 
 pub fn agree(
@@ -117,7 +115,7 @@ pub fn agree(
             );
             counts.refused_by_design += 1;
         }
-        (Ok(mine), Err(url::ParseError::IdnaError)) if a_label_url_refuses(input, mine) => {
+        (Ok(mine), Err(url::ParseError::IdnaError)) if a_label_url_refuses(mine) => {
             counts.a_labels_url_refuses += 1;
         }
         (Err(ParseError::Relative), Err(url::ParseError::RelativeUrlWithoutBase)) => {
