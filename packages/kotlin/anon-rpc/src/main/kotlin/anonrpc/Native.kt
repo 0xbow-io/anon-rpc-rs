@@ -4,8 +4,11 @@ import anonrpc.generated.ErrorCode
 import anonrpc.generated.Native
 import java.util.concurrent.Executors
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resumeWithException
@@ -50,9 +53,14 @@ internal suspend fun <T> blocking(cancel: () -> Unit, call: () -> T): T =
     }
 
 /**
- * The completion queue that one thread serves for every waiting operation
- * and body. The thread starts when a wait begins, and ends [LINGER_MS]
- * after the last one finishes.
+ * The completion queue, which one thread at a time serves for every waiting
+ * operation and body. A wait that finds the queue unserved can serve it on
+ * its caller's thread, as a blocking call would, so that its result arrives
+ * without a thread hop: until its token arrives on [Dispatchers.IO], and
+ * for at most [LEAD_DEFAULT_MS] on [Dispatchers.Default]. Every other wait,
+ * and one whose caller stops serving first, is served by a completions
+ * thread. That thread starts when such a wait begins. It ends when no wait
+ * is left, [LINGER_MS] later if the last wait to begin could not serve.
  */
 internal object Completions {
     /** Tokens taken from the library in one wait. */
@@ -61,31 +69,57 @@ internal object Completions {
     private const val LINGER_MS = 1000
     /** The longest wait, as an unsigned 32-bit count, while a wait is pending. */
     private const val PENDING_MS = -1
+    /** How long a caller on [Dispatchers.Default] serves the queue before the thread takes over. */
+    private const val LEAD_DEFAULT_MS = 5
 
     private val lock = Any()
     private var queue = 0L
     private var nextToken = 0L
+    /** Whether a thread, a caller's or the completions thread, waits on the queue. */
     private var serving = false
+    /** Whether the last wait to begin could not serve the queue, so that the thread stays for the next. */
+    private var lingers = false
     private val waiting = HashMap<Long, CompletableDeferred<Unit>>()
 
     /**
-     * Calls [notify] with the queue, a new token and an error array, and
-     * returns what completes when the library posts the token. A notify that
-     * fails throws its failure and posts nothing.
+     * A registered wait: [ready] completes when the library posts its token.
+     * [leadMs] is how long its caller serves the queue in [await]: null when
+     * it does not, and [PENDING_MS] until the token arrives.
      */
-    fun register(notify: (queue: Long, token: Long, error: Array<ByteArray?>) -> Int): CompletableDeferred<Unit> {
-        val ready = CompletableDeferred<Unit>()
-        val (queue, token) = enter(ready)
-        val error = arrayOfNulls<ByteArray>(1)
-        val status = notify(queue, token, error)
-        if (status != Native.STATUS_OK) {
-            synchronized(lock) { waiting.remove(token) }
-            checkStatus(status, error)
-        }
-        return ready
+    class Wait(val ready: CompletableDeferred<Unit>, val queue: Long, val leadMs: Int?)
+
+    /**
+     * How long a wait from the current coroutine can serve the queue: only on
+     * the shared pools, whose threads may block, and never on a UI thread.
+     */
+    suspend fun leadMs(): Int? = when (currentCoroutineContext()[ContinuationInterceptor]) {
+        Dispatchers.IO -> PENDING_MS
+        Dispatchers.Default -> LEAD_DEFAULT_MS
+        else -> null
     }
 
-    private fun enter(ready: CompletableDeferred<Unit>): Pair<Long, Long> = synchronized(lock) {
+    /**
+     * Calls [notify] with the queue, a new token and an error array, and
+     * returns the wait for that token, whose caller serves the queue for
+     * [leadMs] when no thread does. A notify that fails throws its failure
+     * and posts nothing.
+     */
+    fun register(leadMs: Int?, notify: (queue: Long, token: Long, error: Array<ByteArray?>) -> Int): Wait {
+        val ready = CompletableDeferred<Unit>()
+        val (wait, token) = enter(ready, leadMs)
+        val error = arrayOfNulls<ByteArray>(1)
+        val status = notify(wait.queue, token, error)
+        if (status != Native.STATUS_OK) {
+            synchronized(lock) {
+                waiting.remove(token)
+                if (wait.leadMs != null) leave()
+            }
+            checkStatus(status, error)
+        }
+        return wait
+    }
+
+    private fun enter(ready: CompletableDeferred<Unit>, leadMs: Int?): Pair<Wait, Long> = synchronized(lock) {
         if (queue == 0L) {
             val out = LongArray(1)
             val error = arrayOfNulls<ByteArray>(1)
@@ -94,38 +128,107 @@ internal object Completions {
         }
         val token = nextToken++
         waiting[token] = ready
+        lingers = leadMs == null
+        val leads = if (serving) null else leadMs
         if (!serving) {
             serving = true
-            val served = queue
-            Thread({ serve(served) }, "anon-rpc-completions").apply { isDaemon = true }.start()
+            if (leads == null) startThread()
         }
-        queue to token
+        Wait(ready, queue, leads) to token
+    }
+
+    /** Under [lock]: a serving caller stops, and the completions thread serves the waits left. */
+    private fun leave() {
+        if (waiting.isEmpty()) serving = false else startThread()
+    }
+
+    private fun startThread() {
+        val served = queue
+        Thread({ serve(served) }, "anon-rpc-completions").apply { isDaemon = true }.start()
+    }
+
+    /**
+     * Suspends until [wait]'s token arrives, serving the queue meanwhile when
+     * the wait leads. Cancelling the coroutine runs [cancel], which makes the
+     * library post the token, and throws.
+     */
+    suspend fun await(wait: Wait, cancel: () -> Unit) {
+        val leadMs = wait.leadMs
+        if (leadMs != null) {
+            suspendCancellableCoroutine { continuation ->
+                continuation.invokeOnCancellation { cancel() }
+                lead(wait, leadMs)
+                continuation.resume(Unit) { _, _, _ -> }
+            }
+        }
+        try {
+            wait.ready.await()
+        } catch (cancelled: CancellationException) {
+            cancel()
+            throw cancelled
+        }
+    }
+
+    /** Serves the queue on the caller's thread until [wait]'s token arrives or [leadMs] pass. */
+    private fun lead(wait: Wait, leadMs: Int) {
+        val tokens = LongArray(BATCH_MAX)
+        val count = IntArray(1)
+        val deadlineNs = System.nanoTime() + leadMs * 1_000_000L
+        // Bound: each pass takes a token, fails every wait, or waits until the deadline
+        // (or, at [PENDING_MS], until the caller's token, which is pending, arrives).
+        while (!wait.ready.isCompleted) {
+            val leftMs = if (leadMs == PENDING_MS) {
+                PENDING_MS
+            } else {
+                ((deadlineNs - System.nanoTime()) / 1_000_000L).toInt().takeIf { it > 0 } ?: break
+            }
+            if (take(wait.queue, tokens, count, leftMs)) return
+        }
+        synchronized(lock) { leave() }
     }
 
     private fun serve(queue: Long) {
         val tokens = LongArray(BATCH_MAX)
         val count = IntArray(1)
         while (true) {
-            val timeoutMs = synchronized(lock) { if (waiting.isEmpty()) LINGER_MS else PENDING_MS }
-            val error = arrayOfNulls<ByteArray>(1)
-            val status = Native.queueWait(queue, tokens, timeoutMs, count, error)
-            val failure = runCatching { checkStatus(status, error) }.exceptionOrNull()
-            val ready = ArrayList<CompletableDeferred<Unit>>(count[0])
+            val timeoutMs = synchronized(lock) {
+                when {
+                    waiting.isNotEmpty() -> PENDING_MS
+                    lingers -> LINGER_MS
+                    else -> null.also { serving = false }
+                }
+            } ?: return
+            if (take(queue, tokens, count, timeoutMs)) return
             val done = synchronized(lock) {
-                for (i in 0 until count[0]) {
-                    waiting.remove(tokens[i])?.let(ready::add)
-                }
-                if (failure != null) {
-                    ready.addAll(waiting.values)
-                    waiting.clear()
-                }
-                (failure != null || (count[0] == 0 && waiting.isEmpty())).also { if (it) serving = false }
-            }
-            for (deferred in ready) {
-                if (failure != null) deferred.completeExceptionally(failure) else deferred.complete(Unit)
+                (count[0] == 0 && waiting.isEmpty()).also { if (it) serving = false }
             }
             if (done) return
         }
+    }
+
+    /**
+     * Waits once on [queue] and completes the waits whose tokens arrived.
+     * When the queue fails, fails every wait, stops serving and returns true.
+     */
+    private fun take(queue: Long, tokens: LongArray, count: IntArray, timeoutMs: Int): Boolean {
+        val error = arrayOfNulls<ByteArray>(1)
+        val status = Native.queueWait(queue, tokens, timeoutMs, count, error)
+        val failure = runCatching { checkStatus(status, error) }.exceptionOrNull()
+        val ready = ArrayList<CompletableDeferred<Unit>>(count[0])
+        synchronized(lock) {
+            for (i in 0 until count[0]) {
+                waiting.remove(tokens[i])?.let(ready::add)
+            }
+            if (failure != null) {
+                ready.addAll(waiting.values)
+                waiting.clear()
+                serving = false
+            }
+        }
+        for (deferred in ready) {
+            if (failure != null) deferred.completeExceptionally(failure) else deferred.complete(Unit)
+        }
+        return failure != null
     }
 }
 
@@ -136,26 +239,21 @@ internal fun waitFor(operation: Long): ByteArray {
     return json[0] ?: ByteArray(0)
 }
 
-/** Suspends until [operation] finishes. Cancelling the coroutine cancels the operation. */
-internal suspend fun awaitOperation(operation: Long) {
-    val ready = Completions.register { queue, token, error -> Native.operationNotify(operation, queue, token, error) }
-    try {
-        ready.await()
-    } catch (cancelled: CancellationException) {
-        Native.operationCancel(operation)
-        throw cancelled
+/**
+ * Suspends until [operation] finishes. Cancelling the coroutine cancels the
+ * operation. With [inline], the caller may serve the queue (see [Completions]).
+ */
+internal suspend fun awaitOperation(operation: Long, inline: Boolean) {
+    val wait = Completions.register(if (inline) Completions.leadMs() else null) { queue, token, error ->
+        Native.operationNotify(operation, queue, token, error)
     }
+    Completions.await(wait) { Native.operationCancel(operation) }
 }
 
 /** Suspends until a read of [body] returns without blocking. Cancelling the coroutine cancels the body. */
 internal suspend fun awaitBody(body: Long) {
-    val ready = Completions.register { queue, token, error -> Native.bodyNotify(body, queue, token, error) }
-    try {
-        ready.await()
-    } catch (cancelled: CancellationException) {
-        Native.bodyCancel(body)
-        throw cancelled
-    }
+    val wait = Completions.register(Completions.leadMs()) { queue, token, error -> Native.bodyNotify(body, queue, token, error) }
+    Completions.await(wait) { Native.bodyCancel(body) }
 }
 
 /**
@@ -165,17 +263,18 @@ internal suspend fun awaitBody(body: Long) {
  * it: a result it already had, such as a log entry the library had taken,
  * is returned rather than lost.
  */
-internal suspend fun runOperation(start: (LongArray) -> Int): ByteArray {
+internal suspend fun runOperation(inline: Boolean = false, start: (LongArray) -> Int): ByteArray {
     val out = LongArray(1)
     checkStatus(start(out))
     val operation = out[0]
     try {
-        val ready = Completions.register { queue, token, error -> Native.operationNotify(operation, queue, token, error) }
+        val wait = Completions.register(if (inline) Completions.leadMs() else null) { queue, token, error ->
+            Native.operationNotify(operation, queue, token, error)
+        }
         try {
-            ready.await()
+            Completions.await(wait) { Native.operationCancel(operation) }
         } catch (cancelled: CancellationException) {
-            Native.operationCancel(operation)
-            withContext(NonCancellable) { ready.await() }
+            withContext(NonCancellable) { wait.ready.await() }
             return runCatching { waitFor(operation) }.getOrElse { throw cancelled }
         }
         return waitFor(operation)
