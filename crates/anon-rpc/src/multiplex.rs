@@ -205,7 +205,7 @@ async fn drive(mut task: Box<Task>, trip: Trip) -> Reply {
     let now_ms = task.net.now_ms();
     let idle_ms = now_ms.saturating_sub(task.busy_ms);
     if (task.slots.is_empty() && idle_ms >= IDLE_AGE_MS)
-        || task.is_quiet()
+        || task.is_quiet_at(now_ms)
         || !task.shelf.is_current(task.keyed_epoch)
         || !task.encodable()
     {
@@ -478,10 +478,14 @@ impl Task {
     }
 
     fn is_quiet(&self) -> bool {
+        self.is_quiet_at(self.net.now_ms())
+    }
+
+    fn is_quiet_at(&self, now_ms: u64) -> bool {
         if sim_canary!("mux-joins-a-quiet-connection") {
             return false;
         }
-        self.pinged || self.net.now_ms().saturating_sub(self.heard_ms) >= PING_QUIET_MS
+        self.pinged || now_ms.saturating_sub(self.heard_ms) >= PING_QUIET_MS
     }
 
     fn accepting(&self) -> bool {
@@ -498,19 +502,25 @@ impl Task {
         if self.opens.is_none() {
             return Ok(false);
         }
-        let quiet = self.is_quiet();
-        if quiet || !self.accepting() {
-            let held = quiet && sim_canary!("mux-holds-calls-behind-a-ping");
-            let going = (quiet && !held) || !self.shelf.is_current(self.keyed_epoch) || self.away;
+        if !self.accepting() {
+            let going = !self.shelf.is_current(self.keyed_epoch) || self.away;
             if going {
                 self.refuse_queued(&gone());
             }
             return Ok(going);
         }
-        if !fresh {
+        if sim_canary!("mux-holds-calls-behind-a-ping") && self.is_quiet() {
             return Ok(false);
         }
+        if !fresh {
+            if !self.is_quiet() {
+                return Ok(false);
+            }
+            self.refuse_queued(&gone());
+            return Ok(true);
+        }
         let mut progress = false;
+        let mut checked = false;
         // Bound: the queue holds at most OPENS_QUEUED_MAX opens.
         for _ in 0..OPENS_QUEUED_MAX {
             if !self.accepting() {
@@ -526,6 +536,11 @@ impl Task {
                     return Ok(true);
                 }
                 Poll::Ready(Some(mut open)) => {
+                    if !std::mem::replace(&mut checked, true) && self.is_quiet() {
+                        open.refuse(&gone());
+                        self.refuse_queued(&gone());
+                        return Ok(true);
+                    }
                     let dropped = open.is_dropped(cx);
                     if dropped && !sim_canary!("mux-sends-a-dropped-call") {
                         drop(open.take());
