@@ -167,7 +167,7 @@ try {
 ```
 
 Individual `fetch` calls reject with `RpcError`, which carries the worker's
-error `name` and `code`. A call you cancel through `init.signal` rejects
+error `name`, `code` and details (SPEC §8). A call you cancel through `init.signal` rejects
 with a standard `AbortError`, the same contract as the built-in `fetch`.
 
 Practical notes:
@@ -251,16 +251,15 @@ streaming and any idle worker, and the worker boots again on next use. For
 details, see [Firefox](../impl/browser-extension-harness/README.md#firefox)
 in the extension harness README.
 
-Native packages run no worker bundles, so they have no address or bundle
-constructor. On a native platform, `AnonRpcWorker.tor()` runs the native
-Tor client of `anon-rpc-tor-native`, which is not the tor-js worker, and
-`AnonRpcWorker.direct()` sends calls without anonymity, for tests.
-
 ## Native platforms
 
 The Rust crate [`anon-rpc`](../crates/anon-rpc/) sends requests over a
-native Tor client with `AnonRpcWorker.tor()`. Native apps get the same
-`AnonRpcWorker` from packages over the crate:
+native Tor client with `AnonRpcWorker::tor`. Native packages run no worker
+bundles, so they have no address or bundle constructor. Their
+`AnonRpcWorker.tor()` runs the Tor client of `anon-rpc-tor-native`, which
+is not the tor-js worker, and `AnonRpcWorker.direct()` sends calls without
+anonymity, for tests. Native apps get the same `AnonRpcWorker` from
+packages over the crate:
 
 - [Swift](../packages/swift/) for iOS and macOS, and
   [Kotlin](../packages/kotlin/) for Android.
