@@ -45,7 +45,8 @@ fail() {
 
 rm -rf "$out"
 mkdir -p "$out"
-charon_args=(cargo --preset aeneas --opaque crate::simd)
+# The default sysroot, as lean/harness/check.sh explains.
+charon_args=(cargo --preset aeneas --sysroot default --opaque crate::simd)
 for item in "${START_FROM[@]}"; do
   charon_args+=(--start-from "$item")
 done
