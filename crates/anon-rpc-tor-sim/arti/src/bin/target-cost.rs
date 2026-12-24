@@ -26,6 +26,7 @@ fn main() {
     let elapsed = started.elapsed();
     println!(
         "{arm}: {calls} calls, {refused} counted, {:.1} ns a call",
-        elapsed.as_secs_f64() * 1e9 / calls as f64
+        elapsed.as_secs_f64() * 1e9
+            / f64::from(u32::try_from(calls).expect("fewer than 2^32 calls"))
     );
 }

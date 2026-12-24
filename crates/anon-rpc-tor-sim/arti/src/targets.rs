@@ -7,6 +7,7 @@ use anon_rpc_tor_sim::Draw as _;
 use anon_rpc_tor_sim::world::seeded;
 use arti_client::config::TorClientConfigBuilder;
 use arti_client::{BootstrapBehavior, ErrorKind as EK, HasKind as _, TorClient};
+use tor_cell::relaycell::msg::{Begin, BeginAddr, BeginHostname, Body as _};
 use tor_rtcompat::ToplevelBlockOn as _;
 use tor_rtmock::MockRuntime;
 
@@ -27,6 +28,8 @@ const HEADER: &str = "\
 # `target <kind> <port> <host>`: what `TorClient::connect((host, port))` gives on
 # an unbootstrapped client. `allowed` stands for Arti's `BootstrapRequired`: the
 # target passed its address checks. The host is the rest of the line.
+# `begin <addrport> <host>`, for each allowed target: the ADDRPORT that Arti's
+# `ClientTunnel::begin_stream` writes in its BEGIN for that host.
 ";
 
 const NAMED: &[&str] = &[
@@ -90,6 +93,13 @@ const NAMED: &[&str] = &[
     "2001:db8::1",
     "[2001:db8::1]",
     "2606:4700::1111",
+    "2001:DB8:0:0::1",
+    "2001:0db8:0000:0000:0000:0000:0000:0001",
+    "2606:4700:0:0:0:0:0:1111",
+    "2A00:1450:4001:82B::200E",
+    "::FFFF:8.8.8.8",
+    "::ffff:808:808",
+    "64:FF9B::808:808",
     "64:ff9b::7f00:1",
     "example.com",
     "Example.COM",
@@ -104,6 +114,9 @@ const NAMED: &[&str] = &[
     "localhost:80",
     " localhost",
     "eth.llamarpc.com",
+    "ETH.LlamaRPC.com",
+    "Rpc-Node.Example.ORG",
+    "MAINNET.infura.IO",
     "ethereum-rpc.publicnode.com",
     "a_b.onion",
 ];
@@ -197,6 +210,20 @@ fn arti_kind(client: &TorClient<MockRuntime>, host: &str, port: u16) -> EK {
     }
 }
 
+pub fn arti_addrport(host: &str, port: u16) -> String {
+    let addr = match host.parse() {
+        Ok(ip) => BeginAddr::Ip(ip),
+        Err(_) => BeginAddr::Hostname(BeginHostname::new(host).expect("a BEGIN hostname")),
+    };
+    let port = std::num::NonZero::new(port).expect("a nonzero port");
+    let mut body = Vec::new();
+    Begin::new(addr.encode(), port, 0)
+        .encode_onto(&mut body)
+        .expect("a BEGIN body encodes");
+    let end = body.iter().position(|&byte| byte == 0).expect("a NUL");
+    String::from_utf8(body[..end].to_vec()).expect("an ASCII ADDRPORT")
+}
+
 fn state_dirs() -> (PathBuf, PathBuf) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/target-vectors");
     (root.join("state"), root.join("cache"))
@@ -214,12 +241,19 @@ pub fn render() -> String {
         .create_unbootstrapped()
         .expect("an unbootstrapped Arti client");
     let mut out = String::from(HEADER);
+    let mut allowed = Vec::new();
     for (host, port) in hosts() {
         let name = match arti_kind(&client, &host, port) {
-            EK::BootstrapRequired => ALLOWED.to_owned(),
+            EK::BootstrapRequired => {
+                allowed.push((host.clone(), port));
+                ALLOWED.to_owned()
+            }
             kind => format!("{kind:?}"),
         };
         let _ = writeln!(out, "target {name} {port} {host}");
+    }
+    for (host, port) in allowed {
+        let _ = writeln!(out, "begin {} {host}", arti_addrport(&host, port));
     }
     out
 }
