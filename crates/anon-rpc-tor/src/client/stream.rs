@@ -31,7 +31,6 @@ pub(crate) const CONNECT_TIMEOUT_MS: u64 = 10_000;
 pub(crate) const STREAM_ATTEMPTS_MAX: u64 = OPEN_TIMEOUT_MS / CONNECT_TIMEOUT_MS;
 pub(crate) const GUARD_WAIT_MS: u64 = 1_000;
 pub(crate) const OUTBOX_LEN_MAX: usize = 1 << 20;
-pub(crate) const HOST_LEN_MAX: usize = 255;
 pub(crate) const BEGIN_FLAGS: u32 = 1;
 pub(crate) const CELLS_PER_PUMP_MAX: u32 = 4_096;
 pub(crate) const TURNS_PER_PUMP_MAX: u32 = CELLS_PER_PUMP_MAX;
@@ -304,8 +303,14 @@ fn severity(kind: Kind) -> u8 {
 
 impl<T: Transport> Client<T> {
     pub(crate) fn open(&mut self, request: RequestId, isolation: IsolationKey, target: &Target) {
-        if target.host.is_empty() || target.host.len() > HOST_LEN_MAX || target.port == 0 {
-            return self.fail(Some(request), Kind::InvalidStreamTarget, "bad target");
+        if let Some(kind) = crate::target::refusal(&target.host, target.port)
+            && !sim_canary!("client-local-target-reaches-exit")
+        {
+            let detail = match kind {
+                Kind::ForbiddenStreamTarget => "local target",
+                _ => "bad target",
+            };
+            return self.fail(Some(request), kind, detail);
         }
         let bound = if sim_canary!("client-opens-fit-one-circuit") {
             STREAMS_PER_CIRCUIT_MAX as usize

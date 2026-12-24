@@ -6,9 +6,9 @@ use anon_rpc_tor::path::params::NetParams;
 
 use crate::client::{
     BESIDE_REQUEST, BESIDE_SLACK_MS, BOOT_MS_MAX, BOOT_RESTARTS_MAX, CONNECTS_PER_ATTEMPT_MAX,
-    DirectorySize, FALLBACKS, FALLBACKS_FROM, Fault, GUARDS, ONION_REQUEST, OPEN_END_SLACK_MS,
-    OPEN_TIMEOUT_MS, Outage, Outcome, Plan, READY_TIMEOUT_MS, RESTART_DELAY_MAX_MS,
-    RESTART_DELAY_MIN_MS, Verdict, Warm,
+    DirectorySize, FALLBACKS, FALLBACKS_FROM, Fault, GUARDS, LOCAL_REQUEST, ONION_REQUEST,
+    OPEN_END_SLACK_MS, OPEN_TIMEOUT_MS, Outage, Outcome, Plan, READY_TIMEOUT_MS,
+    RESTART_DELAY_MAX_MS, RESTART_DELAY_MIN_MS, Verdict, Warm,
 };
 use crate::onion::Behavior as OnionBehavior;
 use crate::relay::Event;
@@ -431,6 +431,36 @@ fn check_opens_cut(
         }
         if observed.echoed.get(request) != Some(sent) {
             return Err(format!("request {request} echoed other bytes than it sent"));
+        }
+    }
+    Ok(())
+}
+
+fn check_local(outcome: &Outcome) -> Result<(), String> {
+    let observed = &outcome.observed;
+    for (request, open) in (LOCAL_REQUEST..).zip(&outcome.plan.local) {
+        let target = (open.host.as_str(), open.port);
+        let began = observed
+            .events
+            .iter()
+            .chain(&observed.warm_events)
+            .any(|event| {
+                matches!(event, Event::Begin { host, .. }
+                if host.rsplit_once(':').is_some_and(|(begun, _)| begun == open.host))
+            });
+        if began {
+            return Err(format!(
+                "an exit received a BEGIN for local target {target:?}"
+            ));
+        }
+        match observed.local_failed.get(&request) {
+            Some(&(kind, 0)) if kind == open.kind => {}
+            other => {
+                return Err(format!(
+                    "local target {target:?} gave {other:?}, not {:?} at once",
+                    open.kind
+                ));
+            }
         }
     }
     Ok(())
@@ -1121,6 +1151,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
         Expect::StreamsCut(kind) => check_opens_cut(outcome, false, Some(kind)),
     }
     .and_then(|()| check_restart_waits(outcome))
+    .and_then(|()| check_local(outcome))
     .and_then(|()| check_isolation(outcome))
     .and_then(|()| check_timeout_resets(outcome))
     .and_then(|()| check_congestion(outcome))

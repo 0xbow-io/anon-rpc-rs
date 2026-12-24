@@ -336,6 +336,24 @@ while let Some(output) = client.poll_output() {
   window allows. Once that stream holds 200 KiB unread, the run opens a
   small stream on its circuit and fails if that stream takes longer
   than the link latency plus `BESIDE_SLACK_MS` (200 ms).
+- An open checks its target before it queues, with Arti's rule
+  (`arti-client` 0.49 `address.rs`), and fails at once, so no exit
+  learns a local address. Port 0, and a host that is neither an IP
+  address nor an RFC 1123 name of at most 253 bytes, give
+  `InvalidStreamTarget`, as Arti's `is_valid_hostname` does: a trailing
+  dot, an underscore, brackets around an IPv6 address and a zone index
+  are all refused. The name `localhost` in any letter case, and an
+  address that `to_canonical` maps into loopback, private, unspecified,
+  link-local, shared (100.64.0.0/10), broadcast or multicast, or IPv6
+  loopback, unspecified, unique-local, link-local or multicast, give
+  `ForbiddenStreamTarget`. Like Arti, the check doesn't start a
+  bootstrap, it leaves `127.1`, `0x7f.0.0.1` and other names that
+  aren't IP literals to the exit, and it passes `foo.localhost`. Arti
+  has `allow_local_addrs` to lift the rule; this client has no such
+  switch, because a host reaches a local server with the direct
+  worker. `tests/vectors/targets.txt` holds what Arti's
+  `TorClient::connect` gives for 1,750 hosts, written by
+  `cargo run --bin target-vectors` in `crates/anon-rpc-tor-sim/arti`.
 - `BEGIN` carries flags `IPV6_OKAY`, which is what Arti sends for its
   default IPv4-preferred setting. A `BEGIN` to an onion service carries
   an empty address, as Arti's does.
