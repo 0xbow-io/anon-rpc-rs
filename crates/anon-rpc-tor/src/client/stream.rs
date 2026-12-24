@@ -576,12 +576,14 @@ impl<T: Transport> Client<T> {
         let Some(stream_id) = self.open_stream_id(circ, StreamKind::Data, hop) else {
             return self.give_up(&pending, Kind::TransientFailure, "no stream id");
         };
-        let host = if is_onion(&pending.target.host) {
-            &[][..]
+        let host = pending.target.host.as_str();
+        let begin = if is_onion(host) {
+            relay::begin(&[], pending.target.port, BEGIN_FLAGS)
+        } else if sim_canary!("client-begin-sends-host-as-given") {
+            relay::begin(host.as_bytes(), pending.target.port, BEGIN_FLAGS)
         } else {
-            pending.target.host.as_bytes()
+            relay::begin_target(host, pending.target.port, BEGIN_FLAGS)
         };
-        let begin = relay::begin(host, pending.target.port, BEGIN_FLAGS);
         if let Err(kind) = self.send_relay(circ, hop, RelayCommand::Begin, stream_id, &begin) {
             if !sim_canary!("client-unsent-begin-drops-open") {
                 pending.attempts = pending.attempts.saturating_add(1);

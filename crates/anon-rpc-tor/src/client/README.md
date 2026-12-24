@@ -352,8 +352,15 @@ while let Some(output) = client.poll_output() {
   has `allow_local_addrs` to lift the rule; this client has no such
   switch, because a host reaches a local server with the direct
   worker. `tests/vectors/targets.txt` holds what Arti's
-  `TorClient::connect` gives for 1,750 hosts, written by
+  `TorClient::connect` gives for 1,756 hosts, written by
   `cargo run --bin target-vectors` in `crates/anon-rpc-tor-sim/arti`.
+- `BEGIN` writes its address as Arti's `BeginAddr::encode` does: an
+  IPv6 address in square brackets in its shortest form, so
+  `2001:DB8:0:0::1` goes as `[2001:db8::1]`, and a hostname in lower
+  case, as torspec asks to avoid fingerprinting. Like Arti's
+  `begin_stream`, it leaves an IPv4-mapped address such as
+  `::ffff:8.8.8.8` as IPv6. The same vectors file holds the `ADDRPORT`
+  Arti writes for each allowed host.
 - `BEGIN` carries flags `IPV6_OKAY`, which is what Arti sends for its
   default IPv4-preferred setting. A `BEGIN` to an onion service carries
   an empty address, as Arti's does.

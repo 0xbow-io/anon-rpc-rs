@@ -174,6 +174,13 @@ pub struct OpenPlan {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddressedOpen {
+    pub host: String,
+    pub port: u16,
+    pub addrport: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalOpen {
     pub host: String,
     pub port: u16,
@@ -209,6 +216,7 @@ pub struct Plan {
     pub latency_ms: u64,
     pub readers: BTreeMap<u64, Reader>,
     pub local: Vec<LocalOpen>,
+    pub addressed: Vec<AddressedOpen>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -425,6 +433,7 @@ fn drawn_plan(seed: u64) -> Plan {
         latency_ms: 0,
         readers: BTreeMap::new(),
         local: Vec::new(),
+        addressed: Vec::new(),
     }
 }
 
@@ -544,11 +553,43 @@ fn local_drawn(seed: u64, drawn: &mut Plan) {
         .collect();
 }
 
+pub const ADDRESSED_ONE_IN: u64 = 3;
+pub const ADDRESSED_REQUEST: u64 = 6_000;
+
+fn addressed(written: impl Fn(&str) -> bool) -> Vec<AddressedOpen> {
+    anon_rpc_tor::sim::addressed_targets()
+        .filter(|target| {
+            written(target.host) && target.addrport != format!("{}:{}", target.host, target.port)
+        })
+        .map(|target| AddressedOpen {
+            host: target.host.to_owned(),
+            port: target.port,
+            addrport: target.addrport.to_owned(),
+        })
+        .collect()
+}
+
+fn addressed_drawn(seed: u64, drawn: &mut Plan) {
+    let mut rng = seeded(seed, b"client-addressed");
+    if rng.draw(ADDRESSED_ONE_IN) != 0 || drawn.onion.is_some() {
+        return;
+    }
+    let literals = addressed(|host| host.parse::<std::net::Ipv6Addr>().is_ok());
+    let cased = addressed(|host| {
+        host.parse::<IpAddr>().is_err() && host.bytes().any(|byte| byte.is_ascii_uppercase())
+    });
+    drawn.addressed = [literals, cased]
+        .into_iter()
+        .map(|targets| targets[pick(&mut rng, targets.len() as u64)].clone())
+        .collect();
+}
+
 pub fn hunted_plan(seed: u64) -> Plan {
     let mut drawn = joined_plan(seed);
     burst_drawn(seed, &mut drawn);
     paced_drawn(seed, &mut drawn);
     local_drawn(seed, &mut drawn);
+    addressed_drawn(seed, &mut drawn);
     let mut rng = seeded(seed, b"client-hang-up");
     if drawn.fault == Fault::None && rng.draw(HANG_UP_ONE_IN) == 0 {
         drawn.fault = Fault::GuardHangsUp;
@@ -1901,6 +1942,20 @@ impl Driver {
         }
     }
 
+    fn open_addressed(&mut self, opens: &[AddressedOpen]) {
+        for (request, open) in (ADDRESSED_REQUEST..).zip(opens) {
+            let target = Target {
+                host: open.host.clone(),
+                port: open.port,
+            };
+            self.feed(Input::Open {
+                request: RequestId(request),
+                isolation: IsolationKey(0),
+                target: &target,
+            });
+        }
+    }
+
     fn open_onion(&mut self) {
         let Some(onion) = self.net.onion.as_ref() else {
             return;
@@ -2146,6 +2201,7 @@ impl Driver {
         self.feed(Input::Bootstrap);
         self.open_wave(&plan.opens, 0);
         self.open_local(&plan.local);
+        self.open_addressed(&plan.addressed);
         self.open_onion();
         let opens = plan.opens.len() + usize::from(plan.onion.is_some());
         self.drive(plan, opens);
@@ -2471,6 +2527,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         let warm_plan = Plan {
             opens: Vec::new(),
             local: Vec::new(),
+            addressed: Vec::new(),
             joining: Vec::new(),
             onion: None,
             ..plan.clone()

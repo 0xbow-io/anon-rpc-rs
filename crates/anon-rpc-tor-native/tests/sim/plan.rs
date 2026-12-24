@@ -267,6 +267,7 @@ pub fn network_plan(plan: &Plan) -> client::Plan {
         latency_ms: 0,
         readers: std::collections::BTreeMap::new(),
         local: Vec::new(),
+        addressed: Vec::new(),
     }
 }
 
