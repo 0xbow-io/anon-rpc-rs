@@ -28,6 +28,8 @@ const NAME_CLIENTS: u32 = 1;
 const ATTEMPTS: u32 = 3;
 const PAYLOAD_BYTES_MAX: u64 = 120_000;
 const CHUNK_BYTES_MAX: u64 = 70_000;
+const HELD_BYTES_MAX: u64 = 64;
+const HELD_MARK: u8 = 0xa5;
 const HEADER_BYTES: usize = 5;
 const CUTS_PER_FLUSH_MAX: u64 = 1;
 const COALESCED_READS_MAX: u64 = 4;
@@ -185,7 +187,7 @@ fn read_one(
     tls: &mut TlsStream<Box<dyn ByteStream>>,
     net: &dyn Net,
     context: &mut Context<'_>,
-    lending: &mut Option<Vec<u8>>,
+    lending: &mut Option<(Vec<u8>, usize)>,
     wanted: usize,
 ) -> Poll<Result<Vec<u8>, NetError>> {
     if lending.is_none() && draw(net, 2) == 0 {
@@ -194,15 +196,23 @@ fn read_one(
             .poll_read(context, &mut buffer)
             .map_ok(|count| buffer[..count].to_vec());
     }
-    let chunk = lending.get_or_insert_with(|| {
+    let (chunk, at) = lending.get_or_insert_with(|| {
         let room = usize::try_from(1 + draw(net, CHUNK_BYTES_MAX)).expect("small");
-        vec![0_u8; room.min(wanted)]
+        let at = usize::try_from(draw(net, HELD_BYTES_MAX)).expect("small");
+        let mut chunk = vec![HELD_MARK; at];
+        chunk.resize(at + room.min(wanted), 0);
+        (chunk, at)
     });
-    let read = std::task::ready!(tls.poll_read_into(context, chunk));
-    let mut chunk = lending.take().unwrap_or_default();
-    Poll::Ready(read.map(|count| {
-        chunk.truncate(count);
-        chunk
+    let read = std::task::ready!(tls.poll_read_into_at(context, chunk, *at));
+    let (chunk, at) = lending.take().unwrap_or_default();
+    Poll::Ready(read.and_then(|count| {
+        if chunk
+            .get(..at)
+            .is_none_or(|held| held.iter().any(|byte| *byte != HELD_MARK))
+        {
+            return Err(NetError::Reset);
+        }
+        Ok(chunk.get(at..at + count).unwrap_or_default().to_vec())
     }))
 }
 

@@ -59,7 +59,7 @@ impl Offer {
 }
 
 pub(crate) enum Request {
-    Read(Vec<u8>, Buffers),
+    Read(Vec<u8>, u32, Buffers),
     Release,
     Write(Vec<u8>),
     Close,
@@ -94,15 +94,16 @@ impl Mailbox {
 
 struct Reading {
     buffer: Vec<u8>,
-    count: usize,
+    start: u32,
+    count: u32,
 }
 
 impl Reading {
     fn answer(self) -> Answer {
-        if self.count == 0 {
+        if self.count == self.start {
             return self.end();
         }
-        Answer::Read(self.buffer, self.count)
+        Answer::Read(self.buffer, at(self.count - self.start))
     }
 
     fn end(self) -> Answer {
@@ -253,11 +254,25 @@ impl<'c, S: ByteStream> Session<'c, S> {
                 return;
             };
             match request {
-                Request::Read(buffer, buffers) => {
+                Request::Read(buffer, start, buffers) => {
                     self.buffers = buffers;
                     assert!(self.read.is_none(), "one read waits at a time");
-                    assert!(!buffer.is_empty(), "a read has room");
-                    self.read = Some(Reading { buffer, count: 0 });
+                    assert!(at(start) < buffer.len(), "a read has room");
+                    assert!(
+                        u32::try_from(buffer.len()).is_ok(),
+                        "a read buffer is shorter than 4 GiB"
+                    );
+                    let start = if sim_canary!(self.config, "a-lent-read-overwrites-what-it-holds")
+                    {
+                        0
+                    } else {
+                        start
+                    };
+                    self.read = Some(Reading {
+                        buffer,
+                        start,
+                        count: start,
+                    });
                 }
                 Request::Write(data) => {
                     assert!(self.write.is_none(), "one write waits at a time");
@@ -494,14 +509,12 @@ impl<'c, S: ByteStream> Session<'c, S> {
         let Some(mut read) = self.read.take() else {
             return Ok(false);
         };
-        let room = read.buffer.get_mut(read.count..).unwrap_or_default();
+        let room = read.buffer.get_mut(at(read.count)..).unwrap_or_default();
         let count = self.client.read(room).map_err(TlsError::from_client)?;
-        read.count += count;
-        assert!(
-            read.count <= read.buffer.len(),
-            "a read fills at most its room"
-        );
-        if read.count == read.buffer.len() || (count == 0 && self.client.peer_closed()) {
+        let filled = at(read.count) + count;
+        assert!(filled <= read.buffer.len(), "a read fills at most its room");
+        read.count = u32::try_from(filled).unwrap_or(u32::MAX);
+        if filled == read.buffer.len() || (count == 0 && self.client.peer_closed()) {
             self.mailbox.answer(read.answer());
             return Ok(true);
         }
@@ -511,7 +524,10 @@ impl<'c, S: ByteStream> Session<'c, S> {
 
     fn answer_partial(&mut self) -> bool {
         let empty_answers = sim_canary!(self.config, "an-empty-read-answers-as-end");
-        let Some(read) = self.read.take_if(|read| read.count > 0 || empty_answers) else {
+        let Some(read) = self
+            .read
+            .take_if(|read| read.count > read.start || empty_answers)
+        else {
             return false;
         };
         self.mailbox.answer(read.answer());
@@ -546,6 +562,10 @@ impl<'c, S: ByteStream> Session<'c, S> {
         self.mailbox.answer(Answer::Failed(error));
         self.phase = Phase::Over;
     }
+}
+
+fn at(offset: u32) -> usize {
+    usize::try_from(offset).unwrap_or(usize::MAX)
 }
 
 fn input(client: &mut TlsClient<'_>, data: &[u8]) -> Result<usize, TlsError> {

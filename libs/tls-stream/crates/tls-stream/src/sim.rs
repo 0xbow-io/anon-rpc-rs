@@ -51,6 +51,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A write that fails after the handshake fails the reads too, losing what the server already sent.",
     },
     Canary {
+        name: "a-lent-read-overwrites-what-it-holds",
+        sentence: "A read into a lent buffer writes from its start, over the octets the caller held there.",
+    },
+    Canary {
         name: "eof-reads-as-end",
         sentence: "A transport that ends without close_notify reads as a clean end.",
     },

@@ -352,17 +352,18 @@ impl<S> TlsStream<S> {
         let buffer = vec![0; size];
         self.reading = Reading::Waiting;
         self.told = self.buffers;
-        self.send(Request::Read(buffer, self.buffers));
+        self.send(Request::Read(buffer, 0, self.buffers));
     }
 
-    fn lend(&mut self, chunk: &mut Vec<u8>) {
+    fn lend(&mut self, chunk: &mut Vec<u8>, at: usize) {
         if self.reading != Reading::Idle || !matches!(self.life, Life::Open | Life::Closing) {
             return;
         }
         self.reading = Reading::Waiting;
         self.lent = true;
         self.told = self.buffers;
-        self.send(Request::Read(std::mem::take(chunk), self.buffers));
+        let start = u32::try_from(at).unwrap_or(u32::MAX);
+        self.send(Request::Read(std::mem::take(chunk), start, self.buffers));
     }
 
     fn give_back(&mut self, chunk: &mut Vec<u8>) -> Option<usize> {
@@ -376,10 +377,19 @@ impl<S> TlsStream<S> {
         cx: &mut Context<'_>,
         chunk: &mut Vec<u8>,
     ) -> Poll<Result<usize, NetError>> {
+        self.poll_read_into_at(cx, chunk, 0)
+    }
+
+    pub fn poll_read_into_at(
+        &mut self,
+        cx: &mut Context<'_>,
+        chunk: &mut Vec<u8>,
+        at: usize,
+    ) -> Poll<Result<usize, NetError>> {
         if let Some(count) = self.give_back(chunk) {
             return Poll::Ready(Ok(count));
         }
-        if let Some(count) = self.copy_or_lend(chunk) {
+        if let Some(count) = self.copy_or_lend(chunk, at) {
             return Poll::Ready(Ok(count));
         }
         self.drive(cx);
@@ -387,7 +397,7 @@ impl<S> TlsStream<S> {
             return Poll::Ready(Ok(count));
         }
         if !self.lent {
-            if let Some(count) = self.copy_or_lend(chunk) {
+            if let Some(count) = self.copy_or_lend(chunk, at) {
                 return Poll::Ready(Ok(count));
             }
             if self.lent {
@@ -400,15 +410,15 @@ impl<S> TlsStream<S> {
         self.end_of_read()
     }
 
-    fn copy_or_lend(&mut self, chunk: &mut Vec<u8>) -> Option<usize> {
+    fn copy_or_lend(&mut self, chunk: &mut Vec<u8>, at: usize) -> Option<usize> {
         if self.lent || matches!(self.life, Life::Failed(_)) {
             return None;
         }
-        assert!(!chunk.is_empty(), "a read has room");
-        if let Some(count) = self.take_received(chunk) {
+        assert!(at < chunk.len(), "a read has room");
+        if let Some(count) = self.take_received(chunk.get_mut(at..).unwrap_or_default()) {
             return Some(count);
         }
-        self.lend(chunk);
+        self.lend(chunk, at);
         None
     }
 
