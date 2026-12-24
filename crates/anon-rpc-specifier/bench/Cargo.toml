@@ -27,10 +27,32 @@ opt-level = "z"
 debug = "line-tables-only"
 
 [profile.release.package]
+aead-ciphers = { opt-level = 3 }
+ct-choice = { opt-level = 3 }
+ct-wipe = { opt-level = 3 }
+ecc-25519 = { opt-level = 3 }
 ecc-ecdsa = { opt-level = 3 }
 ecc-field = { opt-level = 3 }
+ecc-p256 = { opt-level = 3 }
+ecc-p384 = { opt-level = 3 }
+http-url = { opt-level = 3 }
+http1 = { opt-level = 3 }
 keccak-kmac = { opt-level = 3 }
+ml-dsa-verify = { opt-level = 3 }
+poll-loop = { opt-level = 3 }
+provisional-aes-gcm = { opt-level = 3 }
+provisional-chacha20-poly1305 = { opt-level = 3 }
+provisional-ed25519 = { opt-level = 3 }
+provisional-json = { opt-level = 3 }
+provisional-ml-kem = { opt-level = 3 }
+provisional-x25519 = { opt-level = 3 }
+rsa-verify = { opt-level = 3 }
 sha2-hmac = { opt-level = 3 }
+tls-client = { opt-level = 3 }
+tls-client-floor = { opt-level = 3 }
+tls-stream = { opt-level = 3 }
+x509-verify = { opt-level = 3 }
+# The oracle's hash crates, at the level of ours.
 sha2 = { opt-level = 3 }
 sha3 = { opt-level = 3 }
 digest = { opt-level = 3 }
