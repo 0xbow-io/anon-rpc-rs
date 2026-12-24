@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::future::{Future, poll_fn};
 use std::sync::Arc;
 use std::sync::mpsc::{SyncSender, sync_channel};
-use std::task::{Context, Poll, Waker};
+use std::task::{Context, Poll, Wake, Waker};
 
 use channel::mpsc::SENDERS_MAX;
 use channel::{mpsc, oneshot};
@@ -20,6 +20,7 @@ const RACE_DEADLINE_MS_MAX: u32 = 8;
 const LATE_MS: u32 = 1_000;
 const PAIRS: u32 = 8;
 const PAIR_MODES: u32 = 4;
+const PARKED_SENDERS: u32 = 2;
 const LOG_EVENTS_MAX: u32 = 512;
 const HUNT_FROM: u64 = 1_000;
 const HUNT_COUNT: u64 = 256;
@@ -78,6 +79,10 @@ const CANARIES: &[Canary] = &[
     Canary {
         name: "oneshot-value-altered",
         sentence: "A oneshot receiver records one more than the value it got.",
+    },
+    Canary {
+        name: "parked-waker-woken-after-drop",
+        sentence: "The parked receiver's task wakes its waker after it drops the receiver.",
     },
 ];
 
@@ -139,6 +144,15 @@ enum Event {
         pair: u32,
         step: Step,
     },
+    Parked(Parked),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Parked {
+    Waiting,
+    ReceiverDropped,
+    SenderDropped,
+    Woken,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -439,6 +453,67 @@ async fn drop_receiver_after(rig: Rig, pair: u32, receiver: oneshot::Receiver<u3
     });
 }
 
+struct Watch(SyncSender<Event>);
+
+impl Wake for Watch {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        let _ = self.0.try_send(Event::Parked(Parked::Woken));
+    }
+}
+
+async fn drop_parked_sender(rig: Rig, sender: mpsc::Sender<u32>) {
+    rig.nap(0).await;
+    drop(sender);
+    rig.record(Event::Parked(Parked::SenderDropped));
+}
+
+async fn drop_parked(rig: Rig, receiver: mpsc::Receiver<u32>, waker: Waker) {
+    rig.nap(0).await;
+    drop(receiver);
+    rig.record(Event::Parked(Parked::ReceiverDropped));
+    if sim_canary!(rig.armed, "parked-waker-woken-after-drop") {
+        waker.wake_by_ref();
+    }
+}
+
+fn spawn_parked(rig: &Rig, joins: &mut Vec<oneshot::Receiver<()>>) {
+    let (sender, mut receiver) = mpsc::channel(1);
+    let waker = Waker::from(Arc::new(Watch(rig.log.clone())));
+    let parked = receiver.poll_recv(&mut Context::from_waker(&waker));
+    assert!(
+        parked.is_pending(),
+        "the parked receiver waits on an empty queue"
+    );
+    rig.record(Event::Parked(Parked::Waiting));
+    for _ in 1..PARKED_SENDERS {
+        spawn(rig, joins, drop_parked_sender(rig.clone(), sender.clone()));
+    }
+    spawn(rig, joins, drop_parked_sender(rig.clone(), sender));
+    spawn(rig, joins, drop_parked(rig.clone(), receiver, waker));
+}
+
+fn position(events: &[Event], wanted: Parked) -> Option<usize> {
+    events
+        .iter()
+        .rposition(|event| *event == Event::Parked(wanted))
+}
+
+fn judge_parked(events: &[Event]) -> Result<(), String> {
+    if position(events, Parked::Woken) > position(events, Parked::ReceiverDropped) {
+        return Err("a dropped receiver's waker was woken".to_owned());
+    }
+    Ok(())
+}
+
+fn last_sender_after_receiver(outcome: &Outcome) -> bool {
+    position(&outcome.events, Parked::SenderDropped)
+        > position(&outcome.events, Parked::ReceiverDropped)
+}
+
 fn spawn_pair(rig: &Rig, pair: u32, joins: &mut Vec<oneshot::Receiver<()>>) {
     let (sender, receiver) = oneshot::channel();
     let tasks = rig.clone();
@@ -488,6 +563,7 @@ fn run(seed: u64, armed: Option<&'static str>) -> Outcome {
     for pair in 0..PAIRS {
         spawn_pair(&rig, pair, &mut joins);
     }
+    spawn_parked(&rig, &mut joins);
     drop(rig);
     let joined = world.block_on(join(joins));
     let events: Vec<Event> = logged.try_iter().collect();
@@ -713,6 +789,9 @@ fn judge(plans: &[LanePlan; 2], events: &[Event]) -> Verdict {
             return Verdict::Fail(reason);
         }
     }
+    if let Err(reason) = judge_parked(events) {
+        return Verdict::Fail(reason);
+    }
     let waited = events
         .iter()
         .any(|event| matches!(event, Event::Sent { waited: true, .. }));
@@ -783,6 +862,15 @@ fn judge_set(outcomes: &[(u64, Outcome)]) -> Result<(), String> {
     };
     if !raced(outcomes, delivered) || !raced(outcomes, Step::CancelSeen) {
         return Err("the races never went both ways".to_owned());
+    }
+    let late = outcomes
+        .iter()
+        .filter(|(_, outcome)| last_sender_after_receiver(outcome))
+        .count();
+    if late == 0 || late == outcomes.len() {
+        return Err(
+            "the parked receiver never dropped both before and after its last sender".to_owned(),
+        );
     }
     Ok(())
 }
