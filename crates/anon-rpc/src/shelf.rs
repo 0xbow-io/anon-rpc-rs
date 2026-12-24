@@ -96,8 +96,15 @@ impl Leading {
 enum Way {
     Connecting(mpsc::Sender<Waiter>, u64),
     Lone(mpsc::Sender<Waiter>),
-    Open(Mux, Option<Box<Task>>),
+    Open(Mux, Option<Box<Task>>, Carried),
+    Grouped,
     Http1,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Carried {
+    One,
+    More,
 }
 
 struct Kept {
@@ -203,7 +210,7 @@ impl Shelf {
             match self.mine(held) {
                 Some(mine) if mine.idle.len() < SHELF_MAX => {
                     if was_lone {
-                        mine.ways.retain(|kept| is_live(&kept.way));
+                        tidy(&self.core, &mut mine.ways);
                     }
                     mine.idle.push(idle);
                 }
@@ -268,16 +275,19 @@ impl Shelf {
                 return None;
             }
             let core = &self.core;
-            mine.ways
-                .retain(|kept| is_live(&kept.way) && !core.stale_epoch(kept.keyed_epoch));
+            tidy(core, &mut mine.ways);
             mine.ways.iter_mut().find_map(|kept| {
                 let found = serves(core, kept, url, key);
-                match &mut kept.way {
-                    Way::Open(_, parked) if found && parked.is_some() => {
-                        parked.take().map(Drive::Own)
-                    }
-                    Way::Open(mux, _) if found => Some(Drive::Shared(mux.clone())),
-                    _ => None,
+                let Way::Open(mux, parked, carried) = &mut kept.way else {
+                    return None;
+                };
+                if !found {
+                    return None;
+                }
+                *carried = Carried::More;
+                match parked.take() {
+                    Some(task) => Some(Drive::Own(task)),
+                    None => Some(Drive::Shared(mux.clone())),
                 }
             })
         })
@@ -297,7 +307,7 @@ impl Shelf {
                 .ways
                 .iter_mut()
                 .find(|kept| same_way(core, kept, parking.origin()))?;
-            if let Way::Open(mux, parked) = &mut kept.way
+            if let Way::Open(mux, parked, _) = &mut kept.way
                 && parked.is_none()
                 && mux.drives(parking)
             {
@@ -316,8 +326,7 @@ impl Shelf {
         let core = &self.core;
         with_held(|held| {
             let mine = mine(core, held)?;
-            mine.ways
-                .retain(|kept| is_live(&kept.way) && !core.stale_epoch(kept.keyed_epoch));
+            tidy(core, &mut mine.ways);
             let found = mine
                 .ways
                 .iter()
@@ -326,7 +335,7 @@ impl Shelf {
                 Some(Way::Http1) => return Some(Link::Http1),
                 Some(Way::Open(..)) => return None,
                 Some(Way::Connecting(waiters, _)) => return join(waiters),
-                Some(Way::Lone(_)) => false,
+                Some(Way::Lone(_) | Way::Grouped) => false,
                 None => true,
             };
             if let Some(at) = found {
@@ -374,7 +383,8 @@ impl Shelf {
 
     pub(crate) fn settle(&self, origin: &Origin, joined: &Joined) {
         let way = match joined {
-            Joined::Http2(mux) => Some(Way::Open(mux.clone(), None)),
+            Joined::Http2(mux) => Some(Way::Open(mux.clone(), None, Carried::One)),
+            Joined::Http1 if sim_canary!("mux-grouped-after-http1") => Some(Way::Grouped),
             Joined::Http1 if !sim_canary!("mux-forgets-http1") => Some(Way::Http1),
             Joined::Http1 | Joined::Failed(_) => None,
         };
@@ -508,7 +518,7 @@ fn join(waiters: &mpsc::Sender<Waiter>) -> Option<Link> {
 fn evict(ways: &mut Vec<Kept>) -> bool {
     let remembered = ways
         .iter()
-        .position(|kept| matches!(kept.way, Way::Http1 | Way::Lone(_)));
+        .position(|kept| matches!(kept.way, Way::Http1 | Way::Lone(_) | Way::Grouped));
     let open = || {
         ways.iter()
             .position(|kept| matches!(kept.way, Way::Open(..)))
@@ -558,9 +568,29 @@ fn is_live(way: &Way) -> bool {
         Way::Connecting(waiters, _) | Way::Lone(waiters) => {
             !matches!(waiters.try_send(&mut None), Poll::Ready(Err(_)))
         }
-        Way::Open(mux, _) => mux.is_open(),
-        Way::Http1 => true,
+        Way::Open(mux, _, _) => mux.is_open(),
+        Way::Grouped | Way::Http1 => true,
     }
+}
+
+fn tidy(core: &Core, ways: &mut Vec<Kept>) {
+    ways.retain_mut(|kept| {
+        if core.stale_epoch(kept.keyed_epoch) {
+            return false;
+        }
+        if is_live(&kept.way) {
+            return true;
+        }
+        let Way::Open(_, _, carried) = kept.way else {
+            return false;
+        };
+        let alone = carried == Carried::One && !sim_canary!("mux-remembers-a-lone-connection");
+        if !alone && !sim_canary!("mux-forgets-grouped") {
+            kept.way = Way::Grouped;
+            return true;
+        }
+        false
+    });
 }
 
 fn serves(core: &Core, kept: &Kept, url: &Url, key: Option<&str>) -> bool {

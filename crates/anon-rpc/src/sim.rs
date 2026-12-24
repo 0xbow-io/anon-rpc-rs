@@ -188,6 +188,18 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A call to an origin that chose HTTP/1.1 waits for another call's handshake again.",
     },
     Canary {
+        name: "mux-forgets-grouped",
+        sentence: "A lone call to an origin and key whose calls chose h2 before offers HTTP/1.1 alone.",
+    },
+    Canary {
+        name: "mux-remembers-a-lone-connection",
+        sentence: "An origin whose last HTTP/2 connection carried one lone call is offered h2 on the next lone call.",
+    },
+    Canary {
+        name: "mux-grouped-after-http1",
+        sentence: "An origin that chose HTTP/1.1 when offered h2 is offered h2 again.",
+    },
+    Canary {
         name: "mux-goaway-fails-unprocessed",
         sentence: "A call the server never processed fails instead of being sent again.",
     },

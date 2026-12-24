@@ -60,7 +60,11 @@ const MUTE_TRICKLE_MS: u64 = 500;
 const MUTE_HOLD_MS: u64 = 150_000;
 const MUTE_BOUND_MS: u64 = 65_000;
 const SHUT_ORIGIN: u16 = 20;
-const SERVERS: u16 = 21;
+const GROUP_ORIGIN: u16 = 21;
+const ALONE_ORIGIN: u16 = 22;
+const SERVERS: u16 = 23;
+const GROUP_AGAIN_MS: u64 = 1_000;
+const GROUP_LAST_MS: u64 = 2_000;
 const SHUT_IDLE_MS: u64 = 100;
 const SHUT_AGAIN_MS: u64 = 1_500;
 const SHUT_BODY_BYTES: u64 = 1_000;
@@ -140,6 +144,18 @@ const CANARIES: &[(&str, &str)] = &[
     ("mux-lone-offers-h2", "a lone call offered h2"),
     (
         "mux-forgets-http1",
+        "an origin that chose HTTP/1.1 was offered h2 again",
+    ),
+    (
+        "mux-forgets-grouped",
+        "a lone call to an origin that chose h2 before offered HTTP/1.1 alone",
+    ),
+    (
+        "mux-remembers-a-lone-connection",
+        "a lone call to an origin whose last connection carried one lone call offered h2",
+    ),
+    (
+        "mux-grouped-after-http1",
         "an origin that chose HTTP/1.1 was offered h2 again",
     ),
     ("mux-goaway-fails-unprocessed", "a call failed"),
@@ -463,6 +479,7 @@ struct Server {
 }
 
 async fn serve(server: Arc<Server>, listener: SimListener, config: Arc<ServerConfig>) {
+    let refusing = server_config(&[b"http/1.1"], &server.ledger);
     for accepted in 0..CONNECTIONS_MAX {
         let Ok(stream) = listener.accept().await else {
             return;
@@ -471,7 +488,12 @@ async fn serve(server: Arc<Server>, listener: SimListener, config: Arc<ServerCon
             drop(stream);
             continue;
         }
-        let (server_task, config) = (Arc::clone(&server), Arc::clone(&config));
+        let config = if server.origin == GROUP_ORIGIN && accepted > 0 {
+            &refusing
+        } else {
+            &config
+        };
+        let (server_task, config) = (Arc::clone(&server), Arc::clone(config));
         let spawned = server
             .net
             .spawn(Box::pin(connection(server_task, config, stream)));
@@ -718,7 +740,13 @@ async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role:
         if server.plan.class == Class::Away && accepted == GOAWAY_AFTER {
             conn.graceful_shutdown();
         }
-        if server.origin == CLOSE_ORIGIN && accepted == 2 {
+        let closes_at = if server.origin == ALONE_ORIGIN && !first_of(server, index) {
+            1
+        } else {
+            2
+        };
+        let closing = matches!(server.origin, CLOSE_ORIGIN | GROUP_ORIGIN | ALONE_ORIGIN);
+        if closing && accepted == closes_at {
             conn.graceful_shutdown();
             let _ = poll_fn(|cx| conn.poll_closed(cx)).await;
             return;
@@ -964,7 +992,7 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
         } else {
             (400, 0)
         };
-        let closing = server.origin == MEMORY_ORIGIN;
+        let closing = matches!(server.origin, MEMORY_ORIGIN | GROUP_ORIGIN);
         let connection = if closing { "connection: close\r\n" } else { "" };
         let mut out =
             format!("HTTP/1.1 {status} OK\r\ncontent-length: {length}\r\n{connection}\r\n")
@@ -1170,7 +1198,7 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
 
-fn patterns() -> [Pattern; 36] {
+fn patterns() -> [Pattern; 44] {
     [
         (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
         (LONE_ORIGIN, 0, 0, None, None, 0),
@@ -1219,6 +1247,14 @@ fn patterns() -> [Pattern; 36] {
         (MUTE_ORIGIN, MUTE_LATE_MS, 0, None, None, 0),
         (SHUT_ORIGIN, 0, 0, None, None, 0),
         (SHUT_ORIGIN, SHUT_AGAIN_MS, 0, None, None, SHUT_BODY_BYTES),
+        (GROUP_ORIGIN, 0, 0, None, None, 0),
+        (GROUP_ORIGIN, 0, 0, None, None, 0),
+        (GROUP_ORIGIN, GROUP_AGAIN_MS, 0, None, None, 0),
+        (GROUP_ORIGIN, GROUP_LAST_MS, 0, None, None, 0),
+        (ALONE_ORIGIN, 0, 0, None, None, 0),
+        (ALONE_ORIGIN, 0, 0, None, None, 0),
+        (ALONE_ORIGIN, GROUP_AGAIN_MS, 0, None, None, 0),
+        (ALONE_ORIGIN, GROUP_LAST_MS, 0, None, None, 0),
         (UPLOAD_ORIGIN, 0, 0, None, None, UPLOAD_BYTES),
         (UPLOAD_ORIGIN, 0, 0, None, None, 0),
         (
@@ -1473,6 +1509,10 @@ fn judge(
     if clean(seed) && plan.class != Class::Away {
         judge_patterns(ledger)?;
     }
+    if clean(seed) && !plan.shutdown {
+        judge_group(ledger)?;
+        judge_alone(ledger)?;
+    }
     if ledger.padded > PAD_WINDOW_BYTES {
         return Err(format!(
             "padding grew an unread stream's window: {} bytes of data sent",
@@ -1522,10 +1562,8 @@ fn shares_a_connection(
         return false;
     };
     calls.iter().any(|other| {
-        let overlaps = other.start_ms < report.done_ms
-            && by_id
-                .get(&other.id)
-                .is_some_and(|theirs| theirs.done_ms > call.start_ms);
+        let done_ms = by_id.get(&other.id).map_or(0, |theirs| theirs.done_ms);
+        let overlaps = other.start_ms < report.done_ms && done_ms > call.start_ms;
         let unseen = !ledger
             .records
             .iter()
@@ -1534,7 +1572,7 @@ fn shares_a_connection(
             && other.origin == call.origin
             && other.key == call.key
             && overlaps
-            && (record.ids.contains(&other.id) || unseen)
+            && (record.ids.contains(&other.id) || unseen && done_ms > record.at_ms)
     })
 }
 
@@ -1580,6 +1618,54 @@ fn judge_memory(ledger: &Ledger) -> Result<(), String> {
     if offers.len() > 1 {
         return Err(format!(
             "an origin that chose HTTP/1.1 was offered h2 again: {offers:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn judge_group(ledger: &Ledger) -> Result<(), String> {
+    let records: Vec<&Record> = ledger
+        .records
+        .iter()
+        .filter(|record| record.origin == GROUP_ORIGIN)
+        .collect();
+    let [grouped, again, last] = records.as_slice() else {
+        return Err(format!(
+            "an origin that chose h2 and then refused it did not take three connections: {records:?}"
+        ));
+    };
+    if !grouped.h2 || !again.offered_h2 {
+        return Err(format!(
+            "a lone call to an origin that chose h2 before offered HTTP/1.1 alone: {records:?}"
+        ));
+    }
+    if again.h2 || last.offered_h2 {
+        return Err(format!(
+            "an origin that chose HTTP/1.1 was offered h2 again: {records:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn judge_alone(ledger: &Ledger) -> Result<(), String> {
+    let records: Vec<&Record> = ledger
+        .records
+        .iter()
+        .filter(|record| record.origin == ALONE_ORIGIN)
+        .collect();
+    let [grouped, again, last] = records.as_slice() else {
+        return Err(format!(
+            "an origin whose lone call used h2 alone did not take three connections: {records:?}"
+        ));
+    };
+    if !grouped.h2 || !again.h2 {
+        return Err(format!(
+            "a lone call to an origin that chose h2 before offered HTTP/1.1 alone: {records:?}"
+        ));
+    }
+    if last.offered_h2 {
+        return Err(format!(
+            "a lone call to an origin whose last connection carried one lone call offered h2: {records:?}"
         ));
     }
     Ok(())
@@ -1640,6 +1726,7 @@ fn judge_sharing(
         && call.origin == MUTE_ORIGIN
         && call.start_ms >= MUTE_LATE_MS
         && report.answer.is_err()
+        && !plan.resets(call.id)
     {
         return Err(format!(
             "a call took a connection that could not write: {call:?} {report:?}"
@@ -1735,7 +1822,7 @@ fn judge_connections(plan: Plan, calls: &[Call], ledger: &Ledger) -> Result<(), 
         let Some(key) = record.keys.first() else {
             continue;
         };
-        if !record.offered_h2 {
+        if !record.offered_h2 || matches!(record.origin, GROUP_ORIGIN | ALONE_ORIGIN | MUTE_ORIGIN) {
             continue;
         }
         *counts.entry((record.origin, key.as_str())).or_default() += 1;
