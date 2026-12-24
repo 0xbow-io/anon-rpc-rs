@@ -222,7 +222,7 @@ replay to the same digest twice. The verdict checks:
 - Circuit isolation, from the relays' log of stream starts.
 - The failure kind for each fault.
 - Spans from every component.
-- No isolated handle's events carry a span another handle's keys caused: for each span other than the client-wide `boot`, `client`, `fetch` (except `fetch-onion-descriptor`), `storage` and `store` spans, the groups together see no more than the handle `start` returned. No group sees a channel, `net`, guard-report or timeout-reset span, or a circuit id. A handle drawn while the entropy source fails sees only client-wide spans.
+- No isolated handle's events carry a span another handle's keys caused: for each span other than the client-wide `boot`, `client`, `fetch` (except `fetch-onion-descriptor`), `storage` and `store` spans, the groups together see no more than the handle `start` returned. No group sees a channel, `net`, guard-report or timeout-reset span, or a circuit id. A handle drawn while the entropy source fails sees only client-wide spans. Each group sees no more stream opens than the plan opened under it and, unless its event queue could have overflowed, at least one for each of its opens that connected; only the group that opened the onion connection sees onion spans.
 - The stored files.
 - The store failure on a full disk.
 - A consensus refresh while idle.
@@ -244,6 +244,7 @@ Each canary in `src/sim.rs` arms one driver mistake:
 - A dropped `WakeAt`.
 - Merged isolation keys.
 - Spans sent to every owner.
+- Spans sent to one other owner instead of their own.
 - A handle whose isolation draw failed getting every owner's spans.
 - Data dropped for a full stream.
 - A write past the room in the client's outbox.
