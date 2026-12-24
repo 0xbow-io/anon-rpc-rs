@@ -290,6 +290,9 @@ fn ours_plan() -> Plan {
         stored_cbt: None,
         idle_ms: 0,
         exit: Exit::Close,
+        readers: BTreeMap::new(),
+        local: Vec::new(),
+        addressed: Vec::new(),
     }
 }
 
