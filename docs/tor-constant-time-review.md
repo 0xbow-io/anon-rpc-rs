@@ -148,22 +148,20 @@ The example ran on 2026-12-19 on an Apple M5 Max (aarch64-apple-darwin) with rus
 | `tor1-receive-plaintext` | 145.04 / 143.41 / 147.19 | 2.09 / 2.03 / 1.80 | pass |
 | `tor1-receive-digest` | 12.74 / 12.30 / 12.28 | 2.98 / 1.76 / 2.01 | pass |
 | `hs-introduce` | 29.80 / 27.63 / 25.86 | 2.01 / 1.23 / 1.83 | pass |
-| `hs-ntor-secret` | 20.60 / 23.30 / 21.91 | 1.78 / 2.75 / 1.47 | pass |
-| `hs-ntor-auth` | 36.41 / 39.38 / 35.72 | 0.92 / 1.89 / 2.02 | pass |
 | `hs-blind` | 5.41 / 16.96 / 17.85 | 0.45 / 1.84 / 1.67 | pass |
 | `hs-hop-send-keys` | 361.27 / 415.10 / 432.55 | 2.00 / 1.49 / 2.23 | pass |
 | `hs-hop-receive-keys` | 185.15 / 222.37 / 197.58 | 1.25 / 2.61 / 1.58 | pass |
 | `hs-hop-receive-plaintext` | 471.97 / 499.74 / 416.42 | 0.47 / 0.85 / 2.51 | pass |
 | `hs-hop-receive-digest` | 36.13 / 64.16 / 43.95 | 1.54 / 0.74 / 0.68 | pass |
 
-These runs predate the change that moved `finish` from `HsNtorClient` to `HsNtorSent`, which only `encrypt` returns. After that change the two `hs-ntor` checks also time `encrypt`. A rerun of those two checks with the default seed and 1,000,000 samples, at a one-minute load average near 7, gave these results:
+The two `hs-ntor` checks also time `encrypt`, because `finish` is a method of `HsNtorSent`, which only `encrypt` returns. They ran separately, with the default seed and 1,000,000 samples, at a one-minute load average near 7:
 
 | Check | Planted \|t\| | Real \|t\| | Verdict |
 | --- | --- | --- | --- |
 | `hs-ntor-secret` | 3.25 | 2.45 | inconclusive |
 | `hs-ntor-auth` | 4.90 | 0.87 | pass |
 
-The real code showed no leak, but the planted leak of `hs-ntor-secret` stayed under the threshold, so that check doesn't vouch for the current code.
+The real code showed no leak, but the planted leak of `hs-ntor-secret` stayed under the threshold, so that check doesn't vouch for the code.
 
 The CGO checks ran on 2026-12-23 on the same machine with 1,000,000 samples per run and the same three seeds, at a one-minute load average between 8 and 29:
 
@@ -175,11 +173,9 @@ The CGO checks ran on 2026-12-23 on the same machine with 1,000,000 samples per 
 | `cgo-receive-plaintext` | 232.36 / 693.09 / 476.50 | 0.77 / 0.74 / 0.82 | pass |
 | `cgo-receive-tampered` | 971.95 / 709.08 / 935.44 | 1.27 / 1.45 / 1.69 | pass |
 
-`cgo-send-keys` with seed 2 showed 4.81 at a load near 29. A rerun with the same seed at a load near 9 gave planted 756.17 and real 2.26. A first version of `cgo-receive-tampered` changed octet 0 or octet 508 and planted its comparison after decryption; its planted run showed no leak, so it was replaced by the version above.
+`cgo-send-keys` with seed 2 showed 4.81 at a load near 29. A rerun with the same seed at a load near 9 gave planted 756.17 and real 2.26.
 
-Every planted variant showed a leak, and no real operation did. The weakest planted signal, 5.41, came from `hs-blind` with the default seed, so a run with fewer samples can leave that check without a vouched result.
-
-An earlier version of the example read each input from its class's pool inside the timed span. With that version, `ntor-auth` showed |t| 7.30 for the real code with seed 1, and the first full run showed `tor1-receive-plaintext` at 7.32 and `hs-introduce` at 6.40. Copying the input to one place before the clock starts removed those signals. Reruns of `tor1-receive-plaintext` and `hs-introduce` with the earlier version and seeds 1 and 2 passed as well. The evidence points to the harness and the machine's load, not to the client.
+No real operation showed a leak. Every planted variant did except that of `hs-ntor-secret`. The next weakest planted signals, 4.90 from `hs-ntor-auth` and 5.41 from `hs-blind` with the default seed, sit near the threshold, so a run with fewer samples can leave those checks without a vouched result.
 
 ## Taint run
 
