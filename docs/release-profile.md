@@ -61,7 +61,7 @@ The final crates take 3. `bench/profile/libs.sh` builds the four native librarie
 | C ABI, aarch64-linux-android | 4,185,904 | 4,283,152 | +2.3% | 3,469,232 | 9,895,480 | 9,895,480 |
 | Node add-on, darwin-arm64 | 3,812,352 | 4,015,568 | +5.3% | 3,466,288 | 12,519,056 | 8,863,840 |
 
-At 2 the libraries take 0.8% to 2.7% more than at `z`. The browser module's build script already builds it at 3 throughout. The `anon-rpc-specifier` tool keeps `z`: it publishes and reads the specifier contract and runs none of these kernels on a hot path.
+At 2 the libraries take 0.8% to 2.7% more than at `z`. The browser module's build script sets its own levels, as [Browser bundle](#browser-bundle) shows. The `anon-rpc-specifier` tool keeps `z`: it publishes and reads the specifier contract and runs none of these kernels on a hot path.
 
 ## Rows for the wipes
 
@@ -77,22 +77,22 @@ The `residue` job of `ci.yml` runs it on x86_64 Linux, where the frames, the red
 
 `anon-rpc-c-abi` for aarch64-apple-darwin at the direct branch tip `0e95c9e3`, stripped of local symbols:
 
-| Profile | Linked bytes | Stripped bytes | Against the release today |
+| Profile | Linked bytes | Stripped bytes | Against the release at that tip |
 |---|---:|---:|---:|
-| Release today (`z`, TLS and crypto rows at 3) | 10,654,464 | 7,626,552 | |
-| Release today plus the new rows | 10,673,408 | 7,675,752 | +0.6% stripped |
+| Release at that tip (`z`, TLS and crypto rows at 3) | 10,654,464 | 7,626,552 | |
+| That release plus the per-crate rows | 10,673,408 | 7,675,752 | +0.6% stripped |
 | `s`, same rows | 10,907,536 | 8,834,600 | +15.8% |
 | `2`, same rows | 12,572,240 | 10,535,944 | +38.1% |
 | `3` throughout | 12,855,360 | 10,866,072 | +42.5% |
 
-The new rows added 0.6% because at that tip only `http-url`, `http1`, `tls-stream` and `poll-loop` linked into that library. The first-party Tor client and its decoders linked only into the browser bundle. A wasm module built at global `z` with the same rows shows their cost where the whole client links. It measures 1,967,005 bytes, against 1,779,028 at `z` and 2,036,333 at 3. Its directory load in Node takes 57.0 ms, against 144.5 ms at `z` and 55.9 ms at 3.
+The per-crate rows added 0.6% because at that tip only `http-url`, `http1`, `tls-stream` and `poll-loop` linked into that library. The first-party Tor client and its decoders linked only into the browser bundle. A wasm module built at global `z` with the same rows shows their cost where the whole client links. It measures 1,967,005 bytes, against 1,779,028 at `z` and 2,036,333 at 3. Its directory load in Node takes 57.0 ms, against 144.5 ms at `z` and 55.9 ms at 3.
 
 ## Target CPU
 
-- aarch64-apple-darwin already defaults to `apple-m1`.
+- aarch64-apple-darwin defaults to `apple-m1`.
 - aarch64-apple-ios defaults to the A7 feature set, which matches the A9, the oldest CPU iOS 15 runs on.
 - aarch64-linux-android defaults to plain ARMv8.0 with NEON. The AES, SHA-2 and CRC-32 kernels in `libs/` detect those extensions at run time, and a higher target CPU refuses devices that lack them.
-- x86_64 targets default to SSE2. Under Rosetta, which counts translated instructions and only roughly guides, `x86-64-v2` cut the inflate bench process a further 6.4% at level 3. The AES-NI and PCLMULQDQ paths already detect those extensions at run time. The release keeps the default.
+- x86_64 targets default to SSE2. Under Rosetta, which counts translated instructions and only roughly guides, `x86-64-v2` cut the inflate bench process a further 6.4% at level 3. The AES-NI and PCLMULQDQ paths detect those extensions at run time. The release keeps the default.
 
 ## Browser bundle
 
