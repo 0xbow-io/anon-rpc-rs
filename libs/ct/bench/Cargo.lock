@@ -38,7 +38,6 @@ dependencies = [
  "ct-choice",
  "ct-hex",
  "ct-wipe",
- "ecc-field",
  "subtle",
  "zeroize",
 ]
@@ -57,14 +56,6 @@ dependencies = [
 [[package]]
 name = "ct-wipe"
 version = "0.1.0-alpha.0"
-
-[[package]]
-name = "ecc-field"
-version = "0.1.0-alpha.0"
-dependencies = [
- "ct-choice",
- "ct-wipe",
-]
 
 [[package]]
 name = "subtle"

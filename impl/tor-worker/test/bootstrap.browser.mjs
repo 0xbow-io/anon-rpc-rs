@@ -4,11 +4,13 @@
 // (crates/anon-rpc-tor/fixtures), signed by the real authorities. The bundle
 // reads the archive's lifetime and hands it to the Tor client, which verifies
 // it and bootstraps from it; once the directory is usable the bundle stores
-// the archive, and the client asks the gateway for CONNECT tunnels to relays,
+// its documents, and the client asks the gateway for CONNECT tunnels to relays,
 // which this gateway refuses. The worker signals ready only once a channel to
 // a guard is open, so with every tunnel refused it stays not ready. A second
 // boot reads the gateway's metadata, then uses the stored directory while the
-// consensus is valid, or refuses it and fetches again once it is not. The worker reads the machine's clock, since Playwright's clock does
+// client would accept its consensus (until three days after valid-until), or
+// refuses it and fetches again once it would not. The worker reads the
+// machine's clock, since Playwright's clock does
 // not reach a Web Worker; the simulation seeds cover both cases at any time.
 // The page also times the client's directory load alone and reads its peak
 // memory.
@@ -26,8 +28,10 @@ import { chromium } from "playwright";
 import { listen } from "../../third_party/kpstreams-server/dist/index.js";
 import { bootstrapArchive, VALID_AFTER_S } from "./fixture.mjs";
 
-// The consensus's valid-until: three hours after valid-after.
+// The consensus's valid-until, three hours after valid-after, and the
+// client's tolerance after it (anon_rpc_tor::dir::POST_VALID_TOLERANCE_S).
 const VALID_UNTIL_S = VALID_AFTER_S + 3 * 3600;
+const TOLERANCE_S = 3 * 86400;
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const IMPL = fileURLToPath(new URL("../../", import.meta.url));
@@ -230,7 +234,7 @@ async function main() {
   const second = await boot(page, cfg);
   console.log(`second boot in ${second.elapsedMs.toFixed(0)} ms:\n  ${spans(second.logs).join("\n  ")}`);
   const secondGets = requests.filter((line) => line.startsWith("GET "));
-  if (Date.now() < VALID_UNTIL_S * 1000) {
+  if (Date.now() <= (VALID_UNTIL_S + TOLERANCE_S) * 1000) {
     check(second.logs.some((l) => l.includes("opened the stored directory")), "the second boot opened the stored directory");
     check(secondGets.join(",") === "GET /metadata.json HTTP/1.1", `the second boot read the metadata, then used the stored directory (the gateway saw ${secondGets.join(", ")})`);
   } else {

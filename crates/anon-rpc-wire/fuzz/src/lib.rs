@@ -25,6 +25,7 @@ pub struct Counts {
     pub not_utf8: u64,
     pub text_bodies: u64,
     pub binary_bodies: u64,
+    pub view_headers: u64,
 }
 
 struct Input<'a> {
@@ -754,6 +755,43 @@ fn parts() -> anon_rpc::Parts {
     }
 }
 
+const DRAWN_NAMES: [&str; 4] = ["date", "x-a", "set-cookie", "vary"];
+const DRAWN_VALUE_BYTES_MAX: usize = 24;
+
+fn drawn_parts(body: &[u8]) -> anon_rpc::Parts {
+    let mut headers = anon_rpc::Headers::new();
+    for (index, value) in body.chunks(DRAWN_VALUE_BYTES_MAX).enumerate() {
+        let name = DRAWN_NAMES[index % DRAWN_NAMES.len()];
+        let _ = headers.append(name, value.to_vec());
+    }
+    let url = String::from_utf8_lossy(body.get(..DRAWN_VALUE_BYTES_MAX).unwrap_or(body));
+    anon_rpc::Parts {
+        status: 200,
+        headers,
+        url: url.into_owned(),
+    }
+}
+
+fn views(body: &[u8], counts: &mut Counts) {
+    let parts = drawn_parts(body);
+    counts.view_headers += parts.headers.iter().count() as u64;
+    for form in [wire::BodyForm::Base64, wire::BodyForm::Text] {
+        let owned = wire::BufferedResponse::in_form(&parts, body.to_vec(), form);
+        let view = wire::BufferedView::in_form(&parts, body.to_vec(), form);
+        assert_eq!(
+            wire::render(&view),
+            wire::render(&owned),
+            "a view renders as its response"
+        );
+    }
+    let handle = u64::from(body.first().copied().unwrap_or(0));
+    assert_eq!(
+        wire::render(&wire::HeadView::new(&parts, handle)),
+        wire::render(&wire::ResponseHead::new(&parts, handle)),
+        "a head view renders as its head"
+    );
+}
+
 fn crossed(response: &wire::BufferedResponse) -> Vec<u8> {
     let rendered = wire::render(response);
     assert_eq!(
@@ -812,6 +850,7 @@ fn body_forms(body: &[u8], counts: &mut Counts) {
     }
     assert_eq!(crossed(&old), body);
     assert_eq!(crossed(&new), body);
+    views(body, counts);
     if let Some(sent) = text_request(body) {
         assert_eq!(sent, body);
         assert_eq!(wire_body(&old.body).unwrap(), body);

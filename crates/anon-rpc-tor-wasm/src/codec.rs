@@ -17,6 +17,7 @@ pub(crate) const TAG_RESPOND: u8 = 11;
 pub(crate) const TAG_BODY: u8 = 12;
 pub(crate) const TAG_FINISH: u8 = 13;
 pub(crate) const TAG_CALL_FAILED: u8 = 14;
+pub(crate) const TAG_REMOVE: u8 = 15;
 
 fn short(out: &mut Vec<u8>, text: &str) {
     let len = u8::try_from(text.len()).unwrap_or(u8::MAX);
@@ -92,6 +93,19 @@ pub(crate) fn encode(action: Action) -> Vec<u8> {
             out.push(TAG_STORE);
             short(&mut out, key);
             out.extend_from_slice(&bytes);
+        }
+        Action::StoreShared { key, head, body } => {
+            let head = head.as_deref().map_or(&[][..], |head| &head[..]);
+            let bytes = body.bytes();
+            out.reserve_exact(2 + key.len() + head.len() + bytes.len());
+            out.push(TAG_STORE);
+            short(&mut out, key);
+            out.extend_from_slice(head);
+            out.extend_from_slice(bytes);
+        }
+        Action::Remove { key } => {
+            out.push(TAG_REMOVE);
+            out.extend_from_slice(key.as_bytes());
         }
         Action::WakeAt { at_ms } => {
             out.push(TAG_WAKE_AT);

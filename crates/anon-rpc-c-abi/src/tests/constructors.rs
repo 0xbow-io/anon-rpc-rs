@@ -1,3 +1,5 @@
+use std::io::{Read as _, Write as _};
+
 use super::{
     ANON_RPC_STATUS_OK, ANON_RPC_STATUS_UNSUPPORTED, anon_rpc_worker_direct, anon_rpc_worker_free,
     direct_worker, empty, fetch_buffered, json, json_rpc, url,
@@ -38,4 +40,26 @@ fn a_buffered_fetch_crosses_whole() {
     assert_eq!(status, ANON_RPC_STATUS_UNSUPPORTED);
     assert_eq!(error["message"], "the request body is not base64");
     anon_rpc_worker_free(worker);
+}
+
+#[test]
+fn a_freed_worker_closes_the_connection_it_kept() {
+    let (closed, on_closed) = std::sync::mpsc::channel();
+    let port = super::serve(move |mut stream| {
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
+            .unwrap();
+        while stream.read(&mut [0; 64]).is_ok_and(|n| n > 0) {}
+        let _ = closed.send(());
+    });
+    let worker = direct_worker();
+    let request = format!(r#"{{"head": {{"url": "{}"}}}}"#, url(port));
+    let (status, response) = fetch_buffered(worker, &request);
+    assert_eq!(status, ANON_RPC_STATUS_OK, "{response}");
+    assert_eq!(response["status"], 200);
+    assert_eq!(anon_rpc_worker_free(worker), ANON_RPC_STATUS_OK);
+    assert!(
+        on_closed.recv_timeout(super::PROMPTLY).is_ok(),
+        "the server still holds the freed worker's connection"
+    );
 }

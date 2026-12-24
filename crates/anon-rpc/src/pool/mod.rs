@@ -15,9 +15,9 @@ use crate::{
 pub(crate) const POOL_MAILBOX_MAX: u32 = 256;
 pub(crate) const POOL_CALLS_MAX: u32 = 4096;
 pub(crate) const POOL_WORKERS_MAX: u32 = 4096;
-pub(crate) const RELEASES_MAX: u32 = 2 * POOL_CALLS_MAX + POOL_WORKERS_MAX + 64;
+pub(crate) const RELEASES_MAX: u32 = POOL_WORKERS_MAX + 1;
 
-const _: () = assert!(RELEASES_MAX > 2 * POOL_CALLS_MAX + POOL_WORKERS_MAX);
+const _: () = assert!(RELEASES_MAX > POOL_WORKERS_MAX);
 
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -74,11 +74,13 @@ impl fmt::Debug for WorkerPool {
     }
 }
 
-#[derive(Clone)]
-pub(crate) struct Channels {
+pub(crate) struct Lines {
     mailbox: mpsc::Sender<Command>,
     releases: mpsc::Sender<Release>,
+    dirty: flags::Dirty,
 }
+
+pub(crate) type Channels = Arc<Lines>;
 
 struct PoolHandle {
     channels: Channels,
@@ -102,14 +104,14 @@ impl PoolHandle {
 pub(crate) enum Command {
     Touch {
         key: String,
-        handle: u64,
+        binding: Arc<flags::Binding>,
         idle_close: Option<Duration>,
     },
     Begin {
-        key: String,
-        handle: u64,
+        key: Option<String>,
+        binding: Arc<flags::Binding>,
         idle_close: Option<Duration>,
-        reply: oneshot::Sender<Result<(u64, Replacing), Error>>,
+        reply: oneshot::Sender<Result<(Replacing, Arc<flags::Tally>), Error>>,
     },
     Start {
         use_id: u64,
@@ -121,18 +123,43 @@ pub(crate) enum Command {
         generation: u64,
     },
     DeadlineFire(u64),
-    CloseGroup(u64),
+    CloseGroup {
+        key: String,
+        binding: Arc<flags::Binding>,
+    },
     Close,
     #[cfg(feature = "test-route")]
     Waiting(oneshot::Sender<u32>),
 }
 
 pub(crate) enum Release {
-    EndBusy(u64),
-    Answered(u64),
-    EndReading(u64),
+    Tallied,
     Retired(AnonRpcWorker),
-    Forget(u64),
+}
+
+fn release(releases: &mpsc::Sender<Release>, release: Release) {
+    let sent = releases.try_send(&mut Some(release));
+    assert!(
+        sent.is_ready() || sim_canary!("pool-ends-a-call-on-a-full-queue"),
+        "the release queue holds every retired worker and one tally"
+    );
+}
+
+fn end(channels: &Lines, tally: &flags::Tally, ended: flags::End) {
+    if sim_canary!("pool-ends-a-call-on-a-full-queue") {
+        if channels
+            .releases
+            .try_send(&mut Some(Release::Tallied))
+            .is_ready()
+        {
+            tally.add(ended);
+        }
+        return;
+    }
+    tally.add(ended);
+    if channels.dirty.raise() {
+        release(&channels.releases, Release::Tallied);
+    }
 }
 
 impl WorkerPool {
@@ -198,19 +225,19 @@ impl WorkerPool {
         if self.handle.flags.is_closed() {
             return Err(Error::closed());
         }
-        let handle = self.handle.flags.next_handle();
         let channels = self.handle.channels.clone();
+        let binding = Arc::new(flags::Binding::new());
         offer(
             &channels.mailbox,
             Command::Touch {
                 key: key.to_owned(),
-                handle,
+                binding: binding.clone(),
                 idle_close,
             },
         );
         Ok(AnonRpcWorker::with_group(Arc::new(Group {
             channels,
-            handle,
+            binding,
             key: key.to_owned(),
             idle_close,
         })))
@@ -241,39 +268,51 @@ impl WorkerPool {
 
 pub(crate) struct Group {
     channels: Channels,
-    handle: u64,
+    binding: Arc<flags::Binding>,
     key: String,
     idle_close: Option<Duration>,
 }
 
 impl Drop for Group {
     fn drop(&mut self) {
-        offer(&self.channels.releases, Release::Forget(self.handle));
-    }
-}
-
-struct Busy {
-    releases: mpsc::Sender<Release>,
-    use_id: u64,
-    armed: bool,
-}
-
-impl Drop for Busy {
-    fn drop(&mut self) {
-        if self.armed {
-            offer(&self.releases, Release::EndBusy(self.use_id));
+        if sim_canary!("pool-ends-a-call-on-a-full-queue") {
+            offer(&self.channels.releases, Release::Tallied);
         }
     }
 }
 
-struct Reading {
-    releases: mpsc::Sender<Release>,
-    use_id: u64,
+struct Call {
+    channels: Channels,
+    tally: Arc<flags::Tally>,
 }
+
+struct Busy(Option<Call>);
+
+impl Busy {
+    fn answered(mut self) -> Reading {
+        let call = self.0.take();
+        if let Some(call) = &call {
+            end(&call.channels, &call.tally, flags::End::Answered);
+        }
+        Reading(call)
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        if let Some(call) = &self.0 {
+            end(&call.channels, &call.tally, flags::End::Busy);
+        }
+    }
+}
+
+struct Reading(Option<Call>);
 
 impl Drop for Reading {
     fn drop(&mut self) {
-        offer(&self.releases, Release::EndReading(self.use_id));
+        if let Some(call) = &self.0 {
+            end(&call.channels, &call.tally, flags::End::Reading);
+        }
     }
 }
 
@@ -284,19 +323,18 @@ impl Group {
             .mailbox
             .clone()
             .send(Command::Begin {
-                key: self.key.clone(),
-                handle: self.handle,
+                key: self.binding.group().is_none().then(|| self.key.clone()),
+                binding: self.binding.clone(),
                 idle_close: self.idle_close,
                 reply,
             })
             .await
             .map_err(|_| Error::closed())?;
-        let (use_id, replacing) = answer.await.map_err(|_| Error::closed())??;
-        let busy = Busy {
-            releases: self.channels.releases.clone(),
-            use_id,
-            armed: true,
-        };
+        let (replacing, tally) = answer.await.map_err(|_| Error::closed())??;
+        let busy = Busy(Some(Call {
+            channels: self.channels.clone(),
+            tally,
+        }));
         Ok((busy, replacing))
     }
 
@@ -306,19 +344,18 @@ impl Group {
     }
 
     pub(crate) async fn fetch(&self, request: Request) -> Result<Response, Error> {
-        let (mut busy, replacing) = self.begin().await?;
+        let (busy, replacing) = self.begin().await?;
         let response = replacing.fetch(request).await?;
-        busy.armed = false;
-        offer(&self.channels.releases, Release::Answered(busy.use_id));
-        let reading = Reading {
-            releases: self.channels.releases.clone(),
-            use_id: busy.use_id,
-        };
+        let reading = busy.answered();
         Ok(response.map_body(|body| body.holding(reading)))
     }
 
     pub(crate) fn close(&self) {
-        offer(&self.channels.mailbox, Command::CloseGroup(self.handle));
+        let close = Command::CloseGroup {
+            key: self.key.clone(),
+            binding: self.binding.clone(),
+        };
+        offer(&self.channels.mailbox, close);
     }
 }
 
@@ -342,6 +379,6 @@ impl Starter for PoolStarter {
     }
 
     fn retired(&self, worker: AnonRpcWorker) {
-        offer(&self.channels.releases, Release::Retired(worker));
+        release(&self.channels.releases, Release::Retired(worker));
     }
 }

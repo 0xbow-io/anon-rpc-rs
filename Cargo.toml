@@ -48,11 +48,12 @@ opt-level = 1
 lto = true
 codegen-units = 1
 # Optimize for size, except the crates where a bootstrap, a Tor circuit and
-# an HTTPS request spend their CPU time: the worker's fetch path, the Tor
-# client and its directory decoders, the relay-cell digest, JSON, the HTTP
-# and URL codecs, the TLS stream and its poll loop, the TLS handshake and
-# record crypto. Each row cut its crate's instructions on that crate's
-# benchmark for a small share of the library; docs/release-profile.md has
+# an HTTPS request spend their CPU time: the worker's fetch path, the wire
+# codec of the native hosts, the Tor client and its directory decoders, the
+# relay-cell digest, JSON, the HTTP/1.1, HTTP/2 and URL codecs, the TLS
+# stream and its poll loop, the TLS handshake and record crypto. Each row
+# cut instructions on its crate's benchmark or on calls through the C ABI
+# library for a small share of the library; docs/release-profile.md has
 # the measurements.
 opt-level = "z"
 
@@ -67,6 +68,7 @@ anon-rpc-c-abi = { opt-level = 3 }
 anon-rpc-node = { opt-level = 3 }
 anon-rpc-tor = { opt-level = 3 }
 anon-rpc-tor-native = { opt-level = 3 }
+anon-rpc-wire = { opt-level = 3 }
 ct-base64 = { opt-level = 3 }
 ecc-25519 = { opt-level = 3 }
 ecc-ecdsa = { opt-level = 3 }
@@ -75,6 +77,7 @@ ecc-p256 = { opt-level = 3 }
 ecc-p384 = { opt-level = 3 }
 http-url = { opt-level = 3 }
 http1 = { opt-level = 3 }
+http2 = { opt-level = 3 }
 inflate-decoder = { opt-level = 3 }
 keccak-kmac = { opt-level = 3 }
 ml-dsa-verify = { opt-level = 3 }

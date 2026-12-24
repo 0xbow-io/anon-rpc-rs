@@ -103,13 +103,13 @@ cargo build --release && cargo build --profile o3
 /usr/bin/time -l target/release/codecs sign ours 2000
 ```
 
-The `release` profile is the repository's: `opt-level = "z"`, LTO and one codegen unit, with `opt-level = 3` for the hash, field, ECDSA and HMAC crates. The `o3` profile is the same at `opt-level = 3` throughout. On 2026-12-20, on an Apple M5 Max with 128 GiB under macOS 27.3, at load averages from 9 to 19, three counts of each gave these instructions per run:
+The `release` profile is the repository's, as the tool builds: `opt-level = "z"`, LTO and one codegen unit, with the root rows of 3 for the crates here, JSON, the hashes, the field, ECDSA and HMAC among them. `alloy`'s hash crates take 3 too. The `o3` profile is the same at `opt-level = 3` throughout. On 2026-12-24, on an Apple M5 Max with 128 GiB under macOS 27.3, three counts of each gave these instructions per run:
 
-| Workload | Ours at `z` | `alloy` at `z` | Ours at 3 | `alloy` at 3 |
+| Workload | Ours, release | `alloy`, release | Ours, `o3` | `alloy`, `o3` |
 | --- | --- | --- | --- | --- |
-| `read` | 4,782 to 4,791 | 7,810 to 7,877 | 3,800 to 3,813 | 5,124 to 5,194 |
-| `rpc` | 18,889 to 18,897 | 21,545 to 21,546 | 14,467 to 14,470 | 16,167 to 16,238 |
-| `sign` | 328,336 to 328,554 | 916,651 to 916,725 | 231,650 to 231,837 | 607,689 to 608,266 |
+| `read` | 4,492 to 4,660 | 7,800 to 7,836 | 3,796 to 3,801 | 5,086 to 5,192 |
+| `rpc` | 16,059 to 16,130 | 21,460 to 21,493 | 14,482 to 14,510 | 16,175 to 16,262 |
+| `sign` | 328,787 to 329,322 | 919,769 to 920,979 | 231,884 to 231,963 | 607,787 to 609,809 |
 
 Both profiles allocate the same:
 

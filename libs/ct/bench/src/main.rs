@@ -12,7 +12,7 @@ use subtle::{ConditionallySelectable as _, ConstantTimeEq, ConstantTimeLess};
 use zeroize::Zeroize as _;
 
 const USAGE: &str =
-    "usage: ops <ours|incumbent|ecc|base64ct|base64-0.22|base64-0.23> <op> <iterations>";
+    "usage: ops <ours|incumbent|base64ct|base64-0.22|base64-0.23> <op> <iterations>";
 const MAX_LEN: usize = 1 << 21;
 const LIMBS: usize = 6;
 const ENTRIES: usize = 16;
@@ -134,12 +134,6 @@ fn case_incumbent_select_p384(a: &Fe, b: &Fe, bit: u64) -> Fe {
 }
 
 #[inline(never)]
-fn case_ecc_select_p384(a: &Fe, b: &Fe, bit: u64) -> Fe {
-    let mask = ecc_field::Choice::from_bit(bit).mask();
-    core::array::from_fn(|i| a[i] ^ (mask & (a[i] ^ b[i])))
-}
-
-#[inline(never)]
 fn case_ours_lookup_p384(table: &[Point; ENTRIES], digit: u64) -> Point {
     let mut out = [[0; LIMBS]; 3];
     for (index, entry) in (1u64..).zip(table) {
@@ -153,20 +147,6 @@ fn case_incumbent_lookup_p384(table: &[Point; ENTRIES], digit: u64) -> Point {
     let mut out = [[0; LIMBS]; 3];
     for (index, entry) in (1u64..).zip(table) {
         out.conditional_assign(entry, ConstantTimeEq::ct_eq(&index, &digit));
-    }
-    out
-}
-
-#[inline(never)]
-fn case_ecc_lookup_p384(table: &[Point; ENTRIES], digit: u64) -> Point {
-    let mut out = [[0; LIMBS]; 3];
-    for (index, entry) in (1u64..).zip(table) {
-        let mask = ecc_field::Choice::from_eq(index, digit).mask();
-        for (row, from) in out.iter_mut().zip(entry) {
-            for (o, f) in row.iter_mut().zip(from) {
-                *o ^= mask & (*o ^ f);
-            }
-        }
     }
     out
 }
@@ -214,7 +194,6 @@ fn run(imp: &str, op: &str, iterations: u64) -> Option<()> {
     let ours = match imp {
         "ours" => true,
         "incumbent" => false,
-        "ecc" => return run_ecc(op, iterations),
         "base64ct" | "base64-0.23" if op.starts_with("b64-") => {
             return base64::run_crate(imp, op, iterations);
         }
@@ -347,29 +326,6 @@ fn run_choice(ours: bool, op: &str, iterations: u64) -> Option<()> {
             };
             for _ in 0..iterations {
                 black_box(f(black_box(&a), black_box(&b)));
-            }
-        }
-        _ => return None,
-    }
-    Some(())
-}
-
-fn run_ecc(op: &str, iterations: u64) -> Option<()> {
-    match op {
-        "select-p384" => {
-            let (a, b) = (element(5), element(9));
-            for i in 0..iterations {
-                black_box(case_ecc_select_p384(
-                    black_box(&a),
-                    black_box(&b),
-                    black_box(i & 1),
-                ));
-            }
-        }
-        "lookup-p384" => {
-            let table = table();
-            for i in 0..iterations {
-                black_box(case_ecc_lookup_p384(black_box(&table), black_box(i % 17)));
             }
         }
         _ => return None,

@@ -42,7 +42,7 @@ The crate shares state through atomics instead of a lock. Its one module with `u
 - An `mpsc` channel allocates its shared state and a table of entries when it's made, and no value cells. Each entry stands for one block of cells. A block holds 32 cells, or the capacity rounded up to a power of two when that's fewer. The table has an entry for each block the capacity fills, plus one more. The first send into an entry's block allocates the block, or takes a spare one.
 - A send claims the next position by moving `tail` forward while `tail - head` is below the capacity, so the capacity bounds the queued values exactly. It writes its value into the position's cell, then raises the cell's bit in the entry's ready word. The receiver reads the cell at `head` once that bit is up, and after it reads a block's last cell it clears the entry. It keeps the block as one of `SPARES_MAX` spares, or frees it when every spare slot is taken.
 - A claim stays less than the capacity ahead of `head`, so a send reaches an entry only after the receiver cleared that entry's last block. Memory follows the queued values: a channel holds the blocks its queued values sit in and at most `SPARES_MAX` spares. A send allocates only when its entry has no block and every spare slot is empty, and a receive allocates nothing.
-- One flag byte records a waiting receiver, waiting senders and a dropped receiver. The receiver keeps one waker. On its first wait, each sender clone allocates a node that it pushes on a lock-free stack of waiting senders. A receive that frees a cell while senders wait takes the whole stack and wakes each node once.
+- One flag byte records a waiting receiver, waiting senders and a dropped receiver. The receiver keeps one waker. A dropping receiver lowers its waiting flag before it raises the dropped one, so the last sender's drop never wakes the task that held a receiver already gone. Such a stale wake cost a C ABI call a wake of the network loop when it freed its operation. On its first wait, each sender clone allocates a node that it pushes on a lock-free stack of waiting senders. A receive that frees a cell while senders wait takes the whole stack and wakes each node once.
 - When the receiver drops, it drops the values left in the queue. A send that finds the receiver gone after it wrote its value asks for a drain. A count of drain requests lets one thread drain at a time, and the draining thread drains again for each request that arrived while it drained.
 - A claim that keeps losing its race gives up after `TRIES_MAX` tries and takes the waiting path, which tries again after it raises its flag.
 
@@ -61,6 +61,8 @@ Each seed runs two `mpsc` lanes with two to four producers each and seeded sleep
 - a receiver dropped while the sender waits in `poll_canceled`
 - a receiver's drop racing a sender that waits for the cancel until a seeded deadline
 
+Each seed also parks a receiver on an empty `mpsc` queue with a waker it watches, drops it at a seeded time, and drops two senders at seeded times.
+
 Every task records what it saw in one log, in the order the world ran it. A seed fails when the log shows any of these:
 
 - a producer's values arriving out of order, twice or not at all, or arriving before their send returned
@@ -69,8 +71,9 @@ Every task records what it saw in one log, in the order the world ran it. A seed
 - `poll_recv` returning `None` while a sender lived or a value waited
 - a `oneshot` pair taking any order of events other than the ones its kind allows
 - the world stalling, every task waiting with no timer due, which is how a lost wake shows
+- the parked receiver's waker woken after the receiver dropped
 
-A seed in which no sender ever waited on a full queue is inconclusive. The set passes only when every seed passes or is inconclusive, at least one seed passes, a sender of each lane waited at least once, two sends of one shared lane waited, and the races went both ways.
+A seed in which no sender ever waited on a full queue is inconclusive. The set passes only when every seed passes or is inconclusive, at least one seed passes, a sender of each lane waited at least once, two sends of one shared lane waited, and the races went both ways, and the parked receiver dropped before its last sender in some seeds and after it in others.
 
 The canaries are defects planted in the test's tasks, because the library has no simulation feature to plant them in. Each one makes every committed seed fail:
 
@@ -82,6 +85,7 @@ The canaries are defects planted in the test's tasks, because the library has no
 - lanes built one value larger than their plan
 - a sender's drop recorded late
 - a `oneshot` value altered on receipt
+- the parked receiver's task waking its own waker after the drop
 
 Two commands run the seeds:
 
@@ -90,7 +94,7 @@ Two commands run the seeds:
 
 ### Loom
 
-The loom models explore every interleaving of the two sides. The models with two senders run with at most two preemptions, the model with three senders with at most one, and the rest with at most three. For `mpsc` they cover deliveries in turn from two senders on a full queue, two senders that race to fill a block no send has used, two waiting clones that both deliver, a clone that drops while another waits, and order through a full queue across three sends. A send that races the receiver's drop has a model, which checks that the value is let go either way. They also cover a waiting sender that sees the receiver drop, a waiting receiver that sees the last sender drop, a receiver that moves to another task while a value arrives, and a waiting sender that moves to another task. For `oneshot` they cover a value sent from another thread, a sender dropped on another thread, a send that races the receiver's drop, and a sender waiting for the cancel. They also cover a receiver that moves to another task and a sender that moves to another task while it waits for the cancel. Run them from `loom`:
+The loom models explore every interleaving of the two sides. The models with two senders run with at most two preemptions, the model with three senders with at most one, and the rest with at most three. For `mpsc` they cover deliveries in turn from two senders on a full queue, two senders that race to fill a block no send has used, two waiting clones that both deliver, a clone that drops while another waits, and order through a full queue across three sends. A send that races the receiver's drop has a model, which checks that the value is let go either way. A sender that sends and then reads a flag, against a receiver that raises the flag and then polls, has a model, which checks that one of them sees the other. Each side's step on the queue's flags word orders them. anon-rpc's worker relies on this: a call hands its stop handle and then reads whether the worker closed, and a closing worker marks itself closed and then takes the handles. They also cover a waiting sender that sees the receiver drop, a waiting receiver that sees the last sender drop, a receiver that moves to another task while a value arrives, and a waiting sender that moves to another task. For `oneshot` they cover a value sent from another thread, a sender dropped on another thread, a send that races the receiver's drop, and a sender waiting for the cancel. They also cover a receiver that moves to another task and a sender that moves to another task while it waits for the cancel. Run them from `loom`:
 
 ```sh
 RUSTFLAGS="--cfg loom" cargo test --release --lib

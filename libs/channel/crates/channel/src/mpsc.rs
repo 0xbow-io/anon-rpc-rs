@@ -186,6 +186,7 @@ impl<T> Receiver<T> {
 
 impl<T> Drop for Receiver<T> {
     fn drop(&mut self) {
+        self.shared.flags.lower(RECEIVER_WAITS);
         self.shared.flags.raise(RECEIVER_GONE);
         self.shared.queue.close(&mut self.taker);
         self.shared.waits.wake_all();
@@ -195,9 +196,10 @@ impl<T> Drop for Receiver<T> {
 #[cfg(test)]
 #[cfg(loom)]
 mod models {
-    use std::task::Poll;
+    use std::task::{Context, Poll, Waker};
 
     use loom::sync::Arc;
+    use loom::sync::atomic::{AtomicBool, Ordering};
     use loom::thread;
 
     use super::channel;
@@ -361,6 +363,30 @@ mod models {
             };
             assert_eq!(arrived, Some(4));
             assert_eq!(sending.join().ok(), Some(Ok(())));
+        });
+    }
+
+    #[test]
+    fn a_send_and_a_poll_after_a_flag_never_both_miss_each_other() {
+        crate::model(|| {
+            let (sender, mut receiver) = channel::<u32>(1);
+            let flag = Arc::new(AtomicBool::new(false));
+            let raised = Arc::clone(&flag);
+            let sending = thread::spawn(move || {
+                let sent = sender.try_send(&mut Some(1)).is_ready();
+                (sent, raised.load(Ordering::Acquire), sender)
+            });
+            let was_raised = flag.swap(true, Ordering::AcqRel);
+            let mut quiet = Context::from_waker(Waker::noop());
+            let arrived = receiver.poll_recv(&mut quiet);
+            let (sent, saw_flag, sender) = sending.join().expect("the sender returns");
+            assert!(!was_raised);
+            assert!(sent, "an empty queue takes a value");
+            assert!(
+                saw_flag || arrived == Poll::Ready(Some(1)),
+                "the sender missed the flag and the receiver missed the value"
+            );
+            drop(sender);
         });
     }
 

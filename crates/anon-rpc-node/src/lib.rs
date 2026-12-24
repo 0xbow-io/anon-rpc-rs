@@ -24,8 +24,8 @@ use channel::{mpsc, oneshot};
 
 use anon_rpc::{AnonRpcWorker, Body, Error, ErrorCode, Request, Response, WorkerPool};
 use anon_rpc_wire::{
-    Failure, LogEntry, PoolGroup, PoolInit, ReplacingInit, RequestHead, ResponseHead, Start,
-    Starter, TorInit, WireError, WorkerStart,
+    Failure, LogEntry, PoolGroup, PoolInit, ReplacingInit, RequestHead, Start, Starter, TorInit,
+    WireError, WorkerStart,
     host::{self, Canceller},
     parse,
 };
@@ -275,24 +275,23 @@ impl Tagged for ResponseBody {
 impl NativeResponse {
     fn new(response: Response, worker: AnonRpcWorker) -> Self {
         let (parts, body) = response.into_parts();
-        let head = ResponseHead::new(&parts, 0);
         let mut headers = String::new();
         // Bound: one pass per header of the response head.
-        for (index, (name, value)) in head.headers.iter().enumerate() {
+        for (index, (name, value)) in parts.headers.iter().enumerate() {
             if index > 0 {
                 headers.push('\n');
             }
             headers.push_str(name);
             headers.push('\n');
-            headers.push_str(value);
+            headers.push_str(&String::from_utf8_lossy(value));
         }
         let mut body = host::ResponseBody::new(body);
         let in_hand = in_hand(&mut body);
         let ended = in_hand.ended;
         Self {
-            status: head.status,
+            status: parts.status,
             headers,
-            url: head.url,
+            url: parts.url,
             in_hand,
             body: ResponseBody::new(body, ended, worker),
         }

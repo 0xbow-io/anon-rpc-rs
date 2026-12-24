@@ -18,6 +18,7 @@ A caller that doesn't set `text_response` gets every response body in base64, as
 ## Reading and writing
 
 - `render` sizes its buffer from the document it writes, through the `Document` trait, so a body of any size takes one allocation. A document's `room` is the length its keys and strings take, plus a fixed allowance for each number and value.
+- The C ABI and the Node add-on write a response from its parts, through `HeadView` and `BufferedView`, which borrow the headers and the URL, so a header is copied only into the document. With the 14 headers that `ethereum-rpc.publicnode.com` sends, a buffered C ABI call takes about 17,000 fewer instructions than when it built a `BufferedResponse` first. The fuzz target checks that each view writes the same bytes as the document it stands for.
 - A request's headers read through a decoder of their own, which reads each `[name, value]` pair without the general tuple reader's closure.
 - A method that the Fetch standard normalizes matches in any letter case without an uppercase copy.
 
@@ -36,11 +37,12 @@ Until `provisional-json` replaced it, the crate read and wrote its documents wit
 - The workspace in `fuzz/` compares every document type, every tagged value inside one, and every body's Base64 with the `serde_json` codec as it stood before, kept in `fuzz/src/oracle`. It also sends raw and generated bodies, invalid UTF-8 among them, in both body forms. Each must come back as the same bytes, in a document that fits the room it was given. It generates documents of each type and damages some. The three cases under "Agreement with the serde codec" are counted, not compared. `cargo run --release --example replay -- random=<count> [seed=<n>]` in `fuzz/` replays the corpus and random inputs, and `cargo +nightly fuzz run wire` runs libFuzzer.
 - `tests/conversions.rs` runs the vectors in `vectors/conversions.json`: malformed documents, request heads and methods, buffered requests and responses in both body forms, deadlines and counts, default directories, and nesting.
 - `tests/host.rs` runs the vectors in `vectors/host.json`: the rules in the "Host operations" section.
+- The workspace in `loom/` runs loom models of the request body over every interleaving of its writer, its reader and its fetch. A finished body delivers its last piece, with the writer kept or dropped. An abandoned body fails, and a refused write returns while its fetch goes on. `tests/canaries.rs` runs each model again in a child process with one canary armed through `ANON_RPC_WIRE_LOOM_CANARY`, and checks that the child fails. A child, because loom aborts the process on a deadlock. Run them with `RUSTFLAGS="--cfg loom" cargo test --release` in `loom/`. The models build `host.rs`, `channel` and anon-rpc's body, error and value modules from their sources.
 - `bench/` counts the codec's instructions, allocations and peak heap against the serde codec. The "Performance" section holds the method and the counts.
 
 ## Performance
 
-`bench/` runs each workload through this codec and through the serde codec it replaced, kept in `fuzz/src/oracle`, and checks that both give the same answer. Given a workload, a side and a count, it runs only that, so `/usr/bin/time -l` can count retired instructions. With no arguments it prints allocations, peak heap and wall time. It builds with the repository's release profile, opt-level `z` with LTO and one codegen unit, and with the `o3` profile, which differs only in opt-level 3.
+`bench/` runs each workload through this codec and through the serde codec it replaced, kept in `fuzz/src/oracle`, and checks that both give the same answer. Given a workload, a side and a count, it runs only that, so `/usr/bin/time -l` can count retired instructions. With no arguments it prints allocations, peak heap and wall time. It builds with the repository's release profile, as the C ABI and Node libraries build this crate: opt-level `z` with LTO and one codegen unit, the root rows of 3 for the crates here, this crate among them, and the bench as the final crate at 3. The `o3` profile differs only in opt-level 3 throughout, so it also builds the serde codec at 3.
 
 The workloads are the work the bindings do for one call:
 
@@ -52,17 +54,17 @@ The workloads are the work the bindings do for one call:
 - `log`: write a log entry of four arguments.
 - `value`: read a plain value, convert it, and write it back.
 
-Instructions per call, Apple M5 Max, 2026-12-20, each the median of three counts over 20,000 calls, which agreed within 1%:
+Instructions per call, Apple M5 Max, 2026-12-24, each the median of three counts over 20,000 calls, which agreed within 1.3%:
 
-| Workload | This codec, z | serde, z | This codec, opt-level 3 | serde, opt-level 3 |
+| Workload | This codec, release | serde, release | This codec, `o3` | serde, `o3` |
 | --- | ---: | ---: | ---: | ---: |
-| `head` | 17,731 | 18,558 | 12,436 | 13,768 |
-| `head-fields` | 38,124 | 34,992 | 27,037 | 26,759 |
-| `response` | 17,517 | 26,585 | 11,804 | 14,625 |
-| `buffered-in` | 35,732 | 52,980 | 26,389 | 28,427 |
-| `buffered-out` | 165,519 | 214,611 | 33,665 | 80,966 |
-| `log` | 17,658 | 22,017 | 10,656 | 13,979 |
-| `value` | 77,416 | 87,080 | 56,934 | 65,739 |
+| `head` | 12,523 | 14,470 | 12,631 | 13,933 |
+| `head-fields` | 27,080 | 27,968 | 27,305 | 27,004 |
+| `response` | 11,830 | 14,727 | 11,884 | 14,631 |
+| `buffered-in` | 26,548 | 29,264 | 26,625 | 28,543 |
+| `buffered-out` | 33,473 | 80,912 | 33,589 | 80,837 |
+| `log` | 10,831 | 14,096 | 10,753 | 13,965 |
+| `value` | 57,090 | 66,494 | 56,897 | 65,537 |
 
 Allocations and peak heap bytes per call, the same at both profiles:
 
@@ -76,13 +78,13 @@ Allocations and peak heap bytes per call, the same at both profiles:
 | `log` | 15 / 867 | 19 / 2,169 |
 | `value` | 85 / 3,857 | 107 / 8,893 |
 
-The codec decodes bodies and tagged bytes with `vartime_decode_in_place`, so `buffered-in` takes 33% fewer instructions than the serde codec at `z` and 7% fewer at opt-level 3. The body decodes in its own allocation, which saves one allocation and 850 bytes of peak heap.
+The codec decodes bodies and tagged bytes with `vartime_decode_in_place`, so `buffered-in` takes 9% fewer instructions than the serde codec at the release profile and 7% fewer at `o3`. The body decodes in its own allocation, which saves one allocation and 850 bytes of peak heap.
 
-A buffered response in the text form takes fewer instructions than in base64 at every size measured. For an eth_getLogs body of 1,049,019 bytes at the repository's release profile, the envelope takes 11,971,000 instructions as text. In base64 it takes 28,815,000, and the serde codec with `base64` 0.23 took 23,752,000. Inside the React Native module, the same body read through `json()` takes 104,747,000 instructions in Hermes as text against 4,975,952,000 in base64.
+A buffered response in the text form takes fewer instructions than in base64 at every size measured. For an eth_getLogs body of 1,049,019 bytes with this crate at opt-level `z`, the envelope takes 11,971,000 instructions as text. In base64 it takes 28,815,000, and the serde codec with `base64` 0.23 took 23,752,000. Inside the React Native module, the same body read through `json()` takes 104,747,000 instructions in Hermes as text against 4,975,952,000 in base64.
 
-The codec loses one workload. `head-fields` takes 9% more instructions at `z` and 1% more at opt-level 3. `provisional-json` reads a small `Value` with more instructions than `serde_json` does.
+The codec loses one workload at `o3`: `head-fields` takes 1% more instructions there, and 3% fewer at the release profile. `provisional-json` reads a small `Value` with more instructions than `serde_json` does.
 
-`head` keeps the peak heap of the serde codec, which the strings that both keep set. Wall time, with a load average from 10 to 13, has a wide spread. `head-fields` loses at `z` and falls inside the serde codec's spread at opt-level 3. `head` falls inside the spread at `z`. `buffered-in` wins at `z`, 1,767 ns against 2,868. At opt-level 3 its runs fall inside the serde codec's spread, which counts as a loss. Its retired cycles came out lower in each of three paired counts: the minimums ran from 3,530 to 3,813 against 4,186 to 4,781.
+`head` keeps the peak heap of the serde codec, which the strings that both keep set. Wall time at the release profile, with a load average near 15, has a wide spread. `head-fields` takes 952 to 974 ns against 999 to 1,046 and `buffered-in` 840 to 870 ns against 946 to 1,059, so each wins outside the serde codec's spread.
 
 ## Errors
 
@@ -120,7 +122,7 @@ The library checks deadlines and counts once, here, for every binding:
 
 ## Directories
 
-A Tor directory left out goes inside the `anon-rpc` directory under its root: the state directory under `data_root` and the cache directory under `cache_root`. A worker's storage directory left out goes under `data_root` the same way. Without a root, each goes under the platform's matching directory.
+A Tor directory left out goes inside the `anon-rpc` directory under its root: the state directory under `data_root` and the cache directory under `cache_root`. Without a root, each goes under the platform's matching directory.
 
 ## Starts
 
@@ -132,5 +134,7 @@ The `host` module holds the operations both native bindings run for a host. Each
 
 - An operation is a call the host waits for or cancels. Cancelling wins over a result that arrives at the same time. The host gets the result once, the first time it asks. An operation whose task ends without a result, as when the task panics, finishes with `internal-error`. An operation whose loop refuses its task, as a full loop does, finishes at once with the loop's error, such as `queue-full`. At most `WAITERS_MAX` callers (64) wait on one operation at once; the next one gets `queue-full`.
 - A request body writer feeds a streamed request body. A write waits until the request takes its data, and an empty write sends nothing. After the fetch fails, a write reports that failure. Dropping the writer before it finishes fails the body.
+- The end of a request body, finished or abandoned, crosses on a queue of its own with one place. It always fits, so it always wakes a waiting reader, even when the writer still sees the body's queue as full. The reader takes the end before it looks for data, so it reads every piece written before the end.
+- A write that the request stops reading fails at once. It reports the fetch's failure when the fetch has recorded it, and `cancelled` before that. It doesn't wait for the fetch to end: a 303 drops a streamed body while the fetch goes on to the next hop, and a server there can keep the fetch open, so the write could wait without a bound. The fetch's own result carries its error.
 - A response body returns its next nonempty chunk, or the end. A failure repeats on every later read. Cancelling fails a blocked or later read with `cancelled`. Reads that overlap take turns, and at most `WAITERS_MAX` wait for a turn; the next one gets `queue-full`.
 - The operations wait and wake through the bounded queue of `channel` and their own waiter lists, so they run on any executor.

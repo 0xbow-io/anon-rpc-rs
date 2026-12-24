@@ -32,6 +32,7 @@ const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const HUNT_COUNT: u64 = 256;
 const SETTLE_MS: u64 = 1_000;
 const WITHIN_MS: u64 = 100;
+const CLOSED_WITHIN_MS: u64 = 10;
 const EVENTS_MAX: u32 = 4096;
 const REPORTS_MAX: u32 = 256;
 const READ_BYTES: usize = 4096;
@@ -75,6 +76,11 @@ const HOLD_MS: u64 = 600;
 const GZIP_PIECE_GAP_MS: u64 = 1;
 const GZIP_CALLS_MAX: u64 = 10;
 const GZIP_KEYS: u64 = 4;
+const FLOOD_HANDLES: u64 = 1 << 14;
+const TABLE_HANDLES: u64 = 1 << 16;
+const HANDLES_PER_TURN_MAX: u64 = 200;
+const HANDLE_IDLE_MS: u64 = 100;
+const HANDLE_CALL_MS: u64 = 5_000;
 const LATE_MS: u64 = 100;
 
 const _: () = assert!(WITHIN_MS < SETTLE_MS && READY_TIMEOUT_MS < CALL_TIMEOUT_MS);
@@ -1235,6 +1241,28 @@ fn spawn_pool_calls(
     calls
 }
 
+async fn close_and_free(
+    net: &Arc<dyn Net>,
+    pool: &WorkerPool,
+    all: &Mutex<Vec<AnonRpcWorker>>,
+    key: &str,
+) -> Result<(), String> {
+    let group = pool.group(key).expect("an open pool");
+    let Ok(index) = who(&group, Request::get("http://rpc.sim/who/0")).await else {
+        return Ok(());
+    };
+    group.close();
+    drop(group);
+    sleep(net, CLOSED_WITHIN_MS).await;
+    let served = all.lock().unwrap().get(index as usize).cloned();
+    if served.is_some_and(|worker| !worker.closed_for_tests()) {
+        return Err(format!(
+            "worker {index} stayed open after its group closed and its handle was freed"
+        ));
+    }
+    Ok(())
+}
+
 fn run_pool(seed: u64, canary: Option<&str>) -> Outcome {
     let world = world(seed, canary);
     let net = world.net();
@@ -1259,15 +1287,17 @@ fn run_pool(seed: u64, canary: Option<&str>) -> Outcome {
         while let Some(report) = received.recv().await {
             reports.push(report);
         }
+        let freed = close_and_free(&check_net, &pool, &all, "closing").await;
         pool.close();
         sleep(&check_net, SETTLE_MS).await;
         let workers = all.lock().unwrap().clone();
-        (reports, open_workers(&check_net, &workers).await)
+        (reports, freed, open_workers(&check_net, &workers).await)
     });
     let (count, most_alive) = (started.count(), started.most_alive());
     let judged = finished
         .map_err(|error| error.to_string())
-        .and_then(|(reports, open)| {
+        .and_then(|(reports, freed, open)| {
+            freed?;
             judge_budget(count, most_alive, max_workers, &open)?;
             judge_pool_late(late, &late_ends.lock().unwrap())?;
             judge_pool(seed, &reports, late.is_some())
@@ -1277,6 +1307,86 @@ fn run_pool(seed: u64, canary: Option<&str>) -> Outcome {
         None => format!("{calls} calls, max {max_workers}, {count} workers"),
     };
     outcome(&world, seed, judged, summary)
+}
+
+fn free_handles(pool: &WorkerPool, key: &str, count: u64) {
+    for _ in 0..count {
+        drop(pool.group(key).expect("an open pool"));
+    }
+}
+
+async fn cut_call_frees_its_worker(
+    net: &Arc<dyn Net>,
+    pool: &WorkerPool,
+    all: &Mutex<Vec<AnonRpcWorker>>,
+    idle_ms: u64,
+) -> Result<bool, String> {
+    let group = pool.group("cut").expect("an open pool");
+    let Ok(index) = who(&group, Request::get("http://rpc.sim/who/0")).await else {
+        return Ok(false);
+    };
+    let slow = Request::get(format!("http://rpc.sim/who/{HANDLE_CALL_MS}"));
+    let mut call = Box::pin(who(&group, slow));
+    let wait_ms = 1 + draw(&**net, 20);
+    if within(net, wait_ms, call.as_mut()).await.is_some() {
+        return Ok(false);
+    }
+    free_handles(pool, "flood", FLOOD_HANDLES + draw(&**net, 1024));
+    drop(call);
+    sleep(net, idle_ms + WITHIN_MS).await;
+    let served = all.lock().unwrap().get(index as usize).cloned();
+    if served.is_some_and(|worker| !worker.closed_for_tests()) {
+        return Err(format!(
+            "worker {index} stayed open {idle_ms} ms after its group's last call was cut"
+        ));
+    }
+    Ok(true)
+}
+
+async fn free_handles_past_a_table(net: &Arc<dyn Net>, pool: &WorkerPool) {
+    let mut left = TABLE_HANDLES + draw(&**net, 512);
+    // Bound: each turn frees at least one handle.
+    while left > 0 {
+        let turn = (1 + draw(&**net, HANDLES_PER_TURN_MAX)).min(left);
+        free_handles(pool, "kept", turn);
+        left -= turn;
+        sleep(net, 1).await;
+    }
+}
+
+fn run_pool_handles(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _seen) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, POOL_WORKERS_MAX, &events);
+    let idle_ms = HANDLE_IDLE_MS + draw(&*net, 100);
+    let mut options = WorkerPoolOptions::new(2);
+    options.idle_close = Some(Duration::from_millis(idle_ms));
+    let started = Started::new();
+    let pool =
+        WorkerPool::for_tests(started.start(&net, Vec::new()), options, &net).expect("a pool");
+    let (check_net, all) = (net.clone(), started.workers.clone());
+    let finished = world.block_on(async move {
+        let cut = cut_call_frees_its_worker(&check_net, &pool, &all, idle_ms).await;
+        free_handles_past_a_table(&check_net, &pool).await;
+        let freed = close_and_free(&check_net, &pool, &all, "kept").await;
+        pool.close();
+        sleep(&check_net, SETTLE_MS).await;
+        (cut, freed)
+    });
+    let count = started.count();
+    let judged = finished
+        .map_err(|error| error.to_string())
+        .and_then(|(cut, freed)| {
+            freed?;
+            Ok(u32::from(cut?))
+        });
+    outcome(
+        &world,
+        seed,
+        judged,
+        format!("{count} workers, idle {idle_ms} ms"),
+    )
 }
 
 fn judge_budget(
@@ -2892,6 +3002,10 @@ fn pool_seeds_catch_canaries() {
             "pool-close-keeps-spares",
             "stayed open after the pool closed",
         ),
+        (
+            "pool-close-skips-its-group",
+            "stayed open after its group closed",
+        ),
     ] {
         catches("pool", run_pool, canary, reason);
     }
@@ -2900,6 +3014,24 @@ fn pool_seeds_catch_canaries() {
         ("replacing-reason-read-unbounded", "no event is due"),
     ] {
         catches_in(LATE_POOL_SEEDS, "late pool", run_pool, canary, reason);
+    }
+}
+
+#[test]
+fn pool_handle_seeds_pass_and_replay() {
+    replays("pool handles", run_pool_handles);
+}
+
+#[test]
+fn pool_handle_seeds_catch_canaries() {
+    for (canary, reason) in [
+        ("pool-ends-a-call-on-a-full-queue", "last call was cut"),
+        (
+            "pool-binds-handles-in-a-table",
+            "stayed open after its group closed",
+        ),
+    ] {
+        catches("pool handles", run_pool_handles, canary, reason);
     }
 }
 

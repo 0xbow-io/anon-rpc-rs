@@ -4,8 +4,8 @@ use std::{path::Path, time::Duration};
 
 use anon_rpc::{Body, RequestFields};
 use anon_rpc_wire::{
-    BodyForm, BufferedRequest, BufferedResponse, PoolGroup, PoolInit, ReplacingInit, RequestHead,
-    TorInit, WireError, WorkerStart, log_arg, value,
+    BodyForm, BufferedRequest, BufferedResponse, BufferedView, PoolGroup, PoolInit, ReplacingInit,
+    RequestHead, TorInit, WireError, WorkerStart, log_arg, value,
 };
 use json::{Value, json};
 
@@ -129,6 +129,15 @@ fn buffered_responses() {
             json::from_slice::<Value>(&rendered).unwrap(),
             case["response"],
             "{}",
+            case["name"]
+        );
+        let view = BufferedView::in_form(&parts, hex(case["body_hex"].as_str().unwrap()), form);
+        let viewed = anon_rpc_wire::render(&view);
+        assert_eq!(viewed, rendered, "{}: the view renders apart", case["name"]);
+        assert_eq!(
+            viewed.capacity(),
+            anon_rpc_wire::Document::room(&view),
+            "{}: the view's writer grew",
             case["name"]
         );
     }

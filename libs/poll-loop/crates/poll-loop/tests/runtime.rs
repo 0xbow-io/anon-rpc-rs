@@ -17,8 +17,8 @@ use std::thread::{self, Thread};
 use std::time::Duration;
 
 use poll_loop::{
-    Bound, ByteStream, Net, NetError, Runtime, RuntimeConfig, SOCKETS_MAX, STORED_BYTES_MAX,
-    TASKS_MAX, TIMERS_MAX,
+    Bound, ByteStream, HELPERS_MAX, Net, NetError, Runtime, RuntimeConfig, SOCKETS_MAX,
+    STORED_BYTES_MAX, TASKS_MAX, TIMERS_MAX,
 };
 use support::{exchange, write_all};
 
@@ -365,6 +365,26 @@ fn localhost_resolves_to_a_loopback_address() {
     assert!(addresses.iter().any(|address| address.ip().is_loopback()));
     let unknown = block_on(net.resolve("no-such-host.invalid", 443));
     assert_eq!(unknown, Err(NetError::Resolve));
+}
+
+#[test]
+fn lookups_past_the_helper_bound_all_answer() {
+    let net = runtime("helper-waiters");
+    let (answered, answers) = std_channel();
+    let lookups = 4 * HELPERS_MAX;
+    for _ in 0..lookups {
+        let (task_net, answered) = (net.clone(), answered.clone());
+        net.spawn(Box::pin(async move {
+            drop(answered.send(task_net.resolve("localhost", 443).await));
+        }))
+        .expect("spawns");
+    }
+    for count in 0..lookups {
+        let answer = answers
+            .recv_timeout(Duration::from_secs(WATCHDOG_S))
+            .unwrap_or_else(|_| panic!("{count} of {lookups} lookups answered"));
+        assert!(answer.is_ok(), "a lookup that waited for a helper resolves");
+    }
 }
 
 #[test]
