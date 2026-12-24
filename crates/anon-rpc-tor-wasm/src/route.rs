@@ -23,7 +23,7 @@ pub const WAITERS_MAX: usize = 64;
 pub const TURNS_MAX: u8 = 4;
 pub const RESENDS_MAX: u8 = 1;
 const TEND_ROUNDS_MAX: usize = 8;
-const WORK_ROUNDS_MAX: usize = CALLS_MAX * (TURNS_MAX as usize + 2);
+const WORK_ROUNDS_MAX: usize = CALLS_MAX * (TURNS_MAX as usize + 3);
 
 enum Work {
     Route(CallId),
@@ -790,7 +790,7 @@ impl Router {
     }
 
     fn drain(&mut self, out: &mut Vec<Action>) {
-        // Bound: a call routes at most TURNS_MAX + 1 times and fails once, and each ends one tend, so WORK_ROUNDS_MAX covers every call.
+        // Bound: a call routes at most TURNS_MAX + 1 times, fails once and ends one tend, so WORK_ROUNDS_MAX covers every call.
         for _ in 0..WORK_ROUNDS_MAX {
             let Some(work) = self.work.pop_front() else {
                 return;
