@@ -27,6 +27,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A read that would block before any plaintext arrives reads as the end.",
     },
     Canary {
+        name: "a-reclaimed-lend-reads-from-zero",
+        sentence: "A lent buffer that its reader abandoned is read again from its first octet, not from where the read began.",
+    },
+    Canary {
         name: "a-kept-remainder-loses-an-octet",
         sentence: "The octets of a read that input left over lose their first octet when kept.",
     },

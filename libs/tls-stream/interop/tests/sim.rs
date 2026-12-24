@@ -29,6 +29,7 @@ const ATTEMPTS: u32 = 3;
 const PAYLOAD_BYTES_MAX: u64 = 120_000;
 const CHUNK_BYTES_MAX: u64 = 70_000;
 const HELD_BYTES_MAX: u64 = 64;
+const ABANDONED: usize = usize::MAX;
 const HELD_MARK: u8 = 0xa5;
 const HEADER_BYTES: usize = 5;
 const CUTS_PER_FLUSH_MAX: u64 = 1;
@@ -190,6 +191,18 @@ fn read_one(
     lending: &mut Option<(Vec<u8>, usize)>,
     wanted: usize,
 ) -> Poll<Result<Vec<u8>, NetError>> {
+    let lent_at_offset = lending
+        .as_ref()
+        .is_some_and(|(chunk, at)| chunk.is_empty() && *at > 0 && *at != ABANDONED);
+    if lent_at_offset && draw(net, 2) == 0 {
+        *lending = Some((Vec::new(), ABANDONED));
+    }
+    if lending.as_ref().is_some_and(|(_, at)| *at == ABANDONED) {
+        let mut buffer = vec![0_u8; wanted.min(4096)];
+        return tls
+            .poll_read(context, &mut buffer)
+            .map_ok(|count| buffer[..count].to_vec());
+    }
     if lending.is_none() && draw(net, 2) == 0 {
         let mut buffer = vec![0_u8; wanted.min(4096)];
         return tls
