@@ -121,7 +121,7 @@ The library checks deadlines and counts once, here, for every binding:
 
 ## Directories
 
-A Tor directory left out goes inside the `anon-rpc` directory under its root: the state directory under `data_root` and the cache directory under `cache_root`. A worker's storage directory left out goes under `data_root` the same way. Without a root, each goes under the platform's matching directory.
+A Tor directory left out goes inside the `anon-rpc` directory under its root: the state directory under `data_root` and the cache directory under `cache_root`. Without a root, each goes under the platform's matching directory.
 
 ## Starts
 
