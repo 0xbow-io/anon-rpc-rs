@@ -35,6 +35,7 @@ enum Reading {
 
 struct Returned {
     buffer: Vec<u8>,
+    start: usize,
     count: usize,
 }
 
@@ -65,7 +66,7 @@ pub struct TlsStream<S> {
     reading: Reading,
     writing: bool,
     received: Option<Received>,
-    lent: bool,
+    lent: Option<u32>,
     returned: Option<Returned>,
     read_bytes: usize,
     buffers: Buffers,
@@ -166,7 +167,7 @@ async fn open<S: ByteStream>(
         reading: Reading::Idle,
         writing: false,
         received: None,
-        lent: false,
+        lent: None,
         returned: None,
         read_bytes: READ_BYTES_FIRST,
         buffers: Buffers::Release,
@@ -281,7 +282,7 @@ impl<S> TlsStream<S> {
             }
             Answer::Failed(error) => {
                 self.reading = Reading::Idle;
-                self.lent = false;
+                self.lent = None;
                 self.writing = false;
                 self.life = Life::Failed(error);
             }
@@ -298,7 +299,7 @@ impl<S> TlsStream<S> {
             "a read fills part of its buffer"
         );
         self.reading = Reading::Idle;
-        if !self.lent && count == buffer.len() {
+        if self.lent.is_none() && count == buffer.len() {
             self.read_bytes = PLAINTEXT_CHUNK_BYTES;
         }
         let mut count = count;
@@ -309,18 +310,40 @@ impl<S> TlsStream<S> {
     }
 
     fn keep(&mut self, buffer: Vec<u8>, count: usize) {
-        if std::mem::take(&mut self.lent) {
+        if let Some(start) = self.lent.take() {
             assert!(self.returned.is_none(), "one lent buffer is out at a time");
-            self.returned = Some(Returned { buffer, count });
+            let start = usize::try_from(start).unwrap_or(usize::MAX);
+            self.returned = Some(Returned {
+                buffer,
+                start,
+                count,
+            });
             return;
         }
         self.received = Received::holding(buffer, count);
     }
 
     fn reclaim(&mut self) {
-        if let Some(Returned { buffer, count }) = self.returned.take() {
-            self.received = Received::holding(buffer, count);
-        }
+        let Some(Returned {
+            buffer,
+            start,
+            count,
+        }) = self.returned.take()
+        else {
+            return;
+        };
+        let start = if sim_canary!(self.config, "a-reclaimed-lend-reads-from-zero") {
+            0
+        } else {
+            start
+        };
+        let end = start.saturating_add(count);
+        assert!(end <= buffer.len(), "a lent read fills at most its buffer");
+        self.received = (count > 0).then_some(Received {
+            buffer,
+            at: start,
+            end,
+        });
     }
 
     fn send(&self, request: Request) {
@@ -352,21 +375,22 @@ impl<S> TlsStream<S> {
         let buffer = vec![0; size];
         self.reading = Reading::Waiting;
         self.told = self.buffers;
-        self.send(Request::Read(buffer, self.buffers));
+        self.send(Request::Read(buffer, 0, self.buffers));
     }
 
-    fn lend(&mut self, chunk: &mut Vec<u8>) {
+    fn lend(&mut self, chunk: &mut Vec<u8>, at: usize) {
         if self.reading != Reading::Idle || !matches!(self.life, Life::Open | Life::Closing) {
             return;
         }
         self.reading = Reading::Waiting;
-        self.lent = true;
+        let start = u32::try_from(at).unwrap_or(u32::MAX);
+        self.lent = Some(start);
         self.told = self.buffers;
-        self.send(Request::Read(std::mem::take(chunk), self.buffers));
+        self.send(Request::Read(std::mem::take(chunk), start, self.buffers));
     }
 
     fn give_back(&mut self, chunk: &mut Vec<u8>) -> Option<usize> {
-        let Returned { buffer, count } = self.returned.take()?;
+        let Returned { buffer, count, .. } = self.returned.take()?;
         *chunk = buffer;
         Some(count)
     }
@@ -376,21 +400,30 @@ impl<S> TlsStream<S> {
         cx: &mut Context<'_>,
         chunk: &mut Vec<u8>,
     ) -> Poll<Result<usize, NetError>> {
+        self.poll_read_into_at(cx, chunk, 0)
+    }
+
+    pub fn poll_read_into_at(
+        &mut self,
+        cx: &mut Context<'_>,
+        chunk: &mut Vec<u8>,
+        at: usize,
+    ) -> Poll<Result<usize, NetError>> {
         if let Some(count) = self.give_back(chunk) {
             return Poll::Ready(Ok(count));
         }
-        if let Some(count) = self.copy_or_lend(chunk) {
+        if let Some(count) = self.copy_or_lend(chunk, at) {
             return Poll::Ready(Ok(count));
         }
         self.drive(cx);
         if let Some(count) = self.give_back(chunk) {
             return Poll::Ready(Ok(count));
         }
-        if !self.lent {
-            if let Some(count) = self.copy_or_lend(chunk) {
+        if self.lent.is_none() {
+            if let Some(count) = self.copy_or_lend(chunk, at) {
                 return Poll::Ready(Ok(count));
             }
-            if self.lent {
+            if self.lent.is_some() {
                 self.drive(cx);
             }
             if let Some(count) = self.give_back(chunk) {
@@ -400,15 +433,15 @@ impl<S> TlsStream<S> {
         self.end_of_read()
     }
 
-    fn copy_or_lend(&mut self, chunk: &mut Vec<u8>) -> Option<usize> {
-        if self.lent || matches!(self.life, Life::Failed(_)) {
+    fn copy_or_lend(&mut self, chunk: &mut Vec<u8>, at: usize) -> Option<usize> {
+        if self.lent.is_some() || matches!(self.life, Life::Failed(_)) {
             return None;
         }
-        assert!(!chunk.is_empty(), "a read has room");
-        if let Some(count) = self.take_received(chunk) {
+        assert!(at < chunk.len(), "a read has room");
+        if let Some(count) = self.take_received(chunk.get_mut(at..).unwrap_or_default()) {
             return Some(count);
         }
-        self.lend(chunk);
+        self.lend(chunk, at);
         None
     }
 

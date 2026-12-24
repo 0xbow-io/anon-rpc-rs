@@ -60,7 +60,27 @@ const MUTE_TRICKLE_MS: u64 = 500;
 const MUTE_HOLD_MS: u64 = 150_000;
 const MUTE_BOUND_MS: u64 = 65_000;
 const SHUT_ORIGIN: u16 = 20;
-const SERVERS: u16 = 21;
+const GROUP_ORIGIN: u16 = 21;
+const ALONE_ORIGIN: u16 = 22;
+const PING_ORIGIN: u16 = 23;
+const QUIET_ORIGIN: u16 = 24;
+const FULL_ORIGIN: u16 = 25;
+const SERVERS: u16 = 26;
+const PING_CANCEL_MS: u64 = 20_000;
+const PING_LATE_MS: u64 = 28_000;
+const QUIET_CANCEL_MS: u64 = 10_000;
+const QUIET_LATE_MS: u64 = 22_000;
+const QUIET_NEXT_MS: u64 = 22_500;
+const PING_JOIN_BOUND_MS: u64 = 2_000;
+const FULL_LATE_MS: u64 = 5_000;
+const FULL_CANCEL_MS: u64 = 25_000;
+const FULL_BOUND_MS: u64 = 18_000;
+const CROWD_BASE: u16 = 100;
+const CROWD_ORIGINS: u16 = 64;
+const CROWD_PAIR_MS: u64 = 10;
+const CROWD_EVERY: u64 = 6;
+const GROUP_AGAIN_MS: u64 = 1_000;
+const GROUP_LAST_MS: u64 = 2_000;
 const SHUT_IDLE_MS: u64 = 100;
 const SHUT_AGAIN_MS: u64 = 1_500;
 const SHUT_BODY_BYTES: u64 = 1_000;
@@ -121,6 +141,7 @@ const HOSTILE_ORIGIN: u16 = 5;
 const STALL_ORIGIN: u16 = 6;
 const STALL_HOLD_MS: u64 = 150_000;
 const STALL_BOUND_MS: u64 = 65_000;
+const JOIN_WINDOW_MS: u64 = 1_000;
 const HOSTILE_BOUND_MS: u64 = 10_000;
 const RUN_MS_MAX: u64 = 200_000;
 const HOSTILE_FRAMES: [&[u8]; 4] = [
@@ -130,6 +151,7 @@ const HOSTILE_FRAMES: [&[u8]; 4] = [
     &[0, 0, 4, 5, 4, 0, 0, 0, 1, 0, 0, 0, 2],
 ];
 const EMPTY_SETTINGS: &[u8] = &[0, 0, 0, 4, 0, 0, 0, 0, 0];
+const TWO_STREAMS_SETTINGS: &[u8] = &[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 2];
 const CANARIES: &[(&str, &str)] = &[
     ("mux-shared-across-keys", "a connection carried two keys"),
     (
@@ -140,6 +162,18 @@ const CANARIES: &[(&str, &str)] = &[
     ("mux-lone-offers-h2", "a lone call offered h2"),
     (
         "mux-forgets-http1",
+        "an origin that chose HTTP/1.1 was offered h2 again",
+    ),
+    (
+        "mux-forgets-grouped",
+        "a lone call to an origin that chose h2 before offered HTTP/1.1 alone",
+    ),
+    (
+        "mux-remembers-a-lone-connection",
+        "a lone call to an origin whose last connection carried one lone call offered h2",
+    ),
+    (
+        "mux-grouped-after-http1",
         "an origin that chose HTTP/1.1 was offered h2 again",
     ),
     ("mux-goaway-fails-unprocessed", "a call failed"),
@@ -175,6 +209,20 @@ const CANARIES: &[(&str, &str)] = &[
         "mux-sends-a-dropped-call",
         "a cancelled call reached the server",
     ),
+    ("mux-joins-a-quiet-connection", "a call joined a connection"),
+    (
+        "mux-holds-calls-behind-a-ping",
+        "a call joined a connection",
+    ),
+    (
+        "mux-holds-calls-on-a-full-connection",
+        "a call waited for a stream on a connection quiet for 15 s",
+    ),
+    (
+        "shelf-ways-cross-keys",
+        "two calls on one key took no shared connection while another key's handshakes were under way",
+    ),
+    ("mux-body-ends-before-its-end", "a call failed"),
     (
         "mux-sends-three-times",
         "a call reached a server three times",
@@ -208,6 +256,7 @@ struct Plan {
     streams: u32,
     hostile: usize,
     shutdown: bool,
+    crowd: bool,
 }
 
 impl Plan {
@@ -463,6 +512,7 @@ struct Server {
 }
 
 async fn serve(server: Arc<Server>, listener: SimListener, config: Arc<ServerConfig>) {
+    let refusing = server_config(&[b"http/1.1"], &server.ledger);
     for accepted in 0..CONNECTIONS_MAX {
         let Ok(stream) = listener.accept().await else {
             return;
@@ -471,7 +521,12 @@ async fn serve(server: Arc<Server>, listener: SimListener, config: Arc<ServerCon
             drop(stream);
             continue;
         }
-        let (server_task, config) = (Arc::clone(&server), Arc::clone(&config));
+        let config = if server.origin == GROUP_ORIGIN && accepted > 0 {
+            &refusing
+        } else {
+            &config
+        };
+        let (server_task, config) = (Arc::clone(&server), Arc::clone(config));
         let spawned = server
             .net
             .spawn(Box::pin(connection(server_task, config, stream)));
@@ -510,6 +565,12 @@ async fn connection(server: Arc<Server>, config: Arc<ServerConfig>, stream: Box<
         (_, true) if server.origin == PAD_ORIGIN => pad(&server, tls).await,
         (_, true) if server.origin == MUTE_ORIGIN && first_of(&server, index) => {
             mute(&server, tls, index).await;
+        }
+        (_, true)
+            if matches!(server.origin, PING_ORIGIN | QUIET_ORIGIN | FULL_ORIGIN)
+                && first_of(&server, index) =>
+        {
+            hush(&server, tls).await;
         }
         (role, true) => serve_h2(&server, tls, index, role).await,
         (_, false) => serve_h1(&server, tls, index).await,
@@ -671,6 +732,18 @@ async fn mute(server: &Arc<Server>, tls: Box<ServerTls>, index: usize) {
     }
 }
 
+async fn hush(server: &Server, mut tls: Box<ServerTls>) {
+    let settings = if server.origin == FULL_ORIGIN {
+        TWO_STREAMS_SETTINGS
+    } else {
+        EMPTY_SETTINGS
+    };
+    if tls.write_all(settings).await.is_err() || tls.flush().await.is_err() {
+        return;
+    }
+    sleep(&server.net, MUTE_HOLD_MS).await;
+}
+
 async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role: Role) {
     let mut builder = h2::server::Builder::new();
     builder
@@ -718,7 +791,13 @@ async fn serve_h2(server: &Arc<Server>, tls: Box<ServerTls>, index: usize, role:
         if server.plan.class == Class::Away && accepted == GOAWAY_AFTER {
             conn.graceful_shutdown();
         }
-        if server.origin == CLOSE_ORIGIN && accepted == 2 {
+        let closes_at = if server.origin == ALONE_ORIGIN && !first_of(server, index) {
+            1
+        } else {
+            2
+        };
+        let closing = matches!(server.origin, CLOSE_ORIGIN | GROUP_ORIGIN | ALONE_ORIGIN);
+        if closing && accepted == closes_at {
             conn.graceful_shutdown();
             let _ = poll_fn(|cx| conn.poll_closed(cx)).await;
             return;
@@ -964,7 +1043,7 @@ async fn serve_h1(server: &Arc<Server>, mut tls: Box<ServerTls>, index: usize) {
         } else {
             (400, 0)
         };
-        let closing = server.origin == MEMORY_ORIGIN;
+        let closing = matches!(server.origin, MEMORY_ORIGIN | GROUP_ORIGIN);
         let connection = if closing { "connection: close\r\n" } else { "" };
         let mut out =
             format!("HTTP/1.1 {status} OK\r\ncontent-length: {length}\r\n{connection}\r\n")
@@ -987,10 +1066,7 @@ struct OneChunk(Option<Vec<u8>>);
 impl Stream for OneChunk {
     type Item = Result<Vec<u8>, anon_rpc::Error>;
 
-    fn poll_next(
-        mut self: Pin<&mut Self>,
-        _cx: &mut Context<'_>,
-    ) -> Poll<Option<Self::Item>> {
+    fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         Poll::Ready(self.0.take().map(Ok))
     }
 }
@@ -1144,7 +1220,7 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
             read_ms: 0,
         });
     }
-    let patterns = patterns();
+    let patterns = patterns().into_iter().chain(silent_patterns());
     for (at, (origin, start_ms, hold_ms, cancel_ms, length, body)) in
         (CALLS + LATE_CALLS..).zip(patterns)
     {
@@ -1165,12 +1241,33 @@ fn calls(net: &dyn Net, plan: Plan) -> Vec<Call> {
             },
         });
     }
+    if plan.crowd {
+        crowd(net, &mut calls);
+    }
     calls
+}
+
+fn crowd(net: &dyn Net, calls: &mut Vec<Call>) {
+    let crowded = (CROWD_BASE..CROWD_BASE + CROWD_ORIGINS).map(|origin| (origin, "k0", 0));
+    let pair = [(CROWD_BASE, "k1", CROWD_PAIR_MS); 2];
+    for (origin, key, start_ms) in crowded.chain(pair) {
+        calls.push(Call {
+            id: u64::try_from(calls.len()).unwrap(),
+            origin,
+            key: Some(key),
+            length: draw(net, BODY_BYTES_MAX),
+            body: 0,
+            start_ms,
+            hold_ms: 0,
+            cancel_ms: None,
+            read_ms: 0,
+        });
+    }
 }
 
 type Pattern = (u16, u64, u64, Option<u64>, Option<u64>, u64);
 
-fn patterns() -> [Pattern; 36] {
+fn patterns() -> [Pattern; 41] {
     [
         (PAIR_ORIGIN, 0, 0, None, Some(BIG_BYTES), 0),
         (LONE_ORIGIN, 0, 0, None, None, 0),
@@ -1219,6 +1316,26 @@ fn patterns() -> [Pattern; 36] {
         (MUTE_ORIGIN, MUTE_LATE_MS, 0, None, None, 0),
         (SHUT_ORIGIN, 0, 0, None, None, 0),
         (SHUT_ORIGIN, SHUT_AGAIN_MS, 0, None, None, SHUT_BODY_BYTES),
+        (GROUP_ORIGIN, 0, 0, None, None, 0),
+        (GROUP_ORIGIN, 0, 0, None, None, 0),
+        (GROUP_ORIGIN, GROUP_AGAIN_MS, 0, None, None, 0),
+        (GROUP_ORIGIN, GROUP_LAST_MS, 0, None, None, 0),
+        (ALONE_ORIGIN, 0, 0, None, None, 0),
+        (ALONE_ORIGIN, 0, 0, None, None, 0),
+        (ALONE_ORIGIN, GROUP_AGAIN_MS, 0, None, None, 0),
+        (ALONE_ORIGIN, GROUP_LAST_MS, 0, None, None, 0),
+    ]
+}
+
+fn silent_patterns() -> [Pattern; 13] {
+    [
+        (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
+        (PING_ORIGIN, 0, 0, Some(PING_CANCEL_MS), None, 0),
+        (PING_ORIGIN, PING_LATE_MS, 0, None, None, 0),
+        (QUIET_ORIGIN, 0, 0, Some(QUIET_CANCEL_MS), None, 0),
+        (QUIET_ORIGIN, 0, 0, Some(QUIET_CANCEL_MS), None, 0),
+        (QUIET_ORIGIN, QUIET_LATE_MS, 0, None, None, 0),
+        (QUIET_ORIGIN, QUIET_NEXT_MS, 0, None, None, 0),
         (UPLOAD_ORIGIN, 0, 0, None, None, UPLOAD_BYTES),
         (UPLOAD_ORIGIN, 0, 0, None, None, 0),
         (
@@ -1229,6 +1346,9 @@ fn patterns() -> [Pattern; 36] {
             None,
             0,
         ),
+        (FULL_ORIGIN, 0, 0, Some(FULL_CANCEL_MS), None, 0),
+        (FULL_ORIGIN, 0, 0, Some(FULL_CANCEL_MS), None, 0),
+        (FULL_ORIGIN, FULL_LATE_MS, 0, None, None, 0),
     ]
 }
 
@@ -1354,6 +1474,7 @@ fn plan(seed: u64, net: &dyn Net) -> Plan {
         },
         hostile: usize::try_from(draw(net, 4)).unwrap(),
         shutdown: class == Class::Away,
+        crowd: seed.is_multiple_of(CROWD_EVERY),
     }
 }
 
@@ -1364,7 +1485,12 @@ struct Outcome {
 }
 
 fn start_servers(world: &World, net: &Arc<dyn Net>, plan: Plan, ledger: &Shared) {
-    for origin in 0..SERVERS {
+    let crowd = if plan.crowd {
+        CROWD_BASE..CROWD_BASE + CROWD_ORIGINS
+    } else {
+        0..0
+    };
+    for origin in (0..SERVERS).chain(crowd) {
         let alpn: &[&[u8]] = match plan.role(origin) {
             Role::Http1Only => &[b"http/1.1"],
             _ => &[b"h2", b"http/1.1"],
@@ -1466,12 +1592,19 @@ fn judge(
             "a server processed one request twice: id {id}, {times} times"
         ));
     }
+    if clean(seed) && !plan.shutdown && plan.crowd {
+        judge_crowd(ledger)?;
+    }
     if clean(seed) && !plan.shutdown {
         judge_memory(ledger)?;
         judge_failed_leader(plan, calls, &by_id)?;
     }
     if clean(seed) && plan.class != Class::Away {
         judge_patterns(ledger)?;
+    }
+    if clean(seed) && !plan.shutdown {
+        judge_group(ledger)?;
+        judge_alone(ledger)?;
     }
     if ledger.padded > PAD_WINDOW_BYTES {
         return Err(format!(
@@ -1522,10 +1655,8 @@ fn shares_a_connection(
         return false;
     };
     calls.iter().any(|other| {
-        let overlaps = other.start_ms < report.done_ms
-            && by_id
-                .get(&other.id)
-                .is_some_and(|theirs| theirs.done_ms > call.start_ms);
+        let done_ms = by_id.get(&other.id).map_or(0, |theirs| theirs.done_ms);
+        let overlaps = other.start_ms < report.done_ms && done_ms > call.start_ms;
         let unseen = !ledger
             .records
             .iter()
@@ -1534,7 +1665,10 @@ fn shares_a_connection(
             && other.origin == call.origin
             && other.key == call.key
             && overlaps
-            && (record.ids.contains(&other.id) || unseen)
+            && (record.ids.contains(&other.id)
+                || unseen
+                    && done_ms > record.at_ms
+                    && other.start_ms + JOIN_WINDOW_MS >= record.at_ms)
     })
 }
 
@@ -1571,6 +1705,20 @@ fn judge_patterns(ledger: &Ledger) -> Result<(), String> {
     Ok(())
 }
 
+fn judge_crowd(ledger: &Ledger) -> Result<(), String> {
+    let pair: Vec<&Record> = ledger
+        .records
+        .iter()
+        .filter(|record| record.origin == CROWD_BASE && record.keys.contains("k1"))
+        .collect();
+    if !matches!(pair.as_slice(), [record] if record.h2) {
+        return Err(format!(
+            "two calls on one key took no shared connection while another key's handshakes were under way: {pair:?}"
+        ));
+    }
+    Ok(())
+}
+
 fn judge_memory(ledger: &Ledger) -> Result<(), String> {
     let offers: Vec<&Record> = ledger
         .records
@@ -1580,6 +1728,54 @@ fn judge_memory(ledger: &Ledger) -> Result<(), String> {
     if offers.len() > 1 {
         return Err(format!(
             "an origin that chose HTTP/1.1 was offered h2 again: {offers:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn judge_group(ledger: &Ledger) -> Result<(), String> {
+    let records: Vec<&Record> = ledger
+        .records
+        .iter()
+        .filter(|record| record.origin == GROUP_ORIGIN)
+        .collect();
+    let [grouped, again, last] = records.as_slice() else {
+        return Err(format!(
+            "an origin that chose h2 and then refused it did not take three connections: {records:?}"
+        ));
+    };
+    if !grouped.h2 || !again.offered_h2 {
+        return Err(format!(
+            "a lone call to an origin that chose h2 before offered HTTP/1.1 alone: {records:?}"
+        ));
+    }
+    if again.h2 || last.offered_h2 {
+        return Err(format!(
+            "an origin that chose HTTP/1.1 was offered h2 again: {records:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn judge_alone(ledger: &Ledger) -> Result<(), String> {
+    let records: Vec<&Record> = ledger
+        .records
+        .iter()
+        .filter(|record| record.origin == ALONE_ORIGIN)
+        .collect();
+    let [grouped, again, last] = records.as_slice() else {
+        return Err(format!(
+            "an origin whose lone call used h2 alone did not take three connections: {records:?}"
+        ));
+    };
+    if !grouped.h2 || !again.h2 {
+        return Err(format!(
+            "a lone call to an origin that chose h2 before offered HTTP/1.1 alone: {records:?}"
+        ));
+    }
+    if last.offered_h2 {
+        return Err(format!(
+            "a lone call to an origin whose last connection carried one lone call offered h2: {records:?}"
         ));
     }
     Ok(())
@@ -1630,21 +1826,7 @@ fn judge_sharing(
             "a call outlived the worker's shutdown: {call:?} {report:?}"
         ));
     }
-    if call.origin == MUTE_ORIGIN && report.done_ms > call.start_ms + MUTE_BOUND_MS {
-        return Err(format!(
-            "a call outlived a connection that could not write: {call:?} {report:?}"
-        ));
-    }
-    if clean(seed)
-        && !plan.shutdown
-        && call.origin == MUTE_ORIGIN
-        && call.start_ms >= MUTE_LATE_MS
-        && report.answer.is_err()
-    {
-        return Err(format!(
-            "a call took a connection that could not write: {call:?} {report:?}"
-        ));
-    }
+    judge_quiet(seed, plan, call, report)?;
     if report.invites_resend && ledger.arrived_ms.contains_key(&call.id) {
         return Err(format!(
             "a call that reached a server invited a resend: {call:?} {report:?}"
@@ -1674,6 +1856,59 @@ fn judge_sharing(
     if partner && clean(seed) && before_shutdown && report.answer != Ok(Got::Intact) {
         return Err(format!(
             "a call failed when its leader was dropped: {call:?} {report:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn judge_quiet(seed: u64, plan: Plan, call: &Call, report: &Report) -> Result<(), String> {
+    if call.origin == MUTE_ORIGIN && report.done_ms > call.start_ms + MUTE_BOUND_MS {
+        return Err(format!(
+            "a call outlived a connection that could not write: {call:?} {report:?}"
+        ));
+    }
+    if clean(seed)
+        && !plan.shutdown
+        && call.origin == MUTE_ORIGIN
+        && call.start_ms >= MUTE_LATE_MS
+        && report.answer.is_err()
+        && !plan.resets(call.id)
+    {
+        return Err(format!(
+            "a call took a connection that could not write: {call:?} {report:?}"
+        ));
+    }
+    if clean(seed)
+        && !plan.shutdown
+        && call.origin == PING_ORIGIN
+        && call.cancel_ms.is_none()
+        && (report.answer.is_err() || report.done_ms > call.start_ms + PING_JOIN_BOUND_MS)
+        && !plan.resets(call.id)
+    {
+        return Err(format!(
+            "a call joined a connection whose ping went unanswered: {call:?} {report:?}"
+        ));
+    }
+    if clean(seed)
+        && !plan.shutdown
+        && call.origin == QUIET_ORIGIN
+        && call.cancel_ms.is_none()
+        && (report.answer.is_err() || report.done_ms > call.start_ms + PING_JOIN_BOUND_MS)
+        && !plan.resets(call.id)
+    {
+        return Err(format!(
+            "a call joined a connection quiet for 15 s: {call:?} {report:?}"
+        ));
+    }
+    if clean(seed)
+        && !plan.shutdown
+        && call.origin == FULL_ORIGIN
+        && call.cancel_ms.is_none()
+        && (report.answer.is_err() || report.done_ms > FULL_BOUND_MS)
+        && !plan.resets(call.id)
+    {
+        return Err(format!(
+            "a call waited for a stream on a connection quiet for 15 s: {call:?} {report:?}"
         ));
     }
     Ok(())
@@ -1735,7 +1970,8 @@ fn judge_connections(plan: Plan, calls: &[Call], ledger: &Ledger) -> Result<(), 
         let Some(key) = record.keys.first() else {
             continue;
         };
-        if !record.offered_h2 {
+        if !record.offered_h2 || matches!(record.origin, GROUP_ORIGIN | ALONE_ORIGIN | MUTE_ORIGIN)
+        {
             continue;
         }
         *counts.entry((record.origin, key.as_str())).or_default() += 1;

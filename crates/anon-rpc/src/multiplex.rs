@@ -29,6 +29,7 @@ pub(crate) const MUX_INBOX_IDLE: usize = 512;
 pub(crate) const MUX_TURNS_MAX: u32 = 64;
 const BODY_CHUNKS_QUEUED: u32 = 1;
 const UPLOAD_BYTES_PER_FLUSH: usize = 16 * 1024;
+const PIECE_BYTES_FIRST: usize = 64 * 1024;
 pub(crate) const PING_QUIET_MS: u64 = HANDSHAKE_STALL_MS / 2;
 pub(crate) const INLINE_BODY_BYTES_MAX: usize = 64 * 1024;
 pub(crate) const OUT_FIRST_BYTES: usize = 512;
@@ -169,6 +170,7 @@ pub(crate) fn start(net: &Arc<dyn Net>, started: Started) -> (Mux, Box<Task>) {
         calls_end: 0,
         inbox: Vec::new(),
         held: 0,
+        landing: Landing::Inbox,
         heard_ms: now_ms,
         busy_ms: now_ms,
         timer: None,
@@ -203,6 +205,7 @@ async fn drive(mut task: Box<Task>, trip: Trip) -> Reply {
     let now_ms = task.net.now_ms();
     let idle_ms = now_ms.saturating_sub(task.busy_ms);
     if (task.slots.is_empty() && idle_ms >= IDLE_AGE_MS)
+        || task.is_quiet_at(now_ms)
         || !task.shelf.is_current(task.keyed_epoch)
         || !task.encodable()
     {
@@ -294,6 +297,14 @@ struct Slot {
     ending: Option<oneshot::Sender<Result<Vec<u8>, Error>>>,
     pending: Option<Chunk>,
     unread: usize,
+    #[cfg(feature = "sim")]
+    late: Option<Arc<dyn Net>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Landing {
+    Inbox,
+    Lent,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -326,6 +337,7 @@ pub(crate) struct Task {
     calls_end: usize,
     inbox: Vec<u8>,
     held: usize,
+    landing: Landing,
     heard_ms: u64,
     busy_ms: u64,
     timer: Option<BoxFuture<Result<(), NetError>>>,
@@ -361,6 +373,7 @@ impl Task {
             && self.held == 0
             && self.opens.is_some()
             && self.accepting()
+            && !self.is_quiet()
     }
 
     pub(crate) fn reopen(&mut self) -> Mux {
@@ -431,6 +444,7 @@ impl Task {
             progress |= self.send_bodies(cx)?;
         }
         progress |= self.deliver(cx);
+        progress |= self.flush(cx);
         progress |= self.receive(cx)?;
         progress |= self.flush(cx);
         if self.is_done() {
@@ -452,8 +466,26 @@ impl Task {
     }
 
     fn is_done(&self) -> bool {
+        if self.slots.is_empty() && self.is_unanswered() {
+            return true;
+        }
         let idle = self.slots.is_empty() && self.out.len() == self.written;
         idle && (self.opens.is_none() || self.away)
+    }
+
+    fn is_unanswered(&self) -> bool {
+        self.pinged && !sim_canary!("mux-joins-a-quiet-connection")
+    }
+
+    fn is_quiet(&self) -> bool {
+        self.is_quiet_at(self.net.now_ms())
+    }
+
+    fn is_quiet_at(&self, now_ms: u64) -> bool {
+        if sim_canary!("mux-joins-a-quiet-connection") {
+            return false;
+        }
+        self.pinged || now_ms.saturating_sub(self.heard_ms) >= PING_QUIET_MS
     }
 
     fn accepting(&self) -> bool {
@@ -471,16 +503,25 @@ impl Task {
             return Ok(false);
         }
         if !self.accepting() {
-            let going = !self.shelf.is_current(self.keyed_epoch) || self.away;
+            let quiet = self.is_quiet() && !sim_canary!("mux-holds-calls-on-a-full-connection");
+            let going = quiet || !self.shelf.is_current(self.keyed_epoch) || self.away;
             if going {
                 self.refuse_queued(&gone());
             }
             return Ok(going);
         }
-        if !fresh {
+        if sim_canary!("mux-holds-calls-behind-a-ping") && self.is_quiet() {
             return Ok(false);
         }
+        if !fresh {
+            if !self.is_quiet() {
+                return Ok(false);
+            }
+            self.refuse_queued(&gone());
+            return Ok(true);
+        }
         let mut progress = false;
+        let mut checked = false;
         // Bound: the queue holds at most OPENS_QUEUED_MAX opens.
         for _ in 0..OPENS_QUEUED_MAX {
             if !self.accepting() {
@@ -496,6 +537,11 @@ impl Task {
                     return Ok(true);
                 }
                 Poll::Ready(Some(mut open)) => {
+                    if !std::mem::replace(&mut checked, true) && self.is_quiet() {
+                        open.refuse(&gone());
+                        self.refuse_queued(&gone());
+                        return Ok(true);
+                    }
                     let dropped = open.is_dropped(cx);
                     if dropped && !sim_canary!("mux-sends-a-dropped-call") {
                         drop(open.take());
@@ -540,11 +586,16 @@ impl Task {
         let (id, sending) = match opened {
             Ok(Opened::Sent(id)) => (id, None),
             Ok(Opened::Sending(body)) => {
-                let send = match trip.body.full() {
-                    Some(_) => Send::Full(0),
-                    None => Send::Streamed(None),
+                let id = body.stream();
+                let sending = match trip.body.full() {
+                    Some(data) if data.len() <= UPLOAD_BYTES_PER_FLUSH => sent(
+                        connection.send_body(body, data, true, &mut self.out),
+                        Send::Full,
+                    ),
+                    Some(_) => Some((body, Send::Full(0))),
+                    None => Some((body, Send::Streamed(None))),
                 };
-                (body.stream(), Some((body, send)))
+                (id, sending)
             }
             Err(http2::OpenError::Request(_)) => {
                 drop(reply.send(Reply::Failed(invalid_head())));
@@ -555,6 +606,7 @@ impl Task {
                 return Ok(());
             }
         };
+        self.calls_end = self.out.len();
         self.busy_ms = self.net.now_ms();
         self.ping_if_quiet();
         self.slots.push(Slot {
@@ -572,6 +624,8 @@ impl Task {
             ending: None,
             pending: None,
             unread: 0,
+            #[cfg(feature = "sim")]
+            late: crate::sim::ends_late(&self.net),
         });
         Ok(())
     }
@@ -742,14 +796,17 @@ impl Task {
     }
 
     fn receive(&mut self, cx: &mut Context<'_>) -> Result<bool, Error> {
-        self.size_inbox();
+        if self.landing == Landing::Inbox {
+            self.size_inbox();
+        }
         self.tls.keep_buffers(!self.slots.is_empty());
-        let room = self.inbox.get_mut(self.held..).unwrap_or_default();
-        assert!(
-            !room.is_empty(),
-            "the inbox holds two frames of the largest size"
-        );
-        let read = match self.tls.poll_read(cx, room) {
+        let read = self.tls.poll_read_into_at(cx, &mut self.inbox, self.held);
+        self.landing = if read.is_pending() && self.inbox.is_empty() {
+            Landing::Lent
+        } else {
+            Landing::Inbox
+        };
+        let read = match read {
             Poll::Pending => return Ok(false),
             Poll::Ready(Err(error)) => return Err(net_error(error)),
             Poll::Ready(Ok(0)) => return Err(gone()),
@@ -916,6 +973,9 @@ fn on_event(slots: &mut [Slot], event: Event<'_>, writable: &mut bool, away: &mu
         }
         Event::Data { stream, data, end } => {
             if let Some(slot) = slots.iter_mut().find(|slot| slot.id == stream) {
+                if slot.data.capacity() == 0 && data.len() == http2::FRAME_BYTES_DEFAULT as usize {
+                    slot.data.reserve(PIECE_BYTES_FIRST);
+                }
                 slot.data.extend_from_slice(data);
                 slot.ended |= end;
             }
@@ -1128,10 +1188,7 @@ fn finish_body(slot: &mut Slot) -> Settled {
         tail.extend_from_slice(&slot.data);
         slot.data = Vec::new();
     }
-    if let Some(ending) = slot.ending.take() {
-        drop(ending.send(Ok(tail)));
-    }
-    slot.chunks = None;
+    send_end(slot, Ok(tail));
     Settled {
         progress: true,
         credit: None,
@@ -1167,14 +1224,26 @@ fn end_slot(slot: &mut Slot, error: &Error) {
     if let Some(reply) = slot.reply.take() {
         drop(reply.send(Reply::Failed(error.clone())));
     }
-    if let Some(ending) = slot.ending.take() {
-        let end = if sim_canary!("mux-failed-body-reads-complete") {
-            Ok(Vec::new())
-        } else {
-            Err(error.clone())
-        };
-        drop(ending.send(end));
+    let end = if sim_canary!("mux-failed-body-reads-complete") {
+        Ok(Vec::new())
+    } else {
+        Err(error.clone())
+    };
+    send_end(slot, end);
+}
+
+fn send_end(slot: &mut Slot, end: Result<Vec<u8>, Error>) {
+    let Some(ending) = slot.ending.take() else {
+        slot.chunks = None;
+        return;
+    };
+    #[cfg(feature = "sim")]
+    if let Some(net) = slot.late.take() {
+        slot.chunks = None;
+        crate::sim::send_late(&net, Box::new(move || drop(ending.send(end))));
+        return;
     }
+    drop(ending.send(end));
     slot.chunks = None;
 }
 
@@ -1271,35 +1340,60 @@ enum End {
     Reported,
 }
 
+impl Incoming {
+    fn poll_end(&mut self, cx: &mut Context<'_>) -> Option<Error> {
+        let End::Waiting(ended) = &mut self.end else {
+            return None;
+        };
+        let Poll::Ready(ended) = Pin::new(ended).poll(cx) else {
+            return None;
+        };
+        match ended {
+            Ok(Ok(tail)) => {
+                self.end = End::Tail(tail);
+                None
+            }
+            Ok(Err(error)) => {
+                self.end = End::Reported;
+                Some(error)
+            }
+            Err(_) => {
+                self.end = End::Reported;
+                Some(gone())
+            }
+        }
+    }
+}
+
 impl Stream for Incoming {
     type Item = Chunk;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Chunk>> {
         let this = self.get_mut();
-        if let End::Waiting(ended) = &mut this.end
-            && let Poll::Ready(ended) = Pin::new(ended).poll(cx)
-        {
-            match ended {
-                Ok(Ok(tail)) => this.end = End::Tail(tail),
-                Ok(Err(error)) => {
-                    this.end = End::Reported;
-                    return Poll::Ready(Some(Err(error)));
-                }
-                Err(_) => {
-                    this.end = End::Reported;
-                    return Poll::Ready(Some(Err(gone())));
-                }
-            }
+        if let Some(error) = this.poll_end(cx) {
+            return Poll::Ready(Some(Err(error)));
         }
         if let Some(chunk) = ready!(this.chunks.poll_recv(cx)) {
             return Poll::Ready(Some(chunk));
         }
+        if matches!(this.end, End::Waiting(_)) {
+            if sim_canary!("mux-body-ends-before-its-end") {
+                this.end = End::Reported;
+                return Poll::Ready(Some(Err(gone())));
+            }
+            if let Some(error) = this.poll_end(cx) {
+                return Poll::Ready(Some(Err(error)));
+            }
+            if matches!(this.end, End::Waiting(_)) {
+                return Poll::Pending;
+            }
+        }
         match std::mem::replace(&mut this.end, End::Complete) {
+            End::Tail(tail) if !tail.is_empty() => Poll::Ready(Some(Ok(tail))),
             End::Waiting(_) => {
                 this.end = End::Reported;
                 Poll::Ready(Some(Err(gone())))
             }
-            End::Tail(tail) if !tail.is_empty() => Poll::Ready(Some(Ok(tail))),
             End::Tail(_) | End::Complete => Poll::Ready(None),
             End::Reported => {
                 this.end = End::Reported;

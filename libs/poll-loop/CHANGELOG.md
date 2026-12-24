@@ -22,6 +22,7 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 
 ### Changed
 
+- A stream polled with `Waker::noop` parks it like any other waker. The poll skipped a noop waker and kept the one parked before, but the check compared vtable addresses and never matched a noop waker made in another crate, so it only ever cost a comparison. A warm call in the `anon-rpc` bench took as many instructions with the check made to match.
 - `Driver::turn` takes every edge in its queue, not only the first 64. A queue inside an edge-triggered reactor never reports the edges a turn left behind, so a burst of more than 64 ready streams on one driver hung on `kqueue`, and on `epoll` until another edge came. If more edges arrive than the bounded waits take, the turn fires the queue's user event so the reactor turns it again.
 
 - On a kernel queue, a stream polled from a thread without a driver sends its waker to the loop through the mailbox instead of storing it under the stream's lock.

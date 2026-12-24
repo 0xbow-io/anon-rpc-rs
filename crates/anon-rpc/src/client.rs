@@ -185,12 +185,12 @@ impl Conn {
         Pin::new(term).poll(&mut cx).is_pending()
     }
 
-    pub(crate) fn shelve(&mut self, quiet: &Waker) -> bool {
+    pub(crate) fn shelve(&mut self) -> bool {
         self.rest();
         if sim_canary!("shelf-keeps-the-last-caller") {
             return true;
         }
-        let mut cx = Context::from_waker(quiet);
+        let mut cx = Context::from_waker(Waker::noop());
         if let Some(term) = self.term.as_mut()
             && Pin::new(term).poll(&mut cx).is_ready()
         {
