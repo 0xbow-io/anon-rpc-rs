@@ -52,6 +52,8 @@ const SEEDS: &[u64] = &[
     7199,
     389,
     24,
+    35,
+    48,
     OUTAGE + 1,
     OUTAGE + 4,
     OUTAGE + 6,

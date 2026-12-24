@@ -307,8 +307,21 @@ while let Some(output) = client.poll_output() {
   control it sends `XOFF` once the unread bytes pass the `XOFF` limit,
   and `XON` with no rate limit once the reader has taken every byte, as
   Arti's `xon_xoff/reader.rs` does. Circuit `SENDME` cells still count
-  on arrival. A browser reader uses pacing, so a slow body holds no
-  more than one window of data.
+  on arrival. A browser reader uses pacing. In window mode a slow body
+  then holds at most one stream window. Under congestion control it
+  holds the `XOFF` limit plus the cells already in flight when the
+  `XOFF` went out, which the circuit's `cwnd` bounds. A caller may pace
+  a stream midway, as the browser worker does once 128 KiB sit unread.
+  Bytes that arrived before then and are read later are clamped to what
+  `paced` counted, so a `SENDME` or `XON` can go out early but never
+  past what the exit allows.
+- The simulator's exit holds cells per stream, as C tor does: a stream
+  whose window is closed or that got an `XOFF` holds only its own
+  cells. Some seeds read one 1 MB stream slowly, pacing it at open or
+  once 128 KiB sit unread, and the run fails if it holds more than its
+  window allows. Once that stream holds 200 KiB unread, the run opens a
+  small stream on its circuit and fails if that stream takes longer
+  than the link latency plus `BESIDE_SLACK_MS` (200 ms).
 - `BEGIN` carries flags `IPV6_OKAY`, which is what Arti sends for its
   default IPv4-preferred setting. A `BEGIN` to an onion service carries
   an empty address, as Arti's does.

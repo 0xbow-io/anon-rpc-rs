@@ -176,7 +176,11 @@ pub struct OpenPlan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reader {
     Prompt,
-    Slow { bytes: u64, every_ms: u64 },
+    Slow {
+        bytes: u64,
+        every_ms: u64,
+        pace_after_bytes: Option<u64>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -283,6 +287,7 @@ pub struct Observed {
     pub lost_tunnels: usize,
     pub released_xoffs: usize,
     pub unread_max: BTreeMap<u64, u64>,
+    pub paced_backlog: BTreeMap<u64, u64>,
     pub answered_ms: BTreeMap<u64, u64>,
     pub hung_up_ms: Option<u64>,
     pub sent_after_ready_len: u64,
@@ -468,6 +473,11 @@ pub const SLOW_READ_BYTES_MIN: u64 = 8_192;
 pub const SLOW_READ_BYTES_MAX: u64 = 32_768;
 pub const SLOW_READ_EVERY_MS_MIN: u64 = 100;
 pub const SLOW_READ_EVERY_MS_MAX: u64 = 250;
+pub const PACE_AFTER_BYTES: u64 = 128 * 1024;
+pub const BESIDE_REQUEST: u64 = 4_000;
+pub const BESIDE_AFTER_BYTES: u64 = 200 * 1024;
+pub const BESIDE_PAYLOAD_LEN: usize = 4_096;
+pub const BESIDE_SLACK_MS: u64 = 200;
 
 fn paced_drawn(seed: u64, drawn: &mut Plan) {
     let mut rng = seeded(seed, b"client-paced");
@@ -493,6 +503,7 @@ fn paced_drawn(seed: u64, drawn: &mut Plan) {
     let reader = Reader::Slow {
         bytes: between(&mut rng, SLOW_READ_BYTES_MIN, SLOW_READ_BYTES_MAX),
         every_ms: between(&mut rng, SLOW_READ_EVERY_MS_MIN, SLOW_READ_EVERY_MS_MAX),
+        pace_after_bytes: (rng.draw(2) == 0).then_some(PACE_AFTER_BYTES),
     };
     drawn.readers.insert(request, reader);
 }
@@ -1245,6 +1256,19 @@ pub struct Driver {
     delayed: BTreeMap<ConnId, VecDeque<(u64, Vec<u8>)>>,
     readers: BTreeMap<u64, Reader>,
     reading: BTreeMap<StreamId, Reading>,
+    beside: Option<OpenPlan>,
+}
+
+fn beside_of(plan: &Plan) -> Option<OpenPlan> {
+    let (request, _) = plan
+        .readers
+        .iter()
+        .find(|(_, reader)| matches!(reader, Reader::Slow { .. }))?;
+    let slow = plan.opens.get(usize::try_from(*request).ok()?)?;
+    Some(OpenPlan {
+        isolation: slow.isolation,
+        payload_len: BESIDE_PAYLOAD_LEN,
+    })
 }
 
 struct Reading {
@@ -1252,6 +1276,7 @@ struct Reading {
     reader: Reader,
     unread_bytes: u64,
     next_read_ms: u64,
+    paced: bool,
 }
 
 fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
@@ -1325,6 +1350,7 @@ impl Driver {
             delayed: BTreeMap::new(),
             readers: plan.readers.clone(),
             reading: BTreeMap::new(),
+            beside: beside_of(plan),
         }
     }
 
@@ -1518,6 +1544,13 @@ impl Driver {
         self.observed.opened.insert(request.0, stream);
         self.requests.insert(stream, request.0);
         if let Some(&reader) = self.readers.get(&request.0) {
+            let paced = !matches!(
+                reader,
+                Reader::Slow {
+                    pace_after_bytes: Some(_),
+                    ..
+                }
+            );
             self.reading.insert(
                 stream,
                 Reading {
@@ -1525,9 +1558,12 @@ impl Driver {
                     reader,
                     unread_bytes: 0,
                     next_read_ms: self.mono_ms,
+                    paced,
                 },
             );
-            self.feed(Input::Pace { stream });
+            if paced {
+                self.feed(Input::Pace { stream });
+            }
         }
         let Some(payload) = self.observed.sent.get(&request.0).cloned() else {
             return;
@@ -1546,7 +1582,37 @@ impl Driver {
         if reading.reader == Reader::Prompt {
             reading.unread_bytes = 0;
             self.feed(Input::Read { stream, bytes: len });
+            return;
         }
+        let unread_bytes = reading.unread_bytes;
+        let Reader::Slow {
+            pace_after_bytes, ..
+        } = reading.reader
+        else {
+            return;
+        };
+        if unread_bytes >= BESIDE_AFTER_BYTES {
+            self.open_beside();
+        }
+        let Some(reading) = self.reading.get_mut(&stream) else {
+            return;
+        };
+        if !reading.paced && pace_after_bytes.is_some_and(|after| reading.unread_bytes > after) {
+            reading.paced = true;
+            self.observed
+                .paced_backlog
+                .insert(reading.request, reading.unread_bytes);
+            self.feed(Input::Pace { stream });
+        }
+    }
+
+    fn open_beside(&mut self) {
+        let Some(beside) = self.beside.take() else {
+            return;
+        };
+        self.readers.insert(BESIDE_REQUEST, Reader::Prompt);
+        self.observed.wait_opens += 1;
+        self.open_wave(&[beside], BESIDE_REQUEST);
     }
 
     fn read_slowly(&mut self) -> bool {
@@ -1556,7 +1622,10 @@ impl Driver {
             .iter_mut()
             .filter(|(_, reading)| reading.unread_bytes > 0 && reading.next_read_ms <= now_ms)
             .filter_map(|(stream, reading)| {
-                let Reader::Slow { bytes, every_ms } = reading.reader else {
+                let Reader::Slow {
+                    bytes, every_ms, ..
+                } = reading.reader
+                else {
                     return None;
                 };
                 let take = bytes.min(reading.unread_bytes);

@@ -983,7 +983,8 @@ impl Network {
             RelayCommand::Sendme | RelayCommand::Xon | RelayCommand::Xoff
         );
         let hop = self.hop(from);
-        let blocked = !hop.held.is_empty() || hop.holds(command, stream_id);
+        let blocked = hop.holds(command, stream_id)
+            || hop.held.iter().any(|(_, held_id, _)| *held_id == stream_id);
         if blocked && !flow {
             hop.held.push_back((command, stream_id, data.to_vec()));
             return;
@@ -992,17 +993,17 @@ impl Network {
     }
 
     fn release_held(&mut self, link: &mut Link, at: usize) {
+        let mut stuck: BTreeSet<u16> = BTreeSet::new();
         for _ in 0..self.hop(at).held.len() {
             let hop = self.hop(at);
-            let Some((command, stream_id, _)) = hop.held.front() else {
-                return;
-            };
-            if hop.holds(*command, *stream_id) {
-                return;
-            }
             let Some((command, stream_id, data)) = hop.held.pop_front() else {
                 return;
             };
+            if stuck.contains(&stream_id) || hop.holds(command, stream_id) {
+                stuck.insert(stream_id);
+                hop.held.push_back((command, stream_id, data));
+                continue;
+            }
             self.send_now(link, at, command, stream_id, &data);
         }
     }
