@@ -33,7 +33,7 @@ assert_eq!(hash.finalize(), digest);
 
 The portable code follows section 6.1.2. It loads the block as 16 big-endian words and expands them to the 80-word schedule. It then runs the four groups of 20 rounds and adds the working variables to the hash value. `rounds::<PART>` runs one group, with the function and constant of section 4.1.1 and 4.2.1 picked by `PART` at compile time.
 
-On aarch64 with NEON, `src/aarch64.rs` compresses with the FEAT_SHA1 instructions (`SHA1C`, `SHA1P`, `SHA1M`, `SHA1H`, `SHA1SU0` and `SHA1SU1`) when the CPU has them and FEAT_AES. Every other target, and an aarch64 CPU without them, uses the portable code. The kernel reads each 16 bytes of a block as one little-endian 128-bit integer and moves it to a vector register. It then reverses the bytes of each 32-bit lane, and LLVM compiles the two steps to one vector load and a byte reversal. It builds the first four words of the hash value as one 128-bit integer the same way. It returns at once when it has no block, so an `update` shorter than a block skips the kernel's setup. It read the block as 16 big-endian words in general-purpose registers before, which took 4% more instructions over 1 MiB.
+On aarch64 with NEON, `src/aarch64.rs` compresses with the FEAT_SHA1 instructions (`SHA1C`, `SHA1P`, `SHA1M`, `SHA1H`, `SHA1SU0` and `SHA1SU1`) when the CPU has them and FEAT_AES. Every other target, and an aarch64 CPU without them, uses the portable code. The kernel reads each 16 bytes of a block as one little-endian 128-bit integer and moves it to a vector register. It then reverses the bytes of each 32-bit lane, and LLVM compiles the two steps to one vector load and a byte reversal. It builds the first four words of the hash value as one 128-bit integer the same way. It returns at once when it has no block, so an `update` shorter than a block skips the kernel's setup.
 
 `Sha1` keeps the message length as two 32-bit words, low first, and takes the number of bytes in its buffer from the length. The buffer holds zeros past those bytes. So `finalize` writes the `0x80` byte and the length into the buffer in place and compresses it. When the length doesn't fit, it compresses the buffer and then a block of zeros that ends with the length.
 
@@ -78,15 +78,15 @@ libs/sha1/bench/target/release/measure
 
 On an Apple M5 Max on 2026-12-20, at load averages of 15 to 17, the least of nine runs took:
 
-| Operation | `sha1-digest` before | `sha1-digest` | `sha1` 0.11.0 |
-| --- | ---: | ---: | ---: |
-| 20 bytes | 369 instructions, 92 cycles | 208 instructions, 80 cycles | 225 instructions, 80 cycles |
-| 64 bytes | 388 instructions, 162 cycles | 302 instructions, 159 cycles | 337 instructions, 159 cycles |
-| 509 bytes | 1,263 instructions, 794 cycles | 1,086 instructions, 780 cycles | 1,093 instructions, 791 cycles |
-| 1 MiB | 1,770,467 instructions, 1,458,723 cycles | 1,738,199 instructions, 1,460,000 cycles | 1,737,656 instructions, 1,455,767 cycles |
-| A cell into a running hasher | 1,315 instructions, 818 cycles | 1,119 instructions, 822 cycles | 1,157 instructions, 822 cycles |
+| Operation | `sha1-digest` | `sha1` 0.11.0 |
+| --- | ---: | ---: |
+| 20 bytes | 208 instructions, 80 cycles | 225 instructions, 80 cycles |
+| 64 bytes | 302 instructions, 159 cycles | 337 instructions, 159 cycles |
+| 509 bytes | 1,086 instructions, 780 cycles | 1,093 instructions, 791 cycles |
+| 1 MiB | 1,738,199 instructions, 1,460,000 cycles | 1,737,656 instructions, 1,455,767 cycles |
+| A cell into a running hasher | 1,119 instructions, 822 cycles | 1,157 instructions, 822 cycles |
 
-A `Sha1` is 92 bytes, against 96 for RustCrypto's, and 104 before. `sha1-digest` retires fewer instructions than `sha1` 0.11.0 from 20 to 509 bytes and on a cell. The cycles tie at 20 and 64 bytes, on a cell and over 1 MiB, within the noise of the loaded machine. Both crates wait there on the chain of `SHA1C`, `SHA1P` and `SHA1M` instructions. Each block runs 20 of them, each on the result of the one before, so a block takes about 80 cycles whatever runs beside it. The in-place `finalize`, the 128-bit loads and the skipped kernel setup made the gain. Building the final block in vector registers won a cell's cycles in one run, but it cost 20 to 30 instructions and lost the cycles in the next runs, so the buffer stays in memory.
+A `Sha1` is 92 bytes, against 96 for RustCrypto's. `sha1-digest` retires fewer instructions than `sha1` 0.11.0 from 20 to 509 bytes and on a cell. The cycles tie at 20 and 64 bytes, on a cell and over 1 MiB, within the noise of the loaded machine. Both crates wait there on the chain of `SHA1C`, `SHA1P` and `SHA1M` instructions. Each block runs 20 of them, each on the result of the one before, so a block takes about 80 cycles whatever runs beside it. The final block stays in a buffer in memory, because building it in vector registers cost 20 to 30 instructions and saved no cycles across runs.
 
 ## Safety
 
