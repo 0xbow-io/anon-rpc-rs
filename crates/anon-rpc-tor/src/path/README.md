@@ -131,8 +131,8 @@ It answers differently by design:
   saturates.
 - `xm` is computed exactly where Arti's `u32` product can wrap.
 - Wall time is whole seconds.
-- Rejection-sampling loops stop after `REJECTIONS_MAX` tries; the bias this
-  allows has negligible probability.
+- Rejection-sampling loops stop after `REJECTIONS_MAX` (64) draws and fail
+  with the `Internal` kind; the bias this allows has negligible probability.
 
 It leaves out these parts of Arti:
 

@@ -405,8 +405,6 @@ while let Some(output) = client.poll_output() {
   limit.
 - A late build counts against `LATE_CIRCUITS_MAX` and
   `LATE_PER_KEY_MAX`. Arti bounds them only by its circuit table.
-- The C tor source wasn't reachable while these bounds were set, so C
-  tor's values aren't compared here.
 - Arti fails a stream whose exit doesn't answer `BEGIN` within its
   10-second connect timeout. This client begins the stream again on
   another circuit, as C tor does, until the open's 60 seconds run out.
@@ -425,11 +423,10 @@ while let Some(output) = client.poll_output() {
 - A refresh that can't fetch every microdescriptor goes on with the
   new directory when it has enough paths. Arti keeps the old directory
   until the new one has enough paths.
-
 - Arti keeps retrying a consensus that is outside its lifetime and
   reports `CantBootstrap`. This client stops with `ClockSkew` when the
-  channels show a large skew, which is what Arti's bootstrap status
-  then reports as the blockage.
+  channels show a skew of more than 15 minutes, which is what Arti's
+  bootstrap status then reports as the blockage.
 - Each onion connection fetches the descriptor again and starts every
   introduction point untried. Arti caches descriptors and remembers how
   each introduction point fared.
@@ -441,3 +438,11 @@ while let Some(output) = client.poll_output() {
 - A descriptor fetch has the directory request timeout of 60 seconds
   from its start. Arti times the fetch with the round-trip estimate once
   the circuit is built.
+- A relay's `CERTS` cell must hold exactly one certificate of each type
+  the channel handshake checks, as tor-spec says, or the channel fails
+  with `DuplicateCert` or `MissingCert`. Arti takes the first of
+  duplicates.
+- The RSA identity key in that cell is read as DER only.
+- Ed25519 certificates and descriptor signatures are checked with
+  `verify_strict`, which refuses small-order keys that Arti's check
+  accepts.
