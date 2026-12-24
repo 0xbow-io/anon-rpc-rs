@@ -6,6 +6,8 @@ pub(crate) const SYMBOLS_MAX: usize = 288;
 pub(crate) const LENGTH_SYMBOLS: usize = 29;
 pub(crate) const DISTANCE_SYMBOLS: usize = 30;
 const FAST_SLOTS: usize = 1 << FAST_BITS;
+pub(crate) const CODE_LENGTH_BITS_MAX: u32 = 7;
+const CODE_LENGTH_SLOTS: usize = 1 << CODE_LENGTH_BITS_MAX;
 pub(crate) const PAIR_BITS: u32 = 12;
 const PAIR_SLOTS: usize = 1 << PAIR_BITS;
 const PAIR_MISS: u32 = 1 << 6;
@@ -13,6 +15,32 @@ const PAIR_TWO_BIT: u32 = 1 << 7;
 const PAIR_FIRST_SHIFT: u32 = 8;
 const PAIR_SECOND_SHIFT: u32 = 16;
 const LENGTH_COUNTS: usize = CODE_BITS_MAX as usize + 1;
+const FIXED_LITERALS: usize = 288;
+const FIXED_DISTANCES: usize = 32;
+#[expect(
+    clippy::indexing_slicing,
+    reason = "const evaluation checks every index"
+)]
+const FIXED_LITERAL_LENGTHS: [u8; FIXED_LITERALS] = {
+    let mut lengths = [8; FIXED_LITERALS];
+    let mut at = 144;
+    // Bound: `at` rises by one each pass up to the fixed literal code's length.
+    while at < FIXED_LITERALS {
+        lengths[at] = if at < 256 {
+            9
+        } else if at < 280 {
+            7
+        } else {
+            8
+        };
+        at += 1;
+    }
+    lengths
+};
+pub(crate) static FIXED_LITERAL_CODE: Huffman =
+    Huffman::complete(&FIXED_LITERAL_LENGTHS, Alphabet::Literals);
+pub(crate) static FIXED_DISTANCE_CODE: Huffman =
+    Huffman::complete(&[5; FIXED_DISTANCES], Alphabet::Distances);
 
 pub(crate) const LENGTH_BASE: [u16; LENGTH_SYMBOLS] = [
     3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
@@ -51,6 +79,7 @@ const _: () = assert!(ENTRY_SPECIAL_BIT < 1 << ENTRY_SYMBOL_SHIFT);
 const _: () = assert!(ENTRY_SYMBOL_SHIFT == ENTRY_EXTRA_SHIFT);
 const _: () = assert!(ENTRY_SHIFT_MASK + 1 == u64::BITS);
 const _: () = assert!(FAST_BITS >= 1);
+const _: () = assert!(CODE_LENGTH_BITS_MAX <= FAST_BITS);
 const _: () = assert!(FAST_BITS <= CODE_BITS_MAX);
 const _: () = assert!(PAIR_BITS > FAST_BITS);
 const _: () = assert!(PAIR_BITS <= ENTRY_LENGTH_MASK);
@@ -80,6 +109,7 @@ pub(crate) enum Decoded {
     More,
 }
 
+#[derive(Clone)]
 pub(crate) struct Huffman {
     fast: [u32; FAST_SLOTS],
     counts: [u16; LENGTH_COUNTS],
@@ -100,6 +130,61 @@ impl Huffman {
         longest: 0,
         alphabet: Alphabet::CodeLengths,
     };
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "const evaluation checks every index"
+    )]
+    const fn complete(lengths: &[u8], alphabet: Alphabet) -> Huffman {
+        let mut table = Huffman::EMPTY;
+        table.alphabet = alphabet;
+        let mut symbol: u16 = 0;
+        // Bound: `symbol` rises by one each pass up to the alphabet's length.
+        while (symbol as usize) < lengths.len() {
+            table.counts[lengths[symbol as usize] as usize] += 1;
+            symbol += 1;
+        }
+        table.counts[0] = 0;
+        let (mut offsets, mut next, mut code) = ([0u16; LENGTH_COUNTS], [0u32; LENGTH_COUNTS], 0);
+        let mut left = 1;
+        let mut length: u32 = 1;
+        // Bound: `length` rises by one each pass up to the longest code length.
+        while length <= CODE_BITS_MAX {
+            let at = length as usize;
+            if at + 1 < LENGTH_COUNTS {
+                offsets[at + 1] = offsets[at] + table.counts[at];
+            }
+            code = (code + table.counts[at - 1] as u32) << 1;
+            next[at] = code;
+            left = (left << 1) - table.counts[at] as i32;
+            if table.counts[at] != 0 {
+                table.longest = length;
+            }
+            length += 1;
+        }
+        assert!(left == 0, "a constant code is complete");
+        (table.firsts, table.offsets) = (next, offsets);
+        symbol = 0;
+        // Bound: `symbol` rises by one each pass up to the alphabet's length.
+        while (symbol as usize) < lengths.len() {
+            let bits = lengths[symbol as usize] as u32;
+            let at = bits as usize;
+            assert!(bits <= FAST_BITS, "a constant code fits the fast table");
+            table.symbols[offsets[at] as usize] = symbol;
+            offsets[at] += 1;
+            let reversed = next[at].reverse_bits() >> (u32::BITS - bits);
+            next[at] += 1;
+            let entry = bits | FIELDS[alphabet as usize][symbol as usize];
+            let mut pattern = reversed as usize;
+            // Bound: the pattern steps by a code's span up to the fast table's last slot.
+            while pattern < FAST_SLOTS {
+                table.fast[pattern] = entry;
+                pattern += 1 << bits;
+            }
+            symbol += 1;
+        }
+        table
+    }
 
     #[expect(clippy::indexing_slicing, reason = "a code length is below 16")]
     pub(crate) fn build(&mut self, lengths: &[u8], alphabet: Alphabet) -> bool {
@@ -155,6 +240,10 @@ impl Huffman {
             *first = code;
         }
         (self.firsts, self.offsets) = (next, offsets);
+        let slots = match self.alphabet {
+            Alphabet::CodeLengths => CODE_LENGTH_SLOTS,
+            _ => FAST_SLOTS,
+        };
         for (symbol, &length) in (0u16..).zip(lengths) {
             let (at, bits) = (usize::from(length), u32::from(length));
             if length == 0 {
@@ -170,8 +259,8 @@ impl Huffman {
             }
             let entry = bits | fields(self.alphabet, symbol);
             let mut pattern = index(reversed);
-            // Bound: the pattern steps by a code's span up to the fast table's last slot.
-            while pattern < FAST_SLOTS {
+            // Bound: the pattern steps by a code's span up to the alphabet's last slot.
+            while pattern < slots {
                 self.fast[pattern] = entry;
                 pattern += 1 << at;
             }
@@ -280,15 +369,26 @@ impl Huffman {
 pub(crate) struct Pairs {
     slots: [u32; PAIR_SLOTS],
     useful: bool,
+    due: bool,
 }
 
 impl Pairs {
     pub(crate) const EMPTY: Pairs = Pairs {
         slots: [PAIR_MISS; PAIR_SLOTS],
         useful: false,
+        due: false,
     };
 
+    pub(crate) fn stale(&mut self) {
+        (self.useful, self.due) = (false, true);
+    }
+
+    pub(crate) fn due(&self) -> bool {
+        self.due
+    }
+
     pub(crate) fn build(&mut self, literals: &Huffman) {
+        self.due = false;
         self.slots.fill(PAIR_MISS);
         let mut seen = 0;
         for (pattern, &first) in literals.fast.iter().enumerate() {
