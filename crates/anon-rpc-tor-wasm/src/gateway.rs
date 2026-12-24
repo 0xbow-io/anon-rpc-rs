@@ -167,8 +167,12 @@ impl Reading {
             body_at <= self.received.len(),
             "a parsed head lies within the bytes read"
         );
-        if self.received.len() - body_at > self.route.body_len_max() {
+        let body_len = self.received.len() - body_at;
+        if body_len > self.route.body_len_max() {
             return Err(ExchangeError::TooLarge);
+        }
+        if head.content_len.is_some_and(|len| (body_len as u64) < len) {
+            return Err(ExchangeError::Truncated);
         }
         Ok(Response {
             head,
