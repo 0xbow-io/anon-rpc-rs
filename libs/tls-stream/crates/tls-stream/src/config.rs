@@ -6,8 +6,13 @@ use x509_verify::der::{SEQUENCE, read_tlv};
 
 use crate::bounds::ROOTS_MAX;
 use crate::error::TlsError;
+use crate::prepared::{PREPARED, PREPARED_COUNT};
 
-const MOZILLA_ROOTS: &[u8] = include_bytes!("roots.der");
+pub(crate) const MOZILLA_ROOTS: &[u8] = include_bytes!("roots.der");
+
+pub(crate) const fn span(start: usize, end: usize) -> &'static [u8] {
+    MOZILLA_ROOTS.split_at(end).0.split_at(start).1
+}
 
 pub(crate) const SUITES: [CipherSuite; 3] = [
     CipherSuite::Aes128GcmSha256,
@@ -28,6 +33,13 @@ pub(crate) const ALPN_H2: &[u8] = b"h2";
 
 const _: () = assert!(KEY_SHARES.len() <= tls_client::group::MAX_KEY_SHARES);
 const _: () = assert!(GROUPS.len() == NamedGroup::DEFAULT.len() + 1);
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the assertion below bounds it by ROOTS_MAX"
+)]
+const PREPARED_COUNT_U32: u32 = PREPARED_COUNT as u32;
+const _: () = assert!(PREPARED_COUNT_U32 > 0 && PREPARED_COUNT_U32 <= ROOTS_MAX);
+const _: () = assert!(PREPARED_COUNT_U32 as usize == PREPARED_COUNT);
 
 #[derive(Clone)]
 pub struct TlsConfig {
@@ -39,7 +51,12 @@ pub struct TlsConfig {
 
 impl TlsConfig {
     pub fn mozilla() -> Result<Arc<Self>, TlsError> {
-        Self::from_der_roots(MOZILLA_ROOTS)
+        Ok(Arc::new(Self {
+            roots: Arc::new(Roots::prepared(&PREPARED)),
+            root_count: PREPARED_COUNT_U32,
+            #[cfg(feature = "sim")]
+            armed: None,
+        }))
     }
 
     pub fn from_der_roots(bundle: &[u8]) -> Result<Arc<Self>, TlsError> {
@@ -73,6 +90,10 @@ impl TlsConfig {
             #[cfg(feature = "sim")]
             armed: None,
         }))
+    }
+
+    pub fn roots(&self) -> &Roots {
+        &self.roots
     }
 
     pub fn root_count(&self) -> u32 {
