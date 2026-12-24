@@ -238,11 +238,15 @@ impl RequestBody {
         if data.is_empty() {
             return Ok(());
         }
-        self.sender.clone().send(data).await.map_err(|_| {
-            self.shared.failure.get().cloned().unwrap_or_else(|| {
-                Error::new(ErrorCode::Cancelled, "the request no longer reads its body")
-            })
-        })
+        if self.sender.clone().send(data).await.is_ok() {
+            return Ok(());
+        }
+        if loom_canary!("a-refused-write-waits-for-its-fetch") {
+            std::future::pending::<()>().await;
+        }
+        Err(self.shared.failure.get().cloned().unwrap_or_else(|| {
+            Error::new(ErrorCode::Cancelled, "the request no longer reads its body")
+        }))
     }
 
     pub fn finish(&self) {

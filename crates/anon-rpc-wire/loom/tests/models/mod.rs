@@ -1,4 +1,4 @@
-use anon_rpc::{Body, Error};
+use anon_rpc::{Body, Error, ErrorCode};
 use host::RequestBody;
 use loom::thread;
 
@@ -54,4 +54,29 @@ pub fn an_abandoned_body_fails_after_its_last_piece() {
     assert!(written, "the reader takes the write");
     assert!(read.is_err(), "an abandoned body never reads as complete");
     drop(writer);
+}
+
+pub fn a_refused_write_returns_while_its_fetch_goes_on() {
+    let (writer, body) = RequestBody::new();
+    let failure = writer.fetch_failure();
+    let fetching = thread::spawn(move || {
+        drop(body);
+        failure
+    });
+    let first = loom::future::block_on(writer.write(b"a".to_vec()));
+    let second = loom::future::block_on(writer.write(b"b".to_vec()));
+    let failure = fetching.join().expect("the fetch hands back its failure");
+    assert!(second.is_err(), "nothing reads the second write");
+    for written in [first, second] {
+        if let Err(error) = written {
+            assert_eq!(error.code(), ErrorCode::Cancelled, "{error}");
+        }
+    }
+    failure.set(&Error::new(ErrorCode::NetworkError, "the fetch failed"));
+    let later = loom::future::block_on(writer.write(b"c".to_vec()));
+    assert_eq!(
+        later.err().map(|error| error.code()),
+        Some(ErrorCode::NetworkError),
+        "a write after the failure reports it"
+    );
 }

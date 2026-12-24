@@ -106,7 +106,7 @@ For any other kind, `*out_request_body` receives 0, and the pointer can be null.
 - `anon_rpc_body_read` blocks until response bytes arrive, then copies up to `capacity` of them into the caller's buffer, which holds at least 1 byte. A count of 0 marks the end of the body. A failed transfer returns its status and error JSON, and so does every later read. Concurrent reads of one body take turns. A cancelled body serves none of a chunk that a read took in part.
 - `anon_rpc_body_cancel` cancels the body's transfer. A blocked or later read fails with `cancelled`.
 - `anon_rpc_body_free` frees the body handle and cancels a transfer that hasn't ended.
-- `anon_rpc_request_body_write` blocks until the request takes the bytes, which the library copies. After the fetch ends, a write fails with the fetch's error or `cancelled`, and an empty write reports that failure too. After `anon_rpc_request_body_finish`, a write fails with `unsupported`. Write from one thread at a time.
+- `anon_rpc_request_body_write` blocks until the request takes the bytes, which the library copies. When the request stops reading, a write fails at once: with the fetch's error once the fetch has recorded it, and with `cancelled` before that. The operation reports the fetch's error either way. An empty write reports that failure too. After `anon_rpc_request_body_finish`, a write fails with `unsupported`. Write from one thread at a time.
 - `anon_rpc_request_body_finish` ends the request body.
 - `anon_rpc_request_body_free` frees the request body handle. An unfinished body ends in an error, which fails its fetch.
 
