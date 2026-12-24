@@ -95,7 +95,7 @@ The workspace in `bench/` runs three workloads through this tool's codecs and th
 - `sign`: encode and sign an EIP-1559 `setWorker` transaction with a parsed key.
 - `rpc`: write the `owner()` `eth_call` request, then read a reply that holds the `string[]` result as hex. On the `alloy` side this is its typed request writer and reply reader, without the JSON tree that the `anon-rpc` transport added in the old build.
 
-With no arguments, the bench prints each workload's allocations, peak heap and time. Given a workload, a side and a count, it runs that workload the given number of times and exits, so `/usr/bin/time -l` can count retired instructions. Run it with a count of zero and of `N`, and divide the difference by `N`:
+With no arguments, the bench prints each workload's allocations, peak heap and time. Given a workload, a side (`ours` or `theirs`) and a count, it runs that workload the given number of times and exits, so `/usr/bin/time -l` can count retired instructions. Run it with a count of zero and of `N`, and divide the difference by `N`:
 
 ```sh
 cd crates/anon-rpc-specifier/bench
@@ -103,7 +103,7 @@ cargo build --release && cargo build --profile o3
 /usr/bin/time -l target/release/codecs sign ours 2000
 ```
 
-The `release` profile is the repository's: `opt-level = "z"`, LTO and one codegen unit, with `opt-level = 3` for the hash, field, ECDSA and HMAC crates. The `o3` profile is the same at `opt-level = 3` throughout. On 2026-12-20, on an Apple M5 Max with 128 GiB under macOS 27.3, at load averages from 9 to 19, three counts of each gave these instructions per run:
+The bench's `release` profile builds at `opt-level = "z"` with LTO and one codegen unit, and at `opt-level = 3` for the hash, field, ECDSA and HMAC crates of both sides. The `o3` profile is the same at `opt-level = 3` throughout. On 2026-12-20, on an Apple M5 Max with 128 GiB under macOS 27.3, at load averages from 9 to 19, three counts of each gave these instructions per run:
 
 | Workload | Ours at `z` | `alloy` at `z` | Ours at 3 | `alloy` at 3 |
 | --- | --- | --- | --- | --- |
