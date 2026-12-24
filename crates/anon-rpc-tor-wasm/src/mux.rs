@@ -6,7 +6,6 @@ use alloc::vec::Vec;
 use anon_rpc_tor::kind::Kind;
 use http2::{BodySent, Connection, Event, Loss, OpenError, Opened, RequestBody, Sent, StreamId};
 
-use crate::client::IDLE_AGE_MS;
 use crate::driver::CallId;
 use crate::http::{
     FetchError, HANDSHAKE_STALL_MS, PUMP_ROUNDS_MAX, RESPONSE_HEADERS_MAX, Request, Step, Tls,
@@ -155,22 +154,14 @@ impl Shared {
     }
 
     pub(crate) fn joinable(&self, now_ms: u64) -> bool {
-        let quiet = self.calls() > 0
-            && now_ms.saturating_sub(self.heard_ms) >= PING_QUIET_MS
+        let quiet = now_ms.saturating_sub(self.heard_ms) >= PING_QUIET_MS
             && !sim_canary!("wasm-h2-joins-quiet");
-        let unanswered = self.pinged && !sim_canary!("wasm-h2-joins-pinged");
-        let stale = self
-            .idle_since_ms()
-            .is_some_and(|since_ms| now_ms.saturating_sub(since_ms) >= IDLE_AGE_MS)
-            && !sim_canary!("wasm-h2-joins-stale");
         let room = self.queued.len() < QUEUED_MAX;
         self.connection
             .as_ref()
             .is_some_and(|connection| !connection.is_going_away())
             && room
             && !quiet
-            && !unanswered
-            && !stale
     }
 
     pub(crate) fn open(&mut self, call: CallId, request: Box<Request>, notes: &mut Vec<Note>) {

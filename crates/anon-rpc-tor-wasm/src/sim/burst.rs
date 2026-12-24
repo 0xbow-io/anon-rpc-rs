@@ -131,6 +131,7 @@ pub struct BurstPlan {
     pub piece_bytes_max: u64,
     pub abandon: bool,
     pub slow: Option<Slow>,
+    pub abandon_early: bool,
 }
 
 impl BurstPlan {
@@ -161,8 +162,10 @@ impl BurstPlan {
             piece_bytes_max: 1 + drbg.draw(PIECE_BYTES_MAX),
             abandon: drbg.draw(ABANDON_ONE_IN) == 0,
             slow: None,
+            abandon_early: false,
         }
         .with_slow(&mut drbg)
+        .with_early(&mut drbg)
     }
 
     fn wide(drbg: &mut Drbg) -> Self {
@@ -185,7 +188,13 @@ impl BurstPlan {
             piece_bytes_max: 1 + drbg.draw(PIECE_BYTES_MAX),
             abandon: false,
             slow: None,
+            abandon_early: false,
         }
+    }
+
+    fn with_early(mut self, drbg: &mut Drbg) -> Self {
+        self.abandon_early = self.abandon && drbg.draw(2) == 0;
+        self
     }
 
     fn with_slow(mut self, drbg: &mut Drbg) -> Self {
@@ -277,6 +286,7 @@ struct World<'p> {
     unread: BTreeMap<usize, u64>,
     unread_max: BTreeMap<usize, u64>,
     slow_next_ms: u64,
+    late_at_ms: Option<u64>,
     finished_ms: BTreeMap<usize, u64>,
 }
 
@@ -338,6 +348,7 @@ impl<'p> World<'p> {
             unread: BTreeMap::new(),
             unread_max: BTreeMap::new(),
             slow_next_ms: 0,
+            late_at_ms: None,
             finished_ms: BTreeMap::new(),
         })
     }
@@ -596,12 +607,17 @@ impl World<'_> {
             let mut out = Vec::new();
             if waiting.is_empty() {
                 let router_ms = self.router.wake_ms();
-                let Some(at_ms) = router_ms.into_iter().chain(self.slow_due_ms()).min() else {
+                let Some(at_ms) = router_ms
+                    .into_iter()
+                    .chain(self.slow_due_ms())
+                    .chain(self.late_at_ms)
+                    .min()
+                else {
                     return Ok(());
                 };
                 self.router.now_ms = self.router.now_ms.max(at_ms);
                 self.digest.add(format!("wake {at_ms}").as_bytes());
-                if router_ms == Some(at_ms) {
+                if router_ms == Some(at_ms) || self.late_at_ms == Some(at_ms) {
                     self.on_wake(&mut out)?;
                 }
                 self.read_slowly(&mut out);
@@ -630,7 +646,20 @@ impl World<'_> {
     }
 
     fn on_wake(&mut self, out: &mut Vec<Action>) -> Result<(), String> {
-        if self.plan.abandon && !self.late.is_empty() {
+        if self.plan.abandon_early && !self.late.is_empty() && self.late_at_ms.is_none() {
+            self.cancel_all(out);
+            self.late_at_ms = Some(self.router.now_ms + IDLE_AGE_MS - 1);
+            return Ok(());
+        }
+        if self
+            .late_at_ms
+            .is_some_and(|at_ms| at_ms > self.router.now_ms)
+        {
+            self.router.tick(out);
+            return Ok(());
+        }
+        self.late_at_ms = None;
+        if self.plan.abandon && !self.plan.abandon_early && !self.late.is_empty() {
             self.router.tick(out);
             self.settle(core::mem::take(out))?;
         }
@@ -721,11 +750,10 @@ impl World<'_> {
             .iter()
             .filter(|(id, conn)| {
                 now_ms.saturating_sub(conn.heard_ms) >= PING_QUIET_MS
-                    && self.peer.received(**id).iter().any(|body| {
-                        tag(body)
-                            .and_then(|index| self.outcomes.get(usize::try_from(index).ok()?))
-                            .is_some_and(|outcome| *outcome == Outcome::Pending)
-                    })
+                    && self
+                        .peer
+                        .negotiated(**id)
+                        .is_some_and(|negotiated| negotiated.chose_h2)
             })
             .map(|(id, _)| *id)
             .collect();
@@ -859,7 +887,7 @@ impl World<'_> {
                     .any(|body| tag(body) == Some(*index));
                 if rode {
                     return Err(format!(
-                        "call {index} joined connection {id}, quiet for {PING_QUIET_MS} ms with calls open or a PING unanswered"
+                        "call {index} joined HTTP/2 connection {id}, quiet for {PING_QUIET_MS} ms"
                     ));
                 }
             }

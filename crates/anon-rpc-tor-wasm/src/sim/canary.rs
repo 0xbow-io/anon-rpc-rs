@@ -120,11 +120,7 @@ pub const PEER_CANARIES: &[Canary] = &[
     },
     Canary {
         name: "wasm-h2-joins-quiet",
-        sentence: "A call joins a shared HTTP/2 connection that has carried calls in silence for 15 s.",
-    },
-    Canary {
-        name: "wasm-h2-joins-stale",
-        sentence: "A call joins an HTTP/2 connection idle for longer than IDLE_AGE_MS that no timer has closed yet.",
+        sentence: "A call joins a shared HTTP/2 connection that has heard nothing from its server for 15 s, with calls or without.",
     },
     Canary {
         name: "wasm-window-given-early",
@@ -133,10 +129,6 @@ pub const PEER_CANARIES: &[Canary] = &[
     Canary {
         name: "wasm-http1-reads-ahead",
         sentence: "An HTTP/1.1 call takes Tor bytes however far its reader falls behind.",
-    },
-    Canary {
-        name: "wasm-h2-joins-pinged",
-        sentence: "A call joins an HTTP/2 connection whose PING is unanswered, after its calls were cancelled.",
     },
 ];
 
