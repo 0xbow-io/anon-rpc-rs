@@ -4167,11 +4167,15 @@ fn run_shared(seed: u64, canary: Option<&str>) -> Outcome {
     });
     let ledger = ledger.lock().unwrap();
     let ends_ms = ends_ms.lock().unwrap();
-    let mut recovered = 0;
+    let (mut recovered, mut full) = (0, 0);
     let judged = finished
         .map_err(|error| error.to_string())
         .and_then(|reports| {
             recovered = recovered_after_outage(ledger.weather, &roster, &reports);
+            full = reports
+                .iter()
+                .filter(|(_, _, answer)| *answer == Err(ErrorCode::QueueFull))
+                .count();
             judge_ledger(&ledger)?;
             let calls = SharedCalls {
                 seed,
@@ -4185,7 +4189,7 @@ fn run_shared(seed: u64, canary: Option<&str>) -> Outcome {
         });
     let replacing = roster.iter().filter(|worker| worker.replacing).count();
     let summary = format!(
-        "{count} workers ({replacing} replacing) on {pairs} pairs, {} clients, corrupt {:?}, {:?}, panic {:?}, {SHARED_RECOVERED}{recovered}",
+        "{count} workers ({replacing} replacing) on {pairs} pairs, {} clients, corrupt {:?}, {:?}, panic {:?}, {SHARED_FULL}{full}, {SHARED_RECOVERED}{recovered}",
         ledger.started, ledger.corrupt, ledger.weather, ledger.panicked_ms
     );
     outcome(&world, seed, judged, summary)
@@ -4194,6 +4198,47 @@ fn run_shared(seed: u64, canary: Option<&str>) -> Outcome {
 #[test]
 fn shared_client_seeds_pass_and_replay() {
     replays("shared", run_shared);
+    shared_drawn_seeds_hold();
+}
+
+const SHARED_FULL: &str = "queue-full calls ";
+const SHARED_DRAWN_SEEDS: &[u64] = &[4, 24, 37, 47, 49, 50, 52, 53, 55, 59];
+
+fn shared_drawn_seeds_hold() {
+    let first = run_seeds(SHARED_DRAWN_SEEDS, run_shared, None);
+    let again = run_seeds(SHARED_DRAWN_SEEDS, run_shared, None);
+    assert_eq!(first, again, "shared: a drawn seed replayed differently");
+    let mut passed = run_set(run_shared, None);
+    passed.extend(first);
+    for (seed, outcome) in &passed {
+        if let Verdict::Fail(reason) = &outcome.verdict {
+            panic!("shared seed {seed}: {reason}");
+        }
+    }
+    let shows = |draw: &dyn Fn(&str) -> bool| {
+        passed
+            .iter()
+            .any(|(_, outcome)| outcome.verdict == Verdict::Pass && draw(&outcome.summary))
+    };
+    let full = |summary: &str| {
+        let count = summary
+            .split(SHARED_FULL)
+            .nth(1)
+            .and_then(|rest| rest.split(',').next());
+        count.is_some_and(|count| count != "0")
+    };
+    assert!(
+        shows(&|summary| summary.contains("driver_end_ms: Some(")),
+        "no committed shared seed passes with a driver end"
+    );
+    assert!(
+        shows(&|summary| summary.contains("panic Some(")),
+        "no committed shared seed passes with a factory panic"
+    );
+    assert!(
+        shows(&full),
+        "no committed shared seed passes past the worker bound"
+    );
 }
 
 const SHARED_RECOVERED: &str = "replacing calls answered after an outage ";
