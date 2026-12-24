@@ -7,7 +7,7 @@
 #
 # Needs Xcode and the Rust targets it builds (`rustup target add
 # aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
-# x86_64-apple-darwin`).
+# aarch64-apple-darwin x86_64-apple-darwin`).
 set -eu
 
 cd "$(dirname "$0")"

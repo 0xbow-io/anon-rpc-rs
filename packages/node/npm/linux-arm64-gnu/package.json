@@ -9,7 +9,7 @@
     "anon-rpc-node.linux-arm64-gnu.node",
     "THIRD-PARTY-LICENSES.md"
   ],
-  "description": "anon-rpc for Node: hash-pinned anon-client workers and native Tor behind a standard fetch.",
+  "description": "anon-rpc for Node: native Tor behind a standard fetch.",
   "license": "MIT",
   "engines": {
     "node": ">=22.13"
