@@ -4,12 +4,12 @@
 // logs as actions, and this file carries each one out with the capability
 // API and hands the module what happened. Each Tor channel and each gateway
 // exchange is a KPS stream to a gateway that speaks tor-js-gateway's
-// PROTOCOL.md. Each fetch call goes to the module, which carries it as
-// HTTP/1.1, over TLS for https, on a Tor stream, and answers with the
-// response head, body pieces, and an end. A trap in the module fails the
-// worker.
+// PROTOCOL.md, opened on one KPS connection per gateway, as tor-js does.
+// Each fetch call goes to the module, which carries it as HTTP/1.1, over TLS
+// for https, on a Tor stream, and answers with the response head, body
+// pieces, and an end. A trap in the module fails the worker.
 
-import type { AnonFetchResponse, AnonRpcWorkerApi, FetchCall, HeaderList, KpsStream } from "./spec-types.js";
+import type { AnonFetchResponse, AnonRpcWorkerApi, FetchCall, HeaderList, KpsConn, KpsStream } from "./spec-types.js";
 import { WasmAbi as Abi } from "../../../libs/host-glue/crates/wasm-abi/js/wasm_abi.js";
 import packedModule from "../build/anon_rpc_tor_wasm.wasm.deflate";
 
@@ -59,6 +59,9 @@ const LEVELS = ["debug", "info", "warn", "error"] as const;
 // A module turn at least this long is logged with its duration. The module
 // reads no clock, so its own spans cannot see how long its compute runs.
 const SLOW_TURN_MS = 5;
+// The longest a stream takes to open on a gateway's connection: the harness's
+// dial limit, which bounded the stream's own connection before.
+const OPEN_STREAM_MS_MAX = 15_000;
 
 const decoder = new TextDecoder();
 
@@ -71,7 +74,7 @@ type WasmAbi = {
   bytes: Decoder;
 };
 
-type Held = { stream: KpsStream; writer: WritableStreamDefaultWriter<Uint8Array> };
+type Held = { stream: KpsStream; writer: WritableStreamDefaultWriter<Uint8Array>; conn: Promise<KpsConn> };
 
 // A fetch call the module carries: the response promise until the head
 // arrives, then the body stream.
@@ -97,6 +100,8 @@ class Worker {
   readonly #abi: WasmAbi = new Abi({ label: "anon-rpc-tor", initialBytes: 0, maximumBytes: 0 }) as WasmAbi;
   readonly #gateways: string[];
   readonly #streams = new Map<number, Held>();
+  // Bound: one connection per entry of #gateways.
+  readonly #conns = new Map<number, Promise<KpsConn>>();
   readonly #pending = new Map<number, Pending>();
   #nextCall = 1;
   #driver = 0;
@@ -175,6 +180,8 @@ class Worker {
     clearTimeout(this.#timer);
     for (const { stream } of this.#streams.values()) void stream.close().catch(() => {});
     this.#streams.clear();
+    for (const conn of this.#conns.values()) void conn.then((c) => c.close()).catch(() => {});
+    this.#conns.clear();
     for (const id of [...this.#pending.keys()]) this.#settle(id, new FetchRefused(reason.code, reason.message));
     anonRpcWorker.signalFailed(reason);
   }
@@ -221,16 +228,44 @@ class Worker {
   }
 
   #open(id: number, gateway: number): void {
-    const address = this.#gateways[gateway];
-    anonRpcWorker.kps.openStream(address).then(
+    const conn = this.#connection(gateway);
+    conn.then((c) => c.openStream({ signal: AbortSignal.timeout(OPEN_STREAM_MS_MAX) })).then(
       (stream) => {
         if (this.#over) return void stream.close().catch(() => {});
-        this.#streams.set(id, { stream, writer: stream.writable.getWriter() });
+        if (this.#conns.get(gateway) !== conn) {
+          void stream.close().catch(() => {});
+          return this.#event("tor_bundle_open_failed", () => [id]);
+        }
+        this.#streams.set(id, { stream, writer: stream.writable.getWriter(), conn });
         this.#event("tor_bundle_opened", () => [id]);
         void this.#read(id, stream);
       },
       () => this.#event("tor_bundle_open_failed", () => [id]),
     );
+  }
+
+  // The gateway's connection, dialed on its first stream and shared by the
+  // rest, or dialed again once it has closed.
+  #connection(gateway: number): Promise<KpsConn> {
+    const known = this.#conns.get(gateway);
+    if (known !== undefined) return known;
+    const conn = anonRpcWorker.kps.dial(this.#gateways[gateway]);
+    this.#conns.set(gateway, conn);
+    const lost = () => this.#lost(gateway, conn);
+    conn.then((c) => c.closed.then(lost, lost), lost);
+    return conn;
+  }
+
+  // A closed connection may leave its streams unsettled, so each one still
+  // held is reset here.
+  #lost(gateway: number, conn: Promise<KpsConn>): void {
+    if (this.#conns.get(gateway) === conn) this.#conns.delete(gateway);
+    for (const [id, held] of [...this.#streams]) {
+      if (held.conn !== conn) continue;
+      this.#streams.delete(id);
+      void held.stream.close().catch(() => {});
+      this.#event("tor_bundle_reset", () => [id]);
+    }
   }
 
   async #read(id: number, stream: KpsStream): Promise<void> {

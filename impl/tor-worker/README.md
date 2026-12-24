@@ -20,6 +20,20 @@ different `anonOptions.isolationKey` values never share a circuit. A
 failed call's error carries `code` and, for a failure inside Tor,
 `torKind`.
 
+Every gateway exchange and `CONNECT` tunnel is a stream on one KPS
+connection per gateway, as in tor-js, so the page holds one WebRTC
+connection rather than one per stream. A connection that closes resets
+its streams, and the next stream dials again.
+
+A path that dies without notice, such as a move from Wi-Fi to cellular,
+closes the connection only when WebRTC's consent checks fail, about 15
+seconds later. Chromium opens a stream on such a connection at once,
+without the peer's acknowledgement. A tunnel opened in that window then
+waits for the close, where a connection of its own works at once. No
+channel timeout in the browser ends the wait sooner. Arti puts 10
+seconds on a channel through a transport, and the native driver applies
+Arti's 5 seconds for a direct one as `CONNECT_MS_MAX`.
+
 ## Build
 
 [`build.sh`](build.sh) builds the bundle reproducibly and prints its

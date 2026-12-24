@@ -166,7 +166,8 @@ worker log splits a boot by component.
 
 ## The client
 
-Each Tor channel is a KPS stream to the gateway that served the directory.
+Each Tor channel is a KPS stream to the gateway that served the directory,
+on the worker's one KPS connection to that gateway.
 The driver writes `CONNECT <relay ip:port>`, reads the response head with
 the same parser, and hands the client `Connected` on a 200 and
 `ConnectFailed` on anything else. Bytes then pass through unchanged. The

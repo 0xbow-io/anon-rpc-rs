@@ -9,15 +9,20 @@
 // a guard is open, so with every tunnel refused it stays not ready. A second
 // boot reads the gateway's metadata, then uses the stored directory while the
 // client would accept its consensus (until three days after valid-until), or
-// refuses it and fetches again once it would not. The worker reads the
-// machine's clock, since Playwright's clock does
-// not reach a Web Worker; the simulation seeds cover both cases at any time.
+// refuses it and fetches again once it would not; a third boot checks that.
+// Playwright's clock doesn't reach a Web Worker, so each boot's bundle bytes,
+// as this test serves and hashes them, start with a line that pins the
+// worker's clock: an hour after valid-after for the first two boots, past
+// the tolerance for the third. The built bundle stays as it is.
 // The page also times the client's directory load alone and reads its peak
 // memory.
 //
 // Needs the bundle (./build.sh) and the harness (npm run build -w
 // browser-harness). Run: node test/bootstrap.browser.mjs. CHROMIUM_PATH
 // names a Chromium other than Playwright's own.
+//
+// Every exchange and tunnel of a boot is a stream on one KPS connection to
+// the gateway, as tor-js's are, so the gateway accepts one connection a boot.
 
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -32,6 +37,8 @@ import { bootstrapArchive, VALID_AFTER_S } from "./fixture.mjs";
 // client's tolerance after it (anon_rpc_tor::dir::POST_VALID_TOLERANCE_S).
 const VALID_UNTIL_S = VALID_AFTER_S + 3 * 3600;
 const TOLERANCE_S = 3 * 86400;
+const FRESH_MS = (VALID_AFTER_S + 3600) * 1000;
+const STALE_MS = (VALID_UNTIL_S + TOLERANCE_S + 3600) * 1000;
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const IMPL = fileURLToPath(new URL("../../", import.meta.url));
@@ -85,7 +92,7 @@ async function readRequestHead(reader) {
   }
 }
 
-async function startGateway({ packed, zipLen, requests }) {
+async function startGateway({ packed, zipLen, requests, accepted }) {
   const listener = await listen({
     port: 20000 + Math.floor(Math.random() * 20000),
     address: "127.0.0.1",
@@ -114,6 +121,7 @@ async function startGateway({ packed, zipLen, requests }) {
     for (;;) {
       const conn = await listener.accept().catch(() => null);
       if (!conn) return;
+      accepted.count += 1;
       void (async () => {
         for (;;) {
           const stream = await conn.acceptStream().catch(() => null);
@@ -199,8 +207,9 @@ async function main() {
   const host = (await esbuild({ entryPoints: [`${IMPL}browser-harness/dist/host.js`], bundle: true, format: "esm", platform: "browser", target: "es2022", write: false, logLevel: "warning" })).outputFiles[0].contents;
   const { zip, packed } = bootstrapArchive();
   const requests = [];
-  const gateway = await startGateway({ packed, zipLen: zip.length, requests });
-  const origin = await startHttp({
+  const accepted = { count: 0 };
+  const gateway = await startGateway({ packed, zipLen: zip.length, requests, accepted });
+  const files = {
     "/": { type: "text/html", body: await readFile(`${IMPL}test/page.html`) },
     "/dist/host.js": { type: "text/javascript", body: host },
     "/tor-worker.js": { type: "text/javascript", body: bundle },
@@ -208,9 +217,9 @@ async function main() {
     "/anon_rpc_tor_wasm.wasm": { type: "application/wasm", body: wasm },
     "/bootstrap.zip.zst": { type: "application/octet-stream", body: packed },
     "/zip-len": { type: "text/plain", body: String(zip.length) },
-  });
+  };
+  const origin = await startHttp(files);
   const calls = {
-    [selector("workerHash()")]: `0x${hex(keccak_256(bundle))}`,
     [selector("workerResolvers()")]: `0x${hex(encodeStrings([`${origin}/tor-worker.js`]))}`,
   };
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
@@ -219,10 +228,18 @@ async function main() {
   await page.goto(`${origin}/`);
   await page.waitForFunction(() => "AnonRpcWorker" in window);
   const cfg = { address: SPECIFIER, gateway, calls, timeoutMs: READY_WAIT_MS };
+  // Serves the bundle with the worker's clock pinned to nowMs from its start.
+  const pin = (nowMs) => {
+    const pinned = Buffer.concat([Buffer.from(`{const t=${nowMs}-performance.now();Date.now=()=>Math.floor(t+performance.now());}\n`), bundle]);
+    files["/tor-worker.js"].body = pinned;
+    calls[selector("workerHash()")] = `0x${hex(keccak_256(pinned))}`;
+  };
+  pin(FRESH_MS);
 
   const first = await boot(page, cfg);
   console.log(`first boot in ${first.elapsedMs.toFixed(0)} ms:\n  ${spans(first.logs).join("\n  ")}`);
   check(first.logs.some((l) => l.includes("handing the client a")), "the bundle handed the client the directory");
+  check(accepted.count === 1, `the boot's ${requests.length} exchanges and tunnels went over one KPS connection (it accepted ${accepted.count})`);
   check(first.logs.some((l) => / tor boot: bootstrap in \d+ ms/.test(l)), "the client verifies the directory and bootstraps from it");
   check(first.outcome.timeout === true, `with every tunnel refused, no guard channel opens and the worker stays not ready (${JSON.stringify(first.outcome)})`);
   check(first.logs.some((l) => l.includes("demonstration instance")), "the bundle surfaced the gateway's demo flag");
@@ -231,17 +248,22 @@ async function main() {
   check(requests.some((line) => /^CONNECT \d+\.\d+\.\d+\.\d+:\d+ HTTP\/1\.1$/.test(line)), "the client asked the gateway for a CONNECT tunnel to a relay");
 
   requests.length = 0;
+  accepted.count = 0;
   const second = await boot(page, cfg);
   console.log(`second boot in ${second.elapsedMs.toFixed(0)} ms:\n  ${spans(second.logs).join("\n  ")}`);
   const secondGets = requests.filter((line) => line.startsWith("GET "));
-  if (Date.now() <= (VALID_UNTIL_S + TOLERANCE_S) * 1000) {
-    check(second.logs.some((l) => l.includes("opened the stored directory")), "the second boot opened the stored directory");
-    check(secondGets.join(",") === "GET /metadata.json HTTP/1.1", `the second boot read the metadata, then used the stored directory (the gateway saw ${secondGets.join(", ")})`);
-  } else {
-    check(second.logs.some((l) => l.includes("the stored directory is stale")) && secondGets.length === 2, `the second boot refused the stale stored directory and fetched again (the gateway saw ${secondGets.join(", ")})`);
-  }
+  check(second.logs.some((l) => l.includes("opened the stored directory")), "the second boot opened the stored directory");
+  check(secondGets.join(",") === "GET /metadata.json HTTP/1.1", `the second boot read the metadata, then used the stored directory (the gateway saw ${secondGets.join(", ")})`);
   check(second.logs.some((l) => / tor boot: bootstrap in \d+ ms/.test(l)), "the second boot bootstrapped");
+  check(accepted.count === 1, `the second boot's ${requests.length} exchanges and tunnels went over one KPS connection (it accepted ${accepted.count})`);
   check(second.outcome.timeout === true, `the second boot stays not ready with every tunnel refused (${JSON.stringify(second.outcome)})`);
+
+  requests.length = 0;
+  pin(STALE_MS);
+  const third = await boot(page, cfg);
+  console.log(`third boot in ${third.elapsedMs.toFixed(0)} ms:\n  ${spans(third.logs).join("\n  ")}`);
+  const thirdGets = requests.filter((line) => line.startsWith("GET "));
+  check(third.logs.some((l) => l.includes("the stored directory is stale")) && thirdGets.length === 2, `the third boot refused the stale stored directory and fetched again (the gateway saw ${thirdGets.join(", ")})`);
 
   const measured = await measure(page);
   console.log(`chromium directory check: ${JSON.stringify(measured)}`);
