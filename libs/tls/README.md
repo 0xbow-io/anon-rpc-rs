@@ -46,7 +46,7 @@ A Merkle Tree Certificate verifies when the anchors passed to `WebPkiVerifier` i
 
 A relay presents a self-signed certificate that the Tor protocol authenticates later, in its CERTS cell. `LinkVerifier` accepts any certificate whose key and extensions `x509-verify` decodes, and refuses one with a critical extension it doesn't recognize, as rustls does when Arti runs it. It keeps the SHA-256 of the end entity's DER for the caller to check against that cell's `SIGNING_V_TLS_CERT`: `client.verifier().leaf_sha256()`. The handshake still checks the server's CertificateVerify or ServerKeyExchange signature with that key. Over TLS 1.3, as in rustls, CertificateVerify must use one of the nine schemes the link hello offers, so an ML-DSA signature is `illegal_parameter`. A Certificate entry can carry a stapled OCSP response in the `status_request` extension the hello offered, and the client ignores it.
 
-The server picks the version. Over TLS 1.3, `LinkClient` hands the ServerHello to the same handshake states as `Client`. Over TLS 1.2, the `tls12` module runs the handshake that rustls's client runs: ECDHE only, and the extended master secret required (RFC 7627). The server signs with ECDSA, Ed25519, RSASSA-PKCS1-v1_5 or RSASSA-PSS. It has no renegotiation, resumption, CBC suites or static RSA key exchange. A HelloRequest after the handshake gets a `no_renegotiation` warning, and the connection carries on.
+The server picks the version. Over TLS 1.3, `LinkClient` hands the ServerHello to the same handshake states as `Client`. Over TLS 1.2, the `tls12` module runs the handshake that rustls's client runs, ECDHE only, and also requires the extended master secret (RFC 7627). The server signs with ECDSA, Ed25519, RSASSA-PKCS1-v1_5 or RSASSA-PSS. It has no renegotiation, resumption, CBC suites or static RSA key exchange. A HelloRequest after the handshake gets a `no_renegotiation` warning, and the connection carries on.
 
 `LinkClient` takes a provider that implements `prf::PrfProvider`, the TLS 1.2 PRF of RFC 5246 section 5. The trait's default method computes it with the provider's hash, keying HMAC once for each call. `AwsLc` overrides it with aws-lc's own PRF, the one rustls calls, and `Floor` keeps the default. Another provider needs one line: `impl PrfProvider for MyProvider {}`.
 
@@ -64,6 +64,19 @@ fn link(name: &[u8], now: DateTime) -> Result<(), tls_client::Error> {
     Ok(())
 }
 ```
+
+### Where the link client differs from Arti
+
+Arti 0.49 runs rustls 0.23.46 on ring 0.17.14 for the link, and `LinkClient` gives a different verdict in a few cases. The `link12` classes under [Differential fuzzing](#differential-fuzzing) give the reason for each one that the fuzz target reaches. `LinkClient` refuses these servers, which rustls connects to:
+
+- A TLS 1.2 server that doesn't negotiate the extended master secret. rustls requires it only when its provider is in FIPS mode, and ring's isn't. `LinkClient` refuses with `Reason::ExtendedMasterSecret`.
+- A warning alert between the fragments of a handshake message (`InterleavedUserCanceled`).
+- An end entity that `x509-verify` can't decode (`LeafDecode`).
+- A TLS 1.2 ServerHello with an extension that a TLS 1.2 server doesn't send (`ServerHelloExtension`).
+
+An RSA key under 2,048 bits fails in `x509-verify`, which needs a modulus of 2,048 to 8,192 bits, and ring refuses it later in the handshake, so only the alert differs.
+
+`LinkClient` accepts a `change_cipher_spec` record before the ServerHello (`CcsBeforeHello`) and a run of up to `MAX_EMPTY_RECORDS` (32) empty records, handshake records included (`EmptyHandshake`). rustls refuses both.
 
 `TlsClientFloor.shipped` is stated over the TLS 1.3 client that `Client::new` wraps, not over the public `Client` or `LinkClient`: the Lean extraction leaves out `versions`, `link`, `tls12` and `prf`, and the hand-over of a buffered ServerHello to the TLS 1.3 states.
 
