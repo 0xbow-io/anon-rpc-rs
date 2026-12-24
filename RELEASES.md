@@ -1,7 +1,8 @@
 # Releases
 
 Changes to the native packages by release: the Rust crate, the C ABI, and
-the Node, Swift, Kotlin, Flutter, and React Native packages. Every
+the Node, Swift, Kotlin, Flutter, and React Native packages, and from
+0.4.0-beta.4 the [browser Tor worker](impl/tor-worker/). Every
 first-party package shares the workspace version and is released under one
 tag. The [browser harness](impl/browser-harness/CHANGELOG.md) and the
 [browser extension harness](impl/browser-extension-harness/CHANGELOG.md)
@@ -26,9 +27,9 @@ keep their own changelogs, and specification changes are in the
 - **Changed: a Tor stream whose exit stays silent moves to another
   circuit.** An exit gets 10 seconds to answer a stream's `BEGIN`. The
   client then ends the stream there and begins it again on another
-  circuit, as C tor does, within the request's 60 seconds. Before, a
-  silent exit held the request for the whole 60 seconds. A request
-  that no exit answers fails with `torKind` `RemoteNetworkTimeout`.
+  circuit, as C tor does, within the request's 60 seconds. beta.3, on
+  Arti, failed the request after those 10 seconds. A request that no exit
+  answers fails with `torKind` `RemoteNetworkTimeout`.
 - **Changed: a plain `http` call whose exit refuses the stream has no
   `torKind`.** The client writes the request in `DATA` cells right
   behind `BEGIN`, as C tor's optimistic data does, so the request has
@@ -37,31 +38,6 @@ keep their own changelogs, and specification changes are in the
   `CONNECTED` and gave it Arti's kind. An `https` call refused during the
   TLS handshake keeps its `torKind`. A stream lost after `CONNECTED` has
   none, as in beta.3.
-- **Added: `anon_rpc_tor::client::Client::has_open_guard_channel`.** It
-  says whether a channel to a guard in the client's sample has finished
-  its handshake. The browser Tor worker signals ready only after the
-  directory is usable and this holds, as tor-js waits for Arti's
-  `ready_for_traffic`. The native `bootstrap()` still resolves at a usable
-  directory, as Arti's `TorClient::bootstrap` does.
-- **Fixed: the browser Tor worker retries a gateway lost in transit.** A
-  gateway that refuses the stream, resets it, times out or ends a body
-  short of its `content-length` while the metadata or the archive
-  downloads is tried again. The driver runs rounds over the gateways with
-  Arti's `RetryDelay` from 1 s, for up to 60 s after the first such
-  failure and 16 rounds. With one gateway, one lost exchange ended the start with
-  `network-error`. A gateway that serves a bad directory is still dropped
-  at once, and the final failure keeps its code and message.
-- **Fixed: the browser Tor worker stores a fetched directory before new
-  microdescriptors.** While a page writes a directory's documents, the
-  client's microdescriptor appends wait until the consensus write
-  settles. Near a full storage quota, appends took the last room and the
-  consensus write failed, so every later page downloaded the directory
-  again. Guards and circuit-timeout state are still written at once.
-- **Fixed: the browser Tor worker re-arms a timer that fires early.** A
-  `setTimeout` can fire before `Date.now()` reaches its target, and a set-back
-  clock moves the target further. A gateway exchange whose deadline had not
-  come, or a wait between gateway rounds, then had no timer. A silent
-  gateway or a start in backoff then stalled until the host gave up.
 - **Removed: the native worker-bundle host.** `AnonRpcWorker::new`,
   `AnonRpcWorker::from_bundle`, the QuickJS sandbox, KPS over QUIC and the
   SQLite storage are gone. The browser lanes still run bundles by address.
@@ -94,6 +70,24 @@ keep their own changelogs, and specification changes are in the
 
 ### Every native package
 
+- **Added: HTTP/2 for `https` calls.** Calls to the same origin and
+  isolation key that wait together offer `h2` and `http/1.1`, and when the
+  server picks `h2` they share one connection, each on its own stream. A
+  call alone at its origin offers only `http/1.1`, unless calls there came
+  in a group before. A connection never carries two isolation keys or two
+  origins, and `http` calls stay on HTTP/1.1. A shared connection that
+  hears nothing for 15 seconds sends a PING, and fails its calls with
+  `timeout` after 30 seconds without a byte.
+- **Changed: calls ask for gzip and return the decoded body.** A call
+  whose headers set neither `Accept-Encoding` nor `Range` goes out with
+  `Accept-Encoding: gzip`. When the response has a body and its
+  `Content-Encoding` is `gzip` or `x-gzip` alone, the worker decodes the
+  body and drops `Content-Encoding` and `Content-Length` from the response
+  headers. A body cut inside a gzip member or holding a bad one fails with
+  `protocol-error`, and one that decodes past 1 MiB and 128 times its
+  encoded bytes fails with `too-large`. A call that sets `Accept-Encoding`
+  gets the response's bytes and headers as they came. SPEC §9.2 states the
+  rule.
 - **Added: a direct worker for tests.** Each package starts a worker that
   sends every call straight from the device, without Tor, as
   `AnonRpcWorker::direct_for_tests` does. The C ABI starts it with
@@ -165,6 +159,38 @@ keep their own changelogs, and specification changes are in the
 - **Changed: a build from source no longer needs cargo-ndk.** For
   Android, the build hook links the library with the NDK's clang wrapper
   for the target and the app's minimum API level.
+
+### Browser Tor worker
+
+- **Added: a browser Tor worker on the first-party Tor client.**
+  `impl/tor-worker` builds, reproducibly, a worker bundle that runs
+  `anon-rpc-tor` in WebAssembly under the browser harnesses. It takes
+  `config.gateways`, the KPS addresses of gateways that speak
+  tor-js-gateway's `PROTOCOL.md`, bootstraps from the directory a gateway
+  serves and checks it, and builds circuits through `CONNECT` tunnels on
+  that gateway. It signals ready once the directory is usable and a
+  channel to a guard in the client's sample is open. Calls take HTTP/2
+  and gzip as in the native packages, and calls under different
+  `anonOptions.isolationKey` values never share a circuit.
+- **Added: the browser Tor worker stores its directory.** It writes the
+  directory documents it takes from the gateway or fetches over Tor to
+  worker storage, and a later page starts from them while the client
+  accepts the consensus, up to 3 days after its valid-until time. Guards
+  and circuit-timeout state are stored as the client writes them. Every
+  stored document is checked again when it loads, and a refused write
+  costs only a later download.
+- **Added: the browser Tor worker retries a gateway lost in transit.** A
+  gateway that refuses the stream, resets it, times out or ends a body
+  short of its `Content-Length` while the metadata or the archive
+  downloads is asked again. The worker runs rounds over the gateways with
+  Arti's `RetryDelay` from 1 s, for up to 60 s after the first such
+  failure and at most 16 rounds, then fails the start with
+  `network-error`. A gateway that serves a bad directory is dropped at
+  once.
+- **Added: one WebRTC connection per gateway.** Every gateway exchange
+  and `CONNECT` tunnel is a stream on one KPS connection to that gateway,
+  as in tor-js. A connection that closes resets its streams, and the next
+  stream dials again.
 
 ## 0.4.0-beta.3 (2026-12-01)
 
