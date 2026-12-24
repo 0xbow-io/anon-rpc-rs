@@ -58,6 +58,8 @@ impl Offer {
     }
 }
 
+pub(crate) const RELEASED_READ_BYTES: usize = 512;
+
 pub(crate) enum Request {
     Read(Vec<u8>, u32, Buffers),
     Release,
@@ -241,11 +243,28 @@ impl<'c, S: ByteStream> Session<'c, S> {
 
     fn rest(&mut self) {
         #[cfg(feature = "sim")]
-        crate::sim::record_rest(&self.mailbox.kept, self.buffers == Buffers::Keep);
+        crate::sim::record_rest(
+            &self.mailbox.kept,
+            self.buffers == Buffers::Keep
+                || self
+                    .read
+                    .as_ref()
+                    .is_some_and(|read| read.buffer.len() > RELEASED_READ_BYTES),
+        );
         if self.buffers == Buffers::Keep {
             return;
         }
         self.client.release_buffers();
+    }
+
+    fn shrink_read(&mut self) {
+        if let Some(read) = self.read.as_mut()
+            && read.start == 0
+            && read.count == 0
+            && read.buffer.len() > RELEASED_READ_BYTES
+        {
+            read.buffer = vec![0; RELEASED_READ_BYTES];
+        }
     }
 
     fn take_requests(&mut self) {
@@ -283,7 +302,12 @@ impl<'c, S: ByteStream> Session<'c, S> {
                     assert!(!self.close, "no write follows the close");
                     self.write = Some((data, 0));
                 }
-                Request::Release => self.buffers = Buffers::Release,
+                Request::Release => {
+                    self.buffers = Buffers::Release;
+                    if !sim_canary!(self.config, "a-released-read-keeps-its-lent-buffer") {
+                        self.shrink_read();
+                    }
+                }
                 Request::Close => self.close = true,
             }
         }

@@ -27,6 +27,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A read that would block before any plaintext arrives reads as the end.",
     },
     Canary {
+        name: "a-released-read-keeps-its-lent-buffer",
+        sentence: "A session told to release its buffers keeps a large buffer lent to a read that waits.",
+    },
+    Canary {
         name: "a-reclaimed-lend-reads-from-zero",
         sentence: "A lent buffer that its reader abandoned is read again from its first octet, not from where the read began.",
     },

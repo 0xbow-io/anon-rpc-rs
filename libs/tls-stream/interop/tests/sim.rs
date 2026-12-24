@@ -30,6 +30,7 @@ const PAYLOAD_BYTES_MAX: u64 = 120_000;
 const CHUNK_BYTES_MAX: u64 = 70_000;
 const HELD_BYTES_MAX: u64 = 64;
 const ABANDONED: usize = usize::MAX;
+const LENT_IDLE_BYTES: usize = 32 * 1024;
 const HELD_MARK: u8 = 0xa5;
 const HEADER_BYTES: usize = 5;
 const CUTS_PER_FLUSH_MAX: u64 = 1;
@@ -507,15 +508,33 @@ async fn negotiate(
     Ok((tls, chose))
 }
 
-async fn rests_with_buffers_after_release(tls: &mut TlsStream<Box<dyn ByteStream>>) -> bool {
+async fn rests_with_buffers_after_release(
+    tls: &mut TlsStream<Box<dyn ByteStream>>,
+    lends: bool,
+) -> bool {
     let mut spare = [0_u8; 16];
+    let mut lent = vec![0_u8; LENT_IDLE_BYTES];
     tls.keep_buffers(true);
-    let waiting = poll_fn(|context| Poll::Ready(tls.poll_read(context, &mut spare))).await;
+    let waiting = poll_fn(|context| {
+        Poll::Ready(if lends {
+            tls.poll_read_into(context, &mut lent).map_ok(drop)
+        } else {
+            tls.poll_read(context, &mut spare).map_ok(drop)
+        })
+    })
+    .await;
     if waiting.is_ready() {
         return false;
     }
     tls.keep_buffers(false);
-    let _ = poll_fn(|context| Poll::Ready(tls.poll_read(context, &mut spare))).await;
+    let _ = poll_fn(|context| {
+        Poll::Ready(if lends {
+            tls.poll_read_into(context, &mut lent).map_ok(drop)
+        } else {
+            tls.poll_read(context, &mut spare).map_ok(drop)
+        })
+    })
+    .await;
     tls.rests_with_buffers()
 }
 
@@ -552,7 +571,8 @@ async fn client(
             chose,
         });
     }
-    let kept = rests_with_buffers_after_release(&mut tls).await;
+    let lends = draw(&*net, 2) == 0;
+    let kept = rests_with_buffers_after_release(&mut tls, lends).await;
     poll_fn(|context| tls.poll_close(context))
         .await
         .map_err(TlsError::Net)?;
