@@ -272,6 +272,22 @@ impl Claims {
     }
 }
 
+pub(crate) struct Rounds(AtomicU32);
+
+impl Rounds {
+    pub(crate) fn new() -> Self {
+        Self(AtomicU32::new(0))
+    }
+
+    pub(crate) fn read(&self) -> u32 {
+        self.0.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn end(&self) {
+        self.0.fetch_add(1, Ordering::Release);
+    }
+}
+
 pub(crate) struct Counter {
     live: AtomicU32,
     max: u32,

@@ -40,3 +40,4 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 - A dropped sleep no longer wakes the loop at its deadline.
 - A simulated task spawned while its `World` drops takes a fresh slot and drops before the world ends. The world kept the free list of the tasks it had dropped, so the spawn found a stale slot and panicked, and a task it took then dropped after the world's state and panicked there.
 - A sleep first polled after its deadline from another thread returns ready. It read the time the loop last saw, which can be stale once the loop sleeps past a deadline, and claimed a timer instead.
+- Every call that waits for a helper gets one. A finishing helper wakes every waiter and empties their queue, but a waiter that lost the next free helper took itself for still queued and never woke again, so with more than `HELPERS_MAX` lookups at once some never returned.
