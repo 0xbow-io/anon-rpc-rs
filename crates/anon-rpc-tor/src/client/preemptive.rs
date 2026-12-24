@@ -99,7 +99,7 @@ impl<T: Transport> Client<T> {
                 other => other,
             };
         }
-        if now_ms >= look.topup_ms {
+        if now_ms >= look.topup_ms && now_ms < look.deadline_ms {
             self.top_up(&mut look, now_ms);
         }
         preemptive.look = Some(look);
