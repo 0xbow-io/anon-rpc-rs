@@ -28,6 +28,8 @@ import AesGcm.Proofs.X86Aes
 import AesGcm.Proofs.X86Ghash
 import AesGcm.Proofs.X86Gcm
 import AesGcm.Proofs.Wasm32Gcm
+import AesGcm.Proofs.Armv7Gcm
+import AesGcm.Proofs.I686Gcm
 import AesGcm.Proofs.CtrHost
 import AesGcm.Proofs.CtrEncrypt
 import AesGcm.Proofs.CtrX86
@@ -135,6 +137,26 @@ elab "#audit_axioms" : command => do
 #print axioms AesGcm.Wasm32Gcm.aes256_seal_vec
 #print axioms AesGcm.Wasm32Gcm.aes256_open_vec
 #print axioms AesGcm.Wasm32Gcm.aes256_is_accelerated
+#print axioms AesGcm.Armv7Gcm.aes128_seal
+#print axioms AesGcm.Armv7Gcm.aes128_open
+#print axioms AesGcm.Armv7Gcm.aes256_seal
+#print axioms AesGcm.Armv7Gcm.aes256_open
+#print axioms AesGcm.Armv7Gcm.aes128_seal_vec
+#print axioms AesGcm.Armv7Gcm.aes128_open_vec
+#print axioms AesGcm.Armv7Gcm.aes128_is_accelerated
+#print axioms AesGcm.Armv7Gcm.aes256_seal_vec
+#print axioms AesGcm.Armv7Gcm.aes256_open_vec
+#print axioms AesGcm.Armv7Gcm.aes256_is_accelerated
+#print axioms AesGcm.I686Gcm.aes128_seal
+#print axioms AesGcm.I686Gcm.aes128_open
+#print axioms AesGcm.I686Gcm.aes256_seal
+#print axioms AesGcm.I686Gcm.aes256_open
+#print axioms AesGcm.I686Gcm.aes128_seal_vec
+#print axioms AesGcm.I686Gcm.aes128_open_vec
+#print axioms AesGcm.I686Gcm.aes128_is_accelerated
+#print axioms AesGcm.I686Gcm.aes256_seal_vec
+#print axioms AesGcm.I686Gcm.aes256_open_vec
+#print axioms AesGcm.I686Gcm.aes256_is_accelerated
 #print axioms AesGcm.CtrXor.xor_spec
 #print axioms AesGcm.CtrArmv8.apply_armv8_spec
 #print axioms AesGcm.CtrHost.new128_spec
