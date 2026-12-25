@@ -63,6 +63,7 @@ impl Clone for SecretKey {
 
 impl SecretKey {
     pub fn from_bytes(bytes: &[u8; FIELD_BYTES]) -> Result<Self, Error> {
+        let _dit = dit::Guard::set();
         let (scalar, below) = Scalar::from_be_bytes(bytes);
         if below.and(scalar.is_zero().complement()).to_bool() {
             Self::with_public(scalar)
@@ -72,6 +73,7 @@ impl SecretKey {
     }
 
     pub fn from_scalar(scalar: &Scalar) -> Result<Self, Error> {
+        let _dit = dit::Guard::set();
         if scalar.is_zero().to_bool() {
             Err(Error::InvalidScalar)
         } else {
@@ -80,7 +82,6 @@ impl SecretKey {
     }
 
     fn with_public(scalar: Scalar) -> Result<Self, Error> {
-        let _dit = dit::Guard::set();
         let mut d = scalar;
         fault_point!("keys.d", &mut d);
         let first = mul_base(&d);
