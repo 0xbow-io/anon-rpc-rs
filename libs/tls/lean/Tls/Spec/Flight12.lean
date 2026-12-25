@@ -3,7 +3,7 @@ import Tls.Spec.Hello12
 import Tls.Spec.Messages
 
 /-!
-# The TLS 1.2 client's flight and the server's Finished (RFC 5246, RFC 7627, RFC 8422)
+# The TLS 1.2 server's Certificate and CertificateStatus, the client's flight and the server's Finished (RFC 5246, RFC 6066, RFC 7627, RFC 8422)
 
 After ServerHelloDone the client sends, in order, an empty Certificate if the server asked for
 one, its ClientKeyExchange, ChangeCipherSpec and its Finished; it then reads the server's
@@ -105,5 +105,67 @@ def onServerFinished (H : HashFunction) (master transcript msg : ByteArray) :
     | .ok v => pure v
     | .error e => throw e.alert
   ensure (serverFinishedOk H master transcript vd) .decryptError
+
+/-! ## The server's Certificate -/
+
+/-- RFC 5246 section 7.4.2's Certificate body:
+
+```
+opaque ASN.1Cert<1..2^24-1>;
+
+struct {
+    ASN.1Cert certificate_list<0..2^24-1>;
+} Certificate;
+```
+-/
+def decodeCertificate12 : Decoder (List ByteArray) :=
+  Decoder.vectorOf 0 (2 ^ 24 - 1) (Decoder.vector 1 (2 ^ 24 - 1))
+
+/-- The server's Certificate message `msg`: its `certificate_list`, "a sequence (chain) of
+certificates" (RFC 5246 section 7.4.2), end entity first. The ECDHE_ECDSA and ECDHE_RSA key
+exchanges authenticate the server, so an empty list is refused. -/
+def onCertificate12 (msg : ByteArray) : Except AlertDescription (List ByteArray) := do
+  ensure (4 ≤ msg.size) .unexpectedMessage
+  let chain ← match Decoder.run decodeCertificate12 (msg.extract 4 msg.size) with
+    | .ok c => pure c
+    | .error e => throw e.alert
+  ensure (!chain.isEmpty) .decodeError
+  pure chain
+
+/-- One entry of the certificate list in TLS 1.3's form (RFC 9846 section 4.5.1): the
+certificate, with an empty extension block. -/
+def entry13 (c : ByteArray) : ByteArray := u24 c.size ++ c ++ u16 0
+
+/-- The certificate list in TLS 1.3's form, with an empty request context and no extensions on any
+entry: the form the client's certificate reader takes. -/
+def form13 (chain : List ByteArray) : ByteArray :=
+  u8 0 ++ u24 (concatAll (chain.map entry13)).size ++ concatAll (chain.map entry13)
+
+/-! ## The server's CertificateStatus -/
+
+/-- RFC 6066 section 8's CertificateStatus body: `status_type`, then for `ocsp(1)` the
+`OCSPResponse`, `opaque OCSPResponse<1..2^24-1>`. `false` for any other `status_type`, which the
+structure has no arm for. -/
+def decodeCertificateStatus : Decoder Bool := do
+  let t ← Decoder.u8
+  if t = 1 then
+    let _ ← Decoder.vector 1 (2 ^ 24 - 1)
+    pure true
+  else pure false
+
+/-- The body's verdict: an OCSP response, or `decode_error`. -/
+def certificateStatusBody (b : ByteArray) : Except AlertDescription Unit :=
+  match Decoder.run decodeCertificateStatus b with
+  | .ok true => pure ()
+  | .ok false => throw .decodeError
+  | .error e => throw e.alert
+
+/-- The server's CertificateStatus message `msg`, which RFC 6066 section 8 has the server send
+"immediately after the "Certificate" message" when it answers the client's status_request:
+`pending` is whether it may come now. -/
+def onCertificateStatus (pending : Bool) (msg : ByteArray) : Except AlertDescription Unit := do
+  ensure pending .unexpectedMessage
+  ensure (4 ≤ msg.size) .unexpectedMessage
+  certificateStatusBody (msg.extract 4 msg.size)
 
 end Tls.Spec.Tls12

@@ -24,6 +24,7 @@ import TlsClient.Proofs.Prf
 import TlsClient.Proofs.Hello12
 import TlsClient.Proofs.Offer12
 import TlsClient.Proofs.Flight12
+import TlsClient.Proofs.Cert12
 import TlsClient.Wasm32.Proofs.Carried
 
 open Lean Elab Command
@@ -218,6 +219,11 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.Flight12P.record_keys_spec
 #print axioms TlsClient.Flight12P.server_hello_done_spec
 #print axioms TlsClient.Flight12P.finished_spec12
+#print axioms TlsClient.Cert12P.form13_decodes
+#print axioms TlsClient.Cert12P.to_tls13_spec
+#print axioms TlsClient.Cert12P.certificate_spec12
+#print axioms TlsClient.Cert12P.decode_certificate_status_spec
+#print axioms TlsClient.Cert12P.certificate_status_spec12
 #print axioms TlsClient.Wasm32.LabelP.hkdf_label_spec
 #print axioms TlsClient.Wasm32.HkdfP.expand_spec
 #print axioms TlsClient.Wasm32.ScheduleP.extract_spec

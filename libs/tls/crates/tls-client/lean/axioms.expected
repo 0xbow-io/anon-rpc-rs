@@ -1,4 +1,4 @@
-axiom-audit: 16015 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 16261 declarations, none beyond propext, Classical.choice, Quot.sound
 'TlsClient.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -165,6 +165,11 @@ axiom-audit: 16015 declarations, none beyond propext, Classical.choice, Quot.sou
 'TlsClient.Flight12P.record_keys_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Flight12P.server_hello_done_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Flight12P.finished_spec12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Cert12P.form13_decodes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Cert12P.to_tls13_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Cert12P.certificate_spec12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Cert12P.decode_certificate_status_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Cert12P.certificate_status_spec12' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
