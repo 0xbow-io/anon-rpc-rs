@@ -237,13 +237,13 @@ pub(crate) fn client(
     config: TorConfig,
 ) -> Result<(SharedClient, Vec<String>), Error> {
     crate::paths::check([config.state_dir.as_path(), config.cache_dir.as_path()])?;
-    let identity = identity(&config);
-    if let Some(found) = identity.as_ref()
-        && let Some(shared) = CLIENTS.aliased(found)?
+    let named = identity(&config);
+    if let Some(found) = named.as_ref()
+        && let Some(shared) = CLIENTS.aliased(found, identity)?
     {
         return Ok((shared, Vec::new()));
     }
-    let shared = CLIENTS.client(config.key(), identity, || {
+    let shared = CLIENTS.client(config.key(), named, || {
         let source = NativeSource {
             net: net.clone(),
             dirs: Dirs {

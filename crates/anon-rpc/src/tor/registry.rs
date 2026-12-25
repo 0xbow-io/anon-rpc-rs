@@ -47,13 +47,30 @@ impl<K: Ord + Clone, A: Ord> Registry<K, A> {
         }))
     }
 
-    pub(crate) fn aliased(&self, alias: &A) -> Result<Option<SharedClient>, Error> {
+    pub(crate) fn aliased(
+        &self,
+        alias: &A,
+        identity: impl FnOnce(&K) -> Option<A>,
+    ) -> Result<Option<SharedClient>, Error> {
         let table = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if table.obsolete && !sim_canary!("registry-forgets-the-obsolete-version") {
             return Err(obsolete_error());
         }
-        let live = table.aliases.get(alias).and_then(|key| table.live(key));
-        Ok(live.map(|mailbox| SharedClient { mailbox }))
+        let Some(key) = table.aliases.get(alias).cloned() else {
+            return Ok(None);
+        };
+        let Some(mailbox) = table.live(&key) else {
+            return Ok(None);
+        };
+        drop(table);
+        if identity(&key).as_ref() == Some(alias) || sim_canary!("registry-trusts-a-stale-alias") {
+            return Ok(Some(SharedClient { mailbox }));
+        }
+        let mut table = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if table.aliases.get(alias) == Some(&key) {
+            table.aliases.remove(alias);
+        }
+        Ok(None)
     }
 
     pub(crate) fn is_obsolete(&self) -> bool {

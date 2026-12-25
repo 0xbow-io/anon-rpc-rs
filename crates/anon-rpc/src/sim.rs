@@ -336,6 +336,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A worker past the bound on one client runs on it unregistered.",
     },
     Canary {
+        name: "registry-trusts-a-stale-alias",
+        sentence: "The registry hands a worker the client that its directories' identity once named, after another pair of directories took that identity.",
+    },
+    Canary {
         name: "registry-hands-out-an-ended-actor",
         sentence: "The registry hands a new worker the actor of a client whose actor has ended.",
     },

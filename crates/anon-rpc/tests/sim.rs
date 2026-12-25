@@ -4011,6 +4011,7 @@ fn an_answer_sent_before_the_body_ends_is_delivered() {
 }
 
 const SHARED_PAIRS_MAX: u64 = 2;
+const SHARED_REUSE_PAIRS: u32 = 2;
 const SHARED_WORKERS_MAX: u64 = 6;
 const SHARED_CALLS_MAX: u64 = 6;
 const SHARED_START_MS_MAX: u64 = 400;
@@ -4041,6 +4042,10 @@ struct Ledger {
     starts_tried: u32,
     panic_start: Option<u32>,
     panicked_ms: Option<u64>,
+    identities: std::collections::BTreeMap<u32, u64>,
+    reuse: Option<u32>,
+    reused_ms: Option<u64>,
+    isolation_pairs: std::collections::BTreeMap<u32, u32>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -4086,9 +4091,26 @@ fn blocked() -> TorError {
 }
 
 impl Ledger {
-    fn isolation(&mut self) -> u32 {
+    fn isolation(&mut self, pair: u32) -> u32 {
         self.isolations += 1;
+        self.isolation_pairs.insert(self.isolations, pair);
         self.isolations
+    }
+
+    fn identity(&mut self, pair: u32, now_ms: u64) -> Option<u64> {
+        if let Some(moved) = self.reuse
+            && pair != moved
+            && self.live.get(&moved).is_some_and(|live| *live > 0)
+            && self.reused_ms.is_none()
+        {
+            let fresh = 1 + self.identities.values().max().copied().unwrap_or(0);
+            let freed = self.identities.insert(moved, fresh);
+            if let Some(freed) = freed {
+                self.identities.insert(1 - moved, freed);
+            }
+            self.reused_ms = Some(now_ms);
+        }
+        self.identities.get(&pair).copied()
     }
 
     fn live_total(&self) -> u32 {
@@ -4117,7 +4139,7 @@ impl Tor for PairTor {
         Arc::new(PairTor {
             net: self.net.clone(),
             pair: self.pair,
-            isolation: self.ledger.lock().unwrap().isolation(),
+            isolation: self.ledger.lock().unwrap().isolation(self.pair),
             started_ms: self.started_ms,
             closed: self.closed.clone(),
             ended: self.ended.clone(),
@@ -4270,12 +4292,19 @@ impl Clients for PairClients {
         Ok(Arc::new(PairTor {
             net: self.net.clone(),
             pair,
-            isolation: ledger.isolation(),
+            isolation: ledger.isolation(pair),
             started_ms: self.net.now_ms(),
             closed,
             ended,
             ledger: self.ledger.clone(),
         }))
+    }
+
+    fn identity(&self, pair: u32) -> Option<u64> {
+        self.ledger
+            .lock()
+            .unwrap()
+            .identity(pair, self.net.now_ms())
     }
 
     fn move_aside(&self, pair: u32) -> Option<Vec<String>> {
@@ -4412,6 +4441,7 @@ struct SharedCalls<'a> {
     weather: Weather,
     starts_ms: &'a [u64],
     panicked_ms: Option<u64>,
+    isolation_pairs: &'a std::collections::BTreeMap<u32, u32>,
 }
 
 impl SharedCalls<'_> {
@@ -4474,6 +4504,14 @@ fn judge_shared_calls(calls: &SharedCalls<'_>, reports: &[SharedReport]) -> Resu
         let plain = !calls.roster[*index].replacing;
         match answer {
             Ok(isolation) => {
+                let pair = calls.roster[*index].pair;
+                if let Some(other) = calls.isolation_pairs.get(isolation)
+                    && *other != pair
+                {
+                    return Err(format!(
+                        "worker {index} on pair {pair} ran a call on a client of pair {other}"
+                    ));
+                }
                 let owner = *owners.entry(*isolation).or_insert(*index);
                 if owner != *index {
                     return Err(format!(
@@ -4533,7 +4571,7 @@ fn judge_ledger(ledger: &Ledger) -> Result<(), String> {
     Ok(())
 }
 
-fn shared_ledger(net: &Arc<dyn Net>, pairs: u32) -> Shared {
+fn shared_ledger(net: &Arc<dyn Net>, pairs: u32, seed: u64) -> Shared {
     let ledger = Shared::default();
     let corrupt: Vec<u32> = (0..pairs).filter(|_| draw(&**net, 3) == 0).collect();
     let weather = Weather::draw(&**net);
@@ -4544,6 +4582,9 @@ fn shared_ledger(net: &Arc<dyn Net>, pairs: u32) -> Shared {
         ledger.corrupt.extend(&corrupt);
         ledger.weather = weather;
         ledger.panic_start = panic_start;
+        ledger.identities = (0..pairs).map(|pair| (pair, u64::from(pair) + 1)).collect();
+        ledger.reuse =
+            (pairs == SHARED_REUSE_PAIRS && seed % 3 != 2).then_some(u32::from(seed % 2 == 1));
     }
     if let Some(end_ms) = weather.driver_end_ms {
         let (at, ending) = (net.clone(), ledger.clone());
@@ -4562,7 +4603,7 @@ fn run_shared(seed: u64, canary: Option<&str>) -> Outcome {
     let (events, _seen) = mpsc::channel(EVENTS_MAX);
     listen(&world, &net, SHARED_ISOLATIONS_MAX, &events);
     let pairs = 1 + u32::try_from(draw(&*net, SHARED_PAIRS_MAX)).expect("few pairs");
-    let ledger = shared_ledger(&net, pairs);
+    let ledger = shared_ledger(&net, pairs, seed);
     let clients = SharedClients::new(Arc::new(PairClients {
         net: net.clone(),
         ledger: ledger.clone(),
@@ -4614,13 +4655,14 @@ fn run_shared(seed: u64, canary: Option<&str>) -> Outcome {
                 weather: ledger.weather,
                 starts_ms: &ledger.starts_ms,
                 panicked_ms: ledger.panicked_ms,
+                isolation_pairs: &ledger.isolation_pairs,
             };
             judge_shared_calls(&calls, &reports)
         });
     let replacing = roster.iter().filter(|worker| worker.replacing).count();
     let summary = format!(
-        "{count} workers ({replacing} replacing) on {pairs} pairs, {} clients, corrupt {:?}, {:?}, panic {:?}, {SHARED_FULL}{full}, {SHARED_RECOVERED}{recovered}",
-        ledger.started, ledger.corrupt, ledger.weather, ledger.panicked_ms
+        "{count} workers ({replacing} replacing) on {pairs} pairs, {} clients, corrupt {:?}, {:?}, panic {:?}, reused {:?}, {SHARED_FULL}{full}, {SHARED_RECOVERED}{recovered}",
+        ledger.started, ledger.corrupt, ledger.weather, ledger.panicked_ms, ledger.reused_ms
     );
     outcome(&world, seed, judged, summary)
 }
@@ -4748,6 +4790,11 @@ fn shared_client_seeds_catch_canaries() {
             SHARED_ENDED_ACTOR_SEEDS,
         ),
         ("register-drops-past-the-bound", closed, SHARED_BOUND_SEEDS),
+        (
+            "registry-trusts-a-stale-alias",
+            "ran a call on a client of pair",
+            SEEDS,
+        ),
     ] {
         catches_in(seeds, "shared", run_shared, canary, reason);
     }
