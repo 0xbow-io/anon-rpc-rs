@@ -1785,7 +1785,7 @@ structure OutRel (ocap : Option Nat) (out : output.Output) (produced : Std.U64) 
   sa : out.start.val ≤ out.at.val
   ae : out.at.val ≤ out.end.val
   al : out.at.val ≤ out.bytes.length
-  em : out.end.val + 4112 ≤ Usize.max
+  em : out.end.val + 8192 ≤ Usize.max
   lm : out.bytes.length + 16 ≤ Usize.max
   prod : produced.val = O.size
   win : min O.size 32768 ≤ out.at.val
@@ -1818,7 +1818,11 @@ theorem symbolsOf_lt (L : _root_.Array Nat) : ∀ x ∈ (symbolsOf L).toList, x 
       · exact hx.1
   exact key _ _ (by simp)
 
-theorem symLt_codeOf (L : _root_.Array Nat) (h : L.size ≤ 288) : SymLt (codeOf L) := by
+/-- Every symbol a distance code decodes is below 32. -/
+def DistLt (code : Code) : Prop := ∀ x sym len, find code x = some (sym, len) → sym < 32
+
+theorem symLt_codeOf_le (L : _root_.Array Nat) (N : Nat) (hN : 0 < N) (h : L.size ≤ N) :
+    ∀ x sym len, find (codeOf L) x = some (sym, len) → sym < N := by
   intro x sym len hf
   rw [find_fm, fm_some] at hf
   obtain ⟨m, -, -, -, -, rfl⟩ := hf
@@ -1832,12 +1836,20 @@ theorem symLt_codeOf (L : _root_.Array Nat) (h : L.size ≤ 288) : SymLt (codeOf
       obtain ⟨hi, rfl⟩ := hv
       exact _root_.Array.getElem_mem_toList _)
     omega
-  · show (0 : Nat) < 288; omega
+  · show (0 : Nat) < N; omega
 
-/-- The two tables decode the two codes. -/
+theorem symLt_codeOf (L : _root_.Array Nat) (h : L.size ≤ 288) : SymLt (codeOf L) :=
+  symLt_codeOf_le L 288 (by omega) h
+
+/-- Every string of bits starts with a code, or the code is at most one bit long: what
+`Code.build` accepts. -/
+def Cov (code : Code) : Prop := code.longest ≤ 1 ∨ ∀ x, ∃ s l, find code x = some (s, l)
+
+/-- The two tables decode the two codes, and the pair table, when in use, the literal code. -/
 def Lits (σ : inflate.Inflate) (lit dist : Code) : Prop :=
   Built σ.literals lit .Literals ∧ Built σ.distances dist .Distances ∧
-    lit.longest ≤ 15 ∧ dist.longest ≤ 15 ∧ SymLt lit ∧ SymLt dist
+    lit.longest ≤ 15 ∧ dist.longest ≤ 15 ∧ (SymLt lit ∧ Cov lit) ∧ DistLt dist ∧
+    (σ.pairs.useful = true → PairsOf σ.pairs lit)
 
 /-- A code length code as `Code.build` accepts it without the one-bit code: no codes, or every
 string of bits starts with a code. -/
@@ -2022,8 +2034,9 @@ theorem fixed_spec (σ : inflate.Inflate) (h : σ.fixed = true → Lits σ fixed
     obtain ⟨hd, hde, hdb⟩ := fixed_distance_code_ok
     simp only [hle, hde, bind_ok, core.clone.Clone.clone_from.default, huffman_clone, huffman.Pairs.stale, WP.spec_ok]
     exact ⟨trivial, hlb, hdb, fixedLiterals_longest, fixedDistances_longest,
-      fixedLiterals_codeOf ▸ symLt_codeOf _ (by simp [Lfix]),
-      fixedDistances_codeOf ▸ symLt_codeOf _ (by simp)⟩
+      ⟨fixedLiterals_codeOf ▸ symLt_codeOf _ (by simp [Lfix]),
+        Or.inr (fixedLiterals_codeOf ▸ find_complete Lfix (L_le Lfix (fun t ht => (Lfix_bounds t ht).2)) Lfix_K)⟩,
+      fixedDistances_codeOf ▸ (show DistLt (codeOf _) from symLt_codeOf_le _ 32 (by omega) (by simp)), fun h => by simp at h⟩
 
 end inflate_decoder
 
@@ -2056,12 +2069,12 @@ theorem modeInv_congr (I : ByteArray) (T : EStateM.Result Fault St Unit) (σ σ'
     (s : St) (hm : σ'.mode = σ.mode) (hl : σ'.last = σ.last) (hlen : σ'.length = σ.length)
     (hd : σ'.distance = σ.distance) (hc : σ'.counts = σ.counts) (hh : σ'.have = σ.have)
     (hls : σ'.lengths = σ.lengths) (hf : σ'.fixed = σ.fixed) (hlit : σ'.literals = σ.literals)
-    (hdist : σ'.distances = σ.distances) (hb : σ.mode = .Copy → σ'.bits = σ.bits)
+    (hdist : σ'.distances = σ.distances) (hp : σ'.pairs = σ.pairs) (hb : σ.mode = .Copy → σ'.bits = σ.bits)
     (h : ModeInv I ocap T σ s) : ModeInv I ocap T σ' s := by
   unfold ModeInv at h ⊢
   unfold Lits Sym Aft at *
   cases hσ : σ.mode <;> simp only [hσ] at h <;>
-    simp only [hm, hσ, hl, hlen, hd, hc, hh, hls, hf, hlit, hdist] <;>
+    simp only [hm, hσ, hl, hlen, hd, hc, hh, hls, hf, hlit, hdist, hp] <;>
     first | exact h | exact absurd h id | (rw [hb hσ]; exact h)
 
 end inflate_decoder
@@ -2116,7 +2129,7 @@ theorem block_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
       have hk' : k = inp.length := by omega
       refine ⟨s, ⟨by dsimp only; omega, hfits, rd_shift I _ _ _ _ _ _ _ (by dsimp only; omega) hrd1,
         by dsimp only; omega, hout, hfix,
-        modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
+        modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
           rw [hm] at h; cases h) hmode⟩, rfl, Or.inl ⟨hz, fun hC => ?_⟩⟩
       rw [hT]; exact blocksK_short I n' s hsI (by omega)
     | some v =>
@@ -2330,7 +2343,7 @@ theorem literal_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
       rcases Nat.eq_zero_or_pos (out.end.val - out.at.val) with h' | h'
       · exact absurd (usize_ext _ _ (by rw [hi, h']; rfl)) h0
       · exact h'
-    apply WP.spec_bind (ready_spec out 1#usize (by simp; omega) hout.sa hout.em)
+    apply WP.spec_bind (ready_spec out 1#usize (by simp; omega) hout.sa (by have := hout.em; omega))
     rintro ⟨o1, rb⟩ ⟨h1s, h1a, h1e, h1l, h1p, h1al, h1m⟩
     dsimp only at h1s h1a h1e h1l h1p h1al h1m
     apply WP.spec_bind (push_spec o1 b (by rw [h1a]; simpa using h1l))
@@ -2428,7 +2441,7 @@ theorem lengthExtra_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : 
     unfold After
     refine ⟨s, ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1,
       by om, hout, hfix,
-      modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
+      modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
         rw [hm] at h; cases h) hmode⟩, rfl, Or.inl ⟨hz, fun hC => ?_⟩⟩
     rw [hT]
     exact field_bind_short I _ _ s hsI
@@ -2478,7 +2491,7 @@ theorem distanceExtra_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C 
     unfold After
     refine ⟨s, ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1,
       by om, hout, hfix,
-      modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
+      modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
         rw [hm] at h; cases h) hmode⟩, rfl, Or.inl ⟨hz, fun hC => ?_⟩⟩
     rw [hT]
     exact field_bind_short I _ _ s hsI
@@ -2735,7 +2748,7 @@ theorem match_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
       have hcr : count.val ≤ out.end.val - out.at.val := by rw [hcount]; omega
       clear hcount
       have hace : out.at.val + count.val ≤ out.end.val := by omega
-      apply WP.spec_bind (ready_spec out count (by omega) hout.sa hout.em)
+      apply WP.spec_bind (ready_spec out count (by omega) hout.sa (by have := hout.em; omega))
       rintro ⟨o1, rb⟩ ⟨h1s, h1a, h1e, h1l, h1p, h1al, h1m⟩
       dsimp only at h1s h1a h1e h1l h1p h1al h1m
       apply WP.spec_bind (index_spec σ.distance); intro i2 hi2
@@ -2974,7 +2987,7 @@ theorem copy_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
         · exact absurd (usize_ext _ _ (by rw [h']; rfl)) ht0
         · exact h'
       step as ⟨bytes, rest, hb1, hb2, hb3, hb4⟩
-      apply WP.spec_bind (extend_spec out bytes (by first | omega | (simp only [Slice.len_val] at *; omega)) hout.sa hout.al hout.em)
+      apply WP.spec_bind (extend_spec out bytes (by first | omega | (simp only [Slice.len_val] at *; omega)) hout.sa hout.al (by have := hout.em; omega))
       rintro ⟨o1, eb⟩ ⟨h1s, h1e, h1a, h1al, h1p, h1n, h1m⟩
       dsimp only at h1s h1e h1a h1al h1p h1n h1m
       step as ⟨r, hr1, hr2⟩
@@ -3049,7 +3062,7 @@ theorem copy_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
   · rename_i hl0
     have hpos : σ.length.val ≠ 0 → 1 ≤ taken.val := fun h => absurd (by simpa using hl0) h
     step as ⟨bytes, rest, hb1, hb2, hb3, hb4⟩
-    apply WP.spec_bind (extend_spec out bytes (by first | omega | (simp only [Slice.len_val] at *; omega)) hout.sa hout.al hout.em)
+    apply WP.spec_bind (extend_spec out bytes (by first | omega | (simp only [Slice.len_val] at *; omega)) hout.sa hout.al (by have := hout.em; omega))
     rintro ⟨o1, eb⟩ ⟨h1s, h1e, h1a, h1al, h1p, h1n, h1m⟩
     dsimp only at h1s h1e h1a h1al h1p h1n h1m
     step as ⟨r, hr1, hr2⟩
@@ -3387,7 +3400,7 @@ theorem symbol_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
   unfold ModeInv at hmode'; rw [hm] at hmode'
   obtain ⟨n, lit, dist, m, hn, hmm, hlits, hT⟩ := hmode'
   have hlits' := hlits
-  obtain ⟨hbl, hbd, hll, hld, hsl, hsd⟩ := hlits'
+  obtain ⟨hbl, hbd, hll, hld, ⟨hsl, hcov⟩, hsd, -⟩ := hlits'
   have hpos := hrd.at_
   have hsI : s.bits ≤ 8 * I.size := by have := hrd.fits; omega
   obtain ⟨m', rfl⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by unfold Fuel at hmm; omega⟩
@@ -3425,7 +3438,7 @@ theorem symbol_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
       simp only [bind_ok, WP.spec_ok]
       unfold After
       refine ⟨s, ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1, by om, hout, hfix,
-        modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
+        modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
           rw [hm] at h; cases h) hmode⟩, rfl, Or.inl ⟨hz, fun hC => ?_⟩⟩
       rw [hT, if_neg (show ¬ (s.bits + max lit.longest 1 ≤ 8 * (envOf I ocap).input.size) by
         show ¬ (_ ≤ 8 * I.size); omega)]
@@ -3538,7 +3551,7 @@ theorem symbol_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
       simp only [bind_ok, WP.spec_ok]
       unfold After
       refine ⟨s, ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1, by om, hout, hfix,
-        modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
+        modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
           rw [hm] at h; cases h) hmode⟩, rfl, Or.inl ⟨hz, fun hC => ?_⟩⟩
       rw [hT, if_neg (show ¬ (s.bits + len ≤ 8 * (envOf I ocap).input.size) by
         show ¬ (_ ≤ 8 * I.size); omega)]
@@ -3584,7 +3597,7 @@ theorem distance_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat
   unfold ModeInv at hmode'; rw [hm] at hmode'
   obtain ⟨n, lit, dist, m, hn, hmm, hlits, hl3, hl258, hT⟩ := hmode'
   have hlits' := hlits
-  obtain ⟨hbl, hbd, hll, hld, hsl, hsd⟩ := hlits'
+  obtain ⟨hbl, hbd, hll, hld, ⟨hsl, hcov⟩, hsd, -⟩ := hlits'
   have hpos := hrd.at_
   have hsI : s.bits ≤ 8 * I.size := by have := hrd.fits; omega
   rw [cmDist_bind, decode_run dist (envOf I ocap) s hsI] at hT
@@ -3621,7 +3634,7 @@ theorem distance_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat
       simp only [bind_ok, WP.spec_ok]
       unfold After
       refine ⟨s, ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1, by om, hout, hfix,
-        modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
+        modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
           rw [hm] at h; cases h) hmode⟩, rfl, Or.inl ⟨hz, fun hC => ?_⟩⟩
       rw [hT, if_neg (show ¬ (s.bits + max dist.longest 1 ≤ 8 * (envOf I ocap).input.size) by
         show ¬ (_ ≤ 8 * I.size); omega)]
@@ -3630,7 +3643,7 @@ theorem distance_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat
     obtain ⟨sym, len⟩ := p
     rw [hf] at hmatch hT
     dsimp only at hmatch hT
-    have hsym := hsd _ _ _ hf
+    have hsym : sym < 288 := by have := hsd _ _ _ hf; omega
     have hlen1 := find_pos dist _ sym len hf
     by_cases hfit : s.bits + len ≤ 8 * C
     · rw [if_pos hfit] at hmatch
@@ -3683,7 +3696,7 @@ theorem distance_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat
       simp only [bind_ok, WP.spec_ok]
       unfold After
       refine ⟨s, ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1, by om, hout, hfix,
-        modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
+        modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
           rw [hm] at h; cases h) hmode⟩, rfl, Or.inl ⟨hz, fun hC => ?_⟩⟩
       rw [hT, if_neg (show ¬ (s.bits + len ≤ 8 * (envOf I ocap).input.size) by
         show ¬ (_ ≤ 8 * I.size); omega)]
@@ -3784,7 +3797,7 @@ theorem table_hdr_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Na
     unfold After
     refine ⟨s, ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1,
       by om, hout, hfix,
-      modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
+      modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
         rw [hm] at h; cases h) hmode⟩, rfl, Or.inl ⟨hz, fun hC => ?_⟩⟩
     rw [hT]; exact dyn_short I _ s hsI (by omega)
   | some v =>
@@ -4019,7 +4032,7 @@ theorem clc_body (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (�
       refine (WP.spec_ok _).mpr ?_
       simp only [Steps, ClcPost]
       refine ⟨s', ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1, by om, hout, hfix,
-        modeInv_congr I T σ' _ s' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
+        modeInv_congr I T σ' _ s' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
           rw [hm] at h; cases h) hmode⟩, hm, ?_, hle, fun _ => ⟨hz, fun hC => ?_⟩⟩
       · rw [hσ]
       · rw [hT]; exact dynFrom_short I _ _ _ _ _ _ s' hlt' hsI (by omega)
@@ -4129,6 +4142,20 @@ theorem clComplete_of_build (L : _root_.Array Nat) (h15 : ∀ x ∈ L.toList, x 
       rw [longest_codeOf] at h0
       rw [K_of_longest_zero L h15 h0] at h2; omega
     · cases hf
+  · cases this
+
+/-- A code `Code.build` accepts covers every string of bits, or is at most one bit long. -/
+theorem cov_of_build (L : _root_.Array Nat) (h15 : ∀ x ∈ L.toList, x ≤ 15) (ob : Bool) (code : Code)
+    (hb : Code.build L ob = some code) : Cov code := by
+  have := build_codeOf L h15 ob
+  rw [hb] at this
+  split at this
+  · rename_i hc
+    cases this
+    rcases hc with h0 | ⟨_, h2 | ⟨_, h1⟩⟩
+    · exact Or.inl (by rw [longest_codeOf, h0]; omega)
+    · exact Or.inr (find_complete L h15 h2)
+    · exact Or.inl (by rw [longest_codeOf, h1])
   · cases this
 
 /-- The code length code lengths, then the code length code. -/
@@ -4948,7 +4975,7 @@ theorem cl_body (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ
     refine (WP.spec_ok _).mpr ?_
     simp only [Steps, ClPost]
     refine ⟨⟨s', ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1, by om, hout, hfix,
-      modeInv_congr I T σ' _ s' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
+      modeInv_congr I T σ' _ s' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
         rw [hm] at h; cases h) hmode⟩, hm, ?_, hle, hso0⟩, hz, fun hC => ?_⟩
     · rw [hσ]
     · have hend : s'.bits + b1.val = 8 * I.size := by omega
@@ -5010,7 +5037,7 @@ theorem cl_body (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ
         refine (WP.spec_ok _).mpr ?_
         simp only [Steps, ClPost]
         refine ⟨⟨s', ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd2, by om, hout, hfix,
-          modeInv_congr I T σ' _ s' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
+          modeInv_congr I T σ' _ s' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
             rw [hm] at h; cases h) hmode⟩, hm, ?_, hle, hso0⟩, hz, fun hC => ?_⟩
         · rw [hσ]
         · obtain ⟨s'', hclr⟩ := htr (by omega)
@@ -5266,18 +5293,20 @@ theorem cl_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
   have h15D := extract_le15 L1 σ.counts.literals.val total.val hLE
   obtain ⟨hcL, -⟩ := build_K _ h15L true lit hbl
   obtain ⟨hcD, -⟩ := build_K _ h15D true dist hbd
-  have hlits : ∀ σ' : inflate.Inflate, σ'.literals = hh → σ'.distances = hh2 → Lits σ' lit dist := by
-    intro σ' e1 e2
+  have hlits : ∀ σ' : inflate.Inflate, σ'.literals = hh → σ'.distances = hh2 →
+      σ'.pairs.useful = false → Lits σ' lit dist := by
+    intro σ' e1 e2 ep
     unfold Lits; rw [e1, e2]
-    refine ⟨hbuiltL, hbuiltD, ?_, ?_, ?_, ?_⟩
+    refine ⟨hbuiltL, hbuiltD, ?_, ?_, ?_, ?_, ?_⟩
     · rw [hcL, longest_codeOf]; exact longestOf_le _ 15 (le_refl _) h15L
     · rw [hcD, longest_codeOf]; exact longestOf_le _ 15 (le_refl _) h15D
-    · rw [hcL]; exact symLt_codeOf _ (by simp; omega)
-    · rw [hcD]; exact symLt_codeOf _ (by simp; omega)
+    · exact ⟨by rw [hcL]; exact symLt_codeOf _ (by simp; omega), cov_of_build _ h15L true lit hbl⟩
+    · rw [hcD]; exact symLt_codeOf_le _ 32 (by omega) (by simp; omega)
+    · intro hu; rw [ep] at hu; simp at hu
   have hrs := hrd1.fits
   refine ⟨s1, ⟨hlen1, hfits1, hrd1, hbits1, hout1, fun hf => absurd hf hnf1, ?_⟩, ?_⟩
   · simp only [ModeInv]
-    refine ⟨n1, lit, dist, 8 * I.size + 1, hn1, by unfold Fuel; omega, hlits _ rfl rfl, ?_⟩
+    refine ⟨n1, lit, dist, 8 * I.size + 1, hn1, by unfold Fuel; omega, hlits _ rfl rfl rfl, ?_⟩
     rw [hT1]
     simp only [pure_run, bind_run, codes_eq, read_run]
   · have := hrd1.at_

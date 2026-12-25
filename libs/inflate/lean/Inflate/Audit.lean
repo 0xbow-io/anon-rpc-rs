@@ -14,6 +14,7 @@ import Inflate.Proofs.Crc32Kernel
 import Inflate.Proofs.Adler32Kernel
 import Inflate.Proofs.Huffman
 import Inflate.Proofs.Blocks
+import Inflate.Proofs.Fast
 
 open Lean Elab Command
 
@@ -101,3 +102,7 @@ elab "#audit_axioms" : command => do
 #print axioms inflate_decoder.decode_run
 #print axioms inflate_decoder.decode_loop_spec
 #print axioms inflate_decoder.copy_back_spec
+#print axioms inflate_decoder.stretch_spec
+#print axioms inflate_decoder.tail_mode_spec
+#print axioms inflate_decoder.fast_loop_spec
+#print axioms inflate_decoder.fast_sim
