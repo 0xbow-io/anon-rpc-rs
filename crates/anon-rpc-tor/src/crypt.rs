@@ -149,7 +149,7 @@ impl LayerMut<'_> {
                 layer.forward.cipher.apply(body);
                 SendmeTag::Digest(tag)
             }
-            Self::Cgo(layer) => SendmeTag::Cgo(layer.originate(ad, body)),
+            Self::Cgo(layer) => SendmeTag::Cgo(layer.originate_held(ad, body)),
         }
     }
 
@@ -161,7 +161,7 @@ impl LayerMut<'_> {
                 layer.backward.cipher.apply(body);
                 layer.backward.recognize(body).map(SendmeTag::Digest)
             }
-            Self::Cgo(layer) => layer.decrypt_inbound(ad, body).map(SendmeTag::Cgo),
+            Self::Cgo(layer) => layer.decrypt_inbound_held(ad, body).map(SendmeTag::Cgo),
         }
     }
 }
@@ -311,7 +311,7 @@ impl ClientCrypt {
             if (cgo_hops >> inner) & 1 == 1 {
                 cgo_index -= 1;
                 if let Some(layer) = self.cgo.get_mut(cgo_index) {
-                    layer.encrypt_outbound(ad, body);
+                    layer.encrypt_outbound_held(ad, body);
                 }
             } else {
                 tor1_index -= 1;
