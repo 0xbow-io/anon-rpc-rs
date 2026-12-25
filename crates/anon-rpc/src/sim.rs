@@ -100,6 +100,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "Closing a group handle leaves its group open.",
     },
     Canary {
+        name: "pool-loses-a-close-on-a-full-mailbox",
+        sentence: "A close that finds the pool's mailbox full is never seen.",
+    },
+    Canary {
         name: "pool-ends-a-call-on-a-full-queue",
         sentence: "Freed group handles fill the queue that ends a call, so a cut call stays counted.",
     },

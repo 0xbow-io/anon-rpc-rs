@@ -12,7 +12,7 @@ use poll_loop::Net;
 use super::{
     Channels, Command, Lines, POOL_CALLS_MAX, POOL_MAILBOX_MAX, PoolStarter, RELEASES_MAX, Release,
     WorkerPoolOptions,
-    flags::{Binding, Dirty, Ended, Tally},
+    flags::{Binding, Closing, Dirty, Ended, Flags, Tally},
 };
 use crate::{
     AnonRpcWorker, Error, ErrorCode,
@@ -76,6 +76,8 @@ pub(super) fn spawn(
         mailbox,
         releases,
         dirty: Dirty::new(),
+        closing: Closing::new(),
+        flags: Flags::new(),
     });
     let pool = Pool {
         start,
@@ -144,7 +146,20 @@ impl Pool {
         self.spares.len() + self.holders.len()
     }
 
+    fn closings(&mut self) {
+        for (key, binding) in self.channels.closing.take() {
+            self.close_bound(&key, &binding);
+        }
+        if self.channels.flags.is_closed() {
+            self.close();
+        }
+    }
+
     fn command(&mut self, command: Command) {
+        if matches!(command, Command::Close) || !sim_canary!("pool-loses-a-close-on-a-full-mailbox")
+        {
+            self.closings();
+        }
         match command {
             Command::Touch {
                 key,
@@ -173,8 +188,7 @@ impl Pool {
                     self.close_use(use_id);
                 }
             }
-            Command::CloseGroup { key, binding } => self.close_bound(&key, &binding),
-            Command::Close => self.close(),
+            Command::Close => {}
             #[cfg(feature = "test-route")]
             Command::Waiting(reply) => {
                 self.waiting.retain_mut(|(_, waiter)| !is_canceled(waiter));

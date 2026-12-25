@@ -78,13 +78,14 @@ pub(crate) struct Lines {
     mailbox: mpsc::Sender<Command>,
     releases: mpsc::Sender<Release>,
     dirty: flags::Dirty,
+    closing: flags::Closing,
+    flags: flags::Flags,
 }
 
 pub(crate) type Channels = Arc<Lines>;
 
 struct PoolHandle {
     channels: Channels,
-    flags: flags::Flags,
 }
 
 impl Drop for PoolHandle {
@@ -95,7 +96,7 @@ impl Drop for PoolHandle {
 
 impl PoolHandle {
     fn close(&self) {
-        if self.flags.close() {
+        if self.channels.flags.close() {
             offer(&self.channels.mailbox, Command::Close);
         }
     }
@@ -123,10 +124,6 @@ pub(crate) enum Command {
         generation: u64,
     },
     DeadlineFire(u64),
-    CloseGroup {
-        key: String,
-        binding: Arc<flags::Binding>,
-    },
     Close,
     #[cfg(feature = "test-route")]
     Waiting(oneshot::Sender<u32>),
@@ -204,7 +201,6 @@ impl WorkerPool {
         Ok(WorkerPool {
             handle: Arc::new(PoolHandle {
                 channels,
-                flags: flags::Flags::new(),
             }),
         })
     }
@@ -222,7 +218,7 @@ impl WorkerPool {
     }
 
     fn group_in(&self, key: &str, idle_close: Option<Duration>) -> Result<AnonRpcWorker, Error> {
-        if self.handle.flags.is_closed() {
+        if self.handle.channels.flags.is_closed() {
             return Err(Error::closed());
         }
         let channels = self.handle.channels.clone();
@@ -351,11 +347,10 @@ impl Group {
     }
 
     pub(crate) fn close(&self) {
-        let close = Command::CloseGroup {
-            key: self.key.clone(),
-            binding: self.binding.clone(),
-        };
-        offer(&self.channels.mailbox, close);
+        if self.binding.close() {
+            self.channels.closing.note(&self.key, &self.binding);
+            offer(&self.channels.mailbox, Command::Close);
+        }
     }
 }
 

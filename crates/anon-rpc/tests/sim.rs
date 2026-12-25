@@ -76,6 +76,7 @@ const HOLD_MS: u64 = 600;
 const GZIP_PIECE_GAP_MS: u64 = 1;
 const GZIP_CALLS_MAX: u64 = 10;
 const GZIP_KEYS: u64 = 4;
+const FLOOD_GROUPS: u32 = 300;
 const FLOOD_HANDLES: u64 = 1 << 14;
 const TABLE_HANDLES: u64 = 1 << 16;
 const HANDLES_PER_TURN_MAX: u64 = 200;
@@ -1349,6 +1350,34 @@ async fn close_and_free(
     Ok(())
 }
 
+fn flood(pool: &WorkerPool) {
+    // Bound: FLOOD_GROUPS groups, more than the pool's mailbox holds.
+    for n in 0..FLOOD_GROUPS {
+        drop(pool.group(&format!("flood{n}")).expect("an open pool"));
+    }
+}
+
+async fn close_in_a_full_turn(
+    net: &Arc<dyn Net>,
+    pool: &WorkerPool,
+    all: &Mutex<Vec<AnonRpcWorker>>,
+) -> Result<(), String> {
+    let group = pool.group("flooded").expect("an open pool");
+    let Ok(index) = who(&group, Request::get("http://rpc.sim/who/0")).await else {
+        return Ok(());
+    };
+    flood(pool);
+    group.close();
+    sleep(net, CLOSED_WITHIN_MS).await;
+    let served = all.lock().unwrap().get(index as usize).cloned();
+    if served.is_some_and(|worker| !worker.closed_for_tests()) {
+        return Err(format!(
+            "worker {index} stayed open after its group closed on a full mailbox"
+        ));
+    }
+    Ok(())
+}
+
 fn run_pool(seed: u64, canary: Option<&str>) -> Outcome {
     let world = world(seed, canary);
     let net = world.net();
@@ -1456,9 +1485,10 @@ fn run_pool_handles(seed: u64, canary: Option<&str>) -> Outcome {
         let cut = cut_call_frees_its_worker(&check_net, &pool, &all, idle_ms).await;
         free_handles_past_a_table(&check_net, &pool).await;
         let freed = close_and_free(&check_net, &pool, &all, "kept").await;
+        let flooded = close_in_a_full_turn(&check_net, &pool, &all).await;
         pool.close();
         sleep(&check_net, SETTLE_MS).await;
-        (cut, freed)
+        (cut, freed.and(flooded))
     });
     let count = started.count();
     let judged = finished
@@ -1749,6 +1779,7 @@ async fn close_with_a_waiter(
         sleep(&net, close_at_ms / 2).await;
     }
     let waiting = pool.waiting_for_tests().await;
+    flood(&pool);
     pool.close();
     let mut settled = Vec::new();
     for _ in 0..2 {
@@ -3168,6 +3199,7 @@ fn pool_handle_seeds_catch_canaries() {
             "pool-binds-handles-in-a-table",
             "stayed open after its group closed",
         ),
+        ("pool-loses-a-close-on-a-full-mailbox", "on a full mailbox"),
     ] {
         catches("pool handles", run_pool_handles, canary, reason);
     }
@@ -3249,6 +3281,12 @@ fn closing_pool_seeds_catch_their_canary() {
         "closing pool",
         run_closing_pool,
         "pool-close-spares-groups",
+        "after the pool closed",
+    );
+    catches(
+        "closing pool",
+        run_closing_pool,
+        "pool-loses-a-close-on-a-full-mailbox",
         "after the pool closed",
     );
 }
