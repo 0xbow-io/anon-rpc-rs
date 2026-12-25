@@ -45,6 +45,7 @@ impl Drop for SharedSecret {
 
 impl SecretKey {
     pub fn from_bytes(bytes: &[u8; FIELD_BYTES]) -> Result<Self, Error> {
+        let _dit = dit::Guard::set();
         let (scalar, below) = Scalar::from_be_bytes(bytes);
         if below.and(scalar.is_zero().complement()).to_bool() {
             Ok(Self { scalar })
