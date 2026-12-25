@@ -89,6 +89,7 @@ const PADDING_TIE_SEEDS: &[u64] = &[3, 13];
 const PREEMPTIVE_SEEDS: &[u64] = &[0, 1, 2];
 
 const SLOW_CLOCK_SEEDS: &[u64] = &[0, 1];
+const LYING_CLOCK_SEEDS: &[u64] = &[0, 1];
 const PREEMPTIVE_FAULTS: [Fault; 2] = [Fault::GuardLostAtReady, Fault::OfflineAtReady];
 
 fn preemptive_fails(seed: u64) -> bool {
@@ -163,6 +164,11 @@ fn silent_exit_fails(seed: u64) -> bool {
 
 fn slow_clock_fails(seed: u64) -> bool {
     let outcome = client::run_plan(seed, client::slow_clock_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
+fn lying_clock_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::lying_clock_plan(seed));
     matches!(verdict(&outcome), Verdict::Fail(_))
 }
 
@@ -339,6 +345,16 @@ fn a_clock_days_slow_stops_bootstrap_with_clock_skew() {
 }
 
 #[test]
+fn one_relay_that_lies_about_the_clock_does_not_stop_bootstrap() {
+    for &seed in LYING_CLOCK_SEEDS {
+        let outcome = client::run_plan(seed, client::lying_clock_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("lying clock seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+}
+
+#[test]
 fn committed_client_seeds_hold_replay_and_catch_every_canary() {
     for &seed in SEEDS {
         let first = client::run(seed);
@@ -412,6 +428,11 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                 SLOW_CLOCK_SEEDS
                     .iter()
                     .find(|&&seed| slow_clock_fails(seed))
+            })
+            .or_else(|| {
+                LYING_CLOCK_SEEDS
+                    .iter()
+                    .find(|&&seed| lying_clock_fails(seed))
             })
             .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)))
             .or_else(|| {
