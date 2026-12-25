@@ -418,11 +418,11 @@ def ctr.__1 : Result Unit :=
   massert (ctr.AES256_ROUND_KEYS = aes.MAX_ROUND_KEYS)
 
 /-- [aes_gcm::ctr::{aes_gcm::ctr::Batch}::SPENT]
-    Source: 'src/ctr.rs', lines 416:4-416:25 -/
+    Source: 'src/ctr.rs', lines 429:4-429:25 -/
 @[global_simps, irreducible] def ctr.Batch.SPENT : Std.U8 := 64#u8
 
 /-- [aes_gcm::ctr::{aes_gcm::ctr::Batch}::empty]:
-    Source: 'src/ctr.rs', lines 418:4-423:5 -/
+    Source: 'src/ctr.rs', lines 431:4-436:5 -/
 def ctr.Batch.empty : Result ctr.Batch := do
   let a := Array.repeat 64#usize 0#u8
   ok { keystream := a, used := ctr.Batch.SPENT }
@@ -562,7 +562,7 @@ def ctr.Ctr15.new
   ctr.Ctr.keyed e iv
 
 /-- [aes_gcm::ctr::{aes_gcm::ctr::Batch}::spend]:
-    Source: 'src/ctr.rs', lines 425:4-428:5 -/
+    Source: 'src/ctr.rs', lines 438:4-441:5 -/
 def ctr.Batch.spend (self : ctr.Batch) : Result ctr.Batch := do
   let a ←
     Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
@@ -596,7 +596,7 @@ def ctr.Ctr.accelerated
   | ctr.Engine.Portable _ _ => ok false
 
 /-- [aes_gcm::ctr::encrypt_sliced]: loop body 0:
-    Source: 'src/ctr.rs', lines 534:4-539:5 -/
+    Source: 'src/ctr.rs', lines 547:4-552:5 -/
 @[rust_loop_body]
 def ctr.encrypt_sliced_loop.body
   (iter : core.slice.iter.Iter (Array Std.U64 8#usize))
@@ -615,7 +615,7 @@ def ctr.encrypt_sliced_loop.body
     ok (cont (iter1, q4))
 
 /-- [aes_gcm::ctr::encrypt_sliced]: loop 0:
-    Source: 'src/ctr.rs', lines 534:4-539:5 -/
+    Source: 'src/ctr.rs', lines 547:4-552:5 -/
 @[rust_loop]
 def ctr.encrypt_sliced_loop
   (iter : core.slice.iter.Iter (Array Std.U64 8#usize))
@@ -627,7 +627,7 @@ def ctr.encrypt_sliced_loop
     (iter, q)
 
 /-- [aes_gcm::ctr::encrypt_sliced]:
-    Source: 'src/ctr.rs', lines 527:0-549:1 -/
+    Source: 'src/ctr.rs', lines 540:0-562:1 -/
 def ctr.encrypt_sliced
   {ROUND_KEYS : Std.Usize} (sliced : Array (Array Std.U64 8#usize) ROUND_KEYS)
   (blocks : Array (Array Std.U8 16#usize) 4#usize) :
@@ -659,7 +659,7 @@ def ctr.encrypt_sliced
   ok out
 
 /-- [aes_gcm::ctr::{impl aes_gcm::ctr::Encrypt4 for [[u64; 8usize]; ROUND_KEYS]}::encrypt4]:
-    Source: 'src/ctr.rs', lines 501:4-503:5 -/
+    Source: 'src/ctr.rs', lines 514:4-516:5 -/
 def ArrayArrayU648ROUND_KEYS.Insts.Aes_gcmCtrEncrypt4.encrypt4
   {ROUND_KEYS : Std.Usize} (self : Array (Array Std.U64 8#usize) ROUND_KEYS)
   (blocks : Array (Array Std.U8 16#usize) 4#usize) :
@@ -668,7 +668,7 @@ def ArrayArrayU648ROUND_KEYS.Insts.Aes_gcmCtrEncrypt4.encrypt4
   ctr.encrypt_sliced self blocks
 
 /-- Trait implementation: [aes_gcm::ctr::{impl aes_gcm::ctr::Encrypt4 for [[u64; 8usize]; ROUND_KEYS]}]
-    Source: 'src/ctr.rs', lines 500:0-504:1 -/
+    Source: 'src/ctr.rs', lines 513:0-517:1 -/
 @[reducible]
 def ArrayArrayU648ROUND_KEYS.Insts.Aes_gcmCtrEncrypt4 (ROUND_KEYS : Std.Usize)
   : ctr.Encrypt4 (Array (Array Std.U64 8#usize) ROUND_KEYS) := {
@@ -676,7 +676,7 @@ def ArrayArrayU648ROUND_KEYS.Insts.Aes_gcmCtrEncrypt4 (ROUND_KEYS : Std.Usize)
 }
 
 /-- [aes_gcm::ctr::{impl aes_gcm::ctr::Encrypt4 for aes_gcm::ctr::AesNi<'_0, ROUND_KEYS>}::encrypt4]:
-    Source: 'src/ctr.rs', lines 488:4-490:5 -/
+    Source: 'src/ctr.rs', lines 501:4-503:5 -/
 def ctr.AesNi.Insts.Aes_gcmCtrEncrypt4.encrypt4
   {ROUND_KEYS : Std.Usize} (self : ctr.AesNi ROUND_KEYS)
   (blocks : Array (Array Std.U8 16#usize) 4#usize) :
@@ -686,7 +686,7 @@ def ctr.AesNi.Insts.Aes_gcmCtrEncrypt4.encrypt4
   aes.x86.encrypt4 self i blocks
 
 /-- Trait implementation: [aes_gcm::ctr::{impl aes_gcm::ctr::Encrypt4 for aes_gcm::ctr::AesNi<'_0, ROUND_KEYS>}]
-    Source: 'src/ctr.rs', lines 487:0-491:1 -/
+    Source: 'src/ctr.rs', lines 500:0-504:1 -/
 @[reducible]
 def ctr.AesNi.Insts.Aes_gcmCtrEncrypt4 (ROUND_KEYS : Std.Usize) : ctr.Encrypt4
   (ctr.AesNi ROUND_KEYS) := {
@@ -694,7 +694,7 @@ def ctr.AesNi.Insts.Aes_gcmCtrEncrypt4 (ROUND_KEYS : Std.Usize) : ctr.Encrypt4
 }
 
 /-- [aes_gcm::ctr::next_blocks]: loop body 0:
-    Source: 'src/ctr.rs', lines 513:4-516:5 -/
+    Source: 'src/ctr.rs', lines 526:4-529:5 -/
 @[rust_loop_body]
 def ctr.next_blocks_loop.body
   (iter : core.slice.iter.IterMut (Array Std.U8 16#usize))
@@ -716,7 +716,7 @@ def ctr.next_blocks_loop.body
                                back im1, counter1))
 
 /-- [aes_gcm::ctr::next_blocks]: loop 0:
-    Source: 'src/ctr.rs', lines 513:4-516:5 -/
+    Source: 'src/ctr.rs', lines 526:4-529:5 -/
 @[rust_loop]
 def ctr.next_blocks_loop
   (iter : core.slice.iter.IterMut (Array Std.U8 16#usize))
@@ -730,7 +730,7 @@ def ctr.next_blocks_loop
     (iter, back, counter)
 
 /-- [aes_gcm::ctr::next_blocks]:
-    Source: 'src/ctr.rs', lines 511:0-518:1 -/
+    Source: 'src/ctr.rs', lines 524:0-531:1 -/
 def ctr.next_blocks
   (counter : Std.U128) :
   Result ((Array (Array Std.U8 16#usize) 4#usize) × Std.U128)
@@ -745,7 +745,7 @@ def ctr.next_blocks
   ok (blocks1, counter1)
 
 /-- [aes_gcm::ctr::{aes_gcm::ctr::Batch}::xor_cached]:
-    Source: 'src/ctr.rs', lines 451:4-464:5 -/
+    Source: 'src/ctr.rs', lines 464:4-477:5 -/
 def ctr.Batch.xor_cached
   (self : ctr.Batch) (data : Slice Std.U8) :
   Result ((Slice Std.U8) × (Slice Std.U8 → Slice Std.U8) × ctr.Batch)
@@ -774,7 +774,7 @@ def ctr.Batch.xor_cached
   ok (rest, back'a, { self with used := i4 })
 
 /-- [aes_gcm::ctr::{aes_gcm::ctr::Batch}::apply]: loop body 0:
-    Source: 'src/ctr.rs', lines 434:8-439:9 -/
+    Source: 'src/ctr.rs', lines 447:8-452:9 -/
 @[rust_loop_body]
 def ctr.Batch.apply_loop.body
   {T0 : Type _} (Encrypt4Inst : ctr.Encrypt4 T0) (cipher : T0)
@@ -808,7 +808,7 @@ def ctr.Batch.apply_loop.body
                                back im1, counter1))
 
 /-- [aes_gcm::ctr::{aes_gcm::ctr::Batch}::apply]: loop 0:
-    Source: 'src/ctr.rs', lines 434:8-439:9 -/
+    Source: 'src/ctr.rs', lines 447:8-452:9 -/
 @[rust_loop]
 def ctr.Batch.apply_loop
   {T0 : Type _} (Encrypt4Inst : ctr.Encrypt4 T0)
@@ -826,7 +826,7 @@ def ctr.Batch.apply_loop
     (iter, back, counter)
 
 /-- [aes_gcm::ctr::{aes_gcm::ctr::Batch}::apply]:
-    Source: 'src/ctr.rs', lines 430:4-449:5 -/
+    Source: 'src/ctr.rs', lines 443:4-462:5 -/
 def ctr.Batch.apply
   {T0 : Type _} (Encrypt4Inst : ctr.Encrypt4 T0) (self : ctr.Batch)
   (counter : Std.U128) (data : Slice Std.U8) (cipher : T0) :
@@ -898,14 +898,14 @@ def ctr.Ctr.apply
     ok ({ engine := (ctr.Engine.Portable sliced batch1), counter := i }, data1)
 
 /-- [aes_gcm::ctr::_#2]
-    Source: 'src/ctr.rs', lines 472:0-472:41 -/
+    Source: 'src/ctr.rs', lines 485:0-485:41 -/
 @[global_simps, irreducible]
 def ctr.__2 : Result Unit := do
   let i ← ctr.BATCH_BYTES
   massert (i = 64#usize)
 
 /-- [aes_gcm::ctr::xor_words]: loop body 0:
-    Source: 'src/ctr.rs', lines 565:4-568:5 -/
+    Source: 'src/ctr.rs', lines 578:4-581:5 -/
 @[rust_loop_body]
 def ctr.xor_words_loop.body
   (keys : Slice (Array Std.U8 8#usize)) (words : Slice (Array Std.U8 8#usize))
@@ -932,7 +932,7 @@ def ctr.xor_words_loop.body
   else ok (done words)
 
 /-- [aes_gcm::ctr::xor_words]: loop 0:
-    Source: 'src/ctr.rs', lines 565:4-568:5 -/
+    Source: 'src/ctr.rs', lines 578:4-581:5 -/
 @[rust_loop]
 def ctr.xor_words_loop
   (words : Slice (Array Std.U8 8#usize)) (keys : Slice (Array Std.U8 8#usize))
@@ -944,7 +944,7 @@ def ctr.xor_words_loop
     (words, i)
 
 /-- [aes_gcm::ctr::xor_words]:
-    Source: 'src/ctr.rs', lines 562:0-569:1 -/
+    Source: 'src/ctr.rs', lines 575:0-582:1 -/
 @[reducible]
 def ctr.xor_words
   (words : Slice (Array Std.U8 8#usize)) (keys : Slice (Array Std.U8 8#usize))
@@ -954,7 +954,7 @@ def ctr.xor_words
   ctr.xor_words_loop words keys 0#usize
 
 /-- [aes_gcm::ctr::xor_octets]: loop body 0:
-    Source: 'src/ctr.rs', lines 578:4-581:5 -/
+    Source: 'src/ctr.rs', lines 591:4-594:5 -/
 @[rust_loop_body]
 def ctr.xor_octets_loop.body
   (keys : Slice Std.U8) (octets : Slice Std.U8) (i : Std.Usize) :
@@ -976,7 +976,7 @@ def ctr.xor_octets_loop.body
   else ok (done octets)
 
 /-- [aes_gcm::ctr::xor_octets]: loop 0:
-    Source: 'src/ctr.rs', lines 578:4-581:5 -/
+    Source: 'src/ctr.rs', lines 591:4-594:5 -/
 @[rust_loop]
 def ctr.xor_octets_loop
   (octets : Slice Std.U8) (keys : Slice Std.U8) (i : Std.Usize) :
@@ -987,14 +987,14 @@ def ctr.xor_octets_loop
     (octets, i)
 
 /-- [aes_gcm::ctr::xor_octets]:
-    Source: 'src/ctr.rs', lines 575:0-582:1 -/
+    Source: 'src/ctr.rs', lines 588:0-595:1 -/
 @[reducible]
 def ctr.xor_octets
   (octets : Slice Std.U8) (keys : Slice Std.U8) : Result (Slice Std.U8) := do
   ctr.xor_octets_loop octets keys 0#usize
 
 /-- [aes_gcm::ctr::{impl core::ops::drop::Drop for aes_gcm::ctr::Ctr<ROUND_KEYS>}::drop]:
-    Source: 'src/ctr.rs', lines 585:4-610:5
+    Source: 'src/ctr.rs', lines 598:4-623:5
     Visibility: public -/
 def ctr.Ctr.Insts.CoreOpsDropDrop.drop
   {ROUND_KEYS : Std.Usize} (self : ctr.Ctr ROUND_KEYS) :
@@ -1027,7 +1027,7 @@ def ctr.Ctr.Insts.CoreOpsDropDrop.drop
       }
 
 /-- Trait implementation: [aes_gcm::ctr::{impl core::ops::drop::Drop for aes_gcm::ctr::Ctr<ROUND_KEYS>}]
-    Source: 'src/ctr.rs', lines 584:0-611:1 -/
+    Source: 'src/ctr.rs', lines 597:0-624:1 -/
 @[reducible]
 def ctr.Ctr.Insts.CoreOpsDropDrop (ROUND_KEYS : Std.Usize) : core.ops.drop.Drop
   (ctr.Ctr ROUND_KEYS) := {

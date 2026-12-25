@@ -264,6 +264,19 @@ fn apply_armv8(
             return;
         }
     }
+    let blocks = rest.len().div_ceil(BLOCK_BYTES) as u128;
+    if rest.len() > BLOCK_BYTES && *counter % LOW_WORD_BLOCKS + blocks <= LOW_WORD_BLOCKS {
+        let next = aes::armv8::ctr_run(keys, rounds, &counter.to_be_bytes(), rest);
+        let tail_len = rest.len() % BLOCK_BYTES;
+        if tail_len != 0 {
+            *pad = next;
+            let left = u8::try_from(tail_len);
+            assert!(left.is_ok());
+            *used = left.unwrap_or_default();
+        }
+        *counter = counter.wrapping_add(blocks);
+        return;
+    }
     let short = rest.len() > BLOCK_BYTES && rest.len() < FOUR_BYTES;
     if short && !rest.len().is_multiple_of(BLOCK_BYTES) {
         armv8_four(keys, rounds, pad, used, counter, rest);

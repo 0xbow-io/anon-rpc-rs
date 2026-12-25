@@ -14,6 +14,7 @@ import AesGcm.Proofs.AesKey
 import AesGcm.Proofs.Armv8Encrypt
 import AesGcm.Proofs.Armv8Key
 import AesGcm.Proofs.Armv8Ctr
+import AesGcm.Proofs.Armv8CtrRun
 import AesGcm.Proofs.PmullHash
 import AesGcm.Proofs.GcmCtrLoop
 import AesGcm.Proofs.Dispatch
@@ -70,6 +71,7 @@ elab "#audit_axioms" : command => do
 #print axioms AesGcm.Armv8.expand128_spec
 #print axioms AesGcm.Armv8.expand256_spec
 #print axioms AesGcm.Armv8.gctr_spec
+#print axioms AesGcm.Armv8.ctr_run_spec
 #print axioms AesGcm.Pmull.powers_spec
 #print axioms AesGcm.Pmull.hash_spec
 #print axioms AesGcm.GcmCtrLoop.ctr_spec

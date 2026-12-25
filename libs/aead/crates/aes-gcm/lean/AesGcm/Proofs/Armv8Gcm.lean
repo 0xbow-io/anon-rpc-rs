@@ -107,35 +107,8 @@ theorem ctr_splice (ciph : Block → Block) (c : Nat) (b0 t run0 run1 r : Slice 
     (hd : CtrDone ciph c b0 t o) (h16 : o % 16 = 0) (ho : o + 128 ≤ b0.length)
     (hrun0 : run0.val = t.val.slice o (o + 128)) (hr : CtrDone ciph (incN c (o / 16)) run0 run1 128)
     (hrv : r.val = t.val.setSlice! o run1.val) :
-    CtrDone ciph c b0 r (o + 128) := by
-  obtain ⟨hl, hx, hs⟩ := hd
-  obtain ⟨hl1, hx1, hs1⟩ := hr
-  have htl : t.val.length = b0.val.length := by simpa [Slice.length] using hl
-  have hr0l : run0.val.length = 128 := by
-    rw [hrun0, List.slice_length]; simp [Slice.length] at ho; omega
-  have hr1l : run1.val.length = 128 := by simpa [Slice.length, hr0l] using hl1
-  have hb0 : o + 128 ≤ b0.val.length := by simpa [Slice.length] using ho
-  have hrl : r.val.length = b0.val.length := by rw [hrv]; simp [htl]
-  have hmid : ∀ j, o ≤ j → j < o + 128 → r.val[j]! = run1.val[j - o]! := by
-    intro j hj1 hj2
-    rw [hrv, List.getElem!_setSlice!_middle _ _ _ _ ⟨hj1, by omega, by omega⟩]
-  have hrun : ∀ i < 128, run0.val[i]! = b0.val[o + i]! := by
-    intro i hi
-    rw [hrun0, List.getElem!_slice _ _ _ _ ⟨by omega, by omega⟩, hs (o + i) (by omega)]
-  refine ⟨by simpa [Slice.length] using hrl, ?_, ?_⟩
-  · intro j hj
-    by_cases hjo : j < o
-    · rw [hrv, List.getElem!_setSlice!_prefix _ _ _ _ hjo]
-      exact hx j hjo
-    · rw [hmid j (by omega) hj, hx1 (j - o) (by omega), hrun (j - o) (by omega),
-        show o + (j - o) = j by omega]
-      unfold ksByte
-      have hv : ∀ v : Block, v[(j - o) % 16]'(by omega) = v[j % 16]'(by omega) :=
-        fun v => by congr 1; omega
-      rw [incN_incN, show o / 16 + (j - o) / 16 = j / 16 by omega, hv]
-  · intro j hj
-    rw [hrv, List.getElem!_setSlice!_suffix _ _ _ _ (by rw [hr1l]; omega)]
-    exact hs j (by omega)
+    CtrDone ciph c b0 r (o + 128) :=
+  ctr_splice_w 128 ciph c b0 t run0 run1 r o hd h16 ho hrun0 hr hrv
 
 /-! ## The runs -/
 
