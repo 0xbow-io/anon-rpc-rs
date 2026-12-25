@@ -1,9 +1,11 @@
 /-
-The host's proofs of Ed25519 carried over to x86_64 (`Ed25519.X86.Transport`), over the SHA-512
-facts in this folder. `CarryOver` states what the ones a caller reads prove.
+The host proofs of Ed25519 carried over to x86_64 (`Ed25519.X86.Transport`), over
+ecc-25519's x86_64 theorems and the backend and SHA-512 facts in this folder. `CarryOver`
+states what the ones a caller reads prove.
 -/
-import Ed25519.X86.Transport
+import Ed25519.X86.Proofs.Backend
 import Ed25519.X86.Proofs.Sha512
+import Ecc25519.X86.Proofs.Carried
 import Ed25519.Proofs.Ed25519SignOk
 import Ed25519.Proofs.Ed25519Secret
 

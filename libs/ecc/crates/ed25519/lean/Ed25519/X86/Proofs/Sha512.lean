@@ -1,7 +1,7 @@
 /-
-sha2-hmac's SHA-512 as x86_64 compiles it: each step does what the host's does,
-because sha2-hmac's package proves the two builds' functions equal. `Transport` puts these theorems
-in place of the host's.
+sha2-hmac's SHA-512 as x86_64 compiles it: each step does what the host's does, because
+sha2-hmac's package proves the two builds' functions equal. `Transport` puts these theorems in
+place of the host's.
 -/
 import Ed25519.X86.FunsExternal
 import Sha2Hmac.Proofs.Hash512

@@ -37,7 +37,11 @@ readonly RELATIVE_SOURCES=true
 # The 32-bit ARM extraction (Android's armv7): the same code as wasm32 compiles, over ecc-25519's
 # 32-bit ARM extraction, which X25519/Armv7's externals bind. Charon's toolchain has no rust-std
 # for the target, so cargo builds core and alloc from its rust-src.
-readonly EXTRACTIONS=(Wasm32 Simd128 Armv7)
+# The i686 extraction (Android's 32-bit x86): the same code as armv7 compiles, over ecc-25519's
+# i686 extraction, built the same way.
+# The x86_64 extraction: the host's code, over ecc-25519's x86_64 extraction, with ecc-field's DIT
+# guard as a target without DIT compiles it.
+readonly EXTRACTIONS=(Wasm32 Simd128 Armv7 I686 X86)
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_NAMESPACE=x25519.wasm32
 readonly Wasm32_START_FROM=("${START_FROM[@]}")
@@ -69,6 +73,21 @@ readonly Armv7_CHARON_ARGS=("${CHARON_ARGS[@]}")
 readonly Armv7_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
 readonly Armv7_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
 readonly Armv7_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
+readonly I686_TARGET=i686-linux-android
+readonly I686_BUILD_STD=core,alloc
+readonly I686_NAMESPACE=x25519.i686
+readonly I686_START_FROM=("${START_FROM[@]}")
+readonly I686_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly I686_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly I686_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
+readonly I686_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
+readonly X86_TARGET=x86_64-apple-darwin
+readonly X86_NAMESPACE=x25519.x86
+readonly X86_START_FROM=("${START_FROM[@]}")
+readonly X86_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly X86_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly X86_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]/dit_state/no_dit}")
+readonly X86_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]/dit_state/no_dit}")
 
 # The simd128 extraction: the batch and the four-lane ladders it runs, the crate's only code under
 # a `#[cfg]` on `simd128`. Everything else they call is the WebAssembly extraction's, so it stays

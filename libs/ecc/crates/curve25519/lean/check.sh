@@ -37,7 +37,14 @@ readonly RELATIVE_SOURCES=true
 # with the host's scalar arithmetic. Charon's toolchain has no rust-std for the target, so cargo
 # builds core and alloc from its rust-src. Its namespace is `ecc_25519.armv7`, with wasm32's types
 # and external items; Ecc25519/Armv7/FunsExternal.lean binds ecc-field to its 32-bit ARM extraction.
-readonly EXTRACTIONS=(Wasm32 Armv7)
+# The i686 extraction (Android's 32-bit x86): the same cfgs as armv7, a 32-bit target that isn't
+# WebAssembly, so the same code under the namespace `ecc_25519.i686`, built the same way, over
+# ecc-field's i686 extraction.
+# The x86_64 extraction: the host's code, the 64-bit field and the host's scalar arithmetic, but for
+# ecc-field's DIT guard, which a target without DIT compiles as `no_dit`. Its namespace is
+# `ecc_25519.x86`, with wasm32's types, and Ecc25519/X86/FunsExternal.lean binds ecc-field to its
+# x86_64 extraction.
+readonly EXTRACTIONS=(Wasm32 Armv7 I686 X86)
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_START_FROM=("${START_FROM[@]}")
 readonly Wasm32_CHARON_ARGS=("${CHARON_ARGS[@]}")
@@ -63,6 +70,19 @@ readonly Armv7_CHARON_ARGS=("${CHARON_ARGS[@]}")
 readonly Armv7_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
 readonly Armv7_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
 readonly Armv7_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
+readonly I686_TARGET=i686-linux-android
+readonly I686_BUILD_STD=core,alloc
+readonly I686_START_FROM=("${START_FROM[@]}")
+readonly I686_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly I686_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly I686_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
+readonly I686_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
+readonly X86_TARGET=x86_64-apple-darwin
+readonly X86_START_FROM=("${START_FROM[@]}")
+readonly X86_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly X86_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly X86_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
+readonly X86_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]/dit_state/no_dit}")
 
 # The tables the proofs check must be the ones the crate compiles: Ecc25519/BaseTable.lean is
 # generated from src/base_table/data.rs. Ecc25519/OrderChain.lean holds the chains that the

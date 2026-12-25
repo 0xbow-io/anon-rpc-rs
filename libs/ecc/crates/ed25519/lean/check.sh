@@ -44,10 +44,13 @@ readonly RELATIVE_SOURCES=true
 # The 32-bit ARM extraction (Android's armv7): the same code over ecc-25519's 32-bit ARM extraction
 # and sha2-hmac's, with wasm32's declarations shared with the host. Charon's toolchain has no
 # rust-std for the target, so cargo builds core and alloc from its rust-src.
-# The x86_64 extraction: the host's code but for ecc-field's DIT guard, which does nothing there as
-# on the host, and sha2-hmac's x86_64 SHA-512. Ed25519/X86/Proofs/Carried.lean replays the host's
-# proofs on it with `carry_over_x86` (Ed25519/X86/Transport.lean).
-readonly EXTRACTIONS=(Wasm32 Simd128 Armv7 X86)
+# The x86_64 extraction: the host's code over ecc-25519's and ecc-field's x86_64 extractions, with
+# ecc-field's DIT guard as a target without DIT compiles it, and sha2-hmac's x86_64 SHA-512.
+# Ed25519/X86/Proofs/Carried.lean replays the host's proofs on it with `carry_over_x86`
+# (Ed25519/X86/Transport.lean).
+# The i686 extraction (Android's 32-bit x86): the same code as armv7 compiles, over ecc-25519's
+# i686 extraction and sha2-hmac's i686 build, built the same way.
+readonly EXTRACTIONS=(Wasm32 Simd128 Armv7 I686 X86)
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_NAMESPACE=ed25519.wasm32
 readonly Wasm32_START_FROM=("${START_FROM[@]}")
@@ -116,11 +119,19 @@ readonly Armv7_CHARON_ARGS=("${CHARON_ARGS[@]}")
 readonly Armv7_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
 readonly Armv7_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
 readonly Armv7_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
+readonly I686_TARGET=i686-linux-android
+readonly I686_BUILD_STD=core,alloc
+readonly I686_NAMESPACE=ed25519.i686
+readonly I686_START_FROM=("${START_FROM[@]}")
+readonly I686_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly I686_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly I686_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
+readonly I686_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
 readonly X86_TARGET=x86_64-apple-darwin
 readonly X86_NAMESPACE=ed25519.x86
 readonly X86_START_FROM=("${START_FROM[@]}")
 readonly X86_CHARON_ARGS=("${CHARON_ARGS[@]}")
-readonly X86_HOST_TYPES=("${Simd128_HOST_TYPES[@]}")
+readonly X86_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
 readonly X86_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
 readonly X86_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
 

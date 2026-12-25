@@ -12,6 +12,8 @@ import X25519.Proofs.X25519Contributory
 import X25519.Proofs.X25519Group
 import X25519.Wasm32.Proofs.CarryOver
 import X25519.Armv7.Proofs.CarryOver
+import X25519.X86.Proofs.CarryOver
+import X25519.I686.Proofs.CarryOver
 import X25519.Simd128.Proofs.LanesBatch
 
 open Lean Elab Command
@@ -81,3 +83,19 @@ elab "#audit_axioms" : command => do
 #print axioms x25519.wasm32.simd128.x25519_batch_in_place_spec
 #print axioms x25519.wasm32.simd128.x25519_batch_spec
 #print axioms x25519.wasm32.simd128.x25519_batch_array_spec
+#print axioms x25519.i686.CarryOver.x25519_spec
+#print axioms x25519.i686.CarryOver.x25519_base_spec
+#print axioms x25519.i686.CarryOver.x25519_base_rfc_spec
+#print axioms x25519.i686.CarryOver.batch_of
+#print axioms x25519.i686.CarryOver.x25519_batch_in_place_spec
+#print axioms x25519.i686.CarryOver.x25519_batch_spec
+#print axioms x25519.i686.CarryOver.x25519_batch_array_spec
+#print axioms x25519.i686.CarryOver.is_contributory_spec
+#print axioms x25519.x86.CarryOver.x25519_spec
+#print axioms x25519.x86.CarryOver.x25519_base_spec
+#print axioms x25519.x86.CarryOver.x25519_base_rfc_spec
+#print axioms x25519.x86.CarryOver.batch_of
+#print axioms x25519.x86.CarryOver.x25519_batch_in_place_spec
+#print axioms x25519.x86.CarryOver.x25519_batch_spec
+#print axioms x25519.x86.CarryOver.x25519_batch_array_spec
+#print axioms x25519.x86.CarryOver.is_contributory_spec

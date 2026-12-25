@@ -12,6 +12,7 @@ import Ed25519.Proofs.Ed25519Secret
 import Ed25519.Proofs.Ed25519Strict
 import Ed25519.Wasm32.Proofs.CarryOver
 import Ed25519.Armv7.Proofs.CarryOver
+import Ed25519.I686.Proofs.CarryOver
 import Ed25519.Simd128.Proofs.Ed25519
 import Ed25519.X86.Proofs.CarryOver
 
@@ -92,6 +93,8 @@ elab "#audit_axioms" : command => do
 #print axioms ed25519.x86.verifies_true_spec
 #print axioms ed25519.x86.sign_ok_spec
 #print axioms ed25519.x86.verify_strict_secret_spec
+#print axioms ed25519.x86.CarryOver.key_of
+#print axioms ed25519.x86.CarryOver.from_seed_key
 #print axioms ed25519.x86.CarryOver.from_seed_spec
 #print axioms ed25519.x86.CarryOver.sign_unhardened_spec
 #print axioms ed25519.x86.CarryOver.sign_hardened_spec
@@ -99,3 +102,11 @@ elab "#audit_axioms" : command => do
 #print axioms ed25519.x86.CarryOver.verify_spec
 #print axioms ed25519.x86.CarryOver.verify_strict_spec
 #print axioms ed25519.x86.CarryOver.verify_strict_secret_spec
+#print axioms ed25519.i686.CarryOver.key_of
+#print axioms ed25519.i686.CarryOver.from_seed_key
+#print axioms ed25519.i686.CarryOver.sign_unhardened_spec
+#print axioms ed25519.i686.CarryOver.sign_hardened_spec
+#print axioms ed25519.i686.CarryOver.sign_ok_spec
+#print axioms ed25519.i686.CarryOver.verify_spec
+#print axioms ed25519.i686.CarryOver.verify_strict_spec
+#print axioms ed25519.i686.CarryOver.verify_strict_secret_spec

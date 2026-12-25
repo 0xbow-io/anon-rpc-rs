@@ -21,4 +21,13 @@ set_option maxRecDepth 2048
 
 namespace ed25519.x86
 
+/-- [ed25519::SigningKey]
+    Source: 'src/lib.rs', lines 83:0-88:1
+    Visibility: public -/
+structure SigningKey where
+  scalar : ecc_field.element.Fe ecc_25519.scalar.Order 4#usize
+  «prefix» : Array Std.U8 32#usize
+  «public» : Array Std.U8 32#usize
+  point : ecc_25519.edwards.EdwardsPoint
+
 end ed25519.x86
