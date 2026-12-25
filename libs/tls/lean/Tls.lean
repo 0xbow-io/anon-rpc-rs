@@ -11,6 +11,7 @@ import Tls.Spec.Extensions
 import Tls.Spec.Messages
 import Tls.Spec.CertificateVerify
 import Tls.Spec.ClientChecks
+import Tls.Spec.Hello12
 import Tls.Spec.StateMachine
 import Tls.Spec.Client
 import Tls.Spec.Connection

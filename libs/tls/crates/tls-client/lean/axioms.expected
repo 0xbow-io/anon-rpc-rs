@@ -1,4 +1,4 @@
-axiom-audit: 12225 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 12530 declarations, none beyond propext, Classical.choice, Quot.sound
 'TlsClient.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -150,3 +150,9 @@ axiom-audit: 12225 declarations, none beyond propext, Classical.choice, Quot.sou
 'TlsClient.PrfP.extended_master_secret_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.PrfP.key_block_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.PrfP.verify_data_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Hello12P.decode_server_hello_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Hello12P.chosen_protocol_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Hello12P.check_extensions_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Hello12P.server_hello_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Hello12P.sentinel_refused' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Hello12P.server_hello_sentinel' depends on axioms: [propext, Classical.choice, Quot.sound]

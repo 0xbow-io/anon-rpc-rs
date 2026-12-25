@@ -21,6 +21,7 @@ import TlsClient.Proofs.Versions
 import TlsClient.Proofs.Dual
 import TlsClient.Proofs.DualHello
 import TlsClient.Proofs.Prf
+import TlsClient.Proofs.Hello12
 
 open Lean Elab Command
 
@@ -199,3 +200,9 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.PrfP.extended_master_secret_spec
 #print axioms TlsClient.PrfP.key_block_spec
 #print axioms TlsClient.PrfP.verify_data_spec
+#print axioms TlsClient.Hello12P.decode_server_hello_spec
+#print axioms TlsClient.Hello12P.chosen_protocol_spec
+#print axioms TlsClient.Hello12P.check_extensions_spec
+#print axioms TlsClient.Hello12P.server_hello_spec
+#print axioms TlsClient.Hello12P.sentinel_refused
+#print axioms TlsClient.Hello12P.server_hello_sentinel
