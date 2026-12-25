@@ -1,4 +1,4 @@
-axiom-audit: 11982 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 12225 declarations, none beyond propext, Classical.choice, Quot.sound
 'TlsClient.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -145,3 +145,8 @@ axiom-audit: 11982 declarations, none beyond propext, Classical.choice, Quot.sou
 'TlsClient.EncodeP.dual_encode_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.DualP.new_core' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.DualP.input_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.PrfP.prf_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.PrfP.default_law' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.PrfP.extended_master_secret_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.PrfP.key_block_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.PrfP.verify_data_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

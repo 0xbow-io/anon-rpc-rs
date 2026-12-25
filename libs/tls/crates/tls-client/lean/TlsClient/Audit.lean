@@ -20,6 +20,7 @@ import TlsClient.Proofs.Cache
 import TlsClient.Proofs.Versions
 import TlsClient.Proofs.Dual
 import TlsClient.Proofs.DualHello
+import TlsClient.Proofs.Prf
 
 open Lean Elab Command
 
@@ -193,3 +194,8 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.EncodeP.dual_encode_spec
 #print axioms TlsClient.DualP.new_core
 #print axioms TlsClient.DualP.input_eq
+#print axioms TlsClient.PrfP.prf_spec
+#print axioms TlsClient.PrfP.default_law
+#print axioms TlsClient.PrfP.extended_master_secret_spec
+#print axioms TlsClient.PrfP.key_block_spec
+#print axioms TlsClient.PrfP.verify_data_spec
