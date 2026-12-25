@@ -72,16 +72,33 @@ fn probe_compress512_portable(state: &mut [u64; 8], block: &[[u8; 128]; 1]) {
 
 fn mac_tests(samples: usize, rng: &mut SplitMix) -> f64 {
     let keys = classes(rng.array::<KEY>(), || rng.array());
-    let mut worst = run("hmac-sha256: fixed vs random key", samples, rng, |c, i| {
-        black_box(probe_hmac256(black_box(&keys[c][i])));
-    });
+    let mut worst = run(
+        "hmac-sha256: fixed vs random key",
+        samples,
+        rng,
+        &keys,
+        |input| {
+            black_box(probe_hmac256(black_box(input)));
+        },
+    );
     let long_keys = classes(rng.array::<LONG_KEY>(), || rng.array());
     worst = worst.max(run(
         "hmac-sha256: fixed vs random 100-byte key",
         samples,
         rng,
-        |c, i| {
-            black_box(probe_hmac256_long_key(black_box(&long_keys[c][i])));
+        &long_keys,
+        |input| {
+            black_box(probe_hmac256_long_key(black_box(input)));
+        },
+    ));
+    let one_key = classes(long_keys[0][0], || long_keys[0][0]);
+    worst = worst.max(run(
+        "hmac-sha256: null, one 100-byte key in both",
+        samples,
+        rng,
+        &one_key,
+        |input| {
+            black_box(probe_hmac256_long_key(black_box(input)));
         },
     ));
     let keys64 = classes(rng.array::<64>(), || rng.array());
@@ -89,8 +106,9 @@ fn mac_tests(samples: usize, rng: &mut SplitMix) -> f64 {
         "hmac-sha512: fixed vs random key",
         samples,
         rng,
-        |c, i| {
-            black_box(probe_hmac512(black_box(&keys64[c][i])));
+        &keys64,
+        |input| {
+            black_box(probe_hmac512(black_box(input)));
         },
     ));
     let right = hmac::<Sha256>(&[0x0b; KEY], &MESSAGE);
@@ -99,8 +117,9 @@ fn mac_tests(samples: usize, rng: &mut SplitMix) -> f64 {
         "hmac verify: right vs random tag",
         samples,
         rng,
-        |c, i| {
-            black_box(probe_verify(black_box(&tags[c][i])));
+        &tags,
+        |input| {
+            black_box(probe_verify(black_box(input)));
         },
     ));
     let mut short = [0u8; 16];
@@ -110,19 +129,26 @@ fn mac_tests(samples: usize, rng: &mut SplitMix) -> f64 {
         "hmac verify_truncated: right vs random tag",
         samples,
         rng,
-        |c, i| {
-            black_box(probe_verify_truncated(black_box(&short_tags[c][i])));
+        &short_tags,
+        |input| {
+            black_box(probe_verify_truncated(black_box(input)));
         },
     ))
 }
 
 fn mask_tests(samples: usize, rng: &mut SplitMix) -> f64 {
     let secrets = classes(rng.array::<KEY>(), || rng.array());
-    run("mgf1-sha256: fixed vs random seed", samples, rng, |c, i| {
-        let mut mask = [0u8; MASK];
-        probe_mgf1(black_box(&secrets[c][i]), &mut mask);
-        black_box(mask);
-    })
+    run(
+        "mgf1-sha256: fixed vs random seed",
+        samples,
+        rng,
+        &secrets,
+        |input| {
+            let mut mask = [0u8; MASK];
+            probe_mgf1(black_box(input), &mut mask);
+            black_box(mask);
+        },
+    )
 }
 
 fn compression_tests(samples: usize, rng: &mut SplitMix) -> f64 {
@@ -131,9 +157,10 @@ fn compression_tests(samples: usize, rng: &mut SplitMix) -> f64 {
         "sha256 compress: fixed vs random block",
         samples,
         rng,
-        |c, i| {
+        &blocks,
+        |input| {
             let mut state = SHA256_IV;
-            probe_compress256(black_box(&mut state), black_box(&blocks[c][i]));
+            probe_compress256(black_box(&mut state), black_box(input));
             black_box(state);
         },
     );
@@ -141,9 +168,10 @@ fn compression_tests(samples: usize, rng: &mut SplitMix) -> f64 {
         "sha256 compress portable: fixed vs random",
         samples,
         rng,
-        |c, i| {
+        &blocks,
+        |input| {
             let mut state = SHA256_IV;
-            probe_compress256_portable(black_box(&mut state), black_box(&blocks[c][i]));
+            probe_compress256_portable(black_box(&mut state), black_box(input));
             black_box(state);
         },
     ));
@@ -152,9 +180,10 @@ fn compression_tests(samples: usize, rng: &mut SplitMix) -> f64 {
         "sha512 compress: fixed vs random block",
         samples,
         rng,
-        |c, i| {
+        &blocks,
+        |input| {
             let mut state = SHA512_IV;
-            probe_compress512(black_box(&mut state), black_box(&blocks[c][i]));
+            probe_compress512(black_box(&mut state), black_box(input));
             black_box(state);
         },
     ));
@@ -162,9 +191,10 @@ fn compression_tests(samples: usize, rng: &mut SplitMix) -> f64 {
         "sha512 compress portable: fixed vs random",
         samples,
         rng,
-        |c, i| {
+        &blocks,
+        |input| {
             let mut state = SHA512_IV;
-            probe_compress512_portable(black_box(&mut state), black_box(&blocks[c][i]));
+            probe_compress512_portable(black_box(&mut state), black_box(input));
             black_box(state);
         },
     ))
@@ -175,7 +205,7 @@ fn main() {
         .nth(1)
         .and_then(|a| a.parse().ok())
         .unwrap_or(DEFAULT_SAMPLES);
-    let dit = std::env::args().nth(2).is_some_and(|a| a == "dit");
+    let dit = std::env::args().nth(2).is_none_or(|a| a != "nodit");
     let _dit = dit.then(ecc_field::dit::Guard::set);
     let mut rng = SplitMix(0x6475_6465_6374);
     println!("{samples} samples per test, threshold |t| > {THRESHOLD}, DIT held: {dit}");

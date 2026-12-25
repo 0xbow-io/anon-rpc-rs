@@ -42,3 +42,4 @@ ct-wipe = { version = "=0.1.0-alpha.0", path = "../../../ct/crates/wipe", defaul
 aes-gcm = { package = "provisional-aes-gcm", path = "../aes-gcm", features = ["kat"] }
 chacha20-poly1305 = { package = "provisional-chacha20-poly1305", path = "../chacha20-poly1305", features = ["kat"] }
 ct-hex = { path = "../../../ct/crates/hex", version = "0.1.0-alpha.0" }
+ecc-field = { path = "../../../ecc/crates/field" }
