@@ -144,7 +144,7 @@ def execBlock (bytes : List Nat) (start top cap : Nat) (L O M : Nat → Cell) (F
   let p1 := top - logs.1
   let p2 := p1 - logs.2.1
   let p3 := p2 - logs.2.2
-  if p3 < start then none
+  if top < start + logs.1 + logs.2.1 + logs.2.2 then none
   else
     let states := (F.1 + bitsBelow bytes top logs.1, F.2.1 + bitsBelow bytes p1 logs.2.1,
       F.2.2 + bitsBelow bytes p2 logs.2.2)

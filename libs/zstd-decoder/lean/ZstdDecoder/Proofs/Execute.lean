@@ -1057,8 +1057,8 @@ theorem execute_spec (self : Blocks) (bits : Bits) (a : Std.Array Std.U8 3#usize
       simp only []
       rw [show bits.at.val - lb.val - ob.val - rb.val = b3.at.val by omega]
       by_cases hlt : b3.at.val < bits.start.val
-      · rw [if_pos hlt, if_pos hlt]
-      · rw [if_neg hlt, if_neg hlt]
+      · rw [if_pos hlt, if_pos (by omega)]
+      · rw [if_neg hlt, if_neg (by omega)]
         have hR0 : Reads bits := ⟨by omega, hend, hgd'⟩
         have hR1 : Reads b1 := ⟨by omega, by rw [hf1]; omega, by rw [hf1]; omega⟩
         have hR2 : Reads b2 := ⟨by omega, by rw [hf2, hf1]; omega, by rw [hf2, hf1]; omega⟩
