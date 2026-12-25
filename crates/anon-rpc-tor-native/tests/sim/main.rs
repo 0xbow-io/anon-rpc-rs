@@ -241,6 +241,20 @@ fn every_canary_is_caught() {
     );
 }
 
+#[test]
+#[ignore = "arms a Tor client canary for the whole process: run alone, with --test-threads=1"]
+fn the_padding_canaries_reach_a_native_seed() {
+    for name in ["client-never-pads", "client-pad-ignores-traffic"] {
+        anon_rpc_tor::sim::arm(Some(name));
+        let caught = SEEDS
+            .iter()
+            .find(|&&seed| matches!(judged(seed, plan(seed), None).1, Verdict::Fail(_)));
+        anon_rpc_tor::sim::arm(None);
+        let seed = caught.unwrap_or_else(|| panic!("no native seed catches {name}"));
+        println!("canary {name}: caught by native seed {seed}");
+    }
+}
+
 type Mutation = (&'static str, fn(&mut Outcome));
 
 const SPAN_MUTATIONS: [Mutation; 3] = [

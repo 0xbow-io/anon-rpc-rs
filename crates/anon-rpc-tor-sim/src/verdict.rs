@@ -717,10 +717,13 @@ fn check_warm(outcome: &Outcome) -> Result<(), String> {
         outcome.observed.warm_events.iter().any(
             |event| matches!(event, Event::DirRequest { path, .. } if path.contains("consensus")),
         );
-    if refetched {
-        return Err(String::from(
-            "the warm start fetched a consensus it had stored",
-        ));
+    let corrupt = plan.fault == Fault::CorruptConsensus;
+    if refetched != corrupt {
+        return Err(String::from(if corrupt {
+            "the warm start kept a stored consensus that does not parse"
+        } else {
+            "the warm start fetched a consensus it had stored"
+        }));
     }
     if outcome.observed.warm_refetched > 0 {
         return Err(format!(
@@ -1312,7 +1315,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| {
         check_progress(
             &outcome.observed.progress,
-            outcome.plan.fault == Fault::ClockSkew,
+            matches!(outcome.plan.fault, Fault::ClockSkew | Fault::ToleratedSkew),
         )
     });
     match checked {

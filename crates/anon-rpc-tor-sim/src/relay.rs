@@ -305,6 +305,7 @@ pub struct Network {
     pub now_s: u64,
     pub now_ms: u64,
     pub pad_window_ms: (u64, u64),
+    pub pad_slack_ms: u64,
     pub padding: PaddingLog,
     pub dir: DirService,
     pub events: Vec<Event>,
@@ -333,6 +334,7 @@ impl Network {
                 u64::from(anon_rpc_tor::client::ITO_LOW_MS_DEFAULT),
                 u64::from(anon_rpc_tor::client::ITO_HIGH_MS_DEFAULT),
             ),
+            pad_slack_ms: PAD_SLACK_MS,
             padding: PaddingLog::default(),
             dir: DirService::default(),
             events: Vec::new(),
@@ -447,7 +449,7 @@ impl Network {
             return;
         };
         let gap_ms = self.now_ms.saturating_sub(last_ms);
-        if gap_ms > high_ms + PAD_SLACK_MS {
+        if gap_ms > high_ms + self.pad_slack_ms {
             self.padding.faults.push(format!(
                 "relay {}: a channel with user circuits was silent for {gap_ms} ms from {last_ms} ms, past nf_ito_high {high_ms} ms",
                 link.relay
@@ -469,7 +471,7 @@ impl Network {
                         "relay {}: padding at {} ms on a channel that carries no user circuit",
                         link.relay, self.now_ms
                     ));
-                } else if gap_ms + PAD_SLACK_MS < low_ms {
+                } else if gap_ms + self.pad_slack_ms < low_ms {
                     self.padding.faults.push(format!(
                         "relay {}: padding at {} ms, {gap_ms} ms after the last cell, under nf_ito_low {low_ms} ms",
                         link.relay, self.now_ms

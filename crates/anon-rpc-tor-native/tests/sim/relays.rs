@@ -25,6 +25,8 @@ pub struct MutedLink {
     pub closed_ms: Option<u64>,
 }
 
+const POLLED_PAD_SLACK_MS: u64 = 500;
+
 pub struct Relays {
     pub net: Network,
     pub muted_links: Vec<MutedLink>,
@@ -43,6 +45,8 @@ impl Relays {
         clock: Arc<dyn Net>,
         muted: Option<usize>,
     ) -> Relays {
+        let mut net = net;
+        net.pad_slack_ms = POLLED_PAD_SLACK_MS;
         Relays {
             net,
             muted_links: Vec::new(),
@@ -60,7 +64,8 @@ impl Relays {
     }
 
     pub fn poll(&mut self, cx: &mut Context<'_>) {
-        self.net.now_s = NOW_S + self.clock.now_ms() / 1_000;
+        self.net.now_ms = self.clock.now_ms();
+        self.net.now_s = NOW_S + self.net.now_ms / 1_000;
         let due = self
             .refreshed
             .as_ref()
@@ -79,6 +84,13 @@ impl Relays {
             }
         }
         cx.waker().wake_by_ref();
+    }
+
+    pub fn judge_silence(&mut self) {
+        self.net.now_ms = self.clock.now_ms();
+        for served in &self.links {
+            self.net.judge_silence(&served.link);
+        }
     }
 
     pub fn cut_all(&mut self) {

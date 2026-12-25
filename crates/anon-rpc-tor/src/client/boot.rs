@@ -503,7 +503,8 @@ pub(super) fn judge(
         Err(_) => return Verdict::Rejected(Kind::TorDirectoryError),
     }
     if consensus.check_lifetime(now_s).is_err() && !sim_canary!("client-skip-lifetime") {
-        let skewed = skew.magnitude_ms() > SKEW_NOTEWORTHY_MS;
+        let skewed = skew.magnitude_ms() > SKEW_NOTEWORTHY_MS
+            && !sim_canary!("client-skew-reads-directory-error");
         return Verdict::Rejected(if skewed {
             Kind::ClockSkew
         } else {
@@ -663,15 +664,21 @@ impl<T: Transport> Client<T> {
         };
         let (consensus, elapsed_ms) = loading.fetch(self.now.mono_ms);
         self.enter("load-state", elapsed_ms, Phase::Consensus(consensus));
-        if let Some(text) = self.boot.pending_consensus.take()
-            && let Verdict::Accepted(net) = self.judge_consensus(&text)
-        {
-            if sim_canary!("client-keeps-loaded-consensus-text") {
-                self.boot.consensus_text = text;
-            } else {
-                drop(text);
+        if let Some(text) = self.boot.pending_consensus.take() {
+            match self.judge_consensus(&text) {
+                Verdict::Accepted(net) => {
+                    if sim_canary!("client-keeps-loaded-consensus-text") {
+                        self.boot.consensus_text = text;
+                    } else {
+                        drop(text);
+                    }
+                    return self.install(net);
+                }
+                Verdict::Rejected(kind) if sim_canary!("client-bad-stored-consensus-blocks") => {
+                    return self.boot_block(kind, "the stored consensus is unusable");
+                }
+                _ => {}
             }
-            return self.install(net);
         }
         self.fetch_doc(Doc::Consensus);
     }

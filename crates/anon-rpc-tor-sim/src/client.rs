@@ -63,6 +63,7 @@ pub const OPEN_END_SLACK_MS: u64 = 1_000;
 pub const WAIT_STATUS: &str = "waiting to retry the directory: ";
 const STALE_REASONS_MAX: usize = 16;
 pub const SKEW_S: u64 = 4 * 24 * 3_600;
+pub const TOLERATED_SLOW_S: u64 = 12 * 3_600;
 pub const VALID_AFTER_S: u64 = NOW_S - NOW_S % 3_600;
 pub const REFRESH_VALID_AFTER_S: u64 = VALID_AFTER_S + 2 * 3_600;
 pub const REFRESH_WALL_S: u64 = VALID_AFTER_S + dirauth::CONSENSUS_LIFETIME_S - 60;
@@ -110,8 +111,10 @@ pub enum Fault {
     MitmTls { relay: usize },
     BrokenTls { relay: usize },
     ClockSkew,
+    ToleratedSkew,
     ObsoleteSoftware,
     CorruptState,
+    CorruptConsensus,
     PermissionDenied,
     CacheReadFailed,
     FullDisk,
@@ -637,6 +640,23 @@ pub fn torn_append_plan(seed: u64) -> Plan {
         warm: Warm::Everything,
         refresh: true,
         onion: None,
+        ..drawn_plan(seed)
+    }
+}
+
+pub fn skew_plan(seed: u64, fault: Fault) -> Plan {
+    Plan {
+        fault,
+        warm: Warm::Cold,
+        refresh: false,
+        ..drawn_plan(seed)
+    }
+}
+
+pub fn corrupt_consensus_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::CorruptConsensus,
+        warm: Warm::Everything,
         ..drawn_plan(seed)
     }
 }
@@ -1271,6 +1291,11 @@ impl Fs {
             (Fault::PermissionDenied, Key::Guards) => Err(StorageError::Permission),
             (Fault::CacheReadFailed, Key::Consensus) => Err(StorageError::AccessFailed),
             (Fault::CorruptState, Key::Guards) => Ok(b"not a guard state file\n"),
+            (Fault::CorruptConsensus, Key::Consensus) => self
+                .files
+                .get(&key)
+                .map(|file| file.get(..file.len() / 2).unwrap_or_default())
+                .ok_or(StorageError::Missing),
             _ => self
                 .files
                 .get(&key)
@@ -1335,8 +1360,8 @@ pub struct Driver {
     rng: Drbg,
     transcript: Sha256,
     mono_ms: u64,
-    wall_offset_s: u64,
-    relay_offset_s: u64,
+    wall_offset_s: i64,
+    relay_offset_s: i64,
     wake_ms: Option<u64>,
     refused: BTreeSet<usize>,
     pub observed: Observed,
@@ -1377,9 +1402,9 @@ struct Reading {
     paced: bool,
 }
 
-fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
+fn now(mono_ms: u64, wall_offset_s: i64) -> Now {
     Now {
-        wall_s: NOW_S + wall_offset_s + mono_ms / 1_000,
+        wall_s: NOW_S.saturating_add_signed(wall_offset_s) + mono_ms / 1_000,
         mono_ms,
     }
 }
@@ -1394,10 +1419,11 @@ fn refused(plan: &Plan) -> BTreeSet<usize> {
 
 impl Driver {
     fn new(seed: u64, plan: &Plan, world: World, files: BTreeMap<Key, Vec<u8>>) -> Self {
-        let wall_offset_s = if plan.fault == Fault::ClockSkew {
-            SKEW_S
-        } else {
-            0
+        let skew_s = |s: u64| i64::try_from(s).expect("days fit in i64");
+        let wall_offset_s = match plan.fault {
+            Fault::ClockSkew => skew_s(SKEW_S),
+            Fault::ToleratedSkew => -skew_s(TOLERATED_SLOW_S),
+            _ => 0,
         };
         let mut entropy = [0u8; anon_rpc_tor::rng::SEED_LEN];
         seeded(seed, b"client-entropy").fill(&mut entropy);
@@ -2411,7 +2437,9 @@ impl Driver {
         let newer = self.refreshed_docs(plan, &dropped);
         self.observed.refresh_dropped = dropped;
         self.net.dir.docs = newer.clone();
-        self.wall_offset_s = REFRESH_WALL_S.saturating_sub(NOW_S + self.mono_ms / 1_000);
+        self.wall_offset_s =
+            i64::try_from(REFRESH_WALL_S.saturating_sub(NOW_S + self.mono_ms / 1_000))
+                .expect("the refresh offset fits in i64");
         self.relay_offset_s = self.wall_offset_s;
         let settled = |driver: &Self| {
             driver.observed.spans[spans_from..].iter().any(|span| {

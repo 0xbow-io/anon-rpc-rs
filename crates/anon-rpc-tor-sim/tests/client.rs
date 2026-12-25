@@ -84,6 +84,18 @@ const TORN_APPEND_SEEDS: &[u64] = &[3, 5];
 
 const LARGE_ONION_SEEDS: &[u64] = &[0, 1];
 
+const CORRUPT_CONSENSUS_SEEDS: &[u64] = &[0, 1];
+
+const SKEW_SEEDS: &[u64] = &[0, 1];
+const SKEW_FAULTS: [Fault; 1] = [Fault::ToleratedSkew];
+
+fn skew_fails(seed: u64) -> bool {
+    SKEW_FAULTS.iter().any(|&fault| {
+        let outcome = client::run_plan(seed, client::skew_plan(seed, fault));
+        matches!(verdict(&outcome), Verdict::Fail(_))
+    })
+}
+
 const PADDING_TIE_SEEDS: &[u64] = &[3, 13];
 
 const PREEMPTIVE_SEEDS: &[u64] = &[0, 1, 2];
@@ -161,6 +173,11 @@ fn silent_exit_fails(seed: u64) -> bool {
 
 fn torn_append_fails(seed: u64) -> bool {
     let outcome = client::run_plan(seed, client::torn_append_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
+fn corrupt_consensus_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::corrupt_consensus_plan(seed));
     matches!(verdict(&outcome), Verdict::Fail(_))
 }
 
@@ -307,6 +324,20 @@ fn special_worlds_pass() {
             panic!("torn append seed {seed}: {:?}", verdict(&outcome));
         };
     }
+    for &seed in SKEW_SEEDS {
+        for fault in SKEW_FAULTS {
+            let outcome = client::run_plan(seed, client::skew_plan(seed, fault));
+            let Verdict::Pass(_) = verdict(&outcome) else {
+                panic!("skew seed {seed} {fault:?}: {:?}", verdict(&outcome));
+            };
+        }
+    }
+    for &seed in CORRUPT_CONSENSUS_SEEDS {
+        let outcome = client::run_plan(seed, client::corrupt_consensus_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("corrupt consensus seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
     for &seed in LARGE_ONION_SEEDS {
         let outcome = client::run_plan(seed, client::large_onion_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
@@ -392,6 +423,12 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                     .find(|&&seed| torn_append_fails(seed))
             })
             .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)))
+            .or_else(|| SKEW_SEEDS.iter().find(|&&seed| skew_fails(seed)))
+            .or_else(|| {
+                CORRUPT_CONSENSUS_SEEDS
+                    .iter()
+                    .find(|&&seed| corrupt_consensus_fails(seed))
+            })
             .or_else(|| {
                 SLOWER_SEEDS
                     .iter()
@@ -435,6 +472,11 @@ fn stream_checks_catch() -> Option<&'static u64> {
             BACKLOG_SEEDS
                 .iter()
                 .find(|&&seed| backlog_check(seed).is_err())
+        })
+        .or_else(|| {
+            HANG_UP_SEEDS
+                .iter()
+                .find(|&&seed| hang_up_check(seed).is_err())
         })
 }
 
@@ -785,33 +827,40 @@ fn a_stream_that_joins_a_backlog_waits_one_turn() {
 
 const HANG_UP_SEEDS: &[u64] = &[0, 1, 2];
 
+fn hang_up_check(seed: u64) -> Result<(), String> {
+    let outcome = client::run_plan(seed, client::guard_hangs_up_plan(seed));
+    let observed = &outcome.observed;
+    let cut = observed
+        .opened
+        .values()
+        .filter(|stream| observed.ended.contains_key(&stream.0))
+        .count();
+    let clean = observed
+        .ended
+        .values()
+        .filter(|kind| kind.is_none())
+        .count();
+    println!(
+        "hang-up seed {seed}: {} opened, {cut} cut by the hang-up, {clean} ended clean",
+        observed.opened.len()
+    );
+    if cut == 0 {
+        return Err(format!(
+            "hang-up seed {seed}: no stream was open at the hang-up"
+        ));
+    }
+    if clean != 0 {
+        return Err(format!(
+            "hang-up seed {seed}: a lost link read as a clean end"
+        ));
+    }
+    Ok(())
+}
+
 #[test]
 fn a_guard_that_hangs_up_resets_every_open_stream_with_a_kind() {
     for &seed in HANG_UP_SEEDS {
-        let outcome = client::run_plan(seed, client::guard_hangs_up_plan(seed));
-        let observed = &outcome.observed;
-        let cut = observed
-            .opened
-            .values()
-            .filter(|stream| observed.ended.contains_key(&stream.0))
-            .count();
-        let clean = observed
-            .ended
-            .values()
-            .filter(|kind| kind.is_none())
-            .count();
-        println!(
-            "hang-up seed {seed}: {} opened, {cut} cut by the hang-up, {clean} ended clean",
-            observed.opened.len()
-        );
-        assert!(
-            cut > 0,
-            "hang-up seed {seed}: no stream was open at the hang-up"
-        );
-        assert_eq!(
-            clean, 0,
-            "hang-up seed {seed}: a lost link read as a clean end"
-        );
+        hang_up_check(seed).unwrap_or_else(|failure| panic!("{failure}"));
     }
 }
 
