@@ -19,7 +19,7 @@ impl VerifiedDirectory {
         microdescs: &str,
         now_s: u64,
     ) -> Result<Self, Kind> {
-        let mut net = match judge(consensus, certs, authorities, now_s, Skew::None) {
+        let mut net = match judge(consensus, certs, authorities, now_s, Skew::None, false) {
             Verdict::Accepted(net) => net,
             Verdict::NeedCerts(_) => return Err(Kind::TorDirectoryError),
             Verdict::Rejected(kind) => return Err(kind),
@@ -35,7 +35,7 @@ impl VerifiedDirectory {
         certs: &str,
         now_s: u64,
     ) -> Result<Self, Kind> {
-        let mut net = match judge(consensus, certs, authorities, now_s, Skew::None) {
+        let mut net = match judge(consensus, certs, authorities, now_s, Skew::None, false) {
             Verdict::Accepted(net) => net,
             Verdict::NeedCerts(_) => return Err(Kind::TorDirectoryError),
             Verdict::Rejected(kind) => return Err(kind),

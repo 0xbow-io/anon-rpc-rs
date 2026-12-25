@@ -261,6 +261,11 @@ impl Ready {
     }
 }
 
+#[derive(Default)]
+struct SkewSeen {
+    untimely_certs: bool,
+}
+
 pub(crate) struct Boot {
     phase: Phase,
     pub(crate) net: Option<NetDir>,
@@ -279,6 +284,7 @@ pub(crate) struct Boot {
     pub(super) attempt_failure: Option<Kind>,
     conn: ConnStatus,
     skew: Skew,
+    skew_seen: SkewSeen,
     pub(super) announced: bool,
     usable: bool,
     in_use: Option<DirStatus>,
@@ -307,6 +313,7 @@ impl Boot {
             attempt_failure: None,
             conn: ConnStatus::Unknown,
             skew: Skew::None,
+            skew_seen: SkewSeen::default(),
             announced: false,
             usable: false,
             in_use: None,
@@ -467,12 +474,25 @@ fn verified_certs<'a>(
         .collect()
 }
 
+fn untimely_certs(text: &str, authorities: &[[u8; 20]], now_s: u64) -> bool {
+    dir::authcerts(text)
+        .filter_map(|document| document.parsed.ok())
+        .take(CERTS_MAX)
+        .any(|cert: AuthCert<'_>| {
+            matches!(
+                cert.verify_by(now_s, authorities),
+                Err(VerifyError::NotYetValid | VerifyError::Expired)
+            )
+        })
+}
+
 pub(super) fn judge(
     text: &str,
     certs_text: &str,
     authorities: &[[u8; 20]],
     now_s: u64,
     skew: Skew,
+    untimely: bool,
 ) -> Verdict {
     let Ok(consensus) = Consensus::parse(text) else {
         return Verdict::Rejected(Kind::TorDirectoryError);
@@ -481,6 +501,13 @@ pub(super) fn judge(
     match consensus.verify_signatures_by(&certs, authorities) {
         Ok(()) => {}
         Err(_) if sim_canary!("client-skip-signatures") => {}
+        Err(VerifyError::InsufficientSignatures { .. })
+            if skew.magnitude_ms() > SKEW_NOTEWORTHY_MS
+                && untimely
+                && !sim_canary!("client-slow-clock-waits-for-certs") =>
+        {
+            return Verdict::Rejected(Kind::ClockSkew);
+        }
         Err(VerifyError::InsufficientSignatures { .. }) => {
             let missing: Vec<([u8; 20], [u8; 20])> = consensus
                 .signatures
@@ -893,6 +920,7 @@ impl<T: Transport> Client<T> {
             &self.config.authorities,
             now_s,
             skew,
+            self.boot.skew_seen.untimely_certs,
         )
     }
 
@@ -947,6 +975,7 @@ impl<T: Transport> Client<T> {
                 .iter()
                 .map(|cert| (cert.identity(), cert.signing_key_digest()))
                 .collect();
+        self.boot.skew_seen.untimely_certs |= untimely_certs(text, &authorities, now_s);
         let mut added = String::new();
         for cert in verified_certs(text, &authorities, now_s) {
             if !known.contains(&(cert.identity(), cert.signing_key_digest())) {

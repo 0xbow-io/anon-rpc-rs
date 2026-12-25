@@ -430,6 +430,12 @@ while let Some(output) = client.poll_output() {
   `ClockSkew`, as it does before the directory is usable. Each open then
   ends at once with `ClockSkew`, not after its 60 seconds. Once a channel
   has opened, such a failure ends only that channel.
+- On a clock days slow, the authority certificates aren't valid yet and
+  are dropped, so the consensus lacks signatures. When a fetched
+  certificate failed only its time check and the channels show a skew of
+  more than fifteen minutes, bootstrap blocks with `ClockSkew` rather
+  than waiting with `TorDirectoryError`. No certificate or signature is
+  ever accepted on that account.
 - Guard state that doesn't decode blocks bootstrap with
   `PersistentStateCorrupted`; build times that don't decode load as an
   empty history. A failed read maps to `FsPermissions`,
