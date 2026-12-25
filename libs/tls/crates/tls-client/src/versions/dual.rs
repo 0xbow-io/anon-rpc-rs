@@ -1,11 +1,14 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
+mod step;
+
+use self::step::Step;
 use super::hello;
 use crate::checks;
 use crate::client::{self as proven, Config, OwnedName, ServerName, Status};
-use crate::connection::Connection;
 use crate::connection::resume::{self as conn_resume, Sent};
+use crate::connection::{Connection, drop_front};
 use crate::error::{AlertDescription, Error, Reason};
 use crate::group::{KeyShare, MAX_CLIENT_SHARE, NamedGroup};
 use crate::handshake::resume::{self as hs_resume, Drawn, Retry};
@@ -21,31 +24,33 @@ use crate::schedule;
 use crate::suite::CipherSuite;
 use crate::tls12::CipherSuite12;
 use crate::tls12::connection::Connection12;
-use crate::tls12::handshake::{MAX_GROUPS_12, MAX_SUITES_12, Offer12};
+use crate::tls12::handshake::{MAX_GROUPS_12, MAX_SUITES_12, Offer12, Schemes};
 use crate::transcript;
 use crate::verify::{self, Authenticator};
 
 const CCS_RECORD: [u8; 6] = [20, 3, 3, 0, 1, 1];
 const _: () = assert!(ecdhe_groups() <= MAX_GROUPS_12);
 
-const fn ecdhe(group: NamedGroup) -> bool {
-    group.parts().mlkem.is_none()
+const fn ecdhe(g: NamedGroup) -> bool {
+    g.parts().mlkem.is_none()
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "evaluated at compile time, where an index out of range fails the build"
+)]
 const fn ecdhe_groups() -> usize {
     let mut n = 0;
-    let mut rest: &[NamedGroup] = &NamedGroup::ALL;
-    // Bound: each turn drops one of the `NamedGroup::ALL.len()` groups.
-    while let [group, tail @ ..] = rest {
-        if ecdhe(*group) {
+    let mut i = 0;
+    // Bound: one pass per group of `NamedGroup::ALL`.
+    while i < NamedGroup::ALL.len() {
+        if ecdhe(NamedGroup::ALL[i]) {
             n += 1;
         }
-        rest = tail;
+        i += 1;
     }
     n
 }
-
-type Step<'c, P, V> = fn(&mut Dual<'c, P, V>, &[u8]) -> Result<usize, Error>;
 
 struct Hello<P: Provider> {
     out: Vec<u8>,
@@ -68,24 +73,47 @@ enum Phase<P: Provider> {
     Closed(Vec<u8>),
 }
 
-pub(super) struct Dual<'c, P: Provider, V> {
+pub(super) struct Core<'c, P: Provider, V> {
     provider: &'c P,
     config: Config<'c, V>,
     server: OwnedName,
     phase: Phase<P>,
+}
+
+pub(super) struct Dual<'c, P: Provider, V> {
+    pub(super) core: Core<'c, P, V>,
     step: Step<'c, P, V>,
+}
+
+fn offers_aead(suites: &[CipherSuite], s: CipherSuite12) -> bool {
+    let mut found = false;
+    let mut i = 0;
+    // Bound: one pass per offered suite.
+    while i < suites.len() {
+        if let Some(t) = suites.get(i)
+            && t.aead() == s.aead()
+        {
+            found = true;
+        }
+        i += 1;
+    }
+    found
 }
 
 fn suites_12(suites: &[CipherSuite]) -> ([u16; MAX_SUITES_12], usize) {
     let mut out = [0u16; MAX_SUITES_12];
     let mut n = 0;
-    for s in CipherSuite12::ALL {
-        if suites.iter().any(|t| t.aead() == s.aead())
+    let mut i = 0;
+    // Bound: one pass per TLS 1.2 suite.
+    while i < MAX_SUITES_12 {
+        if let Some(s) = CipherSuite12::ALL.get(i)
+            && offers_aead(suites, *s)
             && let Some(slot) = out.get_mut(n)
         {
             *slot = s.code();
             n += 1;
         }
+        i += 1;
     }
     (out, n)
 }
@@ -93,11 +121,17 @@ fn suites_12(suites: &[CipherSuite]) -> ([u16; MAX_SUITES_12], usize) {
 fn groups_12(groups: &[NamedGroup]) -> ([u16; MAX_GROUPS_12], usize) {
     let mut out = [0u16; MAX_GROUPS_12];
     let mut n = 0;
-    for g in groups.iter().filter(|g| ecdhe(**g)) {
-        if let Some(slot) = out.get_mut(n) {
+    let mut i = 0;
+    // Bound: one pass per configured group.
+    while i < groups.len() {
+        if let Some(g) = groups.get(i)
+            && ecdhe(*g)
+            && let Some(slot) = out.get_mut(n)
+        {
             *slot = g.code();
             n += 1;
         }
+        i += 1;
     }
     (out, n)
 }
@@ -142,7 +176,7 @@ fn start<P: Provider, V: Authenticator<P>>(
     let mut out = Vec::new();
     push_record(&mut out, ContentType::Handshake, 0x0301, &first)?;
     let groups = groups.get(..n_groups).unwrap_or_default();
-    let mut offer_12 = Offer12::new(offer.random, suites, groups, &verify::OFFERED_SCHEMES);
+    let mut offer_12 = Offer12::new(offer.random, suites, groups, Schemes::Offered);
     offer_12.server_name = env.server.dns().is_some();
     Ok(Hello {
         out,
@@ -151,6 +185,29 @@ fn start<P: Provider, V: Authenticator<P>>(
         offer_12,
         inbox: Inbox::new(),
     })
+}
+
+fn advance<P: PrfProvider, V: Authenticator<P>>(
+    env: &Env<'_, '_, P, V>,
+    mut h: Hello<P>,
+    data: &[u8],
+) -> (Phase<P>, usize) {
+    let (taken, used) = h.inbox.take(data);
+    let phase = match taken {
+        Taken::More => Phase::Hello(h),
+        Taken::Decide(v) => decide(env, h, v),
+        Taken::Fail(e) => fail(h.out, e),
+    };
+    (phase, used)
+}
+
+fn failure<P: Provider>(phase: &Phase<P>) -> Option<Error> {
+    match phase {
+        Phase::Tls13(c) => c.error(),
+        Phase::Tls12(c) => c.error(),
+        Phase::Failed(e, _) => Some(*e),
+        Phase::Hello(_) | Phase::Closed(_) => None,
+    }
 }
 
 fn fail<P: Provider>(mut out: Vec<u8>, e: Error) -> Phase<P> {
@@ -214,14 +271,16 @@ fn retried<P: Provider, V: Authenticator<P>>(
     h: Hello<P>,
     out: &mut Vec<u8>,
 ) -> Result<State<P>, Error> {
-    let msg = first_message(&h.inbox.hs)?.ok_or_else(Error::decode)?;
+    let Some(msg) = first_message(&h.inbox.hs)? else {
+        return Err(Error::decode());
+    };
     let hrr = messages::decode_server_hello(msg.get(4..).unwrap_or_default())?;
     let mut offer = h.drawn.offer;
     let req = checks::check_hello_retry_request(&hs_resume::offer(&offer), &hrr)?;
-    let Some(suite) = CipherSuite::from_code(req.cipher_suite) else {
+    let Some(chosen) = CipherSuite::from_code(req.cipher_suite) else {
         return Err(Error::illegal(Reason::CipherSuite));
     };
-    let mut running = transcript::after_retry(env.p, suite.hash(), &h.first, msg);
+    let mut running = transcript::after_retry(env.p, chosen.hash(), &h.first, msg);
     let suites = h.offer_12.suites();
     let mut fresh = [0u8; MAX_CLIENT_SHARE];
     let (second, shares) = if let Some(code) = req.group {
@@ -260,6 +319,26 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> Dual<'c, P, V> {
         server: ServerName<'_>,
         cached: Option<NamedGroup>,
     ) -> Result<Self, Error> {
+        Ok(Self {
+            core: Core::new(provider, config, server, cached)?,
+            step: Step::of(),
+        })
+    }
+}
+
+impl<P: Provider, V: Authenticator<P>> Dual<'_, P, V> {
+    pub(super) fn input(&mut self, data: &[u8]) -> Result<usize, Error> {
+        self.step.call(&mut self.core, data)
+    }
+}
+
+impl<'c, P: PrfProvider, V: Authenticator<P>> Core<'c, P, V> {
+    pub(super) fn new(
+        provider: &'c P,
+        config: Config<'c, V>,
+        server: ServerName<'_>,
+        cached: Option<NamedGroup>,
+    ) -> Result<Self, Error> {
         if !proven::protocols_are_valid(config.alpn) || !server.is_valid() {
             return Err(Error::Config);
         }
@@ -275,7 +354,6 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> Dual<'c, P, V> {
             config,
             server: OwnedName::new(server),
             phase: Phase::Hello(hello),
-            step: Self::step,
         })
     }
 
@@ -294,34 +372,25 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> Dual<'c, P, V> {
             Phase::Failed(e, _) => return Err(*e),
             Phase::Closed(_) => return Err(Error::Closed),
         }
-        let Phase::Hello(mut h) = core::mem::replace(&mut self.phase, Phase::Closed(Vec::new()))
-        else {
+        let Phase::Hello(h) = core::mem::replace(&mut self.phase, Phase::Closed(Vec::new())) else {
             return Err(Error::Closed);
         };
-        let (taken, used) = h.inbox.take(data);
-        self.phase = match taken {
-            Taken::More => Phase::Hello(h),
-            Taken::Decide(v) => decide(&env, h, v),
-            Taken::Fail(e) => fail(h.out, e),
-        };
+        let (phase, used) = advance(&env, h, data);
+        self.phase = phase;
         let rest = data.get(used..).unwrap_or_default();
         let more = match &mut self.phase {
             Phase::Tls13(c) if !rest.is_empty() && c.error().is_none() => c.input(&env, rest)?,
             Phase::Tls12(c) if !rest.is_empty() && c.error().is_none() => c.input(&env, rest)?,
             _ => 0,
         };
-        match self.error() {
+        match failure(&self.phase) {
             Some(e) => Err(e),
             None => Ok(used + more),
         }
     }
 }
 
-impl<'c, P: Provider, V: Authenticator<P>> Dual<'c, P, V> {
-    pub(super) fn input(&mut self, data: &[u8]) -> Result<usize, Error> {
-        (self.step)(self, data)
-    }
-
+impl<'c, P: Provider, V: Authenticator<P>> Core<'c, P, V> {
     pub(super) fn output(&self) -> &[u8] {
         match &self.phase {
             Phase::Hello(h) => &h.out,
@@ -335,11 +404,11 @@ impl<'c, P: Provider, V: Authenticator<P>> Dual<'c, P, V> {
         match &mut self.phase {
             Phase::Hello(h) => {
                 assert!(n <= h.out.len(), "consumes only what was output");
-                h.out.drain(..n);
+                drop_front(&mut h.out, n);
             }
             Phase::Failed(_, out) | Phase::Closed(out) => {
                 assert!(n <= out.len(), "consumes only what was output");
-                out.drain(..n);
+                drop_front(out, n);
             }
             Phase::Tls13(c) => c.consume_output(n),
             Phase::Tls12(c) => c.consume_output(n),
@@ -373,12 +442,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Dual<'c, P, V> {
     }
 
     pub(super) fn error(&self) -> Option<Error> {
-        match &self.phase {
-            Phase::Tls13(c) => c.error(),
-            Phase::Tls12(c) => c.error(),
-            Phase::Failed(e, _) => Some(*e),
-            Phase::Hello(_) | Phase::Closed(_) => None,
-        }
+        failure(&self.phase)
     }
 
     pub(super) fn version(&self) -> Option<u16> {
@@ -427,15 +491,17 @@ impl<'c, P: Provider, V: Authenticator<P>> Dual<'c, P, V> {
             Phase::Tls12(c) if c.connected().is_some() => return Err(Error::Config),
             _ => return Err(Error::Closed),
         };
-        schedule::exporter(
+        match schedule::exporter(
             self.provider,
             c.suite.hash(),
             &c.exporter,
             label,
             context,
             out,
-        )
-        .map_err(|schedule::LabelError| Error::Config)
+        ) {
+            Ok(()) => Ok(()),
+            Err(schedule::LabelError) => Err(Error::Config),
+        }
     }
 
     pub(super) fn read(&mut self, out: &mut [u8]) -> Result<usize, Error> {

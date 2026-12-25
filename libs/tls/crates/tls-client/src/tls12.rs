@@ -50,7 +50,15 @@ impl CipherSuite12 {
     }
 
     pub fn from_code(c: u16) -> Option<Self> {
-        Self::ALL.into_iter().find(|s| s.code() == c)
+        match c {
+            0xc02c => Some(Self::EcdheEcdsaAes256GcmSha384),
+            0xc02b => Some(Self::EcdheEcdsaAes128GcmSha256),
+            0xcca9 => Some(Self::EcdheEcdsaChaCha20Poly1305Sha256),
+            0xc030 => Some(Self::EcdheRsaAes256GcmSha384),
+            0xc02f => Some(Self::EcdheRsaAes128GcmSha256),
+            0xcca8 => Some(Self::EcdheRsaChaCha20Poly1305Sha256),
+            _ => None,
+        }
     }
 
     pub const fn hash(self) -> HashAlg {

@@ -4,7 +4,7 @@ use super::handshake::{self as hs12, Connected12, Flight, Offer12, State12};
 use super::messages::{HANDSHAKE_HEADER_LEN, handshake_type as ht12};
 use super::record::Protection12;
 use crate::client::Status;
-use crate::connection::{MAX_EMPTY_RECORDS, MAX_POST_HANDSHAKE_PER_RECORD};
+use crate::connection::{MAX_EMPTY_RECORDS, MAX_POST_HANDSHAKE_PER_RECORD, OnPiece, drop_front};
 use crate::error::{AlertDescription, Bound, Error, Reason};
 use crate::handshake::Env;
 use crate::messages::{MAX_HANDSHAKE_MESSAGE, TLS12, handshake_type as ht};
@@ -17,6 +17,22 @@ pub const OUT_CAPACITY: usize = MAX_RECORD + 256;
 pub const NO_RENEGOTIATION: u8 = 100;
 const WARNING: u8 = 1;
 const FATAL: u8 = 2;
+
+trait OnMessage12<C> {
+    fn message(&self, c: &mut C, msg: &[u8]) -> Result<(), Error>;
+}
+
+impl<P: PrfProvider, V: Authenticator<P>> OnPiece<Connection12<P>> for Env<'_, '_, P, V> {
+    fn piece(&self, c: &mut Connection12<P>, data: &[u8]) -> Result<usize, Error> {
+        c.take(self, data)
+    }
+}
+
+impl<P: PrfProvider, V: Authenticator<P>> OnMessage12<Connection12<P>> for Env<'_, '_, P, V> {
+    fn message(&self, c: &mut Connection12<P>, msg: &[u8]) -> Result<(), Error> {
+        c.message(self, msg)
+    }
+}
 
 #[expect(
     clippy::large_enum_variant,
@@ -59,10 +75,10 @@ fn header_wanted(rx: &[u8]) -> usize {
 }
 
 pub(crate) fn message_len(hs: &[u8]) -> Result<Option<usize>, Error> {
-    let [_, a, b, c, ..] = *hs else {
+    let (Some(a), Some(b), Some(c)) = (hs.get(1), hs.get(2), hs.get(3)) else {
         return Ok(None);
     };
-    let body = (usize::from(a) << 16) | (usize::from(b) << 8) | usize::from(c);
+    let body = (usize::from(*a) << 16) | (usize::from(*b) << 8) | usize::from(*c);
     if body > MAX_HANDSHAKE_MESSAGE {
         return Err(Error::Bound(
             AlertDescription::UnexpectedMessage,
@@ -101,7 +117,7 @@ impl<P: Provider> Connection12<P> {
 
     pub(crate) fn consume_output(&mut self, n: usize) {
         assert!(n <= self.out.len(), "consumes only what was output");
-        self.out.drain(..n);
+        drop_front(&mut self.out, n);
     }
 
     pub(crate) fn status(&self) -> Status {
@@ -144,7 +160,9 @@ impl<P: Provider> Connection12<P> {
         if self.room() < HEADER_LEN + fragment.len() {
             return Err(Error::BufferFull);
         }
-        let len = u16::try_from(fragment.len()).map_err(|_| Error::BufferFull)?;
+        let Ok(len) = u16::try_from(fragment.len()) else {
+            return Err(Error::BufferFull);
+        };
         let h = Header {
             content_type: t.code(),
             version: TLS12,
@@ -170,7 +188,7 @@ impl<P: Provider> Connection12<P> {
         self.out.resize(at + HEADER_LEN + ex, 0);
         self.out.extend_from_slice(content);
         self.out.resize(at + total, 0);
-        let record = self.out.get_mut(at..).unwrap_or_default();
+        let (_, record) = self.out.split_at_mut(at);
         match w.seal(t, record, content.len()) {
             Ok(n) => {
                 assert!(n == total, "the record has the length sized for it");
@@ -220,7 +238,8 @@ impl<P: Provider> Connection12<P> {
             .rx
             .get(self.plain_at..self.plain_at + n)
             .unwrap_or_default();
-        out.get_mut(..n).unwrap_or_default().copy_from_slice(src);
+        let (dst, _) = out.split_at_mut(n);
+        dst.copy_from_slice(src);
         self.plain_at += n;
         if self.plain_at == self.plain_end {
             self.rx.clear();
@@ -280,16 +299,27 @@ impl<P: PrfProvider> Connection12<P> {
         data: &[u8],
     ) -> Result<usize, Error> {
         self.live()?;
+        match self.pieces(env, data) {
+            Ok(used) => Ok(used),
+            Err(e) => Err(self.fail(e)),
+        }
+    }
+
+    fn pieces<E: OnPiece<Self>>(&mut self, on: &E, data: &[u8]) -> Result<usize, Error> {
         let mut used = 0;
+        let mut failed = None;
         // Bound: each pass takes at least one octet of `data`.
-        while used < data.len() && self.plain_at == self.plain_end {
+        while failed.is_none() && used < data.len() && self.plain_at == self.plain_end {
             let rest = data.get(used..).unwrap_or_default();
-            match self.take(env, rest) {
+            match on.piece(self, rest) {
                 Ok(n) => used += n,
-                Err(e) => return Err(self.fail(e)),
+                Err(e) => failed = Some(e),
             }
         }
-        Ok(used)
+        match failed {
+            Some(e) => Err(e),
+            None => Ok(used),
+        }
     }
 
     fn take<V: Authenticator<P>>(
@@ -447,35 +477,50 @@ impl<P: PrfProvider> Connection12<P> {
         let mut hs = core::mem::take(&mut self.hs);
         let result = self.messages(env, &hs);
         if let Ok(done) = result {
-            hs.drain(..done);
+            drop_front(&mut hs, done);
         }
         self.hs = hs;
-        result.map(|_| ())
+        match result {
+            Ok(_) => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 
-    fn messages<V: Authenticator<P>>(
-        &mut self,
-        env: &Env<'_, '_, P, V>,
-        hs: &[u8],
-    ) -> Result<usize, Error> {
+    fn messages<E: OnMessage12<Self>>(&mut self, on: &E, hs: &[u8]) -> Result<usize, Error> {
         let mut done = 0;
         let mut count = 0;
-        // Bound: at most MAX_POST_HANDSHAKE_PER_RECORD messages of at least four octets.
-        loop {
+        let mut more = true;
+        let mut failed = None;
+        // Bound: each pass but the last takes a message of at least four octets, at most
+        // MAX_POST_HANDSHAKE_PER_RECORD of them.
+        while failed.is_none() && more {
             let rest = hs.get(done..).unwrap_or_default();
-            let Some(n) = message_len(rest)? else {
-                return Ok(done);
-            };
-            count += 1;
-            if count > MAX_POST_HANDSHAKE_PER_RECORD {
-                return Err(Error::Bound(
-                    AlertDescription::UnexpectedMessage,
-                    Bound::PostHandshakeMessages,
-                ));
+            match message_len(rest) {
+                Ok(None) => more = false,
+                Ok(Some(n)) => {
+                    count += 1;
+                    match self.counted(on, count, rest.get(..n).unwrap_or_default()) {
+                        Ok(()) => done += n,
+                        Err(e) => failed = Some(e),
+                    }
+                }
+                Err(e) => failed = Some(e),
             }
-            self.message(env, rest.get(..n).unwrap_or_default())?;
-            done += n;
         }
+        match failed {
+            Some(e) => Err(e),
+            None => Ok(done),
+        }
+    }
+
+    fn counted<E: OnMessage12<Self>>(&mut self, on: &E, n: usize, msg: &[u8]) -> Result<(), Error> {
+        if n > MAX_POST_HANDSHAKE_PER_RECORD {
+            return Err(Error::Bound(
+                AlertDescription::UnexpectedMessage,
+                Bound::PostHandshakeMessages,
+            ));
+        }
+        on.message(self, msg)
     }
 
     fn message<V: Authenticator<P>>(

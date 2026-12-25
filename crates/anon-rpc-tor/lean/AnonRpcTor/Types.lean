@@ -105,21 +105,21 @@ structure cgo.Et (D : Type _) where
   ku : aes_gcm.polyval.Uhf 8#usize
 
 /-- [anon_rpc_tor::cgo::Prf]
-    Source: 'src/cgo.rs', lines 119:0-122:1
+    Source: 'src/cgo.rs', lines 114:0-117:1
     Visibility: public -/
 structure cgo.Prf where
   k : aes_gcm.ctr.Ctr 11#usize
   b : aes_gcm.polyval.Uhf 2#usize
 
 /-- [anon_rpc_tor::cgo::Uiv]
-    Source: 'src/cgo.rs', lines 157:0-160:1
+    Source: 'src/cgo.rs', lines 152:0-155:1
     Visibility: public -/
 structure cgo.Uiv (D : Type _) where
   j : cgo.Et D
   s : cgo.Prf
 
 /-- [anon_rpc_tor::cgo::CgoState]
-    Source: 'src/cgo.rs', lines 215:0-219:1
+    Source: 'src/cgo.rs', lines 210:0-214:1
     Visibility: public -/
 structure cgo.CgoState (D : Type _) where
   uiv : cgo.Uiv D
@@ -127,14 +127,14 @@ structure cgo.CgoState (D : Type _) where
   tag : Array Std.U8 16#usize
 
 /-- [anon_rpc_tor::cgo::CgoLayer]
-    Source: 'src/cgo.rs', lines 270:0-273:1
+    Source: 'src/cgo.rs', lines 265:0-268:1
     Visibility: public -/
 structure cgo.CgoLayer where
   forward : cgo.CgoState cgo.Decrypt
   backward : cgo.CgoState cgo.Decrypt
 
 /-- [anon_rpc_tor::crypt::CryptError]
-    Source: 'src/crypt.rs', lines 51:0-55:1
+    Source: 'src/crypt.rs', lines 52:0-56:1
     Visibility: public -/
 @[discriminant isize]
 inductive crypt.CryptError where
@@ -143,39 +143,39 @@ inductive crypt.CryptError where
 | VirtualHopPresent : crypt.CryptError
 
 /-- [anon_rpc_tor::crypt::Direction]
-    Source: 'src/crypt.rs', lines 57:0-60:1 -/
+    Source: 'src/crypt.rs', lines 58:0-61:1 -/
 structure crypt.Direction where
   cipher : aes_gcm.ctr.Ctr 11#usize
   digest : sha1.Sha1
 
 /-- [anon_rpc_tor::crypt::Tor1Layer]
-    Source: 'src/crypt.rs', lines 109:0-112:1
+    Source: 'src/crypt.rs', lines 110:0-113:1
     Visibility: public -/
 structure crypt.Tor1Layer where
   forward : crypt.Direction
   backward : crypt.Direction
 
 /-- [anon_rpc_tor::onion::crypt::RunningSha3]
-    Source: 'src/onion/crypt.rs', lines 28:0-31:1 -/
+    Source: 'src/onion/crypt.rs', lines 29:0-32:1 -/
 structure onion.crypt.RunningSha3 where
   lanes : Array Std.U64 25#usize
   pos : Std.Usize
 
 /-- [anon_rpc_tor::onion::crypt::Direction]
-    Source: 'src/onion/crypt.rs', lines 108:0-111:1 -/
+    Source: 'src/onion/crypt.rs', lines 109:0-112:1 -/
 structure onion.crypt.Direction where
   cipher : aes_gcm.ctr.Ctr 15#usize
   digest : onion.crypt.RunningSha3
 
 /-- [anon_rpc_tor::onion::crypt::HsLayer]
-    Source: 'src/onion/crypt.rs', lines 168:0-171:1
+    Source: 'src/onion/crypt.rs', lines 175:0-178:1
     Visibility: public -/
 structure onion.crypt.HsLayer where
   forward : onion.crypt.Direction
   backward : onion.crypt.Direction
 
 /-- [anon_rpc_tor::crypt::ClientCrypt]
-    Source: 'src/crypt.rs', lines 164:0-169:1
+    Source: 'src/crypt.rs', lines 169:0-174:1
     Visibility: public -/
 structure crypt.ClientCrypt where
   tor1 : alloc.vec.Vec crypt.Tor1Layer

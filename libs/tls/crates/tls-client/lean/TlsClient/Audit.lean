@@ -17,6 +17,7 @@ import TlsClient.Proofs.Steps
 import TlsClient.Proofs.Client
 import TlsClient.Proofs.Authentication
 import TlsClient.Proofs.Cache
+import TlsClient.Proofs.Versions
 
 open Lean Elab Command
 
@@ -168,3 +169,22 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.CacheP.get_spec
 #print axioms TlsClient.CacheP.put_refused
 #print axioms TlsClient.CacheP.put_spec
+#print axioms TlsClient.VersionsP.new_eq
+#print axioms TlsClient.VersionsP.output_eq
+#print axioms TlsClient.VersionsP.status_eq
+#print axioms TlsClient.VersionsP.is_connected_eq
+#print axioms TlsClient.VersionsP.peer_closed_eq
+#print axioms TlsClient.VersionsP.has_plaintext_eq
+#print axioms TlsClient.VersionsP.error_eq
+#print axioms TlsClient.VersionsP.negotiated_group_eq
+#print axioms TlsClient.VersionsP.cipher_suite_eq
+#print axioms TlsClient.VersionsP.alpn_protocol_eq
+#print axioms TlsClient.VersionsP.export_eq
+#print axioms TlsClient.VersionsP.version_eq
+#print axioms TlsClient.VersionsP.suite_code_eq
+#print axioms TlsClient.VersionsP.consume_output_eq
+#print axioms TlsClient.VersionsP.input_eq
+#print axioms TlsClient.VersionsP.read_eq
+#print axioms TlsClient.VersionsP.write_eq
+#print axioms TlsClient.VersionsP.release_buffers_eq
+#print axioms TlsClient.VersionsP.close_eq
