@@ -66,22 +66,22 @@ impl AwaitingHead {
     }
 
     pub fn read(self, input: &[u8]) -> Result<HeadRead, HeadError> {
-        let Some((head, used_bytes)) = parse_head(input)? else {
+        let Some((parsed, used_bytes)) = parse_head(input)? else {
             return Ok(HeadRead::More(self));
         };
         assert!(used_bytes > 0, "a head takes bytes");
         assert!(used_bytes <= input.len(), "a head lies in its input");
-        if head.is_interim() {
+        if parsed.is_interim() {
             return Ok(HeadRead::Interim {
                 next: self,
                 used_bytes,
             });
         }
-        let (framing, keep_alive) = framing(&head, self.request_is_head)?;
-        let rest = match framing {
+        let (body_framing, keep_alive) = framing(&parsed, self.request_is_head)?;
+        let rest = match body_framing {
             BodyFraming::Empty | BodyFraming::Length(0) => {
                 return Ok(HeadRead::Final {
-                    head,
+                    head: parsed,
                     body: Body::Done(BodyEnd { keep_alive }),
                     used_bytes,
                 });
@@ -92,7 +92,7 @@ impl AwaitingHead {
         };
         let body = Body::More(BodyReader { rest, keep_alive });
         Ok(HeadRead::Final {
-            head,
+            head: parsed,
             body,
             used_bytes,
         })
