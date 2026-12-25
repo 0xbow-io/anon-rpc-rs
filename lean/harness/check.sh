@@ -445,6 +445,14 @@ check_extraction() {
   if grep -nE '^\s*(axiom|opaque)\b' "${EXTRACTED[@]}"; then
     fail "the extraction declares an opaque or axiomatized item"
   fi
+  # The pinned Aeneas library puts the slice that `get_mut(k..)` gives back in front of the old
+  # suffix, in place of behind the first `k` elements. Its `get_mut(k..end)` is right.
+  for name in "${EXTRACTED[@]}"; do
+    if tr -s '[:space:]' ' ' <"$name" \
+      | grep 'Slice\.get_mut (core\.slice\.index\.SliceIndexRangeFromUsizeSlice' >/dev/null; then
+      fail "$name calls get_mut(k..), which Aeneas models wrongly; write get_mut(k..end) in the Rust"
+    fi
+  done
 }
 
 # The module graph. Node i is module node_modules[i] (a path such as U256num/Proofs/Div) in package

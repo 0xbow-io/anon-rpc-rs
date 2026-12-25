@@ -116,7 +116,8 @@ fn xor_into(lanes: &mut State, offset: usize, bytes: &[u8]) {
         at += 1;
     }
     let (words, tail) = rest.as_chunks::<LANE_LEN>();
-    if let Some(lanes) = lanes.get_mut(at / LANE_LEN..) {
+    let end = lanes.len();
+    if let Some(lanes) = lanes.get_mut(at / LANE_LEN..end) {
         xor_words(lanes, words);
     }
     at += LANE_LEN * words.len();
