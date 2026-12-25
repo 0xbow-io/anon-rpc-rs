@@ -33,6 +33,8 @@ import TlsClient.Proofs.Ccs12
 import TlsClient.Proofs.Send12
 import TlsClient.Proofs.Dispatch12
 import TlsClient.Proofs.Step12
+import TlsClient.Proofs.Msgs12
+import TlsClient.Proofs.Rec12
 import TlsClient.Wasm32.Proofs.Carried
 import TlsClient.X86.Proofs.Carried
 import TlsClient.Armv7.Proofs.Carried
@@ -287,6 +289,15 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.Step12P.flight_eq
 #print axioms TlsClient.Step12P.flown_step
 #print axioms TlsClient.Step12P.dispatch_step12
+#print axioms TlsClient.Msgs12P.message12_spec
+#print axioms TlsClient.Msgs12P.message_len_exact
+#print axioms TlsClient.Msgs12P.step_keys
+#print axioms TlsClient.Msgs12P.messages12_spec
+#print axioms TlsClient.Rec12P.open12_spec
+#print axioms TlsClient.Rec12P.alert_record12_spec
+#print axioms TlsClient.Rec12P.application_record12_spec
+#print axioms TlsClient.Rec12P.handshake_record12_spec
+#print axioms TlsClient.Rec12P.record12_spec
 #print axioms TlsClient.Wasm32.LabelP.hkdf_label_spec
 #print axioms TlsClient.Wasm32.HkdfP.expand_spec
 #print axioms TlsClient.Wasm32.ScheduleP.extract_spec

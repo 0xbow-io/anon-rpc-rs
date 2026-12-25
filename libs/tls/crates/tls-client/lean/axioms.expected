@@ -1,4 +1,4 @@
-axiom-audit: 26395 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 26809 declarations, none beyond propext, Classical.choice, Quot.sound
 'TlsClient.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -222,6 +222,15 @@ axiom-audit: 26395 declarations, none beyond propext, Classical.choice, Quot.sou
 'TlsClient.Step12P.flight_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Step12P.flown_step' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Step12P.dispatch_step12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Msgs12P.message12_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Msgs12P.message_len_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Msgs12P.step_keys' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Msgs12P.messages12_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Rec12P.open12_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Rec12P.alert_record12_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Rec12P.application_record12_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Rec12P.handshake_record12_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Rec12P.record12_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
