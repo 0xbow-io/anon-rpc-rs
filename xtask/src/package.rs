@@ -10,6 +10,7 @@ use json::Value;
 pub const ROOT_CRATE: &str = "anon-rpc";
 const SOURCE: &str = "package-set";
 const SET_DIR: &str = "package-set";
+const BUILD_DIR: &str = "package-set-build";
 const CHECKSUM: &str = "{\"files\":{},\"package\":null}";
 
 struct Crate {
@@ -28,15 +29,18 @@ pub fn run(root: &Path, allow_dirty: bool) -> Result<(), String> {
     let crates = local_crates(&metadata)?;
     let order = order(&crates)?;
     let set = target.join(SET_DIR);
-    if set.exists() {
-        fs::remove_dir_all(&set).map_err(|e| format!("remove {}: {e}", set.display()))?;
+    let build = target.join(BUILD_DIR);
+    for stale in [&set, &build] {
+        if stale.exists() {
+            fs::remove_dir_all(stale).map_err(|e| format!("remove {}: {e}", stale.display()))?;
+        }
     }
     fs::create_dir_all(&set).map_err(|e| format!("create {}: {e}", set.display()))?;
     for name in &order {
         let version = crates.get(name).map_or("", |c| c.version.as_str());
         println!("package: {name} {version}");
-        package(root, &set, name, allow_dirty)?;
-        unpack(&target, &set, name, version)?;
+        package(root, (&set, &build), name, allow_dirty)?;
+        unpack(&build, &set, name, version)?;
     }
     println!(
         "package: {} crates packaged and verified, {ROOT_CRATE} last",
@@ -153,10 +157,17 @@ fn order(crates: &BTreeMap<String, Crate>) -> Result<Vec<String>, String> {
     Ok(order)
 }
 
-fn package(root: &Path, set: &Path, name: &str, allow_dirty: bool) -> Result<(), String> {
+fn package(
+    root: &Path,
+    (set, build): (&Path, &Path),
+    name: &str,
+    allow_dirty: bool,
+) -> Result<(), String> {
     let mut command = Command::new(env_cargo());
     command
         .args(["package", "--locked", "-p", name])
+        .arg("--target-dir")
+        .arg(build)
         .arg("--config")
         .arg(format!("source.crates-io.replace-with=\"{SOURCE}\""))
         .arg("--config")
@@ -174,8 +185,8 @@ fn package(root: &Path, set: &Path, name: &str, allow_dirty: bool) -> Result<(),
     Ok(())
 }
 
-fn unpack(target: &Path, set: &Path, name: &str, version: &str) -> Result<(), String> {
-    let file = target
+fn unpack(build: &Path, set: &Path, name: &str, version: &str) -> Result<(), String> {
+    let file = build
         .join("package")
         .join(format!("{name}-{version}.crate"));
     let status = Command::new("tar")

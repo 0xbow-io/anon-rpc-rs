@@ -91,6 +91,7 @@ jobs:
         workspace:
           - crates/anon-rpc-wire/loom
           - libs/channel/loom
+          - libs/poll-loop/loom
     env:
       WORKSPACE: ${{ matrix.workspace }}
     steps:

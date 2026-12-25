@@ -146,7 +146,7 @@ replay() {
 loom() {
   local w=$1 scope
   case $w in
-    libs/channel/loom) scope=(--lib) ;;
+    libs/channel/loom | libs/poll-loop/loom) scope=(--lib) ;;
     crates/anon-rpc-wire/loom) scope=() ;;
     *) unknown loom "$w" ;;
   esac
