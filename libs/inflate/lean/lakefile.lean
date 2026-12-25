@@ -1,10 +1,16 @@
 import Lake
 open Lake DSL
 
-/-! The specification imports only Lean's core library, so this package needs no Aeneas or
-Mathlib. -/
+/-- The install is shared and read-only: never run `lake update` or `lake clean` against it. -/
+def aeneasDir : String := run_io do
+  match ← IO.getEnv "AENEAS_DIR" with
+  | some dir => return dir
+  | none => return s!"{(← IO.getEnv "HOME").getD ""}/.local/share/aeneas"
 
-package «inflate_lean»
+require aeneas from s!"{aeneasDir}/backends/lean"
+
+package «inflate_lean» where
+  packagesDir := s!"{aeneasDir}/backends/lean/.lake/packages"
 
 lean_lib «Inflate» {}
 

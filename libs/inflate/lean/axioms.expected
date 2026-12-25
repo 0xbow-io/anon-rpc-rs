@@ -1,0 +1,2 @@
+axiom-audit: 1835 declarations, none beyond propext, Classical.choice, Quot.sound
+'inflate_decoder.decompress' depends on axioms: [propext, Classical.choice, Quot.sound]
