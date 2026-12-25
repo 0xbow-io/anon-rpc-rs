@@ -24,7 +24,7 @@ use crate::prf::PrfProvider;
 use crate::record::ContentType;
 use crate::suite::CipherSuite;
 use crate::tls12::connection::Connection12;
-use crate::tls12::handshake::Offer12;
+use crate::tls12::handshake::{Offer12, Schemes};
 use crate::transcript;
 use crate::verify::Authenticator;
 use hello::{GROUPS, LinkHello, SCHEMES, SUITES_12, SUITES_13, encode_link_hello};
@@ -363,7 +363,7 @@ fn decide<P: PrfProvider, V: Authenticator<P>>(
             Link::Tls13(c)
         }
         Version::Tls12 => {
-            let mut offer = Offer12::new(h.random, &SUITES_12, &GROUPS, &SCHEMES);
+            let mut offer = Offer12::new(h.random, &SUITES_12, &GROUPS, Schemes::Link);
             offer.server_name = true;
             offer.status_request = true;
             let mut c = Connection12::new(h.out, h.first, offer);

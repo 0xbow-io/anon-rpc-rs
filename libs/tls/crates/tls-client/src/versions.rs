@@ -88,51 +88,51 @@ impl<'c, P: Provider, V: Authenticator<P>> View<'c> for proven::Client<'c, P, V>
 
 impl<'c, P: Provider, V: Authenticator<P>> View<'c> for Dual<'c, P, V> {
     fn output(&self) -> &[u8] {
-        Dual::output(self)
+        self.core.output()
     }
 
     fn status(&self) -> Status {
-        Dual::status(self)
+        self.core.status()
     }
 
     fn is_connected(&self) -> bool {
-        Dual::status(self) == Status::Connected
+        self.core.status() == Status::Connected
     }
 
     fn peer_closed(&self) -> bool {
-        Dual::peer_closed(self)
+        self.core.peer_closed()
     }
 
     fn has_plaintext(&self) -> bool {
-        Dual::has_plaintext(self)
+        self.core.has_plaintext()
     }
 
     fn failure(&self) -> Option<Error> {
-        Dual::error(self)
+        self.core.error()
     }
 
     fn version(&self) -> Option<u16> {
-        Dual::version(self)
+        self.core.version()
     }
 
     fn negotiated_group(&self) -> Option<NamedGroup> {
-        Dual::negotiated_group(self)
+        self.core.negotiated_group()
     }
 
     fn cipher_suite(&self) -> Option<CipherSuite> {
-        Dual::cipher_suite(self)
+        self.core.cipher_suite()
     }
 
     fn suite_code(&self) -> Option<u16> {
-        Dual::suite_code(self)
+        self.core.suite_code()
     }
 
     fn alpn_protocol(&self) -> Option<&'c [u8]> {
-        Dual::alpn_protocol(self)
+        self.core.alpn_protocol()
     }
 
     fn export(&self, label: &[u8], context: &[u8], out: &mut [u8]) -> Result<(), Error> {
-        Dual::export(self, label, context, out)
+        self.core.export(label, context, out)
     }
 }
 
@@ -256,7 +256,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
     pub fn consume_output(&mut self, n: usize) {
         match &mut self.mode {
             Mode::Tls13(c) => c.consume_output(n),
-            Mode::Dual(d) => d.consume_output(n),
+            Mode::Dual(d) => d.core.consume_output(n),
         }
     }
 
@@ -317,7 +317,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
         let _dit = ecc_field::dit::Guard::set();
         match &mut self.mode {
             Mode::Tls13(c) => c.read(out),
-            Mode::Dual(d) => d.read(out),
+            Mode::Dual(d) => d.core.read(out),
         }
     }
 
@@ -325,7 +325,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
         let _dit = ecc_field::dit::Guard::set();
         match &mut self.mode {
             Mode::Tls13(c) => c.write(data),
-            Mode::Dual(d) => d.write(data),
+            Mode::Dual(d) => d.core.write(data),
         }
     }
 
@@ -333,7 +333,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
         let _dit = ecc_field::dit::Guard::set();
         match &mut self.mode {
             Mode::Tls13(c) => c.release_buffers(),
-            Mode::Dual(d) => d.release_buffers(),
+            Mode::Dual(d) => d.core.release_buffers(),
         }
     }
 
@@ -341,7 +341,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
         let _dit = ecc_field::dit::Guard::set();
         match &mut self.mode {
             Mode::Tls13(c) => c.close(),
-            Mode::Dual(d) => d.close(),
+            Mode::Dual(d) => d.core.close(),
         }
     }
 }

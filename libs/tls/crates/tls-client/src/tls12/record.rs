@@ -1,6 +1,7 @@
 use ct_wipe::Wipe;
 
 use super::{CipherSuite12, EXPLICIT_NONCE_LEN, GCM_SALT_LEN};
+use crate::codec::copy_prefix;
 use crate::error::{AlertDescription, Bound, Error, Reason};
 use crate::messages::TLS12;
 use crate::provider::{Provider, RecordKey};
@@ -66,15 +67,13 @@ impl<K: RecordKey> Protection12<K> {
                 || explicit_nonce_base.len() == suite.explicit_nonce_len(),
             "the suite's explicit nonce length"
         );
-        let key = p
-            .record_key(suite.aead(), key)
-            .map_err(|_| Error::Provider)?;
+        let Ok(key) = p.record_key(suite.aead(), key) else {
+            return Err(Error::Provider);
+        };
         let mut iv = [0u8; IV_LEN];
         let (fixed, tail) = iv.split_at_mut(fixed_iv.len());
         fixed.copy_from_slice(fixed_iv);
-        tail.iter_mut()
-            .zip(explicit_nonce_base)
-            .for_each(|(d, s)| *d = *s);
+        copy_prefix(tail, explicit_nonce_base);
         Ok(Self {
             key,
             iv,
@@ -106,12 +105,7 @@ impl<K: RecordKey> Protection12<K> {
     }
 
     fn sealing_nonce(&self, seq: u64) -> [u8; IV_LEN] {
-        let mut n = self.iv;
-        let (_, tail) = n.split_at_mut(IV_LEN - EXPLICIT_NONCE_LEN);
-        tail.iter_mut()
-            .zip(seq.to_be_bytes())
-            .for_each(|(d, s)| *d ^= s);
-        n
+        crate::record::nonce(&self.iv, seq)
     }
 
     fn opening_nonce(&self, seq: u64, explicit: &[u8]) -> [u8; IV_LEN] {
@@ -120,7 +114,7 @@ impl<K: RecordKey> Protection12<K> {
         }
         let mut n = self.iv;
         let (_, tail) = n.split_at_mut(IV_LEN - EXPLICIT_NONCE_LEN);
-        tail.iter_mut().zip(explicit).for_each(|(d, s)| *d = *s);
+        copy_prefix(tail, explicit);
         n
     }
 
@@ -145,7 +139,9 @@ impl<K: RecordKey> Protection12<K> {
         let nonce = self.sealing_nonce(seq);
         let (_, explicit) = nonce.split_at(IV_LEN - EXPLICIT_NONCE_LEN);
         let aad = additional_data(seq, t.code(), TLS12, content_len);
-        let len = u16::try_from(total - HEADER_LEN).map_err(|_| overflow())?;
+        let Ok(len) = u16::try_from(total - HEADER_LEN) else {
+            return Err(overflow());
+        };
         let header = Header {
             content_type: t.code(),
             version: TLS12,
@@ -157,9 +153,9 @@ impl<K: RecordKey> Protection12<K> {
         nonce_out.copy_from_slice(explicit.get(..ex).unwrap_or_default());
         let (content, tail) = rest.split_at_mut(content_len);
         let mut tag = [0u8; TAG_LEN];
-        self.key
-            .seal(&nonce, &aad, content, &mut tag)
-            .map_err(|_| Error::Provider)?;
+        if self.key.seal(&nonce, &aad, content, &mut tag).is_err() {
+            return Err(Error::Provider);
+        }
         tail.get_mut(..TAG_LEN)
             .ok_or(Error::Provider)?
             .copy_from_slice(&tag);
@@ -196,11 +192,15 @@ impl<K: RecordKey> Protection12<K> {
                 Bound::Sequence,
             ));
         };
-        let body = rec.get_mut(HEADER_LEN..).ok_or_else(mac)?;
+        let Some(body) = rec.get_mut(HEADER_LEN..) else {
+            return Err(mac());
+        };
         let (explicit, sealed) = body.split_at_mut(ex);
         let nonce = self.opening_nonce(seq, explicit);
         let aad = additional_data(seq, h.content_type, h.version, plain_len);
-        self.key.open(&nonce, &aad, sealed).map_err(|_| mac())?;
+        if self.key.open(&nonce, &aad, sealed).is_err() {
+            return Err(mac());
+        }
         Ok((t, HEADER_LEN + ex, plain_len))
     }
 }

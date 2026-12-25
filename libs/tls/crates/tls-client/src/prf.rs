@@ -1,5 +1,6 @@
 use ct_wipe::Wipe;
 
+use crate::codec::copy_prefix;
 use crate::provider::{Provider, TranscriptHash};
 use crate::suite::{HashAlg, MAX_HASH_LEN};
 
@@ -45,23 +46,14 @@ impl<H: TranscriptHash> Hmac<H> {
             long.update(key);
             let mut digest = [0u8; MAX_HASH_LEN];
             let n = long.current(&mut digest);
-            padded
-                .iter_mut()
-                .zip(digest.iter().take(n))
-                .for_each(|(o, b)| *o = *b);
+            copy_prefix(&mut padded, digest.get(..n).unwrap_or(&digest));
             digest.wipe();
         } else {
-            padded.iter_mut().zip(key).for_each(|(o, b)| *o = *b);
+            copy_prefix(&mut padded, key);
         }
         let mut pad = [0u8; MAX_HASH_BLOCK];
-        let mut keyed = |xor: u8| {
-            pad.iter_mut().zip(padded).for_each(|(o, b)| *o = b ^ xor);
-            let mut state = p.hash(alg);
-            state.update(pad.get(..block).unwrap_or_default());
-            state
-        };
-        let inner = keyed(0x36);
-        let outer = keyed(0x5c);
+        let inner = keyed(p, alg, &padded, &mut pad, 0x36);
+        let outer = keyed(p, alg, &padded, &mut pad, 0x5c);
         pad.wipe();
         padded.wipe();
         Self { inner, outer }
@@ -78,6 +70,27 @@ impl<H: TranscriptHash> Hmac<H> {
         outer.current(out);
         digest.wipe();
     }
+}
+
+fn keyed<P: Provider>(
+    p: &P,
+    alg: HashAlg,
+    padded: &[u8; MAX_HASH_BLOCK],
+    pad: &mut [u8; MAX_HASH_BLOCK],
+    xor: u8,
+) -> P::Hash {
+    let mut i = 0;
+    // Bound: one pass per octet of the padded key.
+    while i < MAX_HASH_BLOCK {
+        if let (Some(o), Some(b)) = (pad.get_mut(i), padded.get(i)) {
+            *o = *b ^ xor;
+        }
+        i += 1;
+    }
+    let mut state = p.hash(alg);
+    let (head, _) = pad.split_at(block_len(alg));
+    state.update(head);
+    state
 }
 
 pub trait PrfProvider: Provider + Sized {
@@ -107,24 +120,36 @@ pub fn prf<P: Provider>(
     let mut label_seed = [0u8; MAX_LABEL + MAX_SEED];
     let (label_part, seed_part) = label_seed.split_at_mut(label.len());
     label_part.copy_from_slice(label);
-    seed_part.iter_mut().zip(seed).for_each(|(d, b)| *d = *b);
+    let (seed_part, _) = seed_part.split_at_mut(seed.len());
+    seed_part.copy_from_slice(seed);
     let ls = label_seed.get(..label.len() + seed.len()).ok_or(PrfError)?;
     let len = alg.len();
+    if len > MAX_HASH_LEN {
+        return Err(PrfError);
+    }
     let hmac = Hmac::new(p, alg, secret);
     let mut a = [0u8; MAX_HASH_LEN];
     hmac.sign([ls, &[]], &mut a);
     let mut block = [0u8; MAX_HASH_LEN];
     let blocks = out.len().div_ceil(len);
     assert!(blocks <= MAX_PRF_BLOCKS, "the output fits MAX_PRF_OUTPUT");
-    for (i, chunk) in out.chunks_mut(len).enumerate() {
-        let a_i = a.get(..len).ok_or(PrfError)?;
-        hmac.sign([a_i, ls], &mut block);
-        chunk.copy_from_slice(block.get(..chunk.len()).ok_or(PrfError)?);
-        if i + 1 < blocks {
+    let mut done = 0;
+    // Bound: at most MAX_PRF_BLOCKS passes, one per block of the output.
+    while done < out.len() {
+        if done > 0 {
             let mut next = [0u8; MAX_HASH_LEN];
+            let (a_i, _) = a.split_at(len);
             hmac.sign([a_i, &[]], &mut next);
             a = next;
         }
+        let (a_i, _) = a.split_at(len);
+        hmac.sign([a_i, ls], &mut block);
+        let take = (out.len() - done).min(len);
+        let (_, rest) = out.split_at_mut(done);
+        let (chunk, _) = rest.split_at_mut(take);
+        let (from, _) = block.split_at(take);
+        chunk.copy_from_slice(from);
+        done += take;
     }
     a.wipe();
     block.wipe();

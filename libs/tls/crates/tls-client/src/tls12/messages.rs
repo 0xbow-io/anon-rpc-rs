@@ -136,22 +136,34 @@ pub fn to_tls13_certificate(body: &[u8]) -> Result<Vec<u8>, Error> {
     let mut out = Vec::new();
     out.extend_from_slice(&[0, 0, 0, 0]);
     let mut count = 0;
-    // Bound: each pass consumes at least four octets of a list of at most 2^24 - 1.
-    while !lr.is_empty() {
-        let cert = lr.vector(3, 1, 0x00ff_ffff)?;
-        count += 1;
-        if count > MAX_CERTIFICATES {
-            return Err(Error::Bound(
-                AlertDescription::BadCertificate,
-                Bound::Certificates,
-            ));
+    let mut fault = None;
+    // Bound: each pass consumes at least four octets of a list of at most 2^24 - 1, or ends the
+    // loop.
+    while fault.is_none() && !lr.is_empty() {
+        match lr.vector(3, 1, 0x00ff_ffff) {
+            Ok(cert) => {
+                count += 1;
+                if count > MAX_CERTIFICATES {
+                    fault = Some(Error::Bound(
+                        AlertDescription::BadCertificate,
+                        Bound::Certificates,
+                    ));
+                } else {
+                    out.extend_from_slice(u24(cert.len()).as_slice());
+                    out.extend_from_slice(cert);
+                    out.extend_from_slice(&[0, 0]);
+                }
+            }
+            Err(e) => fault = Some(e),
         }
-        out.extend_from_slice(u24(cert.len()).as_slice());
-        out.extend_from_slice(cert);
-        out.extend_from_slice(&[0, 0]);
+    }
+    if let Some(e) = fault {
+        return Err(e);
     }
     let list_len = u24(out.len() - 4);
-    let head = out.get_mut(1..4).ok_or_else(Error::decode)?;
+    let Some(head) = out.get_mut(1..4) else {
+        return Err(Error::decode());
+    };
     head.copy_from_slice(&list_len);
     Ok(out)
 }
@@ -184,7 +196,9 @@ pub fn decode_server_key_exchange(body: &[u8]) -> Result<ServerKeyExchange<'_>, 
     }
     let group = r.u16()?;
     let point = r.vector(1, 1, 255)?;
-    let params = body.get(..r.position()).ok_or_else(Error::decode)?;
+    let Some(params) = body.get(..r.position()) else {
+        return Err(Error::decode());
+    };
     let scheme = r.u16()?;
     let signature = r.vector(2, 0, 0xffff)?;
     r.finish()?;
