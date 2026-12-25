@@ -210,7 +210,7 @@ theorem quoted_is_ok {src : Slice Std.U8} {start n : Std.Usize} {t : de.StructTa
   · rename_i h16
     have h16 : fld.len.val ≤ 16 := by
       have := h16; rw [UScalar.le_equiv] at this; rw [← hl]; simpa using this
-    simp only [read.word_hit, Result.ok.injEq, decide_eq_true_eq] at h
+    have h := of_decide_eq_true (read.word_hit_sound h).symm
     rw [hp.len, show nm.length + 1 = (nm ++ [0x22#u8]).length by simp] at h
     obtain ⟨r, hr⟩ := word_spells (clean_ne_zero hp.clean) (hp.words h16) h
     exact ⟨r, by simpa [rest] using hr⟩
@@ -270,7 +270,8 @@ theorem text_predicted_ok {p q : Parser} {first b : Bool} {t : de.StructTable} {
         obtain ⟨r1, hr1⟩ := head_some hq
         obtain ⟨st, hst, hs1, -⟩ := advance_one fits hr1
         rw [hst, bind_ok] at h
-        simp only [read.word_hit, bind_ok] at h
+        obtain ⟨hb, hwb, h⟩ := bind_eq_ok h
+        rw [read.word_hit_sound hwb] at h
         split at h
         · rename_i hwh
           simp only [decide_eq_true_eq] at hwh
@@ -322,7 +323,8 @@ theorem text_predicted_ok {p q : Parser} {first b : Bool} {t : de.StructTable} {
           obtain ⟨r1, hr1⟩ := head_some hq
           obtain ⟨st, hst, hs1, -⟩ := advance_one fits hr1
           rw [hst, bind_ok] at h
-          simp only [read.word_hit, bind_ok] at h
+          obtain ⟨hb, hwb, h⟩ := bind_eq_ok h
+          rw [read.word_hit_sound hwb] at h
           split at h
           · rename_i hwh
             simp only [decide_eq_true_eq] at hwh

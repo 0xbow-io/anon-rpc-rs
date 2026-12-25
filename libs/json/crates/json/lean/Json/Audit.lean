@@ -17,6 +17,9 @@ import Json.Proofs.ValueAccept
 import Json.Proofs.NumberComplete
 import Json.Proofs.ValueExample
 import Json.Proofs.Total
+import Json.Proofs.Words
+import Json.Proofs.Wasm32
+import Json.Proofs.Encode
 
 open Lean Elab Command
 
@@ -160,3 +163,19 @@ elab "#audit_axioms" : command => do
 #print axioms json.read.value_from_slice_total
 #print axioms json.value_from_slice_refuses
 #print axioms json.value_from_slice_answers
+#print axioms json.scan.first_escape_eq
+#print axioms json.read.eight_digits_eq
+#print axioms json.read.word_hit_sound
+#print axioms json.wasm32.ser.Writer.escape_eq
+#print axioms json.wasm32.ser.Writer.escape_eq_of_escape
+#print axioms json.enc.Esc.unescapes
+#print axioms json.enc.escape_spec
+#print axioms json.enc.escaped_loop_spec
+#print axioms json.enc.str_spec
+#print axioms json.enc.write_u64_spec
+#print axioms json.enc.number_spec
+#print axioms json.enc.arr_loop
+#print axioms json.enc.small_loop
+#print axioms json.enc.large_loop
+#print axioms json.enc.good_writes
+#print axioms json.enc.encode_round_trip

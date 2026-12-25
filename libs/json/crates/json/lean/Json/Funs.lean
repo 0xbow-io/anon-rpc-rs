@@ -631,6 +631,50 @@ def scan.is_escaped (byte : Std.U8) : Result Bool := do
     | 92#uscalar => ok true
     | _ => ok false
 
+/-- [json::scan::first_escape::ONES]
+    Source: 'libs/json/crates/json/src/scan.rs', lines 144:4-144:37 -/
+@[global_simps, irreducible]
+def scan.first_escape.ONES : Result Std.U64 := core.num.U64.MAX / 255#u64
+
+/-- [json::scan::first_escape::HIGH]
+    Source: 'libs/json/crates/json/src/scan.rs', lines 145:4-145:32 -/
+@[global_simps, irreducible]
+def scan.first_escape.HIGH : Result Std.U64 := do
+  let i ← scan.first_escape.ONES
+  i <<< 7#i32
+
+/-- [json::scan::first_escape]:
+    Source: 'libs/json/crates/json/src/scan.rs', lines 143:0-157:1 -/
+def scan.first_escape
+  (word : Array Std.U8 8#usize) : Result (Option Std.Usize) := do
+  let chars ← lift (core.num.U64.from_le_bytes word)
+  let i ← scan.first_escape.ONES
+  let i1 ← i * 32#u64
+  let i2 ← lift (core.num.U64.wrapping_sub chars i1)
+  let i3 ← lift (~~~ chars)
+  let control ← lift (i2 &&& i3)
+  let i4 ← i * 34#u64
+  let quote ← lift (chars ^^^ i4)
+  let i5 ← lift (core.num.U64.wrapping_sub quote i)
+  let i6 ← lift (~~~ quote)
+  let quote1 ← lift (i5 &&& i6)
+  let i7 ← i * 92#u64
+  let backslash ← lift (chars ^^^ i7)
+  let i8 ← lift (core.num.U64.wrapping_sub backslash i)
+  let i9 ← lift (~~~ backslash)
+  let backslash1 ← lift (i8 &&& i9)
+  let i10 ← lift (control ||| quote1)
+  let i11 ← lift (i10 ||| backslash1)
+  let i12 ← scan.first_escape.HIGH
+  let found ← lift (i11 &&& i12)
+  if found = 0#u64
+  then ok none
+  else
+    let i13 ← core.num.U64.trailing_zeros found
+    let i14 ← lift (UScalar.cast .Usize i13)
+    let i15 ← i14 / 8#usize
+    ok (some i15)
+
 /-- [json::scan::escape_in_words]: loop body 0:
     Source: 'libs/json/crates/json/src/scan.rs', lines 162:4-171:1 -/
 @[rust_loop_body]
@@ -3577,6 +3621,111 @@ def de.StructTable.sorted
          then ok (some true)
          else ok none
 
+/-- [json::read::tail_hit]:
+    Source: 'libs/json/crates/json/src/read.rs', lines 1006:0-1018:1 -/
+def read.tail_hit
+  (src : Slice Std.U8) (start : Std.Usize) (quoted : Std.Usize)
+  (first : Std.U64) :
+  Result Bool
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+      Std.U8) src { start }
+  match o with
+  | none => ok false
+  | some tail =>
+    let b ← core.slice.Slice.is_empty tail
+    if b
+    then ok false
+    else
+      let i := Slice.len tail
+      if i >= 8#usize
+      then ok false
+      else
+        let word := Array.repeat 8#usize 0#u8
+        let (s, to_slice_mut_back) ← lift (Array.to_slice_mut word)
+        let i1 := Slice.len tail
+        let (o1, get_mut_back) ←
+          core.slice.Slice.get_mut
+            (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) s
+            { «end» := i1 }
+        let word1 ←
+          match o1 with
+          | none => let s1 := get_mut_back none
+                    ok (to_slice_mut_back s1)
+          | some head =>
+            do
+            let head1 ←
+              core.slice.Slice.copy_from_slice core.marker.CopyU8 head tail
+            let s1 := get_mut_back (some head1)
+            ok (to_slice_mut_back s1)
+        let i2 ← lift (core.num.U64.from_le_bytes word1)
+        let i3 ← 8#usize * quoted
+        let i4 ← 64#usize - i3
+        let i5 ← core.num.U64.MAX >>> i4
+        let i6 ← lift (i2 &&& i5)
+        ok (i6 = first)
+
+/-- [json::read::word_at]:
+    Source: 'libs/json/crates/json/src/read.rs', lines 951:0-956:1 -/
+def read.word_at
+  (src : Slice Std.U8) («at» : Std.Usize) : Result (Option Std.U64) := do
+  let i ← «at» + 8#usize
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)
+      src { start := «at», «end» := i }
+  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let word := Array.repeat 8#usize 0#u8
+    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut word)
+    let s1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s val
+    let word1 := to_slice_mut_back s1
+    let i1 ← lift (core.num.U64.from_le_bytes word1)
+    ok (some i1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+      Std.U64 residual
+
+/-- [json::read::word_hit]:
+    Source: 'libs/json/crates/json/src/read.rs', lines 980:0-1002:1 -/
+def read.word_hit
+  (src : Slice Std.U8) (start : Std.Usize) (field : de.KeyField) :
+  Result Bool
+  := do
+  let quoted ← lift (core.convert.num.FromUsizeU8.from field.len)
+  let i ← lift (core.num.Usize.wrapping_sub quoted 1#usize)
+  if i >= 16#usize
+  then ok false
+  else
+    let first ← Array.index_usize field.words 0#usize
+    let last ← Array.index_usize field.words 1#usize
+    let first1 ← lift (core.num.U64.from_le_bytes first)
+    let last1 ← lift (core.num.U64.from_le_bytes last)
+    let o ← read.word_at src start
+    match o with
+    | none =>
+      if quoted <= 8#usize
+      then read.tail_hit src start quoted first1
+      else ok false
+    | some word =>
+      if quoted <= 8#usize
+      then
+        let i1 ← 8#usize * quoted
+        let i2 ← 64#usize - i1
+        let i3 ← core.num.U64.MAX >>> i2
+        let i4 ← lift (word &&& i3)
+        ok (i4 = first1)
+      else
+        if word = first1
+        then
+          let i1 ← start + quoted
+          let i2 ← i1 - 8#usize
+          let o1 ← read.word_at src i2
+          core.option.Option.Insts.CoreCmpPartialEqOption.eq
+            core.cmp.PartialEqU64 o1 (some last1)
+        else ok false
+
 /-- [json::read::{json::read::Parser<'a>}::text_predicted]:
     Source: 'libs/json/crates/json/src/read.rs', lines 1180:4-1210:5 -/
 def read.Parser.text_predicted
@@ -3877,6 +4026,86 @@ def read.Parser.text_key_is
               let i2 ← start + i1
               ok (read.KeyIs.Hit, { self with pos := i2 })
             else ok (read.KeyIs.Other, { self with pos := at1 })
+
+/-- [json::read::quoted_bytes]:
+    Source: 'libs/json/crates/json/src/read.rs', lines 1073:0-1092:1 -/
+def read.quoted_bytes
+  (table : de.StructTable) (index : Std.Usize) (field : de.KeyField) :
+  Result (Option (alloc.vec.Vec Std.U8))
+  := do
+  let quoted ← lift (core.convert.num.FromUsizeU8.from field.len)
+  let first ← Array.index_usize field.words 0#usize
+  let last ← Array.index_usize field.words 1#usize
+  if quoted <= 8#usize
+  then
+    let s ← lift (Array.to_slice first)
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice
+        Std.U8) s { «end» := quoted }
+    let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let v ← alloc.slice.Slice.to_vec core.clone.CloneU8 val
+      ok (some v)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+        (alloc.vec.Vec Std.U8) residual
+  else
+    if quoted <= 16#usize
+    then
+      let s ← lift (Array.to_slice first)
+      let bytes ← alloc.slice.Slice.to_vec core.clone.CloneU8 s
+      let s1 ← lift (Array.to_slice last)
+      let i ← 16#usize - quoted
+      let o ←
+        core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+          Std.U8) s1 { start := i }
+      let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let bytes1 ←
+          alloc.vec.Vec.Insts.CoreIterTraitsCollectExtendSharedAT.extend
+            alloc.alloc.Global core.marker.CopyU8
+            (SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter
+            Std.U8) bytes val
+        ok (some bytes1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+          (alloc.vec.Vec Std.U8) residual
+    else
+      if table.names_only
+      then
+        let o ← de.StructTable.key table index
+        let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+        match cf with
+        | core.ops.control_flow.ControlFlow.Continue val =>
+          let s ← core.str.Str.as_bytes val
+          let bytes ← alloc.slice.Slice.to_vec core.clone.CloneU8 s
+          let bytes1 ← alloc.vec.Vec.push bytes 34#u8
+          ok (some bytes1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+            (alloc.vec.Vec Std.U8) residual
+      else ok none
+
+/-- [json::read::predicted_name]:
+    Source: 'libs/json/crates/json/src/read.rs', lines 1064:0-1071:1 -/
+def read.predicted_name
+  (table : de.StructTable) (index : Std.Usize) : Result String := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice de.KeyField)
+      table.order index
+  match o with
+  | none => alloc.string.String.new
+  | some field =>
+    let o1 ← read.quoted_bytes table index field
+    let bytes ←
+      core.option.Option.unwrap_or_default
+        (alloc.vec.Vec.Insts.CoreDefaultDefault Std.U8) o1
+    let (_, bytes1) ← alloc.vec.Vec.pop alloc.alloc.Global bytes
+    let r ← alloc.string.String.from_utf8 bytes1
+    core.result.Result.unwrap_or_default
+      alloc.string.String.Insts.CoreDefaultDefault r
 
 /-- [json::read::{json::read::Parser<'a>}::enter_predicted]:
     Source: 'libs/json/crates/json/src/read.rs', lines 205:4-209:5 -/
@@ -4703,6 +4932,48 @@ def
 @[global_simps, irreducible]
 def read.Parser.text_plain_unsigned.DIGITS_MAX : Std.Usize := 19#usize
 
+/-- [json::read::eight_digits::HIGH_NIBBLES]
+    Source: 'libs/json/crates/json/src/read.rs', lines 961:4-961:52 -/
+@[global_simps, irreducible]
+def read.eight_digits.HIGH_NIBBLES : Result Std.U64 := do
+  let i ← core.num.U64.MAX / 255#u64
+  i * 240#u64
+
+/-- [json::read::eight_digits::ZEROS]
+    Source: 'libs/json/crates/json/src/read.rs', lines 960:4-960:45 -/
+@[global_simps, irreducible]
+def read.eight_digits.ZEROS : Result Std.U64 := do
+  let i ← core.num.U64.MAX / 255#u64
+  i * 48#u64
+
+/-- [json::read::eight_digits]:
+    Source: 'libs/json/crates/json/src/read.rs', lines 959:0-969:1 -/
+def read.eight_digits (word : Std.U64) : Result (Option Std.U64) := do
+  let i ← read.eight_digits.ZEROS
+  let digits ← lift (word ^^^ i)
+  let i1 ← core.num.U64.MAX / 255#u64
+  let i2 ← i1 * 6#u64
+  let i3 ← lift (core.num.U64.wrapping_add digits i2)
+  let i4 ← lift (digits ||| i3)
+  let i5 ← read.eight_digits.HIGH_NIBBLES
+  let i6 ← lift (i4 &&& i5)
+  if i6 != 0#u64
+  then ok none
+  else
+    let i7 ← digits * 10#u64
+    let i8 ← digits >>> 8#i32
+    let i9 ← i7 + i8
+    let pairs ← lift (i9 &&& 71777214294589695#u64)
+    let i10 ← pairs * 100#u64
+    let i11 ← pairs >>> 16#i32
+    let i12 ← i10 + i11
+    let fours ← lift (i12 &&& 281470681808895#u64)
+    let i13 ← fours * 10000#u64
+    let i14 ← fours >>> 32#i32
+    let i15 ← i13 + i14
+    let i16 ← lift (i15 &&& 4294967295#u64)
+    ok (some i16)
+
 /-- [json::read::{impl core::ops::function::FnOnce<(u64,), core::option::Option<u64>> for json::read::eight_digits}::call_once]:
     Source: 'libs/json/crates/json/src/read.rs', lines 959:0-969:1 -/
 def P.Insts.CoreOpsFunctionFnOnceTupleU64OptionU64.call_once
@@ -4718,27 +4989,6 @@ def P.Insts.CoreOpsFunctionFnOnceTupleU64OptionU64 : core.ops.function.FnOnce
   (Std.U64 → Result (Option Std.U64)) Std.U64 (Option Std.U64) := {
   call_once := P.Insts.CoreOpsFunctionFnOnceTupleU64OptionU64.call_once
 }
-
-/-- [json::read::word_at]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 951:0-956:1 -/
-def read.word_at
-  (src : Slice Std.U8) («at» : Std.Usize) : Result (Option Std.U64) := do
-  let i ← «at» + 8#usize
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)
-      src { start := «at», «end» := i }
-  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue val =>
-    let word := Array.repeat 8#usize 0#u8
-    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut word)
-    let s1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s val
-    let word1 := to_slice_mut_back s1
-    let i1 ← lift (core.num.U64.from_le_bytes word1)
-    ok (some i1)
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
-      Std.U64 residual
 
 /-- [json::read::{json::read::Parser<'a>}::text_plain_unsigned]: loop body 0:
     Source: 'libs/json/crates/json/src/read.rs', lines 1226:12-1232:13 -/

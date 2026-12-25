@@ -27,22 +27,6 @@ def json.ct_hex.nibble (x : Std.U8) : Result (Option Std.U8) :=
     else if 0x41 ≤ x.val ∧ x.val ≤ 0x46 then some (.ofNatCore (x.val - 0x41 + 10) (by scalar_tac))
     else none)
 
-/-- An octet that a JSON string can't hold as it is (RFC 8259, section 7): a control character, the
-quotation mark or the reverse solidus. -/
-def json.scan.Stops (b : Std.U8) : Bool :=
-  decide (b.val < 32 ∨ b.val = 34 ∨ b.val = 92)
-
-/-- `scan::first_escape` answers the index of the word's first octet that stops a string, if any.
-Kani proves this of the Rust code on every word (`src/scan/proofs.rs`). -/
-def json.scan.first_escape (word : Array Std.U8 8#usize) : Result (Option Std.Usize) :=
-  ok (match h : word.val.findIdx? json.scan.Stops with
-    | some i => some (.ofNatCore i (by
-        have := (List.findIdx?_eq_some_iff_findIdx_eq.mp h).1
-        have hl : word.val.length = 8 := by simp
-        have := Usize.cMax_bound
-        scalar_tac))
-    | none => none)
-
 /-! ## The text parser's externals
 
 The text parser (`src/read.rs`, `src/de.rs`, `src/impls.rs`) leaves what is below external.
@@ -579,49 +563,48 @@ def number.f64_from_parts (positive : Bool) (significand : Std.U64) (exponent : 
 @[rust_fun "json::read::{json::read::Parser<'a>}::release"]
 def read.Parser.release (_ : read.Parser) : Result Unit := ok ()
 
-/-- The value of eight decimal digits, the first the most significant. -/
-def eightValue (ds : List Nat) : Nat := ds.foldl (fun v d => v * 10 + (d - 0x30)) 0
+/-- The place of the lowest set bit of `x` from bit `i` on, looking at `n` bits: `i + n` where none
+of them is set. -/
+def trailingFrom (x : Nat) : Nat → Nat → Nat
+  | 0, i => i
+  | n + 1, i => if x.testBit i then i else trailingFrom x n (i + 1)
 
-/-- The eight octets of `word`, little-endian: the first in its lowest octet. -/
-def wordOctets (word : Nat) : List Nat := (List.range 8).map fun i => word / 256 ^ i % 256
+/-- `u64::trailing_zeros`: the number of zero bits below the lowest set bit, 64 for zero. -/
+@[rust_fun "core::num::{u64}::trailing_zeros"]
+def core.num.U64.trailing_zeros (x : Std.U64) : Result Std.U32 :=
+  ok ⟨BitVec.ofNat 32 (trailingFrom x.val 64 0)⟩
 
-/-- `eight_digits` gives the value of the word's eight octets read as decimal digits, the first in
-its lowest octet, or `None` where one isn't a digit. Kani proves this of the Rust code on every
-word (`src/read/proofs.rs`, `the_value_of_every_eight_digits`). -/
-@[rust_fun "json::read::eight_digits"]
-def read.eight_digits (word : Std.U64) : Result (Option Std.U64) :=
-  ok (if (wordOctets word.val).all (fun b => 0x30 ≤ b ∧ b ≤ 0x39)
-    then some ⟨BitVec.ofNat 64 (eightValue (wordOctets word.val))⟩ else none)
+/-- `String::from_utf8`: the string the bytes spell where they are UTF-8, else the error that holds
+them. -/
+@[rust_fun "alloc::string::{alloc::string::String}::from_utf8"]
+def alloc.string.String.from_utf8 (v : alloc.vec.Vec Std.U8) :
+    Result (core.result.Result String alloc.string.FromUtf8Error) :=
+  match String.fromUTF8? (bytesOf v.val) with
+  | some s => ok (.Ok s)
+  | none => ok (.Err v)
 
-/-- What `word_hit` answers of a key's text at `start`: a length `q` of 1 to 16, and for `q` up to
-8 the text's first `q` octets, a missing one read as zero, against the first word's, whose other
-octets are zero; past 8, the text's 8 octets at `start` against the first word and its 8 ending
-`q` octets in against the second. -/
-def wordHit (src : List Std.U8) (start q : Nat) (first last : List Std.U8) : Prop :=
-  1 ≤ q ∧ q ≤ 16 ∧ start < src.length ∧
-    if q ≤ 8 then
-      ∀ i < 8, if i < q then src.getD (start + i) 0#u8 = first.getD i 0#u8
-        else first.getD i 0#u8 = 0#u8
-    else
-      start + q ≤ src.length ∧ ∀ i < 8, src.getD (start + i) 0#u8 = first.getD i 0#u8 ∧
-        src.getD (start + q - 8 + i) 0#u8 = last.getD i 0#u8
+/-- `Result::unwrap_or_default`: the value, or the default for an error. -/
+@[rust_fun "core::result::{core::result::Result<@T, @E>}::unwrap_or_default"]
+def core.result.Result.unwrap_or_default {T E : Type} (inst : core.default.Default T) :
+    core.result.Result T E → Result T
+  | .Ok x => Aeneas.Std.Result.ok x
+  | .Err _ => inst.default
 
-instance (src : List Std.U8) (start q : Nat) (first last : List Std.U8) :
-    Decidable (wordHit src start q first last) := by
-  unfold wordHit; infer_instance
-
-/-- `word_hit` compares a key's text with a predicted name's words. Kani proves this of the Rust
-code on every text of up to 18 octets (`src/read/proofs.rs`, `the_word_compare_is_its_byte_model`):
-the compare reads no octet past `start + 16`. -/
-@[rust_fun "json::read::word_hit"]
-def read.word_hit (src : Slice Std.U8) (start : Std.Usize) (field : de.KeyField) : Result Bool :=
-  ok (decide (wordHit src.val start.val field.len.val (field.words.val.getD 0 (Array.repeat 8#usize 0#u8)).val
-    (field.words.val.getD 1 (Array.repeat 8#usize 0#u8)).val))
-
-/-- A predicted name, for a duplicate field's error: no theorem reads one. -/
-@[rust_fun "json::read::predicted_name"]
-def read.predicted_name : de.StructTable → Std.Usize → Result String :=
-  fun _ _ => alloc.string.String.new
+/-- `Vec`'s `Extend<&T>`: the vector with the iterator's items pushed on in order. -/
+@[rust_fun
+  "alloc::vec::{core::iter::traits::collect::Extend<alloc::vec::Vec<@T>, &'a @T>}::extend"]
+def alloc.vec.Vec.Insts.CoreIterTraitsCollectExtendSharedAT.extend {T : Type} (_A : Type) {I : Type}
+    {IntoIter : Type} (_ : core.marker.Copy T)
+    (inst : core.iter.traits.collect.IntoIterator I T IntoIter) (v : alloc.vec.Vec T) (i : I) :
+    Result (alloc.vec.Vec T) := do
+  let it ← inst.into_iter i
+  loop (fun (p : alloc.vec.Vec T × IntoIter) => do
+    let (o, rest) ← inst.iteratorInst.next p.2
+    match o with
+    | none => ok (Aeneas.Std.ControlFlow.done p.1)
+    | some x => do
+      let v' ← alloc.vec.Vec.push p.1 x
+      ok (Aeneas.Std.ControlFlow.cont (v', rest))) (v, it)
 
 /-- A struct's members read from a `Value`, which a text parser never walks. -/
 @[rust_fun "json::de::members_from_value"]
@@ -765,6 +748,15 @@ def core.iter.traits.iterator.Iterator.position.default {Self : Type} {P : Type}
     (p : core.ops.function.FnMut P Clause0_Item Bool) (self : Self) (f : P) :
     Result ((Option Std.Usize) × Self) :=
   loop (positionStep it p) (self, f, 0#usize)
+
+/-- `slice::Iter`'s `size_hint`: the elements left, exactly. -/
+@[rust_fun
+  "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, @T>, &'a @T>}::size_hint"]
+def core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.size_hint {T : Type _}
+    (it : core.slice.iter.Iter T) : Result (Std.Usize × (Option Std.Usize)) :=
+  let n : Std.Usize := Usize.ofNatCore (it.slice.val.length - it.i) (by
+    have := it.slice.property; have := Usize.cMax_bound; scalar_tac)
+  ok (n, some n)
 
 /-- `Iterator::size_hint`'s default: nothing known. -/
 @[trait_default, rust_fun "core::iter::traits::iterator::Iterator::size_hint"]

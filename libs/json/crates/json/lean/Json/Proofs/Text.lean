@@ -8,6 +8,7 @@ public import Aeneas
 public import Json.Funs
 public import Json.Proofs.Grammar
 public import Json.Proofs.Scan
+public import Json.Proofs.Words
 import all Aeneas.Data.List.List
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow
@@ -96,7 +97,8 @@ theorem get_range_none {src : Slice Std.U8} {i j : Std.Usize} (h : src.val.lengt
 theorem first_escape_spec (word : Array Std.U8 8#usize) : ∃ o, first_escape word = ok o ∧
     (o = none → Clean word.val) ∧ ∀ f, o = some f →
       ∃ s b r, word.val = s ++ b :: r ∧ s.length = f.val ∧ Clean s ∧ Stops b = true := by
-  unfold first_escape
+  rw [first_escape_eq]
+  unfold firstEscapeSpec
   refine ⟨_, rfl, ?_, ?_⟩
   · split
     · simp

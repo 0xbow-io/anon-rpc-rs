@@ -128,7 +128,8 @@ theorem word_at_ok {src : Slice Std.U8} {a : Std.Usize} (fits : Fits src)
 theorem eight_ok {w : Std.U64} {l : Text} (hl : l.length = 8) (hw : wordOctets w.val = l.map (·.val))
     {o} (h : read.eight_digits w = ok o) :
     o = none ∨ ∃ e : Std.U64, o = some e ∧ Digits l ∧ e.val = json.scan.valueFrom 0 l := by
-  unfold read.eight_digits at h
+  rw [read.eight_digits_eq] at h
+  unfold read.eightDigitsSpec at h
   rw [hw, Result.ok.injEq] at h
   subst h
   split

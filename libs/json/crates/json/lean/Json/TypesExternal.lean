@@ -1,7 +1,7 @@
 /-
-The types the extraction leaves external. `F64` is Lean's float, since Aeneas has none, and a
-`Utf8Error` the length of the longest UTF-8 prefix, which is all it reports here. `Tree`, which
-the text parser never reads, is the unit type. A `BTreeMap` is its entries in key order, and its
+The types the extraction leaves external. `F64` is Lean's float, since Aeneas has none, a
+`Utf8Error` the length of the longest UTF-8 prefix, which is all it reports here, and a
+`FromUtf8Error` the bytes it refused. `Tree`, which the text parser never reads, is the unit type. A `BTreeMap` is its entries in key order, and its
 iterators and entries what is left of them, as the standard library documents them.
 -/
 module
@@ -17,6 +17,10 @@ abbrev F64 : Type := Float
 /-- `Utf8Error`: the length of the longest prefix that is UTF-8. -/
 @[rust_type "core::str::error::Utf8Error"]
 abbrev core.str.error.Utf8Error : Type := Std.Usize
+
+/-- `FromUtf8Error`: the bytes that aren't UTF-8, which `into_bytes` gives back. -/
+@[rust_type "alloc::string::FromUtf8Error"]
+abbrev alloc.string.FromUtf8Error : Type := alloc.vec.Vec Std.U8
 
 /-- `Tree`: a walk of a `Value`, which a parser of text never holds. -/
 @[rust_type "json::tree::Tree"]
