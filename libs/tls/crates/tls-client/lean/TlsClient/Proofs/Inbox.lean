@@ -1185,6 +1185,12 @@ theorem Plain.recs {W hs : List Std.U8} (h : Plain W hs) : Recs W := by
   | nil => exact .nil
   | snoc _ hr _ _ ih => exact ih.snoc hr
 
+/-- `W` ends with `k` empty handshake records in a row. -/
+inductive EmptyTail : List Std.U8 → Nat → Prop where
+  | zero (W : List Std.U8) : EmptyTail W 0
+  | succ {W r : List Std.U8} {k : Nat} (hW : EmptyTail W k) (hr : WholeRec r) (ht : recType r = 22)
+      (hf : r.drop 5 = []) : EmptyTail (W ++ r) (k + 1)
+
 /-- The inbox before the choice: whole records up to `at_`, then the start of one. -/
 structure Undecided (x : inbox.Inbox) (at_ : Nat) : Prop where
   le : at_ ≤ x.rx.val.length
@@ -1193,6 +1199,7 @@ structure Undecided (x : inbox.Inbox) (at_ : Nat) : Prop where
   part : PartLen (x.rx.val.drop at_)
   ccs : x.ccs.val ≤ 2
   empty : x.empty.val ≤ 32
+  tail : EmptyTail (x.rx.val.take at_) x.empty.val
   hs : x.hs.val.length ≤ 65539
   rx : x.rx.val.length ≤ 66580
 
@@ -1224,8 +1231,8 @@ inductive FailWhy (b : List Std.U8) : error.Error → Prop where
   | ends {d : error.AlertDescription} {c : Std.U8} (hc : error.AlertDescription.code d = ok c)
       (he : Ends cfg h (bs b) c.val) : FailWhy b (.Peer d)
   /-- EmptyRecordsBound: an empty handshake record after 32 in a row. -/
-  | emptyBound {W r : List Std.U8} (hb : b = W ++ r) (hr : WholeRec r) (ht : recType r = 22)
-      (hf : r.drop 5 = []) : FailWhy b (.Bound .UnexpectedMessage .EmptyRecords)
+  | emptyBound {W r : List Std.U8} (hb : b = W ++ r) (hW : EmptyTail W 32) (hr : WholeRec r)
+      (ht : recType r = 22) (hf : r.drop 5 = []) : FailWhy b (.Bound .UnexpectedMessage .EmptyRecords)
   /-- HandshakeMessageBound: a handshake message whose length is over 65535. -/
   | headerBound {W hs0 r : List Std.U8} (hb : b = W ++ r) (hp : Pre cfg h W hs0)
       (hl : Msgs12P.HeaderTooLong (bs (hs0 ++ r.drop 5))) :
@@ -1295,11 +1302,12 @@ theorem more_spec (rx hs : alloc.vec.Vec Std.U8) (ccs empty i5 a : Std.Usize)
 
 
 theorem und_whole {x' : inbox.Inbox} (hpl : Plain x'.rx.val x'.hs.val) (hpre : Pre cfg h x'.rx.val x'.hs.val)
-    (hc : x'.ccs.val ≤ 2) (he : x'.empty.val ≤ 32) (hh : x'.hs.val.length ≤ 65539)
+    (hc : x'.ccs.val ≤ 2) (he : x'.empty.val ≤ 32) (htl : EmptyTail x'.rx.val x'.empty.val)
+    (hh : x'.hs.val.length ≤ 65539)
     (hr : x'.rx.val.length ≤ 66580) : Undecided cfg h x' (alloc.vec.Vec.len x'.rx).val := by
   have hl : (alloc.vec.Vec.len x'.rx).val = x'.rx.val.length := by simp
   rw [hl]
-  refine ⟨le_refl _, ?_, ?_, ?_, hc, he, hh, hr⟩
+  refine ⟨le_refl _, ?_, ?_, ?_, hc, he, by rw [List.take_length]; exact htl, hh, hr⟩
   · rw [List.take_length]; exact hpl
   · rw [List.take_length]; exact hpre
   · rw [List.drop_length]; exact Or.inl (by simp)
@@ -1386,8 +1394,8 @@ theorem take_loop_spec (rx0 : List Std.U8) (data : Slice Std.U8) (v v1 : alloc.v
     have hsmall : v2.val.length ≤ 66580 := by
       have : ¬ m.val < (alloc.vec.Vec.len v2).val := hbig; simp at this; omega
     have hx2 := hx
-    obtain ⟨hle, hpl, hpre, -, hccs, hemp, hhs, -⟩ := hx2
-    simp only at hle hpl hpre hccs hemp hhs
+    obtain ⟨hle, hpl, hpre, -, hccs, hemp, htl, hhs, -⟩ := hx2
+    simp only at hle hpl hpre hccs hemp htl hhs
     have htake : v2.val.take a.val = v.val.take a.val := by
       rw [hv2, List.take_append_of_le_length hle]
     have hdrop : v2.val.drop a.val = v.val.drop a.val ++ s2.val := by
@@ -1415,23 +1423,25 @@ theorem take_loop_spec (rx0 : List Std.U8) (data : Slice Std.U8) (v v1 : alloc.v
     have hsp : v2.val = W ++ D := hsplit
     have hb' : rx0 ++ data.val.take i5.val = W ++ D := by rw [← hv2', hsp]
     have hund : ∀ (x'' : inbox.Inbox), x''.rx = v2 → x''.hs = v1 → x''.ccs.val ≤ 2 →
-        x''.empty.val ≤ 32 → PartLen D → Undecided cfg h x'' a.val := by
+        x''.empty = i1 → PartLen D → Undecided cfg h x'' a.val := by
       intro x'' h1 h2 h3 h4 h5
-      refine ⟨by rw [h1]; exact hv2a, ?_, ?_, ?_, h3, h4, by rw [h2]; exact hhs, by rw [h1]; exact hsmall⟩
+      refine ⟨by rw [h1]; exact hv2a, ?_, ?_, ?_, h3, by rw [h4]; exact hemp, ?_,
+        by rw [h2]; exact hhs, by rw [h1]; exact hsmall⟩
       · rw [h1, h2, htake]; exact hpl
       · rw [h1, h2, htake]; exact hpre
       · rw [h1]; exact h5
+      · rw [h1, h4, htake]; exact htl
     have mkW : 5 ≤ D.length → 5 + recLen D ≤ D.length → WholeRec D := fun h5 hw =>
       ⟨h5, by have := hDb h5; omega⟩
     cases hso with
     | short h5 =>
       apply more_spec v2 v1 i i1 i5 a hv2a hDb
       · intro hw; exfalso; have := hw.1; simp only at h5; omega
-      · intro hp; exact ⟨hi5l, hv2', hund ⟨v2, v1, i, i1⟩ rfl rfl hccs hemp hp, hmeas⟩
+      · intro hp; exact ⟨hi5l, hv2', hund ⟨v2, v1, i, i1⟩ rfl rfl hccs rfl hp, hmeas⟩
     | part h5 ht hl hp =>
       apply more_spec v2 v1 i i1 i5 a hv2a hDb
       · intro hw; exfalso; exact part_not_whole (Or.inr hp) hw
-      · intro hp'; exact ⟨hi5l, hv2', hund ⟨v2, v1, i, i1⟩ rfl rfl hccs hemp hp', hmeas⟩
+      · intro hp'; exact ⟨hi5l, hv2', hund ⟨v2, v1, i, i1⟩ rfl rfl hccs rfl hp', hmeas⟩
     | other h5 ht =>
       simp only [WP.spec_ok]
       exact ⟨hi5l, hv2', W, v1.val, D, by rw [hWd]; exact hpl, by rw [hWd]; exact hpre, hsp,
@@ -1447,12 +1457,14 @@ theorem take_loop_spec (rx0 : List Std.U8) (data : Slice Std.U8) (v v1 : alloc.v
         have hpre' : Pre cfg h v2.val v1.val := by
           have := pre_handshake cfg h hpre hwh ht hl (by rw [hf, List.append_nil]; exact hpre.1)
           rw [hf, List.append_nil, ← hsp] at this; exact this
-        exact ⟨hi5l, hv2', und_whole cfg h (x' := ⟨v2, v1, i, e⟩) hpl' hpre' hccs hc hhs hsmall, hmeas⟩
+        exact ⟨hi5l, hv2', und_whole cfg h (x' := ⟨v2, v1, i, e⟩) hpl' hpre' hccs hc
+          (by have := htl.succ hwh ht hf; rw [← hsp, ← he] at this; exact this) hhs hsmall, hmeas⟩
       · intro hp; exact absurd hwh (part_not_whole hp)
     | emptyBound h5 ht hl hw hf he hc =>
       simp only [WP.spec_ok]
       have hwh : WholeRec D := mkW h5 hw
-      exact ⟨hi5l, .emptyBound hb' hwh ht hf⟩
+      have h32 : i1.val = 32 := by simp only at he hc; omega
+      exact ⟨hi5l, .emptyBound hb' (by rw [← h32]; exact htl) hwh ht hf⟩
     | ccsMore h5 ht hl hw hh hc hq hc2 =>
       rename_i c
       have hwh : WholeRec D := mkW h5 hw
@@ -1465,7 +1477,7 @@ theorem take_loop_spec (rx0 : List Std.U8) (data : Slice Std.U8) (v v1 : alloc.v
         have hpre' : Pre cfg h v2.val v1.val := by
           have := pre_ccs cfg h hpre0 hwh ht hq
           rw [← hsp, ← hh] at this; exact this
-        exact ⟨hi5l, hv2', und_whole cfg h (x' := ⟨v2, v1, c, 0#usize⟩) hpl' hpre' hc2 (by simp) hhs hsmall,
+        exact ⟨hi5l, hv2', und_whole cfg h (x' := ⟨v2, v1, c, 0#usize⟩) hpl' hpre' hc2 (by simp) (.zero _) hhs hsmall,
           hmeas⟩
       · intro hp; exact absurd hwh (part_not_whole hp)
     | ccsDecide h5 ht hl hw hh hc hq =>
@@ -1502,7 +1514,7 @@ theorem take_loop_spec (rx0 : List Std.U8) (data : Slice Std.U8) (v v1 : alloc.v
                 have := pre_cancel cfg h hpre0 hwh ht hl h2 h90
                 rw [← hsp, ← hne] at this; exact this
               exact ⟨hi5l, hv2', und_whole cfg h (x' := ⟨v2, v1, i, 0#usize⟩) hpl' hpre' hccs (by simp)
-                hhs hsmall, hmeas⟩
+                (.zero _) hhs hsmall, hmeas⟩
             · intro hp; exact absurd hwh (part_not_whole hp)
           · obtain ⟨d, hd, hcd⟩ := b2 h90
             rw [hd, WP.spec_ok]
@@ -1535,7 +1547,7 @@ theorem take_loop_spec (rx0 : List Std.U8) (data : Slice Std.U8) (v v1 : alloc.v
             · have := hqb h4; omega
             · omega
           exact ⟨hi5l, hv2', und_whole cfg h (x' := ⟨v2, hs', i, 0#usize⟩) hplh hpre' hccs (by simp)
-            hl' hsmall, hmeas⟩
+            (.zero _) hl' hsmall, hmeas⟩
         · intro hp; exact absurd hwh (part_not_whole hp)
       · obtain ⟨k, hk4, hk, hkm, hwk, hvk, hre⟩ := hr
         simp only [WP.spec_ok]
@@ -1556,7 +1568,7 @@ theorem take_loop_spec (rx0 : List Std.U8) (data : Slice Std.U8) (v v1 : alloc.v
 /-- The empty inbox is undecided. -/
 theorem undecided_empty :
     Undecided cfg h ⟨alloc.vec.Vec.new Std.U8, alloc.vec.Vec.new Std.U8, 0#usize, 0#usize⟩ 0 := by
-  refine ⟨by simp, ?_, ?_, ?_, by simp, by simp, by simp, by simp⟩
+  refine ⟨by simp, ?_, ?_, ?_, by simp, by simp, .zero _, by simp, by simp⟩
   · simpa using Plain.nil
   · simpa using pre_start cfg h
   · exact Or.inl (by simp)
