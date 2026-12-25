@@ -38,6 +38,9 @@ import AnonRpcTor.Proofs.DirRelay
 import AnonRpcTor.Proofs.DirSigned
 import AnonRpcTor.Proofs.DirVerify
 import AnonRpcTor.Proofs.DirAddr
+import AnonRpcTor.Proofs.DirPolicy
+import AnonRpcTor.Proofs.FlowXon
+import AnonRpcTor.Proofs.FlowBucket
 import AnonRpcTor.Proofs.Fast
 import AnonRpcTor.Proofs.FastFinish
 import AnonRpcTor.Proofs.Fenwick
@@ -71,6 +74,9 @@ import AnonRpcTor.Proofs.OnionDescSpec
 import AnonRpcTor.Proofs.OnionNetdocItems
 import AnonRpcTor.Proofs.OnionNetdocLeaf
 import AnonRpcTor.Proofs.OnionOuter
+import AnonRpcTor.Proofs.OnionSpan
+import AnonRpcTor.Proofs.OnionWords
+import AnonRpcTor.Proofs.OnionFields
 import AnonRpcTor.Proofs.Relay
 import AnonRpcTor.Proofs.Tor1Client
 import AnonRpcTor.Proofs.Tor1Examples
@@ -586,3 +592,57 @@ carry_over_tor_x86
   AnonRpcTor.Proofs.Dir.readIpv6_ok
   AnonRpcTor.Proofs.Dir.readIpv6_of
   AnonRpcTor.Proofs.Dir.router_status_addresses
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_x86
+  AnonRpcTor.Proofs.Dir.port_range_ok
+  AnonRpcTor.Proofs.Dir.ranges_piece_ok
+  AnonRpcTor.Proofs.Dir.inverted_ok
+  AnonRpcTor.Proofs.Dir.port_policy_ok
+  AnonRpcTor.Proofs.Dir.family_argument_ok
+  AnonRpcTor.Proofs.Dir.family_ids_ok
+  AnonRpcTor.Proofs.Dir.fields_item_md
+  AnonRpcTor.Proofs.Dir.parse_document_fields
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_x86
+  AnonRpcTor.Proofs.FlowXon.xon_kilobytes_spec
+  AnonRpcTor.Proofs.FlowXon.parse_xoff_spec
+  AnonRpcTor.Proofs.FlowXon.bytes_per_s_spec
+  AnonRpcTor.Proofs.FlowXon.encode_kilobytes_spec
+  AnonRpcTor.Proofs.FlowXon.encode_xoff_spec
+  AnonRpcTor.Proofs.FlowXon.mitigation_new_spec
+  AnonRpcTor.Proofs.FlowXon.mitigation_xon_spec
+  AnonRpcTor.Proofs.FlowXon.mitigation_xoff_spec
+  AnonRpcTor.Proofs.FlowXon.stream_xon_spec
+  AnonRpcTor.Proofs.FlowXon.stream_xoff_spec
+  AnonRpcTor.Proofs.FlowXon.maybe_xoff_spec
+  AnonRpcTor.Proofs.FlowXon.drain_kilobytes_spec
+  AnonRpcTor.Proofs.FlowXon.stream_new_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_x86
+  AnonRpcTor.Proofs.FlowBucket.us_to_tokens_ok
+  AnonRpcTor.Proofs.FlowBucket.tokens_to_us_ok
+  AnonRpcTor.Proofs.FlowBucket.refill_ok
+  AnonRpcTor.Proofs.FlowBucket.adjust_ok
+  AnonRpcTor.Proofs.FlowBucket.tokens_available_ok
+  AnonRpcTor.Proofs.FlowBucket.admit_ok
+  AnonRpcTor.Proofs.FlowBucket.stream_admit_ok
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_x86
+  AnonRpcTor.Proofs.OnionNetdoc.item_keyword_spec
+  AnonRpcTor.Proofs.OnionNetdoc.next_word_spec
+  AnonRpcTor.Proofs.OnionNetdoc.nth_word_spec
+  AnonRpcTor.Proofs.OnionNetdoc.item_arg_spec
+  AnonRpcTor.Proofs.OnionNetdoc.parse_unsigned_spec
+  AnonRpcTor.Proofs.OnionNetdoc.required_ok
+  AnonRpcTor.Proofs.OnionNetdoc.required_arg_ok
+  AnonRpcTor.Proofs.OnionNetdoc.b64_array_ok
+  AnonRpcTor.Proofs.OnionNetdoc.object_bytes_ok
+  AnonRpcTor.Proofs.OnionNetdoc.fields_ok

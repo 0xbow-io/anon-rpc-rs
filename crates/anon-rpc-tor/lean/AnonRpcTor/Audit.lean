@@ -39,6 +39,7 @@ import AnonRpcTor.Proofs.DirLexItem
 import AnonRpcTor.Proofs.DirMicrodesc
 import AnonRpcTor.Proofs.DirMicrodescParse
 import AnonRpcTor.Proofs.DirParse
+import AnonRpcTor.Proofs.DirPolicy
 import AnonRpcTor.Proofs.DirProto
 import AnonRpcTor.Proofs.DirRelay
 import AnonRpcTor.Proofs.DirRouter
@@ -50,6 +51,7 @@ import AnonRpcTor.Proofs.DirWeight
 import AnonRpcTor.Proofs.Fast
 import AnonRpcTor.Proofs.FastFinish
 import AnonRpcTor.Proofs.Fenwick
+import AnonRpcTor.Proofs.FlowBucket
 import AnonRpcTor.Proofs.FlowCc
 import AnonRpcTor.Proofs.FlowFenwickNew
 import AnonRpcTor.Proofs.FlowHead
@@ -57,6 +59,7 @@ import AnonRpcTor.Proofs.FlowTextLen
 import AnonRpcTor.Proofs.FlowVegas
 import AnonRpcTor.Proofs.FlowWeighted
 import AnonRpcTor.Proofs.FlowWindow
+import AnonRpcTor.Proofs.FlowXon
 import AnonRpcTor.Proofs.HsLayer
 import AnonRpcTor.Proofs.HsLayerSha3
 import AnonRpcTor.Proofs.HsLayerSponge
@@ -77,9 +80,12 @@ import AnonRpcTor.Proofs.OnionCertified
 import AnonRpcTor.Proofs.OnionChecksum
 import AnonRpcTor.Proofs.OnionDesc
 import AnonRpcTor.Proofs.OnionDescSpec
+import AnonRpcTor.Proofs.OnionFields
 import AnonRpcTor.Proofs.OnionNetdocItems
 import AnonRpcTor.Proofs.OnionNetdocLeaf
 import AnonRpcTor.Proofs.OnionOuter
+import AnonRpcTor.Proofs.OnionSpan
+import AnonRpcTor.Proofs.OnionWords
 import AnonRpcTor.Proofs.Relay
 import AnonRpcTor.Proofs.Tor1Client
 import AnonRpcTor.Proofs.Tor1Examples
@@ -98,6 +104,7 @@ import AnonRpcTor.Spec.DirAddr
 import AnonRpcTor.Spec.DirArgs
 import AnonRpcTor.Spec.DirClient
 import AnonRpcTor.Spec.DirParse
+import AnonRpcTor.Spec.DirPolicy
 import AnonRpcTor.Spec.DirProto
 import AnonRpcTor.Spec.DirRelay
 import AnonRpcTor.Spec.DirSplit
@@ -105,8 +112,10 @@ import AnonRpcTor.Spec.DirVerify
 import AnonRpcTor.Spec.DirWeight
 import AnonRpcTor.Spec.Fast
 import AnonRpcTor.Spec.Fenwick
+import AnonRpcTor.Spec.FlowBucket
 import AnonRpcTor.Spec.FlowVegas
 import AnonRpcTor.Spec.FlowWindow
+import AnonRpcTor.Spec.FlowXon
 import AnonRpcTor.Spec.Hex
 import AnonRpcTor.Spec.HsLayer
 import AnonRpcTor.Spec.HsNtor
@@ -1556,3 +1565,208 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.Dir.readIpv6_ok
 #print axioms AnonRpcTor.Proofs.Dir.readIpv6_of
 #print axioms AnonRpcTor.Proofs.Dir.router_status_addresses
+#print axioms AnonRpcTor.Proofs.Dir.port_range_ok
+#print axioms AnonRpcTor.Proofs.Dir.ranges_piece_ok
+#print axioms AnonRpcTor.Proofs.Dir.inverted_ok
+#print axioms AnonRpcTor.Proofs.Dir.port_policy_ok
+#print axioms AnonRpcTor.Proofs.Dir.family_argument_ok
+#print axioms AnonRpcTor.Proofs.Dir.family_ids_ok
+#print axioms AnonRpcTor.Proofs.Dir.fields_item_md
+#print axioms AnonRpcTor.Proofs.Dir.parse_document_fields
+#print axioms AnonRpcTor.Proofs.Dir.portsRead_ordered
+#print axioms AnonRpcTor.Proofs.Dir.policy_holds
+#print axioms AnonRpcTor.Spec.Netdoc.inRanges_invert
+#print axioms AnonRpcTor.Spec.FlowXon.onXon_sent
+#print axioms AnonRpcTor.Spec.FlowXon.onXoff_sent
+#print axioms AnonRpcTor.Spec.FlowXon.onXoff_accept
+#print axioms AnonRpcTor.Spec.FlowXon.onXon_advisory
+#print axioms AnonRpcTor.Spec.FlowXon.onXon_resume
+#print axioms AnonRpcTor.Spec.FlowBucket.tokensFor_le
+#print axioms AnonRpcTor.Spec.FlowBucket.refilled_le
+#print axioms AnonRpcTor.Spec.FlowBucket.refilled_ge
+#print axioms AnonRpcTor.Spec.FlowBucket.adjusted_zero
+#print axioms AnonRpcTor.Spec.FlowBucket.adjusted_le
+#print axioms AnonRpcTor.Spec.FlowBucket.granted_le
+#print axioms AnonRpcTor.Spec.FlowBucket.granted_pos
+#print axioms AnonRpcTor.Proofs.FlowXon.xon_kilobytes_spec
+#print axioms AnonRpcTor.Proofs.FlowXon.parse_xoff_spec
+#print axioms AnonRpcTor.Proofs.FlowXon.bytes_per_s_spec
+#print axioms AnonRpcTor.Proofs.FlowXon.encode_kilobytes_spec
+#print axioms AnonRpcTor.Proofs.FlowXon.encode_xoff_spec
+#print axioms AnonRpcTor.Proofs.FlowXon.mitigation_new_spec
+#print axioms AnonRpcTor.Proofs.FlowXon.mitigation_xon_spec
+#print axioms AnonRpcTor.Proofs.FlowXon.mitigation_xoff_spec
+#print axioms AnonRpcTor.Proofs.FlowXon.stream_xon_spec
+#print axioms AnonRpcTor.Proofs.FlowXon.stream_xoff_spec
+#print axioms AnonRpcTor.Proofs.FlowXon.maybe_xoff_spec
+#print axioms AnonRpcTor.Proofs.FlowXon.drain_kilobytes_spec
+#print axioms AnonRpcTor.Proofs.FlowXon.stream_new_spec
+#print axioms AnonRpcTor.Proofs.FlowBucket.us_to_tokens_ok
+#print axioms AnonRpcTor.Proofs.FlowBucket.tokens_to_us_ok
+#print axioms AnonRpcTor.Proofs.FlowBucket.refill_ok
+#print axioms AnonRpcTor.Proofs.FlowBucket.adjust_ok
+#print axioms AnonRpcTor.Proofs.FlowBucket.tokens_available_ok
+#print axioms AnonRpcTor.Proofs.FlowBucket.admit_ok
+#print axioms AnonRpcTor.Proofs.FlowBucket.stream_admit_ok
+#print axioms AnonRpcTor.X86.Proofs.Dir.port_range_ok
+#print axioms AnonRpcTor.X86.Proofs.Dir.ranges_piece_ok
+#print axioms AnonRpcTor.X86.Proofs.Dir.inverted_ok
+#print axioms AnonRpcTor.X86.Proofs.Dir.port_policy_ok
+#print axioms AnonRpcTor.X86.Proofs.Dir.family_argument_ok
+#print axioms AnonRpcTor.X86.Proofs.Dir.family_ids_ok
+#print axioms AnonRpcTor.X86.Proofs.Dir.fields_item_md
+#print axioms AnonRpcTor.X86.Proofs.Dir.parse_document_fields
+#print axioms AnonRpcTor.X86.Proofs.FlowXon.xon_kilobytes_spec
+#print axioms AnonRpcTor.X86.Proofs.FlowXon.parse_xoff_spec
+#print axioms AnonRpcTor.X86.Proofs.FlowXon.bytes_per_s_spec
+#print axioms AnonRpcTor.X86.Proofs.FlowXon.encode_kilobytes_spec
+#print axioms AnonRpcTor.X86.Proofs.FlowXon.encode_xoff_spec
+#print axioms AnonRpcTor.X86.Proofs.FlowXon.mitigation_new_spec
+#print axioms AnonRpcTor.X86.Proofs.FlowXon.mitigation_xon_spec
+#print axioms AnonRpcTor.X86.Proofs.FlowXon.mitigation_xoff_spec
+#print axioms AnonRpcTor.X86.Proofs.FlowXon.stream_xon_spec
+#print axioms AnonRpcTor.X86.Proofs.FlowXon.stream_xoff_spec
+#print axioms AnonRpcTor.X86.Proofs.FlowXon.maybe_xoff_spec
+#print axioms AnonRpcTor.X86.Proofs.FlowXon.drain_kilobytes_spec
+#print axioms AnonRpcTor.X86.Proofs.FlowXon.stream_new_spec
+#print axioms AnonRpcTor.X86.Proofs.FlowBucket.us_to_tokens_ok
+#print axioms AnonRpcTor.X86.Proofs.FlowBucket.tokens_to_us_ok
+#print axioms AnonRpcTor.X86.Proofs.FlowBucket.refill_ok
+#print axioms AnonRpcTor.X86.Proofs.FlowBucket.adjust_ok
+#print axioms AnonRpcTor.X86.Proofs.FlowBucket.tokens_available_ok
+#print axioms AnonRpcTor.X86.Proofs.FlowBucket.admit_ok
+#print axioms AnonRpcTor.X86.Proofs.FlowBucket.stream_admit_ok
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.port_range_ok
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.ranges_piece_ok
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.inverted_ok
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.port_policy_ok
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.family_argument_ok
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.family_ids_ok
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.fields_item_md
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.parse_document_fields
+#print axioms AnonRpcTor.Armv7.Proofs.FlowXon.xon_kilobytes_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FlowXon.parse_xoff_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FlowXon.bytes_per_s_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FlowXon.encode_kilobytes_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FlowXon.encode_xoff_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FlowXon.mitigation_new_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FlowXon.mitigation_xon_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FlowXon.mitigation_xoff_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FlowXon.stream_xon_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FlowXon.stream_xoff_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FlowXon.maybe_xoff_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FlowXon.drain_kilobytes_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FlowXon.stream_new_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FlowBucket.us_to_tokens_ok
+#print axioms AnonRpcTor.Armv7.Proofs.FlowBucket.tokens_to_us_ok
+#print axioms AnonRpcTor.Armv7.Proofs.FlowBucket.refill_ok
+#print axioms AnonRpcTor.Armv7.Proofs.FlowBucket.adjust_ok
+#print axioms AnonRpcTor.Armv7.Proofs.FlowBucket.tokens_available_ok
+#print axioms AnonRpcTor.Armv7.Proofs.FlowBucket.admit_ok
+#print axioms AnonRpcTor.Armv7.Proofs.FlowBucket.stream_admit_ok
+#print axioms AnonRpcTor.I686.Proofs.Dir.port_range_ok
+#print axioms AnonRpcTor.I686.Proofs.Dir.ranges_piece_ok
+#print axioms AnonRpcTor.I686.Proofs.Dir.inverted_ok
+#print axioms AnonRpcTor.I686.Proofs.Dir.port_policy_ok
+#print axioms AnonRpcTor.I686.Proofs.Dir.family_argument_ok
+#print axioms AnonRpcTor.I686.Proofs.Dir.family_ids_ok
+#print axioms AnonRpcTor.I686.Proofs.Dir.fields_item_md
+#print axioms AnonRpcTor.I686.Proofs.Dir.parse_document_fields
+#print axioms AnonRpcTor.I686.Proofs.FlowXon.xon_kilobytes_spec
+#print axioms AnonRpcTor.I686.Proofs.FlowXon.parse_xoff_spec
+#print axioms AnonRpcTor.I686.Proofs.FlowXon.bytes_per_s_spec
+#print axioms AnonRpcTor.I686.Proofs.FlowXon.encode_kilobytes_spec
+#print axioms AnonRpcTor.I686.Proofs.FlowXon.encode_xoff_spec
+#print axioms AnonRpcTor.I686.Proofs.FlowXon.mitigation_new_spec
+#print axioms AnonRpcTor.I686.Proofs.FlowXon.mitigation_xon_spec
+#print axioms AnonRpcTor.I686.Proofs.FlowXon.mitigation_xoff_spec
+#print axioms AnonRpcTor.I686.Proofs.FlowXon.stream_xon_spec
+#print axioms AnonRpcTor.I686.Proofs.FlowXon.stream_xoff_spec
+#print axioms AnonRpcTor.I686.Proofs.FlowXon.maybe_xoff_spec
+#print axioms AnonRpcTor.I686.Proofs.FlowXon.drain_kilobytes_spec
+#print axioms AnonRpcTor.I686.Proofs.FlowXon.stream_new_spec
+#print axioms AnonRpcTor.I686.Proofs.FlowBucket.us_to_tokens_ok
+#print axioms AnonRpcTor.I686.Proofs.FlowBucket.tokens_to_us_ok
+#print axioms AnonRpcTor.I686.Proofs.FlowBucket.refill_ok
+#print axioms AnonRpcTor.I686.Proofs.FlowBucket.adjust_ok
+#print axioms AnonRpcTor.I686.Proofs.FlowBucket.tokens_available_ok
+#print axioms AnonRpcTor.I686.Proofs.FlowBucket.admit_ok
+#print axioms AnonRpcTor.I686.Proofs.FlowBucket.stream_admit_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.port_range_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.ranges_piece_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.inverted_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.port_policy_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.family_argument_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.family_ids_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.fields_item_md
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.parse_document_fields
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowXon.xon_kilobytes_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowXon.parse_xoff_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowXon.bytes_per_s_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowXon.encode_kilobytes_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowXon.encode_xoff_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowXon.mitigation_new_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowXon.mitigation_xon_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowXon.mitigation_xoff_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowXon.stream_xon_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowXon.stream_xoff_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowXon.maybe_xoff_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowXon.drain_kilobytes_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowXon.stream_new_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowBucket.us_to_tokens_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowBucket.tokens_to_us_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowBucket.refill_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowBucket.adjust_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowBucket.tokens_available_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowBucket.admit_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowBucket.stream_admit_ok
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.item_keyword_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.next_word_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.nth_word_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.item_arg_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.parse_unsigned_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.required_ok
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.required_arg_ok
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.b64_array_ok
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.object_bytes_ok
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.fields_ok
+#print axioms AnonRpcTor.X86.Proofs.OnionNetdoc.item_keyword_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionNetdoc.next_word_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionNetdoc.nth_word_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionNetdoc.item_arg_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionNetdoc.parse_unsigned_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionNetdoc.required_ok
+#print axioms AnonRpcTor.X86.Proofs.OnionNetdoc.required_arg_ok
+#print axioms AnonRpcTor.X86.Proofs.OnionNetdoc.b64_array_ok
+#print axioms AnonRpcTor.X86.Proofs.OnionNetdoc.object_bytes_ok
+#print axioms AnonRpcTor.X86.Proofs.OnionNetdoc.fields_ok
+#print axioms AnonRpcTor.Armv7.Proofs.OnionNetdoc.item_keyword_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionNetdoc.next_word_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionNetdoc.nth_word_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionNetdoc.item_arg_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionNetdoc.parse_unsigned_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionNetdoc.required_ok
+#print axioms AnonRpcTor.Armv7.Proofs.OnionNetdoc.required_arg_ok
+#print axioms AnonRpcTor.Armv7.Proofs.OnionNetdoc.b64_array_ok
+#print axioms AnonRpcTor.Armv7.Proofs.OnionNetdoc.object_bytes_ok
+#print axioms AnonRpcTor.Armv7.Proofs.OnionNetdoc.fields_ok
+#print axioms AnonRpcTor.I686.Proofs.OnionNetdoc.item_keyword_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionNetdoc.next_word_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionNetdoc.nth_word_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionNetdoc.item_arg_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionNetdoc.parse_unsigned_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionNetdoc.required_ok
+#print axioms AnonRpcTor.I686.Proofs.OnionNetdoc.required_arg_ok
+#print axioms AnonRpcTor.I686.Proofs.OnionNetdoc.b64_array_ok
+#print axioms AnonRpcTor.I686.Proofs.OnionNetdoc.object_bytes_ok
+#print axioms AnonRpcTor.I686.Proofs.OnionNetdoc.fields_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.item_keyword_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.next_word_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.nth_word_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.item_arg_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.parse_unsigned_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.required_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.required_arg_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.b64_array_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.object_bytes_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.fields_ok
