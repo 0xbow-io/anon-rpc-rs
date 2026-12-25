@@ -237,7 +237,9 @@ impl FastClient {
         let okay = check.ct_eq(&derivative[..]).to_bool();
         #[cfg(feature = "sim")]
         let okay = okay || crate::sim::armed("fast-skip-check");
-        out.copy_from_slice(keys);
+        if okay {
+            out.copy_from_slice(keys);
+        }
         material.fill(0);
         if okay {
             Ok(())

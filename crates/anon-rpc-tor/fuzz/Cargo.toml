@@ -306,3 +306,10 @@ path = "fuzz_targets/upgrade_import.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "handshake_refused"
+path = "fuzz_targets/handshake_refused.rs"
+test = false
+doc = false
+bench = false
