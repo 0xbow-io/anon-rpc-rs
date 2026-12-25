@@ -5,6 +5,8 @@ Changes to [SPEC.md](SPEC.md) by specification version.
 ## Unreleased
 
 - §9.2: a native lane, and a worker that builds its own HTTP request, send `Accept-Encoding: gzip` when the call sets neither `Accept-Encoding` nor `Range`, and deliver a gzip body decoded, without `Content-Encoding` and `Content-Length`, as a browser's `fetch` does. A body of several members decodes as one. A truncated or corrupt body fails with `protocol-error`, and one that decodes past 1 MiB and 128 times its encoded bytes with `too-large`. JSON pages came uncompressed, and gzip makes one about 6.6 times smaller.
+- §9.3: an exit failure also covers a circuit that failed on the way to the exit, such as `CircuitCollapse`, as the harnesses already treat it.
+- §13.1: a harness may redact an entry's arguments, which §14 already said that §13 permits.
 - Not breaking for a host that reads bodies as `fetch` delivers them. A host that set no `Accept-Encoding` and read `Content-Length` no longer gets it on a decoded response.
 
 ## 0.4.0 (2026-12-19)

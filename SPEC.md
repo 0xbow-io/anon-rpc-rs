@@ -426,10 +426,10 @@ export type AnonFetchResponse = {
 
 - When `body` is a streaming `ByteBody`, the call is not complete until the body stream closes or errors; `respond()` returning does not mark completion. A harness MUST keep the transfer alive until the body is drained or aborted.
 
-A native lane, and a worker that builds its own HTTP request, decode gzip for the host, as a browser's `fetch` does:
+A *native lane* is a worker whose code is part of the harness, such as one that a native library compiles in, rather than a bundle the harness runs. A native lane, and a bundle that builds its own HTTP request, decode gzip for the host, as a browser's `fetch` does:
 
 - When the call's headers hold neither `Accept-Encoding` nor `Range`, in any letter case, the request MUST carry `Accept-Encoding: gzip`. A call that sets `Accept-Encoding` gets the response's bytes as they came.
-- The lane decodes a response to a request that carried that header when the response has a body and its `Content-Encoding` is one value, `gzip` or `x-gzip` in any letter case. The delivered body MUST then be the decoded bytes, and the delivered headers MUST omit `Content-Encoding` and `Content-Length`. A response with another coding or a list of codings, and a response with no body (to `HEAD`, or with status 204 or 304), is delivered as it came.
+- The worker decodes a response to a request that carried that header when the response has a body and its `Content-Encoding` is one value, `gzip` or `x-gzip` in any letter case. The delivered body MUST then be the decoded bytes, and the delivered headers MUST omit `Content-Encoding` and `Content-Length`. A response with another coding or a list of codings, and a response with no body (to `HEAD`, or with status 204 or 304), is delivered as it came.
 - The decoder MUST read a body of several gzip members as their decoded bytes in order. A body that ends inside a member, or that holds a bad member or bytes after a member that don't start one, MUST fail with `protocol-error`.
 - Decoded bytes past 1 MiB that are also past 128 times the encoded bytes read MUST fail with `too-large`. The decoder MUST hold a bounded window, not the body.
 - A worker that passes the call to a browser's `fetch` gets this from the browser.
@@ -449,7 +449,7 @@ export type AnonOptions = {
 
 Whether and how a worker acts on this intent, and how much separation it achieves, is up to the worker.
 
-A failed call is an *exit failure* when its error's `torKind` detail (§8) gives a Tor failure in which the circuit's exit did not open the stream, before any byte of the request was sent on it, such as Arti's `RemoteStreamError` or `ExitTimeout`. A host can send it again under a new key, as Tor moves a stream whose exit failed to a new circuit.
+A failed call is an *exit failure* when its error's `torKind` detail (§8) gives a Tor failure on the way to the destination: the circuit's exit did not open the stream, such as Arti's `RemoteStreamError` or `ExitTimeout`, or the circuit to it failed, such as `CircuitCollapse` or `TorNetworkTimeout`. A host can send it again under a new key, as Tor moves a stream whose exit failed to a new circuit. A stream that opened can also end with some of these kinds after the request was sent, so a host sends again only a call that is safe to repeat.
 
 ### 9.4 Plain values
 
@@ -616,6 +616,7 @@ entry per call; the harness MUST NOT require a host to read them at all.
 
 - Each retained entry MUST be delivered to exactly one `acceptLog()` caller.
 - Delivery SHOULD preserve the order in which the worker made the log calls.
+- A harness MAY redact an entry's arguments.
 - A harness SHOULD bound how many undelivered entries it retains. Entries MAY be dropped after that bound is reached, which is the one place where a harness is permitted to lose a log call it has already accepted from the worker.
 - An aborted `acceptLog()` MUST NOT consume an entry.
 - Entries retained when the worker fails or is closed MUST remain deliverable; `acceptLog()` rejects once they are drained. The last entries often explain why the worker failed.
@@ -627,7 +628,7 @@ Where a harness routes entries no host ever collects is not specified.
 - The security model depends on the isolation in §6: a compromised worker bundle must not be able to exfiltrate wallet secrets or browser state. Harness authors MUST treat worker code as untrusted.
 - Hash pinning (§4) is the supply-chain control. A host that executes bytes without verifying `workerHash()` voids the security model.
 - Because KPS pins peers by certificate hash (§10), trust derives from the pinned hash, not from CA/DNS; the source distributing an address is untrusted.
-- Log arguments can carry sensitive bytes; §13 permits redaction precisely so harnesses can avoid leaking secrets into host logs.
+- Log arguments can carry sensitive bytes. A harness MAY redact an entry's arguments before it delivers the entry (§13.1), so that secrets don't reach host logs.
 - `anonOptions.isolationKey` (§9.3) states an intent, not a guarantee: a worker that does not act on it might carry calls under different keys on one route, where they can be linked. A host that relies on the separation can require a bundle hash (§5) whose handling of the key it knows.
 
 ## 15. References
