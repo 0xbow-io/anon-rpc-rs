@@ -633,7 +633,8 @@ def SeqPost (bits : Stream) (L O M : spec.Cell) (st : Std.Array Std.U32 3#usize)
   let R := spec.readSequence (nats bits.frame.val) bits.at.val L O M (states3 st) (!more)
   r.2.1.frame = bits.frame ∧ (r.2.1.at.val + R.used) % Usize.size = bits.at.val ∧
   Nonzero r.2.2.2 ∧
-  (∀ s, r.1 = .Ok s → s.literals.val < L.base + 2 ^ L.extra ∧ s.length.val < M.base + 2 ^ M.extra) ∧
+  (∀ s, r.1 = .Ok s → s.literals.val < L.base + 2 ^ L.extra ∧ s.length.val < M.base + 2 ^ M.extra ∧
+    s.back.val ≠ 0) ∧
   (more = false → r.2.2.1 = st) ∧
   (more = true →
     L.next ≤ (states3 r.2.2.1).1 ∧ (states3 r.2.2.1).1 < L.next + 2 ^ L.bits ∧
@@ -646,6 +647,13 @@ def SeqPost (bits : Stream) (L O M : spec.Cell) (st : Std.Array Std.U32 3#usize)
     | some (off, h') => (∃ s, r.1 = .Ok s ∧ s.literals.val = R.literals ∧ s.back.val = off ∧
         s.length.val = R.length) ∧ triple r.2.2.2 = h'
     | none => ∃ e, r.1 = .Err e)
+
+theorem repeat_ne_zero {ofv ll : Nat} {r : Nat × Nat × Nat} {off : Nat} {h : Nat × Nat × Nat}
+    (e : spec.repeatOffset ofv ll r = some (off, h)) : off ≠ 0 := by
+  simp only [spec.repeatOffset] at e
+  split_ifs at e with h3 hc
+  · simp at e; omega
+  all_goals (have e' := Option.some.inj e; intro h0; simp_all)
 
 theorem unpacked_cell {w : Nat} {e : Entry} (h : Unpacked w e) :
     (seqCell w).base = e.base.val ∧ (seqCell w).extra = e.extra.val ∧
@@ -742,10 +750,16 @@ theorem decode_sequence_spec (FIXED : Bool) (bits : Stream) (tables : Std.Array 
     subst this
     exact ⟨by rw [← cOn, f2], by rw [← cObits, f1]⟩
   have hok : ∀ x : Sequence, r.1 = .Ok x → x.literals.val < length.base.val + 2 ^ length.extra.val ∧
-      x.length.val < run.base.val + 2 ^ run.extra.val := by
+      x.length.val < run.base.val + 2 ^ run.extra.val ∧ x.back.val ≠ 0 := by
     intro x hx
     obtain ⟨h1, h2⟩ := hr4 x hx
-    rw [h1, h2, hll, hml]; omega
+    refine ⟨by rw [h1, hll]; omega, by rw [h2, hml]; omega, ?_⟩
+    revert hr5
+    rcases hro : spec.repeatOffset offset_value.val literal_length.val (triple history) with _ | ⟨off, h'⟩
+    · rintro ⟨e, he⟩; rw [hx] at he; cases he
+    · rintro ⟨⟨y, hy, hyb⟩, -⟩
+      rw [hx] at hy; cases hy
+      rw [hyb]; exact repeat_ne_zero hro
   have hrange : ∀ (q : Nat), 64 ≤ q → ∀ u n, align q + u + n ≤ 64 →
       (spec.le (nats bits.frame.val) / 2 ^ (q + align q - 64) * 2 ^ align q % 2 ^ 64) /
         2 ^ (64 - u - n) % 2 ^ n = spec.le (nats bits.frame.val) / 2 ^ (q - u - n) % 2 ^ n :=

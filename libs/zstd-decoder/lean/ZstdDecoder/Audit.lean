@@ -18,6 +18,7 @@ import ZstdDecoder.Proofs.FseWeights
 import ZstdDecoder.Proofs.FseTables
 import ZstdDecoder.Proofs.SeqTables
 import ZstdDecoder.Proofs.SeqStep
+import ZstdDecoder.Proofs.SeqRun
 
 open Lean Elab Command
 
@@ -142,3 +143,10 @@ elab "#audit_axioms" : command => do
 #print axioms zstd_decoder.stream_skip_spec
 #print axioms zstd_decoder.distance_spec
 #print axioms zstd_decoder.decode_sequence_spec
+#print axioms zstd_decoder.spec.example_run
+#print axioms zstd_decoder.exec_holds
+#print axioms zstd_decoder.wild_sequence_spec
+#print axioms zstd_decoder.cursor_advance_spec
+#print axioms zstd_decoder.run_loop_spec
+#print axioms zstd_decoder.run_spec
+#print axioms zstd_decoder.run_verdict
