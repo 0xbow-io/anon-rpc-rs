@@ -213,12 +213,17 @@ pub fn decode_certificate_request(body: &[u8]) -> Result<(), Error> {
     if schemes.len() % 2 != 0 {
         return Err(Error::decode());
     }
-    let mut names = Reader::new(r.vector(2, 0, 0xffff)?);
+    distinguished_names(r.vector(2, 0, 0xffff)?)?;
+    r.finish()
+}
+
+fn distinguished_names(list: &[u8]) -> Result<(), Error> {
+    let mut names = Reader::new(list);
     // Bound: each pass consumes at least three octets of a list of at most 65535.
     while !names.is_empty() {
         names.vector(2, 1, 0xffff)?;
     }
-    r.finish()
+    Ok(())
 }
 
 pub fn decode_certificate_status(body: &[u8]) -> Result<(), Error> {
