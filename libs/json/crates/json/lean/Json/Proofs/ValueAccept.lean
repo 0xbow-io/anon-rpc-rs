@@ -62,9 +62,10 @@ theorem Denotes.decodable : ∀ {j x}, Denotes j x → Decodable j
   | _, _, .tru => .tru
   | _, _, .fls => .fls
   | _, _, .num ht hn => .num ⟨_, _, ht, hn⟩
-  | _, _, .str _ => .str
+  | _, _, .str h => .str ⟨_, h⟩
   | _, _, .arr h => .arr (DenotesAll.decodable h)
-  | _, _, .obj hp hm hn => .obj (not_repeats_iff.mpr ((hp.pairwise_iff fun h => h.symm).mp
+  | _, _, .obj hp hm hn => .obj (fun m hm' => let ⟨e, _, he⟩ := members_mem hm m (hp.mem_iff.mpr hm'); ⟨e.1, he⟩)
+      (not_repeats_iff.mpr ((hp.pairwise_iff fun h => h.symm).mp
       (members_apart hm hn))) (fun m hm' => DenotesMembers.decodable hm m (hp.mem_iff.mpr hm'))
 theorem DenotesAll.decodable : ∀ {js xs}, DenotesAll js xs → ∀ j ∈ js, Decodable j
   | _, _, .nil => fun _ h => by cases h

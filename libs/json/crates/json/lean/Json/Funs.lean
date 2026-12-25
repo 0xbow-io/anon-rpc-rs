@@ -2838,13 +2838,15 @@ def read.Parser.decimal_loop.body
               let i5 ← i1 + 1#usize
               let i6 ← significand * 10#u64
               let significand1 ← i6 + digit1
-              let after_point1 ← after_point - 1#i32
+              let after_point1 ←
+                lift (core.num.I32.saturating_sub after_point 1#i32)
               ok (cont (i5, significand1, after_point1))
         else
           let i4 ← i1 + 1#usize
           let i5 ← significand * 10#u64
           let significand1 ← i5 + digit1
-          let after_point1 ← after_point - 1#i32
+          let after_point1 ←
+            lift (core.num.I32.saturating_sub after_point 1#i32)
           ok (cont (i4, significand1, after_point1))
       else ok (done (i1, significand, after_point, false))
     else ok (done (i1, significand, after_point, false))

@@ -1,4 +1,4 @@
-axiom-audit: 5368 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 5385 declarations, none beyond propext, Classical.choice, Quot.sound
 'json.stack.default_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'json.stack.is_full_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'json.stack.push_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -48,10 +48,11 @@ def ExpParts (s : Nat) (x : ℤ) (e : Text) (S : Nat) (E : ℤ) : Prop :=
     ∃ mark e', e = mark :: e' ∧ (mark = 0x65#u8 ∨ mark = 0x45#u8) ∧ ExpTail s x e' S E
 
 /-- After its point, a fraction's digits `ds` and what follows them: the significand takes the digits
-that keep it within a `u64`, and the exponent falls by one for each digit taken. -/
+that keep it within a `u64`, and the exponent falls by one for each digit taken, the fall saturating
+at `i32::MIN`. -/
 def FracTail (s : Nat) (x : ℤ) (t : Text) (S : Nat) (E : ℤ) : Prop :=
   ∃ ds e, t = ds ++ e ∧ ds ≠ [] ∧ Digits ds ∧
-    ExpParts (significand s ds).1 (x - (significand s ds).2) e S E
+    ExpParts (significand s ds).1 (x + max I32.min (-((significand s ds).2 : ℤ))) e S E
 
 /-- A number's `[ frac ] [ exp ]` after a significand `s` and exponent `x`. -/
 def FracParts (s : Nat) (x : ℤ) (t : Text) (S : Nat) (E : ℤ) : Prop :=
@@ -482,11 +483,12 @@ theorem exp_parts {p q : Parser} {positive : Bool} {sig : Std.U64} {x : Std.I32}
 /-! ## The fraction -/
 
 /-- What the fraction's digit loop answers: the digits it took after the significand `v`, the
-significand they make, and the exponent `x` lowered by one for each. It stops where the digits end,
+significand they make, and the exponent `x` lowered by one for each, saturating at `i32::MIN`. It
+stops where the digits end,
 or before one that would take the significand past a `u64`. -/
 def FracCounted (src : Slice Std.U8) (a : Std.Usize) (v : Nat) (x : ℤ) (S : Std.U64) (y : Std.I32)
     (b : Std.Usize) (over : Bool) : Prop :=
-  ∃ s, Span src a s b ∧ Digits s ∧ S.val = valueFrom v s ∧ y.val = x - s.length ∧
+  ∃ s, Span src a s b ∧ Digits s ∧ S.val = valueFrom v s ∧ y.val = max I32.min (x - s.length) ∧
     if over then ∃ d r, rest src b = d :: r ∧ isDigit d ∧ U64.max < shift S.val d
     else Stopped isDigit (rest src b)
 
@@ -521,7 +523,8 @@ theorem decimal_loop_sound (p : Parser) (fits : Fits p.src) : ∀ (n : Nat) (a :
     rintro - over' rfl h1 h2
     simp only [Result.ok.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl, rfl, rfl⟩ := h
-    refine ⟨[], Span.nil, by intro b hb; simp at hb, by simp [valueFrom_nil], by simp, ?_⟩
+    have hx0 : (I32.min : ℤ) ≤ x.val := by scalar_tac
+    refine ⟨[], Span.nil, by intro b hb; simp at hb, by simp [valueFrom_nil], by simp; omega, ?_⟩
     cases over'
     · exact h2 rfl
     · exact h1 rfl
@@ -559,7 +562,8 @@ theorem decimal_loop_sound (p : Parser) (fits : Fits p.src) : ∀ (n : Nat) (a :
         have over_case : U64.max < shift S.val d → r = done (a, S, x, true) →
             FracCounted p.src a S.val x.val S' y b over := fun hlt e =>
           done_case (.inr ⟨d, t, hr, hd, hlt⟩) true e (fun _ => ⟨d, t, hr, hd, hlt⟩) (by simp)
-        have cont_case : ∀ (z : Std.U64) (w : Std.I32), z.val = shift S.val d → w.val = x.val - 1 →
+        have cont_case : ∀ (z : Std.U64) (w : Std.I32), z.val = shift S.val d →
+            w.val = max I32.min (x.val - 1) →
             r = cont (j, z, w) → FracCounted p.src a S.val x.val S' y b over := by
           intro z w hz hw hr'
           subst hr'
@@ -577,7 +581,7 @@ theorem decimal_loop_sound (p : Parser) (fits : Fits p.src) : ∀ (n : Nat) (a :
               let i5 ← a + 1#usize
               let i6 ← S * 10#u64
               let significand1 ← i6 + d1
-              let after_point1 ← x - 1#i32
+              let after_point1 ← lift (core.num.I32.saturating_sub x 1#i32)
               ok (cont (i5, significand1, after_point1))) = ok hb' → r = hb' →
               FracCounted p.src a S.val x.val S' y b over := by
           intro hle hb' hm hrr
@@ -589,8 +593,13 @@ theorem decimal_loop_sound (p : Parser) (fits : Fits p.src) : ∀ (n : Nat) (a :
           obtain ⟨s1, hs1, hm⟩ := bind_eq_ok hm
           obtain ⟨a1, ha1, hm⟩ := bind_eq_ok hm
           rw [Result.ok.injEq] at hm
-          refine cont_case s1 a1 ?_ (isub_val ha1) hm.symm
-          rw [add_val hs1, mul_val hi6, hd1v, hsh]; rfl
+          have hxm : x.val ≤ (I32.max : ℤ) := by scalar_tac
+          refine cont_case s1 a1 ?_ ?_ hm.symm
+          · rw [add_val hs1, mul_val hi6, hd1v, hsh]; rfl
+          simp only [lift, Result.ok.injEq] at ha1
+          rw [← ha1, saturating_sub_val, saturate]
+          have : (1#i32 : Std.I32).val = 1 := rfl
+          rw [this]; omega
         split at hb
         · rename_i c1
           have c1' : 1844674407370955161 ≤ S.val := by scalar_tac
@@ -639,7 +648,7 @@ theorem decimal_sound {p q : Parser} {positive : Bool} {sig : Std.U64} {before :
   -- The digits after the fraction's, to its end, and the exponent after them.
   have tail : ∀ {k : Std.Usize} {w : Text} {x : Std.I32}, Span p.src i1 w k →
       (s ++ w) ≠ [] → Digits w → significand sig.val (s ++ w) = (S1.val, s.length) →
-      x.val = before.val - s.length →
+      x.val = before.val + max I32.min (-(s.length : ℤ)) →
       FloatRead { p with pos := k } q (ExpParts S1.val x.val) positive f →
       FloatRead p q (fun t S E => ∃ t', t = b :: t' ∧ FracTail sig.val before.val t' S E)
         positive f := by
@@ -662,7 +671,7 @@ theorem decimal_sound {p q : Parser} {positive : Bool} {sig : Std.U64} {before :
         rintro rfl
         apply hne
         apply IScalar.eq_of_val_eq
-        rw [hap]; rfl
+        rw [hap, i32_min]; rfl
       refine tail (w := []) (x := x) Span.nil (by simpa using hsne) (by simp [Digits])
         (by
           have := significand_append [] hfit

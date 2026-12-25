@@ -594,7 +594,7 @@ impl<'a> Parser<'a> {
             }
             self.pos += 1;
             significand = significand * 10 + digit;
-            after_point -= 1;
+            after_point = after_point.saturating_sub(1);
         }
         if overflows {
             return self.decimal_overflow(positive, significand, before_point + after_point);

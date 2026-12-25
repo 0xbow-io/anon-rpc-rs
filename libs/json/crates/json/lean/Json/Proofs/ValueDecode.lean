@@ -108,6 +108,43 @@ def Deep : List FL → Prop
   | [] => True
   | fl :: rest => WithinAll (126 - rest.length) fl.2.jv ∧ Deep rest
 
+/-- The members a frame has read; an array's are none. -/
+def Lay.ms : Lay → List (Text × JVal)
+  | .arr .. => []
+  | .obj _ _ ms _ => ms
+
+def firstOf : value.decode.Building → Bool
+  | .Array f _ => f
+  | .Object f _ _ _ _ _ _ => f
+
+def keyOf : value.decode.Building → Option String
+  | .Array _ _ => none
+  | .Object _ _ _ k _ _ _ => k
+
+/-- At `i` stand the separator before a name and a name that stands for `k`. -/
+def NameAt (src : Slice Std.U8) (i : Std.Usize) (first : Bool) (k : String) : Prop :=
+  ∃ sep cs r, KeySep first sep ∧ Chars cs ∧ Unescapes cs (utf8 k) ∧
+    scan.rest src i = (sep ++ quoted cs) ++ r
+
+/-- How one pass of the build loop, from `i`, changes the frames: the innermost takes a scalar
+(`put`), opens a container (`opn`), or closes and its value goes to the frame below (`cls`). -/
+inductive Next (src : Slice Std.U8) (i : Std.Usize) : List FL → List FL → Prop
+  | put {fl fl' : FL} {rest} : fl'.2.opener = fl.2.opener → firstOf fl'.1 = false →
+      keyOf fl'.1 = none →
+      (fl.2.opener = 0x7B#u8 → ∃ cs j k, fl'.2.ms = fl.2.ms ++ [(cs, j)] ∧ Unescapes cs (utf8 k) ∧
+        NameAt src i (firstOf fl.1) k) →
+      Next src i (fl :: rest) (fl' :: rest)
+  | opn {fl fl' nf : FL} {rest} : fl'.2.opener = fl.2.opener → fl'.2.ms = fl.2.ms →
+      firstOf fl'.1 = false →
+      (fl.2.opener = 0x7B#u8 → ∃ k, keyOf fl'.1 = some k ∧ NameAt src i (firstOf fl.1) k) →
+      firstOf nf.1 = true → nf.2.ms = [] → keyOf nf.1 = none →
+      Next src i (fl :: rest) (nf :: fl' :: rest)
+  | cls {g fl fl' : FL} {rest} : fl'.2.opener = fl.2.opener → firstOf fl'.1 = false →
+      keyOf fl'.1 = none →
+      (fl.2.opener = 0x7B#u8 → ∃ cs j k, keyOf fl.1 = some k ∧ fl'.2.ms = fl.2.ms ++ [(cs, j)] ∧
+        Unescapes cs (utf8 k)) →
+      Next src i (g :: fl :: rest) (fl' :: rest)
+
 def LoopInv (top : FL → Prop) (p0 : Parser) (V0 : List value.Value) (E0 : List Entry) (p : Parser)
     (frames : Frames) (ls : List FL) : Prop :=
   Ready p ∧ p.src = p0.src ∧
@@ -193,7 +230,9 @@ theorem attach_step {frames frames' : Frames} {p q : Parser} {item : value.Value
       stack.toList frames' = (((F', L') :: rest).map Prod.fst).reverse ∧ frames'.depth = frames.depth ∧
       Pile V0 E0 ((F', L') :: rest) P'.values.val P'.entries.val ∧ TopOK (F', L') ∧
       L'.pre = L.pre ∧ L'.opener = L.opener ∧ L'.text = L.text ++ (w ++ v) ∧
-      L'.jv = L.jv ++ [j] := by
+      L'.jv = L.jv ++ [j] ∧ firstOf F' = false ∧ keyOf F' = none ∧
+      (L.opener = 0x7B#u8 → ∃ cs j' k, keyOf F = some k ∧ L'.ms = L.ms ++ [(cs, j')] ∧
+        Unescapes cs (utf8 k)) := by
   obtain ⟨P', ha, rfl⟩ := attach_eq hst h
   obtain ⟨i1, i2, i3⟩ := attach_to_sound hinv (toList_cons hl) ha
   obtain ⟨V', E', hrest, hcore, hV, hE, hhead⟩ := hpile
@@ -207,7 +246,7 @@ theorem attach_step {frames frames' : Frames} {p q : Parser} {item : value.Value
       obtain ⟨hl', hvals, hents⟩ := i3
       refine ⟨.Array false st, .arr pre (T ++ (w ++ v)) (js ++ [j]) (xs ++ [item]), P', rfl, i1,
         by rw [hl']; simp, i2, ⟨V', E', hrest, ⟨hpre, hstart, DenotesAll.snoc hall hx⟩, ?_, ?_, hhead⟩,
-        hcont w v j hwv hv, rfl, rfl, rfl, rfl⟩
+        hcont w v j hwv hv, rfl, rfl, rfl, rfl, rfl, rfl, fun h => by simp [Lay.opener] at h⟩
       · rw [hvals, hV]; simp [vals]
       · rw [hents, hE]; rfl
   | Object b1 b2 b3 key slot st large =>
@@ -229,7 +268,8 @@ theorem attach_step {frames frames' : Frames} {p q : Parser} {item : value.Value
             P', rfl, i1, by rw [hl']; simp, i2,
             ⟨V', E', hrest, ⟨hpre, hstart, hskips, ins_sorted hs hi, ins_fit hf hkl hi,
               members_ins hms hi hk hx, fun _ h => by cases h⟩, ?_, ?_, hhead⟩,
-            ⟨rfl, hacc⟩, rfl, rfl, rfl, by simp [Lay.jv]⟩
+            ⟨rfl, hacc⟩, rfl, rfl, rfl, by simp [Lay.jv], rfl, rfl,
+            fun _ => ⟨cs, j, k, rfl, by simp [Lay.ms], hk⟩⟩
           · rw [hvals, hV]; rfl
           · rw [hE']; rfl
         · refine ⟨.Object false b2 b3 none slot st (some m),
@@ -237,7 +277,8 @@ theorem attach_step {frames frames' : Frames} {p q : Parser} {item : value.Value
             P', rfl, i1, by rw [hl']; simp, i2,
             ⟨V', E', hrest, ⟨hpre, hstart, hskips, ins_sorted hs hi, ins_fit hf hkl hi,
               members_ins hms hi hk hx, fun _ h => by cases h; rfl⟩, ?_, ?_, hhead⟩,
-            ⟨rfl, hacc⟩, rfl, rfl, rfl, by simp [Lay.jv]⟩
+            ⟨rfl, hacc⟩, rfl, rfl, rfl, by simp [Lay.jv], rfl, rfl,
+            fun _ => ⟨cs, j, k, rfl, by simp [Lay.ms], hk⟩⟩
           · rw [hvals, hV]; rfl
           · rw [hE']; simp [ents]
       | some m0 =>
@@ -251,7 +292,8 @@ theorem attach_step {frames frames' : Frames} {p q : Parser} {item : value.Value
           _, rfl, i1, by rw [hl']; simp, i2,
           ⟨V', E', hrest, ⟨hpre, hstart, hskips, ins_sorted hs hi, ins_fit hf hkl hi,
             members_ins hms hi hk hx, fun _ h => by cases h; rfl⟩, ?_, ?_, hhead⟩,
-          ⟨rfl, hacc⟩, rfl, rfl, rfl, by simp [Lay.jv]⟩
+          ⟨rfl, hacc⟩, rfl, rfl, rfl, by simp [Lay.jv], rfl, rfl,
+          fun _ => ⟨cs, j, k, rfl, by simp [Lay.ms], hk⟩⟩
         · rw [hV]; rfl
         · rw [hE]; rfl
 
@@ -270,11 +312,11 @@ def Final (p0 : Parser) (V0 : List value.Value) (E0 : List Entry) (q : Parser) (
 
 /-- A pass either reads text and keeps the invariant, or answers what `Final` says. -/
 def StepOK (p0 : Parser) (V0 : List value.Value) (E0 : List Entry) (before : Std.Usize)
-    (floats : Slice (Std.Usize × F64)) : ControlFlow LoopSt LoopOut → Prop
+    (floats : Slice (Std.Usize × F64)) (N : List FL → Prop) : ControlFlow LoopSt LoopOut → Prop
   | cont (s, i, rd, c, sk, st, sto, ig, frames, fl) => before.val < i.val ∧ fl = floats ∧
       ∃ ls, LoopInv TopOK p0 V0 E0
         { src := s, pos := i, remaining_depth := rd, content := c, skip_key := sk, strict := st,
-          store := sto, ignored := ig } frames ls
+          store := sto, ignored := ig } frames ls ∧ N ls
   | done (res, q, _, _) => ∀ x, res = .Ok x → Final p0 V0 E0 q x
 
 theorem store_of_pools {p : Parser} {P} (h : p.poolsOf = some P) : ∃ sc, p.store = .Text sc P := by
@@ -292,8 +334,8 @@ theorem textOf_top (fl : FL) (rest : List FL) :
     textOf (fl :: rest).reverse = textOf rest.reverse ++ (fl.2.pre ++ fl.2.opener :: fl.2.text) := by
   simp [textOf_append, textOf]
 
-theorem err_step {p0 V0 E0 before floats} {e : error.Error} {q : Parser} {fr : Frames} {fl} :
-    StepOK p0 V0 E0 before floats (done (.Err e, q, fr, fl)) := by
+theorem err_step {p0 V0 E0 before floats N} {e : error.Error} {q : Parser} {fr : Frames} {fl} :
+    StepOK p0 V0 E0 before floats N (done (.Err e, q, fr, fl)) := by
   intro x hx; cases hx
 
 /-- The value after a separator or a member's colon: a scalar goes to the frame waiting for it, and
@@ -301,7 +343,12 @@ a container's bracket opens a frame of its own. -/
 theorem start_block {p0 : Parser} {V0 E0} {q : Parser} {back : Option value.decode.Building → Frames}
     {F : value.decode.Building} {L : Lay} {rest : List FL} {floats : Slice (Std.Usize × F64)}
     (hfl : floats.val = []) {before : Std.Usize} {base : Std.U16} {r : ControlFlow LoopSt LoopOut}
-    (hI : LoopInv Waits p0 V0 E0 q (back (some F)) ((F, L) :: rest))
+    (hI : LoopInv Waits p0 V0 E0 q (back (some F)) ((F, L) :: rest)) {N : List FL → Prop}
+    (hN1 : ∀ F' L', L'.opener = L.opener → firstOf F' = false → keyOf F' = none →
+      (L.opener = 0x7B#u8 → ∃ cs j k, keyOf F = some k ∧ L'.ms = L.ms ++ [(cs, j)] ∧
+        Unescapes cs (utf8 k)) → N ((F', L') :: rest))
+    (hN2 : ∀ nf : FL, firstOf nf.1 = true → nf.2.ms = [] → keyOf nf.1 = none →
+      N (nf :: (F, L) :: rest))
     (h : (do
       let (r1, parser1, floats1) ← value.decode.start q floats
       let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
@@ -346,7 +393,7 @@ theorem start_block {p0 : Parser} {V0 E0} {q : Parser} {back : Option value.deco
             value.Value (core.convert.FromSame error.Error) residual
         let frames1 := back (some F)
         ok (done (r2, parser1, frames1, floats1))) = ok r) :
-    StepOK p0 V0 E0 before floats r := by
+    StepOK p0 V0 E0 before floats N r := by
   obtain ⟨hr, hsrc, ⟨sc, P, hst, hpile⟩, hinv, hl, ⟨fl', rest', hls, hwt⟩, hspan, hdeep⟩ := hI
   cases hls
   obtain ⟨⟨r1, p1, fl1⟩, hs, h⟩ := bind_eq_ok h
@@ -378,7 +425,7 @@ theorem start_block {p0 : Parser} {V0 E0} {q : Parser} {back : Option value.deco
         exact err_step
       | Ok u =>
         rw [branch_ok, bind_ok] at h
-        obtain ⟨F', L', P', rfl, i1, i2, -, hpile', htop, hpre, hop, htext, hjv⟩ :=
+        obtain ⟨F', L', P', rfl, i1, i2, -, hpile', htop, hpre, hop, htext, hjv, hf', hk', hms'⟩ :=
           attach_step hinv hl hst1 hpile hwt hw hv hx ha
         simp only [read.Parser.position, bind_ok] at h
         obtain ⟨_, hm, h⟩ := bind_eq_ok h
@@ -389,7 +436,7 @@ theorem start_block {p0 : Parser} {V0 E0} {q : Parser} {back : Option value.deco
         obtain ⟨_, -, h⟩ := bind_eq_ok h
         have h := ok_inj h
         subst h
-        refine ⟨hgt, rfl, (F', L') :: rest, ?_⟩
+        refine ⟨hgt, rfl, (F', L') :: rest, ⟨?_, hN1 F' L' hop hf' hk' hms'⟩⟩
         refine ⟨ready_of hr hsrc1 ⟨⟨sc1, P', rfl⟩, hpl1.2⟩ hsp, hsrc1.trans hsrc, ⟨sc1, P', rfl, hpile'⟩,
           i1, i2, ⟨_, _, rfl, htop⟩, ?_, ⟨?_, hdeep.2⟩⟩
         · rw [textOf_top, hpre, hop, htext]
@@ -430,9 +477,10 @@ theorem start_block {p0 : Parser} {V0 E0} {q : Parser} {back : Option value.deco
         simpa using this
       rcases hcase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       · refine ⟨(.Array true (alloc.vec.Vec.len P.values), .arr w [] [] []) :: (F, L) :: rest,
-          hr1, hsrc1.trans hsrc, ⟨sc1, P, hst1, P.values.val, P.entries.val, hpile,
+          ⟨hr1, hsrc1.trans hsrc, ⟨sc1, P, hst1, P.values.val, P.entries.val, hpile,
             ⟨hw, by rw [len_val], .nil⟩, by simp [vals], by simp [ents], fun g hg => ?_⟩,
-          i1, by rw [i2, hl]; simp, ⟨_, _, rfl, by simp [TopOK, ElemAcc]⟩, hspan1 _ rfl rfl rfl, ⟨.nil, hdeep⟩⟩
+          i1, by rw [i2, hl]; simp, ⟨_, _, rfl, by simp [TopOK, ElemAcc]⟩, hspan1 _ rfl rfl rfl, ⟨.nil, hdeep⟩⟩,
+          hN2 _ rfl rfl rfl⟩
         cases hg; exact hwt
       · have hc : Core P.values.val.length P.entries.val.length
             (.Object true false false none 0#usize (alloc.vec.Vec.len P.entries) none, .obj w [] [] []) :=
@@ -442,9 +490,10 @@ theorem start_block {p0 : Parser} {V0 E0} {q : Parser} {back : Option value.deco
             · intro m hm; cases hm
         refine ⟨(.Object true false false none 0#usize (alloc.vec.Vec.len P.entries) none,
             .obj w [] [] []) :: (F, L) :: rest,
-          hr1, hsrc1.trans hsrc, ⟨sc1, P, hst1, P.values.val, P.entries.val, hpile,
+          ⟨hr1, hsrc1.trans hsrc, ⟨sc1, P, hst1, P.values.val, P.entries.val, hpile,
             hc, by simp [vals], by simp [ents], fun g hg => ?_⟩,
-          i1, by rw [i2, hl]; simp, ⟨_, _, rfl, ⟨rfl, by simp [MemAcc]⟩⟩, hspan1 _ rfl rfl rfl, ⟨.nil, hdeep⟩⟩
+          i1, by rw [i2, hl]; simp, ⟨_, _, rfl, ⟨rfl, by simp [MemAcc]⟩⟩, hspan1 _ rfl rfl rfl, ⟨.nil, hdeep⟩⟩,
+          hN2 _ rfl rfl rfl⟩
         cases hg; exact hwt
 
 /-- After a container closes with the value `val1` of its text `v`: the outermost one answers it,
@@ -457,6 +506,10 @@ theorem tail_block {p0 : Parser} {V0 E0} {q : Parser} {frames2 : Frames} {rest :
     (hinv : stack.Inv frames2) (hl : stack.toList frames2 = (rest.map Prod.fst).reverse)
     (hspan : Span p0.src p0.pos (textOf rest.reverse ++ (pre ++ v)) q.pos) (hpre : Ws pre)
     (hv : Den v j) (hx : Denotes j val1) (hW : Within (127 - rest.length) j) (hdeep : Deep rest)
+    {N : List FL → Prop}
+    (hN : ∀ F L rest2, rest = (F, L) :: rest2 → ∀ F' L', L'.opener = L.opener → firstOf F' = false →
+      keyOf F' = none → (L.opener = 0x7B#u8 → ∃ cs j k, keyOf F = some k ∧ L'.ms = L.ms ++ [(cs, j)] ∧
+        Unescapes cs (utf8 k)) → N ((F', L') :: rest2))
     (h : (if frames2.depth = 0#u16
       then do
         let right_val ← read.Parser.open_depth q
@@ -482,7 +535,7 @@ theorem tail_block {p0 : Parser} {V0 E0} {q : Parser} {frames2 : Frames} {rest :
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
               value.Value (core.convert.FromSame error.Error) residual
           ok (done (r4, parser3, frames3, floats))) = ok r) :
-    StepOK p0 V0 E0 before floats r := by
+    StepOK p0 V0 E0 before floats N r := by
   have hlen := stack.depth_spec frames2 hinv
   rw [hl, List.length_reverse, List.length_map] at hlen
   split at h
@@ -514,7 +567,7 @@ theorem tail_block {p0 : Parser} {V0 E0} {q : Parser} {frames2 : Frames} {rest :
       | Ok u =>
         rw [branch_ok, bind_ok] at h
         have hwt : Waits (F, L) := hhead (F, L) rfl
-        obtain ⟨F', L', P', rfl, i1, i2, -, hpile', htop, hpre', hop, htext, hjv⟩ :=
+        obtain ⟨F', L', P', rfl, i1, i2, -, hpile', htop, hpre', hop, htext, hjv, hf', hk', hms'⟩ :=
           attach_step hinv hl hst hpile hwt hpre hv hx ha
         simp only [read.Parser.position, bind_ok] at h
         obtain ⟨_, hm, h⟩ := bind_eq_ok h
@@ -525,7 +578,7 @@ theorem tail_block {p0 : Parser} {V0 E0} {q : Parser} {frames2 : Frames} {rest :
         obtain ⟨_, -, h⟩ := bind_eq_ok h
         have h := ok_inj h
         subst h
-        refine ⟨hgt, rfl, (F', L') :: rest2, ?_⟩
+        refine ⟨hgt, rfl, (F', L') :: rest2, ⟨?_, hN F L rest2 rfl F' L' hop hf' hk' hms'⟩⟩
         obtain ⟨fits, hvd, hi, hpl⟩ := hr
         refine ⟨⟨fits, hvd, hi, ⟨⟨sc, P', rfl⟩, hpl.2⟩⟩, hsrc, ⟨sc, P', rfl, hpile'⟩,
           i1, i2, ⟨_, _, rfl, htop⟩, ?_, ⟨?_, hdeep.2⟩⟩
@@ -550,7 +603,10 @@ theorem pile_cons {V0 E0} {fl : FL} {rest : List FL} {V E}
 theorem close_block {p0 : Parser} {V0 E0} {q : Parser} {back : Option value.decode.Building → Frames}
     {G : value.decode.Building} {L : Lay} {rest : List FL} {floats : Slice (Std.Usize × F64)}
     {before : Std.Usize} {base : Std.U16} {r : ControlFlow LoopSt LoopOut}
-    (hI : LoopInv Out p0 V0 E0 q (back (some G)) ((G, L) :: rest))
+    (hI : LoopInv Out p0 V0 E0 q (back (some G)) ((G, L) :: rest)) {N : List FL → Prop}
+    (hN : ∀ F L rest2, rest = (F, L) :: rest2 → ∀ F' L', L'.opener = L.opener → firstOf F' = false →
+      keyOf F' = none → (L.opener = 0x7B#u8 → ∃ cs j k, keyOf F = some k ∧ L'.ms = L.ms ++ [(cs, j)] ∧
+        Unescapes cs (utf8 k)) → N ((F', L') :: rest2))
     (h : (do
       let (frame, frames2) ← stack.Stack.pop (back (some G))
       let i4 ← stack.Stack.impl.depth frames2
@@ -659,7 +715,7 @@ theorem close_block {p0 : Parser} {V0 E0} {q : Parser} {back : Option value.deco
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                 value.Value (core.convert.FromSame error.Error) residual
             ok (done (r2, parser1, frames2, floats))) = ok r) :
-    StepOK p0 V0 E0 before floats r := by
+    StepOK p0 V0 E0 before floats N r := by
   obtain ⟨hr, hsrc, ⟨sc, P, hst, hpile⟩, hinv, hl, ⟨fl', rest', hls, hout⟩, hspan, hdeep⟩ := hI
   cases hls
   obtain ⟨⟨fr, f2⟩, hpop, i1, hfr, hl2, -⟩ := stack.spec_exists (stack.pop_spec _ hinv)
@@ -712,7 +768,7 @@ theorem close_block {p0 : Parser} {V0 E0} {q : Parser} {back : Option value.deco
             ⟨hsrc1 ▸ fits, hsrc1 ▸ hvd, by rw [hsrc1]; exact hsp1.le hi, ⟨⟨sc, P', rfl⟩, hpl1.2⟩⟩
             (hsrc1.trans hsrc) rfl (by rw [hpv, hpe, hE]; simpa [ents] using hrest) hhead i1 hl2
             ?_ hpre ((ElemOut.space hout hw').den) (.arr (by rw [hvv]; exact hall))
-            (by rw [hWk rfl]; exact .arr hdeep.1) hdeep.2 h
+            (by rw [hWk rfl]; exact .arr hdeep.1) hdeep.2 hN h
           have := hspan.trans (hsrc ▸ hsp1)
           simpa [Lay.pre, Lay.opener, Lay.text] using this
   | Object b1 b2 b3 key slot start large =>
@@ -756,7 +812,7 @@ theorem close_block {p0 : Parser} {V0 E0} {q : Parser} {back : Option value.deco
               .obj hperm (by rw [hme]; exact hdm) (by rw [hme]; exact sorted_nodup hs)
             exact tail_block hr1 (hsrc1.trans hsrc) rfl
               (by rw [hpv, hpe, hV]; simpa [vals] using hrest) hhead i1 hl2 hspan' hpre hden hx
-              (by rw [hWk rfl]; exact .obj hdeep.1) hdeep.2 h
+              (by rw [hWk rfl]; exact .obj hdeep.1) hdeep.2 hN h
           | some m0 =>
             obtain ⟨rfl, rfl⟩ := close_object_large hcin
             simp only at h
@@ -765,7 +821,7 @@ theorem close_block {p0 : Parser} {V0 E0} {q : Parser} {back : Option value.deco
               .obj hperm (by rw [hme]; exact hdm) (by rw [hme]; exact sorted_nodup hs)
             exact tail_block hr1 (hsrc1.trans hsrc) rfl
               (by rw [hV, hE]; simpa [vals, ents] using hrest) hhead i1 hl2 hspan' hpre hden hx
-              (by rw [hWk rfl]; exact .obj hdeep.1) hdeep.2 h
+              (by rw [hWk rfl]; exact .obj hdeep.1) hdeep.2 hN h
 
 /-- The innermost frame, replaced: the pile keeps it when it keeps what the pile reads of it. -/
 theorem pile_top {V0 E0} {fl fl' : FL} {rest : List FL} {V E}
@@ -784,7 +840,7 @@ theorem body_step {p0 : Parser} {V0 E0} {p : Parser} {frames : Frames} {ls : Lis
     {r : ControlFlow LoopSt LoopOut} (hI : LoopInv TopOK p0 V0 E0 p frames ls)
     (h : value.decode.build_loop.body base skip p.src p.pos p.remaining_depth p.content p.skip_key
       p.strict p.store p.ignored frames floats = ok r) :
-    StepOK p0 V0 E0 p.pos floats r := by
+    StepOK p0 V0 E0 p.pos floats (Next p.src p.pos ls) r := by
   have hI' := hI
   obtain ⟨hr, hsrc, ⟨sc, P, hst, hpile⟩, hinv, hl, ⟨fl, rest, rfl, htop⟩, hspan, hdeep⟩ := hI'
   unfold value.decode.build_loop.body at h
@@ -847,15 +903,20 @@ theorem body_step {p0 : Parser} {V0 E0} {p : Parser} {frames : Frames} {ls : Lis
         rcases hcase with ⟨rfl, rfl, hs, -⟩ | ⟨rfl, rfl, rfl, hs, -⟩ | ⟨rfl, rfl, rfl, u, hu, hs, -⟩ <;> intro h
         · -- The array closes.
           rw [if_neg Bool.false_ne_true] at h
-          exact close_block (hnext w _ hs _ rfl Out ((ElemAcc.out htop).space hw)) h
+          exact close_block (hnext w _ hs _ rfl Out ((ElemAcc.out htop).space hw))
+            (fun F L rest2 hr F' L' ho hf hk hm => by subst hr; exact Next.cls ho hf hk hm) h
         · rw [if_pos rfl] at h
           refine start_block hfl
-            (hnext w false hs _ rfl Waits ⟨rfl, fun w' v j hw' hv => ?_⟩) h
+            (hnext w false hs _ rfl Waits ⟨rfl, fun w' v j hw' hv => ?_⟩)
+            (fun F' L' ho hf hk _ => Next.put ho hf hk (fun h => by simp [Lay.opener] at h))
+            (fun nf h1 h2 h3 => Next.opn rfl rfl rfl (fun h => by simp [Lay.opener] at h) h1 h2 h3) h
           have := elem_acc_step htop (.inl ⟨rfl, hw⟩) hw' hv
           simpa using this
         · rw [if_pos rfl] at h
           refine start_block hfl
-            (hnext _ false hs _ rfl Waits ⟨rfl, fun w' v j hw' hv => ?_⟩) h
+            (hnext _ false hs _ rfl Waits ⟨rfl, fun w' v j hw' hv => ?_⟩)
+            (fun F' L' ho hf hk _ => Next.put ho hf hk (fun h => by simp [Lay.opener] at h))
+            (fun nf h1 h2 h3 => Next.opn rfl rfl rfl (fun h => by simp [Lay.opener] at h) h1 h2 h3) h
           have := elem_acc_step htop (.inr ⟨rfl, w, u, rfl, hw, hu⟩) hw' hv
           simpa using this
   | Object f skips skd key slot st large =>
@@ -903,7 +964,8 @@ theorem body_step {p0 : Parser} {V0 E0} {p : Parser} {frames : Frames} {ls : Lis
           simp only at h
           rw [show core.option.Option.is_some (none : Option String) = false from rfl,
             if_neg Bool.false_ne_true] at h
-          exact close_block (hnext w _ _ _ _ hs Out ((MemAcc.out hacc).space hw)) h
+          exact close_block (hnext w _ _ _ _ hs Out ((MemAcc.out hacc).space hw))
+            (fun F L rest2 hr F' L' ho hf hk hm => by subst hr; exact Next.cls ho hf hk hm) h
         · simp only at h
           have hle1 : q.pos.val ≤ p.src.val.length := hs.le hi
           have hdl : d.length ≤ Usize.max := by
@@ -935,9 +997,17 @@ theorem body_step {p0 : Parser} {V0 E0} {p : Parser} {frames : Frames} {ls : Lis
               have hu3 := into_owned_eq hkv hs3
               rw [show core.option.Option.is_some (some s3) = true from rfl, if_pos rfl] at h
               have hk3 : utf8 s3 = d := hu3.trans hk
+              have hna : NameAt p.src p.pos f s3 :=
+                ⟨sep, cs, _, hsep, hd.chars, by rw [hk3]; exact hd,
+                  hs.1.trans (List.append_assoc _ _ _)⟩
               refine start_block hfl
                 (hnext _ false _ (some s3) place hs Waits ⟨rfl, s3, cs, rfl, by rw [hk3]; exact hd,
-                  by rw [hk3]; exact hdl, fun hl0 => ?_, fun w' v j hw' hv => ?_⟩) h
+                  by rw [hk3]; exact hdl, fun hl0 => ?_, fun w' v j hw' hv => ?_⟩)
+                (fun F' L' ho hf hk hm => Next.put ho hf hk (fun _ => by
+                  obtain ⟨cs', j', k', hkF, hms, hu'⟩ := hm rfl
+                  cases hkF
+                  exact ⟨cs', j', s3, hms, hu', hna⟩))
+                (fun nf h1 h2 h3 => Next.opn rfl rfl rfl (fun _ => ⟨s3, rfl, hna⟩) h1 h2 h3) h
               · subst hl0
                 have ho2' : o2 = none := (ok_inj ho2).symm
                 subst ho2'
@@ -971,7 +1041,7 @@ theorem loop_sound {p0 : Parser} {V0 E0} {floats : Slice (Std.Usize × F64)} (hf
       exact hstep
     | cont y =>
       obtain ⟨s', i', rd', c', sk', st', sto', ig', fr', fl'⟩ := y
-      obtain ⟨hlt, rfl, ls', hI'⟩ := hstep
+      obtain ⟨hlt, rfl, ls', hI', -⟩ := hstep
       have hi' := hI'.1.2.2.1
       have hs' := hI'.2.1
       have hsrc := hI.2.1
