@@ -340,7 +340,8 @@ pub(crate) fn fill_entropy(out: &mut [u8]) -> Result<(), NetError> {
 
 #[cfg(all(
     any(target_vendor = "apple", target_os = "linux", target_os = "android"),
-    not(kani)
+    not(kani),
+    not(miri)
 ))]
 pub(crate) fn start_thread(
     name: &str,
@@ -351,7 +352,8 @@ pub(crate) fn start_thread(
 
 #[cfg(not(all(
     any(target_vendor = "apple", target_os = "linux", target_os = "android"),
-    not(kani)
+    not(kani),
+    not(miri)
 )))]
 pub(crate) fn start_thread(
     name: &str,

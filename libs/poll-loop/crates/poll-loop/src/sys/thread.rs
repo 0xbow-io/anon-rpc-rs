@@ -4,6 +4,7 @@ use std::io::ErrorKind;
 use std::panic::AssertUnwindSafe;
 
 pub(crate) const STACK_BYTES: usize = 2 << 20;
+pub(crate) const GUARD_BYTES: usize = 64 << 10;
 const ATTRIBUTES_BYTES: usize = 128;
 #[cfg(target_vendor = "apple")]
 const CREATE_DETACHED: c_int = 2;
@@ -12,7 +13,8 @@ const CREATE_DETACHED: c_int = 1;
 #[cfg(not(target_vendor = "apple"))]
 const NAME_BYTES_MAX: usize = 15;
 
-const _: () = assert!(STACK_BYTES.is_power_of_two());
+const _: () = assert!(STACK_BYTES.is_power_of_two() && GUARD_BYTES.is_power_of_two());
+const _: () = assert!(GUARD_BYTES < STACK_BYTES);
 const _: () = assert!(ATTRIBUTES_BYTES >= 64);
 
 #[repr(C, align(16))]
@@ -29,6 +31,7 @@ unsafe extern "C" {
     fn pthread_attr_init(attributes: *mut Attributes) -> c_int;
     fn pthread_attr_setstacksize(attributes: *mut Attributes, bytes: usize) -> c_int;
     fn pthread_attr_setdetachstate(attributes: *mut Attributes, state: c_int) -> c_int;
+    fn pthread_attr_setguardsize(attributes: *mut Attributes, bytes: usize) -> c_int;
     fn pthread_attr_destroy(attributes: *mut Attributes) -> c_int;
     fn pthread_create(
         thread: *mut usize,
@@ -60,7 +63,12 @@ pub(crate) fn start(name: &str, body: Body) -> Result<(), ErrorKind> {
     let sized = unsafe { pthread_attr_setstacksize(&raw mut attributes, STACK_BYTES) };
     // SAFETY: as above.
     let detached = unsafe { pthread_attr_setdetachstate(&raw mut attributes, CREATE_DETACHED) };
-    let set = if sized == 0 { detached } else { sized };
+    // SAFETY: as above.
+    let guarded = unsafe { pthread_attr_setguardsize(&raw mut attributes, GUARD_BYTES) };
+    let set = [sized, detached, guarded]
+        .into_iter()
+        .find(|code| *code != 0)
+        .unwrap_or(0);
     let argument = Box::into_raw(start).cast::<c_void>();
     let mut thread = 0_usize;
     let created = if set == 0 {

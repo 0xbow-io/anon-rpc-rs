@@ -46,7 +46,8 @@ kernel_queue! {
 }
 #[cfg(all(
     any(target_vendor = "apple", target_os = "linux", target_os = "android"),
-    not(kani)
+    not(kani),
+    not(miri)
 ))]
 pub(crate) mod thread;
 #[cfg(kani)]
