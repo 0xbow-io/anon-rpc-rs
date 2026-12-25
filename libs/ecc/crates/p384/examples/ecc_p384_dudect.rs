@@ -2,6 +2,7 @@ use std::fmt::Write as _;
 use std::hint::black_box;
 use std::time::Instant;
 
+use ecc_field::dit;
 use ecc_p384::{FIELD_BYTES, Scalar, SecretKey, hybrid};
 
 const THRESHOLD: f64 = 4.5;
@@ -49,34 +50,47 @@ fn welch_t(a: &[f64], b: &[f64]) -> f64 {
     };
     let (na, ma, va) = stats(a);
     let (nb, mb, vb) = stats(b);
-    (ma - mb) / (va / na + vb / nb).sqrt()
+    let gap = ma - mb;
+    let spread = (va / na + vb / nb).sqrt();
+    if spread == 0.0 {
+        return if gap == 0.0 {
+            0.0
+        } else {
+            gap.signum() * f64::INFINITY
+        };
+    }
+    gap / spread
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the example times each call and holds the sample count it was started with"
-)]
-fn run(name: &str, samples: usize, rng: &mut SplitMix, mut op: impl FnMut(usize, usize)) -> f64 {
-    let mut times = [
-        Vec::with_capacity(samples / 2),
-        Vec::with_capacity(samples / 2),
-    ];
-    for i in 0..samples.min(200) {
-        op(i % 2, i % POOL);
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Real,
+    Null,
+    Control,
+    Shown,
+}
+
+struct Tally {
+    real: f64,
+    null: f64,
+    only: Vec<String>,
+    shown: bool,
+}
+
+#[repr(C, align(128))]
+struct Slot<const N: usize>([u8; N]);
+
+fn select_into<const N: usize>(slot: &mut [u8; N], zero: &[u8; N], one: &[u8; N], mask: u8) {
+    for ((s, &a), &b) in slot.iter_mut().zip(zero).zip(one) {
+        *s = a ^ ((a ^ b) & mask);
     }
-    for _ in 0..samples {
-        let r = rng.next();
-        let class = usize::from(r & 1 == 1);
-        let index = usize::try_from((r >> 8) % POOL as u64).expect("an index below POOL");
-        let start = Instant::now();
-        op(class, index);
-        let elapsed = u32::try_from(start.elapsed().as_nanos()).unwrap_or(u32::MAX);
-        times[class].push(f64::from(elapsed));
-    }
+}
+
+fn verdict(name: &str, kind: Kind, times: &[Vec<f64>; 2]) -> f64 {
     let mut pooled: Vec<f64> = times[0].iter().chain(times[1].iter()).copied().collect();
     pooled.sort_by(f64::total_cmp);
     let mut worst = welch_t(&times[0], &times[1]);
-    let mut line = format!("{name:<48} raw t = {worst:>7.2}");
+    let mut line = format!("{name:<56} raw t = {worst:>7.2}");
     for pct in [50, 75, 90, 99] {
         let cut = pooled[(pooled.len() - 1) * pct / 100];
         let a: Vec<f64> = times[0].iter().copied().filter(|&t| t <= cut).collect();
@@ -87,13 +101,143 @@ fn run(name: &str, samples: usize, rng: &mut SplitMix, mut op: impl FnMut(usize,
             worst = t;
         }
     }
-    let verdict = if worst.abs() > THRESHOLD {
-        "LEAK?"
-    } else {
-        "ok"
+    let flagged = worst.abs() > THRESHOLD;
+    let mark = match (kind, flagged) {
+        (Kind::Real, true) => "LEAK?",
+        (Kind::Null, true) => "NULL FLAGGED",
+        (Kind::Control, false) => "CONTROL MISSED",
+        (Kind::Shown, true) => "differs, not counted",
+        _ => "ok",
     };
-    println!("{line}  max |t| = {:.2} {verdict}", worst.abs());
+    println!("{line}  max |t| = {:.2} {mark}", worst.abs());
     worst.abs()
+}
+
+#[expect(clippy::disallowed_methods, reason = "the samples this example chose")]
+fn measure<const N: usize, T>(
+    samples: usize,
+    rng: &mut SplitMix,
+    classes: &[Vec<[u8; N]>; 2],
+    prepare: &mut impl FnMut(&[u8; N]) -> T,
+    op: &mut impl FnMut(&mut T),
+) -> [Vec<f64>; 2] {
+    let mut slot = Box::new(Slot([0u8; N]));
+    let mut times = [
+        Vec::with_capacity(samples / 2 + 1),
+        Vec::with_capacity(samples / 2 + 1),
+    ];
+    for warm in 0..samples.min(1000) {
+        let mask = black_box(0u8.wrapping_sub(u8::from(warm % 2 == 1)));
+        select_into(
+            &mut slot.0,
+            &classes[0][warm % POOL],
+            &classes[1][warm % POOL],
+            mask,
+        );
+        op(&mut black_box(prepare(black_box(&slot.0))));
+    }
+    for _ in 0..samples {
+        let r = rng.next();
+        let class = usize::from(r & 1 == 1);
+        let index = usize::try_from((r >> 8) % POOL as u64).expect("an index below POOL");
+        let mask = black_box(0u8.wrapping_sub(u8::from(class == 1)));
+        select_into(&mut slot.0, &classes[0][index], &classes[1][index], mask);
+        let mut input = black_box(prepare(black_box(&slot.0)));
+        #[expect(clippy::disallowed_methods, reason = "dudect times the operation")]
+        let start = Instant::now();
+        op(&mut input);
+        let elapsed = u32::try_from(start.elapsed().as_nanos()).unwrap_or(u32::MAX);
+        drop(black_box(input));
+        times[class].push(f64::from(elapsed));
+    }
+    times
+}
+
+impl Tally {
+    fn new(only: Vec<String>) -> Self {
+        Self {
+            real: 0.0,
+            null: 0.0,
+            only,
+            shown: false,
+        }
+    }
+
+    fn wanted(&self, name: &str) -> bool {
+        self.only.is_empty() || self.only.iter().any(|s| name.contains(s.as_str()))
+    }
+
+    fn run<const N: usize, T>(
+        &mut self,
+        name: &str,
+        samples: usize,
+        rng: &mut SplitMix,
+        classes: &[Vec<[u8; N]>; 2],
+        mut prepare: impl FnMut(&[u8; N]) -> T,
+        mut op: impl FnMut(&mut T),
+    ) {
+        if !self.wanted(name) {
+            return;
+        }
+        let times = measure(samples, rng, classes, &mut prepare, &mut op);
+        if self.shown {
+            verdict(name, Kind::Shown, &times);
+            return;
+        }
+        let t = verdict(name, Kind::Real, &times);
+        self.real = self.real.max(t);
+    }
+
+    fn nulls<const N: usize, T>(
+        &mut self,
+        name: &str,
+        samples: usize,
+        rng: &mut SplitMix,
+        pool: &[[u8; N]],
+        mut prepare: impl FnMut(&[u8; N]) -> T,
+        mut op: impl FnMut(&mut T),
+    ) {
+        if !self.wanted(name) {
+            return;
+        }
+        let varied = pool.to_vec();
+        let repeated = vec![pool[0]; POOL];
+        for (label, values) in [("repeated", repeated), ("varied", varied)] {
+            let classes = [values.clone(), values];
+            let times = measure(samples, rng, &classes, &mut prepare, &mut op);
+            let t = verdict(&format!("null, {label}: {name}"), Kind::Null, &times);
+            self.null = self.null.max(t);
+        }
+    }
+
+    fn control<const N: usize, T>(
+        name: &str,
+        samples: usize,
+        rng: &mut SplitMix,
+        classes: &[Vec<[u8; N]>; 2],
+        mut prepare: impl FnMut(&[u8; N]) -> T,
+        mut op: impl FnMut(&mut T),
+    ) {
+        let times = measure(samples, rng, classes, &mut prepare, &mut op);
+        if verdict(name, Kind::Control, &times) <= THRESHOLD {
+            println!("the control did not detect its leak, so this run cannot detect one either");
+            std::process::exit(2);
+        }
+    }
+
+    fn finish(&self, what: &str) {
+        println!(
+            "max |t| over the {what} tests: {:.2}; over the null checks: {:.2}",
+            self.real, self.null
+        );
+        if self.null > THRESHOLD {
+            println!("a null check flagged, so this run can't tell a leak from the harness");
+            std::process::exit(3);
+        }
+        if self.real > THRESHOLD {
+            std::process::exit(1);
+        }
+    }
 }
 
 fn one() -> [u8; FIELD_BYTES] {
@@ -102,51 +246,12 @@ fn one() -> [u8; FIELD_BYTES] {
     out
 }
 
-fn scalar_tests(samples: usize, rng: &mut SplitMix) -> f64 {
-    let fixed = SecretKey::from_bytes(&one()).expect("1 is a private key");
-    let random: Vec<SecretKey> = (0..POOL).map(|_| rng.secret()).collect();
-    let pick = |c: usize, i: usize| if c == 0 { &fixed } else { &random[i] };
-    let mut worst = run(
-        "key generation (fixed base): d = 1 vs random",
-        samples,
-        rng,
-        |c, i| {
-            black_box(black_box(pick(c, i)).public_key());
-        },
-    );
-    let peer = rng.secret().public_key();
-    worst = worst.max(run(
-        "ECDH (variable base): d = 1 vs random",
-        samples,
-        rng,
-        |c, i| {
-            black_box(black_box(pick(c, i)).diffie_hellman(black_box(&peer)).ok());
-        },
-    ));
-    let element = peer.point().to_uncompressed();
-    let scalars: Vec<Scalar> = random.iter().map(|key| *key.scalar()).collect();
-    worst = worst.max(run(
-        "hybrid Exp (variable base): x = 1 vs random",
-        samples,
-        rng,
-        |c, i| {
-            let x = if c == 0 { fixed.scalar() } else { &scalars[i] };
-            black_box(hybrid::exp(black_box(&element), black_box(x)).ok());
-        },
-    ));
-    let others: Vec<[u8; hybrid::NELEM]> = (0..2)
-        .map(|_| rng.secret().public_key().point().to_uncompressed())
-        .collect();
-    let batch = [element, hybrid::GENERATOR, others[0], others[1]];
-    worst.max(run(
-        "hybrid Exp, batch of 4: x = 1 vs random",
-        samples,
-        rng,
-        |c, i| {
-            let x = if c == 0 { fixed.scalar() } else { &scalars[i] };
-            black_box(exp_batch_of_four(black_box(&batch), black_box(x)).map(Result::ok));
-        },
-    ))
+fn key(bytes: &[u8; FIELD_BYTES]) -> SecretKey {
+    SecretKey::from_bytes(bytes).expect("a private key")
+}
+
+fn scalar(bytes: &[u8; FIELD_BYTES]) -> Scalar {
+    *key(bytes).scalar()
 }
 
 #[inline(never)]
@@ -157,7 +262,66 @@ fn exp_batch_of_four(
     hybrid::exp_batch(elements, x)
 }
 
-fn random_scalar_test(samples: usize, rng: &mut SplitMix) -> f64 {
+fn scalar_tests(tally: &mut Tally, samples: usize, rng: &mut SplitMix) {
+    let random: Vec<[u8; FIELD_BYTES]> = (0..POOL).map(|_| rng.secret().to_bytes()).collect();
+    let keys = [vec![one(); POOL], random.clone()];
+    let generate = |d: &mut SecretKey| {
+        black_box(black_box(&*d).public_key());
+    };
+    let name = "key generation (fixed base): d = 1 vs random";
+    tally.run(name, samples, rng, &keys, key, generate);
+    tally.nulls(
+        "key generation (fixed base)",
+        samples,
+        rng,
+        &random,
+        key,
+        generate,
+    );
+    let peer = rng.secret().public_key();
+    let ecdh = |d: &mut SecretKey| {
+        black_box(black_box(&*d).diffie_hellman(black_box(&peer)).ok());
+    };
+    tally.run(
+        "ECDH (variable base): d = 1 vs random",
+        samples,
+        rng,
+        &keys,
+        key,
+        ecdh,
+    );
+    tally.nulls("ECDH (variable base)", samples, rng, &random, key, ecdh);
+    let element = peer.point().to_uncompressed();
+    let exp = |x: &mut Scalar| {
+        black_box(hybrid::exp(black_box(&element), black_box(&*x)).ok());
+    };
+    let name = "hybrid Exp (variable base): x = 1 vs random";
+    tally.run(name, samples, rng, &keys, scalar, exp);
+    tally.nulls(
+        "hybrid Exp (variable base)",
+        samples,
+        rng,
+        &random,
+        scalar,
+        exp,
+    );
+    let others: Vec<[u8; hybrid::NELEM]> = (0..2)
+        .map(|_| rng.secret().public_key().point().to_uncompressed())
+        .collect();
+    let batch = [element, hybrid::GENERATOR, others[0], others[1]];
+    tally.run(
+        "hybrid Exp, batch of 4: x = 1 vs random",
+        samples,
+        rng,
+        &keys,
+        scalar,
+        |x| {
+            black_box(exp_batch_of_four(black_box(&batch), black_box(&*x)).map(Result::ok));
+        },
+    );
+}
+
+fn random_scalar_test(tally: &mut Tally, samples: usize, rng: &mut SplitMix) {
     let seeds = |rng: &mut SplitMix, rejected: usize| -> Vec<[u8; 3 * hybrid::NSEED]> {
         (0..POOL)
             .map(|_| {
@@ -167,51 +331,62 @@ fn random_scalar_test(samples: usize, rng: &mut SplitMix) -> f64 {
             })
             .collect()
     };
-    let first = seeds(rng, 0);
-    let third = seeds(rng, 2);
-    run(
+    let classes = [seeds(rng, 0), seeds(rng, 2)];
+    tally.run(
         "RandomScalar: first vs third window valid",
         samples,
         rng,
-        |c, i| {
-            let seed = if c == 0 { &first[i] } else { &third[i] };
-            black_box(hybrid::random_scalar(black_box(seed)).ok());
+        &classes,
+        |s| *s,
+        |seed| {
+            black_box(hybrid::random_scalar(black_box(&*seed)).ok());
         },
-    )
+    );
 }
 
 fn control(samples: usize, rng: &mut SplitMix) {
-    let a = vec![7u8; 1 << 14];
-    let same = a.clone();
-    let mut differs = a.clone();
+    let a = [7u8; 1 << 12];
+    let mut differs = a;
     differs[0] ^= 1;
-    let t = run(
+    let pair = |other: &[u8; 1 << 12]| {
+        let mut out = [0u8; 1 << 13];
+        out[..1 << 12].copy_from_slice(&a);
+        out[1 << 12..].copy_from_slice(other);
+        out
+    };
+    let classes = [vec![pair(&a); POOL], vec![pair(&differs); POOL]];
+    Tally::control(
         "control: early-exit == (must show a leak)",
         samples,
         rng,
-        |c, _| {
-            let other = if c == 0 { &same } else { &differs };
-            black_box(black_box(&a) == black_box(other));
+        &classes,
+        |p| *p,
+        |p| {
+            let (x, y) = p.split_at(1 << 12);
+            black_box(black_box(x) == black_box(y));
         },
     );
-    if t <= THRESHOLD {
-        println!("the control did not detect its leak, so this run cannot detect one either");
-        std::process::exit(2);
-    }
 }
 
 fn main() {
-    let samples: usize = std::env::args()
-        .nth(1)
+    let mut args = std::env::args().skip(1);
+    let samples: usize = args
+        .next()
         .and_then(|a| a.parse().ok())
         .unwrap_or(DEFAULT_SAMPLES);
-    let mut rng = SplitMix(0x7038_3834_6463_7420);
-    println!("{samples} samples per test, threshold |t| > {THRESHOLD}");
-    let mut worst = scalar_tests(samples, &mut rng);
-    worst = worst.max(random_scalar_test(samples * 4, &mut rng));
-    control(samples * 4, &mut rng);
-    println!("max |t| over the P-384 tests: {worst:.2}");
-    if worst > THRESHOLD {
-        std::process::exit(1);
-    }
+    let seed: u64 = args
+        .next()
+        .and_then(|a| a.parse().ok())
+        .unwrap_or(0x7038_3834_6463_7420);
+    let dit = args.next().is_none_or(|a| a != "nodit");
+    let _dit = dit.then(dit::Guard::set);
+    let mut rng = SplitMix(seed);
+    println!(
+        "{samples} samples per test, seed {seed}, threshold |t| > {THRESHOLD}, DIT held: {dit}"
+    );
+    let mut tally = Tally::new(args.collect());
+    scalar_tests(&mut tally, samples, &mut rng);
+    random_scalar_test(&mut tally, samples * 4, &mut rng);
+    control(samples, &mut rng);
+    tally.finish("P-384");
 }

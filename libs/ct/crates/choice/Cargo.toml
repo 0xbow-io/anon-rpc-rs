@@ -14,6 +14,7 @@ publish = false
 # The timing test in `examples/ct_choice_dudect.rs` also times the wipes.
 [dev-dependencies]
 ct-wipe = { path = "../wipe" }
+ecc-field = { path = "../../../ecc/crates/field" }
 
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }

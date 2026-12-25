@@ -10,6 +10,7 @@ const POOL: usize = 64;
 const DEFAULT_SAMPLES: usize = 5_000_000;
 const DEFAULT_SEED: u64 = 0x6374_2d64_7564_6563;
 const LONG_BYTES: usize = 4096;
+const LONG_PAIR: usize = 2 * LONG_BYTES;
 
 struct SplitMix(u64);
 
@@ -60,36 +61,35 @@ fn welch_t(a: &[f64], b: &[f64]) -> f64 {
     gap / spread
 }
 
-#[expect(clippy::disallowed_methods, reason = "the samples this example chose")]
-fn run<T>(
-    name: &str,
-    samples: usize,
-    rng: &mut SplitMix,
-    mut prepare: impl FnMut(usize, usize) -> T,
-    mut op: impl FnMut(&mut T),
-) -> f64 {
-    let mut times = [
-        Vec::with_capacity(samples / 2),
-        Vec::with_capacity(samples / 2),
-    ];
-    for i in 0..samples.min(200) {
-        op(&mut prepare(i % 2, i % POOL));
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Real,
+    Null,
+    Control,
+    Shown,
+}
+
+struct Tally {
+    real: f64,
+    null: f64,
+    only: Vec<String>,
+    shown: bool,
+}
+
+#[repr(C, align(128))]
+struct Slot<const N: usize>([u8; N]);
+
+fn select_into<const N: usize>(slot: &mut [u8; N], zero: &[u8; N], one: &[u8; N], mask: u8) {
+    for ((s, &a), &b) in slot.iter_mut().zip(zero).zip(one) {
+        *s = a ^ ((a ^ b) & mask);
     }
-    for _ in 0..samples {
-        let r = rng.next();
-        let class = usize::from(r & 1 == 1);
-        let index = usize::try_from((r >> 8) % POOL as u64).expect("an index below POOL");
-        let mut input = black_box(prepare(class, index));
-        #[expect(clippy::disallowed_methods, reason = "dudect times the operation")]
-        let start = Instant::now();
-        op(&mut input);
-        let elapsed = u32::try_from(start.elapsed().as_nanos()).unwrap_or(u32::MAX);
-        times[class].push(f64::from(elapsed));
-    }
+}
+
+fn verdict(name: &str, kind: Kind, times: &[Vec<f64>; 2]) -> f64 {
     let mut pooled: Vec<f64> = times[0].iter().chain(times[1].iter()).copied().collect();
     pooled.sort_by(f64::total_cmp);
     let mut worst = welch_t(&times[0], &times[1]);
-    let mut line = format!("{name:<52} raw t = {worst:>7.2}");
+    let mut line = format!("{name:<56} raw t = {worst:>7.2}");
     for pct in [50, 75, 90, 99] {
         let cut = pooled[(pooled.len() - 1) * pct / 100];
         let a: Vec<f64> = times[0].iter().copied().filter(|&t| t <= cut).collect();
@@ -100,108 +100,298 @@ fn run<T>(
             worst = t;
         }
     }
-    let verdict = if worst.abs() > THRESHOLD {
-        "LEAK?"
-    } else {
-        "ok"
+    let flagged = worst.abs() > THRESHOLD;
+    let mark = match (kind, flagged) {
+        (Kind::Real, true) => "LEAK?",
+        (Kind::Null, true) => "NULL FLAGGED",
+        (Kind::Control, false) => "CONTROL MISSED",
+        (Kind::Shown, true) => "differs, not counted",
+        _ => "ok",
     };
-    println!("{line}  max |t| = {:.2} {verdict}", worst.abs());
+    println!("{line}  max |t| = {:.2} {mark}", worst.abs());
     worst.abs()
 }
 
-fn word_pairs(rng: &mut SplitMix) -> [Vec<(u64, u64)>; 2] {
-    [
-        (0..POOL)
-            .map(|_| {
-                let a = rng.next();
-                (a, a)
-            })
-            .collect(),
-        (0..POOL).map(|_| (rng.next(), rng.next())).collect(),
-    ]
+#[expect(clippy::disallowed_methods, reason = "the samples this example chose")]
+fn measure<const N: usize, T>(
+    samples: usize,
+    rng: &mut SplitMix,
+    classes: &[Vec<[u8; N]>; 2],
+    prepare: &mut impl FnMut(&[u8; N]) -> T,
+    op: &mut impl FnMut(&mut T),
+) -> [Vec<f64>; 2] {
+    let mut slot = Box::new(Slot([0u8; N]));
+    let mut times = [
+        Vec::with_capacity(samples / 2 + 1),
+        Vec::with_capacity(samples / 2 + 1),
+    ];
+    for warm in 0..samples.min(1000) {
+        let mask = black_box(0u8.wrapping_sub(u8::from(warm % 2 == 1)));
+        select_into(
+            &mut slot.0,
+            &classes[0][warm % POOL],
+            &classes[1][warm % POOL],
+            mask,
+        );
+        op(&mut black_box(prepare(black_box(&slot.0))));
+    }
+    for _ in 0..samples {
+        let r = rng.next();
+        let class = usize::from(r & 1 == 1);
+        let index = usize::try_from((r >> 8) % POOL as u64).expect("an index below POOL");
+        let mask = black_box(0u8.wrapping_sub(u8::from(class == 1)));
+        select_into(&mut slot.0, &classes[0][index], &classes[1][index], mask);
+        let mut input = black_box(prepare(black_box(&slot.0)));
+        #[expect(clippy::disallowed_methods, reason = "dudect times the operation")]
+        let start = Instant::now();
+        op(&mut input);
+        let elapsed = u32::try_from(start.elapsed().as_nanos()).unwrap_or(u32::MAX);
+        drop(black_box(input));
+        times[class].push(f64::from(elapsed));
+    }
+    times
 }
 
-fn array_pairs<const N: usize>(rng: &mut SplitMix) -> [Vec<([u8; N], [u8; N])>; 2] {
-    let pair = |rng: &mut SplitMix, at: usize| {
-        let a: [u8; N] = rng.array();
-        let mut b = a;
-        b[at] ^= 1;
-        (a, b)
+impl Tally {
+    fn new(only: Vec<String>) -> Self {
+        Self {
+            real: 0.0,
+            null: 0.0,
+            only,
+            shown: false,
+        }
+    }
+
+    fn wanted(&self, name: &str) -> bool {
+        self.only.is_empty() || self.only.iter().any(|s| name.contains(s.as_str()))
+    }
+
+    fn run<const N: usize, T>(
+        &mut self,
+        name: &str,
+        samples: usize,
+        rng: &mut SplitMix,
+        classes: &[Vec<[u8; N]>; 2],
+        mut prepare: impl FnMut(&[u8; N]) -> T,
+        mut op: impl FnMut(&mut T),
+    ) {
+        if !self.wanted(name) {
+            return;
+        }
+        let times = measure(samples, rng, classes, &mut prepare, &mut op);
+        if self.shown {
+            verdict(name, Kind::Shown, &times);
+            return;
+        }
+        let t = verdict(name, Kind::Real, &times);
+        self.real = self.real.max(t);
+    }
+
+    fn nulls<const N: usize, T>(
+        &mut self,
+        name: &str,
+        samples: usize,
+        rng: &mut SplitMix,
+        pool: &[[u8; N]],
+        mut prepare: impl FnMut(&[u8; N]) -> T,
+        mut op: impl FnMut(&mut T),
+    ) {
+        if !self.wanted(name) {
+            return;
+        }
+        let varied = pool.to_vec();
+        let repeated = vec![pool[0]; POOL];
+        for (label, values) in [("repeated", repeated), ("varied", varied)] {
+            let classes = [values.clone(), values];
+            let times = measure(samples, rng, &classes, &mut prepare, &mut op);
+            let t = verdict(&format!("null, {label}: {name}"), Kind::Null, &times);
+            self.null = self.null.max(t);
+        }
+    }
+
+    fn control<const N: usize, T>(
+        name: &str,
+        samples: usize,
+        rng: &mut SplitMix,
+        classes: &[Vec<[u8; N]>; 2],
+        mut prepare: impl FnMut(&[u8; N]) -> T,
+        mut op: impl FnMut(&mut T),
+    ) {
+        let times = measure(samples, rng, classes, &mut prepare, &mut op);
+        if verdict(name, Kind::Control, &times) <= THRESHOLD {
+            println!("the control did not detect its leak, so this run cannot detect one either");
+            std::process::exit(2);
+        }
+    }
+
+    fn finish(&self, what: &str) {
+        println!(
+            "max |t| over the {what} tests: {:.2}; over the null checks: {:.2}",
+            self.real, self.null
+        );
+        if self.null > THRESHOLD {
+            println!("a null check flagged, so this run can't tell a leak from the harness");
+            std::process::exit(3);
+        }
+        if self.real > THRESHOLD {
+            std::process::exit(1);
+        }
+    }
+}
+
+fn join<const N: usize, const M: usize>(a: &[u8; N], b: &[u8; N]) -> [u8; M] {
+    let mut out = [0u8; M];
+    out[..N].copy_from_slice(a);
+    out[N..].copy_from_slice(b);
+    out
+}
+
+fn halves<const N: usize, const M: usize>(pair: &[u8; M]) -> (&[u8; N], &[u8; N]) {
+    let (a, b) = pair.split_at(N);
+    (
+        a.try_into().expect("the first half"),
+        b.try_into().expect("the second half"),
+    )
+}
+
+fn words(pair: &[u8; 16]) -> (u64, u64) {
+    let (a, b) = halves::<8, 16>(pair);
+    (u64::from_le_bytes(*a), u64::from_le_bytes(*b))
+}
+
+fn pool<const N: usize>(mut make: impl FnMut() -> [u8; N]) -> Vec<[u8; N]> {
+    (0..POOL).map(|_| make()).collect()
+}
+
+fn differing_at<const N: usize, const M: usize>(rng: &mut SplitMix, at: usize) -> [u8; M] {
+    let a: [u8; N] = rng.array();
+    let mut b = a;
+    b[at] ^= 1;
+    join(&a, &b)
+}
+
+fn word_tests(tally: &mut Tally, samples: usize, rng: &mut SplitMix) {
+    let equal = pool(|| {
+        let a = rng.next().to_le_bytes();
+        join(&a, &a)
+    });
+    let different = pool(|| join(&rng.next().to_le_bytes(), &rng.next().to_le_bytes()));
+    let eq = |(a, b): &mut (u64, u64)| {
+        black_box(black_box(*a).ct_eq(&black_box(*b)));
     };
-    [
-        (0..POOL).map(|_| pair(rng, 0)).collect(),
-        (0..POOL).map(|_| pair(rng, N - 1)).collect(),
-    ]
-}
-
-fn comparison_tests(samples: usize, rng: &mut SplitMix) -> f64 {
-    let words = word_pairs(rng);
-    let mut worst = run(
+    tally.run(
         "u64 ct_eq: equal vs different",
         samples,
         rng,
-        |c, i| words[c][i],
-        |(a, b)| {
-            black_box(black_box(*a).ct_eq(&black_box(*b)));
-        },
+        &[equal, different.clone()],
+        words,
+        eq,
     );
-    let ordered: [Vec<(u64, u64)>; 2] = [
-        words[1]
+    let order = |up: bool| {
+        different
             .iter()
-            .map(|&(a, b)| (a.min(b), a.max(b)))
-            .collect(),
-        words[1]
-            .iter()
-            .map(|&(a, b)| (a.max(b), a.min(b)))
-            .collect(),
-    ];
-    worst = worst.max(run(
+            .map(|pair| {
+                let (a, b) = words(pair);
+                let (lo, hi) = (a.min(b), a.max(b));
+                let (x, y) = if up { (lo, hi) } else { (hi, lo) };
+                join(&x.to_le_bytes(), &y.to_le_bytes())
+            })
+            .collect::<Vec<_>>()
+    };
+    tally.run(
         "u64 ct_lt: a < b vs a > b",
         samples,
         rng,
-        |c, i| ordered[c][i],
+        &[order(true), order(false)],
+        words,
         |(a, b)| {
             black_box(black_box(*a).ct_lt(&black_box(*b)));
         },
-    ));
-    let short = array_pairs::<32>(rng);
-    worst = worst.max(run(
+    );
+}
+
+fn slice_eq(pair: &mut [u8; LONG_PAIR]) {
+    let (a, b) = halves::<LONG_BYTES, LONG_PAIR>(pair);
+    black_box(black_box(a.as_slice()).ct_eq(black_box(b.as_slice())));
+}
+
+fn comparison_tests(tally: &mut Tally, samples: usize, rng: &mut SplitMix) {
+    word_tests(tally, samples, rng);
+    let short = [
+        pool(|| differing_at::<32, 64>(rng, 0)),
+        pool(|| differing_at::<32, 64>(rng, 31)),
+    ];
+    tally.run(
         "[u8; 32] ct_eq: differ in octet 0 vs 31",
         samples,
         rng,
-        |c, i| short[c][i],
-        |(a, b)| {
-            black_box(black_box(&*a).ct_eq(black_box(&*b)));
+        &short,
+        |pair| *pair,
+        |pair| {
+            let (a, b) = halves::<32, 64>(pair);
+            black_box(black_box(a).ct_eq(black_box(b)));
         },
-    ));
-    let long = array_pairs::<LONG_BYTES>(rng);
-    worst.max(run(
+    );
+    let long = [
+        pool(|| differing_at::<LONG_BYTES, LONG_PAIR>(rng, 0)),
+        pool(|| differing_at::<LONG_BYTES, LONG_PAIR>(rng, LONG_BYTES - 1)),
+    ];
+    tally.run(
         "[u8] ct_eq, 4096 octets: differ in octet 0 vs 4095",
         samples,
         rng,
-        |c, i| (c, i),
-        |&mut (c, i)| {
-            let (a, b) = &long[c][i];
-            black_box(black_box(a.as_slice()).ct_eq(black_box(b.as_slice())));
-        },
-    ))
+        &long,
+        |pair| *pair,
+        slice_eq,
+    );
+    tally.nulls(
+        "[u8] ct_eq, 4096 octets",
+        samples,
+        rng,
+        &long[1],
+        |pair| *pair,
+        slice_eq,
+    );
 }
 
-fn selection_tests(samples: usize, rng: &mut SplitMix) -> f64 {
-    let operands: Vec<([u64; 4], [u64; 4])> = (0..POOL)
-        .map(|_| {
-            let a = [rng.next(), rng.next(), rng.next(), rng.next()];
-            let b = [rng.next(), rng.next(), rng.next(), rng.next()];
-            (a, b)
-        })
-        .collect();
-    let choices = [Choice::FALSE, Choice::TRUE];
-    let worst = run(
+fn operands(input: &[u8; 65]) -> ([u64; 4], [u64; 4], Choice) {
+    let lane = |k: usize| {
+        let mut w = [0u8; 8];
+        w.copy_from_slice(&input[8 * k..8 * k + 8]);
+        u64::from_le_bytes(w)
+    };
+    let choice = if input[64] == 1 {
+        Choice::TRUE
+    } else {
+        Choice::FALSE
+    };
+    (
+        core::array::from_fn(lane),
+        core::array::from_fn(|k| lane(k + 4)),
+        choice,
+    )
+}
+
+fn selection_tests(tally: &mut Tally, samples: usize, rng: &mut SplitMix) {
+    let values: Vec<[u8; 64]> = pool(|| rng.array());
+    let with = |choice: u8| {
+        values
+            .iter()
+            .map(|v| {
+                let mut out = [choice; 65];
+                out[..64].copy_from_slice(v);
+                out
+            })
+            .collect::<Vec<_>>()
+    };
+    let classes = [with(0), with(1)];
+    tally.run(
         "[u64; 4] ct_select: false vs true",
         samples,
         rng,
-        |c, i| (operands[i], choices[c]),
-        |((a, b), choice)| {
+        &classes,
+        operands,
+        |(a, b, choice)| {
             black_box(<[u64; 4]>::ct_select(
                 black_box(a),
                 black_box(b),
@@ -209,68 +399,69 @@ fn selection_tests(samples: usize, rng: &mut SplitMix) -> f64 {
             ));
         },
     );
-    worst.max(run(
+    tally.run(
         "[u64; 4] ct_swap: false vs true",
         samples,
         rng,
-        |c, i| (operands[i], choices[c]),
-        |((a, b), choice)| {
+        &classes,
+        operands,
+        |(a, b, choice)| {
             <[u64; 4]>::ct_swap(black_box(a), black_box(b), black_box(*choice));
             black_box((a, b));
         },
-    ))
+    );
 }
 
-fn wipe_tests(samples: usize, rng: &mut SplitMix) -> f64 {
-    let buffers: [Vec<[u8; LONG_BYTES]>; 2] = [
-        black_box(vec![[0; LONG_BYTES]; POOL]),
-        (0..POOL).map(|_| rng.array()).collect(),
-    ];
-    let mut worst = run(
+fn wipe_long(buffer: &mut [u8; LONG_BYTES]) {
+    buffer.wipe();
+    black_box(buffer);
+}
+
+fn wipe_tests(tally: &mut Tally, samples: usize, rng: &mut SplitMix) {
+    let random: Vec<[u8; LONG_BYTES]> = pool(|| rng.array());
+    tally.run(
         "[u8; 4096] wipe: zeros vs random",
         samples,
         rng,
-        |c, i| buffers[c][i],
-        |buffer| {
-            buffer.wipe();
-            black_box(buffer);
-        },
+        &[vec![[0; LONG_BYTES]; POOL], random.clone()],
+        |b| *b,
+        wipe_long,
     );
-    let states: [Vec<[u32; 16]>; 2] = [
-        black_box(vec![[0; 16]; POOL]),
-        (0..POOL)
-            .map(|_| core::array::from_fn(|_| u32::try_from(rng.next() >> 32).expect("32 bits")))
-            .collect(),
-    ];
-    worst = worst.max(run(
+    tally.nulls("[u8; 4096] wipe", samples, rng, &random, |b| *b, wipe_long);
+    let states = [vec![[0; 64]; POOL], pool(|| rng.array())];
+    tally.run(
         "[u32; 16] wipe: zeros vs random",
         samples,
         rng,
-        |c, i| states[c][i],
+        &states,
+        |b: &[u8; 64]| -> [u32; 16] {
+            core::array::from_fn(|k| {
+                u32::from_le_bytes([b[4 * k], b[4 * k + 1], b[4 * k + 2], b[4 * k + 3]])
+            })
+        },
         |state| {
             state.wipe();
             black_box(state);
         },
-    ));
-    worst
+    );
 }
 
 fn control(samples: usize, rng: &mut SplitMix) {
-    let long = array_pairs::<LONG_BYTES>(rng);
-    let t = run(
+    let long = [
+        pool(|| differing_at::<LONG_BYTES, LONG_PAIR>(rng, 0)),
+        pool(|| differing_at::<LONG_BYTES, LONG_PAIR>(rng, LONG_BYTES - 1)),
+    ];
+    Tally::control(
         "control: early-exit == (must show a leak)",
         samples,
         rng,
-        |c, i| (c, i),
-        |&mut (c, i)| {
-            let (a, b) = &long[c][i];
+        &long,
+        |pair| *pair,
+        |pair| {
+            let (a, b) = halves::<LONG_BYTES, LONG_PAIR>(pair);
             black_box(black_box(a.as_slice()) == black_box(b.as_slice()));
         },
     );
-    if t <= THRESHOLD {
-        println!("the control did not detect its leak, so this run cannot detect one either");
-        std::process::exit(2);
-    }
 }
 
 fn main() {
@@ -283,14 +474,16 @@ fn main() {
         .next()
         .and_then(|a| a.parse().ok())
         .unwrap_or(DEFAULT_SEED);
+    let dit = args.next().is_none_or(|a| a != "nodit");
+    let _dit = dit.then(ecc_field::dit::Guard::set);
     let mut rng = SplitMix(seed);
-    println!("{samples} samples per test, seed {seed}, threshold |t| > {THRESHOLD}");
-    let mut worst = comparison_tests(samples, &mut rng);
-    worst = worst.max(selection_tests(samples, &mut rng));
-    worst = worst.max(wipe_tests(samples, &mut rng));
+    println!(
+        "{samples} samples per test, seed {seed}, threshold |t| > {THRESHOLD}, DIT held: {dit}"
+    );
+    let mut tally = Tally::new(args.collect());
+    comparison_tests(&mut tally, samples, &mut rng);
+    selection_tests(&mut tally, samples, &mut rng);
+    wipe_tests(&mut tally, samples, &mut rng);
     control(samples, &mut rng);
-    println!("max |t| over the ct-choice and ct-wipe tests: {worst:.2}");
-    if worst > THRESHOLD {
-        std::process::exit(1);
-    }
+    tally.finish("ct-choice and ct-wipe");
 }

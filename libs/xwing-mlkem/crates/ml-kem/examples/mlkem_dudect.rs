@@ -1,22 +1,12 @@
 use std::fmt::Write as _;
 use std::hint::black_box;
-#[expect(
-    clippy::disallowed_types,
-    reason = "a static holds the run's arguments"
-)]
-use std::sync::OnceLock;
 use std::time::Instant;
 
 use ml_kem::mlkem768::{self as mlkem, DecapsulationKey};
+use ml_kem::mlkem1024;
 
 const THRESHOLD: f64 = 4.5;
 const POOL: usize = 64;
-
-#[expect(
-    clippy::disallowed_types,
-    reason = "a static holds the run's arguments"
-)]
-static SELECTED: OnceLock<Vec<String>> = OnceLock::new();
 
 struct SplitMix(u64);
 
@@ -55,63 +45,47 @@ fn welch_t(a: &[f64], b: &[f64]) -> f64 {
     };
     let (na, ma, va) = stats(a);
     let (nb, mb, vb) = stats(b);
-    (ma - mb) / (va / na + vb / nb).sqrt()
+    let gap = ma - mb;
+    let spread = (va / na + vb / nb).sqrt();
+    if spread == 0.0 {
+        return if gap == 0.0 {
+            0.0
+        } else {
+            gap.signum() * f64::INFINITY
+        };
+    }
+    gap / spread
 }
 
-fn run<T: Clone>(
-    name: &str,
-    samples: usize,
-    rng: &mut SplitMix,
-    inputs: [&[T]; 2],
-    op: impl FnMut(&T),
-) -> f64 {
-    let slot = inputs[0][0].clone();
-    run_filled(name, samples, rng, inputs, slot, T::clone_from, op)
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Real,
+    Null,
+    Control,
+    Shown,
 }
 
-fn run_filled<R, T>(
-    name: &str,
-    samples: usize,
-    rng: &mut SplitMix,
-    inputs: [&[R]; 2],
-    mut slot: T,
-    mut fill: impl FnMut(&mut T, &R),
-    mut op: impl FnMut(&T),
-) -> f64 {
-    let selected = SELECTED.get().map_or(&[][..], Vec::as_slice);
-    if !name.starts_with("control:") && !selected.is_empty() && !selected.iter().any(|s| s == name)
-    {
-        return 0.0;
+struct Tally {
+    real: f64,
+    null: f64,
+    only: Vec<String>,
+    shown: bool,
+}
+
+#[repr(C, align(128))]
+struct Slot<const N: usize>([u8; N]);
+
+fn select_into<const N: usize>(slot: &mut [u8; N], zero: &[u8; N], one: &[u8; N], mask: u8) {
+    for ((s, &a), &b) in slot.iter_mut().zip(zero).zip(one) {
+        *s = a ^ ((a ^ b) & mask);
     }
-    assert!(inputs[0].len() == POOL && inputs[1].len() == POOL);
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the sample count the run was started with"
-    )]
-    let mut times = [
-        Vec::with_capacity(samples / 2),
-        Vec::with_capacity(samples / 2),
-    ];
-    for i in 0..samples.min(1000) {
-        fill(&mut slot, &inputs[i % 2][i % POOL]);
-        op(black_box(&slot));
-    }
-    for _ in 0..samples {
-        let r = rng.next();
-        let class = usize::from(r & 1 == 1);
-        let index = usize::try_from((r >> 8) % POOL as u64).unwrap();
-        fill(&mut slot, &inputs[class][index]);
-        let input = black_box(&slot);
-        #[expect(clippy::disallowed_methods, reason = "dudect times the operation")]
-        let start = Instant::now();
-        op(input);
-        let elapsed = u32::try_from(start.elapsed().as_nanos()).unwrap_or(u32::MAX);
-        times[class].push(f64::from(elapsed));
-    }
+}
+
+fn verdict(name: &str, kind: Kind, times: &[Vec<f64>; 2]) -> f64 {
     let mut pooled: Vec<f64> = times[0].iter().chain(times[1].iter()).copied().collect();
     pooled.sort_by(f64::total_cmp);
     let mut worst = welch_t(&times[0], &times[1]);
-    let mut line = format!("{name:<44} raw t = {worst:>7.2}");
+    let mut line = format!("{name:<56} raw t = {worst:>7.2}");
     for pct in [50, 75, 90, 99] {
         let cut = pooled[(pooled.len() - 1) * pct / 100];
         let a: Vec<f64> = times[0].iter().copied().filter(|&t| t <= cut).collect();
@@ -122,152 +96,249 @@ fn run_filled<R, T>(
             worst = t;
         }
     }
-    let verdict = if worst.abs() > THRESHOLD {
-        "LEAK?"
-    } else {
-        "ok"
+    let flagged = worst.abs() > THRESHOLD;
+    let mark = match (kind, flagged) {
+        (Kind::Real, true) => "LEAK?",
+        (Kind::Null, true) => "NULL FLAGGED",
+        (Kind::Control, false) => "CONTROL MISSED",
+        (Kind::Shown, true) => "differs, not counted",
+        _ => "ok",
     };
-    println!("{line}  max |t| = {:.2} {verdict}", worst.abs());
+    println!("{line}  max |t| = {:.2} {mark}", worst.abs());
     worst.abs()
 }
 
-fn main() {
-    let samples: usize = std::env::args()
-        .nth(1)
-        .and_then(|a| a.parse().ok())
-        .unwrap_or(1_000_000);
-    let seed: u64 = std::env::args()
-        .nth(2)
-        .and_then(|a| a.parse().ok())
-        .unwrap_or(0x6475_6465_6374);
-    let selected: Vec<String> = std::env::args()
-        .nth(3)
-        .map(|a| a.split(',').map(str::to_owned).collect())
-        .unwrap_or_default();
-    if !selected.is_empty() {
-        println!("tests: {}", selected.join(", "));
+#[expect(clippy::disallowed_methods, reason = "the samples this example chose")]
+fn measure<const N: usize, T>(
+    samples: usize,
+    rng: &mut SplitMix,
+    classes: &[Vec<[u8; N]>; 2],
+    prepare: &mut impl FnMut(&[u8; N]) -> T,
+    op: &mut impl FnMut(&mut T),
+) -> [Vec<f64>; 2] {
+    let mut slot = Box::new(Slot([0u8; N]));
+    let mut times = [
+        Vec::with_capacity(samples / 2 + 1),
+        Vec::with_capacity(samples / 2 + 1),
+    ];
+    for warm in 0..samples.min(1000) {
+        let mask = black_box(0u8.wrapping_sub(u8::from(warm % 2 == 1)));
+        select_into(
+            &mut slot.0,
+            &classes[0][warm % POOL],
+            &classes[1][warm % POOL],
+            mask,
+        );
+        op(&mut black_box(prepare(black_box(&slot.0))));
     }
-    SELECTED.set(selected).expect("set once");
-    let mut rng = SplitMix(seed);
-    println!("{samples} samples per test, seed {seed}, threshold |t| > {THRESHOLD}");
+    for _ in 0..samples {
+        let r = rng.next();
+        let class = usize::from(r & 1 == 1);
+        let index = usize::try_from((r >> 8) % POOL as u64).expect("an index below POOL");
+        let mask = black_box(0u8.wrapping_sub(u8::from(class == 1)));
+        select_into(&mut slot.0, &classes[0][index], &classes[1][index], mask);
+        let mut input = black_box(prepare(black_box(&slot.0)));
+        #[expect(clippy::disallowed_methods, reason = "dudect times the operation")]
+        let start = Instant::now();
+        op(&mut input);
+        let elapsed = u32::try_from(start.elapsed().as_nanos()).unwrap_or(u32::MAX);
+        drop(black_box(input));
+        times[class].push(f64::from(elapsed));
+    }
+    times
+}
 
-    let mut worst = decaps_tests(samples, &mut rng);
-    worst = worst.max(decaps_1024_tests(samples, &mut rng));
-    worst = worst.max(expansion_tests(samples / 4, &mut rng));
-    worst = worst.max(one_rho_tests(samples, &mut SplitMix(seed ^ ONE_RHO_STREAM)));
-    control(samples / 4, &mut rng);
-    println!("max |t| over the ML-KEM tests: {worst:.2}");
-    if worst > THRESHOLD {
-        std::process::exit(1);
+impl Tally {
+    fn new(only: Vec<String>) -> Self {
+        Self {
+            real: 0.0,
+            null: 0.0,
+            only,
+            shown: false,
+        }
+    }
+
+    fn wanted(&self, name: &str) -> bool {
+        self.only.is_empty() || self.only.iter().any(|s| name.contains(s.as_str()))
+    }
+
+    fn run<const N: usize, T>(
+        &mut self,
+        name: &str,
+        samples: usize,
+        rng: &mut SplitMix,
+        classes: &[Vec<[u8; N]>; 2],
+        mut prepare: impl FnMut(&[u8; N]) -> T,
+        mut op: impl FnMut(&mut T),
+    ) {
+        if !self.wanted(name) {
+            return;
+        }
+        let times = measure(samples, rng, classes, &mut prepare, &mut op);
+        if self.shown {
+            verdict(name, Kind::Shown, &times);
+            return;
+        }
+        let t = verdict(name, Kind::Real, &times);
+        self.real = self.real.max(t);
+    }
+
+    fn nulls<const N: usize, T>(
+        &mut self,
+        name: &str,
+        samples: usize,
+        rng: &mut SplitMix,
+        pool: &[[u8; N]],
+        mut prepare: impl FnMut(&[u8; N]) -> T,
+        mut op: impl FnMut(&mut T),
+    ) {
+        if !self.wanted(name) {
+            return;
+        }
+        let varied = pool.to_vec();
+        let repeated = vec![pool[0]; POOL];
+        for (label, values) in [("repeated", repeated), ("varied", varied)] {
+            let classes = [values.clone(), values];
+            let times = measure(samples, rng, &classes, &mut prepare, &mut op);
+            let t = verdict(&format!("null, {label}: {name}"), Kind::Null, &times);
+            self.null = self.null.max(t);
+        }
+    }
+
+    fn control<const N: usize, T>(
+        name: &str,
+        samples: usize,
+        rng: &mut SplitMix,
+        classes: &[Vec<[u8; N]>; 2],
+        mut prepare: impl FnMut(&[u8; N]) -> T,
+        mut op: impl FnMut(&mut T),
+    ) {
+        let times = measure(samples, rng, classes, &mut prepare, &mut op);
+        if verdict(name, Kind::Control, &times) <= THRESHOLD {
+            println!("the control did not detect its leak, so this run cannot detect one either");
+            std::process::exit(2);
+        }
+    }
+
+    fn finish(&self, what: &str) {
+        println!(
+            "max |t| over the {what} tests: {:.2}; over the null checks: {:.2}",
+            self.real, self.null
+        );
+        if self.null > THRESHOLD {
+            println!("a null check flagged, so this run can't tell a leak from the harness");
+            std::process::exit(3);
+        }
+        if self.real > THRESHOLD {
+            std::process::exit(1);
+        }
     }
 }
 
-fn decaps_tests(samples: usize, rng: &mut SplitMix) -> f64 {
+const DK768: usize = mlkem::DECAPSULATION_KEY_LEN;
+const CT768: usize = mlkem::CIPHERTEXT_LEN;
+const DK1024: usize = mlkem1024::DECAPSULATION_KEY_LEN;
+const CT1024: usize = mlkem1024::CIPHERTEXT_LEN;
+
+fn pair<const A: usize, const B: usize, const N: usize>(a: &[u8; A], b: &[u8; B]) -> [u8; N] {
+    let mut out = [0u8; N];
+    out[..A].copy_from_slice(a);
+    out[A..].copy_from_slice(b);
+    out
+}
+
+fn key768(b: &[u8; DK768 + CT768]) -> (DecapsulationKey, mlkem::Ciphertext) {
+    let (dk, ct) = b.split_at(DK768);
+    let dk = DecapsulationKey::from_bytes(dk.try_into().expect("a key")).expect("a valid key");
+    (dk, ct.try_into().expect("a ciphertext"))
+}
+
+fn key1024(b: &[u8; DK1024 + CT1024]) -> (mlkem1024::DecapsulationKey, mlkem1024::Ciphertext) {
+    let (dk, ct) = b.split_at(DK1024);
+    let dk = mlkem1024::DecapsulationKey::from_bytes(dk.try_into().expect("a key"))
+        .expect("a valid key");
+    (dk, ct.try_into().expect("a ciphertext"))
+}
+
+fn decaps_tests(tally: &mut Tally, samples: usize, rng: &mut SplitMix) {
     let dk = DecapsulationKey::from_seed(&rng.array());
     let ek = dk.encapsulation_key();
     let fixed_cts = vec![ek.encapsulate_derand(&rng.array()).0; POOL];
     let random_cts: Vec<mlkem::Ciphertext> = (0..POOL)
         .map(|_| ek.encapsulate_derand(&rng.array()).0)
         .collect();
-    let decaps = |ct: &mlkem::Ciphertext| {
-        black_box(dk.decapsulate(black_box(ct)));
+    let decaps = |ct: &mut mlkem::Ciphertext| {
+        black_box(dk.decapsulate(black_box(&*ct)));
     };
-    let mut worst = run(
-        "decaps: fixed vs random valid ciphertext",
-        samples,
-        rng,
-        [&fixed_cts, &random_cts],
-        decaps,
-    );
-
-    let random_copy = random_cts.clone();
-    worst = worst.max(run(
-        "decaps: null (same ciphertexts in both classes)",
-        samples,
-        rng,
-        [&random_cts, &random_copy],
-        decaps,
-    ));
-
+    let classes = [fixed_cts, random_cts.clone()];
+    let name = "decaps: fixed vs random valid ciphertext";
+    tally.run(name, samples, rng, &classes, |c| *c, decaps);
+    tally.nulls("decaps", samples, rng, &random_cts, |c| *c, decaps);
     let invalid_cts: Vec<mlkem::Ciphertext> = (0..POOL).map(|_| rng.array()).collect();
-    worst = worst.max(run(
-        "decaps: valid vs rejected ciphertext",
-        samples,
-        rng,
-        [&random_cts, &invalid_cts],
-        decaps,
-    ));
-
-    let key_and_ct = |k: DecapsulationKey, rng: &mut SplitMix| {
+    let classes = [random_cts, invalid_cts];
+    let name = "decaps: valid vs rejected ciphertext";
+    tally.run(name, samples, rng, &classes, |c| *c, decaps);
+    let key_and_ct = |rng: &mut SplitMix| -> [u8; DK768 + CT768] {
+        let k = DecapsulationKey::from_seed(&rng.array());
         let ct = k.encapsulation_key().encapsulate_derand(&rng.array()).0;
-        (k, ct)
+        pair(&k.to_bytes(), &ct)
     };
-    let fixed = key_and_ct(DecapsulationKey::from_seed(&rng.array()), rng);
-    let fixed_keys = vec![fixed; POOL];
-    let random_keys: Vec<(DecapsulationKey, mlkem::Ciphertext)> = (0..POOL)
-        .map(|_| key_and_ct(DecapsulationKey::from_seed(&rng.array()), rng))
-        .collect();
-    worst.max(run(
-        "decaps: fixed vs random secret key",
+    let fixed = key_and_ct(rng);
+    let random: Vec<[u8; DK768 + CT768]> = (0..POOL).map(|_| key_and_ct(rng)).collect();
+    let name = "decaps: fixed vs random secret key";
+    tally.run(
+        name,
         samples,
         rng,
-        [&fixed_keys, &random_keys],
+        &[vec![fixed; POOL], random],
+        key768,
         |(k, ct)| {
-            black_box(k.decapsulate(black_box(ct)));
+            black_box(k.decapsulate(black_box(&*ct)));
         },
-    ))
+    );
 }
 
-fn decaps_1024_tests(samples: usize, rng: &mut SplitMix) -> f64 {
-    use ml_kem::mlkem1024;
+fn decaps_1024_tests(tally: &mut Tally, samples: usize, rng: &mut SplitMix) {
     let dk = mlkem1024::DecapsulationKey::from_seed(&rng.array());
     let ek = dk.encapsulation_key();
     let fixed_cts = vec![ek.encapsulate_derand(&rng.array()).0; POOL];
     let random_cts: Vec<mlkem1024::Ciphertext> = (0..POOL)
         .map(|_| ek.encapsulate_derand(&rng.array()).0)
         .collect();
-    let mut worst = run(
-        "1024 decaps: fixed vs random valid ciphertext",
+    let decaps = |ct: &mut mlkem1024::Ciphertext| {
+        black_box(dk.decapsulate(black_box(&*ct)));
+    };
+    let classes = [fixed_cts, random_cts.clone()];
+    let name = "1024 decaps: fixed vs random valid ciphertext";
+    tally.run(name, samples, rng, &classes, |c| *c, decaps);
+    let invalid_cts: Vec<mlkem1024::Ciphertext> = (0..POOL).map(|_| rng.array()).collect();
+    let classes = [random_cts, invalid_cts];
+    let name = "1024 decaps: valid vs rejected ciphertext";
+    tally.run(name, samples, rng, &classes, |c| *c, decaps);
+    let key_and_ct = |rng: &mut SplitMix| -> [u8; DK1024 + CT1024] {
+        let k = mlkem1024::DecapsulationKey::from_seed(&rng.array());
+        let ct = k.encapsulation_key().encapsulate_derand(&rng.array()).0;
+        pair(&k.to_bytes(), &ct)
+    };
+    let fixed = key_and_ct(rng);
+    let random: Vec<[u8; DK1024 + CT1024]> = (0..POOL).map(|_| key_and_ct(rng)).collect();
+    let name = "1024 decaps: fixed vs random secret key";
+    tally.run(
+        name,
         samples,
         rng,
-        [&fixed_cts, &random_cts],
-        |ct| {
-            black_box(dk.decapsulate(black_box(ct)));
+        &[vec![fixed; POOL], random],
+        key1024,
+        |(k, ct)| {
+            black_box(k.decapsulate(black_box(&*ct)));
         },
     );
-    let invalid_cts: Vec<mlkem1024::Ciphertext> = (0..POOL).map(|_| rng.array()).collect();
-    worst = worst.max(run(
-        "1024 decaps: valid vs rejected ciphertext",
-        samples,
-        rng,
-        [&random_cts, &invalid_cts],
-        |ct| {
-            black_box(dk.decapsulate(black_box(ct)));
-        },
-    ));
-    let key_and_ct = |k: mlkem1024::DecapsulationKey, rng: &mut SplitMix| {
-        let ct = k.encapsulation_key().encapsulate_derand(&rng.array()).0;
-        (k, ct)
-    };
-    let fixed = key_and_ct(mlkem1024::DecapsulationKey::from_seed(&rng.array()), rng);
-    let fixed_keys = vec![fixed; POOL];
-    let random_keys: Vec<(mlkem1024::DecapsulationKey, mlkem1024::Ciphertext)> = (0..POOL)
-        .map(|_| key_and_ct(mlkem1024::DecapsulationKey::from_seed(&rng.array()), rng))
-        .collect();
-    worst.max(run(
-        "1024 decaps: fixed vs random secret key",
-        samples,
-        rng,
-        [&fixed_keys, &random_keys],
-        |(k, ct)| {
-            black_box(k.decapsulate(black_box(ct)));
-        },
-    ))
 }
 
 const ONE_RHO_STREAM: u64 = 0x7268_6f00;
 const Q: u32 = 3329;
 const POLY_BYTES: usize = 384;
+const RECIPE_LEN: usize = 66;
 
 fn decode12(b: &[u8]) -> [u32; 256] {
     core::array::from_fn(|n| {
@@ -307,122 +378,21 @@ fn shift(c: &mut [u32; 256], steps: usize, negate: bool) {
     }
 }
 
-fn one_rho_key<const DK: usize>(
-    base: &[u8; DK],
-    k: usize,
-    variant: usize,
-    z: [u8; 32],
-) -> [u8; DK] {
-    assert!(DK == 2 * POLY_BYTES * k + 96 && variant < 512);
+fn one_rho_key<const DK: usize>(base: &[u8; DK], k: usize, recipe: &Recipe) -> [u8; DK] {
+    assert!(DK == 2 * POLY_BYTES * k + 96 && recipe.variant < 512);
     let mut dk = *base;
     for poly in dk[..2 * POLY_BYTES * k].as_chunks_mut::<POLY_BYTES>().0 {
         let mut c = decode12(poly);
-        shift(&mut c, variant % 256, variant >= 256);
+        shift(&mut c, recipe.variant % 256, recipe.variant >= 256);
         encode12(&c, poly);
     }
     let ek_end = 2 * POLY_BYTES * k + 32;
     let h = ml_kem::keccak::sha3_256(&dk[POLY_BYTES * k..ek_end]);
     dk[ek_end..ek_end + 32].copy_from_slice(&h);
-    dk[ek_end + 32..].copy_from_slice(&z);
+    dk[ek_end + 32..].copy_from_slice(&recipe.z);
     dk
 }
 
-fn random_variant(rng: &mut SplitMix) -> usize {
-    usize::try_from(rng.next() % 512).expect("below 512")
-}
-
-fn one_rho_tests(samples: usize, rng: &mut SplitMix) -> f64 {
-    let worst = one_rho_768(samples, rng);
-    worst.max(one_rho_1024(samples, rng))
-}
-
-fn one_rho_768(samples: usize, rng: &mut SplitMix) -> f64 {
-    let base = DecapsulationKey::from_seed(&rng.array()).to_bytes();
-    let build = |slot: &mut (DecapsulationKey, mlkem::Ciphertext), recipe: &Recipe| {
-        let bytes = one_rho_key(&base, 3, recipe.variant, recipe.z);
-        slot.0 = DecapsulationKey::from_bytes(&bytes).expect("the hash is recomputed");
-        slot.1 = slot.0.encapsulation_key().encapsulate_derand(&recipe.m).0;
-    };
-    let recipe = |rng: &mut SplitMix| {
-        let recipe = Recipe::draw(rng);
-        let k = DecapsulationKey::from_bytes(&one_rho_key(&base, 3, recipe.variant, recipe.z))
-            .expect("the hash is recomputed");
-        let (ct, ss) = k.encapsulation_key().encapsulate_derand(&recipe.m);
-        assert!(
-            k.decapsulate(&ct).as_bytes() == ss.as_bytes(),
-            "a genuine key pair"
-        );
-        (recipe, (k, ct))
-    };
-    let (fixed, slot) = recipe(rng);
-    let fixed_keys = vec![fixed; POOL];
-    let random_keys: Vec<Recipe> = (0..POOL).map(|_| recipe(rng).0).collect();
-    let decaps = |(k, ct): &(DecapsulationKey, mlkem::Ciphertext)| {
-        black_box(k.decapsulate(black_box(ct)));
-    };
-    let worst = run_filled(
-        "decaps: fixed vs random secret (one rho)",
-        samples,
-        rng,
-        [&fixed_keys, &random_keys],
-        slot.clone(),
-        build,
-        decaps,
-    );
-    let random_copy = random_keys.clone();
-    worst.max(run_filled(
-        "decaps: null (same one-rho keys in both classes)",
-        samples,
-        rng,
-        [&random_keys, &random_copy],
-        slot,
-        build,
-        decaps,
-    ))
-}
-
-fn one_rho_1024(samples: usize, rng: &mut SplitMix) -> f64 {
-    use ml_kem::mlkem1024;
-    let base = mlkem1024::DecapsulationKey::from_seed(&rng.array()).to_bytes();
-    let build = |slot: &mut (mlkem1024::DecapsulationKey, mlkem1024::Ciphertext),
-                 recipe: &Recipe| {
-        let bytes = one_rho_key(&base, 4, recipe.variant, recipe.z);
-        slot.0 = mlkem1024::DecapsulationKey::from_bytes(&bytes).expect("the hash is recomputed");
-        slot.1 = slot.0.encapsulation_key().encapsulate_derand(&recipe.m).0;
-    };
-    let recipe = |rng: &mut SplitMix| {
-        let recipe = Recipe::draw(rng);
-        let k = mlkem1024::DecapsulationKey::from_bytes(&one_rho_key(
-            &base,
-            4,
-            recipe.variant,
-            recipe.z,
-        ))
-        .expect("the hash is recomputed");
-        let (ct, ss) = k.encapsulation_key().encapsulate_derand(&recipe.m);
-        assert!(
-            k.decapsulate(&ct).as_bytes() == ss.as_bytes(),
-            "a genuine key pair"
-        );
-        (recipe, (k, ct))
-    };
-    let (fixed, slot) = recipe(rng);
-    let fixed_keys = vec![fixed; POOL];
-    let random_keys: Vec<Recipe> = (0..POOL).map(|_| recipe(rng).0).collect();
-    run_filled(
-        "1024 decaps: fixed vs random secret (one rho)",
-        samples,
-        rng,
-        [&fixed_keys, &random_keys],
-        slot,
-        build,
-        |(k, ct): &(mlkem1024::DecapsulationKey, mlkem1024::Ciphertext)| {
-            black_box(k.decapsulate(black_box(ct)));
-        },
-    )
-}
-
-#[derive(Clone, Copy)]
 struct Recipe {
     variant: usize,
     z: [u8; 32],
@@ -430,18 +400,84 @@ struct Recipe {
 }
 
 impl Recipe {
-    fn draw(rng: &mut SplitMix) -> Self {
-        let variant = random_variant(rng);
-        let z = rng.array();
-        let m = rng.array();
-        Self { variant, z, m }
+    fn draw(rng: &mut SplitMix) -> [u8; RECIPE_LEN] {
+        let variant = u16::try_from(rng.next() % 512).expect("below 512");
+        let mut out: [u8; RECIPE_LEN] = rng.array();
+        out[..2].copy_from_slice(&variant.to_le_bytes());
+        out
+    }
+
+    fn read(b: &[u8; RECIPE_LEN]) -> Self {
+        let mut z = [0u8; 32];
+        let mut m = [0u8; 32];
+        z.copy_from_slice(&b[2..34]);
+        m.copy_from_slice(&b[34..]);
+        Self {
+            variant: usize::from(u16::from_le_bytes([b[0], b[1]])),
+            z,
+            m,
+        }
     }
 }
 
-fn expansion_tests(samples: usize, rng: &mut SplitMix) -> f64 {
+fn one_rho_768(tally: &mut Tally, samples: usize, rng: &mut SplitMix) {
     let base = DecapsulationKey::from_seed(&rng.array()).to_bytes();
-    let fixed_dks = vec![base; POOL];
-    let random_dks: Vec<[u8; mlkem::DECAPSULATION_KEY_LEN]> = (0..POOL)
+    let build = |rng: &mut SplitMix| -> [u8; DK768 + CT768] {
+        let recipe = Recipe::read(&Recipe::draw(rng));
+        let k = DecapsulationKey::from_bytes(&one_rho_key(&base, 3, &recipe))
+            .expect("the hash is recomputed");
+        let (ct, ss) = k.encapsulation_key().encapsulate_derand(&recipe.m);
+        assert!(
+            k.decapsulate(&ct).as_bytes() == ss.as_bytes(),
+            "a genuine key pair"
+        );
+        pair(&k.to_bytes(), &ct)
+    };
+    let fixed = build(rng);
+    let random: Vec<[u8; DK768 + CT768]> = (0..POOL).map(|_| build(rng)).collect();
+    let decaps = |(k, ct): &mut (DecapsulationKey, mlkem::Ciphertext)| {
+        black_box(k.decapsulate(black_box(&*ct)));
+    };
+    let classes = [vec![fixed; POOL], random.clone()];
+    let name = "decaps: fixed vs random secret (one rho)";
+    tally.run(name, samples, rng, &classes, key768, decaps);
+    tally.nulls("decaps (one rho)", samples, rng, &random, key768, decaps);
+}
+
+fn one_rho_1024(tally: &mut Tally, samples: usize, rng: &mut SplitMix) {
+    let base = mlkem1024::DecapsulationKey::from_seed(&rng.array()).to_bytes();
+    let build = |rng: &mut SplitMix| -> [u8; DK1024 + CT1024] {
+        let recipe = Recipe::read(&Recipe::draw(rng));
+        let k = mlkem1024::DecapsulationKey::from_bytes(&one_rho_key(&base, 4, &recipe))
+            .expect("the hash is recomputed");
+        let (ct, ss) = k.encapsulation_key().encapsulate_derand(&recipe.m);
+        assert!(
+            k.decapsulate(&ct).as_bytes() == ss.as_bytes(),
+            "a genuine key pair"
+        );
+        pair(&k.to_bytes(), &ct)
+    };
+    let fixed = build(rng);
+    let random: Vec<[u8; DK1024 + CT1024]> = (0..POOL).map(|_| build(rng)).collect();
+    let decaps = |(k, ct): &mut (mlkem1024::DecapsulationKey, mlkem1024::Ciphertext)| {
+        black_box(k.decapsulate(black_box(&*ct)));
+    };
+    let classes = [vec![fixed; POOL], random.clone()];
+    let name = "1024 decaps: fixed vs random secret (one rho)";
+    tally.run(name, samples, rng, &classes, key1024, decaps);
+    tally.nulls(
+        "1024 decaps (one rho)",
+        samples,
+        rng,
+        &random,
+        key1024,
+        decaps,
+    );
+}
+
+fn expansion_tests(tally: &mut Tally, samples: usize, rng: &mut SplitMix) {
+    let base = DecapsulationKey::from_seed(&rng.array()).to_bytes();
+    let random_dks: Vec<[u8; DK768]> = (0..POOL)
         .map(|_| {
             let mut dk = base;
             let other = DecapsulationKey::from_seed(&rng.array()).to_bytes();
@@ -450,51 +486,80 @@ fn expansion_tests(samples: usize, rng: &mut SplitMix) -> f64 {
             dk
         })
         .collect();
-    let worst = run(
+    tally.run(
         "expand: fixed vs random secret (from_bytes)",
         samples,
         rng,
-        [&fixed_dks, &random_dks],
+        &[vec![base; POOL], random_dks],
+        |b| *b,
         |bytes| {
-            black_box(DecapsulationKey::from_bytes(black_box(bytes)).ok());
+            black_box(DecapsulationKey::from_bytes(black_box(&*bytes)).ok());
         },
     );
-
     let d: [u8; 32] = rng.array();
-    let seed_with = |z: [u8; 32]| {
-        let mut s = [0u8; 64];
+    let seed_with = |rng: &mut SplitMix| {
+        let mut s: [u8; 64] = rng.array();
         s[..32].copy_from_slice(&d);
-        s[32..].copy_from_slice(&z);
         s
     };
-    let fixed_seeds = vec![seed_with(rng.array()); POOL];
-    let random_seeds: Vec<[u8; 64]> = (0..POOL).map(|_| seed_with(rng.array())).collect();
-    worst.max(run(
+    let fixed = seed_with(rng);
+    let random: Vec<[u8; 64]> = (0..POOL).map(|_| seed_with(rng)).collect();
+    tally.run(
         "expand: fixed vs random z (from_seed)",
         samples,
         rng,
-        [&fixed_seeds, &random_seeds],
+        &[vec![fixed; POOL], random],
+        |s| *s,
         |seed| {
-            black_box(DecapsulationKey::from_seed(black_box(seed)));
+            black_box(DecapsulationKey::from_seed(black_box(&*seed)));
         },
-    ))
+    );
 }
 
 fn control(samples: usize, rng: &mut SplitMix) {
-    let a = vec![7u8; 1 << 14];
-    let mut differs = a.clone();
+    let a = [7u8; 1 << 12];
+    let mut differs = a;
     differs[0] ^= 1;
-    let t = run(
+    let classes = [
+        vec![pair::<4096, 4096, 8192>(&a, &a); POOL],
+        vec![pair::<4096, 4096, 8192>(&a, &differs); POOL],
+    ];
+    Tally::control(
         "control: early-exit == (must show a leak)",
         samples,
         rng,
-        [&vec![a.clone(); POOL], &vec![differs; POOL]],
-        |other| {
-            black_box(black_box(&a) == black_box(other));
+        &classes,
+        |p| *p,
+        |p| {
+            let (x, y) = p.split_at(1 << 12);
+            black_box(black_box(x) == black_box(y));
         },
     );
-    if t <= THRESHOLD {
-        println!("the control did not detect its leak, so this run cannot detect one either");
-        std::process::exit(2);
-    }
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let samples: usize = args
+        .next()
+        .and_then(|a| a.parse().ok())
+        .unwrap_or(1_000_000);
+    let seed: u64 = args
+        .next()
+        .and_then(|a| a.parse().ok())
+        .unwrap_or(0x6475_6465_6374);
+    let dit = args.next().is_none_or(|a| a != "nodit");
+    let _dit = dit.then(ecc_field::dit::Guard::set);
+    let mut rng = SplitMix(seed);
+    println!(
+        "{samples} samples per test, seed {seed}, threshold |t| > {THRESHOLD}, DIT held: {dit}"
+    );
+    let mut tally = Tally::new(args.collect());
+    decaps_tests(&mut tally, samples, &mut rng);
+    decaps_1024_tests(&mut tally, samples, &mut rng);
+    expansion_tests(&mut tally, samples / 4, &mut rng);
+    let mut one_rho = SplitMix(seed ^ ONE_RHO_STREAM);
+    one_rho_768(&mut tally, samples, &mut one_rho);
+    one_rho_1024(&mut tally, samples, &mut one_rho);
+    control(samples / 4, &mut rng);
+    tally.finish("ML-KEM");
 }
