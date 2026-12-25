@@ -35,7 +35,7 @@ pub enum Expect {
 
 pub fn expect(fault: Fault) -> Expect {
     match fault {
-        Fault::ClockSkew => Expect::BootFails(Kind::ClockSkew),
+        Fault::ClockSkew | Fault::SlowClock => Expect::BootFails(Kind::ClockSkew),
         Fault::ObsoleteSoftware => Expect::BootFails(Kind::SoftwareDeprecated),
         Fault::CorruptState => Expect::BootFails(Kind::PersistentStateCorrupted),
         Fault::PermissionDenied => Expect::BootFails(Kind::FsPermissions),
@@ -57,9 +57,11 @@ fn exercised(outcome: &Outcome) -> bool {
             .any(|event| matches!(event, Event::DirRequest { relay, .. } if *relay == wanted))
     };
     match outcome.plan.fault {
-        Fault::RefuseConnect { relay } | Fault::MitmTls { relay } | Fault::BrokenTls { relay } => {
-            observed.connects.contains(&relay)
-        }
+        Fault::RefuseConnect { relay }
+        | Fault::MitmTls { relay }
+        | Fault::BrokenTls { relay }
+        | Fault::SilentConnect { relay }
+        | Fault::LyingClock { relay } => observed.connects.contains(&relay),
         Fault::SlowCache { relay }
         | Fault::LyingCache { relay }
         | Fault::TruncatingCache { relay }
@@ -68,7 +70,6 @@ fn exercised(outcome: &Outcome) -> bool {
         Fault::GuardsFlap => observed.connects.iter().any(|relay| *relay < GUARDS),
         Fault::GuardRetries { create: false } => !observed.refused_connects_ms.is_empty(),
         Fault::GuardRetries { create: true } => !observed.refused_creates_ms.is_empty(),
-        Fault::SilentConnect { relay } => observed.connects.contains(&relay),
         Fault::SilentFallbacks => observed
             .connects
             .iter()
@@ -1370,7 +1371,10 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| {
         check_progress(
             &outcome.observed.progress,
-            matches!(outcome.plan.fault, Fault::ClockSkew | Fault::ToleratedSkew),
+            matches!(
+                outcome.plan.fault,
+                Fault::ClockSkew | Fault::SlowClock | Fault::ToleratedSkew
+            ),
         )
     });
     match checked {

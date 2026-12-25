@@ -116,7 +116,7 @@ The checks and their classes are:
 
 The example computes each valid reply with a relay or service half of its own. It makes each valid cell by running the relay's side of the layers. Before it times anything, it checks that the client accepts every valid input and refuses every changed one. It builds with the workspace's release profile, the profile that the `anon-rpc` release builds use.
 
-To run every check with the default 1,000,000 samples per run, run the following command:
+To run every check with the default 5,000,000 samples per run, run the following command:
 
 ```sh
 cargo run --release -p anon-rpc-tor --example tor_dudect
@@ -197,6 +197,19 @@ Each cell gives the real \|t\| for seeds 44, 55 and 66. `tor1-send-keys` also ra
 
 With DIT off, the relay code takes a slightly different time when the same input comes back than when inputs vary. Two different keys that each repeat take the same time, so these runs show no dependence on the value of a key. The difference is gone with DIT on, which points to the processor and not to a branch or a table lookup in the code. The runs don't identify which part of the processor causes it. The other checks ran only with 1,000,000 samples, so they can't exclude a difference this small.
 
+On 2026-12-24 the four checks ran again with the client's guards, 5,000,000 samples and seeds 44, 55 and 66. The one-minute load average stayed between 6 and 19. Each check holds a guard, as the client does:
+
+| Check | Seed 44 | Seed 55 | Seed 66 |
+| --- | --- | --- | --- |
+| `tor1-send-keys` | 0.99 | 4.47 | 1.38 |
+| `tor1-send-plaintext` | 1.95 | 1.41 | 2.83 |
+| `tor1-receive-keys` | 2.14 | 1.69 | 1.59 |
+| `hs-hop-receive-plaintext` | 1.14 | 2.62 | 2.50 |
+
+`tor1-send-keys` then ran with seeds 55, 77, 88 and 99 and gave 4.84, 0.75, 0.73 and 0.34. The two results of seed 55 have opposite signs. Every planted variant showed its leak.
+
+These runs came from one build with the timing programs of `aead-ciphers` and `sha2-hmac`, and the features those programs enable made each measurement about 25% slower. Built on its own, as the run command in "Timing test" builds it, `tor1-send-keys` with seed 55 gave 1.36 and 0.97 in two runs.
+
 ## Taint run
 
 The SDK's `tools/ct-taint` runs aarch64 code in an emulator that tracks secret data byte by byte. It reports every branch, memory address, division and non-DIT instruction that a secret reaches. It also reports every DIT-listed instruction that a secret reaches while `PSTATE.DIT` is 0. This repository doesn't include ct-taint. The run for this review used the tool at SDK commit `7e56bd5752`, with entries for these operations added to its driver. A library outside this repository calls the crate from those entries and builds with the workspace's release profile. In each entry the client's ephemeral secret is the secret, or for the onion-service hop its 148 octets of key material. A prepare function computes the reply of the relay or the service, and the emulator runs it with nothing secret before the entry.
@@ -221,4 +234,24 @@ In the release build of the `tor_dudect` example, every `ct_eq` on a MAC, `KH` o
 
 ## Data-independent timing
 
-In the code this review covers, only X25519 and the Ed25519 point arithmetic set `PSTATE.DIT`, through the guard in `ecc-field`. The client never sets it, so HMAC-SHA-256, SHA-3, AES, SHA-1 and the comparisons run on secret data with DIT off. Arm guarantees data-independent timing for the instructions it lists only while DIT is on. The timing tests run in the mode the client runs in. In relay crypto they show the small difference that "Repeated inputs in relay crypto" describes. Setting DIT removed it, and raised the median time of the four checks by between 2% and 7%, key setup included.
+Arm guarantees data-independent timing for the instructions it lists only while `PSTATE.DIT` is set. Where the processor has it, the client sets it for all its secret work. That covers the relay cells, the Tor, onion-service and TLS handshakes, the TLS records, and the hashing, MACs, key derivation, comparisons and wipes inside them. The guard in `ecc-field` sets the bit and restores the caller's value when it drops. A guard inside another doesn't write the bit, because the write serializes the core.
+
+The guards sit on entry points, not on a thread:
+
+- `Client::new` and `Client::handle` of `anon-rpc-tor` hold one for each call, so work that a caller runs on its own thread is covered too.
+- The native driver holds one for each poll of its future and for its teardown, so the calls of `handle` inside a poll don't write the bit again.
+- `ClientCrypt::encrypt` and `decrypt`, the handshakes' public functions, `CgoLayer`, `CgoRelayLayer` and `HsLayer` hold one too. The known-answer tests, the sims and the timing example call them directly.
+- In `tls-client`, `Client` and `LinkClient` hold one for construction, `input`, `read`, `write`, `export`, `release_buffers` and `close`. `tls-stream` holds one for each poll of a session.
+
+No guard is held across an `await` or after a call returns, so the caller's mode comes back at every return.
+
+The TLS 1.3 modules that the Lean extraction covers (`schedule`, `record`, `machine`, `handshake`, `connection`, `client` and the others) carry no guard of their own. In the library, only `Client` and `LinkClient` call them, under their guards. These modules are also public, and the fuzz targets, the benches and the tests of `tls-client` and `tls-client-floor` call them directly without a guard. The same holds for `Tor1Layer::new` and `ClientCrypt::push`, which the Lean extraction of `anon-rpc-tor` covers: `Client::handle` calls them under its guard, and a direct caller sets none.
+
+Built with the `sim` feature, the Tor client asserts that DIT holds wherever a cell layer, a CGO layer, or a handshake's MAC, KDF or hash runs. On a processor without DIT the assertion passes. `tls-client` asserts it in its TLS 1.2 record and handshake code, in its first message for both versions and in the link handshake. With the guards made to do nothing, the tests of both crates fail 15 of these assertions.
+
+On an Apple M5 Max, an outermost guard costs about 90 cycles for its two writes and a nested one about 3. One cell through three tor1 hops took 4,846 instructions and 1,348 cycles when its own guard wrote the bit. Under a guard that the driver already held, it took 4,842 instructions and 1,212 cycles. Before the change it took 4,833 instructions and 1,235 cycles. The difference under a held guard is within the noise of these runs, which ran at a load average near 10.
+
+The timing tests run in the mode the client runs in, with a guard held around each check.
+
+The browser worker runs the Tor client compiled to WebAssembly. Browsers don't expose `PSTATE.DIT`, so the guard does nothing there and the browser worker isn't covered.
+

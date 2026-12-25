@@ -34,6 +34,7 @@ std = ["rsa-verify/std", "x509-verify/std"]
 [dependencies]
 ct-choice = { path = "../../../ct/crates/choice", version = "0.1.0-alpha.0" }
 ct-wipe = { path = "../../../ct/crates/wipe", version = "0.1.0-alpha.0", default-features = false }
+ecc-field = { path = "../../../ecc/crates/field", version = "0.1.0-alpha.0" }
 # x509-verify's PublicKey::Rsa carries rsa-verify's KeyAlgorithm, which CertificateVerify matches on.
 rsa-verify = { path = "../../../rsa/crates/rsa-verify", version = "0.1.0-alpha.0", default-features = false }
 x509-verify = { path = "../../../x509/crates/x509-verify", version = "0.1.0-alpha.0", default-features = false }

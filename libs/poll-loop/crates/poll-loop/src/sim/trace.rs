@@ -66,6 +66,7 @@ pub(super) enum Event {
     Entropy {
         bytes: u64,
     },
+    HeavyDeferred,
 }
 
 fn address_word(address: &SocketAddr) -> u64 {
@@ -108,6 +109,7 @@ impl Event {
             Self::Store { bytes } => (16, [bytes, 0, 0, 0]),
             Self::Entropy { bytes } => (17, [bytes, 0, 0, 0]),
             Self::TimedOut { address } => (18, [address_word(&address), 0, 0, 0]),
+            Self::HeavyDeferred => (19, [0; 4]),
         }
     }
 }

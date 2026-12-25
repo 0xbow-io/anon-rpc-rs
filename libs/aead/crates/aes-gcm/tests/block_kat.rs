@@ -171,3 +171,32 @@ fn polyval_every_group_length_matches_one_block_at_a_time() {
     chained::<9>(&h);
     chained::<32>(&h);
 }
+
+#[test]
+fn polyval_padded_matches_the_assembled_blocks() {
+    let h = hex("25629347589242761d31f826ba4b757b");
+    let text: Vec<u8> = (0..200u32)
+        .map(|i| u8::try_from((i * 29 + 3) % 251).unwrap())
+        .collect();
+    for keyed in POLYVALS {
+        let polyval = keyed(&h);
+        for lead_count in 0..=3 {
+            for rest_len in 0..=text.len() {
+                let lead: Vec<[u8; 16]> = (0..lead_count)
+                    .map(|i| [u8::try_from(i).unwrap() + 1; 16])
+                    .collect();
+                let mut whole: Vec<u8> = lead.as_flattened().to_vec();
+                whole.extend_from_slice(&text[..rest_len]);
+                whole.resize(whole.len().next_multiple_of(16), 0);
+                let mut running = [0u8; 16];
+                for block in whole.chunks(16) {
+                    for (r, b) in running.iter_mut().zip(block) {
+                        *r ^= b;
+                    }
+                    running = polyval.hash_one(&running);
+                }
+                assert_eq!(polyval.hash_padded(&lead, &text[..rest_len]), running);
+            }
+        }
+    }
+}

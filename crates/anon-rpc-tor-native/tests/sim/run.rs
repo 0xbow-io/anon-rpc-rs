@@ -256,6 +256,18 @@ pub fn start(seed: u64, plan: &Plan, files: Files, armed: Option<&'static str>) 
     start_serving(seed, plan, files, armed, REFRESH_SERVED_S)
 }
 
+pub fn start_holding(
+    seed: u64,
+    plan: &Plan,
+    armed: Option<&'static str>,
+    backlog_bytes_max: usize,
+) -> Started {
+    let mut started = start(seed, plan, Files::default(), armed);
+    started.config.backlog_bytes_max = backlog_bytes_max;
+    started.tor = started.launch(seed, FIRST_HOLDER + 1);
+    started
+}
+
 fn sim_disk(seed: u64, plan: &Plan, files: Files, refreshed_at_s: u64) -> SimDisk {
     let disk = SimDisk::new(files, disk_fault(plan));
     if matches!(plan.refresh, Some(Refresh::Clean | Refresh::CacheDeleted)) {

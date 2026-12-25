@@ -55,7 +55,7 @@ enum Deferred {
     Release(StreamId),
 }
 
-const DEFERRED_MAX: usize = CONNS_MAX + STREAMS_MAX;
+const DEFERRED_MAX: usize = CONNS_MAX + 2 * STREAMS_MAX;
 
 struct Flush {
     deadline: BoxFuture<Result<(), NetError>>,
@@ -87,6 +87,7 @@ pub(crate) struct Driver<T: Transport> {
     read_buf: Box<[u8]>,
     feeding: Feeding,
     armed: Option<&'static str>,
+    backlog_bytes_max: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -116,6 +117,10 @@ impl<T: Transport> Driver<T> {
         let armed = config.armed;
         #[cfg(not(feature = "sim"))]
         let armed = None;
+        #[cfg(feature = "sim")]
+        let backlog_bytes_max = config.backlog_bytes_max;
+        #[cfg(not(feature = "sim"))]
+        let backlog_bytes_max = crate::bounds::BACKLOG_BYTES_MAX;
         let started = now(&*net);
         let client = Client::new(config.network, transport, &seed, started).map_err(|error| {
             Failure::tor(
@@ -146,15 +151,19 @@ impl<T: Transport> Driver<T> {
             read_buf: vec![0; READ_BYTES].into_boxed_slice(),
             feeding: Feeding::Idle,
             armed,
+            backlog_bytes_max,
         }
     }
 
     pub(crate) async fn run(mut self) {
         poll_fn(|cx| self.poll_turn(cx)).await;
+        let _dit = ecc_field::dit::Guard::set();
         self.finish();
+        drop(self);
     }
 
     fn poll_turn(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        let _dit = ecc_field::dit::Guard::set();
         for _ in 0..PASSES_MAX {
             if self.flush.is_some() {
                 return self.poll_flush(cx);

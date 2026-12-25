@@ -20,6 +20,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A TLS handshake over Tor that stalls after CONNECTED waits without a bound.",
     },
     Canary {
+        name: "tls-handshake-skips-its-turn-share",
+        sentence: "A TLS handshake runs its steps without taking a share of the loop's turn.",
+    },
+    Canary {
         name: "client-write-ignores-early-answer",
         sentence: "A request body write that waits never looks for a response that arrived early.",
     },
@@ -330,6 +334,14 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "register-drops-past-the-bound",
         sentence: "A worker past the bound on one client runs on it unregistered.",
+    },
+    Canary {
+        name: "worker-never-spawns-its-parked-actor",
+        sentence: "A direct worker's first call leaves the actor it parked at creation unspawned.",
+    },
+    Canary {
+        name: "registry-trusts-a-stale-alias",
+        sentence: "The registry hands a worker the client that its directories' identity once named, after another pair of directories took that identity.",
     },
     Canary {
         name: "registry-hands-out-an-ended-actor",

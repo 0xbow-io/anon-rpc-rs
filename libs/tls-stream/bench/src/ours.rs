@@ -83,10 +83,8 @@ pub(crate) fn run(scenario: Scenario, address: SocketAddr, root: &[u8]) -> Strin
     })
     .expect("the loop starts");
     let net: Arc<dyn Net> = Arc::new(runtime.clone());
-    let mut bundle = MOZILLA_ROOTS.to_vec();
-    bundle.extend_from_slice(root);
     let client = Ours {
-        config: TlsConfig::from_der_roots(&bundle).expect("the roots"),
+        config: TlsConfig::mozilla_and(root).expect("the roots"),
         net: Arc::clone(&net),
     };
     let (answer, answered) = channel::oneshot::channel();

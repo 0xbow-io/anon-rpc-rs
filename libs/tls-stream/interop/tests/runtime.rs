@@ -97,7 +97,7 @@ fn echo_until_close(tls: &mut Tls) -> Served {
 }
 
 fn trusting(chain: &Chain) -> Arc<TlsConfig> {
-    TlsConfig::from_der_roots(&chain.root).expect("the test root")
+    TlsConfig::mozilla_and(&chain.root).expect("the test root")
 }
 
 async fn open(

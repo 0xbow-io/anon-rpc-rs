@@ -64,6 +64,18 @@ pub(crate) fn watched(
     (Box::new(stream), Some(heard))
 }
 
+pub(crate) async fn heavy<T>(work: impl Future<Output = T>, net: &Arc<dyn Net>) -> T {
+    let mut work = pin!(work);
+    let shared = !sim_canary!("tls-handshake-skips-its-turn-share");
+    poll_fn(|cx| {
+        if shared && net.poll_heavy(cx).is_pending() {
+            return Poll::Pending;
+        }
+        work.as_mut().poll(cx)
+    })
+    .await
+}
+
 pub(crate) async fn unless_stalled<T>(
     handshake: impl Future<Output = T>,
     answered: Option<oneshot::Receiver<()>>,

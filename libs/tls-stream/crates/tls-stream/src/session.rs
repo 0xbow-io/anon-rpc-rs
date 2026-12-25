@@ -220,6 +220,7 @@ impl<'c, S: ByteStream> Session<'c, S> {
     }
 
     fn poll(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        let _dit = ecc_field::dit::Guard::set();
         for _ in 0..STEPS_PER_POLL_MAX {
             if self.phase == Phase::Over {
                 return Poll::Ready(());

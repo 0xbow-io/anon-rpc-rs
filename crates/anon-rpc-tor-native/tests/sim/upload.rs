@@ -10,7 +10,7 @@ use poll_loop::{ByteStream as _, Net, NetError};
 
 use crate::disk::Files;
 use crate::plan::{Fault, plan};
-use crate::run::{ECHO_PORT, Started, payload, start};
+use crate::run::{ECHO_PORT, Started, payload, start, start_holding};
 
 pub const UPLOAD_SEEDS: &[u64] = &[0, 1];
 const UPLOAD_LEN: usize = 3 << 20;
@@ -114,13 +114,13 @@ impl Echo {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Links {
+pub enum Links {
     Flowing,
     Paused,
     Cut,
 }
 
-fn drive<T>(
+pub fn drive<T>(
     started: &mut Started,
     links: &Rc<Cell<Links>>,
     scenario: impl Future<Output = T>,
@@ -148,19 +148,33 @@ fn drive<T>(
         .map_err(|error| error.to_string())
 }
 
-fn booted(seed: u64, armed: Option<&'static str>) -> (Started, Tor, Arc<dyn Net>) {
-    let planned = crate::plan::Plan {
+pub fn plain(seed: u64) -> crate::plan::Plan {
+    crate::plan::Plan {
         fault: Fault::None,
         congestion_control: seed.is_multiple_of(2),
         ..plan(seed)
-    };
-    let started = start(seed, &planned, Files::default(), armed);
+    }
+}
+
+pub fn booted(seed: u64, armed: Option<&'static str>) -> (Started, Tor, Arc<dyn Net>) {
+    let started = start(seed, &plain(seed), Files::default(), armed);
     let tor = started.tor.clone();
     let net = Arc::clone(&started.net);
     (started, tor, net)
 }
 
-async fn within<T>(
+pub fn booted_with_backlog(
+    seed: u64,
+    armed: Option<&'static str>,
+    backlog_bytes_max: usize,
+) -> (Started, Tor, Arc<dyn Net>) {
+    let started = start_holding(seed, &plain(seed), armed, backlog_bytes_max);
+    let tor = started.tor.clone();
+    let net = Arc::clone(&started.net);
+    (started, tor, net)
+}
+
+pub async fn within<T>(
     net: &Arc<dyn Net>,
     limit_ms: u64,
     mut poll: impl FnMut(&mut Context<'_>) -> Poll<T>,

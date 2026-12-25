@@ -3,6 +3,7 @@ use aes_gcm::ctr::Aes128Ctr;
 use aes_gcm::polyval::{Polyval, PolyvalBlock};
 use ct_choice::CtEq;
 use ct_wipe::Wipe;
+use ecc_field::dit;
 
 use crate::cell::CELL_BODY_LEN;
 use crate::crypt::{BINDING_LEN, Body};
@@ -16,15 +17,14 @@ pub const CGO_STATE_LEN: usize = CGO_KEY_LEN + CGO_BLOCK_LEN;
 pub const CGO_MATERIAL_LEN: usize = 2 * CGO_STATE_LEN + BINDING_LEN;
 
 const AES_KEY_LEN: usize = 16;
-const TWEAK_BLOCKS: usize = 32;
 const PRF_IV_MASK: u8 = 0xc0;
 const PRF_UPDATE_BLOCKS: u128 = 31;
 const ZERO_IV: Block = [0; CGO_BLOCK_LEN];
 
 const _: () = assert!(CGO_PAYLOAD_LEN == 493);
 const _: () = assert!(CGO_MATERIAL_LEN == 180);
-const _: () = assert!(CGO_TAG_LEN + 1 + CGO_PAYLOAD_LEN <= TWEAK_BLOCKS * CGO_BLOCK_LEN);
-const _: () = assert!(CGO_TAG_LEN + 1 + CGO_PAYLOAD_LEN > (TWEAK_BLOCKS - 1) * CGO_BLOCK_LEN);
+const _: () = assert!(CGO_TAG_LEN == CGO_BLOCK_LEN);
+const _: () = assert!(CGO_PAYLOAD_LEN >= CGO_BLOCK_LEN - 1);
 const _: () = assert!(CGO_PAYLOAD_LEN.div_ceil(CGO_BLOCK_LEN) as u128 <= PRF_UPDATE_BLOCKS);
 const _: () = assert!(PRF_UPDATE_BLOCKS < (PRF_IV_MASK ^ 0xff) as u128 + 1);
 
@@ -91,19 +91,14 @@ impl<D: EtDirection> Et<D> {
     }
 
     fn tweak_hash(&self, tag: &Block, ad: u8, payload: &Payload) -> Block {
-        let mut blocks = [[0u8; CGO_BLOCK_LEN]; TWEAK_BLOCKS];
-        let flat = blocks.as_flattened_mut();
-        if let Some((head, rest)) = flat.split_first_chunk_mut::<CGO_TAG_LEN>() {
-            *head = *tag;
-            if let Some((slot, tail)) = rest.split_first_mut() {
-                *slot = ad;
-                if let Some(text) = tail.get_mut(..CGO_PAYLOAD_LEN) {
-                    text.copy_from_slice(payload);
-                }
-            }
+        let (head, rest) = payload.split_at(CGO_BLOCK_LEN - 1);
+        let mut lead = [*tag, [0u8; CGO_BLOCK_LEN]];
+        if let Some((slot, text)) = lead[1].split_first_mut() {
+            *slot = ad;
+            text.copy_from_slice(head);
         }
-        let hash = self.ku.hash(&blocks);
-        blocks.wipe();
+        let hash = self.ku.hash_padded(&lead, rest);
+        lead.wipe();
         hash
     }
 
@@ -274,6 +269,7 @@ pub struct CgoLayer {
 
 impl CgoLayer {
     pub fn new(material: &[u8; CGO_MATERIAL_LEN]) -> (Self, [u8; BINDING_LEN]) {
+        let _dit = dit::Guard::set();
         let (forward, backward, binding) = split_material(material);
         let layer = Self {
             forward: CgoState::new(forward),
@@ -287,14 +283,28 @@ impl CgoLayer {
     }
 
     pub fn originate(&mut self, ad: u8, body: &mut Body) -> CgoTag {
+        let _dit = dit::Guard::set();
+        self.originate_held(ad, body)
+    }
+
+    pub(crate) fn originate_held(&mut self, ad: u8, body: &mut Body) -> CgoTag {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         set_first_block(body, &self.forward.nonce);
-        self.encrypt_outbound(ad, body);
+        self.encrypt_outbound_held(ad, body);
         let state = &mut self.forward;
         state.uiv.update(&mut state.nonce);
         first_block(body)
     }
 
     pub fn encrypt_outbound(&mut self, ad: u8, body: &mut Body) {
+        let _dit = dit::Guard::set();
+        self.encrypt_outbound_held(ad, body);
+    }
+
+    pub(crate) fn encrypt_outbound_held(&mut self, ad: u8, body: &mut Body) {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         let state = &mut self.forward;
         let next = first_block(body);
         state.uiv.decrypt(&state.tag, ad, body);
@@ -302,6 +312,13 @@ impl CgoLayer {
     }
 
     pub fn decrypt_inbound(&mut self, ad: u8, body: &mut Body) -> Option<CgoTag> {
+        let _dit = dit::Guard::set();
+        self.decrypt_inbound_held(ad, body)
+    }
+
+    pub(crate) fn decrypt_inbound_held(&mut self, ad: u8, body: &mut Body) -> Option<CgoTag> {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         let state = &mut self.backward;
         let mut arrived = first_block(body);
         state.uiv.decrypt(&state.tag, ad, body);
@@ -325,6 +342,7 @@ pub struct CgoRelayLayer {
 
 impl CgoRelayLayer {
     pub fn new(material: &[u8; CGO_MATERIAL_LEN]) -> (Self, [u8; BINDING_LEN]) {
+        let _dit = dit::Guard::set();
         let (forward, backward, binding) = split_material(material);
         let layer = Self {
             forward: CgoState::new(forward),
@@ -338,6 +356,7 @@ impl CgoRelayLayer {
     }
 
     pub fn decrypt_outbound(&mut self, ad: u8, body: &mut Body) -> Option<CgoTag> {
+        let _dit = dit::Guard::set();
         let state = &mut self.forward;
         let arrived = first_block(body);
         state.uiv.encrypt(&state.tag, ad, body);
@@ -350,6 +369,7 @@ impl CgoRelayLayer {
     }
 
     pub fn originate(&mut self, ad: u8, body: &mut Body) -> CgoTag {
+        let _dit = dit::Guard::set();
         set_first_block(body, &self.backward.nonce);
         self.encrypt_inbound(ad, body);
         let state = &mut self.backward;
@@ -359,6 +379,7 @@ impl CgoRelayLayer {
     }
 
     pub fn encrypt_inbound(&mut self, ad: u8, body: &mut Body) {
+        let _dit = dit::Guard::set();
         let state = &mut self.backward;
         state.uiv.encrypt(&state.tag, ad, body);
         state.tag = first_block(body);

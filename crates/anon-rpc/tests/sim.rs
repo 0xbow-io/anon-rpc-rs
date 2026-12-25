@@ -1051,6 +1051,92 @@ async fn slow_calls(
     (warm, slow)
 }
 
+const PARKED_CALLERS_MAX: u64 = 4;
+const PARKED_REPORTS_MAX: u32 = 4;
+const PARKED_START_MS_MAX: u64 = 200;
+
+fn parked_worker(net: &Arc<dyn Net>) -> AnonRpcWorker {
+    let tor = SimTor {
+        net: net.clone(),
+        address: address(0),
+        route: Route::Ok,
+        script: None,
+        opened: Arc::default(),
+        closed: Arc::default(),
+    };
+    AnonRpcWorker::parked_for_tests(Arc::new(tor), net)
+}
+
+async fn parked_calls(
+    net: Arc<dyn Net>,
+    worker: AnonRpcWorker,
+    starts_ms: Vec<u64>,
+    close_at_ms: Option<u64>,
+) -> Vec<(u64, u64, Report)> {
+    let (reports, mut received) = mpsc::channel(PARKED_REPORTS_MAX);
+    for start_ms in starts_ms {
+        let (at, worker, mut reports) = (net.clone(), worker.clone(), reports.clone());
+        let task = async move {
+            sleep(&at, start_ms).await;
+            let report = call(&worker, Request::get("http://rpc.sim/"), b"ok").await;
+            reports.send((start_ms, at.now_ms(), report)).await.ok();
+        };
+        net.spawn(Box::pin(task)).expect("a caller");
+    }
+    drop(reports);
+    if let Some(close_at_ms) = close_at_ms {
+        sleep(&net, close_at_ms).await;
+        worker.close();
+    }
+    drop(worker);
+    let mut all = Vec::new();
+    while let Some(report) = received.recv().await {
+        all.push(report);
+    }
+    all
+}
+
+fn judge_parked(
+    seed: u64,
+    close_at_ms: Option<u64>,
+    reports: &[(u64, u64, Report)],
+) -> Result<u32, String> {
+    let mut answered = 0;
+    for (start_ms, end_ms, report) in reports {
+        let closed = close_at_ms.is_some_and(|close_ms| close_ms <= *end_ms);
+        match report {
+            Ok(true) if close_at_ms.is_none_or(|close_ms| close_ms > *start_ms) => answered += 1,
+            Err(ErrorCode::Closed) if closed => {}
+            Err(ErrorCode::NetworkError | ErrorCode::Timeout) if faulty(seed) => {}
+            other => {
+                return Err(format!(
+                    "a call from {start_ms} ms settled as {other:?} with the close at {close_at_ms:?}"
+                ));
+            }
+        }
+    }
+    Ok(answered.max(u32::from(close_at_ms.is_some())))
+}
+
+fn run_parked(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _arrivals) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, 1, &events);
+    let worker = parked_worker(&net);
+    let callers = 1 + draw(&*net, PARKED_CALLERS_MAX);
+    let starts_ms: Vec<u64> = (0..callers)
+        .map(|_| draw(&*net, PARKED_START_MS_MAX))
+        .collect();
+    let close_at_ms = (draw(&*net, 2) == 0).then(|| draw(&*net, PARKED_START_MS_MAX));
+    let summary = format!("calls from {starts_ms:?} ms, closed at {close_at_ms:?}");
+    let finished = world.block_on(parked_calls(net.clone(), worker, starts_ms, close_at_ms));
+    let judged = finished
+        .map_err(|error| error.to_string())
+        .and_then(|reports| judge_parked(seed, close_at_ms, &reports));
+    outcome(&world, seed, judged, summary)
+}
+
 fn run_closing(seed: u64, canary: Option<&str>) -> Outcome {
     let world = world(seed, canary);
     let net = world.net();
@@ -2926,6 +3012,21 @@ fn abandoning_seeds_pass_and_replay() {
 }
 
 #[test]
+fn parked_seeds_pass_and_replay() {
+    replays("parked", run_parked);
+}
+
+#[test]
+fn parked_seeds_catch_canaries() {
+    catches(
+        "parked",
+        run_parked,
+        "worker-never-spawns-its-parked-actor",
+        "every task waits",
+    );
+}
+
+#[test]
 fn closing_seeds_pass_and_replay() {
     replays("closing", run_closing);
 }
@@ -4053,6 +4154,7 @@ fn an_answer_sent_before_the_body_ends_is_delivered() {
 }
 
 const SHARED_PAIRS_MAX: u64 = 2;
+const SHARED_REUSE_PAIRS: u32 = 2;
 const SHARED_WORKERS_MAX: u64 = 6;
 const SHARED_CALLS_MAX: u64 = 6;
 const SHARED_START_MS_MAX: u64 = 400;
@@ -4083,6 +4185,10 @@ struct Ledger {
     starts_tried: u32,
     panic_start: Option<u32>,
     panicked_ms: Option<u64>,
+    identities: std::collections::BTreeMap<u32, u64>,
+    reuse: Option<u32>,
+    reused_ms: Option<u64>,
+    isolation_pairs: std::collections::BTreeMap<u32, u32>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -4128,9 +4234,26 @@ fn blocked() -> TorError {
 }
 
 impl Ledger {
-    fn isolation(&mut self) -> u32 {
+    fn isolation(&mut self, pair: u32) -> u32 {
         self.isolations += 1;
+        self.isolation_pairs.insert(self.isolations, pair);
         self.isolations
+    }
+
+    fn identity(&mut self, pair: u32, now_ms: u64) -> Option<u64> {
+        if let Some(moved) = self.reuse
+            && pair != moved
+            && self.live.get(&moved).is_some_and(|live| *live > 0)
+            && self.reused_ms.is_none()
+        {
+            let fresh = 1 + self.identities.values().max().copied().unwrap_or(0);
+            let freed = self.identities.insert(moved, fresh);
+            if let Some(freed) = freed {
+                self.identities.insert(1 - moved, freed);
+            }
+            self.reused_ms = Some(now_ms);
+        }
+        self.identities.get(&pair).copied()
     }
 
     fn live_total(&self) -> u32 {
@@ -4159,7 +4282,7 @@ impl Tor for PairTor {
         Arc::new(PairTor {
             net: self.net.clone(),
             pair: self.pair,
-            isolation: self.ledger.lock().unwrap().isolation(),
+            isolation: self.ledger.lock().unwrap().isolation(self.pair),
             started_ms: self.started_ms,
             closed: self.closed.clone(),
             ended: self.ended.clone(),
@@ -4312,12 +4435,19 @@ impl Clients for PairClients {
         Ok(Arc::new(PairTor {
             net: self.net.clone(),
             pair,
-            isolation: ledger.isolation(),
+            isolation: ledger.isolation(pair),
             started_ms: self.net.now_ms(),
             closed,
             ended,
             ledger: self.ledger.clone(),
         }))
+    }
+
+    fn identity(&self, pair: u32) -> Option<u64> {
+        self.ledger
+            .lock()
+            .unwrap()
+            .identity(pair, self.net.now_ms())
     }
 
     fn move_aside(&self, pair: u32) -> Option<Vec<String>> {
@@ -4454,6 +4584,7 @@ struct SharedCalls<'a> {
     weather: Weather,
     starts_ms: &'a [u64],
     panicked_ms: Option<u64>,
+    isolation_pairs: &'a std::collections::BTreeMap<u32, u32>,
 }
 
 impl SharedCalls<'_> {
@@ -4516,6 +4647,14 @@ fn judge_shared_calls(calls: &SharedCalls<'_>, reports: &[SharedReport]) -> Resu
         let plain = !calls.roster[*index].replacing;
         match answer {
             Ok(isolation) => {
+                let pair = calls.roster[*index].pair;
+                if let Some(other) = calls.isolation_pairs.get(isolation)
+                    && *other != pair
+                {
+                    return Err(format!(
+                        "worker {index} on pair {pair} ran a call on a client of pair {other}"
+                    ));
+                }
                 let owner = *owners.entry(*isolation).or_insert(*index);
                 if owner != *index {
                     return Err(format!(
@@ -4575,7 +4714,7 @@ fn judge_ledger(ledger: &Ledger) -> Result<(), String> {
     Ok(())
 }
 
-fn shared_ledger(net: &Arc<dyn Net>, pairs: u32) -> Shared {
+fn shared_ledger(net: &Arc<dyn Net>, pairs: u32, seed: u64) -> Shared {
     let ledger = Shared::default();
     let corrupt: Vec<u32> = (0..pairs).filter(|_| draw(&**net, 3) == 0).collect();
     let weather = Weather::draw(&**net);
@@ -4586,6 +4725,9 @@ fn shared_ledger(net: &Arc<dyn Net>, pairs: u32) -> Shared {
         ledger.corrupt.extend(&corrupt);
         ledger.weather = weather;
         ledger.panic_start = panic_start;
+        ledger.identities = (0..pairs).map(|pair| (pair, u64::from(pair) + 1)).collect();
+        ledger.reuse =
+            (pairs == SHARED_REUSE_PAIRS && seed % 3 != 2).then_some(u32::from(seed % 2 == 1));
     }
     if let Some(end_ms) = weather.driver_end_ms {
         let (at, ending) = (net.clone(), ledger.clone());
@@ -4604,7 +4746,7 @@ fn run_shared(seed: u64, canary: Option<&str>) -> Outcome {
     let (events, _seen) = mpsc::channel(EVENTS_MAX);
     listen(&world, &net, SHARED_ISOLATIONS_MAX, &events);
     let pairs = 1 + u32::try_from(draw(&*net, SHARED_PAIRS_MAX)).expect("few pairs");
-    let ledger = shared_ledger(&net, pairs);
+    let ledger = shared_ledger(&net, pairs, seed);
     let clients = SharedClients::new(Arc::new(PairClients {
         net: net.clone(),
         ledger: ledger.clone(),
@@ -4656,13 +4798,14 @@ fn run_shared(seed: u64, canary: Option<&str>) -> Outcome {
                 weather: ledger.weather,
                 starts_ms: &ledger.starts_ms,
                 panicked_ms: ledger.panicked_ms,
+                isolation_pairs: &ledger.isolation_pairs,
             };
             judge_shared_calls(&calls, &reports)
         });
     let replacing = roster.iter().filter(|worker| worker.replacing).count();
     let summary = format!(
-        "{count} workers ({replacing} replacing) on {pairs} pairs, {} clients, corrupt {:?}, {:?}, panic {:?}, {SHARED_FULL}{full}, {SHARED_RECOVERED}{recovered}",
-        ledger.started, ledger.corrupt, ledger.weather, ledger.panicked_ms
+        "{count} workers ({replacing} replacing) on {pairs} pairs, {} clients, corrupt {:?}, {:?}, panic {:?}, reused {:?}, {SHARED_FULL}{full}, {SHARED_RECOVERED}{recovered}",
+        ledger.started, ledger.corrupt, ledger.weather, ledger.panicked_ms, ledger.reused_ms
     );
     outcome(&world, seed, judged, summary)
 }
@@ -4790,6 +4933,11 @@ fn shared_client_seeds_catch_canaries() {
             SHARED_ENDED_ACTOR_SEEDS,
         ),
         ("register-drops-past-the-bound", closed, SHARED_BOUND_SEEDS),
+        (
+            "registry-trusts-a-stale-alias",
+            "ran a call on a client of pair",
+            SEEDS,
+        ),
     ] {
         catches_in(seeds, "shared", run_shared, canary, reason);
     }

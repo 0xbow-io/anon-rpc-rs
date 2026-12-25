@@ -305,6 +305,32 @@ fn timers_stop_at_their_bound() {
     assert!(freed.as_mut().poll(&mut context).is_pending());
 }
 
+const HEAVY_TASKS: u32 = 64;
+const HEAVY_STEPS: u32 = 4;
+
+#[test]
+fn heavy_steps_on_the_loop_all_finish_and_a_caller_takes_one_at_once() {
+    let net = runtime("heavy-steps");
+    let (done, finishes) = std_channel();
+    for _ in 0..HEAVY_TASKS {
+        let (task_net, done) = (net.clone(), done.clone());
+        net.spawn(Box::pin(async move {
+            for _ in 0..HEAVY_STEPS {
+                poll_fn(|context| task_net.poll_heavy(context)).await;
+            }
+            done.send(()).expect("the test waits");
+        }))
+        .expect("spawns");
+    }
+    for _ in 0..HEAVY_TASKS {
+        finishes
+            .recv_timeout(Duration::from_secs(WATCHDOG_S))
+            .expect("every heavy task finishes");
+    }
+    assert!(net.poll_heavy(&mut noop_context()).is_ready());
+    net.shutdown();
+}
+
 #[test]
 fn tasks_stop_at_their_bound() {
     let net = runtime("task-bound");

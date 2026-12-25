@@ -4,12 +4,12 @@ use anon_rpc_tor::kind::Kind;
 use http1::{CodingError, DECODED_PER_WIRE_MAX, DECODED_STEP_BYTES_MAX, Gunzip};
 
 use crate::http::FetchError;
-use crate::route::{HELD_BYTES_MAX, UNREAD_BYTES_MAX};
+use crate::route::UNREAD_BYTES_MAX;
 
 pub const READ_BATCH_BYTES: u64 = 32 * 1_024;
 pub const DECODED_ROOM_BYTES: u64 = UNREAD_BYTES_MAX;
 pub const DECODED_HELD_BYTES_MAX: u64 = DECODED_ROOM_BYTES + DECODED_STEP_BYTES_MAX as u64;
-pub const ENCODED_HELD_BYTES_MAX: usize = HELD_BYTES_MAX;
+pub const ENCODED_HELD_BYTES_MAX: usize = 4 << 20;
 pub const GZIP_MEMBER_BYTES_MIN: usize = 18;
 const ROOM_UNDER_BATCH_BYTES: u64 = READ_BATCH_BYTES / 2;
 // Bound: a step that keeps input either writes a whole `DECODED_STEP_BYTES_MAX`, which room allows at most `DECODED_HELD_BYTES_MAX / DECODED_STEP_BYTES_MAX` times, or ends a member of at least 18 held bytes.

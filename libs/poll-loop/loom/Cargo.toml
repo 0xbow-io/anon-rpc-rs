@@ -1,0 +1,22 @@
+[package]
+name = "poll-loop-loom"
+version = "0.0.0"
+description = "Runs the poll-loop crate's loom models of the loop thread's start and the timer generations' chunks over every interleaving."
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "poll_loop_loom"
+path = "src/lib.rs"
+
+[target.'cfg(loom)'.dev-dependencies]
+loom = { version = "=0.7.3" }
+
+[workspace]
+
+[profile.test]
+opt-level = 3
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }

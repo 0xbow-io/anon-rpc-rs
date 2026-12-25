@@ -42,5 +42,6 @@ x509-verify = { path = "../../libs/x509/crates/x509-verify", version = "0.1.0-al
 tls-client = { path = "../../libs/tls/crates/tls-client", version = "0.1.0-alpha.0", default-features = false }
 aes-gcm = { package = "provisional-aes-gcm", path = "../../libs/aead/crates/aes-gcm", version = "0.1.0-alpha.0", default-features = false }
 curve25519 = { package = "ecc-25519", path = "../../libs/ecc/crates/curve25519", version = "0.1.0-alpha.0" }
+ecc-field = { path = "../../libs/ecc/crates/field", version = "0.1.0-alpha.0" }
 inflate-decoder = { path = "../../libs/inflate", version = "0.1.0-alpha.0" }
 zstd-decoder = { path = "../../libs/zstd-decoder", version = "0.1.0-beta.1" }

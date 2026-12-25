@@ -648,6 +648,7 @@ async fn secure(context: &Context, origin: Origin, opened: Opened) -> Result<Box
     let memo = Box::new(context.shelf.memo(origin.clone()));
     let (stream, answered) = stall::watched(stream);
     let handshake = tls_stream::connect_known(&context.tls, &host, stream, &context.net, memo);
+    let handshake = stall::heavy(handshake, &context.net);
     let handshaken = stall::unless_stalled(handshake, answered, &context.net).await;
     let tls = handshaken
         .ok_or_else(stall::stalled)?
@@ -672,6 +673,7 @@ async fn negotiate(context: &Context, origin: Origin, opened: Opened) -> Result<
     let memo = Box::new(context.shelf.memo(origin.clone()));
     let (stream, answered) = stall::watched(stream);
     let handshake = tls_stream::connect_negotiated(&context.tls, &host, stream, &context.net, memo);
+    let handshake = stall::heavy(handshake, &context.net);
     let handshaken = stall::unless_stalled(handshake, answered, &context.net).await;
     let negotiated = handshaken
         .ok_or_else(stall::stalled)?

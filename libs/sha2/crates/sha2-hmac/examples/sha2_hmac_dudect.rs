@@ -10,7 +10,7 @@ mod harness;
 
 use harness::{SplitMix, THRESHOLD, classes, control, run};
 
-const DEFAULT_SAMPLES: usize = 40_000;
+const DEFAULT_SAMPLES: usize = 5_000_000;
 const KEY: usize = 32;
 const LONG_KEY: usize = 100;
 const MASK: usize = 223;
@@ -175,8 +175,10 @@ fn main() {
         .nth(1)
         .and_then(|a| a.parse().ok())
         .unwrap_or(DEFAULT_SAMPLES);
+    let dit = std::env::args().nth(2).is_some_and(|a| a == "dit");
+    let _dit = dit.then(ecc_field::dit::Guard::set);
     let mut rng = SplitMix(0x6475_6465_6374);
-    println!("{samples} samples per test, threshold |t| > {THRESHOLD}");
+    println!("{samples} samples per test, threshold |t| > {THRESHOLD}, DIT held: {dit}");
     let worst = mac_tests(samples, &mut rng)
         .max(mask_tests(samples, &mut rng))
         .max(compression_tests(samples, &mut rng));

@@ -119,6 +119,8 @@ pub enum Fault {
     BrokenTls { relay: usize },
     ClockSkew,
     ToleratedSkew,
+    SlowClock,
+    LyingClock { relay: usize },
     ObsoleteSoftware,
     CorruptState,
     CorruptConsensus,
@@ -959,6 +961,25 @@ pub fn dead_fallbacks_plan(seed: u64) -> Plan {
     }
 }
 
+pub fn slow_clock_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::SlowClock,
+        warm: Warm::Cold,
+        ..plan(seed)
+    }
+}
+
+pub fn lying_clock_plan(seed: u64) -> Plan {
+    let mut rng = seeded(seed, b"client-lying-clock");
+    Plan {
+        fault: Fault::LyingClock {
+            relay: FALLBACKS_FROM + pick(&mut rng, FALLBACKS as u64),
+        },
+        warm: Warm::Cold,
+        ..plan(seed)
+    }
+}
+
 pub fn large_plan(seed: u64) -> Plan {
     Plan {
         fault: Fault::None,
@@ -1064,6 +1085,7 @@ fn behavior(plan: &Plan, index: usize) -> Behavior {
         Fault::RefusingExits => Behavior::RefusingExit,
         Fault::ThrottlingExits => Behavior::ThrottlingExit,
         Fault::GuardRetries { create: true } if index < 2 => Behavior::RefusingCreate,
+        Fault::LyingClock { relay } if relay == index => Behavior::LyingClock,
         _ => Behavior::Honest,
     }
 }
@@ -1101,11 +1123,19 @@ fn world_aged(seed: u64, plan: &Plan, age_s: u64) -> World {
         .into_iter()
         .take(RELAYS)
         .enumerate()
-        .map(|(index, rsa)| Relay {
-            identity: Identity::new(&mut rng, rsa, NOW_S + age_s + CERTS_LIFETIME_S),
-            address: address(index),
-            behavior: behavior(plan, index),
-            cgo: cgo[index],
+        .map(|(index, rsa)| {
+            let behavior = behavior(plan, index);
+            let expires_s = if behavior == Behavior::LyingClock {
+                NOW_S + age_s - crate::relay::LYING_CERTS_EXPIRED_S
+            } else {
+                NOW_S + age_s + CERTS_LIFETIME_S
+            };
+            Relay {
+                identity: Identity::new(&mut rng, rsa, expires_s),
+                address: address(index),
+                behavior,
+                cgo: cgo[index],
+            }
         })
         .collect();
     let mut big = keys::pool(2048).into_iter();
@@ -1481,6 +1511,7 @@ impl Driver {
         let wall_offset_s = relay_offset_s
             + match plan.fault {
                 Fault::ClockSkew => skew_s(SKEW_S),
+                Fault::SlowClock => -skew_s(SKEW_S),
                 Fault::ToleratedSkew => -skew_s(TOLERATED_SLOW_S),
                 _ => 0,
             };

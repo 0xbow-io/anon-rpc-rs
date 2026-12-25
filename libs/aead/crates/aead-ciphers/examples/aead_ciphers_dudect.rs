@@ -9,7 +9,7 @@ use chacha20_poly1305::poly1305;
 
 const THRESHOLD: f64 = 4.5;
 const POOL: usize = 64;
-const DEFAULT_SAMPLES: usize = 20_000;
+const DEFAULT_SAMPLES: usize = 5_000_000;
 const MESSAGE_BYTES: usize = 256;
 const AAD_BYTES: usize = 13;
 

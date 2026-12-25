@@ -415,12 +415,16 @@ pub trait Clients: Send + Sync + 'static {
     fn start(&self, pair: u32) -> Result<Arc<dyn Tor>, TorError>;
 
     fn move_aside(&self, pair: u32) -> Option<Vec<String>>;
+
+    fn identity(&self, _pair: u32) -> Option<u64> {
+        None
+    }
 }
 
 #[cfg(feature = "test-route")]
 #[derive(Clone)]
 pub struct SharedClients {
-    registry: Arc<registry::Registry<u32>>,
+    registry: Arc<registry::Registry<u32, u64>>,
     clients: Arc<dyn Clients>,
 }
 
@@ -434,7 +438,15 @@ impl SharedClients {
     }
 
     pub(crate) fn client(&self, pair: u32, net: &dyn Net) -> Result<SharedClient, Error> {
-        self.registry.client(pair, || {
+        let identity = self.clients.identity(pair);
+        if let Some(found) = identity.as_ref()
+            && let Some(shared) = self
+                .registry
+                .aliased(found, |key| self.clients.identity(*key))?
+        {
+            return Ok(shared);
+        }
+        self.registry.client(pair, identity, || {
             let source = PairSource {
                 pair,
                 clients: self.clients.clone(),
@@ -449,7 +461,7 @@ impl SharedClients {
 struct PairSource {
     pair: u32,
     clients: Arc<dyn Clients>,
-    registry: Arc<registry::Registry<u32>>,
+    registry: Arc<registry::Registry<u32, u64>>,
 }
 
 #[cfg(feature = "test-route")]

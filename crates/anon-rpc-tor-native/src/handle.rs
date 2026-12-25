@@ -35,6 +35,8 @@ pub(crate) enum Command {
     },
     Recover(oneshot::Sender<Option<Vec<String>>>),
     BootWaiting(oneshot::Sender<Option<Failure>>),
+    #[cfg(feature = "sim")]
+    Held(oneshot::Sender<(usize, Vec<u32>)>),
     Close(oneshot::Sender<()>),
 }
 
@@ -150,6 +152,12 @@ impl Tor {
     pub fn boot_waiting(&self) -> BoxFuture<Option<Failure>> {
         let mailbox = self.mailbox.clone();
         Box::pin(async move { ask(mailbox, Command::BootWaiting).await.flatten() })
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn backlog(&self) -> BoxFuture<(usize, Vec<u32>)> {
+        let mailbox = self.mailbox.clone();
+        Box::pin(async move { ask(mailbox, Command::Held).await.unwrap_or_default() })
     }
 
     pub fn ended(&self) -> bool {

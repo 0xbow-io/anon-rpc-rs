@@ -91,6 +91,7 @@ pub struct LinkClient<'c, P: PrfProvider, V> {
 
 impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
     pub fn new(provider: &'c P, config: LinkConfig<V>, server_name: &[u8]) -> Result<Self, Error> {
+        let _dit = ecc_field::dit::Guard::set();
         if server_name.is_empty() || server_name.len() > MAX_NAME_LEN {
             return Err(Error::Config);
         }
@@ -205,6 +206,7 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
     }
 
     pub fn input(&mut self, data: &[u8]) -> Result<usize, Error> {
+        let _dit = ecc_field::dit::Guard::set();
         let env = Env {
             p: self.provider,
             config: &self.config,
@@ -236,6 +238,7 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
     }
 
     pub fn read(&mut self, out: &mut [u8]) -> Result<usize, Error> {
+        let _dit = ecc_field::dit::Guard::set();
         match &mut self.link {
             Link::Tls13(c) => c.read(out),
             Link::Tls12(c) => c.read(out),
@@ -245,6 +248,7 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
     }
 
     pub fn write(&mut self, data: &[u8]) -> Result<usize, Error> {
+        let _dit = ecc_field::dit::Guard::set();
         match &mut self.link {
             Link::Tls13(c) => c.write(self.provider, data),
             Link::Tls12(c) => c.write(data),
@@ -254,6 +258,7 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
     }
 
     pub fn close(&mut self) {
+        let _dit = ecc_field::dit::Guard::set();
         match &mut self.link {
             Link::Tls13(c) => c.close(),
             Link::Tls12(c) => c.close(),
@@ -268,6 +273,7 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
 }
 
 fn start<P: PrfProvider>(p: &P, server_name: &[u8]) -> Result<Hello<P>, Error> {
+    assert!(ecc_field::dit::holds());
     let mut drawn = [0u8; 66];
     p.fill_random(&mut drawn).map_err(|_| Error::Provider)?;
     let (random, rest) = drawn.split_at(32);
@@ -308,6 +314,7 @@ fn hello_input<P: PrfProvider, V: Authenticator<P>>(
     mut h: Hello<P>,
     data: &[u8],
 ) -> (Link<P>, usize) {
+    assert!(ecc_field::dit::holds());
     let (taken, used) = h.inbox.take(data);
     let link = match taken {
         Taken::More => Link::Hello(h),

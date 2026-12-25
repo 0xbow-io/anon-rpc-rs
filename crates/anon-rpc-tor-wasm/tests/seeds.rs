@@ -1,6 +1,7 @@
 #![cfg(feature = "sim")]
 
 use anon_rpc_tor_wasm::sim::canary::{CANARIES, arm};
+use anon_rpc_tor_wasm::sim::hold::judge_crowd;
 use anon_rpc_tor_wasm::sim::http::judge_http;
 use anon_rpc_tor_wasm::sim::stall::judge_stall;
 use anon_rpc_tor_wasm::sim::{Fault, Fixture, Plan, Verdict, judge, judge_plan};
@@ -93,7 +94,8 @@ fn committed_seeds_hold_replay_and_catch_every_canary() {
                     .iter()
                     .find(|&&seed| judge(seed, &fixture).is_err())
                     .map(|seed| format!("seed {seed}"))
-            });
+            })
+            .or_else(|| judge_crowd().err().map(|_| String::from("the crowd")));
         arm(None);
         match caught {
             Some(seed) => println!("canary {}: caught by {seed}", canary.name),
@@ -183,4 +185,9 @@ fn find_seeds() {
 #[test]
 fn a_stream_lost_after_the_request_may_have_left_is_no_exit_failure() {
     anon_rpc_tor_wasm::sim::http::judge_losses().unwrap_or_else(|failure| panic!("{failure}"));
+}
+
+#[test]
+fn a_crowd_of_slow_readers_fails_the_oldest_hold_first() {
+    judge_crowd().unwrap_or_else(|failure| panic!("{failure}"));
 }

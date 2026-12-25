@@ -16,6 +16,7 @@ sim = ["poll-loop/sim"]
 
 [dependencies]
 poll-loop = { path = "../../../poll-loop/crates/poll-loop", version = "0.1.0-alpha.0" }
+ecc-field = { path = "../../../ecc/crates/field", version = "0.1.0-alpha.0" }
 tls-client = { path = "../../../tls/crates/tls-client", version = "0.1.0-alpha.0" }
 sha2-hmac = { path = "../../../sha2/crates/sha2-hmac", version = "0.1.0-alpha.0", default-features = false }
 tls-client-floor = { path = "../../../tls/crates/tls-client-floor", version = "0.1.0-alpha.0" }
