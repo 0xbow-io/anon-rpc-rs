@@ -74,8 +74,16 @@ impl RunningSha3 {
         xor_byte(&mut lanes, SHA3_256_RATE - 1, 0x80);
         keccak_f1600(&mut lanes);
         let mut out = [0u8; DIGEST_LEN];
-        for (chunk, lane) in out.as_chunks_mut::<LANE_LEN>().0.iter_mut().zip(&lanes) {
-            *chunk = lane.to_le_bytes();
+        let mut index = 0;
+        // Bound: DIGEST_LEN / LANE_LEN lanes.
+        while index < DIGEST_LEN / LANE_LEN {
+            if let (Some(chunk), Some(lane)) = (
+                out.get_mut(index * LANE_LEN..(index + 1) * LANE_LEN),
+                lanes.get(index),
+            ) {
+                chunk.copy_from_slice(&lane.to_le_bytes());
+            }
+            index += 1;
         }
         out
     }

@@ -134,35 +134,20 @@ impl Tor1Layer {
     }
 }
 
-enum LayerMut<'a> {
-    Tor1(&'a mut Tor1Layer),
-    Cgo(&'a mut CgoLayer),
-}
-
-impl LayerMut<'_> {
-    fn originate(self, ad: u8, body: &mut Body) -> SendmeTag {
+impl Tor1Layer {
+    fn originate(&mut self, body: &mut Body) -> DigestTag {
         #[cfg(feature = "sim")]
         assert!(dit::holds());
-        match self {
-            Self::Tor1(layer) => {
-                let tag = layer.forward.set_digest(body);
-                layer.forward.cipher.apply(body);
-                SendmeTag::Digest(tag)
-            }
-            Self::Cgo(layer) => SendmeTag::Cgo(layer.originate_held(ad, body)),
-        }
+        let tag = self.forward.set_digest(body);
+        self.forward.cipher.apply(body);
+        tag
     }
 
-    fn unwrap(self, ad: u8, body: &mut Body) -> Option<SendmeTag> {
+    fn unwrap(&mut self, body: &mut Body) -> Option<DigestTag> {
         #[cfg(feature = "sim")]
         assert!(dit::holds());
-        match self {
-            Self::Tor1(layer) => {
-                layer.backward.cipher.apply(body);
-                layer.backward.recognize(body).map(SendmeTag::Digest)
-            }
-            Self::Cgo(layer) => layer.decrypt_inbound_held(ad, body).map(SendmeTag::Cgo),
-        }
+        self.backward.cipher.apply(body);
+        self.backward.recognize(body)
     }
 }
 
@@ -229,15 +214,49 @@ impl ClientCrypt {
         hop < HOPS_MAX && (self.cgo_hops >> hop) & 1 == 1
     }
 
-    fn layer_mut(&mut self, hop: usize) -> Option<LayerMut<'_>> {
+    #[expect(clippy::manual_map, reason = "Aeneas takes a match, not a closure")]
+    fn originate_at(&mut self, hop: usize, ad: u8, body: &mut Body) -> Option<SendmeTag> {
         if hop >= self.relay_hops() {
             return None;
         }
         let cgo_below = self.cgo_below(hop);
         if self.is_cgo(hop) {
-            self.cgo.get_mut(cgo_below).map(LayerMut::Cgo)
+            match self.cgo.get_mut(cgo_below) {
+                Some(layer) => Some(SendmeTag::Cgo(layer.originate_held(ad, body))),
+                None => None,
+            }
         } else {
-            self.tor1.get_mut(hop - cgo_below).map(LayerMut::Tor1)
+            match self.tor1.get_mut(hop - cgo_below) {
+                Some(layer) => Some(SendmeTag::Digest(layer.originate(body))),
+                None => None,
+            }
+        }
+    }
+
+    #[expect(clippy::manual_map, reason = "Aeneas takes a match, not a closure")]
+    fn unwrap_at(
+        &mut self,
+        at_cgo: bool,
+        index: usize,
+        ad: u8,
+        body: &mut Body,
+    ) -> Option<SendmeTag> {
+        if at_cgo {
+            match self.cgo.get_mut(index) {
+                Some(layer) => match layer.decrypt_inbound_held(ad, body) {
+                    Some(tag) => Some(SendmeTag::Cgo(tag)),
+                    None => None,
+                },
+                None => None,
+            }
+        } else {
+            match self.tor1.get_mut(index) {
+                Some(layer) => match layer.unwrap(body) {
+                    Some(tag) => Some(SendmeTag::Digest(tag)),
+                    None => None,
+                },
+                None => None,
+            }
         }
     }
 
@@ -284,8 +303,8 @@ impl ClientCrypt {
     ) -> Result<SendmeTag, CryptError> {
         let _dit = dit::Guard::set();
         let relay_hops = self.relay_hops();
-        let (tag, below) = if let Some(target) = self.layer_mut(hop) {
-            (target.originate(ad, body), hop)
+        let (tag, below) = if let Some(tag) = self.originate_at(hop, ad, body) {
+            (tag, hop)
         } else {
             match self.virtual_hop.as_mut() {
                 Some(virtual_hop) if hop == relay_hops => {
@@ -297,17 +316,22 @@ impl ClientCrypt {
             }
         };
         let cgo_hops = self.cgo_hops;
+        let mut inner = below;
         if cgo_hops == 0 {
             // Bound: at most HOPS_MAX layers.
-            for layer in self.tor1.iter_mut().take(below).rev() {
-                layer.forward.cipher.apply(body);
+            while inner > 0 {
+                inner -= 1;
+                if let Some(layer) = self.tor1.get_mut(inner) {
+                    layer.forward.cipher.apply(body);
+                }
             }
             return Ok(tag);
         }
         let mut cgo_index = self.cgo_below(below);
         let mut tor1_index = below - cgo_index;
         // Bound: at most HOPS_MAX layers.
-        for inner in (0..below).rev() {
+        while inner > 0 {
+            inner -= 1;
             if (cgo_hops >> inner) & 1 == 1 {
                 cgo_index -= 1;
                 if let Some(layer) = self.cgo.get_mut(cgo_index) {
@@ -328,20 +352,27 @@ impl ClientCrypt {
         let relay_hops = self.relay_hops();
         let mut cgo_index = 0;
         let mut tor1_index = 0;
+        let mut hop = 0;
+        let mut tag = None;
         // Bound: at most HOPS_MAX layers.
-        for hop in 0..relay_hops {
-            let layer = if self.cgo_hops == 0 {
-                self.tor1.get_mut(hop).map(LayerMut::Tor1)
+        while hop < relay_hops {
+            let (at_cgo, index) = if self.cgo_hops == 0 {
+                (false, hop)
             } else if self.is_cgo(hop) {
                 cgo_index += 1;
-                self.cgo.get_mut(cgo_index - 1).map(LayerMut::Cgo)
+                (true, cgo_index - 1)
             } else {
                 tor1_index += 1;
-                self.tor1.get_mut(tor1_index - 1).map(LayerMut::Tor1)
+                (false, tor1_index - 1)
             };
-            if let Some(tag) = layer.and_then(|layer| layer.unwrap(ad, body)) {
-                return Some((hop, tag));
+            tag = self.unwrap_at(at_cgo, index, ad, body);
+            if tag.is_some() {
+                break;
             }
+            hop += 1;
+        }
+        if let Some(tag) = tag {
+            return Some((hop, tag));
         }
         if let Some(virtual_hop) = self.virtual_hop.as_mut() {
             virtual_hop.apply_backward(body);

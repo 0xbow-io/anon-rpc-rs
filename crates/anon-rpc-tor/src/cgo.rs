@@ -70,9 +70,13 @@ fn halves(keys: &[u8; CGO_HALF_KEY_LEN]) -> (&[u8; AES_KEY_LEN], &[u8; AES_KEY_L
 }
 
 fn xor_block(into: &mut Block, from: &Block) {
+    let mut index = 0;
     // Bound: sixteen octets.
-    for (a, b) in into.iter_mut().zip(from) {
-        *a ^= b;
+    while index < CGO_BLOCK_LEN {
+        if let (Some(a), Some(b)) = (into.get_mut(index), from.get(index)) {
+            *a ^= *b;
+        }
+        index += 1;
     }
 }
 
@@ -155,8 +159,13 @@ pub struct Uiv<D> {
 }
 
 fn split_body(body: &mut Body) -> Option<(&mut Block, &mut Payload)> {
-    let (left, right) = body.split_first_chunk_mut::<CGO_TAG_LEN>()?;
-    Some((left, right.try_into().ok()?))
+    match body.split_first_chunk_mut::<CGO_TAG_LEN>() {
+        Some((left, right)) => match <&mut Payload>::try_from(right) {
+            Ok(right) => Some((left, right)),
+            Err(_) => None,
+        },
+        None => None,
+    }
 }
 
 fn split_keys(keys: &[u8; CGO_KEY_LEN]) -> (&[u8; CGO_HALF_KEY_LEN], &[u8; CGO_HALF_KEY_LEN]) {
