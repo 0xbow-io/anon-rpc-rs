@@ -65,7 +65,7 @@ readonly RELATIVE_SOURCES=true
 # (`target_has_atomic = "ptr"`) holds there as on the host, so the code is the host's; ecc-field's
 # DIT guard is the one for a target without DIT, and x509-verify's functions are its wasm32
 # extraction's (TlsClient/Wasm32/FunsExternal.lean).
-readonly EXTRACTIONS=(Wasm32 X86)
+readonly EXTRACTIONS=(Wasm32 X86 Armv7 I686)
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
 readonly Wasm32_NAMESPACE=tls_client.wasm32
@@ -133,6 +133,26 @@ readonly X86_CHARON_ARGS=("${CHARON_ARGS[@]}")
 readonly X86_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
 readonly X86_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
 readonly X86_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
+
+# Android's 32-bit ARM and i686 extractions, the same as x86_64's over x509-verify's extractions for
+# each (TlsClient/Armv7/FunsExternal.lean, TlsClient/I686/FunsExternal.lean). Charon's toolchain
+# has no rust-std for either, so cargo builds core and alloc from its rust-src.
+readonly Armv7_TARGET=armv7-linux-androideabi
+readonly Armv7_BUILD_STD=core,alloc
+readonly Armv7_NAMESPACE=tls_client.armv7
+readonly Armv7_START_FROM=("${START_FROM[@]}")
+readonly Armv7_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly Armv7_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly Armv7_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
+readonly Armv7_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
+readonly I686_TARGET=i686-linux-android
+readonly I686_BUILD_STD=core,alloc
+readonly I686_NAMESPACE=tls_client.i686
+readonly I686_START_FROM=("${START_FROM[@]}")
+readonly I686_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly I686_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly I686_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
+readonly I686_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
 
 # x509-verify's and rsa-verify's extractions declare their types, so their functions and proofs
 # apply to the client's.
