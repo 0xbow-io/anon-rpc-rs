@@ -15,6 +15,8 @@ Sources, each named in the header of the file it feeds:
   - boundary vectors from the standalone oracle crate in ./oracle (RustCrypto and ring, which
     must agree on every line); its output is `oracle.txt`, written by `cargo run` there.
 
+`rfc8452.txt` is not written here: its header says where its lines come from.
+
 Run with an isolated Homebrew Python, from any directory:
   AEAD_SOURCES=<dir with the RFC texts and the PDFs' .txt> \
     /opt/homebrew/bin/python3 -I libs/aead/lean/vectors/generate.py

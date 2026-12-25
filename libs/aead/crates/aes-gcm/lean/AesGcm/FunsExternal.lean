@@ -27,8 +27,12 @@ The items the extraction reaches and Aeneas's library does not define, written b
   a pointer after asserting that its 16 octets lie inside the borrowed array or slice, so each is
   `LD1` or `ST1` of those octets in order (aead-ciphers' `AeadCiphers.Lanes`), and fails where the
   Rust asserts. Whether the CPU has `FEAT_AES` or `FEAT_PMULL` is fixed for a run but unknown
-  here, so the two `available` checks read the opaque `cpuHasAes` and `cpuHasPmull`, and a proof
-  about a cipher or a hash covers both the instruction and the portable path.
+  here, so the `available` checks read the opaque `cpuHasAes` and `cpuHasPmull` (POLYVAL's PMULL
+  check asks for `FEAT_PMULL` as GHASH's does), and a proof about a cipher or a hash covers both
+  the instruction and the portable path. POLYVAL's `load` and `store` are `LD1` and `ST1` of a
+  whole 16-octet array.
+- `core::array::from_ref` is the one-element array of its argument, and `last_chunk` the last
+  `N` elements as an array, or `None` in a shorter slice.
 -/
 module
 public import Aeneas
@@ -36,6 +40,7 @@ public import AesGcm.Types
 public import AeadCiphers.Funs
 public import AeadCiphers.Lanes
 public import ArmA64.Intrinsics
+public import ArmA64.AesInverse
 @[expose] public section
 set_option linter.dupNamespace false
 open Aeneas Aeneas.Std Result
@@ -201,6 +206,20 @@ def MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter {T :
     Result ((core.slice.iter.IterMut T) × (core.slice.iter.IterMut T → Slice T)) :=
   ok ({ slice := s }, fun it => it.slice)
 
+@[rust_fun "core::array::from_ref"]
+def core.array.from_ref {T : Type _} (x : T) : Result (Array T 1#usize) :=
+  ok (Array.from [x] rfl)
+
+/-- The last `N` elements of `s`, where it has that many. -/
+@[rust_fun "core::slice::{[@T]}::last_chunk"]
+def core.slice.Slice.last_chunk {T : Type _} (N : Std.Usize) (s : Slice T) :
+    Result (Option (Array T N)) :=
+  if h : N.val ≤ s.length then
+    ok (some (Array.from (s.val.drop (s.length - N.val)) (by
+      simp only [List.length_drop, Slice.length] at *
+      omega)))
+  else ok none
+
 /-! ## The aarch64 loads, stores and feature checks -/
 
 /-- Whether the CPU running the code has `FEAT_AES`: fixed for a run, unknown to the proofs. -/
@@ -236,6 +255,19 @@ def aes.armv8.store_at (buffer : Slice Std.U8) (at_ : Std.Usize)
     ok (Slice.from (st1Into buffer.val at_.val value) (by rw [st1Into_length _ _ _ h]; exact buffer.property))
   else fail .panic
 
+def polyval.pmull.available : Result Bool := ok cpuHasPmull
+
+/-- `vreinterpretq_u64_u8(vld1q_u8(block))`. -/
+def polyval.pmull.load (block : Array Std.U8 16#usize) :
+    Result core.core_arch.arm_shared.neon.uint64x2_t :=
+  ok (ld1Octets block.val 0)
+
+/-- `vst1q_u8` of `vreinterpretq_u8_u64(x)` into a fresh 16-octet array. -/
+def polyval.pmull.store (x : core.core_arch.arm_shared.neon.uint64x2_t) :
+    Result (Array Std.U8 16#usize) :=
+  ok (Array.from (st1Into (List.replicate 16 0#u8) 0 x)
+    (by rw [st1Into_length _ _ _ (by simp)]; simp))
+
 /-- `vreinterpretq_u64_u8(vrev64q_u8(vld1q_u8(data + at)))`. -/
 def ghash.pmull.load_block (data : Slice Std.U8) (at_ : Std.Usize) :
     Result core.core_arch.arm_shared.neon.uint64x2_t :=
@@ -256,6 +288,17 @@ def aarch64.neon.generated.vmull_p64 (a b : Std.U64) : Result Std.U128 :=
 def aarch64.neon.generated.vmull_high_p64 (a b : poly64x2_t) : Result Std.U128 :=
   ok ⟨ArmA64.vmull_high_p64 a b⟩
 
+@[rust_fun "core::core_arch::aarch64::neon::generated::vcopyq_laneq_u64"]
+def aarch64.neon.generated.vcopyq_laneq_u64 (LANE1 LANE2 : Std.I32) (a b : uint64x2_t) :
+    Result uint64x2_t :=
+  if 0 ≤ LANE1.val ∧ LANE1.val ≤ 1 ∧ 0 ≤ LANE2.val ∧ LANE2.val ≤ 1 then
+    ok (ArmA64.vcopyq_laneq_u64 LANE1.val.toNat LANE2.val.toNat a b)
+  else fail .panic
+
+@[rust_fun "core::core_arch::aarch64::neon::generated::vqtbl1q_u8"]
+def aarch64.neon.generated.vqtbl1q_u8 (t idx : uint8x16_t) : Result uint8x16_t :=
+  ok (ArmA64.vqtbl1q_u8 t idx)
+
 @[rust_fun "core::core_arch::aarch64::neon::generated::vreinterpretq_p64_u64"]
 def aarch64.neon.generated.vreinterpretq_p64_u64 (a : uint64x2_t) : Result poly64x2_t :=
   ok (ArmA64.vreinterpretq a)
@@ -267,6 +310,18 @@ def aarch64.neon.generated.vsriq_n_u32 (N : Std.I32) (a b : uint32x4_t) : Result
 @[rust_fun "core::core_arch::arm_shared::neon::generated::vaeseq_u8"]
 def arm_shared.neon.generated.vaeseq_u8 (data key : uint8x16_t) : Result uint8x16_t :=
   ok (ArmA64.vaeseq_u8 data key)
+
+@[rust_fun "core::core_arch::arm_shared::neon::generated::vaddq_u8"]
+def arm_shared.neon.generated.vaddq_u8 (a b : uint8x16_t) : Result uint8x16_t :=
+  ok (ArmA64.vaddq_u8 a b)
+
+@[rust_fun "core::core_arch::arm_shared::neon::generated::vaesdq_u8"]
+def arm_shared.neon.generated.vaesdq_u8 (data key : uint8x16_t) : Result uint8x16_t :=
+  ok (ArmA64.vaesdq_u8 data key)
+
+@[rust_fun "core::core_arch::arm_shared::neon::generated::vaesimcq_u8"]
+def arm_shared.neon.generated.vaesimcq_u8 (data : uint8x16_t) : Result uint8x16_t :=
+  ok (ArmA64.vaesimcq_u8 data)
 
 @[rust_fun "core::core_arch::arm_shared::neon::generated::vaesmcq_u8"]
 def arm_shared.neon.generated.vaesmcq_u8 (data : uint8x16_t) : Result uint8x16_t :=
@@ -321,6 +376,14 @@ def arm_shared.neon.generated.vreinterpretq_u32_u8 (a : uint8x16_t) : Result uin
 
 @[rust_fun "core::core_arch::arm_shared::neon::generated::vreinterpretq_u8_u32"]
 def arm_shared.neon.generated.vreinterpretq_u8_u32 (a : uint32x4_t) : Result uint8x16_t :=
+  ok (ArmA64.vreinterpretq a)
+
+@[rust_fun "core::core_arch::arm_shared::neon::generated::vreinterpretq_u64_u8"]
+def arm_shared.neon.generated.vreinterpretq_u64_u8 (a : uint8x16_t) : Result uint64x2_t :=
+  ok (ArmA64.vreinterpretq a)
+
+@[rust_fun "core::core_arch::arm_shared::neon::generated::vreinterpretq_u8_u64"]
+def arm_shared.neon.generated.vreinterpretq_u8_u64 (a : uint64x2_t) : Result uint8x16_t :=
   ok (ArmA64.vreinterpretq a)
 
 /-- A `p128` is the 128-bit register's bits. -/

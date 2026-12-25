@@ -31,8 +31,9 @@ def expectedCounts : String → List (String × Nat)
      ("cavp-gcm-5.txt", 5282), ("wycheproof-aead.txt", 3003)]
   | _ =>
     [("fips197.txt", 764), ("gcm-spec.txt", 267), ("go-stdlib.txt", 188), ("oracle.txt", 555),
-     ("refusals.txt", 28), ("rfc8439.txt", 70), ("rfc8448.txt", 108), ("ring.txt", 678),
-     ("rustcrypto-aes.txt", 6936), ("rustcrypto.txt", 3927), ("xchacha-draft03.txt", 17)]
+     ("refusals.txt", 28), ("rfc8439.txt", 70), ("rfc8448.txt", 108), ("rfc8452.txt", 14),
+     ("ring.txt", 678), ("rustcrypto-aes.txt", 6936), ("rustcrypto.txt", 3927),
+     ("xchacha-draft03.txt", 17)]
 
 structure Line where
   file : String

@@ -20,6 +20,7 @@ public import Aeneas
 public import AesGcm.X86.Types
 public import AesGcm.Funs
 public import X86_64.Intrinsics
+public import X86_64.AesInverse
 @[expose] public section
 set_option linter.dupNamespace false
 open Aeneas Aeneas.Std Result
@@ -33,6 +34,18 @@ def aes._mm_aesenc_si128 (a roundKey : __m128i) : Result __m128i :=
 @[rust_fun "core::core_arch::x86::aes::_mm_aesenclast_si128"]
 def aes._mm_aesenclast_si128 (a roundKey : __m128i) : Result __m128i :=
   ok (X86_64._mm_aesenclast_si128 a roundKey)
+
+@[rust_fun "core::core_arch::x86::aes::_mm_aesdec_si128"]
+def aes._mm_aesdec_si128 (a roundKey : __m128i) : Result __m128i :=
+  ok (X86_64._mm_aesdec_si128 a roundKey)
+
+@[rust_fun "core::core_arch::x86::aes::_mm_aesdeclast_si128"]
+def aes._mm_aesdeclast_si128 (a roundKey : __m128i) : Result __m128i :=
+  ok (X86_64._mm_aesdeclast_si128 a roundKey)
+
+@[rust_fun "core::core_arch::x86::aes::_mm_aesimc_si128"]
+def aes._mm_aesimc_si128 (a : __m128i) : Result __m128i :=
+  ok (X86_64._mm_aesimc_si128 a)
 
 /-- The immediate is one octet: Rust rejects any other at compile time. -/
 @[rust_fun "core::core_arch::x86::pclmulqdq::_mm_clmulepi64_si128"]

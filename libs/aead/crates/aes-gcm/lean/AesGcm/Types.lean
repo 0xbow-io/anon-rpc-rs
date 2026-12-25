@@ -79,6 +79,24 @@ structure aes.Aes where
   rounds : Std.Usize
   schedule : aes.Schedule
 
+/-- [aes_gcm::block::Aes128Enc]
+    Source: 'src/block.rs', lines 27:0-27:26
+    Visibility: public -/
+@[reducible]
+def block.Aes128Enc := aes.Aes
+
+/-- [aes_gcm::block::Inverse]
+    Source: 'src/block.rs', lines 57:0-70:1 -/
+@[discriminant isize]
+inductive block.Inverse where
+| Armv8 : Array (Array Std.U8 16#usize) 11#usize → block.Inverse
+
+/-- [aes_gcm::block::Aes128Dec]
+    Source: 'src/block.rs', lines 45:0-45:30
+    Visibility: public -/
+@[reducible]
+def block.Aes128Dec := block.Inverse
+
 /-- [aes_gcm::ctr::Engine]
     Source: 'src/ctr.rs', lines 46:0-69:1 -/
 @[discriminant isize]
@@ -154,5 +172,23 @@ structure gcm.Aes128Gcm where
     Visibility: public -/
 structure gcm.Aes256Gcm where
   gcm : gcm.Gcm
+
+/-- [aes_gcm::polyval::pmull::Powers]
+    Source: 'src/polyval/pmull.rs', lines 33:0-33:56 -/
+@[reducible]
+def polyval.pmull.Powers (N : Std.Usize) := Array (Array Std.U8 16#usize) N
+
+/-- [aes_gcm::polyval::Form]
+    Source: 'src/polyval.rs', lines 17:0-24:1 -/
+@[discriminant isize]
+inductive polyval.Form (N : Std.Usize) where
+| Pmull : polyval.pmull.Powers N → polyval.Form N
+| Ghash : Array Std.U8 16#usize → ghash.Backend → polyval.Form N
+
+/-- [aes_gcm::polyval::Uhf]
+    Source: 'src/polyval.rs', lines 15:0-15:40
+    Visibility: public -/
+@[reducible]
+def polyval.Uhf (N : Std.Usize) := polyval.Form N
 
 end aes_gcm

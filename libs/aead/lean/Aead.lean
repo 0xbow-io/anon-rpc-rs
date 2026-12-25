@@ -6,6 +6,7 @@ import Aead.Spec.XChaCha20
 import Aead.Spec.Gf256
 import Aead.Spec.Aes
 import Aead.Spec.Gcm
+import Aead.Spec.Polyval
 import Aead.Spec.Ctr
 import Aead.Spec.Rfc5116
 import Aead.Spec.Tls13

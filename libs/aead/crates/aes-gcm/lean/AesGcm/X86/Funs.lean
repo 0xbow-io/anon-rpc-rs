@@ -86,6 +86,340 @@ def Array.Insts.Ct_wipeWipeWipe {T : Type _} (N : Std.Usize) (WipeInst :
   wipe := Array.Insts.Ct_wipeWipeWipe.wipe WipeInst
 }
 
+/-- [aes_gcm::aes::inverse::inv_affine]:
+    Source: 'src/aes/inverse.rs', lines 4:0-17:1 -/
+def aes.inverse.inv_affine
+  (q : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) := do
+  let q0 ← Array.index_usize q 0#usize
+  let q1 ← Array.index_usize q 1#usize
+  let q2 ← Array.index_usize q 2#usize
+  let q3 ← Array.index_usize q 3#usize
+  let q4 ← Array.index_usize q 4#usize
+  let q5 ← Array.index_usize q 5#usize
+  let q6 ← Array.index_usize q 6#usize
+  let q7 ← Array.index_usize q 7#usize
+  let q01 ← lift (~~~ q0)
+  let q11 ← lift (~~~ q1)
+  let q51 ← lift (~~~ q5)
+  let q61 ← lift (~~~ q6)
+  let i ← lift (q2 ^^^ q51)
+  let i1 ← lift (i ^^^ q7)
+  let i2 ← lift (q3 ^^^ q61)
+  let i3 ← lift (i2 ^^^ q01)
+  let i4 ← lift (q4 ^^^ q7)
+  let i5 ← lift (i4 ^^^ q11)
+  let i6 ← lift (q51 ^^^ q01)
+  let i7 ← lift (i6 ^^^ q2)
+  let i8 ← lift (q61 ^^^ q11)
+  let i9 ← lift (i8 ^^^ q3)
+  let i10 ← lift (q7 ^^^ q2)
+  let i11 ← lift (i10 ^^^ q4)
+  let i12 ← lift (q01 ^^^ q3)
+  let i13 ← lift (i12 ^^^ q51)
+  let i14 ← lift (q11 ^^^ q4)
+  let i15 ← lift (i14 ^^^ q61)
+  ok (Array.make 8#usize [ i1, i3, i5, i7, i9, i11, i13, i15 ])
+
+/-- [aes_gcm::aes::inverse::inv_sub_bytes]:
+    Source: 'src/aes/inverse.rs', lines 20:0-24:1 -/
+def aes.inverse.inv_sub_bytes
+  (q : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) := do
+  let q1 ← aes.inverse.inv_affine q
+  let q2 ← aes.bitsliced.sub_bytes q1
+  aes.inverse.inv_affine q2
+
+/-- [aes_gcm::aes::inverse::inv_shift_rows]: loop body 0:
+    Source: 'src/aes/inverse.rs', lines 31:4-41:5 -/
+@[rust_loop_body]
+def aes.inverse.inv_shift_rows_loop.body
+  (q : Array Std.U64 8#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 8#usize) × Std.Usize) (Array Std.U64
+    8#usize))
+  := do
+  if i < 8#usize
+  then
+    let x ← Array.index_usize q i
+    let i1 ← lift (x &&& 65535#u64)
+    let i2 ← lift (x &&& 268369920#u64)
+    let i3 ← i2 <<< 4#i32
+    let i4 ← lift (i1 ||| i3)
+    let i5 ← lift (x &&& 4026531840#u64)
+    let i6 ← i5 >>> 12#i32
+    let i7 ← lift (i4 ||| i6)
+    let i8 ← lift (x &&& 1095216660480#u64)
+    let i9 ← i8 <<< 8#i32
+    let i10 ← lift (i7 ||| i9)
+    let i11 ← lift (x &&& 280375465082880#u64)
+    let i12 ← i11 >>> 8#i32
+    let i13 ← lift (i10 ||| i12)
+    let i14 ← lift (x &&& 4222124650659840#u64)
+    let i15 ← i14 <<< 12#i32
+    let i16 ← lift (i13 ||| i15)
+    let i17 ← lift (x &&& 18442240474082181120#u64)
+    let i18 ← i17 >>> 4#i32
+    let i19 ← lift (i16 ||| i18)
+    let a ← Array.update q i i19
+    let i20 ← i + 1#usize
+    ok (cont (a, i20))
+  else ok (done q)
+
+/-- [aes_gcm::aes::inverse::inv_shift_rows]: loop 0:
+    Source: 'src/aes/inverse.rs', lines 31:4-41:5 -/
+@[rust_loop]
+def aes.inverse.inv_shift_rows_loop
+  (q : Array Std.U64 8#usize) (i : Std.Usize) :
+  Result (Array Std.U64 8#usize)
+  := do
+  loop
+    (fun (q1, i1) => aes.inverse.inv_shift_rows_loop.body q1 i1)
+    (q, i)
+
+/-- [aes_gcm::aes::inverse::inv_shift_rows]:
+    Source: 'src/aes/inverse.rs', lines 28:0-42:1 -/
+@[reducible]
+def aes.inverse.inv_shift_rows
+  (q : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) := do
+  aes.inverse.inv_shift_rows_loop q 0#usize
+
+/-- [aes_gcm::aes::inverse::inv_mix_columns::{impl core::ops::function::Fn<(u64,), u64> for aes_gcm::aes::inverse::inv_mix_columns::{closure}}::call]:
+    Source: 'src/aes/inverse.rs', lines 57:14-57:41 -/
+def aes.inverse.inv_mix_columns.closure.Insts.CoreOpsFunctionFnTupleU64U64.call
+  (c : aes.inverse.inv_mix_columns.closure) (tupled_args : Std.U64) :
+  Result Std.U64
+  := do
+  ok (core.num.U64.rotate_right tupled_args 32#u32)
+
+/-- [aes_gcm::aes::inverse::inv_mix_columns]:
+    Source: 'src/aes/inverse.rs', lines 45:0-85:1 -/
+def aes.inverse.inv_mix_columns
+  (q : Array Std.U64 8#usize) : Result (Array Std.U64 8#usize) := do
+  let q0 ← Array.index_usize q 0#usize
+  let q1 ← Array.index_usize q 1#usize
+  let q2 ← Array.index_usize q 2#usize
+  let q3 ← Array.index_usize q 3#usize
+  let q4 ← Array.index_usize q 4#usize
+  let q5 ← Array.index_usize q 5#usize
+  let q6 ← Array.index_usize q 6#usize
+  let q7 ← Array.index_usize q 7#usize
+  let i ← lift (core.num.U64.rotate_right q0 16#u32)
+  let i1 ← lift (core.num.U64.rotate_right q1 16#u32)
+  let i2 ← lift (core.num.U64.rotate_right q2 16#u32)
+  let i3 ← lift (core.num.U64.rotate_right q3 16#u32)
+  let i4 ← lift (core.num.U64.rotate_right q4 16#u32)
+  let i5 ← lift (core.num.U64.rotate_right q5 16#u32)
+  let i6 ← lift (core.num.U64.rotate_right q6 16#u32)
+  let i7 ← lift (core.num.U64.rotate_right q7 16#u32)
+  let r0 ←
+    Array.index_usize (Array.make 8#usize [ i, i1, i2, i3, i4, i5, i6, i7 ])
+      0#usize
+  let r1 ←
+    Array.index_usize (Array.make 8#usize [ i, i1, i2, i3, i4, i5, i6, i7 ])
+      1#usize
+  let r2 ←
+    Array.index_usize (Array.make 8#usize [ i, i1, i2, i3, i4, i5, i6, i7 ])
+      2#usize
+  let r3 ←
+    Array.index_usize (Array.make 8#usize [ i, i1, i2, i3, i4, i5, i6, i7 ])
+      3#usize
+  let r4 ←
+    Array.index_usize (Array.make 8#usize [ i, i1, i2, i3, i4, i5, i6, i7 ])
+      4#usize
+  let r5 ←
+    Array.index_usize (Array.make 8#usize [ i, i1, i2, i3, i4, i5, i6, i7 ])
+      5#usize
+  let r6 ←
+    Array.index_usize (Array.make 8#usize [ i, i1, i2, i3, i4, i5, i6, i7 ])
+      6#usize
+  let r7 ←
+    Array.index_usize (Array.make 8#usize [ i, i1, i2, i3, i4, i5, i6, i7 ])
+      7#usize
+  let i8 ← lift (q5 ^^^ q6)
+  let i9 ← lift (i8 ^^^ q7)
+  let i10 ← lift (i9 ^^^ r0)
+  let i11 ← lift (i10 ^^^ r5)
+  let i12 ← lift (i11 ^^^ r7)
+  let i13 ← lift (q0 ^^^ q5)
+  let i14 ← lift (i13 ^^^ q6)
+  let i15 ← lift (i14 ^^^ r0)
+  let i16 ← lift (i15 ^^^ r5)
+  let i17 ←
+    aes.inverse.inv_mix_columns.closure.Insts.CoreOpsFunctionFnTupleU64U64.call
+      () i16
+  let i18 ← lift (i12 ^^^ i17)
+  let i19 ← lift (q0 ^^^ q5)
+  let i20 ← lift (i19 ^^^ r0)
+  let i21 ← lift (i20 ^^^ r1)
+  let i22 ← lift (i21 ^^^ r5)
+  let i23 ← lift (i22 ^^^ r6)
+  let i24 ← lift (i23 ^^^ r7)
+  let i25 ← lift (q1 ^^^ q5)
+  let i26 ← lift (i25 ^^^ q7)
+  let i27 ← lift (i26 ^^^ r1)
+  let i28 ← lift (i27 ^^^ r5)
+  let i29 ← lift (i28 ^^^ r6)
+  let i30 ←
+    aes.inverse.inv_mix_columns.closure.Insts.CoreOpsFunctionFnTupleU64U64.call
+      () i29
+  let i31 ← lift (i24 ^^^ i30)
+  let i32 ← lift (q0 ^^^ q1)
+  let i33 ← lift (i32 ^^^ q6)
+  let i34 ← lift (i33 ^^^ r1)
+  let i35 ← lift (i34 ^^^ r2)
+  let i36 ← lift (i35 ^^^ r6)
+  let i37 ← lift (i36 ^^^ r7)
+  let i38 ← lift (q0 ^^^ q2)
+  let i39 ← lift (i38 ^^^ q6)
+  let i40 ← lift (i39 ^^^ r2)
+  let i41 ← lift (i40 ^^^ r6)
+  let i42 ← lift (i41 ^^^ r7)
+  let i43 ←
+    aes.inverse.inv_mix_columns.closure.Insts.CoreOpsFunctionFnTupleU64U64.call
+      () i42
+  let i44 ← lift (i37 ^^^ i43)
+  let i45 ← lift (q0 ^^^ q1)
+  let i46 ← lift (i45 ^^^ q2)
+  let i47 ← lift (i46 ^^^ q5)
+  let i48 ← lift (i47 ^^^ q6)
+  let i49 ← lift (i48 ^^^ r0)
+  let i50 ← lift (i49 ^^^ r2)
+  let i51 ← lift (i50 ^^^ r3)
+  let i52 ← lift (i51 ^^^ r5)
+  let i53 ← lift (q0 ^^^ q1)
+  let i54 ← lift (i53 ^^^ q3)
+  let i55 ← lift (i54 ^^^ q5)
+  let i56 ← lift (i55 ^^^ q6)
+  let i57 ← lift (i56 ^^^ q7)
+  let i58 ← lift (i57 ^^^ r0)
+  let i59 ← lift (i58 ^^^ r3)
+  let i60 ← lift (i59 ^^^ r5)
+  let i61 ← lift (i60 ^^^ r7)
+  let i62 ←
+    aes.inverse.inv_mix_columns.closure.Insts.CoreOpsFunctionFnTupleU64U64.call
+      () i61
+  let i63 ← lift (i52 ^^^ i62)
+  let i64 ← lift (q1 ^^^ q2)
+  let i65 ← lift (i64 ^^^ q3)
+  let i66 ← lift (i65 ^^^ q5)
+  let i67 ← lift (i66 ^^^ r1)
+  let i68 ← lift (i67 ^^^ r3)
+  let i69 ← lift (i68 ^^^ r4)
+  let i70 ← lift (i69 ^^^ r5)
+  let i71 ← lift (i70 ^^^ r6)
+  let i72 ← lift (i71 ^^^ r7)
+  let i73 ← lift (q1 ^^^ q2)
+  let i74 ← lift (i73 ^^^ q4)
+  let i75 ← lift (i74 ^^^ q5)
+  let i76 ← lift (i75 ^^^ q7)
+  let i77 ← lift (i76 ^^^ r1)
+  let i78 ← lift (i77 ^^^ r4)
+  let i79 ← lift (i78 ^^^ r5)
+  let i80 ← lift (i79 ^^^ r6)
+  let i81 ←
+    aes.inverse.inv_mix_columns.closure.Insts.CoreOpsFunctionFnTupleU64U64.call
+      () i80
+  let i82 ← lift (i72 ^^^ i81)
+  let i83 ← lift (q2 ^^^ q3)
+  let i84 ← lift (i83 ^^^ q4)
+  let i85 ← lift (i84 ^^^ q6)
+  let i86 ← lift (i85 ^^^ r2)
+  let i87 ← lift (i86 ^^^ r4)
+  let i88 ← lift (i87 ^^^ r5)
+  let i89 ← lift (i88 ^^^ r6)
+  let i90 ← lift (i89 ^^^ r7)
+  let i91 ← lift (q2 ^^^ q3)
+  let i92 ← lift (i91 ^^^ q5)
+  let i93 ← lift (i92 ^^^ q6)
+  let i94 ← lift (i93 ^^^ r2)
+  let i95 ← lift (i94 ^^^ r5)
+  let i96 ← lift (i95 ^^^ r6)
+  let i97 ← lift (i96 ^^^ r7)
+  let i98 ←
+    aes.inverse.inv_mix_columns.closure.Insts.CoreOpsFunctionFnTupleU64U64.call
+      () i97
+  let i99 ← lift (i90 ^^^ i98)
+  let i100 ← lift (q3 ^^^ q4)
+  let i101 ← lift (i100 ^^^ q5)
+  let i102 ← lift (i101 ^^^ q7)
+  let i103 ← lift (i102 ^^^ r3)
+  let i104 ← lift (i103 ^^^ r5)
+  let i105 ← lift (i104 ^^^ r6)
+  let i106 ← lift (i105 ^^^ r7)
+  let i107 ← lift (q3 ^^^ q4)
+  let i108 ← lift (i107 ^^^ q6)
+  let i109 ← lift (i108 ^^^ q7)
+  let i110 ← lift (i109 ^^^ r3)
+  let i111 ← lift (i110 ^^^ r6)
+  let i112 ← lift (i111 ^^^ r7)
+  let i113 ←
+    aes.inverse.inv_mix_columns.closure.Insts.CoreOpsFunctionFnTupleU64U64.call
+      () i112
+  let i114 ← lift (i106 ^^^ i113)
+  let i115 ← lift (q4 ^^^ q5)
+  let i116 ← lift (i115 ^^^ q6)
+  let i117 ← lift (i116 ^^^ r4)
+  let i118 ← lift (i117 ^^^ r6)
+  let i119 ← lift (i118 ^^^ r7)
+  let i120 ← lift (q4 ^^^ q5)
+  let i121 ← lift (i120 ^^^ q7)
+  let i122 ← lift (i121 ^^^ r4)
+  let i123 ← lift (i122 ^^^ r7)
+  let i124 ←
+    aes.inverse.inv_mix_columns.closure.Insts.CoreOpsFunctionFnTupleU64U64.call
+      () i123
+  let i125 ← lift (i119 ^^^ i124)
+  ok (Array.make 8#usize [ i18, i31, i44, i63, i82, i99, i114, i125 ])
+
+/-- [aes_gcm::aes::inverse::decrypt]: loop body 0:
+    Source: 'src/aes/inverse.rs', lines 100:4-106:5 -/
+@[rust_loop_body]
+def aes.inverse.decrypt_loop.body
+  (keys : Array (Array Std.U64 8#usize) 15#usize) (q : Array Std.U64 8#usize)
+  (round : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 8#usize) × Std.Usize) (Array Std.U64
+    8#usize))
+  := do
+  if round > 0#usize
+  then
+    let q1 ← aes.inverse.inv_shift_rows q
+    let q2 ← aes.inverse.inv_sub_bytes q1
+    let a ← Array.index_usize keys round
+    let q3 ← aes.bitsliced.add_round_key q2 a
+    let q4 ← aes.inverse.inv_mix_columns q3
+    let round1 ← round - 1#usize
+    ok (cont (q4, round1))
+  else ok (done q)
+
+/-- [aes_gcm::aes::inverse::decrypt]: loop 0:
+    Source: 'src/aes/inverse.rs', lines 100:4-106:5 -/
+@[rust_loop]
+def aes.inverse.decrypt_loop
+  (keys : Array (Array Std.U64 8#usize) 15#usize) (q : Array Std.U64 8#usize)
+  (round : Std.Usize) :
+  Result (Array Std.U64 8#usize)
+  := do
+  loop
+    (fun (q1, round1) => aes.inverse.decrypt_loop.body keys q1 round1)
+    (q, round)
+
+/-- [aes_gcm::aes::inverse::decrypt]:
+    Source: 'src/aes/inverse.rs', lines 92:0-110:1 -/
+def aes.inverse.decrypt
+  (keys : Array (Array Std.U64 8#usize) 15#usize) (rounds : Std.Usize)
+  (q : Array Std.U64 8#usize) :
+  Result (Array Std.U64 8#usize)
+  := do
+  if rounds = 10#usize
+  then ok ()
+  else massert ((rounds = 12#usize) || (rounds = 14#usize))
+  let a ← Array.index_usize keys rounds
+  let q1 ← aes.bitsliced.add_round_key q a
+  let round ← rounds - 1#usize
+  let q2 ← aes.inverse.decrypt_loop keys q1 round
+  let q3 ← aes.inverse.inv_shift_rows q2
+  let q4 ← aes.inverse.inv_sub_bytes q3
+  let a1 ← Array.index_usize keys 0#usize
+  aes.bitsliced.add_round_key q4 a1
+
 /-- [aes_gcm::aes::MAX_ROUND_KEYS]
     Source: 'src/aes/mod.rs', lines 22:0-22:44 -/
 @[global_simps, irreducible] def aes.MAX_ROUND_KEYS : Std.Usize := 15#usize
@@ -385,6 +719,310 @@ def aes.Aes.encrypt1
     Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 16#usize
       (ct_wipe.wipe.Wipe.Blanket U8.Insts.Ct_wipeWipePlain)) blocks
   ok block1
+
+/-- [aes_gcm::aes::x86::invert_aesni]: loop body 0:
+    Source: 'src/aes/x86.rs', lines 114:4-117:5 -/
+@[rust_loop_body]
+def aes.x86.invert_aesni_loop.body
+  (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
+  (inverse : Array (Array Std.U8 16#usize) 15#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U8 16#usize) 15#usize) × Std.Usize)
+    (Array (Array Std.U8 16#usize) 15#usize))
+  := do
+  if i < rounds
+  then
+    let i1 ← rounds - i
+    let a ← Array.index_usize keys i1
+    let mi ← aes.x86.load a
+    let mi1 ← core.core_arch.x86.aes._mm_aesimc_si128 mi
+    let a1 ← aes.x86.octets mi1
+    let a2 ← Array.update inverse i a1
+    let i2 ← i + 1#usize
+    ok (cont (a2, i2))
+  else ok (done inverse)
+
+/-- [aes_gcm::aes::x86::invert_aesni]: loop 0:
+    Source: 'src/aes/x86.rs', lines 114:4-117:5 -/
+@[rust_loop]
+def aes.x86.invert_aesni_loop
+  (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
+  (inverse : Array (Array Std.U8 16#usize) 15#usize) (i : Std.Usize) :
+  Result (Array (Array Std.U8 16#usize) 15#usize)
+  := do
+  loop
+    (fun (inverse1, i1) => aes.x86.invert_aesni_loop.body keys rounds inverse1
+      i1)
+    (inverse, i)
+
+/-- [aes_gcm::aes::x86::invert_aesni]:
+    Source: 'src/aes/x86.rs', lines 108:0-119:1 -/
+def aes.x86.invert_aesni
+  (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize) :
+  Result (Array (Array Std.U8 16#usize) 15#usize)
+  := do
+  let a := Array.repeat 16#usize 0#u8
+  let inverse := Array.repeat 15#usize a
+  let a1 ← Array.index_usize keys rounds
+  let inverse1 ← Array.update inverse 0#usize a1
+  let a2 ← Array.index_usize keys 0#usize
+  let a3 ← Array.update inverse1 rounds a2
+  aes.x86.invert_aesni_loop keys rounds a3 1#usize
+
+/-- [aes_gcm::aes::x86::invert]:
+    Source: 'src/aes/x86.rs', lines 89:0-100:1 -/
+def aes.x86.invert
+  (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize) :
+  Result (Array (Array Std.U8 16#usize) 15#usize)
+  := do
+  let b ← aes.x86.available
+  massert b
+  if rounds = 10#usize
+  then ok ()
+  else massert ((rounds = 12#usize) || (rounds = 14#usize))
+  aes.x86.invert_aesni keys rounds
+
+/-- [aes_gcm::aes::x86::decrypt_one_aesni]: loop body 0:
+    Source: 'src/aes/x86.rs', lines 146:4-149:5 -/
+@[rust_loop_body]
+def aes.x86.decrypt_one_aesni_loop.body
+  (inverse : Slice (Array Std.U8 16#usize)) (rounds : Std.Usize)
+  (s : core.core_arch.x86.__m128i) (round : Std.Usize) :
+  Result (ControlFlow (core.core_arch.x86.__m128i × Std.Usize)
+    core.core_arch.x86.__m128i)
+  := do
+  if round < rounds
+  then
+    let a ← Slice.index_usize inverse round
+    let mi ← aes.x86.load a
+    let s1 ← core.core_arch.x86.aes._mm_aesdec_si128 s mi
+    let round1 ← round + 1#usize
+    ok (cont (s1, round1))
+  else ok (done s)
+
+/-- [aes_gcm::aes::x86::decrypt_one_aesni]: loop 0:
+    Source: 'src/aes/x86.rs', lines 146:4-149:5 -/
+@[rust_loop]
+def aes.x86.decrypt_one_aesni_loop
+  (inverse : Slice (Array Std.U8 16#usize)) (rounds : Std.Usize)
+  (s : core.core_arch.x86.__m128i) (round : Std.Usize) :
+  Result core.core_arch.x86.__m128i
+  := do
+  loop
+    (fun (s1, round1) => aes.x86.decrypt_one_aesni_loop.body inverse rounds s1
+      round1)
+    (s, round)
+
+/-- [aes_gcm::aes::x86::decrypt_one_aesni]:
+    Source: 'src/aes/x86.rs', lines 142:0-151:1 -/
+def aes.x86.decrypt_one_aesni
+  (inverse : Slice (Array Std.U8 16#usize)) (rounds : Std.Usize)
+  (block : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  let mi ← aes.x86.load block
+  let a ← Slice.index_usize inverse 0#usize
+  let mi1 ← aes.x86.load a
+  let s ← core.core_arch.x86.sse2._mm_xor_si128 mi mi1
+  let s1 ← aes.x86.decrypt_one_aesni_loop inverse rounds s 1#usize
+  let a1 ← Slice.index_usize inverse rounds
+  let mi2 ← aes.x86.load a1
+  let mi3 ← core.core_arch.x86.aes._mm_aesdeclast_si128 s1 mi2
+  aes.x86.octets mi3
+
+/-- [aes_gcm::aes::x86::decrypt_one]:
+    Source: 'src/aes/x86.rs', lines 122:0-134:1 -/
+def aes.x86.decrypt_one
+  (inverse : Slice (Array Std.U8 16#usize)) (rounds : Std.Usize)
+  (block : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  let b ← aes.x86.available
+  massert b
+  if rounds = 10#usize
+  then ok ()
+  else massert ((rounds = 12#usize) || (rounds = 14#usize))
+  let i := Slice.len inverse
+  massert (i > rounds)
+  aes.x86.decrypt_one_aesni inverse rounds block
+
+/-- [aes_gcm::block::AES128_KEY_LEN]
+    Source: 'src/block.rs', lines 23:0-23:37
+    Visibility: public -/
+@[global_simps, irreducible] def block.AES128_KEY_LEN : Std.Usize := 16#usize
+
+/-- [aes_gcm::block::BLOCK_LEN]
+    Source: 'src/block.rs', lines 24:0-24:32
+    Visibility: public -/
+@[global_simps, irreducible] def block.BLOCK_LEN : Std.Usize := 16#usize
+
+/-- [aes_gcm::block::AES128_ROUNDS]
+    Source: 'src/block.rs', lines 25:0-25:32 -/
+@[global_simps, irreducible] def block.AES128_ROUNDS : Std.Usize := 10#usize
+
+/-- [aes_gcm::block::{aes_gcm::block::Aes128Enc}::new]:
+    Source: 'src/block.rs', lines 30:4-32:5
+    Visibility: public -/
+def block.Aes128Enc.new
+  (key : Array Std.U8 16#usize) : Result block.Aes128Enc := do
+  let s ← lift (Array.to_slice key)
+  let b ← aes.Backend.detect
+  let a ← aes.Aes.new s b
+  ok a
+
+/-- [aes_gcm::block::{aes_gcm::block::Aes128Enc}::encrypt]:
+    Source: 'src/block.rs', lines 40:4-42:5
+    Visibility: public -/
+def block.Aes128Enc.encrypt
+  (self : block.Aes128Enc) (octets : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  aes.Aes.encrypt1 self octets
+
+/-- [aes_gcm::block::first_keys]: loop body 0:
+    Source: 'src/block.rs', lines 179:4-182:5 -/
+@[rust_loop_body]
+def block.first_keys_loop.body
+  {T : Type _} (keys : Array T 15#usize) (kept : Array T 11#usize)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array T 11#usize) × Std.Usize) (Array T 11#usize))
+  := do
+  let i1 ← block.AES128_ROUNDS + 1#usize
+  if i < i1
+  then
+    let t ← Array.index_usize keys i
+    let a ← Array.update kept i t
+    let i2 ← i + 1#usize
+    ok (cont (a, i2))
+  else ok (done kept)
+
+/-- [aes_gcm::block::first_keys]: loop 0:
+    Source: 'src/block.rs', lines 179:4-182:5 -/
+@[rust_loop]
+def block.first_keys_loop
+  {T : Type _} (keys : Array T 15#usize) (kept : Array T 11#usize)
+  (i : Std.Usize) :
+  Result (Array T 11#usize)
+  := do
+  loop
+    (fun (kept1, i1) => block.first_keys_loop.body keys kept1 i1)
+    (kept, i)
+
+/-- [aes_gcm::block::first_keys]:
+    Source: 'src/block.rs', lines 175:0-184:1 -/
+def block.first_keys
+  {T : Type _} (coremarkerCopyInst : core.marker.Copy T)
+  (coredefaultDefaultInst : core.default.Default T) (keys : Array T 15#usize) :
+  Result (Array T 11#usize)
+  := do
+  let t ← coredefaultDefaultInst.default
+  let kept := Array.repeat 11#usize t
+  block.first_keys_loop keys kept 0#usize
+
+/-- [aes_gcm::block::{aes_gcm::block::Inverse}::aes_ni]:
+    Source: 'src/block.rs', lines 141:4-150:5 -/
+def block.Inverse.aes_ni
+  (key : Array Std.U8 16#usize) : Result block.Inverse := do
+  let s ← lift (Array.to_slice key)
+  let words ← aes.key_expansion s
+  let forward ← aes.round_keys words
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 4#usize
+      (ct_wipe.wipe.Wipe.Blanket U8.Insts.Ct_wipeWipePlain)) words
+  let inverse ← aes.x86.invert forward block.AES128_ROUNDS
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 16#usize
+      (ct_wipe.wipe.Wipe.Blanket U8.Insts.Ct_wipeWipePlain)) forward
+  let a ←
+    block.first_keys (Array.Insts.CoreMarkerCopy 16#usize core.marker.CopyU8)
+      (core.default.DefaultArray 16#usize core.default.DefaultU8) inverse
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 16#usize
+      (ct_wipe.wipe.Wipe.Blanket U8.Insts.Ct_wipeWipePlain)) inverse
+  ok (block.Inverse.AesNi a)
+
+/-- [aes_gcm::block::{aes_gcm::block::Inverse}::detect]:
+    Source: 'src/block.rs', lines 120:4-128:5 -/
+def block.Inverse.detect
+  (key : Array Std.U8 16#usize) : Result block.Inverse := do
+  let b ← aes.Backend.detect
+  match b with
+  | aes.Backend.Portable =>
+    let s ← lift (Array.to_slice key)
+    let a ← aes.sliced_schedule s block.AES128_ROUNDS
+    ok (block.Inverse.Portable a)
+  | aes.Backend.AesNi => block.Inverse.aes_ni key
+
+/-- [aes_gcm::block::{aes_gcm::block::Aes128Dec}::new]:
+    Source: 'src/block.rs', lines 73:4-75:5
+    Visibility: public -/
+def block.Aes128Dec.new
+  (key : Array Std.U8 16#usize) : Result block.Aes128Dec := do
+  let i ← block.Inverse.detect key
+  ok i
+
+/-- [aes_gcm::block::decrypt_sliced]:
+    Source: 'src/block.rs', lines 160:0-168:1 -/
+def block.decrypt_sliced
+  (sliced : Array (Array Std.U64 8#usize) 15#usize)
+  (octets : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  let a := Array.repeat 16#usize 0#u8
+  let a1 := Array.repeat 16#usize 0#u8
+  let a2 := Array.repeat 16#usize 0#u8
+  let q ← aes.bitsliced.pack (Array.make 4#usize [ octets, a, a1, a2 ])
+  let q1 ← aes.inverse.decrypt sliced block.AES128_ROUNDS q
+  let a3 ← aes.bitsliced.unpack q1
+  let first ← Array.index_usize a3 0#usize
+  let second ← Array.index_usize a3 1#usize
+  let third ← Array.index_usize a3 2#usize
+  let fourth ← Array.index_usize a3 3#usize
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 16#usize
+      (ct_wipe.wipe.Wipe.Blanket U8.Insts.Ct_wipeWipePlain))
+      (Array.make 3#usize [ second, third, fourth ])
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U64.Insts.Ct_wipeWipePlain) q1
+  ok first
+
+/-- [aes_gcm::block::{aes_gcm::block::Aes128Dec}::decrypt]:
+    Source: 'src/block.rs', lines 84:4-99:5
+    Visibility: public -/
+def block.Aes128Dec.decrypt
+  (self : block.Aes128Dec) (octets : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  match self with
+  | block.Inverse.AesNi inverse =>
+    let s ← lift (Array.to_slice inverse)
+    aes.x86.decrypt_one s block.AES128_ROUNDS octets
+  | block.Inverse.Portable sliced => block.decrypt_sliced sliced octets
+
+/-- [aes_gcm::block::{impl core::ops::drop::Drop for aes_gcm::block::Aes128Dec}::drop]:
+    Source: 'src/block.rs', lines 187:4-202:5
+    Visibility: public -/
+def block.Aes128Dec.Insts.CoreOpsDropDrop.drop
+  (self : block.Aes128Dec) : Result block.Aes128Dec := do
+  match self with
+  | block.Inverse.AesNi inverse =>
+    let inverse1 ←
+      Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 16#usize
+        (ct_wipe.wipe.Wipe.Blanket U8.Insts.Ct_wipeWipePlain)) inverse
+    ok (block.Inverse.AesNi inverse1)
+  | block.Inverse.Portable sliced =>
+    let sliced1 ←
+      Array.Insts.Ct_wipeWipeWipe.wipe (Array.Insts.Ct_wipeWipeWipe 8#usize
+        (ct_wipe.wipe.Wipe.Blanket U64.Insts.Ct_wipeWipePlain)) sliced
+    ok (block.Inverse.Portable sliced1)
+
+/-- Trait implementation: [aes_gcm::block::{impl core::ops::drop::Drop for aes_gcm::block::Aes128Dec}]
+    Source: 'src/block.rs', lines 186:0-203:1 -/
+@[reducible]
+def block.Aes128Dec.Insts.CoreOpsDropDrop : core.ops.drop.Drop block.Aes128Dec
+  := {
+  drop := block.Aes128Dec.Insts.CoreOpsDropDrop.drop
+}
 
 /-- [aes_gcm::ctr::AES128_ROUND_KEYS]
     Source: 'src/ctr.rs', lines 13:0-13:40
@@ -1279,7 +1917,7 @@ def gcm.Gcm.gctr
   | some pad => ok (pad, buffer1)
 
 /-- [aes_gcm::ghash::{impl core::ops::drop::Drop for aes_gcm::ghash::Ghash<'_0>}::drop]:
-    Source: 'src/ghash/mod.rs', lines 167:4-169:5
+    Source: 'src/ghash/mod.rs', lines 172:4-174:5
     Visibility: public -/
 def ghash.Ghash.Insts.CoreOpsDropDrop.drop
   (self : ghash.Ghash) : Result ghash.Ghash := do
@@ -1287,7 +1925,7 @@ def ghash.Ghash.Insts.CoreOpsDropDrop.drop
   ok { self with y := i }
 
 /-- [aes_gcm::ghash::{aes_gcm::ghash::Ghash<'k>}::finish]:
-    Source: 'src/ghash/mod.rs', lines 161:4-163:5 -/
+    Source: 'src/ghash/mod.rs', lines 166:4-168:5 -/
 def ghash.Ghash.finish
   (self : ghash.Ghash) : Result (Array Std.U8 16#usize) := do
   ok (core.num.U128.to_be_bytes self.y)
@@ -1356,7 +1994,7 @@ def ghash.Ghash.block
   ok { self with y := i2 }
 
 /-- [aes_gcm::ghash::{aes_gcm::ghash::Ghash<'k>}::padded]: loop body 0:
-    Source: 'src/ghash/mod.rs', lines 142:8-147:9 -/
+    Source: 'src/ghash/mod.rs', lines 147:8-152:9 -/
 @[rust_loop_body]
 def ghash.Ghash.padded_loop0.body
   (data : Slice Std.U8) (len : Std.Usize) (k : ghash.Key) (i : Std.U128)
@@ -1380,7 +2018,7 @@ def ghash.Ghash.padded_loop0.body
   else ok (done (k, i, offset))
 
 /-- [aes_gcm::ghash::{aes_gcm::ghash::Ghash<'k>}::padded]: loop 0:
-    Source: 'src/ghash/mod.rs', lines 142:8-147:9 -/
+    Source: 'src/ghash/mod.rs', lines 147:8-152:9 -/
 @[rust_loop]
 def ghash.Ghash.padded_loop0
   (k : ghash.Key) (i : Std.U128) (data : Slice Std.U8) (len : Std.Usize)
@@ -1393,7 +2031,7 @@ def ghash.Ghash.padded_loop0
     (k, i, offset)
 
 /-- [aes_gcm::ghash::{aes_gcm::ghash::Ghash<'k>}::padded]: loop body 1:
-    Source: 'src/ghash/mod.rs', lines 153:12-156:13 -/
+    Source: 'src/ghash/mod.rs', lines 158:12-161:13 -/
 @[rust_loop_body]
 def ghash.Ghash.padded_loop1.body
   (data : Slice Std.U8) (len : Std.Usize) (offset : Std.Usize)
@@ -1411,7 +2049,7 @@ def ghash.Ghash.padded_loop1.body
   else ok (done block)
 
 /-- [aes_gcm::ghash::{aes_gcm::ghash::Ghash<'k>}::padded]: loop 1:
-    Source: 'src/ghash/mod.rs', lines 153:12-156:13 -/
+    Source: 'src/ghash/mod.rs', lines 158:12-161:13 -/
 @[rust_loop]
 def ghash.Ghash.padded_loop1
   (data : Slice Std.U8) (len : Std.Usize) (offset : Std.Usize)
@@ -1424,7 +2062,7 @@ def ghash.Ghash.padded_loop1
     (block, i)
 
 /-- [aes_gcm::ghash::{aes_gcm::ghash::Ghash<'k>}::padded]:
-    Source: 'src/ghash/mod.rs', lines 138:4-159:5 -/
+    Source: 'src/ghash/mod.rs', lines 143:4-164:5 -/
 def ghash.Ghash.padded
   (self : ghash.Ghash) (data : Slice Std.U8) : Result ghash.Ghash := do
   let len := Slice.len data
@@ -1702,5 +2340,208 @@ def gcm.Aes256Gcm.open
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         (alloc.vec.Vec Std.U8) (core.convert.FromSame aead_ciphers.error.Error)
         residual
+
+/-- [aes_gcm::ghash::{aes_gcm::ghash::Ghash<'k>}::reversed_block]:
+    Source: 'src/ghash/mod.rs', lines 135:4-137:5 -/
+def ghash.Ghash.reversed_block
+  (self : ghash.Ghash) (block : Array Std.U8 16#usize) :
+  Result ghash.Ghash
+  := do
+  let i ← lift (core.num.U128.from_le_bytes block)
+  let i1 ← lift (self.y ^^^ i)
+  let i2 ← ghash.Key.mul self.key i1
+  ok { self with y := i2 }
+
+/-- [aes_gcm::polyval::POLYVAL_KEY_LEN]
+    Source: 'src/polyval.rs', lines 8:0-8:38
+    Visibility: public -/
+@[global_simps, irreducible]
+def polyval.POLYVAL_KEY_LEN : Std.Usize := 16#usize
+
+/-- [aes_gcm::polyval::POLYVAL_BLOCK_LEN]
+    Source: 'src/polyval.rs', lines 9:0-9:40
+    Visibility: public -/
+@[global_simps, irreducible]
+def polyval.POLYVAL_BLOCK_LEN : Std.Usize := 16#usize
+
+/-- [aes_gcm::polyval::GHASH_REDUCTION]
+    Source: 'src/polyval.rs', lines 10:0-10:42 -/
+@[global_simps, irreducible]
+def polyval.GHASH_REDUCTION : Result Std.U128 := 225#u128 <<< 120#i32
+
+/-- [aes_gcm::polyval::{impl core::ops::drop::Drop for aes_gcm::polyval::Form<N>}::drop]:
+    Source: 'src/polyval.rs', lines 27:4-33:5
+    Visibility: public -/
+def polyval.Form.Insts.CoreOpsDropDrop.drop
+  {N : Std.Usize} (self : polyval.Form N) : Result (polyval.Form N) := do
+  let ⟨ key, b ⟩ := self
+  let key1 ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) key
+  ok (polyval.Form.Ghash key1 b)
+
+/-- Trait implementation: [aes_gcm::polyval::{impl core::ops::drop::Drop for aes_gcm::polyval::Form<N>}]
+    Source: 'src/polyval.rs', lines 26:0-34:1 -/
+@[reducible]
+def polyval.Form.Insts.CoreOpsDropDrop (N : Std.Usize) : core.ops.drop.Drop
+  (polyval.Form N) := {
+  drop := polyval.Form.Insts.CoreOpsDropDrop.drop
+}
+
+/-- [aes_gcm::polyval::{aes_gcm::polyval::Uhf<N>}::with]:
+    Source: 'src/polyval.rs', lines 51:4-57:5 -/
+def polyval.Uhf.with
+  (N : Std.Usize) (h : Array Std.U8 16#usize) (backend : ghash.Backend) :
+  Result (polyval.Uhf N)
+  := do
+  let reversed ← lift (core.num.U128.from_le_bytes h)
+  let i ← lift (reversed &&& 1#u128)
+  let carry ← lift (core.num.U128.wrapping_sub 0#u128 i)
+  let i1 ← reversed >>> 1#i32
+  let i2 ← polyval.GHASH_REDUCTION
+  let i3 ← lift (carry &&& i2)
+  let i4 ← lift (i1 ^^^ i3)
+  let key ← lift (core.num.U128.to_be_bytes i4)
+  let _ ← ct_wipe.wipe.Wipe.Blanket.wipe U128.Insts.Ct_wipeWipePlain reversed
+  ok (polyval.Form.Ghash key backend)
+
+/-- [aes_gcm::polyval::{aes_gcm::polyval::Uhf<N>}::new]:
+    Source: 'src/polyval.rs', lines 37:4-43:5
+    Visibility: public -/
+def polyval.Uhf.new
+  (N : Std.Usize) (h : Array Std.U8 16#usize) : Result (polyval.Uhf N) := do
+  let b ← ghash.Backend.detect
+  polyval.Uhf.with N h b
+
+/-- [aes_gcm::polyval::ghash_padded]: loop body 0:
+    Source: 'src/polyval.rs', lines 102:4-105:5 -/
+@[rust_loop_body]
+def polyval.ghash_padded_loop0.body
+  (lead : Slice (Array Std.U8 16#usize)) (k : ghash.Key) (i : Std.U128)
+  (i1 : Std.Usize) :
+  Result (ControlFlow (ghash.Key × Std.U128 × Std.Usize) (ghash.Key ×
+    Std.U128))
+  := do
+  let i2 := Slice.len lead
+  if i1 < i2
+  then
+    let a ← Slice.index_usize lead i1
+    let hasher ← ghash.Ghash.reversed_block { key := k, y := i } a
+    let i3 ← i1 + 1#usize
+    ok (cont (hasher.key, hasher.y, i3))
+  else ok (done (k, i))
+
+/-- [aes_gcm::polyval::ghash_padded]: loop 0:
+    Source: 'src/polyval.rs', lines 102:4-105:5 -/
+@[rust_loop]
+def polyval.ghash_padded_loop0
+  (lead : Slice (Array Std.U8 16#usize)) (k : ghash.Key) (i : Std.U128)
+  (i1 : Std.Usize) :
+  Result (ghash.Key × Std.U128)
+  := do
+  loop
+    (fun (k1, i2, i3) => polyval.ghash_padded_loop0.body lead k1 i2 i3)
+    (k, i, i1)
+
+/-- [aes_gcm::polyval::ghash_padded]: loop body 1:
+    Source: 'src/polyval.rs', lines 109:4-112:5 -/
+@[rust_loop_body]
+def polyval.ghash_padded_loop1.body
+  (blocks : Slice (Array Std.U8 16#usize)) (k : ghash.Key) (i : Std.U128)
+  (i1 : Std.Usize) :
+  Result (ControlFlow (ghash.Key × Std.U128 × Std.Usize) (ghash.Key ×
+    Std.U128))
+  := do
+  let i2 := Slice.len blocks
+  if i1 < i2
+  then
+    let a ← Slice.index_usize blocks i1
+    let hasher ← ghash.Ghash.reversed_block { key := k, y := i } a
+    let i3 ← i1 + 1#usize
+    ok (cont (hasher.key, hasher.y, i3))
+  else ok (done (k, i))
+
+/-- [aes_gcm::polyval::ghash_padded]: loop 1:
+    Source: 'src/polyval.rs', lines 109:4-112:5 -/
+@[rust_loop]
+def polyval.ghash_padded_loop1
+  (k : ghash.Key) (i : Std.U128) (blocks : Slice (Array Std.U8 16#usize))
+  (i1 : Std.Usize) :
+  Result (ghash.Key × Std.U128)
+  := do
+  loop
+    (fun (k1, i2, i3) => polyval.ghash_padded_loop1.body blocks k1 i2 i3)
+    (k, i, i1)
+
+/-- [aes_gcm::polyval::ghash_padded]:
+    Source: 'src/polyval.rs', lines 94:0-122:1 -/
+def polyval.ghash_padded
+  (key : ghash.Key) (lead : Slice (Array Std.U8 16#usize))
+  (rest : Slice Std.U8) :
+  Result (Array Std.U8 16#usize)
+  := do
+  let hasher ← ghash.Ghash.new key
+  let (k, i) ← polyval.ghash_padded_loop0 lead hasher.key hasher.y 0#usize
+  let (blocks, «partial») ← core.slice.Slice.as_chunks 16#usize rest
+  let (k1, i1) ← polyval.ghash_padded_loop1 k i blocks 0#usize
+  let b ← core.slice.Slice.is_empty «partial»
+  let (k2, i2) ←
+    if b
+    then ok (k1, i1)
+    else
+      do
+      let last := Array.repeat 16#usize 0#u8
+      let i3 := Slice.len «partial»
+      let (s, index_mut_back) ←
+        core.array.Array.index_mut (core.ops.index.IndexMutSlice
+          (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) last
+          { «end» := i3 }
+      let s1 ←
+        core.slice.Slice.copy_from_slice core.marker.CopyU8 s «partial»
+      let last1 := index_mut_back s1
+      let hasher1 ← ghash.Ghash.reversed_block { key := k1, y := i1 } last1
+      let _ ←
+        Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+          U8.Insts.Ct_wipeWipePlain) last1
+      ok (hasher1.key, hasher1.y)
+  let digest ← ghash.Ghash.finish { key := k2, y := i2 }
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut digest)
+  let s1 ← lift (core.slice.Slice.reverse s)
+  ok (to_slice_mut_back s1)
+
+/-- [aes_gcm::polyval::{aes_gcm::polyval::Uhf<N>}::hash_padded]:
+    Source: 'src/polyval.rs', lines 72:4-82:5
+    Visibility: public -/
+def polyval.Uhf.hash_padded
+  {N : Std.Usize} (self : polyval.Uhf N) (lead : Slice (Array Std.U8 16#usize))
+  (rest : Slice Std.U8) :
+  Result (Array Std.U8 16#usize)
+  := do
+  let ⟨ key, backend ⟩ := self
+  let k ← ghash.Key.new key backend
+  polyval.ghash_padded k lead rest
+
+/-- [aes_gcm::polyval::{aes_gcm::polyval::Uhf<N>}::hash]:
+    Source: 'src/polyval.rs', lines 59:4-65:5
+    Visibility: public -/
+def polyval.Uhf.hash
+  {N : Std.Usize} {BLOCKS : Std.Usize} (self : polyval.Uhf N)
+  (blocks : Array (Array Std.U8 16#usize) BLOCKS) :
+  Result (Array Std.U8 16#usize)
+  := do
+  massert (BLOCKS > 0#usize)
+  let s ← lift (Array.to_slice blocks)
+  let s1 ← lift (Array.to_slice (Std.Array.empty Std.U8))
+  polyval.Uhf.hash_padded self s s1
+
+/-- [aes_gcm::polyval::{aes_gcm::polyval::Uhf<N>}::hash_one]:
+    Source: 'src/polyval.rs', lines 84:4-86:5
+    Visibility: public -/
+def polyval.Uhf.hash_one
+  {N : Std.Usize} (self : polyval.Uhf N) (block : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  let a ← core.array.from_ref block
+  polyval.Uhf.hash self a
 
 end aes_gcm.x86

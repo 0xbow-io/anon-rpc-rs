@@ -367,6 +367,13 @@ def ghashVector (fs : Fields) : Except String Outcome := do
   pure { got := (Gcm.ghash (← fs.vec "h" 16) (← fs.hex "x")).map toBytes,
          expected := ← fs.hexOrError "y" }
 
+/-- `polyval h=<16> x=<16s> y=<16>`: RFC 8452 section 3's `POLYVAL(H, X_1, ..., X_s)`, the
+blocks of `x` in order. -/
+def polyvalVector (fs : Fields) : Except String Outcome := do
+  let x ← fs.hex "x"
+  if x.size % 16 ≠ 0 then throw s!"field 'x' is {x.size} octets, not whole blocks"
+  pure (.of (toBytes (Polyval.polyval (← fs.vec "h" 16) (Polyval.padBlocks x))) (← fs.hex "y"))
+
 /-- `gcm-h key=<K> h=<16>`: section 7.1 step 1, `H = CIPH_K(0^128)`. -/
 def gcmH (fs : Fields) : Except String Outcome := do
   pure (.of (toBytes ((← ciphOf (← fs.hex "key")) (Gcm.ofInt 0))) (← fs.hex "h"))
@@ -477,6 +484,7 @@ def evaluators : List (String × (Option Nat → Fields → Except String Outcom
     ("aes-eqdecrypt", fun _ => aesBlock "eqdecrypt"),
     ("aes-trace", fun _ => aesTrace),
     ("ghash", fun _ => ghashVector),
+    ("polyval", fun _ => polyvalVector),
     ("gcm-h", fun _ => gcmH),
     ("gcm-j0", fun _ => gcmJ0),
     ("gcm-ae", fun _ => gcmAe),
