@@ -24,7 +24,7 @@ pub const WAITERS_MAX: usize = 64;
 pub const TURNS_MAX: u8 = 4;
 pub const RESENDS_MAX: u8 = 1;
 pub const UNREAD_BYTES_MAX: u64 = 128 * 1024;
-pub const HELD_BYTES_MAX: usize = 4 << 20;
+pub const HELD_BYTES_MAX: usize = 32 << 20;
 pub const RELEASE_PIECE_BYTES: usize = 16 * 1024;
 const RELEASE_ROUNDS_MAX: usize = HELD_BYTES_MAX / RELEASE_PIECE_BYTES + 1;
 const TEND_ROUNDS_MAX: usize = 8;
@@ -107,6 +107,7 @@ struct Call {
 #[derive(Default)]
 struct Held {
     bytes: VecDeque<u8>,
+    since: u64,
     stream: StreamEnd,
 }
 
@@ -144,6 +145,9 @@ pub(crate) struct Router {
     ways: Vec<Kept>,
     orders: VecDeque<Order>,
     work: VecDeque<Work>,
+    held_bytes: usize,
+    pub(crate) held_bytes_max: usize,
+    arrivals: u64,
     pub(crate) now_ms: u64,
     #[cfg(feature = "sim")]
     pub(crate) joined: Vec<(u64, u16)>,
@@ -166,10 +170,18 @@ impl Router {
             ways: Vec::new(),
             orders: VecDeque::new(),
             work: VecDeque::new(),
+            held_bytes: 0,
+            held_bytes_max: HELD_BYTES_MAX,
+            arrivals: 0,
             now_ms,
             #[cfg(feature = "sim")]
             joined: Vec::new(),
         }
+    }
+
+    #[cfg(feature = "sim")]
+    pub(crate) fn held_bytes(&self) -> usize {
+        self.held_bytes
     }
 
     pub(crate) fn take_order(&mut self) -> Option<Order> {
@@ -276,6 +288,7 @@ impl Router {
         self.call_streams.clear();
         self.orders.clear();
         self.work.clear();
+        self.held_bytes = 0;
         let calls = core::mem::take(&mut self.calls);
         for call in calls.into_keys() {
             out.push(Action::CallFailed {
@@ -531,18 +544,54 @@ impl Router {
             return;
         };
         let mut steps = Vec::new();
-        match (entry.held.as_mut(), entry.exchange.as_mut()) {
-            (Some(held), _) => {
-                if held.bytes.len() + bytes.len() > HELD_BYTES_MAX {
-                    return self.fail(call, FetchError::Lost(Kind::Internal), out);
-                }
-                held.bytes.extend(bytes);
-                return self.release(call, out);
-            }
-            (None, Some(exchange)) => exchange.receive(bytes, &mut steps),
-            (None, None) => {}
+        match (entry.held.is_some(), entry.exchange.as_mut()) {
+            (true, _) => return self.hold(call, bytes, out),
+            (false, Some(exchange)) => exchange.receive(bytes, &mut steps),
+            (false, None) => {}
         }
         self.apply(call, steps, out);
+    }
+
+    fn hold(&mut self, call: CallId, bytes: &[u8], out: &mut Vec<Action>) {
+        // Bound: each pass fails one other call that holds bytes, and at most CALLS_MAX calls exist.
+        for _ in 0..CALLS_MAX {
+            if self.held_bytes + bytes.len() <= self.held_bytes_max {
+                break;
+            }
+            match self.oldest_held() {
+                Some(oldest) if oldest != call && !sim_canary!("wasm-hold-fails-newest") => {
+                    self.fail(oldest, FetchError::Lost(Kind::Internal), out);
+                }
+                _ => return self.fail(call, FetchError::Lost(Kind::Internal), out),
+            }
+        }
+        if self.held_bytes + bytes.len() > self.held_bytes_max {
+            return self.fail(call, FetchError::Lost(Kind::Internal), out);
+        }
+        self.arrivals += 1;
+        let arrival = self.arrivals;
+        let Some(held) = self
+            .calls
+            .get_mut(&call)
+            .and_then(|entry| entry.held.as_mut())
+        else {
+            return;
+        };
+        if held.bytes.is_empty() {
+            held.since = arrival;
+        }
+        held.bytes.extend(bytes);
+        self.held_bytes += bytes.len();
+        self.release(call, out);
+    }
+
+    fn oldest_held(&self) -> Option<CallId> {
+        self.calls
+            .iter()
+            .filter_map(|(call, entry)| Some((*call, entry.held.as_ref()?)))
+            .filter(|(_, held)| !held.bytes.is_empty())
+            .min_by_key(|(_, held)| held.since)
+            .map(|(call, _)| call)
     }
 
     fn hand(&mut self, call: CallId, bytes: &[u8], out: &mut Vec<Action>) {
@@ -589,6 +638,8 @@ impl Router {
             }
             let take = held.bytes.len().min(RELEASE_PIECE_BYTES);
             let piece: Vec<u8> = held.bytes.drain(..take).collect();
+            assert!(self.held_bytes >= take);
+            self.held_bytes -= take;
             let read = u64::try_from(take).unwrap_or(u64::MAX);
             self.orders.push_back(Order::Read(stream, read));
             self.hand(call, &piece, out);
@@ -1056,6 +1107,9 @@ impl Router {
         let Some(entry) = self.calls.remove(&call) else {
             return;
         };
+        let held = entry.held.as_ref().map_or(0, |held| held.bytes.len());
+        assert!(self.held_bytes >= held);
+        self.held_bytes -= held;
         let Some(stream) = entry.stream else {
             return;
         };

@@ -259,12 +259,16 @@ the module takes the next event only after the host drains its actions.
   Tor stream, which then gives its window back only as the module hands
   held bytes on. A paced stream is closed after its call rather than
   kept idle.
-- The hold is capped at `HELD_BYTES_MAX` (4 MiB), native's per-stream
-  backlog, and a call past it fails with `internal`. In window mode the
-  exit can't send that much. Under congestion control, after the `XOFF`
-  the cells already in flight can number up to the circuit's `cwnd`, so
-  a slow reader on a circuit whose `cwnd` passes about 7,900 cells ends
-  with `internal`, as a native stream past its backlog does.
+- The holds of all calls together are capped at `HELD_BYTES_MAX`
+  (32 MiB), native's backlog bound. In window mode the exit can't send
+  past the stream window. Under congestion control, after the `XOFF` the
+  cells already in flight can number up to the circuit's `cwnd`, and one
+  call fits a window of about 57,000 cells beside the highest XOFF limit
+  the consensus allows. Past the cap the call that has held bytes the
+  longest fails with `internal`, as the spec's out-of-memory rule asks,
+  and the others go on. `sim::hold::judge_crowd` leaves four HTTP/1.1
+  calls unread under a cap of 1 MiB: the calls that fail must be the
+  oldest, in order, and never the newest.
 - A slow reader is not a silent server: an HTTP/2 connection whose
   window is closed still sends its PING after 15 s, and the server
   answers it.
@@ -304,12 +308,12 @@ that carries gzip.
   Bytes the decoder took are credited at once, those that decode to
   nothing, such as a member's header, included.
 - **HTTP/1.1.** The Tor stream is still credited by the bytes the module
-  hands to the exchange, which are encoded, and the 4 MiB hold still
+  hands to the exchange, which are encoded, and the hold still
   counts encoded Tor bytes. The pace starts when the decoded bytes unread
   pass `UNREAD_BYTES_MAX`, the same mark as the room, so the decoder holds
   at most what the exchange gave it since: one released piece and two TLS
-  records. `ENCODED_HELD_BYTES_MAX` (4 MiB) caps a decoder's encoded bytes
-  as the hold caps Tor bytes, with `internal`.
+  records. `ENCODED_HELD_BYTES_MAX` (4 MiB) caps a decoder's encoded bytes,
+  with `internal`.
 - **The end.** A body whose end arrives while encoded bytes wait ends
   when its reader has made room for them, and only then is a cut member
   found.
@@ -565,7 +569,10 @@ before the PINGs and send the late calls just before `IDLE_AGE_MS`, when
 the connection is idle but has been quiet for longer than
 `PING_QUIET_MS`. One plan in `SLOW_ONE_IN` (4) answers
 one call with 1.5 MiB that the host reads slowly, 8 to 16 KiB every 1 to
-2 s, so the read lasts well past 30 s. The host reads every other body
+2 s, so the read lasts well past 30 s. Half the slow calls instead get
+`HUGE_ANSWER_BYTES` (6 MiB) on a fast circuit: once paced, their Tor
+stream sends `LATE_CELLS` (9,000) cells past the window, the cells in
+flight after an `XOFF`, and the call must still read whole. The host reads every other body
 as it arrives and reports the reads in batches of `READ_BATCH_BYTES`
 (32 KiB), as the worker does. Every request goes out with
 `Accept-Encoding: gzip`, and a server that sees it gzips some answers

@@ -139,6 +139,10 @@ pub const CANARIES: &[Canary] = &[
         name: "http-reuse-unended",
         sentence: "A connection whose response did not end by its framing carries the next request.",
     },
+    Canary {
+        name: "wasm-hold-fails-newest",
+        sentence: "Past the module's bound on held Tor bytes, the call that just received bytes fails, not the one that has held bytes longest.",
+    },
 ];
 
 pub const PEER_CANARIES: &[Canary] = &[

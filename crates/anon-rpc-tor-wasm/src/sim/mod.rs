@@ -8,6 +8,7 @@
 pub mod burst;
 pub mod canary;
 mod fixture;
+pub mod hold;
 pub mod http;
 pub mod stall;
 mod store;
