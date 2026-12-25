@@ -1,6 +1,6 @@
 /-
-x509-verify on wasm32 with `simd128`. The crate has no `#[cfg]`, and the extraction binds rsa-verify's
-identifier functions and sha2-hmac's SHA-256 to those crates' wasm32 builds
+x509-verify on wasm32 with `simd128`. The crate has no `#[cfg]`, and the extraction binds
+rsa-verify's identifier functions and sha2-hmac's SHA-256 to those crates' wasm32 builds
 (`X509Verify.Wasm32.FunsExternal`), which their packages prove equal to the host's. So sha2-hmac's
 `carry` proves every function equal to the host's, and the host's theorems hold here.
 -/
