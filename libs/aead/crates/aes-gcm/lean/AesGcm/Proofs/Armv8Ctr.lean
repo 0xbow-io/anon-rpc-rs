@@ -69,6 +69,42 @@ theorem ctr_store (ciph : Block → Block) (c : Nat) (b0 b r : Slice Std.U8) (at
     · rw [List.getElem!_eq_getElem?_getD, List.getElem?_eq_none (by omega),
         List.getElem!_eq_getElem?_getD, List.getElem?_eq_none (by omega)]
 
+/-- A run of `w` octets done in a slice of the buffer, written back, extends the octets done by
+`w` and leaves the rest of the buffer as it was. -/
+theorem ctr_splice_w (w : Nat) (ciph : Block → Block) (c : Nat) (b0 t run0 run1 r : Slice Std.U8)
+    (o : Nat) (hd : CtrDone ciph c b0 t o) (h16 : o % 16 = 0) (ho : o + w ≤ b0.length)
+    (hrun0 : run0.val = t.val.slice o (o + w)) (hr : CtrDone ciph (incN c (o / 16)) run0 run1 w)
+    (hrv : r.val = t.val.setSlice! o run1.val) :
+    CtrDone ciph c b0 r (o + w) := by
+  obtain ⟨hl, hx, hs⟩ := hd
+  obtain ⟨hl1, hx1, hs1⟩ := hr
+  have htl : t.val.length = b0.val.length := by simpa [Slice.length] using hl
+  have hr0l : run0.val.length = w := by
+    rw [hrun0, List.slice_length]; simp [Slice.length] at ho; omega
+  have hr1l : run1.val.length = w := by simpa [Slice.length, hr0l] using hl1
+  have hb0 : o + w ≤ b0.val.length := by simpa [Slice.length] using ho
+  have hrl : r.val.length = b0.val.length := by rw [hrv]; simp [htl]
+  have hmid : ∀ j, o ≤ j → j < o + w → r.val[j]! = run1.val[j - o]! := by
+    intro j hj1 hj2
+    rw [hrv, List.getElem!_setSlice!_middle _ _ _ _ ⟨hj1, by omega, by omega⟩]
+  have hrun : ∀ i < w, run0.val[i]! = b0.val[o + i]! := by
+    intro i hi
+    rw [hrun0, List.getElem!_slice _ _ _ _ ⟨by omega, by omega⟩, hs (o + i) (by omega)]
+  refine ⟨by simpa [Slice.length] using hrl, ?_, ?_⟩
+  · intro j hj
+    by_cases hjo : j < o
+    · rw [hrv, List.getElem!_setSlice!_prefix _ _ _ _ hjo]
+      exact hx j hjo
+    · rw [hmid j (by omega) hj, hx1 (j - o) (by omega), hrun (j - o) (by omega),
+        show o + (j - o) = j by omega]
+      unfold ksByte
+      have hv : ∀ v : Block, v[(j - o) % 16]'(by omega) = v[j % 16]'(by omega) :=
+        fun v => by congr 1; omega
+      rw [incN_incN, show o / 16 + (j - o) / 16 = j / 16 by omega, hv]
+  · intro j hj
+    rw [hrv, List.getElem!_setSlice!_suffix _ _ _ _ (by rw [hr1l]; omega)]
+    exact hs j (by omega)
+
 /-! ## The counter blocks -/
 
 theorem INS32_3 (v : BitVec 128) (x : BitVec 8) (y : BitVec 8) (z : BitVec 8) (w : BitVec 8) :
@@ -447,15 +483,15 @@ theorem gctr_tail_spec (ciph : Block → Block) (c : Nat) (b0 b : Slice Std.U8)
     (h16 : offset.val % 16 = 0) (hlt : len.val < offset.val + 16) (hol : offset.val ≤ len.val)
     (hpad : sv pad = ciph (ofInt (incN c (offset.val / 16))))
     (hd : CtrDone ciph c b0 b offset.val) :
-    aes.armv8.xor_partial_loop b offset len pad 0#usize ⦃ r => CtrDone ciph c b0 r b0.length ⦄ := by
-  unfold aes.armv8.xor_partial_loop
+    aes.armv8.xor_tail_loop b offset pad len 0#usize ⦃ r => CtrDone ciph c b0 r b0.length ⦄ := by
+  unfold aes.armv8.xor_tail_loop
   have hmax : b0.length ≤ Usize.max := b0.property
   apply loop.spec_decr_nat
     (fun (x : Slice Std.U8 × Std.Usize) => len.val - offset.val - x.2.val)
     (fun x => offset.val + x.2.val ≤ len.val ∧ CtrDone ciph c b0 x.1 (offset.val + x.2.val))
   · rintro ⟨t, i⟩ ⟨hi, ht⟩
     simp only at hi ht ⊢
-    unfold aes.armv8.xor_partial_loop.body
+    unfold aes.armv8.xor_tail_loop.body
     have htl : t.length = b0.length := ht.1
     have htlv : t.val.length = b0.val.length := by simpa [Slice.length] using htl
     step as ⟨i1, hi1⟩
@@ -493,6 +529,16 @@ theorem gctr_tail_spec (ciph : Block → Block) (c : Nat) (b0 b : Slice Std.U8)
       exact ht
   · exact ⟨by simpa using hol, by simpa using hd⟩
 
+/-- `xor_tail` XORs the keystream block at `offset` into the octets after it. -/
+theorem xor_tail_spec (ciph : Block → Block) (c : Nat) (b0 b : Slice Std.U8) (offset : Std.Usize)
+    (pad : Array Std.U8 16#usize) (h16 : offset.val % 16 = 0) (hlt : b0.length < offset.val + 16)
+    (hol : offset.val ≤ b0.length) (hpad : sv pad = ciph (ofInt (incN c (offset.val / 16))))
+    (hd : CtrDone ciph c b0 b offset.val) :
+    aes.armv8.xor_tail b offset pad ⦃ r => CtrDone ciph c b0 r b0.length ⦄ := by
+  unfold aes.armv8.xor_tail
+  have hl' : (Slice.len b).val = b0.length := by simp [hd.1]
+  exact gctr_tail_spec ciph c b0 b (Slice.len b) offset pad hl' h16 (by omega) (by omega) hpad hd
+
 /-- `xor_partial` XORs the keystream into the last partial block, if one is left. -/
 theorem xor_partial_spec (NR : Std.Usize) (h1 : 1 ≤ NR.val) (h14 : NR.val ≤ 14)
     (rk : Array (BitVec 128) 15#usize) (W : _root_.Array Aes.Word) (hk : RegsOk rk W NR.val)
@@ -511,8 +557,8 @@ theorem xor_partial_spec (NR : Std.Usize) (h1 : 1 ≤ NR.val) (h14 : NR.val ≤ 
     step with counter_at X base first n q hb hf hn as ⟨cb1, hcb1⟩
     step with encrypt_block_spec NR h1 h14 rk W hk cb1 as ⟨p, hp⟩
     step as ⟨pad, hpad⟩
-    step with gctr_tail_spec (fun B => Aes.cipher B NR.val W) (incN (int X) 1) b0 b
-      (Slice.len b) offset pad hl' (by omega) (by omega) (by omega)
+    step with xor_tail_spec (fun B => Aes.cipher B NR.val W) (incN (int X) 1) b0 b offset pad
+      (by omega) (by omega) (by omega)
       (by rw [hpad, hp, hcb1, show offset.val / 16 = q by omega]) hd as ⟨b3, hb3⟩
     step*
   · rename_i hc

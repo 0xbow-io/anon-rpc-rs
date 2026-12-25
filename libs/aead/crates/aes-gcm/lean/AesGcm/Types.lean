@@ -97,7 +97,7 @@ structure ctr.Ctr (ROUND_KEYS : Std.Usize) where
   counter : Std.U128
 
 /-- [aes_gcm::ctr::armv8_four::{closure}]
-    Source: 'src/ctr.rs', lines 365:29-365:76 -/
+    Source: 'src/ctr.rs', lines 378:29-378:76 -/
 @[reducible]
 def ctr.armv8_four.closure := Std.U128
 

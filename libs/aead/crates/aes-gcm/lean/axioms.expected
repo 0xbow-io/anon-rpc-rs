@@ -1,4 +1,4 @@
-axiom-audit: 8240 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 8417 declarations, none beyond propext, Classical.choice, Quot.sound
 'AesGcm.GhashPortable.portable_hash_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.Gf128.reduce_mul' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.ClmulSoft.clmul_pmull_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -11,6 +11,7 @@ axiom-audit: 8240 declarations, none beyond propext, Classical.choice, Quot.soun
 'AesGcm.Armv8.expand128_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.Armv8.expand256_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.Armv8.gctr_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AesGcm.Armv8.ctr_run_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.Pmull.powers_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.Pmull.hash_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.GcmCtrLoop.ctr_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -434,8 +434,59 @@ def aes.armv8.expand
     Source: 'src/aes/armv8.rs', lines 188:0-188:24 -/
 @[global_simps, irreducible] def aes.armv8.CTR_STEP : Std.U32 := 8#u32
 
+/-- [aes_gcm::aes::armv8::HALF_LANES]
+    Source: 'src/aes/armv8.rs', lines 189:0-189:40 -/
+@[global_simps, irreducible]
+def aes.armv8.HALF_LANES : Result Std.Usize := aes.armv8.CTR_LANES / 2#usize
+
+/-- [aes_gcm::aes::armv8::HALF_STEP]
+    Source: 'src/aes/armv8.rs', lines 190:0-190:36 -/
+@[global_simps, irreducible]
+def aes.armv8.HALF_STEP : Result Std.U32 := aes.armv8.CTR_STEP / 2#u32
+
+/-- [aes_gcm::aes::armv8::xor_tail]: loop body 0:
+    Source: 'src/aes/armv8.rs', lines 357:4-360:5 -/
+@[rust_loop_body]
+def aes.armv8.xor_tail_loop.body
+  (offset : Std.Usize) (pad : Array Std.U8 16#usize) (len : Std.Usize)
+  (buffer : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow ((Slice Std.U8) × Std.Usize) (Slice Std.U8))
+  := do
+  let i1 ← offset + i
+  if i1 < len
+  then
+    let i2 ← Array.index_usize pad i
+    let i3 ← Slice.index_usize buffer i1
+    let i4 ← lift (i3 ^^^ i2)
+    let s ← Slice.update buffer i1 i4
+    let i5 ← i + 1#usize
+    ok (cont (s, i5))
+  else ok (done buffer)
+
+/-- [aes_gcm::aes::armv8::xor_tail]: loop 0:
+    Source: 'src/aes/armv8.rs', lines 357:4-360:5 -/
+@[rust_loop]
+def aes.armv8.xor_tail_loop
+  (buffer : Slice Std.U8) (offset : Std.Usize) (pad : Array Std.U8 16#usize)
+  (len : Std.Usize) (i : Std.Usize) :
+  Result (Slice Std.U8)
+  := do
+  loop
+    (fun (buffer1, i1) => aes.armv8.xor_tail_loop.body offset pad len buffer1
+      i1)
+    (buffer, i)
+
+/-- [aes_gcm::aes::armv8::xor_tail]:
+    Source: 'src/aes/armv8.rs', lines 353:0-361:1 -/
+def aes.armv8.xor_tail
+  (buffer : Slice Std.U8) (offset : Std.Usize) (pad : Array Std.U8 16#usize) :
+  Result (Slice Std.U8)
+  := do
+  let len := Slice.len buffer
+  aes.armv8.xor_tail_loop buffer offset pad len 0#usize
+
 /-- [aes_gcm::aes::armv8::counter_block]:
-    Source: 'src/aes/armv8.rs', lines 238:0-243:1 -/
+    Source: 'src/aes/armv8.rs', lines 240:0-245:1 -/
 def aes.armv8.counter_block
   (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
   (n : Std.U32) :
@@ -448,7 +499,7 @@ def aes.armv8.counter_block
   core.core_arch.arm_shared.neon.generated.vreinterpretq_u8_u32 uxt
 
 /-- [aes_gcm::aes::armv8::encrypt_block]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 229:4-232:5 -/
+    Source: 'src/aes/armv8.rs', lines 231:4-234:5 -/
 @[rust_loop_body]
 def aes.armv8.encrypt_block_loop.body
   (NR : Std.Usize)
@@ -467,7 +518,7 @@ def aes.armv8.encrypt_block_loop.body
   else ok (done s)
 
 /-- [aes_gcm::aes::armv8::encrypt_block]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 229:4-232:5 -/
+    Source: 'src/aes/armv8.rs', lines 231:4-234:5 -/
 @[rust_loop]
 def aes.armv8.encrypt_block_loop
   (NR : Std.Usize)
@@ -480,7 +531,7 @@ def aes.armv8.encrypt_block_loop
     (s, round)
 
 /-- [aes_gcm::aes::armv8::encrypt_block]:
-    Source: 'src/aes/armv8.rs', lines 222:0-234:1 -/
+    Source: 'src/aes/armv8.rs', lines 224:0-236:1 -/
 def aes.armv8.encrypt_block
   (NR : Std.Usize)
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -494,40 +545,8 @@ def aes.armv8.encrypt_block
   let uxt2 ← Array.index_usize rk NR
   core.core_arch.arm_shared.neon.generated.veorq_u8 uxt1 uxt2
 
-/-- [aes_gcm::aes::armv8::xor_partial]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 344:8-347:9 -/
-@[rust_loop_body]
-def aes.armv8.xor_partial_loop.body
-  (offset : Std.Usize) (len : Std.Usize) (pad : Array Std.U8 16#usize)
-  (buffer : Slice Std.U8) (i : Std.Usize) :
-  Result (ControlFlow ((Slice Std.U8) × Std.Usize) (Slice Std.U8))
-  := do
-  let i1 ← offset + i
-  if i1 < len
-  then
-    let i2 ← Array.index_usize pad i
-    let i3 ← Slice.index_usize buffer i1
-    let i4 ← lift (i3 ^^^ i2)
-    let s ← Slice.update buffer i1 i4
-    let i5 ← i + 1#usize
-    ok (cont (s, i5))
-  else ok (done buffer)
-
-/-- [aes_gcm::aes::armv8::xor_partial]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 344:8-347:9 -/
-@[rust_loop]
-def aes.armv8.xor_partial_loop
-  (buffer : Slice Std.U8) (offset : Std.Usize) (len : Std.Usize)
-  (pad : Array Std.U8 16#usize) (i : Std.Usize) :
-  Result (Slice Std.U8)
-  := do
-  loop
-    (fun (buffer1, i1) => aes.armv8.xor_partial_loop.body offset len pad
-      buffer1 i1)
-    (buffer, i)
-
 /-- [aes_gcm::aes::armv8::xor_partial]:
-    Source: 'src/aes/armv8.rs', lines 326:0-350:1 -/
+    Source: 'src/aes/armv8.rs', lines 324:0-342:1 -/
 def aes.armv8.xor_partial
   (NR : Std.Usize)
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -542,7 +561,7 @@ def aes.armv8.xor_partial
     let uxt ← aes.armv8.counter_block base first n
     let uxt1 ← aes.armv8.encrypt_block NR rk uxt
     let pad1 ← aes.armv8.store pad uxt1
-    let buffer1 ← aes.armv8.xor_partial_loop buffer offset len pad1 0#usize
+    let buffer1 ← aes.armv8.xor_tail buffer offset pad1
     let _ ←
       Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
         U8.Insts.Ct_wipeWipePlain) pad1
@@ -550,7 +569,7 @@ def aes.armv8.xor_partial
   else ok buffer
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 262:4-265:5 -/
+    Source: 'src/aes/armv8.rs', lines 264:4-267:5 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop0.body
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -570,7 +589,7 @@ def aes.armv8.gctr_aes_loop0.body
   else ok (done rk)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 262:4-265:5 -/
+    Source: 'src/aes/armv8.rs', lines 264:4-267:5 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop0
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -583,7 +602,7 @@ def aes.armv8.gctr_aes_loop0
     (rk, i)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 2:
-    Source: 'src/aes/armv8.rs', lines 282:8-286:9 -/
+    Source: 'src/aes/armv8.rs', lines 284:8-288:9 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop1_loop0.body
   (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
@@ -604,7 +623,7 @@ def aes.armv8.gctr_aes_loop1_loop0.body
   else ok (done (s, k))
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 2:
-    Source: 'src/aes/armv8.rs', lines 282:8-286:9 -/
+    Source: 'src/aes/armv8.rs', lines 284:8-288:9 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop1_loop0
   (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
@@ -619,7 +638,7 @@ def aes.armv8.gctr_aes_loop1_loop0
     (s, k, step)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 4:
-    Source: 'src/aes/armv8.rs', lines 292:12-295:13 -/
+    Source: 'src/aes/armv8.rs', lines 294:12-297:13 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop1_loop1_loop0.body
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -642,7 +661,7 @@ def aes.armv8.gctr_aes_loop1_loop1_loop0.body
   else ok (done (s, k))
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 4:
-    Source: 'src/aes/armv8.rs', lines 292:12-295:13 -/
+    Source: 'src/aes/armv8.rs', lines 294:12-297:13 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop1_loop1_loop0
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -656,7 +675,7 @@ def aes.armv8.gctr_aes_loop1_loop1_loop0
     (s, k)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 3:
-    Source: 'src/aes/armv8.rs', lines 289:8-297:9 -/
+    Source: 'src/aes/armv8.rs', lines 291:8-299:9 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop1_loop1.body
   (NR : Std.Usize)
@@ -676,7 +695,7 @@ def aes.armv8.gctr_aes_loop1_loop1.body
   else ok (done s)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 3:
-    Source: 'src/aes/armv8.rs', lines 289:8-297:9 -/
+    Source: 'src/aes/armv8.rs', lines 291:8-299:9 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop1_loop1
   (NR : Std.Usize)
@@ -691,7 +710,7 @@ def aes.armv8.gctr_aes_loop1_loop1
     (s, k, round)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 5:
-    Source: 'src/aes/armv8.rs', lines 300:8-305:9 -/
+    Source: 'src/aes/armv8.rs', lines 302:8-307:9 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop1_loop2.body
   (NR : Std.Usize)
@@ -719,7 +738,7 @@ def aes.armv8.gctr_aes_loop1_loop2.body
   else ok (done buffer)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 5:
-    Source: 'src/aes/armv8.rs', lines 300:8-305:9 -/
+    Source: 'src/aes/armv8.rs', lines 302:8-307:9 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop1_loop2
   (NR : Std.Usize) (buffer : Slice Std.U8)
@@ -735,7 +754,7 @@ def aes.armv8.gctr_aes_loop1_loop2
     (buffer, k)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 1:
-    Source: 'src/aes/armv8.rs', lines 277:4-308:5 -/
+    Source: 'src/aes/armv8.rs', lines 279:4-310:5 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop1.body
   (NR : Std.Usize) (uxt : core.core_arch.arm_shared.neon.uint8x16_t)
@@ -761,7 +780,7 @@ def aes.armv8.gctr_aes_loop1.body
   else ok (done (buffer, offset, n))
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 1:
-    Source: 'src/aes/armv8.rs', lines 277:4-308:5 -/
+    Source: 'src/aes/armv8.rs', lines 279:4-310:5 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop1
   (NR : Std.Usize) (uxt : core.core_arch.arm_shared.neon.uint8x16_t)
@@ -777,7 +796,7 @@ def aes.armv8.gctr_aes_loop1
     (buffer, offset, n)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop body 6:
-    Source: 'src/aes/armv8.rs', lines 310:4-315:5 -/
+    Source: 'src/aes/armv8.rs', lines 312:4-317:5 -/
 @[rust_loop_body]
 def aes.armv8.gctr_aes_loop2.body
   (NR : Std.Usize)
@@ -802,7 +821,7 @@ def aes.armv8.gctr_aes_loop2.body
   else ok (done (buffer, offset, n))
 
 /-- [aes_gcm::aes::armv8::gctr_aes]: loop 6:
-    Source: 'src/aes/armv8.rs', lines 310:4-315:5 -/
+    Source: 'src/aes/armv8.rs', lines 312:4-317:5 -/
 @[rust_loop]
 def aes.armv8.gctr_aes_loop2
   (NR : Std.Usize) (buffer : Slice Std.U8)
@@ -817,7 +836,7 @@ def aes.armv8.gctr_aes_loop2
     (buffer, offset, n)
 
 /-- [aes_gcm::aes::armv8::gctr_aes]:
-    Source: 'src/aes/armv8.rs', lines 250:0-318:1 -/
+    Source: 'src/aes/armv8.rs', lines 252:0-320:1 -/
 def aes.armv8.gctr_aes
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
   (j0 : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
@@ -849,7 +868,7 @@ def aes.armv8.gctr_aes
   ok (tag_pad1, buffer3)
 
 /-- [aes_gcm::aes::armv8::gctr]:
-    Source: 'src/aes/armv8.rs', lines 194:0-214:1 -/
+    Source: 'src/aes/armv8.rs', lines 196:0-216:1 -/
 def aes.armv8.gctr
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (j0 : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
@@ -863,7 +882,7 @@ def aes.armv8.gctr
   | _ => aes.armv8.gctr_aes 14#usize keys j0 buffer
 
 /-- [aes_gcm::aes::armv8::gctr_rest]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 370:4-375:5 -/
+    Source: 'src/aes/armv8.rs', lines 381:4-386:5 -/
 @[rust_loop_body]
 def aes.armv8.gctr_rest_loop0.body
   (NR : Std.Usize)
@@ -888,7 +907,7 @@ def aes.armv8.gctr_rest_loop0.body
   else ok (done (buffer, n, offset))
 
 /-- [aes_gcm::aes::armv8::gctr_rest]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 370:4-375:5 -/
+    Source: 'src/aes/armv8.rs', lines 381:4-386:5 -/
 @[rust_loop]
 def aes.armv8.gctr_rest_loop0
   (NR : Std.Usize)
@@ -904,7 +923,7 @@ def aes.armv8.gctr_rest_loop0
     (buffer, n, offset)
 
 /-- [aes_gcm::aes::armv8::gctr_rest]: loop body 1:
-    Source: 'src/aes/armv8.rs', lines 385:8-388:9 -/
+    Source: 'src/aes/armv8.rs', lines 396:8-399:9 -/
 @[rust_loop_body]
 def aes.armv8.gctr_rest_loop1.body
   (len : Std.Usize) (offset : Std.Usize) (pad : Array Std.U8 16#usize)
@@ -923,7 +942,7 @@ def aes.armv8.gctr_rest_loop1.body
   else ok (done buffer)
 
 /-- [aes_gcm::aes::armv8::gctr_rest]: loop 1:
-    Source: 'src/aes/armv8.rs', lines 385:8-388:9 -/
+    Source: 'src/aes/armv8.rs', lines 396:8-399:9 -/
 @[rust_loop]
 def aes.armv8.gctr_rest_loop1
   (buffer : Slice Std.U8) (len : Std.Usize) (offset : Std.Usize)
@@ -936,7 +955,7 @@ def aes.armv8.gctr_rest_loop1
     (buffer, i)
 
 /-- [aes_gcm::aes::armv8::gctr_rest]:
-    Source: 'src/aes/armv8.rs', lines 358:0-391:1 -/
+    Source: 'src/aes/armv8.rs', lines 369:0-402:1 -/
 def aes.armv8.gctr_rest
   (NR : Std.Usize)
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
@@ -965,7 +984,7 @@ def aes.armv8.gctr_rest
 @[global_simps, irreducible] def ghash.pmull.AGGREGATE : Std.Usize := 8#usize
 
 /-- [aes_gcm::aes::armv8::RUN_BYTES]
-    Source: 'src/aes/armv8.rs', lines 393:0-393:40 -/
+    Source: 'src/aes/armv8.rs', lines 404:0-404:40 -/
 @[global_simps, irreducible]
 def aes.armv8.RUN_BYTES : Result Std.Usize := 16#usize * ghash.pmull.AGGREGATE
 
@@ -1615,7 +1634,7 @@ def ghash.pmull.twisted
   ok { h := a2, swapped := a3 }
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 447:4-450:5 -/
+    Source: 'src/aes/armv8.rs', lines 458:4-461:5 -/
 @[rust_loop_body]
 def aes.armv8.gcm_aes_loop0.body
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -1635,7 +1654,7 @@ def aes.armv8.gcm_aes_loop0.body
   else ok (done rk)
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 447:4-450:5 -/
+    Source: 'src/aes/armv8.rs', lines 458:4-461:5 -/
 @[rust_loop]
 def aes.armv8.gcm_aes_loop0
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -1648,7 +1667,7 @@ def aes.armv8.gcm_aes_loop0
     (rk, i)
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop body 2:
-    Source: 'src/aes/armv8.rs', lines 467:8-472:9 -/
+    Source: 'src/aes/armv8.rs', lines 478:8-483:9 -/
 @[rust_loop_body]
 def aes.armv8.gcm_aes_loop1_loop0.body
   (NR : Std.Usize)
@@ -1672,7 +1691,7 @@ def aes.armv8.gcm_aes_loop1_loop0.body
   else ok (done (n, run))
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop 2:
-    Source: 'src/aes/armv8.rs', lines 467:8-472:9 -/
+    Source: 'src/aes/armv8.rs', lines 478:8-483:9 -/
 @[rust_loop]
 def aes.armv8.gcm_aes_loop1_loop0
   (NR : Std.Usize)
@@ -1687,7 +1706,7 @@ def aes.armv8.gcm_aes_loop1_loop0
     (n, run, k)
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop body 1:
-    Source: 'src/aes/armv8.rs', lines 460:4-477:5 -/
+    Source: 'src/aes/armv8.rs', lines 471:4-488:5 -/
 @[rust_loop_body]
 def aes.armv8.gcm_aes_loop1.body
   (NR : Std.Usize) («open» : Bool)
@@ -1738,7 +1757,7 @@ def aes.armv8.gcm_aes_loop1.body
   else ok (done (buffer, y, offset, n))
 
 /-- [aes_gcm::aes::armv8::gcm_aes]: loop 1:
-    Source: 'src/aes/armv8.rs', lines 460:4-477:5 -/
+    Source: 'src/aes/armv8.rs', lines 471:4-488:5 -/
 @[rust_loop]
 def aes.armv8.gcm_aes_loop1
   (NR : Std.Usize) (buffer : Slice Std.U8) («open» : Bool)
@@ -1756,7 +1775,7 @@ def aes.armv8.gcm_aes_loop1
     (buffer, y, offset, n)
 
 /-- [aes_gcm::aes::armv8::gcm_aes]:
-    Source: 'src/aes/armv8.rs', lines 431:0-497:1 -/
+    Source: 'src/aes/armv8.rs', lines 442:0-508:1 -/
 def aes.armv8.gcm_aes
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
   (powers : Array Std.U128 8#usize) (j0 : Array Std.U8 16#usize)
@@ -1834,7 +1853,7 @@ def aes.armv8.gcm_aes
   ok (tag, buffer2)
 
 /-- [aes_gcm::aes::armv8::gcm]:
-    Source: 'src/aes/armv8.rs', lines 399:0-423:1 -/
+    Source: 'src/aes/armv8.rs', lines 410:0-434:1 -/
 def aes.armv8.gcm
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (powers : Array Std.U128 8#usize) (j0 : Array Std.U8 16#usize)
@@ -1852,7 +1871,7 @@ def aes.armv8.gcm
   | _ => aes.armv8.gcm_aes 14#usize keys powers j0 aad buffer lengths «open»
 
 /-- [aes_gcm::aes::armv8::encrypt_one_aes]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 552:4-555:5 -/
+    Source: 'src/aes/armv8.rs', lines 563:4-566:5 -/
 @[rust_loop_body]
 def aes.armv8.encrypt_one_aes_loop.body
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -1872,7 +1891,7 @@ def aes.armv8.encrypt_one_aes_loop.body
   else ok (done rk)
 
 /-- [aes_gcm::aes::armv8::encrypt_one_aes]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 552:4-555:5 -/
+    Source: 'src/aes/armv8.rs', lines 563:4-566:5 -/
 @[rust_loop]
 def aes.armv8.encrypt_one_aes_loop
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -1885,7 +1904,7 @@ def aes.armv8.encrypt_one_aes_loop
     (rk, i)
 
 /-- [aes_gcm::aes::armv8::encrypt_one_aes]:
-    Source: 'src/aes/armv8.rs', lines 544:0-559:1 -/
+    Source: 'src/aes/armv8.rs', lines 555:0-570:1 -/
 def aes.armv8.encrypt_one_aes
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
   (block : Array Std.U8 16#usize) :
@@ -1901,7 +1920,7 @@ def aes.armv8.encrypt_one_aes
   aes.armv8.store out uxt2
 
 /-- [aes_gcm::aes::armv8::encrypt_one]:
-    Source: 'src/aes/armv8.rs', lines 520:0-535:1 -/
+    Source: 'src/aes/armv8.rs', lines 531:0-546:1 -/
 def aes.armv8.encrypt_one
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (block : Array Std.U8 16#usize) :
@@ -1914,77 +1933,47 @@ def aes.armv8.encrypt_one
   | 10 => aes.armv8.encrypt_one_aes 10#usize keys block
   | _ => aes.armv8.encrypt_one_aes 14#usize keys block
 
-/-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop body 0:
-    Source: 'src/aes/armv8.rs', lines 625:4-628:5 -/
+/-- [aes_gcm::aes::armv8::ctr_group]: loop body 0:
+    Source: 'src/aes/armv8.rs', lines 796:4-800:5 -/
 @[rust_loop_body]
-def aes.armv8.ctr_xor_aes_loop0.body
-  (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
-  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
-  (i : Std.Usize) :
-  Result (ControlFlow ((Array core.core_arch.arm_shared.neon.uint8x16_t
-    15#usize) × Std.Usize) (Array core.core_arch.arm_shared.neon.uint8x16_t
-    15#usize))
-  := do
-  if i <= NR
-  then
-    let a ← Array.index_usize keys i
-    let uxt ← aes.armv8.load a
-    let a1 ← Array.update rk i uxt
-    let i1 ← i + 1#usize
-    ok (cont (a1, i1))
-  else ok (done rk)
-
-/-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop 0:
-    Source: 'src/aes/armv8.rs', lines 625:4-628:5 -/
-@[rust_loop]
-def aes.armv8.ctr_xor_aes_loop0
-  (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
-  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
-  (i : Std.Usize) :
-  Result (Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
-  := do
-  loop
-    (fun (rk1, i1) => aes.armv8.ctr_xor_aes_loop0.body NR keys rk1 i1)
-    (rk, i)
-
-/-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop body 1:
-    Source: 'src/aes/armv8.rs', lines 635:4-639:5 -/
-@[rust_loop_body]
-def aes.armv8.ctr_xor_aes_loop1.body
+def aes.armv8.ctr_group_loop0.body
   {N : Std.Usize} (base : core.core_arch.arm_shared.neon.uint32x4_t)
-  (first : Std.U32) (s : Array core.core_arch.arm_shared.neon.uint8x16_t N)
-  (k : Std.Usize) (step : Std.U32) :
+  (first : Std.U32) (n : Std.U32)
+  (s : Array core.core_arch.arm_shared.neon.uint8x16_t N) (k : Std.Usize)
+  (step : Std.U32) :
   Result (ControlFlow ((Array core.core_arch.arm_shared.neon.uint8x16_t N) ×
     Std.Usize × Std.U32) ((Array core.core_arch.arm_shared.neon.uint8x16_t N)
     × Std.Usize))
   := do
   if k < N
   then
-    let uxt ← aes.armv8.counter_block base first step
+    let i ← lift (core.num.U32.wrapping_add n step)
+    let uxt ← aes.armv8.counter_block base first i
     let a ← Array.update s k uxt
     let k1 ← k + 1#usize
     let step1 ← step + 1#u32
     ok (cont (a, k1, step1))
   else ok (done (s, k))
 
-/-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop 1:
-    Source: 'src/aes/armv8.rs', lines 635:4-639:5 -/
+/-- [aes_gcm::aes::armv8::ctr_group]: loop 0:
+    Source: 'src/aes/armv8.rs', lines 796:4-800:5 -/
 @[rust_loop]
-def aes.armv8.ctr_xor_aes_loop1
+def aes.armv8.ctr_group_loop0
   {N : Std.Usize} (base : core.core_arch.arm_shared.neon.uint32x4_t)
-  (first : Std.U32) (s : Array core.core_arch.arm_shared.neon.uint8x16_t N)
-  (k : Std.Usize) (step : Std.U32) :
+  (first : Std.U32) (n : Std.U32)
+  (s : Array core.core_arch.arm_shared.neon.uint8x16_t N) (k : Std.Usize)
+  (step : Std.U32) :
   Result ((Array core.core_arch.arm_shared.neon.uint8x16_t N) × Std.Usize)
   := do
   loop
-    (fun (s1, k1, step1) => aes.armv8.ctr_xor_aes_loop1.body base first s1 k1
+    (fun (s1, k1, step1) => aes.armv8.ctr_group_loop0.body base first n s1 k1
       step1)
     (s, k, step)
 
-/-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop body 3:
-    Source: 'src/aes/armv8.rs', lines 645:8-648:9 -/
+/-- [aes_gcm::aes::armv8::ctr_group]: loop body 2:
+    Source: 'src/aes/armv8.rs', lines 806:8-809:9 -/
 @[rust_loop_body]
-def aes.armv8.ctr_xor_aes_loop2_loop0.body
+def aes.armv8.ctr_group_loop1_loop0.body
   {N : Std.Usize}
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
   (round : Std.Usize) (s : Array core.core_arch.arm_shared.neon.uint8x16_t N)
@@ -2004,10 +1993,10 @@ def aes.armv8.ctr_xor_aes_loop2_loop0.body
     ok (cont (a, k1))
   else ok (done (s, k))
 
-/-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop 3:
-    Source: 'src/aes/armv8.rs', lines 645:8-648:9 -/
+/-- [aes_gcm::aes::armv8::ctr_group]: loop 2:
+    Source: 'src/aes/armv8.rs', lines 806:8-809:9 -/
 @[rust_loop]
-def aes.armv8.ctr_xor_aes_loop2_loop0
+def aes.armv8.ctr_group_loop1_loop0
   {N : Std.Usize}
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
   (s : Array core.core_arch.arm_shared.neon.uint8x16_t N) (k : Std.Usize)
@@ -2015,13 +2004,13 @@ def aes.armv8.ctr_xor_aes_loop2_loop0
   Result ((Array core.core_arch.arm_shared.neon.uint8x16_t N) × Std.Usize)
   := do
   loop
-    (fun (s1, k1) => aes.armv8.ctr_xor_aes_loop2_loop0.body rk round s1 k1)
+    (fun (s1, k1) => aes.armv8.ctr_group_loop1_loop0.body rk round s1 k1)
     (s, k)
 
-/-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop body 2:
-    Source: 'src/aes/armv8.rs', lines 642:4-650:5 -/
+/-- [aes_gcm::aes::armv8::ctr_group]: loop body 1:
+    Source: 'src/aes/armv8.rs', lines 803:4-811:5 -/
 @[rust_loop_body]
-def aes.armv8.ctr_xor_aes_loop2.body
+def aes.armv8.ctr_group_loop1.body
   (NR : Std.Usize) {N : Std.Usize}
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
   (s : Array core.core_arch.arm_shared.neon.uint8x16_t N) (k : Std.Usize)
@@ -2033,15 +2022,15 @@ def aes.armv8.ctr_xor_aes_loop2.body
   let i ← round + 1#usize
   if i < NR
   then
-    let (s1, k1) ← aes.armv8.ctr_xor_aes_loop2_loop0 rk s 0#usize round
+    let (s1, k1) ← aes.armv8.ctr_group_loop1_loop0 rk s 0#usize round
     let round1 ← round + 1#usize
     ok (cont (s1, k1, round1))
   else ok (done s)
 
-/-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop 2:
-    Source: 'src/aes/armv8.rs', lines 642:4-650:5 -/
+/-- [aes_gcm::aes::armv8::ctr_group]: loop 1:
+    Source: 'src/aes/armv8.rs', lines 803:4-811:5 -/
 @[rust_loop]
-def aes.armv8.ctr_xor_aes_loop2
+def aes.armv8.ctr_group_loop1
   (NR : Std.Usize) {N : Std.Usize}
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
   (s : Array core.core_arch.arm_shared.neon.uint8x16_t N) (k : Std.Usize)
@@ -2049,18 +2038,17 @@ def aes.armv8.ctr_xor_aes_loop2
   Result (Array core.core_arch.arm_shared.neon.uint8x16_t N)
   := do
   loop
-    (fun (s1, k1, round1) => aes.armv8.ctr_xor_aes_loop2.body NR rk s1 k1
-      round1)
+    (fun (s1, k1, round1) => aes.armv8.ctr_group_loop1.body NR rk s1 k1 round1)
     (s, k, round)
 
-/-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop body 4:
-    Source: 'src/aes/armv8.rs', lines 653:4-657:5 -/
+/-- [aes_gcm::aes::armv8::ctr_group]: loop body 3:
+    Source: 'src/aes/armv8.rs', lines 814:4-818:5 -/
 @[rust_loop_body]
-def aes.armv8.ctr_xor_aes_loop3.body
+def aes.armv8.ctr_group_loop2.body
   (NR : Std.Usize) {N : Std.Usize}
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
-  (s : Array core.core_arch.arm_shared.neon.uint8x16_t N) (data : Slice Std.U8)
-  (k : Std.Usize) :
+  (s : Array core.core_arch.arm_shared.neon.uint8x16_t N)
+  (lanes : Slice Std.U8) (k : Std.Usize) :
   Result (ControlFlow ((Slice Std.U8) × Std.Usize) (Slice Std.U8))
   := do
   if k < N
@@ -2072,28 +2060,86 @@ def aes.armv8.ctr_xor_aes_loop3.body
     let uxt3 ← Array.index_usize rk NR
     let pad ← core.core_arch.arm_shared.neon.generated.veorq_u8 uxt2 uxt3
     let i1 ← 16#usize * k
-    let uxt4 ← aes.armv8.load_at data i1
+    let uxt4 ← aes.armv8.load_at lanes i1
     let uxt5 ← core.core_arch.arm_shared.neon.generated.veorq_u8 uxt4 pad
-    let data1 ← aes.armv8.store_at data i1 uxt5
+    let lanes1 ← aes.armv8.store_at lanes i1 uxt5
     let k1 ← k + 1#usize
-    ok (cont (data1, k1))
-  else ok (done data)
+    ok (cont (lanes1, k1))
+  else ok (done lanes)
 
-/-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop 4:
-    Source: 'src/aes/armv8.rs', lines 653:4-657:5 -/
+/-- [aes_gcm::aes::armv8::ctr_group]: loop 3:
+    Source: 'src/aes/armv8.rs', lines 814:4-818:5 -/
 @[rust_loop]
-def aes.armv8.ctr_xor_aes_loop3
-  (NR : Std.Usize) {N : Std.Usize} (data : Slice Std.U8)
+def aes.armv8.ctr_group_loop2
+  (NR : Std.Usize) {N : Std.Usize}
   (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (lanes : Slice Std.U8)
   (s : Array core.core_arch.arm_shared.neon.uint8x16_t N) (k : Std.Usize) :
   Result (Slice Std.U8)
   := do
   loop
-    (fun (data1, k1) => aes.armv8.ctr_xor_aes_loop3.body NR rk s data1 k1)
-    (data, k)
+    (fun (lanes1, k1) => aes.armv8.ctr_group_loop2.body NR rk s lanes1 k1)
+    (lanes, k)
+
+/-- [aes_gcm::aes::armv8::ctr_group]:
+    Source: 'src/aes/armv8.rs', lines 777:0-819:1 -/
+def aes.armv8.ctr_group
+  (NR : Std.Usize) (N : Std.Usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (n : Std.U32) (lanes : Slice Std.U8) :
+  Result (Slice Std.U8)
+  := do
+  massert ((NR = 10#usize) || (NR = 14#usize))
+  let ri ← core.ops.range.RangeInclusive.new 1#usize aes.armv8.CTR_LANES
+  let b ←
+    core.ops.range.RangeInclusive.contains core.cmp.PartialOrdUsize
+      core.cmp.PartialOrdUsize core.cmp.PartialOrdUsize ri N
+  massert b
+  let i := Slice.len lanes
+  let i1 ← 16#usize * N
+  massert (i = i1)
+  let uxt ← core.core_arch.arm_shared.neon.generated.vdupq_n_u8 0#u8
+  let s := Array.repeat N uxt
+  let (s1, k) ← aes.armv8.ctr_group_loop0 base first n s 0#usize 0#u32
+  let s2 ← aes.armv8.ctr_group_loop1 NR rk s1 k 0#usize
+  aes.armv8.ctr_group_loop2 NR rk lanes s2 0#usize
+
+/-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop body 0:
+    Source: 'src/aes/armv8.rs', lines 636:4-639:5 -/
+@[rust_loop_body]
+def aes.armv8.ctr_xor_aes_loop.body
+  (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array core.core_arch.arm_shared.neon.uint8x16_t
+    15#usize) × Std.Usize) (Array core.core_arch.arm_shared.neon.uint8x16_t
+    15#usize))
+  := do
+  if i <= NR
+  then
+    let a ← Array.index_usize keys i
+    let uxt ← aes.armv8.load a
+    let a1 ← Array.update rk i uxt
+    let i1 ← i + 1#usize
+    ok (cont (a1, i1))
+  else ok (done rk)
+
+/-- [aes_gcm::aes::armv8::ctr_xor_aes]: loop 0:
+    Source: 'src/aes/armv8.rs', lines 636:4-639:5 -/
+@[rust_loop]
+def aes.armv8.ctr_xor_aes_loop
+  (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (i : Std.Usize) :
+  Result (Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  := do
+  loop
+    (fun (rk1, i1) => aes.armv8.ctr_xor_aes_loop.body NR keys rk1 i1)
+    (rk, i)
 
 /-- [aes_gcm::aes::armv8::ctr_xor_aes]:
-    Source: 'src/aes/armv8.rs', lines 609:0-658:1 -/
+    Source: 'src/aes/armv8.rs', lines 620:0-643:1 -/
 def aes.armv8.ctr_xor_aes
   (NR : Std.Usize) (N : Std.Usize)
   (keys : Array (Array Std.U8 16#usize) 15#usize)
@@ -2111,7 +2157,7 @@ def aes.armv8.ctr_xor_aes
   massert (i = i1)
   let uxt ← core.core_arch.arm_shared.neon.generated.vdupq_n_u8 0#u8
   let rk := Array.repeat 15#usize uxt
-  let rk1 ← aes.armv8.ctr_xor_aes_loop0 NR keys rk 0#usize
+  let rk1 ← aes.armv8.ctr_xor_aes_loop NR keys rk 0#usize
   let uxt1 ← aes.armv8.load counter
   let base ←
     core.core_arch.arm_shared.neon.generated.vreinterpretq_u32_u8 uxt1
@@ -2121,13 +2167,10 @@ def aes.armv8.ctr_xor_aes
   let i5 ← Array.index_usize counter 15#usize
   let first ←
     lift (core.num.U32.from_be_bytes (Array.make 4#usize [ i2, i3, i4, i5 ]))
-  let s := Array.repeat N uxt
-  let (s1, k) ← aes.armv8.ctr_xor_aes_loop1 base first s 0#usize 0#u32
-  let s2 ← aes.armv8.ctr_xor_aes_loop2 NR rk1 s1 k 0#usize
-  aes.armv8.ctr_xor_aes_loop3 NR data rk1 s2 0#usize
+  aes.armv8.ctr_group NR N rk1 base first 0#u32 data
 
 /-- [aes_gcm::aes::armv8::ctr_xor_rounds]:
-    Source: 'src/aes/armv8.rs', lines 583:0-600:1 -/
+    Source: 'src/aes/armv8.rs', lines 594:0-611:1 -/
 def aes.armv8.ctr_xor_rounds
   (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
   (counter : Array Std.U8 16#usize) (data : Slice Std.U8) :
@@ -2150,7 +2193,7 @@ def aes.armv8.ctr_xor_rounds
   | _ => aes.armv8.ctr_xor_aes NR 4#usize keys counter data
 
 /-- [aes_gcm::aes::armv8::ctr_xor]:
-    Source: 'src/aes/armv8.rs', lines 562:0-580:1 -/
+    Source: 'src/aes/armv8.rs', lines 573:0-591:1 -/
 def aes.armv8.ctr_xor
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (counter : Array Std.U8 16#usize) (data : Slice Std.U8) :
@@ -2162,6 +2205,220 @@ def aes.armv8.ctr_xor
   match rounds.val with
   | 10 => aes.armv8.ctr_xor_rounds 10#usize keys counter data
   | _ => aes.armv8.ctr_xor_rounds 14#usize keys counter data
+
+/-- [aes_gcm::aes::armv8::ctr_half]:
+    Source: 'src/aes/armv8.rs', lines 749:0-768:1 -/
+def aes.armv8.ctr_half
+  (NR : Std.Usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (n : Std.U32) (buffer : Slice Std.U8) (offset : Std.Usize) :
+  Result ((Std.Usize × Std.U32) × (Slice Std.U8))
+  := do
+  let i := Slice.len buffer
+  let i1 ← i - offset
+  let i2 ← aes.armv8.HALF_LANES
+  let i3 ← 16#usize * i2
+  if i1 >= i3
+  then
+    let i4 ← 16#usize * i2
+    let i5 ← offset + i4
+    let (s, index_mut_back) ←
+      core.slice.index.Slice.index_mut
+        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) buffer
+        { start := offset, «end» := i5 }
+    let s1 ← aes.armv8.ctr_group NR 4#usize rk base first n s
+    let i6 ← 16#usize * i2
+    let i7 ← offset + i6
+    let i8 ← aes.armv8.HALF_STEP
+    let i9 ← lift (core.num.U32.wrapping_add n i8)
+    let buffer1 := index_mut_back s1
+    ok ((i7, i9), buffer1)
+  else ok ((offset, n), buffer)
+
+/-- [aes_gcm::aes::armv8::ctr_blocks]: loop body 0:
+    Source: 'src/aes/armv8.rs', lines 720:4-730:5 -/
+@[rust_loop_body]
+def aes.armv8.ctr_blocks_loop0.body
+  (NR : Std.Usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (len : Std.Usize) (buffer : Slice Std.U8) (offset : Std.Usize) (n : Std.U32)
+  :
+  Result (ControlFlow ((Slice Std.U8) × Std.Usize × Std.U32) ((Slice Std.U8)
+    × Std.Usize × Std.U32))
+  := do
+  let i ← len - offset
+  let i1 ← 16#usize * aes.armv8.CTR_LANES
+  if i >= i1
+  then
+    let i2 ← offset + i1
+    let (s, index_mut_back) ←
+      core.slice.index.Slice.index_mut
+        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) buffer
+        { start := offset, «end» := i2 }
+    let s1 ← aes.armv8.ctr_group NR 8#usize rk base first n s
+    let n1 ← lift (core.num.U32.wrapping_add n aes.armv8.CTR_STEP)
+    let offset1 ← offset + i1
+    let buffer1 := index_mut_back s1
+    ok (cont (buffer1, offset1, n1))
+  else ok (done (buffer, offset, n))
+
+/-- [aes_gcm::aes::armv8::ctr_blocks]: loop 0:
+    Source: 'src/aes/armv8.rs', lines 720:4-730:5 -/
+@[rust_loop]
+def aes.armv8.ctr_blocks_loop0
+  (NR : Std.Usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (buffer : Slice Std.U8) (len : Std.Usize) (offset : Std.Usize) (n : Std.U32)
+  :
+  Result ((Slice Std.U8) × Std.Usize × Std.U32)
+  := do
+  loop
+    (fun (buffer1, offset1, n1) => aes.armv8.ctr_blocks_loop0.body NR rk base
+      first len buffer1 offset1 n1)
+    (buffer, offset, n)
+
+/-- [aes_gcm::aes::armv8::ctr_blocks]: loop body 1:
+    Source: 'src/aes/armv8.rs', lines 735:4-739:5 -/
+@[rust_loop_body]
+def aes.armv8.ctr_blocks_loop1.body
+  (NR : Std.Usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (len : Std.Usize) (buffer : Slice Std.U8) (offset : Std.Usize) (n : Std.U32)
+  :
+  Result (ControlFlow ((Slice Std.U8) × Std.Usize × Std.U32) ((Slice Std.U8)
+    × Std.Usize × Std.U32))
+  := do
+  let i ← len - offset
+  if i >= 16#usize
+  then
+    let i1 ← offset + 16#usize
+    let (s, index_mut_back) ←
+      core.slice.index.Slice.index_mut
+        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) buffer
+        { start := offset, «end» := i1 }
+    let s1 ← aes.armv8.ctr_group NR 1#usize rk base first n s
+    let n1 ← lift (core.num.U32.wrapping_add n 1#u32)
+    let buffer1 := index_mut_back s1
+    ok (cont (buffer1, i1, n1))
+  else ok (done (buffer, offset, n))
+
+/-- [aes_gcm::aes::armv8::ctr_blocks]: loop 1:
+    Source: 'src/aes/armv8.rs', lines 735:4-739:5 -/
+@[rust_loop]
+def aes.armv8.ctr_blocks_loop1
+  (NR : Std.Usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (buffer : Slice Std.U8) (len : Std.Usize) (offset : Std.Usize) (n : Std.U32)
+  :
+  Result ((Slice Std.U8) × Std.Usize × Std.U32)
+  := do
+  loop
+    (fun (buffer1, offset1, n1) => aes.armv8.ctr_blocks_loop1.body NR rk base
+      first len buffer1 offset1 n1)
+    (buffer, offset, n)
+
+/-- [aes_gcm::aes::armv8::ctr_blocks]:
+    Source: 'src/aes/armv8.rs', lines 709:0-741:1 -/
+def aes.armv8.ctr_blocks
+  (NR : Std.Usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (base : core.core_arch.arm_shared.neon.uint32x4_t) (first : Std.U32)
+  (start : Std.U32) (buffer : Slice Std.U8) :
+  Result ((Std.Usize × Std.U32) × (Slice Std.U8))
+  := do
+  let len := Slice.len buffer
+  let (buffer1, offset, n) ←
+    aes.armv8.ctr_blocks_loop0 NR rk base first buffer len 0#usize start
+  let ((half, after), buffer2) ←
+    aes.armv8.ctr_half NR rk base first n buffer1 offset
+  let (buffer3, offset1, n1) ←
+    aes.armv8.ctr_blocks_loop1 NR rk base first buffer2 len half after
+  ok ((offset1, n1), buffer3)
+
+/-- [aes_gcm::aes::armv8::ctr_run_aes]: loop body 0:
+    Source: 'src/aes/armv8.rs', lines 685:4-688:5 -/
+@[rust_loop_body]
+def aes.armv8.ctr_run_aes_loop.body
+  (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array core.core_arch.arm_shared.neon.uint8x16_t
+    15#usize) × Std.Usize) (Array core.core_arch.arm_shared.neon.uint8x16_t
+    15#usize))
+  := do
+  if i <= NR
+  then
+    let a ← Array.index_usize keys i
+    let uxt ← aes.armv8.load a
+    let a1 ← Array.update rk i uxt
+    let i1 ← i + 1#usize
+    ok (cont (a1, i1))
+  else ok (done rk)
+
+/-- [aes_gcm::aes::armv8::ctr_run_aes]: loop 0:
+    Source: 'src/aes/armv8.rs', lines 685:4-688:5 -/
+@[rust_loop]
+def aes.armv8.ctr_run_aes_loop
+  (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
+  (rk : Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  (i : Std.Usize) :
+  Result (Array core.core_arch.arm_shared.neon.uint8x16_t 15#usize)
+  := do
+  loop
+    (fun (rk1, i1) => aes.armv8.ctr_run_aes_loop.body NR keys rk1 i1)
+    (rk, i)
+
+/-- [aes_gcm::aes::armv8::ctr_run_aes]:
+    Source: 'src/aes/armv8.rs', lines 673:0-701:1 -/
+def aes.armv8.ctr_run_aes
+  (NR : Std.Usize) (keys : Array (Array Std.U8 16#usize) 15#usize)
+  (counter : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
+  Result ((Array Std.U8 16#usize) × (Slice Std.U8))
+  := do
+  massert ((NR = 10#usize) || (NR = 14#usize))
+  let uxt ← core.core_arch.arm_shared.neon.generated.vdupq_n_u8 0#u8
+  let rk := Array.repeat 15#usize uxt
+  let rk1 ← aes.armv8.ctr_run_aes_loop NR keys rk 0#usize
+  let uxt1 ← aes.armv8.load counter
+  let base ←
+    core.core_arch.arm_shared.neon.generated.vreinterpretq_u32_u8 uxt1
+  let i ← Array.index_usize counter 12#usize
+  let i1 ← Array.index_usize counter 13#usize
+  let i2 ← Array.index_usize counter 14#usize
+  let i3 ← Array.index_usize counter 15#usize
+  let first ←
+    lift (core.num.U32.from_be_bytes (Array.make 4#usize [ i, i1, i2, i3 ]))
+  let ((offset, n), buffer1) ←
+    aes.armv8.ctr_blocks NR rk1 base first 0#u32 buffer
+  let pad := Array.repeat 16#usize 0#u8
+  let i4 := Slice.len buffer1
+  if offset < i4
+  then
+    let uxt2 ← aes.armv8.counter_block base first n
+    let uxt3 ← aes.armv8.encrypt_block NR rk1 uxt2
+    let pad1 ← aes.armv8.store pad uxt3
+    let buffer2 ← aes.armv8.xor_tail buffer1 offset pad1
+    ok (pad1, buffer2)
+  else ok (pad, buffer1)
+
+/-- [aes_gcm::aes::armv8::ctr_run]:
+    Source: 'src/aes/armv8.rs', lines 646:0-666:1 -/
+def aes.armv8.ctr_run
+  (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
+  (counter : Array Std.U8 16#usize) (buffer : Slice Std.U8) :
+  Result ((Array Std.U8 16#usize) × (Slice Std.U8))
+  := do
+  let b ← aes.armv8.available
+  massert b
+  massert ((rounds = 10#usize) || (rounds = 14#usize))
+  match rounds.val with
+  | 10 => aes.armv8.ctr_run_aes 10#usize keys counter buffer
+  | _ => aes.armv8.ctr_run_aes 14#usize keys counter buffer
 
 /-- [aes_gcm::aes::bitsliced::spread]:
     Source: 'src/aes/bitsliced.rs', lines 4:0-8:1 -/
@@ -3494,7 +3751,7 @@ def ctr.Ctr.accelerated
   ok true
 
 /-- [aes_gcm::ctr::xor_octets]: loop body 0:
-    Source: 'src/ctr.rs', lines 578:4-581:5 -/
+    Source: 'src/ctr.rs', lines 591:4-594:5 -/
 @[rust_loop_body]
 def ctr.xor_octets_loop.body
   (keys : Slice Std.U8) (octets : Slice Std.U8) (i : Std.Usize) :
@@ -3516,7 +3773,7 @@ def ctr.xor_octets_loop.body
   else ok (done octets)
 
 /-- [aes_gcm::ctr::xor_octets]: loop 0:
-    Source: 'src/ctr.rs', lines 578:4-581:5 -/
+    Source: 'src/ctr.rs', lines 591:4-594:5 -/
 @[rust_loop]
 def ctr.xor_octets_loop
   (octets : Slice Std.U8) (keys : Slice Std.U8) (i : Std.Usize) :
@@ -3527,14 +3784,14 @@ def ctr.xor_octets_loop
     (octets, i)
 
 /-- [aes_gcm::ctr::xor_octets]:
-    Source: 'src/ctr.rs', lines 575:0-582:1 -/
+    Source: 'src/ctr.rs', lines 588:0-595:1 -/
 @[reducible]
 def ctr.xor_octets
   (octets : Slice Std.U8) (keys : Slice Std.U8) : Result (Slice Std.U8) := do
   ctr.xor_octets_loop octets keys 0#usize
 
 /-- [aes_gcm::ctr::xor_words]: loop body 0:
-    Source: 'src/ctr.rs', lines 565:4-568:5 -/
+    Source: 'src/ctr.rs', lines 578:4-581:5 -/
 @[rust_loop_body]
 def ctr.xor_words_loop.body
   (keys : Slice (Array Std.U8 8#usize)) (words : Slice (Array Std.U8 8#usize))
@@ -3561,7 +3818,7 @@ def ctr.xor_words_loop.body
   else ok (done words)
 
 /-- [aes_gcm::ctr::xor_words]: loop 0:
-    Source: 'src/ctr.rs', lines 565:4-568:5 -/
+    Source: 'src/ctr.rs', lines 578:4-581:5 -/
 @[rust_loop]
 def ctr.xor_words_loop
   (words : Slice (Array Std.U8 8#usize)) (keys : Slice (Array Std.U8 8#usize))
@@ -3573,7 +3830,7 @@ def ctr.xor_words_loop
     (words, i)
 
 /-- [aes_gcm::ctr::xor_words]:
-    Source: 'src/ctr.rs', lines 562:0-569:1 -/
+    Source: 'src/ctr.rs', lines 575:0-582:1 -/
 @[reducible]
 def ctr.xor_words
   (words : Slice (Array Std.U8 8#usize)) (keys : Slice (Array Std.U8 8#usize))
@@ -3583,7 +3840,7 @@ def ctr.xor_words
   ctr.xor_words_loop words keys 0#usize
 
 /-- [aes_gcm::ctr::xor]:
-    Source: 'src/ctr.rs', lines 551:0-556:1 -/
+    Source: 'src/ctr.rs', lines 564:0-569:1 -/
 def ctr.xor
   (data : Slice Std.U8) (keystream : Slice Std.U8) :
   Result (Slice Std.U8)
@@ -3607,7 +3864,7 @@ def ctr.xor
   ok (as_chunks_mut_back (words1, rest1))
 
 /-- [aes_gcm::ctr::armv8_tail]:
-    Source: 'src/ctr.rs', lines 381:0-398:1 -/
+    Source: 'src/ctr.rs', lines 394:0-411:1 -/
 def ctr.armv8_tail
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (pad : Array Std.U8 16#usize) (used : Std.U8) (counter : Std.U128)
@@ -3633,7 +3890,7 @@ def ctr.armv8_tail
   ok (pad1, used1, counter1, tail1)
 
 /-- [aes_gcm::ctr::armv8_four::{impl core::ops::function::FnMut<(usize,), [u8; 16usize]> for aes_gcm::ctr::armv8_four::{closure}<'_0>}::call_mut]:
-    Source: 'src/ctr.rs', lines 365:29-365:76 -/
+    Source: 'src/ctr.rs', lines 378:29-378:76 -/
 def
   ctr.armv8_four.closure.Insts.CoreOpsFunctionFnMutTupleUsizeArrayU816.call_mut
   (c : ctr.armv8_four.closure) (tupled_args : Std.Usize) :
@@ -3645,7 +3902,7 @@ def
   ok (a, c)
 
 /-- [aes_gcm::ctr::armv8_four::{impl core::ops::function::FnOnce<(usize,), [u8; 16usize]> for aes_gcm::ctr::armv8_four::{closure}<'_0>}::call_once]:
-    Source: 'src/ctr.rs', lines 365:29-365:76 -/
+    Source: 'src/ctr.rs', lines 378:29-378:76 -/
 def
   ctr.armv8_four.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeArrayU816.call_once
   (c : ctr.armv8_four.closure) (i : Std.Usize) :
@@ -3657,7 +3914,7 @@ def
   ok a
 
 /-- Trait implementation: [aes_gcm::ctr::armv8_four::{impl core::ops::function::FnOnce<(usize,), [u8; 16usize]> for aes_gcm::ctr::armv8_four::{closure}<'_0>}]
-    Source: 'src/ctr.rs', lines 365:29-365:76 -/
+    Source: 'src/ctr.rs', lines 378:29-378:76 -/
 @[reducible]
 def ctr.armv8_four.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeArrayU816 :
   core.ops.function.FnOnce ctr.armv8_four.closure Std.Usize (Array Std.U8
@@ -3667,7 +3924,7 @@ def ctr.armv8_four.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeArrayU816 :
 }
 
 /-- Trait implementation: [aes_gcm::ctr::armv8_four::{impl core::ops::function::FnMut<(usize,), [u8; 16usize]> for aes_gcm::ctr::armv8_four::{closure}<'_0>}]
-    Source: 'src/ctr.rs', lines 365:29-365:76 -/
+    Source: 'src/ctr.rs', lines 378:29-378:76 -/
 @[reducible]
 def ctr.armv8_four.closure.Insts.CoreOpsFunctionFnMutTupleUsizeArrayU816 :
   core.ops.function.FnMut ctr.armv8_four.closure Std.Usize (Array Std.U8
@@ -3679,12 +3936,12 @@ def ctr.armv8_four.closure.Insts.CoreOpsFunctionFnMutTupleUsizeArrayU816 :
 }
 
 /-- [aes_gcm::ctr::FOUR_BYTES]
-    Source: 'src/ctr.rs', lines 349:0-349:42 -/
+    Source: 'src/ctr.rs', lines 362:0-362:42 -/
 @[global_simps, irreducible]
 def ctr.FOUR_BYTES : Result Std.Usize := 4#usize * ctr.BLOCK_BYTES
 
 /-- [aes_gcm::ctr::armv8_four]:
-    Source: 'src/ctr.rs', lines 352:0-378:1 -/
+    Source: 'src/ctr.rs', lines 365:0-391:1 -/
 def ctr.armv8_four
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (pad : Array Std.U8 16#usize) (used : Std.U8) (counter : Std.U128)
@@ -3740,7 +3997,7 @@ def ctr.armv8_four
   ok (pad1, used1, counter1, rest1)
 
 /-- [aes_gcm::ctr::armv8_one]:
-    Source: 'src/ctr.rs', lines 298:0-303:1 -/
+    Source: 'src/ctr.rs', lines 311:0-316:1 -/
 def ctr.armv8_one
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (counter : Std.U128) (block : Slice Std.U8) :
@@ -3758,7 +4015,7 @@ def ctr.armv8_one
   ok block1
 
 /-- [aes_gcm::ctr::armv8_whole]: loop body 0:
-    Source: 'src/ctr.rs', lines 316:4-345:5 -/
+    Source: 'src/ctr.rs', lines 329:4-358:5 -/
 @[rust_loop_body]
 def ctr.armv8_whole_loop.body
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
@@ -3834,7 +4091,7 @@ def ctr.armv8_whole_loop.body
                        back s1, counter1, later))
 
 /-- [aes_gcm::ctr::armv8_whole]: loop 0:
-    Source: 'src/ctr.rs', lines 316:4-345:5 -/
+    Source: 'src/ctr.rs', lines 329:4-358:5 -/
 @[rust_loop]
 def ctr.armv8_whole_loop
   (back : Slice Std.U8 → Slice Std.U8)
@@ -3848,7 +4105,7 @@ def ctr.armv8_whole_loop
     (back, counter, whole)
 
 /-- [aes_gcm::ctr::armv8_whole]:
-    Source: 'src/ctr.rs', lines 306:0-346:1 -/
+    Source: 'src/ctr.rs', lines 319:0-359:1 -/
 def ctr.armv8_whole
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (counter : Std.U128) (whole : Slice Std.U8) :
@@ -3860,7 +4117,7 @@ def ctr.armv8_whole
   ctr.armv8_whole_loop (fun s => s) keys rounds counter whole
 
 /-- [aes_gcm::ctr::xor_buffered]:
-    Source: 'src/ctr.rs', lines 281:0-295:1 -/
+    Source: 'src/ctr.rs', lines 294:0-308:1 -/
 def ctr.xor_buffered
   (pad : Array Std.U8 16#usize) (used : Std.U8) (data : Slice Std.U8) :
   Result ((Slice Std.U8) × (Slice Std.U8 → Slice Std.U8) × Std.U8)
@@ -3901,7 +4158,7 @@ def ctr.xor_buffered
       ok (rest, back'a, used1)
 
 /-- [aes_gcm::ctr::apply_armv8]:
-    Source: 'src/ctr.rs', lines 245:0-278:1 -/
+    Source: 'src/ctr.rs', lines 245:0-291:1 -/
 def ctr.apply_armv8
   (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
   (pad : Array Std.U8 16#usize) (used : Std.U8) (counter : Std.U128)
@@ -3929,96 +4186,115 @@ def ctr.apply_armv8
         if b1
         then
           let i4 := Slice.len rest
-          let short ←
-            if i4 > ctr.BLOCK_BYTES
-            then let i5 := Slice.len rest
-                 ok (i5 < i2)
-            else ok false
-          if short
+          let i5 ← core.num.Usize.div_ceil i4 ctr.BLOCK_BYTES
+          let blocks ← lift (UScalar.cast .U128 i5)
+          let i6 := Slice.len rest
+          if i6 > ctr.BLOCK_BYTES
           then
-            let i5 := Slice.len rest
-            let b2 ← core.num.Usize.is_multiple_of i5 ctr.BLOCK_BYTES
-            if b2
+            let i7 ← ctr.LOW_WORD_BLOCKS
+            let i8 ← counter % i7
+            let i9 ← i8 + blocks
+            if i9 <= i7
             then
-              let i6 := Slice.len rest
-              let tail_len ← i6 % ctr.BLOCK_BYTES
-              let i7 := Slice.len rest
-              let i8 ← i7 - tail_len
-              let ((whole, tail), split_at_mut_back) ←
-                core.slice.Slice.split_at_mut rest i8
-              let (counter1, whole1) ←
-                ctr.armv8_whole keys rounds counter whole
-              let b3 ← core.slice.Slice.is_empty tail
-              if b3
-              then
-                let rest1 := split_at_mut_back (whole1, tail)
-                let data1 := xor_buffered_back rest1
-                ok (pad, used1, counter1, data1)
-              else
-                let (pad1, used2, counter2, tail1) ←
-                  ctr.armv8_tail keys rounds pad used1 counter1 tail
-                let rest1 := split_at_mut_back (whole1, tail1)
-                let data1 := xor_buffered_back rest1
-                ok (pad1, used2, counter2, data1)
-            else
-              let (pad1, used2, counter1, rest1) ←
-                ctr.armv8_four keys rounds pad used1 counter rest
+              let a ← lift (core.num.U128.to_be_bytes counter)
+              let (next, rest1) ← aes.armv8.ctr_run keys rounds a rest
+              let i10 := Slice.len rest1
+              let tail_len ← i10 % ctr.BLOCK_BYTES
+              let (pad1, used2) ←
+                if tail_len != 0#usize
+                then
+                  do
+                  let left ←
+                    U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
+                      tail_len
+                  let b2 ← core.result.Result.is_ok left
+                  massert b2
+                  let used3 ←
+                    core.result.Result.unwrap_or_default core.default.DefaultU8
+                      left
+                  ok (next, used3)
+                else ok (pad, used1)
+              let counter1 ← lift (core.num.U128.wrapping_add counter blocks)
               let data1 := xor_buffered_back rest1
               ok (pad1, used2, counter1, data1)
-          else
-            let i5 := Slice.len rest
-            let tail_len ← i5 % ctr.BLOCK_BYTES
-            let i6 := Slice.len rest
-            let i7 ← i6 - tail_len
-            let ((whole, tail), split_at_mut_back) ←
-              core.slice.Slice.split_at_mut rest i7
-            let (counter1, whole1) ←
-              ctr.armv8_whole keys rounds counter whole
-            let b2 ← core.slice.Slice.is_empty tail
-            if b2
-            then
-              let rest1 := split_at_mut_back (whole1, tail)
-              let data1 := xor_buffered_back rest1
-              ok (pad, used1, counter1, data1)
             else
-              let (pad1, used2, counter2, tail1) ←
-                ctr.armv8_tail keys rounds pad used1 counter1 tail
-              let rest1 := split_at_mut_back (whole1, tail1)
-              let data1 := xor_buffered_back rest1
-              ok (pad1, used2, counter2, data1)
-        else
-          let i4 := Slice.len rest
-          let i5 ← i4 / ctr.BLOCK_BYTES
-          let blocks ← lift (UScalar.cast .U128 i5)
-          let i6 ← ctr.LOW_WORD_BLOCKS
-          let i7 ← counter % i6
-          let i8 ← i7 + blocks
-          if i8 <= i6
-          then
-            let a ← lift (core.num.U128.to_be_bytes counter)
-            let rest1 ← aes.armv8.ctr_xor keys rounds a rest
-            let counter1 ← lift (core.num.U128.wrapping_add counter blocks)
-            let data1 := xor_buffered_back rest1
-            ok (pad, used1, counter1, data1)
-          else
-            let i9 := Slice.len rest
-            let short ←
-              if i9 > ctr.BLOCK_BYTES
-              then let i10 := Slice.len rest
-                   ok (i10 < i2)
-              else ok false
-            if short
-            then
               let i10 := Slice.len rest
-              let b2 ← core.num.Usize.is_multiple_of i10 ctr.BLOCK_BYTES
-              if b2
+              let short ←
+                if i10 > ctr.BLOCK_BYTES
+                then let i11 := Slice.len rest
+                     ok (i11 < i2)
+                else ok false
+              if short
               then
+                let i11 := Slice.len rest
+                let b2 ← core.num.Usize.is_multiple_of i11 ctr.BLOCK_BYTES
+                if b2
+                then
+                  let i12 := Slice.len rest
+                  let tail_len ← i12 % ctr.BLOCK_BYTES
+                  let i13 := Slice.len rest
+                  let i14 ← i13 - tail_len
+                  let ((whole, tail), split_at_mut_back) ←
+                    core.slice.Slice.split_at_mut rest i14
+                  let (counter1, whole1) ←
+                    ctr.armv8_whole keys rounds counter whole
+                  let b3 ← core.slice.Slice.is_empty tail
+                  if b3
+                  then
+                    let rest1 := split_at_mut_back (whole1, tail)
+                    let data1 := xor_buffered_back rest1
+                    ok (pad, used1, counter1, data1)
+                  else
+                    let (pad1, used2, counter2, tail1) ←
+                      ctr.armv8_tail keys rounds pad used1 counter1 tail
+                    let rest1 := split_at_mut_back (whole1, tail1)
+                    let data1 := xor_buffered_back rest1
+                    ok (pad1, used2, counter2, data1)
+                else
+                  let (pad1, used2, counter1, rest1) ←
+                    ctr.armv8_four keys rounds pad used1 counter rest
+                  let data1 := xor_buffered_back rest1
+                  ok (pad1, used2, counter1, data1)
+              else
                 let i11 := Slice.len rest
                 let tail_len ← i11 % ctr.BLOCK_BYTES
                 let i12 := Slice.len rest
                 let i13 ← i12 - tail_len
                 let ((whole, tail), split_at_mut_back) ←
                   core.slice.Slice.split_at_mut rest i13
+                let (counter1, whole1) ←
+                  ctr.armv8_whole keys rounds counter whole
+                let b2 ← core.slice.Slice.is_empty tail
+                if b2
+                then
+                  let rest1 := split_at_mut_back (whole1, tail)
+                  let data1 := xor_buffered_back rest1
+                  ok (pad, used1, counter1, data1)
+                else
+                  let (pad1, used2, counter2, tail1) ←
+                    ctr.armv8_tail keys rounds pad used1 counter1 tail
+                  let rest1 := split_at_mut_back (whole1, tail1)
+                  let data1 := xor_buffered_back rest1
+                  ok (pad1, used2, counter2, data1)
+          else
+            let i7 := Slice.len rest
+            let short ←
+              if i7 > ctr.BLOCK_BYTES
+              then let i8 := Slice.len rest
+                   ok (i8 < i2)
+              else ok false
+            if short
+            then
+              let i8 := Slice.len rest
+              let b2 ← core.num.Usize.is_multiple_of i8 ctr.BLOCK_BYTES
+              if b2
+              then
+                let i9 := Slice.len rest
+                let tail_len ← i9 % ctr.BLOCK_BYTES
+                let i10 := Slice.len rest
+                let i11 ← i10 - tail_len
+                let ((whole, tail), split_at_mut_back) ←
+                  core.slice.Slice.split_at_mut rest i11
                 let (counter1, whole1) ←
                   ctr.armv8_whole keys rounds counter whole
                 let b3 ← core.slice.Slice.is_empty tail
@@ -4039,12 +4315,12 @@ def ctr.apply_armv8
                 let data1 := xor_buffered_back rest1
                 ok (pad1, used2, counter1, data1)
             else
-              let i10 := Slice.len rest
-              let tail_len ← i10 % ctr.BLOCK_BYTES
-              let i11 := Slice.len rest
-              let i12 ← i11 - tail_len
+              let i8 := Slice.len rest
+              let tail_len ← i8 % ctr.BLOCK_BYTES
+              let i9 := Slice.len rest
+              let i10 ← i9 - tail_len
               let ((whole, tail), split_at_mut_back) ←
-                core.slice.Slice.split_at_mut rest i12
+                core.slice.Slice.split_at_mut rest i10
               let (counter1, whole1) ←
                 ctr.armv8_whole keys rounds counter whole
               let b2 ← core.slice.Slice.is_empty tail
@@ -4059,29 +4335,437 @@ def ctr.apply_armv8
                 let rest1 := split_at_mut_back (whole1, tail1)
                 let data1 := xor_buffered_back rest1
                 ok (pad1, used2, counter2, data1)
+        else
+          let i4 := Slice.len rest
+          let i5 ← i4 / ctr.BLOCK_BYTES
+          let blocks ← lift (UScalar.cast .U128 i5)
+          let i6 ← ctr.LOW_WORD_BLOCKS
+          let i7 ← counter % i6
+          let i8 ← i7 + blocks
+          if i8 <= i6
+          then
+            let a ← lift (core.num.U128.to_be_bytes counter)
+            let rest1 ← aes.armv8.ctr_xor keys rounds a rest
+            let counter1 ← lift (core.num.U128.wrapping_add counter blocks)
+            let data1 := xor_buffered_back rest1
+            ok (pad, used1, counter1, data1)
+          else
+            let i9 := Slice.len rest
+            let i10 ← core.num.Usize.div_ceil i9 ctr.BLOCK_BYTES
+            let blocks1 ← lift (UScalar.cast .U128 i10)
+            let i11 := Slice.len rest
+            if i11 > ctr.BLOCK_BYTES
+            then
+              let i12 ← counter % i6
+              let i13 ← i12 + blocks1
+              if i13 <= i6
+              then
+                let a ← lift (core.num.U128.to_be_bytes counter)
+                let (next, rest1) ← aes.armv8.ctr_run keys rounds a rest
+                let i14 := Slice.len rest1
+                let tail_len ← i14 % ctr.BLOCK_BYTES
+                let (pad1, used2) ←
+                  if tail_len != 0#usize
+                  then
+                    do
+                    let left ←
+                      U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
+                        tail_len
+                    let b2 ← core.result.Result.is_ok left
+                    massert b2
+                    let used3 ←
+                      core.result.Result.unwrap_or_default
+                        core.default.DefaultU8 left
+                    ok (next, used3)
+                  else ok (pad, used1)
+                let counter1 ←
+                  lift (core.num.U128.wrapping_add counter blocks1)
+                let data1 := xor_buffered_back rest1
+                ok (pad1, used2, counter1, data1)
+              else
+                let i14 := Slice.len rest
+                let short ←
+                  if i14 > ctr.BLOCK_BYTES
+                  then let i15 := Slice.len rest
+                       ok (i15 < i2)
+                  else ok false
+                if short
+                then
+                  let i15 := Slice.len rest
+                  let b2 ← core.num.Usize.is_multiple_of i15 ctr.BLOCK_BYTES
+                  if b2
+                  then
+                    let i16 := Slice.len rest
+                    let tail_len ← i16 % ctr.BLOCK_BYTES
+                    let i17 := Slice.len rest
+                    let i18 ← i17 - tail_len
+                    let ((whole, tail), split_at_mut_back) ←
+                      core.slice.Slice.split_at_mut rest i18
+                    let (counter1, whole1) ←
+                      ctr.armv8_whole keys rounds counter whole
+                    let b3 ← core.slice.Slice.is_empty tail
+                    if b3
+                    then
+                      let rest1 := split_at_mut_back (whole1, tail)
+                      let data1 := xor_buffered_back rest1
+                      ok (pad, used1, counter1, data1)
+                    else
+                      let (pad1, used2, counter2, tail1) ←
+                        ctr.armv8_tail keys rounds pad used1 counter1 tail
+                      let rest1 := split_at_mut_back (whole1, tail1)
+                      let data1 := xor_buffered_back rest1
+                      ok (pad1, used2, counter2, data1)
+                  else
+                    let (pad1, used2, counter1, rest1) ←
+                      ctr.armv8_four keys rounds pad used1 counter rest
+                    let data1 := xor_buffered_back rest1
+                    ok (pad1, used2, counter1, data1)
+                else
+                  let i15 := Slice.len rest
+                  let tail_len ← i15 % ctr.BLOCK_BYTES
+                  let i16 := Slice.len rest
+                  let i17 ← i16 - tail_len
+                  let ((whole, tail), split_at_mut_back) ←
+                    core.slice.Slice.split_at_mut rest i17
+                  let (counter1, whole1) ←
+                    ctr.armv8_whole keys rounds counter whole
+                  let b2 ← core.slice.Slice.is_empty tail
+                  if b2
+                  then
+                    let rest1 := split_at_mut_back (whole1, tail)
+                    let data1 := xor_buffered_back rest1
+                    ok (pad, used1, counter1, data1)
+                  else
+                    let (pad1, used2, counter2, tail1) ←
+                      ctr.armv8_tail keys rounds pad used1 counter1 tail
+                    let rest1 := split_at_mut_back (whole1, tail1)
+                    let data1 := xor_buffered_back rest1
+                    ok (pad1, used2, counter2, data1)
+            else
+              let i12 := Slice.len rest
+              let short ←
+                if i12 > ctr.BLOCK_BYTES
+                then let i13 := Slice.len rest
+                     ok (i13 < i2)
+                else ok false
+              if short
+              then
+                let i13 := Slice.len rest
+                let b2 ← core.num.Usize.is_multiple_of i13 ctr.BLOCK_BYTES
+                if b2
+                then
+                  let i14 := Slice.len rest
+                  let tail_len ← i14 % ctr.BLOCK_BYTES
+                  let i15 := Slice.len rest
+                  let i16 ← i15 - tail_len
+                  let ((whole, tail), split_at_mut_back) ←
+                    core.slice.Slice.split_at_mut rest i16
+                  let (counter1, whole1) ←
+                    ctr.armv8_whole keys rounds counter whole
+                  let b3 ← core.slice.Slice.is_empty tail
+                  if b3
+                  then
+                    let rest1 := split_at_mut_back (whole1, tail)
+                    let data1 := xor_buffered_back rest1
+                    ok (pad, used1, counter1, data1)
+                  else
+                    let (pad1, used2, counter2, tail1) ←
+                      ctr.armv8_tail keys rounds pad used1 counter1 tail
+                    let rest1 := split_at_mut_back (whole1, tail1)
+                    let data1 := xor_buffered_back rest1
+                    ok (pad1, used2, counter2, data1)
+                else
+                  let (pad1, used2, counter1, rest1) ←
+                    ctr.armv8_four keys rounds pad used1 counter rest
+                  let data1 := xor_buffered_back rest1
+                  ok (pad1, used2, counter1, data1)
+              else
+                let i13 := Slice.len rest
+                let tail_len ← i13 % ctr.BLOCK_BYTES
+                let i14 := Slice.len rest
+                let i15 ← i14 - tail_len
+                let ((whole, tail), split_at_mut_back) ←
+                  core.slice.Slice.split_at_mut rest i15
+                let (counter1, whole1) ←
+                  ctr.armv8_whole keys rounds counter whole
+                let b2 ← core.slice.Slice.is_empty tail
+                if b2
+                then
+                  let rest1 := split_at_mut_back (whole1, tail)
+                  let data1 := xor_buffered_back rest1
+                  ok (pad, used1, counter1, data1)
+                else
+                  let (pad1, used2, counter2, tail1) ←
+                    ctr.armv8_tail keys rounds pad used1 counter1 tail
+                  let rest1 := split_at_mut_back (whole1, tail1)
+                  let data1 := xor_buffered_back rest1
+                  ok (pad1, used2, counter2, data1)
       else
         let i4 := Slice.len rest
+        let i5 ← core.num.Usize.div_ceil i4 ctr.BLOCK_BYTES
+        let blocks ← lift (UScalar.cast .U128 i5)
+        let i6 := Slice.len rest
+        if i6 > ctr.BLOCK_BYTES
+        then
+          let i7 ← ctr.LOW_WORD_BLOCKS
+          let i8 ← counter % i7
+          let i9 ← i8 + blocks
+          if i9 <= i7
+          then
+            let a ← lift (core.num.U128.to_be_bytes counter)
+            let (next, rest1) ← aes.armv8.ctr_run keys rounds a rest
+            let i10 := Slice.len rest1
+            let tail_len ← i10 % ctr.BLOCK_BYTES
+            let (pad1, used2) ←
+              if tail_len != 0#usize
+              then
+                do
+                let left ←
+                  U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
+                    tail_len
+                let b1 ← core.result.Result.is_ok left
+                massert b1
+                let used3 ←
+                  core.result.Result.unwrap_or_default core.default.DefaultU8
+                    left
+                ok (next, used3)
+              else ok (pad, used1)
+            let counter1 ← lift (core.num.U128.wrapping_add counter blocks)
+            let data1 := xor_buffered_back rest1
+            ok (pad1, used2, counter1, data1)
+          else
+            let i10 := Slice.len rest
+            let short ←
+              if i10 > ctr.BLOCK_BYTES
+              then let i11 := Slice.len rest
+                   ok (i11 < i2)
+              else ok false
+            if short
+            then
+              let i11 := Slice.len rest
+              let b1 ← core.num.Usize.is_multiple_of i11 ctr.BLOCK_BYTES
+              if b1
+              then
+                let i12 := Slice.len rest
+                let tail_len ← i12 % ctr.BLOCK_BYTES
+                let i13 := Slice.len rest
+                let i14 ← i13 - tail_len
+                let ((whole, tail), split_at_mut_back) ←
+                  core.slice.Slice.split_at_mut rest i14
+                let (counter1, whole1) ←
+                  ctr.armv8_whole keys rounds counter whole
+                let b2 ← core.slice.Slice.is_empty tail
+                if b2
+                then
+                  let rest1 := split_at_mut_back (whole1, tail)
+                  let data1 := xor_buffered_back rest1
+                  ok (pad, used1, counter1, data1)
+                else
+                  let (pad1, used2, counter2, tail1) ←
+                    ctr.armv8_tail keys rounds pad used1 counter1 tail
+                  let rest1 := split_at_mut_back (whole1, tail1)
+                  let data1 := xor_buffered_back rest1
+                  ok (pad1, used2, counter2, data1)
+              else
+                let (pad1, used2, counter1, rest1) ←
+                  ctr.armv8_four keys rounds pad used1 counter rest
+                let data1 := xor_buffered_back rest1
+                ok (pad1, used2, counter1, data1)
+            else
+              let i11 := Slice.len rest
+              let tail_len ← i11 % ctr.BLOCK_BYTES
+              let i12 := Slice.len rest
+              let i13 ← i12 - tail_len
+              let ((whole, tail), split_at_mut_back) ←
+                core.slice.Slice.split_at_mut rest i13
+              let (counter1, whole1) ←
+                ctr.armv8_whole keys rounds counter whole
+              let b1 ← core.slice.Slice.is_empty tail
+              if b1
+              then
+                let rest1 := split_at_mut_back (whole1, tail)
+                let data1 := xor_buffered_back rest1
+                ok (pad, used1, counter1, data1)
+              else
+                let (pad1, used2, counter2, tail1) ←
+                  ctr.armv8_tail keys rounds pad used1 counter1 tail
+                let rest1 := split_at_mut_back (whole1, tail1)
+                let data1 := xor_buffered_back rest1
+                ok (pad1, used2, counter2, data1)
+        else
+          let i7 := Slice.len rest
+          let short ←
+            if i7 > ctr.BLOCK_BYTES
+            then let i8 := Slice.len rest
+                 ok (i8 < i2)
+            else ok false
+          if short
+          then
+            let i8 := Slice.len rest
+            let b1 ← core.num.Usize.is_multiple_of i8 ctr.BLOCK_BYTES
+            if b1
+            then
+              let i9 := Slice.len rest
+              let tail_len ← i9 % ctr.BLOCK_BYTES
+              let i10 := Slice.len rest
+              let i11 ← i10 - tail_len
+              let ((whole, tail), split_at_mut_back) ←
+                core.slice.Slice.split_at_mut rest i11
+              let (counter1, whole1) ←
+                ctr.armv8_whole keys rounds counter whole
+              let b2 ← core.slice.Slice.is_empty tail
+              if b2
+              then
+                let rest1 := split_at_mut_back (whole1, tail)
+                let data1 := xor_buffered_back rest1
+                ok (pad, used1, counter1, data1)
+              else
+                let (pad1, used2, counter2, tail1) ←
+                  ctr.armv8_tail keys rounds pad used1 counter1 tail
+                let rest1 := split_at_mut_back (whole1, tail1)
+                let data1 := xor_buffered_back rest1
+                ok (pad1, used2, counter2, data1)
+            else
+              let (pad1, used2, counter1, rest1) ←
+                ctr.armv8_four keys rounds pad used1 counter rest
+              let data1 := xor_buffered_back rest1
+              ok (pad1, used2, counter1, data1)
+          else
+            let i8 := Slice.len rest
+            let tail_len ← i8 % ctr.BLOCK_BYTES
+            let i9 := Slice.len rest
+            let i10 ← i9 - tail_len
+            let ((whole, tail), split_at_mut_back) ←
+              core.slice.Slice.split_at_mut rest i10
+            let (counter1, whole1) ←
+              ctr.armv8_whole keys rounds counter whole
+            let b1 ← core.slice.Slice.is_empty tail
+            if b1
+            then
+              let rest1 := split_at_mut_back (whole1, tail)
+              let data1 := xor_buffered_back rest1
+              ok (pad, used1, counter1, data1)
+            else
+              let (pad1, used2, counter2, tail1) ←
+                ctr.armv8_tail keys rounds pad used1 counter1 tail
+              let rest1 := split_at_mut_back (whole1, tail1)
+              let data1 := xor_buffered_back rest1
+              ok (pad1, used2, counter2, data1)
+    else
+      let i3 := Slice.len rest
+      let i4 ← core.num.Usize.div_ceil i3 ctr.BLOCK_BYTES
+      let blocks ← lift (UScalar.cast .U128 i4)
+      let i5 := Slice.len rest
+      if i5 > ctr.BLOCK_BYTES
+      then
+        let i6 ← ctr.LOW_WORD_BLOCKS
+        let i7 ← counter % i6
+        let i8 ← i7 + blocks
+        if i8 <= i6
+        then
+          let a ← lift (core.num.U128.to_be_bytes counter)
+          let (next, rest1) ← aes.armv8.ctr_run keys rounds a rest
+          let i9 := Slice.len rest1
+          let tail_len ← i9 % ctr.BLOCK_BYTES
+          let (pad1, used2) ←
+            if tail_len != 0#usize
+            then
+              do
+              let left ←
+                U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
+                  tail_len
+              let b ← core.result.Result.is_ok left
+              massert b
+              let used3 ←
+                core.result.Result.unwrap_or_default core.default.DefaultU8
+                  left
+              ok (next, used3)
+            else ok (pad, used1)
+          let counter1 ← lift (core.num.U128.wrapping_add counter blocks)
+          let data1 := xor_buffered_back rest1
+          ok (pad1, used2, counter1, data1)
+        else
+          let i9 := Slice.len rest
+          let short ←
+            if i9 > ctr.BLOCK_BYTES
+            then let i10 := Slice.len rest
+                 ok (i10 < i2)
+            else ok false
+          if short
+          then
+            let i10 := Slice.len rest
+            let b ← core.num.Usize.is_multiple_of i10 ctr.BLOCK_BYTES
+            if b
+            then
+              let i11 := Slice.len rest
+              let tail_len ← i11 % ctr.BLOCK_BYTES
+              let i12 := Slice.len rest
+              let i13 ← i12 - tail_len
+              let ((whole, tail), split_at_mut_back) ←
+                core.slice.Slice.split_at_mut rest i13
+              let (counter1, whole1) ←
+                ctr.armv8_whole keys rounds counter whole
+              let b1 ← core.slice.Slice.is_empty tail
+              if b1
+              then
+                let rest1 := split_at_mut_back (whole1, tail)
+                let data1 := xor_buffered_back rest1
+                ok (pad, used1, counter1, data1)
+              else
+                let (pad1, used2, counter2, tail1) ←
+                  ctr.armv8_tail keys rounds pad used1 counter1 tail
+                let rest1 := split_at_mut_back (whole1, tail1)
+                let data1 := xor_buffered_back rest1
+                ok (pad1, used2, counter2, data1)
+            else
+              let (pad1, used2, counter1, rest1) ←
+                ctr.armv8_four keys rounds pad used1 counter rest
+              let data1 := xor_buffered_back rest1
+              ok (pad1, used2, counter1, data1)
+          else
+            let i10 := Slice.len rest
+            let tail_len ← i10 % ctr.BLOCK_BYTES
+            let i11 := Slice.len rest
+            let i12 ← i11 - tail_len
+            let ((whole, tail), split_at_mut_back) ←
+              core.slice.Slice.split_at_mut rest i12
+            let (counter1, whole1) ←
+              ctr.armv8_whole keys rounds counter whole
+            let b ← core.slice.Slice.is_empty tail
+            if b
+            then
+              let rest1 := split_at_mut_back (whole1, tail)
+              let data1 := xor_buffered_back rest1
+              ok (pad, used1, counter1, data1)
+            else
+              let (pad1, used2, counter2, tail1) ←
+                ctr.armv8_tail keys rounds pad used1 counter1 tail
+              let rest1 := split_at_mut_back (whole1, tail1)
+              let data1 := xor_buffered_back rest1
+              ok (pad1, used2, counter2, data1)
+      else
+        let i6 := Slice.len rest
         let short ←
-          if i4 > ctr.BLOCK_BYTES
-          then let i5 := Slice.len rest
-               ok (i5 < i2)
+          if i6 > ctr.BLOCK_BYTES
+          then let i7 := Slice.len rest
+               ok (i7 < i2)
           else ok false
         if short
         then
-          let i5 := Slice.len rest
-          let b1 ← core.num.Usize.is_multiple_of i5 ctr.BLOCK_BYTES
-          if b1
+          let i7 := Slice.len rest
+          let b ← core.num.Usize.is_multiple_of i7 ctr.BLOCK_BYTES
+          if b
           then
-            let i6 := Slice.len rest
-            let tail_len ← i6 % ctr.BLOCK_BYTES
-            let i7 := Slice.len rest
-            let i8 ← i7 - tail_len
+            let i8 := Slice.len rest
+            let tail_len ← i8 % ctr.BLOCK_BYTES
+            let i9 := Slice.len rest
+            let i10 ← i9 - tail_len
             let ((whole, tail), split_at_mut_back) ←
-              core.slice.Slice.split_at_mut rest i8
+              core.slice.Slice.split_at_mut rest i10
             let (counter1, whole1) ←
               ctr.armv8_whole keys rounds counter whole
-            let b2 ← core.slice.Slice.is_empty tail
-            if b2
+            let b1 ← core.slice.Slice.is_empty tail
+            if b1
             then
               let rest1 := split_at_mut_back (whole1, tail)
               let data1 := xor_buffered_back rest1
@@ -4098,15 +4782,15 @@ def ctr.apply_armv8
             let data1 := xor_buffered_back rest1
             ok (pad1, used2, counter1, data1)
         else
-          let i5 := Slice.len rest
-          let tail_len ← i5 % ctr.BLOCK_BYTES
-          let i6 := Slice.len rest
-          let i7 ← i6 - tail_len
+          let i7 := Slice.len rest
+          let tail_len ← i7 % ctr.BLOCK_BYTES
+          let i8 := Slice.len rest
+          let i9 ← i8 - tail_len
           let ((whole, tail), split_at_mut_back) ←
-            core.slice.Slice.split_at_mut rest i7
+            core.slice.Slice.split_at_mut rest i9
           let (counter1, whole1) ← ctr.armv8_whole keys rounds counter whole
-          let b1 ← core.slice.Slice.is_empty tail
-          if b1
+          let b ← core.slice.Slice.is_empty tail
+          if b
           then
             let rest1 := split_at_mut_back (whole1, tail)
             let data1 := xor_buffered_back rest1
@@ -4117,63 +4801,6 @@ def ctr.apply_armv8
             let rest1 := split_at_mut_back (whole1, tail1)
             let data1 := xor_buffered_back rest1
             ok (pad1, used2, counter2, data1)
-    else
-      let i3 := Slice.len rest
-      let short ←
-        if i3 > ctr.BLOCK_BYTES
-        then let i4 := Slice.len rest
-             ok (i4 < i2)
-        else ok false
-      if short
-      then
-        let i4 := Slice.len rest
-        let b ← core.num.Usize.is_multiple_of i4 ctr.BLOCK_BYTES
-        if b
-        then
-          let i5 := Slice.len rest
-          let tail_len ← i5 % ctr.BLOCK_BYTES
-          let i6 := Slice.len rest
-          let i7 ← i6 - tail_len
-          let ((whole, tail), split_at_mut_back) ←
-            core.slice.Slice.split_at_mut rest i7
-          let (counter1, whole1) ← ctr.armv8_whole keys rounds counter whole
-          let b1 ← core.slice.Slice.is_empty tail
-          if b1
-          then
-            let rest1 := split_at_mut_back (whole1, tail)
-            let data1 := xor_buffered_back rest1
-            ok (pad, used1, counter1, data1)
-          else
-            let (pad1, used2, counter2, tail1) ←
-              ctr.armv8_tail keys rounds pad used1 counter1 tail
-            let rest1 := split_at_mut_back (whole1, tail1)
-            let data1 := xor_buffered_back rest1
-            ok (pad1, used2, counter2, data1)
-        else
-          let (pad1, used2, counter1, rest1) ←
-            ctr.armv8_four keys rounds pad used1 counter rest
-          let data1 := xor_buffered_back rest1
-          ok (pad1, used2, counter1, data1)
-      else
-        let i4 := Slice.len rest
-        let tail_len ← i4 % ctr.BLOCK_BYTES
-        let i5 := Slice.len rest
-        let i6 ← i5 - tail_len
-        let ((whole, tail), split_at_mut_back) ←
-          core.slice.Slice.split_at_mut rest i6
-        let (counter1, whole1) ← ctr.armv8_whole keys rounds counter whole
-        let b ← core.slice.Slice.is_empty tail
-        if b
-        then
-          let rest1 := split_at_mut_back (whole1, tail)
-          let data1 := xor_buffered_back rest1
-          ok (pad, used1, counter1, data1)
-        else
-          let (pad1, used2, counter2, tail1) ←
-            ctr.armv8_tail keys rounds pad used1 counter1 tail
-          let rest1 := split_at_mut_back (whole1, tail1)
-          let data1 := xor_buffered_back rest1
-          ok (pad1, used2, counter2, data1)
 
 /-- [aes_gcm::ctr::{aes_gcm::ctr::Ctr<ROUND_KEYS>}::apply]:
     Source: 'src/ctr.rs', lines 138:4-157:5
@@ -4189,7 +4816,7 @@ def ctr.Ctr.apply
   ok ({ engine := (ctr.Engine.Armv8 keys pad1 used1), counter := i1 }, data1)
 
 /-- [aes_gcm::ctr::{impl core::ops::drop::Drop for aes_gcm::ctr::Ctr<ROUND_KEYS>}::drop]:
-    Source: 'src/ctr.rs', lines 585:4-610:5
+    Source: 'src/ctr.rs', lines 598:4-623:5
     Visibility: public -/
 def ctr.Ctr.Insts.CoreOpsDropDrop.drop
   {ROUND_KEYS : Std.Usize} (self : ctr.Ctr ROUND_KEYS) :
@@ -4205,7 +4832,7 @@ def ctr.Ctr.Insts.CoreOpsDropDrop.drop
   ok { engine := (ctr.Engine.Armv8 keys1 pad1 i), counter := 0#u128 }
 
 /-- Trait implementation: [aes_gcm::ctr::{impl core::ops::drop::Drop for aes_gcm::ctr::Ctr<ROUND_KEYS>}]
-    Source: 'src/ctr.rs', lines 584:0-611:1 -/
+    Source: 'src/ctr.rs', lines 597:0-624:1 -/
 @[reducible]
 def ctr.Ctr.Insts.CoreOpsDropDrop (ROUND_KEYS : Std.Usize) : core.ops.drop.Drop
   (ctr.Ctr ROUND_KEYS) := {

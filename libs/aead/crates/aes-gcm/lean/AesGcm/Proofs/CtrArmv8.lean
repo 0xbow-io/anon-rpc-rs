@@ -1,6 +1,6 @@
 import AesGcm.Proofs.CtrSpec
 import AesGcm.Proofs.CtrXor
-import AesGcm.Proofs.Armv8CtrXor
+import AesGcm.Proofs.Armv8CtrRun
 import AesGcm.Proofs.Armv8Key
 
 /-!
@@ -802,6 +802,40 @@ theorem mult16 (n : Std.Usize) :
     core.num.Usize.is_multiple_of n 16#usize ⦃ b => b = (n.val % 16 == 0) ⦄ := by
   rw [mult16]; simp
 
+/-- The paths after the kernels that need no wrap check: the four-block kernel for a short
+partial input, the general path otherwise. -/
+def shortPath (keys : Array (Array Std.U8 16#usize) 15#usize) (rounds : Std.Usize)
+    (pad : Array Std.U8 16#usize) (counter : Std.U128) (rest : Slice Std.U8)
+    (xb : Slice Std.U8 → Slice Std.U8) (u1 : Std.U8) (i2 : Std.Usize) :
+    Result ((Array Std.U8 16#usize) × Std.U8 × Std.U128 × (Slice Std.U8)) :=
+  do
+    let short ← if Slice.len rest > 16#usize then ok (decide (Slice.len rest < i2)) else ok false
+    if short = true then do
+        let b2 ← core.num.Usize.is_multiple_of (Slice.len rest) 16#usize
+        if b2 = true then do
+                let tail_len ← Slice.len rest % 16#usize
+                let i8 ← Slice.len rest - tail_len
+                let ((whole, tail), split_at_mut_back) ← core.slice.Slice.split_at_mut rest i8
+                let (counter1, whole1) ← ctr.armv8_whole keys rounds counter whole
+                let b3 ← core.slice.Slice.is_empty tail
+                if b3 = true then ok (pad, u1, counter1, xb (split_at_mut_back (whole1, tail)))
+                else do
+                  let (pad1, used2, counter2, tail1) ← ctr.armv8_tail keys rounds pad u1 counter1 tail
+                  ok (pad1, used2, counter2, xb (split_at_mut_back (whole1, tail1)))
+        else do
+          let (pad1, used2, counter1, rest1) ← ctr.armv8_four keys rounds pad u1 counter rest
+          ok (pad1, used2, counter1, xb rest1)
+    else do
+        let tail_len ← Slice.len rest % 16#usize
+        let i8 ← Slice.len rest - tail_len
+        let ((whole, tail), split_at_mut_back) ← core.slice.Slice.split_at_mut rest i8
+        let (counter1, whole1) ← ctr.armv8_whole keys rounds counter whole
+        let b3 ← core.slice.Slice.is_empty tail
+        if b3 = true then ok (pad, u1, counter1, xb (split_at_mut_back (whole1, tail)))
+        else do
+          let (pad1, used2, counter2, tail1) ← ctr.armv8_tail keys rounds pad u1 counter1 tail
+          ok (pad1, used2, counter2, xb (split_at_mut_back (whole1, tail1)))
+
 /-- The code's short-input choice: the four-block kernel or the general path. -/
 theorem short_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 16#usize) 15#usize)
     (rounds : Std.Usize) (hnr : rounds.val = 10 ∨ rounds.val = 14) (W : _root_.Array Aes.Word)
@@ -809,34 +843,9 @@ theorem short_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 16#usiz
     (pad : Array Std.U8 16#usize) (counter : Std.U128) (rest : Slice Std.U8)
     (xb : Slice Std.U8 → Slice Std.U8) (u1 : Std.U8) (h : Nat) (head : List Std.U8)
     (hb : BufDone (ksOf rounds.val W T1) T1 o data pad counter rest xb u1 h head) (i2 : Std.Usize) (hi2 : i2.val = 64) :
-    (do
-      let short ← if Slice.len rest > 16#usize then ok (decide (Slice.len rest < i2)) else ok false
-      if short = true then do
-          let b2 ← core.num.Usize.is_multiple_of (Slice.len rest) 16#usize
-          if b2 = true then do
-                  let tail_len ← Slice.len rest % 16#usize
-                  let i8 ← Slice.len rest - tail_len
-                  let ((whole, tail), split_at_mut_back) ← core.slice.Slice.split_at_mut rest i8
-                  let (counter1, whole1) ← ctr.armv8_whole keys rounds counter whole
-                  let b3 ← core.slice.Slice.is_empty tail
-                  if b3 = true then ok (pad, u1, counter1, xb (split_at_mut_back (whole1, tail)))
-                  else do
-                    let (pad1, used2, counter2, tail1) ← ctr.armv8_tail keys rounds pad u1 counter1 tail
-                    ok (pad1, used2, counter2, xb (split_at_mut_back (whole1, tail1)))
-          else do
-            let (pad1, used2, counter1, rest1) ← ctr.armv8_four keys rounds pad u1 counter rest
-            ok (pad1, used2, counter1, xb rest1)
-      else do
-          let tail_len ← Slice.len rest % 16#usize
-          let i8 ← Slice.len rest - tail_len
-          let ((whole, tail), split_at_mut_back) ← core.slice.Slice.split_at_mut rest i8
-          let (counter1, whole1) ← ctr.armv8_whole keys rounds counter whole
-          let b3 ← core.slice.Slice.is_empty tail
-          if b3 = true then ok (pad, u1, counter1, xb (split_at_mut_back (whole1, tail)))
-          else do
-            let (pad1, used2, counter2, tail1) ← ctr.armv8_tail keys rounds pad u1 counter1 tail
-            ok (pad1, used2, counter2, xb (split_at_mut_back (whole1, tail1)))) ⦃ pad1 used1 counter1 data1 =>
+    shortPath keys rounds pad counter rest xb u1 i2 ⦃ pad1 used1 counter1 data1 =>
       ApplyPost (ksOf rounds.val W T1) T1 o data pad1 used1 counter1 data1 ⦄ := by
+  unfold shortPath
   have hg := general_spec hcpu keys rounds hnr W hk T1 o data pad counter rest xb u1 h head hb
   obtain ⟨hh, hrv, hu1, hu1n, hpad1, hxa, hbk, hc'⟩ := hb
   have hrl : rest.length = data.length - h := by
@@ -876,6 +885,136 @@ theorem short_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 16#usiz
     simp only [hgt', ↓reduceIte, bind_ok, Bool.false_eq_true]
     exact hg
 
+theorem pad_index (o h L D k : Nat) (hoh : (o + h) % 16 = 0) (hD : D = h + L) :
+    16 * ((o + h) / 16) + (16 * (L / 16) + k) = o + D - (o + D) % 16 + k := by
+  subst hD; omega
+
+/-- The path for more than one block: `ctr_run` on the whole input when the counter's low 32 bits
+don't wrap inside it, `shortPath` otherwise. -/
+theorem run_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 16#usize) 15#usize)
+    (rounds : Std.Usize) (hnr : rounds.val = 10 ∨ rounds.val = 14) (W : _root_.Array Aes.Word)
+    (hk : KeysOk keys W rounds.val) (T1 : Block) (o : Nat) (data : Slice Std.U8)
+    (pad : Array Std.U8 16#usize) (counter : Std.U128) (rest : Slice Std.U8)
+    (xb : Slice Std.U8 → Slice Std.U8) (u1 : Std.U8) (h : Nat) (head : List Std.U8)
+    (hb : BufDone (ksOf rounds.val W T1) T1 o data pad counter rest xb u1 h head) (i2 : Std.Usize)
+    (hi2 : i2.val = 64) (L : Result Std.U128) (hL : L ⦃ r => r.val = 2 ^ 32 ⦄) :
+    (do
+      let i5 ← core.num.Usize.div_ceil (Slice.len rest) 16#usize
+      let blocks ← lift (UScalar.cast .U128 i5)
+      if Slice.len rest > 16#usize then do
+        let i7 ← L
+        let i8 ← counter % i7
+        let i9 ← i8 + blocks
+        if i9 <= i7 then do
+          let a ← lift (core.num.U128.to_be_bytes counter)
+          let (next, rest1) ← aes.armv8.ctr_run keys rounds a rest
+          let tail_len ← Slice.len rest1 % 16#usize
+          let (pad1, used2) ←
+            if tail_len != 0#usize then do
+              let left ← U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from tail_len
+              let b2 ← core.result.Result.is_ok left
+              massert b2
+              let used3 ← core.result.Result.unwrap_or_default core.default.DefaultU8 left
+              ok (next, used3)
+            else ok (pad, u1)
+          let counter1 ← lift (core.num.U128.wrapping_add counter blocks)
+          ok (pad1, used2, counter1, xb rest1)
+        else shortPath keys rounds pad counter rest xb u1 i2
+      else shortPath keys rounds pad counter rest xb u1 i2) ⦃ pad1 used1 counter1 data1 =>
+      ApplyPost (ksOf rounds.val W T1) T1 o data pad1 used1 counter1 data1 ⦄ := by
+  have hs := short_spec hcpu keys rounds hnr W hk T1 o data pad counter rest xb u1 h head hb i2 hi2
+  obtain ⟨hh, hrv, hu1, hu1n, hpad1, hxa, hbk, hc'⟩ := hb
+  have hrl : rest.length = data.length - h := by
+    simp only [Slice.length]; rw [hrv, List.length_drop]
+  have hlt128 : counter.val < 2 ^ 128 := by have := counter.hBounds; simpa using this
+  simp only [core.num.Usize.div_ceil]
+  step with UScalar.div_ceil.spec (Slice.len rest) 16#usize (by decide) as ⟨i5, hi5⟩
+  have hi5v : i5.val = (rest.length + 15) / 16 := by
+    rw [hi5, Slice.len_val]; simp [Nat.ceilDiv_eq_add_pred_div]
+  step as ⟨blocks, hbl⟩
+  have hi5b : i5.val < 2 ^ 64 := by
+    have hb5 := i5.hBounds
+    rw [UScalarTy.Usize_numBits_eq] at hb5
+    have hp : System.Platform.numBits ≤ 64 := by
+      rcases System.Platform.numBits_eq with e | e <;> omega
+    exact Nat.lt_of_lt_of_le hb5 (Nat.pow_le_pow_right (by norm_num) hp)
+  have hblv : blocks.val = (rest.length + 15) / 16 := by
+    rw [hbl, UScalar.cast_val_eq, ← hi5v]
+    apply Nat.mod_eq_of_lt
+    simp only [UScalarTy.numBits]
+    omega
+  split
+  · rename_i hgt
+    have hgt' : 16 < rest.length := by
+      have : (16#usize).val < (Slice.len rest).val := hgt
+      rw [Slice.len_val] at this; exact this
+    have hu1z : u1.val = 0 := by
+      by_contra hne; have := hu1n hne; omega
+    have hoh : (o + h) % 16 = 0 := by omega
+    step with hL as ⟨lw, hlw⟩
+    step as ⟨low, hlow⟩
+    have hlowb : low.val < 2 ^ 32 := by rw [hlow, hlw]; exact Nat.mod_lt _ (by norm_num)
+    have hblb : blocks.val < 2 ^ 64 := by omega
+    step as ⟨i9, hi9⟩
+    split
+    · rename_i hfit
+      have hfit' : counter.val % 2 ^ 32 + (rest.length + 15) / 16 ≤ 2 ^ 32 := by
+        have h' : i9.val ≤ lw.val := hfit
+        rw [hi9, hlow, hlw, hblv] at h'; exact h'
+      have hcq : counter.val = (int T1 + (o + h) / 16) % 2 ^ 128 := by rw [hc']; congr 2; omega
+      have hcb : int (blk (core.num.U128.to_be_bytes counter)) = counter.val := by
+        rw [blk_to_be_bytes, int_ofInt _ hlt128]
+      simp only [lift, bind_ok]
+      step with ctr_run_spec hcpu keys rounds hnr W hk (core.num.U128.to_be_bytes counter) rest
+        as ⟨next, rest1, hd, hnext⟩
+      rw [hcb] at hd hnext
+      have hr1l : rest1.length = rest.length := hd.1
+      have hx : XorAt (ksOf rounds.val W T1) (o + h) rest.val rest1.val := by
+        refine CtrDone.xorAt hd (fun j hj => ?_)
+        rw [ksByte_eq _ T1 ((o + h) / 16) _ j hcq (by omega)]
+        congr 1
+        omega
+      have hcnt : (core.num.U128.wrapping_add counter blocks).val =
+          (int T1 + (o + data.length + 15) / 16) % 2 ^ 128 := by
+        rw [wadd_val, hblv, hc', Nat.mod_add_mod, Nat.add_assoc]; congr 2; omega
+      step as ⟨tl, htl⟩
+      have htlv : tl.val = rest.length % 16 := by rw [htl, Slice.len_val, hr1l]
+      split
+      · rename_i hne
+        have hne' : tl.val ≠ 0 := by
+          intro h0; apply absurd hne; simp only [bne_iff_ne, ne_eq, not_not]
+          exact UScalar.eq_of_val_eq (by rw [h0]; rfl)
+        step with u8_try_from_step tl as ⟨nx, hnx⟩
+        have htl256 : tl.val < 256 := by
+          rw [htlv]; exact Nat.lt_of_lt_of_le (Nat.mod_lt _ (by decide)) (by decide)
+        obtain ⟨x, rfl, hxv⟩ := hnx htl256
+        clear hnx
+        simp only [core.result.Result.is_ok, ↓reduceIte, bind_ok, massert,
+          core.result.Result.unwrap_or_default]
+        step*
+        refine ⟨by rw [hxv, htlv]; omega, fun _ k hk1 hk2 => ?_, hcnt,
+          finish_xor hxa hbk hrv hh hx⟩
+        have hm16 : rest.length % 16 ≠ 0 := by omega
+        have hp := hnext hm16
+        have e0 : toU8 (next.val[k]!) = (sv next)[k]'hk2 := by
+          rw [sv_getElem _ _ hk2, getElem!_pos next.val k (by simp; omega)]; rfl
+        have e1 : ksByte (fun B => Aes.cipher B rounds.val W) counter.val
+            (16 * (rest.length / 16) + k) = (sv next)[k]'hk2 := by
+          unfold ksByte
+          exact blk_idx _ _ _ _ (by rw [hp, show (16 * (rest.length / 16) + k) / 16 =
+            rest.length / 16 by omega]) (by omega) _ _
+        rw [e0, ← e1, ksByte_eq _ T1 ((o + h) / 16) _ _ hcq (by omega)]
+        congr 1
+        exact pad_index o h rest.length data.length k hoh (by omega)
+      · rename_i hne
+        have he : tl.val = 0 := by
+          simp only [bne_iff_ne, ne_eq, not_not] at hne; rw [hne]; rfl
+        step*
+        refine ⟨by rw [hu1]; omega, fun hne0 => absurd hu1z hne0, hcnt,
+          finish_xor hxa hbk hrv hh hx⟩
+    · exact hs
+  · exact hs
+
 /-- `apply_armv8` takes the stream from keystream octet `o` to octet `o + data.length`. -/
 theorem apply_armv8_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 16#usize) 15#usize)
     (rounds : Std.Usize) (hnr : rounds.val = 10 ∨ rounds.val = 14) (W : _root_.Array Aes.Word)
@@ -899,8 +1038,8 @@ theorem apply_armv8_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 1
   have hlt128 : counter.val < 2 ^ 128 := by have := counter.hBounds; simpa using this
   have hb : BufDone (ksOf rounds.val W T1) T1 o data pad counter rest xb u1 h head :=
     ⟨hh, hrv, hu1, hu1n, hpad1, hxa, hbk, hc'⟩
-  split
-  · rename_i h16
+  by_cases h16 : Slice.len rest = 16#usize
+  · rw [if_pos h16]
     have hr16 : rest.length = 16 := by
       have := congrArg UScalar.val h16; rw [Slice.len_val] at this; exact this
     have hu1z : u1.val = 0 := by
@@ -913,26 +1052,28 @@ theorem apply_armv8_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 1
     · rw [hc1, wadd_val, hc', Nat.mod_add_mod, Nat.add_assoc]
       rw [← hq]; rfl
     · exact XorAt.offset (by omega) hx
-  · rename_i h16
+  · rw [if_neg h16]
     have hr16 : rest.length ≠ 16 := by
       intro h'; apply h16; apply UScalar.eq_of_val_eq; rw [Slice.len_val, h']; rfl
     step as ⟨f4, hf4⟩
-    split
-    · rename_i hle
+    by_cases hle : Slice.len rest ≤ f4
+    · rw [if_pos hle]
       have hle64 : rest.length ≤ 64 := by
         have h' : (Slice.len rest).val ≤ f4.val := hle
         rw [Slice.len_val, hf4] at h'; exact h'
       step as ⟨bm, hbm⟩
-      split
-      · rename_i hbmt
+      by_cases hbmt : bm = true
+      · rw [if_pos hbmt]
         have hm : rest.length % 16 = 0 := by
           rw [hbmt, Slice.len_val] at hbm; simpa using hbm.symm
         step as ⟨be, hbe⟩
-        split
-        · exact short_spec hcpu keys rounds hnr W hk T1 o data pad counter rest xb u1 h head hb f4 hf4
-        · rename_i hne
+        by_cases hbet : be = true
+        · rw [if_pos hbet]
+          exact run_spec hcpu keys rounds hnr W hk T1 o data pad counter rest xb u1 h head hb f4 hf4
+            _ low_word_spec
+        · rw [if_neg hbet]
           have hne' : 0 < rest.length := by
-            have : ¬ rest.length = 0 := by simpa [hne] using hbe
+            have : ¬ rest.length = 0 := by simpa [hbet] using hbe
             omega
           have hu1z : u1.val = 0 := by
             by_contra hne; have := hu1n hne; omega
@@ -946,8 +1087,8 @@ theorem apply_armv8_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 1
             apply Nat.mod_eq_of_lt
             simp only [UScalarTy.numBits]
             omega
-          split
-          · rename_i hfit
+          by_cases hfit : i8 ≤ lw
+          · rw [if_pos hfit]
             have hfit' : counter.val % 2 ^ 32 + rest.length / 16 ≤ 2 ^ 32 := by
               have h' : i8.val ≤ lw.val := hfit
               rw [hi8, hlow, hlw, hblv] at h'; exact h'
@@ -962,8 +1103,16 @@ theorem apply_armv8_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 1
                 ksByte_eq _ T1 ((o + h) / 16) _ j (by rw [hc']; congr 2; omega) (by omega)]
               congr 1
               omega
-          · exact short_spec hcpu keys rounds hnr W hk T1 o data pad counter rest xb u1 h head hb f4 hf4
-      · exact short_spec hcpu keys rounds hnr W hk T1 o data pad counter rest xb u1 h head hb f4 hf4
-    · exact short_spec hcpu keys rounds hnr W hk T1 o data pad counter rest xb u1 h head hb f4 hf4
+          · rw [if_neg hfit]
+            have hr := run_spec hcpu keys rounds hnr W hk T1 o data pad counter rest xb u1 h head hb
+              f4 hf4 (ok lw) (by simp [hlw])
+            simp only [bind_ok] at hr
+            exact hr
+      · rw [if_neg hbmt]
+        exact run_spec hcpu keys rounds hnr W hk T1 o data pad counter rest xb u1 h head hb f4 hf4
+            _ low_word_spec
+    · rw [if_neg hle]
+      exact run_spec hcpu keys rounds hnr W hk T1 o data pad counter rest xb u1 h head hb f4 hf4
+            _ low_word_spec
 
 end AesGcm.CtrArmv8

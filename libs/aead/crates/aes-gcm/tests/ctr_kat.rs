@@ -156,3 +156,30 @@ fn restart_matches_a_fresh_counter() {
         }
     }
 }
+
+#[test]
+fn a_stream_matches_one_block_at_a_time() {
+    const CALLS: [usize; 12] = [509, 3, 128, 129, 17, 64, 1, 250, 15, 143, 0, 1024];
+    const TOTAL: usize = 509 + 3 + 128 + 129 + 17 + 64 + 1 + 250 + 15 + 143 + 1024;
+    for keyed in ENGINES {
+        for (key, _) in SP800_38A {
+            let key = hex(key);
+            for iv in low_word_ivs() {
+                let mut stream = [0u8; TOTAL];
+                let mut ctr = keyed(&key, &iv);
+                let mut at = 0;
+                for len in CALLS {
+                    ctr.apply(&mut stream[at..at + len]);
+                    at += len;
+                }
+                let mut counter = u128::from_be_bytes(iv);
+                for chunk in stream.chunks(16) {
+                    let mut one = [0u8; 16];
+                    keyed(&key, &counter.to_be_bytes()).apply(&mut one);
+                    assert_eq!(chunk, &one[..chunk.len()], "iv {iv:02x?}");
+                    counter = counter.wrapping_add(1);
+                }
+            }
+        }
+    }
+}

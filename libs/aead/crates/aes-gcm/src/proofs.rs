@@ -126,6 +126,19 @@ mod aarch64 {
         aes::armv8::ctr_xor(&keys, rounds, &kani::any(), &mut data[..16 * blocks]);
     }
 
+    #[kani::proof]
+    #[kani::unwind(17)]
+    #[kani::stub(core::arch::aarch64::vaeseq_u8, aese)]
+    #[kani::stub(core::arch::aarch64::vaesmcq_u8, aesmc)]
+    fn armv8_ctr_run_stays_in_bounds() {
+        let keys: [[u8; 16]; aes::MAX_ROUND_KEYS] = kani::any();
+        let rounds = if kani::any() { 10 } else { 14 };
+        let mut buffer: [u8; 16 * 9 + 15] = kani::any();
+        let len = usize::from(kani::any::<u8>());
+        kani::assume(len <= buffer.len());
+        let _ = aes::armv8::ctr_run(&keys, rounds, &kani::any(), &mut buffer[..len]);
+    }
+
     fn aesd(_: uint8x16_t, _: uint8x16_t) -> uint8x16_t {
         any_vector()
     }

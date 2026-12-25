@@ -62,23 +62,24 @@ theorem encrypt_one_spec (hcpu : cpuHasAes = true) (keys : Array (Array Std.U8 1
 
 /-! ## `ctr_xor` -/
 
-theorem ctr_xor_fill_spec {N : Std.Usize} (hN : N.val ≤ 4) (X : Block) (base : BitVec 128)
-    (first : Std.U32) (hb : vs base = X) (hf : first.val = int X % 2 ^ 32)
+theorem ctr_group_fill_spec {N : Std.Usize} (hN : N.val ≤ 8) (X : Block) (base : BitVec 128)
+    (first n : Std.U32) (hb : vs base = X) (hf : first.val = int X % 2 ^ 32)
     (s : Array (BitVec 128) N) :
-    aes.armv8.ctr_xor_aes_loop1 base first s 0#usize 0#u32 ⦃ r =>
-      ∀ k < N.val, vs (r.1.val[k]!) = ofInt (incN (int X) k) ⦄ := by
-  unfold aes.armv8.ctr_xor_aes_loop1
+    aes.armv8.ctr_group_loop0 base first n s 0#usize 0#u32 ⦃ r =>
+      ∀ k < N.val, vs (r.1.val[k]!) = ofInt (incN (incN (int X) n.val) k) ⦄ := by
+  unfold aes.armv8.ctr_group_loop0
   apply loop.spec_decr_nat
     (fun (x : Array (BitVec 128) N × Std.Usize × Std.U32) => N.val - x.2.1.val)
     (fun x => x.2.1.val ≤ N.val ∧ x.2.2.val = x.2.1.val ∧
-      ∀ k < x.2.1.val, vs (x.1.val[k]!) = ofInt (incN (int X) k))
+      ∀ k < x.2.1.val, vs (x.1.val[k]!) = ofInt (incN (incN (int X) n.val) k))
   · rintro ⟨t, k, step⟩ ⟨hk, hst, ht⟩
     simp only at hk hst ht ⊢
-    unfold aes.armv8.ctr_xor_aes_loop1.body
+    unfold aes.armv8.ctr_group_loop0.body
     split
     · rename_i hlt
       have hkN : k.val < N.val := by scalar_tac
-      step with counter_block_armv8 X base first step hb hf as ⟨v, hv⟩
+      step as ⟨m, hm⟩
+      step with counter_block_armv8 X base first m hb hf as ⟨v, hv⟩
       step as ⟨t1, ht1⟩
       step as ⟨k1, hk1⟩
       step as ⟨s1, hs1⟩
@@ -86,7 +87,10 @@ theorem ctr_xor_fill_spec {N : Std.Usize} (hN : N.val ≤ 4) (X : Block) (base :
       intro j hj
       rw [ht1, set_getElem! _ _ _ _ (by simpa using hkN)]
       split
-      · rename_i hjk; rw [hjk, hv, hst]
+      · rename_i hjk
+        have hmv : m.val = (n.val + k.val) % 2 ^ 32 := by
+          rw [hm, ← hst]; simp [core.num.U32.wrapping_add, U32.size_def, U32.numBits]
+        rw [hjk, hv, hmv, incN_mod, incN_incN]
       · exact ht j (by omega)
     · simp only [WP.spec_ok]
       have : ¬ k.val < N.val := by scalar_tac
@@ -94,21 +98,21 @@ theorem ctr_xor_fill_spec {N : Std.Usize} (hN : N.val ≤ 4) (X : Block) (base :
       exact ht j (by omega)
   · exact ⟨by simp, by simp, by simp⟩
 
-theorem ctr_xor_round_spec {N : Std.Usize} (rk : Array (BitVec 128) 15#usize)
+theorem ctr_group_round_spec {N : Std.Usize} (rk : Array (BitVec 128) 15#usize)
     (W : _root_.Array Aes.Word) (round : Std.Usize) (hr15 : round.val < 15)
     (hk : vs (rk.val[round.val]!) = roundKey W round.val)
     (B : Nat → Aes.State) (s : Array (BitVec 128) N)
     (hs : ∀ k < N.val, Mid (s.val[k]!) W (B k) round.val) :
-    aes.armv8.ctr_xor_aes_loop2_loop0 rk s 0#usize round ⦃ r =>
+    aes.armv8.ctr_group_loop1_loop0 rk s 0#usize round ⦃ r =>
       ∀ k < N.val, Mid (r.1.val[k]!) W (B k) (round.val + 1) ⦄ := by
-  unfold aes.armv8.ctr_xor_aes_loop2_loop0
+  unfold aes.armv8.ctr_group_loop1_loop0
   apply loop.spec_decr_nat
     (fun (x : Array (BitVec 128) N × Std.Usize) => N.val - x.2.val)
     (fun x => x.2.val ≤ N.val ∧ (∀ k < x.2.val, Mid (x.1.val[k]!) W (B k) (round.val + 1)) ∧
       ∀ k < N.val, x.2.val ≤ k → Mid (x.1.val[k]!) W (B k) round.val)
   · rintro ⟨t, k⟩ ⟨hkN, hd, hn⟩
     simp only at hkN hd hn ⊢
-    unfold aes.armv8.ctr_xor_aes_loop2_loop0.body
+    unfold aes.armv8.ctr_group_loop1_loop0.body
     split
     · rename_i hlt
       have hkN' : k.val < N.val := by scalar_tac
@@ -138,23 +142,23 @@ theorem ctr_xor_round_spec {N : Std.Usize} (rk : Array (BitVec 128) 15#usize)
       exact hd j (by omega)
   · exact ⟨by simp, by simp, fun k hk _ => hs k hk⟩
 
-theorem ctr_xor_rounds_spec {N : Std.Usize} (NR : Std.Usize) (h1 : 1 ≤ NR.val) (h14 : NR.val ≤ 14)
+theorem ctr_group_rounds_spec {N : Std.Usize} (NR : Std.Usize) (h1 : 1 ≤ NR.val) (h14 : NR.val ≤ 14)
     (rk : Array (BitVec 128) 15#usize) (W : _root_.Array Aes.Word) (hk : RegsOk rk W NR.val)
     (B : Nat → Aes.State) (s : Array (BitVec 128) N) (k : Std.Usize)
     (hs : ∀ k < N.val, vs (s.val[k]!) = B k) :
-    aes.armv8.ctr_xor_aes_loop2 NR rk s k 0#usize ⦃ r =>
+    aes.armv8.ctr_group_loop1 NR rk s k 0#usize ⦃ r =>
       ∀ k < N.val, Mid (r.val[k]!) W (B k) (NR.val - 1) ⦄ := by
-  unfold aes.armv8.ctr_xor_aes_loop2
+  unfold aes.armv8.ctr_group_loop1
   apply loop.spec_decr_nat
     (fun (x : Array (BitVec 128) N × Std.Usize × Std.Usize) => NR.val - x.2.2.val)
     (fun x => x.2.2.val < NR.val ∧ ∀ k < N.val, Mid (x.1.val[k]!) W (B k) x.2.2.val)
   · rintro ⟨t, k, j⟩ ⟨hj, ht⟩
     simp only at hj ht ⊢
-    unfold aes.armv8.ctr_xor_aes_loop2.body
+    unfold aes.armv8.ctr_group_loop1.body
     step as ⟨i, hi⟩
     split
     · rename_i hlt
-      step with ctr_xor_round_spec rk W j (by omega) (hk j.val (by omega)) B t ht as ⟨s1, k1, hs1⟩
+      step with ctr_group_round_spec rk W j (by omega) (hk j.val (by omega)) B t ht as ⟨s1, k1, hs1⟩
       step as ⟨j1, hj1⟩
       refine ⟨by scalar_tac, ?_, by scalar_tac⟩
       rw [hj1]; exact hs1
@@ -163,14 +167,14 @@ theorem ctr_xor_rounds_spec {N : Std.Usize} (NR : Std.Usize) (h1 : 1 ≤ NR.val)
       exact ht
   · exact ⟨by simp; omega, fun k hk => mid_init _ _ _ (hs k hk)⟩
 
-theorem ctr_xor_apply_spec {N : Std.Usize} (NR : Std.Usize) (h1 : 1 ≤ NR.val) (h14 : NR.val ≤ 14)
+theorem ctr_group_apply_spec {N : Std.Usize} (NR : Std.Usize) (h1 : 1 ≤ NR.val) (h14 : NR.val ≤ 14)
     (rk : Array (BitVec 128) 15#usize) (W : _root_.Array Aes.Word) (hk : RegsOk rk W NR.val)
     (c : Nat) (s : Array (BitVec 128) N)
     (hs : ∀ k < N.val, Mid (s.val[k]!) W (ofInt (incN c k)) (NR.val - 1))
     (b0 : Slice Std.U8) (hl : b0.length = 16 * N.val) :
-    aes.armv8.ctr_xor_aes_loop3 NR b0 rk s 0#usize ⦃ r =>
+    aes.armv8.ctr_group_loop2 NR rk b0 s 0#usize ⦃ r =>
       CtrDone (fun B => Aes.cipher B NR.val W) c b0 r b0.length ⦄ := by
-  unfold aes.armv8.ctr_xor_aes_loop3
+  unfold aes.armv8.ctr_group_loop2
   have hmax : b0.length ≤ Usize.max := b0.property
   apply loop.spec_decr_nat
     (fun (x : Slice Std.U8 × Std.Usize) => N.val - x.2.val)
@@ -178,7 +182,7 @@ theorem ctr_xor_apply_spec {N : Std.Usize} (NR : Std.Usize) (h1 : 1 ≤ NR.val) 
       CtrDone (fun B => Aes.cipher B NR.val W) c b0 x.1 (16 * x.2.val))
   · rintro ⟨t, k⟩ ⟨hkN, ht⟩
     simp only at hkN ht ⊢
-    unfold aes.armv8.ctr_xor_aes_loop3.body
+    unfold aes.armv8.ctr_group_loop2.body
     split
     · rename_i hlt
       have hkN' : k.val < N.val := by scalar_tac
@@ -212,6 +216,34 @@ theorem ctr_xor_apply_spec {N : Std.Usize} (NR : Std.Usize) (h1 : 1 ≤ NR.val) 
       exact ht
   · exact ⟨by simp, by simp [CtrDone]⟩
 
+/-- `ctr_group` XORs `N` whole blocks with the keystream from `inc_32^n(X)`. -/
+theorem ctr_group_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 14) (N : Std.Usize)
+    (hN1 : 1 ≤ N.val) (hN8 : N.val ≤ 8) (rk : Array (BitVec 128) 15#usize)
+    (W : _root_.Array Aes.Word) (hk : RegsOk rk W NR.val) (X : Block) (base : BitVec 128)
+    (first n : Std.U32) (hb : vs base = X) (hf : first.val = int X % 2 ^ 32)
+    (lanes : Slice Std.U8) (hl : lanes.length = 16 * N.val) :
+    aes.armv8.ctr_group NR N rk base first n lanes ⦃ r =>
+      CtrDone (fun B => Aes.cipher B NR.val W) (incN (int X) n.val) lanes r lanes.length ⦄ := by
+  unfold aes.armv8.ctr_group
+  rw [rounds_massert NR hnr]
+  have h1 : 1 ≤ NR.val := by omega
+  have h14 : NR.val ≤ 14 := by omega
+  have hC : aes.armv8.CTR_LANES = 8#usize := by unfold aes.armv8.CTR_LANES; rfl
+  have hN1' : (1#usize).val ≤ N.val := hN1
+  have hN8' : N.val ≤ (8#usize).val := hN8
+  simp only [hC, bind_ok, core.ops.range.RangeInclusive.new, core.ops.range.RangeInclusive.contains,
+    core.cmp.impls.PartialOrdUsize.le, liftFun2, Bool.false_eq_true,
+    ↓reduceIte, decide_eq_true hN1', decide_eq_true hN8', Bool.and_self, massert]
+  step as ⟨i1, hi1⟩
+  have hlen : Slice.len lanes = i1 := by
+    apply UScalar.eq_of_val_eq; simp only [Slice.len_val]; rw [hi1]; exact hl
+  simp only [hlen, ↓reduceIte, bind_ok]
+  step as ⟨z, _⟩
+  step with ctr_group_fill_spec hN8 X base first n hb hf (Array.repeat N z) as ⟨s1, k, hs1⟩
+  step with ctr_group_rounds_spec NR h1 h14 rk W hk (fun k => ofInt (incN (incN (int X) n.val) k))
+    s1 k hs1 as ⟨s2, hs2⟩
+  exact ctr_group_apply_spec NR h1 h14 rk W hk (incN (int X) n.val) s2 hs2 lanes hl
+
 theorem ctr_xor_aes_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 14) (N : Std.Usize)
     (hN2 : 2 ≤ N.val) (hN4 : N.val ≤ 4) (keys : Array (Array Std.U8 16#usize) 15#usize)
     (W : _root_.Array Aes.Word) (hk : KeysOk keys W NR.val) (counter : Array Std.U8 16#usize)
@@ -220,7 +252,6 @@ theorem ctr_xor_aes_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 14) (N
       CtrDone (fun B => Aes.cipher B NR.val W) (int (blk counter)) data r data.length ⦄ := by
   unfold aes.armv8.ctr_xor_aes
   rw [rounds_massert NR hnr]
-  have h1 : 1 ≤ NR.val := by omega
   have h14 : NR.val ≤ 14 := by omega
   have hN2' : (2#usize).val ≤ N.val := hN2
   have hN4' : N.val ≤ (4#usize).val := hN4
@@ -232,7 +263,7 @@ theorem ctr_xor_aes_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 14) (N
     apply UScalar.eq_of_val_eq; simp only [Slice.len_val]; rw [hi1]; exact hl
   simp only [hlen, ↓reduceIte, bind_ok]
   step as ⟨z, _⟩
-  have h0 : aes.armv8.ctr_xor_aes_loop0 NR keys (Array.repeat 15#usize z) 0#usize ⦃ r =>
+  have h0 : aes.armv8.ctr_xor_aes_loop NR keys (Array.repeat 15#usize z) 0#usize ⦃ r =>
       RegsOk r W NR.val ⦄ :=
     encrypt4_loop0_spec keys W NR h14 hk (Array.repeat 15#usize z) 0#usize (by simp) (by simp)
   step with h0 as ⟨rk, hrk⟩
@@ -256,11 +287,9 @@ theorem ctr_xor_aes_spec (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 14) (N
     show first.bv.toNat = _
     rw [hfirst]
     rfl
-  step with ctr_xor_fill_spec hN4 (blk counter) base first hb hf (Array.repeat N z)
-    as ⟨s1, k, hs1⟩
-  step with ctr_xor_rounds_spec NR h1 h14 rk W hrk (fun k => ofInt (incN (int (blk counter)) k))
-    s1 k hs1 as ⟨s2, hs2⟩
-  exact ctr_xor_apply_spec NR h1 h14 rk W hrk (int (blk counter)) s2 hs2 data hl
+  have := ctr_group_spec NR hnr N (by omega) (by omega) rk W hrk (blk counter) base first 0#u32
+    hb hf data hl
+  simpa [incN_zero] using this
 
 theorem ctr_xor_rounds_spec' (NR : Std.Usize) (hnr : NR.val = 10 ∨ NR.val = 14)
     (keys : Array (Array Std.U8 16#usize) 15#usize) (W : _root_.Array Aes.Word)

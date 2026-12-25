@@ -186,6 +186,8 @@ fn expand256_aes(key: &[u8]) -> [Block; MAX_ROUND_KEYS] {
 
 const CTR_LANES: usize = 8;
 const CTR_STEP: u32 = 8;
+const HALF_LANES: usize = CTR_LANES / 2;
+const HALF_STEP: u32 = CTR_STEP / 2;
 const _: () = assert!(
     CTR_STEP as usize == CTR_LANES,
     "the counter step is the lane count"
@@ -319,10 +321,6 @@ fn gctr_aes<const NR: usize>(
 
 #[inline]
 #[target_feature(enable = "aes")]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "`Armv8.xor_partial_spec` proves every index in bounds"
-)]
 fn xor_partial<const NR: usize>(
     rk: &[uint8x16_t; MAX_ROUND_KEYS],
     base: uint32x4_t,
@@ -338,14 +336,27 @@ fn xor_partial<const NR: usize>(
             &mut pad,
             encrypt_block::<NR>(rk, counter_block(base, first, n)),
         );
-        let mut i = 0;
-        // Bound: one octet per iteration, fewer than 16 since the caller leaves less than a
-        // block.
-        while offset + i < len {
-            buffer[offset + i] ^= pad[i];
-            i += 1;
-        }
+        xor_tail(buffer, offset, &pad);
         pad.wipe();
+    }
+}
+
+#[inline(always)]
+#[expect(
+    clippy::inline_always,
+    reason = "out of line, the loop costs `ctr_run` 13 instructions a call; the README says why"
+)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`Armv8.gctr_tail_spec` proves every index in bounds"
+)]
+fn xor_tail(buffer: &mut [u8], offset: usize, pad: &Block) {
+    let len = buffer.len();
+    let mut i = 0;
+    // Bound: one octet per iteration, fewer than 16 since the caller leaves less than a block.
+    while offset + i < len {
+        buffer[offset + i] ^= pad[i];
+        i += 1;
     }
 }
 
@@ -628,12 +639,162 @@ fn ctr_xor_aes<const NR: usize, const N: usize>(
     }
     let base = vreinterpretq_u32_u8(load(counter));
     let first = u32::from_be_bytes([counter[12], counter[13], counter[14], counter[15]]);
+    ctr_group::<NR, N>(&rk, base, first, 0, data);
+}
+
+#[inline(never)]
+pub(crate) fn ctr_run(
+    keys: &[Block; MAX_ROUND_KEYS],
+    rounds: usize,
+    counter: &Block,
+    buffer: &mut [u8],
+) -> Block {
+    assert!(
+        available(),
+        "the AES backend runs only where the CPU has the instructions"
+    );
+    assert!(
+        rounds == 10 || rounds == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
+    match rounds {
+        // SAFETY: `available` found the `aes` feature, the only one `ctr_run_aes` enables.
+        10 => unsafe { ctr_run_aes::<10>(keys, counter, buffer) },
+        // SAFETY: as for 10 rounds.
+        _ => unsafe { ctr_run_aes::<14>(keys, counter, buffer) },
+    }
+}
+
+#[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`Armv8.ctr_run_aes_spec` proves every index in bounds"
+)]
+fn ctr_run_aes<const NR: usize>(
+    keys: &[Block; MAX_ROUND_KEYS],
+    counter: &Block,
+    buffer: &mut [u8],
+) -> Block {
+    assert!(
+        NR == 10 || NR == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
+    let mut rk = [vdupq_n_u8(0); MAX_ROUND_KEYS];
+    let mut i = 0;
+    // Bound: `NR + 1` round keys.
+    while i <= NR {
+        rk[i] = load(&keys[i]);
+        i += 1;
+    }
+    let base = vreinterpretq_u32_u8(load(counter));
+    let first = u32::from_be_bytes([counter[12], counter[13], counter[14], counter[15]]);
+    let (offset, n) = ctr_blocks::<NR>(&rk, base, first, 0, buffer);
+    let mut pad = [0u8; 16];
+    if offset < buffer.len() {
+        store(
+            &mut pad,
+            encrypt_block::<NR>(&rk, counter_block(base, first, n)),
+        );
+        xor_tail(buffer, offset, &pad);
+    }
+    pad
+}
+
+#[inline]
+#[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`Armv8.ctr_blocks_spec` proves every slice in bounds"
+)]
+fn ctr_blocks<const NR: usize>(
+    rk: &[uint8x16_t; MAX_ROUND_KEYS],
+    base: uint32x4_t,
+    first: u32,
+    start: u32,
+    buffer: &mut [u8],
+) -> (usize, u32) {
+    let len = buffer.len();
+    let mut offset = 0;
+    let mut n = start;
+    // Bound: eight blocks per iteration: at most `len / 128` iterations, bounded by the buffer.
+    while len - offset >= 16 * CTR_LANES {
+        ctr_group::<NR, CTR_LANES>(
+            rk,
+            base,
+            first,
+            n,
+            &mut buffer[offset..offset + 16 * CTR_LANES],
+        );
+        n = n.wrapping_add(CTR_STEP);
+        offset += 16 * CTR_LANES;
+    }
+    let (half, after) = ctr_half::<NR>(rk, base, first, n, buffer, offset);
+    offset = half;
+    n = after;
+    // Bound: at most three iterations, the last whole blocks one at a time.
+    while len - offset >= 16 {
+        ctr_group::<NR, 1>(rk, base, first, n, &mut buffer[offset..offset + 16]);
+        n = n.wrapping_add(1);
+        offset += 16;
+    }
+    (offset, n)
+}
+
+#[inline]
+#[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`Armv8.ctr_half_spec` proves the slice in bounds"
+)]
+fn ctr_half<const NR: usize>(
+    rk: &[uint8x16_t; MAX_ROUND_KEYS],
+    base: uint32x4_t,
+    first: u32,
+    n: u32,
+    buffer: &mut [u8],
+    offset: usize,
+) -> (usize, u32) {
+    if buffer.len() - offset >= 16 * HALF_LANES {
+        ctr_group::<NR, HALF_LANES>(
+            rk,
+            base,
+            first,
+            n,
+            &mut buffer[offset..offset + 16 * HALF_LANES],
+        );
+        return (offset + 16 * HALF_LANES, n.wrapping_add(HALF_STEP));
+    }
+    (offset, n)
+}
+
+#[inline]
+#[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`NR` is 10 or 14 and `N` is 1, 4 or 8, asserted, so every index is below the \
+              arrays' lengths; `Armv8.ctr_group_spec` proves each"
+)]
+fn ctr_group<const NR: usize, const N: usize>(
+    rk: &[uint8x16_t; MAX_ROUND_KEYS],
+    base: uint32x4_t,
+    first: u32,
+    n: u32,
+    lanes: &mut [u8],
+) {
+    assert!(
+        NR == 10 || NR == 14,
+        "an Armv8 schedule holds a 16- or 32-octet key"
+    );
+    assert!(
+        (1..=CTR_LANES).contains(&N) && lanes.len() == 16 * N,
+        "`N` whole blocks"
+    );
     let mut s = [vdupq_n_u8(0); N];
     let mut k = 0;
     let mut step = 0u32;
     // Bound: `N` blocks.
     while k < N {
-        s[k] = counter_block(base, first, step);
+        s[k] = counter_block(base, first, n.wrapping_add(step));
         k += 1;
         step += 1;
     }
@@ -652,7 +813,7 @@ fn ctr_xor_aes<const NR: usize, const N: usize>(
     // Bound: `N` blocks.
     while k < N {
         let pad = veorq_u8(vaeseq_u8(s[k], rk[NR - 1]), rk[NR]);
-        store_at(data, 16 * k, veorq_u8(load_at(data, 16 * k), pad));
+        store_at(lanes, 16 * k, veorq_u8(load_at(lanes, 16 * k), pad));
         k += 1;
     }
 }

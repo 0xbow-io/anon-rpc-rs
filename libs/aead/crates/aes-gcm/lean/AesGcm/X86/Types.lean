@@ -60,7 +60,7 @@ structure aes.Aes where
   schedule : aes.Schedule
 
 /-- [aes_gcm::ctr::Batch]
-    Source: 'src/ctr.rs', lines 405:0-408:1 -/
+    Source: 'src/ctr.rs', lines 418:0-421:1 -/
 structure ctr.Batch where
   keystream : Array Std.U8 64#usize
   used : Std.U8
@@ -86,13 +86,13 @@ structure ctr.Ctr (ROUND_KEYS : Std.Usize) where
   counter : Std.U128
 
 /-- Trait declaration: [aes_gcm::ctr::Encrypt4]
-    Source: 'src/ctr.rs', lines 479:0-481:1 -/
+    Source: 'src/ctr.rs', lines 492:0-494:1 -/
 structure ctr.Encrypt4 (Self : Type _) where
   encrypt4 : Self → Array (Array Std.U8 16#usize) 4#usize → Result (Array
     (Array Std.U8 16#usize) 4#usize)
 
 /-- [aes_gcm::ctr::AesNi]
-    Source: 'src/ctr.rs', lines 484:0-484:76 -/
+    Source: 'src/ctr.rs', lines 497:0-497:76 -/
 @[reducible]
 def ctr.AesNi (ROUND_KEYS : Std.Usize) :=
   Array (Array Std.U8 16#usize) 15#usize
