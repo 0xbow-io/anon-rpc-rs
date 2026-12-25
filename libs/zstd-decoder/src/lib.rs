@@ -254,6 +254,9 @@ fn decode_frame<'f>(
     room: Room,
     window: u64,
 ) -> Result<(Vec<u8>, &'f [u8])> {
+    if frame.len() > usize::MAX / 8 {
+        return Err(Error::Invalid("a zstd frame is too long"));
+    }
     let mut bytes = Bytes(frame);
     let header = Header::read(&mut bytes)?;
     let (len, exact) = header.room(room, window)?;
