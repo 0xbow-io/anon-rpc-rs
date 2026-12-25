@@ -80,6 +80,11 @@ impl TorStream {
         }
     }
 
+    #[cfg(feature = "sim")]
+    pub fn stream_id(&self) -> u32 {
+        self.id.0
+    }
+
     pub fn is_connected(&self) -> bool {
         self.connected
     }

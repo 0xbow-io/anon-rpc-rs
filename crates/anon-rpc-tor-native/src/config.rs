@@ -42,6 +42,8 @@ pub struct Config {
     pub network: NetworkConfig,
     #[cfg(feature = "sim")]
     pub armed: Option<&'static str>,
+    #[cfg(feature = "sim")]
+    pub backlog_bytes_max: usize,
 }
 
 impl Config {
@@ -54,6 +56,8 @@ impl Config {
             network,
             #[cfg(feature = "sim")]
             armed: None,
+            #[cfg(feature = "sim")]
+            backlog_bytes_max: crate::bounds::BACKLOG_BYTES_MAX,
         }
     }
 }
