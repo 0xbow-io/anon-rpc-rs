@@ -35,7 +35,10 @@ impl ExpectedSendmes {
     }
 
     pub fn oldest(&self) -> Option<&SendmeTag> {
-        self.pending.front().map(|(tag, _)| tag)
+        match self.pending.front() {
+            Some((tag, _)) => Some(tag),
+            None => None,
+        }
     }
 
     pub(crate) fn record(&mut self, tag: &SendmeTag, sent_us: u64) {

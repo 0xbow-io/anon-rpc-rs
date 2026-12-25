@@ -78,23 +78,53 @@ impl<'a> Cursor<'a> {
         self.bytes.get(self.at).copied()
     }
 
-    fn take_text(&mut self) -> &'a [u8] {
-        let start = self.at;
-        let rest = self.bytes.get(start..).unwrap_or_default();
-        let len = text_len(rest);
-        self.at = start + len;
+    fn rest(&self) -> &'a [u8] {
+        self.bytes.get(self.at..).unwrap_or_default()
+    }
+
+    fn take(&mut self, rest: &'a [u8], len: usize) -> &'a [u8] {
+        self.at += len;
         rest.get(..len).unwrap_or_default()
     }
 
-    fn take_while(&mut self, accept: impl Fn(u8) -> bool) -> &'a [u8] {
-        let start = self.at;
-        let rest = self.bytes.get(start..).unwrap_or_default();
+    fn take_text(&mut self) -> &'a [u8] {
+        let rest = self.rest();
+        self.take(rest, text_len(rest))
+    }
+
+    fn take_version(&mut self) -> &'a [u8] {
+        let rest = self.rest();
         let len = rest
             .iter()
-            .position(|&byte| !accept(byte))
+            .position(|&byte| byte == b' ' || byte == b'\r' || byte == b'\n')
             .unwrap_or(rest.len());
-        self.at = start + len;
-        rest.get(..len).unwrap_or_default()
+        self.take(rest, len)
+    }
+
+    fn take_digits(&mut self) -> &'a [u8] {
+        let rest = self.rest();
+        let len = rest
+            .iter()
+            .position(|&byte| !byte.is_ascii_digit())
+            .unwrap_or(rest.len());
+        self.take(rest, len)
+    }
+
+    fn take_token(&mut self) -> &'a [u8] {
+        let rest = self.rest();
+        let len = rest
+            .iter()
+            .position(|&byte| !is_token(byte))
+            .unwrap_or(rest.len());
+        self.take(rest, len)
+    }
+
+    fn skip_blanks(&mut self) {
+        let rest = self.rest();
+        self.at += rest
+            .iter()
+            .position(|&byte| byte != b' ' && byte != b'\t')
+            .unwrap_or(rest.len());
     }
 
     fn newline(&mut self) -> Result<Step<()>, HeadError> {
@@ -180,7 +210,11 @@ fn text_len(bytes: &[u8]) -> usize {
     for chunk in bytes.as_chunks::<LANES>().0 {
         let found = controls(u64::from_le_bytes(*chunk));
         if found != 0 {
-            len += found.trailing_zeros() as usize / LANES;
+            let lane = found.trailing_zeros() as usize / LANES;
+            if chunk.get(lane) != Some(&b'\t') {
+                return len + lane;
+            }
+            len += lane;
             break;
         }
         len += LANES;
@@ -217,15 +251,9 @@ fn skip_empty_lines(cursor: &mut Cursor<'_>) -> Result<Step<()>, HeadError> {
 }
 
 fn status_line(cursor: &mut Cursor<'_>) -> Result<Step<(u16, usize, usize)>, HeadError> {
-    let version = cursor.take_while(|byte| byte != b' ' && byte != b'\r' && byte != b'\n');
+    let version = cursor.take_version();
     if cursor.peek().is_none() {
-        let prefix = b"HTTP/1.";
-        let ok = version.len() <= prefix.len() + 1
-            && version.iter().zip(prefix.iter()).all(|(a, b)| a == b)
-            && version
-                .get(prefix.len())
-                .is_none_or(|digit| matches!(digit, b'0' | b'1'));
-        return if ok {
+        return if version_prefix(version) {
             Ok(Step::Partial)
         } else {
             Err(HeadError::Version)
@@ -238,7 +266,7 @@ fn status_line(cursor: &mut Cursor<'_>) -> Result<Step<(u16, usize, usize)>, Hea
         return Err(HeadError::Version);
     }
     cursor.at += 1;
-    let digits = cursor.take_while(|byte| byte.is_ascii_digit());
+    let digits = cursor.take_digits();
     if cursor.peek().is_none() && digits.len() < 3 {
         return Ok(Step::Partial);
     }
@@ -262,54 +290,116 @@ fn status_line(cursor: &mut Cursor<'_>) -> Result<Step<(u16, usize, usize)>, Hea
     }
 }
 
+const VERSION_PREFIX: [u8; 7] = *b"HTTP/1.";
+
+fn version_byte(index: usize, byte: u8) -> bool {
+    match VERSION_PREFIX.get(index) {
+        Some(&want) => byte == want,
+        None => byte == b'0' || byte == b'1',
+    }
+}
+
+fn version_prefix(version: &[u8]) -> bool {
+    if version.len() > VERSION_PREFIX.len() + 1 {
+        return false;
+    }
+    let mut same = true;
+    let mut index = 0;
+    // Bound: each turn checks one byte of `version`, at most eight.
+    while index < version.len() {
+        if let Some(&byte) = version.get(index) {
+            same &= version_byte(index, byte);
+        }
+        index += 1;
+    }
+    same
+}
+
 pub fn parse_head(bytes: &[u8]) -> Result<Option<(Head<'_>, usize)>, HeadError> {
     let mut cursor = Cursor { bytes, at: 0 };
     step!(skip_empty_lines(&mut cursor));
     let (status, reason_start, reason_end) = step!(status_line(&mut cursor));
     let reason = bytes.get(reason_start..reason_end).unwrap_or_default();
-    let mut content_encoding = None;
-    for _ in 0..=HEADERS_MAX {
-        match cursor.peek() {
-            None => return Ok(None),
-            Some(b'\r' | b'\n') => {
-                step!(cursor.newline());
-                let head = Head {
-                    status,
-                    reason,
-                    content_encoding,
-                };
-                return Ok(Some((head, cursor.at)));
-            }
-            Some(_) => {}
-        }
-        let (name, value) = step!(header(&mut cursor));
-        if name == b"Content-Encoding" && content_encoding.is_none() {
-            content_encoding = Some(value);
-        }
-    }
-    Err(HeadError::TooManyHeaders)
+    let content_encoding =
+        step!(fields(&mut cursor)).map(|(start, end)| bytes.get(start..end).unwrap_or_default());
+    let head = Head {
+        status,
+        reason,
+        content_encoding,
+    };
+    Ok(Some((head, cursor.at)))
 }
 
-type Field<'a> = (&'a [u8], &'a [u8]);
+type Span = Option<(usize, usize)>;
+
+enum Line {
+    Field(Span),
+    End(Result<Step<Span>, HeadError>),
+}
+
+fn line(cursor: &mut Cursor<'_>, content_encoding: Span) -> Line {
+    match cursor.peek() {
+        None => Line::End(Ok(Step::Partial)),
+        Some(b'\r' | b'\n') => Line::End(match cursor.newline() {
+            Ok(Step::Done(())) => Ok(Step::Done(content_encoding)),
+            Ok(Step::Partial) => Ok(Step::Partial),
+            Err(error) => Err(error),
+        }),
+        Some(_) => match header(cursor) {
+            Ok(Step::Done((name, start, end))) => {
+                if name == b"Content-Encoding" && content_encoding.is_none() {
+                    Line::Field(Some((start, end)))
+                } else {
+                    Line::Field(content_encoding)
+                }
+            }
+            Ok(Step::Partial) => Line::End(Ok(Step::Partial)),
+            Err(error) => Line::End(Err(error)),
+        },
+    }
+}
+
+fn fields(cursor: &mut Cursor<'_>) -> Result<Step<Span>, HeadError> {
+    let mut content_encoding = None;
+    let mut outcome = Err(HeadError::TooManyHeaders);
+    for _ in 0..=HEADERS_MAX {
+        match line(cursor, content_encoding) {
+            Line::Field(found) => content_encoding = found,
+            Line::End(end) => {
+                outcome = end;
+                break;
+            }
+        }
+    }
+    outcome
+}
+
+type Field<'a> = (&'a [u8], usize, usize);
 
 fn header<'a>(cursor: &mut Cursor<'a>) -> Result<Step<Field<'a>>, HeadError> {
-    let name = cursor.take_while(is_token);
+    let name = cursor.take_token();
     match cursor.peek() {
         None => return Ok(Step::Partial),
         Some(b':') if !name.is_empty() => cursor.at += 1,
         Some(_) => return Err(HeadError::HeaderName),
     }
-    cursor.take_while(|byte| byte == b' ' || byte == b'\t');
-    let value = cursor.take_text();
-    let trimmed_len = value
-        .iter()
-        .rposition(|&byte| byte != b' ' && byte != b'\t')
-        .map_or(0, |last| last + 1);
-    let value = value.get(..trimmed_len).unwrap_or_default();
+    cursor.skip_blanks();
+    let start = cursor.at;
+    let end = start + trimmed_len(cursor.take_text());
     match cursor.newline() {
-        Ok(Step::Done(())) => Ok(Step::Done((name, value))),
+        Ok(Step::Done(())) => Ok(Step::Done((name, start, end))),
         Ok(Step::Partial) => Ok(Step::Partial),
         Err(_) => Err(HeadError::HeaderValue),
+    }
+}
+
+fn trimmed_len(value: &[u8]) -> usize {
+    match value
+        .iter()
+        .rposition(|&byte| byte != b' ' && byte != b'\t')
+    {
+        Some(last) => last + 1,
+        None => 0,
     }
 }
 

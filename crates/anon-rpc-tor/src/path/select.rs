@@ -613,6 +613,23 @@ impl Iterator for Members<'_> {
 }
 
 impl Permitted {
+    fn member(&self, position: usize) -> Option<usize> {
+        let mut remaining = position;
+        for (index, &word) in self.words.iter().enumerate() {
+            let ones = word.count_ones() as usize;
+            if remaining < ones {
+                let mut word = word;
+                // Bound: `remaining` is below the 64 bits of one word.
+                for _ in 0..remaining {
+                    word &= word - 1;
+                }
+                return Some(index * WORD_BITS + word.trailing_zeros() as usize);
+            }
+            remaining -= ones;
+        }
+        None
+    }
+
     fn members(&self) -> Members<'_> {
         Members {
             words: self.words.iter().enumerate(),
@@ -639,7 +656,7 @@ fn pick_relay(
         Err(WeightError::Empty | WeightError::Overflow) => return Ok(None),
         Err(WeightError::RetriesExhausted) => return Err(RetriesExhausted),
     };
-    Ok(permitted.members().nth(position))
+    Ok(permitted.member(position))
 }
 
 fn pick_n_relays(
@@ -678,14 +695,18 @@ fn weighted_without_replacement(
     weight: impl Fn(usize) -> u64,
 ) -> Result<Vec<usize>, RetriesExhausted> {
     assert!(dir.relays().len() <= RELAYS_MAX);
-    let members: Vec<u32> = permitted
-        .members()
-        .filter_map(|index| u32::try_from(index).ok())
-        .collect();
-    let mut tree = Fenwick::new(
-        members.iter().map(|index| weight(*index as usize)),
-        members.len(),
+    let mut members: Vec<u32> = Vec::new();
+    members.reserve_exact(permitted.count.min(RELAYS_MAX));
+    members.extend(
+        permitted
+            .members()
+            .filter_map(|index| u32::try_from(index).ok()),
     );
+    let mut leaves: Vec<u64> = Vec::new();
+    leaves.reserve_exact(members.len() + 1);
+    leaves.push(0);
+    leaves.extend(members.iter().map(|index| weight(*index as usize)));
+    let mut tree = Fenwick::new(leaves);
     let mut chosen = Vec::new();
     for _ in 0..n {
         let total = tree.total();
@@ -713,15 +734,13 @@ fn lowest_bit(i: usize) -> usize {
 }
 
 impl Fenwick {
-    fn new(weights: impl Iterator<Item = u64>, len: usize) -> Self {
-        let mut tree = alloc::vec![0u64; len + 1];
+    fn new(mut tree: Vec<u64>) -> Self {
         let mut total = 0u64;
-        for (slot, weight) in tree.iter_mut().skip(1).zip(weights) {
-            *slot = weight;
-            total = total.saturating_add(weight);
+        for i in 1..tree.len() {
+            total = total.saturating_add(tree.get(i).copied().unwrap_or(0));
         }
         assert!(total < u64::MAX);
-        for i in 1..=len {
+        for i in 1..tree.len() {
             let parent = i + lowest_bit(i);
             let value = tree.get(i).copied().unwrap_or(0);
             if let Some(slot) = tree.get_mut(parent) {

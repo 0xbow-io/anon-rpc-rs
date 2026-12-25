@@ -52,19 +52,27 @@ pub enum XonRate {
 }
 
 impl XonRate {
-    pub(crate) fn bytes_per_s(self) -> u64 {
+    fn kilobytes(self) -> u32 {
         match self {
-            Self::Limited(kilobytes) => u64::from(kilobytes.get()) * BYTES_PER_KILOBYTE,
-            Self::Unlimited => u64::MAX,
+            Self::Limited(kilobytes) => kilobytes.get(),
+            Self::Unlimited => 0,
         }
     }
 }
 
+fn bytes_per_s(kilobytes: u32) -> u64 {
+    if kilobytes == 0 {
+        u64::MAX
+    } else {
+        u64::from(kilobytes) * BYTES_PER_KILOBYTE
+    }
+}
+
 pub fn encode_xon(rate: XonRate) -> [u8; XON_LEN] {
-    let kilobytes = match rate {
-        XonRate::Limited(kilobytes) => kilobytes.get(),
-        XonRate::Unlimited => 0,
-    };
+    encode_kilobytes(rate.kilobytes())
+}
+
+fn encode_kilobytes(kilobytes: u32) -> [u8; XON_LEN] {
     let [a, b, c, d] = kilobytes.to_be_bytes();
     [FLOW_CONTROL_VERSION, a, b, c, d]
 }
@@ -81,6 +89,15 @@ pub fn parse_xon(data: &[u8]) -> Result<XonRate, FlowError> {
     }
     let kilobytes = reader.u32().map_err(|_| FlowError::MalformedXon)?;
     Ok(NonZeroU32::new(kilobytes).map_or(XonRate::Unlimited, XonRate::Limited))
+}
+
+fn xon_kilobytes(data: &[u8]) -> Result<u32, FlowError> {
+    let mut reader = Reader::new(data);
+    let version = reader.u8().map_err(|_| FlowError::MalformedXon)?;
+    if version != FLOW_CONTROL_VERSION {
+        return Err(FlowError::UnknownVersion(version));
+    }
+    reader.u32().map_err(|_| FlowError::MalformedXon)
 }
 
 pub fn parse_xoff(data: &[u8]) -> Result<(), FlowError> {
@@ -272,9 +289,9 @@ impl StreamFlow {
         let Mode::XonXoff(state) = &mut self.mode else {
             return Err(FlowError::XonUnderWindow);
         };
-        let rate = parse_xon(data)?;
+        let kilobytes = xon_kilobytes(data)?;
         state.mitigation.xon_received()?;
-        self.pending_rate_bytes_per_s = Some(rate.bytes_per_s());
+        self.pending_rate_bytes_per_s = Some(bytes_per_s(kilobytes));
         Ok(())
     }
 
@@ -301,6 +318,10 @@ impl StreamFlow {
     }
 
     pub fn drain_rate(&mut self, rate: XonRate, buffered_bytes: u64) -> Option<[u8; XON_LEN]> {
+        self.drain_kilobytes(rate.kilobytes(), buffered_bytes)
+    }
+
+    fn drain_kilobytes(&mut self, kilobytes: u32, buffered_bytes: u64) -> Option<[u8; XON_LEN]> {
         let Mode::XonXoff(state) = &mut self.mode else {
             return None;
         };
@@ -310,6 +331,6 @@ impl StreamFlow {
         }
         state.drain_rate_wanted = false;
         state.last_sent = Some(LastSignal::Xon);
-        Some(encode_xon(rate))
+        Some(encode_kilobytes(kilobytes))
     }
 }

@@ -408,10 +408,15 @@ fn put_entry<T>(text: &str, entries: &mut Vec<Entry<T>>, entry: Entry<T>) {
     match search(text, entries, name) {
         (true, index) => {
             entries.remove(index);
-            entries.insert(index, entry);
+            insert_at(entries, index, entry);
         }
-        (false, index) => entries.insert(index, entry),
+        (false, index) => insert_at(entries, index, entry),
     }
+}
+
+#[inline]
+pub(crate) fn insert_at<T>(entries: &mut Vec<T>, index: usize, value: T) {
+    entries.insert(index, value);
 }
 
 pub(crate) fn entry_key<'a, T>(text: &'a str, entry: &Entry<T>) -> &'a str {

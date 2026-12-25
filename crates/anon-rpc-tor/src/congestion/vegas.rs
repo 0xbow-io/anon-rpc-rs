@@ -188,12 +188,19 @@ impl Vegas {
             self.sendmes_per_cwnd = self.cwnd.sendme_per_cwnd();
         }
         let reset = if self.params.full_per_cwnd != 0 {
-            self.sendmes_per_cwnd == self.cwnd.sendme_per_cwnd()
+            period_ended(self.sendmes_per_cwnd, self.cwnd.sendme_per_cwnd())
         } else {
-            self.sendmes_until_cwnd_update == self.cwnd.update_rate(self.in_slow_start)
+            period_ended(
+                self.sendmes_until_cwnd_update,
+                self.cwnd.update_rate(self.in_slow_start),
+            )
         };
         if reset {
             self.cwnd.reset_full();
         }
     }
+}
+
+fn period_ended(counter: u32, period: u32) -> bool {
+    counter == period
 }

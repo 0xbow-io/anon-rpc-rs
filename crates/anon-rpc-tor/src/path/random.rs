@@ -4,12 +4,12 @@ pub(crate) const REJECTIONS_MAX: u32 = 64;
 pub(crate) const NANOS_PER_SEC: u64 = 1_000_000_000;
 const BOUND_FACTORS_MAX: u32 = 32;
 
-pub(crate) fn next_u32(rng: &mut Drbg) -> u32 {
-    u32::from_le_bytes(rng.array())
+pub(crate) fn next_u32(drbg: &mut Drbg) -> u32 {
+    u32::from_le_bytes(drbg.array())
 }
 
-pub(crate) fn next_u64(rng: &mut Drbg) -> u64 {
-    u64::from_le_bytes(rng.array())
+pub(crate) fn next_u64(drbg: &mut Drbg) -> u64 {
+    u64::from_le_bytes(drbg.array())
 }
 
 fn wmul32(a: u32, b: u32) -> (u32, u32) {
@@ -33,37 +33,37 @@ fn narrow64(value: u128) -> u64 {
     u64::try_from(value).unwrap_or(u64::MAX)
 }
 
-pub(crate) fn u32_single_inclusive(rng: &mut Drbg, low: u32, high: u32) -> u32 {
+pub(crate) fn u32_single_inclusive(drbg: &mut Drbg, low: u32, high: u32) -> u32 {
     assert!(low <= high);
     let range = high.wrapping_sub(low).wrapping_add(1);
     if range == 0 {
-        return next_u32(rng);
+        return next_u32(drbg);
     }
-    let (mut result, low_order) = wmul32(next_u32(rng), range);
+    let (mut result, low_order) = wmul32(next_u32(drbg), range);
     if low_order > range.wrapping_neg() {
-        let (high_order, _) = wmul32(next_u32(rng), range);
+        let (high_order, _) = wmul32(next_u32(drbg), range);
         let overflow = low_order.checked_add(high_order).is_none();
         result += u32::from(overflow);
     }
     low.wrapping_add(result)
 }
 
-pub(crate) fn index_below(rng: &mut Drbg, len: usize) -> usize {
+pub(crate) fn index_below(drbg: &mut Drbg, len: usize) -> usize {
     assert!(len > 0);
     let high = u32::try_from(len - 1).unwrap_or(u32::MAX);
     assert!(usize::try_from(high).is_ok_and(|high| high == len - 1));
-    usize::try_from(u32_single_inclusive(rng, 0, high)).unwrap_or(0)
+    usize::try_from(u32_single_inclusive(drbg, 0, high)).unwrap_or(0)
 }
 
-fn u32_rejection_inclusive(rng: &mut Drbg, low: u32, high: u32) -> Result<u32, RetriesExhausted> {
+fn u32_rejection_inclusive(drbg: &mut Drbg, low: u32, high: u32) -> Result<u32, RetriesExhausted> {
     assert!(low <= high);
     let range = high.wrapping_sub(low).wrapping_add(1);
     if range == 0 {
-        return Ok(next_u32(rng));
+        return Ok(next_u32(drbg));
     }
     let thresh = range.wrapping_neg() % range;
     for _ in 0..REJECTIONS_MAX {
-        let (high_order, low_order) = wmul32(next_u32(rng), range);
+        let (high_order, low_order) = wmul32(next_u32(drbg), range);
         if low_order >= thresh {
             return Ok(low.wrapping_add(high_order));
         }
@@ -72,27 +72,29 @@ fn u32_rejection_inclusive(rng: &mut Drbg, low: u32, high: u32) -> Result<u32, R
 }
 
 pub(crate) fn u64_rejection_inclusive(
-    rng: &mut Drbg,
+    drbg: &mut Drbg,
     low: u64,
     high: u64,
 ) -> Result<u64, RetriesExhausted> {
     assert!(low <= high);
     let range = high.wrapping_sub(low).wrapping_add(1);
     if range == 0 {
-        return Ok(next_u64(rng));
+        return Ok(next_u64(drbg));
     }
     let thresh = range.wrapping_neg() % range;
+    let mut drawn = Err(RetriesExhausted);
     for _ in 0..REJECTIONS_MAX {
-        let (high_order, low_order) = wmul64(next_u64(rng), range);
+        let (high_order, low_order) = wmul64(next_u64(drbg), range);
         if low_order >= thresh {
-            return Ok(low.wrapping_add(high_order));
+            drawn = Ok(low.wrapping_add(high_order));
+            break;
         }
     }
-    Err(RetriesExhausted)
+    drawn
 }
 
 pub(crate) fn duration_ns_inclusive(
-    rng: &mut Drbg,
+    drbg: &mut Drbg,
     low_s: u64,
     high_s: u64,
 ) -> Result<u64, RetriesExhausted> {
@@ -100,10 +102,10 @@ pub(crate) fn duration_ns_inclusive(
     let top_ns = high_s.checked_mul(NANOS_PER_SEC);
     assert!(top_ns.is_some());
     if low_s == high_s {
-        let nanos = u32_rejection_inclusive(rng, 0, 0)?;
+        let nanos = u32_rejection_inclusive(drbg, 0, 0)?;
         return Ok(low_s * NANOS_PER_SEC + u64::from(nanos));
     }
-    u64_rejection_inclusive(rng, low_s * NANOS_PER_SEC, top_ns.unwrap_or(u64::MAX))
+    u64_rejection_inclusive(drbg, low_s * NANOS_PER_SEC, top_ns.unwrap_or(u64::MAX))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,32 +116,53 @@ pub(crate) enum WeightError {
     RetriesExhausted,
 }
 
-pub(crate) fn weighted_index<I>(rng: &mut Drbg, weights: I) -> Result<usize, WeightError>
+pub(crate) fn weighted_index<I>(drbg: &mut Drbg, weights: I) -> Result<usize, WeightError>
 where
     I: Iterator<Item = u64> + Clone,
 {
+    let (total, count) = weights_total(weights.clone())?;
+    let Ok(chosen) = u64_rejection_inclusive(drbg, 0, total - 1) else {
+        return Err(WeightError::RetriesExhausted);
+    };
+    Ok(draw_position(weights, chosen, count))
+}
+
+fn weights_total<I: Iterator<Item = u64>>(weights: I) -> Result<(u64, usize), WeightError> {
     let mut total = 0u64;
     let mut count = 0usize;
-    for weight in weights.clone() {
-        total = total.checked_add(weight).ok_or(WeightError::Overflow)?;
+    let mut overflow = false;
+    // Bound: each turn consumes one of the finite `weights`.
+    for weight in weights {
+        let Some(sum) = total.checked_add(weight) else {
+            overflow = true;
+            break;
+        };
+        total = sum;
         count += 1;
     }
-    if count == 0 {
-        return Err(WeightError::Empty);
+    if overflow {
+        Err(WeightError::Overflow)
+    } else if count == 0 {
+        Err(WeightError::Empty)
+    } else if total == 0 {
+        Err(WeightError::AllZero)
+    } else {
+        Ok((total, count))
     }
-    if total == 0 {
-        return Err(WeightError::AllZero);
-    }
-    let chosen = u64_rejection_inclusive(rng, 0, total - 1)
-        .map_err(|RetriesExhausted| WeightError::RetriesExhausted)?;
+}
+
+fn draw_position<I: Iterator<Item = u64>>(weights: I, chosen: u64, count: usize) -> usize {
     let mut cumulative = 0u64;
+    let mut position = count - 1;
+    // Bound: each turn consumes one of the finite `weights`.
     for (index, weight) in weights.enumerate() {
         cumulative += weight;
         if cumulative > chosen {
-            return Ok(index);
+            position = index;
+            break;
         }
     }
-    Ok(count - 1)
+    position
 }
 
 fn bound_for(m: u32) -> (u32, u32) {
@@ -158,7 +181,7 @@ fn bound_for(m: u32) -> (u32, u32) {
     (product, current - m)
 }
 
-pub(crate) fn shuffle<T>(rng: &mut Drbg, items: &mut [T]) {
+pub(crate) fn shuffle<T>(drbg: &mut Drbg, items: &mut [T]) {
     if items.len() <= 1 {
         return;
     }
@@ -172,7 +195,7 @@ pub(crate) fn shuffle<T>(rng: &mut Drbg, items: &mut [T]) {
             left
         } else {
             let (bound, remaining) = bound_for(next_seen);
-            chunk = u32_single_inclusive(rng, 0, bound - 1);
+            chunk = u32_single_inclusive(drbg, 0, bound - 1);
             remaining - 1
         };
         let index = if next_remaining == 0 {

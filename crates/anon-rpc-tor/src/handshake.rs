@@ -173,7 +173,7 @@ fn hkdf_expand_sha256(
     let mut counter = 1u8;
     let mut done = 0;
     // Bound: KEY_MATERIAL_MAX / SHA256_LEN blocks; each turn fills one.
-    while let Some(rest) = out.get_mut(done..)
+    while let Some(rest) = tail_mut(out, done)
         && !rest.is_empty()
     {
         let mut mac = Hmac::<Sha256>::new(prk);
@@ -253,13 +253,26 @@ pub(crate) fn macs_equal(a: &[u8; 32], b: &[u8; 32]) -> Choice {
     a.ct_eq(b)
 }
 
+#[inline]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "start is at most the length, which the condition checks"
+)]
+pub(crate) fn tail_mut(octets: &mut [u8], start: usize) -> Option<&mut [u8]> {
+    if start <= octets.len() {
+        Some(&mut octets[start..])
+    } else {
+        None
+    }
+}
+
 pub fn kdf_tor(seed: &[u8], out: &mut [u8]) {
     let _dit = dit::Guard::set();
     assert!(out.len() <= usize::from(u8::MAX) * sha1::DIGEST_LEN);
     let mut counter = 0u8;
     let mut done = 0;
     // Bound: 255 blocks, which the assertion above caps; each turn fills one.
-    while let Some(rest) = out.get_mut(done..)
+    while let Some(rest) = tail_mut(out, done)
         && !rest.is_empty()
     {
         let mut hash = sha1::Sha1::new();
@@ -343,7 +356,7 @@ impl Ntor3Client {
         onionskin.extend_from_slice(&public);
         let encrypted_start = onionskin.len();
         onionskin.extend_from_slice(message);
-        let Some(encrypted) = onionskin.get_mut(encrypted_start..) else {
+        let Some(encrypted) = tail_mut(onionskin, encrypted_start) else {
             return Err(HandshakeError::Malformed);
         };
         aes256_ctr_zero_iv(&enc_key, encrypted);
@@ -461,7 +474,7 @@ fn final_keys(
     reader.squeeze(&mut enc_key);
     let start = message.len();
     message.extend_from_slice(encrypted);
-    if let Some(plain) = message.get_mut(start..) {
+    if let Some(plain) = tail_mut(message, start) {
         aes256_ctr_zero_iv(&enc_key, plain);
     }
     enc_key.fill(0);

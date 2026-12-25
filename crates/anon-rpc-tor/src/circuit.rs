@@ -65,16 +65,27 @@ impl Ntor3Request {
     pub fn of(message: &[u8]) -> Option<Self> {
         let mut reader = Reader::new(message);
         let count = reader.u8().ok()?;
-        let (mut cc, mut cgo) = (false, false);
+        let (mut cc, mut cgo, mut framed) = (false, false, true);
         // Bound: `count` is one octet, so at most 255 extensions.
         for _ in 0..count {
-            let kind = reader.u8().ok()?;
-            let len = reader.u8().ok()?;
-            let body = reader.take(usize::from(len)).ok()?;
+            let Some((kind, body)) = extension(&mut reader) else {
+                framed = false;
+                break;
+            };
+            let wants_cgo = if kind == EXT_SUBPROTOCOL_REQUEST {
+                requests_cgo(body)
+            } else {
+                Some(false)
+            };
+            let Some(wants_cgo) = wants_cgo else {
+                framed = false;
+                break;
+            };
             cc |= kind == EXT_CC_REQUEST;
-            if kind == EXT_SUBPROTOCOL_REQUEST {
-                cgo |= requests_cgo(body)?;
-            }
+            cgo |= wants_cgo;
+        }
+        if !framed {
+            return None;
         }
         match (reader.is_empty(), cc, cgo) {
             (false, _, _) | (true, false, true) => None,
@@ -107,6 +118,19 @@ fn requests_cgo(body: &[u8]) -> Option<bool> {
         return None;
     }
     Some(pairs.contains(&[PROTOCOL_RELAY, RELAY_CRYPT_CGO]))
+}
+
+fn extension<'a>(reader: &mut Reader<'a>) -> Option<(u8, &'a [u8])> {
+    let Ok(kind) = reader.u8() else {
+        return None;
+    };
+    let Ok(len) = reader.u8() else {
+        return None;
+    };
+    match reader.take(usize::from(len)) {
+        Ok(body) => Some((kind, body)),
+        Err(_) => None,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -430,7 +454,7 @@ impl Circuit {
         let parsed = format.decode(&self.body)?;
         match parsed.command() {
             Ok(RelayCommand::Extended2) => {
-                if self.pending.is_none() || hop + 1 != self.crypt.hops() {
+                if !extended2_allowed(self.pending.is_some(), hop, self.crypt.hops()) {
                     return Err(CircuitError::UnexpectedRelay(parsed.command));
                 }
                 let mut reply = [0u8; CELL_BODY_LEN];
@@ -499,21 +523,23 @@ fn start(
     })
 }
 
+fn extended2_allowed(pending: bool, hop: usize, hops: usize) -> bool {
+    pending && hop + 1 == hops
+}
+
 fn extensions_well_formed(message: &[u8]) -> bool {
     let mut reader = Reader::new(message);
     let Ok(count) = reader.u8() else {
         return false;
     };
+    let mut framed = true;
     for _ in 0..count {
-        let framed = reader
-            .u8()
-            .and_then(|_| reader.u8())
-            .and_then(|len| reader.take(usize::from(len)));
-        if framed.is_err() {
-            return false;
+        if extension(&mut reader).is_none() {
+            framed = false;
+            break;
         }
     }
-    reader.is_empty()
+    framed && reader.is_empty()
 }
 
 pub fn create2_cell(

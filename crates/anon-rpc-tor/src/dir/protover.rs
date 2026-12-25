@@ -1,7 +1,9 @@
 use alloc::vec::Vec;
 
 use super::UNKNOWN_PROTOCOLS_MAX;
-use super::args::{Class, Entry, Pieces, all_in, byte_at, byte_from, entry_key, search, split};
+use super::args::{
+    Class, Entry, Pieces, all_in, byte_at, byte_from, entry_key, insert_at, search, split,
+};
 use ProtocolsError::Invalid as InvalidProtocols;
 
 const VERSION_MAX: u64 = 63;
@@ -145,8 +147,8 @@ impl<'a> Entries<'a> {
         match search(text, &self.spans, name) {
             (true, _) => self.duplicate = true,
             (false, index) => {
-                self.spans.insert(index, span);
-                self.unknown.insert(index, (name, mask));
+                insert_at(&mut self.spans, index, span);
+                insert_at(&mut self.unknown, index, (name, mask));
             }
         }
         Ok(())
