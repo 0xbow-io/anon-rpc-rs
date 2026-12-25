@@ -359,7 +359,7 @@ def DoneOut (Abs : suite.HashAlg → List Std.U8 → H → Prop) (s : tls12.hand
     w.base.transcript.alg = s.base.transcript.alg ∧
     Abs w.base.transcript.alg (m ++ msg.val ++ fl.before_ccs.val ++ fl.finished.val)
       w.base.transcript.hash
-  | .Err _ => msg.length ≠ 4
+  | .Err e => msg.length ≠ 4 ∧ errAlert e = some .decodeError
   | _ => False
 
 /-- `server_hello_done`: RFC 5246 section 7.4.5's empty ServerHelloDone, then the client's flight
@@ -463,7 +463,7 @@ theorem server_hello_done_spec (hlaw : HashLaw inst.providerProviderInst p Abs)
   · have h4' : (Slice.len msg != 4#usize) = true := by
       simp only [bne_iff_ne, ne_eq]; intro e; apply h4; rw [← Slice.len_val, e]; rfl
     simp only [h4', ite_true, error.Error.decode, bind_ok, WP.spec_ok, DoneOut]
-    exact h4
+    exact ⟨h4, rfl⟩
 
 /-- `finished`: the server's Finished, RFC 5246 section 7.4.9, against
 `Tls.Spec.Tls12.onServerFinished` over the transcript `m` through the client's Finished. The

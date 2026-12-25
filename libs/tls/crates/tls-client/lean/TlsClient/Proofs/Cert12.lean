@@ -290,7 +290,7 @@ theorem loop_step (val : Slice Std.U8) (hv : val.length + 40 < 2 ^ 24)
         | some e =>
           (∃ de, StateT.run (Decoder.vector 1 (2 ^ 24 - 1)) (cur s.1) = .error de ∧
             errAlert e = some de.alert) ∨
-          (TooLong e ∧ ∀ x c', StateT.run (Decoder.vector 1 (2 ^ 24 - 1)) (cur s.1) = .ok (x, c') →
+          (TooLong e ∧ ∃ x c', StateT.run (Decoder.vector 1 (2 ^ 24 - 1)) (cur s.1) = .ok (x, c') ∧
             left c' < left (cur s.1) ∧ ∀ ys, 17 < (xs ++ [x] ++ ys).length) ⦄ := by
   obtain ⟨br, out, cnt, fl⟩ := s
   dsimp only at hfl hw hlt hI hin ⊢
@@ -317,10 +317,7 @@ theorem loop_step (val : Slice Std.U8) (hv : val.length + 40 < 2 ^ 24)
     split
     · rename_i hgt
       simp only [WP.spec_ok]
-      refine ⟨_, rfl, Or.inr ⟨rfl, fun x c' hx => ?_⟩⟩
-      rw [hrun] at hx
-      simp only [Except.ok.injEq, Prod.mk.injEq] at hx
-      obtain ⟨rfl, rfl⟩ := hx
+      refine ⟨_, rfl, Or.inr ⟨rfl, _, _, hrun, ?_⟩⟩
       have : messages.MAX_CERTIFICATES.val < count1.val := hgt
       refine ⟨by simp only [left, cur, bs_size]; rw [hin1]; omega,
         fun ys => ?_⟩
@@ -379,6 +376,12 @@ theorem loop_step (val : Slice Std.U8) (hv : val.length + 40 < 2 ^ 24)
         simp only [List.length_append, List.length_singleton]
         omega
 
+/-- The client's bound of 17 certificates on the Certificate body `body`: its `certificate_list`
+is framed with nothing after it, and the list's first 18 entries decode. -/
+def ListTooLong12 (body : ByteArray) : Prop :=
+  ∃ l c xs c', StateT.run (Decoder.vector 0 (2 ^ 24 - 1)) ⟨body, 0⟩ = .ok (l, c) ∧
+    c.pos = body.size ∧ Prefix (Decoder.vector 1 (2 ^ 24 - 1)) ⟨l, 0⟩ xs c' ∧ 17 < xs.length
+
 /-- What `to_tls13_certificate` returns for the body `b`: the specification's chain in TLS 1.3's
 form, or the specification's refusal, or the client's own bound of 17 certificates. -/
 def Conv13 (b : ByteArray) : core.result.Result (alloc.vec.Vec Std.U8) error.Error → Prop
@@ -386,7 +389,8 @@ def Conv13 (b : ByteArray) : core.result.Result (alloc.vec.Vec Std.U8) error.Err
       bs out.val = form13 chain ∧ (∀ c ∈ chain, 1 ≤ c.size ∧ c.size < 2 ^ 24) ∧
       (Tls.Spec.concatAll (chain.map entry13)).size < 2 ^ 24
   | .Err e => (∃ de, Decoder.run decodeCertificate12 b = .error de ∧ errAlert e = some de.alert) ∨
-      (TooLong e ∧ ∀ chain, Decoder.run decodeCertificate12 b = .ok chain → 17 < chain.length)
+      (TooLong e ∧ (∀ chain, Decoder.run decodeCertificate12 b = .ok chain → 17 < chain.length) ∧
+        ListTooLong12 b)
 
 theorem run_certificate12 (b : ByteArray) :
     Decoder.run decodeCertificate12 b =
@@ -482,7 +486,7 @@ theorem to_tls13_spec (body : Slice Std.U8) (hlen : body.length + 40 < 2 ^ 24) :
         dsimp only
         rw [ho]; rfl
       unfold tls12.messages.to_tls13_certificate_loop
-      apply WP.spec_bind (many_loop (Decoder.vector 1 (2 ^ 24 - 1)) _ (fun s => s.1)
+      apply WP.spec_bind (many_loop_prefix (Decoder.vector 1 (2 ^ 24 - 1)) _ (fun s => s.1)
         (fun s => s.2.2.2) (fun s => (s.2.1, s.2.2.2)) LoopI TooLong (fun _ ys => 17 < ys.length)
         (start val, out, 0#usize, none) ?_ ?_ rfl (start_wf _) hI0)
       · have hcv : cur (start val) = ⟨bs val.val, 0⟩ := rfl
@@ -495,12 +499,13 @@ theorem to_tls13_spec (body : Slice Std.U8) (hlen : body.length + 40 < 2 ^ 24) :
         | some e =>
           simp only [WP.spec_ok]
           dsimp only at h
-          rcases h with ⟨de, hm, he⟩ | ⟨hT, hQ⟩
+          rcases h with ⟨de, hm, he⟩ | ⟨hT, hQ, xs, c1, hpre, hQ'⟩
           · refine Or.inl ⟨de, ?_, he⟩
             rw [run_certificate12, hrun]
             dsimp only
             rw [decoder_run, hm]
-          · refine Or.inr ⟨hT, fun chain hch => ?_⟩
+          · refine Or.inr ⟨hT, fun chain hch => ?_, _, _, xs, c1, hrun, hf, hpre,
+              by simpa using hQ' []⟩
             rw [run_certificate12, hrun] at hch
             dsimp only at hch
             rw [decoder_run] at hch
@@ -609,7 +614,8 @@ def CertOut (Abs : suite.HashAlg → List Std.U8 → H → Prop) (b : tls12.hand
       w.status_pending = b.status_acked ∧ ChainOk w.certificate w.spans chain ∧
       SpansOk (alloc.vec.Vec.deref w.certificate) w.spans (chain.map (⟨·, []⟩))
   | .Err e => (∃ a, onCertificate12 (bs msg.val) = .error a ∧ errAlert e = some a) ∨
-      (TooLong e ∧ ∀ chain, onCertificate12 (bs msg.val) = .ok chain → 17 < chain.length)
+      (TooLong e ∧ (∀ chain, onCertificate12 (bs msg.val) = .ok chain → 17 < chain.length) ∧
+        ListTooLong12 ((bs msg.val).extract 4 (bs msg.val).size))
 
 /-- `certificate`: RFC 5246 section 7.4.2's Certificate. -/
 theorem certificate_spec12 (hlaw : HashLaw inst.providerProviderInst p Abs)
@@ -639,9 +645,9 @@ theorem certificate_spec12 (hlaw : HashLaw inst.providerProviderInst p Abs)
     cases r with
     | Err e =>
       question
-      rcases hr with ⟨de, hrun, he⟩ | ⟨hT, hQ⟩
+      rcases hr with ⟨de, hrun, he⟩ | ⟨hT, hQ, hL⟩
       · exact Or.inl ⟨de.alert, by rw [hon, hrun]; rfl, he⟩
-      · refine Or.inr ⟨hT, fun chain hch => ?_⟩
+      · refine Or.inr ⟨hT, fun chain hch => ?_, by rw [hbody]; exact hL⟩
         rw [hon] at hch
         cases hrun : Decoder.run decodeCertificate12 (bs (msg.drop 4#usize).val) with
         | error de => rw [hrun] at hch; cases hch

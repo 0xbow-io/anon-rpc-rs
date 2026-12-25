@@ -296,4 +296,101 @@ theorem many_loop {S T β : Type} (elem : Decoder β) (body : S → Result (Cont
   · simp only [h0]
     exact ⟨[], After.refl _ _, trivial, hw0, hI0⟩
 
+/-- The first elements `many elem` decodes from `c0`, each from where the one before it ended,
+leaving the cursor at `c`: what the decoder has read when it stops before the end. -/
+inductive Prefix {α : Type} (elem : Decoder α) (c0 : Cursor) : List α → Cursor → Prop where
+  | nil : Prefix elem c0 [] c0
+  | snoc {xs : List α} {c c' : Cursor} {x : α} (h : Prefix elem c0 xs c)
+      (hx : StateT.run elem c = .ok (x, c')) (hl : left c' < left c) :
+      Prefix elem c0 (xs ++ [x]) c'
+
+/-- `many_loop` for a loop whose own refusals come after an element is decoded: the refusal also
+names the elements decoded up to it, the one it refused included. -/
+theorem many_loop_prefix {S T β : Type} (elem : Decoder β) (body : S → Result (ControlFlow S T))
+    (rd : S → codec.Reader) (fl : S → Option error.Error) (out : S → T)
+    (I : S → List β → Prop) (L : error.Error → Prop) (Q : error.Error → List β → Prop) (s0 : S)
+    (hdone : ∀ s, (fl s ≠ none ∨ (rd s).pos.val = (rd s).input.length) → body s = ok (.done (out s)))
+    (hstep : ∀ s xs, fl s = none → Wf (rd s) → (rd s).pos.val < (rd s).input.length → I s xs →
+      (rd s).input = (rd s0).input →
+      body s ⦃ cf => ∃ s', cf = .cont s' ∧
+        match fl s' with
+        | none => ∃ x, StateT.run elem (cur (rd s)) = .ok (x, cur (rd s')) ∧
+            (rd s').input = (rd s).input ∧ Wf (rd s') ∧ (rd s).pos.val < (rd s').pos.val ∧
+            I s' (xs ++ [x])
+        | some e => (∃ de, StateT.run elem (cur (rd s)) = .error de ∧ errAlert e = some de.alert) ∨
+            (L e ∧ ∃ x c', StateT.run elem (cur (rd s)) = .ok (x, c') ∧
+              left c' < left (cur (rd s)) ∧ ∀ ys, Q e (xs ++ [x] ++ ys)) ⦄)
+    (h0 : fl s0 = none) (hw0 : Wf (rd s0)) (hI0 : I s0 []) :
+    loop body s0 ⦃ t => ∃ s, t = out s ∧
+      match fl s with
+      | none => ∃ xs, StateT.run (Decoder.many elem) (cur (rd s0)) = .ok (xs, cur (rd s)) ∧
+          (rd s).input = (rd s0).input ∧ (rd s).pos.val = (rd s).input.length ∧ I s xs
+      | some e =>
+          (∃ de, StateT.run (Decoder.many elem) (cur (rd s0)) = .error de ∧
+            errAlert e = some de.alert) ∨
+          (L e ∧ (∀ ys c, StateT.run (Decoder.many elem) (cur (rd s0)) = .ok (ys, c) → Q e ys) ∧
+            ∃ xs c, Prefix elem (cur (rd s0)) xs c ∧ ∀ ys, Q e (xs ++ ys)) ⦄ := by
+  apply loop.spec_decr_nat
+    (fun s => match fl s with
+      | none => (rd s).input.length - (rd s).pos.val + 1
+      | some _ => 0)
+    (fun s => match fl s with
+      | none => ∃ xs, After elem (cur (rd s0)) (cur (rd s)) xs ∧ (rd s).input = (rd s0).input ∧
+          Wf (rd s) ∧ I s xs ∧ Prefix elem (cur (rd s0)) xs (cur (rd s))
+      | some e =>
+          (∃ de, StateT.run (Decoder.many elem) (cur (rd s0)) = .error de ∧
+            errAlert e = some de.alert) ∨
+          (L e ∧ (∀ ys c, StateT.run (Decoder.many elem) (cur (rd s0)) = .ok (ys, c) → Q e ys) ∧
+            ∃ xs c, Prefix elem (cur (rd s0)) xs c ∧ ∀ ys, Q e (xs ++ ys)))
+  · intro s hs
+    cases hf : fl s with
+    | some e =>
+      rw [hdone s (Or.inl (by rw [hf]; simp)), WP.spec_ok]
+      simp only [hf] at hs
+      refine ⟨s, rfl, ?_⟩
+      simp only [hf]; exact hs
+    | none =>
+      simp only [hf] at hs
+      obtain ⟨xs, haf, hin, hwf, hI, hpre⟩ := hs
+      by_cases he : (rd s).pos.val = (rd s).input.length
+      · rw [hdone s (Or.inr he), WP.spec_ok]
+        refine ⟨s, rfl, ?_⟩
+        simp only [hf]
+        refine ⟨xs, ?_, hin, he, hI⟩
+        unfold After at haf
+        rw [haf, many_nil elem _ (by rw [left_cur]; omega)]
+        simp
+      · have hlt : (rd s).pos.val < (rd s).input.length := by unfold Wf at hwf; omega
+        apply WP.spec_mono (hstep s xs hf hwf hlt hI hin)
+        rintro cf ⟨s', rfl, hs'⟩
+        simp only [hf]
+        cases hf' : fl s' with
+        | none =>
+          simp only [hf'] at hs' ⊢
+          obtain ⟨x, hx, hin', hwf', hadv, hI'⟩ := hs'
+          have hl : left (cur (rd s')) < left (cur (rd s)) := by
+            rw [left_cur, left_cur, hin']; omega
+          exact ⟨⟨xs ++ [x], haf.snoc hx hl, hin'.trans hin, hwf', hI', hpre.snoc hx hl⟩,
+            by rw [hin']; omega⟩
+        | some e =>
+          simp only [hf'] at hs' ⊢
+          have hne : left (cur (rd s)) ≠ 0 := by rw [left_cur]; omega
+          refine ⟨?_, by omega⟩
+          unfold After at haf
+          rcases hs' with ⟨de, hx, ha⟩ | ⟨hL, x, c', hx, hl, hQ⟩
+          · left
+            exact ⟨de, by rw [haf, many_err elem _ de hne hx], ha⟩
+          · refine Or.inr ⟨hL, ?_, xs ++ [x], c', hpre.snoc hx hl, hQ⟩
+            intro ys c hys
+            rw [haf, many_cons elem _ c' x hx hl] at hys
+            cases hm : StateT.run (Decoder.many elem) c' with
+            | error e => rw [hm] at hys; simp at hys
+            | ok q =>
+              rw [hm] at hys
+              simp only [Except.ok.injEq, Prod.mk.injEq] at hys
+              rw [← hys.1]
+              simpa using hQ q.1
+  · simp only [h0]
+    exact ⟨[], After.refl _ _, trivial, hw0, hI0, .nil⟩
+
 end TlsClient.CodecP

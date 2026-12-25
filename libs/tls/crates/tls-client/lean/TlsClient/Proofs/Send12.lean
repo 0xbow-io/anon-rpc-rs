@@ -350,7 +350,7 @@ def SentFlight (I : provider.RecordKey K) (c : tls12.connection.Connection12 P H
           (∃ pr, x.2.pending_read = some pr ∧
             ProtRep12 I a k.serverKey k.serverIv
               (bs (List.replicate a.recordIvLength 0#u8)) 0 pr)
-      | .Err e => e = .BufferFull ∨ e = .Provider
+      | .Err e => (e = .BufferFull ∨ e = .Provider) ∧ (WriteRep I c → WriteRep I x.2)
 
 open TlsClient.Flight12P in
 /-- `send_flight`: the client's flight in a plaintext record, its ChangeCipherSpec, and its
@@ -377,7 +377,7 @@ theorem send_flight_spec12 {inst : prf.PrfProvider P H K E D} {p : P} (hdit : Di
     question
     try simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       WP.spec_ok]
-    exact ⟨a1, by rw [a2], Or.inl a3.1⟩
+    exact ⟨a1, by rw [a2], Or.inl a3.1, fun hw => by rw [a3.2.1]; exact hw⟩
   | Ok u =>
   question
   try simp only [lift, bind_ok]
@@ -388,7 +388,8 @@ theorem send_flight_spec12 {inst : prf.PrfProvider P H K E D} {p : P} (hdit : Di
     question
     try simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       WP.spec_ok]
-    exact ⟨b1, by rw [b2, a2], Or.inl b3.1⟩
+    refine ⟨b1, by rw [b2, a2], Or.inl b3.1, fun hw w hw' => hw w ?_⟩
+    rw [b3.2.1] at hw'; rw [a2] at hw'; exact hw'
   | Ok u =>
   question
   step with sk1 as ⟨ck, hck⟩
@@ -411,7 +412,8 @@ theorem send_flight_spec12 {inst : prf.PrfProvider P H K E D} {p : P} (hdit : Di
     question
     try simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       WP.spec_ok]
-    exact ⟨b1, by rw [b2, a2], Or.inr h3⟩
+    refine ⟨b1, by rw [b2, a2], Or.inr h3, fun hw w hw' => hw w ?_⟩
+    rw [b2] at hw'; rw [a2] at hw'; exact hw'
   | Ok w =>
   question
   try simp only [lift, bind_ok]
@@ -423,7 +425,11 @@ theorem send_flight_spec12 {inst : prf.PrfProvider P H K E D} {p : P} (hdit : Di
     question
     try simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       WP.spec_ok]
-    refine ⟨d1, by rw [d2, b2, a2], ?_⟩
+    refine ⟨d1, by rw [d2, b2, a2], ?_, ?_⟩
+    rotate_left
+    · intro _ w1 hw1
+      obtain ⟨-, ⟨w', seq', hw', hp'⟩, -⟩ := d3
+      rw [hw1] at hw'; cases hw'; exact ⟨_, _, _, _, _, hp'⟩
     rcases d3 with ⟨-, -, hm⟩
     rcases hm with ⟨he, -⟩ | ⟨-, hm⟩
     · exact Or.inl he
@@ -449,7 +455,8 @@ theorem send_flight_spec12 {inst : prf.PrfProvider P H K E D} {p : P} (hdit : Di
     question
     try simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       WP.spec_ok]
-    exact ⟨d1, by rw [d2, b2, a2], Or.inr h5⟩
+    refine ⟨d1, by rw [d2, b2, a2], Or.inr h5, fun _ w1 hw1 => ?_⟩
+    rw [hw1] at hw'; cases hw'; exact ⟨_, _, _, _, _, hp'⟩
   | Ok pr =>
   question
   rw [hsk, hsiv] at h5

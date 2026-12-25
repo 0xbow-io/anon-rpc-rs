@@ -32,6 +32,7 @@ import TlsClient.Proofs.Protect12
 import TlsClient.Proofs.Ccs12
 import TlsClient.Proofs.Send12
 import TlsClient.Proofs.Dispatch12
+import TlsClient.Proofs.Step12
 import TlsClient.Wasm32.Proofs.Carried
 import TlsClient.X86.Proofs.Carried
 import TlsClient.Armv7.Proofs.Carried
@@ -101,6 +102,7 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.MachineP.is_hrr_spec
 #print axioms TlsClient.MachineP.received_spec
 #print axioms TlsClient.CodecP.many_loop
+#print axioms TlsClient.CodecP.many_loop_prefix
 #print axioms TlsClient.MessageP.allowed_in_spec
 #print axioms TlsClient.MessageP.check_extension_data_spec
 #print axioms TlsClient.MessageP.find_spec
@@ -278,6 +280,13 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.Dispatch12P.first_byte
 #print axioms TlsClient.Dispatch12P.unexpected_out
 #print axioms TlsClient.Dispatch12P.dispatch_spec12
+#print axioms TlsClient.Step12P.cert_ne
+#print axioms TlsClient.Step12P.step_hello_request
+#print axioms TlsClient.Step12P.step_other
+#print axioms TlsClient.Step12P.unexpected_step
+#print axioms TlsClient.Step12P.flight_eq
+#print axioms TlsClient.Step12P.flown_step
+#print axioms TlsClient.Step12P.dispatch_step12
 #print axioms TlsClient.Wasm32.LabelP.hkdf_label_spec
 #print axioms TlsClient.Wasm32.HkdfP.expand_spec
 #print axioms TlsClient.Wasm32.ScheduleP.extract_spec

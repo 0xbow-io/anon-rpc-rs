@@ -1,4 +1,4 @@
-axiom-audit: 26208 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 26395 declarations, none beyond propext, Classical.choice, Quot.sound
 'TlsClient.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -37,6 +37,7 @@ axiom-audit: 26208 declarations, none beyond propext, Classical.choice, Quot.sou
 'TlsClient.MachineP.is_hrr_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.MachineP.received_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.CodecP.many_loop' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.CodecP.many_loop_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.MessageP.allowed_in_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.MessageP.check_extension_data_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.MessageP.find_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -214,6 +215,13 @@ axiom-audit: 26208 declarations, none beyond propext, Classical.choice, Quot.sou
 'TlsClient.Dispatch12P.first_byte' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Dispatch12P.unexpected_out' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Dispatch12P.dispatch_spec12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Step12P.cert_ne' depends on axioms: [propext, Quot.sound]
+'TlsClient.Step12P.step_hello_request' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Step12P.step_other' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Step12P.unexpected_step' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Step12P.flight_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Step12P.flown_step' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Step12P.dispatch_step12' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
