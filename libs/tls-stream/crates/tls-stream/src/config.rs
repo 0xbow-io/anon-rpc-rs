@@ -51,45 +51,34 @@ pub struct TlsConfig {
 
 impl TlsConfig {
     pub fn mozilla() -> Result<Arc<Self>, TlsError> {
-        Ok(Arc::new(Self {
-            roots: Arc::new(Roots::prepared(&PREPARED)),
-            root_count: PREPARED_COUNT_U32,
-            #[cfg(feature = "sim")]
-            armed: None,
-        }))
+        Ok(Self::holding(
+            Roots::prepared(&PREPARED),
+            PREPARED_COUNT_U32,
+        ))
     }
 
     pub fn from_der_roots(bundle: &[u8]) -> Result<Arc<Self>, TlsError> {
         let mut roots = Roots::new();
-        let mut at = 0;
-        let mut root_count: u32 = 0;
-        // Bound: each pass takes one whole certificate, at most ROOTS_MAX of them.
-        while at < bundle.len() {
-            if root_count == ROOTS_MAX {
-                return Err(TlsError::Roots);
-            }
-            let tlv = read_tlv(bundle, at).map_err(|_| TlsError::Roots)?;
-            if tlv.tag != SEQUENCE {
-                return Err(TlsError::Roots);
-            }
-            assert!(
-                tlv.end > at && tlv.end <= bundle.len(),
-                "a TLV lies in its input"
-            );
-            let der = bundle.get(at..tlv.end).ok_or(TlsError::Roots)?;
-            roots.add(der.to_vec()).map_err(|_| TlsError::Roots)?;
-            root_count += 1;
-            at = tlv.end;
-        }
+        let root_count = add_roots(&mut roots, bundle, 0)?;
         if root_count == 0 {
             return Err(TlsError::Roots);
         }
-        Ok(Arc::new(Self {
+        Ok(Self::holding(roots, root_count))
+    }
+
+    pub fn mozilla_and(bundle: &[u8]) -> Result<Arc<Self>, TlsError> {
+        let mut roots = Roots::prepared(&PREPARED);
+        let root_count = add_roots(&mut roots, bundle, PREPARED_COUNT_U32)?;
+        Ok(Self::holding(roots, root_count))
+    }
+
+    fn holding(roots: Roots, root_count: u32) -> Arc<Self> {
+        Arc::new(Self {
             roots: Arc::new(roots),
             root_count,
             #[cfg(feature = "sim")]
             armed: None,
-        }))
+        })
     }
 
     pub fn roots(&self) -> &Roots {
@@ -99,4 +88,28 @@ impl TlsConfig {
     pub fn root_count(&self) -> u32 {
         self.root_count
     }
+}
+
+fn add_roots(roots: &mut Roots, bundle: &[u8], held: u32) -> Result<u32, TlsError> {
+    let mut at = 0;
+    let mut root_count = held;
+    // Bound: each pass takes one whole certificate, at most ROOTS_MAX in all.
+    while at < bundle.len() {
+        if root_count == ROOTS_MAX {
+            return Err(TlsError::Roots);
+        }
+        let tlv = read_tlv(bundle, at).map_err(|_| TlsError::Roots)?;
+        if tlv.tag != SEQUENCE {
+            return Err(TlsError::Roots);
+        }
+        assert!(
+            tlv.end > at && tlv.end <= bundle.len(),
+            "a TLV lies in its input"
+        );
+        let der = bundle.get(at..tlv.end).ok_or(TlsError::Roots)?;
+        roots.add(der.to_vec()).map_err(|_| TlsError::Roots)?;
+        root_count += 1;
+        at = tlv.end;
+    }
+    Ok(root_count)
 }

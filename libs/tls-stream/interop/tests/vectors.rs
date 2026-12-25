@@ -98,6 +98,24 @@ fn a_bundle_out_of_shape_is_refused() {
     );
 }
 
+#[test]
+fn added_roots_join_the_prepared_table_within_the_bound() {
+    let certificates = split(MOZILLA);
+    let count = |bundle: &[u8]| TlsConfig::mozilla_and(bundle).map(|config| config.root_count());
+    assert_eq!(count(&[]), Ok(MOZILLA_ROOTS));
+    assert_eq!(count(certificates[0]), Ok(MOZILLA_ROOTS + 1));
+    let room = (ROOTS_MAX - MOZILLA_ROOTS) as usize;
+    let filling: Vec<u8> = certificates.iter().cycle().take(room).copied().flatten().copied().collect();
+    assert_eq!(count(&filling), Ok(ROOTS_MAX));
+    let past: Vec<u8> = certificates.iter().cycle().take(room + 1).copied().flatten().copied().collect();
+    assert_eq!(count(&past).err(), Some(TlsError::Roots));
+    let first = certificates[0];
+    assert_eq!(count(&first[..first.len() - 1]).err(), Some(TlsError::Roots));
+    let config = TlsConfig::mozilla_and(first).expect("one added root");
+    assert_eq!(config.roots().prepared_roots().len(), MOZILLA_ROOTS as usize);
+    assert_eq!(config.roots().added_roots().len(), 1);
+}
+
 struct Refusing;
 
 impl ByteStream for Refusing {

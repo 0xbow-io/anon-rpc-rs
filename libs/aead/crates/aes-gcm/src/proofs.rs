@@ -40,6 +40,10 @@ mod aarch64 {
         any_vector()
     }
 
+    fn tbl(_: uint8x16_t, _: uint8x16_t) -> uint8x16_t {
+        any_vector()
+    }
+
     fn aesmc(_: uint8x16_t) -> uint8x16_t {
         any_vector()
     }
@@ -175,6 +179,7 @@ mod aarch64 {
     #[kani::unwind(34)]
     #[kani::stub(core::arch::aarch64::vmull_p64, pmull)]
     #[kani::stub(core::arch::aarch64::vmull_high_p64, pmull2)]
+    #[kani::stub(core::arch::aarch64::vqtbl1q_u8, tbl)]
     fn polyval_pmull_hash_stays_in_bounds() {
         let key: [u8; 16] = kani::any();
         let wide = polyval::Polyval::new(&key);
@@ -183,10 +188,13 @@ mod aarch64 {
         let _ = wide.hash(&[[1; 16]; 4]);
         let _ = wide.hash(&[[1; 16]; 7]);
         let _ = wide.hash(&[[1; 16]; 32]);
+        let _ = wide.hash_padded(&[[1; 16]; 2], any_prefix(&[1; PADDED_MAX]));
         let narrow = polyval::PolyvalBlock::new(&key);
         let _ = narrow.hash(&[[1; 16]; 1]);
         let _ = narrow.hash(&[[1; 16]; 3]);
     }
+
+    const PADDED_MAX: usize = 16 * 5 + 15;
 
     const GCM_MAX: usize = 16 * 8 + 16 + 15;
 
@@ -395,6 +403,8 @@ mod x86 {
         hash.block(&[3; 16]);
         let _ = hash.finish();
     }
+
+    const PADDED_MAX: usize = 16 * 5 + 15;
 
     const GCM_MAX: usize = 16 * 8 + 16 + 15;
     // Bound: five blocks and a partial one of additional data, which reach every loop of GHASH
