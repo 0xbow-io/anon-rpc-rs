@@ -7,7 +7,7 @@
         target_os = "linux"
     )
 ))]
-pub use dit_state::Guard;
+pub use dit_state::{Guard, holds};
 
 #[cfg(not(all(
     target_arch = "aarch64",
@@ -18,7 +18,7 @@ pub use dit_state::Guard;
         target_os = "linux"
     )
 )))]
-pub use no_dit::Guard;
+pub use no_dit::{Guard, holds};
 
 #[cfg(all(
     target_arch = "aarch64",
@@ -66,7 +66,29 @@ mod dit_state {
         }
     }
 
+    #[inline]
+    pub fn holds() -> bool {
+        // SAFETY: `read_dit` runs only after `has_dit` found `FEAT_DIT`.
+        !has_dit() || unsafe { read_dit() }
+    }
+
     const DIT_BIT: u64 = 1 << 24;
+
+    #[target_feature(enable = "dit")]
+    #[inline]
+    unsafe fn read_dit() -> bool {
+        let state: u64;
+        // SAFETY: `mrs` of PSTATE.DIT reads no memory and changes no state, and the caller found
+        // `FEAT_DIT`.
+        unsafe {
+            core::arch::asm!(
+                "mrs {state}, DIT",
+                state = out(reg) state,
+                options(nomem, nostack, preserves_flags),
+            );
+        }
+        state & DIT_BIT != 0
+    }
 
     #[target_feature(enable = "dit")]
     #[inline]
@@ -218,24 +240,38 @@ mod dit_state {
             DIT.store(false, Ordering::Relaxed);
         }
 
+        #[expect(dead_code, reason = "Kani calls it only through `#[kani::stub]`")]
+        unsafe fn read_dit_model() -> bool {
+            assert!(
+                CPU_HAS_DIT.load(Ordering::Relaxed),
+                "mrs DIT only where the CPU has FEAT_DIT"
+            );
+            DIT.load(Ordering::Relaxed)
+        }
+
         #[kani::proof]
         #[kani::stub(super::has_dit, has_dit_model)]
         #[kani::stub(super::set_dit, set_dit_model)]
         #[kani::stub(super::clear_dit, clear_dit_model)]
+        #[kani::stub(super::read_dit, read_dit_model)]
         fn guard_sets_dit_and_restores_the_callers_value() {
             let has: bool = kani::any();
             let initial: bool = kani::any();
             kani::assume(has || !initial);
             CPU_HAS_DIT.store(has, Ordering::Relaxed);
             DIT.store(initial, Ordering::Relaxed);
+            assert_eq!(super::holds(), !has || initial);
             let outer = Guard::set();
             assert_eq!(DIT.load(Ordering::Relaxed), has || initial);
+            assert!(super::holds());
             let inner = Guard::set();
             assert_eq!(DIT.load(Ordering::Relaxed), has || initial);
             drop(inner);
             assert_eq!(DIT.load(Ordering::Relaxed), has || initial);
+            assert!(super::holds());
             drop(outer);
             assert_eq!(DIT.load(Ordering::Relaxed), initial);
+            assert_eq!(super::holds(), !has || initial);
         }
 
         #[expect(dead_code, reason = "Kani calls it only through `#[kani::stub]`")]
@@ -301,5 +337,10 @@ mod no_dit {
         pub const fn set() -> Self {
             Self
         }
+    }
+
+    #[inline]
+    pub const fn holds() -> bool {
+        true
     }
 }
