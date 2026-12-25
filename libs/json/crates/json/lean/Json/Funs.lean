@@ -30,6 +30,14 @@ def Shared0T.Insts.CoreCloneClone (T : Type _) : core.clone.Clone T := {
   clone := core.clone.impls.CloneShared.clone
 }
 
+/-- Trait implementation: [core::default::{impl core::default::Default for bool}]
+    Source: '/rustc/library/core/src/default.rs', lines 154:8-154:33; this code is generated from a macro invocation at: '/rustc/library/core/src/default.rs', lines 165:0-165:69
+    Name pattern: [core::default::Default<bool>] -/
+@[reducible, rust_trait_impl "core::default::Default<bool>"]
+def Bool.Insts.CoreDefaultDefault : core.default.Default Bool := {
+  default := core.default.DefaultBool.default
+}
+
 /-- Trait implementation: [core::fmt::{impl core::fmt::Display for &'_0 T}]
     Source: '/rustc/library/core/src/fmt/mod.rs', lines 2871:8-2871:46; this code is generated from a macro invocation at: '/rustc/library/core/src/fmt/mod.rs', lines 2882:0-2882:83
     Name pattern: [core::fmt::Display<&'0 @T>] -/
@@ -45,6 +53,16 @@ def Shared0T.Insts.CoreFmtDisplay {T : Type _} (DisplayInst : core.fmt.Display
 @[reducible, rust_trait_impl "core::fmt::Display<str>"]
 def Str.Insts.CoreFmtDisplay : core.fmt.Display Str := {
   fmt := Str.Insts.CoreFmtDisplay.fmt
+}
+
+/-- Trait implementation: [core::fmt::{impl core::fmt::Debug for (U, T)}]
+    Source: '/rustc/library/core/src/fmt/mod.rs', lines 3092:12-3092:57; this code is generated from a macro invocation at: '/rustc/library/core/src/fmt/mod.rs', lines 3123:0-3123:46
+    Name pattern: [core::fmt::Debug<(@U, @T)>] -/
+@[reducible, rust_trait_impl "core::fmt::Debug<(@U, @T)>"]
+def Pair.Insts.CoreFmtDebug {U : Type _} {T : Type _} (DebugInst :
+  core.fmt.Debug U) (DebugInst1 : core.fmt.Debug T) : core.fmt.Debug (U × T)
+  := {
+  fmt := Pair.Insts.CoreFmtDebug.fmt DebugInst DebugInst1
 }
 
 /-- Trait implementation: [core::fmt::num::imp::{impl core::fmt::Display for usize}]
@@ -76,6 +94,15 @@ impl_def core.option.Option.Insts.CoreCmpPartialEqOption {T : Type _}
     (core.option.Option.Insts.CoreCmpPartialEqOption cmpPartialEqInst)
 }
 
+/-- Trait implementation: [core::slice::{impl core::default::Default for &'_0 [T]}]
+    Source: '/rustc/library/core/src/slice/mod.rs', lines 5653:0-5653:30
+    Name pattern: [core::default::Default<&'0 [@T]>] -/
+@[reducible, rust_trait_impl "core::default::Default<&'0 [@T]>"]
+def Shared0Slice.Insts.CoreDefaultDefault (T : Type _) : core.default.Default
+  (Slice T) := {
+  default := Shared0Slice.Insts.CoreDefaultDefault.default T
+}
+
 /-- Trait implementation: [core::str::{impl core::default::Default for &'_0 str}]
     Source: '/rustc/library/core/src/str/mod.rs', lines 3290:0-3290:27
     Name pattern: [core::default::Default<&'0 str>] -/
@@ -91,6 +118,35 @@ def Shared0Str.Insts.CoreDefaultDefault : core.default.Default Str := {
 impl_def Str.Insts.CoreCmpPartialEqStr : core.cmp.PartialEq Str Str := {
   eq := Str.Insts.CoreCmpPartialEqStr.eq
   ne := core.cmp.PartialEq.ne.trait_default Str.Insts.CoreCmpPartialEqStr
+}
+
+/-- Trait implementation: [core::str::traits::{impl core::cmp::PartialOrd<str> for str}]
+    Source: '/rustc/library/core/src/str/traits.rs', lines 46:0-46:23
+    Name pattern: [core::cmp::PartialOrd<str, str>] -/
+@[reducible, rust_trait_impl "core::cmp::PartialOrd<str, str>"]
+def Str.Insts.CoreCmpPartialOrdStr : core.cmp.PartialOrd Str Str := {
+  partialEqInst := Str.Insts.CoreCmpPartialEqStr
+  partial_cmp := Str.Insts.CoreCmpPartialOrdStr.partial_cmp
+}
+
+/-- Trait implementation: [core::str::traits::{impl core::cmp::Eq for str}]
+    Source: '/rustc/library/core/src/str/traits.rs', lines 36:0-36:21
+    Name pattern: [core::cmp::Eq<str>] -/
+@[reducible, rust_trait_impl "core::cmp::Eq<str>"]
+def Str.Insts.CoreCmpEq : core.cmp.Eq Str := {
+  partialEqInst := Str.Insts.CoreCmpPartialEqStr
+}
+
+/-- Trait implementation: [core::str::traits::{impl core::cmp::Ord for str}]
+    Source: '/rustc/library/core/src/str/traits.rs', lines 18:0-18:16
+    Name pattern: [core::cmp::Ord<str>] -/
+@[reducible, rust_trait_impl "core::cmp::Ord<str>"]
+impl_def Str.Insts.CoreCmpOrd : core.cmp.Ord Str := {
+  eqInst := Str.Insts.CoreCmpEq
+  partialOrdInst := Str.Insts.CoreCmpPartialOrdStr
+  cmp := Str.Insts.CoreCmpOrd.cmp
+  max := core.cmp.Ord.max.trait_default Str.Insts.CoreCmpOrd
+  min := core.cmp.Ord.min.trait_default Str.Insts.CoreCmpOrd
 }
 
 /-- Trait implementation: [core::str::traits::{impl core::slice::index::SliceIndex<str, str> for core::ops::range::Range<usize>}]
@@ -110,6 +166,53 @@ def core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexStrStr :
   index := core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexStrStr.index
   index_mut :=
     core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexStrStr.index_mut
+}
+
+/-- Trait implementation: [core::str::traits::{impl core::slice::index::SliceIndex<str, str> for core::ops::range::RangeFrom<usize>}]
+    Source: '/rustc/library/core/src/str/traits.rs', lines 489:0-489:59
+    Name pattern: [core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, str, str>] -/
+@[reducible, rust_trait_impl
+  "core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, str, str>"]
+def core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr :
+  core.slice.index.SliceIndex (core.ops.range.RangeFrom Std.Usize) Str Str := {
+  get := core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.get
+  get_mut :=
+    core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_mut
+  get_unchecked :=
+    core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_unchecked
+  get_unchecked_mut :=
+    core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_unchecked_mut
+  index :=
+    core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.index
+  index_mut :=
+    core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.index_mut
+}
+
+/-- Trait implementation: [alloc::alloc::{impl core::alloc::AllocatorClone for alloc::alloc::Global}]
+    Source: '/rustc/library/alloc/src/alloc.rs', lines 62:0-62:50
+    Name pattern: [core::alloc::AllocatorClone<alloc::alloc::Global>] -/
+@[reducible, rust_trait_impl
+  "core::alloc::AllocatorClone<alloc::alloc::Global>"]
+def alloc.alloc.Global.Insts.CoreAllocAllocatorClone :
+  core.alloc.AllocatorClone alloc.alloc.Global := {
+  cloneCloneInst := core.clone.CloneGlobal
+}
+
+/-- Trait implementation: [alloc::collections::btree::map::{impl core::iter::traits::collect::FromIterator<(K, V)> for alloc::collections::btree::map::BTreeMap<K, V, alloc::alloc::Global>}]
+    Source: '/rustc/library/alloc/src/collections/btree/map.rs', lines 2549:0-2549:55
+    Name pattern: [core::iter::traits::collect::FromIterator<alloc::collections::btree::map::BTreeMap<@K, @V, alloc::alloc::Global>, (@K, @V)>] -/
+@[reducible, rust_trait_impl
+  "core::iter::traits::collect::FromIterator<alloc::collections::btree::map::BTreeMap<@K, @V, alloc::alloc::Global>, (@K, @V)>"]
+def
+  alloc.collections.btree.map.BTreeMapKVGlobal.Insts.CoreIterTraitsCollectFromIteratorPair
+  {K : Type _} (V : Type _) (corecmpOrdInst : core.cmp.Ord K) :
+  core.iter.traits.collect.FromIterator (alloc.collections.btree.map.BTreeMap K
+  V alloc.alloc.Global) (K × V) := {
+  from_iter := fun {I : Type} {Clause0_IntoIter : Type}
+    (coreitertraitscollectIntoIteratorPPairPInst :
+    core.iter.traits.collect.IntoIterator I (K × V) Clause0_IntoIter) =>
+    alloc.collections.btree.map.BTreeMapKVGlobal.Insts.CoreIterTraitsCollectFromIteratorPair.from_iter
+    corecmpOrdInst coreitertraitscollectIntoIteratorPPairPInst
 }
 
 /-- Trait implementation: [alloc::str::{impl core::borrow::Borrow<str> for alloc::string::String}]
@@ -132,6 +235,49 @@ def Str.Insts.AllocBorrowToOwnedString : alloc.borrow.ToOwned Str String := {
   to_owned := Str.Insts.AllocBorrowToOwnedString.to_owned
 }
 
+/-- Trait implementation: [alloc::string::{impl core::cmp::PartialEq<alloc::string::String> for alloc::string::String}]
+    Source: '/rustc/library/alloc/src/string.rs', lines 350:9-350:18
+    Name pattern: [core::cmp::PartialEq<alloc::string::String, alloc::string::String>] -/
+@[reducible, rust_trait_impl
+  "core::cmp::PartialEq<alloc::string::String, alloc::string::String>"]
+impl_def alloc.string.String.Insts.CoreCmpPartialEqString : core.cmp.PartialEq
+  String String := {
+  eq := alloc.string.String.Insts.CoreCmpPartialEqString.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    alloc.string.String.Insts.CoreCmpPartialEqString
+}
+
+/-- Trait implementation: [alloc::string::{impl core::cmp::PartialOrd<alloc::string::String> for alloc::string::String}]
+    Source: '/rustc/library/alloc/src/string.rs', lines 350:20-350:30
+    Name pattern: [core::cmp::PartialOrd<alloc::string::String, alloc::string::String>] -/
+@[reducible, rust_trait_impl
+  "core::cmp::PartialOrd<alloc::string::String, alloc::string::String>"]
+def alloc.string.String.Insts.CoreCmpPartialOrdString : core.cmp.PartialOrd
+  String String := {
+  partialEqInst := alloc.string.String.Insts.CoreCmpPartialEqString
+  partial_cmp := alloc.string.String.Insts.CoreCmpPartialOrdString.partial_cmp
+}
+
+/-- Trait implementation: [alloc::string::{impl core::cmp::Eq for alloc::string::String}]
+    Source: '/rustc/library/alloc/src/string.rs', lines 350:32-350:34
+    Name pattern: [core::cmp::Eq<alloc::string::String>] -/
+@[reducible, rust_trait_impl "core::cmp::Eq<alloc::string::String>"]
+def alloc.string.String.Insts.CoreCmpEq : core.cmp.Eq String := {
+  partialEqInst := alloc.string.String.Insts.CoreCmpPartialEqString
+}
+
+/-- Trait implementation: [alloc::string::{impl core::cmp::Ord for alloc::string::String}]
+    Source: '/rustc/library/alloc/src/string.rs', lines 350:36-350:39
+    Name pattern: [core::cmp::Ord<alloc::string::String>] -/
+@[reducible, rust_trait_impl "core::cmp::Ord<alloc::string::String>"]
+impl_def alloc.string.String.Insts.CoreCmpOrd : core.cmp.Ord String := {
+  eqInst := alloc.string.String.Insts.CoreCmpEq
+  partialOrdInst := alloc.string.String.Insts.CoreCmpPartialOrdString
+  cmp := alloc.string.String.Insts.CoreCmpOrd.cmp
+  max := core.cmp.Ord.max.trait_default alloc.string.String.Insts.CoreCmpOrd
+  min := core.cmp.Ord.min.trait_default alloc.string.String.Insts.CoreCmpOrd
+}
+
 /-- Trait implementation: [alloc::string::{impl core::default::Default for alloc::string::String}]
     Source: '/rustc/library/alloc/src/string.rs', lines 2774:0-2774:29
     Name pattern: [core::default::Default<alloc::string::String>] -/
@@ -139,6 +285,15 @@ def Str.Insts.AllocBorrowToOwnedString : alloc.borrow.ToOwned Str String := {
 def alloc.string.String.Insts.CoreDefaultDefault : core.default.Default String
   := {
   default := alloc.string.String.Insts.CoreDefaultDefault.default
+}
+
+/-- Trait implementation: [alloc::vec::{impl core::default::Default for alloc::vec::Vec<T>}]
+    Source: '/rustc/library/alloc/src/vec/mod.rs', lines 4413:0-4413:32
+    Name pattern: [core::default::Default<alloc::vec::Vec<@T>>] -/
+@[reducible, rust_trait_impl "core::default::Default<alloc::vec::Vec<@T>>"]
+def alloc.vec.Vec.Insts.CoreDefaultDefault (T : Type _) : core.default.Default
+  (alloc.vec.Vec T) := {
+  default := alloc.vec.Vec.Insts.CoreDefaultDefault.default T
 }
 
 /-- [json::de::FIELDS_MAX]
@@ -1316,7 +1471,7 @@ def read.Parser.byte (self : read.Parser) : Result (Option Std.U8) := do
   core.option.OptionShared0T.copied core.marker.CopyU8 o
 
 /-- [json::read::{json::read::Parser<'a>}::text_peek]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1293:4-1301:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1251:4-1259:5 -/
 def read.Parser.text_peek
   (self : read.Parser) : Result ((Option Std.U8) × read.Parser) := do
   let o ← read.Parser.byte self
@@ -1351,7 +1506,7 @@ def read.Parser.text_peek
     | _ => ok (o, self)
 
 /-- [json::read::{json::read::Parser<'a>}::text_colon]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1376:4-1385:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1334:4-1343:5 -/
 def read.Parser.text_colon
   (self : read.Parser) :
   Result ((core.result.Result Unit error.Error) × read.Parser)
@@ -1926,7 +2081,7 @@ def read.Parser.escaped_string
     ok (core.result.Result.Err e, self2)
 
 /-- [json::read::{json::read::Parser<'a>}::text_string]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1323:4-1335:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1281:4-1293:5 -/
 def read.Parser.text_string
   (self : read.Parser) :
   Result ((core.result.Result (alloc.borrow.Cow Str String) error.Error) ×
@@ -1969,7 +2124,7 @@ def read.Parser.text_string
         ok (r1, self2)
 
 /-- [json::read::{json::read::Parser<'a>}::text_next_key]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1349:4-1373:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1307:4-1331:5 -/
 def read.Parser.text_next_key
   (self : read.Parser) (first : Bool) :
   Result ((core.result.Result (Option (alloc.borrow.Cow Str String))
@@ -2272,7 +2427,7 @@ def read.Parser.leave (self : read.Parser) : Result read.Parser := do
   ok { self with remaining_depth := i }
 
 /-- [json::read::{json::read::Parser<'a>}::text_end_object]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1387:4-1398:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1345:4-1356:5 -/
 def read.Parser.text_end_object
   (self : read.Parser) :
   Result ((core.result.Result Unit error.Error) × read.Parser)
@@ -2360,7 +2515,7 @@ def de.close_text_object
     ok (core.result.Result.Err e1, parser1)
 
 /-- [json::read::{json::read::Parser<'a>}::text_enter]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1309:4-1320:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1267:4-1278:5 -/
 def read.Parser.text_enter
   (self : read.Parser) :
   Result ((core.result.Result Unit error.Error) × read.Parser)
@@ -2998,7 +3153,7 @@ def read.Parser.integer
         ok (core.result.Result.Err e, { self with pos := i })
 
 /-- [json::read::{json::read::Parser<'a>}::text_number]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1338:4-1346:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1296:4-1304:5 -/
 def read.Parser.text_number
   (self : read.Parser) :
   Result ((core.result.Result number.Num error.Error) × read.Parser)
@@ -3047,7 +3202,7 @@ def read.Parser.string
     ok (core.result.Result.Ok (alloc.borrow.Cow.Owned s), self1)
 
 /-- [json::read::{json::read::Parser<'a>}::text_ident]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1303:4-1306:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1261:4-1264:5 -/
 def read.Parser.text_ident
   (self : read.Parser) (rest : Slice Std.U8) :
   Result ((core.result.Result Unit error.Error) × read.Parser)
@@ -3421,7 +3576,7 @@ def de.StructTable.sorted
          else ok none
 
 /-- [json::read::{json::read::Parser<'a>}::text_predicted]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1222:4-1252:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1180:4-1210:5 -/
 def read.Parser.text_predicted
   (self : read.Parser) (first : Bool) (table : de.StructTable)
   (next : Std.Usize) :
@@ -3642,7 +3797,7 @@ def read.quoted_is
     else ok false
 
 /-- [json::read::{json::read::Parser<'a>}::text_key_is]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1181:4-1211:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1139:4-1169:5 -/
 def read.Parser.text_key_is
   (self : read.Parser) (first : Bool) (table : de.StructTable)
   (next : Std.Usize) :
@@ -4522,7 +4677,7 @@ def de.unit_variant_text
             Std.Usize residual
 
 /-- [json::read::{json::read::Parser<'a>}::text_plain_unsigned::{impl core::ops::function::FnOnce<(&'_1 u8,), u8> for json::read::{json::read::Parser<'a>}::text_plain_unsigned::{closure}<'a, '_1>}::call_once]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1284:41-1284:59 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1242:41-1242:59 -/
 def
   read.Parser.text_plain_unsigned.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8U8.call_once
   (c : read.Parser.text_plain_unsigned.closure) (tupled_args : Std.U8) :
@@ -4531,7 +4686,7 @@ def
   Shared0U8.Insts.CoreOpsBitBitOrU8U8.bitor tupled_args 32#u8
 
 /-- Trait implementation: [json::read::{json::read::Parser<'a>}::text_plain_unsigned::{impl core::ops::function::FnOnce<(&'_1 u8,), u8> for json::read::{json::read::Parser<'a>}::text_plain_unsigned::{closure}<'a, '_1>}]
-    Source: 'libs/json/crates/json/src/read.rs', lines 1284:41-1284:59 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1242:41-1242:59 -/
 @[reducible]
 def
   read.Parser.text_plain_unsigned.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8U8
@@ -4542,7 +4697,7 @@ def
 }
 
 /-- [json::read::{json::read::Parser<'a>}::text_plain_unsigned::DIGITS_MAX]
-    Source: 'libs/json/crates/json/src/read.rs', lines 1256:8-1256:37 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1214:8-1214:37 -/
 @[global_simps, irreducible]
 def read.Parser.text_plain_unsigned.DIGITS_MAX : Std.Usize := 19#usize
 
@@ -4584,7 +4739,7 @@ def read.word_at
       Std.U64 residual
 
 /-- [json::read::{json::read::Parser<'a>}::text_plain_unsigned]: loop body 0:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1268:12-1274:13 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1226:12-1232:13 -/
 @[rust_loop_body]
 def read.Parser.text_plain_unsigned_loop0.body
   (src : Slice Std.U8) («end» : Std.Usize) (value : Std.U64)
@@ -4607,7 +4762,7 @@ def read.Parser.text_plain_unsigned_loop0.body
   else ok (done (value, «at»))
 
 /-- [json::read::{json::read::Parser<'a>}::text_plain_unsigned]: loop 0:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1268:12-1274:13 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1226:12-1232:13 -/
 @[rust_loop]
 def read.Parser.text_plain_unsigned_loop0
   (src : Slice Std.U8) (value : Std.U64) («at» : Std.Usize)
@@ -4620,7 +4775,7 @@ def read.Parser.text_plain_unsigned_loop0
     (value, «at»)
 
 /-- [json::read::{json::read::Parser<'a>}::text_plain_unsigned]: loop body 1:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1276:12-1282:13 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1234:12-1240:13 -/
 @[rust_loop_body]
 def read.Parser.text_plain_unsigned_loop1.body
   (src : Slice Std.U8) («end» : Std.Usize) (value : Std.U64)
@@ -4651,7 +4806,7 @@ def read.Parser.text_plain_unsigned_loop1.body
   else ok (done (value, «at»))
 
 /-- [json::read::{json::read::Parser<'a>}::text_plain_unsigned]: loop 1:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1276:12-1282:13 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1234:12-1240:13 -/
 @[rust_loop]
 def read.Parser.text_plain_unsigned_loop1
   (src : Slice Std.U8) (value : Std.U64) («at» : Std.Usize)
@@ -4664,7 +4819,7 @@ def read.Parser.text_plain_unsigned_loop1
     (value, «at»)
 
 /-- [json::read::{json::read::Parser<'a>}::text_plain_unsigned]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1255:4-1290:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1213:4-1248:5 -/
 def read.Parser.text_plain_unsigned
   (self : read.Parser) (max : Std.U64) :
   Result ((Option Std.U64) × read.Parser)
@@ -5089,7 +5244,7 @@ def read.Parser.enter_index
     ok { self with ignored := o1 }
 
 /-- [json::read::{json::read::Parser<'a>}::text_next_element]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1401:4-1419:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1359:4-1377:5 -/
 def read.Parser.text_next_element
   (self : read.Parser) (first : Bool) :
   Result ((core.result.Result Bool error.Error) × read.Parser × Bool)
@@ -5233,7 +5388,7 @@ def de.seq_elements
     parser.store parser.ignored elements true 0#usize
 
 /-- [json::read::{json::read::Parser<'a>}::text_end_array]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1421:4-1438:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1379:4-1396:5 -/
 def read.Parser.text_end_array
   (self : read.Parser) :
   Result ((core.result.Result Unit error.Error) × read.Parser)
@@ -5830,7 +5985,7 @@ def core.option.Option.Insts.JsonDeDecode.absent
   ok (core.result.Result.Ok none)
 
 /-- [json::read::{json::read::Parser<'a>}::text_eat]:
-    Source: 'libs/json/crates/json/src/read.rs', lines 1176:4-1178:5 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1134:4-1136:5 -/
 def read.Parser.text_eat (self : read.Parser) : Result read.Parser := do
   let i ← self.pos + 1#usize
   ok { self with pos := i }
@@ -6104,6 +6259,15 @@ def impls.MapKey.from_key_text.default
   let s ← alloc.borrow.Cow.into_owned Str.Insts.AllocBorrowToOwnedString key
   MapKeyInst.from_key s
 
+/-- [json::value::decode::{json::value::decode::Pools}::new]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 33:4-38:5 -/
+def value.decode.Pools.new : Result value.decode.Pools := do
+  ok
+    {
+      entries := (alloc.vec.Vec.new (String × value.Value)),
+      values := (alloc.vec.Vec.new value.Value)
+    }
+
 /-- [json::read::{impl core::ops::drop::Drop for json::read::Scratch}::drop]:
     Source: 'libs/json/crates/json/src/read.rs', lines 43:4-45:5
     Visibility: public -/
@@ -6218,6 +6382,566 @@ def from_slice
     let e1 ← error.Error.locate e bytes
     ok (core.result.Result.Err e1)
 
+/-- [json::ser::{json::ser::Writer}::into_string]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 110:4-112:5
+    Visibility: public -/
+def ser.Writer.into_string (self : ser.Writer) : Result String := do
+  ok self.out
+
+/-- [json::ser::{json::ser::Writer}::new]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 67:4-72:5
+    Visibility: public -/
+def ser.Writer.new : Result ser.Writer := do
+  let s ← alloc.string.String.with_capacity 512#usize
+  ok { out := s, floats := none }
+
+/-- [json::encode_string]:
+    Source: 'libs/json/crates/json/src/lib.rs', lines 172:0-176:1
+    Visibility: public -/
+def encode_string
+  {T : Type _} (serEncodeInst : ser.Encode T) (value : T) : Result String := do
+  let writer ← ser.Writer.new
+  let writer1 ← serEncodeInst.encode value writer
+  ser.Writer.into_string writer1
+
+/-- [json::map::SMALL_MAX]
+    Source: 'libs/json/crates/json/src/map.rs', lines 12:0-12:39 -/
+@[global_simps, irreducible] def map.SMALL_MAX : Std.Usize := 64#usize
+
+/-- [json::map::search::{impl core::ops::function::FnMut<(&'_0 (alloc::string::String, json::value::Value),), core::cmp::Ordering> for json::map::search::{closure}<'_0, '_1, Q>}::call_mut]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 49:54-49:90 -/
+def
+  map.search.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueOrdering.call_mut
+  {Q : Type _} (coreborrowBorrowStringQInst : core.borrow.Borrow String Q)
+  (corecmpOrdInst : core.cmp.Ord Q) (c : map.search.closure Q)
+  (tupled_args : (String × value.Value)) :
+  Result (Ordering × (map.search.closure Q))
+  := do
+  let (probe, _) := tupled_args
+  let t ← coreborrowBorrowStringQInst.borrow probe
+  let o ← corecmpOrdInst.cmp t c
+  ok (o, c)
+
+/-- [json::map::search::{impl core::ops::function::FnOnce<(&'_0 (alloc::string::String, json::value::Value),), core::cmp::Ordering> for json::map::search::{closure}<'_0, '_1, Q>}::call_once]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 49:54-49:90 -/
+def
+  map.search.closure.Insts.CoreOpsFunctionFnOnceTupleShared0PairStringValueOrdering.call_once
+  {Q : Type _} (coreborrowBorrowStringQInst : core.borrow.Borrow String Q)
+  (corecmpOrdInst : core.cmp.Ord Q) (c : map.search.closure Q)
+  (p : (String × value.Value)) :
+  Result Ordering
+  := do
+  let (o, _) ←
+    map.search.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueOrdering.call_mut
+      coreborrowBorrowStringQInst corecmpOrdInst c p
+  ok o
+
+/-- Trait implementation: [json::map::search::{impl core::ops::function::FnOnce<(&'_0 (alloc::string::String, json::value::Value),), core::cmp::Ordering> for json::map::search::{closure}<'_0, '_1, Q>}]
+    Source: 'libs/json/crates/json/src/map.rs', lines 49:54-49:90 -/
+@[reducible]
+def
+  map.search.closure.Insts.CoreOpsFunctionFnOnceTupleShared0PairStringValueOrdering
+  {Q : Type _} (coreborrowBorrowStringQInst : core.borrow.Borrow String Q)
+  (corecmpOrdInst : core.cmp.Ord Q) : core.ops.function.FnOnce
+  (map.search.closure Q) (String × value.Value) Ordering := {
+  call_once :=
+    map.search.closure.Insts.CoreOpsFunctionFnOnceTupleShared0PairStringValueOrdering.call_once
+    coreborrowBorrowStringQInst corecmpOrdInst
+}
+
+/-- Trait implementation: [json::map::search::{impl core::ops::function::FnMut<(&'_0 (alloc::string::String, json::value::Value),), core::cmp::Ordering> for json::map::search::{closure}<'_0, '_1, Q>}]
+    Source: 'libs/json/crates/json/src/map.rs', lines 49:54-49:90 -/
+@[reducible]
+def
+  map.search.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueOrdering
+  {Q : Type _} (coreborrowBorrowStringQInst : core.borrow.Borrow String Q)
+  (corecmpOrdInst : core.cmp.Ord Q) : core.ops.function.FnMut
+  (map.search.closure Q) (String × value.Value) Ordering := {
+  FnOnceInst :=
+    map.search.closure.Insts.CoreOpsFunctionFnOnceTupleShared0PairStringValueOrdering
+    coreborrowBorrowStringQInst corecmpOrdInst
+  call_mut :=
+    map.search.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueOrdering.call_mut
+    coreborrowBorrowStringQInst corecmpOrdInst
+}
+
+/-- [json::map::search]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 38:0-51:1 -/
+def map.search
+  {Q : Type _} (coreborrowBorrowStringQInst : core.borrow.Borrow String Q)
+  (corecmpOrdInst : core.cmp.Ord Q) (entries : Slice (String × value.Value))
+  (key : Q) :
+  Result (core.result.Result Std.Usize Std.Usize)
+  := do
+  let o ← core.slice.Slice.last entries
+  match o with
+  | none => ok (core.result.Result.Err 0#usize)
+  | some p =>
+    let (last, _) := p
+    let t ← coreborrowBorrowStringQInst.borrow last
+    let o1 ← corecmpOrdInst.cmp t key
+    match o1 with
+    | Ordering.lt => let i := Slice.len entries
+                     ok (core.result.Result.Err i)
+    | Ordering.eq =>
+      let i := Slice.len entries
+      let i1 ← i - 1#usize
+      ok (core.result.Result.Ok i1)
+    | Ordering.gt =>
+      core.slice.Slice.binary_search_by
+        (map.search.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueOrdering
+        coreborrowBorrowStringQInst corecmpOrdInst) entries key
+
+/-- [json::map::prefix_order]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 78:0-90:1 -/
+def map.prefix_order
+  (a : Slice Std.U8) (b : Slice Std.U8) : Result Ordering := do
+  let o ← core.slice.Slice.first_chunk 8#usize a
+  let o1 ← core.slice.Slice.first_chunk 8#usize b
+  match o with
+  | none =>
+    let o2 ← core.slice.Slice.first a
+    let o3 ← core.slice.Slice.first b
+    match o2 with
+    | none => Slice.Insts.CoreCmpOrd.cmp core.cmp.OrdU8 a b
+    | some x =>
+      match o3 with
+      | none => Slice.Insts.CoreCmpOrd.cmp core.cmp.OrdU8 a b
+      | some y =>
+        let b1 ← core.cmp.impls.PartialEqShared.ne core.cmp.PartialEqU8 x y
+        if b1
+        then ok (core.cmp.impls.OrdU8.cmp x y)
+        else Slice.Insts.CoreCmpOrd.cmp core.cmp.OrdU8 a b
+  | some x =>
+    match o1 with
+    | none =>
+      let o2 ← core.slice.Slice.first a
+      let o3 ← core.slice.Slice.first b
+      match o2 with
+      | none => Slice.Insts.CoreCmpOrd.cmp core.cmp.OrdU8 a b
+      | some x1 =>
+        match o3 with
+        | none => Slice.Insts.CoreCmpOrd.cmp core.cmp.OrdU8 a b
+        | some y =>
+          let b1 ←
+            core.cmp.impls.PartialEqShared.ne core.cmp.PartialEqU8 x1 y
+          if b1
+          then ok (core.cmp.impls.OrdU8.cmp x1 y)
+          else Slice.Insts.CoreCmpOrd.cmp core.cmp.OrdU8 a b
+    | some y =>
+      let x1 ← lift (core.num.U64.from_be_bytes x)
+      let y1 ← lift (core.num.U64.from_be_bytes y)
+      if x1 != y1
+      then ok (core.cmp.impls.OrdU64.cmp x1 y1)
+      else Slice.Insts.CoreCmpOrd.cmp core.cmp.OrdU8 a b
+
+/-- [json::map::key_order]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 66:0-75:1 -/
+def map.key_order (a : Str) (b : Str) : Result Ordering := do
+  let s ← core.str.Str.as_bytes a
+  let s1 ← core.str.Str.as_bytes b
+  map.prefix_order s s1
+
+/-- [json::map::search_key::{impl core::ops::function::FnMut<(&'_0 (alloc::string::String, json::value::Value),), core::cmp::Ordering> for json::map::search_key::{closure}<'_0, '_1>}::call_mut]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 61:54-61:88 -/
+def
+  map.search_key.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueOrdering.call_mut
+  (c : map.search_key.closure) (tupled_args : (String × value.Value)) :
+  Result (Ordering × map.search_key.closure)
+  := do
+  let (probe, _) := tupled_args
+  let s ← alloc.string.String.Insts.CoreOpsDerefDerefStr.deref probe
+  let o ← map.key_order s c
+  ok (o, c)
+
+/-- [json::map::search_key::{impl core::ops::function::FnOnce<(&'_0 (alloc::string::String, json::value::Value),), core::cmp::Ordering> for json::map::search_key::{closure}<'_0, '_1>}::call_once]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 61:54-61:88 -/
+def
+  map.search_key.closure.Insts.CoreOpsFunctionFnOnceTupleShared0PairStringValueOrdering.call_once
+  (c : map.search_key.closure) (p : (String × value.Value)) :
+  Result Ordering
+  := do
+  let (o, _) ←
+    map.search_key.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueOrdering.call_mut
+      c p
+  ok o
+
+/-- Trait implementation: [json::map::search_key::{impl core::ops::function::FnOnce<(&'_0 (alloc::string::String, json::value::Value),), core::cmp::Ordering> for json::map::search_key::{closure}<'_0, '_1>}]
+    Source: 'libs/json/crates/json/src/map.rs', lines 61:54-61:88 -/
+@[reducible]
+def
+  map.search_key.closure.Insts.CoreOpsFunctionFnOnceTupleShared0PairStringValueOrdering
+  : core.ops.function.FnOnce map.search_key.closure (String × value.Value)
+  Ordering := {
+  call_once :=
+    map.search_key.closure.Insts.CoreOpsFunctionFnOnceTupleShared0PairStringValueOrdering.call_once
+}
+
+/-- Trait implementation: [json::map::search_key::{impl core::ops::function::FnMut<(&'_0 (alloc::string::String, json::value::Value),), core::cmp::Ordering> for json::map::search_key::{closure}<'_0, '_1>}]
+    Source: 'libs/json/crates/json/src/map.rs', lines 61:54-61:88 -/
+@[reducible]
+def
+  map.search_key.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueOrdering
+  : core.ops.function.FnMut map.search_key.closure (String × value.Value)
+  Ordering := {
+  FnOnceInst :=
+    map.search_key.closure.Insts.CoreOpsFunctionFnOnceTupleShared0PairStringValueOrdering
+  call_mut :=
+    map.search_key.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueOrdering.call_mut
+}
+
+/-- [json::map::search_key]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 54:0-63:1 -/
+def map.search_key
+  (entries : Slice (String × value.Value)) (key : Str) :
+  Result (core.result.Result Std.Usize Std.Usize)
+  := do
+  let o ← core.slice.Slice.last entries
+  match o with
+  | none => ok (core.result.Result.Err 0#usize)
+  | some p =>
+    let (last, _) := p
+    let s ← alloc.string.String.Insts.CoreOpsDerefDerefStr.deref last
+    let o1 ← map.key_order s key
+    match o1 with
+    | Ordering.lt => let i := Slice.len entries
+                     ok (core.result.Result.Err i)
+    | Ordering.eq =>
+      let i := Slice.len entries
+      let i1 ← i - 1#usize
+      ok (core.result.Result.Ok i1)
+    | Ordering.gt =>
+      core.slice.Slice.binary_search_by
+        map.search_key.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueOrdering
+        entries key
+
+/-- [json::map::SCAN_MAX]
+    Source: 'libs/json/crates/json/src/map.rs', lines 92:0-92:27 -/
+@[global_simps, irreducible] def map.SCAN_MAX : Std.Usize := 16#usize
+
+/-- [json::map::find::{impl core::ops::function::FnMut<(&'_0 (alloc::string::String, json::value::Value),), bool> for json::map::find::{closure}<'_0, '_1, '_2, Q>}::call_mut]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 101:39-101:73 -/
+def
+  map.find.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueBool.call_mut
+  {Q : Type _} (coreborrowBorrowStringQInst : core.borrow.Borrow String Q)
+  (corecmpOrdInst : core.cmp.Ord Q) (c : map.find.closure Q)
+  (tupled_args : (String × value.Value)) :
+  Result (Bool × (map.find.closure Q))
+  := do
+  let (probe, _) := tupled_args
+  let t ← coreborrowBorrowStringQInst.borrow probe
+  let b ←
+    core.cmp.impls.PartialEqShared.eq corecmpOrdInst.eqInst.partialEqInst t c
+  ok (b, c)
+
+/-- [json::map::find::{impl core::ops::function::FnOnce<(&'_0 (alloc::string::String, json::value::Value),), bool> for json::map::find::{closure}<'_0, '_1, '_2, Q>}::call_once]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 101:39-101:73 -/
+def
+  map.find.closure.Insts.CoreOpsFunctionFnOnceTupleShared0PairStringValueBool.call_once
+  {Q : Type _} (coreborrowBorrowStringQInst : core.borrow.Borrow String Q)
+  (corecmpOrdInst : core.cmp.Ord Q) (c : map.find.closure Q)
+  (p : (String × value.Value)) :
+  Result Bool
+  := do
+  let (b, _) ←
+    map.find.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueBool.call_mut
+      coreborrowBorrowStringQInst corecmpOrdInst c p
+  ok b
+
+/-- Trait implementation: [json::map::find::{impl core::ops::function::FnOnce<(&'_0 (alloc::string::String, json::value::Value),), bool> for json::map::find::{closure}<'_0, '_1, '_2, Q>}]
+    Source: 'libs/json/crates/json/src/map.rs', lines 101:39-101:73 -/
+@[reducible]
+def map.find.closure.Insts.CoreOpsFunctionFnOnceTupleShared0PairStringValueBool
+  {Q : Type _} (coreborrowBorrowStringQInst : core.borrow.Borrow String Q)
+  (corecmpOrdInst : core.cmp.Ord Q) : core.ops.function.FnOnce
+  (map.find.closure Q) (String × value.Value) Bool := {
+  call_once :=
+    map.find.closure.Insts.CoreOpsFunctionFnOnceTupleShared0PairStringValueBool.call_once
+    coreborrowBorrowStringQInst corecmpOrdInst
+}
+
+/-- Trait implementation: [json::map::find::{impl core::ops::function::FnMut<(&'_0 (alloc::string::String, json::value::Value),), bool> for json::map::find::{closure}<'_0, '_1, '_2, Q>}]
+    Source: 'libs/json/crates/json/src/map.rs', lines 101:39-101:73 -/
+@[reducible]
+def map.find.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueBool
+  {Q : Type _} (coreborrowBorrowStringQInst : core.borrow.Borrow String Q)
+  (corecmpOrdInst : core.cmp.Ord Q) : core.ops.function.FnMut (map.find.closure
+  Q) (String × value.Value) Bool := {
+  FnOnceInst :=
+    map.find.closure.Insts.CoreOpsFunctionFnOnceTupleShared0PairStringValueBool
+    coreborrowBorrowStringQInst corecmpOrdInst
+  call_mut :=
+    map.find.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueBool.call_mut
+    coreborrowBorrowStringQInst corecmpOrdInst
+}
+
+/-- [json::map::find]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 95:0-104:1 -/
+def map.find
+  {Q : Type _} (coreborrowBorrowStringQInst : core.borrow.Borrow String Q)
+  (corecmpOrdInst : core.cmp.Ord Q) (entries : Slice (String × value.Value))
+  (key : Q) :
+  Result (Option Std.Usize)
+  := do
+  let i := Slice.len entries
+  if i <= map.SCAN_MAX
+  then
+    let i1 ← core.slice.Slice.iter entries
+    let (o, _) ←
+      core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position
+        (map.find.closure.Insts.CoreOpsFunctionFnMutTupleShared0PairStringValueBool
+        coreborrowBorrowStringQInst corecmpOrdInst) i1 key
+    ok o
+  else
+    let r ← map.search coreborrowBorrowStringQInst corecmpOrdInst entries key
+    core.result.Result.ok r
+
+/-- [json::map::{json::map::Map<alloc::string::String, json::value::Value>}::from_sorted::{impl core::ops::function::FnMut<(&'_0 (alloc::string::String, json::value::Value), &'_1 (alloc::string::String, json::value::Value)), bool> for json::map::{json::map::Map<alloc::string::String, json::value::Value>}::from_sorted::{closure}<'_0, '_1>}::call_mut]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 123:33-123:73 -/
+def
+  map.MapStringValue.from_sorted.closure.Insts.CoreOpsFunctionFnMutPairShared0PairStringValueShared1PairStringValueBool.call_mut
+  (c : map.MapStringValue.from_sorted.closure)
+  (tupled_args : ((String × value.Value) × (String × value.Value))) :
+  Result (Bool × map.MapStringValue.from_sorted.closure)
+  := do
+  let ((a, _), (b, _)) := tupled_args
+  let s ← alloc.string.String.Insts.CoreOpsDerefDerefStr.deref a
+  let s1 ← alloc.string.String.Insts.CoreOpsDerefDerefStr.deref b
+  let o ← map.key_order s s1
+  let b1 ← core.cmp.Ordering.is_lt o
+  ok (b1, ())
+
+/-- [json::map::{json::map::Map<alloc::string::String, json::value::Value>}::from_sorted::{impl core::ops::function::FnOnce<(&'_0 (alloc::string::String, json::value::Value), &'_1 (alloc::string::String, json::value::Value)), bool> for json::map::{json::map::Map<alloc::string::String, json::value::Value>}::from_sorted::{closure}<'_0, '_1>}::call_once]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 123:33-123:73 -/
+def
+  map.MapStringValue.from_sorted.closure.Insts.CoreOpsFunctionFnOncePairShared0PairStringValueShared1PairStringValueBool.call_once
+  (c : map.MapStringValue.from_sorted.closure)
+  (p : ((String × value.Value) × (String × value.Value))) :
+  Result Bool
+  := do
+  let (b, _) ←
+    map.MapStringValue.from_sorted.closure.Insts.CoreOpsFunctionFnMutPairShared0PairStringValueShared1PairStringValueBool.call_mut
+      () p
+  ok b
+
+/-- Trait implementation: [json::map::{json::map::Map<alloc::string::String, json::value::Value>}::from_sorted::{impl core::ops::function::FnOnce<(&'_0 (alloc::string::String, json::value::Value), &'_1 (alloc::string::String, json::value::Value)), bool> for json::map::{json::map::Map<alloc::string::String, json::value::Value>}::from_sorted::{closure}<'_0, '_1>}]
+    Source: 'libs/json/crates/json/src/map.rs', lines 123:33-123:73 -/
+@[reducible]
+def
+  map.MapStringValue.from_sorted.closure.Insts.CoreOpsFunctionFnOncePairShared0PairStringValueShared1PairStringValueBool
+  : core.ops.function.FnOnce map.MapStringValue.from_sorted.closure ((String ×
+  value.Value) × (String × value.Value)) Bool := {
+  call_once :=
+    map.MapStringValue.from_sorted.closure.Insts.CoreOpsFunctionFnOncePairShared0PairStringValueShared1PairStringValueBool.call_once
+}
+
+/-- Trait implementation: [json::map::{json::map::Map<alloc::string::String, json::value::Value>}::from_sorted::{impl core::ops::function::FnMut<(&'_0 (alloc::string::String, json::value::Value), &'_1 (alloc::string::String, json::value::Value)), bool> for json::map::{json::map::Map<alloc::string::String, json::value::Value>}::from_sorted::{closure}<'_0, '_1>}]
+    Source: 'libs/json/crates/json/src/map.rs', lines 123:33-123:73 -/
+@[reducible]
+def
+  map.MapStringValue.from_sorted.closure.Insts.CoreOpsFunctionFnMutPairShared0PairStringValueShared1PairStringValueBool
+  : core.ops.function.FnMut map.MapStringValue.from_sorted.closure ((String ×
+  value.Value) × (String × value.Value)) Bool := {
+  FnOnceInst :=
+    map.MapStringValue.from_sorted.closure.Insts.CoreOpsFunctionFnOncePairShared0PairStringValueShared1PairStringValueBool
+  call_mut :=
+    map.MapStringValue.from_sorted.closure.Insts.CoreOpsFunctionFnMutPairShared0PairStringValueShared1PairStringValueBool.call_mut
+}
+
+/-- [json::map::{json::map::Map<alloc::string::String, json::value::Value>}::from_sorted]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 121:4-134:5 -/
+def map.MapStringValue.from_sorted
+  (entries : alloc.vec.Vec (String × value.Value)) :
+  Result (map.Map String value.Value)
+  := do
+  let s := alloc.vec.Vec.deref entries
+  let b ←
+    core.slice.Slice.is_sorted_by
+      map.MapStringValue.from_sorted.closure.Insts.CoreOpsFunctionFnMutPairShared0PairStringValueShared1PairStringValueBool
+      s ()
+  massert b
+  let i := alloc.vec.Vec.len entries
+  if i > map.SMALL_MAX
+  then
+    let ii ← alloc.vec.IntoIteratorVec.into_iter entries
+    let bm ←
+      core.iter.traits.iterator.Iterator.collect.default
+        (core.iter.traits.iterator.IteratorVecIntoIter (String × value.Value))
+        (alloc.collections.btree.map.BTreeMapKVGlobal.Insts.CoreIterTraitsCollectFromIteratorPair
+        value.Value alloc.string.String.Insts.CoreCmpOrd) ii
+    ok { repr := (map.Repr.Large bm) }
+  else ok { repr := (map.Repr.Small entries) }
+
+/-- [json::map::{json::map::Map<alloc::string::String, json::value::Value>}::as_small]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 136:4-141:5 -/
+def map.MapStringValue.as_small
+  (self : map.Map String value.Value) :
+  Result (Option (Slice (String × value.Value)))
+  := do
+  match self.repr with
+  | map.Repr.Small entries => let s := alloc.vec.Vec.deref entries
+                              ok (some s)
+  | map.Repr.Large _ => ok none
+
+/-- [json::map::{json::map::Map<alloc::string::String, json::value::Value>}::contains_key]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 155:4-164:5
+    Visibility: public -/
+def map.MapStringValue.contains_key
+  {Q : Type _} (coreborrowBorrowStringQInst : core.borrow.Borrow String Q)
+  (corecmpOrdInst : core.cmp.Ord Q) (self : map.Map String value.Value)
+  (key : Q) :
+  Result Bool
+  := do
+  match self.repr with
+  | map.Repr.Small entries =>
+    let s := alloc.vec.Vec.deref entries
+    let o ← map.find coreborrowBorrowStringQInst corecmpOrdInst s key
+    ok (core.option.Option.is_some o)
+  | map.Repr.Large large =>
+    alloc.collections.btree.map.BTreeMap.contains_key
+      alloc.alloc.Global.Insts.CoreAllocAllocatorClone
+      coreborrowBorrowStringQInst alloc.string.String.Insts.CoreCmpOrd
+      corecmpOrdInst large key
+
+/-- [json::map::at_mut]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 615:0-617:1 -/
+def map.at_mut
+  (entries : Slice (String × value.Value)) (index : Std.Usize) :
+  Result ((String × value.Value) × ((String × value.Value) → Slice (String
+    × value.Value)))
+  := do
+  Slice.index_mut_usize entries index
+
+/-- [json::map::insert_new]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 569:0-601:1 -/
+def map.insert_new
+  (repr : map.Repr String value.Value) (index : Std.Usize) (key : String)
+  (item : value.Value) :
+  Result (value.Value × (value.Value → map.Repr String value.Value))
+  := do
+  let repr1 ←
+    match repr with
+    | map.Repr.Small entries =>
+      let i := alloc.vec.Vec.len entries
+      if i >= map.SMALL_MAX
+      then
+        do
+        let (entries1, _) ←
+          core.mem.take (alloc.vec.Vec.Insts.CoreDefaultDefault (String ×
+            value.Value)) entries
+        let bm ←
+          alloc.collections.btree.map.BTreeMapKVGlobal.Insts.CoreIterTraitsCollectFromIteratorPair.from_iter
+            alloc.string.String.Insts.CoreCmpOrd
+            (core.iter.traits.collect.IntoIteratorVec (String × value.Value))
+            entries1
+        ok (map.Repr.Large bm)
+      else ok repr
+    | map.Repr.Large _ => ok repr
+  match repr1 with
+  | map.Repr.Small entries =>
+    let i := alloc.vec.Vec.len entries
+    massert (index <= i)
+    let entries1 ← bounded.insert_at entries index (key, item)
+    let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut entries1)
+    let ((s1, v), at_mut_back) ← map.at_mut s index
+    let back :=
+      fun v1 =>
+        let s2 := at_mut_back (s1, v1)
+        let entries2 := deref_mut_back s2
+        map.Repr.Small entries2
+    ok (v, back)
+  | map.Repr.Large large =>
+    let (e, entry_back) ←
+      alloc.collections.btree.map.BTreeMap.entry
+        alloc.alloc.Global.Insts.CoreAllocAllocatorClone
+        alloc.string.String.Insts.CoreCmpOrd large key
+    let (v, or_insert_back) ←
+      alloc.collections.btree.map.entry.Entry.or_insert
+        alloc.string.String.Insts.CoreCmpOrd
+        alloc.alloc.Global.Insts.CoreAllocAllocatorClone e item
+    let back :=
+      fun v1 =>
+        let e1 := or_insert_back v1
+        let large1 := entry_back e1
+        map.Repr.Large large1
+    ok (v, back)
+
+/-- [json::map::{json::map::Map<alloc::string::String, json::value::Value>}::insert]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 192:4-207:5
+    Visibility: public -/
+def map.MapStringValue.insert
+  (self : map.Map String value.Value) (key : String) (item : value.Value) :
+  Result ((Option value.Value) × (map.Map String value.Value))
+  := do
+  match self.repr with
+  | map.Repr.Small entries =>
+    let s := alloc.vec.Vec.deref entries
+    let s1 ← alloc.string.String.as_str key
+    let r ←
+      map.search alloc.string.String.Insts.CoreBorrowBorrowStr
+        Str.Insts.CoreCmpOrd s s1
+    match r with
+    | core.result.Result.Ok index =>
+      let (s2, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut entries)
+      let (o, get_mut_back) ←
+        core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice (String
+          × value.Value)) s2 index
+      match o with
+      | none =>
+        let s3 := get_mut_back none
+        let entries1 := deref_mut_back s3
+        ok (none, { repr := (map.Repr.Small entries1) })
+      | some p =>
+        let (s3, slot) := p
+        let (v, slot1) := core.mem.replace slot item
+        let s4 := get_mut_back (some (s3, slot1))
+        let entries1 := deref_mut_back s4
+        ok (some v, { repr := (map.Repr.Small entries1) })
+    | core.result.Result.Err index =>
+      let (v, insert_new_back) ← map.insert_new self.repr index key item
+      let r1 := insert_new_back v
+      ok (none, { repr := r1 })
+  | map.Repr.Large large =>
+    let (o, large1) ←
+      alloc.collections.btree.map.BTreeMap.insert
+        alloc.alloc.Global.Insts.CoreAllocAllocatorClone
+        alloc.string.String.Insts.CoreCmpOrd large key item
+    ok (o, { repr := (map.Repr.Large large1) })
+
+/-- [json::map::{json::map::Map<alloc::string::String, json::value::Value>}::iter]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 273:4-278:5
+    Visibility: public -/
+def map.MapStringValue.iter
+  (self : map.Map String value.Value) : Result map.Iter := do
+  match self.repr with
+  | map.Repr.Small entries =>
+    let s := alloc.vec.Vec.deref entries
+    let i ← core.slice.Slice.iter s
+    ok (map.Either.Small i)
+  | map.Repr.Large large =>
+    let i ←
+      alloc.collections.btree.map.BTreeMap.iter
+        alloc.alloc.Global.Insts.CoreAllocAllocatorClone large
+    ok (map.Either.Large i)
+
+/-- [json::map::{impl core::iter::traits::collect::IntoIterator<(&'a alloc::string::String, &'a json::value::Value), json::map::Iter<'a>> for &'a json::map::Map<alloc::string::String, json::value::Value>}::into_iter]:
+    Source: 'libs/json/crates/json/src/map.rs', lines 505:4-507:5
+    Visibility: public -/
+def
+  SharedAMapStringValue.Insts.CoreIterTraitsCollectIntoIteratorPairSharedAStringSharedAValueIter.into_iter
+  (self : map.Map String value.Value) : Result map.Iter := do
+  let i ← map.MapStringValue.iter self
+  ok i
+
+/-- [json::number::{json::number::Number}::is_f64]:
+    Source: 'libs/json/crates/json/src/number.rs', lines 51:4-53:5
+    Visibility: public -/
+def number.Number.is_f64 (self : number.Number) : Result Bool := do
+  match self.n with
+  | number.N.PosInt _ => ok false
+  | number.N.NegInt _ => ok false
+  | number.N.Float _ => ok true
+
 /-- [json::scan::DECIMAL_MAX]
     Source: 'libs/json/crates/json/src/scan.rs', lines 64:0-64:41 -/
 @[global_simps, irreducible] def scan.DECIMAL_MAX : Std.Usize := 20#usize
@@ -6279,93 +7003,1647 @@ def scan.decimal
   else let text2 := index_mut_back i1
        ok (text2, start1)
 
-/-- [json::ser::UU]
-    Source: 'libs/json/crates/json/src/ser.rs', lines 20:0-20:20 -/
-@[global_simps, irreducible] def ser.UU : Std.U8 := 117#u8
-
-/-- [json::ser::BB]
-    Source: 'libs/json/crates/json/src/ser.rs', lines 21:0-21:20 -/
-@[global_simps, irreducible] def ser.BB : Std.U8 := 98#u8
-
-/-- [json::ser::TT]
-    Source: 'libs/json/crates/json/src/ser.rs', lines 22:0-22:20 -/
-@[global_simps, irreducible] def ser.TT : Std.U8 := 116#u8
-
-/-- [json::ser::NN]
-    Source: 'libs/json/crates/json/src/ser.rs', lines 23:0-23:20 -/
-@[global_simps, irreducible] def ser.NN : Std.U8 := 110#u8
-
-/-- [json::ser::FF]
-    Source: 'libs/json/crates/json/src/ser.rs', lines 24:0-24:20 -/
-@[global_simps, irreducible] def ser.FF : Std.U8 := 102#u8
-
-/-- [json::ser::RR]
-    Source: 'libs/json/crates/json/src/ser.rs', lines 25:0-25:20 -/
-@[global_simps, irreducible] def ser.RR : Std.U8 := 114#u8
-
-/-- [json::ser::QU]
-    Source: 'libs/json/crates/json/src/ser.rs', lines 26:0-26:20 -/
-@[global_simps, irreducible] def ser.QU : Std.U8 := 34#u8
-
-/-- [json::ser::BS]
-    Source: 'libs/json/crates/json/src/ser.rs', lines 27:0-27:21 -/
-@[global_simps, irreducible] def ser.BS : Std.U8 := 92#u8
-
-/-- [json::ser::__]
-    Source: 'libs/json/crates/json/src/ser.rs', lines 28:0-28:17 -/
-@[global_simps, irreducible] def ser.__ : Std.U8 := 0#u8
-
-/-- [json::ser::ESCAPE]
-    Source: 'libs/json/crates/json/src/ser.rs', lines 30:0-47:2 -/
-@[global_simps, irreducible]
-def ser.ESCAPE : Array Std.U8 256#usize :=
-  Array.make 256#usize [
-    ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.BB,
-    ser.TT, ser.NN, ser.UU, ser.FF, ser.RR, ser.UU, ser.UU, ser.UU, ser.UU,
-    ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU,
-    ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.__, ser.__, ser.QU, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.BS, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
-    ser.__, ser.__, ser.__, ser.__
-    ]
-
-/-- [json::ser::escape_of]:
-    Source: 'libs/json/crates/json/src/ser.rs', lines 50:0-55:1 -/
-def ser.escape_of (byte : Std.U8) : Result Std.U8 := do
-  let s ← lift (Array.to_slice ser.ESCAPE)
-  let i ← lift (core.convert.num.FromUsizeU8.from byte)
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) s i
+/-- [json::number::push_digits]: loop body 0:
+    Source: 'libs/json/crates/json/src/number.rs', lines 234:4-236:5 -/
+@[rust_loop_body]
+def number.push_digits_loop.body
+  (iter : core.slice.iter.Iter Std.U8) (out : String) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U8) × String) String)
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
   match o with
-  | none => ok 0#u8
-  | some escape => ok escape
+  | none => ok (done out)
+  | some digit =>
+    let i ← Shared0U8.Insts.CoreOpsBitBitAndU8U8.bitand digit 127#u8
+    let c ← Char.Insts.CoreConvertFromU8.from i
+    let out1 ← alloc.string.String.push out c
+    ok (cont (iter1, out1))
+
+/-- [json::number::push_digits]: loop 0:
+    Source: 'libs/json/crates/json/src/number.rs', lines 234:4-236:5 -/
+@[rust_loop]
+def number.push_digits_loop
+  (iter : core.slice.iter.Iter Std.U8) (out : String) : Result String := do
+  loop
+    (fun (iter1, out1) => number.push_digits_loop.body iter1 out1)
+    (iter, out)
+
+/-- [json::number::push_digits]:
+    Source: 'libs/json/crates/json/src/number.rs', lines 232:0-237:1 -/
+def number.push_digits
+  (out : String) (digits : Slice Std.U8) : Result String := do
+  let i := Slice.len digits
+  let out1 ← alloc.string.String.reserve out i
+  let iter ←
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+      digits
+  number.push_digits_loop iter out1
+
+/-- [json::number::write_u64]:
+    Source: 'libs/json/crates/json/src/number.rs', lines 239:0-243:1 -/
+def number.write_u64 (out : String) (value : Std.U64) : Result String := do
+  let (text, start) ← scan.decimal value
+  let s ← lift (Array.to_slice text)
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+      Std.U8) s { start }
+  let digits ←
+    core.option.Option.unwrap_or_default (Shared0Slice.Insts.CoreDefaultDefault
+      Std.U8) o
+  number.push_digits out digits
+
+/-- [json::number::write_i64]:
+    Source: 'libs/json/crates/json/src/number.rs', lines 245:0-250:1 -/
+def number.write_i64 (out : String) (value : Std.I64) : Result String := do
+  let out1 ←
+    if value < 0#i64
+    then alloc.string.String.push out '-'
+    else ok out
+  let i ← core.num.I64.unsigned_abs value
+  number.write_u64 out1 i
+
+/-- [json::number::{json::number::Number}::write]:
+    Source: 'libs/json/crates/json/src/number.rs', lines 123:4-129:5 -/
+def number.Number.write
+  (self : number.Number) (out : String) : Result String := do
+  match self.n with
+  | number.N.PosInt value => number.write_u64 out value
+  | number.N.NegInt value => number.write_i64 out value
+  | number.N.Float value => number.write_finite_f64 out value
+
+/-- [json::read::{json::read::Parser<'a>}::pools]:
+    Source: 'libs/json/crates/json/src/read.rs', lines 257:4-262:5 -/
+def read.Parser.pools
+  (self : read.Parser) :
+  Result ((core.result.Result value.decode.Pools error.Error) ×
+    (core.result.Result value.decode.Pools error.Error → read.Parser))
+  := do
+  match self.store with
+  | read.Store.Text s pools =>
+    let back :=
+      fun r =>
+        let p := match r with
+                 | core.result.Result.Ok p1 => p1
+                 | _ => pools
+        { self with store := (read.Store.Text s p) }
+    ok (core.result.Result.Ok pools, back)
+  | read.Store.Tree _ =>
+    let e ←
+      error.Error.custom (Shared0T.Insts.CoreFmtDisplay
+        Str.Insts.CoreFmtDisplay) (toStr
+        "a value parser builds no value from text")
+    let back := fun r => self
+    ok (core.result.Result.Err e, back)
+
+/-- [json::read::{json::read::Parser<'a>}::position]:
+    Source: 'libs/json/crates/json/src/read.rs', lines 291:4-293:5
+    Visibility: public -/
+def read.Parser.position (self : read.Parser) : Result Std.Usize := do
+  ok self.pos
+
+/-- [json::read::{json::read::Parser<'a>}::open_depth]:
+    Source: 'libs/json/crates/json/src/read.rs', lines 386:4-388:5 -/
+def read.Parser.open_depth (self : read.Parser) : Result Std.U16 := do
+  stack.RECURSION_LIMIT - self.remaining_depth
+
+/-- [json::stack::{json::stack::Stack<T, INLINE>}::pop]:
+    Source: 'libs/json/crates/json/src/stack.rs', lines 67:4-86:5 -/
+def stack.Stack.pop
+  {T : Type _} {INLINE : Std.Usize} (self : stack.Stack T INLINE) :
+  Result ((Option T) × (stack.Stack T INLINE))
+  := do
+  if self.depth = 0#u16
+  then ok (none, self)
+  else
+    let top ← self.depth - 1#u16
+    let index ← lift (core.convert.num.FromUsizeU16.from top)
+    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut self.inline)
+    let (o, get_mut_back) ←
+      core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice (Option
+        T)) s index
+    match o with
+    | none =>
+      let i := alloc.vec.Vec.len self.spill
+      let left_val ← i + INLINE
+      let right_val ← index + 1#usize
+      massert (left_val = right_val)
+      let (frame, v) ← alloc.vec.Vec.pop alloc.alloc.Global self.spill
+      let b := core.option.Option.is_some frame
+      massert b
+      let s1 := get_mut_back none
+      let a := to_slice_mut_back s1
+      ok (frame, { depth := top, inline := a, spill := v })
+    | some slot =>
+      let b ← alloc.vec.Vec.is_empty self.spill
+      massert b
+      let (frame, slot1) := core.option.Option.take slot
+      let b1 := core.option.Option.is_some frame
+      massert b1
+      let s1 := get_mut_back (some slot1)
+      let a := to_slice_mut_back s1
+      ok (frame, { self with depth := top, inline := a })
+
+/-- [json::value::decode::unwind]: loop body 0:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 411:4-416:5 -/
+@[rust_loop_body]
+def value.decode.unwind_loop.body
+  (frames : stack.Stack value.decode.Building 16#usize) (parser : read.Parser)
+  (m : error.Message) (c : error.Category) (o : Option Std.Usize)
+  (i : Std.Usize) (i1 : Std.Usize) (o1 : Option Std.Usize) (o2 : Option Str) :
+  Result (ControlFlow ((stack.Stack value.decode.Building 16#usize) ×
+    read.Parser × error.Message × error.Category × (Option Std.Usize) ×
+    Std.Usize × Std.Usize × (Option Std.Usize) × (Option Str)) (Str ×
+    Std.Usize × Std.U16 × Bool × read.SkipKey × Bool × read.Store ×
+    (Option read.Ignored) × (stack.Stack value.decode.Building 16#usize) ×
+    error.Message × error.Category × (Option Std.Usize) × Std.Usize ×
+    Std.Usize × (Option Std.Usize) × (Option Str)))
+  := do
+  let (o3, frames1) ← stack.Stack.pop frames
+  match o3 with
+  | none =>
+    ok (done (parser.src, parser.pos, parser.remaining_depth, parser.content,
+      parser.skip_key, parser.strict, parser.store, parser.ignored, frames1, m,
+      c, o, i, i1, o1, o2))
+  | some frame =>
+    match frame with
+    | value.decode.Building.Array _ _ =>
+      let (e, parser1) ←
+        read.Parser.failed_in_array parser
+          {
+            inner :=
+              {
+                message := m,
+                category := c,
+                offset := o,
+                line := i,
+                column := i1,
+                index := o1,
+                repeated_key := o2
+              }
+          }
+      ok (cont (frames1, parser1, e.inner.message, e.inner.category,
+        e.inner.offset, e.inner.line, e.inner.column, e.inner.index,
+        e.inner.repeated_key))
+    | value.decode.Building.Object _ _ _ _ _ _ _ =>
+      let (e, parser1) ←
+        read.Parser.failed_in_object parser
+          {
+            inner :=
+              {
+                message := m,
+                category := c,
+                offset := o,
+                line := i,
+                column := i1,
+                index := o1,
+                repeated_key := o2
+              }
+          }
+      ok (cont (frames1, parser1, e.inner.message, e.inner.category,
+        e.inner.offset, e.inner.line, e.inner.column, e.inner.index,
+        e.inner.repeated_key))
+
+/-- [json::value::decode::unwind]: loop 0:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 411:4-416:5 -/
+@[rust_loop]
+def value.decode.unwind_loop
+  (frames : stack.Stack value.decode.Building 16#usize) (parser : read.Parser)
+  (m : error.Message) (c : error.Category) (o : Option Std.Usize)
+  (i : Std.Usize) (i1 : Std.Usize) (o1 : Option Std.Usize) (o2 : Option Str) :
+  Result (Str × Std.Usize × Std.U16 × Bool × read.SkipKey × Bool ×
+    read.Store × (Option read.Ignored) × (stack.Stack value.decode.Building
+    16#usize) × error.Message × error.Category × (Option Std.Usize) ×
+    Std.Usize × Std.Usize × (Option Std.Usize) × (Option Str))
+  := do
+  loop
+    (fun (frames1, parser1, m1, c1, o3, i2, i3, o4, o5) =>
+      value.decode.unwind_loop.body frames1 parser1 m1 c1 o3 i2 i3 o4 o5)
+    (frames, parser, m, c, o, i, i1, o1, o2)
+
+/-- [json::value::decode::unwind]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 405:0-418:1 -/
+def value.decode.unwind
+  (parser : read.Parser) (frames : stack.Stack value.decode.Building 16#usize)
+  (fault : error.Error) :
+  Result (error.Error × read.Parser × (stack.Stack value.decode.Building
+    16#usize))
+  := do
+  let (s, i, i1, b, sk, b1, s1, o, frames1, m, c, o1, i2, i3, o2, o3) ←
+    value.decode.unwind_loop frames parser fault.inner.message
+      fault.inner.category fault.inner.offset fault.inner.line
+      fault.inner.column fault.inner.index fault.inner.repeated_key
+  ok
+    ({
+       inner :=
+         {
+           message := m,
+           category := c,
+           offset := o1,
+           line := i2,
+           column := i3,
+           index := o2,
+           repeated_key := o3
+         }
+     },
+    {
+      src := s,
+      pos := i,
+      remaining_depth := i1,
+      content := b,
+      skip_key := sk,
+      strict := b1,
+      store := s1,
+      ignored := o
+    }, frames1)
+
+/-- [json::value::decode::{json::value::decode::Pools}::restore]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 54:4-64:5 -/
+def value.decode.Pools.restore
+  (self : value.decode.Pools) (p : (Std.Usize × Std.Usize)) (closed : Bool) :
+  Result value.decode.Pools
+  := do
+  let (entries, values) := p
+  let self1 ←
+    if closed
+    then
+      do
+      let i := alloc.vec.Vec.len self.entries
+      let i1 := alloc.vec.Vec.len self.values
+      let b ←
+        Pair.Insts.CoreCmpPartialEqPair.eq core.cmp.PartialEqUsize
+          core.cmp.PartialEqUsize (i, i1) p
+      if b
+      then ok self
+      else
+        let _ ←
+          core.fmt.Arguments.from_str (toStr
+            "a closed value left members on the scratch stack")
+        fail panic
+    else ok self
+  let v ← alloc.vec.Vec.truncate alloc.alloc.Global self1.entries entries
+  let v1 ← alloc.vec.Vec.truncate alloc.alloc.Global self1.values values
+  ok { entries := v, values := v1 }
+
+/-- [json::value::decode::restore]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 293:0-301:1 -/
+def value.decode.restore
+  (parser : read.Parser) (members : (Std.Usize × Std.Usize)) (closed : Bool) :
+  Result ((core.result.Result Unit error.Error) × read.Parser)
+  := do
+  let (r, pools_back) ← read.Parser.pools parser
+  match r with
+  | core.result.Result.Ok pools =>
+    let pools1 ← value.decode.Pools.restore pools members closed
+    let parser1 := pools_back (core.result.Result.Ok pools1)
+    ok (core.result.Result.Ok (), parser1)
+  | core.result.Result.Err e =>
+    let parser1 := pools_back r
+    ok (core.result.Result.Err e, parser1)
+
+/-- [json::value::decode::pool_lens]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 286:0-291:1 -/
+def value.decode.pool_lens
+  (parser : read.Parser) :
+  Result ((core.result.Result (Std.Usize × Std.Usize) error.Error) ×
+    read.Parser)
+  := do
+  let (r, pools_back) ← read.Parser.pools parser
+  match r with
+  | core.result.Result.Ok pools =>
+    let i := alloc.vec.Vec.len pools.entries
+    let i1 := alloc.vec.Vec.len pools.values
+    let parser1 := pools_back r
+    ok (core.result.Result.Ok (i, i1), parser1)
+  | core.result.Result.Err e =>
+    let parser1 := pools_back r
+    ok (core.result.Result.Err e, parser1)
+
+/-- [json::value::decode::takes_stack]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 349:0-351:1 -/
+def value.decode.takes_stack
+  (outermost : Bool) (start : Std.Usize) (len : Std.Usize)
+  (capacity : Std.Usize) :
+  Result Bool
+  := do
+  if outermost
+  then
+    if start = 0#usize
+    then
+      let i ← core.num.Usize.saturating_mul len 2#usize
+      let i1 ← lift (core.cmp.impls.OrdUsize.max i 4#usize)
+      ok (capacity <= i1)
+    else ok false
+  else ok false
+
+/-- [json::value::decode::close_object_in]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 384:0-402:1 -/
+def value.decode.close_object_in
+  (pools : value.decode.Pools) (start : Std.Usize)
+  (large : Option (map.Map String value.Value)) (outermost : Bool) :
+  Result (value.Value × value.decode.Pools)
+  := do
+  match large with
+  | none =>
+    let i := alloc.vec.Vec.len pools.entries
+    massert (start <= i)
+    let i1 := alloc.vec.Vec.len pools.entries
+    let len ← i1 - start
+    let i2 ← alloc.vec.Vec.capacity alloc.alloc.Global pools.entries
+    let b ← value.decode.takes_stack outermost start len i2
+    if b
+    then
+      let (v, v1) ←
+        core.mem.take (alloc.vec.Vec.Insts.CoreDefaultDefault (String ×
+          value.Value)) pools.entries
+      let m ← map.MapStringValue.from_sorted v
+      ok (value.Value.Object m, { pools with entries := v1 })
+    else
+      let (v, v1) ←
+        alloc.vec.Vec.split_off core.clone.CloneGlobal pools.entries start
+      let m ← map.MapStringValue.from_sorted v
+      ok (value.Value.Object m, { pools with entries := v1 })
+  | some object => ok (value.Value.Object object, pools)
+
+/-- [json::value::decode::close_object]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 372:0-382:1 -/
+def value.decode.close_object
+  (parser : read.Parser) (start : Std.Usize)
+  (large : Option (map.Map String value.Value)) (outermost : Bool) :
+  Result ((core.result.Result value.Value error.Error) × read.Parser)
+  := do
+  let (r, pools_back) ← read.Parser.pools parser
+  match r with
+  | core.result.Result.Ok pools =>
+    let (v, pools1) ←
+      value.decode.close_object_in pools start large outermost
+    let parser1 := pools_back (core.result.Result.Ok pools1)
+    ok (core.result.Result.Ok v, parser1)
+  | core.result.Result.Err e =>
+    let parser1 := pools_back r
+    ok (core.result.Result.Err e, parser1)
+
+/-- [json::value::decode::close_array_in]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 360:0-370:1 -/
+def value.decode.close_array_in
+  (pools : value.decode.Pools) (start : Std.Usize) (outermost : Bool) :
+  Result (value.Value × value.decode.Pools)
+  := do
+  let i := alloc.vec.Vec.len pools.values
+  massert (start <= i)
+  let i1 := alloc.vec.Vec.len pools.values
+  let len ← i1 - start
+  let i2 ← alloc.vec.Vec.capacity alloc.alloc.Global pools.values
+  let b ← value.decode.takes_stack outermost start len i2
+  if b
+  then
+    let (v, v1) ←
+      core.mem.take (alloc.vec.Vec.Insts.CoreDefaultDefault value.Value)
+        pools.values
+    ok (value.Value.Array v, { pools with values := v1 })
+  else
+    let (v, v1) ←
+      alloc.vec.Vec.split_off core.clone.CloneGlobal pools.values start
+    ok (value.Value.Array v, { pools with values := v1 })
+
+/-- [json::value::decode::close_array]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 353:0-358:1 -/
+def value.decode.close_array
+  (parser : read.Parser) (start : Std.Usize) (outermost : Bool) :
+  Result ((core.result.Result value.Value error.Error) × read.Parser)
+  := do
+  let (r, pools_back) ← read.Parser.pools parser
+  match r with
+  | core.result.Result.Ok pools =>
+    let (v, pools1) ← value.decode.close_array_in pools start outermost
+    let parser1 := pools_back (core.result.Result.Ok pools1)
+    ok (core.result.Result.Ok v, parser1)
+  | core.result.Result.Err e =>
+    let parser1 := pools_back r
+    ok (core.result.Result.Err e, parser1)
+
+/-- [json::value::decode::{json::value::decode::Pools}::insert]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 66:4-97:5 -/
+def value.decode.Pools.insert
+  (self : value.decode.Pools) (p : (Std.Usize × Std.Usize))
+  (large : Option (map.Map String value.Value)) (key : String)
+  (item : value.Value) :
+  Result (value.decode.Pools × (Option (map.Map String value.Value)))
+  := do
+  let (start, slot) := p
+  let i := alloc.vec.Vec.len self.entries
+  massert (start <= i)
+  let b := core.option.Option.is_none large
+  let (v, large1) ←
+    if b
+    then
+      do
+      let i1 := alloc.vec.Vec.len self.entries
+      let i2 ← i1 - start
+      if i2 = map.SMALL_MAX
+      then
+        let (v1, v2) ←
+          alloc.vec.Vec.split_off core.clone.CloneGlobal self.entries start
+        let m ← map.MapStringValue.from_sorted v1
+        ok (v2, some m)
+      else ok (self.entries, large)
+    else ok (self.entries, large)
+  match large1 with
+  | none =>
+    let s := alloc.vec.Vec.deref v
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+        (String × value.Value)) s { start }
+    let region ←
+      core.option.Option.unwrap_or_default
+        (Shared0Slice.Insts.CoreDefaultDefault (String × value.Value)) o
+    let i1 := Slice.len region
+    massert (slot <= i1)
+    let i2 ← start + slot
+    let v1 ← bounded.insert_at v i2 (key, item)
+    ok ({ self with entries := v1 }, none)
+  | some object =>
+    let (replaced, object1) ← map.MapStringValue.insert object key item
+    let b1 := core.option.Option.is_none replaced
+    massert b1
+    ok ({ self with entries := v }, some object1)
+
+/-- [json::stack::{json::stack::Stack<T, INLINE>}::last_mut]:
+    Source: 'libs/json/crates/json/src/stack.rs', lines 89:4-99:5 -/
+def stack.Stack.last_mut
+  {T : Type _} {INLINE : Std.Usize} (self : stack.Stack T INLINE) :
+  Result ((Option T) × (Option T → stack.Stack T INLINE))
+  := do
+  if self.depth = 0#u16
+  then let back := fun o => self
+       ok (none, back)
+  else
+    let i ← self.depth - 1#u16
+    let top ← lift (core.convert.num.FromUsizeU16.from i)
+    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut self.inline)
+    let (o, get_mut_back) ←
+      core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice (Option
+        T)) s top
+    match o with
+    | none =>
+      let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut self.spill)
+      let i1 ← top - INLINE
+      let (o1, get_mut_back1) ←
+        core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice T) s1
+          i1
+      let back :=
+        fun o2 =>
+          let s2 := get_mut_back none
+          let a := to_slice_mut_back s2
+          let s3 := get_mut_back1 o2
+          let v := deref_mut_back s3
+          { self with inline := a, spill := v }
+      ok (o1, back)
+    | some o1 =>
+      match o1 with
+      | none =>
+        let back :=
+          fun o2 =>
+            let s1 := get_mut_back o
+            let a := to_slice_mut_back s1
+            { self with inline := a }
+        ok (none, back)
+      | some frame =>
+        let back :=
+          fun o2 =>
+            let t := match o2 with
+                     | some t1 => t1
+                     | _ => frame
+            let s1 := get_mut_back (some (some t))
+            let a := to_slice_mut_back s1
+            { self with inline := a }
+        ok (o1, back)
+
+/-- [json::stack::{json::stack::Stack<T, INLINE>}::depth]:
+    Source: 'libs/json/crates/json/src/stack.rs', lines 31:4-33:5 -/
+def stack.Stack.impl.depth
+  {T : Type _} {INLINE : Std.Usize} (self : stack.Stack T INLINE) :
+  Result Std.U16
+  := do
+  ok self.depth
+
+/-- [json::value::decode::attach_to]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 329:0-347:1 -/
+def value.decode.attach_to
+  (frames : stack.Stack value.decode.Building 16#usize)
+  (pools : value.decode.Pools) (item : value.Value) :
+  Result ((stack.Stack value.decode.Building 16#usize) × value.decode.Pools)
+  := do
+  let (o, last_mut_back) ← stack.Stack.last_mut frames
+  match o with
+  | none =>
+    let frames1 := last_mut_back none
+    let i ← stack.Stack.impl.depth frames1
+    massert (i > 0#u16)
+    ok (frames1, pools)
+  | some b =>
+    match b with
+    | value.decode.Building.Array _ _ =>
+      let v ← alloc.vec.Vec.push pools.values item
+      let frames1 := last_mut_back o
+      ok (frames1, { pools with values := v })
+    | value.decode.Building.Object b1 b2 b3 key slot start large =>
+      let (key1, key2) := core.option.Option.take key
+      let b4 := core.option.Option.is_some key1
+      massert b4
+      match key1 with
+      | none =>
+        let frames1 :=
+          last_mut_back (some (value.decode.Building.Object b1 b2 b3 key2 slot
+            start large))
+        ok (frames1, pools)
+      | some key3 =>
+        let (pools1, large1) ←
+          value.decode.Pools.insert pools (start, slot) large key3 item
+        let frames1 :=
+          last_mut_back (some (value.decode.Building.Object b1 b2 b3 key2 slot
+            start large1))
+        ok (frames1, pools1)
+
+/-- [json::value::decode::attach]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 315:0-327:1 -/
+def value.decode.attach
+  (frames : stack.Stack value.decode.Building 16#usize) (parser : read.Parser)
+  (item : value.Value) :
+  Result ((core.result.Result Unit error.Error) × (stack.Stack
+    value.decode.Building 16#usize) × read.Parser)
+  := do
+  let (r, pools_back) ← read.Parser.pools parser
+  match r with
+  | core.result.Result.Ok pools =>
+    let (frames1, pools1) ← value.decode.attach_to frames pools item
+    let parser1 := pools_back (core.result.Result.Ok pools1)
+    ok (core.result.Result.Ok (), frames1, parser1)
+  | core.result.Result.Err e =>
+    let parser1 := pools_back r
+    ok (core.result.Result.Err e, frames, parser1)
+
+/-- [json::value::decode::{json::value::decode::Pools}::slot]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 45:4-52:5 -/
+def value.decode.Pools.slot
+  (self : value.decode.Pools) (start : Std.Usize)
+  (large : Option (map.Map String value.Value)) (key : Str) :
+  Result (Option Std.Usize)
+  := do
+  match large with
+  | none =>
+    let s := alloc.vec.Vec.deref self.entries
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+        (String × value.Value)) s { start }
+    let s1 ←
+      core.option.Option.unwrap_or_default
+        (Shared0Slice.Insts.CoreDefaultDefault (String × value.Value)) o
+    let r ← map.search_key s1 key
+    core.result.Result.err r
+  | some object =>
+    let b ←
+      map.MapStringValue.contains_key
+        alloc.string.String.Insts.CoreBorrowBorrowStr Str.Insts.CoreCmpOrd
+        object key
+    core.bool.Bool.then_some (¬ b) 0#usize
+
+/-- [json::value::decode::slot_of]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 303:0-313:1 -/
+def value.decode.slot_of
+  (parser : read.Parser) (start : Std.Usize)
+  (large : Option (map.Map String value.Value)) (key : Str) :
+  Result ((core.result.Result (Option Std.Usize) error.Error) × read.Parser)
+  := do
+  let (r, pools_back) ← read.Parser.pools parser
+  match r with
+  | core.result.Result.Ok pools =>
+    let o ← value.decode.Pools.slot pools start large key
+    let parser1 := pools_back r
+    ok (core.result.Result.Ok o, parser1)
+  | core.result.Result.Err e =>
+    let parser1 := pools_back r
+    ok (core.result.Result.Err e, parser1)
+
+/-- [json::value::decode::next_member]: loop body 0:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 276:4-284:1 -/
+@[rust_loop_body]
+def value.decode.next_member_loop.body
+  (skip : read.SkipKey) (parser : read.Parser) (first : Bool) (skipped : Bool)
+  :
+  Result (ControlFlow (read.Parser × Bool × Bool) ((core.result.Result
+    (Option (alloc.borrow.Cow Str String)) error.Error) × read.Parser × Bool
+    × Bool))
+  := do
+  let (r, parser1, first1) ← read.Parser.text_next_key parser first
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    match val with
+    | none => ok (done (core.result.Result.Ok none, parser1, first1, skipped))
+    | some key =>
+      let b ← read.SkipKey.is_none skip
+      if b
+      then
+        let (r1, parser2) ← read.Parser.text_colon parser1
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          ok (done (core.result.Result.Ok val, parser2, first1, skipped))
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (Option (alloc.borrow.Cow Str String)) (core.convert.FromSame
+              error.Error) residual
+          ok (done (r2, parser2, first1, skipped))
+      else
+        let s ←
+          alloc.borrow.Cow.Insts.CoreOpsDerefDeref.deref
+            Str.Insts.AllocBorrowToOwnedString key
+        let (r1, parser2, skipped1) ←
+          read.SkipKey.pass skip parser1 s skipped
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          if val1
+          then ok (cont (parser2, first1, skipped1))
+          else
+            let (r2, parser3) ← read.Parser.text_colon parser2
+            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+            match cf2 with
+            | core.ops.control_flow.ControlFlow.Continue _ =>
+              ok (done (core.result.Result.Ok val, parser3, first1, skipped1))
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r3 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  (Option (alloc.borrow.Cow Str String)) (core.convert.FromSame
+                  error.Error) residual
+              ok (done (r3, parser3, first1, skipped1))
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (Option (alloc.borrow.Cow Str String)) (core.convert.FromSame
+              error.Error) residual
+          ok (done (r2, parser2, first1, skipped1))
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (Option (alloc.borrow.Cow Str String)) (core.convert.FromSame
+        error.Error) residual
+    ok (done (r1, parser1, first1, skipped))
+
+/-- [json::value::decode::next_member]: loop 0:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 276:4-284:1 -/
+@[rust_loop]
+def value.decode.next_member_loop
+  (parser : read.Parser) (first : Bool) (skip : read.SkipKey) (skipped : Bool)
+  :
+  Result ((core.result.Result (Option (alloc.borrow.Cow Str String))
+    error.Error) × read.Parser × Bool × Bool)
+  := do
+  loop
+    (fun (parser1, first1, skipped1) => value.decode.next_member_loop.body skip
+      parser1 first1 skipped1)
+    (parser, first, skipped)
+
+/-- [json::value::decode::next_member]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 269:0-284:1 -/
+@[reducible]
+def value.decode.next_member
+  (parser : read.Parser) (first : Bool) (skip : read.SkipKey) (skipped : Bool)
+  :
+  Result ((core.result.Result (Option (alloc.borrow.Cow Str String))
+    error.Error) × read.Parser × Bool × Bool)
+  := do
+  value.decode.next_member_loop parser first skip skipped
+
+/-- [json::value::number_value]:
+    Source: 'libs/json/crates/json/src/value.rs', lines 676:0-684:1 -/
+def value.number_value (parsed : number.Num) : Result number.Number := do
+  let parsed1 ←
+    match parsed with
+    | number.Num.U64 _ => ok parsed
+    | number.Num.I64 _ => ok parsed
+    | number.Num.F64 value =>
+      do
+      let b ← core.f64.F64.is_finite value
+      massert b
+      ok parsed
+  number.Number.Insts.CoreConvertFromNum.from parsed1
+
+/-- [json::value::decode::start]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 142:0-197:1 -/
+def value.decode.start
+  (parser : read.Parser) (floats : Slice (Std.Usize × F64)) :
+  Result ((core.result.Result value.decode.Start error.Error) × read.Parser ×
+    (Slice (Std.Usize × F64)))
+  := do
+  let (o, parser1) ← read.Parser.text_peek parser
+  match o with
+  | none =>
+    let e ← read.Parser.eof_value parser1
+    ok (core.result.Result.Err e, parser1, floats)
+  | some i =>
+    match i with
+    | 110#uscalar =>
+      let parser2 ← read.Parser.text_eat parser1
+      let s ←
+        lift (Array.to_slice (Array.make 3#usize [ 117#u8, 108#u8, 108#u8 ]))
+      let (r, parser3) ← read.Parser.text_ident parser2 s
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok (value.decode.Start.Scalar value.Value.Null),
+          parser3, floats)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            value.decode.Start (core.convert.FromSame error.Error) residual
+        ok (r1, parser3, floats)
+    | 116#uscalar =>
+      let parser2 ← read.Parser.text_eat parser1
+      let s ←
+        lift (Array.to_slice (Array.make 3#usize [ 114#u8, 117#u8, 101#u8 ]))
+      let (r, parser3) ← read.Parser.text_ident parser2 s
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok (value.decode.Start.Scalar (value.Value.Bool
+          true)), parser3, floats)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            value.decode.Start (core.convert.FromSame error.Error) residual
+        ok (r1, parser3, floats)
+    | 102#uscalar =>
+      let parser2 ← read.Parser.text_eat parser1
+      let s ←
+        lift (Array.to_slice
+          (Array.make 4#usize [ 97#u8, 108#u8, 115#u8, 101#u8 ]))
+      let (r, parser3) ← read.Parser.text_ident parser2 s
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok (value.decode.Start.Scalar (value.Value.Bool
+          false)), parser3, floats)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            value.decode.Start (core.convert.FromSame error.Error) residual
+        ok (r1, parser3, floats)
+    | 45#uscalar =>
+      let «at» ← read.Parser.position parser1
+      let (r, parser2) ← read.Parser.text_number parser1
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let o1 ← core.slice.Slice.first floats
+        let (parser3, floats1, read) ←
+          match o1 with
+          | none => ok (parser2, floats, val)
+          | some p =>
+            let (written, float) := p
+            if written = «at»
+            then
+              do
+              let b ←
+                match val with
+                | number.Num.U64 _ => ok false
+                | number.Num.I64 _ => ok false
+                | number.Num.F64 _ => ok true
+              massert b
+              let o2 ←
+                core.slice.Slice.get
+                  (core.slice.index.SliceIndexRangeFromUsizeSlice (Std.Usize ×
+                  F64)) floats { start := 1#usize }
+              let floats2 ←
+                core.option.Option.unwrap_or_default
+                  (Shared0Slice.Insts.CoreDefaultDefault (Std.Usize × F64)) o2
+              ok (parser2, floats2, number.Num.F64 float)
+            else ok (parser2, floats, val)
+        let n ← value.number_value read
+        ok (core.result.Result.Ok (value.decode.Start.Scalar
+          (value.Value.Number n)), parser3, floats1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            value.decode.Start (core.convert.FromSame error.Error) residual
+        ok (r1, parser2, floats)
+    | 34#uscalar =>
+      let (r, parser2) ← read.Parser.text_string parser1
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let s ←
+          alloc.borrow.Cow.into_owned Str.Insts.AllocBorrowToOwnedString val
+        ok (core.result.Result.Ok (value.decode.Start.Scalar
+          (value.Value.String s)), parser2, floats)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            value.decode.Start (core.convert.FromSame error.Error) residual
+        ok (r1, parser2, floats)
+    | 91#uscalar =>
+      let (r, parser2) ← read.Parser.text_enter parser1
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let (r1, parser3) ← value.decode.pool_lens parser2
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val =>
+          let (_, i1) := val
+          ok (core.result.Result.Ok (value.decode.Start.Open
+            (value.decode.Building.Array true i1)), parser3, floats)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              value.decode.Start (core.convert.FromSame error.Error) residual
+          ok (r2, parser3, floats)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            value.decode.Start (core.convert.FromSame error.Error) residual
+        ok (r1, parser2, floats)
+    | 123#uscalar =>
+      let (r, parser2) ← read.Parser.text_enter parser1
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let (sk, parser3) ← read.Parser.take_skip parser2
+        let b ← read.SkipKey.is_none sk
+        let (r1, parser4) ← value.decode.pool_lens parser3
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val =>
+          let (i1, _) := val
+          ok (core.result.Result.Ok (value.decode.Start.Open
+            (value.decode.Building.Object true (¬ b) false none 0#usize i1
+            none)), parser4, floats)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              value.decode.Start (core.convert.FromSame error.Error) residual
+          ok (r2, parser4, floats)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            value.decode.Start (core.convert.FromSame error.Error) residual
+        ok (r1, parser2, floats)
+    | _ =>
+      if 48#u8 <= i
+      then
+        if i <= 57#u8
+        then
+          let «at» ← read.Parser.position parser1
+          let (r, parser2) ← read.Parser.text_number parser1
+          let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+          match cf with
+          | core.ops.control_flow.ControlFlow.Continue val =>
+            let o1 ← core.slice.Slice.first floats
+            let (parser3, floats1, read) ←
+              match o1 with
+              | none => ok (parser2, floats, val)
+              | some p =>
+                let (written, float) := p
+                if written = «at»
+                then
+                  do
+                  let b ←
+                    match val with
+                    | number.Num.U64 _ => ok false
+                    | number.Num.I64 _ => ok false
+                    | number.Num.F64 _ => ok true
+                  massert b
+                  let o2 ←
+                    core.slice.Slice.get
+                      (core.slice.index.SliceIndexRangeFromUsizeSlice
+                      (Std.Usize × F64)) floats { start := 1#usize }
+                  let floats2 ←
+                    core.option.Option.unwrap_or_default
+                      (Shared0Slice.Insts.CoreDefaultDefault (Std.Usize ×
+                      F64)) o2
+                  ok (parser2, floats2, number.Num.F64 float)
+                else ok (parser2, floats, val)
+            let n ← value.number_value read
+            ok (core.result.Result.Ok (value.decode.Start.Scalar
+              (value.Value.Number n)), parser3, floats1)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r1 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                value.decode.Start (core.convert.FromSame error.Error) residual
+            ok (r1, parser2, floats)
+        else
+          let e ←
+            read.Parser.peek_error parser1 error.Syntax.ExpectedSomeValue
+          ok (core.result.Result.Err e, parser1, floats)
+      else
+        let e ← read.Parser.peek_error parser1 error.Syntax.ExpectedSomeValue
+        ok (core.result.Result.Err e, parser1, floats)
 
 /-- [json::stack::DEPTH_MAX]
     Source: 'libs/json/crates/json/src/stack.rs', lines 3:0-3:54 -/
 @[global_simps, irreducible]
 def stack.DEPTH_MAX : Result Std.U16 := stack.RECURSION_LIMIT - 1#u16
+
+/-- [json::stack::{json::stack::Stack<T, INLINE>}::push]:
+    Source: 'libs/json/crates/json/src/stack.rs', lines 46:4-64:5 -/
+def stack.Stack.push
+  {T : Type _} {INLINE : Std.Usize} (self : stack.Stack T INLINE) (frame : T) :
+  Result (stack.Stack T INLINE)
+  := do
+  let i ← stack.DEPTH_MAX
+  massert (self.depth < i)
+  let index ← lift (core.convert.num.FromUsizeU16.from self.depth)
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut self.inline)
+  let (o, get_mut_back) ←
+    core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice (Option T))
+      s index
+  match o with
+  | none =>
+    let i1 := alloc.vec.Vec.len self.spill
+    let left_val ← i1 + INLINE
+    massert (left_val = index)
+    let v ← alloc.vec.Vec.push self.spill frame
+    let i2 ← self.depth + 1#u16
+    let s1 := get_mut_back none
+    let a := to_slice_mut_back s1
+    ok { depth := i2, inline := a, spill := v }
+  | some slot =>
+    let b := core.option.Option.is_none slot
+    massert b
+    let b1 ← alloc.vec.Vec.is_empty self.spill
+    massert b1
+    let i1 ← self.depth + 1#u16
+    let s1 := get_mut_back (some (some frame))
+    let a := to_slice_mut_back s1
+    ok { self with depth := i1, inline := a }
+
+/-- [json::value::decode::build]: loop body 0:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 206:4-267:1 -/
+@[rust_loop_body]
+def value.decode.build_loop.body
+  (base : Std.U16) (skip : read.SkipKey) (s : Str) (i : Std.Usize)
+  (i1 : Std.U16) (b : Bool) (sk : read.SkipKey) (b1 : Bool) (s1 : read.Store)
+  (o : Option read.Ignored)
+  (frames : stack.Stack value.decode.Building 16#usize)
+  (floats : Slice (Std.Usize × F64)) :
+  Result (ControlFlow (Str × Std.Usize × Std.U16 × Bool × read.SkipKey ×
+    Bool × read.Store × (Option read.Ignored) × (stack.Stack
+    value.decode.Building 16#usize) × (Slice (Std.Usize × F64)))
+    ((core.result.Result value.Value error.Error) × read.Parser ×
+    (stack.Stack value.decode.Building 16#usize) × (Slice (Std.Usize ×
+    F64))))
+  := do
+  let before ←
+    read.Parser.position
+      {
+        src := s,
+        pos := i,
+        remaining_depth := i1,
+        content := b,
+        skip_key := sk,
+        strict := b1,
+        store := s1,
+        ignored := o
+      }
+  let i2 ← stack.Stack.impl.depth frames
+  massert (i2 > 0#u16)
+  let (o1, last_mut_back) ← stack.Stack.last_mut frames
+  match o1 with
+  | none =>
+    let e ←
+      error.Error.custom (Shared0T.Insts.CoreFmtDisplay
+        Str.Insts.CoreFmtDisplay) (toStr "a value walk ran out of frames")
+    let frames1 := last_mut_back none
+    ok (done (core.result.Result.Err e,
+      {
+        src := s,
+        pos := i,
+        remaining_depth := i1,
+        content := b,
+        skip_key := sk,
+        strict := b1,
+        store := s1,
+        ignored := o
+      }, frames1, floats))
+  | some b2 =>
+    match b2 with
+    | value.decode.Building.Array first i3 =>
+      let (r, parser, first1) ←
+        read.Parser.text_next_element
+          {
+            src := s,
+            pos := i,
+            remaining_depth := i1,
+            content := b,
+            skip_key := sk,
+            strict := b1,
+            store := s1,
+            ignored := o
+          } first
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        if val
+        then
+          let (r1, parser1, floats1) ← value.decode.start parser floats
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue val1 =>
+            match val1 with
+            | value.decode.Start.Scalar item =>
+              let frames1 :=
+                last_mut_back (some (value.decode.Building.Array first1 i3))
+              let (r2, frames2, parser2) ←
+                value.decode.attach frames1 parser1 item
+              let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+              match cf2 with
+              | core.ops.control_flow.ControlFlow.Continue _ =>
+                let i4 ← read.Parser.position parser2
+                massert (i4 > before)
+                let i5 ← stack.Stack.impl.depth frames2
+                let left_val ← base + i5
+                let right_val ← read.Parser.open_depth parser2
+                massert (left_val = right_val)
+                ok (cont (parser2.src, parser2.pos, parser2.remaining_depth,
+                  parser2.content, parser2.skip_key, parser2.strict,
+                  parser2.store, parser2.ignored, frames2, floats1))
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r3 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    value.Value (core.convert.FromSame error.Error) residual
+                ok (done (r3, parser2, frames2, floats1))
+            | value.decode.Start.Open frame =>
+              let frames1 :=
+                last_mut_back (some (value.decode.Building.Array first1 i3))
+              let frames2 ← stack.Stack.push frames1 frame
+              let i4 ← read.Parser.position parser1
+              massert (i4 > before)
+              let i5 ← stack.Stack.impl.depth frames2
+              let left_val ← base + i5
+              let right_val ← read.Parser.open_depth parser1
+              massert (left_val = right_val)
+              ok (cont (parser1.src, parser1.pos, parser1.remaining_depth,
+                parser1.content, parser1.skip_key, parser1.strict,
+                parser1.store, parser1.ignored, frames2, floats1))
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                value.Value (core.convert.FromSame error.Error) residual
+            let frames1 :=
+              last_mut_back (some (value.decode.Building.Array first1 i3))
+            ok (done (r2, parser1, frames1, floats1))
+        else
+          let frames1 :=
+            last_mut_back (some (value.decode.Building.Array first1 i3))
+          let (frame, frames2) ← stack.Stack.pop frames1
+          let i4 ← stack.Stack.impl.depth frames2
+          match frame with
+          | none =>
+            let e ←
+              error.Error.custom (Shared0T.Insts.CoreFmtDisplay
+                Str.Insts.CoreFmtDisplay) (toStr
+                "a value walk ran out of frames")
+            ok (done (core.result.Result.Err e, parser, frames2, floats))
+          | some b3 =>
+            match b3 with
+            | value.decode.Building.Array _ start =>
+              let (r1, parser1) ← read.Parser.text_end_array parser
+              let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+              match cf1 with
+              | core.ops.control_flow.ControlFlow.Continue _ =>
+                let (r2, parser2) ←
+                  value.decode.close_array parser1 start (i4 = 0#u16)
+                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                match cf2 with
+                | core.ops.control_flow.ControlFlow.Continue val1 =>
+                  if i4 = 0#u16
+                  then
+                    let right_val ← read.Parser.open_depth parser2
+                    massert (base = right_val)
+                    ok (done (core.result.Result.Ok val1, parser2, frames2,
+                      floats))
+                  else
+                    let (r3, frames3, parser3) ←
+                      value.decode.attach frames2 parser2 val1
+                    let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                    match cf3 with
+                    | core.ops.control_flow.ControlFlow.Continue _ =>
+                      let i5 ← read.Parser.position parser3
+                      massert (i5 > before)
+                      let i6 ← stack.Stack.impl.depth frames3
+                      let left_val ← base + i6
+                      let right_val ← read.Parser.open_depth parser3
+                      massert (left_val = right_val)
+                      ok (cont (parser3.src, parser3.pos,
+                        parser3.remaining_depth, parser3.content,
+                        parser3.skip_key, parser3.strict, parser3.store,
+                        parser3.ignored, frames3, floats))
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r4 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          value.Value (core.convert.FromSame error.Error)
+                          residual
+                      ok (done (r4, parser3, frames3, floats))
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r3 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      value.Value (core.convert.FromSame error.Error) residual
+                  ok (done (r3, parser2, frames2, floats))
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r2 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    value.Value (core.convert.FromSame error.Error) residual
+                ok (done (r2, parser1, frames2, floats))
+            | value.decode.Building.Object _ _ _ _ _ start large =>
+              let (r1, parser1) ← read.Parser.text_end_object parser
+              let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+              match cf1 with
+              | core.ops.control_flow.ControlFlow.Continue _ =>
+                let (r2, parser2) ←
+                  value.decode.close_object parser1 start large (i4 = 0#u16)
+                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                match cf2 with
+                | core.ops.control_flow.ControlFlow.Continue val1 =>
+                  if i4 = 0#u16
+                  then
+                    let right_val ← read.Parser.open_depth parser2
+                    massert (base = right_val)
+                    ok (done (core.result.Result.Ok val1, parser2, frames2,
+                      floats))
+                  else
+                    let (r3, frames3, parser3) ←
+                      value.decode.attach frames2 parser2 val1
+                    let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                    match cf3 with
+                    | core.ops.control_flow.ControlFlow.Continue _ =>
+                      let i5 ← read.Parser.position parser3
+                      massert (i5 > before)
+                      let i6 ← stack.Stack.impl.depth frames3
+                      let left_val ← base + i6
+                      let right_val ← read.Parser.open_depth parser3
+                      massert (left_val = right_val)
+                      ok (cont (parser3.src, parser3.pos,
+                        parser3.remaining_depth, parser3.content,
+                        parser3.skip_key, parser3.strict, parser3.store,
+                        parser3.ignored, frames3, floats))
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r4 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          value.Value (core.convert.FromSame error.Error)
+                          residual
+                      ok (done (r4, parser3, frames3, floats))
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r3 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      value.Value (core.convert.FromSame error.Error) residual
+                  ok (done (r3, parser2, frames2, floats))
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r2 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    value.Value (core.convert.FromSame error.Error) residual
+                ok (done (r2, parser1, frames2, floats))
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            value.Value (core.convert.FromSame error.Error) residual
+        let frames1 :=
+          last_mut_back (some (value.decode.Building.Array first1 i3))
+        ok (done (r1, parser, frames1, floats))
+    | value.decode.Building.Object first skips skipped key slot start large =>
+      let b3 := core.option.Option.is_none key
+      massert b3
+      let skip1 ← if skips
+                    then ok skip
+                    else ok read.SkipKey.None
+      let (r, parser, first1, skipped1) ←
+        value.decode.next_member
+          {
+            src := s,
+            pos := i,
+            remaining_depth := i1,
+            content := b,
+            skip_key := sk,
+            strict := b1,
+            store := s1,
+            ignored := o
+          } first skip1 skipped
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        match val with
+        | none =>
+          let more := core.option.Option.is_some key
+          if more
+          then
+            let (r1, parser1, floats1) ← value.decode.start parser floats
+            let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+            match cf1 with
+            | core.ops.control_flow.ControlFlow.Continue val1 =>
+              match val1 with
+              | value.decode.Start.Scalar item =>
+                let frames1 :=
+                  last_mut_back (some (value.decode.Building.Object first1
+                    skips skipped1 key slot start large))
+                let (r2, frames2, parser2) ←
+                  value.decode.attach frames1 parser1 item
+                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                match cf2 with
+                | core.ops.control_flow.ControlFlow.Continue _ =>
+                  let i3 ← read.Parser.position parser2
+                  massert (i3 > before)
+                  let i4 ← stack.Stack.impl.depth frames2
+                  let left_val ← base + i4
+                  let right_val ← read.Parser.open_depth parser2
+                  massert (left_val = right_val)
+                  ok (cont (parser2.src, parser2.pos, parser2.remaining_depth,
+                    parser2.content, parser2.skip_key, parser2.strict,
+                    parser2.store, parser2.ignored, frames2, floats1))
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r3 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      value.Value (core.convert.FromSame error.Error) residual
+                  ok (done (r3, parser2, frames2, floats1))
+              | value.decode.Start.Open frame =>
+                let frames1 :=
+                  last_mut_back (some (value.decode.Building.Object first1
+                    skips skipped1 key slot start large))
+                let frames2 ← stack.Stack.push frames1 frame
+                let i3 ← read.Parser.position parser1
+                massert (i3 > before)
+                let i4 ← stack.Stack.impl.depth frames2
+                let left_val ← base + i4
+                let right_val ← read.Parser.open_depth parser1
+                massert (left_val = right_val)
+                ok (cont (parser1.src, parser1.pos, parser1.remaining_depth,
+                  parser1.content, parser1.skip_key, parser1.strict,
+                  parser1.store, parser1.ignored, frames2, floats1))
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r2 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  value.Value (core.convert.FromSame error.Error) residual
+              let frames1 :=
+                last_mut_back (some (value.decode.Building.Object first1 skips
+                  skipped1 key slot start large))
+              ok (done (r2, parser1, frames1, floats1))
+          else
+            let frames1 :=
+              last_mut_back (some (value.decode.Building.Object first1 skips
+                skipped1 key slot start large))
+            let (frame, frames2) ← stack.Stack.pop frames1
+            let i3 ← stack.Stack.impl.depth frames2
+            match frame with
+            | none =>
+              let e ←
+                error.Error.custom (Shared0T.Insts.CoreFmtDisplay
+                  Str.Insts.CoreFmtDisplay) (toStr
+                  "a value walk ran out of frames")
+              ok (done (core.result.Result.Err e, parser, frames2, floats))
+            | some b4 =>
+              match b4 with
+              | value.decode.Building.Array _ start1 =>
+                let (r1, parser1) ← read.Parser.text_end_array parser
+                let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+                match cf1 with
+                | core.ops.control_flow.ControlFlow.Continue _ =>
+                  let (r2, parser2) ←
+                    value.decode.close_array parser1 start1 (i3 = 0#u16)
+                  let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                  match cf2 with
+                  | core.ops.control_flow.ControlFlow.Continue val1 =>
+                    if i3 = 0#u16
+                    then
+                      let right_val ← read.Parser.open_depth parser2
+                      massert (base = right_val)
+                      ok (done (core.result.Result.Ok val1, parser2, frames2,
+                        floats))
+                    else
+                      let (r3, frames3, parser3) ←
+                        value.decode.attach frames2 parser2 val1
+                      let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                      match cf3 with
+                      | core.ops.control_flow.ControlFlow.Continue _ =>
+                        let i4 ← read.Parser.position parser3
+                        massert (i4 > before)
+                        let i5 ← stack.Stack.impl.depth frames3
+                        let left_val ← base + i5
+                        let right_val ← read.Parser.open_depth parser3
+                        massert (left_val = right_val)
+                        ok (cont (parser3.src, parser3.pos,
+                          parser3.remaining_depth, parser3.content,
+                          parser3.skip_key, parser3.strict, parser3.store,
+                          parser3.ignored, frames3, floats))
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        let r4 ←
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            value.Value (core.convert.FromSame error.Error)
+                            residual
+                        ok (done (r4, parser3, frames3, floats))
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r3 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        value.Value (core.convert.FromSame error.Error)
+                        residual
+                    ok (done (r3, parser2, frames2, floats))
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r2 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      value.Value (core.convert.FromSame error.Error) residual
+                  ok (done (r2, parser1, frames2, floats))
+              | value.decode.Building.Object _ _ _ _ _ start1 large1 =>
+                let (r1, parser1) ← read.Parser.text_end_object parser
+                let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+                match cf1 with
+                | core.ops.control_flow.ControlFlow.Continue _ =>
+                  let (r2, parser2) ←
+                    value.decode.close_object parser1 start1 large1 (i3 =
+                      0#u16)
+                  let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                  match cf2 with
+                  | core.ops.control_flow.ControlFlow.Continue val1 =>
+                    if i3 = 0#u16
+                    then
+                      let right_val ← read.Parser.open_depth parser2
+                      massert (base = right_val)
+                      ok (done (core.result.Result.Ok val1, parser2, frames2,
+                        floats))
+                    else
+                      let (r3, frames3, parser3) ←
+                        value.decode.attach frames2 parser2 val1
+                      let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                      match cf3 with
+                      | core.ops.control_flow.ControlFlow.Continue _ =>
+                        let i4 ← read.Parser.position parser3
+                        massert (i4 > before)
+                        let i5 ← stack.Stack.impl.depth frames3
+                        let left_val ← base + i5
+                        let right_val ← read.Parser.open_depth parser3
+                        massert (left_val = right_val)
+                        ok (cont (parser3.src, parser3.pos,
+                          parser3.remaining_depth, parser3.content,
+                          parser3.skip_key, parser3.strict, parser3.store,
+                          parser3.ignored, frames3, floats))
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        let r4 ←
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            value.Value (core.convert.FromSame error.Error)
+                            residual
+                        ok (done (r4, parser3, frames3, floats))
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r3 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        value.Value (core.convert.FromSame error.Error)
+                        residual
+                    ok (done (r3, parser2, frames2, floats))
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r2 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      value.Value (core.convert.FromSame error.Error) residual
+                  ok (done (r2, parser1, frames2, floats))
+        | some named =>
+          let o2 ←
+            core.option.Option.as_deref (core.ops.deref.DerefBoxInst (map.Map
+              String value.Value)) large
+          let s2 ←
+            alloc.borrow.Cow.Insts.CoreOpsDerefDeref.deref
+              Str.Insts.AllocBorrowToOwnedString named
+          let (r1, parser1) ← value.decode.slot_of parser start o2 s2
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue val1 =>
+            match val1 with
+            | none =>
+              let e ← error.Error.duplicate_field s2
+              let s3 :=
+                last_mut_back (some (value.decode.Building.Object first1 skips
+                  skipped1 key slot start large))
+              ok (done (core.result.Result.Err e, parser1, s3, floats))
+            | some place =>
+              let s3 ←
+                alloc.borrow.Cow.into_owned Str.Insts.AllocBorrowToOwnedString
+                  named
+              let more := core.option.Option.is_some (some s3)
+              if more
+              then
+                let (r2, parser2, floats1) ←
+                  value.decode.start parser1 floats
+                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                match cf2 with
+                | core.ops.control_flow.ControlFlow.Continue val2 =>
+                  match val2 with
+                  | value.decode.Start.Scalar item =>
+                    let frames1 :=
+                      last_mut_back (some (value.decode.Building.Object first1
+                        skips skipped1 (some s3) place start large))
+                    let (r3, frames2, parser3) ←
+                      value.decode.attach frames1 parser2 item
+                    let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                    match cf3 with
+                    | core.ops.control_flow.ControlFlow.Continue _ =>
+                      let i3 ← read.Parser.position parser3
+                      massert (i3 > before)
+                      let i4 ← stack.Stack.impl.depth frames2
+                      let left_val ← base + i4
+                      let right_val ← read.Parser.open_depth parser3
+                      massert (left_val = right_val)
+                      ok (cont (parser3.src, parser3.pos,
+                        parser3.remaining_depth, parser3.content,
+                        parser3.skip_key, parser3.strict, parser3.store,
+                        parser3.ignored, frames2, floats1))
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r4 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          value.Value (core.convert.FromSame error.Error)
+                          residual
+                      ok (done (r4, parser3, frames2, floats1))
+                  | value.decode.Start.Open frame =>
+                    let frames1 :=
+                      last_mut_back (some (value.decode.Building.Object first1
+                        skips skipped1 (some s3) place start large))
+                    let frames2 ← stack.Stack.push frames1 frame
+                    let i3 ← read.Parser.position parser2
+                    massert (i3 > before)
+                    let i4 ← stack.Stack.impl.depth frames2
+                    let left_val ← base + i4
+                    let right_val ← read.Parser.open_depth parser2
+                    massert (left_val = right_val)
+                    ok (cont (parser2.src, parser2.pos,
+                      parser2.remaining_depth, parser2.content,
+                      parser2.skip_key, parser2.strict, parser2.store,
+                      parser2.ignored, frames2, floats1))
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r3 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      value.Value (core.convert.FromSame error.Error) residual
+                  let s4 :=
+                    last_mut_back (some (value.decode.Building.Object first1
+                      skips skipped1 (some s3) place start large))
+                  ok (done (r3, parser2, s4, floats1))
+              else
+                let frames1 :=
+                  last_mut_back (some (value.decode.Building.Object first1
+                    skips skipped1 (some s3) place start large))
+                let (frame, frames2) ← stack.Stack.pop frames1
+                let i3 ← stack.Stack.impl.depth frames2
+                match frame with
+                | none =>
+                  let e ←
+                    error.Error.custom (Shared0T.Insts.CoreFmtDisplay
+                      Str.Insts.CoreFmtDisplay) (toStr
+                      "a value walk ran out of frames")
+                  ok (done (core.result.Result.Err e, parser1, frames2,
+                    floats))
+                | some b4 =>
+                  match b4 with
+                  | value.decode.Building.Array _ start1 =>
+                    let (r2, parser2) ← read.Parser.text_end_array parser1
+                    let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                    match cf2 with
+                    | core.ops.control_flow.ControlFlow.Continue _ =>
+                      let (r3, parser3) ←
+                        value.decode.close_array parser2 start1 (i3 = 0#u16)
+                      let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                      match cf3 with
+                      | core.ops.control_flow.ControlFlow.Continue val2 =>
+                        if i3 = 0#u16
+                        then
+                          let right_val ← read.Parser.open_depth parser3
+                          massert (base = right_val)
+                          ok (done (core.result.Result.Ok val2, parser3,
+                            frames2, floats))
+                        else
+                          let (r4, frames3, parser4) ←
+                            value.decode.attach frames2 parser3 val2
+                          let cf4 ←
+                            core.result.Result.Insts.CoreOpsTry.branch r4
+                          match cf4 with
+                          | core.ops.control_flow.ControlFlow.Continue _ =>
+                            let i4 ← read.Parser.position parser4
+                            massert (i4 > before)
+                            let i5 ← stack.Stack.impl.depth frames3
+                            let left_val ← base + i5
+                            let right_val ← read.Parser.open_depth parser4
+                            massert (left_val = right_val)
+                            ok (cont (parser4.src, parser4.pos,
+                              parser4.remaining_depth, parser4.content,
+                              parser4.skip_key, parser4.strict, parser4.store,
+                              parser4.ignored, frames3, floats))
+                          | core.ops.control_flow.ControlFlow.Break residual =>
+                            let r5 ←
+                              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                                value.Value (core.convert.FromSame error.Error)
+                                residual
+                            ok (done (r5, parser4, frames3, floats))
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        let r4 ←
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            value.Value (core.convert.FromSame error.Error)
+                            residual
+                        ok (done (r4, parser3, frames2, floats))
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r3 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          value.Value (core.convert.FromSame error.Error)
+                          residual
+                      ok (done (r3, parser2, frames2, floats))
+                  | value.decode.Building.Object _ _ _ _ _ start1 large1 =>
+                    let (r2, parser2) ← read.Parser.text_end_object parser1
+                    let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                    match cf2 with
+                    | core.ops.control_flow.ControlFlow.Continue _ =>
+                      let (r3, parser3) ←
+                        value.decode.close_object parser2 start1 large1 (i3 =
+                          0#u16)
+                      let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                      match cf3 with
+                      | core.ops.control_flow.ControlFlow.Continue val2 =>
+                        if i3 = 0#u16
+                        then
+                          let right_val ← read.Parser.open_depth parser3
+                          massert (base = right_val)
+                          ok (done (core.result.Result.Ok val2, parser3,
+                            frames2, floats))
+                        else
+                          let (r4, frames3, parser4) ←
+                            value.decode.attach frames2 parser3 val2
+                          let cf4 ←
+                            core.result.Result.Insts.CoreOpsTry.branch r4
+                          match cf4 with
+                          | core.ops.control_flow.ControlFlow.Continue _ =>
+                            let i4 ← read.Parser.position parser4
+                            massert (i4 > before)
+                            let i5 ← stack.Stack.impl.depth frames3
+                            let left_val ← base + i5
+                            let right_val ← read.Parser.open_depth parser4
+                            massert (left_val = right_val)
+                            ok (cont (parser4.src, parser4.pos,
+                              parser4.remaining_depth, parser4.content,
+                              parser4.skip_key, parser4.strict, parser4.store,
+                              parser4.ignored, frames3, floats))
+                          | core.ops.control_flow.ControlFlow.Break residual =>
+                            let r5 ←
+                              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                                value.Value (core.convert.FromSame error.Error)
+                                residual
+                            ok (done (r5, parser4, frames3, floats))
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        let r4 ←
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            value.Value (core.convert.FromSame error.Error)
+                            residual
+                        ok (done (r4, parser3, frames2, floats))
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r3 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          value.Value (core.convert.FromSame error.Error)
+                          residual
+                      ok (done (r3, parser2, frames2, floats))
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                value.Value (core.convert.FromSame error.Error) residual
+            let s3 :=
+              last_mut_back (some (value.decode.Building.Object first1 skips
+                skipped1 key slot start large))
+            ok (done (r2, parser1, s3, floats))
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            value.Value (core.convert.FromSame error.Error) residual
+        let frames1 :=
+          last_mut_back (some (value.decode.Building.Object first1 skips
+            skipped1 key slot start large))
+        ok (done (r1, parser, frames1, floats))
+
+/-- [json::value::decode::build]: loop 0:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 206:4-267:1 -/
+@[rust_loop]
+def value.decode.build_loop
+  (s : Str) (i : Std.Usize) (i1 : Std.U16) (b : Bool) (sk : read.SkipKey)
+  (b1 : Bool) (s1 : read.Store) (o : Option read.Ignored)
+  (frames : stack.Stack value.decode.Building 16#usize)
+  (floats : Slice (Std.Usize × F64)) (base : Std.U16) (skip : read.SkipKey) :
+  Result ((core.result.Result value.Value error.Error) × read.Parser ×
+    (stack.Stack value.decode.Building 16#usize) × (Slice (Std.Usize × F64)))
+  := do
+  loop
+    (fun (s2, i2, i3, b2, sk1, b3, s3, o1, frames1, floats1) =>
+      value.decode.build_loop.body base skip s2 i2 i3 b2 sk1 b3 s3 o1 frames1
+      floats1)
+    (s, i, i1, b, sk, b1, s1, o, frames, floats)
+
+/-- [json::value::decode::build]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 199:0-267:1 -/
+def value.decode.build
+  (parser : read.Parser) (frames : stack.Stack value.decode.Building 16#usize)
+  (p : (Std.U16 × read.SkipKey)) (floats : Slice (Std.Usize × F64)) :
+  Result ((core.result.Result value.Value error.Error) × read.Parser ×
+    (stack.Stack value.decode.Building 16#usize) × (Slice (Std.Usize × F64)))
+  := do
+  let (base, skip) := p
+  value.decode.build_loop parser.src parser.pos parser.remaining_depth
+    parser.content parser.skip_key parser.strict parser.store parser.ignored
+    frames floats base skip
 
 /-- [json::stack::{impl core::default::Default for json::stack::Stack<T, INLINE>}::default::{impl core::ops::function::FnMut<(usize,), core::option::Option<T>> for json::stack::{impl core::default::Default for json::stack::Stack<T, INLINE>}::default::{closure}<T, INLINE>}::call_mut]:
     Source: 'libs/json/crates/json/src/stack.rs', lines 23:40-23:48 -/
@@ -6426,13 +8704,489 @@ def stack.Stack.Insts.CoreDefaultDefault.default
       T INLINE) ()
   ok { depth := 0#u16, inline := a, spill := (alloc.vec.Vec.new T) }
 
-/-- [json::stack::{json::stack::Stack<T, INLINE>}::depth]:
-    Source: 'libs/json/crates/json/src/stack.rs', lines 31:4-33:5 -/
-def stack.Stack.impl.depth
-  {T : Type _} {INLINE : Std.Usize} (self : stack.Stack T INLINE) :
-  Result Std.U16
+/-- [json::value::decode::decode_floats]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 121:0-140:1 -/
+def value.decode.decode_floats
+  (parser : read.Parser) (floats : Slice (Std.Usize × F64)) :
+  Result ((core.result.Result value.Value error.Error) × read.Parser × (Slice
+    (Std.Usize × F64)))
   := do
-  ok self.depth
+  let (o, tree_back) ← read.Parser.tree parser
+  match o with
+  | none =>
+    let parser1 := tree_back none
+    let (r, parser2, floats1) ← value.decode.start parser1 floats
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val with
+      | value.decode.Start.Scalar item =>
+        ok (core.result.Result.Ok item, parser2, floats1)
+      | value.decode.Start.Open frame =>
+        let i ← read.Parser.open_depth parser2
+        let base ← i - 1#u16
+        let (r1, parser3) ← value.decode.pool_lens parser2
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          let frames ←
+            stack.Stack.Insts.CoreDefaultDefault.default value.decode.Building
+              16#usize
+          let frames1 ← stack.Stack.push frames frame
+          let (built, parser4, frames2, floats2) ←
+            value.decode.build parser3 frames1 (base, parser1.skip_key) floats1
+          let b ← core.result.Result.is_ok built
+          let (r2, parser5) ← value.decode.restore parser4 val1 b
+          let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+          match cf2 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            match built with
+            | core.result.Result.Ok _ => ok (built, parser5, floats2)
+            | core.result.Result.Err e =>
+              let (e1, parser6, _) ← value.decode.unwind parser5 frames2 e
+              ok (core.result.Result.Err e1, parser6, floats2)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r3 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                value.Value (core.convert.FromSame error.Error) residual
+            ok (r3, parser5, floats2)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              value.Value (core.convert.FromSame error.Error) residual
+          ok (r2, parser3, floats1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          value.Value (core.convert.FromSame error.Error) residual
+      ok (r1, parser2, floats1)
+  | some walked =>
+    let (v, walked1) ← tree.Tree.take_value walked
+    let parser1 := tree_back (some walked1)
+    ok (core.result.Result.Ok v, parser1, floats)
+
+/-- [json::value::decode::decode_written]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 109:0-119:1 -/
+def value.decode.decode_written
+  (text : Str) (floats : Slice (Std.Usize × F64)) : Result value.Value := do
+  let parser ← read.Parser.new text
+  let (r, _, floats1) ← value.decode.decode_floats parser floats
+  match r with
+  | core.result.Result.Ok item =>
+    let b ← core.slice.Slice.is_empty floats1
+    massert b
+    ok item
+  | core.result.Result.Err _ => ok value.Value.Null
+
+/-- [json::ser::{json::ser::Writer}::into_value]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 81:4-84:5 -/
+def ser.Writer.into_value (self : ser.Writer) : Result value.Value := do
+  let floats ←
+    core.option.Option.unwrap_or_default
+      (alloc.vec.Vec.Insts.CoreDefaultDefault (Std.Usize × F64)) self.floats
+  let s ← alloc.string.String.Insts.CoreOpsDerefDerefStr.deref self.out
+  let s1 := alloc.vec.Vec.deref floats
+  value.decode.decode_written s s1
+
+/-- [json::ser::{json::ser::Writer}::recording]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 74:4-79:5 -/
+def ser.Writer.recording : Result ser.Writer := do
+  let s ← alloc.string.String.with_capacity 512#usize
+  ok { out := s, floats := (some (alloc.vec.Vec.new (Std.Usize × F64))) }
+
+/-- [json::ser::Encode::encode_value]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 7:4-11:5
+    Visibility: public -/
+@[trait_default]
+def ser.Encode.encode_value.default
+  {Self : Type _} (EncodeInst : ser.Encode Self) (self : Self) :
+  Result value.Value
+  := do
+  let writer ← ser.Writer.recording
+  let writer1 ← EncodeInst.encode self writer
+  ser.Writer.into_value writer1
+
+/-- [json::ser::UU]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 22:0-22:20 -/
+@[global_simps, irreducible] def ser.UU : Std.U8 := 117#u8
+
+/-- [json::ser::BB]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 23:0-23:20 -/
+@[global_simps, irreducible] def ser.BB : Std.U8 := 98#u8
+
+/-- [json::ser::TT]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 24:0-24:20 -/
+@[global_simps, irreducible] def ser.TT : Std.U8 := 116#u8
+
+/-- [json::ser::NN]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 25:0-25:20 -/
+@[global_simps, irreducible] def ser.NN : Std.U8 := 110#u8
+
+/-- [json::ser::FF]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 26:0-26:20 -/
+@[global_simps, irreducible] def ser.FF : Std.U8 := 102#u8
+
+/-- [json::ser::RR]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 27:0-27:20 -/
+@[global_simps, irreducible] def ser.RR : Std.U8 := 114#u8
+
+/-- [json::ser::QU]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 28:0-28:20 -/
+@[global_simps, irreducible] def ser.QU : Std.U8 := 34#u8
+
+/-- [json::ser::BS]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 29:0-29:21 -/
+@[global_simps, irreducible] def ser.BS : Std.U8 := 92#u8
+
+/-- [json::ser::__]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 30:0-30:17 -/
+@[global_simps, irreducible] def ser.__ : Std.U8 := 0#u8
+
+/-- [json::ser::ESCAPE]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 32:0-49:2 -/
+@[global_simps, irreducible]
+def ser.ESCAPE : Array Std.U8 256#usize :=
+  Array.make 256#usize [
+    ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.BB,
+    ser.TT, ser.NN, ser.UU, ser.FF, ser.RR, ser.UU, ser.UU, ser.UU, ser.UU,
+    ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.UU,
+    ser.UU, ser.UU, ser.UU, ser.UU, ser.UU, ser.__, ser.__, ser.QU, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.BS, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__, ser.__,
+    ser.__, ser.__, ser.__, ser.__
+    ]
+
+/-- [json::ser::escape_of]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 52:0-57:1 -/
+def ser.escape_of (byte : Std.U8) : Result Std.U8 := do
+  let s ← lift (Array.to_slice ser.ESCAPE)
+  let i ← lift (core.convert.num.FromUsizeU8.from byte)
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) s i
+  match o with
+  | none => ok 0#u8
+  | some escape => ok escape
+
+/-- [json::ser::next_escape::{impl core::ops::function::FnOnce<(&'_0 u8,), (usize, u8)> for json::ser::next_escape::{closure}<'_0, '_1>}::call_once]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 62:22-62:40 -/
+def
+  ser.next_escape.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8PairUsizeU8.call_once
+  (c : ser.next_escape.closure) (tupled_args : Std.U8) :
+  Result (Std.Usize × Std.U8)
+  := do
+  ok (c, tupled_args)
+
+/-- Trait implementation: [json::ser::next_escape::{impl core::ops::function::FnOnce<(&'_0 u8,), (usize, u8)> for json::ser::next_escape::{closure}<'_0, '_1>}]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 62:22-62:40 -/
+@[reducible]
+def
+  ser.next_escape.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8PairUsizeU8
+  : core.ops.function.FnOnce ser.next_escape.closure Std.U8 (Std.Usize ×
+  Std.U8) := {
+  call_once :=
+    ser.next_escape.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8PairUsizeU8.call_once
+}
+
+/-- [json::ser::next_escape]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 60:0-63:1 -/
+def ser.next_escape
+  (bytes : Slice Std.U8) («from» : Std.Usize) :
+  Result (Option (Std.Usize × Std.U8))
+  := do
+  let «at» ← scan.escape_at bytes «from»
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) bytes
+      «at»
+  core.option.Option.map
+    ser.next_escape.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8PairUsizeU8
+    o «at»
+
+/-- [json::ser::{json::ser::Writer}::record]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 86:4-90:5 -/
+def ser.Writer.record
+  (self : ser.Writer) (value : F64) : Result ser.Writer := do
+  match self.floats with
+  | none => ok self
+  | some floats =>
+    let i ← alloc.string.String.len self.out
+    let floats1 ← alloc.vec.Vec.push floats (i, value)
+    ok { self with floats := (some floats1) }
+
+/-- [json::ser::{json::ser::Writer}::null]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 136:4-138:5
+    Visibility: public -/
+def ser.Writer.null (self : ser.Writer) : Result ser.Writer := do
+  let s ← alloc.string.String.push_str self.out (toStr "null")
+  ok { self with out := s }
+
+/-- [json::ser::{json::ser::Writer}::bool]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 140:4-142:5
+    Visibility: public -/
+def ser.Writer.bool
+  (self : ser.Writer) (value : Bool) : Result ser.Writer := do
+  if value
+  then
+    let s ← alloc.string.String.push_str self.out (toStr "true")
+    ok { self with out := s }
+  else
+    let s ← alloc.string.String.push_str self.out (toStr "false")
+    ok { self with out := s }
+
+/-- [json::ser::{json::ser::Writer}::number]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 170:4-177:5
+    Visibility: public -/
+def ser.Writer.number
+  (self : ser.Writer) (value : number.Number) : Result ser.Writer := do
+  let b ← number.Number.is_f64 value
+  let self1 ←
+    if b
+    then
+      do
+      let o ← number.Number.as_f64 value
+      match o with
+      | none => ok self
+      | some float => ser.Writer.record self float
+    else ok self
+  let s ← number.Number.write value self1.out
+  ok { self1 with out := s }
+
+/-- [json::ser::{json::ser::Writer}::unicode_escape]: loop body 0:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 233:8-236:9 -/
+@[rust_loop_body]
+def ser.Writer.unicode_escape_loop.body
+  (iter : core.array.iter.IntoIter Std.U8 2#usize) (s : String) :
+  Result (ControlFlow ((core.array.iter.IntoIter Std.U8 2#usize) × String)
+    String)
+  := do
+  let (o, iter1) ←
+    core.array.iter.IntoIter.Insts.CoreIterTraitsIteratorIterator.next iter
+  match o with
+  | none => ok (done s)
+  | some nibble =>
+    let i ← ct_hex.digit nibble ct_hex.Case.Lower
+    let c ← Char.Insts.CoreConvertFromU8.from i
+    let s1 ← alloc.string.String.push s c
+    ok (cont (iter1, s1))
+
+/-- [json::ser::{json::ser::Writer}::unicode_escape]: loop 0:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 233:8-236:9 -/
+@[rust_loop]
+def ser.Writer.unicode_escape_loop
+  (iter : core.array.iter.IntoIter Std.U8 2#usize) (s : String) :
+  Result String
+  := do
+  loop
+    (fun (iter1, s1) => ser.Writer.unicode_escape_loop.body iter1 s1)
+    (iter, s)
+
+/-- [json::ser::{json::ser::Writer}::unicode_escape]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 231:4-237:5 -/
+def ser.Writer.unicode_escape
+  (self : ser.Writer) (byte : Std.U8) : Result ser.Writer := do
+  let s ← alloc.string.String.push_str self.out (toStr "\\u00")
+  let i ← byte >>> 4#i32
+  let i1 ← lift (byte &&& 15#u8)
+  let iter ←
+    Array.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter
+      (Array.make 2#usize [ i, i1 ])
+  let s1 ← ser.Writer.unicode_escape_loop iter s
+  ok { self with out := s1 }
+
+/-- [json::ser::{json::ser::Writer}::escape]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 217:4-228:5 -/
+def ser.Writer.escape
+  (self : ser.Writer) (byte : Std.U8) (escape : Std.U8) :
+  Result ser.Writer
+  := do
+  if escape = 117#u8
+  then ser.Writer.unicode_escape self byte
+  else
+    let c ← Char.Insts.CoreConvertFromU8.from ser.BS
+    let s ← alloc.string.String.push self.out c
+    let c1 ← Char.Insts.CoreConvertFromU8.from escape
+    let s1 ← alloc.string.String.push s c1
+    ok { self with out := s1 }
+
+/-- [json::ser::{json::ser::Writer}::escaped]: loop body 0:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 193:63-214:5 -/
+@[rust_loop_body]
+def ser.Writer.escaped_loop.body
+  (value : Str) (self : ser.Writer) (found : (Std.Usize × Std.U8))
+  (run : Std.Usize) :
+  Result (ControlFlow (ser.Writer × (Std.Usize × Std.U8) × Std.Usize)
+    (String × (Option (alloc.vec.Vec (Std.Usize × F64)))))
+  := do
+  let (index, byte) := found
+  if run < index
+  then
+    let part ←
+      core.str.Str.get
+        core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexStrStr value
+        { start := run, «end» := index }
+    let b := core.option.Option.is_some part
+    massert b
+    let s ←
+      core.option.Option.unwrap_or_default Shared0Str.Insts.CoreDefaultDefault
+        part
+    let s1 ← alloc.string.String.push_str self.out s
+    let i ← ser.escape_of byte
+    let self1 ← ser.Writer.escape { self with out := s1 } byte i
+    let run1 ← index + 1#usize
+    let s2 ← core.str.Str.as_bytes value
+    let o ← ser.next_escape s2 run1
+    match o with
+    | none =>
+      let o1 ←
+        core.str.Str.get
+          core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr
+          value { start := run1 }
+      let s3 ←
+        core.option.Option.unwrap_or_default
+          Shared0Str.Insts.CoreDefaultDefault o1
+      let s4 ← alloc.string.String.push_str self1.out s3
+      ok (done (s4, self1.floats))
+    | some next => ok (cont (self1, next, run1))
+  else
+    let i ← ser.escape_of byte
+    let self1 ← ser.Writer.escape self byte i
+    let run1 ← index + 1#usize
+    let s ← core.str.Str.as_bytes value
+    let o ← ser.next_escape s run1
+    match o with
+    | none =>
+      let o1 ←
+        core.str.Str.get
+          core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr
+          value { start := run1 }
+      let s1 ←
+        core.option.Option.unwrap_or_default
+          Shared0Str.Insts.CoreDefaultDefault o1
+      let s2 ← alloc.string.String.push_str self1.out s1
+      ok (done (s2, self1.floats))
+    | some next => ok (cont (self1, next, run1))
+
+/-- [json::ser::{json::ser::Writer}::escaped]: loop 0:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 193:63-214:5 -/
+@[rust_loop]
+def ser.Writer.escaped_loop
+  (self : ser.Writer) (value : Str) (found : (Std.Usize × Std.U8))
+  (run : Std.Usize) :
+  Result (String × (Option (alloc.vec.Vec (Std.Usize × F64))))
+  := do
+  loop
+    (fun (self1, found1, run1) => ser.Writer.escaped_loop.body value self1
+      found1 run1)
+    (self, found, run)
+
+/-- [json::ser::{json::ser::Writer}::escaped]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 193:4-214:5 -/
+def ser.Writer.escaped
+  (self : ser.Writer) (value : Str) (found : (Std.Usize × Std.U8)) :
+  Result ser.Writer
+  := do
+  let (s, o) ← ser.Writer.escaped_loop self value found 0#usize
+  ok { out := s, floats := o }
+
+/-- [json::ser::{json::ser::Writer}::str]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 183:4-191:5
+    Visibility: public -/
+def ser.Writer.str (self : ser.Writer) (value : Str) : Result ser.Writer := do
+  let i ← core.str.Str.len value
+  let i1 ← i + 2#usize
+  let s ← alloc.string.String.reserve self.out i1
+  let s1 ← alloc.string.String.push s '"'
+  let s2 ← core.str.Str.as_bytes value
+  let o ← ser.next_escape s2 0#usize
+  let self1 ←
+    match o with
+    | none =>
+      do
+      let s3 ← alloc.string.String.push_str s1 value
+      ok { self with out := s3 }
+    | some first => ser.Writer.escaped { self with out := s1 } value first
+  let s3 ← alloc.string.String.push self1.out '"'
+  ok { self1 with out := s3 }
+
+/-- [json::ser::{json::ser::Writer}::begin_object]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 239:4-241:5
+    Visibility: public -/
+def ser.Writer.begin_object (self : ser.Writer) : Result ser.Writer := do
+  let s ← alloc.string.String.push self.out '{'
+  ok { self with out := s }
+
+/-- [json::ser::{json::ser::Writer}::key]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 250:4-256:5
+    Visibility: public -/
+def ser.Writer.key
+  (self : ser.Writer) (first : Bool) (key : Str) :
+  Result (ser.Writer × Bool)
+  := do
+  let (b, first1) ← core.mem.take Bool.Insts.CoreDefaultDefault first
+  let self1 ←
+    if b
+    then ok self
+    else
+      do
+      let s ← alloc.string.String.push self.out ','
+      ok { self with out := s }
+  let self2 ← ser.Writer.str self1 key
+  let s ← alloc.string.String.push self2.out ':'
+  ok ({ self2 with out := s }, first1)
+
+/-- [json::ser::{json::ser::Writer}::end_object]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 258:4-260:5
+    Visibility: public -/
+def ser.Writer.end_object (self : ser.Writer) : Result ser.Writer := do
+  let s ← alloc.string.String.push self.out '}'
+  ok { self with out := s }
+
+/-- [json::ser::{json::ser::Writer}::begin_array]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 294:4-296:5
+    Visibility: public -/
+def ser.Writer.begin_array (self : ser.Writer) : Result ser.Writer := do
+  let s ← alloc.string.String.push self.out '['
+  ok { self with out := s }
+
+/-- [json::ser::{json::ser::Writer}::element]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 298:4-302:5
+    Visibility: public -/
+def ser.Writer.element
+  (self : ser.Writer) (first : Bool) : Result (ser.Writer × Bool) := do
+  let (b, first1) ← core.mem.take Bool.Insts.CoreDefaultDefault first
+  if b
+  then ok (self, first1)
+  else
+    let s ← alloc.string.String.push self.out ','
+    ok ({ self with out := s }, first1)
+
+/-- [json::ser::{json::ser::Writer}::end_array]:
+    Source: 'libs/json/crates/json/src/ser.rs', lines 304:4-306:5
+    Visibility: public -/
+def ser.Writer.end_array (self : ser.Writer) : Result ser.Writer := do
+  let s ← alloc.string.String.push self.out ']'
+  ok { self with out := s }
 
 /-- [json::stack::{json::stack::Stack<T, INLINE>}::is_full]:
     Source: 'libs/json/crates/json/src/stack.rs', lines 41:4-43:5 -/
@@ -6443,125 +9197,198 @@ def stack.Stack.is_full
   let i ← stack.DEPTH_MAX
   ok (self.depth = i)
 
-/-- [json::stack::{json::stack::Stack<T, INLINE>}::push]:
-    Source: 'libs/json/crates/json/src/stack.rs', lines 46:4-64:5 -/
-def stack.Stack.push
-  {T : Type _} {INLINE : Std.Usize} (self : stack.Stack T INLINE) (frame : T) :
-  Result (stack.Stack T INLINE)
+/-- [json::value::decode::decode_value]:
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 105:0-107:1 -/
+def value.decode.decode_value
+  (parser : read.Parser) :
+  Result ((core.result.Result value.Value error.Error) × read.Parser)
   := do
-  let i ← stack.DEPTH_MAX
-  massert (self.depth < i)
-  let index ← lift (core.convert.num.FromUsizeU16.from self.depth)
-  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut self.inline)
-  let (o, get_mut_back) ←
-    core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice (Option T))
-      s index
+  let s ← lift (Array.to_slice (Std.Array.empty (Std.Usize × F64)))
+  let (r, parser1, _) ← value.decode.decode_floats parser s
+  ok (r, parser1)
+
+/-- [json::value::{impl json::de::Decode for json::value::Value}::decode]:
+    Source: 'libs/json/crates/json/src/value.rs', lines 687:4-689:5
+    Visibility: public -/
+def value.Value.Insts.JsonDeDecode.decode
+  (parser : read.Parser) :
+  Result ((core.result.Result value.Value error.Error) × read.Parser)
+  := do
+  value.decode.decode_value parser
+
+/-- Trait implementation: [json::value::{impl json::de::Decode for json::value::Value}]
+    Source: 'libs/json/crates/json/src/value.rs', lines 686:0-690:1 -/
+@[reducible]
+impl_def value.Value.Insts.JsonDeDecode : de.Decode value.Value := {
+  FIELDS := ok (de.Decode.FIELDS.default value.Value)
+  decode := value.Value.Insts.JsonDeDecode.decode
+  absent := de.Decode.absent.default value.Value
+  decode_flattened := de.Decode.decode_flattened.default
+    value.Value.Insts.JsonDeDecode
+  decode_value_whole := de.Decode.decode_value_whole.default value.Value
+  decode_text_whole := de.Decode.decode_text_whole.default value.Value
+}
+
+mutual
+
+/-- [json::value::{impl json::ser::Encode for json::value::Value}::encode]: loop 0:
+    Source: 'libs/json/crates/json/src/value.rs', lines 732:16-735:17
+    Visibility: public -/
+@[rust_loop]
+def value.Value.Insts.JsonSerEncode.encode_loop
+  (iter : core.slice.iter.Iter value.Value) (writer : ser.Writer)
+  (first : Bool) :
+  Result ser.Writer
+  := do
+  loop
+    (fun (iter1, writer1, first1) =>
+      value.Value.Insts.JsonSerEncode.encode_loop.body iter1 writer1 first1)
+    (iter, writer, first)
+partial_fixpoint
+
+/-- [json::value::{impl json::ser::Encode for json::value::Value}::encode]: loop body 0:
+    Source: 'libs/json/crates/json/src/value.rs', lines 732:16-735:17
+    Visibility: public -/
+@[rust_loop_body]
+def value.Value.Insts.JsonSerEncode.encode_loop.body
+  (iter : core.slice.iter.Iter value.Value) (writer : ser.Writer)
+  (first : Bool) :
+  Result (ControlFlow ((core.slice.iter.Iter value.Value) × ser.Writer ×
+    Bool) ser.Writer)
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done writer)
+  | some item =>
+    let (writer1, first1) ← ser.Writer.element writer first
+    let writer2 ← value.Value.Insts.JsonSerEncode.encode item writer1
+    ok (cont (iter1, writer2, first1))
+partial_fixpoint
+
+/-- [json::value::{impl json::ser::Encode for json::value::Value}::encode]:
+    Source: 'libs/json/crates/json/src/value.rs', lines 722:4-740:5
+    Visibility: public -/
+def value.Value.Insts.JsonSerEncode.encode
+  (self : value.Value) (writer : ser.Writer) : Result ser.Writer := do
+  match self with
+  | value.Value.Null => ser.Writer.null writer
+  | value.Value.Bool item => ser.Writer.bool writer item
+  | value.Value.Number number => ser.Writer.number writer number
+  | value.Value.String text =>
+    let s ← alloc.string.String.Insts.CoreOpsDerefDerefStr.deref text
+    ser.Writer.str writer s
+  | value.Value.Array values =>
+    let values1 ← alloc.vec.Vec.as_slice alloc.alloc.Global values
+    let writer1 ← ser.Writer.begin_array writer
+    let iter ←
+      SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+        values1
+    let writer2 ←
+      value.Value.Insts.JsonSerEncode.encode_loop iter writer1 true
+    ser.Writer.end_array writer2
+  | value.Value.Object map =>
+    map.MapStringValue.Insts.JsonSerEncode.encode map writer
+partial_fixpoint
+
+/-- [json::value::{impl json::ser::Encode for json::map::Map<alloc::string::String, json::value::Value>}::encode]: loop 0:
+    Source: 'libs/json/crates/json/src/value.rs', lines 757:12-760:13
+    Visibility: public -/
+@[rust_loop]
+def map.MapStringValue.Insts.JsonSerEncode.encode_loop0
+  (writer : ser.Writer) (first : Bool) (iter : map.Iter) :
+  Result ser.Writer
+  := do
+  loop
+    (fun (writer1, first1, iter1) =>
+      map.MapStringValue.Insts.JsonSerEncode.encode_loop0.body writer1 first1
+      iter1)
+    (writer, first, iter)
+partial_fixpoint
+
+/-- [json::value::{impl json::ser::Encode for json::map::Map<alloc::string::String, json::value::Value>}::encode]: loop 1:
+    Source: 'libs/json/crates/json/src/value.rs', lines 752:12-755:13
+    Visibility: public -/
+@[rust_loop]
+def map.MapStringValue.Insts.JsonSerEncode.encode_loop1
+  (iter : core.slice.iter.Iter (String × value.Value)) (writer : ser.Writer)
+  (first : Bool) :
+  Result ser.Writer
+  := do
+  loop
+    (fun (iter1, writer1, first1) =>
+      map.MapStringValue.Insts.JsonSerEncode.encode_loop1.body iter1 writer1
+      first1)
+    (iter, writer, first)
+partial_fixpoint
+
+/-- [json::value::{impl json::ser::Encode for json::map::Map<alloc::string::String, json::value::Value>}::encode]: loop body 0:
+    Source: 'libs/json/crates/json/src/value.rs', lines 757:12-760:13
+    Visibility: public -/
+@[rust_loop_body]
+def map.MapStringValue.Insts.JsonSerEncode.encode_loop0.body
+  (writer : ser.Writer) (first : Bool) (iter : map.Iter) :
+  Result (ControlFlow (ser.Writer × Bool × map.Iter) ser.Writer)
+  := do
+  let (o, iter1) ←
+    map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAStringSharedAValue.next
+      iter
+  match o with
+  | none => ok (done writer)
+  | some p =>
+    let (key, item) := p
+    let s ← alloc.string.String.Insts.CoreOpsDerefDerefStr.deref key
+    let (writer1, first1) ← ser.Writer.key writer first s
+    let writer2 ← value.Value.Insts.JsonSerEncode.encode item writer1
+    ok (cont (writer2, first1, iter1))
+partial_fixpoint
+
+/-- [json::value::{impl json::ser::Encode for json::map::Map<alloc::string::String, json::value::Value>}::encode]: loop body 1:
+    Source: 'libs/json/crates/json/src/value.rs', lines 752:12-755:13
+    Visibility: public -/
+@[rust_loop_body]
+def map.MapStringValue.Insts.JsonSerEncode.encode_loop1.body
+  (iter : core.slice.iter.Iter (String × value.Value)) (writer : ser.Writer)
+  (first : Bool) :
+  Result (ControlFlow ((core.slice.iter.Iter (String × value.Value)) ×
+    ser.Writer × Bool) ser.Writer)
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done writer)
+  | some p =>
+    let (key, item) := p
+    let s ← alloc.string.String.Insts.CoreOpsDerefDerefStr.deref key
+    let (writer1, first1) ← ser.Writer.key writer first s
+    let writer2 ← value.Value.Insts.JsonSerEncode.encode item writer1
+    ok (cont (iter1, writer2, first1))
+partial_fixpoint
+
+/-- [json::value::{impl json::ser::Encode for json::map::Map<alloc::string::String, json::value::Value>}::encode]:
+    Source: 'libs/json/crates/json/src/value.rs', lines 748:4-763:5
+    Visibility: public -/
+def map.MapStringValue.Insts.JsonSerEncode.encode
+  (self : map.Map String value.Value) (writer : ser.Writer) :
+  Result ser.Writer
+  := do
+  let writer1 ← ser.Writer.begin_object writer
+  let o ← map.MapStringValue.as_small self
   match o with
   | none =>
-    let i1 := alloc.vec.Vec.len self.spill
-    let left_val ← i1 + INLINE
-    massert (left_val = index)
-    let v ← alloc.vec.Vec.push self.spill frame
-    let i2 ← self.depth + 1#u16
-    let s1 := get_mut_back none
-    let a := to_slice_mut_back s1
-    ok { depth := i2, inline := a, spill := v }
-  | some slot =>
-    let b := core.option.Option.is_none slot
-    massert b
-    let b1 ← alloc.vec.Vec.is_empty self.spill
-    massert b1
-    let i1 ← self.depth + 1#u16
-    let s1 := get_mut_back (some (some frame))
-    let a := to_slice_mut_back s1
-    ok { self with depth := i1, inline := a }
+    let i ←
+      SharedAMapStringValue.Insts.CoreIterTraitsCollectIntoIteratorPairSharedAStringSharedAValueIter.into_iter
+        self
+    let writer2 ←
+      map.MapStringValue.Insts.JsonSerEncode.encode_loop0 writer1 true i
+    ser.Writer.end_object writer2
+  | some entries =>
+    let iter ←
+      SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+        entries
+    let writer2 ←
+      map.MapStringValue.Insts.JsonSerEncode.encode_loop1 iter writer1 true
+    ser.Writer.end_object writer2
+partial_fixpoint
 
-/-- [json::stack::{json::stack::Stack<T, INLINE>}::pop]:
-    Source: 'libs/json/crates/json/src/stack.rs', lines 67:4-86:5 -/
-def stack.Stack.pop
-  {T : Type _} {INLINE : Std.Usize} (self : stack.Stack T INLINE) :
-  Result ((Option T) × (stack.Stack T INLINE))
-  := do
-  if self.depth = 0#u16
-  then ok (none, self)
-  else
-    let top ← self.depth - 1#u16
-    let index ← lift (core.convert.num.FromUsizeU16.from top)
-    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut self.inline)
-    let (o, get_mut_back) ←
-      core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice (Option
-        T)) s index
-    match o with
-    | none =>
-      let i := alloc.vec.Vec.len self.spill
-      let left_val ← i + INLINE
-      let right_val ← index + 1#usize
-      massert (left_val = right_val)
-      let (frame, v) ← alloc.vec.Vec.pop alloc.alloc.Global self.spill
-      let b := core.option.Option.is_some frame
-      massert b
-      let s1 := get_mut_back none
-      let a := to_slice_mut_back s1
-      ok (frame, { depth := top, inline := a, spill := v })
-    | some slot =>
-      let b ← alloc.vec.Vec.is_empty self.spill
-      massert b
-      let (frame, slot1) := core.option.Option.take slot
-      let b1 := core.option.Option.is_some frame
-      massert b1
-      let s1 := get_mut_back (some slot1)
-      let a := to_slice_mut_back s1
-      ok (frame, { self with depth := top, inline := a })
-
-/-- [json::stack::{json::stack::Stack<T, INLINE>}::last_mut]:
-    Source: 'libs/json/crates/json/src/stack.rs', lines 89:4-99:5 -/
-def stack.Stack.last_mut
-  {T : Type _} {INLINE : Std.Usize} (self : stack.Stack T INLINE) :
-  Result ((Option T) × (Option T → stack.Stack T INLINE))
-  := do
-  if self.depth = 0#u16
-  then let back := fun o => self
-       ok (none, back)
-  else
-    let i ← self.depth - 1#u16
-    let top ← lift (core.convert.num.FromUsizeU16.from i)
-    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut self.inline)
-    let (o, get_mut_back) ←
-      core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice (Option
-        T)) s top
-    match o with
-    | none =>
-      let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut self.spill)
-      let i1 ← top - INLINE
-      let (o1, get_mut_back1) ←
-        core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice T) s1
-          i1
-      let back :=
-        fun o2 =>
-          let s2 := get_mut_back none
-          let a := to_slice_mut_back s2
-          let s3 := get_mut_back1 o2
-          let v := deref_mut_back s3
-          { self with inline := a, spill := v }
-      ok (o1, back)
-    | some o1 =>
-      match o1 with
-      | none =>
-        let back :=
-          fun o2 =>
-            let s1 := get_mut_back o
-            let a := to_slice_mut_back s1
-            { self with inline := a }
-        ok (none, back)
-      | some frame =>
-        let back :=
-          fun o2 =>
-            let t := match o2 with
-                     | some t1 => t1
-                     | _ => frame
-            let s1 := get_mut_back (some (some t))
-            let a := to_slice_mut_back s1
-            { self with inline := a }
-        ok (o1, back)
+end
 
 end json

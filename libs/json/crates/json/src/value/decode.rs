@@ -93,7 +93,7 @@ impl Pools {
             Err(slot),
             "an entry's place moved while its value was read"
         );
-        self.entries.insert(start + slot, (key, item));
+        crate::bounded::insert_at(&mut self.entries, start + slot, (key, item));
     }
 }
 

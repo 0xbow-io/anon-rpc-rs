@@ -1,6 +1,7 @@
 module
 public import Aeneas
 public import Json.Types
+public import Json.LoopMono
 @[expose] public section
 open Aeneas Aeneas.Std Result
 
@@ -229,6 +230,20 @@ def alloc.string.ToString.Blanket.to_string {T : Type} (_ : core.fmt.Display T) 
 @[rust_fun "json::bounded::vec_up_to"]
 def bounded.vec_up_to (T : Type _) (_requested _max : Std.Usize) : Result (alloc.vec.Vec T) :=
   ok (alloc.vec.Vec.new T)
+
+/-- `insert_at` is `Vec::insert`: the value placed at `index`, the later elements shifted up, for an
+index up to the length; past it, a panic, and a vector that would outgrow `usize` fails. Aeneas's
+own model of `Vec::insert` refuses an index equal to the length, where std appends; the wrapper is
+there so that this model, std's, is the one the extraction reads. -/
+@[rust_fun "json::bounded::insert_at"]
+def bounded.insert_at {T : Type _} (entries : alloc.vec.Vec T) (index : Std.Usize) (value : T) :
+    Result (alloc.vec.Vec T) :=
+  if index.val ≤ entries.val.length then
+    if h : entries.val.length < Usize.max then
+      ok (.from (entries.val.insertIdx index.val value)
+        (List.length_insertIdx_le_succ.trans (Nat.succ_le_of_lt h)))
+    else fail .maximumSizeExceeded
+  else fail .panic
 
 @[rust_const "core::char::methods::{char}::REPLACEMENT_CHARACTER"]
 def core.char.methods.Char.REPLACEMENT_CHARACTER : Result Char := ok '�'
@@ -675,7 +690,476 @@ def tree.Tree.take_number : tree.Tree → Result (number.Num × tree.Tree) :=
 def tree.Tree.take_string : tree.Tree → Result (String × tree.Tree) :=
   fun _ => fail .panic
 
-@[rust_fun "json::value::decode::{json::value::decode::Pools}::new"]
-def value.decode.Pools.new : Result value.decode.Pools := ok ()
+/-! ## The `Value` decoder's, `Map`'s and the writer's externals
+
+What `src/value/decode.rs`, `src/map.rs` and the writer leave external, each as the standard
+library documents it. A `str` or a `String` is ordered by its UTF-8 bytes, lexicographically, as
+`Ord for str` compares them. A `BTreeMap` holds its entries in key order, each key once, by the
+`Ord` its operations take; an iterator yields what is left in order. `binary_search_by` answers
+the first place whose element isn't less, `Ok` where it is equal: on a sorted slice of distinct
+keys, the one answer the documentation allows. `Number::as_f64`, `f64::is_finite` and
+`From<Num> for Number` are written as `src/number.rs` writes them; `write_finite_f64` writes a
+finite float in its shortest round-trip form (Ryu's), which no model here computes, so it stays
+opaque and a theorem over a written float takes its text as a premise. `Map`'s iterator yields the
+small map's or the `BTreeMap`'s entries, as `src/map.rs`'s macro writes it. `Tree::take_value`,
+like the other walks of a tree, isn't reached from text. -/
+
+/-- The lexicographic order of two byte strings. -/
+def bytesCmp : List Std.U8 → List Std.U8 → Ordering
+  | [], [] => .eq
+  | [], _ :: _ => .lt
+  | _ :: _, [] => .gt
+  | a :: xs, b :: ys =>
+    match compare a.val b.val with
+    | .eq => bytesCmp xs ys
+    | o => o
+
+@[rust_fun
+  "core::array::iter::{core::iter::traits::collect::IntoIterator<[@T; @N], @T, core::array::iter::IntoIter<@T, @N>>}::into_iter"]
+def Array.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter {T : Type _} {N : Std.Usize}
+    (a : Array T N) : Result (core.array.iter.IntoIter T N) :=
+  ok ⟨a.val⟩
+
+@[rust_fun
+  "core::array::iter::{core::iter::traits::iterator::Iterator<core::array::iter::IntoIter<@T, @N>, @T>}::next"]
+def core.array.iter.IntoIter.Insts.CoreIterTraitsIteratorIterator.next {T : Type _} {N : Std.Usize}
+    (it : core.array.iter.IntoIter T N) : Result (Option T × core.array.iter.IntoIter T N) :=
+  match it.rest with
+  | [] => ok (none, it)
+  | x :: rest => ok (some x, ⟨rest⟩)
+
+@[rust_fun "core::bool::{bool}::then_some"]
+def core.bool.Bool.then_some {T : Type _} (b : Bool) (x : T) : Result (Option T) :=
+  ok (if b then some x else none)
+
+@[rust_fun "core::cmp::{core::cmp::Ordering}::is_lt"]
+def core.cmp.Ordering.is_lt (o : Ordering) : Result Bool := ok (o == .lt)
+
+/-- A pair's `Debug`, of a message: no theorem reads one. -/
+@[rust_fun "core::fmt::{core::fmt::Debug<(@U, @T)>}::fmt"]
+def Pair.Insts.CoreFmtDebug.fmt {U : Type _} {T : Type _} (_ : core.fmt.Debug U)
+    (_ : core.fmt.Debug T) (_ : U × T) (f : core.fmt.Formatter) :
+    Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter) :=
+  ok (.Ok (), f)
+
+/-- One step of `Iterator::position`: the next item, and the count `n` of the items before it. -/
+def positionStep {Self : Type} {P : Type} {Item : Type}
+    (it : core.iter.traits.iterator.Iterator Self Item) (p : core.ops.function.FnMut P Item Bool)
+    (st : Self × P × Std.Usize) :
+    Result (ControlFlow (Self × P × Std.Usize) ((Option Std.Usize) × Self)) := do
+  let (s, g, n) := st
+  let (o, s) ← it.next s
+  match o with
+  | none => ok (.done (none, s))
+  | some x =>
+    let (b, g) ← p.call_mut g x
+    if b then ok (.done (some n, s))
+    else
+      let n1 ← n + 1#usize
+      ok (.cont (s, g, n1))
+
+/-- `Iterator::position`: the count of items before the first that `p` holds of, the iterator past it. -/
+@[trait_default, rust_fun "core::iter::traits::iterator::Iterator::position"]
+def core.iter.traits.iterator.Iterator.position.default {Self : Type} {P : Type}
+    {Clause0_Item : Type} (it : core.iter.traits.iterator.Iterator Self Clause0_Item)
+    (p : core.ops.function.FnMut P Clause0_Item Bool) (self : Self) (f : P) :
+    Result ((Option Std.Usize) × Self) :=
+  loop (positionStep it p) (self, f, 0#usize)
+
+/-- `Iterator::size_hint`'s default: nothing known. -/
+@[trait_default, rust_fun "core::iter::traits::iterator::Iterator::size_hint"]
+def core.iter.traits.iterator.Iterator.size_hint.default {Self : Type _} {Clause0_Item : Type _}
+    (_ : core.iter.traits.iterator.Iterator Self Clause0_Item) (_ : Self) :
+    Result (Std.Usize × (Option Std.Usize)) :=
+  ok (0#usize, none)
+
+@[rust_fun "core::f64::{f64}::is_finite"]
+def core.f64.F64.is_finite (x : F64) : Result Bool := ok (!x.isNaN && !x.isInf)
+
+@[rust_fun "core::num::{i64}::unsigned_abs"]
+def core.num.I64.unsigned_abs (x : Std.I64) : Result Std.U64 :=
+  ok ⟨BitVec.ofNat 64 x.val.natAbs⟩
+
+@[rust_fun "core::num::{usize}::saturating_mul"]
+def core.num.Usize.saturating_mul (x y : Std.Usize) : Result Std.Usize :=
+  ok ⟨BitVec.ofNat _ (Min.min (UScalar.max .Usize) (x.val * y.val))⟩
+
+@[rust_fun "core::ops::bit::{core::ops::bit::BitAnd<&'0 u8, u8, u8>}::bitand"]
+def Shared0U8.Insts.CoreOpsBitBitAndU8U8.bitand (x y : Std.U8) : Result Std.U8 := ok (x &&& y)
+
+@[rust_fun "core::option::{core::option::Option<@T>}::as_deref"]
+def core.option.Option.as_deref {T : Type _} {Target : Type _} (inst : core.ops.deref.Deref T Target) :
+    Option T → Result (Option Target)
+  | none => ok none
+  | some x => do
+    let y ← inst.deref x
+    Std.Result.ok (some y)
+
+@[rust_fun "core::result::{core::result::Result<@T, @E>}::err"]
+def core.result.Result.err {T : Type _} {E : Type _} : core.result.Result T E → Result (Option E)
+  | .Ok _ => Std.Result.ok none
+  | .Err e => Std.Result.ok (some e)
+
+/-- The lexicographic order of two lists by an `Ord`. -/
+def listCmp {T : Type _} (inst : core.cmp.Ord T) : List T → List T → Result Ordering
+  | [], [] => ok .eq
+  | [], _ :: _ => ok .lt
+  | _ :: _, [] => ok .gt
+  | a :: xs, b :: ys => do
+    let o ← inst.cmp a b
+    match o with
+    | .eq => listCmp inst xs ys
+    | o => ok o
+
+@[rust_fun "core::slice::cmp::{core::cmp::Ord<[@T]>}::cmp"]
+def Slice.Insts.CoreCmpOrd.cmp {T : Type _} (inst : core.cmp.Ord T) (a b : Slice T) :
+    Result Ordering :=
+  listCmp inst a.val b.val
+
+/-- The first index of `l` from `n` on whose element `p` holds, and `p` after it. -/
+def positionFrom {T : Type _} {P : Type _} (p : core.ops.function.FnMut P T Bool) :
+    List T → P → Nat → Result (Option Nat × P)
+  | [], g, _ => ok (none, g)
+  | x :: rest, g, n => do
+    let (b, g) ← p.call_mut g x
+    if b then ok (some n, g) else positionFrom p rest g (n + 1)
+
+@[rust_fun
+  "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::Iter<'a, @T>, &'a @T>}::position"]
+def core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position {T : Type _}
+    {P : Type _} (p : core.ops.function.FnMut P T Bool) (it : core.slice.iter.Iter T) (f : P) :
+    Result ((Option Std.Usize) × (core.slice.iter.Iter T)) := do
+  let (o, _) ← positionFrom p (it.slice.val.drop it.i) f 0
+  match o with
+  | none => ok (none, { it with i := it.slice.val.length })
+  | some n =>
+    if h : n < 2 ^ UScalarTy.Usize.numBits then
+      ok (some (Usize.ofNatCore n h), { it with i := it.i + n + 1 })
+    else fail .integerOverflow
+
+@[rust_fun "core::slice::{[@T]}::first"]
+def core.slice.Slice.first {T : Type _} (s : Slice T) : Result (Option T) := ok s.val.head?
+
+@[rust_fun "core::slice::{[@T]}::last"]
+def core.slice.Slice.last {T : Type _} (s : Slice T) : Result (Option T) := ok s.val.getLast?
+
+@[rust_fun "core::slice::{[@T]}::first_chunk"]
+def core.slice.Slice.first_chunk {T : Type _} (N : Std.Usize) (s : Slice T) :
+    Result (Option (Array T N)) :=
+  if h : N.val ≤ s.val.length then
+    ok (some (Array.from (s.val.take N.val) (by simp [List.length_take]; omega)))
+  else ok none
+
+/-- The first index of `l` from `n` on whose element `f` doesn't order `.lt`, with what it orders. -/
+def searchFrom {T : Type _} {F : Type _} (f : core.ops.function.FnMut F T Ordering) :
+    List T → F → Nat → Result (Nat × Bool)
+  | [], _, n => ok (n, false)
+  | x :: rest, g, n => do
+    let (o, g) ← f.call_mut g x
+    match o with
+    | .lt => searchFrom f rest g (n + 1)
+    | .eq => ok (n, true)
+    | .gt => ok (n, false)
+
+@[rust_fun "core::slice::{[@T]}::binary_search_by"]
+def core.slice.Slice.binary_search_by {T : Type _} {F : Type _}
+    (f : core.ops.function.FnMut F T Ordering) (s : Slice T) (g : F) :
+    Result (core.result.Result Std.Usize Std.Usize) := do
+  let (n, found) ← searchFrom f s.val g 0
+  if h : n < 2 ^ UScalarTy.Usize.numBits then
+    ok (if found then .Ok (Usize.ofNatCore n h) else .Err (Usize.ofNatCore n h))
+  else fail .integerOverflow
+
+/-- Whether `f` holds of every two neighbours of `l`. -/
+def sortedBy {T : Type _} {F : Type _} (f : core.ops.function.FnMut F (T × T) Bool) :
+    List T → F → Result Bool
+  | a :: b :: rest, g => do
+    let (ok', g) ← f.call_mut g (a, b)
+    if ok' then sortedBy f (b :: rest) g else ok false
+  | _, _ => ok true
+
+@[rust_fun "core::slice::{[@T]}::is_sorted_by"]
+def core.slice.Slice.is_sorted_by {T : Type _} {F : Type _}
+    (f : core.ops.function.FnMut F (T × T) Bool) (s : Slice T) (g : F) : Result Bool :=
+  sortedBy f s.val g
+
+@[rust_fun "core::slice::{core::default::Default<&'0 [@T]>}::default"]
+def Shared0Slice.Insts.CoreDefaultDefault.default (T : Type _) : Result (Slice T) :=
+  ok (.from [] (by simp))
+
+@[rust_fun "core::str::traits::{core::cmp::PartialOrd<str, str>}::partial_cmp"]
+def Str.Insts.CoreCmpPartialOrdStr.partial_cmp (a b : Str) : Result (Option Ordering) :=
+  ok (some (bytesCmp a.val b.val))
+
+@[rust_fun "core::str::traits::{core::cmp::Ord<str>}::cmp"]
+def Str.Insts.CoreCmpOrd.cmp (a b : Str) : Result Ordering := ok (bytesCmp a.val b.val)
+
+/-- The bytes of `s` from `start` on, when `start` is inside `s` and on a character. -/
+def strFrom (start : Std.Usize) (s : Str) : Option Str :=
+  if start.val ≤ s.val.length ∧ charBoundary s.val start.val then
+    some (.from (s.val.drop start.val) (by have := s.property; simp only [List.length_drop]; omega))
+  else none
+
+@[rust_fun
+  "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, str, str>}::get"]
+def core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.get
+    (r : core.ops.range.RangeFrom Std.Usize) (s : Str) : Result (Option Str) :=
+  ok (strFrom r.start s)
+
+@[rust_fun
+  "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, str, str>}::get_mut"]
+def core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_mut
+    (r : core.ops.range.RangeFrom Std.Usize) (s : Str) :
+    Result ((Option Str) × (Option Str → Str)) :=
+  match strFrom r.start s with
+  | none => ok (none, fun _ => s)
+  | some t => ok (some t, fun o => match o with
+    | some t' =>
+      if h : (s.val.take r.start.val ++ t'.val).length ≤ Usize.max then .from _ h else s
+    | none => s)
+
+/-- `get_unchecked` on a raw pointer, which safe code never calls: it fails. -/
+@[rust_fun
+  "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, str, str>}::get_unchecked"]
+def core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_unchecked :
+    core.ops.range.RangeFrom Std.Usize → ConstRawPtr Str → Result (ConstRawPtr Str) :=
+  fun _ _ => fail .panic
+
+/-- `get_unchecked_mut` on a raw pointer, which safe code never calls: it fails. -/
+@[rust_fun
+  "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, str, str>}::get_unchecked_mut"]
+def core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_unchecked_mut :
+    core.ops.range.RangeFrom Std.Usize → MutRawPtr Str → Result (MutRawPtr Str) :=
+  fun _ _ => fail .panic
+
+@[rust_fun
+  "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, str, str>}::index"]
+def core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.index
+    (r : core.ops.range.RangeFrom Std.Usize) (s : Str) : Result Str :=
+  match strFrom r.start s with
+  | some t => ok t
+  | none => fail .panic
+
+@[rust_fun
+  "core::str::traits::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, str, str>}::index_mut"]
+def core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.index_mut
+    (r : core.ops.range.RangeFrom Std.Usize) (s : Str) : Result (Str × (Str → Str)) :=
+  match strFrom r.start s with
+  | some t => ok (t, fun t' =>
+      if h : (s.val.take r.start.val ++ t'.val).length ≤ Usize.max then .from _ h else s)
+  | none => fail .panic
+
+@[rust_fun "core::tuple::{core::cmp::PartialEq<(@U, @T), (@U, @T)>}::eq"]
+def Pair.Insts.CoreCmpPartialEqPair.eq {U : Type _} {T : Type _} (eu : core.cmp.PartialEq U U)
+    (et : core.cmp.PartialEq T T) (a b : U × T) : Result Bool := do
+  let same ← eu.eq a.1 b.1
+  if same then et.eq a.2 b.2 else ok false
+
+/-- The entries of `l` before `key`'s place, the entry of `key` if there is one, and the rest. -/
+def btreeSplit {K : Type _} {V : Type _} (inst : core.cmp.Ord K) (key : K) :
+    List (K × V) → Result (List (K × V) × Option (K × V) × List (K × V))
+  | [] => ok ([], none, [])
+  | (k, v) :: rest => do
+    let o ← inst.cmp k key
+    match o with
+    | .lt => do
+      let (before, found, after) ← btreeSplit inst key rest
+      ok ((k, v) :: before, found, after)
+    | .eq => ok ([], some (k, v), rest)
+    | .gt => ok ([], none, (k, v) :: rest)
+
+@[rust_fun
+  "alloc::collections::btree::map::entry::{alloc::collections::btree::map::entry::Entry<'a, @K, @V, @A>}::or_insert"]
+def alloc.collections.btree.map.entry.Entry.or_insert {K : Type _} {V : Type _} {A : Type _}
+    (_ : core.cmp.Ord K) (_ : core.alloc.AllocatorClone A) :
+    alloc.collections.btree.map.entry.Entry K V A → V →
+      Result (V × (V → alloc.collections.btree.map.entry.Entry K V A))
+  | .Occupied e, _ => ok (e.value, fun v => .Occupied { e with value := v })
+  | .Vacant e, v => ok (v, fun v => .Occupied ⟨e.before, e.key, v, e.after⟩)
+
+/-- The entries an entry leaves its map with. -/
+def entryEntries {K : Type _} {V : Type _} {A : Type _} :
+    alloc.collections.btree.map.entry.Entry K V A → List (K × V)
+  | .Occupied e => e.before ++ (e.key, e.value) :: e.after
+  | .Vacant e => e.before ++ e.after
+
+@[rust_fun
+  "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, @V, @A>}::entry"]
+def alloc.collections.btree.map.BTreeMap.entry {K : Type _} {V : Type _} {A : Type _}
+    (_ : core.alloc.AllocatorClone A) (inst : core.cmp.Ord K)
+    (m : alloc.collections.btree.map.BTreeMap K V A) (key : K) :
+    Result ((alloc.collections.btree.map.entry.Entry K V A) ×
+      (alloc.collections.btree.map.entry.Entry K V A → alloc.collections.btree.map.BTreeMap K V A)) := do
+  let (before, found, after) ← btreeSplit inst key m.entries
+  let e := match found with
+    | some (k, v) => .Occupied ⟨before, k, v, after⟩
+    | none => .Vacant ⟨before, key, after⟩
+  ok (e, fun e => ⟨entryEntries e⟩)
+
+@[rust_fun
+  "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, @V, @A>}::contains_key"]
+def alloc.collections.btree.map.BTreeMap.contains_key {K : Type _} {V : Type _} {A : Type _}
+    {Q : Type _} (_ : core.alloc.AllocatorClone A) (borrow : core.borrow.Borrow K Q)
+    (_ : core.cmp.Ord K) (inst : core.cmp.Ord Q) (m : alloc.collections.btree.map.BTreeMap K V A)
+    (key : Q) : Result Bool :=
+  m.entries.anyM fun (k, _) => do
+    let q ← borrow.borrow k
+    let o ← inst.cmp q key
+    ok (o == Ordering.eq)
+
+@[rust_fun
+  "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, @V, @A>}::insert"]
+def alloc.collections.btree.map.BTreeMap.insert {K : Type _} {V : Type _} {A : Type _}
+    (_ : core.alloc.AllocatorClone A) (inst : core.cmp.Ord K)
+    (m : alloc.collections.btree.map.BTreeMap K V A) (key : K) (value : V) :
+    Result ((Option V) × (alloc.collections.btree.map.BTreeMap K V A)) := do
+  let (before, found, after) ← btreeSplit inst key m.entries
+  match found with
+  | some (k, old) => ok (some old, ⟨before ++ (k, value) :: after⟩)
+  | none => ok (none, ⟨before ++ (key, value) :: after⟩)
+
+/-- `m` with `(key, value)` inserted, a later value for a key taking its place. -/
+def btreeInsertAll {K : Type _} {V : Type _} {A : Type _} (inst : core.cmp.Ord K) :
+    alloc.collections.btree.map.BTreeMap K V A → List (K × V) →
+      Result (alloc.collections.btree.map.BTreeMap K V A)
+  | m, [] => ok m
+  | m, (k, v) :: rest => do
+    let (before, found, after) ← btreeSplit inst k m.entries
+    let k' := match found with | some (k', _) => k' | none => k
+    btreeInsertAll inst ⟨before ++ (k', v) :: after⟩ rest
+
+/-- The items an iterator yields, at most `fuel` of them, and whether it ran out first. -/
+def drain {I : Type _} {T : Type _} (it : core.iter.traits.iterator.Iterator I T) :
+    Nat → I → Result (List T × Bool)
+  | 0, _ => ok ([], false)
+  | fuel + 1, s => do
+    let (o, s) ← it.next s
+    match o with
+    | none => ok ([], true)
+    | some x => do
+      let (xs, done) ← drain it fuel s
+      ok (x :: xs, done)
+
+/-- `BTreeMap::from_iter`: the map of the items, the last value of a key kept, as `insert` keeps
+it. An iterator yields at most `usize::MAX` items here, since the one this crate collects is a
+`Vec`'s. -/
+@[rust_fun
+  "alloc::collections::btree::map::{core::iter::traits::collect::FromIterator<alloc::collections::btree::map::BTreeMap<@K, @V, alloc::alloc::Global>, (@K, @V)>}::from_iter"]
+def alloc.collections.btree.map.BTreeMapKVGlobal.Insts.CoreIterTraitsCollectFromIteratorPair.from_iter
+    {K : Type _} {V : Type _} {I : Type _} {IntoIter : Type _} (inst : core.cmp.Ord K)
+    (into : core.iter.traits.collect.IntoIterator I (K × V) IntoIter) (items : I) :
+    Result (alloc.collections.btree.map.BTreeMap K V alloc.alloc.Global) := do
+  let it ← into.into_iter items
+  let (xs, done) ← drain into.iteratorInst (Usize.max + 1) it
+  if done then btreeInsertAll inst ⟨[]⟩ xs else fail .panic
+
+@[rust_fun
+  "alloc::collections::btree::map::{alloc::collections::btree::map::BTreeMap<@K, @V, @A>}::iter"]
+def alloc.collections.btree.map.BTreeMap.iter {K : Type _} {V : Type _} {A : Type _}
+    (_ : core.alloc.AllocatorClone A) (m : alloc.collections.btree.map.BTreeMap K V A) :
+    Result (alloc.collections.btree.map.Iter K V) :=
+  ok ⟨m.entries⟩
+
+@[rust_fun
+  "alloc::string::{core::cmp::PartialEq<alloc::string::String, alloc::string::String>}::eq"]
+def alloc.string.String.Insts.CoreCmpPartialEqString.eq (a b : String) : Result Bool :=
+  ok (decide (a = b))
+
+@[rust_fun
+  "alloc::string::{core::cmp::PartialOrd<alloc::string::String, alloc::string::String>}::partial_cmp"]
+def alloc.string.String.Insts.CoreCmpPartialOrdString.partial_cmp (a b : String) :
+    Result (Option Ordering) :=
+  ok (some (bytesCmp (utf8 a) (utf8 b)))
+
+@[rust_fun "alloc::string::{core::cmp::Ord<alloc::string::String>}::cmp"]
+def alloc.string.String.Insts.CoreCmpOrd.cmp (a b : String) : Result Ordering :=
+  ok (bytesCmp (utf8 a) (utf8 b))
+
+/-- `String::with_capacity`: an empty string, its capacity not modelled. -/
+@[rust_fun "alloc::string::{alloc::string::String}::with_capacity"]
+def alloc.string.String.with_capacity (_ : Std.Usize) : Result String := ok ""
+
+/-- `String::reserve` changes the capacity only, which isn't modelled. -/
+@[rust_fun "alloc::string::{alloc::string::String}::reserve"]
+def alloc.string.String.reserve (s : String) (_ : Std.Usize) : Result String := ok s
+
+@[rust_fun
+  "alloc::vec::into_iter::{core::iter::traits::iterator::Iterator<alloc::vec::into_iter::IntoIter<@T, @A>, @T>}::size_hint"]
+def alloc.vec.into_iter.IntoIter.Insts.CoreIterTraitsIteratorIterator.size_hint {T : Type _}
+    {_A : Type _} (it : alloc.vec.into_iter.IntoIter T) : Result (Std.Usize × (Option Std.Usize)) :=
+  let n : Std.Usize := Usize.ofNatCore (alloc.vec.Vec.val it).length (by
+    have := alloc.vec.Vec.property it; have := Usize.cMax_bound; scalar_tac)
+  ok (n, some n)
+
+/-- A `Vec`'s capacity, which Aeneas doesn't model: its length, as for a `String`. -/
+@[rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::capacity"]
+def alloc.vec.Vec.capacity {T : Type _} (_A : Type _) (v : alloc.vec.Vec T) : Result Std.Usize :=
+  ok (Usize.ofNatCore v.val.length (by have := v.property; have := Usize.cMax_bound; scalar_tac))
+
+@[rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::truncate"]
+def alloc.vec.Vec.truncate {T : Type _} (_A : Type _) (v : alloc.vec.Vec T) (n : Std.Usize) :
+    Result (alloc.vec.Vec T) :=
+  ok (.from (v.val.take n.val) (by have := v.property; simp only [List.length_take]; omega))
+
+@[rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::as_slice"]
+def alloc.vec.Vec.as_slice {T : Type _} (_A : Type _) (v : alloc.vec.Vec T) : Result (Slice T) :=
+  ok (.from v.val v.property)
+
+/-- `Vec::split_off(at)`: the elements from `at` on, which the vector gives up; it panics past the
+length. -/
+@[rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::split_off"]
+def alloc.vec.Vec.split_off {T : Type _} {A : Type _} (_ : core.clone.Clone A)
+    (v : alloc.vec.Vec T) (at_ : Std.Usize) : Result ((alloc.vec.Vec T) × (alloc.vec.Vec T)) :=
+  if at_.val ≤ v.val.length then
+    ok (.from (v.val.drop at_.val) (by have := v.property; simp only [List.length_drop]; omega),
+      .from (v.val.take at_.val) (by have := v.property; simp only [List.length_take]; omega))
+  else fail .panic
+
+@[rust_fun "alloc::vec::{core::default::Default<alloc::vec::Vec<@T>>}::default"]
+def alloc.vec.Vec.Insts.CoreDefaultDefault.default (T : Type _) : Result (alloc.vec.Vec T) :=
+  ok (alloc.vec.Vec.new T)
+
+/-- `ct_hex::digit`: the hexadecimal digit of the nibble's low four bits, in the case given. -/
+@[rust_fun "ct_hex::digit"]
+def ct_hex.digit (nibble : Std.U8) (case : ct_hex.Case) : Result Std.U8 :=
+  let d := nibble.val % 16
+  ok ⟨BitVec.ofNat 8 (if d < 10 then 0x30 + d else
+    (match case with | .Lower => 0x61 | .Upper => 0x41) + (d - 10))⟩
+
+@[rust_fun
+  "json::map::{core::iter::traits::iterator::Iterator<json::map::Iter<'a>, (&'a alloc::string::String, &'a json::value::Value)>}::next"]
+def map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAStringSharedAValue.next
+    (it : map.Iter) : Result ((Option (String × value.Value)) × map.Iter) :=
+  match it with
+  | .Small inner => do
+    let (o, inner) ← core.slice.iter.IteratorSliceIter.next inner
+    ok (o, .Small inner)
+  | .Large inner =>
+    match inner.rest with
+    | [] => ok (none, .Large inner)
+    | x :: rest => ok (some x, .Large ⟨rest⟩)
+
+@[rust_fun "json::number::{json::number::Number}::as_f64"]
+def number.Number.as_f64 (n : number.Number) : Result (Option F64) :=
+  ok (some (match n.n with
+    | .PosInt u => (UInt64.ofBitVec u.bv).toFloat
+    | .NegInt i => -((UInt64.ofNat i.val.natAbs).toFloat)
+    | .Float f => f))
+
+/-- `write_finite_f64` appends a finite float's shortest round-trip text (Ryu's), which no model
+here computes: a theorem over a written float takes this text as its premise. -/
+@[rust_fun "json::number::write_finite_f64"]
+opaque number.write_finite_f64 : String → F64 → Result String
+
+@[rust_fun "json::number::{core::convert::From<json::number::Number, json::number::Num>}::from"]
+def number.Number.Insts.CoreConvertFromNum.from (n : number.Num) : Result number.Number :=
+  ok ⟨match n with
+    | .U64 u => .PosInt u
+    | .I64 i => if 0 ≤ i.val then .PosInt ⟨BitVec.ofNat 64 i.val.toNat⟩ else .NegInt i
+    | .F64 f => .Float (if !f.isNaN && !f.isInf then f else 0.0)⟩
+
+@[rust_fun "json::tree::{json::tree::Tree<'a>}::take_value"]
+def tree.Tree.take_value : tree.Tree → Result (value.Value × tree.Tree) :=
+  fun _ => fail .panic
 
 end json

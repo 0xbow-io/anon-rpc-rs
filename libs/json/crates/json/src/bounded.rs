@@ -9,3 +9,8 @@ pub fn vec_up_to<T>(requested: usize, max: usize) -> Vec<T> {
     assert!(reserved.capacity() >= requested);
     reserved
 }
+
+#[inline]
+pub(crate) fn insert_at<T>(entries: &mut Vec<T>, index: usize, value: T) {
+    entries.insert(index, value);
+}

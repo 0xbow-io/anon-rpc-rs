@@ -21,6 +21,15 @@ set_option maxRecDepth 2048
 
 namespace json
 
+/-- Trait declaration: [core::alloc::AllocatorClone]
+    Source: '/rustc/library/core/src/alloc/mod.rs', lines 541:0-541:50
+    Name pattern: [core::alloc::AllocatorClone]
+    Visibility: public -/
+@[rust_trait "core::alloc::AllocatorClone"
+  (parentClauses := ["cloneCloneInst"])]
+structure core.alloc.AllocatorClone (Self : Type _) where
+  cloneCloneInst : core.clone.Clone Self
+
 /-- Trait declaration: [alloc::borrow::ToOwned]
     Source: '/rustc/library/alloc/src/borrow.rs', lines 27:0-27:17
     Name pattern: [alloc::borrow::ToOwned]
@@ -39,6 +48,71 @@ structure alloc.borrow.ToOwned (Self : Type _) (Self_Owned : Type _) where
 inductive alloc.borrow.Cow (B : Type _) (Clause0_Owned : Type _) where
 | Borrowed : B → alloc.borrow.Cow B Clause0_Owned
 | Owned : Clause0_Owned → alloc.borrow.Cow B Clause0_Owned
+
+/-- [alloc::collections::btree::map::entry::Entry]
+    Source: '/rustc/library/alloc/src/collections/btree/map/entry.rs', lines 19:0-24:1
+    Name pattern: [alloc::collections::btree::map::entry::Entry]
+    Visibility: public -/
+@[discriminant isize, rust_type "alloc::collections::btree::map::entry::Entry"
+  (mutRegions := #[0])]
+inductive alloc.collections.btree.map.entry.Entry (K : Type _) (V : Type _) (A
+  : Type _) where
+| Vacant :
+  alloc.collections.btree.map.entry.VacantEntry K V A →
+  alloc.collections.btree.map.entry.Entry K V A
+| Occupied :
+  alloc.collections.btree.map.entry.OccupiedEntry K V A →
+  alloc.collections.btree.map.entry.Entry K V A
+
+/-- [ct_hex::Case]
+    Source: 'libs/ct/crates/hex/src/lib.rs', lines 68:0-68:13
+    Name pattern: [ct_hex::Case]
+    Visibility: public -/
+@[discriminant isize, rust_type "ct_hex::Case"]
+inductive ct_hex.Case where
+| Lower : ct_hex.Case
+| Upper : ct_hex.Case
+
+/-- [json::number::N]
+    Source: 'libs/json/crates/json/src/number.rs', lines 11:0-15:1 -/
+@[discriminant isize]
+inductive number.N where
+| PosInt : Std.U64 → number.N
+| NegInt : Std.I64 → number.N
+| Float : F64 → number.N
+
+/-- [json::number::Number]
+    Source: 'libs/json/crates/json/src/number.rs', lines 6:0-8:1
+    Visibility: public -/
+structure number.Number where
+  n : number.N
+
+/-- [json::map::Repr]
+    Source: 'libs/json/crates/json/src/map.rs', lines 22:0-29:1 -/
+@[discriminant isize]
+inductive map.Repr (K : Type _) (V : Type _) where
+| Small : alloc.vec.Vec (K × V) → map.Repr K V
+| Large :
+  alloc.collections.btree.map.BTreeMap K V alloc.alloc.Global →
+  map.Repr K V
+
+/-- [json::map::Map]
+    Source: 'libs/json/crates/json/src/map.rs', lines 17:0-19:1
+    Visibility: public -/
+structure map.Map (K : Type _) (V : Type _) where
+  repr : map.Repr K V
+
+/-- [json::value::Value]
+    Source: 'libs/json/crates/json/src/value.rs', lines 71:0-79:1
+    Visibility: public -/
+@[discriminant isize]
+inductive value.Value where
+| Null : value.Value
+| Bool : Bool → value.Value
+| Number : number.Number → value.Value
+| String : String → value.Value
+| Array : alloc.vec.Vec value.Value → value.Value
+| Object : map.Map String value.Value → value.Value
 
 /-- [json::read::SkipKey]
     Source: 'libs/json/crates/json/src/read.rs', lines 61:0-65:1 -/
@@ -61,6 +135,12 @@ inductive read.Segment where
 structure read.Ignored where
   path : alloc.vec.Vec read.Segment
   last : Option String
+
+/-- [json::value::decode::Pools]
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 27:0-30:1 -/
+structure value.decode.Pools where
+  entries : alloc.vec.Vec (String × value.Value)
+  values : alloc.vec.Vec value.Value
 
 /-- [json::read::Scratch]
     Source: 'libs/json/crates/json/src/read.rs', lines 40:0-40:23 -/
@@ -255,7 +335,7 @@ structure de.Members where
   last : Option Std.Usize
 
 /-- [json::read::KeyIs]
-    Source: 'libs/json/crates/json/src/read.rs', lines 1092:0-1097:1 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1095:0-1100:1 -/
 @[discriminant isize]
 inductive read.KeyIs where
 | Hit : read.KeyIs
@@ -264,7 +344,7 @@ inductive read.KeyIs where
 | Unread : read.KeyIs
 
 /-- [json::read::{json::read::Parser<'a>}::text_plain_unsigned::{closure}]
-    Source: 'libs/json/crates/json/src/read.rs', lines 1284:41-1284:59 -/
+    Source: 'libs/json/crates/json/src/read.rs', lines 1242:41-1242:59 -/
 @[reducible]
 def read.Parser.text_plain_unsigned.closure := Unit
 
@@ -289,6 +369,70 @@ structure impls.MapKey (Self : Type _) where
     Self error.Error)
   key_text : Self → Result (alloc.borrow.Cow Str String)
 
+/-- [json::ser::Writer]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 17:0-20:1
+    Visibility: public -/
+structure ser.Writer where
+  out : String
+  floats : Option (alloc.vec.Vec (Std.Usize × F64))
+
+/-- Trait declaration: [json::ser::Encode]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 4:0-12:1
+    Visibility: public -/
+structure ser.Encode (Self : Type _) where
+  encode : Self → ser.Writer → Result ser.Writer
+  encode_value : Self → Result value.Value
+
+/-- [json::map::search::{closure}]
+    Source: 'libs/json/crates/json/src/map.rs', lines 49:54-49:90 -/
+@[reducible]
+def map.search.closure (Q : Type _) := Q
+
+/-- [json::map::search_key::{closure}]
+    Source: 'libs/json/crates/json/src/map.rs', lines 61:54-61:88 -/
+@[reducible]
+def map.search_key.closure := Str
+
+/-- [json::map::find::{closure}]
+    Source: 'libs/json/crates/json/src/map.rs', lines 101:39-101:73 -/
+@[reducible]
+def map.find.closure (Q : Type _) := Q
+
+/-- [json::map::{json::map::Map<alloc::string::String, json::value::Value>}::from_sorted::{closure}]
+    Source: 'libs/json/crates/json/src/map.rs', lines 123:33-123:73 -/
+@[reducible]
+def map.MapStringValue.from_sorted.closure := Unit
+
+/-- [json::map::Either]
+    Source: 'libs/json/crates/json/src/map.rs', lines 329:0-332:1 -/
+@[discriminant isize]
+inductive map.Either (S : Type _) (L : Type _) where
+| Small : S → map.Either S L
+| Large : L → map.Either S L
+
+/-- [json::map::Iter]
+    Source: 'libs/json/crates/json/src/map.rs', lines 373:0-375:2
+    Visibility: public -/
+@[reducible]
+def map.Iter :=
+  map.Either (core.slice.iter.Iter (String × value.Value))
+  (alloc.collections.btree.map.Iter String value.Value)
+
+/-- [json::value::decode::Building]
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 10:0-24:1 -/
+@[discriminant isize]
+inductive value.decode.Building where
+| Array : Bool → Std.Usize → value.decode.Building
+| Object :
+  Bool →
+  Bool →
+  Bool →
+  Option String →
+  Std.Usize →
+  Std.Usize →
+  Option (map.Map String value.Value) →
+  value.decode.Building
+
 /-- [json::stack::Stack]
     Source: 'libs/json/crates/json/src/stack.rs', lines 13:0-17:1 -/
 structure stack.Stack (T : Type _) (INLINE : Std.Usize) where
@@ -296,10 +440,22 @@ structure stack.Stack (T : Type _) (INLINE : Std.Usize) where
   inline : Array (Option T) INLINE
   spill : alloc.vec.Vec T
 
+/-- [json::value::decode::Start]
+    Source: 'libs/json/crates/json/src/value/decode.rs', lines 100:0-103:1 -/
+@[discriminant isize]
+inductive value.decode.Start where
+| Scalar : value.Value → value.decode.Start
+| Open : value.decode.Building → value.decode.Start
+
 /-- [json::stack::{impl core::default::Default for json::stack::Stack<T, INLINE>}::default::{closure}]
     Source: 'libs/json/crates/json/src/stack.rs', lines 23:40-23:48 -/
 @[reducible]
 def stack.DefaultStack.default.closure (T : Type _) (INLINE : Std.Usize) :=
 Unit
+
+/-- [json::ser::next_escape::{closure}]
+    Source: 'libs/json/crates/json/src/ser.rs', lines 62:22-62:40 -/
+@[reducible]
+def ser.next_escape.closure := Std.Usize
 
 end json

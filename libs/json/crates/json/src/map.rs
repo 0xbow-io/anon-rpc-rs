@@ -589,7 +589,7 @@ fn insert_new(
         }
         Repr::Small(entries) => {
             assert!(index <= entries.len(), "an insert index past the entries");
-            entries.insert(index, (key, item));
+            crate::bounded::insert_at(entries, index, (key, item));
             #[cfg(feature = "invariant-checks")]
             assert!(
                 entries.is_sorted_by(|(a, _), (b, _)| a < b),

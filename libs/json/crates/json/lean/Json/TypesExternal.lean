@@ -1,7 +1,8 @@
 /-
 The types the extraction leaves external. `F64` is Lean's float, since Aeneas has none, and a
-`Utf8Error` the length of the longest UTF-8 prefix, which is all it reports here. `Tree`, `Value`
-and `Pools`, which the text parser never reads, are the unit type.
+`Utf8Error` the length of the longest UTF-8 prefix, which is all it reports here. `Tree`, which
+the text parser never reads, is the unit type. A `BTreeMap` is its entries in key order, and its
+iterators and entries what is left of them, as the standard library documents them.
 -/
 module
 public import Aeneas
@@ -21,12 +22,36 @@ abbrev core.str.error.Utf8Error : Type := Std.Usize
 @[rust_type "json::tree::Tree"]
 abbrev tree.Tree : Type := Unit
 
-/-- `Value`: json's document tree, which the decoders of text never build. -/
-@[rust_type "json::value::Value"]
-abbrev value.Value : Type := Unit
+/-- `array::IntoIter`: the elements not yet taken, first first. -/
+@[rust_type "core::array::iter::IntoIter"]
+structure core.array.iter.IntoIter (T : Type _) (N : Std.Usize) where
+  rest : List T
 
-/-- `Pools`: the buffers json keeps for building `Value`s, which the decoders of text never use. -/
-@[rust_type "json::value::decode::Pools"]
-abbrev value.decode.Pools : Type := Unit
+/-- `BTreeMap`: its entries, in the order of their keys, each key once. -/
+@[rust_type "alloc::collections::btree::map::BTreeMap"]
+structure alloc.collections.btree.map.BTreeMap (K : Type _) (V : Type _) (A : Type _) where
+  entries : List (K × V)
+
+/-- `btree_map::Iter`: the entries not yet taken, in key order. -/
+@[rust_type "alloc::collections::btree::map::Iter"]
+structure alloc.collections.btree.map.Iter (K : Type _) (V : Type _) where
+  rest : List (K × V)
+
+/-- `OccupiedEntry`: the map around the entry of `key`, the entries before and after it. -/
+@[rust_type "alloc::collections::btree::map::entry::OccupiedEntry" (mutRegions := #[0])]
+structure alloc.collections.btree.map.entry.OccupiedEntry (K : Type _) (V : Type _) (A : Type _)
+    where
+  before : List (K × V)
+  key : K
+  value : V
+  after : List (K × V)
+
+/-- `VacantEntry`: the map around the place of `key`, which it doesn't hold. -/
+@[rust_type "alloc::collections::btree::map::entry::VacantEntry" (mutRegions := #[0])]
+structure alloc.collections.btree.map.entry.VacantEntry (K : Type _) (V : Type _) (A : Type _)
+    where
+  before : List (K × V)
+  key : K
+  after : List (K × V)
 
 end json
