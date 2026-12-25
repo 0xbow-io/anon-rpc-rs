@@ -843,15 +843,19 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    pub(crate) fn read(&mut self, id: StreamId, bytes: u64) {
+    pub(crate) fn read(&mut self, id: StreamId, bytes: u64) -> bool {
         let Some(stream) = self.streams.map.get_mut(&id) else {
-            return;
+            return false;
         };
         let signals = stream.on_read(bytes);
+        if signals == Signals::default() {
+            return false;
+        }
         let (circ, hop, stream_id) = (stream.circ, usize::from(stream.hop), stream.stream_id);
         if let Err(kind) = self.send_signals(circ, hop, stream_id, signals) {
             self.close_circuit(circ, kind);
         }
+        true
     }
 
     fn put_data(&mut self, id: StreamId, tail: bool, bytes: Vec<u8>) {
