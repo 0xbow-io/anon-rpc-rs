@@ -40,4 +40,34 @@ readonly EXTERNAL_FUNS=(ecc_field.public.MAX_PUBLIC_LIMBS ecc_field.wide.pow_var
   sha2_hmac.sha512.Sha512_256.new sha2_hmac.sha512.Sha512_256.update)
 readonly RELATIVE_SOURCES=true
 
+# The other targets' extractions: the crate has no `#[cfg]`, but it calls ecc-field's
+# `wide::pow_vartime` and sha2-hmac's hashers, which each target compiles from code of its own, so
+# each extraction binds them to those crates' builds for the target (RsaVerify/<N>/FunsExternal.lean):
+# wasm32 with `simd128`, as the browser worker ships it, Android's armv7 and i686, and x86_64, where
+# ecc-field compiles the host's code. Their namespaces are `rsa_verify.wasm32`, `rsa_verify.armv7`,
+# `rsa_verify.i686` and `rsa_verify.x86`, and every type is the host's. Charon's toolchain has no
+# rust-std for armv7 or i686, so cargo builds core and alloc from its rust-src.
+readonly EXTRACTIONS=(Wasm32 Armv7 I686 X86)
+readonly SHARED_TYPES=(asn1.Oid asn1.Integer asn1.SimpleParameters asn1.HashAlgorithm
+  asn1.MaskGenParameters asn1.MaskGenAlgorithm asn1.RsassaPssParams asn1.AlgorithmParameters
+  asn1.AlgorithmIdentifier hash_id.HashId hash_id.Hashes hash_id.Sha2 pkcs1.EncodeError
+  primitive.OutOfRange public_key.PublicKey pss.PssParams pss.Inconsistent public_key.KeyError
+  tls.KeyOid tls.PssScheme x509.PssParamsId verify.representative.closure verify.Refusal
+  x509.UseError x509.SignatureAlgorithm x509.KeyAlgorithm tls.Pkcs1Scheme verify.Output
+  x509.ParamsError x509.AlgorithmError)
+readonly Wasm32_TARGET=wasm32-unknown-unknown
+readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
+readonly Armv7_TARGET=armv7-linux-androideabi
+readonly Armv7_BUILD_STD=core,alloc
+readonly I686_TARGET=i686-linux-android
+readonly I686_BUILD_STD=core,alloc
+readonly X86_TARGET=x86_64-apple-darwin
+for target in Wasm32 Armv7 I686 X86; do
+  eval "readonly ${target}_START_FROM=(\"\${START_FROM[@]}\")"
+  eval "readonly ${target}_CHARON_ARGS=(\"\${CHARON_ARGS[@]}\")"
+  eval "readonly ${target}_HOST_TYPES=(\"\${SHARED_TYPES[@]}\")"
+  eval "readonly ${target}_EXTERNAL_TYPES=(\"\${EXTERNAL_TYPES[@]}\")"
+  eval "readonly ${target}_EXTERNAL_FUNS=(\"\${EXTERNAL_FUNS[@]}\")"
+done
+
 lean_check "$@"
