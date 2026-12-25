@@ -338,17 +338,58 @@ theorem server_hello_retry_spec {inst : provider.Provider P H K E D}
   simp only [ite_true, decoded_ok]
   exact hello_retry_request_spec henv hlaw glaw io hcap hrep msg hw.short hhrr sh b hb hr2 hk hpr
 
+/-- A HelloRetryRequest to a first ClientHello with no place for the shares: a refusal of the
+specification's for a message that doesn't decode, else the client's `unexpected_message`. -/
+theorem server_hello_retry_none {inst : provider.Provider P H K E D}
+    {vinst : verify.Authenticator V P H K E D} {env : handshake.Env P V}
+    (io : connection.Io P H K E D) {w : handshake.WaitServerHello P H K E D} (h : Tls.Spec.Hello)
+    (msg : Slice Std.U8) (hw : Whole msg.val)
+    (hhrr : Tls.Spec.isHelloRetryRequest (bs msg.val) = true)
+    {ch : alloc.vec.Vec Std.U8} (hpr : w.prior = .First ch none) :
+    handshake.server_hello inst vinst w env io msg ⦃ x =>
+      x.2 = io ∧ match x.1 with
+      | .Ok _ => False
+      | .Err e => (∀ fresh, Refused ((Tls.Spec.decoded (Tls.Spec.decodeMessage 2
+          Tls.Spec.decodeServerHelloBody (bs msg.val))).bind fun b =>
+            Tls.Spec.onHelloRetryRequest fresh h (bs msg.val) b) e) ∨ LocalErr e ∨
+          e = .Local .UnexpectedMessage .UnexpectedMessage ⦄ := by
+  have ht := hrr_type hhrr
+  rw [decode_whole 2 _ msg.val hw ht]
+  unfold handshake.server_hello
+  step with body_spec msg hw as ⟨s, hs⟩
+  rw [← hs]
+  step with decode_server_hello_spec s as ⟨r, hd⟩
+  cases r with
+  | Err e =>
+    question
+    refine ⟨by first | rfl | trivial, ?_⟩
+    rcases hd with ⟨de, hx, ha⟩ | ⟨hl, _⟩
+    · exact Or.inl fun _ => ⟨de.alert, by rw [hx]; rfl, ha⟩
+    · exact Or.inr (Or.inl (Or.inl (Or.inl hl)))
+  | Ok sh =>
+  obtain ⟨b, hrun, hb⟩ := hd
+  question
+  obtain ⟨hr1, hr2⟩ := hello_retry ht (hs ▸ hrun)
+  have hbr : Tls.Spec.bytesEq b.random Tls.Spec.helloRetryRequestRandom = true := by
+    rw [← hr1, hhrr]
+  rw [hb.retry, hbr]
+  simp only [ite_true]
+  unfold handshake.hello_retry_request
+  rw [hpr]
+  simp only [WP.spec_ok]
+  simp
+
 /-! ## The states -/
 
 /-- `st` holds the specification's session, with the connection's keys under its secrets. Before
 the ServerHello neither direction is protected. `rs` is the sequence number of the next record the
 client reads, and the client has sealed none since its last change of keys. A handshake has a bounded
 number of messages, which keeps the transcript within the hash's length. -/
-def StateRep (inst : provider.Provider P H K E D)
+def StateRepG (dual : Bool) (inst : provider.Provider P H K E D)
     (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V) (rs : Nat)
     (io : connection.Io P H K E D) (st : handshake.State P H K E D) (s : Tls.Spec.Session) : Prop :=
   match st, s with
-  | .WaitServerHello w, .waitSh h => HelloRep inst Abs env w h ∧ io.out.val.length ≤ outCap ∧
+  | .WaitServerHello w, .waitSh h => HelloRepG dual inst Abs env w h ∧ io.out.val.length ≤ outCap ∧
       io.read = none ∧ io.write = none
   | .WaitEncryptedExtensions k, .waitEe n => (NegRep Abs env k n ∧ n.messages.length ≤ 4) ∧
       Live inst n.suite io n.serverHs n.clientHs rs 0
@@ -364,6 +405,42 @@ def StateRep (inst : provider.Provider P H K E D)
   | .Connected c, .connected e => EstRep env c e ∧
       Live inst e.suite io e.serverApp e.clientApp rs 0
   | _, _ => False
+
+/-- `StateRepG` of the TLS 1.3 client. -/
+abbrev StateRep (inst : provider.Provider P H K E D)
+    (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V) (rs : Nat)
+    (io : connection.Io P H K E D) (st : handshake.State P H K E D) (s : Tls.Spec.Session) : Prop :=
+  StateRepG false inst Abs env rs io st s
+
+/-- A HelloRetryRequest to a client in `WAIT_SH` that has had none. -/
+def HrrAt (s : Tls.Spec.Session) (msg : ByteArray) : Prop :=
+  (∃ h, s = .waitSh h ∧ h.retry = none) ∧ Tls.Spec.isHelloRetryRequest msg = true
+
+/-- The specification's refusal of `msg` in `s` for every key, and for the dual client (`dual`)
+its `unexpected_message` for a HelloRetryRequest that reaches its TLS 1.3 state after a first
+ClientHello that state didn't encode. -/
+@[reducible] def RefusedD : Bool → Tls.Spec.ClientConfig Pk → Tls.Spec.Session → ByteArray →
+    error.Error → Prop
+  | false, cfg, s, msg, e => ∀ fresh, Refused (Tls.Spec.clientStep cfg fresh s msg) e
+  | true, cfg, s, msg, e => (∀ fresh, Refused (Tls.Spec.clientStep cfg fresh s msg) e) ∨
+      HrrAt s msg ∧ e = .Local .UnexpectedMessage .UnexpectedMessage
+
+theorem RefusedD.of {dual : Bool} {cfg : Tls.Spec.ClientConfig Pk} {s : Tls.Spec.Session}
+    {msg : ByteArray} {e : error.Error}
+    (h : ∀ fresh, Refused (Tls.Spec.clientStep cfg fresh s msg) e) : RefusedD dual cfg s msg e := by
+  cases dual
+  · exact h
+  · exact Or.inl h
+
+theorem RefusedD.elim {dual : Bool} {cfg : Tls.Spec.ClientConfig Pk} {s : Tls.Spec.Session}
+    {msg : ByteArray} {e : error.Error} (h : RefusedD dual cfg s msg e) :
+    (∀ fresh, Refused (Tls.Spec.clientStep cfg fresh s msg) e) ∨
+      dual = true ∧ HrrAt s msg ∧ e = .Local .UnexpectedMessage .UnexpectedMessage := by
+  cases dual
+  · exact Or.inl h
+  · rcases h with h | h
+    · exact Or.inl h
+    · exact Or.inr ⟨rfl, h⟩
 
 /-- The next record's sequence number once a message has led to `s`: section 5.3 restarts it when
 the keys change, which the ServerHello and the server's Finished do. -/
@@ -384,7 +461,7 @@ def Output (s : Tls.Spec.Session) (sent : List ByteArray) (ccs : Bool) (o : Byte
   | _, _ => False
 
 /-- What the client's transition gives. -/
-def HandleOk (inst : provider.Provider P H K E D)
+def HandleOkG (dual : Bool) (inst : provider.Provider P H K E D)
     (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
     (cfg : Tls.Spec.ClientConfig Pk) (rs : Nat)
     (io : connection.Io P H K E D) (s : Tls.Spec.Session) (msg : ByteArray)
@@ -392,10 +469,18 @@ def HandleOk (inst : provider.Provider P H K E D)
     Prop :=
   x.2.out.val.length ≤ outCap ∧ match x.1 with
   | .Ok st => ∃ fresh s' sent o, Tls.Spec.clientStep cfg fresh s msg = .ok (s', sent) ∧
-      StateRep inst Abs env (seqAfter s' rs) x.2 st s' ∧
+      StateRepG dual inst Abs env (seqAfter s' rs) x.2 st s' ∧
       bs x.2.out.val = bs io.out.val ++ o ∧ Output s sent io.ccs_sent o
-  | .Err e => ((∀ fresh, Refused (Tls.Spec.clientStep cfg fresh s msg) e) ∧ x.2 = io) ∨
-      LocalErr e ∧ Keyed inst x.2
+  | .Err e => (RefusedD dual cfg s msg e ∧ x.2 = io) ∨ LocalErr e ∧ Keyed inst x.2
+
+/-- `HandleOkG` of the TLS 1.3 client. -/
+abbrev HandleOk (inst : provider.Provider P H K E D)
+    (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
+    (cfg : Tls.Spec.ClientConfig Pk) (rs : Nat)
+    (io : connection.Io P H K E D) (s : Tls.Spec.Session) (msg : ByteArray)
+    (x : core.result.Result (handshake.State P H K E D) error.Error × connection.Io P H K E D) :
+    Prop :=
+  HandleOkG false inst Abs env cfg rs io s msg x
 
 theorem refused_bind {α β : Type} {x : Except Tls.Spec.AlertDescription α}
     {f : α → Except Tls.Spec.AlertDescription β} {e : error.Error} (h : Refused x e) :
@@ -433,13 +518,13 @@ theorem admitted {s : Tls.Spec.Session} {msg : ByteArray} {q : Tls.Spec.ClientSt
       split_ifs at h <;>
         cases s <;> simp [Tls.Spec.Session.state, specRecv, Tls.Spec.next, *] at h ⊢
 
-theorem phase_spec {inst : provider.Provider P H K E D}
+theorem phase_spec {dual : Bool} {inst : provider.Provider P H K E D}
     {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V} {rs : Nat}
     {io : connection.Io P H K E D} {st : handshake.State P H K E D} {s : Tls.Spec.Session}
-    (h : StateRep inst Abs env rs io st s) :
+    (h : StateRepG dual inst Abs env rs io st s) :
     handshake.State.phase inst st ⦃ p => absPhase p = s.state ⦄ := by
   unfold handshake.State.phase
-  cases st <;> cases s <;> simp only [StateRep] at h <;>
+  cases st <;> cases s <;> simp only [StateRepG] at h <;>
     simp only [WP.spec_ok, absPhase, Tls.Spec.Session.state]
   rename_i w hl
   have hp := h.1.prior
@@ -549,21 +634,22 @@ theorem Live.keyed {inst : provider.Provider P H K E D} {s : Tls.Spec.CipherSuit
   exact keyed_some hwr hiv hp
 
 /-- A step that queues nothing. -/
-theorem handle_quiet {α : Type} {inst : provider.Provider P H K E D}
+theorem handle_quiet {α : Type} {dual : Bool} {inst : provider.Provider P H K E D}
     {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     {cfg : Tls.Spec.ClientConfig Pk} {rs : Nat}
     {io : connection.Io P H K E D} (hcap : io.out.val.length ≤ outCap) (hkey : Keyed inst io)
     {s : Tls.Spec.Session} {msg : ByteArray} {X : Except Tls.Spec.AlertDescription α} {f : α → Tls.Spec.Session}
     (hstep : ∀ fresh, Tls.Spec.clientStep cfg fresh s msg = X.bind fun a => .ok (f a, []))
     {rel : handshake.State P H K E D → α → Prop}
-    (hrel : ∀ st a, X = .ok a → rel st a → StateRep inst Abs env (seqAfter (f a) rs) io st (f a))
+    (hrel : ∀ st a, X = .ok a → rel st a →
+      StateRepG dual inst Abs env (seqAfter (f a) rs) io st (f a))
     {r : core.result.Result (handshake.State P H K E D) error.Error} (h : Steps rel X r) :
-    HandleOk inst Abs env cfg rs io s msg (r, io) := by
+    HandleOkG dual inst Abs env cfg rs io s msg (r, io) := by
   refine ⟨hcap, ?_⟩
   cases r with
   | Err e =>
     rcases h with h | h
-    · exact Or.inl ⟨fun fresh => by rw [hstep]; exact refused_bind h, rfl⟩
+    · exact Or.inl ⟨RefusedD.of fun fresh => by rw [hstep]; exact refused_bind h, rfl⟩
     · exact Or.inr ⟨h, hkey⟩
   | Ok st =>
     obtain ⟨a, rfl, ha⟩ := h
@@ -582,19 +668,20 @@ theorem finished_sends {n : Tls.Spec.Negotiated} {m f : ByteArray}
     | split at h
   all_goals (cases h; simp)
 
-theorem dispatch_spec {inst : provider.Provider P H K E D}
+theorem dispatch_spec {dual : Bool} {inst : provider.Provider P H K E D}
     {vinst : verify.Authenticator V P H K E D}
     {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     {cfg : Tls.Spec.ClientConfig Pk}
     (law : Laws inst vinst Abs env cfg) {rs : Nat} {io : connection.Io P H K E D}
-    {st : handshake.State P H K E D} {s : Tls.Spec.Session} (hs : StateRep inst Abs env rs io st s)
+    {st : handshake.State P H K E D} {s : Tls.Spec.Session}
+    (hs : StateRepG dual inst Abs env rs io st s)
     (msg : Slice Std.U8) (hw : Whole msg.val) {q : Tls.Spec.ClientState}
     (hq : specRecv s.state (recvOf (bs msg.val)) = .ok q) :
     handshake.State.dispatch inst vinst st env io msg ⦃ x =>
-      HandleOk inst Abs env cfg rs io s (bs msg.val) x ⦄ := by
+      HandleOkG dual inst Abs env cfg rs io s (bs msg.val) x ⦄ := by
   have hadm := admitted hq
   unfold handshake.State.dispatch
-  cases st <;> cases s <;> simp only [StateRep] at hs
+  cases st <;> cases s <;> simp only [StateRepG] at hs
   case WaitServerHello.waitSh w h =>
     obtain ⟨hrep, hcap, hr, hwr⟩ := hs
     obtain ⟨ht, hone⟩ := hadm
@@ -609,7 +696,7 @@ theorem dispatch_spec {inst : provider.Provider P H K E D}
       cases r with
       | Err e =>
         rcases q3 with q3 | q3
-        · exact Or.inl ⟨fun fresh => by
+        · exact Or.inl ⟨RefusedD.of fun fresh => by
             rw [step_hello cfg fresh _ ht hhrr]; exact refused_bind q3.1, q3.2⟩
         · exact Or.inr ⟨q3.1, hkey.of_write q3.2⟩
       | Ok st =>
@@ -628,19 +715,44 @@ theorem dispatch_spec {inst : provider.Provider P H K E D}
       cases hpr : w.prior with
       | Retried t r => rw [hpr] at hp; obtain ⟨_, _, h1, -⟩ := hp; rw [hret] at h1; cases h1
       | First ch a =>
-      apply WP.spec_mono (server_hello_retry_spec law.envOk law.hash law.gen io hcap hrep msg hw hhrr hpr)
+      by_cases hc : FirstShares env w h ch a
+      swap
+      · have ha : dual = true ∧ a = none := by
+          have hf := hrep.first ch a hpr
+          cases dual
+          · exact absurd hf hc
+          · rcases hf with hf | hf
+            · exact ⟨rfl, hf⟩
+            · exact absurd hf hc
+        obtain ⟨rfl, rfl⟩ := ha
+        apply WP.spec_mono (server_hello_retry_none (vinst := vinst) (env := env) io h msg hw hhrr hpr)
+        rintro ⟨r, io'⟩ ⟨rfl, q⟩
+        refine ⟨hcap, ?_⟩
+        cases r with
+        | Ok _ => exact q.elim
+        | Err e =>
+          rcases q with q | q | q
+          · exact Or.inl ⟨Or.inl fun fresh => by
+              rw [step_retry cfg fresh _ hhrr hret]; exact refused_bind (q fresh), rfl⟩
+          · exact Or.inr ⟨q, hkey⟩
+          · exact Or.inl ⟨Or.inr ⟨⟨⟨h, rfl, hret⟩, hhrr⟩, q⟩, rfl⟩
+      have hrep0 : HelloRep inst Abs env w h := hrep.committed fun ch' sa' hp' => by
+        rw [hpr] at hp'; cases hp'; exact hc
+      apply WP.spec_mono (server_hello_retry_spec law.envOk law.hash law.gen io hcap hrep0 msg hw hhrr hpr)
       rintro ⟨r, io'⟩ ⟨q1, q2, q3, q4⟩
       refine ⟨q1, ?_⟩
       cases r with
       | Err e =>
         rcases q4 with q4 | q4
-        · exact Or.inl ⟨fun fresh => by
+        · exact Or.inl ⟨RefusedD.of fun fresh => by
             rw [step_retry cfg fresh _ hhrr hret]; exact refused_bind (q4.1 fresh), q4.2⟩
         · exact Or.inr ⟨q4, hkey.of_write q3⟩
       | Ok st =>
         obtain ⟨fresh, h', w', hx, rfl, hrep', ch2, r, hl, hrec, hout⟩ := q4
         refine ⟨fresh, .waitSh h', h'.messages.getLast?.toList, ccsRecord io.ccs_sent ++ r, ?_,
-          ⟨hrep', q1, ?_, ?_⟩, ?_, ?_⟩
+          ⟨⟨hrep'.bounds, hrep'.offer, hrep'.shares, hrep'.prior, fun ch sa hp =>
+            by cases dual; exact hrep'.first ch sa hp; exact Or.inr (hrep'.first ch sa hp)⟩,
+            q1, ?_, ?_⟩, ?_, ?_⟩
         · rw [step_retry cfg fresh _ hhrr hret]
           exact (congrArg (Except.bind · _) hx)
         · rw [← hr]; exact q2
@@ -697,7 +809,7 @@ theorem dispatch_spec {inst : provider.Provider P H K E D}
     cases r with
     | Err e =>
       rcases q2 with q2 | q2
-      · exact Or.inl ⟨fun fresh => by
+      · exact Or.inl ⟨RefusedD.of fun fresh => by
           rw [step_finished cfg fresh _ hadm]; exact refused_bind q2.1, q2.2⟩
       · exact Or.inr q2
     | Ok st =>
@@ -716,20 +828,21 @@ theorem dispatch_spec {inst : provider.Provider P H K E D}
         · rename_i h1 _ _; exact (h1 n rfl).elim
   case Connected.connected c e =>
     simp only [error.Error.unexpected, bind_ok, WP.spec_ok]
-    exact ⟨hs.2.cap, Or.inl ⟨fun fresh =>
+    exact ⟨hs.2.cap, Or.inl ⟨RefusedD.of fun fresh =>
       ⟨.unexpectedMessage, step_other cfg fresh _ _ trivial, rfl⟩, rfl⟩⟩
 
 /-- `State::handle` is `Tls.Spec.clientStep`. -/
-theorem handle_spec {inst : provider.Provider P H K E D}
+theorem handle_spec {dual : Bool} {inst : provider.Provider P H K E D}
     {vinst : verify.Authenticator V P H K E D}
     {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     {cfg : Tls.Spec.ClientConfig Pk}
     (law : Laws inst vinst Abs env cfg) {rs : Nat} {io : connection.Io P H K E D}
     (hcap : io.out.val.length ≤ outCap)
-    {st : handshake.State P H K E D} {s : Tls.Spec.Session} (hs : StateRep inst Abs env rs io st s)
+    {st : handshake.State P H K E D} {s : Tls.Spec.Session}
+    (hs : StateRepG dual inst Abs env rs io st s)
     (msg : Slice Std.U8) (hw : Whole msg.val) :
     handshake.State.handle inst vinst st env io msg ⦃ x =>
-      HandleOk inst Abs env cfg rs io s (bs msg.val) x ⦄ := by
+      HandleOkG dual inst Abs env cfg rs io s (bs msg.val) x ⦄ := by
   unfold handshake.State.handle
   step with phase_spec hs as ⟨p, hp⟩
   step with received_spec msg hw.header as ⟨r, hr⟩
@@ -739,7 +852,7 @@ theorem handle_spec {inst : provider.Provider P H K E D}
   | Err e =>
     obtain ⟨a, ha, hea⟩ := hr1
     question
-    exact ⟨hcap, Or.inl ⟨fun fresh => ⟨a, step_refuses cfg fresh _ s a ha, hea⟩, rfl⟩⟩
+    exact ⟨hcap, Or.inl ⟨RefusedD.of fun fresh => ⟨a, step_refuses cfg fresh _ s a ha, hea⟩, rfl⟩⟩
   | Ok val =>
   question
   step with dispatch_spec law hs msg hw hr1 as ⟨r2, io1, hx⟩

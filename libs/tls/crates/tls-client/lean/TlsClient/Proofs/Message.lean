@@ -21,41 +21,49 @@ variable {P V H K E D Pk : Type}
 
 /-- `StateRep` for a connection that may have protected records since its last change of keys:
 `ws` is the sequence number of the next. During the handshake the client has sent none. -/
-def Holds (inst : provider.Provider P H K E D)
+def HoldsG (dual : Bool) (inst : provider.Provider P H K E D)
     (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V) (rs ws : Nat)
     (io : connection.Io P H K E D) (st : handshake.State P H K E D) (s : Tls.Spec.Session) : Prop :=
   match s with
   | .connected e => ∃ c, st = .Connected c ∧ EstRep env c e ∧
       Live inst e.suite io e.serverApp e.clientApp rs ws
-  | s => ws = 0 ∧ StateRep inst Abs env rs io st s
+  | s => ws = 0 ∧ StateRepG dual inst Abs env rs io st s
+
+/-- `HoldsG` of the TLS 1.3 client. -/
+abbrev Holds (inst : provider.Provider P H K E D)
+    (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V) (rs ws : Nat)
+    (io : connection.Io P H K E D) (st : handshake.State P H K E D) (s : Tls.Spec.Session) : Prop :=
+  HoldsG false inst Abs env rs ws io st s
 
 section
-variable {inst : provider.Provider P H K E D} {Abs : suite.HashAlg → List Std.U8 → H → Prop}
+variable {dual : Bool} {inst : provider.Provider P H K E D}
+  {Abs : suite.HashAlg → List Std.U8 → H → Prop}
   {env : handshake.Env P V} {rs ws : Nat} {io : connection.Io P H K E D}
   {st : handshake.State P H K E D} {s : Tls.Spec.Session}
 
-theorem holds_of_state (h : StateRep inst Abs env rs io st s) : Holds inst Abs env rs 0 io st s := by
+theorem holds_of_state (h : StateRepG dual inst Abs env rs io st s) :
+    HoldsG dual inst Abs env rs 0 io st s := by
   cases s with
   | connected e =>
-    cases st <;> simp only [StateRep] at h
+    cases st <;> simp only [StateRepG] at h
     exact ⟨_, rfl, h⟩
   | _ => exact ⟨rfl, h⟩
 
-theorem holds_cap (h : Holds inst Abs env rs ws io st s) : io.out.val.length ≤ outCap := by
-  cases s <;> simp only [Holds] at h
+theorem holds_cap (h : HoldsG dual inst Abs env rs ws io st s) : io.out.val.length ≤ outCap := by
+  cases s <;> simp only [HoldsG] at h
   case connected => obtain ⟨_, -, -, h⟩ := h; exact h.cap
   all_goals
     obtain ⟨-, h⟩ := h
-    cases st <;> simp only [StateRep] at h
+    cases st <;> simp only [StateRepG] at h
   · exact h.2.1
   all_goals exact h.2.cap
 
-theorem holds_write (h : Holds inst Abs env rs ws io st s) : WriteRep inst s ws io := by
-  cases s <;> simp only [Holds] at h
+theorem holds_write (h : HoldsG dual inst Abs env rs ws io st s) : WriteRep inst s ws io := by
+  cases s <;> simp only [HoldsG] at h
   case connected => obtain ⟨_, -, -, h⟩ := h; exact h.write
   all_goals
     obtain ⟨rfl, h⟩ := h
-    cases st <;> simp only [StateRep] at h
+    cases st <;> simp only [StateRepG] at h
   · exact h.2.2.2
   all_goals exact h.2.write
 
@@ -69,7 +77,7 @@ theorem write_keyed (h : WriteRep inst s ws io) : Keyed inst io := by
     obtain ⟨w', hw', k, -, hiv, hp⟩ := h
     exact keyed_some hw' hiv hp w hw
 
-theorem holds_keyed (h : Holds inst Abs env rs ws io st s) : Keyed inst io :=
+theorem holds_keyed (h : HoldsG dual inst Abs env rs ws io st s) : Keyed inst io :=
   write_keyed (holds_write h)
 
 /-- Section 5.3's restart of the sequence number, read from the message: the types that change
@@ -77,8 +85,8 @@ the keys lead to `WAIT_EE`, where the ServerHello's keys start, or to `CONNECTED
 theorem seq_after {cfg : Tls.Spec.ClientConfig Pk}
     {fresh : Tls.Spec.NamedGroup → Tls.Spec.ClientKey} {s' : Tls.Spec.Session} {msg : ByteArray}
     {sent : List ByteArray} (hs : Tls.Spec.clientStep cfg fresh s msg = .ok (s', sent))
-    (h : StateRep inst Abs env (seqAfter s' rs) io st s') :
-    StateRep inst Abs env (if Tls.Spec.endsRecord msg then 0 else rs) io st s' := by
+    (h : StateRepG dual inst Abs env (seqAfter s' rs) io st s') :
+    StateRepG dual inst Abs env (if Tls.Spec.endsRecord msg then 0 else rs) io st s' := by
   have h1 := step_state cfg fresh msg s s' sent hs
   have h2 := admitted h1
   have h3 := refuse_alert (s := s.state) (m := recvOf msg) (a := .unexpectedMessage)
@@ -93,7 +101,7 @@ theorem seq_after {cfg : Tls.Spec.ClientConfig Pk}
       rw [recv_hrr _ hr] at h1
       cases s' <;> cases hq : hl.retry <;>
         simp [Tls.Spec.Session.state, specRecv, Tls.Spec.next, hq] at h1
-      cases st <;> simp only [StateRep] at h ⊢
+      cases st <;> simp only [StateRepG] at h ⊢
       exact h
     | false =>
       rw [recv_hello _ hr ht] at h1
@@ -148,9 +156,23 @@ theorem splits_spec (t : Std.U8) (last : Bool) (msg : List Std.U8) (h : 0 < msg.
   cases last <;> simp <;> split <;> simp_all
   split <;> simp_all
 
+/-- The specification refuses `msg` in `s` with `a`, and for the dual client (`dual`) also a
+HelloRetryRequest with `unexpected_message` (`HrrAt`). -/
+@[reducible] def RefusesMessageD : Bool → Tls.Spec.ClientConfig Pk → Tls.Spec.Session →
+    ByteArray → Tls.Spec.AlertDescription → Prop
+  | false, cfg, s, msg, a => Tls.Spec.RefusesMessage cfg s msg a
+  | true, cfg, s, msg, a => Tls.Spec.RefusesMessage cfg s msg a ∨ HrrAt s msg ∧ a = .unexpectedMessage
+
+theorem RefusesMessageD.of {dual : Bool} {cfg : Tls.Spec.ClientConfig Pk} {s : Tls.Spec.Session}
+    {msg : ByteArray} {a : Tls.Spec.AlertDescription} (h : Tls.Spec.RefusesMessage cfg s msg a) :
+    RefusesMessageD dual cfg s msg a := by
+  cases dual
+  · exact h
+  · exact Or.inl h
+
 /-- What `message` gives. The connection changes only in its state, keys and output. A refusal of
 the specification leaves the keys and the output as they were. -/
-def MessageOk (inst : provider.Provider P H K E D)
+def MessageOkG (dual : Bool) (inst : provider.Provider P H K E D)
     (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
     (cfg : Tls.Spec.ClientConfig Pk) (rs : Nat)
     (self : connection.Connection P H K E D) (s : Tls.Spec.Session) (msg : ByteArray) (last : Bool)
@@ -160,21 +182,29 @@ def MessageOk (inst : provider.Provider P H K E D)
   | .Ok _ => (Tls.Spec.endsRecord msg = true → last = true) ∧
       (∃ o, bs x.2.io.out.val = bs self.io.out.val ++ o) ∧
       ∃ st' s' ws', x.2.phase = .Live st' ∧ Tls.Spec.Takes cfg s msg s' ∧ ws' ≤ keyUpdateAfter ∧
-        Holds inst Abs env (if Tls.Spec.endsRecord msg then 0 else rs) ws' x.2.io st' s'
-  | .Err e => ((∃ a, errAlert e = some a ∧ (Tls.Spec.RefusesMessage cfg s msg a ∨
+        HoldsG dual inst Abs env (if Tls.Spec.endsRecord msg then 0 else rs) ws' x.2.io st' s'
+  | .Err e => ((∃ a, errAlert e = some a ∧ (RefusesMessageD dual cfg s msg a ∨
         last = false ∧ Tls.Spec.endsRecord msg = true ∧ a = .unexpectedMessage)) ∧
       x.2.io = self.io) ∨ LocalErr e ∧ Keyed inst x.2.io
 
-theorem message_spec {inst : provider.Provider P H K E D}
+/-- `MessageOkG` of the TLS 1.3 client. -/
+abbrev MessageOk (inst : provider.Provider P H K E D)
+    (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
+    (cfg : Tls.Spec.ClientConfig Pk) (rs : Nat)
+    (self : connection.Connection P H K E D) (s : Tls.Spec.Session) (msg : ByteArray) (last : Bool)
+    (x : core.result.Result Unit error.Error × connection.Connection P H K E D) : Prop :=
+  MessageOkG false inst Abs env cfg rs self s msg last x
+
+theorem message_spec {dual : Bool} {inst : provider.Provider P H K E D}
     {vinst : verify.Authenticator V P H K E D}
     {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     {cfg : Tls.Spec.ClientConfig Pk}
     (law : Laws inst vinst Abs env cfg) (self : connection.Connection P H K E D)
     {st : handshake.State P H K E D} (hph : self.phase = .Live st) {s : Tls.Spec.Session}
-    {rs ws : Nat} (hs : Holds inst Abs env rs ws self.io st s) (hws : ws ≤ keyUpdateAfter)
+    {rs ws : Nat} (hs : HoldsG dual inst Abs env rs ws self.io st s) (hws : ws ≤ keyUpdateAfter)
     (msg : Slice Std.U8) (hw : Whole msg.val) (last : Bool) :
     connection.Connection.message inst vinst self env msg last ⦃ x =>
-      MessageOk inst Abs env cfg rs self s (bs msg.val) last x ⦄ := by
+      MessageOkG dual inst Abs env cfg rs self s (bs msg.val) last x ⦄ := by
   have h4 := hw.header
   have hcap := holds_cap hs
   unfold connection.Connection.message
@@ -205,21 +235,21 @@ theorem message_spec {inst : provider.Provider P H K E D}
         question
         refine ⟨by rw [p1], p2, ?_⟩
         rcases p4 with ⟨⟨a, h1, h2⟩, h3⟩ | h
-        · exact Or.inl ⟨⟨a, h2, Or.inl h1⟩, h3⟩
+        · exact Or.inl ⟨⟨a, h2, Or.inl (RefusesMessageD.of h1)⟩, h3⟩
         · exact Or.inr h
       | Ok c' =>
         obtain ⟨e', ws', q1, q2, q3, q4⟩ := p4
         question
         refine ⟨by rw [p1], p2, hlast, ⟨o, po⟩, _, .connected e', ws', rfl, q1, q3, c', rfl, q2, q4⟩
     | _ => exact hs.2.elim
-  · have hsr : ws = 0 ∧ StateRep inst Abs env rs self.io st s := by
+  · have hsr : ws = 0 ∧ StateRepG dual inst Abs env rs self.io st s := by
       cases s with
       | connected e => obtain ⟨c, h, -⟩ := hs; exact (hc ⟨c, h⟩).elim
       | _ => exact hs
     obtain ⟨rfl, hsr⟩ := hsr
     have hnc : ∀ e, s ≠ .connected e := by
       rintro e rfl
-      cases st <;> simp only [StateRep] at hsr
+      cases st <;> simp only [StateRepG] at hsr
       exact hc ⟨_, rfl⟩
     have key : (do
         let (r, i1) ← handshake.State.handle inst vinst st env self.io msg
@@ -234,7 +264,7 @@ theorem message_spec {inst : provider.Provider P H K E D}
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
               Unit (core.convert.FromSame error.Error) residual
           ok (r1, { self with phase := connection.Phase.Closed, io := i1 })) ⦃ x =>
-        MessageOk inst Abs env cfg rs self s (bs msg.val) last x ⦄ := by
+        MessageOkG dual inst Abs env cfg rs self s (bs msg.val) last x ⦄ := by
       step with handle_spec law hcap hsr msg hw as ⟨r, io1, hx⟩
       obtain ⟨p1, p2⟩ := hx
       cases r with
@@ -242,14 +272,16 @@ theorem message_spec {inst : provider.Provider P H K E D}
         question
         refine ⟨rfl, p1, ?_⟩
         rcases p2 with ⟨h1, h2⟩ | h
-        · obtain ⟨a, -, ha⟩ := h1 fun _ => ⟨ByteArray.empty, ByteArray.empty⟩
-          refine Or.inl ⟨⟨a, ha, Or.inl ?_⟩, h2⟩
-          cases s with
-          | connected e => exact (hnc e rfl).elim
-          | _ =>
-            intro fresh
-            obtain ⟨a', h1, ha'⟩ := h1 fresh
-            rw [ha] at ha'; cases ha'; exact h1
+        · rcases RefusedD.elim h1 with h1 | ⟨rfl, hh, rfl⟩
+          · obtain ⟨a, -, ha⟩ := h1 fun _ => ⟨ByteArray.empty, ByteArray.empty⟩
+            refine Or.inl ⟨⟨a, ha, Or.inl (RefusesMessageD.of ?_)⟩, h2⟩
+            cases s with
+            | connected e => exact (hnc e rfl).elim
+            | _ =>
+              intro fresh
+              obtain ⟨a', h1, ha'⟩ := h1 fresh
+              rw [ha] at ha'; cases ha'; exact h1
+          · exact Or.inl ⟨⟨.unexpectedMessage, rfl, Or.inl (Or.inr ⟨hh, rfl⟩)⟩, h2⟩
         · exact Or.inr h
       | Ok st' =>
         obtain ⟨fresh, s', sent, o, h1, h2, h3, -⟩ := p2
@@ -268,27 +300,40 @@ def Own (e : error.Error) : Prop := LocalErr e ∨ ∃ b, e = .Bound .Unexpected
 
 /-- The connection in the middle of a record's messages is the specification's: `out` is the
 output before the record. -/
-def Amid (inst : provider.Provider P H K E D)
+def AmidG (dual : Bool) (inst : provider.Provider P H K E D)
     (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
     (cfg : Tls.Spec.ClientConfig Pk) (c0 : Tls.Spec.Connection)
     (out : ByteArray) (x : connection.Connection P H K E D) (c : Tls.Spec.Connection) : Prop :=
   Tls.Spec.Reads cfg c0 c ∧ (∃ o, bs x.io.out.val = out ++ o) ∧
     ∃ st ws, x.phase = .Live st ∧ ws ≤ keyUpdateAfter ∧
-      Holds inst Abs env c.seq ws x.io st c.session
+      HoldsG dual inst Abs env c.seq ws x.io st c.session
+
+/-- `AmidG` of the TLS 1.3 client. -/
+abbrev Amid (inst : provider.Provider P H K E D)
+    (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
+    (cfg : Tls.Spec.ClientConfig Pk) (c0 : Tls.Spec.Connection)
+    (out : ByteArray) (x : connection.Connection P H K E D) (c : Tls.Spec.Connection) : Prop :=
+  AmidG false inst Abs env cfg c0 out x c
 
 /-- The specification refuses the next message after the ones it took, and the connection still
 writes under the keys of the session that refuses. -/
-def RefusedAfter (inst : provider.Provider P H K E D)
+def RefusedAfterG (dual : Bool) (inst : provider.Provider P H K E D)
     (cfg : Tls.Spec.ClientConfig Pk) (c0 : Tls.Spec.Connection)
     (out : ByteArray) (x : connection.Connection P H K E D) (e : error.Error) : Prop :=
   ∃ c msg rest a ws o, Tls.Spec.Reads cfg c0 c ∧ c.pending = msg ++ rest ∧
     Tls.Spec.IsMessage msg ∧ errAlert e = some a ∧
-    (Tls.Spec.RefusesMessage cfg c.session msg a ∨
+    (RefusesMessageD dual cfg c.session msg a ∨
       rest ≠ ByteArray.empty ∧ Tls.Spec.endsRecord msg = true ∧ a = .unexpectedMessage) ∧
     ws ≤ keyUpdateAfter ∧ WriteRep inst c.session ws x.io ∧ bs x.io.out.val = out ++ o
 
+/-- `RefusedAfterG` of the TLS 1.3 client. -/
+abbrev RefusedAfter (inst : provider.Provider P H K E D)
+    (cfg : Tls.Spec.ClientConfig Pk) (c0 : Tls.Spec.Connection)
+    (out : ByteArray) (x : connection.Connection P H K E D) (e : error.Error) : Prop :=
+  RefusedAfterG false inst cfg c0 out x e
+
 /-- What `messages` gives on the handshake octets `hs`. -/
-def MessagesOk (inst : provider.Provider P H K E D)
+def MessagesOkG (dual : Bool) (inst : provider.Provider P H K E D)
     (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
     (cfg : Tls.Spec.ClientConfig Pk) (c0 : Tls.Spec.Connection)
     (self : connection.Connection P H K E D) (hs : List Std.U8)
@@ -297,20 +342,28 @@ def MessagesOk (inst : provider.Provider P H K E D)
   match x.1 with
   | .Ok n => n.val ≤ hs.length ∧ hs.length - n.val < 4 + 65535 ∧ ∃ c,
       c.pending = bs (hs.drop n.val) ∧ Tls.Spec.IsPartial c.pending ∧
-      Amid inst Abs env cfg c0 (bs self.io.out.val) x.2 c
-  | .Err e => RefusedAfter inst cfg c0 (bs self.io.out.val) x.2 e ∨ Own e ∧ Keyed inst x.2.io
+      AmidG dual inst Abs env cfg c0 (bs self.io.out.val) x.2 c
+  | .Err e => RefusedAfterG dual inst cfg c0 (bs self.io.out.val) x.2 e ∨ Own e ∧ Keyed inst x.2.io
 
-theorem counted_spec {inst : provider.Provider P H K E D}
+/-- `MessagesOkG` of the TLS 1.3 client. -/
+abbrev MessagesOk (inst : provider.Provider P H K E D)
+    (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
+    (cfg : Tls.Spec.ClientConfig Pk) (c0 : Tls.Spec.Connection)
+    (self : connection.Connection P H K E D) (hs : List Std.U8)
+    (x : core.result.Result Std.Usize error.Error × connection.Connection P H K E D) : Prop :=
+  MessagesOkG false inst Abs env cfg c0 self hs x
+
+theorem counted_spec {dual : Bool} {inst : provider.Provider P H K E D}
     {vinst : verify.Authenticator V P H K E D}
     {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     {cfg : Tls.Spec.ClientConfig Pk}
     (law : Laws inst vinst Abs env cfg) (self : connection.Connection P H K E D)
     {st : handshake.State P H K E D} (hph : self.phase = .Live st) {s : Tls.Spec.Session}
-    {rs ws : Nat} (hs : Holds inst Abs env rs ws self.io st s) (hws : ws ≤ keyUpdateAfter)
+    {rs ws : Nat} (hs : HoldsG dual inst Abs env rs ws self.io st s) (hws : ws ≤ keyUpdateAfter)
     (n : Std.Usize) (msg : Slice Std.U8) (hw : Whole msg.val) (last : Bool) :
     connection.Connection.counted inst
       (handshake.Env.Insts.Tls_clientConnectionOnMessageConnection inst vinst) self env n msg last
-      ⦃ x => MessageOk inst Abs env cfg rs self s (bs msg.val) last x ∨
+      ⦃ x => MessageOkG dual inst Abs env cfg rs self s (bs msg.val) last x ∨
         ∃ b, x = (.Err (.Bound .UnexpectedMessage b), self) ⦄ := by
   unfold connection.Connection.counted
   split
@@ -326,17 +379,17 @@ theorem bs_ne_empty {l : List Std.U8} (h : 0 < l.length) : bs l ≠ ByteArray.em
 
 theorem bs_nil : bs [] = ByteArray.empty := rfl
 
-theorem messages_spec {inst : provider.Provider P H K E D}
+theorem messages_spec {dual : Bool} {inst : provider.Provider P H K E D}
     {vinst : verify.Authenticator V P H K E D}
     {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     {cfg : Tls.Spec.ClientConfig Pk}
     (law : Laws inst vinst Abs env cfg) (self : connection.Connection P H K E D)
     {st : handshake.State P H K E D} (hph : self.phase = .Live st) (c0 : Tls.Spec.Connection)
-    {ws : Nat} (h0 : Holds inst Abs env c0.seq ws self.io st c0.session) (hws : ws ≤ keyUpdateAfter)
-    (hs : Slice Std.U8) (hp : c0.pending = bs hs.val) :
+    {ws : Nat} (h0 : HoldsG dual inst Abs env c0.seq ws self.io st c0.session)
+    (hws : ws ≤ keyUpdateAfter) (hs : Slice Std.U8) (hp : c0.pending = bs hs.val) :
     connection.Connection.messages inst
       (handshake.Env.Insts.Tls_clientConnectionOnMessageConnection inst vinst) self env hs ⦃ x =>
-      MessagesOk inst Abs env cfg c0 self hs.val x ⦄ := by
+      MessagesOkG dual inst Abs env cfg c0 self hs.val x ⦄ := by
   unfold connection.Connection.messages connection.Connection.messages_loop
   have hlv : (Slice.len hs).val = hs.val.length := by rw [Slice.len_val]
   have hmax : hs.val.length ≤ Usize.max := hs.property
@@ -346,8 +399,8 @@ theorem messages_spec {inst : provider.Provider P H K E D}
     match x.2.2 with
     | none => x.2.1.val ≤ hs.val.length ∧ hs.val.length - x.2.1.val < 4 + 65535 ∧ ∃ c,
       c.pending = bs (hs.val.drop x.2.1.val) ∧ Tls.Spec.IsPartial c.pending ∧
-      Amid inst Abs env cfg c0 (bs self.io.out.val) x.1 c
-    | some e => RefusedAfter inst cfg c0 (bs self.io.out.val) x.1 e ∨ Own e ∧ Keyed inst x.1.io)
+      AmidG dual inst Abs env cfg c0 (bs self.io.out.val) x.1 c
+    | some e => RefusedAfterG dual inst cfg c0 (bs self.io.out.val) x.1 e ∨ Own e ∧ Keyed inst x.1.io)
   · apply loop.spec_decr_nat
       (fun x : connection.Connection P H K E D × Std.Usize × Std.Usize × Bool ×
           Option error.Error =>
@@ -358,8 +411,8 @@ theorem messages_spec {inst : provider.Provider P H K E D}
           c.pending = bs (hs.val.drop x.2.1.val) ∧
           (x.2.2.2.1 = false → Tls.Spec.IsPartial c.pending ∧
             hs.val.length - x.2.1.val < 4 + 65535) ∧
-          Amid inst Abs env cfg c0 (bs self.io.out.val) x.1 c
-        | some e => RefusedAfter inst cfg c0 (bs self.io.out.val) x.1 e ∨ Own e ∧ Keyed inst x.1.io)
+          AmidG dual inst Abs env cfg c0 (bs self.io.out.val) x.1 c
+        | some e => RefusedAfterG dual inst cfg c0 (bs self.io.out.val) x.1 e ∨ Own e ∧ Keyed inst x.1.io)
     · rintro ⟨self1, at_, count, more, failed⟩ ⟨hself, hcap, hinv⟩
       dsimp only at hself hcap hinv ⊢
       unfold connection.Connection.messages_loop.body

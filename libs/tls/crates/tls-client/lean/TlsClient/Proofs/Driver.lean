@@ -16,24 +16,65 @@ open TlsClient.CodecP TlsClient.RecordP TlsClient.MessageP TlsClient.ChecksP Tls
   TlsClient.ProtectP TlsClient.AgreeP TlsClient.ScheduleP TlsClient.EncodeP TlsClient.MachineP
   TlsClient.HkdfP
 
-variable {P V H K E D Pk : Type}
+variable {P V H K E D Pk : Type} {dual : Bool}
 
 /-! ## The connection after some octets -/
 
 /-- `x` is the specification's client `c` after the server's octets `rcv`, of which the caller has
 read the application data `dlv`. Either `rx` holds the start of the next record, or it holds
 application data that waits to be read. -/
-structure Driven (inst : provider.Provider P H K E D)
+structure DrivenG (dual : Bool) (inst : provider.Provider P H K E D)
     (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
     (cfg : Tls.Spec.ClientConfig Pk) (h : Tls.Spec.Hello)
     (x : connection.Connection P H K E D) (c : Tls.Spec.Connection) (rcv dlv : ByteArray) :
     Prop where
-  between : Between inst Abs env x c
+  between : BetweenG dual inst Abs env x c
   run : (x.plain_at = x.plain_end ∧ Started x.rx.val ∧ (c.closed = true → x.rx.val = []) ∧
       c.received = dlv ∧ ∃ b, Tls.Spec.Run cfg h b c ∧ rcv = b ++ bs x.rx.val) ∨
     (Tls.Spec.Run cfg h rcv c ∧ ∃ data, c.received = dlv ++ data ∧
       x.plain_at.val < x.plain_end.val ∧ x.plain_end.val ≤ x.rx.val.length ∧
       data = bs ((x.rx.val.take x.plain_end.val).drop x.plain_at.val))
+
+/-- `DrivenG` of the TLS 1.3 client. -/
+abbrev Driven (inst : provider.Provider P H K E D)
+    (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
+    (cfg : Tls.Spec.ClientConfig Pk) (h : Tls.Spec.Hello)
+    (x : connection.Connection P H K E D) (c : Tls.Spec.Connection) (rcv dlv : ByteArray) :
+    Prop :=
+  DrivenG false inst Abs env cfg h x c rcv dlv
+
+/-- The octets end in a record whose messages lead to a HelloRetryRequest that `RefusesHrr`
+names. -/
+def RejectsHrr (cfg : Tls.Spec.ClientConfig Pk) (h : Tls.Spec.Hello) (rcv : ByteArray)
+    (s : Tls.Spec.Session) : Prop :=
+  ∃ b c r, Tls.Spec.Run cfg h b c ∧ c.closed = false ∧ RefusesHrr cfg c r s ∧
+    rcv = b ++ Tls.Spec.encodeRecord r.type r.version r.fragment
+
+/-- The specification refuses the octets with `a`, and for the dual client (`dual`) also
+`RejectsHrr` with `unexpected_message`. -/
+@[reducible] def RejectsD : Bool → Tls.Spec.ClientConfig Pk → Tls.Spec.Hello → ByteArray →
+    Tls.Spec.Session → Tls.Spec.AlertDescription → Prop
+  | false, cfg, h, rcv, s, a => Tls.Spec.Rejects cfg h rcv s a
+  | true, cfg, h, rcv, s, a => Tls.Spec.Rejects cfg h rcv s a ∨
+      RejectsHrr cfg h rcv s ∧ a = .unexpectedMessage
+
+theorem RejectsD.of {cfg : Tls.Spec.ClientConfig Pk} {h : Tls.Spec.Hello} {b : ByteArray}
+    {s : Tls.Spec.Session} {a : Tls.Spec.AlertDescription} (hr : Tls.Spec.Rejects cfg h b s a) :
+    RejectsD dual cfg h b s a := by
+  cases dual
+  · exact hr
+  · exact Or.inl hr
+
+theorem RejectsD.record {cfg : Tls.Spec.ClientConfig Pk} {h : Tls.Spec.Hello} {b : ByteArray}
+    {c : Tls.Spec.Connection} {r : Tls.Spec.Record} {s : Tls.Spec.Session}
+    {a : Tls.Spec.AlertDescription} (hc : Tls.Spec.Run cfg h b c) (ho : c.closed = false)
+    (hr : RefusesD dual cfg c r s a) :
+    RejectsD dual cfg h (b ++ Tls.Spec.encodeRecord r.type r.version r.fragment) s a := by
+  cases dual
+  · exact .record hc ho hr
+  · rcases hr with hr | ⟨hr, rfl⟩
+    · exact Or.inl (.record hc ho hr)
+    · exact Or.inr ⟨⟨b, c, r, hc, ho, hr, rfl⟩, rfl⟩
 
 /-- `Receives` closes a connection only with `close_notify`, which leaves no octets. -/
 theorem started_nil : Started [] := Or.inl (by simp)
@@ -41,14 +82,20 @@ theorem started_nil : Started [] := Or.inl (by simp)
 /-- Why the octets `rcv` failed the connection: the specification refuses them and the connection
 still writes under the keys of the session that refuses, the server ended the connection, or an
 error of the client's own. -/
-def Failing (inst : provider.Provider P H K E D)
+def FailingG (dual : Bool) (inst : provider.Provider P H K E D)
     (cfg : Tls.Spec.ClientConfig Pk) (h : Tls.Spec.Hello)
     (rcv out : ByteArray) (io : connection.Io P H K E D) (e : error.Error) : Prop :=
   io.out.val.length ≤ outCap ∧ Keyed inst io ∧
-    ((∃ a s ws o, errAlert e = some a ∧ Tls.Spec.Rejects cfg h rcv s a ∧ ws ≤ keyUpdateAfter ∧
+    ((∃ a s ws o, errAlert e = some a ∧ RejectsD dual cfg h rcv s a ∧ ws ≤ keyUpdateAfter ∧
         WriteRep inst s ws io ∧ bs io.out.val = out ++ o) ∨
       (∃ d code, e = .Peer d ∧ error.AlertDescription.code d = ok code ∧
         Tls.Spec.Ends cfg h rcv code.val) ∨ Own e)
+
+/-- `FailingG` of the TLS 1.3 client. -/
+abbrev Failing (inst : provider.Provider P H K E D)
+    (cfg : Tls.Spec.ClientConfig Pk) (h : Tls.Spec.Hello)
+    (rcv out : ByteArray) (io : connection.Io P H K E D) (e : error.Error) : Prop :=
+  FailingG false inst cfg h rcv out io e
 
 theorem take_spec {inst : provider.Provider P H K E D}
     {vinst : verify.Authenticator V P H K E D}
@@ -56,14 +103,14 @@ theorem take_spec {inst : provider.Provider P H K E D}
     {cfg : Tls.Spec.ClientConfig Pk}
     (law : Laws inst vinst Abs env cfg) {h : Tls.Spec.Hello}
     (x : connection.Connection P H K E D) {c : Tls.Spec.Connection} {rcv dlv : ByteArray}
-    (hx : Driven inst Abs env cfg h x c rcv dlv) (hidle : x.plain_at = x.plain_end)
+    (hx : DrivenG dual inst Abs env cfg h x c rcv dlv) (hidle : x.plain_at = x.plain_end)
     (data : Slice Std.U8) (h0 : 0 < data.val.length) :
     connection.Connection.take inst vinst x env data ⦃ y => match y.1 with
       | .Ok n => 0 < n.val ∧ n.val ≤ data.val.length ∧ y.2.io.out.val.length ≤ outCap ∧
-          (∃ c', Driven inst Abs env cfg h y.2 c' (rcv ++ bs (data.val.take n.val)) dlv) ∧
+          (∃ c', DrivenG dual inst Abs env cfg h y.2 c' (rcv ++ bs (data.val.take n.val)) dlv) ∧
           ∃ o, bs y.2.io.out.val = bs x.io.out.val ++ o
       | .Err e => ∃ n, n ≤ data.val.length ∧
-          Failing inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.2.io e ⦄ := by
+          FailingG dual inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.2.io e ⦄ := by
   obtain ⟨hb, hr⟩ := hx
   have hcap := hb.cap
   have hself : ∃ o, bs x.io.out.val = bs x.io.out.val ++ o := ⟨ByteArray.empty, by simp⟩
@@ -141,7 +188,7 @@ theorem take_spec {inst : provider.Provider P H K E D}
       simp only [List.getElem!_cons_zero, List.getElem!_cons_succ, u8_octet, u16_octets]
       rw [← bs_append, ← bs_append]; rfl
     rw [hhead]
-    exact .overflow hrun hopen (by unfold recordLen at g2; omega)
+    exact RejectsD.of (.overflow hrun hopen (by unfold recordLen at g2; omega))
   | Ok w =>
   obtain ⟨g1, g2⟩ := hw
   question
@@ -172,7 +219,7 @@ theorem take_spec {inst : provider.Provider P H K E D}
       refine ⟨n.val, hn2, k1, k2, ?_⟩
       rw [hbytes, ← henc]
       rcases k3 with ⟨a, s, ws, o, m1, m2, m3, m4, m5⟩ | ⟨d, code, m1, m2, m3⟩ | k3
-      · exact Or.inl ⟨a, s, ws, o, m1, .record hrun hopen m2, m3, m4, m5⟩
+      · exact Or.inl ⟨a, s, ws, o, m1, RejectsD.record hrun hopen m2, m3, m4, m5⟩
       · exact Or.inr (Or.inl ⟨d, code, m1, m2, .record hrun hopen m3⟩)
       · exact Or.inr (Or.inr k3)
     | Ok u =>
@@ -195,17 +242,17 @@ theorem pieces_spec {inst : provider.Provider P H K E D}
     {cfg : Tls.Spec.ClientConfig Pk}
     (law : Laws inst vinst Abs env cfg) {h : Tls.Spec.Hello}
     (x : connection.Connection P H K E D) {c : Tls.Spec.Connection} {rcv dlv : ByteArray}
-    (hx : Driven inst Abs env cfg h x c rcv dlv) (data : Slice Std.U8) :
+    (hx : DrivenG dual inst Abs env cfg h x c rcv dlv) (data : Slice Std.U8) :
     connection.Connection.pieces inst
       (handshake.Env.Insts.Tls_clientConnectionOnPieceConnection inst vinst) x env data ⦃ y =>
       match y.1 with
       | .Ok n => n.val ≤ data.val.length ∧
           (n.val = data.val.length ∨ y.2.plain_at ≠ y.2.plain_end) ∧
           y.2.io.out.val.length ≤ outCap ∧
-          (∃ c', Driven inst Abs env cfg h y.2 c' (rcv ++ bs (data.val.take n.val)) dlv) ∧
+          (∃ c', DrivenG dual inst Abs env cfg h y.2 c' (rcv ++ bs (data.val.take n.val)) dlv) ∧
           ∃ o, bs y.2.io.out.val = bs x.io.out.val ++ o
       | .Err e => ∃ n, n ≤ data.val.length ∧
-          Failing inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.2.io e ⦄ := by
+          FailingG dual inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.2.io e ⦄ := by
   unfold connection.Connection.pieces connection.Connection.pieces_loop
   have hlv : (Slice.len data).val = data.val.length := by rw [Slice.len_val]
   apply WP.spec_bind (Pₘ := fun y : connection.Connection P H K E D × Std.Usize ×
@@ -213,19 +260,19 @@ theorem pieces_spec {inst : provider.Provider P H K E D}
     | none => y.2.1.val ≤ data.val.length ∧
         (y.2.1.val = data.val.length ∨ y.1.plain_at ≠ y.1.plain_end) ∧
         y.1.io.out.val.length ≤ outCap ∧
-        (∃ c', Driven inst Abs env cfg h y.1 c' (rcv ++ bs (data.val.take y.2.1.val)) dlv) ∧
+        (∃ c', DrivenG dual inst Abs env cfg h y.1 c' (rcv ++ bs (data.val.take y.2.1.val)) dlv) ∧
         ∃ o, bs y.1.io.out.val = bs x.io.out.val ++ o
     | some e => ∃ n, n ≤ data.val.length ∧
-        Failing inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.1.io e)
+        FailingG dual inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.1.io e)
   · apply loop.spec_decr_nat
       (fun y : connection.Connection P H K E D × Std.Usize × Option error.Error =>
         if y.2.2.isNone then data.val.length - y.2.1.val + 1 else 0)
       (fun y => match y.2.2 with
         | none => y.2.1.val ≤ data.val.length ∧ y.1.io.out.val.length ≤ outCap ∧
-            (∃ c', Driven inst Abs env cfg h y.1 c' (rcv ++ bs (data.val.take y.2.1.val)) dlv) ∧
+            (∃ c', DrivenG dual inst Abs env cfg h y.1 c' (rcv ++ bs (data.val.take y.2.1.val)) dlv) ∧
             ∃ o, bs y.1.io.out.val = bs x.io.out.val ++ o
         | some e => ∃ n, n ≤ data.val.length ∧
-            Failing inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.1.io e)
+            FailingG dual inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.1.io e)
     · rintro ⟨x1, used, failed⟩ hinv
       dsimp only at hinv ⊢
       unfold connection.Connection.pieces_loop.body
@@ -303,22 +350,28 @@ theorem own_alert {e : error.Error} (h : Own e) :
 /-- What a failed connection has queued: the specification's alert under the keys of the session
 that refuses, nothing after the server's own alert, or the alert of an error of the client's
 own. -/
-def Failed (inst : provider.Provider P H K E D)
+def FailedG (dual : Bool) (inst : provider.Provider P H K E D)
     (cfg : Tls.Spec.ClientConfig Pk) (h : Tls.Spec.Hello)
     (rcv out : ByteArray) (io : connection.Io P H K E D) (e : error.Error) : Prop :=
   io.out.val.length ≤ outCap ∧
-    ((∃ a s ws o, errAlert e = some a ∧ Tls.Spec.Rejects cfg h rcv s a ∧ ws ≤ keyUpdateAfter ∧
+    ((∃ a s ws o, errAlert e = some a ∧ RejectsD dual cfg h rcv s a ∧ ws ≤ keyUpdateAfter ∧
         Alerted s ws a (out ++ o) (bs io.out.val)) ∨
       (∃ d code, e = .Peer d ∧ error.AlertDescription.code d = ok code ∧
         Tls.Spec.Ends cfg h rcv code.val) ∨ Own e)
 
+/-- `FailedG` of the TLS 1.3 client. -/
+abbrev Failed (inst : provider.Provider P H K E D)
+    (cfg : Tls.Spec.ClientConfig Pk) (h : Tls.Spec.Hello)
+    (rcv out : ByteArray) (io : connection.Io P H K E D) (e : error.Error) : Prop :=
+  FailedG false inst cfg h rcv out io e
+
 theorem fail_spec {inst : provider.Provider P H K E D}
     {cfg : Tls.Spec.ClientConfig Pk} {h : Tls.Spec.Hello}
     {rcv out : ByteArray} (x : connection.Connection P H K E D) (e : error.Error)
-    (hf : Failing inst cfg h rcv out x.io e) :
+    (hf : FailingG dual inst cfg h rcv out x.io e) :
     connection.Connection.fail inst x e ⦃ y => y.1 = e ∧ y.2.phase = .Failed e ∧
       y.2 = { x with phase := y.2.phase, io := y.2.io } ∧
-      Failed inst cfg h rcv out y.2.io e ⦄ := by
+      FailedG dual inst cfg h rcv out y.2.io e ⦄ := by
   obtain ⟨hcap, hkey, hf⟩ := hf
   unfold connection.Connection.fail
   rcases hf with ⟨a, s, ws, o, h1, h2, h3, h4, h5⟩ | ⟨d, code, rfl, h1, h2⟩ | ho
@@ -353,14 +406,14 @@ theorem input_spec {inst : provider.Provider P H K E D}
     {cfg : Tls.Spec.ClientConfig Pk}
     (law : Laws inst vinst Abs env cfg) {h : Tls.Spec.Hello}
     (x : connection.Connection P H K E D) {c : Tls.Spec.Connection} {rcv dlv : ByteArray}
-    (hx : Driven inst Abs env cfg h x c rcv dlv) (data : Slice Std.U8) :
+    (hx : DrivenG dual inst Abs env cfg h x c rcv dlv) (data : Slice Std.U8) :
     connection.Connection.input inst vinst x env data ⦃ y => match y.1 with
       | .Ok n => n.val ≤ data.val.length ∧
           (n.val = data.val.length ∨ y.2.plain_at ≠ y.2.plain_end) ∧
-          (∃ c', Driven inst Abs env cfg h y.2 c' (rcv ++ bs (data.val.take n.val)) dlv) ∧
+          (∃ c', DrivenG dual inst Abs env cfg h y.2 c' (rcv ++ bs (data.val.take n.val)) dlv) ∧
           ∃ o, bs y.2.io.out.val = bs x.io.out.val ++ o
       | .Err e => y.2.phase = .Failed e ∧ ∃ n, n ≤ data.val.length ∧
-          Failed inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.2.io e ⦄ := by
+          FailedG dual inst cfg h (rcv ++ bs (data.val.take n)) (bs x.io.out.val) y.2.io e ⦄ := by
   obtain ⟨st, ws, hph, -⟩ := hx.between.live
   unfold connection.Connection.input
   rw [live_spec inst x hph]

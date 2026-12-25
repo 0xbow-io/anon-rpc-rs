@@ -213,18 +213,47 @@ theorem cookie_size {k : Tls.Spec.MessageKind} {e : messages.Extensions}
 
 /-! ## The state -/
 
-/-- A client in `WAIT_SH` holds the specification's. -/
-structure HelloRep (inst : provider.Provider P H K E D)
+/-- The first ClientHello `ch` holds the shares at `sa`, and `h`'s hello is the one the offer
+builds. -/
+abbrev FirstShares (env : handshake.Env P V) (w : handshake.WaitServerHello P H K E D)
+    (h : Tls.Spec.Hello) (ch : alloc.vec.Vec Std.U8) (sa : Option Std.Usize) : Prop :=
+  ∃ (at_ : Std.Usize) (pubs : List ByteArray),
+    sa = some at_ ∧ pubs.length = w.offer.n_shares.val ∧ (∀ p ∈ pubs, 1 ≤ p.size) ∧
+    h.hello = builtHello env w.offer (entriesOf w.offer pubs) none ∧
+    SharesIn (alloc.vec.Vec.deref ch).val at_.val pubs
+
+/-- What a first ClientHello holds: `FirstShares`, and for the client that offers TLS 1.2 too
+(`dual`), whose ClientHello the TLS 1.3 state doesn't encode, possibly no place for the shares. -/
+@[reducible] def FirstRep : Bool → handshake.Env P V → handshake.WaitServerHello P H K E D →
+    Tls.Spec.Hello → alloc.vec.Vec Std.U8 → Option Std.Usize → Prop
+  | false, env, w, h, ch, sa => FirstShares env w h ch sa
+  | true, env, w, h, ch, sa => sa = none ∨ FirstShares env w h ch sa
+
+/-- A client in `WAIT_SH` holds the specification's; `dual` is `FirstRep`'s. -/
+structure HelloRepG (dual : Bool) (inst : provider.Provider P H K E D)
     (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
     (w : handshake.WaitServerHello P H K E D) (h : Tls.Spec.Hello) : Prop where
   bounds : OfferOk w.offer
   offer : OfferRep w.offer h
   shares : SharesRep inst w.shares h.keys
   prior : PriorRep Abs w.prior h
-  first : ∀ ch sa, w.prior = .First ch sa → ∃ (at_ : Std.Usize) (pubs : List ByteArray),
-    sa = some at_ ∧ pubs.length = w.offer.n_shares.val ∧ (∀ p ∈ pubs, 1 ≤ p.size) ∧
-    h.hello = builtHello env w.offer (entriesOf w.offer pubs) none ∧
-    SharesIn (alloc.vec.Vec.deref ch).val at_.val pubs
+  first : ∀ ch sa, w.prior = .First ch sa → FirstRep dual env w h ch sa
+
+/-- A client in `WAIT_SH` holds the specification's. -/
+abbrev HelloRep (inst : provider.Provider P H K E D)
+    (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
+    (w : handshake.WaitServerHello P H K E D) (h : Tls.Spec.Hello) : Prop :=
+  HelloRepG false inst Abs env w h
+
+/-- A dual client's `WAIT_SH` whose first ClientHello has its shares' place is the TLS 1.3
+client's. -/
+theorem HelloRepG.committed {dual : Bool} {inst : provider.Provider P H K E D}
+    {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
+    {w : handshake.WaitServerHello P H K E D} {h : Tls.Spec.Hello}
+    (hr : HelloRepG dual inst Abs env w h)
+    (hs : ∀ ch sa, w.prior = .First ch sa → FirstShares env w h ch sa) :
+    HelloRep inst Abs env w h :=
+  ⟨hr.bounds, hr.offer, hr.shares, hr.prior, hs⟩
 
 /-- Sending the second ClientHello: the transcript takes it, and the output gets the
 change_cipher_spec and the message's records. -/
