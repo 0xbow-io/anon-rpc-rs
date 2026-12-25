@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # aes-gcm's Lean development: the Charon and Aeneas extraction of AES (bitsliced and the aarch64
 # instructions), GHASH and POLYVAL (portable and PMULL) and AES-GCM, the x86_64, wasm32, armv7
-# and i686 extractions below and the Android aarch64 one of counter mode, every proof against the
-# specification in libs/aead/lean, and the axiom list, through the workspace's check
-# (lean/harness/check.sh names the pinned stack).
+# and i686 extractions below and the Android aarch64 one of counter mode and the block cipher,
+# every proof against the specification in libs/aead/lean, and the axiom list, through the
+# workspace's check (lean/harness/check.sh names the pinned stack).
 set -euo pipefail
 source "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/lean/harness/check.sh"
 source "$LEAN_HARNESS/shared-types.sh"
@@ -249,35 +249,42 @@ readonly I686_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
 readonly I686_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
 
 # The Android aarch64 build (aarch64-linux-android, whose only target feature is `neon`): without
-# `aes` at compile time, `ctr::Engine::detect` asks `aes::Backend::detect` at run time and builds
-# the Armv8 engine where the CPU has the instructions and the bitsliced Portable engine otherwise.
-# Only counter mode is extracted. `Ctr`, `Engine` and `Batch` are this extraction's own types, so
-# what uses them is extracted again; the rest is the host's code and stays opaque, so its names
-# resolve to the host extraction's proved definitions: SHARED_OPAQUE, the whole `aes::armv8`
-# module (its feature check stays the host's opaque `cpuHasAes`), and `ctr`'s aarch64 functions,
-# which name none of this extraction's types. The crate's default `std` feature needs `std` there
-# (`extern crate std` for `is_aarch64_feature_detected!`), so cargo builds it from rust-src too.
-# The root `ghash::soft::Key`, opaque, adds no code: its type is left external, the host's, so
-# Types.lean imports AesGcm/Android/TypesExternal.lean, which imports the other extractions' types.
-# Without that, Aeneas would name this extraction's discriminant instances as the host's
-# (`instDiscriminantEngineIsize`), and no module could import both.
+# `aes` at compile time, `ctr::Engine::detect` and `block::Inverse::detect` ask
+# `aes::Backend::detect` at run time and build the Armv8 engine or inverse schedule where the CPU
+# has the instructions, and the bitsliced Portable one otherwise. Only counter mode and the block
+# cipher are extracted. `Ctr`, `Engine`, `Batch` and `Inverse` are this extraction's own types, so
+# what uses them is extracted again, and so is `aes::inverse`, which the host build leaves out.
+# The rest is the host's code and stays opaque, so its names resolve to the host extraction's
+# proved definitions: SHARED_OPAQUE, the whole `aes::armv8` module (its feature check stays the
+# host's opaque `cpuHasAes`), `ctr`'s aarch64 functions and `block::first_keys`, which name none
+# of this extraction's types, and `Aes` with the `new` and `encrypt1` that `Aes128Enc` calls.
+# `Aes` is left external, the host's, and `Backend`, which `Aes::new` takes, is the host's
+# declaration. The crate's default `std` feature needs `std` there (`extern crate std` for
+# `is_aarch64_feature_detected!`), so cargo builds it from rust-src too.
 readonly Android_TARGET=aarch64-linux-android
 readonly Android_NAMESPACE=aes_gcm.android
 readonly Android_BUILD_STD=core,alloc,std
-readonly Android_START_FROM=(crate::ctr crate::ghash::soft::Key)
+readonly Android_START_FROM=(crate::ctr crate::block)
 readonly Android_CHARON_ARGS=("${SHARED_OPAQUE[@]}" --opaque crate::aes::armv8
+  --opaque crate::aes::Aes --opaque crate::aes::_::new --opaque crate::aes::_::encrypt1
+  --opaque crate::block::first_keys
   --opaque crate::ctr::apply_armv8 --opaque crate::ctr::xor_buffered
   --opaque crate::ctr::armv8_one --opaque crate::ctr::armv8_whole
   --opaque crate::ctr::armv8_four --opaque crate::ctr::armv8_tail)
+readonly Android_HOST_TYPES=(aes.Backend)
 readonly Android_EXTERNAL_TYPES=(
-  ghash.soft.Key)
+  aes.Aes)
 readonly Android_EXTERNAL_FUNS=(
   Array.Insts.Ct_wipeWipeWipe.wipe
   MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter
   Shared0Slice.Insts.CoreDefaultDefault.default
   U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
+  aes.Aes.encrypt1
+  aes.Aes.new
   aes.armv8.available
+  aes.armv8.decrypt_one
   aes.armv8.expand
+  aes.armv8.invert
   aes.bitsliced.add_round_key
   aes.bitsliced.mix_columns
   aes.bitsliced.pack
@@ -285,6 +292,7 @@ readonly Android_EXTERNAL_FUNS=(
   aes.bitsliced.sub_bytes
   aes.bitsliced.unpack
   aes.sliced_schedule
+  block.first_keys
   core.num.U64.from_ne_bytes
   core.num.U64.to_ne_bytes
   core.option.Option.unwrap_or_default

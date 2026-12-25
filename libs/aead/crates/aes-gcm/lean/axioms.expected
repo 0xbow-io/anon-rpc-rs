@@ -1,4 +1,4 @@
-axiom-audit: 12987 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 13242 declarations, none beyond propext, Classical.choice, Quot.sound
 'AesGcm.GhashPortable.portable_hash_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.Gf128.reduce_mul' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.ClmulSoft.clmul_pmull_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -126,3 +126,7 @@ axiom-audit: 12987 declarations, none beyond propext, Classical.choice, Quot.sou
 'AesGcm.CtrAndroid.new256_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.CtrAndroid.apply_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.CtrAndroid.restart_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AesGcm.Cgo.Android.enc_new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AesGcm.Cgo.Android.encrypt_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AesGcm.Cgo.Android.dec_new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AesGcm.Cgo.Android.decrypt_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

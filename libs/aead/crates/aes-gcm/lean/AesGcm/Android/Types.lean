@@ -39,12 +39,29 @@ structure ct_wipe.wipe.Plain (Self : Type _) where
   coremarkerCopyInst : core.marker.Copy Self
   coredefaultDefaultInst : core.default.Default Self
 
-/-- [aes_gcm::aes::Backend]
-    Source: 'src/aes/mod.rs', lines 115:0-121:1 -/
+/-- [aes_gcm::aes::inverse::inv_mix_columns::{closure}]
+    Source: 'src/aes/inverse.rs', lines 57:14-57:41 -/
+@[reducible]
+def aes.inverse.inv_mix_columns.closure := Unit
+
+/-- [aes_gcm::block::Aes128Enc]
+    Source: 'src/block.rs', lines 27:0-27:26
+    Visibility: public -/
+@[reducible]
+def block.Aes128Enc := aes.Aes
+
+/-- [aes_gcm::block::Inverse]
+    Source: 'src/block.rs', lines 57:0-70:1 -/
 @[discriminant isize]
-inductive aes.Backend where
-| Portable : aes.Backend
-| Armv8 : aes.Backend
+inductive block.Inverse where
+| Armv8 : Array (Array Std.U8 16#usize) 11#usize → block.Inverse
+| Portable : Array (Array Std.U64 8#usize) 15#usize → block.Inverse
+
+/-- [aes_gcm::block::Aes128Dec]
+    Source: 'src/block.rs', lines 45:0-45:30
+    Visibility: public -/
+@[reducible]
+def block.Aes128Dec := block.Inverse
 
 /-- [aes_gcm::ctr::Batch]
     Source: 'src/ctr.rs', lines 418:0-421:1 -/

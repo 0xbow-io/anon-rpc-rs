@@ -43,6 +43,7 @@ import AesGcm.Proofs.CgoDecArmv7
 import AesGcm.Proofs.CgoI686
 import AesGcm.Proofs.CgoDecI686
 import AesGcm.Proofs.CtrAndroid
+import AesGcm.Proofs.CgoAndroid
 
 open Lean Elab Command
 
@@ -197,3 +198,7 @@ elab "#audit_axioms" : command => do
 #print axioms AesGcm.CtrAndroid.new256_spec
 #print axioms AesGcm.CtrAndroid.apply_spec
 #print axioms AesGcm.CtrAndroid.restart_spec
+#print axioms AesGcm.Cgo.Android.enc_new_spec
+#print axioms AesGcm.Cgo.Android.encrypt_spec
+#print axioms AesGcm.Cgo.Android.dec_new_spec
+#print axioms AesGcm.Cgo.Android.decrypt_spec

@@ -2,9 +2,9 @@
 The types the Android aarch64 extraction leaves external. `check.sh` fails when the extraction
 needs any other.
 
-- The soft GHASH key has no `#[cfg]` that the extractions tell apart, so inside the namespace
-  `aes_gcm.android` its name resolves to the host extraction's definition (`AesGcm.Types`). Only
-  counter mode is extracted here; the key is a root so that this module is imported at all.
+- `Aes` is kept opaque with the `new` and `encrypt1` that `Aes128Enc` calls, so inside the
+  namespace `aes_gcm.android` its name resolves to the host extraction's definition
+  (`AesGcm.Types`), and `Aes128Enc` runs the host's proved code.
 - The other extractions' types are imported only to keep names apart, as in
   `AesGcm.Wasm32.TypesExternal`.
 -/
