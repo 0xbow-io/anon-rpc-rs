@@ -1051,6 +1051,92 @@ async fn slow_calls(
     (warm, slow)
 }
 
+const PARKED_CALLERS_MAX: u64 = 4;
+const PARKED_REPORTS_MAX: u32 = 4;
+const PARKED_START_MS_MAX: u64 = 200;
+
+fn parked_worker(net: &Arc<dyn Net>) -> AnonRpcWorker {
+    let tor = SimTor {
+        net: net.clone(),
+        address: address(0),
+        route: Route::Ok,
+        script: None,
+        opened: Arc::default(),
+        closed: Arc::default(),
+    };
+    AnonRpcWorker::parked_for_tests(Arc::new(tor), net)
+}
+
+async fn parked_calls(
+    net: Arc<dyn Net>,
+    worker: AnonRpcWorker,
+    starts_ms: Vec<u64>,
+    close_at_ms: Option<u64>,
+) -> Vec<(u64, u64, Report)> {
+    let (reports, mut received) = mpsc::channel(PARKED_REPORTS_MAX);
+    for start_ms in starts_ms {
+        let (at, worker, mut reports) = (net.clone(), worker.clone(), reports.clone());
+        let task = async move {
+            sleep(&at, start_ms).await;
+            let report = call(&worker, Request::get("http://rpc.sim/"), b"ok").await;
+            reports.send((start_ms, at.now_ms(), report)).await.ok();
+        };
+        net.spawn(Box::pin(task)).expect("a caller");
+    }
+    drop(reports);
+    if let Some(close_at_ms) = close_at_ms {
+        sleep(&net, close_at_ms).await;
+        worker.close();
+    }
+    drop(worker);
+    let mut all = Vec::new();
+    while let Some(report) = received.recv().await {
+        all.push(report);
+    }
+    all
+}
+
+fn judge_parked(
+    seed: u64,
+    close_at_ms: Option<u64>,
+    reports: &[(u64, u64, Report)],
+) -> Result<u32, String> {
+    let mut answered = 0;
+    for (start_ms, end_ms, report) in reports {
+        let closed = close_at_ms.is_some_and(|close_ms| close_ms <= *end_ms);
+        match report {
+            Ok(true) if close_at_ms.is_none_or(|close_ms| close_ms > *start_ms) => answered += 1,
+            Err(ErrorCode::Closed) if closed => {}
+            Err(ErrorCode::NetworkError | ErrorCode::Timeout) if faulty(seed) => {}
+            other => {
+                return Err(format!(
+                    "a call from {start_ms} ms settled as {other:?} with the close at {close_at_ms:?}"
+                ));
+            }
+        }
+    }
+    Ok(answered.max(u32::from(close_at_ms.is_some())))
+}
+
+fn run_parked(seed: u64, canary: Option<&str>) -> Outcome {
+    let world = world(seed, canary);
+    let net = world.net();
+    let (events, _arrivals) = mpsc::channel(EVENTS_MAX);
+    listen(&world, &net, 1, &events);
+    let worker = parked_worker(&net);
+    let callers = 1 + draw(&*net, PARKED_CALLERS_MAX);
+    let starts_ms: Vec<u64> = (0..callers)
+        .map(|_| draw(&*net, PARKED_START_MS_MAX))
+        .collect();
+    let close_at_ms = (draw(&*net, 2) == 0).then(|| draw(&*net, PARKED_START_MS_MAX));
+    let summary = format!("calls from {starts_ms:?} ms, closed at {close_at_ms:?}");
+    let finished = world.block_on(parked_calls(net.clone(), worker, starts_ms, close_at_ms));
+    let judged = finished
+        .map_err(|error| error.to_string())
+        .and_then(|reports| judge_parked(seed, close_at_ms, &reports));
+    outcome(&world, seed, judged, summary)
+}
+
 fn run_closing(seed: u64, canary: Option<&str>) -> Outcome {
     let world = world(seed, canary);
     let net = world.net();
@@ -2886,6 +2972,21 @@ fn worker_seeds_pass_and_replay() {
 #[test]
 fn abandoning_seeds_pass_and_replay() {
     replays("abandoning", run_abandoning);
+}
+
+#[test]
+fn parked_seeds_pass_and_replay() {
+    replays("parked", run_parked);
+}
+
+#[test]
+fn parked_seeds_catch_canaries() {
+    catches(
+        "parked",
+        run_parked,
+        "worker-never-spawns-its-parked-actor",
+        "every task waits",
+    );
 }
 
 #[test]

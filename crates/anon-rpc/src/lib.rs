@@ -37,6 +37,7 @@ mod host;
 mod log;
 mod message;
 mod multiplex;
+mod parked;
 pub mod paths;
 mod policy;
 mod pool;

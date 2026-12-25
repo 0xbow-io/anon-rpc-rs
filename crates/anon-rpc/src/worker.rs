@@ -19,6 +19,7 @@ use crate::{
     fetch::{self, Caller, Inner, Route, Span, Term, Ticket, Trip},
     host::HostLoop,
     log::{Logs, Retained, Taker},
+    parked::Parked,
     pool::Group,
     replacing::Replacing,
     shelf::Shelf,
@@ -74,6 +75,7 @@ pub(crate) struct Own {
     context: fetch::Context,
     host: HostLoop,
     home: Home,
+    parked: Parked,
 }
 
 pub(crate) enum Home {
@@ -136,7 +138,7 @@ impl AnonRpcWorker {
 
     #[cfg(feature = "tor")]
     pub fn tor_with_roots(config: TorConfig, roots: &TlsRoots) -> AnonRpcWorker {
-        AnonRpcWorker::on_runtime("anon-rpc-tor-worker", true, roots, move |net| {
+        AnonRpcWorker::on_runtime("anon-rpc-tor-worker", (true, false), roots, move |net| {
             Box::pin(async move { crate::tor::native_client(&net, config) })
         })
     }
@@ -169,6 +171,20 @@ impl AnonRpcWorker {
             Handle::Own(own) => Some(own.host.clone()),
             Handle::Replacing(replacing) => replacing.host_loop(),
             Handle::Group(_) | Handle::Failed(_) => None,
+        }
+    }
+
+    #[cfg(feature = "test-route")]
+    #[doc(hidden)]
+    pub fn parked_for_tests(tor: Arc<dyn Tor>, net: &Arc<dyn Net>) -> AnonRpcWorker {
+        let joined = net.clone();
+        let client: ClientStart =
+            Box::pin(async move { Ok((SharedClient::fixed(tor, &*joined)?, Vec::new())) });
+        match TlsRoots::mozilla() {
+            Ok(roots) => {
+                AnonRpcWorker::spawn_parked(net, Home::Joined, client, (true, true), &roots)
+            }
+            Err(error) => AnonRpcWorker::failed(error),
         }
     }
 
@@ -239,14 +255,14 @@ impl AnonRpcWorker {
         client: impl FnOnce(Arc<dyn Net>) -> ClientStart,
     ) -> AnonRpcWorker {
         match TlsRoots::mozilla() {
-            Ok(roots) => AnonRpcWorker::on_runtime(name, logs_open, &roots, client),
+            Ok(roots) => AnonRpcWorker::on_runtime(name, (logs_open, true), &roots, client),
             Err(error) => AnonRpcWorker::failed(error),
         }
     }
 
     fn on_runtime(
         name: &str,
-        logs_open: bool,
+        (logs_open, park): (bool, bool),
         roots: &TlsRoots,
         client: impl FnOnce(Arc<dyn Net>) -> ClientStart,
     ) -> AnonRpcWorker {
@@ -258,7 +274,8 @@ impl AnonRpcWorker {
             Ok(runtime) => {
                 let net: Arc<dyn Net> = Arc::new(runtime.clone());
                 let client = client(net.clone());
-                AnonRpcWorker::spawn(&net, Home::Started(runtime), client, logs_open, roots)
+                let home = Home::Started(runtime);
+                AnonRpcWorker::spawn_parked(&net, home, client, (logs_open, park), roots)
             }
             Err(_) => AnonRpcWorker::failed(Error::new(
                 ErrorCode::InternalError,
@@ -272,6 +289,16 @@ impl AnonRpcWorker {
         home: Home,
         client: ClientStart,
         logs_open: bool,
+        roots: &TlsRoots,
+    ) -> AnonRpcWorker {
+        AnonRpcWorker::spawn_parked(net, home, client, (logs_open, false), roots)
+    }
+
+    fn spawn_parked(
+        net: &Arc<dyn Net>,
+        home: Home,
+        client: ClientStart,
+        (logs_open, park): (bool, bool),
         roots: &TlsRoots,
     ) -> AnonRpcWorker {
         let tls = Arc::clone(&roots.0);
@@ -302,21 +329,23 @@ impl AnonRpcWorker {
             inners,
             spans: spans_queue,
         };
-        let started = net
-            .spawn(Box::pin(worker.run(channels)))
-            .and_then(|()| net.spawn(Box::pin(boot)));
-        if started.is_err() {
-            return AnonRpcWorker::failed(Error::new(
-                ErrorCode::QueueFull,
-                "the network loop is full",
-            ));
-        }
+        let tasks: [BoxFuture<()>; 2] = [Box::pin(worker.run(channels)), Box::pin(boot)];
+        let parked = if park {
+            Parked::holding(tasks)
+        } else {
+            let started = tasks.into_iter().try_for_each(|task| net.spawn(task));
+            if let Err(error) = started {
+                return AnonRpcWorker::failed(crate::parked::start_error(&error));
+            }
+            Parked::running()
+        };
         AnonRpcWorker::with_handle(Handle::Own(Own {
             mailbox,
             closer,
             context,
             host: HostLoop::new(net.clone()),
             home,
+            parked,
         }))
     }
 
@@ -392,6 +421,7 @@ impl AnonRpcWorker {
                 let Home::Started(runtime) = &own.home else {
                     return Err(unsupported());
                 };
+                own.parked.start(&*own.context.net)?;
                 runtime.driver().map_err(|error| {
                     Error::new(
                         ErrorCode::Unsupported,
@@ -466,6 +496,7 @@ impl AnonRpcWorker {
 
 impl Own {
     async fn fetch(&self, mut request: Request) -> Result<Response, Error> {
+        self.parked.start(&*self.context.net)?;
         empty_user_agent(&mut request.headers)?;
         match fetch::on_caller(&self.context, request).await {
             Caller::Done(result) => result,
@@ -490,16 +521,18 @@ impl Own {
         &self,
         command: impl FnOnce(oneshot::Sender<T>) -> Command,
     ) -> Result<T, Error> {
+        self.parked.start(&*self.context.net)?;
         let (reply, answer) = oneshot::channel();
-        self.mailbox
-            .clone()
-            .send(command(reply))
-            .await
-            .map_err(|_| Error::closed())?;
-        answer.await.map_err(|_| Error::closed())
+        let sent = self.mailbox.clone().send(command(reply)).await;
+        let answered = match sent {
+            Ok(()) => answer.await.ok(),
+            Err(_) => None,
+        };
+        answered.ok_or_else(|| self.parked.failed().err().unwrap_or_else(Error::closed))
     }
 
     fn close(&self) {
+        self.parked.close();
         self.context.shelf.close();
         offer(&self.closer, Error::closed());
     }

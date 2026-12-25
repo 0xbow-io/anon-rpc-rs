@@ -53,6 +53,13 @@ macro_rules! no_kernel_queue {
     )*};
 }
 
+#[cfg(not(loom))]
+macro_rules! loom_canary {
+    ($name:literal) => {
+        false
+    };
+}
+
 mod bounds;
 #[cfg(any(unix, windows, feature = "sim"))]
 mod key;

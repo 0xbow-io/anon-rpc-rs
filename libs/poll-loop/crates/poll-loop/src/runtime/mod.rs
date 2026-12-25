@@ -1,3 +1,8 @@
+#[expect(
+    unsafe_code,
+    reason = "timer generations live in chunks that the first claim in each word installs; each `unsafe` block is under its SAFETY note"
+)]
+mod claims;
 mod executor;
 mod helpers;
 kernel_queue! {
@@ -14,6 +19,7 @@ no_kernel_queue! {
 mod reactor;
 mod shared;
 mod sleep;
+mod start;
 mod storage;
 mod stream;
 mod timers;
@@ -22,13 +28,14 @@ mod turn;
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::task::{Context, Poll, Waker};
 
 use crate::bounds::{HELPER_WAITERS_MAX, SOCKETS_MAX, TASKS_MAX};
 use crate::seam::{Bound, BoxFuture, ByteStream, Net, NetError};
 use reactor::Reactor;
-use readiness::{Mailbox, WakeSignal};
+use readiness::{Mailbox, Unstarted, WakeSignal};
+use start::{Start, Started};
 kernel_queue! {
     pub use driver::Driver;
 }
@@ -55,6 +62,7 @@ pub(crate) struct Handle {
 }
 
 pub(crate) struct Shared {
+    start: Start<Seat>,
     closed: Flag,
     released: Flag,
     pending: Pending,
@@ -75,6 +83,12 @@ pub(crate) struct Spawned {
     host: Option<Permit>,
 }
 
+pub(crate) struct Seat {
+    waiter: Unstarted,
+    loose: Loose,
+    shared: Weak<Shared>,
+}
+
 pub(crate) struct Loose {
     spawns: mpsc::Receiver<Spawned>,
     helper_waiters: mpsc::Receiver<Waker>,
@@ -89,9 +103,35 @@ pub(crate) enum Direction {
 
 impl Shared {
     fn queued(&self, bits: u32) {
+        drop(self.demand());
         self.pending.mark(bits);
         self.signal.signal();
     }
+
+    fn demand(&self) -> Result<(), NetError> {
+        if self.start.is_started() {
+            return Ok(());
+        }
+        match self.start.ensure(launch) {
+            Started::Running => Ok(()),
+            Started::Ended => Err(NetError::Shutdown),
+            Started::Refused(error) => {
+                self.closed.set();
+                Err(error)
+            }
+        }
+    }
+}
+
+fn launch(seat: Seat) -> Result<(), NetError> {
+    let looped = seat.shared.upgrade().ok_or(NetError::Shutdown)?;
+    let name = looped.name.clone();
+    shared::start_thread(&name, move || {
+        let runtime = Arc::as_ptr(&looped).addr();
+        turn::enter(runtime);
+        Reactor::new(looped, seat.waiter.start(runtime), seat.loose).run();
+        turn::leave();
+    })
 }
 
 impl Drop for Handle {
@@ -112,6 +152,7 @@ impl Runtime {
         if shared.closed.is_set() {
             return Err(NetError::Shutdown);
         }
+        shared.demand()?;
         let permit = Permit::take(&shared.counters, Bound::Tasks)?;
         let mut spawned = Some(Spawned { task, permit, host });
         let sent = shared.spawns.try_send(&mut spawned);
@@ -136,7 +177,12 @@ impl Runtime {
             helper_waiters: waiting,
             armed,
         };
-        let shared = Arc::new(Shared {
+        let shared = Arc::new_cyclic(|shared| Shared {
+            start: Start::new(Seat {
+                waiter,
+                loose,
+                shared: shared.clone(),
+            }),
             closed: Flag::new(false),
             released: Flag::new(false),
             pending: Pending::new(),
@@ -150,13 +196,6 @@ impl Runtime {
             storage_dir: config.storage_dir,
             name: config.name,
         });
-        let looped = Arc::clone(&shared);
-        shared::start_thread(&shared.name, move || {
-            let runtime = Arc::as_ptr(&looped).addr();
-            turn::enter(runtime);
-            Reactor::new(looped, waiter.start(runtime), loose).run();
-            turn::leave();
-        })?;
         Ok(Self(Arc::new(Handle { shared, mailbox })))
     }
 
@@ -167,6 +206,7 @@ impl Runtime {
     pub fn shutdown(&self) {
         let shared = &self.0.shared;
         if !shared.closed.set() {
+            drop(shared.start.retire());
             shared.signal.signal();
         }
     }

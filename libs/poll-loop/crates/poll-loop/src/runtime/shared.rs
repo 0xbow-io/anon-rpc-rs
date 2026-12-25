@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use crate::bounds::{HELPERS_MAX, HOST_TASKS_MAX, SOCKETS_MAX, TASKS_MAX, TIMERS_MAX};
+use crate::bounds::{HELPERS_MAX, HOST_TASKS_MAX, SOCKETS_MAX, TASKS_MAX};
 use crate::seam::{Bound, NetError};
 
 pub(crate) struct Flag(AtomicBool);
@@ -197,78 +197,6 @@ impl ReadySet {
                 bits &= bits - 1;
             }
         }
-    }
-}
-
-const CLAIM_WORDS: usize = TIMERS_MAX.div_ceil(u64::BITS) as usize;
-pub(crate) const CLAIM_TRIES_MAX: u32 = 2 * TIMERS_MAX;
-
-const _: () = assert!(TIMERS_MAX.is_multiple_of(u64::BITS));
-
-pub(crate) struct Claims {
-    used: [AtomicU64; CLAIM_WORDS],
-    generations: Box<[AtomicU64]>,
-}
-
-impl Claims {
-    pub(crate) fn new() -> Self {
-        Self {
-            used: core::array::from_fn(|_| AtomicU64::new(0)),
-            generations: (0..TIMERS_MAX).map(|_| AtomicU64::new(0)).collect(),
-        }
-    }
-
-    pub(crate) fn claim(&self) -> Option<(u32, u64)> {
-        let mut index = 0_usize;
-        // Bound: CLAIM_TRIES_MAX tries; a full word moves to the next, and the last full word ends the scan.
-        for _ in 0..CLAIM_TRIES_MAX {
-            let word = self.used.get(index)?;
-            let bits = word.load(Ordering::SeqCst);
-            if bits == u64::MAX {
-                index += 1;
-                continue;
-            }
-            let bit = (!bits).trailing_zeros();
-            if word.fetch_or(1 << bit, Ordering::SeqCst) & (1 << bit) != 0 {
-                continue;
-            }
-            let slot = u32::try_from(index).ok()? * u64::BITS + bit;
-            let generation = self.generation(slot)?.load(Ordering::SeqCst);
-            return Some((slot, generation));
-        }
-        None
-    }
-
-    fn generation(&self, slot: u32) -> Option<&AtomicU64> {
-        self.generations.get(usize::try_from(slot).ok()?)
-    }
-
-    pub(crate) fn release(&self, slot: u32, generation: u64) {
-        let Some(kept) = self.generation(slot) else {
-            return;
-        };
-        let before = kept.fetch_add(1, Ordering::SeqCst);
-        assert_eq!(before, generation, "a claim is released once");
-        assert!(before < u64::MAX, "a generation never wraps");
-        let index = usize::try_from(slot / u64::BITS).unwrap_or(usize::MAX);
-        let bit = 1_u64 << (slot % u64::BITS);
-        let held = self
-            .used
-            .get(index)
-            .map_or(0, |word| word.fetch_and(!bit, Ordering::SeqCst));
-        assert!(held & bit != 0, "a released claim was held");
-    }
-
-    pub(crate) fn live(&self, slot: u32, generation: u64) -> bool {
-        self.generation(slot)
-            .is_some_and(|kept| kept.load(Ordering::SeqCst) == generation)
-    }
-
-    pub(crate) fn live_count(&self) -> u32 {
-        self.used
-            .iter()
-            .map(|word| word.load(Ordering::Relaxed).count_ones())
-            .sum()
     }
 }
 
