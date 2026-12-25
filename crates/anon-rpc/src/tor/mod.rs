@@ -434,7 +434,7 @@ impl SharedClients {
     }
 
     pub(crate) fn client(&self, pair: u32, net: &dyn Net) -> Result<SharedClient, Error> {
-        self.registry.client(pair, || {
+        self.registry.client(pair, None, || {
             let source = PairSource {
                 pair,
                 clients: self.clients.clone(),

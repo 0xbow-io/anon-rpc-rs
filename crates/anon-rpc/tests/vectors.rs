@@ -294,6 +294,15 @@ fn workers_share_a_tor_client_exactly_when_their_directories_resolve_alike() {
         let answer = same_tor_client(pair(first), pair(second)).unwrap();
         assert_eq!(answer, shared, "{first} and {second}");
     }
+    std::fs::create_dir_all(root.join("cache")).unwrap();
+    std::fs::create_dir_all(root.join("real/other")).unwrap();
+    for (first, second, shared) in cases {
+        let answer = same_tor_client(pair(first), pair(second)).unwrap();
+        assert_eq!(
+            answer, shared,
+            "{first} and {second}, both directories made"
+        );
+    }
     let near = TorConfig {
         state_dir: "anon-rpc-missing-state".into(),
         cache_dir: root.join("cache"),

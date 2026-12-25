@@ -136,7 +136,26 @@ pub fn failure_error(failure: &Failure) -> Error {
     super::classify(tor_error(failure))
 }
 
-static CLIENTS: Registry<TorConfig> = Registry::new();
+static CLIENTS: Registry<TorConfig, Identity> = Registry::new();
+
+type Identity = [(u64, u64); 2];
+
+#[cfg(unix)]
+fn identity(config: &TorConfig) -> Option<Identity> {
+    use std::os::unix::fs::MetadataExt;
+    let of = |dir: &Path| {
+        std::fs::metadata(dir)
+            .ok()
+            .filter(std::fs::Metadata::is_dir)
+            .map(|found| (found.dev(), found.ino()))
+    };
+    Some([of(&config.state_dir)?, of(&config.cache_dir)?])
+}
+
+#[cfg(not(unix))]
+fn identity(_config: &TorConfig) -> Option<Identity> {
+    None
+}
 
 impl TorConfig {
     fn key(&self) -> TorConfig {
@@ -218,7 +237,13 @@ pub(crate) fn client(
     config: TorConfig,
 ) -> Result<(SharedClient, Vec<String>), Error> {
     crate::paths::check([config.state_dir.as_path(), config.cache_dir.as_path()])?;
-    let shared = CLIENTS.client(config.key(), || {
+    let identity = identity(&config);
+    if let Some(found) = identity.as_ref()
+        && let Some(shared) = CLIENTS.aliased(found)?
+    {
+        return Ok((shared, Vec::new()));
+    }
+    let shared = CLIENTS.client(config.key(), identity, || {
         let source = NativeSource {
             net: net.clone(),
             dirs: Dirs {
