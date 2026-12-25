@@ -1,0 +1,32 @@
+/-
+The floor's headline theorems, carried over to the i686 extractions
+(`TlsClientFloor.I686.Transport`). Later theorems carry by adding their names to the list.
+-/
+import TlsClientFloor.I686.Transport
+import TlsClientFloor.Proofs.Shipped
+import TlsClientFloor.Proofs.Public
+import AesGcm.Proofs.I686Gcm
+import Chacha20Poly1305.Proofs.I686Aead
+import EccP256.Proofs.I686Carried
+import EccP384.Proofs.I686Carried
+import X25519.I686.Proofs.CarryOver
+import Ed25519.I686.Proofs.CarryOver
+import RsaVerify.Proofs.I686Carried
+import RsaVerify.Proofs.I686Carry
+import Sha2Hmac.Proofs.I686
+import MlKemCrate.Proofs.I686
+import MlDsaVerify.Proofs.I686
+import X509Verify.Proofs.I686
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_floor_i686 TlsClientFloor.shipped TlsClientFloor.shipped_public
+
+/-- **The shipped client authenticates its server, on i686** (`TlsClientFloor.shipped`, for the
+i686 extractions), with the host's premises and no others. -/
+add_decl_doc TlsClientFloor.I686.shipped
+
+/-- **The shipped client authenticates its server through `versions::Client`, on i686**
+(`TlsClientFloor.shipped_public`, for the i686 extractions), with the host's premises and no
+others. -/
+add_decl_doc TlsClientFloor.I686.shipped_public

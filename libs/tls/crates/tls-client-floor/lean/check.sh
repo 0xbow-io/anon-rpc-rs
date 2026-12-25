@@ -108,7 +108,7 @@ readonly RELATIVE_SOURCES=true
 # The wasm32 extraction, with `simd128` as the browser worker builds it. The crate has no `#[cfg]`,
 # so the code is the host's; each primitive and tls-client are their own wasm32 extractions
 # (TlsClientFloor/Wasm32/TypesExternal.lean and FunsExternal.lean).
-readonly EXTRACTIONS=(Wasm32 X86)
+readonly EXTRACTIONS=(Wasm32 X86 Armv7 I686)
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
 readonly Wasm32_NAMESPACE=tls_client_floor.wasm32
@@ -142,6 +142,26 @@ readonly X86_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
 readonly X86_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
 readonly X86_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
 
+# Android's 32-bit ARM and i686 extractions, the same over each crate's extraction for the target
+# (TlsClientFloor/<Target>/TypesExternal.lean and FunsExternal.lean). Charon's toolchain has no
+# rust-std for either, so cargo builds core and alloc from its rust-src.
+readonly Armv7_TARGET=armv7-linux-androideabi
+readonly Armv7_BUILD_STD=core,alloc
+readonly Armv7_NAMESPACE=tls_client_floor.armv7
+readonly Armv7_START_FROM=("${START_FROM[@]}")
+readonly Armv7_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly Armv7_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly Armv7_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
+readonly Armv7_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
+readonly I686_TARGET=i686-linux-android
+readonly I686_BUILD_STD=core,alloc
+readonly I686_NAMESPACE=tls_client_floor.i686
+readonly I686_START_FROM=("${START_FROM[@]}")
+readonly I686_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly I686_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly I686_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
+readonly I686_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
+
 # These crates' extractions declare their types, so their functions and proofs apply to the
 # provider's values.
 extraction_extra() {
@@ -151,9 +171,14 @@ extraction_extra() {
   share_instances "$1/Wasm32" sha2_hmac \
     "$REPO/libs/sha2/crates/sha2-hmac/lean/Sha2Hmac/Simd128/Funs.lean"
   share_instances "$1/X86" sha2_hmac "$REPO/libs/sha2/crates/sha2-hmac/lean/Sha2Hmac/X86/Funs.lean"
+  share_instances "$1/Armv7" sha2_hmac \
+    "$REPO/libs/sha2/crates/sha2-hmac/lean/Sha2Hmac/Armv7/Funs.lean"
+  share_instances "$1/I686" sha2_hmac "$REPO/libs/sha2/crates/sha2-hmac/lean/Sha2Hmac/I686/Funs.lean"
   # No function reads the record key's discriminant, whose instance the wasm32 extraction's
-  # `record.Key` already names in the root namespace.
+  # `record.Key` already names in the root namespace, so the other targets' drop it.
   drop_discriminant "$1/X86" record.Key
+  drop_discriminant "$1/Armv7" record.Key
+  drop_discriminant "$1/I686" record.Key
   share_types "$1" tls_client "$REPO/libs/tls/crates/tls-client/lean/TlsClient/Types.lean"
   share_types "$1" x509_verify "$REPO/libs/x509/crates/x509-verify/lean/X509Verify/Types.lean"
   share_types "$1" ml_dsa_verify "$REPO/libs/ml-dsa/crates/ml-dsa-verify/lean/MlDsaVerify/Types.lean"

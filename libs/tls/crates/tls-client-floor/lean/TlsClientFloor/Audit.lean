@@ -9,6 +9,8 @@ import TlsClientFloor.Proofs.Shipped
 import TlsClientFloor.Proofs.Public
 import TlsClientFloor.Wasm32.Proofs.Carried
 import TlsClientFloor.X86.Proofs.Carried
+import TlsClientFloor.Armv7.Proofs.Carried
+import TlsClientFloor.I686.Proofs.Carried
 
 open Lean Elab Command
 
@@ -55,3 +57,7 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClientFloor.Wasm32.shipped_public
 #print axioms TlsClientFloor.X86.shipped
 #print axioms TlsClientFloor.X86.shipped_public
+#print axioms TlsClientFloor.Armv7.shipped
+#print axioms TlsClientFloor.Armv7.shipped_public
+#print axioms TlsClientFloor.I686.shipped
+#print axioms TlsClientFloor.I686.shipped_public

@@ -1,0 +1,32 @@
+/-
+The floor's headline theorems, carried over to the armv7 extractions
+(`TlsClientFloor.Armv7.Transport`). Later theorems carry by adding their names to the list.
+-/
+import TlsClientFloor.Armv7.Transport
+import TlsClientFloor.Proofs.Shipped
+import TlsClientFloor.Proofs.Public
+import AesGcm.Proofs.Armv7Gcm
+import Chacha20Poly1305.Proofs.Armv7Aead
+import EccP256.Proofs.Armv7Carried
+import EccP384.Proofs.Armv7Carried
+import X25519.Armv7.Proofs.CarryOver
+import Ed25519.Armv7.Proofs.CarryOver
+import RsaVerify.Proofs.Armv7Carried
+import RsaVerify.Proofs.Armv7Carry
+import Sha2Hmac.Proofs.Armv7
+import MlKemCrate.Proofs.Armv7
+import MlDsaVerify.Proofs.Armv7
+import X509Verify.Proofs.Armv7
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_floor_armv7 TlsClientFloor.shipped TlsClientFloor.shipped_public
+
+/-- **The shipped client authenticates its server, on armv7** (`TlsClientFloor.shipped`, for the
+armv7 extractions), with the host's premises and no others. -/
+add_decl_doc TlsClientFloor.Armv7.shipped
+
+/-- **The shipped client authenticates its server through `versions::Client`, on armv7**
+(`TlsClientFloor.shipped_public`, for the armv7 extractions), with the host's premises and no
+others. -/
+add_decl_doc TlsClientFloor.Armv7.shipped_public
