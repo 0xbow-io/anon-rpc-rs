@@ -1,9 +1,9 @@
 #[cfg(target_arch = "x86_64")]
 mod kat {
     use core::arch::x86_64::{
-        __m128i, _mm_aesenc_si128, _mm_aesenclast_si128, _mm_clmulepi64_si128, _mm_cvtsi128_si64,
-        _mm_loadu_si128, _mm_set_epi64x, _mm_setzero_si128, _mm_storeu_si128, _mm_unpackhi_epi64,
-        _mm_xor_si128,
+        __m128i, _mm_aesdec_si128, _mm_aesdeclast_si128, _mm_aesenc_si128, _mm_aesenclast_si128,
+        _mm_aesimc_si128, _mm_clmulepi64_si128, _mm_cvtsi128_si64, _mm_loadu_si128, _mm_set_epi64x,
+        _mm_setzero_si128, _mm_storeu_si128, _mm_unpackhi_epi64, _mm_xor_si128,
     };
     use std::fmt::Write as _;
     use std::io::Write as _;
@@ -51,6 +51,10 @@ mod kat {
             let ab = format!("a={hex_a:032x} b={:032x}", u128::from_le_bytes(oct_b));
             line(out, "_mm_aesenc_si128", &ab, _mm_aesenc_si128(a, b));
             line(out, "_mm_aesenclast_si128", &ab, _mm_aesenclast_si128(a, b));
+            line(out, "_mm_aesdec_si128", &ab, _mm_aesdec_si128(a, b));
+            line(out, "_mm_aesdeclast_si128", &ab, _mm_aesdeclast_si128(a, b));
+            let args = format!("a={hex_a:032x}");
+            line(out, "_mm_aesimc_si128", &args, _mm_aesimc_si128(a));
             for (imm, product) in [
                 (0x00, _mm_clmulepi64_si128(a, b, 0x00)),
                 (0x01, _mm_clmulepi64_si128(a, b, 0x01)),

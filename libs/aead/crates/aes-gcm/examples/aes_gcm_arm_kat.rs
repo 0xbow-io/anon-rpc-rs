@@ -1,9 +1,10 @@
 #[cfg(target_arch = "aarch64")]
 mod kat {
     use core::arch::aarch64::{
-        uint8x16_t, vaeseq_u8, vaesmcq_u8, vdupq_laneq_u32, vdupq_n_u8, vdupq_n_u32, veorq_u8,
-        veorq_u32, vextq_u32, vgetq_lane_u32, vld1q_u8, vmull_high_p64, vmull_p64,
-        vreinterpretq_p64_u8, vreinterpretq_u8_u32, vreinterpretq_u32_u8, vsetq_lane_u32,
+        uint8x16_t, vaddq_u8, vaesdq_u8, vaeseq_u8, vaesimcq_u8, vaesmcq_u8, vcopyq_laneq_u64,
+        vdupq_laneq_u32, vdupq_n_u8, vdupq_n_u32, veorq_u8, veorq_u32, vextq_u32, vgetq_lane_u32,
+        vld1q_u8, vmull_high_p64, vmull_p64, vreinterpretq_p64_u8, vreinterpretq_u8_u32,
+        vreinterpretq_u8_u64, vreinterpretq_u32_u8, vreinterpretq_u64_u8, vsetq_lane_u32,
         vshlq_n_u32, vsriq_n_u32, vst1q_u8,
     };
     use std::fmt::Write as _;
@@ -95,6 +96,8 @@ mod kat {
         line(out, "vaeseq_u8", &ab, bits(vaeseq_u8(o.a, o.b)));
         let args = format!("a={:032x}", o.hex_a);
         line(out, "vaesmcq_u8", &args, bits(vaesmcq_u8(o.a)));
+        line(out, "vaesdq_u8", &ab, bits(vaesdq_u8(o.a, o.b)));
+        line(out, "vaesimcq_u8", &args, bits(vaesimcq_u8(o.a)));
         #[expect(clippy::cast_possible_truncation, reason = "takes lane 0 of `b`")]
         let (x, y) = (o.scalar, o.hex_b as u64);
         line(
@@ -112,6 +115,21 @@ mod kat {
         let ab = o.ab();
         let (a, b) = (vreinterpretq_u32_u8(o.a), vreinterpretq_u32_u8(o.b));
         line(out, "veorq_u8", &ab, bits(veorq_u8(o.a, o.b)));
+        line(out, "vaddq_u8", &ab, bits(vaddq_u8(o.a, o.b)));
+        let (wa, wb) = (vreinterpretq_u64_u8(o.a), vreinterpretq_u64_u8(o.b));
+        let (to, from) = (o.lane % 2, o.lane / 2);
+        let res = match (to, from) {
+            (0, 0) => vcopyq_laneq_u64::<0, 0>(wa, wb),
+            (0, _) => vcopyq_laneq_u64::<0, 1>(wa, wb),
+            (_, 0) => vcopyq_laneq_u64::<1, 0>(wa, wb),
+            _ => vcopyq_laneq_u64::<1, 1>(wa, wb),
+        };
+        line(
+            out,
+            "vcopyq_laneq_u64",
+            &format!("n={to} m={from} {ab}"),
+            bits(vreinterpretq_u8_u64(res)),
+        );
         line(
             out,
             "veorq_u32",
