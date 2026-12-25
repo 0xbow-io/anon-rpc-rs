@@ -151,10 +151,13 @@ impl<T: Transport> Driver<T> {
 
     pub(crate) async fn run(mut self) {
         poll_fn(|cx| self.poll_turn(cx)).await;
+        let _dit = ecc_field::dit::Guard::set();
         self.finish();
+        drop(self);
     }
 
     fn poll_turn(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        let _dit = ecc_field::dit::Guard::set();
         for _ in 0..PASSES_MAX {
             if self.flush.is_some() {
                 return self.poll_flush(cx);

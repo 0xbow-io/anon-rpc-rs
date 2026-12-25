@@ -111,6 +111,7 @@ dependencies = [
  "anon-rpc-tor",
  "anon-rpc-tor-sim",
  "channel",
+ "ecc-field",
  "http1",
  "platform-dirs",
  "poll-loop",
