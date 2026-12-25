@@ -26,6 +26,7 @@ import TlsClient.Proofs.Offer12
 import TlsClient.Proofs.Flight12
 import TlsClient.Proofs.Cert12
 import TlsClient.Proofs.Ske12
+import TlsClient.Proofs.Auth12
 import TlsClient.Wasm32.Proofs.Carried
 import TlsClient.X86.Proofs.Carried
 
@@ -237,6 +238,7 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.Ske12P.check_eq
 #print axioms TlsClient.Ske12P.signed_content_spec
 #print axioms TlsClient.Ske12P.server_key_exchange_spec12
+#print axioms TlsClient.TrustP.auth_law12
 #print axioms TlsClient.Wasm32.LabelP.hkdf_label_spec
 #print axioms TlsClient.Wasm32.HkdfP.expand_spec
 #print axioms TlsClient.Wasm32.ScheduleP.extract_spec
