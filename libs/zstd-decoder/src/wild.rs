@@ -11,7 +11,7 @@ mod proofs;
 
 const WIDE: usize = 16;
 const NARROW: usize = 8;
-const APART: usize = usize::MAX / 2;
+pub(crate) const APART: usize = usize::MAX / 2;
 
 const WINDOW_MOVE_MAX: usize = 8;
 const _: () = assert!(WINDOW_MOVE_MAX == 64 / 8);

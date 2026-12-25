@@ -293,6 +293,9 @@ impl<'a> Blocks<'a> {
     // for copies to read.
     fn new(frame: &'a [u8], len: usize, header: &Header) -> Result<Self> {
         let room = len.checked_add(2 * SLACK).ok_or(Error::NoMemory)?;
+        if room >= wild::APART {
+            return Err(Error::NoMemory);
+        }
         let out = output::Out::new(room).ok_or(Error::NoMemory)?;
         #[cfg(feature = "fuzz")]
         let mut out = out;
