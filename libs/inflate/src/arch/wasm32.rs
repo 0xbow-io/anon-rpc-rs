@@ -39,52 +39,61 @@ const fn weights() -> [[u16; COLUMN_LANES]; COLUMNS] {
 }
 
 pub(super) fn adler32(check: &mut u32, bytes: &[u8]) -> usize {
-    let modulus = u64::from(MODULUS);
     let (blocks, _) = bytes.as_chunks::<BLOCK_BYTES>();
-    let (mut low, mut high) = (u64::from(*check & 0xffff), u64::from(*check >> 16));
-    for run in blocks.chunks(RUN_BLOCKS) {
+    *check = blocks_sums(*check, blocks);
+    blocks.len() * BLOCK_BYTES
+}
+
+fn blocks_sums(check: u32, blocks: &[[u8; BLOCK_BYTES]]) -> u32 {
+    let modulus = u64::from(MODULUS);
+    let (mut low, mut high) = (u64::from(check & 0xffff), u64::from(check >> 16));
+    let mut rest = blocks;
+    // Bound: each pass takes up to `RUN_BLOCKS` blocks, and at least one, until none are left.
+    while !rest.is_empty() {
+        let (run, after) = rest.split_at(rest.len().min(RUN_BLOCKS));
+        rest = after;
         let (total, weighted) = run_sums(run);
         let count = u64::try_from(BLOCK_BYTES * run.len()).unwrap_or(0);
         high = (high + count * low + u64::from(weighted)) % modulus;
         low = (low + u64::from(total)) % modulus;
     }
-    *check = u32::try_from(high << 16 | low).unwrap_or(0);
-    blocks.len() * BLOCK_BYTES
+    u32::try_from(high << 16 | low).unwrap_or(0)
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "a block holds two vectors, and the weights four columns"
+)]
 fn run_sums(run: &[[u8; BLOCK_BYTES]]) -> (u32, u32) {
     assert!(run.len() <= RUN_BLOCKS, "a run fits the sums' bound");
     let (mut earlier, mut ahead) = (u32x4_splat(0), u32x4_splat(0));
-    let mut columns = [u16x8_splat(0); COLUMNS];
+    let (mut column0, mut column1) = (u16x8_splat(0), u16x8_splat(0));
+    let (mut column2, mut column3) = (u16x8_splat(0), u16x8_splat(0));
     for block in run {
-        let (halves, _) = block.as_chunks::<VECTOR_BYTES>();
-        let [first, second] = halves else {
-            continue;
-        };
-        let (a, b) = (load(first), load(second));
+        let halves = block.as_chunks::<VECTOR_BYTES>().0;
+        let (a, b) = (load(&halves[0]), load(&halves[1]));
         ahead = u32x4_add(ahead, earlier);
         let pairs = u16x8_add(
             u16x8_extadd_pairwise_u8x16(a),
             u16x8_extadd_pairwise_u8x16(b),
         );
         earlier = u32x4_add(earlier, u32x4_extadd_pairwise_u16x8(pairs));
-        let widened = [
-            u16x8_extend_low_u8x16(a),
-            u16x8_extend_high_u8x16(a),
-            u16x8_extend_low_u8x16(b),
-            u16x8_extend_high_u8x16(b),
-        ];
-        for (column, bytes) in columns.iter_mut().zip(widened) {
-            *column = u16x8_add(*column, bytes);
-        }
+        column0 = u16x8_add(column0, u16x8_extend_low_u8x16(a));
+        column1 = u16x8_add(column1, u16x8_extend_high_u8x16(a));
+        column2 = u16x8_add(column2, u16x8_extend_low_u8x16(b));
+        column3 = u16x8_add(column3, u16x8_extend_high_u8x16(b));
     }
     let mut weighted = u32x4_shl(ahead, BLOCK_SHIFT);
-    for (column, weight) in columns.into_iter().zip(WEIGHTS) {
-        let weight = vector_u16(weight);
-        weighted = u32x4_add(weighted, u32x4_extmul_low_u16x8(column, weight));
-        weighted = u32x4_add(weighted, u32x4_extmul_high_u16x8(column, weight));
-    }
+    weighted = weigh(weighted, column0, vector_u16(WEIGHTS[0]));
+    weighted = weigh(weighted, column1, vector_u16(WEIGHTS[1]));
+    weighted = weigh(weighted, column2, vector_u16(WEIGHTS[2]));
+    weighted = weigh(weighted, column3, vector_u16(WEIGHTS[3]));
     (lanes_sum(earlier), lanes_sum(weighted))
+}
+
+fn weigh(weighted: v128, column: v128, weight: v128) -> v128 {
+    let weighted = u32x4_add(weighted, u32x4_extmul_low_u16x8(column, weight));
+    u32x4_add(weighted, u32x4_extmul_high_u16x8(column, weight))
 }
 
 fn load(bytes: &[u8; VECTOR_BYTES]) -> v128 {

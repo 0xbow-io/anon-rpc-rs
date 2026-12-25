@@ -10,6 +10,7 @@ use crate::crc32::lanes::{LANE_BYTES, skip_lane};
 const BLOCK_BYTES: usize = 32;
 const RUN_BLOCKS: usize = RUN_BYTES / BLOCK_BYTES;
 const WORD_BYTES: usize = 8;
+const LANE_WORDS: usize = LANE_BYTES / WORD_BYTES;
 const _: () = assert!(RUN_BLOCKS >= 1);
 const _: () = assert!(RUN_BLOCKS * BLOCK_BYTES <= RUN_BYTES);
 const _: () = assert!(LANE_BYTES.is_multiple_of(WORD_BYTES));
@@ -64,21 +65,7 @@ pub(super) fn crc32(crc: &mut u32, bytes: &[u8]) -> bool {
 fn crc32_kernel(mut crc: u32, bytes: &[u8]) -> u32 {
     let (blocks, rest) = bytes.as_chunks::<{ 3 * LANE_BYTES }>();
     for block in blocks {
-        let (first, others) = block.split_at(LANE_BYTES);
-        let (second, third) = others.split_at(LANE_BYTES);
-        let (mut one, mut two) = (0, 0);
-        let lanes = first
-            .as_chunks::<WORD_BYTES>()
-            .0
-            .iter()
-            .zip(second.as_chunks::<WORD_BYTES>().0);
-        for ((a, b), c) in lanes.zip(third.as_chunks::<WORD_BYTES>().0) {
-            crc = __crc32d(crc, u64::from_le_bytes(*a));
-            one = __crc32d(one, u64::from_le_bytes(*b));
-            two = __crc32d(two, u64::from_le_bytes(*c));
-        }
-        crc = skip_lane(crc) ^ one;
-        crc = skip_lane(crc) ^ two;
+        crc = crc32_block(crc, block);
     }
     let (words, rest) = rest.as_chunks::<WORD_BYTES>();
     for word in words {
@@ -90,6 +77,34 @@ fn crc32_kernel(mut crc: u32, bytes: &[u8]) -> u32 {
     crc
 }
 
+#[target_feature(enable = "crc")]
+fn crc32_block(crc: u32, block: &[u8; 3 * LANE_BYTES]) -> u32 {
+    crc32_words(crc, block.as_chunks::<WORD_BYTES>().0)
+}
+
+#[target_feature(enable = "crc")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`at` stays below a lane's words, so each index stays below the block's words"
+)]
+fn crc32_words(crc: u32, words: &[[u8; WORD_BYTES]]) -> u32 {
+    assert!(
+        words.len() == 3 * LANE_WORDS,
+        "a block holds three lanes of words"
+    );
+    let (mut crc, mut one, mut two) = (crc, 0, 0);
+    let mut at = 0;
+    // Bound: `at` rises by one each pass up to a lane's words.
+    while at < LANE_WORDS {
+        crc = __crc32d(crc, u64::from_le_bytes(words[at]));
+        one = __crc32d(one, u64::from_le_bytes(words[LANE_WORDS + at]));
+        two = __crc32d(two, u64::from_le_bytes(words[2 * LANE_WORDS + at]));
+        at += 1;
+    }
+    crc = skip_lane(crc) ^ one;
+    skip_lane(crc) ^ two
+}
+
 pub(super) fn adler32(check: &mut u32, bytes: &[u8]) -> usize {
     // SAFETY: the module is built only when the target enables `neon`, the one feature the
     // kernel enables. The kernel takes plain references and reads memory through a pointer only
@@ -99,48 +114,59 @@ pub(super) fn adler32(check: &mut u32, bytes: &[u8]) -> usize {
 
 #[target_feature(enable = "neon")]
 fn adler32_kernel(check: &mut u32, bytes: &[u8]) -> usize {
-    let modulus = u64::from(MODULUS);
     let (blocks, _) = bytes.as_chunks::<BLOCK_BYTES>();
-    let (mut low, mut high) = (u64::from(*check & 0xffff), u64::from(*check >> 16));
-    for run in blocks.chunks(RUN_BLOCKS) {
+    *check = adler32_blocks(*check, blocks);
+    blocks.len() * BLOCK_BYTES
+}
+
+#[target_feature(enable = "neon")]
+fn adler32_blocks(check: u32, blocks: &[[u8; BLOCK_BYTES]]) -> u32 {
+    let modulus = u64::from(MODULUS);
+    let (mut low, mut high) = (u64::from(check & 0xffff), u64::from(check >> 16));
+    let mut rest = blocks;
+    // Bound: each pass takes up to `RUN_BLOCKS` blocks, and at least one, until none are left.
+    while !rest.is_empty() {
+        let (run, after) = rest.split_at(rest.len().min(RUN_BLOCKS));
+        rest = after;
         let (total, weighted) = adler32_run(run);
         let count = u64::try_from(BLOCK_BYTES * run.len()).unwrap_or(0);
         high = (high + count * low + u64::from(weighted)) % modulus;
         low = (low + u64::from(total)) % modulus;
     }
-    *check = u32::try_from(high << 16 | low).unwrap_or(0);
-    blocks.len() * BLOCK_BYTES
+    u32::try_from(high << 16 | low).unwrap_or(0)
 }
 
 #[target_feature(enable = "neon")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "a block holds two vectors, and the weights two halves"
+)]
 fn adler32_run(run: &[[u8; BLOCK_BYTES]]) -> (u32, u32) {
     let (mut earlier, mut ahead) = (vdupq_n_u32(0), vdupq_n_u32(0));
-    let mut columns = [vdupq_n_u16(0); 4];
+    let (mut column0, mut column1) = (vdupq_n_u16(0), vdupq_n_u16(0));
+    let (mut column2, mut column3) = (vdupq_n_u16(0), vdupq_n_u16(0));
     for block in run {
-        let (halves, _) = block.as_chunks::<VECTOR_BYTES>();
-        let [first, second] = halves else {
-            continue;
-        };
-        let (a, b) = (load_bytes(first), load_bytes(second));
+        let halves = block.as_chunks::<VECTOR_BYTES>().0;
+        let (a, b) = (load_bytes(&halves[0]), load_bytes(&halves[1]));
         ahead = vaddq_u32(ahead, earlier);
         earlier = vpadalq_u16(earlier, vpadalq_u8(vpaddlq_u8(a), b));
-        columns[0] = vaddw_u8(columns[0], vget_low_u8(a));
-        columns[1] = vaddw_high_u8(columns[1], a);
-        columns[2] = vaddw_u8(columns[2], vget_low_u8(b));
-        columns[3] = vaddw_high_u8(columns[3], b);
+        column0 = vaddw_u8(column0, vget_low_u8(a));
+        column1 = vaddw_high_u8(column1, a);
+        column2 = vaddw_u8(column2, vget_low_u8(b));
+        column3 = vaddw_high_u8(column3, b);
     }
+    let (first, second) = (load_bytes(&ADLER_WEIGHTS[0]), load_bytes(&ADLER_WEIGHTS[1]));
+    let (weight0, weight1) = (vmovl_u8(vget_low_u8(first)), vmovl_high_u8(first));
+    let (weight2, weight3) = (vmovl_u8(vget_low_u8(second)), vmovl_high_u8(second));
     let mut weighted = vshlq_n_u32::<5>(ahead);
-    let weights = ADLER_WEIGHTS.map(|half| load_bytes(&half));
-    let widened = [
-        vmovl_u8(vget_low_u8(weights[0])),
-        vmovl_high_u8(weights[0]),
-        vmovl_u8(vget_low_u8(weights[1])),
-        vmovl_high_u8(weights[1]),
-    ];
-    for (column, weight) in columns.into_iter().zip(widened) {
-        weighted = vmlal_u16(weighted, vget_low_u16(column), vget_low_u16(weight));
-        weighted = vmlal_high_u16(weighted, column, weight);
-    }
+    weighted = vmlal_u16(weighted, vget_low_u16(column0), vget_low_u16(weight0));
+    weighted = vmlal_high_u16(weighted, column0, weight0);
+    weighted = vmlal_u16(weighted, vget_low_u16(column1), vget_low_u16(weight1));
+    weighted = vmlal_high_u16(weighted, column1, weight1);
+    weighted = vmlal_u16(weighted, vget_low_u16(column2), vget_low_u16(weight2));
+    weighted = vmlal_high_u16(weighted, column2, weight2);
+    weighted = vmlal_u16(weighted, vget_low_u16(column3), vget_low_u16(weight3));
+    weighted = vmlal_high_u16(weighted, column3, weight3);
     (vaddvq_u32(earlier), vaddvq_u32(weighted))
 }
 
