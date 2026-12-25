@@ -10,6 +10,7 @@ import Inflate.Funs
 import Inflate.Spec
 import Inflate.Proofs.Adler32
 import Inflate.Proofs.Crc32
+import Inflate.Proofs.Crc32Kernel
 
 open Lean Elab Command
 
@@ -42,6 +43,8 @@ elab "#audit_axioms" : command => do
 #print axioms inflate_decoder.adler32_rfc1950
 #print axioms inflate_decoder.portable_rfc1952
 #print axioms inflate_decoder.portable_rfc1952_from
+#print axioms inflate_decoder.crc32_rfc1952_of
+#print axioms inflate_decoder.crc32_kernel
 #print axioms inflate_decoder.crc32_rfc1952
 #print axioms inflate_decoder.tables_ok
 #print axioms inflate_decoder.skip_tables_ok

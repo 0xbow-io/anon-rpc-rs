@@ -1511,7 +1511,7 @@ theorem not_bv (x : Std.U32) : (~~~x).bv = x.bv ^^^ BitVec.allOnes 32 := by
 
 /-- The shipped CRC-32, its kernel taken at its premise, continues RFC 1952's CRC-32: given the
 check of the bytes before, it returns the check of those bytes followed by these. -/
-theorem crc32_rfc1952 (kernel : Crc32Kernel) (prev : List Std.U8)
+theorem crc32_rfc1952_of (kernel : Crc32Kernel) (prev : List Std.U8)
     (check : Std.U32) (hc : check.val = Inflate.Spec.crc32 (bytesOf prev)) (bytes : Slice Std.U8) :
     crc32.crc32 check bytes ⦃ r =>
       r.val = Inflate.Spec.crc32 (bytesOf (prev ++ bytes.val)) ⦄ := by

@@ -2,6 +2,7 @@
 -- [inflate_decoder]: type definitions
 module
 public import Aeneas
+public import Inflate.TypesExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false

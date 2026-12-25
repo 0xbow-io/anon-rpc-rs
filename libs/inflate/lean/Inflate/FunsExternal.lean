@@ -27,12 +27,18 @@ overflows fails, as the extraction's own arithmetic does.
 - `Vec::reserve_exact(n)` leaves the elements as they are and panics when `len + n` passes
   `isize::MAX`, the most bytes an allocation holds. Aeneas's `Vec` is its list of elements, and
   the crate never reads a capacity.
-- The aarch64 NEON Adler-32 and CRC-32 kernels are opaque here: `Inflate.Proofs.Kernels` names the
-  premise that each agrees with the portable code.
+- The aarch64 Adler-32 and CRC-32 kernels (`src/arch/aarch64.rs`) are extracted. Their
+  intrinsics are the instructions Arm's Neon intrinsics reference names, through the models of
+  Arm's pseudocode in `lean/arm-a64` (`ArmA64.ChecksumIntrinsics`), checked against the CPU by its
+  known answers. `load_bytes` is `vld1q_u8` on the array's 16 bytes, the first at the lowest
+  address; the Kani harness `load_reads_its_bytes` checks it on the Rust. Whether the CPU has
+  `FEAT_CRC32` is fixed for a run but unknown here, so `crc_available` reads the opaque
+  `cpuHasCrc32`, and a proof about `crc32` covers both the kernel and the portable path.
 -/
 module
 public import Aeneas
 public import Inflate.Types
+public import ArmA64.ChecksumIntrinsics
 @[expose] public section
 open Aeneas Aeneas.Std Result
 
@@ -281,10 +287,82 @@ def alloc.vec.Vec.as_mut_slice {T : Type _} (_A : Type _) (v : alloc.vec.Vec T) 
     Result ((Slice T) × (Slice T → alloc.vec.Vec T)) :=
   ok (v.slice, fun s => { slice := s })
 
-/-- The NEON Adler-32 kernel: how many bytes it summed, and the check after them. -/
-opaque arch.aarch64.adler32 : Std.U32 → Slice Std.U8 → Result (Std.Usize × Std.U32)
+/-- Whether the CPU running the code has `FEAT_CRC32`: fixed for a run, unknown to the proofs. -/
+opaque cpuHasCrc32 : Bool
 
-/-- The CRC32-instruction kernel: whether it ran, and the register after the bytes. -/
-opaque arch.aarch64.crc32 : Std.U32 → Slice Std.U8 → Result (Bool × Std.U32)
+def arch.aarch64.crc_available : Result Bool := ok cpuHasCrc32
+
+open core.core_arch.arm_shared.neon
+
+def arch.aarch64.load_bytes (bytes : Array Std.U8 16#usize) : Result uint8x16_t :=
+  ok (ArmA64.vld1q_u8 fun e => (bytes.val.getD e 0#u8).bv)
+
+set_option linter.style.nameCheck false in
+@[rust_fun "core::core_arch::arm_shared::neon::generated::__crc32b"]
+def core.core_arch.arm_shared.neon.generated.__crc32b (crc : Std.U32) (data : Std.U8) :
+    Result Std.U32 :=
+  ok ⟨ArmA64.crc32b crc.bv data.bv⟩
+
+set_option linter.style.nameCheck false in
+@[rust_fun "core::core_arch::aarch64::neon::generated::__crc32d"]
+def core.core_arch.aarch64.neon.generated.__crc32d (crc : Std.U32) (data : Std.U64) :
+    Result Std.U32 :=
+  ok ⟨ArmA64.crc32d crc.bv data.bv⟩
+
+def core.core_arch.arm_shared.neon.generated.vaddq_u32 (a b : uint32x4_t) : Result uint32x4_t :=
+  ok (ArmA64.vaddq_u32 a b)
+
+def core.core_arch.aarch64.neon.generated.vaddvq_u32 (a : uint32x4_t) : Result Std.U32 :=
+  ok ⟨ArmA64.vaddvq_u32 a⟩
+
+def core.core_arch.arm_shared.neon.generated.vaddw_u8 (a : uint16x8_t) (b : uint8x8_t) :
+    Result uint16x8_t :=
+  ok (ArmA64.vaddw_u8 a b)
+
+def core.core_arch.arm_shared.neon.generated.vaddw_high_u8 (a : uint16x8_t) (b : uint8x16_t) :
+    Result uint16x8_t :=
+  ok (ArmA64.vaddw_high_u8 a b)
+
+def core.core_arch.arm_shared.neon.generated.vdupq_n_u16 (value : Std.U16) : Result uint16x8_t :=
+  ok (ArmA64.vdupq_n_u16 value.bv)
+
+def core.core_arch.arm_shared.neon.generated.vdupq_n_u32 (value : Std.U32) : Result uint32x4_t :=
+  ok (ArmA64.vdupq_n_u32 value.bv)
+
+def core.core_arch.arm_shared.neon.generated.vget_low_u8 (a : uint8x16_t) : Result uint8x8_t :=
+  ok (ArmA64.vget_low a)
+
+def core.core_arch.arm_shared.neon.generated.vget_low_u16 (a : uint16x8_t) : Result uint16x4_t :=
+  ok (ArmA64.vget_low a)
+
+def core.core_arch.arm_shared.neon.generated.vmlal_u16 (a : uint32x4_t) (b c : uint16x4_t) :
+    Result uint32x4_t :=
+  ok (ArmA64.vmlal_u16 a b c)
+
+def core.core_arch.aarch64.neon.generated.vmlal_high_u16 (a : uint32x4_t) (b c : uint16x8_t) :
+    Result uint32x4_t :=
+  ok (ArmA64.vmlal_high_u16 a b c)
+
+def core.core_arch.arm_shared.neon.generated.vmovl_u8 (a : uint8x8_t) : Result uint16x8_t :=
+  ok (ArmA64.vmovl_u8 a)
+
+def core.core_arch.aarch64.neon.generated.vmovl_high_u8 (a : uint8x16_t) : Result uint16x8_t :=
+  ok (ArmA64.vmovl_high_u8 a)
+
+def core.core_arch.arm_shared.neon.generated.vpaddlq_u8 (a : uint8x16_t) : Result uint16x8_t :=
+  ok (ArmA64.vpaddlq_u8 a)
+
+def core.core_arch.arm_shared.neon.generated.vpadalq_u8 (a : uint16x8_t) (b : uint8x16_t) :
+    Result uint16x8_t :=
+  ok (ArmA64.vpadalq_u8 a b)
+
+def core.core_arch.arm_shared.neon.generated.vpadalq_u16 (a : uint32x4_t) (b : uint16x8_t) :
+    Result uint32x4_t :=
+  ok (ArmA64.vpadalq_u16 a b)
+
+/-- `vshlq_n_u32::<N>`: Rust accepts `0 ≤ N ≤ 31` at compile time; any other `N` fails. -/
+def core.core_arch.arm_shared.neon.generated.vshlq_n_u32 (N : Std.I32) (a : uint32x4_t) :
+    Result uint32x4_t :=
+  if 0 ≤ N.val ∧ N.val ≤ 31 then ok (ArmA64.vshlq_n_u32 N.val.toNat a) else fail .panic
 
 end inflate_decoder

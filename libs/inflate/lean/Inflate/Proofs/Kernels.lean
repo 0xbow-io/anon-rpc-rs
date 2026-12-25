@@ -1,13 +1,16 @@
 /-
-The premises the opaque aarch64 NEON kernels stand on (src/arch/aarch64.rs). Charon leaves the
-kernels opaque, so the theorems about the shipped entry points take these as hypotheses, never as
-axioms. Each says what the portable code needs from its kernel:
+The premises the aarch64 kernels (src/arch/aarch64.rs) are proved against. Each says what the
+portable code needs from its kernel, and the theorems about the shipped entry points first take
+it as a hypothesis, never as an axiom:
 
 - `adler32(check, bytes)` returns a count no greater than the bytes' length, and the check after
   that many leading bytes, from a check whose two sums are reduced;
 - `crc32(register, bytes)` returns whether it ran and, when it did, the register after all the
   bytes, the register being RFC 1952's before its final inversion; when it declines it leaves the
   register as it was, returning `false` before it writes.
+
+`Crc32Kernel` is proved, as `crc32_kernel` in `Inflate.Proofs.Crc32Kernel`, through the Arm
+instruction models of `lean/arm-a64`. `Adler32Kernel` is still a premise of `adler32_rfc1950`.
 -/
 import Inflate.Proofs.Adler32Math
 import Inflate.Checksum

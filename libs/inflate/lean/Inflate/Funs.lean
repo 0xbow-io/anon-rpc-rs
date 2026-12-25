@@ -58,6 +58,247 @@ def Shared0Slice.Insts.CoreDefaultDefault (T : Type _) : core.default.Default
     Source: 'src/adler32.rs', lines 4:0-4:25 -/
 @[global_simps, irreducible] def adler32.LANES_U32 : Std.U32 := 4#u32
 
+/-- [inflate_decoder::arch::aarch64::ADLER_WEIGHTS]
+    Source: 'src/arch/aarch64.rs', lines 19:0-24:2 -/
+@[global_simps, irreducible]
+def arch.aarch64.ADLER_WEIGHTS : Array (Array Std.U8 16#usize) 2#usize :=
+  Array.make 2#usize [
+    Array.make 16#usize [
+      32#u8, 31#u8, 30#u8, 29#u8, 28#u8, 27#u8, 26#u8, 25#u8, 24#u8, 23#u8,
+      22#u8, 21#u8, 20#u8, 19#u8, 18#u8, 17#u8
+      ],
+    Array.make 16#usize [
+      16#u8, 15#u8, 14#u8, 13#u8, 12#u8, 11#u8, 10#u8, 9#u8, 8#u8, 7#u8, 6#u8,
+      5#u8, 4#u8, 3#u8, 2#u8, 1#u8
+      ]
+    ]
+
+/-- [inflate_decoder::arch::aarch64::adler32_run]: loop body 0:
+    Source: 'src/arch/aarch64.rs', lines 148:4-157:5 -/
+@[rust_loop_body]
+def arch.aarch64.adler32_run_loop.body
+  (iter : core.slice.iter.Iter (Array Std.U8 32#usize))
+  (earlier : core.core_arch.arm_shared.neon.uint32x4_t)
+  (ahead : core.core_arch.arm_shared.neon.uint32x4_t)
+  (column0 : core.core_arch.arm_shared.neon.uint16x8_t)
+  (column1 : core.core_arch.arm_shared.neon.uint16x8_t)
+  (column2 : core.core_arch.arm_shared.neon.uint16x8_t)
+  (column3 : core.core_arch.arm_shared.neon.uint16x8_t) :
+  Result (ControlFlow ((core.slice.iter.Iter (Array Std.U8 32#usize)) ×
+    core.core_arch.arm_shared.neon.uint32x4_t ×
+    core.core_arch.arm_shared.neon.uint32x4_t ×
+    core.core_arch.arm_shared.neon.uint16x8_t ×
+    core.core_arch.arm_shared.neon.uint16x8_t ×
+    core.core_arch.arm_shared.neon.uint16x8_t ×
+    core.core_arch.arm_shared.neon.uint16x8_t)
+    (core.core_arch.arm_shared.neon.uint32x4_t ×
+    core.core_arch.arm_shared.neon.uint32x4_t ×
+    core.core_arch.arm_shared.neon.uint16x8_t ×
+    core.core_arch.arm_shared.neon.uint16x8_t ×
+    core.core_arch.arm_shared.neon.uint16x8_t ×
+    core.core_arch.arm_shared.neon.uint16x8_t))
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done (earlier, ahead, column0, column1, column2, column3))
+  | some block =>
+    let s ← lift (Array.to_slice block)
+    let (halves, _) ← core.slice.Slice.as_chunks 16#usize s
+    let a ← Slice.index_usize halves 0#usize
+    let a1 ← arch.aarch64.load_bytes a
+    let a2 ← Slice.index_usize halves 1#usize
+    let b ← arch.aarch64.load_bytes a2
+    let ahead1 ←
+      core.core_arch.arm_shared.neon.generated.vaddq_u32 ahead earlier
+    let uxt ← core.core_arch.arm_shared.neon.generated.vpaddlq_u8 a1
+    let uxt1 ← core.core_arch.arm_shared.neon.generated.vpadalq_u8 uxt b
+    let earlier1 ←
+      core.core_arch.arm_shared.neon.generated.vpadalq_u16 earlier uxt1
+    let uxt2 ← core.core_arch.arm_shared.neon.generated.vget_low_u8 a1
+    let column01 ←
+      core.core_arch.arm_shared.neon.generated.vaddw_u8 column0 uxt2
+    let column11 ←
+      core.core_arch.arm_shared.neon.generated.vaddw_high_u8 column1 a1
+    let uxt3 ← core.core_arch.arm_shared.neon.generated.vget_low_u8 b
+    let column21 ←
+      core.core_arch.arm_shared.neon.generated.vaddw_u8 column2 uxt3
+    let column31 ←
+      core.core_arch.arm_shared.neon.generated.vaddw_high_u8 column3 b
+    ok (cont (iter1, earlier1, ahead1, column01, column11, column21, column31))
+
+/-- [inflate_decoder::arch::aarch64::adler32_run]: loop 0:
+    Source: 'src/arch/aarch64.rs', lines 148:4-157:5 -/
+@[rust_loop]
+def arch.aarch64.adler32_run_loop
+  (iter : core.slice.iter.Iter (Array Std.U8 32#usize))
+  (earlier : core.core_arch.arm_shared.neon.uint32x4_t)
+  (ahead : core.core_arch.arm_shared.neon.uint32x4_t)
+  (column0 : core.core_arch.arm_shared.neon.uint16x8_t)
+  (column1 : core.core_arch.arm_shared.neon.uint16x8_t)
+  (column2 : core.core_arch.arm_shared.neon.uint16x8_t)
+  (column3 : core.core_arch.arm_shared.neon.uint16x8_t) :
+  Result (core.core_arch.arm_shared.neon.uint32x4_t ×
+    core.core_arch.arm_shared.neon.uint32x4_t ×
+    core.core_arch.arm_shared.neon.uint16x8_t ×
+    core.core_arch.arm_shared.neon.uint16x8_t ×
+    core.core_arch.arm_shared.neon.uint16x8_t ×
+    core.core_arch.arm_shared.neon.uint16x8_t)
+  := do
+  loop
+    (fun (iter1, earlier1, ahead1, column01, column11, column21, column31) =>
+      arch.aarch64.adler32_run_loop.body iter1 earlier1 ahead1 column01
+      column11 column21 column31)
+    (iter, earlier, ahead, column0, column1, column2, column3)
+
+/-- [inflate_decoder::arch::aarch64::adler32_run]:
+    Source: 'src/arch/aarch64.rs', lines 144:0-171:1 -/
+def arch.aarch64.adler32_run
+  (run : Slice (Array Std.U8 32#usize)) : Result (Std.U32 × Std.U32) := do
+  let earlier ← core.core_arch.arm_shared.neon.generated.vdupq_n_u32 0#u32
+  let column0 ← core.core_arch.arm_shared.neon.generated.vdupq_n_u16 0#u16
+  let iter ←
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter run
+  let (earlier1, ahead, column01, column1, column2, column3) ←
+    arch.aarch64.adler32_run_loop iter earlier earlier column0 column0 column0
+      column0
+  let a ← Array.index_usize arch.aarch64.ADLER_WEIGHTS 0#usize
+  let first ← arch.aarch64.load_bytes a
+  let a1 ← Array.index_usize arch.aarch64.ADLER_WEIGHTS 1#usize
+  let second ← arch.aarch64.load_bytes a1
+  let uxt ← core.core_arch.arm_shared.neon.generated.vget_low_u8 first
+  let weight0 ← core.core_arch.arm_shared.neon.generated.vmovl_u8 uxt
+  let weight1 ← core.core_arch.aarch64.neon.generated.vmovl_high_u8 first
+  let uxt1 ← core.core_arch.arm_shared.neon.generated.vget_low_u8 second
+  let weight2 ← core.core_arch.arm_shared.neon.generated.vmovl_u8 uxt1
+  let weight3 ← core.core_arch.aarch64.neon.generated.vmovl_high_u8 second
+  let weighted ←
+    core.core_arch.arm_shared.neon.generated.vshlq_n_u32 5#i32 ahead
+  let uxt2 ← core.core_arch.arm_shared.neon.generated.vget_low_u16 column01
+  let uxt3 ← core.core_arch.arm_shared.neon.generated.vget_low_u16 weight0
+  let weighted1 ←
+    core.core_arch.arm_shared.neon.generated.vmlal_u16 weighted uxt2 uxt3
+  let weighted2 ←
+    core.core_arch.aarch64.neon.generated.vmlal_high_u16 weighted1 column01
+      weight0
+  let uxt4 ← core.core_arch.arm_shared.neon.generated.vget_low_u16 column1
+  let uxt5 ← core.core_arch.arm_shared.neon.generated.vget_low_u16 weight1
+  let weighted3 ←
+    core.core_arch.arm_shared.neon.generated.vmlal_u16 weighted2 uxt4 uxt5
+  let weighted4 ←
+    core.core_arch.aarch64.neon.generated.vmlal_high_u16 weighted3 column1
+      weight1
+  let uxt6 ← core.core_arch.arm_shared.neon.generated.vget_low_u16 column2
+  let uxt7 ← core.core_arch.arm_shared.neon.generated.vget_low_u16 weight2
+  let weighted5 ←
+    core.core_arch.arm_shared.neon.generated.vmlal_u16 weighted4 uxt6 uxt7
+  let weighted6 ←
+    core.core_arch.aarch64.neon.generated.vmlal_high_u16 weighted5 column2
+      weight2
+  let uxt8 ← core.core_arch.arm_shared.neon.generated.vget_low_u16 column3
+  let uxt9 ← core.core_arch.arm_shared.neon.generated.vget_low_u16 weight3
+  let weighted7 ←
+    core.core_arch.arm_shared.neon.generated.vmlal_u16 weighted6 uxt8 uxt9
+  let weighted8 ←
+    core.core_arch.aarch64.neon.generated.vmlal_high_u16 weighted7 column3
+      weight3
+  let i ← core.core_arch.aarch64.neon.generated.vaddvq_u32 earlier1
+  let i1 ← core.core_arch.aarch64.neon.generated.vaddvq_u32 weighted8
+  ok (i, i1)
+
+/-- [inflate_decoder::arch::aarch64::BLOCK_BYTES]
+    Source: 'src/arch/aarch64.rs', lines 10:0-10:30 -/
+@[global_simps, irreducible]
+def arch.aarch64.BLOCK_BYTES : Std.Usize := 32#usize
+
+/-- [inflate_decoder::arch::aarch64::RUN_BLOCKS]
+    Source: 'src/arch/aarch64.rs', lines 11:0-11:50 -/
+@[global_simps, irreducible]
+def arch.aarch64.RUN_BLOCKS : Result Std.Usize :=
+  adler32.RUN_BYTES / arch.aarch64.BLOCK_BYTES
+
+/-- [inflate_decoder::arch::aarch64::adler32_blocks]: loop body 0:
+    Source: 'src/arch/aarch64.rs', lines 128:4-135:5 -/
+@[rust_loop_body]
+def arch.aarch64.adler32_blocks_loop.body
+  (modulus : Std.U64) (low : Std.U64) (high : Std.U64)
+  (rest : Slice (Array Std.U8 32#usize)) :
+  Result (ControlFlow (Std.U64 × Std.U64 × (Slice (Array Std.U8 32#usize)))
+    (Std.U64 × Std.U64))
+  := do
+  let b ← core.slice.Slice.is_empty rest
+  if b
+  then ok (done (low, high))
+  else
+    let i := Slice.len rest
+    let i1 ← arch.aarch64.RUN_BLOCKS
+    let i2 ← lift (core.cmp.impls.OrdUsize.min i i1)
+    let (run, after) ← core.slice.Slice.split_at rest i2
+    let (total, weighted) ← arch.aarch64.adler32_run run
+    let i3 := Slice.len run
+    let i4 ← arch.aarch64.BLOCK_BYTES * i3
+    let r ← U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from i4
+    let count ← lift (core.result.Result.unwrap_or r 0#u64)
+    let i5 ← count * low
+    let i6 ← high + i5
+    let i7 ← lift (core.convert.num.FromU64U32.from weighted)
+    let i8 ← i6 + i7
+    let high1 ← i8 % modulus
+    let i9 ← lift (core.convert.num.FromU64U32.from total)
+    let i10 ← low + i9
+    let low1 ← i10 % modulus
+    ok (cont (low1, high1, after))
+
+/-- [inflate_decoder::arch::aarch64::adler32_blocks]: loop 0:
+    Source: 'src/arch/aarch64.rs', lines 128:4-135:5 -/
+@[rust_loop]
+def arch.aarch64.adler32_blocks_loop
+  (modulus : Std.U64) (low : Std.U64) (high : Std.U64)
+  (rest : Slice (Array Std.U8 32#usize)) :
+  Result (Std.U64 × Std.U64)
+  := do
+  loop
+    (fun (low1, high1, rest1) => arch.aarch64.adler32_blocks_loop.body modulus
+      low1 high1 rest1)
+    (low, high, rest)
+
+/-- [inflate_decoder::arch::aarch64::adler32_blocks]:
+    Source: 'src/arch/aarch64.rs', lines 123:0-137:1 -/
+def arch.aarch64.adler32_blocks
+  (check : Std.U32) (blocks : Slice (Array Std.U8 32#usize)) :
+  Result Std.U32
+  := do
+  let modulus ← lift (core.convert.num.FromU64U32.from adler32.MODULUS)
+  let i ← lift (check &&& 65535#u32)
+  let low ← lift (core.convert.num.FromU64U32.from i)
+  let i1 ← check >>> 16#i32
+  let high ← lift (core.convert.num.FromU64U32.from i1)
+  let (low1, high1) ←
+    arch.aarch64.adler32_blocks_loop modulus low high blocks
+  let i2 ← high1 <<< 16#i32
+  let i3 ← lift (i2 ||| low1)
+  let r ← U32.Insts.CoreConvertTryFromU64TryFromIntError.try_from i3
+  ok (core.result.Result.unwrap_or r 0#u32)
+
+/-- [inflate_decoder::arch::aarch64::adler32_kernel]:
+    Source: 'src/arch/aarch64.rs', lines 116:0-120:1 -/
+def arch.aarch64.adler32_kernel
+  (check : Std.U32) (bytes : Slice Std.U8) :
+  Result (Std.Usize × Std.U32)
+  := do
+  let (blocks, _) ← core.slice.Slice.as_chunks 32#usize bytes
+  let check1 ← arch.aarch64.adler32_blocks check blocks
+  let i := Slice.len blocks
+  let i1 ← i * arch.aarch64.BLOCK_BYTES
+  ok (i1, check1)
+
+/-- [inflate_decoder::arch::aarch64::adler32]:
+    Source: 'src/arch/aarch64.rs', lines 108:0-113:1 -/
+def arch.aarch64.adler32
+  (check : Std.U32) (bytes : Slice Std.U8) :
+  Result (Std.Usize × Std.U32)
+  := do
+  arch.aarch64.adler32_kernel check bytes
+
 /-- [inflate_decoder::arch::adler32]:
     Source: 'src/arch/mod.rs', lines 26:0-28:1 -/
 def arch.adler32
@@ -305,6 +546,396 @@ def adler32.adler32
       Std.U8) o
   adler32.portable check1 s
 
+/-- [inflate_decoder::arch::aarch64::WORD_BYTES]
+    Source: 'src/arch/aarch64.rs', lines 12:0-12:28 -/
+@[global_simps, irreducible] def arch.aarch64.WORD_BYTES : Std.Usize := 8#usize
+
+/-- [inflate_decoder::crc32::lanes::LANE_BYTES]
+    Source: 'src/crc32.rs', lines 183:4-183:45 -/
+@[global_simps, irreducible]
+def crc32.lanes.LANE_BYTES : Std.Usize := 512#usize
+
+/-- [inflate_decoder::arch::aarch64::LANE_WORDS]
+    Source: 'src/arch/aarch64.rs', lines 13:0-13:50 -/
+@[global_simps, irreducible]
+def arch.aarch64.LANE_WORDS : Result Std.Usize :=
+  crc32.lanes.LANE_BYTES / arch.aarch64.WORD_BYTES
+
+/-- [inflate_decoder::crc32::lanes::skip]:
+    Source: 'src/crc32.rs', lines 200:4-206:5 -/
+def crc32.lanes.skip
+  (tables : Array (Array Std.U32 256#usize) 4#usize) (crc : Std.U32) :
+  Result Std.U32
+  := do
+  let a ← lift (core.num.U32.to_le_bytes crc)
+  let a1 ← Array.index_usize a 0#usize
+  let b ← Array.index_usize a 1#usize
+  let c ← Array.index_usize a 2#usize
+  let d ← Array.index_usize a 3#usize
+  massert (0#usize < 4#usize)
+  let i ← lift (core.convert.num.FromUsizeU8.from a1)
+  let a2 ← Array.index_usize tables 0#usize
+  let i1 ← Array.index_usize a2 i
+  massert (1#usize < 4#usize)
+  let i2 ← lift (core.convert.num.FromUsizeU8.from b)
+  let a3 ← Array.index_usize tables 1#usize
+  let i3 ← Array.index_usize a3 i2
+  let i4 ← lift (i1 ^^^ i3)
+  massert (2#usize < 4#usize)
+  let i5 ← lift (core.convert.num.FromUsizeU8.from c)
+  let a4 ← Array.index_usize tables 2#usize
+  let i6 ← Array.index_usize a4 i5
+  let i7 ← lift (i4 ^^^ i6)
+  massert (3#usize < 4#usize)
+  let i8 ← lift (core.convert.num.FromUsizeU8.from d)
+  let a5 ← Array.index_usize tables 3#usize
+  let i9 ← Array.index_usize a5 i8
+  ok (i7 ^^^ i9)
+
+/-- [inflate_decoder::crc32::POLYNOMIAL]
+    Source: 'src/crc32.rs', lines 1:0-1:47 -/
+@[global_simps, irreducible] def crc32.POLYNOMIAL : Std.U32 := 3988292384#u32
+
+/-- [inflate_decoder::crc32::lanes::multiply]: loop body 0:
+    Source: 'src/crc32.rs', lines 233:8-243:9 -/
+@[rust_loop_body]
+def crc32.lanes.multiply_loop.body
+  (a : Std.U32) (b : Std.U32) (product : Std.U32) (bit : Std.I32) :
+  Result (ControlFlow (Std.U32 × Std.U32 × Std.I32) Std.U32)
+  := do
+  if bit < 32#i32
+  then
+    let i ← 31#i32 - bit
+    let i1 ← a >>> i
+    let i2 ← lift (i1 &&& 1#u32)
+    let product1 ← if i2 != 0#u32
+                     then ok (product ^^^ b)
+                     else ok product
+    let i3 ← lift (b &&& 1#u32)
+    let b1 ←
+      if i3 = 0#u32
+      then b >>> 1#i32
+      else do
+           let i4 ← b >>> 1#i32
+           ok (i4 ^^^ crc32.POLYNOMIAL)
+    let bit1 ← bit + 1#i32
+    ok (cont (b1, product1, bit1))
+  else ok (done product)
+
+/-- [inflate_decoder::crc32::lanes::multiply]: loop 0:
+    Source: 'src/crc32.rs', lines 233:8-243:9 -/
+@[rust_loop]
+def crc32.lanes.multiply_loop
+  (a : Std.U32) (b : Std.U32) (product : Std.U32) (bit : Std.I32) :
+  Result Std.U32
+  := do
+  loop
+    (fun (b1, product1, bit1) => crc32.lanes.multiply_loop.body a b1 product1
+      bit1)
+    (b, product, bit)
+
+/-- [inflate_decoder::crc32::lanes::multiply]:
+    Source: 'src/crc32.rs', lines 229:4-245:5 -/
+@[reducible]
+def crc32.lanes.multiply (a : Std.U32) (b : Std.U32) : Result Std.U32 := do
+  crc32.lanes.multiply_loop a b 0#u32 0#i32
+
+/-- [inflate_decoder::crc32::lanes::power]: loop body 0:
+    Source: 'src/crc32.rs', lines 250:8-256:9 -/
+@[rust_loop_body]
+def crc32.lanes.power_loop.body
+  (exponent : Std.Usize) (result : Std.U32) (square : Std.U32) :
+  Result (ControlFlow (Std.Usize × Std.U32 × Std.U32) Std.U32)
+  := do
+  if exponent != 0#usize
+  then
+    let i ← lift (exponent &&& 1#usize)
+    let result1 ←
+      if i != 0#usize
+      then crc32.lanes.multiply result square
+      else ok result
+    let square1 ← crc32.lanes.multiply square square
+    let exponent1 ← exponent >>> 1#i32
+    ok (cont (exponent1, result1, square1))
+  else ok (done result)
+
+/-- [inflate_decoder::crc32::lanes::power]: loop 0:
+    Source: 'src/crc32.rs', lines 250:8-256:9 -/
+@[rust_loop]
+def crc32.lanes.power_loop
+  (exponent : Std.Usize) (result : Std.U32) (square : Std.U32) :
+  Result Std.U32
+  := do
+  loop
+    (fun (exponent1, result1, square1) => crc32.lanes.power_loop.body exponent1
+      result1 square1)
+    (exponent, result, square)
+
+/-- [inflate_decoder::crc32::lanes::power]:
+    Source: 'src/crc32.rs', lines 247:4-258:5 -/
+def crc32.lanes.power (exponent : Std.Usize) : Result Std.U32 := do
+  let result ← 1#u32 <<< 31#i32
+  let square ← 1#u32 <<< 30#i32
+  crc32.lanes.power_loop exponent result square
+
+/-- [inflate_decoder::crc32::lanes::skip_tables]: loop body 1:
+    Source: 'src/crc32.rs', lines 220:12-223:13 -/
+@[rust_loop_body]
+def crc32.lanes.skip_tables_loop0_loop0.body
+  (shift : Std.U32) (table : Std.Usize)
+  (tables : Array (Array Std.U32 256#usize) 4#usize) (value : Std.U32) :
+  Result (ControlFlow ((Array (Array Std.U32 256#usize) 4#usize) × Std.U32)
+    (Array (Array Std.U32 256#usize) 4#usize))
+  := do
+  if value < 256#u32
+  then
+    let i ← 8#usize * table
+    let i1 ← value <<< i
+    let i2 ← crc32.lanes.multiply i1 shift
+    let i3 ← lift (UScalar.cast .Usize value)
+    let (a, index_mut_back) ← Array.index_mut_usize tables table
+    let a1 ← Array.update a i3 i2
+    let value1 ← value + 1#u32
+    let a2 := index_mut_back a1
+    ok (cont (a2, value1))
+  else ok (done tables)
+
+/-- [inflate_decoder::crc32::lanes::skip_tables]: loop 1:
+    Source: 'src/crc32.rs', lines 220:12-223:13 -/
+@[rust_loop]
+def crc32.lanes.skip_tables_loop0_loop0
+  (shift : Std.U32) (tables : Array (Array Std.U32 256#usize) 4#usize)
+  (table : Std.Usize) (value : Std.U32) :
+  Result (Array (Array Std.U32 256#usize) 4#usize)
+  := do
+  loop
+    (fun (tables1, value1) => crc32.lanes.skip_tables_loop0_loop0.body shift
+      table tables1 value1)
+    (tables, value)
+
+/-- [inflate_decoder::crc32::lanes::skip_tables]: loop body 0:
+    Source: 'src/crc32.rs', lines 217:8-225:9 -/
+@[rust_loop_body]
+def crc32.lanes.skip_tables_loop0.body
+  (shift : Std.U32) (tables : Array (Array Std.U32 256#usize) 4#usize)
+  (table : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U32 256#usize) 4#usize) × Std.Usize)
+    (Array (Array Std.U32 256#usize) 4#usize))
+  := do
+  if table < 4#usize
+  then
+    let tables1 ←
+      crc32.lanes.skip_tables_loop0_loop0 shift tables table 0#u32
+    let table1 ← table + 1#usize
+    ok (cont (tables1, table1))
+  else ok (done tables)
+
+/-- [inflate_decoder::crc32::lanes::skip_tables]: loop 0:
+    Source: 'src/crc32.rs', lines 217:8-225:9 -/
+@[rust_loop]
+def crc32.lanes.skip_tables_loop0
+  (shift : Std.U32) (tables : Array (Array Std.U32 256#usize) 4#usize)
+  (table : Std.Usize) :
+  Result (Array (Array Std.U32 256#usize) 4#usize)
+  := do
+  loop
+    (fun (tables1, table1) => crc32.lanes.skip_tables_loop0.body shift tables1
+      table1)
+    (tables, table)
+
+/-- [inflate_decoder::crc32::lanes::skip_tables]:
+    Source: 'src/crc32.rs', lines 212:4-227:5 -/
+def crc32.lanes.skip_tables
+  (lane_bytes : Std.Usize) :
+  Result (Array (Array Std.U32 256#usize) 4#usize)
+  := do
+  let i ← 8#usize * lane_bytes
+  let shift ← crc32.lanes.power i
+  let a := Array.repeat 256#usize 0#u32
+  let tables := Array.repeat 4#usize a
+  crc32.lanes.skip_tables_loop0 shift tables 0#usize
+
+/-- [inflate_decoder::crc32::lanes::SKIP_TABLES]
+    Source: 'src/crc32.rs', lines 185:4-185:65 -/
+@[global_simps, irreducible]
+def crc32.lanes.SKIP_TABLES
+  : Result (Array (Array Std.U32 256#usize) 4#usize) :=
+  crc32.lanes.skip_tables crc32.lanes.LANE_BYTES
+
+/-- [inflate_decoder::crc32::lanes::skip_lane]:
+    Source: 'src/crc32.rs', lines 188:4-190:5 -/
+def crc32.lanes.skip_lane (crc : Std.U32) : Result Std.U32 := do
+  let a ← crc32.lanes.SKIP_TABLES
+  crc32.lanes.skip a crc
+
+/-- [inflate_decoder::arch::aarch64::crc32_words]: loop body 0:
+    Source: 'src/arch/aarch64.rs', lines 98:4-103:5 -/
+@[rust_loop_body]
+def arch.aarch64.crc32_words_loop.body
+  (i : Std.Usize) (words : Slice (Array Std.U8 8#usize)) (crc : Std.U32)
+  (one : Std.U32) (two : Std.U32) («at» : Std.Usize) :
+  Result (ControlFlow (Std.U32 × Std.U32 × Std.U32 × Std.Usize) (Std.U32 ×
+    Std.U32 × Std.U32))
+  := do
+  if «at» < i
+  then
+    let a ← Slice.index_usize words «at»
+    let i1 ← lift (core.num.U64.from_le_bytes a)
+    let crc1 ← core.core_arch.aarch64.neon.generated.__crc32d crc i1
+    let i2 ← i + «at»
+    let a1 ← Slice.index_usize words i2
+    let i3 ← lift (core.num.U64.from_le_bytes a1)
+    let one1 ← core.core_arch.aarch64.neon.generated.__crc32d one i3
+    let i4 ← 2#usize * i
+    let i5 ← i4 + «at»
+    let a2 ← Slice.index_usize words i5
+    let i6 ← lift (core.num.U64.from_le_bytes a2)
+    let two1 ← core.core_arch.aarch64.neon.generated.__crc32d two i6
+    let at1 ← «at» + 1#usize
+    ok (cont (crc1, one1, two1, at1))
+  else ok (done (crc, one, two))
+
+/-- [inflate_decoder::arch::aarch64::crc32_words]: loop 0:
+    Source: 'src/arch/aarch64.rs', lines 98:4-103:5 -/
+@[rust_loop]
+def arch.aarch64.crc32_words_loop
+  (i : Std.Usize) (words : Slice (Array Std.U8 8#usize)) (crc : Std.U32)
+  (one : Std.U32) (two : Std.U32) («at» : Std.Usize) :
+  Result (Std.U32 × Std.U32 × Std.U32)
+  := do
+  loop
+    (fun (crc1, one1, two1, at1) => arch.aarch64.crc32_words_loop.body i words
+      crc1 one1 two1 at1)
+    (crc, one, two, «at»)
+
+/-- [inflate_decoder::arch::aarch64::crc32_words]:
+    Source: 'src/arch/aarch64.rs', lines 90:0-106:1 -/
+def arch.aarch64.crc32_words
+  (crc : Std.U32) (words : Slice (Array Std.U8 8#usize)) : Result Std.U32 := do
+  let i := Slice.len words
+  let i1 ← arch.aarch64.LANE_WORDS
+  let i2 ← 3#usize * i1
+  massert (i = i2)
+  let (crc1, one, two) ←
+    arch.aarch64.crc32_words_loop i1 words crc 0#u32 0#u32 0#usize
+  let i3 ← crc32.lanes.skip_lane crc1
+  let crc2 ← lift (i3 ^^^ one)
+  let i4 ← crc32.lanes.skip_lane crc2
+  ok (i4 ^^^ two)
+
+/-- [inflate_decoder::arch::aarch64::crc32_block]:
+    Source: 'src/arch/aarch64.rs', lines 81:0-83:1 -/
+def arch.aarch64.crc32_block
+  (crc : Std.U32) (block : Array Std.U8 1536#usize) : Result Std.U32 := do
+  let s ← lift (Array.to_slice block)
+  let (s1, _) ← core.slice.Slice.as_chunks 8#usize s
+  arch.aarch64.crc32_words crc s1
+
+/-- [inflate_decoder::arch::aarch64::crc32_kernel]: loop body 0:
+    Source: 'src/arch/aarch64.rs', lines 67:4-69:5 -/
+@[rust_loop_body]
+def arch.aarch64.crc32_kernel_loop0.body
+  (iter : core.slice.iter.Iter (Array Std.U8 1536#usize)) (crc : Std.U32) :
+  Result (ControlFlow ((core.slice.iter.Iter (Array Std.U8 1536#usize)) ×
+    Std.U32) Std.U32)
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done crc)
+  | some block =>
+    let crc1 ← arch.aarch64.crc32_block crc block
+    ok (cont (iter1, crc1))
+
+/-- [inflate_decoder::arch::aarch64::crc32_kernel]: loop 0:
+    Source: 'src/arch/aarch64.rs', lines 67:4-69:5 -/
+@[rust_loop]
+def arch.aarch64.crc32_kernel_loop0
+  (iter : core.slice.iter.Iter (Array Std.U8 1536#usize)) (crc : Std.U32) :
+  Result Std.U32
+  := do
+  loop
+    (fun (iter1, crc1) => arch.aarch64.crc32_kernel_loop0.body iter1 crc1)
+    (iter, crc)
+
+/-- [inflate_decoder::arch::aarch64::crc32_kernel]: loop body 1:
+    Source: 'src/arch/aarch64.rs', lines 71:4-73:5 -/
+@[rust_loop_body]
+def arch.aarch64.crc32_kernel_loop1.body
+  (iter : core.slice.iter.Iter (Array Std.U8 8#usize)) (crc : Std.U32) :
+  Result (ControlFlow ((core.slice.iter.Iter (Array Std.U8 8#usize)) ×
+    Std.U32) Std.U32)
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done crc)
+  | some word =>
+    let i ← lift (core.num.U64.from_le_bytes word)
+    let crc1 ← core.core_arch.aarch64.neon.generated.__crc32d crc i
+    ok (cont (iter1, crc1))
+
+/-- [inflate_decoder::arch::aarch64::crc32_kernel]: loop 1:
+    Source: 'src/arch/aarch64.rs', lines 71:4-73:5 -/
+@[rust_loop]
+def arch.aarch64.crc32_kernel_loop1
+  (iter : core.slice.iter.Iter (Array Std.U8 8#usize)) (crc : Std.U32) :
+  Result Std.U32
+  := do
+  loop
+    (fun (iter1, crc1) => arch.aarch64.crc32_kernel_loop1.body iter1 crc1)
+    (iter, crc)
+
+/-- [inflate_decoder::arch::aarch64::crc32_kernel]: loop body 2:
+    Source: 'src/arch/aarch64.rs', lines 74:4-76:5 -/
+@[rust_loop_body]
+def arch.aarch64.crc32_kernel_loop2.body
+  (iter : core.slice.iter.Iter Std.U8) (crc : Std.U32) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U8) × Std.U32) Std.U32)
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done crc)
+  | some byte =>
+    let crc1 ← core.core_arch.arm_shared.neon.generated.__crc32b crc byte
+    ok (cont (iter1, crc1))
+
+/-- [inflate_decoder::arch::aarch64::crc32_kernel]: loop 2:
+    Source: 'src/arch/aarch64.rs', lines 74:4-76:5 -/
+@[rust_loop]
+def arch.aarch64.crc32_kernel_loop2
+  (iter : core.slice.iter.Iter Std.U8) (crc : Std.U32) : Result Std.U32 := do
+  loop
+    (fun (iter1, crc1) => arch.aarch64.crc32_kernel_loop2.body iter1 crc1)
+    (iter, crc)
+
+/-- [inflate_decoder::arch::aarch64::crc32_kernel]:
+    Source: 'src/arch/aarch64.rs', lines 65:0-78:1 -/
+def arch.aarch64.crc32_kernel
+  (crc : Std.U32) (bytes : Slice Std.U8) : Result Std.U32 := do
+  let (blocks, rest) ← core.slice.Slice.as_chunks 1536#usize bytes
+  let iter ←
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+      blocks
+  let crc1 ← arch.aarch64.crc32_kernel_loop0 iter crc
+  let (words, rest1) ← core.slice.Slice.as_chunks 8#usize rest
+  let iter1 ←
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+      words
+  let crc2 ← arch.aarch64.crc32_kernel_loop1 iter1 crc1
+  let iter2 ←
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+      rest1
+  arch.aarch64.crc32_kernel_loop2 iter2 crc2
+
+/-- [inflate_decoder::arch::aarch64::crc32]:
+    Source: 'src/arch/aarch64.rs', lines 54:0-62:1 -/
+def arch.aarch64.crc32
+  (crc : Std.U32) (bytes : Slice Std.U8) : Result (Bool × Std.U32) := do
+  let b ← arch.aarch64.crc_available
+  if b
+  then let crc1 ← arch.aarch64.crc32_kernel crc bytes
+       ok (true, crc1)
+  else ok (false, crc)
+
 /-- [inflate_decoder::arch::crc32]:
     Source: 'src/arch/mod.rs', lines 62:0-64:1 -/
 def arch.crc32
@@ -320,10 +951,6 @@ def arch.crc32
     Source: 'src/canary.rs', lines 23:0-25:1 -/
 def canary.planted (_bug : Std.U8) : Result Bool := do
   ok false
-
-/-- [inflate_decoder::crc32::POLYNOMIAL]
-    Source: 'src/crc32.rs', lines 1:0-1:47 -/
-@[global_simps, irreducible] def crc32.POLYNOMIAL : Std.U32 := 3988292384#u32
 
 /-- [inflate_decoder::crc32::SLICES]
     Source: 'src/crc32.rs', lines 2:0-2:24 -/
@@ -528,196 +1155,6 @@ def crc32.word
   let i15 ← crc32.table 0#usize b7
   ok (i14 ^^^ i15)
 
-/-- [inflate_decoder::crc32::lanes::skip]:
-    Source: 'src/crc32.rs', lines 200:4-206:5 -/
-def crc32.lanes.skip
-  (tables : Array (Array Std.U32 256#usize) 4#usize) (crc : Std.U32) :
-  Result Std.U32
-  := do
-  let a ← lift (core.num.U32.to_le_bytes crc)
-  let a1 ← Array.index_usize a 0#usize
-  let b ← Array.index_usize a 1#usize
-  let c ← Array.index_usize a 2#usize
-  let d ← Array.index_usize a 3#usize
-  massert (0#usize < 4#usize)
-  let i ← lift (core.convert.num.FromUsizeU8.from a1)
-  let a2 ← Array.index_usize tables 0#usize
-  let i1 ← Array.index_usize a2 i
-  massert (1#usize < 4#usize)
-  let i2 ← lift (core.convert.num.FromUsizeU8.from b)
-  let a3 ← Array.index_usize tables 1#usize
-  let i3 ← Array.index_usize a3 i2
-  let i4 ← lift (i1 ^^^ i3)
-  massert (2#usize < 4#usize)
-  let i5 ← lift (core.convert.num.FromUsizeU8.from c)
-  let a4 ← Array.index_usize tables 2#usize
-  let i6 ← Array.index_usize a4 i5
-  let i7 ← lift (i4 ^^^ i6)
-  massert (3#usize < 4#usize)
-  let i8 ← lift (core.convert.num.FromUsizeU8.from d)
-  let a5 ← Array.index_usize tables 3#usize
-  let i9 ← Array.index_usize a5 i8
-  ok (i7 ^^^ i9)
-
-/-- [inflate_decoder::crc32::lanes::multiply]: loop body 0:
-    Source: 'src/crc32.rs', lines 233:8-243:9 -/
-@[rust_loop_body]
-def crc32.lanes.multiply_loop.body
-  (a : Std.U32) (b : Std.U32) (product : Std.U32) (bit : Std.I32) :
-  Result (ControlFlow (Std.U32 × Std.U32 × Std.I32) Std.U32)
-  := do
-  if bit < 32#i32
-  then
-    let i ← 31#i32 - bit
-    let i1 ← a >>> i
-    let i2 ← lift (i1 &&& 1#u32)
-    let product1 ← if i2 != 0#u32
-                     then ok (product ^^^ b)
-                     else ok product
-    let i3 ← lift (b &&& 1#u32)
-    let b1 ←
-      if i3 = 0#u32
-      then b >>> 1#i32
-      else do
-           let i4 ← b >>> 1#i32
-           ok (i4 ^^^ crc32.POLYNOMIAL)
-    let bit1 ← bit + 1#i32
-    ok (cont (b1, product1, bit1))
-  else ok (done product)
-
-/-- [inflate_decoder::crc32::lanes::multiply]: loop 0:
-    Source: 'src/crc32.rs', lines 233:8-243:9 -/
-@[rust_loop]
-def crc32.lanes.multiply_loop
-  (a : Std.U32) (b : Std.U32) (product : Std.U32) (bit : Std.I32) :
-  Result Std.U32
-  := do
-  loop
-    (fun (b1, product1, bit1) => crc32.lanes.multiply_loop.body a b1 product1
-      bit1)
-    (b, product, bit)
-
-/-- [inflate_decoder::crc32::lanes::multiply]:
-    Source: 'src/crc32.rs', lines 229:4-245:5 -/
-@[reducible]
-def crc32.lanes.multiply (a : Std.U32) (b : Std.U32) : Result Std.U32 := do
-  crc32.lanes.multiply_loop a b 0#u32 0#i32
-
-/-- [inflate_decoder::crc32::lanes::power]: loop body 0:
-    Source: 'src/crc32.rs', lines 250:8-256:9 -/
-@[rust_loop_body]
-def crc32.lanes.power_loop.body
-  (exponent : Std.Usize) (result : Std.U32) (square : Std.U32) :
-  Result (ControlFlow (Std.Usize × Std.U32 × Std.U32) Std.U32)
-  := do
-  if exponent != 0#usize
-  then
-    let i ← lift (exponent &&& 1#usize)
-    let result1 ←
-      if i != 0#usize
-      then crc32.lanes.multiply result square
-      else ok result
-    let square1 ← crc32.lanes.multiply square square
-    let exponent1 ← exponent >>> 1#i32
-    ok (cont (exponent1, result1, square1))
-  else ok (done result)
-
-/-- [inflate_decoder::crc32::lanes::power]: loop 0:
-    Source: 'src/crc32.rs', lines 250:8-256:9 -/
-@[rust_loop]
-def crc32.lanes.power_loop
-  (exponent : Std.Usize) (result : Std.U32) (square : Std.U32) :
-  Result Std.U32
-  := do
-  loop
-    (fun (exponent1, result1, square1) => crc32.lanes.power_loop.body exponent1
-      result1 square1)
-    (exponent, result, square)
-
-/-- [inflate_decoder::crc32::lanes::power]:
-    Source: 'src/crc32.rs', lines 247:4-258:5 -/
-def crc32.lanes.power (exponent : Std.Usize) : Result Std.U32 := do
-  let result ← 1#u32 <<< 31#i32
-  let square ← 1#u32 <<< 30#i32
-  crc32.lanes.power_loop exponent result square
-
-/-- [inflate_decoder::crc32::lanes::skip_tables]: loop body 1:
-    Source: 'src/crc32.rs', lines 220:12-223:13 -/
-@[rust_loop_body]
-def crc32.lanes.skip_tables_loop0_loop0.body
-  (shift : Std.U32) (table : Std.Usize)
-  (tables : Array (Array Std.U32 256#usize) 4#usize) (value : Std.U32) :
-  Result (ControlFlow ((Array (Array Std.U32 256#usize) 4#usize) × Std.U32)
-    (Array (Array Std.U32 256#usize) 4#usize))
-  := do
-  if value < 256#u32
-  then
-    let i ← 8#usize * table
-    let i1 ← value <<< i
-    let i2 ← crc32.lanes.multiply i1 shift
-    let i3 ← lift (UScalar.cast .Usize value)
-    let (a, index_mut_back) ← Array.index_mut_usize tables table
-    let a1 ← Array.update a i3 i2
-    let value1 ← value + 1#u32
-    let a2 := index_mut_back a1
-    ok (cont (a2, value1))
-  else ok (done tables)
-
-/-- [inflate_decoder::crc32::lanes::skip_tables]: loop 1:
-    Source: 'src/crc32.rs', lines 220:12-223:13 -/
-@[rust_loop]
-def crc32.lanes.skip_tables_loop0_loop0
-  (shift : Std.U32) (tables : Array (Array Std.U32 256#usize) 4#usize)
-  (table : Std.Usize) (value : Std.U32) :
-  Result (Array (Array Std.U32 256#usize) 4#usize)
-  := do
-  loop
-    (fun (tables1, value1) => crc32.lanes.skip_tables_loop0_loop0.body shift
-      table tables1 value1)
-    (tables, value)
-
-/-- [inflate_decoder::crc32::lanes::skip_tables]: loop body 0:
-    Source: 'src/crc32.rs', lines 217:8-225:9 -/
-@[rust_loop_body]
-def crc32.lanes.skip_tables_loop0.body
-  (shift : Std.U32) (tables : Array (Array Std.U32 256#usize) 4#usize)
-  (table : Std.Usize) :
-  Result (ControlFlow ((Array (Array Std.U32 256#usize) 4#usize) × Std.Usize)
-    (Array (Array Std.U32 256#usize) 4#usize))
-  := do
-  if table < 4#usize
-  then
-    let tables1 ←
-      crc32.lanes.skip_tables_loop0_loop0 shift tables table 0#u32
-    let table1 ← table + 1#usize
-    ok (cont (tables1, table1))
-  else ok (done tables)
-
-/-- [inflate_decoder::crc32::lanes::skip_tables]: loop 0:
-    Source: 'src/crc32.rs', lines 217:8-225:9 -/
-@[rust_loop]
-def crc32.lanes.skip_tables_loop0
-  (shift : Std.U32) (tables : Array (Array Std.U32 256#usize) 4#usize)
-  (table : Std.Usize) :
-  Result (Array (Array Std.U32 256#usize) 4#usize)
-  := do
-  loop
-    (fun (tables1, table1) => crc32.lanes.skip_tables_loop0.body shift tables1
-      table1)
-    (tables, table)
-
-/-- [inflate_decoder::crc32::lanes::skip_tables]:
-    Source: 'src/crc32.rs', lines 212:4-227:5 -/
-def crc32.lanes.skip_tables
-  (lane_bytes : Std.Usize) :
-  Result (Array (Array Std.U32 256#usize) 4#usize)
-  := do
-  let i ← 8#usize * lane_bytes
-  let shift ← crc32.lanes.power i
-  let a := Array.repeat 256#usize 0#u32
-  let tables := Array.repeat 4#usize a
-  crc32.lanes.skip_tables_loop0 shift tables 0#usize
-
 /-- [inflate_decoder::crc32::lanes::SKIP_WIDE_TABLES]
     Source: 'src/crc32.rs', lines 186:4-186:75 -/
 @[global_simps, irreducible]
@@ -841,24 +1278,6 @@ def crc32.wide_block
   let s ← lift (Array.to_slice block)
   let (s1, _) ← core.slice.Slice.as_chunks 8#usize s
   crc32.wide_words crc s1
-
-/-- [inflate_decoder::crc32::lanes::LANE_BYTES]
-    Source: 'src/crc32.rs', lines 183:4-183:45 -/
-@[global_simps, irreducible]
-def crc32.lanes.LANE_BYTES : Std.Usize := 512#usize
-
-/-- [inflate_decoder::crc32::lanes::SKIP_TABLES]
-    Source: 'src/crc32.rs', lines 185:4-185:65 -/
-@[global_simps, irreducible]
-def crc32.lanes.SKIP_TABLES
-  : Result (Array (Array Std.U32 256#usize) 4#usize) :=
-  crc32.lanes.skip_tables crc32.lanes.LANE_BYTES
-
-/-- [inflate_decoder::crc32::lanes::skip_lane]:
-    Source: 'src/crc32.rs', lines 188:4-190:5 -/
-def crc32.lanes.skip_lane (crc : Std.U32) : Result Std.U32 := do
-  let a ← crc32.lanes.SKIP_TABLES
-  crc32.lanes.skip a crc
 
 /-- [inflate_decoder::crc32::block_words::LANE_WORDS]
     Source: 'src/crc32.rs', lines 104:4-104:57 -/

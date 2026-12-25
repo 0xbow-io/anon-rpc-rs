@@ -9,6 +9,9 @@ def aeneasDir : String := run_io do
 
 require aeneas from s!"{aeneasDir}/backends/lean"
 
+/-- The models of the Arm instructions the aarch64 kernels' intrinsics run. -/
+require arm_a64_lean from ".." / ".." / ".." / "lean" / "arm-a64"
+
 package «inflate_lean» where
   packagesDir := s!"{aeneasDir}/backends/lean/.lake/packages"
 
