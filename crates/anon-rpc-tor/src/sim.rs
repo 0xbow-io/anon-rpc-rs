@@ -171,6 +171,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A bootstrap's wait to start again grows past its 60-second cap.",
     },
     Canary {
+        name: "client-skew-blocks-on-one-relay",
+        sentence: "One relay whose certificates expired and whose NETINFO claims our clock is fast stops a bootstrap whose other relays work.",
+    },
+    Canary {
         name: "client-slow-clock-waits-for-certs",
         sentence: "A bootstrap on a clock days slow drops the authority certificates as not yet valid and waits, not stopping with ClockSkew.",
     },

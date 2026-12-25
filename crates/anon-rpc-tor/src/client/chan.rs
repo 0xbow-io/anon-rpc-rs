@@ -246,7 +246,7 @@ impl<T: Transport> Client<T> {
         };
         self.span(Component::Channel, "failed", kind.name());
         self.emit(Output::Close { conn });
-        self.boot_note_channel(chan.open, kind);
+        self.boot_note_channel(chan.open, kind, chan.relay.rsa);
         let collapsed = chan.open
             && kind == Kind::TorAccessFailed
             && !sim_canary!("client-lost-channel-reads-unreached");

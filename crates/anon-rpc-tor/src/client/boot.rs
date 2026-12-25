@@ -31,6 +31,7 @@ pub(crate) const TRIED_SOURCES_MAX: usize = 64;
 pub(crate) const DIR_REFUNDS_MAX: u32 = 32;
 pub(crate) const REFRESH_RETRY_S: u64 = 60;
 pub const BOOT_RESTARTS_MAX: u32 = 128;
+pub const SKEW_RELAYS_MIN: usize = 3;
 pub(crate) const RESTART_DELAY_MIN_MS: u64 = 1_000;
 const RESTART_DELAY_GROWTH: u64 = 3;
 pub(crate) const RESTART_DELAY_MAX_MS: u64 = REFRESH_RETRY_S * MS_PER_S;
@@ -263,6 +264,7 @@ impl Ready {
 
 #[derive(Default)]
 struct SkewSeen {
+    relays: Vec<[u8; 20]>,
     untimely_certs: bool,
 }
 
@@ -1269,12 +1271,21 @@ impl<T: Transport> Client<T> {
         self.progress();
     }
 
-    pub(crate) fn boot_note_channel(&mut self, was_open: bool, kind: Kind) {
+    pub(crate) fn boot_note_channel(&mut self, was_open: bool, kind: Kind, rsa_id: [u8; 20]) {
         if !was_open && self.boot.conn == ConnStatus::Unknown {
             self.boot.conn = ConnStatus::Handshaking;
         }
+        if kind != Kind::ClockSkew {
+            return;
+        }
+        let skewed_by = &mut self.boot.skew_seen.relays;
+        if !skewed_by.contains(&rsa_id) && skewed_by.len() < SKEW_RELAYS_MIN {
+            skewed_by.push(rsa_id);
+        }
+        let agreed =
+            skewed_by.len() >= SKEW_RELAYS_MIN || sim_canary!("client-skew-blocks-on-one-relay");
         let unproven = !self.boot.is_usable() || self.boot.conn != ConnStatus::Working;
-        if kind == Kind::ClockSkew && unproven {
+        if agreed && unproven {
             self.boot_block(Kind::ClockSkew, "Tor cannot bootstrap: Clock is skewed.");
         }
     }
