@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 use crate::codec::Reader;
-use crate::connection::MAX_CHANGE_CIPHER_SPEC;
+use crate::connection::{MAX_CHANGE_CIPHER_SPEC, MAX_EMPTY_RECORDS};
 use crate::error::{AlertDescription, Bound, Error, Reason};
 use crate::messages::{self, MAX_HANDSHAKE_MESSAGE, extension_type as E};
 use crate::record::{ContentType, HEADER_LEN, Header, MAX_PLAINTEXT, MAX_RECORD};
@@ -34,6 +34,7 @@ pub(crate) struct Inbox {
     pub rx: Vec<u8>,
     pub hs: Vec<u8>,
     pub ccs: usize,
+    empty: usize,
 }
 
 fn peek_version(body: &[u8]) -> Version {
@@ -151,6 +152,7 @@ impl Inbox {
             rx: Vec::new(),
             hs: Vec::new(),
             ccs: 0,
+            empty: 0,
         }
     }
 
@@ -197,6 +199,17 @@ impl Inbox {
             return Ok(Seen::More);
         }
         let fragment = rec.get(HEADER_LEN..).unwrap_or_default();
+        if fragment.is_empty() && handshake {
+            self.empty += 1;
+            if self.empty > MAX_EMPTY_RECORDS {
+                return Err(Error::Bound(
+                    AlertDescription::UnexpectedMessage,
+                    Bound::EmptyRecords,
+                ));
+            }
+            return Ok(Seen::More);
+        }
+        self.empty = 0;
         if alert {
             return alert_before_hello(!self.hs.is_empty(), fragment);
         }
@@ -215,7 +228,7 @@ impl Inbox {
                 Seen::Decide(Version::Tls13)
             });
         }
-        if fragment.is_empty() || self.hs.len() + fragment.len() > MAX_HANDSHAKE_MESSAGE + 4 {
+        if self.hs.len() + fragment.len() > MAX_HANDSHAKE_MESSAGE + 4 {
             return Ok(Seen::Decide(Version::Tls13));
         }
         self.hs.extend_from_slice(fragment);

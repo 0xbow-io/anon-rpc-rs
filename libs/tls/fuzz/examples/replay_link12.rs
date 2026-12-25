@@ -146,7 +146,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
 
 fn reachable(target: Target, e: Excuse) -> bool {
     match target {
-        Target::Link => !matches!(e, Excuse::CcsDropped),
+        Target::Link => !matches!(e, Excuse::CcsDropped | Excuse::BigCookie),
         Target::Web => !matches!(e, Excuse::CcsDropped | Excuse::LeafDecode),
     }
 }
@@ -169,7 +169,7 @@ fn report(target: Target, seed: u64, counts: &Counts) {
         counts.both_refuse > 0,
         "no relay was refused by both clients"
     );
-    for c in Change::ALL {
+    for c in Change::ALL.into_iter().chain(Change::EXTRA) {
         let made = counts.changes.get(&c).copied().unwrap_or(0);
         let applied = counts.applied.get(&c).copied().unwrap_or(0);
         assert!(

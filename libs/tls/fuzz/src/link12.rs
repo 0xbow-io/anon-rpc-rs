@@ -279,8 +279,8 @@ fn attempt(target: Target, sc: &Scenario) -> Outcome {
             settle(target, sc, &mut a, &mut f, &mut t)
         }
         Target::Web => {
-            let mut a = Run::new(web(&AwsLc, root(sc)), &config);
-            let mut f = Run::new(web(&floor, root(sc)), &config);
+            let mut a = Run::new(web(&AwsLc, root(sc), flight::holds(sc)), &config);
+            let mut f = Run::new(web(&floor, root(sc), flight::holds(sc)), &config);
             settle(target, sc, &mut a, &mut f, &mut t)
         }
     }
@@ -320,7 +320,7 @@ fn planted<P: PrfProvider>(
                 (drive(sc, &mut [&mut p, &mut t]).even, verdict(&p))
             }
             Target::Web => {
-                let mut p = Run::new(web(provider, trusted), &config);
+                let mut p = Run::new(web(provider, trusted, false), &config);
                 (drive(sc, &mut [&mut p, &mut t]).even, verdict(&p))
             }
         };
@@ -344,9 +344,10 @@ pub enum Excuse {
     CiphertextVersion,
     CcsDropped,
     ServerHelloExtension,
+    BigCookie,
 }
 
-pub const EXCUSES: [Excuse; 11] = [
+pub const EXCUSES: [Excuse; 12] = [
     Excuse::AlertChoice,
     Excuse::CcsBeforeHello,
     Excuse::CloseNotifyMidHandshake,
@@ -358,6 +359,7 @@ pub const EXCUSES: [Excuse; 11] = [
     Excuse::CiphertextVersion,
     Excuse::CcsDropped,
     Excuse::ServerHelloExtension,
+    Excuse::BigCookie,
 ];
 
 const UNEXPECTED_MESSAGE: u8 = 10;
@@ -445,6 +447,22 @@ pub fn excuse(sc: &Scenario, ours: &Verdict, theirs: &Verdict) -> Option<Excuse>
             },
         ) if at == their_at && sent != their_sent => Some(Excuse::AlertChoice),
         (Change::Insert, _, _) => excuse_insert(sc, ours, theirs),
+        (Change::Empty, Verdict::Connected { .. }, _) if *theirs == refused(r, DECODE_ERROR) => {
+            Some(Excuse::EmptyHandshake)
+        }
+        (Change::RetryCookie, _, _)
+            if flight::empty_run(sc) > 0 && *theirs == refused(r, DECODE_ERROR) =>
+        {
+            Some(Excuse::EmptyHandshake)
+        }
+        (
+            Change::RetryCookie,
+            Verdict::Refused {
+                round,
+                class: Class::Silent,
+            },
+            Verdict::Rejected { .. },
+        ) if flight::holds(sc) && *round == r => Some(Excuse::BigCookie),
         (Change::RecordVersion, _, _) => excuse_version(sc, ours, theirs),
         (Change::Drop, Verdict::Stalled { round }, _)
             if sc.versions != Versions::Tls12

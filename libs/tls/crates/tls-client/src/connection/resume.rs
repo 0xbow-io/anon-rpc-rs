@@ -10,6 +10,10 @@ pub(crate) struct Sent {
     pub ccs_received: usize,
 }
 
+pub(crate) fn room(out: &[u8]) -> usize {
+    OUT_CAPACITY.saturating_sub(out.len())
+}
+
 pub(crate) fn connection<P: Provider>(sent: Sent, state: State<P>) -> Connection<P> {
     assert!(sent.out.len() <= OUT_CAPACITY, "the hello fits the output");
     Connection {

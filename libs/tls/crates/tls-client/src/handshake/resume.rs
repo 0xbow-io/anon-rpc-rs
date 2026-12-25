@@ -63,7 +63,7 @@ pub(crate) fn first<P: Provider>(
     State::WaitServerHello(WaitServerHello {
         prior: Prior::First {
             client_hello,
-            shares_at: 0,
+            shares_at: None,
         },
         shares,
         offer,

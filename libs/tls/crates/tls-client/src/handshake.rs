@@ -83,7 +83,7 @@ impl Publics {
 pub(crate) enum Prior<P: Provider> {
     First {
         client_hello: Vec<u8>,
-        shares_at: usize,
+        shares_at: Option<usize>,
     },
     Retried {
         transcript: Transcript<P::Hash>,
@@ -171,7 +171,7 @@ impl<P: Provider> State<P> {
         Ok(Self::WaitServerHello(WaitServerHello {
             prior: Prior::First {
                 client_hello,
-                shares_at,
+                shares_at: Some(shares_at),
             },
             shares,
             offer,
@@ -601,6 +601,12 @@ fn hello_retry_request<P: Provider, V: Authenticator<P>>(
             Reason::SecondRetry,
         ));
     };
+    let Some(shares_at) = shares_at else {
+        return Err(Error::Local(
+            AlertDescription::UnexpectedMessage,
+            Reason::UnexpectedMessage,
+        ));
+    };
     let req = checks::check_hello_retry_request(&s.offer.offer(), hrr)?;
     let Some(cipher_suite) = CipherSuite::from_code(req.cipher_suite) else {
         return Err(Error::illegal(Reason::CipherSuite));
@@ -639,18 +645,25 @@ fn hello_retry_request<P: Provider, V: Authenticator<P>>(
 
 #[expect(
     clippy::indexing_slicing,
-    reason = "Lean: `copy_publics_spec` proves every index in range"
+    reason = "each index is tested in range just before it"
 )]
 fn copy_publics(client_hello: &[u8], shares_at: usize, offer: &OfferData, publics: &mut Publics) {
     let mut at = shares_at;
     let mut i = 0;
-    // Bound: one pass per share, at most MAX_KEY_SHARES.
-    while i < offer.n_shares {
-        let n = (usize::from(client_hello[at + 2]) << 8) | usize::from(client_hello[at + 3]);
-        publics.bytes[i][..n].copy_from_slice(&client_hello[at + 4..at + 4 + n]);
-        publics.lens[i] = n;
-        at += 4 + n;
-        i += 1;
+    let mut fits = true;
+    // Bound: each pass copies one of at most MAX_KEY_SHARES shares or ends the loop.
+    while fits && i < offer.n_shares {
+        fits = i < MAX_KEY_SHARES && at + 4 <= client_hello.len();
+        if fits {
+            let n = (usize::from(client_hello[at + 2]) << 8) | usize::from(client_hello[at + 3]);
+            fits = n <= MAX_CLIENT_SHARE && at + 4 + n <= client_hello.len();
+            if fits {
+                publics.bytes[i][..n].copy_from_slice(&client_hello[at + 4..at + 4 + n]);
+                publics.lens[i] = n;
+                at += 4 + n;
+                i += 1;
+            }
+        }
     }
 }
 

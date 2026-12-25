@@ -21,7 +21,7 @@ use crate::inbox::{
 };
 use crate::messages::{self, TLS12, TLS13, extension_type as E};
 use crate::prf::PrfProvider;
-use crate::record::ContentType;
+use crate::record::{ContentType, HEADER_LEN};
 use crate::suite::CipherSuite;
 use crate::tls12::connection::Connection12;
 use crate::tls12::handshake::{Offer12, Schemes};
@@ -440,6 +440,9 @@ fn retried<P: PrfProvider, V: Authenticator<P>>(
         cookie: req.cookie,
     })
     .map_err(|_| Error::Config)?;
+    if conn_resume::room(out) < CCS_RECORD.len() + HEADER_LEN + ch2.len() {
+        return Err(Error::BufferFull);
+    }
     running.update(&ch2);
     out.extend_from_slice(&CCS_RECORD);
     push_record(out, ContentType::Handshake, TLS12, &ch2)?;

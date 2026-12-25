@@ -151,15 +151,17 @@ theorem copy_publics_spec (ch : Slice Std.U8) (offer : handshake.OfferData)
     handshake.copy_publics ch at_ offer publics ⦃ p =>
       PubsAt p (ks.map fun k => bs k.key_exchange.val) ⦄ := by
   unfold handshake.copy_publics handshake.copy_publics_loop
+  have hk3 : group.MAX_KEY_SHARES.val = 3 := by simp [group.MAX_KEY_SHARES]
   apply loop.spec_decr_nat
-    (fun x : handshake.Publics × Std.Usize × Std.Usize => offer.n_shares.val - x.2.2.val)
-    (fun x => x.2.2.val ≤ ks.length ∧ x.2.1.val ≤ ch.val.length ∧
-      PubsAt x.1 ((ks.take x.2.2.val).map fun k => bs k.key_exchange.val) ∧
-      ∃ s', encAll shareE (ks.drop x.2.2.val) = .ok s' ∧
+    (fun x : handshake.Publics × Std.Usize × Std.Usize × Bool => offer.n_shares.val - x.2.2.1.val)
+    (fun x => x.2.2.2 = true ∧ x.2.2.1.val ≤ ks.length ∧ x.2.1.val ≤ ch.val.length ∧
+      PubsAt x.1 ((ks.take x.2.2.1.val).map fun k => bs k.key_exchange.val) ∧
+      ∃ s', encAll shareE (ks.drop x.2.2.1.val) = .ok s' ∧
         bs (ch.val.drop x.2.1.val) = s' ++ post)
-  · rintro ⟨pu, at', i⟩ ⟨hi, ha', hp, s', hs', hb⟩
+  · rintro ⟨pu, at', i, fits⟩ ⟨rfl, hi, ha', hp, s', hs', hb⟩
     dsimp only at hi ha' hp hs' hb ⊢
     unfold handshake.copy_publics_loop.body
+    simp only [ite_true]
     split
     · rename_i hlt
       have hlt' : i.val < ks.length := by scalar_tac
@@ -170,6 +172,12 @@ theorem copy_publics_spec (ch : Slice Std.U8) (offer : handshake.OfferData)
       obtain ⟨b1, b2, b3, b4⟩ := entry_at (by omega) hx hb
       generalize hk : ks[i.val] = k at *
       have hcl : ch.val.length ≤ Usize.max := by scalar_tac
+      have hm : i < group.MAX_KEY_SHARES := by scalar_tac
+      simp only [hm, ite_true]
+      step as ⟨i0, hi0⟩
+      have hf1 : (i0 ≤ Slice.len ch) = True := by
+        simp only [eq_iff_iff, iff_true]; scalar_tac
+      simp only [hf1, decide_true, ite_true]
       step as ⟨i1, hi1⟩
       step with Slice.index_usize_spec ch i1 (by simp only [Slice.length]; omega) as ⟨i2, hi2⟩
       simp only [lift, bind_ok]
@@ -185,6 +193,15 @@ theorem copy_publics_spec (ch : Slice Std.U8) (offer : handshake.OfferData)
           getElem!_pos ch.val (at'.val + 3) (by omega)]
         simp only [hi1, hi5]
       have h1665 : (1665#usize).val = 1665 := by simp
+      unfold group.MAX_CLIENT_SHARE
+      step as ⟨i7, hi7⟩
+      have hm2 : n ≤ i7 := by scalar_tac
+      simp only [hm2, ite_true]
+      step as ⟨j8, hj8⟩
+      step as ⟨j9, hj9⟩
+      have hf2 : (j9 ≤ Slice.len ch) = True := by
+        simp only [eq_iff_iff, iff_true]; scalar_tac
+      simp only [hf2, decide_true, ite_true]
       step as ⟨a, back, ha, hback⟩
       step as ⟨s, back1, hs1, hsl, hback1⟩
       step as ⟨i8, hi8⟩
@@ -214,7 +231,7 @@ theorem copy_publics_spec (ch : Slice Std.U8) (offer : handshake.OfferData)
       rw [WP.spec_ok]
       rw [this, List.take_of_length_le (le_refl _)] at hp
       exact hp
-  · refine ⟨by simp, hat, ⟨hlens, by simp, fun j hj => ?_⟩, s, by simpa using hs, h⟩
+  · refine ⟨rfl, by simp, hat, ⟨hlens, by simp, fun j hj => ?_⟩, s, by simpa using hs, h⟩
     simp at hj
 
 end TlsClient.SessionP

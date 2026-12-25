@@ -23,6 +23,7 @@ use rustls::{
     ServerConnection, SignatureAlgorithm, SignatureScheme, SupportedCipherSuite,
     SupportedProtocolVersion,
 };
+use tls_client::codec::Reader;
 use tls_client::prf::PrfProvider;
 use tls_client::roots::Roots;
 use tls_client::{
@@ -31,7 +32,7 @@ use tls_client::{
 use tls_testkit::{Chain, Key, KeyKind, NOW};
 
 use crate::link12::scenario::{Scenario, Target, Versions};
-use crate::wire::ct;
+use crate::wire::{ct, ht};
 
 pub(crate) const HOSTNAME: &str = "www.q7xk2mfa0bz3e.net";
 const MAX_PASSES: usize = 1 << 12;
@@ -96,6 +97,10 @@ const WEB_GROUPS: [NamedGroup; 3] = [
     NamedGroup::Secp384r1,
 ];
 const WEB_SHARES: [NamedGroup; 1] = [NamedGroup::X25519];
+const LONG_A: [u8; 255] = [b'a'; 255];
+const LONG_B: [u8; 255] = [b'b'; 255];
+const LONG_C: [u8; 255] = [b'c'; 255];
+const HELD_ALPN: [&[u8]; 5] = [b"h2", ALPN, &LONG_A, &LONG_B, &LONG_C];
 const NOW_UNIX_S: u64 = 1_796_817_600;
 
 struct Identity {
@@ -438,6 +443,9 @@ impl<P: PrfProvider> Under for Client<'_, P, Arc<Roots>> {
 pub(crate) struct Ours<C: Under> {
     client: C,
     read: Vec<u8>,
+    hello: Option<Vec<u8>>,
+    hold: bool,
+    held: usize,
 }
 
 pub(crate) fn link<P: PrfProvider>(provider: &P) -> Ours<LinkClient<'_, P, LinkVerifier>> {
@@ -449,12 +457,16 @@ pub(crate) fn link<P: PrfProvider>(provider: &P) -> Ours<LinkClient<'_, P, LinkV
     Ours {
         client,
         read: Vec::new(),
+        hello: None,
+        hold: false,
+        held: 0,
     }
 }
 
 pub(crate) fn web<'c, P: PrfProvider>(
     provider: &'c P,
     root: &[u8],
+    hold: bool,
 ) -> Ours<Client<'c, P, Arc<Roots>>> {
     let mut roots = Roots::new();
     roots.add(root.to_vec()).expect("the root loads");
@@ -462,7 +474,7 @@ pub(crate) fn web<'c, P: PrfProvider>(
         cipher_suites: &CipherSuite::ALL,
         groups: &WEB_GROUPS,
         key_shares: &WEB_SHARES,
-        alpn: &WEB_ALPN,
+        alpn: if hold { &HELD_ALPN } else { &WEB_ALPN },
         verifier: Arc::new(roots),
         time: NOW,
     };
@@ -471,10 +483,29 @@ pub(crate) fn web<'c, P: PrfProvider>(
     Ours {
         client,
         read: Vec::new(),
+        hello: None,
+        hold,
+        held: 0,
     }
 }
 
 impl<C: Under> Ours<C> {
+    fn feed_all(&mut self, mut data: &[u8]) -> Result<(), Fault> {
+        for _ in 0..MAX_PASSES {
+            if data.is_empty() {
+                return Ok(());
+            }
+            let before = self.read.len();
+            let n = self.client.input(data).map_err(fault)?;
+            self.drain().map_err(fault)?;
+            if n == 0 && self.read.len() == before {
+                return Ok(());
+            }
+            data = &data[n..];
+        }
+        panic!("the feed made no progress in {MAX_PASSES} passes")
+    }
+
     fn drain(&mut self) -> Result<(), Error> {
         let mut chunk = [0u8; CHUNK];
         for _ in 0..MAX_PASSES {
@@ -496,27 +527,103 @@ fn fault(e: Error) -> Fault {
     }
 }
 
+fn client_hellos(out: &[u8]) -> Vec<Vec<u8>> {
+    let mut hs = Vec::new();
+    let mut at = 0;
+    for _ in 0..MAX_PASSES {
+        if out.len() - at < 5 {
+            break;
+        }
+        let len = usize::from(u16::from_be_bytes([out[at + 3], out[at + 4]]));
+        let end = (at + 5 + len).min(out.len());
+        match out[at] {
+            ct::HANDSHAKE => hs.extend_from_slice(&out[at + 5..end]),
+            ct::CHANGE_CIPHER_SPEC if at > 0 => break,
+            _ => {}
+        }
+        at = end;
+    }
+    let mut hellos = Vec::new();
+    let mut i = 0;
+    for _ in 0..MAX_PASSES {
+        if hs.len() - i < 4 {
+            break;
+        }
+        let len =
+            (usize::from(hs[i + 1]) << 16) | (usize::from(hs[i + 2]) << 8) | usize::from(hs[i + 3]);
+        let end = (i + 4 + len).min(hs.len());
+        if hs[i] == ht::CLIENT_HELLO {
+            hellos.push(hs[i..end].to_vec());
+        }
+        i = end;
+    }
+    hellos
+}
+
+type Extensions = Vec<(u16, Vec<u8>)>;
+
+fn hello_parts(ch: &[u8]) -> (Vec<u8>, Extensions) {
+    let body = &ch[4..];
+    let mut r = Reader::new(body);
+    let fixed = r.take(34).is_ok()
+        && r.vector(1, 0, 32).is_ok()
+        && r.vector(2, 2, 0xfffe).is_ok()
+        && r.vector(1, 1, 255).is_ok();
+    assert!(fixed, "a ClientHello decodes");
+    let head = body[..r.position()].to_vec();
+    let mut list = Reader::new(r.vector(2, 0, 0xffff).expect("its extensions decode"));
+    let mut exts = Vec::new();
+    for _ in 0..MAX_PASSES {
+        if list.is_empty() {
+            break;
+        }
+        let t = list.u16().expect("an extension type");
+        let e = list.vector(2, 0, 0xffff).expect("an extension body");
+        exts.push((t, e.to_vec()));
+    }
+    (head, exts)
+}
+
+fn assert_retry_hello(first: &[u8], second: &[u8]) {
+    let kept = |e: &(u16, Vec<u8>)| !matches!(e.0, 21 | 41 | 42 | 44 | 51);
+    let (a, ea) = hello_parts(first);
+    let (b, eb) = hello_parts(second);
+    let ea: Vec<_> = ea.into_iter().filter(kept).collect();
+    let eb: Vec<_> = eb.into_iter().filter(kept).collect();
+    assert!(
+        a == b && ea == eb,
+        "the second ClientHello changes more than RFC 8446 section 4.1.2 allows: {:?} then {:?}",
+        ea.iter().map(|e| e.0).collect::<Vec<_>>(),
+        eb.iter().map(|e| e.0).collect::<Vec<_>>()
+    );
+}
+
 impl<C: Under> Side for Ours<C> {
     fn take_output(&mut self) -> Vec<u8> {
-        let out = self.client.output().to_vec();
-        self.client.consume_output(out.len());
+        let all = self.client.output();
+        let out = all[self.held..].to_vec();
+        if self.hold {
+            self.held = all.len();
+        } else {
+            self.client.consume_output(all.len());
+        }
+        for ch in client_hellos(&out) {
+            match &self.hello {
+                None => self.hello = Some(ch),
+                Some(first) => assert_retry_hello(first, &ch),
+            }
+        }
         out
     }
 
-    fn feed(&mut self, mut data: &[u8]) -> Result<(), Fault> {
-        for _ in 0..MAX_PASSES {
-            if data.is_empty() {
-                return Ok(());
-            }
-            let before = self.read.len();
-            let n = self.client.input(data).map_err(fault)?;
-            self.drain().map_err(fault)?;
-            if n == 0 && self.read.len() == before {
-                return Ok(());
-            }
-            data = &data[n..];
+    fn feed(&mut self, data: &[u8]) -> Result<(), Fault> {
+        let fed = self.feed_all(data);
+        if self.hold {
+            self.client.consume_output(self.held);
+            self.held = 0;
+            self.hold = false;
         }
-        panic!("the feed made no progress in {MAX_PASSES} passes")
+        fed
     }
 
     fn connected(&self) -> bool {

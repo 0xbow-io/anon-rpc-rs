@@ -42,6 +42,8 @@ pub enum Change {
     RestDrop,
     RestDuplicate,
     Cut,
+    Empty,
+    RetryCookie,
 }
 
 impl Change {
@@ -67,6 +69,8 @@ impl Change {
         Self::RestDuplicate,
         Self::Cut,
     ];
+
+    pub const EXTRA: [Self; 2] = [Self::Empty, Self::RetryCookie];
 }
 
 pub(crate) const SIGNINGS: usize = 9;
@@ -105,7 +109,16 @@ impl Scenario {
             2 => Layout::Split(1 + r.below(MAX_SPLIT)),
             _ => Layout::Split(1 + r.below(4)),
         };
-        let change = Change::ALL[r.below(Change::ALL.len())];
+        let drawn = Change::ALL[r.below(Change::ALL.len())];
+        let round = r.below(ROUNDS);
+        let msg = usize::from(r.byte());
+        let at = usize::from(r.u16());
+        let value = r.byte();
+        let change = match r.below(8) {
+            6 => Change::RetryCookie,
+            7 => Change::Empty,
+            _ => drawn,
+        };
         Self {
             versions,
             signing,
@@ -114,10 +127,10 @@ impl Scenario {
             ocsp,
             layout,
             change,
-            round: r.below(ROUNDS),
-            msg: usize::from(r.byte()),
-            at: usize::from(r.u16()),
-            value: r.byte(),
+            round,
+            msg,
+            at,
+            value,
         }
     }
 }

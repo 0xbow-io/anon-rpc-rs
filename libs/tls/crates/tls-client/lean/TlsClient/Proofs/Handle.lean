@@ -307,7 +307,7 @@ theorem server_hello_retry_spec {inst : provider.Provider P H K E D}
     {w : handshake.WaitServerHello P H K E D} {h : Tls.Spec.Hello}
     (hrep : HelloRep inst Abs env w h) (msg : Slice Std.U8) (hw : Whole msg.val)
     (hhrr : Tls.Spec.isHelloRetryRequest (bs msg.val) = true)
-    {ch : alloc.vec.Vec Std.U8} {at_ : Std.Usize} (hpr : w.prior = .First ch at_) :
+    {ch : alloc.vec.Vec Std.U8} {sa : Option Std.Usize} (hpr : w.prior = .First ch sa) :
     handshake.server_hello inst vinst w env io msg ⦃ x =>
       RetryStep inst Abs env io (fun fresh =>
         (Tls.Spec.decoded (Tls.Spec.decodeMessage 2 Tls.Spec.decodeServerHelloBody
