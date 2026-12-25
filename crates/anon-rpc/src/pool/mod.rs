@@ -78,11 +78,14 @@ pub(crate) struct Lines {
     mailbox: mpsc::Sender<Command>,
     releases: mpsc::Sender<Release>,
     dirty: flags::Dirty,
-    closing: flags::Closing,
+    // Bound: one message per group handle, which closes once.
+    closing: std::sync::mpsc::Sender<Closed>,
     flags: flags::Flags,
 }
 
 pub(crate) type Channels = Arc<Lines>;
+
+pub(crate) type Closed = (String, Arc<flags::Binding>);
 
 struct PoolHandle {
     channels: Channels,
@@ -346,7 +349,10 @@ impl Group {
 
     pub(crate) fn close(&self) {
         if self.binding.close() {
-            self.channels.closing.note(&self.key, &self.binding);
+            let _ = self
+                .channels
+                .closing
+                .send((self.key.clone(), self.binding.clone()));
             offer(&self.channels.mailbox, Command::Close);
         }
     }

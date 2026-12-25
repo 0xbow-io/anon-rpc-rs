@@ -1,12 +1,9 @@
 #![expect(
     clippy::disallowed_types,
-    reason = "group() answers at once whether the pool is closed, so the pool handle keeps a closed flag beside the actor; a handle keeps the group it is bound to, and a call's guards count its end, and a group's close is noted, where no full queue can drop it"
+    reason = "group() answers at once whether the pool is closed, so the pool handle keeps a closed flag beside the actor; a handle keeps the group it is bound to, and a call's guards count its end where no full queue can drop it"
 )]
 
-use std::sync::{
-    Arc, Mutex, PoisonError,
-    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
-};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 pub(super) struct Flags {
     closed: AtomicBool,
@@ -111,37 +108,6 @@ impl Tally {
             answered,
             reading,
         }
-    }
-}
-
-pub(crate) struct Closing {
-    any: AtomicBool,
-    // Bound: one entry per group handle, which notes its close once.
-    groups: Mutex<Vec<(String, Arc<Binding>)>>,
-}
-
-impl Closing {
-    pub(super) fn new() -> Closing {
-        Closing {
-            any: AtomicBool::new(false),
-            groups: Mutex::new(Vec::new()),
-        }
-    }
-
-    pub(super) fn note(&self, key: &str, binding: &Arc<Binding>) {
-        self.groups
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push((key.to_owned(), binding.clone()));
-        self.any.store(true, Ordering::Release);
-    }
-
-    pub(super) fn take(&self) -> Vec<(String, Arc<Binding>)> {
-        if !self.any.load(Ordering::Acquire) {
-            return Vec::new();
-        }
-        self.any.store(false, Ordering::Release);
-        std::mem::take(&mut *self.groups.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
 

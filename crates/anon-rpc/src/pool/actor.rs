@@ -10,9 +10,9 @@ use channel::{mpsc, oneshot};
 use poll_loop::Net;
 
 use super::{
-    Channels, Command, Lines, POOL_CALLS_MAX, POOL_MAILBOX_MAX, PoolStarter, RELEASES_MAX, Release,
-    WorkerPoolOptions,
-    flags::{Binding, Closing, Dirty, Ended, Flags, Tally},
+    Channels, Closed, Command, Lines, POOL_CALLS_MAX, POOL_MAILBOX_MAX, PoolStarter, RELEASES_MAX,
+    Release, WorkerPoolOptions,
+    flags::{Binding, Dirty, Ended, Flags, Tally},
 };
 use crate::{
     AnonRpcWorker, Error, ErrorCode,
@@ -51,6 +51,7 @@ struct Pool {
     options: WorkerPoolOptions,
     net: Arc<dyn Net>,
     channels: Channels,
+    closed_groups: std::sync::mpsc::Receiver<Closed>,
     groups: BTreeMap<u64, GroupState>,
     keys: BTreeMap<String, u64>,
     uses: BTreeMap<u64, Use>,
@@ -72,11 +73,12 @@ pub(super) fn spawn(
 ) -> Result<Channels, Error> {
     let (mailbox, commands) = mpsc::channel(POOL_MAILBOX_MAX);
     let (releases, release_queue) = mpsc::channel(RELEASES_MAX);
+    let (closing, closed_groups) = std::sync::mpsc::channel();
     let channels = Arc::new(Lines {
         mailbox,
         releases,
         dirty: Dirty::new(),
-        closing: Closing::new(),
+        closing,
         flags: Flags::new(),
     });
     let pool = Pool {
@@ -84,6 +86,7 @@ pub(super) fn spawn(
         options,
         net: net.clone(),
         channels: channels.clone(),
+        closed_groups,
         groups: BTreeMap::new(),
         keys: BTreeMap::new(),
         uses: BTreeMap::new(),
@@ -147,7 +150,8 @@ impl Pool {
     }
 
     fn closings(&mut self) {
-        for (key, binding) in self.channels.closing.take() {
+        // Bound: one message per group handle, which closes once.
+        while let Ok((key, binding)) = self.closed_groups.try_recv() {
             self.close_bound(&key, &binding);
         }
         if self.channels.flags.is_closed() {
