@@ -1,4 +1,4 @@
-axiom-audit: 6019 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 6366 declarations, none beyond propext, Classical.choice, Quot.sound
 'zstd_decoder.read_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.read_total' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.spec.table_count' depends on axioms: [propext, Classical.choice, Quot.sound]

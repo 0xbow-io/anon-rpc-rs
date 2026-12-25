@@ -546,7 +546,7 @@ theorem table_spec (codes : Codes) (hc : CodesOk codes) (hd : DefaultOk codes) (
           (codes.values.length ≤ b.val → r.1 = .Err UNKNOWN ∧ r.2.1 = tb)
       | 2 => match readCounts codes.values.length codes.max_log.val (nats block.val) with
         | .ok log cs used => r.2.2.2.val = block.val.drop used ∧
-          (Fills log cs → (∃ l : Std.U8, r.1 = .Ok l ∧ l.val = log) ∧
+          (Fills log cs → (∃ l : Std.U8, r.1 = .Ok l ∧ r.2.1 = some l ∧ l.val = log) ∧
             ∀ i < 2 ^ log, (r.2.2.1.val[i]!).val = cellWord codes.words first.val log cs i) ∧
           (¬ Fills log cs → r.1 = .Err COUNTS ∧ r.2.1 = tb)
         | .counts => r.1 = .Err COUNTS ∧ r.2.1 = tb

@@ -60,7 +60,7 @@ theorem symbol_spec (self : Huffman) (full : List Nat) (B : Nat) (ht : Table sel
   step
   have hi3 : i3.val = i1.val := by rw [i3_post, hcv, hi2]; exact Nat.mod_eq_of_lt hy
   have hlen : self.entries.val.length = 2048 := by simp
-  step
+  step as ⟨entry, entry_post⟩
   have hy' : i1.val < 2048 := hy
   obtain ⟨s, n, hdw, hent⟩ := treeTable_decode full B hB1 hB hle htot i1.val hy
   have hwin : i1.val / 2 ^ (11 - B) = bits.val / 2 ^ (64 - B) := by

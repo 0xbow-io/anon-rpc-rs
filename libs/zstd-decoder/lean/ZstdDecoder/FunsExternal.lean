@@ -47,6 +47,37 @@ Rust documentation. `check.sh` fails when the extraction needs any other.
     `Reader::advance` does, and at a batch's end asserts some reader moved. Harnesses:
     `a_window_keeps_the_next_within_the_frame` (one move keeps the next window inside) and
     `advance_refuses_a_move_with_no_load` (the first assert).
+- `wild::Wild` (src/wild.rs) is modelled by its effect on the bytes: a sequence's literals copied
+  one byte at a time to the cursor's place, then its match copied one byte at a time from `back`
+  bytes before, so that a match nearer than its length repeats its source, as RFC 8878 section
+  3.1.1.4 defines. The Rust copies in chunks of up to `SLACK` bytes; the Kani harnesses of
+  src/wild/proofs.rs check that it writes the same bytes and stays inside its slices:
+  - `Wild::new` asserts as the Rust does (`at ≤ limit ≤ len`, room for `limit + 2·SLACK`,
+    `out.len() < APART`, `SLACK` bytes past apart literals, literals in the output `SLACK` or
+    more past `at` and ending by `limit + SLACK`, at most `BLOCK_MAX` literals, `ceiling ≤ limit`).
+  - `Wild::room` is `ceiling - (at + left)`, panicking past `isize::MAX` as the `expect` does.
+  - `Wild::sequence` refuses literals past those left, a match past the room and a match before
+    the output's first byte, with the Rust's errors. Harnesses
+    `copies_of_literals_{apart,in_the_output}_{start,end}_within_the_block` and
+    `the_sequence_loop_copies_within_the_block` show it accepts exactly when
+    `literals ≤ left`, `start + length + (left - literals) ≤ limit` and `back ≤ start`, for a
+    cursor that starts at the block's first byte with its literals and room and moves by
+    `Cursor::advance`, and that its copies then stay within `out` and the literals. The model
+    panics where that contract fails: a `back` of 0 (the harnesses' `back` is at least 1), a
+    cursor whose room is not `room(at, left)`, or more literals left than the block holds. The
+    harnesses `a_sequence_writes_its_literals`, `a_{far,chunk,wide,near}_match_after_literals_writes_its_bytes`,
+    `a_near_match_repeats_its_source` and `chunks_of_{8,16,32,64}_repeat_their_source` check
+    that the bytes written are the ones this model writes.
+  - `Wild::rest` asserts `n ≤ count` and, for literals in the output, `at + SLACK ≤ placed +
+    read`; past `limit` it is the Rust's overflow error; otherwise it moves the last `n` literals
+    to `at`, as `ptr::copy` does when they overlap, and returns `at + n`.
+- `output::Out::room` is the vector's spare capacity, and writing it back keeps the writes. The
+  harness `hold_keeps_exactly_the_bytes_written` (src/output/proofs.rs) checks that `hold` then
+  keeps exactly the bytes written.
+- `TryFrom<usize>` for `isize` is `Ok` up to `isize::MAX`; `isize::unsigned_abs` is the absolute
+  value as a `usize`.
+- `Option::map_or` is the default for `None` and the function's value for `Some`; `==` on
+  options is true for two `None`s and for two `Some`s whose values are equal.
 - `Debug` for `TryFromIntError` writes to a formatter, which the extraction models as opaque, and
   succeeds; only a panic's message reaches it.
 -/
@@ -378,5 +409,158 @@ def wild.Loads.advance (self : wild.Loads) (marked : Std.Array Std.U64 4#usize) 
     let readers : Std.Array (Std.Usize × Std.U32) 4#usize := Array.make 4#usize [r0, r1, r2, r3] (by simp)
     if left = 0#usize ∧ readers.val = self.before.val then fail .panic
     else ok { self with left := left, places := readers }
+
+
+def Isize.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from (i : Std.Usize) :
+    Result (core.result.Result Std.Isize core.num.error.TryFromIntError) :=
+  if h : (i.val : Int) < 2 ^ (IScalarTy.Isize.numBits - 1) then
+    ok (.Ok (IScalar.ofIntCore i.val (by
+      have : (0 : Int) < 2 ^ (IScalarTy.Isize.numBits - 1) := by positivity
+      constructor <;> omega)))
+  else ok (.Err ())
+
+def core.num.Isize.unsigned_abs (x : Std.Isize) : Result Std.Usize :=
+  if h : x.val.natAbs < 2 ^ UScalarTy.Usize.numBits then ok (Usize.ofNatCore x.val.natAbs h)
+  else fail .panic
+
+def core.option.Option.map_or {T : Type _} {U : Type _} {F : Type _}
+    (inst : core.ops.function.FnOnce F T U) (o : Option T) (default : U) (f : F) : Result U :=
+  match o with
+  | none => ok default
+  | some v => inst.call_once f v
+
+def core.option.Option.Insts.CoreCmpPartialEqOption.eq {T : Type _}
+    (inst : core.cmp.PartialEq T T) (a b : Option T) : Result Bool :=
+  match a, b with
+  | none, none => ok true
+  | some x, some y => inst.eq x y
+  | _, _ => ok false
+
+/-- `SLACK`, `APART` and `BLOCK_MAX` of src/lib.rs and src/wild.rs. -/
+def wild.SLACK : Nat := 64
+def wild.APART : Nat := Usize.max / 2
+def wild.BLOCK_MAX : Nat := 131072
+
+/-- The `k`-th of the block's literals. -/
+def wild.literal (w : wild.Wild) (out : List (core.mem.maybe_uninit.MaybeUninit Std.U8)) (k : Nat) :
+    core.mem.maybe_uninit.MaybeUninit Std.U8 :=
+  match w.src with
+  | some l => l[k]!
+  | none => out[w.placed + k]!
+
+/-- `n` literals from the `k`-th, one byte at a time to `dst` on. -/
+def wild.copyLiterals (w : wild.Wild) :
+    List (core.mem.maybe_uninit.MaybeUninit Std.U8) → Nat → Nat → Nat →
+      List (core.mem.maybe_uninit.MaybeUninit Std.U8)
+  | out, _, _, 0 => out
+  | out, dst, k, n + 1 => wild.copyLiterals w (out.set dst (wild.literal w out k)) (dst + 1) (k + 1) n
+
+/-- A match of `n` bytes at `dst`, each the byte `back` before it. -/
+def wild.copyMatch : List (core.mem.maybe_uninit.MaybeUninit Std.U8) → Nat → Nat → Nat →
+    List (core.mem.maybe_uninit.MaybeUninit Std.U8)
+  | out, _, _, 0 => out
+  | out, dst, back, n + 1 => wild.copyMatch (out.set dst out[dst - back]!) (dst + 1) back n
+
+theorem wild.copyLiterals_length (w : wild.Wild) (out : List (core.mem.maybe_uninit.MaybeUninit Std.U8))
+    (dst k n : Nat) : (wild.copyLiterals w out dst k n).length = out.length := by
+  induction n generalizing out dst k with
+  | zero => rfl
+  | succ n ih => simp only [wild.copyLiterals]; rw [ih]; simp
+
+theorem wild.copyMatch_length (out : List (core.mem.maybe_uninit.MaybeUninit Std.U8))
+    (dst back n : Nat) : (wild.copyMatch out dst back n).length = out.length := by
+  induction n generalizing out dst with
+  | zero => rfl
+  | succ n ih => simp only [wild.copyMatch]; rw [ih]; simp
+
+/-- The error of `overflow(limit, len)` in src/lib.rs. -/
+def wild.overflow (limit len : Nat) : Result Error :=
+  if limit = len then
+    if h : len + 1 < 2 ^ 64 then ok (Error.Longer ⟨BitVec.ofNat _ (len + 1)⟩) else fail .panic
+  else ok (Error.Invalid (toStr "a zstd block decodes to too many bytes"))
+
+def wild.Wild.new (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) (literals : Literals)
+    («at» : Std.Usize) (bounds : Std.Usize × Std.Usize) :
+    Result (wild.Wild × (wild.Wild → Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))) :=
+  let limit := bounds.1.val
+  let len := bounds.2.val
+  if ¬ («at».val ≤ limit ∧ limit ≤ len) then fail .panic
+  else if ¬ (limit + 2 * wild.SLACK ≤ out.length) then fail .panic
+  else if ¬ (out.length < wild.APART) then fail .panic
+  else
+    let made : Result (Option (List (core.mem.maybe_uninit.MaybeUninit Std.U8)) × Nat × Nat) :=
+      match literals with
+      | .Input bytes =>
+        if bytes.length < wild.SLACK then fail .panic
+        else ok (some ((bytes.val.take (bytes.length - wild.SLACK)).map some),
+          bytes.length - wild.SLACK, wild.APART)
+      | .Held bytes =>
+        if bytes.length < wild.SLACK then fail .panic
+        else ok (some (bytes.val.take (bytes.length - wild.SLACK)), bytes.length - wild.SLACK,
+          wild.APART)
+      | .Output start count =>
+        if ¬ («at».val + wild.SLACK ≤ start.val) then fail .panic
+        else if ¬ (start.val + count.val ≤ limit + wild.SLACK) then fail .panic
+        else ok (none, count.val, start.val)
+    do
+    let (src, count, placed) ← made
+    if wild.BLOCK_MAX < count then fail .panic
+    else
+      let ceiling := if placed = wild.APART then limit else placed - wild.SLACK + count
+      if limit < ceiling then fail .panic
+      else ok ({ out, src, count, placed, ceiling, limit, len }, fun w => w.out)
+
+def wild.Wild.room (self : wild.Wild) («at» left : Std.Usize) : Result Std.Isize :=
+  if h : (self.ceiling : Int) < 2 ^ (IScalarTy.Isize.numBits - 1) ∧
+      ((«at».val + left.val : Nat) : Int) < 2 ^ (IScalarTy.Isize.numBits - 1) then
+    ok (IScalar.ofIntCore ((self.ceiling : Int) - ((«at».val + left.val : Nat) : Int)) (by
+      have : (0 : Int) < 2 ^ (IScalarTy.Isize.numBits - 1) := by positivity
+      constructor <;> omega))
+  else fail .panic
+
+def wild.Wild.sequence (self : wild.Wild) (cursor : Cursor) (sequence : Sequence) :
+    Result ((wild.Wild × (core.result.Result Unit Error)) × (wild.Wild → wild.Wild)) := do
+  let literals := sequence.literals.val
+  let length := sequence.length.val
+  let back := sequence.back.val
+  if System.Platform.numBits < 64 ∧ ¬ (literals < 2 ^ 18 ∧ length < 2 ^ 18) then fail .panic
+  else if cursor.left.val < literals then
+    ok ((self, .Err (Error.Invalid (toStr "a zstd sequence reads past its literals"))), id)
+  else
+    let start ← cursor.«at» + sequence.literals
+    if cursor.room.val < min (length : Int) Isize.max then
+      let e ← wild.overflow self.limit self.len
+      ok ((self, .Err e), id)
+    else if start.val < back then
+      ok ((self, .Err (Error.Invalid (toStr "a zstd match starts before the frame"))), id)
+    else if back = 0 ∨ cursor.room.val ≠ (self.ceiling : Int) - (cursor.«at».val + cursor.left.val)
+        ∨ self.count < cursor.left.val then fail .panic
+    else
+      let out := wild.copyMatch (wild.copyLiterals self self.out.val cursor.«at».val
+        (self.count - cursor.left.val) literals) start.val back length
+      ok (({ self with out := Slice.from out (by
+        rw [wild.copyMatch_length, wild.copyLiterals_length]; exact Slice.length_ineq _) },
+        .Ok ()), id)
+
+def wild.Wild.rest (self : wild.Wild) (n «at» : Std.Usize) :
+    Result ((core.result.Result Std.Usize Error) × wild.Wild × (wild.Wild → wild.Wild)) := do
+  if self.count < n.val then fail .panic
+  else
+    let read := self.count - n.val
+    let «end» ← «at» + n
+    if self.limit < «end».val then
+      let e ← wild.overflow self.limit self.len
+      ok (.Err e, self, id)
+    else if ¬ (self.placed = wild.APART ∨ «at».val + wild.SLACK ≤ self.placed + read) then fail .panic
+    else
+      let moved := (List.range n.val).map fun k => wild.literal self self.out.val (read + k)
+      let out := self.out.val.setSlice! «at».val moved
+      ok (.Ok «end», { self with out := Slice.from out (by
+        rw [List.length_setSlice!]; exact Slice.length_ineq _) }, id)
+
+def output.Out.room (self : output.Out) :
+    Result ((Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) ×
+      (Slice (core.mem.maybe_uninit.MaybeUninit Std.U8) → output.Out)) :=
+  ok (self.spare, fun s => { spare := s })
 
 end zstd_decoder

@@ -32,6 +32,19 @@ def core.num.error.TryFromIntError.Insts.CoreFmtDebug : core.fmt.Debug
   fmt := core.num.error.TryFromIntError.Insts.CoreFmtDebug.fmt
 }
 
+/-- Trait implementation: [core::option::{impl core::cmp::PartialEq<core::option::Option<T>> for core::option::Option<T>}]
+    Source: '/rustc/library/core/src/option.rs', lines 2439:0-2439:56
+    Name pattern: [core::cmp::PartialEq<core::option::Option<@T>, core::option::Option<@T>>] -/
+@[reducible, rust_trait_impl
+  "core::cmp::PartialEq<core::option::Option<@T>, core::option::Option<@T>>"]
+impl_def core.option.Option.Insts.CoreCmpPartialEqOption {T : Type _}
+  (cmpPartialEqInst : core.cmp.PartialEq T T) : core.cmp.PartialEq (Option T)
+  (Option T) := {
+  eq := core.option.Option.Insts.CoreCmpPartialEqOption.eq cmpPartialEqInst
+  ne := core.cmp.PartialEq.ne.trait_default
+    (core.option.Option.Insts.CoreCmpPartialEqOption cmpPartialEqInst)
+}
+
 /-- [zstd_decoder::MAGIC]
     Source: 'src/lib.rs', lines 27:0-27:48 -/
 @[global_simps, irreducible]
@@ -45,6 +58,18 @@ def MAGIC : Array Std.U8 4#usize :=
 /-- [zstd_decoder::STATE_BITS]
     Source: 'src/lib.rs', lines 30:0-30:26 -/
 @[global_simps, irreducible] def STATE_BITS : Std.U32 := 9#u32
+
+/-- [zstd_decoder::PEEK]
+    Source: 'src/lib.rs', lines 31:0-31:21 -/
+@[global_simps, irreducible] def PEEK : Std.U32 := 57#u32
+
+/-- [zstd_decoder::CHUNK]
+    Source: 'src/lib.rs', lines 33:0-33:24 -/
+@[global_simps, irreducible] def CHUNK : Std.Usize := 32#usize
+
+/-- [zstd_decoder::SLACK]
+    Source: 'src/lib.rs', lines 34:0-34:31 -/
+@[global_simps, irreducible] def SLACK : Result Std.Usize := 2#usize * CHUNK
 
 /-- [zstd_decoder::CODES]
     Source: 'src/lib.rs', lines 36:0-36:24 -/
@@ -344,6 +369,280 @@ def Header.read
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         Header (core.convert.FromSame Error) residual
     ok (r1, bytes1)
+
+/-- [zstd_decoder::longer]:
+    Source: 'src/lib.rs', lines 284:0-288:1 -/
+def longer (len : Std.Usize) : Result Error := do
+  let i ← lift (UScalar.cast .U64 len)
+  let i1 ← i + 1#u64
+  ok (Error.Longer i1)
+
+/-- [zstd_decoder::{zstd_decoder::Blocks<'a>}::room]:
+    Source: 'src/lib.rs', lines 375:4-381:5 -/
+def Blocks.room
+  (self : Blocks) (n : Std.Usize) :
+  Result (core.result.Result Std.Usize Error)
+  := do
+  let «end» ← self.at + n
+  if «end» > self.len
+  then let e ← longer self.len
+       ok (core.result.Result.Err e)
+  else ok (core.result.Result.Ok «end»)
+
+/-- [zstd_decoder::OFFSET_VALUES]: loop body 0:
+    Source: 'src/lib.rs', lines 2558:4-2561:5 -/
+@[rust_loop_body]
+def OFFSET_VALUES_loop.body
+  (values1 : Array (Std.U32 × Std.U8) 32#usize) (code : Std.U8) :
+  Result (ControlFlow ((Array (Std.U32 × Std.U8) 32#usize) × Std.U8) (Array
+    (Std.U32 × Std.U8) 32#usize))
+  := do
+  if code < 32#u8
+  then
+    let i ← 1#u32 <<< code
+    let i1 ← lift (UScalar.cast .Usize code)
+    let a ← Array.update values1 i1 (i, code)
+    let code1 ← code + 1#u8
+    ok (cont (a, code1))
+  else ok (done values1)
+
+/-- [zstd_decoder::OFFSET_VALUES]: loop 0:
+    Source: 'src/lib.rs', lines 2558:4-2561:5 -/
+@[rust_loop]
+def OFFSET_VALUES_loop
+  (values1 : Array (Std.U32 × Std.U8) 32#usize) (code : Std.U8) :
+  Result (Array (Std.U32 × Std.U8) 32#usize)
+  := do
+  loop
+    (fun (values2, code1) => OFFSET_VALUES_loop.body values2 code1)
+    (values1, code)
+
+/-- [zstd_decoder::OFFSET_VALUES]
+    Source: 'src/lib.rs', lines 2554:0-2563:2 -/
+@[global_simps, irreducible]
+def OFFSET_VALUES : Result (Array (Std.U32 × Std.U8) 32#usize) :=
+  let values1 := Array.repeat 32#usize (0#u32, 0#u8)
+  OFFSET_VALUES_loop values1 0#u8
+
+/-- [zstd_decoder::words]: loop body 0:
+    Source: 'src/lib.rs', lines 2485:4-2489:5 -/
+@[rust_loop_body]
+def words_loop.body
+  (values1 : Slice (Std.U32 × Std.U8)) (words1 : Array Std.U64 64#usize)
+  (code : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 64#usize) × Std.Usize) (Array Std.U64
+    64#usize))
+  := do
+  let i := Slice.len values1
+  if code < i
+  then
+    let p ← Slice.index_usize values1 code
+    let (base, _) := p
+    let (_, extra) := p
+    let i1 ← lift (UScalar.cast .U64 base)
+    let i2 ← lift (UScalar.cast .U64 extra)
+    let i3 ← i2 <<< 56#i32
+    let i4 ← lift (i1 ||| i3)
+    let a ← Array.update words1 code i4
+    let code1 ← code + 1#usize
+    ok (cont (a, code1))
+  else ok (done words1)
+
+/-- [zstd_decoder::words]: loop 0:
+    Source: 'src/lib.rs', lines 2485:4-2489:5 -/
+@[rust_loop]
+def words_loop
+  (values1 : Slice (Std.U32 × Std.U8)) (words1 : Array Std.U64 64#usize)
+  (code : Std.Usize) :
+  Result (Array Std.U64 64#usize)
+  := do
+  loop
+    (fun (words2, code1) => words_loop.body values1 words2 code1)
+    (words1, code)
+
+/-- [zstd_decoder::words]:
+    Source: 'src/lib.rs', lines 2481:0-2491:1 -/
+def words
+  (values1 : Slice (Std.U32 × Std.U8)) : Result (Array Std.U64 64#usize) := do
+  let words1 := Array.repeat 64#usize 0#u64
+  words_loop values1 words1 0#usize
+
+/-- [zstd_decoder::OFFSETS]
+    Source: 'src/lib.rs', lines 2565:0-2573:2 -/
+@[global_simps, irreducible]
+def OFFSETS : Result Codes := do
+  let a ← OFFSET_VALUES
+  let s ← lift (Array.to_slice a)
+  let s1 ← lift (Array.to_slice a)
+  let a1 ← words s1
+  let s2 ←
+    lift (Array.to_slice
+      (Array.make 29#usize [
+        1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 2#i16, 2#i16, 2#i16, 1#i16,
+        1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16,
+        1#i16, 1#i16, 1#i16, 1#i16, (-1)#i16, (-1)#i16, (-1)#i16, (-1)#i16,
+        (-1)#i16
+        ]))
+  ok { values := s, words := a1, max_log := 8#u8, log := 5#u8, counts := s2 }
+
+/-- [zstd_decoder::values]: loop body 0:
+    Source: 'src/lib.rs', lines 2502:4-2510:5 -/
+@[rust_loop_body]
+def values_loop.body
+  {N : Std.Usize} (extra : Slice Std.U8)
+  (values1 : Array (Std.U32 × Std.U8) N) (base : Std.U32) (code : Std.Usize) :
+  Result (ControlFlow ((Array (Std.U32 × Std.U8) N) × Std.U32 × Std.Usize)
+    (Array (Std.U32 × Std.U8) N))
+  := do
+  if code < N
+  then
+    let i := Slice.len extra
+    let i1 ← N - i
+    let o ← lift (Usize.checked_sub code i1)
+    let bits ←
+      match o with
+      | none => ok 0#u8
+      | some i2 => Slice.index_usize extra i2
+    let a ← Array.update values1 code (base, bits)
+    let i2 ← 1#u32 <<< bits
+    let base1 ← base + i2
+    let code1 ← code + 1#usize
+    ok (cont (a, base1, code1))
+  else ok (done values1)
+
+/-- [zstd_decoder::values]: loop 0:
+    Source: 'src/lib.rs', lines 2502:4-2510:5 -/
+@[rust_loop]
+def values_loop
+  {N : Std.Usize} (extra : Slice Std.U8)
+  (values1 : Array (Std.U32 × Std.U8) N) (base : Std.U32) (code : Std.Usize) :
+  Result (Array (Std.U32 × Std.U8) N)
+  := do
+  loop
+    (fun (values2, base1, code1) => values_loop.body extra values2 base1 code1)
+    (values1, base, code)
+
+/-- [zstd_decoder::values]:
+    Source: 'src/lib.rs', lines 2497:0-2512:1 -/
+def values
+  (N : Std.Usize) (least : Std.U32) (extra : Slice Std.U8) :
+  Result (Array (Std.U32 × Std.U8) N)
+  := do
+  let values1 := Array.repeat N (0#u32, 0#u8)
+  values_loop extra values1 least 0#usize
+
+/-- [zstd_decoder::MATCH_LENGTH_VALUES]
+    Source: 'src/lib.rs', lines 2532:0-2537:2 -/
+@[global_simps, irreducible]
+def MATCH_LENGTH_VALUES : Result (Array (Std.U32 × Std.U8) 53#usize) := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 21#usize [
+        1#u8, 1#u8, 1#u8, 1#u8, 2#u8, 2#u8, 3#u8, 3#u8, 4#u8, 4#u8, 5#u8, 7#u8,
+        8#u8, 9#u8, 10#u8, 11#u8, 12#u8, 13#u8, 14#u8, 15#u8, 16#u8
+        ]))
+  values 53#usize 3#u32 s
+
+/-- [zstd_decoder::MATCH_LENGTHS]
+    Source: 'src/lib.rs', lines 2539:0-2548:2 -/
+@[global_simps, irreducible]
+def MATCH_LENGTHS : Result Codes := do
+  let a ← MATCH_LENGTH_VALUES
+  let s ← lift (Array.to_slice a)
+  let s1 ← lift (Array.to_slice a)
+  let a1 ← words s1
+  let s2 ←
+    lift (Array.to_slice
+      (Array.make 53#usize [
+        1#i16, 4#i16, 3#i16, 2#i16, 2#i16, 2#i16, 2#i16, 2#i16, 2#i16, 1#i16,
+        1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16,
+        1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16,
+        1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16,
+        1#i16, 1#i16, 1#i16, 1#i16, 1#i16, 1#i16, (-1)#i16, (-1)#i16, (-1)#i16,
+        (-1)#i16, (-1)#i16, (-1)#i16, (-1)#i16
+        ]))
+  ok { values := s, words := a1, max_log := 9#u8, log := 6#u8, counts := s2 }
+
+/-- [zstd_decoder::LITERAL_LENGTH_VALUES]
+    Source: 'src/lib.rs', lines 2514:0-2519:2 -/
+@[global_simps, irreducible]
+def LITERAL_LENGTH_VALUES : Result (Array (Std.U32 × Std.U8) 36#usize) := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 20#usize [
+        1#u8, 1#u8, 1#u8, 1#u8, 2#u8, 2#u8, 3#u8, 3#u8, 4#u8, 6#u8, 7#u8, 8#u8,
+        9#u8, 10#u8, 11#u8, 12#u8, 13#u8, 14#u8, 15#u8, 16#u8
+        ]))
+  values 36#usize 0#u32 s
+
+/-- [zstd_decoder::LITERAL_LENGTHS]
+    Source: 'src/lib.rs', lines 2521:0-2530:2 -/
+@[global_simps, irreducible]
+def LITERAL_LENGTHS : Result Codes := do
+  let a ← LITERAL_LENGTH_VALUES
+  let s ← lift (Array.to_slice a)
+  let s1 ← lift (Array.to_slice a)
+  let a1 ← words s1
+  let s2 ←
+    lift (Array.to_slice
+      (Array.make 36#usize [
+        4#i16, 3#i16, 2#i16, 2#i16, 2#i16, 2#i16, 2#i16, 2#i16, 2#i16, 2#i16,
+        2#i16, 2#i16, 2#i16, 1#i16, 1#i16, 1#i16, 2#i16, 2#i16, 2#i16, 2#i16,
+        2#i16, 2#i16, 2#i16, 2#i16, 2#i16, 3#i16, 2#i16, 1#i16, 1#i16, 1#i16,
+        1#i16, 1#i16, (-1)#i16, (-1)#i16, (-1)#i16, (-1)#i16
+        ]))
+  ok { values := s, words := a1, max_log := 9#u8, log := 6#u8, counts := s2 }
+
+/-- [zstd_decoder::{zstd_decoder::Tables}::part]:
+    Source: 'src/lib.rs', lines 2348:4-2355:5 -/
+def Tables.part
+  (self : Tables) (part : Std.Usize) :
+  Result (((Array Std.U64 512#usize) × Std.U16) × (Array Std.U64 512#usize
+    → Tables))
+  := do
+  let first ← part <<< STATE_BITS
+  let (s, index_mut_back) ←
+    core.array.Array.index_mut (core.ops.index.IndexMutSlice
+      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U64)) self.entries
+      { start := first }
+  let (o, first_chunk_mut_back) ←
+    core.slice.Slice.first_chunk_mut 512#usize s
+  match o with
+  | none => fail panic
+  | some table1 =>
+    let r ← U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from first
+    let first1 ←
+      core.result.Result.expect
+        core.num.error.TryFromIntError.Insts.CoreFmtDebug r (toStr
+        "three tables of 512")
+    let back :=
+      fun a =>
+        let s1 := first_chunk_mut_back (some a)
+        let a1 := index_mut_back s1
+        ({ entries := a1 } : Tables)
+    ok ((table1, first1), back)
+
+/-- [zstd_decoder::low]:
+    Source: 'src/lib.rs', lines 980:0-983:1 -/
+def low (value : Std.U64) : Result Std.U32 := do
+  let a ← lift (core.num.U64.to_le_bytes value)
+  let a1 ← Array.index_usize a 0#usize
+  let b ← Array.index_usize a 1#usize
+  let c ← Array.index_usize a 2#usize
+  let d ← Array.index_usize a 3#usize
+  ok (core.num.U32.from_le_bytes (Array.make 4#usize [ a1, b, c, d ]))
+
+/-- [zstd_decoder::{zstd_decoder::Literals<'b>}::count]:
+    Source: 'src/lib.rs', lines 903:4-909:5 -/
+def Literals.count (self : Literals) : Result Std.Usize := do
+  match self with
+  | Literals.Input bytes => let i := Slice.len bytes
+                            let i1 ← SLACK
+                            i - i1
+  | Literals.Held bytes => let i := Slice.len bytes
+                           let i1 ← SLACK
+                           i - i1
+  | Literals.Output _ count => ok count
 
 /-- [zstd_decoder::scatter]: loop body 0:
     Source: 'src/lib.rs', lines 2245:8-2249:9 -/
@@ -666,7 +965,7 @@ def spread
     Source: 'src/lib.rs', lines 2460:4-2471:5 -/
 @[rust_loop_body]
 def build_loop.body
-  (words : Array Std.U64 64#usize) (log : Std.U32) (first : Std.U32)
+  (words1 : Array Std.U64 64#usize) (log : Std.U32) (first : Std.U32)
   (next : Array Std.U16 64#usize) (table1 : Slice Std.U64) (left : Std.Usize) :
   Result (ControlFlow ((Array Std.U16 64#usize) × (Slice Std.U64) ×
     Std.Usize) (Slice Std.U64))
@@ -691,7 +990,7 @@ def build_loop.body
     let i9 ← 1#u32 <<< log
     let i10 ← i8 - i9
     let state ← i10 + first
-    let i11 ← Array.index_usize words code
+    let i11 ← Array.index_usize words1 code
     let i12 ← lift (core.convert.num.FromU64U32.from state)
     let i13 ← i12 <<< 32#i32
     let i14 ← lift (i11 ||| i13)
@@ -707,14 +1006,14 @@ def build_loop.body
     Source: 'src/lib.rs', lines 2460:4-2471:5 -/
 @[rust_loop]
 def build_loop
-  (words : Array Std.U64 64#usize) (next : Array Std.U16 64#usize)
+  (words1 : Array Std.U64 64#usize) (next : Array Std.U16 64#usize)
   (log : Std.U32) (first : Std.U32) (table1 : Slice Std.U64) (left : Std.Usize)
   :
   Result (Slice Std.U64)
   := do
   loop
-    (fun (next1, table2, left1) => build_loop.body words log first next1 table2
-      left1)
+    (fun (next1, table2, left1) => build_loop.body words1 log first next1
+      table2 left1)
     (next, table1, left)
 
 /-- [zstd_decoder::build]:
@@ -726,7 +1025,7 @@ def build
   Result ((core.result.Result Unit Error) × (Array Std.U64 512#usize) ×
     (Option Std.U8))
   := do
-  let (words, codes) := p
+  let (words1, codes) := p
   let (first, log) := p1
   let i := Slice.len counts
   massert (i <= codes)
@@ -748,7 +1047,7 @@ def build
         { «end» := size }
     let left := Slice.len table3
     let next1 := to_slice_mut_back s1
-    let table4 ← build_loop words next1 log1 first1 table3 left
+    let table4 ← build_loop words1 next1 log1 first1 table3 left
     let table5 := index_mut_back table4
     ok (core.result.Result.Ok (), table5, some log)
   | core.ops.control_flow.ControlFlow.Break residual =>
@@ -1208,17 +1507,30 @@ def table
         "a zstd block repeats a table of none"))
     ok (r, table_bits, table1, block)
 
-/-- [zstd_decoder::write]:
-    Source: 'src/lib.rs', lines 932:0-934:1 -/
-def write
-  («to» : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
-  («from» : Slice Std.U8) :
-  Result (Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
-  := do
-  let (s, write_copy_of_slice_back) ←
-    core.mem.maybe_uninit.SliceMaybeUninit.write_copy_of_slice
-      core.marker.CopyU8 «to» «from»
-  ok (write_copy_of_slice_back s)
+/-- [zstd_decoder::{zstd_decoder::Stream<'a>}::bits]:
+    Source: 'src/lib.rs', lines 1137:4-1148:5 -/
+def Stream.bits (self : Stream) (start : Std.Usize) : Result Bits := do
+  let i ← core.num.Isize.unsigned_abs core.num.Isize.MAX
+  if self.at > i
+  then ok { frame := self.frame, start, «at» := 0#usize }
+  else ok { frame := self.frame, start, «at» := self.at }
+
+/-- [zstd_decoder::{zstd_decoder::Stream<'a>}::new]:
+    Source: 'src/lib.rs', lines 1112:4-1117:5 -/
+def Stream.new (bits : Bits) : Result Stream := do
+  ok { frame := bits.frame, «at» := bits.at }
+
+/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::left]:
+    Source: 'src/lib.rs', lines 1049:4-1051:5 -/
+def Bits.left (self : Bits) : Result (Option Std.Usize) := do
+  ok (Usize.checked_sub self.at self.start)
+
+/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::skip]:
+    Source: 'src/lib.rs', lines 1038:4-1040:5 -/
+def Bits.skip (self : Bits) (n : Std.U32) : Result Bits := do
+  let i ← lift (UScalar.cast .Usize n)
+  let i1 ← lift (core.num.Usize.saturating_sub self.at i)
+  ok { self with «at» := i1 }
 
 /-- [zstd_decoder::word]:
     Source: 'src/lib.rs', lines 964:0-972:1 -/
@@ -1245,15 +1557,11 @@ def peek_at (frame : Slice Std.U8) («at» : Std.Usize) : Result Std.U64 := do
   let i4 ← i3 % 8#usize
   i2 <<< i4
 
-/-- [zstd_decoder::low]:
-    Source: 'src/lib.rs', lines 980:0-983:1 -/
-def low (value : Std.U64) : Result Std.U32 := do
-  let a ← lift (core.num.U64.to_le_bytes value)
-  let a1 ← Array.index_usize a 0#usize
-  let b ← Array.index_usize a 1#usize
-  let c ← Array.index_usize a 2#usize
-  let d ← Array.index_usize a 3#usize
-  ok (core.num.U32.from_le_bytes (Array.make 4#usize [ a1, b, c, d ]))
+/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::peek]:
+    Source: 'src/lib.rs', lines 1025:4-1030:5 -/
+def Bits.peek (self : Bits) : Result Peek := do
+  let i ← peek_at self.frame self.at
+  ok { bits := i, taken := 0#u32 }
 
 /-- [zstd_decoder::{zstd_decoder::Peek}::take]:
     Source: 'src/lib.rs', lines 987:4-995:5 -/
@@ -1267,25 +1575,6 @@ def Peek.take (self : Peek) (n : Std.U8) : Result (Std.U32 × Peek) := do
   let i4 ← self.taken + n1
   ok (value, { bits := i3, taken := i4 })
 
-/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::peek]:
-    Source: 'src/lib.rs', lines 1025:4-1030:5 -/
-def Bits.peek (self : Bits) : Result Peek := do
-  let i ← peek_at self.frame self.at
-  ok { bits := i, taken := 0#u32 }
-
-/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::marked]:
-    Source: 'src/lib.rs', lines 1033:4-1035:5 -/
-def Bits.marked (self : Bits) : Result Std.U64 := do
-  let p ← Bits.peek self
-  ok (p.bits ||| 1#u64)
-
-/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::skip]:
-    Source: 'src/lib.rs', lines 1038:4-1040:5 -/
-def Bits.skip (self : Bits) (n : Std.U32) : Result Bits := do
-  let i ← lift (UScalar.cast .Usize n)
-  let i1 ← lift (core.num.Usize.saturating_sub self.at i)
-  ok { self with «at» := i1 }
-
 /-- [zstd_decoder::{zstd_decoder::Bits<'a>}::take]:
     Source: 'src/lib.rs', lines 1043:4-1047:5 -/
 def Bits.take (self : Bits) (n : Std.U8) : Result (Std.U32 × Bits) := do
@@ -1295,10 +1584,1616 @@ def Bits.take (self : Bits) (n : Std.U8) : Result (Std.U32 × Bits) := do
   let self1 ← Bits.skip self i
   ok (value, self1)
 
-/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::left]:
-    Source: 'src/lib.rs', lines 1049:4-1051:5 -/
-def Bits.left (self : Bits) : Result (Option Std.Usize) := do
-  ok (Usize.checked_sub self.at self.start)
+/-- [zstd_decoder::{zstd_decoder::Entry}::unpack]:
+    Source: 'src/lib.rs', lines 2318:4-2326:5 -/
+def Entry.unpack (word1 : Std.U64) : Result Entry := do
+  let a ← lift (core.num.U64.to_le_bytes word1)
+  let next_low ← Array.index_usize a 4#usize
+  let next_high ← Array.index_usize a 5#usize
+  let bits ← Array.index_usize a 6#usize
+  let extra ← Array.index_usize a 7#usize
+  let i ← low word1
+  let i1 ←
+    lift (core.num.U16.from_le_bytes
+      (Array.make 2#usize [ next_low, next_high ]))
+  ok { base := i, next := i1, bits, extra }
+
+/-- [zstd_decoder::entry]:
+    Source: 'src/lib.rs', lines 2363:0-2365:1 -/
+def entry
+  (entries : Array Std.U64 2048#usize) (state : Std.U32) : Result Entry := do
+  let i ← lift (UScalar.cast .Usize state)
+  let i1 ← 4#usize <<< STATE_BITS
+  let i2 ← i % i1
+  let i3 ← Array.index_usize entries i2
+  Entry.unpack i3
+
+/-- [zstd_decoder::{zstd_decoder::Stream<'a>}::skip]:
+    Source: 'src/lib.rs', lines 1133:4-1135:5 -/
+def Stream.skip (self : Stream) (n : Std.U32) : Result Stream := do
+  let i ← lift (UScalar.cast .Usize n)
+  let i1 ← lift (core.num.Usize.wrapping_sub self.at i)
+  ok { self with «at» := i1 }
+
+/-- [zstd_decoder::{zstd_decoder::Stream<'a>}::peek::{impl core::ops::function::FnOnce<(&'_1 [u8],), u64> for zstd_decoder::{zstd_decoder::Stream<'a>}::peek::{closure}<'a, '_1>}::call_once]:
+    Source: 'src/lib.rs', lines 1123:62-1125:9 -/
+def
+  Stream.peek.closure.Insts.CoreOpsFunctionFnOnceTupleShared0SliceU8U64.call_once
+  (c : Stream.peek.closure) (tupled_args : Slice Std.U8) : Result Std.U64 := do
+  let o ← core.slice.Slice.first_chunk 8#usize tupled_args
+  let a ← core.option.Option.expect o (toStr "8 bytes")
+  ok (core.num.U64.from_le_bytes a)
+
+/-- Trait implementation: [zstd_decoder::{zstd_decoder::Stream<'a>}::peek::{impl core::ops::function::FnOnce<(&'_1 [u8],), u64> for zstd_decoder::{zstd_decoder::Stream<'a>}::peek::{closure}<'a, '_1>}]
+    Source: 'src/lib.rs', lines 1123:62-1125:9 -/
+@[reducible]
+def Stream.peek.closure.Insts.CoreOpsFunctionFnOnceTupleShared0SliceU8U64 :
+  core.ops.function.FnOnce Stream.peek.closure (Slice Std.U8) Std.U64 := {
+  call_once :=
+    Stream.peek.closure.Insts.CoreOpsFunctionFnOnceTupleShared0SliceU8U64.call_once
+}
+
+/-- [zstd_decoder::{zstd_decoder::Stream<'a>}::peek]:
+    Source: 'src/lib.rs', lines 1121:4-1130:5 -/
+def Stream.peek (self : Stream) : Result Peek := do
+  let i ← lift (core.num.Usize.wrapping_add self.at 7#usize)
+  let i1 ← lift (core.num.Usize.wrapping_sub i 64#usize)
+  let first ← i1 / 8#usize
+  let i2 ← first + 8#usize
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)
+      self.frame { start := first, «end» := i2 }
+  let bits ←
+    core.option.Option.map_or
+      Stream.peek.closure.Insts.CoreOpsFunctionFnOnceTupleShared0SliceU8U64 o
+      0#u64 ()
+  let i3 ← core.num.Usize.wrapping_neg self.at
+  let i4 ← i3 % 8#usize
+  let i5 ← bits <<< i4
+  ok { bits := i5, taken := 0#u32 }
+
+/-- [zstd_decoder::distance]:
+    Source: 'src/lib.rs', lines 865:0-882:1 -/
+def distance
+  (history : Array Std.Usize 3#usize) (value : Std.Usize) (literals : Std.U32)
+  :
+  Result ((core.result.Result Std.Usize Error) × (Array Std.Usize 3#usize))
+  := do
+  let first ← Array.index_usize history 0#usize
+  let second ← Array.index_usize history 1#usize
+  let third ← Array.index_usize history 2#usize
+  let i ← lift (core.convert.num.FromUsizeBool.from (literals = 0#u32))
+  let i1 ← value + i
+  match i1.val with
+  | 2 =>
+    ok (core.result.Result.Ok second,
+      Array.make 3#usize [ second, first, third ])
+  | 3 =>
+    if third = 0#usize
+    then
+      ok (core.result.Result.Err (Error.Invalid (toStr
+        "a zstd match reads from itself")), history)
+    else
+      ok (core.result.Result.Ok third,
+        Array.make 3#usize [ third, first, second ])
+  | _ =>
+    let distance1 ← lift (core.num.Usize.wrapping_sub first 1#usize)
+    if distance1 = 0#usize
+    then
+      ok (core.result.Result.Err (Error.Invalid (toStr
+        "a zstd match reads from itself")), history)
+    else
+      ok (core.result.Result.Ok distance1,
+        Array.make 3#usize [ distance1, first, second ])
+
+/-- [zstd_decoder::refill]:
+    Source: 'src/lib.rs', lines 858:0-862:1 -/
+def refill (bits : Stream) (extra : Std.U32) : Result (Stream × Std.U64) := do
+  let bits1 ← Stream.skip bits extra
+  let p ← Stream.peek bits1
+  ok (bits1, p.bits)
+
+/-- [zstd_decoder::field]:
+    Source: 'src/lib.rs', lines 836:0-840:1 -/
+def field
+  (bits : Std.U64) («at» : Std.U32) (n : Std.U8) : Result Std.U32 := do
+  let i ← bits <<< «at»
+  let i1 ← i >>> 1#i32
+  let i2 ← lift (core.convert.num.FromU32U8.from n)
+  let i3 ← 63#u32 - i2
+  let i4 ← i1 >>> i3
+  low i4
+
+/-- [zstd_decoder::{zstd_decoder::Sequence}::new]:
+    Source: 'src/lib.rs', lines 749:4-755:5 -/
+def Sequence.new
+  (literals : Std.U32) (back : Std.Usize) (length : Std.U32) :
+  Result Sequence
+  := do
+  let i ← lift (UScalar.cast .Usize literals)
+  let i1 ← lift (UScalar.cast .Usize length)
+  ok { literals := i, back, length := i1 }
+
+/-- [zstd_decoder::decode_sequence]:
+    Source: 'src/lib.rs', lines 776:0-833:1 -/
+def decode_sequence
+  (FIXED : Bool) (bits : Stream) (p : ((Array Std.U64 2048#usize) × Std.U64))
+  (states1 : Array Std.U32 3#usize) (history : Array Std.Usize 3#usize)
+  (more : Bool) :
+  Result ((core.result.Result Sequence Error) × Stream × (Array Std.U32
+    3#usize) × (Array Std.Usize 3#usize))
+  := do
+  let (tables, fixed) := p
+  let i ← Array.index_usize states1 0#usize
+  let length ← entry tables i
+  let offset ←
+    if FIXED
+    then Entry.unpack fixed
+    else do
+         let i1 ← Array.index_usize states1 1#usize
+         entry tables i1
+  let i1 ← Array.index_usize states1 2#usize
+  let run ← entry tables i1
+  let p1 ← Stream.peek bits
+  let offset_extra ← lift (core.convert.num.FromU32U8.from offset.extra)
+  let run_extra ← lift (core.convert.num.FromU32U8.from run.extra)
+  let i2 ← field p1.bits 0#u32 offset.extra
+  let offset_value ← offset.base + i2
+  let i3 ← field p1.bits offset_extra run.extra
+  let match_length ← run.base + i3
+  let extra ← offset_extra + run_extra
+  let i4 ← lift (core.convert.num.FromU32U8.from length.extra)
+  let i5 ← extra + i4
+  let i6 ← 3#u32 * STATE_BITS
+  let i7 ← i5 + i6
+  let (s, i8, all, «from») ←
+    if i7 > PEEK
+    then
+      do
+      let (s1, all1) ← refill bits extra
+      ok (s1.frame, s1.at, all1, 0#u32)
+    else ok (bits.frame, bits.at, p1.bits, extra)
+  let i9 ← field all «from» length.extra
+  let literal_length ← length.base + i9
+  let i10 ← lift (core.convert.num.FromU32U8.from length.extra)
+  let lengths ← «from» + i10
+  let (states2, used) ←
+    if more
+    then
+      do
+      let i11 ← lift (core.convert.num.FromU32U8.from length.bits)
+      let after ← lengths + i11
+      let i12 ← lift (core.convert.num.FromU32U8.from length.bits)
+      let i13 ← lift (core.convert.num.FromU32U8.from run.bits)
+      let i14 ← i12 + i13
+      let last ← lengths + i14
+      let i15 ← lift (core.convert.num.FromU32U16.from length.next)
+      let i16 ← field all lengths length.bits
+      let i17 ← i15 + i16
+      let states3 ← Array.update states1 0#usize i17
+      let i18 ← lift (core.convert.num.FromU32U16.from run.next)
+      let i19 ← field all after run.bits
+      let i20 ← i18 + i19
+      let (_, index_mut_back) ← Array.index_mut_usize states3 2#usize
+      let states4 ←
+        if FIXED
+        then ok (index_mut_back i20)
+        else
+          do
+          let i21 ← lift (core.convert.num.FromU32U16.from offset.next)
+          let i22 ← field all last offset.bits
+          let i23 ← i21 + i22
+          let states5 := index_mut_back i20
+          Array.update states5 1#usize i23
+      let i21 ← lift (core.convert.num.FromU32U8.from offset.bits)
+      let used1 ← last + i21
+      ok (states4, used1)
+    else ok (states1, lengths)
+  let bits1 ← Stream.skip { frame := s, «at» := i8 } used
+  match offset.extra with
+  | 0#uscalar =>
+    let first ← Array.index_usize history 0#usize
+    let second ← Array.index_usize history 1#usize
+    let third ← Array.index_usize history 2#usize
+    let i11 ←
+      core.hint.select_unpredictable (literal_length = 0#u32) second first
+    let i12 ←
+      core.hint.select_unpredictable (literal_length = 0#u32) first second
+    let back ←
+      Array.index_usize (Array.make 3#usize [ i11, i12, third ]) 0#usize
+    let s1 ← Sequence.new literal_length back match_length
+    ok (core.result.Result.Ok s1, bits1, states2,
+      Array.make 3#usize [ i11, i12, third ])
+  | 1#uscalar =>
+    let i11 ← lift (UScalar.cast .Usize offset_value)
+    let (r, history1) ← distance history i11 literal_length
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let s1 ← Sequence.new literal_length val match_length
+      ok (core.result.Result.Ok s1, bits1, states2, history1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Sequence (core.convert.FromSame Error) residual
+      ok (r1, bits1, states2, history1)
+  | _ =>
+    let i11 ← lift (UScalar.cast .Usize offset_value)
+    let back ← i11 - 3#usize
+    let i12 ← Array.index_usize history 0#usize
+    let i13 ← Array.index_usize history 1#usize
+    let s1 ← Sequence.new literal_length back match_length
+    ok (core.result.Result.Ok s1, bits1, states2,
+      Array.make 3#usize [ back, i12, i13 ])
+
+/-- [zstd_decoder::{zstd_decoder::Sequence}::signed_length]:
+    Source: 'src/lib.rs', lines 744:4-746:5 -/
+def Sequence.signed_length (self : Sequence) : Result Std.Isize := do
+  let r ←
+    Isize.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from self.length
+  ok (core.result.Result.unwrap_or r core.num.Isize.MAX)
+
+/-- [zstd_decoder::{zstd_decoder::Cursor}::advance]:
+    Source: 'src/lib.rs', lines 768:4-772:5 -/
+def Cursor.advance (self : Cursor) (sequence : Sequence) : Result Cursor := do
+  let i ← self.left - sequence.literals
+  let i1 ← sequence.literals + sequence.length
+  let i2 ← self.at + i1
+  let i3 ← Sequence.signed_length sequence
+  let i4 ← self.room - i3
+  ok { self with «at» := i2, left := i, room := i4 }
+
+/-- [zstd_decoder::{zstd_decoder::Sequences<'_0, '_1>}::run]: loop body 0:
+    Source: 'src/lib.rs', lines 1:0-730:5 -/
+@[rust_loop_body]
+def Sequences.run_loop.body
+  (FIXED : Bool) (s : Slice Std.U8) (i : Std.Usize)
+  (states1 : Array Std.U32 3#usize) (cursor : Cursor) (left : Std.Usize)
+  (fixed : Std.U64) (tables : Array Std.U64 2048#usize)
+  (back : wild.Wild → wild.Wild) (copier : wild.Wild) (bits : Stream)
+  (states2 : Array Std.U32 3#usize) (cursor1 : Cursor) (left1 : Std.Usize) :
+  Result (ControlFlow ((wild.Wild → wild.Wild) × wild.Wild × Stream ×
+    (Array Std.U32 3#usize) × Cursor × Std.Usize) (wild.Wild ×
+    (core.result.Result Unit Error) × (Slice Std.U8) × Std.Usize × (Array
+    Std.U32 3#usize) × Cursor × Std.Usize × (wild.Wild → wild.Wild)))
+  := do
+  if left1 > 0#usize
+  then
+    let left2 ← left1 - 1#usize
+    let (r, bits1, states3, a) ←
+      decode_sequence FIXED bits (tables, fixed) states2 cursor1.history (left2
+        > 0#usize)
+    match r with
+    | core.result.Result.Ok sequence =>
+      let ((next, accepted), sequence_back) ←
+        wild.Wild.sequence copier { cursor1 with history := a } sequence
+      match accepted with
+      | core.result.Result.Ok _ =>
+        let cursor2 ← Cursor.advance { cursor1 with history := a } sequence
+        ok (cont (fun w => let w1 := sequence_back w
+                           back w1, next, bits1, states3, cursor2, left2))
+      | core.result.Result.Err _ =>
+        ok (done (next, accepted, s, i, states1, cursor, left,
+          fun w => let w1 := sequence_back w
+                   back w1))
+    | core.result.Result.Err error =>
+      ok (done (copier, core.result.Result.Err error, s, i, states1, cursor,
+        left, back))
+  else
+    ok (done (copier, core.result.Result.Ok (), bits.frame, bits.at, states2,
+      cursor1, left1, back))
+
+/-- [zstd_decoder::{zstd_decoder::Sequences<'_0, '_1>}::run]: loop 0:
+    Source: 'src/lib.rs', lines 1:0-730:5 -/
+@[rust_loop]
+def Sequences.run_loop
+  (FIXED : Bool) (back : wild.Wild → wild.Wild) (s : Slice Std.U8)
+  (i : Std.Usize) (states1 : Array Std.U32 3#usize) (cursor : Cursor)
+  (left : Std.Usize) (copier : wild.Wild) (fixed : Std.U64) (bits : Stream)
+  (states2 : Array Std.U32 3#usize) (cursor1 : Cursor)
+  (tables : Array Std.U64 2048#usize) (left1 : Std.Usize) :
+  Result (wild.Wild × (core.result.Result Unit Error) × (Slice Std.U8) ×
+    Std.Usize × (Array Std.U32 3#usize) × Cursor × Std.Usize × (wild.Wild
+    → wild.Wild))
+  := do
+  loop
+    (fun (back1, copier1, bits1, states3, cursor2, left2) =>
+      Sequences.run_loop.body FIXED s i states1 cursor left fixed tables back1
+      copier1 bits1 states3 cursor2 left2)
+    (back, copier, bits, states2, cursor1, left1)
+
+/-- [zstd_decoder::{zstd_decoder::Sequences<'_0, '_1>}::run]:
+    Source: 'src/lib.rs', lines 693:4-730:5 -/
+def Sequences.run
+  (FIXED : Bool) (self : Sequences) (copier : wild.Wild) (fixed : Std.U64) :
+  Result ((wild.Wild × (core.result.Result Unit Error)) × Sequences ×
+    (wild.Wild → wild.Wild))
+  := do
+  let (w, r, s, i, a, c, i1, back) ←
+    Sequences.run_loop FIXED (fun w1 => w1) self.bits.frame self.bits.at
+      self.states self.cursor self.left copier fixed self.bits self.states
+      self.cursor self.tables self.left
+  ok ((w, r),
+    {
+      self
+        with
+        bits := { frame := s, «at» := i },
+        states := a,
+        cursor := c,
+        left := i1
+    }, back)
+
+/-- [zstd_decoder::{zstd_decoder::Blocks<'a>}::execute]:
+    Source: 'src/lib.rs', lines 614:4-660:5 -/
+def Blocks.execute
+  (self : Blocks) (bits : Bits) (a : Array Std.U8 3#usize) (count : Std.Usize)
+  (literals : Literals) (tables : Tables) :
+  Result ((core.result.Result Unit Error) × Blocks)
+  := do
+  let length_bits ← Array.index_usize a 0#usize
+  let offset_bits ← Array.index_usize a 1#usize
+  let run_bits ← Array.index_usize a 2#usize
+  let i ← self.at + self.block_max
+  let limit ← lift (core.cmp.impls.OrdUsize.min self.len i)
+  let (s, room_back) ← output.Out.room self.out
+  let i1 ← SLACK
+  let i2 ← 2#usize * i1
+  let i3 ← limit + i2
+  let (out, index_mut_back) ←
+    core.slice.index.Slice.index_mut
+      (core.slice.index.SliceIndexRangeToUsizeSlice
+      (core.mem.maybe_uninit.MaybeUninit Std.U8)) s { «end» := i3 }
+  let (copier, new_back) ←
+    wild.Wild.new out literals self.at (limit, self.len)
+  let (i4, bits1) ← Bits.take bits length_bits
+  let (i5, bits2) ← Bits.take bits1 offset_bits
+  let i6 ← 1#u32 <<< STATE_BITS
+  let i7 ← i5 + i6
+  let (i8, bits3) ← Bits.take bits2 run_bits
+  let i9 ← 2#u32 <<< STATE_BITS
+  let i10 ← i8 + i9
+  let s1 ← Stream.new bits3
+  let i11 ← Literals.count literals
+  let i12 ← wild.Wild.room copier self.at i11
+  let (sequences, copier1, ran, back) ←
+    if offset_bits = 0#u8
+    then
+      do
+      let i13 ← 1#usize <<< STATE_BITS
+      let i14 ← Array.index_usize tables.entries i13
+      let ((w, r), sequences1, run_back) ←
+        Sequences.run true
+          {
+            bits := s1,
+            tables := tables.entries,
+            states := (Array.make 3#usize [ i4, i7, i10 ]),
+            cursor :=
+              {
+                «at» := self.at,
+                left := i11,
+                room := i12,
+                history := self.offsets
+              },
+            left := count
+          } copier i14
+      ok (sequences1, w, r, run_back)
+    else
+      do
+      let ((w, r), sequences1, run_back) ←
+        Sequences.run false
+          {
+            bits := s1,
+            tables := tables.entries,
+            states := (Array.make 3#usize [ i4, i7, i10 ]),
+            cursor :=
+              {
+                «at» := self.at,
+                left := i11,
+                room := i12,
+                history := self.offsets
+              },
+            left := count
+          } copier 0#u64
+      ok (sequences1, w, r, run_back)
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch ran
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let right_val ←
+      wild.Wild.room copier1 sequences.cursor.at sequences.cursor.left
+    massert (sequences.cursor.room = right_val)
+    let b ← Stream.bits sequences.bits bits3.start
+    let o ← Bits.left b
+    let b1 ←
+      core.cmp.PartialEq.ne.trait_default
+        (core.option.Option.Insts.CoreCmpPartialEqOption
+        core.cmp.PartialEqUsize) o (some 0#usize)
+    if b1
+    then
+      let w := back copier1
+      let out1 := new_back w
+      let s2 := index_mut_back out1
+      let o1 := room_back s2
+      ok (core.result.Result.Err (Error.Invalid (toStr
+        "a zstd block\'s sequences do not fill its bits")),
+        { self with out := o1 })
+    else
+      let (r, copier2, rest_back) ←
+        wild.Wild.rest copier1 sequences.cursor.left sequences.cursor.at
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let copier3 := rest_back copier2
+        let w := back copier3
+        let out1 := new_back w
+        let s2 := index_mut_back out1
+        let o1 := room_back s2
+        ok (core.result.Result.Ok (),
+          {
+            self
+              with
+              out := o1, «at» := val, offsets := sequences.cursor.history
+          })
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame Error) residual
+        let copier3 := rest_back copier2
+        let w := back copier3
+        let out1 := new_back w
+        let s2 := index_mut_back out1
+        let o1 := room_back s2
+        ok (r1, { self with out := o1, offsets := sequences.cursor.history })
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame Error) residual
+    let w := back copier1
+    let out1 := new_back w
+    let s2 := index_mut_back out1
+    let o := room_back s2
+    ok (r, { self with out := o })
+
+/-- [zstd_decoder::{zstd_decoder::Blocks<'a>}::sequences]:
+    Source: 'src/lib.rs', lines 557:4-608:5 -/
+def Blocks.sequences
+  (self : Blocks) (block : Bytes) (literals : Literals) (tables : Tables) :
+  Result ((core.result.Result Unit Error) × Blocks × Bytes × Tables)
+  := do
+  let (r, block1) ← Bytes.byte block
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let first ← lift (core.convert.num.FromUsizeU8.from val)
+    if 0#usize <= first
+    then
+      if first < 128#usize
+      then
+        if first = 0#usize
+        then
+          let b ← core.slice.Slice.is_empty block1
+          if b
+          then
+            let i ← Literals.count literals
+            let r1 ← Blocks.room self i
+            let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+            match cf1 with
+            | core.ops.control_flow.ControlFlow.Continue _ =>
+              let i1 ← self.at + self.block_max
+              let limit ← lift (core.cmp.impls.OrdUsize.min self.len i1)
+              let (s, room_back) ← output.Out.room self.out
+              let i2 ← SLACK
+              let i3 ← 2#usize * i2
+              let i4 ← limit + i3
+              let (out, index_mut_back) ←
+                core.slice.index.Slice.index_mut
+                  (core.slice.index.SliceIndexRangeToUsizeSlice
+                  (core.mem.maybe_uninit.MaybeUninit Std.U8)) s
+                  { «end» := i4 }
+              let (copier, new_back) ←
+                wild.Wild.new out literals self.at (limit, self.len)
+              let (r2, copier1, rest_back) ← wild.Wild.rest copier i self.at
+              let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+              match cf2 with
+              | core.ops.control_flow.ControlFlow.Continue val1 =>
+                let copier2 := rest_back copier1
+                let out1 := new_back copier2
+                let s1 := index_mut_back out1
+                let o := room_back s1
+                ok (core.result.Result.Ok (),
+                  { self with out := o, «at» := val1 }, block1, tables)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r3 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    Unit (core.convert.FromSame Error) residual
+                let copier2 := rest_back copier1
+                let out1 := new_back copier2
+                let s1 := index_mut_back out1
+                let o := room_back s1
+                ok (r3, { self with out := o }, block1, tables)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r2 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame Error) residual
+              ok (r2, self, block1, tables)
+          else
+            ok (core.result.Result.Err (Error.Invalid (toStr
+              "bytes follow a zstd block\'s literals")), self, block1, tables)
+        else
+          let (r1, block2) ← Bytes.byte block1
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue val1 =>
+            let i ← lift (val1 &&& 3#u8)
+            if i != 0#u8
+            then
+              ok (core.result.Result.Err (Error.Invalid (toStr
+                "reserved bits of a zstd block are set")), self, block2,
+                tables)
+            else
+              let c ← LITERAL_LENGTHS
+              let i1 ← val1 >>> 6#i32
+              let (o, index_mut_back) ←
+                Array.index_mut_usize self.table_bits 0#usize
+              let ((a, i2), part_back) ← Tables.part tables 0#usize
+              let (r2, o1, a1, block3) ← table c i1 o (a, i2) block2
+              let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+              match cf2 with
+              | core.ops.control_flow.ControlFlow.Continue val2 =>
+                let c1 ← OFFSETS
+                let i3 ← val1 >>> 4#i32
+                let a2 := index_mut_back o1
+                let (o2, index_mut_back1) ← Array.index_mut_usize a2 1#usize
+                let tables1 := part_back a1
+                let ((a3, i4), part_back1) ← Tables.part tables1 1#usize
+                let (r3, o3, a4, block4) ← table c1 i3 o2 (a3, i4) block3
+                let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                match cf3 with
+                | core.ops.control_flow.ControlFlow.Continue val3 =>
+                  let c2 ← MATCH_LENGTHS
+                  let i5 ← val1 >>> 2#i32
+                  let a5 := index_mut_back1 o3
+                  let (o4, index_mut_back2) ←
+                    Array.index_mut_usize a5 2#usize
+                  let tables2 := part_back1 a4
+                  let ((a6, i6), part_back2) ← Tables.part tables2 2#usize
+                  let (r4, o5, a7, block5) ← table c2 i5 o4 (a6, i6) block4
+                  let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+                  match cf4 with
+                  | core.ops.control_flow.ControlFlow.Continue val4 =>
+                    let i7 := Slice.len block5
+                    let (r5, block6) ← Bytes.stream block5 i7 self.frame
+                    let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+                    match cf5 with
+                    | core.ops.control_flow.ControlFlow.Continue b =>
+                      let a8 := index_mut_back2 o5
+                      let tables3 := part_back2 a7
+                      let (r6, self1) ←
+                        Blocks.execute { self with table_bits := a8 } b
+                          (Array.make 3#usize [ val2, val3, val4 ]) first
+                          literals tables3
+                      ok (r6, self1, block6, tables3)
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r6 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          Unit (core.convert.FromSame Error) residual
+                      let a8 := index_mut_back2 o5
+                      let tables3 := part_back2 a7
+                      ok (r6, { self with table_bits := a8 }, block6, tables3)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r5 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        Unit (core.convert.FromSame Error) residual
+                    let a8 := index_mut_back2 o5
+                    let tables3 := part_back2 a7
+                    ok (r5, { self with table_bits := a8 }, block5, tables3)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r4 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      Unit (core.convert.FromSame Error) residual
+                  let a5 := index_mut_back1 o3
+                  let tables2 := part_back1 a4
+                  ok (r4, { self with table_bits := a5 }, block4, tables2)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r3 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    Unit (core.convert.FromSame Error) residual
+                let a2 := index_mut_back o1
+                let tables1 := part_back a1
+                ok (r3, { self with table_bits := a2 }, block3, tables1)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame Error) residual
+            ok (r2, self, block2, tables)
+      else
+        if 128#usize <= first
+        then
+          if first < 255#usize
+          then
+            let i ← first - 128#usize
+            let i1 ← i <<< 8#i32
+            let (r1, block2) ← Bytes.byte block1
+            let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+            match cf1 with
+            | core.ops.control_flow.ControlFlow.Continue val1 =>
+              let i2 ← lift (core.convert.num.FromUsizeU8.from val1)
+              let count ← i1 + i2
+              if count = 0#usize
+              then
+                let b ← core.slice.Slice.is_empty block2
+                if b
+                then
+                  let i3 ← Literals.count literals
+                  let r2 ← Blocks.room self i3
+                  let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                  match cf2 with
+                  | core.ops.control_flow.ControlFlow.Continue _ =>
+                    let i4 ← self.at + self.block_max
+                    let limit ←
+                      lift (core.cmp.impls.OrdUsize.min self.len i4)
+                    let (s, room_back) ← output.Out.room self.out
+                    let i5 ← SLACK
+                    let i6 ← 2#usize * i5
+                    let i7 ← limit + i6
+                    let (out, index_mut_back) ←
+                      core.slice.index.Slice.index_mut
+                        (core.slice.index.SliceIndexRangeToUsizeSlice
+                        (core.mem.maybe_uninit.MaybeUninit Std.U8)) s
+                        { «end» := i7 }
+                    let (copier, new_back) ←
+                      wild.Wild.new out literals self.at (limit, self.len)
+                    let (r3, copier1, rest_back) ←
+                      wild.Wild.rest copier i3 self.at
+                    let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                    match cf3 with
+                    | core.ops.control_flow.ControlFlow.Continue val2 =>
+                      let copier2 := rest_back copier1
+                      let out1 := new_back copier2
+                      let s1 := index_mut_back out1
+                      let o := room_back s1
+                      ok (core.result.Result.Ok (),
+                        { self with out := o, «at» := val2 }, block2, tables)
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r4 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          Unit (core.convert.FromSame Error) residual
+                      let copier2 := rest_back copier1
+                      let out1 := new_back copier2
+                      let s1 := index_mut_back out1
+                      let o := room_back s1
+                      ok (r4, { self with out := o }, block2, tables)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r3 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        Unit (core.convert.FromSame Error) residual
+                    ok (r3, self, block2, tables)
+                else
+                  ok (core.result.Result.Err (Error.Invalid (toStr
+                    "bytes follow a zstd block\'s literals")), self, block2,
+                    tables)
+              else
+                let (r2, block3) ← Bytes.byte block2
+                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                match cf2 with
+                | core.ops.control_flow.ControlFlow.Continue val2 =>
+                  let i3 ← lift (val2 &&& 3#u8)
+                  if i3 != 0#u8
+                  then
+                    ok (core.result.Result.Err (Error.Invalid (toStr
+                      "reserved bits of a zstd block are set")), self, block3,
+                      tables)
+                  else
+                    let c ← LITERAL_LENGTHS
+                    let i4 ← val2 >>> 6#i32
+                    let (o, index_mut_back) ←
+                      Array.index_mut_usize self.table_bits 0#usize
+                    let ((a, i5), part_back) ← Tables.part tables 0#usize
+                    let (r3, o1, a1, block4) ← table c i4 o (a, i5) block3
+                    let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                    match cf3 with
+                    | core.ops.control_flow.ControlFlow.Continue val3 =>
+                      let c1 ← OFFSETS
+                      let i6 ← val2 >>> 4#i32
+                      let a2 := index_mut_back o1
+                      let (o2, index_mut_back1) ←
+                        Array.index_mut_usize a2 1#usize
+                      let tables1 := part_back a1
+                      let ((a3, i7), part_back1) ←
+                        Tables.part tables1 1#usize
+                      let (r4, o3, a4, block5) ←
+                        table c1 i6 o2 (a3, i7) block4
+                      let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+                      match cf4 with
+                      | core.ops.control_flow.ControlFlow.Continue val4 =>
+                        let c2 ← MATCH_LENGTHS
+                        let i8 ← val2 >>> 2#i32
+                        let a5 := index_mut_back1 o3
+                        let (o4, index_mut_back2) ←
+                          Array.index_mut_usize a5 2#usize
+                        let tables2 := part_back1 a4
+                        let ((a6, i9), part_back2) ←
+                          Tables.part tables2 2#usize
+                        let (r5, o5, a7, block6) ←
+                          table c2 i8 o4 (a6, i9) block5
+                        let cf5 ←
+                          core.result.Result.Insts.CoreOpsTry.branch r5
+                        match cf5 with
+                        | core.ops.control_flow.ControlFlow.Continue val5 =>
+                          let i10 := Slice.len block6
+                          let (r6, block7) ←
+                            Bytes.stream block6 i10 self.frame
+                          let cf6 ←
+                            core.result.Result.Insts.CoreOpsTry.branch r6
+                          match cf6 with
+                          | core.ops.control_flow.ControlFlow.Continue b =>
+                            let a8 := index_mut_back2 o5
+                            let tables3 := part_back2 a7
+                            let (r7, self1) ←
+                              Blocks.execute { self with table_bits := a8 } b
+                                (Array.make 3#usize [ val3, val4, val5 ]) count
+                                literals tables3
+                            ok (r7, self1, block7, tables3)
+                          | core.ops.control_flow.ControlFlow.Break residual =>
+                            let r7 ←
+                              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                                Unit (core.convert.FromSame Error) residual
+                            let a8 := index_mut_back2 o5
+                            let tables3 := part_back2 a7
+                            ok (r7, { self with table_bits := a8 }, block7,
+                              tables3)
+                        | core.ops.control_flow.ControlFlow.Break residual =>
+                          let r6 ←
+                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                              Unit (core.convert.FromSame Error) residual
+                          let a8 := index_mut_back2 o5
+                          let tables3 := part_back2 a7
+                          ok (r6, { self with table_bits := a8 }, block6,
+                            tables3)
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        let r5 ←
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            Unit (core.convert.FromSame Error) residual
+                        let a5 := index_mut_back1 o3
+                        let tables2 := part_back1 a4
+                        ok (r5, { self with table_bits := a5 }, block5,
+                          tables2)
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r4 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          Unit (core.convert.FromSame Error) residual
+                      let a2 := index_mut_back o1
+                      let tables1 := part_back a1
+                      ok (r4, { self with table_bits := a2 }, block4, tables1)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r3 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      Unit (core.convert.FromSame Error) residual
+                  ok (r3, self, block3, tables)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r2 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame Error) residual
+              ok (r2, self, block2, tables)
+          else
+            let (r1, block2) ← Bytes.integer block1 2#usize
+            let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+            match cf1 with
+            | core.ops.control_flow.ControlFlow.Continue val1 =>
+              let i ← low val1
+              let i1 ← lift (UScalar.cast .Usize i)
+              let count ← i1 + 32512#usize
+              if count = 0#usize
+              then
+                let b ← core.slice.Slice.is_empty block2
+                if b
+                then
+                  let i2 ← Literals.count literals
+                  let r2 ← Blocks.room self i2
+                  let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                  match cf2 with
+                  | core.ops.control_flow.ControlFlow.Continue _ =>
+                    let i3 ← self.at + self.block_max
+                    let limit ←
+                      lift (core.cmp.impls.OrdUsize.min self.len i3)
+                    let (s, room_back) ← output.Out.room self.out
+                    let i4 ← SLACK
+                    let i5 ← 2#usize * i4
+                    let i6 ← limit + i5
+                    let (out, index_mut_back) ←
+                      core.slice.index.Slice.index_mut
+                        (core.slice.index.SliceIndexRangeToUsizeSlice
+                        (core.mem.maybe_uninit.MaybeUninit Std.U8)) s
+                        { «end» := i6 }
+                    let (copier, new_back) ←
+                      wild.Wild.new out literals self.at (limit, self.len)
+                    let (r3, copier1, rest_back) ←
+                      wild.Wild.rest copier i2 self.at
+                    let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                    match cf3 with
+                    | core.ops.control_flow.ControlFlow.Continue val2 =>
+                      let copier2 := rest_back copier1
+                      let out1 := new_back copier2
+                      let s1 := index_mut_back out1
+                      let o := room_back s1
+                      ok (core.result.Result.Ok (),
+                        { self with out := o, «at» := val2 }, block2, tables)
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r4 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          Unit (core.convert.FromSame Error) residual
+                      let copier2 := rest_back copier1
+                      let out1 := new_back copier2
+                      let s1 := index_mut_back out1
+                      let o := room_back s1
+                      ok (r4, { self with out := o }, block2, tables)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r3 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        Unit (core.convert.FromSame Error) residual
+                    ok (r3, self, block2, tables)
+                else
+                  ok (core.result.Result.Err (Error.Invalid (toStr
+                    "bytes follow a zstd block\'s literals")), self, block2,
+                    tables)
+              else
+                let (r2, block3) ← Bytes.byte block2
+                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                match cf2 with
+                | core.ops.control_flow.ControlFlow.Continue val2 =>
+                  let i2 ← lift (val2 &&& 3#u8)
+                  if i2 != 0#u8
+                  then
+                    ok (core.result.Result.Err (Error.Invalid (toStr
+                      "reserved bits of a zstd block are set")), self, block3,
+                      tables)
+                  else
+                    let c ← LITERAL_LENGTHS
+                    let i3 ← val2 >>> 6#i32
+                    let (o, index_mut_back) ←
+                      Array.index_mut_usize self.table_bits 0#usize
+                    let ((a, i4), part_back) ← Tables.part tables 0#usize
+                    let (r3, o1, a1, block4) ← table c i3 o (a, i4) block3
+                    let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                    match cf3 with
+                    | core.ops.control_flow.ControlFlow.Continue val3 =>
+                      let c1 ← OFFSETS
+                      let i5 ← val2 >>> 4#i32
+                      let a2 := index_mut_back o1
+                      let (o2, index_mut_back1) ←
+                        Array.index_mut_usize a2 1#usize
+                      let tables1 := part_back a1
+                      let ((a3, i6), part_back1) ←
+                        Tables.part tables1 1#usize
+                      let (r4, o3, a4, block5) ←
+                        table c1 i5 o2 (a3, i6) block4
+                      let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+                      match cf4 with
+                      | core.ops.control_flow.ControlFlow.Continue val4 =>
+                        let c2 ← MATCH_LENGTHS
+                        let i7 ← val2 >>> 2#i32
+                        let a5 := index_mut_back1 o3
+                        let (o4, index_mut_back2) ←
+                          Array.index_mut_usize a5 2#usize
+                        let tables2 := part_back1 a4
+                        let ((a6, i8), part_back2) ←
+                          Tables.part tables2 2#usize
+                        let (r5, o5, a7, block6) ←
+                          table c2 i7 o4 (a6, i8) block5
+                        let cf5 ←
+                          core.result.Result.Insts.CoreOpsTry.branch r5
+                        match cf5 with
+                        | core.ops.control_flow.ControlFlow.Continue val5 =>
+                          let i9 := Slice.len block6
+                          let (r6, block7) ←
+                            Bytes.stream block6 i9 self.frame
+                          let cf6 ←
+                            core.result.Result.Insts.CoreOpsTry.branch r6
+                          match cf6 with
+                          | core.ops.control_flow.ControlFlow.Continue b =>
+                            let a8 := index_mut_back2 o5
+                            let tables3 := part_back2 a7
+                            let (r7, self1) ←
+                              Blocks.execute { self with table_bits := a8 } b
+                                (Array.make 3#usize [ val3, val4, val5 ]) count
+                                literals tables3
+                            ok (r7, self1, block7, tables3)
+                          | core.ops.control_flow.ControlFlow.Break residual =>
+                            let r7 ←
+                              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                                Unit (core.convert.FromSame Error) residual
+                            let a8 := index_mut_back2 o5
+                            let tables3 := part_back2 a7
+                            ok (r7, { self with table_bits := a8 }, block7,
+                              tables3)
+                        | core.ops.control_flow.ControlFlow.Break residual =>
+                          let r6 ←
+                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                              Unit (core.convert.FromSame Error) residual
+                          let a8 := index_mut_back2 o5
+                          let tables3 := part_back2 a7
+                          ok (r6, { self with table_bits := a8 }, block6,
+                            tables3)
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        let r5 ←
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            Unit (core.convert.FromSame Error) residual
+                        let a5 := index_mut_back1 o3
+                        let tables2 := part_back1 a4
+                        ok (r5, { self with table_bits := a5 }, block5,
+                          tables2)
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r4 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          Unit (core.convert.FromSame Error) residual
+                      let a2 := index_mut_back o1
+                      let tables1 := part_back a1
+                      ok (r4, { self with table_bits := a2 }, block4, tables1)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r3 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      Unit (core.convert.FromSame Error) residual
+                  ok (r3, self, block3, tables)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r2 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame Error) residual
+              ok (r2, self, block2, tables)
+        else
+          let (r1, block2) ← Bytes.integer block1 2#usize
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue val1 =>
+            let i ← low val1
+            let i1 ← lift (UScalar.cast .Usize i)
+            let count ← i1 + 32512#usize
+            if count = 0#usize
+            then
+              let b ← core.slice.Slice.is_empty block2
+              if b
+              then
+                let i2 ← Literals.count literals
+                let r2 ← Blocks.room self i2
+                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                match cf2 with
+                | core.ops.control_flow.ControlFlow.Continue _ =>
+                  let i3 ← self.at + self.block_max
+                  let limit ← lift (core.cmp.impls.OrdUsize.min self.len i3)
+                  let (s, room_back) ← output.Out.room self.out
+                  let i4 ← SLACK
+                  let i5 ← 2#usize * i4
+                  let i6 ← limit + i5
+                  let (out, index_mut_back) ←
+                    core.slice.index.Slice.index_mut
+                      (core.slice.index.SliceIndexRangeToUsizeSlice
+                      (core.mem.maybe_uninit.MaybeUninit Std.U8)) s
+                      { «end» := i6 }
+                  let (copier, new_back) ←
+                    wild.Wild.new out literals self.at (limit, self.len)
+                  let (r3, copier1, rest_back) ←
+                    wild.Wild.rest copier i2 self.at
+                  let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                  match cf3 with
+                  | core.ops.control_flow.ControlFlow.Continue val2 =>
+                    let copier2 := rest_back copier1
+                    let out1 := new_back copier2
+                    let s1 := index_mut_back out1
+                    let o := room_back s1
+                    ok (core.result.Result.Ok (),
+                      { self with out := o, «at» := val2 }, block2, tables)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r4 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        Unit (core.convert.FromSame Error) residual
+                    let copier2 := rest_back copier1
+                    let out1 := new_back copier2
+                    let s1 := index_mut_back out1
+                    let o := room_back s1
+                    ok (r4, { self with out := o }, block2, tables)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r3 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      Unit (core.convert.FromSame Error) residual
+                  ok (r3, self, block2, tables)
+              else
+                ok (core.result.Result.Err (Error.Invalid (toStr
+                  "bytes follow a zstd block\'s literals")), self, block2,
+                  tables)
+            else
+              let (r2, block3) ← Bytes.byte block2
+              let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+              match cf2 with
+              | core.ops.control_flow.ControlFlow.Continue val2 =>
+                let i2 ← lift (val2 &&& 3#u8)
+                if i2 != 0#u8
+                then
+                  ok (core.result.Result.Err (Error.Invalid (toStr
+                    "reserved bits of a zstd block are set")), self, block3,
+                    tables)
+                else
+                  let c ← LITERAL_LENGTHS
+                  let i3 ← val2 >>> 6#i32
+                  let (o, index_mut_back) ←
+                    Array.index_mut_usize self.table_bits 0#usize
+                  let ((a, i4), part_back) ← Tables.part tables 0#usize
+                  let (r3, o1, a1, block4) ← table c i3 o (a, i4) block3
+                  let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                  match cf3 with
+                  | core.ops.control_flow.ControlFlow.Continue val3 =>
+                    let c1 ← OFFSETS
+                    let i5 ← val2 >>> 4#i32
+                    let a2 := index_mut_back o1
+                    let (o2, index_mut_back1) ←
+                      Array.index_mut_usize a2 1#usize
+                    let tables1 := part_back a1
+                    let ((a3, i6), part_back1) ← Tables.part tables1 1#usize
+                    let (r4, o3, a4, block5) ← table c1 i5 o2 (a3, i6) block4
+                    let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+                    match cf4 with
+                    | core.ops.control_flow.ControlFlow.Continue val4 =>
+                      let c2 ← MATCH_LENGTHS
+                      let i7 ← val2 >>> 2#i32
+                      let a5 := index_mut_back1 o3
+                      let (o4, index_mut_back2) ←
+                        Array.index_mut_usize a5 2#usize
+                      let tables2 := part_back1 a4
+                      let ((a6, i8), part_back2) ←
+                        Tables.part tables2 2#usize
+                      let (r5, o5, a7, block6) ←
+                        table c2 i7 o4 (a6, i8) block5
+                      let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+                      match cf5 with
+                      | core.ops.control_flow.ControlFlow.Continue val5 =>
+                        let i9 := Slice.len block6
+                        let (r6, block7) ← Bytes.stream block6 i9 self.frame
+                        let cf6 ←
+                          core.result.Result.Insts.CoreOpsTry.branch r6
+                        match cf6 with
+                        | core.ops.control_flow.ControlFlow.Continue b =>
+                          let a8 := index_mut_back2 o5
+                          let tables3 := part_back2 a7
+                          let (r7, self1) ←
+                            Blocks.execute { self with table_bits := a8 } b
+                              (Array.make 3#usize [ val3, val4, val5 ]) count
+                              literals tables3
+                          ok (r7, self1, block7, tables3)
+                        | core.ops.control_flow.ControlFlow.Break residual =>
+                          let r7 ←
+                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                              Unit (core.convert.FromSame Error) residual
+                          let a8 := index_mut_back2 o5
+                          let tables3 := part_back2 a7
+                          ok (r7, { self with table_bits := a8 }, block7,
+                            tables3)
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        let r6 ←
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            Unit (core.convert.FromSame Error) residual
+                        let a8 := index_mut_back2 o5
+                        let tables3 := part_back2 a7
+                        ok (r6, { self with table_bits := a8 }, block6,
+                          tables3)
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r5 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          Unit (core.convert.FromSame Error) residual
+                      let a5 := index_mut_back1 o3
+                      let tables2 := part_back1 a4
+                      ok (r5, { self with table_bits := a5 }, block5, tables2)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r4 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        Unit (core.convert.FromSame Error) residual
+                    let a2 := index_mut_back o1
+                    let tables1 := part_back a1
+                    ok (r4, { self with table_bits := a2 }, block4, tables1)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r3 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    Unit (core.convert.FromSame Error) residual
+                ok (r3, self, block3, tables)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame Error) residual
+            ok (r2, self, block2, tables)
+    else
+      if 128#usize <= first
+      then
+        if first < 255#usize
+        then
+          let i ← first - 128#usize
+          let i1 ← i <<< 8#i32
+          let (r1, block2) ← Bytes.byte block1
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue val1 =>
+            let i2 ← lift (core.convert.num.FromUsizeU8.from val1)
+            let count ← i1 + i2
+            if count = 0#usize
+            then
+              let b ← core.slice.Slice.is_empty block2
+              if b
+              then
+                let i3 ← Literals.count literals
+                let r2 ← Blocks.room self i3
+                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                match cf2 with
+                | core.ops.control_flow.ControlFlow.Continue _ =>
+                  let i4 ← self.at + self.block_max
+                  let limit ← lift (core.cmp.impls.OrdUsize.min self.len i4)
+                  let (s, room_back) ← output.Out.room self.out
+                  let i5 ← SLACK
+                  let i6 ← 2#usize * i5
+                  let i7 ← limit + i6
+                  let (out, index_mut_back) ←
+                    core.slice.index.Slice.index_mut
+                      (core.slice.index.SliceIndexRangeToUsizeSlice
+                      (core.mem.maybe_uninit.MaybeUninit Std.U8)) s
+                      { «end» := i7 }
+                  let (copier, new_back) ←
+                    wild.Wild.new out literals self.at (limit, self.len)
+                  let (r3, copier1, rest_back) ←
+                    wild.Wild.rest copier i3 self.at
+                  let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                  match cf3 with
+                  | core.ops.control_flow.ControlFlow.Continue val2 =>
+                    let copier2 := rest_back copier1
+                    let out1 := new_back copier2
+                    let s1 := index_mut_back out1
+                    let o := room_back s1
+                    ok (core.result.Result.Ok (),
+                      { self with out := o, «at» := val2 }, block2, tables)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r4 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        Unit (core.convert.FromSame Error) residual
+                    let copier2 := rest_back copier1
+                    let out1 := new_back copier2
+                    let s1 := index_mut_back out1
+                    let o := room_back s1
+                    ok (r4, { self with out := o }, block2, tables)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r3 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      Unit (core.convert.FromSame Error) residual
+                  ok (r3, self, block2, tables)
+              else
+                ok (core.result.Result.Err (Error.Invalid (toStr
+                  "bytes follow a zstd block\'s literals")), self, block2,
+                  tables)
+            else
+              let (r2, block3) ← Bytes.byte block2
+              let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+              match cf2 with
+              | core.ops.control_flow.ControlFlow.Continue val2 =>
+                let i3 ← lift (val2 &&& 3#u8)
+                if i3 != 0#u8
+                then
+                  ok (core.result.Result.Err (Error.Invalid (toStr
+                    "reserved bits of a zstd block are set")), self, block3,
+                    tables)
+                else
+                  let c ← LITERAL_LENGTHS
+                  let i4 ← val2 >>> 6#i32
+                  let (o, index_mut_back) ←
+                    Array.index_mut_usize self.table_bits 0#usize
+                  let ((a, i5), part_back) ← Tables.part tables 0#usize
+                  let (r3, o1, a1, block4) ← table c i4 o (a, i5) block3
+                  let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                  match cf3 with
+                  | core.ops.control_flow.ControlFlow.Continue val3 =>
+                    let c1 ← OFFSETS
+                    let i6 ← val2 >>> 4#i32
+                    let a2 := index_mut_back o1
+                    let (o2, index_mut_back1) ←
+                      Array.index_mut_usize a2 1#usize
+                    let tables1 := part_back a1
+                    let ((a3, i7), part_back1) ← Tables.part tables1 1#usize
+                    let (r4, o3, a4, block5) ← table c1 i6 o2 (a3, i7) block4
+                    let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+                    match cf4 with
+                    | core.ops.control_flow.ControlFlow.Continue val4 =>
+                      let c2 ← MATCH_LENGTHS
+                      let i8 ← val2 >>> 2#i32
+                      let a5 := index_mut_back1 o3
+                      let (o4, index_mut_back2) ←
+                        Array.index_mut_usize a5 2#usize
+                      let tables2 := part_back1 a4
+                      let ((a6, i9), part_back2) ←
+                        Tables.part tables2 2#usize
+                      let (r5, o5, a7, block6) ←
+                        table c2 i8 o4 (a6, i9) block5
+                      let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+                      match cf5 with
+                      | core.ops.control_flow.ControlFlow.Continue val5 =>
+                        let i10 := Slice.len block6
+                        let (r6, block7) ← Bytes.stream block6 i10 self.frame
+                        let cf6 ←
+                          core.result.Result.Insts.CoreOpsTry.branch r6
+                        match cf6 with
+                        | core.ops.control_flow.ControlFlow.Continue b =>
+                          let a8 := index_mut_back2 o5
+                          let tables3 := part_back2 a7
+                          let (r7, self1) ←
+                            Blocks.execute { self with table_bits := a8 } b
+                              (Array.make 3#usize [ val3, val4, val5 ]) count
+                              literals tables3
+                          ok (r7, self1, block7, tables3)
+                        | core.ops.control_flow.ControlFlow.Break residual =>
+                          let r7 ←
+                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                              Unit (core.convert.FromSame Error) residual
+                          let a8 := index_mut_back2 o5
+                          let tables3 := part_back2 a7
+                          ok (r7, { self with table_bits := a8 }, block7,
+                            tables3)
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        let r6 ←
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            Unit (core.convert.FromSame Error) residual
+                        let a8 := index_mut_back2 o5
+                        let tables3 := part_back2 a7
+                        ok (r6, { self with table_bits := a8 }, block6,
+                          tables3)
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r5 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          Unit (core.convert.FromSame Error) residual
+                      let a5 := index_mut_back1 o3
+                      let tables2 := part_back1 a4
+                      ok (r5, { self with table_bits := a5 }, block5, tables2)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r4 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        Unit (core.convert.FromSame Error) residual
+                    let a2 := index_mut_back o1
+                    let tables1 := part_back a1
+                    ok (r4, { self with table_bits := a2 }, block4, tables1)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r3 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    Unit (core.convert.FromSame Error) residual
+                ok (r3, self, block3, tables)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame Error) residual
+            ok (r2, self, block2, tables)
+        else
+          let (r1, block2) ← Bytes.integer block1 2#usize
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue val1 =>
+            let i ← low val1
+            let i1 ← lift (UScalar.cast .Usize i)
+            let count ← i1 + 32512#usize
+            if count = 0#usize
+            then
+              let b ← core.slice.Slice.is_empty block2
+              if b
+              then
+                let i2 ← Literals.count literals
+                let r2 ← Blocks.room self i2
+                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                match cf2 with
+                | core.ops.control_flow.ControlFlow.Continue _ =>
+                  let i3 ← self.at + self.block_max
+                  let limit ← lift (core.cmp.impls.OrdUsize.min self.len i3)
+                  let (s, room_back) ← output.Out.room self.out
+                  let i4 ← SLACK
+                  let i5 ← 2#usize * i4
+                  let i6 ← limit + i5
+                  let (out, index_mut_back) ←
+                    core.slice.index.Slice.index_mut
+                      (core.slice.index.SliceIndexRangeToUsizeSlice
+                      (core.mem.maybe_uninit.MaybeUninit Std.U8)) s
+                      { «end» := i6 }
+                  let (copier, new_back) ←
+                    wild.Wild.new out literals self.at (limit, self.len)
+                  let (r3, copier1, rest_back) ←
+                    wild.Wild.rest copier i2 self.at
+                  let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                  match cf3 with
+                  | core.ops.control_flow.ControlFlow.Continue val2 =>
+                    let copier2 := rest_back copier1
+                    let out1 := new_back copier2
+                    let s1 := index_mut_back out1
+                    let o := room_back s1
+                    ok (core.result.Result.Ok (),
+                      { self with out := o, «at» := val2 }, block2, tables)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r4 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        Unit (core.convert.FromSame Error) residual
+                    let copier2 := rest_back copier1
+                    let out1 := new_back copier2
+                    let s1 := index_mut_back out1
+                    let o := room_back s1
+                    ok (r4, { self with out := o }, block2, tables)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r3 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      Unit (core.convert.FromSame Error) residual
+                  ok (r3, self, block2, tables)
+              else
+                ok (core.result.Result.Err (Error.Invalid (toStr
+                  "bytes follow a zstd block\'s literals")), self, block2,
+                  tables)
+            else
+              let (r2, block3) ← Bytes.byte block2
+              let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+              match cf2 with
+              | core.ops.control_flow.ControlFlow.Continue val2 =>
+                let i2 ← lift (val2 &&& 3#u8)
+                if i2 != 0#u8
+                then
+                  ok (core.result.Result.Err (Error.Invalid (toStr
+                    "reserved bits of a zstd block are set")), self, block3,
+                    tables)
+                else
+                  let c ← LITERAL_LENGTHS
+                  let i3 ← val2 >>> 6#i32
+                  let (o, index_mut_back) ←
+                    Array.index_mut_usize self.table_bits 0#usize
+                  let ((a, i4), part_back) ← Tables.part tables 0#usize
+                  let (r3, o1, a1, block4) ← table c i3 o (a, i4) block3
+                  let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                  match cf3 with
+                  | core.ops.control_flow.ControlFlow.Continue val3 =>
+                    let c1 ← OFFSETS
+                    let i5 ← val2 >>> 4#i32
+                    let a2 := index_mut_back o1
+                    let (o2, index_mut_back1) ←
+                      Array.index_mut_usize a2 1#usize
+                    let tables1 := part_back a1
+                    let ((a3, i6), part_back1) ← Tables.part tables1 1#usize
+                    let (r4, o3, a4, block5) ← table c1 i5 o2 (a3, i6) block4
+                    let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+                    match cf4 with
+                    | core.ops.control_flow.ControlFlow.Continue val4 =>
+                      let c2 ← MATCH_LENGTHS
+                      let i7 ← val2 >>> 2#i32
+                      let a5 := index_mut_back1 o3
+                      let (o4, index_mut_back2) ←
+                        Array.index_mut_usize a5 2#usize
+                      let tables2 := part_back1 a4
+                      let ((a6, i8), part_back2) ←
+                        Tables.part tables2 2#usize
+                      let (r5, o5, a7, block6) ←
+                        table c2 i7 o4 (a6, i8) block5
+                      let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+                      match cf5 with
+                      | core.ops.control_flow.ControlFlow.Continue val5 =>
+                        let i9 := Slice.len block6
+                        let (r6, block7) ← Bytes.stream block6 i9 self.frame
+                        let cf6 ←
+                          core.result.Result.Insts.CoreOpsTry.branch r6
+                        match cf6 with
+                        | core.ops.control_flow.ControlFlow.Continue b =>
+                          let a8 := index_mut_back2 o5
+                          let tables3 := part_back2 a7
+                          let (r7, self1) ←
+                            Blocks.execute { self with table_bits := a8 } b
+                              (Array.make 3#usize [ val3, val4, val5 ]) count
+                              literals tables3
+                          ok (r7, self1, block7, tables3)
+                        | core.ops.control_flow.ControlFlow.Break residual =>
+                          let r7 ←
+                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                              Unit (core.convert.FromSame Error) residual
+                          let a8 := index_mut_back2 o5
+                          let tables3 := part_back2 a7
+                          ok (r7, { self with table_bits := a8 }, block7,
+                            tables3)
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        let r6 ←
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            Unit (core.convert.FromSame Error) residual
+                        let a8 := index_mut_back2 o5
+                        let tables3 := part_back2 a7
+                        ok (r6, { self with table_bits := a8 }, block6,
+                          tables3)
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r5 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          Unit (core.convert.FromSame Error) residual
+                      let a5 := index_mut_back1 o3
+                      let tables2 := part_back1 a4
+                      ok (r5, { self with table_bits := a5 }, block5, tables2)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r4 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        Unit (core.convert.FromSame Error) residual
+                    let a2 := index_mut_back o1
+                    let tables1 := part_back a1
+                    ok (r4, { self with table_bits := a2 }, block4, tables1)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r3 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    Unit (core.convert.FromSame Error) residual
+                ok (r3, self, block3, tables)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame Error) residual
+            ok (r2, self, block2, tables)
+      else
+        let (r1, block2) ← Bytes.integer block1 2#usize
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          let i ← low val1
+          let i1 ← lift (UScalar.cast .Usize i)
+          let count ← i1 + 32512#usize
+          if count = 0#usize
+          then
+            let b ← core.slice.Slice.is_empty block2
+            if b
+            then
+              let i2 ← Literals.count literals
+              let r2 ← Blocks.room self i2
+              let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+              match cf2 with
+              | core.ops.control_flow.ControlFlow.Continue _ =>
+                let i3 ← self.at + self.block_max
+                let limit ← lift (core.cmp.impls.OrdUsize.min self.len i3)
+                let (s, room_back) ← output.Out.room self.out
+                let i4 ← SLACK
+                let i5 ← 2#usize * i4
+                let i6 ← limit + i5
+                let (out, index_mut_back) ←
+                  core.slice.index.Slice.index_mut
+                    (core.slice.index.SliceIndexRangeToUsizeSlice
+                    (core.mem.maybe_uninit.MaybeUninit Std.U8)) s
+                    { «end» := i6 }
+                let (copier, new_back) ←
+                  wild.Wild.new out literals self.at (limit, self.len)
+                let (r3, copier1, rest_back) ←
+                  wild.Wild.rest copier i2 self.at
+                let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                match cf3 with
+                | core.ops.control_flow.ControlFlow.Continue val2 =>
+                  let copier2 := rest_back copier1
+                  let out1 := new_back copier2
+                  let s1 := index_mut_back out1
+                  let o := room_back s1
+                  ok (core.result.Result.Ok (),
+                    { self with out := o, «at» := val2 }, block2, tables)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r4 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      Unit (core.convert.FromSame Error) residual
+                  let copier2 := rest_back copier1
+                  let out1 := new_back copier2
+                  let s1 := index_mut_back out1
+                  let o := room_back s1
+                  ok (r4, { self with out := o }, block2, tables)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r3 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    Unit (core.convert.FromSame Error) residual
+                ok (r3, self, block2, tables)
+            else
+              ok (core.result.Result.Err (Error.Invalid (toStr
+                "bytes follow a zstd block\'s literals")), self, block2,
+                tables)
+          else
+            let (r2, block3) ← Bytes.byte block2
+            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+            match cf2 with
+            | core.ops.control_flow.ControlFlow.Continue val2 =>
+              let i2 ← lift (val2 &&& 3#u8)
+              if i2 != 0#u8
+              then
+                ok (core.result.Result.Err (Error.Invalid (toStr
+                  "reserved bits of a zstd block are set")), self, block3,
+                  tables)
+              else
+                let c ← LITERAL_LENGTHS
+                let i3 ← val2 >>> 6#i32
+                let (o, index_mut_back) ←
+                  Array.index_mut_usize self.table_bits 0#usize
+                let ((a, i4), part_back) ← Tables.part tables 0#usize
+                let (r3, o1, a1, block4) ← table c i3 o (a, i4) block3
+                let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                match cf3 with
+                | core.ops.control_flow.ControlFlow.Continue val3 =>
+                  let c1 ← OFFSETS
+                  let i5 ← val2 >>> 4#i32
+                  let a2 := index_mut_back o1
+                  let (o2, index_mut_back1) ←
+                    Array.index_mut_usize a2 1#usize
+                  let tables1 := part_back a1
+                  let ((a3, i6), part_back1) ← Tables.part tables1 1#usize
+                  let (r4, o3, a4, block5) ← table c1 i5 o2 (a3, i6) block4
+                  let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+                  match cf4 with
+                  | core.ops.control_flow.ControlFlow.Continue val4 =>
+                    let c2 ← MATCH_LENGTHS
+                    let i7 ← val2 >>> 2#i32
+                    let a5 := index_mut_back1 o3
+                    let (o4, index_mut_back2) ←
+                      Array.index_mut_usize a5 2#usize
+                    let tables2 := part_back1 a4
+                    let ((a6, i8), part_back2) ← Tables.part tables2 2#usize
+                    let (r5, o5, a7, block6) ← table c2 i7 o4 (a6, i8) block5
+                    let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+                    match cf5 with
+                    | core.ops.control_flow.ControlFlow.Continue val5 =>
+                      let i9 := Slice.len block6
+                      let (r6, block7) ← Bytes.stream block6 i9 self.frame
+                      let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r6
+                      match cf6 with
+                      | core.ops.control_flow.ControlFlow.Continue b =>
+                        let a8 := index_mut_back2 o5
+                        let tables3 := part_back2 a7
+                        let (r7, self1) ←
+                          Blocks.execute { self with table_bits := a8 } b
+                            (Array.make 3#usize [ val3, val4, val5 ]) count
+                            literals tables3
+                        ok (r7, self1, block7, tables3)
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        let r7 ←
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            Unit (core.convert.FromSame Error) residual
+                        let a8 := index_mut_back2 o5
+                        let tables3 := part_back2 a7
+                        ok (r7, { self with table_bits := a8 }, block7,
+                          tables3)
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r6 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          Unit (core.convert.FromSame Error) residual
+                      let a8 := index_mut_back2 o5
+                      let tables3 := part_back2 a7
+                      ok (r6, { self with table_bits := a8 }, block6, tables3)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r5 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        Unit (core.convert.FromSame Error) residual
+                    let a5 := index_mut_back1 o3
+                    let tables2 := part_back1 a4
+                    ok (r5, { self with table_bits := a5 }, block5, tables2)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r4 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      Unit (core.convert.FromSame Error) residual
+                  let a2 := index_mut_back o1
+                  let tables1 := part_back a1
+                  ok (r4, { self with table_bits := a2 }, block4, tables1)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r3 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame Error) residual
+              ok (r3, self, block3, tables)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame Error) residual
+          ok (r2, self, block2, tables)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame Error) residual
+    ok (r1, self, block1, tables)
+
+/-- [zstd_decoder::write]:
+    Source: 'src/lib.rs', lines 932:0-934:1 -/
+def write
+  («to» : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
+  («from» : Slice Std.U8) :
+  Result (Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
+  := do
+  let (s, write_copy_of_slice_back) ←
+    core.mem.maybe_uninit.SliceMaybeUninit.write_copy_of_slice
+      core.marker.CopyU8 «to» «from»
+  ok (write_copy_of_slice_back s)
+
+/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::marked]:
+    Source: 'src/lib.rs', lines 1033:4-1035:5 -/
+def Bits.marked (self : Bits) : Result Std.U64 := do
+  let p ← Bits.peek self
+  ok (p.bits ||| 1#u64)
 
 /-- [zstd_decoder::{impl core::clone::Clone for zstd_decoder::Reader}::clone]:
     Source: 'src/lib.rs', lines 1061:9-1061:14
@@ -1526,14 +3421,14 @@ def weight_peek_loop.body
     let i3 ← lift (UScalar.cast .Usize i2)
     let i4 ← WEIGHT_STATES
     let i5 ← i3 % i4
-    let entry ← Array.index_usize table1 i5
-    let a ← lift (core.num.U32.to_le_bytes entry)
+    let entry1 ← Array.index_usize table1 i5
+    let a ← lift (core.num.U32.to_le_bytes entry1)
     let i6 ← Array.index_usize a 1#usize
     let i7 ← count % 256#usize
     let (_, index_mut_back) ← Array.index_mut_usize weights i7
     let count1 ← count + 1#usize
-    let i8 ← entry >>> 16#i32
-    let a1 ← lift (core.num.U32.to_le_bytes entry)
+    let i8 ← entry1 >>> 16#i32
+    let a1 ← lift (core.num.U32.to_le_bytes entry1)
     let i9 ← Array.index_usize a1 0#usize
     let (i10, peek1) ← Peek.take peek i9
     let i11 ← i8 + i10
@@ -2923,10 +4818,10 @@ def Huffman.symbol
     core.result.Result.unwrap_or_default core.default.DefaultUsize r
   let i2 ← 1#usize <<< HUFFMAN_BITS
   let i3 ← «at» % i2
-  let entry ← Array.index_usize self.entries i3
-  let i4 ← lift (core.convert.num.FromU32U16.from entry)
+  let entry1 ← Array.index_usize self.entries i3
+  let i4 ← lift (core.convert.num.FromU32U16.from entry1)
   let bits1 ← lift (core.num.U64.wrapping_shl bits i4)
-  let a ← lift (core.num.U16.to_le_bytes entry)
+  let a ← lift (core.num.U16.to_le_bytes entry1)
   let i5 ← Array.index_usize a 1#usize
   ok (i5, bits1)
 

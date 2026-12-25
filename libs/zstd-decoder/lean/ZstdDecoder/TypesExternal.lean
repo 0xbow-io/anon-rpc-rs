@@ -13,6 +13,17 @@ the extraction reaches is written here too:
   the readers where the batch began. A `Reader` is its place and shift, kept here as the pair
   `(pos, shift)` because `Reader` is declared in `Types.lean`, which imports this file. The
   readers' field is `places`, as the method `Loads::readers` takes the name `readers`.
+- `wild::Wild` holds the output it copies into, as the slice `Wild::new` borrows, and the
+  block's literals: `src` is their bytes when they lie apart from the output (`Input` or `Held`,
+  without the `SLACK` bytes past them), and `none` when they lie in the output from `placed`.
+  `count`, `placed`, `ceiling`, `limit` and `len` are the Rust fields of those names; `placed`
+  is `APART` for literals apart.
+
+`check.sh` keeps the `output` module opaque too (its `Vec` grows into spare capacity, which
+Aeneas's `Vec` does not model):
+
+- `output::Out` is the spare capacity of its vector, as `Out::room` returns it. The vector's own
+  length stays 0 until `Out::hold`.
 -/
 module
 public import Aeneas
@@ -28,5 +39,17 @@ structure wild.Loads where
   places : Std.Array (Std.Usize × Std.U32) 4#usize
   left : Std.Usize
   before : Std.Array (Std.Usize × Std.U32) 4#usize
+
+structure wild.Wild where
+  out : Aeneas.Std.Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)
+  src : Option (List (core.mem.maybe_uninit.MaybeUninit Std.U8))
+  count : Nat
+  placed : Nat
+  ceiling : Nat
+  limit : Nat
+  len : Nat
+
+structure output.Out where
+  spare : Aeneas.Std.Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)
 
 end zstd_decoder
