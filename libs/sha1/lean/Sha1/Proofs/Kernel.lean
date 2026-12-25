@@ -9,7 +9,7 @@ specification's words as `Arm.L` lays them out: `abcd` the working variables `a`
 number of rounds (`Arm.AB`), `e` the fifth, and `m` the four registers of schedule words
 `Arm.Wq M g` to `Arm.Wq M (g + 3)`. A block's message words load as one little-endian `u128` then
 REV32 (`big_endian_words_eq`), each group of four rounds is `Arm.group` and each schedule step
-`Arm.schedule`. `compress_spec` covers both values of `cpuHasSha1`: the kernel and the portable
+`Arm.schedule`. `compress_spec` covers both values of `sha1.cpuHasSha1`: the kernel and the portable
 code compute the same function, so `compress` is section 6.1.2 over its blocks on every CPU.
 -/
 
@@ -371,16 +371,16 @@ theorem index_ok {α : Type} {n : Usize} [Inhabited α] (a : Array α n) (i : Us
 
 /-- `as_chunks::<16>` of a block: its four quarters, in order. -/
 theorem chunks_spec (block : Array Std.U8 64#usize) :
-    core.slice.Slice.as_chunks 16#usize (Array.to_slice block) ⦃ q _r =>
+    sha1.core.slice.Slice.as_chunks 16#usize (Array.to_slice block) ⦃ q _r =>
       ∃ h : q.val.length = 4, ∀ i (hi : i < 4), ∀ k, k < 16 →
         (q.val[i]'(by omega)).val.getD k 0#u8 = block.val.getD (16 * i + k) 0#u8 ⦄ := by
   have hv : (Array.to_slice block).val = block.val := Array.val_to_slice block
   have hl : block.val.length = 64 := by simp
-  unfold core.slice.Slice.as_chunks
+  unfold sha1.core.slice.Slice.as_chunks
   rw [if_neg (by decide), WP.spec_ok]
   refine ⟨by simp [Slice.from_val, hv, hl], ?_⟩
   intro i hi k hk
-  simp only [Slice.from_val, List.getElem_map, List.getElem_finRange, chunkOf, Array.from_val, hv,
+  simp only [Slice.from_val, List.getElem_map, List.getElem_finRange, sha1.chunkOf, Array.from_val, hv,
     List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop]
   simp [hk, Nat.add_comm]
 
@@ -510,7 +510,7 @@ theorem kernel_spec (state : Array Std.U32 5#usize) (blocks : Slice (Array Std.U
   · simpa [Array.make] using he1
 
 /-- `aarch64::compress` on a CPU with `FEAT_SHA1`: section 6.1.2 over every block, in order. -/
-theorem aarch64_compress_spec (h : cpuHasSha1 = true) (state : Array Std.U32 5#usize)
+theorem aarch64_compress_spec (h : sha1.cpuHasSha1 = true) (state : Array Std.U32 5#usize)
     (blocks : Slice (Array Std.U8 64#usize)) :
     sha1.aarch64.compress state blocks ⦃ r =>
       hv r = (blocksOf blocks.val).foldl Spec.compress (hv state) ⦄ := by
@@ -523,13 +523,13 @@ theorem aarch64_compress_spec (h : cpuHasSha1 = true) (state : Array Std.U32 5#u
       have : blocks.val.length = 0 := by simpa [Slice.length] using hz
       exact List.eq_nil_of_length_eq_zero this
     simp [this, blocksOf]
-  · simp only [aarch64.available, h, massert, ite_true, bind_ok]
+  · simp only [sha1.aarch64.available, h, massert, ite_true, bind_ok]
     exact kernel_spec state blocks
 
 /-- The kernel computes what the specification does: `aarch64::compress`, which runs it, is
 section 6.1.2 over its blocks on every CPU with `FEAT_SHA1`, the only CPUs that reach it. -/
 def KernelOk : Prop :=
-  cpuHasSha1 = true → ∀ (state : Array Std.U32 5#usize) (blocks : Slice (Array Std.U8 64#usize)),
+  sha1.cpuHasSha1 = true → ∀ (state : Array Std.U32 5#usize) (blocks : Slice (Array Std.U8 64#usize)),
     sha1.aarch64.compress state blocks ⦃ r =>
       hv r = (blocksOf blocks.val).foldl Spec.compress (hv state) ⦄
 
@@ -543,7 +543,7 @@ theorem compress_spec (state : Array Std.U32 5#usize) (blocks : Slice (Array Std
   cases kernel
   · exact compress_portable_spec state blocks
   · unfold sha1.compress
-    simp only [ite_true, aarch64.available, bind_ok]
+    simp only [ite_true, sha1.aarch64.available, bind_ok]
     split
     · rename_i hc
       exact aarch64_compress_spec hc state blocks

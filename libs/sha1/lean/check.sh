@@ -7,7 +7,8 @@ set -euo pipefail
 source "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/lean/harness/check.sh"
 readonly LIB=Sha1
 CRATE=$(dirname "$LEAN_PACKAGE")/crates/sha1
-readonly START_FROM=(crate::sha1 crate::Sha1 crate::compress crate::portable)
+readonly START_FROM=(crate::sha1 crate::Sha1 crate::compress crate::portable
+  '{impl core::clone::Clone for crate::Sha1}')
 # The kernel (src/aarch64.rs) is extracted with its intrinsics external: Sha1/FunsExternal.lean
 # defines each as the instruction Arm's pseudocode gives (lean/arm-a64). Its feature check stays
 # opaque: whether the CPU has FEAT_SHA1 and FEAT_AES is unknown to the model.

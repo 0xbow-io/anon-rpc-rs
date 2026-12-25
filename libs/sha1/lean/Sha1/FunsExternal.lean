@@ -8,8 +8,7 @@ The items the extraction reaches and Aeneas's library does not define, written b
 - The FEAT_SHA1 kernel (`src/aarch64.rs`) is extracted. Its intrinsics are the instructions Arm's
   Neon intrinsics reference names, through the models of Arm's pseudocode in `lean/arm-a64`
   (`ArmA64.Sha1`, `ArmA64.Intrinsics`); a lane index outside the range Rust accepts at compile
-  time fails. A `p128` is a `u128`, whose bits are the vector's. They are declared in the
-  namespace `sha1`, where the extraction's names resolve. Whether the CPU has `FEAT_SHA1`, and
+  time fails. A `p128` is a `u128`, whose bits are the vector's. Whether the CPU has `FEAT_SHA1`, and
   `FEAT_AES` for the kernel's 128-bit moves, is fixed for a run but unknown here, so
   `aarch64::available` reads the opaque `cpuHasSha1`, and a proof about `compress` covers both
   the kernel and the portable path.
@@ -22,6 +21,8 @@ public import ArmA64.Intrinsics
 @[expose] public section
 open Aeneas Aeneas.Std Result
 open sha1
+
+namespace sha1
 
 @[rust_fun "core::slice::raw::from_ref"]
 def core.slice.raw.from_ref {T : Type _} (x : T) : Result (Slice T) :=
@@ -55,8 +56,6 @@ the proofs. -/
 opaque cpuHasSha1 : Bool
 
 def aarch64.available : Result Bool := ok cpuHasSha1
-
-namespace sha1
 
 open core.core_arch.arm_shared.neon
 

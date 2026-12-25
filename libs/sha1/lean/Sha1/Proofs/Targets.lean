@@ -84,6 +84,10 @@ macro "carry_sha1" : command => `(
   theorem new_spec : Sha1.new ⦃ h => _root_.Sha1.Absorbed [] h ⦄ := by
     rw [Sha1.new.host_eq]
     exact _root_.Sha1.new_spec
+  /-- A clone is the hasher itself. -/
+  theorem clone_spec (h : _root_.sha1.Sha1) : Sha1.Insts.CoreCloneClone.clone h ⦃ h' => h' = h ⦄ := by
+    rw [Sha1.Insts.CoreCloneClone.clone.host_eq]
+    exact _root_.Sha1.clone_spec h
   /-- `update` absorbs the data after what the hasher has absorbed. -/
   theorem update_spec (m : List Std.U8) (h : _root_.sha1.Sha1) (data : Slice Std.U8)
       (hA : _root_.Sha1.Absorbed m h) :

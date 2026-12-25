@@ -97,12 +97,12 @@ theorem drop_take_drop {α} (L : List α) (a k : Nat) (hk : k + 4 ≤ 64) :
   rw [List.drop_take, List.take_take, List.drop_drop, Nat.min_eq_left (by omega)]
 
 theorem chunkOf_val (l : List Std.U8) (i : Fin (l.length / (64#usize : Std.Usize).val)) :
-    (chunkOf 64#usize l i).val = (l.drop (64 * i.val)).take 64 := by
-  simp [chunkOf]
+    (sha1.chunkOf 64#usize l i).val = (l.drop (64 * i.val)).take 64 := by
+  simp [sha1.chunkOf]
 
 /-- `as_chunks::<64>`'s arrays, read as blocks, are the whole blocks of the slice. -/
 theorem chunks_blocks (l : List Std.U8) :
-    blocksOf ((List.finRange (l.length / (64#usize : Std.Usize).val)).map (chunkOf 64#usize l)) =
+    blocksOf ((List.finRange (l.length / (64#usize : Std.Usize).val)).map (sha1.chunkOf 64#usize l)) =
       blocks32 (l.map w8) := by
   simp only [blocksOf, Sha2Hmac.Model.blocks32, List.map_map, List.length_map]
   apply List.ext_getElem
@@ -228,13 +228,24 @@ theorem new_spec : sha1.Sha1.new ⦃ h => Absorbed [] h ⦄ := by
   have : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 := by omega
   rcases this with rfl | rfl | rfl | rfl | rfl <;> rfl
 
+/-- A clone is the hasher itself, so it has absorbed the same message. -/
+theorem clone_spec (h : sha1.Sha1) : sha1.Sha1.Insts.CoreCloneClone.clone h ⦃ h' => h' = h ⦄ := by
+  unfold sha1.Sha1.Insts.CoreCloneClone.clone
+  apply WP.spec_bind (core.array.CloneArray.clone_spec _ _ (fun _ _ => rfl))
+  rintro _ rfl
+  apply WP.spec_bind (core.array.CloneArray.clone_spec _ _ (fun _ _ => rfl))
+  rintro _ rfl
+  apply WP.spec_bind (core.array.CloneArray.clone_spec _ _ (fun _ _ => rfl))
+  rintro _ rfl
+  simp only [WP.spec_ok]
+
 theorem compress_blocks_some (h : sha1.Sha1)
     (blocks : Slice (Array Std.U8 64#usize)) :
     sha1.Sha1.compress_blocks h (some blocks) ⦃ h' =>
       h'.block = h.block ∧ h'.bytes = h.bytes ∧
       hv h'.state = (blocksOf blocks.val).foldl Spec.compress (hv h.state) ⦄ := by
   unfold sha1.Sha1.compress_blocks
-  simp only [core.slice.raw.from_ref, lift, bind_ok, core.option.Option.unwrap_or_some]
+  simp only [sha1.core.slice.raw.from_ref, lift, bind_ok, core.option.Option.unwrap_or_some]
   step with compress_spec h.state blocks true as ⟨st, hst⟩
   simpa using hst
 
@@ -243,7 +254,7 @@ theorem compress_blocks_none (h : sha1.Sha1) :
       h'.block = h.block ∧ h'.bytes = h.bytes ∧
       hv h'.state = Spec.compress (hv h.state) (blockOf h.block.val) ⦄ := by
   unfold sha1.Sha1.compress_blocks
-  simp only [core.slice.raw.from_ref, lift, bind_ok, core.option.Option.unwrap_or_none]
+  simp only [sha1.core.slice.raw.from_ref, lift, bind_ok, core.option.Option.unwrap_or_none]
   step with compress_spec h.state _ true as ⟨st, hst⟩
   simpa [blocksOf, Slice.from_val] using hst
 
@@ -257,7 +268,7 @@ theorem absorb_spec (m : List Std.U8) (h : sha1.Sha1) (data : Slice Std.U8)
     (hm : m.length % 64 = 0) (hs : hv h.state = (blocks32 (m.map w8)).foldl Spec.compress Spec.H0)
     (hb : len64 h.bytes = (m.length + data.length) % 2 ^ 64) :
     (do
-      let (whole, rest) ← core.slice.Slice.as_chunks 64#usize data
+      let (whole, rest) ← sha1.core.slice.Slice.as_chunks 64#usize data
       let self1 ← sha1.Sha1.compress_blocks h (some whole)
       let block := Array.repeat 64#usize 0#u8
       let i6 := Slice.len rest
@@ -269,7 +280,7 @@ theorem absorb_spec (m : List Std.U8) (h : sha1.Sha1) (data : Slice Std.U8)
       let block1 := index_mut_back s1
       ok { self1 with block := block1 } : Result sha1.Sha1)
       ⦃ h' => Absorbed (m ++ data.val) h' ⦄ := by
-  simp only [core.slice.Slice.as_chunks, show (64#usize : Std.Usize).val ≠ 0 by simp, ite_false,
+  simp only [sha1.core.slice.Slice.as_chunks, show (64#usize : Std.Usize).val ≠ 0 by simp, ite_false,
     bind_ok]
   step with compress_blocks_some h _ as ⟨h2, hb2, hy2, hs2⟩
   step*

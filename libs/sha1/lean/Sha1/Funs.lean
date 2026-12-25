@@ -257,6 +257,22 @@ def IV : Array Std.U32 5#usize :=
     Source: 'src/lib.rs', lines 51:0-51:34 -/
 @[global_simps, irreducible] def ROUNDS_PER_PART : Std.Usize := 20#usize
 
+/-- [sha1::{impl core::clone::Clone for sha1::Sha1}::clone]:
+    Source: 'src/lib.rs', lines 57:9-57:14
+    Visibility: public -/
+def Sha1.Insts.CoreCloneClone.clone (self : Sha1) : Result Sha1 := do
+  let a ← core.array.CloneArray.clone core.clone.CloneU32 self.state
+  let a1 ← core.array.CloneArray.clone core.clone.CloneU8 self.block
+  let a2 ← core.array.CloneArray.clone core.clone.CloneU32 self.bytes
+  ok { state := a, block := a1, bytes := a2 }
+
+/-- Trait implementation: [sha1::{impl core::clone::Clone for sha1::Sha1}]
+    Source: 'src/lib.rs', lines 57:9-57:14 -/
+@[reducible]
+def Sha1.Insts.CoreCloneClone : core.clone.Clone Sha1 := {
+  clone := Sha1.Insts.CoreCloneClone.clone
+}
+
 /-- [sha1::{sha1::Sha1}::new]:
     Source: 'src/lib.rs', lines 73:4-81:5
     Visibility: public -/
