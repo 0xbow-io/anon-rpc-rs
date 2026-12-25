@@ -57,7 +57,10 @@ fn exercised(outcome: &Outcome) -> bool {
             .any(|event| matches!(event, Event::DirRequest { relay, .. } if *relay == wanted))
     };
     match outcome.plan.fault {
-        Fault::RefuseConnect { relay } | Fault::MitmTls { relay } | Fault::BrokenTls { relay } => {
+        Fault::RefuseConnect { relay }
+        | Fault::MitmTls { relay }
+        | Fault::BrokenTls { relay }
+        | Fault::LyingClock { relay } => {
             observed.connects.contains(&relay)
         }
         Fault::SlowCache { relay }
@@ -66,9 +69,7 @@ fn exercised(outcome: &Outcome) -> bool {
         | Fault::ResetCache { relay } => asked(relay),
         Fault::GuardsDown => observed.connects.iter().any(|relay| *relay < 2),
         Fault::GuardsFlap => observed.connects.iter().any(|relay| *relay < GUARDS),
-        Fault::SilentConnect { relay } | Fault::LyingClock { relay } => {
-            observed.connects.contains(&relay)
-        }
+        Fault::SilentConnect { relay } => observed.connects.contains(&relay),
         Fault::SilentFallbacks => observed
             .connects
             .iter()
