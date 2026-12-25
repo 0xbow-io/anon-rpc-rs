@@ -140,25 +140,30 @@ def deprotectRecord12 (a : RecordAead) (key iv : ByteArray) (seq : Nat) (r : Rec
 
 /-- A record in the clear, `TLSPlaintext` (section 6.2.1): its type, which must be one section
 6.2.1 defines ("If a TLS implementation receives an unexpected record type, it MUST send an
-unexpected_message alert", section 6), and its fragment. -/
+unexpected_message alert", section 6), and its fragment, of which "The length MUST NOT exceed
+2^14" (section 6.2.1; section 7.2.2's `record_overflow`). -/
 def plainRecord12 (r : Record) : Except AlertDescription (ContentType × ByteArray) :=
   match contentType? r.type with
-  | some t => pure (t, r.fragment)
+  | some t => if maxPlaintextLength < r.fragment.size then throw .recordOverflow
+    else pure (t, r.fragment)
   | none => throw .unexpectedMessage
 
 /-- The client's reading of a received record `r` under its read state: `keys` is `none` until
 the server's ChangeCipherSpec, the current read state of section 6.1 that "specifies no
 encryption", and afterwards the AEAD, key, fixed IV and sequence number of the pending state made
-current. Section 7.1 sends ChangeCipherSpec under the current state, before the keys change, so a
-ChangeCipherSpec record is read in the clear in either state; under the read keys it is never one
-the client is waiting for, and `onChangeCipherSpec` refuses it. -/
+current. Section 7.1: after a ChangeCipherSpec "subsequent records will be protected under the
+newly negotiated CipherSpec and keys", so under the read keys every record is deprotected, a
+ChangeCipherSpec record too. -/
 def openRecord12 (keys : Option (RecordAead × ByteArray × ByteArray × Nat)) (r : Record) :
     Except AlertDescription (ContentType × ByteArray) :=
   match keys with
   | none => plainRecord12 r
-  | some (a, key, iv, seq) =>
-    if r.type = ContentType.changeCipherSpec.code then plainRecord12 r
-    else deprotectRecord12 a key iv seq r
+  | some (a, key, iv, seq) => deprotectRecord12 a key iv seq r
+
+/-- RFC 5246 section 6.2.3: a `TLSCiphertext`'s length "MUST NOT exceed 2^14 + 2048", and section
+7.2.2's `record_overflow` is "A TLSCiphertext record was received that had a length more than
+2^14+2048 bytes". The client can tell from the header. -/
+def maxCiphertextLength12 : Nat := 2 ^ 14 + 2048
 
 /-- RFC 5246 section 7.1: "The ChangeCipherSpec message is sent by both the client and the server
 to notify the receiving party that subsequent records will be protected under the newly negotiated
@@ -248,7 +253,7 @@ example : onChangeCipherSpec true false ⟨#[1, 1]⟩ = .error .unexpectedMessag
 example : openRecord12 none ⟨22, 0x0303, ⟨#[]⟩⟩ = .ok (.handshake, ⟨#[]⟩) := rfl
 example : openRecord12 none ⟨24, 0x0303, ⟨#[]⟩⟩ = .error .unexpectedMessage := rfl
 example : openRecord12 (some (.aes128Gcm, ByteArray.empty, ByteArray.empty, 0))
-    ⟨20, 0x0303, ⟨#[1]⟩⟩ = .ok (.changeCipherSpec, ⟨#[1]⟩) := rfl
+    ⟨20, 0x0303, ⟨#[1]⟩⟩ = .error .badRecordMac := rfl
 example : openRecord12 (some (.aes128Gcm, ByteArray.empty, ByteArray.empty, 0))
     ⟨23, 0x0303, ⟨#[0]⟩⟩ = .error .badRecordMac := rfl
 

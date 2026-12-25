@@ -18,3 +18,5 @@ import Tls.Spec.Client
 import Tls.Spec.KeyExchange12
 import Tls.Spec.Record12
 import Tls.Spec.Connection
+import Tls.Spec.Client12
+import Tls.Spec.Connection12

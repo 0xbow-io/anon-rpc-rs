@@ -17471,7 +17471,7 @@ def tls12.connection.Connection12.fail
     ok (e, { self1 with phase := (tls12.connection.Phase12.Failed e) })
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::counted]:
-    Source: 'src/tls12/connection.rs', lines 516:4-524:5 -/
+    Source: 'src/tls12/connection.rs', lines 519:4-527:5 -/
 def tls12.connection.Connection12.counted
   {P : Type _} {E : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -17496,7 +17496,7 @@ def tls12.connection.Connection12.counted
   else OnMessage12EConnection12Inst.message on self msg
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::messages]: loop body 0:
-    Source: 'src/tls12/connection.rs', lines 496:8-509:9 -/
+    Source: 'src/tls12/connection.rs', lines 499:8-512:9 -/
 @[rust_loop_body]
 def tls12.connection.Connection12.messages_loop.body
   {P : Type _} {E : Type _} {Clause0_Clause0_Hash : Type _}
@@ -17557,7 +17557,7 @@ def tls12.connection.Connection12.messages_loop.body
   else ok (done (self, done1, failed))
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::messages]: loop 0:
-    Source: 'src/tls12/connection.rs', lines 496:8-509:9 -/
+    Source: 'src/tls12/connection.rs', lines 499:8-512:9 -/
 @[rust_loop]
 def tls12.connection.Connection12.messages_loop
   {P : Type _} {E : Type _} {Clause0_Clause0_Hash : Type _}
@@ -17583,7 +17583,7 @@ def tls12.connection.Connection12.messages_loop
     (self, done1, count, more, failed)
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::messages]:
-    Source: 'src/tls12/connection.rs', lines 489:4-514:5 -/
+    Source: 'src/tls12/connection.rs', lines 492:4-517:5 -/
 def tls12.connection.Connection12.messages
   {P : Type _} {E : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -18066,6 +18066,43 @@ def tls12.handshake.server_hello_done
         Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) ×
         tls12.handshake.Flight) (core.convert.FromSame error.Error) residual
 
+/-- [tls_client::tls12::messages::distinguished_names]: loop body 0:
+    Source: 'src/tls12/messages.rs', lines 223:4-227:1 -/
+@[rust_loop_body]
+def tls12.messages.distinguished_names_loop.body
+  (names : codec.Reader) :
+  Result (ControlFlow codec.Reader (core.result.Result Unit error.Error))
+  := do
+  let b ← codec.Reader.is_empty names
+  if b
+  then ok (done (core.result.Result.Ok ()))
+  else
+    let (r, names1) ← codec.Reader.vector names 2#usize 1#usize 65535#usize
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ => ok (cont names1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame error.Error) residual
+      ok (done r1)
+
+/-- [tls_client::tls12::messages::distinguished_names]: loop 0:
+    Source: 'src/tls12/messages.rs', lines 223:4-227:1 -/
+@[rust_loop]
+def tls12.messages.distinguished_names_loop
+  (names : codec.Reader) : Result (core.result.Result Unit error.Error) := do
+  loop
+    (fun names1 => tls12.messages.distinguished_names_loop.body names1)
+    names
+
+/-- [tls_client::tls12::messages::distinguished_names]:
+    Source: 'src/tls12/messages.rs', lines 220:0-227:1 -/
+def tls12.messages.distinguished_names
+  (list : Slice Std.U8) : Result (core.result.Result Unit error.Error) := do
+  let names ← codec.Reader.new list
+  tls12.messages.distinguished_names_loop names
+
 /-- [tls_client::tls12::messages::decode_certificate_request]:
     Source: 'src/tls12/messages.rs', lines 209:0-218:1
     Visibility: public -/
@@ -18089,8 +18126,15 @@ def tls12.messages.decode_certificate_request
         let (r5, r6) ← codec.Reader.vector r4 2#usize 0#usize 65535#usize
         let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r5
         match cf2 with
-        | core.ops.control_flow.ControlFlow.Continue _ =>
-          codec.Reader.finish r6
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          let r7 ← tls12.messages.distinguished_names val1
+          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r7
+          match cf3 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            codec.Reader.finish r6
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame error.Error) residual
         | core.ops.control_flow.ControlFlow.Break residual =>
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             Unit (core.convert.FromSame error.Error) residual
@@ -18602,7 +18646,7 @@ def tls12.handshake.server_key_exchange
         (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::tls12::messages::decode_certificate_status]:
-    Source: 'src/tls12/messages.rs', lines 220:0-227:1
+    Source: 'src/tls12/messages.rs', lines 229:0-236:1
     Visibility: public -/
 def tls12.messages.decode_certificate_status
   (body : Slice Std.U8) : Result (core.result.Result Unit error.Error) := do
@@ -19941,7 +19985,7 @@ def tls12.handshake.KeyBlock.client_key
   tls12.handshake.KeyBlock.part self 0#usize
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::send_flight]:
-    Source: 'src/tls12/connection.rs', lines 578:4-598:5 -/
+    Source: 'src/tls12/connection.rs', lines 584:4-604:5 -/
 def tls12.connection.Connection12.send_flight
   {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
   Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
@@ -20037,7 +20081,7 @@ def tls12.connection.Connection12.send_flight
 def tls12.connection.NO_RENEGOTIATION : Std.U8 := 100#u8
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::dispatch]:
-    Source: 'src/tls12/connection.rs', lines 541:4-576:5 -/
+    Source: 'src/tls12/connection.rs', lines 544:4-582:5 -/
 def tls12.connection.Connection12.dispatch
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -20249,21 +20293,21 @@ def tls12.connection.Connection12.dispatch
       ok (core.result.Result.Err e, self)
     | 0#uscalar =>
       let i := Slice.len msg
-      if i = 4#usize
-      then
+      if i != tls12.messages.HANDSHAKE_HEADER_LEN
+      then let e ← error.Error.decode
+           ok (core.result.Result.Err e, self)
+      else
         let self1 ←
           tls12.connection.Connection12.send_alert
             prfPrfProviderInst.providerProviderInst self
             tls12.connection.WARNING (error.AlertDescription.Unknown
             tls12.connection.NO_RENEGOTIATION)
         ok (core.result.Result.Ok state, self1)
-      else let e ← error.Error.unexpected
-           ok (core.result.Result.Err e, self)
     | _ => let e ← error.Error.unexpected
            ok (core.result.Result.Err e, self)
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::message]:
-    Source: 'src/tls12/connection.rs', lines 526:4-539:5 -/
+    Source: 'src/tls12/connection.rs', lines 529:4-542:5 -/
 def tls12.connection.Connection12.message
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -20346,7 +20390,7 @@ def handshake.Env.Insts.Tls_clientTls12ConnectionOnMessage12Connection12 {P :
 }
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::handshake_record]:
-    Source: 'src/tls12/connection.rs', lines 459:4-487:5 -/
+    Source: 'src/tls12/connection.rs', lines 462:4-490:5 -/
 def tls12.connection.Connection12.handshake_record
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -20714,7 +20758,7 @@ def tls12.connection.Connection12.handshake_record
         ok (core.result.Result.Err e, { self1 with hs })
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::application_record]:
-    Source: 'src/tls12/connection.rs', lines 437:4-457:5 -/
+    Source: 'src/tls12/connection.rs', lines 440:4-460:5 -/
 def tls12.connection.Connection12.application_record
   {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
   Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
@@ -20781,7 +20825,7 @@ def tls12.connection.Connection12.application_record
     ok (core.result.Result.Err e, { self with phase := p })
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::alert_record]:
-    Source: 'src/tls12/connection.rs', lines 414:4-435:5 -/
+    Source: 'src/tls12/connection.rs', lines 417:4-438:5 -/
 def tls12.connection.Connection12.alert_record
   {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
   Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
@@ -20917,7 +20961,7 @@ def tls12.handshake.change_cipher_spec
   ok (tls12.handshake.State12.WaitFinished s)
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::change_cipher_spec]:
-    Source: 'src/tls12/connection.rs', lines 387:4-412:5 -/
+    Source: 'src/tls12/connection.rs', lines 390:4-415:5 -/
 def tls12.connection.Connection12.change_cipher_spec
   {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
   Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
@@ -21180,7 +21224,7 @@ def tls12.record.Protection12.open
                 ok (core.result.Result.Ok (t, i7, plain_len), self1, rec1)
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::open]:
-    Source: 'src/tls12/connection.rs', lines 374:4-385:5 -/
+    Source: 'src/tls12/connection.rs', lines 378:4-388:5 -/
 def tls12.connection.Connection12.open
   {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
   Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
@@ -21196,7 +21240,6 @@ def tls12.connection.Connection12.open
   massert b
   let s := alloc.vec.Vec.deref self.rx
   let h ← record.Header.read s
-  let i ← record.ContentType.code record.ContentType.ChangeCipherSpec
   match self.read with
   | none =>
     let o ← record.ContentType.from_code h.content_type
@@ -21205,26 +21248,15 @@ def tls12.connection.Connection12.open
       let e ← tls12.connection.unexpected_record
       ok (core.result.Result.Err e, self)
     | some t =>
-      let i1 ← lift (core.convert.num.FromUsizeU16.from h.len)
-      ok (core.result.Result.Ok (t, record.HEADER_LEN, i1), self)
+      let i ← lift (core.convert.num.FromUsizeU16.from h.len)
+      ok (core.result.Result.Ok (t, record.HEADER_LEN, i), self)
   | some r =>
-    if h.content_type = i
-    then
-      let o ← record.ContentType.from_code h.content_type
-      match o with
-      | none =>
-        let e ← tls12.connection.unexpected_record
-        ok (core.result.Result.Err e, self)
-      | some t =>
-        let i1 ← lift (core.convert.num.FromUsizeU16.from h.len)
-        ok (core.result.Result.Ok (t, record.HEADER_LEN, i1), self)
-    else
-      let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut self.rx)
-      let (r1, r2, s2) ←
-        tls12.record.Protection12.open
-          prfPrfProviderInst.providerProviderInst.RecordKeyInst r s1
-      let v := deref_mut_back s2
-      ok (r1, { self with read := (some r2), rx := v })
+    let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut self.rx)
+    let (r1, r2, s2) ←
+      tls12.record.Protection12.open
+        prfPrfProviderInst.providerProviderInst.RecordKeyInst r s1
+    let v := deref_mut_back s2
+    ok (r1, { self with read := (some r2), rx := v })
 
 /-- [tls_client::record::{impl core::cmp::PartialEq<tls_client::record::ContentType> for tls_client::record::ContentType}::eq]:
     Source: 'src/record.rs', lines 12:29-12:38
@@ -21246,7 +21278,7 @@ impl_def record.ContentType.Insts.CoreCmpPartialEqContentType :
 }
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::record]:
-    Source: 'src/tls12/connection.rs', lines 358:4-372:5 -/
+    Source: 'src/tls12/connection.rs', lines 362:4-376:5 -/
 def tls12.connection.Connection12.record
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -21329,7 +21361,7 @@ def tls12.connection.header_wanted (rx : Slice Std.U8) : Result Std.Usize := do
     i2 - i3
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::take]:
-    Source: 'src/tls12/connection.rs', lines 325:4-356:5 -/
+    Source: 'src/tls12/connection.rs', lines 325:4-360:5 -/
 def tls12.connection.Connection12.take
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -21369,59 +21401,66 @@ def tls12.connection.Connection12.take
     then
       let s2 := alloc.vec.Vec.deref v1
       let h ← record.Header.read s2
-      let len ← lift (core.convert.num.FromUsizeU16.from h.len)
-      let b := core.option.Option.is_some self.read
+      let o1 ← record.ContentType.from_code h.content_type
+      let b := core.option.Option.is_none o1
       if b
       then
-        let limit ← record.MAX_CIPHERTEXT
-        if len > limit
-        then
-          ok (core.result.Result.Err (error.Error.Local
-            error.AlertDescription.RecordOverflow error.Reason.RecordOverflow),
-            { self with rx := v1 })
-        else
-          let i2 := alloc.vec.Vec.len v1
-          let i3 ← record.HEADER_LEN + len
-          if i2 = i3
-          then
-            let (r, self1) ←
-              tls12.connection.Connection12.record prfPrfProviderInst
-                verifyAuthenticatorInst { self with rx := v1 } env
-            let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-            match cf with
-            | core.ops.control_flow.ControlFlow.Continue _ =>
-              ok (core.result.Result.Ok n, self1)
-            | core.ops.control_flow.ControlFlow.Break residual =>
-              let r1 ←
-                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                  Std.Usize (core.convert.FromSame error.Error) residual
-              ok (r1, self1)
-          else ok (core.result.Result.Ok n, { self with rx := v1 })
+        let e ← tls12.connection.unexpected_record
+        ok (core.result.Result.Err e, { self with rx := v1 })
       else
-        let limit ← record.MAX_PLAINTEXT
-        if len > limit
+        let len ← lift (core.convert.num.FromUsizeU16.from h.len)
+        let b1 := core.option.Option.is_some self.read
+        if b1
         then
-          ok (core.result.Result.Err (error.Error.Local
-            error.AlertDescription.RecordOverflow error.Reason.RecordOverflow),
-            { self with rx := v1 })
-        else
-          let i2 := alloc.vec.Vec.len v1
-          let i3 ← record.HEADER_LEN + len
-          if i2 = i3
+          let limit ← record.MAX_CIPHERTEXT
+          if len > limit
           then
-            let (r, self1) ←
-              tls12.connection.Connection12.record prfPrfProviderInst
-                verifyAuthenticatorInst { self with rx := v1 } env
-            let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-            match cf with
-            | core.ops.control_flow.ControlFlow.Continue _ =>
-              ok (core.result.Result.Ok n, self1)
-            | core.ops.control_flow.ControlFlow.Break residual =>
-              let r1 ←
-                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                  Std.Usize (core.convert.FromSame error.Error) residual
-              ok (r1, self1)
-          else ok (core.result.Result.Ok n, { self with rx := v1 })
+            ok (core.result.Result.Err (error.Error.Local
+              error.AlertDescription.RecordOverflow
+              error.Reason.RecordOverflow), { self with rx := v1 })
+          else
+            let i2 := alloc.vec.Vec.len v1
+            let i3 ← record.HEADER_LEN + len
+            if i2 = i3
+            then
+              let (r, self1) ←
+                tls12.connection.Connection12.record prfPrfProviderInst
+                  verifyAuthenticatorInst { self with rx := v1 } env
+              let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+              match cf with
+              | core.ops.control_flow.ControlFlow.Continue _ =>
+                ok (core.result.Result.Ok n, self1)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r1 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    Std.Usize (core.convert.FromSame error.Error) residual
+                ok (r1, self1)
+            else ok (core.result.Result.Ok n, { self with rx := v1 })
+        else
+          let limit ← record.MAX_PLAINTEXT
+          if len > limit
+          then
+            ok (core.result.Result.Err (error.Error.Local
+              error.AlertDescription.RecordOverflow
+              error.Reason.RecordOverflow), { self with rx := v1 })
+          else
+            let i2 := alloc.vec.Vec.len v1
+            let i3 ← record.HEADER_LEN + len
+            if i2 = i3
+            then
+              let (r, self1) ←
+                tls12.connection.Connection12.record prfPrfProviderInst
+                  verifyAuthenticatorInst { self with rx := v1 } env
+              let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+              match cf with
+              | core.ops.control_flow.ControlFlow.Continue _ =>
+                ok (core.result.Result.Ok n, self1)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r1 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    Std.Usize (core.convert.FromSame error.Error) residual
+                ok (r1, self1)
+            else ok (core.result.Result.Ok n, { self with rx := v1 })
     else ok (core.result.Result.Ok n, { self with rx := v1 })
 
 /-- [tls_client::tls12::connection::{impl tls_client::connection::OnPiece<tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>> for tls_client::handshake::Env<'_0, '_1, P, V>}::piece]:

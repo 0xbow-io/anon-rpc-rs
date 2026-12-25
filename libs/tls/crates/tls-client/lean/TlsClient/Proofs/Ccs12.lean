@@ -31,42 +31,49 @@ def KeysRep (I : provider.RecordKey K) :
   | some p, some (a, key, iv, seq) => ∃ base, ProtRep12 I a key iv base seq p
   | _, _ => False
 
-/-- The read state after a record is read: a protected record uses its sequence number. -/
-def nextKeys (keys : Option (RecordAead × ByteArray × ByteArray × Nat)) (r : Tls.Spec.Record) :
+/-- The read state after a record is read: under the read keys every record uses its sequence
+number. -/
+def nextKeys (keys : Option (RecordAead × ByteArray × ByteArray × Nat)) :
     Option (RecordAead × ByteArray × ByteArray × Nat) :=
   match keys with
   | none => none
-  | some (a, key, iv, seq) =>
-    if r.type = Tls.Spec.ContentType.changeCipherSpec.code then some (a, key, iv, seq)
-    else some (a, key, iv, seq + 1)
+  | some (a, key, iv, seq) => some (a, key, iv, seq + 1)
 
-theorem plain_eq (r : Tls.Spec.Record) : Tls.Spec.Tls12.plainRecord12 r =
+theorem plain_eq (r : Tls.Spec.Record) (hs : r.fragment.size ≤ 2 ^ 14) :
+    Tls.Spec.Tls12.plainRecord12 r =
     match (Tls.Spec.ContentType.ofCode? r.type).filter (· ≠ .invalid) with
     | some t => .ok (t, r.fragment)
     | none => .error .unexpectedMessage := by
   unfold Tls.Spec.Tls12.plainRecord12
   rw [contentType_eq]
-  cases (Tls.Spec.ContentType.ofCode? r.type).filter (· ≠ .invalid) <;> rfl
+  cases (Tls.Spec.ContentType.ofCode? r.type).filter (· ≠ .invalid) with
+  | none => rfl
+  | some t =>
+    show (if Tls.Spec.maxPlaintextLength < r.fragment.size then _ else _) = _
+    rw [ite_of_neg (by unfold Tls.Spec.maxPlaintextLength; omega)]; rfl
 
-/-- `Connection12::open`: `openRecord12` of the one record in `rx`, for a record whose length
-`take` has bounded. The content is in `rx` at the offset returned. -/
+/-- The record limit `take` holds `rx` to: `MAX_CIPHERTEXT` under the read keys, `MAX_PLAINTEXT`
+before them. -/
+def rustLimit (keyed : Bool) : Nat := if keyed then 2 ^ 14 + 256 else 2 ^ 14
+
+/-- `Connection12::open`: `openRecord12 keys (recordOf rx)` for a record whose length `take` has
+bounded, the content in `rx` at the offset returned. -/
 theorem open_spec12c {inst : prf.PrfProvider P H K E D} (hdit : DitHolds)
     (c : tls12.connection.Connection12 P H K E D)
     (keys : Option (RecordAead × ByteArray × ByteArray × Nat))
     (hk : KeysRep inst.providerProviderInst.RecordKeyInst c.read keys)
     (h5 : 5 ≤ c.rx.val.length)
     (hl : (c.rx.val[3]!).val * 256 + (c.rx.val[4]!).val = c.rx.val.length - 5)
-    (hmax : c.rx.val.length - 5 ≤ 2 ^ 14 + 256) :
+    (hmax : c.rx.val.length - 5 ≤ rustLimit c.read.isSome) :
     tls12.connection.Connection12.open inst c ⦃ y =>
       y.2 = { c with read := y.2.read, rx := y.2.rx } ∧ y.2.rx.val.length = c.rx.val.length ∧
       (∃ keys', KeysRep inst.providerProviderInst.RecordKeyInst y.2.read keys') ∧
       match y.1 with
       | .Ok tl => ∃ data, Tls.Spec.Tls12.openRecord12 keys (recordOf c.rx.val) =
-          .ok (specCT tl.1, data) ∧
+            .ok (specCT tl.1, data) ∧
           bs ((y.2.rx.val.drop tl.2.1.val).take tl.2.2.val) = data ∧
           tl.2.1.val + tl.2.2.val ≤ c.rx.val.length ∧
-          KeysRep inst.providerProviderInst.RecordKeyInst y.2.read
-            (nextKeys keys (recordOf c.rx.val))
+          KeysRep inst.providerProviderInst.RecordKeyInst y.2.read (nextKeys keys)
       | .Err e => ∃ a, Tls.Spec.Tls12.openRecord12 keys (recordOf c.rx.val) = .error a ∧
           errAlert e = some a ⦄ := by
   have hd : (alloc.vec.Vec.deref c.rx).val = c.rx.val := TlsClient.SessionP.deref_val _
@@ -78,55 +85,31 @@ theorem open_spec12c {inst : prf.PrfProvider P H K E D} (hdit : DitHolds)
     ⟨h, ht, hv, hlen⟩
   rw [hd] at ht hv hlen
   have htv : (recordOf c.rx.val).type = h.content_type.val := by rw [ht]; rfl
-  step with code_spec record.ContentType.ChangeCipherSpec as ⟨i, hi⟩
-  have hi : i.val = 20 := hi
-  -- The record read in the clear.
-  have plain : nextKeys keys (recordOf c.rx.val) = keys →
-      (do
-        let o ← record.ContentType.from_code h.content_type
-        match o with
-        | none =>
-          let e ← tls12.connection.unexpected_record
-          ok (core.result.Result.Err e, c)
-        | some t =>
-          let i1 ← lift (core.convert.num.FromUsizeU16.from h.len)
-          ok (core.result.Result.Ok (t, record.HEADER_LEN, i1), c)) ⦃ y =>
-      y.2 = { c with read := y.2.read, rx := y.2.rx } ∧ y.2.rx.val.length = c.rx.val.length ∧
-      (∃ keys', KeysRep inst.providerProviderInst.RecordKeyInst y.2.read keys') ∧
-      match y.1 with
-      | .Ok tl => ∃ data, Tls.Spec.Tls12.plainRecord12 (recordOf c.rx.val) =
-          .ok (specCT tl.1, data) ∧
-          bs ((y.2.rx.val.drop tl.2.1.val).take tl.2.2.val) = data ∧
-          tl.2.1.val + tl.2.2.val ≤ c.rx.val.length ∧
-          KeysRep inst.providerProviderInst.RecordKeyInst y.2.read
-            (nextKeys keys (recordOf c.rx.val))
-      | .Err e => ∃ a, Tls.Spec.Tls12.plainRecord12 (recordOf c.rx.val) = .error a ∧
-          errAlert e = some a ⦄ := by
-    intro hnk
-    rw [plain_eq, htv]
-    step with from_code_spec h.content_type as ⟨o, ho⟩
-    rw [← ho]
-    cases o with
-    | none =>
-      simp only [tls12.connection.unexpected_record, bind_ok, WP.spec_ok, Option.map_none]
-      exact ⟨trivial, trivial, ⟨keys, hk⟩, _, rfl, rfl⟩
-    | some t =>
-      simp only [lift, bind_ok, WP.spec_ok, Option.map_some]
-      have hlv : (core.convert.num.FromUsizeU16.from h.len).val = c.rx.val.length - 5 := by
-        simp only [← hl, ← hlen]; simp
-      refine ⟨trivial, trivial, ⟨keys, hk⟩, _, rfl, ?_, ?_, by rw [hnk]; exact hk⟩
-      · rw [show record.HEADER_LEN.val = 5 by simp [record.HEADER_LEN], hlv,
-          List.take_of_length_le (by rw [List.length_drop])]
-        rfl
-      · rw [show record.HEADER_LEN.val = 5 by simp [record.HEADER_LEN], hlv]; omega
+  have hlv : (core.convert.num.FromUsizeU16.from h.len).val = c.rx.val.length - 5 := by
+    simp only [← hl, ← hlen]; simp
   cases hr : c.read with
   | none =>
     rw [hr] at hk
     cases keys with
     | some _ => exact hk.elim
     | none =>
-      simp only
-      exact plain rfl
+    have hsmall : (recordOf c.rx.val).fragment.size ≤ 2 ^ 14 := by
+      rw [hfs]; simpa [rustLimit, hr] using hmax
+    simp only [Tls.Spec.Tls12.openRecord12]
+    rw [plain_eq _ hsmall, htv]
+    step with from_code_spec h.content_type as ⟨o, ho⟩
+    rw [← ho]
+    cases o with
+    | none =>
+      simp only [tls12.connection.unexpected_record, bind_ok, WP.spec_ok, Option.map_none]
+      exact ⟨trivial, trivial, ⟨none, by rw [hr]; trivial⟩, _, rfl, rfl⟩
+    | some t =>
+      simp only [lift, bind_ok, WP.spec_ok, Option.map_some]
+      refine ⟨trivial, trivial, ⟨none, by rw [hr]; trivial⟩, _, rfl, ?_, ?_, by rw [hr]; trivial⟩
+      · rw [show record.HEADER_LEN.val = 5 by simp [record.HEADER_LEN], hlv,
+          List.take_of_length_le (by rw [List.length_drop])]
+        rfl
+      · rw [show record.HEADER_LEN.val = 5 by simp [record.HEADER_LEN], hlv]; omega
   | some r =>
     rw [hr] at hk
     cases keys with
@@ -135,41 +118,31 @@ theorem open_spec12c {inst : prf.PrfProvider P H K E D} (hdit : DitHolds)
     obtain ⟨a, key, iv, seq⟩ := kk
     obtain ⟨base, hp⟩ := hk
     simp only [Tls.Spec.Tls12.openRecord12]
-    by_cases hc : h.content_type = i
-    · have h20 : (recordOf c.rx.val).type = Tls.Spec.ContentType.changeCipherSpec.code := by
-        rw [htv, hc, hi]; rfl
-      rw [if_pos hc]
-      simp only [h20, ite_true]
-      exact plain (by simp [nextKeys, h20])
-    · have h20 : ¬ (recordOf c.rx.val).type = Tls.Spec.ContentType.changeCipherSpec.code := by
-        rw [htv]; intro hc'; apply hc; apply UScalar.val_eq_imp; rw [hc', hi]; rfl
-      rw [if_neg hc]
-      simp only [h20, ite_false]
-      simp only [lift, bind_ok, alloc.vec.Vec.deref_mut]
-      have hsv : c.rx.slice.val = c.rx.val := rfl
-      step with open_spec12 hp c.rx.slice (by simp only [Slice.length, hsv]; exact h5)
-        (by simp only [Slice.length, hsv]; exact hl) (by simp only [Slice.length, hsv]; exact hmax) as
-        ⟨res, p', s1, seq', hp', hs', q2, q3⟩
-      rw [hsv] at q3
-      have hlr : s1.val.length = c.rx.val.length := q2
-      refine ⟨hlr, ⟨some (a, key, iv, seq'), base, hp'⟩, ?_⟩
-      cases hdp : Tls.Spec.Tls12.deprotectRecord12 a key iv seq (recordOf c.rx.val) with
-      | error al =>
-        rw [hdp] at q3
-        cases res with
-        | Ok t => exact q3.elim
-        | Err e => exact ⟨al, rfl, q3⟩
-      | ok tc =>
-        obtain ⟨t', data⟩ := tc
-        rw [hdp] at q3
-        cases res with
-        | Err e => exact q3.elim
-        | Ok tl =>
-          obtain ⟨t1, t2, t3, t4, t5⟩ := q3
-          rw [hs' _ rfl] at hp'
-          refine ⟨data, by rw [t1], t3, by simp only [Slice.length, hsv] at t5; omega, ?_⟩
-          simp only [nextKeys, if_neg h20]
-          exact ⟨base, hp'⟩
+    simp only [lift, bind_ok, alloc.vec.Vec.deref_mut]
+    have hsv : c.rx.slice.val = c.rx.val := rfl
+    step with open_spec12 hp c.rx.slice (by simp only [Slice.length, hsv]; exact h5)
+      (by simp only [Slice.length, hsv]; exact hl)
+      (by simp only [Slice.length, hsv]; simpa [rustLimit, hr] using hmax) as
+      ⟨res, p', s1, seq', hp', hs', q2, q3⟩
+    rw [hsv] at q3
+    have hlr : s1.val.length = c.rx.val.length := q2
+    refine ⟨hlr, ⟨some (a, key, iv, seq'), base, hp'⟩, ?_⟩
+    cases hdp : Tls.Spec.Tls12.deprotectRecord12 a key iv seq (recordOf c.rx.val) with
+    | error al =>
+      rw [hdp] at q3
+      cases res with
+      | Ok t => exact q3.elim
+      | Err e => exact ⟨al, rfl, q3⟩
+    | ok tc =>
+      obtain ⟨t', data⟩ := tc
+      rw [hdp] at q3
+      cases res with
+      | Err e => exact q3.elim
+      | Ok tl =>
+        obtain ⟨t1, t2, t3, t4, t5⟩ := q3
+        rw [hs' _ rfl] at hp'
+        refine ⟨data, by rw [t1], t3, by simp only [Slice.length, hsv] at t5; omega, ?_⟩
+        exact ⟨base, hp'⟩
 
 /-! ## ChangeCipherSpec -/
 
@@ -181,7 +154,7 @@ def waitingCcs (c : tls12.connection.Connection12 P H K E D) : Bool :=
 
 theorem u8_one_data : (Tls.Spec.u8 1).data = #[1] := by
   simp [Tls.Spec.u8, Tls.Spec.uintBytes]
-  exact ⟨0, by first | rfl | decide⟩
+  exact ⟨0, rfl⟩
 
 theorem bytes_one (x : Std.U8) :
     Tls.Spec.bytesEq (bs [x]) (Tls.Spec.u8 1) = decide (x.val = 1) := by
@@ -326,5 +299,21 @@ theorem change_cipher_spec_spec12 {inst : prf.PrfProvider P H K E D}
   all_goals
     simp only [bind_ok, uncurry_apply_pair, Bool.false_eq_true, if_false, WP.spec_ok]
     exact ⟨by rw [← hph], rfl, errc false (by simp [waitingCcs, hph]) (by simp)⟩
+
+/-- Outside `WaitChangeCipherSpec`, `change_cipher_spec` refuses with `unexpected_message`, as
+section 7.1 does: so a ChangeCipherSpec that opens under the read keys, which are set only once the
+client waits for Finished, is never accepted. -/
+theorem ccs_refused_keyed {inst : prf.PrfProvider P H K E D}
+    (c : tls12.connection.Connection12 P H K E D) (start len : Std.Usize)
+    (hr : start.val + len.val ≤ c.rx.val.length) (hw : waitingCcs c = false) :
+    tls12.connection.Connection12.change_cipher_spec inst c start len ⦃ y =>
+      ∃ e, y.1 = .Err e ∧ y.2 = c ∧ errAlert e = some .unexpectedMessage ⦄ := by
+  apply WP.spec_mono (change_cipher_spec_spec12 c start len hr (by simp [hw]))
+  rintro ⟨r, y⟩ h
+  cases r with
+  | Ok u =>
+    obtain ⟨s, hs, -⟩ := h
+    simp [waitingCcs, hs] at hw
+  | Err e => exact ⟨e, rfl, h.1, h.2.1⟩
 
 end TlsClient.Ccs12P

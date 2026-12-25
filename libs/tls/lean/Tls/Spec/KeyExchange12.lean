@@ -137,17 +137,13 @@ def certificateRequestFields : Decoder ByteArray := do
   let _ ← Decoder.u16Vector 2 (2 ^ 16 - 2)
   Decoder.vector 0 (2 ^ 16 - 1)
 
-/-- A CertificateRequest body whose one defect is inside `certificate_authorities`: its three
-fields frame the body, but the octets of the third are not a list of `DistinguishedName`. -/
-def CaListMalformed (b : ByteArray) : Prop :=
-  ∃ cas de, Decoder.run certificateRequestFields b = .ok cas ∧
-    Decoder.run (Decoder.many decodeDistinguishedName) cas = .error de
+/-- A `DistinguishedName` of length zero, below its floor, is a `decode_error`. -/
+example : (Decoder.run decodeCertificateRequest12 ⟨#[1, 1, 0, 2, 4, 3, 0, 2, 0, 0]⟩).toOption =
+    none := rfl
 
-/-- One `DistinguishedName` of length zero, below its floor. -/
-example : CaListMalformed ⟨#[1, 1, 0, 2, 4, 3, 0, 2, 0, 0]⟩ := ⟨_, _, rfl, rfl⟩
-
-/-- A `DistinguishedName` whose length is cut short. -/
-example : CaListMalformed ⟨#[1, 1, 0, 2, 4, 3, 0, 1, 0]⟩ := ⟨_, _, rfl, rfl⟩
+/-- So is one whose length runs past the list. -/
+example : (Decoder.run decodeCertificateRequest12 ⟨#[1, 1, 0, 2, 4, 3, 0, 1, 0]⟩).toOption =
+    none := rfl
 
 /-- A well-formed body: one certificate type, one algorithm, one name of one octet. -/
 example : Decoder.run decodeCertificateRequest12 ⟨#[1, 1, 0, 2, 4, 3, 0, 3, 0, 1, 0x30]⟩ =

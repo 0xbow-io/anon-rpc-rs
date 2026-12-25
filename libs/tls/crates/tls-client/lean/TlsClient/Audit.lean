@@ -30,6 +30,8 @@ import TlsClient.Proofs.Auth12
 import TlsClient.Proofs.Request12
 import TlsClient.Proofs.Protect12
 import TlsClient.Proofs.Ccs12
+import TlsClient.Proofs.Send12
+import TlsClient.Proofs.Dispatch12
 import TlsClient.Wasm32.Proofs.Carried
 import TlsClient.X86.Proofs.Carried
 import TlsClient.Armv7.Proofs.Carried
@@ -247,6 +249,7 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.Req12P.decode_fields_spec
 #print axioms TlsClient.Req12P.strict_run
 #print axioms TlsClient.Req12P.names_alert
+#print axioms TlsClient.Req12P.distinguished_names_spec
 #print axioms TlsClient.Req12P.decode_certificate_request12_spec
 #print axioms TlsClient.Req12P.certificate_request_spec12
 #print axioms TlsClient.Protect12P.additional_data_spec
@@ -260,6 +263,21 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.Protect12P.open_spec12
 #print axioms TlsClient.Ccs12P.open_spec12c
 #print axioms TlsClient.Ccs12P.change_cipher_spec_spec12
+#print axioms TlsClient.Ccs12P.ccs_refused_keyed
+#print axioms TlsClient.Send12P.out_capacity12_spec
+#print axioms TlsClient.Send12P.room12_spec
+#print axioms TlsClient.Send12P.plaintext_record12_spec
+#print axioms TlsClient.Send12P.overhead12_spec
+#print axioms TlsClient.Send12P.seal12_spec
+#print axioms TlsClient.Send12P.send_alert12_spec
+#print axioms TlsClient.Send12P.lens12
+#print axioms TlsClient.Send12P.part_len
+#print axioms TlsClient.Send12P.base_full
+#print axioms TlsClient.Send12P.send_flight_spec12
+#print axioms TlsClient.Dispatch12P.before_size
+#print axioms TlsClient.Dispatch12P.first_byte
+#print axioms TlsClient.Dispatch12P.unexpected_out
+#print axioms TlsClient.Dispatch12P.dispatch_spec12
 #print axioms TlsClient.Wasm32.LabelP.hkdf_label_spec
 #print axioms TlsClient.Wasm32.HkdfP.expand_spec
 #print axioms TlsClient.Wasm32.ScheduleP.extract_spec
