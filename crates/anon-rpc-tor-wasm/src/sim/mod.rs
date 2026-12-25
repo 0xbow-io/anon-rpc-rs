@@ -754,6 +754,9 @@ impl<'f> World<'f> {
 
 impl World<'_> {
     fn drain(&mut self, driver: &mut Driver) -> Result<(), String> {
+        if driver.left_service() {
+            return Err(String::from("a usable page went out of service"));
+        }
         if driver.is_usable() && self.outcome != Some("usable") {
             self.outcome = Some("usable");
             self.schedule(0, fetch(CALL_USABLE));

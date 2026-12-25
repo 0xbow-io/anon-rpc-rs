@@ -428,6 +428,11 @@ impl Driver {
     }
 
     #[cfg(feature = "sim")]
+    pub fn left_service(&self) -> bool {
+        self.usable && matches!(&self.phase, Phase::Tor { tor, .. } if !tor.usable())
+    }
+
+    #[cfg(feature = "sim")]
     pub fn stored_ids(&self) -> &[u64] {
         &self.stored_ids
     }
