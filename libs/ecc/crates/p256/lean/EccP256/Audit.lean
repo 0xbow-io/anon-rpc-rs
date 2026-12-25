@@ -24,6 +24,7 @@ import EccP256.Proofs.Vartime.Verdict
 import EccP256.Proofs.Wasm32
 import EccP256.Proofs.Armv7
 import EccP256.Proofs.I686
+import EccP256.Proofs.X86
 
 open Lean Elab Command
 
@@ -265,3 +266,52 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_p256.i686.CarryOver.exp_spec
 #print axioms ecc_p256.i686.CarryOver.element_to_shared_secret_spec
 #print axioms ecc_p256.i686.CarryOver.affine_generator_spec
+#print axioms ecc_p256.x86.CarryOver.base_modulus
+#print axioms ecc_p256.x86.CarryOver.scalar_modulus
+#print axioms ecc_p256.x86.CarryOver.invert_spec
+#print axioms ecc_p256.x86.CarryOver.sqrt_spec
+#print axioms ecc_p256.x86.CarryOver.add_spec
+#print axioms ecc_p256.x86.CarryOver.add_affine_spec
+#print axioms ecc_p256.x86.CarryOver.double_spec
+#print axioms ecc_p256.x86.CarryOver.to_affine_spec
+#print axioms ecc_p256.x86.CarryOver.base_table_spec
+#print axioms ecc_p256.x86.CarryOver.mul_base_spec
+#print axioms ecc_p256.x86.CarryOver.mul_variable_spec
+#print axioms ecc_p256.x86.CarryOver.decompress_spec
+#print axioms ecc_p256.x86.CarryOver.from_coordinates_spec
+#print axioms ecc_p256.x86.CarryOver.from_sec1_spec
+#print axioms ecc_p256.x86.CarryOver.to_uncompressed_spec
+#print axioms ecc_p256.x86.CarryOver.to_compressed_spec
+#print axioms ecc_p256.x86.CarryOver.public_key_from_sec1_spec
+#print axioms ecc_p256.x86.CarryOver.reduce_once_spec
+#print axioms ecc_p256.x86.CarryOver.scalar_reduced_spec
+#print axioms ecc_p256.x86.CarryOver.from_bytes_spec
+#print axioms ecc_p256.x86.CarryOver.from_der_spec
+#print axioms ecc_p256.x86.CarryOver.digest_scalar_spec
+#print axioms ecc_p256.x86.CarryOver.verify_prehash_spec
+#print axioms ecc_p256.x86.CarryOver.vartime.verify_prehash_spec
+#print axioms ecc_p256.x86.CarryOver.verify_fixed_spec
+#print axioms ecc_p256.x86.CarryOver.verify_der_spec
+#print axioms ecc_p256.x86.CarryOver.vartime.verify_prehash_eq
+#print axioms ecc_p256.x86.CarryOver.vartime.verdict_eq
+#print axioms ecc_p256.x86.CarryOver.vartime.verify_der_spec
+#print axioms ecc_p256.x86.CarryOver.with_public_spec
+#print axioms ecc_p256.x86.CarryOver.secret_key_from_bytes_spec
+#print axioms ecc_p256.x86.CarryOver.from_scalar_spec
+#print axioms ecc_p256.x86.CarryOver.reduce_scalar_spec
+#print axioms ecc_p256.x86.CarryOver.diffie_hellman_spec
+#print axioms ecc_p256.x86.CarryOver.nonces_spec
+#print axioms ecc_p256.x86.CarryOver.sign_unchecked_spec
+#print axioms ecc_p256.x86.CarryOver.check_spec
+#print axioms ecc_p256.x86.CarryOver.sign_prehash_spec
+#print axioms ecc_p256.x86.CarryOver.sign_prehash_unhardened_spec
+#print axioms ecc_p256.x86.CarryOver.signature_to_bytes_spec
+#print axioms ecc_p256.x86.CarryOver.secret_key_to_bytes_spec
+#print axioms ecc_p256.x86.CarryOver.point_mul_spec
+#print axioms ecc_p256.x86.CarryOver.point_mul_base_spec
+#print axioms ecc_p256.x86.CarryOver.to_point_spec
+#print axioms ecc_p256.x86.CarryOver.point_projective_spec
+#print axioms ecc_p256.x86.CarryOver.random_scalar_spec
+#print axioms ecc_p256.x86.CarryOver.exp_spec
+#print axioms ecc_p256.x86.CarryOver.element_to_shared_secret_spec
+#print axioms ecc_p256.x86.CarryOver.affine_generator_spec

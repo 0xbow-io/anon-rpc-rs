@@ -16,7 +16,8 @@ extractions and proofs. -/
 def isHost (m : Name) : Bool :=
   (`EccField).isPrefixOf m && m != `EccField.Transport &&
     !m.components.any fun c => c.toString.startsWith "Wasm32" || c.toString.startsWith "I686" ||
-      c.toString.startsWith "Armv7"
+      c.toString.startsWith "Armv7" ||
+      c.toString.startsWith "X86"
 
 /-- The extraction itself and `mont`'s dispatch, which reads the limb counts `#[cfg]` sets, have
 counterparts in `EccField.Proofs.I686Words`, so nothing is carried over from them. -/

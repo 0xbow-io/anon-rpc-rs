@@ -29,7 +29,9 @@ readonly RELATIVE_SOURCES=true
 # alloc from its rust-src. Its namespace is `ecc_field.armv7`, and it shares the host's types.
 # The i686 extraction (Android's 32-bit x86): the same cfgs as armv7, a 32-bit target that isn't
 # WebAssembly, so the same code under the namespace `ecc_field.i686`, built the same way.
-readonly EXTRACTIONS=(Wasm32 Armv7 I686)
+# The x86_64 extraction: a 64-bit target that isn't WebAssembly, so the host's code under the
+# namespace `ecc_field.x86`.
+readonly EXTRACTIONS=(Wasm32 Armv7 I686 X86)
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_START_FROM=("${START_FROM[@]}")
 readonly Wasm32_CHARON_ARGS=("${CHARON_ARGS[@]}")
@@ -62,4 +64,10 @@ extraction_extra() {
   done
 }
 
+readonly X86_TARGET=x86_64-apple-darwin
+readonly X86_START_FROM=("${START_FROM[@]}")
+readonly X86_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly X86_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
+readonly X86_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly X86_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
 lean_check "$@"

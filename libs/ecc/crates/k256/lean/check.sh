@@ -33,7 +33,7 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe base_table.data.BASE_PO
   ecc_field.modulus.Modulus.new ecc_field.modulus.Modulus4.invert ecc_field.wipe.Fe.wipe)
 # The WebAssembly extraction: the crate as wasm32 compiles it, over ecc-field's WebAssembly
 # extraction. Its namespace is `ecc_k256.wasm32`. The types have no #[cfg], so it shares the host's.
-readonly EXTRACTIONS=(Wasm32 Armv7 I686)
+readonly EXTRACTIONS=(Wasm32 Armv7 I686 X86)
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_START_FROM=("${START_FROM[@]}")
 readonly Wasm32_CHARON_ARGS=("${CHARON_ARGS[@]}")
@@ -79,6 +79,14 @@ readonly I686_CHARON_ARGS=("${Wasm32_CHARON_ARGS[@]}")
 readonly I686_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
 readonly I686_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
 readonly I686_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
+# The x86_64 extraction: the host's code but for ecc-field's DIT guard, which x86_64 compiles as
+# `no_dit`, over ecc-field's and ecc-ecdsa's x86_64 extractions.
+readonly X86_TARGET=x86_64-apple-darwin
+readonly X86_START_FROM=("${Wasm32_START_FROM[@]}")
+readonly X86_CHARON_ARGS=("${Wasm32_CHARON_ARGS[@]}")
+readonly X86_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly X86_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
+readonly X86_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
 readonly RELATIVE_SOURCES=true
 
 # The table the proofs check must be the one the crate compiles: EccK256/BaseTable.lean is
