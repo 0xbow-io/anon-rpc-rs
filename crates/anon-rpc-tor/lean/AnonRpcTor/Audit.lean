@@ -152,6 +152,11 @@ import AnonRpcTor.Proofs.HsNtorIntro
 import AnonRpcTor.Proofs.LinkParse
 import AnonRpcTor.Proofs.ChannelOpen
 import AnonRpcTor.Proofs.Created2
+import AnonRpcTor.Spec.OnionKeys
+import AnonRpcTor.Spec.OnionLayers
+import AnonRpcTor.Proofs.OnionKeys
+import AnonRpcTor.Proofs.OnionHost
+import AnonRpcTor.Proofs.OnionLayers
 
 open Lean Elab Command
 
@@ -2216,3 +2221,45 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.I686.Proofs.Created2.parse_created2_spec
 #print axioms AnonRpcTor.Wasm32.Proofs.Created2.length_prefixed_spec
 #print axioms AnonRpcTor.Wasm32.Proofs.Created2.parse_created2_spec
+#print axioms AnonRpcTor.Spec.OnionKeys.periodStart_le
+#print axioms AnonRpcTor.Spec.OnionKeys.lt_periodEnd
+#print axioms AnonRpcTor.Proofs.OnionKeys.at_spec
+#print axioms AnonRpcTor.Proofs.OnionKeys.blinding_factor_spec
+#print axioms AnonRpcTor.Proofs.OnionKeys.subcredential_spec
+#print axioms AnonRpcTor.Proofs.OnionKeys.blind_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionKeys.at_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionKeys.blinding_factor_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionKeys.subcredential_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionKeys.blind_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionKeys.at_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionKeys.blinding_factor_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionKeys.subcredential_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionKeys.blind_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionKeys.at_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionKeys.blinding_factor_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionKeys.subcredential_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionKeys.blind_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionKeys.at_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionKeys.blinding_factor_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionKeys.subcredential_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionKeys.blind_spec
+#print axioms AnonRpcTor.Proofs.OnionHost.from_host_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionHost.from_host_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionHost.from_host_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionHost.from_host_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionHost.from_host_spec
+#print axioms AnonRpcTor.Proofs.OnionLayers.zero_padding_start_spec
+#print axioms AnonRpcTor.Proofs.OnionLayers.verified_decrypt_spec
+#print axioms AnonRpcTor.Proofs.OnionLayers.middle_decrypt_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionLayers.zero_padding_start_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionLayers.verified_decrypt_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionLayers.middle_decrypt_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionLayers.zero_padding_start_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionLayers.verified_decrypt_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionLayers.middle_decrypt_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionLayers.zero_padding_start_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionLayers.verified_decrypt_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionLayers.middle_decrypt_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionLayers.zero_padding_start_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionLayers.verified_decrypt_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionLayers.middle_decrypt_spec

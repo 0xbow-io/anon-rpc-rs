@@ -132,6 +132,9 @@ import AnonRpcTor.Proofs.HsNtorIntro
 import AnonRpcTor.Proofs.LinkParse
 import AnonRpcTor.Proofs.ChannelOpen
 import AnonRpcTor.Proofs.Created2
+import AnonRpcTor.Proofs.OnionKeys
+import AnonRpcTor.Proofs.OnionHost
+import AnonRpcTor.Proofs.OnionLayers
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -809,3 +812,23 @@ set_option maxHeartbeats 4000000 in
 carry_over_tor_armv7
   AnonRpcTor.Proofs.Created2.length_prefixed_spec
   AnonRpcTor.Proofs.Created2.parse_created2_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.OnionKeys.at_spec
+  AnonRpcTor.Proofs.OnionKeys.blinding_factor_spec
+  AnonRpcTor.Proofs.OnionKeys.subcredential_spec
+  AnonRpcTor.Proofs.OnionKeys.blind_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.OnionHost.from_host_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.OnionLayers.zero_padding_start_spec
+  AnonRpcTor.Proofs.OnionLayers.verified_decrypt_spec
+  AnonRpcTor.Proofs.OnionLayers.middle_decrypt_spec
