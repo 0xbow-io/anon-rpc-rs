@@ -1,4 +1,4 @@
-axiom-audit: 19438 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 19492 declarations, none beyond propext, Classical.choice, Quot.sound
 'TlsClient.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -182,6 +182,11 @@ axiom-audit: 19438 declarations, none beyond propext, Classical.choice, Quot.sou
 'TlsClient.Ske12P.signed_content_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Ske12P.server_key_exchange_spec12' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.TrustP.auth_law12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Req12P.decode_fields_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Req12P.strict_run' depends on axioms: [propext, Quot.sound]
+'TlsClient.Req12P.names_alert' depends on axioms: [propext, Quot.sound]
+'TlsClient.Req12P.decode_certificate_request12_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Req12P.certificate_request_spec12' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

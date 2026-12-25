@@ -106,4 +106,51 @@ def agree12 (g : NamedGroup) (key : ClientKey) (point : ByteArray) :
   let pre ← clientSharedSecret g key point
   pure (pub, pre)
 
+/-! ## The server's CertificateRequest (RFC 5246 section 7.4.4) -/
+
+/-- Section 7.4.4's `opaque DistinguishedName<1..2^16-1>`. -/
+def decodeDistinguishedName : Decoder ByteArray := Decoder.vector 1 (2 ^ 16 - 1)
+
+/-- Section 7.4.4's body:
+`ClientCertificateType certificate_types<1..2^8-1>` (each a `uint8`, any value),
+`SignatureAndHashAlgorithm supported_signature_algorithms<2..2^16-2>` (each two octets), and
+`DistinguishedName certificate_authorities<0..2^16-1>`. Any field out of its syntax is a
+`decode_error` (section 7.2.2). -/
+def decodeCertificateRequest12 : Decoder Unit := do
+  let _ ← Decoder.vector 1 (2 ^ 8 - 1)
+  let _ ← Decoder.u16Vector 2 (2 ^ 16 - 2)
+  let _ ← Decoder.vectorOf 0 (2 ^ 16 - 1) decodeDistinguishedName
+  pure ()
+
+/-- The CertificateRequest `msg`, its four-byte header framed: nothing in it changes the client's
+state but that the server asked for a certificate, to which the client answers with an empty
+Certificate (section 7.4.6). -/
+def onCertificateRequest12 (msg : ByteArray) : Except AlertDescription Unit := do
+  ensure (4 ≤ msg.size) .unexpectedMessage
+  match Decoder.run decodeCertificateRequest12 (msg.extract 4 msg.size) with
+  | .ok () => pure ()
+  | .error e => throw e.alert
+
+/-- Section 7.4.4's three fields, the last read as the octets of its vector. -/
+def certificateRequestFields : Decoder ByteArray := do
+  let _ ← Decoder.vector 1 (2 ^ 8 - 1)
+  let _ ← Decoder.u16Vector 2 (2 ^ 16 - 2)
+  Decoder.vector 0 (2 ^ 16 - 1)
+
+/-- A CertificateRequest body whose one defect is inside `certificate_authorities`: its three
+fields frame the body, but the octets of the third are not a list of `DistinguishedName`. -/
+def CaListMalformed (b : ByteArray) : Prop :=
+  ∃ cas de, Decoder.run certificateRequestFields b = .ok cas ∧
+    Decoder.run (Decoder.many decodeDistinguishedName) cas = .error de
+
+/-- One `DistinguishedName` of length zero, below its floor. -/
+example : CaListMalformed ⟨#[1, 1, 0, 2, 4, 3, 0, 2, 0, 0]⟩ := ⟨_, _, rfl, rfl⟩
+
+/-- A `DistinguishedName` whose length is cut short. -/
+example : CaListMalformed ⟨#[1, 1, 0, 2, 4, 3, 0, 1, 0]⟩ := ⟨_, _, rfl, rfl⟩
+
+/-- A well-formed body: one certificate type, one algorithm, one name of one octet. -/
+example : Decoder.run decodeCertificateRequest12 ⟨#[1, 1, 0, 2, 4, 3, 0, 3, 0, 1, 0x30]⟩ =
+    .ok () := rfl
+
 end Tls.Spec.Tls12
