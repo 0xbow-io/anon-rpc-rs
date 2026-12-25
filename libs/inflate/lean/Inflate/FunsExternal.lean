@@ -27,7 +27,7 @@ overflows fails, as the extraction's own arithmetic does.
 - `Vec::reserve_exact(n)` leaves the elements as they are and panics when `len + n` passes
   `isize::MAX`, the most bytes an allocation holds. Aeneas's `Vec` is its list of elements, and
   the crate never reads a capacity.
-- The aarch64 NEON Adler-32 and CRC-32 kernels are opaque here: `Inflate.Kernels` names the
+- The aarch64 NEON Adler-32 and CRC-32 kernels are opaque here: `Inflate.Proofs.Kernels` names the
   premise that each agrees with the portable code.
 -/
 module

@@ -8,7 +8,7 @@ a new axiom is a visible change.
 
 import Inflate.Funs
 import Inflate.Spec
-import Inflate.Proofs.Adler32Math
+import Inflate.Proofs.Adler32
 
 open Lean Elab Command
 
@@ -37,3 +37,5 @@ elab "#audit_axioms" : command => do
 #audit_axioms
 
 #print axioms inflate_decoder.decompress
+#print axioms inflate_decoder.portable_rfc1950
+#print axioms inflate_decoder.adler32_rfc1950
