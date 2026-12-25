@@ -23,6 +23,13 @@ import AnonRpcTor.Proofs.Channel
 import AnonRpcTor.Proofs.ChannelSpec
 import AnonRpcTor.Proofs.Crypt
 import AnonRpcTor.Proofs.DirClient
+import AnonRpcTor.Proofs.DirExamples
+import AnonRpcTor.Proofs.DirLexFrame
+import AnonRpcTor.Proofs.DirMicrodesc
+import AnonRpcTor.Proofs.DirMicrodescParse
+import AnonRpcTor.Proofs.DirParse
+import AnonRpcTor.Proofs.DirSigned
+import AnonRpcTor.Proofs.DirVerify
 import AnonRpcTor.Proofs.Fast
 import AnonRpcTor.Proofs.FastFinish
 import AnonRpcTor.Proofs.Fenwick
@@ -32,6 +39,7 @@ import AnonRpcTor.Proofs.HsLayerSponge
 import AnonRpcTor.Proofs.HsNtor
 import AnonRpcTor.Proofs.HsNtorFinish
 import AnonRpcTor.Proofs.Lex
+import AnonRpcTor.Proofs.LexerOps
 import AnonRpcTor.Proofs.Link
 import AnonRpcTor.Proofs.Ntor
 import AnonRpcTor.Proofs.Ntor3
@@ -54,12 +62,15 @@ import AnonRpcTor.Spec.Cert
 import AnonRpcTor.Spec.Cgo
 import AnonRpcTor.Spec.Crypt
 import AnonRpcTor.Spec.DirClient
+import AnonRpcTor.Spec.DirParse
+import AnonRpcTor.Spec.DirVerify
 import AnonRpcTor.Spec.Fast
 import AnonRpcTor.Spec.Fenwick
 import AnonRpcTor.Spec.Hex
 import AnonRpcTor.Spec.HsLayer
 import AnonRpcTor.Spec.HsNtor
 import AnonRpcTor.Spec.Lex
+import AnonRpcTor.Spec.LexerOps
 import AnonRpcTor.Spec.Link
 import AnonRpcTor.Spec.Ntor
 import AnonRpcTor.Spec.Ntor3
@@ -103,6 +114,7 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.u64_spec
 #print axioms AnonRpcTor.Proofs.take_spec
 #print axioms AnonRpcTor.Proofs.array_spec
+#print axioms AnonRpcTor.Proofs.rest_spec
 #print axioms AnonRpcTor.Proofs.decode_total_spec
 #print axioms AnonRpcTor.Proofs.decode_spec
 #print axioms AnonRpcTor.Proofs.encode_fixed_spec
@@ -213,6 +225,26 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.Cert.ed_parse_vector
 #print axioms AnonRpcTor.Proofs.Cert.cross_parse_vector
 #print axioms AnonRpcTor.Proofs.Channel.verify_ok
+#print axioms AnonRpcTor.Proofs.Dir.sha1_of_spec
+#print axioms AnonRpcTor.Proofs.Dir.sha256_of_ok
+#print axioms AnonRpcTor.Proofs.Dir.digests_new_ok
+#print axioms AnonRpcTor.Proofs.Dir.rsa_verify_true
+#print axioms AnonRpcTor.Proofs.Dir.signature_valid_correct
+#print axioms AnonRpcTor.Proofs.Dir.verify_correct
+#print axioms AnonRpcTor.Proofs.Dir.identity_ok
+#print axioms AnonRpcTor.Proofs.Dir.object_verifies_true
+#print axioms AnonRpcTor.Proofs.Dir.authcert_verify_correct
+#print axioms AnonRpcTor.Proofs.Dir.check_lifetime_spec
+#print axioms AnonRpcTor.Proofs.Dir.verify_sound
+#print axioms AnonRpcTor.Proofs.Dir.authcert_verify_sound
+#print axioms AnonRpcTor.Spec.Dir.majority_iff
+#print axioms AnonRpcTor.Proofs.Dir.b64_fixed_some
+#print axioms AnonRpcTor.Proofs.Dir.router_status_r
+#print axioms AnonRpcTor.Proofs.Dir.router_status_m
+#print axioms AnonRpcTor.Proofs.Dir.valid_nickname_spec
+#print axioms AnonRpcTor.Proofs.Dir.parse_document_keys
+#print axioms AnonRpcTor.Proofs.Dir.microdesc_digest_spec
+#print axioms AnonRpcTor.Proofs.Dir.b64_fixed_ok
 #print axioms AnonRpcTor.Proofs.Tor1Client.encrypt_spec
 #print axioms AnonRpcTor.Proofs.Tor1Client.decrypt_spec
 #print axioms AnonRpcTor.Proofs.Tor1Stack.encrypt_spec
@@ -230,10 +262,28 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Cgo.push_cgo_hop_spec
 #print axioms AnonRpcTor.Cgo.cgo_hop_setup_spec
 #print axioms AnonRpcTor.Proofs.Fast.finish_spec
+#print axioms AnonRpcTor.Proofs.Dir.parse_document_frame
+#print axioms AnonRpcTor.Proofs.Dir.router_status_frame
+#print axioms AnonRpcTor.Proofs.Dir.take_line_frame
+#print axioms AnonRpcTor.Proofs.Dir.object_frame
 #print axioms AnonRpcTor.Proofs.Ntor3.message_kdf_spec
 #print axioms AnonRpcTor.Proofs.Ntor3.final_keys_spec
 #print axioms AnonRpcTor.Proofs.Ntor3.finish_spec
 #print axioms AnonRpcTor.Proofs.Channel.verify_spec
 #print axioms AnonRpcTor.Proofs.Channel.cross_digest_spec
+#print axioms AnonRpcTor.Proofs.Lexer.new_spec
+#print axioms AnonRpcTor.Proofs.Lexer.seek_spec
+#print axioms AnonRpcTor.Proofs.Lexer.position_eq
+#print axioms AnonRpcTor.Proofs.Lexer.rest_spec
+#print axioms AnonRpcTor.Proofs.Lexer.peek_line_text_spec
+#print axioms AnonRpcTor.Proofs.Lexer.next_line_start_spec
+#print axioms AnonRpcTor.Proofs.Lexer.take_line_spec
+#print axioms AnonRpcTor.Proofs.Lexer.newline_from_spec
+#print axioms AnonRpcTor.Proofs.Lexer.delimiter_spec
+#print axioms AnonRpcTor.Proofs.Lexer.object_spec
+#print axioms AnonRpcTor.Proofs.Lexer.strRange_infix
+#print axioms AnonRpcTor.Proofs.Dir.verify_parsed_correct
+#print axioms AnonRpcTor.Proofs.Dir.parsed_signed_small
+#print axioms AnonRpcTor.Proofs.Dir.consensus_parse_in
 #print axioms AnonRpcTor.Proofs.Ntor3.start_spec
 #print axioms AnonRpcTor.Proofs.Ntor3.finish_after_start
