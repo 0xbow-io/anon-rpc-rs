@@ -65,7 +65,7 @@ readonly RELATIVE_SOURCES=true
 # (`target_has_atomic = "ptr"`) holds there as on the host, so the code is the host's; ecc-field's
 # DIT guard is the one for a target without DIT, and x509-verify's functions are its wasm32
 # extraction's (TlsClient/Wasm32/FunsExternal.lean).
-readonly EXTRACTIONS=(Wasm32)
+readonly EXTRACTIONS=(Wasm32 X86)
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
 readonly Wasm32_NAMESPACE=tls_client.wasm32
@@ -123,6 +123,16 @@ readonly Wasm32_HOST_TYPES=(ct_wipe.wipe.Wipe ct_wipe.wipe.Plain rsa_verify.asn1
   versions.Client versions.View)
 readonly Wasm32_EXTERNAL_TYPES=(alloc.sync.Arc x509_verify.mtc.MtcCa)
 readonly Wasm32_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]/dit_state/no_dit}")
+
+# The x86_64 extraction. It is the host's code but for ecc-field's DIT guard, the one for a target
+# without DIT, and x509-verify's functions, its x86_64 extraction's (TlsClient/X86/FunsExternal.lean).
+readonly X86_TARGET=x86_64-apple-darwin
+readonly X86_NAMESPACE=tls_client.x86
+readonly X86_START_FROM=("${START_FROM[@]}")
+readonly X86_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly X86_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly X86_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
+readonly X86_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
 
 # x509-verify's and rsa-verify's extractions declare their types, so their functions and proofs
 # apply to the client's.
