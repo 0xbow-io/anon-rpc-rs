@@ -50,6 +50,23 @@ structure Header where
   content : Option Std.U64
   checksum : Bool
 
+/-- [zstd_decoder::Codes]
+    Source: 'src/lib.rs', lines 2367:0-2373:1 -/
+structure Codes where
+  values : Slice (Std.U32 × Std.U8)
+  words : Array Std.U64 64#usize
+  max_log : Std.U8
+  log : Std.U8
+  counts : Slice Std.I16
+
+/-- [zstd_decoder::Entry]
+    Source: 'src/lib.rs', lines 2302:0-2307:1 -/
+structure Entry where
+  base : Std.U32
+  next : Std.U16
+  bits : Std.U8
+  extra : Std.U8
+
 /-- [zstd_decoder::Span]
     Source: 'src/lib.rs', lines 952:0-955:1 -/
 structure Span where

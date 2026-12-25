@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Extracts the frame header parser, the FSE table spread, the Huffman table reader and the
-# single-, four-stream and paired Huffman literal decoders, compiles the proofs about them and audits
-# their axioms.
+# Extracts the frame header parser, the FSE table spread and builder, the Huffman table reader,
+# the single-, four-stream and paired Huffman literal decoders and the sequence table reader,
+# compiles the proofs about them and audits their axioms.
 set -euo pipefail
 source "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/lean/harness/check.sh"
 
 readonly LIB=ZstdDecoder
 CRATE=$(dirname "$LEAN_PACKAGE")
 readonly START_FROM=(crate::Header::read crate::spread crate::Huffman::read crate::Huffman::decode
-  crate::Huffman::decode_four crate::Huffman::pair crate::Huffman::decode_paired)
+  crate::Huffman::decode_four crate::Huffman::pair crate::Huffman::decode_paired crate::table crate::Blocks::sequences)
 readonly CHARON_ARGS=(--opaque crate::wild)
 readonly CARGO_ARGS=(--lib)
 readonly EXTERNAL_TYPES=(core.mem.maybe_uninit.MaybeUninit wild.Loads)

@@ -1,4 +1,4 @@
-axiom-audit: 5709 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 6019 declarations, none beyond propext, Classical.choice, Quot.sound
 'zstd_decoder.read_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.read_total' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.spec.table_count' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -77,3 +77,11 @@ axiom-audit: 5709 declarations, none beyond propext, Classical.choice, Quot.soun
 'zstd_decoder.fse_weights_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.read_fse' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.read_fse_example' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.build_loop_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.build_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.repeated_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.codes_read_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.default_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.table_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.example_fse_codes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.table_example' depends on axioms: [propext, Classical.choice, Quot.sound]
