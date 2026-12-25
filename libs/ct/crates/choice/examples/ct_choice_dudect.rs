@@ -7,7 +7,7 @@ use ct_wipe::Wipe;
 
 const THRESHOLD: f64 = 4.5;
 const POOL: usize = 64;
-const DEFAULT_SAMPLES: usize = 100_000;
+const DEFAULT_SAMPLES: usize = 5_000_000;
 const DEFAULT_SEED: u64 = 0x6374_2d64_7564_6563;
 const LONG_BYTES: usize = 4096;
 

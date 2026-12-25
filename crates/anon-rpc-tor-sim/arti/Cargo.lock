@@ -100,6 +100,7 @@ dependencies = [
  "ct-choice",
  "ct-wipe",
  "ecc-25519",
+ "ecc-field",
  "inflate-decoder",
  "keccak-kmac",
  "provisional-aes-gcm",
@@ -3868,6 +3869,7 @@ version = "0.1.0-alpha.0"
 dependencies = [
  "ct-choice",
  "ct-wipe",
+ "ecc-field",
  "rsa-verify",
  "x509-verify",
 ]

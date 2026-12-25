@@ -135,7 +135,7 @@ fn main() {
     let samples: usize = std::env::args()
         .nth(1)
         .and_then(|a| a.parse().ok())
-        .unwrap_or(40_000);
+        .unwrap_or(1_000_000);
     let seed: u64 = std::env::args()
         .nth(2)
         .and_then(|a| a.parse().ok())

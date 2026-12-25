@@ -1,6 +1,7 @@
 use alloc::vec::Vec;
 
 use ct_choice::CtEq;
+use ecc_field::dit;
 use keccak_kmac::{Sha3_256, Shake256, Shake256Reader};
 use sha2_hmac::{Hmac, Sha256};
 use x25519::{is_contributory, x25519, x25519_base};
@@ -78,6 +79,7 @@ impl Drop for NtorClient {
 
 impl NtorClient {
     pub fn start(relay: NtorKey, entropy: [u8; KEY_LEN]) -> (Self, [u8; NTOR_ONIONSKIN_LEN]) {
+        let _dit = dit::Guard::set();
         let public = x25519_base(&entropy);
         let mut onionskin = [0u8; NTOR_ONIONSKIN_LEN];
         let (id, keys) = onionskin.split_at_mut(RSA_ID_LEN);
@@ -94,6 +96,7 @@ impl NtorClient {
     }
 
     pub fn finish(self, reply: &[u8], out: &mut [u8]) -> Result<(), HandshakeError> {
+        let _dit = dit::Guard::set();
         let mut reader = Reader::new(reply);
         let server_key = reader
             .array::<KEY_LEN>()
@@ -140,6 +143,8 @@ impl NtorClient {
 }
 
 fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> [u8; SHA256_LEN] {
+    #[cfg(feature = "sim")]
+    assert!(dit::holds());
     let mut mac = Hmac::<Sha256>::new(key);
     for part in parts {
         mac.update(part);
@@ -152,6 +157,8 @@ fn hkdf_expand_sha256(
     info: &[u8],
     out: &mut [u8],
 ) -> Result<(), HandshakeError> {
+    #[cfg(feature = "sim")]
+    assert!(dit::holds());
     if out.len() > KEY_MATERIAL_MAX {
         return Err(HandshakeError::KeyMaterialTooLong);
     }
@@ -188,6 +195,7 @@ impl FastClient {
     }
 
     pub fn finish(self, reply: &[u8], out: &mut [u8]) -> Result<(), HandshakeError> {
+        let _dit = dit::Guard::set();
         let mut reader = Reader::new(reply);
         let server = reader
             .array::<FAST_KEY_LEN>()
@@ -221,6 +229,7 @@ impl FastClient {
 }
 
 pub fn kdf_tor(seed: &[u8], out: &mut [u8]) {
+    let _dit = dit::Guard::set();
     assert!(out.len() <= usize::from(u8::MAX) * sha1::DIGEST_LEN);
     for (counter, chunk) in (0u8..).zip(out.chunks_mut(sha1::DIGEST_LEN)) {
         let mut hash = sha1::Sha1::new();
@@ -259,6 +268,8 @@ fn encap_len(data: &[u8]) -> [u8; ENCAP_LEN_LEN] {
 }
 
 fn sha3_tweaked(tweak: &[u8], parts: &[&[u8]]) -> [u8; SHA3_256_LEN] {
+    #[cfg(feature = "sim")]
+    assert!(dit::holds());
     let mut hash = Sha3_256::new();
     hash.update(&encap_len(tweak));
     hash.update(tweak);
@@ -269,6 +280,8 @@ fn sha3_tweaked(tweak: &[u8], parts: &[&[u8]]) -> [u8; SHA3_256_LEN] {
 }
 
 fn aes256_ctr_zero_iv(key: &[u8; AES256_KEY_LEN], data: &mut [u8]) {
+    #[cfg(feature = "sim")]
+    assert!(dit::holds());
     let mut ctr = aes_gcm::ctr::Aes256Ctr::new(key, &[0u8; AES_IV_LEN]);
     ctr.apply(data);
 }
@@ -281,6 +294,7 @@ impl Ntor3Client {
         verification: &[u8],
         onionskin: &mut Vec<u8>,
     ) -> Result<Self, HandshakeError> {
+        let _dit = dit::Guard::set();
         if message.len() > NTOR3_MESSAGE_MAX {
             return Err(HandshakeError::MessageTooLong);
         }
@@ -319,6 +333,7 @@ impl Ntor3Client {
         verification: &[u8],
         message: &mut Vec<u8>,
     ) -> Result<Shake256Reader, HandshakeError> {
+        let _dit = dit::Guard::set();
         let mut reader = Reader::new(reply);
         let server_key = reader
             .array::<KEY_LEN>()
@@ -374,6 +389,8 @@ impl Ntor3Client {
 }
 
 fn sha3_tweaked_with(tweak: &[u8], parts: &[&[u8]], tail: &[u8]) -> [u8; SHA3_256_LEN] {
+    #[cfg(feature = "sim")]
+    assert!(dit::holds());
     let mut hash = Sha3_256::new();
     hash.update(&encap_len(tweak));
     hash.update(tweak);
@@ -389,6 +406,8 @@ fn final_keys(
     encrypted: &[u8],
     message: &mut Vec<u8>,
 ) -> Shake256Reader {
+    #[cfg(feature = "sim")]
+    assert!(dit::holds());
     let mut xof = Shake256::new();
     xof.update(&encap_len(NTOR3_T_FINAL));
     xof.update(NTOR3_T_FINAL);
@@ -411,6 +430,8 @@ fn message_kdf(
     client_public: &[u8; KEY_LEN],
     verification: &[u8],
 ) -> ([u8; AES256_KEY_LEN], Sha3_256) {
+    #[cfg(feature = "sim")]
+    assert!(dit::holds());
     let mut xof = Shake256::new();
     for part in [
         &encap_len(NTOR3_T_MSGKDF)[..],

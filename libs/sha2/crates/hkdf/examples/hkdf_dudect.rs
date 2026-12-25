@@ -8,7 +8,7 @@ mod harness;
 
 use harness::{SplitMix, THRESHOLD, classes, control, run};
 
-const DEFAULT_SAMPLES: usize = 40_000;
+const DEFAULT_SAMPLES: usize = 5_000_000;
 const KEY: usize = 32;
 const OKM: usize = 64;
 const SALT: &[u8] = b"privacy-pools salt";
