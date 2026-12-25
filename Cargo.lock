@@ -9,6 +9,7 @@ dependencies = [
  "ct-choice",
  "ct-hex",
  "ct-wipe",
+ "ecc-field",
  "provisional-aes-gcm",
  "provisional-chacha20-poly1305",
 ]
@@ -356,6 +357,7 @@ version = "0.1.0-alpha.0"
 dependencies = [
  "ct-hex",
  "ct-wipe",
+ "ecc-field",
  "sha2-hmac",
 ]
 
