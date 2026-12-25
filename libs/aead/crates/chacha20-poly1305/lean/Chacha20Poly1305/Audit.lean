@@ -20,6 +20,12 @@ import Chacha20Poly1305.Proofs.Wasm32
 import Chacha20Poly1305.Proofs.Wasm32Mac
 import Chacha20Poly1305.Proofs.X86Aead
 import Chacha20Poly1305.Proofs.Wasm32Aead
+import Chacha20Poly1305.Proofs.Armv7
+import Chacha20Poly1305.Proofs.Armv7Mac
+import Chacha20Poly1305.Proofs.Armv7Aead
+import Chacha20Poly1305.Proofs.I686
+import Chacha20Poly1305.Proofs.I686Mac
+import Chacha20Poly1305.Proofs.I686Aead
 
 open Lean Elab Command
 
@@ -97,3 +103,29 @@ elab "#audit_axioms" : command => do
 #print axioms Chacha20Poly1305.Wasm32Aead.xchacha_open_spec
 #print axioms Chacha20Poly1305.Wasm32Aead.xchacha_seal_vec_spec
 #print axioms Chacha20Poly1305.Wasm32Aead.xchacha_open_vec_spec
+#print axioms Chacha20Poly1305.Armv7.xor_keystream_spec
+#print axioms Chacha20Poly1305.Armv7.first_half_block_spec
+#print axioms Chacha20Poly1305.Armv7Mac.mac_spec
+#print axioms Chacha20Poly1305.Armv7Mac.tag_spec
+#print axioms Chacha20Poly1305.Armv7Aead.apply_keystream_spec
+#print axioms Chacha20Poly1305.Armv7Aead.chacha_seal_spec
+#print axioms Chacha20Poly1305.Armv7Aead.chacha_open_spec
+#print axioms Chacha20Poly1305.Armv7Aead.chacha_seal_vec_spec
+#print axioms Chacha20Poly1305.Armv7Aead.chacha_open_vec_spec
+#print axioms Chacha20Poly1305.Armv7Aead.xchacha_seal_spec
+#print axioms Chacha20Poly1305.Armv7Aead.xchacha_open_spec
+#print axioms Chacha20Poly1305.Armv7Aead.xchacha_seal_vec_spec
+#print axioms Chacha20Poly1305.Armv7Aead.xchacha_open_vec_spec
+#print axioms Chacha20Poly1305.I686.xor_keystream_spec
+#print axioms Chacha20Poly1305.I686.first_half_block_spec
+#print axioms Chacha20Poly1305.I686Mac.mac_spec
+#print axioms Chacha20Poly1305.I686Mac.tag_spec
+#print axioms Chacha20Poly1305.I686Aead.apply_keystream_spec
+#print axioms Chacha20Poly1305.I686Aead.chacha_seal_spec
+#print axioms Chacha20Poly1305.I686Aead.chacha_open_spec
+#print axioms Chacha20Poly1305.I686Aead.chacha_seal_vec_spec
+#print axioms Chacha20Poly1305.I686Aead.chacha_open_vec_spec
+#print axioms Chacha20Poly1305.I686Aead.xchacha_seal_spec
+#print axioms Chacha20Poly1305.I686Aead.xchacha_open_spec
+#print axioms Chacha20Poly1305.I686Aead.xchacha_seal_vec_spec
+#print axioms Chacha20Poly1305.I686Aead.xchacha_open_vec_spec
