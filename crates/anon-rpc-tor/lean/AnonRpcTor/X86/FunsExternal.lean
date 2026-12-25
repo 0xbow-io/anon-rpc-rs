@@ -148,7 +148,8 @@ def sha2_hmac.hash.HashFunction.toLib {H : Type _} {D : Type _} {S : Type _}
   update_unwiped := i.update_unwiped
   finalize_unwiped := i.finalize_unwiped
 
-/-- sha2-hmac's own `finalize` as the X86 build compiles it, on the library's record of the instance. -/
+/-- sha2-hmac's own `finalize` as the X86 build compiles it, on the library's record
+of the instance. -/
 @[rust_fun
   "sha2_hmac::hmac::{sha2_hmac::hmac::Hmac<@H, @Clause0_Digest, @Clause0_Clause1_State>}::finalize"]
 def sha2_hmac.hmac.Hmac.finalize
@@ -156,9 +157,11 @@ def sha2_hmac.hmac.Hmac.finalize
   (hashHashFunctionInst : sha2_hmac.hash.HashFunction H Clause0_Digest Clause0_Clause1_State)
   (mac : _root_.sha2_hmac.hmac.Hmac H Clause0_Digest Clause0_Clause1_State) :
   Result Clause0_Digest :=
-  _root_.sha2_hmac.x86.hmac.Hmac.finalize (sha2_hmac.hash.HashFunction.toLib hashHashFunctionInst) mac
+  _root_.sha2_hmac.x86.hmac.Hmac.finalize
+    (sha2_hmac.hash.HashFunction.toLib hashHashFunctionInst) mac
 
-/-- sha2-hmac's own `new` as the X86 build compiles it, on the library's record of the instance. -/
+/-- sha2-hmac's own `new` as the X86 build compiles it, on the library's record
+of the instance. -/
 @[rust_fun
   "sha2_hmac::hmac::{sha2_hmac::hmac::Hmac<@H, @Clause0_Digest, @Clause0_Clause1_State>}::new"]
 def sha2_hmac.hmac.Hmac.new
@@ -166,9 +169,11 @@ def sha2_hmac.hmac.Hmac.new
   (hashHashFunctionInst : sha2_hmac.hash.HashFunction H Clause0_Digest Clause0_Clause1_State)
   (key : Slice Std.U8) :
   Result (_root_.sha2_hmac.hmac.Hmac H Clause0_Digest Clause0_Clause1_State) :=
-  _root_.sha2_hmac.x86.hmac.Hmac.new (sha2_hmac.hash.HashFunction.toLib hashHashFunctionInst) key
+  _root_.sha2_hmac.x86.hmac.Hmac.new
+    (sha2_hmac.hash.HashFunction.toLib hashHashFunctionInst) key
 
-/-- sha2-hmac's own `update` as the X86 build compiles it, on the library's record of the instance. -/
+/-- sha2-hmac's own `update` as the X86 build compiles it, on the library's record
+of the instance. -/
 @[rust_fun
   "sha2_hmac::hmac::{sha2_hmac::hmac::Hmac<@H, @Clause0_Digest, @Clause0_Clause1_State>}::update"]
 def sha2_hmac.hmac.Hmac.update
@@ -176,6 +181,7 @@ def sha2_hmac.hmac.Hmac.update
   (hashHashFunctionInst : sha2_hmac.hash.HashFunction H Clause0_Digest Clause0_Clause1_State)
   (mac : _root_.sha2_hmac.hmac.Hmac H Clause0_Digest Clause0_Clause1_State) (data : Slice Std.U8) :
   Result (_root_.sha2_hmac.hmac.Hmac H Clause0_Digest Clause0_Clause1_State) :=
-  _root_.sha2_hmac.x86.hmac.Hmac.update (sha2_hmac.hash.HashFunction.toLib hashHashFunctionInst) mac data
+  _root_.sha2_hmac.x86.hmac.Hmac.update
+    (sha2_hmac.hash.HashFunction.toLib hashHashFunctionInst) mac data
 
 end anon_rpc_tor.x86

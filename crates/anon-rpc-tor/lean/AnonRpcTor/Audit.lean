@@ -7,6 +7,7 @@ is a visible change.
 -/
 import AnonRpcTor.Android.Proofs.Carried
 import AnonRpcTor.X86.Proofs.Carried
+import AnonRpcTor.Wasm32.Proofs.Carried
 import AnonRpcTor.I686.Proofs.Carried
 import AnonRpcTor.Armv7.Proofs.Carried
 import AnonRpcTor.Proofs.AuthPrims
@@ -27,6 +28,7 @@ import AnonRpcTor.Proofs.Channel
 import AnonRpcTor.Proofs.ChannelSpec
 import AnonRpcTor.Proofs.Circuit
 import AnonRpcTor.Proofs.Crypt
+import AnonRpcTor.Proofs.DirAddr
 import AnonRpcTor.Proofs.DirArgs
 import AnonRpcTor.Proofs.DirCertDigest
 import AnonRpcTor.Proofs.DirClient
@@ -37,9 +39,14 @@ import AnonRpcTor.Proofs.DirLexItem
 import AnonRpcTor.Proofs.DirMicrodesc
 import AnonRpcTor.Proofs.DirMicrodescParse
 import AnonRpcTor.Proofs.DirParse
+import AnonRpcTor.Proofs.DirProto
 import AnonRpcTor.Proofs.DirRelay
+import AnonRpcTor.Proofs.DirRouter
 import AnonRpcTor.Proofs.DirSigned
+import AnonRpcTor.Proofs.DirSock
+import AnonRpcTor.Proofs.DirSplit
 import AnonRpcTor.Proofs.DirVerify
+import AnonRpcTor.Proofs.DirWeight
 import AnonRpcTor.Proofs.Fast
 import AnonRpcTor.Proofs.FastFinish
 import AnonRpcTor.Proofs.Fenwick
@@ -87,11 +94,15 @@ import AnonRpcTor.Spec.Cell
 import AnonRpcTor.Spec.Cert
 import AnonRpcTor.Spec.Cgo
 import AnonRpcTor.Spec.Crypt
+import AnonRpcTor.Spec.DirAddr
 import AnonRpcTor.Spec.DirArgs
 import AnonRpcTor.Spec.DirClient
 import AnonRpcTor.Spec.DirParse
+import AnonRpcTor.Spec.DirProto
 import AnonRpcTor.Spec.DirRelay
+import AnonRpcTor.Spec.DirSplit
 import AnonRpcTor.Spec.DirVerify
+import AnonRpcTor.Spec.DirWeight
 import AnonRpcTor.Spec.Fast
 import AnonRpcTor.Spec.Fenwick
 import AnonRpcTor.Spec.FlowVegas
@@ -725,6 +736,23 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.X86.Proofs.Dir.flags_argument_ok
 #print axioms AnonRpcTor.X86.Proofs.Dir.each_arg_spec
 #print axioms AnonRpcTor.X86.Proofs.Dir.flag_bits_spec
+#print axioms AnonRpcTor.X86.Proofs.Dir.split_spec
+#print axioms AnonRpcTor.X86.Proofs.Dir.param_values_ok
+#print axioms AnonRpcTor.X86.Proofs.Dir.weight_ok
+#print axioms AnonRpcTor.X86.Proofs.Dir.router_status_weight
+#print axioms AnonRpcTor.X86.Proofs.Dir.router_status_section
+#print axioms AnonRpcTor.X86.Proofs.Dir.router_status_flags
+#print axioms AnonRpcTor.X86.Proofs.Dir.router_status_version
+#print axioms AnonRpcTor.X86.Proofs.Dir.remaining_spec
+#print axioms AnonRpcTor.X86.Proofs.Dir.ranges_piece_spec
+#print axioms AnonRpcTor.X86.Proofs.Dir.version_mask_ok
+#print axioms AnonRpcTor.X86.Proofs.Dir.entries_piece_spec
+#print axioms AnonRpcTor.X86.Proofs.Dir.protocols_parse_tc
+#print axioms AnonRpcTor.X86.Proofs.Dir.consensus_protocols_ok
+#print axioms AnonRpcTor.X86.Proofs.Dir.check_ok
+#print axioms AnonRpcTor.X86.Proofs.Dir.router_status_protocols
+#print axioms AnonRpcTor.X86.Proofs.Dir.parse_socket
+#print axioms AnonRpcTor.X86.Proofs.Dir.router_status_addresses
 #print axioms AnonRpcTor.Armv7.Proofs.u8_spec
 #print axioms AnonRpcTor.Armv7.Proofs.u16_spec
 #print axioms AnonRpcTor.Armv7.Proofs.u32_spec
@@ -967,6 +995,23 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Armv7.Proofs.Dir.flags_argument_ok
 #print axioms AnonRpcTor.Armv7.Proofs.Dir.each_arg_spec
 #print axioms AnonRpcTor.Armv7.Proofs.Dir.flag_bits_spec
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.split_spec
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.param_values_ok
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.weight_ok
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.router_status_weight
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.router_status_section
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.router_status_flags
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.router_status_version
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.remaining_spec
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.ranges_piece_spec
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.version_mask_ok
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.entries_piece_spec
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.protocols_parse_tc
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.consensus_protocols_ok
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.check_ok
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.router_status_protocols
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.parse_socket
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.router_status_addresses
 #print axioms AnonRpcTor.I686.Proofs.u8_spec
 #print axioms AnonRpcTor.I686.Proofs.u16_spec
 #print axioms AnonRpcTor.I686.Proofs.u32_spec
@@ -1209,3 +1254,305 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.I686.Proofs.Dir.flags_argument_ok
 #print axioms AnonRpcTor.I686.Proofs.Dir.each_arg_spec
 #print axioms AnonRpcTor.I686.Proofs.Dir.flag_bits_spec
+#print axioms AnonRpcTor.I686.Proofs.Dir.split_spec
+#print axioms AnonRpcTor.I686.Proofs.Dir.param_values_ok
+#print axioms AnonRpcTor.I686.Proofs.Dir.weight_ok
+#print axioms AnonRpcTor.I686.Proofs.Dir.router_status_weight
+#print axioms AnonRpcTor.I686.Proofs.Dir.router_status_section
+#print axioms AnonRpcTor.I686.Proofs.Dir.router_status_flags
+#print axioms AnonRpcTor.I686.Proofs.Dir.router_status_version
+#print axioms AnonRpcTor.I686.Proofs.Dir.remaining_spec
+#print axioms AnonRpcTor.I686.Proofs.Dir.ranges_piece_spec
+#print axioms AnonRpcTor.I686.Proofs.Dir.version_mask_ok
+#print axioms AnonRpcTor.I686.Proofs.Dir.entries_piece_spec
+#print axioms AnonRpcTor.I686.Proofs.Dir.protocols_parse_tc
+#print axioms AnonRpcTor.I686.Proofs.Dir.consensus_protocols_ok
+#print axioms AnonRpcTor.I686.Proofs.Dir.check_ok
+#print axioms AnonRpcTor.I686.Proofs.Dir.router_status_protocols
+#print axioms AnonRpcTor.I686.Proofs.Dir.parse_socket
+#print axioms AnonRpcTor.I686.Proofs.Dir.router_status_addresses
+#print axioms AnonRpcTor.Wasm32.Proofs.u8_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.u16_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.u32_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.u64_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.take_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.array_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.rest_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.decode_total_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.decode_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.encode_fixed_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.encode_var_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.decode_encode_fixed
+#print axioms AnonRpcTor.Wasm32.Proofs.decode_encode_var
+#print axioms AnonRpcTor.Wasm32.Proofs.relay_from_u8_eq
+#print axioms AnonRpcTor.Wasm32.Proofs.relay_decode_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.relay_encode_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.relay_encode_too_long
+#print axioms AnonRpcTor.Wasm32.Proofs.relay_decode_encode
+#print axioms AnonRpcTor.Wasm32.Proofs.connected_parse_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.end_reason_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.sendme_v1_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.parse_sendme_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.sendme_round_trip
+#print axioms AnonRpcTor.Wasm32.Proofs.begin_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.parse_extended2_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.parse_resolved_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.link_write_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.extend2_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.weight_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.weight_plain
+#print axioms AnonRpcTor.Wasm32.Proofs.weight_dir
+#print axioms AnonRpcTor.Wasm32.Proofs.scaled_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.scaled_wraps
+#print axioms AnonRpcTor.Wasm32.Proofs.bits_upper_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.find_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.remove_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.bucket_center_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.timeout_scale_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.scaled_ms_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.scaled_ms_build
+#print axioms AnonRpcTor.Wasm32.Proofs.mul_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.exp_fraction_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.exp2_scaled_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.quantile_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.set_digest_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.recognize_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.recognize_set_digest
+#print axioms AnonRpcTor.Wasm32.Proofs.tor1_layer_new_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.push_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.has_virtual_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.push_virtual_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.token_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.is_token_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.is_text_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.newline_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.skip_empty_lines_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.request_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.keyword_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.read_cert_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.auth_challenge_parse_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.read_address_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.write_address_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.client_body_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.versions_body_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.x25519_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.x25519_base_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.is_contributory_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.sha3_new_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.sha3_update_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.sha3_finalize_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor.secret_mac_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor.auth_mac_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor.finish_core
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor.start_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.NtorKdf.hkdf_expand_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.NtorKdf.finish_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsNtor.secret_mac_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsNtor.auth_mac_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsNtor.keyed_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsNtorFinish.finish_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsNtorFinish.keyed_mac_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3.secret_hash_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3.auth_hash_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Fast.kdf_tor_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Cert.ed_parse_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Cert.cross_parse_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Cert.ed_parse_vector
+#print axioms AnonRpcTor.Wasm32.Proofs.Cert.cross_parse_vector
+#print axioms AnonRpcTor.Wasm32.Proofs.Channel.verify_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.sha1_of_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.sha256_of_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.digests_new_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.rsa_verify_true
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.signature_valid_correct
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.verify_correct
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.identity_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.object_verifies_true
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.authcert_verify_correct
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.check_lifetime_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.verify_sound
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.authcert_verify_sound
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.b64_fixed_some
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.router_status_r
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.router_status_m
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.valid_nickname_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.parse_document_keys
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.microdesc_digest_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.b64_fixed_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionChecksum.parse_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionChecksum.checksum_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionDesc.decrypt_aes_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionOuter.verify_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionCertified.certified_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Tor1Client.encrypt_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Tor1Client.decrypt_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Tor1Stack.encrypt_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Tor1Stack.decrypt_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsSha3.new_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsSha3.originate_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsSha3.decrypt_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Tor1Virtual.encrypt_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Tor1Virtual.decrypt_spec
+#print axioms AnonRpcTor.Wasm32.Cgo.Host.externals
+#print axioms AnonRpcTor.Wasm32.Cgo.client_encrypt_cgo
+#print axioms AnonRpcTor.Wasm32.Cgo.client_decrypt_cgo
+#print axioms AnonRpcTor.Wasm32.Cgo.client_encrypt_mixed
+#print axioms AnonRpcTor.Wasm32.Cgo.client_decrypt_mixed
+#print axioms AnonRpcTor.Wasm32.Cgo.push_cgo_hop_spec
+#print axioms AnonRpcTor.Wasm32.Cgo.cgo_hop_setup_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWeighted.weighted_index_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWeighted.weights_total_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWeighted.draw_position_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWeighted.u64_rejection_inclusive_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FenwickNew.new_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.TextLen.controls_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.TextLen.text_len_rust
+#print axioms AnonRpcTor.Wasm32.Proofs.TextLen.text_len_spec
+#print axioms AnonRpcTor.Wasm32.Circuit.send_on_eq
+#print axioms AnonRpcTor.Wasm32.Circuit.send_on_mixed
+#print axioms AnonRpcTor.Wasm32.Circuit.on_relay_relay
+#print axioms AnonRpcTor.Wasm32.Circuit.on_relay_mixed
+#print axioms AnonRpcTor.Wasm32.Circuit.finish_cgo
+#print axioms AnonRpcTor.Wasm32.Circuit.finish_ntor3_tor1
+#print axioms AnonRpcTor.Wasm32.Circuit.finish_ntor
+#print axioms AnonRpcTor.Wasm32.Circuit.finish_fast
+#print axioms AnonRpcTor.Wasm32.Proofs.Fast.finish_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.parse_document_frame
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.router_status_frame
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.take_line_frame
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.object_frame
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3.message_kdf_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3.final_keys_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3.finish_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Channel.verify_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Channel.cross_digest_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Lexer.new_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Lexer.seek_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Lexer.position_eq
+#print axioms AnonRpcTor.Wasm32.Proofs.Lexer.rest_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Lexer.peek_line_text_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Lexer.next_line_start_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Lexer.take_line_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Lexer.delimiter_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Lexer.object_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.verify_parsed_correct
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.parsed_signed_small
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.consensus_parse_in
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3.start_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3.finish_after_start
+#print axioms AnonRpcTor.Wasm32.Proofs.Head.read_head_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Head.parse_head_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Head.status_line_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Head.header_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Head.line_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Head.fields_loop_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Head.fields_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Head.trimmed_len_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Head.version_prefix_any
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.take_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.put_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.should_record_tag_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.recv_data_received_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.recv_cells_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.send_circuit_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.send_stream_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.recv_circuit_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.recv_stream_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.data_sent_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.sendme_received_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.data_received_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.validate_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowWindow.record_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.increase_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.decrease_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.update_rate_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.sendme_per_cwnd_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.ss_inc_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.eval_fullness_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.can_send_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.is_next_cell_sendme_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.data_sent_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.data_received_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.release_acked_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.steady_step_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.slow_start_pair_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.slow_start_step_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.reset_counters_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.note_channel_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.update_bdp_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.update_block_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.sendme_received_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.next_item_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.peek_keyword_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.text_since_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.authcert_parse_signed
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.authcert_parse_verify_correct
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.parse_document_signed
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.next_arg_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.args_next_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.cnext_item_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.router_status_r_text
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.consensus_parse_kas
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.separators_end_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.separator_from_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.keyword_ok_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.tag_ok_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.starts_with_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.object_data_ok_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.items_new_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.items_object_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.items_item_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionNetdoc.next_item_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowCc.rtt_update_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowCc.new_inv
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowCc.data_sent_inv
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowCc.sendme_received_inv
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowCc.data_received_inv
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowVegas.update_bdp_running
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.flag_bit_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.flags_argument_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.each_arg_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.flag_bits_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.split_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.param_values_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.weight_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.router_status_weight
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.router_status_section
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.router_status_flags
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.router_status_version
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.remaining_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.ranges_piece_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.version_mask_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.entries_piece_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.protocols_parse_tc
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.consensus_protocols_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.check_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.router_status_protocols
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.parse_socket
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.router_status_addresses
+#print axioms AnonRpcTor.Proofs.Dir.split_spec
+#print axioms AnonRpcTor.Proofs.Dir.param_values_ok
+#print axioms AnonRpcTor.Proofs.Dir.weight_ok
+#print axioms AnonRpcTor.Proofs.Dir.router_status_weight
+#print axioms AnonRpcTor.Proofs.Dir.u32_from_str_ok
+#print axioms AnonRpcTor.Proofs.Dir.u32_from_str_err
+#print axioms AnonRpcTor.Proofs.Dir.router_status_section
+#print axioms AnonRpcTor.Proofs.Dir.router_status_flags
+#print axioms AnonRpcTor.Proofs.Dir.router_status_version
+#print axioms AnonRpcTor.Proofs.Dir.remaining_spec
+#print axioms AnonRpcTor.Proofs.Dir.ranges_piece_spec
+#print axioms AnonRpcTor.Proofs.Dir.version_mask_ok
+#print axioms AnonRpcTor.Proofs.Dir.entries_piece_spec
+#print axioms AnonRpcTor.Proofs.Dir.protocols_parse_tc
+#print axioms AnonRpcTor.Proofs.Dir.consensus_protocols_ok
+#print axioms AnonRpcTor.Proofs.Dir.check_ok
+#print axioms AnonRpcTor.Proofs.Dir.router_status_protocols
+#print axioms AnonRpcTor.Proofs.Dir.parse_socket
+#print axioms AnonRpcTor.Proofs.Dir.readSocket_iff
+#print axioms AnonRpcTor.Proofs.Dir.readGroups_ok
+#print axioms AnonRpcTor.Proofs.Dir.readGroups_of
+#print axioms AnonRpcTor.Proofs.Dir.readIpv4_ok
+#print axioms AnonRpcTor.Proofs.Dir.readIpv4_of
+#print axioms AnonRpcTor.Proofs.Dir.readIpv6_ok
+#print axioms AnonRpcTor.Proofs.Dir.readIpv6_of
+#print axioms AnonRpcTor.Proofs.Dir.router_status_addresses

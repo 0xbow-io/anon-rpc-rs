@@ -1,9 +1,9 @@
 /-
-aes-gcm's i686 theorems in the form of the host's whose premises they drop. On i686
-`Ctr11::new`, `Ctr15::new` and `Aes128Dec::new` key the bitsliced engine, the
-only one, and `Uhf::new` keys GHASH for every `N`, so aes-gcm proves them with no premise
-(`AesGcm.CtrI686`, `AesGcm.Cgo.I686`). The host's premises stand here unused, `cpuHasAes = true` over
-`cpuHasAes`, which is `true`, so the theorems carried from the host take no premise about the CPU.
+aes-gcm's i686 theorems in the form of the host's whose premises they drop. On i686 `Ctr11::new`,
+`Ctr15::new` and `Aes128Dec::new` key the bitsliced engine, the only one, and `Uhf::new` keys GHASH
+for every `N`, so aes-gcm proves them with no premise (`AesGcm.CtrI686`, `AesGcm.Cgo.I686`). The
+host's premises stand here unused, `cpuHasAes = true` over `cpuHasAes`, which is `true`, so the
+theorems carried from the host take no premise about the CPU.
 -/
 import AnonRpcTor.I686.Transport
 import AesGcm.Proofs.CtrI686

@@ -1,10 +1,11 @@
 /-
 The types the I686 extraction leaves external. `check.sh` fails when the extraction needs any other.
-- aes-gcm's block ciphers, counter mode and POLYVAL, and ecc-25519's `EdwardsPoint`, are those crates'
-  I686 extractions', bound here under the names the code uses.
+- aes-gcm's block ciphers, counter mode and POLYVAL, and ecc-25519's `EdwardsPoint`, are those
+  crates' I686 extractions', bound here under the names the code uses.
 - ecc-field's DIT guard on a target without DIT is the unit type, as the host's is.
 - Every other name resolves, inside the namespace `anon_rpc_tor.i686`, to the host extraction's
-  declaration (`AnonRpcTor.TypesExternal`): the other crates' I686 extractions share the host's types.
+  declaration (`AnonRpcTor.TypesExternal`): the other crates' I686 extractions share the host's
+  types.
 -/
 module
 public import Aeneas

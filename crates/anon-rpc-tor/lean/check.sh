@@ -344,7 +344,7 @@ readonly RELATIVE_SOURCES=true
 # functions to that crate's Android extraction; every other name resolves to the host's.
 # AnonRpcTor/Android/Proofs/Carried.lean carries the host's proofs (TlsTarget.carryOver). sha1's
 # default `std` feature needs `std`, so cargo builds it from rust-src too.
-readonly EXTRACTIONS=(Android X86 Armv7 I686)
+readonly EXTRACTIONS=(Android X86 Armv7 I686 Wasm32)
 readonly Android_TARGET=aarch64-linux-android
 readonly Android_BUILD_STD=core,alloc,std
 readonly Android_START_FROM=("${START_FROM[@]}")
@@ -478,6 +478,23 @@ readonly I686_HOST_TYPES
 readonly I686_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]/dit_state/no_dit}")
 I686_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]/dit_state/no_dit}")
 readonly I686_EXTERNAL_FUNS=("${I686_EXTERNAL_FUNS[@]/radix51/radix25}")
+
+# The Wasm32 extraction (wasm32-unknown-unknown): the host's code, but for ecc-field's DIT
+# guard, the one for a target without DIT (`no_dit`), and ecc-25519's 32-bit field (`radix25`).
+# Every library is its own Wasm32 extraction (AnonRpcTor/Wasm32/TypesExternal.lean and
+# FunsExternal.lean).
+readonly Wasm32_TARGET=wasm32-unknown-unknown
+readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
+readonly Wasm32_START_FROM=("${START_FROM[@]}")
+readonly Wasm32_CHARON_ARGS=("${CHARON_ARGS[@]}")
+Wasm32_HOST_TYPES=()
+for type in "${Android_HOST_TYPES[@]}"; do
+  [[ "$type" == cgo.Et || "$type" == ecc_25519.field.FieldElement ]] || Wasm32_HOST_TYPES+=("$type")
+done
+readonly Wasm32_HOST_TYPES
+readonly Wasm32_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]/dit_state/no_dit}")
+Wasm32_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]/dit_state/no_dit}")
+readonly Wasm32_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]/radix51/radix25}")
 
 # Parity.lean runs the Lean models of the code Aeneas can't extract on parity/vectors.txt;
 # tests/lean_parity runs the crate on the same vectors. parity/dir.py, parity/link.py,

@@ -44,9 +44,9 @@ def premised : List Name :=
     `AesGcm.Cgo.Host.polyval_new_spec]
 
 /-- The items of aes-gcm that the extraction binds to the x86_64 build's (`check.sh`'s
-`X86_EXTERNAL_TYPES` and `X86_EXTERNAL_FUNS` among aes-gcm's): the block ciphers, counter mode and
-POLYVAL. The rest of aes-gcm that the host's proofs name, the AES rounds among it, is the
-standard's model, not code tor calls. -/
+`X86_EXTERNAL_TYPES` and `X86_EXTERNAL_FUNS` among aes-gcm's): the block ciphers,
+counter mode and POLYVAL. The rest of aes-gcm that the host's proofs name, the AES rounds among
+it, is the standard's model, not code tor calls. -/
 def bound : List Name :=
   [`block.Aes128Enc, `block.Aes128Dec, `ctr.Ctr, `polyval.Uhf, `block.Aes128Dec.decrypt,
     `block.Aes128Dec.new, `block.Aes128Enc.encrypt, `block.Aes128Enc.new, `ctr.Ctr.apply,
@@ -64,7 +64,8 @@ def theorems : List Name :=
 /-- aes-gcm's x86_64 counterpart of a host constant of that crate, if it has one. -/
 def aesGcm (n : Name) : Option Name :=
   if n == `aes_gcm.cpuHasAes then some `AnonRpcTor.X86.Lib.cpuHasAes
-  else if premised.contains n then some (`AnonRpcTor.X86.Lib ++ n.replacePrefix `AesGcm .anonymous)
+  else if premised.contains n then
+    some (`AnonRpcTor.X86.Lib ++ n.replacePrefix `AesGcm .anonymous)
   else if bound.any (`aes_gcm ++ · == n) then some (n.replacePrefix `aes_gcm `aes_gcm.x86)
   else if theorems.any (`AesGcm ++ · == n) then
     some ((n.replacePrefix `AesGcm.CtrHost `AesGcm.CtrX86).replacePrefix `AesGcm.Cgo.Host

@@ -37,6 +37,7 @@ import AnonRpcTor.Proofs.DirParse
 import AnonRpcTor.Proofs.DirRelay
 import AnonRpcTor.Proofs.DirSigned
 import AnonRpcTor.Proofs.DirVerify
+import AnonRpcTor.Proofs.DirAddr
 import AnonRpcTor.Proofs.Fast
 import AnonRpcTor.Proofs.FastFinish
 import AnonRpcTor.Proofs.Fenwick
@@ -543,3 +544,45 @@ set_option maxHeartbeats 4000000 in
 carry_over_tor_armv7
   AnonRpcTor.Proofs.Dir.words_unique
   AnonRpcTor.Proofs.Dir.asciiBounded_of_ascii
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.Dir.split_spec
+  AnonRpcTor.Proofs.Dir.param_values_ok
+  AnonRpcTor.Proofs.Dir.weight_ok
+  AnonRpcTor.Proofs.Dir.router_status_weight
+  AnonRpcTor.Proofs.Dir.u32_from_str_ok
+  AnonRpcTor.Proofs.Dir.u32_from_str_err
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.Dir.router_status_section
+  AnonRpcTor.Proofs.Dir.router_status_flags
+  AnonRpcTor.Proofs.Dir.router_status_version
+  AnonRpcTor.Proofs.Dir.remaining_spec
+  AnonRpcTor.Proofs.Dir.ranges_piece_spec
+  AnonRpcTor.Proofs.Dir.version_mask_ok
+  AnonRpcTor.Proofs.Dir.entries_piece_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.Dir.protocols_parse_tc
+  AnonRpcTor.Proofs.Dir.consensus_protocols_ok
+  AnonRpcTor.Proofs.Dir.check_ok
+  AnonRpcTor.Proofs.Dir.router_status_protocols
+  AnonRpcTor.Proofs.Dir.parse_socket
+  AnonRpcTor.Proofs.Dir.readSocket_iff
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.Dir.readGroups_ok
+  AnonRpcTor.Proofs.Dir.readGroups_of
+  AnonRpcTor.Proofs.Dir.readIpv4_ok
+  AnonRpcTor.Proofs.Dir.readIpv4_of
+  AnonRpcTor.Proofs.Dir.readIpv6_ok
+  AnonRpcTor.Proofs.Dir.readIpv6_of
+  AnonRpcTor.Proofs.Dir.router_status_addresses

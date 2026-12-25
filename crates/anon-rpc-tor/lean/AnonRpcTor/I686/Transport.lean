@@ -3,16 +3,16 @@
 `TlsTarget.carryOver`.
 
 The two extractions are the same definitions under the namespaces `anon_rpc_tor` and
-`anon_rpc_tor.i686`, but for ecc-field's DIT guard, which i686 compiles as `no_dit` (`noDit`).
-Each primitive is its crate's i686 extraction, and stands for the host's by its package's own
-theorems for the target:
+`anon_rpc_tor.i686`, but for ecc-field's DIT guard, which i686 compiles as `no_dit` (`noDit`). Each
+primitive is its crate's i686 extraction, and stands for the host's by its package's own theorems
+for the target:
 
-- sha1, sha2-hmac, keccak-kmac and x509-verify prove their functions equal to the host's, so
-  their theorems are cast along those equations; sha2-hmac's SHA-256 instance is lawful by its own
-  theorem for i686.
-- rsa-verify, ecc-25519, ed25519 and x25519 carry their proofs over, so their target's theorems
-  are found under the names their transports give them. ecc-25519's field is the 32-bit one
-  (`radix25`), and so is the extraction's own `ecc_25519::field::FieldElement`.
+- sha1, sha2-hmac, keccak-kmac and x509-verify prove their functions equal to the host's, so their
+  theorems are cast along those equations; sha2-hmac's SHA-256 instance is lawful by its own theorem
+  for i686.
+- rsa-verify, ecc-25519, ed25519 and x25519 carry their proofs over, so their target's theorems are
+  found under the names their transports give them. ecc-25519's field is the 32-bit one (`radix25`),
+  and so is the extraction's own `ecc_25519::field::FieldElement`.
 - aes-gcm proves its block ciphers, counter mode and POLYVAL of the i686 build under the host's
   names (`AesGcm.CtrI686`, `AesGcm.Cgo.I686`). Those take no premise about the CPU, so the host's
   premise `cpuHasAes = true` carries over to `cpuHasAes = true` of `AnonRpcTor.I686.Lib.cpuHasAes`,
@@ -33,7 +33,8 @@ namespace AnonRpcTor.I686.Transport
 /-- Whether a module has a target's code or proofs, or is a transport. -/
 def isTargetSpecific (m : Name) : Bool :=
   m.components.any fun c =>
-    ["Android", "I686", "Wasm32", "Simd128", "Armv7", "I686", "Carry"].any (c.toString.startsWith ·)
+    ["Android", "X86", "Wasm32", "Simd128", "Armv7", "I686",
+      "Carry"].any (c.toString.startsWith ·)
 
 /-- `n` with the namespace `h` in front replaced by `t`, if `n` is in `h`. -/
 def swap (h t n : Name) : Option Name :=
@@ -46,9 +47,9 @@ def premised : List Name :=
     `AesGcm.Cgo.Host.polyval_new_spec]
 
 /-- The items of aes-gcm that the extraction binds to the i686 build's (`check.sh`'s
-`I686_EXTERNAL_TYPES` and `I686_EXTERNAL_FUNS` among aes-gcm's): the block ciphers, counter mode and
-POLYVAL. The rest of aes-gcm that the host's proofs name, the AES rounds among it, is the
-standard's model, not code tor calls. -/
+`I686_EXTERNAL_TYPES` and `I686_EXTERNAL_FUNS` among aes-gcm's): the block ciphers,
+counter mode and POLYVAL. The rest of aes-gcm that the host's proofs name, the AES rounds among
+it, is the standard's model, not code tor calls. -/
 def bound : List Name :=
   [`block.Aes128Enc, `block.Aes128Dec, `ctr.Ctr, `polyval.Uhf, `block.Aes128Dec.decrypt,
     `block.Aes128Dec.new, `block.Aes128Enc.encrypt, `block.Aes128Enc.new, `ctr.Ctr.apply,
@@ -66,7 +67,8 @@ def theorems : List Name :=
 /-- aes-gcm's i686 counterpart of a host constant of that crate, if it has one. -/
 def aesGcm (n : Name) : Option Name :=
   if n == `aes_gcm.cpuHasAes then some `AnonRpcTor.I686.Lib.cpuHasAes
-  else if premised.contains n then some (`AnonRpcTor.I686.Lib ++ n.replacePrefix `AesGcm .anonymous)
+  else if premised.contains n then
+    some (`AnonRpcTor.I686.Lib ++ n.replacePrefix `AesGcm .anonymous)
   else if bound.any (`aes_gcm ++ · == n) then some (n.replacePrefix `aes_gcm `aes_gcm.i686)
   else if theorems.any (`AesGcm ++ · == n) then
     some ((n.replacePrefix `AesGcm.CtrHost `AesGcm.CtrI686).replacePrefix `AesGcm.Cgo.Host
