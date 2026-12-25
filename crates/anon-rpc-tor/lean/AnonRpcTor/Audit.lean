@@ -7,26 +7,50 @@ is a visible change.
 -/
 import AnonRpcTor.Proofs.Cbt
 import AnonRpcTor.Proofs.Cell
+import AnonRpcTor.Proofs.CgoBytes
+import AnonRpcTor.Proofs.CgoClient
+import AnonRpcTor.Proofs.CgoEt
+import AnonRpcTor.Proofs.CgoHost
+import AnonRpcTor.Proofs.CgoLayer
+import AnonRpcTor.Proofs.CgoPrf
+import AnonRpcTor.Proofs.CgoPrims
+import AnonRpcTor.Proofs.CgoSetup
+import AnonRpcTor.Proofs.CgoSplit
+import AnonRpcTor.Proofs.CgoUiv
 import AnonRpcTor.Proofs.Crypt
 import AnonRpcTor.Proofs.DirClient
 import AnonRpcTor.Proofs.Fenwick
+import AnonRpcTor.Proofs.HsLayer
+import AnonRpcTor.Proofs.HsLayerSha3
+import AnonRpcTor.Proofs.HsLayerSponge
 import AnonRpcTor.Proofs.Lex
 import AnonRpcTor.Proofs.Link
 import AnonRpcTor.Proofs.Octets
 import AnonRpcTor.Proofs.Relay
+import AnonRpcTor.Proofs.Tor1Client
+import AnonRpcTor.Proofs.Tor1Examples
+import AnonRpcTor.Proofs.Tor1Loops
+import AnonRpcTor.Proofs.Tor1Mixed
+import AnonRpcTor.Proofs.Tor1Stack
+import AnonRpcTor.Proofs.Tor1Virtual
 import AnonRpcTor.Proofs.Weights
 import AnonRpcTor.Proofs.Wire
 import AnonRpcTor.Spec.Cbt
 import AnonRpcTor.Spec.Cell
+import AnonRpcTor.Spec.Cgo
 import AnonRpcTor.Spec.Crypt
 import AnonRpcTor.Spec.DirClient
 import AnonRpcTor.Spec.Fenwick
+import AnonRpcTor.Spec.HsLayer
 import AnonRpcTor.Spec.Lex
 import AnonRpcTor.Spec.Link
 import AnonRpcTor.Spec.Octets
 import AnonRpcTor.Spec.Params
 import AnonRpcTor.Spec.Relay
 import AnonRpcTor.Spec.State
+import AnonRpcTor.Spec.Tor1Mixed
+import AnonRpcTor.Spec.Tor1Stack
+import AnonRpcTor.Spec.Tor1Virtual
 import AnonRpcTor.Spec.Weights
 open Lean Elab Command
 
@@ -142,3 +166,19 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.versions_body_spec
 #print axioms AnonRpcTor.Spec.Link.readCert_writeCert
 #print axioms AnonRpcTor.Spec.Params.fromPairs_inRange
+#print axioms AnonRpcTor.Proofs.Tor1Client.encrypt_spec
+#print axioms AnonRpcTor.Proofs.Tor1Client.decrypt_spec
+#print axioms AnonRpcTor.Proofs.Tor1Stack.encrypt_spec
+#print axioms AnonRpcTor.Proofs.Tor1Stack.decrypt_spec
+#print axioms AnonRpcTor.Proofs.HsSha3.new_spec
+#print axioms AnonRpcTor.Proofs.HsSha3.originate_spec
+#print axioms AnonRpcTor.Proofs.HsSha3.decrypt_spec
+#print axioms AnonRpcTor.Proofs.Tor1Virtual.encrypt_spec
+#print axioms AnonRpcTor.Proofs.Tor1Virtual.decrypt_spec
+#print axioms AnonRpcTor.Cgo.Host.externals
+#print axioms AnonRpcTor.Cgo.client_encrypt_cgo
+#print axioms AnonRpcTor.Cgo.client_decrypt_cgo
+#print axioms AnonRpcTor.Cgo.client_encrypt_mixed
+#print axioms AnonRpcTor.Cgo.client_decrypt_mixed
+#print axioms AnonRpcTor.Cgo.push_cgo_hop_spec
+#print axioms AnonRpcTor.Cgo.cgo_hop_setup_spec
