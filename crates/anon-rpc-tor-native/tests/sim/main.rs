@@ -4,6 +4,7 @@ mod disk;
 mod plan;
 mod relays;
 mod run;
+mod storage;
 mod upgrade;
 mod upload;
 mod verdict;
@@ -13,6 +14,7 @@ use anon_rpc_tor_native::sim::CANARIES;
 use crate::close::{CLOSE_SEEDS, close_checks};
 use crate::plan::{Fault, GROUPS, Plan, burst, plan, refresh_plan, refusing, shrink_steps};
 use crate::run::{Opened, Outcome, run};
+use crate::storage::{STORAGE_SEEDS, storage_checks};
 use crate::upload::{UPLOAD_SEEDS, upload_checks};
 use crate::verdict::{Verdict, refused_before_connected, verdict};
 
@@ -226,6 +228,13 @@ fn every_canary_is_caught() {
             .or_else(|| {
                 CLOSE_SEEDS.iter().find_map(|&seed| {
                     close_checks(seed, Some(canary.name))
+                        .err()
+                        .map(|reason| (seed, reason))
+                })
+            })
+            .or_else(|| {
+                STORAGE_SEEDS.iter().find_map(|&seed| {
+                    storage_checks(seed, Some(canary.name))
                         .err()
                         .map(|reason| (seed, reason))
                 })

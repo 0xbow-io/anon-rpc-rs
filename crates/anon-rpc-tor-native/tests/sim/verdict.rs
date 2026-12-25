@@ -24,6 +24,7 @@ fn boot_kind(fault: Fault) -> Option<Kind> {
         Fault::ClockSkew => Some(Kind::ClockSkew),
         Fault::PermissionDenied => Some(Kind::FsPermissions),
         Fault::CorruptState => Some(Kind::PersistentStateCorrupted),
+        Fault::LockFails => Some(Kind::PersistentStateAccessFailed),
         _ => None,
     }
 }
@@ -377,7 +378,8 @@ fn check_spans(outcome: &Outcome) -> Result<(), String> {
 
 fn check_files(outcome: &Outcome) -> Result<(), String> {
     let files = &outcome.observed.files;
-    if !files.torn && files.map.keys().any(|(_, name)| name.starts_with('.')) {
+    let stuck = outcome.plan.fault == Fault::RemoveFails;
+    if !files.torn && !stuck && files.map.keys().any(|(_, name)| name.starts_with('.')) {
         return Err(String::from("a staging file outlived its store"));
     }
     let healthy = matches!(
@@ -388,6 +390,7 @@ fn check_files(outcome: &Outcome) -> Result<(), String> {
             | Fault::BlackHole { .. }
             | Fault::MuteRelay { .. }
             | Fault::CorruptState
+            | Fault::RemoveFails
     );
     if !booted(outcome) || !healthy {
         return Ok(());
@@ -432,7 +435,11 @@ fn check_build_times(outcome: &Outcome) -> Result<(), String> {
 }
 
 fn check_full_disk(outcome: &Outcome) -> Result<(), String> {
-    if outcome.plan.fault != Fault::FullDisk || !booted(outcome) {
+    let refused = matches!(
+        outcome.plan.fault,
+        Fault::FullDisk | Fault::RenameFails | Fault::RemoveFails
+    );
+    if !refused || !booted(outcome) {
         return Ok(());
     }
     let reported = outcome

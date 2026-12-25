@@ -192,7 +192,12 @@ impl<T: Transport> Driver<T> {
                 Ok(())
             }
             Err(error) => {
-                self.span("storage", "store-failed", started_ms, &error.to_string());
+                let event = if sim_canary!(self.armed, "store-failure-unreported") {
+                    "store"
+                } else {
+                    "store-failed"
+                };
+                self.span("storage", event, started_ms, &error.to_string());
                 Err(storage_error(error, self.armed))
             }
         };

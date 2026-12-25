@@ -144,6 +144,9 @@ fn disk_fault(plan: &Plan) -> DiskFault {
         Fault::FullDisk => DiskFault::Full,
         Fault::PermissionDenied => DiskFault::PermissionDenied,
         Fault::TearGuards => DiskFault::TearGuards,
+        Fault::RenameFails => DiskFault::RenameFails,
+        Fault::RemoveFails => DiskFault::RemoveFails,
+        Fault::LockFails => DiskFault::LockFails,
         _ => DiskFault::None,
     }
 }

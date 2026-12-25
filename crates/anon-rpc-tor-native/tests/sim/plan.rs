@@ -27,6 +27,9 @@ pub enum Fault {
     ClockSkew,
     TearGuards,
     NoNetwork,
+    RenameFails,
+    RemoveFails,
+    LockFails,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
