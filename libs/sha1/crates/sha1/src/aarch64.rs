@@ -53,6 +53,10 @@ fn words(a: u32, b: u32, c: u32, d: u32) -> uint32x4_t {
     vreinterpretq_u32_p128(packed)
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`Sha1.kernel_spec` proves every index in bounds"
+)]
 #[target_feature(enable = "sha2,aes")]
 fn kernel(state: &mut [u32; 5], blocks: &[[u8; BLOCK_LEN]]) {
     let [first, second, third, fourth, mut e] = *state;
@@ -60,10 +64,12 @@ fn kernel(state: &mut [u32; 5], blocks: &[[u8; BLOCK_LEN]]) {
     for block in blocks {
         let (abcd_in, e_in) = (abcd, e);
         let (quarters, _) = block.as_chunks::<16>();
-        let mut m = [vdupq_n_u32(0); 4];
-        for (slot, quarter) in m.iter_mut().zip(quarters) {
-            *slot = big_endian_words(quarter);
-        }
+        let mut m = [
+            big_endian_words(&quarters[0]),
+            big_endian_words(&quarters[1]),
+            big_endian_words(&quarters[2]),
+            big_endian_words(&quarters[3]),
+        ];
         let [k0, k1, k2, k3] = K;
         (abcd, e) = quarter::<0>(abcd, e, &mut m, k0);
         (abcd, e) = quarter::<1>(abcd, e, &mut m, k1);
