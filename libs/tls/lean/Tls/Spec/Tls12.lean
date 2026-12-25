@@ -40,7 +40,8 @@ def prf (H : HashFunction) (secret : ByteArray) (label : String) (seed : ByteArr
 /-- Section 8.1: "The master secret is always exactly 48 bytes in length." -/
 def masterSecretLength : Nat := 48
 
-/-- Section 7.4.9: "verify_data_length ... defaults to 12". -/
+/-- Section 7.4.9: "Any cipher suite which does not explicitly specify verify_data_length has a
+verify_data_length equal to 12." -/
 def verifyDataLength : Nat := 12
 
 /-- RFC 7627 section 4: `master_secret = PRF(pre_master_secret, "extended master secret",
