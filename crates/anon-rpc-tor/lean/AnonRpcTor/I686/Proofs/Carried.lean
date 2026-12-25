@@ -128,6 +128,7 @@ import AnonRpcTor.Proofs.CcNegotiate
 import AnonRpcTor.Proofs.RttUpdate
 import AnonRpcTor.Proofs.FlowRejection
 import AnonRpcTor.Proofs.HsXorInto
+import AnonRpcTor.Proofs.HsNtorIntro
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -750,3 +751,33 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_tor_i686
   AnonRpcTor.Proofs.TextLen.text_len_loop_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.HsNtorIntro.start_spec
+  AnonRpcTor.Proofs.HsNtorIntro.public_key_spec
+  AnonRpcTor.Proofs.HsNtorIntro.intro_keys_spec
+  AnonRpcTor.Proofs.HsNtorIntro.encrypt_spec
+  AnonRpcTor.Proofs.HsNtorIntro.padded_len_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Cgo.originate_spec
+  AnonRpcTor.Cgo.encrypt_spec
+  AnonRpcTor.Cgo.decrypt_spec
+  AnonRpcTor.Cgo.relay_layer_new_spec
+  AnonRpcTor.Cgo.relay_decrypt_spec
+  AnonRpcTor.Cgo.relay_encrypt_spec
+  AnonRpcTor.Cgo.relay_originate_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Cgo.client_new_vrel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.client_new_spec

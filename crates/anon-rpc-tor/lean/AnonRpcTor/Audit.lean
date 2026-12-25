@@ -148,6 +148,7 @@ import AnonRpcTor.Proofs.RttUpdate
 import AnonRpcTor.Spec.Rejection
 import AnonRpcTor.Proofs.FlowRejection
 import AnonRpcTor.Proofs.HsXorInto
+import AnonRpcTor.Proofs.HsNtorIntro
 
 open Lean Elab Command
 
@@ -2063,3 +2064,87 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Armv7.Proofs.TextLen.text_len_loop_spec
 #print axioms AnonRpcTor.I686.Proofs.TextLen.text_len_loop_spec
 #print axioms AnonRpcTor.Wasm32.Proofs.TextLen.text_len_loop_spec
+#print axioms AnonRpcTor.Proofs.HsNtorIntro.start_spec
+#print axioms AnonRpcTor.Proofs.HsNtorIntro.public_key_spec
+#print axioms AnonRpcTor.Proofs.HsNtorIntro.intro_keys_spec
+#print axioms AnonRpcTor.Proofs.HsNtorIntro.encrypt_spec
+#print axioms AnonRpcTor.Proofs.HsNtorIntro.padded_len_spec
+#print axioms AnonRpcTor.X86.Proofs.HsNtorIntro.start_spec
+#print axioms AnonRpcTor.X86.Proofs.HsNtorIntro.public_key_spec
+#print axioms AnonRpcTor.X86.Proofs.HsNtorIntro.intro_keys_spec
+#print axioms AnonRpcTor.X86.Proofs.HsNtorIntro.encrypt_spec
+#print axioms AnonRpcTor.X86.Proofs.HsNtorIntro.padded_len_spec
+#print axioms AnonRpcTor.Armv7.Proofs.HsNtorIntro.start_spec
+#print axioms AnonRpcTor.Armv7.Proofs.HsNtorIntro.public_key_spec
+#print axioms AnonRpcTor.Armv7.Proofs.HsNtorIntro.intro_keys_spec
+#print axioms AnonRpcTor.Armv7.Proofs.HsNtorIntro.encrypt_spec
+#print axioms AnonRpcTor.Armv7.Proofs.HsNtorIntro.padded_len_spec
+#print axioms AnonRpcTor.I686.Proofs.HsNtorIntro.start_spec
+#print axioms AnonRpcTor.I686.Proofs.HsNtorIntro.public_key_spec
+#print axioms AnonRpcTor.I686.Proofs.HsNtorIntro.intro_keys_spec
+#print axioms AnonRpcTor.I686.Proofs.HsNtorIntro.encrypt_spec
+#print axioms AnonRpcTor.I686.Proofs.HsNtorIntro.padded_len_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsNtorIntro.start_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsNtorIntro.public_key_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsNtorIntro.intro_keys_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsNtorIntro.encrypt_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsNtorIntro.padded_len_spec
+#print axioms AnonRpcTor.Android.Proofs.HsNtorIntro.start_spec
+#print axioms AnonRpcTor.Android.Proofs.HsNtorIntro.public_key_spec
+#print axioms AnonRpcTor.Android.Proofs.HsNtorIntro.intro_keys_spec
+#print axioms AnonRpcTor.Android.Proofs.HsNtorIntro.encrypt_spec
+#print axioms AnonRpcTor.Android.Proofs.HsNtorIntro.padded_len_spec
+#print axioms AnonRpcTor.Cgo.originate_spec
+#print axioms AnonRpcTor.Cgo.encrypt_spec
+#print axioms AnonRpcTor.Cgo.decrypt_spec
+#print axioms AnonRpcTor.Cgo.relay_layer_new_spec
+#print axioms AnonRpcTor.Cgo.relay_decrypt_spec
+#print axioms AnonRpcTor.Cgo.relay_encrypt_spec
+#print axioms AnonRpcTor.Cgo.relay_originate_spec
+#print axioms AnonRpcTor.X86.Cgo.originate_spec
+#print axioms AnonRpcTor.X86.Cgo.encrypt_spec
+#print axioms AnonRpcTor.X86.Cgo.decrypt_spec
+#print axioms AnonRpcTor.X86.Cgo.relay_layer_new_spec
+#print axioms AnonRpcTor.X86.Cgo.relay_decrypt_spec
+#print axioms AnonRpcTor.X86.Cgo.relay_encrypt_spec
+#print axioms AnonRpcTor.X86.Cgo.relay_originate_spec
+#print axioms AnonRpcTor.Armv7.Cgo.originate_spec
+#print axioms AnonRpcTor.Armv7.Cgo.encrypt_spec
+#print axioms AnonRpcTor.Armv7.Cgo.decrypt_spec
+#print axioms AnonRpcTor.Armv7.Cgo.relay_layer_new_spec
+#print axioms AnonRpcTor.Armv7.Cgo.relay_decrypt_spec
+#print axioms AnonRpcTor.Armv7.Cgo.relay_encrypt_spec
+#print axioms AnonRpcTor.Armv7.Cgo.relay_originate_spec
+#print axioms AnonRpcTor.I686.Cgo.originate_spec
+#print axioms AnonRpcTor.I686.Cgo.encrypt_spec
+#print axioms AnonRpcTor.I686.Cgo.decrypt_spec
+#print axioms AnonRpcTor.I686.Cgo.relay_layer_new_spec
+#print axioms AnonRpcTor.I686.Cgo.relay_decrypt_spec
+#print axioms AnonRpcTor.I686.Cgo.relay_encrypt_spec
+#print axioms AnonRpcTor.I686.Cgo.relay_originate_spec
+#print axioms AnonRpcTor.Wasm32.Cgo.originate_spec
+#print axioms AnonRpcTor.Wasm32.Cgo.encrypt_spec
+#print axioms AnonRpcTor.Wasm32.Cgo.decrypt_spec
+#print axioms AnonRpcTor.Wasm32.Cgo.relay_layer_new_spec
+#print axioms AnonRpcTor.Wasm32.Cgo.relay_decrypt_spec
+#print axioms AnonRpcTor.Wasm32.Cgo.relay_encrypt_spec
+#print axioms AnonRpcTor.Wasm32.Cgo.relay_originate_spec
+#print axioms AnonRpcTor.Cgo.client_new_vrel
+#print axioms AnonRpcTor.X86.Cgo.client_new_vrel
+#print axioms AnonRpcTor.Armv7.Cgo.client_new_vrel
+#print axioms AnonRpcTor.I686.Cgo.client_new_vrel
+#print axioms AnonRpcTor.Wasm32.Cgo.client_new_vrel
+#print axioms AnonRpcTor.Proofs.client_new_spec
+#print axioms AnonRpcTor.X86.Proofs.client_new_spec
+#print axioms AnonRpcTor.Armv7.Proofs.client_new_spec
+#print axioms AnonRpcTor.I686.Proofs.client_new_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.client_new_spec
+#print axioms AnonRpcTor.Android.Cgo.originate_spec
+#print axioms AnonRpcTor.Android.Cgo.encrypt_spec
+#print axioms AnonRpcTor.Android.Cgo.decrypt_spec
+#print axioms AnonRpcTor.Android.Cgo.relay_layer_new_spec
+#print axioms AnonRpcTor.Android.Cgo.relay_decrypt_spec
+#print axioms AnonRpcTor.Android.Cgo.relay_encrypt_spec
+#print axioms AnonRpcTor.Android.Cgo.relay_originate_spec
+#print axioms AnonRpcTor.Android.Cgo.client_new_vrel
+#print axioms AnonRpcTor.Android.Proofs.client_new_spec

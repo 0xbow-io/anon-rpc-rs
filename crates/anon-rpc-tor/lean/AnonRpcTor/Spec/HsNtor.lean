@@ -11,8 +11,15 @@ section 3.3).
   `info = m_hsexpand | N_hs_subcred` and
   `hs_keys = SHAKE256(intro_secret_hs_input | t_hsenc | info, S_KEY_LEN + MAC_LEN)`: `ENC_KEY`
   the first 32 octets, `MAC_KEY` the next 32.
-- The INTRODUCE1 encrypted section is `X | ENCRYPTED_DATA | MAC`, with
-  `MAC = MAC(MAC_KEY, header | X | ENCRYPTED_DATA)`.
+- `x, X = KEYGEN()`: `X = EXP(9, x)`, X25519 of the base point (RFC 7748 section 6.1).
+- The INTRODUCE1 encrypted section is `CLIENT_PK | ENCRYPTED_DATA | MAC`, with `CLIENT_PK = X`,
+  `ENCRYPTED_DATA` the plaintext encrypted with the stream cipher under `ENC_KEY` (AES-256 in
+  counter mode from an all-zero IV, a parameter here as in `Spec.HsLayer`) and
+  `MAC = MAC(MAC_KEY, header | X | ENCRYPTED_DATA)`, `header` the message from `LEGACY_KEY_ID`
+  through the extensions.
+- The INTRODUCE1 body "SHOULD be padded up to 490 bytes, but MUST NOT be more than 490 bytes":
+  the plaintext's padded length for a header is 490 less the header and the 64 octets of `X` and
+  `MAC`, and none when that is negative.
 - The service answers `Y | AUTH`. With `rend_secret_hs_input = EXP(Y,x) | EXP(B,x) | AUTH_KEY |
   B | X | Y | PROTOID`, `NTOR_KEY_SEED = MAC(rend_secret_hs_input, t_hsenc)`,
   `verify = MAC(rend_secret_hs_input, t_hsverify)` and
@@ -26,6 +33,7 @@ import Keccak.Spec.Bytes
 import Ecc.Spec.Montgomery
 import AnonRpcTor.Spec.Hex
 import AnonRpcTor.Spec.Octets
+import AnonRpcTor.Spec.Crypt
 
 namespace AnonRpcTor.Spec.HsNtor
 
@@ -68,6 +76,40 @@ instance (s : Octets) : Decidable (contributory s) := by unfold contributory; in
 def introKeys (x X authKey B subcred : Octets) : Octets × Octets :=
   let k := shake (EXP B x ++ authKey ++ X ++ B ++ PROTOID ++ t_hsenc ++ m_hsexpand ++ subcred) 64
   (k.take 32, k.drop 32)
+
+/-- `X` for the client's secret `x`: `EXP(9, x)`. -/
+def keygen (x : Octets) : Octets := Ecc.Spec.X25519.x25519Base x
+
+/-- The stream cipher's encryption of `data` under `key` from the start of the keystream `ks key`,
+octet `i` added to octet `i` of the data. -/
+def streamXor (ks : List Nat → Nat → Nat) (key data : Octets) : Octets :=
+  (Tor1.xorFrom (ks (key.map UInt8.toNat)) 0 (data.map UInt8.toNat)).map UInt8.ofNat
+
+/-- The INTRODUCE1 encrypted section `X | ENCRYPTED_DATA | MAC` for the client's `x`, `X`,
+`AUTH_KEY`, `B`, `N_hs_subcred`, the message's header and the plaintext, under the stream
+cipher `ks`. -/
+def encryptedSection (ks : List Nat → Nat → Nat) (x X authKey B subcred header plaintext : Octets) :
+    Octets :=
+  let keys := introKeys x X authKey B subcred
+  let C := streamXor ks keys.1 plaintext
+  X ++ C ++ MAC keys.2 (header ++ X ++ C)
+
+/-- The most an INTRODUCE1 body may hold. -/
+def introduce1Max : Nat := 490
+
+/-- The padded plaintext length for a header of `headerLen` octets: what brings the body to
+`introduce1Max`, past `X` and `MAC`. -/
+def paddedLen (headerLen : Nat) : Nat := introduce1Max - (headerLen + 32 + 32)
+
+theorem streamXor_length (ks : List Nat → Nat → Nat) (key data : Octets) :
+    (streamXor ks key data).length = data.length := by
+  unfold streamXor
+  suffices h : ∀ (f : Nat → Nat) p (l : List Nat), (Tor1.xorFrom f p l).length = l.length by
+    simp [h]
+  intro f p l
+  induction l generalizing p with
+  | nil => rfl
+  | cons x l ih => simp [Tor1.xorFrom, ih]
 
 /-- `rend_secret_hs_input`. -/
 def rendSecret (x X authKey B Y : Octets) : Octets :=
