@@ -49,25 +49,18 @@ pub fn additional_data(seq: u64, t: u8, version: u16, len: usize) -> [u8; AAD_LE
 impl<K: RecordKey> Protection12<K> {
     pub fn new<P: Provider<RecordKey = K>>(
         p: &P,
-        suite: CipherSuite12,
+        cs: CipherSuite12,
         key: &[u8],
         fixed_iv: &[u8],
         explicit_nonce_base: &[u8],
     ) -> Result<Self, Error> {
+        assert!(key.len() == cs.aead().key_len(), "the suite's key length");
+        assert!(fixed_iv.len() == cs.fixed_iv_len(), "the suite's IV length");
         assert!(
-            key.len() == suite.aead().key_len(),
-            "the suite's key length"
-        );
-        assert!(
-            fixed_iv.len() == suite.fixed_iv_len(),
-            "the suite's IV length"
-        );
-        assert!(
-            explicit_nonce_base.is_empty()
-                || explicit_nonce_base.len() == suite.explicit_nonce_len(),
+            explicit_nonce_base.is_empty() || explicit_nonce_base.len() == cs.explicit_nonce_len(),
             "the suite's explicit nonce length"
         );
-        let Ok(key) = p.record_key(suite.aead(), key) else {
+        let Ok(key) = p.record_key(cs.aead(), key) else {
             return Err(Error::Provider);
         };
         let mut iv = [0u8; IV_LEN];
@@ -77,7 +70,7 @@ impl<K: RecordKey> Protection12<K> {
         Ok(Self {
             key,
             iv,
-            explicit: suite.explicit_nonce_len() == EXPLICIT_NONCE_LEN,
+            explicit: cs.explicit_nonce_len() == EXPLICIT_NONCE_LEN,
             seq: 0,
             exhausted: false,
         })
@@ -156,9 +149,10 @@ impl<K: RecordKey> Protection12<K> {
         if self.key.seal(&nonce, &aad, content, &mut tag).is_err() {
             return Err(Error::Provider);
         }
-        tail.get_mut(..TAG_LEN)
-            .ok_or(Error::Provider)?
-            .copy_from_slice(&tag);
+        let Some(tag_out) = tail.get_mut(..TAG_LEN) else {
+            return Err(Error::Provider);
+        };
+        tag_out.copy_from_slice(&tag);
         Ok(total)
     }
 

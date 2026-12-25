@@ -188,7 +188,7 @@ impl<P: Provider> Connection12<P> {
         self.out.resize(at + HEADER_LEN + ex, 0);
         self.out.extend_from_slice(content);
         self.out.resize(at + total, 0);
-        let record = self.out.get_mut(at..).unwrap_or_default();
+        let (_, record) = self.out.split_at_mut(at);
         match w.seal(t, record, content.len()) {
             Ok(n) => {
                 assert!(n == total, "the record has the length sized for it");
@@ -238,7 +238,8 @@ impl<P: Provider> Connection12<P> {
             .rx
             .get(self.plain_at..self.plain_at + n)
             .unwrap_or_default();
-        out.get_mut(..n).unwrap_or_default().copy_from_slice(src);
+        let (dst, _) = out.split_at_mut(n);
+        dst.copy_from_slice(src);
         self.plain_at += n;
         if self.plain_at == self.plain_end {
             self.rx.clear();

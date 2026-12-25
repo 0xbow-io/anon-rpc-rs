@@ -31,8 +31,8 @@ use crate::verify::{self, Authenticator};
 const CCS_RECORD: [u8; 6] = [20, 3, 3, 0, 1, 1];
 const _: () = assert!(ecdhe_groups() <= MAX_GROUPS_12);
 
-const fn ecdhe(group: NamedGroup) -> bool {
-    group.parts().mlkem.is_none()
+const fn ecdhe(g: NamedGroup) -> bool {
+    g.parts().mlkem.is_none()
 }
 
 #[expect(
@@ -277,10 +277,10 @@ fn retried<P: Provider, V: Authenticator<P>>(
     let hrr = messages::decode_server_hello(msg.get(4..).unwrap_or_default())?;
     let mut offer = h.drawn.offer;
     let req = checks::check_hello_retry_request(&hs_resume::offer(&offer), &hrr)?;
-    let Some(suite) = CipherSuite::from_code(req.cipher_suite) else {
+    let Some(chosen) = CipherSuite::from_code(req.cipher_suite) else {
         return Err(Error::illegal(Reason::CipherSuite));
     };
-    let mut running = transcript::after_retry(env.p, suite.hash(), &h.first, msg);
+    let mut running = transcript::after_retry(env.p, chosen.hash(), &h.first, msg);
     let suites = h.offer_12.suites();
     let mut fresh = [0u8; MAX_CLIENT_SHARE];
     let (second, shares) = if let Some(code) = req.group {

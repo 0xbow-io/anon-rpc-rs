@@ -370,10 +370,10 @@ pub(crate) fn server_key_exchange<P: PrfProvider, V: Authenticator<P>>(
         return Err(unexpected());
     };
     let ske = m12::decode_server_key_exchange(body)?;
-    let Some(group) = NamedGroup::from_code(ske.group) else {
+    let Some(named) = NamedGroup::from_code(ske.group) else {
         return Err(illegal(Reason::KeyShareGroup));
     };
-    if !offer.groups().contains(&ske.group) || group.parts().mlkem.is_some() {
+    if !offer.groups().contains(&ske.group) || named.parts().mlkem.is_some() {
         return Err(illegal(Reason::KeyShareGroup));
     }
     let chain = Chain::new(&s.certificate, &s.spans);
@@ -395,17 +395,17 @@ pub(crate) fn server_key_exchange<P: PrfProvider, V: Authenticator<P>>(
         ));
     }
     b.transcript.update(msg);
-    agree(env.p, b, group, ske.point)
+    agree(env.p, b, named, ske.point)
 }
 
 fn agree<P: PrfProvider>(
     p: &P,
     base: Base<P>,
-    group: NamedGroup,
+    named: NamedGroup,
     point: &[u8],
 ) -> Result<State12<P>, Error> {
     let mut drawn = [0u8; MAX_CLIENT_SHARE];
-    let (share, public_len) = KeyShare::generate(p, group, &mut drawn)?;
+    let (share, public_len) = KeyShare::generate(p, named, &mut drawn)?;
     assert!(
         public_len <= MAX_ECDHE_SHARE,
         "an ECDHE share fits its field"
@@ -419,7 +419,7 @@ fn agree<P: PrfProvider>(
     pre_master.len = share.agree(point, &mut pre_master.bytes)?;
     Ok(State12::WaitDoneOrRequest(WaitDone {
         base,
-        group,
+        group: named,
         public,
         public_len,
         pre_master,
@@ -522,7 +522,9 @@ fn key_block<P: PrfProvider>(
         suite: b.suite,
     };
     let len = b.suite.key_block_len();
-    let out = keys.bytes.get_mut(..len).ok_or(Error::Provider)?;
+    let Some(out) = keys.bytes.get_mut(..len) else {
+        return Err(Error::Provider);
+    };
     let derived = prf::key_block(
         p,
         b.suite.hash(),

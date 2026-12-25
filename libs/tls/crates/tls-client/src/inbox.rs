@@ -60,15 +60,18 @@ fn peek_version(body: &[u8]) -> Version {
     let mut version = Version::Tls12;
     // Bound: each pass consumes at least four octets of a block of at most 65535, or ends the loop.
     while matches!(version, Version::Tls12) && !br.is_empty() {
-        let seen = match br.u16() {
-            Ok(t) => br.vector(2, 0, 0xffff).is_err() || t == E::SUPPORTED_VERSIONS,
-            Err(_) => true,
-        };
-        if seen {
+        if found(&mut br) {
             version = Version::Tls13;
         }
     }
     version
+}
+
+fn found(br: &mut Reader<'_>) -> bool {
+    match br.u16() {
+        Ok(t) => br.vector(2, 0, 0xffff).is_err() || t == E::SUPPORTED_VERSIONS,
+        Err(_) => true,
+    }
 }
 
 pub(crate) fn first_message(hs: &[u8]) -> Result<Option<&[u8]>, Error> {

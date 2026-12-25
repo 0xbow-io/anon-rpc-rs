@@ -170,13 +170,8 @@ pub fn to_tls13_certificate(body: &[u8]) -> Result<Vec<u8>, Error> {
 
 fn u24(n: usize) -> [u8; 3] {
     assert!(n <= 0x00ff_ffff, "a 24-bit length");
-    let b = n.to_be_bytes();
-    let k = b.len();
-    [
-        b.get(k - 3).copied().unwrap_or_default(),
-        b.get(k - 2).copied().unwrap_or_default(),
-        b.get(k - 1).copied().unwrap_or_default(),
-    ]
+    let [_, a, b, c] = u32::try_from(n).unwrap_or_default().to_be_bytes();
+    [a, b, c]
 }
 
 #[derive(Clone, Copy, Debug)]
