@@ -13,6 +13,7 @@ import Inflate.Proofs.Crc32
 import Inflate.Proofs.Crc32Kernel
 import Inflate.Proofs.Adler32Kernel
 import Inflate.Proofs.Huffman
+import Inflate.Proofs.Blocks
 
 open Lean Elab Command
 
@@ -84,3 +85,19 @@ elab "#audit_axioms" : command => do
 #print axioms inflate_decoder.pairMiss_facts
 #print axioms inflate_decoder.pairSingle_facts
 #print axioms inflate_decoder.pairTwo_facts
+#print axioms inflate_decoder.step_sim
+#print axioms inflate_decoder.block_sim
+#print axioms inflate_decoder.stored_sim
+#print axioms inflate_decoder.copy_sim
+#print axioms inflate_decoder.table_hdr_sim
+#print axioms inflate_decoder.clc_sim
+#print axioms inflate_decoder.cl_sim
+#print axioms inflate_decoder.symbol_sim
+#print axioms inflate_decoder.literal_sim
+#print axioms inflate_decoder.lengthExtra_sim
+#print axioms inflate_decoder.distance_sim
+#print axioms inflate_decoder.distanceExtra_sim
+#print axioms inflate_decoder.match_sim
+#print axioms inflate_decoder.decode_run
+#print axioms inflate_decoder.decode_loop_spec
+#print axioms inflate_decoder.copy_back_spec
