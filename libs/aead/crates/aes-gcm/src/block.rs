@@ -37,8 +37,8 @@ impl Aes128Enc {
         Self(Aes::new(key, aes::Backend::Portable))
     }
 
-    pub fn encrypt(&self, block: &mut [u8; BLOCK_LEN]) {
-        self.0.encrypt1(block);
+    pub fn encrypt(&self, octets: &mut [u8; BLOCK_LEN]) {
+        self.0.encrypt1(octets);
     }
 }
 
@@ -81,12 +81,12 @@ impl Aes128Dec {
     }
 
     #[inline]
-    pub fn decrypt(&self, block: &mut [u8; BLOCK_LEN]) {
+    pub fn decrypt(&self, octets: &mut [u8; BLOCK_LEN]) {
         match &self.0 {
             #[cfg(target_arch = "aarch64")]
-            Inverse::Armv8(inverse) => aes::armv8::decrypt_one(inverse, AES128_ROUNDS, block),
+            Inverse::Armv8(inverse) => aes::armv8::decrypt_one(inverse, AES128_ROUNDS, octets),
             #[cfg(target_arch = "x86_64")]
-            Inverse::AesNi(inverse) => aes::x86::decrypt_one(inverse, AES128_ROUNDS, block),
+            Inverse::AesNi(inverse) => aes::x86::decrypt_one(inverse, AES128_ROUNDS, octets),
             #[cfg(any(
                 feature = "kat",
                 not(all(
@@ -94,7 +94,7 @@ impl Aes128Dec {
                     target_feature = "aes"
                 ))
             ))]
-            Inverse::Portable(sliced) => decrypt_sliced(sliced, block),
+            Inverse::Portable(sliced) => decrypt_sliced(sliced, octets),
         }
     }
 }
@@ -157,11 +157,11 @@ impl Inverse {
         target_feature = "aes"
     ))
 ))]
-fn decrypt_sliced(sliced: &[Slices; MAX_ROUND_KEYS], block: &mut [u8; BLOCK_LEN]) {
-    let mut q = bitsliced::pack(&[*block, [0; BLOCK_LEN], [0; BLOCK_LEN], [0; BLOCK_LEN]]);
+fn decrypt_sliced(sliced: &[Slices; MAX_ROUND_KEYS], octets: &mut [u8; BLOCK_LEN]) {
+    let mut q = bitsliced::pack(&[*octets, [0; BLOCK_LEN], [0; BLOCK_LEN], [0; BLOCK_LEN]]);
     inverse::decrypt(sliced, AES128_ROUNDS, &mut q);
     let [first, second, third, fourth] = bitsliced::unpack(&q);
-    *block = first;
+    *octets = first;
     let mut rest = [second, third, fourth];
     rest.wipe();
     q.wipe();

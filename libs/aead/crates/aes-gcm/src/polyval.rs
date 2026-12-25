@@ -96,27 +96,27 @@ fn ghash_padded(
     lead: &[[u8; POLYVAL_BLOCK_LEN]],
     rest: &[u8],
 ) -> [u8; POLYVAL_BLOCK_LEN] {
-    let mut ghash = Ghash::new(key);
+    let mut hasher = Ghash::new(key);
     let mut i = 0;
     // Bound: one turn per lead block.
     while i < lead.len() {
-        ghash.reversed_block(&lead[i]);
+        hasher.reversed_block(&lead[i]);
         i += 1;
     }
     let (blocks, partial) = rest.as_chunks::<POLYVAL_BLOCK_LEN>();
     let mut i = 0;
     // Bound: one turn per whole block of `rest`.
     while i < blocks.len() {
-        ghash.reversed_block(&blocks[i]);
+        hasher.reversed_block(&blocks[i]);
         i += 1;
     }
     if !partial.is_empty() {
         let mut last = [0u8; POLYVAL_BLOCK_LEN];
         last[..partial.len()].copy_from_slice(partial);
-        ghash.reversed_block(&last);
+        hasher.reversed_block(&last);
         last.wipe();
     }
-    let mut digest = ghash.finish();
+    let mut digest = hasher.finish();
     digest.reverse();
     digest
 }
