@@ -5,8 +5,10 @@ the compile when any is not one of Lean's three standard axioms. The `#print axi
 are the headline theorems; `check.sh` compares their output with `axioms.expected`, so a new axiom
 is a visible change.
 -/
+import AnonRpcTor.Proofs.AuthPrims
 import AnonRpcTor.Proofs.Cbt
 import AnonRpcTor.Proofs.Cell
+import AnonRpcTor.Proofs.Cert
 import AnonRpcTor.Proofs.CgoBytes
 import AnonRpcTor.Proofs.CgoClient
 import AnonRpcTor.Proofs.CgoEt
@@ -17,14 +19,25 @@ import AnonRpcTor.Proofs.CgoPrims
 import AnonRpcTor.Proofs.CgoSetup
 import AnonRpcTor.Proofs.CgoSplit
 import AnonRpcTor.Proofs.CgoUiv
+import AnonRpcTor.Proofs.Channel
+import AnonRpcTor.Proofs.ChannelSpec
 import AnonRpcTor.Proofs.Crypt
 import AnonRpcTor.Proofs.DirClient
+import AnonRpcTor.Proofs.Fast
+import AnonRpcTor.Proofs.FastFinish
 import AnonRpcTor.Proofs.Fenwick
 import AnonRpcTor.Proofs.HsLayer
 import AnonRpcTor.Proofs.HsLayerSha3
 import AnonRpcTor.Proofs.HsLayerSponge
+import AnonRpcTor.Proofs.HsNtor
+import AnonRpcTor.Proofs.HsNtorFinish
 import AnonRpcTor.Proofs.Lex
 import AnonRpcTor.Proofs.Link
+import AnonRpcTor.Proofs.Ntor
+import AnonRpcTor.Proofs.Ntor3
+import AnonRpcTor.Proofs.Ntor3Finish
+import AnonRpcTor.Proofs.Ntor3Start
+import AnonRpcTor.Proofs.NtorKdf
 import AnonRpcTor.Proofs.Octets
 import AnonRpcTor.Proofs.Relay
 import AnonRpcTor.Proofs.Tor1Client
@@ -37,13 +50,19 @@ import AnonRpcTor.Proofs.Weights
 import AnonRpcTor.Proofs.Wire
 import AnonRpcTor.Spec.Cbt
 import AnonRpcTor.Spec.Cell
+import AnonRpcTor.Spec.Cert
 import AnonRpcTor.Spec.Cgo
 import AnonRpcTor.Spec.Crypt
 import AnonRpcTor.Spec.DirClient
+import AnonRpcTor.Spec.Fast
 import AnonRpcTor.Spec.Fenwick
+import AnonRpcTor.Spec.Hex
 import AnonRpcTor.Spec.HsLayer
+import AnonRpcTor.Spec.HsNtor
 import AnonRpcTor.Spec.Lex
 import AnonRpcTor.Spec.Link
+import AnonRpcTor.Spec.Ntor
+import AnonRpcTor.Spec.Ntor3
 import AnonRpcTor.Spec.Octets
 import AnonRpcTor.Spec.Params
 import AnonRpcTor.Spec.Relay
@@ -82,6 +101,7 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.u16_spec
 #print axioms AnonRpcTor.Proofs.u32_spec
 #print axioms AnonRpcTor.Proofs.u64_spec
+#print axioms AnonRpcTor.Proofs.take_spec
 #print axioms AnonRpcTor.Proofs.array_spec
 #print axioms AnonRpcTor.Proofs.decode_total_spec
 #print axioms AnonRpcTor.Proofs.decode_spec
@@ -166,6 +186,33 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.versions_body_spec
 #print axioms AnonRpcTor.Spec.Link.readCert_writeCert
 #print axioms AnonRpcTor.Spec.Params.fromPairs_inRange
+#print axioms AnonRpcTor.Proofs.u8CtEq_distinguishes
+#print axioms AnonRpcTor.Proofs.macs_equal_spec
+#print axioms AnonRpcTor.Proofs.x25519_spec
+#print axioms AnonRpcTor.Proofs.x25519_base_spec
+#print axioms AnonRpcTor.Proofs.is_contributory_spec
+#print axioms AnonRpcTor.Proofs.sha3_new_spec
+#print axioms AnonRpcTor.Proofs.sha3_update_spec
+#print axioms AnonRpcTor.Proofs.sha3_finalize_spec
+#print axioms AnonRpcTor.Proofs.Ntor.secret_mac_spec
+#print axioms AnonRpcTor.Proofs.Ntor.auth_mac_spec
+#print axioms AnonRpcTor.Proofs.Ntor.finish_core
+#print axioms AnonRpcTor.Proofs.Ntor.start_spec
+#print axioms AnonRpcTor.Proofs.NtorKdf.hkdf_expand_spec
+#print axioms AnonRpcTor.Proofs.NtorKdf.finish_spec
+#print axioms AnonRpcTor.Proofs.HsNtor.secret_mac_spec
+#print axioms AnonRpcTor.Proofs.HsNtor.auth_mac_spec
+#print axioms AnonRpcTor.Proofs.HsNtor.keyed_spec
+#print axioms AnonRpcTor.Proofs.HsNtorFinish.finish_spec
+#print axioms AnonRpcTor.Proofs.HsNtorFinish.keyed_mac_spec
+#print axioms AnonRpcTor.Proofs.Ntor3.secret_hash_spec
+#print axioms AnonRpcTor.Proofs.Ntor3.auth_hash_spec
+#print axioms AnonRpcTor.Proofs.Fast.kdf_tor_spec
+#print axioms AnonRpcTor.Proofs.Cert.ed_parse_spec
+#print axioms AnonRpcTor.Proofs.Cert.cross_parse_spec
+#print axioms AnonRpcTor.Proofs.Cert.ed_parse_vector
+#print axioms AnonRpcTor.Proofs.Cert.cross_parse_vector
+#print axioms AnonRpcTor.Proofs.Channel.verify_ok
 #print axioms AnonRpcTor.Proofs.Tor1Client.encrypt_spec
 #print axioms AnonRpcTor.Proofs.Tor1Client.decrypt_spec
 #print axioms AnonRpcTor.Proofs.Tor1Stack.encrypt_spec
@@ -182,3 +229,11 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Cgo.client_decrypt_mixed
 #print axioms AnonRpcTor.Cgo.push_cgo_hop_spec
 #print axioms AnonRpcTor.Cgo.cgo_hop_setup_spec
+#print axioms AnonRpcTor.Proofs.Fast.finish_spec
+#print axioms AnonRpcTor.Proofs.Ntor3.message_kdf_spec
+#print axioms AnonRpcTor.Proofs.Ntor3.final_keys_spec
+#print axioms AnonRpcTor.Proofs.Ntor3.finish_spec
+#print axioms AnonRpcTor.Proofs.Channel.verify_spec
+#print axioms AnonRpcTor.Proofs.Channel.cross_digest_spec
+#print axioms AnonRpcTor.Proofs.Ntor3.start_spec
+#print axioms AnonRpcTor.Proofs.Ntor3.finish_after_start
