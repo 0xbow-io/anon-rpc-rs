@@ -615,8 +615,15 @@ impl Driver {
             }
             Err(StorageError) => Legacy::held(0, mark.as_deref()),
         };
+        let read_failed = archive.is_err();
         if !self.keep_documents(*loading) {
             self.on_legacy(archive);
+        }
+        let refused = self.legacy == Legacy::Stale;
+        if (read_failed && sim_canary!("wasm-read-failure-blocks"))
+            || (refused && sim_canary!("wasm-corrupt-cache-blocks"))
+        {
+            return;
         }
         self.probe();
     }

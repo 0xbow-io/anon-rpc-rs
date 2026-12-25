@@ -98,6 +98,25 @@ fn guard_retry_fails(seed: u64) -> bool {
         matches!(verdict(&outcome), Verdict::Fail(_))
     })
 }
+
+const NONPRIMARY_RETRY_SEEDS: &[u64] = &[8, 13];
+
+fn nonprimary_retry_fails(seed: u64) -> bool {
+    [false, true].into_iter().any(|create| {
+        let outcome = client::run_plan(seed, client::nonprimary_retry_plan(seed, create));
+        matches!(verdict(&outcome), Verdict::Fail(_))
+    })
+}
+
+const UNLISTED_SEEDS: &[u64] = &[1, 2];
+const UNLISTED_AGES_S: [u64; 2] = [client::UNLISTED_KEPT_AGE_S, client::UNLISTED_EXPIRED_AGE_S];
+
+fn unlisted_fails(seed: u64) -> bool {
+    UNLISTED_AGES_S.iter().any(|&age_s| {
+        let outcome = client::run_plan(seed, client::unlisted_age_plan(seed, age_s));
+        matches!(verdict(&outcome), Verdict::Fail(_))
+    })
+}
 const GUARD_AGES_S: [u64; 2] = [client::CONFIRMED_EXPIRED_AGE_S, client::ALL_EXPIRED_AGE_S];
 
 fn guard_age_fails(seed: u64) -> bool {
@@ -206,6 +225,43 @@ fn lying_clock_fails(seed: u64) -> bool {
 fn torn_append_fails(seed: u64) -> bool {
     let outcome = client::run_plan(seed, client::torn_append_plan(seed));
     matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
+const UPLOAD_SEEDS: &[u64] = &[1, 2];
+const LEGACY_SEEDS: &[u64] = &[2, 3];
+
+fn legacy_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::legacy_relay_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+const CORRUPT_MD_SEEDS: &[u64] = &[0, 1];
+
+fn corrupt_md_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::corrupt_md_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
+fn upload_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::upload_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
+fn the_window_check_catches_an_ignored_cwnd() {
+    arm(Some("client-ignores-cwnd"));
+    let verdicts: Vec<(u64, Verdict)> = UPLOAD_SEEDS
+        .iter()
+        .map(|&seed| (seed, verdict(&client::run_plan(seed, client::upload_plan(seed)))))
+        .collect();
+    arm(None);
+    for (seed, verdict) in verdicts {
+        let Verdict::Fail(reason) = &verdict else {
+            panic!("upload seed {seed} accepts a client that ignores its window: {verdict:?}");
+        };
+        assert!(
+            reason.contains("Vegas bound"),
+            "upload seed {seed} fails for another reason: {reason}"
+        );
+    }
 }
 
 fn corrupt_consensus_fails(seed: u64) -> bool {
@@ -359,6 +415,40 @@ fn state_plans_pass() {
             panic!("corrupt consensus seed {seed}: {:?}", verdict(&outcome));
         };
     }
+    for &seed in CORRUPT_MD_SEEDS {
+        let outcome = client::run_plan(seed, client::corrupt_md_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("corrupt microdescriptor seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+    for &seed in NONPRIMARY_RETRY_SEEDS {
+        for create in [false, true] {
+            let outcome = client::run_plan(seed, client::nonprimary_retry_plan(seed, create));
+            let Verdict::Pass(_) = verdict(&outcome) else {
+                panic!("non-primary retry seed {seed} create {create}: {:?}", verdict(&outcome));
+            };
+        }
+    }
+    for &seed in UNLISTED_SEEDS {
+        for age_s in UNLISTED_AGES_S {
+            let outcome = client::run_plan(seed, client::unlisted_age_plan(seed, age_s));
+            let Verdict::Pass(_) = verdict(&outcome) else {
+                panic!("unlisted guard seed {seed} {age_s} s: {:?}", verdict(&outcome));
+            };
+        }
+    }
+    for &seed in LEGACY_SEEDS {
+        let outcome = client::run_plan(seed, client::legacy_relay_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("legacy relay seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+    for &seed in UPLOAD_SEEDS {
+        let outcome = client::run_plan(seed, client::upload_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("upload seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
 }
 
 fn special_worlds_pass() {
@@ -432,6 +522,19 @@ fn state_plans_catch() -> Option<&'static u64> {
                 .iter()
                 .find(|&&seed| corrupt_consensus_fails(seed))
         })
+        .or_else(|| UPLOAD_SEEDS.iter().find(|&&seed| upload_fails(seed)))
+        .or_else(|| {
+            NONPRIMARY_RETRY_SEEDS
+                .iter()
+                .find(|&&seed| nonprimary_retry_fails(seed))
+        })
+        .or_else(|| UNLISTED_SEEDS.iter().find(|&&seed| unlisted_fails(seed)))
+        .or_else(|| LEGACY_SEEDS.iter().find(|&&seed| legacy_fails(seed)))
+        .or_else(|| {
+            CORRUPT_MD_SEEDS
+                .iter()
+                .find(|&&seed| corrupt_md_fails(seed))
+        })
 }
 
 #[test]
@@ -492,6 +595,7 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
         crossed,
         "a burst seed accepts streams of two keys on one circuit"
     );
+    the_window_check_catches_an_ignored_cwnd();
     let mut uncaught = Vec::new();
     for name in client_canaries() {
         arm(Some(name));

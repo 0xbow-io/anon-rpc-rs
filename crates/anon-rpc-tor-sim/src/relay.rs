@@ -34,6 +34,7 @@ pub enum Behavior {
     ResetCache,
     RefusingCreate,
     LyingClock,
+    Legacy,
 }
 
 pub const LYING_CLOCK_BEHIND_S: u64 = 3 * 24 * 3_600;
@@ -161,6 +162,7 @@ pub struct Hop {
     served_dir: bool,
     sendme_inc: u32,
     data_cells: u32,
+    sendme_ends: Vec<u64>,
     stream_cells: BTreeMap<u16, u32>,
     waiting: BTreeMap<u16, Waiting>,
     rend_cookie: Option<[u8; COOKIE_LEN]>,
@@ -264,6 +266,9 @@ pub struct Link {
     written_from: BTreeMap<u64, usize>,
     last_cell_ms: Option<u64>,
     user_circuit_ms: Option<u64>,
+    pub fed: u64,
+    pub out_moved: u64,
+    sends: VecDeque<(usize, u64)>,
 }
 
 impl Link {
@@ -281,12 +286,32 @@ impl Link {
             written_from: BTreeMap::new(),
             last_cell_ms: None,
             user_circuit_ms: None,
+            fed: 0,
+            out_moved: 0,
+            sends: VecDeque::new(),
         }
     }
 
     pub fn note_first_write(&mut self, request: u64) {
         let sent = self.taken + self.from_client.len();
         self.written_from.entry(request).or_insert(sent);
+    }
+
+    pub fn note_send(&mut self) {
+        let end = self.taken + self.from_client.len();
+        self.sends.push_back((end, self.fed));
+    }
+
+    fn fed_at_send(&mut self) -> u64 {
+        // Bound: each turn removes one send the relay has read past.
+        while self.sends.front().is_some_and(|&(end, _)| end < self.taken) {
+            self.sends.pop_front();
+        }
+        self.sends.front().map_or(self.fed, |&(_, fed)| fed)
+    }
+
+    fn out_end(&self) -> u64 {
+        self.out_moved + self.to_client.len() as u64
     }
 
     fn overtakes(&self, request: u64) -> bool {
@@ -304,6 +329,10 @@ pub struct PaddingLog {
 }
 
 pub const PAD_SLACK_MS: u64 = 20;
+pub const CWND_INIT_CELLS: u32 = 124;
+pub const GAMMA_CELLS_MAX: u32 = 248;
+pub const GROWTH_PER_SENDME_CELLS_MAX: u32 = 16;
+const WINDOW_FAULTS_KEPT_MAX: usize = 8;
 
 pub struct Network {
     pub relays: Vec<Relay>,
@@ -326,6 +355,8 @@ pub struct Network {
     throttled: BTreeMap<(usize, u16), usize>,
     pub held_xoffs: Vec<(usize, u16)>,
     pub refuse_extends: bool,
+    pub police_window: bool,
+    pub window_faults: Vec<String>,
 }
 
 pub const CELLS_PER_STEP_MAX: usize = 8_192;
@@ -356,6 +387,8 @@ impl Network {
             throttled: BTreeMap::new(),
             held_xoffs: Vec::new(),
             refuse_extends: false,
+            police_window: false,
+            window_faults: Vec::new(),
         }
     }
 
@@ -576,6 +609,14 @@ impl Network {
         let mut created = match htype {
             None => server::fast(onionskin, &mut self.rng),
             Some(HANDSHAKE_NTOR) => server::ntor(identity, onionskin, &mut self.rng),
+            Some(HANDSHAKE_NTOR_V3) if self.relays[relay].behavior == Behavior::Legacy => {
+                self.events.push(Event::FlowFault {
+                    relay,
+                    role: "legacy",
+                    fault: "an ntor v3 handshake, which its protocols don't list",
+                });
+                None
+            }
             Some(HANDSHAKE_NTOR_V3) => self.ntor3(relay, onionskin),
             Some(_) => None,
         }?;
@@ -693,6 +734,7 @@ impl Network {
                 FIXED_SENDME_INC_CELLS
             },
             data_cells: 0,
+            sendme_ends: Vec::new(),
             stream_cells: BTreeMap::new(),
             waiting: BTreeMap::new(),
             rend_cookie: None,
@@ -1078,10 +1120,34 @@ impl Network {
     pub fn count_data(&mut self, link: &mut Link, at: usize, tag: &anon_rpc_tor::crypt::SendmeTag) {
         let hop = self.hop(at);
         hop.data_cells += 1;
+        if self.police_window {
+            self.police_upload(link, at);
+        }
+        let hop = self.hop(at);
         if !hop.data_cells.is_multiple_of(hop.sendme_inc) {
             return;
         }
         self.send_back(link, at, RelayCommand::Sendme, 0, &relay_msg::sendme(tag));
+        let end = link.out_end();
+        self.hop(at).sendme_ends.push(end);
+    }
+
+    fn police_upload(&mut self, link: &mut Link, at: usize) {
+        let fed_at_send = link.fed_at_send();
+        let relay = self.hop(at).relay;
+        let hop = self.hop(at);
+        if hop.sendme_inc != u32::from(SENDME_INC_CELLS) {
+            return;
+        }
+        let delivered = hop.sendme_ends.partition_point(|&end| end <= fed_at_send);
+        let delivered = u32::try_from(delivered).expect("few SENDMEs");
+        let inflight_cells = hop.data_cells.saturating_sub(delivered * hop.sendme_inc);
+        let bound_cells = CWND_INIT_CELLS + GAMMA_CELLS_MAX + delivered * GROWTH_PER_SENDME_CELLS_MAX;
+        if inflight_cells > bound_cells && self.window_faults.len() < WINDOW_FAULTS_KEPT_MAX {
+            self.window_faults.push(format!(
+                "relay {relay}: the client had {inflight_cells} DATA cells in flight on one circuit after {delivered} SENDMEs reached it, past the Vegas bound of {bound_cells}"
+            ));
+        }
     }
 
     pub fn count_stream_data(&mut self, link: &mut Link, at: usize, stream: u16) {

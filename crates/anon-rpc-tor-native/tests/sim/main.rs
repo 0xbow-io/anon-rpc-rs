@@ -1,6 +1,7 @@
 mod arti;
 mod close;
 mod disk;
+mod guards;
 mod plan;
 mod relays;
 mod run;
@@ -14,6 +15,7 @@ mod verdict;
 use anon_rpc_tor_native::sim::CANARIES;
 
 use crate::close::{CLOSE_SEEDS, close_checks};
+use crate::guards::{GUARD_SEEDS, guard_checks};
 use crate::plan::{Fault, GROUPS, Plan, burst, plan, refresh_plan, refusing, shrink_steps};
 use crate::run::{Opened, Outcome, run};
 use crate::skew::{SKEW_SEEDS, skewed_restart_check};
@@ -264,6 +266,13 @@ fn every_canary_is_caught() {
             .or_else(|| {
                 STORAGE_SEEDS.iter().find_map(|&seed| {
                     storage_checks(seed, Some(canary.name))
+                        .err()
+                        .map(|reason| (seed, reason))
+                })
+            })
+            .or_else(|| {
+                GUARD_SEEDS.iter().find_map(|&seed| {
+                    guard_checks(seed, Some(canary.name))
                         .err()
                         .map(|reason| (seed, reason))
                 })

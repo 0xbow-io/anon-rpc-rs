@@ -17,6 +17,8 @@ const RELAY_PROTOCOLS_NO_CGO: &str = "Conflux=1 Cons=1-2 Desc=1-4 DirCache=2 Flo
 HSIntro=4-5 HSRend=1-2 Link=3-5 LinkAuth=3 Microdesc=1-3 Padding=2 Relay=2-5";
 const RELAY_PROTOCOLS_NO_CC: &str = "Cons=1-2 Desc=1-4 DirCache=2 FlowCtrl=1 HSDir=2 \
 HSIntro=4-5 HSRend=1-2 Link=3-5 LinkAuth=3 Microdesc=1-3 Relay=2-4";
+const RELAY_PROTOCOLS_LEGACY: &str = "Cons=1-2 Desc=1-4 DirCache=2 FlowCtrl=1 HSDir=2 \
+HSIntro=4-5 HSRend=1-2 Link=3-5 LinkAuth=3 Microdesc=1-3 Relay=2-3";
 const REQUIRED_CLIENT: &str = "Cons=2 Desc=2 FlowCtrl=1 Link=4 Microdesc=2 Relay=2";
 const REQUIRED_CLIENT_FUTURE: &str = "Cons=2 Desc=2 FlowCtrl=1 Link=4 Microdesc=2 Relay=2-7";
 const PARAMS_CC: &str = "cc_alg=2 cc_cwnd_inc=1 cc_cwnd_inc_rate=31 cc_cwnd_min=124 \
@@ -48,6 +50,7 @@ pub struct RelayDesc {
     pub bandwidth: u32,
     pub microdesc: String,
     pub listing: Listing,
+    pub legacy: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,6 +192,7 @@ fn router(relay: &RelayDesc) -> String {
     let [a, b, c, d] = relay.address;
     let digest = sha2_hmac::sha256(relay.microdesc.as_bytes());
     let protocols = match (relay.congestion_control, relay.relay_crypt) {
+        _ if relay.legacy => RELAY_PROTOCOLS_LEGACY,
         (true, RelayCrypt::Cgo) => RELAY_PROTOCOLS,
         (true, RelayCrypt::Tor1) => RELAY_PROTOCOLS_NO_CGO,
         (false, _) => RELAY_PROTOCOLS_NO_CC,

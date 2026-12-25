@@ -479,6 +479,22 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A guard that failed is retried at once, not after the primary or non-primary retry delay.",
     },
     Canary {
+        name: "client-ignores-cwnd",
+        sentence: "The client sends DATA past its congestion window, so a circuit carries more cells in flight than Vegas allows.",
+    },
+    Canary {
+        name: "client-nonprimary-retry-at-primary-floor",
+        sentence: "A guard that isn't primary is retried after the 30 s primary floor, not the 150 s non-primary floor.",
+    },
+    Canary {
+        name: "client-unlisted-guards-never-expire",
+        sentence: "A guard the consensus stopped listing as a guard stays in the sample past the 20-day unlisted lifetime.",
+    },
+    Canary {
+        name: "client-ignores-relay-protocols",
+        sentence: "The client sends an ntor v3 handshake to a relay whose protocols lack Relay=4.",
+    },
+    Canary {
         name: "client-create-failure-spares-guard",
         sentence: "A guard that refuses CREATE2 is not marked as failed, so the next circuit tries it again.",
     },

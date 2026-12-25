@@ -341,6 +341,9 @@ impl Tor {
             Event::Received { stream, bytes } => self.on_received(stream, &bytes, out),
             Event::Loaded { key, result } => self.on_loaded(&key, result),
             Event::Stored { key, result } => {
+                if result.is_err() && sim_canary!("wasm-store-failure-blocks") {
+                    self.usable = false;
+                }
                 if let Some(key) = tor_key(&key) {
                     let result = result.map_err(|StorageError| TorStorageError::AccessFailed);
                     self.feed(Input::Stored { key, result }, out);

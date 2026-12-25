@@ -40,6 +40,18 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A stored directory past the client's tolerance after its valid-until time is used.",
     },
     Canary {
+        name: "wasm-read-failure-blocks",
+        sentence: "A failed read of the stored archive stops the page instead of fetching from a gateway.",
+    },
+    Canary {
+        name: "wasm-corrupt-cache-blocks",
+        sentence: "A stored archive that doesn't verify stops the page instead of fetching from a gateway.",
+    },
+    Canary {
+        name: "wasm-store-failure-blocks",
+        sentence: "A failed store takes a usable page out of service instead of running on from memory.",
+    },
+    Canary {
         name: "wasm-dir-ignores-stored",
         sentence: "A page always fetches the gateway's archive, whatever directory it stored.",
     },
