@@ -10,6 +10,7 @@ import RsaVerify.Proofs.Wasm32Carried
 import RsaVerify.Proofs.Armv7Carried
 import RsaVerify.Proofs.I686Carried
 import RsaVerify.Proofs.X86
+import RsaVerify.Proofs.Wasm32Carry
 import RsaVerify.Proofs.Wasm32Statements
 import RsaVerify.Proofs.Armv7Statements
 import RsaVerify.Proofs.I686Statements
@@ -257,3 +258,8 @@ elab "#audit_axioms" : command => do
 #print axioms rsa_verify.x86.pss_scheme_verify_spec
 #print axioms rsa_verify.x86.pkcs1_scheme_verify_spec
 #print axioms rsa_verify.x86.certificate_verify_correct
+#print axioms rsa_verify.wasm32.x509.key_algorithm.host_eq
+#print axioms rsa_verify.wasm32.x509.signature_algorithm.host_eq
+#print axioms rsa_verify.wasm32.x509.signature_allowed.host_eq
+#print axioms rsa_verify.wasm32.x509.pkcs1v15_hash_of.host_eq
+#print axioms rsa_verify.wasm32.asn1.Integer.equals.host_eq

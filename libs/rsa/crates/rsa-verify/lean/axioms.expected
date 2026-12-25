@@ -1,4 +1,4 @@
-axiom-audit: 5974 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 6293 declarations, none beyond propext, Classical.choice, Quot.sound
 'RsaVerify.strip_leading_zeros_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.less_than_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'RsaVerify.os2ip_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -216,3 +216,8 @@ axiom-audit: 5974 declarations, none beyond propext, Classical.choice, Quot.soun
 'rsa_verify.x86.pss_scheme_verify_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'rsa_verify.x86.pkcs1_scheme_verify_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'rsa_verify.x86.certificate_verify_correct' depends on axioms: [propext, Classical.choice, Quot.sound]
+'rsa_verify.wasm32.x509.key_algorithm.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'rsa_verify.wasm32.x509.signature_algorithm.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'rsa_verify.wasm32.x509.signature_allowed.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'rsa_verify.wasm32.x509.pkcs1v15_hash_of.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'rsa_verify.wasm32.asn1.Integer.equals.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
