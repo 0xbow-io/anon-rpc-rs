@@ -1,4 +1,4 @@
-axiom-audit: 565 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 599 declarations, none beyond propext, Classical.choice, Quot.sound
 'ArmA64.SHA256H_lanes' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ArmA64.SHA256H2_lanes' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ArmA64.SHA256SU0_lanes' depends on axioms: [propext, Classical.choice, Quot.sound]

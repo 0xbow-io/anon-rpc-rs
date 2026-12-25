@@ -1,15 +1,16 @@
 import ArmA64.Intrinsics
 import ArmA64.Sha1
 import ArmA64.AesInverse
+import ArmA64.ChecksumIntrinsics
 
 /-!
 # Evaluating one known-answer line
 
 A line is an intrinsic's name and `key=value` fields, as the `examples/*_arm_kat*.rs` of
-sha2-hmac, keccak-kmac, aes-gcm, chacha20-poly1305 and sha1 print them: the operands `a`, `b` and `c` and the result
+sha2-hmac, keccak-kmac, aes-gcm, chacha20-poly1305, sha1 and inflate print them: the operands `a`, `b` and `c` and the result
 `r` are 128-bit registers written as one hexadecimal number, lane 0 least significant; `n` is a
 lane (and `m` the source lane of `vcopyq_laneq_u64`), an `EXT` count, an `XAR` rotation or a shift in decimal; `x` and `y` are scalars in
-hexadecimal, a general register, a `uint64x1_t`, a `poly64_t` or SHA-1's `S` register, as wide
+hexadecimal, a general register, a `uint64x1_t` or other 64-bit vector, a `poly64_t` or SHA-1's `S` register, as wide
 as the intrinsic's element, or a `p128` of 128 bits; `p` is the 16 bytes a load reads, the byte at the lowest address least significant.
 `#` starts a comment line.
 -/
@@ -139,6 +140,28 @@ def model (name : String) (fs : Fields) : Except String Nat := do
   | "vaesimcq_u8" => r1 vaesimcq_u8
   | "vaddq_u8" => r2 vaddq_u8
   | "vcopyq_laneq_u64" => r2 (vcopyq_laneq_u64 (← fs.dec "n") (← fs.dec "m"))
+  | "__crc32b" =>
+    pure (crc32b (BitVec.ofNat 32 (← fs.hex "x")) (BitVec.ofNat 8 (← fs.hex "y"))).toNat
+  | "__crc32d" =>
+    pure (crc32d (BitVec.ofNat 32 (← fs.hex "x")) (BitVec.ofNat 64 (← fs.hex "y"))).toNat
+  | "vpaddlq_u8" => r1 vpaddlq_u8
+  | "vpadalq_u8" => r2 vpadalq_u8
+  | "vpadalq_u16" => r2 vpadalq_u16
+  | "vaddw_u8" => do
+    let x := BitVec.ofNat 64 (← fs.hex "x")
+    r1 (fun a => vaddw_u8 a x)
+  | "vaddw_high_u8" => r2 vaddw_high_u8
+  | "vmovl_u8" => pure (vmovl_u8 (BitVec.ofNat 64 (← fs.hex "x"))).toNat
+  | "vmovl_high_u8" => r1 vmovl_high_u8
+  | "vmlal_u16" => do
+    let x := BitVec.ofNat 64 (← fs.hex "x")
+    let y := BitVec.ofNat 64 (← fs.hex "y")
+    r1 (fun a => vmlal_u16 a x y)
+  | "vmlal_high_u16" => r3 vmlal_high_u16
+  | "vaddvq_u32" => r1 (fun a => (vaddvq_u32 a).setWidth 128)
+  | "vdupq_n_u16" => pure (vdupq_n_u16 (BitVec.ofNat 16 (← fs.hex "x"))).toNat
+  | "vget_low_u8" => r1 (fun a => (vget_low a).setWidth 128)
+  | "vget_low_u16" => r1 (fun a => (vget_low a).setWidth 128)
   | _ => throw s!"unknown intrinsic '{name}'"
 
 /-- `none` for a blank or comment line, else the intrinsic's name and whether the model's result

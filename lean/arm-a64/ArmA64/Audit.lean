@@ -8,6 +8,7 @@ import Lean
 import ArmA64.Intrinsics
 import ArmA64.Lanes
 import ArmA64.Sha1Lanes
+import ArmA64.ChecksumIntrinsics
 
 open Lean Elab Command
 
