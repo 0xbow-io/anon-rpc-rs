@@ -2,6 +2,7 @@ use std::io::{Read, Write};
 
 use rustls::ClientConnection;
 use tls_client::Provider;
+use tls_client::prf::PrfProvider;
 use tls_client::verify::ServerVerifier;
 
 use crate::steps::Checked;
@@ -23,7 +24,7 @@ pub struct Ours<'c, P: Provider, V> {
     read: Vec<u8>,
 }
 
-impl<'c, P: Provider, V: ServerVerifier> Ours<'c, P, V> {
+impl<'c, P: PrfProvider, V: ServerVerifier> Ours<'c, P, V> {
     pub fn new(client: Checked<'c, P, V>) -> Self {
         Self {
             client,
@@ -42,7 +43,7 @@ impl<'c, P: Provider, V: ServerVerifier> Ours<'c, P, V> {
     }
 }
 
-impl<P: Provider, V: ServerVerifier> Peer for Ours<'_, P, V> {
+impl<P: PrfProvider, V: ServerVerifier> Peer for Ours<'_, P, V> {
     fn take_output(&mut self) -> Vec<u8> {
         self.client.take_output()
     }

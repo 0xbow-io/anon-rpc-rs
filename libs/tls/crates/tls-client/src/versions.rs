@@ -234,6 +234,14 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> Client<'c, P, V> {
             mode: Mode::Dual(Dual::new(provider, config, server, cached)?),
         })
     }
+
+    pub fn input(&mut self, data: &[u8]) -> Result<usize, Error> {
+        let _dit = ecc_field::dit::Guard::set();
+        match &mut self.mode {
+            Mode::Tls13(c) => c.input(data),
+            Mode::Dual(d) => d.input(data),
+        }
+    }
 }
 
 impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
@@ -303,14 +311,6 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
     pub fn export(&self, label: &[u8], context: &[u8], out: &mut [u8]) -> Result<(), Error> {
         let _dit = ecc_field::dit::Guard::set();
         self.mode.export(label, context, out)
-    }
-
-    pub fn input(&mut self, data: &[u8]) -> Result<usize, Error> {
-        let _dit = ecc_field::dit::Guard::set();
-        match &mut self.mode {
-            Mode::Tls13(c) => c.input(data),
-            Mode::Dual(d) => d.input(data),
-        }
     }
 
     pub fn read(&mut self, out: &mut [u8]) -> Result<usize, Error> {

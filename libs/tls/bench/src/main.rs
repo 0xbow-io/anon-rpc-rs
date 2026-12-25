@@ -9,7 +9,7 @@ use std::time::Instant;
 use rustls::client::Resumption;
 use rustls::pki_types::{CertificateDer, ServerName as RustlsName};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, ServerConfig, ServerConnection};
-use tls_client::Provider;
+use tls_client::prf::PrfProvider;
 use tls_client::verify::WebPkiVerifier;
 use tls_client::{CipherSuite, Client, Config, NamedGroup, ServerName};
 use tls_client_aws_lc::AwsLc;
@@ -124,7 +124,7 @@ fn pump(client: &mut ClientConnection, server: &mut ServerConnection) {
     panic!("the handshake didn't finish in {MAX_PASSES} passes");
 }
 
-fn ours<P: Provider>(provider: &P, setup: &Setup, op: &str, iterations: u64) {
+fn ours<P: PrfProvider>(provider: &P, setup: &Setup, op: &str, iterations: u64) {
     let root = Certificate::decode(&setup.chain.root).expect("the root decodes");
     let anchors = [TrustAnchor::from_certificate(&root).expect("the root is an anchor")];
     let verifier = WebPkiVerifier { anchors: &anchors };

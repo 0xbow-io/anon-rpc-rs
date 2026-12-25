@@ -10,8 +10,9 @@ pub use verify::{LEAF_DIGEST_LEN, LinkVerifier};
 use crate::cache::MAX_NAME_LEN;
 use crate::checks;
 use crate::client::{Config, ServerName, Status};
-use crate::connection::Connection;
+use crate::codec::copy_prefix;
 use crate::connection::resume::{self as conn_resume, Sent};
+use crate::connection::{Connection, drop_front};
 use crate::error::{AlertDescription, Error, Reason};
 use crate::group::{KeyShare, MAX_CLIENT_SHARE, NamedGroup};
 use crate::handshake::resume::{self as hs_resume, Offered, Retry};
@@ -96,7 +97,7 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
             return Err(Error::Config);
         }
         let mut name = [0u8; MAX_NAME_LEN];
-        name.iter_mut().zip(server_name).for_each(|(d, s)| *d = *s);
+        copy_prefix(&mut name, server_name);
         let hello = start(provider, server_name)?;
         Ok(Self {
             provider,
@@ -131,13 +132,13 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
         match &mut self.link {
             Link::Hello(h) => {
                 assert!(n <= h.out.len(), "consumes only what was output");
-                h.out.drain(..n);
+                drop_front(&mut h.out, n);
             }
             Link::Tls13(c) => c.consume_output(n),
             Link::Tls12(c) => c.consume_output(n),
             Link::Failed(_, out) | Link::Closed(out) => {
                 assert!(n <= out.len(), "consumes only what was output");
-                out.drain(..n);
+                drop_front(out, n);
             }
         }
     }
@@ -173,12 +174,7 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
     }
 
     pub fn error(&self) -> Option<Error> {
-        match &self.link {
-            Link::Tls13(c) => c.error(),
-            Link::Tls12(c) => c.error(),
-            Link::Failed(e, _) => Some(*e),
-            Link::Hello(_) | Link::Closed(_) => None,
-        }
+        failure(&self.link)
     }
 
     pub fn version(&self) -> Option<u16> {
@@ -223,15 +219,15 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
         let Link::Hello(h) = core::mem::replace(&mut self.link, Link::Closed(Vec::new())) else {
             return Err(Error::Closed);
         };
-        let (link, used) = hello_input(&env, h, data);
-        self.link = link;
+        let (next, used) = hello_input(&env, h, data);
+        self.link = next;
         let rest = data.get(used..).unwrap_or_default();
         let more = match &mut self.link {
             Link::Tls13(c) if !rest.is_empty() && c.error().is_none() => c.input(&env, rest)?,
             Link::Tls12(c) if !rest.is_empty() && c.error().is_none() => c.input(&env, rest)?,
             _ => 0,
         };
-        match self.error() {
+        match failure(&self.link) {
             Some(e) => Err(e),
             None => Ok(used + more),
         }
@@ -269,6 +265,15 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> LinkClient<'c, P, V> {
             }
             Link::Failed(..) | Link::Closed(_) => {}
         }
+    }
+}
+
+fn failure<P: PrfProvider>(state: &Link<P>) -> Option<Error> {
+    match state {
+        Link::Tls13(c) => c.error(),
+        Link::Tls12(c) => c.error(),
+        Link::Failed(e, _) => Some(*e),
+        Link::Hello(_) | Link::Closed(_) => None,
     }
 }
 
@@ -316,12 +321,12 @@ fn hello_input<P: PrfProvider, V: Authenticator<P>>(
 ) -> (Link<P>, usize) {
     assert!(ecc_field::dit::holds());
     let (taken, used) = h.inbox.take(data);
-    let link = match taken {
+    let next = match taken {
         Taken::More => Link::Hello(h),
         Taken::Decide(v) => decide(env, h, v),
         Taken::Fail(e) => fail_hello(h.out, e),
     };
-    (link, used)
+    (next, used)
 }
 
 fn fail_hello<P: PrfProvider>(mut out: Vec<u8>, e: Error) -> Link<P> {
@@ -389,6 +394,13 @@ fn retry<P: PrfProvider, V: Authenticator<P>>(env: &Env<'_, '_, P, V>, mut h: He
     }
 }
 
+fn whole_message(hs: &[u8]) -> Result<&[u8], Error> {
+    match first_message(hs)? {
+        Some(msg) => Ok(msg),
+        None => Err(Error::decode()),
+    }
+}
+
 fn retried<P: PrfProvider, V: Authenticator<P>>(
     env: &Env<'_, '_, P, V>,
     h: Hello<P>,
@@ -405,15 +417,15 @@ fn retried<P: PrfProvider, V: Authenticator<P>>(
         inbox,
         ..
     } = h;
-    let msg = first_message(&inbox.hs)?.ok_or_else(Error::decode)?;
+    let msg = whole_message(&inbox.hs)?;
     let hrr = messages::decode_server_hello(msg.get(4..).unwrap_or_default())?;
     let shared = [NamedGroup::X25519.code()];
     let mut offer = hs_resume::offer_data(&offered(random, session_id, &shared));
     let req = checks::check_hello_retry_request(&hs_resume::offer(&offer), &hrr)?;
-    let Some(suite) = CipherSuite::from_code(req.cipher_suite) else {
+    let Some(chosen) = CipherSuite::from_code(req.cipher_suite) else {
         return Err(Error::illegal(Reason::CipherSuite));
     };
-    let mut running = transcript::after_retry(env.p, suite.hash(), &client_hello, msg);
+    let mut running = transcript::after_retry(env.p, chosen.hash(), &client_hello, msg);
     let mut fresh = [0u8; MAX_CLIENT_SHARE];
     let (share, group, public) = match req.group {
         Some(code) => {

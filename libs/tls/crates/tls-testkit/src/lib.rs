@@ -6,8 +6,9 @@ use std::sync::Arc;
 use rustls::crypto::{CryptoProvider, SupportedKxGroup, aws_lc_rs};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::{ServerConfig, ServerConnection, SupportedCipherSuite};
+use tls_client::prf::PrfProvider;
 use tls_client::verify::ServerVerifier;
-use tls_client::{CipherSuite, Client, NamedGroup, Provider};
+use tls_client::{CipherSuite, Client, NamedGroup};
 
 pub use certs::{Chain, Key, KeyKind, MtcChain};
 
@@ -98,7 +99,7 @@ pub enum PumpError {
     Stalled,
 }
 
-pub fn exchange<P: Provider, V: ServerVerifier>(
+pub fn exchange<P: PrfProvider, V: ServerVerifier>(
     client: &mut Client<'_, P, V>,
     server: &mut ServerConnection,
     received: &mut Vec<u8>,
@@ -133,7 +134,7 @@ pub fn exchange<P: Provider, V: ServerVerifier>(
     Ok(moved)
 }
 
-pub fn handshake<P: Provider, V: ServerVerifier>(
+pub fn handshake<P: PrfProvider, V: ServerVerifier>(
     client: &mut Client<'_, P, V>,
     server: &mut ServerConnection,
 ) -> Result<(), PumpError> {

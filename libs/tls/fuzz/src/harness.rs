@@ -132,7 +132,7 @@ fn drive(peer: &mut dyn Peer, sc: &Scenario) -> Verdict {
     }
 }
 
-pub fn ours<P: Provider>(provider: &P, sc: &Scenario) -> (Verdict, Steps) {
+pub fn ours<P: tls_client::prf::PrfProvider>(provider: &P, sc: &Scenario) -> (Verdict, Steps) {
     with_client(provider, sc, |client| {
         let mut peer = Ours::new(client);
         let verdict = drive(&mut peer, sc);
@@ -140,7 +140,7 @@ pub fn ours<P: Provider>(provider: &P, sc: &Scenario) -> (Verdict, Steps) {
     })
 }
 
-fn with_client<P: Provider, R>(
+fn with_client<P: tls_client::prf::PrfProvider, R>(
     provider: &P,
     sc: &Scenario,
     f: impl FnOnce(Checked<'_, P, &WebPkiVerifier<'_>>) -> R,

@@ -29,6 +29,7 @@ pub use kex::{EcdhKey, KemKey};
 pub use record::Key;
 
 use tls_client::group::{Ecdh, MlKem};
+use tls_client::prf::{self, PrfError, PrfProvider};
 use tls_client::provider::{Provider, ProviderError};
 use tls_client::suite::{Aead, HashAlg, MAX_HASH_LEN};
 
@@ -95,4 +96,15 @@ fn draw<E: Entropy>(entropy: &E, out: &mut [u8]) -> Result<(), ProviderError> {
     }
 }
 
-impl<E: Entropy> tls_client::prf::PrfProvider for Floor<E> {}
+impl<E: Entropy> PrfProvider for Floor<E> {
+    fn prf(
+        &self,
+        alg: HashAlg,
+        secret: &[u8],
+        label: &[u8],
+        seed: &[u8],
+        out: &mut [u8],
+    ) -> Result<(), PrfError> {
+        prf::prf(self, alg, secret, label, seed, out)
+    }
+}

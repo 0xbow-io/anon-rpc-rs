@@ -260,7 +260,9 @@ pub struct Checked<'c, P: Provider, V> {
     steps: Steps,
 }
 
-impl<'c, P: Provider, V: tls_client::verify::Authenticator<P>> Checked<'c, P, V> {
+impl<'c, P: tls_client::prf::PrfProvider, V: tls_client::verify::Authenticator<P>>
+    Checked<'c, P, V>
+{
     pub fn new(client: Client<'c, P, V>) -> Self {
         Self {
             client,

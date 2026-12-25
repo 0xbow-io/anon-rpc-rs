@@ -1,9 +1,6 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-mod step;
-
-use self::step::Step;
 use super::hello;
 use crate::checks;
 use crate::client::{self as proven, Config, OwnedName, ServerName, Status};
@@ -82,7 +79,6 @@ pub(super) struct Core<'c, P: Provider, V> {
 
 pub(super) struct Dual<'c, P: Provider, V> {
     pub(super) core: Core<'c, P, V>,
-    step: Step<'c, P, V>,
 }
 
 fn offers_aead(suites: &[CipherSuite], s: CipherSuite12) -> bool {
@@ -324,14 +320,11 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> Dual<'c, P, V> {
     ) -> Result<Self, Error> {
         Ok(Self {
             core: Core::new(provider, config, server, cached)?,
-            step: Step::of(),
         })
     }
-}
 
-impl<P: Provider, V: Authenticator<P>> Dual<'_, P, V> {
     pub(super) fn input(&mut self, data: &[u8]) -> Result<usize, Error> {
-        self.step.call(&mut self.core, data)
+        self.core.step(data)
     }
 }
 
@@ -360,6 +353,7 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> Core<'c, P, V> {
         })
     }
 
+    #[inline(never)]
     fn step(&mut self, data: &[u8]) -> Result<usize, Error> {
         assert!(ecc_field::dit::holds());
         let env = Env {
