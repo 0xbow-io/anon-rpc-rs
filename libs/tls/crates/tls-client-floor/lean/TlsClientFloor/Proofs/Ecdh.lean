@@ -369,7 +369,7 @@ theorem parse_p384 (b : Array Std.U8 48#usize) :
         ∃ b : ByteArray, Tls.Spec.bytesToNat b = d.val ⦄ := by
   change (do let r ← _root_.ecc_p384.ecdh.SecretKey.from_bytes b
              tls_client_floor.core.result.Result.ok r) ⦃ _ ⦄
-  step with ecc_p384.secret_key_from_bytes_spec b as ⟨r, hr⟩
+  step with TlsClientFloor.P384KeyP.secret_key_from_bytes_spec b as ⟨r, hr⟩
   cases r with
   | Err x => simp [tls_client_floor.core.result.Result.ok]
   | Ok key =>
@@ -444,7 +444,7 @@ theorem public_p384 (k : _root_.ecc_p384.ecdh.SecretKey) (d : Ecc.Spec.P384.Fn)
   rw [public_curve _ b _ hb (ecc_p384.val_ne_zero.mp h0) d.isLt]
   unfold kex.EcdhKey.public tls_client_floor.ecc_p384.ecdh.PublicKey.point
     _root_.ecc_p384.ecdh.PublicKey.impl.point
-  step with ecc_p384.public_key_spec k d hk h0 as ⟨pk, hp⟩
+  step with TlsClientFloor.P384KeyP.public_key_spec k d hk h0 as ⟨pk, hp⟩
   cases hS : Ecc.Spec.P384.curve.smul d.val Ecc.Spec.P384.curve.g with
   | infinity => rw [hS] at hp; exact absurd hp (by simp [ecc_p384.AffRepr])
   | affine x y =>

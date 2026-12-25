@@ -105,12 +105,41 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe aes_gcm.gcm.Aes128Gcm.n
   x509_verify.reader.Reader.new x509_verify.reader.Reader.only x509_verify.reader.integer)
 readonly RELATIVE_SOURCES=true
 
+# The wasm32 extraction, with `simd128` as the browser worker builds it. The crate has no `#[cfg]`,
+# so the code is the host's; each primitive and tls-client are their own wasm32 extractions
+# (TlsClientFloor/Wasm32/TypesExternal.lean and FunsExternal.lean).
+readonly EXTRACTIONS=(Wasm32)
+readonly Wasm32_TARGET=wasm32-unknown-unknown
+readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
+readonly Wasm32_NAMESPACE=tls_client_floor.wasm32
+readonly Wasm32_START_FROM=("${START_FROM[@]}")
+readonly Wasm32_CHARON_ARGS=("${CHARON_ARGS[@]}")
+# Every type but the record key, which holds the AEADs' wasm32 keys, is the host's.
+readonly Wasm32_HOST_TYPES=(ct_wipe.wipe.Wipe ct_wipe.wipe.Plain ml_dsa_verify.params.ParameterSet
+  sha2_hmac.hash.sealed.Sealed sha2_hmac.hash.HashFunction tls_client.group.Ecdh
+  tls_client.group.MlKem tls_client.prf.PrfError tls_client.suite.HashAlg
+  x509_verify.signature.Scheme x509_verify.signature.Verifier tls_client.suite.Aead
+  tls_client.provider.ProviderError tls_client.provider.KemSecret tls_client.provider.EcdhSecret
+  tls_client.provider.RecordKey tls_client.provider.TranscriptHash tls_client.provider.Provider
+  tls_client.prf.PrfProvider x509_verify.der.DerError x509_verify.der.Class x509_verify.der.Tag
+  x509_verify.error.Error x509_verify.reader.Element hash.Hash kex.EcdhKey Entropy kex.Scalar
+  kex.EcdhSecretEcdhKey.agree.closure_4 kex.EcdhSecretEcdhKey.agree.closure_3
+  kex.EcdhSecretEcdhKey.agree.closure_2 kex.EcdhSecretEcdhKey.agree.closure_1
+  kex.EcdhSecretEcdhKey.agree.closure kex.KemKey kex.KemKey.generate.closure
+  kex.KemSecretKemKey.decapsulate.closure_1 kex.KemSecretKemKey.decapsulate.closure Floor
+  verify.Digest record.RecordKeyKey.open.closure_1 record.RecordKeyKey.open.closure
+  record.RecordKeyKey.seal.closure record.array.closure)
+readonly Wasm32_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
+readonly Wasm32_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
+
 # These crates' extractions declare their types, so their functions and proofs apply to the
 # provider's values.
 extraction_extra() {
   share_types "$1" sha2_hmac "$REPO/libs/sha2/crates/sha2-hmac/lean/Sha2Hmac/Types.lean" \
     keys_in_pairs first_block_pair
   share_instances "$1" sha2_hmac "$REPO/libs/sha2/crates/sha2-hmac/lean/Sha2Hmac/Funs.lean"
+  share_instances "$1/Wasm32" sha2_hmac \
+    "$REPO/libs/sha2/crates/sha2-hmac/lean/Sha2Hmac/Simd128/Funs.lean"
   share_types "$1" tls_client "$REPO/libs/tls/crates/tls-client/lean/TlsClient/Types.lean"
   share_types "$1" x509_verify "$REPO/libs/x509/crates/x509-verify/lean/X509Verify/Types.lean"
   share_types "$1" ml_dsa_verify "$REPO/libs/ml-dsa/crates/ml-dsa-verify/lean/MlDsaVerify/Types.lean"

@@ -7,6 +7,7 @@ a visible change.
 -/
 import TlsClientFloor.Proofs.Shipped
 import TlsClientFloor.Proofs.Public
+import TlsClientFloor.Wasm32.Proofs.Carried
 
 open Lean Elab Command
 
@@ -49,3 +50,5 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClientFloor.shipped
 #print axioms TlsClientFloor.held_used
 #print axioms TlsClientFloor.shipped_public
+#print axioms TlsClientFloor.Wasm32.shipped
+#print axioms TlsClientFloor.Wasm32.shipped_public

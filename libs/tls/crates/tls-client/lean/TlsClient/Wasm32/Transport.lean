@@ -23,11 +23,11 @@ def config : Config where
   isHost m := (`TlsClient).isPrefixOf m && !isTargetSpecific m
   isByHand := [`TlsClient.Types, `TlsClient.Funs, `TlsClient.TypesExternal,
     `TlsClient.FunsExternal].contains
-  counterpart n :=
+  counterpart _ n :=
     if (`tls_client).isPrefixOf n then noDit (n.replacePrefix `tls_client `tls_client.wasm32)
     else if (`TlsClient).isPrefixOf n then n.replacePrefix `TlsClient `TlsClient.Wasm32
     else n
-  equalOf := equal.find
+  targetOf _ := equal.find
   isTarget := (`TlsClient.Wasm32).isPrefixOf
   namespaceOf m := if (`TlsClient).isPrefixOf m then .anonymous else `tls_client.wasm32
 

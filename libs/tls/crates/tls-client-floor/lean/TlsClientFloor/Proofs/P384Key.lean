@@ -12,7 +12,9 @@ functions of ecc-p384 that key generation calls besides ECDH itself.
 open Aeneas Aeneas.Std Result WP
 open Ecc.Spec EccP384.Group EccP384.Curve
 
-namespace ecc_p384
+namespace TlsClientFloor.P384KeyP
+
+open ecc_p384
 
 /-- **`SecretKey::from_bytes` accepts exactly the integers in `[1, n − 1]`.** -/
 theorem secret_key_from_bytes_spec (bytes : Array Std.U8 48#usize) :
@@ -63,4 +65,4 @@ theorem public_key_spec (key : ecdh.SecretKey) (d : P384.Fn) (hk : ReprS key.sca
   step*
   exact ⟨hx, hy⟩
 
-end ecc_p384
+end TlsClientFloor.P384KeyP
