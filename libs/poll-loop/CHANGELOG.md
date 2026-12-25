@@ -6,6 +6,7 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 
 ### Added
 
+- `on_loop_thread`: whether the calling thread runs a loop.
 - `Runtime` and `RuntimeConfig`: one network thread that implements `Net` over `kqueue` on Apple systems, `epoll` on Linux and Android, and `poll()` or `WSAPoll` elsewhere.
 - `Net`, `ByteStream`, `NetError`, `Bound` and `BoxFuture`, the seam the Tor driver runs on.
 - `TASKS_MAX`, `TIMERS_MAX`, `SOCKETS_MAX`, `HELPERS_MAX`, `HELPER_WAITERS_MAX`, `ADDRESSES_MAX`, `STORED_BYTES_MAX`, `KEY_BYTES_MAX` and `CONNECT_TIMEOUT_MS`, with a typed error at each bound.
@@ -18,10 +19,14 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 - `Net::spawn_host`, `HOST_TASKS_MAX` and `Bound::HostTasks`: a spawn for a host's call, which counts against 1,024 of the loop's tasks. `TASKS_MAX` is 2,048, so a host's calls and the loop's own work fit together on one loop.
 - The `panic-ends-the-loop` canary: a simulated task that panics is dropped and the world goes on, as on the loop thread.
 - `TURN_EDGES_MAX`, `SimDriver::pending_most` and the `turn-leaves-edges` canary.
+- `Net::poll_heavy` and `HEAVY_STEPS_PER_TURN_MAX`: a task asks for one of a turn's heavy steps before a long poll, so one loop turn runs a bounded amount of CPU-heavy work. `World::set_heavy_deferrals`, `World::heavy_deferrals` and the `heavy-step-never-resumes` canary.
 - `Runtime::unboxed_sleep_until_ms` and `Sleep`: a sleep that a caller holding the `Runtime` itself awaits without a heap allocation. `Net::sleep_until_ms` boxes the same future.
 
 ### Changed
 
+- The loop thread starts at the first spawn, sleep, stream or helper wait instead of in `Runtime::start`, which no longer fails for a thread that can't start; the first use that needs the thread fails instead.
+- Timer generations are allocated in chunks of 64 slots at the first claim in each, instead of all `TIMERS_MAX` at once.
+- On Apple systems, Linux and Android the loop and helper threads start through `pthread_create` with a 2 MiB stack instead of `std::thread::Builder`, which cost about 44,000 more instructions per thread on macOS. A panic in such a thread reports it as unnamed. They ask for a 64 KiB guard page, and a stack overflow on them no longer prints Rust's message.
 - A stream polled with `Waker::noop` parks it like any other waker. The poll skipped a noop waker and kept the one parked before, but the check compared vtable addresses and never matched a noop waker made in another crate, so it only ever cost a comparison. A warm call in the `anon-rpc` bench took as many instructions with the check made to match.
 - `Driver::turn` takes every edge in its queue, not only the first 64. A queue inside an edge-triggered reactor never reports the edges a turn left behind, so a burst of more than 64 ready streams on one driver hung on `kqueue`, and on `epoll` until another edge came. If more edges arrive than the bounded waits take, the turn fires the queue's user event so the reactor turns it again.
 

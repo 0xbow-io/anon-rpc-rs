@@ -79,6 +79,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A driver's turn wakes every waiting caller but the last edge it took.",
     },
     Canary {
+        name: "heavy-step-never-resumes",
+        sentence: "A heavy step that the world put off to a later turn is never woken again.",
+    },
+    Canary {
         name: "turn-leaves-edges",
         sentence: "A driver's turn takes one kernel batch of edges and leaves the rest, which an edge-triggered host never hears of again.",
     },
@@ -129,6 +133,9 @@ pub(super) struct State {
     armed: Option<&'static str>,
     faults: Faults,
     timeouts_per_mille: u16,
+    heavy_per_mille: u16,
+    heavy_deferred: Vec<std::task::Waker>,
+    heavy_deferrals: u32,
     injected: Injected,
     tasks: Vec<Option<SimTask>>,
     free: Vec<u32>,
@@ -200,6 +207,9 @@ impl World {
             armed: None,
             faults: Faults::default(),
             timeouts_per_mille: 0,
+            heavy_per_mille: 0,
+            heavy_deferred: Vec::new(),
+            heavy_deferrals: 0,
             injected: Injected::default(),
             tasks: Vec::new(),
             free: Vec::new(),
@@ -250,6 +260,17 @@ impl World {
         self.inner
             .state
             .with(|state| state.timeouts_per_mille = per_mille);
+    }
+
+    pub fn set_heavy_deferrals(&self, per_mille: u16) {
+        let per_mille = per_mille.min(PER_MILLE_MAX);
+        self.inner
+            .state
+            .with(|state| state.heavy_per_mille = per_mille);
+    }
+
+    pub fn heavy_deferrals(&self) -> u32 {
+        self.inner.state.with(|state| state.heavy_deferrals)
     }
 
     pub fn set_unix_time_s(&self, unix_time_s: u64) {
@@ -327,6 +348,7 @@ impl Drop for World {
                     std::mem::take(&mut state.timers),
                     std::mem::take(&mut state.conns),
                     std::mem::take(&mut state.listeners),
+                    std::mem::take(&mut state.heavy_deferred),
                 )
             });
             let spawned = parts.0.iter().any(Option::is_some);
@@ -373,6 +395,10 @@ impl Net for SimNet {
 
     fn spawn_host(&self, task: BoxFuture<()>) -> Result<(), NetError> {
         executor::spawn(&self.inner, task, true)
+    }
+
+    fn poll_heavy(&self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        self.inner.state.with(|state| state.defer_heavy(cx.waker()))
     }
 
     fn resolve(&self, host: &str, port: u16) -> BoxFuture<Result<Vec<SocketAddr>, NetError>> {

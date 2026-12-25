@@ -151,6 +151,7 @@ const STALL_BOUND_MS: u64 = 65_000;
 const JOIN_WINDOW_MS: u64 = 1_000;
 const HOSTILE_BOUND_MS: u64 = 10_000;
 const RUN_MS_MAX: u64 = 200_000;
+const HEAVY_DEFERRALS_PER_MILLE: u16 = 300;
 const HOSTILE_FRAMES: [&[u8]; 4] = [
     &[0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
     &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0x7f, 0xff, 0xff, 0xff],
@@ -1910,6 +1911,7 @@ fn plan(seed: u64, net: &dyn Net) -> Plan {
 struct Outcome {
     verdict: Result<(), String>,
     digest: u64,
+    heavy_deferrals: u32,
 }
 
 fn start_servers(world: &World, net: &Arc<dyn Net>, plan: Plan, ledger: &Shared) {
@@ -1941,6 +1943,7 @@ fn start_servers(world: &World, net: &Arc<dyn Net>, plan: Plan, ledger: &Shared)
 fn run(seed: u64, canary: Option<&str>) -> Outcome {
     let world = World::new(seed);
     world.set_faults(faults(seed));
+    world.set_heavy_deferrals(HEAVY_DEFERRALS_PER_MILLE);
     anon_rpc::sim::arm(canary);
     let net = world.net();
     let ledger = Shared::default();
@@ -2004,6 +2007,7 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
     Outcome {
         verdict,
         digest: world.digest(),
+        heavy_deferrals: world.heavy_deferrals(),
     }
 }
 
@@ -2501,6 +2505,22 @@ fn http2_seeds_catch_every_canary() {
             "canary {canary} was not caught by \"{reason}\": {failures:#?}"
         );
     }
+}
+
+#[test]
+fn tls_handshakes_take_a_turn_share() {
+    let deferrals = |canary| -> u32 {
+        run_set(canary)
+            .iter()
+            .map(|(_, outcome)| outcome.heavy_deferrals)
+            .sum()
+    };
+    assert!(deferrals(None) > 0, "no handshake step waited for a turn");
+    assert_eq!(
+        deferrals(Some("tls-handshake-skips-its-turn-share")),
+        0,
+        "the canary still took turn shares"
+    );
 }
 
 #[test]

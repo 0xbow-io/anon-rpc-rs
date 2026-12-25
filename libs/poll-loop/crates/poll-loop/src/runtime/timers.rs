@@ -4,7 +4,7 @@ use std::task::{Context, Poll, Waker};
 
 use channel::mpsc;
 
-use super::shared::Claims;
+use super::claims::Claims;
 use crate::bounds::TIMERS_MAX;
 use crate::seam::{Bound, NetError};
 

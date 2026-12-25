@@ -114,6 +114,26 @@ impl State {
         }
     }
 
+    pub(super) fn defer_heavy(&mut self, waker: &Waker) -> Poll<()> {
+        let full = self.heavy_deferred.len() >= index(TASKS_MAX);
+        if full || !self.rng.roll(self.heavy_per_mille) {
+            return Poll::Ready(());
+        }
+        self.heavy_deferrals = self.heavy_deferrals.saturating_add(1);
+        self.record(&Event::HeavyDeferred);
+        self.heavy_deferred.push(waker.clone());
+        Poll::Pending
+    }
+
+    fn resume_heavy(&mut self) -> Vec<Waker> {
+        let resumed = std::mem::take(&mut self.heavy_deferred);
+        if sim_canary!(self, "heavy-step-never-resumes") {
+            drop(resumed);
+            return Vec::new();
+        }
+        resumed
+    }
+
     fn pick(&mut self, ready: &mut std::collections::BTreeSet<TaskKey>) -> Option<TaskKey> {
         let count = u64::try_from(ready.len()).ok().filter(|&count| count > 0)?;
         let at = usize::try_from(self.rng.below(count)).ok()?;
@@ -152,6 +172,10 @@ pub(super) fn block_on<F: Future>(inner: &Arc<Inner>, future: F) -> Result<F::Ou
     let mut context = Context::from_waker(&main);
     inner.wakes.send(TaskKey::Main).unwrap_or(());
     for _ in 0..STEPS_MAX {
+        let resumed = inner.state.with(State::resume_heavy);
+        for waker in resumed {
+            waker.wake();
+        }
         let picked = inner
             .state
             .with(|state| inner.ready.with(|ready| state.pick(ready.gather())));

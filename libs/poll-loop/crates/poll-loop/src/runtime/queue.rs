@@ -80,6 +80,8 @@ fn is_write(direction: Direction) -> bool {
     matches!(direction, Direction::Write)
 }
 
+pub(crate) type Unstarted = Seed;
+
 pub(crate) struct Seed {
     commands: mpsc::Receiver<Command>,
     poller: Arc<sys::Poller>,
@@ -191,6 +193,9 @@ fn post(handle: &Handle, command: Command, context: &Context<'_>) -> Poll<Result
     let mut command = Some(command);
     match handle.mailbox.try_send(&mut command) {
         Poll::Ready(Ok(())) => {
+            if let Err(error) = handle.shared.demand() {
+                return Poll::Ready(Err(error));
+            }
             handle.shared.pending.mark(Pending::MAILBOX);
             Poll::Ready(Ok(()))
         }

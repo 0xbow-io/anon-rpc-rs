@@ -53,6 +53,13 @@ macro_rules! no_kernel_queue {
     )*};
 }
 
+#[cfg(not(loom))]
+macro_rules! loom_canary {
+    ($name:literal) => {
+        false
+    };
+}
+
 mod bounds;
 #[cfg(any(unix, windows, feature = "sim"))]
 mod key;
@@ -75,9 +82,9 @@ pub mod sim;
 mod sys;
 
 pub use bounds::{
-    ADDRESSES_MAX, CONNECT_TIMEOUT_MS, HELPER_WAITERS_MAX, HELPERS_MAX, HOST_TASKS_MAX,
-    KEY_BYTES_MAX, SOCKETS_MAX, STORED_BYTES_MAX, TASKS_MAX, TIMERS_MAX,
+    ADDRESSES_MAX, CONNECT_TIMEOUT_MS, HEAVY_STEPS_PER_TURN_MAX, HELPER_WAITERS_MAX, HELPERS_MAX,
+    HOST_TASKS_MAX, KEY_BYTES_MAX, SOCKETS_MAX, STORED_BYTES_MAX, TASKS_MAX, TIMERS_MAX,
 };
 #[cfg(any(unix, windows))]
-pub use runtime::{Driver, Runtime, RuntimeConfig, Sleep};
+pub use runtime::{Driver, Runtime, RuntimeConfig, Sleep, on_loop_thread};
 pub use seam::{Bound, BoxFuture, ByteStream, Net, NetError};

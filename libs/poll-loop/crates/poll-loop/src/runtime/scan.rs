@@ -52,6 +52,8 @@ impl SocketEntry {
     }
 }
 
+pub(crate) type Unstarted = Waiter;
+
 pub(crate) struct Waiter {
     reader: WakeReader,
     commands: Receiver<Park>,

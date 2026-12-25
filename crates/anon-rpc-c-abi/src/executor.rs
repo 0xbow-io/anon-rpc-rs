@@ -8,7 +8,6 @@ use anon_rpc::{AnonRpcWorker, BoxFuture, Error, ErrorCode, HostLoop};
 use poll_loop::{Net as _, Runtime, RuntimeConfig};
 
 pub(crate) const LOOP_NAME: &str = "anon-rpc-c-abi";
-pub(crate) const LOOPS_PREFIX: &str = "anon-rpc-";
 
 static LOOP: LazyLock<Option<Runtime>> = LazyLock::new(|| {
     Runtime::start(RuntimeConfig {
@@ -48,9 +47,7 @@ impl Home {
 }
 
 pub(crate) fn on_a_loop() -> bool {
-    thread::current()
-        .name()
-        .is_some_and(|name| name.starts_with(LOOPS_PREFIX))
+    poll_loop::on_loop_thread()
 }
 
 pub(crate) struct Parker(pub(crate) Thread);

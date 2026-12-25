@@ -19,7 +19,7 @@ pub(super) async fn run<T: Send + 'static>(
     let permit = poll_fn(|cx| poll_permit(shared, &mut queued, cx)).await?;
     let (answer, answered) = oneshot::channel();
     let releaser = Arc::clone(shared);
-    let started = start_thread(format!("{}-helper", shared.name), move || {
+    let started = start_thread(&format!("{}-helper", shared.name), move || {
         let result = job();
         drop(answer.send(result));
         drop(permit);
