@@ -9,15 +9,18 @@ source "$LEAN_HARNESS/shared-types.sh"
 
 readonly LIB=TlsClientFloor
 CRATE=$(dirname "$LEAN_PACKAGE")
-readonly START_FROM=('{impl tls_client::provider::Provider for tls_client_floor::Floor<_>}')
+readonly START_FROM=('{impl tls_client::provider::Provider for tls_client_floor::Floor<_>}'
+  '{impl tls_client::prf::PrfProvider for tls_client_floor::Floor<_>}')
 # The provider calls the primitives and tls-client through their own extractions. The included
-# items are tls-client's and ml-dsa-verify's enums, which the provider matches on.
+# items are tls-client's and ml-dsa-verify's enums, which the provider matches on, and
+# `PrfError`, which its `PrfProvider` returns.
 readonly CHARON_ARGS=(--opaque sha2_hmac --opaque aead_ciphers --opaque aes_gcm
   --opaque chacha20_poly1305 --opaque ecc_p256 --opaque ecc_p384 --opaque x25519 --opaque ed25519
   --opaque rsa_verify --opaque ml_dsa_verify --opaque ml_kem --opaque ct_wipe
   --opaque tls_client --include tls_client::suite::HashAlg --include tls_client::suite::Aead
   --include tls_client::group::Ecdh --include tls_client::group::MlKem
-  --include tls_client::provider::ProviderError --include ml_dsa_verify::params::ParameterSet)
+  --include tls_client::provider::ProviderError --include tls_client::prf::PrfError
+  --include ml_dsa_verify::params::ParameterSet)
 # TlsClientFloor/TypesExternal.lean and FunsExternal.lean take each from its library's extraction,
 # or define it as the Rust documents it.
 readonly EXTERNAL_TYPES=(aead_ciphers.error.Error aes_gcm.gcm.Aes128Gcm aes_gcm.gcm.Aes256Gcm
@@ -96,7 +99,8 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe aes_gcm.gcm.Aes128Gcm.n
   sha2_hmac.sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.wipe_state
   sha2_hmac.sha512.Sha384.Insts.Sha2_hmacHashSealedSealedArrayU648.xor_counter_pairs
   sha2_hmac.sha512.Sha384.finalize sha2_hmac.sha512.Sha384.new sha2_hmac.sha512.Sha384.update
-  sha2_hmac.sha512.sha384 tls_client.schedule.ct_equal tls_client.suite.TAG_LEN x25519.x25519
+  sha2_hmac.sha512.sha384 tls_client.prf.PrfProvider.prf.default tls_client.prf.prf
+  tls_client.schedule.ct_equal tls_client.suite.TAG_LEN x25519.x25519
   x25519.x25519_base x509_verify.der.SEQUENCE x509_verify.reader.Reader.finish
   x509_verify.reader.Reader.new x509_verify.reader.Reader.only x509_verify.reader.integer)
 readonly RELATIVE_SOURCES=true

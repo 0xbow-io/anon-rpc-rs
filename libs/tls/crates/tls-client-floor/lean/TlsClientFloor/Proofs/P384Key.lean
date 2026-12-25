@@ -19,6 +19,7 @@ theorem secret_key_from_bytes_spec (bytes : Array Std.U8 48#usize) :
     ecdh.SecretKey.from_bytes bytes ⦃ r => ∀ key, r = .Ok key → ∃ d : P384.Fn, d ≠ 0 ∧
       ReprS key.scalar d ∧ d.val = octetsToInteger (octs bytes) ⦄ := by
   unfold ecdh.SecretKey.from_bytes
+  step with guard_set_spec
   step as ⟨s, hs⟩
   step with from_be_bytesS s (by rw [hs]; simp [Array.to_slice]) as ⟨scalar, below, hbm, hbi, hk⟩
   rw [hs, toBytes_to_slice] at hbi hk

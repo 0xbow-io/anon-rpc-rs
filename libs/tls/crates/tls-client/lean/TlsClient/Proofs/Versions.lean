@@ -129,10 +129,11 @@ theorem consume_output_eq (x : client.Client P V H K E D) (n : Std.Usize) :
         let y ← client.Client.consume_output inst vinst x n
         ok (tls13 y)) := rfl
 
-theorem input_eq (hdit : DitReturns) (x : client.Client P V H K E D) (data : Slice Std.U8) :
-    versions.Client.input inst vinst (tls13 x) data =
+theorem input_eq {pinst : prf.PrfProvider P H K E D} (hdit : DitReturns)
+    (x : client.Client P V H K E D) (data : Slice Std.U8) :
+    versions.Client.input pinst vinst (tls13 x) data =
       (do
-        let (r, y) ← client.Client.input inst vinst x data
+        let (r, y) ← client.Client.input pinst.providerProviderInst vinst x data
         ok (r, tls13 y)) := by
   past_guard hdit versions.Client.input
 

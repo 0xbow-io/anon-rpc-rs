@@ -14027,10 +14027,32 @@ def inbox.Inbox.take
       «at»
   ok ((t, i), self1)
 
+/-- [tls_client::link::hello::SUITES_13]
+    Source: 'src/link/hello.rs', lines 10:0-10:57
+    Visibility: public -/
+@[global_simps, irreducible]
+def link.hello.SUITES_13 : Array Std.U16 3#usize :=
+  Array.make 3#usize [ 4866#u16, 4865#u16, 4867#u16 ]
+
+/-- [tls_client::link::hello::SUITES_12]
+    Source: 'src/link/hello.rs', lines 11:0-11:88 -/
+@[global_simps, irreducible]
+def link.hello.SUITES_12 : Array Std.U16 6#usize :=
+  Array.make 6#usize [
+    49196#u16, 49195#u16, 52393#u16, 49200#u16, 49199#u16, 52392#u16
+    ]
+
 /-- [tls_client::link::hello::EMPTY_RENEGOTIATION_INFO_SCSV]
     Source: 'src/link/hello.rs', lines 12:0-12:61 -/
 @[global_simps, irreducible]
 def link.hello.EMPTY_RENEGOTIATION_INFO_SCSV : Std.U16 := 255#u16
+
+/-- [tls_client::link::hello::GROUPS]
+    Source: 'src/link/hello.rs', lines 13:0-13:54
+    Visibility: public -/
+@[global_simps, irreducible]
+def link.hello.GROUPS : Array Std.U16 3#usize :=
+  Array.make 3#usize [ 29#u16, 23#u16, 24#u16 ]
 
 /-- [tls_client::link::hello::SCHEMES]
     Source: 'src/link/hello.rs', lines 14:0-24:2 -/
@@ -14044,208 +14066,26 @@ def link.hello.SCHEMES : Array Std.U16 9#usize :=
     verify.scheme.RSA_PKCS1_SHA256
     ]
 
+/-- [tls_client::link::hello::PSK_DHE_KE]
+    Source: 'src/link/hello.rs', lines 25:0-25:36 -/
+@[global_simps, irreducible] def link.hello.PSK_DHE_KE : Std.U8 := 1#u8
+
 /-- [tls_client::link::hello::OCSP]
     Source: 'src/link/hello.rs', lines 26:0-26:23
     Visibility: public -/
 @[global_simps, irreducible] def link.hello.OCSP : Std.U8 := 1#u8
 
-/-- [tls_client::machine::{impl core::clone::Clone for tls_client::machine::Phase}::clone]:
-    Source: 'src/machine.rs', lines 5:9-5:14
-    Visibility: public -/
-def machine.Phase.Insts.CoreCloneClone.clone
-  (self : machine.Phase) : Result machine.Phase := do
-  ok self
-
-/-- Trait implementation: [tls_client::machine::{impl core::clone::Clone for tls_client::machine::Phase}]
-    Source: 'src/machine.rs', lines 5:9-5:14 -/
-@[reducible]
-def machine.Phase.Insts.CoreCloneClone : core.clone.Clone machine.Phase := {
-  clone := machine.Phase.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::machine::{impl core::marker::Copy for tls_client::machine::Phase}]
-    Source: 'src/machine.rs', lines 5:16-5:20 -/
-@[reducible]
-def machine.Phase.Insts.CoreMarkerCopy : core.marker.Copy machine.Phase := {
-  cloneInst := machine.Phase.Insts.CoreCloneClone
-}
-
-/-- Trait implementation: [tls_client::machine::{impl core::marker::StructuralPartialEq for tls_client::machine::Phase}]
-    Source: 'src/machine.rs', lines 5:29-5:38 -/
-@[reducible]
-def machine.Phase.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq machine.Phase := {
-}
-
-/-- Trait implementation: [tls_client::machine::{impl core::cmp::PartialEq<tls_client::machine::Phase> for tls_client::machine::Phase}]
-    Source: 'src/machine.rs', lines 5:29-5:38 -/
-@[reducible]
-impl_def machine.Phase.Insts.CoreCmpPartialEqPhase : core.cmp.PartialEq
-  machine.Phase machine.Phase := {
-  eq := machine.Phase.Insts.CoreCmpPartialEqPhase.eq
-  ne := core.cmp.PartialEq.ne.trait_default
-    machine.Phase.Insts.CoreCmpPartialEqPhase
-}
-
-/-- [tls_client::machine::{impl core::cmp::Eq for tls_client::machine::Phase}::assert_fields_are_eq]:
-    Source: 'src/machine.rs', lines 5:40-5:42
-    Visibility: public -/
-def machine.Phase.Insts.CoreCmpEq.assert_fields_are_eq
-  (self : machine.Phase) : Result Unit := do
-  ok ()
-
-/-- Trait implementation: [tls_client::machine::{impl core::cmp::Eq for tls_client::machine::Phase}]
-    Source: 'src/machine.rs', lines 5:40-5:42 -/
-@[reducible]
-def machine.Phase.Insts.CoreCmpEq : core.cmp.Eq machine.Phase := {
-  partialEqInst := machine.Phase.Insts.CoreCmpPartialEqPhase
-  assert_fields_are_eq := machine.Phase.Insts.CoreCmpEq.assert_fields_are_eq
-}
-
-/-- [tls_client::machine::{impl core::clone::Clone for tls_client::machine::Received}::clone]:
-    Source: 'src/machine.rs', lines 16:9-16:14
-    Visibility: public -/
-def machine.Received.Insts.CoreCloneClone.clone
-  (self : machine.Received) : Result machine.Received := do
-  ok self
-
-/-- Trait implementation: [tls_client::machine::{impl core::clone::Clone for tls_client::machine::Received}]
-    Source: 'src/machine.rs', lines 16:9-16:14 -/
-@[reducible]
-def machine.Received.Insts.CoreCloneClone : core.clone.Clone machine.Received
-  := {
-  clone := machine.Received.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::machine::{impl core::marker::Copy for tls_client::machine::Received}]
-    Source: 'src/machine.rs', lines 16:16-16:20 -/
-@[reducible]
-def machine.Received.Insts.CoreMarkerCopy : core.marker.Copy machine.Received
-  := {
-  cloneInst := machine.Received.Insts.CoreCloneClone
-}
-
-/-- Trait implementation: [tls_client::machine::{impl core::marker::StructuralPartialEq for tls_client::machine::Received}]
-    Source: 'src/machine.rs', lines 16:29-16:38 -/
-@[reducible]
-def machine.Received.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq machine.Received := {
-}
-
-/-- [tls_client::machine::{impl core::cmp::PartialEq<tls_client::machine::Received> for tls_client::machine::Received}::eq]:
-    Source: 'src/machine.rs', lines 16:29-16:38
-    Visibility: public -/
-def machine.Received.Insts.CoreCmpPartialEqReceived.eq
-  (self : machine.Received) (other : machine.Received) : Result Bool := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  if self1 = other1
-  then
-    match self with
-    | machine.Received.HelloRetryRequest => ok true
-    | machine.Received.ServerHello => ok true
-    | machine.Received.EncryptedExtensions => ok true
-    | machine.Received.CertificateRequest => ok true
-    | machine.Received.Certificate => ok true
-    | machine.Received.CertificateVerify => ok true
-    | machine.Received.Finished => ok true
-    | machine.Received.NewSessionTicket => ok true
-    | machine.Received.KeyUpdate => ok true
-    | machine.Received.OtherHandshake __self_0 =>
-      match other with
-      | machine.Received.HelloRetryRequest => ok true
-      | machine.Received.ServerHello => ok true
-      | machine.Received.EncryptedExtensions => ok true
-      | machine.Received.CertificateRequest => ok true
-      | machine.Received.Certificate => ok true
-      | machine.Received.CertificateVerify => ok true
-      | machine.Received.Finished => ok true
-      | machine.Received.NewSessionTicket => ok true
-      | machine.Received.KeyUpdate => ok true
-      | machine.Received.OtherHandshake __arg1_0 =>
-        lift (core.cmp.impls.PartialEqU8.eq __self_0 __arg1_0)
-      | machine.Received.ApplicationData => ok true
-    | machine.Received.ApplicationData => ok true
-  else ok false
-
-/-- Trait implementation: [tls_client::machine::{impl core::cmp::PartialEq<tls_client::machine::Received> for tls_client::machine::Received}]
-    Source: 'src/machine.rs', lines 16:29-16:38 -/
-@[reducible]
-impl_def machine.Received.Insts.CoreCmpPartialEqReceived : core.cmp.PartialEq
-  machine.Received machine.Received := {
-  eq := machine.Received.Insts.CoreCmpPartialEqReceived.eq
-  ne := core.cmp.PartialEq.ne.trait_default
-    machine.Received.Insts.CoreCmpPartialEqReceived
-}
-
-/-- [tls_client::machine::{impl core::cmp::Eq for tls_client::machine::Received}::assert_fields_are_eq]:
-    Source: 'src/machine.rs', lines 16:40-16:42
-    Visibility: public -/
-def machine.Received.Insts.CoreCmpEq.assert_fields_are_eq
-  (self : machine.Received) : Result Unit := do
-  ok ()
-
-/-- Trait implementation: [tls_client::machine::{impl core::cmp::Eq for tls_client::machine::Received}]
-    Source: 'src/machine.rs', lines 16:40-16:42 -/
-@[reducible]
-def machine.Received.Insts.CoreCmpEq : core.cmp.Eq machine.Received := {
-  partialEqInst := machine.Received.Insts.CoreCmpPartialEqReceived
-  assert_fields_are_eq := machine.Received.Insts.CoreCmpEq.assert_fields_are_eq
-}
-
-/-- [tls_client::messages::handshake_type::END_OF_EARLY_DATA]
-    Source: 'src/messages.rs', lines 9:4-9:40
+/-- [tls_client::tls12::messages::EXTENDED_MASTER_SECRET]
+    Source: 'src/tls12/messages.rs', lines 17:0-17:43
     Visibility: public -/
 @[global_simps, irreducible]
-def messages.handshake_type.END_OF_EARLY_DATA : Std.U8 := 5#u8
+def tls12.messages.EXTENDED_MASTER_SECRET : Std.U16 := 23#u16
 
-/-- [tls_client::messages::extension_type::MAX_FRAGMENT_LENGTH]
-    Source: 'src/messages.rs', lines 20:4-20:43
+/-- [tls_client::tls12::messages::EC_POINT_FORMATS]
+    Source: 'src/tls12/messages.rs', lines 16:0-16:37
     Visibility: public -/
 @[global_simps, irreducible]
-def messages.extension_type.MAX_FRAGMENT_LENGTH : Std.U16 := 1#u16
-
-/-- [tls_client::messages::extension_type::STATUS_REQUEST]
-    Source: 'src/messages.rs', lines 21:4-21:38
-    Visibility: public -/
-@[global_simps, irreducible]
-def messages.extension_type.STATUS_REQUEST : Std.U16 := 5#u16
-
-/-- [tls_client::messages::extension_type::USE_SRTP]
-    Source: 'src/messages.rs', lines 24:4-24:33
-    Visibility: public -/
-@[global_simps, irreducible]
-def messages.extension_type.USE_SRTP : Std.U16 := 14#u16
-
-/-- [tls_client::messages::extension_type::HEARTBEAT]
-    Source: 'src/messages.rs', lines 25:4-25:34
-    Visibility: public -/
-@[global_simps, irreducible]
-def messages.extension_type.HEARTBEAT : Std.U16 := 15#u16
-
-/-- [tls_client::messages::extension_type::SIGNED_CERTIFICATE_TIMESTAMP]
-    Source: 'src/messages.rs', lines 27:4-27:53
-    Visibility: public -/
-@[global_simps, irreducible]
-def messages.extension_type.SIGNED_CERTIFICATE_TIMESTAMP : Std.U16 := 18#u16
-
-/-- [tls_client::messages::extension_type::CLIENT_CERTIFICATE_TYPE]
-    Source: 'src/messages.rs', lines 28:4-28:48
-    Visibility: public -/
-@[global_simps, irreducible]
-def messages.extension_type.CLIENT_CERTIFICATE_TYPE : Std.U16 := 19#u16
-
-/-- [tls_client::messages::extension_type::SERVER_CERTIFICATE_TYPE]
-    Source: 'src/messages.rs', lines 29:4-29:48
-    Visibility: public -/
-@[global_simps, irreducible]
-def messages.extension_type.SERVER_CERTIFICATE_TYPE : Std.U16 := 20#u16
-
-/-- [tls_client::messages::extension_type::PADDING]
-    Source: 'src/messages.rs', lines 30:4-30:32
-    Visibility: public -/
-@[global_simps, irreducible]
-def messages.extension_type.PADDING : Std.U16 := 21#u16
+def tls12.messages.EC_POINT_FORMATS : Std.U16 := 11#u16
 
 /-- [tls_client::messages::extension_type::PSK_KEY_EXCHANGE_MODES]
     Source: 'src/messages.rs', lines 35:4-35:47
@@ -14253,247 +14093,1818 @@ def messages.extension_type.PADDING : Std.U16 := 21#u16
 @[global_simps, irreducible]
 def messages.extension_type.PSK_KEY_EXCHANGE_MODES : Std.U16 := 45#u16
 
-/-- [tls_client::messages::extension_type::CERTIFICATE_AUTHORITIES]
-    Source: 'src/messages.rs', lines 36:4-36:48
+/-- [tls_client::messages::extension_type::STATUS_REQUEST]
+    Source: 'src/messages.rs', lines 21:4-21:38
     Visibility: public -/
 @[global_simps, irreducible]
-def messages.extension_type.CERTIFICATE_AUTHORITIES : Std.U16 := 47#u16
+def messages.extension_type.STATUS_REQUEST : Std.U16 := 5#u16
 
-/-- [tls_client::messages::extension_type::OID_FILTERS]
-    Source: 'src/messages.rs', lines 37:4-37:36
-    Visibility: public -/
+/-- [tls_client::link::hello::EXTENSIONS]
+    Source: 'src/link/hello.rs', lines 28:0-38:2 -/
 @[global_simps, irreducible]
-def messages.extension_type.OID_FILTERS : Std.U16 := 48#u16
+def link.hello.EXTENSIONS : Array Std.U16 9#usize :=
+  Array.make 9#usize [
+    messages.extension_type.SERVER_NAME,
+    messages.extension_type.STATUS_REQUEST,
+    messages.extension_type.SUPPORTED_GROUPS, tls12.messages.EC_POINT_FORMATS,
+    messages.extension_type.SIGNATURE_ALGORITHMS,
+    tls12.messages.EXTENDED_MASTER_SECRET,
+    messages.extension_type.SUPPORTED_VERSIONS,
+    messages.extension_type.PSK_KEY_EXCHANGE_MODES,
+    messages.extension_type.KEY_SHARE
+    ]
 
-/-- [tls_client::messages::extension_type::POST_HANDSHAKE_AUTH]
-    Source: 'src/messages.rs', lines 38:4-38:44
-    Visibility: public -/
+/-- [tls_client::link::hello::MAX_LINK_EXTENSIONS]
+    Source: 'src/link/hello.rs', lines 39:0-39:67 -/
 @[global_simps, irreducible]
-def messages.extension_type.POST_HANDSHAKE_AUTH : Std.U16 := 49#u16
+def link.hello.MAX_LINK_EXTENSIONS : Result Std.Usize := do
+  let s ← lift (Array.to_slice link.hello.EXTENSIONS)
+  let i := Slice.len s
+  i + 1#usize
 
-/-- [tls_client::messages::extension_type::SIGNATURE_ALGORITHMS_CERT]
-    Source: 'src/messages.rs', lines 39:4-39:50
-    Visibility: public -/
+/-- [tls_client::link::hello::MAX_COOKIE]
+    Source: 'src/link/hello.rs', lines 40:0-40:44 -/
 @[global_simps, irreducible]
-def messages.extension_type.SIGNATURE_ALGORITHMS_CERT : Std.U16 := 50#u16
+def link.hello.MAX_COOKIE : Std.Usize := 65535#usize
 
-/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::MessageKind}::clone]:
-    Source: 'src/messages.rs', lines 49:9-49:14
+/-- [tls_client::link::hello::MAX_SHARE]
+    Source: 'src/link/hello.rs', lines 41:0-41:39 -/
+@[global_simps, irreducible] def link.hello.MAX_SHARE : Std.Usize := 97#usize
+
+/-- [tls_client::link::hello::MAX_LINK_HELLO]
+    Source: 'src/link/hello.rs', lines 42:0-42:73 -/
+@[global_simps, irreducible]
+def link.hello.MAX_LINK_HELLO : Result Std.Usize := do
+  let i ← 512#usize + cache.MAX_NAME_LEN
+  i + link.hello.MAX_COOKIE
+
+/-- [tls_client::link::hello::{impl core::clone::Clone for tls_client::link::hello::LinkHello<'a>}::clone]:
+    Source: 'src/link/hello.rs', lines 44:9-44:14
     Visibility: public -/
-def messages.MessageKind.Insts.CoreCloneClone.clone
-  (self : messages.MessageKind) : Result messages.MessageKind := do
+def link.hello.LinkHello.Insts.CoreCloneClone.clone
+  (self : link.hello.LinkHello) : Result link.hello.LinkHello := do
   ok self
 
-/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::MessageKind}]
-    Source: 'src/messages.rs', lines 49:9-49:14 -/
+/-- Trait implementation: [tls_client::link::hello::{impl core::clone::Clone for tls_client::link::hello::LinkHello<'a>}]
+    Source: 'src/link/hello.rs', lines 44:9-44:14 -/
 @[reducible]
-def messages.MessageKind.Insts.CoreCloneClone : core.clone.Clone
-  messages.MessageKind := {
-  clone := messages.MessageKind.Insts.CoreCloneClone.clone
+def link.hello.LinkHello.Insts.CoreCloneClone : core.clone.Clone
+  link.hello.LinkHello := {
+  clone := link.hello.LinkHello.Insts.CoreCloneClone.clone
 }
 
-/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::MessageKind}]
-    Source: 'src/messages.rs', lines 49:16-49:20 -/
+/-- Trait implementation: [tls_client::link::hello::{impl core::marker::Copy for tls_client::link::hello::LinkHello<'a>}]
+    Source: 'src/link/hello.rs', lines 44:16-44:20 -/
 @[reducible]
-def messages.MessageKind.Insts.CoreMarkerCopy : core.marker.Copy
-  messages.MessageKind := {
-  cloneInst := messages.MessageKind.Insts.CoreCloneClone
+def link.hello.LinkHello.Insts.CoreMarkerCopy : core.marker.Copy
+  link.hello.LinkHello := {
+  cloneInst := link.hello.LinkHello.Insts.CoreCloneClone
 }
 
-/-- Trait implementation: [tls_client::messages::{impl core::marker::StructuralPartialEq for tls_client::messages::MessageKind}]
-    Source: 'src/messages.rs', lines 49:29-49:38 -/
-@[reducible]
-def messages.MessageKind.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq messages.MessageKind := {
-}
+/-- [tls_client::link::hello::order_hash]:
+    Source: 'src/link/hello.rs', lines 55:0-62:1 -/
+def link.hello.order_hash (x : Std.U32) : Result Std.U32 := do
+  let i ← lift (core.num.U32.wrapping_add x 2127912214#u32)
+  let i1 ← x <<< 12#i32
+  let x1 ← lift (core.num.U32.wrapping_add i i1)
+  let i2 ← lift (x1 ^^^ 3345072700#u32)
+  let i3 ← x1 >>> 19#i32
+  let x2 ← lift (i2 ^^^ i3)
+  let i4 ← lift (core.num.U32.wrapping_add x2 374761393#u32)
+  let i5 ← x2 <<< 5#i32
+  let x3 ← lift (core.num.U32.wrapping_add i4 i5)
+  let i6 ← lift (core.num.U32.wrapping_add x3 3550635116#u32)
+  let i7 ← x3 <<< 9#i32
+  let x4 ← lift (i6 ^^^ i7)
+  let i8 ← lift (core.num.U32.wrapping_add x4 4251993797#u32)
+  let i9 ← x4 <<< 3#i32
+  let x5 ← lift (core.num.U32.wrapping_add i8 i9)
+  let i10 ← lift (x5 ^^^ 3042594569#u32)
+  let i11 ← x5 >>> 16#i32
+  ok (i10 ^^^ i11)
 
-/-- Trait implementation: [tls_client::messages::{impl core::cmp::Eq for tls_client::messages::MessageKind}]
-    Source: 'src/messages.rs', lines 49:40-49:42 -/
-@[reducible]
-impl_def messages.MessageKind.Insts.CoreCmpEq : core.cmp.Eq
-  messages.MessageKind := {
-  partialEqInst := messages.MessageKind.Insts.CoreCmpPartialEqMessageKind
-  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
-    messages.MessageKind.Insts.CoreCmpEq
-}
+/-- [tls_client::link::hello::order_key]:
+    Source: 'src/link/hello.rs', lines 64:0-66:1 -/
+def link.hello.order_key (seed : Std.U16) (t : Std.U16) : Result Std.U32 := do
+  let i ← lift (core.convert.num.FromU32U16.from seed)
+  let i1 ← i <<< 16#i32
+  let i2 ← lift (core.convert.num.FromU32U16.from t)
+  let i3 ← lift (i1 ||| i2)
+  link.hello.order_hash i3
 
-/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Extension}]
-    Source: 'src/messages.rs', lines 91:16-91:20 -/
-@[reducible]
-def messages.Extension.Insts.CoreMarkerCopy : core.marker.Copy
-  messages.Extension := {
-  cloneInst := messages.Extension.Insts.CoreCloneClone
-}
+/-- [tls_client::link::hello::descending]:
+    Source: 'src/link/hello.rs', lines 107:0-112:1 -/
+def link.hello.descending
+  (keys : Array Std.U32 10#usize) (j : Std.Usize) : Result Bool := do
+  let s ← lift (Array.to_slice keys)
+  let i ← j - 1#usize
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U32) s i
+  let s1 ← lift (Array.to_slice keys)
+  let o1 ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U32) s1 j
+  match o with
+  | none => ok false
+  | some a =>
+    match o1 with
+    | none => ok false
+    | some b => core.cmp.impls.PartialOrdShared.gt core.cmp.PartialOrdU32 a b
 
-/-- Trait implementation: [tls_client::messages::{impl core::marker::StructuralPartialEq for tls_client::messages::Extension}]
-    Source: 'src/messages.rs', lines 91:29-91:38 -/
-@[reducible]
-def messages.Extension.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq messages.Extension := {
-}
-
-/-- [tls_client::messages::{impl core::cmp::PartialEq<tls_client::messages::Extension> for tls_client::messages::Extension}::eq]:
-    Source: 'src/messages.rs', lines 91:29-91:38
-    Visibility: public -/
-def messages.Extension.Insts.CoreCmpPartialEqExtension.eq
-  (self : messages.Extension) (other : messages.Extension) : Result Bool := do
-  if self.kind = other.kind
-  then if self.start = other.start
-       then ok (self.len = other.len)
-       else ok false
-  else ok false
-
-/-- Trait implementation: [tls_client::messages::{impl core::cmp::PartialEq<tls_client::messages::Extension> for tls_client::messages::Extension}]
-    Source: 'src/messages.rs', lines 91:29-91:38 -/
-@[reducible]
-impl_def messages.Extension.Insts.CoreCmpPartialEqExtension :
-  core.cmp.PartialEq messages.Extension messages.Extension := {
-  eq := messages.Extension.Insts.CoreCmpPartialEqExtension.eq
-  ne := core.cmp.PartialEq.ne.trait_default
-    messages.Extension.Insts.CoreCmpPartialEqExtension
-}
-
-/-- [tls_client::messages::{impl core::cmp::Eq for tls_client::messages::Extension}::assert_fields_are_eq]:
-    Source: 'src/messages.rs', lines 91:40-91:42
-    Visibility: public -/
-def messages.Extension.Insts.CoreCmpEq.assert_fields_are_eq
-  (self : messages.Extension) : Result Unit := do
-  ok ()
-
-/-- Trait implementation: [tls_client::messages::{impl core::cmp::Eq for tls_client::messages::Extension}]
-    Source: 'src/messages.rs', lines 91:40-91:42 -/
-@[reducible]
-def messages.Extension.Insts.CoreCmpEq : core.cmp.Eq messages.Extension := {
-  partialEqInst := messages.Extension.Insts.CoreCmpPartialEqExtension
-  assert_fields_are_eq :=
-    messages.Extension.Insts.CoreCmpEq.assert_fields_are_eq
-}
-
-/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Extensions<'a>}::clone]:
-    Source: 'src/messages.rs', lines 98:9-98:14
-    Visibility: public -/
-def messages.Extensions.Insts.CoreCloneClone.clone
-  (self : messages.Extensions) : Result messages.Extensions := do
-  ok self
-
-/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Extensions<'a>}]
-    Source: 'src/messages.rs', lines 98:9-98:14 -/
-@[reducible]
-def messages.Extensions.Insts.CoreCloneClone : core.clone.Clone
-  messages.Extensions := {
-  clone := messages.Extensions.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Extensions<'a>}]
-    Source: 'src/messages.rs', lines 98:16-98:20 -/
-@[reducible]
-def messages.Extensions.Insts.CoreMarkerCopy : core.marker.Copy
-  messages.Extensions := {
-  cloneInst := messages.Extensions.Insts.CoreCloneClone
-}
-
-/-- [tls_client::messages::{tls_client::messages::Extensions<'a>}::is_empty]:
-    Source: 'src/messages.rs', lines 110:4-112:5
-    Visibility: public -/
-def messages.Extensions.is_empty
-  (self : messages.Extensions) : Result Bool := do
-  ok (self.len = 0#usize)
-
-/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::ServerHello<'a>}::clone]:
-    Source: 'src/messages.rs', lines 273:9-273:14
-    Visibility: public -/
-def messages.ServerHello.Insts.CoreCloneClone.clone
-  (self : messages.ServerHello) : Result messages.ServerHello := do
-  ok self
-
-/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::ServerHello<'a>}]
-    Source: 'src/messages.rs', lines 273:9-273:14 -/
-@[reducible]
-def messages.ServerHello.Insts.CoreCloneClone : core.clone.Clone
-  messages.ServerHello := {
-  clone := messages.ServerHello.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::ServerHello<'a>}]
-    Source: 'src/messages.rs', lines 273:16-273:20 -/
-@[reducible]
-def messages.ServerHello.Insts.CoreMarkerCopy : core.marker.Copy
-  messages.ServerHello := {
-  cloneInst := messages.ServerHello.Insts.CoreCloneClone
-}
-
-/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::CertificateRequest<'a>}::clone]:
-    Source: 'src/messages.rs', lines 317:9-317:14
-    Visibility: public -/
-def messages.CertificateRequest.Insts.CoreCloneClone.clone
-  (self : messages.CertificateRequest) :
-  Result messages.CertificateRequest
+/-- [tls_client::link::hello::sort_by_key]: loop body 0:
+    Source: 'src/link/hello.rs', lines 87:4-92:5 -/
+@[rust_loop_body]
+def link.hello.sort_by_key_loop0.body
+  (order : Array Std.U16 10#usize) (n : Std.Usize) (seed : Std.U16)
+  (keys : Array Std.U32 10#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U32 10#usize) × Std.Usize) (Array Std.U32
+    10#usize))
   := do
-  ok self
+  if i < n
+  then
+    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut keys)
+    let (o, get_mut_back) ←
+      core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice Std.U32)
+        s i
+    let s1 ← lift (Array.to_slice order)
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U16) s1 i
+    let keys1 ←
+      match o with
+      | none => let s2 := get_mut_back none
+                ok (to_slice_mut_back s2)
+      | some _ =>
+        match o1 with
+        | none => let s2 := get_mut_back o
+                  ok (to_slice_mut_back s2)
+        | some t =>
+          do
+          let k ← link.hello.order_key seed t
+          let s2 := get_mut_back (some k)
+          ok (to_slice_mut_back s2)
+    let i1 ← i + 1#usize
+    ok (cont (keys1, i1))
+  else ok (done keys)
 
-/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::CertificateRequest<'a>}]
-    Source: 'src/messages.rs', lines 317:9-317:14 -/
-@[reducible]
-def messages.CertificateRequest.Insts.CoreCloneClone : core.clone.Clone
-  messages.CertificateRequest := {
-  clone := messages.CertificateRequest.Insts.CoreCloneClone.clone
-}
+/-- [tls_client::link::hello::sort_by_key]: loop 0:
+    Source: 'src/link/hello.rs', lines 87:4-92:5 -/
+@[rust_loop]
+def link.hello.sort_by_key_loop0
+  (order : Array Std.U16 10#usize) (n : Std.Usize) (seed : Std.U16)
+  (keys : Array Std.U32 10#usize) (i : Std.Usize) :
+  Result (Array Std.U32 10#usize)
+  := do
+  loop
+    (fun (keys1, i1) => link.hello.sort_by_key_loop0.body order n seed keys1
+      i1)
+    (keys, i)
 
-/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::CertificateRequest<'a>}]
-    Source: 'src/messages.rs', lines 317:16-317:20 -/
-@[reducible]
-def messages.CertificateRequest.Insts.CoreMarkerCopy : core.marker.Copy
-  messages.CertificateRequest := {
-  cloneInst := messages.CertificateRequest.Insts.CoreCloneClone
-}
+/-- [tls_client::link::hello::sort_by_key]: loop body 2:
+    Source: 'src/link/hello.rs', lines 98:8-102:9 -/
+@[rust_loop_body]
+def link.hello.sort_by_key_loop1_loop0.body
+  (order : Array Std.U16 10#usize) (keys : Array Std.U32 10#usize)
+  (j : Std.Usize) :
+  Result (ControlFlow ((Array Std.U16 10#usize) × (Array Std.U32 10#usize) ×
+    Std.Usize) ((Array Std.U16 10#usize) × (Array Std.U32 10#usize)))
+  := do
+  if j > 0#usize
+  then
+    let b ← link.hello.descending keys j
+    if b
+    then
+      let (s, to_slice_mut_back) ← lift (Array.to_slice_mut keys)
+      let i ← j - 1#usize
+      let s1 ← core.slice.Slice.swap s i j
+      let (s2, to_slice_mut_back1) ← lift (Array.to_slice_mut order)
+      let s3 ← core.slice.Slice.swap s2 i j
+      let order1 := to_slice_mut_back1 s3
+      let keys1 := to_slice_mut_back s1
+      ok (cont (order1, keys1, i))
+    else ok (done (order, keys))
+  else ok (done (order, keys))
 
-/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Spans}::clone]:
-    Source: 'src/messages.rs', lines 334:9-334:14
+/-- [tls_client::link::hello::sort_by_key]: loop 2:
+    Source: 'src/link/hello.rs', lines 98:8-102:9 -/
+@[rust_loop]
+def link.hello.sort_by_key_loop1_loop0
+  (order : Array Std.U16 10#usize) (keys : Array Std.U32 10#usize)
+  (j : Std.Usize) :
+  Result ((Array Std.U16 10#usize) × (Array Std.U32 10#usize))
+  := do
+  loop
+    (fun (order1, keys1, j1) => link.hello.sort_by_key_loop1_loop0.body order1
+      keys1 j1)
+    (order, keys, j)
+
+/-- [tls_client::link::hello::sort_by_key]: loop body 1:
+    Source: 'src/link/hello.rs', lines 95:4-104:5 -/
+@[rust_loop_body]
+def link.hello.sort_by_key_loop1.body
+  (n : Std.Usize) (order : Array Std.U16 10#usize)
+  (keys : Array Std.U32 10#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U16 10#usize) × (Array Std.U32 10#usize) ×
+    Std.Usize) (Array Std.U16 10#usize))
+  := do
+  if i < n
+  then
+    let (order1, keys1) ← link.hello.sort_by_key_loop1_loop0 order keys i
+    let i1 ← i + 1#usize
+    ok (cont (order1, keys1, i1))
+  else ok (done order)
+
+/-- [tls_client::link::hello::sort_by_key]: loop 1:
+    Source: 'src/link/hello.rs', lines 95:4-104:5 -/
+@[rust_loop]
+def link.hello.sort_by_key_loop1
+  (order : Array Std.U16 10#usize) (n : Std.Usize)
+  (keys : Array Std.U32 10#usize) (i : Std.Usize) :
+  Result (Array Std.U16 10#usize)
+  := do
+  loop
+    (fun (order1, keys1, i1) => link.hello.sort_by_key_loop1.body n order1
+      keys1 i1)
+    (order, keys, i)
+
+/-- [tls_client::link::hello::sort_by_key]:
+    Source: 'src/link/hello.rs', lines 83:0-105:1 -/
+def link.hello.sort_by_key
+  (order : Array Std.U16 10#usize) (n : Std.Usize) (seed : Std.U16) :
+  Result (Array Std.U16 10#usize)
+  := do
+  let keys := Array.repeat 10#usize 0#u32
+  let keys1 ← link.hello.sort_by_key_loop0 order n seed keys 0#usize
+  link.hello.sort_by_key_loop1 order n keys1 1#usize
+
+/-- [tls_client::link::hello::extension_order]:
+    Source: 'src/link/hello.rs', lines 68:0-81:1
     Visibility: public -/
-def messages.Spans.Insts.CoreCloneClone.clone
-  (self : messages.Spans) : Result messages.Spans := do
-  ok self
+def link.hello.extension_order
+  (seed : Std.U16) (cookie : Bool) :
+  Result ((Array Std.U16 10#usize) × Std.Usize)
+  := do
+  let order := Array.repeat 10#usize 0#u16
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut order)
+  let s1 ← lift (Array.to_slice link.hello.EXTENSIONS)
+  let (_, s2) ← codec.copy_prefix core.marker.CopyU16 s s1
+  let (order1, n) ←
+    if cookie
+    then
+      do
+      let order2 := to_slice_mut_back s2
+      let (s3, to_slice_mut_back1) ← lift (Array.to_slice_mut order2)
+      let s4 ← lift (Array.to_slice link.hello.EXTENSIONS)
+      let i := Slice.len s4
+      let (o, get_mut_back) ←
+        core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice
+          Std.U16) s3 i
+      match o with
+      | none =>
+        let n1 ← link.hello.MAX_LINK_EXTENSIONS
+        let s5 := get_mut_back none
+        let order3 := to_slice_mut_back1 s5
+        ok (order3, n1)
+      | some _ =>
+        let n1 ← link.hello.MAX_LINK_EXTENSIONS
+        let s5 := get_mut_back (some messages.extension_type.COOKIE)
+        let order3 := to_slice_mut_back1 s5
+        ok (order3, n1)
+    else
+      do
+      let s3 ← lift (Array.to_slice link.hello.EXTENSIONS)
+      let n1 := Slice.len s3
+      let order2 := to_slice_mut_back s2
+      ok (order2, n1)
+  let order2 ← link.hello.sort_by_key order1 n seed
+  ok (order2, n)
 
-/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Spans}]
-    Source: 'src/messages.rs', lines 334:9-334:14 -/
+/-- [tls_client::link::hello::list16]:
+    Source: 'src/link/hello.rs', lines 114:0-118:1 -/
+def link.hello.list16
+  (w : codec.Writer) (items : Slice Std.U16) :
+  Result ((core.result.Result Unit codec.Overflow) × codec.Writer ×
+    (codec.Writer → codec.Writer))
+  := do
+  let (r, w1, start_vector_back) ← codec.Writer.start_vector w 2#usize
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let (r1, w2, write_entries_back) ←
+      messages.write_entries U16.Insts.Tls_clientMessagesEntry w1 items
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let (r2, w3, end_vector_back) ← codec.Writer.end_vector w2 val 2#usize
+      let back :=
+        fun w4 =>
+          {
+            w
+              with
+              out :=
+                (start_vector_back
+                  {
+                    w1
+                      with
+                      out :=
+                        (write_entries_back
+                          { w2 with out := (end_vector_back w4).out }).out
+                  }).out
+          }
+      ok (r2, w3, back)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame codec.Overflow) residual
+      let back :=
+        fun w3 =>
+          {
+            w
+              with
+              out :=
+                (start_vector_back
+                  { w1 with out := (write_entries_back w3).out }).out
+          }
+      ok (r2, w2, back)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame codec.Overflow) residual
+    let back := fun w2 => { w with out := (start_vector_back w2).out }
+    ok (r1, w1, back)
+
+/-- [tls_client::link::hello::extension_body]:
+    Source: 'src/link/hello.rs', lines 120:0-147:1 -/
+def link.hello.extension_body
+  (w : codec.Writer) (t : Std.U16) (h : link.hello.LinkHello) :
+  Result ((core.result.Result Unit codec.Overflow) × codec.Writer ×
+    (codec.Writer → codec.Writer))
+  := do
+  match t with
+  | 0#uscalar =>
+    let (r, w1, start_vector_back) ← codec.Writer.start_vector w 2#usize
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (r1, w2, u8_back) ← codec.Writer.u8 w1 0#u8
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let (r2, w3, vector_back) ←
+          codec.Writer.vector w2 2#usize h.server_name
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let (r3, w4, end_vector_back) ←
+            codec.Writer.end_vector w3 val 2#usize
+          let back :=
+            fun w5 =>
+              {
+                w
+                  with
+                  out :=
+                    (start_vector_back
+                      {
+                        w1
+                          with
+                          out :=
+                            (u8_back
+                              {
+                                w2
+                                  with
+                                  out :=
+                                    (vector_back
+                                      { w3 with out := (end_vector_back w5).out
+                                      }).out
+                              }).out
+                      }).out
+              }
+          ok (r3, w4, back)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r3 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame codec.Overflow) residual
+          let back :=
+            fun w4 =>
+              {
+                w
+                  with
+                  out :=
+                    (start_vector_back
+                      {
+                        w1
+                          with
+                          out :=
+                            (u8_back
+                              { w2 with out := (vector_back w4).out }).out
+                      }).out
+              }
+          ok (r3, w3, back)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame codec.Overflow) residual
+        let back :=
+          fun w3 =>
+            {
+              w
+                with
+                out :=
+                  (start_vector_back { w1 with out := (u8_back w3).out }).out
+            }
+        ok (r2, w2, back)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame codec.Overflow) residual
+      let back := fun w2 => { w with out := (start_vector_back w2).out }
+      ok (r1, w1, back)
+  | 5#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 5#usize [ link.hello.OCSP, 0#u8, 0#u8, 0#u8, 0#u8 ]))
+    let (r, w1, bytes_back) ← codec.Writer.bytes w s
+    let back := fun w2 => { w with out := (bytes_back w2).out }
+    ok (r, w1, back)
+  | 10#uscalar =>
+    let s ← lift (Array.to_slice link.hello.GROUPS)
+    let (r, w1, list16_back) ← link.hello.list16 w s
+    let back := fun w2 => { w with out := (list16_back w2).out }
+    ok (r, w1, back)
+  | 11#uscalar =>
+    let s ← lift (Array.to_slice (Array.make 2#usize [ 1#u8, 0#u8 ]))
+    let (r, w1, bytes_back) ← codec.Writer.bytes w s
+    let back := fun w2 => { w with out := (bytes_back w2).out }
+    ok (r, w1, back)
+  | 13#uscalar =>
+    let s ← lift (Array.to_slice link.hello.SCHEMES)
+    let (r, w1, list16_back) ← link.hello.list16 w s
+    let back := fun w2 => { w with out := (list16_back w2).out }
+    ok (r, w1, back)
+  | 43#uscalar =>
+    let (r, w1, u8_back) ← codec.Writer.u8 w 4#u8
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let (r1, w2, u16_back) ← codec.Writer.u16 w1 messages.TLS13
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let (r2, w3, u16_back1) ← codec.Writer.u16 w2 messages.TLS12
+        let back :=
+          fun w4 =>
+            {
+              w
+                with
+                out :=
+                  (u8_back
+                    {
+                      w1
+                        with
+                        out :=
+                          (u16_back { w2 with out := (u16_back1 w4).out }).out
+                    }).out
+            }
+        ok (r2, w3, back)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame codec.Overflow) residual
+        let back :=
+          fun w3 =>
+            { w with out := (u8_back { w1 with out := (u16_back w3).out }).out
+            }
+        ok (r2, w2, back)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame codec.Overflow) residual
+      let back := fun w2 => { w with out := (u8_back w2).out }
+      ok (r1, w1, back)
+  | 45#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 2#usize [ 1#u8, link.hello.PSK_DHE_KE ]))
+    let (r, w1, bytes_back) ← codec.Writer.bytes w s
+    let back := fun w2 => { w with out := (bytes_back w2).out }
+    ok (r, w1, back)
+  | 51#uscalar =>
+    let (r, w1, start_vector_back) ← codec.Writer.start_vector w 2#usize
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (r1, w2, u16_back) ← codec.Writer.u16 w1 h.share_group
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let (r2, w3, vector_back) ← codec.Writer.vector w2 2#usize h.share
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let (r3, w4, end_vector_back) ←
+            codec.Writer.end_vector w3 val 2#usize
+          let back :=
+            fun w5 =>
+              {
+                w
+                  with
+                  out :=
+                    (start_vector_back
+                      {
+                        w1
+                          with
+                          out :=
+                            (u16_back
+                              {
+                                w2
+                                  with
+                                  out :=
+                                    (vector_back
+                                      { w3 with out := (end_vector_back w5).out
+                                      }).out
+                              }).out
+                      }).out
+              }
+          ok (r3, w4, back)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r3 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame codec.Overflow) residual
+          let back :=
+            fun w4 =>
+              {
+                w
+                  with
+                  out :=
+                    (start_vector_back
+                      {
+                        w1
+                          with
+                          out :=
+                            (u16_back
+                              { w2 with out := (vector_back w4).out }).out
+                      }).out
+              }
+          ok (r3, w3, back)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame codec.Overflow) residual
+        let back :=
+          fun w3 =>
+            {
+              w
+                with
+                out :=
+                  (start_vector_back { w1 with out := (u16_back w3).out }).out
+            }
+        ok (r2, w2, back)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame codec.Overflow) residual
+      let back := fun w2 => { w with out := (start_vector_back w2).out }
+      ok (r1, w1, back)
+  | 44#uscalar =>
+    let s ←
+      core.option.Option.unwrap_or_default
+        (Shared0Slice.Insts.CoreDefaultDefault Std.U8) h.cookie
+    let (r, w1, vector_back) ← codec.Writer.vector w 2#usize s
+    let back := fun w2 => { w with out := (vector_back w2).out }
+    ok (r, w1, back)
+  | _ =>
+    let back := fun w1 => { w with out := w1.out }
+    ok (core.result.Result.Ok (), w, back)
+
+/-- [tls_client::link::hello::{impl tls_client::link::hello::Extensions for tls_client::link::hello::LinkHello<'_0>}::extension]:
+    Source: 'src/link/hello.rs', lines 154:4-159:5 -/
+def link.hello.LinkHello.Insts.Tls_clientLinkHelloExtensions.extension
+  (self : link.hello.LinkHello) (w : codec.Writer) (t : Std.U16) :
+  Result ((core.result.Result Unit codec.Overflow) × codec.Writer ×
+    (codec.Writer → codec.Writer))
+  := do
+  let (r, w1, u16_back) ← codec.Writer.u16 w t
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let (r1, w2, start_vector_back) ← codec.Writer.start_vector w1 2#usize
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (r2, w3, extension_body_back) ← link.hello.extension_body w2 t self
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let (r3, w4, end_vector_back) ←
+          codec.Writer.end_vector w3 val 2#usize
+        let back :=
+          fun w5 =>
+            {
+              w
+                with
+                out :=
+                  (u16_back
+                    {
+                      w1
+                        with
+                        out :=
+                          (start_vector_back
+                            {
+                              w2
+                                with
+                                out :=
+                                  (extension_body_back
+                                    { w3 with out := (end_vector_back w5).out }).out
+                            }).out
+                    }).out
+            }
+        ok (r3, w4, back)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame codec.Overflow) residual
+        let back :=
+          fun w4 =>
+            {
+              w
+                with
+                out :=
+                  (u16_back
+                    {
+                      w1
+                        with
+                        out :=
+                          (start_vector_back
+                            { w2 with out := (extension_body_back w4).out }).out
+                    }).out
+            }
+        ok (r3, w3, back)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame codec.Overflow) residual
+      let back :=
+        fun w3 =>
+          {
+            w
+              with
+              out :=
+                (u16_back { w1 with out := (start_vector_back w3).out }).out
+          }
+      ok (r2, w2, back)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame codec.Overflow) residual
+    let back := fun w2 => { w with out := (u16_back w2).out }
+    ok (r1, w1, back)
+
+/-- Trait implementation: [tls_client::link::hello::{impl tls_client::link::hello::Extensions for tls_client::link::hello::LinkHello<'_0>}]
+    Source: 'src/link/hello.rs', lines 153:0-160:1 -/
 @[reducible]
-def messages.Spans.Insts.CoreCloneClone : core.clone.Clone messages.Spans := {
-  clone := messages.Spans.Insts.CoreCloneClone.clone
+def link.hello.LinkHello.Insts.Tls_clientLinkHelloExtensions :
+  link.hello.Extensions link.hello.LinkHello := {
+  extension :=
+    link.hello.LinkHello.Insts.Tls_clientLinkHelloExtensions.extension
 }
 
-/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Spans}]
-    Source: 'src/messages.rs', lines 334:16-334:20 -/
-@[reducible]
-def messages.Spans.Insts.CoreMarkerCopy : core.marker.Copy messages.Spans := {
-  cloneInst := messages.Spans.Insts.CoreCloneClone
-}
+/-- [tls_client::link::hello::write_extensions]: loop body 0:
+    Source: 'src/link/hello.rs', lines 170:4-173:5 -/
+@[rust_loop_body]
+def link.hello.write_extensions_loop.body
+  {X : Type _} (ExtensionsInst : link.hello.Extensions X) (x : X)
+  (order : Slice Std.U16) (back : codec.Writer → Slice Std.U8)
+  (w : codec.Writer) (i : Std.Usize)
+  (res : core.result.Result Unit codec.Overflow) :
+  Result (ControlFlow ((codec.Writer → Slice Std.U8) × codec.Writer ×
+    Std.Usize × (core.result.Result Unit codec.Overflow)) ((Slice Std.U8) ×
+    Std.Usize × (core.result.Result Unit codec.Overflow) × (Slice Std.U8 →
+    Slice Std.U8)))
+  := do
+  let b ← core.result.Result.is_ok res
+  if b
+  then
+    let i1 := Slice.len order
+    if i < i1
+    then
+      let o ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U16)
+          order i
+      let o1 ← core.option.OptionShared0T.copied core.marker.CopyU16 o
+      let i2 ←
+        core.option.Option.unwrap_or_default core.default.DefaultU16 o1
+      let (res1, w1, extension_back) ← ExtensionsInst.extension x w i2
+      let i3 ← i + 1#usize
+      ok (cont (fun w2 => back { w with out := (extension_back w2).out }, w1,
+        i3, res1))
+    else ok (done (w.out, w.len, res, fun s => back { w with out := s }))
+  else ok (done (w.out, w.len, res, fun s => back { w with out := s }))
 
-/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Chain<'a>}::clone]:
-    Source: 'src/messages.rs', lines 340:9-340:14
+/-- [tls_client::link::hello::write_extensions]: loop 0:
+    Source: 'src/link/hello.rs', lines 170:4-173:5 -/
+@[rust_loop]
+def link.hello.write_extensions_loop
+  {X : Type _} (ExtensionsInst : link.hello.Extensions X)
+  (back : codec.Writer → Slice Std.U8) (w : codec.Writer) (x : X)
+  (order : Slice Std.U16) (i : Std.Usize)
+  (res : core.result.Result Unit codec.Overflow) :
+  Result ((Slice Std.U8) × Std.Usize × (core.result.Result Unit
+    codec.Overflow) × (Slice Std.U8 → Slice Std.U8))
+  := do
+  loop
+    (fun (back1, w1, i1, res1) => link.hello.write_extensions_loop.body
+      ExtensionsInst x order back1 w1 i1 res1)
+    (back, w, i, res)
+
+/-- [tls_client::link::hello::write_extensions]:
+    Source: 'src/link/hello.rs', lines 162:0-175:1 -/
+def link.hello.write_extensions
+  {X : Type _} (ExtensionsInst : link.hello.Extensions X) (coremarkerCopyInst :
+  core.marker.Copy X) (w : codec.Writer) (x : X) (order : Slice Std.U16) :
+  Result ((core.result.Result Unit codec.Overflow) × codec.Writer ×
+    (codec.Writer → codec.Writer))
+  := do
+  let (s, i, res, back) ←
+    link.hello.write_extensions_loop ExtensionsInst
+      (fun w1 => let ⟨ s1, _ ⟩ := w1
+                 s1) w x order 0#usize (core.result.Result.Ok ())
+  let back1 := fun w1 => let s1 := back w1.out
+                         { w with out := s1 }
+  ok (res, { out := s, len := i }, back1)
+
+/-- [tls_client::link::hello::write_hello]:
+    Source: 'src/link/hello.rs', lines 177:0-194:1 -/
+def link.hello.write_hello
+  (w : codec.Writer) (h : link.hello.LinkHello) :
+  Result ((core.result.Result Unit codec.Overflow) × codec.Writer ×
+    (codec.Writer → codec.Writer))
+  := do
+  let (r, w1, u8_back) ←
+    codec.Writer.u8 w messages.handshake_type.CLIENT_HELLO
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let (r1, w2, start_vector_back) ← codec.Writer.start_vector w1 3#usize
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (r2, w3, u16_back) ← codec.Writer.u16 w2 messages.TLS12
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let s ← lift (Array.to_slice h.random)
+        let (r3, w4, bytes_back) ← codec.Writer.bytes w3 s
+        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let s1 ← lift (Array.to_slice h.session_id)
+          let (r4, w5, vector_back) ← codec.Writer.vector w4 1#usize s1
+          let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+          match cf4 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            let (r5, w6, start_vector_back1) ←
+              codec.Writer.start_vector w5 2#usize
+            let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+            match cf5 with
+            | core.ops.control_flow.ControlFlow.Continue val1 =>
+              let s2 ← lift (Array.to_slice link.hello.SUITES_13)
+              let (r6, w7, write_entries_back) ←
+                messages.write_entries U16.Insts.Tls_clientMessagesEntry w6 s2
+              let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r6
+              match cf6 with
+              | core.ops.control_flow.ControlFlow.Continue _ =>
+                let s3 ← lift (Array.to_slice link.hello.SUITES_12)
+                let (r7, w8, write_entries_back1) ←
+                  messages.write_entries U16.Insts.Tls_clientMessagesEntry w7
+                    s3
+                let cf7 ← core.result.Result.Insts.CoreOpsTry.branch r7
+                match cf7 with
+                | core.ops.control_flow.ControlFlow.Continue _ =>
+                  let (r8, w9, u16_back1) ←
+                    codec.Writer.u16 w8
+                      link.hello.EMPTY_RENEGOTIATION_INFO_SCSV
+                  let cf8 ← core.result.Result.Insts.CoreOpsTry.branch r8
+                  match cf8 with
+                  | core.ops.control_flow.ControlFlow.Continue _ =>
+                    let (r9, w10, end_vector_back) ←
+                      codec.Writer.end_vector w9 val1 2#usize
+                    let cf9 ← core.result.Result.Insts.CoreOpsTry.branch r9
+                    match cf9 with
+                    | core.ops.control_flow.ControlFlow.Continue _ =>
+                      let s4 ←
+                        lift (Array.to_slice (Array.make 1#usize [ 0#u8 ]))
+                      let (r10, w11, vector_back1) ←
+                        codec.Writer.vector w10 1#usize s4
+                      let cf10 ←
+                        core.result.Result.Insts.CoreOpsTry.branch r10
+                      match cf10 with
+                      | core.ops.control_flow.ControlFlow.Continue _ =>
+                        let (r11, w12, start_vector_back2) ←
+                          codec.Writer.start_vector w11 2#usize
+                        let cf11 ←
+                          core.result.Result.Insts.CoreOpsTry.branch r11
+                        match cf11 with
+                        | core.ops.control_flow.ControlFlow.Continue val2 =>
+                          let b := core.option.Option.is_some h.cookie
+                          let (order, n) ←
+                            link.hello.extension_order h.order_seed b
+                          let s5 ← lift (Array.to_slice order)
+                          let o ←
+                            core.slice.Slice.get
+                              (core.slice.index.SliceIndexRangeToUsizeSlice
+                              Std.U16) s5 { «end» := n }
+                          let s6 ←
+                            core.option.Option.unwrap_or_default
+                              (Shared0Slice.Insts.CoreDefaultDefault Std.U16) o
+                          let (r12, w13, write_extensions_back) ←
+                            link.hello.write_extensions
+                              link.hello.LinkHello.Insts.Tls_clientLinkHelloExtensions
+                              link.hello.LinkHello.Insts.CoreMarkerCopy w12 h
+                              s6
+                          let cf12 ←
+                            core.result.Result.Insts.CoreOpsTry.branch r12
+                          match cf12 with
+                          | core.ops.control_flow.ControlFlow.Continue _ =>
+                            let (r13, w14, end_vector_back1) ←
+                              codec.Writer.end_vector w13 val2 2#usize
+                            let cf13 ←
+                              core.result.Result.Insts.CoreOpsTry.branch r13
+                            match cf13 with
+                            | core.ops.control_flow.ControlFlow.Continue _ =>
+                              let (r14, w15, end_vector_back2) ←
+                                codec.Writer.end_vector w14 val 3#usize
+                              let back :=
+                                fun w16 =>
+                                  {
+                                    w
+                                      with
+                                      out :=
+                                        (u8_back
+                                          {
+                                            w1
+                                              with
+                                              out :=
+                                                (start_vector_back
+                                                  {
+                                                    w2
+                                                      with
+                                                      out :=
+                                                        (u16_back
+                                                          {
+                                                            w3
+                                                              with
+                                                              out :=
+                                                                (bytes_back
+                                                                  {
+                                                                    w4
+                                                                    with
+                                                                    out :=
+                                                                    (vector_back
+                                                                    {
+                                                                    w5
+                                                                    with
+                                                                    out :=
+                                                                    (start_vector_back1
+                                                                    {
+                                                                    w6
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back
+                                                                    {
+                                                                    w7
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back1
+                                                                    {
+                                                                    w8
+                                                                    with
+                                                                    out :=
+                                                                    (u16_back1
+                                                                    {
+                                                                    w9
+                                                                    with
+                                                                    out :=
+                                                                    (end_vector_back
+                                                                    {
+                                                                    w10
+                                                                    with
+                                                                    out :=
+                                                                    (vector_back1
+                                                                    {
+                                                                    w11
+                                                                    with
+                                                                    out :=
+                                                                    (start_vector_back2
+                                                                    {
+                                                                    w12
+                                                                    with
+                                                                    out :=
+                                                                    (write_extensions_back
+                                                                    {
+                                                                    w13
+                                                                    with
+                                                                    out :=
+                                                                    (end_vector_back1
+                                                                    {
+                                                                    w14
+                                                                    with
+                                                                    out :=
+                                                                    (end_vector_back2
+                                                                    w16).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                  }).out
+                                                          }).out
+                                                  }).out
+                                          }).out
+                                  }
+                              ok (r14, w15, back)
+                            | core.ops.control_flow.ControlFlow.Break residual
+                              =>
+                              let r14 ←
+                                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                                  Unit (core.convert.FromSame codec.Overflow)
+                                  residual
+                              let back :=
+                                fun w15 =>
+                                  {
+                                    w
+                                      with
+                                      out :=
+                                        (u8_back
+                                          {
+                                            w1
+                                              with
+                                              out :=
+                                                (start_vector_back
+                                                  {
+                                                    w2
+                                                      with
+                                                      out :=
+                                                        (u16_back
+                                                          {
+                                                            w3
+                                                              with
+                                                              out :=
+                                                                (bytes_back
+                                                                  {
+                                                                    w4
+                                                                    with
+                                                                    out :=
+                                                                    (vector_back
+                                                                    {
+                                                                    w5
+                                                                    with
+                                                                    out :=
+                                                                    (start_vector_back1
+                                                                    {
+                                                                    w6
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back
+                                                                    {
+                                                                    w7
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back1
+                                                                    {
+                                                                    w8
+                                                                    with
+                                                                    out :=
+                                                                    (u16_back1
+                                                                    {
+                                                                    w9
+                                                                    with
+                                                                    out :=
+                                                                    (end_vector_back
+                                                                    {
+                                                                    w10
+                                                                    with
+                                                                    out :=
+                                                                    (vector_back1
+                                                                    {
+                                                                    w11
+                                                                    with
+                                                                    out :=
+                                                                    (start_vector_back2
+                                                                    {
+                                                                    w12
+                                                                    with
+                                                                    out :=
+                                                                    (write_extensions_back
+                                                                    {
+                                                                    w13
+                                                                    with
+                                                                    out :=
+                                                                    (end_vector_back1
+                                                                    w15).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                  }).out
+                                                          }).out
+                                                  }).out
+                                          }).out
+                                  }
+                              ok (r14, w14, back)
+                          | core.ops.control_flow.ControlFlow.Break residual =>
+                            let r13 ←
+                              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                                Unit (core.convert.FromSame codec.Overflow)
+                                residual
+                            let back :=
+                              fun w14 =>
+                                {
+                                  w
+                                    with
+                                    out :=
+                                      (u8_back
+                                        {
+                                          w1
+                                            with
+                                            out :=
+                                              (start_vector_back
+                                                {
+                                                  w2
+                                                    with
+                                                    out :=
+                                                      (u16_back
+                                                        {
+                                                          w3
+                                                            with
+                                                            out :=
+                                                              (bytes_back
+                                                                {
+                                                                  w4
+                                                                    with
+                                                                    out :=
+                                                                    (vector_back
+                                                                    {
+                                                                    w5
+                                                                    with
+                                                                    out :=
+                                                                    (start_vector_back1
+                                                                    {
+                                                                    w6
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back
+                                                                    {
+                                                                    w7
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back1
+                                                                    {
+                                                                    w8
+                                                                    with
+                                                                    out :=
+                                                                    (u16_back1
+                                                                    {
+                                                                    w9
+                                                                    with
+                                                                    out :=
+                                                                    (end_vector_back
+                                                                    {
+                                                                    w10
+                                                                    with
+                                                                    out :=
+                                                                    (vector_back1
+                                                                    {
+                                                                    w11
+                                                                    with
+                                                                    out :=
+                                                                    (start_vector_back2
+                                                                    {
+                                                                    w12
+                                                                    with
+                                                                    out :=
+                                                                    (write_extensions_back
+                                                                    w14).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                }).out
+                                                        }).out
+                                                }).out
+                                        }).out
+                                }
+                            ok (r13, w13, back)
+                        | core.ops.control_flow.ControlFlow.Break residual =>
+                          let r12 ←
+                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                              Unit (core.convert.FromSame codec.Overflow)
+                              residual
+                          let back :=
+                            fun w13 =>
+                              {
+                                w
+                                  with
+                                  out :=
+                                    (u8_back
+                                      {
+                                        w1
+                                          with
+                                          out :=
+                                            (start_vector_back
+                                              {
+                                                w2
+                                                  with
+                                                  out :=
+                                                    (u16_back
+                                                      {
+                                                        w3
+                                                          with
+                                                          out :=
+                                                            (bytes_back
+                                                              {
+                                                                w4
+                                                                  with
+                                                                  out :=
+                                                                    (vector_back
+                                                                    {
+                                                                    w5
+                                                                    with
+                                                                    out :=
+                                                                    (start_vector_back1
+                                                                    {
+                                                                    w6
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back
+                                                                    {
+                                                                    w7
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back1
+                                                                    {
+                                                                    w8
+                                                                    with
+                                                                    out :=
+                                                                    (u16_back1
+                                                                    {
+                                                                    w9
+                                                                    with
+                                                                    out :=
+                                                                    (end_vector_back
+                                                                    {
+                                                                    w10
+                                                                    with
+                                                                    out :=
+                                                                    (vector_back1
+                                                                    {
+                                                                    w11
+                                                                    with
+                                                                    out :=
+                                                                    (start_vector_back2
+                                                                    w13).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                              }).out
+                                                      }).out
+                                              }).out
+                                      }).out
+                              }
+                          ok (r12, w12, back)
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        let r11 ←
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            Unit (core.convert.FromSame codec.Overflow)
+                            residual
+                        let back :=
+                          fun w12 =>
+                            {
+                              w
+                                with
+                                out :=
+                                  (u8_back
+                                    {
+                                      w1
+                                        with
+                                        out :=
+                                          (start_vector_back
+                                            {
+                                              w2
+                                                with
+                                                out :=
+                                                  (u16_back
+                                                    {
+                                                      w3
+                                                        with
+                                                        out :=
+                                                          (bytes_back
+                                                            {
+                                                              w4
+                                                                with
+                                                                out :=
+                                                                  (vector_back
+                                                                    {
+                                                                    w5
+                                                                    with
+                                                                    out :=
+                                                                    (start_vector_back1
+                                                                    {
+                                                                    w6
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back
+                                                                    {
+                                                                    w7
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back1
+                                                                    {
+                                                                    w8
+                                                                    with
+                                                                    out :=
+                                                                    (u16_back1
+                                                                    {
+                                                                    w9
+                                                                    with
+                                                                    out :=
+                                                                    (end_vector_back
+                                                                    {
+                                                                    w10
+                                                                    with
+                                                                    out :=
+                                                                    (vector_back1
+                                                                    w12).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                            }).out
+                                                    }).out
+                                            }).out
+                                    }).out
+                            }
+                        ok (r11, w11, back)
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r10 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          Unit (core.convert.FromSame codec.Overflow) residual
+                      let back :=
+                        fun w11 =>
+                          {
+                            w
+                              with
+                              out :=
+                                (u8_back
+                                  {
+                                    w1
+                                      with
+                                      out :=
+                                        (start_vector_back
+                                          {
+                                            w2
+                                              with
+                                              out :=
+                                                (u16_back
+                                                  {
+                                                    w3
+                                                      with
+                                                      out :=
+                                                        (bytes_back
+                                                          {
+                                                            w4
+                                                              with
+                                                              out :=
+                                                                (vector_back
+                                                                  {
+                                                                    w5
+                                                                    with
+                                                                    out :=
+                                                                    (start_vector_back1
+                                                                    {
+                                                                    w6
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back
+                                                                    {
+                                                                    w7
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back1
+                                                                    {
+                                                                    w8
+                                                                    with
+                                                                    out :=
+                                                                    (u16_back1
+                                                                    {
+                                                                    w9
+                                                                    with
+                                                                    out :=
+                                                                    (end_vector_back
+                                                                    w11).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                  }).out
+                                                          }).out
+                                                  }).out
+                                          }).out
+                                  }).out
+                          }
+                      ok (r10, w10, back)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r9 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        Unit (core.convert.FromSame codec.Overflow) residual
+                    let back :=
+                      fun w10 =>
+                        {
+                          w
+                            with
+                            out :=
+                              (u8_back
+                                {
+                                  w1
+                                    with
+                                    out :=
+                                      (start_vector_back
+                                        {
+                                          w2
+                                            with
+                                            out :=
+                                              (u16_back
+                                                {
+                                                  w3
+                                                    with
+                                                    out :=
+                                                      (bytes_back
+                                                        {
+                                                          w4
+                                                            with
+                                                            out :=
+                                                              (vector_back
+                                                                {
+                                                                  w5
+                                                                    with
+                                                                    out :=
+                                                                    (start_vector_back1
+                                                                    {
+                                                                    w6
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back
+                                                                    {
+                                                                    w7
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back1
+                                                                    {
+                                                                    w8
+                                                                    with
+                                                                    out :=
+                                                                    (u16_back1
+                                                                    w10).out
+                                                                    }).out
+                                                                    }).out
+                                                                    }).out
+                                                                }).out
+                                                        }).out
+                                                }).out
+                                        }).out
+                                }).out
+                        }
+                    ok (r9, w9, back)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r8 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      Unit (core.convert.FromSame codec.Overflow) residual
+                  let back :=
+                    fun w9 =>
+                      {
+                        w
+                          with
+                          out :=
+                            (u8_back
+                              {
+                                w1
+                                  with
+                                  out :=
+                                    (start_vector_back
+                                      {
+                                        w2
+                                          with
+                                          out :=
+                                            (u16_back
+                                              {
+                                                w3
+                                                  with
+                                                  out :=
+                                                    (bytes_back
+                                                      {
+                                                        w4
+                                                          with
+                                                          out :=
+                                                            (vector_back
+                                                              {
+                                                                w5
+                                                                  with
+                                                                  out :=
+                                                                    (start_vector_back1
+                                                                    {
+                                                                    w6
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back
+                                                                    {
+                                                                    w7
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back1
+                                                                    w9).out
+                                                                    }).out
+                                                                    }).out
+                                                              }).out
+                                                      }).out
+                                              }).out
+                                      }).out
+                              }).out
+                      }
+                  ok (r8, w8, back)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r7 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    Unit (core.convert.FromSame codec.Overflow) residual
+                let back :=
+                  fun w8 =>
+                    {
+                      w
+                        with
+                        out :=
+                          (u8_back
+                            {
+                              w1
+                                with
+                                out :=
+                                  (start_vector_back
+                                    {
+                                      w2
+                                        with
+                                        out :=
+                                          (u16_back
+                                            {
+                                              w3
+                                                with
+                                                out :=
+                                                  (bytes_back
+                                                    {
+                                                      w4
+                                                        with
+                                                        out :=
+                                                          (vector_back
+                                                            {
+                                                              w5
+                                                                with
+                                                                out :=
+                                                                  (start_vector_back1
+                                                                    {
+                                                                    w6
+                                                                    with
+                                                                    out :=
+                                                                    (write_entries_back
+                                                                    w8).out
+                                                                    }).out
+                                                            }).out
+                                                    }).out
+                                            }).out
+                                    }).out
+                            }).out
+                    }
+                ok (r7, w7, back)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r6 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame codec.Overflow) residual
+              let back :=
+                fun w7 =>
+                  {
+                    w
+                      with
+                      out :=
+                        (u8_back
+                          {
+                            w1
+                              with
+                              out :=
+                                (start_vector_back
+                                  {
+                                    w2
+                                      with
+                                      out :=
+                                        (u16_back
+                                          {
+                                            w3
+                                              with
+                                              out :=
+                                                (bytes_back
+                                                  {
+                                                    w4
+                                                      with
+                                                      out :=
+                                                        (vector_back
+                                                          {
+                                                            w5
+                                                              with
+                                                              out :=
+                                                                (start_vector_back1
+                                                                  w7).out
+                                                          }).out
+                                                  }).out
+                                          }).out
+                                  }).out
+                          }).out
+                  }
+              ok (r6, w6, back)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r5 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame codec.Overflow) residual
+            let back :=
+              fun w6 =>
+                {
+                  w
+                    with
+                    out :=
+                      (u8_back
+                        {
+                          w1
+                            with
+                            out :=
+                              (start_vector_back
+                                {
+                                  w2
+                                    with
+                                    out :=
+                                      (u16_back
+                                        {
+                                          w3
+                                            with
+                                            out :=
+                                              (bytes_back
+                                                {
+                                                  w4
+                                                    with
+                                                    out := (vector_back w6).out
+                                                }).out
+                                        }).out
+                                }).out
+                        }).out
+                }
+            ok (r5, w5, back)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r4 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame codec.Overflow) residual
+          let back :=
+            fun w5 =>
+              {
+                w
+                  with
+                  out :=
+                    (u8_back
+                      {
+                        w1
+                          with
+                          out :=
+                            (start_vector_back
+                              {
+                                w2
+                                  with
+                                  out :=
+                                    (u16_back
+                                      { w3 with out := (bytes_back w5).out }).out
+                              }).out
+                      }).out
+              }
+          ok (r4, w4, back)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame codec.Overflow) residual
+        let back :=
+          fun w4 =>
+            {
+              w
+                with
+                out :=
+                  (u8_back
+                    {
+                      w1
+                        with
+                        out :=
+                          (start_vector_back
+                            { w2 with out := (u16_back w4).out }).out
+                    }).out
+            }
+        ok (r3, w3, back)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame codec.Overflow) residual
+      let back :=
+        fun w3 =>
+          {
+            w
+              with
+              out :=
+                (u8_back { w1 with out := (start_vector_back w3).out }).out
+          }
+      ok (r2, w2, back)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame codec.Overflow) residual
+    let back := fun w2 => { w with out := (u8_back w2).out }
+    ok (r1, w1, back)
+
+/-- [tls_client::link::hello::encode_link_hello]:
+    Source: 'src/link/hello.rs', lines 196:0-211:1 -/
+def link.hello.encode_link_hello
+  (h : link.hello.LinkHello) :
+  Result (core.result.Result (alloc.vec.Vec Std.U8) codec.Overflow)
+  := do
+  let i := Slice.len h.server_name
+  if i > cache.MAX_NAME_LEN
+  then ok (core.result.Result.Err ())
+  else
+    let i1 := Slice.len h.share
+    if i1 > link.hello.MAX_SHARE
+    then ok (core.result.Result.Err ())
+    else
+      match h.cookie with
+      | none =>
+        let i2 ← link.hello.MAX_LINK_HELLO
+        let capacity ← i2 - link.hello.MAX_COOKIE
+        let buf ← alloc.vec.from_elem core.clone.CloneU8 0#u8 capacity
+        let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut buf)
+        let (w, new_back) ← codec.Writer.new s
+        let (r, w1, write_hello_back) ← link.hello.write_hello w h
+        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+        match cf with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let n ← codec.Writer.impl.len w1
+          let s1 := new_back { w with out := (write_hello_back w1).out }
+          let buf1 := deref_mut_back s1
+          let buf2 ← alloc.vec.Vec.truncate alloc.alloc.Global buf1 n
+          ok (core.result.Result.Ok buf2)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (alloc.vec.Vec Std.U8) (core.convert.FromSame codec.Overflow)
+            residual
+      | some _ =>
+        let capacity ← link.hello.MAX_LINK_HELLO
+        let buf ← alloc.vec.from_elem core.clone.CloneU8 0#u8 capacity
+        let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut buf)
+        let (w, new_back) ← codec.Writer.new s
+        let (r, w1, write_hello_back) ← link.hello.write_hello w h
+        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+        match cf with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let n ← codec.Writer.impl.len w1
+          let s1 := new_back { w with out := (write_hello_back w1).out }
+          let buf1 := deref_mut_back s1
+          let buf2 ← alloc.vec.Vec.truncate alloc.alloc.Global buf1 n
+          ok (core.result.Result.Ok buf2)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (alloc.vec.Vec Std.U8) (core.convert.FromSame codec.Overflow)
+            residual
+
+/-- [tls_client::link::leaf::LEAF_DIGEST_LEN]
+    Source: 'src/link/leaf.rs', lines 11:0-11:38
     Visibility: public -/
-def messages.Chain.Insts.CoreCloneClone.clone
-  (self : messages.Chain) : Result messages.Chain := do
-  ok self
+@[global_simps, irreducible]
+def link.leaf.LEAF_DIGEST_LEN : Std.Usize := 32#usize
 
-/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Chain<'a>}]
-    Source: 'src/messages.rs', lines 340:9-340:14 -/
-@[reducible]
-def messages.Chain.Insts.CoreCloneClone : core.clone.Clone messages.Chain := {
-  clone := messages.Chain.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Chain<'a>}]
-    Source: 'src/messages.rs', lines 340:16-340:20 -/
-@[reducible]
-def messages.Chain.Insts.CoreMarkerCopy : core.marker.Copy messages.Chain := {
-  cloneInst := messages.Chain.Insts.CoreCloneClone
-}
-
-/-- [tls_client::messages::{tls_client::messages::Chain<'a>}::len]:
-    Source: 'src/messages.rs', lines 354:4-356:5
+/-- [tls_client::verify::chain_alert]:
+    Source: 'src/verify.rs', lines 195:0-203:1
     Visibility: public -/
-def messages.Chain.len (self : messages.Chain) : Result Std.Usize := do
-  ok self.spans.len
+def verify.chain_alert
+  (e : x509_verify.error.Error) : Result error.AlertDescription := do
+  match e with
+  | x509_verify.error.Error.Der _ => ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.Version => ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.SignatureAlgorithmMismatch =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.EmptyRdn =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.EmptyList =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.DuplicateExtension =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.PathLenNegative =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.KeyUsageEmpty =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.IpAddressLength =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.IpMask => ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.NameConstraintsEmpty =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.NameConstraintsMinMax =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.DnsConstraintMalformed =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.Ia5String =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.UnsupportedAlgorithm =>
+    ok error.AlertDescription.UnsupportedCertificate
+  | x509_verify.error.Error.AlgorithmParameters =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.AlgorithmMismatch =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.PublicKeyEncoding =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.RsaKeyPolicy =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.RsaAlgorithm _ =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.RsaUse _ =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.BadSignature =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.VersionNotV3 =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.NotYetValid =>
+    ok error.AlertDescription.CertificateExpired
+  | x509_verify.error.Error.Expired =>
+    ok error.AlertDescription.CertificateExpired
+  | x509_verify.error.Error.IssuerMismatch =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.NameNotPermitted =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.NameExcluded =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.UnsupportedNameConstraint =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.NotCa => ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.PathLenExceeded =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.KeyCertSignMissing =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.UnknownCriticalExtension =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.CaUsedAsEndEntity =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.DigitalSignatureMissing =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.ServerAuthMissing =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.HostnameMismatch =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.ReferenceIdentifier =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.UnknownIssuer =>
+    ok error.AlertDescription.UnknownCa
+  | x509_verify.error.Error.PathBudget =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.NameConstraintBudget =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.MtcAlgorithm =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.MtcProofEncoding =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.MtcSerial =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.MtcRevoked =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.MtcIssuer =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.MtcEntryTooLarge =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.MtcInclusionProof =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.MtcSubtreeHash =>
+    ok error.AlertDescription.BadCertificate
+  | x509_verify.error.Error.MtcCosigners =>
+    ok error.AlertDescription.BadCertificate
 
 /-- [tls_client::messages::{tls_client::messages::Chain<'a>}::cert]:
     Source: 'src/messages.rs', lines 366:4-369:5
@@ -14507,1540 +15918,1387 @@ def messages.Chain.cert
   core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice
     Std.U8) self.body { start, «end» := i1 }
 
-/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Certificate<'a>}::clone]:
-    Source: 'src/messages.rs', lines 376:9-376:14
-    Visibility: public -/
-def messages.Certificate.Insts.CoreCloneClone.clone
-  (self : messages.Certificate) : Result messages.Certificate := do
-  ok self
-
-/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Certificate<'a>}]
-    Source: 'src/messages.rs', lines 376:9-376:14 -/
-@[reducible]
-def messages.Certificate.Insts.CoreCloneClone : core.clone.Clone
-  messages.Certificate := {
-  clone := messages.Certificate.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Certificate<'a>}]
-    Source: 'src/messages.rs', lines 376:16-376:20 -/
-@[reducible]
-def messages.Certificate.Insts.CoreMarkerCopy : core.marker.Copy
-  messages.Certificate := {
-  cloneInst := messages.Certificate.Insts.CoreCloneClone
-}
-
-/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::CertificateVerify<'a>}::clone]:
-    Source: 'src/messages.rs', lines 437:9-437:14
-    Visibility: public -/
-def messages.CertificateVerify.Insts.CoreCloneClone.clone
-  (self : messages.CertificateVerify) : Result messages.CertificateVerify := do
-  ok self
-
-/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::CertificateVerify<'a>}]
-    Source: 'src/messages.rs', lines 437:9-437:14 -/
-@[reducible]
-def messages.CertificateVerify.Insts.CoreCloneClone : core.clone.Clone
-  messages.CertificateVerify := {
-  clone := messages.CertificateVerify.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::CertificateVerify<'a>}]
-    Source: 'src/messages.rs', lines 437:16-437:20 -/
-@[reducible]
-def messages.CertificateVerify.Insts.CoreMarkerCopy : core.marker.Copy
-  messages.CertificateVerify := {
-  cloneInst := messages.CertificateVerify.Insts.CoreCloneClone
-}
-
-/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::KeyShareEntry<'a>}::clone]:
-    Source: 'src/messages.rs', lines 468:9-468:14
-    Visibility: public -/
-def messages.KeyShareEntry.Insts.CoreCloneClone.clone
-  (self : messages.KeyShareEntry) : Result messages.KeyShareEntry := do
-  ok self
-
-/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::KeyShareEntry<'a>}]
-    Source: 'src/messages.rs', lines 468:9-468:14 -/
-@[reducible]
-def messages.KeyShareEntry.Insts.CoreCloneClone : core.clone.Clone
-  messages.KeyShareEntry := {
-  clone := messages.KeyShareEntry.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::KeyShareEntry<'a>}]
-    Source: 'src/messages.rs', lines 468:16-468:20 -/
-@[reducible]
-def messages.KeyShareEntry.Insts.CoreMarkerCopy : core.marker.Copy
-  messages.KeyShareEntry := {
-  cloneInst := messages.KeyShareEntry.Insts.CoreCloneClone
-}
-
-/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::ClientHelloFields<'a>}::clone]:
-    Source: 'src/messages.rs', lines 510:9-510:14
-    Visibility: public -/
-def messages.ClientHelloFields.Insts.CoreCloneClone.clone
-  (self : messages.ClientHelloFields) : Result messages.ClientHelloFields := do
-  ok self
-
-/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::ClientHelloFields<'a>}]
-    Source: 'src/messages.rs', lines 510:9-510:14 -/
-@[reducible]
-def messages.ClientHelloFields.Insts.CoreCloneClone : core.clone.Clone
-  messages.ClientHelloFields := {
-  clone := messages.ClientHelloFields.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::ClientHelloFields<'a>}]
-    Source: 'src/messages.rs', lines 510:16-510:20 -/
-@[reducible]
-def messages.ClientHelloFields.Insts.CoreMarkerCopy : core.marker.Copy
-  messages.ClientHelloFields := {
-  cloneInst := messages.ClientHelloFields.Insts.CoreCloneClone
-}
-
-/-- [tls_client::messages::MAX_OFFERED_EXTENSIONS]
-    Source: 'src/messages.rs', lines 523:0-523:44
-    Visibility: public -/
-@[global_simps, irreducible]
-def messages.MAX_OFFERED_EXTENSIONS : Std.Usize := 7#usize
-
-/-- [tls_client::prf::MASTER_SECRET_LEN]
-    Source: 'src/prf.rs', lines 7:0-7:40
-    Visibility: public -/
-@[global_simps, irreducible] def prf.MASTER_SECRET_LEN : Std.Usize := 48#usize
-
-/-- [tls_client::prf::VERIFY_DATA_LEN]
-    Source: 'src/prf.rs', lines 8:0-8:38
-    Visibility: public -/
-@[global_simps, irreducible] def prf.VERIFY_DATA_LEN : Std.Usize := 12#usize
-
-/-- [tls_client::prf::RANDOM_LEN]
-    Source: 'src/prf.rs', lines 9:0-9:33
-    Visibility: public -/
-@[global_simps, irreducible] def prf.RANDOM_LEN : Std.Usize := 32#usize
-
-/-- [tls_client::prf::MAX_LABEL]
-    Source: 'src/prf.rs', lines 10:0-10:32
-    Visibility: public -/
-@[global_simps, irreducible] def prf.MAX_LABEL : Std.Usize := 22#usize
-
-/-- [tls_client::prf::MAX_SEED]
-    Source: 'src/prf.rs', lines 11:0-11:43
-    Visibility: public -/
-@[global_simps, irreducible]
-def prf.MAX_SEED : Result Std.Usize := 2#usize * prf.RANDOM_LEN
-
-/-- [tls_client::prf::MAX_PRF_OUTPUT]
-    Source: 'src/prf.rs', lines 12:0-12:50
-    Visibility: public -/
-@[global_simps, irreducible]
-def prf.MAX_PRF_OUTPUT : Result Std.Usize := do
-  let i ← 2#usize * 32#usize
-  let i1 ← 2#usize * 12#usize
-  i + i1
-
-/-- [tls_client::prf::MAX_PRF_BLOCKS]
-    Source: 'src/prf.rs', lines 13:0-13:69 -/
-@[global_simps, irreducible]
-def prf.MAX_PRF_BLOCKS : Result Std.Usize := do
-  let i ← prf.MAX_PRF_OUTPUT
-  core.num.Usize.div_ceil i 32#usize
-
-/-- [tls_client::prf::MAX_HASH_BLOCK]
-    Source: 'src/prf.rs', lines 14:0-14:45 -/
-@[global_simps, irreducible] def prf.MAX_HASH_BLOCK : Std.Usize := 128#usize
-
-/-- [tls_client::prf::EXTENDED_MASTER_SECRET]
-    Source: 'src/prf.rs', lines 16:0-16:68
-    Visibility: public -/
-@[global_simps, irreducible]
-def prf.EXTENDED_MASTER_SECRET : Slice Std.U8 :=
-  Array.to_slice
-    (Array.make 22#usize [
-      101#u8, 120#u8, 116#u8, 101#u8, 110#u8, 100#u8, 101#u8, 100#u8, 32#u8,
-      109#u8, 97#u8, 115#u8, 116#u8, 101#u8, 114#u8, 32#u8, 115#u8, 101#u8,
-      99#u8, 114#u8, 101#u8, 116#u8
-      ])
-
-/-- [tls_client::prf::KEY_EXPANSION]
-    Source: 'src/prf.rs', lines 17:0-17:57 -/
-@[global_simps, irreducible]
-def prf.KEY_EXPANSION : Slice Std.U8 :=
-  Array.to_slice
-    (Array.make 13#usize [
-      107#u8, 101#u8, 121#u8, 32#u8, 101#u8, 120#u8, 112#u8, 97#u8, 110#u8,
-      115#u8, 105#u8, 111#u8, 110#u8
-      ])
-
-/-- [tls_client::prf::CLIENT_FINISHED]
-    Source: 'src/prf.rs', lines 18:0-18:54
-    Visibility: public -/
-@[global_simps, irreducible]
-def prf.CLIENT_FINISHED : Slice Std.U8 :=
-  Array.to_slice
-    (Array.make 15#usize [
-      99#u8, 108#u8, 105#u8, 101#u8, 110#u8, 116#u8, 32#u8, 102#u8, 105#u8,
-      110#u8, 105#u8, 115#u8, 104#u8, 101#u8, 100#u8
-      ])
-
-/-- [tls_client::prf::SERVER_FINISHED]
-    Source: 'src/prf.rs', lines 19:0-19:54
-    Visibility: public -/
-@[global_simps, irreducible]
-def prf.SERVER_FINISHED : Slice Std.U8 :=
-  Array.to_slice
-    (Array.make 15#usize [
-      115#u8, 101#u8, 114#u8, 118#u8, 101#u8, 114#u8, 32#u8, 102#u8, 105#u8,
-      110#u8, 105#u8, 115#u8, 104#u8, 101#u8, 100#u8
-      ])
-
-/-- [tls_client::prf::block_len]:
-    Source: 'src/prf.rs', lines 28:0-33:1 -/
-def prf.block_len (alg : suite.HashAlg) : Result Std.Usize := do
-  match alg with
-  | suite.HashAlg.Sha256 => ok 64#usize
-  | suite.HashAlg.Sha384 => ok 128#usize
-
-/-- [tls_client::prf::keyed]: loop body 0:
-    Source: 'src/prf.rs', lines 84:4-89:5 -/
-@[rust_loop_body]
-def prf.keyed_loop.body
-  (padded : Array Std.U8 128#usize) (xor : Std.U8)
-  (pad : Array Std.U8 128#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 128#usize) × Std.Usize) (Array Std.U8
-    128#usize))
-  := do
-  if i < prf.MAX_HASH_BLOCK
-  then
-    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut pad)
-    let (o, get_mut_back) ←
-      core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice Std.U8) s
-        i
-    let s1 ← lift (Array.to_slice padded)
-    let o1 ←
-      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) s1 i
-    let pad1 ←
-      match o with
-      | none => let s2 := get_mut_back none
-                ok (to_slice_mut_back s2)
-      | some _ =>
-        match o1 with
-        | none => let s2 := get_mut_back o
-                  ok (to_slice_mut_back s2)
-        | some b =>
-          do
-          let o2 ← lift (b ^^^ xor)
-          let s2 := get_mut_back (some o2)
-          ok (to_slice_mut_back s2)
-    let i1 ← i + 1#usize
-    ok (cont (pad1, i1))
-  else ok (done pad)
-
-/-- [tls_client::prf::keyed]: loop 0:
-    Source: 'src/prf.rs', lines 84:4-89:5 -/
-@[rust_loop]
-def prf.keyed_loop
-  (padded : Array Std.U8 128#usize) (pad : Array Std.U8 128#usize)
-  (xor : Std.U8) (i : Std.Usize) :
-  Result (Array Std.U8 128#usize)
-  := do
-  loop
-    (fun (pad1, i1) => prf.keyed_loop.body padded xor pad1 i1)
-    (pad, i)
-
-/-- [tls_client::prf::keyed]:
-    Source: 'src/prf.rs', lines 75:0-94:1 -/
-def prf.keyed
+/-- [tls_client::link::leaf::leaf_key::{impl core::ops::function::FnOnce<(x509_verify::error::Error,), tls_client::error::Error> for tls_client::link::leaf::leaf_key::{closure#2}<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::call_once]:
+    Source: 'src/link/leaf.rs', lines 34:50-34:91 -/
+def
+  link.leaf.leaf_key.closure_2.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
   provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (p : P) (alg : suite.HashAlg) (padded : Array Std.U8 128#usize)
-  (pad : Array Std.U8 128#usize) (xor : Std.U8) :
-  Result (Clause0_Hash × (Array Std.U8 128#usize))
+  (c : link.leaf.leaf_key.closure_2 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) (tupled_args : x509_verify.error.Error) :
+  Result error.Error
   := do
-  let pad1 ← prf.keyed_loop padded pad xor 0#usize
-  let state ← providerProviderInst.hash p alg
-  let s ← lift (Array.to_slice pad1)
-  let i ← prf.block_len alg
-  let (head, _) ← core.slice.Slice.split_at s i
-  let state1 ← providerProviderInst.TranscriptHashInst.update state head
-  ok (state1, pad1)
+  let ad ← verify.chain_alert tupled_args
+  ok (error.Error.Certificate ad tupled_args)
 
-/-- [tls_client::prf::{tls_client::prf::Hmac<H>}::new]:
-    Source: 'src/prf.rs', lines 41:4-60:5 -/
-def prf.Hmac.new
-  {H : Type _} {P : Type _} {Clause1_RecordKey : Type _} {Clause1_Ecdh :
-  Type _} {Clause1_Kem : Type _} (providerTranscriptHashInst :
-  provider.TranscriptHash H) (providerProviderInst : provider.Provider P H
-  Clause1_RecordKey Clause1_Ecdh Clause1_Kem) (p : P) (alg : suite.HashAlg)
-  (key : Slice Std.U8) :
-  Result (prf.Hmac H)
-  := do
-  let block ← prf.block_len alg
-  let padded := Array.repeat 128#usize 0#u8
-  let i := Slice.len key
-  let padded1 ←
-    if i > block
-    then
-      do
-      let long ← providerProviderInst.hash p alg
-      let long1 ← providerTranscriptHashInst.update long key
-      let digest := Array.repeat 48#usize 0#u8
-      let (n, digest1) ← providerTranscriptHashInst.current long1 digest
-      let (s, to_slice_mut_back) ← lift (Array.to_slice_mut padded)
-      let s1 ← lift (Array.to_slice digest1)
-      let o ←
-        core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice
-          Std.U8) s1 { «end» := n }
-      let s2 ← lift (Array.to_slice digest1)
-      let s3 ← lift (core.option.Option.unwrap_or o s2)
-      let (_, s4) ← codec.copy_prefix core.marker.CopyU8 s s3
-      let _ ←
-        Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
-          U8.Insts.Ct_wipeWipePlain) digest1
-      ok (to_slice_mut_back s4)
-    else
-      do
-      let (s, to_slice_mut_back) ← lift (Array.to_slice_mut padded)
-      let (_, s1) ← codec.copy_prefix core.marker.CopyU8 s key
-      ok (to_slice_mut_back s1)
-  let pad := Array.repeat 128#usize 0#u8
-  let (inner, pad1) ← prf.keyed providerProviderInst p alg padded1 pad 54#u8
-  let (outer, pad2) ← prf.keyed providerProviderInst p alg padded1 pad1 92#u8
-  let _ ←
-    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
-      U8.Insts.Ct_wipeWipePlain) pad2
-  let _ ←
-    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
-      U8.Insts.Ct_wipeWipePlain) padded1
-  ok { inner, outer }
+/-- Trait implementation: [tls_client::link::leaf::leaf_key::{impl core::ops::function::FnOnce<(x509_verify::error::Error,), tls_client::error::Error> for tls_client::link::leaf::leaf_key::{closure#2}<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}]
+    Source: 'src/link/leaf.rs', lines 34:50-34:91 -/
+@[reducible]
+def link.leaf.leaf_key.closure_2.Insts.CoreOpsFunctionFnOnceTupleErrorError {P
+  : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _} {Clause0_Ecdh
+  : Type _} {Clause0_Kem : Type _} (providerProviderInst : provider.Provider P
+  Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem) :
+  core.ops.function.FnOnce (link.leaf.leaf_key.closure_2 P Clause0_Hash
+  Clause0_RecordKey Clause0_Ecdh Clause0_Kem) x509_verify.error.Error
+  error.Error := {
+  call_once :=
+    link.leaf.leaf_key.closure_2.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once
+    providerProviderInst
+}
 
-/-- [tls_client::prf::{tls_client::prf::Hmac<H>}::sign]:
-    Source: 'src/prf.rs', lines 62:4-72:5 -/
-def prf.Hmac.sign
-  {H : Type _} (providerTranscriptHashInst : provider.TranscriptHash H)
-  (self : prf.Hmac H) (parts : Array (Slice Std.U8) 2#usize)
-  (out : Array Std.U8 48#usize) :
-  Result (Array Std.U8 48#usize)
-  := do
-  let inner ← providerTranscriptHashInst.corecloneCloneInst.clone self.inner
-  let s ← Array.index_usize parts 0#usize
-  let inner1 ← providerTranscriptHashInst.update inner s
-  let s1 ← Array.index_usize parts 1#usize
-  let inner2 ← providerTranscriptHashInst.update inner1 s1
-  let digest := Array.repeat 48#usize 0#u8
-  let (n, digest1) ← providerTranscriptHashInst.current inner2 digest
-  let outer ← providerTranscriptHashInst.corecloneCloneInst.clone self.outer
-  let s2 ← lift (Array.to_slice digest1)
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)
-      s2 { «end» := n }
-  let s3 ←
-    core.option.Option.unwrap_or_default (Shared0Slice.Insts.CoreDefaultDefault
-      Std.U8) o
-  let outer1 ← providerTranscriptHashInst.update outer s3
-  let (_, out1) ← providerTranscriptHashInst.current outer1 out
-  let _ ←
-    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
-      U8.Insts.Ct_wipeWipePlain) digest1
-  ok out1
-
-/-- [tls_client::prf::prf]: loop body 0:
-    Source: 'src/prf.rs', lines 138:4-153:5
-    Visibility: public -/
-@[rust_loop_body]
-def prf.prf_loop.body
+/-- [tls_client::link::leaf::leaf_key::{impl core::ops::function::FnOnce<(x509_verify::error::Error,), tls_client::error::Error> for tls_client::link::leaf::leaf_key::{closure#1}<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::call_once]:
+    Source: 'src/link/leaf.rs', lines 28:43-28:84 -/
+def
+  link.leaf.leaf_key.closure_1.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
   provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (ls : Slice Std.U8) (len : Std.Usize) (hmac : prf.Hmac Clause0_Hash)
-  (out : Slice Std.U8) (a : Array Std.U8 48#usize)
-  (block : Array Std.U8 48#usize) (done1 : Std.Usize) :
-  Result (ControlFlow ((Slice Std.U8) × (Array Std.U8 48#usize) × (Array
-    Std.U8 48#usize) × Std.Usize) ((Slice Std.U8) × (Array Std.U8 48#usize)
-    × (Array Std.U8 48#usize)))
+  (c : link.leaf.leaf_key.closure_1 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) (tupled_args : x509_verify.error.Error) :
+  Result error.Error
   := do
-  let i := Slice.len out
-  if done1 < i
-  then
-    let a1 ←
-      if done1 > 0#usize
+  let ad ← verify.chain_alert tupled_args
+  ok (error.Error.Certificate ad tupled_args)
+
+/-- Trait implementation: [tls_client::link::leaf::leaf_key::{impl core::ops::function::FnOnce<(x509_verify::error::Error,), tls_client::error::Error> for tls_client::link::leaf::leaf_key::{closure#1}<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}]
+    Source: 'src/link/leaf.rs', lines 28:43-28:84 -/
+@[reducible]
+def link.leaf.leaf_key.closure_1.Insts.CoreOpsFunctionFnOnceTupleErrorError {P
+  : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _} {Clause0_Ecdh
+  : Type _} {Clause0_Kem : Type _} (providerProviderInst : provider.Provider P
+  Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem) :
+  core.ops.function.FnOnce (link.leaf.leaf_key.closure_1 P Clause0_Hash
+  Clause0_RecordKey Clause0_Ecdh Clause0_Kem) x509_verify.error.Error
+  error.Error := {
+  call_once :=
+    link.leaf.leaf_key.closure_1.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once
+    providerProviderInst
+}
+
+/-- [tls_client::link::leaf::leaf_key::{impl core::ops::function::FnOnce<(x509_verify::error::Error,), tls_client::error::Error> for tls_client::link::leaf::leaf_key::{closure}<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::call_once]:
+    Source: 'src/link/leaf.rs', lines 26:17-26:76 -/
+def
+  link.leaf.leaf_key.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (c : link.leaf.leaf_key.closure P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) (tupled_args : x509_verify.error.Error) :
+  Result error.Error
+  := do
+  ok (error.Error.Certificate error.AlertDescription.BadCertificate
+    tupled_args)
+
+/-- Trait implementation: [tls_client::link::leaf::leaf_key::{impl core::ops::function::FnOnce<(x509_verify::error::Error,), tls_client::error::Error> for tls_client::link::leaf::leaf_key::{closure}<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}]
+    Source: 'src/link/leaf.rs', lines 26:17-26:76 -/
+@[reducible]
+def link.leaf.leaf_key.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError {P :
+  Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _} {Clause0_Ecdh :
+  Type _} {Clause0_Kem : Type _} (providerProviderInst : provider.Provider P
+  Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem) :
+  core.ops.function.FnOnce (link.leaf.leaf_key.closure P Clause0_Hash
+  Clause0_RecordKey Clause0_Ecdh Clause0_Kem) x509_verify.error.Error
+  error.Error := {
+  call_once :=
+    link.leaf.leaf_key.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError.call_once
+    providerProviderInst
+}
+
+/-- [tls_client::link::leaf::leaf_key]:
+    Source: 'src/link/leaf.rs', lines 18:0-40:1 -/
+def link.leaf.leaf_key
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (p : P) (chain : messages.Chain) (digest : Array Std.U8 48#usize) :
+  Result ((core.result.Result x509_verify.signature.PublicKey error.Error) ×
+    (Array Std.U8 48#usize))
+  := do
+  let b ← messages.Chain.is_empty chain
+  massert (¬ b)
+  let leaf ← messages.Chain.cert chain 0#usize
+  let r ← x509_verify.cert.Certificate.decode leaf
+  let r1 ←
+    core.result.Result.map_err
+      (link.leaf.leaf_key.closure.Insts.CoreOpsFunctionFnOnceTupleErrorError
+      providerProviderInst) r ()
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue c =>
+    let r2 ← x509_verify.extensions.Decoded.decode c.tbs
+    let r3 ←
+      core.result.Result.map_err
+        (link.leaf.leaf_key.closure_1.Insts.CoreOpsFunctionFnOnceTupleErrorError
+        providerProviderInst) r2 ()
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r3
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue d =>
+      if d.unknown_critical
       then
-        do
-        let next := Array.repeat 48#usize 0#u8
-        let s ← lift (Array.to_slice a)
-        let (a_i, _) ← core.slice.Slice.split_at s len
-        let s1 ← lift (Array.to_slice (Std.Array.empty Std.U8))
-        prf.Hmac.sign providerProviderInst.TranscriptHashInst hmac
-          (Array.make 2#usize [ a_i, s1 ]) next
-      else ok a
-    let s ← lift (Array.to_slice a1)
-    let (a_i, _) ← core.slice.Slice.split_at s len
-    let block1 ←
-      prf.Hmac.sign providerProviderInst.TranscriptHashInst hmac
-        (Array.make 2#usize [ a_i, ls ]) block
-    let i1 := Slice.len out
-    let i2 ← i1 - done1
-    let take ← lift (core.cmp.impls.OrdUsize.min i2 len)
-    let ((s1, rest), split_at_mut_back) ←
-      core.slice.Slice.split_at_mut out done1
-    let ((chunk, s2), split_at_mut_back1) ←
-      core.slice.Slice.split_at_mut rest take
-    let s3 ← lift (Array.to_slice block1)
-    let («from», _) ← core.slice.Slice.split_at s3 take
-    let chunk1 ←
-      core.slice.Slice.copy_from_slice core.marker.CopyU8 chunk «from»
-    let done2 ← done1 + take
-    let rest1 := split_at_mut_back1 (chunk1, s2)
-    let out1 := split_at_mut_back (s1, rest1)
-    ok (cont (out1, a1, block1, done2))
-  else ok (done (out, a, block))
-
-/-- [tls_client::prf::prf]: loop 0:
-    Source: 'src/prf.rs', lines 138:4-153:5
-    Visibility: public -/
-@[rust_loop]
-def prf.prf_loop
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (out : Slice Std.U8) (ls : Slice Std.U8) (len : Std.Usize)
-  (hmac : prf.Hmac Clause0_Hash) (a : Array Std.U8 48#usize)
-  (block : Array Std.U8 48#usize) (done1 : Std.Usize) :
-  Result ((Slice Std.U8) × (Array Std.U8 48#usize) × (Array Std.U8 48#usize))
-  := do
-  loop
-    (fun (out1, a1, block1, done2) => prf.prf_loop.body providerProviderInst ls
-      len hmac out1 a1 block1 done2)
-    (out, a, block, done1)
-
-/-- [tls_client::prf::prf]:
-    Source: 'src/prf.rs', lines 109:0-158:1
-    Visibility: public -/
-def prf.prf
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (p : P) (alg : suite.HashAlg) (secret : Slice Std.U8) (label : Slice Std.U8)
-  (seed : Slice Std.U8) (out : Slice Std.U8) :
-  Result ((core.result.Result Unit prf.PrfError) × (Slice Std.U8))
-  := do
-  let i := Slice.len label
-  if i > prf.MAX_LABEL
-  then ok (core.result.Result.Err (), out)
-  else
-    let i1 := Slice.len seed
-    let i2 ← prf.MAX_SEED
-    if i1 > i2
-    then ok (core.result.Result.Err (), out)
-    else
-      let i3 := Slice.len out
-      let i4 ← prf.MAX_PRF_OUTPUT
-      if i3 > i4
-      then ok (core.result.Result.Err (), out)
+        let ad ←
+          verify.chain_alert x509_verify.error.Error.UnknownCriticalExtension
+        ok (core.result.Result.Err (error.Error.Certificate ad
+          x509_verify.error.Error.UnknownCriticalExtension), digest)
       else
-        let label_seed := Array.repeat 86#usize 0#u8
-        let (s, to_slice_mut_back) ← lift (Array.to_slice_mut label_seed)
-        let i5 := Slice.len label
-        let ((label_part, seed_part), split_at_mut_back) ←
-          core.slice.Slice.split_at_mut s i5
-        let label_part1 ←
-          core.slice.Slice.copy_from_slice core.marker.CopyU8 label_part label
-        let i6 := Slice.len seed
-        let ((seed_part1, s1), split_at_mut_back1) ←
-          core.slice.Slice.split_at_mut seed_part i6
-        let seed_part2 ←
-          core.slice.Slice.copy_from_slice core.marker.CopyU8 seed_part1 seed
-        let seed_part3 := split_at_mut_back1 (seed_part2, s1)
-        let s2 := split_at_mut_back (label_part1, seed_part3)
-        let label_seed1 := to_slice_mut_back s2
-        let s3 ← lift (Array.to_slice label_seed1)
-        let i7 := Slice.len label
-        let i8 := Slice.len seed
-        let i9 ← i7 + i8
-        let o ←
-          core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice
-            Std.U8) s3 { «end» := i9 }
-        let r ← core.option.Option.ok_or o ()
-        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-        match cf with
+        let r4 ← x509_verify.signature.PublicKey.decode c.tbs.spki
+        let r5 ←
+          core.result.Result.map_err
+            (link.leaf.leaf_key.closure_2.Insts.CoreOpsFunctionFnOnceTupleErrorError
+            providerProviderInst) r4 ()
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r5
+        match cf2 with
         | core.ops.control_flow.ControlFlow.Continue val =>
-          let len ← suite.HashAlg.len alg
-          if len > suite.MAX_HASH_LEN
-          then ok (core.result.Result.Err (), out)
-          else
-            let hmac ←
-              prf.Hmac.new providerProviderInst.TranscriptHashInst
-                providerProviderInst p alg secret
-            let a := Array.repeat 48#usize 0#u8
-            let s4 ← lift (Array.to_slice (Std.Array.empty Std.U8))
-            let a1 ←
-              prf.Hmac.sign providerProviderInst.TranscriptHashInst hmac
-                (Array.make 2#usize [ val, s4 ]) a
-            let block := Array.repeat 48#usize 0#u8
-            let i10 := Slice.len out
-            let blocks ← core.num.Usize.div_ceil i10 len
-            let i11 ← prf.MAX_PRF_BLOCKS
-            massert (blocks <= i11)
-            let (out1, a2, block1) ←
-              prf.prf_loop providerProviderInst out val len hmac a1 block
-                0#usize
-            let _ ←
-              Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
-                U8.Insts.Ct_wipeWipePlain) a2
-            let _ ←
-              Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
-                U8.Insts.Ct_wipeWipePlain) block1
-            let _ ←
-              Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
-                U8.Insts.Ct_wipeWipePlain) label_seed1
-            ok (core.result.Result.Ok (), out1)
+          let h ← providerProviderInst.hash p suite.HashAlg.Sha256
+          let h1 ← providerProviderInst.TranscriptHashInst.update h leaf
+          let (n, digest1) ←
+            providerProviderInst.TranscriptHashInst.current h1 digest
+          massert (n = link.leaf.LEAF_DIGEST_LEN)
+          ok (core.result.Result.Ok val, digest1)
         | core.ops.control_flow.ControlFlow.Break residual =>
-          let r1 ←
+          let r6 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              Unit (core.convert.FromSame prf.PrfError) residual
-          ok (r1, out)
+              x509_verify.signature.PublicKey (core.convert.FromSame
+              error.Error) residual
+          ok (r6, digest)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r4 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          x509_verify.signature.PublicKey (core.convert.FromSame error.Error)
+          residual
+      ok (r4, digest)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r2 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        x509_verify.signature.PublicKey (core.convert.FromSame error.Error)
+        residual
+    ok (r2, digest)
 
-/-- [tls_client::prf::PrfProvider::prf]:
-    Source: 'src/prf.rs', lines 97:4-106:5
-    Visibility: public -/
-@[trait_default]
-def prf.PrfProvider.prf.default
-  {Self : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
-  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
-  (PrfProviderInst : prf.PrfProvider Self Clause0_Clause0_Hash
-  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
-  (self : Self) (alg : suite.HashAlg) (secret : Slice Std.U8)
-  (label : Slice Std.U8) (seed : Slice Std.U8) (out : Slice Std.U8) :
-  Result ((core.result.Result Unit prf.PrfError) × (Slice Std.U8))
-  := do
-  prf.prf PrfProviderInst.providerProviderInst self alg secret label seed out
-
-/-- [tls_client::prf::extended_master_secret]:
-    Source: 'src/prf.rs', lines 160:0-183:1
-    Visibility: public -/
-def prf.extended_master_secret
-  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
-  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
-  (PrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
-  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) 
-  (p : P) (alg : suite.HashAlg) (pre_master_secret : Slice Std.U8)
-  (session_hash : Slice Std.U8) :
-  Result (Array Std.U8 48#usize)
-  := do
-  let i := Slice.len session_hash
-  let i1 ← suite.HashAlg.len alg
-  massert (i = i1)
-  let out := Array.repeat 48#usize 0#u8
-  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut out)
-  let (derived, s1) ←
-    PrfProviderInst.prf p alg pre_master_secret prf.EXTENDED_MASTER_SECRET
-      session_hash s
-  let b ← core.result.Result.is_ok derived
-  massert b
-  ok (to_slice_mut_back s1)
-
-/-- [tls_client::prf::key_block]:
-    Source: 'src/prf.rs', lines 185:0-198:1
-    Visibility: public -/
-def prf.key_block
-  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
-  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
-  (PrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
-  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) 
-  (p : P) (alg : suite.HashAlg) (master_secret : Array Std.U8 48#usize)
-  (server_random : Array Std.U8 32#usize)
-  (client_random : Array Std.U8 32#usize) (out : Slice Std.U8) :
-  Result ((core.result.Result Unit prf.PrfError) × (Slice Std.U8))
-  := do
-  let seed := Array.repeat 64#usize 0#u8
-  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut seed)
-  let ((s1, c), split_at_mut_back) ←
-    core.slice.Slice.split_at_mut s prf.RANDOM_LEN
-  let s2 ← lift (Array.to_slice server_random)
-  let s3 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s1 s2
-  let s4 ← lift (Array.to_slice client_random)
-  let c1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 c s4
-  let s5 ← lift (Array.to_slice master_secret)
-  let s6 := split_at_mut_back (s3, c1)
-  let seed1 := to_slice_mut_back s6
-  let s7 ← lift (Array.to_slice seed1)
-  PrfProviderInst.prf p alg s5 prf.KEY_EXPANSION s7 out
-
-/-- [tls_client::prf::verify_data]:
-    Source: 'src/prf.rs', lines 200:0-218:1
-    Visibility: public -/
-def prf.verify_data
-  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
-  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
-  (PrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
-  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) 
-  (p : P) (alg : suite.HashAlg) (master_secret : Array Std.U8 48#usize)
-  (label : Slice Std.U8) (handshake_hash : Slice Std.U8) :
-  Result (Array Std.U8 12#usize)
-  := do
-  let i := Slice.len handshake_hash
-  let i1 ← suite.HashAlg.len alg
-  massert (i = i1)
-  let out := Array.repeat 12#usize 0#u8
-  let s ← lift (Array.to_slice master_secret)
-  let (s1, to_slice_mut_back) ← lift (Array.to_slice_mut out)
-  let (derived, s2) ← PrfProviderInst.prf p alg s label handshake_hash s1
-  let b ← core.result.Result.is_ok derived
-  massert b
-  ok (to_slice_mut_back s2)
-
-/-- [tls_client::record::{impl core::clone::Clone for tls_client::record::ContentType}::clone]:
-    Source: 'src/record.rs', lines 12:9-12:14
-    Visibility: public -/
-def record.ContentType.Insts.CoreCloneClone.clone
-  (self : record.ContentType) : Result record.ContentType := do
-  ok self
-
-/-- Trait implementation: [tls_client::record::{impl core::clone::Clone for tls_client::record::ContentType}]
-    Source: 'src/record.rs', lines 12:9-12:14 -/
-@[reducible]
-def record.ContentType.Insts.CoreCloneClone : core.clone.Clone
-  record.ContentType := {
-  clone := record.ContentType.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::record::{impl core::marker::Copy for tls_client::record::ContentType}]
-    Source: 'src/record.rs', lines 12:16-12:20 -/
-@[reducible]
-def record.ContentType.Insts.CoreMarkerCopy : core.marker.Copy
-  record.ContentType := {
-  cloneInst := record.ContentType.Insts.CoreCloneClone
-}
-
-/-- Trait implementation: [tls_client::record::{impl core::marker::StructuralPartialEq for tls_client::record::ContentType}]
-    Source: 'src/record.rs', lines 12:29-12:38 -/
-@[reducible]
-def record.ContentType.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq record.ContentType := {
-}
-
-/-- [tls_client::record::{impl core::cmp::PartialEq<tls_client::record::ContentType> for tls_client::record::ContentType}::eq]:
-    Source: 'src/record.rs', lines 12:29-12:38
-    Visibility: public -/
-def record.ContentType.Insts.CoreCmpPartialEqContentType.eq
-  (self : record.ContentType) (other : record.ContentType) : Result Bool := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  ok (self1 = other1)
-
-/-- Trait implementation: [tls_client::record::{impl core::cmp::PartialEq<tls_client::record::ContentType> for tls_client::record::ContentType}]
-    Source: 'src/record.rs', lines 12:29-12:38 -/
-@[reducible]
-impl_def record.ContentType.Insts.CoreCmpPartialEqContentType :
-  core.cmp.PartialEq record.ContentType record.ContentType := {
-  eq := record.ContentType.Insts.CoreCmpPartialEqContentType.eq
-  ne := core.cmp.PartialEq.ne.trait_default
-    record.ContentType.Insts.CoreCmpPartialEqContentType
-}
-
-/-- Trait implementation: [tls_client::record::{impl core::cmp::Eq for tls_client::record::ContentType}]
-    Source: 'src/record.rs', lines 12:40-12:42 -/
-@[reducible]
-impl_def record.ContentType.Insts.CoreCmpEq : core.cmp.Eq record.ContentType
-  := {
-  partialEqInst := record.ContentType.Insts.CoreCmpPartialEqContentType
-  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
-    record.ContentType.Insts.CoreCmpEq
-}
-
-/-- [tls_client::record::{impl core::clone::Clone for tls_client::record::Header}::clone]:
-    Source: 'src/record.rs', lines 41:9-41:14
-    Visibility: public -/
-def record.Header.Insts.CoreCloneClone.clone
-  (self : record.Header) : Result record.Header := do
-  ok self
-
-/-- Trait implementation: [tls_client::record::{impl core::clone::Clone for tls_client::record::Header}]
-    Source: 'src/record.rs', lines 41:9-41:14 -/
-@[reducible]
-def record.Header.Insts.CoreCloneClone : core.clone.Clone record.Header := {
-  clone := record.Header.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::record::{impl core::marker::Copy for tls_client::record::Header}]
-    Source: 'src/record.rs', lines 41:16-41:20 -/
-@[reducible]
-def record.Header.Insts.CoreMarkerCopy : core.marker.Copy record.Header := {
-  cloneInst := record.Header.Insts.CoreCloneClone
-}
-
-/-- Trait implementation: [tls_client::record::{impl core::marker::StructuralPartialEq for tls_client::record::Header}]
-    Source: 'src/record.rs', lines 41:29-41:38 -/
-@[reducible]
-def record.Header.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq record.Header := {
-}
-
-/-- [tls_client::record::{impl core::cmp::PartialEq<tls_client::record::Header> for tls_client::record::Header}::eq]:
-    Source: 'src/record.rs', lines 41:29-41:38
-    Visibility: public -/
-def record.Header.Insts.CoreCmpPartialEqHeader.eq
-  (self : record.Header) (other : record.Header) : Result Bool := do
-  if self.content_type = other.content_type
-  then
-    if self.version = other.version
-    then ok (self.len = other.len)
-    else ok false
-  else ok false
-
-/-- Trait implementation: [tls_client::record::{impl core::cmp::PartialEq<tls_client::record::Header> for tls_client::record::Header}]
-    Source: 'src/record.rs', lines 41:29-41:38 -/
-@[reducible]
-impl_def record.Header.Insts.CoreCmpPartialEqHeader : core.cmp.PartialEq
-  record.Header record.Header := {
-  eq := record.Header.Insts.CoreCmpPartialEqHeader.eq
-  ne := core.cmp.PartialEq.ne.trait_default
-    record.Header.Insts.CoreCmpPartialEqHeader
-}
-
-/-- [tls_client::record::{impl core::cmp::Eq for tls_client::record::Header}::assert_fields_are_eq]:
-    Source: 'src/record.rs', lines 41:40-41:42
-    Visibility: public -/
-def record.Header.Insts.CoreCmpEq.assert_fields_are_eq
-  (self : record.Header) : Result Unit := do
-  ok ()
-
-/-- Trait implementation: [tls_client::record::{impl core::cmp::Eq for tls_client::record::Header}]
-    Source: 'src/record.rs', lines 41:40-41:42 -/
-@[reducible]
-def record.Header.Insts.CoreCmpEq : core.cmp.Eq record.Header := {
-  partialEqInst := record.Header.Insts.CoreCmpPartialEqHeader
-  assert_fields_are_eq := record.Header.Insts.CoreCmpEq.assert_fields_are_eq
-}
-
-/-- Trait implementation: [tls_client::record::{impl core::ops::drop::Drop for tls_client::record::Protection<K>}]
-    Source: 'src/record.rs', lines 144:0-148:1 -/
-@[reducible]
-def record.Protection.Insts.CoreOpsDropDrop {K : Type _} (providerRecordKeyInst
-  : provider.RecordKey K) : core.ops.drop.Drop (record.Protection K) := {
-  drop := record.Protection.Insts.CoreOpsDropDrop.drop providerRecordKeyInst
-}
-
-/-- [tls_client::record::{tls_client::record::Protection<K>}::at_sequence]:
-    Source: 'src/record.rs', lines 172:4-175:5
-    Visibility: public -/
-def record.Protection.at_sequence
-  {K : Type _} (providerRecordKeyInst : provider.RecordKey K)
-  (self : record.Protection K) (seq : Std.U64) :
-  Result (record.Protection K)
-  := do
-  ok { self with seq }
-
-/-- [tls_client::roots::applied::MOZILLA_APPLIED]
-    Source: 'src/roots/applied.rs', lines 10:0-53:3
-    Visibility: public -/
+/-- [tls_client::link::CONFIG_SUITES]
+    Source: 'src/link.rs', lines 35:0-39:2 -/
 @[global_simps, irreducible]
-def roots.applied.MOZILLA_APPLIED : Array roots.applied.Applied 1#usize :=
-  let s :=
-    Array.to_slice
-      (Array.make 213#usize [
-        48#u8, 129#u8, 210#u8, 49#u8, 11#u8, 48#u8, 9#u8, 6#u8, 3#u8, 85#u8,
-        4#u8, 6#u8, 19#u8, 2#u8, 84#u8, 82#u8, 49#u8, 24#u8, 48#u8, 22#u8,
-        6#u8, 3#u8, 85#u8, 4#u8, 7#u8, 19#u8, 15#u8, 71#u8, 101#u8, 98#u8,
-        122#u8, 101#u8, 32#u8, 45#u8, 32#u8, 75#u8, 111#u8, 99#u8, 97#u8,
-        101#u8, 108#u8, 105#u8, 49#u8, 66#u8, 48#u8, 64#u8, 6#u8, 3#u8, 85#u8,
-        4#u8, 10#u8, 19#u8, 57#u8, 84#u8, 117#u8, 114#u8, 107#u8, 105#u8,
-        121#u8, 101#u8, 32#u8, 66#u8, 105#u8, 108#u8, 105#u8, 109#u8, 115#u8,
-        101#u8, 108#u8, 32#u8, 118#u8, 101#u8, 32#u8, 84#u8, 101#u8, 107#u8,
-        110#u8, 111#u8, 108#u8, 111#u8, 106#u8, 105#u8, 107#u8, 32#u8, 65#u8,
-        114#u8, 97#u8, 115#u8, 116#u8, 105#u8, 114#u8, 109#u8, 97#u8, 32#u8,
-        75#u8, 117#u8, 114#u8, 117#u8, 109#u8, 117#u8, 32#u8, 45#u8, 32#u8,
-        84#u8, 85#u8, 66#u8, 73#u8, 84#u8, 65#u8, 75#u8, 49#u8, 45#u8, 48#u8,
-        43#u8, 6#u8, 3#u8, 85#u8, 4#u8, 11#u8, 19#u8, 36#u8, 75#u8, 97#u8,
-        109#u8, 117#u8, 32#u8, 83#u8, 101#u8, 114#u8, 116#u8, 105#u8, 102#u8,
-        105#u8, 107#u8, 97#u8, 115#u8, 121#u8, 111#u8, 110#u8, 32#u8, 77#u8,
-        101#u8, 114#u8, 107#u8, 101#u8, 122#u8, 105#u8, 32#u8, 45#u8, 32#u8,
-        75#u8, 97#u8, 109#u8, 117#u8, 32#u8, 83#u8, 77#u8, 49#u8, 54#u8, 48#u8,
-        52#u8, 6#u8, 3#u8, 85#u8, 4#u8, 3#u8, 19#u8, 45#u8, 84#u8, 85#u8,
-        66#u8, 73#u8, 84#u8, 65#u8, 75#u8, 32#u8, 75#u8, 97#u8, 109#u8, 117#u8,
-        32#u8, 83#u8, 77#u8, 32#u8, 83#u8, 83#u8, 76#u8, 32#u8, 75#u8, 111#u8,
-        107#u8, 32#u8, 83#u8, 101#u8, 114#u8, 116#u8, 105#u8, 102#u8, 105#u8,
-        107#u8, 97#u8, 115#u8, 105#u8, 32#u8, 45#u8, 32#u8, 83#u8, 117#u8,
-        114#u8, 117#u8, 109#u8, 32#u8, 49#u8
-        ])
-  let s1 :=
-    Array.to_slice
-      (Array.make 294#usize [
-        48#u8, 130#u8, 1#u8, 34#u8, 48#u8, 13#u8, 6#u8, 9#u8, 42#u8, 134#u8,
-        72#u8, 134#u8, 247#u8, 13#u8, 1#u8, 1#u8, 1#u8, 5#u8, 0#u8, 3#u8,
-        130#u8, 1#u8, 15#u8, 0#u8, 48#u8, 130#u8, 1#u8, 10#u8, 2#u8, 130#u8,
-        1#u8, 1#u8, 0#u8, 175#u8, 117#u8, 48#u8, 51#u8, 170#u8, 187#u8, 107#u8,
-        211#u8, 153#u8, 44#u8, 18#u8, 55#u8, 132#u8, 217#u8, 141#u8, 123#u8,
-        151#u8, 128#u8, 211#u8, 110#u8, 231#u8, 255#u8, 155#u8, 80#u8, 149#u8,
-        62#u8, 144#u8, 149#u8, 86#u8, 66#u8, 215#u8, 25#u8, 124#u8, 38#u8,
-        132#u8, 141#u8, 146#u8, 250#u8, 1#u8, 29#u8, 58#u8, 15#u8, 226#u8,
-        100#u8, 56#u8, 183#u8, 140#u8, 188#u8, 232#u8, 136#u8, 249#u8, 139#u8,
-        36#u8, 171#u8, 46#u8, 163#u8, 245#u8, 55#u8, 228#u8, 64#u8, 142#u8,
-        24#u8, 37#u8, 121#u8, 131#u8, 117#u8, 31#u8, 59#u8, 255#u8, 108#u8,
-        168#u8, 197#u8, 198#u8, 86#u8, 248#u8, 180#u8, 237#u8, 138#u8, 68#u8,
-        163#u8, 171#u8, 108#u8, 76#u8, 252#u8, 29#u8, 208#u8, 220#u8, 239#u8,
-        104#u8, 189#u8, 207#u8, 228#u8, 170#u8, 206#u8, 240#u8, 85#u8, 247#u8,
-        162#u8, 52#u8, 212#u8, 131#u8, 107#u8, 55#u8, 124#u8, 28#u8, 194#u8,
-        254#u8, 181#u8, 3#u8, 236#u8, 87#u8, 206#u8, 188#u8, 180#u8, 181#u8,
-        197#u8, 237#u8, 0#u8, 15#u8, 83#u8, 55#u8, 42#u8, 77#u8, 244#u8, 79#u8,
-        12#u8, 131#u8, 251#u8, 134#u8, 207#u8, 203#u8, 254#u8, 140#u8, 78#u8,
-        189#u8, 135#u8, 249#u8, 167#u8, 139#u8, 33#u8, 87#u8, 156#u8, 122#u8,
-        223#u8, 3#u8, 103#u8, 137#u8, 44#u8, 157#u8, 151#u8, 97#u8, 167#u8,
-        16#u8, 184#u8, 85#u8, 144#u8, 127#u8, 14#u8, 45#u8, 39#u8, 56#u8,
-        116#u8, 223#u8, 231#u8, 253#u8, 218#u8, 78#u8, 18#u8, 227#u8, 77#u8,
-        21#u8, 34#u8, 2#u8, 200#u8, 224#u8, 224#u8, 252#u8, 15#u8, 173#u8,
-        138#u8, 215#u8, 201#u8, 84#u8, 80#u8, 204#u8, 59#u8, 15#u8, 202#u8,
-        22#u8, 128#u8, 132#u8, 208#u8, 81#u8, 86#u8, 195#u8, 142#u8, 86#u8,
-        127#u8, 137#u8, 34#u8, 51#u8, 47#u8, 230#u8, 133#u8, 10#u8, 189#u8,
-        165#u8, 168#u8, 27#u8, 54#u8, 222#u8, 211#u8, 220#u8, 44#u8, 109#u8,
-        59#u8, 199#u8, 19#u8, 189#u8, 89#u8, 35#u8, 44#u8, 230#u8, 229#u8,
-        164#u8, 247#u8, 216#u8, 11#u8, 237#u8, 234#u8, 144#u8, 64#u8, 68#u8,
-        168#u8, 149#u8, 187#u8, 147#u8, 213#u8, 208#u8, 128#u8, 52#u8, 182#u8,
-        70#u8, 120#u8, 14#u8, 31#u8, 0#u8, 147#u8, 70#u8, 225#u8, 238#u8,
-        233#u8, 249#u8, 236#u8, 79#u8, 23#u8, 2#u8, 3#u8, 1#u8, 0#u8, 1#u8
-        ])
-  let s2 :=
-    Array.to_slice
-      (Array.make 11#usize [
-        48#u8, 9#u8, 160#u8, 7#u8, 48#u8, 5#u8, 130#u8, 3#u8, 46#u8, 116#u8,
-        114#u8
-        ])
-  Array.make 1#usize [
-    ({ subject := s, spki := s1, constraints := s2 } : roots.applied.Applied)
+def link.CONFIG_SUITES : Array suite.CipherSuite 3#usize :=
+  Array.make 3#usize [
+    suite.CipherSuite.Aes256GcmSha384, suite.CipherSuite.Aes128GcmSha256,
+    suite.CipherSuite.ChaCha20Poly1305Sha256
     ]
 
-/-- [tls_client::roots::applied::{impl x509_verify::scan::Test for tls_client::roots::applied::Holds<'_0, '_1>}::at]:
-    Source: 'src/roots/applied.rs', lines 62:4-65:5
-    Visibility: public -/
-def roots.applied.Holds.Insts.X509_verifyScanTest.at
-  (self : roots.applied.Holds) (i : Std.Usize) : Result Bool := do
-  let a ← Array.index_usize roots.applied.MOZILLA_APPLIED i
-  let b ←
-    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a.subject
-      self.tbs.subject.encoding
-  if b
-  then
-    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a.spki
-      self.tbs.spki.encoding
-  else ok false
+/-- [tls_client::link::CONFIG_GROUPS]
+    Source: 'src/link.rs', lines 40:0-44:2 -/
+@[global_simps, irreducible]
+def link.CONFIG_GROUPS : Array group.NamedGroup 3#usize :=
+  Array.make 3#usize [
+    group.NamedGroup.X25519, group.NamedGroup.Secp256r1,
+    group.NamedGroup.Secp384r1
+    ]
 
-/-- Trait implementation: [tls_client::roots::applied::{impl x509_verify::scan::Test for tls_client::roots::applied::Holds<'_0, '_1>}]
-    Source: 'src/roots/applied.rs', lines 57:0-66:1 -/
+/-- [tls_client::link::CONFIG_SHARES]
+    Source: 'src/link.rs', lines 45:0-45:60 -/
+@[global_simps, irreducible]
+def link.CONFIG_SHARES : Array group.NamedGroup 1#usize :=
+  Array.make 1#usize [ group.NamedGroup.X25519 ]
+
+/-- [tls_client::link::OFFERED_13]
+    Source: 'src/link.rs', lines 46:0-54:2 -/
+@[global_simps, irreducible]
+def link.OFFERED_13 : Array Std.U16 7#usize :=
+  Array.make 7#usize [
+    messages.extension_type.SERVER_NAME,
+    messages.extension_type.SUPPORTED_VERSIONS,
+    messages.extension_type.SUPPORTED_GROUPS,
+    messages.extension_type.KEY_SHARE,
+    messages.extension_type.SIGNATURE_ALGORITHMS,
+    messages.extension_type.PSK_KEY_EXCHANGE_MODES,
+    messages.extension_type.STATUS_REQUEST
+    ]
+
+/-- [tls_client::link::CCS_RECORD]
+    Source: 'src/link.rs', lines 55:0-55:48 -/
+@[global_simps, irreducible]
+def link.CCS_RECORD : Array Std.U8 6#usize :=
+  Array.make 6#usize [ 20#u8, 3#u8, 3#u8, 0#u8, 1#u8, 1#u8 ]
+
+/-- [tls_client::link::{impl core::clone::Clone for tls_client::link::LinkConfig<V>}::clone]:
+    Source: 'src/link.rs', lines 57:9-57:14
+    Visibility: public -/
+def link.LinkConfig.Insts.CoreCloneClone.clone
+  {V : Type _} (corecloneCloneInst : core.clone.Clone V)
+  (self : link.LinkConfig V) :
+  Result (link.LinkConfig V)
+  := do
+  let t ← corecloneCloneInst.clone self.verifier
+  let dt ← x509_verify.der.DateTime.Insts.CoreCloneClone.clone self.time
+  ok { verifier := t, time := dt }
+
+/-- Trait implementation: [tls_client::link::{impl core::clone::Clone for tls_client::link::LinkConfig<V>}]
+    Source: 'src/link.rs', lines 57:9-57:14 -/
 @[reducible]
-def roots.applied.Holds.Insts.X509_verifyScanTest : x509_verify.scan.Test
-  roots.applied.Holds := {
-  «at» := roots.applied.Holds.Insts.X509_verifyScanTest.at
+def link.LinkConfig.Insts.CoreCloneClone {V : Type _} (corecloneCloneInst :
+  core.clone.Clone V) : core.clone.Clone (link.LinkConfig V) := {
+  clone := link.LinkConfig.Insts.CoreCloneClone.clone corecloneCloneInst
 }
 
-/-- [tls_client::roots::applied::applied_constraints]:
-    Source: 'src/roots/applied.rs', lines 72:0-75:1
+/-- Trait implementation: [tls_client::link::{impl core::marker::Copy for tls_client::link::LinkConfig<V>}]
+    Source: 'src/link.rs', lines 57:16-57:20 -/
+@[reducible]
+def link.LinkConfig.Insts.CoreMarkerCopy {V : Type _} (coremarkerCopyInst :
+  core.marker.Copy V) : core.marker.Copy (link.LinkConfig V) := {
+  cloneInst := link.LinkConfig.Insts.CoreCloneClone
+    coremarkerCopyInst.cloneInst
+}
+
+/-- [tls_client::tls12::handshake::{impl core::ops::drop::Drop for tls_client::tls12::handshake::Wiped<N>}::drop]:
+    Source: 'src/tls12/handshake.rs', lines 104:4-106:5
     Visibility: public -/
-def roots.applied.applied_constraints
-  (certificate : x509_verify.cert.Certificate) :
-  Result (Option (Slice Std.U8))
+def tls12.handshake.Wiped.Insts.CoreOpsDropDrop.drop
+  {N : Std.Usize} (self : tls12.handshake.Wiped N) :
+  Result (tls12.handshake.Wiped N)
   := do
-  let s ← lift (Array.to_slice roots.applied.MOZILLA_APPLIED)
-  let i := Slice.len s
-  let o ←
-    x509_verify.scan.position roots.applied.Holds.Insts.X509_verifyScanTest
-      certificate i
-  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+  let a ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) self.bytes
+  ok { self with bytes := a }
+
+/-- [tls_client::link::start::{impl core::ops::function::FnOnce<(tls_client::codec::Overflow,), tls_client::error::Error> for tls_client::link::start::{closure#4}<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::call_once]:
+    Source: 'src/link.rs', lines 303:13-303:30 -/
+def
+  link.start.closure_4.Insts.CoreOpsFunctionFnOnceTupleOverflowError.call_once
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (prfPrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (c : link.start.closure_4 P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (tupled_args : codec.Overflow) :
+  Result error.Error
+  := do
+  ok error.Error.Config
+
+/-- Trait implementation: [tls_client::link::start::{impl core::ops::function::FnOnce<(tls_client::codec::Overflow,), tls_client::error::Error> for tls_client::link::start::{closure#4}<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}]
+    Source: 'src/link.rs', lines 303:13-303:30 -/
+@[reducible]
+def link.start.closure_4.Insts.CoreOpsFunctionFnOnceTupleOverflowError {P :
+  Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey : Type _}
+  {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (prfPrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  core.ops.function.FnOnce (link.start.closure_4 P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  codec.Overflow error.Error := {
+  call_once :=
+    link.start.closure_4.Insts.CoreOpsFunctionFnOnceTupleOverflowError.call_once
+    prfPrfProviderInst
+}
+
+/-- [tls_client::link::start::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), tls_client::error::Error> for tls_client::link::start::{closure#3}<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::call_once]:
+    Source: 'src/link.rs', lines 290:48-290:67 -/
+def
+  link.start.closure_3.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorError.call_once
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (prfPrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (c : link.start.closure_3 P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (tupled_args : core.array.TryFromSliceError) :
+  Result error.Error
+  := do
+  ok error.Error.Provider
+
+/-- Trait implementation: [tls_client::link::start::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), tls_client::error::Error> for tls_client::link::start::{closure#3}<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}]
+    Source: 'src/link.rs', lines 290:48-290:67 -/
+@[reducible]
+def link.start.closure_3.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorError
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (prfPrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  core.ops.function.FnOnce (link.start.closure_3 P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  core.array.TryFromSliceError error.Error := {
+  call_once :=
+    link.start.closure_3.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorError.call_once
+    prfPrfProviderInst
+}
+
+/-- [tls_client::link::start::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), tls_client::error::Error> for tls_client::link::start::{closure#2}<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::call_once]:
+    Source: 'src/link.rs', lines 289:61-289:80 -/
+def
+  link.start.closure_2.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorError.call_once
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (prfPrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (c : link.start.closure_2 P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (tupled_args : core.array.TryFromSliceError) :
+  Result error.Error
+  := do
+  ok error.Error.Provider
+
+/-- Trait implementation: [tls_client::link::start::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), tls_client::error::Error> for tls_client::link::start::{closure#2}<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}]
+    Source: 'src/link.rs', lines 289:61-289:80 -/
+@[reducible]
+def link.start.closure_2.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorError
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (prfPrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  core.ops.function.FnOnce (link.start.closure_2 P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  core.array.TryFromSliceError error.Error := {
+  call_once :=
+    link.start.closure_2.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorError.call_once
+    prfPrfProviderInst
+}
+
+/-- [tls_client::link::start::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), tls_client::error::Error> for tls_client::link::start::{closure#1}<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::call_once]:
+    Source: 'src/link.rs', lines 288:53-288:72 -/
+def
+  link.start.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorError.call_once
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (prfPrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (c : link.start.closure_1 P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (tupled_args : core.array.TryFromSliceError) :
+  Result error.Error
+  := do
+  ok error.Error.Provider
+
+/-- Trait implementation: [tls_client::link::start::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), tls_client::error::Error> for tls_client::link::start::{closure#1}<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}]
+    Source: 'src/link.rs', lines 288:53-288:72 -/
+@[reducible]
+def link.start.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorError
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (prfPrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  core.ops.function.FnOnce (link.start.closure_1 P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  core.array.TryFromSliceError error.Error := {
+  call_once :=
+    link.start.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorError.call_once
+    prfPrfProviderInst
+}
+
+/-- [tls_client::link::start::{impl core::ops::function::FnOnce<(tls_client::provider::ProviderError,), tls_client::error::Error> for tls_client::link::start::{closure}<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::call_once]:
+    Source: 'src/link.rs', lines 285:38-285:57 -/
+def
+  link.start.closure.Insts.CoreOpsFunctionFnOnceTupleProviderErrorError.call_once
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (prfPrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (c : link.start.closure P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (tupled_args : provider.ProviderError) :
+  Result error.Error
+  := do
+  ok error.Error.Provider
+
+/-- Trait implementation: [tls_client::link::start::{impl core::ops::function::FnOnce<(tls_client::provider::ProviderError,), tls_client::error::Error> for tls_client::link::start::{closure}<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}]
+    Source: 'src/link.rs', lines 285:38-285:57 -/
+@[reducible]
+def link.start.closure.Insts.CoreOpsFunctionFnOnceTupleProviderErrorError {P :
+  Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey : Type _}
+  {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (prfPrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  core.ops.function.FnOnce (link.start.closure P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  provider.ProviderError error.Error := {
+  call_once :=
+    link.start.closure.Insts.CoreOpsFunctionFnOnceTupleProviderErrorError.call_once
+    prfPrfProviderInst
+}
+
+/-- [tls_client::link::start]:
+    Source: 'src/link.rs', lines 282:0-317:1 -/
+def link.start
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (prfPrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) 
+  (p : P) (server_name : Slice Std.U8) :
+  Result (core.result.Result (link.Hello P Clause0_Clause0_Hash
+    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+    error.Error)
+  := do
+  let b ← ecc_field.dit.dit_state.holds
+  massert b
+  let drawn := Array.repeat 66#usize 0#u8
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut drawn)
+  let (r, s1) ← prfPrfProviderInst.providerProviderInst.fill_random p s
+  let r1 ←
+    core.result.Result.map_err
+      (link.start.closure.Insts.CoreOpsFunctionFnOnceTupleProviderErrorError
+      prfPrfProviderInst) r ()
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
   match cf with
-  | core.ops.control_flow.ControlFlow.Continue val =>
-    let a ← Array.index_usize roots.applied.MOZILLA_APPLIED val
-    ok (some a.constraints)
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
-      (Slice Std.U8) residual
-
-/-- [tls_client::roots::{tls_client::roots::Root<'a>}::prepared]:
-    Source: 'src/roots.rs', lines 38:4-53:5
-    Visibility: public -/
-def roots.Root.prepared
-  (der : Slice Std.U8) (rdns : Slice Std.U8) (subject : Slice Std.U8)
-  (applied : Option (Slice Std.U8)) :
-  Result roots.Root
-  := do
-  match applied with
-  | none =>
-    ok
-      {
-        der := (roots.Octets.Borrowed der),
-        rdns := (roots.Octets.Borrowed rdns),
-        subject := (roots.Octets.Borrowed subject),
-        applied := none
-      }
-  | some applied1 =>
-    ok
-      {
-        der := (roots.Octets.Borrowed der),
-        rdns := (roots.Octets.Borrowed rdns),
-        subject := (roots.Octets.Borrowed subject),
-        applied := (some (roots.Octets.Borrowed applied1))
-      }
-
-/-- [tls_client::roots::{tls_client::roots::Root<'a>}::der]:
-    Source: 'src/roots.rs', lines 56:4-58:5
-    Visibility: public -/
-def roots.Root.impl.der (self : roots.Root) : Result (Slice Std.U8) := do
-  roots.octets self.der
-
-/-- [tls_client::roots::{tls_client::roots::Root<'a>}::rdns]:
-    Source: 'src/roots.rs', lines 61:4-63:5
-    Visibility: public -/
-def roots.Root.impl.rdns (self : roots.Root) : Result (Slice Std.U8) := do
-  roots.octets self.rdns
-
-/-- [tls_client::roots::{tls_client::roots::Root<'a>}::subject]:
-    Source: 'src/roots.rs', lines 66:4-68:5
-    Visibility: public -/
-def roots.Root.impl.subject (self : roots.Root) : Result (Slice Std.U8) := do
-  roots.octets self.subject
-
-/-- [tls_client::roots::{tls_client::roots::Root<'a>}::applied]:
-    Source: 'src/roots.rs', lines 71:4-76:5
-    Visibility: public -/
-def roots.Root.impl.applied
-  (self : roots.Root) : Result (Option (Slice Std.U8)) := do
-  match self.applied with
-  | none => ok none
-  | some applied => let s ← roots.octets applied
-                    ok (some s)
-
-/-- [tls_client::roots::{tls_client::roots::Root<'a>}::name]:
-    Source: 'src/roots.rs', lines 78:4-83:5 -/
-def roots.Root.name (self : roots.Root) : Result x509_verify.cert.Name := do
-  let s ← roots.octets self.rdns
-  let s1 ← roots.octets self.subject
-  ok { rdns := s, encoding := s1 }
-
-/-- [tls_client::roots::{tls_client::roots::Root<'a>}::anchor]:
-    Source: 'src/roots.rs', lines 85:4-92:5 -/
-def roots.Root.anchor
-  (self : roots.Root) :
-  Result (core.result.Result x509_verify.path.TrustAnchor
-    x509_verify.error.Error)
-  := do
-  let s ← roots.octets self.der
-  let r ← x509_verify.cert.Certificate.decode s
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue c =>
-    let r1 ← x509_verify.path.TrustAnchor.from_certificate c
-    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let drawn1 := to_slice_mut_back s1
+    let s2 ← lift (Array.to_slice drawn1)
+    let (random, rest) ← core.slice.Slice.split_at s2 32#usize
+    let (session_id, seed) ← core.slice.Slice.split_at rest 32#usize
+    let r2 ←
+      core.array.TryFromArrayCopySlice.try_from 32#usize core.marker.CopyU8
+        random
+    let r3 ←
+      core.result.Result.map_err
+        (link.start.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorError
+        prfPrfProviderInst) r2 ()
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r3
     match cf1 with
-    | core.ops.control_flow.ControlFlow.Continue ta =>
-      match self.applied with
-      | none => ok (core.result.Result.Ok ta)
-      | some applied =>
-        let s1 ← roots.octets applied
-        let r2 ← x509_verify.extensions.NameConstraints.decode s1
-        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-        match cf2 with
-        | core.ops.control_flow.ControlFlow.Continue nc =>
-          let ta1 ←
-            x509_verify.path.TrustAnchor.with_applied_constraints ta nc
-          ok (core.result.Result.Ok ta1)
-        | core.ops.control_flow.ControlFlow.Break residual =>
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            x509_verify.path.TrustAnchor (core.convert.FromSame
-            x509_verify.error.Error) residual
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        x509_verify.path.TrustAnchor (core.convert.FromSame
-        x509_verify.error.Error) residual
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-      x509_verify.path.TrustAnchor (core.convert.FromSame
-      x509_verify.error.Error) residual
-
-/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::new]:
-    Source: 'src/roots.rs', lines 110:4-115:5
-    Visibility: public -/
-def roots.RootStore.new : Result roots.RootStore := do
-  let s ← lift (Array.to_slice (Std.Array.empty roots.Root))
-  ok { prepared := s, list := (alloc.vec.Vec.new roots.Root) }
-
-/-- [tls_client::roots::{impl core::default::Default for tls_client::roots::RootStore<'_0>}::default]:
-    Source: 'src/roots.rs', lines 103:4-105:5
-    Visibility: public -/
-def roots.RootStore.Insts.CoreDefaultDefault.default
-  : Result roots.RootStore := do
-  roots.RootStore.new
-
-/-- Trait implementation: [tls_client::roots::{impl core::default::Default for tls_client::roots::RootStore<'_0>}]
-    Source: 'src/roots.rs', lines 102:0-106:1 -/
-@[reducible]
-def roots.RootStore.Insts.CoreDefaultDefault : core.default.Default
-  roots.RootStore := {
-  default := roots.RootStore.Insts.CoreDefaultDefault.default
-}
-
-/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::prepared]:
-    Source: 'src/roots.rs', lines 118:4-123:5
-    Visibility: public -/
-def roots.RootStore.impl.prepared
-  (table : Slice roots.Root) : Result roots.RootStore := do
-  ok { prepared := table, list := (alloc.vec.Vec.new roots.Root) }
-
-/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::add]:
-    Source: 'src/roots.rs', lines 125:4-146:5
-    Visibility: public -/
-def roots.RootStore.add
-  (self : roots.RootStore) (der : alloc.vec.Vec Std.U8) :
-  Result ((core.result.Result Unit x509_verify.error.Error) × roots.RootStore)
-  := do
-  let s := alloc.vec.Vec.deref der
-  let r ← x509_verify.cert.Certificate.decode s
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue c =>
-    let r1 ← x509_verify.path.TrustAnchor.from_certificate c
-    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-    match cf1 with
-    | core.ops.control_flow.ControlFlow.Continue _ =>
-      let o ← roots.applied.applied_constraints c
-      match o with
-      | none =>
-        let rdns ←
-          alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.rdns
-        let subject ←
-          alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.encoding
-        let v ←
-          alloc.vec.Vec.push self.list
-            ({
-               der := (roots.Octets.Owned der),
-               rdns := (roots.Octets.Owned rdns),
-               subject := (roots.Octets.Owned subject),
-               applied := none
-             } : roots.Root)
-        ok (core.result.Result.Ok (), { self with list := v })
-      | some constraints =>
-        let r2 ← x509_verify.extensions.NameConstraints.decode constraints
-        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-        match cf2 with
-        | core.ops.control_flow.ControlFlow.Continue _ =>
-          let rdns ←
-            alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.rdns
-          let subject ←
-            alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.encoding
-          let v ←
-            alloc.vec.Vec.push self.list
-              ({
-                 der := (roots.Octets.Owned der),
-                 rdns := (roots.Octets.Owned rdns),
-                 subject := (roots.Octets.Owned subject),
-                 applied := (some (roots.Octets.Borrowed constraints))
-               } : roots.Root)
-          ok (core.result.Result.Ok (), { self with list := v })
-        | core.ops.control_flow.ControlFlow.Break residual =>
-          let r3 ←
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              Unit (core.convert.FromSame x509_verify.error.Error) residual
-          ok (r3, self)
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      let r2 ←
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          Unit (core.convert.FromSame x509_verify.error.Error) residual
-      ok (r2, self)
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    let r1 ←
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        Unit (core.convert.FromSame x509_verify.error.Error) residual
-    ok (r1, self)
-
-/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::prepared_roots]:
-    Source: 'src/roots.rs', lines 149:4-151:5
-    Visibility: public -/
-def roots.RootStore.prepared_roots
-  (self : roots.RootStore) : Result (Slice roots.Root) := do
-  ok self.prepared
-
-/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::added_roots]:
-    Source: 'src/roots.rs', lines 154:4-156:5
-    Visibility: public -/
-def roots.RootStore.added_roots
-  (self : roots.RootStore) : Result (Slice roots.Root) := do
-  ok (alloc.vec.Vec.deref self.list)
-
-/-- [tls_client::roots::{impl x509_verify::scan::Step<tls_client::roots::Issuers<'a>> for tls_client::roots::Intermediates<'_1, 'a>}::at]:
-    Source: 'src/roots.rs', lines 171:4-177:5
-    Visibility: public -/
-def roots.Intermediates.Insts.X509_verifyScanStepIssuers.at
-  (self : roots.Intermediates) (i : Std.Usize) (issuers : roots.Issuers) :
-  Result ((core.result.Result Unit x509_verify.error.Error) × roots.Issuers)
-  := do
-  let s ← Slice.index_usize self i
-  let r ← x509_verify.cert.Certificate.decode s
-  match r with
-  | core.result.Result.Ok c =>
-    let a ← Array.update issuers.names issuers.len c.tbs.issuer
-    let i1 ← issuers.len + 1#usize
-    ok (core.result.Result.Ok (), { names := a, len := i1 })
-  | core.result.Result.Err _ => ok (core.result.Result.Ok (), issuers)
-
-/-- Trait implementation: [tls_client::roots::{impl x509_verify::scan::Step<tls_client::roots::Issuers<'a>> for tls_client::roots::Intermediates<'_1, 'a>}]
-    Source: 'src/roots.rs', lines 166:0-178:1 -/
-@[reducible]
-def roots.Intermediates.Insts.X509_verifyScanStepIssuers :
-  x509_verify.scan.Step roots.Intermediates roots.Issuers := {
-  «at» := roots.Intermediates.Insts.X509_verifyScanStepIssuers.at
-}
-
-/-- [tls_client::roots::{impl x509_verify::scan::Test for tls_client::roots::Named<'_0, '_1, '_2>}::at]:
-    Source: 'src/roots.rs', lines 190:4-192:5
-    Visibility: public -/
-def roots.Named.Insts.X509_verifyScanTest.at
-  (self : roots.Named) (i : Std.Usize) : Result Bool := do
-  let n ← Array.index_usize self.issuers.names i
-  x509_verify.names.Name.matches self.subject n
-
-/-- Trait implementation: [tls_client::roots::{impl x509_verify::scan::Test for tls_client::roots::Named<'_0, '_1, '_2>}]
-    Source: 'src/roots.rs', lines 185:0-193:1 -/
-@[reducible]
-def roots.Named.Insts.X509_verifyScanTest : x509_verify.scan.Test roots.Named
-  := {
-  «at» := roots.Named.Insts.X509_verifyScanTest.at
-}
-
-/-- [tls_client::roots::{impl x509_verify::scan::Step<alloc::vec::Vec<x509_verify::path::TrustAnchor<'r>>> for tls_client::roots::Reach<'r, '_1, '_2>}::at]:
-    Source: 'src/roots.rs', lines 205:4-215:5
-    Visibility: public -/
-def roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor.at
-  (self : roots.Reach) (i : Std.Usize)
-  (anchors : alloc.vec.Vec x509_verify.path.TrustAnchor) :
-  Result ((core.result.Result Unit x509_verify.error.Error) × (alloc.vec.Vec
-    x509_verify.path.TrustAnchor))
-  := do
-  let r ← Slice.index_usize self.trusted i
-  let n ← roots.Root.name r
-  let o ←
-    x509_verify.scan.position roots.Named.Insts.X509_verifyScanTest
-      { issuers := self.issuers, subject := n } self.issuers.len
-  let b := core.option.Option.is_some o
-  if b
-  then
-    let r1 ← roots.Root.anchor r
-    let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
-    match cf with
-    | core.ops.control_flow.ControlFlow.Continue ta =>
-      let anchors1 ← alloc.vec.Vec.push anchors ta
-      ok (core.result.Result.Ok (), anchors1)
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      let r2 ←
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          Unit (core.convert.FromSame x509_verify.error.Error) residual
-      ok (r2, anchors)
-  else ok (core.result.Result.Ok (), anchors)
-
-/-- Trait implementation: [tls_client::roots::{impl x509_verify::scan::Step<alloc::vec::Vec<x509_verify::path::TrustAnchor<'r>>> for tls_client::roots::Reach<'r, '_1, '_2>}]
-    Source: 'src/roots.rs', lines 200:0-216:1 -/
-@[reducible]
-def roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor : x509_verify.scan.Step
-  roots.Reach (alloc.vec.Vec x509_verify.path.TrustAnchor) := {
-  «at» := roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor.at
-}
-
-/-- [tls_client::roots::{impl tls_client::verify::ServerVerifier for tls_client::roots::RootStore<'_0>}::verify_chain]:
-    Source: 'src/roots.rs', lines 219:4-253:5
-    Visibility: public -/
-def roots.RootStore.Insts.Tls_clientVerifyServerVerifier.verify_chain
-  {V : Type _} (x509_verifysignatureVerifierInst :
-  x509_verify.signature.Verifier V) (self : roots.RootStore) (verifier : V)
-  (end_entity : Slice Std.U8) (intermediates : Slice (Slice Std.U8))
-  (server : x509_verify.path.ReferenceId) (now : x509_verify.der.DateTime) :
-  Result (core.result.Result Unit x509_verify.error.Error)
-  := do
-  let i := Slice.len intermediates
-  if i >= messages.MAX_CERTIFICATES
-  then ok (core.result.Result.Err x509_verify.error.Error.PathBudget)
-  else
-    let r ← x509_verify.cert.Certificate.decode end_entity
-    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-    match cf with
-    | core.ops.control_flow.ControlFlow.Continue c =>
-      let a := Array.repeat 17#usize c.tbs.issuer
-      let i1 := Slice.len intermediates
-      let (r1, issuers) ←
-        x509_verify.scan.each
-          roots.Intermediates.Insts.X509_verifyScanStepIssuers intermediates
-          0#usize i1 { names := a, len := 1#usize }
-      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-      match cf1 with
-      | core.ops.control_flow.ControlFlow.Continue _ =>
-        let i2 := Slice.len self.prepared
-        let (r2, anchors) ←
-          x509_verify.scan.each
-            roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor
-            { trusted := self.prepared, issuers } 0#usize i2 (alloc.vec.Vec.new
-            x509_verify.path.TrustAnchor)
-        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-        match cf2 with
-        | core.ops.control_flow.ControlFlow.Continue _ =>
-          let s := alloc.vec.Vec.deref self.list
-          let i3 := alloc.vec.Vec.len self.list
-          let (r3, anchors1) ←
-            x509_verify.scan.each
-              roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor
-              { trusted := s, issuers } 0#usize i3 anchors
-          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-          match cf3 with
-          | core.ops.control_flow.ControlFlow.Continue _ =>
-            let s1 := alloc.vec.Vec.deref anchors1
-            x509_verify.path.verify_server x509_verifysignatureVerifierInst
-              verifier s1 end_entity intermediates now server
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let r4 ←
+        core.array.TryFromArrayCopySlice.try_from 32#usize core.marker.CopyU8
+          session_id
+      let r5 ←
+        core.result.Result.map_err
+          (link.start.closure_2.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorError
+          prfPrfProviderInst) r4 ()
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r5
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let r6 ←
+          core.array.TryFromArrayCopySlice.try_from 2#usize core.marker.CopyU8
+            seed
+        let r7 ←
+          core.result.Result.map_err
+            (link.start.closure_3.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorError
+            prfPrfProviderInst) r6 ()
+        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r7
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue val2 =>
+          let «public» := Array.repeat 1665#usize 0#u8
+          let (r8, public1) ←
+            group.KeyShare.generate prfPrfProviderInst.providerProviderInst p
+              group.NamedGroup.X25519 «public»
+          let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r8
+          match cf4 with
+          | core.ops.control_flow.ControlFlow.Continue val3 =>
+            let (share, public_len) := val3
+            let order_seed ← lift (core.num.U16.from_be_bytes val2)
+            let i ← group.NamedGroup.code group.NamedGroup.X25519
+            let s3 ← lift (Array.to_slice public1)
+            let o ←
+              core.slice.Slice.get
+                (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) s3
+                { «end» := public_len }
+            let s4 ←
+              core.option.Option.unwrap_or_default
+                (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o
+            let r9 ←
+              link.hello.encode_link_hello
+                {
+                  random := val,
+                  session_id := val1,
+                  order_seed,
+                  server_name,
+                  share_group := i,
+                  share := s4,
+                  cookie := none
+                }
+            let r10 ←
+              core.result.Result.map_err
+                (link.start.closure_4.Insts.CoreOpsFunctionFnOnceTupleOverflowError
+                prfPrfProviderInst) r9 ()
+            let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r10
+            match cf5 with
+            | core.ops.control_flow.ControlFlow.Continue val4 =>
+              let s5 := alloc.vec.Vec.deref val4
+              let (r11, out) ←
+                inbox.push_record (alloc.vec.Vec.new Std.U8)
+                  record.ContentType.Handshake 769#u16 s5
+              let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r11
+              match cf6 with
+              | core.ops.control_flow.ControlFlow.Continue _ =>
+                let i1 ← inbox.Inbox.new
+                ok (core.result.Result.Ok
+                  {
+                    out,
+                    first := val4,
+                    share,
+                    «public» := public1,
+                    public_len,
+                    random := val,
+                    session_id := val1,
+                    order_seed,
+                    inbox := i1
+                  })
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  (link.Hello P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+                  Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+                  (core.convert.FromSame error.Error) residual
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                (link.Hello P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+                Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+                (core.convert.FromSame error.Error) residual
           | core.ops.control_flow.ControlFlow.Break residual =>
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              Unit (core.convert.FromSame x509_verify.error.Error) residual
+              (link.Hello P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+              Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (core.convert.FromSame
+              error.Error) residual
         | core.ops.control_flow.ControlFlow.Break residual =>
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            Unit (core.convert.FromSame x509_verify.error.Error) residual
+            (link.Hello P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+            Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (core.convert.FromSame
+            error.Error) residual
       | core.ops.control_flow.ControlFlow.Break residual =>
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          Unit (core.convert.FromSame x509_verify.error.Error) residual
+          (link.Hello P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+          Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (core.convert.FromSame
+          error.Error) residual
     | core.ops.control_flow.ControlFlow.Break residual =>
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        Unit (core.convert.FromSame x509_verify.error.Error) residual
+        (link.Hello P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+        Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (core.convert.FromSame
+        error.Error) residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (link.Hello P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+      Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (core.convert.FromSame
+      error.Error) residual
 
-/-- Trait implementation: [tls_client::roots::{impl tls_client::verify::ServerVerifier for tls_client::roots::RootStore<'_0>}]
-    Source: 'src/roots.rs', lines 218:0-254:1 -/
-@[reducible]
-def roots.RootStore.Insts.Tls_clientVerifyServerVerifier :
-  verify.ServerVerifier roots.RootStore := {
-  verify_chain := fun {V : Type} (x509_verifysignatureVerifierInst :
-    x509_verify.signature.Verifier V) =>
-    roots.RootStore.Insts.Tls_clientVerifyServerVerifier.verify_chain
-    x509_verifysignatureVerifierInst
-}
-
-/-- [tls_client::schedule::MAX_HKDF_LABEL]
-    Source: 'src/schedule.rs', lines 8:0-8:56
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::new]:
+    Source: 'src/link.rs', lines 96:4-118:5
     Visibility: public -/
-@[global_simps, irreducible]
-def schedule.MAX_HKDF_LABEL : Result Std.Usize := do
-  let i ← 2#usize + 1#usize
-  let i1 ← i + 255#usize
-  let i2 ← i1 + 1#usize
-  i2 + 255#usize
-
-/-- [tls_client::schedule::{impl core::clone::Clone for tls_client::schedule::Secret}::clone]:
-    Source: 'src/schedule.rs', lines 11:9-11:14
-    Visibility: public -/
-def schedule.Secret.Insts.CoreCloneClone.clone
-  (self : schedule.Secret) : Result schedule.Secret := do
-  let a ← core.array.CloneArray.clone core.clone.CloneU8 self.bytes
-  let i ← lift (core.clone.impls.CloneUsize.clone self.len)
-  ok { bytes := a, len := i }
-
-/-- Trait implementation: [tls_client::schedule::{impl core::clone::Clone for tls_client::schedule::Secret}]
-    Source: 'src/schedule.rs', lines 11:9-11:14 -/
-@[reducible]
-def schedule.Secret.Insts.CoreCloneClone : core.clone.Clone schedule.Secret
-  := {
-  clone := schedule.Secret.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::schedule::{impl core::marker::StructuralPartialEq for tls_client::schedule::Secret}]
-    Source: 'src/schedule.rs', lines 11:16-11:25 -/
-@[reducible]
-def schedule.Secret.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq schedule.Secret := {
-}
-
-/-- [tls_client::schedule::{impl core::cmp::PartialEq<tls_client::schedule::Secret> for tls_client::schedule::Secret}::eq]:
-    Source: 'src/schedule.rs', lines 11:16-11:25
-    Visibility: public -/
-def schedule.Secret.Insts.CoreCmpPartialEqSecret.eq
-  (self : schedule.Secret) (other : schedule.Secret) : Result Bool := do
-  let b ←
-    core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 self.bytes
-      other.bytes
+def link.LinkClient.new
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem) (provider : P) (config : link.LinkConfig V)
+  (server_name : Slice Std.U8) :
+  Result (core.result.Result (link.LinkClient P V Clause0_Clause0_Hash
+    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+    error.Error)
+  := do
+  let _ ← ecc_field.dit.dit_state.Guard.set
+  let b ← core.slice.Slice.is_empty server_name
   if b
-  then ok (self.len = other.len)
-  else ok false
+  then ok (core.result.Result.Err error.Error.Config)
+  else
+    let i := Slice.len server_name
+    if i > cache.MAX_NAME_LEN
+    then ok (core.result.Result.Err error.Error.Config)
+    else
+      let «name» := Array.repeat 253#usize 0#u8
+      let (s, to_slice_mut_back) ← lift (Array.to_slice_mut «name»)
+      let (_, s1) ← codec.copy_prefix core.marker.CopyU8 s server_name
+      let r ← link.start prfPrfProviderInst provider server_name
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let s2 ← lift (Array.to_slice link.CONFIG_SUITES)
+        let s3 ← lift (Array.to_slice link.CONFIG_GROUPS)
+        let s4 ← lift (Array.to_slice link.CONFIG_SHARES)
+        let s5 ← lift (Array.to_slice (Std.Array.empty (Slice Std.U8)))
+        let name1 := to_slice_mut_back s1
+        let i1 := Slice.len server_name
+        ok (core.result.Result.Ok
+          {
+            provider,
+            config :=
+              {
+                cipher_suites := s2,
+                groups := s3,
+                key_shares := s4,
+                alpn := s5,
+                verifier := config.verifier,
+                time := config.time
+              },
+            «name» := name1,
+            name_len := i1,
+            link := (link.Link.Hello val)
+          })
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+          Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (core.convert.FromSame
+          error.Error) residual
 
-/-- Trait implementation: [tls_client::schedule::{impl core::cmp::PartialEq<tls_client::schedule::Secret> for tls_client::schedule::Secret}]
-    Source: 'src/schedule.rs', lines 11:16-11:25 -/
-@[reducible]
-impl_def schedule.Secret.Insts.CoreCmpPartialEqSecret : core.cmp.PartialEq
-  schedule.Secret schedule.Secret := {
-  eq := schedule.Secret.Insts.CoreCmpPartialEqSecret.eq
-  ne := core.cmp.PartialEq.ne.trait_default
-    schedule.Secret.Insts.CoreCmpPartialEqSecret
-}
-
-/-- [tls_client::schedule::{impl core::cmp::Eq for tls_client::schedule::Secret}::assert_fields_are_eq]:
-    Source: 'src/schedule.rs', lines 11:27-11:29
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::verifier]:
+    Source: 'src/link.rs', lines 120:4-122:5
     Visibility: public -/
-def schedule.Secret.Insts.CoreCmpEq.assert_fields_are_eq
-  (self : schedule.Secret) : Result Unit := do
-  ok ()
+def link.LinkClient.verifier
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  Result V
+  := do
+  ok self.config.verifier
 
-/-- Trait implementation: [tls_client::schedule::{impl core::cmp::Eq for tls_client::schedule::Secret}]
-    Source: 'src/schedule.rs', lines 11:27-11:29 -/
-@[reducible]
-def schedule.Secret.Insts.CoreCmpEq : core.cmp.Eq schedule.Secret := {
-  partialEqInst := schedule.Secret.Insts.CoreCmpPartialEqSecret
-  assert_fields_are_eq := schedule.Secret.Insts.CoreCmpEq.assert_fields_are_eq
-}
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::output]:
+    Source: 'src/tls12/connection.rs', lines 114:4-116:5 -/
+def tls12.connection.Connection12.output
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) :
+  Result (Slice Std.U8)
+  := do
+  ok (alloc.vec.Vec.deref self.out)
 
-/-- Trait implementation: [tls_client::schedule::{impl core::ops::drop::Drop for tls_client::schedule::Secret}]
-    Source: 'src/schedule.rs', lines 48:0-52:1 -/
-@[reducible]
-def schedule.Secret.Insts.CoreOpsDropDrop : core.ops.drop.Drop schedule.Secret
-  := {
-  drop := schedule.Secret.Insts.CoreOpsDropDrop.drop
-}
-
-/-- [tls_client::schedule::{impl core::clone::Clone for tls_client::schedule::LabelError}::clone]:
-    Source: 'src/schedule.rs', lines 60:9-60:14
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::output]:
+    Source: 'src/link.rs', lines 124:4-131:5
     Visibility: public -/
-def schedule.LabelError.Insts.CoreCloneClone.clone
-  (self : schedule.LabelError) : Result schedule.LabelError := do
-  ok self
+def link.LinkClient.output
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  Result (Slice Std.U8)
+  := do
+  match self.link with
+  | link.Link.Hello h => ok (alloc.vec.Vec.deref h.out)
+  | link.Link.Tls13 c =>
+    connection.Connection.output prfPrfProviderInst.providerProviderInst c
+  | link.Link.Tls12 c =>
+    tls12.connection.Connection12.output
+      prfPrfProviderInst.providerProviderInst c
+  | link.Link.Failed _ out => ok (alloc.vec.Vec.deref out)
+  | link.Link.Closed out => ok (alloc.vec.Vec.deref out)
 
-/-- Trait implementation: [tls_client::schedule::{impl core::clone::Clone for tls_client::schedule::LabelError}]
-    Source: 'src/schedule.rs', lines 60:9-60:14 -/
-@[reducible]
-def schedule.LabelError.Insts.CoreCloneClone : core.clone.Clone
-  schedule.LabelError := {
-  clone := schedule.LabelError.Insts.CoreCloneClone.clone
-}
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::consume_output]:
+    Source: 'src/tls12/connection.rs', lines 118:4-121:5 -/
+def tls12.connection.Connection12.consume_output
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) (n : Std.Usize) :
+  Result (tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem)
+  := do
+  let i := alloc.vec.Vec.len self.out
+  massert (n <= i)
+  let v ← connection.drop_front self.out n
+  ok { self with out := v }
 
-/-- Trait implementation: [tls_client::schedule::{impl core::marker::Copy for tls_client::schedule::LabelError}]
-    Source: 'src/schedule.rs', lines 60:16-60:20 -/
-@[reducible]
-def schedule.LabelError.Insts.CoreMarkerCopy : core.marker.Copy
-  schedule.LabelError := {
-  cloneInst := schedule.LabelError.Insts.CoreCloneClone
-}
-
-/-- Trait implementation: [tls_client::schedule::{impl core::marker::StructuralPartialEq for tls_client::schedule::LabelError}]
-    Source: 'src/schedule.rs', lines 60:29-60:38 -/
-@[reducible]
-def schedule.LabelError.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq schedule.LabelError := {
-}
-
-/-- [tls_client::schedule::{impl core::cmp::PartialEq<tls_client::schedule::LabelError> for tls_client::schedule::LabelError}::eq]:
-    Source: 'src/schedule.rs', lines 60:29-60:38
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::consume_output]:
+    Source: 'src/link.rs', lines 133:4-146:5
     Visibility: public -/
-def schedule.LabelError.Insts.CoreCmpPartialEqLabelError.eq
-  (self : schedule.LabelError) (other : schedule.LabelError) :
+def link.LinkClient.consume_output
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (n : Std.Usize) :
+  Result (link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+    Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  := do
+  match self.link with
+  | link.Link.Hello h =>
+    let i := alloc.vec.Vec.len h.out
+    massert (n <= i)
+    let v ← connection.drop_front h.out n
+    ok { self with link := (link.Link.Hello { h with out := v }) }
+  | link.Link.Tls13 c =>
+    let c1 ←
+      connection.Connection.consume_output
+        prfPrfProviderInst.providerProviderInst c n
+    ok { self with link := (link.Link.Tls13 c1) }
+  | link.Link.Tls12 c =>
+    let c1 ←
+      tls12.connection.Connection12.consume_output
+        prfPrfProviderInst.providerProviderInst c n
+    ok { self with link := (link.Link.Tls12 c1) }
+  | link.Link.Failed e out =>
+    let i := alloc.vec.Vec.len out
+    massert (n <= i)
+    let out1 ← connection.drop_front out n
+    ok { self with link := (link.Link.Failed e out1) }
+  | link.Link.Closed out =>
+    let i := alloc.vec.Vec.len out
+    massert (n <= i)
+    let out1 ← connection.drop_front out n
+    ok { self with link := (link.Link.Closed out1) }
+
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::status]:
+    Source: 'src/tls12/connection.rs', lines 123:4-130:5 -/
+def tls12.connection.Connection12.status
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) :
+  Result client.Status
+  := do
+  match self.phase with
+  | tls12.connection.Phase12.Live s =>
+    match s with
+    | tls12.handshake.State12.WaitServerHello _ => ok client.Status.Handshaking
+    | tls12.handshake.State12.WaitCertificate _ => ok client.Status.Handshaking
+    | tls12.handshake.State12.WaitKeyExchange _ => ok client.Status.Handshaking
+    | tls12.handshake.State12.WaitDoneOrRequest _ =>
+      ok client.Status.Handshaking
+    | tls12.handshake.State12.WaitDone _ => ok client.Status.Handshaking
+    | tls12.handshake.State12.WaitChangeCipherSpec _ =>
+      ok client.Status.Handshaking
+    | tls12.handshake.State12.WaitFinished _ => ok client.Status.Handshaking
+    | tls12.handshake.State12.Connected _ => ok client.Status.Connected
+  | tls12.connection.Phase12.Closed => ok client.Status.Closed
+  | tls12.connection.Phase12.Failed _ => ok client.Status.Failed
+
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::status]:
+    Source: 'src/link.rs', lines 148:4-156:5
+    Visibility: public -/
+def link.LinkClient.status
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  Result client.Status
+  := do
+  match self.link with
+  | link.Link.Hello _ => ok client.Status.Handshaking
+  | link.Link.Tls13 c =>
+    connection.Connection.status prfPrfProviderInst.providerProviderInst c
+  | link.Link.Tls12 c =>
+    tls12.connection.Connection12.status
+      prfPrfProviderInst.providerProviderInst c
+  | link.Link.Failed _ _ => ok client.Status.Failed
+  | link.Link.Closed _ => ok client.Status.Closed
+
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::is_connected]:
+    Source: 'src/link.rs', lines 158:4-160:5
+    Visibility: public -/
+def link.LinkClient.is_connected
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
   Result Bool
   := do
-  ok true
+  let s ←
+    link.LinkClient.status prfPrfProviderInst verifyAuthenticatorInst self
+  client.Status.Insts.CoreCmpPartialEqStatus.eq s client.Status.Connected
 
-/-- Trait implementation: [tls_client::schedule::{impl core::cmp::PartialEq<tls_client::schedule::LabelError> for tls_client::schedule::LabelError}]
-    Source: 'src/schedule.rs', lines 60:29-60:38 -/
-@[reducible]
-impl_def schedule.LabelError.Insts.CoreCmpPartialEqLabelError :
-  core.cmp.PartialEq schedule.LabelError schedule.LabelError := {
-  eq := schedule.LabelError.Insts.CoreCmpPartialEqLabelError.eq
-  ne := core.cmp.PartialEq.ne.trait_default
-    schedule.LabelError.Insts.CoreCmpPartialEqLabelError
-}
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::peer_closed]:
+    Source: 'src/tls12/connection.rs', lines 139:4-141:5 -/
+def tls12.connection.Connection12.impl.peer_closed
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) :
+  Result Bool
+  := do
+  ok self.peer_closed
 
-/-- [tls_client::schedule::{impl core::cmp::Eq for tls_client::schedule::LabelError}::assert_fields_are_eq]:
-    Source: 'src/schedule.rs', lines 60:40-60:42
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::peer_closed]:
+    Source: 'src/link.rs', lines 162:4-168:5
     Visibility: public -/
-def schedule.LabelError.Insts.CoreCmpEq.assert_fields_are_eq
-  (self : schedule.LabelError) : Result Unit := do
-  ok ()
+def link.LinkClient.peer_closed
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  Result Bool
+  := do
+  match self.link with
+  | link.Link.Hello _ => ok false
+  | link.Link.Tls13 c =>
+    connection.Connection.impl.peer_closed
+      prfPrfProviderInst.providerProviderInst c
+  | link.Link.Tls12 c =>
+    tls12.connection.Connection12.impl.peer_closed
+      prfPrfProviderInst.providerProviderInst c
+  | link.Link.Failed _ _ => ok false
+  | link.Link.Closed _ => ok false
 
-/-- Trait implementation: [tls_client::schedule::{impl core::cmp::Eq for tls_client::schedule::LabelError}]
-    Source: 'src/schedule.rs', lines 60:40-60:42 -/
-@[reducible]
-def schedule.LabelError.Insts.CoreCmpEq : core.cmp.Eq schedule.LabelError := {
-  partialEqInst := schedule.LabelError.Insts.CoreCmpPartialEqLabelError
-  assert_fields_are_eq :=
-    schedule.LabelError.Insts.CoreCmpEq.assert_fields_are_eq
-}
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::has_plaintext]:
+    Source: 'src/tls12/connection.rs', lines 143:4-145:5 -/
+def tls12.connection.Connection12.has_plaintext
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) :
+  Result Bool
+  := do
+  ok (self.plain_at < self.plain_end)
 
-/-- Trait implementation: [tls_client::schedule::{impl core::ops::drop::Drop for tls_client::schedule::TrafficKeys}]
-    Source: 'src/schedule.rs', lines 256:0-261:1 -/
-@[reducible]
-def schedule.TrafficKeys.Insts.CoreOpsDropDrop : core.ops.drop.Drop
-  schedule.TrafficKeys := {
-  drop := schedule.TrafficKeys.Insts.CoreOpsDropDrop.drop
-}
-
-/-- [tls_client::suite::MAX_KEY_LEN]
-    Source: 'src/suite.rs', lines 4:0-4:34
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::has_plaintext]:
+    Source: 'src/link.rs', lines 170:4-176:5
     Visibility: public -/
-@[global_simps, irreducible] def suite.MAX_KEY_LEN : Std.Usize := 32#usize
+def link.LinkClient.has_plaintext
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  Result Bool
+  := do
+  match self.link with
+  | link.Link.Hello _ => ok false
+  | link.Link.Tls13 c =>
+    connection.Connection.has_plaintext prfPrfProviderInst.providerProviderInst
+      c
+  | link.Link.Tls12 c =>
+    tls12.connection.Connection12.has_plaintext
+      prfPrfProviderInst.providerProviderInst c
+  | link.Link.Failed _ _ => ok false
+  | link.Link.Closed _ => ok false
 
-/-- [tls_client::suite::{impl core::clone::Clone for tls_client::suite::HashAlg}::clone]:
-    Source: 'src/suite.rs', lines 6:9-6:14
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::error]:
+    Source: 'src/tls12/connection.rs', lines 147:4-152:5 -/
+def tls12.connection.Connection12.error
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) :
+  Result (Option error.Error)
+  := do
+  match self.phase with
+  | tls12.connection.Phase12.Live _ => ok none
+  | tls12.connection.Phase12.Closed => ok none
+  | tls12.connection.Phase12.Failed e => ok (some e)
+
+/-- [tls_client::link::failure]:
+    Source: 'src/link.rs', lines 273:0-280:1 -/
+def link.failure
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (prfPrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (state : link.Link P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  Result (Option error.Error)
+  := do
+  match state with
+  | link.Link.Hello _ => ok none
+  | link.Link.Tls13 c =>
+    connection.Connection.error prfPrfProviderInst.providerProviderInst c
+  | link.Link.Tls12 c =>
+    tls12.connection.Connection12.error prfPrfProviderInst.providerProviderInst
+      c
+  | link.Link.Failed e _ => ok (some e)
+  | link.Link.Closed _ => ok none
+
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::error]:
+    Source: 'src/link.rs', lines 178:4-180:5
     Visibility: public -/
-def suite.HashAlg.Insts.CoreCloneClone.clone
-  (self : suite.HashAlg) : Result suite.HashAlg := do
-  ok self
+def link.LinkClient.error
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  Result (Option error.Error)
+  := do
+  link.failure prfPrfProviderInst self.link
 
-/-- Trait implementation: [tls_client::suite::{impl core::clone::Clone for tls_client::suite::HashAlg}]
-    Source: 'src/suite.rs', lines 6:9-6:14 -/
-@[reducible]
-def suite.HashAlg.Insts.CoreCloneClone : core.clone.Clone suite.HashAlg := {
-  clone := suite.HashAlg.Insts.CoreCloneClone.clone
-}
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::connected]:
+    Source: 'src/tls12/connection.rs', lines 132:4-137:5 -/
+def tls12.connection.Connection12.connected
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) :
+  Result (Option tls12.handshake.Connected12)
+  := do
+  match self.phase with
+  | tls12.connection.Phase12.Live s =>
+    match s with
+    | tls12.handshake.State12.WaitServerHello _ => ok none
+    | tls12.handshake.State12.WaitCertificate _ => ok none
+    | tls12.handshake.State12.WaitKeyExchange _ => ok none
+    | tls12.handshake.State12.WaitDoneOrRequest _ => ok none
+    | tls12.handshake.State12.WaitDone _ => ok none
+    | tls12.handshake.State12.WaitChangeCipherSpec _ => ok none
+    | tls12.handshake.State12.WaitFinished _ => ok none
+    | tls12.handshake.State12.Connected c => ok (some c)
+  | tls12.connection.Phase12.Closed => ok none
+  | tls12.connection.Phase12.Failed _ => ok none
 
-/-- Trait implementation: [tls_client::suite::{impl core::marker::Copy for tls_client::suite::HashAlg}]
-    Source: 'src/suite.rs', lines 6:16-6:20 -/
-@[reducible]
-def suite.HashAlg.Insts.CoreMarkerCopy : core.marker.Copy suite.HashAlg := {
-  cloneInst := suite.HashAlg.Insts.CoreCloneClone
-}
-
-/-- Trait implementation: [tls_client::suite::{impl core::marker::StructuralPartialEq for tls_client::suite::HashAlg}]
-    Source: 'src/suite.rs', lines 6:29-6:38 -/
-@[reducible]
-def suite.HashAlg.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq suite.HashAlg := {
-}
-
-/-- Trait implementation: [tls_client::suite::{impl core::cmp::PartialEq<tls_client::suite::HashAlg> for tls_client::suite::HashAlg}]
-    Source: 'src/suite.rs', lines 6:29-6:38 -/
-@[reducible]
-impl_def suite.HashAlg.Insts.CoreCmpPartialEqHashAlg : core.cmp.PartialEq
-  suite.HashAlg suite.HashAlg := {
-  eq := suite.HashAlg.Insts.CoreCmpPartialEqHashAlg.eq
-  ne := core.cmp.PartialEq.ne.trait_default
-    suite.HashAlg.Insts.CoreCmpPartialEqHashAlg
-}
-
-/-- Trait implementation: [tls_client::suite::{impl core::cmp::Eq for tls_client::suite::HashAlg}]
-    Source: 'src/suite.rs', lines 6:40-6:42 -/
-@[reducible]
-impl_def suite.HashAlg.Insts.CoreCmpEq : core.cmp.Eq suite.HashAlg := {
-  partialEqInst := suite.HashAlg.Insts.CoreCmpPartialEqHashAlg
-  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
-    suite.HashAlg.Insts.CoreCmpEq
-}
-
-/-- [tls_client::suite::{impl core::clone::Clone for tls_client::suite::Aead}::clone]:
-    Source: 'src/suite.rs', lines 26:9-26:14
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::version]:
+    Source: 'src/link.rs', lines 182:4-188:5
     Visibility: public -/
-def suite.Aead.Insts.CoreCloneClone.clone
-  (self : suite.Aead) : Result suite.Aead := do
-  ok self
+def link.LinkClient.version
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  Result (Option Std.U16)
+  := do
+  match self.link with
+  | link.Link.Hello _ => ok none
+  | link.Link.Tls13 c =>
+    let b ←
+      connection.Connection.is_connected
+        prfPrfProviderInst.providerProviderInst c
+    if b
+    then ok (some messages.TLS13)
+    else ok none
+  | link.Link.Tls12 c =>
+    let o ←
+      tls12.connection.Connection12.connected
+        prfPrfProviderInst.providerProviderInst c
+    let b := core.option.Option.is_some o
+    if b
+    then ok (some messages.TLS12)
+    else ok none
+  | link.Link.Failed _ _ => ok none
+  | link.Link.Closed _ => ok none
 
-/-- Trait implementation: [tls_client::suite::{impl core::clone::Clone for tls_client::suite::Aead}]
-    Source: 'src/suite.rs', lines 26:9-26:14 -/
-@[reducible]
-def suite.Aead.Insts.CoreCloneClone : core.clone.Clone suite.Aead := {
-  clone := suite.Aead.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::suite::{impl core::marker::Copy for tls_client::suite::Aead}]
-    Source: 'src/suite.rs', lines 26:16-26:20 -/
-@[reducible]
-def suite.Aead.Insts.CoreMarkerCopy : core.marker.Copy suite.Aead := {
-  cloneInst := suite.Aead.Insts.CoreCloneClone
-}
-
-/-- Trait implementation: [tls_client::suite::{impl core::marker::StructuralPartialEq for tls_client::suite::Aead}]
-    Source: 'src/suite.rs', lines 26:29-26:38 -/
-@[reducible]
-def suite.Aead.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq suite.Aead := {
-}
-
-/-- [tls_client::suite::{impl core::cmp::PartialEq<tls_client::suite::Aead> for tls_client::suite::Aead}::eq]:
-    Source: 'src/suite.rs', lines 26:29-26:38
+/-- [tls_client::tls12::{tls_client::tls12::CipherSuite12}::code]:
+    Source: 'src/tls12.rs', lines 41:4-50:5
     Visibility: public -/
-def suite.Aead.Insts.CoreCmpPartialEqAead.eq
-  (self : suite.Aead) (other : suite.Aead) : Result Bool := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  ok (self1 = other1)
+def tls12.CipherSuite12.code
+  (self : tls12.CipherSuite12) : Result Std.U16 := do
+  match self with
+  | tls12.CipherSuite12.EcdheEcdsaAes256GcmSha384 => ok 49196#u16
+  | tls12.CipherSuite12.EcdheEcdsaAes128GcmSha256 => ok 49195#u16
+  | tls12.CipherSuite12.EcdheEcdsaChaCha20Poly1305Sha256 => ok 52393#u16
+  | tls12.CipherSuite12.EcdheRsaAes256GcmSha384 => ok 49200#u16
+  | tls12.CipherSuite12.EcdheRsaAes128GcmSha256 => ok 49199#u16
+  | tls12.CipherSuite12.EcdheRsaChaCha20Poly1305Sha256 => ok 52392#u16
 
-/-- Trait implementation: [tls_client::suite::{impl core::cmp::PartialEq<tls_client::suite::Aead> for tls_client::suite::Aead}]
-    Source: 'src/suite.rs', lines 26:29-26:38 -/
-@[reducible]
-impl_def suite.Aead.Insts.CoreCmpPartialEqAead : core.cmp.PartialEq suite.Aead
-  suite.Aead := {
-  eq := suite.Aead.Insts.CoreCmpPartialEqAead.eq
-  ne := core.cmp.PartialEq.ne.trait_default
-    suite.Aead.Insts.CoreCmpPartialEqAead
-}
-
-/-- Trait implementation: [tls_client::suite::{impl core::cmp::Eq for tls_client::suite::Aead}]
-    Source: 'src/suite.rs', lines 26:40-26:42 -/
-@[reducible]
-impl_def suite.Aead.Insts.CoreCmpEq : core.cmp.Eq suite.Aead := {
-  partialEqInst := suite.Aead.Insts.CoreCmpPartialEqAead
-  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
-    suite.Aead.Insts.CoreCmpEq
-}
-
-/-- [tls_client::suite::{impl core::clone::Clone for tls_client::suite::CipherSuite}::clone]:
-    Source: 'src/suite.rs', lines 42:9-42:14
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::cipher_suite]:
+    Source: 'src/link.rs', lines 190:4-196:5
     Visibility: public -/
-def suite.CipherSuite.Insts.CoreCloneClone.clone
-  (self : suite.CipherSuite) : Result suite.CipherSuite := do
-  ok self
+def link.LinkClient.cipher_suite
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  Result (Option Std.U16)
+  := do
+  match self.link with
+  | link.Link.Hello _ => ok none
+  | link.Link.Tls13 c =>
+    let o ←
+      connection.Connection.connected prfPrfProviderInst.providerProviderInst c
+    let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let i ← suite.CipherSuite.code val.suite
+      ok (some i)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+        Std.U16 residual
+  | link.Link.Tls12 c =>
+    let o ←
+      tls12.connection.Connection12.connected
+        prfPrfProviderInst.providerProviderInst c
+    let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let i ← tls12.CipherSuite12.code val.suite
+      ok (some i)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+        Std.U16 residual
+  | link.Link.Failed _ _ => ok none
+  | link.Link.Closed _ => ok none
 
-/-- Trait implementation: [tls_client::suite::{impl core::clone::Clone for tls_client::suite::CipherSuite}]
-    Source: 'src/suite.rs', lines 42:9-42:14 -/
-@[reducible]
-def suite.CipherSuite.Insts.CoreCloneClone : core.clone.Clone suite.CipherSuite
-  := {
-  clone := suite.CipherSuite.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [tls_client::suite::{impl core::marker::Copy for tls_client::suite::CipherSuite}]
-    Source: 'src/suite.rs', lines 42:16-42:20 -/
-@[reducible]
-def suite.CipherSuite.Insts.CoreMarkerCopy : core.marker.Copy suite.CipherSuite
-  := {
-  cloneInst := suite.CipherSuite.Insts.CoreCloneClone
-}
-
-/-- Trait implementation: [tls_client::suite::{impl core::marker::StructuralPartialEq for tls_client::suite::CipherSuite}]
-    Source: 'src/suite.rs', lines 42:29-42:38 -/
-@[reducible]
-def suite.CipherSuite.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq suite.CipherSuite := {
-}
-
-/-- [tls_client::suite::{impl core::cmp::PartialEq<tls_client::suite::CipherSuite> for tls_client::suite::CipherSuite}::eq]:
-    Source: 'src/suite.rs', lines 42:29-42:38
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::negotiated_group]:
+    Source: 'src/link.rs', lines 198:4-204:5
     Visibility: public -/
-def suite.CipherSuite.Insts.CoreCmpPartialEqCipherSuite.eq
-  (self : suite.CipherSuite) (other : suite.CipherSuite) : Result Bool := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  ok (self1 = other1)
+def link.LinkClient.negotiated_group
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  Result (Option group.NamedGroup)
+  := do
+  match self.link with
+  | link.Link.Hello _ => ok none
+  | link.Link.Tls13 c =>
+    let o ←
+      connection.Connection.connected prfPrfProviderInst.providerProviderInst c
+    let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val => ok (some val.group)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+        group.NamedGroup residual
+  | link.Link.Tls12 c =>
+    let o ←
+      tls12.connection.Connection12.connected
+        prfPrfProviderInst.providerProviderInst c
+    let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val => ok (some val.group)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+        group.NamedGroup residual
+  | link.Link.Failed _ _ => ok none
+  | link.Link.Closed _ => ok none
 
-/-- Trait implementation: [tls_client::suite::{impl core::cmp::PartialEq<tls_client::suite::CipherSuite> for tls_client::suite::CipherSuite}]
-    Source: 'src/suite.rs', lines 42:29-42:38 -/
-@[reducible]
-impl_def suite.CipherSuite.Insts.CoreCmpPartialEqCipherSuite :
-  core.cmp.PartialEq suite.CipherSuite suite.CipherSuite := {
-  eq := suite.CipherSuite.Insts.CoreCmpPartialEqCipherSuite.eq
-  ne := core.cmp.PartialEq.ne.trait_default
-    suite.CipherSuite.Insts.CoreCmpPartialEqCipherSuite
-}
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::pieces]: loop body 0:
+    Source: 'src/tls12/connection.rs', lines 312:8-318:9 -/
+@[rust_loop_body]
+def tls12.connection.Connection12.pieces_loop.body
+  {P : Type _} {E : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} (connectionOnPieceEConnection12Inst :
+  connection.OnPiece E (tls12.connection.Connection12 P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)) 
+  (on : E) (data : Slice Std.U8)
+  (self : tls12.connection.Connection12 P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (used : Std.Usize) (failed : Option error.Error) :
+  Result (ControlFlow ((tls12.connection.Connection12 P Clause0_Clause0_Hash
+    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) ×
+    Std.Usize × (Option error.Error)) ((tls12.connection.Connection12 P
+    Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+    Clause0_Clause0_Kem) × Std.Usize × (Option error.Error)))
+  := do
+  let b := core.option.Option.is_none failed
+  if b
+  then
+    let i := Slice.len data
+    if used < i
+    then
+      if self.plain_at = self.plain_end
+      then
+        let o ←
+          core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+            Std.U8) data { start := used }
+        let rest ←
+          core.option.Option.unwrap_or_default
+            (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o
+        let (r, self1) ←
+          connectionOnPieceEConnection12Inst.piece on self rest
+        match r with
+        | core.result.Result.Ok n =>
+          let used1 ← used + n
+          ok (cont (self1, used1, failed))
+        | core.result.Result.Err e => ok (cont (self1, used, some e))
+      else ok (done (self, used, failed))
+    else ok (done (self, used, failed))
+  else ok (done (self, used, failed))
 
-/-- Trait implementation: [tls_client::suite::{impl core::cmp::Eq for tls_client::suite::CipherSuite}]
-    Source: 'src/suite.rs', lines 42:40-42:42 -/
-@[reducible]
-impl_def suite.CipherSuite.Insts.CoreCmpEq : core.cmp.Eq suite.CipherSuite := {
-  partialEqInst := suite.CipherSuite.Insts.CoreCmpPartialEqCipherSuite
-  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
-    suite.CipherSuite.Insts.CoreCmpEq
-}
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::pieces]: loop 0:
+    Source: 'src/tls12/connection.rs', lines 312:8-318:9 -/
+@[rust_loop]
+def tls12.connection.Connection12.pieces_loop
+  {P : Type _} {E : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} (connectionOnPieceEConnection12Inst :
+  connection.OnPiece E (tls12.connection.Connection12 P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem))
+  (self : tls12.connection.Connection12 P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) 
+  (on : E) (data : Slice Std.U8) (used : Std.Usize)
+  (failed : Option error.Error) :
+  Result ((tls12.connection.Connection12 P Clause0_Clause0_Hash
+    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) ×
+    Std.Usize × (Option error.Error))
+  := do
+  loop
+    (fun (self1, used1, failed1) =>
+      tls12.connection.Connection12.pieces_loop.body
+      connectionOnPieceEConnection12Inst on data self1 used1 failed1)
+    (self, used, failed)
 
-/-- [tls_client::suite::{tls_client::suite::CipherSuite}::DEFAULT]
-    Source: 'src/suite.rs', lines 55:4-55:89
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::pieces]:
+    Source: 'src/tls12/connection.rs', lines 308:4-323:5 -/
+def tls12.connection.Connection12.pieces
+  {P : Type _} {E : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (connectionOnPieceEConnection12Inst : connection.OnPiece
+  E (tls12.connection.Connection12 P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem))
+  (self : tls12.connection.Connection12 P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) 
+  (on : E) (data : Slice Std.U8) :
+  Result ((core.result.Result Std.Usize error.Error) ×
+    (tls12.connection.Connection12 P Clause0_Clause0_Hash
+    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem))
+  := do
+  let (self1, used, failed) ←
+    tls12.connection.Connection12.pieces_loop
+      connectionOnPieceEConnection12Inst self on data 0#usize none
+  match failed with
+  | none => ok (core.result.Result.Ok used, self1)
+  | some e => ok (core.result.Result.Err e, self1)
+
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::live]:
+    Source: 'src/tls12/connection.rs', lines 221:4-227:5 -/
+def tls12.connection.Connection12.live
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) :
+  Result (core.result.Result Unit error.Error)
+  := do
+  match self.phase with
+  | tls12.connection.Phase12.Live _ => ok (core.result.Result.Ok ())
+  | tls12.connection.Phase12.Closed =>
+    ok (core.result.Result.Err error.Error.Closed)
+  | tls12.connection.Phase12.Failed e => ok (core.result.Result.Err e)
+
+/-- [tls_client::tls12::EXPLICIT_NONCE_LEN]
+    Source: 'src/tls12.rs', lines 27:0-27:40
     Visibility: public -/
 @[global_simps, irreducible]
-def suite.CipherSuite.DEFAULT : Array suite.CipherSuite 2#usize :=
-  Array.make 2#usize [
-    suite.CipherSuite.Aes128GcmSha256, suite.CipherSuite.ChaCha20Poly1305Sha256
-    ]
+def tls12.EXPLICIT_NONCE_LEN : Std.Usize := 8#usize
+
+/-- [tls_client::tls12::record::{tls_client::tls12::record::Protection12<K>}::sealing_nonce]:
+    Source: 'src/tls12/record.rs', lines 100:4-102:5 -/
+def tls12.record.Protection12.sealing_nonce
+  {K : Type _} (providerRecordKeyInst : provider.RecordKey K)
+  (self : tls12.record.Protection12 K) (seq : Std.U64) :
+  Result (Array Std.U8 12#usize)
+  := do
+  record.nonce self.iv seq
+
+/-- [tls_client::tls12::record::{tls_client::tls12::record::Protection12<K>}::next_sequence]:
+    Source: 'src/tls12/record.rs', lines 87:4-98:5 -/
+def tls12.record.Protection12.next_sequence
+  {K : Type _} (providerRecordKeyInst : provider.RecordKey K)
+  (self : tls12.record.Protection12 K) :
+  Result ((Option Std.U64) × (tls12.record.Protection12 K))
+  := do
+  if self.exhausted
+  then ok (none, self)
+  else
+    if self.seq = record.MAX_SEQUENCE
+    then ok (some self.seq, { self with exhausted := true })
+    else let i ← self.seq + 1#u64
+         ok (some self.seq, { self with seq := i })
+
+/-- [tls_client::tls12::record::{tls_client::tls12::record::Protection12<K>}::explicit_len]:
+    Source: 'src/tls12/record.rs', lines 79:4-81:5
+    Visibility: public -/
+def tls12.record.Protection12.explicit_len
+  {K : Type _} (providerRecordKeyInst : provider.RecordKey K)
+  (self : tls12.record.Protection12 K) :
+  Result Std.Usize
+  := do
+  if self.explicit
+  then ok tls12.EXPLICIT_NONCE_LEN
+  else ok 0#usize
+
+/-- [tls_client::tls12::record::additional_data]:
+    Source: 'src/tls12/record.rs', lines 35:0-47:1
+    Visibility: public -/
+def tls12.record.additional_data
+  (seq : Std.U64) (t : Std.U8) (version : Std.U16) (len : Std.Usize) :
+  Result (Array Std.U8 13#usize)
+  := do
+  let i ← record.MAX_PLAINTEXT
+  massert (len <= i)
+  let aad := Array.repeat 13#usize 0#u8
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut aad)
+  let ((s1, rest), split_at_mut_back) ←
+    core.slice.Slice.split_at_mut s 8#usize
+  let a ← lift (core.num.U64.to_be_bytes seq)
+  let s2 ← lift (Array.to_slice a)
+  let s3 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s1 s2
+  let r ← U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from len
+  let i1 ← lift (core.result.Result.unwrap_or r core.num.U16.MAX)
+  let a1 ← record.Header.bytes { content_type := t, version, len := i1 }
+  let s4 ← lift (Array.to_slice a1)
+  let rest1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 rest s4
+  let s5 := split_at_mut_back (s3, rest1)
+  ok (to_slice_mut_back s5)
+
+/-- [tls_client::tls12::record::overflow]:
+    Source: 'src/tls12/record.rs', lines 27:0-29:1 -/
+def tls12.record.overflow : Result error.Error := do
+  ok (error.Error.Local error.AlertDescription.RecordOverflow
+    error.Reason.RecordOverflow)
+
+/-- [tls_client::tls12::record::{tls_client::tls12::record::Protection12<K>}::seal]:
+    Source: 'src/tls12/record.rs', lines 114:4-157:5
+    Visibility: public -/
+def tls12.record.Protection12.seal
+  {K : Type _} (providerRecordKeyInst : provider.RecordKey K)
+  (self : tls12.record.Protection12 K) (t : record.ContentType)
+  (buf : Slice Std.U8) (content_len : Std.Usize) :
+  Result ((core.result.Result Std.Usize error.Error) ×
+    (tls12.record.Protection12 K) × (Slice Std.U8))
+  := do
+  let i ← record.MAX_PLAINTEXT
+  if content_len > i
+  then let e ← tls12.record.overflow
+       ok (core.result.Result.Err e, self, buf)
+  else
+    let ex ←
+      tls12.record.Protection12.explicit_len providerRecordKeyInst self
+    let i1 ← record.HEADER_LEN + ex
+    let i2 ← i1 + content_len
+    let total ← i2 + suite.TAG_LEN
+    let i3 := Slice.len buf
+    massert (i3 >= total)
+    let (o, self1) ←
+      tls12.record.Protection12.next_sequence providerRecordKeyInst self
+    match o with
+    | none =>
+      ok (core.result.Result.Err (error.Error.Bound
+        error.AlertDescription.InternalError error.Bound.Sequence), self1, buf)
+    | some seq =>
+      let nonce ←
+        tls12.record.Protection12.sealing_nonce providerRecordKeyInst self1 seq
+      let s ← lift (Array.to_slice nonce)
+      let i4 ← suite.IV_LEN - tls12.EXPLICIT_NONCE_LEN
+      let (_, explicit) ← core.slice.Slice.split_at s i4
+      let i5 ← record.ContentType.code t
+      let aad ←
+        tls12.record.additional_data seq i5 messages.TLS12 content_len
+      let i6 ← total - record.HEADER_LEN
+      let r ← U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from i6
+      match r with
+      | core.result.Result.Ok len =>
+        let ((head, body), split_at_mut_back) ←
+          core.slice.Slice.split_at_mut buf record.HEADER_LEN
+        let a ←
+          record.Header.bytes
+            { content_type := i5, version := messages.TLS12, len }
+        let s1 ← lift (Array.to_slice a)
+        let head1 ←
+          core.slice.Slice.copy_from_slice core.marker.CopyU8 head s1
+        let ((nonce_out, rest), split_at_mut_back1) ←
+          core.slice.Slice.split_at_mut body ex
+        let o1 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice
+            Std.U8) explicit { «end» := ex }
+        let s2 ←
+          core.option.Option.unwrap_or_default
+            (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o1
+        let nonce_out1 ←
+          core.slice.Slice.copy_from_slice core.marker.CopyU8 nonce_out s2
+        let ((content, tail), split_at_mut_back2) ←
+          core.slice.Slice.split_at_mut rest content_len
+        let tag := Array.repeat 16#usize 0#u8
+        let s3 ← lift (Array.to_slice aad)
+        let (r1, content1, tag1) ←
+          providerRecordKeyInst.«seal» self1.key nonce s3 content tag
+        let b ← core.result.Result.is_err r1
+        if b
+        then
+          let rest1 := split_at_mut_back2 (content1, tail)
+          let body1 := split_at_mut_back1 (nonce_out1, rest1)
+          let buf1 := split_at_mut_back (head1, body1)
+          ok (core.result.Result.Err error.Error.Provider, self1, buf1)
+        else
+          let (o2, get_mut_back) ←
+            core.slice.Slice.get_mut
+              (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) tail
+              { «end» := suite.TAG_LEN }
+          match o2 with
+          | none =>
+            let tail1 := get_mut_back none
+            let rest1 := split_at_mut_back2 (content1, tail1)
+            let body1 := split_at_mut_back1 (nonce_out1, rest1)
+            let buf1 := split_at_mut_back (head1, body1)
+            ok (core.result.Result.Err error.Error.Provider, self1, buf1)
+          | some tag_out =>
+            let s4 ← lift (Array.to_slice tag1)
+            let tag_out1 ←
+              core.slice.Slice.copy_from_slice core.marker.CopyU8 tag_out s4
+            let tail1 := get_mut_back (some tag_out1)
+            let rest1 := split_at_mut_back2 (content1, tail1)
+            let body1 := split_at_mut_back1 (nonce_out1, rest1)
+            let buf1 := split_at_mut_back (head1, body1)
+            ok (core.result.Result.Ok total, self1, buf1)
+      | core.result.Result.Err _ =>
+        let e ← tls12.record.overflow
+        ok (core.result.Result.Err e, self1, buf)
+
+/-- [tls_client::tls12::record::{tls_client::tls12::record::Protection12<K>}::overhead]:
+    Source: 'src/tls12/record.rs', lines 83:4-85:5
+    Visibility: public -/
+def tls12.record.Protection12.overhead
+  {K : Type _} (providerRecordKeyInst : provider.RecordKey K)
+  (self : tls12.record.Protection12 K) :
+  Result Std.Usize
+  := do
+  let i ← tls12.record.Protection12.explicit_len providerRecordKeyInst self
+  i + suite.TAG_LEN
 
 /-- [tls_client::tls12::connection::OUT_CAPACITY]
     Source: 'src/tls12/connection.rs', lines 16:0-16:49
@@ -16050,19 +17308,167 @@ def tls12.connection.OUT_CAPACITY : Result Std.Usize := do
   let i ← record.MAX_RECORD
   i + 256#usize
 
-/-- [tls_client::tls12::connection::NO_RENEGOTIATION]
-    Source: 'src/tls12/connection.rs', lines 17:0-17:37
-    Visibility: public -/
-@[global_simps, irreducible]
-def tls12.connection.NO_RENEGOTIATION : Std.U8 := 100#u8
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::seal]:
+    Source: 'src/tls12/connection.rs', lines 176:4-202:5 -/
+def tls12.connection.Connection12.seal
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) (t : record.ContentType) (content : Slice Std.U8) :
+  Result ((core.result.Result Unit error.Error) ×
+    (tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem))
+  := do
+  let b ← ecc_field.dit.dit_state.holds
+  massert b
+  match self.write with
+  | none => ok (core.result.Result.Err error.Error.Closed, self)
+  | some w =>
+    let i ←
+      tls12.record.Protection12.overhead providerProviderInst.RecordKeyInst w
+    let i1 ← record.HEADER_LEN + i
+    let i2 := Slice.len content
+    let total ← i1 + i2
+    let i3 := alloc.vec.Vec.len self.out
+    let i4 ← tls12.connection.OUT_CAPACITY
+    let i5 ← lift (core.num.Usize.saturating_sub i4 i3)
+    if i5 < total
+    then ok (core.result.Result.Err error.Error.BufferFull, self)
+    else
+      let «at» := alloc.vec.Vec.len self.out
+      let ex ←
+        tls12.record.Protection12.explicit_len
+          providerProviderInst.RecordKeyInst w
+      let v ← alloc.vec.Vec.reserve_exact alloc.alloc.Global self.out total
+      let i6 ← «at» + record.HEADER_LEN
+      let i7 ← i6 + ex
+      let v1 ← alloc.vec.Vec.resize core.clone.CloneU8 v i7 0#u8
+      let v2 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 v1 content
+      let i8 ← «at» + total
+      let v3 ← alloc.vec.Vec.resize core.clone.CloneU8 v2 i8 0#u8
+      let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut v3)
+      let ((s1, record), split_at_mut_back) ←
+        core.slice.Slice.split_at_mut s «at»
+      let i9 := Slice.len content
+      let (r, w1, record1) ←
+        tls12.record.Protection12.seal providerProviderInst.RecordKeyInst w t
+          record i9
+      match r with
+      | core.result.Result.Ok n =>
+        massert (n = total)
+        let s2 := split_at_mut_back (s1, record1)
+        let v4 := deref_mut_back s2
+        ok (core.result.Result.Ok (),
+          { self with out := v4, write := (some w1) })
+      | core.result.Result.Err e =>
+        let s2 := split_at_mut_back (s1, record1)
+        let v4 := deref_mut_back s2
+        let v5 ← alloc.vec.Vec.truncate alloc.alloc.Global v4 «at»
+        ok (core.result.Result.Err e,
+          { self with out := v5, write := (some w1) })
 
-/-- [tls_client::tls12::connection::WARNING]
-    Source: 'src/tls12/connection.rs', lines 18:0-18:22 -/
-@[global_simps, irreducible] def tls12.connection.WARNING : Std.U8 := 1#u8
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::room]:
+    Source: 'src/tls12/connection.rs', lines 154:4-156:5 -/
+def tls12.connection.Connection12.room
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) :
+  Result Std.Usize
+  := do
+  let i := alloc.vec.Vec.len self.out
+  let i1 ← tls12.connection.OUT_CAPACITY
+  ok (core.num.Usize.saturating_sub i1 i)
+
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::plaintext_record]:
+    Source: 'src/tls12/connection.rs', lines 158:4-174:5 -/
+def tls12.connection.Connection12.plaintext_record
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) (t : record.ContentType) (fragment : Slice Std.U8)
+  :
+  Result ((core.result.Result Unit error.Error) ×
+    (tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem))
+  := do
+  let i := Slice.len fragment
+  let i1 ← record.MAX_PLAINTEXT
+  massert (i <= i1)
+  let i2 ← tls12.connection.Connection12.room providerProviderInst self
+  let i3 := Slice.len fragment
+  let i4 ← record.HEADER_LEN + i3
+  if i2 < i4
+  then ok (core.result.Result.Err error.Error.BufferFull, self)
+  else
+    let i5 := Slice.len fragment
+    let r ← U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from i5
+    match r with
+    | core.result.Result.Ok len =>
+      let i6 ← record.ContentType.code t
+      let a ←
+        record.Header.bytes
+          { content_type := i6, version := messages.TLS12, len }
+      let s ← lift (Array.to_slice a)
+      let v ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 self.out s
+      let v1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 v fragment
+      ok (core.result.Result.Ok (), { self with out := v1 })
+    | core.result.Result.Err _ =>
+      ok (core.result.Result.Err error.Error.BufferFull, self)
+
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::send_alert]:
+    Source: 'src/tls12/connection.rs', lines 204:4-211:5 -/
+def tls12.connection.Connection12.send_alert
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) (level : Std.U8) (a : error.AlertDescription) :
+  Result (tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem)
+  := do
+  let i ← error.AlertDescription.code a
+  let b := core.option.Option.is_some self.write
+  if b
+  then
+    let s ← lift (Array.to_slice (Array.make 2#usize [ level, i ]))
+    let (_, self1) ←
+      tls12.connection.Connection12.seal providerProviderInst self
+        record.ContentType.Alert s
+    ok self1
+  else
+    let s ← lift (Array.to_slice (Array.make 2#usize [ level, i ]))
+    let (_, self1) ←
+      tls12.connection.Connection12.plaintext_record providerProviderInst self
+        record.ContentType.Alert s
+    ok self1
 
 /-- [tls_client::tls12::connection::FATAL]
     Source: 'src/tls12/connection.rs', lines 19:0-19:20 -/
 @[global_simps, irreducible] def tls12.connection.FATAL : Std.U8 := 2#u8
+
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::fail]:
+    Source: 'src/tls12/connection.rs', lines 213:4-219:5 -/
+def tls12.connection.Connection12.fail
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) (e : error.Error) :
+  Result (error.Error × (tls12.connection.Connection12 P Clause0_Hash
+    Clause0_RecordKey Clause0_Ecdh Clause0_Kem))
+  := do
+  let o ← error.Error.alert e
+  match o with
+  | none => ok (e, { self with phase := (tls12.connection.Phase12.Failed e) })
+  | some a =>
+    let self1 ←
+      tls12.connection.Connection12.send_alert providerProviderInst self
+        tls12.connection.FATAL a
+    ok (e, { self1 with phase := (tls12.connection.Phase12.Failed e) })
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::counted]:
     Source: 'src/tls12/connection.rs', lines 516:4-524:5 -/
@@ -16207,18 +17613,6 @@ def tls12.connection.unexpected_record : Result error.Error := do
   ok (error.Error.Local error.AlertDescription.UnexpectedMessage
     error.Reason.UnexpectedRecord)
 
-/-- [tls_client::tls12::handshake::{impl core::ops::drop::Drop for tls_client::tls12::handshake::Wiped<N>}::drop]:
-    Source: 'src/tls12/handshake.rs', lines 104:4-106:5
-    Visibility: public -/
-def tls12.handshake.Wiped.Insts.CoreOpsDropDrop.drop
-  {N : Std.Usize} (self : tls12.handshake.Wiped N) :
-  Result (tls12.handshake.Wiped N)
-  := do
-  let a ←
-    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
-      U8.Insts.Ct_wipeWipePlain) self.bytes
-  ok { self with bytes := a }
-
 /-- [tls_client::tls12::{tls_client::tls12::CipherSuite12}::hash]:
     Source: 'src/tls12.rs', lines 64:4-69:5
     Visibility: public -/
@@ -16238,6 +17632,45 @@ def tls12.CipherSuite12.hash
     Source: 'src/tls12/handshake.rs', lines 202:0-204:1 -/
 def tls12.handshake.unexpected : Result error.Error := do
   error.Error.unexpected
+
+/-- [tls_client::prf::verify_data]:
+    Source: 'src/prf.rs', lines 200:0-218:1
+    Visibility: public -/
+def prf.verify_data
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (PrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) 
+  (p : P) (alg : suite.HashAlg) (master_secret : Array Std.U8 48#usize)
+  (label : Slice Std.U8) (handshake_hash : Slice Std.U8) :
+  Result (Array Std.U8 12#usize)
+  := do
+  let i := Slice.len handshake_hash
+  let i1 ← suite.HashAlg.len alg
+  massert (i = i1)
+  let out := Array.repeat 12#usize 0#u8
+  let s ← lift (Array.to_slice master_secret)
+  let (s1, to_slice_mut_back) ← lift (Array.to_slice_mut out)
+  let (derived, s2) ← PrfProviderInst.prf p alg s label handshake_hash s1
+  let b ← core.result.Result.is_ok derived
+  massert b
+  ok (to_slice_mut_back s2)
+
+/-- [tls_client::prf::SERVER_FINISHED]
+    Source: 'src/prf.rs', lines 19:0-19:54
+    Visibility: public -/
+@[global_simps, irreducible]
+def prf.SERVER_FINISHED : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 15#usize [
+      115#u8, 101#u8, 114#u8, 118#u8, 101#u8, 114#u8, 32#u8, 102#u8, 105#u8,
+      110#u8, 105#u8, 115#u8, 104#u8, 101#u8, 100#u8
+      ])
+
+/-- [tls_client::prf::VERIFY_DATA_LEN]
+    Source: 'src/prf.rs', lines 8:0-8:38
+    Visibility: public -/
+@[global_simps, irreducible] def prf.VERIFY_DATA_LEN : Std.Usize := 12#usize
 
 /-- [tls_client::tls12::handshake::finished]:
     Source: 'src/tls12/handshake.rs', lines 542:0-566:1 -/
@@ -16314,12 +17747,6 @@ def tls12.CipherSuite12.aead
   | tls12.CipherSuite12.EcdheRsaChaCha20Poly1305Sha256 =>
     ok suite.Aead.ChaCha20Poly1305
 
-/-- [tls_client::tls12::EXPLICIT_NONCE_LEN]
-    Source: 'src/tls12.rs', lines 27:0-27:40
-    Visibility: public -/
-@[global_simps, irreducible]
-def tls12.EXPLICIT_NONCE_LEN : Std.Usize := 8#usize
-
 /-- [tls_client::tls12::{tls_client::tls12::CipherSuite12}::explicit_nonce_len]:
     Source: 'src/tls12.rs', lines 97:4-102:5
     Visibility: public -/
@@ -16370,6 +17797,48 @@ def tls12.handshake.KeyBlock.Insts.CoreOpsDropDrop.drop
     Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
       U8.Insts.Ct_wipeWipePlain) self.bytes
   ok { self with bytes := a }
+
+/-- [tls_client::prf::KEY_EXPANSION]
+    Source: 'src/prf.rs', lines 17:0-17:57 -/
+@[global_simps, irreducible]
+def prf.KEY_EXPANSION : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 13#usize [
+      107#u8, 101#u8, 121#u8, 32#u8, 101#u8, 120#u8, 112#u8, 97#u8, 110#u8,
+      115#u8, 105#u8, 111#u8, 110#u8
+      ])
+
+/-- [tls_client::prf::RANDOM_LEN]
+    Source: 'src/prf.rs', lines 9:0-9:33
+    Visibility: public -/
+@[global_simps, irreducible] def prf.RANDOM_LEN : Std.Usize := 32#usize
+
+/-- [tls_client::prf::key_block]:
+    Source: 'src/prf.rs', lines 185:0-198:1
+    Visibility: public -/
+def prf.key_block
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (PrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) 
+  (p : P) (alg : suite.HashAlg) (master_secret : Array Std.U8 48#usize)
+  (server_random : Array Std.U8 32#usize)
+  (client_random : Array Std.U8 32#usize) (out : Slice Std.U8) :
+  Result ((core.result.Result Unit prf.PrfError) × (Slice Std.U8))
+  := do
+  let seed := Array.repeat 64#usize 0#u8
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut seed)
+  let ((s1, c), split_at_mut_back) ←
+    core.slice.Slice.split_at_mut s prf.RANDOM_LEN
+  let s2 ← lift (Array.to_slice server_random)
+  let s3 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s1 s2
+  let s4 ← lift (Array.to_slice client_random)
+  let c1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 c s4
+  let s5 ← lift (Array.to_slice master_secret)
+  let s6 := split_at_mut_back (s3, c1)
+  let seed1 := to_slice_mut_back s6
+  let s7 ← lift (Array.to_slice seed1)
+  PrfProviderInst.prf p alg s5 prf.KEY_EXPANSION s7 out
 
 /-- [tls_client::tls12::handshake::key_block]:
     Source: 'src/tls12/handshake.rs', lines 515:0-540:1 -/
@@ -16443,6 +17912,58 @@ def tls12.handshake.Wiped.get
       s { «end» := self.len }
   core.option.Option.unwrap_or_default (Shared0Slice.Insts.CoreDefaultDefault
     Std.U8) o
+
+/-- [tls_client::prf::EXTENDED_MASTER_SECRET]
+    Source: 'src/prf.rs', lines 16:0-16:68
+    Visibility: public -/
+@[global_simps, irreducible]
+def prf.EXTENDED_MASTER_SECRET : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 22#usize [
+      101#u8, 120#u8, 116#u8, 101#u8, 110#u8, 100#u8, 101#u8, 100#u8, 32#u8,
+      109#u8, 97#u8, 115#u8, 116#u8, 101#u8, 114#u8, 32#u8, 115#u8, 101#u8,
+      99#u8, 114#u8, 101#u8, 116#u8
+      ])
+
+/-- [tls_client::prf::extended_master_secret]:
+    Source: 'src/prf.rs', lines 160:0-183:1
+    Visibility: public -/
+def prf.extended_master_secret
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (PrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) 
+  (p : P) (alg : suite.HashAlg) (pre_master_secret : Slice Std.U8)
+  (session_hash : Slice Std.U8) :
+  Result (Array Std.U8 48#usize)
+  := do
+  let i := Slice.len session_hash
+  let i1 ← suite.HashAlg.len alg
+  massert (i = i1)
+  let out := Array.repeat 48#usize 0#u8
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut out)
+  let (derived, s1) ←
+    PrfProviderInst.prf p alg pre_master_secret prf.EXTENDED_MASTER_SECRET
+      session_hash s
+  let b ← core.result.Result.is_ok derived
+  massert b
+  ok (to_slice_mut_back s1)
+
+/-- [tls_client::prf::CLIENT_FINISHED]
+    Source: 'src/prf.rs', lines 18:0-18:54
+    Visibility: public -/
+@[global_simps, irreducible]
+def prf.CLIENT_FINISHED : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 15#usize [
+      99#u8, 108#u8, 105#u8, 101#u8, 110#u8, 116#u8, 32#u8, 102#u8, 105#u8,
+      110#u8, 105#u8, 115#u8, 104#u8, 101#u8, 100#u8
+      ])
+
+/-- [tls_client::prf::MASTER_SECRET_LEN]
+    Source: 'src/prf.rs', lines 7:0-7:40
+    Visibility: public -/
+@[global_simps, irreducible] def prf.MASTER_SECRET_LEN : Std.Usize := 48#usize
 
 /-- [tls_client::tls12::handshake::server_hello_done]:
     Source: 'src/tls12/handshake.rs', lines 447:0-505:1 -/
@@ -18419,291 +19940,6 @@ def tls12.handshake.KeyBlock.client_key
   (self : tls12.handshake.KeyBlock) : Result (Slice Std.U8) := do
   tls12.handshake.KeyBlock.part self 0#usize
 
-/-- [tls_client::tls12::record::{tls_client::tls12::record::Protection12<K>}::sealing_nonce]:
-    Source: 'src/tls12/record.rs', lines 100:4-102:5 -/
-def tls12.record.Protection12.sealing_nonce
-  {K : Type _} (providerRecordKeyInst : provider.RecordKey K)
-  (self : tls12.record.Protection12 K) (seq : Std.U64) :
-  Result (Array Std.U8 12#usize)
-  := do
-  record.nonce self.iv seq
-
-/-- [tls_client::tls12::record::{tls_client::tls12::record::Protection12<K>}::next_sequence]:
-    Source: 'src/tls12/record.rs', lines 87:4-98:5 -/
-def tls12.record.Protection12.next_sequence
-  {K : Type _} (providerRecordKeyInst : provider.RecordKey K)
-  (self : tls12.record.Protection12 K) :
-  Result ((Option Std.U64) × (tls12.record.Protection12 K))
-  := do
-  if self.exhausted
-  then ok (none, self)
-  else
-    if self.seq = record.MAX_SEQUENCE
-    then ok (some self.seq, { self with exhausted := true })
-    else let i ← self.seq + 1#u64
-         ok (some self.seq, { self with seq := i })
-
-/-- [tls_client::tls12::record::{tls_client::tls12::record::Protection12<K>}::explicit_len]:
-    Source: 'src/tls12/record.rs', lines 79:4-81:5
-    Visibility: public -/
-def tls12.record.Protection12.explicit_len
-  {K : Type _} (providerRecordKeyInst : provider.RecordKey K)
-  (self : tls12.record.Protection12 K) :
-  Result Std.Usize
-  := do
-  if self.explicit
-  then ok tls12.EXPLICIT_NONCE_LEN
-  else ok 0#usize
-
-/-- [tls_client::tls12::record::additional_data]:
-    Source: 'src/tls12/record.rs', lines 35:0-47:1
-    Visibility: public -/
-def tls12.record.additional_data
-  (seq : Std.U64) (t : Std.U8) (version : Std.U16) (len : Std.Usize) :
-  Result (Array Std.U8 13#usize)
-  := do
-  let i ← record.MAX_PLAINTEXT
-  massert (len <= i)
-  let aad := Array.repeat 13#usize 0#u8
-  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut aad)
-  let ((s1, rest), split_at_mut_back) ←
-    core.slice.Slice.split_at_mut s 8#usize
-  let a ← lift (core.num.U64.to_be_bytes seq)
-  let s2 ← lift (Array.to_slice a)
-  let s3 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s1 s2
-  let r ← U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from len
-  let i1 ← lift (core.result.Result.unwrap_or r core.num.U16.MAX)
-  let a1 ← record.Header.bytes { content_type := t, version, len := i1 }
-  let s4 ← lift (Array.to_slice a1)
-  let rest1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 rest s4
-  let s5 := split_at_mut_back (s3, rest1)
-  ok (to_slice_mut_back s5)
-
-/-- [tls_client::tls12::record::overflow]:
-    Source: 'src/tls12/record.rs', lines 27:0-29:1 -/
-def tls12.record.overflow : Result error.Error := do
-  ok (error.Error.Local error.AlertDescription.RecordOverflow
-    error.Reason.RecordOverflow)
-
-/-- [tls_client::tls12::record::{tls_client::tls12::record::Protection12<K>}::seal]:
-    Source: 'src/tls12/record.rs', lines 114:4-157:5
-    Visibility: public -/
-def tls12.record.Protection12.seal
-  {K : Type _} (providerRecordKeyInst : provider.RecordKey K)
-  (self : tls12.record.Protection12 K) (t : record.ContentType)
-  (buf : Slice Std.U8) (content_len : Std.Usize) :
-  Result ((core.result.Result Std.Usize error.Error) ×
-    (tls12.record.Protection12 K) × (Slice Std.U8))
-  := do
-  let i ← record.MAX_PLAINTEXT
-  if content_len > i
-  then let e ← tls12.record.overflow
-       ok (core.result.Result.Err e, self, buf)
-  else
-    let ex ←
-      tls12.record.Protection12.explicit_len providerRecordKeyInst self
-    let i1 ← record.HEADER_LEN + ex
-    let i2 ← i1 + content_len
-    let total ← i2 + suite.TAG_LEN
-    let i3 := Slice.len buf
-    massert (i3 >= total)
-    let (o, self1) ←
-      tls12.record.Protection12.next_sequence providerRecordKeyInst self
-    match o with
-    | none =>
-      ok (core.result.Result.Err (error.Error.Bound
-        error.AlertDescription.InternalError error.Bound.Sequence), self1, buf)
-    | some seq =>
-      let nonce ←
-        tls12.record.Protection12.sealing_nonce providerRecordKeyInst self1 seq
-      let s ← lift (Array.to_slice nonce)
-      let i4 ← suite.IV_LEN - tls12.EXPLICIT_NONCE_LEN
-      let (_, explicit) ← core.slice.Slice.split_at s i4
-      let i5 ← record.ContentType.code t
-      let aad ←
-        tls12.record.additional_data seq i5 messages.TLS12 content_len
-      let i6 ← total - record.HEADER_LEN
-      let r ← U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from i6
-      match r with
-      | core.result.Result.Ok len =>
-        let ((head, body), split_at_mut_back) ←
-          core.slice.Slice.split_at_mut buf record.HEADER_LEN
-        let a ←
-          record.Header.bytes
-            { content_type := i5, version := messages.TLS12, len }
-        let s1 ← lift (Array.to_slice a)
-        let head1 ←
-          core.slice.Slice.copy_from_slice core.marker.CopyU8 head s1
-        let ((nonce_out, rest), split_at_mut_back1) ←
-          core.slice.Slice.split_at_mut body ex
-        let o1 ←
-          core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice
-            Std.U8) explicit { «end» := ex }
-        let s2 ←
-          core.option.Option.unwrap_or_default
-            (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o1
-        let nonce_out1 ←
-          core.slice.Slice.copy_from_slice core.marker.CopyU8 nonce_out s2
-        let ((content, tail), split_at_mut_back2) ←
-          core.slice.Slice.split_at_mut rest content_len
-        let tag := Array.repeat 16#usize 0#u8
-        let s3 ← lift (Array.to_slice aad)
-        let (r1, content1, tag1) ←
-          providerRecordKeyInst.«seal» self1.key nonce s3 content tag
-        let b ← core.result.Result.is_err r1
-        if b
-        then
-          let rest1 := split_at_mut_back2 (content1, tail)
-          let body1 := split_at_mut_back1 (nonce_out1, rest1)
-          let buf1 := split_at_mut_back (head1, body1)
-          ok (core.result.Result.Err error.Error.Provider, self1, buf1)
-        else
-          let (o2, get_mut_back) ←
-            core.slice.Slice.get_mut
-              (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) tail
-              { «end» := suite.TAG_LEN }
-          match o2 with
-          | none =>
-            let tail1 := get_mut_back none
-            let rest1 := split_at_mut_back2 (content1, tail1)
-            let body1 := split_at_mut_back1 (nonce_out1, rest1)
-            let buf1 := split_at_mut_back (head1, body1)
-            ok (core.result.Result.Err error.Error.Provider, self1, buf1)
-          | some tag_out =>
-            let s4 ← lift (Array.to_slice tag1)
-            let tag_out1 ←
-              core.slice.Slice.copy_from_slice core.marker.CopyU8 tag_out s4
-            let tail1 := get_mut_back (some tag_out1)
-            let rest1 := split_at_mut_back2 (content1, tail1)
-            let body1 := split_at_mut_back1 (nonce_out1, rest1)
-            let buf1 := split_at_mut_back (head1, body1)
-            ok (core.result.Result.Ok total, self1, buf1)
-      | core.result.Result.Err _ =>
-        let e ← tls12.record.overflow
-        ok (core.result.Result.Err e, self1, buf)
-
-/-- [tls_client::tls12::record::{tls_client::tls12::record::Protection12<K>}::overhead]:
-    Source: 'src/tls12/record.rs', lines 83:4-85:5
-    Visibility: public -/
-def tls12.record.Protection12.overhead
-  {K : Type _} (providerRecordKeyInst : provider.RecordKey K)
-  (self : tls12.record.Protection12 K) :
-  Result Std.Usize
-  := do
-  let i ← tls12.record.Protection12.explicit_len providerRecordKeyInst self
-  i + suite.TAG_LEN
-
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::seal]:
-    Source: 'src/tls12/connection.rs', lines 176:4-202:5 -/
-def tls12.connection.Connection12.seal
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) (t : record.ContentType) (content : Slice Std.U8) :
-  Result ((core.result.Result Unit error.Error) ×
-    (tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-    Clause0_Ecdh Clause0_Kem))
-  := do
-  let b ← ecc_field.dit.dit_state.holds
-  massert b
-  match self.write with
-  | none => ok (core.result.Result.Err error.Error.Closed, self)
-  | some w =>
-    let i ←
-      tls12.record.Protection12.overhead providerProviderInst.RecordKeyInst w
-    let i1 ← record.HEADER_LEN + i
-    let i2 := Slice.len content
-    let total ← i1 + i2
-    let i3 := alloc.vec.Vec.len self.out
-    let i4 ← tls12.connection.OUT_CAPACITY
-    let i5 ← lift (core.num.Usize.saturating_sub i4 i3)
-    if i5 < total
-    then ok (core.result.Result.Err error.Error.BufferFull, self)
-    else
-      let «at» := alloc.vec.Vec.len self.out
-      let ex ←
-        tls12.record.Protection12.explicit_len
-          providerProviderInst.RecordKeyInst w
-      let v ← alloc.vec.Vec.reserve_exact alloc.alloc.Global self.out total
-      let i6 ← «at» + record.HEADER_LEN
-      let i7 ← i6 + ex
-      let v1 ← alloc.vec.Vec.resize core.clone.CloneU8 v i7 0#u8
-      let v2 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 v1 content
-      let i8 ← «at» + total
-      let v3 ← alloc.vec.Vec.resize core.clone.CloneU8 v2 i8 0#u8
-      let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut v3)
-      let ((s1, record), split_at_mut_back) ←
-        core.slice.Slice.split_at_mut s «at»
-      let i9 := Slice.len content
-      let (r, w1, record1) ←
-        tls12.record.Protection12.seal providerProviderInst.RecordKeyInst w t
-          record i9
-      match r with
-      | core.result.Result.Ok n =>
-        massert (n = total)
-        let s2 := split_at_mut_back (s1, record1)
-        let v4 := deref_mut_back s2
-        ok (core.result.Result.Ok (),
-          { self with out := v4, write := (some w1) })
-      | core.result.Result.Err e =>
-        let s2 := split_at_mut_back (s1, record1)
-        let v4 := deref_mut_back s2
-        let v5 ← alloc.vec.Vec.truncate alloc.alloc.Global v4 «at»
-        ok (core.result.Result.Err e,
-          { self with out := v5, write := (some w1) })
-
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::room]:
-    Source: 'src/tls12/connection.rs', lines 154:4-156:5 -/
-def tls12.connection.Connection12.room
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) :
-  Result Std.Usize
-  := do
-  let i := alloc.vec.Vec.len self.out
-  let i1 ← tls12.connection.OUT_CAPACITY
-  ok (core.num.Usize.saturating_sub i1 i)
-
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::plaintext_record]:
-    Source: 'src/tls12/connection.rs', lines 158:4-174:5 -/
-def tls12.connection.Connection12.plaintext_record
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) (t : record.ContentType) (fragment : Slice Std.U8)
-  :
-  Result ((core.result.Result Unit error.Error) ×
-    (tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-    Clause0_Ecdh Clause0_Kem))
-  := do
-  let i := Slice.len fragment
-  let i1 ← record.MAX_PLAINTEXT
-  massert (i <= i1)
-  let i2 ← tls12.connection.Connection12.room providerProviderInst self
-  let i3 := Slice.len fragment
-  let i4 ← record.HEADER_LEN + i3
-  if i2 < i4
-  then ok (core.result.Result.Err error.Error.BufferFull, self)
-  else
-    let i5 := Slice.len fragment
-    let r ← U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from i5
-    match r with
-    | core.result.Result.Ok len =>
-      let i6 ← record.ContentType.code t
-      let a ←
-        record.Header.bytes
-          { content_type := i6, version := messages.TLS12, len }
-      let s ← lift (Array.to_slice a)
-      let v ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 self.out s
-      let v1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 v fragment
-      ok (core.result.Result.Ok (), { self with out := v1 })
-    | core.result.Result.Err _ =>
-      ok (core.result.Result.Err error.Error.BufferFull, self)
-
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::send_flight]:
     Source: 'src/tls12/connection.rs', lines 578:4-598:5 -/
 def tls12.connection.Connection12.send_flight
@@ -18790,32 +20026,15 @@ def tls12.connection.Connection12.send_flight
         Unit (core.convert.FromSame error.Error) residual
     ok (r1, self1)
 
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::send_alert]:
-    Source: 'src/tls12/connection.rs', lines 204:4-211:5 -/
-def tls12.connection.Connection12.send_alert
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) (level : Std.U8) (a : error.AlertDescription) :
-  Result (tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-    Clause0_Ecdh Clause0_Kem)
-  := do
-  let i ← error.AlertDescription.code a
-  let b := core.option.Option.is_some self.write
-  if b
-  then
-    let s ← lift (Array.to_slice (Array.make 2#usize [ level, i ]))
-    let (_, self1) ←
-      tls12.connection.Connection12.seal providerProviderInst self
-        record.ContentType.Alert s
-    ok self1
-  else
-    let s ← lift (Array.to_slice (Array.make 2#usize [ level, i ]))
-    let (_, self1) ←
-      tls12.connection.Connection12.plaintext_record providerProviderInst self
-        record.ContentType.Alert s
-    ok self1
+/-- [tls_client::tls12::connection::WARNING]
+    Source: 'src/tls12/connection.rs', lines 18:0-18:22 -/
+@[global_simps, irreducible] def tls12.connection.WARNING : Std.U8 := 1#u8
+
+/-- [tls_client::tls12::connection::NO_RENEGOTIATION]
+    Source: 'src/tls12/connection.rs', lines 17:0-17:37
+    Visibility: public -/
+@[global_simps, irreducible]
+def tls12.connection.NO_RENEGOTIATION : Std.U8 := 100#u8
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::dispatch]:
     Source: 'src/tls12/connection.rs', lines 541:4-576:5 -/
@@ -20009,6 +21228,25 @@ def tls12.connection.Connection12.open
       let v := deref_mut_back s2
       ok (r1, { self with read := (some r2), rx := v })
 
+/-- [tls_client::record::{impl core::cmp::PartialEq<tls_client::record::ContentType> for tls_client::record::ContentType}::eq]:
+    Source: 'src/record.rs', lines 12:29-12:38
+    Visibility: public -/
+def record.ContentType.Insts.CoreCmpPartialEqContentType.eq
+  (self : record.ContentType) (other : record.ContentType) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [tls_client::record::{impl core::cmp::PartialEq<tls_client::record::ContentType> for tls_client::record::ContentType}]
+    Source: 'src/record.rs', lines 12:29-12:38 -/
+@[reducible]
+impl_def record.ContentType.Insts.CoreCmpPartialEqContentType :
+  core.cmp.PartialEq record.ContentType record.ContentType := {
+  eq := record.ContentType.Insts.CoreCmpPartialEqContentType.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    record.ContentType.Insts.CoreCmpPartialEqContentType
+}
+
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::record]:
     Source: 'src/tls12/connection.rs', lines 358:4-372:5 -/
 def tls12.connection.Connection12.record
@@ -20229,6 +21467,107 @@ def handshake.Env.Insts.Tls_clientConnectionOnPieceConnection12 {P : Type _} {V
     prfPrfProviderInst verifyAuthenticatorInst
 }
 
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::input]:
+    Source: 'src/tls12/connection.rs', lines 296:4-306:5 -/
+def tls12.connection.Connection12.input
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (env : handshake.Env P V) (data : Slice Std.U8) :
+  Result ((core.result.Result Std.Usize error.Error) ×
+    (tls12.connection.Connection12 P Clause0_Clause0_Hash
+    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem))
+  := do
+  let r ←
+    tls12.connection.Connection12.live prfPrfProviderInst.providerProviderInst
+      self
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let (r1, self1) ←
+      tls12.connection.Connection12.pieces prfPrfProviderInst
+        (handshake.Env.Insts.Tls_clientConnectionOnPieceConnection12
+        prfPrfProviderInst verifyAuthenticatorInst) self env data
+    match r1 with
+    | core.result.Result.Ok _ => ok (r1, self1)
+    | core.result.Result.Err e =>
+      let (e1, self2) ←
+        tls12.connection.Connection12.fail
+          prfPrfProviderInst.providerProviderInst self1 e
+      ok (core.result.Result.Err e1, self2)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Std.Usize (core.convert.FromSame error.Error) residual
+    ok (r1, self)
+
+/-- [tls_client::tls12::handshake::MAX_GROUPS_12]
+    Source: 'src/tls12/handshake.rs', lines 20:0-20:42 -/
+@[global_simps, irreducible]
+def tls12.handshake.MAX_GROUPS_12 : Std.Usize := 3#usize
+
+/-- [tls_client::tls12::{tls_client::tls12::CipherSuite12}::ALL]
+    Source: 'src/tls12.rs', lines 32:4-39:6
+    Visibility: public -/
+@[global_simps, irreducible]
+def tls12.CipherSuite12.ALL : Array tls12.CipherSuite12 6#usize :=
+  Array.make 6#usize [
+    tls12.CipherSuite12.EcdheEcdsaAes256GcmSha384,
+    tls12.CipherSuite12.EcdheEcdsaAes128GcmSha256,
+    tls12.CipherSuite12.EcdheEcdsaChaCha20Poly1305Sha256,
+    tls12.CipherSuite12.EcdheRsaAes256GcmSha384,
+    tls12.CipherSuite12.EcdheRsaAes128GcmSha256,
+    tls12.CipherSuite12.EcdheRsaChaCha20Poly1305Sha256
+    ]
+
+/-- [tls_client::tls12::handshake::MAX_SUITES_12]
+    Source: 'src/tls12/handshake.rs', lines 19:0-19:65 -/
+@[global_simps, irreducible]
+def tls12.handshake.MAX_SUITES_12 : Std.Usize :=
+  let s := Array.to_slice tls12.CipherSuite12.ALL
+  Slice.len s
+
+/-- [tls_client::tls12::handshake::{tls_client::tls12::handshake::Offer12}::new]:
+    Source: 'src/tls12/handshake.rs', lines 50:4-71:5 -/
+def tls12.handshake.Offer12.new
+  (client_random : Array Std.U8 32#usize) (suites : Slice Std.U16)
+  (groups : Slice Std.U16) (schemes : tls12.handshake.Schemes) :
+  Result tls12.handshake.Offer12
+  := do
+  let i := Slice.len suites
+  massert (i <= tls12.handshake.MAX_SUITES_12)
+  let i1 := Slice.len groups
+  massert (i1 <= tls12.handshake.MAX_GROUPS_12)
+  let a := Array.repeat 6#usize 0#u16
+  let i2 := Slice.len suites
+  let a1 := Array.repeat 3#usize 0#u16
+  let i3 := Slice.len groups
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut a)
+  let (_, s1) ← codec.copy_prefix core.marker.CopyU16 s suites
+  let (s2, to_slice_mut_back1) ← lift (Array.to_slice_mut a1)
+  let (_, s3) ← codec.copy_prefix core.marker.CopyU16 s2 groups
+  let a2 := to_slice_mut_back s1
+  let a3 := to_slice_mut_back1 s3
+  ok
+    {
+      client_random,
+      suites := a2,
+      n_suites := i2,
+      groups := a3,
+      n_groups := i3,
+      schemes,
+      server_name := false,
+      status_request := false
+    }
+
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::new]:
     Source: 'src/tls12/connection.rs', lines 96:4-112:5 -/
 def tls12.connection.Connection12.new
@@ -20262,158 +21601,685 @@ def tls12.connection.Connection12.new
       peer_closed := false
     }
 
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::output]:
-    Source: 'src/tls12/connection.rs', lines 114:4-116:5 -/
-def tls12.connection.Connection12.output
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) :
-  Result (Slice Std.U8)
+/-- [tls_client::link::retried::{impl core::ops::function::FnOnce<(tls_client::codec::Overflow,), tls_client::error::Error> for tls_client::link::retried::{closure}<P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem, Clause1_Clause0_Hash, Clause1_Clause0_RecordKey, Clause1_Clause0_Ecdh, Clause1_Clause0_Kem>}::call_once]:
+    Source: 'src/link.rs', lines 456:13-456:30 -/
+def
+  link.retried.closure.Insts.CoreOpsFunctionFnOnceTupleOverflowError.call_once
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (c : link.retried.closure P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (tupled_args : codec.Overflow) :
+  Result error.Error
   := do
-  ok (alloc.vec.Vec.deref self.out)
+  ok error.Error.Config
 
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::consume_output]:
-    Source: 'src/tls12/connection.rs', lines 118:4-121:5 -/
-def tls12.connection.Connection12.consume_output
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) (n : Std.Usize) :
-  Result (tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-    Clause0_Ecdh Clause0_Kem)
+/-- Trait implementation: [tls_client::link::retried::{impl core::ops::function::FnOnce<(tls_client::codec::Overflow,), tls_client::error::Error> for tls_client::link::retried::{closure}<P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem, Clause1_Clause0_Hash, Clause1_Clause0_RecordKey, Clause1_Clause0_Ecdh, Clause1_Clause0_Kem>}]
+    Source: 'src/link.rs', lines 456:13-456:30 -/
+@[reducible]
+def link.retried.closure.Insts.CoreOpsFunctionFnOnceTupleOverflowError {P :
+  Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem) : core.ops.function.FnOnce (link.retried.closure P V
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem Clause1_Clause0_Hash Clause1_Clause0_RecordKey
+  Clause1_Clause0_Ecdh Clause1_Clause0_Kem) codec.Overflow error.Error := {
+  call_once :=
+    link.retried.closure.Insts.CoreOpsFunctionFnOnceTupleOverflowError.call_once
+    prfPrfProviderInst verifyAuthenticatorInst
+}
+
+/-- [tls_client::link::whole_message]:
+    Source: 'src/link.rs', lines 399:0-404:1 -/
+def link.whole_message
+  (hs : Slice Std.U8) :
+  Result (core.result.Result (Slice Std.U8) error.Error)
   := do
-  let i := alloc.vec.Vec.len self.out
-  massert (n <= i)
-  let v ← connection.drop_front self.out n
-  ok { self with out := v }
+  let r ← inbox.first_message hs
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    match val with
+    | none => let e ← error.Error.decode
+              ok (core.result.Result.Err e)
+    | some msg => ok (core.result.Result.Ok msg)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (Slice Std.U8) (core.convert.FromSame error.Error) residual
 
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::status]:
-    Source: 'src/tls12/connection.rs', lines 123:4-130:5 -/
-def tls12.connection.Connection12.status
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) :
-  Result client.Status
+/-- [tls_client::link::offered]:
+    Source: 'src/link.rs', lines 341:0-350:1 -/
+def link.offered
+  (random : Array Std.U8 32#usize) (session_id : Array Std.U8 32#usize)
+  (share_groups : Slice Std.U16) :
+  Result handshake.resume.Offered
   := do
-  match self.phase with
-  | tls12.connection.Phase12.Live s =>
-    match s with
-    | tls12.handshake.State12.WaitServerHello _ => ok client.Status.Handshaking
-    | tls12.handshake.State12.WaitCertificate _ => ok client.Status.Handshaking
-    | tls12.handshake.State12.WaitKeyExchange _ => ok client.Status.Handshaking
-    | tls12.handshake.State12.WaitDoneOrRequest _ =>
-      ok client.Status.Handshaking
-    | tls12.handshake.State12.WaitDone _ => ok client.Status.Handshaking
-    | tls12.handshake.State12.WaitChangeCipherSpec _ =>
-      ok client.Status.Handshaking
-    | tls12.handshake.State12.WaitFinished _ => ok client.Status.Handshaking
-    | tls12.handshake.State12.Connected _ => ok client.Status.Connected
-  | tls12.connection.Phase12.Closed => ok client.Status.Closed
-  | tls12.connection.Phase12.Failed _ => ok client.Status.Failed
+  let s ← lift (Array.to_slice link.hello.SUITES_13)
+  let s1 ← lift (Array.to_slice link.hello.GROUPS)
+  let s2 ← lift (Array.to_slice link.OFFERED_13)
+  ok
+    {
+      random,
+      session_id,
+      suites := s,
+      groups := s1,
+      share_groups,
+      extensions := s2
+    }
 
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::connected]:
-    Source: 'src/tls12/connection.rs', lines 132:4-137:5 -/
-def tls12.connection.Connection12.connected
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) :
-  Result (Option tls12.handshake.Connected12)
+/-- [tls_client::link::retried]:
+    Source: 'src/link.rs', lines 406:0-474:1 -/
+def link.retried
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem) (env : handshake.Env P V)
+  (h : link.Hello P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (out : alloc.vec.Vec Std.U8) :
+  Result ((core.result.Result (handshake.State P Clause0_Clause0_Hash
+    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+    error.Error) × (alloc.vec.Vec Std.U8))
   := do
-  match self.phase with
-  | tls12.connection.Phase12.Live s =>
-    match s with
-    | tls12.handshake.State12.WaitServerHello _ => ok none
-    | tls12.handshake.State12.WaitCertificate _ => ok none
-    | tls12.handshake.State12.WaitKeyExchange _ => ok none
-    | tls12.handshake.State12.WaitDoneOrRequest _ => ok none
-    | tls12.handshake.State12.WaitDone _ => ok none
-    | tls12.handshake.State12.WaitChangeCipherSpec _ => ok none
-    | tls12.handshake.State12.WaitFinished _ => ok none
-    | tls12.handshake.State12.Connected c => ok (some c)
-  | tls12.connection.Phase12.Closed => ok none
-  | tls12.connection.Phase12.Failed _ => ok none
+  let s := alloc.vec.Vec.deref h.inbox.hs
+  let r ← link.whole_message s
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+        Std.U8) val { start := 4#usize }
+    let s1 ←
+      core.option.Option.unwrap_or_default
+        (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o
+    let r1 ← messages.decode_server_hello s1
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue sh =>
+      let i ← group.NamedGroup.code group.NamedGroup.X25519
+      let s2 ← lift (Array.to_slice (Array.make 1#usize [ i ]))
+      let o1 ← link.offered h.random h.session_id s2
+      let offer ← handshake.resume.offer_data o1
+      let o2 ← handshake.resume.offer offer
+      let r2 ← checks.check_hello_retry_request o2 sh
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue rr =>
+        let o3 ← suite.CipherSuite.from_code rr.cipher_suite
+        match o3 with
+        | none =>
+          let e ← error.Error.illegal error.Reason.CipherSuite
+          ok (core.result.Result.Err e, out)
+        | some chosen =>
+          let ha ← suite.CipherSuite.hash chosen
+          let s3 := alloc.vec.Vec.deref h.first
+          let running ←
+            transcript.after_retry prfPrfProviderInst.providerProviderInst
+              env.p ha s3 val
+          let fresh := Array.repeat 1665#usize 0#u8
+          match rr.group with
+          | none =>
+            let s4 ← lift (Array.to_slice h.public)
+            let o4 ←
+              core.slice.Slice.get
+                (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) s4
+                { «end» := h.public_len }
+            let «public» ←
+              core.option.Option.unwrap_or_default
+                (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o4
+            let o5 ← client.ServerName.dns env.server
+            let s5 ←
+              core.option.Option.unwrap_or_default
+                (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o5
+            let r3 ←
+              link.hello.encode_link_hello
+                {
+                  random := h.random,
+                  session_id := h.session_id,
+                  order_seed := h.order_seed,
+                  server_name := s5,
+                  share_group := i,
+                  share := «public»,
+                  cookie := rr.cookie
+                }
+            let r4 ←
+              core.result.Result.map_err
+                (link.retried.closure.Insts.CoreOpsFunctionFnOnceTupleOverflowError
+                prfPrfProviderInst verifyAuthenticatorInst) r3 ()
+            let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r4
+            match cf3 with
+            | core.ops.control_flow.ControlFlow.Continue val1 =>
+              let s6 := alloc.vec.Vec.deref out
+              let i1 ← connection.resume.room s6
+              let s7 ← lift (Array.to_slice link.CCS_RECORD)
+              let i2 := Slice.len s7
+              let i3 ← i2 + record.HEADER_LEN
+              let i4 := alloc.vec.Vec.len val1
+              let i5 ← i3 + i4
+              if i1 < i5
+              then ok (core.result.Result.Err error.Error.BufferFull, out)
+              else
+                let s8 := alloc.vec.Vec.deref val1
+                let running1 ←
+                  transcript.Transcript.update
+                    prfPrfProviderInst.providerProviderInst.TranscriptHashInst
+                    running s8
+                let s9 ← lift (Array.to_slice link.CCS_RECORD)
+                let out1 ←
+                  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s9
+                let s10 := alloc.vec.Vec.deref val1
+                let (r5, out2) ←
+                  inbox.push_record out1 record.ContentType.Handshake
+                    messages.TLS12 s10
+                let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r5
+                match cf4 with
+                | core.ops.control_flow.ControlFlow.Continue _ =>
+                  let s11 ←
+                    handshake.resume.retried
+                      prfPrfProviderInst.providerProviderInst running1
+                      {
+                        cipher_suite := rr.cipher_suite,
+                        version := rr.version,
+                        group := none
+                      } (Array.make 3#usize [ some h.share, none, none ]) offer
+                  ok (core.result.Result.Ok s11, out2)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r6 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      (handshake.State P Clause0_Clause0_Hash
+                      Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+                      Clause0_Clause0_Kem) (core.convert.FromSame error.Error)
+                      residual
+                  ok (r6, out2)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r5 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  (handshake.State P Clause0_Clause0_Hash
+                  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+                  Clause0_Clause0_Kem) (core.convert.FromSame error.Error)
+                  residual
+              ok (r5, out)
+          | some code =>
+            let o4 ← group.NamedGroup.from_code code
+            match o4 with
+            | none =>
+              let e ← error.Error.illegal error.Reason.RetryGroup
+              ok (core.result.Result.Err e, out)
+            | some g =>
+              let (r3, fresh1) ←
+                group.KeyShare.generate prfPrfProviderInst.providerProviderInst
+                  env.p g fresh
+              let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+              match cf3 with
+              | core.ops.control_flow.ControlFlow.Continue val1 =>
+                let (s4, n) := val1
+                let offer1 ← handshake.resume.share_only offer code
+                let s5 ← lift (Array.to_slice fresh1)
+                let o5 ←
+                  core.slice.Slice.get
+                    (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) s5
+                    { «end» := n }
+                let «public» ←
+                  core.option.Option.unwrap_or_default
+                    (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o5
+                let o6 ← client.ServerName.dns env.server
+                let s6 ←
+                  core.option.Option.unwrap_or_default
+                    (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o6
+                let r4 ←
+                  link.hello.encode_link_hello
+                    {
+                      random := h.random,
+                      session_id := h.session_id,
+                      order_seed := h.order_seed,
+                      server_name := s6,
+                      share_group := code,
+                      share := «public»,
+                      cookie := rr.cookie
+                    }
+                let r5 ←
+                  core.result.Result.map_err
+                    (link.retried.closure.Insts.CoreOpsFunctionFnOnceTupleOverflowError
+                    prfPrfProviderInst verifyAuthenticatorInst) r4 ()
+                let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r5
+                match cf4 with
+                | core.ops.control_flow.ControlFlow.Continue val2 =>
+                  let s7 := alloc.vec.Vec.deref out
+                  let i1 ← connection.resume.room s7
+                  let s8 ← lift (Array.to_slice link.CCS_RECORD)
+                  let i2 := Slice.len s8
+                  let i3 ← i2 + record.HEADER_LEN
+                  let i4 := alloc.vec.Vec.len val2
+                  let i5 ← i3 + i4
+                  if i1 < i5
+                  then ok (core.result.Result.Err error.Error.BufferFull, out)
+                  else
+                    let s9 := alloc.vec.Vec.deref val2
+                    let running1 ←
+                      transcript.Transcript.update
+                        prfPrfProviderInst.providerProviderInst.TranscriptHashInst
+                        running s9
+                    let s10 ← lift (Array.to_slice link.CCS_RECORD)
+                    let out1 ←
+                      alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out
+                        s10
+                    let s11 := alloc.vec.Vec.deref val2
+                    let (r6, out2) ←
+                      inbox.push_record out1 record.ContentType.Handshake
+                        messages.TLS12 s11
+                    let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r6
+                    match cf5 with
+                    | core.ops.control_flow.ControlFlow.Continue _ =>
+                      let s12 ←
+                        handshake.resume.retried
+                          prfPrfProviderInst.providerProviderInst running1
+                          {
+                            cipher_suite := rr.cipher_suite,
+                            version := rr.version,
+                            group := rr.group
+                          } (Array.make 3#usize [ some s4, none, none ]) offer1
+                      ok (core.result.Result.Ok s12, out2)
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r7 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          (handshake.State P Clause0_Clause0_Hash
+                          Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+                          Clause0_Clause0_Kem) (core.convert.FromSame
+                          error.Error) residual
+                      ok (r7, out2)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r6 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      (handshake.State P Clause0_Clause0_Hash
+                      Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+                      Clause0_Clause0_Kem) (core.convert.FromSame error.Error)
+                      residual
+                  ok (r6, out)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r4 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    (handshake.State P Clause0_Clause0_Hash
+                    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+                    Clause0_Clause0_Kem) (core.convert.FromSame error.Error)
+                    residual
+                ok (r4, out)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (handshake.State P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+            Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (core.convert.FromSame
+            error.Error) residual
+        ok (r3, out)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (handshake.State P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+          Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (core.convert.FromSame
+          error.Error) residual
+      ok (r2, out)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (handshake.State P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+        Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (core.convert.FromSame
+        error.Error) residual
+    ok (r1, out)
 
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::peer_closed]:
-    Source: 'src/tls12/connection.rs', lines 139:4-141:5 -/
-def tls12.connection.Connection12.impl.peer_closed
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) :
-  Result Bool
-  := do
-  ok self.peer_closed
-
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::has_plaintext]:
-    Source: 'src/tls12/connection.rs', lines 143:4-145:5 -/
-def tls12.connection.Connection12.has_plaintext
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) :
-  Result Bool
-  := do
-  ok (self.plain_at < self.plain_end)
-
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::error]:
-    Source: 'src/tls12/connection.rs', lines 147:4-152:5 -/
-def tls12.connection.Connection12.error
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) :
-  Result (Option error.Error)
-  := do
-  match self.phase with
-  | tls12.connection.Phase12.Live _ => ok none
-  | tls12.connection.Phase12.Closed => ok none
-  | tls12.connection.Phase12.Failed e => ok (some e)
-
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::fail]:
-    Source: 'src/tls12/connection.rs', lines 213:4-219:5 -/
-def tls12.connection.Connection12.fail
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) (e : error.Error) :
-  Result (error.Error × (tls12.connection.Connection12 P Clause0_Hash
-    Clause0_RecordKey Clause0_Ecdh Clause0_Kem))
+/-- [tls_client::link::fail_hello]:
+    Source: 'src/link.rs', lines 334:0-339:1 -/
+def link.fail_hello
+  {P : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (prfPrfProviderInst : prf.PrfProvider P Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (out : alloc.vec.Vec Std.U8) (e : error.Error) :
+  Result (link.Link P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+    Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
   := do
   let o ← error.Error.alert e
   match o with
-  | none => ok (e, { self with phase := (tls12.connection.Phase12.Failed e) })
+  | none => ok (link.Link.Failed e out)
   | some a =>
-    let self1 ←
-      tls12.connection.Connection12.send_alert providerProviderInst self
-        tls12.connection.FATAL a
-    ok (e, { self1 with phase := (tls12.connection.Phase12.Failed e) })
+    let a1 ← inbox.alert_record inbox.FATAL a
+    let s ← lift (Array.to_slice a1)
+    let out1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
+    ok (link.Link.Failed e out1)
 
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::live]:
-    Source: 'src/tls12/connection.rs', lines 221:4-227:5 -/
-def tls12.connection.Connection12.live
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) :
-  Result (core.result.Result Unit error.Error)
+/-- [tls_client::link::retry]:
+    Source: 'src/link.rs', lines 383:0-397:1 -/
+def link.retry
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem) (env : handshake.Env P V)
+  (h : link.Hello P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  Result (link.Link P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+    Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
   := do
-  match self.phase with
-  | tls12.connection.Phase12.Live _ => ok (core.result.Result.Ok ())
-  | tls12.connection.Phase12.Closed =>
-    ok (core.result.Result.Err error.Error.Closed)
-  | tls12.connection.Phase12.Failed e => ok (core.result.Result.Err e)
+  let (out, v) ←
+    core.mem.take (alloc.vec.Vec.Insts.CoreDefaultDefault Std.U8) h.out
+  let (r, out1) ←
+    link.retried prfPrfProviderInst verifyAuthenticatorInst env
+      { h with out := v } out
+  match r with
+  | core.result.Result.Ok state =>
+    let c ←
+      connection.resume.connection prfPrfProviderInst.providerProviderInst
+        { out := out1, ccs := true, ccs_received := h.inbox.ccs } state
+    ok (link.Link.Tls13 c)
+  | core.result.Result.Err e => link.fail_hello prfPrfProviderInst out1 e
+
+/-- [tls_client::link::decide]:
+    Source: 'src/link.rs', lines 352:0-381:1 -/
+def link.decide
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem) (env : handshake.Env P V)
+  (h : link.Hello P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (v : inbox.Version) :
+  Result (link.Link P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+    Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  := do
+  match v with
+  | inbox.Version.Retry =>
+    link.retry prfPrfProviderInst verifyAuthenticatorInst env h
+  | inbox.Version.Tls13 =>
+    let i ← group.NamedGroup.code group.NamedGroup.X25519
+    let s ← lift (Array.to_slice (Array.make 1#usize [ i ]))
+    let o ← link.offered h.random h.session_id s
+    let offer ← handshake.resume.offer_data o
+    let state ←
+      handshake.resume.first prfPrfProviderInst.providerProviderInst 
+        h.first (Array.make 3#usize [ some h.share, none, none ]) offer
+    let c ←
+      connection.resume.connection prfPrfProviderInst.providerProviderInst
+        { out := h.out, ccs := false, ccs_received := 0#usize } state
+    let s1 := alloc.vec.Vec.deref h.inbox.rx
+    let (_, c1) ←
+      connection.Connection.input prfPrfProviderInst.providerProviderInst
+        verifyAuthenticatorInst c env s1
+    ok (link.Link.Tls13 c1)
+  | inbox.Version.Tls12 =>
+    let s ← lift (Array.to_slice link.hello.SUITES_12)
+    let s1 ← lift (Array.to_slice link.hello.GROUPS)
+    let offer ←
+      tls12.handshake.Offer12.new h.random s s1 tls12.handshake.Schemes.Link
+    let c ←
+      tls12.connection.Connection12.new prfPrfProviderInst.providerProviderInst
+        h.out h.first
+        { offer with server_name := true, status_request := true }
+    let s2 := alloc.vec.Vec.deref h.inbox.rx
+    let (_, c1) ←
+      tls12.connection.Connection12.input prfPrfProviderInst
+        verifyAuthenticatorInst c env s2
+    ok (link.Link.Tls12 c1)
+
+/-- [tls_client::link::hello_input]:
+    Source: 'src/link.rs', lines 319:0-332:1 -/
+def link.hello_input
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem) (env : handshake.Env P V)
+  (h : link.Hello P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (data : Slice Std.U8) :
+  Result ((link.Link P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+    Clause0_Clause0_Ecdh Clause0_Clause0_Kem) × Std.Usize)
+  := do
+  let b ← ecc_field.dit.dit_state.holds
+  massert b
+  let ((taken, used), i) ← inbox.Inbox.take h.inbox data
+  match taken with
+  | inbox.Taken.More => ok (link.Link.Hello { h with inbox := i }, used)
+  | inbox.Taken.Decide v =>
+    let next ←
+      link.decide prfPrfProviderInst verifyAuthenticatorInst env
+        { h with inbox := i } v
+    ok (next, used)
+  | inbox.Taken.Fail e =>
+    let next ← link.fail_hello prfPrfProviderInst h.out e
+    ok (next, used)
+
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::input]:
+    Source: 'src/link.rs', lines 206:4-236:5
+    Visibility: public -/
+def link.LinkClient.input
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (data : Slice Std.U8) :
+  Result ((core.result.Result Std.Usize error.Error) × (link.LinkClient P V
+    Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+    Clause0_Clause0_Kem))
+  := do
+  let _ ← ecc_field.dit.dit_state.Guard.set
+  let s ← lift (Array.to_slice self.name)
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)
+      s { «end» := self.name_len }
+  let s1 ←
+    core.option.Option.unwrap_or_default (Shared0Slice.Insts.CoreDefaultDefault
+      Std.U8) o
+  let s2 ← lift (Array.to_slice link.hello.SCHEMES)
+  match self.link with
+  | link.Link.Hello _ =>
+    let (l, l1) :=
+      core.mem.replace self.link (link.Link.Closed (alloc.vec.Vec.new Std.U8))
+    match l with
+    | link.Link.Hello h =>
+      let (next, used) ←
+        link.hello_input prfPrfProviderInst verifyAuthenticatorInst
+          {
+            p := self.provider,
+            config := self.config,
+            server := (client.ServerName.Dns s1),
+            schemes := s2
+          } h data
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+          Std.U8) data { start := used }
+      let rest ←
+        core.option.Option.unwrap_or_default
+          (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o1
+      match next with
+      | link.Link.Hello _ =>
+        let o2 ← link.failure prfPrfProviderInst next
+        match o2 with
+        | none =>
+          let i ← used + 0#usize
+          ok (core.result.Result.Ok i, { self with link := next })
+        | some e => ok (core.result.Result.Err e, { self with link := next })
+      | link.Link.Tls13 c =>
+        let b ← core.slice.Slice.is_empty rest
+        if b
+        then
+          let o2 ← link.failure prfPrfProviderInst next
+          match o2 with
+          | none =>
+            let i ← used + 0#usize
+            ok (core.result.Result.Ok i, { self with link := next })
+          | some e => ok (core.result.Result.Err e, { self with link := next })
+        else
+          let o2 ←
+            connection.Connection.error prfPrfProviderInst.providerProviderInst
+              c
+          let b1 := core.option.Option.is_none o2
+          if b1
+          then
+            let (r, c1) ←
+              connection.Connection.input
+                prfPrfProviderInst.providerProviderInst verifyAuthenticatorInst
+                c
+                {
+                  p := self.provider,
+                  config := self.config,
+                  server := (client.ServerName.Dns s1),
+                  schemes := s2
+                } rest
+            let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+            match cf with
+            | core.ops.control_flow.ControlFlow.Continue val =>
+              let o3 ← link.failure prfPrfProviderInst (link.Link.Tls13 c1)
+              match o3 with
+              | none =>
+                let i ← used + val
+                ok (core.result.Result.Ok i,
+                  { self with link := (link.Link.Tls13 c1) })
+              | some e =>
+                ok (core.result.Result.Err e,
+                  { self with link := (link.Link.Tls13 c1) })
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r1 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Std.Usize (core.convert.FromSame error.Error) residual
+              ok (r1, { self with link := (link.Link.Tls13 c1) })
+          else
+            let o3 ← link.failure prfPrfProviderInst next
+            match o3 with
+            | none =>
+              let i ← used + 0#usize
+              ok (core.result.Result.Ok i, { self with link := next })
+            | some e =>
+              ok (core.result.Result.Err e, { self with link := next })
+      | link.Link.Tls12 c =>
+        let b ← core.slice.Slice.is_empty rest
+        if b
+        then
+          let o2 ← link.failure prfPrfProviderInst next
+          match o2 with
+          | none =>
+            let i ← used + 0#usize
+            ok (core.result.Result.Ok i, { self with link := next })
+          | some e => ok (core.result.Result.Err e, { self with link := next })
+        else
+          let o2 ←
+            tls12.connection.Connection12.error
+              prfPrfProviderInst.providerProviderInst c
+          let b1 := core.option.Option.is_none o2
+          if b1
+          then
+            let (r, c1) ←
+              tls12.connection.Connection12.input prfPrfProviderInst
+                verifyAuthenticatorInst c
+                {
+                  p := self.provider,
+                  config := self.config,
+                  server := (client.ServerName.Dns s1),
+                  schemes := s2
+                } rest
+            let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+            match cf with
+            | core.ops.control_flow.ControlFlow.Continue val =>
+              let o3 ← link.failure prfPrfProviderInst (link.Link.Tls12 c1)
+              match o3 with
+              | none =>
+                let i ← used + val
+                ok (core.result.Result.Ok i,
+                  { self with link := (link.Link.Tls12 c1) })
+              | some e =>
+                ok (core.result.Result.Err e,
+                  { self with link := (link.Link.Tls12 c1) })
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r1 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Std.Usize (core.convert.FromSame error.Error) residual
+              ok (r1, { self with link := (link.Link.Tls12 c1) })
+          else
+            let o3 ← link.failure prfPrfProviderInst next
+            match o3 with
+            | none =>
+              let i ← used + 0#usize
+              ok (core.result.Result.Ok i, { self with link := next })
+            | some e =>
+              ok (core.result.Result.Err e, { self with link := next })
+      | link.Link.Failed _ _ =>
+        let o2 ← link.failure prfPrfProviderInst next
+        match o2 with
+        | none =>
+          let i ← used + 0#usize
+          ok (core.result.Result.Ok i, { self with link := next })
+        | some e => ok (core.result.Result.Err e, { self with link := next })
+      | link.Link.Closed _ =>
+        let o2 ← link.failure prfPrfProviderInst next
+        match o2 with
+        | none =>
+          let i ← used + 0#usize
+          ok (core.result.Result.Ok i, { self with link := next })
+        | some e => ok (core.result.Result.Err e, { self with link := next })
+    | link.Link.Tls13 _ =>
+      ok (core.result.Result.Err error.Error.Closed, { self with link := l1 })
+    | link.Link.Tls12 _ =>
+      ok (core.result.Result.Err error.Error.Closed, { self with link := l1 })
+    | link.Link.Failed _ _ =>
+      ok (core.result.Result.Err error.Error.Closed, { self with link := l1 })
+    | link.Link.Closed _ =>
+      ok (core.result.Result.Err error.Error.Closed, { self with link := l1 })
+  | link.Link.Tls13 c =>
+    let (r, c1) ←
+      connection.Connection.input prfPrfProviderInst.providerProviderInst
+        verifyAuthenticatorInst c
+        {
+          p := self.provider,
+          config := self.config,
+          server := (client.ServerName.Dns s1),
+          schemes := s2
+        } data
+    ok (r, { self with link := (link.Link.Tls13 c1) })
+  | link.Link.Tls12 c =>
+    let (r, c1) ←
+      tls12.connection.Connection12.input prfPrfProviderInst
+        verifyAuthenticatorInst c
+        {
+          p := self.provider,
+          config := self.config,
+          server := (client.ServerName.Dns s1),
+          schemes := s2
+        } data
+    ok (r, { self with link := (link.Link.Tls12 c1) })
+  | link.Link.Failed e _ => ok (core.result.Result.Err e, self)
+  | link.Link.Closed _ => ok (core.result.Result.Err error.Error.Closed, self)
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::read]:
     Source: 'src/tls12/connection.rs', lines 229:4-250:5 -/
@@ -20459,6 +22325,40 @@ def tls12.connection.Connection12.impl.read
     else
       let out1 := split_at_mut_back (dst1, s1)
       ok (core.result.Result.Ok n, { self with plain_at := i2 }, out1)
+
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::read]:
+    Source: 'src/link.rs', lines 238:4-246:5
+    Visibility: public -/
+def link.LinkClient.read
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (out : Slice Std.U8) :
+  Result ((core.result.Result Std.Usize error.Error) × (link.LinkClient P V
+    Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+    Clause0_Clause0_Kem) × (Slice Std.U8))
+  := do
+  let _ ← ecc_field.dit.dit_state.Guard.set
+  match self.link with
+  | link.Link.Hello _ => ok (core.result.Result.Ok 0#usize, self, out)
+  | link.Link.Tls13 c =>
+    let (r, c1, out1) ←
+      connection.Connection.read prfPrfProviderInst.providerProviderInst c out
+    ok (r, { self with link := (link.Link.Tls13 c1) }, out1)
+  | link.Link.Tls12 c =>
+    let (r, c1, out1) ←
+      tls12.connection.Connection12.impl.read
+        prfPrfProviderInst.providerProviderInst c out
+    ok (r, { self with link := (link.Link.Tls12 c1) }, out1)
+  | link.Link.Failed e _ => ok (core.result.Result.Err e, self, out)
+  | link.Link.Closed _ => ok (core.result.Result.Ok 0#usize, self, out)
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::write]:
     Source: 'src/tls12/connection.rs', lines 252:4-273:5 -/
@@ -20605,29 +22505,40 @@ def tls12.connection.Connection12.impl.write
         Std.Usize (core.convert.FromSame error.Error) residual
     ok (r1, self)
 
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::release_buffers]:
-    Source: 'src/tls12/connection.rs', lines 275:4-285:5 -/
-def tls12.connection.Connection12.release_buffers
-  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
-  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-  Clause0_Ecdh Clause0_Kem) :
-  Result (tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
-    Clause0_Ecdh Clause0_Kem)
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::write]:
+    Source: 'src/link.rs', lines 248:4-256:5
+    Visibility: public -/
+def link.LinkClient.write
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (data : Slice Std.U8) :
+  Result ((core.result.Result Std.Usize error.Error) × (link.LinkClient P V
+    Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+    Clause0_Clause0_Kem))
   := do
-  let b ← alloc.vec.Vec.is_empty self.rx
-  let v ← if b
-            then ok (alloc.vec.Vec.new Std.U8)
-            else ok self.rx
-  let b1 ← alloc.vec.Vec.is_empty self.hs
-  let v1 ← if b1
-             then ok (alloc.vec.Vec.new Std.U8)
-             else ok self.hs
-  let b2 ← alloc.vec.Vec.is_empty self.out
-  if b2
-  then ok { self with out := (alloc.vec.Vec.new Std.U8), rx := v, hs := v1 }
-  else ok { self with rx := v, hs := v1 }
+  let _ ← ecc_field.dit.dit_state.Guard.set
+  match self.link with
+  | link.Link.Hello _ => ok (core.result.Result.Err error.Error.Closed, self)
+  | link.Link.Tls13 c =>
+    let (r, c1) ←
+      connection.Connection.write prfPrfProviderInst.providerProviderInst c
+        self.provider data
+    ok (r, { self with link := (link.Link.Tls13 c1) })
+  | link.Link.Tls12 c =>
+    let (r, c1) ←
+      tls12.connection.Connection12.impl.write
+        prfPrfProviderInst.providerProviderInst c data
+    ok (r, { self with link := (link.Link.Tls12 c1) })
+  | link.Link.Failed e _ => ok (core.result.Result.Err e, self)
+  | link.Link.Closed _ => ok (core.result.Result.Err error.Error.Closed, self)
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::close]:
     Source: 'src/tls12/connection.rs', lines 287:4-292:5 -/
@@ -20655,100 +22566,10 @@ def tls12.connection.Connection12.close
     ok { self1 with phase := tls12.connection.Phase12.Closed }
   else ok { self with phase := p }
 
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::pieces]: loop body 0:
-    Source: 'src/tls12/connection.rs', lines 312:8-318:9 -/
-@[rust_loop_body]
-def tls12.connection.Connection12.pieces_loop.body
-  {P : Type _} {E : Type _} {Clause0_Clause0_Hash : Type _}
-  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
-  {Clause0_Clause0_Kem : Type _} (connectionOnPieceEConnection12Inst :
-  connection.OnPiece E (tls12.connection.Connection12 P Clause0_Clause0_Hash
-  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)) 
-  (on : E) (data : Slice Std.U8)
-  (self : tls12.connection.Connection12 P Clause0_Clause0_Hash
-  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
-  (used : Std.Usize) (failed : Option error.Error) :
-  Result (ControlFlow ((tls12.connection.Connection12 P Clause0_Clause0_Hash
-    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) ×
-    Std.Usize × (Option error.Error)) ((tls12.connection.Connection12 P
-    Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
-    Clause0_Clause0_Kem) × Std.Usize × (Option error.Error)))
-  := do
-  let b := core.option.Option.is_none failed
-  if b
-  then
-    let i := Slice.len data
-    if used < i
-    then
-      if self.plain_at = self.plain_end
-      then
-        let o ←
-          core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
-            Std.U8) data { start := used }
-        let rest ←
-          core.option.Option.unwrap_or_default
-            (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o
-        let (r, self1) ←
-          connectionOnPieceEConnection12Inst.piece on self rest
-        match r with
-        | core.result.Result.Ok n =>
-          let used1 ← used + n
-          ok (cont (self1, used1, failed))
-        | core.result.Result.Err e => ok (cont (self1, used, some e))
-      else ok (done (self, used, failed))
-    else ok (done (self, used, failed))
-  else ok (done (self, used, failed))
-
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::pieces]: loop 0:
-    Source: 'src/tls12/connection.rs', lines 312:8-318:9 -/
-@[rust_loop]
-def tls12.connection.Connection12.pieces_loop
-  {P : Type _} {E : Type _} {Clause0_Clause0_Hash : Type _}
-  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
-  {Clause0_Clause0_Kem : Type _} (connectionOnPieceEConnection12Inst :
-  connection.OnPiece E (tls12.connection.Connection12 P Clause0_Clause0_Hash
-  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem))
-  (self : tls12.connection.Connection12 P Clause0_Clause0_Hash
-  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) 
-  (on : E) (data : Slice Std.U8) (used : Std.Usize)
-  (failed : Option error.Error) :
-  Result ((tls12.connection.Connection12 P Clause0_Clause0_Hash
-    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) ×
-    Std.Usize × (Option error.Error))
-  := do
-  loop
-    (fun (self1, used1, failed1) =>
-      tls12.connection.Connection12.pieces_loop.body
-      connectionOnPieceEConnection12Inst on data self1 used1 failed1)
-    (self, used, failed)
-
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::pieces]:
-    Source: 'src/tls12/connection.rs', lines 308:4-323:5 -/
-def tls12.connection.Connection12.pieces
-  {P : Type _} {E : Type _} {Clause0_Clause0_Hash : Type _}
-  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
-  {Clause0_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
-  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
-  Clause0_Clause0_Kem) (connectionOnPieceEConnection12Inst : connection.OnPiece
-  E (tls12.connection.Connection12 P Clause0_Clause0_Hash
-  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem))
-  (self : tls12.connection.Connection12 P Clause0_Clause0_Hash
-  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem) 
-  (on : E) (data : Slice Std.U8) :
-  Result ((core.result.Result Std.Usize error.Error) ×
-    (tls12.connection.Connection12 P Clause0_Clause0_Hash
-    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem))
-  := do
-  let (self1, used, failed) ←
-    tls12.connection.Connection12.pieces_loop
-      connectionOnPieceEConnection12Inst self on data 0#usize none
-  match failed with
-  | none => ok (core.result.Result.Ok used, self1)
-  | some e => ok (core.result.Result.Err e, self1)
-
-/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::input]:
-    Source: 'src/tls12/connection.rs', lines 296:4-306:5 -/
-def tls12.connection.Connection12.input
+/-- [tls_client::link::{tls_client::link::LinkClient<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::close]:
+    Source: 'src/link.rs', lines 258:4-270:5
+    Visibility: public -/
+def link.LinkClient.close
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
   {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
@@ -20758,119 +22579,1873 @@ def tls12.connection.Connection12.input
   Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
   Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
   Clause1_Clause0_Kem)
-  (self : tls12.connection.Connection12 P Clause0_Clause0_Hash
-  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
-  (env : handshake.Env P V) (data : Slice Std.U8) :
-  Result ((core.result.Result Std.Usize error.Error) ×
-    (tls12.connection.Connection12 P Clause0_Clause0_Hash
-    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem))
+  (self : link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) :
+  Result (link.LinkClient P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+    Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
   := do
-  let r ←
-    tls12.connection.Connection12.live prfPrfProviderInst.providerProviderInst
-      self
+  let _ ← ecc_field.dit.dit_state.Guard.set
+  match self.link with
+  | link.Link.Hello h =>
+    let (out, _) ←
+      core.mem.take (alloc.vec.Vec.Insts.CoreDefaultDefault Std.U8) h.out
+    let a ←
+      inbox.alert_record inbox.WARNING error.AlertDescription.CloseNotify
+    let s ← lift (Array.to_slice a)
+    let out1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
+    ok { self with link := (link.Link.Closed out1) }
+  | link.Link.Tls13 c =>
+    let c1 ←
+      connection.Connection.close prfPrfProviderInst.providerProviderInst c
+    ok { self with link := (link.Link.Tls13 c1) }
+  | link.Link.Tls12 c =>
+    let c1 ←
+      tls12.connection.Connection12.close
+        prfPrfProviderInst.providerProviderInst c
+    ok { self with link := (link.Link.Tls12 c1) }
+  | link.Link.Failed _ _ => ok self
+  | link.Link.Closed _ => ok self
+
+/-- [tls_client::machine::{impl core::clone::Clone for tls_client::machine::Phase}::clone]:
+    Source: 'src/machine.rs', lines 5:9-5:14
+    Visibility: public -/
+def machine.Phase.Insts.CoreCloneClone.clone
+  (self : machine.Phase) : Result machine.Phase := do
+  ok self
+
+/-- Trait implementation: [tls_client::machine::{impl core::clone::Clone for tls_client::machine::Phase}]
+    Source: 'src/machine.rs', lines 5:9-5:14 -/
+@[reducible]
+def machine.Phase.Insts.CoreCloneClone : core.clone.Clone machine.Phase := {
+  clone := machine.Phase.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::machine::{impl core::marker::Copy for tls_client::machine::Phase}]
+    Source: 'src/machine.rs', lines 5:16-5:20 -/
+@[reducible]
+def machine.Phase.Insts.CoreMarkerCopy : core.marker.Copy machine.Phase := {
+  cloneInst := machine.Phase.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [tls_client::machine::{impl core::marker::StructuralPartialEq for tls_client::machine::Phase}]
+    Source: 'src/machine.rs', lines 5:29-5:38 -/
+@[reducible]
+def machine.Phase.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq machine.Phase := {
+}
+
+/-- Trait implementation: [tls_client::machine::{impl core::cmp::PartialEq<tls_client::machine::Phase> for tls_client::machine::Phase}]
+    Source: 'src/machine.rs', lines 5:29-5:38 -/
+@[reducible]
+impl_def machine.Phase.Insts.CoreCmpPartialEqPhase : core.cmp.PartialEq
+  machine.Phase machine.Phase := {
+  eq := machine.Phase.Insts.CoreCmpPartialEqPhase.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    machine.Phase.Insts.CoreCmpPartialEqPhase
+}
+
+/-- [tls_client::machine::{impl core::cmp::Eq for tls_client::machine::Phase}::assert_fields_are_eq]:
+    Source: 'src/machine.rs', lines 5:40-5:42
+    Visibility: public -/
+def machine.Phase.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : machine.Phase) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [tls_client::machine::{impl core::cmp::Eq for tls_client::machine::Phase}]
+    Source: 'src/machine.rs', lines 5:40-5:42 -/
+@[reducible]
+def machine.Phase.Insts.CoreCmpEq : core.cmp.Eq machine.Phase := {
+  partialEqInst := machine.Phase.Insts.CoreCmpPartialEqPhase
+  assert_fields_are_eq := machine.Phase.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [tls_client::machine::{impl core::clone::Clone for tls_client::machine::Received}::clone]:
+    Source: 'src/machine.rs', lines 16:9-16:14
+    Visibility: public -/
+def machine.Received.Insts.CoreCloneClone.clone
+  (self : machine.Received) : Result machine.Received := do
+  ok self
+
+/-- Trait implementation: [tls_client::machine::{impl core::clone::Clone for tls_client::machine::Received}]
+    Source: 'src/machine.rs', lines 16:9-16:14 -/
+@[reducible]
+def machine.Received.Insts.CoreCloneClone : core.clone.Clone machine.Received
+  := {
+  clone := machine.Received.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::machine::{impl core::marker::Copy for tls_client::machine::Received}]
+    Source: 'src/machine.rs', lines 16:16-16:20 -/
+@[reducible]
+def machine.Received.Insts.CoreMarkerCopy : core.marker.Copy machine.Received
+  := {
+  cloneInst := machine.Received.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [tls_client::machine::{impl core::marker::StructuralPartialEq for tls_client::machine::Received}]
+    Source: 'src/machine.rs', lines 16:29-16:38 -/
+@[reducible]
+def machine.Received.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq machine.Received := {
+}
+
+/-- [tls_client::machine::{impl core::cmp::PartialEq<tls_client::machine::Received> for tls_client::machine::Received}::eq]:
+    Source: 'src/machine.rs', lines 16:29-16:38
+    Visibility: public -/
+def machine.Received.Insts.CoreCmpPartialEqReceived.eq
+  (self : machine.Received) (other : machine.Received) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | machine.Received.HelloRetryRequest => ok true
+    | machine.Received.ServerHello => ok true
+    | machine.Received.EncryptedExtensions => ok true
+    | machine.Received.CertificateRequest => ok true
+    | machine.Received.Certificate => ok true
+    | machine.Received.CertificateVerify => ok true
+    | machine.Received.Finished => ok true
+    | machine.Received.NewSessionTicket => ok true
+    | machine.Received.KeyUpdate => ok true
+    | machine.Received.OtherHandshake __self_0 =>
+      match other with
+      | machine.Received.HelloRetryRequest => ok true
+      | machine.Received.ServerHello => ok true
+      | machine.Received.EncryptedExtensions => ok true
+      | machine.Received.CertificateRequest => ok true
+      | machine.Received.Certificate => ok true
+      | machine.Received.CertificateVerify => ok true
+      | machine.Received.Finished => ok true
+      | machine.Received.NewSessionTicket => ok true
+      | machine.Received.KeyUpdate => ok true
+      | machine.Received.OtherHandshake __arg1_0 =>
+        lift (core.cmp.impls.PartialEqU8.eq __self_0 __arg1_0)
+      | machine.Received.ApplicationData => ok true
+    | machine.Received.ApplicationData => ok true
+  else ok false
+
+/-- Trait implementation: [tls_client::machine::{impl core::cmp::PartialEq<tls_client::machine::Received> for tls_client::machine::Received}]
+    Source: 'src/machine.rs', lines 16:29-16:38 -/
+@[reducible]
+impl_def machine.Received.Insts.CoreCmpPartialEqReceived : core.cmp.PartialEq
+  machine.Received machine.Received := {
+  eq := machine.Received.Insts.CoreCmpPartialEqReceived.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    machine.Received.Insts.CoreCmpPartialEqReceived
+}
+
+/-- [tls_client::machine::{impl core::cmp::Eq for tls_client::machine::Received}::assert_fields_are_eq]:
+    Source: 'src/machine.rs', lines 16:40-16:42
+    Visibility: public -/
+def machine.Received.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : machine.Received) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [tls_client::machine::{impl core::cmp::Eq for tls_client::machine::Received}]
+    Source: 'src/machine.rs', lines 16:40-16:42 -/
+@[reducible]
+def machine.Received.Insts.CoreCmpEq : core.cmp.Eq machine.Received := {
+  partialEqInst := machine.Received.Insts.CoreCmpPartialEqReceived
+  assert_fields_are_eq := machine.Received.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [tls_client::messages::handshake_type::END_OF_EARLY_DATA]
+    Source: 'src/messages.rs', lines 9:4-9:40
+    Visibility: public -/
+@[global_simps, irreducible]
+def messages.handshake_type.END_OF_EARLY_DATA : Std.U8 := 5#u8
+
+/-- [tls_client::messages::extension_type::MAX_FRAGMENT_LENGTH]
+    Source: 'src/messages.rs', lines 20:4-20:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def messages.extension_type.MAX_FRAGMENT_LENGTH : Std.U16 := 1#u16
+
+/-- [tls_client::messages::extension_type::USE_SRTP]
+    Source: 'src/messages.rs', lines 24:4-24:33
+    Visibility: public -/
+@[global_simps, irreducible]
+def messages.extension_type.USE_SRTP : Std.U16 := 14#u16
+
+/-- [tls_client::messages::extension_type::HEARTBEAT]
+    Source: 'src/messages.rs', lines 25:4-25:34
+    Visibility: public -/
+@[global_simps, irreducible]
+def messages.extension_type.HEARTBEAT : Std.U16 := 15#u16
+
+/-- [tls_client::messages::extension_type::SIGNED_CERTIFICATE_TIMESTAMP]
+    Source: 'src/messages.rs', lines 27:4-27:53
+    Visibility: public -/
+@[global_simps, irreducible]
+def messages.extension_type.SIGNED_CERTIFICATE_TIMESTAMP : Std.U16 := 18#u16
+
+/-- [tls_client::messages::extension_type::CLIENT_CERTIFICATE_TYPE]
+    Source: 'src/messages.rs', lines 28:4-28:48
+    Visibility: public -/
+@[global_simps, irreducible]
+def messages.extension_type.CLIENT_CERTIFICATE_TYPE : Std.U16 := 19#u16
+
+/-- [tls_client::messages::extension_type::SERVER_CERTIFICATE_TYPE]
+    Source: 'src/messages.rs', lines 29:4-29:48
+    Visibility: public -/
+@[global_simps, irreducible]
+def messages.extension_type.SERVER_CERTIFICATE_TYPE : Std.U16 := 20#u16
+
+/-- [tls_client::messages::extension_type::PADDING]
+    Source: 'src/messages.rs', lines 30:4-30:32
+    Visibility: public -/
+@[global_simps, irreducible]
+def messages.extension_type.PADDING : Std.U16 := 21#u16
+
+/-- [tls_client::messages::extension_type::CERTIFICATE_AUTHORITIES]
+    Source: 'src/messages.rs', lines 36:4-36:48
+    Visibility: public -/
+@[global_simps, irreducible]
+def messages.extension_type.CERTIFICATE_AUTHORITIES : Std.U16 := 47#u16
+
+/-- [tls_client::messages::extension_type::OID_FILTERS]
+    Source: 'src/messages.rs', lines 37:4-37:36
+    Visibility: public -/
+@[global_simps, irreducible]
+def messages.extension_type.OID_FILTERS : Std.U16 := 48#u16
+
+/-- [tls_client::messages::extension_type::POST_HANDSHAKE_AUTH]
+    Source: 'src/messages.rs', lines 38:4-38:44
+    Visibility: public -/
+@[global_simps, irreducible]
+def messages.extension_type.POST_HANDSHAKE_AUTH : Std.U16 := 49#u16
+
+/-- [tls_client::messages::extension_type::SIGNATURE_ALGORITHMS_CERT]
+    Source: 'src/messages.rs', lines 39:4-39:50
+    Visibility: public -/
+@[global_simps, irreducible]
+def messages.extension_type.SIGNATURE_ALGORITHMS_CERT : Std.U16 := 50#u16
+
+/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::MessageKind}::clone]:
+    Source: 'src/messages.rs', lines 49:9-49:14
+    Visibility: public -/
+def messages.MessageKind.Insts.CoreCloneClone.clone
+  (self : messages.MessageKind) : Result messages.MessageKind := do
+  ok self
+
+/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::MessageKind}]
+    Source: 'src/messages.rs', lines 49:9-49:14 -/
+@[reducible]
+def messages.MessageKind.Insts.CoreCloneClone : core.clone.Clone
+  messages.MessageKind := {
+  clone := messages.MessageKind.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::MessageKind}]
+    Source: 'src/messages.rs', lines 49:16-49:20 -/
+@[reducible]
+def messages.MessageKind.Insts.CoreMarkerCopy : core.marker.Copy
+  messages.MessageKind := {
+  cloneInst := messages.MessageKind.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::marker::StructuralPartialEq for tls_client::messages::MessageKind}]
+    Source: 'src/messages.rs', lines 49:29-49:38 -/
+@[reducible]
+def messages.MessageKind.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq messages.MessageKind := {
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::cmp::Eq for tls_client::messages::MessageKind}]
+    Source: 'src/messages.rs', lines 49:40-49:42 -/
+@[reducible]
+impl_def messages.MessageKind.Insts.CoreCmpEq : core.cmp.Eq
+  messages.MessageKind := {
+  partialEqInst := messages.MessageKind.Insts.CoreCmpPartialEqMessageKind
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    messages.MessageKind.Insts.CoreCmpEq
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Extension}]
+    Source: 'src/messages.rs', lines 91:16-91:20 -/
+@[reducible]
+def messages.Extension.Insts.CoreMarkerCopy : core.marker.Copy
+  messages.Extension := {
+  cloneInst := messages.Extension.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::marker::StructuralPartialEq for tls_client::messages::Extension}]
+    Source: 'src/messages.rs', lines 91:29-91:38 -/
+@[reducible]
+def messages.Extension.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq messages.Extension := {
+}
+
+/-- [tls_client::messages::{impl core::cmp::PartialEq<tls_client::messages::Extension> for tls_client::messages::Extension}::eq]:
+    Source: 'src/messages.rs', lines 91:29-91:38
+    Visibility: public -/
+def messages.Extension.Insts.CoreCmpPartialEqExtension.eq
+  (self : messages.Extension) (other : messages.Extension) : Result Bool := do
+  if self.kind = other.kind
+  then if self.start = other.start
+       then ok (self.len = other.len)
+       else ok false
+  else ok false
+
+/-- Trait implementation: [tls_client::messages::{impl core::cmp::PartialEq<tls_client::messages::Extension> for tls_client::messages::Extension}]
+    Source: 'src/messages.rs', lines 91:29-91:38 -/
+@[reducible]
+impl_def messages.Extension.Insts.CoreCmpPartialEqExtension :
+  core.cmp.PartialEq messages.Extension messages.Extension := {
+  eq := messages.Extension.Insts.CoreCmpPartialEqExtension.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    messages.Extension.Insts.CoreCmpPartialEqExtension
+}
+
+/-- [tls_client::messages::{impl core::cmp::Eq for tls_client::messages::Extension}::assert_fields_are_eq]:
+    Source: 'src/messages.rs', lines 91:40-91:42
+    Visibility: public -/
+def messages.Extension.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : messages.Extension) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [tls_client::messages::{impl core::cmp::Eq for tls_client::messages::Extension}]
+    Source: 'src/messages.rs', lines 91:40-91:42 -/
+@[reducible]
+def messages.Extension.Insts.CoreCmpEq : core.cmp.Eq messages.Extension := {
+  partialEqInst := messages.Extension.Insts.CoreCmpPartialEqExtension
+  assert_fields_are_eq :=
+    messages.Extension.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Extensions<'a>}::clone]:
+    Source: 'src/messages.rs', lines 98:9-98:14
+    Visibility: public -/
+def messages.Extensions.Insts.CoreCloneClone.clone
+  (self : messages.Extensions) : Result messages.Extensions := do
+  ok self
+
+/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Extensions<'a>}]
+    Source: 'src/messages.rs', lines 98:9-98:14 -/
+@[reducible]
+def messages.Extensions.Insts.CoreCloneClone : core.clone.Clone
+  messages.Extensions := {
+  clone := messages.Extensions.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Extensions<'a>}]
+    Source: 'src/messages.rs', lines 98:16-98:20 -/
+@[reducible]
+def messages.Extensions.Insts.CoreMarkerCopy : core.marker.Copy
+  messages.Extensions := {
+  cloneInst := messages.Extensions.Insts.CoreCloneClone
+}
+
+/-- [tls_client::messages::{tls_client::messages::Extensions<'a>}::is_empty]:
+    Source: 'src/messages.rs', lines 110:4-112:5
+    Visibility: public -/
+def messages.Extensions.is_empty
+  (self : messages.Extensions) : Result Bool := do
+  ok (self.len = 0#usize)
+
+/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::ServerHello<'a>}::clone]:
+    Source: 'src/messages.rs', lines 273:9-273:14
+    Visibility: public -/
+def messages.ServerHello.Insts.CoreCloneClone.clone
+  (self : messages.ServerHello) : Result messages.ServerHello := do
+  ok self
+
+/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::ServerHello<'a>}]
+    Source: 'src/messages.rs', lines 273:9-273:14 -/
+@[reducible]
+def messages.ServerHello.Insts.CoreCloneClone : core.clone.Clone
+  messages.ServerHello := {
+  clone := messages.ServerHello.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::ServerHello<'a>}]
+    Source: 'src/messages.rs', lines 273:16-273:20 -/
+@[reducible]
+def messages.ServerHello.Insts.CoreMarkerCopy : core.marker.Copy
+  messages.ServerHello := {
+  cloneInst := messages.ServerHello.Insts.CoreCloneClone
+}
+
+/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::CertificateRequest<'a>}::clone]:
+    Source: 'src/messages.rs', lines 317:9-317:14
+    Visibility: public -/
+def messages.CertificateRequest.Insts.CoreCloneClone.clone
+  (self : messages.CertificateRequest) :
+  Result messages.CertificateRequest
+  := do
+  ok self
+
+/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::CertificateRequest<'a>}]
+    Source: 'src/messages.rs', lines 317:9-317:14 -/
+@[reducible]
+def messages.CertificateRequest.Insts.CoreCloneClone : core.clone.Clone
+  messages.CertificateRequest := {
+  clone := messages.CertificateRequest.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::CertificateRequest<'a>}]
+    Source: 'src/messages.rs', lines 317:16-317:20 -/
+@[reducible]
+def messages.CertificateRequest.Insts.CoreMarkerCopy : core.marker.Copy
+  messages.CertificateRequest := {
+  cloneInst := messages.CertificateRequest.Insts.CoreCloneClone
+}
+
+/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Spans}::clone]:
+    Source: 'src/messages.rs', lines 334:9-334:14
+    Visibility: public -/
+def messages.Spans.Insts.CoreCloneClone.clone
+  (self : messages.Spans) : Result messages.Spans := do
+  ok self
+
+/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Spans}]
+    Source: 'src/messages.rs', lines 334:9-334:14 -/
+@[reducible]
+def messages.Spans.Insts.CoreCloneClone : core.clone.Clone messages.Spans := {
+  clone := messages.Spans.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Spans}]
+    Source: 'src/messages.rs', lines 334:16-334:20 -/
+@[reducible]
+def messages.Spans.Insts.CoreMarkerCopy : core.marker.Copy messages.Spans := {
+  cloneInst := messages.Spans.Insts.CoreCloneClone
+}
+
+/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Chain<'a>}::clone]:
+    Source: 'src/messages.rs', lines 340:9-340:14
+    Visibility: public -/
+def messages.Chain.Insts.CoreCloneClone.clone
+  (self : messages.Chain) : Result messages.Chain := do
+  ok self
+
+/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Chain<'a>}]
+    Source: 'src/messages.rs', lines 340:9-340:14 -/
+@[reducible]
+def messages.Chain.Insts.CoreCloneClone : core.clone.Clone messages.Chain := {
+  clone := messages.Chain.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Chain<'a>}]
+    Source: 'src/messages.rs', lines 340:16-340:20 -/
+@[reducible]
+def messages.Chain.Insts.CoreMarkerCopy : core.marker.Copy messages.Chain := {
+  cloneInst := messages.Chain.Insts.CoreCloneClone
+}
+
+/-- [tls_client::messages::{tls_client::messages::Chain<'a>}::len]:
+    Source: 'src/messages.rs', lines 354:4-356:5
+    Visibility: public -/
+def messages.Chain.len (self : messages.Chain) : Result Std.Usize := do
+  ok self.spans.len
+
+/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Certificate<'a>}::clone]:
+    Source: 'src/messages.rs', lines 376:9-376:14
+    Visibility: public -/
+def messages.Certificate.Insts.CoreCloneClone.clone
+  (self : messages.Certificate) : Result messages.Certificate := do
+  ok self
+
+/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::Certificate<'a>}]
+    Source: 'src/messages.rs', lines 376:9-376:14 -/
+@[reducible]
+def messages.Certificate.Insts.CoreCloneClone : core.clone.Clone
+  messages.Certificate := {
+  clone := messages.Certificate.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::Certificate<'a>}]
+    Source: 'src/messages.rs', lines 376:16-376:20 -/
+@[reducible]
+def messages.Certificate.Insts.CoreMarkerCopy : core.marker.Copy
+  messages.Certificate := {
+  cloneInst := messages.Certificate.Insts.CoreCloneClone
+}
+
+/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::CertificateVerify<'a>}::clone]:
+    Source: 'src/messages.rs', lines 437:9-437:14
+    Visibility: public -/
+def messages.CertificateVerify.Insts.CoreCloneClone.clone
+  (self : messages.CertificateVerify) : Result messages.CertificateVerify := do
+  ok self
+
+/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::CertificateVerify<'a>}]
+    Source: 'src/messages.rs', lines 437:9-437:14 -/
+@[reducible]
+def messages.CertificateVerify.Insts.CoreCloneClone : core.clone.Clone
+  messages.CertificateVerify := {
+  clone := messages.CertificateVerify.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::CertificateVerify<'a>}]
+    Source: 'src/messages.rs', lines 437:16-437:20 -/
+@[reducible]
+def messages.CertificateVerify.Insts.CoreMarkerCopy : core.marker.Copy
+  messages.CertificateVerify := {
+  cloneInst := messages.CertificateVerify.Insts.CoreCloneClone
+}
+
+/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::KeyShareEntry<'a>}::clone]:
+    Source: 'src/messages.rs', lines 468:9-468:14
+    Visibility: public -/
+def messages.KeyShareEntry.Insts.CoreCloneClone.clone
+  (self : messages.KeyShareEntry) : Result messages.KeyShareEntry := do
+  ok self
+
+/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::KeyShareEntry<'a>}]
+    Source: 'src/messages.rs', lines 468:9-468:14 -/
+@[reducible]
+def messages.KeyShareEntry.Insts.CoreCloneClone : core.clone.Clone
+  messages.KeyShareEntry := {
+  clone := messages.KeyShareEntry.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::KeyShareEntry<'a>}]
+    Source: 'src/messages.rs', lines 468:16-468:20 -/
+@[reducible]
+def messages.KeyShareEntry.Insts.CoreMarkerCopy : core.marker.Copy
+  messages.KeyShareEntry := {
+  cloneInst := messages.KeyShareEntry.Insts.CoreCloneClone
+}
+
+/-- [tls_client::messages::{impl core::clone::Clone for tls_client::messages::ClientHelloFields<'a>}::clone]:
+    Source: 'src/messages.rs', lines 510:9-510:14
+    Visibility: public -/
+def messages.ClientHelloFields.Insts.CoreCloneClone.clone
+  (self : messages.ClientHelloFields) : Result messages.ClientHelloFields := do
+  ok self
+
+/-- Trait implementation: [tls_client::messages::{impl core::clone::Clone for tls_client::messages::ClientHelloFields<'a>}]
+    Source: 'src/messages.rs', lines 510:9-510:14 -/
+@[reducible]
+def messages.ClientHelloFields.Insts.CoreCloneClone : core.clone.Clone
+  messages.ClientHelloFields := {
+  clone := messages.ClientHelloFields.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::messages::{impl core::marker::Copy for tls_client::messages::ClientHelloFields<'a>}]
+    Source: 'src/messages.rs', lines 510:16-510:20 -/
+@[reducible]
+def messages.ClientHelloFields.Insts.CoreMarkerCopy : core.marker.Copy
+  messages.ClientHelloFields := {
+  cloneInst := messages.ClientHelloFields.Insts.CoreCloneClone
+}
+
+/-- [tls_client::messages::MAX_OFFERED_EXTENSIONS]
+    Source: 'src/messages.rs', lines 523:0-523:44
+    Visibility: public -/
+@[global_simps, irreducible]
+def messages.MAX_OFFERED_EXTENSIONS : Std.Usize := 7#usize
+
+/-- [tls_client::prf::MAX_LABEL]
+    Source: 'src/prf.rs', lines 10:0-10:32
+    Visibility: public -/
+@[global_simps, irreducible] def prf.MAX_LABEL : Std.Usize := 22#usize
+
+/-- [tls_client::prf::MAX_SEED]
+    Source: 'src/prf.rs', lines 11:0-11:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def prf.MAX_SEED : Result Std.Usize := 2#usize * prf.RANDOM_LEN
+
+/-- [tls_client::prf::MAX_PRF_OUTPUT]
+    Source: 'src/prf.rs', lines 12:0-12:50
+    Visibility: public -/
+@[global_simps, irreducible]
+def prf.MAX_PRF_OUTPUT : Result Std.Usize := do
+  let i ← 2#usize * 32#usize
+  let i1 ← 2#usize * 12#usize
+  i + i1
+
+/-- [tls_client::prf::MAX_PRF_BLOCKS]
+    Source: 'src/prf.rs', lines 13:0-13:69 -/
+@[global_simps, irreducible]
+def prf.MAX_PRF_BLOCKS : Result Std.Usize := do
+  let i ← prf.MAX_PRF_OUTPUT
+  core.num.Usize.div_ceil i 32#usize
+
+/-- [tls_client::prf::MAX_HASH_BLOCK]
+    Source: 'src/prf.rs', lines 14:0-14:45 -/
+@[global_simps, irreducible] def prf.MAX_HASH_BLOCK : Std.Usize := 128#usize
+
+/-- [tls_client::prf::block_len]:
+    Source: 'src/prf.rs', lines 28:0-33:1 -/
+def prf.block_len (alg : suite.HashAlg) : Result Std.Usize := do
+  match alg with
+  | suite.HashAlg.Sha256 => ok 64#usize
+  | suite.HashAlg.Sha384 => ok 128#usize
+
+/-- [tls_client::prf::keyed]: loop body 0:
+    Source: 'src/prf.rs', lines 84:4-89:5 -/
+@[rust_loop_body]
+def prf.keyed_loop.body
+  (padded : Array Std.U8 128#usize) (xor : Std.U8)
+  (pad : Array Std.U8 128#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 128#usize) × Std.Usize) (Array Std.U8
+    128#usize))
+  := do
+  if i < prf.MAX_HASH_BLOCK
+  then
+    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut pad)
+    let (o, get_mut_back) ←
+      core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice Std.U8) s
+        i
+    let s1 ← lift (Array.to_slice padded)
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) s1 i
+    let pad1 ←
+      match o with
+      | none => let s2 := get_mut_back none
+                ok (to_slice_mut_back s2)
+      | some _ =>
+        match o1 with
+        | none => let s2 := get_mut_back o
+                  ok (to_slice_mut_back s2)
+        | some b =>
+          do
+          let o2 ← lift (b ^^^ xor)
+          let s2 := get_mut_back (some o2)
+          ok (to_slice_mut_back s2)
+    let i1 ← i + 1#usize
+    ok (cont (pad1, i1))
+  else ok (done pad)
+
+/-- [tls_client::prf::keyed]: loop 0:
+    Source: 'src/prf.rs', lines 84:4-89:5 -/
+@[rust_loop]
+def prf.keyed_loop
+  (padded : Array Std.U8 128#usize) (pad : Array Std.U8 128#usize)
+  (xor : Std.U8) (i : Std.Usize) :
+  Result (Array Std.U8 128#usize)
+  := do
+  loop
+    (fun (pad1, i1) => prf.keyed_loop.body padded xor pad1 i1)
+    (pad, i)
+
+/-- [tls_client::prf::keyed]:
+    Source: 'src/prf.rs', lines 75:0-94:1 -/
+def prf.keyed
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (p : P) (alg : suite.HashAlg) (padded : Array Std.U8 128#usize)
+  (pad : Array Std.U8 128#usize) (xor : Std.U8) :
+  Result (Clause0_Hash × (Array Std.U8 128#usize))
+  := do
+  let pad1 ← prf.keyed_loop padded pad xor 0#usize
+  let state ← providerProviderInst.hash p alg
+  let s ← lift (Array.to_slice pad1)
+  let i ← prf.block_len alg
+  let (head, _) ← core.slice.Slice.split_at s i
+  let state1 ← providerProviderInst.TranscriptHashInst.update state head
+  ok (state1, pad1)
+
+/-- [tls_client::prf::{tls_client::prf::Hmac<H>}::new]:
+    Source: 'src/prf.rs', lines 41:4-60:5 -/
+def prf.Hmac.new
+  {H : Type _} {P : Type _} {Clause1_RecordKey : Type _} {Clause1_Ecdh :
+  Type _} {Clause1_Kem : Type _} (providerTranscriptHashInst :
+  provider.TranscriptHash H) (providerProviderInst : provider.Provider P H
+  Clause1_RecordKey Clause1_Ecdh Clause1_Kem) (p : P) (alg : suite.HashAlg)
+  (key : Slice Std.U8) :
+  Result (prf.Hmac H)
+  := do
+  let block ← prf.block_len alg
+  let padded := Array.repeat 128#usize 0#u8
+  let i := Slice.len key
+  let padded1 ←
+    if i > block
+    then
+      do
+      let long ← providerProviderInst.hash p alg
+      let long1 ← providerTranscriptHashInst.update long key
+      let digest := Array.repeat 48#usize 0#u8
+      let (n, digest1) ← providerTranscriptHashInst.current long1 digest
+      let (s, to_slice_mut_back) ← lift (Array.to_slice_mut padded)
+      let s1 ← lift (Array.to_slice digest1)
+      let o ←
+        core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice
+          Std.U8) s1 { «end» := n }
+      let s2 ← lift (Array.to_slice digest1)
+      let s3 ← lift (core.option.Option.unwrap_or o s2)
+      let (_, s4) ← codec.copy_prefix core.marker.CopyU8 s s3
+      let _ ←
+        Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+          U8.Insts.Ct_wipeWipePlain) digest1
+      ok (to_slice_mut_back s4)
+    else
+      do
+      let (s, to_slice_mut_back) ← lift (Array.to_slice_mut padded)
+      let (_, s1) ← codec.copy_prefix core.marker.CopyU8 s key
+      ok (to_slice_mut_back s1)
+  let pad := Array.repeat 128#usize 0#u8
+  let (inner, pad1) ← prf.keyed providerProviderInst p alg padded1 pad 54#u8
+  let (outer, pad2) ← prf.keyed providerProviderInst p alg padded1 pad1 92#u8
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) pad2
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) padded1
+  ok { inner, outer }
+
+/-- [tls_client::prf::{tls_client::prf::Hmac<H>}::sign]:
+    Source: 'src/prf.rs', lines 62:4-72:5 -/
+def prf.Hmac.sign
+  {H : Type _} (providerTranscriptHashInst : provider.TranscriptHash H)
+  (self : prf.Hmac H) (parts : Array (Slice Std.U8) 2#usize)
+  (out : Array Std.U8 48#usize) :
+  Result (Array Std.U8 48#usize)
+  := do
+  let inner ← providerTranscriptHashInst.corecloneCloneInst.clone self.inner
+  let s ← Array.index_usize parts 0#usize
+  let inner1 ← providerTranscriptHashInst.update inner s
+  let s1 ← Array.index_usize parts 1#usize
+  let inner2 ← providerTranscriptHashInst.update inner1 s1
+  let digest := Array.repeat 48#usize 0#u8
+  let (n, digest1) ← providerTranscriptHashInst.current inner2 digest
+  let outer ← providerTranscriptHashInst.corecloneCloneInst.clone self.outer
+  let s2 ← lift (Array.to_slice digest1)
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)
+      s2 { «end» := n }
+  let s3 ←
+    core.option.Option.unwrap_or_default (Shared0Slice.Insts.CoreDefaultDefault
+      Std.U8) o
+  let outer1 ← providerTranscriptHashInst.update outer s3
+  let (_, out1) ← providerTranscriptHashInst.current outer1 out
+  let _ ←
+    Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+      U8.Insts.Ct_wipeWipePlain) digest1
+  ok out1
+
+/-- [tls_client::prf::prf]: loop body 0:
+    Source: 'src/prf.rs', lines 138:4-153:5
+    Visibility: public -/
+@[rust_loop_body]
+def prf.prf_loop.body
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (ls : Slice Std.U8) (len : Std.Usize) (hmac : prf.Hmac Clause0_Hash)
+  (out : Slice Std.U8) (a : Array Std.U8 48#usize)
+  (block : Array Std.U8 48#usize) (done1 : Std.Usize) :
+  Result (ControlFlow ((Slice Std.U8) × (Array Std.U8 48#usize) × (Array
+    Std.U8 48#usize) × Std.Usize) ((Slice Std.U8) × (Array Std.U8 48#usize)
+    × (Array Std.U8 48#usize)))
+  := do
+  let i := Slice.len out
+  if done1 < i
+  then
+    let a1 ←
+      if done1 > 0#usize
+      then
+        do
+        let next := Array.repeat 48#usize 0#u8
+        let s ← lift (Array.to_slice a)
+        let (a_i, _) ← core.slice.Slice.split_at s len
+        let s1 ← lift (Array.to_slice (Std.Array.empty Std.U8))
+        prf.Hmac.sign providerProviderInst.TranscriptHashInst hmac
+          (Array.make 2#usize [ a_i, s1 ]) next
+      else ok a
+    let s ← lift (Array.to_slice a1)
+    let (a_i, _) ← core.slice.Slice.split_at s len
+    let block1 ←
+      prf.Hmac.sign providerProviderInst.TranscriptHashInst hmac
+        (Array.make 2#usize [ a_i, ls ]) block
+    let i1 := Slice.len out
+    let i2 ← i1 - done1
+    let take ← lift (core.cmp.impls.OrdUsize.min i2 len)
+    let ((s1, rest), split_at_mut_back) ←
+      core.slice.Slice.split_at_mut out done1
+    let ((chunk, s2), split_at_mut_back1) ←
+      core.slice.Slice.split_at_mut rest take
+    let s3 ← lift (Array.to_slice block1)
+    let («from», _) ← core.slice.Slice.split_at s3 take
+    let chunk1 ←
+      core.slice.Slice.copy_from_slice core.marker.CopyU8 chunk «from»
+    let done2 ← done1 + take
+    let rest1 := split_at_mut_back1 (chunk1, s2)
+    let out1 := split_at_mut_back (s1, rest1)
+    ok (cont (out1, a1, block1, done2))
+  else ok (done (out, a, block))
+
+/-- [tls_client::prf::prf]: loop 0:
+    Source: 'src/prf.rs', lines 138:4-153:5
+    Visibility: public -/
+@[rust_loop]
+def prf.prf_loop
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (out : Slice Std.U8) (ls : Slice Std.U8) (len : Std.Usize)
+  (hmac : prf.Hmac Clause0_Hash) (a : Array Std.U8 48#usize)
+  (block : Array Std.U8 48#usize) (done1 : Std.Usize) :
+  Result ((Slice Std.U8) × (Array Std.U8 48#usize) × (Array Std.U8 48#usize))
+  := do
+  loop
+    (fun (out1, a1, block1, done2) => prf.prf_loop.body providerProviderInst ls
+      len hmac out1 a1 block1 done2)
+    (out, a, block, done1)
+
+/-- [tls_client::prf::prf]:
+    Source: 'src/prf.rs', lines 109:0-158:1
+    Visibility: public -/
+def prf.prf
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (p : P) (alg : suite.HashAlg) (secret : Slice Std.U8) (label : Slice Std.U8)
+  (seed : Slice Std.U8) (out : Slice Std.U8) :
+  Result ((core.result.Result Unit prf.PrfError) × (Slice Std.U8))
+  := do
+  let i := Slice.len label
+  if i > prf.MAX_LABEL
+  then ok (core.result.Result.Err (), out)
+  else
+    let i1 := Slice.len seed
+    let i2 ← prf.MAX_SEED
+    if i1 > i2
+    then ok (core.result.Result.Err (), out)
+    else
+      let i3 := Slice.len out
+      let i4 ← prf.MAX_PRF_OUTPUT
+      if i3 > i4
+      then ok (core.result.Result.Err (), out)
+      else
+        let label_seed := Array.repeat 86#usize 0#u8
+        let (s, to_slice_mut_back) ← lift (Array.to_slice_mut label_seed)
+        let i5 := Slice.len label
+        let ((label_part, seed_part), split_at_mut_back) ←
+          core.slice.Slice.split_at_mut s i5
+        let label_part1 ←
+          core.slice.Slice.copy_from_slice core.marker.CopyU8 label_part label
+        let i6 := Slice.len seed
+        let ((seed_part1, s1), split_at_mut_back1) ←
+          core.slice.Slice.split_at_mut seed_part i6
+        let seed_part2 ←
+          core.slice.Slice.copy_from_slice core.marker.CopyU8 seed_part1 seed
+        let seed_part3 := split_at_mut_back1 (seed_part2, s1)
+        let s2 := split_at_mut_back (label_part1, seed_part3)
+        let label_seed1 := to_slice_mut_back s2
+        let s3 ← lift (Array.to_slice label_seed1)
+        let i7 := Slice.len label
+        let i8 := Slice.len seed
+        let i9 ← i7 + i8
+        let o ←
+          core.slice.Slice.get (core.slice.index.SliceIndexRangeToUsizeSlice
+            Std.U8) s3 { «end» := i9 }
+        let r ← core.option.Option.ok_or o ()
+        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+        match cf with
+        | core.ops.control_flow.ControlFlow.Continue val =>
+          let len ← suite.HashAlg.len alg
+          if len > suite.MAX_HASH_LEN
+          then ok (core.result.Result.Err (), out)
+          else
+            let hmac ←
+              prf.Hmac.new providerProviderInst.TranscriptHashInst
+                providerProviderInst p alg secret
+            let a := Array.repeat 48#usize 0#u8
+            let s4 ← lift (Array.to_slice (Std.Array.empty Std.U8))
+            let a1 ←
+              prf.Hmac.sign providerProviderInst.TranscriptHashInst hmac
+                (Array.make 2#usize [ val, s4 ]) a
+            let block := Array.repeat 48#usize 0#u8
+            let i10 := Slice.len out
+            let blocks ← core.num.Usize.div_ceil i10 len
+            let i11 ← prf.MAX_PRF_BLOCKS
+            massert (blocks <= i11)
+            let (out1, a2, block1) ←
+              prf.prf_loop providerProviderInst out val len hmac a1 block
+                0#usize
+            let _ ←
+              Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+                U8.Insts.Ct_wipeWipePlain) a2
+            let _ ←
+              Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+                U8.Insts.Ct_wipeWipePlain) block1
+            let _ ←
+              Array.Insts.Ct_wipeWipeWipe.wipe (ct_wipe.wipe.Wipe.Blanket
+                U8.Insts.Ct_wipeWipePlain) label_seed1
+            ok (core.result.Result.Ok (), out1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r1 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame prf.PrfError) residual
+          ok (r1, out)
+
+/-- [tls_client::prf::PrfProvider::prf]:
+    Source: 'src/prf.rs', lines 97:4-106:5
+    Visibility: public -/
+@[trait_default]
+def prf.PrfProvider.prf.default
+  {Self : Type _} {Clause0_Clause0_Hash : Type _} {Clause0_Clause0_RecordKey :
+  Type _} {Clause0_Clause0_Ecdh : Type _} {Clause0_Clause0_Kem : Type _}
+  (PrfProviderInst : prf.PrfProvider Self Clause0_Clause0_Hash
+  Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+  (self : Self) (alg : suite.HashAlg) (secret : Slice Std.U8)
+  (label : Slice Std.U8) (seed : Slice Std.U8) (out : Slice Std.U8) :
+  Result ((core.result.Result Unit prf.PrfError) × (Slice Std.U8))
+  := do
+  prf.prf PrfProviderInst.providerProviderInst self alg secret label seed out
+
+/-- [tls_client::record::{impl core::clone::Clone for tls_client::record::ContentType}::clone]:
+    Source: 'src/record.rs', lines 12:9-12:14
+    Visibility: public -/
+def record.ContentType.Insts.CoreCloneClone.clone
+  (self : record.ContentType) : Result record.ContentType := do
+  ok self
+
+/-- Trait implementation: [tls_client::record::{impl core::clone::Clone for tls_client::record::ContentType}]
+    Source: 'src/record.rs', lines 12:9-12:14 -/
+@[reducible]
+def record.ContentType.Insts.CoreCloneClone : core.clone.Clone
+  record.ContentType := {
+  clone := record.ContentType.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::record::{impl core::marker::Copy for tls_client::record::ContentType}]
+    Source: 'src/record.rs', lines 12:16-12:20 -/
+@[reducible]
+def record.ContentType.Insts.CoreMarkerCopy : core.marker.Copy
+  record.ContentType := {
+  cloneInst := record.ContentType.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [tls_client::record::{impl core::marker::StructuralPartialEq for tls_client::record::ContentType}]
+    Source: 'src/record.rs', lines 12:29-12:38 -/
+@[reducible]
+def record.ContentType.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq record.ContentType := {
+}
+
+/-- Trait implementation: [tls_client::record::{impl core::cmp::Eq for tls_client::record::ContentType}]
+    Source: 'src/record.rs', lines 12:40-12:42 -/
+@[reducible]
+impl_def record.ContentType.Insts.CoreCmpEq : core.cmp.Eq record.ContentType
+  := {
+  partialEqInst := record.ContentType.Insts.CoreCmpPartialEqContentType
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    record.ContentType.Insts.CoreCmpEq
+}
+
+/-- [tls_client::record::{impl core::clone::Clone for tls_client::record::Header}::clone]:
+    Source: 'src/record.rs', lines 41:9-41:14
+    Visibility: public -/
+def record.Header.Insts.CoreCloneClone.clone
+  (self : record.Header) : Result record.Header := do
+  ok self
+
+/-- Trait implementation: [tls_client::record::{impl core::clone::Clone for tls_client::record::Header}]
+    Source: 'src/record.rs', lines 41:9-41:14 -/
+@[reducible]
+def record.Header.Insts.CoreCloneClone : core.clone.Clone record.Header := {
+  clone := record.Header.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::record::{impl core::marker::Copy for tls_client::record::Header}]
+    Source: 'src/record.rs', lines 41:16-41:20 -/
+@[reducible]
+def record.Header.Insts.CoreMarkerCopy : core.marker.Copy record.Header := {
+  cloneInst := record.Header.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [tls_client::record::{impl core::marker::StructuralPartialEq for tls_client::record::Header}]
+    Source: 'src/record.rs', lines 41:29-41:38 -/
+@[reducible]
+def record.Header.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq record.Header := {
+}
+
+/-- [tls_client::record::{impl core::cmp::PartialEq<tls_client::record::Header> for tls_client::record::Header}::eq]:
+    Source: 'src/record.rs', lines 41:29-41:38
+    Visibility: public -/
+def record.Header.Insts.CoreCmpPartialEqHeader.eq
+  (self : record.Header) (other : record.Header) : Result Bool := do
+  if self.content_type = other.content_type
+  then
+    if self.version = other.version
+    then ok (self.len = other.len)
+    else ok false
+  else ok false
+
+/-- Trait implementation: [tls_client::record::{impl core::cmp::PartialEq<tls_client::record::Header> for tls_client::record::Header}]
+    Source: 'src/record.rs', lines 41:29-41:38 -/
+@[reducible]
+impl_def record.Header.Insts.CoreCmpPartialEqHeader : core.cmp.PartialEq
+  record.Header record.Header := {
+  eq := record.Header.Insts.CoreCmpPartialEqHeader.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    record.Header.Insts.CoreCmpPartialEqHeader
+}
+
+/-- [tls_client::record::{impl core::cmp::Eq for tls_client::record::Header}::assert_fields_are_eq]:
+    Source: 'src/record.rs', lines 41:40-41:42
+    Visibility: public -/
+def record.Header.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : record.Header) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [tls_client::record::{impl core::cmp::Eq for tls_client::record::Header}]
+    Source: 'src/record.rs', lines 41:40-41:42 -/
+@[reducible]
+def record.Header.Insts.CoreCmpEq : core.cmp.Eq record.Header := {
+  partialEqInst := record.Header.Insts.CoreCmpPartialEqHeader
+  assert_fields_are_eq := record.Header.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- Trait implementation: [tls_client::record::{impl core::ops::drop::Drop for tls_client::record::Protection<K>}]
+    Source: 'src/record.rs', lines 144:0-148:1 -/
+@[reducible]
+def record.Protection.Insts.CoreOpsDropDrop {K : Type _} (providerRecordKeyInst
+  : provider.RecordKey K) : core.ops.drop.Drop (record.Protection K) := {
+  drop := record.Protection.Insts.CoreOpsDropDrop.drop providerRecordKeyInst
+}
+
+/-- [tls_client::record::{tls_client::record::Protection<K>}::at_sequence]:
+    Source: 'src/record.rs', lines 172:4-175:5
+    Visibility: public -/
+def record.Protection.at_sequence
+  {K : Type _} (providerRecordKeyInst : provider.RecordKey K)
+  (self : record.Protection K) (seq : Std.U64) :
+  Result (record.Protection K)
+  := do
+  ok { self with seq }
+
+/-- [tls_client::roots::applied::MOZILLA_APPLIED]
+    Source: 'src/roots/applied.rs', lines 10:0-53:3
+    Visibility: public -/
+@[global_simps, irreducible]
+def roots.applied.MOZILLA_APPLIED : Array roots.applied.Applied 1#usize :=
+  let s :=
+    Array.to_slice
+      (Array.make 213#usize [
+        48#u8, 129#u8, 210#u8, 49#u8, 11#u8, 48#u8, 9#u8, 6#u8, 3#u8, 85#u8,
+        4#u8, 6#u8, 19#u8, 2#u8, 84#u8, 82#u8, 49#u8, 24#u8, 48#u8, 22#u8,
+        6#u8, 3#u8, 85#u8, 4#u8, 7#u8, 19#u8, 15#u8, 71#u8, 101#u8, 98#u8,
+        122#u8, 101#u8, 32#u8, 45#u8, 32#u8, 75#u8, 111#u8, 99#u8, 97#u8,
+        101#u8, 108#u8, 105#u8, 49#u8, 66#u8, 48#u8, 64#u8, 6#u8, 3#u8, 85#u8,
+        4#u8, 10#u8, 19#u8, 57#u8, 84#u8, 117#u8, 114#u8, 107#u8, 105#u8,
+        121#u8, 101#u8, 32#u8, 66#u8, 105#u8, 108#u8, 105#u8, 109#u8, 115#u8,
+        101#u8, 108#u8, 32#u8, 118#u8, 101#u8, 32#u8, 84#u8, 101#u8, 107#u8,
+        110#u8, 111#u8, 108#u8, 111#u8, 106#u8, 105#u8, 107#u8, 32#u8, 65#u8,
+        114#u8, 97#u8, 115#u8, 116#u8, 105#u8, 114#u8, 109#u8, 97#u8, 32#u8,
+        75#u8, 117#u8, 114#u8, 117#u8, 109#u8, 117#u8, 32#u8, 45#u8, 32#u8,
+        84#u8, 85#u8, 66#u8, 73#u8, 84#u8, 65#u8, 75#u8, 49#u8, 45#u8, 48#u8,
+        43#u8, 6#u8, 3#u8, 85#u8, 4#u8, 11#u8, 19#u8, 36#u8, 75#u8, 97#u8,
+        109#u8, 117#u8, 32#u8, 83#u8, 101#u8, 114#u8, 116#u8, 105#u8, 102#u8,
+        105#u8, 107#u8, 97#u8, 115#u8, 121#u8, 111#u8, 110#u8, 32#u8, 77#u8,
+        101#u8, 114#u8, 107#u8, 101#u8, 122#u8, 105#u8, 32#u8, 45#u8, 32#u8,
+        75#u8, 97#u8, 109#u8, 117#u8, 32#u8, 83#u8, 77#u8, 49#u8, 54#u8, 48#u8,
+        52#u8, 6#u8, 3#u8, 85#u8, 4#u8, 3#u8, 19#u8, 45#u8, 84#u8, 85#u8,
+        66#u8, 73#u8, 84#u8, 65#u8, 75#u8, 32#u8, 75#u8, 97#u8, 109#u8, 117#u8,
+        32#u8, 83#u8, 77#u8, 32#u8, 83#u8, 83#u8, 76#u8, 32#u8, 75#u8, 111#u8,
+        107#u8, 32#u8, 83#u8, 101#u8, 114#u8, 116#u8, 105#u8, 102#u8, 105#u8,
+        107#u8, 97#u8, 115#u8, 105#u8, 32#u8, 45#u8, 32#u8, 83#u8, 117#u8,
+        114#u8, 117#u8, 109#u8, 32#u8, 49#u8
+        ])
+  let s1 :=
+    Array.to_slice
+      (Array.make 294#usize [
+        48#u8, 130#u8, 1#u8, 34#u8, 48#u8, 13#u8, 6#u8, 9#u8, 42#u8, 134#u8,
+        72#u8, 134#u8, 247#u8, 13#u8, 1#u8, 1#u8, 1#u8, 5#u8, 0#u8, 3#u8,
+        130#u8, 1#u8, 15#u8, 0#u8, 48#u8, 130#u8, 1#u8, 10#u8, 2#u8, 130#u8,
+        1#u8, 1#u8, 0#u8, 175#u8, 117#u8, 48#u8, 51#u8, 170#u8, 187#u8, 107#u8,
+        211#u8, 153#u8, 44#u8, 18#u8, 55#u8, 132#u8, 217#u8, 141#u8, 123#u8,
+        151#u8, 128#u8, 211#u8, 110#u8, 231#u8, 255#u8, 155#u8, 80#u8, 149#u8,
+        62#u8, 144#u8, 149#u8, 86#u8, 66#u8, 215#u8, 25#u8, 124#u8, 38#u8,
+        132#u8, 141#u8, 146#u8, 250#u8, 1#u8, 29#u8, 58#u8, 15#u8, 226#u8,
+        100#u8, 56#u8, 183#u8, 140#u8, 188#u8, 232#u8, 136#u8, 249#u8, 139#u8,
+        36#u8, 171#u8, 46#u8, 163#u8, 245#u8, 55#u8, 228#u8, 64#u8, 142#u8,
+        24#u8, 37#u8, 121#u8, 131#u8, 117#u8, 31#u8, 59#u8, 255#u8, 108#u8,
+        168#u8, 197#u8, 198#u8, 86#u8, 248#u8, 180#u8, 237#u8, 138#u8, 68#u8,
+        163#u8, 171#u8, 108#u8, 76#u8, 252#u8, 29#u8, 208#u8, 220#u8, 239#u8,
+        104#u8, 189#u8, 207#u8, 228#u8, 170#u8, 206#u8, 240#u8, 85#u8, 247#u8,
+        162#u8, 52#u8, 212#u8, 131#u8, 107#u8, 55#u8, 124#u8, 28#u8, 194#u8,
+        254#u8, 181#u8, 3#u8, 236#u8, 87#u8, 206#u8, 188#u8, 180#u8, 181#u8,
+        197#u8, 237#u8, 0#u8, 15#u8, 83#u8, 55#u8, 42#u8, 77#u8, 244#u8, 79#u8,
+        12#u8, 131#u8, 251#u8, 134#u8, 207#u8, 203#u8, 254#u8, 140#u8, 78#u8,
+        189#u8, 135#u8, 249#u8, 167#u8, 139#u8, 33#u8, 87#u8, 156#u8, 122#u8,
+        223#u8, 3#u8, 103#u8, 137#u8, 44#u8, 157#u8, 151#u8, 97#u8, 167#u8,
+        16#u8, 184#u8, 85#u8, 144#u8, 127#u8, 14#u8, 45#u8, 39#u8, 56#u8,
+        116#u8, 223#u8, 231#u8, 253#u8, 218#u8, 78#u8, 18#u8, 227#u8, 77#u8,
+        21#u8, 34#u8, 2#u8, 200#u8, 224#u8, 224#u8, 252#u8, 15#u8, 173#u8,
+        138#u8, 215#u8, 201#u8, 84#u8, 80#u8, 204#u8, 59#u8, 15#u8, 202#u8,
+        22#u8, 128#u8, 132#u8, 208#u8, 81#u8, 86#u8, 195#u8, 142#u8, 86#u8,
+        127#u8, 137#u8, 34#u8, 51#u8, 47#u8, 230#u8, 133#u8, 10#u8, 189#u8,
+        165#u8, 168#u8, 27#u8, 54#u8, 222#u8, 211#u8, 220#u8, 44#u8, 109#u8,
+        59#u8, 199#u8, 19#u8, 189#u8, 89#u8, 35#u8, 44#u8, 230#u8, 229#u8,
+        164#u8, 247#u8, 216#u8, 11#u8, 237#u8, 234#u8, 144#u8, 64#u8, 68#u8,
+        168#u8, 149#u8, 187#u8, 147#u8, 213#u8, 208#u8, 128#u8, 52#u8, 182#u8,
+        70#u8, 120#u8, 14#u8, 31#u8, 0#u8, 147#u8, 70#u8, 225#u8, 238#u8,
+        233#u8, 249#u8, 236#u8, 79#u8, 23#u8, 2#u8, 3#u8, 1#u8, 0#u8, 1#u8
+        ])
+  let s2 :=
+    Array.to_slice
+      (Array.make 11#usize [
+        48#u8, 9#u8, 160#u8, 7#u8, 48#u8, 5#u8, 130#u8, 3#u8, 46#u8, 116#u8,
+        114#u8
+        ])
+  Array.make 1#usize [
+    ({ subject := s, spki := s1, constraints := s2 } : roots.applied.Applied)
+    ]
+
+/-- [tls_client::roots::applied::{impl x509_verify::scan::Test for tls_client::roots::applied::Holds<'_0, '_1>}::at]:
+    Source: 'src/roots/applied.rs', lines 62:4-65:5
+    Visibility: public -/
+def roots.applied.Holds.Insts.X509_verifyScanTest.at
+  (self : roots.applied.Holds) (i : Std.Usize) : Result Bool := do
+  let a ← Array.index_usize roots.applied.MOZILLA_APPLIED i
+  let b ←
+    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a.subject
+      self.tbs.subject.encoding
+  if b
+  then
+    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a.spki
+      self.tbs.spki.encoding
+  else ok false
+
+/-- Trait implementation: [tls_client::roots::applied::{impl x509_verify::scan::Test for tls_client::roots::applied::Holds<'_0, '_1>}]
+    Source: 'src/roots/applied.rs', lines 57:0-66:1 -/
+@[reducible]
+def roots.applied.Holds.Insts.X509_verifyScanTest : x509_verify.scan.Test
+  roots.applied.Holds := {
+  «at» := roots.applied.Holds.Insts.X509_verifyScanTest.at
+}
+
+/-- [tls_client::roots::applied::applied_constraints]:
+    Source: 'src/roots/applied.rs', lines 72:0-75:1
+    Visibility: public -/
+def roots.applied.applied_constraints
+  (certificate : x509_verify.cert.Certificate) :
+  Result (Option (Slice Std.U8))
+  := do
+  let s ← lift (Array.to_slice roots.applied.MOZILLA_APPLIED)
+  let i := Slice.len s
+  let o ←
+    x509_verify.scan.position roots.applied.Holds.Insts.X509_verifyScanTest
+      certificate i
+  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let a ← Array.index_usize roots.applied.MOZILLA_APPLIED val
+    ok (some a.constraints)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+      (Slice Std.U8) residual
+
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::prepared]:
+    Source: 'src/roots.rs', lines 38:4-53:5
+    Visibility: public -/
+def roots.Root.prepared
+  (der : Slice Std.U8) (rdns : Slice Std.U8) (subject : Slice Std.U8)
+  (applied : Option (Slice Std.U8)) :
+  Result roots.Root
+  := do
+  match applied with
+  | none =>
+    ok
+      {
+        der := (roots.Octets.Borrowed der),
+        rdns := (roots.Octets.Borrowed rdns),
+        subject := (roots.Octets.Borrowed subject),
+        applied := none
+      }
+  | some applied1 =>
+    ok
+      {
+        der := (roots.Octets.Borrowed der),
+        rdns := (roots.Octets.Borrowed rdns),
+        subject := (roots.Octets.Borrowed subject),
+        applied := (some (roots.Octets.Borrowed applied1))
+      }
+
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::der]:
+    Source: 'src/roots.rs', lines 56:4-58:5
+    Visibility: public -/
+def roots.Root.impl.der (self : roots.Root) : Result (Slice Std.U8) := do
+  roots.octets self.der
+
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::rdns]:
+    Source: 'src/roots.rs', lines 61:4-63:5
+    Visibility: public -/
+def roots.Root.impl.rdns (self : roots.Root) : Result (Slice Std.U8) := do
+  roots.octets self.rdns
+
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::subject]:
+    Source: 'src/roots.rs', lines 66:4-68:5
+    Visibility: public -/
+def roots.Root.impl.subject (self : roots.Root) : Result (Slice Std.U8) := do
+  roots.octets self.subject
+
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::applied]:
+    Source: 'src/roots.rs', lines 71:4-76:5
+    Visibility: public -/
+def roots.Root.impl.applied
+  (self : roots.Root) : Result (Option (Slice Std.U8)) := do
+  match self.applied with
+  | none => ok none
+  | some applied => let s ← roots.octets applied
+                    ok (some s)
+
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::name]:
+    Source: 'src/roots.rs', lines 78:4-83:5 -/
+def roots.Root.name (self : roots.Root) : Result x509_verify.cert.Name := do
+  let s ← roots.octets self.rdns
+  let s1 ← roots.octets self.subject
+  ok { rdns := s, encoding := s1 }
+
+/-- [tls_client::roots::{tls_client::roots::Root<'a>}::anchor]:
+    Source: 'src/roots.rs', lines 85:4-92:5 -/
+def roots.Root.anchor
+  (self : roots.Root) :
+  Result (core.result.Result x509_verify.path.TrustAnchor
+    x509_verify.error.Error)
+  := do
+  let s ← roots.octets self.der
+  let r ← x509_verify.cert.Certificate.decode s
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
-  | core.ops.control_flow.ControlFlow.Continue _ =>
-    let (r1, self1) ←
-      tls12.connection.Connection12.pieces prfPrfProviderInst
-        (handshake.Env.Insts.Tls_clientConnectionOnPieceConnection12
-        prfPrfProviderInst verifyAuthenticatorInst) self env data
-    match r1 with
-    | core.result.Result.Ok _ => ok (r1, self1)
-    | core.result.Result.Err e =>
-      let (e1, self2) ←
-        tls12.connection.Connection12.fail
-          prfPrfProviderInst.providerProviderInst self1 e
-      ok (core.result.Result.Err e1, self2)
+  | core.ops.control_flow.ControlFlow.Continue c =>
+    let r1 ← x509_verify.path.TrustAnchor.from_certificate c
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue ta =>
+      match self.applied with
+      | none => ok (core.result.Result.Ok ta)
+      | some applied =>
+        let s1 ← roots.octets applied
+        let r2 ← x509_verify.extensions.NameConstraints.decode s1
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue nc =>
+          let ta1 ←
+            x509_verify.path.TrustAnchor.with_applied_constraints ta nc
+          ok (core.result.Result.Ok ta1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            x509_verify.path.TrustAnchor (core.convert.FromSame
+            x509_verify.error.Error) residual
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        x509_verify.path.TrustAnchor (core.convert.FromSame
+        x509_verify.error.Error) residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      x509_verify.path.TrustAnchor (core.convert.FromSame
+      x509_verify.error.Error) residual
+
+/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::new]:
+    Source: 'src/roots.rs', lines 110:4-115:5
+    Visibility: public -/
+def roots.RootStore.new : Result roots.RootStore := do
+  let s ← lift (Array.to_slice (Std.Array.empty roots.Root))
+  ok { prepared := s, list := (alloc.vec.Vec.new roots.Root) }
+
+/-- [tls_client::roots::{impl core::default::Default for tls_client::roots::RootStore<'_0>}::default]:
+    Source: 'src/roots.rs', lines 103:4-105:5
+    Visibility: public -/
+def roots.RootStore.Insts.CoreDefaultDefault.default
+  : Result roots.RootStore := do
+  roots.RootStore.new
+
+/-- Trait implementation: [tls_client::roots::{impl core::default::Default for tls_client::roots::RootStore<'_0>}]
+    Source: 'src/roots.rs', lines 102:0-106:1 -/
+@[reducible]
+def roots.RootStore.Insts.CoreDefaultDefault : core.default.Default
+  roots.RootStore := {
+  default := roots.RootStore.Insts.CoreDefaultDefault.default
+}
+
+/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::prepared]:
+    Source: 'src/roots.rs', lines 118:4-123:5
+    Visibility: public -/
+def roots.RootStore.impl.prepared
+  (table : Slice roots.Root) : Result roots.RootStore := do
+  ok { prepared := table, list := (alloc.vec.Vec.new roots.Root) }
+
+/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::add]:
+    Source: 'src/roots.rs', lines 125:4-146:5
+    Visibility: public -/
+def roots.RootStore.add
+  (self : roots.RootStore) (der : alloc.vec.Vec Std.U8) :
+  Result ((core.result.Result Unit x509_verify.error.Error) × roots.RootStore)
+  := do
+  let s := alloc.vec.Vec.deref der
+  let r ← x509_verify.cert.Certificate.decode s
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue c =>
+    let r1 ← x509_verify.path.TrustAnchor.from_certificate c
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let o ← roots.applied.applied_constraints c
+      match o with
+      | none =>
+        let rdns ←
+          alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.rdns
+        let subject ←
+          alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.encoding
+        let v ←
+          alloc.vec.Vec.push self.list
+            ({
+               der := (roots.Octets.Owned der),
+               rdns := (roots.Octets.Owned rdns),
+               subject := (roots.Octets.Owned subject),
+               applied := none
+             } : roots.Root)
+        ok (core.result.Result.Ok (), { self with list := v })
+      | some constraints =>
+        let r2 ← x509_verify.extensions.NameConstraints.decode constraints
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let rdns ←
+            alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.rdns
+          let subject ←
+            alloc.slice.Slice.to_vec core.clone.CloneU8 c.tbs.subject.encoding
+          let v ←
+            alloc.vec.Vec.push self.list
+              ({
+                 der := (roots.Octets.Owned der),
+                 rdns := (roots.Octets.Owned rdns),
+                 subject := (roots.Octets.Owned subject),
+                 applied := (some (roots.Octets.Borrowed constraints))
+               } : roots.Root)
+          ok (core.result.Result.Ok (), { self with list := v })
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r3 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame x509_verify.error.Error) residual
+          ok (r3, self)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame x509_verify.error.Error) residual
+      ok (r2, self)
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r1 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        Std.Usize (core.convert.FromSame error.Error) residual
+        Unit (core.convert.FromSame x509_verify.error.Error) residual
     ok (r1, self)
 
-/-- [tls_client::tls12::{tls_client::tls12::CipherSuite12}::ALL]
-    Source: 'src/tls12.rs', lines 32:4-39:6
+/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::prepared_roots]:
+    Source: 'src/roots.rs', lines 149:4-151:5
+    Visibility: public -/
+def roots.RootStore.prepared_roots
+  (self : roots.RootStore) : Result (Slice roots.Root) := do
+  ok self.prepared
+
+/-- [tls_client::roots::{tls_client::roots::RootStore<'a>}::added_roots]:
+    Source: 'src/roots.rs', lines 154:4-156:5
+    Visibility: public -/
+def roots.RootStore.added_roots
+  (self : roots.RootStore) : Result (Slice roots.Root) := do
+  ok (alloc.vec.Vec.deref self.list)
+
+/-- [tls_client::roots::{impl x509_verify::scan::Step<tls_client::roots::Issuers<'a>> for tls_client::roots::Intermediates<'_1, 'a>}::at]:
+    Source: 'src/roots.rs', lines 171:4-177:5
+    Visibility: public -/
+def roots.Intermediates.Insts.X509_verifyScanStepIssuers.at
+  (self : roots.Intermediates) (i : Std.Usize) (issuers : roots.Issuers) :
+  Result ((core.result.Result Unit x509_verify.error.Error) × roots.Issuers)
+  := do
+  let s ← Slice.index_usize self i
+  let r ← x509_verify.cert.Certificate.decode s
+  match r with
+  | core.result.Result.Ok c =>
+    let a ← Array.update issuers.names issuers.len c.tbs.issuer
+    let i1 ← issuers.len + 1#usize
+    ok (core.result.Result.Ok (), { names := a, len := i1 })
+  | core.result.Result.Err _ => ok (core.result.Result.Ok (), issuers)
+
+/-- Trait implementation: [tls_client::roots::{impl x509_verify::scan::Step<tls_client::roots::Issuers<'a>> for tls_client::roots::Intermediates<'_1, 'a>}]
+    Source: 'src/roots.rs', lines 166:0-178:1 -/
+@[reducible]
+def roots.Intermediates.Insts.X509_verifyScanStepIssuers :
+  x509_verify.scan.Step roots.Intermediates roots.Issuers := {
+  «at» := roots.Intermediates.Insts.X509_verifyScanStepIssuers.at
+}
+
+/-- [tls_client::roots::{impl x509_verify::scan::Test for tls_client::roots::Named<'_0, '_1, '_2>}::at]:
+    Source: 'src/roots.rs', lines 190:4-192:5
+    Visibility: public -/
+def roots.Named.Insts.X509_verifyScanTest.at
+  (self : roots.Named) (i : Std.Usize) : Result Bool := do
+  let n ← Array.index_usize self.issuers.names i
+  x509_verify.names.Name.matches self.subject n
+
+/-- Trait implementation: [tls_client::roots::{impl x509_verify::scan::Test for tls_client::roots::Named<'_0, '_1, '_2>}]
+    Source: 'src/roots.rs', lines 185:0-193:1 -/
+@[reducible]
+def roots.Named.Insts.X509_verifyScanTest : x509_verify.scan.Test roots.Named
+  := {
+  «at» := roots.Named.Insts.X509_verifyScanTest.at
+}
+
+/-- [tls_client::roots::{impl x509_verify::scan::Step<alloc::vec::Vec<x509_verify::path::TrustAnchor<'r>>> for tls_client::roots::Reach<'r, '_1, '_2>}::at]:
+    Source: 'src/roots.rs', lines 205:4-215:5
+    Visibility: public -/
+def roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor.at
+  (self : roots.Reach) (i : Std.Usize)
+  (anchors : alloc.vec.Vec x509_verify.path.TrustAnchor) :
+  Result ((core.result.Result Unit x509_verify.error.Error) × (alloc.vec.Vec
+    x509_verify.path.TrustAnchor))
+  := do
+  let r ← Slice.index_usize self.trusted i
+  let n ← roots.Root.name r
+  let o ←
+    x509_verify.scan.position roots.Named.Insts.X509_verifyScanTest
+      { issuers := self.issuers, subject := n } self.issuers.len
+  let b := core.option.Option.is_some o
+  if b
+  then
+    let r1 ← roots.Root.anchor r
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue ta =>
+      let anchors1 ← alloc.vec.Vec.push anchors ta
+      ok (core.result.Result.Ok (), anchors1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame x509_verify.error.Error) residual
+      ok (r2, anchors)
+  else ok (core.result.Result.Ok (), anchors)
+
+/-- Trait implementation: [tls_client::roots::{impl x509_verify::scan::Step<alloc::vec::Vec<x509_verify::path::TrustAnchor<'r>>> for tls_client::roots::Reach<'r, '_1, '_2>}]
+    Source: 'src/roots.rs', lines 200:0-216:1 -/
+@[reducible]
+def roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor : x509_verify.scan.Step
+  roots.Reach (alloc.vec.Vec x509_verify.path.TrustAnchor) := {
+  «at» := roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor.at
+}
+
+/-- [tls_client::roots::{impl tls_client::verify::ServerVerifier for tls_client::roots::RootStore<'_0>}::verify_chain]:
+    Source: 'src/roots.rs', lines 219:4-253:5
+    Visibility: public -/
+def roots.RootStore.Insts.Tls_clientVerifyServerVerifier.verify_chain
+  {V : Type _} (x509_verifysignatureVerifierInst :
+  x509_verify.signature.Verifier V) (self : roots.RootStore) (verifier : V)
+  (end_entity : Slice Std.U8) (intermediates : Slice (Slice Std.U8))
+  (server : x509_verify.path.ReferenceId) (now : x509_verify.der.DateTime) :
+  Result (core.result.Result Unit x509_verify.error.Error)
+  := do
+  let i := Slice.len intermediates
+  if i >= messages.MAX_CERTIFICATES
+  then ok (core.result.Result.Err x509_verify.error.Error.PathBudget)
+  else
+    let r ← x509_verify.cert.Certificate.decode end_entity
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue c =>
+      let a := Array.repeat 17#usize c.tbs.issuer
+      let i1 := Slice.len intermediates
+      let (r1, issuers) ←
+        x509_verify.scan.each
+          roots.Intermediates.Insts.X509_verifyScanStepIssuers intermediates
+          0#usize i1 { names := a, len := 1#usize }
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let i2 := Slice.len self.prepared
+        let (r2, anchors) ←
+          x509_verify.scan.each
+            roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor
+            { trusted := self.prepared, issuers } 0#usize i2 (alloc.vec.Vec.new
+            x509_verify.path.TrustAnchor)
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let s := alloc.vec.Vec.deref self.list
+          let i3 := alloc.vec.Vec.len self.list
+          let (r3, anchors1) ←
+            x509_verify.scan.each
+              roots.Reach.Insts.X509_verifyScanStepVecTrustAnchor
+              { trusted := s, issuers } 0#usize i3 anchors
+          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+          match cf3 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            let s1 := alloc.vec.Vec.deref anchors1
+            x509_verify.path.verify_server x509_verifysignatureVerifierInst
+              verifier s1 end_entity intermediates now server
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame x509_verify.error.Error) residual
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame x509_verify.error.Error) residual
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame x509_verify.error.Error) residual
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame x509_verify.error.Error) residual
+
+/-- Trait implementation: [tls_client::roots::{impl tls_client::verify::ServerVerifier for tls_client::roots::RootStore<'_0>}]
+    Source: 'src/roots.rs', lines 218:0-254:1 -/
+@[reducible]
+def roots.RootStore.Insts.Tls_clientVerifyServerVerifier :
+  verify.ServerVerifier roots.RootStore := {
+  verify_chain := fun {V : Type} (x509_verifysignatureVerifierInst :
+    x509_verify.signature.Verifier V) =>
+    roots.RootStore.Insts.Tls_clientVerifyServerVerifier.verify_chain
+    x509_verifysignatureVerifierInst
+}
+
+/-- [tls_client::schedule::MAX_HKDF_LABEL]
+    Source: 'src/schedule.rs', lines 8:0-8:56
     Visibility: public -/
 @[global_simps, irreducible]
-def tls12.CipherSuite12.ALL : Array tls12.CipherSuite12 6#usize :=
-  Array.make 6#usize [
-    tls12.CipherSuite12.EcdheEcdsaAes256GcmSha384,
-    tls12.CipherSuite12.EcdheEcdsaAes128GcmSha256,
-    tls12.CipherSuite12.EcdheEcdsaChaCha20Poly1305Sha256,
-    tls12.CipherSuite12.EcdheRsaAes256GcmSha384,
-    tls12.CipherSuite12.EcdheRsaAes128GcmSha256,
-    tls12.CipherSuite12.EcdheRsaChaCha20Poly1305Sha256
+def schedule.MAX_HKDF_LABEL : Result Std.Usize := do
+  let i ← 2#usize + 1#usize
+  let i1 ← i + 255#usize
+  let i2 ← i1 + 1#usize
+  i2 + 255#usize
+
+/-- [tls_client::schedule::{impl core::clone::Clone for tls_client::schedule::Secret}::clone]:
+    Source: 'src/schedule.rs', lines 11:9-11:14
+    Visibility: public -/
+def schedule.Secret.Insts.CoreCloneClone.clone
+  (self : schedule.Secret) : Result schedule.Secret := do
+  let a ← core.array.CloneArray.clone core.clone.CloneU8 self.bytes
+  let i ← lift (core.clone.impls.CloneUsize.clone self.len)
+  ok { bytes := a, len := i }
+
+/-- Trait implementation: [tls_client::schedule::{impl core::clone::Clone for tls_client::schedule::Secret}]
+    Source: 'src/schedule.rs', lines 11:9-11:14 -/
+@[reducible]
+def schedule.Secret.Insts.CoreCloneClone : core.clone.Clone schedule.Secret
+  := {
+  clone := schedule.Secret.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::schedule::{impl core::marker::StructuralPartialEq for tls_client::schedule::Secret}]
+    Source: 'src/schedule.rs', lines 11:16-11:25 -/
+@[reducible]
+def schedule.Secret.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq schedule.Secret := {
+}
+
+/-- [tls_client::schedule::{impl core::cmp::PartialEq<tls_client::schedule::Secret> for tls_client::schedule::Secret}::eq]:
+    Source: 'src/schedule.rs', lines 11:16-11:25
+    Visibility: public -/
+def schedule.Secret.Insts.CoreCmpPartialEqSecret.eq
+  (self : schedule.Secret) (other : schedule.Secret) : Result Bool := do
+  let b ←
+    core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 self.bytes
+      other.bytes
+  if b
+  then ok (self.len = other.len)
+  else ok false
+
+/-- Trait implementation: [tls_client::schedule::{impl core::cmp::PartialEq<tls_client::schedule::Secret> for tls_client::schedule::Secret}]
+    Source: 'src/schedule.rs', lines 11:16-11:25 -/
+@[reducible]
+impl_def schedule.Secret.Insts.CoreCmpPartialEqSecret : core.cmp.PartialEq
+  schedule.Secret schedule.Secret := {
+  eq := schedule.Secret.Insts.CoreCmpPartialEqSecret.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    schedule.Secret.Insts.CoreCmpPartialEqSecret
+}
+
+/-- [tls_client::schedule::{impl core::cmp::Eq for tls_client::schedule::Secret}::assert_fields_are_eq]:
+    Source: 'src/schedule.rs', lines 11:27-11:29
+    Visibility: public -/
+def schedule.Secret.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : schedule.Secret) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [tls_client::schedule::{impl core::cmp::Eq for tls_client::schedule::Secret}]
+    Source: 'src/schedule.rs', lines 11:27-11:29 -/
+@[reducible]
+def schedule.Secret.Insts.CoreCmpEq : core.cmp.Eq schedule.Secret := {
+  partialEqInst := schedule.Secret.Insts.CoreCmpPartialEqSecret
+  assert_fields_are_eq := schedule.Secret.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- Trait implementation: [tls_client::schedule::{impl core::ops::drop::Drop for tls_client::schedule::Secret}]
+    Source: 'src/schedule.rs', lines 48:0-52:1 -/
+@[reducible]
+def schedule.Secret.Insts.CoreOpsDropDrop : core.ops.drop.Drop schedule.Secret
+  := {
+  drop := schedule.Secret.Insts.CoreOpsDropDrop.drop
+}
+
+/-- [tls_client::schedule::{impl core::clone::Clone for tls_client::schedule::LabelError}::clone]:
+    Source: 'src/schedule.rs', lines 60:9-60:14
+    Visibility: public -/
+def schedule.LabelError.Insts.CoreCloneClone.clone
+  (self : schedule.LabelError) : Result schedule.LabelError := do
+  ok self
+
+/-- Trait implementation: [tls_client::schedule::{impl core::clone::Clone for tls_client::schedule::LabelError}]
+    Source: 'src/schedule.rs', lines 60:9-60:14 -/
+@[reducible]
+def schedule.LabelError.Insts.CoreCloneClone : core.clone.Clone
+  schedule.LabelError := {
+  clone := schedule.LabelError.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::schedule::{impl core::marker::Copy for tls_client::schedule::LabelError}]
+    Source: 'src/schedule.rs', lines 60:16-60:20 -/
+@[reducible]
+def schedule.LabelError.Insts.CoreMarkerCopy : core.marker.Copy
+  schedule.LabelError := {
+  cloneInst := schedule.LabelError.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [tls_client::schedule::{impl core::marker::StructuralPartialEq for tls_client::schedule::LabelError}]
+    Source: 'src/schedule.rs', lines 60:29-60:38 -/
+@[reducible]
+def schedule.LabelError.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq schedule.LabelError := {
+}
+
+/-- [tls_client::schedule::{impl core::cmp::PartialEq<tls_client::schedule::LabelError> for tls_client::schedule::LabelError}::eq]:
+    Source: 'src/schedule.rs', lines 60:29-60:38
+    Visibility: public -/
+def schedule.LabelError.Insts.CoreCmpPartialEqLabelError.eq
+  (self : schedule.LabelError) (other : schedule.LabelError) :
+  Result Bool
+  := do
+  ok true
+
+/-- Trait implementation: [tls_client::schedule::{impl core::cmp::PartialEq<tls_client::schedule::LabelError> for tls_client::schedule::LabelError}]
+    Source: 'src/schedule.rs', lines 60:29-60:38 -/
+@[reducible]
+impl_def schedule.LabelError.Insts.CoreCmpPartialEqLabelError :
+  core.cmp.PartialEq schedule.LabelError schedule.LabelError := {
+  eq := schedule.LabelError.Insts.CoreCmpPartialEqLabelError.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    schedule.LabelError.Insts.CoreCmpPartialEqLabelError
+}
+
+/-- [tls_client::schedule::{impl core::cmp::Eq for tls_client::schedule::LabelError}::assert_fields_are_eq]:
+    Source: 'src/schedule.rs', lines 60:40-60:42
+    Visibility: public -/
+def schedule.LabelError.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : schedule.LabelError) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [tls_client::schedule::{impl core::cmp::Eq for tls_client::schedule::LabelError}]
+    Source: 'src/schedule.rs', lines 60:40-60:42 -/
+@[reducible]
+def schedule.LabelError.Insts.CoreCmpEq : core.cmp.Eq schedule.LabelError := {
+  partialEqInst := schedule.LabelError.Insts.CoreCmpPartialEqLabelError
+  assert_fields_are_eq :=
+    schedule.LabelError.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- Trait implementation: [tls_client::schedule::{impl core::ops::drop::Drop for tls_client::schedule::TrafficKeys}]
+    Source: 'src/schedule.rs', lines 256:0-261:1 -/
+@[reducible]
+def schedule.TrafficKeys.Insts.CoreOpsDropDrop : core.ops.drop.Drop
+  schedule.TrafficKeys := {
+  drop := schedule.TrafficKeys.Insts.CoreOpsDropDrop.drop
+}
+
+/-- [tls_client::suite::MAX_KEY_LEN]
+    Source: 'src/suite.rs', lines 4:0-4:34
+    Visibility: public -/
+@[global_simps, irreducible] def suite.MAX_KEY_LEN : Std.Usize := 32#usize
+
+/-- [tls_client::suite::{impl core::clone::Clone for tls_client::suite::HashAlg}::clone]:
+    Source: 'src/suite.rs', lines 6:9-6:14
+    Visibility: public -/
+def suite.HashAlg.Insts.CoreCloneClone.clone
+  (self : suite.HashAlg) : Result suite.HashAlg := do
+  ok self
+
+/-- Trait implementation: [tls_client::suite::{impl core::clone::Clone for tls_client::suite::HashAlg}]
+    Source: 'src/suite.rs', lines 6:9-6:14 -/
+@[reducible]
+def suite.HashAlg.Insts.CoreCloneClone : core.clone.Clone suite.HashAlg := {
+  clone := suite.HashAlg.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::suite::{impl core::marker::Copy for tls_client::suite::HashAlg}]
+    Source: 'src/suite.rs', lines 6:16-6:20 -/
+@[reducible]
+def suite.HashAlg.Insts.CoreMarkerCopy : core.marker.Copy suite.HashAlg := {
+  cloneInst := suite.HashAlg.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [tls_client::suite::{impl core::marker::StructuralPartialEq for tls_client::suite::HashAlg}]
+    Source: 'src/suite.rs', lines 6:29-6:38 -/
+@[reducible]
+def suite.HashAlg.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq suite.HashAlg := {
+}
+
+/-- Trait implementation: [tls_client::suite::{impl core::cmp::PartialEq<tls_client::suite::HashAlg> for tls_client::suite::HashAlg}]
+    Source: 'src/suite.rs', lines 6:29-6:38 -/
+@[reducible]
+impl_def suite.HashAlg.Insts.CoreCmpPartialEqHashAlg : core.cmp.PartialEq
+  suite.HashAlg suite.HashAlg := {
+  eq := suite.HashAlg.Insts.CoreCmpPartialEqHashAlg.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    suite.HashAlg.Insts.CoreCmpPartialEqHashAlg
+}
+
+/-- Trait implementation: [tls_client::suite::{impl core::cmp::Eq for tls_client::suite::HashAlg}]
+    Source: 'src/suite.rs', lines 6:40-6:42 -/
+@[reducible]
+impl_def suite.HashAlg.Insts.CoreCmpEq : core.cmp.Eq suite.HashAlg := {
+  partialEqInst := suite.HashAlg.Insts.CoreCmpPartialEqHashAlg
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    suite.HashAlg.Insts.CoreCmpEq
+}
+
+/-- [tls_client::suite::{impl core::clone::Clone for tls_client::suite::Aead}::clone]:
+    Source: 'src/suite.rs', lines 26:9-26:14
+    Visibility: public -/
+def suite.Aead.Insts.CoreCloneClone.clone
+  (self : suite.Aead) : Result suite.Aead := do
+  ok self
+
+/-- Trait implementation: [tls_client::suite::{impl core::clone::Clone for tls_client::suite::Aead}]
+    Source: 'src/suite.rs', lines 26:9-26:14 -/
+@[reducible]
+def suite.Aead.Insts.CoreCloneClone : core.clone.Clone suite.Aead := {
+  clone := suite.Aead.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::suite::{impl core::marker::Copy for tls_client::suite::Aead}]
+    Source: 'src/suite.rs', lines 26:16-26:20 -/
+@[reducible]
+def suite.Aead.Insts.CoreMarkerCopy : core.marker.Copy suite.Aead := {
+  cloneInst := suite.Aead.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [tls_client::suite::{impl core::marker::StructuralPartialEq for tls_client::suite::Aead}]
+    Source: 'src/suite.rs', lines 26:29-26:38 -/
+@[reducible]
+def suite.Aead.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq suite.Aead := {
+}
+
+/-- [tls_client::suite::{impl core::cmp::PartialEq<tls_client::suite::Aead> for tls_client::suite::Aead}::eq]:
+    Source: 'src/suite.rs', lines 26:29-26:38
+    Visibility: public -/
+def suite.Aead.Insts.CoreCmpPartialEqAead.eq
+  (self : suite.Aead) (other : suite.Aead) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [tls_client::suite::{impl core::cmp::PartialEq<tls_client::suite::Aead> for tls_client::suite::Aead}]
+    Source: 'src/suite.rs', lines 26:29-26:38 -/
+@[reducible]
+impl_def suite.Aead.Insts.CoreCmpPartialEqAead : core.cmp.PartialEq suite.Aead
+  suite.Aead := {
+  eq := suite.Aead.Insts.CoreCmpPartialEqAead.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    suite.Aead.Insts.CoreCmpPartialEqAead
+}
+
+/-- Trait implementation: [tls_client::suite::{impl core::cmp::Eq for tls_client::suite::Aead}]
+    Source: 'src/suite.rs', lines 26:40-26:42 -/
+@[reducible]
+impl_def suite.Aead.Insts.CoreCmpEq : core.cmp.Eq suite.Aead := {
+  partialEqInst := suite.Aead.Insts.CoreCmpPartialEqAead
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    suite.Aead.Insts.CoreCmpEq
+}
+
+/-- [tls_client::suite::{impl core::clone::Clone for tls_client::suite::CipherSuite}::clone]:
+    Source: 'src/suite.rs', lines 42:9-42:14
+    Visibility: public -/
+def suite.CipherSuite.Insts.CoreCloneClone.clone
+  (self : suite.CipherSuite) : Result suite.CipherSuite := do
+  ok self
+
+/-- Trait implementation: [tls_client::suite::{impl core::clone::Clone for tls_client::suite::CipherSuite}]
+    Source: 'src/suite.rs', lines 42:9-42:14 -/
+@[reducible]
+def suite.CipherSuite.Insts.CoreCloneClone : core.clone.Clone suite.CipherSuite
+  := {
+  clone := suite.CipherSuite.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [tls_client::suite::{impl core::marker::Copy for tls_client::suite::CipherSuite}]
+    Source: 'src/suite.rs', lines 42:16-42:20 -/
+@[reducible]
+def suite.CipherSuite.Insts.CoreMarkerCopy : core.marker.Copy suite.CipherSuite
+  := {
+  cloneInst := suite.CipherSuite.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [tls_client::suite::{impl core::marker::StructuralPartialEq for tls_client::suite::CipherSuite}]
+    Source: 'src/suite.rs', lines 42:29-42:38 -/
+@[reducible]
+def suite.CipherSuite.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq suite.CipherSuite := {
+}
+
+/-- [tls_client::suite::{impl core::cmp::PartialEq<tls_client::suite::CipherSuite> for tls_client::suite::CipherSuite}::eq]:
+    Source: 'src/suite.rs', lines 42:29-42:38
+    Visibility: public -/
+def suite.CipherSuite.Insts.CoreCmpPartialEqCipherSuite.eq
+  (self : suite.CipherSuite) (other : suite.CipherSuite) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [tls_client::suite::{impl core::cmp::PartialEq<tls_client::suite::CipherSuite> for tls_client::suite::CipherSuite}]
+    Source: 'src/suite.rs', lines 42:29-42:38 -/
+@[reducible]
+impl_def suite.CipherSuite.Insts.CoreCmpPartialEqCipherSuite :
+  core.cmp.PartialEq suite.CipherSuite suite.CipherSuite := {
+  eq := suite.CipherSuite.Insts.CoreCmpPartialEqCipherSuite.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    suite.CipherSuite.Insts.CoreCmpPartialEqCipherSuite
+}
+
+/-- Trait implementation: [tls_client::suite::{impl core::cmp::Eq for tls_client::suite::CipherSuite}]
+    Source: 'src/suite.rs', lines 42:40-42:42 -/
+@[reducible]
+impl_def suite.CipherSuite.Insts.CoreCmpEq : core.cmp.Eq suite.CipherSuite := {
+  partialEqInst := suite.CipherSuite.Insts.CoreCmpPartialEqCipherSuite
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    suite.CipherSuite.Insts.CoreCmpEq
+}
+
+/-- [tls_client::suite::{tls_client::suite::CipherSuite}::DEFAULT]
+    Source: 'src/suite.rs', lines 55:4-55:89
+    Visibility: public -/
+@[global_simps, irreducible]
+def suite.CipherSuite.DEFAULT : Array suite.CipherSuite 2#usize :=
+  Array.make 2#usize [
+    suite.CipherSuite.Aes128GcmSha256, suite.CipherSuite.ChaCha20Poly1305Sha256
     ]
 
-/-- [tls_client::tls12::handshake::MAX_SUITES_12]
-    Source: 'src/tls12/handshake.rs', lines 19:0-19:65 -/
-@[global_simps, irreducible]
-def tls12.handshake.MAX_SUITES_12 : Std.Usize :=
-  let s := Array.to_slice tls12.CipherSuite12.ALL
-  Slice.len s
-
-/-- [tls_client::tls12::handshake::MAX_GROUPS_12]
-    Source: 'src/tls12/handshake.rs', lines 20:0-20:42 -/
-@[global_simps, irreducible]
-def tls12.handshake.MAX_GROUPS_12 : Std.Usize := 3#usize
-
-/-- [tls_client::tls12::handshake::{tls_client::tls12::handshake::Offer12}::new]:
-    Source: 'src/tls12/handshake.rs', lines 50:4-71:5 -/
-def tls12.handshake.Offer12.new
-  (client_random : Array Std.U8 32#usize) (suites : Slice Std.U16)
-  (groups : Slice Std.U16) (schemes : tls12.handshake.Schemes) :
-  Result tls12.handshake.Offer12
+/-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::release_buffers]:
+    Source: 'src/tls12/connection.rs', lines 275:4-285:5 -/
+def tls12.connection.Connection12.release_buffers
+  {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
+  {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (self : tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) :
+  Result (tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem)
   := do
-  let i := Slice.len suites
-  massert (i <= tls12.handshake.MAX_SUITES_12)
-  let i1 := Slice.len groups
-  massert (i1 <= tls12.handshake.MAX_GROUPS_12)
-  let a := Array.repeat 6#usize 0#u16
-  let i2 := Slice.len suites
-  let a1 := Array.repeat 3#usize 0#u16
-  let i3 := Slice.len groups
-  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut a)
-  let (_, s1) ← codec.copy_prefix core.marker.CopyU16 s suites
-  let (s2, to_slice_mut_back1) ← lift (Array.to_slice_mut a1)
-  let (_, s3) ← codec.copy_prefix core.marker.CopyU16 s2 groups
-  let a2 := to_slice_mut_back s1
-  let a3 := to_slice_mut_back1 s3
-  ok
-    {
-      client_random,
-      suites := a2,
-      n_suites := i2,
-      groups := a3,
-      n_groups := i3,
-      schemes,
-      server_name := false,
-      status_request := false
-    }
-
-/-- [tls_client::tls12::messages::EC_POINT_FORMATS]
-    Source: 'src/tls12/messages.rs', lines 16:0-16:37
-    Visibility: public -/
-@[global_simps, irreducible]
-def tls12.messages.EC_POINT_FORMATS : Std.U16 := 11#u16
-
-/-- [tls_client::tls12::messages::EXTENDED_MASTER_SECRET]
-    Source: 'src/tls12/messages.rs', lines 17:0-17:43
-    Visibility: public -/
-@[global_simps, irreducible]
-def tls12.messages.EXTENDED_MASTER_SECRET : Std.U16 := 23#u16
-
-/-- [tls_client::tls12::{tls_client::tls12::CipherSuite12}::code]:
-    Source: 'src/tls12.rs', lines 41:4-50:5
-    Visibility: public -/
-def tls12.CipherSuite12.code
-  (self : tls12.CipherSuite12) : Result Std.U16 := do
-  match self with
-  | tls12.CipherSuite12.EcdheEcdsaAes256GcmSha384 => ok 49196#u16
-  | tls12.CipherSuite12.EcdheEcdsaAes128GcmSha256 => ok 49195#u16
-  | tls12.CipherSuite12.EcdheEcdsaChaCha20Poly1305Sha256 => ok 52393#u16
-  | tls12.CipherSuite12.EcdheRsaAes256GcmSha384 => ok 49200#u16
-  | tls12.CipherSuite12.EcdheRsaAes128GcmSha256 => ok 49199#u16
-  | tls12.CipherSuite12.EcdheRsaChaCha20Poly1305Sha256 => ok 52392#u16
+  let b ← alloc.vec.Vec.is_empty self.rx
+  let v ← if b
+            then ok (alloc.vec.Vec.new Std.U8)
+            else ok self.rx
+  let b1 ← alloc.vec.Vec.is_empty self.hs
+  let v1 ← if b1
+             then ok (alloc.vec.Vec.new Std.U8)
+             else ok self.hs
+  let b2 ← alloc.vec.Vec.is_empty self.out
+  if b2
+  then ok { self with out := (alloc.vec.Vec.new Std.U8), rx := v, hs := v1 }
+  else ok { self with rx := v, hs := v1 }
 
 /-- [tls_client::transcript::{impl core::clone::Clone for tls_client::transcript::Digest}::clone]:
     Source: 'src/transcript.rs', lines 11:9-11:14
@@ -21025,109 +24600,6 @@ def verify.verify_presented
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       Unit (core.convert.FromSame x509_verify.error.Error) residual
-
-/-- [tls_client::verify::chain_alert]:
-    Source: 'src/verify.rs', lines 195:0-203:1
-    Visibility: public -/
-def verify.chain_alert
-  (e : x509_verify.error.Error) : Result error.AlertDescription := do
-  match e with
-  | x509_verify.error.Error.Der _ => ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.Version => ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.SignatureAlgorithmMismatch =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.EmptyRdn =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.EmptyList =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.DuplicateExtension =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.PathLenNegative =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.KeyUsageEmpty =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.IpAddressLength =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.IpMask => ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.NameConstraintsEmpty =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.NameConstraintsMinMax =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.DnsConstraintMalformed =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.Ia5String =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.UnsupportedAlgorithm =>
-    ok error.AlertDescription.UnsupportedCertificate
-  | x509_verify.error.Error.AlgorithmParameters =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.AlgorithmMismatch =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.PublicKeyEncoding =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.RsaKeyPolicy =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.RsaAlgorithm _ =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.RsaUse _ =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.BadSignature =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.VersionNotV3 =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.NotYetValid =>
-    ok error.AlertDescription.CertificateExpired
-  | x509_verify.error.Error.Expired =>
-    ok error.AlertDescription.CertificateExpired
-  | x509_verify.error.Error.IssuerMismatch =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.NameNotPermitted =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.NameExcluded =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.UnsupportedNameConstraint =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.NotCa => ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.PathLenExceeded =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.KeyCertSignMissing =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.UnknownCriticalExtension =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.CaUsedAsEndEntity =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.DigitalSignatureMissing =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.ServerAuthMissing =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.HostnameMismatch =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.ReferenceIdentifier =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.UnknownIssuer =>
-    ok error.AlertDescription.UnknownCa
-  | x509_verify.error.Error.PathBudget =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.NameConstraintBudget =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.MtcAlgorithm =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.MtcProofEncoding =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.MtcSerial =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.MtcRevoked =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.MtcIssuer =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.MtcEntryTooLarge =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.MtcInclusionProof =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.MtcSubtreeHash =>
-    ok error.AlertDescription.BadCertificate
-  | x509_verify.error.Error.MtcCosigners =>
-    ok error.AlertDescription.BadCertificate
 
 /-- [tls_client::verify::{impl tls_client::verify::Authenticator<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem> for T}::authenticate::{impl core::ops::function::FnOnce<(x509_verify::error::Error,), tls_client::error::Error> for tls_client::verify::{impl tls_client::verify::Authenticator<P, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem> for T}::authenticate::{closure#2}<P, T, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::call_once]:
     Source: 'src/verify.rs', lines 139:50-139:91 -/
@@ -21410,19 +24882,19 @@ def verify.MAX_CONTENT : Result Std.Usize :=
   i2 + suite.MAX_HASH_LEN
 
 /-- [tls_client::versions::dual::CCS_RECORD]
-    Source: 'src/versions/dual.rs', lines 31:0-31:48 -/
+    Source: 'src/versions/dual.rs', lines 28:0-28:48 -/
 @[global_simps, irreducible]
 def versions.dual.CCS_RECORD : Array Std.U8 6#usize :=
   Array.make 6#usize [ 20#u8, 3#u8, 3#u8, 0#u8, 1#u8, 1#u8 ]
 
 /-- [tls_client::versions::dual::ecdhe]:
-    Source: 'src/versions/dual.rs', lines 34:0-36:1 -/
+    Source: 'src/versions/dual.rs', lines 31:0-33:1 -/
 def versions.dual.ecdhe (g : group.NamedGroup) : Result Bool := do
   let p ← group.NamedGroup.parts g
   ok (core.option.Option.is_none p.mlkem)
 
 /-- [tls_client::versions::dual::ecdhe_groups]: loop body 0:
-    Source: 'src/versions/dual.rs', lines 46:4-51:5 -/
+    Source: 'src/versions/dual.rs', lines 43:4-48:5 -/
 @[rust_loop_body]
 def versions.dual.ecdhe_groups_loop.body
   (n : Std.Usize) (i : Std.Usize) :
@@ -21442,7 +24914,7 @@ def versions.dual.ecdhe_groups_loop.body
   else ok (done n)
 
 /-- [tls_client::versions::dual::ecdhe_groups]: loop 0:
-    Source: 'src/versions/dual.rs', lines 46:4-51:5 -/
+    Source: 'src/versions/dual.rs', lines 43:4-48:5 -/
 @[rust_loop]
 def versions.dual.ecdhe_groups_loop
   (n : Std.Usize) (i : Std.Usize) : Result Std.Usize := do
@@ -21451,20 +24923,20 @@ def versions.dual.ecdhe_groups_loop
     (n, i)
 
 /-- [tls_client::versions::dual::ecdhe_groups]:
-    Source: 'src/versions/dual.rs', lines 42:0-53:1 -/
+    Source: 'src/versions/dual.rs', lines 39:0-50:1 -/
 @[reducible]
 def versions.dual.ecdhe_groups : Result Std.Usize := do
   versions.dual.ecdhe_groups_loop 0#usize 0#usize
 
 /-- [tls_client::versions::dual::_]
-    Source: 'src/versions/dual.rs', lines 32:0-32:55 -/
+    Source: 'src/versions/dual.rs', lines 29:0-29:55 -/
 @[global_simps, irreducible]
 def versions.dual._ : Result Unit := do
   let i ← versions.dual.ecdhe_groups
   massert (i <= tls12.handshake.MAX_GROUPS_12)
 
 /-- [tls_client::versions::dual::offers_aead]: loop body 0:
-    Source: 'src/versions/dual.rs', lines 92:4-99:5 -/
+    Source: 'src/versions/dual.rs', lines 88:4-95:5 -/
 @[rust_loop_body]
 def versions.dual.offers_aead_loop.body
   (suites : Slice suite.CipherSuite) (s : tls12.CipherSuite12) (found : Bool)
@@ -21493,7 +24965,7 @@ def versions.dual.offers_aead_loop.body
   else ok (done found)
 
 /-- [tls_client::versions::dual::offers_aead]: loop 0:
-    Source: 'src/versions/dual.rs', lines 92:4-99:5 -/
+    Source: 'src/versions/dual.rs', lines 88:4-95:5 -/
 @[rust_loop]
 def versions.dual.offers_aead_loop
   (suites : Slice suite.CipherSuite) (s : tls12.CipherSuite12) (found : Bool)
@@ -21506,7 +24978,7 @@ def versions.dual.offers_aead_loop
     (found, i)
 
 /-- [tls_client::versions::dual::offers_aead]:
-    Source: 'src/versions/dual.rs', lines 88:0-101:1 -/
+    Source: 'src/versions/dual.rs', lines 84:0-97:1 -/
 @[reducible]
 def versions.dual.offers_aead
   (suites : Slice suite.CipherSuite) (s : tls12.CipherSuite12) :
@@ -21515,7 +24987,7 @@ def versions.dual.offers_aead
   versions.dual.offers_aead_loop suites s false 0#usize
 
 /-- [tls_client::versions::dual::suites_12]: loop body 0:
-    Source: 'src/versions/dual.rs', lines 108:4-117:5 -/
+    Source: 'src/versions/dual.rs', lines 104:4-113:5 -/
 @[rust_loop_body]
 def versions.dual.suites_12_loop.body
   (suites : Slice suite.CipherSuite) (out : Array Std.U16 6#usize)
@@ -21558,7 +25030,7 @@ def versions.dual.suites_12_loop.body
   else ok (done (out, n))
 
 /-- [tls_client::versions::dual::suites_12]: loop 0:
-    Source: 'src/versions/dual.rs', lines 108:4-117:5 -/
+    Source: 'src/versions/dual.rs', lines 104:4-113:5 -/
 @[rust_loop]
 def versions.dual.suites_12_loop
   (suites : Slice suite.CipherSuite) (out : Array Std.U16 6#usize)
@@ -21570,7 +25042,7 @@ def versions.dual.suites_12_loop
     (out, n, i)
 
 /-- [tls_client::versions::dual::suites_12]:
-    Source: 'src/versions/dual.rs', lines 103:0-119:1 -/
+    Source: 'src/versions/dual.rs', lines 99:0-115:1 -/
 def versions.dual.suites_12
   (suites : Slice suite.CipherSuite) :
   Result ((Array Std.U16 6#usize) × Std.Usize)
@@ -21579,7 +25051,7 @@ def versions.dual.suites_12
   versions.dual.suites_12_loop suites out 0#usize 0#usize
 
 /-- [tls_client::versions::dual::groups_12]: loop body 0:
-    Source: 'src/versions/dual.rs', lines 126:4-135:5 -/
+    Source: 'src/versions/dual.rs', lines 122:4-131:5 -/
 @[rust_loop_body]
 def versions.dual.groups_12_loop.body
   (groups : Slice group.NamedGroup) (out : Array Std.U16 3#usize)
@@ -21622,7 +25094,7 @@ def versions.dual.groups_12_loop.body
   else ok (done (out, n))
 
 /-- [tls_client::versions::dual::groups_12]: loop 0:
-    Source: 'src/versions/dual.rs', lines 126:4-135:5 -/
+    Source: 'src/versions/dual.rs', lines 122:4-131:5 -/
 @[rust_loop]
 def versions.dual.groups_12_loop
   (groups : Slice group.NamedGroup) (out : Array Std.U16 3#usize)
@@ -21634,7 +25106,7 @@ def versions.dual.groups_12_loop
     (out, n, i)
 
 /-- [tls_client::versions::dual::groups_12]:
-    Source: 'src/versions/dual.rs', lines 121:0-137:1 -/
+    Source: 'src/versions/dual.rs', lines 117:0-133:1 -/
 def versions.dual.groups_12
   (groups : Slice group.NamedGroup) :
   Result ((Array Std.U16 3#usize) × Std.Usize)
@@ -24158,7 +27630,7 @@ def versions.hello.encode
     ok (core.result.Result.Ok buf2)
 
 /-- [tls_client::versions::dual::encode]:
-    Source: 'src/versions/dual.rs', lines 139:0-152:1 -/
+    Source: 'src/versions/dual.rs', lines 135:0-148:1 -/
 def versions.dual.encode
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst
@@ -24184,7 +27656,7 @@ def versions.dual.encode
     ok (r1, offer)
 
 /-- [tls_client::versions::dual::start]:
-    Source: 'src/versions/dual.rs', lines 154:0-188:1 -/
+    Source: 'src/versions/dual.rs', lines 150:0-184:1 -/
 def versions.dual.start
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24279,7 +27751,7 @@ def versions.dual.start
           Clause0_Kem) (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::versions::dual::retried]:
-    Source: 'src/versions/dual.rs', lines 269:0-316:1 -/
+    Source: 'src/versions/dual.rs', lines 265:0-312:1 -/
 def versions.dual.retried
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24506,7 +27978,7 @@ def versions.dual.retried
     ok (r1, out)
 
 /-- [tls_client::versions::dual::fail]:
-    Source: 'src/versions/dual.rs', lines 213:0-218:1 -/
+    Source: 'src/versions/dual.rs', lines 209:0-214:1 -/
 def versions.dual.fail
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -24525,7 +27997,7 @@ def versions.dual.fail
     ok (versions.dual.Phase.Failed e out1)
 
 /-- [tls_client::versions::dual::retry]:
-    Source: 'src/versions/dual.rs', lines 253:0-267:1 -/
+    Source: 'src/versions/dual.rs', lines 249:0-263:1 -/
 def versions.dual.retry
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24554,7 +28026,7 @@ def versions.dual.retry
   | core.result.Result.Err e => versions.dual.fail providerProviderInst out1 e
 
 /-- [tls_client::versions::dual::decide]:
-    Source: 'src/versions/dual.rs', lines 220:0-251:1 -/
+    Source: 'src/versions/dual.rs', lines 216:0-247:1 -/
 def versions.dual.decide
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -24597,7 +28069,7 @@ def versions.dual.decide
     ok (versions.dual.Phase.Tls12 c1)
 
 /-- [tls_client::versions::dual::advance]:
-    Source: 'src/versions/dual.rs', lines 190:0-202:1 -/
+    Source: 'src/versions/dual.rs', lines 186:0-198:1 -/
 def versions.dual.advance
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -24628,7 +28100,7 @@ def versions.dual.advance
     ok (phase, used)
 
 /-- [tls_client::versions::dual::failure]:
-    Source: 'src/versions/dual.rs', lines 204:0-211:1 -/
+    Source: 'src/versions/dual.rs', lines 200:0-207:1 -/
 def versions.dual.failure
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -24647,7 +28119,7 @@ def versions.dual.failure
   | versions.dual.Phase.Closed _ => ok none
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::new]:
-    Source: 'src/versions/dual.rs', lines 339:4-361:5 -/
+    Source: 'src/versions/dual.rs', lines 332:4-354:5 -/
 def versions.dual.Core.new
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -24696,7 +28168,7 @@ def versions.dual.Core.new
   else ok (core.result.Result.Err error.Error.Config)
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Dual<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::new]:
-    Source: 'src/versions/dual.rs', lines 319:4-329:5 -/
+    Source: 'src/versions/dual.rs', lines 315:4-324:5 -/
 def versions.dual.Dual.new
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -24718,36 +28190,15 @@ def versions.dual.Dual.new
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue c =>
-    let s ←
-      versions.dual.step.Step.of prfPrfProviderInst verifyAuthenticatorInst
-    ok (core.result.Result.Ok { core := c, step := s })
+    ok (core.result.Result.Ok { core := c })
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       (versions.dual.Dual P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
       Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (core.convert.FromSame
       error.Error) residual
 
-/-- [tls_client::versions::dual::{tls_client::versions::dual::Dual<'_0, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::input]:
-    Source: 'src/versions/dual.rs', lines 333:4-335:5 -/
-def versions.dual.Dual.input
-  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
-  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
-  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
-  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
-  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
-  (self : versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
-  Clause0_Kem) (data : Slice Std.U8) :
-  Result ((core.result.Result Std.Usize error.Error) × (versions.dual.Dual P V
-    Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem))
-  := do
-  let (r, c) ←
-    versions.dual.step.Step.call providerProviderInst self.step self.core data
-  ok (r, { self with core := c })
-
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::step]:
-    Source: 'src/versions/dual.rs', lines 363:4-393:5 -/
+    Source: 'src/versions/dual.rs', lines 357:4-387:5 -/
 def versions.dual.Core.step
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -24951,8 +28402,31 @@ def versions.dual.Core.step
   | versions.dual.Phase.Closed _ =>
     ok (core.result.Result.Err error.Error.Closed, self)
 
+/-- [tls_client::versions::dual::{tls_client::versions::dual::Dual<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::input]:
+    Source: 'src/versions/dual.rs', lines 326:4-328:5 -/
+def versions.dual.Dual.input
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : versions.dual.Dual P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (data : Slice Std.U8) :
+  Result ((core.result.Result Std.Usize error.Error) × (versions.dual.Dual P V
+    Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+    Clause0_Clause0_Kem))
+  := do
+  let (r, c) ←
+    versions.dual.Core.step prfPrfProviderInst verifyAuthenticatorInst
+      self.core data
+  ok (r, { core := c })
+
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::output]:
-    Source: 'src/versions/dual.rs', lines 397:4-404:5 -/
+    Source: 'src/versions/dual.rs', lines 391:4-398:5 -/
 def versions.dual.Core.output
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24975,7 +28449,7 @@ def versions.dual.Core.output
   | versions.dual.Phase.Closed out => ok (alloc.vec.Vec.deref out)
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::consume_output]:
-    Source: 'src/versions/dual.rs', lines 406:4-419:5 -/
+    Source: 'src/versions/dual.rs', lines 400:4-413:5 -/
 def versions.dual.Core.consume_output
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25014,7 +28488,7 @@ def versions.dual.Core.consume_output
     ok { self with phase := (versions.dual.Phase.Closed out1) }
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::status]:
-    Source: 'src/versions/dual.rs', lines 421:4-429:5 -/
+    Source: 'src/versions/dual.rs', lines 415:4-423:5 -/
 def versions.dual.Core.status
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25037,7 +28511,7 @@ def versions.dual.Core.status
   | versions.dual.Phase.Closed _ => ok client.Status.Closed
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::peer_closed]:
-    Source: 'src/versions/dual.rs', lines 431:4-437:5 -/
+    Source: 'src/versions/dual.rs', lines 425:4-431:5 -/
 def versions.dual.Core.peer_closed
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25060,7 +28534,7 @@ def versions.dual.Core.peer_closed
   | versions.dual.Phase.Closed _ => ok false
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::has_plaintext]:
-    Source: 'src/versions/dual.rs', lines 439:4-445:5 -/
+    Source: 'src/versions/dual.rs', lines 433:4-439:5 -/
 def versions.dual.Core.has_plaintext
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25083,7 +28557,7 @@ def versions.dual.Core.has_plaintext
   | versions.dual.Phase.Closed _ => ok false
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::error]:
-    Source: 'src/versions/dual.rs', lines 447:4-449:5 -/
+    Source: 'src/versions/dual.rs', lines 441:4-443:5 -/
 def versions.dual.Core.error
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25099,7 +28573,7 @@ def versions.dual.Core.error
   versions.dual.failure providerProviderInst self.phase
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::version]:
-    Source: 'src/versions/dual.rs', lines 451:4-457:5 -/
+    Source: 'src/versions/dual.rs', lines 445:4-451:5 -/
 def versions.dual.Core.version
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25129,7 +28603,7 @@ def versions.dual.Core.version
   | versions.dual.Phase.Closed _ => ok none
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::negotiated_group]:
-    Source: 'src/versions/dual.rs', lines 459:4-465:5 -/
+    Source: 'src/versions/dual.rs', lines 453:4-459:5 -/
 def versions.dual.Core.negotiated_group
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25164,7 +28638,7 @@ def versions.dual.Core.negotiated_group
   | versions.dual.Phase.Closed _ => ok none
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::cipher_suite]:
-    Source: 'src/versions/dual.rs', lines 467:4-472:5 -/
+    Source: 'src/versions/dual.rs', lines 461:4-466:5 -/
 def versions.dual.Core.cipher_suite
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25192,7 +28666,7 @@ def versions.dual.Core.cipher_suite
   | versions.dual.Phase.Closed _ => ok none
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::suite_code]:
-    Source: 'src/versions/dual.rs', lines 474:4-480:5 -/
+    Source: 'src/versions/dual.rs', lines 468:4-474:5 -/
 def versions.dual.Core.suite_code
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25231,7 +28705,7 @@ def versions.dual.Core.suite_code
   | versions.dual.Phase.Closed _ => ok none
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::alpn_protocol]:
-    Source: 'src/versions/dual.rs', lines 482:4-489:5 -/
+    Source: 'src/versions/dual.rs', lines 476:4-483:5 -/
 def versions.dual.Core.alpn_protocol
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25288,7 +28762,7 @@ def versions.dual.Core.alpn_protocol
   | versions.dual.Phase.Closed _ => ok none
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::export]:
-    Source: 'src/versions/dual.rs', lines 491:4-508:5 -/
+    Source: 'src/versions/dual.rs', lines 485:4-502:5 -/
 def versions.dual.Core.export
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25336,7 +28810,7 @@ def versions.dual.Core.export
     ok (core.result.Result.Err error.Error.Closed, out)
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::read]:
-    Source: 'src/versions/dual.rs', lines 510:4-517:5 -/
+    Source: 'src/versions/dual.rs', lines 504:4-511:5 -/
 def versions.dual.Core.read
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25365,7 +28839,7 @@ def versions.dual.Core.read
     ok (core.result.Result.Ok 0#usize, self, out)
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::write]:
-    Source: 'src/versions/dual.rs', lines 519:4-526:5 -/
+    Source: 'src/versions/dual.rs', lines 513:4-520:5 -/
 def versions.dual.Core.write
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25395,7 +28869,7 @@ def versions.dual.Core.write
     ok (core.result.Result.Err error.Error.Closed, self)
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::release_buffers]:
-    Source: 'src/versions/dual.rs', lines 528:4-534:5 -/
+    Source: 'src/versions/dual.rs', lines 522:4-528:5 -/
 def versions.dual.Core.release_buffers
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25422,7 +28896,7 @@ def versions.dual.Core.release_buffers
   | versions.dual.Phase.Closed _ => ok self
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::close]:
-    Source: 'src/versions/dual.rs', lines 536:4-547:5 -/
+    Source: 'src/versions/dual.rs', lines 530:4-541:5 -/
 def versions.dual.Core.close
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -26149,8 +29623,40 @@ def versions.Client.with_tls12
       Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (core.convert.FromSame
       error.Error) residual
 
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::input]:
+    Source: 'src/versions.rs', lines 238:4-244:5
+    Visibility: public -/
+def versions.Client.input
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (data : Slice Std.U8) :
+  Result ((core.result.Result Std.Usize error.Error) × (versions.Client P V
+    Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+    Clause0_Clause0_Kem))
+  := do
+  let _ ← ecc_field.dit.dit_state.Guard.set
+  match self.mode with
+  | versions.Mode.Tls13 c =>
+    let (r, c1) ←
+      client.Client.input prfPrfProviderInst.providerProviderInst
+        verifyAuthenticatorInst c data
+    ok (r, { mode := (versions.Mode.Tls13 c1) })
+  | versions.Mode.Dual d =>
+    let (r, d1) ←
+      versions.dual.Dual.input prfPrfProviderInst verifyAuthenticatorInst d
+        data
+    ok (r, { mode := (versions.Mode.Dual d1) })
+
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::new]:
-    Source: 'src/versions.rs', lines 240:4-250:5
+    Source: 'src/versions.rs', lines 248:4-258:5
     Visibility: public -/
 def versions.Client.new
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26179,7 +29685,7 @@ def versions.Client.new
       Clause0_Kem) (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::output]:
-    Source: 'src/versions.rs', lines 252:4-254:5
+    Source: 'src/versions.rs', lines 260:4-262:5
     Visibility: public -/
 def versions.Client.output
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26199,7 +29705,7 @@ def versions.Client.output
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::consume_output]:
-    Source: 'src/versions.rs', lines 256:4-261:5
+    Source: 'src/versions.rs', lines 264:4-269:5
     Visibility: public -/
 def versions.Client.consume_output
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26224,10 +29730,10 @@ def versions.Client.consume_output
     let c ←
       versions.dual.Core.consume_output providerProviderInst
         verifyAuthenticatorInst d.core n
-    ok { mode := (versions.Mode.Dual { d with core := c }) }
+    ok { mode := (versions.Mode.Dual { core := c }) }
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::status]:
-    Source: 'src/versions.rs', lines 263:4-265:5
+    Source: 'src/versions.rs', lines 271:4-273:5
     Visibility: public -/
 def versions.Client.status
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26247,7 +29753,7 @@ def versions.Client.status
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::is_connected]:
-    Source: 'src/versions.rs', lines 267:4-269:5
+    Source: 'src/versions.rs', lines 275:4-277:5
     Visibility: public -/
 def versions.Client.is_connected
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26267,7 +29773,7 @@ def versions.Client.is_connected
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::peer_closed]:
-    Source: 'src/versions.rs', lines 271:4-273:5
+    Source: 'src/versions.rs', lines 279:4-281:5
     Visibility: public -/
 def versions.Client.peer_closed
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26287,7 +29793,7 @@ def versions.Client.peer_closed
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::has_plaintext]:
-    Source: 'src/versions.rs', lines 275:4-277:5
+    Source: 'src/versions.rs', lines 283:4-285:5
     Visibility: public -/
 def versions.Client.has_plaintext
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26307,7 +29813,7 @@ def versions.Client.has_plaintext
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::error]:
-    Source: 'src/versions.rs', lines 279:4-281:5
+    Source: 'src/versions.rs', lines 287:4-289:5
     Visibility: public -/
 def versions.Client.error
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26327,7 +29833,7 @@ def versions.Client.error
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::version]:
-    Source: 'src/versions.rs', lines 283:4-285:5
+    Source: 'src/versions.rs', lines 291:4-293:5
     Visibility: public -/
 def versions.Client.version
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26347,7 +29853,7 @@ def versions.Client.version
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::negotiated_group]:
-    Source: 'src/versions.rs', lines 287:4-289:5
+    Source: 'src/versions.rs', lines 295:4-297:5
     Visibility: public -/
 def versions.Client.negotiated_group
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26367,7 +29873,7 @@ def versions.Client.negotiated_group
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::cipher_suite]:
-    Source: 'src/versions.rs', lines 291:4-293:5
+    Source: 'src/versions.rs', lines 299:4-301:5
     Visibility: public -/
 def versions.Client.cipher_suite
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26387,7 +29893,7 @@ def versions.Client.cipher_suite
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::suite_code]:
-    Source: 'src/versions.rs', lines 295:4-297:5
+    Source: 'src/versions.rs', lines 303:4-305:5
     Visibility: public -/
 def versions.Client.suite_code
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26407,7 +29913,7 @@ def versions.Client.suite_code
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::alpn_protocol]:
-    Source: 'src/versions.rs', lines 299:4-301:5
+    Source: 'src/versions.rs', lines 307:4-309:5
     Visibility: public -/
 def versions.Client.alpn_protocol
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26427,7 +29933,7 @@ def versions.Client.alpn_protocol
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::export]:
-    Source: 'src/versions.rs', lines 303:4-306:5
+    Source: 'src/versions.rs', lines 311:4-314:5
     Visibility: public -/
 def versions.Client.export
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -26447,34 +29953,6 @@ def versions.Client.export
     (client.Client.Insts.Tls_clientVersionsView providerProviderInst
     verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
     providerProviderInst verifyAuthenticatorInst) self.mode label context out
-
-/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::input]:
-    Source: 'src/versions.rs', lines 308:4-314:5
-    Visibility: public -/
-def versions.Client.input
-  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
-  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
-  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
-  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
-  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
-  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
-  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
-  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
-  Clause0_Kem) (data : Slice Std.U8) :
-  Result ((core.result.Result Std.Usize error.Error) × (versions.Client P V
-    Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem))
-  := do
-  let _ ← ecc_field.dit.dit_state.Guard.set
-  match self.mode with
-  | versions.Mode.Tls13 c =>
-    let (r, c1) ←
-      client.Client.input providerProviderInst verifyAuthenticatorInst c data
-    ok (r, { mode := (versions.Mode.Tls13 c1) })
-  | versions.Mode.Dual d =>
-    let (r, d1) ←
-      versions.dual.Dual.input providerProviderInst verifyAuthenticatorInst d
-        data
-    ok (r, { mode := (versions.Mode.Dual d1) })
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::read]:
     Source: 'src/versions.rs', lines 316:4-322:5
@@ -26502,7 +29980,7 @@ def versions.Client.read
     let (r, c, out1) ←
       versions.dual.Core.read providerProviderInst verifyAuthenticatorInst
         d.core out
-    ok (r, { mode := (versions.Mode.Dual { d with core := c }) }, out1)
+    ok (r, { mode := (versions.Mode.Dual { core := c }) }, out1)
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::write]:
     Source: 'src/versions.rs', lines 324:4-330:5
@@ -26530,7 +30008,7 @@ def versions.Client.write
     let (r, c) ←
       versions.dual.Core.write providerProviderInst verifyAuthenticatorInst
         d.core data
-    ok (r, { mode := (versions.Mode.Dual { d with core := c }) })
+    ok (r, { mode := (versions.Mode.Dual { core := c }) })
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::release_buffers]:
     Source: 'src/versions.rs', lines 332:4-338:5
@@ -26559,7 +30037,7 @@ def versions.Client.release_buffers
     let c ←
       versions.dual.Core.release_buffers providerProviderInst
         verifyAuthenticatorInst d.core
-    ok { mode := (versions.Mode.Dual { d with core := c }) }
+    ok { mode := (versions.Mode.Dual { core := c }) }
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::close]:
     Source: 'src/versions.rs', lines 340:4-346:5
@@ -26587,6 +30065,6 @@ def versions.Client.close
     let c ←
       versions.dual.Core.close providerProviderInst verifyAuthenticatorInst
         d.core
-    ok { mode := (versions.Mode.Dual { d with core := c }) }
+    ok { mode := (versions.Mode.Dual { core := c }) }
 
 end tls_client

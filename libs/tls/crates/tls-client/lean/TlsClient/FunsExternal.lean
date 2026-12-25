@@ -30,8 +30,6 @@ The items the extraction reaches and Aeneas's library does not define, written b
 - The `Default` of a slice is the empty slice, of a vector the empty vector, and of an option
   `None`. `mem::take` returns the value and leaves the default. `unwrap_or_default` is the value of
   a `Some` or an `Ok`, or the default. `copied` keeps the option. `first` is the first element, if any.
-- `versions::dual::step::Step` holds the function pointer `Core::step`, which Aeneas doesn't
-  translate. Its type and its two functions are opaque.
 - `ct_equal` is `a.ct_eq(b).to_bool()` with ct-choice's `CtEq` for `[u8]`, written with that
   crate's own extraction (`Ct.Funs`), so ct-choice's theorems prove it.
 -/
@@ -176,6 +174,10 @@ def alloc.sync.Arc.Insts.CoreOpsDerefDeref.deref {T : Type _} (_ : Type _)
 def x509_verify.cert.Name.Insts.CoreCloneClone.clone (n : x509_verify.cert.Name) :
     Result x509_verify.cert.Name := ok n
 
+/-- The derived clone of a `Copy` date. -/
+def x509_verify.der.DateTime.Insts.CoreCloneClone.clone (d : x509_verify.der.DateTime) :
+    Result x509_verify.der.DateTime := ok d
+
 /-- A `CtEq` implementation from its `ct_difference`, with the trait's provided `ct_eq` and
 `ct_ne`. -/
 def ctEqOf {T : Type _} (d : T → T → Result Std.U64) : ct_choice.traits.CtEq T where
@@ -258,32 +260,5 @@ def core.result.Result.unwrap_or_default {T : Type _} {E : Type _}
 @[rust_fun "core::slice::{[@T]}::first"]
 def core.slice.Slice.first {T : Type _} (s : Slice T) : Result (Option T) :=
   ok s.val.head?
-
-/-- `Step::of` stores the function pointer `Core::step`. Aeneas translates no function pointer, so
-`Step` and its two functions are opaque. -/
-opaque versions.dual.step.Step.of
-  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
-  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
-  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
-  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
-  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
-  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
-  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
-  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
-  Clause1_Clause0_Kem) :
-  Result (versions.dual.step.Step P V Clause0_Clause0_Hash
-    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
-
-/-- `Step::call` calls the stored function pointer. -/
-opaque versions.dual.step.Step.call
-  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
-  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst
-  : provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
-  Clause0_Kem) :
-  versions.dual.step.Step P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
-    Clause0_Kem → versions.dual.Core P V Clause0_Hash Clause0_RecordKey
-    Clause0_Ecdh Clause0_Kem → Slice Std.U8 → Result ((core.result.Result
-    Std.Usize error.Error) × (versions.dual.Core P V Clause0_Hash
-    Clause0_RecordKey Clause0_Ecdh Clause0_Kem))
 
 end tls_client

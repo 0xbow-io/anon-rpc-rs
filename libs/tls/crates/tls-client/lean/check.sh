@@ -11,7 +11,7 @@ readonly LIB=TlsClient
 CRATE=$(dirname "$LEAN_PACKAGE")
 readonly START_FROM=(crate::schedule crate::record crate::codec crate::transcript crate::suite
   crate::machine crate::messages crate::checks crate::group crate::handshake crate::connection
-  crate::client crate::verify crate::roots crate::cache crate::versions)
+  crate::client crate::verify crate::roots crate::cache crate::versions crate::link)
 # The wipes call ct-wipe, whose volatile stores and assembly barrier stay out of the extraction:
 # TlsClient/FunsExternal.lean defines each as the zeros it writes. `ct_equal` is one call of
 # ct-choice's slice compare, which FunsExternal.lean writes with that crate's extraction.
@@ -20,17 +20,18 @@ readonly START_FROM=(crate::schedule crate::record crate::codec crate::transcrip
 # `drop_front` is one `Vec::drain`, which Aeneas's library doesn't model, and `reserve_exact` changes
 # only the capacity, which it doesn't model either.
 # No extracted function calls the derived `Hash` and `Debug` impls, or the `Clone` of a `Config`.
-# `Client::with_tls12`'s client, `versions::dual` with the TLS 1.2 states, is extracted but for
-# `versions::dual::step`, whose function pointer Aeneas doesn't translate.
-readonly CHARON_ARGS=(--opaque ct_wipe --opaque tls_client::versions::dual::step
+# `LinkVerifier` records the leaf's digest in a `Cell` through a shared borrow, which Aeneas's pure
+# model can't carry, so `link::verify` stays out; `link::leaf::leaf_key`, which does the rest of its
+# work, is extracted.
+readonly CHARON_ARGS=(--opaque ct_wipe
   --opaque tls_client::schedule::ct_equal
   --opaque tls_client::connection::drop_front --opaque tls_client::roots::octets
   --exclude '{impl core::clone::Clone for tls_client::client::Config}'
+  --exclude tls_client::link::verify
   --exclude '{impl core::hash::Hash for _}' --exclude '{impl core::fmt::Debug for _}')
 # TlsClient/TypesExternal.lean takes `MtcCa` from x509-verify's own extraction and defines `Arc`.
-# `Guard` is the aarch64 DIT guard that ecc-field picks on this host; it and `Step` are opaque.
-readonly EXTERNAL_TYPES=(alloc.sync.Arc ecc_field.dit.dit_state.Guard versions.dual.step.Step
-  x509_verify.mtc.MtcCa)
+# `Guard` is the aarch64 DIT guard that ecc-field picks on this host; it is opaque.
+readonly EXTERNAL_TYPES=(alloc.sync.Arc ecc_field.dit.dit_state.Guard x509_verify.mtc.MtcCa)
 # TlsClient/FunsExternal.lean defines each as the Rust documents it, or takes it from x509-verify's
 # own extraction.
 readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe Bool.Insts.CoreCmpPartialEqBool.ne
@@ -50,8 +51,9 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe Bool.Insts.CoreCmpParti
   core.panicking.panic_bounds_check core.result.Result.is_err core.result.Result.unwrap_or_default
   core.slice.Slice.first
   ct_wipe.wipe.Wipe.Blanket.wipe ecc_field.dit.dit_state.Guard.set ecc_field.dit.dit_state.holds
-  roots.octets schedule.ct_equal versions.dual.step.Step.call versions.dual.step.Step.of
+  roots.octets schedule.ct_equal
   x509_verify.cert.Certificate.decode x509_verify.cert.Name.Insts.CoreCloneClone.clone
+  x509_verify.der.DateTime.Insts.CoreCloneClone.clone x509_verify.extensions.Decoded.decode
   x509_verify.extensions.NameConstraints.decode x509_verify.names.Name.matches
   x509_verify.path.TrustAnchor.from_certificate
   x509_verify.path.TrustAnchor.with_applied_constraints x509_verify.path.verify_server

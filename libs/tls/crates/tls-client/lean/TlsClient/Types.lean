@@ -918,17 +918,75 @@ structure inbox.Inbox where
   ccs : Std.Usize
   empty : Std.Usize
 
+/-- [tls_client::link::hello::LinkHello]
+    Source: 'src/link/hello.rs', lines 45:0-53:1 -/
+structure link.hello.LinkHello where
+  random : Array Std.U8 32#usize
+  session_id : Array Std.U8 32#usize
+  order_seed : Std.U16
+  server_name : Slice Std.U8
+  share_group : Std.U16
+  share : Slice Std.U8
+  cookie : Option (Slice Std.U8)
+
+/-- Trait declaration: [tls_client::link::hello::Extensions]
+    Source: 'src/link/hello.rs', lines 149:0-151:1 -/
+structure link.hello.Extensions (Self : Type _) where
+  extension : Self → codec.Writer → Std.U16 → Result ((core.result.Result
+    Unit codec.Overflow) × codec.Writer × (codec.Writer → codec.Writer))
+
+/-- [tls_client::link::leaf::leaf_key::{closure#2}]
+    Source: 'src/link/leaf.rs', lines 34:50-34:91 -/
+@[reducible]
+def link.leaf.leaf_key.closure_2 (P : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  :=
+Unit
+
+/-- [tls_client::link::leaf::leaf_key::{closure#1}]
+    Source: 'src/link/leaf.rs', lines 28:43-28:84 -/
+@[reducible]
+def link.leaf.leaf_key.closure_1 (P : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  :=
+Unit
+
+/-- [tls_client::link::leaf::leaf_key::{closure}]
+    Source: 'src/link/leaf.rs', lines 26:17-26:76 -/
+@[reducible]
+def link.leaf.leaf_key.closure (P : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  :=
+Unit
+
+/-- [tls_client::link::LinkConfig]
+    Source: 'src/link.rs', lines 58:0-61:1
+    Visibility: public -/
+structure link.LinkConfig (V : Type _) where
+  verifier : V
+  time : x509_verify.der.DateTime
+
+/-- [tls_client::link::Hello]
+    Source: 'src/link.rs', lines 63:0-73:1 -/
+structure link.Hello (P : Type _) (Clause0_Clause0_Hash : Type _)
+  (Clause0_Clause0_RecordKey : Type _) (Clause0_Clause0_Ecdh : Type _)
+  (Clause0_Clause0_Kem : Type _) where
+  out : alloc.vec.Vec Std.U8
+  first : alloc.vec.Vec Std.U8
+  share : group.KeyShare P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+    Clause0_Clause0_Ecdh Clause0_Clause0_Kem
+  «public» : Array Std.U8 1665#usize
+  public_len : Std.Usize
+  random : Array Std.U8 32#usize
+  session_id : Array Std.U8 32#usize
+  order_seed : Std.U16
+  inbox : inbox.Inbox
+
 /-- [tls_client::prf::PrfError]
     Source: 'src/prf.rs', lines 26:0-26:20
     Visibility: public -/
 @[reducible]
 def prf.PrfError := Unit
-
-/-- [tls_client::prf::Hmac]
-    Source: 'src/prf.rs', lines 35:0-38:1 -/
-structure prf.Hmac (H : Type _) where
-  inner : H
-  outer : H
 
 /-- Trait declaration: [tls_client::prf::PrfProvider]
     Source: 'src/prf.rs', lines 96:0-107:1
@@ -941,81 +999,6 @@ structure prf.PrfProvider (Self : Type _) (Self_Clause0_Hash : Type _)
   prf : Self → suite.HashAlg → Slice Std.U8 → Slice Std.U8 → Slice
     Std.U8 → Slice Std.U8 → Result ((core.result.Result Unit prf.PrfError)
     × (Slice Std.U8))
-
-/-- [tls_client::roots::applied::Applied]
-    Source: 'src/roots/applied.rs', lines 4:0-8:1
-    Visibility: public -/
-structure roots.applied.Applied where
-  subject : Slice Std.U8
-  spki : Slice Std.U8
-  constraints : Slice Std.U8
-
-/-- [tls_client::roots::applied::Holds]
-    Source: 'src/roots/applied.rs', lines 55:0-55:42 -/
-@[reducible]
-def roots.applied.Holds := x509_verify.cert.Certificate
-
-/-- [tls_client::roots::Octets]
-    Source: 'src/roots.rs', lines 17:0-20:1 -/
-@[discriminant isize]
-inductive roots.Octets where
-| Borrowed : Slice Std.U8 → roots.Octets
-| Owned : alloc.vec.Vec Std.U8 → roots.Octets
-
-/-- [tls_client::roots::Root]
-    Source: 'src/roots.rs', lines 29:0-34:1
-    Visibility: public -/
-structure roots.Root where
-  der : roots.Octets
-  rdns : roots.Octets
-  subject : roots.Octets
-  applied : Option roots.Octets
-
-/-- [tls_client::roots::RootStore]
-    Source: 'src/roots.rs', lines 97:0-100:1
-    Visibility: public -/
-structure roots.RootStore where
-  prepared : Slice roots.Root
-  list : alloc.vec.Vec roots.Root
-
-/-- [tls_client::roots::Issuers]
-    Source: 'src/roots.rs', lines 159:0-162:1 -/
-structure roots.Issuers where
-  names : Array x509_verify.cert.Name 17#usize
-  len : Std.Usize
-
-/-- [tls_client::roots::Intermediates]
-    Source: 'src/roots.rs', lines 164:0-164:45 -/
-@[reducible]
-def roots.Intermediates := Slice (Slice Std.U8)
-
-/-- [tls_client::roots::Named]
-    Source: 'src/roots.rs', lines 180:0-183:1 -/
-structure roots.Named where
-  issuers : roots.Issuers
-  subject : x509_verify.cert.Name
-
-/-- [tls_client::roots::Reach]
-    Source: 'src/roots.rs', lines 195:0-198:1 -/
-structure roots.Reach where
-  trusted : Slice roots.Root
-  issuers : roots.Issuers
-
-/-- Trait declaration: [tls_client::verify::ServerVerifier]
-    Source: 'src/verify.rs', lines 46:0-55:1
-    Visibility: public -/
-structure verify.ServerVerifier (Self : Type _) where
-  verify_chain : forall {V : Type} (x509_verifysignatureVerifierInst :
-    x509_verify.signature.Verifier V), Self → V → Slice Std.U8 → Slice
-    (Slice Std.U8) → x509_verify.path.ReferenceId →
-    x509_verify.der.DateTime → Result (core.result.Result Unit
-    x509_verify.error.Error)
-
-/-- Trait declaration: [tls_client::tls12::connection::OnMessage12]
-    Source: 'src/tls12/connection.rs', lines 21:0-23:1 -/
-structure tls12.connection.OnMessage12 (Self : Type _) (C : Type _) where
-  message : Self → C → Slice Std.U8 → Result ((core.result.Result Unit
-    error.Error) × C)
 
 /-- [tls_client::tls12::record::Protection12]
     Source: 'src/tls12/record.rs', lines 13:0-19:1
@@ -1200,6 +1183,96 @@ structure tls12.connection.Connection12 (P : Type _) (Clause0_Hash : Type _)
   empty_records : Std.Usize
   peer_closed : Bool
 
+/-- [tls_client::link::Link]
+    Source: 'src/link.rs', lines 79:0-85:1 -/
+@[discriminant isize]
+inductive link.Link (P : Type _) (Clause0_Clause0_Hash : Type _)
+  (Clause0_Clause0_RecordKey : Type _) (Clause0_Clause0_Ecdh : Type _)
+  (Clause0_Clause0_Kem : Type _) where
+| Hello :
+  link.Hello P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+    Clause0_Clause0_Ecdh Clause0_Clause0_Kem →
+  link.Link P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem
+| Tls13 :
+  connection.Connection P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+    Clause0_Clause0_Ecdh Clause0_Clause0_Kem →
+  link.Link P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem
+| Tls12 :
+  tls12.connection.Connection12 P Clause0_Clause0_Hash
+    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem →
+  link.Link P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem
+| Failed :
+  error.Error →
+  alloc.vec.Vec Std.U8 →
+  link.Link P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem
+| Closed :
+  alloc.vec.Vec Std.U8 →
+  link.Link P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+  Clause0_Clause0_Ecdh Clause0_Clause0_Kem
+
+/-- [tls_client::link::LinkClient]
+    Source: 'src/link.rs', lines 87:0-93:1
+    Visibility: public -/
+structure link.LinkClient (P : Type _) (V : Type _) (Clause0_Clause0_Hash :
+  Type _) (Clause0_Clause0_RecordKey : Type _) (Clause0_Clause0_Ecdh : Type _)
+  (Clause0_Clause0_Kem : Type _) where
+  provider : P
+  config : client.Config V
+  «name» : Array Std.U8 253#usize
+  name_len : Std.Usize
+  link : link.Link P Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+    Clause0_Clause0_Ecdh Clause0_Clause0_Kem
+
+/-- [tls_client::link::start::{closure#4}]
+    Source: 'src/link.rs', lines 303:13-303:30 -/
+@[reducible]
+def link.start.closure_4 (P : Type _) (Clause0_Clause0_Hash : Type _)
+  (Clause0_Clause0_RecordKey : Type _) (Clause0_Clause0_Ecdh : Type _)
+  (Clause0_Clause0_Kem : Type _) :=
+Unit
+
+/-- [tls_client::link::start::{closure#3}]
+    Source: 'src/link.rs', lines 290:48-290:67 -/
+@[reducible]
+def link.start.closure_3 (P : Type _) (Clause0_Clause0_Hash : Type _)
+  (Clause0_Clause0_RecordKey : Type _) (Clause0_Clause0_Ecdh : Type _)
+  (Clause0_Clause0_Kem : Type _) :=
+Unit
+
+/-- [tls_client::link::start::{closure#2}]
+    Source: 'src/link.rs', lines 289:61-289:80 -/
+@[reducible]
+def link.start.closure_2 (P : Type _) (Clause0_Clause0_Hash : Type _)
+  (Clause0_Clause0_RecordKey : Type _) (Clause0_Clause0_Ecdh : Type _)
+  (Clause0_Clause0_Kem : Type _) :=
+Unit
+
+/-- [tls_client::link::start::{closure#1}]
+    Source: 'src/link.rs', lines 288:53-288:72 -/
+@[reducible]
+def link.start.closure_1 (P : Type _) (Clause0_Clause0_Hash : Type _)
+  (Clause0_Clause0_RecordKey : Type _) (Clause0_Clause0_Ecdh : Type _)
+  (Clause0_Clause0_Kem : Type _) :=
+Unit
+
+/-- [tls_client::link::start::{closure}]
+    Source: 'src/link.rs', lines 285:38-285:57 -/
+@[reducible]
+def link.start.closure (P : Type _) (Clause0_Clause0_Hash : Type _)
+  (Clause0_Clause0_RecordKey : Type _) (Clause0_Clause0_Ecdh : Type _)
+  (Clause0_Clause0_Kem : Type _) :=
+Unit
+
+/-- Trait declaration: [tls_client::tls12::connection::OnMessage12]
+    Source: 'src/tls12/connection.rs', lines 21:0-23:1 -/
+structure tls12.connection.OnMessage12 (Self : Type _) (C : Type _) where
+  message : Self → C → Slice Std.U8 → Result ((core.result.Result Unit
+    error.Error) × C)
+
 /-- [tls_client::tls12::handshake::KeyBlock]
     Source: 'src/tls12/handshake.rs', lines 150:0-153:1 -/
 structure tls12.handshake.KeyBlock where
@@ -1252,6 +1325,91 @@ structure tls12.messages.ServerHello12 where
   compression : Std.U8
   extensions : tls12.messages.ServerHelloExtensions
 
+/-- [tls_client::link::retried::{closure}]
+    Source: 'src/link.rs', lines 456:13-456:30 -/
+@[reducible]
+def link.retried.closure (P : Type _) (V : Type _) (Clause0_Clause0_Hash :
+  Type _) (Clause0_Clause0_RecordKey : Type _) (Clause0_Clause0_Ecdh : Type _)
+  (Clause0_Clause0_Kem : Type _) (Clause1_Clause0_Hash : Type _)
+  (Clause1_Clause0_RecordKey : Type _) (Clause1_Clause0_Ecdh : Type _)
+  (Clause1_Clause0_Kem : Type _) :=
+Unit
+
+/-- [tls_client::prf::Hmac]
+    Source: 'src/prf.rs', lines 35:0-38:1 -/
+structure prf.Hmac (H : Type _) where
+  inner : H
+  outer : H
+
+/-- [tls_client::roots::applied::Applied]
+    Source: 'src/roots/applied.rs', lines 4:0-8:1
+    Visibility: public -/
+structure roots.applied.Applied where
+  subject : Slice Std.U8
+  spki : Slice Std.U8
+  constraints : Slice Std.U8
+
+/-- [tls_client::roots::applied::Holds]
+    Source: 'src/roots/applied.rs', lines 55:0-55:42 -/
+@[reducible]
+def roots.applied.Holds := x509_verify.cert.Certificate
+
+/-- [tls_client::roots::Octets]
+    Source: 'src/roots.rs', lines 17:0-20:1 -/
+@[discriminant isize]
+inductive roots.Octets where
+| Borrowed : Slice Std.U8 → roots.Octets
+| Owned : alloc.vec.Vec Std.U8 → roots.Octets
+
+/-- [tls_client::roots::Root]
+    Source: 'src/roots.rs', lines 29:0-34:1
+    Visibility: public -/
+structure roots.Root where
+  der : roots.Octets
+  rdns : roots.Octets
+  subject : roots.Octets
+  applied : Option roots.Octets
+
+/-- [tls_client::roots::RootStore]
+    Source: 'src/roots.rs', lines 97:0-100:1
+    Visibility: public -/
+structure roots.RootStore where
+  prepared : Slice roots.Root
+  list : alloc.vec.Vec roots.Root
+
+/-- [tls_client::roots::Issuers]
+    Source: 'src/roots.rs', lines 159:0-162:1 -/
+structure roots.Issuers where
+  names : Array x509_verify.cert.Name 17#usize
+  len : Std.Usize
+
+/-- [tls_client::roots::Intermediates]
+    Source: 'src/roots.rs', lines 164:0-164:45 -/
+@[reducible]
+def roots.Intermediates := Slice (Slice Std.U8)
+
+/-- [tls_client::roots::Named]
+    Source: 'src/roots.rs', lines 180:0-183:1 -/
+structure roots.Named where
+  issuers : roots.Issuers
+  subject : x509_verify.cert.Name
+
+/-- [tls_client::roots::Reach]
+    Source: 'src/roots.rs', lines 195:0-198:1 -/
+structure roots.Reach where
+  trusted : Slice roots.Root
+  issuers : roots.Issuers
+
+/-- Trait declaration: [tls_client::verify::ServerVerifier]
+    Source: 'src/verify.rs', lines 46:0-55:1
+    Visibility: public -/
+structure verify.ServerVerifier (Self : Type _) where
+  verify_chain : forall {V : Type} (x509_verifysignatureVerifierInst :
+    x509_verify.signature.Verifier V), Self → V → Slice Std.U8 → Slice
+    (Slice Std.U8) → x509_verify.path.ReferenceId →
+    x509_verify.der.DateTime → Result (core.result.Result Unit
+    x509_verify.error.Error)
+
 /-- [tls_client::verify::Copied]
     Source: 'src/verify.rs', lines 94:0-94:37 -/
 @[reducible]
@@ -1295,7 +1453,7 @@ structure verify.Either (A : Type _) (B : Type _) where
   second : B
 
 /-- [tls_client::versions::dual::Hello]
-    Source: 'src/versions/dual.rs', lines 55:0-61:1 -/
+    Source: 'src/versions/dual.rs', lines 52:0-58:1 -/
 structure versions.dual.Hello (P : Type _) (Clause0_Hash : Type _)
   (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
   where
@@ -1307,7 +1465,7 @@ structure versions.dual.Hello (P : Type _) (Clause0_Hash : Type _)
   inbox : inbox.Inbox
 
 /-- [tls_client::versions::dual::Phase]
-    Source: 'src/versions/dual.rs', lines 68:0-74:1 -/
+    Source: 'src/versions/dual.rs', lines 65:0-71:1 -/
 @[discriminant isize]
 inductive versions.dual.Phase (P : Type _) (Clause0_Hash : Type _)
   (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
@@ -1333,7 +1491,7 @@ inductive versions.dual.Phase (P : Type _) (Clause0_Hash : Type _)
   versions.dual.Phase P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem
 
 /-- [tls_client::versions::dual::Core]
-    Source: 'src/versions/dual.rs', lines 76:0-81:1 -/
+    Source: 'src/versions/dual.rs', lines 73:0-78:1 -/
 structure versions.dual.Core (P : Type _) (V : Type _) (Clause0_Hash : Type _)
   (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
   where
@@ -1344,14 +1502,12 @@ structure versions.dual.Core (P : Type _) (V : Type _) (Clause0_Hash : Type _)
     Clause0_Kem
 
 /-- [tls_client::versions::dual::Dual]
-    Source: 'src/versions/dual.rs', lines 83:0-86:1 -/
+    Source: 'src/versions/dual.rs', lines 80:0-82:1 -/
 structure versions.dual.Dual (P : Type _) (V : Type _) (Clause0_Hash : Type _)
   (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
   where
   core : versions.dual.Core P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
     Clause0_Kem
-  step : versions.dual.step.Step P V Clause0_Hash Clause0_RecordKey
-    Clause0_Ecdh Clause0_Kem
 
 /-- [tls_client::versions::Mode]
     Source: 'src/versions.rs', lines 18:0-21:1 -/

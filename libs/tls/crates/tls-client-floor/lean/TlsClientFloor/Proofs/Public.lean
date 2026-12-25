@@ -33,7 +33,7 @@ inductive Held {E T : Type} (e : Entropy E) (tinst : _root_.tls_client.verify.Se
       config server cached = ok (.Ok v)) :
       Held e tinst p config server v ByteArray.empty ByteArray.empty
   | input {v rcv dlv data n w} (hv : Held e tinst p config server v rcv dlv)
-      (h : _root_.tls_client.versions.Client.input (floor e) (authenticator e tinst) v data =
+      (h : _root_.tls_client.versions.Client.input (floorPrf e) (authenticator e tinst) v data =
         ok (.Ok n, w)) :
       Held e tinst p config server w (rcv ++ bs (data.val.take n.val)) dlv
   | write {v rcv dlv data r w} (hv : Held e tinst p config server v rcv dlv)
@@ -105,7 +105,7 @@ theorem held_used {E T : Type} {e : Entropy E} {tinst : _root_.tls_client.verify
       cases hv
   | input _ h ih =>
     obtain ⟨x, rfl, hx⟩ := ih
-    rw [VersionsP.input_eq _ _ hdit] at h
+    rw [VersionsP.input_eq _ hdit] at h
     obtain ⟨⟨r, y⟩, hr, hk⟩ := bind_ok_run h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_inj hk)
     exact ⟨y, rfl, .input hx hr⟩

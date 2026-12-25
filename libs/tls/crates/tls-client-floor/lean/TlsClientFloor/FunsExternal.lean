@@ -7,6 +7,8 @@ extraction needs any other.
 - ct-wipe's `Wipe` writes `T::default()` over a `Plain` value (`src/wipe.rs`) and over each element
   of an array.
 - `core` functions are Rust's documented behaviour.
+- tls-client's `prf::prf` and the `PrfProvider` trait's default `prf` are tls-client's own
+  extraction's, which the floor's `PrfProvider` calls.
 -/
 module
 public import Aeneas
@@ -97,6 +99,22 @@ def rsa_verify.tls.RSA_PKCS1_SHA384 : Result _root_.rsa_verify.tls.Pkcs1Scheme :
 @[rust_const "rsa_verify::tls::RSA_PKCS1_SHA512"]
 def rsa_verify.tls.RSA_PKCS1_SHA512 : Result _root_.rsa_verify.tls.Pkcs1Scheme :=
   ok _root_.rsa_verify.tls.RSA_PKCS1_SHA512
+
+@[trait_default, rust_fun "tls_client::prf::PrfProvider::prf"]
+def tls_client.prf.PrfProvider.prf.default {Self Hash RecordKey Ecdh Kem : Type _}
+    (inst : _root_.tls_client.prf.PrfProvider Self Hash RecordKey Ecdh Kem) :
+    Self → _root_.tls_client.suite.HashAlg → Slice Std.U8 → Slice Std.U8 → Slice Std.U8 →
+      Slice Std.U8 →
+      Result ((core.result.Result Unit _root_.tls_client.prf.PrfError) × (Slice Std.U8)) :=
+  _root_.tls_client.prf.PrfProvider.prf.default inst
+
+@[rust_fun "tls_client::prf::prf"]
+def tls_client.prf.prf {P Hash RecordKey Ecdh Kem : Type _}
+    (inst : _root_.tls_client.provider.Provider P Hash RecordKey Ecdh Kem) :
+    P → _root_.tls_client.suite.HashAlg → Slice Std.U8 → Slice Std.U8 → Slice Std.U8 →
+      Slice Std.U8 →
+      Result ((core.result.Result Unit _root_.tls_client.prf.PrfError) × (Slice Std.U8)) :=
+  _root_.tls_client.prf.prf inst
 
 @[rust_fun "tls_client::schedule::ct_equal"]
 def tls_client.schedule.ct_equal (a b : Slice Std.U8) : Result Bool :=

@@ -1,4 +1,4 @@
-axiom-audit: 11689 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 11982 declarations, none beyond propext, Classical.choice, Quot.sound
 'TlsClient.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -143,5 +143,5 @@ axiom-audit: 11689 declarations, none beyond propext, Classical.choice, Quot.sou
 'TlsClient.VersionsP.release_buffers_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.VersionsP.close_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.EncodeP.dual_encode_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
-'TlsClient.DualP.new_stepped' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.DualP.new_core' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.DualP.input_eq' depends on axioms: [propext, Classical.choice, Quot.sound]

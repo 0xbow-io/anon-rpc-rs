@@ -191,5 +191,5 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.VersionsP.release_buffers_eq
 #print axioms TlsClient.VersionsP.close_eq
 #print axioms TlsClient.EncodeP.dual_encode_spec
-#print axioms TlsClient.DualP.new_stepped
+#print axioms TlsClient.DualP.new_core
 #print axioms TlsClient.DualP.input_eq
