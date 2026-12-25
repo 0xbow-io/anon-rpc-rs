@@ -2,6 +2,7 @@
 -- [sha1]: type definitions
 module
 public import Aeneas
+public import Sha1.TypesExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false

@@ -5,16 +5,20 @@ The items the extraction reaches and Aeneas's library does not define, written b
 - `core::slice::from_ref` is the one-element slice of its argument.
 - `<[T]>::as_chunks::<N>` splits the slice into its whole `N`-element arrays, in order, and the
   shorter rest. Rust rejects `N = 0` at compile time; the model fails there.
-- The FEAT_SHA1 kernel (`src/aarch64.rs`) stays out of the extraction: its intrinsics have no
-  model here, and the fuzz differential (`libs/sha1/fuzz`) checks it against the portable code
-  and RustCrypto's `sha1`. Whether the CPU has `FEAT_SHA1`, and `FEAT_AES` for the kernel's
-  128-bit moves, is fixed for a run but unknown here, so `aarch64::available` reads the opaque
-  `cpuHasSha1`, and `aarch64::compress` is the opaque `kernelCompress`. A proof about the hasher covers the portable path outright, and the kernel's
-  path under `KernelOk` (`Sha1.Proofs.Compress`), the statement the fuzz differential checks.
+- The FEAT_SHA1 kernel (`src/aarch64.rs`) is extracted. Its intrinsics are the instructions Arm's
+  Neon intrinsics reference names, through the models of Arm's pseudocode in `lean/arm-a64`
+  (`ArmA64.Sha1`, `ArmA64.Intrinsics`); a lane index outside the range Rust accepts at compile
+  time fails. A `p128` is a `u128`, whose bits are the vector's. They are declared in the
+  namespace `sha1`, where the extraction's names resolve. Whether the CPU has `FEAT_SHA1`, and
+  `FEAT_AES` for the kernel's 128-bit moves, is fixed for a run but unknown here, so
+  `aarch64::available` reads the opaque `cpuHasSha1`, and a proof about `compress` covers both
+  the kernel and the portable path.
 -/
 module
 public import Aeneas
 public import Sha1.Types
+public import ArmA64.Sha1
+public import ArmA64.Intrinsics
 @[expose] public section
 open Aeneas Aeneas.Std Result
 open sha1
@@ -50,14 +54,59 @@ def core.slice.Slice.as_chunks {T : Type _} (N : Std.Usize) (s : Slice T) :
 the proofs. -/
 opaque cpuHasSha1 : Bool
 
-instance : Nonempty (Result (Array Std.U32 5#usize)) := ⟨fail .panic⟩
-
-/-- What the FEAT_SHA1 kernel returns for a state and its blocks: unknown to the proofs. -/
-opaque kernelCompress : Array Std.U32 5#usize → Slice (Array Std.U8 64#usize) →
-  Result (Array Std.U32 5#usize)
-
 def aarch64.available : Result Bool := ok cpuHasSha1
 
-def aarch64.compress (state : Array Std.U32 5#usize) (blocks : Slice (Array Std.U8 64#usize)) :
-    Result (Array Std.U32 5#usize) :=
-  kernelCompress state blocks
+namespace sha1
+
+open core.core_arch.arm_shared.neon
+
+def core.core_arch.arm_shared.neon.generated.vaddq_u32 (a b : uint32x4_t) : Result uint32x4_t :=
+  ok (ArmA64.vaddq_u32 a b)
+
+def core.core_arch.arm_shared.neon.generated.vdupq_n_u32 (value : Std.U32) : Result uint32x4_t :=
+  ok (ArmA64.vdupq_n_u32 value.bv)
+
+def core.core_arch.arm_shared.neon.generated.vgetq_lane_u32 (IMM5 : Std.I32) (v : uint32x4_t) :
+    Result Std.U32 :=
+  if 0 ≤ IMM5.val ∧ IMM5.val ≤ 3 then ok ⟨ArmA64.vgetq_lane_u32 IMM5.val.toNat v⟩
+  else fail .panic
+
+def core.core_arch.arm_shared.neon.generated.vreinterpretq_u32_p128 (a : Std.U128) :
+    Result uint32x4_t :=
+  ok (ArmA64.vreinterpretq_p128 a.bv)
+
+def core.core_arch.arm_shared.neon.generated.vreinterpretq_u8_p128 (a : Std.U128) :
+    Result uint8x16_t :=
+  ok (ArmA64.vreinterpretq_p128 a.bv)
+
+def core.core_arch.arm_shared.neon.generated.vreinterpretq_u32_u8 (a : uint8x16_t) :
+    Result uint32x4_t :=
+  ok (ArmA64.vreinterpretq a)
+
+def core.core_arch.arm_shared.neon.generated.vrev32q_u8 (a : uint8x16_t) : Result uint8x16_t :=
+  ok (ArmA64.vrev32q_u8 a)
+
+def core.core_arch.arm_shared.neon.generated.vsha1cq_u32 (hash_abcd : uint32x4_t)
+    (hash_e : Std.U32) (wk : uint32x4_t) : Result uint32x4_t :=
+  ok (ArmA64.vsha1cq_u32 hash_abcd hash_e.bv wk)
+
+def core.core_arch.arm_shared.neon.generated.vsha1pq_u32 (hash_abcd : uint32x4_t)
+    (hash_e : Std.U32) (wk : uint32x4_t) : Result uint32x4_t :=
+  ok (ArmA64.vsha1pq_u32 hash_abcd hash_e.bv wk)
+
+def core.core_arch.arm_shared.neon.generated.vsha1mq_u32 (hash_abcd : uint32x4_t)
+    (hash_e : Std.U32) (wk : uint32x4_t) : Result uint32x4_t :=
+  ok (ArmA64.vsha1mq_u32 hash_abcd hash_e.bv wk)
+
+def core.core_arch.arm_shared.neon.generated.vsha1h_u32 (hash_e : Std.U32) : Result Std.U32 :=
+  ok ⟨ArmA64.vsha1h_u32 hash_e.bv⟩
+
+def core.core_arch.arm_shared.neon.generated.vsha1su0q_u32 (w0_3 w4_7 w8_11 : uint32x4_t) :
+    Result uint32x4_t :=
+  ok (ArmA64.vsha1su0q_u32 w0_3 w4_7 w8_11)
+
+def core.core_arch.arm_shared.neon.generated.vsha1su1q_u32 (tw0_3 w12_15 : uint32x4_t) :
+    Result uint32x4_t :=
+  ok (ArmA64.vsha1su1q_u32 tw0_3 w12_15)
+
+end sha1

@@ -15,6 +15,9 @@ require sha2_lean from ".." / ".." / "sha2" / "lean"
 /-- The byte-list model of that preprocessing and its proof against the bit-string one. -/
 require sha2_hmac_lean from ".." / ".." / "sha2" / "crates" / "sha2-hmac" / "lean"
 
+/-- The models of the Arm instructions the FEAT_SHA1 kernel's intrinsics run. -/
+require arm_a64_lean from ".." / ".." / ".." / "lean" / "arm-a64"
+
 package «sha1_lean» where
   packagesDir := s!"{aeneasDir}/backends/lean/.lake/packages"
 

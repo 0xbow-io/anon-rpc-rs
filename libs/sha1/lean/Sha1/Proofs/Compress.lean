@@ -5,8 +5,8 @@ import Sha1.Proofs.Word
 
 `sha1.portable` (`src/lib.rs`) equals the specification's `Spec.compress` on every state and
 every 64-byte block, and returns normally. `sha1.compress` runs it over every block in order,
-unless the CPU has `FEAT_SHA1`, where it calls the kernel: `compress_spec` covers that path under
-`KernelOk`, and `compress_portable_spec` the portable path outright.
+unless the CPU has `FEAT_SHA1`, where it calls the kernel. `compress_portable_spec` covers the
+portable path; `Sha1.Proofs.Kernel` proves the kernel and both paths of `compress`.
 -/
 
 open Aeneas Aeneas.Std Result
@@ -429,13 +429,6 @@ theorem compress_loop1_eq : sha1.compress_loop1 = sha1.compress_loop0 := by
   unfold sha1.compress_loop1 sha1.compress_loop0
   rfl
 
-/-- `KernelOk`: on a CPU with `FEAT_SHA1`, the kernel computes the compression function over every
-block in order. The fuzz differential checks it against the portable code and RustCrypto's
-`sha1`; no proof here covers the kernel itself. -/
-def KernelOk : Prop :=
-  cpuHasSha1 = true → ∀ (state : Array Std.U32 5#usize) (blocks : Slice (Array Std.U8 64#usize)),
-    kernelCompress state blocks ⦃ r => hv r = (blocksOf blocks.val).foldl Spec.compress (hv state) ⦄
-
 /-- `compress` with the kernel ruled out: section 6.1.2 over every block, in order. -/
 theorem compress_portable_spec (state : Array Std.U32 5#usize)
     (blocks : Slice (Array Std.U8 64#usize)) :
@@ -447,23 +440,5 @@ theorem compress_portable_spec (state : Array Std.U32 5#usize)
   apply WP.spec_mono (blocks_spec state iter (by simp [hi0]))
   intro r hr
   simpa [hiter, hi0] using hr
-
-/-- `compress`: section 6.1.2 over every block, in order, by the portable code or, under
-`KernelOk`, by the kernel. -/
-theorem compress_spec (state : Array Std.U32 5#usize) (blocks : Slice (Array Std.U8 64#usize))
-    (kernel : Bool) (hk : KernelOk) :
-    sha1.compress state blocks kernel ⦃ r =>
-      hv r = (blocksOf blocks.val).foldl Spec.compress (hv state) ⦄ := by
-  cases kernel
-  · exact compress_portable_spec state blocks
-  · unfold sha1.compress
-    simp only [ite_true, aarch64.available, bind_ok, aarch64.compress]
-    split
-    · rename_i hc
-      exact hk hc state blocks
-    · step as ⟨iter, hiter, hi0⟩
-      apply WP.spec_mono (blocks_spec state iter (by simp [hi0]))
-      intro r hr
-      simpa [hiter, hi0] using hr
 
 end Sha1

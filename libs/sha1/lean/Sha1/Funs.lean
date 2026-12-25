@@ -22,6 +22,215 @@ set_option maxRecDepth 2048
 
 namespace sha1
 
+/-- [sha1::aarch64::GROUPS_PER_QUARTER]
+    Source: 'src/aarch64.rs', lines 9:0-9:36 -/
+@[global_simps, irreducible]
+def aarch64.GROUPS_PER_QUARTER : Std.Usize := 5#usize
+
+/-- [sha1::aarch64::SCHEDULED_GROUPS]
+    Source: 'src/aarch64.rs', lines 10:0-10:35 -/
+@[global_simps, irreducible]
+def aarch64.SCHEDULED_GROUPS : Std.Usize := 16#usize
+
+/-- [sha1::K]
+    Source: 'src/lib.rs', lines 49:0-49:73 -/
+@[global_simps, irreducible]
+def K : Array Std.U32 4#usize :=
+  Array.make 4#usize [
+    1518500249#u32, 1859775393#u32, 2400959708#u32, 3395469782#u32
+    ]
+
+/-- [sha1::aarch64::quarter]: loop body 0:
+    Source: 'src/aarch64.rs', lines 105:4-121:5 -/
+@[rust_loop_body]
+def aarch64.quarter_loop.body
+  (PART : Std.Usize) (k : Std.U32) (iter : core.ops.range.Range Std.Usize)
+  (abcd : core.core_arch.arm_shared.neon.uint32x4_t) (e : Std.U32)
+  (m : Array core.core_arch.arm_shared.neon.uint32x4_t 4#usize) :
+  Result (ControlFlow ((core.ops.range.Range Std.Usize) ×
+    core.core_arch.arm_shared.neon.uint32x4_t × Std.U32 × (Array
+    core.core_arch.arm_shared.neon.uint32x4_t 4#usize))
+    (core.core_arch.arm_shared.neon.uint32x4_t × Std.U32 × (Array
+    core.core_arch.arm_shared.neon.uint32x4_t 4#usize)))
+  := do
+  let (o, iter1) ←
+    core.iter.range.IteratorRange.next core.iter.range.StepUsize iter
+  match o with
+  | none => ok (done (abcd, e, m))
+  | some group =>
+    let m0 ← Array.index_usize m 0#usize
+    let m1 ← Array.index_usize m 1#usize
+    let m2 ← Array.index_usize m 2#usize
+    let m3 ← Array.index_usize m 3#usize
+    let uxt ← core.core_arch.arm_shared.neon.generated.vdupq_n_u32 k
+    let wk ← core.core_arch.arm_shared.neon.generated.vaddq_u32 m0 uxt
+    let i ←
+      core.core_arch.arm_shared.neon.generated.vgetq_lane_u32 0#i32 abcd
+    let next ← core.core_arch.arm_shared.neon.generated.vsha1h_u32 i
+    let abcd1 ←
+      match PART.val with
+      | 0 => core.core_arch.arm_shared.neon.generated.vsha1cq_u32 abcd e wk
+      | 2 => core.core_arch.arm_shared.neon.generated.vsha1mq_u32 abcd e wk
+      | _ => core.core_arch.arm_shared.neon.generated.vsha1pq_u32 abcd e wk
+    let i1 ← PART * aarch64.GROUPS_PER_QUARTER
+    let i2 ← i1 + group
+    if i2 < aarch64.SCHEDULED_GROUPS
+    then
+      let uxt1 ←
+        core.core_arch.arm_shared.neon.generated.vsha1su0q_u32 m0 m1 m2
+      let scheduled ←
+        core.core_arch.arm_shared.neon.generated.vsha1su1q_u32 uxt1 m3
+      ok (cont (iter1, abcd1, next,
+        Array.make 4#usize [ m1, m2, m3, scheduled ]))
+    else ok (cont (iter1, abcd1, next, Array.make 4#usize [ m1, m2, m3, m0 ]))
+
+/-- [sha1::aarch64::quarter]: loop 0:
+    Source: 'src/aarch64.rs', lines 105:4-121:5 -/
+@[rust_loop]
+def aarch64.quarter_loop
+  (PART : Std.Usize) (iter : core.ops.range.Range Std.Usize)
+  (abcd : core.core_arch.arm_shared.neon.uint32x4_t) (e : Std.U32)
+  (m : Array core.core_arch.arm_shared.neon.uint32x4_t 4#usize) (k : Std.U32) :
+  Result (core.core_arch.arm_shared.neon.uint32x4_t × Std.U32 × (Array
+    core.core_arch.arm_shared.neon.uint32x4_t 4#usize))
+  := do
+  loop
+    (fun (iter1, abcd1, e1, m1) => aarch64.quarter_loop.body PART k iter1 abcd1
+      e1 m1)
+    (iter, abcd, e, m)
+
+/-- [sha1::aarch64::quarter]:
+    Source: 'src/aarch64.rs', lines 99:0-123:1 -/
+def aarch64.quarter
+  (PART : Std.Usize) (abcd : core.core_arch.arm_shared.neon.uint32x4_t)
+  (e : Std.U32) (m : Array core.core_arch.arm_shared.neon.uint32x4_t 4#usize)
+  (k : Std.U32) :
+  Result ((core.core_arch.arm_shared.neon.uint32x4_t × Std.U32) × (Array
+    core.core_arch.arm_shared.neon.uint32x4_t 4#usize))
+  := do
+  let (abcd1, e1, m1) ←
+    aarch64.quarter_loop PART
+      { start := 0#usize, «end» := aarch64.GROUPS_PER_QUARTER } abcd e m k
+  ok ((abcd1, e1), m1)
+
+/-- [sha1::aarch64::big_endian_words]:
+    Source: 'src/aarch64.rs', lines 92:0-95:1 -/
+def aarch64.big_endian_words
+  (quarter : Array Std.U8 16#usize) :
+  Result core.core_arch.arm_shared.neon.uint32x4_t
+  := do
+  let i ← lift (core.num.U128.from_le_bytes quarter)
+  let octets ←
+    core.core_arch.arm_shared.neon.generated.vreinterpretq_u8_p128 i
+  let uxt ← core.core_arch.arm_shared.neon.generated.vrev32q_u8 octets
+  core.core_arch.arm_shared.neon.generated.vreinterpretq_u32_u8 uxt
+
+/-- [sha1::aarch64::words]:
+    Source: 'src/aarch64.rs', lines 50:0-54:1 -/
+def aarch64.words
+  (a : Std.U32) (b : Std.U32) (c : Std.U32) (d : Std.U32) :
+  Result core.core_arch.arm_shared.neon.uint32x4_t
+  := do
+  let i ← lift (core.convert.num.FromU128U32.from a)
+  let i1 ← lift (core.convert.num.FromU128U32.from b)
+  let i2 ← i1 <<< 32#i32
+  let i3 ← lift (i ||| i2)
+  let i4 ← lift (core.convert.num.FromU128U32.from c)
+  let i5 ← i4 <<< 64#i32
+  let i6 ← lift (i3 ||| i5)
+  let i7 ← lift (core.convert.num.FromU128U32.from d)
+  let i8 ← i7 <<< 96#i32
+  let packed ← lift (i6 ||| i8)
+  core.core_arch.arm_shared.neon.generated.vreinterpretq_u32_p128 packed
+
+/-- [sha1::aarch64::kernel]: loop body 0:
+    Source: 'src/aarch64.rs', lines 64:4-80:5 -/
+@[rust_loop_body]
+def aarch64.kernel_loop.body
+  (iter : core.slice.iter.Iter (Array Std.U8 64#usize)) (e : Std.U32)
+  (abcd : core.core_arch.arm_shared.neon.uint32x4_t) :
+  Result (ControlFlow ((core.slice.iter.Iter (Array Std.U8 64#usize)) ×
+    Std.U32 × core.core_arch.arm_shared.neon.uint32x4_t) (Std.U32 ×
+    core.core_arch.arm_shared.neon.uint32x4_t))
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done (e, abcd))
+  | some block =>
+    let s ← lift (Array.to_slice block)
+    let (quarters, _) ← core.slice.Slice.as_chunks 16#usize s
+    let a ← Slice.index_usize quarters 0#usize
+    let uxt ← aarch64.big_endian_words a
+    let a1 ← Slice.index_usize quarters 1#usize
+    let uxt1 ← aarch64.big_endian_words a1
+    let a2 ← Slice.index_usize quarters 2#usize
+    let uxt2 ← aarch64.big_endian_words a2
+    let a3 ← Slice.index_usize quarters 3#usize
+    let uxt3 ← aarch64.big_endian_words a3
+    let k0 ← Array.index_usize K 0#usize
+    let k1 ← Array.index_usize K 1#usize
+    let k2 ← Array.index_usize K 2#usize
+    let k3 ← Array.index_usize K 3#usize
+    let ((abcd1, e1), m) ←
+      aarch64.quarter 0#usize abcd e
+        (Array.make 4#usize [ uxt, uxt1, uxt2, uxt3 ]) k0
+    let ((abcd2, e2), m1) ← aarch64.quarter 1#usize abcd1 e1 m k1
+    let ((abcd3, e3), m2) ← aarch64.quarter 2#usize abcd2 e2 m1 k2
+    let ((abcd4, e4), _) ← aarch64.quarter 3#usize abcd3 e3 m2 k3
+    let abcd5 ← core.core_arch.arm_shared.neon.generated.vaddq_u32 abcd4 abcd
+    let e5 ← lift (core.num.U32.wrapping_add e4 e)
+    ok (cont (iter1, e5, abcd5))
+
+/-- [sha1::aarch64::kernel]: loop 0:
+    Source: 'src/aarch64.rs', lines 64:4-80:5 -/
+@[rust_loop]
+def aarch64.kernel_loop
+  (iter : core.slice.iter.Iter (Array Std.U8 64#usize)) (e : Std.U32)
+  (abcd : core.core_arch.arm_shared.neon.uint32x4_t) :
+  Result (Std.U32 × core.core_arch.arm_shared.neon.uint32x4_t)
+  := do
+  loop
+    (fun (iter1, e1, abcd1) => aarch64.kernel_loop.body iter1 e1 abcd1)
+    (iter, e, abcd)
+
+/-- [sha1::aarch64::kernel]:
+    Source: 'src/aarch64.rs', lines 61:0-88:1 -/
+def aarch64.kernel
+  (state : Array Std.U32 5#usize) (blocks : Slice (Array Std.U8 64#usize)) :
+  Result (Array Std.U32 5#usize)
+  := do
+  let first ← Array.index_usize state 0#usize
+  let second ← Array.index_usize state 1#usize
+  let third ← Array.index_usize state 2#usize
+  let fourth ← Array.index_usize state 3#usize
+  let e ← Array.index_usize state 4#usize
+  let abcd ← aarch64.words first second third fourth
+  let iter ←
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+      blocks
+  let (e1, abcd1) ← aarch64.kernel_loop iter e abcd
+  let i ← core.core_arch.arm_shared.neon.generated.vgetq_lane_u32 0#i32 abcd1
+  let i1 ←
+    core.core_arch.arm_shared.neon.generated.vgetq_lane_u32 1#i32 abcd1
+  let i2 ←
+    core.core_arch.arm_shared.neon.generated.vgetq_lane_u32 2#i32 abcd1
+  let i3 ←
+    core.core_arch.arm_shared.neon.generated.vgetq_lane_u32 3#i32 abcd1
+  ok (Array.make 5#usize [ i, i1, i2, i3, e1 ])
+
+/-- [sha1::aarch64::compress]:
+    Source: 'src/aarch64.rs', lines 38:0-47:1 -/
+def aarch64.compress
+  (state : Array Std.U32 5#usize) (blocks : Slice (Array Std.U8 64#usize)) :
+  Result (Array Std.U32 5#usize)
+  := do
+  let b ← core.slice.Slice.is_empty blocks
+  if b
+  then ok state
+  else let b1 ← aarch64.available
+       massert b1
+       aarch64.kernel state blocks
+
 /-- [sha1::BLOCK_LEN]
     Source: 'src/lib.rs', lines 39:0-39:32
     Visibility: public -/
@@ -38,14 +247,6 @@ def IV : Array Std.U32 5#usize :=
   Array.make 5#usize [
     1732584193#u32, 4023233417#u32, 2562383102#u32, 271733878#u32,
     3285377520#u32
-    ]
-
-/-- [sha1::K]
-    Source: 'src/lib.rs', lines 49:0-49:73 -/
-@[global_simps, irreducible]
-def K : Array Std.U32 4#usize :=
-  Array.make 4#usize [
-    1518500249#u32, 1859775393#u32, 2400959708#u32, 3395469782#u32
     ]
 
 /-- [sha1::ROUNDS]

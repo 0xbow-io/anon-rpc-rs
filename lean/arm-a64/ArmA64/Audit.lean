@@ -2,11 +2,12 @@
 The axiom audit. `#audit_axioms` walks every declaration of every `ArmA64` module, collects the
 axioms each depends on transitively, and fails the compile when any is not one of Lean's three
 standard axioms. The `#print axioms` lines at the end are the lane theorems the kernel proofs in
-sha2-hmac and keccak-kmac build on; `check.sh` compares their output with `axioms.expected`.
+sha2-hmac, keccak-kmac and sha1 build on; `check.sh` compares their output with `axioms.expected`.
 -/
 import Lean
 import ArmA64.Intrinsics
 import ArmA64.Lanes
+import ArmA64.Sha1Lanes
 
 open Lean Elab Command
 
@@ -55,3 +56,9 @@ elab "#audit_axioms" : command => do
 #print axioms ArmA64.SHL_SRI_lanes64
 #print axioms ArmA64.vcreate_u64_eq
 #print axioms ArmA64.vcombine_u64_lanes
+#print axioms ArmA64.SHA1C_lanes
+#print axioms ArmA64.SHA1P_lanes
+#print axioms ArmA64.SHA1M_lanes
+#print axioms ArmA64.SHA1H_round4
+#print axioms ArmA64.SHA1SU0_lanes
+#print axioms ArmA64.SHA1SU1_lanes

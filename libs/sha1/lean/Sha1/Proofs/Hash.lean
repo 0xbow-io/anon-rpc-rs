@@ -1,4 +1,4 @@
-import Sha1.Proofs.Compress
+import Sha1.Proofs.Kernel
 import Sha1.Proofs.SpecBytes
 
 /-!
@@ -9,8 +9,8 @@ block in front of its buffer with zeros after them, and the message length in by
 `2^64` as two 32-bit words. `Absorbed` relates a hasher to the message it has absorbed; `new`
 starts it, `update` keeps it, and `finalize` writes section 5.1.1's padding into the buffer,
 compresses the last one or two blocks and writes the hash value big-endian, which is the
-specification's SHA-1 of the message. Every theorem that compresses takes `KernelOk`, which holds
-at once when the CPU lacks FEAT_SHA1; `portable_bytes_spec` needs no hypothesis.
+specification's SHA-1 of the message, on every CPU: `compress_spec` covers the FEAT_SHA1 kernel
+and the portable code.
 -/
 
 open Aeneas Aeneas.Std Result
@@ -228,23 +228,23 @@ theorem new_spec : sha1.Sha1.new ⦃ h => Absorbed [] h ⦄ := by
   have : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 := by omega
   rcases this with rfl | rfl | rfl | rfl | rfl <;> rfl
 
-theorem compress_blocks_some (hk : KernelOk) (h : sha1.Sha1)
+theorem compress_blocks_some (h : sha1.Sha1)
     (blocks : Slice (Array Std.U8 64#usize)) :
     sha1.Sha1.compress_blocks h (some blocks) ⦃ h' =>
       h'.block = h.block ∧ h'.bytes = h.bytes ∧
       hv h'.state = (blocksOf blocks.val).foldl Spec.compress (hv h.state) ⦄ := by
   unfold sha1.Sha1.compress_blocks
   simp only [core.slice.raw.from_ref, lift, bind_ok, core.option.Option.unwrap_or_some]
-  step with compress_spec h.state blocks true hk as ⟨st, hst⟩
+  step with compress_spec h.state blocks true as ⟨st, hst⟩
   simpa using hst
 
-theorem compress_blocks_none (hk : KernelOk) (h : sha1.Sha1) :
+theorem compress_blocks_none (h : sha1.Sha1) :
     sha1.Sha1.compress_blocks h none ⦃ h' =>
       h'.block = h.block ∧ h'.bytes = h.bytes ∧
       hv h'.state = Spec.compress (hv h.state) (blockOf h.block.val) ⦄ := by
   unfold sha1.Sha1.compress_blocks
   simp only [core.slice.raw.from_ref, lift, bind_ok, core.option.Option.unwrap_or_none]
-  step with compress_spec h.state _ true hk as ⟨st, hst⟩
+  step with compress_spec h.state _ true as ⟨st, hst⟩
   simpa [blocksOf, Slice.from_val] using hst
 
 theorem from_len (l : List Std.U8) (hp : l.length ≤ Usize.max) :
@@ -253,7 +253,7 @@ theorem from_len (l : List Std.U8) (hp : l.length ≤ Usize.max) :
 
 /-- `update`'s path once the message so far is a whole number of blocks: the whole blocks of
 `data` go to the compression, and the rest to a zeroed buffer. -/
-theorem absorb_spec (hk : KernelOk) (m : List Std.U8) (h : sha1.Sha1) (data : Slice Std.U8)
+theorem absorb_spec (m : List Std.U8) (h : sha1.Sha1) (data : Slice Std.U8)
     (hm : m.length % 64 = 0) (hs : hv h.state = (blocks32 (m.map w8)).foldl Spec.compress Spec.H0)
     (hb : len64 h.bytes = (m.length + data.length) % 2 ^ 64) :
     (do
@@ -271,7 +271,7 @@ theorem absorb_spec (hk : KernelOk) (m : List Std.U8) (h : sha1.Sha1) (data : Sl
       ⦃ h' => Absorbed (m ++ data.val) h' ⦄ := by
   simp only [core.slice.Slice.as_chunks, show (64#usize : Std.Usize).val ≠ 0 by simp, ite_false,
     bind_ok]
-  step with compress_blocks_some hk h _ as ⟨h2, hb2, hy2, hs2⟩
+  step with compress_blocks_some h _ as ⟨h2, hb2, hy2, hs2⟩
   step*
   · show _ ≤ (64#usize : Std.Usize).val
     rw [from_len, List.length_drop]; simp; omega
@@ -297,7 +297,7 @@ theorem absorb_spec (hk : KernelOk) (m : List Std.U8) (h : sha1.Sha1) (data : Sl
   rcases System.Platform.numBits_eq with h | h <;> simp only [UScalarTy.numBits, h] at this ⊢ <;>
     omega
 
-theorem update_spec (hk : KernelOk) (m : List Std.U8) (h : sha1.Sha1) (data : Slice Std.U8)
+theorem update_spec (m : List Std.U8) (h : sha1.Sha1) (data : Slice Std.U8)
     (hA : Absorbed m h) :
     sha1.Sha1.update h data ⦃ h' => Absorbed (m ++ data.val) h' ⦄ := by
   obtain ⟨hs, hblk, hby⟩ := hA
@@ -366,7 +366,7 @@ theorem update_spec (hk : KernelOk) (m : List Std.U8) (h : sha1.Sha1) (data : Sl
     · rename_i hge
       have hge' : ¬ i8.val < 64 := by rw [← hL]; exact hge
       have hk' : taken.val = 64 - used.val := by omega
-      step with compress_blocks_none hk as ⟨h1, hb1, hy1, hs1'⟩
+      step with compress_blocks_none as ⟨h1, hb1, hy1, hs1'⟩
       have hm' : (m ++ head.val).length % 64 = 0 := by simp only [List.length_append]; omega
       have hfull : (back s1).val = tailOf m ++ head.val := by
         rw [hmid, show 64 - m.length % 64 - head.val.length = 0 by omega, List.replicate_zero,
@@ -374,7 +374,7 @@ theorem update_spec (hk : KernelOk) (m : List Std.U8) (h : sha1.Sha1) (data : Sl
       have hmd : m ++ data.val = (m ++ head.val) ++ tail.val := by
         rw [hh, ht, List.append_assoc, List.take_append_drop]
       rw [hmd]
-      refine absorb_spec hk (m ++ head.val) h1 tail hm' ?_ ?_
+      refine absorb_spec (m ++ head.val) h1 tail hm' ?_ ?_
       · rw [hs1', hs, blocks_tail m head.val, List.foldl_append,
           blocks32_one ((tailOf m ++ head.val).map w8)
             (by rw [List.length_map, List.length_append, tail_len]; omega)]
@@ -387,7 +387,7 @@ theorem update_spec (hk : KernelOk) (m : List Std.U8) (h : sha1.Sha1) (data : Sl
       rename_i hpos
       have : ¬ 0 < used.val := hpos
       omega
-    exact absorb_spec hk m _ data hm hs (hby2 (by simp))
+    exact absorb_spec m _ data hm hs (hby2 (by simp))
 
 /-! ## Padding and output -/
 
@@ -469,7 +469,7 @@ theorem take_block (T : List Std.U8) (r : Nat) (hT : T.length = r) (hr : r < 56)
   rw [show 63 - T.length = (55 - T.length) + 8 by omega, ← List.replicate_append_replicate,
     ← List.cons_append, ← List.append_assoc, List.take_left' (by simp; omega)]
 
-theorem finalize_spec (hk : KernelOk) (m : List Std.U8) (h : sha1.Sha1) (hA : Absorbed m h) :
+theorem finalize_spec (m : List Std.U8) (h : sha1.Sha1) (hA : Absorbed m h) :
     sha1.Sha1.finalize h ⦃ out =>
       out.val.map w8 = SpecBytes.digest (SpecBytes.hash (m.map w8)) ⦄ := by
   obtain ⟨hs, hblk, hby⟩ := hA
@@ -504,7 +504,7 @@ theorem finalize_spec (hk : KernelOk) (m : List Std.U8) (h : sha1.Sha1) (hA : Ab
       step as ⟨s, back1, hsv, hsl, hback1⟩
       step as ⟨s1, hs1⟩
       step as ⟨s2, hs2⟩
-      step with compress_blocks_none hk as ⟨h1, hb1, hy1, hs1'⟩
+      step with compress_blocks_none as ⟨h1, hb1, hy1, hs1'⟩
       have hfin : (back1 s2).val.map w8 = (tailOf m).map w8 ++ Sha2Hmac.Model.pad256 m.length := by
         rw [hback1, hs2, hs1, Array.val_to_slice, hset, hi2',
           setSlice_full _ _ _ (by simp [tail_len, hblen]; omega), take_block _ _ (tail_len m) hlt']
@@ -522,7 +522,7 @@ theorem finalize_spec (hk : KernelOk) (m : List Std.U8) (h : sha1.Sha1) (hA : Ab
       step as ⟨s1, hs1⟩
       step as ⟨s2, hs2⟩
       step as ⟨s3, hs3⟩
-      step with compress_blocks_some hk as ⟨h1, hb1, hy1, hs1'⟩
+      step with compress_blocks_some as ⟨h1, hb1, hy1, hs1'⟩
       have ha2' : a2.val = List.replicate 64 0#u8 := by
         rw [ha2]; simp [Array.make_val, Array.repeat_val]
       have hlast : (back2 s2).val = List.replicate 56 0#u8 ++ bits.val := by
@@ -557,24 +557,24 @@ theorem finalize_spec (hk : KernelOk) (m : List Std.U8) (h : sha1.Sha1) (hA : Ab
 /-! ## Headline theorems -/
 
 /-- `sha1` returns FIPS 180-4's SHA-1 of its input. -/
-theorem sha1_spec (hk : KernelOk) (data : Slice Std.U8) :
+theorem sha1_spec (data : Slice Std.U8) :
     sha1.sha1 data ⦃ out =>
       Sha2Hmac.Model.bytes (out.val.map w8) = Spec.Bytes.sha1 (Sha2Hmac.Model.bytes (data.val.map w8)) ⦄ := by
   unfold sha1.sha1
   step with new_spec as ⟨h0, hA0⟩
-  step with update_spec hk [] h0 data hA0 as ⟨h1, hA1⟩
-  step with finalize_spec hk _ h1 hA1 as ⟨out, hout⟩
+  step with update_spec [] h0 data hA0 as ⟨h1, hA1⟩
+  step with finalize_spec _ h1 hA1 as ⟨out, hout⟩
   rw [hout, SpecBytes.sha1_eq, List.nil_append]
 
 /-- A hasher fed the bytes `m` then `data` finishes with the SHA-1 of `m ++ data`: `update`
 splits a message at any point without changing the hash value. -/
-theorem update_finalize_spec (hk : KernelOk) (m : List Std.U8) (h : sha1.Sha1)
+theorem update_finalize_spec (m : List Std.U8) (h : sha1.Sha1)
     (hA : Absorbed m h) (data : Slice Std.U8) :
     (do let h1 ← sha1.Sha1.update h data; sha1.Sha1.finalize h1) ⦃ out =>
       Sha2Hmac.Model.bytes (out.val.map w8) =
         Spec.Bytes.sha1 (Sha2Hmac.Model.bytes ((m ++ data.val).map w8)) ⦄ := by
-  step with update_spec hk m h data hA as ⟨h1, hA1⟩
-  step with finalize_spec hk _ h1 hA1 as ⟨out, hout⟩
+  step with update_spec m h data hA as ⟨h1, hA1⟩
+  step with finalize_spec _ h1 hA1 as ⟨out, hout⟩
   rw [hout, SpecBytes.sha1_eq]
 
 /-- The portable compression function is section 6.1.2's, on the big-endian bytes of the hash
