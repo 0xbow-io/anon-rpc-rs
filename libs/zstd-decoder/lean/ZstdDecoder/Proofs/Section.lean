@@ -828,10 +828,10 @@ theorem zero_spec (self : Blocks) (literals : Literals) (block1 : Bytes) (tables
   obtain ⟨hH, hat, hal, hroom, hap, hbm, hnz⟩ := hb
   have hS : wild.SLACK = 64 := rfl
   have hBM : wild.BLOCK_MAX = 131072 := rfl
-  have hapart : wild.APART ≤ Usize.max := by simp only [wild.APART]; exact Nat.div_le_self _ _
-  have hA2 : 2 * wild.APART ≤ Usize.max ∧ 2 ^ 31 - 1 ≤ wild.APART := by
+  have hapart : wild.apart ≤ Usize.max := by simp only [wild.apart]; exact Nat.div_le_self _ _
+  have hA2 : 2 * wild.apart ≤ Usize.max ∧ 2 ^ 31 - 1 ≤ wild.apart := by
     obtain ⟨h1, h2⟩ := usize_size_max
-    simp only [wild.APART]
+    simp only [wild.apart]
     omega
   step with lits_count_spec literals _ _ _ lits hlits as ⟨n, hn⟩
   have hl0 : lits.length ≤ wild.BLOCK_MAX := hlits.1
@@ -883,7 +883,7 @@ theorem zero_spec (self : Blocks) (literals : Literals) (block1 : Bytes) (tables
       (by rw [hout]; exact holds_take _ _ _ hH (by omega)) hat hlen.2.1 hlen.1 (by omega) (by omega)
       (by rw [hout]; exact litsOk_take _ _ _ _ _ _ (hlim ▸ hlits) (by omega) hi4') hlen.2.2
       as ⟨copier, nb, hwc, hco, hcc, hcl, hclen, hccount, hcsrc, hnb⟩
-    have hcop : copier.out.length < wild.APART := by rw [hco]; omega
+    have hcop : copier.out.length < wild.apart := by rw [hco]; omega
     step with wild_rest_spec copier n self.at S lits hwc hn hat hcop hcsrc
       as ⟨r1, copier2, rest_back, e, hre, he, hH2, hl2, hrb⟩
     subst hre
@@ -956,7 +956,7 @@ theorem seq_finish (self : Blocks) (bits : Bits) (l1 l2 l3 : Std.U8) (hl : [l1, 
     (hlb : lits.length ≤ self.block_max.val)
     (hbf : bits.frame = self.frame) (hbs : bits.start.val = 8 * (self.frame.length - block5.length))
     (hba : bits.at.val = 8 * (self.frame.length - block5.length) + t)
-    (hB : 8 + block5.length ≤ self.frame.length) (hsmall : 8 * self.frame.length + 7 < wild.APART)
+    (hB : 8 + block5.length ≤ self.frame.length) (hsmall : 8 * self.frame.length + 7 < wild.apart)
     (hsfx : self.frame.val.drop (self.frame.length - block5.length) = block5.val)
     (htop : streamTop (nats block5.val) = some t) (hv : v.val = n) (hn : n ≤ 98304)
     (h1 : L.log = l1.val) (h2 : O.log = l2.val) (h3 : M.log = l3.val)
@@ -1050,15 +1050,15 @@ theorem sequences_spec (self : Blocks) (block : Bytes) (literals : Literals) (ta
     (hb : BlocksOk self S) (hlits : LitsOk literals self.out.spare.val self.at.val (limitOf self) lits)
     (hlb : lits.length ≤ self.block_max.val)
     (hsuf : self.frame.val.drop (self.frame.length - block.length) = block.val)
-    (h8 : 8 + block.length ≤ self.frame.length) (hsmall : 8 * self.frame.length + 7 < wild.APART)
+    (h8 : 8 + block.length ≤ self.frame.length) (hsmall : 8 * self.frame.length + 7 < wild.apart)
     (hT : TablesOk self.table_bits tables.entries R) :
     Blocks.sequences self block literals tables ⦃ r =>
       SectionPost self (sequencesSection R (nats block.val) (limitOf self) (triple self.offsets) S lits) r ⦄ := by
   have hbl : block.length = block.val.length := rfl
   have hfl : self.frame.length = self.frame.val.length := rfl
-  have hA2 : 2 * wild.APART ≤ Usize.max ∧ 2 ^ 31 - 1 ≤ wild.APART := by
+  have hA2 : 2 * wild.apart ≤ Usize.max ∧ 2 ^ 31 - 1 ≤ wild.apart := by
     obtain ⟨h1, h2⟩ := usize_size_max
-    simp only [wild.APART]
+    simp only [wild.apart]
     omega
   unfold Blocks.sequences
   apply WP.spec_bind (sequence_count_spec block)

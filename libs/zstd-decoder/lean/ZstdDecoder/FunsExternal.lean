@@ -87,6 +87,32 @@ Rust documentation. `check.sh` fails when the extraction needs any other.
   options is true for two `None`s and for two `Some`s whose values are equal.
 - `Debug` for `TryFromIntError` writes to a formatter, which the extraction models as opaque, and
   succeeds; only a panic's message reaches it.
+- `Vec::default` is the empty vector; `mem::take` returns the value and leaves the type's default.
+- `core::hint::black_box` returns its argument (it only hides it from the optimizer).
+- `Clone` for `MaybeUninit<T>` with `T: Copy` is the same value; for `Option<T>` it clones the
+  value inside.
+- `mem::size_of` is the size of a type in bytes. The extraction reaches it only in `touch`, at
+  `u64`, whose size is 8; the model is 8.
+- `Option::filter` keeps a `Some` whose value the predicate accepts, and is `None` otherwise.
+- `Result::map_or` is the default for an `Err` and the function's value for an `Ok`;
+  `Result::ok` is the `Ok` value as `Some`, and `None` for an `Err`.
+- `<[T]>::first` is the first element, or `None` for an empty slice.
+- Allocation: whether the allocator grants a request of `n` bytes is `output.grants n`, left
+  opaque, so a proof holds whatever the allocator decides; a request past `isize::MAX` bytes
+  always fails, as `Vec` documents (capacity overflow).
+  - `output::Out::new(room)` (src/output.rs) is `Vec::new` and `try_reserve_exact(room)`: `None`
+    when the request fails, and otherwise a vector of length 0 whose spare capacity is at least
+    `room` bytes, none of them written. How much more the allocator gives is `output.extra`,
+    opaque too, with the capacity at most `isize::MAX`.
+  - `output::Out::hold(written)` asserts the vector is empty and `written` is at most its
+    capacity, and panics otherwise; then, as `set_len`'s contract requires, the first `written`
+    bytes of the spare capacity must have been written (the model fails otherwise), and the
+    result is the vector of those bytes. Harness: `hold_keeps_exactly_the_bytes_written`.
+  - `output::resize(held, len)` is `len` bytes, none of them counted as written: the Rust keeps
+    the old bytes only when the capacity holds `len` and fresh memory otherwise, and the bytes are
+    `MaybeUninit`, so the model drops them all. A new allocation, when the vector is shorter than
+    `len`, panics past `isize::MAX` bytes (`reserve_exact`) and fails when the allocator refuses
+    (the Rust aborts).
 -/
 module
 public import Aeneas
@@ -445,7 +471,10 @@ def core.option.Option.Insts.CoreCmpPartialEqOption.eq {T : Type _}
 
 /-- `SLACK`, `APART` and `BLOCK_MAX` of src/lib.rs and src/wild.rs. -/
 def wild.SLACK : Nat := 64
-def wild.APART : Nat := Usize.max / 2
+def wild.apart : Nat := Usize.max / 2
+
+/-- `wild::APART`, `usize::MAX / 2`, as the extraction reads the constant. -/
+def wild.APART : Result Std.Usize := ok ⟨BitVec.ofNat _ (Usize.max / 2)⟩
 def wild.BLOCK_MAX : Nat := 131072
 
 /-- The `k`-th of the block's literals. -/
@@ -493,18 +522,18 @@ def wild.Wild.new (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) (lite
   let len := bounds.2.val
   if ¬ («at».val ≤ limit ∧ limit ≤ len) then fail .panic
   else if ¬ (limit + 2 * wild.SLACK ≤ out.length) then fail .panic
-  else if ¬ (out.length < wild.APART) then fail .panic
+  else if ¬ (out.length < wild.apart) then fail .panic
   else
     let made : Result (Option (List (core.mem.maybe_uninit.MaybeUninit Std.U8)) × Nat × Nat) :=
       match literals with
       | .Input bytes =>
         if bytes.length < wild.SLACK then fail .panic
         else ok (some ((bytes.val.take (bytes.length - wild.SLACK)).map some),
-          bytes.length - wild.SLACK, wild.APART)
+          bytes.length - wild.SLACK, wild.apart)
       | .Held bytes =>
         if bytes.length < wild.SLACK then fail .panic
         else ok (some (bytes.val.take (bytes.length - wild.SLACK)), bytes.length - wild.SLACK,
-          wild.APART)
+          wild.apart)
       | .Output start count =>
         if ¬ («at».val + wild.SLACK ≤ start.val) then fail .panic
         else if ¬ (start.val + count.val ≤ limit + wild.SLACK) then fail .panic
@@ -513,7 +542,7 @@ def wild.Wild.new (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) (lite
     let (src, count, placed) ← made
     if wild.BLOCK_MAX < count then fail .panic
     else
-      let ceiling := if placed = wild.APART then limit else placed - wild.SLACK + count
+      let ceiling := if placed = wild.apart then limit else placed - wild.SLACK + count
       if limit < ceiling then fail .panic
       else ok ({ out, src, count, placed, ceiling, limit, len }, fun w => w.out)
 
@@ -558,7 +587,7 @@ def wild.Wild.rest (self : wild.Wild) (n «at» : Std.Usize) :
     if self.limit < «end».val then
       let e ← wild.overflow self.limit self.len
       ok (.Err e, self, id)
-    else if ¬ (self.placed = wild.APART ∨ «at».val + wild.SLACK ≤ self.placed + read) then fail .panic
+    else if ¬ (self.placed = wild.apart ∨ «at».val + wild.SLACK ≤ self.placed + read) then fail .panic
     else
       let moved := (List.range n.val).map fun k => wild.literal self self.out.val (read + k)
       let out := self.out.val.setSlice! «at».val moved
@@ -569,5 +598,78 @@ def output.Out.room (self : output.Out) :
     Result ((Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) ×
       (Slice (core.mem.maybe_uninit.MaybeUninit Std.U8) → output.Out)) :=
   ok (self.spare, fun s => { spare := s })
+
+/-- Whether the allocator grants a request for `n` bytes: opaque, so that proofs hold for every
+allocator. -/
+opaque output.grants : Nat → Bool
+
+/-- How many bytes past a request the allocator gives: opaque. -/
+opaque output.extra : Nat → Nat
+
+theorem output.room_le (room : Nat) :
+    (List.replicate (min (room + output.extra room) Isize.max.toNat) (none : Option Std.U8)).length ≤
+      Usize.max := by
+  simp only [List.length_replicate]
+  have : (Isize.max.toNat : Nat) ≤ Usize.max := by
+    rw [Isize.max_def, Usize.max_def]; simp [Isize.numBits, Usize.numBits]
+    rcases System.Platform.numBits_eq with h | h <;> simp [h]
+  omega
+
+def output.Out.new (room : Std.Usize) : Result (Option output.Out) :=
+  if room.val ≤ Isize.max ∧ output.grants room.val = true then
+    ok (some ⟨Slice.from _ (output.room_le room.val)⟩)
+  else ok none
+
+def output.Out.hold (self : output.Out) (written : Std.Usize) :
+    Result (alloc.vec.Vec Std.U8) :=
+  if written.val ≤ self.spare.length then
+    if (self.spare.val.take written.val).all Option.isSome then
+      ok (alloc.vec.Vec.from ((self.spare.val.take written.val).map (·.getD 0#u8)) (by
+        have := self.spare.property
+        simp only [List.length_map, List.length_take]; omega))
+    else fail .undef
+  else fail .panic
+
+def output.resize (held : alloc.vec.Vec (core.mem.maybe_uninit.MaybeUninit Std.U8)) (len : Std.Usize) :
+    Result (alloc.vec.Vec (core.mem.maybe_uninit.MaybeUninit Std.U8)) :=
+  if held.length < len.val ∧ Isize.max < len.val then fail .panic
+  else if held.length < len.val ∧ output.grants len.val = false then fail .undef
+  else ok (alloc.vec.Vec.from (List.replicate len.val none) (by simp; scalar_tac))
+
+def alloc.vec.Vec.Insts.CoreDefaultDefault.default (T : Type _) : Result (alloc.vec.Vec T) :=
+  ok (alloc.vec.Vec.new T)
+
+def core.hint.black_box {T : Type _} (x : T) : Result T := ok x
+
+def core.mem.maybe_uninit.MaybeUninit.Insts.CoreCloneClone.clone {T : Type _}
+    (_ : core.marker.Copy T) (x : core.mem.maybe_uninit.MaybeUninit T) :
+    Result (core.mem.maybe_uninit.MaybeUninit T) := ok x
+
+def core.mem.size_of (_ : Type _) : Result Std.Usize := ok 8#usize
+
+def core.mem.take {T : Type _} (inst : core.default.Default T) (x : T) : Result (T × T) := do
+  let d ← inst.default
+  ok (x, d)
+
+def core.option.Option.Insts.CoreCloneClone.clone {T : Type _} (inst : core.clone.Clone T) :
+    Option T → Result (Option T)
+  | none => ok none
+  | some x => do let y ← inst.clone x; ok (some y)
+
+def core.option.Option.filter {T : Type _} {P : Type _} (inst : core.ops.function.FnOnce P T Bool) :
+    Option T → P → Result (Option T)
+  | none, _ => ok none
+  | some x, p => do let b ← inst.call_once p x; ok (if b then some x else none)
+
+def core.result.Result.map_or {T : Type _} {E : Type _} {U : Type _} {F : Type _}
+    (inst : core.ops.function.FnOnce F T U) : core.result.Result T E → U → F → Result U
+  | .Ok t, _, f => inst.call_once f t
+  | .Err _, d, _ => ok d
+
+def core.result.Result.ok {T : Type _} {E : Type _} : core.result.Result T E → Result (Option T)
+  | .Ok t => Std.Result.ok (some t)
+  | .Err _ => Std.Result.ok none
+
+def core.slice.Slice.first {T : Type _} (s : Slice T) : Result (Option T) := ok s.val.head?
 
 end zstd_decoder

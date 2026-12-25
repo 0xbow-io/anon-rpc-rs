@@ -17,7 +17,7 @@ namespace zstd_decoder
 
 /-- `wild_sequence_spec` with the back function, the identity. -/
 theorem wild_sequence_spec_back (w : wild.Wild) (c : Cursor) (sq : Sequence) (S lits : List Nat)
-    (hw : WildOk w S lits) (hap : w.out.length < wild.APART) (hat : c.at.val = S.length)
+    (hw : WildOk w S lits) (hap : w.out.length < wild.apart) (hat : c.at.val = S.length)
     (hleft : c.left.val = lits.length)
     (hroom : c.room.val = (w.ceiling : Int) - (S.length + lits.length))
     (hb : sq.back.val ≠ 0) (hsz : sq.literals.val < 2 ^ 18 ∧ sq.length.val < 2 ^ 18) :
@@ -46,7 +46,7 @@ theorem wild_sequence_spec_back (w : wild.Wild) (c : Cursor) (sq : Sequence) (S 
     cases he
   · rw [if_neg hl]
     have hamax : c.at.val + sq.literals.val ≤ Usize.max := by
-      have : wild.APART ≤ Usize.max := by simp only [wild.APART]; exact Nat.div_le_self _ _
+      have : wild.apart ≤ Usize.max := by simp only [wild.apart]; exact Nat.div_le_self _ _
       omega
     step as ⟨start, hstart⟩
     have hmin : min (sq.length.val : Int) Isize.max = sq.length.val := by omega
@@ -71,8 +71,8 @@ theorem wild_sequence_spec_back (w : wild.Wild) (c : Cursor) (sq : Sequence) (S 
         split_ifs with h1 h2
         · simp
         · exfalso; apply h2
-          have : wild.APART < 2 ^ 64 := by
-            simp only [wild.APART]
+          have : wild.apart < 2 ^ 64 := by
+            simp only [wild.apart]
             have := usize_size_max
             have h64 : Usize.max < 2 ^ 64 := by
               simp only [Usize.max, Usize.numBits]
@@ -198,7 +198,7 @@ theorem run_loop_any (FIXED : Bool) (back : wild.Wild → wild.Wild) (s : Slice 
     (F G : Nat × Nat × Nat) (start : Nat) (S lits : List Nat)
     (hparts : PartsOk FIXED tables fixed F G) (hst : StatesIn states2 F G)
     (hn : Nonzero cursor1.history) (hw : WildOk copier S lits) (hc : CursorOk copier cursor1 S lits)
-    (hap : copier.out.length < wild.APART) (hback : ∀ w, back w = w)
+    (hap : copier.out.length < wild.apart) (hback : ∀ w, back w = w)
     (h64 : 64 ≤ start) (hend : bits.at.val ≤ 8 * bits.frame.length)
     (hguard : 8 * bits.frame.length + 7 ≤ Usize.max) (hcount : left1.val ≤ 98304) :
     Sequences.run_loop FIXED back s i states1 cursor left copier fixed bits states2 cursor1 tables left1
@@ -268,7 +268,7 @@ theorem run_loop_any (FIXED : Bool) (back : wild.Wild → wild.Wild) (s : Slice 
             rw [hg2, hX, if_pos (by omega)]
         · exact Or.inl ⟨hg1, by omega⟩
       clear hgood
-      have hap1 : copier1.out.length < wild.APART := by rw [hsame.2.2.2.2.2.2]; exact hap
+      have hap1 : copier1.out.length < wild.apart := by rw [hsame.2.2.2.2.2.2]; exact hap
       have hceil : copier1.ceiling = copier.ceiling := hsame.2.2.2.1
       have hb2 : bits2.at.val < Usize.size := by have := bits2.at.hmax; scalar_tac
       rcases r with sq | e
@@ -297,7 +297,7 @@ theorem run_loop_any (FIXED : Bool) (back : wild.Wild → wild.Wild) (s : Slice 
         · obtain ⟨S', lits', hex, hle, hw'⟩ := hW2 rfl
           obtain ⟨hl1', hS', hlits'⟩ := exec_lengths hex
           have hlimit := hw1.2.2.2.2.1
-          have hapart : wild.APART ≤ Usize.max := by simp only [wild.APART]; exact Nat.div_le_self _ _
+          have hapart : wild.apart ≤ Usize.max := by simp only [wild.apart]; exact Nat.div_le_self _ _
           have hout := hw1.2.2.2.2.2.1
           simp only []
           step with cursor_advance_spec { cur with history := hist } sq (by simp; omega) hsz18
@@ -483,25 +483,25 @@ literals, with ceiling `limit`. -/
 theorem wild_new_spec (out : Slice MU) (lit : Literals) (at0 limit len : Std.Usize) (S lits : List Nat)
     (hH : Holds out.val S) (hat : at0.val = S.length) (hal : at0.val ≤ limit.val)
     (hll : limit.val ≤ len.val) (hout : out.length = limit.val + 2 * wild.SLACK)
-    (hap : out.length < wild.APART) (hlits : LitsOk lit out.val at0.val limit.val lits)
+    (hap : out.length < wild.apart) (hlits : LitsOk lit out.val at0.val limit.val lits)
     (hfit : S.length + lits.length ≤ limit.val) :
     wild.Wild.new out lit at0 (limit, len) ⦃ r => WildOk r.1 S lits ∧ r.1.out = out ∧
       r.1.ceiling = limit.val ∧ r.1.limit = limit.val ∧ r.1.len = len.val ∧
-      r.1.count = lits.length ∧ (r.1.src = none ∨ r.1.placed = wild.APART) ∧ ∀ w, r.2 w = w.out ⦄ := by
+      r.1.count = lits.length ∧ (r.1.src = none ∨ r.1.placed = wild.apart) ∧ ∀ w, r.2 w = w.out ⦄ := by
   obtain ⟨hbm, hl⟩ := hlits
   unfold wild.Wild.new
   simp only
   rw [if_neg (by omega), if_neg (by omega), if_neg (by omega)]
   have hS : wild.SLACK = 64 := rfl
-  have hA : wild.SLACK < wild.APART := by
-    simp only [wild.APART, hS]; have := usize_size_max; simp only [Usize.max] at *; omega
+  have hA : wild.SLACK < wild.apart := by
+    simp only [wild.apart, hS]; have := usize_size_max; simp only [Usize.max] at *; omega
   cases lit with
   | Input b =>
     have hbl : b.length = b.val.length := rfl
     obtain ⟨h1, h2⟩ := hl
     have hlen : lits.length = b.length - wild.SLACK := by rw [h2]; simp [nats, Slice.length]
     apply WP.spec_bind (Pₘ := fun x => x = (some ((b.val.take (b.length - wild.SLACK)).map some),
-      b.length - wild.SLACK, wild.APART))
+      b.length - wild.SLACK, wild.apart))
     · simp only [if_neg (show ¬ b.length < wild.SLACK by omega), WP.spec_ok]
     intro x h
     subst h
@@ -521,7 +521,7 @@ theorem wild_new_spec (out : Slice MU) (lit : Literals) (at0 limit len : Std.Usi
     have hbl : b.length = b.val.length := rfl
     obtain ⟨h1, h2, h3⟩ := hl
     apply WP.spec_bind (Pₘ := fun x => x = (some (b.val.take (b.length - wild.SLACK)),
-      b.length - wild.SLACK, wild.APART))
+      b.length - wild.SLACK, wild.apart))
     · simp only [if_neg (show ¬ b.length < wild.SLACK by omega), WP.spec_ok]
     intro x h
     subst h
@@ -546,7 +546,7 @@ theorem wild_new_spec (out : Slice MU) (lit : Literals) (at0 limit len : Std.Usi
     subst h
     show (if wild.BLOCK_MAX < c.val then fail .panic else _) ⦃ _ ⦄
     have hol : out.length = out.val.length := rfl
-    have hst : st.val ≠ wild.APART := by omega
+    have hst : st.val ≠ wild.apart := by omega
     simp only [if_neg hst]
     rw [if_neg (by omega), if_neg (by omega)]
     simp only [WP.spec_ok]
@@ -557,13 +557,13 @@ theorem wild_new_spec (out : Slice MU) (lit : Literals) (at0 limit len : Std.Usi
     rw [show c.val - lits.length + j = j by omega]
     exact h4 j (by omega)
 
-theorem apart_lt : (wild.APART : Int) < 2 ^ (IScalarTy.Isize.numBits - 1) := by
-  simp only [wild.APART, Usize.max, IScalarTy.Isize_numBits_eq, Usize.numBits]
+theorem apart_lt : (wild.apart : Int) < 2 ^ (IScalarTy.Isize.numBits - 1) := by
+  simp only [wild.apart, Usize.max, IScalarTy.Isize_numBits_eq, Usize.numBits]
   rcases System.Platform.numBits_eq with h | h <;> simp [h]
 
 /-- `Wild::room` below `APART`. -/
-theorem wild_room_spec (w : wild.Wild) (a l : Std.Usize) (h1 : w.ceiling < wild.APART)
-    (h2 : a.val + l.val < wild.APART) :
+theorem wild_room_spec (w : wild.Wild) (a l : Std.Usize) (h1 : w.ceiling < wild.apart)
+    (h2 : a.val + l.val < wild.apart) :
     wild.Wild.room w a l ⦃ r => r.val = (w.ceiling : Int) - (a.val + l.val : Nat) ⦄ := by
   have := apart_lt
   unfold wild.Wild.room
@@ -584,20 +584,20 @@ theorem setSlice_get! {α : Type _} [Inhabited α] (s s' : List α) (i j : Nat) 
 
 /-- `Wild::rest` copies the literals left after the output `S`, giving `S ++ lits`. -/
 theorem wild_rest_spec (w : wild.Wild) (n a : Std.Usize) (S lits : List Nat) (hw : WildOk w S lits)
-    (hn : n.val = lits.length) (ha : a.val = S.length) (hap : w.out.length < wild.APART)
-    (hpl : w.src = none ∨ w.placed = wild.APART) :
+    (hn : n.val = lits.length) (ha : a.val = S.length) (hap : w.out.length < wild.apart)
+    (hpl : w.src = none ∨ w.placed = wild.apart) :
     wild.Wild.rest w n a ⦃ r => (∃ e : Std.Usize, r.1 = .Ok e ∧ e.val = S.length + lits.length) ∧
       Holds r.2.1.out.val (S ++ lits) ∧ r.2.1.out.length = w.out.length ∧ ∀ x, r.2.2 x = x ⦄ := by
   obtain ⟨⟨hSl, hS⟩, hcnt, hlit, hcl, hlim, hout, hsrc⟩ := hw
   have hlen : w.out.val.length = w.out.length := rfl
-  have hapart : wild.APART ≤ Usize.max := by simp only [wild.APART]; exact Nat.div_le_self _ _
+  have hapart : wild.apart ≤ Usize.max := by simp only [wild.apart]; exact Nat.div_le_self _ _
   unfold wild.Wild.rest
   rw [if_neg (by omega)]
   step as ⟨e, he⟩
   rw [if_neg (by omega), if_neg ?_]
   swap
   · intro h; apply h
-    by_cases hp : w.placed = wild.APART
+    by_cases hp : w.placed = wild.apart
     · exact Or.inl hp
     · right
       have := hsrc (by rcases hpl with h | h; exact h; exact absurd h hp)
@@ -671,7 +671,7 @@ theorem run_any_spec (FIXED : Bool) (self : Sequences) (copier : wild.Wild) (fix
     (F G : Nat × Nat × Nat) (start : Nat) (S lits : List Nat)
     (hparts : PartsOk FIXED self.tables fixed F G) (hst : StatesIn self.states F G)
     (hn : Nonzero self.cursor.history) (hw : WildOk copier S lits)
-    (hc : CursorOk copier self.cursor S lits) (hap : copier.out.length < wild.APART)
+    (hc : CursorOk copier self.cursor S lits) (hap : copier.out.length < wild.apart)
     (h64 : 64 ≤ start) (hend : self.bits.at.val ≤ 8 * self.bits.frame.length)
     (hguard : 8 * self.bits.frame.length + 7 ≤ Usize.max) (hcount : self.left.val ≤ 98304) :
     Sequences.run FIXED self copier fixed ⦃ r =>
@@ -723,7 +723,7 @@ def limitOf (self : Blocks) : Nat := min self.len.val (self.at.val + self.block_
 copies' slack, all below `APART`. -/
 def BlocksOk (self : Blocks) (S : List Nat) : Prop :=
   Holds self.out.spare.val S ∧ self.at.val = S.length ∧ self.at.val ≤ self.len.val ∧
-    self.len.val + 2 * wild.SLACK ≤ self.out.spare.length ∧ self.len.val + 2 * wild.SLACK < wild.APART ∧
+    self.len.val + 2 * wild.SLACK ≤ self.out.spare.length ∧ self.len.val + 2 * wild.SLACK < wild.apart ∧
     self.block_max.val ≤ wild.BLOCK_MAX ∧ Nonzero self.offsets
 
 theorem usize_max_lt64 : Usize.max < 2 ^ 64 := by
@@ -878,7 +878,7 @@ theorem execute_spec (self : Blocks) (bits : Bits) (a : Std.Array Std.U8 3#usize
     (hb : BlocksOk self S) (hlits : LitsOk literals self.out.spare.val self.at.val (limitOf self) lits)
     (hlb : lits.length ≤ self.block_max.val)
     (h64 : 64 ≤ bits.start.val) (hse : bits.start.val ≤ bits.at.val)
-    (hend : bits.at.val ≤ 8 * bits.frame.length) (hsmall : 8 * bits.frame.length + 7 < wild.APART)
+    (hend : bits.at.val ≤ 8 * bits.frame.length) (hsmall : 8 * bits.frame.length + 7 < wild.apart)
     (ha : (a.val[0]!).val ≤ 9 ∧ (a.val[1]!).val ≤ 9 ∧ (a.val[2]!).val ≤ 9)
     (hcount : count.val ≤ 98304)
     (hparts : PartsOk ((a.val[1]!).val = 0) tables.entries (tables.entries.val[512]!) (0, 512, 1024)
@@ -896,11 +896,11 @@ theorem execute_spec (self : Blocks) (bits : Bits) (a : Std.Array Std.U8 3#usize
   obtain ⟨hH, hat, hal, hroom, hap, hbm, hnz⟩ := hb
   have hS : wild.SLACK = 64 := rfl
   have hBM : wild.BLOCK_MAX = 131072 := rfl
-  have hapart : wild.APART ≤ Usize.max := by simp only [wild.APART]; exact Nat.div_le_self _ _
+  have hapart : wild.apart ≤ Usize.max := by simp only [wild.apart]; exact Nat.div_le_self _ _
   have hl3 : a.val.length = 3 := a.property
-  have hA2 : 2 * wild.APART ≤ Usize.max ∧ 2 ^ 31 - 1 ≤ wild.APART := by
+  have hA2 : 2 * wild.apart ≤ Usize.max ∧ 2 ^ 31 - 1 ≤ wild.apart := by
     obtain ⟨h1, h2⟩ := usize_size_max
-    simp only [wild.APART]
+    simp only [wild.apart]
     omega
   unfold Blocks.execute
   step as ⟨lb, hlb0⟩
@@ -992,7 +992,7 @@ theorem execute_spec (self : Blocks) (bits : Bits) (a : Std.Array Std.U8 3#usize
       rw [hi10, state_bits_val, Nat.shiftLeft_eq]; simp [U32.size, U32.numBits]
     step as ⟨i11, hi11⟩
     simp only [Stream.new, bind_tc_ok]
-    have hwr : copier.ceiling < wild.APART ∧ self.at.val + n.val < wild.APART := by omega
+    have hwr : copier.ceiling < wild.apart ∧ self.at.val + n.val < wild.apart := by omega
     step with wild_room_spec copier self.at n hwr.1 hwr.2 as ⟨i12, hi12⟩
     generalize hst0 : Array.make 3#usize [v1, i8, i11] _ = st0
     have hst3 : states3 st0 = (v1.val, i8.val, i11.val) := by rw [← hst0]; rfl
@@ -1010,7 +1010,7 @@ theorem execute_spec (self : Blocks) (bits : Bits) (a : Std.Array Std.U8 3#usize
       (x.2.1, x.2.2.1, x.1.bits.frame, x.1.bits.at, x.1.states, x.1.cursor, x.1.left, x.2.2.2))
     · have hpa := hparts
       rw [← hlb0, ← hob0, ← hrb0] at hpa
-      have hcop : copier.out.length < wild.APART := by rw [hco]; omega
+      have hcop : copier.out.length < wild.apart := by rw [hco]; omega
       have hendb : b3.at.val ≤ 8 * b3.frame.length := by rw [hfr]; omega
       have hgd : 8 * b3.frame.length + 7 ≤ Usize.max := by rw [hfr]; omega
       split
@@ -1114,7 +1114,7 @@ theorem execute_spec (self : Blocks) (bits : Bits) (a : Std.Array Std.U8 3#usize
       simp only []
       obtain ⟨cum, S', lits', hfr', hpos, hcum, hw', hc', hgood⟩ := hok rfl
       have hfit' := hw'.2.2.2.1
-      have hwr' : copier1.ceiling < wild.APART ∧ sq.cursor.at.val + sq.cursor.left.val < wild.APART := by
+      have hwr' : copier1.ceiling < wild.apart ∧ sq.cursor.at.val + sq.cursor.left.val < wild.apart := by
         rw [sr4, hc'.1, hc'.2.1]; omega
       step with wild_room_spec copier1 sq.cursor.at sq.cursor.left hwr'.1 hwr'.2 as ⟨rv, hrv⟩
       have hmeq : sq.cursor.room = rv := by
@@ -1125,7 +1125,7 @@ theorem execute_spec (self : Blocks) (bits : Bits) (a : Std.Array Std.U8 3#usize
       have hA3 := apart_lt
       have hIs : (bits.start.val : Int) ≤ Isize.max := by
         rw [Isize.max_def, Isize.numBits_def]
-        have : (bits.start.val : Int) < wild.APART := by omega
+        have : (bits.start.val : Int) < wild.apart := by omega
         omega
       apply fill_check_k sq.bits b3.start (by rw [hstt]; omega) (by rw [hstt]; exact hIs)
       intro b1 hb1
@@ -1144,8 +1144,8 @@ theorem execute_spec (self : Blocks) (bits : Bits) (a : Std.Array Std.U8 3#usize
       · rw [if_neg hb]
         have hat' : sq.bits.at.val = bits.start.val := by
           by_contra hc; exact hb (hb1.mpr hc)
-        have hcap1 : copier1.out.length < wild.APART := by rw [sr7, hco]; omega
-        have hpl1 : copier1.src = none ∨ copier1.placed = wild.APART := by rw [sr1, sr3]; exact hcsrc
+        have hcap1 : copier1.out.length < wild.apart := by rw [sr7, hco]; omega
+        have hpl1 : copier1.src = none ∨ copier1.placed = wild.apart := by rw [sr1, sr3]; exact hcsrc
         step with wild_rest_spec copier1 sq.cursor.left sq.cursor.at S' lits' hw' hc'.2.1 hc'.1 hcap1 hpl1
           as ⟨r1, copier2, rest_back, e, hre, he, hH2, hl2, hrb⟩
         subst hre

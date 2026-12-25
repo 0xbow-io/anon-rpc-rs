@@ -50,6 +50,33 @@ structure Header where
   content : Option Std.U64
   checksum : Bool
 
+/-- [zstd_decoder::Room]
+    Source: 'src/lib.rs', lines 192:0-195:1 -/
+@[discriminant isize]
+inductive Room where
+| Exact : Std.Usize → Room
+| UpTo : Std.Usize → Room
+
+/-- [zstd_decoder::{zstd_decoder::Header}::room::{closure#3}]
+    Source: 'src/lib.rs', lines 186:75-186:96 -/
+@[reducible]
+def Header.room.closure_3 := Std.Usize
+
+/-- [zstd_decoder::{zstd_decoder::Header}::room::{closure#2}]
+    Source: 'src/lib.rs', lines 184:44-184:60 -/
+@[reducible]
+def Header.room.closure_2 := Std.Usize
+
+/-- [zstd_decoder::{zstd_decoder::Header}::room::{closure#1}]
+    Source: 'src/lib.rs', lines 182:28-182:49 -/
+@[reducible]
+def Header.room.closure_1 := Std.Usize
+
+/-- [zstd_decoder::{zstd_decoder::Header}::room::{closure}]
+    Source: 'src/lib.rs', lines 178:65-178:81 -/
+@[reducible]
+def Header.room.closure := Std.Usize
+
 /-- [zstd_decoder::Blocks]
     Source: 'src/lib.rs', lines 271:0-282:1 -/
 structure Blocks where
@@ -63,6 +90,20 @@ structure Blocks where
   table_bits : Array (Option Std.U8) 3#usize
   offsets : Array Std.Usize 3#usize
   block_max : Std.Usize
+
+/-- [zstd_decoder::Tables]
+    Source: 'src/lib.rs', lines 2339:0-2341:1 -/
+structure Tables where
+  entries : Array Std.U64 2048#usize
+
+/-- [zstd_decoder::Huffman]
+    Source: 'src/lib.rs', lines 1159:0-1165:1 -/
+structure Huffman where
+  entries : Array Std.U16 2048#usize
+  pairs : Option (Array Std.U32 2048#usize)
+  paired : Bool
+  longest : Std.Usize
+  lengths : Array Std.U16 12#usize
 
 /-- [zstd_decoder::Literals]
     Source: 'src/lib.rs', lines 893:0-897:1 -/
@@ -80,11 +121,6 @@ structure Codes where
   max_log : Std.U8
   log : Std.U8
   counts : Slice Std.I16
-
-/-- [zstd_decoder::Tables]
-    Source: 'src/lib.rs', lines 2339:0-2341:1 -/
-structure Tables where
-  entries : Array Std.U64 2048#usize
 
 /-- [zstd_decoder::Entry]
     Source: 'src/lib.rs', lines 2310:0-2315:1 -/
@@ -135,25 +171,29 @@ structure Sequences where
   cursor : Cursor
   left : Std.Usize
 
-/-- [zstd_decoder::Span]
-    Source: 'src/lib.rs', lines 960:0-963:1 -/
-structure Span where
-  start : Std.Usize
-  «at» : Std.Usize
-
 /-- [zstd_decoder::Reader]
     Source: 'src/lib.rs', lines 1070:0-1073:1 -/
 structure Reader where
   pos : Std.Usize
   shift : Std.U32
 
-/-- [zstd_decoder::Huffman]
-    Source: 'src/lib.rs', lines 1159:0-1165:1 -/
-structure Huffman where
-  entries : Array Std.U16 2048#usize
-  pairs : Option (Array Std.U32 2048#usize)
-  paired : Bool
-  longest : Std.Usize
-  lengths : Array Std.U16 12#usize
+/-- [zstd_decoder::Span]
+    Source: 'src/lib.rs', lines 960:0-963:1 -/
+structure Span where
+  start : Std.Usize
+  «at» : Std.Usize
+
+/-- [zstd_decoder::Decoder]
+    Source: 'src/lib.rs', lines 205:0-209:1
+    Visibility: public -/
+structure Decoder where
+  literals : alloc.vec.Vec (core.mem.maybe_uninit.MaybeUninit Std.U8)
+  huffman : Huffman
+  tables : Tables
+
+/-- [zstd_decoder::{zstd_decoder::Blocks<'a>}::new::{closure}]
+    Source: 'src/lib.rs', lines 315:35-315:65 -/
+@[reducible]
+def Blocks.new.closure := Unit
 
 end zstd_decoder

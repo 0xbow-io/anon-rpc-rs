@@ -503,29 +503,29 @@ theorem long_pair_runs_loop_spec (tov : Slice Std.U32) (fromv : Slice Std.U16) (
       rw [← hr]; exact Nat.mul_le_mul_right _ (by omega)
     have hkm : k.val * run.val + run.val ≤ tov.length := by rw [← Nat.succ_mul]; exact hmul
     step*
-    have hto1 : to1.length = run.val := by
-      rw [to1_post1, i5_post, i4_post, i_post, Nat.add_mul, Nat.one_mul]; omega
+    have hto1 : to2.length = run.val := by
+      rw [to2_post1, i5_post, i4_post, i_post, Nat.add_mul, Nat.one_mul]; omega
     have hkf : k.val * run.val < fromv.val.length := by
       have : fromv.val.length = fromv.length := rfl
       omega
     have hfirst : first.val = (fromv.val[k.val * run.val]!).val / 256 % 256 * 256 := by
       rw [first_byte1 i1 first i2 (by simp) i2_post first_post, i1_post, ← getElem!_pos fromv.val i.val
         (by rw [i_post]; exact hkf), i_post]
-    apply WP.spec_bind (long_inner_spec row run (by omega) first to1 hto1)
-    rintro to2 ⟨hto2l, hto2⟩
+    apply WP.spec_bind (long_inner_spec row run (by omega) first to2 hto1)
+    rintro toB ⟨htoBl, htoB⟩
     step*
     have htv : t.val.length = tov.length := htl
-    refine ⟨⟨by scalar_tac, by rw [to1_post2, Slice.setSlice!_length]; exact htl, fun i' hi' => ?_⟩,
+    refine ⟨⟨by scalar_tac, by rw [to2_post2, Slice.setSlice!_length]; exact htl, fun i' hi' => ?_⟩,
       by scalar_tac, fun _ h => h⟩
-    rw [to1_post2, Slice.setSlice!_val]
+    rw [to2_post2, Slice.setSlice!_val]
     rw [k1_post] at hi'
     by_cases hlt' : i' < k.val * run.val
     · rw [List.getElem!_setSlice!_prefix _ _ _ _ (by rw [i_post]; exact hlt')]; exact hd i' hlt'
     · have hi'' : i' < k.val * run.val + run.val := by rw [Nat.add_mul, Nat.one_mul] at hi'; exact hi'
-      have h2l : to2.val.length = run.val := hto2l
+      have h2l : toB.val.length = run.val := htoBl
       rw [List.getElem!_setSlice!_middle _ _ _ _ ⟨by rw [i_post]; omega, by rw [i_post, h2l]; omega,
         by omega⟩]
-      rw [i_post, hto2 (i' - k.val * run.val) (by omega), hfirst]
+      rw [i_post, htoB (i' - k.val * run.val) (by omega), hfirst]
       have hdiv : i' / run.val = k.val := Nat.div_eq_of_lt_le (by omega) (by rw [Nat.succ_mul]; omega)
       have hmod : i' % run.val = i' - k.val * run.val := by
         rw [Nat.mod_eq_sub_mul_div, hdiv, Nat.mul_comm]

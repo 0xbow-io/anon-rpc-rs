@@ -150,7 +150,7 @@ theorem same_trans {a b c : wild.Wild} (h1 : Same a b) (h2 : Same b c) : Same a 
 /-- `Wild::sequence` executes a sequence exactly as section 3.1.2 does when it fits below the
 ceiling, and refuses it otherwise. -/
 theorem wild_sequence_spec (w : wild.Wild) (c : Cursor) (sq : Sequence) (S lits : List Nat)
-    (hw : WildOk w S lits) (hap : w.out.length < wild.APART) (hat : c.at.val = S.length)
+    (hw : WildOk w S lits) (hap : w.out.length < wild.apart) (hat : c.at.val = S.length)
     (hleft : c.left.val = lits.length)
     (hroom : c.room.val = (w.ceiling : Int) - (S.length + lits.length))
     (hb : sq.back.val ≠ 0) (hsz : sq.literals.val < 2 ^ 18 ∧ sq.length.val < 2 ^ 18) :
@@ -179,7 +179,7 @@ theorem wild_sequence_spec (w : wild.Wild) (c : Cursor) (sq : Sequence) (S lits 
     cases he
   · rw [if_neg hl]
     have hamax : c.at.val + sq.literals.val ≤ Usize.max := by
-      have : wild.APART ≤ Usize.max := by simp only [wild.APART]; exact Nat.div_le_self _ _
+      have : wild.apart ≤ Usize.max := by simp only [wild.apart]; exact Nat.div_le_self _ _
       omega
     step as ⟨start, hstart⟩
     have hmin : min (sq.length.val : Int) Isize.max = sq.length.val := by omega
@@ -204,8 +204,8 @@ theorem wild_sequence_spec (w : wild.Wild) (c : Cursor) (sq : Sequence) (S lits 
         split_ifs with h1 h2
         · simp
         · exfalso; apply h2
-          have : wild.APART < 2 ^ 64 := by
-            simp only [wild.APART]
+          have : wild.apart < 2 ^ 64 := by
+            simp only [wild.apart]
             have := usize_size_max
             have h64 : Usize.max < 2 ^ 64 := by
               simp only [Usize.max, Usize.numBits]
@@ -437,7 +437,7 @@ theorem run_loop_spec (FIXED : Bool) (back : wild.Wild → wild.Wild) (s : Slice
     (F G : Nat × Nat × Nat) (start : Nat) (S lits : List Nat)
     (hparts : PartsOk FIXED tables fixed F G) (hst : StatesIn states2 F G)
     (hn : Nonzero cursor1.history) (hw : WildOk copier S lits) (hc : CursorOk copier cursor1 S lits)
-    (hap : copier.out.length < wild.APART)
+    (hap : copier.out.length < wild.apart)
     (h64 : 64 ≤ start) (hstart : start ≤ bits.at.val) (hend : bits.at.val ≤ 8 * bits.frame.length)
     (hguard : 8 * bits.frame.length + 7 ≤ Usize.max) (hcount : left1.val ≤ 98304) :
     Sequences.run_loop FIXED back s i states1 cursor left copier fixed bits states2 cursor1 tables left1
@@ -507,7 +507,7 @@ theorem run_loop_spec (FIXED : Bool) (back : wild.Wild → wild.Wild) (s : Slice
             rw [hg2, hX, if_pos (by omega)]
         · exact Or.inl ⟨hg1, by omega⟩
       clear hgood
-      have hap1 : copier1.out.length < wild.APART := by rw [hsame.2.2.2.2.2.2]; exact hap
+      have hap1 : copier1.out.length < wild.apart := by rw [hsame.2.2.2.2.2.2]; exact hap
       have hceil : copier1.ceiling = copier.ceiling := hsame.2.2.2.1
       have hb2 : bits2.at.val < Usize.size := by have := bits2.at.hmax; scalar_tac
       rcases r with sq | e
@@ -536,7 +536,7 @@ theorem run_loop_spec (FIXED : Bool) (back : wild.Wild → wild.Wild) (s : Slice
         · obtain ⟨S', lits', hex, hle, hw'⟩ := hW2 rfl
           obtain ⟨hl1', hS', hlits'⟩ := exec_lengths hex
           have hlimit := hw1.2.2.2.2.1
-          have hapart : wild.APART ≤ Usize.max := by simp only [wild.APART]; exact Nat.div_le_self _ _
+          have hapart : wild.apart ≤ Usize.max := by simp only [wild.apart]; exact Nat.div_le_self _ _
           have hout := hw1.2.2.2.2.2.1
           simp only []
           step with cursor_advance_spec { cur with history := hist } sq (by simp; omega) hsz18
@@ -614,7 +614,7 @@ theorem run_spec (FIXED : Bool) (self : Sequences) (copier : wild.Wild) (fixed :
     (F G : Nat × Nat × Nat) (start : Nat) (S lits : List Nat)
     (hparts : PartsOk FIXED self.tables fixed F G) (hst : StatesIn self.states F G)
     (hn : Nonzero self.cursor.history) (hw : WildOk copier S lits)
-    (hc : CursorOk copier self.cursor S lits) (hap : copier.out.length < wild.APART)
+    (hc : CursorOk copier self.cursor S lits) (hap : copier.out.length < wild.apart)
     (h64 : 64 ≤ start) (hstart : start ≤ self.bits.at.val)
     (hend : self.bits.at.val ≤ 8 * self.bits.frame.length)
     (hguard : 8 * self.bits.frame.length + 7 ≤ Usize.max) (hcount : self.left.val ≤ 98304) :
