@@ -54,11 +54,12 @@ readonly RELATIVE_SOURCES=true
 # The same crate as each other target compiles it: x86_64 with the SHA extensions behind a feature
 # check, wasm32 with and without `simd128`, whose plain build is the portable code alone, and
 # Android's 32-bit ARM, the portable code with the host's ARM forms of `ch` and the round
-# constants. Their namespaces are `sha2_hmac.x86`, `sha2_hmac.wasm32`, `sha2_hmac.simd128` and
-# `sha2_hmac.armv7`. No type has a `#[cfg]`, so each uses the host's, and Sha2Hmac/Carry.lean
-# proves every function whose code is the host's equal to it. Charon's toolchain has no rust-std
-# for armv7, so cargo builds core and alloc from its rust-src.
-readonly EXTRACTIONS=(X86 Wasm32 Simd128 Armv7)
+# constants, and Android's i686, the portable code with the other form of `ch`, as wasm32 has it.
+# Their namespaces are `sha2_hmac.x86`, `sha2_hmac.wasm32`, `sha2_hmac.simd128`,
+# `sha2_hmac.armv7` and `sha2_hmac.i686`. No type has a `#[cfg]`, so each uses the host's, and
+# Sha2Hmac/Carry.lean proves every function whose code is the host's equal to it. Charon's
+# toolchain has no rust-std for armv7 or i686, so cargo builds core and alloc from its rust-src.
+readonly EXTRACTIONS=(X86 Wasm32 Simd128 Armv7 I686)
 readonly SHARED_TYPES=(hash.sealed.Sealed hash.HashFunction sha256.Vars sha256.Engine sha256.Sha224
   sha256.Sha256 sha512.Vars sha512.Engine sha512.Sha384 sha512.Sha512 sha512.Sha512_224
   sha512.Sha512_256 hmac.KeyedState hmac.Hmac hmac.MacError mgf1.MaskTooLong)
@@ -108,5 +109,11 @@ readonly Armv7_HOST_TYPES=("${SHARED_TYPES[@]}")
 readonly Armv7_EXTERNAL_FUNS=(core.hint.black_box core.slice.SliceArray.as_flattened hmac.bytes_equal
   wipe.wipe_bytes wipe.wipe_frames wipe.wipe_mac_frames wipe.wipe_portable_frames wipe.wipe_words32
   wipe.wipe_words64)
+readonly I686_TARGET=i686-linux-android
+readonly I686_BUILD_STD=core,alloc
+readonly I686_START_FROM=("${START_FROM[@]}")
+readonly I686_CHARON_ARGS=("${SHARED_OPAQUE[@]}")
+readonly I686_HOST_TYPES=("${SHARED_TYPES[@]}")
+readonly I686_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
 
 lean_check "$@"

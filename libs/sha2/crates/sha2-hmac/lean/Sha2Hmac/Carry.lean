@@ -13,6 +13,12 @@ A function with a `#[cfg]` differs between the two. Either a theorem named `t.f.
 proved before the command, says the two are equal, or `except` lists it as one that isn't. A function
 that calls an excepted one gets `t.g.host_with` instead: `t.g` is `h.g` with the target's excepted
 functions in place of the host's. Any other difference fails the command.
+
+A crate that calls another proved crate binds that crate's functions, in its target extraction, to
+the other crate's build for the same target: a definition `t.c` whose body is the other crate's
+target function, where the host's code calls the other crate's host function `c'` directly. A
+theorem `t.c.host_eq : @t.c = @c'`, stated and proved before the command from the other crate's
+own `host_eq`, lets the host's calls of `c'` stand for the target's calls of `t.c`.
 -/
 
 open Lean Meta Elab Command
@@ -23,6 +29,8 @@ structure Config where
   target : Name
   host : Name
   except : NameSet
+  /-- Each host constant of another crate that a target constant binds, with that constant. -/
+  bound : NameMap Name := {}
 
 inductive Verdict where
   | equal
@@ -35,10 +43,27 @@ def Config.hostName? (c : Config) (n : Name) : Option Name :=
 
 /-- The target's copy of the host constant `n`, when it has one. -/
 def Config.targetName? (c : Config) (env : Environment) (n : Name) : Option Name :=
-  if c.host.isPrefixOf n && !c.target.isPrefixOf n then
+  if let some t := c.bound.find? n then some t
+  else if c.host.isPrefixOf n && !c.target.isPrefixOf n then
     let t := n.replacePrefix c.host c.target
     if env.contains t then some t else none
   else none
+
+/-- The bindings of another crate's functions in the target: each theorem `t.c.host_eq : @t.c = @c'`
+of the target's namespace whose right side isn't the host's copy of `t.c`. -/
+def boundOf (target host : Name) : MetaM (NameMap Name) := do
+  let env ← getEnv
+  let found := env.constants.fold (init := #[]) fun acc n info =>
+    if target.isPrefixOf n && n.components.getLast? == some `host_eq then
+      match info with
+      | .thmInfo t =>
+        match t.type.eq? with
+        | some (_, .const a _, .const b _) =>
+          if a.replacePrefix target host != b && n == a ++ `host_eq then acc.push (b, a) else acc
+        | _ => acc
+      | _ => acc
+    else acc
+  return found.foldl (fun m (b, a) => m.insert b a) {}
 
 /-- The value of a definition with the matchers Lean compiled its `match`es to unfolded, since each
 copy can have matchers of its own. -/
@@ -133,7 +158,8 @@ proof that needs them before the whole target is carried. -/
 elab "carry_def " f:ident " from " h:ident : command => do
   let target ← getCurrNamespace
   liftTermElabM do
-    discard <| (visit { target, host := h.getId, except := {} } (target ++ f.getId)).run {}
+    let bound ← boundOf target h.getId
+    discard <| (visit { target, host := h.getId, except := {}, bound } (target ++ f.getId)).run {}
 
 /-- `carry from h except f, g` carries every function of the current namespace: see the module's
 documentation. -/
@@ -142,7 +168,8 @@ elab "carry " "from " h:ident " except " es:ident,* : command => do
   liftTermElabM do
     let c : Config :=
       { target, host := h.getId
-        except := es.getElems.foldl (fun s e => s.insert (target ++ e.getId)) {} }
+        except := es.getElems.foldl (fun s e => s.insert (target ++ e.getId)) {}
+        bound := ← boundOf target h.getId }
     let env ← getEnv
     let names := env.constants.map₁.fold (init := #[]) fun acc n info =>
       match info, c.hostName? n with

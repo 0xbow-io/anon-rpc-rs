@@ -9,6 +9,7 @@ import Sha2Hmac.Funs
 import Sha2Hmac.Proofs.Armv7
 import Sha2Hmac.Proofs.Hash256
 import Sha2Hmac.Proofs.Hash512
+import Sha2Hmac.Proofs.I686
 import Sha2Hmac.Proofs.Inst512
 import Sha2Hmac.Proofs.Mgf1
 import Sha2Hmac.Proofs.Pair256
@@ -113,6 +114,24 @@ elab "#audit_axioms" : command => do
 #print axioms Sha2Hmac.HmacP.verify_truncated_spec
 #print axioms Sha2Hmac.HmacP.verify_spec
 #print axioms Sha2Hmac.HmacP.hmac_spec
+#print axioms Sha2Hmac.C256.sha256_compress_unwiped_spec
+#print axioms Sha2Hmac.C256.sha256_compress_pair_unwiped_spec
+#print axioms Sha2Hmac.C256.i256_update_unwiped
+#print axioms Sha2Hmac.C256.i256_finalize_unwiped
+#print axioms Sha2Hmac.C256.i224_update_unwiped
+#print axioms Sha2Hmac.C256.i224_finalize_unwiped
+#print axioms Sha2Hmac.C512.sha512_compress_unwiped_spec
+#print axioms Sha2Hmac.C512.sha512_update_unwiped
+#print axioms Sha2Hmac.C512.sha512_finalize_unwiped
+#print axioms Sha2Hmac.C512.sha384_update_unwiped
+#print axioms Sha2Hmac.C512.sha384_finalize_unwiped
+#print axioms Sha2Hmac.C512.sha512_224_update_unwiped
+#print axioms Sha2Hmac.C512.sha512_224_finalize_unwiped
+#print axioms Sha2Hmac.C512.sha512_256_update_unwiped
+#print axioms Sha2Hmac.C512.sha512_256_finalize_unwiped
+#print axioms Sha2Hmac.HmacP.new_unwiped_spec
+#print axioms Sha2Hmac.HmacP.update_unwiped_spec
+#print axioms Sha2Hmac.HmacP.finalize_unwiped_spec
 #print axioms Sha2Hmac.C256.hmac_sha224_spec
 #print axioms Sha2Hmac.C256.hmac_sha256_spec
 #print axioms Sha2Hmac.C512.hmac_sha384_spec
@@ -226,6 +245,38 @@ elab "#audit_axioms" : command => do
 #print axioms sha2_hmac.armv7.hmac.Hmac.verify_truncated.host_eq
 #print axioms sha2_hmac.armv7.mgf1.mgf1.host_eq
 #print axioms sha2_hmac.armv7.mgf1.mgf1_xor.host_eq
+
+/-! The i686 build: each compression, hash and caller. -/
+
+#print axioms sha2_hmac.i686.sha256.compress.host_eq
+#print axioms sha2_hmac.i686.sha256.compress_spec
+#print axioms sha2_hmac.i686.sha256.compress_pair.host_eq
+#print axioms sha2_hmac.i686.sha512.compress.host_eq
+#print axioms sha2_hmac.i686.sha512.compress_spec
+#print axioms sha2_hmac.i686.sha512.compress_pair.host_eq
+#print axioms sha2_hmac.i686.sha256.sha224.host_eq
+#print axioms sha2_hmac.i686.lawful_sha224
+#print axioms sha2_hmac.i686.hmac_sha224_spec
+#print axioms sha2_hmac.i686.sha256.sha256.host_eq
+#print axioms sha2_hmac.i686.lawful_sha256
+#print axioms sha2_hmac.i686.hmac_sha256_spec
+#print axioms sha2_hmac.i686.sha512.sha384.host_eq
+#print axioms sha2_hmac.i686.lawful_sha384
+#print axioms sha2_hmac.i686.hmac_sha384_spec
+#print axioms sha2_hmac.i686.sha512.sha512.host_eq
+#print axioms sha2_hmac.i686.lawful_sha512
+#print axioms sha2_hmac.i686.hmac_sha512_spec
+#print axioms sha2_hmac.i686.sha512.sha512_224.host_eq
+#print axioms sha2_hmac.i686.lawful_sha512_224
+#print axioms sha2_hmac.i686.hmac_sha512_224_spec
+#print axioms sha2_hmac.i686.sha512.sha512_256.host_eq
+#print axioms sha2_hmac.i686.lawful_sha512_256
+#print axioms sha2_hmac.i686.hmac_sha512_256_spec
+#print axioms sha2_hmac.i686.hmac.hmac.host_eq
+#print axioms sha2_hmac.i686.hmac.Hmac.verify.host_eq
+#print axioms sha2_hmac.i686.hmac.Hmac.verify_truncated.host_eq
+#print axioms sha2_hmac.i686.mgf1.mgf1.host_eq
+#print axioms sha2_hmac.i686.mgf1.mgf1_xor.host_eq
 
 /-! The wasm32 `simd128` build: each compression, hash and caller. -/
 
