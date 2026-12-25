@@ -197,7 +197,8 @@ Arti's `request_timeout` of 60 s gave five rounds, about 85 s. A retry fetches t
 archive again from its start. A metadata exchange has
 `METADATA_TIMEOUT_MS` (30 s) and an archive download
 `ARCHIVE_TIMEOUT_MS` (180 s). A host timer can fire before its time, as a
-`setTimeout` does against `Date.now()` or after the clock is set back.
+`setTimeout` does. The glue's clock (`impl/tor-worker/src/clock.ts`) never
+goes back, and runs on when the system clock is set back.
 After any tick, a gateway exchange or a wait between rounds that is still
 due later arms its timer again.
 

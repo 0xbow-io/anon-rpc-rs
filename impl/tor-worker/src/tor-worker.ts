@@ -10,6 +10,7 @@
 // pieces, and an end. A trap in the module fails the worker.
 
 import type { AnonFetchResponse, AnonRpcWorkerApi, FetchCall, HeaderList, KpsConn, KpsStream } from "./spec-types.js";
+import { steadyClock } from "./clock.js";
 import { WasmAbi as Abi } from "../../../libs/host-glue/crates/wasm-abi/js/wasm_abi.js";
 import packedModule from "../build/anon_rpc_tor_wasm.wasm.deflate";
 
@@ -107,6 +108,7 @@ class Worker {
   #driver = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #over = false;
+  readonly #now = steadyClock(() => Date.now(), () => performance.now());
   // Read reports wait for a microtask: `enqueue` inside a pump runs `pull` at once, and the
   // module takes the next event only once the host has drained its actions.
   readonly #reads = new Map<number, number>();
@@ -133,7 +135,7 @@ class Worker {
       try {
         this.#driver = this.#abi.call(
           "tor_bundle_new",
-          (h: Helpers) => [h.bytes(seed), h.string(this.#gateways.join("\n")), Date.now()],
+          (h: Helpers) => [h.bytes(seed), h.string(this.#gateways.join("\n")), this.#now()],
           this.#abi.u32,
         ) as number;
       } finally {
@@ -147,7 +149,7 @@ class Worker {
   #event(name: string, build: (h: Helpers) => unknown[] = () => []): void {
     if (this.#over) return;
     const started = performance.now();
-    this.#guard(() => this.#abi.call(name, (h: Helpers) => [this.#driver, Date.now(), ...build(h)]));
+    this.#guard(() => this.#abi.call(name, (h: Helpers) => [this.#driver, this.#now(), ...build(h)]));
     const turnMs = performance.now() - started;
     if (turnMs >= SLOW_TURN_MS) anonRpcWorker.log.info(`tor module: ${name} ran for ${Math.round(turnMs)} ms`);
     this.#pump();
@@ -326,7 +328,7 @@ class Worker {
 
   #wakeAt(atMs: number): void {
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.#event("tor_bundle_tick"), Math.max(0, atMs - Date.now()));
+    this.#timer = setTimeout(() => this.#event("tor_bundle_tick"), Math.max(0, atMs - this.#now()));
   }
 
   #log(action: Uint8Array): void {
