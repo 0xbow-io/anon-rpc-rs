@@ -198,14 +198,14 @@ impl Inflate {
             "the output holds the stream's last window of bytes"
         );
         out.reserve_exact(room_bytes);
-        let mut output = Output {
+        let mut room = Output {
             bytes: out,
             start,
             at: start,
             end: start + room_bytes,
         };
-        let result = self.run(input, &mut output, start);
-        let written = output.at;
+        let result = self.run(input, &mut room, start);
+        let written = room.at;
         assert!(
             written <= start + room_bytes,
             "the output stays within its room"
@@ -224,20 +224,26 @@ impl Inflate {
         // pass that can do neither waits; the stream's end returns.
         loop {
             if let Mode::Check = self.mode {
-                self.sum(out.bytes.get(summed..out.at).unwrap_or_default());
+                self.sum_out(out, summed);
                 summed = out.at;
             }
-            match self.step(input, out)? {
-                Step::Next(Mode::Done) => {
+            match self.step(input, out) {
+                Ok(Step::Next(Mode::Done)) => {
                     self.mode = Mode::Done;
-                    return Ok(Status::StreamEnd);
+                    break Ok(Status::StreamEnd);
                 }
-                Step::Next(mode) => self.mode = mode,
-                Step::Wait => break,
+                Ok(Step::Next(mode)) => self.mode = mode,
+                Ok(Step::Wait) => {
+                    self.sum_out(out, summed);
+                    break Ok(Status::Pending);
+                }
+                Err(error) => break Err(error),
             }
         }
-        self.sum(out.bytes.get(summed..out.at).unwrap_or_default());
-        Ok(Status::Pending)
+    }
+
+    fn sum_out(&mut self, out: &Output<'_>, from: usize) {
+        self.sum(out.bytes.get(from..out.at).unwrap_or_default());
     }
 
     fn sum(&mut self, bytes: &[u8]) {
@@ -362,13 +368,7 @@ impl Inflate {
             Mode::Flags => return self.gzip_flags(input),
             Mode::Time => self.header_bits(input, 32).map(|_| Mode::System),
             Mode::System => self.header_bits(input, 16).map(|_| Mode::ExtraLength),
-            Mode::ExtraLength if self.flags & EXTRA != 0 => {
-                self.header_bits(input, 16).map(|length| {
-                    self.length = length;
-                    Mode::Extra
-                })
-            }
-            Mode::ExtraLength => Some(Mode::Extra),
+            Mode::ExtraLength => self.extra_length(input),
             Mode::Extra => self.extra_field(input),
             Mode::Name => self.text_field(input, NAME, Mode::Comment),
             Mode::Comment => self.text_field(input, COMMENT, Mode::HeaderCrc),
@@ -392,6 +392,13 @@ impl Inflate {
         Ok(Step::Next(Mode::Time))
     }
 
+    fn extra_length(&mut self, input: &mut &[u8]) -> Option<Mode> {
+        if self.flags & EXTRA != 0 {
+            self.length = self.header_bits(input, 16)?;
+        }
+        Some(Mode::Extra)
+    }
+
     fn extra_field(&mut self, input: &mut &[u8]) -> Option<Mode> {
         if self.flags & EXTRA != 0 {
             let taken = index(self.length).min(input.len());
@@ -412,13 +419,21 @@ impl Inflate {
         if self.flags & flag == 0 {
             return Some(next);
         }
-        let end = input.iter().position(|&byte| byte == 0);
-        let (field, rest) = input.split_at(end.map_or(input.len(), |end| end + 1));
+        let (mut taken, mut ended) = (0, false);
+        // Bound: `taken` rises by one each pass up to the input's length.
+        while let Some(&byte) = input.get(taken) {
+            taken += 1;
+            if byte == 0 {
+                ended = true;
+                break;
+            }
+        }
+        let (field, rest) = input.split_at(taken);
         if self.flags & HEADER_CRC != 0 {
             self.check = crc32(self.check, field);
         }
         *input = rest;
-        end.map(|_| next)
+        if ended { Some(next) } else { None }
     }
 
     fn header_crc(&mut self, input: &mut &[u8]) -> Flow {
@@ -534,12 +549,17 @@ impl Inflate {
         );
         // Bound: each pass reads one of at most 19 code length code lengths.
         while self.have < self.counts.codes {
-            let Some(length) = self.take(input, 3) else {
-                return Ok(Step::Wait);
-            };
-            self.lengths[usize::from(ORDER[usize::from(self.have)])] =
-                u8::try_from(length).unwrap_or(0);
-            self.have += 1;
+            match self.take(input, 3) {
+                Some(length) => {
+                    self.lengths[usize::from(ORDER[usize::from(self.have)])] =
+                        u8::try_from(length).unwrap_or(0);
+                    self.have += 1;
+                }
+                None => break,
+            }
+        }
+        if self.have < self.counts.codes {
+            return Ok(Step::Wait);
         }
         if !self
             .distances
@@ -555,31 +575,42 @@ impl Inflate {
         let literals = usize::from(self.counts.literals);
         let total = literals + usize::from(self.counts.distances);
         assert!(total <= LENGTHS_MAX, "the counts fit the lengths");
-        // Bound: each pass sets one or more of at most 316 lengths.
-        while usize::from(self.have) < total {
+        // Bound: each pass sets one or more of at most 316 lengths, or ends the loop.
+        let read = loop {
+            if usize::from(self.have) >= total {
+                break Ok(true);
+            }
             let Some((symbol, used)) = self.code_length_symbol(input) else {
-                return Ok(Step::Wait);
+                break Ok(false);
             };
-            let Some(step) = self.repeat(input, symbol, used, total)? else {
-                return Ok(Step::Wait);
-            };
-            self.have += step;
+            match self.repeat(input, symbol, used, total) {
+                Ok(Some(step)) => self.have += step,
+                Ok(None) => break Ok(false),
+                Err(error) => break Err(error),
+            }
+        };
+        if !read? {
+            return Ok(Step::Wait);
         }
         if self.lengths.get(usize::from(END_OF_BLOCK)) == Some(&0) {
             return Err(Error::MissingEndOfBlock);
         }
-        let (lengths, rest) = self.lengths.split_at(literals);
+        let lengths = self.lengths.get(..literals).unwrap_or_default();
         if !self.literals.build(lengths, Alphabet::Literals) {
             return Err(Error::LiteralLengthsSet);
         }
-        if !(self.pairs.useful() && crate::canary::planted(crate::canary::PAIRS_KEPT)) {
-            self.pairs.stale();
-        }
-        let distances = rest.get(..total - literals).unwrap_or_default();
+        self.pairs_after_table();
+        let distances = self.lengths.get(literals..total).unwrap_or_default();
         if !self.distances.build(distances, Alphabet::Distances) {
             return Err(Error::DistancesSet);
         }
         Ok(Step::Next(Mode::Symbol))
+    }
+
+    fn pairs_after_table(&mut self) {
+        if !(self.pairs.useful() && crate::canary::planted(crate::canary::PAIRS_KEPT)) {
+            self.pairs.stale();
+        }
     }
 
     fn code_length_symbol(&mut self, input: &mut &[u8]) -> Option<(u16, u32)> {
@@ -672,11 +703,11 @@ impl Inflate {
     fn decode(&mut self, input: &mut &[u8], table: Table) -> Result<Option<u16>, Error> {
         // Bound: each pass takes one more input byte, and a code has at most 15 bits.
         loop {
-            let huffman = match table {
+            let code = match table {
                 Table::Literals => &self.literals,
                 Table::Distances => &self.distances,
             };
-            match huffman.decode(self.hold, self.bits) {
+            match code.decode(self.hold, self.bits) {
                 Decoded::Symbol(symbol, used) => {
                     self.drop_bits(used);
                     return Ok(Some(symbol));
@@ -771,9 +802,7 @@ impl Inflate {
             if out.end - run.to < FAST_WRITE_MAX_BYTES {
                 out.at = run.to;
                 out.ready(out.end - run.to);
-                break self
-                    .tail(input, out.bytes.as_mut_slice(), &mut run, out.end)
-                    .map(|tail| self.after_tail(tail));
+                break self.tail_mode(input, out, &mut run);
             }
             out.at = run.to;
             out.ready(FAST_WRITE_MAX_BYTES);
@@ -855,18 +884,27 @@ impl Inflate {
         Ok(Tail::Next(Mode::Symbol))
     }
 
+    #[expect(clippy::indexing_slicing, reason = "`at` stays below the slots' count")]
     fn tail_literals(&self, bytes: &mut [u8], run: &mut Run, end: usize) -> u32 {
-        let slots = bytes.get_mut(run.to..end).unwrap_or_default();
-        for slot in slots.iter_mut().take(LITERALS_PER_REFILL as usize) {
+        let Some(slots) = bytes.get_mut(run.to..end) else {
+            return LITERAL_ENTRY;
+        };
+        let count = slots.len().min(LITERALS_PER_REFILL as usize);
+        let mut at = 0;
+        // Bound: `at` rises by one each pass up to four literals.
+        loop {
+            if at == count {
+                break LITERAL_ENTRY;
+            }
             let entry = self.literals.fast_entry(run.hold);
             if !entry_is_literal(entry) {
-                return entry;
+                break entry;
             }
-            *slot = entry_byte(entry);
+            slots[at] = entry_byte(entry);
             run.to += 1;
             run.drop_entry(entry);
+            at += 1;
         }
-        LITERAL_ENTRY
     }
 
     #[expect(
@@ -919,6 +957,16 @@ impl Inflate {
         }))
     }
 
+    fn tail_mode(
+        &mut self,
+        input: &[u8],
+        out: &mut Output<'_>,
+        run: &mut Run,
+    ) -> Result<Mode, Error> {
+        let tail = self.tail(input, out.bytes.as_mut_slice(), run, out.end)?;
+        Ok(self.after_tail(tail))
+    }
+
     fn after_tail(&mut self, tail: Tail) -> Mode {
         match tail {
             Tail::Next(mode) => mode,
@@ -930,13 +978,20 @@ impl Inflate {
         }
     }
 
+    #[expect(clippy::indexing_slicing, reason = "`at` stays below the slots' count")]
     fn literals_run(&self, bytes: &mut [u8], run: &mut Run) -> u32 {
         if self.pairs.useful() {
             return self.pairs_run(bytes, run);
         }
-        let slots = bytes
-            .get_mut(run.to..)
-            .and_then(<[u8]>::first_chunk_mut::<{ LITERALS_PER_REFILL as usize }>);
+        let rest = bytes.get_mut(run.to..);
+        assert!(
+            rest.is_some(),
+            "the run's stop leaves room for a literal run"
+        );
+        let Some(rest) = rest else {
+            return LITERAL_ENTRY;
+        };
+        let slots = rest.first_chunk_mut::<{ LITERALS_PER_REFILL as usize }>();
         assert!(
             slots.is_some(),
             "the run's stop leaves room for a literal run"
@@ -945,22 +1000,30 @@ impl Inflate {
             return LITERAL_ENTRY;
         };
         let mut entry = self.literals.fast_entry(run.hold);
-        for slot in slots {
-            if !entry_is_literal(entry) {
-                return entry;
+        let mut at = 0;
+        // Bound: `at` rises by one each pass up to four literals.
+        loop {
+            if at == slots.len() {
+                break LITERAL_ENTRY;
             }
-            *slot = entry_byte(entry);
+            if !entry_is_literal(entry) {
+                break entry;
+            }
+            slots[at] = entry_byte(entry);
             run.to += 1;
             run.drop_entry(entry);
             entry = self.literals.fast_entry(run.hold);
+            at += 1;
         }
-        LITERAL_ENTRY
     }
 
     fn pairs_run(&self, bytes: &mut [u8], run: &mut Run) -> u32 {
-        let slots = bytes
-            .get_mut(run.to..)
-            .and_then(<[u8]>::first_chunk_mut::<PAIR_RUN_MAX_BYTES>);
+        let rest = bytes.get_mut(run.to..);
+        assert!(rest.is_some(), "the run's stop leaves room for a pair run");
+        let Some(rest) = rest else {
+            return LITERAL_ENTRY;
+        };
+        let slots = rest.first_chunk_mut::<PAIR_RUN_MAX_BYTES>();
         assert!(slots.is_some(), "the run's stop leaves room for a pair run");
         let Some(slots) = slots else {
             return LITERAL_ENTRY;
@@ -1080,9 +1143,8 @@ impl Run {
     }
 
     fn refill(&mut self, input: &[u8]) {
-        let word = input
-            .get(self.at..)
-            .and_then(<[u8]>::first_chunk::<REFILL_BYTES>);
+        let rest = input.get(self.at..).unwrap_or_default();
+        let word = rest.first_chunk::<REFILL_BYTES>();
         assert!(word.is_some(), "a refill has eight input bytes");
         let word = u64::from_le_bytes(word.copied().unwrap_or_default());
         self.hold |= word << self.bits;

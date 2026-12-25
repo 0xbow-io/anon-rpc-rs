@@ -83,8 +83,10 @@ pub(crate) fn copy_back(bytes: &mut [u8], to: usize, distance: usize, count: usi
     } else if to - from >= WORD_BYTES && end + WORD_BYTES <= bytes.len() {
         copy_words::<WORD_BYTES>(bytes, from, to, end);
     } else {
-        for (from, to) in (from..).zip(to..end) {
+        // Bound: `to` rises by one each pass up to `end`.
+        while to < end {
             bytes[to] = bytes[from];
+            (from, to) = (from + 1, to + 1);
         }
     }
     end
@@ -105,9 +107,14 @@ pub(crate) fn copy_chunks(bytes: &mut [u8], to: usize, distance: usize, count: u
     );
     let window = bytes.get_mut(to - distance..to + CHUNKED_MATCH_MAX_BYTES);
     assert!(window.is_some(), "a chunked match lands on readied bytes");
-    let window = window.unwrap_or_default();
-    for at in (0..count).step_by(CHUNK_BYTES) {
+    let Some(window) = window else {
+        return to + count;
+    };
+    let mut at = 0;
+    // Bound: `at` rises by a chunk each pass up to `count`, at most 258.
+    while at < count {
         window.copy_within(at..at + CHUNK_BYTES, distance + at);
+        at += CHUNK_BYTES;
     }
     to + count
 }

@@ -54,34 +54,73 @@ pub(crate) fn crc32(check: u32, bytes: &[u8]) -> u32 {
     !crc
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "each index stays below the length of the chunks it reads, as the loop tests"
+)]
+#[expect(
+    clippy::needless_range_loop,
+    reason = "an index loop over the words costs fewer instructions than the iterator here"
+)]
 pub(crate) fn portable(crc: u32, bytes: &[u8]) -> u32 {
     let (blocks, rest) = bytes.as_chunks::<{ WIDE_LANES * lanes::WIDE_LANE_BYTES }>();
-    let mut crc = blocks.iter().fold(crc, wide_block);
+    let mut crc = crc;
+    let mut at = 0;
+    // Bound: `at` rises by one each pass up to the wide blocks' count.
+    while at < blocks.len() {
+        crc = wide_block(crc, &blocks[at]);
+        at += 1;
+    }
     let (blocks, rest) = rest.as_chunks::<{ LANES * lanes::LANE_BYTES }>();
-    for block in blocks {
-        let (first, others) = block.split_at(lanes::LANE_BYTES);
-        let (second, third) = others.split_at(lanes::LANE_BYTES);
-        let (mut one, mut two) = (0, 0);
-        let words = first.as_chunks::<SLICES>().0.iter();
-        let words = words
-            .zip(second.as_chunks::<SLICES>().0)
-            .zip(third.as_chunks::<SLICES>().0);
-        for ((a, b), c) in words {
-            crc = word(crc, *a);
-            one = word(one, *b);
-            two = word(two, *c);
-        }
-        crc = lanes::skip_lane(crc) ^ one;
-        crc = lanes::skip_lane(crc) ^ two;
+    at = 0;
+    // Bound: `at` rises by one each pass up to the blocks' count.
+    while at < blocks.len() {
+        crc = block(crc, &blocks[at]);
+        at += 1;
     }
     let (words, rest) = rest.as_chunks::<SLICES>();
-    for &bytes in words {
-        crc = word(crc, bytes);
+    // Bound: the range ends at the words' count.
+    for at in 0..words.len() {
+        crc = word(crc, words[at]);
     }
-    for &byte in rest {
-        crc = table(0, crc.to_le_bytes()[0] ^ byte) ^ crc >> 8;
+    at = 0;
+    // Bound: `at` rises by one each pass up to the bytes left.
+    while at < rest.len() {
+        crc = table(0, crc.to_le_bytes()[0] ^ rest[at]) ^ crc >> 8;
+        at += 1;
     }
     crc
+}
+
+fn block(crc: u32, block: &[u8; LANES * lanes::LANE_BYTES]) -> u32 {
+    block_words(crc, block.as_chunks::<SLICES>().0)
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`at` stays below a lane's words, so each index stays below the block's words"
+)]
+fn block_words(crc: u32, words: &[[u8; SLICES]]) -> u32 {
+    const LANE_WORDS: usize = lanes::LANE_BYTES / SLICES;
+    assert!(
+        words.len() == LANES * LANE_WORDS,
+        "a block holds three lanes of words"
+    );
+    let (mut crc, mut one, mut two) = (crc, 0, 0);
+    let mut at = 0;
+    // Bound: `at` rises by one each pass up to a lane's words.
+    while at < LANE_WORDS {
+        crc = word(crc, words[at]);
+        one = word(one, words[LANE_WORDS + at]);
+        two = word(two, words[2 * LANE_WORDS + at]);
+        at += 1;
+    }
+    crc = lanes::skip_lane(crc) ^ one;
+    lanes::skip_lane(crc) ^ two
+}
+
+fn wide_block(crc: u32, block: &[u8; WIDE_LANES * lanes::WIDE_LANE_BYTES]) -> u32 {
+    wide_words(crc, block.as_chunks::<SLICES>().0)
 }
 
 #[expect(
@@ -89,18 +128,32 @@ pub(crate) fn portable(crc: u32, bytes: &[u8]) -> u32 {
     reason = "`lane` stays below the lanes and `at` below a lane's words, so each index stays \
               below the block's words"
 )]
-fn wide_block(crc: u32, block: &[u8; WIDE_LANES * lanes::WIDE_LANE_BYTES]) -> u32 {
-    let words = block.as_chunks::<SLICES>().0;
+fn wide_words(crc: u32, words: &[[u8; SLICES]]) -> u32 {
+    assert!(
+        words.len() == WIDE_LANES * WIDE_LANE_WORDS,
+        "a wide block holds seven lanes of words"
+    );
     let mut crcs = [0; WIDE_LANES];
     crcs[0] = crc;
-    for at in 0..WIDE_LANE_WORDS {
-        for (lane, crc) in crcs.iter_mut().enumerate() {
-            *crc = word(*crc, words[lane * WIDE_LANE_WORDS + at]);
+    let mut at = 0;
+    // Bound: `at` rises by one each pass up to a lane's words.
+    while at < WIDE_LANE_WORDS {
+        let mut lane = 0;
+        // Bound: `lane` rises by one each pass up to the lanes.
+        while lane < WIDE_LANES {
+            crcs[lane] = word(crcs[lane], words[lane * WIDE_LANE_WORDS + at]);
+            lane += 1;
         }
+        at += 1;
     }
-    crcs[1..]
-        .iter()
-        .fold(crcs[0], |crc, &lane| lanes::skip_wide_lane(crc) ^ lane)
+    let mut crc = crcs[0];
+    let mut lane = 1;
+    // Bound: `lane` rises by one each pass up to the lanes.
+    while lane < WIDE_LANES {
+        crc = lanes::skip_wide_lane(crc) ^ crcs[lane];
+        lane += 1;
+    }
+    crc
 }
 
 fn word(crc: u32, bytes: [u8; SLICES]) -> u32 {
@@ -146,8 +199,10 @@ pub(crate) mod lanes {
     )]
     fn skip(tables: &[[u32; 256]; 4], crc: u32) -> u32 {
         let [a, b, c, d] = crc.to_le_bytes();
-        let table = |table: usize, byte: u8| tables[table][usize::from(byte)];
-        table(0, a) ^ table(1, b) ^ table(2, c) ^ table(3, d)
+        tables[0][usize::from(a)]
+            ^ tables[1][usize::from(b)]
+            ^ tables[2][usize::from(c)]
+            ^ tables[3][usize::from(d)]
     }
 
     #[expect(

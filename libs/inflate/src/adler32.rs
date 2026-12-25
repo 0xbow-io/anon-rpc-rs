@@ -14,7 +14,11 @@ pub(crate) fn adler32(check: u32, bytes: &[u8]) -> u32 {
 
 pub(crate) fn portable(check: u32, bytes: &[u8]) -> u32 {
     let (mut low, mut high) = (u64::from(check & 0xffff), u64::from(check >> 16));
-    for run in bytes.chunks(RUN_BYTES) {
+    let mut rest = bytes;
+    // Bound: each pass takes up to `RUN_BYTES` bytes, and at least one, until none are left.
+    while !rest.is_empty() {
+        let (run, after) = rest.split_at(rest.len().min(RUN_BYTES));
+        rest = after;
         let (total, indexed) = run_sums(run);
         let count = u64::try_from(run.len()).unwrap_or(0);
         high = (high + count * (low + u64::from(total)) - u64::from(indexed)) % u64::from(MODULUS);
@@ -25,27 +29,46 @@ pub(crate) fn portable(check: u32, bytes: &[u8]) -> u32 {
     u32::try_from(high << 16 | low).unwrap_or(0)
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "each index stays below the length of the array or chunks it reads, as its loop tests"
+)]
 fn run_sums(run: &[u8]) -> (u32, u32) {
     assert!(run.len() <= RUN_BYTES, "a run fits the sums' bound");
     let mut lanes = [0u32; LANES];
     let mut prefixes = [0u32; LANES];
     let (groups, tail) = run.as_chunks::<LANES>();
     let count = u32::try_from(groups.len()).unwrap_or(0);
-    for group in groups {
-        for ((lane, prefix), &byte) in lanes.iter_mut().zip(&mut prefixes).zip(group) {
-            *lane += u32::from(byte);
-            *prefix += *lane;
+    let mut at = 0;
+    // Bound: `at` rises by one each pass up to the groups' count.
+    while at < groups.len() {
+        let group = groups[at];
+        let mut lane = 0;
+        // Bound: `lane` rises by one each pass up to the lanes.
+        while lane < LANES {
+            lanes[lane] += u32::from(group[lane]);
+            prefixes[lane] += lanes[lane];
+            lane += 1;
         }
+        at += 1;
     }
     let (mut total, mut indexed) = (0u32, 0u32);
-    for (offset, (lane, prefix)) in (0u32..).zip(lanes.iter().zip(&prefixes)) {
+    let mut offset = 0u32;
+    // Bound: `offset` rises by one each pass up to the lanes.
+    while offset < LANES_U32 {
+        let (lane, prefix) = (lanes[offset as usize], prefixes[offset as usize]);
         total += lane;
         indexed += LANES_U32 * (count * lane - prefix) + offset * lane;
+        offset += 1;
     }
     let first = count * LANES_U32;
-    for (index, &byte) in (first..).zip(tail) {
-        total += u32::from(byte);
-        indexed += index * u32::from(byte);
+    let mut at = 0;
+    // Bound: `at` rises by one each pass up to the tail's length, below the lanes.
+    while at < tail.len() {
+        let byte = u32::from(tail[at]);
+        total += byte;
+        indexed += (first + u32::try_from(at).unwrap_or(0)) * byte;
+        at += 1;
     }
     (total, indexed)
 }

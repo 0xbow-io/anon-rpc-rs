@@ -168,7 +168,7 @@ pub fn decompress(
     input: &[u8],
     cap_bytes: usize,
 ) -> Result<(Vec<u8>, &[u8]), Error> {
-    let mut inflate = Inflate::new(wrapper);
+    let mut decoder = Inflate::new(wrapper);
     let mut rest = input;
     let mut out = Vec::new();
     // Bound: each pass that doesn't return fills its room, which is at least the output so far
@@ -181,7 +181,7 @@ pub fn decompress(
             (cap_bytes - out.len()).min(grow)
         };
         let before = out.len();
-        let status = inflate.inflate(&mut rest, &mut out, room_bytes)?;
+        let status = decoder.inflate(&mut rest, &mut out, room_bytes)?;
         if out.len() > cap_bytes {
             return Err(Error::OutputCap);
         }

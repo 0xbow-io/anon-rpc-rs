@@ -144,7 +144,7 @@ impl Huffman {
             table.counts[lengths[symbol as usize] as usize] += 1;
             symbol += 1;
         }
-        table.counts[0] = 0;
+        zero_unused(&mut table.counts);
         let (mut offsets, mut next, mut code) = ([0u16; LENGTH_COUNTS], [0u32; LENGTH_COUNTS], 0);
         let mut left = 1;
         let mut length: u32 = 1;
@@ -156,7 +156,7 @@ impl Huffman {
             }
             code = (code + table.counts[at - 1] as u32) << 1;
             next[at] = code;
-            left = (left << 1) - table.counts[at] as i32;
+            left = left * 2 - table.counts[at] as i32;
             if table.counts[at] != 0 {
                 table.longest = length;
             }
@@ -191,30 +191,36 @@ impl Huffman {
         assert!(lengths.len() <= SYMBOLS_MAX, "an alphabet fits the symbols");
         self.alphabet = alphabet;
         self.counts = [0; LENGTH_COUNTS];
-        for &length in lengths {
+        let mut at = 0;
+        // Bound: `at` rises by one each pass up to the alphabet's length.
+        while at < lengths.len() {
+            let length = lengths[at];
             assert!(
                 u32::from(length) <= CODE_BITS_MAX,
                 "a code length fits 15 bits"
             );
             self.counts[usize::from(length)] += 1;
+            at += 1;
         }
-        self.counts[0] = 0;
-        let longest = (1..=CODE_BITS_MAX)
-            .rev()
-            .find(|&length| self.counts[index(length)] != 0);
-        self.longest = longest.unwrap_or(0);
-        let Some(longest) = longest else {
+        zero_unused(&mut self.counts);
+        let mut longest = LENGTH_COUNTS - 1;
+        // Bound: `longest` falls by one each pass from 15 to 0.
+        while longest > 0 && self.counts[longest] == 0 {
+            longest -= 1;
+        }
+        self.longest = u32::try_from(longest).unwrap_or(0);
+        if longest == 0 {
             self.fast.fill(WALK_ENTRY);
             return true;
-        };
-        let mut left = 1i32;
-        for count in &self.counts[1..] {
-            left = (left << 1) - i32::from(*count);
-            if left < 0 {
-                return false;
-            }
         }
-        if left > 0 && (alphabet == Alphabet::CodeLengths || longest != 1) {
+        let mut left = 1i32;
+        let mut length = 1;
+        // Bound: `length` rises by one each pass up to 15. Once `left` is negative it stays so.
+        while length < LENGTH_COUNTS {
+            left = left * 2 - i32::from(self.counts[length]);
+            length += 1;
+        }
+        if left < 0 || (left > 0 && (alphabet == Alphabet::CodeLengths || longest != 1)) {
             return false;
         }
         if left > 0 {
@@ -235,35 +241,56 @@ impl Huffman {
         }
         let mut next = [0u32; LENGTH_COUNTS];
         let mut code = 0;
-        for (first, count) in next[1..].iter_mut().zip(self.counts) {
-            code = (code + u32::from(count)) << 1;
-            *first = code;
+        let mut length = 1;
+        // Bound: `length` rises by one each pass up to 15.
+        while length < LENGTH_COUNTS {
+            code = (code + u32::from(self.counts[length - 1])) << 1;
+            next[length] = code;
+            length += 1;
         }
         (self.firsts, self.offsets) = (next, offsets);
         let slots = match self.alphabet {
             Alphabet::CodeLengths => CODE_LENGTH_SLOTS,
             _ => FAST_SLOTS,
         };
-        for (symbol, &length) in (0u16..).zip(lengths) {
-            let (at, bits) = (usize::from(length), u32::from(length));
-            if length == 0 {
-                continue;
+        let mut symbol = 0u16;
+        // Bound: `symbol` rises by one each pass up to the alphabet's length, at most 288.
+        while usize::from(symbol) < lengths.len() {
+            let length = lengths[usize::from(symbol)];
+            if length != 0 {
+                self.place_code(&mut offsets, &mut next, slots, symbol, length);
             }
-            self.symbols[usize::from(offsets[at])] = symbol;
-            offsets[at] += 1;
-            let reversed = next[at].reverse_bits() >> (32 - bits);
-            next[at] += 1;
-            if bits > FAST_BITS {
-                self.fast[slot(u64::from(reversed))] = WALK_ENTRY;
-                continue;
-            }
-            let entry = bits | fields(self.alphabet, symbol);
-            let mut pattern = index(reversed);
-            // Bound: the pattern steps by a code's span up to the alphabet's last slot.
-            while pattern < slots {
-                self.fast[pattern] = entry;
-                pattern += 1 << at;
-            }
+            symbol += 1;
+        }
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "offsets stay below the symbols the counts hold, and patterns below the fast table's slots"
+    )]
+    fn place_code(
+        &mut self,
+        offsets: &mut [u16; LENGTH_COUNTS],
+        next: &mut [u32; LENGTH_COUNTS],
+        slots: usize,
+        symbol: u16,
+        length: u8,
+    ) {
+        let (at, bits) = (usize::from(length), u32::from(length));
+        self.symbols[usize::from(offsets[at])] = symbol;
+        offsets[at] += 1;
+        let reversed = next[at].reverse_bits() >> (32 - bits);
+        next[at] += 1;
+        if bits > FAST_BITS {
+            self.fast[slot(u64::from(reversed))] = WALK_ENTRY;
+            return;
+        }
+        let entry = bits | fields(self.alphabet, symbol);
+        let mut pattern = index(reversed);
+        // Bound: the pattern steps by a code's span up to the alphabet's last slot.
+        while pattern < slots {
+            self.fast[pattern] = entry;
+            pattern += 1 << at;
         }
     }
 
@@ -387,31 +414,53 @@ impl Pairs {
         self.due
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the loop keeps `pattern` below the fast table's slots"
+    )]
     pub(crate) fn build(&mut self, literals: &Huffman) {
         self.due = false;
         self.slots.fill(PAIR_MISS);
         let mut seen = 0;
-        for (pattern, &first) in literals.fast.iter().enumerate() {
+        let mut pattern = 0;
+        // Bound: `pattern` rises by one each pass up to the fast table's slots.
+        while pattern < FAST_SLOTS {
+            let first = literals.fast[pattern];
             let used = entry_used(first);
-            if !entry_is_literal(first) || used == 0 || pattern >> used != 0 {
-                continue;
+            if entry_is_literal(first) && used != 0 && pattern >> used == 0 {
+                seen |= self.pair_first(literals, pattern, first);
             }
-            let single = used | u32::from(entry_byte(first)) << PAIR_FIRST_SHIFT;
-            let slots = self.slots.get_mut(pattern..).unwrap_or_default();
-            let seconds = literals.fast.iter().cycle().take(1 << (PAIR_BITS - used));
-            for (slot, &second) in slots.iter_mut().step_by(1 << used).zip(seconds) {
-                let both = used + entry_used(second);
-                let paired =
-                    entry_is_literal(second) && entry_used(second) != 0 && both <= PAIR_BITS;
-                let pair = (single & !ENTRY_LENGTH_MASK)
-                    | both
-                    | PAIR_TWO_BIT
-                    | u32::from(entry_byte(second)) << PAIR_SECOND_SHIFT;
-                *slot = if paired { pair } else { single };
-                seen |= *slot;
-            }
+            pattern += 1;
         }
         self.useful = seen & PAIR_TWO_BIT != 0;
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the loop keeps `slot` below the pairs' slots, and the remainder keeps the second's \
+                  index below the fast table's"
+    )]
+    fn pair_first(&mut self, literals: &Huffman, pattern: usize, first: u32) -> u32 {
+        let used = entry_used(first);
+        let single = used | u32::from(entry_byte(first)) << PAIR_FIRST_SHIFT;
+        let (mut seen, mut slot, mut at) = (0, pattern, 0);
+        // Bound: `slot` steps by the first code's span up to the pairs' slots, so `at` stays
+        // below `1 << (PAIR_BITS - used)`.
+        while slot < PAIR_SLOTS {
+            let second = literals.fast[at % FAST_SLOTS];
+            let both = used + entry_used(second);
+            let paired = entry_is_literal(second) && entry_used(second) != 0 && both <= PAIR_BITS;
+            let pair = (single & !ENTRY_LENGTH_MASK)
+                | both
+                | PAIR_TWO_BIT
+                | u32::from(entry_byte(second)) << PAIR_SECOND_SHIFT;
+            let entry = if paired { pair } else { single };
+            self.slots[slot] = entry;
+            seen |= entry;
+            slot += 1 << used;
+            at += 1;
+        }
+        seen
     }
 
     pub(crate) fn useful(&self) -> bool {
@@ -426,6 +475,10 @@ impl Pairs {
     pub(crate) fn entry(&self, hold: u64) -> u32 {
         self.slots[index(u32::try_from(hold % (1 << PAIR_BITS)).unwrap_or(0))]
     }
+}
+
+const fn zero_unused(counts: &mut [u16; LENGTH_COUNTS]) {
+    counts[0] = 0;
 }
 
 pub(crate) const fn pair_is_miss(entry: u32) -> bool {
@@ -520,9 +573,11 @@ const FIELDS: [[u32; SYMBOLS_MAX]; 3] = {
 };
 
 fn fields(alphabet: Alphabet, symbol: u16) -> u32 {
-    FIELDS
-        .get(alphabet as usize)
-        .and_then(|table| table.get(usize::from(symbol)))
-        .copied()
-        .unwrap_or(WALK_ENTRY)
+    let Some(table) = FIELDS.get(alphabet as usize) else {
+        return WALK_ENTRY;
+    };
+    match table.get(usize::from(symbol)) {
+        Some(&field) => field,
+        None => WALK_ENTRY,
+    }
 }
