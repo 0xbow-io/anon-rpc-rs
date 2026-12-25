@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use ct_choice::CtEq;
+use ct_choice::{Choice, CtEq};
 use ecc_field::dit;
 use keccak_kmac::{Sha3_256, Shake256, Shake256Reader};
 use sha2_hmac::{Hmac, Sha256};
@@ -106,29 +106,10 @@ impl NtorClient {
             .map_err(|_| HandshakeError::Malformed)?;
         let shared_y = x25519(&self.secret, &server_key);
         let shared_b = x25519(&self.secret, &self.relay.onion_key);
-        let parts: [&[u8]; 7] = [
-            &shared_y,
-            &shared_b,
-            &self.relay.rsa_id,
-            &self.relay.onion_key,
-            &self.public,
-            &server_key,
-            NTOR_PROTOID,
-        ];
-        let key_seed = hmac_sha256(NTOR_T_KEY, &parts);
-        let verify = hmac_sha256(NTOR_T_VERIFY, &parts);
-        let auth_parts: [&[u8]; 7] = [
-            &verify,
-            &self.relay.rsa_id,
-            &self.relay.onion_key,
-            &server_key,
-            &self.public,
-            NTOR_PROTOID,
-            b"Server",
-        ];
-        let expected = hmac_sha256(NTOR_T_MAC, &auth_parts);
-        let okay = expected
-            .ct_eq(&auth)
+        let key_seed = self.secret_mac(NTOR_T_KEY, &shared_y, &shared_b, &server_key);
+        let verify = self.secret_mac(NTOR_T_VERIFY, &shared_y, &shared_b, &server_key);
+        let expected = self.auth_mac(&verify, &server_key);
+        let okay = macs_equal(&expected, &auth)
             .and(is_contributory(&shared_y))
             .and(is_contributory(&shared_b));
         #[cfg(feature = "sim")]
@@ -142,14 +123,40 @@ impl NtorClient {
     }
 }
 
-fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> [u8; SHA256_LEN] {
-    #[cfg(feature = "sim")]
-    assert!(dit::holds());
-    let mut mac = Hmac::<Sha256>::new(key);
-    for part in parts {
-        mac.update(part);
+impl NtorClient {
+    fn secret_mac(
+        &self,
+        key: &[u8],
+        shared_y: &[u8; KEY_LEN],
+        shared_b: &[u8; KEY_LEN],
+        server_key: &[u8; KEY_LEN],
+    ) -> [u8; SHA256_LEN] {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
+        let mut mac = Hmac::<Sha256>::new(key);
+        mac.update(shared_y);
+        mac.update(shared_b);
+        mac.update(&self.relay.rsa_id);
+        mac.update(&self.relay.onion_key);
+        mac.update(&self.public);
+        mac.update(server_key);
+        mac.update(NTOR_PROTOID);
+        mac.finalize()
     }
-    mac.finalize()
+
+    fn auth_mac(&self, verify: &[u8; SHA256_LEN], server_key: &[u8; KEY_LEN]) -> [u8; SHA256_LEN] {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
+        let mut mac = Hmac::<Sha256>::new(NTOR_T_MAC);
+        mac.update(verify);
+        mac.update(&self.relay.rsa_id);
+        mac.update(&self.relay.onion_key);
+        mac.update(server_key);
+        mac.update(&self.public);
+        mac.update(NTOR_PROTOID);
+        mac.update(b"Server");
+        mac.finalize()
+    }
 }
 
 fn hkdf_expand_sha256(
@@ -163,7 +170,12 @@ fn hkdf_expand_sha256(
         return Err(HandshakeError::KeyMaterialTooLong);
     }
     let mut previous: Option<[u8; SHA256_LEN]> = None;
-    for (counter, chunk) in (1u8..).zip(out.chunks_mut(SHA256_LEN)) {
+    let mut counter = 1u8;
+    let mut done = 0;
+    // Bound: KEY_MATERIAL_MAX / SHA256_LEN blocks; each turn fills one.
+    while let Some(rest) = out.get_mut(done..)
+        && !rest.is_empty()
+    {
         let mut mac = Hmac::<Sha256>::new(prk);
         if let Some(previous) = &previous {
             mac.update(previous);
@@ -171,10 +183,19 @@ fn hkdf_expand_sha256(
         mac.update(info);
         mac.update(&[counter]);
         let block = mac.finalize();
-        if let Some(head) = block.get(..chunk.len()) {
+        let take = if rest.len() < SHA256_LEN {
+            rest.len()
+        } else {
+            SHA256_LEN
+        };
+        if let Some(chunk) = rest.get_mut(..take)
+            && let Some(head) = block.get(..take)
+        {
             chunk.copy_from_slice(head);
         }
         previous = Some(block);
+        counter += 1;
+        done += take;
     }
     Ok(())
 }
@@ -209,9 +230,9 @@ impl FastClient {
         server_half.copy_from_slice(&server);
         let mut material = [0u8; FAST_KEY_LEN + KEY_MATERIAL_MAX];
         let total = FAST_KEY_LEN + out.len();
-        let wanted = material
-            .get_mut(..total)
-            .ok_or(HandshakeError::KeyMaterialTooLong)?;
+        let Some(wanted) = material.get_mut(..total) else {
+            return Err(HandshakeError::KeyMaterialTooLong);
+        };
         kdf_tor(&seed, wanted);
         seed.fill(0);
         let (check, keys) = wanted.split_at(FAST_KEY_LEN);
@@ -228,17 +249,35 @@ impl FastClient {
     }
 }
 
+pub(crate) fn macs_equal(a: &[u8; 32], b: &[u8; 32]) -> Choice {
+    a.ct_eq(b)
+}
+
 pub fn kdf_tor(seed: &[u8], out: &mut [u8]) {
     let _dit = dit::Guard::set();
     assert!(out.len() <= usize::from(u8::MAX) * sha1::DIGEST_LEN);
-    for (counter, chunk) in (0u8..).zip(out.chunks_mut(sha1::DIGEST_LEN)) {
+    let mut counter = 0u8;
+    let mut done = 0;
+    // Bound: 255 blocks, which the assertion above caps; each turn fills one.
+    while let Some(rest) = out.get_mut(done..)
+        && !rest.is_empty()
+    {
         let mut hash = sha1::Sha1::new();
         hash.update(seed);
         hash.update(&[counter]);
         let block = hash.finalize();
-        if let Some(head) = block.get(..chunk.len()) {
+        let take = if rest.len() < sha1::DIGEST_LEN {
+            rest.len()
+        } else {
+            sha1::DIGEST_LEN
+        };
+        if let Some(chunk) = rest.get_mut(..take)
+            && let Some(head) = block.get(..take)
+        {
             chunk.copy_from_slice(head);
         }
+        counter = counter.wrapping_add(1);
+        done += take;
     }
 }
 
@@ -267,16 +306,13 @@ fn encap_len(data: &[u8]) -> [u8; ENCAP_LEN_LEN] {
     (data.len() as u64).to_be_bytes()
 }
 
-fn sha3_tweaked(tweak: &[u8], parts: &[&[u8]]) -> [u8; SHA3_256_LEN] {
+fn sha3_tweaked(tweak: &[u8]) -> Sha3_256 {
     #[cfg(feature = "sim")]
     assert!(dit::holds());
     let mut hash = Sha3_256::new();
     hash.update(&encap_len(tweak));
     hash.update(tweak);
-    for part in parts {
-        hash.update(part);
-    }
-    hash.finalize()
+    hash
 }
 
 fn aes256_ctr_zero_iv(key: &[u8; AES256_KEY_LEN], data: &mut [u8]) {
@@ -307,9 +343,9 @@ impl Ntor3Client {
         onionskin.extend_from_slice(&public);
         let encrypted_start = onionskin.len();
         onionskin.extend_from_slice(message);
-        let encrypted = onionskin
-            .get_mut(encrypted_start..)
-            .ok_or(HandshakeError::Malformed)?;
+        let Some(encrypted) = onionskin.get_mut(encrypted_start..) else {
+            return Err(HandshakeError::Malformed);
+        };
         aes256_ctr_zero_iv(&enc_key, encrypted);
         mac.update(encrypted);
         let message_mac = mac.finalize();
@@ -346,35 +382,10 @@ impl Ntor3Client {
             return Err(HandshakeError::MessageTooLong);
         }
         let shared_y = x25519(&self.secret, &server_key);
-        let parts: [&[u8]; 8] = [
-            &shared_y,
-            &self.shared_b,
-            &self.relay.ed_id,
-            &self.relay.onion_key,
-            &self.public,
-            &server_key,
-            NTOR3_PROTOID,
-            &encap_len(verification),
-        ];
-        let key_seed = sha3_tweaked_with(NTOR3_T_KEY_SEED, &parts, verification);
-        let verify = sha3_tweaked_with(NTOR3_T_VERIFY, &parts, verification);
-        let expected = sha3_tweaked(
-            NTOR3_T_AUTH,
-            &[
-                &verify,
-                &self.relay.ed_id,
-                &self.relay.onion_key,
-                &server_key,
-                &self.public,
-                &self.message_mac,
-                &encap_len(encrypted),
-                encrypted,
-                NTOR3_PROTOID,
-                b"Server",
-            ],
-        );
-        let okay = expected
-            .ct_eq(&auth)
+        let key_seed = self.secret_hash(NTOR3_T_KEY_SEED, &shared_y, &server_key, verification);
+        let verify = self.secret_hash(NTOR3_T_VERIFY, &shared_y, &server_key, verification);
+        let expected = self.auth_hash(&verify, &server_key, encrypted);
+        let okay = macs_equal(&expected, &auth)
             .and(is_contributory(&shared_y))
             .and(is_contributory(&self.shared_b));
         #[cfg(feature = "sim")]
@@ -388,17 +399,50 @@ impl Ntor3Client {
     }
 }
 
-fn sha3_tweaked_with(tweak: &[u8], parts: &[&[u8]], tail: &[u8]) -> [u8; SHA3_256_LEN] {
-    #[cfg(feature = "sim")]
-    assert!(dit::holds());
-    let mut hash = Sha3_256::new();
-    hash.update(&encap_len(tweak));
-    hash.update(tweak);
-    for part in parts {
-        hash.update(part);
+impl Ntor3Client {
+    fn secret_hash(
+        &self,
+        tweak: &[u8],
+        shared_y: &[u8; KEY_LEN],
+        server_key: &[u8; KEY_LEN],
+        verification: &[u8],
+    ) -> [u8; SHA3_256_LEN] {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
+        let mut hash = sha3_tweaked(tweak);
+        hash.update(shared_y);
+        hash.update(&self.shared_b);
+        hash.update(&self.relay.ed_id);
+        hash.update(&self.relay.onion_key);
+        hash.update(&self.public);
+        hash.update(server_key);
+        hash.update(NTOR3_PROTOID);
+        hash.update(&encap_len(verification));
+        hash.update(verification);
+        hash.finalize()
     }
-    hash.update(tail);
-    hash.finalize()
+
+    fn auth_hash(
+        &self,
+        verify: &[u8; SHA3_256_LEN],
+        server_key: &[u8; KEY_LEN],
+        encrypted: &[u8],
+    ) -> [u8; SHA3_256_LEN] {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
+        let mut hash = sha3_tweaked(NTOR3_T_AUTH);
+        hash.update(verify);
+        hash.update(&self.relay.ed_id);
+        hash.update(&self.relay.onion_key);
+        hash.update(server_key);
+        hash.update(&self.public);
+        hash.update(&self.message_mac);
+        hash.update(&encap_len(encrypted));
+        hash.update(encrypted);
+        hash.update(NTOR3_PROTOID);
+        hash.update(b"Server");
+        hash.finalize()
+    }
 }
 
 fn final_keys(
@@ -433,36 +477,26 @@ fn message_kdf(
     #[cfg(feature = "sim")]
     assert!(dit::holds());
     let mut xof = Shake256::new();
-    for part in [
-        &encap_len(NTOR3_T_MSGKDF)[..],
-        NTOR3_T_MSGKDF,
-        shared_b,
-        &relay.ed_id,
-        client_public,
-        &relay.onion_key,
-        NTOR3_PROTOID,
-        &encap_len(verification),
-        verification,
-    ] {
-        xof.update(part);
-    }
+    xof.update(&encap_len(NTOR3_T_MSGKDF));
+    xof.update(NTOR3_T_MSGKDF);
+    xof.update(shared_b);
+    xof.update(&relay.ed_id);
+    xof.update(client_public);
+    xof.update(&relay.onion_key);
+    xof.update(NTOR3_PROTOID);
+    xof.update(&encap_len(verification));
+    xof.update(verification);
     let mut reader = xof.finalize();
     let mut enc_key = [0u8; AES256_KEY_LEN];
     let mut mac_key = [0u8; SHA3_256_LEN];
     reader.squeeze(&mut enc_key);
     reader.squeeze(&mut mac_key);
-    let mut mac = Sha3_256::new();
-    for part in [
-        &encap_len(NTOR3_T_MSGMAC)[..],
-        NTOR3_T_MSGMAC,
-        &encap_len(&mac_key),
-        &mac_key,
-        &relay.ed_id,
-        &relay.onion_key,
-        client_public,
-    ] {
-        mac.update(part);
-    }
+    let mut mac = sha3_tweaked(NTOR3_T_MSGMAC);
+    mac.update(&encap_len(&mac_key));
+    mac.update(&mac_key);
+    mac.update(&relay.ed_id);
+    mac.update(&relay.onion_key);
+    mac.update(client_public);
     mac_key.fill(0);
     (enc_key, mac)
 }

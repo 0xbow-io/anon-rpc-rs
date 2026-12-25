@@ -120,19 +120,34 @@ impl<'a> EdCert<'a> {
 fn read_extensions(reader: &mut Reader<'_>) -> Result<Option<[u8; ED25519_KEY_LEN]>, CertError> {
     let count = reader.u8()?;
     let mut signed_with = None;
+    let mut whole = Ok(());
     for _ in 0..count {
-        let len = reader.u16()?;
-        let kind = reader.u8()?;
-        let flags = reader.u8()?;
-        let data = reader.take(usize::from(len))?;
-        if kind == EXT_SIGNED_WITH_ED25519_KEY {
-            let key: [u8; ED25519_KEY_LEN] = data.try_into().map_err(|_| CertError::Malformed)?;
-            signed_with = signed_with.or(Some(key));
-        } else if flags & EXT_FLAG_AFFECTS_VALIDATION != 0 {
-            return Err(CertError::UnknownCriticalExtension);
+        match read_extension(reader) {
+            Ok(Some(key)) => signed_with = signed_with.or(Some(key)),
+            Ok(None) => {}
+            Err(error) => {
+                whole = Err(error);
+                break;
+            }
         }
     }
+    whole?;
     Ok(signed_with)
+}
+
+fn read_extension(reader: &mut Reader<'_>) -> Result<Option<[u8; ED25519_KEY_LEN]>, CertError> {
+    let len = reader.u16()?;
+    let kind = reader.u8()?;
+    let flags = reader.u8()?;
+    let data = reader.take(usize::from(len))?;
+    if kind == EXT_SIGNED_WITH_ED25519_KEY {
+        let key: [u8; ED25519_KEY_LEN] = data.try_into().map_err(|_| CertError::Malformed)?;
+        Ok(Some(key))
+    } else if flags & EXT_FLAG_AFFECTS_VALIDATION != 0 {
+        Err(CertError::UnknownCriticalExtension)
+    } else {
+        Ok(None)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,10 +1,10 @@
 use alloc::vec::Vec;
 
-use ct_choice::CtEq;
 use ecc_field::dit;
 use keccak_kmac::{Sha3_256, Shake256, Shake256Reader};
 use x25519::{is_contributory, x25519, x25519_base};
 
+use crate::handshake::macs_equal;
 use crate::onion::keys::KEY_LEN;
 use crate::wire::Reader;
 
@@ -20,6 +20,8 @@ const T_HSMAC: &[u8] = b"tor-hs-ntor-curve25519-sha3-256-1:hs_mac";
 const M_HSEXPAND: &[u8] = b"tor-hs-ntor-curve25519-sha3-256-1:hs_key_expand";
 const SERVER: &[u8] = b"Server";
 const ZERO_IV: [u8; 16] = [0; 16];
+const SECRET_INPUT_LEN: usize = 6 * KEY_LEN + PROTOID.len();
+const AUTH_INPUT_LEN: usize = MAC_LEN + 4 * KEY_LEN + PROTOID.len() + SERVER.len();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NtorError {
@@ -52,13 +54,18 @@ pub struct HsNtorSent {
 
 pub fn hs_mac(key: &[u8], parts: &[&[u8]]) -> [u8; MAC_LEN] {
     let _dit = dit::Guard::set();
-    let mut hash = Sha3_256::new();
-    hash.update(&u64::try_from(key.len()).unwrap_or(u64::MAX).to_be_bytes());
-    hash.update(key);
+    let mut hash = keyed(key);
     for part in parts {
         hash.update(part);
     }
     hash.finalize()
+}
+
+fn keyed(key: &[u8]) -> Sha3_256 {
+    let mut hash = Sha3_256::new();
+    hash.update(&u64::try_from(key.len()).unwrap_or(u64::MAX).to_be_bytes());
+    hash.update(key);
+    hash
 }
 
 pub fn padded_len(header_len: usize) -> usize {
@@ -112,7 +119,10 @@ impl HsNtorClient {
             aes_gcm::ctr::Aes256Ctr::new(&enc_key, &ZERO_IV).apply(body);
         }
         let encrypted = out.get(start..).unwrap_or_default();
-        let mac = hs_mac(&mac_key, &[header, encrypted]);
+        let mut hash = keyed(&mac_key);
+        hash.update(header);
+        hash.update(encrypted);
+        let mac = hash.finalize();
         out.extend_from_slice(&mac);
         enc_key.fill(0);
         mac_key.fill(0);
@@ -133,29 +143,10 @@ impl HsNtorSent {
             .map_err(|_| NtorError::Malformed)?;
         let mut shared_y = x25519(&client.secret, &server_key);
         let mut shared_b = x25519(&client.secret, &client.service.enc_key);
-        let secret_input: [&[u8]; 7] = [
-            &shared_y,
-            &shared_b,
-            &client.service.auth_key,
-            &client.service.enc_key,
-            &client.public,
-            &server_key,
-            PROTOID,
-        ];
-        let mut key_seed = mac_over(&secret_input, T_HSENC);
-        let verify = mac_over(&secret_input, T_HSVERIFY);
-        let auth_input: [&[u8]; 7] = [
-            &verify,
-            &client.service.auth_key,
-            &client.service.enc_key,
-            &server_key,
-            &client.public,
-            PROTOID,
-            SERVER,
-        ];
-        let expected = mac_over(&auth_input, T_HSMAC);
-        let okay = expected
-            .ct_eq(&auth)
+        let mut key_seed = client.secret_mac(&shared_y, &shared_b, &server_key, T_HSENC);
+        let verify = client.secret_mac(&shared_y, &shared_b, &server_key, T_HSVERIFY);
+        let expected = client.auth_mac(&verify, &server_key);
+        let okay = macs_equal(&expected, &auth)
             .and(is_contributory(&shared_y))
             .and(is_contributory(&shared_b));
         shared_y.fill(0);
@@ -172,15 +163,42 @@ impl HsNtorSent {
     }
 }
 
-fn mac_over(key_parts: &[&[u8]], message: &[u8]) -> [u8; MAC_LEN] {
-    #[cfg(feature = "sim")]
-    assert!(dit::holds());
-    let key_len: usize = key_parts.iter().map(|part| part.len()).sum();
-    let mut hash = Sha3_256::new();
-    hash.update(&u64::try_from(key_len).unwrap_or(u64::MAX).to_be_bytes());
-    for part in key_parts {
-        hash.update(part);
+impl HsNtorClient {
+    fn secret_mac(
+        &self,
+        shared_y: &[u8; KEY_LEN],
+        shared_b: &[u8; KEY_LEN],
+        server_key: &[u8; KEY_LEN],
+        message: &[u8],
+    ) -> [u8; MAC_LEN] {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
+        let mut hash = Sha3_256::new();
+        hash.update(&(SECRET_INPUT_LEN as u64).to_be_bytes());
+        hash.update(shared_y);
+        hash.update(shared_b);
+        hash.update(&self.service.auth_key);
+        hash.update(&self.service.enc_key);
+        hash.update(&self.public);
+        hash.update(server_key);
+        hash.update(PROTOID);
+        hash.update(message);
+        hash.finalize()
     }
-    hash.update(message);
-    hash.finalize()
+
+    fn auth_mac(&self, verify: &[u8; MAC_LEN], server_key: &[u8; KEY_LEN]) -> [u8; MAC_LEN] {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
+        let mut hash = Sha3_256::new();
+        hash.update(&(AUTH_INPUT_LEN as u64).to_be_bytes());
+        hash.update(verify);
+        hash.update(&self.service.auth_key);
+        hash.update(&self.service.enc_key);
+        hash.update(server_key);
+        hash.update(&self.public);
+        hash.update(PROTOID);
+        hash.update(SERVER);
+        hash.update(T_HSMAC);
+        hash.finalize()
+    }
 }

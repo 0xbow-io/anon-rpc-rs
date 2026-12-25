@@ -354,18 +354,23 @@ fn timely(expiries_s: &[u64], now_s: u64, skew: Skew) -> Result<(), ChannelError
     sim_canary!("channel-skip-expiry", {
         return Ok(());
     });
-    for &expires_s in expiries_s {
-        if now_s > expires_s {
-            let expired_by_ms = (now_s - expires_s).saturating_mul(MS_PER_S);
-            return match skew {
-                Skew::Fast { by_ms } if expired_by_ms < by_ms => {
-                    Err(ChannelError::CertsExpired { skew })
-                }
-                _ => Err(ChannelError::Cert(CertError::Expired)),
-            };
+    let mut expired = None;
+    for index in 0..expiries_s.len() {
+        if let Some(&expires_s) = expiries_s.get(index)
+            && now_s > expires_s
+        {
+            expired = Some(expires_s);
+            break;
         }
     }
-    Ok(())
+    let Some(lapsed_s) = expired else {
+        return Ok(());
+    };
+    let expired_by_ms = (now_s - lapsed_s).saturating_mul(MS_PER_S);
+    match skew {
+        Skew::Fast { by_ms } if expired_by_ms < by_ms => Err(ChannelError::CertsExpired { skew }),
+        _ => Err(ChannelError::Cert(CertError::Expired)),
+    }
 }
 
 fn rsa_identity_key(der_cert: &[u8]) -> Result<&[u8], ChannelError> {
@@ -373,7 +378,6 @@ fn rsa_identity_key(der_cert: &[u8]) -> Result<&[u8], ChannelError> {
 }
 
 const RSA_ENCRYPTION: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
-const SPKI_INDEX: usize = 6;
 
 fn rsa_subject_key(der_cert: &[u8]) -> Option<&[u8]> {
     let certificate = DerReader::new(der_cert).element(SEQUENCE).ok()?;
@@ -381,9 +385,12 @@ fn rsa_subject_key(der_cert: &[u8]) -> Option<&[u8]> {
         .element(SEQUENCE)
         .ok()?;
     let mut fields = DerReader::new(tbs.contents);
-    for _ in 0..SPKI_INDEX {
-        fields.any().ok()?;
-    }
+    fields.any().ok()?;
+    fields.any().ok()?;
+    fields.any().ok()?;
+    fields.any().ok()?;
+    fields.any().ok()?;
+    fields.any().ok()?;
     let spki = fields.element(SEQUENCE).ok()?;
     let mut members = DerReader::new(spki.contents);
     let algorithm = members.element(SEQUENCE).ok()?;
@@ -392,8 +399,7 @@ fn rsa_subject_key(der_cert: &[u8]) -> Option<&[u8]> {
         return None;
     }
     let key = members.element(BIT_STRING).ok()?;
-    let bits = der::decode_bit_string(key.contents).ok()?;
-    (bits.unused == 0).then_some(bits.bytes)
+    der::decode_bit_string(key.contents).ok()?.octets()
 }
 
 pub(crate) fn rsa_numbers(key_der: &[u8]) -> Result<(&[u8], &[u8]), ChannelError> {

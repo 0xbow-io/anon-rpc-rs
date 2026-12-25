@@ -76,8 +76,15 @@ impl<'a> Certs<'a> {
         let mut reader = Reader::new(body);
         let count = reader.u8()?;
         let start = body.len() - reader.remaining();
+        let mut whole = true;
         for _ in 0..count {
-            read_cert(&mut reader)?;
+            if read_cert(&mut reader).is_err() {
+                whole = false;
+                break;
+            }
+        }
+        if !whole {
+            return Err(LinkError::Truncated);
         }
         let end = body.len() - reader.remaining();
         let entries = body.get(start..end).ok_or(LinkError::Truncated)?;
@@ -85,23 +92,60 @@ impl<'a> Certs<'a> {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = CertEntry<'a>> + use<'a> {
-        let mut reader = Reader::new(self.entries);
-        (0..self.count).map_while(move |_| read_cert(&mut reader).ok())
+        CertIter {
+            reader: Reader::new(self.entries),
+            left: self.count,
+        }
     }
 
     pub fn get(&self, cert_type: u8) -> Option<&'a [u8]> {
-        self.iter()
-            .find(|entry| entry.cert_type == cert_type)
-            .map(|entry| entry.body)
+        let mut reader = Reader::new(self.entries);
+        let mut left = self.count;
+        next_of_type(&mut reader, &mut left, cert_type)
     }
 
     pub fn only(&self, cert_type: u8) -> Result<&'a [u8], LinkError> {
-        let mut found = self.iter().filter(|entry| entry.cert_type == cert_type);
-        match (found.next(), found.next()) {
-            (Some(entry), None) => Ok(entry.body),
-            (None, _) => Err(LinkError::MissingCert(cert_type)),
-            (Some(_), Some(_)) => Err(LinkError::DuplicateCert(cert_type)),
+        let mut reader = Reader::new(self.entries);
+        let mut left = self.count;
+        let body = next_of_type(&mut reader, &mut left, cert_type)
+            .ok_or(LinkError::MissingCert(cert_type))?;
+        if next_of_type(&mut reader, &mut left, cert_type).is_some() {
+            return Err(LinkError::DuplicateCert(cert_type));
         }
+        Ok(body)
+    }
+}
+
+fn next_of_type<'a>(reader: &mut Reader<'a>, left: &mut u8, cert_type: u8) -> Option<&'a [u8]> {
+    // Bound: `left` counts down from the CERTS cell's one-byte count; each turn takes one.
+    while *left > 0 {
+        *left -= 1;
+        let entry = read_cert(reader).ok()?;
+        if entry.cert_type == cert_type {
+            return Some(entry.body);
+        }
+    }
+    None
+}
+
+struct CertIter<'a> {
+    reader: Reader<'a>,
+    left: u8,
+}
+
+impl<'a> Iterator for CertIter<'a> {
+    type Item = CertEntry<'a>;
+
+    fn next(&mut self) -> Option<CertEntry<'a>> {
+        if self.left == 0 {
+            return None;
+        }
+        self.left -= 1;
+        read_cert(&mut self.reader).ok()
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (0, Some(usize::from(self.left)))
     }
 }
 
