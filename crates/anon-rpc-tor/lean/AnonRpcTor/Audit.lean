@@ -21,6 +21,7 @@ import AnonRpcTor.Proofs.CgoSplit
 import AnonRpcTor.Proofs.CgoUiv
 import AnonRpcTor.Proofs.Channel
 import AnonRpcTor.Proofs.ChannelSpec
+import AnonRpcTor.Proofs.Circuit
 import AnonRpcTor.Proofs.Crypt
 import AnonRpcTor.Proofs.DirClient
 import AnonRpcTor.Proofs.DirExamples
@@ -33,6 +34,9 @@ import AnonRpcTor.Proofs.DirVerify
 import AnonRpcTor.Proofs.Fast
 import AnonRpcTor.Proofs.FastFinish
 import AnonRpcTor.Proofs.Fenwick
+import AnonRpcTor.Proofs.FlowFenwickNew
+import AnonRpcTor.Proofs.FlowTextLen
+import AnonRpcTor.Proofs.FlowWeighted
 import AnonRpcTor.Proofs.HsLayer
 import AnonRpcTor.Proofs.HsLayerSha3
 import AnonRpcTor.Proofs.HsLayerSponge
@@ -47,6 +51,13 @@ import AnonRpcTor.Proofs.Ntor3Finish
 import AnonRpcTor.Proofs.Ntor3Start
 import AnonRpcTor.Proofs.NtorKdf
 import AnonRpcTor.Proofs.Octets
+import AnonRpcTor.Proofs.OnionAddress
+import AnonRpcTor.Proofs.OnionAddressRoundTrip
+import AnonRpcTor.Proofs.OnionCertified
+import AnonRpcTor.Proofs.OnionChecksum
+import AnonRpcTor.Proofs.OnionDesc
+import AnonRpcTor.Proofs.OnionDescSpec
+import AnonRpcTor.Proofs.OnionOuter
 import AnonRpcTor.Proofs.Relay
 import AnonRpcTor.Proofs.Tor1Client
 import AnonRpcTor.Proofs.Tor1Examples
@@ -75,6 +86,8 @@ import AnonRpcTor.Spec.Link
 import AnonRpcTor.Spec.Ntor
 import AnonRpcTor.Spec.Ntor3
 import AnonRpcTor.Spec.Octets
+import AnonRpcTor.Spec.OnionAddress
+import AnonRpcTor.Spec.OnionDesc
 import AnonRpcTor.Spec.Params
 import AnonRpcTor.Spec.Relay
 import AnonRpcTor.Spec.State
@@ -82,6 +95,7 @@ import AnonRpcTor.Spec.Tor1Mixed
 import AnonRpcTor.Spec.Tor1Stack
 import AnonRpcTor.Spec.Tor1Virtual
 import AnonRpcTor.Spec.Weights
+
 open Lean Elab Command
 
 /-- The axioms a proof here may rest on: Lean's standard three. -/
@@ -107,6 +121,7 @@ elab "#audit_axioms" : command => do
   logInfo m!"axiom-audit: {audited} declarations, none beyond propext, Classical.choice, Quot.sound"
 
 #audit_axioms
+
 
 #print axioms AnonRpcTor.Proofs.u8_spec
 #print axioms AnonRpcTor.Proofs.u16_spec
@@ -245,6 +260,14 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.Dir.parse_document_keys
 #print axioms AnonRpcTor.Proofs.Dir.microdesc_digest_spec
 #print axioms AnonRpcTor.Proofs.Dir.b64_fixed_ok
+#print axioms AnonRpcTor.Proofs.OnionChecksum.parse_spec
+#print axioms AnonRpcTor.Proofs.OnionChecksum.checksum_spec
+#print axioms AnonRpcTor.Proofs.OnionAddressRoundTrip.parse_address
+#print axioms AnonRpcTor.Proofs.OnionAddressRoundTrip.parse_address_zero
+#print axioms AnonRpcTor.Proofs.OnionDesc.decrypt_aes_spec
+#print axioms AnonRpcTor.Proofs.OnionDescSpec.decrypt_encrypt
+#print axioms AnonRpcTor.Proofs.OnionOuter.verify_spec
+#print axioms AnonRpcTor.Proofs.OnionCertified.certified_ok
 #print axioms AnonRpcTor.Proofs.Tor1Client.encrypt_spec
 #print axioms AnonRpcTor.Proofs.Tor1Client.decrypt_spec
 #print axioms AnonRpcTor.Proofs.Tor1Stack.encrypt_spec
@@ -261,6 +284,22 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Cgo.client_decrypt_mixed
 #print axioms AnonRpcTor.Cgo.push_cgo_hop_spec
 #print axioms AnonRpcTor.Cgo.cgo_hop_setup_spec
+#print axioms AnonRpcTor.Proofs.FlowWeighted.weighted_index_spec
+#print axioms AnonRpcTor.Proofs.FlowWeighted.weights_total_spec
+#print axioms AnonRpcTor.Proofs.FlowWeighted.draw_position_spec
+#print axioms AnonRpcTor.Proofs.FlowWeighted.u64_rejection_inclusive_spec
+#print axioms AnonRpcTor.Proofs.FenwickNew.new_spec
+#print axioms AnonRpcTor.Proofs.TextLen.controls_spec
+#print axioms AnonRpcTor.Proofs.TextLen.text_len_rust
+#print axioms AnonRpcTor.Proofs.TextLen.text_len_spec
+#print axioms AnonRpcTor.Circuit.send_on_eq
+#print axioms AnonRpcTor.Circuit.send_on_mixed
+#print axioms AnonRpcTor.Circuit.on_relay_relay
+#print axioms AnonRpcTor.Circuit.on_relay_mixed
+#print axioms AnonRpcTor.Circuit.finish_cgo
+#print axioms AnonRpcTor.Circuit.finish_ntor3_tor1
+#print axioms AnonRpcTor.Circuit.finish_ntor
+#print axioms AnonRpcTor.Circuit.finish_fast
 #print axioms AnonRpcTor.Proofs.Fast.finish_spec
 #print axioms AnonRpcTor.Proofs.Dir.parse_document_frame
 #print axioms AnonRpcTor.Proofs.Dir.router_status_frame
