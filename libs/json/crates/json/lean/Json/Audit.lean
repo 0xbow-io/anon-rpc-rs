@@ -16,6 +16,7 @@ import Json.Proofs.Derived
 import Json.Proofs.ValueAccept
 import Json.Proofs.NumberComplete
 import Json.Proofs.ValueExample
+import Json.Proofs.Total
 
 open Lean Elab Command
 
@@ -136,3 +137,26 @@ elab "#audit_axioms" : command => do
 #print axioms json.value_from_slice_iff
 #print axioms json.value_from_slice_denotes
 #print axioms json.example_from_slice
+#print axioms json.read.loop_total
+#print axioms json.read.start_total
+#print axioms json.read.text_string_total
+#print axioms json.read.number_value_total
+#print axioms json.read.find_total
+#print axioms json.read.contains_total
+#print axioms json.read.slot_total
+#print axioms json.read.attach_step_total
+#print axioms json.read.close_arr_total
+#print axioms json.read.close_obj_total
+#print axioms json.read.next_key_total
+#print axioms json.read.next_member_total
+#print axioms json.read.startE_total
+#print axioms json.read.tailE_total
+#print axioms json.read.closeE_total
+#print axioms json.read.body_total
+#print axioms json.read.build_total
+#print axioms json.read.unwind_total
+#print axioms json.read.decode_floats_total
+#print axioms json.read.finish_total
+#print axioms json.read.value_from_slice_total
+#print axioms json.value_from_slice_refuses
+#print axioms json.value_from_slice_answers
