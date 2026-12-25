@@ -5,6 +5,7 @@ description = "A streaming inflate (RFC 1951) of zlib (RFC 1950) and gzip (RFC 1
 edition = "2024"
 rust-version = "1.94.1"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/0xbow-io/anon-rpc-rs"
 publish = false
 include = ["/src/**/*.rs", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 

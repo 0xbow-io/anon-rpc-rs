@@ -23,8 +23,7 @@ pub(crate) struct Offered<'a> {
 
 fn copy_into(from: &[u16], to: &mut [u16]) -> usize {
     assert!(from.len() <= to.len(), "the offer fits its table");
-    to.iter_mut().zip(from).for_each(|(t, f)| *t = *f);
-    from.len()
+    crate::codec::copy_prefix(to, from)
 }
 
 pub(crate) fn offer_data(o: &Offered<'_>) -> OfferData {
@@ -112,12 +111,7 @@ pub(crate) fn draw<P: Provider, V: Authenticator<P>>(
     let offer = super::offer_data(env, share_groups, n_shares)?;
     let mut drawn = Publics::NONE;
     let shares = super::generate_shares(env.p, share_groups, n_shares, &mut drawn)?;
-    let mut publics = Vec::new();
-    drawn
-        .bytes
-        .iter()
-        .zip(drawn.lens)
-        .for_each(|(b, n)| publics.extend_from_slice(b.get(..n).unwrap_or_default()));
+    let publics = joined(&drawn);
     Ok(Drawn {
         offer,
         shares,
@@ -126,20 +120,42 @@ pub(crate) fn draw<P: Provider, V: Authenticator<P>>(
     })
 }
 
+fn joined(drawn: &Publics) -> Vec<u8> {
+    let mut publics = Vec::new();
+    let mut i = 0;
+    // Bound: one pass per drawn share.
+    while i < MAX_KEY_SHARES {
+        let n = drawn.lens.get(i).copied().unwrap_or_default();
+        if let Some(b) = drawn.bytes.get(i) {
+            publics.extend_from_slice(b.get(..n).unwrap_or_default());
+        }
+        i += 1;
+    }
+    publics
+}
+
 impl<P: Provider> Drawn<P> {
     pub(crate) fn entries(&self) -> ([KeyShareEntry<'_>; MAX_KEY_SHARES], usize) {
-        let mut entries = [KeyShareEntry {
-            group: 0,
-            key_exchange: &[],
-        }; MAX_KEY_SHARES];
-        let mut at = 0;
-        for (i, e) in entries.iter_mut().enumerate() {
-            let n = self.lens.get(i).copied().unwrap_or_default();
-            e.group = self.offer.share_groups.get(i).copied().unwrap_or_default();
-            e.key_exchange = self.publics.get(at..at + n).unwrap_or_default();
-            at += n;
+        let at1 = self.share_len(0);
+        let at2 = at1 + self.share_len(1);
+        (
+            [self.entry(0, 0), self.entry(1, at1), self.entry(2, at2)],
+            self.offer.n_shares,
+        )
+    }
+
+    fn share_len(&self, i: usize) -> usize {
+        self.lens.get(i).copied().unwrap_or_default()
+    }
+
+    fn entry(&self, i: usize, at: usize) -> KeyShareEntry<'_> {
+        KeyShareEntry {
+            group: self.offer.share_groups.get(i).copied().unwrap_or_default(),
+            key_exchange: self
+                .publics
+                .get(at..at + self.share_len(i))
+                .unwrap_or_default(),
         }
-        (entries, self.offer.n_shares)
     }
 }
 

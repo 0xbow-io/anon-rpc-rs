@@ -57,18 +57,19 @@ fn exercised(outcome: &Outcome) -> bool {
             .any(|event| matches!(event, Event::DirRequest { relay, .. } if *relay == wanted))
     };
     match outcome.plan.fault {
-        Fault::RefuseConnect { relay } | Fault::MitmTls { relay } | Fault::BrokenTls { relay } => {
-            observed.connects.contains(&relay)
-        }
+        Fault::RefuseConnect { relay }
+        | Fault::MitmTls { relay }
+        | Fault::BrokenTls { relay }
+        | Fault::SilentConnect { relay }
+        | Fault::LyingClock { relay } => observed.connects.contains(&relay),
         Fault::SlowCache { relay }
         | Fault::LyingCache { relay }
         | Fault::TruncatingCache { relay }
         | Fault::ResetCache { relay } => asked(relay),
         Fault::GuardsDown => observed.connects.iter().any(|relay| *relay < 2),
         Fault::GuardsFlap => observed.connects.iter().any(|relay| *relay < GUARDS),
-        Fault::SilentConnect { relay } | Fault::LyingClock { relay } => {
-            observed.connects.contains(&relay)
-        }
+        Fault::GuardRetries { create: false } => !observed.refused_connects_ms.is_empty(),
+        Fault::GuardRetries { create: true } => !observed.refused_creates_ms.is_empty(),
         Fault::SilentFallbacks => observed
             .connects
             .iter()
@@ -719,10 +720,27 @@ fn check_warm(outcome: &Outcome) -> Result<(), String> {
         outcome.observed.warm_events.iter().any(
             |event| matches!(event, Event::DirRequest { path, .. } if path.contains("consensus")),
         );
-    if refetched {
-        return Err(String::from(
-            "the warm start fetched a consensus it had stored",
+    if outcome.observed.aged_stale_guards > 0 {
+        return Err(format!(
+            "the warm start {} days on kept {} guards past their lifetime",
+            plan.warm_age_s / 86_400,
+            outcome.observed.aged_stale_guards
         ));
+    }
+    if outcome.observed.aged_dropped_live > 0 {
+        return Err(format!(
+            "the warm start {} days on dropped {} guards inside their lifetime",
+            plan.warm_age_s / 86_400,
+            outcome.observed.aged_dropped_live
+        ));
+    }
+    let corrupt = plan.fault == Fault::CorruptConsensus || plan.warm_age_s > 0;
+    if refetched != corrupt {
+        return Err(String::from(if corrupt {
+            "the warm start kept a stored consensus that does not parse or has expired"
+        } else {
+            "the warm start fetched a consensus it had stored"
+        }));
     }
     if outcome.observed.warm_refetched > 0 {
         return Err(format!(
@@ -731,7 +749,7 @@ fn check_warm(outcome: &Outcome) -> Result<(), String> {
         ));
     }
     let fallbacks = FALLBACKS_FROM..FALLBACKS_FROM + FALLBACKS;
-    let guards_down = plan.fault == Fault::GuardsFlap;
+    let guards_down = plan.fault == Fault::GuardsFlap || plan.warm_age_s > 0;
     if let Some(relay) = outcome
         .observed
         .warm_connects
@@ -1264,6 +1282,44 @@ fn check_padding(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+const PRIMARY_RETRY_MS_FLOOR: u64 = 30_000;
+const PARALLEL_ATTEMPTS_MS: u64 = 500;
+
+fn retried_early(attempts: &[(usize, u64)]) -> Option<(usize, u64, u64)> {
+    let mut last: BTreeMap<usize, u64> = BTreeMap::new();
+    for &(relay, at_ms) in attempts {
+        match last.get(&relay) {
+            Some(&before_ms) if at_ms.saturating_sub(before_ms) < PARALLEL_ATTEMPTS_MS => {}
+            Some(&before_ms) if at_ms - before_ms < PRIMARY_RETRY_MS_FLOOR => {
+                return Some((relay, before_ms, at_ms));
+            }
+            _ => {
+                last.insert(relay, at_ms);
+            }
+        }
+    }
+    None
+}
+
+fn check_guard_retries(outcome: &Outcome) -> Result<(), String> {
+    if !matches!(outcome.plan.fault, Fault::GuardRetries { .. }) {
+        return Ok(());
+    }
+    let observed = &outcome.observed;
+    let early = [
+        ("connect", &observed.refused_connects_ms),
+        ("CREATE2", &observed.refused_creates_ms),
+    ]
+    .into_iter()
+    .find_map(|(what, attempts)| retried_early(attempts).map(|early| (what, early)));
+    match early {
+        Some((what, (relay, before_ms, at_ms))) => Err(format!(
+            "guard {relay} failed a {what} at {before_ms} ms and was tried again at {at_ms} ms, inside the {PRIMARY_RETRY_MS_FLOOR} ms primary retry floor"
+        )),
+        None => Ok(()),
+    }
+}
+
 fn check_wakes(outcome: &Outcome) -> Result<(), String> {
     match outcome.observed.stale_wakes.first() {
         Some((now_ms, wake_ms, source)) => Err(format!(
@@ -1311,10 +1367,14 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_turns(outcome))
     .and_then(|()| check_wakes(outcome))
     .and_then(|()| check_padding(outcome))
+    .and_then(|()| check_guard_retries(outcome))
     .and_then(|()| {
         check_progress(
             &outcome.observed.progress,
-            matches!(outcome.plan.fault, Fault::ClockSkew | Fault::SlowClock),
+            matches!(
+                outcome.plan.fault,
+                Fault::ClockSkew | Fault::SlowClock | Fault::ToleratedSkew
+            ),
         )
     });
     match checked {

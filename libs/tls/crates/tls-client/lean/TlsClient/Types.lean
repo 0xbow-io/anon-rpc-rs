@@ -852,6 +852,95 @@ Unit
 @[reducible]
 def record.Protection.open.closure (K : Type _) := error.Error
 
+/-- [tls_client::connection::resume::Sent]
+    Source: 'src/connection/resume.rs', lines 7:0-11:1 -/
+structure connection.resume.Sent where
+  out : alloc.vec.Vec Std.U8
+  ccs : Bool
+  ccs_received : Std.Usize
+
+/-- [tls_client::handshake::resume::Offered]
+    Source: 'src/handshake/resume.rs', lines 15:0-22:1 -/
+structure handshake.resume.Offered where
+  random : Array Std.U8 32#usize
+  session_id : Array Std.U8 32#usize
+  suites : Slice Std.U16
+  groups : Slice Std.U16
+  share_groups : Slice Std.U16
+  extensions : Slice Std.U16
+
+/-- [tls_client::handshake::resume::Retry]
+    Source: 'src/handshake/resume.rs', lines 73:0-77:1 -/
+structure handshake.resume.Retry where
+  cipher_suite : Std.U16
+  version : Std.U16
+  group : Option Std.U16
+
+/-- [tls_client::handshake::resume::Drawn]
+    Source: 'src/handshake/resume.rs', lines 99:0-104:1 -/
+structure handshake.resume.Drawn (P : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+  offer : handshake.OfferData
+  shares : Array (Option (group.KeyShare P Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem)) 3#usize
+  publics : alloc.vec.Vec Std.U8
+  lens : Array Std.Usize 3#usize
+
+/-- [tls_client::inbox::Version]
+    Source: 'src/inbox.rs', lines 16:0-20:1 -/
+@[discriminant isize]
+inductive inbox.Version where
+| Retry : inbox.Version
+| Tls13 : inbox.Version
+| Tls12 : inbox.Version
+
+/-- [tls_client::inbox::Taken]
+    Source: 'src/inbox.rs', lines 22:0-26:1 -/
+@[discriminant isize]
+inductive inbox.Taken where
+| More : inbox.Taken
+| Decide : inbox.Version → inbox.Taken
+| Fail : error.Error → inbox.Taken
+
+/-- [tls_client::inbox::Seen]
+    Source: 'src/inbox.rs', lines 28:0-31:1 -/
+@[discriminant isize]
+inductive inbox.Seen where
+| More : inbox.Seen
+| Decide : inbox.Version → inbox.Seen
+
+/-- [tls_client::inbox::Inbox]
+    Source: 'src/inbox.rs', lines 33:0-37:1 -/
+structure inbox.Inbox where
+  rx : alloc.vec.Vec Std.U8
+  hs : alloc.vec.Vec Std.U8
+  ccs : Std.Usize
+
+/-- [tls_client::prf::PrfError]
+    Source: 'src/prf.rs', lines 26:0-26:20
+    Visibility: public -/
+@[reducible]
+def prf.PrfError := Unit
+
+/-- [tls_client::prf::Hmac]
+    Source: 'src/prf.rs', lines 35:0-38:1 -/
+structure prf.Hmac (H : Type _) where
+  inner : H
+  outer : H
+
+/-- Trait declaration: [tls_client::prf::PrfProvider]
+    Source: 'src/prf.rs', lines 96:0-107:1
+    Visibility: public -/
+structure prf.PrfProvider (Self : Type _) (Self_Clause0_Hash : Type _)
+  (Self_Clause0_RecordKey : Type _) (Self_Clause0_Ecdh : Type _)
+  (Self_Clause0_Kem : Type _) where
+  providerProviderInst : provider.Provider Self Self_Clause0_Hash
+    Self_Clause0_RecordKey Self_Clause0_Ecdh Self_Clause0_Kem
+  prf : Self → suite.HashAlg → Slice Std.U8 → Slice Std.U8 → Slice
+    Std.U8 → Slice Std.U8 → Result ((core.result.Result Unit prf.PrfError)
+    × (Slice Std.U8))
+
 /-- [tls_client::roots::applied::Applied]
     Source: 'src/roots/applied.rs', lines 4:0-8:1
     Visibility: public -/
@@ -921,6 +1010,247 @@ structure verify.ServerVerifier (Self : Type _) where
     x509_verify.der.DateTime → Result (core.result.Result Unit
     x509_verify.error.Error)
 
+/-- Trait declaration: [tls_client::tls12::connection::OnMessage12]
+    Source: 'src/tls12/connection.rs', lines 21:0-23:1 -/
+structure tls12.connection.OnMessage12 (Self : Type _) (C : Type _) where
+  message : Self → C → Slice Std.U8 → Result ((core.result.Result Unit
+    error.Error) × C)
+
+/-- [tls_client::tls12::record::Protection12]
+    Source: 'src/tls12/record.rs', lines 13:0-19:1
+    Visibility: public -/
+structure tls12.record.Protection12 (K : Type _) where
+  key : K
+  iv : Array Std.U8 12#usize
+  explicit : Bool
+  seq : Std.U64
+  exhausted : Bool
+
+/-- [tls_client::tls12::handshake::Schemes]
+    Source: 'src/tls12/handshake.rs', lines 23:0-26:1 -/
+@[discriminant isize]
+inductive tls12.handshake.Schemes where
+| Offered : tls12.handshake.Schemes
+| Link : tls12.handshake.Schemes
+
+/-- [tls_client::tls12::handshake::Offer12]
+    Source: 'src/tls12/handshake.rs', lines 38:0-47:1 -/
+structure tls12.handshake.Offer12 where
+  client_random : Array Std.U8 32#usize
+  suites : Array Std.U16 6#usize
+  n_suites : Std.Usize
+  groups : Array Std.U16 3#usize
+  n_groups : Std.Usize
+  schemes : tls12.handshake.Schemes
+  server_name : Bool
+  status_request : Bool
+
+/-- [tls_client::tls12::CipherSuite12]
+    Source: 'src/tls12.rs', lines 18:0-25:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tls12.CipherSuite12 where
+| EcdheEcdsaAes256GcmSha384 : tls12.CipherSuite12
+| EcdheEcdsaAes128GcmSha256 : tls12.CipherSuite12
+| EcdheEcdsaChaCha20Poly1305Sha256 : tls12.CipherSuite12
+| EcdheRsaAes256GcmSha384 : tls12.CipherSuite12
+| EcdheRsaAes128GcmSha256 : tls12.CipherSuite12
+| EcdheRsaChaCha20Poly1305Sha256 : tls12.CipherSuite12
+
+/-- [tls_client::tls12::handshake::Connected12]
+    Source: 'src/tls12/handshake.rs', lines 133:0-137:1 -/
+structure tls12.handshake.Connected12 where
+  suite : tls12.CipherSuite12
+  group : group.NamedGroup
+  alpn : Option Std.Usize
+
+/-- [tls_client::tls12::handshake::Wiped]
+    Source: 'src/tls12/handshake.rs', lines 98:0-101:1 -/
+structure tls12.handshake.Wiped (N : Std.Usize) where
+  bytes : Array Std.U8 N
+  len : Std.Usize
+
+/-- [tls_client::tls12::handshake::Base]
+    Source: 'src/tls12/handshake.rs', lines 82:0-89:1 -/
+structure tls12.handshake.Base (P : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+  suite : tls12.CipherSuite12
+  transcript : transcript.Transcript Clause0_Hash
+  client_random : Array Std.U8 32#usize
+  server_random : Array Std.U8 32#usize
+  status_acked : Bool
+  alpn : Option Std.Usize
+
+/-- [tls_client::tls12::handshake::WaitFinished]
+    Source: 'src/tls12/handshake.rs', lines 126:0-130:1 -/
+structure tls12.handshake.WaitFinished (P : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+  base : tls12.handshake.Base P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem
+  group : group.NamedGroup
+  master : tls12.handshake.Wiped 48#usize
+
+/-- [tls_client::tls12::handshake::WaitDone]
+    Source: 'src/tls12/handshake.rs', lines 117:0-124:1 -/
+structure tls12.handshake.WaitDone (P : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+  base : tls12.handshake.Base P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem
+  group : group.NamedGroup
+  «public» : Array Std.U8 97#usize
+  public_len : Std.Usize
+  pre_master : tls12.handshake.Wiped 80#usize
+  certificate_requested : Bool
+
+/-- [tls_client::tls12::handshake::WaitKeyExchange]
+    Source: 'src/tls12/handshake.rs', lines 91:0-96:1 -/
+structure tls12.handshake.WaitKeyExchange (P : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+  base : tls12.handshake.Base P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem
+  certificate : alloc.vec.Vec Std.U8
+  spans : messages.Spans
+  status_pending : Bool
+
+/-- [tls_client::tls12::handshake::State12]
+    Source: 'src/tls12/handshake.rs', lines 139:0-148:1 -/
+@[discriminant isize]
+inductive tls12.handshake.State12 (P : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+| WaitServerHello :
+  alloc.vec.Vec Std.U8 →
+  tls12.handshake.State12 P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem
+| WaitCertificate :
+  tls12.handshake.Base P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem →
+  tls12.handshake.State12 P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem
+| WaitKeyExchange :
+  tls12.handshake.WaitKeyExchange P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem →
+  tls12.handshake.State12 P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem
+| WaitDoneOrRequest :
+  tls12.handshake.WaitDone P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem →
+  tls12.handshake.State12 P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem
+| WaitDone :
+  tls12.handshake.WaitDone P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem →
+  tls12.handshake.State12 P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem
+| WaitChangeCipherSpec :
+  tls12.handshake.WaitFinished P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem →
+  tls12.handshake.State12 P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem
+| WaitFinished :
+  tls12.handshake.WaitFinished P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem →
+  tls12.handshake.State12 P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem
+| Connected :
+  tls12.handshake.Connected12 →
+  tls12.handshake.State12 P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem
+
+/-- [tls_client::tls12::connection::Phase12]
+    Source: 'src/tls12/connection.rs', lines 41:0-45:1 -/
+@[discriminant isize]
+inductive tls12.connection.Phase12 (P : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+| Live :
+  tls12.handshake.State12 P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem →
+  tls12.connection.Phase12 P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem
+| Closed :
+  tls12.connection.Phase12 P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem
+| Failed :
+  error.Error →
+  tls12.connection.Phase12 P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem
+
+/-- [tls_client::tls12::connection::Connection12]
+    Source: 'src/tls12/connection.rs', lines 47:0-60:1 -/
+structure tls12.connection.Connection12 (P : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+  phase : tls12.connection.Phase12 P Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem
+  offer : tls12.handshake.Offer12
+  out : alloc.vec.Vec Std.U8
+  read : Option (tls12.record.Protection12 Clause0_RecordKey)
+  write : Option (tls12.record.Protection12 Clause0_RecordKey)
+  pending_read : Option (tls12.record.Protection12 Clause0_RecordKey)
+  rx : alloc.vec.Vec Std.U8
+  plain_at : Std.Usize
+  plain_end : Std.Usize
+  hs : alloc.vec.Vec Std.U8
+  empty_records : Std.Usize
+  peer_closed : Bool
+
+/-- [tls_client::tls12::handshake::KeyBlock]
+    Source: 'src/tls12/handshake.rs', lines 150:0-153:1 -/
+structure tls12.handshake.KeyBlock where
+  bytes : Array Std.U8 88#usize
+  suite : tls12.CipherSuite12
+
+/-- [tls_client::tls12::handshake::Flight]
+    Source: 'src/tls12/handshake.rs', lines 196:0-200:1 -/
+structure tls12.handshake.Flight where
+  before_ccs : alloc.vec.Vec Std.U8
+  finished : Array Std.U8 16#usize
+  keys : tls12.handshake.KeyBlock
+
+/-- [tls_client::tls12::Signer]
+    Source: 'src/tls12.rs', lines 12:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tls12.Signer where
+| Ecdsa : tls12.Signer
+| Rsa : tls12.Signer
+
+/-- [tls_client::tls12::messages::ServerKeyExchange]
+    Source: 'src/tls12/messages.rs', lines 178:0-184:1
+    Visibility: public -/
+structure tls12.messages.ServerKeyExchange where
+  params : Slice Std.U8
+  group : Std.U16
+  point : Slice Std.U8
+  scheme : Std.U16
+  signature : Slice Std.U8
+
+/-- [tls_client::tls12::messages::ServerHelloExtensions]
+    Source: 'src/tls12/messages.rs', lines 24:0-31:1
+    Visibility: public -/
+structure tls12.messages.ServerHelloExtensions where
+  extended_master_secret : Bool
+  status_request : Bool
+  server_name : Bool
+  alpn : Option (Slice Std.U8)
+  renegotiation_info : Option (Slice Std.U8)
+  ec_point_formats : Option (Slice Std.U8)
+
+/-- [tls_client::tls12::messages::ServerHello12]
+    Source: 'src/tls12/messages.rs', lines 34:0-40:1
+    Visibility: public -/
+structure tls12.messages.ServerHello12 where
+  legacy_version : Std.U16
+  random : Slice Std.U8
+  cipher_suite : Std.U16
+  compression : Std.U8
+  extensions : tls12.messages.ServerHelloExtensions
+
 /-- [tls_client::verify::Copied]
     Source: 'src/verify.rs', lines 94:0-94:37 -/
 @[reducible]
@@ -962,5 +1292,98 @@ structure verify.WebPkiVerifier where
 structure verify.Either (A : Type _) (B : Type _) where
   first : A
   second : B
+
+/-- [tls_client::versions::dual::Hello]
+    Source: 'src/versions/dual.rs', lines 55:0-61:1 -/
+structure versions.dual.Hello (P : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+  out : alloc.vec.Vec Std.U8
+  first : alloc.vec.Vec Std.U8
+  drawn : handshake.resume.Drawn P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem
+  offer_12 : tls12.handshake.Offer12
+  inbox : inbox.Inbox
+
+/-- [tls_client::versions::dual::Phase]
+    Source: 'src/versions/dual.rs', lines 68:0-74:1 -/
+@[discriminant isize]
+inductive versions.dual.Phase (P : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+| Hello :
+  versions.dual.Hello P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem
+    →
+  versions.dual.Phase P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem
+| Tls13 :
+  connection.Connection P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem →
+  versions.dual.Phase P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem
+| Tls12 :
+  tls12.connection.Connection12 P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem →
+  versions.dual.Phase P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem
+| Failed :
+  error.Error →
+  alloc.vec.Vec Std.U8 →
+  versions.dual.Phase P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem
+| Closed :
+  alloc.vec.Vec Std.U8 →
+  versions.dual.Phase P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem
+
+/-- [tls_client::versions::dual::Core]
+    Source: 'src/versions/dual.rs', lines 76:0-81:1 -/
+structure versions.dual.Core (P : Type _) (V : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+  provider : P
+  config : client.Config V
+  server : client.OwnedName
+  phase : versions.dual.Phase P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem
+
+/-- [tls_client::versions::dual::Dual]
+    Source: 'src/versions/dual.rs', lines 83:0-86:1 -/
+structure versions.dual.Dual (P : Type _) (V : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+  core : versions.dual.Core P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem
+  step : versions.dual.step.Step P V Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem
+
+/-- [tls_client::versions::Mode]
+    Source: 'src/versions.rs', lines 18:0-21:1 -/
+@[discriminant isize]
+inductive versions.Mode (T : Type _) (D : Type _) where
+| Tls13 : T → versions.Mode T D
+| Dual : D → versions.Mode T D
+
+/-- [tls_client::versions::Client]
+    Source: 'src/versions.rs', lines 14:0-16:1
+    Visibility: public -/
+structure versions.Client (P : Type _) (V : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+  mode : versions.Mode (client.Client P V Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem) (versions.dual.Dual P V Clause0_Hash
+    Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+
+/-- Trait declaration: [tls_client::versions::View]
+    Source: 'src/versions.rs', lines 23:0-36:1 -/
+structure versions.View (Self : Type _) where
+  output : Self → Result (Slice Std.U8)
+  status : Self → Result client.Status
+  is_connected : Self → Result Bool
+  peer_closed : Self → Result Bool
+  has_plaintext : Self → Result Bool
+  failure : Self → Result (Option error.Error)
+  version : Self → Result (Option Std.U16)
+  negotiated_group : Self → Result (Option group.NamedGroup)
+  cipher_suite : Self → Result (Option suite.CipherSuite)
+  suite_code : Self → Result (Option Std.U16)
+  alpn_protocol : Self → Result (Option (Slice Std.U8))
+  «export» : Self → Slice Std.U8 → Slice Std.U8 → Slice Std.U8 →
+    Result ((core.result.Result Unit error.Error) × (Slice Std.U8))
 
 end tls_client

@@ -93,7 +93,21 @@ fn welch_t(a: &[f64], b: &[f64]) -> f64 {
     (ma - mb) / (va / na + vb / nb).sqrt()
 }
 
-fn run(name: &str, samples: usize, rng: &mut SplitMix, mut op: impl FnMut(usize, usize)) -> f64 {
+#[derive(Clone)]
+#[repr(align(128))]
+struct Aligned<T>(T);
+
+fn run<T: Clone>(
+    name: &str,
+    samples: usize,
+    rng: &mut SplitMix,
+    inputs: &[Vec<T>; 2],
+    mut op: impl FnMut(&T),
+) -> f64 {
+    let inputs = inputs
+        .each_ref()
+        .map(|class| class.iter().cloned().map(Aligned).collect::<Vec<_>>());
+    let mut slot = inputs[0][0].clone();
     #[expect(
         clippy::disallowed_methods,
         reason = "the sample count the person running the test chose"
@@ -103,15 +117,18 @@ fn run(name: &str, samples: usize, rng: &mut SplitMix, mut op: impl FnMut(usize,
         Vec::with_capacity(samples / 2),
     ];
     for i in 0..samples.min(1000) {
-        op(i % 2, i % POOL);
+        slot.clone_from(&inputs[i % 2][i % POOL]);
+        op(black_box(&slot.0));
     }
     for _ in 0..samples {
         let r = rng.next();
         let class = usize::from(r & 1 == 1);
         let index = usize::try_from((r >> 8) % POOL as u64).expect("below POOL");
+        slot.clone_from(&inputs[class][index]);
+        let input = black_box(&slot.0);
         #[expect(clippy::disallowed_methods, reason = "dudect times the operation")]
         let start = Instant::now();
-        op(class, index);
+        op(input);
         let elapsed = u32::try_from(start.elapsed().as_nanos()).unwrap_or(u32::MAX);
         times[class].push(f64::from(elapsed));
     }
@@ -144,19 +161,26 @@ fn classes<T: Clone>(fixed: T, mut random: impl FnMut() -> T) -> [Vec<T>; 2] {
 
 fn hash_tests(samples: usize, rng: &mut SplitMix) -> f64 {
     let keys = classes(rng.array::<KEY>(), || rng.array());
-    let mut worst = run("kmac256: fixed vs random key", samples, rng, |c, i| {
-        let mut out = [0u8; 32];
-        probe_kmac256(black_box(&keys[c][i]), &mut out);
-        black_box(out);
-    });
+    let mut worst = run(
+        "kmac256: fixed vs random key",
+        samples,
+        rng,
+        &keys,
+        |input| {
+            let mut out = [0u8; 32];
+            probe_kmac256(black_box(input), &mut out);
+            black_box(out);
+        },
+    );
     let seeds = classes(rng.array::<PRF_SEED>(), || rng.array());
     worst = worst.max(run(
         "shake256 PRF: fixed vs random seed",
         samples,
         rng,
-        |c, i| {
+        &seeds,
+        |input| {
             let mut out = [0u8; PRF_OUT];
-            probe_shake256(black_box(&seeds[c][i]), &mut out);
+            probe_shake256(black_box(input), &mut out);
             black_box(out);
         },
     ));
@@ -164,20 +188,32 @@ fn hash_tests(samples: usize, rng: &mut SplitMix) -> f64 {
         "sha3-512 G: fixed vs random seed",
         samples,
         rng,
-        |c, i| {
-            black_box(probe_sha3_512(black_box(&seeds[c][i])));
+        &seeds,
+        |input| {
+            black_box(probe_sha3_512(black_box(input)));
         },
     ))
 }
 
+fn neighbors<const N: usize>(states: &[Vec<State>; 2]) -> [Vec<[State; N]>; 2] {
+    core::array::from_fn(|c| {
+        (0..POOL)
+            .map(|i| core::array::from_fn(|k| states[c][(i + k) % POOL]))
+            .collect()
+    })
+}
+
 fn permutation_tests(samples: usize, rng: &mut SplitMix) -> f64 {
     let states = classes(rng.state(), || rng.state());
+    let pairs = neighbors::<2>(&states);
+    let fours = neighbors::<4>(&states);
     let mut worst = run(
         "keccak-f1600: fixed vs random state",
         samples,
         rng,
-        |c, i| {
-            let mut s = states[c][i];
+        &states,
+        |input| {
+            let mut s = *input;
             probe_f1600(black_box(&mut s));
             black_box(s);
         },
@@ -186,8 +222,9 @@ fn permutation_tests(samples: usize, rng: &mut SplitMix) -> f64 {
         "keccak-f1600 portable: fixed vs random",
         samples,
         rng,
-        |c, i| {
-            let mut s = states[c][i];
+        &states,
+        |input| {
+            let mut s = *input;
             probe_f1600_portable(black_box(&mut s));
             black_box(s);
         },
@@ -196,8 +233,9 @@ fn permutation_tests(samples: usize, rng: &mut SplitMix) -> f64 {
         "keccak-f1600 x2: fixed vs random states",
         samples,
         rng,
-        |c, i| {
-            let (mut a, mut b) = (states[c][i], states[c][(i + 1) % POOL]);
+        &pairs,
+        |input| {
+            let [mut a, mut b] = *input;
             probe_f1600_x2(black_box(&mut a), black_box(&mut b));
             black_box((a, b));
         },
@@ -206,8 +244,9 @@ fn permutation_tests(samples: usize, rng: &mut SplitMix) -> f64 {
         "keccak-f1600 x4: fixed vs random states",
         samples,
         rng,
-        |c, i| {
-            let mut four: [State; 4] = core::array::from_fn(|k| states[c][(i + k) % POOL]);
+        &fours,
+        |input| {
+            let mut four = *input;
             probe_f1600_x4(black_box(&mut four));
             black_box(four);
         },
@@ -223,8 +262,8 @@ fn control(samples: usize, rng: &mut SplitMix) {
         "control: early-exit == (must show a leak)",
         samples,
         rng,
-        |c, _| {
-            let other = if c == 0 { &same } else { &differs };
+        &[vec![same; POOL], vec![differs; POOL]],
+        |other| {
             black_box(black_box(&a) == black_box(other));
         },
     );

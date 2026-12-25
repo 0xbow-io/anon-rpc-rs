@@ -964,7 +964,7 @@ impl<T: Transport> Client<T> {
                 StreamPhase::Open(_) | StreamPhase::Connecting(_) => {
                     self.emit(Output::Ended {
                         stream: id,
-                        kind: Some(kind),
+                        kind: (!sim_canary!("client-lost-stream-ends-clean")).then_some(kind),
                     });
                     self.streams.map.insert(
                         id,

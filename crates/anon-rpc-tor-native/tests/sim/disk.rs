@@ -23,6 +23,9 @@ pub enum DiskFault {
     PowerLossCut,
     PowerLossPartial,
     CacheDeleted,
+    RenameFails,
+    RemoveFails,
+    LockFails,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -37,6 +40,7 @@ pub struct Files {
     pub old_reads: u32,
     pub appends: u32,
     pub mirror_mismatches: u32,
+    pub failed_renames: u32,
 }
 
 pub struct SimDisk {
@@ -48,6 +52,7 @@ pub struct SimDisk {
 }
 
 const NO_HOLDER: u64 = 0;
+const INJECTED: DiskError = DiskError::Io(ErrorKind::Other);
 
 enum Mirrored {
     Appended(Result<(), DiskError>, Option<Vec<u8>>),
@@ -201,6 +206,9 @@ fn is_guards(name: &str) -> bool {
 impl Disk for SimDisk {
     fn lock_state(&mut self) -> Result<bool, DiskError> {
         let holder = self.holder;
+        if self.fault == DiskFault::LockFails {
+            return Err(INJECTED);
+        }
         self.with(|files| match files.lock_holder {
             Some(other) if other != holder => Ok(false),
             _ => {
@@ -287,7 +295,17 @@ impl Disk for SimDisk {
 
     fn rename(&mut self, area: Area, from: &str, to: &str) -> Result<(), DiskError> {
         let holder = self.holder;
+        let fault = self.fault;
         self.with(|files| {
+            let refused = match fault {
+                DiskFault::RenameFails => true,
+                DiskFault::RemoveFails => files.failed_renames == 0,
+                _ => false,
+            };
+            if refused && area == Area::State {
+                files.failed_renames += 1;
+                return Err(INJECTED);
+            }
             let bytes = files
                 .map
                 .remove(&(area, from.to_owned()))
@@ -301,6 +319,9 @@ impl Disk for SimDisk {
     }
 
     fn remove(&mut self, area: Area, name: &str) -> Result<(), DiskError> {
+        if self.fault == DiskFault::RemoveFails {
+            return Err(INJECTED);
+        }
         self.with(|files| {
             files.map.remove(&(area, name.to_owned()));
             Ok(())

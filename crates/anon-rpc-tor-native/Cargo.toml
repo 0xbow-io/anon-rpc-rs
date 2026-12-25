@@ -12,12 +12,12 @@ repository.workspace = true
 sim = ["anon-rpc-tor/sim", "poll-loop/sim"]
 
 [dependencies]
-anon-rpc-tor = { path = "../anon-rpc-tor" }
-ecc-field = { path = "../../libs/ecc/crates/field" }
-channel = { path = "../../libs/channel/crates/channel" }
-platform-dirs = { path = "../../libs/platform-dirs/crates/platform-dirs" }
-poll-loop = { path = "../../libs/poll-loop/crates/poll-loop" }
-tls-client-floor = { path = "../../libs/tls/crates/tls-client-floor" }
+anon-rpc-tor = { path = "../anon-rpc-tor", version = "0.4.0-beta.4" }
+ecc-field = { path = "../../libs/ecc/crates/field", version = "0.1.0-alpha.0" }
+channel = { path = "../../libs/channel/crates/channel", version = "0.1.0-alpha.0" }
+platform-dirs = { path = "../../libs/platform-dirs/crates/platform-dirs", version = "0.1.0-alpha.0" }
+poll-loop = { path = "../../libs/poll-loop/crates/poll-loop", version = "0.1.0-alpha.0" }
+tls-client-floor = { path = "../../libs/tls/crates/tls-client-floor", version = "0.1.0-alpha.0" }
 
 [dev-dependencies]
 anon-rpc-tor-sim = { path = "../anon-rpc-tor-sim" }

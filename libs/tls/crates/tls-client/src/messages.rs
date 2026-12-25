@@ -471,7 +471,7 @@ pub struct KeyShareEntry<'a> {
     pub key_exchange: &'a [u8],
 }
 
-trait Entry {
+pub(crate) trait Entry {
     fn write(&self, w: &mut Writer<'_>) -> Result<(), Overflow>;
     fn written_len(&self) -> usize;
 }
@@ -620,7 +620,7 @@ fn write_extensions(w: &mut Writer<'_>, f: &ClientHelloFields<'_>) -> Result<usi
     Ok(shares_at)
 }
 
-fn write_server_name(w: &mut Writer<'_>, name: Option<&[u8]>) -> Result<(), Overflow> {
+pub(crate) fn write_server_name(w: &mut Writer<'_>, name: Option<&[u8]>) -> Result<(), Overflow> {
     let Some(name) = name else { return Ok(()) };
     w.u16(extension_type::SERVER_NAME)?;
     let ext = w.start_vector(2)?;
@@ -631,7 +631,7 @@ fn write_server_name(w: &mut Writer<'_>, name: Option<&[u8]>) -> Result<(), Over
     w.end_vector(ext, 2)
 }
 
-fn write_cookie(w: &mut Writer<'_>, cookie: Option<&[u8]>) -> Result<(), Overflow> {
+pub(crate) fn write_cookie(w: &mut Writer<'_>, cookie: Option<&[u8]>) -> Result<(), Overflow> {
     let Some(cookie) = cookie else { return Ok(()) };
     w.u16(extension_type::COOKIE)?;
     let ext = w.start_vector(2)?;
@@ -639,7 +639,7 @@ fn write_cookie(w: &mut Writer<'_>, cookie: Option<&[u8]>) -> Result<(), Overflo
     w.end_vector(ext, 2)
 }
 
-fn write_list_extension<T: Entry>(
+pub(crate) fn write_list_extension<T: Entry>(
     w: &mut Writer<'_>,
     t: u16,
     list: &[T],
@@ -663,7 +663,7 @@ fn write_list<T: Entry>(w: &mut Writer<'_>, list: &[T]) -> Result<usize, Overflo
     clippy::indexing_slicing,
     reason = "Lean: `entries_spec` proves every index in range"
 )]
-fn write_entries<T: Entry>(w: &mut Writer<'_>, list: &[T]) -> Result<(), Overflow> {
+pub(crate) fn write_entries<T: Entry>(w: &mut Writer<'_>, list: &[T]) -> Result<(), Overflow> {
     let mut i = 0;
     let mut res = Ok(());
     // Bound: one pass per entry.

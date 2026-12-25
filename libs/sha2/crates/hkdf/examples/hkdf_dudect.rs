@@ -31,18 +31,25 @@ fn probe_hkdf_from_prk(prk: &[u8; KEY], okm: &mut [u8; OKM]) {
 
 fn derivation_tests(samples: usize, rng: &mut SplitMix) -> f64 {
     let secrets = classes(rng.array::<KEY>(), || rng.array());
-    let worst = run("hkdf-sha256: fixed vs random ikm", samples, rng, |c, i| {
-        let mut okm = [0u8; OKM];
-        probe_hkdf(black_box(&secrets[c][i]), &mut okm);
-        black_box(okm);
-    });
+    let worst = run(
+        "hkdf-sha256: fixed vs random ikm",
+        samples,
+        rng,
+        &secrets,
+        |input| {
+            let mut okm = [0u8; OKM];
+            probe_hkdf(black_box(input), &mut okm);
+            black_box(okm);
+        },
+    );
     worst.max(run(
         "hkdf-sha256 from_prk: fixed vs random prk",
         samples,
         rng,
-        |c, i| {
+        &secrets,
+        |input| {
             let mut okm = [0u8; OKM];
-            probe_hkdf_from_prk(black_box(&secrets[c][i]), &mut okm);
+            probe_hkdf_from_prk(black_box(input), &mut okm);
             black_box(okm);
         },
     ))
@@ -53,8 +60,10 @@ fn main() {
         .nth(1)
         .and_then(|a| a.parse().ok())
         .unwrap_or(DEFAULT_SAMPLES);
+    let dit = std::env::args().nth(2).is_none_or(|a| a != "nodit");
+    let _dit = dit.then(ecc_field::dit::Guard::set);
     let mut rng = SplitMix(0x6475_6465_6374);
-    println!("{samples} samples per test, threshold |t| > {THRESHOLD}");
+    println!("{samples} samples per test, threshold |t| > {THRESHOLD}, DIT held: {dit}");
     let worst = derivation_tests(samples, &mut rng);
     control(samples / 4, &mut rng);
     println!("max |t| over the HKDF tests: {worst:.2}");

@@ -168,3 +168,15 @@ impl<'a> Writer<'a> {
         self.bytes(b)
     }
 }
+
+pub(crate) fn copy_prefix<T: Copy>(to: &mut [T], from: &[T]) -> usize {
+    let n = if from.len() < to.len() {
+        from.len()
+    } else {
+        to.len()
+    };
+    let (to, _) = to.split_at_mut(n);
+    let (from, _) = from.split_at(n);
+    to.copy_from_slice(from);
+    n
+}

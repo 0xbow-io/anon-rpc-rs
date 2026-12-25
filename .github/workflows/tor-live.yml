@@ -55,6 +55,11 @@ jobs:
             jq -r 'select(.profile.test == true and .target.name == "live") | .executable')
           /usr/bin/time -v "$binary" --ignored --nocapture
 
+      # The storage thread's append, which the simulators never reach
+      # because they store inline: three boots over one directory, with the
+      # stored microdescriptors cut in half before the second.
+      - run: cargo test --release -p anon-rpc-tor-native --test live_append --locked -- --ignored --nocapture
+
   native-driver-macos:
     runs-on: macos-latest
     timeout-minutes: 30
@@ -73,6 +78,8 @@ jobs:
           binary=$(cargo test --release -p anon-rpc-tor-native --test live --locked --no-run --message-format=json |
             jq -r 'select(.profile.test == true and .target.name == "live") | .executable')
           /usr/bin/time -l "$binary" --ignored --nocapture
+
+      - run: cargo test --release -p anon-rpc-tor-native --test live_append --locked -- --ignored --nocapture
 
   swift:
     runs-on: macos-latest

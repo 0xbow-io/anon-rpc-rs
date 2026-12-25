@@ -158,7 +158,7 @@ fn fragment_end(at: usize, len: usize) -> usize {
     }
 }
 
-fn drop_front(v: &mut Vec<u8>, n: usize) {
+pub(crate) fn drop_front(v: &mut Vec<u8>, n: usize) {
     v.drain(..n);
 }
 
@@ -243,7 +243,7 @@ pub(crate) struct Connection<P: Provider> {
     peer_closed: bool,
 }
 
-trait OnPiece<C> {
+pub(crate) trait OnPiece<C> {
     fn piece(&self, c: &mut C, data: &[u8]) -> Result<usize, Error>;
 }
 

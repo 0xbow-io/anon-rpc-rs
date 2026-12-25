@@ -55,6 +55,10 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "circuit-skip-extensions",
+        sentence: "An ntor v3 reply whose extensions don't parse still opens the hop.",
+    },
+    Canary {
         name: "ntor-skip-auth",
         sentence: "An ntor reply is accepted whatever its AUTH says.",
     },
@@ -449,6 +453,50 @@ pub const CANARIES: &[Canary] = &[
     Canary {
         name: "client-never-xons",
         sentence: "A paced stream that sent XOFF never sends XON after its reader drains it.",
+    },
+    Canary {
+        name: "client-lost-stream-ends-clean",
+        sentence: "An open stream on a circuit its guard hung up on ends as if the exit closed it.",
+    },
+    Canary {
+        name: "client-bad-stored-consensus-blocks",
+        sentence: "A stored consensus that doesn't parse stops the bootstrap instead of being fetched again.",
+    },
+    Canary {
+        name: "client-no-skew-tolerance",
+        sentence: "A consensus is refused as not yet valid when the clock runs a few hours slow, inside the day Arti tolerates.",
+    },
+    Canary {
+        name: "client-guards-never-expire",
+        sentence: "Guards stay in the sample past their confirmed and unconfirmed lifetimes.",
+    },
+    Canary {
+        name: "client-unconfirmed-guards-expire-early",
+        sentence: "An unconfirmed guard leaves the sample at the confirmed lifetime, not the unconfirmed one.",
+    },
+    Canary {
+        name: "client-guard-retry-without-delay",
+        sentence: "A guard that failed is retried at once, not after the primary or non-primary retry delay.",
+    },
+    Canary {
+        name: "client-create-failure-spares-guard",
+        sentence: "A guard that refuses CREATE2 is not marked as failed, so the next circuit tries it again.",
+    },
+    Canary {
+        name: "client-cbt-ignores-history",
+        sentence: "A warm start drops a valid stored build-time history and times circuits out at the default.",
+    },
+    Canary {
+        name: "client-storage-errors-untyped",
+        sentence: "A storage error at load reads as an unusable state directory, whatever failed.",
+    },
+    Canary {
+        name: "client-store-failure-blocks",
+        sentence: "A failed store, such as on a full disk, stops the bootstrap instead of running on from memory.",
+    },
+    Canary {
+        name: "client-skew-reads-directory-error",
+        sentence: "A consensus out of its lifetime because the clock is days off reads as a directory error, not clock skew.",
     },
     Canary {
         name: "client-pad-ignores-traffic",

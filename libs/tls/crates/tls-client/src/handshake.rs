@@ -680,7 +680,7 @@ fn encrypted_extensions<P: Provider, V: Authenticator<P>>(
     clippy::indexing_slicing,
     reason = "Lean: `position_spec` proves every index in range"
 )]
-fn position<T: AsRef<[u8]>>(list: &[T], name: &[u8]) -> Option<usize> {
+pub(crate) fn position<T: AsRef<[u8]>>(list: &[T], name: &[u8]) -> Option<usize> {
     let mut i = 0;
     // Bound: one pass per configured protocol, at most MAX_ALPN_PROTOCOLS.
     while i < list.len() && list[i].as_ref() != name {

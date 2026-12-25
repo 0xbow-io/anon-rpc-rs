@@ -223,8 +223,14 @@ impl Guard {
                 .checked_sub(start_s)
                 .is_some_and(|age_s| age_s > lifetime_s)
         };
+        if sim_canary!("client-guards-never-expire") {
+            return false;
+        }
         let lifetime_over = match self.confirmed_at_s {
             Some(at) => expired_by(at, params.lifetime_confirmed_s),
+            None if sim_canary!("client-unconfirmed-guards-expire-early") => {
+                expired_by(self.added_at_s, params.lifetime_confirmed_s)
+            }
             None => expired_by(self.added_at_s, params.lifetime_unconfirmed_s),
         };
         lifetime_over
@@ -245,7 +251,11 @@ impl Guard {
                 RetryDelay::from_ms(floor_ms)
             }
         };
-        let delay_ms = delay.next_ms(rng);
+        let delay_ms = if sim_canary!("client-guard-retry-without-delay") {
+            0
+        } else {
+            delay.next_ms(rng)
+        };
         self.status = Status::Unreachable {
             retry_at_ms: now_ms.saturating_add(u64::from(delay_ms)),
             delay,

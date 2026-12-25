@@ -6,6 +6,7 @@ the headline theorems; `check.sh` compares their output with `axioms.expected`, 
 a visible change.
 -/
 import TlsClientFloor.Proofs.Shipped
+import TlsClientFloor.Proofs.Public
 
 open Lean Elab Command
 
@@ -46,3 +47,5 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClientFloor.connected
 #print axioms TlsClientFloor.used_runs
 #print axioms TlsClientFloor.shipped
+#print axioms TlsClientFloor.held_used
+#print axioms TlsClientFloor.shipped_public

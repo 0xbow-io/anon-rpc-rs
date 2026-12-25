@@ -65,7 +65,7 @@ The vector backends' sizes follow from the 32 vector registers of aarch64. NEON 
 
 The bitsliced AES puts the octet in row `r` and column `c` of block `k` (FIPS 197 section 3.4) at bit `16r + 4c + k` of each word, so `ShiftRows` rotates 16-bit fields and `MixColumns` reaches the next row by rotating the word by 16. GHASH holds a block as the big-endian integer of its octets, so coefficient `i` is bit `127 - i` and multiplying by `x` shifts right by one. `Limbs64` keeps `h2` at most 4 between blocks and below 8 within one, and `s1 = r1 + r1 / 4` is exactly `5 r1 / 4` because the clamp clears the two low bits of `r1`. With `r0` and `r1` below `2^60` and `s1` below `2^61`, each 128-bit sum stays below `2^127`.
 
-The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/aead/constant-time-review) lists every branch, loop bound and table lookup and the data that decides it. `scripts/ct_asm.sh` lists the conditional branches and selects that release builds emit for five targets, and `crates/aead-ciphers/examples/aead_ciphers_dudect.rs` times the secret paths with the dudect method.
+The [constant-time review](https://0xbow-io.github.io/privacy-pools-sdk-rs-v2/libraries/aead/constant-time-review) lists every branch, loop bound and table lookup and the data that decides it. `scripts/ct_asm.sh` lists the conditional branches and selects that release builds emit for five targets, and `crates/aead-ciphers/examples/aead_ciphers_dudect.rs` times the secret paths with the dudect method. It holds `PSTATE.DIT` where the processor has it, as the Tor and TLS clients do, and `-- 5000000 nodit` runs it without.
 
 ## Test vectors
 

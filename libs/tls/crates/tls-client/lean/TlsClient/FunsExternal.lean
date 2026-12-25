@@ -22,6 +22,16 @@ The items the extraction reaches and Aeneas's library does not define, written b
 - x509-verify's functions are its own extraction's. Its `Name` derives `Clone`, which copies it.
 - The wipes write zeros through `ct-wipe`, whose volatile stores, compiler fence and assembly
   barrier keep the stores in the compiled code: each is the zeros it writes.
+- `bool::then_some` is `Some` of the value when true and `None` otherwise.
+- `ecc_field::dit::Guard::set` sets PSTATE.DIT on aarch64 CPUs that have it, and the guard's
+  drop restores the caller's mode. Aeneas leaves the drop out. The guard and `set` are opaque, so
+  a theorem over a call that holds one takes only that `set` returns.
+- `holds` reads PSTATE.DIT and is opaque. The TLS 1.2 code asserts it.
+- The `Default` of a slice is the empty slice, of a vector the empty vector, and of an option
+  `None`. `mem::take` returns the value and leaves the default. `unwrap_or_default` is the value of
+  a `Some` or an `Ok`, or the default. `copied` keeps the option. `first` is the first element, if any.
+- `versions::dual::step::Step` holds the function pointer `Core::step`, which Aeneas doesn't
+  translate. Its type and its two functions are opaque.
 - `ct_equal` is `a.ct_eq(b).to_bool()` with ct-choice's `CtEq` for `[u8]`, written with that
   crate's own extraction (`Ct.Funs`), so ct-choice's theorems prove it.
 -/
@@ -192,5 +202,88 @@ def Array.Insts.Ct_wipeWipeWipe.wipe {T : Type _} {N : Std.Usize} (WipeInst : ct
     (a : Array T N) : Result (Array T N) := do
   let l ← (a.val.mapM WipeInst.wipe)
   if h : l.length = N.val then ok (Array.make N l h) else fail .panic
+
+
+def core.bool.Bool.then_some {T : Type _} (b : Bool) (t : T) : Result (Option T) :=
+  ok (if b then some t else none)
+
+opaque ecc_field.dit.dit_state.Guard.set : Result ecc_field.dit.dit_state.Guard
+
+/-- `holds` reads PSTATE.DIT; it is true where the CPU has no `FEAT_DIT`. -/
+opaque ecc_field.dit.dit_state.holds : Result Bool
+
+/-- An empty shared slice is `&[]`. -/
+@[rust_fun "core::slice::{core::default::Default<&'0 [@T]>}::default"]
+def Shared0Slice.Insts.CoreDefaultDefault.default (T : Type _) : Result (Slice T) :=
+  ok (Slice.new T)
+
+/-- An empty vector. -/
+@[rust_fun "alloc::vec::{core::default::Default<alloc::vec::Vec<@T>>}::default"]
+def alloc.vec.Vec.Insts.CoreDefaultDefault.default (T : Type _) : Result (alloc.vec.Vec T) :=
+  ok (alloc.vec.Vec.new T)
+
+/-- `None`. -/
+@[rust_fun "core::option::{core::default::Default<core::option::Option<@T>>}::default"]
+def core.option.Option.Insts.CoreDefaultDefault.default (T : Type _) : Result (Option T) :=
+  ok none
+
+/-- `mem::take` returns the value and leaves the type's default in its place. -/
+@[rust_fun "core::mem::take"]
+def core.mem.take {T : Type _} (defaultDefaultInst : core.default.Default T) (dest : T) :
+    Result (T × T) := do
+  let d ← defaultDefaultInst.default
+  ok (dest, d)
+
+/-- The value of a `Some`, or the type's default. -/
+@[rust_fun "core::option::{core::option::Option<@T>}::unwrap_or_default"]
+def core.option.Option.unwrap_or_default {T : Type _} (defaultDefaultInst : core.default.Default T) :
+    Option T → Result T
+  | some t => ok t
+  | none => defaultDefaultInst.default
+
+/-- `copied` keeps the option, since a borrow of a value is the value here. -/
+@[rust_fun "core::option::{core::option::Option<&'0 @T>}::copied"]
+def core.option.OptionShared0T.copied {T : Type _} (_markerCopyInst : core.marker.Copy T)
+    (o : Option T) : Result (Option T) :=
+  ok o
+
+/-- The value of an `Ok`, or the type's default. -/
+@[rust_fun "core::result::{core::result::Result<@T, @E>}::unwrap_or_default"]
+def core.result.Result.unwrap_or_default {T : Type _} {E : Type _}
+    (defaultDefaultInst : core.default.Default T) : core.result.Result T E → Result T
+  | .Ok t => ok t
+  | .Err _ => defaultDefaultInst.default
+
+/-- The first element, if any. -/
+@[rust_fun "core::slice::{[@T]}::first"]
+def core.slice.Slice.first {T : Type _} (s : Slice T) : Result (Option T) :=
+  ok s.val.head?
+
+/-- `Step::of` stores the function pointer `Core::step`. Aeneas translates no function pointer, so
+`Step` and its two functions are opaque. -/
+opaque versions.dual.step.Step.of
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem) :
+  Result (versions.dual.step.Step P V Clause0_Clause0_Hash
+    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+
+/-- `Step::call` calls the stored function pointer. -/
+opaque versions.dual.step.Step.call
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst
+  : provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  versions.dual.step.Step P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → versions.dual.Core P V Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem → Slice Std.U8 → Result ((core.result.Result
+    Std.Usize error.Error) × (versions.dual.Core P V Clause0_Hash
+    Clause0_RecordKey Clause0_Ecdh Clause0_Kem))
 
 end tls_client

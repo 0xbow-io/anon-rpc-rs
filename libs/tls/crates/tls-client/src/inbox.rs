@@ -47,11 +47,7 @@ fn peek_version(body: &[u8]) -> Version {
     if random == HELLO_RETRY_REQUEST_RANDOM {
         return Version::Retry;
     }
-    let fixed = r
-        .vector(1, 0, 32)
-        .and_then(|_| r.u16())
-        .and_then(|_| r.u8());
-    if fixed.is_err() {
+    if r.vector(1, 0, 32).is_err() || r.u16().is_err() || r.u8().is_err() {
         return Version::Tls13;
     }
     if r.is_empty() {
@@ -61,23 +57,28 @@ fn peek_version(body: &[u8]) -> Version {
         return Version::Tls13;
     };
     let mut br = Reader::new(block);
-    // Bound: each pass consumes at least four octets of a block of at most 65535.
-    while !br.is_empty() {
-        let Ok(t) = br.u16() else {
-            return Version::Tls13;
-        };
-        if br.vector(2, 0, 0xffff).is_err() {
-            return Version::Tls13;
-        }
-        if t == E::SUPPORTED_VERSIONS {
-            return Version::Tls13;
+    let mut version = Version::Tls12;
+    // Bound: each pass consumes at least four octets of a block of at most 65535, or ends the loop.
+    while matches!(version, Version::Tls12) && !br.is_empty() {
+        if found(&mut br) {
+            version = Version::Tls13;
         }
     }
-    Version::Tls12
+    version
+}
+
+fn found(br: &mut Reader<'_>) -> bool {
+    match br.u16() {
+        Ok(t) => br.vector(2, 0, 0xffff).is_err() || t == E::SUPPORTED_VERSIONS,
+        Err(_) => true,
+    }
 }
 
 pub(crate) fn first_message(hs: &[u8]) -> Result<Option<&[u8]>, Error> {
-    Ok(message_len(hs)?.and_then(|n| hs.get(..n)))
+    match message_len(hs)? {
+        Some(n) => Ok(hs.get(..n)),
+        None => Ok(None),
+    }
 }
 
 fn record_wanted(rx: &[u8]) -> usize {
@@ -108,9 +109,10 @@ fn alert_before_hello(interleaved: bool, fragment: &[u8]) -> Result<Seen, Error>
             Reason::UnexpectedRecord,
         ));
     }
-    let [_, code] = *fragment else {
+    let (2, Some(code)) = (fragment.len(), fragment.get(1)) else {
         return Err(Error::decode());
     };
+    let code = *code;
     match AlertDescription::from_code(code) {
         AlertDescription::UserCanceled => Ok(Seen::More),
         d => Err(Error::Peer(d)),
@@ -130,7 +132,9 @@ pub(crate) fn push_record(
     if msg.len() > MAX_PLAINTEXT {
         return Err(Error::Config);
     }
-    let len = u16::try_from(msg.len()).map_err(|_| Error::Config)?;
+    let Ok(len) = u16::try_from(msg.len()) else {
+        return Err(Error::Config);
+    };
     let h = Header {
         content_type: t.code(),
         version,
@@ -215,19 +219,25 @@ impl Inbox {
             return Ok(Seen::Decide(Version::Tls13));
         }
         self.hs.extend_from_slice(fragment);
-        let Some(msg) = first_message(&self.hs)? else {
-            return Ok(Seen::More);
-        };
-        if msg.first().copied() != Some(messages::handshake_type::SERVER_HELLO) {
-            return Ok(Seen::Decide(Version::Tls13));
-        }
-        let v = peek_version(msg.get(4..).unwrap_or_default());
-        if matches!(v, Version::Retry) && msg.len() != self.hs.len() {
-            return Err(Error::Local(
-                AlertDescription::UnexpectedMessage,
-                Reason::SplitAcrossKeyChange,
-            ));
-        }
-        Ok(Seen::Decide(v))
+        server_hello(&self.hs)
+    }
+}
+
+fn server_hello(hs: &[u8]) -> Result<Seen, Error> {
+    let Some(msg) = first_message(hs)? else {
+        return Ok(Seen::More);
+    };
+    let t = msg.first().copied().unwrap_or_default();
+    if t != messages::handshake_type::SERVER_HELLO {
+        return Ok(Seen::Decide(Version::Tls13));
+    }
+    let whole = msg.len() == hs.len();
+    let v = peek_version(msg.get(4..).unwrap_or_default());
+    match v {
+        Version::Retry if !whole => Err(Error::Local(
+            AlertDescription::UnexpectedMessage,
+            Reason::SplitAcrossKeyChange,
+        )),
+        _ => Ok(Seen::Decide(v)),
     }
 }

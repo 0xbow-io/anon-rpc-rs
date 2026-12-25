@@ -93,6 +93,13 @@
       "output": "Requires Node 24.21.0 and glibc 2.28.\n\n```sh\ngh release download v1.2.3-alpha.1 --repo 0xbow-io/anon-rpc-rs --pattern 'anon-rpc-rs-specifier-1.2.3-alpha.1-x86_64-pc-windows-msvc.zip'\ngh release download v1.2.3-alpha.1 --repo 0xbow-io/anon-rpc-rs --pattern '0xbow-anon-rpc-rs-node-darwin-arm64-1.2.3-alpha.1.tgz'\n```\n\nanon-rpc = { git = \"https://github.com/0xbow-io/anon-rpc-rs\", tag = \"v1.2.3-alpha.1\" }\n    implementation(\"io.0xbow:anon-rpc-rs:1.2.3-alpha.1\")\n    \"@0xbow/anon-rpc-rs-browser-harness\": \"^0.3.9\", \"anon-rpc-rs-flutter-0.3.9.1\"\n"
     },
     {
+      "name": "a crate manifest moves its release dependencies' versions and leaves the rest",
+      "path": "crates/anon-rpc/Cargo.toml",
+      "input": "[package]\nname = \"anon-rpc\"\nversion.workspace = true\n\n[dependencies]\nanon-rpc-tor-native = { path = \"../anon-rpc-tor-native\", version = \"0.4.0-beta.4\", optional = true }\nchannel = { path = \"../../libs/channel/crates/channel\", version = \"0.1.0-alpha.0\" }\n\n[dev-dependencies]\nanon-rpc-tor = { path = \"../anon-rpc-tor\" }\n",
+      "version": "1.2.3",
+      "output": "[package]\nname = \"anon-rpc\"\nversion.workspace = true\n\n[dependencies]\nanon-rpc-tor-native = { path = \"../anon-rpc-tor-native\", version = \"1.2.3\", optional = true }\nchannel = { path = \"../../libs/channel/crates/channel\", version = \"0.1.0-alpha.0\" }\n\n[dev-dependencies]\nanon-rpc-tor = { path = \"../anon-rpc-tor\" }\n"
+    },
+    {
       "name": "a document that names no release is an error",
       "path": "README.md",
       "doc": true,

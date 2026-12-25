@@ -278,8 +278,10 @@ fn main() {
         .nth(1)
         .and_then(|a| a.parse().ok())
         .unwrap_or(DEFAULT_SAMPLES);
+    let dit = std::env::args().nth(2).is_none_or(|a| a != "nodit");
+    let _dit = dit.then(ecc_field::dit::Guard::set);
     let mut rng = SplitMix(0x6165_6164_2d63_7421);
-    println!("{samples} samples per test, threshold |t| > {THRESHOLD}");
+    println!("{samples} samples per test, threshold |t| > {THRESHOLD}, DIT held: {dit}");
     let mut worst = seal_tests(samples, &mut rng);
     worst = worst.max(open_tests(samples, &mut rng));
     control(samples, &mut rng);

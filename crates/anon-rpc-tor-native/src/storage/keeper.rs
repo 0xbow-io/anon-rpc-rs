@@ -34,11 +34,11 @@ impl<D: Disk + ?Sized> Keeper<Box<D>> {
 
     fn lock(&mut self) -> Result<Lock, DiskError> {
         if self.lock == Lock::Unknown {
-            self.lock = if self.disk.lock_state()? {
-                Lock::Held
-            } else {
-                Lock::Elsewhere
+            let locked = match self.disk.lock_state() {
+                Err(_) if sim_canary!(self.armed, "lock-error-ignored") => Ok(true),
+                locked => locked,
             };
+            self.lock = if locked? { Lock::Held } else { Lock::Elsewhere };
         }
         Ok(self.lock)
     }
@@ -150,12 +150,14 @@ impl<D: Disk + ?Sized> Keeper<Box<D>> {
             return self.disk.write_new(area, name, bytes);
         }
         let staging = format!(".{name}.{:016x}.staged", self.nonce);
-        self.nonce = self.nonce.wrapping_add(1);
+        if !sim_canary!(self.armed, "staging-name-reused") {
+            self.nonce = self.nonce.wrapping_add(1);
+        }
         let written = self
             .disk
             .write_new(area, &staging, bytes)
             .and_then(|()| self.disk.rename(area, &staging, name));
-        if written.is_err() {
+        if written.is_err() && !sim_canary!(self.armed, "staging-kept-on-failure") {
             let _ = self.disk.remove(area, &staging);
         }
         written
@@ -178,6 +180,9 @@ impl<D: Disk + ?Sized> Keeper<Box<D>> {
                         .exists(Area::State, saved)
                         .is_ok_and(|taken| !taken)
                 })?;
+            if sim_canary!(self.armed, "recover-moves-nothing") {
+                continue;
+            }
             self.disk.rename(Area::State, name, &saved).ok()?;
             moves.push(format!(
                 "moved Tor state {name} that could not be loaded to {saved}"

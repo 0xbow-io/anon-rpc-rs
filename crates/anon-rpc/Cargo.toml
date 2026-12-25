@@ -38,16 +38,16 @@ test-route = []
 sim = ["http1/sim", "poll-loop/sim", "tls-stream/sim", "anon-rpc-tor-native?/sim"]
 
 [dependencies]
-anon-rpc-tor-native = { path = "../anon-rpc-tor-native", optional = true }
-channel = { path = "../../libs/channel/crates/channel" }
-http-url = { path = "../../libs/http-url/crates/http-url" }
-http1 = { path = "../../libs/http1/crates/http1" }
-http2 = { path = "../../libs/http2/crates/http2" }
-json = { package = "provisional-json", path = "../../libs/json/crates/json" }
-keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac" }
-platform-dirs = { path = "../../libs/platform-dirs/crates/platform-dirs" }
-poll-loop = { path = "../../libs/poll-loop/crates/poll-loop" }
-tls-stream = { path = "../../libs/tls-stream/crates/tls-stream" }
+anon-rpc-tor-native = { path = "../anon-rpc-tor-native", version = "0.4.0-beta.4", optional = true }
+channel = { path = "../../libs/channel/crates/channel", version = "0.1.0-alpha.0" }
+http-url = { path = "../../libs/http-url/crates/http-url", version = "0.1.0-alpha.0" }
+http1 = { path = "../../libs/http1/crates/http1", version = "0.1.0-alpha.0" }
+http2 = { path = "../../libs/http2/crates/http2", version = "0.1.0-alpha.0" }
+json = { package = "provisional-json", path = "../../libs/json/crates/json", version = "0.1.0-alpha.0" }
+keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac", version = "0.1.0-alpha.0" }
+platform-dirs = { path = "../../libs/platform-dirs/crates/platform-dirs", version = "0.1.0-alpha.0" }
+poll-loop = { path = "../../libs/poll-loop/crates/poll-loop", version = "0.1.0-alpha.0" }
+tls-stream = { path = "../../libs/tls-stream/crates/tls-stream", version = "0.1.0-alpha.0" }
 
 [[test]]
 name = "vectors"

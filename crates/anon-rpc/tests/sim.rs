@@ -2250,6 +2250,43 @@ async fn waiting_groups_in_order(net: Arc<dyn Net>, started: Started) -> Result<
     Ok(())
 }
 
+async fn an_abort_ends_one_wait(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
+    let pool = pool_with(&net, &started, WorkerPoolOptions::new(1))?;
+    let group = |key: &str| pool.group(key).expect("an open pool");
+    let _holding = spawn_timed(&net, &group("a"), &format!("http://rpc.sim/who/{HOLD_MS}"));
+    sleep(&net, LATE_MS).await;
+    let (shared, alone) = (group("b"), group("c"));
+    let mut kept = spawn_timed(&net, &shared, "http://rpc.sim/who/0");
+    let call = |worker| Box::pin(who(worker, Request::get("http://rpc.sim/who/0")));
+    let (mut beside, mut only) = (call(&shared), call(&alone));
+    let polled = within(&net, LATE_MS / 10, async {
+        poll_fn(|cx| {
+            if beside.as_mut().poll(cx).is_ready() || only.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(());
+            }
+            Poll::Pending
+        })
+        .await;
+    })
+    .await;
+    if polled.is_some() {
+        return Err("a call was served while every place was held".to_owned());
+    }
+    drop((beside, only));
+    let mut later = spawn_timed(&net, &group("d"), "http://rpc.sim/who/0");
+    for (what, received) in [
+        ("beside an aborted one", &mut kept),
+        ("after the aborts", &mut later),
+    ] {
+        match settled_within(&net, 2 * HOLD_MS + SETTLE_MS, received).await {
+            Some((Ok(_), _)) => {}
+            other => return Err(format!("the call waiting {what} ended {other:?}")),
+        }
+    }
+    pool.close();
+    Ok(())
+}
+
 async fn freed_place_before_spare(net: Arc<dyn Net>, started: Started) -> Result<(), String> {
     let pool = pool_with(&net, &started, spare_options(READY_TIMEOUT_MS))?;
     let group = |key: &str| pool.group(key).expect("an open pool");
@@ -3326,6 +3363,11 @@ fn waiting_groups_take_freed_places_in_order_before_spares() {
             "not served when a place freed",
         )],
     );
+}
+
+#[test]
+fn an_abort_ends_the_wait_for_that_call_only() {
+    quietly(None, an_abort_ends_one_wait).unwrap_or_else(|reason| panic!("abort: {reason}"));
 }
 
 #[test]

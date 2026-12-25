@@ -45,27 +45,39 @@ fn welch_t(a: &[f64], b: &[f64]) -> f64 {
     (ma - mb) / (va / na + vb / nb).sqrt()
 }
 
+#[derive(Clone)]
+#[repr(align(128))]
+struct Aligned<T>(T);
+
 #[expect(clippy::disallowed_methods, reason = "the samples this example chose")]
-pub fn run(
+pub fn run<T: Clone>(
     name: &str,
     samples: usize,
     rng: &mut SplitMix,
-    mut op: impl FnMut(usize, usize),
+    inputs: &[Vec<T>; 2],
+    mut op: impl FnMut(&T),
 ) -> f64 {
+    let inputs = inputs
+        .each_ref()
+        .map(|class| class.iter().cloned().map(Aligned).collect::<Vec<_>>());
+    let mut slot = inputs[0][0].clone();
     let mut times = [
         Vec::with_capacity(samples / 2),
         Vec::with_capacity(samples / 2),
     ];
     for i in 0..samples.min(1000) {
-        op(i % 2, i % POOL);
+        slot.clone_from(&inputs[i % 2][i % POOL]);
+        op(black_box(&slot.0));
     }
     for _ in 0..samples {
         let r = rng.next();
         let class = usize::from(r & 1 == 1);
         let index = usize::try_from((r >> 8) % POOL as u64).expect("below POOL");
+        slot.clone_from(&inputs[class][index]);
+        let input = black_box(&slot.0);
         #[expect(clippy::disallowed_methods, reason = "dudect times the operation")]
         let start = Instant::now();
-        op(class, index);
+        op(input);
         let elapsed = u32::try_from(start.elapsed().as_nanos()).unwrap_or(u32::MAX);
         times[class].push(f64::from(elapsed));
     }
@@ -105,8 +117,8 @@ pub fn control(samples: usize, rng: &mut SplitMix) {
         "control: early-exit == (must show a leak)",
         samples,
         rng,
-        |c, _| {
-            let other = if c == 0 { &same } else { &differs };
+        &[vec![same; POOL], vec![differs; POOL]],
+        |other| {
             black_box(black_box(&a) == black_box(other));
         },
     );

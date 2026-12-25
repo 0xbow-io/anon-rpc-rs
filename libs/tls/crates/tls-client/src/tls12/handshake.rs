@@ -5,6 +5,7 @@ use ct_wipe::Wipe;
 use super::messages::{self as m12, HANDSHAKE_HEADER_LEN, handshake_type as ht12};
 use super::{CipherSuite12, MAX_KEY_BLOCK, server_key_exchange_scheme, signer_of};
 use crate::checks::DOWNGRADE_SENTINELS;
+use crate::codec::copy_prefix;
 use crate::error::{AlertDescription, Error, Reason};
 use crate::group::{KeyShare, MAX_CLIENT_SHARE, MAX_SHARED_SECRET, NamedGroup};
 use crate::handshake::Env;
@@ -19,13 +20,28 @@ pub(crate) const MAX_SUITES_12: usize = CipherSuite12::ALL.len();
 pub(crate) const MAX_GROUPS_12: usize = 3;
 
 #[derive(Clone, Copy)]
+pub(crate) enum Schemes {
+    Offered,
+    Link,
+}
+
+impl Schemes {
+    fn contains(self, scheme: u16) -> bool {
+        match self {
+            Self::Offered => crate::verify::OFFERED_SCHEMES.contains(&scheme),
+            Self::Link => crate::link::hello::SCHEMES.contains(&scheme),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(crate) struct Offer12 {
     pub client_random: [u8; RANDOM_LEN],
     suites: [u16; MAX_SUITES_12],
     n_suites: usize,
     groups: [u16; MAX_GROUPS_12],
     n_groups: usize,
-    pub schemes: &'static [u16],
+    pub schemes: Schemes,
     pub server_name: bool,
     pub status_request: bool,
 }
@@ -35,7 +51,7 @@ impl Offer12 {
         client_random: [u8; RANDOM_LEN],
         suites: &[u16],
         groups: &[u16],
-        schemes: &'static [u16],
+        schemes: Schemes,
     ) -> Self {
         assert!(suites.len() <= MAX_SUITES_12, "the suites fit the offer");
         assert!(groups.len() <= MAX_GROUPS_12, "the groups fit the offer");
@@ -49,16 +65,8 @@ impl Offer12 {
             server_name: false,
             status_request: false,
         };
-        offer
-            .suites
-            .iter_mut()
-            .zip(suites)
-            .for_each(|(o, s)| *o = *s);
-        offer
-            .groups
-            .iter_mut()
-            .zip(groups)
-            .for_each(|(o, g)| *o = *g);
+        copy_prefix(&mut offer.suites, suites);
+        copy_prefix(&mut offer.groups, groups);
         offer
     }
 
@@ -206,7 +214,9 @@ pub(crate) fn server_hello<P: PrfProvider>(
     client_hello: &[u8],
     msg: &[u8],
 ) -> Result<State12<P>, Error> {
-    let body = msg.get(4..).ok_or_else(unexpected)?;
+    let Some(body) = msg.get(4..) else {
+        return Err(unexpected());
+    };
     let sh = m12::decode_server_hello(body)?;
     if sh.legacy_version != TLS12 {
         return Err(Error::Local(
@@ -215,7 +225,7 @@ pub(crate) fn server_hello<P: PrfProvider>(
         ));
     }
     let tail = sh.random.get(24..32).unwrap_or_default();
-    if DOWNGRADE_SENTINELS.iter().any(|s| s.as_slice() == tail) {
+    if DOWNGRADE_SENTINELS[0].as_slice() == tail || DOWNGRADE_SENTINELS[1].as_slice() == tail {
         return Err(illegal(Reason::Version));
     }
     let Some(suite) = CipherSuite12::from_code(sh.cipher_suite) else {
@@ -227,7 +237,7 @@ pub(crate) fn server_hello<P: PrfProvider>(
     if sh.compression != 0 {
         return Err(illegal(Reason::Compression));
     }
-    let alpn = check_extensions(&sh.extensions, offer, alpn)?;
+    let alpn = check_extensions(sh.extensions, offer, alpn)?;
     let mut server_random = [0u8; RANDOM_LEN];
     server_random.copy_from_slice(sh.random);
     let mut running = transcript::start(p, suite.hash(), client_hello);
@@ -242,8 +252,12 @@ pub(crate) fn server_hello<P: PrfProvider>(
     }))
 }
 
+fn empty_renegotiation(info: &[u8]) -> bool {
+    info.len() == 1 && info.first().copied().unwrap_or_default() == 0
+}
+
 fn check_extensions(
-    e: &m12::ServerHelloExtensions<'_>,
+    e: m12::ServerHelloExtensions<'_>,
     offer: &Offer12,
     alpn: &[&[u8]],
 ) -> Result<Option<usize>, Error> {
@@ -257,7 +271,7 @@ fn check_extensions(
         ));
     }
     if let Some(info) = e.renegotiation_info
-        && info != [0]
+        && !empty_renegotiation(info)
     {
         return Err(Error::Local(
             AlertDescription::HandshakeFailure,
@@ -273,7 +287,10 @@ fn check_extensions(
         }
     }
     match e.alpn {
-        Some(data) => chosen_protocol(data, alpn).map(Some),
+        Some(data) => match chosen_protocol(data, alpn) {
+            Ok(i) => Ok(Some(i)),
+            Err(e) => Err(e),
+        },
         None => Ok(None),
     }
 }
@@ -289,14 +306,16 @@ fn chosen_protocol(data: &[u8], offered: &[&[u8]]) -> Result<usize, Error> {
     if !list.is_empty() {
         return Err(illegal(Reason::ApplicationProtocol));
     }
-    offered
-        .iter()
-        .position(|p| *p == name)
-        .ok_or_else(|| illegal(Reason::ApplicationProtocol))
+    let Some(i) = crate::handshake::position(offered, name) else {
+        return Err(illegal(Reason::ApplicationProtocol));
+    };
+    Ok(i)
 }
 
 pub(crate) fn certificate<P: PrfProvider>(mut b: Base<P>, msg: &[u8]) -> Result<State12<P>, Error> {
-    let body = msg.get(4..).ok_or_else(unexpected)?;
+    let Some(body) = msg.get(4..) else {
+        return Err(unexpected());
+    };
     let certificate = m12::to_tls13_certificate(body)?;
     let cert = messages::decode_certificate(&certificate, &[])?;
     if cert.chain.is_empty() {
@@ -323,7 +342,10 @@ pub(crate) fn certificate_status<P: PrfProvider>(
     if !s.status_pending {
         return Err(unexpected());
     }
-    m12::decode_certificate_status(msg.get(4..).ok_or_else(unexpected)?)?;
+    let Some(body) = msg.get(4..) else {
+        return Err(unexpected());
+    };
+    m12::decode_certificate_status(body)?;
     s.base.transcript.update(msg);
     s.status_pending = false;
     Ok(State12::WaitKeyExchange(s))
@@ -344,11 +366,14 @@ pub(crate) fn server_key_exchange<P: PrfProvider, V: Authenticator<P>>(
     msg: &[u8],
 ) -> Result<State12<P>, Error> {
     let mut b = s.base;
-    let ske = m12::decode_server_key_exchange(msg.get(4..).ok_or_else(unexpected)?)?;
-    let Some(group) = NamedGroup::from_code(ske.group) else {
+    let Some(body) = msg.get(4..) else {
+        return Err(unexpected());
+    };
+    let ske = m12::decode_server_key_exchange(body)?;
+    let Some(named) = NamedGroup::from_code(ske.group) else {
         return Err(illegal(Reason::KeyShareGroup));
     };
-    if !offer.groups().contains(&ske.group) || group.parts().mlkem.is_some() {
+    if !offer.groups().contains(&ske.group) || named.parts().mlkem.is_some() {
         return Err(illegal(Reason::KeyShareGroup));
     }
     let chain = Chain::new(&s.certificate, &s.spans);
@@ -356,7 +381,7 @@ pub(crate) fn server_key_exchange<P: PrfProvider, V: Authenticator<P>>(
         .config
         .verifier
         .authenticate(env.p, &chain, env.server, env.config.time)?;
-    if !offer.schemes.contains(&ske.scheme) || signer_of(ske.scheme) != Some(b.suite.signer()) {
+    if !offer.schemes.contains(ske.scheme) || signer_of(ske.scheme) != Some(b.suite.signer()) {
         return Err(illegal(Reason::SignatureScheme));
     }
     let Some(scheme) = server_key_exchange_scheme(ske.scheme, &key) else {
@@ -370,26 +395,23 @@ pub(crate) fn server_key_exchange<P: PrfProvider, V: Authenticator<P>>(
         ));
     }
     b.transcript.update(msg);
-    agree(env.p, b, group, ske.point)
+    agree(env.p, b, named, ske.point)
 }
 
 fn agree<P: PrfProvider>(
     p: &P,
     base: Base<P>,
-    group: NamedGroup,
+    named: NamedGroup,
     point: &[u8],
 ) -> Result<State12<P>, Error> {
     let mut drawn = [0u8; MAX_CLIENT_SHARE];
-    let (share, public_len) = KeyShare::generate(p, group, &mut drawn)?;
+    let (share, public_len) = KeyShare::generate(p, named, &mut drawn)?;
     assert!(
         public_len <= MAX_ECDHE_SHARE,
         "an ECDHE share fits its field"
     );
     let mut public = [0u8; MAX_ECDHE_SHARE];
-    public
-        .iter_mut()
-        .zip(&drawn)
-        .for_each(|(to, from)| *to = *from);
+    copy_prefix(&mut public, &drawn);
     let mut pre_master = Wiped {
         bytes: [0u8; MAX_SHARED_SECRET],
         len: 0,
@@ -397,7 +419,7 @@ fn agree<P: PrfProvider>(
     pre_master.len = share.agree(point, &mut pre_master.bytes)?;
     Ok(State12::WaitDoneOrRequest(WaitDone {
         base,
-        group,
+        group: named,
         public,
         public_len,
         pre_master,
@@ -409,7 +431,10 @@ pub(crate) fn certificate_request<P: PrfProvider>(
     mut s: WaitDone<P>,
     msg: &[u8],
 ) -> Result<State12<P>, Error> {
-    m12::decode_certificate_request(msg.get(4..).ok_or_else(unexpected)?)?;
+    let Some(body) = msg.get(4..) else {
+        return Err(unexpected());
+    };
+    m12::decode_certificate_request(body)?;
     s.base.transcript.update(msg);
     s.certificate_requested = true;
     Ok(State12::WaitDone(s))
@@ -441,7 +466,9 @@ pub(crate) fn server_hello_done<P: PrfProvider>(
         before_ccs.extend_from_slice(&EMPTY_CERTIFICATE);
     }
     let public = public.get(..public_len).ok_or(Error::Provider)?;
-    let point_len = u8::try_from(public.len()).map_err(|_| Error::Provider)?;
+    let Ok(point_len) = u8::try_from(public.len()) else {
+        return Err(Error::Provider);
+    };
     before_ccs.extend_from_slice(&[ht12::CLIENT_KEY_EXCHANGE, 0, 0, point_len + 1, point_len]);
     before_ccs.extend_from_slice(public);
     base.transcript.update(&before_ccs);
@@ -495,16 +522,20 @@ fn key_block<P: PrfProvider>(
         suite: b.suite,
     };
     let len = b.suite.key_block_len();
-    let out = keys.bytes.get_mut(..len).ok_or(Error::Provider)?;
-    prf::key_block(
+    let Some(out) = keys.bytes.get_mut(..len) else {
+        return Err(Error::Provider);
+    };
+    let derived = prf::key_block(
         p,
         b.suite.hash(),
         master,
         &b.server_random,
         &b.client_random,
         out,
-    )
-    .map_err(|_| Error::Provider)?;
+    );
+    if derived.is_err() {
+        return Err(Error::Provider);
+    }
     Ok(keys)
 }
 
@@ -513,7 +544,9 @@ pub(crate) fn finished<P: PrfProvider>(
     mut s: WaitFinished<P>,
     msg: &[u8],
 ) -> Result<State12<P>, Error> {
-    let body = msg.get(4..).ok_or_else(unexpected)?;
+    let Some(body) = msg.get(4..) else {
+        return Err(unexpected());
+    };
     let received = messages::decode_finished(body, VERIFY_DATA_LEN)?;
     let alg = s.base.suite.hash();
     let h = s.base.transcript.current();
