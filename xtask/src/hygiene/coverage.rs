@@ -52,6 +52,10 @@ const TOOLING: &[(&str, &str)] = &[
     ("libs/aead/lean/vectors/oracle", "a vector oracle"),
     ("libs/channel/loom", "the loom models of the channels"),
     (
+        "libs/poll-loop/loom",
+        "the loom models of the loop thread's start and the timer chunks",
+    ),
+    (
         "libs/json/fuzz/reference",
         "the serde build of json that the fuzz checks compare against",
     ),
