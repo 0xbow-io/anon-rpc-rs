@@ -110,6 +110,7 @@ The client refuses these inputs, which RFC 5246 allows. It accepts nothing that 
 | More than 32 empty application data records in a row | Section 6.2.1 | `unexpected_message` |
 | More than 64 handshake messages completed by one record | Section 6.2.1 | `unexpected_message` |
 | A handshake message whose header declares a body over 65,535 octets, refused at the header | Section 7.4 | `unexpected_message` |
+| A Certificate message with more than 17 certificates | Section 7.4.2 | `bad_certificate` |
 
 `fuzz/examples/probe12.rs` connects to each server named on its input with `Client::with_tls12` and the roots of `/etc/ssl/cert.pem`, and sends a JSON-RPC `eth_chainId`. It offers SecP384r1MLKEM1024, X25519MLKEM768, X25519 and P-384; `--p256` adds P-256, and `--floor` runs the first-party provider. `fuzz/probe12-hosts.txt` lists 19 public RPC servers that a scan found to speak TLS 1.2 only. A run on 2026-12-19, whose TLS 1.2 offer didn't hold P-384, connected to 18 of them with P-256 on either provider, and each answered with an HTTP status line: 16 over TLS 1.2 and 2 over TLS 1.3. `node.expanse.tech` was refused, because it doesn't send the extended master secret. Without P-256, 9 of the 18 were refused: 8 chose P-256 though the hello didn't offer it, which the client refuses with `illegal_parameter`, and 1 failed the handshake. A `Config` for such servers lists `NamedGroup::Secp256r1`. To run it:
 
@@ -163,6 +164,7 @@ The client refuses input past these bounds, each a named constant:
 | `record::MAX_CIPHERTEXT` | 2^14 + 256 octets of protected record | `record_overflow` |
 | `record::MAX_SEQUENCE` | 2^64 - 1, the last record under one key | `Bound::Sequence` |
 | `messages::MAX_HANDSHAKE_MESSAGE` | 65,535 octets of handshake message body | `Bound::HandshakeMessage` |
+| `inbox::MAX_HELLO_INPUT` | 66,580 octets of records before the server's first handshake message is whole, for a client that offers both versions | `Bound::HandshakeMessage` |
 | `messages::MAX_CERTIFICATES` | 17 certificates: the end entity and the 16 presented intermediates that `x509-verify` accepts | `Bound::Certificates` |
 | `messages::MAX_EXTENSIONS` | 32 extensions in one message | `Bound::Extensions` |
 | `MAX_CHANGE_CIPHER_SPEC` | 2 compatibility records, one after each `ClientHello` (appendix E.4) | `Bound::ChangeCipherSpec` |
