@@ -9,8 +9,9 @@ it as a hypothesis, never as an axiom:
   bytes, the register being RFC 1952's before its final inversion; when it declines it leaves the
   register as it was, returning `false` before it writes.
 
-`Crc32Kernel` is proved, as `crc32_kernel` in `Inflate.Proofs.Crc32Kernel`, through the Arm
-instruction models of `lean/arm-a64`. `Adler32Kernel` is still a premise of `adler32_rfc1950`.
+Both are proved through the Arm instruction models of `lean/arm-a64`: `Crc32Kernel` as
+`crc32_kernel` in `Inflate.Proofs.Crc32Kernel`, `Adler32Kernel` as `adler32_kernel` in
+`Inflate.Proofs.Adler32Kernel`.
 -/
 import Inflate.Proofs.Adler32Math
 import Inflate.Checksum

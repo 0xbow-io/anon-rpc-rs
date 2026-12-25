@@ -624,7 +624,7 @@ theorem portable_rfc1950_initial (bytes : Slice Std.U8) :
   simpa using h
 
 /-- The shipped Adler-32, its NEON kernel taken at its premise, continues RFC 1950's check. -/
-theorem adler32_rfc1950 (kernel : Adler32Kernel) (prev : List Std.U8) (check : Std.U32)
+theorem adler32_rfc1950_of (kernel : Adler32Kernel) (prev : List Std.U8) (check : Std.U32)
     (hc : check.val = Inflate.Spec.adler32 (bytesOf prev)) (bytes : Slice Std.U8) :
     adler32.adler32 check bytes ⦃ r =>
       r.val = Inflate.Spec.adler32 (bytesOf (prev ++ bytes.val)) ⦄ := by

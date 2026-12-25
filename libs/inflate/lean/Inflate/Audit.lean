@@ -11,6 +11,8 @@ import Inflate.Spec
 import Inflate.Proofs.Adler32
 import Inflate.Proofs.Crc32
 import Inflate.Proofs.Crc32Kernel
+import Inflate.Proofs.Adler32Kernel
+import Inflate.Proofs.Huffman
 
 open Lean Elab Command
 
@@ -40,7 +42,12 @@ elab "#audit_axioms" : command => do
 
 #print axioms inflate_decoder.decompress
 #print axioms inflate_decoder.portable_rfc1950
+#print axioms inflate_decoder.adler32_rfc1950_of
+#print axioms inflate_decoder.adler32_kernel
 #print axioms inflate_decoder.adler32_rfc1950
+#print axioms inflate_decoder.adler32_kernel_spec
+#print axioms inflate_decoder.run_spec
+#print axioms inflate_decoder.run_identity
 #print axioms inflate_decoder.portable_rfc1952
 #print axioms inflate_decoder.portable_rfc1952_from
 #print axioms inflate_decoder.crc32_rfc1952_of
@@ -49,3 +56,31 @@ elab "#audit_axioms" : command => do
 #print axioms inflate_decoder.tables_ok
 #print axioms inflate_decoder.skip_tables_ok
 #print axioms inflate_decoder.skip_wide_tables_ok
+#print axioms inflate_decoder.build_spec
+#print axioms inflate_decoder.build_accepts
+#print axioms inflate_decoder.find_canonical
+#print axioms inflate_decoder.complete_spec
+#print axioms inflate_decoder.fixed_literal_code_ok
+#print axioms inflate_decoder.fixed_distance_code_ok
+#print axioms inflate_decoder.pairs_build_spec
+#print axioms inflate_decoder.pairOf_mod
+#print axioms inflate_decoder.entry_used_entryOf
+#print axioms inflate_decoder.entry_is_literal_literals
+#print axioms inflate_decoder.entry_is_literal_distances
+#print axioms inflate_decoder.entry_byte_literals
+#print axioms inflate_decoder.entry_is_special_literals
+#print axioms inflate_decoder.entry_is_special_distances
+#print axioms inflate_decoder.entry_ends_block_literals
+#print axioms inflate_decoder.entry_ends_block_distances
+#print axioms inflate_decoder.entry_extra_literals
+#print axioms inflate_decoder.entry_base_literals
+#print axioms inflate_decoder.entry_extra_distances
+#print axioms inflate_decoder.entry_base_distances
+#print axioms inflate_decoder.entry_used_walk
+#print axioms inflate_decoder.entry_is_literal_walk
+#print axioms inflate_decoder.wrapping_shr_entryOf
+#print axioms inflate_decoder.wrapping_shr_walk
+#print axioms inflate_decoder.pairOf_cases
+#print axioms inflate_decoder.pairMiss_facts
+#print axioms inflate_decoder.pairSingle_facts
+#print axioms inflate_decoder.pairTwo_facts

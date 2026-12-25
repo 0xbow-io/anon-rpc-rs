@@ -11,6 +11,7 @@ import ArmA64.Lanes
 import ArmA64.Sha1Lanes
 import ArmA64.ChecksumIntrinsics
 import ArmA64.CrcLanes
+import ArmA64.AdlerLanes
 
 open Lean Elab Command
 
@@ -67,3 +68,19 @@ elab "#audit_axioms" : command => do
 #print axioms ArmA64.SHA1SU1_lanes
 #print axioms ArmA64.crc32b_eq
 #print axioms ArmA64.crc32d_eq
+#print axioms ArmA64.elem_forLoop
+#print axioms ArmA64.lane_vaddq_u32
+#print axioms ArmA64.lane_vpaddlq_u8
+#print axioms ArmA64.lane_vpadalq_u8
+#print axioms ArmA64.lane_vpadalq_u16
+#print axioms ArmA64.lane_vaddw_u8
+#print axioms ArmA64.lane_vaddw_high_u8
+#print axioms ArmA64.lane_vmovl_u8
+#print axioms ArmA64.lane_vmovl_high_u8
+#print axioms ArmA64.lane_vmlal_u16
+#print axioms ArmA64.lane_vmlal_high_u16
+#print axioms ArmA64.lane_vshlq_n_u32
+#print axioms ArmA64.lane_vdupq_n_u32
+#print axioms ArmA64.lane_vdupq_n_u16
+#print axioms ArmA64.lane_vld1q_u8
+#print axioms ArmA64.vaddvq_u32_toNat
