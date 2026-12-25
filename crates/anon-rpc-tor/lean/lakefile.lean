@@ -28,6 +28,10 @@ require rsa_verify_lean from ".." / ".." / ".." / "libs" / "rsa" / "crates" / "r
 require x509_verify_lean from ".." / ".." / ".." / "libs" / "x509" / "crates" / "x509-verify" / "lean"
 require ct_base64_lean from ".." / ".." / ".." / "libs" / "ct" / "crates" / "base64" / "lean"
 
+/-- `TlsTarget.carryOver` (`TlsClient.Carry.Transport`), which carries the host's theorems to the
+target extractions (`AnonRpcTor/<Target>/Transport.lean`). Only that module is imported. -/
+require tls_client_lean from ".." / ".." / ".." / "libs" / "tls" / "crates" / "tls-client" / "lean"
+
 package «anon_rpc_tor_lean» where
   packagesDir := s!"{aeneasDir}/backends/lean/.lake/packages"
 

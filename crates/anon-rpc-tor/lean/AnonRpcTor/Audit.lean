@@ -5,6 +5,7 @@ the compile when any is not one of Lean's three standard axioms. The `#print axi
 are the headline theorems; `check.sh` compares their output with `axioms.expected`, so a new axiom
 is a visible change.
 -/
+import AnonRpcTor.Android.Proofs.Carried
 import AnonRpcTor.Proofs.AuthPrims
 import AnonRpcTor.Proofs.Cbt
 import AnonRpcTor.Proofs.Cell
@@ -413,3 +414,53 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.direction_new_no_aes
 #print axioms AnonRpcTor.Proofs.tor1_layer_new_no_aes
 #print axioms AnonRpcTor.Proofs.HsSha3.hs_layer_new_no_aes
+#print axioms AnonRpcTor.Android.Proofs.set_digest_spec
+#print axioms AnonRpcTor.Android.Proofs.recognize_spec
+#print axioms AnonRpcTor.Android.Proofs.recognize_set_digest
+#print axioms AnonRpcTor.Android.Proofs.tor1_layer_new_spec
+#print axioms AnonRpcTor.Android.Proofs.push_spec
+#print axioms AnonRpcTor.Android.Proofs.has_virtual_spec
+#print axioms AnonRpcTor.Android.Proofs.push_virtual_spec
+#print axioms AnonRpcTor.Android.Proofs.Tor1Client.encrypt_spec
+#print axioms AnonRpcTor.Android.Proofs.Tor1Client.decrypt_spec
+#print axioms AnonRpcTor.Android.Proofs.Tor1Stack.encrypt_spec
+#print axioms AnonRpcTor.Android.Proofs.Tor1Stack.decrypt_spec
+#print axioms AnonRpcTor.Android.Proofs.Tor1Virtual.encrypt_spec
+#print axioms AnonRpcTor.Android.Proofs.Tor1Virtual.decrypt_spec
+#print axioms AnonRpcTor.Android.Cgo.Host.externals
+#print axioms AnonRpcTor.Android.Cgo.client_encrypt_cgo
+#print axioms AnonRpcTor.Android.Cgo.client_decrypt_cgo
+#print axioms AnonRpcTor.Android.Cgo.client_encrypt_mixed
+#print axioms AnonRpcTor.Android.Cgo.client_decrypt_mixed
+#print axioms AnonRpcTor.Android.Cgo.push_cgo_hop_spec
+#print axioms AnonRpcTor.Android.Cgo.cgo_hop_setup_spec
+#print axioms AnonRpcTor.Android.Proofs.HsSha3.new_spec
+#print axioms AnonRpcTor.Android.Proofs.HsSha3.originate_spec
+#print axioms AnonRpcTor.Android.Proofs.HsSha3.decrypt_spec
+#print axioms AnonRpcTor.Android.Proofs.Ntor.secret_mac_spec
+#print axioms AnonRpcTor.Android.Proofs.Ntor.auth_mac_spec
+#print axioms AnonRpcTor.Android.Proofs.Ntor.finish_core
+#print axioms AnonRpcTor.Android.Proofs.Ntor.start_spec
+#print axioms AnonRpcTor.Android.Proofs.NtorKdf.hkdf_expand_spec
+#print axioms AnonRpcTor.Android.Proofs.NtorKdf.finish_spec
+#print axioms AnonRpcTor.Android.Proofs.Ntor3.secret_hash_spec
+#print axioms AnonRpcTor.Android.Proofs.Ntor3.auth_hash_spec
+#print axioms AnonRpcTor.Android.Proofs.Ntor3.message_kdf_spec
+#print axioms AnonRpcTor.Android.Proofs.Ntor3.final_keys_spec
+#print axioms AnonRpcTor.Android.Proofs.Ntor3.finish_spec
+#print axioms AnonRpcTor.Android.Proofs.Ntor3.start_spec
+#print axioms AnonRpcTor.Android.Proofs.Ntor3.finish_after_start
+#print axioms AnonRpcTor.Android.Proofs.Fast.kdf_tor_spec
+#print axioms AnonRpcTor.Android.Proofs.Fast.finish_spec
+#print axioms AnonRpcTor.Android.Proofs.HsNtor.secret_mac_spec
+#print axioms AnonRpcTor.Android.Proofs.HsNtor.auth_mac_spec
+#print axioms AnonRpcTor.Android.Proofs.HsNtor.keyed_spec
+#print axioms AnonRpcTor.Android.Proofs.HsNtorFinish.finish_spec
+#print axioms AnonRpcTor.Android.Proofs.HsNtorFinish.keyed_mac_spec
+#print axioms AnonRpcTor.Android.Proofs.Cert.ed_parse_spec
+#print axioms AnonRpcTor.Android.Proofs.Cert.cross_parse_spec
+#print axioms AnonRpcTor.Android.Proofs.Cert.ed_parse_vector
+#print axioms AnonRpcTor.Android.Proofs.Cert.cross_parse_vector
+#print axioms AnonRpcTor.Android.Proofs.Channel.verify_ok
+#print axioms AnonRpcTor.Android.Proofs.Channel.verify_spec
+#print axioms AnonRpcTor.Android.Proofs.Channel.cross_digest_spec

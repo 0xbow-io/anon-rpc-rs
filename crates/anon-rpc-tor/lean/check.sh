@@ -333,6 +333,101 @@ readonly EXTERNAL_FUNS=(Array.Insts.CoreCmpPartialOrdArray.ge
   x509_verify.der.decode_bit_string x509_verify.reader.Reader.any x509_verify.reader.Reader.element
   x509_verify.reader.Reader.finish x509_verify.reader.Reader.new)
 readonly RELATIVE_SOURCES=true
+
+# The Android aarch64 extraction (aarch64-linux-android, whose only target feature is `neon`): the
+# crate has no `#[cfg]`, and the Android build differs from the host's only in aes-gcm, whose block
+# ciphers and counter mode choose their engine at run time there. So its code is the host's under
+# the namespace `anon_rpc_tor.android`, and every type is the host's but the 13 that hold aes-gcm's
+# `Ctr`, `Aes128Enc` or `Aes128Dec` (cgo's `Encrypt`, `Decrypt`, `Prf`, `Uiv`, `CgoState`,
+# `CgoLayer` and `CgoRelayLayer`, both `Direction`s, `HsLayer`, `Tor1Layer`, `ClientCrypt` and
+# `Circuit`). AnonRpcTor/Android's externals bind aes-gcm's eight block cipher and counter mode
+# functions to that crate's Android extraction; every other name resolves to the host's.
+# AnonRpcTor/Android/Proofs/Carried.lean carries the host's proofs (TlsTarget.carryOver). sha1's
+# default `std` feature needs `std`, so cargo builds it from rust-src too.
+readonly EXTRACTIONS=(Android)
+readonly Android_TARGET=aarch64-linux-android
+readonly Android_BUILD_STD=core,alloc,std
+readonly Android_START_FROM=("${START_FROM[@]}")
+readonly Android_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly Android_HOST_TYPES=(cell.CellError cell.Command cell.RawCell cert.CertError cert.CertType
+  cert.CrossCertError cert.EdCert cert.EdCert.verify.closure cert.RsaCrossCert
+  cert.read_extension.closure cgo.Et cgo.EtDirection channel.AwaitCerts channel.AwaitChallenge
+  channel.AwaitNetinfo channel.AwaitVersions channel.ChannelError channel.Clock channel.Opened
+  channel.RelayIds channel.Skew channel.Target channel.rsa_numbers.closure
+  channel.rsa_numbers.closure_1 channel.rsa_numbers.closure_2 channel.rsa_numbers.closure_3
+  channel.rsa_numbers.closure_4 channel.verify.closure channel.verify.closure_1
+  channel.verify.closure_2 channel.verify.closure_3 circuit.CircuitError circuit.HopKey
+  circuit.Inbound circuit.Ntor3Request circuit.Pending circuit.length_prefixed.closure
+  circuit.length_prefixed.closure_1 congestion.CcError congestion.CongestionControl
+  congestion.CongestionControl.sendme_received.closure congestion.Window congestion.bucket.Admission
+  congestion.bucket.NeverEnoughTokens congestion.bucket.TokenBucket congestion.fixed.FixedWindow
+  congestion.fixed.RecvWindow congestion.fixed.SendWindow congestion.fixed.WindowError
+  congestion.flow.FlowError congestion.flow.LastSignal congestion.flow.Mitigation
+  congestion.flow.Mode congestion.flow.StreamFlow congestion.flow.StreamFlow.sendme_received.closure
+  congestion.flow.StreamFlow.sendme_received.closure_1 congestion.flow.XonXoff
+  congestion.flow.parse_xoff.closure congestion.flow.xon_kilobytes.closure
+  congestion.flow.xon_kilobytes.closure_1 congestion.negotiate.NegotiationError
+  congestion.negotiate.accept_reply.closure congestion.negotiate.cc_response.closure
+  congestion.negotiate.cc_response.closure_1 congestion.negotiate.cc_response.closure_2
+  congestion.negotiate.cc_response.closure_3 congestion.params.Algorithm
+  congestion.params.CircuitParams congestion.params.CwndParams congestion.params.FlowParams
+  congestion.params.NetParams congestion.params.PathKind congestion.params.Range
+  congestion.params.RttParams congestion.params.VegasParams congestion.rtt.ClockStall
+  congestion.rtt.Rtt congestion.rtt.Rtt.is_clock_stalled.closure congestion.sendme.ExpectedSendmes
+  congestion.sendme.SendmeError congestion.vegas.Signals congestion.vegas.Vegas
+  congestion.vegas.Vegas.update_bdp.closure congestion.vegas.Vegas.update_bdp.closure_1
+  congestion.window.Cwnd core.alloc.AllocatorClone core.marker.PhantomData core.net.ip_addr.IpAddr
+  core.net.socket_addr.SocketAddr core.ops.range.RangeToInclusive core.str.traits.FromStr
+  crypt.CryptError crypt.SendmeTag ct_choice.traits.CtEq ct_wipe.wipe.Plain ct_wipe.wipe.Wipe
+  dir.ParseError dir.VerifyError dir.args.Arguments dir.args.Class dir.args.Entry dir.args.Equal
+  dir.args.PairParser dir.args.Pairs dir.args.Params dir.args.Pieces dir.args.Probe dir.args.Visit
+  dir.authcert.AuthCert dir.authcert.Certification dir.authcert.Fields dir.authcert.VerifiedAuthCert
+  dir.consensus.AlgorithmProbe dir.consensus.Authority dir.consensus.AuthorityItems
+  dir.consensus.AuthoritySection dir.consensus.Body dir.consensus.CertProbe dir.consensus.Consensus
+  dir.consensus.Counter dir.consensus.DigestAlgorithm dir.consensus.Digests dir.consensus.DirSource
+  dir.consensus.Flags dir.consensus.FooterItems dir.consensus.Header dir.consensus.Lifetime
+  dir.consensus.RouterItems dir.consensus.RouterScan dir.consensus.RouterStatus
+  dir.consensus.Routers dir.consensus.SharedRandom dir.consensus.Signature dir.consensus.Signatures
+  dir.consensus.VersionParser dir.consensus.Weight dir.der.RsaPublicKey dir.lex.Args
+  dir.lex.Document dir.lex.Documents dir.lex.Item dir.lex.Lexer dir.lex.Netdoc dir.lex.Object
+  dir.lex.Repeated dir.lex.Section dir.lex.Skip dir.lex.keyword.closure dir.microdesc.FamilyId
+  dir.microdesc.FamilyIds dir.microdesc.Fields dir.microdesc.Microdesc dir.microdesc.PortPolicy
+  dir.microdesc.Ranges dir.protover.Entries dir.protover.ProtoKind dir.protover.Protocols
+  dir.protover.ProtocolsError dir.protover.Ranges dir.protover.Strictness dir.time.InvalidTime
+  dirclient.Cursor dirclient.Cursor.skip_blanks.closure dirclient.Cursor.take_digits.closure
+  dirclient.Cursor.take_token.closure dirclient.Cursor.take_version.closure dirclient.Head
+  dirclient.HeadError dirclient.Line dirclient.Step dirclient.parse_head.closure
+  dirclient.status_line.closure dirclient.trimmed_len.closure ecc_25519.field.FieldElement
+  ecc_25519.scalar.Order handshake.FastClient handshake.FastClient.finish.closure
+  handshake.FastClient.finish.closure_1 handshake.HandshakeError handshake.Ntor3Client
+  handshake.Ntor3Client.finish.closure handshake.Ntor3Client.finish.closure_1 handshake.Ntor3Key
+  handshake.NtorClient handshake.NtorClient.finish.closure handshake.NtorClient.finish.closure_1
+  handshake.NtorKey link.AuthChallenge link.CertEntry link.CertIter link.Certs link.LinkError
+  link.NetAddress link.Netinfo link.negotiate.closure link.read_address.closure
+  link.read_address.closure_1 onion.address.AddressError onion.address.OnionAddress
+  onion.crypt.RunningSha3 onion.desc.DescError onion.desc.Descriptor onion.desc.Layer
+  onion.desc.Middle onion.desc.Outer onion.desc.Outer.verify.closure onion.desc.VerifiedOuter
+  onion.desc.desc_len_max.closure onion.inner.Certified onion.inner.Collected
+  onion.inner.Collected.signer.closure onion.inner.Header onion.inner.Inner onion.inner.Intro
+  onion.inner.IntroPoint onion.inner.Ntor onion.inner.Parser onion.inner.Pow
+  onion.inner.flow_control.closure onion.inner.flow_control.closure_1
+  onion.inner.link_specifiers.closure onion.inner.point.closure onion.keys.BlindError
+  onion.keys.Blinded onion.keys.PeriodError onion.keys.TimePeriod onion.keys.TimePeriod.at.closure
+  onion.keys.TimePeriod.at.closure_1 onion.ntor.HsNtorClient onion.ntor.HsNtorSent
+  onion.ntor.HsNtorSent.finish.closure onion.ntor.HsNtorSent.finish.closure_1 onion.ntor.NtorError
+  onion.ntor.ServiceKeys onion.rules.Item onion.rules.Items onion.rules.NetdocError
+  onion.rules.Object onion.rules.ObjectRule onion.rules.Rule onion.rules.Section onion.rules.Span
+  onion.rules.Words path.cbt.Action path.cbt.quantile.closure path.random.WeightError
+  path.relay.Bandwidth path.relay.Flags path.relay.Microdesc path.relay.PolicySpan path.relay.Relay
+  path.relay.Span path.select.Fenwick path.weights.BandwidthFn path.weights.KindWeights
+  path.weights.WeightRole path.weights.Weights relay.Address relay.Answer relay.Connected
+  relay.LinkSpecifier relay.LinkSpecifier.write.closure relay.RelayCell relay.RelayCommand
+  relay.RelayError relay.RelayFormat relay.StreamIdRule relay.encode_v1.closure
+  relay.extend2.closure relay.extend2.closure_1 relay.parse_resolved.closure
+  relay.parse_resolved.closure_1 rng.RetriesExhausted sha2_hmac.hash.HashFunction
+  sha2_hmac.hash.sealed.Sealed wire.Reader wire.Truncated x509_verify.reader.Element)
+readonly Android_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
+readonly Android_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
 # Parity.lean runs the Lean models of the code Aeneas can't extract on parity/vectors.txt;
 # tests/lean_parity runs the crate on the same vectors. parity/dir.py, parity/link.py,
 # parity/path.py, parity/state.py and parity/tor1.py write the vectors of each kind.
