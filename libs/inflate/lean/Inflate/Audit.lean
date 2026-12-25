@@ -106,3 +106,4 @@ elab "#audit_axioms" : command => do
 #print axioms inflate_decoder.tail_mode_spec
 #print axioms inflate_decoder.fast_loop_spec
 #print axioms inflate_decoder.fast_sim
+#print axioms inflate_decoder.step_spec

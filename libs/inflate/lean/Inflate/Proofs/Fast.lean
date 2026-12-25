@@ -3,7 +3,7 @@ The block decoder's fast path against RFC 1951. `FR` relates a run of the fast l
 the specification; `stretch_spec`, `tail_mode_spec` and `fast_loop_spec` say what the stretch, the
 tail and the loop do to it, and `fast_sim` says `Inflate::fast`, the decoder's step on a symbol
 when the chunk has `FAST_INPUT_BYTES` and the output has room, keeps the relation `InvS` and lowers
-the measure `μ`, or stops where the specification stops.
+the measure `μ`, or stops where the specification stops. `step_spec` is the whole step.
 -/
 
 import Inflate.Proofs.Blocks
@@ -2997,8 +2997,12 @@ theorem after_next (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) 
 theorem fast_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St)
     (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .Symbol) (h16 : 16 ≤ inp.length)
-    (hroom : out.at.val < out.end.val) (hinp : inp.length + 16 ≤ Usize.max) (hlo : LoSym σ) :
+    (hroom : out.at.val < out.end.val) (hinp : inp.length + 16 ≤ Usize.max) :
     inflate.Inflate.fast σ inp out ⦃ r => After I ocap T C σ out s r.1 r.2.1 r.2.2.1 r.2.2.2.1 ⦄ := by
+  have hlo : LoSym σ := by
+    rcases h.lo with h' | h'
+    · exact Or.inl h'
+    · simp only [hm] at h'; exact Or.inr h'
   have hmode := h.mode
   simp only [ModeInv, hm] at hmode
   obtain ⟨n, lit, dist, m, hn, hfm, hl, hT⟩ := hmode
@@ -3135,7 +3139,8 @@ theorem fast_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
           (inp.drop i11) { bytes := b1, start := out.start, «at» := run.to, «end» := out.end } s1 := by
       intro md' hmi
       refine ⟨by rw [hdl]; omega, hfits, ⟨?_, ?_, by rw [hdl]; omega, fun j hj => ?_⟩, by show i6.val < 32; omega,
-        outRel_prod _ _ i4 _ hfr1.out (by rw [hi4, hk3, hx3, hi2, hprod]; omega), fun hf => ?_, hmi⟩
+        outRel_prod _ _ i4 _ hfr1.out (by rw [hi4, hk3, hx3, hi2, hprod]; omega), fun hf => ?_, hmi,
+        Or.inl (by show i6.val < 8; omega)⟩
       · show s1.bits + i6.val = 8 * (C - (inp.drop i11).length)
         rw [hdl]; omega
       · show (run.hold &&& i8).val = bitsAt I s1.bits i6.val
@@ -3172,5 +3177,84 @@ theorem fast_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     split <;> simp only [bind_ok, unwrap_default_some, core.result.Result.map,
       core.option.Option.unwrap_or_default, Shared0Slice.Insts.CoreDefaultDefault.default, bind_tc_ok] <;>
       exact (WP.spec_ok _).mpr (show ∃ s', T = .error (errF e) s' from ⟨s', hT.trans hs'⟩)
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-- One step of the decoder, fast path included: each step keeps the relation and lowers the
+measure `μ`, or stops where the specification stops, or waits for input or room. -/
+theorem step_spec (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
+    (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St)
+    (h : InvS I ocap T C σ inp out s)
+    (hinp : inp.length + 16 ≤ Usize.max) :
+    inflate.Inflate.step σ inp out ⦃ r => After I ocap T C σ out s r.1 r.2.1 r.2.2.1 r.2.2.2.1 ⦄ := by
+  have hmode := h.mode
+  unfold inflate.Inflate.step
+  cases hm : σ.mode <;> simp only [ModeInv, hm] at hmode <;> simp only []
+  all_goals first
+    | exact hmode.elim
+    | skip
+  case Block =>
+    apply WP.spec_bind (block_sim I T C σ inp out s h hm); rintro ⟨r, σ', inp'⟩ hA
+    exact (WP.spec_ok _).mpr hA
+  case Stored =>
+    apply WP.spec_bind (stored_sim I T C σ inp out s h hm); rintro ⟨r, σ', inp'⟩ hA
+    exact (WP.spec_ok _).mpr hA
+  case Copy =>
+    apply WP.spec_bind (copy_sim I T C σ inp out s h hm); rintro ⟨r, σ', inp', out', bk⟩ hA
+    exact (WP.spec_ok _).mpr hA
+  case Table =>
+    apply WP.spec_bind (table_hdr_sim I T C σ inp out s h hm); rintro ⟨r, σ', inp'⟩ hA
+    exact (WP.spec_ok _).mpr hA
+  case CodeLengthCodes =>
+    apply WP.spec_bind (clc_sim I T C σ inp out s h hm); rintro ⟨r, σ', inp'⟩ hA
+    exact (WP.spec_ok _).mpr hA
+  case CodeLengths =>
+    apply WP.spec_bind (cl_sim I T C σ inp out s h hm); rintro ⟨r, σ', inp'⟩ hA
+    exact (WP.spec_ok _).mpr hA
+  case Symbol =>
+    have hsym : inflate.Inflate.symbol σ inp ⦃ r => After I ocap T C σ out s r.1 r.2.1 r.2.2 out ⦄ :=
+      symbol_sim I T C σ inp out s h hm
+    have hF : inflate.FAST_INPUT_BYTES.val = 16 := by unfold inflate.FAST_INPUT_BYTES; rfl
+    split
+    · rename_i hge
+      have hge' : 16 ≤ inp.length := by
+        have : inflate.FAST_INPUT_BYTES.val ≤ inp.len.val := hge
+        rw [hF] at this; simpa [Slice.len] using this
+      have hae := h.out.ae
+      apply WP.spec_bind (room_spec out hae)
+      intro i1 hi1
+      split
+      · rename_i hne
+        have hlt : out.at.val < out.end.val := by
+          have : i1 ≠ 0#usize := by simpa using hne
+          have : i1.val ≠ 0 := fun h0 => this (UScalar.eq_of_val_eq (by rw [h0]; rfl))
+          omega
+        apply WP.spec_bind (fast_sim I T C σ inp out s h hm hge' hlt hinp)
+        rintro ⟨r, σ', inp', out', bk⟩ hA
+        exact (WP.spec_ok _).mpr hA
+      · apply WP.spec_bind hsym; rintro ⟨r, σ', inp'⟩ hA
+        exact (WP.spec_ok _).mpr hA
+    · apply WP.spec_bind hsym; rintro ⟨r, σ', inp'⟩ hA
+      exact (WP.spec_ok _).mpr hA
+  case Literal b =>
+    apply WP.spec_bind (literal_sim I T C σ inp out s b h hm); rintro ⟨r, σ', out', bk⟩ hA
+    exact (WP.spec_ok _).mpr hA
+  case LengthExtra e =>
+    apply WP.spec_bind (lengthExtra_sim I T C σ inp out s e h hm); rintro ⟨r, σ', inp'⟩ hA
+    exact (WP.spec_ok _).mpr hA
+  case Distance =>
+    apply WP.spec_bind (distance_sim I T C σ inp out s h hm); rintro ⟨r, σ', inp'⟩ hA
+    exact (WP.spec_ok _).mpr hA
+  case DistanceExtra e =>
+    apply WP.spec_bind (distanceExtra_sim I T C σ inp out s e h hm); rintro ⟨r, σ', inp'⟩ hA
+    exact (WP.spec_ok _).mpr hA
+  case Match =>
+    apply WP.spec_bind (match_sim I T C σ inp out s h hm); rintro ⟨r, σ', out', bk⟩ hA
+    exact (WP.spec_ok _).mpr hA
 
 end inflate_decoder
