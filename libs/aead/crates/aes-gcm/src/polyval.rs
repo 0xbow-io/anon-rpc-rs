@@ -61,10 +61,23 @@ impl<const N: usize> Uhf<N> {
         blocks: &[[u8; POLYVAL_BLOCK_LEN]; BLOCKS],
     ) -> [u8; POLYVAL_BLOCK_LEN] {
         const { assert!(BLOCKS > 0, "POLYVAL hashes at least one block") };
+        self.hash_padded(blocks, &[])
+    }
+
+    #[expect(
+        clippy::inline_always,
+        reason = "the dispatch folds into the caller so its blocks need no copy"
+    )]
+    #[inline(always)]
+    pub fn hash_padded(
+        &self,
+        lead: &[[u8; POLYVAL_BLOCK_LEN]],
+        rest: &[u8],
+    ) -> [u8; POLYVAL_BLOCK_LEN] {
         match &self.0 {
             #[cfg(target_arch = "aarch64")]
-            Form::Pmull(powers) => pmull::hash(powers, blocks.as_flattened()),
-            Form::Ghash { key, backend } => ghash_blocks(&Key::new(key, *backend), blocks),
+            Form::Pmull(powers) => pmull::hash(powers, lead, rest),
+            Form::Ghash { key, backend } => ghash_padded(&Key::new(key, *backend), lead, rest),
         }
     }
 
@@ -73,15 +86,24 @@ impl<const N: usize> Uhf<N> {
     }
 }
 
-fn ghash_blocks(key: &Key, blocks: &[[u8; POLYVAL_BLOCK_LEN]]) -> [u8; POLYVAL_BLOCK_LEN] {
+fn ghash_padded(
+    key: &Key,
+    lead: &[[u8; POLYVAL_BLOCK_LEN]],
+    rest: &[u8],
+) -> [u8; POLYVAL_BLOCK_LEN] {
     let mut ghash = Ghash::new(key);
-    // Bound: one turn per block of the caller's array.
-    for block in blocks {
-        let mut reversed = *block;
+    let mut reversed = [0u8; POLYVAL_BLOCK_LEN];
+    // Bound: one turn per lead block and per block of `rest`, the last one padded with zeros.
+    let lead = lead.as_flattened().chunks(POLYVAL_BLOCK_LEN);
+    for block in lead.chain(rest.chunks(POLYVAL_BLOCK_LEN)) {
+        reversed.fill(0);
+        if let Some(head) = reversed.get_mut(..block.len()) {
+            head.copy_from_slice(block);
+        }
         reversed.reverse();
         ghash.block(&reversed);
-        reversed.wipe();
     }
+    reversed.wipe();
     let mut digest = ghash.finish();
     digest.reverse();
     digest
