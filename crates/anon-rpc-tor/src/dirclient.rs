@@ -205,16 +205,19 @@ fn controls(lanes: u64) -> u64 {
     below_space | is_delete
 }
 
+fn lanes_at(bytes: &[u8], at: usize) -> Option<u64> {
+    let rest = bytes.get(at..)?;
+    let chunk = rest.first_chunk::<LANES>()?;
+    Some(u64::from_le_bytes(*chunk))
+}
+
 fn text_len(bytes: &[u8]) -> usize {
     let mut len = 0;
-    for chunk in bytes.as_chunks::<LANES>().0 {
-        let found = controls(u64::from_le_bytes(*chunk));
+    // Bound: each pass but the last moves `LANES` bytes on.
+    while let Some(lanes) = lanes_at(bytes, len) {
+        let found = controls(lanes);
         if found != 0 {
-            let lane = found.trailing_zeros() as usize / LANES;
-            if chunk.get(lane) != Some(&b'\t') {
-                return len + lane;
-            }
-            len += lane;
+            len += found.trailing_zeros() as usize / LANES;
             break;
         }
         len += LANES;

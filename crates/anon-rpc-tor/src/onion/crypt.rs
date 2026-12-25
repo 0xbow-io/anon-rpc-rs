@@ -95,6 +95,18 @@ fn xor_byte(lanes: &mut State, at: usize, byte: u8) {
     }
 }
 
+fn xor_words(lanes: &mut [u64], words: &[[u8; LANE_LEN]]) {
+    let mut index = 0;
+    // Bound: `index` counts up to the shorter of the two.
+    while let Some(lane) = lanes.get_mut(index) {
+        let Some(word) = words.get(index) else {
+            break;
+        };
+        *lane ^= u64::from_le_bytes(*word);
+        index += 1;
+    }
+}
+
 fn xor_into(lanes: &mut State, offset: usize, bytes: &[u8]) {
     let lead = ((LANE_LEN - offset % LANE_LEN) % LANE_LEN).min(bytes.len());
     let (head, rest) = bytes.split_at(lead);
@@ -104,8 +116,8 @@ fn xor_into(lanes: &mut State, offset: usize, bytes: &[u8]) {
         at += 1;
     }
     let (words, tail) = rest.as_chunks::<LANE_LEN>();
-    for (lane, word) in lanes.iter_mut().skip(at / LANE_LEN).zip(words) {
-        *lane ^= u64::from_le_bytes(*word);
+    if let Some(lanes) = lanes.get_mut(at / LANE_LEN..) {
+        xor_words(lanes, words);
     }
     at += LANE_LEN * words.len();
     for byte in tail {
