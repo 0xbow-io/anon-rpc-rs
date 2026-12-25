@@ -20,6 +20,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A TLS handshake over Tor that stalls after CONNECTED waits without a bound.",
     },
     Canary {
+        name: "tls-handshake-skips-its-turn-share",
+        sentence: "A TLS handshake runs its steps without taking a share of the loop's turn.",
+    },
+    Canary {
         name: "client-write-ignores-early-answer",
         sentence: "A request body write that waits never looks for a response that arrived early.",
     },

@@ -93,6 +93,10 @@ pub trait Net: Send + Sync + 'static {
 
     fn spawn_host(&self, task: BoxFuture<()>) -> Result<(), NetError>;
 
+    fn poll_heavy(&self, _cx: &mut Context<'_>) -> Poll<()> {
+        Poll::Ready(())
+    }
+
     fn resolve(&self, host: &str, port: u16) -> BoxFuture<Result<Vec<SocketAddr>, NetError>>;
 
     fn connect(&self, address: SocketAddr) -> BoxFuture<Result<Box<dyn ByteStream>, NetError>>;

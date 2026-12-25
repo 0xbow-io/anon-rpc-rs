@@ -71,6 +71,9 @@ impl Reactor {
             }
             self.fire_timers();
             self.executor.run();
+            if super::turn::next() {
+                self.busy_turns = BUSY_TURNS_MAX;
+            }
         }
     }
 

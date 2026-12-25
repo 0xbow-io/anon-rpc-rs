@@ -8,8 +8,10 @@ pub const ADDRESSES_MAX: u32 = 16;
 pub const STORED_BYTES_MAX: u64 = 64 << 20;
 pub const KEY_BYTES_MAX: u32 = 128;
 pub const CONNECT_TIMEOUT_MS: u64 = 15_000;
+pub const HEAVY_STEPS_PER_TURN_MAX: u32 = 1;
 
 const _: () = assert!(TASKS_MAX > 0 && TIMERS_MAX > 0);
+const _: () = assert!(HEAVY_STEPS_PER_TURN_MAX > 0);
 const _: () = assert!(HOST_TASKS_MAX > 0 && HOST_TASKS_MAX < TASKS_MAX);
 const _: () = assert!(SOCKETS_MAX > 0 && HELPERS_MAX > 0);
 const _: () = assert!(SOCKETS_MAX < u32::MAX);

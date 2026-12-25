@@ -26,6 +26,8 @@ const PAYLOAD_BYTES_MAX: u32 = 150_000;
 const TIMER_MS_MAX: u64 = 1_000;
 const HOST: &str = "echo.sim";
 const TIMEOUTS_PER_MILLE: u16 = 150;
+const HEAVY_DEFERRALS_PER_MILLE: u16 = 300;
+const HEAVY_STEPS: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Report {
@@ -48,6 +50,7 @@ struct Outcome {
     pending_most: usize,
     digest: u64,
     injected: Injected,
+    heavy_deferrals: u32,
     reports: Vec<Report>,
 }
 
@@ -68,6 +71,20 @@ fn faults(seed: u64) -> Faults {
 
 fn connect_timeouts(seed: u64) -> u16 {
     if seed % 3 == 1 { TIMEOUTS_PER_MILLE } else { 0 }
+}
+
+fn heavy_deferrals(seed: u64) -> u16 {
+    if seed.is_multiple_of(2) {
+        HEAVY_DEFERRALS_PER_MILLE
+    } else {
+        0
+    }
+}
+
+async fn heavy_steps(net: &dyn Net) {
+    for _ in 0..HEAVY_STEPS {
+        poll_fn(|context| net.poll_heavy(context)).await;
+    }
 }
 
 fn draw(net: &dyn Net, bound: u64) -> u64 {
@@ -156,6 +173,7 @@ async fn exchanges(net: Arc<dyn Net>) -> Result<Report, NetError> {
         let started_ms = net.now_ms();
         match net.connect(address).await {
             Ok(mut stream) => {
+                heavy_steps(&*net).await;
                 let received = exchange(&mut *stream, &payload).await?;
                 return Ok(Report::Echoed {
                     equal: received == payload,
@@ -229,6 +247,7 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
     assert!(world.arm(canary), "a known canary");
     world.set_faults(faults(seed));
     world.set_connect_timeouts(connect_timeouts(seed));
+    world.set_heavy_deferrals(heavy_deferrals(seed));
     let server = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)), 443);
     world.name(HOST, &[server.ip()]).expect("a name");
     let listener = world.listen(server).expect("a listener");
@@ -279,6 +298,7 @@ fn run(seed: u64, canary: Option<&str>) -> Outcome {
         pending_most: drivers[1].pending_most(),
         digest: world.digest(),
         injected,
+        heavy_deferrals: world.heavy_deferrals(),
         reports,
     }
 }
@@ -349,6 +369,12 @@ fn judge_set(outcomes: &[(u64, Outcome)]) -> Result<(), String> {
         return Err(format!(
             "no driver ever held more than {TURN_EDGES_MAX} edges at once"
         ));
+    }
+    if outcomes
+        .iter()
+        .all(|(_, outcome)| outcome.heavy_deferrals == 0)
+    {
+        return Err(String::from("no seed put a heavy step off to a later turn"));
     }
     if total.refused == 0 || total.resets == 0 || total.delayed == 0 || total.timeouts == 0 {
         return Err(format!(

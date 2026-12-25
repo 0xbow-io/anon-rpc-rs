@@ -17,12 +17,13 @@ mod sleep;
 mod storage;
 mod stream;
 mod timers;
+mod turn;
 
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::task::{Poll, Waker};
+use std::task::{Context, Poll, Waker};
 
 use crate::bounds::{HELPER_WAITERS_MAX, SOCKETS_MAX, TASKS_MAX};
 use crate::seam::{Bound, BoxFuture, ByteStream, Net, NetError};
@@ -152,7 +153,9 @@ impl Runtime {
         let looped = Arc::clone(&shared);
         shared::start_thread(shared.name.clone(), move || {
             let runtime = Arc::as_ptr(&looped).addr();
+            turn::enter(runtime);
             Reactor::new(looped, waiter.start(runtime), loose).run();
+            turn::leave();
         })?;
         Ok(Self(Arc::new(Handle { shared, mailbox })))
     }
@@ -203,6 +206,10 @@ impl Net for Runtime {
     fn spawn_host(&self, task: BoxFuture<()>) -> Result<(), NetError> {
         let host = Permit::take(&self.0.shared.counters, Bound::HostTasks)?;
         self.send_task(task, Some(host))
+    }
+
+    fn poll_heavy(&self, cx: &mut Context<'_>) -> Poll<()> {
+        turn::poll_heavy(Arc::as_ptr(&self.0.shared).addr(), cx)
     }
 
     fn resolve(&self, host: &str, port: u16) -> BoxFuture<Result<Vec<SocketAddr>, NetError>> {

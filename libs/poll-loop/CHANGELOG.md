@@ -18,6 +18,7 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 - `Net::spawn_host`, `HOST_TASKS_MAX` and `Bound::HostTasks`: a spawn for a host's call, which counts against 1,024 of the loop's tasks. `TASKS_MAX` is 2,048, so a host's calls and the loop's own work fit together on one loop.
 - The `panic-ends-the-loop` canary: a simulated task that panics is dropped and the world goes on, as on the loop thread.
 - `TURN_EDGES_MAX`, `SimDriver::pending_most` and the `turn-leaves-edges` canary.
+- `Net::poll_heavy` and `HEAVY_STEPS_PER_TURN_MAX`: a task asks for one of a turn's heavy steps before a long poll, so one loop turn runs a bounded amount of CPU-heavy work. `World::set_heavy_deferrals`, `World::heavy_deferrals` and the `heavy-step-never-resumes` canary.
 - `Runtime::unboxed_sleep_until_ms` and `Sleep`: a sleep that a caller holding the `Runtime` itself awaits without a heap allocation. `Net::sleep_until_ms` boxes the same future.
 
 ### Changed
