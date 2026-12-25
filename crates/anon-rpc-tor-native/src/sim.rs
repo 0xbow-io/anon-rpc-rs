@@ -73,6 +73,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "An isolated handle keeps its parent's isolation key.",
     },
     Canary {
+        name: "driver-never-paces",
+        sentence: "The driver never paces a stream, so the exit sends a slow reader's bytes as fast as the circuit allows.",
+    },
+    Canary {
+        name: "backlog-ends-newest",
+        sentence: "Past the driver's bound on held bytes, the stream that just received data ends, not the one that has held bytes longest.",
+    },
+    Canary {
         name: "stream-full-drops-data",
         sentence: "Data for a stream whose queue is full is dropped instead of kept.",
     },

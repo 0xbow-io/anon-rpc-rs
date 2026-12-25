@@ -30,7 +30,11 @@ pub enum Behavior {
     LyingCache,
     TruncatingCache,
     ResetCache,
+    LyingClock,
 }
+
+pub const LYING_CLOCK_BEHIND_S: u64 = 3 * 24 * 3_600;
+pub const LYING_CERTS_EXPIRED_S: u64 = 24 * 3_600;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -543,7 +547,12 @@ impl Network {
         let mut challenge = self.rng.array::<32>().to_vec();
         challenge.extend_from_slice(&[0, 1, 0, 3]);
         cell::encode_var(0, Command::AuthChallenge, &challenge, CIRC_ID_LEN, out);
-        let mut netinfo = u32::try_from(self.now_s)
+        let claimed_s = if relay.behavior == Behavior::LyingClock {
+            self.now_s - LYING_CLOCK_BEHIND_S
+        } else {
+            self.now_s
+        };
+        let mut netinfo = u32::try_from(claimed_s)
             .expect("time fits")
             .to_be_bytes()
             .to_vec();

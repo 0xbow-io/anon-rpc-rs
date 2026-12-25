@@ -74,6 +74,8 @@ impl<T: Transport> Driver<T> {
         match command {
             Command::Bootstrap(reply) => self.bootstrap(reply),
             Command::BootWaiting(reply) => drop(reply.send(self.boot_waiting())),
+            #[cfg(feature = "sim")]
+            Command::Held(reply) => drop(reply.send(self.backlog())),
             Command::Subscribe(subscriber, owner) => self.subscribe(subscriber, owner),
             Command::Open {
                 isolation,
@@ -171,6 +173,8 @@ fn refuse(command: Command, failure: &Failure) {
         Command::Open { reply, .. } => drop(reply.send(Err(failure.clone()))),
         Command::Recover(reply) => drop(reply.send(None)),
         Command::BootWaiting(reply) => drop(reply.send(None)),
+        #[cfg(feature = "sim")]
+        Command::Held(reply) => drop(reply.send((0, Vec::new()))),
         Command::Subscribe(subscriber, _) => {
             let _ = offer(&subscriber, Event::Blocked(failure.clone()));
         }

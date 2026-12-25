@@ -422,6 +422,23 @@ while let Some(output) = client.poll_output() {
 - A consensus outside its lifetime blocks bootstrap with `ClockSkew`
   when the channels report a skew of more than fifteen minutes, and with
   `TorDirectoryError` otherwise.
+- A directory loaded from disk is judged by the local clock, so a clock
+  days fast can still find it usable. A relay's link certificate lasts
+  two days, so on such a clock every channel fails its certificate
+  check. A channel fails with `ClockSkew` when the relay's certificates
+  expired by less than the skew its `NETINFO` shows. Once
+  `SKEW_RELAYS_MIN` (3) different relays have failed that way and no
+  channel has opened, bootstrap blocks with `ClockSkew`, whether or not
+  the directory is usable, and each open ends at once, not after its 60
+  seconds. One relay that lies about the time fails only its own
+  channel: the client tries the others, and after the first channel
+  opens no such failure blocks bootstrap.
+- On a clock days slow, the authority certificates aren't valid yet and
+  are dropped, so the consensus lacks signatures. When a fetched
+  certificate failed only its time check and the channels show a skew of
+  more than fifteen minutes, bootstrap blocks with `ClockSkew` rather
+  than waiting with `TorDirectoryError`. No certificate or signature is
+  ever accepted on that account.
 - Guard state that doesn't decode blocks bootstrap with
   `PersistentStateCorrupted`; build times that don't decode load as an
   empty history. A failed read maps to `FsPermissions`,
@@ -481,6 +498,12 @@ while let Some(output) = client.poll_output() {
   reports `CantBootstrap`. This client stops with `ClockSkew` when the
   channels show a skew of more than 15 minutes, which is what Arti's
   bootstrap status then reports as the blockage.
+- Arti builds circuits on a stored directory that is still within its
+  tolerance even when every channel fails with expired certificates,
+  and each request ends at its timeout. Arti estimates skew from at
+  least eight channels, only for its status. This client blocks
+  bootstrap with `ClockSkew` once three relays' channels have failed
+  that way before any channel opened.
 - Each onion connection fetches the descriptor again and starts every
   introduction point untried. Arti caches descriptors and remembers how
   each introduction point fared.

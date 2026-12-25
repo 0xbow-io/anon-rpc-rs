@@ -110,6 +110,8 @@ pub enum Fault {
     MitmTls { relay: usize },
     BrokenTls { relay: usize },
     ClockSkew,
+    SlowClock,
+    LyingClock { relay: usize },
     ObsoleteSoftware,
     CorruptState,
     PermissionDenied,
@@ -894,6 +896,25 @@ pub fn dead_fallbacks_plan(seed: u64) -> Plan {
     }
 }
 
+pub fn slow_clock_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::SlowClock,
+        warm: Warm::Cold,
+        ..plan(seed)
+    }
+}
+
+pub fn lying_clock_plan(seed: u64) -> Plan {
+    let mut rng = seeded(seed, b"client-lying-clock");
+    Plan {
+        fault: Fault::LyingClock {
+            relay: FALLBACKS_FROM + pick(&mut rng, FALLBACKS as u64),
+        },
+        warm: Warm::Cold,
+        ..plan(seed)
+    }
+}
+
 pub fn large_plan(seed: u64) -> Plan {
     Plan {
         fault: Fault::None,
@@ -998,6 +1019,7 @@ fn behavior(plan: &Plan, index: usize) -> Behavior {
         Fault::SilentExit { relay } if relay == index => Behavior::SilentExit,
         Fault::RefusingExits => Behavior::RefusingExit,
         Fault::ThrottlingExits => Behavior::ThrottlingExit,
+        Fault::LyingClock { relay } if relay == index => Behavior::LyingClock,
         _ => Behavior::Honest,
     }
 }
@@ -1031,11 +1053,19 @@ pub fn world(seed: u64, plan: &Plan) -> World {
         .into_iter()
         .take(RELAYS)
         .enumerate()
-        .map(|(index, rsa)| Relay {
-            identity: Identity::new(&mut rng, rsa, NOW_S + CERTS_LIFETIME_S),
-            address: address(index),
-            behavior: behavior(plan, index),
-            cgo: cgo[index],
+        .map(|(index, rsa)| {
+            let behavior = behavior(plan, index);
+            let expires_s = if behavior == Behavior::LyingClock {
+                NOW_S - crate::relay::LYING_CERTS_EXPIRED_S
+            } else {
+                NOW_S + CERTS_LIFETIME_S
+            };
+            Relay {
+                identity: Identity::new(&mut rng, rsa, expires_s),
+                address: address(index),
+                behavior,
+                cgo: cgo[index],
+            }
         })
         .collect();
     let mut big = keys::pool(2048).into_iter();
@@ -1379,7 +1409,7 @@ struct Reading {
 
 fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
     Now {
-        wall_s: NOW_S + wall_offset_s + mono_ms / 1_000,
+        wall_s: NOW_S.wrapping_add(wall_offset_s) + mono_ms / 1_000,
         mono_ms,
     }
 }
@@ -1394,10 +1424,10 @@ fn refused(plan: &Plan) -> BTreeSet<usize> {
 
 impl Driver {
     fn new(seed: u64, plan: &Plan, world: World, files: BTreeMap<Key, Vec<u8>>) -> Self {
-        let wall_offset_s = if plan.fault == Fault::ClockSkew {
-            SKEW_S
-        } else {
-            0
+        let wall_offset_s = match plan.fault {
+            Fault::ClockSkew => SKEW_S,
+            Fault::SlowClock => 0_u64.wrapping_sub(SKEW_S),
+            _ => 0,
         };
         let mut entropy = [0u8; anon_rpc_tor::rng::SEED_LEN];
         seeded(seed, b"client-entropy").fill(&mut entropy);

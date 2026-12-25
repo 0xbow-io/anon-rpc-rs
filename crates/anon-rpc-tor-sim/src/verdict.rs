@@ -35,7 +35,7 @@ pub enum Expect {
 
 pub fn expect(fault: Fault) -> Expect {
     match fault {
-        Fault::ClockSkew => Expect::BootFails(Kind::ClockSkew),
+        Fault::ClockSkew | Fault::SlowClock => Expect::BootFails(Kind::ClockSkew),
         Fault::ObsoleteSoftware => Expect::BootFails(Kind::SoftwareDeprecated),
         Fault::CorruptState => Expect::BootFails(Kind::PersistentStateCorrupted),
         Fault::PermissionDenied => Expect::BootFails(Kind::FsPermissions),
@@ -66,7 +66,9 @@ fn exercised(outcome: &Outcome) -> bool {
         | Fault::ResetCache { relay } => asked(relay),
         Fault::GuardsDown => observed.connects.iter().any(|relay| *relay < 2),
         Fault::GuardsFlap => observed.connects.iter().any(|relay| *relay < GUARDS),
-        Fault::SilentConnect { relay } => observed.connects.contains(&relay),
+        Fault::SilentConnect { relay } | Fault::LyingClock { relay } => {
+            observed.connects.contains(&relay)
+        }
         Fault::SilentFallbacks => observed
             .connects
             .iter()
@@ -1312,7 +1314,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| {
         check_progress(
             &outcome.observed.progress,
-            outcome.plan.fault == Fault::ClockSkew,
+            matches!(outcome.plan.fault, Fault::ClockSkew | Fault::SlowClock),
         )
     });
     match checked {

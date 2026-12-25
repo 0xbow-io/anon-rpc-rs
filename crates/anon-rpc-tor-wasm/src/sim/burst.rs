@@ -44,7 +44,12 @@ pub const SLOW_READ_EVERY_MS_MIN: u64 = 1_000;
 pub const SLOW_READ_EVERY_MS_MAX: u64 = 2_000;
 pub const LARGE_ANSWER_BYTES: usize = 1_536 * 1_024;
 pub const LARGE_MAGIC: [u8; 4] = *b"LRGE";
+pub const HUGE_ANSWER_BYTES: usize = 6 << 20;
+pub const HUGE_MAGIC: [u8; 4] = *b"HUGE";
+pub const FAST_ONE_IN: u64 = 2;
+pub const LATE_CELLS: u64 = 9_000;
 pub const TOR_WINDOW_BYTES: u64 = 500 * 498;
+pub const LATE_BYTES: u64 = LATE_CELLS * 498;
 pub const RECORD_BYTES_MAX: u64 = 16_384;
 pub const HTTP1_UNREAD_BYTES_MAX: u64 =
     UNREAD_BYTES_MAX + RELEASE_PIECE_BYTES as u64 + 2 * RECORD_BYTES_MAX + PIECE_BYTES_MAX;
@@ -65,8 +70,9 @@ pub const H2_ENCODED_HELD_BYTES_MAX: u64 = http2::STREAM_WINDOW_BYTES_MAX as u64
 pub const HTTP1_ENCODED_HELD_BYTES_MAX: u64 = HTTP1_UNREAD_BYTES_MAX - UNREAD_BYTES_MAX;
 const TAG_BYTES: usize = 8;
 const MAGIC_END: usize = TAG_BYTES + LARGE_MAGIC.len();
-const MAGICS: [[u8; 4]; 4] = [
+const MAGICS: [[u8; 4]; 5] = [
     LARGE_MAGIC,
+    HUGE_MAGIC,
     CODED_MAGIC,
     CODED_LARGE_MAGIC,
     CODED_RESET_MAGIC,
@@ -78,7 +84,7 @@ fn magic(request_body: &[u8]) -> Option<[u8; 4]> {
 }
 
 fn coded_magic(request_body: &[u8]) -> bool {
-    magic(request_body).is_some_and(|at| at != LARGE_MAGIC)
+    magic(request_body).is_some_and(|at| at != LARGE_MAGIC && at != HUGE_MAGIC)
 }
 
 fn noise(request_body: &[u8], salt: u64, len: usize) -> Vec<u8> {
@@ -105,6 +111,12 @@ pub fn answer_of(request_body: &[u8]) -> Vec<u8> {
     };
     match magic(request_body) {
         Some(LARGE_MAGIC) => repeated().collect(),
+        Some(HUGE_MAGIC) => request_body
+            .iter()
+            .copied()
+            .cycle()
+            .take(HUGE_ANSWER_BYTES)
+            .collect(),
         Some(CODED_LARGE_MAGIC | CODED_RESET_MAGIC) => {
             let mut answer = noise(request_body, 1, CODED_EDGE_BYTES);
             answer.extend(repeated());
@@ -146,6 +158,7 @@ pub struct Slow {
     pub call: usize,
     pub bytes: u64,
     pub every_ms: u64,
+    pub fast: bool,
 }
 
 const SERVERS: [Server; 13] = [
@@ -288,6 +301,15 @@ impl BurstPlan {
         .with_slow(&mut drbg)
         .with_early(&mut drbg)
         .with_gzip(seed)
+        .with_fast(seed)
+    }
+
+    fn with_fast(mut self, seed: u64) -> Self {
+        let mut drbg = drbg(seed, b'f');
+        if let Some(slow) = self.slow.as_mut() {
+            slow.fast = drbg.draw(FAST_ONE_IN) == 0;
+        }
+        self
     }
 
     fn with_gzip(mut self, seed: u64) -> Self {
@@ -336,6 +358,7 @@ impl BurstPlan {
             bytes: SLOW_READ_BYTES_MIN + drbg.draw(SLOW_READ_BYTES_MAX - SLOW_READ_BYTES_MIN + 1),
             every_ms: SLOW_READ_EVERY_MS_MIN
                 + drbg.draw(SLOW_READ_EVERY_MS_MAX - SLOW_READ_EVERY_MS_MIN + 1),
+            fast: false,
         });
         self
     }
@@ -576,7 +599,13 @@ impl<'p> World<'p> {
         if magic(&body).is_some() {
             body[TAG_BYTES] ^= 1;
         }
-        if let Some(magic) = self.plan.gzip.magic(self.calls.len(), slow) {
+        let fast = slow && self.plan.slow.is_some_and(|slow| slow.fast);
+        let magic = if fast {
+            Some(HUGE_MAGIC)
+        } else {
+            self.plan.gzip.magic(self.calls.len(), slow)
+        };
+        if let Some(magic) = magic {
             body.resize(body.len().max(MAGIC_END), 0);
             body[TAG_BYTES..MAGIC_END].copy_from_slice(&magic);
         }
@@ -632,8 +661,13 @@ impl World<'_> {
             Order::Start(call) => self.router.start(call, out),
             Order::Write(stream, bytes) => self.write(stream.0, &bytes, out)?,
             Order::Pace(stream) => {
+                let late = if self.plan.slow.is_some_and(|slow| slow.fast) {
+                    LATE_BYTES
+                } else {
+                    0
+                };
                 if let Some(conn) = self.conns.get_mut(&stream.0) {
-                    conn.window_bytes = Some(TOR_WINDOW_BYTES);
+                    conn.window_bytes = Some(TOR_WINDOW_BYTES + late);
                 }
             }
             Order::Read(stream, bytes) => {

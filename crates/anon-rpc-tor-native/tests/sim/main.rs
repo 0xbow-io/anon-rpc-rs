@@ -4,6 +4,8 @@ mod disk;
 mod plan;
 mod relays;
 mod run;
+mod skew;
+mod slow;
 mod upgrade;
 mod upload;
 mod verdict;
@@ -13,6 +15,8 @@ use anon_rpc_tor_native::sim::CANARIES;
 use crate::close::{CLOSE_SEEDS, close_checks};
 use crate::plan::{Fault, GROUPS, Plan, burst, plan, refresh_plan, refusing, shrink_steps};
 use crate::run::{Opened, Outcome, run};
+use crate::skew::{SKEW_SEEDS, skewed_restart_check};
+use crate::slow::{SLOW_SEEDS, slow_checks};
 use crate::upload::{UPLOAD_SEEDS, upload_checks};
 use crate::verdict::{Verdict, refused_before_connected, verdict};
 
@@ -197,6 +201,24 @@ fn a_large_upload_waits_for_room_without_stalling_the_driver() {
 }
 
 #[test]
+fn a_restart_on_a_clock_days_fast_reports_the_skew_at_once() {
+    for &seed in SKEW_SEEDS {
+        if let Err(reason) = skewed_restart_check(seed, None) {
+            panic!("{reason}");
+        }
+    }
+}
+
+#[test]
+fn a_slow_reader_holds_back_without_stalling_its_circuit() {
+    for &seed in SLOW_SEEDS {
+        if let Err(reason) = slow_checks(seed, None) {
+            panic!("{reason}");
+        }
+    }
+}
+
+#[test]
 fn every_canary_is_caught() {
     let mut uncaught = Vec::new();
     for canary in CANARIES {
@@ -219,6 +241,13 @@ fn every_canary_is_caught() {
             .or_else(|| {
                 UPLOAD_SEEDS.iter().find_map(|&seed| {
                     upload_checks(seed, Some(canary.name))
+                        .err()
+                        .map(|reason| (seed, reason))
+                })
+            })
+            .or_else(|| {
+                SLOW_SEEDS.iter().find_map(|&seed| {
+                    slow_checks(seed, Some(canary.name))
                         .err()
                         .map(|reason| (seed, reason))
                 })

@@ -31,6 +31,7 @@ pub(crate) const TRIED_SOURCES_MAX: usize = 64;
 pub(crate) const DIR_REFUNDS_MAX: u32 = 32;
 pub(crate) const REFRESH_RETRY_S: u64 = 60;
 pub const BOOT_RESTARTS_MAX: u32 = 128;
+pub const SKEW_RELAYS_MIN: usize = 3;
 pub(crate) const RESTART_DELAY_MIN_MS: u64 = 1_000;
 const RESTART_DELAY_GROWTH: u64 = 3;
 pub(crate) const RESTART_DELAY_MAX_MS: u64 = REFRESH_RETRY_S * MS_PER_S;
@@ -261,6 +262,12 @@ impl Ready {
     }
 }
 
+#[derive(Default)]
+struct SkewSeen {
+    relays: Vec<[u8; 20]>,
+    untimely_certs: bool,
+}
+
 pub(crate) struct Boot {
     phase: Phase,
     pub(crate) net: Option<NetDir>,
@@ -279,6 +286,7 @@ pub(crate) struct Boot {
     pub(super) attempt_failure: Option<Kind>,
     conn: ConnStatus,
     skew: Skew,
+    skew_seen: SkewSeen,
     pub(super) announced: bool,
     usable: bool,
     in_use: Option<DirStatus>,
@@ -307,6 +315,7 @@ impl Boot {
             attempt_failure: None,
             conn: ConnStatus::Unknown,
             skew: Skew::None,
+            skew_seen: SkewSeen::default(),
             announced: false,
             usable: false,
             in_use: None,
@@ -467,12 +476,25 @@ fn verified_certs<'a>(
         .collect()
 }
 
+fn untimely_certs(text: &str, authorities: &[[u8; 20]], now_s: u64) -> bool {
+    dir::authcerts(text)
+        .filter_map(|document| document.parsed.ok())
+        .take(CERTS_MAX)
+        .any(|cert: AuthCert<'_>| {
+            matches!(
+                cert.verify_by(now_s, authorities),
+                Err(VerifyError::NotYetValid | VerifyError::Expired)
+            )
+        })
+}
+
 pub(super) fn judge(
     text: &str,
     certs_text: &str,
     authorities: &[[u8; 20]],
     now_s: u64,
     skew: Skew,
+    untimely: bool,
 ) -> Verdict {
     let Ok(consensus) = Consensus::parse(text) else {
         return Verdict::Rejected(Kind::TorDirectoryError);
@@ -481,6 +503,13 @@ pub(super) fn judge(
     match consensus.verify_signatures_by(&certs, authorities) {
         Ok(()) => {}
         Err(_) if sim_canary!("client-skip-signatures") => {}
+        Err(VerifyError::InsufficientSignatures { .. })
+            if skew.magnitude_ms() > SKEW_NOTEWORTHY_MS
+                && untimely
+                && !sim_canary!("client-slow-clock-waits-for-certs") =>
+        {
+            return Verdict::Rejected(Kind::ClockSkew);
+        }
         Err(VerifyError::InsufficientSignatures { .. }) => {
             let missing: Vec<([u8; 20], [u8; 20])> = consensus
                 .signatures
@@ -893,6 +922,7 @@ impl<T: Transport> Client<T> {
             &self.config.authorities,
             now_s,
             skew,
+            self.boot.skew_seen.untimely_certs,
         )
     }
 
@@ -947,6 +977,7 @@ impl<T: Transport> Client<T> {
                 .iter()
                 .map(|cert| (cert.identity(), cert.signing_key_digest()))
                 .collect();
+        self.boot.skew_seen.untimely_certs |= untimely_certs(text, &authorities, now_s);
         let mut added = String::new();
         for cert in verified_certs(text, &authorities, now_s) {
             if !known.contains(&(cert.identity(), cert.signing_key_digest())) {
@@ -1240,11 +1271,21 @@ impl<T: Transport> Client<T> {
         self.progress();
     }
 
-    pub(crate) fn boot_note_channel(&mut self, was_open: bool, kind: Kind) {
+    pub(crate) fn boot_note_channel(&mut self, was_open: bool, kind: Kind, rsa_id: [u8; 20]) {
         if !was_open && self.boot.conn == ConnStatus::Unknown {
             self.boot.conn = ConnStatus::Handshaking;
         }
-        if kind == Kind::ClockSkew && !self.boot.is_usable() {
+        if kind != Kind::ClockSkew {
+            return;
+        }
+        let skewed_by = &mut self.boot.skew_seen.relays;
+        if !skewed_by.contains(&rsa_id) && skewed_by.len() < SKEW_RELAYS_MIN {
+            skewed_by.push(rsa_id);
+        }
+        let agreed =
+            skewed_by.len() >= SKEW_RELAYS_MIN || sim_canary!("client-skew-blocks-on-one-relay");
+        let unproven = !self.boot.is_usable() || self.boot.conn != ConnStatus::Working;
+        if agreed && unproven {
             self.boot_block(Kind::ClockSkew, "Tor cannot bootstrap: Clock is skewed.");
         }
     }

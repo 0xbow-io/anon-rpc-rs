@@ -75,10 +75,23 @@ isolation keys and the storage nonce come from `Net::fill_entropy`. The
 crate's `clippy.toml` bans every other clock, entropy source and thread spawn,
 so the simulation sees every input.
 
-A caller that drops a `TorStream` releases its client stream. A caller that
-stops reading leaves its data in a backlog of up to `STREAM_BACKLOG_BYTES_MAX`;
-past that the driver ends the stream with `Kind::Internal` rather than grow
-without bound.
+A caller that drops a `TorStream` releases its client stream.
+
+The driver paces every stream from its first pass, as Arti does. It reports a
+chunk to the client as read once the chunk enters the stream's channel, so the
+client sends a stream SENDME or an XON only as the caller reads, and an XOFF
+once the bytes unread pass the consensus's XOFF limit. The cells already in
+flight after an XOFF still arrive, and they wait in the stream's backlog. A
+slow reader never holds back a circuit SENDME, so the other streams on its
+circuit keep moving.
+
+The backlogs of all streams together hold at most `BACKLOG_BYTES_MAX`
+(32 MiB). One stream fits beside it the highest XOFF limit the consensus
+allows (10,000 cells of 488 bytes) and a congestion window of about 57,000
+cells in flight; at today's limit of 500 cells, about 66,000. Past the bound
+the driver ends the stream that has held bytes the longest with
+`Kind::Internal`, as the spec's out-of-memory rule asks, and keeps the
+others.
 
 The client hands over a stream's bytes a cell at a time. The driver joins the
 cells a pass delivers into one chunk of up to 64 KiB, and hands the chunk to
@@ -157,7 +170,7 @@ bound returns a typed failure or ends the one stream or socket that hit it.
 | `CONNECT_MS_MAX` | 5,000 ms | A dial fails with `NetError::Timeout`, or a socket whose link isn't open closes. |
 | `FLUSH_MS_MAX` | 2,000 ms | A closing driver ends with its last writes unfinished. |
 | `CONN_OUT_BYTES_MAX` | 8 MiB per socket | The socket closes. |
-| `STREAM_BACKLOG_BYTES_MAX` | 4 MiB per stream | The stream ends with `Kind::Internal`. |
+| `BACKLOG_BYTES_MAX` | 32 MiB over all streams | The stream that has held bytes the longest ends with `Kind::Internal`. |
 | `WRITE_BYTES_MAX` | 64 KiB per write | A write takes at most this much. |
 | `STREAM_CHUNKS_MAX` | 2 chunks per stream | Further bytes wait in the stream's backlog. |
 | `CREDITS_QUEUED_MAX` | 2 grants per stream | Further room joins the next grant. |
@@ -179,8 +192,9 @@ never nest, which makes that attribution exact.
 
 ## Differences from Arti
 
-- A stream whose reader falls behind by more than its backlog bound ends with
-  `Kind::Internal`. Arti applies back-pressure through the circuit window.
+- Arti holds the cells a slow reader's stream receives after an XOFF without
+  a bound of its own, under its memory quota. The driver holds 32 MiB over
+  all streams and then ends the stream that has held bytes the longest.
 
 ## Checks
 
@@ -205,6 +219,13 @@ The upload checks send 3 MiB on one stream beside a small call on another
 isolation group, close the driver while a write waits for room, and cut every
 relay link while a write waits. They also check that a stream keeps no waker
 from a small write that finished.
+
+The slow reader checks write 6 MiB on one stream and read none of it. After
+the bytes in flight land, the driver must hold no more than an XOFF limit and
+a circuit window, and a call beside it on the same circuit must finish. The
+6 MiB then reads back whole. The crowd check gives the driver a bound of
+768 KiB and leaves five streams unread in turn: the streams it ends must be
+the oldest, in age order, and never the newest.
 
 The close checks close a driver with every handle dropped, with a store held,
 with an open sent during the flush, during a bootstrap, with a replacement
