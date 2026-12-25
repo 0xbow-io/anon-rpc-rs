@@ -14652,4 +14652,1125 @@ def verify.MAX_CONTENT : Result Std.Usize :=
   let i2 ← i1 + 1#usize
   i2 + suite.MAX_HASH_LEN
 
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::export]:
+    Source: 'src/versions.rs', lines 84:4-86:5 -/
+def client.Client.Insts.Tls_clientVersionsView.export
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) (label : Slice Std.U8) (context : Slice Std.U8)
+  (out : Slice Std.U8) :
+  Result ((core.result.Result Unit error.Error) × (Slice Std.U8))
+  := do
+  client.Client.export providerProviderInst verifyAuthenticatorInst self label
+    context out
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::alpn_protocol]:
+    Source: 'src/versions.rs', lines 80:4-82:5 -/
+def client.Client.Insts.Tls_clientVersionsView.alpn_protocol
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option (Slice Std.U8))
+  := do
+  client.Client.alpn_protocol providerProviderInst verifyAuthenticatorInst self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::suite_code]:
+    Source: 'src/versions.rs', lines 75:4-78:5 -/
+def client.Client.Insts.Tls_clientVersionsView.suite_code
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option Std.U16)
+  := do
+  let o ←
+    client.Client.cipher_suite providerProviderInst verifyAuthenticatorInst
+      self
+  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let i ← suite.CipherSuite.code val
+    ok (some i)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+      Std.U16 residual
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::cipher_suite]:
+    Source: 'src/versions.rs', lines 71:4-73:5 -/
+def client.Client.Insts.Tls_clientVersionsView.cipher_suite
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option suite.CipherSuite)
+  := do
+  client.Client.cipher_suite providerProviderInst verifyAuthenticatorInst self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::negotiated_group]:
+    Source: 'src/versions.rs', lines 67:4-69:5 -/
+def client.Client.Insts.Tls_clientVersionsView.negotiated_group
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option group.NamedGroup)
+  := do
+  client.Client.negotiated_group providerProviderInst verifyAuthenticatorInst
+    self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::version]:
+    Source: 'src/versions.rs', lines 63:4-65:5 -/
+def client.Client.Insts.Tls_clientVersionsView.version
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option Std.U16)
+  := do
+  let b ←
+    client.Client.is_connected providerProviderInst verifyAuthenticatorInst
+      self
+  core.bool.Bool.then_some b messages.TLS13
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::failure]:
+    Source: 'src/versions.rs', lines 59:4-61:5 -/
+def client.Client.Insts.Tls_clientVersionsView.failure
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option error.Error)
+  := do
+  client.Client.error providerProviderInst verifyAuthenticatorInst self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::has_plaintext]:
+    Source: 'src/versions.rs', lines 55:4-57:5 -/
+def client.Client.Insts.Tls_clientVersionsView.has_plaintext
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result Bool
+  := do
+  client.Client.has_plaintext providerProviderInst verifyAuthenticatorInst self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::peer_closed]:
+    Source: 'src/versions.rs', lines 51:4-53:5 -/
+def client.Client.Insts.Tls_clientVersionsView.peer_closed
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result Bool
+  := do
+  client.Client.peer_closed providerProviderInst verifyAuthenticatorInst self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::is_connected]:
+    Source: 'src/versions.rs', lines 47:4-49:5 -/
+def client.Client.Insts.Tls_clientVersionsView.is_connected
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result Bool
+  := do
+  client.Client.is_connected providerProviderInst verifyAuthenticatorInst self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::status]:
+    Source: 'src/versions.rs', lines 43:4-45:5 -/
+def client.Client.Insts.Tls_clientVersionsView.status
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result client.Status
+  := do
+  client.Client.status providerProviderInst verifyAuthenticatorInst self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::output]:
+    Source: 'src/versions.rs', lines 39:4-41:5 -/
+def client.Client.Insts.Tls_clientVersionsView.output
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Slice Std.U8)
+  := do
+  client.Client.output providerProviderInst verifyAuthenticatorInst self
+
+/-- Trait implementation: [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::client::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}]
+    Source: 'src/versions.rs', lines 38:0-87:1 -/
+@[reducible]
+def client.Client.Insts.Tls_clientVersionsView {P : Type _} {V : Type _}
+  {Clause0_Hash : Type _} {Clause0_RecordKey : Type _} {Clause0_Ecdh : Type _}
+  {Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (providerProviderInst : provider.Provider P
+  Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.View (client.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) := {
+  output := client.Client.Insts.Tls_clientVersionsView.output
+    providerProviderInst verifyAuthenticatorInst
+  status := client.Client.Insts.Tls_clientVersionsView.status
+    providerProviderInst verifyAuthenticatorInst
+  is_connected := client.Client.Insts.Tls_clientVersionsView.is_connected
+    providerProviderInst verifyAuthenticatorInst
+  peer_closed := client.Client.Insts.Tls_clientVersionsView.peer_closed
+    providerProviderInst verifyAuthenticatorInst
+  has_plaintext := client.Client.Insts.Tls_clientVersionsView.has_plaintext
+    providerProviderInst verifyAuthenticatorInst
+  failure := client.Client.Insts.Tls_clientVersionsView.failure
+    providerProviderInst verifyAuthenticatorInst
+  version := client.Client.Insts.Tls_clientVersionsView.version
+    providerProviderInst verifyAuthenticatorInst
+  negotiated_group :=
+    client.Client.Insts.Tls_clientVersionsView.negotiated_group
+    providerProviderInst verifyAuthenticatorInst
+  cipher_suite := client.Client.Insts.Tls_clientVersionsView.cipher_suite
+    providerProviderInst verifyAuthenticatorInst
+  suite_code := client.Client.Insts.Tls_clientVersionsView.suite_code
+    providerProviderInst verifyAuthenticatorInst
+  alpn_protocol := client.Client.Insts.Tls_clientVersionsView.alpn_protocol
+    providerProviderInst verifyAuthenticatorInst
+  «export» := client.Client.Insts.Tls_clientVersionsView.export
+    providerProviderInst verifyAuthenticatorInst
+}
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::dual::Dual<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::export]:
+    Source: 'src/versions.rs', lines 134:4-136:5 -/
+def versions.dual.Dual.Insts.Tls_clientVersionsView.export
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) (label : Slice Std.U8) (context : Slice Std.U8)
+  (out : Slice Std.U8) :
+  Result ((core.result.Result Unit error.Error) × (Slice Std.U8))
+  := do
+  versions.dual.Dual.export providerProviderInst verifyAuthenticatorInst self
+    label context out
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::dual::Dual<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::alpn_protocol]:
+    Source: 'src/versions.rs', lines 130:4-132:5 -/
+def versions.dual.Dual.Insts.Tls_clientVersionsView.alpn_protocol
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option (Slice Std.U8))
+  := do
+  versions.dual.Dual.alpn_protocol providerProviderInst verifyAuthenticatorInst
+    self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::dual::Dual<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::suite_code]:
+    Source: 'src/versions.rs', lines 126:4-128:5 -/
+def versions.dual.Dual.Insts.Tls_clientVersionsView.suite_code
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option Std.U16)
+  := do
+  versions.dual.Dual.suite_code providerProviderInst verifyAuthenticatorInst
+    self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::dual::Dual<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::cipher_suite]:
+    Source: 'src/versions.rs', lines 122:4-124:5 -/
+def versions.dual.Dual.Insts.Tls_clientVersionsView.cipher_suite
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option suite.CipherSuite)
+  := do
+  versions.dual.Dual.cipher_suite providerProviderInst verifyAuthenticatorInst
+    self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::dual::Dual<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::negotiated_group]:
+    Source: 'src/versions.rs', lines 118:4-120:5 -/
+def versions.dual.Dual.Insts.Tls_clientVersionsView.negotiated_group
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option group.NamedGroup)
+  := do
+  versions.dual.Dual.negotiated_group providerProviderInst
+    verifyAuthenticatorInst self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::dual::Dual<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::version]:
+    Source: 'src/versions.rs', lines 114:4-116:5 -/
+def versions.dual.Dual.Insts.Tls_clientVersionsView.version
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option Std.U16)
+  := do
+  versions.dual.Dual.version providerProviderInst verifyAuthenticatorInst self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::dual::Dual<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::failure]:
+    Source: 'src/versions.rs', lines 110:4-112:5 -/
+def versions.dual.Dual.Insts.Tls_clientVersionsView.failure
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option error.Error)
+  := do
+  versions.dual.Dual.error providerProviderInst verifyAuthenticatorInst self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::dual::Dual<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::has_plaintext]:
+    Source: 'src/versions.rs', lines 106:4-108:5 -/
+def versions.dual.Dual.Insts.Tls_clientVersionsView.has_plaintext
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result Bool
+  := do
+  versions.dual.Dual.has_plaintext providerProviderInst verifyAuthenticatorInst
+    self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::dual::Dual<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::peer_closed]:
+    Source: 'src/versions.rs', lines 102:4-104:5 -/
+def versions.dual.Dual.Insts.Tls_clientVersionsView.peer_closed
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result Bool
+  := do
+  versions.dual.Dual.peer_closed providerProviderInst verifyAuthenticatorInst
+    self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::dual::Dual<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::is_connected]:
+    Source: 'src/versions.rs', lines 98:4-100:5 -/
+def versions.dual.Dual.Insts.Tls_clientVersionsView.is_connected
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result Bool
+  := do
+  let s ←
+    versions.dual.Dual.status providerProviderInst verifyAuthenticatorInst self
+  client.Status.Insts.CoreCmpPartialEqStatus.eq s client.Status.Connected
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::dual::Dual<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::status]:
+    Source: 'src/versions.rs', lines 94:4-96:5 -/
+def versions.dual.Dual.Insts.Tls_clientVersionsView.status
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result client.Status
+  := do
+  versions.dual.Dual.status providerProviderInst verifyAuthenticatorInst self
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::dual::Dual<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::output]:
+    Source: 'src/versions.rs', lines 90:4-92:5 -/
+def versions.dual.Dual.Insts.Tls_clientVersionsView.output
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Slice Std.U8)
+  := do
+  versions.dual.Dual.output providerProviderInst verifyAuthenticatorInst self
+
+/-- Trait implementation: [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::dual::Dual<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}]
+    Source: 'src/versions.rs', lines 89:0-137:1 -/
+@[reducible]
+def versions.dual.Dual.Insts.Tls_clientVersionsView {P : Type _} {V : Type _}
+  {Clause0_Hash : Type _} {Clause0_RecordKey : Type _} {Clause0_Ecdh : Type _}
+  {Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (providerProviderInst : provider.Provider P
+  Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.View (versions.dual.Dual P V Clause0_Hash Clause0_RecordKey
+  Clause0_Ecdh Clause0_Kem) := {
+  output := versions.dual.Dual.Insts.Tls_clientVersionsView.output
+    providerProviderInst verifyAuthenticatorInst
+  status := versions.dual.Dual.Insts.Tls_clientVersionsView.status
+    providerProviderInst verifyAuthenticatorInst
+  is_connected := versions.dual.Dual.Insts.Tls_clientVersionsView.is_connected
+    providerProviderInst verifyAuthenticatorInst
+  peer_closed := versions.dual.Dual.Insts.Tls_clientVersionsView.peer_closed
+    providerProviderInst verifyAuthenticatorInst
+  has_plaintext :=
+    versions.dual.Dual.Insts.Tls_clientVersionsView.has_plaintext
+    providerProviderInst verifyAuthenticatorInst
+  failure := versions.dual.Dual.Insts.Tls_clientVersionsView.failure
+    providerProviderInst verifyAuthenticatorInst
+  version := versions.dual.Dual.Insts.Tls_clientVersionsView.version
+    providerProviderInst verifyAuthenticatorInst
+  negotiated_group :=
+    versions.dual.Dual.Insts.Tls_clientVersionsView.negotiated_group
+    providerProviderInst verifyAuthenticatorInst
+  cipher_suite := versions.dual.Dual.Insts.Tls_clientVersionsView.cipher_suite
+    providerProviderInst verifyAuthenticatorInst
+  suite_code := versions.dual.Dual.Insts.Tls_clientVersionsView.suite_code
+    providerProviderInst verifyAuthenticatorInst
+  alpn_protocol :=
+    versions.dual.Dual.Insts.Tls_clientVersionsView.alpn_protocol
+    providerProviderInst verifyAuthenticatorInst
+  «export» := versions.dual.Dual.Insts.Tls_clientVersionsView.export
+    providerProviderInst verifyAuthenticatorInst
+}
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::Mode<T, D>}::export]:
+    Source: 'src/versions.rs', lines 217:4-222:5 -/
+def versions.Mode.Insts.Tls_clientVersionsView.export
+  {T : Type _} {D : Type _} (ViewInst : versions.View T) (ViewInst1 :
+  versions.View D) (self : versions.Mode T D) (label : Slice Std.U8)
+  (context : Slice Std.U8) (out : Slice Std.U8) :
+  Result ((core.result.Result Unit error.Error) × (Slice Std.U8))
+  := do
+  match self with
+  | versions.Mode.Tls13 c => ViewInst.«export» c label context out
+  | versions.Mode.Dual d => ViewInst1.«export» d label context out
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::Mode<T, D>}::alpn_protocol]:
+    Source: 'src/versions.rs', lines 210:4-215:5 -/
+def versions.Mode.Insts.Tls_clientVersionsView.alpn_protocol
+  {T : Type _} {D : Type _} (ViewInst : versions.View T) (ViewInst1 :
+  versions.View D) (self : versions.Mode T D) :
+  Result (Option (Slice Std.U8))
+  := do
+  match self with
+  | versions.Mode.Tls13 c => ViewInst.alpn_protocol c
+  | versions.Mode.Dual d => ViewInst1.alpn_protocol d
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::Mode<T, D>}::suite_code]:
+    Source: 'src/versions.rs', lines 203:4-208:5 -/
+def versions.Mode.Insts.Tls_clientVersionsView.suite_code
+  {T : Type _} {D : Type _} (ViewInst : versions.View T) (ViewInst1 :
+  versions.View D) (self : versions.Mode T D) :
+  Result (Option Std.U16)
+  := do
+  match self with
+  | versions.Mode.Tls13 c => ViewInst.suite_code c
+  | versions.Mode.Dual d => ViewInst1.suite_code d
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::Mode<T, D>}::cipher_suite]:
+    Source: 'src/versions.rs', lines 196:4-201:5 -/
+def versions.Mode.Insts.Tls_clientVersionsView.cipher_suite
+  {T : Type _} {D : Type _} (ViewInst : versions.View T) (ViewInst1 :
+  versions.View D) (self : versions.Mode T D) :
+  Result (Option suite.CipherSuite)
+  := do
+  match self with
+  | versions.Mode.Tls13 c => ViewInst.cipher_suite c
+  | versions.Mode.Dual d => ViewInst1.cipher_suite d
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::Mode<T, D>}::negotiated_group]:
+    Source: 'src/versions.rs', lines 189:4-194:5 -/
+def versions.Mode.Insts.Tls_clientVersionsView.negotiated_group
+  {T : Type _} {D : Type _} (ViewInst : versions.View T) (ViewInst1 :
+  versions.View D) (self : versions.Mode T D) :
+  Result (Option group.NamedGroup)
+  := do
+  match self with
+  | versions.Mode.Tls13 c => ViewInst.negotiated_group c
+  | versions.Mode.Dual d => ViewInst1.negotiated_group d
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::Mode<T, D>}::version]:
+    Source: 'src/versions.rs', lines 182:4-187:5 -/
+def versions.Mode.Insts.Tls_clientVersionsView.version
+  {T : Type _} {D : Type _} (ViewInst : versions.View T) (ViewInst1 :
+  versions.View D) (self : versions.Mode T D) :
+  Result (Option Std.U16)
+  := do
+  match self with
+  | versions.Mode.Tls13 c => ViewInst.version c
+  | versions.Mode.Dual d => ViewInst1.version d
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::Mode<T, D>}::failure]:
+    Source: 'src/versions.rs', lines 175:4-180:5 -/
+def versions.Mode.Insts.Tls_clientVersionsView.failure
+  {T : Type _} {D : Type _} (ViewInst : versions.View T) (ViewInst1 :
+  versions.View D) (self : versions.Mode T D) :
+  Result (Option error.Error)
+  := do
+  match self with
+  | versions.Mode.Tls13 c => ViewInst.failure c
+  | versions.Mode.Dual d => ViewInst1.failure d
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::Mode<T, D>}::has_plaintext]:
+    Source: 'src/versions.rs', lines 168:4-173:5 -/
+def versions.Mode.Insts.Tls_clientVersionsView.has_plaintext
+  {T : Type _} {D : Type _} (ViewInst : versions.View T) (ViewInst1 :
+  versions.View D) (self : versions.Mode T D) :
+  Result Bool
+  := do
+  match self with
+  | versions.Mode.Tls13 c => ViewInst.has_plaintext c
+  | versions.Mode.Dual d => ViewInst1.has_plaintext d
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::Mode<T, D>}::peer_closed]:
+    Source: 'src/versions.rs', lines 161:4-166:5 -/
+def versions.Mode.Insts.Tls_clientVersionsView.peer_closed
+  {T : Type _} {D : Type _} (ViewInst : versions.View T) (ViewInst1 :
+  versions.View D) (self : versions.Mode T D) :
+  Result Bool
+  := do
+  match self with
+  | versions.Mode.Tls13 c => ViewInst.peer_closed c
+  | versions.Mode.Dual d => ViewInst1.peer_closed d
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::Mode<T, D>}::is_connected]:
+    Source: 'src/versions.rs', lines 154:4-159:5 -/
+def versions.Mode.Insts.Tls_clientVersionsView.is_connected
+  {T : Type _} {D : Type _} (ViewInst : versions.View T) (ViewInst1 :
+  versions.View D) (self : versions.Mode T D) :
+  Result Bool
+  := do
+  match self with
+  | versions.Mode.Tls13 c => ViewInst.is_connected c
+  | versions.Mode.Dual d => ViewInst1.is_connected d
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::Mode<T, D>}::status]:
+    Source: 'src/versions.rs', lines 147:4-152:5 -/
+def versions.Mode.Insts.Tls_clientVersionsView.status
+  {T : Type _} {D : Type _} (ViewInst : versions.View T) (ViewInst1 :
+  versions.View D) (self : versions.Mode T D) :
+  Result client.Status
+  := do
+  match self with
+  | versions.Mode.Tls13 c => ViewInst.status c
+  | versions.Mode.Dual d => ViewInst1.status d
+
+/-- [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::Mode<T, D>}::output]:
+    Source: 'src/versions.rs', lines 140:4-145:5 -/
+def versions.Mode.Insts.Tls_clientVersionsView.output
+  {T : Type _} {D : Type _} (ViewInst : versions.View T) (ViewInst1 :
+  versions.View D) (self : versions.Mode T D) :
+  Result (Slice Std.U8)
+  := do
+  match self with
+  | versions.Mode.Tls13 c => ViewInst.output c
+  | versions.Mode.Dual d => ViewInst1.output d
+
+/-- Trait implementation: [tls_client::versions::{impl tls_client::versions::View<'c> for tls_client::versions::Mode<T, D>}]
+    Source: 'src/versions.rs', lines 139:0-223:1 -/
+@[reducible]
+def versions.Mode.Insts.Tls_clientVersionsView {T : Type _} {D : Type _}
+  (ViewInst : versions.View T) (ViewInst1 : versions.View D) : versions.View
+  (versions.Mode T D) := {
+  output := versions.Mode.Insts.Tls_clientVersionsView.output ViewInst
+    ViewInst1
+  status := versions.Mode.Insts.Tls_clientVersionsView.status ViewInst
+    ViewInst1
+  is_connected := versions.Mode.Insts.Tls_clientVersionsView.is_connected
+    ViewInst ViewInst1
+  peer_closed := versions.Mode.Insts.Tls_clientVersionsView.peer_closed
+    ViewInst ViewInst1
+  has_plaintext := versions.Mode.Insts.Tls_clientVersionsView.has_plaintext
+    ViewInst ViewInst1
+  failure := versions.Mode.Insts.Tls_clientVersionsView.failure ViewInst
+    ViewInst1
+  version := versions.Mode.Insts.Tls_clientVersionsView.version ViewInst
+    ViewInst1
+  negotiated_group :=
+    versions.Mode.Insts.Tls_clientVersionsView.negotiated_group ViewInst
+    ViewInst1
+  cipher_suite := versions.Mode.Insts.Tls_clientVersionsView.cipher_suite
+    ViewInst ViewInst1
+  suite_code := versions.Mode.Insts.Tls_clientVersionsView.suite_code ViewInst
+    ViewInst1
+  alpn_protocol := versions.Mode.Insts.Tls_clientVersionsView.alpn_protocol
+    ViewInst ViewInst1
+  «export» := versions.Mode.Insts.Tls_clientVersionsView.export ViewInst
+    ViewInst1
+}
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::with_tls12]:
+    Source: 'src/versions.rs', lines 226:4-235:5
+    Visibility: public -/
+def versions.Client.with_tls12
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem) (provider : P) (config : client.Config V)
+  (server : client.ServerName) (cached : Option group.NamedGroup) :
+  Result (core.result.Result (versions.Client P V Clause0_Clause0_Hash
+    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+    error.Error)
+  := do
+  let r ←
+    versions.dual.Dual.new prfPrfProviderInst verifyAuthenticatorInst provider
+      config server cached
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    ok (core.result.Result.Ok { mode := (versions.Mode.Dual val) })
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (versions.Client P V Clause0_Clause0_Hash Clause0_Clause0_RecordKey
+      Clause0_Clause0_Ecdh Clause0_Clause0_Kem) (core.convert.FromSame
+      error.Error) residual
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::new]:
+    Source: 'src/versions.rs', lines 239:4-248:5
+    Visibility: public -/
+def versions.Client.new
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (provider : P) (config : client.Config V) (server : client.ServerName)
+  (cached : Option group.NamedGroup) :
+  Result (core.result.Result (versions.Client P V Clause0_Hash
+    Clause0_RecordKey Clause0_Ecdh Clause0_Kem) error.Error)
+  := do
+  let r ←
+    client.Client.new providerProviderInst verifyAuthenticatorInst provider
+      config server cached
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue c =>
+    ok (core.result.Result.Ok { mode := (versions.Mode.Tls13 c) })
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+      Clause0_Kem) (core.convert.FromSame error.Error) residual
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::output]:
+    Source: 'src/versions.rs', lines 250:4-252:5
+    Visibility: public -/
+def versions.Client.output
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Slice Std.U8)
+  := do
+  versions.Mode.Insts.Tls_clientVersionsView.output
+    (client.Client.Insts.Tls_clientVersionsView providerProviderInst
+    verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
+    providerProviderInst verifyAuthenticatorInst) self.mode
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::consume_output]:
+    Source: 'src/versions.rs', lines 254:4-259:5
+    Visibility: public -/
+def versions.Client.consume_output
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) (n : Std.Usize) :
+  Result (versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem)
+  := do
+  match self.mode with
+  | versions.Mode.Tls13 c =>
+    let c1 ←
+      client.Client.consume_output providerProviderInst verifyAuthenticatorInst
+        c n
+    ok { mode := (versions.Mode.Tls13 c1) }
+  | versions.Mode.Dual d =>
+    let d1 ←
+      versions.dual.Dual.consume_output providerProviderInst
+        verifyAuthenticatorInst d n
+    ok { mode := (versions.Mode.Dual d1) }
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::status]:
+    Source: 'src/versions.rs', lines 261:4-263:5
+    Visibility: public -/
+def versions.Client.status
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result client.Status
+  := do
+  versions.Mode.Insts.Tls_clientVersionsView.status
+    (client.Client.Insts.Tls_clientVersionsView providerProviderInst
+    verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
+    providerProviderInst verifyAuthenticatorInst) self.mode
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::is_connected]:
+    Source: 'src/versions.rs', lines 265:4-267:5
+    Visibility: public -/
+def versions.Client.is_connected
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result Bool
+  := do
+  versions.Mode.Insts.Tls_clientVersionsView.is_connected
+    (client.Client.Insts.Tls_clientVersionsView providerProviderInst
+    verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
+    providerProviderInst verifyAuthenticatorInst) self.mode
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::peer_closed]:
+    Source: 'src/versions.rs', lines 269:4-271:5
+    Visibility: public -/
+def versions.Client.peer_closed
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result Bool
+  := do
+  versions.Mode.Insts.Tls_clientVersionsView.peer_closed
+    (client.Client.Insts.Tls_clientVersionsView providerProviderInst
+    verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
+    providerProviderInst verifyAuthenticatorInst) self.mode
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::has_plaintext]:
+    Source: 'src/versions.rs', lines 273:4-275:5
+    Visibility: public -/
+def versions.Client.has_plaintext
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result Bool
+  := do
+  versions.Mode.Insts.Tls_clientVersionsView.has_plaintext
+    (client.Client.Insts.Tls_clientVersionsView providerProviderInst
+    verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
+    providerProviderInst verifyAuthenticatorInst) self.mode
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::error]:
+    Source: 'src/versions.rs', lines 277:4-279:5
+    Visibility: public -/
+def versions.Client.error
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option error.Error)
+  := do
+  versions.Mode.Insts.Tls_clientVersionsView.failure
+    (client.Client.Insts.Tls_clientVersionsView providerProviderInst
+    verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
+    providerProviderInst verifyAuthenticatorInst) self.mode
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::version]:
+    Source: 'src/versions.rs', lines 281:4-283:5
+    Visibility: public -/
+def versions.Client.version
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option Std.U16)
+  := do
+  versions.Mode.Insts.Tls_clientVersionsView.version
+    (client.Client.Insts.Tls_clientVersionsView providerProviderInst
+    verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
+    providerProviderInst verifyAuthenticatorInst) self.mode
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::negotiated_group]:
+    Source: 'src/versions.rs', lines 285:4-287:5
+    Visibility: public -/
+def versions.Client.negotiated_group
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option group.NamedGroup)
+  := do
+  versions.Mode.Insts.Tls_clientVersionsView.negotiated_group
+    (client.Client.Insts.Tls_clientVersionsView providerProviderInst
+    verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
+    providerProviderInst verifyAuthenticatorInst) self.mode
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::cipher_suite]:
+    Source: 'src/versions.rs', lines 289:4-291:5
+    Visibility: public -/
+def versions.Client.cipher_suite
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option suite.CipherSuite)
+  := do
+  versions.Mode.Insts.Tls_clientVersionsView.cipher_suite
+    (client.Client.Insts.Tls_clientVersionsView providerProviderInst
+    verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
+    providerProviderInst verifyAuthenticatorInst) self.mode
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::suite_code]:
+    Source: 'src/versions.rs', lines 293:4-295:5
+    Visibility: public -/
+def versions.Client.suite_code
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option Std.U16)
+  := do
+  versions.Mode.Insts.Tls_clientVersionsView.suite_code
+    (client.Client.Insts.Tls_clientVersionsView providerProviderInst
+    verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
+    providerProviderInst verifyAuthenticatorInst) self.mode
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::alpn_protocol]:
+    Source: 'src/versions.rs', lines 297:4-299:5
+    Visibility: public -/
+def versions.Client.alpn_protocol
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (Option (Slice Std.U8))
+  := do
+  versions.Mode.Insts.Tls_clientVersionsView.alpn_protocol
+    (client.Client.Insts.Tls_clientVersionsView providerProviderInst
+    verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
+    providerProviderInst verifyAuthenticatorInst) self.mode
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::export]:
+    Source: 'src/versions.rs', lines 301:4-303:5
+    Visibility: public -/
+def versions.Client.export
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) (label : Slice Std.U8) (context : Slice Std.U8)
+  (out : Slice Std.U8) :
+  Result ((core.result.Result Unit error.Error) × (Slice Std.U8))
+  := do
+  versions.Mode.Insts.Tls_clientVersionsView.export
+    (client.Client.Insts.Tls_clientVersionsView providerProviderInst
+    verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
+    providerProviderInst verifyAuthenticatorInst) self.mode label context out
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::input]:
+    Source: 'src/versions.rs', lines 305:4-310:5
+    Visibility: public -/
+def versions.Client.input
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) (data : Slice Std.U8) :
+  Result ((core.result.Result Std.Usize error.Error) × (versions.Client P V
+    Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem))
+  := do
+  match self.mode with
+  | versions.Mode.Tls13 c =>
+    let (r, c1) ←
+      client.Client.input providerProviderInst verifyAuthenticatorInst c data
+    ok (r, { mode := (versions.Mode.Tls13 c1) })
+  | versions.Mode.Dual d =>
+    let (r, d1) ←
+      versions.dual.Dual.input providerProviderInst verifyAuthenticatorInst d
+        data
+    ok (r, { mode := (versions.Mode.Dual d1) })
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::read]:
+    Source: 'src/versions.rs', lines 312:4-317:5
+    Visibility: public -/
+def versions.Client.read
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) (out : Slice Std.U8) :
+  Result ((core.result.Result Std.Usize error.Error) × (versions.Client P V
+    Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem) × (Slice Std.U8))
+  := do
+  match self.mode with
+  | versions.Mode.Tls13 c =>
+    let (r, c1, out1) ←
+      client.Client.read providerProviderInst verifyAuthenticatorInst c out
+    ok (r, { mode := (versions.Mode.Tls13 c1) }, out1)
+  | versions.Mode.Dual d =>
+    let (r, d1, out1) ←
+      versions.dual.Dual.read providerProviderInst verifyAuthenticatorInst d
+        out
+    ok (r, { mode := (versions.Mode.Dual d1) }, out1)
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::write]:
+    Source: 'src/versions.rs', lines 319:4-324:5
+    Visibility: public -/
+def versions.Client.write
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) (data : Slice Std.U8) :
+  Result ((core.result.Result Std.Usize error.Error) × (versions.Client P V
+    Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem))
+  := do
+  match self.mode with
+  | versions.Mode.Tls13 c =>
+    let (r, c1) ←
+      client.Client.write providerProviderInst verifyAuthenticatorInst c data
+    ok (r, { mode := (versions.Mode.Tls13 c1) })
+  | versions.Mode.Dual d =>
+    let (r, d1) ←
+      versions.dual.Dual.write providerProviderInst verifyAuthenticatorInst d
+        data
+    ok (r, { mode := (versions.Mode.Dual d1) })
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::release_buffers]:
+    Source: 'src/versions.rs', lines 326:4-331:5
+    Visibility: public -/
+def versions.Client.release_buffers
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem)
+  := do
+  match self.mode with
+  | versions.Mode.Tls13 c =>
+    let c1 ←
+      client.Client.release_buffers providerProviderInst
+        verifyAuthenticatorInst c
+    ok { mode := (versions.Mode.Tls13 c1) }
+  | versions.Mode.Dual d =>
+    let d1 ←
+      versions.dual.Dual.release_buffers providerProviderInst
+        verifyAuthenticatorInst d
+    ok { mode := (versions.Mode.Dual d1) }
+
+/-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::close]:
+    Source: 'src/versions.rs', lines 333:4-338:5
+    Visibility: public -/
+def versions.Client.close
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem)
+  (self : versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+  Clause0_Kem) :
+  Result (versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem)
+  := do
+  match self.mode with
+  | versions.Mode.Tls13 c =>
+    let c1 ←
+      client.Client.close providerProviderInst verifyAuthenticatorInst c
+    ok { mode := (versions.Mode.Tls13 c1) }
+  | versions.Mode.Dual d =>
+    let d1 ←
+      versions.dual.Dual.close providerProviderInst verifyAuthenticatorInst d
+    ok { mode := (versions.Mode.Dual d1) }
+
 end tls_client

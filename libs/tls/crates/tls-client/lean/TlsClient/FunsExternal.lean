@@ -22,6 +22,11 @@ The items the extraction reaches and Aeneas's library does not define, written b
 - x509-verify's functions are its own extraction's. Its `Name` derives `Clone`, which copies it.
 - The wipes write zeros through `ct-wipe`, whose volatile stores, compiler fence and assembly
   barrier keep the stores in the compiled code: each is the zeros it writes.
+- `bool::then_some` is `Some` of the value when true and `None` otherwise.
+- `versions::dual`, the client that offers TLS 1.3 and TLS 1.2 and runs whichever the server
+  picks, is outside the extraction. Its type and functions are opaque: no theorem assumes anything
+  of them, so the theorems about `versions::Client` cover the client that `new` returns, which
+  never reaches them.
 - `ct_equal` is `a.ct_eq(b).to_bool()` with ct-choice's `CtEq` for `[u8]`, written with that
   crate's own extraction (`Ct.Funs`), so ct-choice's theorems prove it.
 -/
@@ -192,5 +197,221 @@ def Array.Insts.Ct_wipeWipeWipe.wipe {T : Type _} {N : Std.Usize} (WipeInst : ct
     (a : Array T N) : Result (Array T N) := do
   let l ← (a.val.mapM WipeInst.wipe)
   if h : l.length = N.val then ok (Array.make N l h) else fail .panic
+
+
+def core.bool.Bool.then_some {T : Type _} (b : Bool) (t : T) : Result (Option T) :=
+  ok (if b then some t else none)
+
+opaque versions.dual.Dual.new
+  {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
+  {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
+  {Clause0_Clause0_Kem : Type _} {Clause1_Clause0_Hash : Type _}
+  {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh : Type _}
+  {Clause1_Clause0_Kem : Type _} (prfPrfProviderInst : prf.PrfProvider P
+  Clause0_Clause0_Hash Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh
+  Clause0_Clause0_Kem) (verifyAuthenticatorInst : verify.Authenticator V P
+  Clause1_Clause0_Hash Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh
+  Clause1_Clause0_Kem) :
+  P → client.Config V → client.ServerName → Option group.NamedGroup →
+    Result (core.result.Result (versions.dual.Dual P V Clause0_Clause0_Hash
+    Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
+    error.Error)
+
+opaque versions.dual.Dual.input
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Slice Std.U8 → Result ((core.result.Result Std.Usize
+    error.Error) × (versions.dual.Dual P V Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem))
+
+opaque versions.dual.Dual.output
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Result (Slice Std.U8)
+
+opaque versions.dual.Dual.consume_output
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Std.Usize → Result (versions.dual.Dual P V Clause0_Hash
+    Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+
+opaque versions.dual.Dual.status
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Result client.Status
+
+opaque versions.dual.Dual.peer_closed
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Result Bool
+
+opaque versions.dual.Dual.has_plaintext
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Result Bool
+
+opaque versions.dual.Dual.error
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Result (Option error.Error)
+
+opaque versions.dual.Dual.version
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Result (Option Std.U16)
+
+opaque versions.dual.Dual.negotiated_group
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Result (Option group.NamedGroup)
+
+opaque versions.dual.Dual.cipher_suite
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Result (Option suite.CipherSuite)
+
+opaque versions.dual.Dual.suite_code
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Result (Option Std.U16)
+
+opaque versions.dual.Dual.alpn_protocol
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Result (Option (Slice Std.U8))
+
+opaque versions.dual.Dual.export
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Slice Std.U8 → Slice Std.U8 → Slice Std.U8 → Result
+    ((core.result.Result Unit error.Error) × (Slice Std.U8))
+
+opaque versions.dual.Dual.read
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Slice Std.U8 → Result ((core.result.Result Std.Usize
+    error.Error) × (versions.dual.Dual P V Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem) × (Slice Std.U8))
+
+opaque versions.dual.Dual.write
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Slice Std.U8 → Result ((core.result.Result Std.Usize
+    error.Error) × (versions.dual.Dual P V Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem))
+
+opaque versions.dual.Dual.release_buffers
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Result (versions.dual.Dual P V Clause0_Hash
+    Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+
+opaque versions.dual.Dual.close
+  {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
+  Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
+  : Type _} {Clause1_Clause0_RecordKey : Type _} {Clause1_Clause0_Ecdh :
+  Type _} {Clause1_Clause0_Kem : Type _} (providerProviderInst :
+  provider.Provider P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+  (verifyAuthenticatorInst : verify.Authenticator V P Clause1_Clause0_Hash
+  Clause1_Clause0_RecordKey Clause1_Clause0_Ecdh Clause1_Clause0_Kem) :
+  versions.dual.Dual P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+    Clause0_Kem → Result (versions.dual.Dual P V Clause0_Hash
+    Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
 
 end tls_client

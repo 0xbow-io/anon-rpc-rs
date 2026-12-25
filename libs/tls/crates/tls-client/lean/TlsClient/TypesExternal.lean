@@ -3,6 +3,7 @@ The types the extraction leaves opaque. `check.sh` fails when the extraction nee
 
 - `Arc<T>` is its referent. The client only reads through one, and Aeneas's `Box` is the same.
 - `x509_verify::mtc::MtcCa` is the type of x509-verify's own extraction.
+- `versions::dual::Dual` is opaque, as its functions are in FunsExternal.lean.
 
 x509-verify's and rsa-verify's types come from their own extractions, so their proofs apply.
 `check.sh` drops their second declarations from Types.lean.
@@ -18,5 +19,8 @@ namespace tls_client
 
 @[rust_type "alloc::sync::Arc"]
 abbrev alloc.sync.Arc (T : Type _) : Type _ := T
+
+opaque versions.dual.Dual (P : Type _) (V : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _) : Type
 
 end tls_client

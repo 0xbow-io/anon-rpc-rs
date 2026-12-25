@@ -11,7 +11,7 @@ readonly LIB=TlsClient
 CRATE=$(dirname "$LEAN_PACKAGE")
 readonly START_FROM=(crate::schedule crate::record crate::codec crate::transcript crate::suite
   crate::machine crate::messages crate::checks crate::group crate::handshake crate::connection
-  crate::client crate::verify crate::roots crate::cache)
+  crate::client crate::verify crate::roots crate::cache crate::versions)
 # The wipes call ct-wipe, whose volatile stores and assembly barrier stay out of the extraction:
 # TlsClient/FunsExternal.lean defines each as the zeros it writes. `ct_equal` is one call of
 # ct-choice's slice compare, which FunsExternal.lean writes with that crate's extraction.
@@ -20,15 +20,20 @@ readonly START_FROM=(crate::schedule crate::record crate::codec crate::transcrip
 # `drop_front` is one `Vec::drain`, which Aeneas's library doesn't model, and `reserve_exact` changes
 # only the capacity, which it doesn't model either.
 # No extracted function calls the derived `Hash` and `Debug` impls, or the `Clone` of a `Config`.
-# The `resume` modules only hand the Tor link client's buffered hello to a handshake state and a
-# connection; the specification's client never reaches them.
-readonly CHARON_ARGS=(--opaque ct_wipe --opaque tls_client::schedule::ct_equal
+# The `resume` modules only hand a buffered hello to a handshake state and a connection, for the
+# Tor link client and the client that offers TLS 1.2 too; the specification's client never reaches
+# them. That client, `versions::dual` with its `hello` codec, and the TLS 1.2 PRF that
+# `Client::with_tls12` asks of its provider stay opaque, so the theorems about `versions::Client` cover the TLS 1.3 client that
+# `Client::new` returns.
+readonly CHARON_ARGS=(--opaque ct_wipe --opaque tls_client::versions::dual
+  --opaque tls_client::versions::hello --opaque tls_client::prf
+  --opaque tls_client::schedule::ct_equal
   --opaque tls_client::connection::drop_front --opaque tls_client::roots::octets
   --exclude 'tls_client::handshake::resume' --exclude 'tls_client::connection::resume'
   --exclude '{impl core::clone::Clone for tls_client::client::Config}'
   --exclude '{impl core::hash::Hash for _}' --exclude '{impl core::fmt::Debug for _}')
 # TlsClient/TypesExternal.lean takes `MtcCa` from x509-verify's own extraction and defines `Arc`.
-readonly EXTERNAL_TYPES=(alloc.sync.Arc x509_verify.mtc.MtcCa)
+readonly EXTERNAL_TYPES=(alloc.sync.Arc versions.dual.Dual x509_verify.mtc.MtcCa)
 # TlsClient/FunsExternal.lean defines each as the Rust documents it, or takes it from x509-verify's
 # own extraction.
 readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe Bool.Insts.CoreCmpPartialEqBool.ne
@@ -38,12 +43,20 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe Bool.Insts.CoreCmpParti
   U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
   alloc.sync.Arc.Insts.CoreOpsDerefDeref.deref
   alloc.vec.Vec.clear alloc.vec.Vec.reserve_exact alloc.vec.Vec.truncate connection.drop_front
-  core.ops.range.RangeInclusive.contains core.option.Option.Insts.CoreCloneClone.clone
+  core.bool.Bool.then_some core.ops.range.RangeInclusive.contains
+  core.option.Option.Insts.CoreCloneClone.clone
   core.option.Option.Insts.CoreCmpPartialEqOption.eq
   core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
   core.option.Option.Insts.CoreOpsTry_traitTry.branch core.option.Option.as_ref
   core.panicking.panic_bounds_check core.result.Result.is_err
-  ct_wipe.wipe.Wipe.Blanket.wipe roots.octets schedule.ct_equal x509_verify.cert.Certificate.decode
+  ct_wipe.wipe.Wipe.Blanket.wipe roots.octets schedule.ct_equal
+  versions.dual.Dual.alpn_protocol versions.dual.Dual.cipher_suite versions.dual.Dual.close
+  versions.dual.Dual.consume_output versions.dual.Dual.error versions.dual.Dual.export
+  versions.dual.Dual.has_plaintext versions.dual.Dual.input versions.dual.Dual.negotiated_group
+  versions.dual.Dual.new versions.dual.Dual.output versions.dual.Dual.peer_closed
+  versions.dual.Dual.read versions.dual.Dual.release_buffers versions.dual.Dual.status
+  versions.dual.Dual.suite_code versions.dual.Dual.version versions.dual.Dual.write
+  x509_verify.cert.Certificate.decode
   x509_verify.cert.Name.Insts.CoreCloneClone.clone x509_verify.extensions.NameConstraints.decode
   x509_verify.names.Name.matches x509_verify.path.TrustAnchor.from_certificate
   x509_verify.path.TrustAnchor.with_applied_constraints x509_verify.path.verify_server

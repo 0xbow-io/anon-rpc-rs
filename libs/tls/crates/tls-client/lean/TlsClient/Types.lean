@@ -852,6 +852,15 @@ Unit
 @[reducible]
 def record.Protection.open.closure (K : Type _) := error.Error
 
+/-- Trait declaration: [tls_client::prf::PrfProvider]
+    Source: 'src/prf.rs', lines 83:0-94:1
+    Visibility: public -/
+structure prf.PrfProvider (Self : Type _) (Self_Clause0_Hash : Type _)
+  (Self_Clause0_RecordKey : Type _) (Self_Clause0_Ecdh : Type _)
+  (Self_Clause0_Kem : Type _) where
+  providerProviderInst : provider.Provider Self Self_Clause0_Hash
+    Self_Clause0_RecordKey Self_Clause0_Ecdh Self_Clause0_Kem
+
 /-- [tls_client::roots::applied::Applied]
     Source: 'src/roots/applied.rs', lines 4:0-8:1
     Visibility: public -/
@@ -962,5 +971,39 @@ structure verify.WebPkiVerifier where
 structure verify.Either (A : Type _) (B : Type _) where
   first : A
   second : B
+
+/-- [tls_client::versions::Mode]
+    Source: 'src/versions.rs', lines 18:0-21:1 -/
+@[discriminant isize]
+inductive versions.Mode (T : Type _) (D : Type _) where
+| Tls13 : T → versions.Mode T D
+| Dual : D → versions.Mode T D
+
+/-- [tls_client::versions::Client]
+    Source: 'src/versions.rs', lines 14:0-16:1
+    Visibility: public -/
+structure versions.Client (P : Type _) (V : Type _) (Clause0_Hash : Type _)
+  (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _)
+  where
+  mode : versions.Mode (client.Client P V Clause0_Hash Clause0_RecordKey
+    Clause0_Ecdh Clause0_Kem) (versions.dual.Dual P V Clause0_Hash
+    Clause0_RecordKey Clause0_Ecdh Clause0_Kem)
+
+/-- Trait declaration: [tls_client::versions::View]
+    Source: 'src/versions.rs', lines 23:0-36:1 -/
+structure versions.View (Self : Type _) where
+  output : Self → Result (Slice Std.U8)
+  status : Self → Result client.Status
+  is_connected : Self → Result Bool
+  peer_closed : Self → Result Bool
+  has_plaintext : Self → Result Bool
+  failure : Self → Result (Option error.Error)
+  version : Self → Result (Option Std.U16)
+  negotiated_group : Self → Result (Option group.NamedGroup)
+  cipher_suite : Self → Result (Option suite.CipherSuite)
+  suite_code : Self → Result (Option Std.U16)
+  alpn_protocol : Self → Result (Option (Slice Std.U8))
+  «export» : Self → Slice Std.U8 → Slice Std.U8 → Slice Std.U8 →
+    Result ((core.result.Result Unit error.Error) × (Slice Std.U8))
 
 end tls_client
