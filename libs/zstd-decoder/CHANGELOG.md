@@ -5,6 +5,7 @@
 ### Fixed
 
 - On a target with 32-bit pointers, a frame of 512 MiB or more is `Error::Invalid`. Its bit positions wrapped, so the decoder could read the wrong bytes.
+- On a target with 32-bit pointers, `decode` no longer panics when the output is within 128 KiB of `isize::MAX` and a block holds more literals than there is room for. It returns `Error::Longer`.
 - `decode` no longer panics on an FSE table whose states all hold symbols of less than one state. It builds the table as libzstd does, and refuses such a frame only where libzstd does.
 
 ### Changed

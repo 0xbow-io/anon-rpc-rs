@@ -619,6 +619,7 @@ impl<'a> Blocks<'a> {
         literals: Literals<'_>,
         tables: &Tables,
     ) -> Result<()> {
+        self.room(literals.count())?;
         let Tables { entries } = tables;
         let limit = self.len.min(self.at + self.block_max);
         let out = &mut self.out.room()[..limit + 2 * SLACK];
