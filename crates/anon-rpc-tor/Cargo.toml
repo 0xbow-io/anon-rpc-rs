@@ -29,18 +29,18 @@ sim = []
 fuzz = []
 
 [dependencies]
-ed25519 = { package = "provisional-ed25519", path = "../../libs/ecc/crates/ed25519", default-features = false }
-rsa-verify = { path = "../../libs/rsa/crates/rsa-verify", default-features = false }
-sha2-hmac = { path = "../../libs/sha2/crates/sha2-hmac", default-features = false }
-sha1 = { package = "sha1-digest", path = "../../libs/sha1/crates/sha1" }
-x25519 = { package = "provisional-x25519", path = "../../libs/ecc/crates/x25519", default-features = false }
-keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac", default-features = false }
-ct-choice = { path = "../../libs/ct/crates/choice" }
-ct-wipe = { path = "../../libs/ct/crates/wipe", default-features = false }
-ct-base64 = { path = "../../libs/ct/crates/base64", default-features = false, features = ["alloc"] }
-x509-verify = { path = "../../libs/x509/crates/x509-verify", default-features = false }
-tls-client = { path = "../../libs/tls/crates/tls-client", default-features = false }
-aes-gcm = { package = "provisional-aes-gcm", path = "../../libs/aead/crates/aes-gcm", default-features = false }
-curve25519 = { package = "ecc-25519", path = "../../libs/ecc/crates/curve25519" }
-inflate-decoder = { path = "../../libs/inflate" }
-zstd-decoder = { path = "../../libs/zstd-decoder" }
+ed25519 = { package = "provisional-ed25519", path = "../../libs/ecc/crates/ed25519", version = "0.1.0-alpha.0", default-features = false }
+rsa-verify = { path = "../../libs/rsa/crates/rsa-verify", version = "0.1.0-alpha.0", default-features = false }
+sha2-hmac = { path = "../../libs/sha2/crates/sha2-hmac", version = "0.1.0-alpha.0", default-features = false }
+sha1 = { package = "sha1-digest", path = "../../libs/sha1/crates/sha1", version = "0.1.0-alpha.0" }
+x25519 = { package = "provisional-x25519", path = "../../libs/ecc/crates/x25519", version = "0.1.0-alpha.0", default-features = false }
+keccak-kmac = { path = "../../libs/keccak/crates/keccak-kmac", version = "0.1.0-alpha.0", default-features = false }
+ct-choice = { path = "../../libs/ct/crates/choice", version = "0.1.0-alpha.0" }
+ct-wipe = { path = "../../libs/ct/crates/wipe", version = "0.1.0-alpha.0", default-features = false }
+ct-base64 = { path = "../../libs/ct/crates/base64", version = "0.1.0-alpha.0", default-features = false, features = ["alloc"] }
+x509-verify = { path = "../../libs/x509/crates/x509-verify", version = "0.1.0-alpha.0", default-features = false }
+tls-client = { path = "../../libs/tls/crates/tls-client", version = "0.1.0-alpha.0", default-features = false }
+aes-gcm = { package = "provisional-aes-gcm", path = "../../libs/aead/crates/aes-gcm", version = "0.1.0-alpha.0", default-features = false }
+curve25519 = { package = "ecc-25519", path = "../../libs/ecc/crates/curve25519", version = "0.1.0-alpha.0" }
+inflate-decoder = { path = "../../libs/inflate", version = "0.1.0-alpha.0" }
+zstd-decoder = { path = "../../libs/zstd-decoder", version = "0.1.0-beta.1" }

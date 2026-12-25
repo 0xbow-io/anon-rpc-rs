@@ -5,6 +5,7 @@
 - `cargo xtask generate [--check]` writes every generated file, copied file, licence copy and synced version, or reports each one that differs.
 - `cargo xtask audit [--report <path> --state <path> [--pinned-actions]]` checks the lockfiles against the advisory databases, and `cargo xtask audit message <event> <issue-url> <state>` prints the Slack message for a change to the tracking issue.
 - `cargo xtask hygiene` runs the static checks on the repository's Rust code.
+- `cargo xtask package [--allow-dirty]` packages and verifies `anon-rpc` with every local crate it builds on, without uploading anything.
 
 ## Generated files
 
@@ -25,6 +26,10 @@
 - Each package's copy of the licence, and the `linguist-generated` lines of `.gitattributes`.
 
 A copy can be the source of a bundle built in the same pass, so a pass that writes anything is followed by another, up to `GENERATE_PASSES_MAX` passes.
+
+## Packaging
+
+The crates under `anon-rpc` are unpublished and mostly `publish = false`, so `cargo package -p anon-rpc` alone can't resolve them, and cargo packages several crates against each other only when they may go to the same registry. `cargo xtask package` reads `cargo metadata`, takes the crates that `anon-rpc` builds on through normal and build dependencies, and packages each with `cargo package --locked` in dependency order. Each `.crate` is unpacked into `target/package-set`, a directory source that replaces crates.io for the next crate's `cargo package`, so each crate verifies against the packaged form of the ones before it. A dev-dependency that carries a version orders the crates too, so a dev-dependency that would close a cycle carries none and cargo leaves it out of the package. Every path dependency of these crates carries the version of the crate it names; `cargo xtask generate` keeps the versions of the release crates' dependencies in `crates/anon-rpc` and `crates/anon-rpc-tor-native` at the workspace version.
 
 ## Dependency audit
 

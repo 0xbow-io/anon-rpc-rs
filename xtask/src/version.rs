@@ -26,6 +26,8 @@ pub const MANIFESTS: &[&str] = &[
 ];
 
 pub const CARGO_FILES: &[&str] = &[
+    "crates/anon-rpc/Cargo.toml",
+    "crates/anon-rpc-tor-native/Cargo.toml",
     "crates/anon-rpc-alloy/Cargo.lock",
     "crates/anon-rpc-alloy/Cargo.toml",
     "crates/anon-rpc-specifier/bench/Cargo.lock",
@@ -60,6 +62,11 @@ pub const DOCS: &[&str] = &[
     "packages/node/README.md",
     "packages/react-native/README.md",
     "packages/swift/README.md",
+];
+
+const PACKAGED_DEPENDENTS: &[&str] = &[
+    "crates/anon-rpc/Cargo.toml",
+    "crates/anon-rpc-tor-native/Cargo.toml",
 ];
 
 const RELEASE_CRATES: &[&str] = &[
@@ -147,6 +154,14 @@ fn rewrite_cargo(path: &str, contents: &str, version: &str) -> Result<String, St
             out.push_str(ending);
             replaced += 1;
             in_package = false;
+        } else if let Some(synced) = PACKAGED_DEPENDENTS
+            .contains(&path)
+            .then(|| dependency_synced(trimmed, version))
+            .flatten()
+        {
+            out.push_str(&synced);
+            out.push_str(ending);
+            replaced += 1;
         } else {
             out.push_str(line);
         }
@@ -155,6 +170,16 @@ fn rewrite_cargo(path: &str, contents: &str, version: &str) -> Result<String, St
         return Err(format!("{path} declares no version"));
     }
     Ok(out)
+}
+
+fn dependency_synced(line: &str, version: &str) -> Option<String> {
+    let (name, table) = line.split_once(" = {")?;
+    if !RELEASE_CRATES.contains(&name) {
+        return None;
+    }
+    let (before, rest) = table.split_once("version = \"")?;
+    let (_, after) = rest.split_once('"')?;
+    Some(format!("{name} = {{{before}version = \"{version}\"{after}"))
 }
 
 fn rewrite_doc(path: &str, contents: &str, version: &str) -> Result<String, String> {
