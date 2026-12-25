@@ -199,9 +199,7 @@ impl WorkerPool {
     {
         let channels = actor::spawn(Arc::new(start), options, net)?;
         Ok(WorkerPool {
-            handle: Arc::new(PoolHandle {
-                channels,
-            }),
+            handle: Arc::new(PoolHandle { channels }),
         })
     }
 
