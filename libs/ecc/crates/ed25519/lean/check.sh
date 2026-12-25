@@ -44,7 +44,10 @@ readonly RELATIVE_SOURCES=true
 # The 32-bit ARM extraction (Android's armv7): the same code over ecc-25519's 32-bit ARM extraction
 # and sha2-hmac's, with wasm32's declarations shared with the host. Charon's toolchain has no
 # rust-std for the target, so cargo builds core and alloc from its rust-src.
-readonly EXTRACTIONS=(Wasm32 Simd128 Armv7)
+# The x86_64 extraction: the host's code but for ecc-field's DIT guard, which does nothing there as
+# on the host, and sha2-hmac's x86_64 SHA-512. Ed25519/X86/Proofs/Carried.lean proves each of its
+# functions equal to the host's with sha2-hmac's `carry`.
+readonly EXTRACTIONS=(Wasm32 Simd128 Armv7 X86)
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_NAMESPACE=ed25519.wasm32
 readonly Wasm32_START_FROM=("${START_FROM[@]}")
@@ -113,5 +116,12 @@ readonly Armv7_CHARON_ARGS=("${CHARON_ARGS[@]}")
 readonly Armv7_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
 readonly Armv7_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
 readonly Armv7_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
+readonly X86_TARGET=x86_64-apple-darwin
+readonly X86_NAMESPACE=ed25519.x86
+readonly X86_START_FROM=("${START_FROM[@]}")
+readonly X86_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly X86_HOST_TYPES=("${Simd128_HOST_TYPES[@]}")
+readonly X86_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
+readonly X86_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
 
 lean_check "$@"
