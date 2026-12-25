@@ -3,6 +3,7 @@ use aes_gcm::ctr::Aes128Ctr;
 use aes_gcm::polyval::{Polyval, PolyvalBlock};
 use ct_choice::CtEq;
 use ct_wipe::Wipe;
+use ecc_field::dit;
 
 use crate::cell::CELL_BODY_LEN;
 use crate::crypt::{BINDING_LEN, Body};
@@ -42,20 +43,28 @@ pub struct Decrypt(Aes128Dec);
 
 impl EtDirection for Encrypt {
     fn keyed(key: &[u8; AES_KEY_LEN]) -> Self {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         Self(Aes128Enc::new(key))
     }
 
     fn apply(&self, block: &mut Block) {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         self.0.encrypt(block);
     }
 }
 
 impl EtDirection for Decrypt {
     fn keyed(key: &[u8; AES_KEY_LEN]) -> Self {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         Self(Aes128Dec::new(key))
     }
 
     fn apply(&self, block: &mut Block) {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         self.0.decrypt(block);
     }
 }
@@ -83,6 +92,7 @@ pub struct Et<D> {
 
 impl<D: EtDirection> Et<D> {
     pub fn new(keys: &[u8; CGO_HALF_KEY_LEN]) -> Self {
+        let _dit = dit::Guard::set();
         let (kb, ku) = halves(keys);
         Self {
             kb: D::keyed(kb),
@@ -91,6 +101,8 @@ impl<D: EtDirection> Et<D> {
     }
 
     fn tweak_hash(&self, tag: &Block, ad: u8, payload: &Payload) -> Block {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         let mut blocks = [[0u8; CGO_BLOCK_LEN]; TWEAK_BLOCKS];
         let flat = blocks.as_flattened_mut();
         if let Some((head, rest)) = flat.split_first_chunk_mut::<CGO_TAG_LEN>() {
@@ -108,6 +120,7 @@ impl<D: EtDirection> Et<D> {
     }
 
     pub fn apply(&self, tag: &Block, ad: u8, payload: &Payload, block: &mut Block) {
+        let _dit = dit::Guard::set();
         let mut mask = self.tweak_hash(tag, ad, payload);
         xor_block(block, &mask);
         self.kb.apply(block);
@@ -123,6 +136,7 @@ pub struct Prf {
 
 impl Prf {
     pub fn new(keys: &[u8; CGO_HALF_KEY_LEN]) -> Self {
+        let _dit = dit::Guard::set();
         let (k, b) = halves(keys);
         Self {
             k: Aes128Ctr::new(k, &ZERO_IV),
@@ -131,6 +145,8 @@ impl Prf {
     }
 
     fn restart(&mut self, tweak: &Block, offset: u128) {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         let mut iv = self.b.hash_one(tweak);
         if let Some(last) = iv.last_mut() {
             *last &= PRF_IV_MASK;
@@ -142,11 +158,13 @@ impl Prf {
     }
 
     pub fn xor_payload(&mut self, tweak: &Block, payload: &mut Payload) {
+        let _dit = dit::Guard::set();
         self.restart(tweak, 0);
         self.k.apply(payload);
     }
 
     pub fn update_stream(&mut self, tweak: &Block) -> [u8; CGO_STATE_LEN] {
+        let _dit = dit::Guard::set();
         let mut stream = [0u8; CGO_STATE_LEN];
         self.restart(tweak, PRF_UPDATE_BLOCKS);
         self.k.apply(&mut stream);
@@ -170,6 +188,7 @@ fn split_keys(keys: &[u8; CGO_KEY_LEN]) -> (&[u8; CGO_HALF_KEY_LEN], &[u8; CGO_H
 
 impl<D: EtDirection> Uiv<D> {
     pub fn new(keys: &[u8; CGO_KEY_LEN]) -> Self {
+        let _dit = dit::Guard::set();
         let (j, s) = split_keys(keys);
         Self {
             j: Et::new(j),
@@ -178,6 +197,7 @@ impl<D: EtDirection> Uiv<D> {
     }
 
     pub fn update(&mut self, nonce: &mut Block) {
+        let _dit = dit::Guard::set();
         let mut seed = self.s.update_stream(nonce);
         let (keys, next) = split_seed(&seed);
         *self = Self::new(keys);
@@ -192,6 +212,7 @@ fn split_seed(seed: &[u8; CGO_STATE_LEN]) -> (&[u8; CGO_KEY_LEN], &Block) {
 
 impl Uiv<Encrypt> {
     pub fn encrypt(&mut self, tag: &Block, ad: u8, body: &mut Body) {
+        let _dit = dit::Guard::set();
         let split = split_body(body);
         assert!(split.is_some(), "a body is a tag and a payload");
         if let Some((left, right)) = split {
@@ -203,6 +224,7 @@ impl Uiv<Encrypt> {
 
 impl Uiv<Decrypt> {
     pub fn decrypt(&mut self, tag: &Block, ad: u8, body: &mut Body) {
+        let _dit = dit::Guard::set();
         let split = split_body(body);
         assert!(split.is_some(), "a body is a tag and a payload");
         if let Some((left, right)) = split {
@@ -224,6 +246,7 @@ impl<D: EtDirection> CgoState<D> {
     }
 
     pub fn resume(seed: &[u8; CGO_STATE_LEN], tag: &Block) -> Self {
+        let _dit = dit::Guard::set();
         let (keys, nonce) = split_seed(seed);
         Self {
             uiv: Uiv::new(keys),
@@ -274,6 +297,7 @@ pub struct CgoLayer {
 
 impl CgoLayer {
     pub fn new(material: &[u8; CGO_MATERIAL_LEN]) -> (Self, [u8; BINDING_LEN]) {
+        let _dit = dit::Guard::set();
         let (forward, backward, binding) = split_material(material);
         let layer = Self {
             forward: CgoState::new(forward),
@@ -287,6 +311,7 @@ impl CgoLayer {
     }
 
     pub fn originate(&mut self, ad: u8, body: &mut Body) -> CgoTag {
+        let _dit = dit::Guard::set();
         set_first_block(body, &self.forward.nonce);
         self.encrypt_outbound(ad, body);
         let state = &mut self.forward;
@@ -295,6 +320,7 @@ impl CgoLayer {
     }
 
     pub fn encrypt_outbound(&mut self, ad: u8, body: &mut Body) {
+        let _dit = dit::Guard::set();
         let state = &mut self.forward;
         let next = first_block(body);
         state.uiv.decrypt(&state.tag, ad, body);
@@ -302,6 +328,7 @@ impl CgoLayer {
     }
 
     pub fn decrypt_inbound(&mut self, ad: u8, body: &mut Body) -> Option<CgoTag> {
+        let _dit = dit::Guard::set();
         let state = &mut self.backward;
         let mut arrived = first_block(body);
         state.uiv.decrypt(&state.tag, ad, body);
@@ -325,6 +352,7 @@ pub struct CgoRelayLayer {
 
 impl CgoRelayLayer {
     pub fn new(material: &[u8; CGO_MATERIAL_LEN]) -> (Self, [u8; BINDING_LEN]) {
+        let _dit = dit::Guard::set();
         let (forward, backward, binding) = split_material(material);
         let layer = Self {
             forward: CgoState::new(forward),
@@ -338,6 +366,7 @@ impl CgoRelayLayer {
     }
 
     pub fn decrypt_outbound(&mut self, ad: u8, body: &mut Body) -> Option<CgoTag> {
+        let _dit = dit::Guard::set();
         let state = &mut self.forward;
         let arrived = first_block(body);
         state.uiv.encrypt(&state.tag, ad, body);
@@ -350,6 +379,7 @@ impl CgoRelayLayer {
     }
 
     pub fn originate(&mut self, ad: u8, body: &mut Body) -> CgoTag {
+        let _dit = dit::Guard::set();
         set_first_block(body, &self.backward.nonce);
         self.encrypt_inbound(ad, body);
         let state = &mut self.backward;
@@ -359,6 +389,7 @@ impl CgoRelayLayer {
     }
 
     pub fn encrypt_inbound(&mut self, ad: u8, body: &mut Body) {
+        let _dit = dit::Guard::set();
         let state = &mut self.backward;
         state.uiv.encrypt(&state.tag, ad, body);
         state.tag = first_block(body);

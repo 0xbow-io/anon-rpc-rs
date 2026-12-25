@@ -101,6 +101,10 @@ Over TLS 1.2 the client runs the `tls12` states that `LinkClient` runs, with the
 cd libs/tls/fuzz && cargo run --release --example probe12 -- --p256 < probe12-hosts.txt
 ```
 
+## Data-independent timing
+
+On aarch64 CPUs with `FEAT_DIT`, `Client` and `LinkClient` set PSTATE.DIT, through `ecc_field::dit::Guard`, for each call that handles a secret: construction, `input`, `read`, `write`, `export`, `release_buffers` and `close`. Arm guarantees data-independent timing for the instructions it lists only while DIT is on, and the AEAD, hash and key-exchange code runs on secrets. Each guard restores the caller's mode before the call returns, so DIT never stays set in the caller's code or across an `await` of `tls-stream`. Calls that only read state, such as `output` and `status`, don't set it. The TLS 1.2 record and handshake functions, the two-version hello and the link hello assert that DIT is set where the CPU has it, which costs one register read per record. The extracted TLS 1.3 modules don't, so that the extraction stays unchanged. The browser has no DIT, so the browser worker's TLS isn't covered.
+
 ## Specifications
 
 Each module of `tls-client` names the parts of the specifications it implements. Section numbers without an RFC are RFC 9846's.

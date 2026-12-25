@@ -1,5 +1,6 @@
 use aes_gcm::ctr::Aes128Ctr;
 use ct_choice::CtEq;
+use ecc_field::dit;
 
 use crate::cell::CELL_BODY_LEN;
 use crate::cgo::{CGO_TAG_LEN, CgoLayer};
@@ -140,6 +141,8 @@ enum LayerMut<'a> {
 
 impl LayerMut<'_> {
     fn originate(self, ad: u8, body: &mut Body) -> SendmeTag {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         match self {
             Self::Tor1(layer) => {
                 let tag = layer.forward.set_digest(body);
@@ -151,6 +154,8 @@ impl LayerMut<'_> {
     }
 
     fn unwrap(self, ad: u8, body: &mut Body) -> Option<SendmeTag> {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         match self {
             Self::Tor1(layer) => {
                 layer.backward.cipher.apply(body);
@@ -277,6 +282,7 @@ impl ClientCrypt {
         ad: u8,
         body: &mut Body,
     ) -> Result<SendmeTag, CryptError> {
+        let _dit = dit::Guard::set();
         let relay_hops = self.relay_hops();
         let (tag, below) = if let Some(target) = self.layer_mut(hop) {
             (target.originate(ad, body), hop)
@@ -318,6 +324,7 @@ impl ClientCrypt {
     }
 
     pub fn decrypt(&mut self, ad: u8, body: &mut Body) -> Option<(usize, SendmeTag)> {
+        let _dit = dit::Guard::set();
         let relay_hops = self.relay_hops();
         let mut cgo_index = 0;
         let mut tor1_index = 0;

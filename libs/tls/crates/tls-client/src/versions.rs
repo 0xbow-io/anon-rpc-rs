@@ -27,6 +27,7 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> Client<'c, P, V> {
         server: ServerName<'_>,
         cached: Option<NamedGroup>,
     ) -> Result<Self, Error> {
+        let _dit = ecc_field::dit::Guard::set();
         Ok(Self {
             mode: Mode::Dual(Dual::new(provider, config, server, cached)?),
         })
@@ -40,6 +41,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
         server: ServerName<'_>,
         cached: Option<NamedGroup>,
     ) -> Result<Self, Error> {
+        let _dit = ecc_field::dit::Guard::set();
         Ok(Self {
             mode: Mode::Tls13(proven::Client::new(provider, config, server, cached)?),
         })
@@ -130,6 +132,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
     }
 
     pub fn export(&self, label: &[u8], context: &[u8], out: &mut [u8]) -> Result<(), Error> {
+        let _dit = ecc_field::dit::Guard::set();
         match &self.mode {
             Mode::Tls13(c) => c.export(label, context, out),
             Mode::Dual(d) => d.export(label, context, out),
@@ -137,6 +140,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
     }
 
     pub fn input(&mut self, data: &[u8]) -> Result<usize, Error> {
+        let _dit = ecc_field::dit::Guard::set();
         match &mut self.mode {
             Mode::Tls13(c) => c.input(data),
             Mode::Dual(d) => d.input(data),
@@ -144,6 +148,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
     }
 
     pub fn read(&mut self, out: &mut [u8]) -> Result<usize, Error> {
+        let _dit = ecc_field::dit::Guard::set();
         match &mut self.mode {
             Mode::Tls13(c) => c.read(out),
             Mode::Dual(d) => d.read(out),
@@ -151,6 +156,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
     }
 
     pub fn write(&mut self, data: &[u8]) -> Result<usize, Error> {
+        let _dit = ecc_field::dit::Guard::set();
         match &mut self.mode {
             Mode::Tls13(c) => c.write(data),
             Mode::Dual(d) => d.write(data),
@@ -158,6 +164,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
     }
 
     pub fn release_buffers(&mut self) {
+        let _dit = ecc_field::dit::Guard::set();
         match &mut self.mode {
             Mode::Tls13(c) => c.release_buffers(),
             Mode::Dual(d) => d.release_buffers(),
@@ -165,6 +172,7 @@ impl<'c, P: Provider, V: Authenticator<P>> Client<'c, P, V> {
     }
 
     pub fn close(&mut self) {
+        let _dit = ecc_field::dit::Guard::set();
         match &mut self.mode {
             Mode::Tls13(c) => c.close(),
             Mode::Dual(d) => d.close(),

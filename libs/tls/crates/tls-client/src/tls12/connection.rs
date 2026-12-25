@@ -156,6 +156,7 @@ impl<P: Provider> Connection12<P> {
     }
 
     fn seal(&mut self, t: ContentType, content: &[u8]) -> Result<(), Error> {
+        assert!(ecc_field::dit::holds());
         let Some(w) = &mut self.write else {
             return Err(Error::Closed);
         };
@@ -341,6 +342,7 @@ impl<P: PrfProvider> Connection12<P> {
     }
 
     fn open(&mut self) -> Result<(ContentType, usize, usize), Error> {
+        assert!(ecc_field::dit::holds());
         let h = Header::read(&self.rx);
         let ccs = h.content_type == ContentType::ChangeCipherSpec.code();
         match &mut self.read {
@@ -497,6 +499,7 @@ impl<P: PrfProvider> Connection12<P> {
         state: State12<P>,
         msg: &[u8],
     ) -> Result<State12<P>, Error> {
+        assert!(ecc_field::dit::holds());
         let t = msg.first().copied().unwrap_or_default();
         let p = env.p;
         match (state, t) {

@@ -1,6 +1,7 @@
 use alloc::vec::Vec;
 
 use ct_choice::CtEq;
+use ecc_field::dit;
 use keccak_kmac::{Sha3_256, Shake256, Shake256Reader};
 use x25519::{is_contributory, x25519, x25519_base};
 
@@ -50,6 +51,7 @@ pub struct HsNtorSent {
 }
 
 pub fn hs_mac(key: &[u8], parts: &[&[u8]]) -> [u8; MAC_LEN] {
+    let _dit = dit::Guard::set();
     let mut hash = Sha3_256::new();
     hash.update(&u64::try_from(key.len()).unwrap_or(u64::MAX).to_be_bytes());
     hash.update(key);
@@ -65,6 +67,7 @@ pub fn padded_len(header_len: usize) -> usize {
 
 impl HsNtorClient {
     pub fn start(service: ServiceKeys, entropy: [u8; KEY_LEN]) -> Self {
+        let _dit = dit::Guard::set();
         let public = x25519_base(&entropy);
         Self {
             service,
@@ -78,6 +81,8 @@ impl HsNtorClient {
     }
 
     fn intro_keys(&self) -> ([u8; KEY_LEN], [u8; MAC_LEN]) {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         let mut shared_b = x25519(&self.secret, &self.service.enc_key);
         let mut kdf = Shake256::new();
         kdf.update(&shared_b);
@@ -98,6 +103,7 @@ impl HsNtorClient {
     }
 
     pub fn encrypt(self, header: &[u8], plaintext: &[u8], out: &mut Vec<u8>) -> HsNtorSent {
+        let _dit = dit::Guard::set();
         let (mut enc_key, mut mac_key) = self.intro_keys();
         let start = out.len();
         out.extend_from_slice(&self.public);
@@ -116,6 +122,7 @@ impl HsNtorClient {
 
 impl HsNtorSent {
     pub fn finish(self, handshake_info: &[u8]) -> Result<Shake256Reader, NtorError> {
+        let _dit = dit::Guard::set();
         let client = &self.client;
         let mut reader = Reader::new(handshake_info);
         let server_key = reader
@@ -166,6 +173,8 @@ impl HsNtorSent {
 }
 
 fn mac_over(key_parts: &[&[u8]], message: &[u8]) -> [u8; MAC_LEN] {
+    #[cfg(feature = "sim")]
+    assert!(dit::holds());
     let key_len: usize = key_parts.iter().map(|part| part.len()).sum();
     let mut hash = Sha3_256::new();
     hash.update(&u64::try_from(key_len).unwrap_or(u64::MAX).to_be_bytes());
