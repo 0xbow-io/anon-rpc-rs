@@ -118,16 +118,16 @@ jobs:
         entry: [channel, inflate-decoder, inflate-decoder-portable]
     env:
       ENTRY: ${{ matrix.entry }}
+      # verification.sh's default, which a run elsewhere can override.
+      MIRI_TOOLCHAIN: nightly-2026-09-17
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # The nightly verification.sh names, with Miri.
       - run: |
-          toolchain=$(sed -n 's/^readonly MIRI_TOOLCHAIN=//p' .github/workflows/verification.sh)
-          rustup toolchain install "$toolchain" --profile minimal --component miri,rust-src
-          cargo "+$toolchain" miri setup
+          rustup toolchain install "$MIRI_TOOLCHAIN" --profile minimal --component miri,rust-src
+          cargo "+$MIRI_TOOLCHAIN" miri setup
 
       - run: .github/workflows/verification.sh miri "$ENTRY"
 

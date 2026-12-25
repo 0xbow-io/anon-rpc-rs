@@ -16,7 +16,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-readonly MIRI_TOOLCHAIN=nightly-2026-09-17
+readonly MIRI_TOOLCHAIN=${MIRI_TOOLCHAIN:-nightly-2026-09-17}
 
 unknown() {
   echo "verification.sh: no $1 entry '$2'" >&2
