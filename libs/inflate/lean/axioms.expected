@@ -1,4 +1,10 @@
-axiom-audit: 2141 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 2826 declarations, none beyond propext, Classical.choice, Quot.sound
 'inflate_decoder.decompress' depends on axioms: [propext, Classical.choice, Quot.sound]
 'inflate_decoder.portable_rfc1950' depends on axioms: [propext, Classical.choice, Quot.sound]
 'inflate_decoder.adler32_rfc1950' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.portable_rfc1952' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.portable_rfc1952_from' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.crc32_rfc1952' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.tables_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.skip_tables_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.skip_wide_tables_ok' depends on axioms: [propext, Classical.choice, Quot.sound]

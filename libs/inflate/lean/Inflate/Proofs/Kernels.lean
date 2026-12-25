@@ -6,7 +6,8 @@ axioms. Each says what the portable code needs from its kernel:
 - `adler32(check, bytes)` returns a count no greater than the bytes' length, and the check after
   that many leading bytes, from a check whose two sums are reduced;
 - `crc32(register, bytes)` returns whether it ran and, when it did, the register after all the
-  bytes, the register being RFC 1952's before its final inversion.
+  bytes, the register being RFC 1952's before its final inversion; when it declines it leaves the
+  register as it was, returning `false` before it writes.
 -/
 import Inflate.Proofs.Adler32Math
 import Inflate.Checksum
@@ -32,11 +33,12 @@ def Adler32Kernel : Prop :=
       r.1.val ≤ bytes.length ∧
         r.2.val = pack ((nats (bytes.val.take r.1.val)).foldl adlerStep (unpack check.val)) ⦄
 
-/-- The NEON CRC-32 kernel either declines, or runs over all the bytes and returns the register
-after them. -/
+/-- The NEON CRC-32 kernel either declines and leaves the register as it was, or runs over all
+the bytes and returns the register after them. -/
 def Crc32Kernel : Prop :=
   ∀ (register : Std.U32) (bytes : Slice Std.U8),
     arch.aarch64.crc32 register bytes ⦃ r =>
-      r.1 = true → r.2.val = crcRegister register.val (nats bytes.val) ⦄
+      (r.1 = true → r.2.val = crcRegister register.val (nats bytes.val)) ∧
+        (r.1 = false → r.2 = register) ⦄
 
 end inflate_decoder
