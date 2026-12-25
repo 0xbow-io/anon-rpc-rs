@@ -86,24 +86,36 @@ impl<const N: usize> Uhf<N> {
     }
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`i` stays below the length of the blocks it indexes, and `partial` has fewer than \
+              16 octets"
+)]
 fn ghash_padded(
     key: &Key,
     lead: &[[u8; POLYVAL_BLOCK_LEN]],
     rest: &[u8],
 ) -> [u8; POLYVAL_BLOCK_LEN] {
     let mut ghash = Ghash::new(key);
-    let mut reversed = [0u8; POLYVAL_BLOCK_LEN];
-    // Bound: one turn per lead block and per block of `rest`, the last one padded with zeros.
-    let lead = lead.as_flattened().chunks(POLYVAL_BLOCK_LEN);
-    for block in lead.chain(rest.chunks(POLYVAL_BLOCK_LEN)) {
-        reversed.fill(0);
-        if let Some(head) = reversed.get_mut(..block.len()) {
-            head.copy_from_slice(block);
-        }
-        reversed.reverse();
-        ghash.block(&reversed);
+    let mut i = 0;
+    // Bound: one turn per lead block.
+    while i < lead.len() {
+        ghash.reversed_block(&lead[i]);
+        i += 1;
     }
-    reversed.wipe();
+    let (blocks, partial) = rest.as_chunks::<POLYVAL_BLOCK_LEN>();
+    let mut i = 0;
+    // Bound: one turn per whole block of `rest`.
+    while i < blocks.len() {
+        ghash.reversed_block(&blocks[i]);
+        i += 1;
+    }
+    if !partial.is_empty() {
+        let mut last = [0u8; POLYVAL_BLOCK_LEN];
+        last[..partial.len()].copy_from_slice(partial);
+        ghash.reversed_block(&last);
+        last.wipe();
+    }
     let mut digest = ghash.finish();
     digest.reverse();
     digest

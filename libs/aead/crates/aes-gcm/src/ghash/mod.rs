@@ -131,6 +131,11 @@ impl<'k> Ghash<'k> {
         self.y = self.key.mul(self.y ^ u128::from_be_bytes(*block));
     }
 
+    #[inline]
+    pub(crate) fn reversed_block(&mut self, block: &[u8; 16]) {
+        self.y = self.key.mul(self.y ^ u128::from_le_bytes(*block));
+    }
+
     #[expect(
         clippy::indexing_slicing,
         reason = "`GhashHash.padded_spec` proves every index in bounds"

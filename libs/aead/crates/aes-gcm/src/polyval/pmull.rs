@@ -174,22 +174,33 @@ fn group(
 
 #[inline]
 #[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`i` stays below `N`, and `N` is at least 2, asserted"
+)]
 fn hash_pmull<const N: usize>(powers: &Powers<N>, lead: &[[u8; 16]], rest: &[u8]) -> [u8; 16] {
-    let factors: [uint64x2_t; N] = powers.0.each_ref().map(|power| load(power));
+    const { assert!(N >= 2) };
+    let mut factors = [vdupq_n_u64(0); N];
+    let mut i = 0;
+    // Bound: `N` factors.
+    while i < N {
+        factors[i] = load(&powers.0[i]);
+        i += 1;
+    }
     let (blocks, partial) = rest.as_chunks::<16>();
     let mut y = absorb(&factors, vdupq_n_u64(0), lead);
     y = absorb(&factors, y, blocks);
-    if let (Some(end), [p1, q1, ..], false) = (
-        rest.last_chunk::<16>(),
-        factors.as_slice(),
-        partial.is_empty(),
-    ) {
+    if let (Some(end), false) = (rest.last_chunk::<16>(), partial.is_empty()) {
         let offsets = vaddq_u8(
             vreinterpretq_u8_u64(load(&OFFSETS)),
             vdupq_n_u8(u8::try_from(16 - partial.len()).unwrap_or(0)),
         );
         let last = vqtbl1q_u8(vreinterpretq_u8_u64(load(end)), offsets);
-        y = product(&[(veorq_u64(vreinterpretq_u64_u8(last), y), *p1, *q1)]);
+        y = product(&[(
+            veorq_u64(vreinterpretq_u64_u8(last), y),
+            factors[0],
+            factors[1],
+        )]);
     } else if !partial.is_empty() {
         let mut last = [0u8; 16];
         if let Some(head) = last.get_mut(..partial.len()) {
@@ -203,34 +214,45 @@ fn hash_pmull<const N: usize>(powers: &Powers<N>, lead: &[[u8; 16]], rest: &[u8]
 
 #[inline]
 #[target_feature(enable = "aes")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`N` is at least 2, asserted, `i` stays below `blocks.len()`, and each arm of the \
+              match indexes below the length it matched"
+)]
 fn absorb<const N: usize>(
     factors: &[uint64x2_t; N],
     mut y: uint64x2_t,
     blocks: &[[u8; 16]],
 ) -> uint64x2_t {
+    const { assert!(N >= 2) };
     let Ok(all) = <&[uint64x2_t; 2 * AGGREGATE]>::try_from(factors.as_slice()) else {
-        let [p1, q1, ..] = factors.as_slice() else {
-            return y;
-        };
+        let (p1, q1) = (factors[0], factors[1]);
+        let mut i = 0;
         // Bound: one turn per block.
-        for block in blocks {
-            y = product(&[(veorq_u64(load(block), y), *p1, *q1)]);
+        while i < blocks.len() {
+            y = product(&[(veorq_u64(load(&blocks[i]), y), p1, q1)]);
+            i += 1;
         }
         return y;
     };
     let (groups, rest) = blocks.as_chunks::<AGGREGATE>();
+    let mut i = 0;
     // Bound: one turn per group of four blocks.
-    for four in groups {
-        y = group(all, y, four);
+    while i < groups.len() {
+        y = group(all, y, &groups[i]);
+        i += 1;
     }
     let [p1, q1, p2, q2, p3, q3, ..] = *all;
-    match rest {
-        [a] => product(&[(veorq_u64(load(a), y), p1, q1)]),
-        [a, b] => product(&[(veorq_u64(load(a), y), p2, q2), (load(b), p1, q1)]),
-        [a, b, c] => product(&[
-            (veorq_u64(load(a), y), p3, q3),
-            (load(b), p2, q2),
-            (load(c), p1, q1),
+    match rest.len() {
+        1 => product(&[(veorq_u64(load(&rest[0]), y), p1, q1)]),
+        2 => product(&[
+            (veorq_u64(load(&rest[0]), y), p2, q2),
+            (load(&rest[1]), p1, q1),
+        ]),
+        3 => product(&[
+            (veorq_u64(load(&rest[0]), y), p3, q3),
+            (load(&rest[1]), p2, q2),
+            (load(&rest[2]), p1, q1),
         ]),
         _ => y,
     }

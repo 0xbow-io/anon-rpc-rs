@@ -160,17 +160,25 @@ impl Inverse {
 fn decrypt_sliced(sliced: &[Slices; MAX_ROUND_KEYS], block: &mut [u8; BLOCK_LEN]) {
     let mut q = bitsliced::pack(&[*block, [0; BLOCK_LEN], [0; BLOCK_LEN], [0; BLOCK_LEN]]);
     inverse::decrypt(sliced, AES128_ROUNDS, &mut q);
-    let [first, mut rest @ ..] = bitsliced::unpack(&q);
+    let [first, second, third, fourth] = bitsliced::unpack(&q);
     *block = first;
+    let mut rest = [second, third, fourth];
     rest.wipe();
     q.wipe();
 }
 
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`i` stays below `AES128_ROUNDS + 1`, which is below `MAX_ROUND_KEYS`"
+)]
 fn first_keys<T: Copy + Default>(keys: &[T; MAX_ROUND_KEYS]) -> [T; AES128_ROUNDS + 1] {
     let mut kept = [T::default(); AES128_ROUNDS + 1];
-    for (slot, key) in kept.iter_mut().zip(keys) {
-        *slot = *key;
+    let mut i = 0;
+    // Bound: `AES128_ROUNDS + 1` round keys.
+    while i < AES128_ROUNDS + 1 {
+        kept[i] = keys[i];
+        i += 1;
     }
     kept
 }
