@@ -50,6 +50,8 @@ pub const EVENTS_MAX: u32 = 20_000;
 pub const GATEWAYS_SIM_MAX: u8 = 4;
 pub const CHUNK_LEN_MAX: usize = 1 << 17;
 pub const DELAY_MS_MAX: u64 = 400;
+pub const DEAD_ROUNDS: u64 = 2;
+pub const DEAD_REPORT_SLACK_MS: u64 = 20_000;
 pub const LAGGARD_MS_MAX: u64 = 60_000;
 const LAG_MARGIN_MS: u64 = DELAY_MS_MAX * 8;
 pub const USABLE_EVENTS_MAX: u32 = 2_000;
@@ -1397,19 +1399,13 @@ impl World<'_> {
             |index: usize| count_of(&self.used, index) - count_of(&self.archive_asks, index);
         let probes = 2;
         let rounds_max = probes * crate::driver::GATEWAY_ROUNDS_MAX;
-        let span_ms = match self.gateway_ms {
-            (Some(first_ms), Some(failed_ms)) => failed_ms - first_ms,
-            _ => u64::MAX,
-        };
-        let room = span_ms.saturating_add(crate::driver::RETRY_DELAY_MS_MIN)
-            <= crate::driver::GATEWAY_RETRY_MS_MAX;
         for (index, fault) in self.plan.gateways.iter().enumerate() {
             let asked = opens(index);
             if asked > rounds_max {
                 return Err(format!("gateway {index} was asked {asked} times"));
             }
             let transient = matches!(fault, Fault::Refuse | Fault::Silent | Fault::ResetMidway);
-            if transient && room && asked < 2 {
+            if transient && asked < 2 {
                 return Err(format!(
                     "gateway {index} failed in transit ({fault:?}) and was not asked again"
                 ));
@@ -1421,6 +1417,7 @@ impl World<'_> {
                 ));
             }
         }
+        self.check_dead_report()?;
         let attempt_ms = crate::driver::METADATA_TIMEOUT_MS + crate::driver::ARCHIVE_TIMEOUT_MS;
         let count = self.plan.gateways.len() as u64;
         let bound_ms =
@@ -1430,6 +1427,30 @@ impl World<'_> {
         {
             return Err(format!(
                 "the start failed {} ms after the first gateway open, past {bound_ms}",
+                failed_ms - first_ms
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_dead_report(&self) -> Result<(), String> {
+        let attempts_ms = self
+            .plan
+            .gateways
+            .iter()
+            .try_fold(0, |sum, fault| match fault {
+                Fault::Refuse => Some(sum + DELAY_MS_MAX),
+                Fault::Silent => Some(sum + crate::driver::METADATA_TIMEOUT_MS),
+                _ => None,
+            });
+        let (Some(attempts_ms), (Some(first_ms), Some(failed_ms))) = (attempts_ms, self.gateway_ms)
+        else {
+            return Ok(());
+        };
+        let bound_ms = DEAD_ROUNDS * attempts_ms + DEAD_REPORT_SLACK_MS;
+        if failed_ms - first_ms > bound_ms {
+            return Err(format!(
+                "a start whose gateways are all dead failed {} ms after the first open, past {bound_ms}",
                 failed_ms - first_ms
             ));
         }

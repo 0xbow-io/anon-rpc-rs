@@ -183,11 +183,15 @@ refuses the stream, resets it, times out or ends a body short of its
 `content-length`, is tried again. Once every gateway has had its turn,
 the driver waits as Arti's `RetryDelay` does, from `RETRY_DELAY_MS_MIN`
 (1 s) up to three times the last wait, then tries the gateways that only
-failed in transit again. It starts no round past `GATEWAY_RETRY_MS_MAX`
-(60 s) after the first such failure, and no more than
-`GATEWAY_ROUNDS_MAX` (16) rounds, Arti's `request_timeout` and
-`request_max_retries` for a circuit. Then the start fails with
-`network-error`, "no gateway could bootstrap Tor". A retry fetches the
+failed in transit again. The second round always runs, so a short outage
+at start costs one round however long the first took. No later round
+starts past `GATEWAY_RETRY_MS_MAX` (15 s) after the first such failure,
+and no start runs more than `GATEWAY_ROUNDS_MAX` (16) rounds,
+`request_max_retries` for an Arti circuit. Then the start fails with
+`network-error`, "no gateway could bootstrap Tor". A gateway whose
+stream never opens fails after the worker's 15 s open limit, so one such
+gateway is reported after two rounds, about 31 to 33 s from the start.
+Arti's `request_timeout` of 60 s gave five rounds, about 85 s. A retry fetches the
 archive again from its start. A metadata exchange has
 `METADATA_TIMEOUT_MS` (30 s) and an archive download
 `ARCHIVE_TIMEOUT_MS` (180 s). A host timer can fire before its time, as a
@@ -514,9 +518,11 @@ metadata exchange, its first archive exchange or both, by a refused
 stream, a reset or a body cut short, where every other gateway fails
 fast; the start must still become usable. A start that fails with
 `network-error` must have asked again each gateway that failed in
-transit, when the bound left room for a second round. It must have
-asked a gateway that served a bad answer once a probe, any gateway at
-most `GATEWAY_ROUNDS_MAX` times a probe, and failed within the bound.
+transit. It must have asked a gateway that served a bad answer once a
+probe, any gateway at most `GATEWAY_ROUNDS_MAX` times a probe, and
+failed within the bound. When every gateway refuses or stays silent, the
+start must fail within `DEAD_ROUNDS` (2) of their attempts and
+`DEAD_REPORT_SLACK_MS` (20 s).
 The world sim fires one timer in four 1 ms early and one in sixteen up to 2 s early, so a driver that arms a timer
 once and drops it at an early tick waits on nothing.
 

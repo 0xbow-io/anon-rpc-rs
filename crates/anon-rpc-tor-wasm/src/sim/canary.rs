@@ -143,6 +143,10 @@ pub const CANARIES: &[Canary] = &[
         name: "wasm-hold-fails-newest",
         sentence: "Past the module's bound on held Tor bytes, the call that just received bytes fails, not the one that has held bytes longest.",
     },
+    Canary {
+        name: "wasm-gateway-second-round-late",
+        sentence: "A start whose first round of gateways outlasts the retry window never asks them a second time.",
+    },
 ];
 
 pub const PEER_CANARIES: &[Canary] = &[

@@ -20,7 +20,7 @@ use crate::provider::Provider;
 pub const ACTIONS_MAX: usize = anon_rpc_tor::client::OUTPUTS_MAX + 64;
 pub const METADATA_TIMEOUT_MS: u64 = 30_000;
 pub const ARCHIVE_TIMEOUT_MS: u64 = 180_000;
-pub const GATEWAY_RETRY_MS_MAX: u64 = 60_000;
+pub const GATEWAY_RETRY_MS_MAX: u64 = 15_000;
 pub const GATEWAY_ROUNDS_MAX: usize = 16;
 pub const RETRY_DELAY_MS_MIN: u64 = 1_000;
 const RETRY_DELAY_GROWTH: u64 = 3;
@@ -968,7 +968,8 @@ impl Driver {
         let low_ms = RETRY_DELAY_MS_MIN;
         let high_ms = (low_ms + 1).max(self.retry.delay_ms_last.saturating_mul(RETRY_DELAY_GROWTH));
         let delay_ms = low_ms + self.drbg.below(high_ms - low_ms).ok()?;
-        if self.now_ms.saturating_add(delay_ms) > first_failure_ms + GATEWAY_RETRY_MS_MAX {
+        let late = self.now_ms.saturating_add(delay_ms) > first_failure_ms + GATEWAY_RETRY_MS_MAX;
+        if late && (self.retry.rounds > 0 || sim_canary!("wasm-gateway-second-round-late")) {
             return None;
         }
         self.retry.delay_ms_last = delay_ms;
