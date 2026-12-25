@@ -983,14 +983,7 @@ impl Inflate {
         if self.pairs.useful() {
             return self.pairs_run(bytes, run);
         }
-        let rest = bytes.get_mut(run.to..);
-        assert!(
-            rest.is_some(),
-            "the run's stop leaves room for a literal run"
-        );
-        let Some(rest) = rest else {
-            return LITERAL_ENTRY;
-        };
+        let rest = &mut bytes[run.to..];
         let slots = rest.first_chunk_mut::<{ LITERALS_PER_REFILL as usize }>();
         assert!(
             slots.is_some(),
@@ -1017,12 +1010,12 @@ impl Inflate {
         }
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the run's stop leaves room for a pair run"
+    )]
     fn pairs_run(&self, bytes: &mut [u8], run: &mut Run) -> u32 {
-        let rest = bytes.get_mut(run.to..);
-        assert!(rest.is_some(), "the run's stop leaves room for a pair run");
-        let Some(rest) = rest else {
-            return LITERAL_ENTRY;
-        };
+        let rest = &mut bytes[run.to..];
         let slots = rest.first_chunk_mut::<PAIR_RUN_MAX_BYTES>();
         assert!(slots.is_some(), "the run's stop leaves room for a pair run");
         let Some(slots) = slots else {

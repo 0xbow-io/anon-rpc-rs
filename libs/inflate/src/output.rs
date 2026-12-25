@@ -29,7 +29,7 @@ impl Output<'_> {
         if self.bytes.len() < self.at + count + SLACK_BYTES {
             let ahead = (self.at - self.start).min(AHEAD_MAX_BYTES);
             let length = self.at + count + SLACK_BYTES + ahead;
-            self.bytes.resize(length.min(self.bytes.capacity()), 0);
+            self.bytes.resize(length.min(self.end), 0);
         }
     }
 
