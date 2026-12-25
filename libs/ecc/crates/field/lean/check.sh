@@ -27,7 +27,9 @@ readonly RELATIVE_SOURCES=true
 # with `mont`'s products as loops at every limb count and its squares and subtractions straight-line
 # at six limbs only. Charon's toolchain has no rust-std for the target, so cargo builds core and
 # alloc from its rust-src. Its namespace is `ecc_field.armv7`, and it shares the host's types.
-readonly EXTRACTIONS=(Wasm32 Armv7)
+# The i686 extraction (Android's 32-bit x86): the same cfgs as armv7, a 32-bit target that isn't
+# WebAssembly, so the same code under the namespace `ecc_field.i686`, built the same way.
+readonly EXTRACTIONS=(Wasm32 Armv7 I686)
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_START_FROM=("${START_FROM[@]}")
 readonly Wasm32_CHARON_ARGS=("${CHARON_ARGS[@]}")
@@ -42,6 +44,13 @@ readonly Armv7_CHARON_ARGS=("${CHARON_ARGS[@]}")
 readonly Armv7_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
 readonly Armv7_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
 readonly Armv7_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
+readonly I686_TARGET=i686-linux-android
+readonly I686_BUILD_STD=core,alloc
+readonly I686_START_FROM=("${START_FROM[@]}")
+readonly I686_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly I686_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
+readonly I686_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly I686_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
 
 # The four- and six-limb proofs follow mont4.rs and mont6.rs binding by binding, so they are
 # generated from the extraction and compared with it like Types.lean and Funs.lean.

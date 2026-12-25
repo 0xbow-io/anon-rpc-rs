@@ -12,6 +12,7 @@ import EccField.Proofs.Public
 import EccField.Proofs.WideVartime
 import EccField.Proofs.Wasm32
 import EccField.Proofs.Armv7
+import EccField.Proofs.I686
 import EccField.Pratt
 
 open Lean Elab Command
@@ -156,3 +157,35 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_field.armv7.CarryOver.wide_pow_vartime_spec
 #print axioms ecc_field.armv7.CarryOver.wide_mont_mul_spec
 #print axioms ecc_field.armv7.CarryOver.wide_mont_square_spec
+#print axioms ecc_field.i686.mul_spec
+#print axioms ecc_field.i686.square_spec
+#print axioms ecc_field.i686.sub_mod_spec
+#print axioms ecc_field.i686.CarryOver.new_spec
+#print axioms ecc_field.i686.CarryOver.fe_add_spec
+#print axioms ecc_field.i686.CarryOver.fe_double_spec
+#print axioms ecc_field.i686.CarryOver.fe_sub_spec
+#print axioms ecc_field.i686.CarryOver.fe_neg_spec
+#print axioms ecc_field.i686.CarryOver.fe_mul_spec
+#print axioms ecc_field.i686.CarryOver.fe_square_spec
+#print axioms ecc_field.i686.CarryOver.fe_pow_vartime_spec
+#print axioms ecc_field.i686.CarryOver.modulus4_invert_spec
+#print axioms ecc_field.i686.CarryOver.fe_invert_spec
+#print axioms ecc_field.i686.CarryOver.fe_select_spec
+#print axioms ecc_field.i686.CarryOver.fe_is_zero_spec
+#print axioms ecc_field.i686.CarryOver.fe_ct_eq_spec
+#print axioms ecc_field.i686.CarryOver.fe_eq_vartime_spec
+#print axioms ecc_field.i686.CarryOver.fe_is_odd_spec
+#print axioms ecc_field.i686.CarryOver.fe_from_canonical_spec
+#print axioms ecc_field.i686.CarryOver.fe_from_canonical_const_spec
+#print axioms ecc_field.i686.CarryOver.fe_from_limbs_reduced_spec
+#print axioms ecc_field.i686.CarryOver.fe_from_montgomery_form_spec
+#print axioms ecc_field.i686.CarryOver.fe_to_canonical_spec
+#print axioms ecc_field.i686.CarryOver.fe_from_be_bytes_spec
+#print axioms ecc_field.i686.CarryOver.fe_write_be_bytes_spec
+#print axioms ecc_field.i686.CarryOver.limbs_from_le_bytes_spec
+#print axioms ecc_field.i686.CarryOver.limbs_to_le_bytes_spec
+#print axioms ecc_field.i686.CarryOver.new_public_spec
+#print axioms ecc_field.i686.CarryOver.pow_public_spec
+#print axioms ecc_field.i686.CarryOver.wide_pow_vartime_spec
+#print axioms ecc_field.i686.CarryOver.wide_mont_mul_spec
+#print axioms ecc_field.i686.CarryOver.wide_mont_square_spec
