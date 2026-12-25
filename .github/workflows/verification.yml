@@ -1,0 +1,441 @@
+name: verification
+
+# The checks that ci.yml leaves out. Each pull request and push to main
+# replays the committed fuzz corpora and seeds and runs the loom models.
+# Once a week, and on demand, Miri, Kani, the Lean proofs, longer libFuzzer
+# runs and the x86_64 timing and listing runs follow. verification.sh holds
+# every command, so `.github/workflows/verification.sh <suite> <entry>`
+# repeats one entry anywhere.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 3 * * 0"
+  workflow_dispatch:
+    inputs:
+      fuzz-seconds:
+        description: Seconds of libFuzzer per target
+        default: "300"
+
+permissions:
+  contents: read
+
+# bash with pipefail, so a command piped through tee still fails its step.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The committed corpus of each cargo-fuzz workspace, and the seeded
+  # replays with their committed digests. A workspace with no replay
+  # example runs libFuzzer once over its corpus.
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace:
+          - crates/anon-rpc-specifier/fuzz
+          - crates/anon-rpc-tor/fuzz
+          - crates/anon-rpc-tor-wasm/fuzz
+          - crates/anon-rpc-wire/fuzz
+          - libs/aead/fuzz
+          - libs/ct/fuzz
+          - libs/ecc/fuzz
+          - libs/host-glue/fuzz
+          - libs/http-url/fuzz
+          - libs/http1/fuzz
+          - libs/http2/fuzz
+          - libs/inflate/fuzz
+          - libs/json/fuzz
+          - libs/keccak/fuzz
+          - libs/ml-dsa/fuzz
+          - libs/os-entropy/fuzz
+          - libs/rsa/fuzz
+          - libs/sha1/fuzz
+          - libs/sha2/fuzz
+          - libs/tls/fuzz
+          - libs/x509/fuzz
+          - libs/xwing-mlkem/fuzz
+          - libs/zstd-decoder/fuzz
+    env:
+      WORKSPACE: ${{ matrix.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
+        with:
+          tool: cargo-fuzz@0.13.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: ${{ matrix.workspace }}
+
+      - run: .github/workflows/verification.sh replay "$WORKSPACE"
+
+  loom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace:
+          - crates/anon-rpc-wire/loom
+          - libs/channel/loom
+    env:
+      WORKSPACE: ${{ matrix.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: ${{ matrix.workspace }}
+
+      - run: .github/workflows/verification.sh loom "$WORKSPACE"
+
+  # Miri and the aarch64 Kani harnesses run on an Apple silicon runner, the
+  # host every committed result came from: the NEON and kqueue paths are the
+  # ones they check.
+  miri:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: [channel, inflate-decoder, inflate-decoder-portable]
+    env:
+      ENTRY: ${{ matrix.entry }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The nightly verification.sh names, with Miri.
+      - run: |
+          toolchain=$(sed -n 's/^readonly MIRI_TOOLCHAIN=//p' .github/workflows/verification.sh)
+          rustup toolchain install "$toolchain" --profile minimal --component miri,rust-src
+          cargo "+$toolchain" miri setup
+
+      - run: .github/workflows/verification.sh miri "$ENTRY"
+
+  kani:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        entry:
+          - aead-bench
+          - anon-rpc-c-abi
+          - anon-rpc-tor-bench
+          - anon-rpc-tor-fuzz-path-bench
+          - anon-rpc-tor-sim-bench
+          - channel
+          - ct-bench
+          - ct-choice
+          - ct-hex
+          - ct-wipe
+          - ecc-bench
+          - ecc-field
+          - host-glue-bench
+          - host-glue-fuzz
+          - http1
+          - inflate-decoder
+          - inflate-decoder-bench
+          - keccak-kmac
+          - keccak-kmac-bench
+          - keccak-kmac-compare
+          - ml-dsa-verify-bench
+          - poll-loop
+          - provisional-aes-gcm
+          - provisional-chacha20-poly1305
+          - provisional-json
+          - provisional-node-api
+          - provisional-os-entropy
+          - provisional-wasm-abi
+          - rsa-bench-meter
+          - rsa-bench-meter-alone
+          - sha1-digest
+          - sha2-hmac
+          - sha2-hmac-bench
+          - tls-client-bench
+          - tls-client-fuzz
+          - tls-stream-bench
+          - x509-verify-bench
+          - zstd-decoder
+          - zstd-decoder-bench
+    env:
+      ENTRY: ${{ matrix.entry }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: |
+          cargo install --locked kani-verifier --version 0.68.0
+          cargo kani setup
+
+      - run: .github/workflows/verification.sh kani "$ENTRY"
+
+  # Kani 0.68.0 compiles only for its host, so the AES-NI, PCLMULQDQ,
+  # SHA-NI and AVX2 harnesses, the Linux getrandom harness and the epoll
+  # harness run here, on x86_64 Linux.
+  kani-x86:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        entry:
+          - ct-choice
+          - ct-wipe
+          - keccak-kmac
+          - poll-loop
+          - provisional-aes-gcm
+          - provisional-os-entropy
+          - sha2-hmac
+    env:
+      ENTRY: ${{ matrix.entry }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: |
+          cargo install --locked kani-verifier --version 0.68.0
+          cargo kani setup
+
+      - run: .github/workflows/verification.sh kani "$ENTRY"
+
+  # Every lean/check.sh under one directory. The committed extractions of
+  # the SIMD kernels and of the target-specific code are those an
+  # aarch64 macOS host writes, so the proofs run on Apple silicon.
+  lean:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        group:
+          - lean
+          - crates/anon-rpc-tor
+          - libs/aead
+          - libs/ct
+          - libs/ecc
+          - libs/http1
+          - libs/inflate
+          - libs/json
+          - libs/keccak
+          - libs/ml-dsa
+          - libs/os-entropy
+          - libs/rsa
+          - libs/sha1
+          - libs/sha2
+          - libs/tls
+          - libs/x509
+          - libs/xwing-mlkem
+          - libs/zstd-decoder
+    env:
+      GROUP: ${{ matrix.group }}
+      # The release lean/harness/check.sh requires, with its SHA-256.
+      AENEAS_RELEASE: nightly-2026.11.22-2e3d448
+      AENEAS_SHA256: 24be79bceea22376f68f12f7d00cf837dc15ffb6eba183a4d2c5d4b710d2d16f
+      ELAN_RELEASE: v4.5.0
+      ELAN_SHA256: 168e74a381e01c4d6d322f04dc72ab08fec416cbfb3aaa7805f209231f61acf6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # GNU realpath, which check.sh takes from Homebrew's coreutils.
+      - run: brew install coreutils
+
+      - name: Install elan
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL -o elan.tar.gz \
+            "https://github.com/leanprover/elan/releases/download/$ELAN_RELEASE/elan-aarch64-apple-darwin.tar.gz"
+          echo "$ELAN_SHA256  elan.tar.gz" | shasum -a 256 -c
+          tar -xzf elan.tar.gz
+          ./elan-init -y --no-modify-path --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          rm elan.tar.gz elan-init
+
+      - name: Install Aeneas and Charon
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL -o aeneas.tar.gz \
+            "https://github.com/AeneasVerif/aeneas/releases/download/$AENEAS_RELEASE/aeneas-macos-aarch64.tar.gz"
+          echo "$AENEAS_SHA256  aeneas.tar.gz" | shasum -a 256 -c
+          unpacked=$(mktemp -d)
+          tar -xzf aeneas.tar.gz -C "$unpacked"
+          binary=$(find "$unpacked" -name aeneas -type f -perm -u+x | head -1)
+          mkdir -p "$HOME/.local/share"
+          mv "$(dirname "$binary")" "$HOME/.local/share/aeneas"
+          rm aeneas.tar.gz
+
+      # Charon's nightly from the toolchain file the release ships, with
+      # wasm32 for the WebAssembly extractions.
+      - run: |
+          cd "$HOME/.local/share/aeneas"
+          rustup toolchain install
+          rustup target add wasm32-unknown-unknown --toolchain "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain)"
+
+      # Mathlib's build cache, then Aeneas's Lean library from its release.
+      - run: |
+          cd "$HOME/.local/share/aeneas/backends/lean"
+          lake exe cache get
+          lake build
+
+      - run: .github/workflows/verification.sh lean "$GROUP"
+
+  # libFuzzer from each committed corpus, for fuzz-seconds per target
+  # (300 on the schedule). A crash's input is uploaded.
+  fuzz:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace:
+          - crates/anon-rpc-specifier/fuzz
+          - crates/anon-rpc-tor/fuzz
+          - crates/anon-rpc-tor-wasm/fuzz
+          - crates/anon-rpc-wire/fuzz
+          - libs/aead/fuzz
+          - libs/ct/fuzz
+          - libs/ecc/fuzz
+          - libs/host-glue/fuzz
+          - libs/http-url/fuzz
+          - libs/http1/fuzz
+          - libs/http2/fuzz
+          - libs/inflate/fuzz
+          - libs/json/fuzz
+          - libs/keccak/fuzz
+          - libs/ml-dsa/fuzz
+          - libs/os-entropy/fuzz
+          - libs/rsa/fuzz
+          - libs/sha1/fuzz
+          - libs/sha2/fuzz
+          - libs/tls/fuzz
+          - libs/x509/fuzz
+          - libs/xwing-mlkem/fuzz
+          - libs/zstd-decoder/fuzz
+          - xtask/fuzz
+    env:
+      WORKSPACE: ${{ matrix.workspace }}
+      SECONDS_PER_TARGET: ${{ inputs.fuzz-seconds || '300' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
+        with:
+          tool: cargo-fuzz@0.13.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+          workspaces: ${{ matrix.workspace }}
+
+      - run: .github/workflows/verification.sh fuzz "$WORKSPACE" "$SECONDS_PER_TARGET"
+
+      - if: failure()
+        run: echo "ARTIFACT_NAME=fuzz-artifacts-$(echo "$WORKSPACE" | tr / -)" >> "$GITHUB_ENV"
+
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: target/fuzz-artifacts
+          if-no-files-found: ignore
+
+  # The dudect programs on an x86_64 CPU, where the instructions and their
+  # timing differ from aarch64. A shared runner is noisy, so a failure here
+  # asks for a rerun on a quiet machine before it counts as a leak.
+  x86-timing:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        example:
+          - aead_ciphers_dudect
+          - ct_choice_dudect
+          - ct_hex_dudect
+          - ecc_25519_dudect
+          - ecc_k256_dudect
+          - ecc_p256_dudect
+          - ecc_p384_dudect
+          - hkdf_dudect
+          - keccak_kmac_dudect
+          - mlkem_dudect
+          - sha2_hmac_dudect
+          - tor_dudect
+    env:
+      EXAMPLE: ${{ matrix.example }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+
+      # The CPU, and which of the instructions the backends pick it has.
+      - run: |
+          grep -m1 '^model name' /proc/cpuinfo
+          grep -m1 '^flags' /proc/cpuinfo | grep -o -w -E 'aes|pclmulqdq|sha_ni|avx2' | sort -u
+
+      - run: .github/workflows/verification.sh timing "$EXAMPLE"
+
+  # Each library's listing of the conditional branches and selects in its
+  # release code, for every target the script names, as an artifact for
+  # the constant-time reviews to read.
+  x86-listing:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        library: [aead, ct, ecc, keccak, sha2, xwing-mlkem]
+    env:
+      LIBRARY: ${{ matrix.library }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: >-
+          rustup target add aarch64-apple-darwin aarch64-apple-ios aarch64-linux-android
+          armv7-linux-androideabi x86_64-apple-darwin x86_64-unknown-linux-gnu
+          wasm32-unknown-unknown wasm32-wasip1
+
+      - run: .github/workflows/verification.sh listing "$LIBRARY" | tee "listing-$LIBRARY.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: listing-${{ matrix.library }}
+          path: listing-${{ matrix.library }}.txt
+          retention-days: 90
