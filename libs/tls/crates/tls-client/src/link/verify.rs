@@ -1,18 +1,16 @@
 use core::cell::Cell;
 
 use x509_verify::DateTime;
-use x509_verify::cert::Certificate;
-use x509_verify::extensions::Decoded;
 use x509_verify::signature::PublicKey;
 
+use super::leaf::{LEAF_DIGEST_LEN, leaf_key};
 use crate::client::ServerName;
-use crate::error::{AlertDescription, Error};
+use crate::codec::copy_prefix;
+use crate::error::Error;
 use crate::messages::Chain;
-use crate::provider::{Provider, TranscriptHash};
-use crate::suite::{HashAlg, MAX_HASH_LEN};
-use crate::verify::{Authenticator, chain_alert};
-
-pub const LEAF_DIGEST_LEN: usize = 32;
+use crate::provider::Provider;
+use crate::suite::MAX_HASH_LEN;
+use crate::verify::Authenticator;
 
 #[derive(Debug, Default)]
 pub struct LinkVerifier {
@@ -39,26 +37,13 @@ impl<P: Provider> Authenticator<P> for LinkVerifier {
         _server: ServerName<'_>,
         _now: DateTime,
     ) -> Result<PublicKey<'k>, Error> {
-        assert!(!chain.is_empty(), "the handshake refuses an empty chain");
-        let leaf = chain.cert(0);
-        let cert = Certificate::decode(leaf)
-            .map_err(|e| Error::Certificate(AlertDescription::BadCertificate, e))?;
-        let extensions =
-            Decoded::decode(&cert.tbs).map_err(|e| Error::Certificate(chain_alert(e), e))?;
-        if extensions.unknown_critical {
-            let e = x509_verify::Error::UnknownCriticalExtension;
-            return Err(Error::Certificate(chain_alert(e), e));
-        }
-        let key =
-            PublicKey::decode(&cert.tbs.spki).map_err(|e| Error::Certificate(chain_alert(e), e))?;
-        let mut h = p.hash(HashAlg::Sha256);
-        h.update(leaf);
         let mut digest = [0u8; MAX_HASH_LEN];
-        let n = h.current(&mut digest);
-        assert!(n == LEAF_DIGEST_LEN, "SHA-256 is 32 octets");
-        let mut leaf_sha256 = [0u8; LEAF_DIGEST_LEN];
-        leaf_sha256.iter_mut().zip(digest).for_each(|(d, s)| *d = s);
-        self.leaf_sha256.set(Some(leaf_sha256));
-        Ok(key)
+        let key = leaf_key(p, chain, &mut digest);
+        if key.is_ok() {
+            let mut leaf_sha256 = [0u8; LEAF_DIGEST_LEN];
+            copy_prefix(&mut leaf_sha256, &digest);
+            self.leaf_sha256.set(Some(leaf_sha256));
+        }
+        key
     }
 }

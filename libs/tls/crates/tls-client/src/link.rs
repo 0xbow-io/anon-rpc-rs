@@ -1,11 +1,13 @@
 pub mod hello;
+mod leaf;
 mod verify;
 
 use alloc::vec::Vec;
 
 use x509_verify::DateTime;
 
-pub use verify::{LEAF_DIGEST_LEN, LinkVerifier};
+pub use leaf::LEAF_DIGEST_LEN;
+pub use verify::LinkVerifier;
 
 use crate::cache::MAX_NAME_LEN;
 use crate::checks;
