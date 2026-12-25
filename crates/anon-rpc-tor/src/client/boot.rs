@@ -1244,7 +1244,8 @@ impl<T: Transport> Client<T> {
         if !was_open && self.boot.conn == ConnStatus::Unknown {
             self.boot.conn = ConnStatus::Handshaking;
         }
-        if kind == Kind::ClockSkew && !self.boot.is_usable() {
+        let unproven = !self.boot.is_usable() || self.boot.conn != ConnStatus::Working;
+        if kind == Kind::ClockSkew && unproven {
             self.boot_block(Kind::ClockSkew, "Tor cannot bootstrap: Clock is skewed.");
         }
     }

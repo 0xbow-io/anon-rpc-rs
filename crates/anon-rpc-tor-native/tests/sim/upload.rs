@@ -148,13 +148,16 @@ pub fn drive<T>(
         .map_err(|error| error.to_string())
 }
 
-pub fn booted(seed: u64, armed: Option<&'static str>) -> (Started, Tor, Arc<dyn Net>) {
-    let planned = crate::plan::Plan {
+pub fn plain(seed: u64) -> crate::plan::Plan {
+    crate::plan::Plan {
         fault: Fault::None,
         congestion_control: seed.is_multiple_of(2),
         ..plan(seed)
-    };
-    let started = start(seed, &planned, Files::default(), armed);
+    }
+}
+
+pub fn booted(seed: u64, armed: Option<&'static str>) -> (Started, Tor, Arc<dyn Net>) {
+    let started = start(seed, &plain(seed), Files::default(), armed);
     let tor = started.tor.clone();
     let net = Arc::clone(&started.net);
     (started, tor, net)
@@ -165,12 +168,7 @@ pub fn booted_with_backlog(
     armed: Option<&'static str>,
     backlog_bytes_max: usize,
 ) -> (Started, Tor, Arc<dyn Net>) {
-    let planned = crate::plan::Plan {
-        fault: Fault::None,
-        congestion_control: seed.is_multiple_of(2),
-        ..plan(seed)
-    };
-    let started = start_holding(seed, &planned, armed, backlog_bytes_max);
+    let started = start_holding(seed, &plain(seed), armed, backlog_bytes_max);
     let tor = started.tor.clone();
     let net = Arc::clone(&started.net);
     (started, tor, net)

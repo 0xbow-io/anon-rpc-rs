@@ -422,6 +422,14 @@ while let Some(output) = client.poll_output() {
 - A consensus outside its lifetime blocks bootstrap with `ClockSkew`
   when the channels report a skew of more than fifteen minutes, and with
   `TorDirectoryError` otherwise.
+- A directory loaded from disk is judged by the local clock, so a clock
+  days fast can still find it usable. A relay's link certificate lasts
+  two days, so on such a clock every channel fails its certificate
+  check. Until the first channel opens, a channel whose certificates
+  expired by less than the skew its `NETINFO` shows blocks bootstrap with
+  `ClockSkew`, as it does before the directory is usable. Each open then
+  ends at once with `ClockSkew`, not after its 60 seconds. Once a channel
+  has opened, such a failure ends only that channel.
 - Guard state that doesn't decode blocks bootstrap with
   `PersistentStateCorrupted`; build times that don't decode load as an
   empty history. A failed read maps to `FsPermissions`,
@@ -481,6 +489,10 @@ while let Some(output) = client.poll_output() {
   reports `CantBootstrap`. This client stops with `ClockSkew` when the
   channels show a skew of more than 15 minutes, which is what Arti's
   bootstrap status then reports as the blockage.
+- Arti builds circuits on a stored directory that is still within its
+  tolerance even when every channel fails with expired certificates,
+  and each request ends at its timeout. This client blocks bootstrap
+  with `ClockSkew` when that happens before any channel has opened.
 - Each onion connection fetches the descriptor again and starts every
   introduction point untried. Arti caches descriptors and remembers how
   each introduction point fared.
