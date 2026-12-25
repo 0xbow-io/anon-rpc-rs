@@ -597,7 +597,7 @@ structure ChainOk (cert : alloc.vec.Vec Std.U8) (spans : messages.Spans) (chain 
     a.val + n.val ≤ cert.val.length ∧ (bs cert.val).extract a.val (a.val + n.val) = chain[i]
 
 /-- `certificate` on the message `msg` from a base whose transcript holds `m`: the specification's
-chain kept as spans, and `msg` absorbed; or the specification's alert; or the client's bound of 17
+chain kept as spans, in both the TLS 1.2 form and TLS 1.3's (`SpansOk`), and `msg` absorbed; or the specification's alert; or the client's bound of 17
 certificates. -/
 def CertOut (Abs : suite.HashAlg → List Std.U8 → H → Prop) (b : tls12.handshake.Base P H K E D)
     (m : List Std.U8) (msg : Slice Std.U8) :
@@ -606,7 +606,8 @@ def CertOut (Abs : suite.HashAlg → List Std.U8 → H → Prop) (b : tls12.hand
       st = .WaitKeyExchange w ∧ w.base = { b with transcript := w.base.transcript } ∧
       w.base.transcript.alg = b.transcript.alg ∧
       Abs b.transcript.alg (m ++ msg.val) w.base.transcript.hash ∧
-      w.status_pending = b.status_acked ∧ ChainOk w.certificate w.spans chain
+      w.status_pending = b.status_acked ∧ ChainOk w.certificate w.spans chain ∧
+      SpansOk (alloc.vec.Vec.deref w.certificate) w.spans (chain.map (⟨·, []⟩))
   | .Err e => (∃ a, onCertificate12 (bs msg.val) = .error a ∧ errAlert e = some a) ∨
       (TooLong e ∧ ∀ chain, onCertificate12 (bs msg.val) = .ok chain → 17 < chain.length)
 
@@ -704,7 +705,7 @@ theorem certificate_spec12 (hlaw : HashLaw inst.providerProviderInst p Abs)
           simp only [messages.Chain.impl.spans, bind_ok]
           step with tupdate_spec hlaw habs msg hlen as ⟨t, hta, htm⟩
           try simp only [WP.spec_ok]
-          refine ⟨chain, _, ?_, rfl, rfl, hta, htm, rfl, ⟨hlen', fun i hi => ?_⟩⟩
+          refine ⟨chain, _, ?_, rfl, rfl, hta, htm, rfl, ⟨hlen', fun i hi => ?_⟩, hsp⟩
           · rw [hon, hrun]
             simp [Tls.Spec.ensure, hc0]
             rfl

@@ -15,4 +15,5 @@ import Tls.Spec.Hello12
 import Tls.Spec.Flight12
 import Tls.Spec.StateMachine
 import Tls.Spec.Client
+import Tls.Spec.KeyExchange12
 import Tls.Spec.Connection
