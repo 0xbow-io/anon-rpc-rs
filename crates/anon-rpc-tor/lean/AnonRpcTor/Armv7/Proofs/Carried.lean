@@ -125,6 +125,8 @@ import AnonRpcTor.Proofs.OnionSigned
 import AnonRpcTor.Proofs.DirSignedPrefix
 import AnonRpcTor.Proofs.DirSignedContig
 import AnonRpcTor.Proofs.CcNegotiate
+import AnonRpcTor.Proofs.RttUpdate
+import AnonRpcTor.Proofs.FlowRejection
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -717,3 +719,18 @@ carry_over_tor_armv7
   AnonRpcTor.Proofs.CcNegotiate.cc_response_spec
   AnonRpcTor.Proofs.CcNegotiate.accept_loop_spec
   AnonRpcTor.Proofs.CcNegotiate.accept_reply_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.RttUpdate.clock_check_spec
+  AnonRpcTor.Proofs.RttUpdate.ewma_n_eq
+  AnonRpcTor.Proofs.RttUpdate.update_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.FlowRejection.next_u64_word
+  AnonRpcTor.Proofs.FlowRejection.rejection_loop_words
+  AnonRpcTor.Proofs.FlowRejection.u64_rejection_inclusive_words
+  AnonRpcTor.Proofs.FlowRejection.weighted_index_words

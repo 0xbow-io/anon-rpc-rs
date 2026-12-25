@@ -143,6 +143,10 @@ import AnonRpcTor.Proofs.DirSignedPrefix
 import AnonRpcTor.Proofs.DirSignedContig
 import AnonRpcTor.Spec.CcNegotiate
 import AnonRpcTor.Proofs.CcNegotiate
+import AnonRpcTor.Spec.RttUpdate
+import AnonRpcTor.Proofs.RttUpdate
+import AnonRpcTor.Spec.Rejection
+import AnonRpcTor.Proofs.FlowRejection
 
 open Lean Elab Command
 
@@ -1992,3 +1996,54 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Wasm32.Proofs.CcNegotiate.cc_response_spec
 #print axioms AnonRpcTor.Wasm32.Proofs.CcNegotiate.accept_loop_spec
 #print axioms AnonRpcTor.Wasm32.Proofs.CcNegotiate.accept_reply_spec
+#print axioms AnonRpcTor.Spec.RttUpdate.ewmaStep_le
+#print axioms AnonRpcTor.Proofs.RttUpdate.opt_max_eq
+#print axioms AnonRpcTor.Proofs.RttUpdate.u64_sat_sub_val
+#print axioms AnonRpcTor.Proofs.RttUpdate.try_from_small
+#print axioms AnonRpcTor.Proofs.RttUpdate.try_from_big
+#print axioms AnonRpcTor.Proofs.RttUpdate.ewma_some_spec
+#print axioms AnonRpcTor.Proofs.RttUpdate.clock_check_spec
+#print axioms AnonRpcTor.Proofs.RttUpdate.ewma_n_eq
+#print axioms AnonRpcTor.Proofs.RttUpdate.update_spec
+#print axioms AnonRpcTor.X86.Proofs.RttUpdate.clock_check_spec
+#print axioms AnonRpcTor.X86.Proofs.RttUpdate.ewma_n_eq
+#print axioms AnonRpcTor.X86.Proofs.RttUpdate.update_spec
+#print axioms AnonRpcTor.Armv7.Proofs.RttUpdate.clock_check_spec
+#print axioms AnonRpcTor.Armv7.Proofs.RttUpdate.ewma_n_eq
+#print axioms AnonRpcTor.Armv7.Proofs.RttUpdate.update_spec
+#print axioms AnonRpcTor.I686.Proofs.RttUpdate.clock_check_spec
+#print axioms AnonRpcTor.I686.Proofs.RttUpdate.ewma_n_eq
+#print axioms AnonRpcTor.I686.Proofs.RttUpdate.update_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.RttUpdate.clock_check_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.RttUpdate.ewma_n_eq
+#print axioms AnonRpcTor.Wasm32.Proofs.RttUpdate.update_spec
+#print axioms AnonRpcTor.Spec.Rejection.words_eq
+#print axioms AnonRpcTor.Spec.Rejection.words_pos
+#print axioms AnonRpcTor.Spec.Rejection.ceil_le
+#print axioms AnonRpcTor.Spec.Rejection.multiples_count
+#print axioms AnonRpcTor.Spec.Rejection.window
+#print axioms AnonRpcTor.Spec.Rejection.pick_count
+#print axioms AnonRpcTor.Spec.Rejection.pick_lt
+#print axioms AnonRpcTor.Spec.Rejection.weighted_count
+#print axioms AnonRpcTor.Spec.Rejection.rejected_count
+#print axioms AnonRpcTor.Proofs.FlowRejection.weighted_index_count
+#print axioms AnonRpcTor.Proofs.FlowRejection.next_u64_word
+#print axioms AnonRpcTor.Proofs.FlowRejection.rejection_loop_words
+#print axioms AnonRpcTor.Proofs.FlowRejection.u64_rejection_inclusive_words
+#print axioms AnonRpcTor.Proofs.FlowRejection.weighted_index_words
+#print axioms AnonRpcTor.X86.Proofs.FlowRejection.next_u64_word
+#print axioms AnonRpcTor.X86.Proofs.FlowRejection.rejection_loop_words
+#print axioms AnonRpcTor.X86.Proofs.FlowRejection.u64_rejection_inclusive_words
+#print axioms AnonRpcTor.X86.Proofs.FlowRejection.weighted_index_words
+#print axioms AnonRpcTor.Armv7.Proofs.FlowRejection.next_u64_word
+#print axioms AnonRpcTor.Armv7.Proofs.FlowRejection.rejection_loop_words
+#print axioms AnonRpcTor.Armv7.Proofs.FlowRejection.u64_rejection_inclusive_words
+#print axioms AnonRpcTor.Armv7.Proofs.FlowRejection.weighted_index_words
+#print axioms AnonRpcTor.I686.Proofs.FlowRejection.next_u64_word
+#print axioms AnonRpcTor.I686.Proofs.FlowRejection.rejection_loop_words
+#print axioms AnonRpcTor.I686.Proofs.FlowRejection.u64_rejection_inclusive_words
+#print axioms AnonRpcTor.I686.Proofs.FlowRejection.weighted_index_words
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowRejection.next_u64_word
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowRejection.rejection_loop_words
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowRejection.u64_rejection_inclusive_words
+#print axioms AnonRpcTor.Wasm32.Proofs.FlowRejection.weighted_index_words

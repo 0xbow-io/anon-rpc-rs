@@ -24,7 +24,8 @@ The external functions the flow group's functions reach, written from the Rust d
   with none accepted it returns `None` and the iterator is exhausted. The predicate's argument
   type is the `ExactSizeIterator` clause's item, so the model reads the elements through that
   clause's `next`, a number of times equal to the remaining length.
-- `dirclient::text_len` is kept opaque by `check.sh` (an early return in its chunk loop); its model
+- `dirclient::text_len` is kept opaque by `check.sh` (Aeneas rejects the nested borrow of
+  `as_chunks`'s `&[[u8; 8]]`); its model
   is the length of the longest prefix of the bytes whose bytes all pass `is_text` (tab, or at
   least a space and not DEL). `Proofs/FlowTextLen.lean` proves the SWAR mask `controls` flags
   exactly those lanes.

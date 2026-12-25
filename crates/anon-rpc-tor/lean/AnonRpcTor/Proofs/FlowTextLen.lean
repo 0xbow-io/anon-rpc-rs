@@ -259,7 +259,8 @@ theorem controls_first (x : Std.U64) (k : Nat) (hk : k ≤ 8) (hp : ∀ i < k, P
 /-! `text_len`
 
 Aeneas cannot translate `text_len` ("Nested borrows are not supported yet": `as_chunks` yields
-`&[[u8; 8]]`), so the hub keeps it external. `textLenRust` is its body written out in Lean
+`&[[u8; 8]]`; the same with `-loops-to-rec` and `-loops-no-rec`, and with `text_len` alone as
+the root), so the hub keeps it external. `textLenRust` is its body written out in Lean
 statement for statement, calling the extracted `dirclient.controls`; `text_len_rust` proves it
 computes the external model, the length of the longest prefix whose octets pass `is_text`. -/
 
