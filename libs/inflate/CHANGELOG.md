@@ -4,6 +4,7 @@
 
 ### Added
 
+- An `Inflate` decodes the last 280 bytes of each room in a tail loop with the fast loop's tables, not one symbol at a time, which takes an 18 KB body in http1's 4 to 16 KiB rooms from 858,962 to 791,428 instructions in WebAssembly.
 - An `Inflate` decodes the code-length code through its distance table, which takes it from 31,184 to 26,376 bytes natively.
 - `WINDOW_BYTES`. `Inflate::inflate` needs only the member's last 32 KiB of output in the vector between calls, so a caller can stream a member through a bounded window.
 - `decompress`, which decodes one zlib or gzip member of a whole input under an output cap, and returns the output and the bytes after the member. A stream past the cap is `Error::OutputCap` and a cut one `Error::Truncated`; the output grows by doubling, never past one byte more than the cap.
