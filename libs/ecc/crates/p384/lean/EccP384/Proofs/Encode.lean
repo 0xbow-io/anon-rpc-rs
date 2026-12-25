@@ -21,6 +21,7 @@ def SkRes (r : core.result.Result ecdh.SecretKey Error) (d : Nat) : Prop :=
 theorem secret_key_from_bytes_spec (bytes : Array Std.U8 48#usize) :
     ecdh.SecretKey.from_bytes bytes ⦃ r => SkRes r (octetsToInteger (octs bytes)) ⦄ := by
   unfold ecdh.SecretKey.from_bytes
+  step with guard_set_spec as ⟨g⟩
   step as ⟨s, hs⟩
   step with from_be_bytesS s (by rw [hs]; simp [Array.to_slice]) as ⟨scalar, below, hbm, hbi, hk⟩
   rw [hs, toBytes_to_slice] at hbi hk

@@ -139,7 +139,7 @@ inductive sec1.Point where
 | Affine : sec1.AffinePoint → sec1.Point
 
 /-- [ecc_p384::ecdh::{ecc_p384::ecdh::PublicKey}::from_coordinates::{closure}]
-    Source: 'src/ecdh.rs', lines 102:48-102:79 -/
+    Source: 'src/ecdh.rs', lines 103:48-103:79 -/
 @[reducible]
 def ecdh.PublicKey.from_coordinates.closure := Unit
 

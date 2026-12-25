@@ -71,8 +71,6 @@ theorem with_public_spec (scalar : FeS) (d : Secp256k1.Fn) (hk : ReprS scalar d)
   have hR := smul_ne_infinity onC_g EccK256.Order.g_ne_infinity
     (Nat.pos_of_ne_zero (val_ne_zero.mp hd0)) d.isLt
   have hon := onC_smul onC_g d.val
-  apply spec_bind guard_set_spec
-  intro _ _
   step with mul_base_spec scalar d hk as ⟨first, hfirst⟩
   step with wipeS
   unfold sec1.ProjectivePoint.to_point
@@ -111,6 +109,8 @@ theorem with_public_spec (scalar : FeS) (d : Secp256k1.Fn) (hk : ReprS scalar d)
 theorem secret_key_from_bytes_spec (bytes : Array Std.U8 32#usize) :
     keys.SecretKey.from_bytes bytes ⦃ r => SkRes r (octetsToInteger (octs bytes)) ⦄ := by
   unfold keys.SecretKey.from_bytes
+  apply spec_bind guard_set_spec
+  intro _ _
   step as ⟨s, hs⟩
   step with from_be_bytesS s (by rw [hs]; simp [Array.to_slice]) as ⟨scalar, below, hbm, hbi, hk⟩
   rw [hs, toBytes_to_slice] at hbi hk
@@ -142,6 +142,8 @@ theorem secret_key_from_bytes_spec (bytes : Array Std.U8 32#usize) :
 theorem from_scalar_spec (scalar : FeS) (d : Secp256k1.Fn) (hk : ReprS scalar d) :
     keys.SecretKey.from_scalar scalar ⦃ r => SkRes r d.val ⦄ := by
   unfold keys.SecretKey.from_scalar
+  apply spec_bind guard_set_spec
+  intro _ _
   step with is_zeroS scalar d hk as ⟨c, hc, hci⟩
   step with to_bool_spec' c as ⟨b, hb⟩
   by_cases h : d = 0

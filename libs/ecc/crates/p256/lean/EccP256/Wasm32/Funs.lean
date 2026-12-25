@@ -1352,7 +1352,7 @@ def ecdsa.differs
   ct_choice.choice.Choice.complement c1
 
 /-- [ecc_p256::keys::{ecc_p256::keys::SecretKey}::scalar]:
-    Source: 'src/keys.rs', lines 116:4-118:5
+    Source: 'src/keys.rs', lines 117:4-119:5
     Visibility: public -/
 def keys.SecretKey.impl.scalar
   (self : keys.SecretKey) :
@@ -1462,7 +1462,7 @@ def ecdsa.sign_unchecked
   ecdsa.sign_unchecked_loop key e nonces 0#usize
 
 /-- [ecc_p256::keys::{ecc_p256::keys::SecretKey}::public_key]:
-    Source: 'src/keys.rs', lines 121:4-123:5
+    Source: 'src/keys.rs', lines 122:4-124:5
     Visibility: public -/
 def keys.SecretKey.public_key
   (self : keys.SecretKey) : Result keys.PublicKey := do
@@ -1518,7 +1518,7 @@ def sec1.AffinePoint.projective
   point.ProjectivePoint.from_affine self.x self.y
 
 /-- [ecc_p256::keys::{ecc_p256::keys::PublicKey}::point]:
-    Source: 'src/keys.rs', lines 152:4-154:5
+    Source: 'src/keys.rs', lines 153:4-155:5
     Visibility: public -/
 def keys.PublicKey.impl.point
   (self : keys.PublicKey) : Result sec1.AffinePoint := do
@@ -2790,7 +2790,7 @@ def point.ProjectivePoint.ct_eq
   ct_choice.choice.Choice.and x y
 
 /-- [ecc_p256::keys::{ecc_p256::keys::PublicKey}::from_sec1]:
-    Source: 'src/keys.rs', lines 139:4-144:5
+    Source: 'src/keys.rs', lines 140:4-145:5
     Visibility: public -/
 def keys.PublicKey.from_sec1
   (bytes : Slice Std.U8) :
@@ -2809,12 +2809,11 @@ def keys.PublicKey.from_sec1
       keys.PublicKey (core.convert.FromSame Error) residual
 
 /-- [ecc_p256::keys::{ecc_p256::keys::SecretKey}::with_public]:
-    Source: 'src/keys.rs', lines 82:4-106:5 -/
+    Source: 'src/keys.rs', lines 84:4-107:5 -/
 def keys.SecretKey.with_public
   (scalar : ecc_field.element.Fe field.ScalarField 4#usize) :
   Result (core.result.Result keys.SecretKey Error)
   := do
-  let _ ← ecc_field.dit.no_dit.Guard.set
   let first ← mul.mul_base scalar
   let _ ←
     ecc_field.wipe.Fe.wipe field.ScalarField.Insts.Ecc_fieldElementFieldParams4
@@ -2838,12 +2837,13 @@ def keys.SecretKey.with_public
       ok (core.result.Result.Err Error.FaultDetected)
 
 /-- [ecc_p256::keys::{ecc_p256::keys::SecretKey}::from_bytes]:
-    Source: 'src/keys.rs', lines 65:4-72:5
+    Source: 'src/keys.rs', lines 65:4-73:5
     Visibility: public -/
 def keys.SecretKey.from_bytes
   (bytes : Array Std.U8 32#usize) :
   Result (core.result.Result keys.SecretKey Error)
   := do
+  let _ ← ecc_field.dit.no_dit.Guard.set
   let s ← lift (Array.to_slice bytes)
   let (scalar, below) ←
     ecc_field.element.Fe.from_be_bytes
@@ -2859,12 +2859,13 @@ def keys.SecretKey.from_bytes
   else ok (core.result.Result.Err Error.InvalidScalar)
 
 /-- [ecc_p256::keys::{ecc_p256::keys::SecretKey}::from_scalar]:
-    Source: 'src/keys.rs', lines 74:4-80:5
+    Source: 'src/keys.rs', lines 75:4-82:5
     Visibility: public -/
 def keys.SecretKey.from_scalar
   (scalar : ecc_field.element.Fe field.ScalarField 4#usize) :
   Result (core.result.Result keys.SecretKey Error)
   := do
+  let _ ← ecc_field.dit.no_dit.Guard.set
   let c ←
     ecc_field.element.Fe.is_zero
       field.ScalarField.Insts.Ecc_fieldElementFieldParams4 scalar
@@ -2874,7 +2875,7 @@ def keys.SecretKey.from_scalar
   else keys.SecretKey.with_public scalar
 
 /-- [ecc_p256::keys::{ecc_p256::keys::SecretKey}::to_bytes]:
-    Source: 'src/keys.rs', lines 109:4-113:5
+    Source: 'src/keys.rs', lines 110:4-114:5
     Visibility: public -/
 def keys.SecretKey.to_bytes
   (self : keys.SecretKey) : Result (Array Std.U8 32#usize) := do
@@ -2886,7 +2887,7 @@ def keys.SecretKey.to_bytes
   ok (to_slice_mut_back s1)
 
 /-- [ecc_p256::keys::{ecc_p256::keys::SecretKey}::diffie_hellman]:
-    Source: 'src/keys.rs', lines 125:4-135:5
+    Source: 'src/keys.rs', lines 126:4-136:5
     Visibility: public -/
 def keys.SecretKey.diffie_hellman
   (self : keys.SecretKey) (peer : keys.PublicKey) :
@@ -2909,14 +2910,14 @@ def keys.SecretKey.diffie_hellman
     ok (core.result.Result.Ok { bytes := bytes1 })
 
 /-- [ecc_p256::keys::{ecc_p256::keys::PublicKey}::from_affine]:
-    Source: 'src/keys.rs', lines 147:4-149:5
+    Source: 'src/keys.rs', lines 148:4-150:5
     Visibility: public -/
 def keys.PublicKey.from_affine
   (point : sec1.AffinePoint) : Result keys.PublicKey := do
   ok { point }
 
 /-- [ecc_p256::keys::{ecc_p256::point::ProjectivePoint}::mul]:
-    Source: 'src/keys.rs', lines 159:4-162:5
+    Source: 'src/keys.rs', lines 160:4-163:5
     Visibility: public -/
 def keys.ProjectivePoint.mul
   (self : point.ProjectivePoint)
@@ -2927,7 +2928,7 @@ def keys.ProjectivePoint.mul
   mul.mul_variable self k
 
 /-- [ecc_p256::keys::{ecc_p256::point::ProjectivePoint}::mul_base]:
-    Source: 'src/keys.rs', lines 165:4-168:5
+    Source: 'src/keys.rs', lines 166:4-169:5
     Visibility: public -/
 def keys.ProjectivePoint.mul_base
   (k : ecc_field.element.Fe field.ScalarField 4#usize) :
@@ -2937,7 +2938,7 @@ def keys.ProjectivePoint.mul_base
   mul.mul_base k
 
 /-- [ecc_p256::keys::reduce_scalar]:
-    Source: 'src/keys.rs', lines 172:0-174:1
+    Source: 'src/keys.rs', lines 173:0-175:1
     Visibility: public -/
 def keys.reduce_scalar
   (bytes : Array Std.U8 32#usize) :
@@ -2946,7 +2947,7 @@ def keys.reduce_scalar
   field.scalar_reduced bytes
 
 /-- [ecc_p256::keys::_]
-    Source: 'src/keys.rs', lines 176:0-176:76 -/
+    Source: 'src/keys.rs', lines 177:0-177:76 -/
 @[global_simps, irreducible]
 def keys._ : Result Unit := do
   let i ← field.LIMBS * 8#usize

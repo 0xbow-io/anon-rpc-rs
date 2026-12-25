@@ -433,12 +433,13 @@ def ecdh.SharedSecret.Insts.CoreOpsDropDrop : core.ops.drop.Drop
 }
 
 /-- [ecc_p384::ecdh::{ecc_p384::ecdh::SecretKey}::from_bytes]:
-    Source: 'src/ecdh.rs', lines 47:4-54:5
+    Source: 'src/ecdh.rs', lines 47:4-55:5
     Visibility: public -/
 def ecdh.SecretKey.from_bytes
   (bytes : Array Std.U8 48#usize) :
   Result (core.result.Result ecdh.SecretKey Error)
   := do
+  let _ ← ecc_field.dit.no_dit.Guard.set
   let s ← lift (Array.to_slice bytes)
   let (scalar, below) ←
     ecc_field.element.Fe.from_be_bytes
@@ -454,7 +455,7 @@ def ecdh.SecretKey.from_bytes
   else ok (core.result.Result.Err Error.InvalidScalar)
 
 /-- [ecc_p384::ecdh::{ecc_p384::ecdh::SecretKey}::to_bytes]:
-    Source: 'src/ecdh.rs', lines 57:4-61:5
+    Source: 'src/ecdh.rs', lines 58:4-62:5
     Visibility: public -/
 def ecdh.SecretKey.to_bytes
   (self : ecdh.SecretKey) : Result (Array Std.U8 48#usize) := do
@@ -466,7 +467,7 @@ def ecdh.SecretKey.to_bytes
   ok (to_slice_mut_back s1)
 
 /-- [ecc_p384::ecdh::{ecc_p384::ecdh::SecretKey}::scalar]:
-    Source: 'src/ecdh.rs', lines 64:4-66:5
+    Source: 'src/ecdh.rs', lines 65:4-67:5
     Visibility: public -/
 def ecdh.SecretKey.impl.scalar
   (self : ecdh.SecretKey) :
@@ -1123,7 +1124,7 @@ def mul.mul_base
   mul.mul_base_loop digits offset acc
 
 /-- [ecc_p384::ecdh::{ecc_p384::ecdh::SecretKey}::public_key]:
-    Source: 'src/ecdh.rs', lines 69:4-79:5
+    Source: 'src/ecdh.rs', lines 70:4-80:5
     Visibility: public -/
 def ecdh.SecretKey.public_key
   (self : ecdh.SecretKey) : Result ecdh.PublicKey := do
@@ -1523,7 +1524,7 @@ def mul.mul_variable
   mul.mul_variable_loop table digits acc window
 
 /-- [ecc_p384::ecdh::{ecc_p384::ecdh::SecretKey}::diffie_hellman]:
-    Source: 'src/ecdh.rs', lines 81:4-90:5
+    Source: 'src/ecdh.rs', lines 82:4-91:5
     Visibility: public -/
 def ecdh.SecretKey.diffie_hellman
   (self : ecdh.SecretKey) (peer : ecdh.PublicKey) :
@@ -1782,7 +1783,7 @@ def sec1.Point.from_sec1
     | _ => ok (core.result.Result.Err Error.InvalidEncoding)
 
 /-- [ecc_p384::ecdh::{ecc_p384::ecdh::PublicKey}::from_sec1]:
-    Source: 'src/ecdh.rs', lines 94:4-99:5
+    Source: 'src/ecdh.rs', lines 95:4-100:5
     Visibility: public -/
 def ecdh.PublicKey.from_sec1
   (bytes : Slice Std.U8) :
@@ -1801,7 +1802,7 @@ def ecdh.PublicKey.from_sec1
       ecdh.PublicKey (core.convert.FromSame Error) residual
 
 /-- [ecc_p384::ecdh::{ecc_p384::ecdh::PublicKey}::from_coordinates::{impl core::ops::function::FnOnce<(ecc_p384::sec1::AffinePoint,), ecc_p384::ecdh::PublicKey> for ecc_p384::ecdh::{ecc_p384::ecdh::PublicKey}::from_coordinates::{closure}}::call_once]:
-    Source: 'src/ecdh.rs', lines 102:48-102:79 -/
+    Source: 'src/ecdh.rs', lines 103:48-103:79 -/
 def
   ecdh.PublicKey.from_coordinates.closure.Insts.CoreOpsFunctionFnOnceTupleAffinePointPublicKey.call_once
   (c : ecdh.PublicKey.from_coordinates.closure)
@@ -1811,7 +1812,7 @@ def
   ok { point := tupled_args }
 
 /-- Trait implementation: [ecc_p384::ecdh::{ecc_p384::ecdh::PublicKey}::from_coordinates::{impl core::ops::function::FnOnce<(ecc_p384::sec1::AffinePoint,), ecc_p384::ecdh::PublicKey> for ecc_p384::ecdh::{ecc_p384::ecdh::PublicKey}::from_coordinates::{closure}}]
-    Source: 'src/ecdh.rs', lines 102:48-102:79 -/
+    Source: 'src/ecdh.rs', lines 103:48-103:79 -/
 @[reducible]
 def
   ecdh.PublicKey.from_coordinates.closure.Insts.CoreOpsFunctionFnOnceTupleAffinePointPublicKey
@@ -1822,7 +1823,7 @@ def
 }
 
 /-- [ecc_p384::ecdh::{ecc_p384::ecdh::PublicKey}::from_coordinates]:
-    Source: 'src/ecdh.rs', lines 101:4-103:5
+    Source: 'src/ecdh.rs', lines 102:4-104:5
     Visibility: public -/
 def ecdh.PublicKey.from_coordinates
   (x : Array Std.U8 48#usize) (y : Array Std.U8 48#usize) :
@@ -1839,7 +1840,7 @@ def field.order : Result (Array Std.U64 6#usize) := do
   ok field.N
 
 /-- [ecc_p384::ecdh::{ecc_p384::ecdh::PublicKey}::check_order]:
-    Source: 'src/ecdh.rs', lines 105:4-116:5
+    Source: 'src/ecdh.rs', lines 106:4-117:5
     Visibility: public -/
 def ecdh.PublicKey.check_order
   (self : ecdh.PublicKey) : Result (core.result.Result Unit Error) := do
@@ -1862,21 +1863,21 @@ def ecdh.PublicKey.check_order
   else ok (core.result.Result.Err Error.WrongOrder)
 
 /-- [ecc_p384::ecdh::{ecc_p384::ecdh::PublicKey}::point]:
-    Source: 'src/ecdh.rs', lines 119:4-121:5
+    Source: 'src/ecdh.rs', lines 120:4-122:5
     Visibility: public -/
 def ecdh.PublicKey.impl.point
   (self : ecdh.PublicKey) : Result sec1.AffinePoint := do
   ok self.point
 
 /-- [ecc_p384::ecdh::{ecc_p384::ecdh::SharedSecret}::as_bytes]:
-    Source: 'src/ecdh.rs', lines 126:4-128:5
+    Source: 'src/ecdh.rs', lines 127:4-129:5
     Visibility: public -/
 def ecdh.SharedSecret.as_bytes
   (self : ecdh.SharedSecret) : Result (Array Std.U8 48#usize) := do
   ok self.bytes
 
 /-- [ecc_p384::ecdh::_]
-    Source: 'src/ecdh.rs', lines 131:0-131:76 -/
+    Source: 'src/ecdh.rs', lines 132:0-132:76 -/
 @[global_simps, irreducible]
 def ecdh._ : Result Unit := do
   let i ← field.LIMBS * 8#usize
