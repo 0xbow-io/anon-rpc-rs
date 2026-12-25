@@ -1,0 +1,545 @@
+/-
+The host's theorems carried over to the i686 extraction (`AnonRpcTor.I686.Transport`), over
+each primitive's own theorems for i686. Every theorem of the host's Audit is listed but the seven
+that state what the host's code does without the AES instructions (`*_no_aes`,
+`Ntor3.aes256_ctr_panics`): it panics. i686's code has no such case, as its only engine is the
+bitsliced one, so those have no i686 counterpart.
+-/
+import AnonRpcTor.I686.Proofs.Lib
+import AnonRpcTor.Proofs.AuthPrims
+import AnonRpcTor.Proofs.Cbt
+import AnonRpcTor.Proofs.Cell
+import AnonRpcTor.Proofs.Cert
+import AnonRpcTor.Proofs.CgoBytes
+import AnonRpcTor.Proofs.CgoClient
+import AnonRpcTor.Proofs.CgoEt
+import AnonRpcTor.Proofs.CgoHost
+import AnonRpcTor.Proofs.CgoLayer
+import AnonRpcTor.Proofs.CgoPrf
+import AnonRpcTor.Proofs.CgoPrims
+import AnonRpcTor.Proofs.CgoSetup
+import AnonRpcTor.Proofs.CgoSplit
+import AnonRpcTor.Proofs.CgoUiv
+import AnonRpcTor.Proofs.Channel
+import AnonRpcTor.Proofs.ChannelSpec
+import AnonRpcTor.Proofs.Circuit
+import AnonRpcTor.Proofs.Crypt
+import AnonRpcTor.Proofs.DirArgs
+import AnonRpcTor.Proofs.DirCertDigest
+import AnonRpcTor.Proofs.DirClient
+import AnonRpcTor.Proofs.DirExamples
+import AnonRpcTor.Proofs.DirKas
+import AnonRpcTor.Proofs.DirLexFrame
+import AnonRpcTor.Proofs.DirLexItem
+import AnonRpcTor.Proofs.DirMicrodesc
+import AnonRpcTor.Proofs.DirMicrodescParse
+import AnonRpcTor.Proofs.DirParse
+import AnonRpcTor.Proofs.DirRelay
+import AnonRpcTor.Proofs.DirSigned
+import AnonRpcTor.Proofs.DirVerify
+import AnonRpcTor.Proofs.Fast
+import AnonRpcTor.Proofs.FastFinish
+import AnonRpcTor.Proofs.Fenwick
+import AnonRpcTor.Proofs.FlowCc
+import AnonRpcTor.Proofs.FlowFenwickNew
+import AnonRpcTor.Proofs.FlowHead
+import AnonRpcTor.Proofs.FlowTextLen
+import AnonRpcTor.Proofs.FlowVegas
+import AnonRpcTor.Proofs.FlowWeighted
+import AnonRpcTor.Proofs.FlowWindow
+import AnonRpcTor.Proofs.HsLayer
+import AnonRpcTor.Proofs.HsLayerSha3
+import AnonRpcTor.Proofs.HsLayerSponge
+import AnonRpcTor.Proofs.HsNtor
+import AnonRpcTor.Proofs.HsNtorFinish
+import AnonRpcTor.Proofs.Lex
+import AnonRpcTor.Proofs.LexerOps
+import AnonRpcTor.Proofs.Link
+import AnonRpcTor.Proofs.Ntor
+import AnonRpcTor.Proofs.Ntor3
+import AnonRpcTor.Proofs.Ntor3Finish
+import AnonRpcTor.Proofs.Ntor3Start
+import AnonRpcTor.Proofs.NtorKdf
+import AnonRpcTor.Proofs.Octets
+import AnonRpcTor.Proofs.OnionAddress
+import AnonRpcTor.Proofs.OnionAddressRoundTrip
+import AnonRpcTor.Proofs.OnionCertified
+import AnonRpcTor.Proofs.OnionChecksum
+import AnonRpcTor.Proofs.OnionDesc
+import AnonRpcTor.Proofs.OnionDescSpec
+import AnonRpcTor.Proofs.OnionNetdocItems
+import AnonRpcTor.Proofs.OnionNetdocLeaf
+import AnonRpcTor.Proofs.OnionOuter
+import AnonRpcTor.Proofs.Relay
+import AnonRpcTor.Proofs.Tor1Client
+import AnonRpcTor.Proofs.Tor1Examples
+import AnonRpcTor.Proofs.Tor1Loops
+import AnonRpcTor.Proofs.Tor1Mixed
+import AnonRpcTor.Proofs.Tor1Stack
+import AnonRpcTor.Proofs.Tor1Virtual
+import AnonRpcTor.Proofs.Weights
+import AnonRpcTor.Proofs.Wire
+import AnonRpcTor.Spec.Cbt
+import AnonRpcTor.Spec.Cell
+import AnonRpcTor.Spec.Cert
+import AnonRpcTor.Spec.Cgo
+import AnonRpcTor.Spec.Crypt
+import AnonRpcTor.Spec.DirArgs
+import AnonRpcTor.Spec.DirClient
+import AnonRpcTor.Spec.DirParse
+import AnonRpcTor.Spec.DirRelay
+import AnonRpcTor.Spec.DirVerify
+import AnonRpcTor.Spec.Fast
+import AnonRpcTor.Spec.Fenwick
+import AnonRpcTor.Spec.FlowVegas
+import AnonRpcTor.Spec.FlowWindow
+import AnonRpcTor.Spec.Hex
+import AnonRpcTor.Spec.HsLayer
+import AnonRpcTor.Spec.HsNtor
+import AnonRpcTor.Spec.Lex
+import AnonRpcTor.Spec.LexerOps
+import AnonRpcTor.Spec.Link
+import AnonRpcTor.Spec.Ntor
+import AnonRpcTor.Spec.Ntor3
+import AnonRpcTor.Spec.Octets
+import AnonRpcTor.Spec.OnionAddress
+import AnonRpcTor.Spec.OnionDesc
+import AnonRpcTor.Spec.OnionNetdoc
+import AnonRpcTor.Spec.Params
+import AnonRpcTor.Spec.Relay
+import AnonRpcTor.Spec.State
+import AnonRpcTor.Spec.Tor1Mixed
+import AnonRpcTor.Spec.Tor1Stack
+import AnonRpcTor.Spec.Tor1Virtual
+import AnonRpcTor.Spec.Weights
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.u8_spec
+  AnonRpcTor.Proofs.u16_spec
+  AnonRpcTor.Proofs.u32_spec
+  AnonRpcTor.Proofs.u64_spec
+  AnonRpcTor.Proofs.take_spec
+  AnonRpcTor.Proofs.array_spec
+  AnonRpcTor.Proofs.rest_spec
+  AnonRpcTor.Proofs.decode_total_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.decode_spec
+  AnonRpcTor.Proofs.encode_fixed_spec
+  AnonRpcTor.Proofs.encode_var_spec
+  AnonRpcTor.Proofs.decode_encode_fixed
+  AnonRpcTor.Proofs.decode_encode_var
+  AnonRpcTor.Spec.frame_prefix_pending
+  AnonRpcTor.Spec.frame_append
+  AnonRpcTor.Spec.frame_used_le
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Spec.accept_allowed
+  AnonRpcTor.Proofs.relay_from_u8_eq
+  AnonRpcTor.Proofs.relayCmdOf_none_iff
+  AnonRpcTor.Proofs.relay_decode_spec
+  AnonRpcTor.Proofs.relay_encode_spec
+  AnonRpcTor.Proofs.relay_encode_too_long
+  AnonRpcTor.Proofs.relay_decode_encode
+  AnonRpcTor.Proofs.connected_parse_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.end_reason_spec
+  AnonRpcTor.Proofs.sendme_v1_spec
+  AnonRpcTor.Proofs.parse_sendme_spec
+  AnonRpcTor.Proofs.sendme_round_trip
+  AnonRpcTor.Proofs.begin_spec
+  AnonRpcTor.Proofs.parse_extended2_spec
+  AnonRpcTor.Proofs.parse_resolved_spec
+  AnonRpcTor.Proofs.link_write_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.extend2_spec
+  AnonRpcTor.Spec.parseRelay_encodeRelay
+  AnonRpcTor.Spec.parseConnected_encode
+  AnonRpcTor.Spec.parseSendme_encode
+  AnonRpcTor.Spec.parseExtended2_encode
+  AnonRpcTor.Proofs.weight_spec
+  AnonRpcTor.Proofs.weight_plain
+  AnonRpcTor.Proofs.weight_dir
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.scaled_spec
+  AnonRpcTor.Proofs.scaled_wraps
+  AnonRpcTor.Proofs.bits_upper_spec
+  AnonRpcTor.Spec.shift_keeps_total
+  AnonRpcTor.Spec.drawProbability_smul
+  AnonRpcTor.Proofs.find_spec
+  AnonRpcTor.Proofs.remove_spec
+  AnonRpcTor.Spec.draw_iff
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Spec.draw_count
+  AnonRpcTor.Spec.query_eq_prefix
+  AnonRpcTor.Proofs.bucket_center_spec
+  AnonRpcTor.Proofs.timeout_scale_spec
+  AnonRpcTor.Proofs.scaled_ms_spec
+  AnonRpcTor.Proofs.scaled_ms_build
+  AnonRpcTor.Proofs.mul_spec
+  AnonRpcTor.Proofs.exp_fraction_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.exp2_scaled_spec
+  AnonRpcTor.Proofs.quantile_spec
+  AnonRpcTor.Spec.quantile_log2_form
+  AnonRpcTor.Spec.invAlpha_log2_form
+  AnonRpcTor.Proofs.set_digest_spec
+  AnonRpcTor.Proofs.recognize_spec
+  AnonRpcTor.Proofs.recognize_set_digest
+  AnonRpcTor.Proofs.tor1_layer_new_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.push_spec
+  AnonRpcTor.Proofs.has_virtual_spec
+  AnonRpcTor.Proofs.push_virtual_spec
+  AnonRpcTor.Spec.Tor1.recognize_sealBody
+  AnonRpcTor.Spec.Tor1.sealBody_keeps
+  AnonRpcTor.Spec.Tor1.peel_wrap
+  AnonRpcTor.Proofs.token_spec
+  AnonRpcTor.Proofs.is_token_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.is_text_spec
+  AnonRpcTor.Proofs.newline_spec
+  AnonRpcTor.Proofs.skip_empty_lines_spec
+  AnonRpcTor.Proofs.request_spec
+  AnonRpcTor.Spec.Http.acceptEncoding_plain
+  AnonRpcTor.Spec.Http.codings_anonymized
+  AnonRpcTor.Spec.Http.encoding_advertised
+  AnonRpcTor.Proofs.keyword_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Spec.Netdoc.keywordOf_keywordLine
+  AnonRpcTor.Proofs.read_cert_spec
+  AnonRpcTor.Proofs.auth_challenge_parse_spec
+  AnonRpcTor.Proofs.read_address_spec
+  AnonRpcTor.Proofs.write_address_spec
+  AnonRpcTor.Proofs.client_body_spec
+  AnonRpcTor.Proofs.read_write_address
+  AnonRpcTor.Proofs.versions_body_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Spec.Link.readCert_writeCert
+  AnonRpcTor.Spec.Params.fromPairs_inRange
+  AnonRpcTor.Proofs.u8CtEq_distinguishes
+  AnonRpcTor.Proofs.macs_equal_spec
+  AnonRpcTor.Proofs.x25519_spec
+  AnonRpcTor.Proofs.x25519_base_spec
+  AnonRpcTor.Proofs.is_contributory_spec
+  AnonRpcTor.Proofs.sha3_new_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.sha3_update_spec
+  AnonRpcTor.Proofs.sha3_finalize_spec
+  AnonRpcTor.Proofs.Ntor.secret_mac_spec
+  AnonRpcTor.Proofs.Ntor.auth_mac_spec
+  AnonRpcTor.Proofs.Ntor.finish_core
+  AnonRpcTor.Proofs.Ntor.start_spec
+  AnonRpcTor.Proofs.NtorKdf.hkdf_expand_spec
+  AnonRpcTor.Proofs.NtorKdf.finish_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.HsNtor.secret_mac_spec
+  AnonRpcTor.Proofs.HsNtor.auth_mac_spec
+  AnonRpcTor.Proofs.HsNtor.keyed_spec
+  AnonRpcTor.Proofs.HsNtorFinish.finish_spec
+  AnonRpcTor.Proofs.HsNtorFinish.keyed_mac_spec
+  AnonRpcTor.Proofs.Ntor3.secret_hash_spec
+  AnonRpcTor.Proofs.Ntor3.auth_hash_spec
+  AnonRpcTor.Proofs.Fast.kdf_tor_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.Cert.ed_parse_spec
+  AnonRpcTor.Proofs.Cert.cross_parse_spec
+  AnonRpcTor.Proofs.Cert.ed_parse_vector
+  AnonRpcTor.Proofs.Cert.cross_parse_vector
+  AnonRpcTor.Proofs.Channel.verify_ok
+  AnonRpcTor.Proofs.Dir.sha1_of_spec
+  AnonRpcTor.Proofs.Dir.sha256_of_ok
+  AnonRpcTor.Proofs.Dir.digests_new_ok
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.Dir.rsa_verify_true
+  AnonRpcTor.Proofs.Dir.signature_valid_correct
+  AnonRpcTor.Proofs.Dir.verify_correct
+  AnonRpcTor.Proofs.Dir.identity_ok
+  AnonRpcTor.Proofs.Dir.object_verifies_true
+  AnonRpcTor.Proofs.Dir.authcert_verify_correct
+  AnonRpcTor.Proofs.Dir.check_lifetime_spec
+  AnonRpcTor.Proofs.Dir.verify_sound
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.Dir.authcert_verify_sound
+  AnonRpcTor.Spec.Dir.majority_iff
+  AnonRpcTor.Proofs.Dir.b64_fixed_some
+  AnonRpcTor.Proofs.Dir.router_status_r
+  AnonRpcTor.Proofs.Dir.router_status_m
+  AnonRpcTor.Proofs.Dir.valid_nickname_spec
+  AnonRpcTor.Proofs.Dir.parse_document_keys
+  AnonRpcTor.Proofs.Dir.microdesc_digest_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.Dir.b64_fixed_ok
+  AnonRpcTor.Proofs.OnionChecksum.parse_spec
+  AnonRpcTor.Proofs.OnionChecksum.checksum_spec
+  AnonRpcTor.Proofs.OnionAddressRoundTrip.parse_address
+  AnonRpcTor.Proofs.OnionAddressRoundTrip.parse_address_zero
+  AnonRpcTor.Proofs.OnionDesc.decrypt_aes_spec
+  AnonRpcTor.Proofs.OnionDescSpec.decrypt_encrypt
+  AnonRpcTor.Proofs.OnionOuter.verify_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.OnionCertified.certified_ok
+  AnonRpcTor.Proofs.Tor1Client.encrypt_spec
+  AnonRpcTor.Proofs.Tor1Client.decrypt_spec
+  AnonRpcTor.Proofs.Tor1Stack.encrypt_spec
+  AnonRpcTor.Proofs.Tor1Stack.decrypt_spec
+  AnonRpcTor.Proofs.HsSha3.new_spec
+  AnonRpcTor.Proofs.HsSha3.originate_spec
+  AnonRpcTor.Proofs.HsSha3.decrypt_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.Tor1Virtual.encrypt_spec
+  AnonRpcTor.Proofs.Tor1Virtual.decrypt_spec
+  AnonRpcTor.Cgo.Host.externals
+  AnonRpcTor.Cgo.client_encrypt_cgo
+  AnonRpcTor.Cgo.client_decrypt_cgo
+  AnonRpcTor.Cgo.client_encrypt_mixed
+  AnonRpcTor.Cgo.client_decrypt_mixed
+  AnonRpcTor.Cgo.push_cgo_hop_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Cgo.cgo_hop_setup_spec
+  AnonRpcTor.Proofs.FlowWeighted.weighted_index_spec
+  AnonRpcTor.Proofs.FlowWeighted.weights_total_spec
+  AnonRpcTor.Proofs.FlowWeighted.draw_position_spec
+  AnonRpcTor.Proofs.FlowWeighted.u64_rejection_inclusive_spec
+  AnonRpcTor.Proofs.FenwickNew.new_spec
+  AnonRpcTor.Proofs.TextLen.controls_spec
+  AnonRpcTor.Proofs.TextLen.text_len_rust
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.TextLen.text_len_spec
+  AnonRpcTor.Circuit.send_on_eq
+  AnonRpcTor.Circuit.send_on_mixed
+  AnonRpcTor.Circuit.on_relay_relay
+  AnonRpcTor.Circuit.on_relay_mixed
+  AnonRpcTor.Circuit.finish_cgo
+  AnonRpcTor.Circuit.finish_ntor3_tor1
+  AnonRpcTor.Circuit.finish_ntor
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Circuit.finish_fast
+  AnonRpcTor.Proofs.Fast.finish_spec
+  AnonRpcTor.Proofs.Dir.parse_document_frame
+  AnonRpcTor.Proofs.Dir.router_status_frame
+  AnonRpcTor.Proofs.Dir.take_line_frame
+  AnonRpcTor.Proofs.Dir.object_frame
+  AnonRpcTor.Proofs.Ntor3.message_kdf_spec
+  AnonRpcTor.Proofs.Ntor3.final_keys_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.Ntor3.finish_spec
+  AnonRpcTor.Proofs.Channel.verify_spec
+  AnonRpcTor.Proofs.Channel.cross_digest_spec
+  AnonRpcTor.Proofs.Lexer.new_spec
+  AnonRpcTor.Proofs.Lexer.seek_spec
+  AnonRpcTor.Proofs.Lexer.position_eq
+  AnonRpcTor.Proofs.Lexer.rest_spec
+  AnonRpcTor.Proofs.Lexer.peek_line_text_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.Lexer.next_line_start_spec
+  AnonRpcTor.Proofs.Lexer.take_line_spec
+  AnonRpcTor.Proofs.Lexer.newline_from_spec
+  AnonRpcTor.Proofs.Lexer.delimiter_spec
+  AnonRpcTor.Proofs.Lexer.object_spec
+  AnonRpcTor.Proofs.Lexer.strRange_infix
+  AnonRpcTor.Proofs.Dir.verify_parsed_correct
+  AnonRpcTor.Proofs.Dir.parsed_signed_small
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.Dir.consensus_parse_in
+  AnonRpcTor.Proofs.Ntor3.start_spec
+  AnonRpcTor.Proofs.Ntor3.finish_after_start
+  AnonRpcTor.Proofs.Head.read_head_spec
+  AnonRpcTor.Proofs.Head.parse_head_spec
+  AnonRpcTor.Proofs.Head.status_line_spec
+  AnonRpcTor.Proofs.Head.header_spec
+  AnonRpcTor.Proofs.Head.line_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.Head.fields_loop_spec
+  AnonRpcTor.Proofs.Head.fields_spec
+  AnonRpcTor.Proofs.Head.trimmed_len_spec
+  AnonRpcTor.Proofs.Head.version_any
+  AnonRpcTor.Proofs.Head.version_prefix_any
+  AnonRpcTor.Spec.FlowWindow.circuit_put_bound
+  AnonRpcTor.Proofs.FlowWindow.take_spec
+  AnonRpcTor.Proofs.FlowWindow.put_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.FlowWindow.should_record_tag_spec
+  AnonRpcTor.Proofs.FlowWindow.recv_data_received_spec
+  AnonRpcTor.Proofs.FlowWindow.recv_cells_spec
+  AnonRpcTor.Proofs.FlowWindow.send_circuit_spec
+  AnonRpcTor.Proofs.FlowWindow.send_stream_spec
+  AnonRpcTor.Proofs.FlowWindow.recv_circuit_spec
+  AnonRpcTor.Proofs.FlowWindow.recv_stream_spec
+  AnonRpcTor.Proofs.FlowWindow.data_sent_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.FlowWindow.sendme_received_spec
+  AnonRpcTor.Proofs.FlowWindow.data_received_spec
+  AnonRpcTor.Proofs.FlowWindow.validate_spec
+  AnonRpcTor.Proofs.FlowWindow.record_spec
+  AnonRpcTor.Proofs.FlowVegas.increase_spec
+  AnonRpcTor.Proofs.FlowVegas.decrease_spec
+  AnonRpcTor.Proofs.FlowVegas.update_rate_spec
+  AnonRpcTor.Proofs.FlowVegas.sendme_per_cwnd_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.FlowVegas.ss_inc_spec
+  AnonRpcTor.Proofs.FlowVegas.eval_fullness_spec
+  AnonRpcTor.Proofs.FlowVegas.can_send_spec
+  AnonRpcTor.Proofs.FlowVegas.is_next_cell_sendme_spec
+  AnonRpcTor.Proofs.FlowVegas.data_sent_spec
+  AnonRpcTor.Proofs.FlowVegas.data_received_spec
+  AnonRpcTor.Proofs.FlowVegas.release_acked_spec
+  AnonRpcTor.Proofs.FlowVegas.steady_step_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.FlowVegas.slow_start_pair_spec
+  AnonRpcTor.Proofs.FlowVegas.slow_start_step_spec
+  AnonRpcTor.Proofs.FlowVegas.reset_counters_spec
+  AnonRpcTor.Proofs.FlowVegas.note_channel_spec
+  AnonRpcTor.Proofs.FlowVegas.update_bdp_spec
+  AnonRpcTor.Proofs.FlowVegas.update_block_spec
+  AnonRpcTor.Proofs.FlowVegas.sendme_received_spec
+  AnonRpcTor.Proofs.Dir.next_item_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.Dir.peek_keyword_spec
+  AnonRpcTor.Proofs.Dir.text_since_spec
+  AnonRpcTor.Proofs.Dir.authcert_parse_signed
+  AnonRpcTor.Proofs.Dir.authcert_parse_verify_correct
+  AnonRpcTor.Proofs.Dir.parse_document_signed
+  AnonRpcTor.Proofs.Dir.next_arg_spec
+  AnonRpcTor.Proofs.Dir.args_next_ok
+  AnonRpcTor.Proofs.Dir.cnext_item_ok
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.Dir.router_status_r_text
+  AnonRpcTor.Proofs.Dir.consensus_parse_kas
+  AnonRpcTor.Proofs.Lexer.asciiBounded_of_valid
+  AnonRpcTor.Proofs.Lexer.asciiBounded_of_from_utf8
+  AnonRpcTor.Proofs.OnionNetdoc.separators_end_spec
+  AnonRpcTor.Proofs.OnionNetdoc.separator_from_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.OnionNetdoc.keyword_ok_spec
+  AnonRpcTor.Proofs.OnionNetdoc.tag_ok_spec
+  AnonRpcTor.Proofs.OnionNetdoc.starts_with_spec
+  AnonRpcTor.Proofs.OnionNetdoc.object_data_ok_spec
+  AnonRpcTor.Proofs.OnionNetdoc.items_new_spec
+  AnonRpcTor.Proofs.OnionNetdoc.items_object_spec
+  AnonRpcTor.Proofs.OnionNetdoc.items_item_spec
+  AnonRpcTor.Proofs.OnionNetdoc.next_item_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.FlowCc.rtt_update_ok
+  AnonRpcTor.Proofs.FlowCc.new_inv
+  AnonRpcTor.Proofs.FlowCc.data_sent_inv
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.FlowCc.sendme_received_inv
+  AnonRpcTor.Proofs.FlowCc.data_received_inv
+  AnonRpcTor.Proofs.FlowVegas.update_bdp_running
+  AnonRpcTor.Spec.FlowVegas.updateBdp_running
+  AnonRpcTor.Proofs.Dir.flag_bit_spec
+  AnonRpcTor.Proofs.Dir.flags_argument_ok
+  AnonRpcTor.Proofs.Dir.each_arg_spec
+  AnonRpcTor.Proofs.Dir.flag_bits_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.Dir.words_unique
+  AnonRpcTor.Proofs.Dir.asciiBounded_of_ascii

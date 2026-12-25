@@ -344,7 +344,7 @@ readonly RELATIVE_SOURCES=true
 # functions to that crate's Android extraction; every other name resolves to the host's.
 # AnonRpcTor/Android/Proofs/Carried.lean carries the host's proofs (TlsTarget.carryOver). sha1's
 # default `std` feature needs `std`, so cargo builds it from rust-src too.
-readonly EXTRACTIONS=(Android X86)
+readonly EXTRACTIONS=(Android X86 Armv7 I686)
 readonly Android_TARGET=aarch64-linux-android
 readonly Android_BUILD_STD=core,alloc,std
 readonly Android_START_FROM=("${START_FROM[@]}")
@@ -444,6 +444,41 @@ done
 readonly X86_HOST_TYPES
 readonly X86_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]/dit_state/no_dit}")
 readonly X86_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]/dit_state/no_dit}")
+
+# The Armv7 extraction (armv7-linux-androideabi): the host's code, but for ecc-field's DIT
+# guard, the one for a target without DIT (`no_dit`), and ecc-25519's 32-bit field (`radix25`).
+# Every library is its own Armv7 extraction (AnonRpcTor/Armv7/TypesExternal.lean and
+# FunsExternal.lean).
+readonly Armv7_TARGET=armv7-linux-androideabi
+readonly Armv7_BUILD_STD=core,alloc,std
+readonly Armv7_START_FROM=("${START_FROM[@]}")
+readonly Armv7_CHARON_ARGS=("${CHARON_ARGS[@]}")
+Armv7_HOST_TYPES=()
+for type in "${Android_HOST_TYPES[@]}"; do
+  [[ "$type" == cgo.Et || "$type" == ecc_25519.field.FieldElement ]] || Armv7_HOST_TYPES+=("$type")
+done
+readonly Armv7_HOST_TYPES
+readonly Armv7_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]/dit_state/no_dit}")
+Armv7_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]/dit_state/no_dit}")
+readonly Armv7_EXTERNAL_FUNS=("${Armv7_EXTERNAL_FUNS[@]/radix51/radix25}")
+
+# The I686 extraction (i686-linux-android): the host's code, but for ecc-field's DIT
+# guard, the one for a target without DIT (`no_dit`), and ecc-25519's 32-bit field (`radix25`).
+# Every library is its own I686 extraction (AnonRpcTor/I686/TypesExternal.lean and
+# FunsExternal.lean).
+readonly I686_TARGET=i686-linux-android
+readonly I686_BUILD_STD=core,alloc,std
+readonly I686_START_FROM=("${START_FROM[@]}")
+readonly I686_CHARON_ARGS=("${CHARON_ARGS[@]}")
+I686_HOST_TYPES=()
+for type in "${Android_HOST_TYPES[@]}"; do
+  [[ "$type" == cgo.Et || "$type" == ecc_25519.field.FieldElement ]] || I686_HOST_TYPES+=("$type")
+done
+readonly I686_HOST_TYPES
+readonly I686_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]/dit_state/no_dit}")
+I686_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]/dit_state/no_dit}")
+readonly I686_EXTERNAL_FUNS=("${I686_EXTERNAL_FUNS[@]/radix51/radix25}")
+
 # Parity.lean runs the Lean models of the code Aeneas can't extract on parity/vectors.txt;
 # tests/lean_parity runs the crate on the same vectors. parity/dir.py, parity/link.py,
 # parity/path.py, parity/state.py and parity/tor1.py write the vectors of each kind.
