@@ -22,6 +22,10 @@ import TlsClient.Proofs.Prf
 import TlsClient.Proofs.Hello12
 import TlsClient.Proofs.Offer12
 import TlsClient.Proofs.Flight12
+import TlsClient.Proofs.Cert12
+import TlsClient.Proofs.Ske12
+import TlsClient.Proofs.Auth12
+import TlsClient.Proofs.Request12
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -98,3 +102,13 @@ carry_over_tls_i686
   TlsClient.Flight12P.key_block_spec12 TlsClient.Flight12P.finished_message_spec
   TlsClient.Flight12P.record_keys_spec TlsClient.Flight12P.server_hello_done_spec
   TlsClient.Flight12P.finished_spec12
+  TlsClient.Cert12P.form13_decodes TlsClient.Cert12P.to_tls13_spec
+  TlsClient.Cert12P.certificate_spec12
+  TlsClient.Cert12P.decode_certificate_status_spec TlsClient.Cert12P.certificate_status_spec12
+  TlsClient.Ske12P.decode_server_key_exchange_spec TlsClient.Ske12P.scheme12_fits
+  TlsClient.Ske12P.signer_of_spec TlsClient.Ske12P.signer_spec TlsClient.Ske12P.schemes_contains
+  TlsClient.Ske12P.groups_spec TlsClient.Ske12P.generate_ecdhe_spec TlsClient.Ske12P.agree_spec12
+  TlsClient.Ske12P.check_eq TlsClient.Ske12P.signed_content_spec
+  TlsClient.Ske12P.server_key_exchange_spec12 TlsClient.TrustP.auth_law12
+  TlsClient.Req12P.decode_fields_spec TlsClient.Req12P.strict_run TlsClient.Req12P.names_alert
+  TlsClient.Req12P.decode_certificate_request12_spec TlsClient.Req12P.certificate_request_spec12
