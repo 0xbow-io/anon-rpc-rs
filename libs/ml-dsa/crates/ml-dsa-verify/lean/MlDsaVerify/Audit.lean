@@ -20,6 +20,7 @@ import MlDsaVerify.Proofs.Expand
 import MlDsaVerify.Proofs.Response
 import MlDsaVerify.Proofs.Commit
 import MlDsaVerify.Proofs.Correct
+import MlDsaVerify.Proofs.Wasm32
 
 open Lean Elab Command
 
@@ -118,3 +119,8 @@ elab "#audit_axioms" : command => do
 #print axioms MlDsaVerify.hashVerify_unbounded
 #print axioms MlDsaVerify.verify_correct
 #print axioms MlDsaVerify.verify_prehash_correct
+#print axioms ml_dsa_verify.wasm32.verify.VerifyingKey.decode.host_eq
+#print axioms ml_dsa_verify.wasm32.verify.VerifyingKey.verify.host_eq
+#print axioms ml_dsa_verify.wasm32.decode_spec
+#print axioms ml_dsa_verify.wasm32.verify_outcome
+#print axioms ml_dsa_verify.wasm32.verify_correct

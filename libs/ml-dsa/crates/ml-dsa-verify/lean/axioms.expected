@@ -1,4 +1,4 @@
-axiom-audit: 4146 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 5267 declarations, none beyond propext, Classical.choice, Quot.sound
 'MlDsaVerify.montgomery_reduce_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'MlDsaVerify.mont_mul_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'MlDsaVerify.reduce32_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -71,3 +71,8 @@ axiom-audit: 4146 declarations, none beyond propext, Classical.choice, Quot.soun
 'MlDsaVerify.hashVerify_unbounded' depends on axioms: [propext, Classical.choice, Quot.sound]
 'MlDsaVerify.verify_correct' depends on axioms: [propext, Classical.choice, Quot.sound]
 'MlDsaVerify.verify_prehash_correct' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_dsa_verify.wasm32.verify.VerifyingKey.decode.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_dsa_verify.wasm32.verify.VerifyingKey.verify.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_dsa_verify.wasm32.decode_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_dsa_verify.wasm32.verify_outcome' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_dsa_verify.wasm32.verify_correct' depends on axioms: [propext, Classical.choice, Quot.sound]

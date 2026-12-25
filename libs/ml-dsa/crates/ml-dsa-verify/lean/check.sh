@@ -33,5 +33,18 @@ readonly EXTERNAL_FUNS=(I32.Insts.CoreConvertFromU8.from Isize.Insts.CoreHashHas
   sha2_hmac.sha512.sha384 sha2_hmac.sha512.sha512 sha2_hmac.sha512.sha512_224
   sha2_hmac.sha512.sha512_256)
 readonly RELATIVE_SOURCES=true
+# The wasm32 extraction, with `simd128` as the browser worker builds it: the same code, which has no
+# `#[cfg]`, over keccak-kmac's and sha2-hmac's wasm32 builds. It shares every type with the host,
+# and MlDsaVerify/Proofs/Wasm32.lean proves each function equal to the host's with sha2-hmac's
+# `carry`.
+readonly EXTRACTIONS=(Wasm32)
+readonly Wasm32_TARGET=wasm32-unknown-unknown
+readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
+readonly Wasm32_NAMESPACE=ml_dsa_verify.wasm32
+readonly Wasm32_START_FROM=("${START_FROM[@]}")
+readonly Wasm32_HOST_TYPES=(params.Gamma2 params.Params error.Refusal error.KeyError params.ParameterSet prehash.PreHash
+  sample.SamplingBound sample.BallStream verify.VerifyingKey verify.context_len.closure)
+readonly Wasm32_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
+readonly Wasm32_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
 
 lean_check "$@"
