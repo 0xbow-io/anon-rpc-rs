@@ -34,51 +34,72 @@ fn batch(readers: &[Reader; 4], len: usize) -> usize {
     }
 }
 
-#[inline]
-pub(crate) fn four_windows(
-    frame: &[u8],
-    readers: &mut [Reader; 4],
-    mut decode: impl FnMut(&mut [u64; 4]) -> bool,
-) {
-    // Bound: each batch is of at least one window, and `decode` reads a
-    // block's literals, of which each window holds at least one, so each
-    // batch moves a reader, as the assertion below checks.
-    loop {
-        let batch = batch(readers, frame.len());
-        if batch == 0 {
-            return;
+pub(crate) struct Loads {
+    len: usize,
+    readers: [Reader; 4],
+    left: usize,
+    before: [(usize, u32); 4],
+}
+
+impl Loads {
+    #[inline]
+    pub(crate) fn new(frame: &[u8], readers: [Reader; 4]) -> Loads {
+        Loads {
+            len: frame.len(),
+            readers,
+            left: 0,
+            before: readers.map(|reader| (reader.pos, reader.shift)),
         }
-        let before = readers.map(|reader| (reader.pos, reader.shift));
-        for _ in 0..batch {
-            #[expect(
-                unsafe_code,
-                reason = "loads that a batch's one test bounds, in place of a test a window"
-            )]
-            let mut marked = readers.map(|reader| {
-                // SAFETY: each window of the batch lies within the frame. Its
-                // readers started at or below the frame's last full window, and
-                // moved back at most `WINDOW_MOVE_MAX` bytes a window since, as
-                // only `Reader::advance` below moves them. So the reader that
-                // started at `lowest` starts each of its `lowest /
-                // WINDOW_MOVE_MAX + 1` windows at or after the frame's first
-                // byte, as do the others, which started further in. The proofs
-                // module checks both steps for every place.
-                unsafe { window(frame, reader) }
-            });
-            if !decode(&mut marked) {
-                return;
+    }
+
+    #[inline]
+    pub(crate) fn readers(&self) -> [Reader; 4] {
+        self.readers
+    }
+
+    #[inline]
+    pub(crate) fn next(&mut self, frame: &[u8]) -> Option<[u64; 4]> {
+        assert!(frame.len() == self.len, "the frame of `Loads::new`");
+        if self.left == 0 {
+            self.left = batch(&self.readers, self.len);
+            if self.left == 0 {
+                return None;
             }
-            for (reader, marked) in readers.iter_mut().zip(marked) {
-                reader.advance(marked);
-            }
+            self.before = self.readers.map(|reader| (reader.pos, reader.shift));
         }
-        assert!(
-            readers
-                .iter()
-                .zip(before)
-                .any(|(reader, before)| (reader.pos, reader.shift) != before),
-            "a batch of windows reads a bit or more"
-        );
+        #[expect(
+            unsafe_code,
+            reason = "loads that a batch's one test bounds, in place of a test a window"
+        )]
+        let marked = self.readers.map(|reader| {
+            // SAFETY: `left` is above 0 here, and each reader may still load
+            // `left` windows, each a move apart: it ends within the frame and
+            // starts at least `(left - 1) * WINDOW_MOVE_MAX` bytes in. `batch`
+            // sets this up, and only `Loads::advance` moves the readers, at
+            // most `WINDOW_MOVE_MAX` bytes back, while it takes one from
+            // `left`. So this window lies within the frame. The proofs module
+            // checks both steps for every place.
+            unsafe { window(frame, reader) }
+        });
+        Some(marked)
+    }
+
+    #[inline]
+    pub(crate) fn advance(&mut self, marked: [u64; 4]) {
+        assert!(self.left > 0, "a load to advance past");
+        self.left -= 1;
+        for (reader, marked) in self.readers.iter_mut().zip(marked) {
+            reader.advance(marked);
+        }
+        if self.left == 0 {
+            assert!(
+                self.readers
+                    .iter()
+                    .zip(self.before)
+                    .any(|(reader, before)| (reader.pos, reader.shift) != before),
+                "a batch of windows reads a bit or more"
+            );
+        }
     }
 }
 
@@ -187,7 +208,11 @@ impl<'o> Wild<'o> {
     )]
     #[expect(unsafe_code, reason = "copies bounded by a cursor the caller keeps")]
     #[inline(always)]
-    pub(crate) unsafe fn sequence(&mut self, cursor: Cursor, sequence: Sequence) -> Result<()> {
+    pub(crate) unsafe fn sequence(
+        mut self,
+        cursor: Cursor,
+        sequence: Sequence,
+    ) -> (Wild<'o>, Result<()>) {
         let Sequence {
             literals,
             back,
@@ -197,14 +222,18 @@ impl<'o> Wild<'o> {
             assert!(literals < 1 << 18 && length < 1 << 18);
         }
         if literals > cursor.left {
-            return Err(refused("a zstd sequence reads past its literals"));
+            return (
+                self,
+                Err(refused("a zstd sequence reads past its literals")),
+            );
         }
         let start = cursor.at + literals;
         if sequence.signed_length() > cursor.room {
-            return Err(overflow(self.limit, self.len));
+            let error = overflow(self.limit, self.len);
+            return (self, Err(error));
         }
         if back > start {
-            return Err(refused("a zstd match starts before the frame"));
+            return (self, Err(refused("a zstd match starts before the frame")));
         }
         #[expect(
             unsafe_code,
@@ -224,7 +253,7 @@ impl<'o> Wild<'o> {
         unsafe {
             self.copy(cursor, sequence);
         }
-        Ok(())
+        (self, Ok(()))
     }
 
     #[expect(

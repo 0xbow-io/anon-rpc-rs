@@ -1,6 +1,6 @@
 use std::mem::MaybeUninit;
 
-use super::{NARROW, WIDE, WINDOW_BYTES, WINDOW_MOVE_MAX, Wild, batch, four_windows};
+use super::{Loads, NARROW, WIDE, WINDOW_BYTES, WINDOW_MOVE_MAX, Wild, batch};
 use crate::{
     CHUNK, Cursor, Literals, Reader, Result, SLACK, STATE_BITS, Sequence, Sequences, Stream,
 };
@@ -61,17 +61,35 @@ const DECODES_MAX: usize = 4;
 fn the_windows_of_every_batch_load_inside_the_frame() {
     let bytes: [u8; FRAME_MAX] = kani::any();
     let len = kani::any_where(|&n: &usize| n <= FRAME_MAX);
-    let mut readers = [any_reader(), any_reader(), any_reader(), any_reader()];
+    let readers = [any_reader(), any_reader(), any_reader(), any_reader()];
+    let frame = &bytes[..len];
+    let mut loads = Loads::new(frame, readers);
     let mut decodes = 0;
-    four_windows(&bytes[..len], &mut readers, |marked| {
-        for word in marked.iter_mut() {
+    // Bound: at most `DECODES_MAX` loads.
+    while let Some(mut marked) = loads.next(frame) {
+        for word in &mut marked {
             let read = kani::any_where(|&n: &u32| (1..=56).contains(&n));
             *word <<= read;
         }
         decodes += 1;
-        decodes < DECODES_MAX && kani::any()
-    });
+        if decodes >= DECODES_MAX || kani::any() {
+            break;
+        }
+        if kani::any() {
+            loads.advance(marked);
+        }
+    }
     kani::cover!(decodes > 1, "more than one window");
+}
+
+#[kani::proof]
+#[kani::should_panic]
+fn advance_refuses_a_move_with_no_load() {
+    let bytes: [u8; FRAME_MAX] = kani::any();
+    let len = kani::any_where(|&n: &usize| n <= FRAME_MAX);
+    let readers = [any_reader(), any_reader(), any_reader(), any_reader()];
+    let mut loads = Loads::new(&bytes[..len], readers);
+    loads.advance(kani::any());
 }
 
 const LIMIT_MAX: usize = 2 * SLACK + 2;
@@ -104,7 +122,8 @@ fn run_block(mut wild: Wild<'_>, at: usize, count: usize, limit: usize) {
         // literals and room, and moves only by `Cursor::advance` after a
         // sequence `sequence` accepts.
         #[expect(unsafe_code, reason = "the call under proof")]
-        let accepted = unsafe { wild.sequence(cursor, sequence) };
+        let (next, accepted) = unsafe { wild.sequence(cursor, sequence) };
+        wild = next;
         assert_eq!(
             accepted.is_ok(),
             within,
@@ -219,7 +238,7 @@ fn the_sequence_loop_copies_within_the_block() {
             }
         }
     };
-    let mut wild = Wild::new(&mut out[..limit + 2 * SLACK], literals, at, (limit, limit));
+    let wild = Wild::new(&mut out[..limit + 2 * SLACK], literals, at, (limit, limit));
     let tables = [0u64; 4 << STATE_BITS];
     let frame = [0u8; WINDOW_BYTES];
     let mut sequences = Sequences {
@@ -237,10 +256,10 @@ fn the_sequence_loop_copies_within_the_block() {
         },
         left: SEQUENCES,
     };
-    let ran = if kani::any() {
-        sequences.run::<true>(&mut wild, 0)
+    let (mut wild, ran) = if kani::any() {
+        sequences.run::<true>(wild, 0)
     } else {
-        sequences.run::<false>(&mut wild, 0)
+        sequences.run::<false>(wild, 0)
     };
     if ran.is_ok() {
         let cursor = sequences.cursor;
@@ -373,7 +392,7 @@ fn a_sequence_writes_its_bytes<const S: usize, const L: usize>(
             std::mem::transmute_copy(&bytes),
         )
     };
-    let mut wild = Wild::new(&mut out, Literals::Held(&held), at, (limit, limit));
+    let wild = Wild::new(&mut out, Literals::Held(&held), at, (limit, limit));
     let cursor = Cursor {
         at,
         left: literals_max,
@@ -383,7 +402,7 @@ fn a_sequence_writes_its_bytes<const S: usize, const L: usize>(
     // SAFETY: `cursor` is the block's first, at its first byte with its
     // literals and room.
     #[expect(unsafe_code, reason = "the call under proof")]
-    let accepted = unsafe { wild.sequence(cursor, sequence) };
+    let (_, accepted) = unsafe { wild.sequence(cursor, sequence) };
     assert!(accepted.is_ok(), "a sequence within the block is accepted");
     let j = kani::any_where(|&j: &usize| (j >= start) == in_match && j < start + sequence.length);
     // SAFETY: every byte of `out` was made from a `u8`.

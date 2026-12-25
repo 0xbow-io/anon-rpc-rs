@@ -63,9 +63,8 @@ pub(crate) fn unwritten<'t, 'f>(
     (&mut to[..written], &from[..written])
 }
 
-pub(crate) fn fill(out: &mut Vec<u8>) {
-    let byte = FILL.load(Ordering::Relaxed);
-    out.spare_capacity_mut().fill(MaybeUninit::new(byte));
+pub(crate) fn fill(out: &mut [MaybeUninit<u8>]) {
+    out.fill(MaybeUninit::new(FILL.load(Ordering::Relaxed)));
 }
 
 pub(crate) fn fill_held(held: &mut [MaybeUninit<u8>]) {

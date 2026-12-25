@@ -1,7 +1,7 @@
 use std::mem::MaybeUninit;
 
-use super::hold;
-use crate::{Blocks, Bytes, Result};
+use super::Out;
+use crate::{Blocks, Bytes, Decoder, Result};
 
 const CAPACITY: usize = 8;
 
@@ -11,15 +11,17 @@ fn hold_keeps_exactly_the_bytes_written() {
     let capacity = kani::any_where(|&n: &usize| n <= CAPACITY);
     let written = kani::any_where(|&n: &usize| n <= capacity);
     let bytes: [u8; CAPACITY] = kani::any();
-    let mut out = Vec::new();
-    out.reserve_exact(capacity);
-    let room = out.spare_capacity_mut();
+    let Some(mut out) = Out::new(capacity) else {
+        panic!("the harness's allocation succeeds");
+    };
+    let room = out.room();
+    assert!(room.len() >= capacity);
     for (to, &from) in room.iter_mut().zip(&bytes).take(written) {
         *to = MaybeUninit::new(from);
     }
-    // SAFETY: the loop wrote the first `written` bytes of the capacity, in order.
+    // SAFETY: the loop wrote the first `written` bytes of the room, in order.
     #[expect(unsafe_code, reason = "the call under proof")]
-    let held = unsafe { hold(out, written) };
+    let held = unsafe { out.hold(written) };
     assert_eq!(held.len(), written);
     assert!(held.capacity() >= capacity);
     let i: usize = kani::any();
@@ -64,9 +66,10 @@ impl Block {
     }
 }
 
-fn no_compressed_block<'a: 'a, 's: 's>(
-    _blocks: &mut Blocks<'a, 's>,
+fn no_compressed_block<'a: 'a>(
+    _blocks: &mut Blocks<'a>,
     _block: &mut Bytes<'a>,
+    _scratch: &mut Decoder,
 ) -> Result<()> {
     unreachable!("the harness's frames hold raw and RLE blocks only")
 }

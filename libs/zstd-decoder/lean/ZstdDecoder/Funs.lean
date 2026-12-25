@@ -280,12 +280,12 @@ def Header.read
     ok (r1, bytes1)
 
 /-- [zstd_decoder::COUNTS]
-    Source: 'src/lib.rs', lines 1602:0-1602:66 -/
+    Source: 'src/lib.rs', lines 2039:0-2039:66 -/
 @[global_simps, irreducible]
 def COUNTS : Error := Error.Invalid (toStr "a zstd table is malformed")
 
 /-- [zstd_decoder::scatter]: loop body 0:
-    Source: 'src/lib.rs', lines 1762:8-1766:9 -/
+    Source: 'src/lib.rs', lines 2242:8-2246:9 -/
 @[rust_loop_body]
 def scatter_loop0.body
   {T : Type _} {SLOTS : Std.Usize} (coreconvertFromTU8Inst : core.convert.From
@@ -313,7 +313,7 @@ def scatter_loop0.body
     ok (cont (iter1, a1, at1))
 
 /-- [zstd_decoder::scatter]: loop 0:
-    Source: 'src/lib.rs', lines 1762:8-1766:9 -/
+    Source: 'src/lib.rs', lines 2242:8-2246:9 -/
 @[rust_loop]
 def scatter_loop0
   {T : Type _} {SLOTS : Std.Usize} (coreconvertFromTU8Inst : core.convert.From
@@ -328,7 +328,7 @@ def scatter_loop0
     (iter, symbols, «at»)
 
 /-- [zstd_decoder::scatter]: loop body 2:
-    Source: 'src/lib.rs', lines 1774:12-1779:13 -/
+    Source: 'src/lib.rs', lines 2254:12-2259:13 -/
 @[rust_loop_body]
 def scatter_loop1_loop0.body
   (high : Std.Usize) (mask : Std.Usize) (step : Std.Usize) («at» : Std.Usize)
@@ -347,7 +347,7 @@ def scatter_loop1_loop0.body
   else ok (done («at», skips))
 
 /-- [zstd_decoder::scatter]: loop 2:
-    Source: 'src/lib.rs', lines 1774:12-1779:13 -/
+    Source: 'src/lib.rs', lines 2254:12-2259:13 -/
 @[rust_loop]
 def scatter_loop1_loop0
   (high : Std.Usize) (mask : Std.Usize) (step : Std.Usize) («at» : Std.Usize)
@@ -359,7 +359,7 @@ def scatter_loop1_loop0
     («at», skips)
 
 /-- [zstd_decoder::scatter]: loop body 1:
-    Source: 'src/lib.rs', lines 1769:8-1780:9 -/
+    Source: 'src/lib.rs', lines 2249:8-2260:9 -/
 @[rust_loop_body]
 def scatter_loop1.body
   {T : Type _} {SLOTS : Std.Usize} (coreconvertFromTU8Inst : core.convert.From
@@ -381,7 +381,7 @@ def scatter_loop1.body
     ok (cont (iter1, a, at2, skips1))
 
 /-- [zstd_decoder::scatter]: loop 1:
-    Source: 'src/lib.rs', lines 1769:8-1780:9 -/
+    Source: 'src/lib.rs', lines 2249:8-2260:9 -/
 @[rust_loop]
 def scatter_loop1
   {T : Type _} {SLOTS : Std.Usize} (coreconvertFromTU8Inst : core.convert.From
@@ -396,7 +396,7 @@ def scatter_loop1
     (iter, symbols, «at», skips)
 
 /-- [zstd_decoder::scatter]:
-    Source: 'src/lib.rs', lines 1751:0-1784:1 -/
+    Source: 'src/lib.rs', lines 2231:0-2264:1 -/
 def scatter
   {T : Type _} {SLOTS : Std.Usize} (coremarkerCopyInst : core.marker.Copy T)
   (coreconvertFromTU8Inst : core.convert.From T Std.U8) (size : Std.Usize)
@@ -446,7 +446,7 @@ def scatter
     else ok symbols
 
 /-- [zstd_decoder::lay_out]: loop body 1:
-    Source: 'src/lib.rs', lines 1726:8-1734:9 -/
+    Source: 'src/lib.rs', lines 2206:8-2214:9 -/
 @[rust_loop_body]
 def lay_out_loop0_loop0.body
   (SLOTS : Std.Usize) (total : Std.Usize) (symbol : Std.U8) (count : Std.Usize)
@@ -472,7 +472,7 @@ def lay_out_loop0_loop0.body
   else ok (done order)
 
 /-- [zstd_decoder::lay_out]: loop 1:
-    Source: 'src/lib.rs', lines 1726:8-1734:9 -/
+    Source: 'src/lib.rs', lines 2206:8-2214:9 -/
 @[rust_loop]
 def lay_out_loop0_loop0
   (SLOTS : Std.Usize) (order : Array Std.U8 520#usize) (total : Std.Usize)
@@ -485,7 +485,7 @@ def lay_out_loop0_loop0
     (order, done1)
 
 /-- [zstd_decoder::lay_out]: loop body 0:
-    Source: 'src/lib.rs', lines 1:0-1736:5 -/
+    Source: 'src/lib.rs', lines 1:0-2216:5 -/
 @[rust_loop_body]
 def lay_out_loop0.body
   {T : Type _} {SLOTS : Std.Usize} (coreconvertFromTU8Inst : core.convert.From
@@ -526,7 +526,7 @@ def lay_out_loop0.body
       ok (cont (iter1, symbols, s, order1, high, total1))
 
 /-- [zstd_decoder::lay_out]: loop 0:
-    Source: 'src/lib.rs', lines 1:0-1736:5 -/
+    Source: 'src/lib.rs', lines 1:0-2216:5 -/
 @[rust_loop]
 def lay_out_loop0
   {T : Type _} {SLOTS : Std.Usize} (coreconvertFromTU8Inst : core.convert.From
@@ -543,7 +543,7 @@ def lay_out_loop0
     (iter, symbols, next, order, high, total)
 
 /-- [zstd_decoder::lay_out]:
-    Source: 'src/lib.rs', lines 1700:0-1743:1 -/
+    Source: 'src/lib.rs', lines 2180:0-2223:1 -/
 def lay_out
   {T : Type _} {SLOTS : Std.Usize} (coremarkerCopyInst : core.marker.Copy T)
   (coreconvertFromTU8Inst : core.convert.From T Std.U8) (size : Std.Usize)
@@ -563,7 +563,7 @@ def lay_out
   else ok (core.result.Result.Ok high, symbols1, next1, order1)
 
 /-- [zstd_decoder::spread]:
-    Source: 'src/lib.rs', lines 1678:0-1693:1 -/
+    Source: 'src/lib.rs', lines 2158:0-2173:1 -/
 def spread
   {T : Type _} {SLOTS : Std.Usize} (coremarkerCopyInst : core.marker.Copy T)
   (coreconvertFromTU8Inst : core.convert.From T Std.U8) (log : Std.U8)

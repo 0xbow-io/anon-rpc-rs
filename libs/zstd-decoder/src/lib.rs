@@ -257,22 +257,21 @@ fn decode_frame<'f>(
     let mut bytes = Bytes(frame);
     let header = Header::read(&mut bytes)?;
     let (len, exact) = header.room(room, window)?;
-    let mut blocks = Blocks::new(frame, len, scratch, &header)?;
-    blocks.run(&mut bytes)?;
+    let mut blocks = Blocks::new(frame, len, &header)?;
+    blocks.run(&mut bytes, scratch)?;
     if header.checksum {
         bytes.take(4)?;
     }
     Ok((blocks.finish(exact)?, bytes.0))
 }
 
-struct Blocks<'a, 's> {
+struct Blocks<'a> {
     frame: &'a [u8],
     input: &'a [u8],
     base: usize,
-    out: Vec<u8>,
+    out: output::Out,
     at: usize,
     len: usize,
-    scratch: &'s mut Decoder,
     huffman: bool,
     table_bits: [Option<u8>; 3],
     offsets: [usize; 3],
@@ -285,16 +284,17 @@ fn longer(len: usize) -> Error {
     }
 }
 
-impl<'a, 's> Blocks<'a, 's> {
+impl<'a> Blocks<'a> {
     // Bound: copies of whole chunks write up to `SLACK` bytes past those they copy, into the room
     // past `len`, and a block's literals end `SLACK` past the most it decodes to, with `SLACK` more
     // for copies to read.
-    fn new(frame: &'a [u8], len: usize, scratch: &'s mut Decoder, header: &Header) -> Result<Self> {
-        let mut out = Vec::new();
+    fn new(frame: &'a [u8], len: usize, header: &Header) -> Result<Self> {
         let room = len.checked_add(2 * SLACK).ok_or(Error::NoMemory)?;
-        out.try_reserve_exact(room).map_err(|_| Error::NoMemory)?;
+        let out = output::Out::new(room).ok_or(Error::NoMemory)?;
         #[cfg(feature = "fuzz")]
-        canary::fill(&mut out);
+        let mut out = out;
+        #[cfg(feature = "fuzz")]
+        canary::fill(out.room());
         Ok(Blocks {
             frame,
             input: frame,
@@ -302,7 +302,6 @@ impl<'a, 's> Blocks<'a, 's> {
             out,
             at: 0,
             len,
-            scratch,
             huffman: false,
             table_bits: [None; 3],
             offsets: [1, 4, 8],
@@ -311,44 +310,49 @@ impl<'a, 's> Blocks<'a, 's> {
         })
     }
 
+    fn run(&mut self, bytes: &mut Bytes<'a>, scratch: &mut Decoder) -> Result<()> {
+        // Bound: each block takes three bytes or more of the frame, as `next` asserts.
+        loop {
+            if self.next(bytes, scratch)? {
+                return Ok(());
+            }
+        }
+    }
+
+    #[inline]
     #[expect(
         clippy::indexing_slicing,
         reason = "`room` checked `end`, and the frame holds 9 bytes or more before a block content"
     )]
-    fn run(&mut self, bytes: &mut Bytes<'a>) -> Result<()> {
-        // Bound: each block takes three bytes or more of the frame, as the assertion below checks.
-        loop {
-            let before = bytes.0.len();
-            let block = low(bytes.integer(3)?) as usize;
-            let size = block >> 3;
-            if size > self.block_max {
-                return Err(Error::Invalid("a zstd block is too large"));
-            }
-            match block >> 1 & 3 {
-                0 => self.raw(bytes.take(size)?)?,
-                1 => {
-                    let byte = bytes.byte()?;
-                    let end = self.room(size)?;
-                    self.out.spare_capacity_mut()[self.at..end].fill(MaybeUninit::new(byte));
-                    self.at = end;
-                }
-                2 => {
-                    let mut block = Bytes(bytes.take(size)?);
-                    let end = self.input.len() - bytes.0.len();
-                    self.base = end - size - 8;
-                    self.frame = &self.input[self.base..end];
-                    self.block(&mut block)?;
-                }
-                _ => return Err(Error::Invalid("a zstd block has a reserved kind")),
-            }
-            assert!(
-                bytes.0.len() + 3 <= before,
-                "a block takes three bytes or more"
-            );
-            if block & 1 != 0 {
-                return Ok(());
-            }
+    fn next(&mut self, bytes: &mut Bytes<'a>, scratch: &mut Decoder) -> Result<bool> {
+        let before = bytes.0.len();
+        let block = low(bytes.integer(3)?) as usize;
+        let size = block >> 3;
+        if size > self.block_max {
+            return Err(Error::Invalid("a zstd block is too large"));
         }
+        match block >> 1 & 3 {
+            0 => self.raw(bytes.take(size)?)?,
+            1 => {
+                let byte = bytes.byte()?;
+                let end = self.room(size)?;
+                self.out.room()[self.at..end].fill(MaybeUninit::new(byte));
+                self.at = end;
+            }
+            2 => {
+                let mut block = Bytes(bytes.take(size)?);
+                let end = self.input.len() - bytes.0.len();
+                self.base = end - size - 8;
+                self.frame = &self.input[self.base..end];
+                self.block(&mut block, scratch)?;
+            }
+            _ => return Err(Error::Invalid("a zstd block has a reserved kind")),
+        }
+        assert!(
+            bytes.0.len() + 3 <= before,
+            "a block takes three bytes or more"
+        );
+        Ok(block & 1 != 0)
     }
 
     fn finish(self, exact: bool) -> Result<Vec<u8>> {
@@ -361,7 +365,7 @@ impl<'a, 's> Blocks<'a, 's> {
         #[expect(unsafe_code, reason = "the output's bytes, which the blocks wrote")]
         // SAFETY: `at` counts the bytes the blocks wrote, from the first: `raw`, the RLE
         // fill, and `block`, through `Wild`, each write the bytes up to the `at` they set.
-        let out = unsafe { output::hold(self.out, self.at) };
+        let out = unsafe { self.out.hold(self.at) };
         Ok(out)
     }
 
@@ -379,7 +383,7 @@ impl<'a, 's> Blocks<'a, 's> {
     )]
     fn raw(&mut self, bytes: &[u8]) -> Result<()> {
         let end = self.room(bytes.len())?;
-        let to = &mut self.out.spare_capacity_mut()[self.at..end];
+        let to = &mut self.out.room()[self.at..end];
         #[cfg(feature = "fuzz")]
         let (to, bytes) = canary::unwritten(to, bytes);
         write(to, bytes);
@@ -387,11 +391,13 @@ impl<'a, 's> Blocks<'a, 's> {
         Ok(())
     }
 
-    fn block(&mut self, block: &mut Bytes<'a>) -> Result<()> {
-        let mut held = std::mem::take(&mut self.scratch.literals);
-        let decoded =
-            (self.literals(block, &mut held)).and_then(|literals| self.sequences(block, literals));
-        self.scratch.literals = held;
+    fn block(&mut self, block: &mut Bytes<'a>, scratch: &mut Decoder) -> Result<()> {
+        let mut held = std::mem::take(&mut scratch.literals);
+        let decoded = match self.literals(block, &mut held, &mut scratch.huffman) {
+            Ok(literals) => self.sequences(block, literals, &mut scratch.tables),
+            Err(error) => Err(error),
+        };
+        scratch.literals = held;
         decoded
     }
 
@@ -399,7 +405,7 @@ impl<'a, 's> Blocks<'a, 's> {
         if size + SLACK <= HELD {
             return Ok(None);
         }
-        self.literals_at(size).map(Some)
+        Ok(Some(self.literals_at(size)?))
     }
 
     fn literals_at(&self, size: usize) -> Result<usize> {
@@ -450,14 +456,11 @@ impl<'a, 's> Blocks<'a, 's> {
         Ok(Literals::new(held, place, size))
     }
 
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "`block.take(compressed)` found the streams in the block"
-    )]
     fn literals<'b>(
         &mut self,
         block: &mut Bytes<'a>,
         held: &'b mut Vec<MaybeUninit<u8>>,
+        huffman: &mut Huffman,
     ) -> Result<Literals<'b>>
     where
         'a: 'b,
@@ -465,16 +468,36 @@ impl<'a, 's> Blocks<'a, 's> {
         let first = *block.0.first().ok_or(CUT)?;
         let (kind, format) = (first & 3, first >> 2 & 3);
         if kind < 2 {
-            return self.plain_literals(block, held, kind, format);
+            self.plain_literals(block, held, kind, format)
+        } else {
+            self.huffman_literals(block, held, huffman, (kind, format))
         }
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`block.take(compressed)` found the streams in the block"
+    )]
+    fn huffman_literals<'b>(
+        &mut self,
+        block: &mut Bytes<'a>,
+        held: &'b mut Vec<MaybeUninit<u8>>,
+        huffman: &mut Huffman,
+        (kind, format): (u8, u8),
+    ) -> Result<Literals<'b>>
+    where
+        'a: 'b,
+    {
         let (header, bits) = match format {
             0 | 1 => (3, 10),
             2 => (4, 14),
             _ => (5, 18),
         };
         let sizes = block.integer(header)? >> 4;
-        let size = |sizes: u64| low(sizes & ((1 << bits) - 1)) as usize;
-        let (size, compressed) = (size(sizes), size(sizes >> bits));
+        let (size, compressed) = (
+            literals_size(sizes, bits),
+            literals_size(sizes >> bits, bits),
+        );
         if size > self.block_max {
             return Err(Error::Invalid("a zstd block has too many literals"));
         }
@@ -483,40 +506,42 @@ impl<'a, 's> Blocks<'a, 's> {
         let frame = &self.frame[..start + compressed];
         let mut streams = Bytes(&frame[start..]);
         if kind == 2 {
-            self.scratch.huffman.read(&mut streams, frame)?;
+            huffman.read(&mut streams, frame)?;
             self.huffman = true;
         }
         let place = self.place(size)?;
-        let (true, huffman) = (self.huffman, &mut self.scratch.huffman) else {
+        if !self.huffman {
             return Err(Error::Invalid(
                 "a zstd block repeats a Huffman table of none",
             ));
-        };
+        }
         let out = to(&mut self.out, held, place, size);
         let paired = huffman.pair(size, compressed);
         if format == 0 {
             let stream = streams.stream(streams.0.len(), frame)?;
             if paired {
                 let part = out.len();
-                huffman.decode_paired([stream], out, part)?;
+                huffman.decode_paired(frame, [stream.span()], out, part)?;
             } else {
                 huffman.decode(stream, out)?;
             }
         } else {
-            let mut sizes = [0; 3];
-            for size in &mut sizes {
-                *size = low(streams.integer(2)?) as usize;
-            }
-            let mut bits = [Bits::EMPTY; 4];
-            for (bits, size) in bits.iter_mut().zip(sizes) {
-                *bits = streams.stream(size, frame)?;
-            }
-            bits[3] = streams.stream(streams.0.len(), frame)?;
+            let sizes = [
+                low(streams.integer(2)?) as usize,
+                low(streams.integer(2)?) as usize,
+                low(streams.integer(2)?) as usize,
+            ];
+            let spans = [
+                streams.stream(sizes[0], frame)?.span(),
+                streams.stream(sizes[1], frame)?.span(),
+                streams.stream(sizes[2], frame)?.span(),
+                streams.stream(streams.0.len(), frame)?.span(),
+            ];
             if paired {
-                let part = quarters(out)?[0].len();
-                huffman.decode_paired(bits, out, part)?;
+                let part = quarter(out.len())?;
+                huffman.decode_paired(frame, spans, out, part)?;
             } else {
-                huffman.decode_four(bits, out)?;
+                huffman.decode_four(frame, spans, out)?;
             }
         }
         Ok(Literals::new(held, place, size))
@@ -526,7 +551,12 @@ impl<'a, 's> Blocks<'a, 's> {
         clippy::indexing_slicing,
         reason = "`new` reserved `2 * SLACK` bytes past `len`, which `limit` is at most"
     )]
-    fn sequences(&mut self, block: &mut Bytes<'a>, literals: Literals<'_>) -> Result<()> {
+    fn sequences(
+        &mut self,
+        block: &mut Bytes<'a>,
+        literals: Literals<'_>,
+        tables: &mut Tables,
+    ) -> Result<()> {
         let count = match usize::from(block.byte()?) {
             first @ 0..128 => first,
             first @ 128..255 => ((first - 128) << 8) + usize::from(block.byte()?),
@@ -538,36 +568,40 @@ impl<'a, 's> Blocks<'a, 's> {
             }
             self.room(literals.count())?;
             let limit = self.len.min(self.at + self.block_max);
-            let out = &mut self.out.spare_capacity_mut()[..limit + 2 * SLACK];
-            let mut wild = wild::Wild::new(out, literals, self.at, (limit, self.len));
-            self.at = wild.rest(literals.count(), self.at)?;
+            let out = &mut self.out.room()[..limit + 2 * SLACK];
+            let mut copier = wild::Wild::new(out, literals, self.at, (limit, self.len));
+            self.at = copier.rest(literals.count(), self.at)?;
             return Ok(());
         }
         let modes = block.byte()?;
         if modes & 3 != 0 {
             return Err(Error::Invalid("reserved bits of a zstd block are set"));
         }
-        let tables = &mut self.scratch.tables;
-        let mut state_bits = [0; 3];
-        for (part, (((codes, shift), bits), held)) in
-            [(&LITERAL_LENGTHS, 6), (&OFFSETS, 4), (&MATCH_LENGTHS, 2)]
-                .into_iter()
-                .zip(&mut self.table_bits)
-                .zip(&mut state_bits)
-                .enumerate()
-        {
-            let mode = modes >> shift & 3;
-            let (table, first) = tables.part(part);
-            match mode {
-                0 => codes.default(table, bits, first),
-                1 => codes.repeated(table, bits, first, block.byte()?)?,
-                2 => codes.read(table, bits, first, block)?,
-                _ => {}
-            }
-            *held = bits.ok_or(Error::Invalid("a zstd block repeats a table of none"))?;
-        }
+        let state_bits = [
+            table(
+                &LITERAL_LENGTHS,
+                modes >> 6,
+                &mut self.table_bits[0],
+                tables.part(0),
+                block,
+            )?,
+            table(
+                &OFFSETS,
+                modes >> 4,
+                &mut self.table_bits[1],
+                tables.part(1),
+                block,
+            )?,
+            table(
+                &MATCH_LENGTHS,
+                modes >> 2,
+                &mut self.table_bits[2],
+                tables.part(2),
+                block,
+            )?,
+        ];
         let bits = block.stream(block.0.len(), self.frame)?;
-        self.execute(bits, state_bits, count, literals)
+        self.execute(bits, state_bits, count, literals, tables)
     }
 
     #[expect(
@@ -580,11 +614,12 @@ impl<'a, 's> Blocks<'a, 's> {
         [length_bits, offset_bits, run_bits]: [u8; 3],
         count: usize,
         literals: Literals<'_>,
+        tables: &Tables,
     ) -> Result<()> {
-        let Tables { entries } = &self.scratch.tables;
+        let Tables { entries } = tables;
         let limit = self.len.min(self.at + self.block_max);
-        let out = &mut self.out.spare_capacity_mut()[..limit + 2 * SLACK];
-        let mut wild = wild::Wild::new(out, literals, self.at, (limit, self.len));
+        let out = &mut self.out.room()[..limit + 2 * SLACK];
+        let copier = wild::Wild::new(out, literals, self.at, (limit, self.len));
         let states = [
             bits.take(length_bits),
             bits.take(offset_bits) + (1 << STATE_BITS),
@@ -598,27 +633,48 @@ impl<'a, 's> Blocks<'a, 's> {
             cursor: Cursor {
                 at: self.at,
                 left: literals.count(),
-                room: wild.room(self.at, literals.count()),
+                room: copier.room(self.at, literals.count()),
                 history: self.offsets,
             },
             left: count,
         };
-        if offset_bits == 0 {
-            sequences.run::<true>(&mut wild, entries[1 << STATE_BITS])?;
+        let (mut copier, ran) = if offset_bits == 0 {
+            sequences.run::<true>(copier, entries[1 << STATE_BITS])
         } else {
-            sequences.run::<false>(&mut wild, 0)?;
-        }
+            sequences.run::<false>(copier, 0)
+        };
+        ran?;
         let Sequences { bits, cursor, .. } = sequences;
-        assert_eq!(cursor.room, wild.room(cursor.at, cursor.left));
+        assert_eq!(cursor.room, copier.room(cursor.at, cursor.left));
         if bits.bits(start).left() != Some(0) {
             return Err(Error::Invalid(
                 "a zstd block's sequences do not fill its bits",
             ));
         }
         self.offsets = cursor.history;
-        self.at = wild.rest(cursor.left, cursor.at)?;
+        self.at = copier.rest(cursor.left, cursor.at)?;
         Ok(())
     }
+}
+
+fn literals_size(sizes: u64, bits: u32) -> usize {
+    low(sizes & ((1 << bits) - 1)) as usize
+}
+
+fn table(
+    codes: &Codes,
+    modes: u8,
+    table_bits: &mut Option<u8>,
+    (table, first): (&mut Table, u16),
+    block: &mut Bytes<'_>,
+) -> Result<u8> {
+    match modes & 3 {
+        0 => codes.default(table, table_bits, first),
+        1 => codes.repeated(table, table_bits, first, block.byte()?)?,
+        2 => codes.read(table, table_bits, first, block)?,
+        _ => {}
+    }
+    table_bits.ok_or(Error::Invalid("a zstd block repeats a table of none"))
 }
 
 struct Sequences<'s, 'b> {
@@ -631,34 +687,43 @@ struct Sequences<'s, 'b> {
 
 impl Sequences<'_, '_> {
     #[inline(never)]
-    fn run<const FIXED: bool>(&mut self, wild: &mut wild::Wild<'_>, fixed: u64) -> Result<()> {
+    fn run<'o, const FIXED: bool>(
+        &mut self,
+        mut copier: wild::Wild<'o>,
+        fixed: u64,
+    ) -> (wild::Wild<'o>, Result<()>) {
         let (mut bits, mut states, mut cursor) = (self.bits, self.states, self.cursor);
-        let mut left = self.left;
+        let (tables, mut left) = (self.tables, self.left);
         // Bound: `left` falls by one each round, from the block's count of sequences.
         while left > 0 {
             left -= 1;
-            let sequence = decode_sequence::<FIXED>(
+            let sequence = match decode_sequence::<FIXED>(
                 &mut bits,
-                (self.tables, fixed),
+                (tables, fixed),
                 &mut states,
                 &mut cursor.history,
                 left > 0,
-            )?;
+            ) {
+                Ok(sequence) => sequence,
+                Err(error) => return (copier, Err(error)),
+            };
             #[cfg(feature = "fuzz")]
-            assert_eq!(cursor.room, wild.room(cursor.at, cursor.left));
+            assert_eq!(cursor.room, copier.room(cursor.at, cursor.left));
             #[expect(
                 unsafe_code,
                 reason = "the block's cursor, which this loop alone advances"
             )]
             // SAFETY: `cursor` starts at the block's first byte with its literals and
-            // `wild.room`, in `Blocks::execute`, and advances by each sequence `wild` accepts.
-            unsafe {
-                wild.sequence(cursor, sequence)?;
+            // `copier.room`, in `Blocks::execute`, and advances by each sequence `copier` accepts.
+            let (next, accepted) = unsafe { copier.sequence(cursor, sequence) };
+            copier = next;
+            if let Err(error) = accepted {
+                return (copier, Err(error));
             }
             cursor.advance(sequence);
         }
         (self.bits, self.states, self.cursor, self.left) = (bits, states, cursor, left);
-        Ok(())
+        (copier, Ok(()))
     }
 }
 
@@ -725,11 +790,12 @@ fn decode_sequence<const FIXED: bool>(
     let offset_value = offset.base + field(first, 0, offset.extra);
     let match_length = run.base + field(first, offset_extra, run.extra);
     let extra = offset_extra + run_extra;
-    let (all, from) = if extra + u32::from(length.extra) + 3 * STATE_BITS > PEEK {
-        (refill(bits, extra).bits, 0)
-    } else {
-        (first, extra)
-    };
+    let mut all = first;
+    let mut from = extra;
+    if extra + u32::from(length.extra) + 3 * STATE_BITS > PEEK {
+        (*bits, all) = refill(*bits, extra);
+        from = 0;
+    }
     let literal_length = length.base + field(all, from, length.extra);
     let lengths = from + u32::from(length.extra);
     let mut used = lengths;
@@ -786,9 +852,10 @@ fn overflow(limit: usize, len: usize) -> Error {
 
 #[cold]
 #[inline]
-fn refill(bits: &mut Stream<'_>, extra: u32) -> Peek {
+fn refill(mut bits: Stream<'_>, extra: u32) -> (Stream<'_>, u64) {
     bits.skip(extra);
-    bits.peek()
+    let all = bits.peek().bits;
+    (bits, all)
 }
 
 #[inline]
@@ -844,19 +911,15 @@ impl<'b> Literals<'b> {
     reason = "`literals_at` places the literals within the output room, and `held` is resized here"
 )]
 fn to<'b>(
-    out: &'b mut Vec<u8>,
+    out: &'b mut output::Out,
     held: &'b mut Vec<MaybeUninit<u8>>,
     place: Option<usize>,
     size: usize,
 ) -> &'b mut [MaybeUninit<u8>] {
     if let Some(at) = place {
-        return &mut out.spare_capacity_mut()[at..at + size];
+        return &mut out.room()[at..at + size];
     }
-    if held.capacity() < size + SLACK {
-        *held = Vec::new();
-        held.reserve_exact(size + SLACK);
-    }
-    held.resize(size + SLACK, MaybeUninit::uninit());
+    output::resize(held, size + SLACK);
     #[cfg(feature = "fuzz")]
     canary::fill_held(held);
     &mut held[..size]
@@ -882,12 +945,27 @@ struct Bits<'a> {
     at: usize,
 }
 
+#[derive(Clone, Copy)]
+struct Span {
+    start: usize,
+    at: usize,
+}
+
 #[inline]
-fn peek(frame: &[u8], at: usize) -> u64 {
+fn peek_at(frame: &[u8], at: usize) -> u64 {
     let first = at.wrapping_add(7).wrapping_sub(64) / 8;
-    let bytes = frame.get(first..).and_then(<[u8]>::first_chunk);
-    let bits = bytes.map_or(0, |&bytes| u64::from_le_bytes(bytes));
-    bits << (at.wrapping_neg() % 8)
+    word(frame, first) << (at.wrapping_neg() % 8)
+}
+
+#[inline]
+fn word(frame: &[u8], first: usize) -> u64 {
+    if let Some(rest) = frame.get(first..)
+        && let Some(bytes) = rest.first_chunk()
+    {
+        u64::from_le_bytes(*bytes)
+    } else {
+        0
+    }
 }
 
 struct Peek {
@@ -915,12 +993,6 @@ impl Peek {
 }
 
 impl<'a> Bits<'a> {
-    const EMPTY: Bits<'static> = Bits {
-        frame: &[],
-        start: 0,
-        at: 0,
-    };
-
     #[expect(
         clippy::indexing_slicing,
         reason = "`Bytes::stream` took the stream from the frame"
@@ -949,7 +1021,7 @@ impl<'a> Bits<'a> {
     #[inline]
     fn peek(&self) -> Peek {
         Peek {
-            bits: peek(self.frame, self.at),
+            bits: peek_at(self.frame, self.at),
             taken: 0,
         }
     }
@@ -973,6 +1045,13 @@ impl<'a> Bits<'a> {
 
     fn left(&self) -> Option<usize> {
         self.at.checked_sub(self.start)
+    }
+
+    fn span(&self) -> Span {
+        Span {
+            start: self.start,
+            at: self.at,
+        }
     }
 }
 
@@ -1068,7 +1147,7 @@ impl<'a> Stream<'a> {
 
 struct Huffman {
     entries: Box<[u16; 1 << HUFFMAN_BITS]>,
-    pairs: Option<Box<[u32; 1 << HUFFMAN_BITS]>>,
+    pairs: Option<Box<[u32; PAIRS]>>,
     paired: bool,
     longest: usize,
     lengths: [u16; HUFFMAN_BITS as usize + 1],
@@ -1078,74 +1157,40 @@ const WINDOW_BITS: usize = 56;
 const _: () = assert!(WINDOW_BITS == 64 - 8);
 const _: () = assert!(5 * HUFFMAN_BITS as usize <= WINDOW_BITS);
 
+const PAIRS: usize = 1 << HUFFMAN_BITS;
 const PAIR_ROOM: usize = 16;
 const PAIR_ADVANCE: usize = 10;
-const _: () = assert!(PAIR_ADVANCE == 5 * 2 && PAIR_ADVANCE <= PAIR_ROOM);
+const PAIR_LOOKUPS: usize = 5;
+const _: () = assert!(PAIR_ADVANCE == PAIR_LOOKUPS * 2 && PAIR_ADVANCE <= PAIR_ROOM);
 
 const PAIRED_LEAST: usize = 4096;
 const PAIRED_SIXTEENTHS: usize = 13;
 
 const WEIGHT_PEEKS: u32 = 256 / 8;
-const _: () = assert!(WEIGHT_PEEKS * 4 * 2 > 255);
+const WEIGHT_PEEK_STATES: usize = 4 * 2;
+const _: () = assert!(WEIGHT_PEEKS as usize * WEIGHT_PEEK_STATES > 255);
 
 impl Huffman {
     #[expect(
         clippy::indexing_slicing,
-        reason = "`read_counts` bounds `symbols` by the counts, the other places are masked, and a header holds at most 128 weights"
+        reason = "a header of packed weights holds at most 128, in as many half bytes"
     )]
     fn read<'a>(&mut self, bytes: &mut Bytes<'a>, frame: &'a [u8]) -> Result<()> {
         let mut weights = [0u8; 256];
-        let mut count = 0;
         let header = bytes.byte()?;
-        if header < 128 {
-            let mut inner = Bytes(bytes.take(usize::from(header))?);
-            let end = frame.len() - bytes.0.len();
-            let frame = &frame[..end];
-            let mut counts = [0; 256];
-            let (log, symbols) = read_counts(&mut inner, &mut counts, 6)?;
-            let table = states(log, &counts[..symbols])?;
-            let mut bits = inner.stream(inner.0.len(), frame)?;
-            let mut state = [(); 2].map(|()| bits.take(log));
-            if bits.left().is_none() {
-                return Err(WEIGHTS);
-            }
-            // Bound: 32 peeks of eight states read more than the 255 weights any stream holds, and the
-            // weights' places wrap only past those.
-            let mut ended = false;
-            'weights: for _ in 0..WEIGHT_PEEKS {
-                let left = bits.left();
-                let mut peek = bits.peek();
-                for _ in 0..4 {
-                    for state in &mut state {
-                        #[cfg(feature = "fuzz")]
-                        assert!((*state as usize) < WEIGHT_STATES);
-                        let entry = table[*state as usize % WEIGHT_STATES];
-                        weights[count % 256] = entry.to_le_bytes()[1];
-                        count += 1;
-                        *state = (entry >> 16) + peek.take(entry.to_le_bytes()[0]);
-                        if left.is_none_or(|left| peek.taken as usize > left) {
-                            bits.skip(peek.taken);
-                            ended = true;
-                            break 'weights;
-                        }
-                    }
-                }
-                bits.skip(peek.taken);
-            }
-            if !ended || count > 255 {
-                return Err(WEIGHTS);
-            }
-            let last = state[usize::from(count % 2 == 1)];
-            *weights.get_mut(count).ok_or(WEIGHTS)? =
-                table[last as usize % WEIGHT_STATES].to_le_bytes()[1];
-            count += 1;
+        let count = if header < 128 {
+            fse_weights(bytes, frame, header, &mut weights)?
         } else {
-            count = usize::from(header - 127);
+            let count = usize::from(header - 127);
             let packed = bytes.take(count.div_ceil(2))?;
-            for (i, weight) in weights[..count].iter_mut().enumerate() {
-                *weight = packed[i / 2] >> (4 * (1 - i % 2)) & 15;
+            let mut i = 0;
+            // Bound: `i` counts up to `count`, at most 128.
+            while i < count {
+                weights[i] = packed[i / 2] >> (4 * (1 - i % 2)) & 15;
+                i += 1;
             }
-        }
+            count
+        };
         self.of(&mut weights, count)
     }
 
@@ -1168,15 +1213,17 @@ impl Huffman {
     )]
     fn of(&mut self, weights: &mut [u8; 256], count: usize) -> Result<()> {
         self.paired = false;
-        let entries = &mut self.entries;
-        let share = |weight: u8| (1u32 << weight) >> 1;
-        if weights[..count]
-            .iter()
-            .any(|&weight| u32::from(weight) > HUFFMAN_BITS)
-        {
+        assert!(count <= weights.len());
+        if too_long(weights, count) {
             return Err(LONG_CODES);
         }
-        let sum: u32 = weights[..count].iter().map(|&weight| share(weight)).sum();
+        let mut sum = 0u32;
+        let mut i = 0;
+        // Bound: `i` counts up to `count`, at most 256.
+        while i < count {
+            sum += (1u32 << weights[i]) >> 1;
+            i += 1;
+        }
         let bits = sum.checked_ilog2().ok_or(WEIGHTS)? + 1;
         let left = (1 << bits) - sum;
         if bits > HUFFMAN_BITS {
@@ -1185,8 +1232,10 @@ impl Huffman {
         if !left.is_power_of_two() {
             return Err(WEIGHTS);
         }
-        let last = weights.get_mut(count).ok_or(WEIGHTS)?;
-        *last = u8::try_from(left.ilog2() + 1).expect("at most 11");
+        if count >= weights.len() {
+            return Err(WEIGHTS);
+        }
+        weights[count] = u8::try_from(left.ilog2() + 1).expect("at most 11");
         weights[count + 1..].fill(0);
         let (sorted, starts) = by_weight(weights, count + 1);
         let ones = starts[2] - starts[1];
@@ -1194,31 +1243,45 @@ impl Huffman {
             return Err(WEIGHTS);
         }
         self.longest = usize::try_from(bits).expect("at most 11");
+        self.lengths = [0; HUFFMAN_BITS as usize + 1];
+        let at = self.spread_codes(&sorted, &starts, bits);
+        assert_eq!(at, 1 << HUFFMAN_BITS);
+        Ok(())
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        clippy::expect_used,
+        reason = "the weights run to `bits`, at most `HUFFMAN_BITS`, and the caller checks that their runs fill the table"
+    )]
+    fn spread_codes(
+        &mut self,
+        sorted: &[u8; 256],
+        starts: &[usize; HUFFMAN_BITS as usize + 2],
+        bits: u32,
+    ) -> usize {
         let scale = HUFFMAN_BITS - bits;
         let mut at = 0;
-        self.lengths = [0; HUFFMAN_BITS as usize + 1];
-        for weight in 1..=bits {
+        let mut weight = 1;
+        // Bound: `weight` counts up to `bits`, at most `HUFFMAN_BITS`.
+        while weight <= bits {
             let symbols = &sorted[starts[weight as usize]..starts[weight as usize + 1]];
             let run = (1usize << (weight - 1)) << scale;
             let code = u16::try_from(bits + 1 - weight).expect("at most 11 bits");
             self.lengths[usize::from(code)] = u16::try_from(symbols.len()).expect("256 symbols");
             let end = at + symbols.len() * run;
-            let region = &mut entries[at..end];
+            let region = &mut self.entries[at..end];
             match run {
                 1 => runs::<1>(region, symbols, code),
                 2 => runs::<2>(region, symbols, code),
                 4 => runs::<4>(region, symbols, code),
                 8 => runs::<8>(region, symbols, code),
-                _ => {
-                    for (run, &symbol) in region.chunks_exact_mut(run).zip(symbols) {
-                        run.fill(code | u16::from(symbol) << 8);
-                    }
-                }
+                _ => long_runs(region, symbols, code, run),
             }
             at = end;
+            weight += 1;
         }
-        assert_eq!(at, 1 << HUFFMAN_BITS);
-        Ok(())
+        at
     }
 
     fn pair(&mut self, size: usize, compressed: usize) -> bool {
@@ -1235,54 +1298,39 @@ impl Huffman {
     #[expect(
         clippy::indexing_slicing,
         clippy::expect_used,
-        reason = "`of` set the lengths of the same table, whose runs sum to `ENTRIES`, as the last assertion checks"
+        reason = "`of` set the lengths of the same table, whose runs sum to `PAIRS`, as the last assertion checks"
     )]
     fn build_pairs(&mut self) {
-        const ENTRIES: usize = 1 << HUFFMAN_BITS;
-        let pairs = self.pairs.get_or_insert_with(|| Box::new([0; ENTRIES]));
-        let entries = &self.entries;
-        let mut row = [0u32; ENTRIES / 2];
+        let mut pairs = match self.pairs.take() {
+            Some(pairs) => pairs,
+            None => Box::new([0; PAIRS]),
+        };
+        let mut row = [0u32; PAIRS / 2];
         let mut at = 0;
-        for n in (1..=HUFFMAN_BITS).rev() {
+        let mut n = HUFFMAN_BITS;
+        // Bound: `n` counts down from `HUFFMAN_BITS` to 1.
+        while n >= 1 {
             let count = usize::from(self.lengths[n as usize]);
-            if count == 0 {
-                continue;
-            }
-            let run = ENTRIES >> n;
-            let first_bits = u8::try_from(n).expect("at most 11");
-            for (rest, entry) in row[..run].iter_mut().enumerate() {
-                let [second_bits, second] = entries[(rest << n) % ENTRIES].to_le_bytes();
-                let both = n + u32::from(second_bits) <= HUFFMAN_BITS;
-                *entry = pick(
-                    both,
-                    u32::from_le_bytes([first_bits + second_bits, 0, second, 2 << 6]),
-                    u32::from_le_bytes([first_bits, 0, 0, 1 << 6]),
-                );
-            }
-            assert!(
-                row[..run].iter().all(|&entry| entry >> 30 <= 2),
-                "a pair holds two symbols at most, as `PAIR_ADVANCE` counts"
-            );
-            let end = at + count * run;
-            let (to, from) = (&mut pairs[at..end], &entries[at..end]);
-            assert_eq!(from[0].to_le_bytes()[0], first_bits);
-            match run {
-                1 => pair_runs::<1>(to, from, &row),
-                2 => pair_runs::<2>(to, from, &row),
-                4 => pair_runs::<4>(to, from, &row),
-                8 => pair_runs::<8>(to, from, &row),
-                _ => {
-                    for (to, from) in to.chunks_exact_mut(run).zip(from.chunks_exact(run)) {
-                        let first = u32::from(from[0].to_le_bytes()[1]) << 8;
-                        for (pair, entry) in to.iter_mut().zip(&row) {
-                            *pair = entry | first;
-                        }
-                    }
+            if count != 0 {
+                let run = PAIRS >> n;
+                let first_bits = u8::try_from(n).expect("at most 11");
+                pair_row(&self.entries, n, first_bits, &mut row);
+                let end = at + count * run;
+                let (to, from) = (&mut pairs[at..end], &self.entries[at..end]);
+                assert_eq!(from[0].to_le_bytes()[0], first_bits);
+                match run {
+                    1 => pair_runs::<1>(to, from, &row),
+                    2 => pair_runs::<2>(to, from, &row),
+                    4 => pair_runs::<4>(to, from, &row),
+                    8 => pair_runs::<8>(to, from, &row),
+                    _ => long_pair_runs(to, from, &row[..run]),
                 }
+                at = end;
             }
-            at = end;
+            n -= 1;
         }
-        assert_eq!(at, ENTRIES);
+        assert_eq!(at, PAIRS);
+        self.pairs = Some(pairs);
     }
 
     #[expect(
@@ -1291,36 +1339,43 @@ impl Huffman {
     )]
     fn decode_paired<const N: usize>(
         &self,
-        bits: [Bits<'_>; N],
+        frame: &[u8],
+        spans: [Span; N],
         out: &mut [MaybeUninit<u8>],
         part: usize,
     ) -> Result<()> {
-        let frame = bits[0].frame;
-        assert!(bits.iter().all(|bits| std::ptr::eq(bits.frame, frame)));
         assert!(N * part >= out.len() && (N - 1) * part <= out.len());
-        let ends: [usize; N] = std::array::from_fn(|k| ((k + 1) * part).min(out.len()));
-        let mut at: [usize; N] = std::array::from_fn(|k| k * part);
-        let mut readers = bits.map(|bits| Reader::new(bits.at));
+        let mut ends = [0; N];
+        let mut at = [0; N];
+        let mut readers = [Reader { pos: 0, shift: 0 }; N];
+        let mut k = 0;
+        // Bound: `k` counts up to `N`.
+        while k < N {
+            ends[k] = ((k + 1) * part).min(out.len());
+            at[k] = k * part;
+            readers[k] = Reader::new(spans[k].at);
+            k += 1;
+        }
         // Bound: each pass writes a byte or more of every part, up to its end, as the assertion
         // below checks, and a pass with no room in some part ends the loop.
         loop {
-            let rounds = (0..N)
-                .map(|k| (ends[k] - at[k]).saturating_sub(PAIR_ROOM - PAIR_ADVANCE) / PAIR_ADVANCE)
-                .min()
-                .unwrap_or(0);
+            let rounds = rounds(&ends, &at);
             let before = at;
             if rounds == 0 || !self.pair_windows(frame, out, &mut readers, &mut at, rounds) {
                 break;
             }
             assert!(
-                (0..N).all(|k| at[k] >= before[k] + rounds),
+                moved(&before, &at, rounds),
                 "each window writes a byte or more of every part"
             );
         }
-        for (k, bits) in bits.into_iter().enumerate() {
+        let mut k = 0;
+        // Bound: `k` counts up to `N`.
+        while k < N {
             let bits = Bits {
+                frame,
+                start: spans[k].start,
                 at: readers[k].at(),
-                ..bits
             };
             let finished = self.decode(bits, &mut out[at[k]..ends[k]]);
             #[cfg(feature = "fuzz")]
@@ -1329,6 +1384,7 @@ impl Huffman {
                 _ => Err(error),
             });
             finished?;
+            k += 1;
         }
         Ok(())
     }
@@ -1336,7 +1392,7 @@ impl Huffman {
     #[inline]
     #[expect(
         clippy::indexing_slicing,
-        clippy::expect_used,
+        clippy::panic,
         clippy::unreachable,
         reason = "`k` is below `N`, the caller built the pairs, and the assertion keeps each window in the output"
     )]
@@ -1354,34 +1410,43 @@ impl Huffman {
         let Some(last) = out.len().checked_sub(PAIR_ROOM) else {
             return false;
         };
-        for _ in 0..rounds {
-            let mut marked = [0; N];
-            for (marked, reader) in marked.iter_mut().zip(*readers) {
-                let Some(window) = reader.load(frame) else {
-                    return false;
-                };
-                *marked = window;
-            }
+        let mut round = 0;
+        // Bound: `round` counts up to `rounds`.
+        while round < rounds {
+            let Some(mut marked) = windows(frame, readers) else {
+                return false;
+            };
             let mut written = [0usize; N];
-            for _ in 0..5 {
-                for k in 0..N {
+            let mut lookup = 0;
+            // Bound: `lookup` counts up to `PAIR_LOOKUPS`.
+            while lookup < PAIR_LOOKUPS {
+                let mut k = 0;
+                // Bound: `k` counts up to `N`.
+                while k < N {
                     let index =
                         usize::try_from(marked[k] >> (64 - HUFFMAN_BITS)).unwrap_or_default();
                     let pair = pairs[index % (1 << HUFFMAN_BITS)];
                     marked[k] = marked[k].wrapping_shl(pair);
                     let end = written[k].min(PAIR_ROOM - 2);
                     assert!(at[k] <= last);
-                    let to: &mut [MaybeUninit<u8>; PAIR_ROOM] = out[at[k]..at[k] + PAIR_ROOM]
-                        .first_chunk_mut()
-                        .expect("room for five lookups");
+                    let Some(to) = out[at[k]..at[k] + PAIR_ROOM].first_chunk_mut::<PAIR_ROOM>()
+                    else {
+                        panic!("room for five lookups");
+                    };
                     write(&mut to[end..end + 2], &(pair >> 8).to_le_bytes()[..2]);
                     written[k] = end + (pair >> 30) as usize;
+                    k += 1;
                 }
+                lookup += 1;
             }
-            for k in 0..N {
+            let mut k = 0;
+            // Bound: `k` counts up to `N`.
+            while k < N {
                 readers[k].advance(marked[k]);
                 at[k] += written[k];
+                k += 1;
             }
+            round += 1;
         }
         true
     }
@@ -1408,41 +1473,59 @@ impl Huffman {
 
     #[expect(
         clippy::indexing_slicing,
-        reason = "`done` counts whole chunks of the output"
+        reason = "`done` counts whole chunks of the output, and `i` is below `S`"
     )]
     fn decode_by<const S: usize>(&self, bits: Bits<'_>, out: &mut [MaybeUninit<u8>]) -> Result<()> {
         assert!(S * self.longest <= WINDOW_BITS);
         let mut reader = Reader::new(bits.at);
+        let (chunks, _rest) = out.as_chunks_mut::<S>();
         let mut done = 0;
-        for chunk in out.as_chunks_mut::<S>().0 {
+        // Bound: `done` counts up to the output's whole chunks.
+        while done < chunks.len() {
             let Some(mut marked) = reader.load(bits.frame) else {
                 break;
             };
-            for symbol in chunk {
-                *symbol = MaybeUninit::new(self.symbol(&mut marked));
+            let mut i = 0;
+            // Bound: `i` counts up to `S`.
+            while i < S {
+                chunks[done][i] = MaybeUninit::new(self.symbol(&mut marked));
+                i += 1;
             }
             reader.advance(marked);
-            done += S;
+            done += 1;
         }
         let bits = Bits {
             at: reader.at(),
             ..bits
         };
-        self.finish(bits, &mut out[done..])
+        self.finish(bits, &mut out[done * S..])
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`k` counts whole chunks of the output, and `i` is below their length"
+    )]
     fn finish(&self, mut bits: Bits<'_>, out: &mut [MaybeUninit<u8>]) -> Result<()> {
         let (chunks, rest) = out.as_chunks_mut::<5>();
-        for chunk in chunks {
+        let mut k = 0;
+        // Bound: `k` counts up to the output's whole chunks.
+        while k < chunks.len() {
             let mut marked = bits.marked();
-            for symbol in chunk {
-                *symbol = MaybeUninit::new(self.symbol(&mut marked));
+            let mut i = 0;
+            // Bound: `i` counts up to 5.
+            while i < 5 {
+                chunks[k][i] = MaybeUninit::new(self.symbol(&mut marked));
+                i += 1;
             }
             bits.skip(marked.trailing_zeros());
+            k += 1;
         }
         let mut marked = bits.marked();
-        for symbol in rest {
-            *symbol = MaybeUninit::new(self.symbol(&mut marked));
+        let mut i = 0;
+        // Bound: `i` counts up to the fewer than 5 bytes left.
+        while i < rest.len() {
+            rest[i] = MaybeUninit::new(self.symbol(&mut marked));
+            i += 1;
         }
         bits.skip(marked.trailing_zeros());
         match bits.left() {
@@ -1452,58 +1535,286 @@ impl Huffman {
         }
     }
 
-    fn decode_four(&self, bits: [Bits<'_>; 4], out: &mut [MaybeUninit<u8>]) -> Result<()> {
+    fn decode_four(
+        &self,
+        frame: &[u8],
+        spans: [Span; 4],
+        out: &mut [MaybeUninit<u8>],
+    ) -> Result<()> {
         match self.longest {
-            ..=8 => self.decode_four_by::<7>(bits, out),
-            9 => self.decode_four_by::<6>(bits, out),
-            _ => self.decode_four_by::<5>(bits, out),
+            ..=8 => self.decode_four_by::<7>(frame, spans, out),
+            9 => self.decode_four_by::<6>(frame, spans, out),
+            _ => self.decode_four_by::<5>(frame, spans, out),
         }
     }
 
     #[expect(
         clippy::indexing_slicing,
-        reason = "`i` is below `S`, and `done` counts whole chunks of every quarter"
+        reason = "`quads` counts whole chunks of every quarter"
     )]
     fn decode_four_by<const S: usize>(
         &self,
-        bits: [Bits<'_>; 4],
+        frame: &[u8],
+        spans: [Span; 4],
         out: &mut [MaybeUninit<u8>],
     ) -> Result<()> {
         assert!(S * self.longest <= WINDOW_BITS);
-        let [a, b, c, d] = quarters(out)?;
-        let frame = bits[0].frame;
-        assert!(bits.iter().all(|bits| std::ptr::eq(bits.frame, frame)));
-        let mut readers = bits.map(|bits| Reader::new(bits.at));
-        let mut done = 0;
-        let mut chunks = (a.as_chunks_mut::<S>().0.iter_mut())
-            .zip(b.as_chunks_mut::<S>().0)
-            .zip(c.as_chunks_mut::<S>().0)
-            .zip(d.as_chunks_mut::<S>().0);
-        wild::four_windows(frame, &mut readers, |marked| {
-            let Some((((a, b), c), d)) = chunks.next() else {
-                return false;
-            };
-            for i in 0..S {
-                a[i] = MaybeUninit::new(self.symbol(&mut marked[0]));
-                b[i] = MaybeUninit::new(self.symbol(&mut marked[1]));
-                c[i] = MaybeUninit::new(self.symbol(&mut marked[2]));
-                d[i] = MaybeUninit::new(self.symbol(&mut marked[3]));
-            }
-            done += S;
-            true
-        });
-        for ((bits, reader), out) in bits.into_iter().zip(readers).zip([a, b, c, d]) {
-            let bits = Bits {
-                at: reader.at(),
-                ..bits
-            };
-            let finished = self.finish(bits, &mut out[done..]);
-            #[cfg(feature = "fuzz")]
-            let finished = finished.or_else(canary::four_stream_end);
-            finished?;
-        }
-        Ok(())
+        let quarter = quarter(out.len())?;
+        let (a, b, c, d) = quarters(out, quarter);
+        let mut readers = [
+            Reader::new(spans[0].at),
+            Reader::new(spans[1].at),
+            Reader::new(spans[2].at),
+            Reader::new(spans[3].at),
+        ];
+        let done = quads::<S>(
+            self,
+            frame,
+            &mut readers,
+            &mut *a,
+            &mut *b,
+            &mut *c,
+            &mut *d,
+        );
+        self.finish_quarter(frame, spans[0].start, readers[0], &mut a[done..])?;
+        self.finish_quarter(frame, spans[1].start, readers[1], &mut b[done..])?;
+        self.finish_quarter(frame, spans[2].start, readers[2], &mut c[done..])?;
+        self.finish_quarter(frame, spans[3].start, readers[3], &mut d[done..])
     }
+
+    fn finish_quarter(
+        &self,
+        frame: &[u8],
+        start: usize,
+        reader: Reader,
+        out: &mut [MaybeUninit<u8>],
+    ) -> Result<()> {
+        let bits = Bits {
+            frame,
+            start,
+            at: reader.at(),
+        };
+        let finished = self.finish(bits, out);
+        #[cfg(feature = "fuzz")]
+        let finished = finished.or_else(canary::four_stream_end);
+        finished
+    }
+}
+
+#[inline]
+#[expect(clippy::indexing_slicing, reason = "`at` is below `S`")]
+fn quad<const S: usize>(
+    huffman: &Huffman,
+    marked: &mut [u64; 4],
+    a: &mut [MaybeUninit<u8>; S],
+    b: &mut [MaybeUninit<u8>; S],
+    c: &mut [MaybeUninit<u8>; S],
+    d: &mut [MaybeUninit<u8>; S],
+) {
+    let mut at = 0;
+    // Bound: `at` counts up to `S`.
+    while at < S {
+        a[at] = MaybeUninit::new(huffman.symbol(&mut marked[0]));
+        b[at] = MaybeUninit::new(huffman.symbol(&mut marked[1]));
+        c[at] = MaybeUninit::new(huffman.symbol(&mut marked[2]));
+        d[at] = MaybeUninit::new(huffman.symbol(&mut marked[3]));
+        at += 1;
+    }
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`count` is at most the count of chunks of every quarter"
+)]
+fn quads<const S: usize>(
+    huffman: &Huffman,
+    frame: &[u8],
+    readers: &mut [Reader; 4],
+    a: &mut [MaybeUninit<u8>],
+    b: &mut [MaybeUninit<u8>],
+    c: &mut [MaybeUninit<u8>],
+    d: &mut [MaybeUninit<u8>],
+) -> usize {
+    let (a, b) = (a.as_chunks_mut::<S>().0, b.as_chunks_mut::<S>().0);
+    let (c, d) = (c.as_chunks_mut::<S>().0, d.as_chunks_mut::<S>().0);
+    let count = a.len().min(b.len()).min(c.len()).min(d.len());
+    let (a, b) = (&mut a[..count], &mut b[..count]);
+    let (c, d) = (&mut c[..count], &mut d[..count]);
+    fill(huffman, frame, readers, a, b, c, d) * S
+}
+
+#[inline]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the quarters hold as many chunks, and `done` is below the count"
+)]
+fn fill<const S: usize>(
+    huffman: &Huffman,
+    frame: &[u8],
+    readers: &mut [Reader; 4],
+    a: &mut [[MaybeUninit<u8>; S]],
+    b: &mut [[MaybeUninit<u8>; S]],
+    c: &mut [[MaybeUninit<u8>; S]],
+    d: &mut [[MaybeUninit<u8>; S]],
+) -> usize {
+    let mut loads = wild::Loads::new(frame, *readers);
+    let mut done = 0;
+    // Bound: `done` counts up to the count of chunks.
+    while done < a.len() {
+        let Some(mut marked) = loads.next(frame) else {
+            break;
+        };
+        quad(
+            huffman,
+            &mut marked,
+            &mut a[done],
+            &mut b[done],
+            &mut c[done],
+            &mut d[done],
+        );
+        loads.advance(marked);
+        done += 1;
+    }
+    *readers = loads.readers();
+    done
+}
+
+type QuarterRefs<'o> = (
+    &'o mut [MaybeUninit<u8>],
+    &'o mut [MaybeUninit<u8>],
+    &'o mut [MaybeUninit<u8>],
+    &'o mut [MaybeUninit<u8>],
+);
+
+#[inline]
+#[expect(clippy::indexing_slicing, reason = "`k` is below `N`")]
+fn windows<const N: usize>(frame: &[u8], readers: &[Reader; N]) -> Option<[u64; N]> {
+    let mut marked = [0; N];
+    let mut k = 0;
+    // Bound: `k` counts up to `N`.
+    while k < N {
+        marked[k] = readers[k].load(frame)?;
+        k += 1;
+    }
+    Some(marked)
+}
+
+#[expect(clippy::indexing_slicing, reason = "`k` is below `N`")]
+fn rounds<const N: usize>(ends: &[usize; N], at: &[usize; N]) -> usize {
+    let mut rounds = usize::MAX;
+    let mut k = 0;
+    // Bound: `k` counts up to `N`.
+    while k < N {
+        let room = (ends[k] - at[k]).saturating_sub(PAIR_ROOM - PAIR_ADVANCE) / PAIR_ADVANCE;
+        rounds = rounds.min(room);
+        k += 1;
+    }
+    rounds
+}
+
+#[expect(clippy::indexing_slicing, reason = "`k` is below `N`")]
+fn moved<const N: usize>(before: &[usize; N], at: &[usize; N], rounds: usize) -> bool {
+    let mut k = 0;
+    // Bound: `k` counts up to `N`.
+    while k < N {
+        if at[k] < before[k] + rounds {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`of` checked `count` against the weights"
+)]
+fn too_long(weights: &[u8; 256], count: usize) -> bool {
+    let mut i = 0;
+    // Bound: `i` counts up to `count`, at most 256.
+    while i < count {
+        if u32::from(weights[i]) > HUFFMAN_BITS {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`read_counts` bounds `symbols` by the counts, and a stream holds at most 255 weights"
+)]
+fn fse_weights<'a>(
+    bytes: &mut Bytes<'a>,
+    frame: &'a [u8],
+    header: u8,
+    weights: &mut [u8; 256],
+) -> Result<usize> {
+    let mut inner = Bytes(bytes.take(usize::from(header))?);
+    let end = frame.len() - bytes.0.len();
+    let frame = &frame[..end];
+    let mut counts = [0; 256];
+    let (log, symbols) = read_counts(&mut inner, &mut counts, 6)?;
+    let table = states(log, &counts[..symbols])?;
+    let mut bits = inner.stream(inner.0.len(), frame)?;
+    let first = bits.take(log);
+    let mut state = [first, bits.take(log)];
+    if bits.left().is_none() {
+        return Err(WEIGHTS);
+    }
+    let mut count = 0;
+    let mut ended = false;
+    let mut peeks = 0;
+    // Bound: 32 peeks of eight states read more than the 255 weights any stream holds, and the
+    // weights' places wrap only past those.
+    while peeks < WEIGHT_PEEKS && !ended {
+        let left = bits.left();
+        let mut peek = bits.peek();
+        ended = weight_peek(&table, &mut state, &mut peek, left, weights, &mut count);
+        bits.skip(peek.taken);
+        peeks += 1;
+    }
+    if !ended || count > 255 {
+        return Err(WEIGHTS);
+    }
+    let last = state[usize::from(count % 2 == 1)];
+    weights[count] = table[last as usize % WEIGHT_STATES].to_le_bytes()[1];
+    Ok(count + 1)
+}
+
+#[inline]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the places are taken modulo the array sizes"
+)]
+fn weight_peek(
+    table: &[u32; WEIGHT_STATES],
+    state: &mut [u32; 2],
+    peek: &mut Peek,
+    left: Option<usize>,
+    weights: &mut [u8; 256],
+    count: &mut usize,
+) -> bool {
+    let mut k = 0;
+    // Bound: `k` counts up to `WEIGHT_PEEK_STATES`, four rounds of the two states.
+    while k < WEIGHT_PEEK_STATES {
+        #[cfg(feature = "fuzz")]
+        assert!((state[k % 2] as usize) < WEIGHT_STATES);
+        let entry = table[state[k % 2] as usize % WEIGHT_STATES];
+        weights[*count % 256] = entry.to_le_bytes()[1];
+        *count += 1;
+        state[k % 2] = (entry >> 16) + peek.take(entry.to_le_bytes()[0]);
+        let past = match left {
+            Some(left) => peek.taken as usize > left,
+            None => true,
+        };
+        if past {
+            return true;
+        }
+        k += 1;
+    }
+    false
 }
 
 #[expect(
@@ -1519,77 +1830,203 @@ fn by_weight(
     let quarter = symbols.div_ceil(4);
     assert!(quarter <= 64);
     let mut counts = [[0u8; WEIGHTS]; 4];
-    for at in 0..quarter {
-        for (part, counts) in counts.iter_mut().enumerate() {
-            counts[usize::from(weights[(quarter * part + at) % 256]) % WEIGHTS] += 1;
+    let mut at = 0;
+    // Bound: `at` counts up to `quarter`, at most 64.
+    while at < quarter {
+        let mut part = 0;
+        // Bound: `part` counts up to 4.
+        while part < 4 {
+            counts[part][usize::from(weights[(quarter * part + at) % 256]) % WEIGHTS] += 1;
+            part += 1;
         }
+        at += 1;
     }
     let mut places = [[0u8; WEIGHTS]; 4];
     let mut starts = [0usize; HUFFMAN_BITS as usize + 2];
     let mut before = 0usize;
-    for weight in 0..=HUFFMAN_BITS as usize {
+    let mut weight = 0;
+    // Bound: `weight` counts up to `HUFFMAN_BITS`.
+    while weight <= HUFFMAN_BITS as usize {
         starts[weight] = before;
-        for (counts, places) in counts.iter().zip(&mut places) {
-            places[weight] = u8::try_from(before).unwrap_or(u8::MAX);
-            before += usize::from(counts[weight]);
+        let mut part = 0;
+        // Bound: `part` counts up to 4.
+        while part < 4 {
+            places[part][weight] = u8::try_from(before).unwrap_or(u8::MAX);
+            before += usize::from(counts[part][weight]);
+            part += 1;
         }
+        weight += 1;
     }
     starts[HUFFMAN_BITS as usize + 1] = before;
     assert_eq!(before, 4 * quarter);
     let mut sorted = [0u8; 256];
-    for at in 0..quarter {
-        for (part, places) in places.iter_mut().enumerate() {
+    let mut at = 0;
+    // Bound: `at` counts up to `quarter`, at most 64.
+    while at < quarter {
+        let mut part = 0;
+        // Bound: `part` counts up to 4.
+        while part < 4 {
             let symbol = (quarter * part + at) % 256;
-            let place = &mut places[usize::from(weights[symbol]) % WEIGHTS];
-            sorted[usize::from(*place)] = u8::try_from(symbol).expect("256 symbols");
-            *place = place.wrapping_add(1);
+            let weight = usize::from(weights[symbol]) % WEIGHTS;
+            let place = places[part][weight];
+            sorted[usize::from(place)] = u8::try_from(symbol).expect("256 symbols");
+            places[part][weight] = place.wrapping_add(1);
+            part += 1;
         }
+        at += 1;
     }
     (sorted, starts)
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the assertion keeps `k` below the runs"
+)]
 fn runs<const N: usize>(region: &mut [u16], symbols: &[u8], code: u16) {
     let (runs, rest) = region.as_chunks_mut::<N>();
     assert!(rest.is_empty() && runs.len() == symbols.len());
-    for (run, &symbol) in runs.iter_mut().zip(symbols) {
-        *run = [code | u16::from(symbol) << 8; N];
+    let mut k = 0;
+    // Bound: `k` counts up to the symbols, as many as the runs.
+    while k < symbols.len() {
+        runs[k] = [code | u16::from(symbols[k]) << 8; N];
+        k += 1;
     }
 }
 
 #[expect(
+    clippy::indexing_slicing,
+    reason = "`k` counts the runs of `run` the region holds"
+)]
+fn long_runs(region: &mut [u16], symbols: &[u8], code: u16, run: usize) {
+    let runs = region
+        .len()
+        .checked_div(run)
+        .unwrap_or(0)
+        .min(symbols.len());
+    let mut k = 0;
+    // Bound: `k` counts up to the runs.
+    while k < runs {
+        region[k * run..(k + 1) * run].fill(code | u16::from(symbols[k]) << 8);
+        k += 1;
+    }
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`rest` is below `PAIRS >> n`, at most `PAIRS / 2`, and the entry is taken modulo `PAIRS`"
+)]
+fn pair_row(entries: &[u16; PAIRS], n: u32, first_bits: u8, row: &mut [u32; PAIRS / 2]) {
+    let run = PAIRS >> n;
+    assert!(run <= row.len());
+    let mut rest = 0;
+    // Bound: `rest` counts up to `run`.
+    while rest < run {
+        let [second_bits, second] = entries[(rest << n) % PAIRS].to_le_bytes();
+        let both = n + u32::from(second_bits) <= HUFFMAN_BITS;
+        row[rest] = pick(
+            both,
+            u32::from_le_bytes([first_bits + second_bits, 0, second, 2 << 6]),
+            u32::from_le_bytes([first_bits, 0, 0, 1 << 6]),
+        );
+        rest += 1;
+    }
+    assert!(
+        at_most_two(&row[..run]),
+        "a pair holds two symbols at most, as `PAIR_ADVANCE` counts"
+    );
+}
+
+#[expect(clippy::indexing_slicing, reason = "`k` is below the row's length")]
+fn at_most_two(row: &[u32]) -> bool {
+    let mut k = 0;
+    // Bound: `k` counts up to the row's length.
+    while k < row.len() {
+        if row[k] >> 30 > 2 {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+#[expect(
+    clippy::indexing_slicing,
     clippy::expect_used,
-    reason = "a row of `ENTRIES / 2` holds every run of 8 or fewer"
+    reason = "a row of `PAIRS / 2` holds every run of 8 or fewer, and `k` is below both runs' count"
 )]
 fn pair_runs<const N: usize>(to: &mut [u32], from: &[u16], row: &[u32]) {
     let row = row.first_chunk::<N>().expect("a row of N");
-    for (to, from) in to
-        .as_chunks_mut::<N>()
-        .0
-        .iter_mut()
-        .zip(from.as_chunks::<N>().0)
-    {
-        let first = u32::from(from[0].to_le_bytes()[1]) << 8;
-        *to = row.map(|entry| entry | first);
+    let (to, _rest) = to.as_chunks_mut::<N>();
+    let (from, _rest) = from.as_chunks::<N>();
+    let runs = to.len().min(from.len());
+    let mut k = 0;
+    // Bound: `k` counts up to the runs.
+    while k < runs {
+        let first = u32::from(from[k][0].to_le_bytes()[1]) << 8;
+        let mut j = 0;
+        // Bound: `j` counts up to `N`.
+        while j < N {
+            to[k][j] = row[j] | first;
+            j += 1;
+        }
+        k += 1;
+    }
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`k` counts the runs of the row's length that both hold, and `j` is below it"
+)]
+fn long_pair_runs(to: &mut [u32], from: &[u16], row: &[u32]) {
+    let run = row.len();
+    let runs = to.len().checked_div(run).unwrap_or(0);
+    let runs = runs.min(from.len().checked_div(run).unwrap_or(0));
+    let mut k = 0;
+    // Bound: `k` counts up to the runs.
+    while k < runs {
+        let first = u32::from(from[k * run].to_le_bytes()[1]) << 8;
+        let to = &mut to[k * run..(k + 1) * run];
+        let mut j = 0;
+        // Bound: `j` counts up to the row's length.
+        while j < run {
+            to[j] = row[j] | first;
+            j += 1;
+        }
+        k += 1;
     }
 }
 
 const FOUR_STREAMS_LEAST: usize = 6;
 
-fn quarters(out: &mut [MaybeUninit<u8>]) -> Result<[&mut [MaybeUninit<u8>]; 4]> {
-    if out.len() < FOUR_STREAMS_LEAST {
+fn quarter(len: usize) -> Result<usize> {
+    if len < FOUR_STREAMS_LEAST {
         return Err(QUARTERS);
     }
-    let quarter = out.len().div_ceil(4);
-    let (a, rest) = out.split_at_mut_checked(quarter).ok_or(QUARTERS)?;
-    let (b, rest) = rest.split_at_mut_checked(quarter).ok_or(QUARTERS)?;
-    let (c, d) = rest.split_at_mut_checked(quarter).ok_or(QUARTERS)?;
-    Ok([a, b, c, d])
+    let quarter = len.div_ceil(4);
+    if 3 * quarter > len {
+        return Err(QUARTERS);
+    }
+    Ok(quarter)
 }
 
+fn quarters(out: &mut [MaybeUninit<u8>], quarter: usize) -> QuarterRefs<'_> {
+    let (a, rest) = out.split_at_mut(quarter);
+    let (b, rest) = rest.split_at_mut(quarter);
+    let (c, d) = rest.split_at_mut(quarter);
+    (a, b, c, d)
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`first` is below the memory's length"
+)]
 fn touch<T: Copy + Default>(memory: &mut [T]) {
     let step = (4096 / size_of::<T>()).max(1);
-    for first in memory.iter_mut().step_by(step) {
-        *first = std::hint::black_box(T::default());
+    let mut first = 0;
+    // Bound: `first` moves `step` places a round through the memory.
+    while first < memory.len() {
+        memory[first] = std::hint::black_box(T::default());
+        first += step;
     }
 }
 
@@ -1601,40 +2038,73 @@ const LONG_CODES: Error = Error::Invalid(LONG_CODES_MESSAGE);
 const LONG_CODES_MESSAGE: &str = "a zstd Huffman code is longer than 11 bits";
 const COUNTS: Error = Error::Invalid("a zstd table is malformed");
 
+fn malformed_counts() -> Error {
+    COUNTS
+}
+
+fn cut() -> Error {
+    CUT
+}
+
+#[inline]
+fn peek_bits(data: &[u8], at: usize, n: u32) -> u32 {
+    #[cfg(feature = "fuzz")]
+    assert!(n <= 16);
+    u32::from_le_bytes(window(data, at / 8)) >> (at % 8) & ((1 << n) - 1)
+}
+
+#[inline]
+fn window(data: &[u8], first: usize) -> [u8; 4] {
+    if let Some(rest) = data.get(first..)
+        && let Some(window) = rest.first_chunk::<4>()
+    {
+        *window
+    } else {
+        tail(data, first)
+    }
+}
+
 #[expect(
-    clippy::expect_used,
-    reason = "`peek` reads 4 bits here, and a count takes at most 10"
+    clippy::indexing_slicing,
+    reason = "`first + k` is below the data's length"
 )]
+fn tail(data: &[u8], first: usize) -> [u8; 4] {
+    let mut window = [0; 4];
+    let mut k = 0;
+    // Bound: `k` counts up to 4.
+    while k < 4 && first < data.len() && k < data.len() - first {
+        window[k] = data[first + k];
+        k += 1;
+    }
+    window
+}
+
+#[expect(clippy::expect_used, reason = "`peek_bits` reads 4 bits here")]
 fn read_counts(bytes: &mut Bytes<'_>, counts: &mut [i16], max_log: u8) -> Result<(u8, usize)> {
-    let data = bytes.0;
-    let mut at = 0;
-    let peek = |at: usize, n: u32| {
-        #[cfg(feature = "fuzz")]
-        assert!(n <= 16);
-        let first = at / 8;
-        let window = if let Some(&window) = data.get(first..).and_then(<[u8]>::first_chunk::<4>) {
-            window
-        } else {
-            let mut window = [0; 4];
-            for (out, byte) in window.iter_mut().zip(data.iter().skip(first)) {
-                *out = *byte;
-            }
-            window
-        };
-        u32::from_le_bytes(window) >> (at % 8) & ((1 << n) - 1)
-    };
-    let log = u8::try_from(peek(at, 4)).expect("four bits") + 5;
-    at += 4;
+    let log = u8::try_from(peek_bits(bytes.0, 0, 4)).expect("four bits") + 5;
     if log > max_log {
         return Err(COUNTS);
     }
+    let (symbols, at) = counts_of(bytes.0, counts, log)?;
+    bytes.take(at.div_ceil(8))?;
+    Ok((log, symbols))
+}
+
+#[inline]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::expect_used,
+    reason = "a count takes at most 10 bits, and `symbols` is checked against the counts"
+)]
+fn counts_of(data: &[u8], counts: &mut [i16], log: u8) -> Result<(usize, usize)> {
+    let mut at = 4;
     let mut left = 1u32 << log;
     let mut symbols = 0;
     // Bound: each round writes `counts[symbols]` for a larger `symbols`, and the slice's length
     // refuses the rest.
     while left > 0 {
         let bits = (left + 1).ilog2() + 1;
-        let value = peek(at, bits);
+        let value = peek_bits(data, at, bits);
         let low = value & ((1 << (bits - 1)) - 1);
         let short = (1 << bits) - 2 - left;
         let value = if low < short {
@@ -1645,32 +2115,42 @@ fn read_counts(bytes: &mut Bytes<'_>, counts: &mut [i16], max_log: u8) -> Result
             if value == low { value } else { value - short }
         };
         let count = i16::try_from(value).expect("at most 2^9 + 1") - 1;
-        *counts.get_mut(symbols).ok_or(COUNTS)? = count;
+        if symbols >= counts.len() {
+            return Err(malformed_counts());
+        }
+        counts[symbols] = count;
         symbols += 1;
-        left = (left.checked_sub(u32::from(count.unsigned_abs()))).ok_or(COUNTS)?;
+        left = match left.checked_sub(u32::from(count.unsigned_abs())) {
+            Some(left) => left,
+            None => return Err(malformed_counts()),
+        };
         if count == 0 {
-            // Bound: each round that goes on adds 3 to `symbols`, which the slice's length ends.
-            loop {
-                let zeroes = peek(at, 2);
-                at += 2;
-                symbols += zeroes as usize;
-                if zeroes < 3 {
-                    break;
-                }
-                if symbols > counts.len() {
-                    return Err(COUNTS);
-                }
-            }
+            zeroes(data, &mut at, &mut symbols, counts.len())?;
         }
         if at > data.len() * 8 {
-            return Err(CUT);
+            return Err(cut());
         }
     }
     if symbols > counts.len() {
-        return Err(COUNTS);
+        return Err(malformed_counts());
     }
-    bytes.take(at.div_ceil(8))?;
-    Ok((log, symbols))
+    Ok((symbols, at))
+}
+
+#[inline]
+fn zeroes(data: &[u8], at: &mut usize, symbols: &mut usize, len: usize) -> Result<()> {
+    // Bound: each round that goes on adds 3 to `symbols`, which the slice's length ends.
+    loop {
+        let zeroes = peek_bits(data, *at, 2);
+        *at += 2;
+        *symbols += zeroes as usize;
+        if zeroes < 3 {
+            return Ok(());
+        }
+        if *symbols > len {
+            return Err(malformed_counts());
+        }
+    }
 }
 
 const SPREAD_ORDER_LEN: usize = (1 << STATE_BITS) + 8;
@@ -1787,16 +2267,21 @@ const WEIGHT_STATES: usize = 1 << 6;
 
 #[expect(
     clippy::indexing_slicing,
-    reason = "a symbol is a byte, and `next` has 256 places"
+    reason = "a symbol is a byte, `next` has 256 places, and `k` is below the table's size"
 )]
 fn states(log: u8, counts: &[i16]) -> Result<[u32; WEIGHT_STATES]> {
     let mut next = [0u16; 256];
     let mut symbols = [0u8; WEIGHT_STATES];
     spread(log, counts, &mut symbols, &mut next)?;
     let mut states = [0; WEIGHT_STATES];
-    for (state, &symbol) in states.iter_mut().zip(&symbols).take(1 << log) {
+    let size = (1usize << log).min(WEIGHT_STATES);
+    let mut k = 0;
+    // Bound: `k` counts up to the table's size, at most `WEIGHT_STATES`.
+    while k < size {
+        let symbol = symbols[k];
         let (bits, after) = next_state(log, &mut next[usize::from(symbol)]);
-        *state = u32::from(bits) | u32::from(symbol) << 8 | u32::from(after) << 16;
+        states[k] = u32::from(bits) | u32::from(symbol) << 8 | u32::from(after) << 16;
+        k += 1;
     }
     Ok(states)
 }
@@ -1854,11 +2339,14 @@ impl Tables {
     #[expect(
         clippy::indexing_slicing,
         clippy::expect_used,
+        clippy::panic,
         reason = "`part` is one of three tables, of 512 entries each"
     )]
     fn part(&mut self, part: usize) -> (&mut Table, u16) {
         let first = part << STATE_BITS;
-        let table = (self.entries[first..].first_chunk_mut()).expect("three tables");
+        let Some(table) = self.entries[first..].first_chunk_mut() else {
+            panic!("three tables");
+        };
         let first = u16::try_from(first).expect("three tables of 512");
         (table, first)
     }
@@ -1882,12 +2370,18 @@ struct Codes {
 }
 
 impl Codes {
-    #[expect(
-        clippy::expect_used,
-        reason = "RFC 8878 section 3.1.1.3.2.2 fixes the counts, which sum to the table size"
-    )]
     fn default(&self, table: &mut Table, table_bits: &mut Option<u8>, first: u16) {
-        (self.build(table, table_bits, first, self.log, self.counts)).expect("the default codes");
+        let built = build(
+            self.words(),
+            table,
+            table_bits,
+            (first, self.log),
+            self.counts,
+        );
+        assert!(
+            built.is_ok(),
+            "RFC 8878 section 3.1.1.3.2.2 fixes the counts, which sum to the table size"
+        );
     }
 
     fn repeated(
@@ -1925,41 +2419,54 @@ impl Codes {
         let mut counts = [0; 64];
         let counts = &mut counts[..self.values.len()];
         let (log, symbols) = read_counts(bytes, counts, self.max_log)?;
-        self.build(table, table_bits, first, log, &counts[..symbols])
+        build(
+            self.words(),
+            table,
+            table_bits,
+            (first, log),
+            &counts[..symbols],
+        )
     }
 
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "`spread` asserts the table size, and the code is taken modulo `CODES`"
-    )]
-    fn build(
-        &self,
-        table: &mut Table,
-        table_bits: &mut Option<u8>,
-        first: u16,
-        log: u8,
-        counts: &[i16],
-    ) -> Result<()> {
-        assert!(counts.len() <= self.values.len());
-        assert!(counts.len() <= CODES);
-        let mut next = [0u16; CODES];
-        spread(log, counts, table, &mut next)?;
-        *table_bits = Some(log);
-        let size = 1usize << log;
-        let (log, first) = (u32::from(log), u32::from(first));
-        for entry in &mut table[..size] {
-            let code = usize::from(entry.to_le_bytes()[0]) % CODES;
-            let next = &mut next[code];
-            let after = u32::from(*next);
-            #[cfg(feature = "fuzz")]
-            assert!(after >= 1 && after >> (log + 1) == 0);
-            *next += 1;
-            let bits = after.leading_zeros() - (31 - log);
-            let state = (after << bits) - (1 << log) + first;
-            *entry = self.words[code] | u64::from(state) << 32 | u64::from(bits) << 48;
-        }
-        Ok(())
+    fn words(&self) -> (&[u64; CODES], usize) {
+        (&self.words, self.values.len())
     }
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`spread` asserts the table size, and the code is taken modulo `CODES`"
+)]
+fn build(
+    (words, codes): (&[u64; CODES], usize),
+    table: &mut Table,
+    table_bits: &mut Option<u8>,
+    (first, log): (u16, u8),
+    counts: &[i16],
+) -> Result<()> {
+    assert!(counts.len() <= codes);
+    assert!(counts.len() <= CODES);
+    let mut next = [0u16; CODES];
+    spread(log, counts, table, &mut next)?;
+    *table_bits = Some(log);
+    let size = 1usize << log;
+    let (log, first) = (u32::from(log), u32::from(first));
+    let table = &mut table[..size];
+    let mut left = table.len();
+    // Bound: `left` counts down from the table's size.
+    while left > 0 {
+        let k = table.len() - left;
+        let code = usize::from(table[k].to_le_bytes()[0]) % CODES;
+        let after = u32::from(next[code]);
+        #[cfg(feature = "fuzz")]
+        assert!(after >= 1 && after >> (log + 1) == 0);
+        next[code] += 1;
+        let bits = after.leading_zeros() - (31 - log);
+        let state = (after << bits) - (1 << log) + first;
+        table[k] = words[code] | u64::from(state) << 32 | u64::from(bits) << 48;
+        left -= 1;
+    }
+    Ok(())
 }
 
 const UNKNOWN: Error = Error::Invalid("a zstd sequence has an unknown code");
