@@ -280,6 +280,7 @@ theorem signatures_kas (l : dir.lex.Lexer) :
     · exact okSpec_bind (okSpec_eq _) (fun x hx => okSpec_ok ⟨h1, by
         intro v hv; subst hv; simp at hx⟩)
 
+set_option maxHeartbeats 1000000 in
 theorem parse_document_kas (l : dir.lex.Lexer) :
     OkSpec (dir.consensus.parse_document l)
       (fun x => x.2.text = l.text ∧ ∀ c, x.1 = .Ok c → asciiBounded (nats l.text.val) →

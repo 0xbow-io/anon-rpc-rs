@@ -1550,7 +1550,7 @@ structure dir.consensus.Lifetime where
   valid_until_s : Std.I64
 
 /-- [anon_rpc_tor::dir::consensus::Header]
-    Source: 'src/dir/consensus.rs', lines 538:0-552:1 -/
+    Source: 'src/dir/consensus.rs', lines 539:0-553:1 -/
 structure dir.consensus.Header where
   vote_status : Option Unit
   consensus_method : Option Std.U32
@@ -1576,7 +1576,7 @@ inductive dir.protover.Strictness where
 | TorCompatible : dir.protover.Strictness
 
 /-- [anon_rpc_tor::dir::consensus::Flags]
-    Source: 'src/dir/consensus.rs', lines 799:0-804:1 -/
+    Source: 'src/dir/consensus.rs', lines 800:0-805:1 -/
 structure dir.consensus.Flags where
   bits : Std.U16
   previous : Option Str
@@ -1584,7 +1584,7 @@ structure dir.consensus.Flags where
   field : Str
 
 /-- [anon_rpc_tor::dir::consensus::VersionParser]
-    Source: 'src/dir/consensus.rs', lines 751:0-754:1 -/
+    Source: 'src/dir/consensus.rs', lines 752:0-755:1 -/
 structure dir.consensus.VersionParser where
   set : alloc.collections.btree.set.BTreeSet Str alloc.alloc.Global
   field : Str
@@ -1640,12 +1640,17 @@ structure dir.protover.Protocols where
   unknown : alloc.vec.Vec (Str × Std.U64)
 
 /-- [anon_rpc_tor::dir::consensus::Signatures]
-    Source: 'src/dir/consensus.rs', lines 1205:0-1207:1 -/
+    Source: 'src/dir/consensus.rs', lines 1218:0-1220:1 -/
 structure dir.consensus.Signatures where
   found : alloc.vec.Vec dir.consensus.Signature
 
+/-- [anon_rpc_tor::dir::consensus::BeforeSignatures]
+    Source: 'src/dir/consensus.rs', lines 1206:0-1206:24 -/
+@[reducible]
+def dir.consensus.BeforeSignatures := Unit
+
 /-- [anon_rpc_tor::dir::consensus::FooterItems]
-    Source: 'src/dir/consensus.rs', lines 1166:0-1168:1 -/
+    Source: 'src/dir/consensus.rs', lines 1167:0-1169:1 -/
 structure dir.consensus.FooterItems where
   weights : Option dir.args.Params
 
@@ -1656,7 +1661,7 @@ structure dir.lex.Repeated (Self : Type _) where
     dir.ParseError) × Self)
 
 /-- [anon_rpc_tor::dir::consensus::RouterItems]
-    Source: 'src/dir/consensus.rs', lines 1045:0-1052:1 -/
+    Source: 'src/dir/consensus.rs', lines 1046:0-1053:1 -/
 structure dir.consensus.RouterItems where
   md_digest : Option (Array Std.U8 32#usize)
   addresses : alloc.vec.Vec core.net.socket_addr.SocketAddr
@@ -1666,31 +1671,31 @@ structure dir.consensus.RouterItems where
   weight : Option (dir.args.Pairs Std.U32)
 
 /-- [anon_rpc_tor::dir::consensus::RouterScan]
-    Source: 'src/dir/consensus.rs', lines 1054:0-1057:1 -/
+    Source: 'src/dir/consensus.rs', lines 1055:0-1058:1 -/
 structure dir.consensus.RouterScan where
   valid : alloc.vec.Vec Str
   items : dir.consensus.RouterItems
 
 /-- [anon_rpc_tor::dir::consensus::Routers]
-    Source: 'src/dir/consensus.rs', lines 1003:0-1006:1 -/
+    Source: 'src/dir/consensus.rs', lines 1004:0-1007:1 -/
 structure dir.consensus.Routers where
   relays : alloc.vec.Vec dir.consensus.RouterStatus
   scan : dir.consensus.RouterScan
 
 /-- [anon_rpc_tor::dir::consensus::AuthorityItems]
-    Source: 'src/dir/consensus.rs', lines 940:0-943:1 -/
+    Source: 'src/dir/consensus.rs', lines 941:0-944:1 -/
 structure dir.consensus.AuthorityItems where
   contact : Option Str
   vote_digest : Option Str
 
 /-- [anon_rpc_tor::dir::consensus::AuthoritySection]
-    Source: 'src/dir/consensus.rs', lines 853:0-856:1 -/
+    Source: 'src/dir/consensus.rs', lines 854:0-857:1 -/
 structure dir.consensus.AuthoritySection where
   authorities : alloc.vec.Vec dir.consensus.Authority
   superseded : alloc.vec.Vec dir.consensus.DirSource
 
 /-- [anon_rpc_tor::dir::consensus::Body]
-    Source: 'src/dir/consensus.rs', lines 528:0-535:1 -/
+    Source: 'src/dir/consensus.rs', lines 529:0-536:1 -/
 structure dir.consensus.Body where
   authorities : alloc.vec.Vec dir.consensus.Authority
   superseded_authorities : alloc.vec.Vec dir.consensus.DirSource

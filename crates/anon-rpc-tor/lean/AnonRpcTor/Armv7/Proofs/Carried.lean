@@ -77,6 +77,8 @@ import AnonRpcTor.Proofs.OnionOuter
 import AnonRpcTor.Proofs.OnionSpan
 import AnonRpcTor.Proofs.OnionWords
 import AnonRpcTor.Proofs.OnionFields
+import AnonRpcTor.Proofs.OnionSection
+import AnonRpcTor.Proofs.OnionParse
 import AnonRpcTor.Proofs.Relay
 import AnonRpcTor.Proofs.Tor1Client
 import AnonRpcTor.Proofs.Tor1Examples
@@ -119,6 +121,10 @@ import AnonRpcTor.Spec.Tor1Mixed
 import AnonRpcTor.Spec.Tor1Stack
 import AnonRpcTor.Spec.Tor1Virtual
 import AnonRpcTor.Spec.Weights
+import AnonRpcTor.Proofs.OnionSigned
+import AnonRpcTor.Proofs.DirSignedPrefix
+import AnonRpcTor.Proofs.DirSignedContig
+import AnonRpcTor.Proofs.CcNegotiate
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -646,3 +652,68 @@ carry_over_tor_armv7
   AnonRpcTor.Proofs.OnionNetdoc.b64_array_ok
   AnonRpcTor.Proofs.OnionNetdoc.object_bytes_ok
   AnonRpcTor.Proofs.OnionNetdoc.fields_ok
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.OnionNetdoc.outer_index_spec
+  AnonRpcTor.Proofs.OnionNetdoc.rule_check_spec
+  AnonRpcTor.Proofs.OnionNetdoc.section_add_spec
+  AnonRpcTor.Proofs.OnionNetdoc.all_present_true
+  AnonRpcTor.Proofs.OnionNetdoc.section_finish_spec
+  AnonRpcTor.Proofs.OnionNetdoc.read_outer_body_spec
+  AnonRpcTor.Proofs.OnionNetdoc.read_outer_loop_spec
+  AnonRpcTor.Proofs.OnionNetdoc.section_new_rel
+  AnonRpcTor.Proofs.OnionNetdoc.read_outer_spec
+  AnonRpcTor.Proofs.OnionNetdoc.parse_ok
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.OnionNetdoc.parse_signed
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.Dir.get_range_zero_prefix
+  AnonRpcTor.Proofs.Dir.text_since_prefix
+  AnonRpcTor.Proofs.Dir.parse_document_prefix
+  AnonRpcTor.Proofs.Dir.netdoc_prefix
+  AnonRpcTor.Proofs.Dir.new_pos
+  AnonRpcTor.Proofs.Dir.consensus_signed_prefix
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.Dir.section_step_item
+  AnonRpcTor.Proofs.Dir.section_step_false
+  AnonRpcTor.Proofs.Dir.section_ends
+  AnonRpcTor.Proofs.Dir.next_item_line_kw
+  AnonRpcTor.Proofs.Dir.peek_keyword_line
+  AnonRpcTor.Proofs.Dir.sig_stops_at
+  AnonRpcTor.Proofs.Dir.sig_ne_intro
+  AnonRpcTor.Proofs.Dir.sig_item_keep
+  AnonRpcTor.Proofs.Dir.sig_item_first
+  AnonRpcTor.Proofs.Dir.sig_step
+  AnonRpcTor.Proofs.Dir.signatures_first
+  AnonRpcTor.Proofs.Dir.contig_of_line
+  AnonRpcTor.Proofs.Dir.before_stops_at
+  AnonRpcTor.Proofs.Dir.atSignatures_of_stops
+  AnonRpcTor.Proofs.Dir.parse_document_contig
+  AnonRpcTor.Proofs.Dir.consensus_signed_contiguous
+  AnonRpcTor.Proofs.Dir.consensus_first_signature
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.Dir.netdoc_contig
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.CcNegotiate.congestion_control_eq
+  AnonRpcTor.Proofs.CcNegotiate.request_message_spec
+  AnonRpcTor.Proofs.CcNegotiate.sendme_inc_acceptable_eq
+  AnonRpcTor.Proofs.CcNegotiate.cc_response_spec
+  AnonRpcTor.Proofs.CcNegotiate.accept_loop_spec
+  AnonRpcTor.Proofs.CcNegotiate.accept_reply_spec

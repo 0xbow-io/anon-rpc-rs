@@ -16882,7 +16882,7 @@ def dir.consensus.flags.V2DIR : Result Std.U16 := 1#u16 <<< 12#i32
 def dir.CONSENSUS_LEN_MAX : Result Std.Usize := 16#usize <<< 20#i32
 
 /-- [anon_rpc_tor::dir::consensus::required]:
-    Source: 'src/dir/consensus.rs', lines 562:0-567:1 -/
+    Source: 'src/dir/consensus.rs', lines 563:0-568:1 -/
 def dir.consensus.required
   {T : Type _} (slot : Option T) (keyword : Str) :
   Result (core.result.Result T dir.ParseError)
@@ -16900,7 +16900,7 @@ def dir.lex.Args.remaining
   ok (s, { rest := s1 })
 
 /-- [anon_rpc_tor::dir::consensus::shared_random]:
-    Source: 'src/dir/consensus.rs', lines 834:0-851:1 -/
+    Source: 'src/dir/consensus.rs', lines 835:0-852:1 -/
 def dir.consensus.shared_random
   (values : dir.lex.Args) (field : Str) :
   Result ((core.result.Result dir.consensus.SharedRandom dir.ParseError) ×
@@ -16953,7 +16953,7 @@ def dir.consensus.shared_random
 @[global_simps, irreducible] def dir.FLAGS_MAX : Std.Usize := 64#usize
 
 /-- [anon_rpc_tor::dir::consensus::flag_bit]:
-    Source: 'src/dir/consensus.rs', lines 780:0-797:1 -/
+    Source: 'src/dir/consensus.rs', lines 781:0-798:1 -/
 def dir.consensus.flag_bit (flag : Str) : Result Std.U16 := do
   let b ← Str.Insts.CoreCmpPartialEqStr.eq flag (toStr "Authority")
   if b
@@ -17017,7 +17017,7 @@ def dir.consensus.flag_bit (flag : Str) : Result Std.U16 := do
                           else ok 0#u16
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::args::Arguments<'a> for anon_rpc_tor::dir::consensus::Flags<'a>}::argument]:
-    Source: 'src/dir/consensus.rs', lines 807:4-820:5 -/
+    Source: 'src/dir/consensus.rs', lines 808:4-821:5 -/
 def dir.consensus.Flags.Insts.Anon_rpc_torDirArgsArguments.argument
   (self : dir.consensus.Flags) (flag : Str) :
   Result ((core.result.Result Unit dir.ParseError) × dir.consensus.Flags)
@@ -17056,7 +17056,7 @@ def dir.consensus.Flags.Insts.Anon_rpc_torDirArgsArguments.argument
           { self with bits := i2, previous := (some flag), count := i })
 
 /-- Trait implementation: [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::args::Arguments<'a> for anon_rpc_tor::dir::consensus::Flags<'a>}]
-    Source: 'src/dir/consensus.rs', lines 806:0-821:1 -/
+    Source: 'src/dir/consensus.rs', lines 807:0-822:1 -/
 @[reducible]
 def dir.consensus.Flags.Insts.Anon_rpc_torDirArgsArguments : dir.args.Arguments
   dir.consensus.Flags := {
@@ -17064,7 +17064,7 @@ def dir.consensus.Flags.Insts.Anon_rpc_torDirArgsArguments : dir.args.Arguments
 }
 
 /-- [anon_rpc_tor::dir::consensus::flag_bits]:
-    Source: 'src/dir/consensus.rs', lines 823:0-832:1 -/
+    Source: 'src/dir/consensus.rs', lines 824:0-833:1 -/
 def dir.consensus.flag_bits
   (values : dir.lex.Args) (implicit : Std.U16) (field : Str) :
   Result ((core.result.Result Std.U16 dir.ParseError) × dir.lex.Args)
@@ -17087,7 +17087,7 @@ def dir.consensus.flag_bits
 @[global_simps, irreducible] def dir.VERSIONS_MAX : Std.Usize := 1024#usize
 
 /-- [anon_rpc_tor::dir::consensus::insert_version]:
-    Source: 'src/dir/consensus.rs', lines 747:0-749:1 -/
+    Source: 'src/dir/consensus.rs', lines 748:0-750:1 -/
 def dir.consensus.insert_version
   (set : alloc.collections.btree.set.BTreeSet Str alloc.alloc.Global)
   (version : Str) :
@@ -17099,7 +17099,7 @@ def dir.consensus.insert_version
     Str.Insts.CoreCmpOrd) set version
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::args::Pieces<'a, anon_rpc_tor::dir::ParseError> for anon_rpc_tor::dir::consensus::VersionParser<'a>}::piece]:
-    Source: 'src/dir/consensus.rs', lines 759:4-768:5 -/
+    Source: 'src/dir/consensus.rs', lines 760:4-769:5 -/
 def
   dir.consensus.VersionParser.Insts.Anon_rpc_torDirArgsPiecesAParseError.piece
   (self : dir.consensus.VersionParser) (text : Str) (start : Std.Usize)
@@ -17134,7 +17134,7 @@ def
         { self with set := bs })
 
 /-- Trait implementation: [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::args::Pieces<'a, anon_rpc_tor::dir::ParseError> for anon_rpc_tor::dir::consensus::VersionParser<'a>}]
-    Source: 'src/dir/consensus.rs', lines 756:0-769:1 -/
+    Source: 'src/dir/consensus.rs', lines 757:0-770:1 -/
 @[reducible]
 def dir.consensus.VersionParser.Insts.Anon_rpc_torDirArgsPiecesAParseError :
   dir.args.Pieces dir.consensus.VersionParser dir.ParseError := {
@@ -17143,7 +17143,7 @@ def dir.consensus.VersionParser.Insts.Anon_rpc_torDirArgsPiecesAParseError :
 }
 
 /-- [anon_rpc_tor::dir::consensus::versions]:
-    Source: 'src/dir/consensus.rs', lines 771:0-778:1 -/
+    Source: 'src/dir/consensus.rs', lines 772:0-779:1 -/
 def dir.consensus.versions
   (text : Str) (field : Str) :
   Result (core.result.Result (alloc.collections.btree.set.BTreeSet Str
@@ -17164,7 +17164,7 @@ def dir.consensus.versions
       (core.convert.FromSame dir.ParseError) residual
 
 /-- [anon_rpc_tor::dir::consensus::or_empty]:
-    Source: 'src/dir/consensus.rs', lines 725:0-730:1 -/
+    Source: 'src/dir/consensus.rs', lines 726:0-731:1 -/
 def dir.consensus.or_empty (text : Option Str) : Result Str := do
   match text with
   | none => ok (toStr "")
@@ -17669,7 +17669,7 @@ def dir.protover.Protocols.parse
       dir.protover.ProtocolsError) residual
 
 /-- [anon_rpc_tor::dir::consensus::protocols]:
-    Source: 'src/dir/consensus.rs', lines 713:0-719:1 -/
+    Source: 'src/dir/consensus.rs', lines 714:0-720:1 -/
 def dir.consensus.protocols
   (text : Str) (strictness : dir.protover.Strictness) (field : Str) :
   Result (core.result.Result Unit dir.ParseError)
@@ -17685,7 +17685,7 @@ def dir.consensus.protocols
       ok (core.result.Result.Err (dir.ParseError.TooMany field))
 
 /-- [anon_rpc_tor::dir::consensus::protocol_index]:
-    Source: 'src/dir/consensus.rs', lines 618:0-626:1 -/
+    Source: 'src/dir/consensus.rs', lines 619:0-627:1 -/
 def dir.consensus.protocol_index
   (keyword : Str) : Result (Option Std.Usize) := do
   let b ←
@@ -17714,7 +17714,7 @@ def dir.consensus.protocol_index
         else ok none
 
 /-- [anon_rpc_tor::dir::consensus::once]:
-    Source: 'src/dir/consensus.rs', lines 554:0-560:1 -/
+    Source: 'src/dir/consensus.rs', lines 555:0-561:1 -/
 def dir.consensus.once
   {T : Type _} (slot : Option T) (value : T) (keyword : Str) :
   Result ((core.result.Result Unit dir.ParseError) × (Option T))
@@ -17725,7 +17725,7 @@ def dir.consensus.once
   else ok (core.result.Result.Ok (), some value)
 
 /-- [anon_rpc_tor::dir::consensus::{anon_rpc_tor::dir::consensus::Header<'a>}::item_rest]:
-    Source: 'src/dir/consensus.rs', lines 629:4-677:5 -/
+    Source: 'src/dir/consensus.rs', lines 630:4-678:5 -/
 def dir.consensus.Header.item_rest
   (self : dir.consensus.Header) (item : dir.lex.Item) :
   Result ((core.result.Result Unit dir.ParseError) × dir.consensus.Header)
@@ -17948,7 +17948,7 @@ def dir.consensus.Header.item_rest
                   ok (r1, self)
 
 /-- [anon_rpc_tor::dir::consensus::time_arg]:
-    Source: 'src/dir/consensus.rs', lines 569:0-574:1 -/
+    Source: 'src/dir/consensus.rs', lines 570:0-575:1 -/
 def dir.consensus.time_arg
   (values : dir.lex.Args) (keyword : Str) :
   Result ((core.result.Result Std.I64 dir.ParseError) × dir.lex.Args)
@@ -17962,7 +17962,7 @@ def dir.consensus.time_arg
       values1)
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::Header<'a>}::item]:
-    Source: 'src/dir/consensus.rs', lines 581:4-615:5 -/
+    Source: 'src/dir/consensus.rs', lines 582:4-616:5 -/
 def dir.consensus.Header.Insts.Anon_rpc_torDirLexSection.item
   (self : dir.consensus.Header) (item : dir.lex.Item) :
   Result ((core.result.Result Unit dir.ParseError) × dir.consensus.Header)
@@ -18195,13 +18195,13 @@ def dir.consensus.is_section_stop (keyword : Str) : Result Bool := do
           else ok false
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::Header<'a>}::stops_at]:
-    Source: 'src/dir/consensus.rs', lines 577:4-579:5 -/
+    Source: 'src/dir/consensus.rs', lines 578:4-580:5 -/
 def dir.consensus.Header.Insts.Anon_rpc_torDirLexSection.stops_at
   (self : dir.consensus.Header) (keyword : Str) : Result Bool := do
   dir.consensus.is_section_stop keyword
 
 /-- Trait implementation: [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::Header<'a>}]
-    Source: 'src/dir/consensus.rs', lines 576:0-616:1 -/
+    Source: 'src/dir/consensus.rs', lines 577:0-617:1 -/
 @[reducible]
 def dir.consensus.Header.Insts.Anon_rpc_torDirLexSection : dir.lex.Section
   dir.consensus.Header := {
@@ -18210,7 +18210,7 @@ def dir.consensus.Header.Insts.Anon_rpc_torDirLexSection : dir.lex.Section
 }
 
 /-- [anon_rpc_tor::dir::consensus::{impl core::default::Default for anon_rpc_tor::dir::consensus::Header<'a>}::default]:
-    Source: 'src/dir/consensus.rs', lines 537:9-537:16
+    Source: 'src/dir/consensus.rs', lines 538:9-538:16
     Visibility: public -/
 def dir.consensus.Header.Insts.CoreDefaultDefault.default
   : Result dir.consensus.Header := do
@@ -18249,7 +18249,7 @@ def dir.consensus.Header.Insts.CoreDefaultDefault.default
     }
 
 /-- [anon_rpc_tor::dir::consensus::version]:
-    Source: 'src/dir/consensus.rs', lines 518:0-526:1 -/
+    Source: 'src/dir/consensus.rs', lines 519:0-527:1 -/
 def dir.consensus.version
   (item : dir.lex.Item) : Result (core.result.Result Unit dir.ParseError) := do
   let values ← dir.lex.Item.impl.args item
@@ -18410,7 +18410,7 @@ def dir.lex.Item.keyword_and_separator (self : dir.lex.Item) : Result Str := do
   ok (core.option.Option.unwrap_or o self.line)
 
 /-- [anon_rpc_tor::dir::consensus::first_is_hex]:
-    Source: 'src/dir/consensus.rs', lines 1240:0-1245:1 -/
+    Source: 'src/dir/consensus.rs', lines 1253:0-1258:1 -/
 def dir.consensus.first_is_hex (values : dir.lex.Args) : Result Bool := do
   let (o, _) ← dir.lex.Args.next_arg values
   match o with
@@ -18418,7 +18418,7 @@ def dir.consensus.first_is_hex (values : dir.lex.Args) : Result Bool := do
   | some arg => dir.args.all_in arg dir.args.Class.Hex
 
 /-- [anon_rpc_tor::dir::consensus::algorithm]:
-    Source: 'src/dir/consensus.rs', lines 1232:0-1238:1 -/
+    Source: 'src/dir/consensus.rs', lines 1245:0-1251:1 -/
 def dir.consensus.algorithm
   («name» : Str) : Result dir.consensus.DigestAlgorithm := do
   let b ← Str.Insts.CoreCmpPartialEqStr.eq «name» (toStr "sha1")
@@ -18431,7 +18431,7 @@ def dir.consensus.algorithm
     else ok (dir.consensus.DigestAlgorithm.Unknown «name»)
 
 /-- [anon_rpc_tor::dir::consensus::signature]:
-    Source: 'src/dir/consensus.rs', lines 1247:0-1277:1 -/
+    Source: 'src/dir/consensus.rs', lines 1260:0-1290:1 -/
 def dir.consensus.signature
   (item : dir.lex.Item) :
   Result (core.result.Result dir.consensus.Signature dir.ParseError)
@@ -18558,7 +18558,7 @@ def dir.consensus.signature
         dir.consensus.Signature (core.convert.FromSame dir.ParseError) residual
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::Signatures<'a>}::item]:
-    Source: 'src/dir/consensus.rs', lines 1214:4-1223:5 -/
+    Source: 'src/dir/consensus.rs', lines 1227:4-1236:5 -/
 def dir.consensus.Signatures.Insts.Anon_rpc_torDirLexSection.item
   (self : dir.consensus.Signatures) (item : dir.lex.Item) :
   Result ((core.result.Result Unit dir.ParseError) × dir.consensus.Signatures)
@@ -18588,13 +18588,13 @@ def dir.consensus.Signatures.Insts.Anon_rpc_torDirLexSection.item
         ok (r1, self)
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::Signatures<'a>}::stops_at]:
-    Source: 'src/dir/consensus.rs', lines 1210:4-1212:5 -/
+    Source: 'src/dir/consensus.rs', lines 1223:4-1225:5 -/
 def dir.consensus.Signatures.Insts.Anon_rpc_torDirLexSection.stops_at
   (self : dir.consensus.Signatures) (keyword : Str) : Result Bool := do
   Str.Insts.CoreCmpPartialEqStr.eq keyword dir.consensus.INTRO
 
 /-- Trait implementation: [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::Signatures<'a>}]
-    Source: 'src/dir/consensus.rs', lines 1209:0-1224:1 -/
+    Source: 'src/dir/consensus.rs', lines 1222:0-1237:1 -/
 @[reducible]
 def dir.consensus.Signatures.Insts.Anon_rpc_torDirLexSection : dir.lex.Section
   dir.consensus.Signatures := {
@@ -18603,7 +18603,7 @@ def dir.consensus.Signatures.Insts.Anon_rpc_torDirLexSection : dir.lex.Section
 }
 
 /-- [anon_rpc_tor::dir::consensus::signatures]:
-    Source: 'src/dir/consensus.rs', lines 1226:0-1230:1 -/
+    Source: 'src/dir/consensus.rs', lines 1239:0-1243:1 -/
 def dir.consensus.signatures
   (lexer : dir.lex.Lexer) :
   Result ((core.result.Result (alloc.vec.Vec dir.consensus.Signature)
@@ -18623,8 +18623,42 @@ def dir.consensus.signatures
         dir.ParseError) residual
     ok (r1, lexer1)
 
+/-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::BeforeSignatures}::item]:
+    Source: 'src/dir/consensus.rs', lines 1213:4-1215:5 -/
+def dir.consensus.BeforeSignatures.Insts.Anon_rpc_torDirLexSection.item
+  (self : dir.consensus.BeforeSignatures) (i : dir.lex.Item) :
+  Result ((core.result.Result Unit dir.ParseError) ×
+    dir.consensus.BeforeSignatures)
+  := do
+  ok (core.result.Result.Ok (), self)
+
+/-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::BeforeSignatures}::stops_at]:
+    Source: 'src/dir/consensus.rs', lines 1209:4-1211:5 -/
+def dir.consensus.BeforeSignatures.Insts.Anon_rpc_torDirLexSection.stops_at
+  (self : dir.consensus.BeforeSignatures) (keyword : Str) : Result Bool := do
+  let b ←
+    Str.Insts.CoreCmpPartialEqStr.eq keyword (toStr "network-status-version")
+  if b
+  then ok true
+  else
+    let b1 ←
+      Str.Insts.CoreCmpPartialEqStr.eq keyword (toStr "directory-signature")
+    if b1
+    then ok true
+    else ok false
+
+/-- Trait implementation: [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::BeforeSignatures}]
+    Source: 'src/dir/consensus.rs', lines 1208:0-1216:1 -/
+@[reducible]
+def dir.consensus.BeforeSignatures.Insts.Anon_rpc_torDirLexSection :
+  dir.lex.Section dir.consensus.BeforeSignatures := {
+  stops_at :=
+    dir.consensus.BeforeSignatures.Insts.Anon_rpc_torDirLexSection.stops_at
+  item := dir.consensus.BeforeSignatures.Insts.Anon_rpc_torDirLexSection.item
+}
+
 /-- [anon_rpc_tor::dir::consensus::is_keyword]:
-    Source: 'src/dir/consensus.rs', lines 1185:0-1190:1 -/
+    Source: 'src/dir/consensus.rs', lines 1186:0-1191:1 -/
 def dir.consensus.is_keyword
   (found : Option Str) (keyword : Str) : Result Bool := do
   match found with
@@ -18632,7 +18666,7 @@ def dir.consensus.is_keyword
   | some found1 => Str.Insts.CoreCmpPartialEqStr.eq found1 keyword
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::FooterItems<'a>}::item]:
-    Source: 'src/dir/consensus.rs', lines 1175:4-1182:5 -/
+    Source: 'src/dir/consensus.rs', lines 1176:4-1183:5 -/
 def dir.consensus.FooterItems.Insts.Anon_rpc_torDirLexSection.item
   (self : dir.consensus.FooterItems) (item : dir.lex.Item) :
   Result ((core.result.Result Unit dir.ParseError) ×
@@ -18669,13 +18703,13 @@ def dir.consensus.FooterItems.Insts.Anon_rpc_torDirLexSection.item
       ok (r1, self)
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::FooterItems<'a>}::stops_at]:
-    Source: 'src/dir/consensus.rs', lines 1171:4-1173:5 -/
+    Source: 'src/dir/consensus.rs', lines 1172:4-1174:5 -/
 def dir.consensus.FooterItems.Insts.Anon_rpc_torDirLexSection.stops_at
   (self : dir.consensus.FooterItems) (keyword : Str) : Result Bool := do
   dir.consensus.is_section_stop keyword
 
 /-- Trait implementation: [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::FooterItems<'a>}]
-    Source: 'src/dir/consensus.rs', lines 1170:0-1183:1 -/
+    Source: 'src/dir/consensus.rs', lines 1171:0-1184:1 -/
 @[reducible]
 def dir.consensus.FooterItems.Insts.Anon_rpc_torDirLexSection : dir.lex.Section
   dir.consensus.FooterItems := {
@@ -18685,7 +18719,7 @@ def dir.consensus.FooterItems.Insts.Anon_rpc_torDirLexSection : dir.lex.Section
 }
 
 /-- [anon_rpc_tor::dir::consensus::{impl core::default::Default for anon_rpc_tor::dir::consensus::FooterItems<'a>}::default]:
-    Source: 'src/dir/consensus.rs', lines 1165:9-1165:16
+    Source: 'src/dir/consensus.rs', lines 1166:9-1166:16
     Visibility: public -/
 def dir.consensus.FooterItems.Insts.CoreDefaultDefault.default
   : Result dir.consensus.FooterItems := do
@@ -18693,7 +18727,7 @@ def dir.consensus.FooterItems.Insts.CoreDefaultDefault.default
   ok { weights := o }
 
 /-- [anon_rpc_tor::dir::consensus::or_default]:
-    Source: 'src/dir/consensus.rs', lines 736:0-741:1 -/
+    Source: 'src/dir/consensus.rs', lines 737:0-742:1 -/
 def dir.consensus.or_default
   {T : Type _} (coredefaultDefaultInst : core.default.Default T)
   (slot : Option T) :
@@ -18722,7 +18756,7 @@ def dir.consensus.next_item
     ok (r1, lexer1)
 
 /-- [anon_rpc_tor::dir::consensus::footer]:
-    Source: 'src/dir/consensus.rs', lines 1192:0-1203:1 -/
+    Source: 'src/dir/consensus.rs', lines 1193:0-1204:1 -/
 def dir.consensus.footer
   (lexer : dir.lex.Lexer) :
   Result ((core.result.Result dir.args.Params dir.ParseError) × dir.lex.Lexer)
@@ -18892,7 +18926,7 @@ def dir.lex.Lexer.rest (self : dir.lex.Lexer) : Result Str := do
   ok (core.option.Option.unwrap_or o (toStr ""))
 
 /-- [anon_rpc_tor::dir::consensus::{impl core::default::Default for anon_rpc_tor::dir::consensus::RouterItems<'a>}::default]:
-    Source: 'src/dir/consensus.rs', lines 1044:9-1044:16
+    Source: 'src/dir/consensus.rs', lines 1045:9-1045:16
     Visibility: public -/
 def dir.consensus.RouterItems.Insts.CoreDefaultDefault.default
   : Result dir.consensus.RouterItems := do
@@ -18922,7 +18956,7 @@ def dir.consensus.RouterItems.Insts.CoreDefaultDefault.default
 def dir.RELAYS_MAX : Result Std.Usize := 1#usize <<< 16#i32
 
 /-- [anon_rpc_tor::dir::consensus::weight]:
-    Source: 'src/dir/consensus.rs', lines 1151:0-1163:1 -/
+    Source: 'src/dir/consensus.rs', lines 1152:0-1164:1 -/
 def dir.consensus.weight
   (params : Option (dir.args.Pairs Std.U32)) :
   Result (core.result.Result dir.consensus.Weight dir.ParseError)
@@ -18955,7 +18989,7 @@ def dir.consensus.weight
 @[global_simps, irreducible] def dir.ADDRESSES_MAX : Std.Usize := 64#usize
 
 /-- [anon_rpc_tor::dir::consensus::{anon_rpc_tor::dir::consensus::RouterScan<'a>}::check]:
-    Source: 'src/dir/consensus.rs', lines 1060:4-1069:5 -/
+    Source: 'src/dir/consensus.rs', lines 1061:4-1070:5 -/
 def dir.consensus.RouterScan.check
   (self : dir.consensus.RouterScan) (text : Str) :
   Result ((core.result.Result Unit dir.ParseError) × dir.consensus.RouterScan)
@@ -18984,7 +19018,7 @@ def dir.consensus.RouterScan.check
       ok (r1, self)
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::RouterScan<'a>}::item]:
-    Source: 'src/dir/consensus.rs', lines 1114:4-1148:5 -/
+    Source: 'src/dir/consensus.rs', lines 1115:4-1149:5 -/
 def dir.consensus.RouterScan.Insts.Anon_rpc_torDirLexSection.item
   (self : dir.consensus.RouterScan) (item : dir.lex.Item) :
   Result ((core.result.Result Unit dir.ParseError) × dir.consensus.RouterScan)
@@ -19171,13 +19205,13 @@ def dir.consensus.RouterScan.Insts.Anon_rpc_torDirLexSection.item
                   else ok (core.result.Result.Ok (), self)
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::RouterScan<'a>}::stops_at]:
-    Source: 'src/dir/consensus.rs', lines 1110:4-1112:5 -/
+    Source: 'src/dir/consensus.rs', lines 1111:4-1113:5 -/
 def dir.consensus.RouterScan.Insts.Anon_rpc_torDirLexSection.stops_at
   (self : dir.consensus.RouterScan) (keyword : Str) : Result Bool := do
   dir.consensus.is_section_stop keyword
 
 /-- Trait implementation: [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::RouterScan<'a>}]
-    Source: 'src/dir/consensus.rs', lines 1109:0-1149:1 -/
+    Source: 'src/dir/consensus.rs', lines 1110:0-1150:1 -/
 @[reducible]
 def dir.consensus.RouterScan.Insts.Anon_rpc_torDirLexSection : dir.lex.Section
   dir.consensus.RouterScan := {
@@ -19186,7 +19220,7 @@ def dir.consensus.RouterScan.Insts.Anon_rpc_torDirLexSection : dir.lex.Section
 }
 
 /-- Trait implementation: [anon_rpc_tor::dir::consensus::{impl core::default::Default for anon_rpc_tor::dir::consensus::RouterItems<'a>}]
-    Source: 'src/dir/consensus.rs', lines 1044:9-1044:16 -/
+    Source: 'src/dir/consensus.rs', lines 1045:9-1045:16 -/
 @[reducible]
 def dir.consensus.RouterItems.Insts.CoreDefaultDefault : core.default.Default
   dir.consensus.RouterItems := {
@@ -19194,7 +19228,7 @@ def dir.consensus.RouterItems.Insts.CoreDefaultDefault : core.default.Default
 }
 
 /-- [anon_rpc_tor::dir::consensus::valid_nickname]:
-    Source: 'src/dir/consensus.rs', lines 995:0-997:1 -/
+    Source: 'src/dir/consensus.rs', lines 996:0-998:1 -/
 def dir.consensus.valid_nickname (nickname : Str) : Result Bool := do
   let i ← core.str.Str.len nickname
   let b ←
@@ -19208,7 +19242,7 @@ def dir.consensus.valid_nickname (nickname : Str) : Result Bool := do
   else ok false
 
 /-- [anon_rpc_tor::dir::consensus::router_status]:
-    Source: 'src/dir/consensus.rs', lines 1072:0-1107:1 -/
+    Source: 'src/dir/consensus.rs', lines 1073:0-1108:1 -/
 def dir.consensus.router_status
   (lexer : dir.lex.Lexer) (scan : dir.consensus.RouterScan) :
   Result ((core.result.Result dir.consensus.RouterStatus dir.ParseError) ×
@@ -19420,7 +19454,7 @@ def dir.consensus.router_status
     ok (r1, lexer1, scan)
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Repeated<'a> for anon_rpc_tor::dir::consensus::Routers<'a>}::entry]:
-    Source: 'src/dir/consensus.rs', lines 1009:4-1021:5 -/
+    Source: 'src/dir/consensus.rs', lines 1010:4-1022:5 -/
 def dir.consensus.Routers.Insts.Anon_rpc_torDirLexRepeated.entry
   (self : dir.consensus.Routers) (lexer : dir.lex.Lexer) :
   Result ((core.result.Result dir.lex.Lexer dir.ParseError) ×
@@ -19459,7 +19493,7 @@ def dir.consensus.Routers.Insts.Anon_rpc_torDirLexRepeated.entry
       ok (r1, { self with scan := rs })
 
 /-- Trait implementation: [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Repeated<'a> for anon_rpc_tor::dir::consensus::Routers<'a>}]
-    Source: 'src/dir/consensus.rs', lines 1008:0-1022:1 -/
+    Source: 'src/dir/consensus.rs', lines 1009:0-1023:1 -/
 @[reducible]
 def dir.consensus.Routers.Insts.Anon_rpc_torDirLexRepeated : dir.lex.Repeated
   dir.consensus.Routers := {
@@ -19467,7 +19501,7 @@ def dir.consensus.Routers.Insts.Anon_rpc_torDirLexRepeated : dir.lex.Repeated
 }
 
 /-- [anon_rpc_tor::dir::consensus::routers]:
-    Source: 'src/dir/consensus.rs', lines 1024:0-1036:1 -/
+    Source: 'src/dir/consensus.rs', lines 1025:0-1037:1 -/
 def dir.consensus.routers
   (lexer : dir.lex.Lexer) :
   Result ((core.result.Result (alloc.vec.Vec dir.consensus.RouterStatus)
@@ -19503,7 +19537,7 @@ def dir.consensus.routers
 def dir.AUTHORITY_ENTRIES_MAX : Std.Usize := 64#usize
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::AuthorityItems<'a>}::item]:
-    Source: 'src/dir/consensus.rs', lines 954:4-972:5 -/
+    Source: 'src/dir/consensus.rs', lines 955:4-973:5 -/
 def dir.consensus.AuthorityItems.Insts.Anon_rpc_torDirLexSection.item
   (self : dir.consensus.AuthorityItems) (item : dir.lex.Item) :
   Result ((core.result.Result Unit dir.ParseError) ×
@@ -19561,13 +19595,13 @@ def dir.consensus.AuthorityItems.Insts.Anon_rpc_torDirLexSection.item
     else ok (core.result.Result.Ok (), self)
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::AuthorityItems<'a>}::stops_at]:
-    Source: 'src/dir/consensus.rs', lines 950:4-952:5 -/
+    Source: 'src/dir/consensus.rs', lines 951:4-953:5 -/
 def dir.consensus.AuthorityItems.Insts.Anon_rpc_torDirLexSection.stops_at
   (self : dir.consensus.AuthorityItems) (keyword : Str) : Result Bool := do
   dir.consensus.is_section_stop keyword
 
 /-- Trait implementation: [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Section<'a> for anon_rpc_tor::dir::consensus::AuthorityItems<'a>}]
-    Source: 'src/dir/consensus.rs', lines 949:0-973:1 -/
+    Source: 'src/dir/consensus.rs', lines 950:0-974:1 -/
 @[reducible]
 def dir.consensus.AuthorityItems.Insts.Anon_rpc_torDirLexSection :
   dir.lex.Section dir.consensus.AuthorityItems := {
@@ -19577,7 +19611,7 @@ def dir.consensus.AuthorityItems.Insts.Anon_rpc_torDirLexSection :
 }
 
 /-- [anon_rpc_tor::dir::consensus::{impl core::default::Default for anon_rpc_tor::dir::consensus::AuthorityItems<'a>}::default]:
-    Source: 'src/dir/consensus.rs', lines 939:9-939:16
+    Source: 'src/dir/consensus.rs', lines 940:9-940:16
     Visibility: public -/
 def dir.consensus.AuthorityItems.Insts.CoreDefaultDefault.default
   : Result dir.consensus.AuthorityItems := do
@@ -19585,7 +19619,7 @@ def dir.consensus.AuthorityItems.Insts.CoreDefaultDefault.default
   ok { contact := o, vote_digest := o }
 
 /-- [anon_rpc_tor::dir::consensus::valid_hostname]:
-    Source: 'src/dir/consensus.rs', lines 999:0-1001:1 -/
+    Source: 'src/dir/consensus.rs', lines 1000:0-1002:1 -/
 def dir.consensus.valid_hostname (hostname : Str) : Result Bool := do
   let b ← target.is_hostname hostname
   if b
@@ -19594,7 +19628,7 @@ def dir.consensus.valid_hostname (hostname : Str) : Result Bool := do
   else ok false
 
 /-- [anon_rpc_tor::dir::consensus::dir_source_rest]:
-    Source: 'src/dir/consensus.rs', lines 902:0-921:1 -/
+    Source: 'src/dir/consensus.rs', lines 903:0-922:1 -/
 def dir.consensus.dir_source_rest
   (values : dir.lex.Args) (nickname : Str) :
   Result ((core.result.Result dir.consensus.DirSource dir.ParseError) ×
@@ -19733,7 +19767,7 @@ def dir.consensus.dir_source_rest
     ok (r1, values1)
 
 /-- [anon_rpc_tor::dir::consensus::authority_entry]:
-    Source: 'src/dir/consensus.rs', lines 975:0-993:1 -/
+    Source: 'src/dir/consensus.rs', lines 976:0-994:1 -/
 def dir.consensus.authority_entry
   (lexer : dir.lex.Lexer) (intro : dir.lex.Item) :
   Result ((core.result.Result dir.consensus.Authority dir.ParseError) ×
@@ -19816,7 +19850,7 @@ def dir.consensus.authority_entry
     ok (r1, lexer)
 
 /-- [anon_rpc_tor::dir::consensus::legacy_dir_source]:
-    Source: 'src/dir/consensus.rs', lines 923:0-937:1 -/
+    Source: 'src/dir/consensus.rs', lines 924:0-938:1 -/
 def dir.consensus.legacy_dir_source
   (item : dir.lex.Item) :
   Result (core.result.Result dir.consensus.DirSource dir.ParseError)
@@ -19866,7 +19900,7 @@ def dir.consensus.legacy_dir_source
       dir.consensus.DirSource (core.convert.FromSame dir.ParseError) residual
 
 /-- [anon_rpc_tor::dir::consensus::second_word]:
-    Source: 'src/dir/consensus.rs', lines 876:0-886:1 -/
+    Source: 'src/dir/consensus.rs', lines 877:0-887:1 -/
 def dir.consensus.second_word (line : Str) : Result (Option Str) := do
   let bytes ← core.str.Str.as_bytes line
   let first_start ←
@@ -19886,7 +19920,7 @@ def dir.consensus.second_word (line : Str) : Result (Option Str) := do
       { start := second_start, «end» := second_end }
 
 /-- [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Repeated<'a> for anon_rpc_tor::dir::consensus::AuthoritySection<'a>}::entry]:
-    Source: 'src/dir/consensus.rs', lines 859:4-873:5 -/
+    Source: 'src/dir/consensus.rs', lines 860:4-874:5 -/
 def dir.consensus.AuthoritySection.Insts.Anon_rpc_torDirLexRepeated.entry
   (self : dir.consensus.AuthoritySection) (lexer : dir.lex.Lexer) :
   Result ((core.result.Result dir.lex.Lexer dir.ParseError) ×
@@ -19945,7 +19979,7 @@ def dir.consensus.AuthoritySection.Insts.Anon_rpc_torDirLexRepeated.entry
         ok (r1, self)
 
 /-- Trait implementation: [anon_rpc_tor::dir::consensus::{impl anon_rpc_tor::dir::lex::Repeated<'a> for anon_rpc_tor::dir::consensus::AuthoritySection<'a>}]
-    Source: 'src/dir/consensus.rs', lines 858:0-874:1 -/
+    Source: 'src/dir/consensus.rs', lines 859:0-875:1 -/
 @[reducible]
 def dir.consensus.AuthoritySection.Insts.Anon_rpc_torDirLexRepeated :
   dir.lex.Repeated dir.consensus.AuthoritySection := {
@@ -19954,7 +19988,7 @@ def dir.consensus.AuthoritySection.Insts.Anon_rpc_torDirLexRepeated :
 }
 
 /-- [anon_rpc_tor::dir::consensus::authority_section]:
-    Source: 'src/dir/consensus.rs', lines 888:0-900:1 -/
+    Source: 'src/dir/consensus.rs', lines 889:0-901:1 -/
 def dir.consensus.authority_section
   (lexer : dir.lex.Lexer) :
   Result ((core.result.Result ((alloc.vec.Vec dir.consensus.Authority) ×
@@ -19988,7 +20022,7 @@ def dir.consensus.authority_section
     ok (r1, lexer1)
 
 /-- [anon_rpc_tor::dir::consensus::{anon_rpc_tor::dir::consensus::Header<'a>}::finish]:
-    Source: 'src/dir/consensus.rs', lines 679:4-710:5 -/
+    Source: 'src/dir/consensus.rs', lines 680:4-711:5 -/
 def dir.consensus.Header.finish
   (self : dir.consensus.Header) (body : dir.consensus.Body) :
   Result (core.result.Result dir.consensus.Consensus dir.ParseError)
@@ -20097,7 +20131,7 @@ def dir.consensus.Header.finish
       dir.consensus.Consensus (core.convert.FromSame dir.ParseError) residual
 
 /-- [anon_rpc_tor::dir::consensus::parse_document]:
-    Source: 'src/dir/consensus.rs', lines 500:0-516:1 -/
+    Source: 'src/dir/consensus.rs', lines 500:0-517:1 -/
 def dir.consensus.parse_document
   (lexer : dir.lex.Lexer) :
   Result ((core.result.Result dir.consensus.Consensus dir.ParseError) ×
@@ -20121,22 +20155,35 @@ def dir.consensus.parse_document
         let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
         match cf3 with
         | core.ops.control_flow.ControlFlow.Continue p1 =>
-          let signed ← dir.lex.Lexer.text_since lexer4 start
-          let (r4, lexer5) ← dir.consensus.signatures lexer4
+          let (r4, lexer5, _) ←
+            dir.lex.section
+              dir.consensus.BeforeSignatures.Insts.Anon_rpc_torDirLexSection
+              lexer4 ()
           let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
           match cf4 with
-          | core.ops.control_flow.ControlFlow.Continue val1 =>
-            let r5 ←
-              dir.consensus.Header.finish h
-                {
-                  authorities,
-                  superseded_authorities,
-                  relays := val,
-                  bandwidth_weights := p1,
-                  signatures := val1,
-                  signed
-                }
-            ok (r5, lexer5)
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            let signed ← dir.lex.Lexer.text_since lexer5 start
+            let (r5, lexer6) ← dir.consensus.signatures lexer5
+            let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+            match cf5 with
+            | core.ops.control_flow.ControlFlow.Continue val1 =>
+              let r6 ←
+                dir.consensus.Header.finish h
+                  {
+                    authorities,
+                    superseded_authorities,
+                    relays := val,
+                    bandwidth_weights := p1,
+                    signatures := val1,
+                    signed
+                  }
+              ok (r6, lexer6)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r6 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  dir.consensus.Consensus (core.convert.FromSame
+                  dir.ParseError) residual
+              ok (r6, lexer6)
           | core.ops.control_flow.ControlFlow.Break residual =>
             let r5 ←
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual

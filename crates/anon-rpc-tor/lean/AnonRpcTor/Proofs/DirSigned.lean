@@ -228,6 +228,7 @@ theorem finish_keeps (h : dir.consensus.Header) (b : dir.consensus.Body) :
   unfold dir.consensus.Header.finish
   okgo
 
+set_option maxHeartbeats 1000000 in
 /-- A consensus `parse_document` reads has its signed text and every signature's
 `keyword_and_separator` in the lexer's text. -/
 theorem parse_document_in (l : dir.lex.Lexer) :

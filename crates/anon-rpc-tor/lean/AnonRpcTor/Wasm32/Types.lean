@@ -129,4 +129,9 @@ structure circuit.Circuit where
   closed : Option Std.U8
   body : Array Std.U8 509#usize
 
+/-- [anon_rpc_tor::dir::consensus::BeforeSignatures]
+    Source: 'src/dir/consensus.rs', lines 1206:0-1206:24 -/
+@[reducible]
+def dir.consensus.BeforeSignatures := Unit
+
 end anon_rpc_tor.wasm32
