@@ -5,10 +5,6 @@ says or bound to the proved crate's own extraction:
 - `u32::count_ones` is the number of one bits among the 32 of `self`.
 - `Option::as_mut` lends the option's contents and takes back what the borrower leaves, as
   Aeneas models `Box::as_mut`.
-- `onion::crypt::xor_into` stays the Aeneas template's `opaque` placeholder: Aeneas has no
-  model of the `iter_mut().skip(..).zip(..)` loop in its body. A theorem that reaches it names
-  its behavior as a premise (`Proofs.HsSha3.XorInto`), and the `onion_crypt` fuzz target
-  checks the HS layer, `xor_into` included, against Arti's.
 -/
 module
 public import Aeneas
@@ -37,13 +33,6 @@ def core.num.U32.count_ones (x : Std.U32) : Result Std.U32 :=
 def core.option.Option.as_mut
   {T : Type _} (o : Option T) : Result ((Option T) × (Option T → Option T)) :=
   ok (o, fun x => x)
-
-/-- [anon_rpc_tor::onion::crypt::xor_into]:
-    Source: 'crates/anon-rpc-tor/src/onion/crypt.rs', lines 98:0-115:1 -/
-opaque onion.crypt.xor_into
-  :
-  Array Std.U64 25#usize → Std.Usize → Slice Std.U8 → Result (Array
-    Std.U64 25#usize)
 
 /-- The guard is `Unit` (EccP384's `ecc_field.dit.dit_state.Guard`), and setting it returns it,
 as x25519's extraction defines it. -/

@@ -127,6 +127,7 @@ import AnonRpcTor.Proofs.DirSignedContig
 import AnonRpcTor.Proofs.CcNegotiate
 import AnonRpcTor.Proofs.RttUpdate
 import AnonRpcTor.Proofs.FlowRejection
+import AnonRpcTor.Proofs.HsXorInto
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -378,7 +379,6 @@ carry_over_tor_i686
   AnonRpcTor.Proofs.FlowWeighted.u64_rejection_inclusive_spec
   AnonRpcTor.Proofs.FenwickNew.new_spec
   AnonRpcTor.Proofs.TextLen.controls_spec
-  AnonRpcTor.Proofs.TextLen.text_len_rust
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -734,3 +734,19 @@ carry_over_tor_i686
   AnonRpcTor.Proofs.FlowRejection.rejection_loop_words
   AnonRpcTor.Proofs.FlowRejection.u64_rejection_inclusive_words
   AnonRpcTor.Proofs.FlowRejection.weighted_index_words
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.HsXor.xor_into_wp
+  AnonRpcTor.Proofs.HsXor.xor_into_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.HsSha3.xor_into
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.TextLen.text_len_loop_spec

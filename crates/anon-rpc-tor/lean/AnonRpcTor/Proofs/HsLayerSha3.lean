@@ -9,13 +9,13 @@ The HS layer's running SHA3-256 and AES-256-CTR (`RunningSha3`, `Aes256Ctr` in
   `SpongeBytes.hash 136 0x06 _ 32`, FIPS 202's SHA3-256 by `sha3_eq`.
 - `CsAt c S`: the cipher is SP 800-38A counter mode under FIPS 197's AES-256 from the all-zero
   counter block, `S.pos` octets in (aes-gcm's `CtrHost.CtrState`).
-- `XorInto`: the named premise for `onion::crypt::xor_into`, which Aeneas does not extract:
-  it adds the bytes into the state from octet `offset` on, as `xorByte` one at a time. The
-  `onion_crypt` fuzz target checks the HS layer, `xor_into` included, against Arti's.
+- `xor_into`: `onion::crypt::xor_into` adds the bytes into the state from octet `offset` on, as
+  `xorByte` one at a time (`Proofs/HsXorInto.lean`).
 -/
 import AnonRpcTor.Proofs.HsLayer
 import AnonRpcTor.Proofs.HsLayerSponge
 import KeccakKmac.Proofs.Sponge
+import AnonRpcTor.Proofs.HsXorInto
 
 open Aeneas Aeneas.Std Result
 open anon_rpc_tor
@@ -24,6 +24,7 @@ namespace AnonRpcTor.Proofs.HsSha3
 
 open Keccak.SpongeBytes Keccak.Lanes keccak_kmac.Spec keccak_kmac.Sponge AnonRpcTor.Proofs.HsSponge
 open AnonRpcTor.Spec AnonRpcTor.Proofs AnonRpcTor.Proofs.Tor1Stack
+open AnonRpcTor.Proofs.HsXor (lane_len xor_byte_eq)
 
 /-- Octets as the sponge's bytes. -/
 def u8s (m : List Nat) : List UInt8 := m.map Nat.toUInt8
@@ -111,26 +112,6 @@ theorem skip4_spec (rs : onion.crypt.RunningSha3) (m : List Nat) (h : RsAt rs m)
     simp only [hc', ↓reduceIte]
     simp only [Prod.mk.injEq, true_and]
     scalar_tac
-
-theorem lane_len : onion.crypt.LANE_LEN = 8#usize := by unfold onion.crypt.LANE_LEN; rfl
-
-theorem xor_byte_eq (s : Std.Array Std.U64 25#usize) (pos : Std.Usize) (b : Std.U8) (hp : pos.val < 200) :
-    onion.crypt.xor_byte s pos b = _root_.keccak_kmac.sponge.xor_byte s pos b := by
-  have hm : pos.val % 8 ≤ UScalar.cMax .Usize := by rw [_root_.keccak_kmac.cMax_usize]; omega
-  have hd : pos.val / 8 ≤ UScalar.cMax .Usize := by rw [_root_.keccak_kmac.cMax_usize]; omega
-  have hm8 : 8 * (pos.val % 8) ≤ UScalar.cMax .Usize := by rw [_root_.keccak_kmac.cMax_usize]; omega
-  have hk : (UScalar.ofNat (ty := .Usize) (pos.val / 8) hd).val < (25#usize : Usize).val := by
-    rw [_root_.keccak_kmac.usize_val]; show pos.val / 8 < 25; omega
-  unfold onion.crypt.xor_byte _root_.keccak_kmac.sponge.xor_byte
-  simp only [_root_.keccak_kmac.lift_eq, bind_ok, lane_len, usize_rem pos 8#usize (by decide) hm, _root_.keccak_kmac.usize_val,
-    _root_.keccak_kmac.usize_mul 8 (pos.val % 8) hm8,
-    shl_ok _ (UScalar.ofNat (ty := .Usize) (8 * (pos.val % 8)) hm8) (by rw [_root_.keccak_kmac.usize_val]; omega),
-    usize_div pos 8#usize (by decide) hd, _root_.keccak_kmac.index_ok _ _ hk,
-    _root_.keccak_kmac.update_ok _ _ _ hk, Std.Array.to_slice_mut, core.slice.Slice.get_mut]
-  have hk' : pos.val / 8 < s.val.length := by simp; omega
-  simp [Std.Array.to_slice, List.getElem?_eq_getElem hk', getElem!_pos s.val (pos.val / 8) hk']
-  apply Std.Array.ext
-  simp [Std.Array.from_slice, Slice.set_opt, Std.Array.set, list_set_opt_some]
 
 theorem digest_len : onion.crypt.DIGEST_LEN = 32#usize := by unfold onion.crypt.DIGEST_LEN; rfl
 
@@ -264,26 +245,13 @@ theorem digest_spec (rs : onion.crypt.RunningSha3) (m : List Nat) (h : RsAt rs m
   rw [← byteU_spec L j (by omega), b8_toNat, ← hos j hj]
   simp [getElem!_pos o.val j (by simpa using hj)]
 
-/-- The named premise for `onion::crypt::xor_into`: it adds `bytes` into the state from octet
-`offset` on, one octet at a time, for a run that ends inside the block. The `onion_crypt` fuzz
-target checks it against Arti's.
-
-The pinned Aeneas (charon 0.1.322) cannot extract it, and the Rust is frozen. Charon translates
-it, but Aeneas stops with an internal error on the loop at `src/onion/crypt.rs` 111:4-114:5,
-`for (lane, word) in lanes.iter_mut().skip(at / LANE_LEN).zip(words)`, raised in
-`interp/InterpBorrows.ml` line 2084, from `destructure_abs`. The loop's fixed point holds the
-iterator, a `Zip<Skip<IterMut<'_, u64>>, Iter<'_, [u8; 8]>>` with a mutable borrow of `lanes`
-inside it, in a loop abstraction that Aeneas cannot destructure. Lean's library also has no
-`Iterator::zip` or `skip`. The same error stands with `-loops-to-rec`, `-loops-no-rec` and
-`-strict-joins`, with the function alone as the root and with the crate's whole root set. Making
-Charon translate the std adapters' bodies (`--include` of `core::iter::adapters::{zip, skip}` and
-`core::slice::iter`) is worse: Aeneas rejects their mixed type and function recursion groups
-and then cannot translate even `xor_into`'s signature. -/
-def XorInto : Prop :=
-  ∀ (lanes : Std.Array Std.U64 25#usize) (offset : Std.Usize) (bytes : Slice Std.U8),
-    offset.val + bytes.length ≤ 136 →
+/-- `onion::crypt::xor_into` adds `bytes` into the state from octet `offset` on, one octet at a
+time, for a run that ends inside the block (`HsXor.xor_into_spec`). -/
+theorem xor_into (lanes : Std.Array Std.U64 25#usize) (offset : Std.Usize) (bytes : Slice Std.U8)
+    (h : offset.val + bytes.length ≤ 136) :
     onion.crypt.xor_into lanes offset bytes =
-      ok (ofL (xorList (toL lanes) offset.val (bytes.val.map b8)))
+      ok (ofL (xorList (toL lanes) offset.val (bytes.val.map b8))) :=
+  HsXor.xor_into_spec lanes offset bytes h
 
 theorem update_loop_unfold (rs : onion.crypt.RunningSha3) (rest : Slice Std.U8) :
     onion.crypt.RunningSha3.update_loop rs rest = (do
@@ -305,7 +273,7 @@ theorem update_body_done (rs : onion.crypt.RunningSha3) (rest : Slice Std.U8) (h
   unfold onion.crypt.RunningSha3.update_loop.body
   simp [core.slice.Slice.is_empty, h]
 
-theorem update_body_cont (hx : XorInto) (rs : onion.crypt.RunningSha3) (m : List Nat) (hR : RsAt rs m)
+theorem update_body_cont (rs : onion.crypt.RunningSha3) (m : List Nat) (hR : RsAt rs m)
     (rest : Slice Std.U8) (h : 0 < rest.length) :
     ∃ rs' later, onion.crypt.RunningSha3.update_loop.body rs rest = ok (ControlFlow.cont (rs', later)) ∧
       later.length < rest.length ∧ ∃ k, later.val = rest.val.drop k ∧
@@ -332,7 +300,7 @@ theorem update_body_cont (hx : XorInto) (rs : onion.crypt.RunningSha3) (m : List
   have hlat : (Slice.from (rest.val.drop k) (by scalar_tac) : Slice Std.U8).length < rest.length := by
     simp only [Slice.length, Slice.from_val, List.length_drop]; simp [Slice.length] at hkl h; omega
   obtain ⟨i3, hi3, hv3⟩ := exists_ok_of_spec' (Usize.add_spec (x := rs.pos) (y := t) (by scalar_tac))
-  have hxo := hx rs.lanes rs.pos _ (by rw [hnow]; omega)
+  have hxo := xor_into rs.lanes rs.pos _ (by rw [hnow]; omega)
   rw [hsplit]
   simp only [bind_ok, hi3]
   have habs : absorb 136 (zeroL, 0) (u8s (m ++ nats (rest.val.take k))) =
@@ -362,7 +330,7 @@ theorem update_body_cont (hx : XorInto) (rs : onion.crypt.RunningSha3) (m : List
     refine ⟨{ lanes := _, pos := i3 }, _, by simp [hxo]; rfl, hlat, k, Slice.from_val _ _, hm', show i3.val < 136 by omega, ?_⟩
     rw [habs]; simp only [hc', ↓reduceIte, toL_ofL, List.map_take, Prod.mk.injEq, true_and]; omega
 
-theorem update_loop_spec (hx : XorInto) (n : Nat) :
+theorem update_loop_spec (n : Nat) :
     ∀ (rs : onion.crypt.RunningSha3) (m : List Nat) (rest : Slice Std.U8), rest.length ≤ n → RsAt rs m →
       onion.crypt.RunningSha3.update_loop rs rest ⦃ rs' => RsAt rs' (m ++ nats rest.val) ⦄ := by
   induction n with
@@ -382,7 +350,7 @@ theorem update_loop_spec (hx : XorInto) (n : Nat) :
       simp only [bind_ok]
       apply (WP.spec_ok _).mpr
       simpa [hv, nats] using hR
-    · obtain ⟨rs', later, hb, hl, k, hk, hR'⟩ := update_body_cont hx rs m hR rest (by omega)
+    · obtain ⟨rs', later, hb, hl, k, hk, hR'⟩ := update_body_cont rs m hR rest (by omega)
       rw [update_loop_unfold, hb]
       simp only [bind_ok]
       apply WP.spec_mono (ih rs' _ later (by omega) hR')
@@ -391,10 +359,10 @@ theorem update_loop_spec (hx : XorInto) (n : Nat) :
         rw [hk, List.append_assoc]; simp [nats, ← List.map_append]
       rw [e]; exact hr
 
-theorem update_spec (hx : XorInto) (rs : onion.crypt.RunningSha3) (m : List Nat) (s : Slice Std.U8)
+theorem update_spec (rs : onion.crypt.RunningSha3) (m : List Nat) (s : Slice Std.U8)
     (h : RsAt rs m) :
     onion.crypt.RunningSha3.update rs s ⦃ rs' => RsAt rs' (m ++ nats s.val) ⦄ :=
-  update_loop_spec hx s.length rs m s (le_refl _) h
+  update_loop_spec s.length rs m s (le_refl _) h
 
 /-- FIPS 197's AES-256 key from the octets `k`. -/
 def keyOf256 (k : List Nat) : Vector UInt8 (4 * Aead.Spec.Aes.aes256.Nk) :=
@@ -450,24 +418,24 @@ theorem ctr15_new_spec (hcpu : aes_gcm.cpuHasAes = true) (key : Std.Array Std.U8
   exact ⟨_, hc, by funext i; simp only [ctr256Keystream]⟩
 
 /-- The onion-service layer's interface, bound to FIPS 202's SHA3-256 and FIPS 197's AES-256 in
-counter mode, under the named premise `XorInto`. -/
-def hsIface (hx : XorInto) : HsLayer.HsIface where
+counter mode. -/
+def hsIface : HsLayer.HsIface where
   sha3 := sha3
   keystream := ctr256Keystream
   Rs := RsAt
   Cs := Stream256At
   sha3_length := sha3_length
   zero := zero_spec
-  update := fun rs m s h => update_spec hx rs m s h
+  update := fun rs m s h => update_spec rs m s h
   skip4 := skip4_spec
   digest := digest_spec
   clone := clone_spec
   apply := fun c S s h => stream256_apply_spec c S h s
   new := ctr15_new_spec
 
-theorem hsIface_sha3 (hx : XorInto) : (hsIface hx).sha3 = sha3 := rfl
+theorem hsIface_sha3 : (hsIface).sha3 = sha3 := rfl
 
-theorem hsIface_keystream (hx : XorInto) : (hsIface hx).keystream = ctr256Keystream := by
+theorem hsIface_keystream : (hsIface).keystream = ctr256Keystream := by
   simp only [hsIface]
 
 /-- `HsLayer::new` over SHA3-256 and AES-256-CTR: rend-spec-v3's key expansion
@@ -480,34 +448,34 @@ is the Armv8 engine alone, and its key expansion asserts `aes::armv8::available`
 only in the build without the target feature, where `detect` asks `aes::Backend::detect`; aes-gcm
 proves that build without the premise (`AesGcm.CtrAndroid.new128_spec`, `new256_spec`), but the
 crate's extraction does not use it. -/
-theorem new_spec (hx : XorInto) (hcpu : aes_gcm.cpuHasAes = true)
+theorem new_spec (hcpu : aes_gcm.cpuHasAes = true)
     (material : Std.Array Std.U8 148#usize) :
     ∃ l b, onion.crypt.HsLayer.new material = ok (l, b) ∧
-      HsLayer.HsR (hsIface hx) l (Spec.HsLayer.layerOf sha3 ctr256Keystream (nats material.val)).1 ∧
+      HsLayer.HsR (hsIface) l (Spec.HsLayer.layerOf sha3 ctr256Keystream (nats material.val)).1 ∧
       nats b.val = (Spec.HsLayer.layerOf sha3 ctr256Keystream (nats material.val)).2 := by
-  have h := HsLayer.new_spec (hsIface hx) hcpu material
+  have h := HsLayer.new_spec (hsIface) hcpu material
   rw [hsIface_sha3, hsIface_keystream] at h
   exact h
 
 /-- `HsLayer::originate` over SHA3-256 and AES-256-CTR: rend-spec-v3's origination at the layer
 (`Spec.HsLayer.originate`). -/
-theorem originate_spec (hx : XorInto) (l : onion.crypt.HsLayer) (L : Tor1.Layer)
-    (hR : HsLayer.HsR (hsIface hx) l L) (body : Std.Array Std.U8 509#usize) :
+theorem originate_spec (l : onion.crypt.HsLayer) (L : Tor1.Layer)
+    (hR : HsLayer.HsR (hsIface) l L) (body : Std.Array Std.U8 509#usize) :
     ∃ tag l' body', onion.crypt.HsLayer.originate l body = ok (tag, l', body') ∧
       nats tag.val = (Spec.HsLayer.originate L (nats body.val)).1 ∧
       nats body'.val = (Spec.HsLayer.originate L (nats body.val)).2.1 ∧
-      HsLayer.HsR (hsIface hx) l' (Spec.HsLayer.originate L (nats body.val)).2.2 :=
-  HsLayer.originate_spec (hsIface hx) l L hR body
+      HsLayer.HsR (hsIface) l' (Spec.HsLayer.originate L (nats body.val)).2.2 :=
+  HsLayer.originate_spec (hsIface) l L hR body
 
 /-- `HsLayer::decrypt` over SHA3-256 and AES-256-CTR: rend-spec-v3's reception at the layer
 (`Spec.HsLayer.decrypt`). -/
-theorem decrypt_spec (hx : XorInto) (l : onion.crypt.HsLayer) (L : Tor1.Layer)
-    (hR : HsLayer.HsR (hsIface hx) l L) (body : Std.Array Std.U8 509#usize) :
+theorem decrypt_spec (l : onion.crypt.HsLayer) (L : Tor1.Layer)
+    (hR : HsLayer.HsR (hsIface) l L) (body : Std.Array Std.U8 509#usize) :
     ∃ o l' body', onion.crypt.HsLayer.decrypt l body = ok (o, l', body') ∧
       o.map (fun t => nats t.val) = (Spec.HsLayer.decrypt L (nats body.val)).1 ∧
       nats body'.val = (Spec.HsLayer.decrypt L (nats body.val)).2.1 ∧
-      HsLayer.HsR (hsIface hx) l' (Spec.HsLayer.decrypt L (nats body.val)).2.2 :=
-  HsLayer.decrypt_spec (hsIface hx) l L hR body
+      HsLayer.HsR (hsIface) l' (Spec.HsLayer.decrypt L (nats body.val)).2.2 :=
+  HsLayer.decrypt_spec (hsIface) l L hR body
 
 theorem ctr15_new_no_aes (h : aes_gcm.cpuHasAes = false) (key : Std.Array Std.U8 32#usize)
     (iv : Std.Array Std.U8 16#usize) :
@@ -521,13 +489,13 @@ theorem ctr15_new_no_aes (h : aes_gcm.cpuHasAes = false) (key : Std.Array Std.U8
 /-- Without the CPU's AES instructions, `HsLayer::new` panics: no engine runs. This build of
 aes-gcm (aarch64 with the `aes` target feature) has only the Armv8 engine, whose key expansion
 asserts `aes::armv8::available`, which the model reads as the opaque `cpuHasAes`. -/
-theorem hs_layer_new_no_aes (hx : XorInto) (h : aes_gcm.cpuHasAes = false)
+theorem hs_layer_new_no_aes (h : aes_gcm.cpuHasAes = false)
     (material : Std.Array Std.U8 148#usize) :
     onion.crypt.HsLayer.new material = fail .assertionFailure := by
   have hl : material.val.length = 148 := by simp
   have hU : ∀ S : Slice Std.U8, ∃ rs, onion.crypt.RunningSha3.update
       { lanes := Std.Array.repeat 25#usize 0#u64, pos := 0#usize } S = ok rs := fun S =>
-    let ⟨rs, e, _⟩ := exists_ok_of_spec' (update_spec hx _ [] S zero_spec)
+    let ⟨rs, e, _⟩ := exists_ok_of_spec' (update_spec _ [] S zero_spec)
     ⟨rs, e⟩
   let F := fun S => Classical.choose (hU S)
   have hF : ∀ S, onion.crypt.RunningSha3.update

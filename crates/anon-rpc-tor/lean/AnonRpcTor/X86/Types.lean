@@ -77,13 +77,13 @@ structure cgo.CgoRelayLayer where
   backward : cgo.CgoState cgo.Encrypt
 
 /-- [anon_rpc_tor::onion::crypt::Direction]
-    Source: 'src/onion/crypt.rs', lines 117:0-120:1 -/
+    Source: 'src/onion/crypt.rs', lines 130:0-133:1 -/
 structure onion.crypt.Direction where
   cipher : aes_gcm.ctr.Ctr 15#usize
   digest : onion.crypt.RunningSha3
 
 /-- [anon_rpc_tor::onion::crypt::HsLayer]
-    Source: 'src/onion/crypt.rs', lines 183:0-186:1
+    Source: 'src/onion/crypt.rs', lines 196:0-199:1
     Visibility: public -/
 structure onion.crypt.HsLayer where
   forward : onion.crypt.Direction
@@ -126,5 +126,10 @@ structure circuit.Circuit where
     Source: 'src/dir/consensus.rs', lines 1206:0-1206:24 -/
 @[reducible]
 def dir.consensus.BeforeSignatures := Unit
+
+/-- [anon_rpc_tor::dirclient::text_len::{closure}]
+    Source: 'src/dirclient.rs', lines 228:18-228:40 -/
+@[reducible]
+def dirclient.text_len.closure := Unit
 
 end anon_rpc_tor.x86

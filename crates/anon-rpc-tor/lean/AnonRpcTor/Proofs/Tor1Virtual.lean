@@ -8,9 +8,8 @@ cells", rend-spec-v3's hs-ntor layer as the hop past the last relay):
   its state, `encrypt` is `wrapV` and `decrypt` is `peelV`, and the layers end at the states they
   give.
 - `encrypt_spec`, `decrypt_spec`: the same over the crate's SHA-1, AES-128-CTR, SHA3-256 and
-  AES-256-CTR (`Tor1Client.tor1Iface`, `HsSha3.hsIface`). The premises are the states' invariants
-  and `HsSha3.XorInto`, the named premise for `onion::crypt::xor_into`, which Aeneas does not
-  extract.
+  AES-256-CTR (`Tor1Client.tor1Iface`, `HsSha3.hsIface`). The premises are the states'
+  invariants.
 -/
 import AnonRpcTor.Proofs.Tor1Client
 import AnonRpcTor.Proofs.HsLayerSha3
@@ -178,10 +177,10 @@ theorem decrypt_virtual_spec (I : Tor1Iface) (J : HsLayer.HsIface) (c : crypt.Cl
 
 /-- `ClientCrypt::encrypt` with the virtual hop over the crate's SHA-1, AES-128-CTR, SHA3-256 and
 AES-256-CTR: `wrapV`. -/
-theorem encrypt_spec (hx : HsSha3.XorInto) (c : crypt.ClientCrypt) (hop : Std.Usize) (ad : Std.U8)
+theorem encrypt_spec (c : crypt.ClientCrypt) (hop : Std.Usize) (ad : Std.U8)
     (body : Std.Array Std.U8 509#usize) (Ls : List Tor1.Layer) (V : Tor1.Layer)
     (vh : onion.crypt.HsLayer) (hc : c.cgo_hops = 0#u8) (hcg : c.cgo.val = [])
-    (hv : c.virtual_hop = some vh) (hV : HsLayer.HsR (HsSha3.hsIface hx) vh V)
+    (hv : c.virtual_hop = some vh) (hV : HsLayer.HsR (HsSha3.hsIface) vh V)
     (hR : Rel LayerAt c.tor1.val Ls) (h8 : Ls.length ≤ 8) :
     ∃ r c' body', crypt.ClientCrypt.encrypt c hop ad body = ok (r, c', body') ∧
       match wrapV (Ls.map (·.forward)) V hop.val (nats body.val) with
@@ -189,17 +188,17 @@ theorem encrypt_spec (hx : HsSha3.XorInto) (c : crypt.ClientCrypt) (hop : Std.Us
       | some (t, out, hs', V') =>
         (∃ d, r = .Ok (.Digest d) ∧ nats d.val = t) ∧ nats body'.val = out ∧
           c'.cgo = c.cgo ∧ c'.cgo_hops = c.cgo_hops ∧
-          (∃ vh', c'.virtual_hop = some vh' ∧ HsLayer.HsR (HsSha3.hsIface hx) vh' V') ∧
+          (∃ vh', c'.virtual_hop = some vh' ∧ HsLayer.HsR (HsSha3.hsIface) vh' V') ∧
           ∃ Ls', Rel LayerAt c'.tor1.val Ls' ∧ Ls'.map (·.forward) = hs' ∧
             Ls'.map (·.backward) = Ls.map (·.backward) :=
-  encrypt_virtual_spec Tor1Client.tor1Iface (HsSha3.hsIface hx) c hop ad body Ls V vh hc hcg hv hV hR h8
+  encrypt_virtual_spec Tor1Client.tor1Iface (HsSha3.hsIface) c hop ad body Ls V vh hc hcg hv hV hR h8
 
 /-- `ClientCrypt::decrypt` with the virtual hop over the crate's SHA-1, AES-128-CTR, SHA3-256 and
 AES-256-CTR: `peelV`. -/
-theorem decrypt_spec (hx : HsSha3.XorInto) (c : crypt.ClientCrypt) (ad : Std.U8)
+theorem decrypt_spec (c : crypt.ClientCrypt) (ad : Std.U8)
     (body : Std.Array Std.U8 509#usize) (Ls : List Tor1.Layer) (V : Tor1.Layer)
     (vh : onion.crypt.HsLayer) (hc : c.cgo_hops = 0#u8) (hcg : c.cgo.val = [])
-    (hv : c.virtual_hop = some vh) (hV : HsLayer.HsR (HsSha3.hsIface hx) vh V)
+    (hv : c.virtual_hop = some vh) (hV : HsLayer.HsR (HsSha3.hsIface) vh V)
     (hR : Rel LayerAt c.tor1.val Ls) (h8 : Ls.length ≤ 8) :
     ∃ r c' body', crypt.ClientCrypt.decrypt c ad body = ok (r, c', body') ∧
       nats body'.val = (peelV (Ls.map (·.backward)) V (nats body.val)).2.1 ∧
@@ -208,9 +207,9 @@ theorem decrypt_spec (hx : HsSha3.XorInto) (c : crypt.ClientCrypt) (ad : Std.U8)
         | some (i, t) => ∃ h d, r = some (h, .Digest d) ∧ h.val = i ∧ nats d.val = t) ∧
       c'.cgo = c.cgo ∧ c'.cgo_hops = c.cgo_hops ∧
       (∃ vh', c'.virtual_hop = some vh' ∧
-        HsLayer.HsR (HsSha3.hsIface hx) vh' (peelV (Ls.map (·.backward)) V (nats body.val)).2.2.2) ∧
+        HsLayer.HsR (HsSha3.hsIface) vh' (peelV (Ls.map (·.backward)) V (nats body.val)).2.2.2) ∧
       ∃ Ls', Rel LayerAt c'.tor1.val Ls' ∧ Ls'.map (·.forward) = Ls.map (·.forward) ∧
         Ls'.map (·.backward) = (peelV (Ls.map (·.backward)) V (nats body.val)).2.2.1 :=
-  decrypt_virtual_spec Tor1Client.tor1Iface (HsSha3.hsIface hx) c ad body Ls V vh hc hcg hv hV hR h8
+  decrypt_virtual_spec Tor1Client.tor1Iface (HsSha3.hsIface) c ad body Ls V vh hc hcg hv hV hR h8
 
 end AnonRpcTor.Proofs.Tor1Virtual

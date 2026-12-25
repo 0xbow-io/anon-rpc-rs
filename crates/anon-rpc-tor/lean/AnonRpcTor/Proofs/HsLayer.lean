@@ -2,8 +2,7 @@
 `HsLayer::{new, originate, decrypt}` (`src/onion/crypt.rs`) against rend-spec-v3's onion-service
 layer (`Spec.HsLayer`), for any running SHA3-256 digest and AES-256-CTR cipher that meet
 `HsIface`: what `RunningSha3::{update, skip, digest}` and `Ctr::{new, apply}` do.
-`Proofs.HsSha3` proves the running digest's fields from keccak-kmac's sponge, with `xor_into`
-a named premise.
+`Proofs.HsSha3` proves the running digest's fields from keccak-kmac's sponge.
 
 - `set_digest_spec` and `recognize_spec`: one direction seals and recognizes a cell as
   `Spec.Crypt`'s `sealBody` and `recognize` say, the SENDME tag the first `SENDME_TAG_LEN`

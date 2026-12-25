@@ -16,50 +16,7 @@ set_option linter.deprecated false
 
 open AnonRpcTor.Spec.Http AnonRpcTor.Proofs
 
-/-! Searching a slice with a closure that only reads the octet -/
-
-theorem positionFrom_pure {T C : Type} (inst : core.ops.function.FnMut C T Bool) (f : T → Bool)
-    (u : C) (hf : ∀ x, inst.call_mut u x = ok (f x, u)) :
-    ∀ (l : List T) (n : Nat), positionFrom inst l u n = ok ((l.findIdx? f).map (· + n))
-  | [], n => by simp [positionFrom]
-  | x :: l, n => by
-    simp only [positionFrom, hf, bind_ok, List.findIdx?_cons]
-    cases hx : f x
-    · show positionFrom inst l u (n + 1) = _
-      rw [positionFrom_pure inst f u hf l (n + 1)]
-      simp only [Bool.false_eq_true, ite_false, Option.map_map]
-      congr 2; funext i; simp [Function.comp]; omega
-    · show ok (some n) = _
-      simp
-
-/-- `position` from the front of a slice: the index of the first octet `f` accepts. -/
-theorem position_spec {C : Type} (inst : core.ops.function.FnMut C Std.U8 Bool)
-    (f : Std.U8 → Bool) (u : C) (hf : ∀ x, inst.call_mut u x = ok (f x, u)) (s : Slice Std.U8) :
-    core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position inst ⟨s, 0⟩ u
-      ⦃ o _ => o.map (·.val) = s.val.findIdx? f ⦄ := by
-  unfold core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position
-  simp only [List.drop_zero, positionFrom_pure inst f u hf, Nat.add_zero, Option.map_id',
-    bind_ok]
-  cases h : s.val.findIdx? f with
-  | none => simp
-  | some k =>
-    have : k < s.val.length := (List.findIdx?_eq_some_iff_findIdx_eq.mp h).1
-    have hk : k ≤ Usize.max := by have := s.property; omega
-    simp [hk]
-
-/-- With `unwrap_or(len)`: the index of the first octet `f` accepts, or the length. -/
-theorem unwrap_len (s : Slice Std.U8) (f : Std.U8 → Bool) (o : Option Std.Usize)
-    (h : o.map (·.val) = s.val.findIdx? f) :
-    (core.option.Option.unwrap_or o (Slice.len s)).val = s.val.findIdx f := by
-  cases o with
-  | none =>
-    simp only [Option.map_none] at h
-    simp only [core.option.Option.unwrap_or, Slice.len_val]
-    rw [(List.findIdx?_eq_none_iff_findIdx_eq.mp h.symm)]
-  | some k =>
-    simp only [Option.map_some] at h
-    simp only [core.option.Option.unwrap_or]
-    exact ((List.findIdx?_eq_some_iff_findIdx_eq.mp h.symm).2).symm
+open AnonRpcTor.Proofs.TextLen (positionFrom_pure position_spec unwrap_len)
 
 /-! The cursor -/
 
@@ -249,7 +206,7 @@ theorem take_text_spec (c : dirclient.Cursor) (h : Within c) :
   unfold dirclient.Cursor.take_text
   rw [rest_eq c h]
   simp only [bind_ok]
-  step with TextLen.text_len_spec as ⟨n, _, hn⟩
+  step with TextLen.text_len_spec as ⟨n, hn⟩
   have he : (fun b : Std.U8 => !fieldText b.val) = (fun b => !flowIsText b) := by
     funext b; rw [flowIsText_eq]
   have hn' : n.val = (c.bytes.val.drop c.at.val).findIdx (fun b => !fieldText b.val) := by

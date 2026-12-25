@@ -5378,7 +5378,7 @@ def relay.RelayFormat.encode
     | relay.RelayFormat.V1 => relay.encode_v1 command stream_id data drbg
 
 /-- [anon_rpc_tor::onion::crypt::{anon_rpc_tor::onion::crypt::HsLayer}::apply_forward]:
-    Source: 'src/onion/crypt.rs', lines 227:4-231:5 -/
+    Source: 'src/onion/crypt.rs', lines 240:4-244:5 -/
 def onion.crypt.HsLayer.apply_forward
   (self : onion.crypt.HsLayer) (body : Array Std.U8 509#usize) :
   Result (onion.crypt.HsLayer × (Array Std.U8 509#usize))
@@ -5395,7 +5395,7 @@ def onion.crypt.HsLayer.apply_forward
 def crypt.SENDME_TAG_LEN : Result Std.Usize := sha1.DIGEST_LEN
 
 /-- [anon_rpc_tor::onion::crypt::sendme_tag]:
-    Source: 'src/onion/crypt.rs', lines 175:0-181:1 -/
+    Source: 'src/onion/crypt.rs', lines 188:0-194:1 -/
 def onion.crypt.sendme_tag
   (digest : Array Std.U8 32#usize) : Result (Array Std.U8 20#usize) := do
   let tag := Array.repeat 20#usize 0#u8
@@ -5513,6 +5513,158 @@ def onion.crypt.RunningSha3.digest
   let out := Array.repeat 32#usize 0#u8
   onion.crypt.RunningSha3.digest_loop lanes2 out 0#usize
 
+/-- [anon_rpc_tor::onion::crypt::xor_words]: loop body 0:
+    Source: 'src/onion/crypt.rs', lines 101:4-108:1 -/
+@[rust_loop_body]
+def onion.crypt.xor_words_loop.body
+  (words : Slice (Array Std.U8 8#usize)) (index : Std.Usize)
+  (lanes : Slice Std.U64) :
+  Result (ControlFlow (Std.Usize × (Slice Std.U64)) (Slice Std.U64))
+  := do
+  let (o, get_mut_back) ←
+    core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice Std.U64)
+      lanes index
+  match o with
+  | none => let lanes1 := get_mut_back none
+            ok (done lanes1)
+  | some lane =>
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Array Std.U8
+        8#usize)) words index
+    match o1 with
+    | none => let lanes1 := get_mut_back o
+              ok (done lanes1)
+    | some word =>
+      let i ← lift (core.num.U64.from_le_bytes word)
+      let lane1 ← lift (lane ^^^ i)
+      let index1 ← index + 1#usize
+      let lanes1 := get_mut_back (some lane1)
+      ok (cont (index1, lanes1))
+
+/-- [anon_rpc_tor::onion::crypt::xor_words]: loop 0:
+    Source: 'src/onion/crypt.rs', lines 101:4-108:1 -/
+@[rust_loop]
+def onion.crypt.xor_words_loop
+  (index : Std.Usize) (lanes : Slice Std.U64)
+  (words : Slice (Array Std.U8 8#usize)) :
+  Result (Slice Std.U64)
+  := do
+  loop
+    (fun (index1, lanes1) => onion.crypt.xor_words_loop.body words index1
+      lanes1)
+    (index, lanes)
+
+/-- [anon_rpc_tor::onion::crypt::xor_words]:
+    Source: 'src/onion/crypt.rs', lines 98:0-108:1 -/
+@[reducible]
+def onion.crypt.xor_words
+  (lanes : Slice Std.U64) (words : Slice (Array Std.U8 8#usize)) :
+  Result (Slice Std.U64)
+  := do
+  onion.crypt.xor_words_loop 0#usize lanes words
+
+/-- [anon_rpc_tor::onion::crypt::xor_into]: loop body 0:
+    Source: 'src/onion/crypt.rs', lines 114:4-117:5 -/
+@[rust_loop_body]
+def onion.crypt.xor_into_loop0.body
+  (iter : core.slice.iter.Iter Std.U8) (lanes : Array Std.U64 25#usize)
+  («at» : Std.Usize) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U8) × (Array Std.U64
+    25#usize) × Std.Usize) ((Array Std.U64 25#usize) × Std.Usize))
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done (lanes, «at»))
+  | some byte =>
+    let lanes1 ← onion.crypt.xor_byte lanes «at» byte
+    let at1 ← «at» + 1#usize
+    ok (cont (iter1, lanes1, at1))
+
+/-- [anon_rpc_tor::onion::crypt::xor_into]: loop 0:
+    Source: 'src/onion/crypt.rs', lines 114:4-117:5 -/
+@[rust_loop]
+def onion.crypt.xor_into_loop0
+  (iter : core.slice.iter.Iter Std.U8) (lanes : Array Std.U64 25#usize)
+  («at» : Std.Usize) :
+  Result ((Array Std.U64 25#usize) × Std.Usize)
+  := do
+  loop
+    (fun (iter1, lanes1, at1) => onion.crypt.xor_into_loop0.body iter1 lanes1
+      at1)
+    (iter, lanes, «at»)
+
+/-- [anon_rpc_tor::onion::crypt::xor_into]: loop body 1:
+    Source: 'src/onion/crypt.rs', lines 124:4-127:5 -/
+@[rust_loop_body]
+def onion.crypt.xor_into_loop1.body
+  (iter : core.slice.iter.Iter Std.U8) (lanes : Array Std.U64 25#usize)
+  («at» : Std.Usize) :
+  Result (ControlFlow ((core.slice.iter.Iter Std.U8) × (Array Std.U64
+    25#usize) × Std.Usize) (Array Std.U64 25#usize))
+  := do
+  let (o, iter1) ← core.slice.iter.IteratorSliceIter.next iter
+  match o with
+  | none => ok (done lanes)
+  | some byte =>
+    let lanes1 ← onion.crypt.xor_byte lanes «at» byte
+    let at1 ← «at» + 1#usize
+    ok (cont (iter1, lanes1, at1))
+
+/-- [anon_rpc_tor::onion::crypt::xor_into]: loop 1:
+    Source: 'src/onion/crypt.rs', lines 124:4-127:5 -/
+@[rust_loop]
+def onion.crypt.xor_into_loop1
+  (iter : core.slice.iter.Iter Std.U8) (lanes : Array Std.U64 25#usize)
+  («at» : Std.Usize) :
+  Result (Array Std.U64 25#usize)
+  := do
+  loop
+    (fun (iter1, lanes1, at1) => onion.crypt.xor_into_loop1.body iter1 lanes1
+      at1)
+    (iter, lanes, «at»)
+
+/-- [anon_rpc_tor::onion::crypt::xor_into]:
+    Source: 'src/onion/crypt.rs', lines 110:0-128:1 -/
+def onion.crypt.xor_into
+  (lanes : Array Std.U64 25#usize) (offset : Std.Usize) (bytes : Slice Std.U8)
+  :
+  Result (Array Std.U64 25#usize)
+  := do
+  let i ← offset % onion.crypt.LANE_LEN
+  let i1 ← onion.crypt.LANE_LEN - i
+  let i2 ← i1 % onion.crypt.LANE_LEN
+  let i3 := Slice.len bytes
+  let lead ← lift (core.cmp.impls.OrdUsize.min i2 i3)
+  let (head, rest) ← core.slice.Slice.split_at bytes lead
+  let iter ←
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+      head
+  let (lanes1, «at») ← onion.crypt.xor_into_loop0 iter lanes offset
+  let (words, tail) ← core.slice.Slice.as_chunks 8#usize rest
+  let s ← lift (Array.to_slice lanes1)
+  let «end» := Slice.len s
+  let (s1, to_slice_mut_back) ← lift (Array.to_slice_mut lanes1)
+  let i4 ← «at» / onion.crypt.LANE_LEN
+  let (o, get_mut_back) ←
+    core.slice.Slice.get_mut (core.slice.index.SliceIndexRangeUsizeSlice
+      Std.U64) s1 { start := i4, «end» }
+  let lanes2 ←
+    match o with
+    | none => let s2 := get_mut_back none
+              ok (to_slice_mut_back s2)
+    | some lanes3 =>
+      do
+      let lanes4 ← onion.crypt.xor_words lanes3 words
+      let s2 := get_mut_back (some lanes4)
+      ok (to_slice_mut_back s2)
+  let i5 := Slice.len words
+  let i6 ← onion.crypt.LANE_LEN * i5
+  let at1 ← «at» + i6
+  let iter1 ←
+    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
+      tail
+  onion.crypt.xor_into_loop1 iter1 lanes2 at1
+
 /-- [anon_rpc_tor::onion::crypt::{anon_rpc_tor::onion::crypt::RunningSha3}::update]: loop body 0:
     Source: 'src/onion/crypt.rs', lines 47:8-58:9 -/
 @[rust_loop_body]
@@ -5580,7 +5732,7 @@ def onion.crypt.RECOGNIZED_END : Std.Usize := 3#usize
 def onion.crypt.RECOGNIZED_START : Std.Usize := 1#usize
 
 /-- [anon_rpc_tor::onion::crypt::{anon_rpc_tor::onion::crypt::Direction}::set_digest]:
-    Source: 'src/onion/crypt.rs', lines 131:4-149:5 -/
+    Source: 'src/onion/crypt.rs', lines 144:4-162:5 -/
 def onion.crypt.Direction.set_digest
   (self : onion.crypt.Direction) (body : Array Std.U8 509#usize) :
   Result ((Array Std.U8 20#usize) × onion.crypt.Direction × (Array Std.U8
@@ -5648,7 +5800,7 @@ def onion.crypt.Direction.set_digest
   ok (a, { self with digest := rs }, body3)
 
 /-- [anon_rpc_tor::onion::crypt::{anon_rpc_tor::onion::crypt::HsLayer}::set_digest]:
-    Source: 'src/onion/crypt.rs', lines 223:4-225:5 -/
+    Source: 'src/onion/crypt.rs', lines 236:4-238:5 -/
 def onion.crypt.HsLayer.set_digest
   (self : onion.crypt.HsLayer) (body : Array Std.U8 509#usize) :
   Result ((Array Std.U8 20#usize) × onion.crypt.HsLayer × (Array Std.U8
@@ -7716,7 +7868,7 @@ def onion.crypt.RunningSha3.Insts.CoreCloneClone.clone
   ok { lanes := a, pos := i }
 
 /-- [anon_rpc_tor::onion::crypt::{anon_rpc_tor::onion::crypt::Direction}::recognize]:
-    Source: 'src/onion/crypt.rs', lines 151:4-172:5 -/
+    Source: 'src/onion/crypt.rs', lines 164:4-185:5 -/
 def onion.crypt.Direction.recognize
   (self : onion.crypt.Direction) (body : Array Std.U8 509#usize) :
   Result ((Option (Array Std.U8 20#usize)) × onion.crypt.Direction)
@@ -7778,7 +7930,7 @@ def onion.crypt.Direction.recognize
     ok (o1, self)
 
 /-- [anon_rpc_tor::onion::crypt::{anon_rpc_tor::onion::crypt::HsLayer}::recognize]:
-    Source: 'src/onion/crypt.rs', lines 239:4-241:5 -/
+    Source: 'src/onion/crypt.rs', lines 252:4-254:5 -/
 def onion.crypt.HsLayer.recognize
   (self : onion.crypt.HsLayer) (body : Array Std.U8 509#usize) :
   Result ((Option (Array Std.U8 20#usize)) × onion.crypt.HsLayer)
@@ -7787,7 +7939,7 @@ def onion.crypt.HsLayer.recognize
   ok (o, { self with backward := d })
 
 /-- [anon_rpc_tor::onion::crypt::{anon_rpc_tor::onion::crypt::HsLayer}::apply_backward]:
-    Source: 'src/onion/crypt.rs', lines 233:4-237:5 -/
+    Source: 'src/onion/crypt.rs', lines 246:4-250:5 -/
 def onion.crypt.HsLayer.apply_backward
   (self : onion.crypt.HsLayer) (body : Array Std.U8 509#usize) :
   Result (onion.crypt.HsLayer × (Array Std.U8 509#usize))
@@ -21938,6 +22090,178 @@ def dirclient.Cursor.take
       Std.U8) o
   ok (s, { self with «at» := i })
 
+/-- [anon_rpc_tor::dirclient::is_text]:
+    Source: 'src/dirclient.rs', lines 191:0-193:1 -/
+def dirclient.is_text (byte : Std.U8) : Result Bool := do
+  if byte = 9#u8
+  then ok true
+  else if byte >= 32#u8
+       then ok (byte != 127#u8)
+       else ok false
+
+/-- [anon_rpc_tor::dirclient::text_len::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for anon_rpc_tor::dirclient::text_len::{closure}<'_0>}::call_mut]:
+    Source: 'src/dirclient.rs', lines 228:18-228:40 -/
+def
+  dirclient.text_len.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
+  (c : dirclient.text_len.closure) (tupled_args : Std.U8) :
+  Result (Bool × dirclient.text_len.closure)
+  := do
+  let b ← dirclient.is_text tupled_args
+  ok (¬ b, ())
+
+/-- [anon_rpc_tor::dirclient::text_len::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for anon_rpc_tor::dirclient::text_len::{closure}<'_0>}::call_once]:
+    Source: 'src/dirclient.rs', lines 228:18-228:40 -/
+def
+  dirclient.text_len.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
+  (c : dirclient.text_len.closure) (i : Std.U8) : Result Bool := do
+  let (b, _) ←
+    dirclient.text_len.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
+      () i
+  ok b
+
+/-- Trait implementation: [anon_rpc_tor::dirclient::text_len::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for anon_rpc_tor::dirclient::text_len::{closure}<'_0>}]
+    Source: 'src/dirclient.rs', lines 228:18-228:40 -/
+@[reducible]
+def dirclient.text_len.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
+  core.ops.function.FnOnce dirclient.text_len.closure Std.U8 Bool := {
+  call_once :=
+    dirclient.text_len.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
+}
+
+/-- Trait implementation: [anon_rpc_tor::dirclient::text_len::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for anon_rpc_tor::dirclient::text_len::{closure}<'_0>}]
+    Source: 'src/dirclient.rs', lines 228:18-228:40 -/
+@[reducible]
+def dirclient.text_len.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
+  core.ops.function.FnMut dirclient.text_len.closure Std.U8 Bool := {
+  FnOnceInst :=
+    dirclient.text_len.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool
+  call_mut :=
+    dirclient.text_len.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
+}
+
+/-- [anon_rpc_tor::dirclient::lanes_at]:
+    Source: 'src/dirclient.rs', lines 208:0-212:1 -/
+def dirclient.lanes_at
+  (bytes : Slice Std.U8) («at» : Std.Usize) : Result (Option Std.U64) := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+      Std.U8) bytes { start := «at» }
+  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let o1 ← core.slice.Slice.first_chunk 8#usize val
+    let cf1 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      let i ← lift (core.num.U64.from_le_bytes val1)
+      ok (some i)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+        Std.U64 residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+      Std.U64 residual
+
+/-- [anon_rpc_tor::dirclient::DELETES]
+    Source: 'src/dirclient.rs', lines 199:0-199:55 -/
+@[global_simps, irreducible]
+def dirclient.DELETES : Result Std.U64 :=
+  let a := Array.repeat 8#usize 127#u8
+  core.num.U64.from_ne_bytes a
+
+/-- [anon_rpc_tor::dirclient::SPACES]
+    Source: 'src/dirclient.rs', lines 198:0-198:54 -/
+@[global_simps, irreducible]
+def dirclient.SPACES : Result Std.U64 :=
+  let a := Array.repeat 8#usize 32#u8
+  core.num.U64.from_ne_bytes a
+
+/-- [anon_rpc_tor::dirclient::HIGHS]
+    Source: 'src/dirclient.rs', lines 197:0-197:53 -/
+@[global_simps, irreducible]
+def dirclient.HIGHS : Result Std.U64 :=
+  let a := Array.repeat 8#usize 128#u8
+  core.num.U64.from_ne_bytes a
+
+/-- [anon_rpc_tor::dirclient::ONES]
+    Source: 'src/dirclient.rs', lines 196:0-196:52 -/
+@[global_simps, irreducible]
+def dirclient.ONES : Result Std.U64 :=
+  let a := Array.repeat 8#usize 1#u8
+  core.num.U64.from_ne_bytes a
+
+/-- [anon_rpc_tor::dirclient::controls]:
+    Source: 'src/dirclient.rs', lines 201:0-206:1 -/
+def dirclient.controls (lanes : Std.U64) : Result Std.U64 := do
+  let i ← dirclient.SPACES
+  let i1 ← lift (core.num.U64.wrapping_sub lanes i)
+  let i2 ← lift (~~~ lanes)
+  let i3 ← lift (i1 &&& i2)
+  let i4 ← dirclient.HIGHS
+  let below_space ← lift (i3 &&& i4)
+  let i5 ← dirclient.DELETES
+  let delete ← lift (lanes ^^^ i5)
+  let i6 ← dirclient.ONES
+  let i7 ← lift (core.num.U64.wrapping_sub delete i6)
+  let i8 ← lift (~~~ delete)
+  let i9 ← lift (i7 &&& i8)
+  let is_delete ← lift (i9 &&& i4)
+  ok (below_space ||| is_delete)
+
+/-- [anon_rpc_tor::dirclient::LANES]
+    Source: 'src/dirclient.rs', lines 195:0-195:23 -/
+@[global_simps, irreducible] def dirclient.LANES : Std.Usize := 8#usize
+
+/-- [anon_rpc_tor::dirclient::text_len]: loop body 0:
+    Source: 'src/dirclient.rs', lines 217:4-224:5 -/
+@[rust_loop_body]
+def dirclient.text_len_loop.body
+  (bytes : Slice Std.U8) (len : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let o ← dirclient.lanes_at bytes len
+  match o with
+  | none => ok (done len)
+  | some lanes =>
+    let found ← dirclient.controls lanes
+    if found != 0#u64
+    then
+      let i ← core.num.U64.trailing_zeros found
+      let i1 ← lift (UScalar.cast .Usize i)
+      let i2 ← i1 / dirclient.LANES
+      let len1 ← len + i2
+      ok (done len1)
+    else let len1 ← len + dirclient.LANES
+         ok (cont len1)
+
+/-- [anon_rpc_tor::dirclient::text_len]: loop 0:
+    Source: 'src/dirclient.rs', lines 217:4-224:5 -/
+@[rust_loop]
+def dirclient.text_len_loop
+  (len : Std.Usize) (bytes : Slice Std.U8) : Result Std.Usize := do
+  loop
+    (fun len1 => dirclient.text_len_loop.body bytes len1)
+    len
+
+/-- [anon_rpc_tor::dirclient::text_len]:
+    Source: 'src/dirclient.rs', lines 214:0-230:1 -/
+def dirclient.text_len (bytes : Slice Std.U8) : Result Std.Usize := do
+  let len ← dirclient.text_len_loop 0#usize bytes
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+      Std.U8) bytes { start := len }
+  let rest ←
+    core.option.Option.unwrap_or_default (Shared0Slice.Insts.CoreDefaultDefault
+      Std.U8) o
+  let i ← core.slice.Slice.iter rest
+  let (o1, _) ←
+    core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position
+      dirclient.text_len.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool i
+      ()
+  let i1 := Slice.len rest
+  let i2 ← lift (core.option.Option.unwrap_or o1 i1)
+  len + i2
+
 /-- [anon_rpc_tor::dirclient::{anon_rpc_tor::dirclient::Cursor<'a>}::take_text]:
     Source: 'src/dirclient.rs', lines 90:4-93:5 -/
 def dirclient.Cursor.take_text
@@ -22444,63 +22768,8 @@ def dirclient.Cursor.newline
         | _ => ok (core.result.Result.Err dirclient.HeadError.NewLine, self)
     | _ => ok (core.result.Result.Err dirclient.HeadError.NewLine, self)
 
-/-- [anon_rpc_tor::dirclient::is_text]:
-    Source: 'src/dirclient.rs', lines 191:0-193:1 -/
-def dirclient.is_text (byte : Std.U8) : Result Bool := do
-  if byte = 9#u8
-  then ok true
-  else if byte >= 32#u8
-       then ok (byte != 127#u8)
-       else ok false
-
-/-- [anon_rpc_tor::dirclient::ONES]
-    Source: 'src/dirclient.rs', lines 196:0-196:52 -/
-@[global_simps, irreducible]
-def dirclient.ONES : Result Std.U64 :=
-  let a := Array.repeat 8#usize 1#u8
-  core.num.U64.from_ne_bytes a
-
-/-- [anon_rpc_tor::dirclient::HIGHS]
-    Source: 'src/dirclient.rs', lines 197:0-197:53 -/
-@[global_simps, irreducible]
-def dirclient.HIGHS : Result Std.U64 :=
-  let a := Array.repeat 8#usize 128#u8
-  core.num.U64.from_ne_bytes a
-
-/-- [anon_rpc_tor::dirclient::SPACES]
-    Source: 'src/dirclient.rs', lines 198:0-198:54 -/
-@[global_simps, irreducible]
-def dirclient.SPACES : Result Std.U64 :=
-  let a := Array.repeat 8#usize 32#u8
-  core.num.U64.from_ne_bytes a
-
-/-- [anon_rpc_tor::dirclient::DELETES]
-    Source: 'src/dirclient.rs', lines 199:0-199:55 -/
-@[global_simps, irreducible]
-def dirclient.DELETES : Result Std.U64 :=
-  let a := Array.repeat 8#usize 127#u8
-  core.num.U64.from_ne_bytes a
-
-/-- [anon_rpc_tor::dirclient::controls]:
-    Source: 'src/dirclient.rs', lines 201:0-206:1 -/
-def dirclient.controls (lanes : Std.U64) : Result Std.U64 := do
-  let i ← dirclient.SPACES
-  let i1 ← lift (core.num.U64.wrapping_sub lanes i)
-  let i2 ← lift (~~~ lanes)
-  let i3 ← lift (i1 &&& i2)
-  let i4 ← dirclient.HIGHS
-  let below_space ← lift (i3 &&& i4)
-  let i5 ← dirclient.DELETES
-  let delete ← lift (lanes ^^^ i5)
-  let i6 ← dirclient.ONES
-  let i7 ← lift (core.num.U64.wrapping_sub delete i6)
-  let i8 ← lift (~~~ delete)
-  let i9 ← lift (i7 &&& i8)
-  let is_delete ← lift (i9 &&& i4)
-  ok (below_space ||| is_delete)
-
 /-- [anon_rpc_tor::dirclient::skip_empty_lines]: loop body 0:
-    Source: 'src/dirclient.rs', lines 240:4-251:1 -/
+    Source: 'src/dirclient.rs', lines 243:4-254:1 -/
 @[rust_loop_body]
 def dirclient.skip_empty_lines_loop.body
   (cursor : dirclient.Cursor) :
@@ -22545,7 +22814,7 @@ def dirclient.skip_empty_lines_loop.body
     | _ => ok (done (core.result.Result.Ok (dirclient.Step.Done ()), cursor))
 
 /-- [anon_rpc_tor::dirclient::skip_empty_lines]: loop 0:
-    Source: 'src/dirclient.rs', lines 240:4-251:1 -/
+    Source: 'src/dirclient.rs', lines 243:4-254:1 -/
 @[rust_loop]
 def dirclient.skip_empty_lines_loop
   (cursor : dirclient.Cursor) :
@@ -22557,7 +22826,7 @@ def dirclient.skip_empty_lines_loop
     cursor
 
 /-- [anon_rpc_tor::dirclient::skip_empty_lines]:
-    Source: 'src/dirclient.rs', lines 238:0-251:1 -/
+    Source: 'src/dirclient.rs', lines 241:0-254:1 -/
 @[reducible]
 def dirclient.skip_empty_lines
   (cursor : dirclient.Cursor) :
@@ -22567,13 +22836,13 @@ def dirclient.skip_empty_lines
   dirclient.skip_empty_lines_loop cursor
 
 /-- [anon_rpc_tor::dirclient::VERSION_PREFIX]
-    Source: 'src/dirclient.rs', lines 293:0-293:44 -/
+    Source: 'src/dirclient.rs', lines 296:0-296:44 -/
 @[global_simps, irreducible]
 def dirclient.VERSION_PREFIX : Array Std.U8 7#usize :=
   Array.make 7#usize [ 72#u8, 84#u8, 84#u8, 80#u8, 47#u8, 49#u8, 46#u8 ]
 
 /-- [anon_rpc_tor::dirclient::version_byte]:
-    Source: 'src/dirclient.rs', lines 295:0-300:1 -/
+    Source: 'src/dirclient.rs', lines 298:0-303:1 -/
 def dirclient.version_byte
   (index : Std.Usize) (byte : Std.U8) : Result Bool := do
   let s ← lift (Array.to_slice dirclient.VERSION_PREFIX)
@@ -22586,7 +22855,7 @@ def dirclient.version_byte
   | some want => ok (byte = want)
 
 /-- [anon_rpc_tor::dirclient::version_prefix]: loop body 0:
-    Source: 'src/dirclient.rs', lines 309:4-314:5 -/
+    Source: 'src/dirclient.rs', lines 312:4-317:5 -/
 @[rust_loop_body]
 def dirclient.version_prefix_loop.body
   (version : Slice Std.U8) (same : Bool) (index : Std.Usize) :
@@ -22610,7 +22879,7 @@ def dirclient.version_prefix_loop.body
   else ok (done same)
 
 /-- [anon_rpc_tor::dirclient::version_prefix]: loop 0:
-    Source: 'src/dirclient.rs', lines 309:4-314:5 -/
+    Source: 'src/dirclient.rs', lines 312:4-317:5 -/
 @[rust_loop]
 def dirclient.version_prefix_loop
   (version : Slice Std.U8) (same : Bool) (index : Std.Usize) :
@@ -22622,7 +22891,7 @@ def dirclient.version_prefix_loop
     (same, index)
 
 /-- [anon_rpc_tor::dirclient::version_prefix]:
-    Source: 'src/dirclient.rs', lines 302:0-316:1 -/
+    Source: 'src/dirclient.rs', lines 305:0-319:1 -/
 def dirclient.version_prefix (version : Slice Std.U8) : Result Bool := do
   let i := Slice.len version
   let s ← lift (Array.to_slice dirclient.VERSION_PREFIX)
@@ -22633,7 +22902,7 @@ def dirclient.version_prefix (version : Slice Std.U8) : Result Bool := do
   else dirclient.version_prefix_loop version true 0#usize
 
 /-- [anon_rpc_tor::dirclient::status_line::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::dirclient::HeadError> for anon_rpc_tor::dirclient::status_line::{closure}}::call_once]:
-    Source: 'src/dirclient.rs', lines 273:56-273:77 -/
+    Source: 'src/dirclient.rs', lines 276:56-276:77 -/
 def
   dirclient.status_line.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorHeadError.call_once
   (c : dirclient.status_line.closure)
@@ -22643,7 +22912,7 @@ def
   ok dirclient.HeadError.Status
 
 /-- Trait implementation: [anon_rpc_tor::dirclient::status_line::{impl core::ops::function::FnOnce<(core::array::TryFromSliceError,), anon_rpc_tor::dirclient::HeadError> for anon_rpc_tor::dirclient::status_line::{closure}}]
-    Source: 'src/dirclient.rs', lines 273:56-273:77 -/
+    Source: 'src/dirclient.rs', lines 276:56-276:77 -/
 @[reducible]
 def
   dirclient.status_line.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromSliceErrorHeadError
@@ -22654,7 +22923,7 @@ def
 }
 
 /-- [anon_rpc_tor::dirclient::status_line]:
-    Source: 'src/dirclient.rs', lines 253:0-291:1 -/
+    Source: 'src/dirclient.rs', lines 256:0-294:1 -/
 def dirclient.status_line
   (cursor : dirclient.Cursor) :
   Result ((core.result.Result (dirclient.Step (Std.U16 × Std.Usize ×
@@ -23097,7 +23366,7 @@ def dirclient.status_line
             ok (r2, cursor2)
 
 /-- [anon_rpc_tor::dirclient::trimmed_len::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for anon_rpc_tor::dirclient::trimmed_len::{closure}<'_0>}::call_mut]:
-    Source: 'src/dirclient.rs', lines 399:19-399:56 -/
+    Source: 'src/dirclient.rs', lines 402:19-402:56 -/
 def
   dirclient.trimmed_len.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
   (c : dirclient.trimmed_len.closure) (tupled_args : Std.U8) :
@@ -23108,7 +23377,7 @@ def
   else ok (false, ())
 
 /-- [anon_rpc_tor::dirclient::trimmed_len::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for anon_rpc_tor::dirclient::trimmed_len::{closure}<'_0>}::call_once]:
-    Source: 'src/dirclient.rs', lines 399:19-399:56 -/
+    Source: 'src/dirclient.rs', lines 402:19-402:56 -/
 def
   dirclient.trimmed_len.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
   (c : dirclient.trimmed_len.closure) (i : Std.U8) : Result Bool := do
@@ -23118,7 +23387,7 @@ def
   ok b
 
 /-- Trait implementation: [anon_rpc_tor::dirclient::trimmed_len::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for anon_rpc_tor::dirclient::trimmed_len::{closure}<'_0>}]
-    Source: 'src/dirclient.rs', lines 399:19-399:56 -/
+    Source: 'src/dirclient.rs', lines 402:19-402:56 -/
 @[reducible]
 def dirclient.trimmed_len.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool
   : core.ops.function.FnOnce dirclient.trimmed_len.closure Std.U8 Bool := {
@@ -23127,7 +23396,7 @@ def dirclient.trimmed_len.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool
 }
 
 /-- Trait implementation: [anon_rpc_tor::dirclient::trimmed_len::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for anon_rpc_tor::dirclient::trimmed_len::{closure}<'_0>}]
-    Source: 'src/dirclient.rs', lines 399:19-399:56 -/
+    Source: 'src/dirclient.rs', lines 402:19-402:56 -/
 @[reducible]
 def dirclient.trimmed_len.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool
   : core.ops.function.FnMut dirclient.trimmed_len.closure Std.U8 Bool := {
@@ -23138,7 +23407,7 @@ def dirclient.trimmed_len.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool
 }
 
 /-- [anon_rpc_tor::dirclient::trimmed_len]:
-    Source: 'src/dirclient.rs', lines 396:0-404:1 -/
+    Source: 'src/dirclient.rs', lines 399:0-407:1 -/
 def dirclient.trimmed_len (value : Slice Std.U8) : Result Std.Usize := do
   let i ← core.slice.Slice.iter value
   let (o, _) ←
@@ -23153,7 +23422,7 @@ def dirclient.trimmed_len (value : Slice Std.U8) : Result Std.Usize := do
   | some last => last + 1#usize
 
 /-- [anon_rpc_tor::dirclient::header]:
-    Source: 'src/dirclient.rs', lines 379:0-394:1 -/
+    Source: 'src/dirclient.rs', lines 382:0-397:1 -/
 def dirclient.header
   (cursor : dirclient.Cursor) :
   Result ((core.result.Result (dirclient.Step ((Slice Std.U8) × Std.Usize ×
@@ -23190,7 +23459,7 @@ def dirclient.header
     | _ => ok (core.result.Result.Err dirclient.HeadError.HeaderName, cursor1)
 
 /-- [anon_rpc_tor::dirclient::line]:
-    Source: 'src/dirclient.rs', lines 340:0-360:1 -/
+    Source: 'src/dirclient.rs', lines 343:0-363:1 -/
 def dirclient.line
   (cursor : dirclient.Cursor)
   (content_encoding : Option (Std.Usize × Std.Usize)) :
@@ -23256,7 +23525,7 @@ def dirclient.line
         ok (dirclient.Line.End (core.result.Result.Err error), cursor1)
 
 /-- [anon_rpc_tor::dirclient::fields]: loop body 0:
-    Source: 'src/dirclient.rs', lines 365:4-373:5 -/
+    Source: 'src/dirclient.rs', lines 368:4-376:5 -/
 @[rust_loop_body]
 def dirclient.fields_loop.body
   (iter : core.ops.range.RangeInclusive Std.Usize) (cursor : dirclient.Cursor)
@@ -23280,7 +23549,7 @@ def dirclient.fields_loop.body
     | dirclient.Line.End «end» => ok (done (cursor1, «end»))
 
 /-- [anon_rpc_tor::dirclient::fields]: loop 0:
-    Source: 'src/dirclient.rs', lines 365:4-373:5 -/
+    Source: 'src/dirclient.rs', lines 368:4-376:5 -/
 @[rust_loop]
 def dirclient.fields_loop
   (iter : core.ops.range.RangeInclusive Std.Usize) (cursor : dirclient.Cursor)
@@ -23294,7 +23563,7 @@ def dirclient.fields_loop
     (iter, cursor, content_encoding)
 
 /-- [anon_rpc_tor::dirclient::fields]:
-    Source: 'src/dirclient.rs', lines 362:0-375:1 -/
+    Source: 'src/dirclient.rs', lines 365:0-378:1 -/
 def dirclient.fields
   (cursor : dirclient.Cursor) :
   Result ((core.result.Result (dirclient.Step (Option (Std.Usize ×
@@ -23305,7 +23574,7 @@ def dirclient.fields
   ok (outcome, cursor1)
 
 /-- [anon_rpc_tor::dirclient::parse_head::{impl core::ops::function::FnOnce<((usize, usize),), &'_0 [u8]> for anon_rpc_tor::dirclient::parse_head::{closure}<'_0, '_1>}::call_once]:
-    Source: 'src/dirclient.rs', lines 324:39-324:95 -/
+    Source: 'src/dirclient.rs', lines 327:39-327:95 -/
 def
   dirclient.parse_head.closure.Insts.CoreOpsFunctionFnOnceTuplePairUsizeUsizeShared0SliceU8.call_once
   (c : dirclient.parse_head.closure) (tupled_args : (Std.Usize × Std.Usize)) :
@@ -23319,7 +23588,7 @@ def
     Std.U8) o
 
 /-- Trait implementation: [anon_rpc_tor::dirclient::parse_head::{impl core::ops::function::FnOnce<((usize, usize),), &'_0 [u8]> for anon_rpc_tor::dirclient::parse_head::{closure}<'_0, '_1>}]
-    Source: 'src/dirclient.rs', lines 324:39-324:95 -/
+    Source: 'src/dirclient.rs', lines 327:39-327:95 -/
 @[reducible]
 def
   dirclient.parse_head.closure.Insts.CoreOpsFunctionFnOnceTuplePairUsizeUsizeShared0SliceU8
@@ -23330,7 +23599,7 @@ def
 }
 
 /-- [anon_rpc_tor::dirclient::parse_head]:
-    Source: 'src/dirclient.rs', lines 318:0-331:1
+    Source: 'src/dirclient.rs', lines 321:0-334:1
     Visibility: public -/
 def dirclient.parse_head
   (bytes : Slice Std.U8) :
@@ -23385,7 +23654,7 @@ def dirclient.parse_head
       dirclient.HeadError) residual
 
 /-- [anon_rpc_tor::dirclient::read_head]:
-    Source: 'src/dirclient.rs', lines 406:0-412:1
+    Source: 'src/dirclient.rs', lines 409:0-415:1
     Visibility: public -/
 def dirclient.read_head
   (buffer : Slice Std.U8) :
@@ -24364,7 +24633,7 @@ def onion.crypt.RunningSha3.new
   onion.crypt.RunningSha3.update { lanes := a, pos := 0#usize } seed
 
 /-- [anon_rpc_tor::onion::crypt::{anon_rpc_tor::onion::crypt::Direction}::new]:
-    Source: 'src/onion/crypt.rs', lines 123:4-129:5 -/
+    Source: 'src/onion/crypt.rs', lines 136:4-142:5 -/
 def onion.crypt.Direction.new
   (seed : Slice Std.U8) (key : Array Std.U8 32#usize) :
   Result onion.crypt.Direction
@@ -24374,7 +24643,7 @@ def onion.crypt.Direction.new
   ok { cipher, digest }
 
 /-- [anon_rpc_tor::onion::crypt::{anon_rpc_tor::onion::crypt::HsLayer}::new]:
-    Source: 'src/onion/crypt.rs', lines 189:4-208:5
+    Source: 'src/onion/crypt.rs', lines 202:4-221:5
     Visibility: public -/
 def onion.crypt.HsLayer.new
   (material : Array Std.U8 148#usize) :
@@ -24407,7 +24676,7 @@ def onion.crypt.HsLayer.new
   ok ({ forward := d, backward := d1 }, binding_out1)
 
 /-- [anon_rpc_tor::onion::crypt::{anon_rpc_tor::onion::crypt::HsLayer}::originate]:
-    Source: 'src/onion/crypt.rs', lines 210:4-215:5
+    Source: 'src/onion/crypt.rs', lines 223:4-228:5
     Visibility: public -/
 def onion.crypt.HsLayer.originate
   (self : onion.crypt.HsLayer) (body : Array Std.U8 509#usize) :
@@ -24422,7 +24691,7 @@ def onion.crypt.HsLayer.originate
   ok (tag, { self with forward := { d with cipher := c } }, body2)
 
 /-- [anon_rpc_tor::onion::crypt::{anon_rpc_tor::onion::crypt::HsLayer}::decrypt]:
-    Source: 'src/onion/crypt.rs', lines 217:4-221:5
+    Source: 'src/onion/crypt.rs', lines 230:4-234:5
     Visibility: public -/
 def onion.crypt.HsLayer.decrypt
   (self : onion.crypt.HsLayer) (body : Array Std.U8 509#usize) :

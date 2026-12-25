@@ -677,13 +677,13 @@ structure onion.crypt.RunningSha3 where
   pos : Std.Usize
 
 /-- [anon_rpc_tor::onion::crypt::Direction]
-    Source: 'src/onion/crypt.rs', lines 117:0-120:1 -/
+    Source: 'src/onion/crypt.rs', lines 130:0-133:1 -/
 structure onion.crypt.Direction where
   cipher : aes_gcm.ctr.Ctr 15#usize
   digest : onion.crypt.RunningSha3
 
 /-- [anon_rpc_tor::onion::crypt::HsLayer]
-    Source: 'src/onion/crypt.rs', lines 183:0-186:1
+    Source: 'src/onion/crypt.rs', lines 196:0-199:1
     Visibility: public -/
 structure onion.crypt.HsLayer where
   forward : onion.crypt.Direction
@@ -1827,6 +1827,11 @@ inductive dirclient.Step (T : Type _) where
 | Done : T → dirclient.Step T
 | Partial : dirclient.Step T
 
+/-- [anon_rpc_tor::dirclient::text_len::{closure}]
+    Source: 'src/dirclient.rs', lines 228:18-228:40 -/
+@[reducible]
+def dirclient.text_len.closure := Unit
+
 /-- [anon_rpc_tor::dirclient::{anon_rpc_tor::dirclient::Cursor<'a>}::take_version::{closure}]
     Source: 'src/dirclient.rs', lines 99:22-99:76 -/
 @[reducible]
@@ -1848,17 +1853,17 @@ def dirclient.Cursor.take_token.closure := Unit
 def dirclient.Cursor.skip_blanks.closure := Unit
 
 /-- [anon_rpc_tor::dirclient::status_line::{closure}]
-    Source: 'src/dirclient.rs', lines 273:56-273:77 -/
+    Source: 'src/dirclient.rs', lines 276:56-276:77 -/
 @[reducible]
 def dirclient.status_line.closure := Unit
 
 /-- [anon_rpc_tor::dirclient::trimmed_len::{closure}]
-    Source: 'src/dirclient.rs', lines 399:19-399:56 -/
+    Source: 'src/dirclient.rs', lines 402:19-402:56 -/
 @[reducible]
 def dirclient.trimmed_len.closure := Unit
 
 /-- [anon_rpc_tor::dirclient::Line]
-    Source: 'src/dirclient.rs', lines 335:0-338:1 -/
+    Source: 'src/dirclient.rs', lines 338:0-341:1 -/
 @[discriminant isize]
 inductive dirclient.Line where
 | Field : Option (Std.Usize × Std.Usize) → dirclient.Line
@@ -1868,7 +1873,7 @@ inductive dirclient.Line where
   dirclient.Line
 
 /-- [anon_rpc_tor::dirclient::parse_head::{closure}]
-    Source: 'src/dirclient.rs', lines 324:39-324:95 -/
+    Source: 'src/dirclient.rs', lines 327:39-327:95 -/
 @[reducible]
 def dirclient.parse_head.closure := Slice Std.U8
 

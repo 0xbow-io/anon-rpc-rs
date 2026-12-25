@@ -15,6 +15,7 @@ The external functions the flow group's functions reach, written from the Rust d
 - `u64::from_ne_bytes` is `from_le_bytes`: every target the crate ships on (aarch64, x86_64,
   wasm32) is little-endian, and the extraction uses it only on arrays of eight equal bytes, whose
   value doesn't depend on the order.
+- `u64::trailing_zeros` is the number of zero bits below the lowest one bit, and 64 for 0.
 - `u64::wrapping_neg` is `0 - x` modulo `2^64`.
 - `u8::is_ascii_digit` is `0x30 ≤ b ≤ 0x39`.
 - `Option::replace` returns the old value and leaves `Some` of the new one.
@@ -24,11 +25,6 @@ The external functions the flow group's functions reach, written from the Rust d
   with none accepted it returns `None` and the iterator is exhausted. The predicate's argument
   type is the `ExactSizeIterator` clause's item, so the model reads the elements through that
   clause's `next`, a number of times equal to the remaining length.
-- `dirclient::text_len` is kept opaque by `check.sh` (Aeneas rejects the nested borrow of
-  `as_chunks`'s `&[[u8; 8]]`); its model
-  is the length of the longest prefix of the bytes whose bytes all pass `is_text` (tab, or at
-  least a space and not DEL). `Proofs/FlowTextLen.lean` proves the SWAR mask `controls` flags
-  exactly those lanes.
 - `Drbg::array` fills `N` octets from the generator's SHAKE256 output stream and advances it.
   `rng::Drbg` has no fields here (`TypesExternal.lean`), so which octets those are is
   `rng.Drbg.squeeze`, kept opaque: a proof about a caller may use only that it returns `N` octets.
@@ -236,6 +232,17 @@ def core.num.U32.saturating_div (x y : Std.U32) : Result Std.U32 := x / y
 def core.num.U64.from_ne_bytes (a : Array Std.U8 8#usize) : Result Std.U64 :=
   ok (core.num.U64.from_le_bytes a)
 
+/-- The place of the lowest set bit of `x` from bit `i` on, looking at `n` bits: `i + n` where none
+of them is set. -/
+def trailingFrom (x : Nat) : Nat → Nat → Nat
+  | 0, i => i
+  | n + 1, i => if x.testBit i then i else trailingFrom x n (i + 1)
+
+/-- `u64::trailing_zeros`: the number of zero bits below the lowest set bit, 64 for zero. -/
+@[rust_fun "core::num::{u64}::trailing_zeros"]
+def core.num.U64.trailing_zeros (x : Std.U64) : Result Std.U32 :=
+  ok ⟨BitVec.ofNat 32 (trailingFrom x.val 64 0)⟩
+
 /-- [core::option::{core::option::Option<T>}::replace]:
     Source: '/rustc/library/core/src/option.rs', lines 1962:4-1962:58
     Name pattern: [core::option::{core::option::Option<@T>}::replace]
@@ -290,12 +297,6 @@ def core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.rposition
   | some n =>
     if h : n ≤ Std.Usize.max then ok (some (Std.Usize.ofNatCore n (by scalar_tac)), rest)
     else fail .integerOverflow
-
-/-- [anon_rpc_tor::dirclient::text_len]:
-    Source: 'crates/anon-rpc-tor/src/dirclient.rs', lines 208:0-227:1 -/
-def dirclient.text_len (s : Slice Std.U8) : Result Std.Usize :=
-  let n := (s.val.takeWhile flowIsText).length
-  if h : n ≤ Std.Usize.max then ok (Std.Usize.ofNatCore n (by scalar_tac)) else fail .panic
 
 /-- [anon_rpc_tor::rng::{anon_rpc_tor::rng::Drbg}::array]:
     Source: 'crates/anon-rpc-tor/src/rng.rs', lines 103:4-107:5

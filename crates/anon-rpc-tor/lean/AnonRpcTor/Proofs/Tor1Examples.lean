@@ -1,8 +1,7 @@
 /-
 The relay cell theorems' premises hold of real states: for each top-level theorem, a client or a
 layer built by the crate's own constructors meets its premises and the call reaches `ok`, with
-`Ok` for `encrypt`. The onion-service layer's examples also take the named premise
-`HsSha3.XorInto`.
+`Ok` for `encrypt`.
 
 Every example takes `hcpu`: the CPU has the AES instructions (aes-gcm's opaque `cpuHasAes`). This
 build of aes-gcm (aarch64 with the `aes` target feature) has no portable or bitsliced engine:
@@ -47,10 +46,10 @@ theorem tor1_layer (hcpu : aes_gcm.cpuHasAes = true) (material : Std.Array Std.U
   ⟨r, _, he, h1⟩
 
 /-- An onion-service layer from `HsLayer::new`. -/
-theorem hs_layer (hx : HsSha3.XorInto) (hcpu : aes_gcm.cpuHasAes = true)
+theorem hs_layer (hcpu : aes_gcm.cpuHasAes = true)
     (material : Std.Array Std.U8 148#usize) :
-    ∃ v b V, onion.crypt.HsLayer.new material = ok (v, b) ∧ HsLayer.HsR (HsSha3.hsIface hx) v V :=
-  let ⟨v, b, he, h1, _⟩ := HsSha3.new_spec hx hcpu material
+    ∃ v b V, onion.crypt.HsLayer.new material = ok (v, b) ∧ HsLayer.HsR (HsSha3.hsIface) v V :=
+  let ⟨v, b, he, h1, _⟩ := HsSha3.new_spec hcpu material
   ⟨v, b, _, he, h1⟩
 
 /-- `Tor1Client.encrypt_spec`: a client of one new tor1 layer encrypts a cell for hop 0. -/
@@ -81,34 +80,34 @@ example (hcpu : aes_gcm.cpuHasAes = true) (material : Std.Array Std.U8 92#usize)
   exact ⟨l, he, r, c', b', hr⟩
 
 /-- `HsSha3.originate_spec`: a new onion-service layer originates a cell. -/
-example (hx : HsSha3.XorInto) (hcpu : aes_gcm.cpuHasAes = true)
+example (hcpu : aes_gcm.cpuHasAes = true)
     (material : Std.Array Std.U8 148#usize) (body : Std.Array Std.U8 509#usize) :
     ∃ v b, onion.crypt.HsLayer.new material = ok (v, b) ∧
       ∃ tag v' body', onion.crypt.HsLayer.originate v body = ok (tag, v', body') := by
-  obtain ⟨v, b, V, he, hV⟩ := hs_layer hx hcpu material
-  obtain ⟨tag, v', b', ho, -⟩ := HsSha3.originate_spec hx v V hV body
+  obtain ⟨v, b, V, he, hV⟩ := hs_layer hcpu material
+  obtain ⟨tag, v', b', ho, -⟩ := HsSha3.originate_spec v V hV body
   exact ⟨v, b, he, tag, v', b', ho⟩
 
 /-- `HsSha3.decrypt_spec`: a new onion-service layer takes a cell. -/
-example (hx : HsSha3.XorInto) (hcpu : aes_gcm.cpuHasAes = true)
+example (hcpu : aes_gcm.cpuHasAes = true)
     (material : Std.Array Std.U8 148#usize) (body : Std.Array Std.U8 509#usize) :
     ∃ v b, onion.crypt.HsLayer.new material = ok (v, b) ∧
       ∃ o v' body', onion.crypt.HsLayer.decrypt v body = ok (o, v', body') := by
-  obtain ⟨v, b, V, he, hV⟩ := hs_layer hx hcpu material
-  obtain ⟨o, v', b', ho, -⟩ := HsSha3.decrypt_spec hx v V hV body
+  obtain ⟨v, b, V, he, hV⟩ := hs_layer hcpu material
+  obtain ⟨o, v', b', ho, -⟩ := HsSha3.decrypt_spec v V hV body
   exact ⟨v, b, he, o, v', b', ho⟩
 
 /-- `Tor1Virtual.encrypt_spec`: a client of one new tor1 layer and a new virtual hop encrypts a
 cell for the virtual hop, hop 1. -/
-example (hx : HsSha3.XorInto) (hcpu : aes_gcm.cpuHasAes = true)
+example (hcpu : aes_gcm.cpuHasAes = true)
     (m1 : Std.Array Std.U8 92#usize) (m2 : Std.Array Std.U8 148#usize) (ad : Std.U8)
     (body : Std.Array Std.U8 509#usize) :
     ∃ l v b, crypt.Tor1Layer.new m1 = ok l ∧ onion.crypt.HsLayer.new m2 = ok (v, b) ∧
       ∃ d c' body', crypt.ClientCrypt.encrypt (client l.1 (some v)) 1#usize ad body =
         ok (.Ok (.Digest d), c', body') := by
   obtain ⟨l, L, he, hL⟩ := tor1_layer hcpu m1
-  obtain ⟨v, b, V, hv, hV⟩ := hs_layer hx hcpu m2
-  obtain ⟨r, c', b', hr, hm⟩ := Tor1Virtual.encrypt_spec hx (client l.1 (some v)) 1#usize ad body
+  obtain ⟨v, b, V, hv, hV⟩ := hs_layer hcpu m2
+  obtain ⟨r, c', b', hr, hm⟩ := Tor1Virtual.encrypt_spec (client l.1 (some v)) 1#usize ad body
     [L] V v rfl (client_cgo _ _) rfl hV (by rw [client_tor1]; exact rel_one _ _ hL) (by simp)
   have hw : ∃ t out hs' V', wrapV ([L].map (·.forward)) V (1#usize : Std.Usize).val (nats body.val) =
       some (t, out, hs', V') := by
@@ -120,14 +119,14 @@ example (hx : HsSha3.XorInto) (hcpu : aes_gcm.cpuHasAes = true)
 
 /-- `Tor1Virtual.decrypt_spec`: a client of one new tor1 layer and a new virtual hop takes a
 cell. -/
-example (hx : HsSha3.XorInto) (hcpu : aes_gcm.cpuHasAes = true)
+example (hcpu : aes_gcm.cpuHasAes = true)
     (m1 : Std.Array Std.U8 92#usize) (m2 : Std.Array Std.U8 148#usize) (ad : Std.U8)
     (body : Std.Array Std.U8 509#usize) :
     ∃ l v b, crypt.Tor1Layer.new m1 = ok l ∧ onion.crypt.HsLayer.new m2 = ok (v, b) ∧
       ∃ r c' body', crypt.ClientCrypt.decrypt (client l.1 (some v)) ad body = ok (r, c', body') := by
   obtain ⟨l, L, he, hL⟩ := tor1_layer hcpu m1
-  obtain ⟨v, b, V, hv, hV⟩ := hs_layer hx hcpu m2
-  obtain ⟨r, c', b', hr, -⟩ := Tor1Virtual.decrypt_spec hx (client l.1 (some v)) ad body
+  obtain ⟨v, b, V, hv, hV⟩ := hs_layer hcpu m2
+  obtain ⟨r, c', b', hr, -⟩ := Tor1Virtual.decrypt_spec (client l.1 (some v)) ad body
     [L] V v rfl (client_cgo _ _) rfl hV (by rw [client_tor1]; exact rel_one _ _ hL) (by simp)
   exact ⟨l, v, b, he, hv, r, c', b', hr⟩
 

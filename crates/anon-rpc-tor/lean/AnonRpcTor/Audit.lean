@@ -147,6 +147,7 @@ import AnonRpcTor.Spec.RttUpdate
 import AnonRpcTor.Proofs.RttUpdate
 import AnonRpcTor.Spec.Rejection
 import AnonRpcTor.Proofs.FlowRejection
+import AnonRpcTor.Proofs.HsXorInto
 
 open Lean Elab Command
 
@@ -342,7 +343,6 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.FlowWeighted.u64_rejection_inclusive_spec
 #print axioms AnonRpcTor.Proofs.FenwickNew.new_spec
 #print axioms AnonRpcTor.Proofs.TextLen.controls_spec
-#print axioms AnonRpcTor.Proofs.TextLen.text_len_rust
 #print axioms AnonRpcTor.Proofs.TextLen.text_len_spec
 #print axioms AnonRpcTor.Circuit.send_on_eq
 #print axioms AnonRpcTor.Circuit.send_on_mixed
@@ -650,7 +650,6 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.X86.Proofs.FlowWeighted.u64_rejection_inclusive_spec
 #print axioms AnonRpcTor.X86.Proofs.FenwickNew.new_spec
 #print axioms AnonRpcTor.X86.Proofs.TextLen.controls_spec
-#print axioms AnonRpcTor.X86.Proofs.TextLen.text_len_rust
 #print axioms AnonRpcTor.X86.Proofs.TextLen.text_len_spec
 #print axioms AnonRpcTor.X86.Circuit.send_on_eq
 #print axioms AnonRpcTor.X86.Circuit.send_on_mixed
@@ -909,7 +908,6 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Armv7.Proofs.FlowWeighted.u64_rejection_inclusive_spec
 #print axioms AnonRpcTor.Armv7.Proofs.FenwickNew.new_spec
 #print axioms AnonRpcTor.Armv7.Proofs.TextLen.controls_spec
-#print axioms AnonRpcTor.Armv7.Proofs.TextLen.text_len_rust
 #print axioms AnonRpcTor.Armv7.Proofs.TextLen.text_len_spec
 #print axioms AnonRpcTor.Armv7.Circuit.send_on_eq
 #print axioms AnonRpcTor.Armv7.Circuit.send_on_mixed
@@ -1168,7 +1166,6 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.I686.Proofs.FlowWeighted.u64_rejection_inclusive_spec
 #print axioms AnonRpcTor.I686.Proofs.FenwickNew.new_spec
 #print axioms AnonRpcTor.I686.Proofs.TextLen.controls_spec
-#print axioms AnonRpcTor.I686.Proofs.TextLen.text_len_rust
 #print axioms AnonRpcTor.I686.Proofs.TextLen.text_len_spec
 #print axioms AnonRpcTor.I686.Circuit.send_on_eq
 #print axioms AnonRpcTor.I686.Circuit.send_on_mixed
@@ -1427,7 +1424,6 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Wasm32.Proofs.FlowWeighted.u64_rejection_inclusive_spec
 #print axioms AnonRpcTor.Wasm32.Proofs.FenwickNew.new_spec
 #print axioms AnonRpcTor.Wasm32.Proofs.TextLen.controls_spec
-#print axioms AnonRpcTor.Wasm32.Proofs.TextLen.text_len_rust
 #print axioms AnonRpcTor.Wasm32.Proofs.TextLen.text_len_spec
 #print axioms AnonRpcTor.Wasm32.Circuit.send_on_eq
 #print axioms AnonRpcTor.Wasm32.Circuit.send_on_mixed
@@ -2047,3 +2043,23 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Wasm32.Proofs.FlowRejection.rejection_loop_words
 #print axioms AnonRpcTor.Wasm32.Proofs.FlowRejection.u64_rejection_inclusive_words
 #print axioms AnonRpcTor.Wasm32.Proofs.FlowRejection.weighted_index_words
+#print axioms AnonRpcTor.Proofs.HsXor.xor_into_wp
+#print axioms AnonRpcTor.Proofs.HsXor.xor_into_spec
+#print axioms AnonRpcTor.X86.Proofs.HsXor.xor_into_wp
+#print axioms AnonRpcTor.X86.Proofs.HsXor.xor_into_spec
+#print axioms AnonRpcTor.Armv7.Proofs.HsXor.xor_into_wp
+#print axioms AnonRpcTor.Armv7.Proofs.HsXor.xor_into_spec
+#print axioms AnonRpcTor.I686.Proofs.HsXor.xor_into_wp
+#print axioms AnonRpcTor.I686.Proofs.HsXor.xor_into_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.HsXor.xor_into_wp
+#print axioms AnonRpcTor.Wasm32.Proofs.HsXor.xor_into_spec
+#print axioms AnonRpcTor.Proofs.HsSha3.xor_into
+#print axioms AnonRpcTor.X86.Proofs.HsSha3.xor_into
+#print axioms AnonRpcTor.Armv7.Proofs.HsSha3.xor_into
+#print axioms AnonRpcTor.I686.Proofs.HsSha3.xor_into
+#print axioms AnonRpcTor.Wasm32.Proofs.HsSha3.xor_into
+#print axioms AnonRpcTor.Proofs.TextLen.text_len_loop_spec
+#print axioms AnonRpcTor.X86.Proofs.TextLen.text_len_loop_spec
+#print axioms AnonRpcTor.Armv7.Proofs.TextLen.text_len_loop_spec
+#print axioms AnonRpcTor.I686.Proofs.TextLen.text_len_loop_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.TextLen.text_len_loop_spec

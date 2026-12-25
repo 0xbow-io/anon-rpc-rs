@@ -146,7 +146,7 @@ readonly CHARON_ARGS=(--exclude '{impl core::fmt::Debug for _}' --exclude crate:
   --opaque rsa_verify --opaque sha2_hmac --opaque x25519 --opaque keccak_kmac --opaque ct_wipe
   --opaque ct_base64 --opaque x509_verify --opaque tls_client --opaque curve25519
   --opaque ecc_field --opaque inflate_decoder --opaque zstd_decoder
-  --opaque crate::onion::crypt::xor_into --opaque crate::dir::lex::newline_from
+  --opaque crate::dir::lex::newline_from
   --opaque crate::dir::consensus::has_whitespace
   --opaque crate::dir::consensus::trim_whitespace_start
   --opaque crate::dir::consensus::router_lines --opaque crate::dir::authority::v3idents
@@ -154,7 +154,7 @@ readonly CHARON_ARGS=(--exclude '{impl core::fmt::Debug for _}' --exclude crate:
   --opaque crate::target::is_hostname --opaque crate::onion::rules::object_base64
   --opaque crate::onion::inner::names_distinct --opaque crate::onion::desc::base64_unpadded
   --opaque crate::onion::address::base32_values --opaque crate::onion::address::last_dot
-  --include crate::rng::RetriesExhausted --opaque crate::dirclient::text_len
+  --include crate::rng::RetriesExhausted
   --include x509_verify::reader::Element --opaque 'core::array::{impl core::fmt::Debug for _}'
   --opaque 'core::fmt::num::{impl core::fmt::Debug for _}' --opaque crate::onion::ntor::hs_mac
   --opaque crate::handshake::macs_equal --opaque crate::dir::args::insert_at)
@@ -233,7 +233,7 @@ readonly EXTERNAL_FUNS=(Array.Insts.CoreCmpPartialOrdArray.ge
   core.num.I64.div_euclid core.num.I64.rem_euclid core.num.U128.saturating_mul
   core.num.U32.count_ones core.num.U32.saturating_div core.num.U32.saturating_mul
   core.num.U64.from_ne_bytes core.num.U64.ilog2 core.num.U64.saturating_mul
-  core.num.U64.wrapping_neg core.num.U8.abs_diff core.num.U8.is_ascii_alphanumeric
+  core.num.U64.trailing_zeros core.num.U64.wrapping_neg core.num.U8.abs_diff core.num.U8.is_ascii_alphanumeric
   core.num.U8.is_ascii_digit core.num.Usize.ilog2 core.num.Usize.wrapping_neg
   core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.get
   core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_mut
@@ -291,7 +291,7 @@ readonly EXTERNAL_FUNS=(Array.Insts.CoreCmpPartialOrdArray.ge
   ct_choice.choice.Choice.to_bool ct_choice.traits.CtEq.ct_eq.default
   ct_wipe.wipe.Wipe.Blanket.wipe dir.args.base64_standard dir.args.base64_unpadded
   dir.args.insert_at dir.authority.v3idents dir.consensus.has_whitespace dir.consensus.router_lines
-  dir.consensus.trim_whitespace_start dir.lex.newline_from dirclient.text_len
+  dir.consensus.trim_whitespace_start dir.lex.newline_from
   ecc_25519.edwards.EdwardsPoint.compress ecc_25519.edwards.EdwardsPoint.decompress
   ecc_25519.edwards.EdwardsPoint.mul ecc_25519.field.FieldElement.invert
   ecc_25519.field.FieldElement.is_zero ecc_25519.field.radix51.FieldElement.ONE
@@ -305,7 +305,7 @@ readonly EXTERNAL_FUNS=(Array.Insts.CoreCmpPartialOrdArray.ge
   keccak_kmac.fips202.Shake256.update keccak_kmac.permutation.keccak_f1600
   keccak_kmac.sponge.Domain.SHA3 keccak_kmac.sponge.Domain.byte
   keccak_kmac.sponge.Squeezing.squeeze onion.address.base32_values onion.address.last_dot
-  onion.crypt.xor_into onion.desc.base64_unpadded onion.inner.names_distinct onion.ntor.hs_mac
+  onion.desc.base64_unpadded onion.inner.names_distinct onion.ntor.hs_mac
   onion.rules.object_base64 rng.Drbg.array rng.Drbg.fill_padding
   rsa_verify.public_key.PublicKey.new rsa_verify.verify.verify_pkcs1v15_unprefixed
   sha1.Sha1.Insts.CoreCloneClone.clone sha1.Sha1.finalize sha1.Sha1.update sha1.sha1

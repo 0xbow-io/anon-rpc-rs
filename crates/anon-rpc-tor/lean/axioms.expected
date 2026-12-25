@@ -1,4 +1,4 @@
-axiom-audit: 48288 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 48603 declarations, none beyond propext, Classical.choice, Quot.sound
 'AnonRpcTor.Proofs.u8_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u16_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u32_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -166,7 +166,6 @@ axiom-audit: 48288 declarations, none beyond propext, Classical.choice, Quot.sou
 'AnonRpcTor.Proofs.FlowWeighted.u64_rejection_inclusive_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.FenwickNew.new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.TextLen.controls_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
-'AnonRpcTor.Proofs.TextLen.text_len_rust' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.TextLen.text_len_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Circuit.send_on_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Circuit.send_on_mixed' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -474,7 +473,6 @@ axiom-audit: 48288 declarations, none beyond propext, Classical.choice, Quot.sou
 'AnonRpcTor.X86.Proofs.FlowWeighted.u64_rejection_inclusive_spec' depends on axioms: [propext,
 'AnonRpcTor.X86.Proofs.FenwickNew.new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.X86.Proofs.TextLen.controls_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
-'AnonRpcTor.X86.Proofs.TextLen.text_len_rust' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.X86.Proofs.TextLen.text_len_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.X86.Circuit.send_on_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.X86.Circuit.send_on_mixed' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -733,7 +731,6 @@ axiom-audit: 48288 declarations, none beyond propext, Classical.choice, Quot.sou
 'AnonRpcTor.Armv7.Proofs.FlowWeighted.u64_rejection_inclusive_spec' depends on axioms: [propext,
 'AnonRpcTor.Armv7.Proofs.FenwickNew.new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Armv7.Proofs.TextLen.controls_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
-'AnonRpcTor.Armv7.Proofs.TextLen.text_len_rust' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Armv7.Proofs.TextLen.text_len_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Armv7.Circuit.send_on_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Armv7.Circuit.send_on_mixed' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -992,7 +989,6 @@ axiom-audit: 48288 declarations, none beyond propext, Classical.choice, Quot.sou
 'AnonRpcTor.I686.Proofs.FlowWeighted.u64_rejection_inclusive_spec' depends on axioms: [propext,
 'AnonRpcTor.I686.Proofs.FenwickNew.new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.I686.Proofs.TextLen.controls_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
-'AnonRpcTor.I686.Proofs.TextLen.text_len_rust' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.I686.Proofs.TextLen.text_len_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.I686.Circuit.send_on_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.I686.Circuit.send_on_mixed' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -1251,7 +1247,6 @@ axiom-audit: 48288 declarations, none beyond propext, Classical.choice, Quot.sou
 'AnonRpcTor.Wasm32.Proofs.FlowWeighted.u64_rejection_inclusive_spec' depends on axioms: [propext,
 'AnonRpcTor.Wasm32.Proofs.FenwickNew.new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Wasm32.Proofs.TextLen.controls_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
-'AnonRpcTor.Wasm32.Proofs.TextLen.text_len_rust' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Wasm32.Proofs.TextLen.text_len_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Wasm32.Circuit.send_on_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Wasm32.Circuit.send_on_mixed' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -1871,3 +1866,23 @@ axiom-audit: 48288 declarations, none beyond propext, Classical.choice, Quot.sou
 'AnonRpcTor.Wasm32.Proofs.FlowRejection.rejection_loop_words' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Wasm32.Proofs.FlowRejection.u64_rejection_inclusive_words' depends on axioms: [propext,
 'AnonRpcTor.Wasm32.Proofs.FlowRejection.weighted_index_words' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.HsXor.xor_into_wp' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.HsXor.xor_into_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.X86.Proofs.HsXor.xor_into_wp' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.X86.Proofs.HsXor.xor_into_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Armv7.Proofs.HsXor.xor_into_wp' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Armv7.Proofs.HsXor.xor_into_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.I686.Proofs.HsXor.xor_into_wp' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.I686.Proofs.HsXor.xor_into_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Wasm32.Proofs.HsXor.xor_into_wp' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Wasm32.Proofs.HsXor.xor_into_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.HsSha3.xor_into' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.X86.Proofs.HsSha3.xor_into' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Armv7.Proofs.HsSha3.xor_into' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.I686.Proofs.HsSha3.xor_into' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Wasm32.Proofs.HsSha3.xor_into' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.TextLen.text_len_loop_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.X86.Proofs.TextLen.text_len_loop_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Armv7.Proofs.TextLen.text_len_loop_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.I686.Proofs.TextLen.text_len_loop_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Wasm32.Proofs.TextLen.text_len_loop_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
