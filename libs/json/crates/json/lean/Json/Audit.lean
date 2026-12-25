@@ -15,6 +15,7 @@ import Json.Proofs.Members
 import Json.Proofs.Derived
 import Json.Proofs.ValueAccept
 import Json.Proofs.NumberComplete
+import Json.Proofs.ValueExample
 
 open Lean Elab Command
 
@@ -123,3 +124,15 @@ elab "#audit_axioms" : command => do
 #print axioms json.Denotes.decodable
 #print axioms json.value_from_slice_accepts
 #print axioms json.read.text_number_complete
+#print axioms json.read.text_string_complete
+#print axioms json.read.start_scalar_complete
+#print axioms json.read.start_open_complete
+#print axioms json.read.attach_complete
+#print axioms json.read.pass
+#print axioms json.read.steps
+#print axioms json.read.decode_floats_complete
+#print axioms json.read.value_decode_complete
+#print axioms json.read.value_from_slice_complete
+#print axioms json.value_from_slice_iff
+#print axioms json.value_from_slice_denotes
+#print axioms json.example_from_slice

@@ -1,4 +1,4 @@
-axiom-audit: 5538 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 6275 declarations, none beyond propext, Classical.choice, Quot.sound
 'json.stack.default_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'json.stack.is_full_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'json.stack.push_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -80,3 +80,15 @@ axiom-audit: 5538 declarations, none beyond propext, Classical.choice, Quot.soun
 'json.Denotes.decodable' depends on axioms: [propext, Classical.choice, Quot.sound]
 'json.value_from_slice_accepts' depends on axioms: [propext, Classical.choice, Quot.sound]
 'json.read.text_number_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.read.text_string_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.read.start_scalar_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.read.start_open_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.read.attach_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.read.pass' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.read.steps' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.read.decode_floats_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.read.value_decode_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.read.value_from_slice_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.value_from_slice_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.value_from_slice_denotes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.example_from_slice' depends on axioms: [propext, Classical.choice, Quot.sound]
