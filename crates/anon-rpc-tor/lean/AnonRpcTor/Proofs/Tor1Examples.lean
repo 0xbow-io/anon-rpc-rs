@@ -1,8 +1,17 @@
 /-
 The relay cell theorems' premises hold of real states: for each top-level theorem, a client or a
 layer built by the crate's own constructors meets its premises and the call reaches `ok`, with
-`Ok` for `encrypt`. The constructors need the CPU's AES instructions (`cpuHasAes`), the hardware
-fact the counter-mode engine's model reads; the onion-service layer's also need `HsSha3.XorInto`.
+`Ok` for `encrypt`. The onion-service layer's examples also take the named premise
+`HsSha3.XorInto`.
+
+Every example takes `hcpu`: the CPU has the AES instructions (aes-gcm's opaque `cpuHasAes`). This
+build of aes-gcm (aarch64 with the `aes` target feature) has no portable or bitsliced engine:
+`Engine::detect` is the Armv8 engine alone, and its key expansion asserts
+`aes::armv8::available`. When `cpuHasAes` is false, no engine runs and both constructors panic
+(`tor1_layer_new_no_aes`, `HsSha3.hs_layer_new_no_aes`), so no client exists to call. The
+bitsliced `Portable` engine is only in the build without the target feature, which aes-gcm
+proves without the premise (`AesGcm.CtrAndroid.new128_spec`, `new256_spec`) but the crate's
+extraction does not use.
 -/
 import AnonRpcTor.Proofs.Tor1Virtual
 

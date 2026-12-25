@@ -8,7 +8,11 @@ refuses, and the deciphered octets otherwise, for any AES-256-CTR cipher that me
 `decrypt_aes_spec` instantiates `DescIface` with aes-gcm's own `Ctr15::new` and `Ctr::apply`
 theorems (`AesGcm.CtrHost`), so the keystream is AES-256-CTR (NIST SP 800-38A section 6.5,
 `Spec.OnionDesc.aesKs`). Its only premise is aes-gcm's platform hypothesis `cpuHasAes = true`,
-the premise of `AesGcm.CtrHost.new256_spec`.
+the premise of `AesGcm.CtrHost.new256_spec`. When it is false no other engine runs: this build of
+aes-gcm (aarch64 with the `aes` target feature) extracts only the Armv8 counter engine
+(`Engine::detect` is `Engine::armv8`), with no portable or bitsliced fallback for `Ctr`, so aes-gcm
+has no counter-mode theorem for that case. `ctr15_new_no_aes` proves `Ctr15::new` then panics on
+its key-expansion assertion, so `Layer::decrypt` panics wherever the MAC matches.
 -/
 import AnonRpcTor.Proofs.OnionChecksum
 import AnonRpcTor.Proofs.AuthPrims
@@ -472,5 +476,16 @@ theorem decrypt_aes_spec (hcpu : aes_gcm.cpuHasAes = true) (self : onion.desc.La
       r.map (fun v => nats v.val) = OnionDesc.decrypt OnionDesc.aesKs (nats self.blinded_key.val)
         (nats self.subcredential.val) self.revision.val (nats constant.val) (nats data.val) ⦄ :=
   decrypt_spec (aesIface hcpu) self data constant
+
+/-- Without the CPU's AES instructions, `Ctr15::new` panics: the Armv8 key expansion asserts
+`aes::armv8::available`, the opaque `cpuHasAes`, and this build has no other engine. -/
+theorem ctr15_new_no_aes (h : aes_gcm.cpuHasAes = false) (key : Std.Array Std.U8 32#usize)
+    (iv : Std.Array Std.U8 16#usize) :
+    aes_gcm.ctr.Ctr15.new key iv = fail .assertionFailure := by
+  have hq : Slice.len (Std.Array.to_slice key) = 32#usize := by
+    apply UScalar.eq_of_val_eq; rw [Slice.len_val]; simp
+  unfold aes_gcm.ctr.Ctr15.new aes_gcm.ctr.Engine.detect aes_gcm.ctr.Engine.armv8
+    aes_gcm.ctr.Engine.key_len_is_valid aes_gcm.aes.armv8.expand aes_gcm.aes.armv8.available
+  simp [lift, h, massert, AesGcm.CtrHost.r128, AesGcm.CtrHost.r256, hq]
 
 end AnonRpcTor.Proofs.OnionDesc

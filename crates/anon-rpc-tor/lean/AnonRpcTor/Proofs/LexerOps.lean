@@ -7,6 +7,8 @@ reads follow the model:
 - `take_line_spec`: `take_line` returns `peekLine`'s line and advances past it.
 - `object_spec`: `object` returns `objectAt`'s label and data and advances past its END line.
 Every string the reads return is an infix of the text.
+`asciiBounded_of_from_utf8` discharges the premise: a `str` that `str::from_utf8` accepted meets
+it (`asciiBounded_of_valid` for any `str` whose octets are UTF-8).
 -/
 import AnonRpcTor.Proofs.Lex
 import AnonRpcTor.Spec.LexerOps
@@ -984,5 +986,133 @@ text, and moves past its END line; it refuses with `objectAt`'s error. -/
               rw [if_neg hel]
               rw [bind_ok]; dsimp only; rw [bind_ok, if_pos (by simp [hvv]), WP.spec_ok]
               exact ⟨ht3', hinv3, hpos3, rfl⟩
+
+/-! `str::from_utf8`'s `Ok` meets `asciiBounded`. -/
+
+/-- A continuation octet. -/
+private def cont (y : Nat) : Prop := 0x80 ≤ y ∧ y < 0xC0
+
+/-- The octets of one UTF-8 character: one ASCII octet, or a lead octet from 0xC0 and octets
+from 0x80. -/
+private def Blk (e : List Nat) : Prop :=
+  (∃ n, e = [n] ∧ n < 0x80) ∨ (∃ a rest, e = a :: rest ∧ 0xC0 ≤ a ∧ ∀ x ∈ rest, 0x80 ≤ x)
+
+private theorem or_ge (x : UInt8) (k : UInt8) : k.toNat ≤ (x ||| k).toNat := by
+  rw [UInt8.toNat_or]; exact Nat.right_le_or
+
+private theorem blk_char (c : Char) : Blk ((String.utf8EncodeChar c).map UInt8.toNat) := by
+  rcases c.utf8Size_eq with hc | hc | hc | hc
+  · left
+    refine ⟨_, by rw [String.utf8EncodeChar_eq_singleton hc]; rfl, ?_⟩
+    have h1 := Char.utf8Size_eq_one_iff.mp hc
+    have : c.val.toNat ≤ 127 := by simpa [UInt32.le_iff_toNat_le] using h1
+    simp only [UInt32.toNat_toUInt8]
+    omega
+  · right
+    rw [String.utf8EncodeChar_eq_cons_cons hc]
+    refine ⟨_, _, rfl, or_ge _ 0xc0, ?_⟩
+    intro x hx
+    simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hx
+    subst hx; exact or_ge _ 0x80
+  · right
+    rw [String.utf8EncodeChar_eq_cons_cons_cons hc]
+    refine ⟨_, _, rfl, le_trans (by decide) (or_ge _ 0xe0), ?_⟩
+    intro x hx
+    simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl <;> exact or_ge _ 0x80
+  · right
+    rw [String.utf8EncodeChar_eq_cons_cons_cons_cons hc]
+    refine ⟨_, _, rfl, le_trans (by decide) (or_ge _ 0xf0), ?_⟩
+    intro x hx
+    simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl | rfl <;> exact or_ge _ 0x80
+
+/-- No continuation octet follows an ASCII octet, and the first octet is no continuation. -/
+private def Good (L : List Nat) : Prop :=
+  (∀ i x y, L[i]? = some x → L[i + 1]? = some y → x < 0x80 → ¬ cont y) ∧
+  (∀ y, L[0]? = some y → ¬ cont y)
+
+private theorem good_nil : Good [] := ⟨by simp, by simp⟩
+
+private theorem good_append (e L : List Nat) (he : Blk e) (hL : Good L) : Good (e ++ L) := by
+  obtain ⟨hS, hH⟩ := hL
+  rcases he with ⟨n, rfl, hn⟩ | ⟨a, rest, rfl, ha, hr⟩
+  · refine ⟨?_, ?_⟩
+    · intro i x y hx hy hlt
+      cases i with
+      | zero =>
+        simp only [List.singleton_append, List.getElem?_cons_succ] at hy
+        exact hH y hy
+      | succ j =>
+        simp only [List.singleton_append, List.getElem?_cons_succ] at hx hy
+        exact hS j x y hx hy hlt
+    · intro y hy
+      simp only [List.singleton_append, List.getElem?_cons_zero, Option.some.injEq] at hy
+      subst hy; unfold cont; omega
+  · refine ⟨?_, ?_⟩
+    · intro i x y hx hy hlt
+      by_cases hi : i + 1 < (a :: rest).length
+      · exfalso
+        rw [List.getElem?_append_left (by omega)] at hx
+        cases i with
+        | zero =>
+          simp only [List.getElem?_cons_zero, Option.some.injEq] at hx
+          omega
+        | succ j =>
+          simp only [List.getElem?_cons_succ] at hx
+          have := hr x (List.mem_of_getElem? hx)
+          omega
+      · by_cases hi2 : i + 1 = (a :: rest).length
+        · rw [List.getElem?_append_right (by omega), hi2, Nat.sub_self] at hy
+          exact hH y hy
+        · rw [List.getElem?_append_right (by omega)] at hx hy
+          have : i + 1 - (a :: rest).length = i - (a :: rest).length + 1 := by omega
+          rw [this] at hy
+          exact hS _ x y hx hy hlt
+    · intro y hy
+      simp only [List.cons_append, List.getElem?_cons_zero, Option.some.injEq] at hy
+      subst hy; unfold cont; omega
+
+private theorem good_flat (m : List Char) :
+    Good (m.flatMap fun c => (String.utf8EncodeChar c).map UInt8.toNat) := by
+  induction m with
+  | nil => exact good_nil
+  | cons c m ih =>
+    rw [List.flatMap_cons]
+    exact good_append _ _ (blk_char c) ih
+
+private theorem asciiBounded_of_good (L : List Nat) (h : Good L) : asciiBounded L := by
+  intro i hi hx
+  have h1 : L[i]? = some L[i]! := by
+    rw [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]; rfl
+  have h2 : L[i + 1]? = some L[i + 1]! := by
+    rw [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hi]; rfl
+  exact h.1 i _ _ h1 h2 hx
+
+/-- A `str` whose octets are UTF-8 meets `asciiBounded`. -/
+theorem asciiBounded_of_valid (t : Str) (h : (strBytes t).IsValidUTF8) :
+    asciiBounded (nats (sv t)) := by
+  obtain ⟨m, hm⟩ := h
+  have hl : (sv t).map (fun b => UInt8.ofBitVec b.bv) = m.flatMap String.utf8EncodeChar := by
+    have := congrArg (fun b : ByteArray => b.data.toList) hm
+    simpa [strBytes, sv, List.utf8Encode] using this
+  have hn : nats (sv t) = m.flatMap fun c => (String.utf8EncodeChar c).map UInt8.toNat := by
+    have := congrArg (List.map UInt8.toNat) hl
+    rw [List.map_map, List.map_flatMap] at this
+    rw [← this]
+    simp [nats, Function.comp_def]
+  rw [hn]
+  exact asciiBounded_of_good _ (good_flat m)
+
+/-- `str::from_utf8`'s `Ok` meets `asciiBounded`. -/
+theorem asciiBounded_of_from_utf8 (s : Slice Std.U8) (t : Str)
+    (h : core.str.converts.from_utf8 s = ok (.Ok t)) : asciiBounded (nats (sv t)) := by
+  unfold core.str.converts.from_utf8 at h
+  split at h
+  · rename_i hv
+    simp only [ok.injEq] at h
+    cases h
+    exact asciiBounded_of_valid _ hv
+  · simp at h
 
 end AnonRpcTor.Proofs.Lexer

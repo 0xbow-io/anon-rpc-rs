@@ -11,6 +11,7 @@ import AnonRpcTor.Proofs.Octets
 import AnonRpcTor.Proofs.OnionDesc
 import AnonRpcTor.Proofs.Crypt
 import AnonRpcTor.Proofs.NtorKdf
+import AnonRpcTor.Proofs.FastFinish
 
 open Aeneas Aeneas.Std Result
 open anon_rpc_tor
@@ -202,7 +203,11 @@ theorem finish_cgo (P : Prims) (I : Tor1Iface) (self : circuit.Circuit) (reply :
   simp
 
 /-- `finish` of an ntor-v3 handshake without CGO keys a tor1 hop from the first 92 octets of the
-handshake's SHAKE-256 stream: it pushes the layer tor1's KDF split makes of them. -/
+handshake's SHAKE-256 stream: it pushes the layer tor1's KDF split makes of them.
+
+`cpuHasAes = true` is a fact of this build (aarch64 with the `aes` target feature, where
+`available` is the constant `true`); were it false, AES-CTR's `new` would fail the Armv8 key
+expansion's assert, as `Cgo.Host.prims` explains. -/
 theorem finish_ntor3_tor1 (hcpu : aes_gcm.cpuHasAes = true) (self : circuit.Circuit)
     (reply : Slice Std.U8) (client : handshake.Ntor3Client) (request : circuit.Ntor3Request)
     (st : keccak_kmac.sponge.Squeezing 136#usize) (msg : alloc.vec.Vec Std.U8) (m : List Nat)
@@ -264,7 +269,11 @@ theorem finish_ntor3_tor1 (hcpu : aes_gcm.cpuHasAes = true) (self : circuit.Circ
 
 /-- `finish` of an ntor handshake keys a tor1 hop from the handshake's 92 octets of key material,
 tor-spec's `HKDF-Expand(KEY_SEED, m_expand, 92)`: it pushes the layer tor1's KDF split makes of
-them. -/
+them.
+
+`cpuHasAes = true` is a fact of this build (aarch64 with the `aes` target feature, where
+`available` is the constant `true`); were it false, AES-CTR's `new` would fail the Armv8 key
+expansion's assert, as `Cgo.Host.prims` explains. -/
 theorem finish_ntor (hcpu : aes_gcm.cpuHasAes = true) (self : circuit.Circuit)
     (reply : Slice Std.U8) (client : handshake.NtorClient) (k : List UInt8)
     (hp : self.pending = some (.Ntor client))
@@ -312,29 +321,42 @@ theorem finish_ntor (hcpu : aes_gcm.cpuHasAes = true) (self : circuit.Circuit)
     rw [← ho]; simp [nats, Ntor.oct, Function.comp_def]
   rw [← hn]; exact hl
 
-/-- `finish` of a CREATE_FAST handshake keys a tor1 hop from the 92 octets of key material the
-handshake wrote: it pushes the layer tor1's KDF split makes of them. -/
+/-- `finish` of a CREATE_FAST handshake keys a tor1 hop from tor-spec's CREATE_FAST key material:
+when the client's finish gives the 92 octets `k`, it pushes the layer tor1's KDF split makes of
+them.
+
+`cpuHasAes = true` is a fact of this build (aarch64 with the `aes` target feature, where
+`available` is the constant `true`); were it false, AES-CTR's `new` would fail the Armv8 key
+expansion's assert, as `Cgo.Host.prims` explains. -/
 theorem finish_fast (hcpu : aes_gcm.cpuHasAes = true) (self : circuit.Circuit)
-    (reply : Slice Std.U8) (client : handshake.FastClient) (s1 : Slice Std.U8)
+    (reply : Slice Std.U8) (client : handshake.FastClient) (k : List UInt8)
     (hp : self.pending = some (.Fast client))
-    (hf : handshake.FastClient.finish client reply (Array.repeat 92#usize 0#u8).to_slice =
-      ok (.Ok (), s1))
-    (hl1 : s1.length = 92)
+    (hk : AnonRpcTor.Spec.Fast.clientFinish (Fast.oct client.entropy.val) (Fast.oct reply.val) 92 =
+      .ok k)
     (hc : Wf self.crypt) (h8 : hopsOf self.crypt < 8) (hv : self.crypt.virtual_hop = none) :
     circuit.Circuit.finish self reply ⦃ r => r.1 = .Ok (alloc.vec.Vec.new Std.U8) ∧
       r.2 = { self with crypt := r.2.crypt, pending := none } ∧
       ∃ layer : crypt.Tor1Layer, r.2.crypt.tor1.val = self.crypt.tor1.val ++ [layer] ∧
-        LayerAt layer (AnonRpcTor.Spec.Tor1.layerOf sha1Hash ctrKeystream (nats s1.val)).1 ∧
+        LayerAt layer (AnonRpcTor.Spec.Tor1.layerOf sha1Hash ctrKeystream (k.map UInt8.toNat)).1 ∧
         r.2.crypt.cgo = self.crypt.cgo ∧ r.2.crypt.cgo_hops = self.crypt.cgo_hops ∧
         r.2.crypt.virtual_hop = none ∧ Wf r.2.crypt ⦄ := by
   unfold circuit.Circuit.finish
   rw [hp]
   simp only [core.option.Option.take, uncurry_apply_pair, core.option.Option.ok_or, bind_ok,
     core.result.Result.Insts.CoreOpsTry.branch, lift, Std.Array.to_slice_mut]
-  simp only [hf, uncurry_apply_pair, bind_ok]
+  have h92 : (Std.Array.to_slice (Array.repeat 92#usize 0#u8)).length = 92 := by
+    simp only [Slice.length, Std.Array.to_slice, Std.Array.repeat_val, List.length_replicate,
+      Slice.from_val]
+    rfl
+  apply WP.spec_bind (AnonRpcTor.Proofs.Fast.finish_spec client reply _ (by rw [h92]; scalar_tac))
+  rintro ⟨r1, s1⟩ hM
+  rw [h92, hk] at hM
+  obtain ⟨hr1, hl1, ho⟩ := hM
+  subst hr1
+  simp only [uncurry_apply_pair, bind_ok]
   have hwv : ((Array.repeat 92#usize 0#u8).from_slice s1).val = s1.val := by
     unfold Std.Array.from_slice
-    rw [dite_eq_left (by simp [Slice.length] at hl1 ⊢; omega)]
+    rw [dite_eq_left (by simp [Slice.length] at hl1 h92 ⊢; omega)]
     simp [Std.Array.from_val]
   apply WP.spec_bind (tor1_layer_new_spec hcpu _)
   rintro ⟨l, _⟩ ⟨hl, _⟩
@@ -348,6 +370,8 @@ theorem finish_fast (hcpu : aes_gcm.cpuHasAes = true) (self : circuit.Circuit)
   refine ⟨trivial, trivial, l, ht, ?_, hcg, hch, hvn, hw⟩
   simp only at hl
   rw [hwv] at hl
-  exact hl
+  have hn : nats s1.val = k.map UInt8.toNat := by
+    rw [← ho]; simp [nats, Fast.oct, Function.comp_def]
+  rw [← hn]; exact hl
 
 end AnonRpcTor.Circuit

@@ -40,7 +40,9 @@ def StartOk (relay : handshake.Ntor3Key) (x : Array Std.U8 32#usize) (message ve
 theorem len32 (a : Array Std.U8 32#usize) : a.val.length = 32 := by simp
 
 /-- `Ntor3Client::start` is tor-spec's ntor-v3 client start (section 5.1.4.3). The bound on the
-onionskin is `Vec::extend_from_slice` staying within `usize`. -/
+onionskin is `Vec::extend_from_slice` staying within `usize`. `cpuHasAes = true` is the CPU having
+`FEAT_AES`; when it is false, AES-256-CTR panics (`aes256_ctr_panics`), since the aarch64 `aes`
+build compiles no portable or bitsliced CTR engine, so no theorem covers another engine. -/
 theorem start_spec (hcpu : aes_gcm.cpuHasAes = true) (relay : handshake.Ntor3Key)
     (x : Array Std.U8 32#usize) (message ver : Slice Std.U8) (onionskin : alloc.vec.Vec Std.U8)
     (hm : onionskin.val.length + 384 ≤ Usize.max) :
@@ -145,7 +147,9 @@ def Matches3S (relay : handshake.Ntor3Key) (x mac : Array Std.U8 32#usize)
   else r = (.Err .Refused, message)
 
 /-- With the client `start` returns, `finish`'s `Bx` is `EXP(B, x)` and its `X` is
-`X25519_base(x)`. -/
+`X25519_base(x)`. `cpuHasAes = true` is the CPU having
+`FEAT_AES`; when it is false, AES-256-CTR panics (`aes256_ctr_panics`), since the aarch64 `aes`
+build compiles no portable or bitsliced CTR engine, so no theorem covers another engine. -/
 theorem finish_after_start (hcpu : aes_gcm.cpuHasAes = true) (relay : handshake.Ntor3Key)
     (x : Array Std.U8 32#usize) (msg ver : Slice Std.U8) (onionskin : alloc.vec.Vec Std.U8)
     (hm : onionskin.val.length + 384 ≤ Usize.max) (c : handshake.Ntor3Client)

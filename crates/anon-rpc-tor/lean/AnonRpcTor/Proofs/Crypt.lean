@@ -371,6 +371,16 @@ theorem fill_u8_bind {α : Type} (s : Slice Std.U8) (v : Std.U8) (r : Result α)
     (do let _ ← core.slice.Slice.fill core.clone.CloneU8 s v; r) = r := by
   simp [fill_u8_eq]
 
+/-- `Tor1Layer::new` splits the key material as tor-spec's key derivation says and starts each
+direction's running SHA-1 from its seed and its AES-128-CTR from its key (`Tor1.layerOf`).
+
+`hcpu`: the CPU has the AES instructions (aes-gcm's opaque `cpuHasAes`). This build of aes-gcm
+(aarch64 with the `aes` target feature) has no portable or bitsliced engine: `Engine::detect`
+is the Armv8 engine alone, and its key expansion asserts `aes::armv8::available`. When
+`cpuHasAes` is false, nothing runs and `new` panics (`tor1_layer_new_no_aes`). The bitsliced `Portable` engine is
+only in the build without the target feature, where `detect` asks `aes::Backend::detect`; aes-gcm
+proves that build without the premise (`AesGcm.CtrAndroid.new128_spec`, `new256_spec`), but the
+crate's extraction does not use it. -/
 theorem tor1_layer_new_spec (hcpu : aes_gcm.cpuHasAes = true) (material : Std.Array Std.U8 92#usize) :
     crypt.Tor1Layer.new material ⦃ r =>
       LayerAt r.1 (Tor1.layerOf sha1Hash ctrKeystream (nats material.val)).1 ∧
@@ -387,6 +397,34 @@ theorem tor1_layer_new_spec (hcpu : aes_gcm.cpuHasAes = true) (material : Std.Ar
   simp only [WP.spec_ok]
   simp [LayerAt, Tor1.layerOf, Tor1.sha1Len, Tor1.keyLen, List.map_take, List.map_drop] at hd hd1 ⊢
   exact ⟨hd, hd1⟩
+
+theorem ctr11_new_no_aes (h : aes_gcm.cpuHasAes = false) (key iv : Std.Array Std.U8 16#usize) :
+    aes_gcm.ctr.Ctr11.new key iv = fail .assertionFailure := by
+  have hq : Slice.len (Std.Array.to_slice key) = 16#usize := by
+    apply UScalar.eq_of_val_eq; rw [Slice.len_val]; simp
+  unfold aes_gcm.ctr.Ctr11.new aes_gcm.ctr.Engine.detect aes_gcm.ctr.Engine.armv8
+    aes_gcm.ctr.Engine.key_len_is_valid aes_gcm.aes.armv8.expand aes_gcm.aes.armv8.available
+  simp [lift, h, massert, AesGcm.CtrHost.r128, AesGcm.CtrHost.r256, hq]
+
+theorem direction_new_no_aes (h : aes_gcm.cpuHasAes = false) (seed : Slice Std.U8)
+    (key : Std.Array Std.U8 16#usize) :
+    crypt.Direction.new seed key = fail .assertionFailure := by
+  obtain ⟨h0, e0, hA0⟩ := exists_ok_of_spec Sha1.new_spec
+  obtain ⟨h1, e1, -⟩ := exists_ok_of_spec (Sha1.update_spec [] h0 seed hA0)
+  unfold crypt.Direction.new
+  simp [e0, e1, ctr11_new_no_aes h]
+
+/-- Without the CPU's AES instructions, `Tor1Layer::new` panics: no engine runs. This build of
+aes-gcm (aarch64 with the `aes` target feature) has only the Armv8 engine, whose key expansion
+asserts `aes::armv8::available`, which the model reads as the opaque `cpuHasAes`. -/
+theorem tor1_layer_new_no_aes (h : aes_gcm.cpuHasAes = false) (material : Std.Array Std.U8 92#usize) :
+    crypt.Tor1Layer.new material = fail .assertionFailure := by
+  have hl : material.val.length = 92 := by simp
+  unfold crypt.Tor1Layer.new
+  simp [lift, Std.Array.to_slice, sha1.DIGEST_LEN, crypt.TOR1_KEY_LEN, core.slice.Slice.split_at,
+    core.slice.Slice.copy_from_slice, Std.Array.to_slice_mut, Std.Array.from_slice, Slice.len, hl,
+    fill_u8_bind, core.slice.Slice.get, core.slice.index.SliceIndexRangeToUsizeSlice.get, List.take_take,
+    direction_new_no_aes h]
 
 theorem sha1Hash_length (m : List Nat) : (sha1Hash m).length = 20 := by
   simp [sha1Hash, Sha1.SpecBytes.digest, List.length_flatMap, Sha1.beBytes_len]

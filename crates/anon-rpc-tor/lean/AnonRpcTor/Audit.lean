@@ -23,9 +23,13 @@ import AnonRpcTor.Proofs.Channel
 import AnonRpcTor.Proofs.ChannelSpec
 import AnonRpcTor.Proofs.Circuit
 import AnonRpcTor.Proofs.Crypt
+import AnonRpcTor.Proofs.DirArgs
+import AnonRpcTor.Proofs.DirCertDigest
 import AnonRpcTor.Proofs.DirClient
 import AnonRpcTor.Proofs.DirExamples
+import AnonRpcTor.Proofs.DirKas
 import AnonRpcTor.Proofs.DirLexFrame
+import AnonRpcTor.Proofs.DirLexItem
 import AnonRpcTor.Proofs.DirMicrodesc
 import AnonRpcTor.Proofs.DirMicrodescParse
 import AnonRpcTor.Proofs.DirParse
@@ -35,8 +39,11 @@ import AnonRpcTor.Proofs.Fast
 import AnonRpcTor.Proofs.FastFinish
 import AnonRpcTor.Proofs.Fenwick
 import AnonRpcTor.Proofs.FlowFenwickNew
+import AnonRpcTor.Proofs.FlowHead
 import AnonRpcTor.Proofs.FlowTextLen
+import AnonRpcTor.Proofs.FlowVegas
 import AnonRpcTor.Proofs.FlowWeighted
+import AnonRpcTor.Proofs.FlowWindow
 import AnonRpcTor.Proofs.HsLayer
 import AnonRpcTor.Proofs.HsLayerSha3
 import AnonRpcTor.Proofs.HsLayerSponge
@@ -57,6 +64,8 @@ import AnonRpcTor.Proofs.OnionCertified
 import AnonRpcTor.Proofs.OnionChecksum
 import AnonRpcTor.Proofs.OnionDesc
 import AnonRpcTor.Proofs.OnionDescSpec
+import AnonRpcTor.Proofs.OnionNetdocItems
+import AnonRpcTor.Proofs.OnionNetdocLeaf
 import AnonRpcTor.Proofs.OnionOuter
 import AnonRpcTor.Proofs.Relay
 import AnonRpcTor.Proofs.Tor1Client
@@ -72,11 +81,14 @@ import AnonRpcTor.Spec.Cell
 import AnonRpcTor.Spec.Cert
 import AnonRpcTor.Spec.Cgo
 import AnonRpcTor.Spec.Crypt
+import AnonRpcTor.Spec.DirArgs
 import AnonRpcTor.Spec.DirClient
 import AnonRpcTor.Spec.DirParse
 import AnonRpcTor.Spec.DirVerify
 import AnonRpcTor.Spec.Fast
 import AnonRpcTor.Spec.Fenwick
+import AnonRpcTor.Spec.FlowVegas
+import AnonRpcTor.Spec.FlowWindow
 import AnonRpcTor.Spec.Hex
 import AnonRpcTor.Spec.HsLayer
 import AnonRpcTor.Spec.HsNtor
@@ -88,6 +100,7 @@ import AnonRpcTor.Spec.Ntor3
 import AnonRpcTor.Spec.Octets
 import AnonRpcTor.Spec.OnionAddress
 import AnonRpcTor.Spec.OnionDesc
+import AnonRpcTor.Spec.OnionNetdoc
 import AnonRpcTor.Spec.Params
 import AnonRpcTor.Spec.Relay
 import AnonRpcTor.Spec.State
@@ -326,3 +339,77 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Proofs.Dir.consensus_parse_in
 #print axioms AnonRpcTor.Proofs.Ntor3.start_spec
 #print axioms AnonRpcTor.Proofs.Ntor3.finish_after_start
+#print axioms AnonRpcTor.Proofs.Head.read_head_spec
+#print axioms AnonRpcTor.Proofs.Head.parse_head_spec
+#print axioms AnonRpcTor.Proofs.Head.status_line_spec
+#print axioms AnonRpcTor.Proofs.Head.header_spec
+#print axioms AnonRpcTor.Proofs.Head.line_spec
+#print axioms AnonRpcTor.Proofs.Head.fields_loop_spec
+#print axioms AnonRpcTor.Proofs.Head.fields_spec
+#print axioms AnonRpcTor.Proofs.Head.trimmed_len_spec
+#print axioms AnonRpcTor.Proofs.Head.version_any
+#print axioms AnonRpcTor.Proofs.Head.version_prefix_any
+#print axioms AnonRpcTor.Spec.FlowWindow.circuit_put_bound
+#print axioms AnonRpcTor.Proofs.FlowWindow.take_spec
+#print axioms AnonRpcTor.Proofs.FlowWindow.put_spec
+#print axioms AnonRpcTor.Proofs.FlowWindow.should_record_tag_spec
+#print axioms AnonRpcTor.Proofs.FlowWindow.recv_data_received_spec
+#print axioms AnonRpcTor.Proofs.FlowWindow.recv_cells_spec
+#print axioms AnonRpcTor.Proofs.FlowWindow.send_circuit_spec
+#print axioms AnonRpcTor.Proofs.FlowWindow.send_stream_spec
+#print axioms AnonRpcTor.Proofs.FlowWindow.recv_circuit_spec
+#print axioms AnonRpcTor.Proofs.FlowWindow.recv_stream_spec
+#print axioms AnonRpcTor.Proofs.FlowWindow.data_sent_spec
+#print axioms AnonRpcTor.Proofs.FlowWindow.sendme_received_spec
+#print axioms AnonRpcTor.Proofs.FlowWindow.data_received_spec
+#print axioms AnonRpcTor.Proofs.FlowWindow.validate_spec
+#print axioms AnonRpcTor.Proofs.FlowWindow.record_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.increase_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.decrease_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.update_rate_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.sendme_per_cwnd_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.ss_inc_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.eval_fullness_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.can_send_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.is_next_cell_sendme_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.data_sent_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.data_received_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.release_acked_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.steady_step_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.slow_start_pair_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.slow_start_step_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.reset_counters_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.note_channel_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.update_bdp_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.update_block_spec
+#print axioms AnonRpcTor.Proofs.FlowVegas.sendme_received_spec
+#print axioms AnonRpcTor.Proofs.Dir.next_item_spec
+#print axioms AnonRpcTor.Proofs.Dir.peek_keyword_spec
+#print axioms AnonRpcTor.Proofs.Dir.text_since_spec
+#print axioms AnonRpcTor.Proofs.Dir.authcert_parse_signed
+#print axioms AnonRpcTor.Proofs.Dir.authcert_parse_verify_correct
+#print axioms AnonRpcTor.Proofs.Dir.parse_document_signed
+#print axioms AnonRpcTor.Proofs.Dir.next_arg_spec
+#print axioms AnonRpcTor.Proofs.Dir.args_next_ok
+#print axioms AnonRpcTor.Proofs.Dir.cnext_item_ok
+#print axioms AnonRpcTor.Proofs.Dir.router_status_r_text
+#print axioms AnonRpcTor.Proofs.Dir.consensus_parse_kas
+#print axioms AnonRpcTor.Proofs.Lexer.asciiBounded_of_valid
+#print axioms AnonRpcTor.Proofs.Lexer.asciiBounded_of_from_utf8
+#print axioms AnonRpcTor.Proofs.OnionDesc.ctr15_new_no_aes
+#print axioms AnonRpcTor.Proofs.HsSha3.ctr15_new_no_aes
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.separators_end_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.separator_from_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.keyword_ok_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.tag_ok_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.starts_with_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.object_data_ok_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.items_new_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.items_object_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.items_item_spec
+#print axioms AnonRpcTor.Proofs.OnionNetdoc.next_item_spec
+#print axioms AnonRpcTor.Proofs.Ntor3.aes256_ctr_panics
+#print axioms AnonRpcTor.Proofs.ctr11_new_no_aes
+#print axioms AnonRpcTor.Proofs.direction_new_no_aes
+#print axioms AnonRpcTor.Proofs.tor1_layer_new_no_aes
+#print axioms AnonRpcTor.Proofs.HsSha3.hs_layer_new_no_aes

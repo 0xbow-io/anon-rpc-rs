@@ -73,7 +73,13 @@ theorem externals : Externals where
 theorem encBc_eq (key : Std.Array Std.U8 16#usize) :
     Gcm.aesCiph Aes.aes128 (AesGcm.CtrHost.key128 key) = encBc (blk key) := rfl
 
-/-- The CGO primitives on a CPU with the AES instructions. -/
+/-- The CGO primitives on a CPU with the AES instructions. This package extracts the aarch64
+build with the `aes` target feature, where `aes::armv8::available` is the constant `true`, so
+every run has `cpuHasAes`; the model leaves it opaque. That build has no other engine: were
+`cpuHasAes` false, `Aes128Dec::new` and `Aes128Ctr::new` would fail the Armv8 key expansion's
+assert, so the premise stays. The run-time choice of engine, with the bitsliced `Portable` one
+where the CPU lacks the instructions, is the Android build's, and aes-gcm proves both engines
+there with no CPU premise (`AesGcm.Cgo.Android`, `AesGcm.CtrAndroid`). -/
 def prims (hcpu : aes_gcm.cpuHasAes = true) : Prims where
   EncKeyed := AesGcm.Cgo.Host.EncKeyed
   DecKeyed := AesGcm.Cgo.Host.DecKeyed

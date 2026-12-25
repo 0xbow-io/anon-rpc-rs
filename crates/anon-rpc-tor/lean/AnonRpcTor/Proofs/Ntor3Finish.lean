@@ -153,7 +153,12 @@ def ks256 (k : Array Std.U8 32#usize) : Nat → UInt8 :=
   Aead.Spec.Ctr.keystream (Aead.Spec.Gcm.aesCiph Aead.Spec.Aes.aes256 (AesGcm.CtrHost.key256 k))
     zeroIv
 
-/-- `aes256_ctr_zero_iv(key, data)` is `data` XOR AES-256-CTR keystream octets `0 ..`. -/
+/-- `aes256_ctr_zero_iv(key, data)` is `data` XOR AES-256-CTR keystream octets `0 ..`.
+The extracted build is aarch64 with the `aes` target feature, where aes-gcm's `Engine` has only
+the `Armv8` engine (`src/ctr.rs`): no portable or bitsliced CTR engine is compiled in, and
+`detect` is `Engine::armv8`. `cpuHasAes = true` is the CPU having `FEAT_AES`, which a binary built
+with that target feature presumes; when it is false, `aes::armv8::expand` fails its `assert!`
+and the call panics (`aes256_ctr_panics`), so no keystream theorem is needed for that case. -/
 @[step] theorem aes256_ctr_spec (hcpu : aes_gcm.cpuHasAes = true) (key : Array Std.U8 32#usize)
     (data : Slice Std.U8) :
     handshake.aes256_ctr_zero_iv key data ⦃ r => AesGcm.CtrMode.XorAt (ks256 key) 0 data.val r.val ⦄ := by
@@ -161,6 +166,17 @@ def ks256 (k : Array Std.U8 32#usize) : Nat → UInt8 :=
   step with AesGcm.CtrHost.new256_spec hcpu key _ as ⟨c, hc⟩
   step with AesGcm.CtrHost.apply_spec c _ _ 0 hc data as ⟨c1, d1, _hc1, hx⟩
   exact hx
+
+/-- Without `FEAT_AES`, `aes256_ctr_zero_iv` fails its assertion (a Rust panic): `aes::armv8::expand` asserts
+`available()` before it builds the key schedule. -/
+theorem aes256_ctr_panics (hcpu : aes_gcm.cpuHasAes = false) (key : Array Std.U8 32#usize)
+    (data : Slice Std.U8) :
+    handshake.aes256_ctr_zero_iv key data = fail .assertionFailure := by
+  simp [handshake.aes256_ctr_zero_iv, aes_gcm.ctr.Ctr15.new, aes_gcm.ctr.Engine.detect,
+    aes_gcm.ctr.Engine.armv8, aes_gcm.ctr.Engine.key_len_is_valid, aes_gcm.aes.armv8.expand,
+    aes_gcm.aes.armv8.available, hcpu, aes_gcm.ctr.AES128_ROUND_KEYS,
+    aes_gcm.ctr.AES256_ROUND_KEYS, lift, massert]
+  split <;> simp [bind_ok, bind_fail]
 
 @[step] theorem extend_spec (v : alloc.vec.Vec Std.U8) (s : Slice Std.U8)
     (h : v.val.length + s.val.length ≤ Usize.max) :
@@ -190,7 +206,9 @@ def FinalKeys (r : keccak_kmac.sponge.Squeezing 136#usize × alloc.vec.Vec Std.U
       ∃ dec, r.2.val = message ++ dec ∧ AesGcm.CtrMode.XorAt (ks256 k2) 0 enc dec
 
 /-- `final_keys` reads `ENC_K2` from `KDF(NTOR_KEY_SEED, t_final)`, decrypts `ENCRYPTED_MSG` with
-AES-256-CTR under it onto the end of `message`, and returns the reader past `ENC_K2`. -/
+AES-256-CTR under it onto the end of `message`, and returns the reader past `ENC_K2`. `cpuHasAes = true` is the CPU having
+`FEAT_AES`; when it is false, AES-256-CTR panics (`aes256_ctr_panics`), since the aarch64 `aes`
+build compiles no portable or bitsliced CTR engine, so no theorem covers another engine. -/
 theorem final_keys_spec (hcpu : aes_gcm.cpuHasAes = true) (seed : Array Std.U8 32#usize)
     (enc : Slice Std.U8) (message : alloc.vec.Vec Std.U8)
     (hm : message.val.length + enc.val.length ≤ Usize.max) :
@@ -276,7 +294,9 @@ def Matches3 (self : handshake.Ntor3Client) (ver reply : Slice Std.U8)
 /-- `Ntor3Client::finish` is tor-spec's ntor v3 client (section 5.1.4.3): `Ok` exactly when
 `AUTH` checks and both shared secrets are contributory, and then `final_keys` of
 `NTOR_KEY_SEED`; otherwise the refusal, `message` untouched. The bound on `message` is
-`Vec::extend_from_slice` staying within `usize`. -/
+`Vec::extend_from_slice` staying within `usize`. `cpuHasAes = true` is the CPU having
+`FEAT_AES`; when it is false, AES-256-CTR panics (`aes256_ctr_panics`), since the aarch64 `aes`
+build compiles no portable or bitsliced CTR engine, so no theorem covers another engine. -/
 theorem finish_spec (hcpu : aes_gcm.cpuHasAes = true) (self : handshake.Ntor3Client)
     (reply ver : Slice Std.U8) (message : alloc.vec.Vec Std.U8)
     (hm : message.val.length + 256 ≤ Usize.max) :
