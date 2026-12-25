@@ -97,6 +97,20 @@ Until the version is known, `inbox` buffers the server's records. An empty hands
 
 `TlsClientFloor.shipped` doesn't cover a `Client` from `Client::with_tls12`. `TlsClient.EncodeP.dual_encode_spec` proves that its two-version hello is the specification's encoding of `dualHelloOf`, the TLS 1.3 hello with the TLS 1.2 suites, `TLS_EMPTY_RENEGOTIATION_INFO_SCSV`, version 0x0303, `ec_point_formats` and `extended_master_secret` added. The choice of version and the TLS 1.2 states are outside the proofs. Over TLS 1.3, the client hands the buffered ServerHello to the extracted handshake states, as `LinkClient` does. The `client12` fuzz target, the interoperability tests and the TLS 1.2 known answers cover the rest.
 
+### Where the TLS 1.2 client is stricter than RFC 5246
+
+The client refuses these inputs, which RFC 5246 allows. It accepts nothing that the RFC refuses.
+
+| Input | RFC 5246 | Alert |
+| --- | --- | --- |
+| A HelloRequest before the server's Finished, or any handshake record while the client waits for the server's ChangeCipherSpec. rustls refuses it too. | Section 7.4.1.1 | `unexpected_message` |
+| An alert record while a handshake message is partly read | Section 6.2.1 | `unexpected_message` |
+| An application data record, after the handshake, while a handshake message is partly read | Section 6.2.1 | `unexpected_message` |
+| An alert record whose fragment isn't exactly 2 octets. rustls refuses it too. | Sections 6.2.1 and 7.2 | `decode_error` |
+| More than 32 empty application data records in a row | Section 6.2.1 | `unexpected_message` |
+| More than 64 handshake messages completed by one record | Section 6.2.1 | `unexpected_message` |
+| A handshake message whose header declares a body over 65,535 octets, refused at the header | Section 7.4 | `unexpected_message` |
+
 `fuzz/examples/probe12.rs` connects to each server named on its input with `Client::with_tls12` and the roots of `/etc/ssl/cert.pem`, and sends a JSON-RPC `eth_chainId`. It offers SecP384r1MLKEM1024, X25519MLKEM768, X25519 and P-384; `--p256` adds P-256, and `--floor` runs the first-party provider. `fuzz/probe12-hosts.txt` lists 19 public RPC servers that a scan found to speak TLS 1.2 only. A run on 2026-12-19, whose TLS 1.2 offer didn't hold P-384, connected to 18 of them with P-256 on either provider, and each answered with an HTTP status line: 16 over TLS 1.2 and 2 over TLS 1.3. `node.expanse.tech` was refused, because it doesn't send the extended master secret. Without P-256, 9 of the 18 were refused: 8 chose P-256 though the hello didn't offer it, which the client refuses with `illegal_parameter`, and 1 failed the handshake. A `Config` for such servers lists `NamedGroup::Secp256r1`. To run it:
 
 ```sh
