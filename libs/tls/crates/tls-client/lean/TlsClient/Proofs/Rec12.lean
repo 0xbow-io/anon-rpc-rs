@@ -72,54 +72,55 @@ def emptiesAfter (c : Conn12) (r : Tls.Spec.Record) (n : Nat) : Nat :=
 
 /-- The records the specification takes and the Rust refuses, each with its condition and alert,
 `n` being the Rust's count of empty application data records before `r`. -/
-inductive RecAlt12 (cfg : Config12 Pk) (c : Conn12) (r : Tls.Spec.Record) (n : Nat) :
-    error.Error → Prop where
+inductive RecAlt12 (cfg : Config12 Pk) (c : Conn12) (r : Tls.Spec.Record) (n out0 : Nat) :
+    error.Error → Bool → Prop where
   /-- A message of the record that `MsgAlt12` names. -/
   | message {x msg rest : ByteArray} {c' : Conn12} {e : error.Error}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.handshake, x)) (hx : x.size ≠ 0)
       (h : Reads12 cfg { c with seq := c.nextSeq, pending := c.pending ++ x } c')
-      (hp : c'.pending = msg ++ rest) (hm : Tls.Spec.IsMessage msg) (ha : MsgAlt12 c'.session msg e) :
-      RecAlt12 cfg c r n e
+      (hp : c'.pending = msg ++ rest) (hm : Tls.Spec.IsMessage msg) {used : Nat} {full : Bool}
+      (ha : MsgAlt12 cfg c'.session msg used e full) (hu : QuietAfter c.sent c'.sent → used = out0) :
+      RecAlt12 cfg c r n out0 e full
   /-- PostHandshakeBound: a 65th whole message in one record, `unexpected_message`. -/
   | postHandshake {x msg rest : ByteArray} {c' : Conn12}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.handshake, x)) (hx : x.size ≠ 0)
       (h : Reads12 cfg { c with seq := c.nextSeq, pending := c.pending ++ x } c')
       (hc : c'.sent.length = c.sent.length + 64) (hp : c'.pending = msg ++ rest)
       (hm : Tls.Spec.IsMessage msg) :
-      RecAlt12 cfg c r n (.Bound .UnexpectedMessage .PostHandshakeMessages)
+      RecAlt12 cfg c r n out0 (.Bound .UnexpectedMessage .PostHandshakeMessages) false
   /-- HandshakeMessageBound: a message whose length is over 65535, `unexpected_message`. -/
   | messageBound {x : ByteArray} {c' : Conn12}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.handshake, x)) (hx : x.size ≠ 0)
       (h : Reads12 cfg { c with seq := c.nextSeq, pending := c.pending ++ x } c')
       (hl : HeaderTooLong c'.pending) :
-      RecAlt12 cfg c r n (.Bound .UnexpectedMessage .HandshakeMessage)
+      RecAlt12 cfg c r n out0 (.Bound .UnexpectedMessage .HandshakeMessage) false
   /-- HandshakeAtCcs: a handshake record while the client waits for the ChangeCipherSpec,
   `unexpected_message`. -/
   | atCcs {x : ByteArray} {e : error.Error}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.handshake, x)) (hx : x.size ≠ 0)
       (hw : c.session.waitingCcs = true) (he : errAlert e = some .unexpectedMessage) :
-      RecAlt12 cfg c r n e
+      RecAlt12 cfg c r n out0 e false
   /-- InterleavedAlert: an alert record inside a handshake message, `unexpected_message`. -/
   | interleavedAlert {x : ByteArray} {e : error.Error}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.alert, x)) (hx : x.size ≠ 0)
       (hp : c.pending ≠ ByteArray.empty) (he : errAlert e = some .unexpectedMessage) :
-      RecAlt12 cfg c r n e
+      RecAlt12 cfg c r n out0 e false
   /-- AlertNotWhole: an alert record of other than one whole alert, `decode_error`. -/
   | alertNotWhole {x : ByteArray} {e : error.Error}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.alert, x)) (hx : x.size ≠ 0)
       (h2 : x.size ≠ 2) (hp : c.pending = ByteArray.empty) (he : errAlert e = some .decodeError) :
-      RecAlt12 cfg c r n e
+      RecAlt12 cfg c r n out0 e false
   /-- InterleavedApplicationData: application data inside a handshake message,
   `unexpected_message`. -/
   | interleavedData {x : ByteArray} {e : error.Error}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.applicationData, x))
       (hs : c.session.negotiating = false) (hp : c.pending ≠ ByteArray.empty)
-      (he : errAlert e = some .unexpectedMessage) : RecAlt12 cfg c r n e
+      (he : errAlert e = some .unexpectedMessage) : RecAlt12 cfg c r n out0 e false
   /-- EmptyRecordsBound: a 33rd empty application data record in a row, `unexpected_message`. -/
   | emptyBound {x : ByteArray}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.applicationData, x)) (hx : x.size = 0)
       (hs : c.session.negotiating = false) (hp : c.pending = ByteArray.empty) (hn : n = 32) :
-      RecAlt12 cfg c r n (.Bound .UnexpectedMessage .EmptyRecords)
+      RecAlt12 cfg c r n out0 (.Bound .UnexpectedMessage .EmptyRecords) false
 
 /-- What `record` gives on the record `r` from the connection `x0`, the specification's `c`. -/
 def RecordOk12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
@@ -133,7 +134,7 @@ def RecordOk12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 �
       y.2.empty_records.val = emptiesAfter c r x0.empty_records.val
   | .Err e => (∃ a s, errAlert e = some a ∧ Refuses12 cfg c r s a) ∨
       (∃ d code, e = .Peer d ∧ error.AlertDescription.code d = ok code ∧ Ended12 c r code.val) ∨
-      RecAlt12 cfg c r x0.empty_records.val e
+      ∃ full, RecAlt12 cfg c r x0.empty_records.val x0.out.val.length e full
 
 /-- The connection past the record's opening, the record's content at `start`. -/
 structure Opened12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
@@ -308,8 +309,8 @@ theorem alert_record12_spec {inst : prf.PrfProvider P H K E D}
   swap
   · rw [ite_of_neg hbt]
     simp only [tls12.connection.unexpected_record, bind_ok, WP.spec_ok]
-    refine ⟨hb.cap, hb.write, Or.inr (Or.inr (.interleavedAlert h.content (by rw [hsize]; exact hn0)
-      ?_ rfl))⟩
+    refine ⟨hb.cap, hb.write, Or.inr (Or.inr ⟨_, .interleavedAlert h.content (by rw [hsize]; exact hn0)
+      ?_ rfl⟩)⟩
     rw [hpend]
     exact bs_ne_empty (List.length_pos_iff.mpr (fun hn => hbt (hbe.mpr hn)))
   rw [ite_of_pos hbt]
@@ -318,8 +319,8 @@ theorem alert_record12_spec {inst : prf.PrfProvider P H K E D}
   swap
   · rw [ite_of_pos (by simpa using h2)]
     simp only [error.Error.decode, bind_ok, WP.spec_ok]
-    refine ⟨hb.cap, hb.write, Or.inr (Or.inr (.alertNotWhole h.content (by rw [hsize]; exact hn0)
-      ?_ hpe rfl))⟩
+    refine ⟨hb.cap, hb.write, Or.inr (Or.inr ⟨_, .alertNotWhole h.content (by rw [hsize]; exact hn0)
+      ?_ hpe rfl⟩)⟩
     rw [hsize]
     exact fun hn => h2 (UScalar.val_eq_imp _ _ (by simpa using hn))
   rw [ite_of_neg (by simp [h2])]
@@ -519,7 +520,7 @@ theorem application_record12_spec {inst : prf.PrfProvider P H K E D}
     swap
     · rw [if_neg hbt]
       simp only [tls12.connection.unexpected_record, bind_ok, WP.spec_ok]
-      refine ⟨hcap, hwr, Or.inr (Or.inr (.interleavedData h.content hn ?_ rfl))⟩
+      refine ⟨hcap, hwr, Or.inr (Or.inr ⟨_, .interleavedData h.content hn ?_ rfl⟩)⟩
       rw [hpend]
       exact bs_ne_empty (List.length_pos_iff.mpr (fun hn => hbt (hbe.mpr hn)))
     rw [if_pos hbt]
@@ -538,7 +539,7 @@ theorem application_record12_spec {inst : prf.PrfProvider P H K E D}
       by_cases hbig : i > connection.MAX_EMPTY_RECORDS
       · rw [if_pos hbig, WP.spec_ok]
         have hbig : connection.MAX_EMPTY_RECORDS.val < i.val := hbig
-        refine ⟨hcap, hwr, Or.inr (Or.inr (.emptyBound h.content (by rw [hx0]; rfl) hn hpe ?_))⟩
+        refine ⟨hcap, hwr, Or.inr (Or.inr ⟨_, .emptyBound h.content (by rw [hx0]; rfl) hn hpe ?_⟩)⟩
         rw [← hemp]; omega
       · rw [if_neg hbig, WP.spec_ok]
         have hbig : ¬ connection.MAX_EMPTY_RECORDS.val < i.val := hbig
@@ -676,9 +677,11 @@ theorem handshake_record12_spec {inst : prf.PrfProvider P H K E D}
       rcases p4 with ⟨c1, msg, rest, g1, g2, g3, ⟨fresh, a, g4, g5⟩ | g4⟩ |
           ⟨c1, msg, rest, g1, g2, g3, g4, rfl⟩ | ⟨c1, g1, g2, rfl⟩
       · exact Or.inl ⟨a, c1.session, g5, .message h.content hx0 g1 g2 g3 fresh g4⟩
-      · exact Or.inr (Or.inr (.message h.content hx0 g1 g2 g3 g4))
-      · exact Or.inr (Or.inr (.postHandshake h.content hx0 g1 g2 g3 g4))
-      · exact Or.inr (Or.inr (.messageBound h.content hx0 g1 g2))
+      · obtain ⟨used, full, g5, g6⟩ := g4
+        exact Or.inr (Or.inr ⟨full, .message h.content hx0 g1 g2 g3 g5 (fun hs => by
+          rw [g6 hs]; exact congrArg (fun o => o.1.val.length) hout)⟩)
+      · exact Or.inr (Or.inr ⟨_, .postHandshake h.content hx0 g1 g2 g3 g4⟩)
+      · exact Or.inr (Or.inr ⟨_, .messageBound h.content hx0 g1 g2⟩)
     | Ok done =>
       simp only [MsgsOk12] at hx1
       obtain ⟨g1, g2, c1, g3, g4, g5, g6, g7, g8, g9, ⟨l, hl, hem⟩, st1, hph1, hrep1⟩ := hx1
@@ -718,7 +721,7 @@ theorem handshake_record12_spec {inst : prf.PrfProvider P H K E D}
   cases st
   case WaitChangeCipherSpec w =>
     simp only [tls12.connection.unexpected_record, bind_ok, WP.spec_ok]
-    exact ⟨hcap, hwr, Or.inr (Or.inr (.atCcs h.content hx0 hw rfl))⟩
+    exact ⟨hcap, hwr, Or.inr (Or.inr ⟨_, .atCcs h.content hx0 hw rfl⟩)⟩
   all_goals exact body rfl
 
 /-! ## A record -/

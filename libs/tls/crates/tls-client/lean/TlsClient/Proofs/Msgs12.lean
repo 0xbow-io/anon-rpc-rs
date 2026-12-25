@@ -73,7 +73,7 @@ def MsgOk12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → 
       StateRep12 Abs alpn cfg self.offer st' s' ∧ SentBy I s' (unphased self) (unphased x.2) sent
   | .Err e => ((∃ fresh a, clientStep12 cfg fresh s (bs msg.val) = .error a ∧ errAlert e = some a) ∧
         x.2.out = self.out ∧ x.2.write = self.write ∧ x.2.pending_read = self.pending_read) ∨
-      MsgAlt12 s (bs msg.val) e
+      ∃ full, MsgAlt12 cfg s (bs msg.val) self.out.val.length e full
 
 theorem message12_spec {inst : prf.PrfProvider P H K E D}
     {vinst : verify.Authenticator V P H' K' E' D'} {env : handshake.Env P V}
@@ -158,6 +158,26 @@ inductive Emits (P H E D : Type) (I : provider.RecordKey K) :
   /-- The server's ChangeCipherSpec makes the held keys current: nothing is sent. -/
   | ccs {o o1 : Outs K} {l : List Sent12} (h : Emits P H E D I o o1 l) :
       Emits P H E D I o (o1.1, o1.2.1, none) l
+
+/-- Every step of `l` sends nothing. -/
+def Quiet (l : List Sent12) : Prop := ∀ x ∈ l, x = .nothing
+
+/-- The specification sends nothing from `a` to `b`. -/
+def QuietAfter (a b : List Sent12) : Prop := ∀ l, b = a ++ l → Quiet l
+
+/-- Steps that send nothing leave the output as it was. -/
+theorem emits_quiet_out {I : provider.RecordKey K} {o o' : Outs K} {l : List Sent12}
+    (h : Emits P H E D I o o' l) (hl : Quiet l) (x : tls12.connection.Connection12 P H K E D) :
+    o'.1 = o.1 := by
+  induction h with
+  | nil => rfl
+  | @snoc o1 o2 l s' sent _ hs ih =>
+    have h1 : sent = Sent12.nothing := hl _ (List.mem_append_right _ (List.mem_singleton_self _))
+    have h2 := hs x
+    rw [h1] at h2
+    have h3 : o2.1 = o1.1 := congrArg tls12.connection.Connection12.out h2
+    rw [h3]; exact ih (fun y hy => hl y (List.mem_append_left _ hy))
+  | ccs _ ih => exact ih hl
 
 theorem sent_transfer {I : provider.RecordKey K} {s' : Session12}
     {a b : tls12.connection.Connection12 P H K E D} {sent : Sent12} (h : SentBy I s' a b sent)
@@ -286,10 +306,11 @@ def Amid12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H
 
 /-- Why `messages` stops: the specification refuses the next message, or the Rust does
 (`MsgAlt12`), or one of the two bounds. -/
-def MsgsErr12 (cfg : Config12 Pk) (c0 : Conn12) (e : error.Error) : Prop :=
+def MsgsErr12 (cfg : Config12 Pk) (c0 : Conn12) (out0 : Nat) (e : error.Error) : Prop :=
   (∃ c msg rest, Reads12 cfg c0 c ∧ c.pending = msg ++ rest ∧ Tls.Spec.IsMessage msg ∧
     ((∃ fresh a, clientStep12 cfg fresh c.session msg = .error a ∧ errAlert e = some a) ∨
-      MsgAlt12 c.session msg e)) ∨
+      ∃ used full, MsgAlt12 cfg c.session msg used e full ∧
+        (QuietAfter c0.sent c.sent → used = out0))) ∨
   (∃ c msg rest, Reads12 cfg c0 c ∧ c.sent.length = c0.sent.length + 64 ∧
     c.pending = msg ++ rest ∧ Tls.Spec.IsMessage msg ∧
     e = .Bound .UnexpectedMessage .PostHandshakeMessages) ∨
@@ -304,7 +325,8 @@ def MsgsOk12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 →
   | .Ok n => n.val ≤ hs.length ∧ hs.length - n.val < 4 + 65535 ∧ ∃ c,
       c.pending = bs (hs.drop n.val) ∧ Tls.Spec.IsPartial c.pending ∧
       Amid12 I Abs alpn cfg c0 x0 x.2 c
-  | .Err e => Framed x0 x.2 ∧ x.2.out.val.length ≤ outCap ∧ WriteRep I x.2 ∧ MsgsErr12 cfg c0 e
+  | .Err e => Framed x0 x.2 ∧ x.2.out.val.length ≤ outCap ∧ WriteRep I x.2 ∧
+      MsgsErr12 cfg c0 x0.out.val.length e
 
 theorem framed_trans {a b c : tls12.connection.Connection12 P H K E D} (h1 : Framed a b)
     (h2 : Framed b c) : Framed a c := by
@@ -335,7 +357,8 @@ theorem messages12_spec {inst : prf.PrfProvider P H K E D}
       c.pending = bs (hs.val.drop x.2.1.val) ∧ Tls.Spec.IsPartial c.pending ∧
       Amid12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c0 self x.1 c
     | some e => Framed self x.1 ∧ x.1.out.val.length ≤ outCap ∧
-      WriteRep inst.providerProviderInst.RecordKeyInst x.1 ∧ MsgsErr12 cfg c0 e)
+      WriteRep inst.providerProviderInst.RecordKeyInst x.1 ∧
+        MsgsErr12 cfg c0 self.out.val.length e)
   · apply loop.spec_decr_nat
       (fun x : tls12.connection.Connection12 P H K E D × Std.Usize × Std.Usize × Bool ×
           Option error.Error =>
@@ -347,7 +370,8 @@ theorem messages12_spec {inst : prf.PrfProvider P H K E D}
             hs.val.length - x.2.1.val < 4 + 65535) ∧
           Amid12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c0 self x.1 c
         | some e => Framed self x.1 ∧ x.1.out.val.length ≤ outCap ∧
-          WriteRep inst.providerProviderInst.RecordKeyInst x.1 ∧ MsgsErr12 cfg c0 e)
+          WriteRep inst.providerProviderInst.RecordKeyInst x.1 ∧
+        MsgsErr12 cfg c0 self.out.val.length e)
     · rintro ⟨self1, at_, count, more, failed⟩ hinv
       dsimp only at hinv ⊢
       unfold tls12.connection.Connection12.messages_loop.body
@@ -418,9 +442,10 @@ theorem messages12_spec {inst : prf.PrfProvider P H K E D}
       | Err e =>
         simp only [WP.spec_ok]
         refine ⟨⟨hfr2, q1, q2, Or.inl ⟨c, bs s1.val, _, hreads, hpn, is_message n3, ?_⟩⟩, by simp⟩
-        rcases q4 with ⟨h, -⟩ | h
+        rcases q4 with ⟨h, -⟩ | ⟨full, h⟩
         · exact Or.inl h
-        · exact Or.inr h
+        · refine Or.inr ⟨_, full, h, fun hs => ?_⟩
+          rw [show self1.out = self.out from emits_quiet_out hem (hs l hl) self]
       | Ok u =>
         obtain ⟨st', fresh, s', sent, t1, t2, t3, t4⟩ := q4
         step as ⟨i, hi⟩

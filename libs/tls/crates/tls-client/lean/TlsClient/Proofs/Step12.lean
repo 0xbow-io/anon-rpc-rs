@@ -196,18 +196,36 @@ def SentBy (I : provider.RecordKey K) (s' : Session12)
     | _ => False
   | .noRenegotiation => AlertQueued I self c' 1#u8 100#u8
 
-/-- The messages the specification takes and the Rust refuses, each with its condition and alert:
-a HelloRequest before the server's Finished, which section 7.4.1.1 has the client ignore, gives
-`unexpected_message`; a Certificate whose first 18 entries decode gives `bad_certificate`, the
-client keeping at most 17; and an error of the client's own (`LocalErr`): the provider, the
-authenticator or the full output buffer failing. -/
-inductive MsgAlt12 (s : Session12) (msg : ByteArray) : error.Error → Prop where
+/-- The octets of the specification's flight `f` in the output: its plaintext record, the
+ChangeCipherSpec record and the protected Finished. -/
+def flightOctets12 (acc : Accepted) (f : Tls.Spec.Tls12.Flight) : Nat :=
+  (5 + f.beforeCcs.size) + 6 +
+    (5 + (Tls.Spec.Tls12.suiteAead acc.cipherSuite).recordIvLength + f.finished.size + 16)
+
+/-- The messages the specification takes and the Rust refuses, each with its condition and alert,
+`used` being the octets in the output buffer when the message comes; `full` marks OutputFull.
+- HelloRequestMidHandshake: a HelloRequest before the server's Finished, which section 7.4.1.1 has
+  the client ignore, gives `unexpected_message`.
+- CertificateChainBound: a Certificate whose first 18 entries decode gives `bad_certificate`, the
+  client keeping at most 17.
+- ProviderFailure: the provider or the authenticator returns `Err` (`LocalErr`).
+- OutputFull: the flight that the specification sends after ServerHelloDone doesn't fit in the
+  output buffer next to the `used` octets that the caller hasn't taken; `BufferFull`, with no
+  alert. This is a limit of the client's own buffer, not a reading of RFC 5246, and it can't
+  happen to a caller that takes the output before each input (`Drv12P.drained_no_output_full`). -/
+inductive MsgAlt12 (cfg : Config12 Pk) (s : Session12) (msg : ByteArray) (used : Nat) :
+    error.Error → Bool → Prop where
   | helloRequest {e : error.Error} (h0 : msg[0]!.toNat = 0) (hn : s.negotiating = true)
-      (he : errAlert e = some .unexpectedMessage) : MsgAlt12 s msg e
+      (he : errAlert e = some .unexpectedMessage) : MsgAlt12 cfg s msg used e false
   | chainBound {acc : Accepted} {t : ByteArray} {e : error.Error}
       (hs : s = .waitCertificate acc t) (ht : msg[0]!.toNat = 11)
-      (hl : ListTooLong12 (msg.extract 4 msg.size)) (he : TooLong e) : MsgAlt12 s msg e
-  | own {e : error.Error} (he : LocalErr e) : MsgAlt12 s msg e
+      (hl : ListTooLong12 (msg.extract 4 msg.size)) (he : TooLong e) :
+      MsgAlt12 cfg s msg used e false
+  | providerFailure {e : error.Error} (he : LocalErr e) : MsgAlt12 cfg s msg used e false
+  | outputFull {acc : Accepted} {f : Tls.Spec.Tls12.Flight} {t : ByteArray}
+      (hs : ∀ fresh, clientStep12 cfg fresh s msg = .ok (.waitChangeCipherSpec acc f t, .flight f))
+      (hfull : outCap < used + flightOctets12 acc f) (hsmall : flightOctets12 acc f ≤ 200) :
+      MsgAlt12 cfg s msg used .BufferFull true
 
 /-- What `dispatch` gives against `clientStep12` from the session `s`: the specification's step,
 with the state and what is sent; or the specification's refusal with its alert, the connection
@@ -221,8 +239,8 @@ def StepOut12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 �
   | .Ok st' => ∃ fresh s' sent, clientStep12 cfg fresh s (bs msg.val) = .ok (s', sent) ∧
       StateRep12 Abs alpn cfg self.offer st' s' ∧ SentBy I s' self x.2 sent
   | .Err e => (x.2 = self ∧ ((∃ fresh a, clientStep12 cfg fresh s (bs msg.val) = .error a ∧
-        errAlert e = some a) ∨ MsgAlt12 s (bs msg.val) e)) ∨
-      (MsgAlt12 s (bs msg.val) e ∧ x.2.out.val.length ≤ outCap ∧
+        errAlert e = some a) ∨ ∃ full, MsgAlt12 cfg s (bs msg.val) self.out.val.length e full)) ∨
+      ((∃ full, MsgAlt12 cfg s (bs msg.val) self.out.val.length e full) ∧ x.2.out.val.length ≤ outCap ∧
         x.2 = { self with out := x.2.out, write := x.2.write, pending_read := x.2.pending_read } ∧
         (WriteRep I self → WriteRep I x.2))
 
@@ -242,7 +260,7 @@ theorem unexpected_step {I : provider.RecordKey K} {Abs : suite.HashAlg → List
   refine Or.inl ⟨h2, ?_⟩
   by_cases h0 : (bs msg.val)[0]!.toNat = 0
   · rcases hn with hn | hn
-    · exact Or.inr (.helloRequest h0 hn he)
+    · exact Or.inr ⟨_, .helloRequest h0 hn he⟩
     · exact absurd h0 hn
   · exact Or.inl ⟨noKey, _, step_other h0 hty, he⟩
 
@@ -307,7 +325,30 @@ theorem flown_step {I : provider.RecordKey K} {Abs : suite.HashAlg → List Std.
     simp only at hux
     subst hux
     obtain ⟨he, hw⟩ := u3
-    refine Or.inr ⟨.own (by rcases he with rfl | rfl <;> simp [LocalErr]), u1, u2, hw⟩
+    refine Or.inr ⟨?_, u1, u2, hw⟩
+    rcases he with ⟨rfl, hfull⟩ | rfl
+    · have ha12 : aead12 fl.keys.suite = Tls.Spec.Tls12.suiteAead acc.cipherSuite := by
+        rw [suite_aead, hks, hc]
+      have hb := congrArg ByteArray.size hbc
+      have hf := congrArg ByteArray.size hfin
+      have hb2 := before_size (Tls.Spec.Tls12.suiteHash acc.cipherSuite) (t ++ bs msg.val) req pub
+        pre acc.serverRandom cfg.clientRandom (Tls.Spec.Tls12.keyBlockLength acc.cipherSuite)
+      have hpz : pub.size ≤ 97 := by rw [← hpub, bs_size, List.length_take]; omega
+      have hfl : fl.finished.val.length = 16 := by simp
+      simp only [Tls.Spec.Tls12.flightAfter, bs_size] at hb hf
+      have hiv : (Tls.Spec.Tls12.suiteAead acc.cipherSuite).recordIvLength ≤ 8 := by
+        rcases record_iv (Tls.Spec.Tls12.suiteAead acc.cipherSuite) with h | h <;> omega
+      have hoct : flightOctets12 acc (Tls.Spec.Tls12.flightAfter cfg acc req pub pre t (bs msg.val)) =
+          flightLen12 fl := by
+        unfold flightOctets12 flightLen12
+        simp only [Tls.Spec.Tls12.flightAfter] at hb hf ⊢
+        rw [ha12]; omega
+      refine ⟨true, .outputFull (fun fresh => by rw [hstep, on_done _ (by simpa using h4)]; rfl)
+        (by rw [hoct]; exact hfull) ?_⟩
+      unfold flightOctets12
+      simp only [Tls.Spec.Tls12.flightAfter] at hb hf ⊢
+      omega
+    · exact ⟨false, .providerFailure (by simp [LocalErr])⟩
   | Ok u =>
   simp only at hux
   subst hux
@@ -424,7 +465,7 @@ theorem dispatch_step12 {inst : prf.PrfProvider P H K E D}
         simp only [CertOut] at hh
         rcases hh with ⟨a, hon, he⟩ | ⟨hT, -, hL⟩
         · exact Or.inl ⟨hc', Or.inl ⟨noKey, a, by rw [hstep, hon]; rfl, he⟩⟩
-        · exact Or.inl ⟨hc', Or.inr (.chainBound rfl ht hL hT)⟩
+        · exact Or.inl ⟨hc', Or.inr ⟨_, .chainBound rfl ht hL hT⟩⟩
       | Ok st =>
         obtain ⟨chain, w, hon, rfl, hwb, hwalg, hwabs, hsp, -, hspans⟩ := hh
         have hne : chain ≠ [] := cert_ne hon
@@ -502,7 +543,7 @@ theorem dispatch_step12 {inst : prf.PrfProvider P H K E D}
         rcases hh with ⟨a, ha', he⟩ | hl | ⟨g, point, hok, key, a, hag, he⟩
         · rw [hck] at ha'
           exact Or.inl ⟨hc', Or.inl ⟨noKey, a, by rw [hstep, ha']; rfl, he⟩⟩
-        · exact Or.inl ⟨hc', Or.inr (.own hl)⟩
+        · exact Or.inl ⟨hc', Or.inr ⟨_, .providerFailure hl⟩⟩
         · rw [hck] at hok
           exact Or.inl ⟨hc', Or.inl ⟨fun _ => key, a, by rw [hstep, hok]; change Except.bind (Tls.Spec.Tls12.agree12 g _ point) _ = _; rw [hag]; rfl, he⟩⟩
       | Ok st =>

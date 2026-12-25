@@ -35,6 +35,7 @@ import TlsClient.Proofs.Dispatch12
 import TlsClient.Proofs.Step12
 import TlsClient.Proofs.Msgs12
 import TlsClient.Proofs.Rec12
+import TlsClient.Proofs.Driver12
 import TlsClient.Wasm32.Proofs.Carried
 import TlsClient.X86.Proofs.Carried
 import TlsClient.Armv7.Proofs.Carried
@@ -298,6 +299,21 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.Rec12P.application_record12_spec
 #print axioms TlsClient.Rec12P.handshake_record12_spec
 #print axioms TlsClient.Rec12P.record12_spec
+#print axioms TlsClient.Drv12P.from_code12
+#print axioms TlsClient.Drv12P.type_refused
+#print axioms TlsClient.Drv12P.length_refused
+#print axioms TlsClient.Drv12P.Counted12.run
+#print axioms TlsClient.Drv12P.emits_trans
+#print axioms TlsClient.Drv12P.take12_spec
+#print axioms TlsClient.Drv12P.pieces12_spec
+#print axioms TlsClient.Drv12P.fail12_spec
+#print axioms TlsClient.Drv12P.input12_spec
+#print axioms TlsClient.Drv12P.step_pre
+#print axioms TlsClient.Drv12P.flight_pre
+#print axioms TlsClient.Drv12P.reads_pre
+#print axioms TlsClient.Drv12P.counted_pre
+#print axioms TlsClient.Drv12P.drained_no_output_full
+#print axioms TlsClient.Msgs12P.emits_quiet_out
 #print axioms TlsClient.Wasm32.LabelP.hkdf_label_spec
 #print axioms TlsClient.Wasm32.HkdfP.expand_spec
 #print axioms TlsClient.Wasm32.ScheduleP.extract_spec

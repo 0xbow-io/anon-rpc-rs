@@ -326,6 +326,16 @@ theorem base_full (a : RecordAead) (nb : List Std.U8) (h : nb.length = a.recordI
     baseOf a nb = bs nb := by
   unfold baseOf; rw [h]; simp
 
+/-- The octets of the client's flight `f` in the output: its plaintext record, the ChangeCipherSpec
+record and the protected Finished. -/
+def flightLen12 (f : tls12.handshake.Flight) : Nat :=
+  (5 + f.before_ccs.val.length) + 6 +
+    (5 + (aead12 f.keys.suite).recordIvLength + f.finished.val.length + 16)
+
+theorem encode_record_size (t v : Nat) (f : ByteArray) :
+    (Tls.Spec.encodeRecord t v f).size = 5 + f.size := by
+  simp [Tls.Spec.encodeRecord, Tls.Spec.u8, Tls.Spec.u16, Tls.Spec.Tls12.uintBytes_size]; try omega
+
 open TlsClient.Flight12P in
 /-- What `send_flight` leaves of the connection `c` and the flight `f`: on success, the flight, its
 ChangeCipherSpec and its protected Finished queued, the client's keys installed at sequence
@@ -350,7 +360,8 @@ def SentFlight (I : provider.RecordKey K) (c : tls12.connection.Connection12 P H
           (∃ pr, x.2.pending_read = some pr ∧
             ProtRep12 I a k.serverKey k.serverIv
               (bs (List.replicate a.recordIvLength 0#u8)) 0 pr)
-      | .Err e => (e = .BufferFull ∨ e = .Provider) ∧ (WriteRep I c → WriteRep I x.2)
+      | .Err e => ((e = .BufferFull ∧ outCap < c.out.val.length + flightLen12 f) ∨ e = .Provider) ∧
+          (WriteRep I c → WriteRep I x.2)
 
 open TlsClient.Flight12P in
 /-- `send_flight`: the client's flight in a plaintext record, its ChangeCipherSpec, and its
@@ -377,9 +388,15 @@ theorem send_flight_spec12 {inst : prf.PrfProvider P H K E D} {p : P} (hdit : Di
     question
     try simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       WP.spec_ok]
-    exact ⟨a1, by rw [a2], Or.inl a3.1, fun hw => by rw [a3.2.1]; exact hw⟩
+    refine ⟨a1, by rw [a2], Or.inl ⟨a3.1, ?_⟩, fun hw => by rw [a3.2.1]; exact hw⟩
+    have := a3.2.2
+    rw [hd] at this
+    unfold flightLen12; omega
   | Ok u =>
   question
+  have hc1 : c1.out.val.length = c.out.val.length + (5 + f.before_ccs.val.length) := by
+    have := congrArg ByteArray.size a3
+    simp only [bs_size, ByteArray.size_append, encode_record_size, hd] at this; omega
   try simp only [lift, bind_ok]
   step with plaintext_record12_spec inst.providerProviderInst c1 a1 .ChangeCipherSpec
     (Array.to_slice (Array.make 1#usize [1#u8])) (by simp [Array.to_slice]) as ⟨r2, c2, b1, b2, b3⟩
@@ -388,10 +405,17 @@ theorem send_flight_spec12 {inst : prf.PrfProvider P H K E D} {p : P} (hdit : Di
     question
     try simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       WP.spec_ok]
-    refine ⟨b1, by rw [b2, a2], Or.inl b3.1, fun hw w hw' => hw w ?_⟩
+    refine ⟨b1, by rw [b2, a2], Or.inl ⟨b3.1, ?_⟩, fun hw w hw' => hw w ?_⟩
+    · have := b3.2.2
+      simp [Array.to_slice] at this
+      unfold flightLen12; omega
     rw [b3.2.1] at hw'; rw [a2] at hw'; exact hw'
   | Ok u =>
   question
+  have hc2 : c2.out.val.length = c.out.val.length + (5 + f.before_ccs.val.length) + 6 := by
+    have := congrArg ByteArray.size b3
+    simp only [bs_size, ByteArray.size_append, encode_record_size] at this
+    simp [Array.to_slice] at this; omega
   step with sk1 as ⟨ck, hck⟩
   step with sk3 as ⟨civ, hciv⟩
   step with sk5 as ⟨nb, hnb⟩
@@ -431,8 +455,12 @@ theorem send_flight_spec12 {inst : prf.PrfProvider P H K E D} {p : P} (hdit : Di
       obtain ⟨-, ⟨w', seq', hw', hp'⟩, -⟩ := d3
       rw [hw1] at hw'; cases hw'; exact ⟨_, _, _, _, _, hp'⟩
     rcases d3 with ⟨-, -, hm⟩
-    rcases hm with ⟨he, -⟩ | ⟨-, hm⟩
-    · exact Or.inl he
+    rcases hm with ⟨he, -, hfull⟩ | ⟨-, hm⟩
+    · refine Or.inl ⟨he, ?_⟩
+      simp [Array.to_slice] at hfull
+      unfold flightLen12
+      have : f.finished.val.length = 16 := by simp
+      omega
     · rcases hm with hm | hm
       · exact absurd hm (by simp [Tls.Spec.Tls12.maxSequenceNumber12])
       · exact Or.inr hm

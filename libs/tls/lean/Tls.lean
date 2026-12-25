@@ -20,3 +20,4 @@ import Tls.Spec.Record12
 import Tls.Spec.Connection
 import Tls.Spec.Client12
 import Tls.Spec.Connection12
+import Tls.Spec.Stream12
