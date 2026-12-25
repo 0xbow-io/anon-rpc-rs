@@ -1,9 +1,9 @@
 /-
 The block decoder against RFC 1951, one decoder step at a time, on the slow path (a symbol is read
-one code at a time). `InvS` relates the decoder's state, the unread input and the output to a
-state of the specification's monad and to what the specification has left to run; `step_sim`
-says each step keeps the relation, stops where the specification stops, or waits for input or
-room, and lowers the measure `μ` otherwise.
+one code at a time). `InvS I ocap T C σ inp out s` relates the decoder's state, the unread input
+and the output to a state `s` of the specification run on `I` with output cap `ocap`, and to `T`,
+where that run ends. `step_sim` says each step keeps the relation and lowers the measure `μ`, or
+stops where the specification stops, or waits for input or room.
 -/
 
 import Inflate.Proofs.Basic
@@ -1766,7 +1766,7 @@ open Inflate.Spec
 The spec runs on the whole input `I` with no cap. The decoder has been given the input up to
 byte `C`; `inp` is what is left of the last chunk, so it starts at byte `C - inp.length`. -/
 
-abbrev envOf (I : ByteArray) : Env := { input := I, cap := none }
+abbrev envOf (I : ByteArray) (ocap : Option Nat) : Env := { input := I, cap := ocap }
 
 def errF : Error → Fault
   | .HeaderCheck => .headerCheck | .Method => .method | .WindowSize => .windowSize
@@ -1781,7 +1781,7 @@ def errF : Error → Fault
 
 /-- The output buffer against the spec's output `O`: the bytes below `at` end with `O`, at
 least its last window of them. -/
-structure OutRel (out : output.Output) (produced : Std.U64) (O : ByteArray) : Prop where
+structure OutRel (ocap : Option Nat) (out : output.Output) (produced : Std.U64) (O : ByteArray) : Prop where
   sa : out.start.val ≤ out.at.val
   ae : out.at.val ≤ out.end.val
   al : out.at.val ≤ out.bytes.length
@@ -1790,6 +1790,7 @@ structure OutRel (out : output.Output) (produced : Std.U64) (O : ByteArray) : Pr
   prod : produced.val = O.size
   win : min O.size 32768 ≤ out.at.val
   pr : O.size + (out.end.val - out.at.val) < 2 ^ 63
+  cp : ∀ k, ocap = some k → O.size + (out.end.val - out.at.val) ≤ k + 1
   suf : ∀ x < out.at.val, out.at.val ≤ x + O.size → out.bytes.val[x]!.val = (O.get! (x + O.size - out.at.val)).toNat
 
 /-- Enough rounds left in a spec loop that it ends by input, not by rounds. -/
@@ -1853,22 +1854,22 @@ abbrev Sym (σ : inflate.Inflate) (lit dist : Code) (m n : Nat) : Unit → M Uni
   fun _ => (codesK lit dist m >>= Aft σ n)
 
 /-- What the spec has left to do, mode by mode; `T` is where it ends. -/
-def ModeInv (I : ByteArray) (T : EStateM.Result Fault St Unit) (σ : inflate.Inflate) (s : St) :
+def ModeInv (I : ByteArray) (ocap : Option Nat) (T : EStateM.Result Fault St Unit) (σ : inflate.Inflate) (s : St) :
     Prop :=
   match σ.mode with
-  | .Block => ∃ n, Fuel I n s ∧ T = afterBlock σ.last n (envOf I) s
-  | .Stored => ∃ n, Fuel I n s ∧ T = (stored >>= Aft σ n) (envOf I) s
+  | .Block => ∃ n, Fuel I n s ∧ T = afterBlock σ.last n (envOf I ocap) s
+  | .Stored => ∃ n, Fuel I n s ∧ T = (stored >>= Aft σ n) (envOf I ocap) s
   | .Copy => ∃ n, Fuel I n s ∧ σ.bits.val = 0 ∧
-      T = (storedCopy σ.length.val >>= Aft σ n) (envOf I) s
+      T = (storedCopy σ.length.val >>= Aft σ n) (envOf I ocap) s
   | .Table => ∃ n, Fuel I n s ∧ ¬ σ.fixed ∧
-      T = (dynamicCodes >>= fun p => codes p.1 p.2 >>= Aft σ n) (envOf I) s
+      T = (dynamicCodes >>= fun p => codes p.1 p.2 >>= Aft σ n) (envOf I ocap) s
   | .CodeLengthCodes => ∃ (n : Nat) (cl : _root_.Array Nat), Fuel I n s ∧ ¬ σ.fixed ∧
       257 ≤ σ.counts.literals.val ∧ σ.counts.literals.val ≤ 286 ∧
       1 ≤ σ.counts.distances.val ∧ σ.counts.distances.val ≤ 30 ∧
       4 ≤ σ.counts.codes.val ∧ σ.counts.codes.val ≤ 19 ∧ σ.have.val ≤ σ.counts.codes.val ∧
       cl.size = 19 ∧ (∀ j < 19, σ.lengths.val[j]!.val = cl[j]! ∧ cl[j]! < 8) ∧
       T = (dynFrom σ.counts.literals.val σ.counts.distances.val σ.counts.codes.val σ.have.val cl
-        >>= fun p => codes p.1 p.2 >>= Aft σ n) (envOf I) s
+        >>= fun p => codes p.1 p.2 >>= Aft σ n) (envOf I ocap) s
   | .CodeLengths => ∃ (n : Nat) (code : Code) (m : Nat) (L : _root_.Array Nat), Fuel I n s ∧ ¬ σ.fixed ∧
       257 ≤ σ.counts.literals.val ∧ σ.counts.literals.val ≤ 286 ∧
       1 ≤ σ.counts.distances.val ∧ σ.counts.distances.val ≤ 30 ∧
@@ -1877,38 +1878,38 @@ def ModeInv (I : ByteArray) (T : EStateM.Result Fault St Unit) (σ : inflate.Inf
       (∀ j < L.size, σ.lengths.val[j]!.val = L[j]! ∧ L[j]! ≤ 15) ∧
       σ.counts.literals.val + σ.counts.distances.val ≤ m + L.size ∧
       T = (lensK code σ.counts.literals.val (σ.counts.literals.val + σ.counts.distances.val) m L
-        >>= fun p => codes p.1 p.2 >>= Aft σ n) (envOf I) s
+        >>= fun p => codes p.1 p.2 >>= Aft σ n) (envOf I ocap) s
   | .Symbol => ∃ n lit dist m, Fuel I n s ∧ Fuel I m s ∧ Lits σ lit dist ∧
-      T = (codesK lit dist m >>= Aft σ n) (envOf I) s
+      T = (codesK lit dist m >>= Aft σ n) (envOf I ocap) s
   | .Literal b => ∃ n lit dist m, Fuel I n s ∧ Fuel I m s ∧ Lits σ lit dist ∧
-      T = (put (UInt8.ofNat b.val) >>= Sym σ lit dist m n) (envOf I) s
+      T = (put (UInt8.ofNat b.val) >>= Sym σ lit dist m n) (envOf I ocap) s
   | .LengthExtra e => ∃ n lit dist m, Fuel I n s ∧ Fuel I m s ∧ Lits σ lit dist ∧
       e.val < 16 ∧ 3 ≤ σ.length.val ∧ σ.length.val + 2 ^ e.val ≤ 259 ∧
       T = (field e.val >>= fun x => cmDist (σ.length.val + x) dist >>= Sym σ lit dist m n)
-        (envOf I) s
+        (envOf I ocap) s
   | .Distance => ∃ n lit dist m, Fuel I n s ∧ Fuel I m s ∧ Lits σ lit dist ∧
       3 ≤ σ.length.val ∧ σ.length.val ≤ 258 ∧
-      T = (cmDist σ.length.val dist >>= Sym σ lit dist m n) (envOf I) s
+      T = (cmDist σ.length.val dist >>= Sym σ lit dist m n) (envOf I ocap) s
   | .DistanceExtra e => ∃ n lit dist m, Fuel I n s ∧ Fuel I m s ∧ Lits σ lit dist ∧
       3 ≤ σ.length.val ∧ σ.length.val ≤ 258 ∧ e.val < 16 ∧ 1 ≤ σ.distance.val ∧
       σ.distance.val + 2 ^ e.val ≤ 32769 ∧
       T = (field e.val >>= fun x => cmCopy σ.length.val (σ.distance.val + x)
-        >>= Sym σ lit dist m n) (envOf I) s
+        >>= Sym σ lit dist m n) (envOf I ocap) s
   | .Match => ∃ n lit dist m, Fuel I n s ∧ Fuel I m s ∧ Lits σ lit dist ∧
       1 ≤ σ.length.val ∧ σ.length.val ≤ 258 ∧ 1 ≤ σ.distance.val ∧ σ.distance.val ≤ 32768 ∧
-      T = (cmCheck σ.length.val σ.distance.val >>= Sym σ lit dist m n) (envOf I) s
+      T = (cmCopy σ.length.val σ.distance.val >>= Sym σ lit dist m n) (envOf I ocap) s
   | _ => False
 
 /-- The whole relation, with the spec state `s` named. -/
-structure InvS (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
+structure InvS (I : ByteArray) (ocap : Option Nat) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St) : Prop where
   len : inp.length ≤ C
   fits : C ≤ I.size
   rd : Rd I s.bits (C - inp.length) σ.hold σ.bits inp
   bits : σ.bits.val < 32
-  out : OutRel out σ.produced s.out
+  out : OutRel ocap out σ.produced s.out
   fixed : σ.fixed = true → Lits σ fixedLiterals fixedDistances
-  mode : ModeInv I T σ s
+  mode : ModeInv I ocap T σ s
 
 def rank : inflate.Mode → Nat
   | .LengthExtra _ | .DistanceExtra _ | .Copy | .CodeLengths => 1
@@ -1920,19 +1921,19 @@ def μ (I : ByteArray) (σ : inflate.Inflate) (out : output.Output) (s : St) : N
   3 * (8 * I.size - s.bits) + 3 * (out.end.val - out.at.val) + rank σ.mode
 
 /-- What one step of the decoder does to the relation. -/
-def After (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
+def After (I : ByteArray) (ocap : Option Nat) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (out : output.Output) (s : St)
     (r : core.result.Result inflate.Step Error) (σ' : inflate.Inflate) (inp' : Slice Std.U8)
     (out' : output.Output) : Prop :=
   match r with
   | .Err e => ∃ s', T = .error (errF e) s'
-  | .Ok .Wait => ∃ s', InvS I T C σ' inp' out' s' ∧ σ'.mode = σ.mode ∧
-      ((inp'.length = 0 ∧ (C = I.size → ∃ s'', T = .error .truncated s'')) ∨
+  | .Ok .Wait => ∃ s', InvS I ocap T C σ' inp' out' s' ∧ σ'.mode = σ.mode ∧
+      ((inp'.length = 0 ∧ (C = I.size → ∃ s'', T = .error (starveF (envOf I ocap) s'.out) s'')) ∨
         out'.at = out'.end)
   | .Ok (.Next .Check) => ∃ s', T = .ok () s' ∧ s'.bits ≤ 8 * I.size ∧
       Rd I ((s'.bits + 7) / 8 * 8) (C - inp'.length) σ'.hold σ'.bits inp' ∧
-      σ'.bits.val % 8 = 0 ∧ inp'.length ≤ C ∧ OutRel out' σ'.produced s'.out
-  | .Ok (.Next m) => ∃ s', InvS I T C { σ' with mode := m } inp' out' s' ∧
+      σ'.bits.val % 8 = 0 ∧ inp'.length ≤ C ∧ OutRel ocap out' σ'.produced s'.out
+  | .Ok (.Next m) => ∃ s', InvS I ocap T C { σ' with mode := m } inp' out' s' ∧
       μ I { σ' with mode := m } out' s' < μ I σ out s
 
 end inflate_decoder
@@ -1949,31 +1950,31 @@ theorem afterBlock_true (n : Nat) (env : Env) (s : St) : afterBlock true n env s
 theorem afterBlock_false (n : Nat) : afterBlock false n = blocksK n := rfl
 
 theorem starve_truncated {α : Type} (I : ByteArray) (s : St) :
-    ∃ s', (starve (envOf I) s : EStateM.Result Fault St α) = .error .truncated s' :=
+    ∃ s', (starve (envOf I ocap) s : EStateM.Result Fault St α) = .error (starveF (envOf I ocap) s.out) s' :=
   ⟨_, rfl⟩
 
 theorem blocksK_short (I : ByteArray) (n : Nat) (s : St) (hs : s.bits ≤ 8 * I.size)
     (h3 : 8 * I.size < s.bits + 3) :
-    ∃ s', blocksK (n + 1) (envOf I) s = .error .truncated s' := by
+    ∃ s', blocksK (n + 1) (envOf I ocap) s = .error (starveF (envOf I ocap) s.out) s' := by
   rw [blocksK_succ]
   simp only [bind_run, bit_run]
-  by_cases hb : s.bits < 8 * (envOf I).input.size
+  by_cases hb : s.bits < 8 * (envOf I ocap).input.size
   · rw [if_pos hb]
     dsimp only
-    rw [field_run (envOf I) 2 { bits := s.bits + 1, out := s.out } (by simp only [envOf] at hb ⊢; omega),
+    rw [field_run (envOf I ocap) 2 { bits := s.bits + 1, out := s.out } (by simp only [envOf] at hb ⊢; omega),
       if_neg (by first | omega | (simp only [envOf]; omega))]
     exact ⟨_, rfl⟩
   · rw [if_neg hb]; exact ⟨_, rfl⟩
 
 theorem blocksK_header (I : ByteArray) (n : Nat) (s : St) (h3 : s.bits + 3 ≤ 8 * I.size) :
-    blocksK (n + 1) (envOf I) s =
+    blocksK (n + 1) (envOf I ocap) s =
       (blockOf (bitsAt I (s.bits + 1) 2) >>= fun _ => afterBlock (bitAt I s.bits == 1) n)
-        (envOf I) { s with bits := s.bits + 3 } := by
+        (envOf I ocap) { s with bits := s.bits + 3 } := by
   rw [blocksK_succ]
   simp only [bind_run, bit_run]
   rw [if_pos (by first | omega | (simp only [envOf]; omega))]
   dsimp only
-  rw [field_run (envOf I) 2 { bits := s.bits + 1, out := s.out } (by first | omega | (simp only [envOf]; omega)),
+  rw [field_run (envOf I ocap) 2 { bits := s.bits + 1, out := s.out } (by first | omega | (simp only [envOf]; omega)),
     if_pos (by first | omega | (simp only [envOf]; omega))]
   try simp only [Nat.add_assoc]
 
@@ -2056,7 +2057,7 @@ theorem modeInv_congr (I : ByteArray) (T : EStateM.Result Fault St Unit) (σ σ'
     (hd : σ'.distance = σ.distance) (hc : σ'.counts = σ.counts) (hh : σ'.have = σ.have)
     (hls : σ'.lengths = σ.lengths) (hf : σ'.fixed = σ.fixed) (hlit : σ'.literals = σ.literals)
     (hdist : σ'.distances = σ.distances) (hb : σ.mode = .Copy → σ'.bits = σ.bits)
-    (h : ModeInv I T σ s) : ModeInv I T σ' s := by
+    (h : ModeInv I ocap T σ s) : ModeInv I ocap T σ' s := by
   unfold ModeInv at h ⊢
   unfold Lits Sym Aft at *
   cases hσ : σ.mode <;> simp only [hσ] at h <;>
@@ -2072,8 +2073,8 @@ open Inflate.Spec
 
 theorem block_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .Block) :
-    inflate.Inflate.block σ inp ⦃ r => After I T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .Block) :
+    inflate.Inflate.block σ inp ⦃ r => After I ocap T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
   obtain ⟨hlen, hfits, hrd, hbits, hout, hfix, hmode⟩ := h
   have hmode' := hmode
   simp only [ModeInv, hm] at hmode'
@@ -2257,17 +2258,18 @@ theorem pushL_append (O : ByteArray) (l l' : List UInt8) : pushL O (l ++ l') = p
 
 /-- The output relation after bytes `l` land at `at`. -/
 theorem outRel_append (out out' : output.Output) (produced produced' : Std.U64) (O : ByteArray)
-    (l : List UInt8) (h : OutRel out produced O)
+    (l : List UInt8) (h : OutRel ocap out produced O)
     (hs : out'.start = out.start) (he : out'.end = out.end) (ha : out'.at.val = out.at.val + l.length)
     (hroom : out.at.val + l.length ≤ out.end.val)
     (hal : out'.at.val ≤ out'.bytes.length) (hlm : out'.bytes.length ≤ max out.bytes.length out.end.val)
     (hpre : ∀ i < out.at.val, out'.bytes.val[i]! = out.bytes.val[i]!)
     (hnew : ∀ j < l.length, (out'.bytes.val[out.at.val + j]!).val = (l[j]!).toNat)
     (hp : produced'.val = produced.val + l.length) :
-    OutRel out' produced' (pushL O l) := by
-  obtain ⟨hsa, hae, hal0, hem, hlm0, hprod, hwin, hpr, hsuf⟩ := h
+    OutRel ocap out' produced' (pushL O l) := by
+  obtain ⟨hsa, hae, hal0, hem, hlm0, hprod, hwin, hpr, hcp, hsuf⟩ := h
   have hsz := pushL_size O l
-  refine ⟨by rw [hs]; omega, by rw [he]; omega, hal, by rw [he]; exact hem, ?_, by omega, ?_, ?_, ?_⟩
+  refine ⟨by rw [hs]; omega, by rw [he]; omega, hal, by rw [he]; exact hem, ?_, by omega, ?_, ?_,
+    fun k' hk' => by have := hcp k' hk'; rw [hsz, he]; omega, ?_⟩
   · have := le_max_iff.mp (le_refl (max out.bytes.length out.end.val))
     rcases Nat.le_total out.bytes.length out.end.val with h1 | h1
     · rw [max_eq_right h1] at hlm; omega
@@ -2297,15 +2299,18 @@ theorem room_spec (o : output.Output) (h : o.at.val ≤ o.end.val) :
     output.Output.room o ⦃ r => r.val = o.end.val - o.at.val ⦄ := by
   unfold output.Output.room; step*
 
-theorem put_none (b : UInt8) (I : ByteArray) (s : St) :
-    put b (envOf I) s = .ok () { s with out := s.out.push b } := by
+theorem put_none (b : UInt8) (I : ByteArray) (s : St) (hc : ∀ k, ocap = some k → s.out.size ≤ k) :
+    put b (envOf I ocap) s = .ok () { s with out := s.out.push b } := by
   rw [put_run]
+  cases ocap with
+  | none => rfl
+  | some k => simp only [envOf]; rw [if_neg (by have := hc k rfl; omega)]
 
 /-- A literal byte: room, then one byte out. -/
 theorem literal_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St) (b : Std.U8)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .Literal b) :
-    inflate.Inflate.literal σ b out ⦃ r => After I T C σ out s (.Ok r.1) r.2.1 inp r.2.2.1 ⦄ := by
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .Literal b) :
+    inflate.Inflate.literal σ b out ⦃ r => After I ocap T C σ out s (.Ok r.1) r.2.1 inp r.2.2.1 ⦄ := by
   obtain ⟨hlen, hfits, hrd, hbits, hout, hfix, hmode⟩ := h
   unfold ModeInv at hmode; rw [hm] at hmode
   obtain ⟨n, lit, dist, m, hn, hmm, hlits, hT⟩ := hmode
@@ -2354,7 +2359,7 @@ theorem literal_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
       exact this
     · unfold ModeInv
       refine ⟨n, lit, dist, m, hn, hmm, hlits, ?_⟩
-      rw [hT, bind_run, put_none]
+      rw [hT, bind_run, put_none _ _ _ (fun k hk => by have := hout.cp k hk; omega)]
     · unfold μ
       simp only [rank, hm]
       have := hout.ae
@@ -2373,19 +2378,15 @@ macro "om" : tactic => `(tactic| first | omega | (dsimp only at *; omega) | (sim
 
 theorem field_bind_short {α : Type} (I : ByteArray) (n : Nat) (f : Nat → M α) (s : St)
     (hs : s.bits ≤ 8 * I.size) (h : 8 * I.size < s.bits + n) :
-    ∃ s', (field n >>= f) (envOf I) s = .error .truncated s' := by
-  rw [bind_run, field_run (envOf I) n s hs, if_neg (by show ¬ (s.bits + n ≤ 8 * I.size); omega)]
+    ∃ s', (field n >>= f) (envOf I ocap) s = .error (starveF (envOf I ocap) s.out) s' := by
+  rw [bind_run, field_run (envOf I ocap) n s hs, if_neg (by show ¬ (s.bits + n ≤ 8 * I.size); omega)]
   exact ⟨_, rfl⟩
 
 theorem field_bind_ok {α : Type} (I : ByteArray) (n : Nat) (f : Nat → M α) (s : St)
     (h : s.bits + n ≤ 8 * I.size) :
-    (field n >>= f) (envOf I) s = f (bitsAt I s.bits n) (envOf I) { s with bits := s.bits + n } := by
-  rw [bind_run, field_run (envOf I) n s (by show s.bits ≤ 8 * I.size; omega),
+    (field n >>= f) (envOf I ocap) s = f (bitsAt I s.bits n) (envOf I ocap) { s with bits := s.bits + n } := by
+  rw [bind_run, field_run (envOf I ocap) n s (by show s.bits ≤ 8 * I.size; omega),
     if_pos (by show s.bits + n ≤ 8 * I.size; omega)]
-
-theorem cmCopy_none (len d : Nat) (I : ByteArray) (s : St) :
-    cmCopy len d (envOf I) s = cmCheck len d (envOf I) s := by
-  unfold cmCopy; simp only [bind_run, read_run]
 
 /-- What a `take` that comes back empty leaves: the spec runs out exactly when the input ends. -/
 theorem take_none_trunc (I : ByteArray) (C : Nat) (pos k : Nat) (inp inp1 : Slice Std.U8)
@@ -2402,8 +2403,8 @@ theorem inp_len_drop (inp inp1 : Slice Std.U8) (k : Nat) (h : inp1.val = inp.val
 /-- A length's extra bits. -/
 theorem lengthExtra_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St) (e : Std.U8)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .LengthExtra e) :
-    inflate.Inflate.extra σ inp e .Distance ⦃ r => After I T C σ out s (.Ok r.1) r.2.1 r.2.2 out ⦄ := by
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .LengthExtra e) :
+    inflate.Inflate.extra σ inp e .Distance ⦃ r => After I ocap T C σ out s (.Ok r.1) r.2.1 r.2.2 out ⦄ := by
   obtain ⟨hlen, hfits, hrd, hbits, hout, hfix, hmode⟩ := h
   have hmode' := hmode
   unfold ModeInv at hmode'; rw [hm] at hmode'
@@ -2452,8 +2453,8 @@ theorem lengthExtra_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : 
 /-- A distance's extra bits. -/
 theorem distanceExtra_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St) (e : Std.U8)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .DistanceExtra e) :
-    inflate.Inflate.extra σ inp e .Match ⦃ r => After I T C σ out s (.Ok r.1) r.2.1 r.2.2 out ⦄ := by
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .DistanceExtra e) :
+    inflate.Inflate.extra σ inp e .Match ⦃ r => After I ocap T C σ out s (.Ok r.1) r.2.1 r.2.2 out ⦄ := by
   obtain ⟨hlen, hfits, hrd, hbits, hout, hfix, hmode⟩ := h
   have hmode' := hmode
   unfold ModeInv at hmode'; rw [hm] at hmode'
@@ -2496,7 +2497,7 @@ theorem distanceExtra_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C 
     · unfold ModeInv
       refine ⟨n, lit, dist, m, by om, by om, hlits,
         by om, by om, by om, by om, ?_⟩
-      rw [hT, bind_run, cmCopy_none, ← bind_run]; dsimp only; rw [hi1]
+      rw [hT, bind_run, ← bind_run]; dsimp only; rw [hi1]
     · unfold μ; simp only [hm, rank]; omega
 
 end inflate_decoder
@@ -2541,33 +2542,69 @@ theorem cmOut_back (O : ByteArray) (d k x : Nat) (hd : 1 ≤ d) (hdO : d ≤ O.s
     · exact ih _ (by rw [ByteArray.size_push]; omega) (by rw [ByteArray.size_push]; omega)
         (by rw [ByteArray.size_push]; omega)
 
-theorem cmLoop_out (I : ByteArray) (d k : Nat) (s : St) :
-    cmLoop k d (envOf I) s = .ok () { s with out := cmOut s.out d k } := by
+theorem cmLoop_out (I : ByteArray) (d k : Nat) (s : St)
+    (hc : ∀ c, ocap = some c → s.out.size + k ≤ c + 1) :
+    cmLoop k d (envOf I ocap) s = .ok () { s with out := cmOut s.out d k } := by
   induction k generalizing s with
   | zero => rfl
   | succ k ih =>
-    rw [cmLoop_succ, bind_run, put_none]
+    rw [cmLoop_succ, bind_run, put_none _ _ _ (fun c hc' => by have := hc c hc'; omega)]
     dsimp only
-    rw [ih]; rfl
+    rw [ih _ (fun c hc' => by have := hc c hc'; rw [ByteArray.size_push]; omega)]; rfl
 
-theorem cmLoop_add (I : ByteArray) (d a b : Nat) (s : St) (f : Unit → M Unit) :
-    (cmLoop (a + b) d >>= f) (envOf I) s =
-      (cmLoop b d >>= f) (envOf I) { s with out := cmOut s.out d a } := by
+theorem cmLoop_add (I : ByteArray) (d a b : Nat) (s : St) (f : Unit → M Unit)
+    (hc : ∀ c, ocap = some c → s.out.size + a ≤ c + 1) :
+    (cmLoop (a + b) d >>= f) (envOf I ocap) s =
+      (cmLoop b d >>= f) (envOf I ocap) { s with out := cmOut s.out d a } := by
   induction a generalizing s with
   | zero => simp only [Nat.zero_add]; rfl
   | succ a ih =>
-    rw [show a + 1 + b = (a + b) + 1 by omega, bind_run, cmLoop_succ, bind_run, put_none]
+    rw [show a + 1 + b = (a + b) + 1 by omega, bind_run, cmLoop_succ, bind_run,
+      put_none _ _ _ (fun c hc' => by have := hc c hc'; omega)]
     dsimp only
-    rw [← bind_run, ih]; rfl
+    rw [← bind_run, ih _ (fun c hc' => by have := hc c hc'; rw [ByteArray.size_push]; omega)]; rfl
+
+/-- Under the cap, a match's room check passes. -/
+theorem cmCopy_le (I : ByteArray) (len d : Nat) (s : St) (f : Unit → M Unit)
+    (hc : ∀ c, ocap = some c → s.out.size ≤ c) :
+    (cmCopy len d >>= f) (envOf I ocap) s = (cmCheck len d >>= f) (envOf I ocap) s := by
+  rw [bind_run, bind_run]; congr 1
+  unfold cmCopy
+  simp only [bind_run, read_run]
+  cases ocap with
+  | none => rfl
+  | some c =>
+    simp only [envOf, bind_run, get_run]
+    rw [if_neg (by have := hc c rfl; omega)]
+
+/-- Inside a match, its room check and its next byte stop alike. -/
+theorem cmCopy_of_loop (I : ByteArray) (len d : Nat) (s : St) (f : Unit → M Unit)
+    (hd : d ≤ s.out.size) (hl : 1 ≤ len) :
+    (cmCopy len d >>= f) (envOf I ocap) s = (cmLoop len d >>= f) (envOf I ocap) s := by
+  rw [bind_run, bind_run]; congr 1
+  unfold cmCopy
+  simp only [bind_run, read_run]
+  have hck : cmCheck len d (envOf I ocap) s = cmLoop len d (envOf I ocap) s := by
+    unfold cmCheck; simp only [bind_run, get_run]; rw [if_neg (by omega)]
+  cases ocap with
+  | none => exact hck
+  | some c =>
+    simp only [envOf, bind_run, get_run]
+    by_cases hgt : s.out.size > c
+    · rw [if_pos hgt]
+      obtain ⟨l, rfl⟩ : ∃ l, len = l + 1 := ⟨len - 1, by omega⟩
+      rw [cmLoop_succ, bind_run, put_run]
+      simp only [envOf]; rw [if_pos hgt]; rfl
+    · rw [if_neg hgt]; exact hck
 
 theorem cmCheck_ok (I : ByteArray) (len d : Nat) (s : St) (h : d ≤ s.out.size) (f : Unit → M Unit) :
-    (cmCheck len d >>= f) (envOf I) s = (cmLoop len d >>= f) (envOf I) s := by
+    (cmCheck len d >>= f) (envOf I ocap) s = (cmLoop len d >>= f) (envOf I ocap) s := by
   unfold cmCheck
   simp only [bind_run, get_run]
   rw [if_neg (by omega)]
 
 theorem cmCheck_far (I : ByteArray) (len d : Nat) (s : St) (h : s.out.size < d) (f : Unit → M Unit) :
-    ∃ s', (cmCheck len d >>= f) (envOf I) s = .error .distanceTooFarBack s' := by
+    ∃ s', (cmCheck len d >>= f) (envOf I ocap) s = .error .distanceTooFarBack s' := by
   unfold cmCheck
   simp only [bind_run, get_run]
   rw [if_pos (by omega)]
@@ -2575,7 +2612,7 @@ theorem cmCheck_far (I : ByteArray) (len d : Nat) (s : St) (h : s.out.size < d) 
 
 /-- The output relation after the spec's output grows by `k` bytes that land at `at`. -/
 theorem outRel_ext (out out' : output.Output) (produced produced' : Std.U64) (O O' : ByteArray)
-    (k : Nat) (h : OutRel out produced O) (hsz : O'.size = O.size + k)
+    (k : Nat) (h : OutRel ocap out produced O) (hsz : O'.size = O.size + k)
     (hpreO : ∀ i < O.size, O'.get! i = O.get! i)
     (hs : out'.start = out.start) (he : out'.end = out.end) (ha : out'.at.val = out.at.val + k)
     (hroom : out.at.val + k ≤ out.end.val)
@@ -2583,9 +2620,10 @@ theorem outRel_ext (out out' : output.Output) (produced produced' : Std.U64) (O 
     (hpre : ∀ i < out.at.val, out'.bytes.val[i]! = out.bytes.val[i]!)
     (hnew : ∀ j < k, (out'.bytes.val[out.at.val + j]!).val = (O'.get! (O.size + j)).toNat)
     (hp : produced'.val = produced.val + k) :
-    OutRel out' produced' O' := by
-  obtain ⟨hsa, hae, hal0, hem, hlm0, hprod, hwin, hpr, hsuf⟩ := h
-  refine ⟨by rw [hs]; omega, by rw [he]; omega, hal, by rw [he]; exact hem, ?_, by omega, ?_, ?_, ?_⟩
+    OutRel ocap out' produced' O' := by
+  obtain ⟨hsa, hae, hal0, hem, hlm0, hprod, hwin, hpr, hcp, hsuf⟩ := h
+  refine ⟨by rw [hs]; omega, by rw [he]; omega, hal, by rw [he]; exact hem, ?_, by omega, ?_, ?_,
+    fun k' hk' => by have := hcp k' hk'; rw [hsz, he]; omega, ?_⟩
   · rcases Nat.le_total out.bytes.length out.end.val with h1 | h1
     · rw [max_eq_right h1] at hlm; omega
     · rw [max_eq_left h1] at hlm; omega
@@ -2655,8 +2693,8 @@ theorem out_copy_back_spec (o : output.Output) (dist count : Std.Usize) (hd : 1 
 /-- A match's bytes, as many as there is room for. -/
 theorem match_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .Match) :
-    inflate.Inflate.copy_match σ out ⦃ r => After I T C σ out s r.1 r.2.1 inp r.2.2.1 ⦄ := by
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .Match) :
+    inflate.Inflate.copy_match σ out ⦃ r => After I ocap T C σ out s r.1 r.2.1 inp r.2.2.1 ⦄ := by
   obtain ⟨hlen, hfits, hrd, hbits, hout, hfix, hmode⟩ := h
   have hmode' := hmode
   unfold ModeInv at hmode'; rw [hm] at hmode'
@@ -2676,6 +2714,7 @@ theorem match_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
       rcases Nat.eq_zero_or_pos (out.end.val - out.at.val) with h' | h'
       · exact absurd (usize_ext _ _ (by rw [hroomv, h']; rfl)) h0
       · exact h'
+    rw [cmCopy_le I _ _ s _ (fun k hk => by have := hout.cp k hk; omega)] at hT
     step as ⟨i, hi⟩
     have hprod := hout.prod
     split
@@ -2728,12 +2767,12 @@ theorem match_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
       rw [hi2d] at hcpb
       rw [h1a] at hcpp hcpb
       -- the spec after the bytes this call copies
-      have hT' : T = (cmLoop (σ.length.val - count.val) σ.distance.val >>= Sym σ lit dist m n) (envOf I)
+      have hT' : T = (cmLoop (σ.length.val - count.val) σ.distance.val >>= Sym σ lit dist m n) (envOf I ocap)
           { s with out := cmOut s.out σ.distance.val count.val } := by
         obtain ⟨b, hb⟩ : ∃ b, σ.length.val = count.val + b := ⟨_, (Nat.add_sub_cancel' hcl).symm⟩
-        rw [hT, hb, cmLoop_add, Nat.add_sub_cancel_left]
+        rw [hT, hb, cmLoop_add _ _ _ _ _ _ (fun k hk => by have := hout.cp k hk; omega), Nat.add_sub_cancel_left]
       have hal0 := hout.al
-      have hO : OutRel o2 i6 (cmOut s.out σ.distance.val count.val) := by
+      have hO : OutRel ocap o2 i6 (cmOut s.out σ.distance.val count.val) := by
         refine outRel_ext out o2 σ.produced i6 s.out _ count.val hout (cmOut_size _ _ _)
           (fun i hi => cmOut_pre _ _ _ _ hi) (by rw [h2o, h1s]) (by rw [h2o, h1e]) (by rw [h2a, h1a])
           hace (by have : o2.bytes.length = o1.bytes.length := hcpl; rw [h2a, h1a, this]; exact h1l)
@@ -2771,7 +2810,7 @@ theorem match_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
         refine ⟨{ s with out := cmOut s.out σ.distance.val count.val }, ⟨hlen, hfits, hrd, hbits, hO, hfix, ?_⟩, hμ .Match rfl _ rfl⟩
         unfold ModeInv
         refine ⟨n, lit, dist, m, hn, hmm, hlits, by om, by om, hd1, hd2, ?_⟩
-        rw [hT']; dsimp only; rw [hi4, cmCheck_ok I _ _ _ (by rw [cmOut_size]; omega)]
+        rw [hT']; dsimp only; rw [hi4, cmCopy_of_loop I _ _ _ _ (by rw [cmOut_size]; omega) (by omega)]
 
 end inflate_decoder
 
@@ -2802,54 +2841,61 @@ theorem inBytes_get (I : ByteArray) (c k j : Nat) (hj : j < k) : (inBytes I c k)
       simp only [inBytes, List.getElem!_cons_succ]
       rw [ih (c + 1) j (by omega)]; congr 1; omega
 
+theorem storedCopy_succ_le (I : ByteArray) (L : Nat) (s : St) (hc : ∀ k, ocap = some k → s.out.size ≤ k) :
+    storedCopy (L + 1) (envOf I ocap) s = (do let b ← byte; put b.toUInt8; storedCopy L) (envOf I ocap) s := by
+  rw [storedCopy_succ]
+  cases ocap with
+  | none => rfl
+  | some k => simp only [envOf]; rw [if_neg (by have := hc k rfl; omega)]
+
 theorem storedCopy_out (I : ByteArray) (c k : Nat) (s : St) (hs : s.bits = 8 * c)
-    (hk : c + k ≤ I.size) :
-    storedCopy k (envOf I) s = .ok () { bits := s.bits + 8 * k, out := pushL s.out (inBytes I c k) } := by
+    (hk : c + k ≤ I.size) (hc : ∀ q, ocap = some q → s.out.size + k ≤ q + 1) :
+    storedCopy k (envOf I ocap) s = .ok () { bits := s.bits + 8 * k, out := pushL s.out (inBytes I c k) } := by
   induction k generalizing c s with
   | zero => rfl
   | succ k ih =>
-    rw [storedCopy_succ]
-    dsimp only [envOf]
+    rw [storedCopy_succ_le _ _ _ (fun q hq => by have := hc q hq; omega)]
     rw [bind_run]
     unfold byte
     rw [field_run _ 8 s (by show s.bits ≤ 8 * I.size; omega),
       if_pos (by show s.bits + 8 ≤ 8 * I.size; omega)]
     dsimp only
-    rw [bind_run, put_run]
+    rw [bind_run, put_none _ _ _ (fun q hq => by have := hc q hq; show s.out.size ≤ q; omega)]
     dsimp only
-    rw [ih (c + 1) _ (by show s.bits + 8 = 8 * (c + 1); omega) (by omega)]
+    rw [ih (c + 1) _ (by show s.bits + 8 = 8 * (c + 1); omega) (by omega)
+      (fun q hq => by have := hc q hq; show (s.out.push _).size + k ≤ q + 1; rw [ByteArray.size_push]; omega)]
     have hb : (bitsAt I s.bits 8).toUInt8 = I.get! c := by
       rw [hs, bitsAt_byte]; exact UInt8.ofNat_toNat
     simp only [hb, inBytes, pushL]
     rw [show s.bits + 8 + 8 * k = s.bits + 8 * (k + 1) by omega]
 
 theorem storedCopy_add (I : ByteArray) (c a b : Nat) (s : St) (f : Unit → M Unit)
-    (hs : s.bits = 8 * c) (hk : c + a ≤ I.size) :
-    (storedCopy (a + b) >>= f) (envOf I) s =
-      (storedCopy b >>= f) (envOf I) { bits := s.bits + 8 * a, out := pushL s.out (inBytes I c a) } := by
+    (hs : s.bits = 8 * c) (hk : c + a ≤ I.size) (hc : ∀ q, ocap = some q → s.out.size + a ≤ q + 1) :
+    (storedCopy (a + b) >>= f) (envOf I ocap) s =
+      (storedCopy b >>= f) (envOf I ocap) { bits := s.bits + 8 * a, out := pushL s.out (inBytes I c a) } := by
   induction a generalizing c s with
   | zero => simp only [Nat.zero_add, Nat.mul_zero, Nat.add_zero, inBytes, pushL]
   | succ a ih =>
-    rw [show a + 1 + b = (a + b) + 1 by omega, bind_run, storedCopy_succ]
-    dsimp only [envOf]
+    rw [show a + 1 + b = (a + b) + 1 by omega, bind_run,
+      storedCopy_succ_le _ _ _ (fun q hq => by have := hc q hq; omega)]
     rw [bind_run]
     unfold byte
     rw [field_run _ 8 s (by show s.bits ≤ 8 * I.size; omega),
       if_pos (by show s.bits + 8 ≤ 8 * I.size; omega)]
     dsimp only
-    rw [bind_run, put_run]
+    rw [bind_run, put_none _ _ _ (fun q hq => by have := hc q hq; show s.out.size ≤ q; omega)]
     dsimp only
-    rw [← bind_run, ih (c + 1) _ (by show s.bits + 8 = 8 * (c + 1); omega) (by omega)]
+    rw [← bind_run, ih (c + 1) _ (by show s.bits + 8 = 8 * (c + 1); omega) (by omega)
+      (fun q hq => by have := hc q hq; show (s.out.push _).size + a ≤ q + 1; rw [ByteArray.size_push]; omega)]
     have hb : (bitsAt I s.bits 8).toUInt8 = I.get! c := by
       rw [hs, bitsAt_byte]; exact UInt8.ofNat_toNat
     simp only [hb, inBytes, pushL]
     rw [show s.bits + 8 + 8 * a = s.bits + 8 * (a + 1) by omega]
 
 theorem storedCopy_short (I : ByteArray) (L : Nat) (s : St) (f : Unit → M Unit)
-    (hs : s.bits ≤ 8 * I.size) (h : 8 * I.size < s.bits + 8) :
-    ∃ s', (storedCopy (L + 1) >>= f) (envOf I) s = .error .truncated s' := by
-  rw [bind_run, storedCopy_succ]
-  dsimp only [envOf]
+    (hs : s.bits ≤ 8 * I.size) (h : 8 * I.size < s.bits + 8) (hc : ∀ q, ocap = some q → s.out.size ≤ q) :
+    ∃ s', (storedCopy (L + 1) >>= f) (envOf I ocap) s = .error (starveF (envOf I ocap) s.out) s' := by
+  rw [bind_run, storedCopy_succ_le _ _ _ hc]
   rw [bind_run]
   unfold byte
   rw [field_run _ 8 s (by show s.bits ≤ 8 * I.size; omega),
@@ -2876,8 +2922,8 @@ theorem mu_copy (x e a k b r : Nat) (h1 : 1 ≤ k) (h2 : a + k ≤ e) (h3 : b + 
 /-- A stored block's bytes, as many as both the input and the room allow. -/
 theorem copy_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .Copy) :
-    inflate.Inflate.copy σ inp out ⦃ r => After I T C σ out s (.Ok r.1) r.2.1 r.2.2.1 r.2.2.2.1 ⦄ := by
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .Copy) :
+    inflate.Inflate.copy σ inp out ⦃ r => After I ocap T C σ out s (.Ok r.1) r.2.1 r.2.2.1 r.2.2.2.1 ⦄ := by
   obtain ⟨hlen, hfits, hrd, hbits, hout, hfix, hmode⟩ := h
   have hmode' := hmode
   unfold ModeInv at hmode'; rw [hm] at hmode'
@@ -2921,6 +2967,7 @@ theorem copy_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
         obtain ⟨L, hL⟩ : ∃ L, σ.length.val = L + 1 := ⟨σ.length.val - 1, by omega⟩
         rw [hT, hL]
         exact storedCopy_short I L s _ (by rw [hsc]; omega) (by rw [hsc]; omega)
+          (fun q hq => by have := hout.cp q hq; omega)
     · rename_i ht0
       have hpos : σ.length.val ≠ 0 → 1 ≤ taken.val := fun _ => by
         rcases Nat.eq_zero_or_pos taken.val with h' | h'
@@ -2944,16 +2991,16 @@ theorem copy_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
       try clear x5
       have hrl : rest.length = inp.length - taken.val := hb2
       have hck : c + taken.val ≤ I.size := by have := hrd.fits; omega
-      have hT' : T = (storedCopy (σ.length.val - taken.val) >>= Aft σ n) (envOf I)
+      have hT' : T = (storedCopy (σ.length.val - taken.val) >>= Aft σ n) (envOf I ocap)
           { bits := s.bits + 8 * taken.val, out := pushL s.out (inBytes I c taken.val) } := by
         obtain ⟨b, hb⟩ : ∃ b, σ.length.val = taken.val + b := ⟨_, (Nat.add_sub_cancel' htl).symm⟩
-        rw [hT, hb, storedCopy_add I c _ _ s _ hsc hck, Nat.add_sub_cancel_left]
+        rw [hT, hb, storedCopy_add I c _ _ s _ hsc hck (fun q hq => by have := hout.cp q hq; omega), Nat.add_sub_cancel_left]
       have hrd' : Rd I (s.bits + 8 * taken.val) (C - rest.length) σ.hold σ.bits rest := by
         refine ⟨by rw [hb0]; omega, by rw [hrd.held, hb0]; rfl, by omega, fun j hj => ?_⟩
         rw [hb4, List.getElem!_drop]
         rw [hrd.bytes (taken.val + j) (by omega)]
         congr 2; omega
-      have hO : OutRel o1 i7 (pushL s.out (inBytes I c taken.val)) := by
+      have hO : OutRel ocap o1 i7 (pushL s.out (inBytes I c taken.val)) := by
         refine outRel_append out o1 σ.produced i7 s.out _ hout h1s h1e
           (by rw [h1a, inBytes_length, hb1]) (by rw [inBytes_length]; omega) h1al h1m h1p ?_
           (by rw [hi7, inBytes_length])
@@ -3019,16 +3066,16 @@ theorem copy_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     try clear x5
     have hrl : rest.length = inp.length - taken.val := hb2
     have hck : c + taken.val ≤ I.size := by have := hrd.fits; omega
-    have hT' : T = (storedCopy (σ.length.val - taken.val) >>= Aft σ n) (envOf I)
+    have hT' : T = (storedCopy (σ.length.val - taken.val) >>= Aft σ n) (envOf I ocap)
         { bits := s.bits + 8 * taken.val, out := pushL s.out (inBytes I c taken.val) } := by
       obtain ⟨b, hb⟩ : ∃ b, σ.length.val = taken.val + b := ⟨_, (Nat.add_sub_cancel' htl).symm⟩
-      rw [hT, hb, storedCopy_add I c _ _ s _ hsc hck, Nat.add_sub_cancel_left]
+      rw [hT, hb, storedCopy_add I c _ _ s _ hsc hck (fun q hq => by have := hout.cp q hq; omega), Nat.add_sub_cancel_left]
     have hrd' : Rd I (s.bits + 8 * taken.val) (C - rest.length) σ.hold σ.bits rest := by
       refine ⟨by rw [hb0]; omega, by rw [hrd.held, hb0]; rfl, by omega, fun j hj => ?_⟩
       rw [hb4, List.getElem!_drop]
       rw [hrd.bytes (taken.val + j) (by omega)]
       congr 2; omega
-    have hO : OutRel o1 i7 (pushL s.out (inBytes I c taken.val)) := by
+    have hO : OutRel ocap o1 i7 (pushL s.out (inBytes I c taken.val)) := by
       refine outRel_append out o1 σ.produced i7 s.out _ hout h1s h1e
         (by rw [h1a, inBytes_length, hb1]) (by rw [inBytes_length]; omega) h1al h1m h1p ?_
         (by rw [hi7, inBytes_length])
@@ -3088,10 +3135,10 @@ theorem align_bits (pos b c : Nat) (h : pos + b = 8 * c) : (pos + 7) / 8 * 8 = p
   omega
 
 theorem stored_align (I : ByteArray) (s : St) (f : Unit → M Unit) :
-    (stored >>= f) (envOf I) s = (stored >>= f) (envOf I) { s with bits := (s.bits + 7) / 8 * 8 } := by
+    (stored >>= f) (envOf I ocap) s = (stored >>= f) (envOf I ocap) { s with bits := (s.bits + 7) / 8 * 8 } := by
   rw [bind_run, bind_run, stored_run, stored_run]
   simp only [bind_run]
-  have ha : ∀ t : St, align (envOf I) t = .ok () { t with bits := (t.bits + 7) / 8 * 8 } := fun t => rfl
+  have ha : ∀ t : St, align (envOf I ocap) t = .ok () { t with bits := (t.bits + 7) / 8 * 8 } := fun t => rfl
   rw [ha, ha]
   dsimp only
   rw [show ((s.bits + 7) / 8 * 8 + 7) / 8 * 8 = (s.bits + 7) / 8 * 8 by omega]
@@ -3099,11 +3146,11 @@ theorem stored_align (I : ByteArray) (s : St) (f : Unit → M Unit) :
 /-- A stored block's two lengths, then its bytes. -/
 theorem stored_ok (I : ByteArray) (s : St) (f : Unit → M Unit) (h8 : s.bits % 8 = 0)
     (h32 : s.bits + 32 ≤ 8 * I.size) :
-    (stored >>= f) (envOf I) s =
+    (stored >>= f) (envOf I ocap) s =
       if (bitsAt I s.bits 16 != bitsAt I (s.bits + 16) 16 ^^^ 65535) = true then
         .error .storedLengths { s with bits := s.bits + 32 }
-      else (storedCopy (bitsAt I s.bits 16) >>= f) (envOf I) { s with bits := s.bits + 32 } := by
-  have ha : ∀ t : St, align (envOf I) t = .ok () { t with bits := (t.bits + 7) / 8 * 8 } := fun t => rfl
+      else (storedCopy (bitsAt I s.bits 16) >>= f) (envOf I ocap) { s with bits := s.bits + 32 } := by
+  have ha : ∀ t : St, align (envOf I ocap) t = .ok () { t with bits := (t.bits + 7) / 8 * 8 } := fun t => rfl
   rw [bind_run, stored_run]
   simp only [bind_run, ha]
   rw [show (s.bits + 7) / 8 * 8 = s.bits by omega]
@@ -3119,8 +3166,8 @@ theorem stored_ok (I : ByteArray) (s : St) (f : Unit → M Unit) (h8 : s.bits % 
 
 theorem stored_short (I : ByteArray) (s : St) (f : Unit → M Unit) (h8 : s.bits % 8 = 0)
     (hs : s.bits ≤ 8 * I.size) (h32 : 8 * I.size < s.bits + 32) :
-    ∃ s', (stored >>= f) (envOf I) s = .error .truncated s' := by
-  have ha : ∀ t : St, align (envOf I) t = .ok () { t with bits := (t.bits + 7) / 8 * 8 } := fun t => rfl
+    ∃ s', (stored >>= f) (envOf I ocap) s = .error (starveF (envOf I ocap) s.out) s' := by
+  have ha : ∀ t : St, align (envOf I ocap) t = .ok () { t with bits := (t.bits + 7) / 8 * 8 } := fun t => rfl
   rw [bind_run, stored_run]
   simp only [bind_run, ha]
   rw [show (s.bits + 7) / 8 * 8 = s.bits by omega]
@@ -3158,8 +3205,8 @@ open Inflate.Spec
 /-- A stored block's header: to a byte boundary, then its length and the length's complement. -/
 theorem stored_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .Stored) :
-    inflate.Inflate.stored σ inp ⦃ r => After I T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .Stored) :
+    inflate.Inflate.stored σ inp ⦃ r => After I ocap T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
   obtain ⟨hlen, hfits, hrd, hbits, hout, hfix, hmode⟩ := h
   have hmode' := hmode
   unfold ModeInv at hmode'; rw [hm] at hmode'
@@ -3315,8 +3362,8 @@ namespace inflate_decoder
 open Inflate.Spec
 
 theorem starve_match (I : ByteArray) (s : St) (g : Option Nat → St → EStateM.Result Fault St Unit) :
-    ∃ s', (match (starve (envOf I) s : EStateM.Result Fault St (Option Nat)) with
-      | .ok a s' => g a s' | .error e s' => .error e s') = .error .truncated s' := ⟨_, rfl⟩
+    ∃ s', (match (starve (envOf I ocap) s : EStateM.Result Fault St (Option Nat)) with
+      | .ok a s' => g a s' | .error e s' => .error e s') = .error (starveF (envOf I ocap) s.out) s' := ⟨_, rfl⟩
 
 theorem from_res (e : Error) :
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual inflate.Step
@@ -3333,8 +3380,8 @@ theorem u8_max : UScalar.max .U8 = 255 := by simp [U8.max, U8.numBits]
 /-- A literal/length symbol: a literal, the end of the block, or a length's base and extra bits. -/
 theorem symbol_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .Symbol) :
-    inflate.Inflate.symbol σ inp ⦃ r => After I T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .Symbol) :
+    inflate.Inflate.symbol σ inp ⦃ r => After I ocap T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
   obtain ⟨hlen, hfits, hrd, hbits, hout, hfix, hmode⟩ := h
   have hmode' := hmode
   unfold ModeInv at hmode'; rw [hm] at hmode'
@@ -3344,7 +3391,7 @@ theorem symbol_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
   have hpos := hrd.at_
   have hsI : s.bits ≤ 8 * I.size := by have := hrd.fits; omega
   obtain ⟨m', rfl⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by unfold Fuel at hmm; omega⟩
-  rw [codesK_bind_succ, decode_run lit (envOf I) s hsI] at hT
+  rw [codesK_bind_succ, decode_run lit (envOf I ocap) s hsI] at hT
   unfold inflate.Inflate.symbol inflate.Inflate.decode
   obtain ⟨⟨r, σ1, inp1⟩, hdeq, k, hk, hinp1, hσ1, hb1, hmatch⟩ :=
     ok_of_spec (decode_loop_spec I s.bits (C - inp.length) lit .Literals σ inp hbits hll hbl hrd)
@@ -3360,7 +3407,7 @@ theorem symbol_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     dsimp only at hmatch hT
     by_cases hfit : s.bits + max lit.longest 1 ≤ 8 * C
     · rw [if_pos hfit] at hmatch
-      rw [if_pos (show s.bits + max lit.longest 1 ≤ 8 * (envOf I).input.size by
+      rw [if_pos (show s.bits + max lit.longest 1 ≤ 8 * (envOf I ocap).input.size by
         show _ ≤ 8 * I.size; omega)] at hT
       subst hmatch
       step as ⟨cf, hcf⟩
@@ -3380,7 +3427,7 @@ theorem symbol_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
       refine ⟨s, ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1, by om, hout, hfix,
         modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
           rw [hm] at h; cases h) hmode⟩, rfl, Or.inl ⟨hz, fun hC => ?_⟩⟩
-      rw [hT, if_neg (show ¬ (s.bits + max lit.longest 1 ≤ 8 * (envOf I).input.size) by
+      rw [hT, if_neg (show ¬ (s.bits + max lit.longest 1 ≤ 8 * (envOf I ocap).input.size) by
         show ¬ (_ ≤ 8 * I.size); omega)]
       exact ⟨_, rfl⟩
   | some p =>
@@ -3391,7 +3438,7 @@ theorem symbol_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     have hlen1 := find_pos lit _ sym len hf
     by_cases hfit : s.bits + len ≤ 8 * C
     · rw [if_pos hfit] at hmatch
-      rw [if_pos (show s.bits + len ≤ 8 * (envOf I).input.size by show _ ≤ 8 * I.size; omega)] at hT
+      rw [if_pos (show s.bits + len ≤ 8 * (envOf I ocap).input.size by show _ ≤ 8 * I.size; omega)] at hT
       dsimp only at hT
       obtain ⟨rfl, hrd1⟩ := hmatch
       step as ⟨cf, hcf⟩
@@ -3493,7 +3540,7 @@ theorem symbol_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
       refine ⟨s, ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1, by om, hout, hfix,
         modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
           rw [hm] at h; cases h) hmode⟩, rfl, Or.inl ⟨hz, fun hC => ?_⟩⟩
-      rw [hT, if_neg (show ¬ (s.bits + len ≤ 8 * (envOf I).input.size) by
+      rw [hT, if_neg (show ¬ (s.bits + len ≤ 8 * (envOf I ocap).input.size) by
         show ¬ (_ ≤ 8 * I.size); omega)]
       exact ⟨_, rfl⟩
 
@@ -3530,8 +3577,8 @@ theorem cmDist_bind (len : Nat) (d : Code) (f : Unit → M Unit) (env : Env) (s 
 /-- A distance symbol: its base and extra bits. -/
 theorem distance_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .Distance) :
-    inflate.Inflate.impl.distance σ inp ⦃ r => After I T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .Distance) :
+    inflate.Inflate.impl.distance σ inp ⦃ r => After I ocap T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
   obtain ⟨hlen, hfits, hrd, hbits, hout, hfix, hmode⟩ := h
   have hmode' := hmode
   unfold ModeInv at hmode'; rw [hm] at hmode'
@@ -3540,7 +3587,7 @@ theorem distance_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat
   obtain ⟨hbl, hbd, hll, hld, hsl, hsd⟩ := hlits'
   have hpos := hrd.at_
   have hsI : s.bits ≤ 8 * I.size := by have := hrd.fits; omega
-  rw [cmDist_bind, decode_run dist (envOf I) s hsI] at hT
+  rw [cmDist_bind, decode_run dist (envOf I ocap) s hsI] at hT
   unfold inflate.Inflate.impl.distance inflate.Inflate.decode
   obtain ⟨⟨r, σ1, inp1⟩, hdeq, k, hk, hinp1, hσ1, hb1, hmatch⟩ :=
     ok_of_spec (decode_loop_spec I s.bits (C - inp.length) dist .Distances σ inp hbits hld hbd hrd)
@@ -3556,7 +3603,7 @@ theorem distance_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat
     dsimp only at hmatch hT
     by_cases hfit : s.bits + max dist.longest 1 ≤ 8 * C
     · rw [if_pos hfit] at hmatch
-      rw [if_pos (show s.bits + max dist.longest 1 ≤ 8 * (envOf I).input.size by
+      rw [if_pos (show s.bits + max dist.longest 1 ≤ 8 * (envOf I ocap).input.size by
         show _ ≤ 8 * I.size; omega)] at hT
       subst hmatch
       step as ⟨cf, hcf⟩
@@ -3576,7 +3623,7 @@ theorem distance_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat
       refine ⟨s, ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1, by om, hout, hfix,
         modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
           rw [hm] at h; cases h) hmode⟩, rfl, Or.inl ⟨hz, fun hC => ?_⟩⟩
-      rw [hT, if_neg (show ¬ (s.bits + max dist.longest 1 ≤ 8 * (envOf I).input.size) by
+      rw [hT, if_neg (show ¬ (s.bits + max dist.longest 1 ≤ 8 * (envOf I ocap).input.size) by
         show ¬ (_ ≤ 8 * I.size); omega)]
       exact ⟨_, rfl⟩
   | some p =>
@@ -3587,7 +3634,7 @@ theorem distance_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat
     have hlen1 := find_pos dist _ sym len hf
     by_cases hfit : s.bits + len ≤ 8 * C
     · rw [if_pos hfit] at hmatch
-      rw [if_pos (show s.bits + len ≤ 8 * (envOf I).input.size by show _ ≤ 8 * I.size; omega)] at hT
+      rw [if_pos (show s.bits + len ≤ 8 * (envOf I ocap).input.size by show _ ≤ 8 * I.size; omega)] at hT
       dsimp only at hT
       obtain ⟨rfl, hrd1⟩ := hmatch
       step as ⟨cf, hcf⟩
@@ -3638,7 +3685,7 @@ theorem distance_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat
       refine ⟨s, ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1, by om, hout, hfix,
         modeInv_congr I T σ _ s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
           rw [hm] at h; cases h) hmode⟩, rfl, Or.inl ⟨hz, fun hC => ?_⟩⟩
-      rw [hT, if_neg (show ¬ (s.bits + len ≤ 8 * (envOf I).input.size) by
+      rw [hT, if_neg (show ¬ (s.bits + len ≤ 8 * (envOf I ocap).input.size) by
         show ¬ (_ ≤ 8 * I.size); omega)]
       exact ⟨_, rfl⟩
 
@@ -3651,40 +3698,40 @@ open Inflate.Spec
 
 theorem dyn_short {α : Type} (I : ByteArray) (f : Code × Code → M α) (s : St)
     (hs : s.bits ≤ 8 * I.size) (h : 8 * I.size < s.bits + 14) :
-    ∃ s', (dynamicCodes >>= f) (envOf I) s = .error .truncated s' := by
-  rw [bind_run, dynamicCodes_run, bind_run, field_run (envOf I) 5 s hs]
+    ∃ s', (dynamicCodes >>= f) (envOf I ocap) s = .error (starveF (envOf I ocap) s.out) s' := by
+  rw [bind_run, dynamicCodes_run, bind_run, field_run (envOf I ocap) 5 s hs]
   by_cases h1 : s.bits + 5 ≤ 8 * I.size
-  · rw [if_pos (show s.bits + 5 ≤ 8 * (envOf I).input.size from h1)]
+  · rw [if_pos (show s.bits + 5 ≤ 8 * (envOf I ocap).input.size from h1)]
     simp only []
-    rw [bind_run, field_run (envOf I) 5 _ (by show s.bits + 5 ≤ 8 * I.size; omega)]
+    rw [bind_run, field_run (envOf I ocap) 5 _ (by show s.bits + 5 ≤ 8 * I.size; omega)]
     by_cases h2 : s.bits + 5 + 5 ≤ 8 * I.size
-    · rw [if_pos (show s.bits + 5 + 5 ≤ 8 * (envOf I).input.size from h2)]
+    · rw [if_pos (show s.bits + 5 + 5 ≤ 8 * (envOf I ocap).input.size from h2)]
       simp only []
-      rw [bind_run, field_run (envOf I) 4 _ (by show s.bits + 5 + 5 ≤ 8 * I.size; omega),
-        if_neg (show ¬ (s.bits + 5 + 5 + 4 ≤ 8 * (envOf I).input.size) by
+      rw [bind_run, field_run (envOf I ocap) 4 _ (by show s.bits + 5 + 5 ≤ 8 * I.size; omega),
+        if_neg (show ¬ (s.bits + 5 + 5 + 4 ≤ 8 * (envOf I ocap).input.size) by
           show ¬ (_ ≤ 8 * I.size); omega)]
       exact ⟨_, rfl⟩
-    · rw [if_neg (show ¬ (s.bits + 5 + 5 ≤ 8 * (envOf I).input.size) from h2)]
+    · rw [if_neg (show ¬ (s.bits + 5 + 5 ≤ 8 * (envOf I ocap).input.size) from h2)]
       exact ⟨_, rfl⟩
-  · rw [if_neg (show ¬ (s.bits + 5 ≤ 8 * (envOf I).input.size) from h1)]
+  · rw [if_neg (show ¬ (s.bits + 5 ≤ 8 * (envOf I ocap).input.size) from h1)]
     exact ⟨_, rfl⟩
 
 theorem dyn_head {α : Type} (I : ByteArray) (f : Code × Code → M α) (s : St)
     (h : s.bits + 14 ≤ 8 * I.size) :
-    (dynamicCodes >>= f) (envOf I) s =
+    (dynamicCodes >>= f) (envOf I ocap) s =
       (if 257 + bitsAt I s.bits 5 > 286 ∨ 1 + bitsAt I (s.bits + 5) 5 > 30 then
         (throw Fault.symbolCounts : M α)
       else dynFrom (257 + bitsAt I s.bits 5) (1 + bitsAt I (s.bits + 5) 5)
         (4 + bitsAt I (s.bits + 10) 4) 0 (_root_.Array.replicate 19 0) >>= f)
-        (envOf I) { s with bits := s.bits + 14 } := by
-  rw [bind_run, dynamicCodes_run, bind_run, field_run (envOf I) 5 s (by show _ ≤ 8 * I.size; omega),
-    if_pos (show s.bits + 5 ≤ 8 * (envOf I).input.size by show _ ≤ 8 * I.size; omega)]
+        (envOf I ocap) { s with bits := s.bits + 14 } := by
+  rw [bind_run, dynamicCodes_run, bind_run, field_run (envOf I ocap) 5 s (by show _ ≤ 8 * I.size; omega),
+    if_pos (show s.bits + 5 ≤ 8 * (envOf I ocap).input.size by show _ ≤ 8 * I.size; omega)]
   simp only []
-  rw [bind_run, field_run (envOf I) 5 _ (by show s.bits + 5 ≤ 8 * I.size; omega),
-    if_pos (show s.bits + 5 + 5 ≤ 8 * (envOf I).input.size by show _ ≤ 8 * I.size; omega)]
+  rw [bind_run, field_run (envOf I ocap) 5 _ (by show s.bits + 5 ≤ 8 * I.size; omega),
+    if_pos (show s.bits + 5 + 5 ≤ 8 * (envOf I ocap).input.size by show _ ≤ 8 * I.size; omega)]
   simp only []
-  rw [bind_run, field_run (envOf I) 4 _ (by show s.bits + 5 + 5 ≤ 8 * I.size; omega),
-    if_pos (show s.bits + 5 + 5 + 4 ≤ 8 * (envOf I).input.size by show _ ≤ 8 * I.size; omega)]
+  rw [bind_run, field_run (envOf I ocap) 4 _ (by show s.bits + 5 + 5 ≤ 8 * I.size; omega),
+    if_pos (show s.bits + 5 + 5 + 4 ≤ 8 * (envOf I ocap).input.size by show _ ≤ 8 * I.size; omega)]
   simp only []
   have e1 : s.bits + 5 + 5 = s.bits + 10 := by omega
   have e2 : s.bits + 10 + 4 = s.bits + 14 := by omega
@@ -3711,8 +3758,8 @@ theorem u16_try_u32 (x : Std.U32) (h : x.val ≤ 65535) :
 
 theorem table_hdr_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .Table) :
-    inflate.Inflate.table σ inp ⦃ r => After I T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .Table) :
+    inflate.Inflate.table σ inp ⦃ r => After I ocap T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
   obtain ⟨hlen, hfits, hrd, hbits, hout, hfix, hmode⟩ := h
   have hmode' := hmode
   simp only [ModeInv, hm] at hmode'
@@ -3832,23 +3879,23 @@ theorem order_val (h : Nat) (hh : h < 19) :
 theorem dynFrom_short {α : Type} (I : ByteArray) (lc dc cc h : Nat) (cl : _root_.Array Nat)
     (f : Code × Code → M α) (s : St) (hh : h < cc)
     (hs : s.bits ≤ 8 * I.size) (h3 : 8 * I.size < s.bits + 3) :
-    ∃ s', (dynFrom lc dc cc h cl >>= f) (envOf I) s = .error .truncated s' := by
+    ∃ s', (dynFrom lc dc cc h cl >>= f) (envOf I ocap) s = .error (starveF (envOf I ocap) s.out) s' := by
   obtain ⟨m, hm⟩ : ∃ m, cc - h = m + 1 := ⟨cc - h - 1, by omega⟩
   unfold dynFrom
-  rw [bind_run, bind_run, hm, clcFrom_succ, bind_run, field_run (envOf I) 3 s hs,
-    if_neg (show ¬ (s.bits + 3 ≤ 8 * (envOf I).input.size) by show ¬ (_ ≤ 8 * I.size); omega)]
+  rw [bind_run, bind_run, hm, clcFrom_succ, bind_run, field_run (envOf I ocap) 3 s hs,
+    if_neg (show ¬ (s.bits + 3 ≤ 8 * (envOf I ocap).input.size) by show ¬ (_ ≤ 8 * I.size); omega)]
   exact ⟨_, rfl⟩
 
 theorem dynFrom_step {α : Type} (I : ByteArray) (lc dc cc h : Nat) (cl : _root_.Array Nat)
     (f : Code × Code → M α) (s : St) (hh : h < cc) (h3 : s.bits + 3 ≤ 8 * I.size) :
-    (dynFrom lc dc cc h cl >>= f) (envOf I) s =
-      (dynFrom lc dc cc (h + 1) (cl.set! codeLengthOrder[h]! (bitsAt I s.bits 3)) >>= f) (envOf I)
+    (dynFrom lc dc cc h cl >>= f) (envOf I ocap) s =
+      (dynFrom lc dc cc (h + 1) (cl.set! codeLengthOrder[h]! (bitsAt I s.bits 3)) >>= f) (envOf I ocap)
         { s with bits := s.bits + 3 } := by
   obtain ⟨m, hm⟩ : ∃ m, cc - h = m + 1 := ⟨cc - h - 1, by omega⟩
   have hm' : cc - (h + 1) = m := by omega
   unfold dynFrom
-  rw [bind_run, bind_run, hm, clcFrom_succ, bind_run, field_run (envOf I) 3 s (by show _ ≤ 8 * I.size; omega),
-    if_pos (show s.bits + 3 ≤ 8 * (envOf I).input.size by show _ ≤ 8 * I.size; omega), bind_run, bind_run,
+  rw [bind_run, bind_run, hm, clcFrom_succ, bind_run, field_run (envOf I ocap) 3 s (by show _ ≤ 8 * I.size; omega),
+    if_pos (show s.bits + 3 ≤ 8 * (envOf I ocap).input.size by show _ ≤ 8 * I.size; omega), bind_run, bind_run,
     hm']
 
 theorem dynFrom_done {α : Type} (lc dc cc : Nat) (cl : _root_.Array Nat)
@@ -3896,18 +3943,18 @@ theorem unT_toT (σ : inflate.Inflate) (inp : Slice Std.U8) : unT (toT σ inp) =
 
 /-- The state the code length code loop keeps: the relation, and only the bit reader, the count
 read and the lengths changed. -/
-def ClcInv (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ : inflate.Inflate)
+def ClcInv (I : ByteArray) (ocap : Option Nat) (T : EStateM.Result Fault St Unit) (C : Nat) (σ : inflate.Inflate)
     (out : output.Output) (s : St) (σ' : inflate.Inflate) (inp' : Slice Std.U8) : Prop :=
-  ∃ s', InvS I T C σ' inp' out s' ∧ σ'.mode = .CodeLengthCodes ∧
+  ∃ s', InvS I ocap T C σ' inp' out s' ∧ σ'.mode = .CodeLengthCodes ∧
     σ' = { σ with hold := σ'.hold, bits := σ'.bits, «have» := σ'.have, lengths := σ'.lengths } ∧
     s.bits ≤ s'.bits
 
-def ClcPost (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ : inflate.Inflate)
+def ClcPost (I : ByteArray) (ocap : Option Nat) (T : EStateM.Result Fault St Unit) (C : Nat) (σ : inflate.Inflate)
     (out : output.Output) (s : St) (σ' : inflate.Inflate) (inp' : Slice Std.U8) : Prop :=
-  ∃ s', InvS I T C σ' inp' out s' ∧ σ'.mode = .CodeLengthCodes ∧
+  ∃ s', InvS I ocap T C σ' inp' out s' ∧ σ'.mode = .CodeLengthCodes ∧
     σ' = { σ with hold := σ'.hold, bits := σ'.bits, «have» := σ'.have, lengths := σ'.lengths } ∧
     s.bits ≤ s'.bits ∧
-    (σ'.have.val < σ'.counts.codes.val → inp'.length = 0 ∧ (C = I.size → ∃ s'', T = .error .truncated s''))
+    (σ'.have.val < σ'.counts.codes.val → inp'.length = 0 ∧ (C = I.size → ∃ s'', T = .error (starveF (envOf I ocap) s'.out) s''))
 
 @[step]
 theorem u8_try_u32_spec (x : Std.U32) (h : x.val < 256) :
@@ -3940,13 +3987,13 @@ theorem arr_set_get' (a : _root_.Array Nat) (i j v : Nat) (hi : i < a.size) :
 
 theorem clc_body (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ : inflate.Inflate)
     (out : output.Output) (s : St) (σ' : inflate.Inflate) (inp' : Slice Std.U8)
-    (hP : ClcInv I T C σ out s σ' inp') :
+    (hP : ClcInv I ocap T C σ out s σ' inp') :
     inflate.Inflate.table_loop13.body σ'.wrapper σ'.mode σ'.hold σ'.bits σ'.flags σ'.last σ'.length
       σ'.distance σ'.check σ'.produced σ'.block_start σ'.after_long σ'.counts σ'.have σ'.lengths
       σ'.fixed σ'.literals σ'.distances σ'.pairs inp' ⦃ c =>
-        Steps (fun x => ClcInv I T C σ out s (unT x).1 (unT x).2)
+        Steps (fun x => ClcInv I ocap T C σ out s (unT x).1 (unT x).2)
           (fun x => 19 - (unT x).1.have.val)
-          (fun _ y => ClcPost I T C σ out s y.1 y.2) (toT σ' inp') c ⦄ := by
+          (fun _ y => ClcPost I ocap T C σ out s y.1 y.2) (toT σ' inp') c ⦄ := by
   obtain ⟨s', hI, hm, hσ, hle⟩ := hP
   obtain ⟨hlen, hfits, hrd, hbits, hout, hfix, hmode⟩ := hI
   have hmode' := hmode
@@ -4016,16 +4063,16 @@ theorem clc_body (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (�
 
 theorem clc_loop_spec (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .CodeLengthCodes) :
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .CodeLengthCodes) :
     inflate.Inflate.table_loop13 σ.wrapper .CodeLengthCodes σ.hold σ.bits σ.flags σ.last σ.length
       σ.distance σ.check σ.produced σ.block_start σ.after_long σ.counts σ.have σ.lengths
-      σ.fixed σ.literals σ.distances σ.pairs inp ⦃ y => ClcPost I T C σ out s y.1 y.2 ⦄ := by
+      σ.fixed σ.literals σ.distances σ.pairs inp ⦃ y => ClcPost I ocap T C σ out s y.1 y.2 ⦄ := by
   unfold inflate.Inflate.table_loop13
   have key := loop_run (α := Tup) (β := inflate.Inflate × Slice Std.U8)
     (fun x => inflate.Inflate.table_loop13.body (x.1) (x.2.1) (x.2.2.1) (x.2.2.2.1) (x.2.2.2.2.1) (x.2.2.2.2.2.1) (x.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2))
     (fun x => 19 - (unT x).1.have.val)
-    (fun x => ClcInv I T C σ out s (unT x).1 (unT x).2)
-    (fun _ y => ClcPost I T C σ out s y.1 y.2) ?_ (toT σ inp) ?_
+    (fun x => ClcInv I ocap T C σ out s (unT x).1 (unT x).2)
+    (fun _ y => ClcPost I ocap T C σ out s y.1 y.2) ?_ (toT σ inp) ?_
   · have hf : (fun (x : Tup) => inflate.Inflate.table_loop13.body (x.1) (x.2.1) (x.2.2.1) (x.2.2.2.1) (x.2.2.2.2.1) (x.2.2.2.2.2.1) (x.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2)) =
         (fun x => match x with
           | (w, m, i, i1, i2, b, i3, i4, i5, i6, i7, b1, c, i8, a, b2, h, h1, p, input1) => inflate.Inflate.table_loop13.body w m i i1 i2 b i3 i4 i5 i6 i7 b1 c i8 a b2 h h1 p input1) := by
@@ -4087,8 +4134,8 @@ theorem clComplete_of_build (L : _root_.Array Nat) (h15 : ∀ x ∈ L.toList, x 
 /-- The code length code lengths, then the code length code. -/
 theorem clc_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .CodeLengthCodes) :
-    inflate.Inflate.table σ inp ⦃ r => After I T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .CodeLengthCodes) :
+    inflate.Inflate.table σ inp ⦃ r => After I ocap T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
   have hmode' := h.mode
   simp only [ModeInv, hm] at hmode'
   obtain ⟨n, cl, hn, hnf, hl1, hl2, hd1, hd2, hc1, hc2, hhv, hcls, hcl, hT⟩ := hmode'
@@ -4388,46 +4435,46 @@ def clRest (symbol : Nat) (lengths : _root_.Array Nat) (total : Nat) : M (_root_
 
 theorem clr_zero (I : ByteArray) (code : Code) (h0 : code.longest = 0) (L : _root_.Array Nat)
     (total : Nat) (s : St) :
-    codeLengthRun code L total (envOf I) s =
+    codeLengthRun code L total (envOf I ocap) s =
       if s.bits < 8 * I.size then .ok (L.push 0) { s with bits := s.bits + 1 }
-      else starve (envOf I) s := by
+      else starve (envOf I ocap) s := by
   unfold codeLengthRun
   rw [if_pos (by simp [h0]), bind_run, bit_run]
   by_cases h : s.bits < 8 * I.size
-  · rw [if_pos (show s.bits < 8 * (envOf I).input.size from h), if_pos h]; rfl
-  · rw [if_neg (show ¬ (s.bits < 8 * (envOf I).input.size) from h), if_neg h]; rfl
+  · rw [if_pos (show s.bits < 8 * (envOf I ocap).input.size from h), if_pos h]; rfl
+  · rw [if_neg (show ¬ (s.bits < 8 * (envOf I ocap).input.size) from h), if_neg h]; rfl
 
 theorem clr_code (I : ByteArray) (code : Code) (h0 : code.longest ≠ 0) (L : _root_.Array Nat)
     (total : Nat) (s : St) (hs : s.bits ≤ 8 * I.size) :
-    codeLengthRun code L total (envOf I) s =
+    codeLengthRun code L total (envOf I ocap) s =
       match find code (bitsAt I s.bits (max code.longest 1)) with
       | some (sym, len) =>
-        if s.bits + len ≤ 8 * I.size then clRest sym L total (envOf I) { s with bits := s.bits + len }
-        else starve (envOf I) s
+        if s.bits + len ≤ 8 * I.size then clRest sym L total (envOf I ocap) { s with bits := s.bits + len }
+        else starve (envOf I ocap) s
       | none =>
         if s.bits + max code.longest 1 ≤ 8 * I.size then
           .error .codeLengthsSet { s with bits := s.bits + max code.longest 1 }
-        else starve (envOf I) s := by
+        else starve (envOf I ocap) s := by
   unfold codeLengthRun
-  rw [if_neg (by simp [h0]), bind_run, decode_run code (envOf I) s hs]
-  show _ = match find code (bitsAt (envOf I).input s.bits (max code.longest 1)) with
+  rw [if_neg (by simp [h0]), bind_run, decode_run code (envOf I ocap) s hs]
+  show _ = match find code (bitsAt (envOf I ocap).input s.bits (max code.longest 1)) with
       | some (sym, len) =>
-        if s.bits + len ≤ 8 * (envOf I).input.size then clRest sym L total (envOf I) { s with bits := s.bits + len }
-        else starve (envOf I) s
+        if s.bits + len ≤ 8 * (envOf I ocap).input.size then clRest sym L total (envOf I ocap) { s with bits := s.bits + len }
+        else starve (envOf I ocap) s
       | none =>
-        if s.bits + max code.longest 1 ≤ 8 * (envOf I).input.size then
+        if s.bits + max code.longest 1 ≤ 8 * (envOf I ocap).input.size then
           .error .codeLengthsSet { s with bits := s.bits + max code.longest 1 }
-        else starve (envOf I) s
-  cases find code (bitsAt (envOf I).input s.bits (max code.longest 1)) with
+        else starve (envOf I ocap) s
+  cases find code (bitsAt (envOf I ocap).input s.bits (max code.longest 1)) with
   | some p =>
     obtain ⟨sym, len⟩ := p
     dsimp only
-    by_cases hc : s.bits + len ≤ 8 * (envOf I).input.size
+    by_cases hc : s.bits + len ≤ 8 * (envOf I ocap).input.size
     · rw [if_pos hc, if_pos hc]; rfl
     · rw [if_neg hc, if_neg hc]; rfl
   | none =>
     dsimp only
-    by_cases hc : s.bits + max code.longest 1 ≤ 8 * (envOf I).input.size
+    by_cases hc : s.bits + max code.longest 1 ≤ 8 * (envOf I ocap).input.size
     · rw [if_pos hc, if_pos hc]; rfl
     · rw [if_neg hc, if_neg hc]; rfl
 
@@ -4440,7 +4487,7 @@ theorem clRest_lit (sym : Nat) (h : sym < 16) (L : _root_.Array Nat) (total : Na
 
 theorem clRest_rep (I : ByteArray) (sym : Nat) (h : 16 ≤ sym) (L : _root_.Array Nat) (total : Nat) (s : St)
     (hf : s.bits + extraOf sym ≤ 8 * I.size) :
-    clRest sym L total (envOf I) s =
+    clRest sym L total (envOf I ocap) s =
       if sym = 16 ∧ L.size = 0 then .error .bitLengthRepeat { s with bits := s.bits + extraOf sym }
       else if L.size + (baseOf sym + bitsAt I s.bits (extraOf sym)) > total then
         .error .bitLengthRepeat { s with bits := s.bits + extraOf sym }
@@ -4448,11 +4495,11 @@ theorem clRest_rep (I : ByteArray) (sym : Nat) (h : 16 ≤ sym) (L : _root_.Arra
         (if sym = 16 then L.back! else 0)) { s with bits := s.bits + extraOf sym } := by
   unfold clRest
   rw [if_neg (by omega)]
-  have hsI : s.bits ≤ 8 * (envOf I).input.size := by show _ ≤ 8 * I.size; unfold extraOf at hf; split at hf <;> (try split at hf) <;> omega
+  have hsI : s.bits ≤ 8 * (envOf I ocap).input.size := by show _ ≤ 8 * I.size; unfold extraOf at hf; split at hf <;> (try split at hf) <;> omega
   by_cases h16 : sym = 16
   · subst h16
     simp only [extraOf, baseOf, if_true, true_and] at hf ⊢
-    rw [bind_run, field_run (envOf I) 2 s hsI, if_pos (show s.bits + 2 ≤ 8 * (envOf I).input.size from hf)]
+    rw [bind_run, field_run (envOf I ocap) 2 s hsI, if_pos (show s.bits + 2 ≤ 8 * (envOf I ocap).input.size from hf)]
     dsimp only
     by_cases hz : L.size = 0
     · simp only [hz, beq_self_eq_true, if_true]; rfl
@@ -4465,14 +4512,14 @@ theorem clRest_rep (I : ByteArray) (sym : Nat) (h : 16 ≤ sym) (L : _root_.Arra
   · by_cases h17 : sym = 17
     · subst h17
       simp only [extraOf, baseOf, show ¬ (17 = 16) by decide, if_false, if_true, false_and] at hf ⊢
-      rw [bind_run, field_run (envOf I) 3 s hsI, if_pos (show s.bits + 3 ≤ 8 * (envOf I).input.size from hf)]
+      rw [bind_run, field_run (envOf I ocap) 3 s hsI, if_pos (show s.bits + 3 ≤ 8 * (envOf I ocap).input.size from hf)]
       dsimp only
       rw [bind_run, pure_run]; dsimp only
       by_cases hc : L.size + (3 + bitsAt I s.bits 3) > total
       · rw [if_pos hc, if_pos hc]; rfl
       · rw [if_neg hc, if_neg hc]; rfl
     · simp only [extraOf, baseOf, h16, h17, if_false, false_and] at hf ⊢
-      rw [bind_run, field_run (envOf I) 7 s hsI, if_pos (show s.bits + 7 ≤ 8 * (envOf I).input.size from hf)]
+      rw [bind_run, field_run (envOf I ocap) 7 s hsI, if_pos (show s.bits + 7 ≤ 8 * (envOf I ocap).input.size from hf)]
       dsimp only
       rw [bind_run, pure_run]; dsimp only
       by_cases hc : L.size + (11 + bitsAt I s.bits 7) > total
@@ -4481,25 +4528,25 @@ theorem clRest_rep (I : ByteArray) (sym : Nat) (h : 16 ≤ sym) (L : _root_.Arra
 
 theorem clRest_short (I : ByteArray) (sym : Nat) (h : 16 ≤ sym) (L : _root_.Array Nat) (total : Nat) (s : St)
     (hs : s.bits ≤ 8 * I.size) (hf : 8 * I.size < s.bits + extraOf sym) :
-    ∃ s', clRest sym L total (envOf I) s = .error .truncated s' := by
+    ∃ s', clRest sym L total (envOf I ocap) s = .error (starveF (envOf I ocap) s.out) s' := by
   unfold clRest
   rw [if_neg (by omega)]
-  have hsI : s.bits ≤ 8 * (envOf I).input.size := hs
+  have hsI : s.bits ≤ 8 * (envOf I ocap).input.size := hs
   by_cases h16 : sym = 16
   · subst h16
     simp only [extraOf, if_true] at hf ⊢
-    rw [bind_run, field_run (envOf I) 2 s hsI,
-      if_neg (show ¬ (s.bits + 2 ≤ 8 * (envOf I).input.size) by show ¬ (_ ≤ 8 * I.size); omega)]
+    rw [bind_run, field_run (envOf I ocap) 2 s hsI,
+      if_neg (show ¬ (s.bits + 2 ≤ 8 * (envOf I ocap).input.size) by show ¬ (_ ≤ 8 * I.size); omega)]
     exact ⟨_, rfl⟩
   · by_cases h17 : sym = 17
     · subst h17
       simp only [extraOf, show ¬ (17 = 16) by decide, if_false, if_true] at hf ⊢
-      rw [bind_run, field_run (envOf I) 3 s hsI,
-        if_neg (show ¬ (s.bits + 3 ≤ 8 * (envOf I).input.size) by show ¬ (_ ≤ 8 * I.size); omega)]
+      rw [bind_run, field_run (envOf I ocap) 3 s hsI,
+        if_neg (show ¬ (s.bits + 3 ≤ 8 * (envOf I ocap).input.size) by show ¬ (_ ≤ 8 * I.size); omega)]
       exact ⟨_, rfl⟩
     · simp only [extraOf, h16, h17, if_false] at hf ⊢
-      rw [bind_run, field_run (envOf I) 7 s hsI,
-        if_neg (show ¬ (s.bits + 7 ≤ 8 * (envOf I).input.size) by show ¬ (_ ≤ 8 * I.size); omega)]
+      rw [bind_run, field_run (envOf I ocap) 7 s hsI,
+        if_neg (show ¬ (s.bits + 7 ≤ 8 * (envOf I ocap).input.size) by show ¬ (_ ≤ 8 * I.size); omega)]
       exact ⟨_, rfl⟩
 
 end inflate_decoder
@@ -4514,11 +4561,11 @@ def LensRel (σ : inflate.Inflate) (L : _root_.Array Nat) : Prop :=
   L.size = σ.have.val ∧ ∀ j < L.size, (σ.lengths.val[j]!).val = L[j]! ∧ L[j]! ≤ 15
 
 /-- `repeat` against `clRest` from the spec state `s` just past the symbol. -/
-def RepPost (I : ByteArray) (pos c : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
+def RepPost (I : ByteArray) (ocap : Option Nat) (pos c : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
     (L : _root_.Array Nat) (total : Nat) (sym : Nat) (s : St)
     (r : core.result.Result (Option Std.U16) Error) (σ' : inflate.Inflate) (inp' : Slice Std.U8) : Prop :=
   match r with
-  | .Ok (some st) => ∃ L' s' k, clRest sym L total (envOf I) s = .ok L' s' ∧ s'.out = s.out ∧
+  | .Ok (some st) => ∃ L' s' k, clRest sym L total (envOf I ocap) s = .ok L' s' ∧ s'.out = s.out ∧
       s.bits ≤ s'.bits ∧ k ≤ inp.length ∧ inp'.val = inp.val.drop k ∧
       Rd I s'.bits (c + k) σ'.hold σ'.bits inp' ∧ σ'.bits.val < 32 ∧
       σ' = { σ with hold := σ'.hold, bits := σ'.bits, lengths := σ'.lengths } ∧
@@ -4527,8 +4574,8 @@ def RepPost (I : ByteArray) (pos c : Nat) (σ : inflate.Inflate) (inp : Slice St
   | .Ok none => ∃ k, k ≤ inp.length ∧ inp'.val = inp.val.drop k ∧ inp'.length = 0 ∧
       σ' = { σ with hold := σ'.hold, bits := σ'.bits } ∧ σ'.bits.val < 32 ∧
       Rd I pos (c + k) σ'.hold σ'.bits inp' ∧
-      (c + k = I.size → ∃ s'', clRest sym L total (envOf I) s = .error .truncated s'')
-  | .Err e => ∃ s'', clRest sym L total (envOf I) s = .error (errF e) s''
+      (c + k = I.size → ∃ s'', clRest sym L total (envOf I ocap) s = .error (starveF (envOf I ocap) s.out) s'')
+  | .Err e => ∃ s'', clRest sym L total (envOf I ocap) s = .error (errF e) s''
 
 @[step]
 theorem get_mut_usize_spec {α : Type} [Inhabited α] (s : Slice α) (i : Std.Usize) (h : i.val < s.length) :
@@ -4563,7 +4610,7 @@ theorem repeat_lit_spec (I : ByteArray) (pos c : Nat) (σ : inflate.Inflate) (in
     (hs : s.bits = pos + used.val) (hL : LensRel σ L) (hLt : L.size < total.val) (htot : total.val ≤ 316)
     (h16 : sym.val < 16) :
     inflate.Inflate.repeat σ inp sym used total ⦃ r =>
-      RepPost I pos c σ inp L total.val sym.val s r.1 r.2.1 r.2.2 ⦄ := by
+      RepPost I ocap pos c σ inp L total.val sym.val s r.1 r.2.1 r.2.2 ⦄ := by
   obtain ⟨hLs, hLj⟩ := hL
   unfold inflate.Inflate.repeat
   step as ⟨«at», hat⟩
@@ -4640,7 +4687,7 @@ theorem repeat_rep_spec (I : ByteArray) (pos c : Nat) (σ : inflate.Inflate) (in
     (hs : s.bits = pos + used.val) (hL : LensRel σ L) (hLt : L.size < total.val) (htot : total.val ≤ 316)
     (h16 : 16 ≤ sym.val) :
     inflate.Inflate.repeat σ inp sym used total ⦃ r =>
-      RepPost I pos c σ inp L total.val sym.val s r.1 r.2.1 r.2.2 ⦄ := by
+      RepPost I ocap pos c σ inp L total.val sym.val s r.1 r.2.1 r.2.2 ⦄ := by
   obtain ⟨hLs, hLj⟩ := hL
   have hpos := hrd.at_
   have hfit := hrd.fits
@@ -4686,7 +4733,7 @@ theorem repeat_rep_spec (I : ByteArray) (pos c : Nat) (σ : inflate.Inflate) (in
     rintro σ2 ⟨hσ2, hb2, hrd2⟩
     have hs8 : s.bits + extraOf sym.val ≤ 8 * I.size := by
       have := hrd2.at_; have := hrd2.fits; omega
-    have hR := clRest_rep I sym.val h16 L total.val s hs8
+    have hR := clRest_rep (ocap := ocap) I sym.val h16 L total.val s hs8
     have hat0 : («at» = 0#usize) ↔ L.size = 0 := by
       rw [hLs, ← hat]; constructor
       · intro h; rw [h]; rfl
@@ -4806,7 +4853,7 @@ theorem repeat_spec (I : ByteArray) (pos c : Nat) (σ : inflate.Inflate) (inp : 
     (hu7 : used.val ≤ 7)
     (hs : s.bits = pos + used.val) (hL : LensRel σ L) (hLt : L.size < total.val) (htot : total.val ≤ 316) :
     inflate.Inflate.repeat σ inp sym used total ⦃ r =>
-      RepPost I pos c σ inp L total.val sym.val s r.1 r.2.1 r.2.2 ⦄ := by
+      RepPost I ocap pos c σ inp L total.val sym.val s r.1 r.2.1 r.2.2 ⦄ := by
   by_cases h16 : sym.val < 16
   · exact repeat_lit_spec I pos c σ inp L total sym used s hrd hb hu hs hL hLt htot h16
   · exact repeat_rep_spec I pos c σ inp L total sym used s hrd hb hu hu7 hs hL hLt htot (by omega)
@@ -4837,33 +4884,33 @@ theorem lensK_full (code : Code) (lc total : Nat) (L : _root_.Array Nat) (hge : 
 
 /-- The code lengths' loop state: the relation, and only the bit reader, the count and the
 lengths changed. -/
-def ClInv (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ : inflate.Inflate)
+def ClInv (I : ByteArray) (ocap : Option Nat) (T : EStateM.Result Fault St Unit) (C : Nat) (σ : inflate.Inflate)
     (out : output.Output) (s : St) (σ' : inflate.Inflate) (inp' : Slice Std.U8) : Prop :=
-  ∃ s', InvS I T C σ' inp' out s' ∧ σ'.mode = .CodeLengths ∧
+  ∃ s', InvS I ocap T C σ' inp' out s' ∧ σ'.mode = .CodeLengths ∧
     σ' = { σ with hold := σ'.hold, bits := σ'.bits, «have» := σ'.have, lengths := σ'.lengths } ∧
-    s.bits ≤ s'.bits
+    s.bits ≤ s'.bits ∧ s'.out = s.out
 
-def ClPost (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ : inflate.Inflate)
+def ClPost (I : ByteArray) (ocap : Option Nat) (T : EStateM.Result Fault St Unit) (C : Nat) (σ : inflate.Inflate)
     (out : output.Output) (s : St) (total : Nat)
     (y : inflate.Inflate × Slice Std.U8 × core.result.Result Bool Error) : Prop :=
   match y.2.2 with
-  | .Ok true => ClInv I T C σ out s y.1 y.2.1 ∧ total ≤ y.1.have.val
-  | .Ok false => ClInv I T C σ out s y.1 y.2.1 ∧ y.2.1.length = 0 ∧
-      (C = I.size → ∃ s'', T = .error .truncated s'')
+  | .Ok true => ClInv I ocap T C σ out s y.1 y.2.1 ∧ total ≤ y.1.have.val
+  | .Ok false => ClInv I ocap T C σ out s y.1 y.2.1 ∧ y.2.1.length = 0 ∧
+      (C = I.size → ∃ s'', T = .error (starveF (envOf I ocap) s.out) s'')
   | .Err e => ∃ s', T = .error (errF e) s'
 
 theorem cl_body (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ : inflate.Inflate)
     (out : output.Output) (s : St) (total : Std.Usize)
     (htot : total.val = σ.counts.literals.val + σ.counts.distances.val)
     (σ' : inflate.Inflate) (inp' : Slice Std.U8)
-    (hP : ClInv I T C σ out s σ' inp') :
+    (hP : ClInv I ocap T C σ out s σ' inp') :
     inflate.Inflate.code_lengths_loop.body total σ'.wrapper σ'.mode σ'.hold σ'.bits σ'.flags σ'.last
       σ'.length σ'.distance σ'.check σ'.produced σ'.block_start σ'.after_long σ'.counts σ'.have
       σ'.lengths σ'.fixed σ'.literals σ'.distances σ'.pairs inp' ⦃ c =>
-        Steps (fun x => ClInv I T C σ out s (unT x).1 (unT x).2)
+        Steps (fun x => ClInv I ocap T C σ out s (unT x).1 (unT x).2)
           (fun x => 320 - (unT x).1.have.val)
-          (fun _ y => ClPost I T C σ out s total.val y) (toT σ' inp') c ⦄ := by
-  obtain ⟨s', hI, hm, hσ, hle⟩ := hP
+          (fun _ y => ClPost I ocap T C σ out s total.val y) (toT σ' inp') c ⦄ := by
+  obtain ⟨s', hI, hm, hσ, hle, hso0⟩ := hP
   have hI' := hI
   obtain ⟨hlen, hfits, hrd, hbits, hout, hfix, hmode⟩ := hI'
   have hmode' := hmode
@@ -4880,7 +4927,7 @@ theorem cl_body (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ
     have hge' : total.val ≤ σ'.have.val := by have : total.val ≤ i9.val := hge; omega
     refine (WP.spec_ok _).mpr ?_
     simp only [Steps, ClPost]
-    exact ⟨⟨s', hI, hm, hσ, hle⟩, hge'⟩
+    exact ⟨⟨s', hI, hm, hσ, hle, hso0⟩, hge'⟩
   rename_i hlt
   have hlt' : σ'.have.val < total.val := by
     have : ¬ (total.val ≤ i9.val) := hlt; omega
@@ -4902,7 +4949,7 @@ theorem cl_body (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ
     simp only [Steps, ClPost]
     refine ⟨⟨s', ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd1, by om, hout, hfix,
       modeInv_congr I T σ' _ s' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
-        rw [hm] at h; cases h) hmode⟩, hm, ?_, hle⟩, hz, fun hC => ?_⟩
+        rw [hm] at h; cases h) hmode⟩, hm, ?_, hle, hso0⟩, hz, fun hC => ?_⟩
     · rw [hσ]
     · have hend : s'.bits + b1.val = 8 * I.size := by omega
       rw [hT, bind_run, lensK_succ, if_pos (by omega), bind_run]
@@ -4911,18 +4958,18 @@ theorem cl_body (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ
         dsimp only at hlb
         rw [h0] at hlb
         rw [clr_zero I code h0, if_neg (by omega)]
-        exact ⟨_, rfl⟩
+        rw [← hso0]; exact ⟨_, rfl⟩
       · obtain ⟨s0, l0, hf0⟩ := hall (bitsAt I s'.bits (max code.longest 1))
         rw [hf0] at hlb
         dsimp only at hlb
         rw [clr_code I code h0 L _ s' hsI, hf0]
         dsimp only
         rw [if_neg (by omega)]
-        exact ⟨_, rfl⟩
+        rw [← hso0]; exact ⟨_, rfl⟩
   | some p =>
     obtain ⟨sym, used⟩ := p
-    have hcr : codeLengthRun code L total.val (envOf I) s' =
-        clRest sym.val L total.val (envOf I) { s' with bits := s'.bits + used.val } ∧
+    have hcr : codeLengthRun code L total.val (envOf I ocap) s' =
+        clRest sym.val L total.val (envOf I ocap) { s' with bits := s'.bits + used.val } ∧
         used.val ≤ b1.val ∧ used.val ≤ 7 := by
       rcases hcases with ⟨h0, hnone⟩ | ⟨h0, hall⟩
       · rw [hnone] at hmatch
@@ -4942,7 +4989,7 @@ theorem cl_body (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ
         rw [if_pos (by omega), hs0, hu]
         exact ⟨rfl, by omega, by omega⟩
     obtain ⟨hcr, hub, hu7⟩ := hcr
-    rw [lensK_step code σ'.counts.literals.val total.val m' L _ (envOf I) s' _ sym.val (by omega) hcr] at hT
+    rw [lensK_step code σ'.counts.literals.val total.val m' L _ (envOf I ocap) s' _ sym.val (by omega) hcr] at hT
     have hLR : LensRel { σ' with hold := h1, bits := b1 } L := ⟨hLs, hLj⟩
     apply WP.spec_bind (repeat_spec I s'.bits (C - inp'.length + k) _ inp1 L total sym used
       { s' with bits := s'.bits + used.val } hrd1 (by om) hub hu7 rfl hLR (by omega) (by omega))
@@ -4953,7 +5000,7 @@ theorem cl_body (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ
       obtain ⟨s'', hclr⟩ := hR
       refine (WP.spec_ok _).mpr ?_
       simp only [Steps, ClPost]
-      rw [hT, bind_run, hclr]; exact ⟨_, rfl⟩
+      rw [hT, bind_run, hclr]; first | exact ⟨_, rfl⟩ | (rw [← hso0]; exact ⟨_, rfl⟩)
     | Ok o1 =>
       cases o1 with
       | none =>
@@ -4964,10 +5011,10 @@ theorem cl_body (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ
         simp only [Steps, ClPost]
         refine ⟨⟨s', ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd2, by om, hout, hfix,
           modeInv_congr I T σ' _ s' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun h => by
-            rw [hm] at h; cases h) hmode⟩, hm, ?_, hle⟩, hz, fun hC => ?_⟩
+            rw [hm] at h; cases h) hmode⟩, hm, ?_, hle, hso0⟩, hz, fun hC => ?_⟩
         · rw [hσ]
         · obtain ⟨s'', hclr⟩ := htr (by omega)
-          rw [hT, bind_run, hclr]; exact ⟨_, rfl⟩
+          rw [hT, bind_run, hclr]; first | exact ⟨_, rfl⟩ | (rw [← hso0]; exact ⟨_, rfl⟩)
       | some st =>
         obtain ⟨L', s'', k2, hclr, hso, hsb, hk2, hinp2, hrd2, hb2, hσ2, hL's, hst, hL'le, hL'j⟩ := hR
         obtain ⟨h2, b2, ls2, rfl⟩ : ∃ h2 b2 ls2, σ2 = { σ' with hold := h2, bits := b2, lengths := ls2 } :=
@@ -4977,7 +5024,8 @@ theorem cl_body (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat) (σ
         step as ⟨i10, hi10⟩
         simp only [WP.spec_ok, Steps, unT, toT]
         refine ⟨⟨s'', ⟨by om, hfits, rd_shift I _ _ _ _ _ _ _ (by om) hrd2, by om,
-          by rw [hso]; exact hout, hfix, ?_⟩, hm, ?_, by om⟩, by om, fun _ h => h⟩
+          by rw [hso]; exact hout, hfix, ?_⟩, hm, ?_, by om,
+          by first | exact hso.trans hso0 | exact hso.symm.trans hso0⟩, by om, fun _ h => h⟩
         · simp only [ModeInv, hm]
           refine ⟨n, code, m', L', by unfold Fuel at hn ⊢; omega, hnf, hl1, hl2, hd1, hd2, hbuilt, h7,
             ⟨hsl, hcases⟩, by om, by omega, hL'j, by omega, ?_⟩
@@ -4994,16 +5042,16 @@ open Inflate.Spec
 theorem cl_loop_spec (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St) (total : Std.Usize)
     (htot : total.val = σ.counts.literals.val + σ.counts.distances.val)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .CodeLengths) :
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .CodeLengths) :
     inflate.Inflate.code_lengths_loop σ.wrapper σ.mode σ.hold σ.bits σ.flags σ.last σ.length
       σ.distance σ.check σ.produced σ.block_start σ.after_long σ.counts σ.have σ.lengths
-      σ.fixed σ.literals σ.distances σ.pairs inp total ⦃ y => ClPost I T C σ out s total.val y ⦄ := by
+      σ.fixed σ.literals σ.distances σ.pairs inp total ⦃ y => ClPost I ocap T C σ out s total.val y ⦄ := by
   unfold inflate.Inflate.code_lengths_loop
   have key := loop_run (α := Tup) (β := inflate.Inflate × Slice Std.U8 × core.result.Result Bool Error)
     (fun x => inflate.Inflate.code_lengths_loop.body total (x.1) (x.2.1) (x.2.2.1) (x.2.2.2.1) (x.2.2.2.2.1) (x.2.2.2.2.2.1) (x.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2))
     (fun x => 320 - (unT x).1.have.val)
-    (fun x => ClInv I T C σ out s (unT x).1 (unT x).2)
-    (fun _ y => ClPost I T C σ out s total.val y) ?_ (toT σ inp) ?_
+    (fun x => ClInv I ocap T C σ out s (unT x).1 (unT x).2)
+    (fun _ y => ClPost I ocap T C σ out s total.val y) ?_ (toT σ inp) ?_
   · have hf : (fun (x : Tup) => inflate.Inflate.code_lengths_loop.body total (x.1) (x.2.1) (x.2.2.1) (x.2.2.2.1) (x.2.2.2.2.1) (x.2.2.2.2.2.1) (x.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1) (x.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2)) =
         (fun x => match x with
           | (w, m, i, i1, i2, b, i3, i4, i5, i6, i7, b1, c, i8, a, b2, h, h1, p, input1) => inflate.Inflate.code_lengths_loop.body total w m i i1 i2 b i3 i4 i5 i6 i7 b1 c i8 a b2 h h1 p input1) := by
@@ -5014,7 +5062,7 @@ theorem cl_loop_spec (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat
     obtain ⟨w, m, i, i1, i2, b, i3, i4, i5, i6, i7, b1, c, i8, a, b2, h, h1, p, input⟩ := x
     exact cl_body I T C σ out s total htot (unT (w, m, i, i1, i2, b, i3, i4, i5, i6, i7, b1, c, i8, a, b2, h, h1, p,
       input)).1 input hx
-  · exact ⟨s, h, hm, rfl, le_refl _⟩
+  · exact ⟨s, h, hm, rfl, le_refl _, rfl⟩
 
 theorem pairs_after_table_eq (σ : inflate.Inflate) :
     inflate.Inflate.pairs_after_table σ = ok { σ with pairs := { σ.pairs with useful := false, due := true } } := by
@@ -5072,8 +5120,8 @@ theorem extract_le15 (L : _root_.Array Nat) (a e : Nat) (hL : ∀ j < L.size, L[
 
 theorem cl_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St)
-    (h : InvS I T C σ inp out s) (hm : σ.mode = .CodeLengths) :
-    inflate.Inflate.code_lengths σ inp ⦃ r => After I T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
+    (h : InvS I ocap T C σ inp out s) (hm : σ.mode = .CodeLengths) :
+    inflate.Inflate.code_lengths σ inp ⦃ r => After I ocap T C σ out s r.1 r.2.1 r.2.2 out ⦄ := by
   have hmode' := h.mode
   simp only [ModeInv, hm] at hmode'
   obtain ⟨n, code, m, L, hn, hnf, hl1, hl2, hd1, hd2, hbuilt, h7, hcomp, hLs, hLle, hLj, hfuel, hT⟩ := hmode'
@@ -5101,16 +5149,16 @@ theorem cl_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
   | Ok v =>
   cases v with
   | false =>
-    obtain ⟨⟨s', hI, hm1, hσ1, hle⟩, hz, htr⟩ := hP
+    obtain ⟨⟨s', hI, hm1, hσ1, hle, hso0⟩, hz, htr⟩ := hP
     show (do let cf ← core.result.Result.Insts.CoreOpsTry.branch (core.result.Result.Ok false); _) ⦃ _ ⦄
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     simp only [Bool.false_eq_true, if_false, WP.spec_ok, After]
-    exact ⟨s', hI, by rw [hm1, hm], Or.inl ⟨hz, htr⟩⟩
+    exact ⟨s', hI, by rw [hm1, hm], Or.inl ⟨hz, by rw [hso0]; exact htr⟩⟩
   | true =>
-  obtain ⟨⟨s1, hI, hm1, hσ1, hle⟩, hge⟩ := hP
+  obtain ⟨⟨s1, hI, hm1, hσ1, hle, hso1⟩, hge⟩ := hP
   show (do let cf ← core.result.Result.Insts.CoreOpsTry.branch (core.result.Result.Ok true); _) ⦃ _ ⦄
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, if_true]
-  dsimp only at hI hm1 hσ1 hle hge
+  dsimp only at hI hm1 hσ1 hle hge hso1
   have hI' := hI
   obtain ⟨hlen1, hfits1, hrd1, hbits1, hout1, hfix1, hmode1⟩ := hI'
   simp only [ModeInv, hm1] at hmode1
@@ -5246,9 +5294,9 @@ open Inflate.Spec
 chunk is shorter than `FAST_INPUT_BYTES` or the output has no room. -/
 theorem step_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St)
-    (h : InvS I T C σ inp out s)
+    (h : InvS I ocap T C σ inp out s)
     (hslow : σ.mode = .Symbol → inp.length < 16 ∨ out.end.val = out.at.val) :
-    inflate.Inflate.step σ inp out ⦃ r => After I T C σ out s r.1 r.2.1 r.2.2.1 r.2.2.2.1 ⦄ := by
+    inflate.Inflate.step σ inp out ⦃ r => After I ocap T C σ out s r.1 r.2.1 r.2.2.1 r.2.2.2.1 ⦄ := by
   have hmode := h.mode
   unfold inflate.Inflate.step
   cases hm : σ.mode <;> simp only [ModeInv, hm] at hmode <;> simp only []
@@ -5274,7 +5322,7 @@ theorem step_sim (I : ByteArray) (T : EStateM.Result Fault St Unit) (C : Nat)
     apply WP.spec_bind (cl_sim I T C σ inp out s h hm); rintro ⟨r, σ', inp'⟩ hA
     exact (WP.spec_ok _).mpr hA
   case Symbol =>
-    have hsym : inflate.Inflate.symbol σ inp ⦃ r => After I T C σ out s r.1 r.2.1 r.2.2 out ⦄ :=
+    have hsym : inflate.Inflate.symbol σ inp ⦃ r => After I ocap T C σ out s r.1 r.2.1 r.2.2 out ⦄ :=
       symbol_sim I T C σ inp out s h hm
     have hF : inflate.FAST_INPUT_BYTES.val = 16 := by unfold inflate.FAST_INPUT_BYTES; rfl
     split
