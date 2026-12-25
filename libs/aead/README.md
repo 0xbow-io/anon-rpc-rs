@@ -201,28 +201,28 @@ The XOR outside the kernels takes 8 octets at a time. `encrypt_one` stays out of
 
 With AES-NI, `Ctr` holds the round keys and encrypts four blocks a call. The bitsliced engine holds one bitsliced round key per round, 11 for AES-128 and 15 for AES-256, and also encrypts four blocks a call. Both keep the rest of the last batch's keystream, so a message split across calls encrypts no extra blocks. Where the build enables the AES instructions for the whole crate, as on Apple's aarch64 targets, the bitsliced engine is left out unless the `kat` feature asks for it. On an Apple M5 Max an `Aes128Ctr` or `Aes256Ctr` takes 288 octets, against 400 for `ctr` 0.10.1 over `aes` 0.9.4 with the same features. Where the instructions are detected at run time it takes 800 octets for AES-128 and 1,056 for AES-256, which is the bitsliced engine's size.
 
-Counter mode takes these instructions and cycles on the same machine in December 2026, under load averages of 9 to 11, the least of at least three runs:
+Counter mode takes these instructions and cycles on the same machine in December 2026, with fat LTO and under a load average of about 7. The instructions are medians or the least of three runs, and the cycles the least of three:
 
 | Operation | `Aes128Ctr` | RustCrypto's `ctr` with `aes` |
 | --- | ---: | ---: |
-| Key setup and 100 octets | 539 instructions, 93 cycles | 924 instructions, 339 cycles |
-| Key setup and 509 octets | 1,322 instructions, 165 cycles | 1,916 instructions, 545 cycles |
-| Key setup and 1 KiB | 2,233 instructions, 277 cycles | 2,997 instructions, 716 cycles |
-| Key setup and 16 KiB | 31,151 instructions, 3,220 cycles | 38,510 instructions, 5,508 cycles |
-| Keyed, 1 octet | 72 instructions, 9 cycles | 71 instructions, 11 cycles |
-| Keyed, 7 octets | 133 instructions, 18 cycles | 123 instructions, 22 cycles |
-| Keyed, 16 octets | 85 instructions, 11 cycles | 104 instructions, 12 cycles |
-| Keyed, 20 octets | 170 instructions, 21 cycles | 171 instructions, 31 cycles |
-| Keyed, 32 octets | 135 instructions, 14 cycles | 141 instructions, 18 cycles |
-| Keyed, 48 octets | 161 instructions, 18 cycles | 178 instructions, 20 cycles |
-| Keyed, 64 octets | 186 instructions, 20 cycles | 215 instructions, 23 cycles |
-| Keyed, 100 octets | 363 instructions, 44 cycles | 364 instructions, 49 cycles |
-| Keyed, 128 octets | 347 instructions, 38 cycles | 360 instructions, 53 cycles |
-| Keyed, 509 octets | 1,184 instructions, 127 cycles | 1,346 instructions, 192 cycles |
-| Keyed, 1 KiB | 2,068 instructions, 214 cycles | 2,431 instructions, 368 cycles |
-| Keyed, 16 KiB | 30,982 instructions, 3,221 cycles | 37,946 instructions, 5,287 cycles |
+| Key setup and 100 octets | 484 instructions, 88 cycles | 924 instructions, 339 cycles |
+| Key setup and 509 octets | 1,206 instructions, 202 cycles | 1,916 instructions, 545 cycles |
+| Key setup and 1 KiB | 1,943 instructions, 286 cycles | 2,997 instructions, 701 cycles |
+| Key setup and 16 KiB | 27,148 instructions, 3,217 cycles | 38,522 instructions, 5,537 cycles |
+| Keyed, 1 octet | 72 instructions, 8 cycles | 70 instructions, 11 cycles |
+| Keyed, 7 octets | 134 instructions, 19 cycles | 123 instructions, 22 cycles |
+| Keyed, 16 octets | 86 instructions, 11 cycles | 105 instructions, 12 cycles |
+| Keyed, 20 octets | 161 instructions, 22 cycles | 171 instructions, 31 cycles |
+| Keyed, 32 octets | 136 instructions, 15 cycles | 141 instructions, 18 cycles |
+| Keyed, 48 octets | 161 instructions, 18 cycles | 179 instructions, 21 cycles |
+| Keyed, 64 octets | 186 instructions, 21 cycles | 216 instructions, 24 cycles |
+| Keyed, 100 octets | 341 instructions, 39 cycles | 365 instructions, 49 cycles |
+| Keyed, 128 octets | 308 instructions, 36 cycles | 360 instructions, 53 cycles |
+| Keyed, 509 octets | 1,045 instructions, 118 cycles | 1,346 instructions, 189 cycles |
+| Keyed, 1 KiB | 1,778 instructions, 203 cycles | 2,432 instructions, 352 cycles |
+| Keyed, 16 KiB | 26,985 instructions, 3,225 cycles | 37,960 instructions, 5,146 cycles |
 
-`Aes128Ctr` takes fewer cycles at every length. At 1 and 7 octets it retires up to 10 more instructions than `ctr`: the buffered keystream and the choice of path cost instructions that run alongside the AES instructions.
+`Aes128Ctr` takes fewer cycles at every length. At 1 and 7 octets it retires up to 11 more instructions than `ctr`: the buffered keystream and the choice of path cost instructions that run alongside the AES instructions.
 
 On wasm32 under Node.js, where AES runs bitsliced, 509 octets of keystream from a keyed `Ctr` take 3.98 µs against 2.61 µs for `ctr` with `aes`. With the `simd128` target feature they take 2.14 µs against 2.48 µs.
 

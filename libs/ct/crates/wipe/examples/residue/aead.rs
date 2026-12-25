@@ -1,5 +1,6 @@
 use core::mem::ManuallyDrop;
 
+use aes_gcm::ctr::Aes256Ctr;
 use aes_gcm::gcm::Aes256Gcm;
 use aes_gcm::kat::{self, Backends};
 use chacha20_poly1305::chacha20poly1305::ChaCha20Poly1305;
@@ -13,8 +14,9 @@ const MESSAGE_OCTETS: usize = 3 * 64 + 8;
 const PARTIAL_OCTETS: usize = MESSAGE_OCTETS % 64;
 const LAST_BLOCK: u32 = 4;
 const ONE_PASS_OCTETS: usize = 1024 + 8;
+const CTR_OCTETS: usize = 15 * 16 + 4;
 
-pub(crate) const LIBRARIES: [Library; 8] = [
+pub(crate) const LIBRARIES: [Library; 10] = [
     Library {
         name: "aes_gcm_short_keystream",
         place: Place::Stack,
@@ -52,6 +54,22 @@ pub(crate) const LIBRARIES: [Library; 8] = [
         place: Place::Stack,
         pieces: keystream_pieces,
         wiped: aes_gcm_long,
+        kept: None,
+        unreached: 0,
+    },
+    Library {
+        name: "aes_ctr_key",
+        place: Place::Heap,
+        pieces: aes_ctr_key_pieces,
+        wiped: aes_ctr,
+        kept: Some(aes_ctr_kept),
+        unreached: 0,
+    },
+    Library {
+        name: "aes_ctr_keystream",
+        place: Place::Stack,
+        pieces: ctr_keystream_pieces,
+        wiped: aes_ctr,
         kept: None,
         unreached: 0,
     },
@@ -176,6 +194,50 @@ fn aes_gcm_long(key: &[u64; 8]) -> u64 {
 fn aes_gcm_long_kept(key: &[u64; 8]) -> u64 {
     let cipher = Box::new(ManuallyDrop::new(aes_key::<false>(key)));
     seal_aes_long(&cipher)
+}
+
+fn aes_ctr_key_pieces() -> Vec<u64> {
+    let mut pieces: Vec<u64> =
+        pieces_of(kat::aes_round_keys(&secret_key()).as_flattened()).collect();
+    let last = kat::aes_encrypt(Backends::Portable, &secret_key(), &ctr_iv(CTR_OCTETS / 16));
+    pieces.extend(pieces_of(&last));
+    pieces
+}
+
+fn ctr_keystream_pieces() -> Vec<u64> {
+    keystream_pieces_of(CTR_OCTETS)
+}
+
+fn ctr_iv(block: usize) -> [u8; 16] {
+    let mut iv = [0; 16];
+    iv[..12].copy_from_slice(&NONCE);
+    iv[12..].copy_from_slice(&u32::try_from(block + 1).unwrap_or_default().to_be_bytes());
+    iv
+}
+
+fn ctr_key(key: &[u64; 8]) -> Aes256Ctr {
+    let mut octets = key_octets::<32>(key);
+    let cipher = Aes256Ctr::new(&octets, &ctr_iv(0));
+    octets.wipe();
+    cipher
+}
+
+fn encrypt_ctr(cipher: &mut Aes256Ctr) -> u64 {
+    let mut buffer = [PLAINTEXT; CTR_OCTETS];
+    cipher.apply(&mut buffer);
+    mix_octets(&buffer)
+}
+
+#[inline(never)]
+fn aes_ctr(key: &[u64; 8]) -> u64 {
+    let mut cipher = Box::new(ctr_key(key));
+    encrypt_ctr(&mut cipher)
+}
+
+#[inline(never)]
+fn aes_ctr_kept(key: &[u64; 8]) -> u64 {
+    let mut cipher = Box::new(ManuallyDrop::new(ctr_key(key)));
+    encrypt_ctr(&mut cipher)
 }
 
 fn chacha_key_pieces() -> Vec<u64> {
