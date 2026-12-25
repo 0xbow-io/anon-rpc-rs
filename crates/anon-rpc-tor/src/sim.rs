@@ -467,6 +467,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "An unconfirmed guard leaves the sample at the confirmed lifetime, not the unconfirmed one.",
     },
     Canary {
+        name: "client-guard-retry-without-delay",
+        sentence: "A guard that failed is retried at once, not after the primary or non-primary retry delay.",
+    },
+    Canary {
+        name: "client-create-failure-spares-guard",
+        sentence: "A guard that refuses CREATE2 is not marked as failed, so the next circuit tries it again.",
+    },
+    Canary {
         name: "client-cbt-ignores-history",
         sentence: "A warm start drops a valid stored build-time history and times circuits out at the default.",
     },

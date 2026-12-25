@@ -66,6 +66,8 @@ fn exercised(outcome: &Outcome) -> bool {
         | Fault::ResetCache { relay } => asked(relay),
         Fault::GuardsDown => observed.connects.iter().any(|relay| *relay < 2),
         Fault::GuardsFlap => observed.connects.iter().any(|relay| *relay < GUARDS),
+        Fault::GuardRetries { create: false } => !observed.refused_connects_ms.is_empty(),
+        Fault::GuardRetries { create: true } => !observed.refused_creates_ms.is_empty(),
         Fault::SilentConnect { relay } => observed.connects.contains(&relay),
         Fault::SilentFallbacks => observed
             .connects
@@ -1279,6 +1281,44 @@ fn check_padding(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+const PRIMARY_RETRY_MS_FLOOR: u64 = 30_000;
+const PARALLEL_ATTEMPTS_MS: u64 = 500;
+
+fn retried_early(attempts: &[(usize, u64)]) -> Option<(usize, u64, u64)> {
+    let mut last: BTreeMap<usize, u64> = BTreeMap::new();
+    for &(relay, at_ms) in attempts {
+        match last.get(&relay) {
+            Some(&before_ms) if at_ms.saturating_sub(before_ms) < PARALLEL_ATTEMPTS_MS => {}
+            Some(&before_ms) if at_ms - before_ms < PRIMARY_RETRY_MS_FLOOR => {
+                return Some((relay, before_ms, at_ms));
+            }
+            _ => {
+                last.insert(relay, at_ms);
+            }
+        }
+    }
+    None
+}
+
+fn check_guard_retries(outcome: &Outcome) -> Result<(), String> {
+    if !matches!(outcome.plan.fault, Fault::GuardRetries { .. }) {
+        return Ok(());
+    }
+    let observed = &outcome.observed;
+    let early = [
+        ("connect", &observed.refused_connects_ms),
+        ("CREATE2", &observed.refused_creates_ms),
+    ]
+    .into_iter()
+    .find_map(|(what, attempts)| retried_early(attempts).map(|early| (what, early)));
+    match early {
+        Some((what, (relay, before_ms, at_ms))) => Err(format!(
+            "guard {relay} failed a {what} at {before_ms} ms and was tried again at {at_ms} ms, inside the {PRIMARY_RETRY_MS_FLOOR} ms primary retry floor"
+        )),
+        None => Ok(()),
+    }
+}
+
 fn check_wakes(outcome: &Outcome) -> Result<(), String> {
     match outcome.observed.stale_wakes.first() {
         Some((now_ms, wake_ms, source)) => Err(format!(
@@ -1326,6 +1366,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_turns(outcome))
     .and_then(|()| check_wakes(outcome))
     .and_then(|()| check_padding(outcome))
+    .and_then(|()| check_guard_retries(outcome))
     .and_then(|()| {
         check_progress(
             &outcome.observed.progress,

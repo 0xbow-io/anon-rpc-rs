@@ -251,7 +251,11 @@ impl Guard {
                 RetryDelay::from_ms(floor_ms)
             }
         };
-        let delay_ms = delay.next_ms(rng);
+        let delay_ms = if sim_canary!("client-guard-retry-without-delay") {
+            0
+        } else {
+            delay.next_ms(rng)
+        };
         self.status = Status::Unreachable {
             retry_at_ms: now_ms.saturating_add(u64::from(delay_ms)),
             delay,

@@ -14,6 +14,8 @@ use crate::onion::{self as service, COOKIE_LEN, ServiceLayer};
 use crate::relay_crypt::HopLayer;
 use crate::server::{self, Created};
 
+const DESTROY_REASON_RESOURCELIMIT: u8 = 5;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Behavior {
     Honest,
@@ -30,6 +32,7 @@ pub enum Behavior {
     LyingCache,
     TruncatingCache,
     ResetCache,
+    RefusingCreate,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -309,6 +312,7 @@ pub struct Network {
     pub padding: PaddingLog,
     pub dir: DirService,
     pub events: Vec<Event>,
+    pub refused_creates_ms: Vec<(usize, u64)>,
     pub onion: Option<crate::onion::Service>,
     pending_back: Vec<(usize, RelayCommand, u16, Vec<u8>)>,
     last_cc: bool,
@@ -338,6 +342,7 @@ impl Network {
             padding: PaddingLog::default(),
             dir: DirService::default(),
             events: Vec::new(),
+            refused_creates_ms: Vec::new(),
             onion: None,
             pending_back: Vec::new(),
             last_cc: false,
@@ -606,6 +611,18 @@ impl Network {
 
     fn create(&mut self, link: &mut Link, raw: &RawCell<'_>) {
         if self.relays[link.relay].behavior == Behavior::Silent {
+            return;
+        }
+        if self.relays[link.relay].behavior == Behavior::RefusingCreate
+            && raw.command == Command::Create2
+        {
+            self.refused_creates_ms.push((link.relay, self.now_ms));
+            cell::encode_fixed(
+                raw.circ_id,
+                Command::Destroy,
+                &[DESTROY_REASON_RESOURCELIMIT],
+                &mut link.to_client,
+            );
             return;
         }
         let (htype, onionskin) = if raw.command == Command::CreateFast {

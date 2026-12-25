@@ -97,6 +97,7 @@ pub enum Fault {
     SilentFallbacks,
     GuardsDown,
     GuardsFlap,
+    GuardRetries { create: bool },
     Outage(Outage),
     SlowCache { relay: usize },
     LyingCache { relay: usize },
@@ -287,6 +288,8 @@ pub struct Observed {
     pub warm_connects: Vec<usize>,
     pub refresh_dir_relays: Vec<usize>,
     pub unlisted_guards: usize,
+    pub refused_connects_ms: Vec<(usize, u64)>,
+    pub refused_creates_ms: Vec<(usize, u64)>,
     pub aged_stale_guards: usize,
     pub aged_dropped_live: usize,
     pub refresh_spans: Vec<Span>,
@@ -674,6 +677,27 @@ pub fn guard_age_plan(seed: u64, warm_age_s: u64) -> Plan {
     }
 }
 
+pub const GUARD_RETRY_IDLE_MS: u64 = 200_000;
+
+pub fn guard_retry_plan(seed: u64, create: bool) -> Plan {
+    let drawn = drawn_plan(seed);
+    Plan {
+        fault: Fault::GuardRetries { create },
+        warm: Warm::Cold,
+        refresh: false,
+        onion: None,
+        later: (0..GUARD_RETRY_LATER)
+            .map(|isolation| OpenPlan {
+                isolation: 10 + isolation,
+                payload_len: 64,
+            })
+            .collect(),
+        ..drawn
+    }
+}
+
+const GUARD_RETRY_LATER: u64 = 3;
+
 pub fn corrupt_consensus_plan(seed: u64) -> Plan {
     Plan {
         fault: Fault::CorruptConsensus,
@@ -1039,6 +1063,7 @@ fn behavior(plan: &Plan, index: usize) -> Behavior {
         Fault::SilentExit { relay } if relay == index => Behavior::SilentExit,
         Fault::RefusingExits => Behavior::RefusingExit,
         Fault::ThrottlingExits => Behavior::ThrottlingExit,
+        Fault::GuardRetries { create: true } if index < 2 => Behavior::RefusingCreate,
         _ => Behavior::Honest,
     }
 }
@@ -1434,7 +1459,7 @@ fn now(mono_ms: u64, wall_offset_s: i64) -> Now {
 fn refused(plan: &Plan) -> BTreeSet<usize> {
     match plan.fault {
         Fault::RefuseConnect { relay } => BTreeSet::from([relay]),
-        Fault::GuardsDown => (0..2).collect(),
+        Fault::GuardsDown | Fault::GuardRetries { create: false } => (0..2).collect(),
         _ => BTreeSet::new(),
     }
 }
@@ -1641,6 +1666,11 @@ impl Driver {
             });
         if let (true, Some(relay)) = (ok, relay) {
             self.links.insert(conn, Link::new(relay));
+        }
+        if let (false, Some(relay)) = (ok, relay) {
+            self.observed
+                .refused_connects_ms
+                .push((relay, self.mono_ms));
         }
         self.pending.push(Pending::Connected(conn, ok));
     }
@@ -2356,6 +2386,9 @@ impl Driver {
             if plan.fault == Fault::LostTunnels {
                 self.observed.lost_tunnels = self.client.sim_close_unused_exits();
             }
+            if matches!(plan.fault, Fault::GuardRetries { .. }) {
+                self.idle(GUARD_RETRY_IDLE_MS);
+            }
             self.open_wave(&plan.later, first);
             self.drive(plan, opens + plan.later.len());
         }
@@ -2676,6 +2709,26 @@ pub fn run(seed: u64) -> Outcome {
     run_plan(seed, hunted_plan(seed))
 }
 
+fn observe_warm(observed: &mut Observed, warm: &mut Driver, stored: &BTreeSet<[u8; 32]>) {
+    observed.warm_bootstrapped = warm.observed.bootstrapped;
+    observed.warm_restarted = warm
+        .observed
+        .spans
+        .iter()
+        .any(|span| span.component == Component::Boot && span.event == "restart-wait");
+    observed.warm_held_consensus_len = warm.observed.held_consensus_len;
+    observed.warm_refetched = md_requests(&warm.net.events)
+        .filter(|digest| stored.contains(digest))
+        .count();
+    observed.warm_connects = std::mem::take(&mut warm.observed.connects);
+    observed.md_file = Some(md_file_check(&warm.fs.files, &warm.net.dir.docs, true));
+    observed.warm_events = std::mem::take(&mut warm.net.events);
+    let warm_padding = std::mem::take(&mut warm.net.padding);
+    observed.padding.cells += warm_padding.cells;
+    observed.padding.negotiations += warm_padding.negotiations;
+    observed.padding.faults.extend(warm_padding.faults);
+}
+
 pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
     let cold = world(seed, &plan);
     let mut files = BTreeMap::new();
@@ -2695,6 +2748,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         dropped_unlisted(&driver.fs.files, &driver.net, &observed.refresh_dropped);
     observed.events = std::mem::take(&mut driver.net.events);
     observed.padding = std::mem::take(&mut driver.net.padding);
+    observed.refused_creates_ms = std::mem::take(&mut driver.net.refused_creates_ms);
     observed.stored = driver.fs.files.clone();
     observed.md_file = Some(md_file_check(&driver.fs.files, &driver.net.dir.docs, false));
     let mut transcript = driver.transcript;
@@ -2732,23 +2786,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
                 start_s + warm.mono_ms / 1_000,
             );
         }
-        observed.warm_bootstrapped = warm.observed.bootstrapped;
-        observed.warm_restarted = warm
-            .observed
-            .spans
-            .iter()
-            .any(|span| span.component == Component::Boot && span.event == "restart-wait");
-        observed.warm_held_consensus_len = warm.observed.held_consensus_len;
-        observed.warm_refetched = md_requests(&warm.net.events)
-            .filter(|digest| stored.contains(digest))
-            .count();
-        observed.warm_connects = std::mem::take(&mut warm.observed.connects);
-        observed.md_file = Some(md_file_check(&warm.fs.files, &warm.net.dir.docs, true));
-        observed.warm_events = std::mem::take(&mut warm.net.events);
-        let warm_padding = std::mem::take(&mut warm.net.padding);
-        observed.padding.cells += warm_padding.cells;
-        observed.padding.negotiations += warm_padding.negotiations;
-        observed.padding.faults.extend(warm_padding.faults);
+        observe_warm(&mut observed, &mut warm, &stored);
         transcript.update(&warm.transcript.finalize());
     }
     Outcome {
