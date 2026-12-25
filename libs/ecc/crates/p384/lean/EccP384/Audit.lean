@@ -19,6 +19,8 @@ import EccP384.Proofs.Encode
 import EccP384.Proofs.Vartime.Verify
 import EccP384.Proofs.Vartime.Verdict
 import EccP384.Proofs.Wasm32
+import EccP384.Proofs.Armv7
+import EccP384.Proofs.I686
 
 open Lean Elab Command
 
@@ -146,3 +148,89 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_p384.wasm32.CarryOver.check_order_spec
 #print axioms ecc_p384.wasm32.CarryOver.signature_to_bytes_spec
 #print axioms ecc_p384.wasm32.CarryOver.y_bytes_spec
+#print axioms ecc_p384.armv7.CarryOver.base_modulus
+#print axioms ecc_p384.armv7.CarryOver.scalar_modulus
+#print axioms ecc_p384.armv7.CarryOver.invert_spec
+#print axioms ecc_p384.armv7.CarryOver.sqrt_spec
+#print axioms ecc_p384.armv7.CarryOver.add_spec
+#print axioms ecc_p384.armv7.CarryOver.add_affine_spec
+#print axioms ecc_p384.armv7.CarryOver.double_spec
+#print axioms ecc_p384.armv7.CarryOver.to_affine_spec
+#print axioms ecc_p384.armv7.CarryOver.base_table_spec
+#print axioms ecc_p384.armv7.CarryOver.mul_base_spec
+#print axioms ecc_p384.armv7.CarryOver.mul_variable_spec
+#print axioms ecc_p384.armv7.CarryOver.diffie_hellman_spec
+#print axioms ecc_p384.armv7.CarryOver.decompress_spec
+#print axioms ecc_p384.armv7.CarryOver.from_coordinates_spec
+#print axioms ecc_p384.armv7.CarryOver.from_sec1_spec
+#print axioms ecc_p384.armv7.CarryOver.public_key_from_sec1_spec
+#print axioms ecc_p384.armv7.CarryOver.public_key_from_coordinates_spec
+#print axioms ecc_p384.armv7.CarryOver.to_uncompressed_spec
+#print axioms ecc_p384.armv7.CarryOver.to_compressed_spec
+#print axioms ecc_p384.armv7.CarryOver.random_scalar_spec
+#print axioms ecc_p384.armv7.CarryOver.generator_spec
+#print axioms ecc_p384.armv7.CarryOver.exp_spec
+#print axioms ecc_p384.armv7.CarryOver.exp_ok
+#print axioms ecc_p384.armv7.CarryOver.element_to_shared_secret_spec
+#print axioms ecc_p384.armv7.CarryOver.batch_to_affine_spec
+#print axioms ecc_p384.armv7.CarryOver.exp_batch_spec
+#print axioms ecc_p384.armv7.CarryOver.reduced_spec
+#print axioms ecc_p384.armv7.CarryOver.digest_scalar_spec
+#print axioms ecc_p384.armv7.CarryOver.from_bytes_spec
+#print axioms ecc_p384.armv7.CarryOver.from_der_spec
+#print axioms ecc_p384.armv7.CarryOver.verify_prehash_spec
+#print axioms ecc_p384.armv7.CarryOver.verify_fixed_spec
+#print axioms ecc_p384.armv7.CarryOver.verify_der_spec
+#print axioms ecc_p384.armv7.CarryOver.vartime.verify_prehash_spec
+#print axioms ecc_p384.armv7.CarryOver.vartime.verify_prehash_eq
+#print axioms ecc_p384.armv7.CarryOver.vartime.verdict_eq
+#print axioms ecc_p384.armv7.CarryOver.vartime.verify_der_spec
+#print axioms ecc_p384.armv7.CarryOver.secret_key_from_bytes_spec
+#print axioms ecc_p384.armv7.CarryOver.secret_key_to_bytes_spec
+#print axioms ecc_p384.armv7.CarryOver.public_key_spec
+#print axioms ecc_p384.armv7.CarryOver.check_order_spec
+#print axioms ecc_p384.armv7.CarryOver.signature_to_bytes_spec
+#print axioms ecc_p384.armv7.CarryOver.y_bytes_spec
+#print axioms ecc_p384.i686.CarryOver.base_modulus
+#print axioms ecc_p384.i686.CarryOver.scalar_modulus
+#print axioms ecc_p384.i686.CarryOver.invert_spec
+#print axioms ecc_p384.i686.CarryOver.sqrt_spec
+#print axioms ecc_p384.i686.CarryOver.add_spec
+#print axioms ecc_p384.i686.CarryOver.add_affine_spec
+#print axioms ecc_p384.i686.CarryOver.double_spec
+#print axioms ecc_p384.i686.CarryOver.to_affine_spec
+#print axioms ecc_p384.i686.CarryOver.base_table_spec
+#print axioms ecc_p384.i686.CarryOver.mul_base_spec
+#print axioms ecc_p384.i686.CarryOver.mul_variable_spec
+#print axioms ecc_p384.i686.CarryOver.diffie_hellman_spec
+#print axioms ecc_p384.i686.CarryOver.decompress_spec
+#print axioms ecc_p384.i686.CarryOver.from_coordinates_spec
+#print axioms ecc_p384.i686.CarryOver.from_sec1_spec
+#print axioms ecc_p384.i686.CarryOver.public_key_from_sec1_spec
+#print axioms ecc_p384.i686.CarryOver.public_key_from_coordinates_spec
+#print axioms ecc_p384.i686.CarryOver.to_uncompressed_spec
+#print axioms ecc_p384.i686.CarryOver.to_compressed_spec
+#print axioms ecc_p384.i686.CarryOver.random_scalar_spec
+#print axioms ecc_p384.i686.CarryOver.generator_spec
+#print axioms ecc_p384.i686.CarryOver.exp_spec
+#print axioms ecc_p384.i686.CarryOver.exp_ok
+#print axioms ecc_p384.i686.CarryOver.element_to_shared_secret_spec
+#print axioms ecc_p384.i686.CarryOver.batch_to_affine_spec
+#print axioms ecc_p384.i686.CarryOver.exp_batch_spec
+#print axioms ecc_p384.i686.CarryOver.reduced_spec
+#print axioms ecc_p384.i686.CarryOver.digest_scalar_spec
+#print axioms ecc_p384.i686.CarryOver.from_bytes_spec
+#print axioms ecc_p384.i686.CarryOver.from_der_spec
+#print axioms ecc_p384.i686.CarryOver.verify_prehash_spec
+#print axioms ecc_p384.i686.CarryOver.verify_fixed_spec
+#print axioms ecc_p384.i686.CarryOver.verify_der_spec
+#print axioms ecc_p384.i686.CarryOver.vartime.verify_prehash_spec
+#print axioms ecc_p384.i686.CarryOver.vartime.verify_prehash_eq
+#print axioms ecc_p384.i686.CarryOver.vartime.verdict_eq
+#print axioms ecc_p384.i686.CarryOver.vartime.verify_der_spec
+#print axioms ecc_p384.i686.CarryOver.secret_key_from_bytes_spec
+#print axioms ecc_p384.i686.CarryOver.secret_key_to_bytes_spec
+#print axioms ecc_p384.i686.CarryOver.public_key_spec
+#print axioms ecc_p384.i686.CarryOver.check_order_spec
+#print axioms ecc_p384.i686.CarryOver.signature_to_bytes_spec
+#print axioms ecc_p384.i686.CarryOver.y_bytes_spec

@@ -9,6 +9,9 @@ import EccEcdsa.Proofs.Digest
 import EccEcdsa.Proofs.DerSignature
 import EccEcdsa.Proofs.DerEncode
 import EccEcdsa.Proofs.Nonces
+import EccEcdsa.Proofs.Wasm32
+import EccEcdsa.Proofs.Armv7
+import EccEcdsa.Proofs.I686
 
 open Lean Elab Command
 
@@ -46,3 +49,21 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_ecdsa.Rfc.reject_spec
 #print axioms ecc_ecdsa.Rfc.candidates_succ
 #print axioms ecc_ecdsa.Rfc.max_candidates_eq
+#print axioms ecc_ecdsa.wasm32.Der.decode_signature_spec
+#print axioms ecc_ecdsa.wasm32.Der.encode_signature_spec
+#print axioms ecc_ecdsa.wasm32.Rfc.new_spec
+#print axioms ecc_ecdsa.wasm32.Rfc.candidate_spec
+#print axioms ecc_ecdsa.wasm32.Rfc.reject_spec
+#print axioms ecc_ecdsa.wasm32.Rfc.max_candidates_eq
+#print axioms ecc_ecdsa.armv7.Der.decode_signature_spec
+#print axioms ecc_ecdsa.armv7.Der.encode_signature_spec
+#print axioms ecc_ecdsa.armv7.Rfc.new_spec
+#print axioms ecc_ecdsa.armv7.Rfc.candidate_spec
+#print axioms ecc_ecdsa.armv7.Rfc.reject_spec
+#print axioms ecc_ecdsa.armv7.Rfc.max_candidates_eq
+#print axioms ecc_ecdsa.i686.Der.decode_signature_spec
+#print axioms ecc_ecdsa.i686.Der.encode_signature_spec
+#print axioms ecc_ecdsa.i686.Rfc.new_spec
+#print axioms ecc_ecdsa.i686.Rfc.candidate_spec
+#print axioms ecc_ecdsa.i686.Rfc.reject_spec
+#print axioms ecc_ecdsa.i686.Rfc.max_candidates_eq

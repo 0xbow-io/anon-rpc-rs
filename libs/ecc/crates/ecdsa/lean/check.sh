@@ -35,5 +35,36 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe ct_wipe.wipe.Wipe.Blank
   sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.xor_counter_pairs
   wipe.wipe_frames)
 readonly RELATIVE_SOURCES=true
+# Three more extractions: wasm32 with `simd128`, as the browser worker builds it, 32-bit ARM and
+# i686. The crate has no `#[cfg]`, so they share every type with the host; their externals bind
+# sha2-hmac's functions to that crate's build for the target. EccEcdsa/Proofs/<Target>.lean carries
+# the host's proofs to each with `EccField.Transport`, over sha2-hmac's proofs for the target.
+readonly EXTRACTIONS=(Wasm32 Armv7 I686)
+readonly TARGET_TYPES=(ct_wipe.wipe.Wipe ct_wipe.wipe.Plain sha2_hmac.hash.sealed.Sealed
+  sha2_hmac.hash.HashFunction der.DerError rfc6979.Nonces)
+readonly Wasm32_TARGET=wasm32-unknown-unknown
+readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
+readonly Wasm32_NAMESPACE=ecc_ecdsa.wasm32
+readonly Armv7_TARGET=armv7-linux-androideabi
+readonly Armv7_BUILD_STD=core,alloc
+readonly Armv7_NAMESPACE=ecc_ecdsa.armv7
+readonly I686_TARGET=i686-linux-android
+readonly I686_BUILD_STD=core,alloc
+readonly I686_NAMESPACE=ecc_ecdsa.i686
+readonly Wasm32_START_FROM=("${START_FROM[@]}")
+readonly Wasm32_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly Wasm32_HOST_TYPES=("${TARGET_TYPES[@]}")
+readonly Wasm32_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
+readonly Wasm32_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
+readonly Armv7_START_FROM=("${START_FROM[@]}")
+readonly Armv7_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly Armv7_HOST_TYPES=("${TARGET_TYPES[@]}")
+readonly Armv7_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
+readonly Armv7_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
+readonly I686_START_FROM=("${START_FROM[@]}")
+readonly I686_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly I686_HOST_TYPES=("${TARGET_TYPES[@]}")
+readonly I686_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
+readonly I686_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
 
 lean_check "$@"

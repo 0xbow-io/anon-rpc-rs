@@ -1,18 +1,21 @@
 /-
-The functions the WebAssembly extraction leaves external, written by hand. `check.sh` fails when
-the extraction needs any other.
+The functions the WebAssembly extraction leaves external, written by hand. `check.sh` fails when the
+extraction needs any other.
 
-ecc-field's are the ones its own WebAssembly extraction defines (`EccField.Wasm32.Funs`), bound
-here as `EccP384.FunsExternal` binds the host's. `carry_over` fails when the extraction reaches a
-host function that has a WebAssembly counterpart, so none is missing. ecc-field's
-`dit::no_dit::Guard::set` does nothing on a target without DIT. Every other name, ct-choice's `Choice` operations among them, resolves, inside
-the namespace `ecc_p384.wasm32`, to the host's definition.
+ecc-field's are the ones its own WebAssembly extraction defines (`EccField.Wasm32.Funs`), bound here
+as `EccP384.FunsExternal` binds the host's. `carry_over` fails when the extraction reaches a host
+function that has a WebAssembly counterpart, so none is missing. ecc-field's
+`dit::no_dit::Guard::set` does nothing on a target without DIT. ecc-ecdsa's are its extraction for
+wasm32 with `simd128` (`EccEcdsa.Wasm32.Funs`), over sha2-hmac's `simd128` build; this crate and
+ecc-field have no code that `simd128` changes. Every other name, ct-choice's `Choice` operations
+among them, resolves, inside the namespace `ecc_p384.wasm32`, to the host's definition.
 -/
 module
 public import Aeneas
 public import EccP384.Wasm32.Types
 public import EccP384.FunsExternal
 public import EccField.Wasm32.Funs
+public import EccEcdsa.Wasm32.Funs
 @[expose] public section
 open Aeneas Aeneas.Std Result
 
@@ -109,5 +112,17 @@ def ecc_field.element.Fe.select (a b : _root_.ecc_field.element.Fe F N)
   _root_.ecc_field.wasm32.element.Fe.select inst.toEccField a b condition
 
 end
+
+@[rust_const "ecc_ecdsa::rfc6979::MAX_CANDIDATES"]
+def ecc_ecdsa.rfc6979.MAX_CANDIDATES : Result Std.Usize :=
+  ok _root_.ecc_ecdsa.wasm32.rfc6979.MAX_CANDIDATES
+
+@[reducible] def ecc_ecdsa.der.decode_signature := @_root_.ecc_ecdsa.wasm32.der.decode_signature
+
+@[reducible] def ecc_ecdsa.rfc6979.Nonces.candidate := @_root_.ecc_ecdsa.wasm32.rfc6979.Nonces.candidate
+
+@[reducible] def ecc_ecdsa.rfc6979.Nonces.new := @_root_.ecc_ecdsa.wasm32.rfc6979.Nonces.new
+
+@[reducible] def ecc_ecdsa.rfc6979.Nonces.reject := @_root_.ecc_ecdsa.wasm32.rfc6979.Nonces.reject
 
 end ecc_p384.wasm32
