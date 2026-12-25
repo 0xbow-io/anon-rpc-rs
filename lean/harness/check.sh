@@ -132,7 +132,8 @@ readonly MANIFEST_LINTS='^warning: unused field `publish` in `workspace\.package
 # a note on its future, for the crate an extraction compiles with it (N_RUSTC_ARGS). Any further
 # warning has its own line and changes the count.
 readonly UNSTABLE_FEATURE='^warning: unstable feature specified for `-Ctarget-feature`: `wide-arithmetic`\|^  = note: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!\|^warning: `[a-z0-9-]*` (lib) generated 1 warning'
-readonly ESCAPE_HATCHES='\bsorry\b|\badmit\b|sorryAx|^\s*((private|protected|noncomputable|unsafe|partial)\s+)*axiom\b|native_decide|bv_decide|decide\s*\+native|ofReduceBool|\bimplemented_by\b|@\[extern|\bunsafe\b|debug\.skipKernelTC'
+# `admit` after a `.` or a `:` is part of a name, such as a Rust method's, and never the tactic.
+readonly ESCAPE_HATCHES='\bsorry\b|(^|[^.:])\badmit\b|sorryAx|^\s*((private|protected|noncomputable|unsafe|partial)\s+)*axiom\b|native_decide|bv_decide|decide\s*\+native|ofReduceBool|\bimplemented_by\b|@\[extern|\bunsafe\b|debug\.skipKernelTC'
 
 LEAN_PACKAGE=$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)
 LEAN_HARNESS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
