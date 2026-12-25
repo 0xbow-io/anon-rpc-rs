@@ -22,11 +22,25 @@ set_option maxRecDepth 2048
 
 namespace zstd_decoder
 
+/-- Trait implementation: [core::num::error::{impl core::fmt::Debug for core::num::error::TryFromIntError}]
+    Source: '/rustc/library/core/src/num/error.rs', lines 8:9-8:14
+    Name pattern: [core::fmt::Debug<core::num::error::TryFromIntError>] -/
+@[reducible, rust_trait_impl
+  "core::fmt::Debug<core::num::error::TryFromIntError>"]
+def core.num.error.TryFromIntError.Insts.CoreFmtDebug : core.fmt.Debug
+  core.num.error.TryFromIntError := {
+  fmt := core.num.error.TryFromIntError.Insts.CoreFmtDebug.fmt
+}
+
 /-- [zstd_decoder::MAGIC]
     Source: 'src/lib.rs', lines 27:0-27:48 -/
 @[global_simps, irreducible]
 def MAGIC : Array Std.U8 4#usize :=
   Array.make 4#usize [ 40#u8, 181#u8, 47#u8, 253#u8 ]
+
+/-- [zstd_decoder::HUFFMAN_BITS]
+    Source: 'src/lib.rs', lines 29:0-29:29 -/
+@[global_simps, irreducible] def HUFFMAN_BITS : Std.U32 := 11#u32
 
 /-- [zstd_decoder::STATE_BITS]
     Source: 'src/lib.rs', lines 30:0-30:26 -/
@@ -97,6 +111,54 @@ def Bytes.integer
     let r1 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         Std.U64 (core.convert.FromSame Error) residual
+    ok (r1, self1)
+
+/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::new]:
+    Source: 'src/lib.rs', lines 1000:4-1019:5 -/
+def Bits.new
+  (frame : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (core.result.Result Bits Error)
+  := do
+  let s ←
+    core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice
+      Std.U8) frame { start, «end» }
+  let o ← core.slice.Slice.last s
+  let o1 ← core.option.OptionShared0T.copied core.marker.CopyU8 o
+  let last ← lift (core.option.Option.unwrap_or o1 0#u8)
+  massert ((last = 0#u8) || (start >= 8#usize))
+  if last = 0#u8
+  then
+    ok (core.result.Result.Err (Error.Invalid (toStr
+      "a zstd stream has no last bit")))
+  else
+    let i ← start * 8#usize
+    let i1 ← «end» * 8#usize
+    let i2 ← i1 - 1#usize
+    let i3 ← lift (core.num.U8.leading_zeros last)
+    let i4 ← lift (UScalar.cast .Usize i3)
+    let i5 ← i2 - i4
+    ok (core.result.Result.Ok { frame, start := i, «at» := i5 })
+
+/-- [zstd_decoder::{zstd_decoder::Bytes<'a>}::stream]:
+    Source: 'src/lib.rs', lines 92:4-96:5 -/
+def Bytes.stream
+  (self : Bytes) (n : Std.Usize) (frame : Slice Std.U8) :
+  Result ((core.result.Result Bits Error) × Bytes)
+  := do
+  let i := Slice.len frame
+  let i1 := Slice.len self
+  let start ← i - i1
+  let (r, self1) ← Bytes.take self n
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let i2 ← start + n
+    let r1 ← Bits.new frame start i2
+    ok (r1, self1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Bits (core.convert.FromSame Error) residual
     ok (r1, self1)
 
 /-- [zstd_decoder::{zstd_decoder::Header}::content]:
@@ -279,10 +341,179 @@ def Header.read
         Header (core.convert.FromSame Error) residual
     ok (r1, bytes1)
 
-/-- [zstd_decoder::COUNTS]
-    Source: 'src/lib.rs', lines 2039:0-2039:66 -/
+/-- [zstd_decoder::word]:
+    Source: 'src/lib.rs', lines 961:0-969:1 -/
+def word (frame : Slice Std.U8) (first : Std.Usize) : Result Std.U64 := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+      Std.U8) frame { start := first }
+  match o with
+  | none => ok 0#u64
+  | some rest =>
+    let o1 ← core.slice.Slice.first_chunk 8#usize rest
+    match o1 with
+    | none => ok 0#u64
+    | some bytes => ok (core.num.U64.from_le_bytes bytes)
+
+/-- [zstd_decoder::peek_at]:
+    Source: 'src/lib.rs', lines 955:0-958:1 -/
+def peek_at (frame : Slice Std.U8) («at» : Std.Usize) : Result Std.U64 := do
+  let i ← lift (core.num.Usize.wrapping_add «at» 7#usize)
+  let i1 ← lift (core.num.Usize.wrapping_sub i 64#usize)
+  let first ← i1 / 8#usize
+  let i2 ← word frame first
+  let i3 ← core.num.Usize.wrapping_neg «at»
+  let i4 ← i3 % 8#usize
+  i2 <<< i4
+
+/-- [zstd_decoder::low]:
+    Source: 'src/lib.rs', lines 977:0-980:1 -/
+def low (value : Std.U64) : Result Std.U32 := do
+  let a ← lift (core.num.U64.to_le_bytes value)
+  let a1 ← Array.index_usize a 0#usize
+  let b ← Array.index_usize a 1#usize
+  let c ← Array.index_usize a 2#usize
+  let d ← Array.index_usize a 3#usize
+  ok (core.num.U32.from_le_bytes (Array.make 4#usize [ a1, b, c, d ]))
+
+/-- [zstd_decoder::{zstd_decoder::Peek}::take]:
+    Source: 'src/lib.rs', lines 984:4-992:5 -/
+def Peek.take (self : Peek) (n : Std.U8) : Result (Std.U32 × Peek) := do
+  let n1 ← lift (core.convert.num.FromU32U8.from n)
+  let i ← self.bits >>> 1#i32
+  let i1 ← 63#u32 - n1
+  let i2 ← i >>> i1
+  let value ← low i2
+  let i3 ← self.bits <<< n1
+  let i4 ← self.taken + n1
+  ok (value, { bits := i3, taken := i4 })
+
+/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::peek]:
+    Source: 'src/lib.rs', lines 1022:4-1027:5 -/
+def Bits.peek (self : Bits) : Result Peek := do
+  let i ← peek_at self.frame self.at
+  ok { bits := i, taken := 0#u32 }
+
+/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::marked]:
+    Source: 'src/lib.rs', lines 1030:4-1032:5 -/
+def Bits.marked (self : Bits) : Result Std.U64 := do
+  let p ← Bits.peek self
+  ok (p.bits ||| 1#u64)
+
+/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::skip]:
+    Source: 'src/lib.rs', lines 1035:4-1037:5 -/
+def Bits.skip (self : Bits) (n : Std.U32) : Result Bits := do
+  let i ← lift (UScalar.cast .Usize n)
+  let i1 ← lift (core.num.Usize.saturating_sub self.at i)
+  ok { self with «at» := i1 }
+
+/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::take]:
+    Source: 'src/lib.rs', lines 1040:4-1044:5 -/
+def Bits.take (self : Bits) (n : Std.U8) : Result (Std.U32 × Bits) := do
+  let p ← Bits.peek self
+  let (value, _) ← Peek.take p n
+  let i ← lift (core.convert.num.FromU32U8.from n)
+  let self1 ← Bits.skip self i
+  ok (value, self1)
+
+/-- [zstd_decoder::{zstd_decoder::Bits<'a>}::left]:
+    Source: 'src/lib.rs', lines 1046:4-1048:5 -/
+def Bits.left (self : Bits) : Result (Option Std.Usize) := do
+  ok (Usize.checked_sub self.at self.start)
+
+/-- [zstd_decoder::{zstd_decoder::Reader}::new]:
+    Source: 'src/lib.rs', lines 1065:4-1071:5 -/
+def Reader.new («at» : Std.Usize) : Result Reader := do
+  let i ← core.num.Usize.wrapping_neg «at»
+  let shift ← i % 8#usize
+  let i1 ← «at» + shift
+  let i2 ← i1 / 8#usize
+  let i3 ← lift (core.num.Usize.wrapping_sub i2 8#usize)
+  let i4 ← lift (UScalar.cast .U64 shift)
+  let i5 ← low i4
+  ok { pos := i3, shift := i5 }
+
+/-- [zstd_decoder::{zstd_decoder::Reader}::load]:
+    Source: 'src/lib.rs', lines 1079:4-1088:5 -/
+def Reader.load
+  (self : Reader) (frame : Slice Std.U8) : Result (Option Std.U64) := do
+  let i := Slice.len frame
+  let o ← lift (Usize.checked_sub i 8#usize)
+  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    if self.pos > val
+    then ok none
+    else
+      let i1 ← self.pos + 8#usize
+      let s ←
+        core.slice.index.Slice.index
+          (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) frame
+          { start := self.pos, «end» := i1 }
+      let o1 ← core.slice.Slice.first_chunk 8#usize s
+      let bytes ← core.option.Option.expect o1 (toStr "8 bytes")
+      let i2 ← lift (core.num.U64.from_le_bytes bytes)
+      let i3 ← lift (i2 ||| 1#u64)
+      let i4 ← i3 <<< self.shift
+      ok (some i4)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+      Std.U64 residual
+
+/-- [zstd_decoder::{zstd_decoder::Reader}::advance]:
+    Source: 'src/lib.rs', lines 1091:4-1095:5 -/
+def Reader.advance (self : Reader) (marked : Std.U64) : Result Reader := do
+  let read ← core.num.U64.trailing_zeros marked
+  let i ← read / 8#u32
+  let i1 ← lift (UScalar.cast .Usize i)
+  let i2 ← lift (core.num.Usize.wrapping_sub self.pos i1)
+  let i3 ← read % 8#u32
+  ok { pos := i2, shift := i3 }
+
+/-- [zstd_decoder::{zstd_decoder::Reader}::at]:
+    Source: 'src/lib.rs', lines 1097:4-1099:5 -/
+def Reader.at (self : Reader) : Result Std.Usize := do
+  let i ← lift (core.num.Usize.wrapping_mul self.pos 8#usize)
+  let i1 ← lift (UScalar.cast .Usize self.shift)
+  let i2 ← 64#usize - i1
+  ok (core.num.Usize.wrapping_add i i2)
+
+/-- [zstd_decoder::WINDOW_BITS]
+    Source: 'src/lib.rs', lines 1156:0-1156:30 -/
+@[global_simps, irreducible] def WINDOW_BITS : Std.Usize := 56#usize
+
+/-- [zstd_decoder::WEIGHT_PEEKS]
+    Source: 'src/lib.rs', lines 1169:0-1169:34 -/
 @[global_simps, irreducible]
-def COUNTS : Error := Error.Invalid (toStr "a zstd table is malformed")
+def WEIGHT_PEEKS : Result Std.U32 := 256#u32 / 8#u32
+
+/-- [zstd_decoder::WEIGHT_PEEK_STATES]
+    Source: 'src/lib.rs', lines 1170:0-1170:40 -/
+@[global_simps, irreducible]
+def WEIGHT_PEEK_STATES : Result Std.Usize := 4#usize * 2#usize
+
+/-- [zstd_decoder::next_state]:
+    Source: 'src/lib.rs', lines 2291:0-2296:1 -/
+def next_state
+  (log : Std.U8) (next : Std.U16) :
+  Result ((Std.U8 × Std.U16) × Std.U16)
+  := do
+  let i ← core.num.U16.ilog2 next
+  let r ← U8.Insts.CoreConvertTryFromU32TryFromIntError.try_from i
+  let i1 ←
+    core.result.Result.expect core.num.error.TryFromIntError.Insts.CoreFmtDebug
+      r (toStr "a log")
+  let bits ← log - i1
+  let i2 ← next <<< bits
+  let i3 ← 1#u16 <<< log
+  let after ← i2 - i3
+  let next1 ← next + 1#u16
+  ok ((bits, after), next1)
+
+/-- [zstd_decoder::WEIGHT_STATES]
+    Source: 'src/lib.rs', lines 2266:0-2266:36 -/
+@[global_simps, irreducible]
+def WEIGHT_STATES : Result Std.Usize := 1#usize <<< 6#i32
 
 /-- [zstd_decoder::scatter]: loop body 0:
     Source: 'src/lib.rs', lines 2242:8-2246:9 -/
@@ -445,6 +676,11 @@ def scatter
       ok symbols1
     else ok symbols
 
+/-- [zstd_decoder::COUNTS]
+    Source: 'src/lib.rs', lines 2039:0-2039:66 -/
+@[global_simps, irreducible]
+def COUNTS : Error := Error.Invalid (toStr "a zstd table is malformed")
+
 /-- [zstd_decoder::lay_out]: loop body 1:
     Source: 'src/lib.rs', lines 2206:8-2214:9 -/
 @[rust_loop_body]
@@ -595,5 +831,1977 @@ def spread
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         Unit (core.convert.FromSame Error) residual
     ok (r1, symbols1, next1)
+
+/-- [zstd_decoder::states]: loop body 0:
+    Source: 'src/lib.rs', lines 2280:4-2285:5 -/
+@[rust_loop_body]
+def states_loop.body
+  (log : Std.U8) (symbols : Array Std.U8 64#usize) (size : Std.Usize)
+  (next : Array Std.U16 256#usize) (states1 : Array Std.U32 64#usize)
+  (k : Std.Usize) :
+  Result (ControlFlow ((Array Std.U16 256#usize) × (Array Std.U32 64#usize) ×
+    Std.Usize) (Array Std.U32 64#usize))
+  := do
+  if k < size
+  then
+    let symbol ← Array.index_usize symbols k
+    let i ← lift (core.convert.num.FromUsizeU8.from symbol)
+    let (i1, index_mut_back) ← Array.index_mut_usize next i
+    let ((bits, after), i2) ← next_state log i1
+    let i3 ← lift (core.convert.num.FromU32U8.from bits)
+    let i4 ← lift (core.convert.num.FromU32U8.from symbol)
+    let i5 ← i4 <<< 8#i32
+    let i6 ← lift (i3 ||| i5)
+    let i7 ← lift (core.convert.num.FromU32U16.from after)
+    let i8 ← i7 <<< 16#i32
+    let i9 ← lift (i6 ||| i8)
+    let a ← Array.update states1 k i9
+    let k1 ← k + 1#usize
+    let a1 := index_mut_back i2
+    ok (cont (a1, a, k1))
+  else ok (done states1)
+
+/-- [zstd_decoder::states]: loop 0:
+    Source: 'src/lib.rs', lines 2280:4-2285:5 -/
+@[rust_loop]
+def states_loop
+  (log : Std.U8) (next : Array Std.U16 256#usize)
+  (symbols : Array Std.U8 64#usize) (states1 : Array Std.U32 64#usize)
+  (size : Std.Usize) (k : Std.Usize) :
+  Result (Array Std.U32 64#usize)
+  := do
+  loop
+    (fun (next1, states2, k1) => states_loop.body log symbols size next1
+      states2 k1)
+    (next, states1, k)
+
+/-- [zstd_decoder::states]:
+    Source: 'src/lib.rs', lines 2272:0-2287:1 -/
+def states
+  (log : Std.U8) (counts : Slice Std.I16) :
+  Result (core.result.Result (Array Std.U32 64#usize) Error)
+  := do
+  let next := Array.repeat 256#usize 0#u16
+  let symbols := Array.repeat 64#usize 0#u8
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut next)
+  let (r, symbols1, s1) ←
+    spread core.marker.CopyU8 (core.convert.FromSame Std.U8) log counts symbols
+      s
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let states1 := Array.repeat 64#usize 0#u32
+    let i ← 1#usize <<< log
+    let i1 ← WEIGHT_STATES
+    let size ← lift (core.cmp.impls.OrdUsize.min i i1)
+    let next1 := to_slice_mut_back s1
+    let states2 ← states_loop log next1 symbols1 states1 size 0#usize
+    ok (core.result.Result.Ok states2)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (Array Std.U32 64#usize) (core.convert.FromSame Error) residual
+
+/-- [zstd_decoder::tail]: loop body 0:
+    Source: 'src/lib.rs', lines 1:0-2078:5 -/
+@[rust_loop_body]
+def tail_loop.body
+  (data : Slice Std.U8) (first : Std.Usize) (window1 : Array Std.U8 4#usize)
+  (k : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 4#usize) × Std.Usize) (Array Std.U8
+    4#usize))
+  := do
+  if k < 4#usize
+  then
+    let i := Slice.len data
+    if first < i
+    then
+      let i1 := Slice.len data
+      let i2 ← i1 - first
+      if k < i2
+      then
+        let i3 ← first + k
+        let i4 ← Slice.index_usize data i3
+        let a ← Array.update window1 k i4
+        let k1 ← k + 1#usize
+        ok (cont (a, k1))
+      else ok (done window1)
+    else ok (done window1)
+  else ok (done window1)
+
+/-- [zstd_decoder::tail]: loop 0:
+    Source: 'src/lib.rs', lines 1:0-2078:5 -/
+@[rust_loop]
+def tail_loop
+  (data : Slice Std.U8) (first : Std.Usize) (window1 : Array Std.U8 4#usize)
+  (k : Std.Usize) :
+  Result (Array Std.U8 4#usize)
+  := do
+  loop
+    (fun (window2, k1) => tail_loop.body data first window2 k1)
+    (window1, k)
+
+/-- [zstd_decoder::tail]:
+    Source: 'src/lib.rs', lines 2071:0-2080:1 -/
+def tail
+  (data : Slice Std.U8) (first : Std.Usize) :
+  Result (Array Std.U8 4#usize)
+  := do
+  let window1 := Array.repeat 4#usize 0#u8
+  tail_loop data first window1 0#usize
+
+/-- [zstd_decoder::window]:
+    Source: 'src/lib.rs', lines 2057:0-2065:1 -/
+def window
+  (data : Slice Std.U8) (first : Std.Usize) :
+  Result (Array Std.U8 4#usize)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
+      Std.U8) data { start := first }
+  match o with
+  | none => tail data first
+  | some rest =>
+    let o1 ← core.slice.Slice.first_chunk 4#usize rest
+    match o1 with
+    | none => tail data first
+    | some window1 => ok window1
+
+/-- [zstd_decoder::peek_bits]:
+    Source: 'src/lib.rs', lines 2050:0-2054:1 -/
+def peek_bits
+  (data : Slice Std.U8) («at» : Std.Usize) (n : Std.U32) :
+  Result Std.U32
+  := do
+  let i ← «at» / 8#usize
+  let a ← window data i
+  let i1 ← lift (core.num.U32.from_le_bytes a)
+  let i2 ← «at» % 8#usize
+  let i3 ← i1 >>> i2
+  let i4 ← 1#u32 <<< n
+  let i5 ← i4 - 1#u32
+  ok (i3 &&& i5)
+
+/-- [zstd_decoder::malformed_counts]:
+    Source: 'src/lib.rs', lines 2041:0-2043:1 -/
+def malformed_counts : Result Error := do
+  ok COUNTS
+
+/-- [zstd_decoder::zeroes]: loop body 0:
+    Source: 'src/lib.rs', lines 2143:4-2154:1 -/
+@[rust_loop_body]
+def zeroes_loop.body
+  (data : Slice Std.U8) (len : Std.Usize) («at» : Std.Usize)
+  (symbols : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) ((core.result.Result Unit Error)
+    × Std.Usize × Std.Usize))
+  := do
+  let zeroes1 ← peek_bits data «at» 2#u32
+  let at1 ← «at» + 2#usize
+  let i ← lift (UScalar.cast .Usize zeroes1)
+  let symbols1 ← symbols + i
+  if zeroes1 < 3#u32
+  then ok (done (core.result.Result.Ok (), at1, symbols1))
+  else
+    if symbols1 > len
+    then
+      let e ← malformed_counts
+      ok (done (core.result.Result.Err e, at1, symbols1))
+    else ok (cont (at1, symbols1))
+
+/-- [zstd_decoder::zeroes]: loop 0:
+    Source: 'src/lib.rs', lines 2143:4-2154:1 -/
+@[rust_loop]
+def zeroes_loop
+  (data : Slice Std.U8) («at» : Std.Usize) (symbols : Std.Usize)
+  (len : Std.Usize) :
+  Result ((core.result.Result Unit Error) × Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (at1, symbols1) => zeroes_loop.body data len at1 symbols1)
+    («at», symbols)
+
+/-- [zstd_decoder::zeroes]:
+    Source: 'src/lib.rs', lines 2141:0-2154:1 -/
+@[reducible]
+def zeroes
+  (data : Slice Std.U8) («at» : Std.Usize) (symbols : Std.Usize)
+  (len : Std.Usize) :
+  Result ((core.result.Result Unit Error) × Std.Usize × Std.Usize)
+  := do
+  zeroes_loop data «at» symbols len
+
+/-- [zstd_decoder::cut]:
+    Source: 'src/lib.rs', lines 2045:0-2047:1 -/
+def cut : Result Error := do
+  ok CUT
+
+/-- [zstd_decoder::counts_of]: loop body 0:
+    Source: 'src/lib.rs', lines 1:0-2138:1 -/
+@[rust_loop_body]
+def counts_of_loop.body
+  (data : Slice Std.U8) (counts : Slice Std.I16) («at» : Std.Usize)
+  (left : Std.U32) (symbols : Std.Usize) :
+  Result (ControlFlow ((Slice Std.I16) × Std.Usize × Std.U32 × Std.Usize)
+    ((core.result.Result (Std.Usize × Std.Usize) Error) × (Slice Std.I16)))
+  := do
+  if left > 0#u32
+  then
+    let i ← left + 1#u32
+    let i1 ← core.num.U32.ilog2 i
+    let bits ← i1 + 1#u32
+    let value ← peek_bits data «at» bits
+    let i2 ← bits - 1#u32
+    let i3 ← 1#u32 <<< i2
+    let i4 ← i3 - 1#u32
+    let low1 ← lift (value &&& i4)
+    let i5 ← 1#u32 <<< bits
+    let i6 ← i5 - 2#u32
+    let short ← i6 - left
+    let (at1, value1) ←
+      if low1 < short
+      then
+        do
+        let i7 ← lift (UScalar.cast .Usize bits)
+        let i8 ← i7 - 1#usize
+        let at2 ← «at» + i8
+        ok (at2, low1)
+      else
+        do
+        let i7 ← lift (UScalar.cast .Usize bits)
+        let at2 ← «at» + i7
+        let i8 ← if value = low1
+                   then ok value
+                   else value - short
+        ok (at2, i8)
+    let r ← I16.Insts.CoreConvertTryFromU32TryFromIntError.try_from value1
+    let i7 ←
+      core.result.Result.expect
+        core.num.error.TryFromIntError.Insts.CoreFmtDebug r (toStr
+        "at most 2^9 + 1")
+    let count ← i7 - 1#i16
+    let i8 := Slice.len counts
+    if symbols >= i8
+    then
+      let e ← malformed_counts
+      ok (done (core.result.Result.Err e, counts))
+    else
+      let (_, index_mut_back) ← Slice.index_mut_usize counts symbols
+      let symbols1 ← symbols + 1#usize
+      let i9 ← core.num.I16.unsigned_abs count
+      let i10 ← lift (core.convert.num.FromU32U16.from i9)
+      let o ← lift (U32.checked_sub left i10)
+      match o with
+      | none =>
+        let e ← malformed_counts
+        let counts1 := index_mut_back count
+        ok (done (core.result.Result.Err e, counts1))
+      | some left1 =>
+        if count = 0#i16
+        then
+          let counts1 := index_mut_back count
+          let i11 := Slice.len counts1
+          let (r1, at2, symbols2) ← zeroes data at1 symbols1 i11
+          let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            let i12 := Slice.len data
+            let i13 ← i12 * 8#usize
+            if at2 > i13
+            then let e ← cut
+                 ok (done (core.result.Result.Err e, counts1))
+            else ok (cont (counts1, at2, left1, symbols2))
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                (Std.Usize × Std.Usize) (core.convert.FromSame Error) residual
+            ok (done (r2, counts1))
+        else
+          let i11 := Slice.len data
+          let i12 ← i11 * 8#usize
+          if at1 > i12
+          then
+            let e ← cut
+            let counts1 := index_mut_back count
+            ok (done (core.result.Result.Err e, counts1))
+          else
+            let s := index_mut_back count
+            ok (cont (s, at1, left1, symbols1))
+  else
+    let i := Slice.len counts
+    if symbols > i
+    then
+      let e ← malformed_counts
+      ok (done (core.result.Result.Err e, counts))
+    else ok (done (core.result.Result.Ok (symbols, «at»), counts))
+
+/-- [zstd_decoder::counts_of]: loop 0:
+    Source: 'src/lib.rs', lines 1:0-2138:1 -/
+@[rust_loop]
+def counts_of_loop
+  (data : Slice Std.U8) (counts : Slice Std.I16) («at» : Std.Usize)
+  (left : Std.U32) (symbols : Std.Usize) :
+  Result ((core.result.Result (Std.Usize × Std.Usize) Error) × (Slice
+    Std.I16))
+  := do
+  loop
+    (fun (counts1, at1, left1, symbols1) => counts_of_loop.body data counts1
+      at1 left1 symbols1)
+    (counts, «at», left, symbols)
+
+/-- [zstd_decoder::counts_of]:
+    Source: 'src/lib.rs', lines 2099:0-2138:1 -/
+def counts_of
+  (data : Slice Std.U8) (counts : Slice Std.I16) (log : Std.U8) :
+  Result ((core.result.Result (Std.Usize × Std.Usize) Error) × (Slice
+    Std.I16))
+  := do
+  let left ← 1#u32 <<< log
+  counts_of_loop data counts 4#usize left 0#usize
+
+/-- [zstd_decoder::read_counts]:
+    Source: 'src/lib.rs', lines 2083:0-2091:1 -/
+def read_counts
+  (bytes : Bytes) (counts : Slice Std.I16) (max_log : Std.U8) :
+  Result ((core.result.Result (Std.U8 × Std.Usize) Error) × Bytes × (Slice
+    Std.I16))
+  := do
+  let i ← peek_bits bytes 0#usize 4#u32
+  let r ← U8.Insts.CoreConvertTryFromU32TryFromIntError.try_from i
+  let i1 ←
+    core.result.Result.expect core.num.error.TryFromIntError.Insts.CoreFmtDebug
+      r (toStr "four bits")
+  let log ← i1 + 5#u8
+  if log > max_log
+  then ok (core.result.Result.Err COUNTS, bytes, counts)
+  else
+    let (r1, counts1) ← counts_of bytes counts log
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (symbols, «at») := val
+      let i2 ← core.num.Usize.div_ceil «at» 8#usize
+      let (r2, bytes1) ← Bytes.take bytes i2
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok (log, symbols), bytes1, counts1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (Std.U8 × Std.Usize) (core.convert.FromSame Error) residual
+        ok (r3, bytes1, counts1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (Std.U8 × Std.Usize) (core.convert.FromSame Error) residual
+      ok (r2, bytes, counts1)
+
+/-- [zstd_decoder::WEIGHTS]
+    Source: 'src/lib.rs', lines 2036:0-2036:75 -/
+@[global_simps, irreducible]
+def WEIGHTS : Error :=
+  Error.Invalid (toStr "a zstd Huffman table is malformed")
+
+/-- [zstd_decoder::weight_peek]: loop body 0:
+    Source: 'src/lib.rs', lines 1801:4-1818:1 -/
+@[rust_loop_body]
+def weight_peek_loop.body
+  (table : Array Std.U32 64#usize) (left : Option Std.Usize)
+  (state : Array Std.U32 2#usize) (peek : Peek)
+  (weights : Array Std.U8 256#usize) (count : Std.Usize) (k : Std.Usize) :
+  Result (ControlFlow ((Array Std.U32 2#usize) × Peek × (Array Std.U8
+    256#usize) × Std.Usize × Std.Usize) (Bool × (Array Std.U32 2#usize) ×
+    Peek × (Array Std.U8 256#usize) × Std.Usize))
+  := do
+  let i ← WEIGHT_PEEK_STATES
+  if k < i
+  then
+    let i1 ← k % 2#usize
+    let i2 ← Array.index_usize state i1
+    let i3 ← lift (UScalar.cast .Usize i2)
+    let i4 ← WEIGHT_STATES
+    let i5 ← i3 % i4
+    let entry ← Array.index_usize table i5
+    let a ← lift (core.num.U32.to_le_bytes entry)
+    let i6 ← Array.index_usize a 1#usize
+    let i7 ← count % 256#usize
+    let (_, index_mut_back) ← Array.index_mut_usize weights i7
+    let count1 ← count + 1#usize
+    let i8 ← entry >>> 16#i32
+    let a1 ← lift (core.num.U32.to_le_bytes entry)
+    let i9 ← Array.index_usize a1 0#usize
+    let (i10, peek1) ← Peek.take peek i9
+    let i11 ← i8 + i10
+    let (_, index_mut_back1) ← Array.index_mut_usize state i1
+    let (peek2, past) ←
+      match left with
+      | none => ok (peek1, true)
+      | some left1 =>
+        do
+        let i12 ← lift (UScalar.cast .Usize peek1.taken)
+        ok (peek1, i12 > left1)
+    if past
+    then
+      let state1 := index_mut_back1 i11
+      let weights1 := index_mut_back i6
+      ok (done (true, state1, peek2, weights1, count1))
+    else
+      let k1 ← k + 1#usize
+      let a2 := index_mut_back i6
+      let a3 := index_mut_back1 i11
+      ok (cont (a3, peek2, a2, count1, k1))
+  else ok (done (false, state, peek, weights, count))
+
+/-- [zstd_decoder::weight_peek]: loop 0:
+    Source: 'src/lib.rs', lines 1801:4-1818:1 -/
+@[rust_loop]
+def weight_peek_loop
+  (table : Array Std.U32 64#usize) (state : Array Std.U32 2#usize)
+  (peek : Peek) (left : Option Std.Usize) (weights : Array Std.U8 256#usize)
+  (count : Std.Usize) (k : Std.Usize) :
+  Result (Bool × (Array Std.U32 2#usize) × Peek × (Array Std.U8 256#usize)
+    × Std.Usize)
+  := do
+  loop
+    (fun (state1, peek1, weights1, count1, k1) => weight_peek_loop.body table
+      left state1 peek1 weights1 count1 k1)
+    (state, peek, weights, count, k)
+
+/-- [zstd_decoder::weight_peek]:
+    Source: 'src/lib.rs', lines 1791:0-1818:1 -/
+@[reducible]
+def weight_peek
+  (table : Array Std.U32 64#usize) (state : Array Std.U32 2#usize)
+  (peek : Peek) (left : Option Std.Usize) (weights : Array Std.U8 256#usize)
+  (count : Std.Usize) :
+  Result (Bool × (Array Std.U32 2#usize) × Peek × (Array Std.U8 256#usize)
+    × Std.Usize)
+  := do
+  weight_peek_loop table state peek left weights count 0#usize
+
+/-- [zstd_decoder::fse_weights]: loop body 0:
+    Source: 'src/lib.rs', lines 1:0-1777:5 -/
+@[rust_loop_body]
+def fse_weights_loop.body
+  (table : Array Std.U32 64#usize) (weights : Array Std.U8 256#usize)
+  (inner : Bytes) (s : Slice Std.U8) (i : Std.Usize) (i1 : Std.Usize)
+  (state : Array Std.U32 2#usize) (count : Std.Usize) (ended : Bool)
+  (peeks : Std.U32) :
+  Result (ControlFlow ((Array Std.U8 256#usize) × Bytes × (Slice Std.U8) ×
+    Std.Usize × Std.Usize × (Array Std.U32 2#usize) × Std.Usize × Bool ×
+    Std.U32) ((Array Std.U8 256#usize) × (Array Std.U32 2#usize) × Std.Usize
+    × Bool))
+  := do
+  let i2 ← WEIGHT_PEEKS
+  if peeks < i2
+  then
+    if ended
+    then ok (done (weights, state, count, ended))
+    else
+      let left ← Bits.left { frame := s, start := i, «at» := i1 }
+      let peek ← Bits.peek { frame := s, start := i, «at» := i1 }
+      let (ended1, state1, peek1, weights1, count1) ←
+        weight_peek table state peek left weights count
+      let bits ←
+        Bits.skip { frame := s, start := i, «at» := i1 } peek1.taken
+      let peeks1 ← peeks + 1#u32
+      ok (cont (weights1, inner, bits.frame, bits.start, bits.at, state1,
+        count1, ended1, peeks1))
+  else ok (done (weights, state, count, ended))
+
+/-- [zstd_decoder::fse_weights]: loop 0:
+    Source: 'src/lib.rs', lines 1:0-1777:5 -/
+@[rust_loop]
+def fse_weights_loop
+  (weights : Array Std.U8 256#usize) (inner : Bytes)
+  (table : Array Std.U32 64#usize) (s : Slice Std.U8) (i : Std.Usize)
+  (i1 : Std.Usize) (state : Array Std.U32 2#usize) (count : Std.Usize)
+  (ended : Bool) (peeks : Std.U32) :
+  Result ((Array Std.U8 256#usize) × (Array Std.U32 2#usize) × Std.Usize ×
+    Bool)
+  := do
+  loop
+    (fun (weights1, inner1, s1, i2, i3, state1, count1, ended1, peeks1) =>
+      fse_weights_loop.body table weights1 inner1 s1 i2 i3 state1 count1 ended1
+      peeks1)
+    (weights, inner, s, i, i1, state, count, ended, peeks)
+
+/-- [zstd_decoder::fse_weights]:
+    Source: 'src/lib.rs', lines 1748:0-1784:1 -/
+def fse_weights
+  (bytes : Bytes) (frame : Slice Std.U8) (header : Std.U8)
+  (weights : Array Std.U8 256#usize) :
+  Result ((core.result.Result Std.Usize Error) × Bytes × (Array Std.U8
+    256#usize))
+  := do
+  let i ← lift (core.convert.num.FromUsizeU8.from header)
+  let (r, bytes1) ← Bytes.take bytes i
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let i1 := Slice.len frame
+    let i2 := Slice.len bytes1
+    let «end» ← i1 - i2
+    let frame1 ←
+      core.slice.index.Slice.index
+        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) frame { «end» }
+    let counts := Array.repeat 256#usize 0#i16
+    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut counts)
+    let (r1, inner, s1) ← read_counts val s 6#u8
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      let (log, symbols) := val1
+      let counts1 := to_slice_mut_back s1
+      let s2 ←
+        core.array.Array.index (core.ops.index.IndexSlice
+          (core.slice.index.SliceIndexRangeToUsizeSlice Std.I16)) counts1
+          { «end» := symbols }
+      let r2 ← states log s2
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val2 =>
+        let i3 := Slice.len inner
+        let (r3, inner1) ← Bytes.stream inner i3 frame1
+        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue b =>
+          let (first, bits) ← Bits.take b log
+          let (i4, bits1) ← Bits.take bits log
+          let o ← Bits.left bits1
+          let b1 := core.option.Option.is_none o
+          if b1
+          then ok (core.result.Result.Err WEIGHTS, bytes1, weights)
+          else
+            let (weights1, state, count, ended) ←
+              fse_weights_loop weights inner1 val2 bits1.frame bits1.start
+                bits1.at (Array.make 2#usize [ first, i4 ]) 0#usize false 0#u32
+            if ended
+            then
+              if count > 255#usize
+              then ok (core.result.Result.Err WEIGHTS, bytes1, weights1)
+              else
+                let i5 ← count % 2#usize
+                let i6 ←
+                  lift (core.convert.num.FromUsizeBool.from (i5 = 1#usize))
+                let last ← Array.index_usize state i6
+                let i7 ← lift (UScalar.cast .Usize last)
+                let i8 ← WEIGHT_STATES
+                let i9 ← i7 % i8
+                let i10 ← Array.index_usize val2 i9
+                let a ← lift (core.num.U32.to_le_bytes i10)
+                let i11 ← Array.index_usize a 1#usize
+                let weights2 ← Array.update weights1 count i11
+                let i12 ← count + 1#usize
+                ok (core.result.Result.Ok i12, bytes1, weights2)
+            else ok (core.result.Result.Err WEIGHTS, bytes1, weights1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r4 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Std.Usize (core.convert.FromSame Error) residual
+          ok (r4, bytes1, weights)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Std.Usize (core.convert.FromSame Error) residual
+        ok (r3, bytes1, weights)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Std.Usize (core.convert.FromSame Error) residual
+      ok (r2, bytes1, weights)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Std.Usize (core.convert.FromSame Error) residual
+    ok (r1, bytes1, weights)
+
+/-- [zstd_decoder::LONG_CODES_MESSAGE]
+    Source: 'src/lib.rs', lines 2038:0-2038:78 -/
+@[global_simps, irreducible]
+def LONG_CODES_MESSAGE : Str :=
+  toStr "a zstd Huffman code is longer than 11 bits"
+
+/-- [zstd_decoder::LONG_CODES]
+    Source: 'src/lib.rs', lines 2037:0-2037:61 -/
+@[global_simps, irreducible]
+def LONG_CODES : Error := Error.Invalid LONG_CODES_MESSAGE
+
+/-- [zstd_decoder::by_weight::WEIGHTS]
+    Source: 'src/lib.rs', lines 1829:4-1829:30 -/
+@[global_simps, irreducible] def by_weight.WEIGHTS : Std.Usize := 16#usize
+
+/-- [zstd_decoder::by_weight]: loop body 1:
+    Source: 'src/lib.rs', lines 1838:8-1841:9 -/
+@[rust_loop_body]
+def by_weight_loop0_loop0.body
+  (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
+  («at» : Std.Usize) (counts : Array (Array Std.U8 16#usize) 4#usize)
+  (part : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U8 16#usize) 4#usize) × Std.Usize)
+    (Array (Array Std.U8 16#usize) 4#usize))
+  := do
+  massert ((¬ (part < 4#usize)) || (part < 4#usize))
+  if part < 4#usize
+  then
+    let i ← quarter1 * part
+    let i1 ← i + «at»
+    let i2 ← i1 % 256#usize
+    let i3 ← Array.index_usize weights i2
+    let i4 ← lift (core.convert.num.FromUsizeU8.from i3)
+    let i5 ← i4 % by_weight.WEIGHTS
+    let a ← Array.index_usize counts part
+    let i6 ← Array.index_usize a i5
+    let i7 ← i6 + 1#u8
+    let (a1, index_mut_back) ← Array.index_mut_usize counts part
+    let a2 ← Array.update a1 i5 i7
+    let part1 ← part + 1#usize
+    let a3 := index_mut_back a2
+    ok (cont (a3, part1))
+  else ok (done counts)
+
+/-- [zstd_decoder::by_weight]: loop 1:
+    Source: 'src/lib.rs', lines 1838:8-1841:9 -/
+@[rust_loop]
+def by_weight_loop0_loop0
+  (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
+  (counts : Array (Array Std.U8 16#usize) 4#usize) («at» : Std.Usize)
+  (part : Std.Usize) :
+  Result (Array (Array Std.U8 16#usize) 4#usize)
+  := do
+  loop
+    (fun (counts1, part1) => by_weight_loop0_loop0.body weights quarter1 «at»
+      counts1 part1)
+    (counts, part)
+
+/-- [zstd_decoder::by_weight]: loop body 0:
+    Source: 'src/lib.rs', lines 1835:4-1843:5 -/
+@[rust_loop_body]
+def by_weight_loop0.body
+  (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
+  (counts : Array (Array Std.U8 16#usize) 4#usize) («at» : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U8 16#usize) 4#usize) × Std.Usize)
+    (Array (Array Std.U8 16#usize) 4#usize))
+  := do
+  if «at» < quarter1
+  then
+    let counts1 ←
+      by_weight_loop0_loop0 weights quarter1 counts «at» 0#usize
+    let at1 ← «at» + 1#usize
+    ok (cont (counts1, at1))
+  else ok (done counts)
+
+/-- [zstd_decoder::by_weight]: loop 0:
+    Source: 'src/lib.rs', lines 1835:4-1843:5 -/
+@[rust_loop]
+def by_weight_loop0
+  (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
+  (counts : Array (Array Std.U8 16#usize) 4#usize) («at» : Std.Usize) :
+  Result (Array (Array Std.U8 16#usize) 4#usize)
+  := do
+  loop
+    (fun (counts1, at1) => by_weight_loop0.body weights quarter1 counts1 at1)
+    (counts, «at»)
+
+/-- [zstd_decoder::by_weight]: loop body 3:
+    Source: 'src/lib.rs', lines 1853:8-1857:9 -/
+@[rust_loop_body]
+def by_weight_loop1_loop0.body
+  (counts : Array (Array Std.U8 16#usize) 4#usize) (weight : Std.Usize)
+  (places : Array (Array Std.U8 16#usize) 4#usize) (before : Std.Usize)
+  (part : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U8 16#usize) 4#usize) × Std.Usize ×
+    Std.Usize) ((Array (Array Std.U8 16#usize) 4#usize) × Std.Usize))
+  := do
+  if part < 4#usize
+  then
+    let r ← U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from before
+    let i ← lift (core.result.Result.unwrap_or r core.num.U8.MAX)
+    let (a, index_mut_back) ← Array.index_mut_usize places part
+    let a1 ← Array.update a weight i
+    let a2 ← Array.index_usize counts part
+    let i1 ← Array.index_usize a2 weight
+    let i2 ← lift (core.convert.num.FromUsizeU8.from i1)
+    let before1 ← before + i2
+    let part1 ← part + 1#usize
+    let a3 := index_mut_back a1
+    ok (cont (a3, before1, part1))
+  else ok (done (places, before))
+
+/-- [zstd_decoder::by_weight]: loop 3:
+    Source: 'src/lib.rs', lines 1853:8-1857:9 -/
+@[rust_loop]
+def by_weight_loop1_loop0
+  (counts : Array (Array Std.U8 16#usize) 4#usize)
+  (places : Array (Array Std.U8 16#usize) 4#usize) (before : Std.Usize)
+  (weight : Std.Usize) (part : Std.Usize) :
+  Result ((Array (Array Std.U8 16#usize) 4#usize) × Std.Usize)
+  := do
+  loop
+    (fun (places1, before1, part1) => by_weight_loop1_loop0.body counts weight
+      places1 before1 part1)
+    (places, before, part)
+
+/-- [zstd_decoder::by_weight]: loop body 2:
+    Source: 'src/lib.rs', lines 1849:4-1859:5 -/
+@[rust_loop_body]
+def by_weight_loop1.body
+  (counts : Array (Array Std.U8 16#usize) 4#usize)
+  (places : Array (Array Std.U8 16#usize) 4#usize)
+  (starts : Array Std.Usize 13#usize) (before : Std.Usize) (weight : Std.Usize)
+  :
+  Result (ControlFlow ((Array (Array Std.U8 16#usize) 4#usize) × (Array
+    Std.Usize 13#usize) × Std.Usize × Std.Usize) ((Array (Array Std.U8
+    16#usize) 4#usize) × (Array Std.Usize 13#usize) × Std.Usize))
+  := do
+  let i ← lift (UScalar.cast .Usize HUFFMAN_BITS)
+  if weight <= i
+  then
+    let a ← Array.update starts weight before
+    let (places1, before1) ←
+      by_weight_loop1_loop0 counts places before weight 0#usize
+    let weight1 ← weight + 1#usize
+    ok (cont (places1, a, before1, weight1))
+  else ok (done (places, starts, before))
+
+/-- [zstd_decoder::by_weight]: loop 2:
+    Source: 'src/lib.rs', lines 1849:4-1859:5 -/
+@[rust_loop]
+def by_weight_loop1
+  (counts : Array (Array Std.U8 16#usize) 4#usize)
+  (places : Array (Array Std.U8 16#usize) 4#usize)
+  (starts : Array Std.Usize 13#usize) (before : Std.Usize) (weight : Std.Usize)
+  :
+  Result ((Array (Array Std.U8 16#usize) 4#usize) × (Array Std.Usize 13#usize)
+    × Std.Usize)
+  := do
+  loop
+    (fun (places1, starts1, before1, weight1) => by_weight_loop1.body counts
+      places1 starts1 before1 weight1)
+    (places, starts, before, weight)
+
+/-- [zstd_decoder::by_weight]: loop body 5:
+    Source: 'src/lib.rs', lines 1868:8-1875:9 -/
+@[rust_loop_body]
+def by_weight_loop2_loop0.body
+  (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
+  («at» : Std.Usize) (places : Array (Array Std.U8 16#usize) 4#usize)
+  (sorted : Array Std.U8 256#usize) (part : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U8 16#usize) 4#usize) × (Array Std.U8
+    256#usize) × Std.Usize) ((Array (Array Std.U8 16#usize) 4#usize) × (Array
+    Std.U8 256#usize)))
+  := do
+  if part < 4#usize
+  then
+    let i ← quarter1 * part
+    let i1 ← i + «at»
+    let symbol ← i1 % 256#usize
+    let i2 ← Array.index_usize weights symbol
+    let i3 ← lift (core.convert.num.FromUsizeU8.from i2)
+    let weight ← i3 % by_weight.WEIGHTS
+    let a ← Array.index_usize places part
+    let place ← Array.index_usize a weight
+    let r ← U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from symbol
+    let i4 ←
+      core.result.Result.expect
+        core.num.error.TryFromIntError.Insts.CoreFmtDebug r (toStr
+        "256 symbols")
+    let i5 ← lift (core.convert.num.FromUsizeU8.from place)
+    let a1 ← Array.update sorted i5 i4
+    let i6 ← lift (core.num.U8.wrapping_add place 1#u8)
+    let (a2, index_mut_back) ← Array.index_mut_usize places part
+    let a3 ← Array.update a2 weight i6
+    let part1 ← part + 1#usize
+    let a4 := index_mut_back a3
+    ok (cont (a4, a1, part1))
+  else ok (done (places, sorted))
+
+/-- [zstd_decoder::by_weight]: loop 5:
+    Source: 'src/lib.rs', lines 1868:8-1875:9 -/
+@[rust_loop]
+def by_weight_loop2_loop0
+  (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
+  (places : Array (Array Std.U8 16#usize) 4#usize)
+  (sorted : Array Std.U8 256#usize) («at» : Std.Usize) (part : Std.Usize) :
+  Result ((Array (Array Std.U8 16#usize) 4#usize) × (Array Std.U8 256#usize))
+  := do
+  loop
+    (fun (places1, sorted1, part1) => by_weight_loop2_loop0.body weights
+      quarter1 «at» places1 sorted1 part1)
+    (places, sorted, part)
+
+/-- [zstd_decoder::by_weight]: loop body 4:
+    Source: 'src/lib.rs', lines 1865:4-1877:5 -/
+@[rust_loop_body]
+def by_weight_loop2.body
+  (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
+  (places : Array (Array Std.U8 16#usize) 4#usize)
+  (sorted : Array Std.U8 256#usize) («at» : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U8 16#usize) 4#usize) × (Array Std.U8
+    256#usize) × Std.Usize) (Array Std.U8 256#usize))
+  := do
+  if «at» < quarter1
+  then
+    let (places1, sorted1) ←
+      by_weight_loop2_loop0 weights quarter1 places sorted «at» 0#usize
+    let at1 ← «at» + 1#usize
+    ok (cont (places1, sorted1, at1))
+  else ok (done sorted)
+
+/-- [zstd_decoder::by_weight]: loop 4:
+    Source: 'src/lib.rs', lines 1865:4-1877:5 -/
+@[rust_loop]
+def by_weight_loop2
+  (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
+  (places : Array (Array Std.U8 16#usize) 4#usize)
+  (sorted : Array Std.U8 256#usize) («at» : Std.Usize) :
+  Result (Array Std.U8 256#usize)
+  := do
+  loop
+    (fun (places1, sorted1, at1) => by_weight_loop2.body weights quarter1
+      places1 sorted1 at1)
+    (places, sorted, «at»)
+
+/-- [zstd_decoder::by_weight]:
+    Source: 'src/lib.rs', lines 1825:0-1879:1 -/
+def by_weight
+  (weights : Array Std.U8 256#usize) (symbols : Std.Usize) :
+  Result ((Array Std.U8 256#usize) × (Array Std.Usize 13#usize))
+  := do
+  let quarter1 ← core.num.Usize.div_ceil symbols 4#usize
+  massert (quarter1 <= 64#usize)
+  let a := Array.repeat 16#usize 0#u8
+  let counts := Array.repeat 4#usize a
+  let counts1 ← by_weight_loop0 weights quarter1 counts 0#usize
+  let a1 := Array.repeat 16#usize 0#u8
+  let places := Array.repeat 4#usize a1
+  let starts := Array.repeat 13#usize 0#usize
+  let (places1, starts1, before) ←
+    by_weight_loop1 counts1 places starts 0#usize 0#usize
+  let i ← lift (UScalar.cast .Usize HUFFMAN_BITS)
+  let i1 ← i + 1#usize
+  let starts2 ← Array.update starts1 i1 before
+  let right_val ← 4#usize * quarter1
+  massert (before = right_val)
+  let sorted := Array.repeat 256#usize 0#u8
+  let sorted1 ← by_weight_loop2 weights quarter1 places1 sorted 0#usize
+  ok (sorted1, starts2)
+
+/-- [zstd_decoder::too_long]: loop body 0:
+    Source: 'src/lib.rs', lines 1735:4-1742:1 -/
+@[rust_loop_body]
+def too_long_loop.body
+  (weights : Array Std.U8 256#usize) (count : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if i < count
+  then
+    let i1 ← Array.index_usize weights i
+    let i2 ← lift (core.convert.num.FromU32U8.from i1)
+    if i2 > HUFFMAN_BITS
+    then ok (done true)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done false)
+
+/-- [zstd_decoder::too_long]: loop 0:
+    Source: 'src/lib.rs', lines 1735:4-1742:1 -/
+@[rust_loop]
+def too_long_loop
+  (weights : Array Std.U8 256#usize) (count : Std.Usize) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => too_long_loop.body weights count i1)
+    i
+
+/-- [zstd_decoder::too_long]:
+    Source: 'src/lib.rs', lines 1732:0-1742:1 -/
+@[reducible]
+def too_long
+  (weights : Array Std.U8 256#usize) (count : Std.Usize) : Result Bool := do
+  too_long_loop weights count 0#usize
+
+/-- [zstd_decoder::long_runs]: loop body 0:
+    Source: 'src/lib.rs', lines 1908:4-1911:5 -/
+@[rust_loop_body]
+def long_runs_loop.body
+  (symbols : Slice Std.U8) (code : Std.U16) (run : Std.Usize)
+  (runs1 : Std.Usize) (region : Slice Std.U16) (k : Std.Usize) :
+  Result (ControlFlow ((Slice Std.U16) × Std.Usize) (Slice Std.U16))
+  := do
+  if k < runs1
+  then
+    let i ← k * run
+    let i1 ← k + 1#usize
+    let i2 ← i1 * run
+    let (s, index_mut_back) ←
+      core.slice.index.Slice.index_mut
+        (core.slice.index.SliceIndexRangeUsizeSlice Std.U16) region
+        { start := i, «end» := i2 }
+    let i3 ← Slice.index_usize symbols k
+    let i4 ← lift (core.convert.num.FromU16U8.from i3)
+    let i5 ← i4 <<< 8#i32
+    let i6 ← lift (code ||| i5)
+    let s1 ← core.slice.Slice.fill core.clone.CloneU16 s i6
+    let region1 := index_mut_back s1
+    ok (cont (region1, i1))
+  else ok (done region)
+
+/-- [zstd_decoder::long_runs]: loop 0:
+    Source: 'src/lib.rs', lines 1908:4-1911:5 -/
+@[rust_loop]
+def long_runs_loop
+  (region : Slice Std.U16) (symbols : Slice Std.U8) (code : Std.U16)
+  (run : Std.Usize) (runs1 : Std.Usize) (k : Std.Usize) :
+  Result (Slice Std.U16)
+  := do
+  loop
+    (fun (region1, k1) => long_runs_loop.body symbols code run runs1 region1
+      k1)
+    (region, k)
+
+/-- [zstd_decoder::long_runs]:
+    Source: 'src/lib.rs', lines 1900:0-1912:1 -/
+def long_runs
+  (region : Slice Std.U16) (symbols : Slice Std.U8) (code : Std.U16)
+  (run : Std.Usize) :
+  Result (Slice Std.U16)
+  := do
+  let i := Slice.len region
+  let o ← lift (Usize.checked_div i run)
+  let i1 ← lift (core.option.Option.unwrap_or o 0#usize)
+  let i2 := Slice.len symbols
+  let runs1 ← lift (core.cmp.impls.OrdUsize.min i1 i2)
+  long_runs_loop region symbols code run runs1 0#usize
+
+/-- [zstd_decoder::runs]: loop body 0:
+    Source: 'src/lib.rs', lines 1890:4-1893:5 -/
+@[rust_loop_body]
+def runs_loop.body
+  {N : Std.Usize} (symbols : Slice Std.U8) (code : Std.U16)
+  (runs1 : Slice (Array Std.U16 N)) (k : Std.Usize) :
+  Result (ControlFlow ((Slice (Array Std.U16 N)) × Std.Usize) (Slice (Array
+    Std.U16 N)))
+  := do
+  let i := Slice.len symbols
+  if k < i
+  then
+    let i1 ← Slice.index_usize symbols k
+    let i2 ← lift (core.convert.num.FromU16U8.from i1)
+    let i3 ← i2 <<< 8#i32
+    let i4 ← lift (code ||| i3)
+    let a := Array.repeat N i4
+    let s ← Slice.update runs1 k a
+    let k1 ← k + 1#usize
+    ok (cont (s, k1))
+  else ok (done runs1)
+
+/-- [zstd_decoder::runs]: loop 0:
+    Source: 'src/lib.rs', lines 1890:4-1893:5 -/
+@[rust_loop]
+def runs_loop
+  {N : Std.Usize} (symbols : Slice Std.U8) (code : Std.U16)
+  (runs1 : Slice (Array Std.U16 N)) (k : Std.Usize) :
+  Result (Slice (Array Std.U16 N))
+  := do
+  loop
+    (fun (runs2, k1) => runs_loop.body symbols code runs2 k1)
+    (runs1, k)
+
+/-- [zstd_decoder::runs]:
+    Source: 'src/lib.rs', lines 1885:0-1894:1 -/
+def runs
+  (N : Std.Usize) (region : Slice Std.U16) (symbols : Slice Std.U8)
+  (code : Std.U16) :
+  Result (Slice Std.U16)
+  := do
+  let ((runs1, rest), as_chunks_mut_back) ←
+    core.slice.Slice.as_chunks_mut N region
+  let b ← core.slice.Slice.is_empty rest
+  massert b
+  let i := Slice.len runs1
+  let i1 := Slice.len symbols
+  massert (i = i1)
+  let runs2 ← runs_loop symbols code runs1 0#usize
+  ok (as_chunks_mut_back (runs2, rest))
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::spread_codes]: loop body 0:
+    Source: 'src/lib.rs', lines 1267:8-1283:9 -/
+@[rust_loop_body]
+def Huffman.spread_codes_loop.body
+  (sorted : Array Std.U8 256#usize) (starts : Array Std.Usize 13#usize)
+  (bits : Std.U32) (scale : Std.U32) (self : Huffman) («at» : Std.Usize)
+  (weight : Std.U32) :
+  Result (ControlFlow (Huffman × Std.Usize × Std.U32) (Std.Usize × Huffman))
+  := do
+  if weight <= bits
+  then
+    let i ← lift (UScalar.cast .Usize weight)
+    let i1 ← Array.index_usize starts i
+    let i2 ← lift (UScalar.cast .Usize weight)
+    let i3 ← i2 + 1#usize
+    let i4 ← Array.index_usize starts i3
+    let symbols ←
+      core.array.Array.index (core.ops.index.IndexSlice
+        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) sorted
+        { start := i1, «end» := i4 }
+    let i5 ← weight - 1#u32
+    let i6 ← 1#usize <<< i5
+    let run ← i6 <<< scale
+    let i7 ← bits + 1#u32
+    let i8 ← i7 - weight
+    let r ← U16.Insts.CoreConvertTryFromU32TryFromIntError.try_from i8
+    let code ←
+      core.result.Result.expect
+        core.num.error.TryFromIntError.Insts.CoreFmtDebug r (toStr
+        "at most 11 bits")
+    let i9 := Slice.len symbols
+    let r1 ← U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from i9
+    let i10 ←
+      core.result.Result.expect
+        core.num.error.TryFromIntError.Insts.CoreFmtDebug r1 (toStr
+        "256 symbols")
+    let i11 ← lift (core.convert.num.FromUsizeU16.from code)
+    let a ← Array.update self.lengths i11 i10
+    let i12 := Slice.len symbols
+    let i13 ← i12 * run
+    let «end» ← «at» + i13
+    let (region, index_mut_back) ←
+      core.array.Array.index_mut (core.ops.index.IndexMutSlice
+        (core.slice.index.SliceIndexRangeUsizeSlice Std.U16)) self.entries
+        { start := «at», «end» }
+    let region1 ←
+      match run.val with
+      | 1 => runs 1#usize region symbols code
+      | 2 => runs 2#usize region symbols code
+      | 4 => runs 4#usize region symbols code
+      | 8 => runs 8#usize region symbols code
+      | _ => long_runs region symbols code run
+    let weight1 ← weight + 1#u32
+    let a1 := index_mut_back region1
+    ok (cont ({ self with entries := a1, lengths := a }, «end», weight1))
+  else ok (done («at», self))
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::spread_codes]: loop 0:
+    Source: 'src/lib.rs', lines 1267:8-1283:9 -/
+@[rust_loop]
+def Huffman.spread_codes_loop
+  (self : Huffman) (sorted : Array Std.U8 256#usize)
+  (starts : Array Std.Usize 13#usize) (bits : Std.U32) (scale : Std.U32)
+  («at» : Std.Usize) (weight : Std.U32) :
+  Result (Std.Usize × Huffman)
+  := do
+  loop
+    (fun (self1, at1, weight1) => Huffman.spread_codes_loop.body sorted starts
+      bits scale self1 at1 weight1)
+    (self, «at», weight)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::spread_codes]:
+    Source: 'src/lib.rs', lines 1257:4-1285:5 -/
+def Huffman.spread_codes
+  (self : Huffman) (sorted : Array Std.U8 256#usize)
+  (starts : Array Std.Usize 13#usize) (bits : Std.U32) :
+  Result (Std.Usize × Huffman)
+  := do
+  let scale ← HUFFMAN_BITS - bits
+  Huffman.spread_codes_loop self sorted starts bits scale 0#usize 1#u32
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::of]: loop body 0:
+    Source: 'src/lib.rs', lines 1223:8-1226:9 -/
+@[rust_loop_body]
+def Huffman.of_loop.body
+  (weights : Array Std.U8 256#usize) (count : Std.Usize) (sum : Std.U32)
+  (i : Std.Usize) :
+  Result (ControlFlow (Std.U32 × Std.Usize) Std.U32)
+  := do
+  if i < count
+  then
+    let i1 ← Array.index_usize weights i
+    let i2 ← 1#u32 <<< i1
+    let i3 ← i2 >>> 1#i32
+    let sum1 ← sum + i3
+    let i4 ← i + 1#usize
+    ok (cont (sum1, i4))
+  else ok (done sum)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::of]: loop 0:
+    Source: 'src/lib.rs', lines 1223:8-1226:9 -/
+@[rust_loop]
+def Huffman.of_loop
+  (weights : Array Std.U8 256#usize) (count : Std.Usize) (sum : Std.U32)
+  (i : Std.Usize) :
+  Result Std.U32
+  := do
+  loop
+    (fun (sum1, i1) => Huffman.of_loop.body weights count sum1 i1)
+    (sum, i)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::of]:
+    Source: 'src/lib.rs', lines 1214:4-1250:5 -/
+def Huffman.of
+  (self : Huffman) (weights : Array Std.U8 256#usize) (count : Std.Usize) :
+  Result ((core.result.Result Unit Error) × Huffman × (Array Std.U8
+    256#usize))
+  := do
+  let s ← lift (Array.to_slice weights)
+  let i := Slice.len s
+  massert (count <= i)
+  let b ← too_long weights count
+  if b
+  then
+    ok (core.result.Result.Err LONG_CODES, { self with paired := false },
+      weights)
+  else
+    let sum ← Huffman.of_loop weights count 0#u32 0#usize
+    let o ← core.num.U32.checked_ilog2 sum
+    let r ← core.option.Option.ok_or o WEIGHTS
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let bits ← val + 1#u32
+      let i1 ← 1#u32 <<< bits
+      let left ← i1 - sum
+      if bits > HUFFMAN_BITS
+      then
+        ok (core.result.Result.Err LONG_CODES, { self with paired := false },
+          weights)
+      else
+        let b1 ← core.num.U32.is_power_of_two left
+        if b1
+        then
+          let s1 ← lift (Array.to_slice weights)
+          let i2 := Slice.len s1
+          if count >= i2
+          then
+            ok (core.result.Result.Err WEIGHTS, { self with paired := false },
+              weights)
+          else
+            let i3 ← core.num.U32.ilog2 left
+            let i4 ← i3 + 1#u32
+            let r1 ←
+              U8.Insts.CoreConvertTryFromU32TryFromIntError.try_from i4
+            let i5 ←
+              core.result.Result.expect
+                core.num.error.TryFromIntError.Insts.CoreFmtDebug r1 (toStr
+                "at most 11")
+            let weights1 ← Array.update weights count i5
+            let i6 ← count + 1#usize
+            let (s2, index_mut_back) ←
+              core.array.Array.index_mut (core.ops.index.IndexMutSlice
+                (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8))
+                weights1 { start := i6 }
+            let s3 ← core.slice.Slice.fill core.clone.CloneU8 s2 0#u8
+            let weights2 := index_mut_back s3
+            let (sorted, starts) ← by_weight weights2 i6
+            let i7 ← Array.index_usize starts 2#usize
+            let i8 ← Array.index_usize starts 1#usize
+            let ones ← i7 - i8
+            if ones < 2#usize
+            then
+              ok (core.result.Result.Err WEIGHTS,
+                { self with paired := false }, weights2)
+            else
+              let i9 ← ones % 2#usize
+              if i9 != 0#usize
+              then
+                ok (core.result.Result.Err WEIGHTS,
+                  { self with paired := false }, weights2)
+              else
+                let r2 ←
+                  Usize.Insts.CoreConvertTryFromU32TryFromIntError.try_from
+                    bits
+                let i10 ←
+                  core.result.Result.expect
+                    core.num.error.TryFromIntError.Insts.CoreFmtDebug r2 (toStr
+                    "at most 11")
+                let a := Array.repeat 12#usize 0#u16
+                let («at», self1) ←
+                  Huffman.spread_codes
+                    { self with paired := false, longest := i10, lengths := a }
+                    sorted starts bits
+                massert (HUFFMAN_BITS < 64#u32)
+                let i11 ← lift (Std.Usize.wrapping_shl 1#usize HUFFMAN_BITS)
+                massert («at» = i11)
+                ok (core.result.Result.Ok (), self1, weights2)
+        else
+          ok (core.result.Result.Err WEIGHTS, { self with paired := false },
+            weights)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame Error) residual
+      ok (r1, { self with paired := false }, weights)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::read]: loop body 0:
+    Source: 'src/lib.rs', lines 1188:12-1191:13 -/
+@[rust_loop_body]
+def Huffman.read_loop.body
+  (count : Std.Usize) (packed : Slice Std.U8) (bytes : Bytes)
+  (weights : Array Std.U8 256#usize) (i : Std.Usize) :
+  Result (ControlFlow (Bytes × (Array Std.U8 256#usize) × Std.Usize) ((Slice
+    Std.U8) × (Array Std.U8 256#usize)))
+  := do
+  if i < count
+  then
+    let i1 ← i / 2#usize
+    let i2 ← Slice.index_usize packed i1
+    let i3 ← i % 2#usize
+    let i4 ← 1#usize - i3
+    let i5 ← 4#usize * i4
+    let i6 ← i2 >>> i5
+    let i7 ← lift (i6 &&& 15#u8)
+    let a ← Array.update weights i i7
+    let i8 ← i + 1#usize
+    ok (cont (bytes, a, i8))
+  else ok (done (bytes, weights))
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::read]: loop 0:
+    Source: 'src/lib.rs', lines 1188:12-1191:13 -/
+@[rust_loop]
+def Huffman.read_loop
+  (bytes : Bytes) (weights : Array Std.U8 256#usize) (count : Std.Usize)
+  (packed : Slice Std.U8) (i : Std.Usize) :
+  Result ((Slice Std.U8) × (Array Std.U8 256#usize))
+  := do
+  loop
+    (fun (bytes1, weights1, i1) => Huffman.read_loop.body count packed bytes1
+      weights1 i1)
+    (bytes, weights, i)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::read]:
+    Source: 'src/lib.rs', lines 1178:4-1195:5 -/
+def Huffman.read
+  (self : Huffman) (bytes : Bytes) (frame : Slice Std.U8) :
+  Result ((core.result.Result Unit Error) × Bytes × Huffman)
+  := do
+  let weights := Array.repeat 256#usize 0#u8
+  let (r, bytes1) ← Bytes.byte bytes
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    if val < 128#u8
+    then
+      let (r1, bytes2, weights1) ← fse_weights bytes1 frame val weights
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let (r2, self1, _) ← Huffman.of self weights1 val1
+        ok (r2, bytes2, self1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame Error) residual
+        ok (r2, bytes2, self)
+    else
+      let i ← val - 127#u8
+      let count ← lift (core.convert.num.FromUsizeU8.from i)
+      let i1 ← core.num.Usize.div_ceil count 2#usize
+      let (r1, bytes2) ← Bytes.take bytes1 i1
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let (s, weights1) ←
+          Huffman.read_loop bytes2 weights count val1 0#usize
+        let (r2, self1, _) ← Huffman.of self weights1 count
+        ok (r2, s, self1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame Error) residual
+        ok (r2, bytes2, self)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame Error) residual
+    ok (r1, bytes1, self)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::symbol]:
+    Source: 'src/lib.rs', lines 1459:4-1464:5 -/
+def Huffman.symbol
+  (self : Huffman) (bits : Std.U64) : Result (Std.U8 × Std.U64) := do
+  let i ← 64#u32 - HUFFMAN_BITS
+  let i1 ← bits >>> i
+  let r ← Usize.Insts.CoreConvertTryFromU64TryFromIntError.try_from i1
+  let «at» ←
+    core.result.Result.unwrap_or_default core.default.DefaultUsize r
+  let i2 ← 1#usize <<< HUFFMAN_BITS
+  let i3 ← «at» % i2
+  let entry ← Array.index_usize self.entries i3
+  let i4 ← lift (core.convert.num.FromU32U16.from entry)
+  let bits1 ← lift (core.num.U64.wrapping_shl bits i4)
+  let a ← lift (core.num.U16.to_le_bytes entry)
+  let i5 ← Array.index_usize a 1#usize
+  ok (i5, bits1)
+
+/-- [zstd_decoder::PAST_START]
+    Source: 'src/lib.rs', lines 2034:0-2034:81 -/
+@[global_simps, irreducible]
+def PAST_START : Str := toStr "a zstd literal stream reads past its start"
+
+/-- [zstd_decoder::BITS_LEFT]
+    Source: 'src/lib.rs', lines 2033:0-2033:78 -/
+@[global_simps, irreducible]
+def BITS_LEFT : Str := toStr "a zstd literal stream has bits left over"
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::finish]: loop body 1:
+    Source: 'src/lib.rs', lines 1516:12-1519:13 -/
+@[rust_loop_body]
+def Huffman.finish_loop0_loop0.body
+  (self : Huffman) (k : Std.Usize)
+  (chunks : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) 5#usize))
+  (marked : Std.U64) (i : Std.Usize) :
+  Result (ControlFlow ((Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8)
+    5#usize)) × Std.U64 × Std.Usize) ((Slice (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) 5#usize)) × Std.U64))
+  := do
+  if i < 5#usize
+  then
+    let (i1, marked1) ← Huffman.symbol self marked
+    let mu ← core.mem.maybe_uninit.MaybeUninit.new i1
+    let (a, index_mut_back) ← Slice.index_mut_usize chunks k
+    let a1 ← Array.update a i mu
+    let i2 ← i + 1#usize
+    let s := index_mut_back a1
+    ok (cont (s, marked1, i2))
+  else ok (done (chunks, marked))
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::finish]: loop 1:
+    Source: 'src/lib.rs', lines 1516:12-1519:13 -/
+@[rust_loop]
+def Huffman.finish_loop0_loop0
+  (self : Huffman)
+  (chunks : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) 5#usize))
+  (k : Std.Usize) (marked : Std.U64) (i : Std.Usize) :
+  Result ((Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) 5#usize)) ×
+    Std.U64)
+  := do
+  loop
+    (fun (chunks1, marked1, i1) => Huffman.finish_loop0_loop0.body self k
+      chunks1 marked1 i1)
+    (chunks, marked, i)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::finish]: loop body 0:
+    Source: 'src/lib.rs', lines 1512:8-1522:9 -/
+@[rust_loop_body]
+def Huffman.finish_loop0.body
+  (self : Huffman) (s : Slice Std.U8) (i : Std.Usize) (i1 : Std.Usize)
+  (chunks : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) 5#usize))
+  (k : Std.Usize) :
+  Result (ControlFlow ((Slice Std.U8) × Std.Usize × Std.Usize × (Slice
+    (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) 5#usize)) × Std.Usize)
+    ((Slice Std.U8) × Std.Usize × Std.Usize × (Slice (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) 5#usize))))
+  := do
+  let i2 := Slice.len chunks
+  if k < i2
+  then
+    let marked ← Bits.marked { frame := s, start := i, «at» := i1 }
+    let (chunks1, marked1) ←
+      Huffman.finish_loop0_loop0 self chunks k marked 0#usize
+    let i3 ← core.num.U64.trailing_zeros marked1
+    let bits ← Bits.skip { frame := s, start := i, «at» := i1 } i3
+    let k1 ← k + 1#usize
+    ok (cont (bits.frame, bits.start, bits.at, chunks1, k1))
+  else ok (done (s, i, i1, chunks))
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::finish]: loop 0:
+    Source: 'src/lib.rs', lines 1512:8-1522:9 -/
+@[rust_loop]
+def Huffman.finish_loop0
+  (self : Huffman) (s : Slice Std.U8) (i : Std.Usize) (i1 : Std.Usize)
+  (chunks : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) 5#usize))
+  (k : Std.Usize) :
+  Result ((Slice Std.U8) × Std.Usize × Std.Usize × (Slice (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) 5#usize)))
+  := do
+  loop
+    (fun (s1, i2, i3, chunks1, k1) => Huffman.finish_loop0.body self s1 i2 i3
+      chunks1 k1)
+    (s, i, i1, chunks, k)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::finish]: loop body 2:
+    Source: 'src/lib.rs', lines 1526:8-1529:9 -/
+@[rust_loop_body]
+def Huffman.finish_loop1.body
+  (self : Huffman) (rest : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
+  (marked : Std.U64) (i : Std.Usize) :
+  Result (ControlFlow ((Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) ×
+    Std.U64 × Std.Usize) ((Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
+    × Std.U64))
+  := do
+  let i1 := Slice.len rest
+  if i < i1
+  then
+    let (i2, marked1) ← Huffman.symbol self marked
+    let mu ← core.mem.maybe_uninit.MaybeUninit.new i2
+    let s ← Slice.update rest i mu
+    let i3 ← i + 1#usize
+    ok (cont (s, marked1, i3))
+  else ok (done (rest, marked))
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::finish]: loop 2:
+    Source: 'src/lib.rs', lines 1526:8-1529:9 -/
+@[rust_loop]
+def Huffman.finish_loop1
+  (self : Huffman) (rest : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
+  (marked : Std.U64) (i : Std.Usize) :
+  Result ((Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) × Std.U64)
+  := do
+  loop
+    (fun (rest1, marked1, i1) => Huffman.finish_loop1.body self rest1 marked1
+      i1)
+    (rest, marked, i)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::finish]:
+    Source: 'src/lib.rs', lines 1508:4-1536:5 -/
+def Huffman.finish
+  (self : Huffman) (bits : Bits)
+  (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
+  Result ((core.result.Result Unit Error) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)))
+  := do
+  let ((chunks, rest), as_chunks_mut_back) ←
+    core.slice.Slice.as_chunks_mut 5#usize out
+  let (s, i, i1, chunks1) ←
+    Huffman.finish_loop0 self bits.frame bits.start bits.at chunks 0#usize
+  let marked ← Bits.marked { frame := s, start := i, «at» := i1 }
+  let (rest1, marked1) ← Huffman.finish_loop1 self rest marked 0#usize
+  let i2 ← core.num.U64.trailing_zeros marked1
+  let bits1 ← Bits.skip { frame := s, start := i, «at» := i1 } i2
+  let o ← Bits.left bits1
+  match o with
+  | none =>
+    let out1 := as_chunks_mut_back (chunks1, rest1)
+    ok (core.result.Result.Err (Error.Invalid PAST_START), out1)
+  | some i3 =>
+    match i3.val with
+    | 0 =>
+      let out1 := as_chunks_mut_back (chunks1, rest1)
+      ok (core.result.Result.Ok (), out1)
+    | _ =>
+      let out1 := as_chunks_mut_back (chunks1, rest1)
+      ok (core.result.Result.Err (Error.Invalid BITS_LEFT), out1)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::decode_by]: loop body 1:
+    Source: 'src/lib.rs', lines 1490:12-1493:13 -/
+@[rust_loop_body]
+def Huffman.decode_by_loop0_loop0.body
+  {S : Std.Usize} (a : Array Std.U16 2048#usize)
+  (o : Option (Array Std.U32 2048#usize)) (b : Bool) (i : Std.Usize)
+  (a1 : Array Std.U16 12#usize) (done1 : Std.Usize)
+  (chunks : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (marked : Std.U64) (i1 : Std.Usize) :
+  Result (ControlFlow ((Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8)
+    S)) × Std.U64 × Std.Usize) ((Slice (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × Std.U64))
+  := do
+  if i1 < S
+  then
+    let (i2, marked1) ←
+      Huffman.symbol
+        { entries := a, pairs := o, paired := b, longest := i, lengths := a1 }
+        marked
+    let mu ← core.mem.maybe_uninit.MaybeUninit.new i2
+    let (a2, index_mut_back) ← Slice.index_mut_usize chunks done1
+    let a3 ← Array.update a2 i1 mu
+    let i3 ← i1 + 1#usize
+    let s := index_mut_back a3
+    ok (cont (s, marked1, i3))
+  else ok (done (chunks, marked))
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::decode_by]: loop 1:
+    Source: 'src/lib.rs', lines 1490:12-1493:13 -/
+@[rust_loop]
+def Huffman.decode_by_loop0_loop0
+  {S : Std.Usize} (a : Array Std.U16 2048#usize)
+  (o : Option (Array Std.U32 2048#usize)) (b : Bool) (i : Std.Usize)
+  (a1 : Array Std.U16 12#usize)
+  (chunks : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (done1 : Std.Usize) (marked : Std.U64) (i1 : Std.Usize) :
+  Result ((Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) ×
+    Std.U64)
+  := do
+  loop
+    (fun (chunks1, marked1, i2) => Huffman.decode_by_loop0_loop0.body a o b i
+      a1 done1 chunks1 marked1 i2)
+    (chunks, marked, i1)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::decode_by]: loop body 0:
+    Source: 'src/lib.rs', lines 1:0-1496:9 -/
+@[rust_loop_body]
+def Huffman.decode_by_loop0.body
+  {S : Std.Usize} (a : Array Std.U16 2048#usize)
+  (o : Option (Array Std.U32 2048#usize)) (b : Bool) (i : Std.Usize)
+  (a1 : Array Std.U16 12#usize) (s : Slice Std.U8) (reader : Reader)
+  (chunks : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (done1 : Std.Usize) :
+  Result (ControlFlow (Reader × (Slice (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × Std.Usize) (Reader ×
+    (Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × Std.Usize))
+  := do
+  let i1 := Slice.len chunks
+  if done1 < i1
+  then
+    let o1 ← Reader.load reader s
+    match o1 with
+    | none => ok (done (reader, chunks, done1))
+    | some marked =>
+      let (chunks1, marked1) ←
+        Huffman.decode_by_loop0_loop0 a o b i a1 chunks done1 marked 0#usize
+      let reader1 ← Reader.advance reader marked1
+      let done2 ← done1 + 1#usize
+      ok (cont (reader1, chunks1, done2))
+  else ok (done (reader, chunks, done1))
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::decode_by]: loop 0:
+    Source: 'src/lib.rs', lines 1:0-1496:9 -/
+@[rust_loop]
+def Huffman.decode_by_loop0
+  {S : Std.Usize} (a : Array Std.U16 2048#usize)
+  (o : Option (Array Std.U32 2048#usize)) (b : Bool) (i : Std.Usize)
+  (a1 : Array Std.U16 12#usize) (s : Slice Std.U8) (reader : Reader)
+  (chunks : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (done1 : Std.Usize) :
+  Result (Reader × (Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8)
+    S)) × Std.Usize)
+  := do
+  loop
+    (fun (reader1, chunks1, done2) => Huffman.decode_by_loop0.body a o b i a1 s
+      reader1 chunks1 done2)
+    (reader, chunks, done1)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::decode_by]:
+    Source: 'src/lib.rs', lines 1478:4-1502:5 -/
+def Huffman.decode_by
+  (S : Std.Usize) (self : Huffman) (bits : Bits)
+  (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
+  Result ((core.result.Result Unit Error) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)))
+  := do
+  let i ← S * self.longest
+  massert (i <= WINDOW_BITS)
+  let reader ← Reader.new bits.at
+  let ((chunks, _rest), as_chunks_mut_back) ←
+    core.slice.Slice.as_chunks_mut S out
+  let (reader1, chunks1, done1) ←
+    Huffman.decode_by_loop0 self.entries self.pairs self.paired self.longest
+      self.lengths bits.frame reader chunks 0#usize
+  let i1 ← Reader.at reader1
+  let out1 := as_chunks_mut_back (chunks1, _rest)
+  let i2 ← done1 * S
+  let (s, index_mut_back) ←
+    core.slice.index.Slice.index_mut
+      (core.slice.index.SliceIndexRangeFromUsizeSlice
+      (core.mem.maybe_uninit.MaybeUninit Std.U8)) out1 { start := i2 }
+  let (r, s1) ← Huffman.finish self { bits with «at» := i1 } s
+  let out2 := index_mut_back s1
+  ok (r, out2)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::decode]:
+    Source: 'src/lib.rs', lines 1466:4-1472:5 -/
+def Huffman.decode
+  (self : Huffman) (bits : Bits)
+  (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
+  Result ((core.result.Result Unit Error) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)))
+  := do
+  if self.longest <= 8#usize
+  then Huffman.decode_by 7#usize self bits out
+  else
+    match self.longest.val with
+    | 9 => Huffman.decode_by 6#usize self bits out
+    | _ => Huffman.decode_by 5#usize self bits out
+
+/-- [zstd_decoder::quarters]:
+    Source: 'src/lib.rs', lines 2012:0-2017:1 -/
+def quarters
+  (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
+  (quarter1 : Std.Usize) :
+  Result (((Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8))) × (((Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8))) → Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)))
+  := do
+  let ((a, rest), split_at_mut_back) ←
+    core.slice.Slice.split_at_mut out quarter1
+  let ((b, rest1), split_at_mut_back1) ←
+    core.slice.Slice.split_at_mut rest quarter1
+  let ((c, d), split_at_mut_back2) ←
+    core.slice.Slice.split_at_mut rest1 quarter1
+  let back :=
+    fun t =>
+      let (s, s1, s2, s3) := t
+      let rest2 := split_at_mut_back2 (s2, s3)
+      let rest3 := split_at_mut_back1 (s1, rest2)
+      split_at_mut_back (s, rest3)
+  ok ((a, b, c, d), back)
+
+/-- [zstd_decoder::QUARTERS]
+    Source: 'src/lib.rs', lines 2035:0-2035:93 -/
+@[global_simps, irreducible]
+def QUARTERS : Error :=
+  Error.Invalid (toStr "a zstd block has too few literals for four streams")
+
+/-- [zstd_decoder::FOUR_STREAMS_LEAST]
+    Source: 'src/lib.rs', lines 1999:0-1999:36 -/
+@[global_simps, irreducible] def FOUR_STREAMS_LEAST : Std.Usize := 6#usize
+
+/-- [zstd_decoder::quarter]:
+    Source: 'src/lib.rs', lines 2001:0-2010:1 -/
+def quarter
+  (len : Std.Usize) : Result (core.result.Result Std.Usize Error) := do
+  if len < FOUR_STREAMS_LEAST
+  then ok (core.result.Result.Err QUARTERS)
+  else
+    let quarter1 ← core.num.Usize.div_ceil len 4#usize
+    let i ← 3#usize * quarter1
+    if i > len
+    then ok (core.result.Result.Err QUARTERS)
+    else ok (core.result.Result.Ok quarter1)
+
+/-- [zstd_decoder::quad]: loop body 0:
+    Source: 'src/lib.rs', lines 1616:4-1622:5 -/
+@[rust_loop_body]
+def quad_loop.body
+  {S : Std.Usize} (huffman : Huffman) (marked : Array Std.U64 4#usize)
+  (a : Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)
+  (b : Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)
+  (c : Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)
+  (d : Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S) («at» : Std.Usize)
+  :
+  Result (ControlFlow ((Array Std.U64 4#usize) × (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S) × (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S) × (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S) × (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S) × Std.Usize) ((Array Std.U64
+    4#usize) × (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S) × (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S) × (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S) × (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S)))
+  := do
+  if «at» < S
+  then
+    let (i, index_mut_back) ← Array.index_mut_usize marked 0#usize
+    let (i1, i2) ← Huffman.symbol huffman i
+    let mu ← core.mem.maybe_uninit.MaybeUninit.new i1
+    let a1 ← Array.update a «at» mu
+    let marked1 := index_mut_back i2
+    let (i3, index_mut_back1) ← Array.index_mut_usize marked1 1#usize
+    let (i4, i5) ← Huffman.symbol huffman i3
+    let mu1 ← core.mem.maybe_uninit.MaybeUninit.new i4
+    let a2 ← Array.update b «at» mu1
+    let marked2 := index_mut_back1 i5
+    let (i6, index_mut_back2) ← Array.index_mut_usize marked2 2#usize
+    let (i7, i8) ← Huffman.symbol huffman i6
+    let mu2 ← core.mem.maybe_uninit.MaybeUninit.new i7
+    let a3 ← Array.update c «at» mu2
+    let marked3 := index_mut_back2 i8
+    let (i9, index_mut_back3) ← Array.index_mut_usize marked3 3#usize
+    let (i10, i11) ← Huffman.symbol huffman i9
+    let mu3 ← core.mem.maybe_uninit.MaybeUninit.new i10
+    let a4 ← Array.update d «at» mu3
+    let at1 ← «at» + 1#usize
+    let a5 := index_mut_back3 i11
+    ok (cont (a5, a1, a2, a3, a4, at1))
+  else ok (done (marked, a, b, c, d))
+
+/-- [zstd_decoder::quad]: loop 0:
+    Source: 'src/lib.rs', lines 1616:4-1622:5 -/
+@[rust_loop]
+def quad_loop
+  {S : Std.Usize} (huffman : Huffman) (marked : Array Std.U64 4#usize)
+  (a : Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)
+  (b : Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)
+  (c : Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)
+  (d : Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S) («at» : Std.Usize)
+  :
+  Result ((Array Std.U64 4#usize) × (Array (core.mem.maybe_uninit.MaybeUninit
+    Std.U8) S) × (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S) ×
+    (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S) × (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  := do
+  loop
+    (fun (marked1, a1, b1, c1, d1, at1) => quad_loop.body huffman marked1 a1 b1
+      c1 d1 at1)
+    (marked, a, b, c, d, «at»)
+
+/-- [zstd_decoder::quad]:
+    Source: 'src/lib.rs', lines 1606:0-1623:1 -/
+@[reducible]
+def quad
+  {S : Std.Usize} (huffman : Huffman) (marked : Array Std.U64 4#usize)
+  (a : Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)
+  (b : Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)
+  (c : Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)
+  (d : Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S) :
+  Result ((Array Std.U64 4#usize) × (Array (core.mem.maybe_uninit.MaybeUninit
+    Std.U8) S) × (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S) ×
+    (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S) × (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  := do
+  quad_loop huffman marked a b c d 0#usize
+
+/-- [zstd_decoder::fill]: loop body 0:
+    Source: 'src/lib.rs', lines 1:0-1677:5 -/
+@[rust_loop_body]
+def fill_loop.body
+  {S : Std.Usize} (huffman : Huffman) (frame : Slice Std.U8)
+  (a : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (b : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (c : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (d : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (loads : wild.Loads) (done1 : Std.Usize) :
+  Result (ControlFlow ((Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8)
+    S)) × (Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) ×
+    (Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × (Slice
+    (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × wild.Loads ×
+    Std.Usize) ((Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) ×
+    (Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × (Slice
+    (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × (Slice (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × wild.Loads × Std.Usize))
+  := do
+  let i := Slice.len a
+  if done1 < i
+  then
+    let (o, loads1) ← wild.Loads.next loads frame
+    match o with
+    | none => ok (done (a, b, c, d, loads1, done1))
+    | some marked =>
+      let (a1, index_mut_back) ← Slice.index_mut_usize a done1
+      let (a2, index_mut_back1) ← Slice.index_mut_usize b done1
+      let (a3, index_mut_back2) ← Slice.index_mut_usize c done1
+      let (a4, index_mut_back3) ← Slice.index_mut_usize d done1
+      let (marked1, a5, a6, a7, a8) ← quad huffman marked a1 a2 a3 a4
+      let loads2 ← wild.Loads.advance loads1 marked1
+      let done2 ← done1 + 1#usize
+      let s := index_mut_back3 a8
+      let s1 := index_mut_back2 a7
+      let s2 := index_mut_back1 a6
+      let s3 := index_mut_back a5
+      ok (cont (s3, s2, s1, s, loads2, done2))
+  else ok (done (a, b, c, d, loads, done1))
+
+/-- [zstd_decoder::fill]: loop 0:
+    Source: 'src/lib.rs', lines 1:0-1677:5 -/
+@[rust_loop]
+def fill_loop
+  {S : Std.Usize} (huffman : Huffman) (frame : Slice Std.U8)
+  (a : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (b : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (c : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (d : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (loads : wild.Loads) (done1 : Std.Usize) :
+  Result ((Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) ×
+    (Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × (Slice
+    (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × (Slice (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × wild.Loads × Std.Usize)
+  := do
+  loop
+    (fun (a1, b1, c1, d1, loads1, done2) => fill_loop.body huffman frame a1 b1
+      c1 d1 loads1 done2)
+    (a, b, c, d, loads, done1)
+
+/-- [zstd_decoder::fill]:
+    Source: 'src/lib.rs', lines 1651:0-1680:1 -/
+def fill
+  {S : Std.Usize} (huffman : Huffman) (frame : Slice Std.U8)
+  (readers : Array Reader 4#usize)
+  (a : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (b : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (c : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S))
+  (d : Slice (Array (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) :
+  Result (Std.Usize × (Array Reader 4#usize) × (Slice (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × (Slice (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × (Slice (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) × (Slice (Array
+    (core.mem.maybe_uninit.MaybeUninit Std.U8) S)))
+  := do
+  let loads ← wild.Loads.new frame readers
+  let (a1, b1, c1, d1, loads1, done1) ←
+    fill_loop huffman frame a b c d loads 0#usize
+  let readers1 ← wild.Loads.readers loads1
+  ok (done1, readers1, a1, b1, c1, d1)
+
+/-- [zstd_decoder::quads]:
+    Source: 'src/lib.rs', lines 1629:0-1644:1 -/
+def quads
+  (S : Std.Usize) (huffman : Huffman) (frame : Slice Std.U8)
+  (readers : Array Reader 4#usize)
+  (a : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
+  (b : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
+  (c : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
+  (d : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
+  Result (Std.Usize × (Array Reader 4#usize) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)))
+  := do
+  let ((a1, s), as_chunks_mut_back) ← core.slice.Slice.as_chunks_mut S a
+  let ((b1, s1), as_chunks_mut_back1) ← core.slice.Slice.as_chunks_mut S b
+  let ((c1, s2), as_chunks_mut_back2) ← core.slice.Slice.as_chunks_mut S c
+  let ((d1, s3), as_chunks_mut_back3) ← core.slice.Slice.as_chunks_mut S d
+  let i := Slice.len a1
+  let i1 := Slice.len b1
+  let i2 ← lift (core.cmp.impls.OrdUsize.min i i1)
+  let i3 := Slice.len c1
+  let i4 ← lift (core.cmp.impls.OrdUsize.min i2 i3)
+  let i5 := Slice.len d1
+  let count ← lift (core.cmp.impls.OrdUsize.min i4 i5)
+  let (a2, index_mut_back) ←
+    core.slice.index.Slice.index_mut
+      (core.slice.index.SliceIndexRangeToUsizeSlice (Array
+      (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) a1 { «end» := count }
+  let (b2, index_mut_back1) ←
+    core.slice.index.Slice.index_mut
+      (core.slice.index.SliceIndexRangeToUsizeSlice (Array
+      (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) b1 { «end» := count }
+  let (c2, index_mut_back2) ←
+    core.slice.index.Slice.index_mut
+      (core.slice.index.SliceIndexRangeToUsizeSlice (Array
+      (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) c1 { «end» := count }
+  let (d2, index_mut_back3) ←
+    core.slice.index.Slice.index_mut
+      (core.slice.index.SliceIndexRangeToUsizeSlice (Array
+      (core.mem.maybe_uninit.MaybeUninit Std.U8) S)) d1 { «end» := count }
+  let (i6, readers1, a3, b3, c3, d3) ← fill huffman frame readers a2 b2 c2 d2
+  let i7 ← i6 * S
+  let a4 := index_mut_back a3
+  let a5 := as_chunks_mut_back (a4, s)
+  let b4 := index_mut_back1 b3
+  let b5 := as_chunks_mut_back1 (b4, s1)
+  let c4 := index_mut_back2 c3
+  let c5 := as_chunks_mut_back2 (c4, s2)
+  let d4 := index_mut_back3 d3
+  let d5 := as_chunks_mut_back3 (d4, s3)
+  ok (i7, readers1, a5, b5, c5, d5)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::finish_quarter]:
+    Source: 'src/lib.rs', lines 1585:4-1601:5 -/
+def Huffman.finish_quarter
+  (self : Huffman) (frame : Slice Std.U8) (start : Std.Usize) (reader : Reader)
+  (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
+  Result ((core.result.Result Unit Error) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)))
+  := do
+  let i ← Reader.at reader
+  Huffman.finish self { frame, start, «at» := i } out
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::decode_four_by]:
+    Source: 'src/lib.rs', lines 1555:4-1583:5 -/
+def Huffman.decode_four_by
+  (S : Std.Usize) (self : Huffman) (frame : Slice Std.U8)
+  (spans : Array Span 4#usize)
+  (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
+  Result ((core.result.Result Unit Error) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)))
+  := do
+  let i ← S * self.longest
+  massert (i <= WINDOW_BITS)
+  let i1 := Slice.len out
+  let r ← quarter i1
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let ((a, b, c, d), quarters_back) ← quarters out val
+    let s ← Array.index_usize spans 0#usize
+    let r1 ← Reader.new s.at
+    let s1 ← Array.index_usize spans 1#usize
+    let r2 ← Reader.new s1.at
+    let s2 ← Array.index_usize spans 2#usize
+    let r3 ← Reader.new s2.at
+    let s3 ← Array.index_usize spans 3#usize
+    let r4 ← Reader.new s3.at
+    let (done1, readers, a1, b1, c1, d1) ←
+      quads S self frame (Array.make 4#usize [ r1, r2, r3, r4 ]) a b c d
+    let r5 ← Array.index_usize readers 0#usize
+    let (s4, index_mut_back) ←
+      core.slice.index.Slice.index_mut
+        (core.slice.index.SliceIndexRangeFromUsizeSlice
+        (core.mem.maybe_uninit.MaybeUninit Std.U8)) a1 { start := done1 }
+    let (r6, s5) ← Huffman.finish_quarter self frame s.start r5 s4
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r6
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let r7 ← Array.index_usize readers 1#usize
+      let (s6, index_mut_back1) ←
+        core.slice.index.Slice.index_mut
+          (core.slice.index.SliceIndexRangeFromUsizeSlice
+          (core.mem.maybe_uninit.MaybeUninit Std.U8)) b1 { start := done1 }
+      let (r8, s7) ← Huffman.finish_quarter self frame s1.start r7 s6
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r8
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let r9 ← Array.index_usize readers 2#usize
+        let (s8, index_mut_back2) ←
+          core.slice.index.Slice.index_mut
+            (core.slice.index.SliceIndexRangeFromUsizeSlice
+            (core.mem.maybe_uninit.MaybeUninit Std.U8)) c1 { start := done1 }
+        let (r10, s9) ← Huffman.finish_quarter self frame s2.start r9 s8
+        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r10
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let r11 ← Array.index_usize readers 3#usize
+          let (s10, index_mut_back3) ←
+            core.slice.index.Slice.index_mut
+              (core.slice.index.SliceIndexRangeFromUsizeSlice
+              (core.mem.maybe_uninit.MaybeUninit Std.U8)) d1 { start := done1 }
+          let (r12, s11) ← Huffman.finish_quarter self frame s3.start r11 s10
+          let a2 := index_mut_back s5
+          let b2 := index_mut_back1 s7
+          let c2 := index_mut_back2 s9
+          let d2 := index_mut_back3 s11
+          let out1 := quarters_back (a2, b2, c2, d2)
+          ok (r12, out1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r11 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame Error) residual
+          let a2 := index_mut_back s5
+          let b2 := index_mut_back1 s7
+          let c2 := index_mut_back2 s9
+          let out1 := quarters_back (a2, b2, c2, d1)
+          ok (r11, out1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r9 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame Error) residual
+        let a2 := index_mut_back s5
+        let b2 := index_mut_back1 s7
+        let out1 := quarters_back (a2, b2, c1, d1)
+        ok (r9, out1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r7 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame Error) residual
+      let a2 := index_mut_back s5
+      let out1 := quarters_back (a2, b1, c1, d1)
+      ok (r7, out1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame Error) residual
+    ok (r1, out)
+
+/-- [zstd_decoder::{zstd_decoder::Huffman}::decode_four]:
+    Source: 'src/lib.rs', lines 1538:4-1549:5 -/
+def Huffman.decode_four
+  (self : Huffman) (frame : Slice Std.U8) (spans : Array Span 4#usize)
+  (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
+  Result ((core.result.Result Unit Error) × (Slice
+    (core.mem.maybe_uninit.MaybeUninit Std.U8)))
+  := do
+  if self.longest <= 8#usize
+  then Huffman.decode_four_by 7#usize self frame spans out
+  else
+    match self.longest.val with
+    | 9 => Huffman.decode_four_by 6#usize self frame spans out
+    | _ => Huffman.decode_four_by 5#usize self frame spans out
 
 end zstd_decoder

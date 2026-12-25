@@ -8,6 +8,10 @@ transitively, and fails the compile when any is not one of Lean's three standard
 
 import ZstdDecoder.Proofs.Header
 import ZstdDecoder.Proofs.Spread
+import ZstdDecoder.Proofs.Read
+import ZstdDecoder.Proofs.Bits
+import ZstdDecoder.Proofs.Stream
+import ZstdDecoder.Proofs.Four
 
 open Lean Elab Command
 
@@ -44,3 +48,37 @@ elab "#audit_axioms" : command => do
 #print axioms zstd_decoder.scatter_spec
 #print axioms zstd_decoder.spread_spec
 #print axioms zstd_decoder.spread_rfc
+#print axioms zstd_decoder.spec.example_weights
+#print axioms zstd_decoder.spec.example_decode
+#print axioms zstd_decoder.by_weight_spec
+#print axioms zstd_decoder.weight_list
+#print axioms zstd_decoder.spread_codes_spec
+#print axioms zstd_decoder.of_spec
+#print axioms zstd_decoder.spec.example_direct
+#print axioms zstd_decoder.treeTable_decode
+#print axioms zstd_decoder.of_rfc
+#print axioms zstd_decoder.read_nil
+#print axioms zstd_decoder.read_direct
+#print axioms zstd_decoder.read_example
+#print axioms zstd_decoder.spec.example_stream
+#print axioms zstd_decoder.bits_new_spec
+#print axioms zstd_decoder.bits_new_example
+#print axioms zstd_decoder.bits_take_spec
+#print axioms zstd_decoder.stream_spec
+#print axioms zstd_decoder.spec.example_stream_decode
+#print axioms zstd_decoder.decode_prefix
+#print axioms zstd_decoder.frame_eq
+#print axioms zstd_decoder.symbol_spec
+#print axioms zstd_decoder.finish_spec
+#print axioms zstd_decoder.reader_new_spec
+#print axioms zstd_decoder.reader_load_spec
+#print axioms zstd_decoder.reader_advance_spec
+#print axioms zstd_decoder.reader_at_spec
+#print axioms zstd_decoder.decode_by_spec
+#print axioms zstd_decoder.huffman_decode_frame
+#print axioms zstd_decoder.table_of_agrees
+#print axioms zstd_decoder.stream_decode_spec
+#print axioms zstd_decoder.stream_example
+#print axioms zstd_decoder.spec.example_four
+#print axioms zstd_decoder.load_window_spec
+#print axioms zstd_decoder.move_spec
