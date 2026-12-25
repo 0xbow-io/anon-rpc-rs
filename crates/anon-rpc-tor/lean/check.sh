@@ -344,7 +344,7 @@ readonly RELATIVE_SOURCES=true
 # functions to that crate's Android extraction; every other name resolves to the host's.
 # AnonRpcTor/Android/Proofs/Carried.lean carries the host's proofs (TlsTarget.carryOver). sha1's
 # default `std` feature needs `std`, so cargo builds it from rust-src too.
-readonly EXTRACTIONS=(Android)
+readonly EXTRACTIONS=(Android X86)
 readonly Android_TARGET=aarch64-linux-android
 readonly Android_BUILD_STD=core,alloc,std
 readonly Android_START_FROM=("${START_FROM[@]}")
@@ -428,6 +428,22 @@ readonly Android_HOST_TYPES=(cell.CellError cell.Command cell.RawCell cert.CertE
   sha2_hmac.hash.sealed.Sealed wire.Reader wire.Truncated x509_verify.reader.Element)
 readonly Android_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
 readonly Android_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
+
+# The x86_64 extraction (x86_64-apple-darwin): the host's code, but for ecc-field's DIT guard, the one
+# for a target without DIT (`no_dit`). Every library is its own x86_64 extraction
+# (AnonRpcTor/X86/TypesExternal.lean and FunsExternal.lean), so the 14 types that hold aes-gcm's
+# block ciphers, counter mode or POLYVAL are this extraction's own; every other type is the host's.
+# AnonRpcTor/X86/Proofs/Carried.lean carries the host's proofs (TlsTarget.carryOver).
+readonly X86_TARGET=x86_64-apple-darwin
+readonly X86_START_FROM=("${START_FROM[@]}")
+readonly X86_CHARON_ARGS=("${CHARON_ARGS[@]}")
+X86_HOST_TYPES=()
+for type in "${Android_HOST_TYPES[@]}"; do
+  [[ "$type" == cgo.Et ]] || X86_HOST_TYPES+=("$type")
+done
+readonly X86_HOST_TYPES
+readonly X86_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]/dit_state/no_dit}")
+readonly X86_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]/dit_state/no_dit}")
 # Parity.lean runs the Lean models of the code Aeneas can't extract on parity/vectors.txt;
 # tests/lean_parity runs the crate on the same vectors. parity/dir.py, parity/link.py,
 # parity/path.py, parity/state.py and parity/tor1.py write the vectors of each kind.
