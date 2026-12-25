@@ -21,3 +21,20 @@ pub struct FallbackDir {
     pub ed25519_identity: [u8; ED25519_ID_LEN],
     pub or_ports: &'static [SocketAddr],
 }
+
+pub(crate) const AUTHORITY_COUNT: usize = 9;
+
+const _: () = assert!(AUTHORITIES.len() == AUTHORITY_COUNT);
+
+pub(crate) fn v3idents() -> [[u8; RSA_ID_LEN]; AUTHORITY_COUNT] {
+    let mut idents = [[0; RSA_ID_LEN]; AUTHORITY_COUNT];
+    let mut index = 0;
+    // Bound: AUTHORITY_COUNT passes.
+    while index < AUTHORITY_COUNT {
+        if let (Some(slot), Some(authority)) = (idents.get_mut(index), AUTHORITIES.get(index)) {
+            *slot = authority.v3ident;
+        }
+        index += 1;
+    }
+    idents
+}

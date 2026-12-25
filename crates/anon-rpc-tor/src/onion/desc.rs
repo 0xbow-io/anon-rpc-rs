@@ -9,7 +9,7 @@ use crate::cert::{CertType, ED25519_SIGNATURE_LEN, EdCert};
 use crate::onion::inner::{Inner, IntroPoint, certified, point};
 use crate::onion::keys::{Blinded, KEY_LEN};
 pub use crate::onion::rules::NetdocError;
-use crate::onion::rules::{Items, ObjectRule, Rule, Section, b64_array, parse_unsigned};
+use crate::onion::rules::{Item, Items, ObjectRule, Rule, Section, b64_array, parse_unsigned};
 
 pub const DESC_LEN_MAX_DEFAULT: usize = 50_000;
 pub const DESC_LEN_PARAM: &str = "HSV3MaxDescriptorSize";
@@ -17,6 +17,7 @@ pub const LIFETIME_MINUTES_MIN: u64 = 30;
 pub const LIFETIME_MINUTES_MAX: u64 = 720;
 pub const SENDME_INC_TOLERANCE: u8 = 1;
 pub const FETCH_PATH_PREFIX: &str = "/tor/hs/3/";
+const FETCH_PATH_LEN: usize = FETCH_PATH_PREFIX.len() + KEY_LEN.div_ceil(3) * 4 - 1;
 
 const VERSION: &str = "3";
 const AUTH_TYPE: &str = "x25519";
@@ -37,39 +38,55 @@ const CLIENT_ID_LEN: usize = 8;
 const CLIENT_IV_LEN: usize = 16;
 const COOKIE_LEN: usize = 16;
 
-const OUTER_DOCUMENT: &[&str] = &[];
 const HS_DESCRIPTOR: usize = 0;
 const DESCRIPTOR_LIFETIME: usize = 1;
 const SIGNING_KEY_CERT: usize = 2;
 const REVISION_COUNTER: usize = 3;
 const SUPERENCRYPTED: usize = 4;
 const SIGNATURE: usize = 5;
-static OUTER_RULES: [Rule; 6] = [
-    Rule::new("hs-descriptor").required().args_min(1),
-    Rule::new("descriptor-lifetime").required().args_min(1),
-    Rule::new("descriptor-signing-key-cert")
-        .required()
-        .object(ObjectRule::Required),
-    Rule::new("revision-counter").required().args_min(1),
-    Rule::new("superencrypted")
-        .required()
-        .object(ObjectRule::Required),
-    Rule::new("signature").required().args_min(1),
+const HS_DESCRIPTOR_KEYWORD: &str = "hs-descriptor";
+const SIGNATURE_KEYWORD: &str = "signature";
+const OUTER_RULES: [Rule; 6] = [
+    Rule::new().required().args_min(1),
+    Rule::new().required().args_min(1),
+    Rule::new().required().object(ObjectRule::Required),
+    Rule::new().required().args_min(1),
+    Rule::new().required().object(ObjectRule::Required),
+    Rule::new().required().args_min(1),
 ];
 
-const MIDDLE_DOCUMENT: &[&str] = &[];
+fn outer_index(keyword: &str) -> Option<usize> {
+    match keyword {
+        HS_DESCRIPTOR_KEYWORD => Some(HS_DESCRIPTOR),
+        "descriptor-lifetime" => Some(DESCRIPTOR_LIFETIME),
+        "descriptor-signing-key-cert" => Some(SIGNING_KEY_CERT),
+        "revision-counter" => Some(REVISION_COUNTER),
+        "superencrypted" => Some(SUPERENCRYPTED),
+        SIGNATURE_KEYWORD => Some(SIGNATURE),
+        _ => None,
+    }
+}
+
 const DESC_AUTH_TYPE: usize = 0;
 const DESC_AUTH_EPHEMERAL_KEY: usize = 1;
 const AUTH_CLIENT: usize = 2;
 const ENCRYPTED: usize = 3;
-static MIDDLE_RULES: [Rule; 4] = [
-    Rule::new("desc-auth-type").required().args_min(1),
-    Rule::new("desc-auth-ephemeral-key").required().args_min(1),
-    Rule::new("auth-client").required().repeat().args_min(3),
-    Rule::new("encrypted")
-        .required()
-        .object(ObjectRule::Required),
+const MIDDLE_RULES: [Rule; 4] = [
+    Rule::new().required().args_min(1),
+    Rule::new().required().args_min(1),
+    Rule::new().required().repeat().args_min(3),
+    Rule::new().required().object(ObjectRule::Required),
 ];
+
+fn middle_index(keyword: &str) -> Option<usize> {
+    match keyword {
+        "desc-auth-type" => Some(DESC_AUTH_TYPE),
+        "desc-auth-ephemeral-key" => Some(DESC_AUTH_EPHEMERAL_KEY),
+        "auth-client" => Some(AUTH_CLIENT),
+        "encrypted" => Some(ENCRYPTED),
+        _ => None,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DescError {
@@ -121,67 +138,65 @@ pub struct Descriptor {
 }
 
 pub fn fetch_path(blinded_key: &[u8; KEY_LEN]) -> String {
-    let mut path = String::from(FETCH_PATH_PREFIX);
-    path.push_str(&ct_base64::encode(blinded_key, Alphabet::StandardUnpadded));
+    let mut path = String::with_capacity(FETCH_PATH_LEN);
+    path.push_str(FETCH_PATH_PREFIX);
+    path.push_str(&base64_unpadded(blinded_key));
     path
 }
 
 impl<'a> Outer<'a> {
     pub fn parse(text: &'a str) -> Result<Self, NetdocError> {
-        let mut section = Section::new(&OUTER_RULES, OUTER_DOCUMENT);
-        let mut first = None;
-        let mut last = None;
-        for item in Items::new(text)? {
-            let item = item?;
-            first = first.or(Some(item));
-            last = Some(item);
-            section.add(item)?;
-        }
-        section.finish()?;
-        let (Some(first), Some(last)) = (first, last) else {
+        let mut section = Section::new(OUTER_RULES);
+        let Some((first, last)) = read_outer(text, &mut section)? else {
             return Err(NetdocError::MissingItem);
         };
-        if first.keyword != OUTER_RULES[HS_DESCRIPTOR].keyword {
+        if *first.keyword(text) != *HS_DESCRIPTOR_KEYWORD {
             return Err(NetdocError::WrongFirstItem);
         }
-        if last.keyword != OUTER_RULES[SIGNATURE].keyword {
+        if *last.keyword(text) != *SIGNATURE_KEYWORD {
             return Err(NetdocError::WrongLastItem);
         }
         let last_text = text
-            .get(last.keyword_offset..=last.args_end)
+            .get(last.keyword.start..=last.args.end)
             .ok_or(NetdocError::ExtraneousSpace)?;
-        let doubled = last_text
-            .as_bytes()
-            .windows(2)
-            .any(|pair| pair.iter().all(|&byte| byte == b' ' || byte == b'\t'));
-        if doubled {
+        if doubled_space(last_text.as_bytes()) {
             return Err(NetdocError::ExtraneousSpace);
         }
         let signed = text
-            .get(first.keyword_offset..last.keyword_offset)
+            .get(first.keyword.start..last.keyword.start)
             .ok_or(NetdocError::WrongLastItem)?;
-        Self::fields(&section, signed)
+        Self::fields(text, &section, signed)
     }
 
-    fn fields(section: &Section<'a, 6>, signed: &'a str) -> Result<Self, NetdocError> {
-        if section.required(HS_DESCRIPTOR)?.required_arg(0)? != VERSION {
+    fn fields(text: &str, section: &Section<6>, signed: &'a str) -> Result<Self, NetdocError> {
+        if *section.required(HS_DESCRIPTOR)?.required_arg(text, 0)? != *VERSION {
             return Err(NetdocError::BadVersion);
         }
-        let lifetime = parse_unsigned(section.required(DESCRIPTOR_LIFETIME)?.required_arg(0)?)
-            .and_then(|minutes| u16::try_from(minutes).ok())
-            .ok_or(NetdocError::BadArgument)?;
+        let minutes = parse_unsigned(
+            section
+                .required(DESCRIPTOR_LIFETIME)?
+                .required_arg(text, 0)?,
+        );
+        let Some(minutes) = minutes else {
+            return Err(NetdocError::BadArgument);
+        };
+        let Ok(lifetime) = u16::try_from(minutes) else {
+            return Err(NetdocError::BadArgument);
+        };
         if !(LIFETIME_MINUTES_MIN..=LIFETIME_MINUTES_MAX).contains(&u64::from(lifetime)) {
             return Err(NetdocError::BadArgument);
         }
-        let cert = section.required(SIGNING_KEY_CERT)?.object_bytes(CERT_TAG)?;
+        let cert = section
+            .required(SIGNING_KEY_CERT)?
+            .object_bytes(text, CERT_TAG)?;
         let certified = certified(&cert, CertType::BlindedIdVSigning)?;
         point(&certified.signer)?;
-        let revision = parse_unsigned(section.required(REVISION_COUNTER)?.required_arg(0)?)
+        let revision = parse_unsigned(section.required(REVISION_COUNTER)?.required_arg(text, 0)?)
             .ok_or(NetdocError::BadArgument)?;
         let superencrypted = section
             .required(SUPERENCRYPTED)?
-            .object_bytes(MESSAGE_TAG)?;
-        let signature = b64_array(section.required(SIGNATURE)?.required_arg(0)?)?;
+            .object_bytes(text, MESSAGE_TAG)?;
+        let signature = b64_array(section.required(SIGNATURE)?.required_arg(text, 0)?)?;
         Ok(Self {
             lifetime_minutes: lifetime,
             revision,
@@ -220,8 +235,8 @@ impl<'a> VerifiedOuter<'_, 'a> {
             revision: self.outer.revision,
         };
         let mut body = layer.decrypt(&self.outer.superencrypted, SUPERENCRYPTED_CONSTANT)?;
-        let padding = body.iter().rev().take_while(|&&byte| byte == 0).count();
-        body.truncate(body.len() - padding);
+        let len = zero_padding_start(&body);
+        body.truncate(len);
         if !body.ends_with(b"\n") {
             body.push(b'\n');
         }
@@ -231,21 +246,22 @@ impl<'a> VerifiedOuter<'_, 'a> {
 
 impl Middle {
     pub fn parse(text: &str) -> Result<Self, NetdocError> {
-        let mut section = Section::new(&MIDDLE_RULES, MIDDLE_DOCUMENT);
-        for item in Items::new(text)? {
-            section.add(item?)?;
-        }
-        section.finish()?;
-        if section.required(DESC_AUTH_TYPE)?.required_arg(0)? != AUTH_TYPE {
+        let mut section = Section::new(MIDDLE_RULES);
+        let auth_client = read_middle(text, &mut section)?;
+        if *section.required(DESC_AUTH_TYPE)?.required_arg(text, 0)? != *AUTH_TYPE {
             return Err(NetdocError::BadVersion);
         }
-        let ephemeral_key = b64_array(section.required(DESC_AUTH_EPHEMERAL_KEY)?.required_arg(0)?)?;
-        for item in section.all(AUTH_CLIENT) {
-            b64_array::<CLIENT_ID_LEN>(item.required_arg(0)?)?;
-            b64_array::<CLIENT_IV_LEN>(item.required_arg(1)?)?;
-            b64_array::<COOKIE_LEN>(item.required_arg(2)?)?;
+        let ephemeral_key = b64_array(
+            section
+                .required(DESC_AUTH_EPHEMERAL_KEY)?
+                .required_arg(text, 0)?,
+        )?;
+        if let Some(error) = auth_client {
+            return Err(error);
         }
-        let encrypted = section.required(ENCRYPTED)?.object_bytes(MESSAGE_TAG)?;
+        let encrypted = section
+            .required(ENCRYPTED)?
+            .object_bytes(text, MESSAGE_TAG)?;
         Ok(Self {
             ephemeral_key,
             encrypted,
@@ -268,6 +284,79 @@ impl Middle {
         }
         Some(body)
     }
+}
+
+fn read_outer(text: &str, section: &mut Section<6>) -> Result<Option<(Item, Item)>, NetdocError> {
+    let mut items = Items::new(text)?;
+    let mut ends: Option<(Item, Item)> = None;
+    // Bound: each pass consumes one item, and the text holds finitely many.
+    loop {
+        let Some(item) = items.next_item() else {
+            section.finish()?;
+            return Ok(ends);
+        };
+        let item = item?;
+        ends = match ends {
+            Some((first, _)) => Some((first, item)),
+            None => Some((item, item)),
+        };
+        section.add(text, outer_index(item.keyword(text)), false, item)?;
+    }
+}
+
+fn read_middle(text: &str, section: &mut Section<4>) -> Result<Option<NetdocError>, NetdocError> {
+    let mut items = Items::new(text)?;
+    let mut auth_client = None;
+    // Bound: each pass consumes one item, and the text holds finitely many.
+    loop {
+        let Some(item) = items.next_item() else {
+            section.finish()?;
+            return Ok(auth_client);
+        };
+        let item = item?;
+        let index = middle_index(item.keyword(text));
+        section.add(text, index, false, item)?;
+        if index == Some(AUTH_CLIENT) && auth_client.is_none() {
+            auth_client = auth_client_check(text, item).err();
+        }
+    }
+}
+
+fn auth_client_check(text: &str, item: Item) -> Result<(), NetdocError> {
+    b64_array::<CLIENT_ID_LEN>(item.required_arg(text, 0)?)?;
+    b64_array::<CLIENT_IV_LEN>(item.required_arg(text, 1)?)?;
+    b64_array::<COOKIE_LEN>(item.required_arg(text, 2)?)?;
+    Ok(())
+}
+
+fn zero_padding_start(bytes: &[u8]) -> usize {
+    let mut len = bytes.len();
+    // Bound: each pass moves back one byte of `bytes`.
+    while len > 0 && bytes.get(len - 1).copied() == Some(0) {
+        len -= 1;
+    }
+    len
+}
+
+fn doubled_space(bytes: &[u8]) -> bool {
+    let mut doubled = false;
+    let mut at = 1;
+    // Bound: each pass moves past one byte of `bytes`.
+    while at < bytes.len() && !doubled {
+        let first = bytes.get(at - 1).copied().unwrap_or(0);
+        let second = bytes.get(at).copied().unwrap_or(0);
+        doubled = is_space(first) && is_space(second);
+        at += 1;
+    }
+    doubled
+}
+
+fn is_space(byte: u8) -> bool {
+    byte == b' ' || byte == b'\t'
+}
+
+fn base64_unpadded(bytes: &[u8]) -> String {
+    ct_base64::encode(bytes, Alphabet::StandardUnpadded)
 }
 
 struct Layer<'a> {
@@ -301,7 +390,7 @@ impl Layer<'_> {
         hash.update(ciphertext);
         let expected = hash.finalize();
         mac_key.fill(0);
-        if !expected.ct_eq(mac).to_bool() {
+        if !expected.as_slice().ct_eq(mac.as_slice()).to_bool() {
             key.fill(0);
             return None;
         }
@@ -338,8 +427,13 @@ pub fn decode_within(
     if text.len() > len_max {
         return Err(DescError::TooLong);
     }
-    let text = core::str::from_utf8(text).map_err(|_| DescError::NotUtf8)?;
-    let outer = Outer::parse(text).map_err(DescError::OuterParsing)?;
+    let Ok(text) = core::str::from_utf8(text) else {
+        return Err(DescError::NotUtf8);
+    };
+    let outer = match Outer::parse(text) {
+        Ok(outer) => outer,
+        Err(error) => return Err(DescError::OuterParsing(error)),
+    };
     if outer.blinded_key != blinded.key {
         return Err(DescError::WrongBlindedKey);
     }
@@ -376,13 +470,21 @@ fn decrypt_inner(
     let middle = outer
         .decrypt(subcredential)
         .ok_or(DescError::DecryptionFailed)?;
-    let middle = core::str::from_utf8(&middle)
-        .map_err(|_| DescError::InnerParsing(NetdocError::BadObjectValue))?;
-    let middle = Middle::parse(middle).map_err(DescError::InnerParsing)?;
+    let Ok(middle) = core::str::from_utf8(&middle) else {
+        return Err(DescError::InnerParsing(NetdocError::BadObjectValue));
+    };
+    let middle = match Middle::parse(middle) {
+        Ok(middle) => middle,
+        Err(error) => return Err(DescError::InnerParsing(error)),
+    };
     let inner = middle
         .decrypt(outer, subcredential)
         .ok_or(DescError::MissingClientAuth)?;
-    let inner = core::str::from_utf8(&inner)
-        .map_err(|_| DescError::InnerParsing(NetdocError::BadObjectValue))?;
-    Inner::parse(inner).map_err(DescError::InnerParsing)
+    let Ok(inner) = core::str::from_utf8(&inner) else {
+        return Err(DescError::InnerParsing(NetdocError::BadObjectValue));
+    };
+    match Inner::parse(inner) {
+        Ok(inner) => Ok(inner),
+        Err(error) => Err(DescError::InnerParsing(error)),
+    }
 }

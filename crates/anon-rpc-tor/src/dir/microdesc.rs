@@ -1,8 +1,12 @@
 use alloc::vec::Vec;
 
-use super::args::{b64_fixed, b64_unpadded_fixed, next, no_object};
+use super::args::{
+    Arguments, Pieces, b64_fixed, b64_unpadded_fixed, byte_from, each_arg, next, no_object, split,
+};
 use super::der::RsaPublicKey;
-use super::lex::{Args, Documents, Item, Lexer, parse_single};
+use super::lex::{
+    Args, Documents, Item, Lexer, Netdoc, Section, has_prefix, parse_single, section,
+};
 use super::{DOCUMENTS_LEN_MAX, FAMILY_IDS_MAX, PORT_RANGES_MAX, ParseError};
 
 const INTRO: &str = "onion-key";
@@ -54,12 +58,22 @@ pub struct Microdesc<'a> {
 
 impl<'a> Microdesc<'a> {
     pub fn parse(text: &'a str) -> Result<Self, ParseError> {
-        parse_single(text, DOCUMENTS_LEN_MAX, parse_document)
+        parse_single(text, DOCUMENTS_LEN_MAX)
+    }
+}
+
+impl<'a> Netdoc<'a> for Microdesc<'a> {
+    fn is_intro(keyword: &str) -> bool {
+        keyword == INTRO
+    }
+
+    fn parse_document(lexer: &mut Lexer<'a>) -> Result<Self, ParseError> {
+        parse_document(lexer)
     }
 }
 
 pub fn microdescs(text: &str) -> Documents<'_, Microdesc<'_>> {
-    Documents::new(text, INTRO, parse_document)
+    Documents::new(text)
 }
 
 pub fn microdesc_digest(text: &str) -> [u8; MD_DIGEST_LEN] {
@@ -90,35 +104,51 @@ fn parse_document<'a>(lexer: &mut Lexer<'a>) -> Result<Microdesc<'a>, ParseError
     }
     let has_tap_onion_key = match intro.object {
         None => false,
-        Some(object) if object.label != KEY_LABEL => return Err(ParseError::ObjectLabel(INTRO)),
         Some(object) => {
-            RsaPublicKey::from_object(object.data).ok_or(ParseError::ObjectData(INTRO))?;
+            if object.label != KEY_LABEL {
+                return Err(ParseError::ObjectLabel("onion-key"));
+            }
+            if RsaPublicKey::from_object(object.data).is_none() {
+                return Err(ParseError::ObjectData("onion-key"));
+            }
             true
         }
     };
     let mut fields = Fields::default();
-    // Bound: each pass consumes one item of the input, which is finite.
-    while let Some(keyword) = lexer.peek_keyword()? {
-        if keyword == INTRO {
-            break;
-        }
-        let item = lexer.next_item()?.ok_or(ParseError::Keyword)?;
-        fields.item(&item)?;
-    }
+    section(lexer, &mut fields)?;
+    let Some(ntor_onion_key) = fields.ntor_onion_key else {
+        return Err(ParseError::MissingItem("ntor-onion-key"));
+    };
+    let Some(ed25519_id) = fields.ed25519_id else {
+        return Err(ParseError::MissingItem("id"));
+    };
     Ok(Microdesc {
         has_tap_onion_key,
-        ntor_onion_key: fields
-            .ntor_onion_key
-            .ok_or(ParseError::MissingItem("ntor-onion-key"))?,
-        family_ids: fields.family_ids.unwrap_or_default(),
-        ipv4_policy: fields.ipv4_policy.unwrap_or_default(),
-        ipv6_policy: fields.ipv6_policy.unwrap_or_default(),
-        ed25519_id: fields.ed25519_id.ok_or(ParseError::MissingItem("id"))?,
+        ntor_onion_key,
+        family_ids: or_default(fields.family_ids),
+        ipv4_policy: or_default(fields.ipv4_policy),
+        ipv6_policy: or_default(fields.ipv6_policy),
+        ed25519_id,
     })
 }
 
-impl<'a> Fields<'a> {
-    fn item(&mut self, item: &Item<'a>) -> Result<(), ParseError> {
+#[expect(
+    clippy::manual_unwrap_or_default,
+    reason = "Aeneas takes a match, not a combinator"
+)]
+fn or_default<T: Default>(slot: Option<T>) -> T {
+    match slot {
+        Some(value) => value,
+        None => T::default(),
+    }
+}
+
+impl<'a> Section<'a> for Fields<'a> {
+    fn stops_at(&self, keyword: &str) -> bool {
+        keyword == INTRO
+    }
+
+    fn item(&mut self, item: Item<'a>) -> Result<(), ParseError> {
         let mut values = item.args();
         match item.keyword {
             "ntor-onion-key" => {
@@ -146,22 +176,63 @@ impl<'a> Fields<'a> {
     }
 }
 
-fn family_ids<'a>(values: &mut Args<'a>) -> Result<Vec<FamilyId<'a>>, ParseError> {
-    let mut ids = Vec::new();
-    // Bound: FAMILY_IDS_MAX identifiers, then a typed error.
-    while let Some(text) = values.next_arg() {
-        if ids.len() >= FAMILY_IDS_MAX {
+struct FamilyIds<'a> {
+    ids: Vec<FamilyId<'a>>,
+}
+
+impl<'a> Arguments<'a> for FamilyIds<'a> {
+    fn argument(&mut self, text: &'a str) -> Result<(), ParseError> {
+        if self.ids.len() >= FAMILY_IDS_MAX {
             return Err(ParseError::TooMany("family-ids"));
         }
-        let id = match text.strip_prefix(ED25519_PREFIX) {
-            Some(key) => FamilyId::Ed25519(
-                b64_unpadded_fixed(key).ok_or(ParseError::InvalidArgument("family-ids"))?,
-            ),
-            None => FamilyId::Unrecognized(text),
-        };
-        ids.push(id);
+        if !has_prefix(text, ED25519_PREFIX) {
+            self.ids.push(FamilyId::Unrecognized(text));
+            return Ok(());
+        }
+        match b64_unpadded_fixed(text.get(ED25519_PREFIX.len()..).unwrap_or("")) {
+            Some(key) => {
+                self.ids.push(FamilyId::Ed25519(key));
+                Ok(())
+            }
+            None => Err(ParseError::InvalidArgument("family-ids")),
+        }
     }
-    Ok(ids)
+}
+
+fn family_ids<'a>(values: &mut Args<'a>) -> Result<Vec<FamilyId<'a>>, ParseError> {
+    let mut family = FamilyIds { ids: Vec::new() };
+    each_arg(values, &mut family)?;
+    Ok(family.ids)
+}
+
+struct Ranges {
+    allowed: Vec<(u16, u16)>,
+    field: &'static str,
+}
+
+impl Pieces<'_> for Ranges {
+    type Error = ParseError;
+
+    fn piece(&mut self, text: &str, start: usize, end: usize) -> Result<(), ParseError> {
+        let Some((low, high)) = port_range(text.get(start..end).unwrap_or("")) else {
+            return Err(ParseError::InvalidArgument(self.field));
+        };
+        let held = self.allowed.len();
+        if let Some(last) = self.allowed.last_mut() {
+            if last.1 >= low {
+                return Err(ParseError::InvalidArgument(self.field));
+            }
+            if u32::from(last.1) + 1 == u32::from(low) {
+                last.1 = high;
+                return Ok(());
+            }
+        }
+        if held >= PORT_RANGES_MAX {
+            return Err(ParseError::TooMany(self.field));
+        }
+        self.allowed.push((low, high));
+        Ok(())
+    }
 }
 
 fn port_policy(values: &mut Args<'_>, field: &'static str) -> Result<PortPolicy, ParseError> {
@@ -171,47 +242,66 @@ fn port_policy(values: &mut Args<'_>, field: &'static str) -> Result<PortPolicy,
         _ => return Err(ParseError::InvalidArgument(field)),
     };
     let ranges = next(values, field)?;
-    let mut allowed: Vec<(u16, u16)> = Vec::new();
-    for range in ranges.split(',') {
-        let (low, high) = port_range(range).ok_or(ParseError::InvalidArgument(field))?;
-        match allowed.last_mut() {
-            Some((_, previous_high)) if *previous_high >= low => {
-                return Err(ParseError::InvalidArgument(field));
-            }
-            Some((_, previous_high)) if u32::from(*previous_high) + 1 == u32::from(low) => {
-                *previous_high = high;
-            }
-            _ => {
-                if allowed.len() >= PORT_RANGES_MAX {
-                    return Err(ParseError::TooMany(field));
-                }
-                allowed.push((low, high));
-            }
-        }
-    }
-    if !accept {
-        allowed = inverted(&allowed);
-    }
+    let mut parsed = Ranges {
+        allowed: Vec::new(),
+        field,
+    };
+    split(ranges, b',', false, &mut parsed)?;
+    let allowed = if accept {
+        parsed.allowed
+    } else {
+        inverted(&parsed.allowed)
+    };
     Ok(PortPolicy { allowed })
 }
 
+#[expect(
+    clippy::manual_ok_err,
+    reason = "Aeneas takes a match, not a combinator"
+)]
+fn port(text: &str) -> Option<u16> {
+    match text.parse() {
+        Ok(port) => Some(port),
+        Err(_) => None,
+    }
+}
+
 fn port_range(text: &str) -> Option<(u16, u16)> {
-    let (low, high) = text.split_once('-').unwrap_or((text, text));
-    let (low, high): (u16, u16) = (low.parse().ok()?, high.parse().ok()?);
-    (low != 0 && low <= high).then_some((low, high))
+    let bytes = text.as_bytes();
+    let dash = byte_from(bytes, 0, b'-');
+    let (low, high) = if dash == bytes.len() {
+        (text, text)
+    } else {
+        (
+            text.get(..dash).unwrap_or(""),
+            text.get(dash + 1..).unwrap_or(""),
+        )
+    };
+    let low = port(low)?;
+    let high = port(high)?;
+    if low != 0 && low <= high {
+        Some((low, high))
+    } else {
+        None
+    }
 }
 
 fn inverted(allowed: &[(u16, u16)]) -> Vec<(u16, u16)> {
     let mut out = Vec::new();
     let mut previous_high: u32 = 0;
-    for (low, high) in allowed {
-        if u32::from(*low) > previous_high + 1 {
-            out.push((
-                u16::try_from(previous_high + 1).unwrap_or(u16::MAX),
-                low - 1,
-            ));
+    let mut index = 0;
+    // Bound: `allowed.len()` passes.
+    while index < allowed.len() {
+        if let Some(&(low, high)) = allowed.get(index) {
+            if u32::from(low) > previous_high + 1 {
+                out.push((
+                    u16::try_from(previous_high + 1).unwrap_or(u16::MAX),
+                    low - 1,
+                ));
+            }
+            previous_high = u32::from(high);
         }
-        previous_high = u32::from(*high);
+        index += 1;
     }
     if previous_high < u32::from(u16::MAX) {
         out.push((

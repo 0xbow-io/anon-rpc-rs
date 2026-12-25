@@ -1,14 +1,19 @@
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use super::args::{
-    self, Params, RSA_ID_LEN, b64_fixed, fingerprint, next, no_object, object, parse,
+    self, Arguments, Class, Pairs, Params, Pieces, Probe, RSA_ID_LEN, Visit, all_in, b64_fixed,
+    contains_str, each_arg, fingerprint, first_hit, next, no_object, object, parse, run_end, split,
+    visit_all,
 };
 use super::authcert::VerifiedAuthCert;
-use super::authority::AUTHORITIES;
+use super::authority::v3idents;
 use super::der::MODULUS_OCTETS_MAX;
-use super::lex::{Args, Item, Lexer, parse_single};
+use super::lex::{
+    Args, Item, Lexer, Netdoc, Repeated, Section, has_suffix, parse_single, repeated, section,
+};
 use super::protover::{Protocols, Strictness};
 use super::time;
 use super::{
@@ -44,22 +49,6 @@ pub mod flags {
     pub(crate) const RUNNING: u16 = 1 << 10;
     pub(crate) const VALID: u16 = 1 << 11;
     pub const V2DIR: u16 = 1 << 12;
-
-    pub(crate) const NAMES: [(&str, u16); 13] = [
-        ("Authority", AUTHORITY),
-        ("BadExit", BAD_EXIT),
-        ("Exit", EXIT),
-        ("Fast", FAST),
-        ("Guard", GUARD),
-        ("HSDir", HSDIR),
-        ("MiddleOnly", MIDDLE_ONLY),
-        ("NoEdConsensus", NO_ED_CONSENSUS),
-        ("Stable", STABLE),
-        ("StaleDesc", STALE_DESC),
-        ("Running", RUNNING),
-        ("Valid", VALID),
-        ("V2Dir", V2DIR),
-    ];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,7 +141,7 @@ pub struct Consensus<'a> {
     pub relays: Vec<RouterStatus<'a>>,
     pub bandwidth_weights: Params<'a>,
     pub signatures: Vec<Signature<'a>>,
-    protocols: [&'a str; PROTOCOL_ITEMS.len()],
+    protocols: [&'a str; PROTOCOL_ITEMS],
     signed: &'a str,
 }
 
@@ -178,16 +167,11 @@ impl Lifetime {
     }
 }
 
-const PROTOCOL_ITEMS: [&str; 4] = [
-    "recommended-client-protocols",
-    "required-client-protocols",
-    "recommended-relay-protocols",
-    "required-relay-protocols",
-];
+const PROTOCOL_ITEMS: usize = 4;
 
 impl<'a> Consensus<'a> {
     pub fn parse(text: &'a str) -> Result<Self, ParseError> {
-        parse_single(text, CONSENSUS_LEN_MAX, parse_document)
+        parse_single(text, CONSENSUS_LEN_MAX)
     }
 
     pub fn recommended_client_protocols(&self) -> Protocols<'a> {
@@ -227,15 +211,18 @@ impl<'a> Consensus<'a> {
         &self,
         certs: &[VerifiedAuthCert<'_>],
     ) -> Result<(), VerifyError> {
-        let mut trusted = [[0u8; RSA_ID_LEN]; AUTHORITIES.len()];
-        for (slot, authority) in trusted.iter_mut().zip(AUTHORITIES.iter()) {
-            *slot = authority.v3ident;
-        }
-        self.verify_signatures_by(certs, &trusted)
+        self.verify_signatures_by(certs, &v3idents())
     }
 
     pub fn check_lifetime(&self, now_s: u64) -> Result<(), VerifyError> {
-        let now_s = i64::try_from(now_s).unwrap_or(i64::MAX);
+        #[expect(
+            clippy::manual_unwrap_or,
+            reason = "Aeneas takes a match, not a combinator"
+        )]
+        let now_s = match i64::try_from(now_s) {
+            Ok(now_s) => now_s,
+            Err(_) => i64::MAX,
+        };
         let start_s = self
             .valid_after_s
             .saturating_sub(i64::from(self.dist_delay_s))
@@ -263,33 +250,15 @@ impl<'a> Consensus<'a> {
             return Err(VerifyError::UntrustedAuthority);
         }
         let digests = Digests::new(self);
-        let mut signed = [false; AUTHORITY_ENTRIES_MAX];
-        for signature in &self.signatures {
-            let Some(index) = authorities
-                .iter()
-                .position(|v3ident| *v3ident == signature.identity)
-            else {
-                continue;
-            };
-            if signed.get(index).copied().unwrap_or(true) {
-                continue;
-            }
-            let Some(digest) = digests.get(signature.algorithm) else {
-                continue;
-            };
-            let Some(cert) = certs.iter().find(|cert| {
-                cert.identity() == signature.identity
-                    && cert.signing_key_digest() == signature.signing_key_digest
-            }) else {
-                continue;
-            };
-            if signature_verifies(cert, digest, signature.data)
-                && let Some(slot) = signed.get_mut(index)
-            {
-                *slot = true;
-            }
-        }
-        let valid = signed.iter().filter(|signed| **signed).count();
+        let mut counter = Counter {
+            signed: [false; AUTHORITY_ENTRIES_MAX],
+            authorities,
+            certs,
+            digests: &digests,
+            signatures: &self.signatures,
+        };
+        visit_all(&mut counter, self.signatures.len());
+        let valid = signed_count(&counter.signed);
         let needed = authorities.len() / 2 + 1;
         if valid >= needed {
             return Ok(());
@@ -301,13 +270,113 @@ impl<'a> Consensus<'a> {
     }
 }
 
+fn authority_index(authorities: &[[u8; RSA_ID_LEN]], identity: [u8; RSA_ID_LEN]) -> Option<usize> {
+    let mut found = None;
+    let mut index = 0;
+    // Bound: at most `authorities.len()` passes.
+    while found.is_none() && index < authorities.len() {
+        if let Some(entry) = authorities.get(index)
+            && *entry == identity
+        {
+            found = Some(index);
+        }
+        index += 1;
+    }
+    found
+}
+
+struct CertProbe<'c, 'd> {
+    certs: &'c [VerifiedAuthCert<'d>],
+    identity: [u8; RSA_ID_LEN],
+    signing_key_digest: [u8; RSA_ID_LEN],
+}
+
+impl Probe for CertProbe<'_, '_> {
+    fn hit(&self, index: usize) -> bool {
+        match self.certs.get(index) {
+            Some(cert) => {
+                cert.identity() == self.identity
+                    && cert.signing_key_digest() == self.signing_key_digest
+            }
+            None => false,
+        }
+    }
+}
+
+fn signed_count(signed: &[bool; AUTHORITY_ENTRIES_MAX]) -> usize {
+    let mut valid: usize = 0;
+    let mut slot = 0;
+    // Bound: AUTHORITY_ENTRIES_MAX passes.
+    while slot < AUTHORITY_ENTRIES_MAX {
+        if let Some(&true) = signed.get(slot) {
+            valid += 1;
+        }
+        slot += 1;
+    }
+    valid
+}
+
+fn is_unsigned(signed: &[bool; AUTHORITY_ENTRIES_MAX], index: usize) -> bool {
+    matches!(signed.get(index), Some(false))
+}
+
+struct Counter<'v, 'c, 'd> {
+    signed: [bool; AUTHORITY_ENTRIES_MAX],
+    authorities: &'v [[u8; RSA_ID_LEN]],
+    certs: &'v [VerifiedAuthCert<'c>],
+    digests: &'v Digests,
+    signatures: &'v [Signature<'d>],
+}
+
+impl Counter<'_, '_, '_> {
+    fn count(&mut self, signature: Signature<'_>) {
+        let Some(index) = authority_index(self.authorities, signature.identity) else {
+            return;
+        };
+        if !is_unsigned(&self.signed, index) {
+            return;
+        }
+        let Some(digest) = self.digests.get(signature.algorithm) else {
+            return;
+        };
+        let probe = CertProbe {
+            certs: self.certs,
+            identity: signature.identity,
+            signing_key_digest: signature.signing_key_digest,
+        };
+        let Some(cert_at) = first_hit(&probe, self.certs.len()) else {
+            return;
+        };
+        if let Some(cert) = self.certs.get(cert_at)
+            && signature_verifies(cert, digest, signature.data)
+            && let Some(slot) = self.signed.get_mut(index)
+        {
+            *slot = true;
+        }
+    }
+}
+
+impl Visit for Counter<'_, '_, '_> {
+    fn visit(&mut self, index: usize) {
+        if let Some(&signature) = self.signatures.get(index) {
+            self.count(signature);
+        }
+    }
+}
+
 fn signature_verifies(cert: &VerifiedAuthCert<'_>, digest: &[u8], data: &str) -> bool {
     let mut signature = [0; MODULUS_OCTETS_MAX];
     match args::object_bytes(data, &mut signature) {
-        Some(len) if len <= signature.len() => signature
-            .get(..len)
-            .is_some_and(|signature| cert.signing_key_verifies(digest, signature)),
-        _ => false,
+        Some(len) => {
+            if len > signature.len() {
+                return false;
+            }
+            match signature.get(..len) {
+                Some(signature) => cert.signing_key_verifies(digest, signature),
+                None => false,
+            }
+        }
+        None => false,
     }
 }
 
@@ -316,35 +385,84 @@ struct Digests {
     sha256: Option<[u8; SHA256_LEN]>,
 }
 
+fn algorithm_code(algorithm: DigestAlgorithm<'_>) -> u8 {
+    match algorithm {
+        DigestAlgorithm::Sha1 => 1,
+        DigestAlgorithm::Sha256 => 2,
+        DigestAlgorithm::Unknown(_) => 0,
+    }
+}
+
+struct AlgorithmProbe<'c, 'd> {
+    signatures: &'c [Signature<'d>],
+    algorithm: u8,
+}
+
+impl Probe for AlgorithmProbe<'_, '_> {
+    fn hit(&self, index: usize) -> bool {
+        match self.signatures.get(index) {
+            Some(&signature) => algorithm_code(signature.algorithm) == self.algorithm,
+            None => false,
+        }
+    }
+}
+
+fn signed_tail(consensus: &Consensus<'_>, algorithm: u8) -> Option<usize> {
+    let probe = AlgorithmProbe {
+        signatures: &consensus.signatures,
+        algorithm,
+    };
+    first_hit(&probe, consensus.signatures.len())
+}
+
+fn sha1_of(consensus: &Consensus<'_>, at: usize) -> Option<[u8; SHA1_LEN]> {
+    match consensus.signatures.get(at) {
+        Some(signature) => {
+            let mut hasher = sha1::Sha1::new();
+            hasher.update(consensus.signed.as_bytes());
+            hasher.update(signature.keyword_and_separator.as_bytes());
+            Some(hasher.finalize())
+        }
+        None => None,
+    }
+}
+
+fn sha256_of(consensus: &Consensus<'_>, at: usize) -> Option<[u8; SHA256_LEN]> {
+    match consensus.signatures.get(at) {
+        Some(signature) => {
+            let mut hasher = sha2_hmac::Sha256::new();
+            hasher.update(consensus.signed.as_bytes());
+            hasher.update(signature.keyword_and_separator.as_bytes());
+            Some(hasher.finalize())
+        }
+        None => None,
+    }
+}
+
 impl Digests {
     fn new(consensus: &Consensus<'_>) -> Self {
-        let first = |wanted: fn(&DigestAlgorithm<'_>) -> bool| {
-            consensus
-                .signatures
-                .iter()
-                .find(|signature| wanted(&signature.algorithm))
-                .map(|signature| signature.keyword_and_separator)
-        };
         Self {
-            sha1: first(|algorithm| *algorithm == DigestAlgorithm::Sha1).map(|tail| {
-                let mut hasher = sha1::Sha1::new();
-                hasher.update(consensus.signed.as_bytes());
-                hasher.update(tail.as_bytes());
-                hasher.finalize()
-            }),
-            sha256: first(|algorithm| *algorithm == DigestAlgorithm::Sha256).map(|tail| {
-                let mut hasher = sha2_hmac::Sha256::new();
-                hasher.update(consensus.signed.as_bytes());
-                hasher.update(tail.as_bytes());
-                hasher.finalize()
-            }),
+            sha1: match signed_tail(consensus, 1) {
+                Some(at) => sha1_of(consensus, at),
+                None => None,
+            },
+            sha256: match signed_tail(consensus, 2) {
+                Some(at) => sha256_of(consensus, at),
+                None => None,
+            },
         }
     }
 
     fn get(&self, algorithm: DigestAlgorithm<'_>) -> Option<&[u8]> {
         match algorithm {
-            DigestAlgorithm::Sha1 => self.sha1.as_ref().map(<[u8; SHA1_LEN]>::as_slice),
-            DigestAlgorithm::Sha256 => self.sha256.as_ref().map(<[u8; SHA256_LEN]>::as_slice),
+            DigestAlgorithm::Sha1 => match &self.sha1 {
+                Some(digest) => Some(digest),
+                None => None,
+            },
+            DigestAlgorithm::Sha256 => match &self.sha256 {
+                Some(digest) => Some(digest),
+                None => None,
+            },
             DigestAlgorithm::Unknown(_) => None,
         }
     }
@@ -363,16 +481,20 @@ fn parse_header<'a>(lexer: &mut Lexer<'a>) -> Result<Header<'a>, ParseError> {
     if intro.keyword != INTRO {
         return Err(ParseError::WrongDocumentType);
     }
-    version(&intro)?;
+    version(intro)?;
     let mut header = Header::default();
-    // Bound: each pass consumes one item of the input, which is finite.
-    while let Some(keyword) = lexer.peek_keyword()? {
-        if is_section_stop(keyword) {
-            break;
-        }
-        header.item(&next_item(lexer)?)?;
-    }
+    section(lexer, &mut header)?;
     Ok(header)
+}
+
+impl<'a> Netdoc<'a> for Consensus<'a> {
+    fn is_intro(keyword: &str) -> bool {
+        keyword == INTRO
+    }
+
+    fn parse_document(lexer: &mut Lexer<'a>) -> Result<Self, ParseError> {
+        parse_document(lexer)
+    }
 }
 
 fn parse_document<'a>(lexer: &mut Lexer<'a>) -> Result<Consensus<'a>, ParseError> {
@@ -393,12 +515,14 @@ fn parse_document<'a>(lexer: &mut Lexer<'a>) -> Result<Consensus<'a>, ParseError
     })
 }
 
-fn version(item: &Item<'_>) -> Result<(), ParseError> {
+fn version(item: Item<'_>) -> Result<(), ParseError> {
     let mut values = item.args();
-    if next(&mut values, INTRO)? != "3" || next(&mut values, INTRO)? != "microdesc" {
-        return Err(ParseError::InvalidArgument(INTRO));
+    if next(&mut values, "network-status-version")? != "3"
+        || next(&mut values, "network-status-version")? != "microdesc"
+    {
+        return Err(ParseError::InvalidArgument("network-status-version"));
     }
-    no_object(item, INTRO)
+    no_object(item, "network-status-version")
 }
 
 struct Body<'a> {
@@ -421,7 +545,7 @@ struct Header<'a> {
     client_versions: Option<BTreeSet<&'a str>>,
     server_versions: Option<BTreeSet<&'a str>>,
     known_flags: Option<u16>,
-    protocols: [Option<&'a str>; PROTOCOL_ITEMS.len()],
+    protocols: [Option<&'a str>; PROTOCOL_ITEMS],
     params: Option<Params<'a>>,
     shared_random_previous: Option<SharedRandom>,
     shared_random_current: Option<SharedRandom>,
@@ -436,15 +560,25 @@ fn once<T>(slot: &mut Option<T>, value: T, keyword: &'static str) -> Result<(), 
 }
 
 fn required<T>(slot: Option<T>, keyword: &'static str) -> Result<T, ParseError> {
-    slot.ok_or(ParseError::MissingItem(keyword))
+    match slot {
+        Some(value) => Ok(value),
+        None => Err(ParseError::MissingItem(keyword)),
+    }
 }
 
 fn time_arg(values: &mut Args<'_>, keyword: &'static str) -> Result<i64, ParseError> {
-    time::parse(values.next_two_args(), b' ').map_err(|_| ParseError::InvalidArgument(keyword))
+    match time::parse(values.next_two_args(), b' ') {
+        Ok(time_s) => Ok(time_s),
+        Err(_) => Err(ParseError::InvalidArgument(keyword)),
+    }
 }
 
-impl<'a> Header<'a> {
-    fn item(&mut self, item: &Item<'a>) -> Result<(), ParseError> {
+impl<'a> Section<'a> for Header<'a> {
+    fn stops_at(&self, keyword: &str) -> bool {
+        is_section_stop(keyword)
+    }
+
+    fn item(&mut self, item: Item<'a>) -> Result<(), ParseError> {
         let mut values = item.args();
         match item.keyword {
             "vote-status" => {
@@ -479,16 +613,28 @@ impl<'a> Header<'a> {
         }
         no_object(item, "consensus header")
     }
+}
 
-    fn item_rest(&mut self, item: &Item<'a>) -> Result<(), ParseError> {
+fn protocol_index(keyword: &str) -> Option<usize> {
+    match keyword {
+        "recommended-client-protocols" => Some(0),
+        "required-client-protocols" => Some(1),
+        "recommended-relay-protocols" => Some(2),
+        "required-relay-protocols" => Some(3),
+        _ => None,
+    }
+}
+
+impl<'a> Header<'a> {
+    fn item_rest(&mut self, item: Item<'a>) -> Result<(), ParseError> {
         let mut values = item.args();
         match item.keyword {
             "client-versions" => {
-                let versions = versions(values.next_arg().unwrap_or(""), "client-versions")?;
+                let versions = versions(or_empty(values.next_arg()), "client-versions")?;
                 once(&mut self.client_versions, versions, "client-versions")?;
             }
             "server-versions" => {
-                let versions = versions(values.next_arg().unwrap_or(""), "server-versions")?;
+                let versions = versions(or_empty(values.next_arg()), "server-versions")?;
                 once(&mut self.server_versions, versions, "server-versions")?;
             }
             "known-flags" => {
@@ -516,13 +662,15 @@ impl<'a> Header<'a> {
                 )?;
             }
             keyword => {
-                let Some(index) = PROTOCOL_ITEMS.iter().position(|known| *known == keyword) else {
+                let Some(index) = protocol_index(keyword) else {
                     return Ok(());
                 };
                 let text = values.remaining();
                 protocols(text, Strictness::Strict, "protocols")?;
-                let slot = self.protocols.get_mut(index).ok_or(ParseError::Keyword)?;
-                once(slot, text, "protocols")?;
+                match self.protocols.get_mut(index) {
+                    Some(slot) => once(slot, text, "protocols")?,
+                    None => return Err(ParseError::Keyword),
+                }
             }
         }
         no_object(item, "consensus header")
@@ -531,7 +679,13 @@ impl<'a> Header<'a> {
     fn finish(self, body: Body<'a>) -> Result<Consensus<'a>, ParseError> {
         required(self.vote_status, "vote-status")?;
         let (vote_delay_s, dist_delay_s) = required(self.voting_delay_s, "voting-delay")?;
-        let [p0, p1, p2, p3] = self.protocols;
+        let [first, second, third, fourth] = self.protocols;
+        let protocols = [
+            or_empty(first),
+            or_empty(second),
+            or_empty(third),
+            or_empty(fourth),
+        ];
         Ok(Consensus {
             consensus_method: required(self.consensus_method, "consensus-method")?,
             valid_after_s: required(self.valid_after_s, "valid-after")?,
@@ -539,10 +693,10 @@ impl<'a> Header<'a> {
             valid_until_s: required(self.valid_until_s, "valid-until")?,
             vote_delay_s,
             dist_delay_s,
-            client_versions: self.client_versions.unwrap_or_default(),
-            server_versions: self.server_versions.unwrap_or_default(),
+            client_versions: or_default(self.client_versions),
+            server_versions: or_default(self.server_versions),
             known_flags: required(self.known_flags, "known-flags")?,
-            params: self.params.unwrap_or_default(),
+            params: or_default(self.params),
             shared_random_previous: self.shared_random_previous,
             shared_random_current: self.shared_random_current,
             authorities: body.authorities,
@@ -550,7 +704,7 @@ impl<'a> Header<'a> {
             relays: body.relays,
             bandwidth_weights: body.bandwidth_weights,
             signatures: body.signatures,
-            protocols: [p0, p1, p2, p3].map(Option::unwrap_or_default),
+            protocols,
             signed: body.signed,
         })
     }
@@ -564,47 +718,129 @@ fn protocols(text: &str, strictness: Strictness, field: &'static str) -> Result<
     }
 }
 
-fn versions<'a>(text: &'a str, field: &'static str) -> Result<BTreeSet<&'a str>, ParseError> {
-    let mut set = BTreeSet::new();
-    for version in text.split(',').filter(|version| !version.is_empty()) {
-        if version.chars().any(char::is_whitespace) || !set.insert(version) {
-            return Err(ParseError::InvalidArgument(field));
-        }
-        if set.len() > VERSIONS_MAX {
-            return Err(ParseError::TooMany(field));
-        }
+#[expect(
+    clippy::manual_unwrap_or_default,
+    reason = "Aeneas takes a match, not a combinator"
+)]
+fn or_empty(text: Option<&str>) -> &str {
+    match text {
+        Some(text) => text,
+        None => "",
     }
-    Ok(set)
+}
+
+#[expect(
+    clippy::manual_unwrap_or_default,
+    reason = "Aeneas takes a match, not a combinator"
+)]
+fn or_default<T: Default>(slot: Option<T>) -> T {
+    match slot {
+        Some(value) => value,
+        None => T::default(),
+    }
+}
+
+fn has_whitespace(text: &str) -> bool {
+    text.chars().any(char::is_whitespace)
+}
+
+fn insert_version<'a>(set: &mut BTreeSet<&'a str>, version: &'a str) -> bool {
+    set.insert(version)
+}
+
+struct VersionParser<'a> {
+    set: BTreeSet<&'a str>,
+    field: &'static str,
+}
+
+impl<'a> Pieces<'a> for VersionParser<'a> {
+    type Error = ParseError;
+
+    fn piece(&mut self, text: &'a str, start: usize, end: usize) -> Result<(), ParseError> {
+        let version = text.get(start..end).unwrap_or("");
+        if has_whitespace(version) || !insert_version(&mut self.set, version) {
+            return Err(ParseError::InvalidArgument(self.field));
+        }
+        if self.set.len() > VERSIONS_MAX {
+            return Err(ParseError::TooMany(self.field));
+        }
+        Ok(())
+    }
+}
+
+fn versions<'a>(text: &'a str, field: &'static str) -> Result<BTreeSet<&'a str>, ParseError> {
+    let mut parser = VersionParser {
+        set: BTreeSet::new(),
+        field,
+    };
+    split(text, b',', true, &mut parser)?;
+    Ok(parser.set)
+}
+
+fn flag_bit(flag: &str) -> u16 {
+    match flag {
+        "Authority" => flags::AUTHORITY,
+        "BadExit" => flags::BAD_EXIT,
+        "Exit" => flags::EXIT,
+        "Fast" => flags::FAST,
+        "Guard" => flags::GUARD,
+        "HSDir" => flags::HSDIR,
+        "MiddleOnly" => flags::MIDDLE_ONLY,
+        "NoEdConsensus" => flags::NO_ED_CONSENSUS,
+        "Stable" => flags::STABLE,
+        "StaleDesc" => flags::STALE_DESC,
+        "Running" => flags::RUNNING,
+        "Valid" => flags::VALID,
+        "V2Dir" => flags::V2DIR,
+        _ => 0,
+    }
+}
+
+struct Flags<'a> {
+    bits: u16,
+    previous: Option<&'a str>,
+    count: usize,
+    field: &'static str,
+}
+
+impl<'a> Arguments<'a> for Flags<'a> {
+    fn argument(&mut self, flag: &'a str) -> Result<(), ParseError> {
+        if let Some(previous) = self.previous
+            && previous.cmp(flag) != Ordering::Less
+        {
+            return Err(ParseError::InvalidArgument(self.field));
+        }
+        self.count += 1;
+        if self.count > FLAGS_MAX {
+            return Err(ParseError::TooMany(self.field));
+        }
+        self.bits |= flag_bit(flag);
+        self.previous = Some(flag);
+        Ok(())
+    }
 }
 
 fn flag_bits(values: &mut Args<'_>, implicit: u16, field: &'static str) -> Result<u16, ParseError> {
-    let mut bits = implicit;
-    let mut previous: Option<&str> = None;
-    let mut count: usize = 0;
-    // Bound: FLAGS_MAX arguments, then a typed error.
-    while let Some(flag) = values.next_arg() {
-        if previous.is_some_and(|previous| previous >= flag) {
-            return Err(ParseError::InvalidArgument(field));
-        }
-        count += 1;
-        if count > FLAGS_MAX {
-            return Err(ParseError::TooMany(field));
-        }
-        if let Some((_, bit)) = flags::NAMES.iter().find(|(name, _)| *name == flag) {
-            bits |= bit;
-        }
-        previous = Some(flag);
-    }
-    Ok(bits)
+    let mut flags = Flags {
+        bits: implicit,
+        previous: None,
+        count: 0,
+        field,
+    };
+    each_arg(values, &mut flags)?;
+    Ok(flags.bits)
 }
 
 fn shared_random(values: &mut Args<'_>, field: &'static str) -> Result<SharedRandom, ParseError> {
     let reveals = parse(values, field)?;
-    let value = b64_fixed(next(values, field)?).ok_or(ParseError::InvalidArgument(field))?;
+    let Some(value) = b64_fixed(next(values, field)?) else {
+        return Err(ParseError::InvalidArgument(field));
+    };
     let timestamp_s = match values.next_arg() {
-        Some(text) => {
-            Some(time::parse(text, b'T').map_err(|_| ParseError::InvalidArgument(field))?)
-        }
+        Some(text) => match time::parse(text, b'T') {
+            Ok(time_s) => Some(time_s),
+            Err(_) => return Err(ParseError::InvalidArgument(field)),
+        },
         None => None,
     };
     Ok(SharedRandom {
@@ -614,140 +850,189 @@ fn shared_random(values: &mut Args<'_>, field: &'static str) -> Result<SharedRan
     })
 }
 
+struct AuthoritySection<'a> {
+    authorities: Vec<Authority<'a>>,
+    superseded: Vec<DirSource<'a>>,
+}
+
+impl<'a> Repeated<'a> for AuthoritySection<'a> {
+    fn entry(&mut self, mut lexer: Lexer<'a>) -> Result<Lexer<'a>, ParseError> {
+        if self.authorities.len() + self.superseded.len() >= AUTHORITY_ENTRIES_MAX {
+            return Err(ParseError::TooMany("dir-source"));
+        }
+        let Some(nickname) = second_word(or_empty(lexer.peek_line_text())) else {
+            return Err(ParseError::MissingArgument("dir-source"));
+        };
+        let item = next_item(&mut lexer)?;
+        if has_suffix(nickname, LEGACY_SUFFIX) {
+            self.superseded.push(legacy_dir_source(item)?);
+        } else {
+            self.authorities.push(authority_entry(&mut lexer, item)?);
+        }
+        Ok(lexer)
+    }
+}
+
+fn second_word(line: &str) -> Option<&str> {
+    let bytes = line.as_bytes();
+    let first_start = run_end(bytes, 0, Class::AsciiSpace, true);
+    let first_end = run_end(bytes, first_start, Class::AsciiSpace, false);
+    let second_start = run_end(bytes, first_end, Class::AsciiSpace, true);
+    if second_start >= bytes.len() {
+        return None;
+    }
+    let second_end = run_end(bytes, second_start, Class::AsciiSpace, false);
+    line.get(second_start..second_end)
+}
+
 fn authority_section<'a>(
     lexer: &mut Lexer<'a>,
 ) -> Result<(Vec<Authority<'a>>, Vec<DirSource<'a>>), ParseError> {
-    let mut authorities = Vec::new();
-    let mut superseded = Vec::new();
-    // Bound: AUTHORITY_ENTRIES_MAX entries, then a typed error.
-    while lexer.peek_keyword()? == Some(DIR_SOURCE) {
-        if authorities.len() + superseded.len() >= AUTHORITY_ENTRIES_MAX {
-            return Err(ParseError::TooMany(DIR_SOURCE));
-        }
-        let line = lexer.peek_line_text().unwrap_or("");
-        let nickname = line
-            .split_ascii_whitespace()
-            .nth(1)
-            .ok_or(ParseError::MissingArgument(DIR_SOURCE))?;
-        let item = next_item(lexer)?;
-        if nickname.ends_with(LEGACY_SUFFIX) {
-            superseded.push(legacy_dir_source(&item)?);
-        } else {
-            authorities.push(authority_entry(lexer, &item)?);
-        }
+    let mut section = AuthoritySection {
+        authorities: Vec::new(),
+        superseded: Vec::new(),
+    };
+    repeated(lexer, DIR_SOURCE, &mut section)?;
+    if section.authorities.is_empty() {
+        return Err(ParseError::MissingItem("dir-source"));
     }
-    if authorities.is_empty() {
-        return Err(ParseError::MissingItem(DIR_SOURCE));
-    }
-    Ok((authorities, superseded))
+    Ok((section.authorities, section.superseded))
 }
 
 fn dir_source_rest<'a>(
     values: &mut Args<'a>,
     nickname: &'a str,
 ) -> Result<DirSource<'a>, ParseError> {
-    let identity =
-        fingerprint(next(values, DIR_SOURCE)?).ok_or(ParseError::InvalidArgument(DIR_SOURCE))?;
-    let hostname = next(values, DIR_SOURCE)?;
+    let Some(identity) = fingerprint(next(values, "dir-source")?) else {
+        return Err(ParseError::InvalidArgument("dir-source"));
+    };
+    let hostname = next(values, "dir-source")?;
     if hostname.parse::<IpAddr>().is_err() && !valid_hostname(hostname) {
-        return Err(ParseError::InvalidArgument(DIR_SOURCE));
+        return Err(ParseError::InvalidArgument("dir-source"));
     }
     Ok(DirSource {
         nickname,
         identity,
         hostname,
-        ip: parse(values, DIR_SOURCE)?,
-        dir_port: parse(values, DIR_SOURCE)?,
-        or_port: parse(values, DIR_SOURCE)?,
+        ip: parse(values, "dir-source")?,
+        dir_port: parse(values, "dir-source")?,
+        or_port: parse(values, "dir-source")?,
     })
 }
 
-fn legacy_dir_source<'a>(item: &Item<'a>) -> Result<DirSource<'a>, ParseError> {
+fn legacy_dir_source(item: Item<'_>) -> Result<DirSource<'_>, ParseError> {
     let mut values = item.args();
-    let raw = next(&mut values, DIR_SOURCE)?;
+    let raw = next(&mut values, "dir-source")?;
     let source = dir_source_rest(&mut values, raw)?;
-    no_object(item, DIR_SOURCE)?;
-    match raw.strip_suffix(LEGACY_SUFFIX) {
-        Some(real) if valid_nickname(real) => Ok(source),
-        _ => Err(ParseError::InvalidArgument(DIR_SOURCE)),
+    no_object(item, "dir-source")?;
+    if !has_suffix(raw, LEGACY_SUFFIX) {
+        return Err(ParseError::InvalidArgument("dir-source"));
+    }
+    let real = raw.get(..raw.len() - LEGACY_SUFFIX.len()).unwrap_or("");
+    if valid_nickname(real) {
+        Ok(source)
+    } else {
+        Err(ParseError::InvalidArgument("dir-source"))
+    }
+}
+
+#[derive(Default)]
+struct AuthorityItems<'a> {
+    contact: Option<&'a str>,
+    vote_digest: Option<&'a str>,
+}
+
+fn trim_whitespace_start(text: &str) -> &str {
+    text.trim_start()
+}
+
+impl<'a> Section<'a> for AuthorityItems<'a> {
+    fn stops_at(&self, keyword: &str) -> bool {
+        is_section_stop(keyword)
+    }
+
+    fn item(&mut self, item: Item<'a>) -> Result<(), ParseError> {
+        let mut values = item.args();
+        match item.keyword {
+            "contact" => {
+                no_object(item, "contact")?;
+                let contact = trim_whitespace_start(values.remaining());
+                once(&mut self.contact, contact, "contact")
+            }
+            "vote-digest" => {
+                no_object(item, "vote-digest")?;
+                let digest = next(&mut values, "vote-digest")?;
+                if !args::is_hex_bytes(digest) {
+                    return Err(ParseError::InvalidArgument("vote-digest"));
+                }
+                once(&mut self.vote_digest, digest, "vote-digest")
+            }
+            _ => Ok(()),
+        }
     }
 }
 
 fn authority_entry<'a>(
     lexer: &mut Lexer<'a>,
-    intro: &Item<'a>,
+    intro: Item<'a>,
 ) -> Result<Authority<'a>, ParseError> {
     let mut values = intro.args();
-    let nickname = next(&mut values, DIR_SOURCE)?;
+    let nickname = next(&mut values, "dir-source")?;
     if !valid_nickname(nickname) {
-        return Err(ParseError::InvalidArgument(DIR_SOURCE));
+        return Err(ParseError::InvalidArgument("dir-source"));
     }
     let source = dir_source_rest(&mut values, nickname)?;
-    no_object(intro, DIR_SOURCE)?;
-    let mut contact = None;
-    let mut vote_digest = None;
-    // Bound: each pass consumes one item of the input, which is finite.
-    while let Some(keyword) = lexer.peek_keyword()? {
-        if is_section_stop(keyword) {
-            break;
-        }
-        let item = next_item(lexer)?;
-        let mut values = item.args();
-        match item.keyword {
-            "contact" => {
-                no_object(&item, "contact")?;
-                once(&mut contact, values.remaining().trim_start(), "contact")?;
-            }
-            "vote-digest" => {
-                no_object(&item, "vote-digest")?;
-                let digest = next(&mut values, "vote-digest")?;
-                if !args::is_hex_bytes(digest) {
-                    return Err(ParseError::InvalidArgument("vote-digest"));
-                }
-                once(&mut vote_digest, digest, "vote-digest")?;
-            }
-            _ => {}
-        }
-    }
+    no_object(intro, "dir-source")?;
+    let mut items = AuthorityItems::default();
+    section(lexer, &mut items)?;
     Ok(Authority {
         source,
-        contact: required(contact, "contact")?,
-        vote_digest: required(vote_digest, "vote-digest")?,
+        contact: required(items.contact, "contact")?,
+        vote_digest: required(items.vote_digest, "vote-digest")?,
     })
 }
 
 pub(crate) fn valid_nickname(nickname: &str) -> bool {
-    (1..=NICKNAME_LEN_MAX).contains(&nickname.len())
-        && nickname.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    matches!(nickname.len(), 1..=NICKNAME_LEN_MAX) && all_in(nickname, Class::Alnum)
 }
 
 fn valid_hostname(hostname: &str) -> bool {
-    let numeric = hostname
-        .bytes()
-        .all(|byte| byte.is_ascii_digit() || byte == b'.');
-    crate::target::is_hostname(hostname) && !numeric
+    crate::target::is_hostname(hostname) && !all_in(hostname, Class::DigitDot)
 }
 
-fn routers<'a>(lexer: &mut Lexer<'a>) -> Result<Vec<RouterStatus<'a>>, ParseError> {
-    let mut relays: Vec<RouterStatus<'a>> = Vec::new();
-    relays.reserve_exact(router_lines(lexer.rest()));
-    let mut valid = ValidProtocols { seen: Vec::new() };
-    valid.seen.reserve_exact(VALID_PROTOCOLS_LEN_MAX);
-    // Bound: RELAYS_MAX entries, then a typed error.
-    while lexer.peek_keyword()? == Some(ROUTER) {
-        if relays.len() >= RELAYS_MAX {
-            return Err(ParseError::TooMany(ROUTER));
+struct Routers<'a> {
+    relays: Vec<RouterStatus<'a>>,
+    scan: RouterScan<'a>,
+}
+
+impl<'a> Repeated<'a> for Routers<'a> {
+    fn entry(&mut self, mut lexer: Lexer<'a>) -> Result<Lexer<'a>, ParseError> {
+        if self.relays.len() >= RELAYS_MAX {
+            return Err(ParseError::TooMany("r"));
         }
-        let relay = router_status(lexer, &mut valid)?;
-        if relays
-            .last()
-            .is_some_and(|last| last.rsa_identity >= relay.rsa_identity)
+        let relay = router_status(&mut lexer, &mut self.scan)?;
+        if let Some(last) = self.relays.last()
+            && last.rsa_identity >= relay.rsa_identity
         {
             return Err(ParseError::RelaysOutOfOrder);
         }
-        relays.push(relay);
+        self.relays.push(relay);
+        Ok(lexer)
     }
-    Ok(relays)
+}
+
+fn routers<'a>(lexer: &mut Lexer<'a>) -> Result<Vec<RouterStatus<'a>>, ParseError> {
+    let mut routers = Routers {
+        relays: Vec::new(),
+        scan: RouterScan {
+            valid: Vec::new(),
+            items: RouterItems::default(),
+        },
+    };
+    routers.relays.reserve_exact(router_lines(lexer.rest()));
+    routers.scan.valid.reserve_exact(VALID_PROTOCOLS_LEN_MAX);
+    repeated(lexer, ROUTER, &mut routers)?;
+    Ok(routers.relays)
 }
 
 fn router_lines(rest: &str) -> usize {
@@ -763,21 +1048,22 @@ struct RouterItems<'a> {
     flags: Option<u16>,
     version: Option<&'a str>,
     protocols: Option<&'a str>,
-    weight: Option<BTreeMap<&'a str, u32>>,
+    weight: Option<Pairs<'a, u32>>,
 }
 
-struct ValidProtocols<'a> {
-    seen: Vec<&'a str>,
+struct RouterScan<'a> {
+    valid: Vec<&'a str>,
+    items: RouterItems<'a>,
 }
 
-impl<'a> ValidProtocols<'a> {
+impl<'a> RouterScan<'a> {
     fn check(&mut self, text: &'a str) -> Result<(), ParseError> {
-        if self.seen.contains(&text) {
+        if contains_str(&self.valid, text) {
             return Ok(());
         }
         protocols(text, Strictness::TorCompatible, "pr")?;
-        if self.seen.len() < VALID_PROTOCOLS_LEN_MAX {
-            self.seen.push(text);
+        if self.valid.len() < VALID_PROTOCOLS_LEN_MAX {
+            self.valid.push(text);
         }
         Ok(())
     }
@@ -785,30 +1071,26 @@ impl<'a> ValidProtocols<'a> {
 
 fn router_status<'a>(
     lexer: &mut Lexer<'a>,
-    valid: &mut ValidProtocols<'a>,
+    scan: &mut RouterScan<'a>,
 ) -> Result<RouterStatus<'a>, ParseError> {
     let intro = next_item(lexer)?;
     let mut values = intro.args();
-    let nickname = next(&mut values, ROUTER)?;
+    let nickname = next(&mut values, "r")?;
     if !valid_nickname(nickname) {
-        return Err(ParseError::InvalidArgument(ROUTER));
+        return Err(ParseError::InvalidArgument("r"));
     }
-    let rsa_identity =
-        b64_fixed(next(&mut values, ROUTER)?).ok_or(ParseError::InvalidArgument(ROUTER))?;
-    next(&mut values, ROUTER)?;
-    next(&mut values, ROUTER)?;
-    let ipv4 = parse(&mut values, ROUTER)?;
-    let or_port = parse(&mut values, ROUTER)?;
-    let dir_port = parse(&mut values, ROUTER)?;
-    no_object(&intro, ROUTER)?;
-    let mut items = RouterItems::default();
-    // Bound: each pass consumes one item of the input, which is finite.
-    while let Some(keyword) = lexer.peek_keyword()? {
-        if is_section_stop(keyword) {
-            break;
-        }
-        items.item(&next_item(lexer)?, valid)?;
-    }
+    let Some(rsa_identity) = b64_fixed(next(&mut values, "r")?) else {
+        return Err(ParseError::InvalidArgument("r"));
+    };
+    next(&mut values, "r")?;
+    next(&mut values, "r")?;
+    let ipv4 = parse(&mut values, "r")?;
+    let or_port = parse(&mut values, "r")?;
+    let dir_port = parse(&mut values, "r")?;
+    no_object(intro, "r")?;
+    scan.items = RouterItems::default();
+    section(lexer, scan)?;
+    let items = core::mem::take(&mut scan.items);
     Ok(RouterStatus {
         nickname,
         rsa_identity,
@@ -818,43 +1100,46 @@ fn router_status<'a>(
         addresses: items.addresses,
         flags: required(items.flags, "s")?,
         version: items.version,
-        weight: weight(items.weight.as_ref())?,
+        weight: weight(items.weight)?,
         md_digest: required(items.md_digest, "m")?,
         protocols: required(items.protocols, "pr")?,
     })
 }
 
-impl<'a> RouterItems<'a> {
-    fn item(&mut self, item: &Item<'a>, valid: &mut ValidProtocols<'a>) -> Result<(), ParseError> {
+impl<'a> Section<'a> for RouterScan<'a> {
+    fn stops_at(&self, keyword: &str) -> bool {
+        is_section_stop(keyword)
+    }
+
+    fn item(&mut self, item: Item<'a>) -> Result<(), ParseError> {
         let mut values = item.args();
         match item.keyword {
             "m" => {
-                let digest = b64_fixed(next(&mut values, "m")?);
-                once(
-                    &mut self.md_digest,
-                    digest.ok_or(ParseError::InvalidArgument("m"))?,
-                    "m",
-                )?;
+                let Some(digest) = b64_fixed(next(&mut values, "m")?) else {
+                    return Err(ParseError::InvalidArgument("m"));
+                };
+                once(&mut self.items.md_digest, digest, "m")?;
             }
             "a" => {
-                if self.addresses.len() >= ADDRESSES_MAX {
+                if self.items.addresses.len() >= ADDRESSES_MAX {
                     return Err(ParseError::TooMany("a"));
                 }
-                self.addresses.push(parse(&mut values, "a")?);
+                self.items.addresses.push(parse(&mut values, "a")?);
             }
             "s" => {
                 let implicit = flags::RUNNING | flags::VALID;
-                once(&mut self.flags, flag_bits(&mut values, implicit, "s")?, "s")?;
+                let bits = flag_bits(&mut values, implicit, "s")?;
+                once(&mut self.items.flags, bits, "s")?;
             }
-            "v" => once(&mut self.version, values.remaining(), "v")?,
+            "v" => once(&mut self.items.version, values.remaining(), "v")?,
             "pr" => {
                 let text = values.remaining();
-                valid.check(text)?;
-                once(&mut self.protocols, text, "pr")?;
+                self.check(text)?;
+                once(&mut self.items.protocols, text, "pr")?;
             }
             "w" => {
                 let params = args::param_values(values.remaining(), "w")?;
-                once(&mut self.weight, params, "w")?;
+                once(&mut self.items.weight, params, "w")?;
             }
             "p" | "id" | "stats" => {}
             _ => return Ok(()),
@@ -863,11 +1148,11 @@ impl<'a> RouterItems<'a> {
     }
 }
 
-fn weight(params: Option<&BTreeMap<&str, u32>>) -> Result<Weight, ParseError> {
+fn weight(params: Option<Pairs<'_, u32>>) -> Result<Weight, ParseError> {
     let Some(params) = params else {
         return Ok(Weight::Unmeasured(0));
     };
-    let Some(bandwidth) = params.get("Bandwidth").copied() else {
+    let Some(bandwidth) = params.get("Bandwidth") else {
         return Ok(Weight::Unmeasured(0));
     };
     match params.get("Unmeasured") {
@@ -877,73 +1162,110 @@ fn weight(params: Option<&BTreeMap<&str, u32>>) -> Result<Weight, ParseError> {
     }
 }
 
-fn footer<'a>(lexer: &mut Lexer<'a>) -> Result<Params<'a>, ParseError> {
-    let mut found: Option<Params<'a>> = None;
-    // Bound: a second footer is refused, so this runs at most twice.
-    while lexer.peek_keyword()? == Some(FOOTER) {
-        if found.is_some() {
-            return Err(ParseError::RepeatedItem(FOOTER));
-        }
-        no_object(&next_item(lexer)?, FOOTER)?;
-        let mut weights = None;
-        // Bound: each pass consumes one item of the input, which is finite.
-        while let Some(keyword) = lexer.peek_keyword()? {
-            if is_section_stop(keyword) {
-                break;
-            }
-            let item = next_item(lexer)?;
-            if item.keyword == "bandwidth-weights" {
-                no_object(&item, "bandwidth-weights")?;
-                let params = Params::parse(item.args().remaining(), "bandwidth-weights")?;
-                once(&mut weights, params, "bandwidth-weights")?;
-            }
-        }
-        found = Some(weights.unwrap_or_default());
+#[derive(Default)]
+struct FooterItems<'a> {
+    weights: Option<Params<'a>>,
+}
+
+impl<'a> Section<'a> for FooterItems<'a> {
+    fn stops_at(&self, keyword: &str) -> bool {
+        is_section_stop(keyword)
     }
-    found.ok_or(ParseError::MissingItem(FOOTER))
+
+    fn item(&mut self, item: Item<'a>) -> Result<(), ParseError> {
+        if item.keyword != "bandwidth-weights" {
+            return Ok(());
+        }
+        no_object(item, "bandwidth-weights")?;
+        let params = Params::parse(item.args().remaining(), "bandwidth-weights")?;
+        once(&mut self.weights, params, "bandwidth-weights")
+    }
+}
+
+fn is_keyword(found: Option<&str>, keyword: &str) -> bool {
+    match found {
+        Some(found) => found == keyword,
+        None => false,
+    }
+}
+
+fn footer<'a>(lexer: &mut Lexer<'a>) -> Result<Params<'a>, ParseError> {
+    if !is_keyword(lexer.peek_keyword()?, FOOTER) {
+        return Err(ParseError::MissingItem("directory-footer"));
+    }
+    no_object(next_item(lexer)?, "directory-footer")?;
+    let mut items = FooterItems::default();
+    section(lexer, &mut items)?;
+    if is_keyword(lexer.peek_keyword()?, FOOTER) {
+        return Err(ParseError::RepeatedItem("directory-footer"));
+    }
+    Ok(or_default(items.weights))
+}
+
+struct Signatures<'a> {
+    found: Vec<Signature<'a>>,
+}
+
+impl<'a> Section<'a> for Signatures<'a> {
+    fn stops_at(&self, keyword: &str) -> bool {
+        keyword == INTRO
+    }
+
+    fn item(&mut self, item: Item<'a>) -> Result<(), ParseError> {
+        if item.keyword != SIGNATURE {
+            return Ok(());
+        }
+        if self.found.len() >= SIGNATURES_MAX {
+            return Err(ParseError::TooMany("directory-signature"));
+        }
+        self.found.push(signature(item)?);
+        Ok(())
+    }
 }
 
 fn signatures<'a>(lexer: &mut Lexer<'a>) -> Result<Vec<Signature<'a>>, ParseError> {
-    let mut found = Vec::new();
-    // Bound: each pass consumes one item of the input, which is finite;
-    // SIGNATURES_MAX signatures, then a typed error.
-    while let Some(keyword) = lexer.peek_keyword()? {
-        if keyword == INTRO {
-            break;
-        }
-        let item = next_item(lexer)?;
-        if item.keyword == SIGNATURE {
-            if found.len() >= SIGNATURES_MAX {
-                return Err(ParseError::TooMany(SIGNATURE));
-            }
-            found.push(signature(&item)?);
-        }
-    }
-    Ok(found)
+    let mut signatures = Signatures { found: Vec::new() };
+    section(lexer, &mut signatures)?;
+    Ok(signatures.found)
 }
 
-fn signature<'a>(item: &Item<'a>) -> Result<Signature<'a>, ParseError> {
+fn algorithm(name: &str) -> DigestAlgorithm<'_> {
+    match name {
+        "sha1" => DigestAlgorithm::Sha1,
+        "sha256" => DigestAlgorithm::Sha256,
+        other => DigestAlgorithm::Unknown(other),
+    }
+}
+
+fn first_is_hex(mut values: Args<'_>) -> bool {
+    match values.next_arg() {
+        Some(arg) => all_in(arg, Class::Hex),
+        None => false,
+    }
+}
+
+fn signature(item: Item<'_>) -> Result<Signature<'_>, ParseError> {
     let mut values = item.args();
-    let looks_like_fingerprint = values
-        .clone()
-        .next_arg()
-        .is_some_and(|arg| arg.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    let looks_like_fingerprint = first_is_hex(values);
     let algorithm = if looks_like_fingerprint {
         DigestAlgorithm::Sha1
     } else {
-        match next(&mut values, SIGNATURE)? {
-            "sha1" => DigestAlgorithm::Sha1,
-            "sha256" => DigestAlgorithm::Sha256,
-            other => DigestAlgorithm::Unknown(other),
-        }
+        algorithm(next(&mut values, "directory-signature")?)
     };
-    let identity =
-        fingerprint(next(&mut values, SIGNATURE)?).ok_or(ParseError::InvalidArgument(SIGNATURE))?;
-    let signing_key_digest =
-        fingerprint(next(&mut values, SIGNATURE)?).ok_or(ParseError::InvalidArgument(SIGNATURE))?;
-    let data = object(item, SIGNATURE, &[SIGNATURE_LABEL])?;
-    if args::object_bytes(data, &mut []).is_none() {
-        return Err(ParseError::ObjectData(SIGNATURE));
+    let Some(identity) = fingerprint(next(&mut values, "directory-signature")?) else {
+        return Err(ParseError::InvalidArgument("directory-signature"));
+    };
+    let Some(signing_key_digest) = fingerprint(next(&mut values, "directory-signature")?) else {
+        return Err(ParseError::InvalidArgument("directory-signature"));
+    };
+    let data = object(
+        item,
+        "directory-signature",
+        SIGNATURE_LABEL,
+        SIGNATURE_LABEL,
+    )?;
+    if args::object_len(data).is_none() {
+        return Err(ParseError::ObjectData("directory-signature"));
     }
     Ok(Signature {
         algorithm,

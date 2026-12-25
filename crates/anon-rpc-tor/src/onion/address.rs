@@ -13,6 +13,8 @@ const CHECKSUM_PREFIX: &[u8] = b".onion checksum";
 const GROUP_CHARS: usize = 8;
 const GROUP_BYTES: usize = 5;
 const BITS_PER_CHAR: usize = 5;
+const GROUPS: usize = ADDRESS_CHARS / GROUP_CHARS;
+const NAME_LEN: usize = ADDRESS_CHARS + SUFFIX.len();
 const ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 const LANE_BYTES: usize = 8;
 const CHECKSUM_INPUT_LEN: usize = CHECKSUM_PREFIX.len() + IDENTITY_LEN + 1;
@@ -65,9 +67,12 @@ impl OnionAddress {
         let (checksum, version) = rest
             .split_first_chunk::<CHECKSUM_LEN>()
             .ok_or(AddressError::Length)?;
-        let [version] = *version else {
+        let Some((&version, extra)) = version.split_first() else {
             return Err(AddressError::Length);
         };
+        if !extra.is_empty() {
+            return Err(AddressError::Length);
+        }
         if version != VERSION {
             return Err(AddressError::Version(version));
         }
@@ -80,26 +85,27 @@ impl OnionAddress {
     }
 
     pub fn from_host(host: &str) -> Result<Self, AddressError> {
-        let start = host
-            .bytes()
-            .enumerate()
-            .rev()
-            .filter(|&(_, byte)| byte == b'.')
-            .nth(1)
-            .map_or(0, |(index, _)| index + 1);
+        let bytes = host.as_bytes();
+        let before = bytes
+            .get(..last_dot(bytes).unwrap_or(0))
+            .unwrap_or_default();
+        let start = match last_dot(before) {
+            Some(dot) => dot + 1,
+            None => 0,
+        };
         Self::parse(host.get(start..).ok_or(AddressError::NotOnion)?)
     }
 
     pub fn checksum(identity: &[u8; IDENTITY_LEN]) -> [u8; CHECKSUM_LEN] {
-        let mut input = [0u8; CHECKSUM_INPUT_LEN];
-        let (prefix, rest) = input.split_at_mut(CHECKSUM_PREFIX.len());
-        prefix.copy_from_slice(CHECKSUM_PREFIX);
-        let (key, version) = rest.split_at_mut(IDENTITY_LEN);
-        key.copy_from_slice(identity);
-        version.fill(VERSION);
+        let input = checksum_input(identity);
         let mut state = [0u64; LANES];
-        for (lane, bytes) in state.iter_mut().zip(input.as_chunks::<LANE_BYTES>().0) {
-            *lane = u64::from_le_bytes(*bytes);
+        let mut lane = 0;
+        // Bound: the `CHECKSUM_INPUT_LANES` lanes of `input`.
+        while lane < CHECKSUM_INPUT_LANES {
+            if let Some(slot) = state.get_mut(lane) {
+                *slot = lane_value(&input, lane);
+            }
+            lane += 1;
         }
         if let Some(lane) = state.get_mut(CHECKSUM_INPUT_LANES) {
             *lane ^= SHA3_PAD_FIRST;
@@ -108,32 +114,73 @@ impl OnionAddress {
             *lane ^= SHA3_PAD_LAST;
         }
         keccak_f1600(&mut state);
-        let [first, second, ..] = state.first().copied().unwrap_or(0).to_le_bytes();
+        let [first, second, _, _, _, _, _, _] = state.first().copied().unwrap_or(0).to_le_bytes();
         [first, second]
     }
 
     pub fn to_name(&self) -> String {
-        let mut decoded = [0u8; DECODED_LEN];
-        let (identity, rest) = decoded.split_at_mut(IDENTITY_LEN);
-        identity.copy_from_slice(&self.identity);
-        let (checksum, version) = rest.split_at_mut(CHECKSUM_LEN);
-        checksum.copy_from_slice(&Self::checksum(&self.identity));
-        version.fill(VERSION);
-        let mut name = String::new();
-        for group in decoded.as_chunks::<GROUP_BYTES>().0 {
-            let mut bits = [0u8; 8];
-            if let Some(low) = bits.get_mut(8 - GROUP_BYTES..) {
-                low.copy_from_slice(group);
-            }
-            let value = u64::from_be_bytes(bits);
-            for position in (0..GROUP_CHARS).rev() {
-                let index =
-                    usize::try_from((value >> (position * BITS_PER_CHAR)) & 0x1f).unwrap_or(0);
-                name.push(char::from(ALPHABET.get(index).copied().unwrap_or(b'a')));
-            }
+        let decoded = name_bytes(&self.identity);
+        let mut name = String::with_capacity(NAME_LEN);
+        let mut group = 0;
+        // Bound: the `ADDRESS_CHARS / GROUP_CHARS` groups of `decoded`.
+        while group < GROUPS {
+            push_group(&mut name, group_bytes(&decoded, group));
+            group += 1;
         }
         name.push_str(SUFFIX);
         name
+    }
+}
+
+fn name_bytes(identity: &[u8; IDENTITY_LEN]) -> [u8; DECODED_LEN] {
+    let mut decoded = [0u8; DECODED_LEN];
+    let (key, rest) = decoded.split_at_mut(IDENTITY_LEN);
+    key.copy_from_slice(identity);
+    let (checksum, version) = rest.split_at_mut(CHECKSUM_LEN);
+    checksum.copy_from_slice(&OnionAddress::checksum(identity));
+    version.fill(VERSION);
+    decoded
+}
+
+fn checksum_input(identity: &[u8; IDENTITY_LEN]) -> [u8; CHECKSUM_INPUT_LEN] {
+    let mut input = [0u8; CHECKSUM_INPUT_LEN];
+    let (prefix, rest) = input.split_at_mut(CHECKSUM_PREFIX.len());
+    prefix.copy_from_slice(CHECKSUM_PREFIX);
+    let (key, version) = rest.split_at_mut(IDENTITY_LEN);
+    key.copy_from_slice(identity);
+    version.fill(VERSION);
+    input
+}
+
+fn lane_value(input: &[u8], lane: usize) -> u64 {
+    let rest = input.get(lane * LANE_BYTES..).unwrap_or_default();
+    match rest.split_first_chunk::<LANE_BYTES>() {
+        Some((bytes, _)) => u64::from_le_bytes(*bytes),
+        None => 0,
+    }
+}
+
+fn group_bytes(decoded: &[u8], group: usize) -> [u8; GROUP_BYTES] {
+    let rest = decoded.get(group * GROUP_BYTES..).unwrap_or_default();
+    match rest.split_first_chunk::<GROUP_BYTES>() {
+        Some((bytes, _)) => *bytes,
+        None => [0; GROUP_BYTES],
+    }
+}
+
+fn alphabet_char(value: u64) -> char {
+    let index = usize::try_from(value & 0x1f).unwrap_or(0);
+    char::from(ALPHABET.get(index).copied().unwrap_or(b'a'))
+}
+
+fn push_group(name: &mut String, group: [u8; GROUP_BYTES]) {
+    let [b0, b1, b2, b3, b4] = group;
+    let value = u64::from_be_bytes([0, 0, 0, b0, b1, b2, b3, b4]);
+    let mut position = GROUP_CHARS;
+    // Bound: the `GROUP_CHARS` characters of the group.
+    while position > 0 {
+        position -= 1;
+        name.push(alphabet_char(value >> (position * BITS_PER_CHAR)));
     }
 }
 
@@ -164,29 +211,77 @@ fn base32_value(char: u8) -> u8 {
         .unwrap_or(BASE32_INVALID)
 }
 
+fn base32_flags(label: &[u8]) -> u8 {
+    let mut flags = 0;
+    let mut at = 0;
+    // Bound: each pass reads one byte of `label`.
+    while at < label.len() {
+        flags |= base32_value(label.get(at).copied().unwrap_or(0));
+        at += 1;
+    }
+    flags
+}
+
+fn last_dot(bytes: &[u8]) -> Option<usize> {
+    bytes.iter().rposition(|&byte| byte == b'.')
+}
+
+fn group_at(label: &[u8], group: usize) -> (u64, u8) {
+    let rest = label.get(group * GROUP_CHARS..).unwrap_or_default();
+    match rest.split_first_chunk::<GROUP_CHARS>() {
+        Some((chars, _)) => group_value(chars),
+        None => (0, BASE32_INVALID),
+    }
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the reference measures fewer wasm32 instructions than the copy"
+)]
+fn group_value(chars: &[u8; GROUP_CHARS]) -> (u64, u8) {
+    let mut value = 0u64;
+    let mut flags = 0;
+    let mut at = 0;
+    // Bound: each pass reads one of the group's `GROUP_CHARS` characters.
+    while at < GROUP_CHARS {
+        let char = base32_value(chars.get(at).copied().unwrap_or(0));
+        flags |= char;
+        value = (value << BITS_PER_CHAR) | u64::from(char);
+        at += 1;
+    }
+    (value, flags)
+}
+
 fn decode_base32(label: &[u8]) -> Result<[u8; DECODED_LEN], AddressError> {
-    let flags = label
-        .iter()
-        .fold(0, |flags, &char| flags | base32_value(char));
+    if label.len() != ADDRESS_CHARS {
+        return Err(if base32_flags(label) & BASE32_INVALID != 0 {
+            AddressError::Base32
+        } else {
+            AddressError::Length
+        });
+    }
+    let mut decoded = [0u8; DECODED_LEN];
+    let mut flags = 0;
+    let mut group = 0;
+    // Bound: the `ADDRESS_CHARS / GROUP_CHARS` groups of `label`.
+    while group < GROUPS {
+        let (value, group_flags) = group_at(label, group);
+        flags |= group_flags;
+        put_group(&mut decoded, group * GROUP_BYTES, value);
+        group += 1;
+    }
     if flags & BASE32_INVALID != 0 {
         return Err(AddressError::Base32);
     }
-    if label.len() != ADDRESS_CHARS {
-        return Err(AddressError::Length);
-    }
-    let mut decoded = [0u8; DECODED_LEN];
-    for (out, chars) in decoded
-        .as_chunks_mut::<GROUP_BYTES>()
-        .0
-        .iter_mut()
-        .zip(label.as_chunks::<GROUP_CHARS>().0)
-    {
-        let value = chars.iter().fold(0u64, |value, &char| {
-            (value << BITS_PER_CHAR) | u64::from(base32_value(char))
-        });
-        if let Some(low) = value.to_be_bytes().get(8 - GROUP_BYTES..) {
-            out.copy_from_slice(low);
-        }
-    }
     Ok(decoded)
+}
+
+fn put_group(decoded: &mut [u8], at: usize, value: u64) {
+    let bytes = value.to_be_bytes();
+    if let (Some(out), Some((_, low))) = (
+        decoded.get_mut(at..at + GROUP_BYTES),
+        bytes.split_last_chunk::<GROUP_BYTES>(),
+    ) {
+        out.copy_from_slice(low);
+    }
 }

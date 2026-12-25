@@ -1,4 +1,4 @@
-use super::args::{RSA_ID_LEN, object_bytes};
+use super::args::{RSA_ID_LEN, byte_at, object_bytes};
 
 pub(crate) const MODULUS_BITS_MIN: u32 = 1024;
 pub(crate) const MODULUS_BITS_MAX: u32 = 4096;
@@ -39,14 +39,18 @@ impl RsaPublicKey {
     }
 
     pub(crate) fn der(&self) -> &[u8] {
-        self.der.get(..usize::from(self.der_len)).unwrap_or(&[])
+        match self.der.get(..usize::from(self.der_len)) {
+            Some(der) => der,
+            None => self.der.as_slice(),
+        }
     }
 
     pub(crate) fn modulus(&self) -> &[u8] {
         let start = usize::from(self.modulus_start);
-        self.der
-            .get(start..start + usize::from(self.modulus_len))
-            .unwrap_or(&[])
+        match self.der.get(start..start + usize::from(self.modulus_len)) {
+            Some(modulus) => modulus,
+            None => self.der.as_slice(),
+        }
     }
 
     pub(crate) fn identity(&self) -> [u8; RSA_ID_LEN] {
@@ -54,80 +58,115 @@ impl RsaPublicKey {
     }
 
     pub(crate) fn verify(&self, data: &[u8], signature: &[u8]) -> bool {
-        rsa_verify::PublicKey::new(self.modulus(), &EXPONENT)
-            .is_ok_and(|key| rsa_verify::verify_pkcs1v15_unprefixed(&key, data, signature).is_ok())
+        let exponent = EXPONENT;
+        match rsa_verify::PublicKey::new(self.modulus(), &exponent) {
+            Ok(key) => rsa_verify::verify_pkcs1v15_unprefixed(&key, data, signature).is_ok(),
+            Err(_) => false,
+        }
     }
 }
 
 fn parse(der: &[u8]) -> Option<(usize, usize)> {
-    let (body, rest) = tlv(der, TAG_SEQUENCE)?;
-    if !rest.is_empty() {
+    let (body_start, body_end) = tlv(der, 0, TAG_SEQUENCE)?;
+    if body_end != der.len() {
         return None;
     }
-    let (modulus, after_modulus) = tlv(body, TAG_INTEGER)?;
-    let (exponent, rest) = tlv(after_modulus, TAG_INTEGER)?;
-    if !rest.is_empty() || exponent != EXPONENT {
+    let (modulus_start, modulus_end) = tlv(der, body_start, TAG_INTEGER)?;
+    let (exponent_start, exponent_end) = tlv(der, modulus_end, TAG_INTEGER)?;
+    if exponent_end != der.len() || !is_exponent(der, exponent_start, exponent_end) {
         return None;
     }
-    let modulus = unsigned(modulus)?;
+    let start = unsigned(der, modulus_start, modulus_end)?;
+    let modulus = der.get(start..modulus_end)?;
     let bits = significant_bits(modulus);
-    if !(MODULUS_BITS_MIN..=MODULUS_BITS_MAX).contains(&bits) {
+    if !matches!(bits, MODULUS_BITS_MIN..=MODULUS_BITS_MAX) {
         return None;
     }
-    if modulus.last().is_none_or(|low| low & 1 == 0) {
+    let low = modulus.last()?;
+    if low & 1 == 0 {
         return None;
     }
-    let modulus_end = der.len() - after_modulus.len();
-    Some((modulus_end - modulus.len(), modulus.len()))
+    Some((start, modulus_end - start))
 }
 
-fn tlv(input: &[u8], tag: u8) -> Option<(&[u8], &[u8])> {
-    let (&found, rest) = input.split_first()?;
-    if found != tag {
-        return None;
-    }
-    let (len, rest) = length(rest)?;
-    rest.split_at_checked(len)
+fn is_exponent(der: &[u8], start: usize, end: usize) -> bool {
+    end - start == EXPONENT.len()
+        && byte_at(der, start) == Some(0x01)
+        && byte_at(der, start + 1) == Some(0x00)
+        && byte_at(der, start + 2) == Some(0x01)
 }
 
-fn length(input: &[u8]) -> Option<(usize, &[u8])> {
-    let (&first, rest) = input.split_first()?;
+fn tlv(der: &[u8], at: usize, tag: u8) -> Option<(usize, usize)> {
+    if byte_at(der, at) != Some(tag) {
+        return None;
+    }
+    let (len, start) = length(der, at + 1)?;
+    if len > der.len() - start {
+        return None;
+    }
+    Some((start, start + len))
+}
+
+fn length(der: &[u8], at: usize) -> Option<(usize, usize)> {
+    let first = byte_at(der, at)?;
     if first < LONG_FORM {
-        return Some((usize::from(first), rest));
+        return Some((usize::from(first), at + 1));
     }
     let count = usize::from(first & !LONG_FORM);
-    if count == 0 || count > LENGTH_OCTETS_MAX {
+    if count == 0 || count > LENGTH_OCTETS_MAX || count > der.len() - (at + 1) {
         return None;
     }
-    let (octets, rest) = rest.split_at_checked(count)?;
-    if octets.first() == Some(&0) {
+    if byte_at(der, at + 1) == Some(0) {
         return None;
     }
-    let len = octets
-        .iter()
-        .fold(0_usize, |len, octet| (len << 8) | usize::from(*octet));
+    let mut len: usize = 0;
+    let mut index = 0;
+    // Bound: at most LENGTH_OCTETS_MAX passes.
+    while index < count {
+        if let Some(octet) = byte_at(der, at + 1 + index) {
+            len = (len << 8) | usize::from(octet);
+        }
+        index += 1;
+    }
     if len < usize::from(LONG_FORM) {
         return None;
     }
-    Some((len, rest))
+    Some((len, at + 1 + count))
 }
 
-fn unsigned(content: &[u8]) -> Option<&[u8]> {
-    match content {
-        [] => None,
-        [first, ..] if first & LONG_FORM != 0 => None,
-        [0, second, ..] if second & LONG_FORM == 0 => None,
-        [0, rest @ ..] if !rest.is_empty() => Some(rest),
-        _ => Some(content),
+fn unsigned(der: &[u8], start: usize, end: usize) -> Option<usize> {
+    if start >= end {
+        return None;
+    }
+    let first = byte_at(der, start)?;
+    if first & LONG_FORM != 0 {
+        return None;
+    }
+    if first != 0 || end - start == 1 {
+        return Some(start);
+    }
+    match byte_at(der, start + 1) {
+        Some(second) => {
+            if second & LONG_FORM == 0 {
+                None
+            } else {
+                Some(start + 1)
+            }
+        }
+        None => Some(start),
     }
 }
 
 fn significant_bits(magnitude: &[u8]) -> u32 {
-    let Some(start) = magnitude.iter().position(|octet| *octet != 0) else {
+    let mut start = 0;
+    // Bound: at most `magnitude.len()` passes.
+    while start < magnitude.len() && byte_at(magnitude, start) == Some(0) {
+        start += 1;
+    }
+    let Some(first) = byte_at(magnitude, start) else {
         return 0;
     };
     let rest_octets = u32::try_from(magnitude.len() - start - 1).unwrap_or(u32::MAX);
-    let first = magnitude.get(start).copied().unwrap_or(0);
     rest_octets
         .saturating_mul(8)
         .saturating_add(8 - first.leading_zeros())
