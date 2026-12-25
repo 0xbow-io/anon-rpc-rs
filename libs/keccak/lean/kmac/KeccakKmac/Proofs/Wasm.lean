@@ -326,9 +326,9 @@ theorem shr_2 (a : V) : core.core_arch.wasm32.simd128.u64x2_shr a 2#u32 = ok (vs
 set_option maxRecDepth 8000 in
 theorem theta_rho_pi_ok (k : Fin 2) (s : Array V 25#usize) :
     ∃ b, simd.wasm.theta_rho_pi s = ok b ∧
-      (do let d ← permutation.theta_effect (ln25 k s); permutation.rho_pi (ln25 k s) d) =
+      (do let d ← keccak_kmac.permutation.theta_effect (ln25 k s); keccak_kmac.permutation.rho_pi (ln25 k s) d) =
         ok (ln25 k b) := by
-  unfold simd.wasm.theta_rho_pi permutation.theta_effect permutation.rho_pi
+  unfold simd.wasm.theta_rho_pi keccak_kmac.permutation.theta_effect keccak_kmac.permutation.rho_pi
   rw [sub_1, sub_2, sub_3, sub_6, sub_8, sub_10, sub_14, sub_15, sub_18, sub_20, sub_21, sub_25, sub_27, sub_28, sub_36, sub_39, sub_41, sub_43, sub_44, sub_45, sub_55, sub_56, sub_61, sub_62]
   simp (config := { maxSteps := 4000000 }) (disch := decide) only [index_ok, usize_val, lift_eq, bind_ok, xor_ok, or_ok,
     shl_1, shl_2, shl_3, shl_6, shl_8, shl_10, shl_14, shl_15, shl_18, shl_20, shl_21, shl_25, shl_27, shl_28, shl_36, shl_39, shl_41, shl_43, shl_44, shl_45, shl_55, shl_56, shl_61, shl_62,
@@ -354,11 +354,11 @@ theorem chi_loop_step' (s b : Array V 25#usize) (row : Usize) :
 
 theorem chi_iota_ok (k : Fin 2) (s b : Array V 25#usize) (rc : U64) :
     ∃ t, simd.wasm.chi_iota s b rc = ok t ∧
-      permutation.chi_iota (ln25 k s) (ln25 k b) rc = ok (ln25 k t) := by
-  unfold simd.wasm.chi_iota permutation.chi_iota
+      keccak_kmac.permutation.chi_iota (ln25 k s) (ln25 k b) rc = ok (ln25 k t) := by
+  unfold simd.wasm.chi_iota keccak_kmac.permutation.chi_iota
   iterate 6
     rw [chi_loop_step, chi_loop_step']
-    simp (disch := decide) only [permutation.chi_iota_loop.body,
+    simp (disch := decide) only [keccak_kmac.permutation.chi_iota_loop.body,
       simd.wasm.chi_iota_loop.body, keccak_kmac.permutation.LANES, index_ok, update_ok,
       usize_add, usize_lt, usize_val, Nat.reduceLT, ↓reduceIte, lift_eq, bind_ok,
       Nat.reduceAdd, bind_tc_ok, andnot_ok, xor_ok]
@@ -366,13 +366,13 @@ theorem chi_iota_ok (k : Fin 2) (s b : Array V 25#usize) (rc : U64) :
   simp (disch := decide) only [ln25_set, ln_getElem, vxor_k, vand_k, vnot_k, vsplat_k]
 
 theorem round_ok (k : Fin 2) (s : Array V 25#usize) (rc : U64) :
-    ∃ t, simd.wasm.round s rc = ok t ∧ permutation.round (ln25 k s) rc = ok (ln25 k t) := by
+    ∃ t, simd.wasm.round s rc = ok t ∧ keccak_kmac.permutation.round (ln25 k s) rc = ok (ln25 k t) := by
   obtain ⟨b, hb, hb'⟩ := theta_rho_pi_ok k s
   obtain ⟨t, ht, ht'⟩ := chi_iota_ok k s b rc
   refine ⟨t, ?_, ?_⟩
   · simp only [simd.wasm.round, hb, bind_ok, ht]
-  · simp only [permutation.round, ← Std.bind_assoc] at hb' ⊢
-    rw [show (do let d ← permutation.theta_effect (ln25 k s); permutation.rho_pi (ln25 k s) d) =
+  · simp only [keccak_kmac.permutation.round, ← Std.bind_assoc] at hb' ⊢
+    rw [show (do let d ← keccak_kmac.permutation.theta_effect (ln25 k s); keccak_kmac.permutation.rho_pi (ln25 k s) d) =
       ok (ln25 k b) from hb']
     simpa only [bind_ok] using ht'
 

@@ -9,6 +9,7 @@ written by hand. `check.sh` fails when the extraction needs any other.
 -/
 module
 public import Aeneas
+public import KeccakKmac.Types
 @[expose] public section
 open Aeneas Aeneas.Std Result
 

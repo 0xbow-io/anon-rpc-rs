@@ -25,6 +25,9 @@ require arm_a64_rust_lean from ".." / ".." / ".." / ".." / "lean" / "arm-a64" / 
 /-- The models of the WebAssembly simd128 intrinsics the two- and four-state permutations call. -/
 require wasm_simd128_lean from ".." / ".." / ".." / ".." / "lean" / "wasm-simd128"
 
+/-- sha2-hmac's `carry`, which proves each target's functions equal to the host's. -/
+require sha2_hmac_lean from ".." / ".." / ".." / "sha2" / "crates" / "sha2-hmac" / "lean"
+
 package «keccak_kmac_lean» where
   packagesDir := s!"{aeneasDir}/backends/lean/.lake/packages"
 

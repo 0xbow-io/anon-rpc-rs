@@ -10,8 +10,7 @@ the extraction needs any other.
 - The portable permutation and the scalar node rounds have no `#[cfg]`, so both
   targets compile the same code, and inside the namespace `keccak_kmac.wasm32` their names
   resolve to the host extraction's definitions (`KeccakKmac.Funs`), which the host's proofs
-  cover. `wipe::wipe_frames` and `wipe::wipe_x4_frames` resolve to the host's definitions the
-  same way.
+  cover. The wipes resolve to the host's definitions (`KeccakKmac.FunsExternal`) the same way.
 -/
 module
 public import Aeneas

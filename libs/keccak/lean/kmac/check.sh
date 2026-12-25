@@ -66,24 +66,34 @@ readonly EXTERNAL_FUNS=(core.core_arch.aarch64.neon.generated.vbcaxq_u64
   wipe.wipe_x4_frames)
 readonly RELATIVE_SOURCES=true
 
-# The x86_64 and WebAssembly extractions: the functions with a `#[cfg]` on the target, the
-# permutation and the node path's last lanes (both portable there), and the two- and four-state
-# permutations with the AVX2 and simd128 backends. The rest of the crate has no `#[cfg]` of its
-# own, so the host extraction's proofs cover it on every target. The portable permutation and
-# the scalar node rounds have none either, so they are the host extraction's.
+# The extractions for the other targets: x86_64, wasm32 with `simd128` (the browser worker's
+# build), and Android's armv7 and i686. Each takes the whole public API again, so that the sponges
+# and every FIPS 202 and SP 800-185 function are that target's code, over its own permutations:
+# the AVX2 and simd128 backends for two and four states, and the portable permutation and scalar
+# node rounds elsewhere, which have no `#[cfg]` and so stay the host extraction's. The proofs show
+# each target's permutations equal to the host's (`Proofs/Targets.lean`), and sha2-hmac's `carry`
+# then proves every other function equal to the host's.
 # The x86_64 extraction builds for the baseline, without AVX2, as x86_64 builds ship; the
 # extraction keeps `simd::avx2::available` opaque and X86/FunsExternal.lean reads the unknown
 # `cpuHasAvx2`, so the dispatch theorems hold for either answer. X86/FunsExternal.lean defines
 # the AVX2 intrinsics from Intel's definitions, and Wasm32/FunsExternal.lean the simd128 ones by
-# their models in lean/wasm-simd128.
-readonly EXTRACTIONS=(X86 Wasm32)
-readonly TARGET_START_FROM=(crate::permutation::keccak_f1600 crate::node::lanes_0_to_3
-  crate::x2::keccak_f1600_x2 crate::x4::keccak_f1600_x4)
-readonly TARGET_CHARON_ARGS=(--opaque crate::permutation::keccak_p1600
-  --opaque crate::scalar --opaque crate::wipe::wipe_frames --opaque crate::wipe::wipe_x4_frames)
+# their models in lean/wasm-simd128. Charon's toolchain has no rust-std for armv7 or i686, so
+# cargo builds core and alloc from its rust-src.
+readonly EXTRACTIONS=(X86 Wasm32 Armv7 I686)
+readonly TARGET_START_FROM=(crate::permutation crate::sponge crate::fips202 crate::sp800_185
+  crate::node crate::x2 crate::x4)
+readonly TARGET_CHARON_ARGS=(--opaque crate::permutation::keccak_p1600 --opaque crate::scalar
+  --opaque crate::wipe)
 readonly HOST_FUNS=(permutation.keccak_p1600 scalar.keccak_f1600_lanes_0_to_3)
+# The sponges' types have no `#[cfg]`, so every target shares the host's.
+readonly SPONGE_TYPES=(sponge.SpongeCore sponge.Absorbing fips202.Sha3_224 sponge.Domain
+  sponge.Squeezing fips202.Sha3_256 fips202.Sha3_384 fips202.Sha3_512 fips202.Keccak256
+  fips202.Shake128 fips202.Shake256 sp800_185.Encoded sp800_185.CShake128 sp800_185.CShake256
+  sp800_185.Kmac128 sp800_185.Kmac256 x2.SpongeX2 x4.SpongeX4)
+readonly WIPES=(wipe.wipe wipe.wipe_digest wipe.wipe_frames wipe.wipe_node_frames wipe.wipe_x4_frames)
 readonly X86_TARGET=x86_64-apple-darwin
 readonly X86_START_FROM=("${TARGET_START_FROM[@]}")
+readonly X86_HOST_TYPES=("${SPONGE_TYPES[@]}")
 readonly X86_CHARON_ARGS=("${TARGET_CHARON_ARGS[@]}" --opaque crate::simd::avx2::available)
 readonly X86_EXTERNAL_TYPES=(core.core_arch.x86.__m256i)
 readonly X86_EXTERNAL_FUNS=(core.core_arch.x86.__m256i.Insts.CoreCloneClone.clone
@@ -97,11 +107,11 @@ readonly X86_EXTERNAL_FUNS=(core.core_arch.x86.__m256i.Insts.CoreCloneClone.clon
   core.core_arch.x86_64.avx._mm256_extract_epi64
   "${HOST_FUNS[@]}"
   simd.avx2.available
-  wipe.wipe_frames
-  wipe.wipe_x4_frames)
+  "${WIPES[@]}")
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
 readonly Wasm32_START_FROM=("${TARGET_START_FROM[@]}")
+readonly Wasm32_HOST_TYPES=("${SPONGE_TYPES[@]}")
 readonly Wasm32_CHARON_ARGS=("${TARGET_CHARON_ARGS[@]}")
 readonly Wasm32_EXTERNAL_TYPES=(core.core_arch.wasm32.simd128.v128)
 readonly Wasm32_EXTERNAL_FUNS=(core.core_arch.wasm32.simd128.i64x2_shl
@@ -114,7 +124,18 @@ readonly Wasm32_EXTERNAL_FUNS=(core.core_arch.wasm32.simd128.i64x2_shl
   core.core_arch.wasm32.simd128.v128_or
   core.core_arch.wasm32.simd128.v128_xor
   "${HOST_FUNS[@]}"
-  wipe.wipe_frames
-  wipe.wipe_x4_frames)
+  "${WIPES[@]}")
+readonly Armv7_TARGET=armv7-linux-androideabi
+readonly Armv7_BUILD_STD=core,alloc
+readonly Armv7_START_FROM=("${TARGET_START_FROM[@]}")
+readonly Armv7_HOST_TYPES=("${SPONGE_TYPES[@]}")
+readonly Armv7_CHARON_ARGS=("${TARGET_CHARON_ARGS[@]}")
+readonly Armv7_EXTERNAL_FUNS=("${HOST_FUNS[@]}" "${WIPES[@]}")
+readonly I686_TARGET=i686-linux-android
+readonly I686_BUILD_STD=core,alloc
+readonly I686_START_FROM=("${TARGET_START_FROM[@]}")
+readonly I686_HOST_TYPES=("${SPONGE_TYPES[@]}")
+readonly I686_CHARON_ARGS=("${TARGET_CHARON_ARGS[@]}")
+readonly I686_EXTERNAL_FUNS=("${HOST_FUNS[@]}" "${WIPES[@]}")
 
 lean_check "$@"

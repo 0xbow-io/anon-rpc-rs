@@ -295,9 +295,9 @@ theorem srli_2 (a : V) :
 set_option maxRecDepth 8000 in
 theorem theta_rho_pi_ok (k : Fin 4) (s : Array V 25#usize) :
     ∃ b, simd.avx2.theta_rho_pi s = ok b ∧
-      (do let d ← permutation.theta_effect (ln25 k s); permutation.rho_pi (ln25 k s) d) =
+      (do let d ← keccak_kmac.permutation.theta_effect (ln25 k s); keccak_kmac.permutation.rho_pi (ln25 k s) d) =
         ok (ln25 k b) := by
-  unfold simd.avx2.theta_rho_pi permutation.theta_effect permutation.rho_pi
+  unfold simd.avx2.theta_rho_pi keccak_kmac.permutation.theta_effect keccak_kmac.permutation.rho_pi
   simp (disch := decide) only [index_ok, usize_val, lift_eq, bind_ok, xor_ok, or_ok,
     slli_1, slli_2, slli_3, slli_6, slli_8, slli_10, slli_14, slli_15, slli_18, slli_20, slli_21, slli_25, slli_27, slli_28, slli_36, slli_39, slli_41, slli_43, slli_44, slli_45, slli_55, slli_56, slli_61, slli_62,
     srli_63, srli_62, srli_61, srli_58, srli_56, srli_54, srli_50, srli_49, srli_46, srli_44, srli_43, srli_39, srli_37, srli_36, srli_28, srli_25, srli_23, srli_21, srli_20, srli_19, srli_9, srli_8, srli_3, srli_2,
@@ -322,11 +322,11 @@ theorem chi_loop_step' (s b : Array V 25#usize) (row : Usize) :
 
 theorem chi_iota_ok (k : Fin 4) (s b : Array V 25#usize) (rc : U64) :
     ∃ t, simd.avx2.chi_iota s b rc = ok t ∧
-      permutation.chi_iota (ln25 k s) (ln25 k b) rc = ok (ln25 k t) := by
-  unfold simd.avx2.chi_iota permutation.chi_iota
+      keccak_kmac.permutation.chi_iota (ln25 k s) (ln25 k b) rc = ok (ln25 k t) := by
+  unfold simd.avx2.chi_iota keccak_kmac.permutation.chi_iota
   iterate 6
     rw [chi_loop_step, chi_loop_step']
-    simp (disch := decide) only [permutation.chi_iota_loop.body,
+    simp (disch := decide) only [keccak_kmac.permutation.chi_iota_loop.body,
       simd.avx2.chi_iota_loop.body, keccak_kmac.permutation.LANES, index_ok, update_ok,
       usize_add, usize_lt, usize_val, Nat.reduceLT, ↓reduceIte, lift_eq, bind_ok,
       Nat.reduceAdd, bind_tc_ok, andnot_ok, xor_ok]
@@ -334,13 +334,13 @@ theorem chi_iota_ok (k : Fin 4) (s b : Array V 25#usize) (rc : U64) :
   simp (disch := decide) only [ln25_set, ln_getElem, vxor_k, vand_k, vnot_k, vsplat_k]
 
 theorem round_ok (k : Fin 4) (s : Array V 25#usize) (rc : U64) :
-    ∃ t, simd.avx2.round s rc = ok t ∧ permutation.round (ln25 k s) rc = ok (ln25 k t) := by
+    ∃ t, simd.avx2.round s rc = ok t ∧ keccak_kmac.permutation.round (ln25 k s) rc = ok (ln25 k t) := by
   obtain ⟨b, hb, hb'⟩ := theta_rho_pi_ok k s
   obtain ⟨t, ht, ht'⟩ := chi_iota_ok k s b rc
   refine ⟨t, ?_, ?_⟩
   · simp only [simd.avx2.round, hb, bind_ok, ht]
-  · simp only [permutation.round, ← Std.bind_assoc] at hb' ⊢
-    rw [show (do let d ← permutation.theta_effect (ln25 k s); permutation.rho_pi (ln25 k s) d) =
+  · simp only [keccak_kmac.permutation.round, ← Std.bind_assoc] at hb' ⊢
+    rw [show (do let d ← keccak_kmac.permutation.theta_effect (ln25 k s); keccak_kmac.permutation.rho_pi (ln25 k s) d) =
       ok (ln25 k b) from hb']
     simpa only [bind_ok] using ht'
 
@@ -543,7 +543,7 @@ theorem store_inv (S : Array V 25#usize) (n : Nat) :
 /-- `permute_x4` is the portable Keccak-f[1600] on each of the four states. -/
 theorem avx2_eq (X : States) :
     ∃ r, simd.avx2.permute_x4 X = ok r ∧
-      ∀ k, k < 4 → permutation.keccak_f1600_portable X.val[k]! = ok r.val[k]! := by
+      ∀ k, k < 4 → keccak_kmac.permutation.keccak_f1600_portable X.val[k]! = ok r.val[k]! := by
   unfold simd.avx2.permute_x4
   obtain ⟨S, hS, hSv⟩ := load_inv X 25 0 (by rw [cMax_usize]; omega)
     (Array.repeat 25#usize (vsplat 0#u64)) rfl (fun _ h => absurd h (by omega))
