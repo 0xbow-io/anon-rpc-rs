@@ -1,14 +1,16 @@
 import ArmA64.Intrinsics
+import ArmA64.Sha1
+import ArmA64.AesInverse
 
 /-!
 # Evaluating one known-answer line
 
 A line is an intrinsic's name and `key=value` fields, as the `examples/*_arm_kat*.rs` of
-sha2-hmac, keccak-kmac, aes-gcm and chacha20-poly1305 print them: the operands `a`, `b` and `c` and the result
+sha2-hmac, keccak-kmac, aes-gcm, chacha20-poly1305 and sha1 print them: the operands `a`, `b` and `c` and the result
 `r` are 128-bit registers written as one hexadecimal number, lane 0 least significant; `n` is a
-lane, an `EXT` count, an `XAR` rotation or a shift in decimal; `x` and `y` are scalars in
-hexadecimal, a general register, a `uint64x1_t` or a `poly64_t`, as wide as the intrinsic's
-element; `p` is the 16 bytes a load reads, the byte at the lowest address least significant.
+lane (and `m` the source lane of `vcopyq_laneq_u64`), an `EXT` count, an `XAR` rotation or a shift in decimal; `x` and `y` are scalars in
+hexadecimal, a general register, a `uint64x1_t`, a `poly64_t` or SHA-1's `S` register, as wide
+as the intrinsic's element, or a `p128` of 128 bits; `p` is the 16 bytes a load reads, the byte at the lowest address least significant.
 `#` starts a comment line.
 -/
 
@@ -119,6 +121,24 @@ def model (name : String) (fs : Fields) : Except String Nat := do
   | "vdupq_n_u32" => pure (vdupq_n_u32 (BitVec.ofNat 32 (← fs.hex "x"))).toNat
   | "vsetq_lane_u32" =>
     r1 (vsetq_lane_u32 (← fs.dec "n") (BitVec.ofNat 32 (← fs.hex "x")))
+  | "vsha1cq_u32" => do
+    let x := BitVec.ofNat 32 (← fs.hex "x")
+    pure (vsha1cq_u32 (← fs.reg "a") x (← fs.reg "b")).toNat
+  | "vsha1pq_u32" => do
+    let x := BitVec.ofNat 32 (← fs.hex "x")
+    pure (vsha1pq_u32 (← fs.reg "a") x (← fs.reg "b")).toNat
+  | "vsha1mq_u32" => do
+    let x := BitVec.ofNat 32 (← fs.hex "x")
+    pure (vsha1mq_u32 (← fs.reg "a") x (← fs.reg "b")).toNat
+  | "vsha1h_u32" => pure (vsha1h_u32 (BitVec.ofNat 32 (← fs.hex "x"))).toNat
+  | "vsha1su0q_u32" => r3 vsha1su0q_u32
+  | "vsha1su1q_u32" => r2 vsha1su1q_u32
+  | "vreinterpretq_u32_p128" => pure (vreinterpretq_p128 (← fs.reg "x")).toNat
+  | "vreinterpretq_u8_p128" => pure (vreinterpretq_p128 (← fs.reg "x")).toNat
+  | "vaesdq_u8" => r2 vaesdq_u8
+  | "vaesimcq_u8" => r1 vaesimcq_u8
+  | "vaddq_u8" => r2 vaddq_u8
+  | "vcopyq_laneq_u64" => r2 (vcopyq_laneq_u64 (← fs.dec "n") (← fs.dec "m"))
   | _ => throw s!"unknown intrinsic '{name}'"
 
 /-- `none` for a blank or comment line, else the intrinsic's name and whether the model's result

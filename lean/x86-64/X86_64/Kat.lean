@@ -1,5 +1,6 @@
 import ArmA64.Kat
 import X86_64.Intrinsics
+import X86_64.AesInverse
 
 /-!
 # Evaluating one known-answer line
@@ -21,6 +22,9 @@ def model (name : String) (fs : Fields) : Except String Nat := do
   match name with
   | "_mm_aesenc_si128" => r2 _mm_aesenc_si128
   | "_mm_aesenclast_si128" => r2 _mm_aesenclast_si128
+  | "_mm_aesdec_si128" => r2 _mm_aesdec_si128
+  | "_mm_aesdeclast_si128" => r2 _mm_aesdeclast_si128
+  | "_mm_aesimc_si128" => pure (_mm_aesimc_si128 (← fs.reg "a")).toNat
   | "_mm_clmulepi64_si128" => r2 (_mm_clmulepi64_si128 (← fs.dec "n"))
   | "_mm_xor_si128" => r2 _mm_xor_si128
   | "_mm_setzero_si128" => pure _mm_setzero_si128.toNat
