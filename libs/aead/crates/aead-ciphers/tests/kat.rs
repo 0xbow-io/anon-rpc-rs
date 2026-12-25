@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use aes_gcm::gcm::{Aes128Gcm, Aes256Gcm};
+use aes_gcm::polyval::Uhf;
 use chacha20_poly1305::chacha20poly1305::{ChaCha20Poly1305, XChaCha20Poly1305};
 use chacha20_poly1305::{chacha20, poly1305};
 use kat::{Backends, Step, Width};
@@ -10,7 +11,7 @@ mod kat {
     pub use chacha20_poly1305::kat::*;
 }
 
-const EXPECTED_COUNTS: [(&str, usize); 11] = [
+const EXPECTED_COUNTS: [(&str, usize); 12] = [
     ("fips197.txt", 764),
     ("gcm-spec.txt", 267),
     ("go-stdlib.txt", 188),
@@ -18,6 +19,7 @@ const EXPECTED_COUNTS: [(&str, usize); 11] = [
     ("refusals.txt", 28),
     ("rfc8439.txt", 70),
     ("rfc8448.txt", 108),
+    ("rfc8452.txt", 14),
     ("ring.txt", 678),
     ("rustcrypto-aes.txt", 6936),
     ("rustcrypto.txt", 3927),
@@ -680,6 +682,26 @@ fn gcm_ad(line: &Line<'_>, flip: Option<usize>) -> Result<Outcome, String> {
     })
 }
 
+fn polyval(line: &Line<'_>) -> Result<Outcome, String> {
+    fn hash<const N: usize>(which: Backends, h: &[u8; 16], x: &[u8]) -> Value {
+        let key = match which {
+            Backends::Portable => Uhf::<N>::portable(h),
+            Backends::Detected => Uhf::<N>::new(h),
+        };
+        let (blocks, rest) = x.as_chunks();
+        rest.is_empty()
+            .then(|| key.hash_padded(blocks, &[]).to_vec())
+    }
+    let (h, x) = (line.array("h")?, line.hex("x")?);
+    Ok(Outcome {
+        got: both_backends(&|b| {
+            let eight = hash::<8>(b, &h, &x);
+            (eight == hash::<2>(b, &h, &x)).then_some(eight).flatten()
+        }),
+        expected: line.hex_or_error("y")?,
+    })
+}
+
 fn gcm(line: &Line<'_>, flip: Option<usize>) -> Result<Outcome, String> {
     Ok(match line.name {
         "ghash" => Outcome {
@@ -835,6 +857,7 @@ fn evaluate(line: &Line<'_>, flip: Option<usize>) -> Result<Outcome, String> {
         n if n.starts_with("aead-") => aead(line, flip),
         n if n.starts_with("aes-") || n == "constant" => aes(line),
         n if n.starts_with("gcm-") || n == "ghash" => gcm(line, flip),
+        "polyval" => polyval(line),
         n if n.starts_with("tls13-") => tls(line, flip),
         n => Err(format!("unknown function '{n}'")),
     }
