@@ -99,6 +99,12 @@ theorem text_peek_spec {p : Parser} (fits : Fits p.src) :
 def Parser.Plain (p : Parser) : Prop :=
   p.Text ∧ p.content = false ∧ p.strict = false ∧ p.skip_key = .None
 
+/-- The `Value` decoder's pools, which a text store holds beside its scratch string. -/
+def Parser.poolsOf (p : Parser) : Option value.decode.Pools :=
+  match p.store with
+  | .Text _ pools => some pools
+  | .Tree _ => none
+
 /-- `m`, run on `p`, answers `Ok` only after reading a text of `R` from `p`'s position, and leaves
 the parser plain on the same source. -/
 def Sound {α : Type} (p : Parser) (m : Result (core.result.Result α error.Error × Parser))

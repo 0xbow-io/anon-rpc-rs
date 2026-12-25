@@ -155,7 +155,7 @@ theorem string_sound :
         simp [residual_error] at h
       | Ok cow =>
         rw [branch_ok, bind_ok] at h
-        obtain ⟨h1, h2, cs, d, hsp, hd, hcow, hval⟩ :=
+        obtain ⟨h1, h2, cs, d, hsp, hd, hcow, hval, -⟩ :=
           text_string_sound (p := { p with pos := j }) fits hv hp hr hts
         obtain ⟨s', hs', h⟩ := bind_eq_ok h
         have hx : utf8 s' = d := (into_owned_eq hval hs').trans hcow

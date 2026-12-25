@@ -76,7 +76,8 @@ theorem text_next_key_ok {p q : Parser} {first first' : Bool} {key} (fits : Fits
     q.src = p.src ∧ q.Plain ∧
       ((key = none ∧ first' = first ∧ ∃ w, Ws w ∧ Span p.src p.pos w q.pos) ∨
        (first' = false ∧ ∃ k sep cs d, key = some k ∧ KeySep first sep ∧ Unescapes cs d ∧
-          cowText k = d ∧ Span p.src p.pos (sep ++ quoted cs) q.pos)) := by
+          cowText k = d ∧ Span p.src p.pos (sep ++ quoted cs) q.pos)) ∧ q.poolsOf = p.poolsOf ∧
+      ∀ k t, key = some k → k = .Borrowed t → utf8.Valid t.val := by
   obtain ⟨w, j, hpk, hs, hw, -⟩ := text_peek_spec (p := p) fits
   unfold Parser.text_next_key at h
   simp only [hpk, bind_ok, uncurry_apply_pair] at h
@@ -88,7 +89,7 @@ theorem text_next_key_ok {p q : Parser} {first first' : Bool} {key} (fits : Fits
     split at h
     · simp only [Result.ok.injEq, Prod.mk.injEq, core.result.Result.Ok.injEq] at h
       obtain ⟨rfl, rfl, rfl⟩ := h
-      exact ⟨rfl, hp, .inl ⟨rfl, rfl, w, hw, hs⟩⟩
+      exact ⟨rfl, hp, .inl ⟨rfl, rfl, w, hw, hs⟩, rfl, fun _ _ hk => by cases hk⟩
     · rename_i hb
       rw [massert_true (by by_cases hb' : b = 34#u8 <;> simp [hb']), bind_ok] at h
       split at h
@@ -106,9 +107,10 @@ theorem text_next_key_ok {p q : Parser} {first first' : Bool} {key} (fits : Fits
             rw [branch_ok, bind_ok] at h
             simp only [Result.ok.injEq, Prod.mk.injEq, core.result.Result.Ok.injEq] at h
             obtain ⟨rfl, rfl, rfl⟩ := h
-            obtain ⟨h1, h2, cs, d, hsp, hd, hcow, -⟩ :=
+            obtain ⟨h1, h2, cs, d, hsp, hd, hcow, hval, hpools⟩ :=
               text_string_sound (p := { p with pos := j }) fits hv hp hr hts
-            exact ⟨h1, h2, .inr ⟨rfl, cow, w, cs, d, rfl, .inl ⟨hf, hw⟩, hd, hcow, hs.trans hsp⟩⟩
+            exact ⟨h1, h2, .inr ⟨rfl, cow, w, cs, d, rfl, .inl ⟨hf, hw⟩, hd, hcow, hs.trans hsp⟩, hpools,
+              fun k t hk => by cases hk; exact hval t⟩
       · rename_i hf
         simp only [Bool.not_eq_true] at hf
         split at h
@@ -131,10 +133,11 @@ theorem text_next_key_ok {p q : Parser} {first first' : Bool} {key} (fits : Fits
                 rw [branch_ok, bind_ok] at h
                 simp only [Result.ok.injEq, Prod.mk.injEq, core.result.Result.Ok.injEq] at h
                 obtain ⟨rfl, rfl, rfl⟩ := h
-                obtain ⟨h1, h2, cs, d, hsp, hd, hcow, -⟩ :=
+                obtain ⟨h1, h2, cs, d, hsp, hd, hcow, hval, hpools⟩ :=
                   text_string_sound (p := { p with pos := l }) fits hv hp hr3 hts
                 refine ⟨h1, h2, .inr ⟨hf, cow, w ++ 0x2C#u8 :: u, cs, d, rfl,
-                  .inr ⟨hf, w, u, rfl, hw, hu⟩, hd, hcow, ?_⟩⟩
+                  .inr ⟨hf, w, u, rfl, hw, hu⟩, hd, hcow, ?_⟩, hpools,
+                  fun k t hk => by cases hk; exact hval t⟩
                 have := hs.trans (hs2.trans (hs3.trans hsp))
                 simp only [List.singleton_append, List.cons_append, List.append_assoc] at this ⊢
                 exact this
@@ -294,7 +297,7 @@ theorem struct_loop_sound {F : Type} {FI : de.Fields F} {idx deny S} (hfs : Fiel
     subst hb; simp at h
   | Ok key =>
     rw [branch_ok, bind_ok] at hb
-    obtain ⟨hsrc1, hpl1, hcase⟩ := text_next_key_ok fits hv hp h1
+    obtain ⟨hsrc1, hpl1, hcase, -⟩ := text_next_key_ok fits hv hp h1
     rcases hcase with ⟨rfl, rfl, w, hw, hs⟩ | ⟨rfl, k, sep, cs, d, rfl, hsep, hd, hk, hs⟩
     · simp only [Result.ok.injEq] at hb
       subst hb

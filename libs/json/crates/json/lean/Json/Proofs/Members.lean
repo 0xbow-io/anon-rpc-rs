@@ -981,7 +981,7 @@ theorem next_any_sound {F : Type} {idx deny S} {f0 : F} {t : de.StructTable} {st
     subst hb; simp at h
   | Ok key =>
     rw [branch_ok, bind_ok] at hb
-    obtain ⟨hsrc1, hpl1, hcase⟩ := text_next_key_ok fits hv hp h1
+    obtain ⟨hsrc1, hpl1, hcase, -⟩ := text_next_key_ok fits hv hp h1
     have hr1 : Ready p1 := ⟨hsrc1 ▸ fits, hsrc1 ▸ hv, by
       rw [hsrc1]; rcases hcase with ⟨-, -, w, -, hs⟩ | ⟨-, k, sep, cs, d, -, -, -, -, hs⟩ <;>
         exact hs.le hi, hpl1⟩
@@ -1108,7 +1108,7 @@ theorem next_ordered_sound {F : Type} {idx deny S} {f0 : F} {t : de.StructTable}
       subst hb; simp at h
     | Ok key =>
       rw [branch_ok, bind_ok] at hb
-      obtain ⟨hsrc2, hpl2, hcase⟩ := text_next_key_ok fits hv hp h2
+      obtain ⟨hsrc2, hpl2, hcase, -⟩ := text_next_key_ok fits hv hp h2
       have hr2 : Ready p2 := ⟨hsrc2 ▸ fits, hsrc2 ▸ hv, by
         rw [hsrc2]; rcases hcase with ⟨-, -, w, -, hs⟩ | ⟨-, k, sep, cs, d, -, -, -, -, hs⟩ <;>
           exact hs.le hi, hpl2⟩

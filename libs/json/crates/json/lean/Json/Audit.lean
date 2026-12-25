@@ -13,6 +13,7 @@ import Json.Proofs.Unique
 import Json.Proofs.Slots
 import Json.Proofs.Members
 import Json.Proofs.Derived
+import Json.Proofs.ValueDecode
 
 open Lean Elab Command
 
@@ -96,3 +97,25 @@ elab "#audit_axioms" : command => do
 #print axioms json.read.tableSpec_of_ok
 #print axioms json.read.names_of_ok
 #print axioms json.read.slotOut_named
+#print axioms json.key_order_eq
+#print axioms json.sorted_insert
+#print axioms json.sorted_nodup
+#print axioms json.search_spec
+#print axioms json.from_sorted_sound
+#print axioms json.insert_at_val
+#print axioms json.map_insert_sound
+#print axioms json.read.start_sound
+#print axioms json.read.next_member_sound
+#print axioms json.read.pools_insert_small
+#print axioms json.read.pools_insert_large
+#print axioms json.read.slot_small
+#print axioms json.read.attach_to_sound
+#print axioms json.read.close_array_sound
+#print axioms json.read.close_object_small
+#print axioms json.read.close_object_large
+#print axioms json.read.body_step
+#print axioms json.read.loop_sound
+#print axioms json.read.decode_floats_sound
+#print axioms json.read.value_decode_sound
+#print axioms json.read.value_decode_pools
+#print axioms json.read.value_from_slice_sound

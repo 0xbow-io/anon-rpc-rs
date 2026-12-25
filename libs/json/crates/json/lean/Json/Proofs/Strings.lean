@@ -360,7 +360,7 @@ theorem escaped_string_sound {p q : Parser} {start : Std.Usize} {s : Text} {val 
     (hstop : Stopped (fun b => ¬ Stops b = true) (scan.rest p.src p.pos))
     (h : Parser.escaped_string p start = ok (.Ok val, q)) :
     q.src = p.src ∧ q.Plain ∧ ∃ cs d, Span p.src start (cs ++ [0x22#u8]) q.pos ∧ Unescapes cs d ∧
-      utf8 val = d := by
+      utf8 val = d ∧ q.poolsOf = p.poolsOf := by
   obtain ⟨⟨scratch, pools, hstore⟩, hc, ht, hk⟩ := hp
   unfold Parser.escaped_string at h
   simp only [hstore, take_default, bind_ok, uncurry_apply_pair, alloc.string.String.clear] at h
@@ -385,10 +385,12 @@ theorem escaped_string_sound {p q : Parser} {start : Std.Usize} {s : Text} {val 
     have hp1 : p1.src = p.src ∧ p1.Plain := by
       rw [hq1]; exact ⟨rfl, ⟨_, _, rfl⟩, hc, ht, hk⟩
     have hres : ∀ q' : Parser, q'.src = p.src → q'.Plain → q'.pos = p1.pos → val = out3 →
+        q'.poolsOf = some pools →
         q'.src = p.src ∧ q'.Plain ∧ ∃ cs d, Span p.src start (cs ++ [0x22#u8]) q'.pos ∧
-          Unescapes cs d ∧ utf8 val = d := by
-      intro q' h1 h2 h3 h4
-      refine ⟨h1, h2, s ++ cs, s ++ d, ?_, .clean_append hs hd, by rw [h4, hval]⟩
+          Unescapes cs d ∧ utf8 val = d ∧ q'.poolsOf = p.poolsOf := by
+      intro q' h1 h2 h3 h4 h5
+      refine ⟨h1, h2, s ++ cs, s ++ d, ?_, .clean_append hs hd, by rw [h4, hval],
+        by rw [h5]; simp [Parser.poolsOf, hstore]⟩
       have := hspan.trans hsp
       rw [h3]; simpa using this
     simp only at h
@@ -397,7 +399,7 @@ theorem escaped_string_sound {p q : Parser} {start : Std.Usize} {s : Text} {val 
     · simp only [alloc.string.String.shrink_to_fit, bind_ok, Result.ok.injEq, Prod.mk.injEq,
         core.result.Result.Ok.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
-      exact hres _ hp1.1 hp1.2 rfl rfl
+      exact hres _ hp1.1 hp1.2 rfl rfl (by rw [hq1]; rfl)
     · rename_i hsmall
       have hlen : (utf8 out3).length ≤ Usize.max := by
         simp only [alloc.string.String.len, alloc.string.String.Insts.CoreOpsDerefDerefStr.deref,
@@ -425,7 +427,7 @@ theorem escaped_string_sound {p q : Parser} {start : Std.Usize} {s : Text} {val 
       simp only [massert, List.take_nil] at hk2
       rw [if_pos (by rfl), bind_ok, Result.ok.injEq] at hk2
       subst hk2
-      exact hres _ rfl ⟨⟨_, _, rfl⟩, hc, ht, hk⟩ rfl rfl
+      exact hres _ rfl ⟨⟨_, _, rfl⟩, hc, ht, hk⟩ rfl rfl rfl
 
 /-- What a string read answers, as octets. -/
 def cowText : alloc.borrow.Cow Str String → Text
@@ -438,18 +440,19 @@ theorem text_string_sound {p q : Parser} {cow r} (fits : Fits p.src) (hv : utf8.
     (hp : p.Plain) (hq : scan.rest p.src p.pos = 0x22#u8 :: r)
     (h : Parser.text_string p = ok (.Ok cow, q)) :
     q.src = p.src ∧ q.Plain ∧ ∃ cs d, Span p.src p.pos (0x22#u8 :: (cs ++ [0x22#u8])) q.pos ∧
-      Unescapes cs d ∧ cowText cow = d ∧ ∀ t, cow = .Borrowed t → utf8.Valid t.val := by
+      Unescapes cs d ∧ cowText cow = d ∧ (∀ t, cow = .Borrowed t → utf8.Valid t.val) ∧
+      q.poolsOf = p.poolsOf := by
   obtain ⟨start, s, j, hsj, hst, hc, hstop, hcase⟩ := text_string_ok fits hv hq h
   have hs1 : Span p.src p.pos [0x22#u8] start := span_one hq hst
   rcases hcase with ⟨t, rfl, htv, htu, hspan, hq'⟩ | ⟨-, val, rfl, he⟩
   · rw [hq']
     obtain ⟨-, hd⟩ := clean_unescapes hc
-    exact ⟨rfl, hp, s, s, hspan, hd, htv, fun t' ht' => by cases ht'; rw [← htv] at htu; exact htu⟩
+    exact ⟨rfl, hp, s, s, hspan, hd, htv, (fun t' ht' => by cases ht'; rw [← htv] at htu; exact htu), rfl⟩
   · have hi : p.pos.val < p.src.val.length := lt_of_rest hq
     have hstv := valid_past hv hs1 (by simp) (by simp)
-    obtain ⟨h1, h2, cs, d, hsp, hd, hval⟩ := escaped_string_sound (p := { p with pos := j }) fits hv
-      hp hstv hsj hc (hsj.le (by omega)) hstop he
-    refine ⟨h1, h2, cs, d, ?_, hd, hval, fun t ht => by cases ht⟩
+    obtain ⟨h1, h2, cs, d, hsp, hd, hval, hpools⟩ := escaped_string_sound (p := { p with pos := j })
+      fits hv hp hstv hsj hc (hsj.le (by omega)) hstop he
+    refine ⟨h1, h2, cs, d, ?_, hd, hval, (fun t ht => by cases ht), hpools⟩
     have := hs1.trans hsp
     simpa using this
 
