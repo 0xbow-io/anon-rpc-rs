@@ -183,14 +183,16 @@ refuses the stream, resets it, times out or ends a body short of its
 `content-length`, is tried again. Once every gateway has had its turn,
 the driver waits as Arti's `RetryDelay` does, from `RETRY_DELAY_MS_MIN`
 (1 s) up to three times the last wait, then tries the gateways that only
-failed in transit again. The second round always runs, so a short outage
-at start costs one round however long the first took. No later round
-starts past `GATEWAY_RETRY_MS_MAX` (15 s) after the first such failure,
-and no start runs more than `GATEWAY_ROUNDS_MAX` (16) rounds,
-`request_max_retries` for an Arti circuit. Then the start fails with
-`network-error`, "no gateway could bootstrap Tor". A gateway whose
-stream never opens fails after the worker's 15 s open limit, so one such
-gateway is reported after two rounds, about 31 to 33 s from the start.
+failed in transit again. The metadata and the archive each get a second
+round however late their first failure comes, so a short outage costs one
+round, and a gateway that answers again after one can still drop its first
+archive. No other round starts past `GATEWAY_RETRY_MS_MAX` (15 s) after
+the first such failure, and no start runs more than `GATEWAY_ROUNDS_MAX`
+(16) rounds, `request_max_retries` for an Arti circuit. Then the start
+fails with `network-error`, "no gateway could bootstrap Tor". A gateway
+whose stream never opens fails after the worker's 15 s open limit, so
+one such gateway is reported after two rounds, about 31 to 33 s from the
+start.
 Arti's `request_timeout` of 60 s gave five rounds, about 85 s. A retry fetches the
 archive again from its start. A metadata exchange has
 `METADATA_TIMEOUT_MS` (30 s) and an archive download

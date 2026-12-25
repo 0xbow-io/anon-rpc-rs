@@ -221,6 +221,13 @@ impl Exchange {
         }
     }
 
+    fn route(&self) -> Route {
+        match self {
+            Self::Opening(opening) => opening.route,
+            Self::Open(open) => open.reading.route(),
+        }
+    }
+
     fn deadline_ms(&self) -> u64 {
         match self {
             Self::Opening(opening) => opening.deadline_ms,
@@ -243,12 +250,33 @@ struct Backoff {
     at_ms: u64,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct RouteSet {
+    metadata: bool,
+    archive: bool,
+}
+
+impl RouteSet {
+    fn insert(&mut self, route: Route) {
+        match route {
+            Route::Metadata => self.metadata = true,
+            Route::Archive => self.archive = true,
+        }
+    }
+
+    fn within(self, other: Self) -> bool {
+        (!self.metadata || other.metadata) && (!self.archive || other.archive)
+    }
+}
+
 #[derive(Debug, Default)]
 struct Retry {
     rounds: usize,
     delay_ms_last: u64,
     first_failure_ms: Option<u64>,
     terminal: u32,
+    failed: RouteSet,
+    retried: RouteSet,
 }
 
 impl Retry {
@@ -855,7 +883,7 @@ impl Driver {
             .map_err(Abandoned::Exchange)
             .and_then(|response| self.finished(first, tried, route, response));
         if let Err(abandoned) = outcome {
-            self.next_gateway(first, tried, abandoned);
+            self.next_gateway(first, tried, route, abandoned);
         }
     }
 
@@ -926,20 +954,21 @@ impl Driver {
         if probe.exchange.stream() != stream {
             return;
         }
-        let (first, tried) = (probe.first, probe.tried);
+        let (first, tried, route) = (probe.first, probe.tried, probe.exchange.route());
         let elapsed_ms = self.now_ms - probe.started_ms;
         self.push(Action::Close { stream });
         let text = format!("the exchange ended after {elapsed_ms} ms");
         self.log(Level::Debug, "gateway", text);
-        self.next_gateway(first, tried, abandoned);
+        self.next_gateway(first, tried, route, abandoned);
     }
 
-    fn next_gateway(&mut self, first: u16, tried: u16, abandoned: Abandoned) {
+    fn next_gateway(&mut self, first: u16, tried: u16, route: Route, abandoned: Abandoned) {
         let gateway = self.gateway_index(first, tried);
         let text = format!("gateway {gateway} abandoned: {abandoned:?}");
         self.log(Level::Warn, "gateway", text);
         if abandoned.in_transit() {
             self.retry.first_failure_ms.get_or_insert(self.now_ms);
+            self.retry.failed.insert(route);
         } else {
             self.retry.terminal |= 1 << gateway;
         }
@@ -981,9 +1010,13 @@ impl Driver {
         let high_ms = (low_ms + 1).max(self.retry.delay_ms_last.saturating_mul(RETRY_DELAY_GROWTH));
         let delay_ms = low_ms + self.drbg.below(high_ms - low_ms).ok()?;
         let late = self.now_ms.saturating_add(delay_ms) > first_failure_ms + GATEWAY_RETRY_MS_MAX;
-        if late && (self.retry.rounds > 0 || sim_canary!("wasm-gateway-second-round-late")) {
+        let settled = self.retry.failed.within(self.retry.retried)
+            || sim_canary!("wasm-gateway-second-round-late")
+            || (self.retry.rounds > 0 && sim_canary!("wasm-gateway-archive-round-late"));
+        if late && settled {
             return None;
         }
+        self.retry.retried = self.retry.failed;
         self.retry.delay_ms_last = delay_ms;
         self.retry.rounds += 1;
         Some(delay_ms)
@@ -1024,7 +1057,14 @@ impl Driver {
                 };
                 self.hand_over(directory, kept, source);
             }
-            Err(error) => self.next_gateway(step.first, step.tried, Abandoned::Directory(error)),
+            Err(error) => {
+                self.next_gateway(
+                    step.first,
+                    step.tried,
+                    Route::Archive,
+                    Abandoned::Directory(error),
+                );
+            }
         }
     }
 
@@ -1132,7 +1172,7 @@ impl Driver {
             }
             Source::Gateway { first, tried } => {
                 self.log(Level::Warn, "directory", reason);
-                self.next_gateway(first, tried, Abandoned::Rejected);
+                self.next_gateway(first, tried, Route::Archive, Abandoned::Rejected);
             }
         }
     }

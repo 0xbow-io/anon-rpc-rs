@@ -159,6 +159,10 @@ pub const CANARIES: &[Canary] = &[
         name: "wasm-gateway-second-round-late",
         sentence: "A start whose first round of gateways outlasts the retry window never asks them a second time.",
     },
+    Canary {
+        name: "wasm-gateway-archive-round-late",
+        sentence: "A gateway that answers after a failed round and then drops its first archive past the retry window is never asked for it again.",
+    },
 ];
 
 pub const PEER_CANARIES: &[Canary] = &[
