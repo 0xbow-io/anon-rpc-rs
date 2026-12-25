@@ -142,8 +142,14 @@ impl<S: Tls> Chans<S> {
         self.map.remove(&conn)
     }
 
-    pub(crate) fn ids(&self) -> Vec<ConnId> {
-        self.map.keys().copied().collect()
+    pub(crate) fn ids(&self) -> ([ConnId; CHANNELS_MAX], usize) {
+        let mut ids = [ConnId(0); CHANNELS_MAX];
+        let mut len = 0;
+        for (slot, id) in ids.iter_mut().zip(self.map.keys()) {
+            *slot = *id;
+            len += 1;
+        }
+        (ids, len)
     }
 }
 
@@ -371,7 +377,8 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn flush_all(&mut self) {
-        for conn in self.chans.ids() {
+        let (ids, len) = self.chans.ids();
+        for &conn in ids.iter().take(len) {
             self.flush_conn(conn);
         }
     }

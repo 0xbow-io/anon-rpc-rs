@@ -355,6 +355,13 @@ while let Some(output) = client.poll_output() {
   Bytes that arrived before then and are read later are clamped to what
   `paced` counted, so a `SENDME` or `XON` can go out early but never
   past what the exit allows.
+- An `Input::Read` that frees no `SENDME`, `XON` or `XOFF` returns
+  before the round that runs deferred work, flushes the channels and
+  sets the wake time, because it changed nothing that round reads. A
+  native caller reports a read for each chunk that enters a stream's
+  queue, so under congestion control most reads take this path. The
+  round lists its channels in a fixed array of `CHANNELS_MAX` ids, so
+  an input allocates nothing it doesn't send.
 - The simulator's exit holds cells per stream, as C tor does: a stream
   whose window is closed or that got an `XOFF` holds only its own
   cells. Some seeds read one 1 MB stream slowly, pacing it at open or

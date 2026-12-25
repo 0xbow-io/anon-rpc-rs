@@ -139,7 +139,8 @@ impl<T: Transport> Client<T> {
         if !waiting {
             return;
         }
-        for conn in self.chans.ids() {
+        let (ids, len) = self.chans.ids();
+        for &conn in ids.iter().take(len) {
             self.flush_conn(conn);
             let Some(padding) = self.chans.get_mut(conn).map(|chan| chan.padding) else {
                 continue;

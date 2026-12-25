@@ -464,6 +464,26 @@ impl<T: Transport> Client<T> {
     }
 
     pub fn handle(&mut self, input: Input<'_>) {
+        if let Input::Read { stream, bytes } = input {
+            if !self.read(stream, bytes) {
+                return;
+            }
+        } else {
+            self.take(input);
+        }
+        // Bound: a round that leaves work behind removed a channel in its flush.
+        for _ in 0..=chan::CHANNELS_MAX {
+            self.run_work();
+            self.flush_all();
+            if self.work.is_empty() {
+                break;
+            }
+        }
+        assert!(self.work.is_empty());
+        self.settle();
+    }
+
+    fn take(&mut self, input: Input<'_>) {
         match input {
             Input::Tick { now } => self.tick(now),
             Input::Connected { conn } => self.on_connected(conn),
@@ -481,18 +501,10 @@ impl<T: Transport> Client<T> {
             Input::Shutdown { stream } => self.shutdown(stream),
             Input::Release { stream } => self.release(stream),
             Input::Pace { stream } => self.pace(stream),
-            Input::Read { stream, bytes } => self.read(stream, bytes),
-        }
-        // Bound: a round that leaves work behind removed a channel in its flush.
-        for _ in 0..=chan::CHANNELS_MAX {
-            self.run_work();
-            self.flush_all();
-            if self.work.is_empty() {
-                break;
+            Input::Read { stream, bytes } => {
+                self.read(stream, bytes);
             }
         }
-        assert!(self.work.is_empty());
-        self.settle();
     }
 
     fn defer(&mut self, work: Work) {
