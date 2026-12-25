@@ -424,16 +424,7 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                     .iter()
                     .find(|&&seed| torn_append_fails(seed))
             })
-            .or_else(|| {
-                SLOW_CLOCK_SEEDS
-                    .iter()
-                    .find(|&&seed| slow_clock_fails(seed))
-            })
-            .or_else(|| {
-                LYING_CLOCK_SEEDS
-                    .iter()
-                    .find(|&&seed| lying_clock_fails(seed))
-            })
+            .or_else(clock_checks_catch)
             .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)))
             .or_else(|| {
                 SLOWER_SEEDS
@@ -458,6 +449,17 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
         uncaught.is_empty(),
         "no committed seed catches {uncaught:?}"
     );
+}
+
+fn clock_checks_catch() -> Option<&'static u64> {
+    SLOW_CLOCK_SEEDS
+        .iter()
+        .find(|&&seed| slow_clock_fails(seed))
+        .or_else(|| {
+            LYING_CLOCK_SEEDS
+                .iter()
+                .find(|&&seed| lying_clock_fails(seed))
+        })
 }
 
 fn stream_checks_catch() -> Option<&'static u64> {
