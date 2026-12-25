@@ -5,7 +5,9 @@ pub trait Encode {
     fn encode(&self, writer: &mut Writer);
 
     fn encode_value(&self) -> crate::Value {
-        crate::value_from_text(self)
+        let mut writer = Writer::recording();
+        self.encode(&mut writer);
+        writer.into_value()
     }
 }
 
@@ -220,7 +222,7 @@ impl Writer {
         self.out.push_str(short_escape(escape));
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.out.push('\\');
+            self.out.push(char::from(BS));
             self.out.push(char::from(escape));
         }
     }

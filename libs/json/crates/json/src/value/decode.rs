@@ -4,20 +4,19 @@ use super::{Value, number_value};
 use crate::error::{Error, Result, Syntax};
 use crate::map::{Map, SMALL_MAX};
 use crate::number::Num;
-use crate::read::{Parser, SkipKey, Text};
+use crate::read::{Parser, SkipKey};
 use crate::stack::{Stack, WALK_INLINE};
-use crate::tree::Tree;
 
-enum Building<'a> {
+enum Building {
     Array {
         first: bool,
         start: usize,
     },
     Object {
         first: bool,
-        skip: SkipKey<'a>,
+        skips: bool,
         skipped: bool,
-        key: Option<Cow<'a, str>>,
+        key: Option<String>,
         slot: usize,
         start: usize,
         large: Option<Box<Map<String, Value>>>,
@@ -45,11 +44,23 @@ impl Pools {
 
     fn slot(&self, start: usize, large: Option<&Map<String, Value>>, key: &str) -> Option<usize> {
         match large {
-            Some(map) => (!map.contains_key(key)).then_some(0),
+            Some(object) => (!object.contains_key(key)).then_some(0),
             None => {
                 crate::map::search_key(self.entries.get(start..).unwrap_or_default(), key).err()
             }
         }
+    }
+
+    fn restore(&mut self, (entries, values): (usize, usize), closed: bool) {
+        if closed {
+            assert_eq!(
+                (self.entries.len(), self.values.len()),
+                (entries, values),
+                "a closed value left members on the scratch stack"
+            );
+        }
+        self.entries.truncate(entries);
+        self.values.truncate(values);
     }
 
     fn insert(
@@ -57,17 +68,17 @@ impl Pools {
         (start, slot): (usize, usize),
         large: &mut Option<Box<Map<String, Value>>>,
         key: String,
-        value: Value,
+        item: Value,
     ) {
         assert!(
             start <= self.entries.len(),
             "an object's entries below its start"
         );
         if large.is_none() && self.entries.len() - start == SMALL_MAX {
-            *large = Some(Box::new(self.entries.drain(start..).collect()));
+            *large = Some(Box::new(Map::from_sorted(self.entries.split_off(start))));
         }
-        if let Some(map) = large {
-            let replaced = map.insert(key, value);
+        if let Some(object) = large {
+            let replaced = object.insert(key, item);
             assert!(replaced.is_none(), "an object took a repeated key");
             return;
         }
@@ -82,13 +93,13 @@ impl Pools {
             Err(slot),
             "an entry's place moved while its value was read"
         );
-        self.entries.insert(start + slot, (key, value));
+        self.entries.insert(start + slot, (key, item));
     }
 }
 
-enum Start<'a> {
+enum Start {
     Scalar(Value),
-    Open(Building<'a>),
+    Open(Building),
 }
 
 pub(crate) fn decode_value(parser: &mut Parser<'_>) -> Result<Value> {
@@ -99,94 +110,85 @@ pub(crate) fn decode_written(text: &str, floats: &[(usize, f64)]) -> Value {
     let mut parser = Parser::new(text);
     let mut floats = floats;
     match decode_floats(&mut parser, &mut floats) {
-        Ok(value) => {
+        Ok(item) => {
             assert!(floats.is_empty(), "a written float the value left out");
-            value
+            item
         }
         Err(_) => Value::Null,
     }
 }
 
 fn decode_floats(parser: &mut Parser<'_>, floats: &mut &[(usize, f64)]) -> Result<Value> {
-    let Some(mut text) = parser.text() else {
-        return Ok(parser.tree().map_or(Value::Null, Tree::take_value));
-    };
-    let parser = &mut text;
+    if let Some(walked) = parser.tree() {
+        return Ok(walked.take_value());
+    }
+    let skip = parser.skip_key;
     let frame = match start(parser, floats)? {
-        Start::Scalar(value) => return Ok(value),
+        Start::Scalar(item) => return Ok(item),
         Start::Open(frame) => frame,
     };
     let base = parser.open_depth() - 1;
-    let members = (parser.pools()?.entries.len(), parser.pools()?.values.len());
-    let mut stack = Stack::<_, WALK_INLINE>::default();
-    stack.push(frame);
-    let built = build(parser, &mut stack, base, floats);
-    let pools = parser.pools()?;
-    if built.is_ok() {
-        assert_eq!(
-            (pools.entries.len(), pools.values.len()),
-            members,
-            "a closed value left members on the scratch stack"
-        );
-    }
-    pools.entries.truncate(members.0);
-    pools.values.truncate(members.1);
+    let members = pool_lens(parser)?;
+    let mut frames = Stack::<_, WALK_INLINE>::default();
+    frames.push(frame);
+    let built = build(parser, &mut frames, (base, skip), floats);
+    restore(parser, members, built.is_ok())?;
     match built {
-        Ok(value) => Ok(value),
-        Err(error) => Err(unwind(parser, &mut stack, error)),
+        Ok(item) => Ok(item),
+        Err(fault) => Err(unwind(parser, &mut frames, fault)),
     }
 }
 
-fn start<'a>(parser: &mut Text<'_, 'a>, floats: &mut &[(usize, f64)]) -> Result<Start<'a>> {
-    Ok(Start::Scalar(match parser.peek() {
+fn start(parser: &mut Parser<'_>, floats: &mut &[(usize, f64)]) -> Result<Start> {
+    Ok(Start::Scalar(match parser.text_peek() {
         None => return Err(parser.eof_value()),
         Some(b'n') => {
-            parser.eat();
-            parser.ident(b"ull")?;
+            parser.text_eat();
+            parser.text_ident(b"ull")?;
             Value::Null
         }
         Some(b't') => {
-            parser.eat();
-            parser.ident(b"rue")?;
+            parser.text_eat();
+            parser.text_ident(b"rue")?;
             Value::Bool(true)
         }
         Some(b'f') => {
-            parser.eat();
-            parser.ident(b"alse")?;
+            parser.text_eat();
+            parser.text_ident(b"alse")?;
             Value::Bool(false)
         }
         Some(b'-' | b'0'..=b'9') => {
             let at = parser.position();
-            let read = parser.number()?;
-            Value::Number(number_value(match floats.split_first() {
-                Some((&(written, float), rest)) if written == at => {
-                    assert!(
-                        matches!(read, Num::F64(_)),
-                        "a written float read as an integer"
-                    );
-                    *floats = rest;
-                    Num::F64(float)
-                }
-                _ => read,
-            }))
+            let mut read = parser.text_number()?;
+            if let Some(&(written, float)) = floats.first()
+                && written == at
+            {
+                assert!(
+                    matches!(read, Num::F64(_)),
+                    "a written float read as an integer"
+                );
+                *floats = floats.get(1..).unwrap_or_default();
+                read = Num::F64(float);
+            }
+            Value::Number(number_value(read))
         }
-        Some(b'"') => Value::String(parser.string()?.into_owned()),
+        Some(b'"') => Value::String(parser.text_string()?.into_owned()),
         Some(b'[') => {
-            parser.enter()?;
+            parser.text_enter()?;
             return Ok(Start::Open(Building::Array {
                 first: true,
-                start: parser.pools()?.values.len(),
+                start: pool_lens(parser)?.1,
             }));
         }
         Some(b'{') => {
-            parser.enter()?;
+            parser.text_enter()?;
             return Ok(Start::Open(Building::Object {
                 first: true,
-                skip: parser.take_skip(),
+                skips: !parser.take_skip().is_none(),
                 skipped: false,
                 key: None,
                 slot: 0,
-                start: parser.pools()?.entries.len(),
+                start: pool_lens(parser)?.0,
                 large: None,
             }));
         }
@@ -194,24 +196,24 @@ fn start<'a>(parser: &mut Text<'_, 'a>, floats: &mut &[(usize, f64)]) -> Result<
     }))
 }
 
-fn build<'a>(
-    parser: &mut Text<'_, 'a>,
-    stack: &mut Stack<Building<'a>, WALK_INLINE>,
-    base: u16,
+fn build(
+    parser: &mut Parser<'_>,
+    frames: &mut Stack<Building, WALK_INLINE>,
+    (base, skip): (u16, SkipKey<'_>),
     floats: &mut &[(usize, f64)],
 ) -> Result<Value> {
     // Bound: each pass reads text, as asserted below, so the text bounds the walk.
     loop {
         let before = parser.position();
         assert!(
-            stack.depth() > 0,
+            frames.depth() > 0,
             "the outermost container closed without returning"
         );
-        let more = match stack.last_mut() {
-            Some(Building::Array { first, .. }) => parser.next_element(first)?,
+        let more = match frames.last_mut() {
+            Some(Building::Array { first, .. }) => parser.text_next_element(first)?,
             Some(Building::Object {
                 first,
-                skip,
+                skips,
                 skipped,
                 key,
                 slot,
@@ -222,12 +224,13 @@ fn build<'a>(
                     key.is_none(),
                     "an object read a key before the last one's value"
                 );
-                *key = next_member(parser, first, *skip, skipped)?;
-                if let Some(named) = key.as_deref() {
-                    match parser.pools()?.slot(*start, large.as_deref(), named) {
+                let skip = if *skips { skip } else { SkipKey::None };
+                if let Some(named) = next_member(parser, first, skip, skipped)? {
+                    match slot_of(parser, *start, large.as_deref(), &named)? {
                         Some(place) => *slot = place,
-                        None => return Err(Error::duplicate_field(named)),
+                        None => return Err(Error::duplicate_field(&named)),
                     }
+                    *key = Some(named.into_owned());
                 }
                 key.is_some()
             }
@@ -235,54 +238,97 @@ fn build<'a>(
         };
         if more {
             match start(parser, floats)? {
-                Start::Scalar(value) => attach(stack, parser.pools()?, value),
-                Start::Open(frame) => stack.push(frame),
+                Start::Scalar(item) => attach(frames, parser, item)?,
+                Start::Open(frame) => frames.push(frame),
             }
         } else {
-            let frame = stack.pop();
-            let outermost = stack.depth() == 0;
-            let value = match frame {
+            let frame = frames.pop();
+            let outermost = frames.depth() == 0;
+            let item = match frame {
                 Some(Building::Array { start, .. }) => {
-                    parser.end_array()?;
-                    close_array(parser.pools()?, start, outermost)
+                    parser.text_end_array()?;
+                    close_array(parser, start, outermost)?
                 }
                 Some(Building::Object { start, large, .. }) => {
-                    parser.end_object()?;
-                    close_object(parser.pools()?, start, large, outermost)
+                    parser.text_end_object()?;
+                    close_object(parser, start, large, outermost)?
                 }
                 None => return Err(Error::custom("a value walk ran out of frames")),
             };
             if outermost {
                 assert_eq!(base, parser.open_depth());
-                return Ok(value);
+                return Ok(item);
             }
-            attach(stack, parser.pools()?, value);
+            attach(frames, parser, item)?;
         }
         assert!(parser.position() > before, "a build pass read no text");
-        assert_eq!(base + stack.depth(), parser.open_depth());
+        assert_eq!(base + frames.depth(), parser.open_depth());
     }
 }
 
 fn next_member<'a>(
-    parser: &mut Text<'_, 'a>,
+    parser: &mut Parser<'a>,
     first: &mut bool,
     skip: SkipKey<'_>,
     skipped: &mut bool,
 ) -> Result<Option<Cow<'a, str>>> {
     // Bound: each pass reads one member of the input, which holds finitely many.
-    while let Some(key) = parser.next_key(first)? {
+    while let Some(key) = parser.text_next_key(first)? {
         if !skip.is_none() && skip.pass(parser, &key, skipped)? {
             continue;
         }
-        parser.colon()?;
+        parser.text_colon()?;
         return Ok(Some(key));
     }
     Ok(None)
 }
 
-fn attach(stack: &mut Stack<Building<'_>, WALK_INLINE>, pools: &mut Pools, value: Value) {
-    match stack.last_mut() {
-        Some(Building::Array { .. }) => pools.values.push(value),
+fn pool_lens(parser: &mut Parser<'_>) -> Result<(usize, usize)> {
+    match parser.pools() {
+        Ok(pools) => Ok((pools.entries.len(), pools.values.len())),
+        Err(error) => Err(error),
+    }
+}
+
+fn restore(parser: &mut Parser<'_>, members: (usize, usize), closed: bool) -> Result<()> {
+    match parser.pools() {
+        Ok(pools) => {
+            pools.restore(members, closed);
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn slot_of(
+    parser: &mut Parser<'_>,
+    start: usize,
+    large: Option<&Map<String, Value>>,
+    key: &str,
+) -> Result<Option<usize>> {
+    match parser.pools() {
+        Ok(pools) => Ok(pools.slot(start, large, key)),
+        Err(error) => Err(error),
+    }
+}
+
+fn attach(
+    frames: &mut Stack<Building, WALK_INLINE>,
+    parser: &mut Parser<'_>,
+    item: Value,
+) -> Result<()> {
+    match parser.pools() {
+        Ok(pools) => {
+            attach_to(frames, pools, item);
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn attach_to(frames: &mut Stack<Building, WALK_INLINE>, pools: &mut Pools, item: Value) {
+    match frames.last_mut() {
+        Some(Building::Array { .. }) => pools.values.push(item),
         Some(Building::Object {
             key,
             slot,
@@ -293,10 +339,10 @@ fn attach(stack: &mut Stack<Building<'_>, WALK_INLINE>, pools: &mut Pools, value
             let key = key.take();
             assert!(key.is_some(), "an object's value was read before its key");
             if let Some(key) = key {
-                pools.insert((*start, *slot), large, key.into_owned(), value);
+                pools.insert((*start, *slot), large, key, item);
             }
         }
-        None => assert!(stack.depth() > 0, "a value was read outside a container"),
+        None => assert!(frames.depth() > 0, "a value was read outside a container"),
     }
 }
 
@@ -304,7 +350,14 @@ fn takes_stack(outermost: bool, start: usize, len: usize, capacity: usize) -> bo
     outermost && start == 0 && capacity <= len.saturating_mul(2).max(4)
 }
 
-fn close_array(pools: &mut Pools, start: usize, outermost: bool) -> Value {
+fn close_array(parser: &mut Parser<'_>, start: usize, outermost: bool) -> Result<Value> {
+    match parser.pools() {
+        Ok(pools) => Ok(close_array_in(pools, start, outermost)),
+        Err(error) => Err(error),
+    }
+}
+
+fn close_array_in(pools: &mut Pools, start: usize, outermost: bool) -> Value {
     assert!(
         start <= pools.values.len(),
         "an array's elements below its start"
@@ -317,13 +370,25 @@ fn close_array(pools: &mut Pools, start: usize, outermost: bool) -> Value {
 }
 
 fn close_object(
+    parser: &mut Parser<'_>,
+    start: usize,
+    large: Option<Box<Map<String, Value>>>,
+    outermost: bool,
+) -> Result<Value> {
+    match parser.pools() {
+        Ok(pools) => Ok(close_object_in(pools, start, large, outermost)),
+        Err(error) => Err(error),
+    }
+}
+
+fn close_object_in(
     pools: &mut Pools,
     start: usize,
     large: Option<Box<Map<String, Value>>>,
     outermost: bool,
 ) -> Value {
-    if let Some(map) = large {
-        return Value::Object(*map);
+    if let Some(object) = large {
+        return Value::Object(*object);
     }
     assert!(
         start <= pools.entries.len(),
@@ -339,15 +404,15 @@ fn close_object(
 #[cold]
 fn unwind(
     parser: &mut Parser<'_>,
-    stack: &mut Stack<Building<'_>, WALK_INLINE>,
-    mut error: Error,
+    frames: &mut Stack<Building, WALK_INLINE>,
+    mut fault: Error,
 ) -> Error {
     // Bound: each pass pops a frame, of at most `DEPTH_MAX`.
-    while let Some(frame) = stack.pop() {
-        error = match frame {
-            Building::Array { .. } => parser.failed_in_array(error),
-            Building::Object { .. } => parser.failed_in_object(error),
+    while let Some(frame) = frames.pop() {
+        fault = match frame {
+            Building::Array { .. } => parser.failed_in_array(fault),
+            Building::Object { .. } => parser.failed_in_object(fault),
         };
     }
-    error
+    fault
 }

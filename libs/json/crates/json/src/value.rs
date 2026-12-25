@@ -673,14 +673,14 @@ impl PartialEq<Value> for String {
     }
 }
 
-pub(crate) fn number_value(number: Num) -> Number {
-    if let Num::F64(value) = number {
+pub(crate) fn number_value(parsed: Num) -> Number {
+    if let Num::F64(value) = parsed {
         assert!(
             value.is_finite(),
             "the parser read a float that is not finite"
         );
     }
-    Number::from(number)
+    Number::from(parsed)
 }
 
 impl Decode for Value {
@@ -722,10 +722,19 @@ impl Encode for Value {
     fn encode(&self, writer: &mut Writer) {
         match self {
             Self::Null => writer.null(),
-            Self::Bool(value) => writer.bool(*value),
+            Self::Bool(item) => writer.bool(*item),
             Self::Number(number) => writer.number(number),
             Self::String(text) => writer.str(text),
-            Self::Array(values) => values.encode(writer),
+            Self::Array(values) => {
+                let values = values.as_slice();
+                writer.begin_array();
+                let mut first = true;
+                for item in values {
+                    writer.element(&mut first);
+                    item.encode(writer);
+                }
+                writer.end_array();
+            }
             Self::Object(map) => map.encode(writer),
         }
     }
@@ -740,14 +749,14 @@ impl Encode for Map<String, Value> {
         writer.begin_object();
         let mut first = true;
         if let Some(entries) = self.as_small() {
-            for (key, value) in entries {
+            for (key, item) in entries {
                 writer.key(&mut first, key);
-                value.encode(writer);
+                item.encode(writer);
             }
         } else {
-            for (key, value) in self {
+            for (key, item) in self {
                 writer.key(&mut first, key);
-                value.encode(writer);
+                item.encode(writer);
             }
         }
         writer.end_object();

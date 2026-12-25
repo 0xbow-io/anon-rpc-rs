@@ -191,12 +191,6 @@ pub fn encode_value<T: Encode + ?Sized>(value: &T) -> Value {
     value.encode_value()
 }
 
-fn value_from_text<T: Encode + ?Sized>(value: &T) -> Value {
-    let mut writer = Writer::recording();
-    value.encode(&mut writer);
-    writer.into_value()
-}
-
 #[doc(hidden)]
 #[must_use]
 pub fn encoded_with(write: impl FnOnce(&mut Writer)) -> Value {

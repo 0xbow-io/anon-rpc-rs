@@ -1011,8 +1011,8 @@ fn tail_hit(src: &[u8], start: usize, quoted: usize, first: u64) -> bool {
         return false;
     }
     let mut word = [0_u8; 8];
-    for (slot, byte) in word.iter_mut().zip(tail) {
-        *slot = *byte;
+    if let Some(head) = word.get_mut(..tail.len()) {
+        head.copy_from_slice(tail);
     }
     u64::from_le_bytes(word) & (u64::MAX >> (64 - 8 * quoted)) == first
 }
@@ -1074,7 +1074,8 @@ fn quoted_bytes(table: StructTable<'_>, index: usize, field: &KeyField) -> Optio
     let quoted = usize::from(field.len);
     let [first, last] = field.words;
     if quoted <= 8 {
-        return first.get(..quoted).map(<[u8]>::to_vec);
+        let bytes = first.get(..quoted)?;
+        return Some(bytes.to_vec());
     }
     if quoted <= 16 {
         let mut bytes = first.to_vec();
@@ -1085,7 +1086,9 @@ fn quoted_bytes(table: StructTable<'_>, index: usize, field: &KeyField) -> Optio
         return None;
     }
     let name = table.key(index)?;
-    Some(name.bytes().chain(std::iter::once(b'"')).collect())
+    let mut bytes = name.as_bytes().to_vec();
+    bytes.push(b'"');
+    Some(bytes)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1116,58 +1119,13 @@ impl<'a> std::ops::DerefMut for Text<'_, 'a> {
 
 impl<'a> Text<'_, 'a> {
     #[inline]
-    pub(crate) fn eat(&mut self) {
-        self.0.text_eat();
-    }
-
-    #[inline]
     pub(crate) fn peek(&mut self) -> Option<u8> {
         self.0.text_peek()
     }
 
     #[inline]
-    pub(crate) fn ident(&mut self, rest: &[u8]) -> Result<()> {
-        self.0.text_ident(rest)
-    }
-
-    #[inline]
-    pub(crate) fn enter(&mut self) -> Result<()> {
-        self.0.text_enter()
-    }
-
-    #[inline]
     pub(crate) fn string(&mut self) -> Result<Cow<'a, str>> {
         self.0.text_string()
-    }
-
-    #[inline]
-    pub(crate) fn number(&mut self) -> Result<Num> {
-        self.0.text_number()
-    }
-
-    #[inline]
-    pub(crate) fn next_key(&mut self, first: &mut bool) -> Result<Option<Cow<'a, str>>> {
-        self.0.text_next_key(first)
-    }
-
-    #[inline]
-    pub(crate) fn colon(&mut self) -> Result<()> {
-        self.0.text_colon()
-    }
-
-    #[inline]
-    pub(crate) fn end_object(&mut self) -> Result<()> {
-        self.0.text_end_object()
-    }
-
-    #[inline]
-    pub(crate) fn next_element(&mut self, first: &mut bool) -> Result<bool> {
-        self.0.text_next_element(first)
-    }
-
-    #[inline]
-    pub(crate) fn end_array(&mut self) -> Result<()> {
-        self.0.text_end_array()
     }
 }
 

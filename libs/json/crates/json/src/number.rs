@@ -230,7 +230,10 @@ impl Num {
 
 #[inline]
 fn push_digits(out: &mut String, digits: &[u8]) {
-    out.extend(digits.iter().map(|digit| char::from(digit & 0x7F)));
+    out.reserve(digits.len());
+    for digit in digits {
+        out.push(char::from(digit & 0x7F));
+    }
 }
 
 pub(crate) fn write_u64(out: &mut String, value: u64) {

@@ -159,7 +159,7 @@ impl Map<String, Value> {
     {
         match &self.repr {
             Repr::Small(entries) => find(entries, key).is_some(),
-            Repr::Large(map) => map.contains_key(key),
+            Repr::Large(large) => large.contains_key(key),
         }
     }
 
@@ -189,19 +189,20 @@ impl Map<String, Value> {
         }
     }
 
-    pub fn insert(&mut self, key: String, value: Value) -> Option<Value> {
+    pub fn insert(&mut self, key: String, item: Value) -> Option<Value> {
         let index = match &mut self.repr {
-            Repr::Large(map) => return map.insert(key, value),
+            Repr::Large(large) => return large.insert(key, item),
             Repr::Small(entries) => match search(entries, key.as_str()) {
                 Ok(index) => {
-                    return entries
-                        .get_mut(index)
-                        .map(|(_, slot)| std::mem::replace(slot, value));
+                    if let Some((_, slot)) = entries.get_mut(index) {
+                        return Some(std::mem::replace(slot, item));
+                    }
+                    return None;
                 }
                 Err(index) => index,
             },
         };
-        insert_new(&mut self.repr, index, key, value);
+        insert_new(&mut self.repr, index, key, item);
         None
     }
 
@@ -272,7 +273,7 @@ impl Map<String, Value> {
     pub fn iter(&self) -> Iter<'_> {
         Iter(match &self.repr {
             Repr::Small(entries) => Either::Small(entries.iter()),
-            Repr::Large(map) => Either::Large(map.iter()),
+            Repr::Large(large) => Either::Large(large.iter()),
         })
     }
 
@@ -569,13 +570,13 @@ fn insert_new(
     repr: &mut Repr<String, Value>,
     index: usize,
     key: String,
-    value: Value,
+    item: Value,
 ) -> &mut Value {
     if let Repr::Small(entries) = repr
         && entries.len() >= SMALL_MAX
     {
         let entries = std::mem::take(entries);
-        *repr = Repr::Large(Box::new(entries.into_iter().collect()));
+        *repr = Repr::Large(Box::new(BTreeMap::from_iter(entries)));
     }
     match repr {
         Repr::Large(large) => {
@@ -584,11 +585,11 @@ fn insert_new(
                 !large.contains_key(&key),
                 "an insert of a key the map holds"
             );
-            large.entry(key).or_insert(value)
+            large.entry(key).or_insert(item)
         }
         Repr::Small(entries) => {
             assert!(index <= entries.len(), "an insert index past the entries");
-            entries.insert(index, (key, value));
+            entries.insert(index, (key, item));
             #[cfg(feature = "invariant-checks")]
             assert!(
                 entries.is_sorted_by(|(a, _), (b, _)| a < b),
