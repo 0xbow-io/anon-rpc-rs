@@ -881,3 +881,80 @@ fn tls12_answers_hello_request_with_no_renegotiation() {
     s.client.consume_output(s.client.output().len());
     let _ = s.server.process_new_packets();
 }
+
+#[test]
+fn tls12_refuses_a_malformed_authorities_list() {
+    let (e, out) = refusal(&p256_tls12(false), &mut |flight, buf| {
+        if flight == 0 {
+            let done = [14, 0, 0, 0];
+            assert_eq!(buf[buf.len() - 4..], done, "a ServerHelloDone");
+            let request = [13, 0, 0, 10, 1, 64, 0, 2, 4, 3, 0, 2, 0, 5];
+            let at = buf.len();
+            buf.extend_from_slice(&[22, 3, 3, 0, 14]);
+            buf.extend_from_slice(&request);
+            let (last, len) = *records(&buf[..at]).last().expect("a record");
+            let kept = u16::try_from(len - 5 - done.len()).expect("one record");
+            buf.drain(at - done.len()..at);
+            if kept == 0 {
+                buf.drain(last..last + 5);
+            } else {
+                buf[last + 3..last + 5].copy_from_slice(&kept.to_be_bytes());
+            }
+        }
+    });
+    assert_eq!(
+        e,
+        Error::Local(AlertDescription::DecodeError, Reason::Decode)
+    );
+    alert_sent(&out, AlertDescription::DecodeError);
+}
+
+#[test]
+fn tls12_reads_every_record_under_the_read_keys() {
+    let (e, _) = refusal(&p256_tls12(false), &mut |flight, buf| {
+        if flight == 1 {
+            let ccs = [20, 3, 3, 0, 1, 1];
+            assert_eq!(buf[..6], ccs, "a ChangeCipherSpec");
+            buf.splice(6..6, ccs);
+        }
+    });
+    assert_eq!(
+        e,
+        Error::Local(AlertDescription::BadRecordMac, Reason::RecordMac)
+    );
+}
+
+#[test]
+fn tls12_checks_a_record_type_before_its_length() {
+    let (e, out) = refusal(&p256_tls12(false), &mut |flight, buf| {
+        if flight == 1 {
+            buf.splice(0..0, [99, 3, 3, 0x50, 0]);
+        }
+    });
+    let Error::Local(alert, _) = e else {
+        panic!("{e:?} is not a local refusal");
+    };
+    assert_eq!(alert, AlertDescription::UnexpectedMessage);
+    assert!(!out.is_empty(), "a protected alert");
+}
+
+#[test]
+fn tls12_refuses_a_hello_request_with_a_body() {
+    let provider = PROVIDER;
+    let (mut s, r) = session(&provider, &mut |_, _, _| {});
+    r.expect("the handshake completes");
+    let keys = aes128_keys(&s.log.master(), &s.client_random, &s.server_random);
+    let request = seal(
+        &keys.server_key,
+        &keys.server_salt,
+        1,
+        22,
+        &[0, 0, 0, 0, 0, 0, 0, 1],
+        &[0, 0, 0, 1, 0],
+    );
+    let e = feed(&mut s.client, &request, &mut Vec::new()).expect_err("the client refuses");
+    assert_eq!(
+        e,
+        Error::Local(AlertDescription::DecodeError, Reason::Decode)
+    );
+}

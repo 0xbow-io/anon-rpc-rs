@@ -336,7 +336,11 @@ impl<P: PrfProvider> Connection12<P> {
         self.rx.reserve_exact(want);
         self.rx.extend_from_slice(data.get(..n).unwrap_or_default());
         if self.rx.len() >= HEADER_LEN {
-            let len = usize::from(Header::read(&self.rx).len);
+            let h = Header::read(&self.rx);
+            if ContentType::from_code(h.content_type).is_none() {
+                return Err(unexpected_record());
+            }
+            let len = usize::from(h.len);
             let limit = if self.read.is_some() {
                 MAX_CIPHERTEXT
             } else {
@@ -374,10 +378,9 @@ impl<P: PrfProvider> Connection12<P> {
     fn open(&mut self) -> Result<(ContentType, usize, usize), Error> {
         assert!(ecc_field::dit::holds());
         let h = Header::read(&self.rx);
-        let ccs = h.content_type == ContentType::ChangeCipherSpec.code();
         match &mut self.read {
-            Some(r) if !ccs => r.open(&mut self.rx),
-            _ => match ContentType::from_code(h.content_type) {
+            Some(r) => r.open(&mut self.rx),
+            None => match ContentType::from_code(h.content_type) {
                 Some(t) => Ok((t, HEADER_LEN, usize::from(h.len))),
                 None => Err(unexpected_record()),
             },
@@ -567,7 +570,10 @@ impl<P: PrfProvider> Connection12<P> {
                 Ok(next)
             }
             (State12::WaitFinished(s), ht::FINISHED) => hs12::finished(p, s, msg),
-            (State12::Connected(c), ht12::HELLO_REQUEST) if msg.len() == 4 => {
+            (State12::Connected(c), ht12::HELLO_REQUEST) => {
+                if msg.len() != HANDSHAKE_HEADER_LEN {
+                    return Err(Error::decode());
+                }
                 self.send_alert(WARNING, AlertDescription::Unknown(NO_RENEGOTIATION));
                 Ok(State12::Connected(c))
             }
