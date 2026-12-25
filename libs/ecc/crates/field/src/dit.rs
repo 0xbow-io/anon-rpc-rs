@@ -100,7 +100,9 @@ mod dit_state {
         unsafe {
             core::arch::asm!(
                 "mrs {state}, DIT",
+                "tbnz {state}, #24, 2f",
                 "msr DIT, #1",
+                "2:",
                 state = out(reg) state,
                 options(nostack, preserves_flags),
             );
