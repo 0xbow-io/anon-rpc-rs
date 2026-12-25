@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # aes-gcm's Lean development: the Charon and Aeneas extraction of AES (bitsliced and the aarch64
 # instructions), GHASH and POLYVAL (portable and PMULL) and AES-GCM, the x86_64, wasm32, armv7
-# and i686 extractions below, every proof against the specification in libs/aead/lean, and the
-# axiom list, through the workspace's check (lean/harness/check.sh names the pinned stack).
+# and i686 extractions below and the Android aarch64 one of counter mode, every proof against the
+# specification in libs/aead/lean, and the axiom list, through the workspace's check
+# (lean/harness/check.sh names the pinned stack).
 set -euo pipefail
 source "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/lean/harness/check.sh"
 source "$LEAN_HARNESS/shared-types.sh"
@@ -117,7 +118,7 @@ readonly SHARED_OPAQUE=(--opaque aead_ciphers --include aead_ciphers::error
 # them are this extraction's own types, so what uses them is extracted again. The intrinsics are
 # lean/x86-64's models of Intel's pseudocode, and the feature checks stay opaque as on aarch64
 # (AesGcm/X86/FunsExternal.lean).
-readonly EXTRACTIONS=(X86 Wasm32 Armv7 I686)
+readonly EXTRACTIONS=(X86 Wasm32 Armv7 I686 Android)
 readonly X86_TARGET=x86_64-apple-darwin
 readonly X86_NAMESPACE=aes_gcm.x86
 readonly X86_START_FROM=("${START_FROM[@]}")
@@ -246,6 +247,58 @@ readonly I686_START_FROM=("${START_FROM[@]}")
 readonly I686_CHARON_ARGS=("${SHARED_OPAQUE[@]}")
 readonly I686_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
 readonly I686_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
+
+# The Android aarch64 build (aarch64-linux-android, whose only target feature is `neon`): without
+# `aes` at compile time, `ctr::Engine::detect` asks `aes::Backend::detect` at run time and builds
+# the Armv8 engine where the CPU has the instructions and the bitsliced Portable engine otherwise.
+# Only counter mode is extracted. `Ctr`, `Engine` and `Batch` are this extraction's own types, so
+# what uses them is extracted again; the rest is the host's code and stays opaque, so its names
+# resolve to the host extraction's proved definitions: SHARED_OPAQUE, the whole `aes::armv8`
+# module (its feature check stays the host's opaque `cpuHasAes`), and `ctr`'s aarch64 functions,
+# which name none of this extraction's types. The crate's default `std` feature needs `std` there
+# (`extern crate std` for `is_aarch64_feature_detected!`), so cargo builds it from rust-src too.
+# The root `ghash::soft::Key`, opaque, adds no code: its type is left external, the host's, so
+# Types.lean imports AesGcm/Android/TypesExternal.lean, which imports the other extractions' types.
+# Without that, Aeneas would name this extraction's discriminant instances as the host's
+# (`instDiscriminantEngineIsize`), and no module could import both.
+readonly Android_TARGET=aarch64-linux-android
+readonly Android_NAMESPACE=aes_gcm.android
+readonly Android_BUILD_STD=core,alloc,std
+readonly Android_START_FROM=(crate::ctr crate::ghash::soft::Key)
+readonly Android_CHARON_ARGS=("${SHARED_OPAQUE[@]}" --opaque crate::aes::armv8
+  --opaque crate::ctr::apply_armv8 --opaque crate::ctr::xor_buffered
+  --opaque crate::ctr::armv8_one --opaque crate::ctr::armv8_whole
+  --opaque crate::ctr::armv8_four --opaque crate::ctr::armv8_tail)
+readonly Android_EXTERNAL_TYPES=(
+  ghash.soft.Key)
+readonly Android_EXTERNAL_FUNS=(
+  Array.Insts.Ct_wipeWipeWipe.wipe
+  MutASlice.Insts.CoreIterTraitsCollectIntoIteratorMutATIterMut.into_iter
+  Shared0Slice.Insts.CoreDefaultDefault.default
+  U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
+  aes.armv8.available
+  aes.armv8.expand
+  aes.bitsliced.add_round_key
+  aes.bitsliced.mix_columns
+  aes.bitsliced.pack
+  aes.bitsliced.shift_rows
+  aes.bitsliced.sub_bytes
+  aes.bitsliced.unpack
+  aes.sliced_schedule
+  core.num.U64.from_ne_bytes
+  core.num.U64.to_ne_bytes
+  core.option.Option.unwrap_or_default
+  core.result.Result.unwrap_or_default
+  core.slice.Slice.as_chunks_mut
+  core.slice.SliceArray.as_flattened
+  ct_wipe.wipe.Wipe.Blanket.wipe
+  ctr.apply_armv8
+  ctr.armv8_four
+  ctr.armv8_one
+  ctr.armv8_tail
+  ctr.armv8_whole
+  ctr.xor
+  ctr.xor_buffered)
 
 # aead-ciphers' extraction declares the `Error` both AEADs return, without the discriminant
 # attribute no function reads; each extraction here drops that attribute and then its copy, so the

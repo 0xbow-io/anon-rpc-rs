@@ -32,6 +32,17 @@ import AesGcm.Proofs.CtrHost
 import AesGcm.Proofs.CtrEncrypt
 import AesGcm.Proofs.CtrX86
 import AesGcm.Proofs.CtrWasm32
+import AesGcm.Proofs.CgoHost
+import AesGcm.Proofs.CgoDecHost
+import AesGcm.Proofs.CgoX86
+import AesGcm.Proofs.CgoDecX86
+import AesGcm.Proofs.CgoWasm32
+import AesGcm.Proofs.CgoDecWasm32
+import AesGcm.Proofs.CgoArmv7
+import AesGcm.Proofs.CgoDecArmv7
+import AesGcm.Proofs.CgoI686
+import AesGcm.Proofs.CgoDecI686
+import AesGcm.Proofs.CtrAndroid
 
 open Lean Elab Command
 
@@ -139,3 +150,50 @@ elab "#audit_axioms" : command => do
 #print axioms AesGcm.CtrWasm32.new256_spec
 #print axioms AesGcm.CtrWasm32.apply_spec
 #print axioms AesGcm.CtrWasm32.restart_spec
+#print axioms AesGcm.Cgo.Host.enc_new_spec
+#print axioms AesGcm.Cgo.Host.encrypt_spec
+#print axioms AesGcm.Cgo.Host.dec_new_spec
+#print axioms AesGcm.Cgo.Host.decrypt_spec
+#print axioms AesGcm.Cgo.Host.polyval_new_spec
+#print axioms AesGcm.Cgo.Host.hash_padded_spec
+#print axioms AesGcm.Cgo.Host.hash_one_spec
+#print axioms AesGcm.Cgo.Host.hash_spec
+#print axioms AesGcm.Cgo.X86.enc_new_spec
+#print axioms AesGcm.Cgo.X86.encrypt_spec
+#print axioms AesGcm.Cgo.X86.dec_new_spec
+#print axioms AesGcm.Cgo.X86.decrypt_spec
+#print axioms AesGcm.Cgo.X86.polyval_new_spec
+#print axioms AesGcm.Cgo.X86.hash_padded_spec
+#print axioms AesGcm.Cgo.X86.hash_one_spec
+#print axioms AesGcm.Cgo.X86.hash_spec
+#print axioms AesGcm.Cgo.Wasm32.enc_new_spec
+#print axioms AesGcm.Cgo.Wasm32.encrypt_spec
+#print axioms AesGcm.Cgo.Wasm32.dec_new_spec
+#print axioms AesGcm.Cgo.Wasm32.decrypt_spec
+#print axioms AesGcm.Cgo.Wasm32.polyval_new_spec
+#print axioms AesGcm.Cgo.Wasm32.hash_padded_spec
+#print axioms AesGcm.Cgo.Wasm32.hash_one_spec
+#print axioms AesGcm.Cgo.Wasm32.hash_spec
+#print axioms AesGcm.Cgo.Armv7.enc_new_spec
+#print axioms AesGcm.Cgo.Armv7.encrypt_spec
+#print axioms AesGcm.Cgo.Armv7.dec_new_spec
+#print axioms AesGcm.Cgo.Armv7.decrypt_spec
+#print axioms AesGcm.Cgo.Armv7.polyval_new_spec
+#print axioms AesGcm.Cgo.Armv7.hash_padded_spec
+#print axioms AesGcm.Cgo.Armv7.hash_one_spec
+#print axioms AesGcm.Cgo.Armv7.hash_spec
+#print axioms AesGcm.Cgo.I686.enc_new_spec
+#print axioms AesGcm.Cgo.I686.encrypt_spec
+#print axioms AesGcm.Cgo.I686.dec_new_spec
+#print axioms AesGcm.Cgo.I686.decrypt_spec
+#print axioms AesGcm.Cgo.I686.polyval_new_spec
+#print axioms AesGcm.Cgo.I686.hash_padded_spec
+#print axioms AesGcm.Cgo.I686.hash_one_spec
+#print axioms AesGcm.Cgo.I686.hash_spec
+#print axioms AesGcm.PolyvalSpec.polyval_eq_ghash
+#print axioms AesGcm.PolyvalPmull.powers_spec
+#print axioms AesGcm.PolyvalPmull.hash_spec
+#print axioms AesGcm.CtrAndroid.new128_spec
+#print axioms AesGcm.CtrAndroid.new256_spec
+#print axioms AesGcm.CtrAndroid.apply_spec
+#print axioms AesGcm.CtrAndroid.restart_spec
