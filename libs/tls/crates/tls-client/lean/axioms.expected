@@ -1,4 +1,4 @@
-axiom-audit: 25408 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 25758 declarations, none beyond propext, Classical.choice, Quot.sound
 'TlsClient.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -187,6 +187,17 @@ axiom-audit: 25408 declarations, none beyond propext, Classical.choice, Quot.sou
 'TlsClient.Req12P.names_alert' depends on axioms: [propext, Quot.sound]
 'TlsClient.Req12P.decode_certificate_request12_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Req12P.certificate_request_spec12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Protect12P.additional_data_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Protect12P.next_sequence_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Protect12P.sealing_nonce_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Protect12P.new_spec12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Protect12P.protect_eq12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Protect12P.seal_spec12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Protect12P.opening_nonce_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Protect12P.deprotect_eq12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Protect12P.open_spec12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Ccs12P.open_spec12c' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClient.Ccs12P.change_cipher_spec_spec12' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.LabelP.hkdf_label_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.HkdfP.expand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClient.Wasm32.ScheduleP.extract_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

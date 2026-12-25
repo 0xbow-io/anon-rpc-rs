@@ -28,6 +28,8 @@ import TlsClient.Proofs.Cert12
 import TlsClient.Proofs.Ske12
 import TlsClient.Proofs.Auth12
 import TlsClient.Proofs.Request12
+import TlsClient.Proofs.Protect12
+import TlsClient.Proofs.Ccs12
 import TlsClient.Wasm32.Proofs.Carried
 import TlsClient.X86.Proofs.Carried
 import TlsClient.Armv7.Proofs.Carried
@@ -247,6 +249,17 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.Req12P.names_alert
 #print axioms TlsClient.Req12P.decode_certificate_request12_spec
 #print axioms TlsClient.Req12P.certificate_request_spec12
+#print axioms TlsClient.Protect12P.additional_data_spec
+#print axioms TlsClient.Protect12P.next_sequence_spec
+#print axioms TlsClient.Protect12P.sealing_nonce_eq
+#print axioms TlsClient.Protect12P.new_spec12
+#print axioms TlsClient.Protect12P.protect_eq12
+#print axioms TlsClient.Protect12P.seal_spec12
+#print axioms TlsClient.Protect12P.opening_nonce_spec
+#print axioms TlsClient.Protect12P.deprotect_eq12
+#print axioms TlsClient.Protect12P.open_spec12
+#print axioms TlsClient.Ccs12P.open_spec12c
+#print axioms TlsClient.Ccs12P.change_cipher_spec_spec12
 #print axioms TlsClient.Wasm32.LabelP.hkdf_label_spec
 #print axioms TlsClient.Wasm32.HkdfP.expand_spec
 #print axioms TlsClient.Wasm32.ScheduleP.extract_spec
