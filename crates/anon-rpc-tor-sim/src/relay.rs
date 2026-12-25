@@ -334,6 +334,10 @@ pub const GAMMA_CELLS_MAX: u32 = 248;
 pub const GROWTH_PER_SENDME_CELLS_MAX: u32 = 16;
 const WINDOW_FAULTS_KEPT_MAX: usize = 8;
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent fact, not a state"
+)]
 pub struct Network {
     pub relays: Vec<Relay>,
     pub hops: Vec<Option<Hop>>,
@@ -1142,7 +1146,8 @@ impl Network {
         let delivered = hop.sendme_ends.partition_point(|&end| end <= fed_at_send);
         let delivered = u32::try_from(delivered).expect("few SENDMEs");
         let inflight_cells = hop.data_cells.saturating_sub(delivered * hop.sendme_inc);
-        let bound_cells = CWND_INIT_CELLS + GAMMA_CELLS_MAX + delivered * GROWTH_PER_SENDME_CELLS_MAX;
+        let bound_cells =
+            CWND_INIT_CELLS + GAMMA_CELLS_MAX + delivered * GROWTH_PER_SENDME_CELLS_MAX;
         if inflight_cells > bound_cells && self.window_faults.len() < WINDOW_FAULTS_KEPT_MAX {
             self.window_faults.push(format!(
                 "relay {relay}: the client had {inflight_cells} DATA cells in flight on one circuit after {delivered} SENDMEs reached it, past the Vegas bound of {bound_cells}"

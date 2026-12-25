@@ -250,7 +250,12 @@ fn the_window_check_catches_an_ignored_cwnd() {
     arm(Some("client-ignores-cwnd"));
     let verdicts: Vec<(u64, Verdict)> = UPLOAD_SEEDS
         .iter()
-        .map(|&seed| (seed, verdict(&client::run_plan(seed, client::upload_plan(seed)))))
+        .map(|&seed| {
+            (
+                seed,
+                verdict(&client::run_plan(seed, client::upload_plan(seed))),
+            )
+        })
         .collect();
     arm(None);
     for (seed, verdict) in verdicts {
@@ -418,14 +423,20 @@ fn state_plans_pass() {
     for &seed in CORRUPT_MD_SEEDS {
         let outcome = client::run_plan(seed, client::corrupt_md_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
-            panic!("corrupt microdescriptor seed {seed}: {:?}", verdict(&outcome));
+            panic!(
+                "corrupt microdescriptor seed {seed}: {:?}",
+                verdict(&outcome)
+            );
         };
     }
     for &seed in NONPRIMARY_RETRY_SEEDS {
         for create in [false, true] {
             let outcome = client::run_plan(seed, client::nonprimary_retry_plan(seed, create));
             let Verdict::Pass(_) = verdict(&outcome) else {
-                panic!("non-primary retry seed {seed} create {create}: {:?}", verdict(&outcome));
+                panic!(
+                    "non-primary retry seed {seed} create {create}: {:?}",
+                    verdict(&outcome)
+                );
             };
         }
     }
@@ -433,7 +444,10 @@ fn state_plans_pass() {
         for age_s in UNLISTED_AGES_S {
             let outcome = client::run_plan(seed, client::unlisted_age_plan(seed, age_s));
             let Verdict::Pass(_) = verdict(&outcome) else {
-                panic!("unlisted guard seed {seed} {age_s} s: {:?}", verdict(&outcome));
+                panic!(
+                    "unlisted guard seed {seed} {age_s} s: {:?}",
+                    verdict(&outcome)
+                );
             };
         }
     }

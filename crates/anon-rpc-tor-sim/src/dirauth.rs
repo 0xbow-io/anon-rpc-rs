@@ -39,6 +39,10 @@ pub struct Authority {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent fact, not a state"
+)]
 pub struct RelayDesc {
     pub nickname: String,
     pub rsa_id: [u8; 20],

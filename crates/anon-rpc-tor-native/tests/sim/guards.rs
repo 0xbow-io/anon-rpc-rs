@@ -5,7 +5,7 @@ use crate::plan::{Fault, Plan, plan, seeded};
 use crate::run::run;
 use crate::verdict::{Verdict, verdict};
 
-pub const GUARD_SEEDS: &[u64] = &[0, 1];
+pub const GUARD_SEEDS: &[u64] = &[3, 5];
 
 fn guard_faults(seed: u64) -> [Fault; 3] {
     let mut rng = seeded(seed, b"native-guard-fault");

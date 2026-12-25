@@ -257,6 +257,10 @@ pub enum Verdict {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent fact, not a state"
+)]
 pub struct Observed {
     pub bootstrapped: u32,
     pub boot_failure: Option<Kind>,
@@ -719,7 +723,9 @@ pub fn unlisted_age_plan(seed: u64, warm_age_s: u64) -> Plan {
 }
 
 fn mark_unlisted(files: &mut BTreeMap<Key, Vec<u8>>, since_s: u64) -> bool {
-    let Some(text) = files.get(&Key::Guards).and_then(|bytes| String::from_utf8(bytes.clone()).ok())
+    let Some(text) = files
+        .get(&Key::Guards)
+        .and_then(|bytes| String::from_utf8(bytes.clone()).ok())
     else {
         return false;
     };
@@ -782,7 +788,10 @@ pub fn corrupt_md_plan(seed: u64) -> Plan {
 
 pub fn corrupt_first_md(file: &[u8]) -> Option<Vec<u8>> {
     let marker = b"ntor-onion-key ";
-    let at = file.windows(marker.len()).position(|window| window == marker)? + marker.len();
+    let at = file
+        .windows(marker.len())
+        .position(|window| window == marker)?
+        + marker.len();
     let mut corrupt = file.to_vec();
     corrupt[at] = if corrupt[at] == b'A' { b'B' } else { b'A' };
     Some(corrupt)
@@ -1287,7 +1296,9 @@ fn world_aged(seed: u64, plan: &Plan, age_s: u64) -> World {
                 rsa_id: relay.identity.rsa_id(),
                 address: relay.address,
                 guard: index < GUARDS
-                    && !(plan.fault == Fault::UnlistedGuard && age_s > 0 && index == UNLISTED_GUARD),
+                    && !(plan.fault == Fault::UnlistedGuard
+                        && age_s > 0
+                        && index == UNLISTED_GUARD),
                 exit,
                 congestion_control: plan.congestion_control,
                 relay_crypt: if relay.cgo {
@@ -2952,9 +2963,7 @@ fn observe_warm(observed: &mut Observed, warm: &mut Driver, stored: &BTreeSet<[u
     observed.padding.cells += warm_padding.cells;
     observed.padding.negotiations += warm_padding.negotiations;
     observed.padding.faults.extend(warm_padding.faults);
-    observed
-        .window_faults
-        .append(&mut warm.net.window_faults);
+    observed.window_faults.append(&mut warm.net.window_faults);
 }
 
 pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
