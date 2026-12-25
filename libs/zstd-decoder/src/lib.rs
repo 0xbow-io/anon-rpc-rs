@@ -563,11 +563,7 @@ impl<'a> Blocks<'a> {
         literals: Literals<'_>,
         tables: &mut Tables,
     ) -> Result<()> {
-        let count = match usize::from(block.byte()?) {
-            first @ 0..128 => first,
-            first @ 128..255 => ((first - 128) << 8) + usize::from(block.byte()?),
-            _ => low(block.integer(2)?) as usize + 0x7f00,
-        };
+        let count = sequence_count(block)?;
         if count == 0 {
             if !block.0.is_empty() {
                 return Err(Error::Invalid("bytes follow a zstd block's literals"));
@@ -662,6 +658,14 @@ impl<'a> Blocks<'a> {
         self.at = copier.rest(cursor.left, cursor.at)?;
         Ok(())
     }
+}
+
+fn sequence_count(block: &mut Bytes<'_>) -> Result<usize> {
+    Ok(match usize::from(block.byte()?) {
+        first @ 0..128 => first,
+        first @ 128..255 => ((first - 128) << 8) + usize::from(block.byte()?),
+        _ => low(block.integer(2)?) as usize + 0x7f00,
+    })
 }
 
 fn literals_size(sizes: u64, bits: u32) -> usize {
