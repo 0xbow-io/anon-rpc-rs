@@ -243,7 +243,9 @@ def AlertRecord (I : provider.RecordKey K) (c : tls12.connection.Connection12 P 
         (bs [level, code]) = some r
 
 /-- What `send_alert` leaves: the alert record queued, or nothing when it doesn't fit or the
-provider fails; nothing else changes. -/
+provider fails; nothing else changes. A caller that doesn't take the output can see the drop:
+about 546 HelloRequests in one `input`, each answered with a 31-octet `no_renegotiation` warning
+under GCM, fill the 16901-octet output, and RFC 5246 section 7.4.1.1 lets the client ignore them. -/
 def AlertQueued (I : provider.RecordKey K) (c c' : tls12.connection.Connection12 P H K E D)
     (level code : Std.U8) : Prop :=
   c'.out.val.length ≤ outCap ∧ c' = { c with out := c'.out, write := c'.write } ∧ WriteRep I c' ∧

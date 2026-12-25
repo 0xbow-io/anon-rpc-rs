@@ -36,6 +36,7 @@ import TlsClient.Proofs.Step12
 import TlsClient.Proofs.Msgs12
 import TlsClient.Proofs.Rec12
 import TlsClient.Proofs.Driver12
+import TlsClient.Proofs.Inbox
 import TlsClient.Wasm32.Proofs.Carried
 import TlsClient.X86.Proofs.Carried
 import TlsClient.Armv7.Proofs.Carried
@@ -313,6 +314,70 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.Drv12P.reads_pre
 #print axioms TlsClient.Drv12P.counted_pre
 #print axioms TlsClient.Drv12P.drained_no_output_full
+#print axioms TlsClient.InboxP.run_bind_ok
+#print axioms TlsClient.InboxP.run_bind_err
+#print axioms TlsClient.InboxP.run_remaining
+#print axioms TlsClient.InboxP.wv_zero
+#print axioms TlsClient.InboxP.wv_empty
+#print axioms TlsClient.InboxP.wv_u16_err
+#print axioms TlsClient.InboxP.wv_vector_err
+#print axioms TlsClient.InboxP.wv_step
+#print axioms TlsClient.InboxP.take_pos
+#print axioms TlsClient.InboxP.uint_pos
+#print axioms TlsClient.InboxP.vector_pos
+#print axioms TlsClient.InboxP.lw_65535
+#print axioms TlsClient.InboxP.cur_size
+#print axioms TlsClient.InboxP.hsv
+#print axioms TlsClient.InboxP.found_spec
+#print axioms TlsClient.InboxP.peek_loop_spec
+#print axioms TlsClient.InboxP.cur_start
+#print axioms TlsClient.InboxP.hrr_eq
+#print axioms TlsClient.InboxP.take_short
+#print axioms TlsClient.InboxP.uint_short
+#print axioms TlsClient.InboxP.peek_version_spec
+#print axioms TlsClient.InboxP.first_message_spec
+#print axioms TlsClient.InboxP.server_hello_spec
+#print axioms TlsClient.InboxP.get1
+#print axioms TlsClient.InboxP.alert_before_hello_spec
+#print axioms TlsClient.InboxP.server_hello_out
+#print axioms TlsClient.InboxP.seen_spec
+#print axioms TlsClient.InboxP.pre_start
+#print axioms TlsClient.InboxP.open_pre
+#print axioms TlsClient.InboxP.rec_type
+#print axioms TlsClient.InboxP.rec_frag_size
+#print axioms TlsClient.InboxP.rec_bytes
+#print axioms TlsClient.InboxP.check_code
+#print axioms TlsClient.InboxP.pre_handshake
+#print axioms TlsClient.InboxP.pre_cancel
+#print axioms TlsClient.InboxP.pre_ccs
+#print axioms TlsClient.InboxP.bs_ne
+#print axioms TlsClient.InboxP.alert_open
+#print axioms TlsClient.InboxP.ne_ccs
+#print axioms TlsClient.InboxP.rej_alert_interleaved
+#print axioms TlsClient.InboxP.rej_alert_size
+#print axioms TlsClient.InboxP.ends_alert
+#print axioms TlsClient.InboxP.rej_ccs_interleaved
+#print axioms TlsClient.InboxP.rej_split
+#print axioms TlsClient.InboxP.Recs.snoc
+#print axioms TlsClient.InboxP.get_app
+#print axioms TlsClient.InboxP.recLen_app
+#print axioms TlsClient.InboxP.recType_app
+#print axioms TlsClient.InboxP.whole_len
+#print axioms TlsClient.InboxP.header_len_val
+#print axioms TlsClient.InboxP.header_rec
+#print axioms TlsClient.InboxP.record_start_spec
+#print axioms TlsClient.InboxP.record_wanted_spec
+#print axioms TlsClient.InboxP.max_hello_input
+#print axioms TlsClient.InboxP.Plain.recs
+#print axioms TlsClient.InboxP.whole_part
+#print axioms TlsClient.InboxP.part_not_whole
+#print axioms TlsClient.InboxP.more_spec
+#print axioms TlsClient.InboxP.und_whole
+#print axioms TlsClient.InboxP.retry_head
+#print axioms TlsClient.InboxP.take_loop_spec
+#print axioms TlsClient.InboxP.undecided_empty
+#print axioms TlsClient.InboxP.new_spec
+#print axioms TlsClient.InboxP.take_spec
 #print axioms TlsClient.Msgs12P.emits_quiet_out
 #print axioms TlsClient.Wasm32.LabelP.hkdf_label_spec
 #print axioms TlsClient.Wasm32.HkdfP.expand_spec
