@@ -148,9 +148,13 @@ pub fn v1_stream_id_rule(command: u8) -> Option<StreamIdRule> {
     }
 }
 
+fn command_rule(command: RelayCommand) -> Option<StreamIdRule> {
+    v1_stream_id_rule(command as u8)
+}
+
 impl RelayFormat {
     pub fn data_max(self, command: RelayCommand) -> usize {
-        match (self, v1_stream_id_rule(command as u8)) {
+        match (self, command_rule(command)) {
             (Self::V0, _) => RELAY_DATA_MAX,
             (Self::V1, Some(StreamIdRule::Required)) => V1_STREAM_DATA_MAX,
             (Self::V1, _) => V1_DATA_MAX,
@@ -217,22 +221,21 @@ fn encode_v1(
     }
     let len = u16::try_from(data.len()).map_err(|_| RelayError::LengthTooLarge)?;
     let mut body = [0u8; crate::cell::CELL_BODY_LEN];
-    let (_, rest) = body.split_at_mut(V1_TAG_LEN);
-    let (head, rest) = rest.split_at_mut(V1_HEADER_LEN - V1_TAG_LEN);
     let [len_high, len_low] = len.to_be_bytes();
-    head.copy_from_slice(&[command as u8, len_high, len_low]);
-    let rest = if routed {
-        let (id, rest) = rest.split_at_mut(V1_STREAM_ID_LEN);
-        id.copy_from_slice(&stream_id.to_be_bytes());
-        rest
+    body[V1_TAG_LEN..V1_HEADER_LEN].copy_from_slice(&[command as u8, len_high, len_low]);
+    let start = if routed {
+        body[V1_HEADER_LEN..V1_HEADER_LEN + V1_STREAM_ID_LEN]
+            .copy_from_slice(&stream_id.to_be_bytes());
+        V1_HEADER_LEN + V1_STREAM_ID_LEN
     } else {
-        rest
+        V1_HEADER_LEN
     };
-    let (payload, padding) = rest
-        .split_at_mut_checked(data.len())
-        .ok_or(RelayError::LengthTooLarge)?;
+    let (_, rest) = body.split_at_mut(start);
+    let Some(payload) = rest.get_mut(..data.len()) else {
+        return Err(RelayError::LengthTooLarge);
+    };
     payload.copy_from_slice(data);
-    if let Some(random) = padding.get_mut(PADDING_ZEROS..) {
+    if let Some(random) = crate::handshake::tail_mut(rest, data.len() + PADDING_ZEROS) {
         drbg.fill_padding(random);
     }
     Ok(body)

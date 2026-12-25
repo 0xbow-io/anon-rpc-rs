@@ -317,14 +317,14 @@ impl Circuit {
         command: RelayCommand,
         stream_id: u16,
         data: &[u8],
-        rng: &mut Drbg,
+        drbg: &mut Drbg,
         out: &mut Vec<u8>,
     ) -> Result<SendmeTag, CircuitError> {
         let format = self
             .crypt
             .format(hop)
             .ok_or(CircuitError::Crypt(CryptError::NoSuchHop))?;
-        let mut body = format.encode(command, stream_id, data, rng)?;
+        let mut body = format.encode(command, stream_id, data, drbg)?;
         let tag = self.crypt.encrypt(hop, link_command as u8, &mut body)?;
         cell::encode_fixed(self.id, link_command, &body, out);
         Ok(tag)
@@ -459,9 +459,9 @@ impl Circuit {
                 }
                 let mut reply = [0u8; CELL_BODY_LEN];
                 let found = relay::parse_extended2(parsed.data)?;
-                let reply = reply
-                    .get_mut(..found.len())
-                    .ok_or(CircuitError::Relay(RelayError::Truncated))?;
+                let Some(reply) = reply.get_mut(..found.len()) else {
+                    return Err(CircuitError::Relay(RelayError::Truncated));
+                };
                 reply.copy_from_slice(found);
                 let server_message = self.finish(reply)?;
                 Ok(Inbound::Extended {
