@@ -223,8 +223,14 @@ impl Guard {
                 .checked_sub(start_s)
                 .is_some_and(|age_s| age_s > lifetime_s)
         };
+        if sim_canary!("client-guards-never-expire") {
+            return false;
+        }
         let lifetime_over = match self.confirmed_at_s {
             Some(at) => expired_by(at, params.lifetime_confirmed_s),
+            None if sim_canary!("client-unconfirmed-guards-expire-early") => {
+                expired_by(self.added_at_s, params.lifetime_confirmed_s)
+            }
             None => expired_by(self.added_at_s, params.lifetime_unconfirmed_s),
         };
         lifetime_over

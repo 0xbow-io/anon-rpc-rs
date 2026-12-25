@@ -87,6 +87,16 @@ const LARGE_ONION_SEEDS: &[u64] = &[0, 1];
 const CORRUPT_CONSENSUS_SEEDS: &[u64] = &[0, 1];
 
 const SKEW_SEEDS: &[u64] = &[0, 1];
+
+const GUARD_AGE_SEEDS: &[u64] = &[0, 1];
+const GUARD_AGES_S: [u64; 2] = [client::CONFIRMED_EXPIRED_AGE_S, client::ALL_EXPIRED_AGE_S];
+
+fn guard_age_fails(seed: u64) -> bool {
+    GUARD_AGES_S.iter().any(|&age_s| {
+        let outcome = client::run_plan(seed, client::guard_age_plan(seed, age_s));
+        matches!(verdict(&outcome), Verdict::Fail(_))
+    })
+}
 const SKEW_FAULTS: [Fault; 1] = [Fault::ToleratedSkew];
 
 fn skew_fails(seed: u64) -> bool {
@@ -324,6 +334,14 @@ fn special_worlds_pass() {
             panic!("torn append seed {seed}: {:?}", verdict(&outcome));
         };
     }
+    for &seed in GUARD_AGE_SEEDS {
+        for age_s in GUARD_AGES_S {
+            let outcome = client::run_plan(seed, client::guard_age_plan(seed, age_s));
+            let Verdict::Pass(_) = verdict(&outcome) else {
+                panic!("guard age seed {seed} {age_s} s: {:?}", verdict(&outcome));
+            };
+        }
+    }
     for &seed in SKEW_SEEDS {
         for fault in SKEW_FAULTS {
             let outcome = client::run_plan(seed, client::skew_plan(seed, fault));
@@ -424,6 +442,7 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
             })
             .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)))
             .or_else(|| SKEW_SEEDS.iter().find(|&&seed| skew_fails(seed)))
+            .or_else(|| GUARD_AGE_SEEDS.iter().find(|&&seed| guard_age_fails(seed)))
             .or_else(|| {
                 CORRUPT_CONSENSUS_SEEDS
                     .iter()

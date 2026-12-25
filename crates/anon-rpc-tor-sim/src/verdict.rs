@@ -717,10 +717,24 @@ fn check_warm(outcome: &Outcome) -> Result<(), String> {
         outcome.observed.warm_events.iter().any(
             |event| matches!(event, Event::DirRequest { path, .. } if path.contains("consensus")),
         );
-    let corrupt = plan.fault == Fault::CorruptConsensus;
+    if outcome.observed.aged_stale_guards > 0 {
+        return Err(format!(
+            "the warm start {} days on kept {} guards past their lifetime",
+            plan.warm_age_s / 86_400,
+            outcome.observed.aged_stale_guards
+        ));
+    }
+    if outcome.observed.aged_dropped_live > 0 {
+        return Err(format!(
+            "the warm start {} days on dropped {} guards inside their lifetime",
+            plan.warm_age_s / 86_400,
+            outcome.observed.aged_dropped_live
+        ));
+    }
+    let corrupt = plan.fault == Fault::CorruptConsensus || plan.warm_age_s > 0;
     if refetched != corrupt {
         return Err(String::from(if corrupt {
-            "the warm start kept a stored consensus that does not parse"
+            "the warm start kept a stored consensus that does not parse or has expired"
         } else {
             "the warm start fetched a consensus it had stored"
         }));
@@ -732,7 +746,7 @@ fn check_warm(outcome: &Outcome) -> Result<(), String> {
         ));
     }
     let fallbacks = FALLBACKS_FROM..FALLBACKS_FROM + FALLBACKS;
-    let guards_down = plan.fault == Fault::GuardsFlap;
+    let guards_down = plan.fault == Fault::GuardsFlap || plan.warm_age_s > 0;
     if let Some(relay) = outcome
         .observed
         .warm_connects

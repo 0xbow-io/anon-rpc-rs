@@ -64,6 +64,12 @@ pub const WAIT_STATUS: &str = "waiting to retry the directory: ";
 const STALE_REASONS_MAX: usize = 16;
 pub const SKEW_S: u64 = 4 * 24 * 3_600;
 pub const TOLERATED_SLOW_S: u64 = 12 * 3_600;
+const DAY_S: u64 = 24 * 3_600;
+const GUARD_CONFIRMED_LIFETIME_S: u64 = 60 * DAY_S;
+const GUARD_UNCONFIRMED_LIFETIME_S: u64 = 120 * DAY_S;
+pub const CONFIRMED_EXPIRED_AGE_S: u64 = GUARD_CONFIRMED_LIFETIME_S + DAY_S;
+pub const ALL_EXPIRED_AGE_S: u64 =
+    GUARD_UNCONFIRMED_LIFETIME_S + GUARD_UNCONFIRMED_LIFETIME_S / 10 + DAY_S;
 pub const VALID_AFTER_S: u64 = NOW_S - NOW_S % 3_600;
 pub const REFRESH_VALID_AFTER_S: u64 = VALID_AFTER_S + 2 * 3_600;
 pub const REFRESH_WALL_S: u64 = VALID_AFTER_S + dirauth::CONSENSUS_LIFETIME_S - 60;
@@ -222,6 +228,7 @@ pub struct Plan {
     pub readers: BTreeMap<u64, Reader>,
     pub local: Vec<LocalOpen>,
     pub addressed: Vec<AddressedOpen>,
+    pub warm_age_s: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,6 +287,8 @@ pub struct Observed {
     pub warm_connects: Vec<usize>,
     pub refresh_dir_relays: Vec<usize>,
     pub unlisted_guards: usize,
+    pub aged_stale_guards: usize,
+    pub aged_dropped_live: usize,
     pub refresh_spans: Vec<Span>,
     pub refresh_echoed: bool,
     pub refresh_dropped: Vec<usize>,
@@ -441,6 +450,7 @@ fn drawn_plan(seed: u64) -> Plan {
         readers: BTreeMap::new(),
         local: Vec::new(),
         addressed: Vec::new(),
+        warm_age_s: 0,
     }
 }
 
@@ -649,6 +659,17 @@ pub fn skew_plan(seed: u64, fault: Fault) -> Plan {
         fault,
         warm: Warm::Cold,
         refresh: false,
+        ..drawn_plan(seed)
+    }
+}
+
+pub fn guard_age_plan(seed: u64, warm_age_s: u64) -> Plan {
+    Plan {
+        fault: Fault::None,
+        warm: Warm::Everything,
+        refresh: false,
+        onion: None,
+        warm_age_s,
         ..drawn_plan(seed)
     }
 }
@@ -1045,6 +1066,10 @@ pub struct World {
 }
 
 pub fn world(seed: u64, plan: &Plan) -> World {
+    world_aged(seed, plan, 0)
+}
+
+fn world_aged(seed: u64, plan: &Plan, age_s: u64) -> World {
     let mut rng = seeded(seed, b"client-world");
     let cgo = relay_crypt(seed, plan);
     let relays: Vec<Relay> = keys::pool(1024)
@@ -1052,7 +1077,7 @@ pub fn world(seed: u64, plan: &Plan) -> World {
         .take(RELAYS)
         .enumerate()
         .map(|(index, rsa)| Relay {
-            identity: Identity::new(&mut rng, rsa, NOW_S + CERTS_LIFETIME_S),
+            identity: Identity::new(&mut rng, rsa, NOW_S + age_s + CERTS_LIFETIME_S),
             address: address(index),
             behavior: behavior(plan, index),
             cgo: cgo[index],
@@ -1090,12 +1115,12 @@ pub fn world(seed: u64, plan: &Plan) -> World {
             }
         })
         .collect();
-    let mut net = Network::new(relays, seeded(seed, b"client-relays"), NOW_S);
+    let mut net = Network::new(relays, seeded(seed, b"client-relays"), NOW_S + age_s);
     if plan.congestion_control {
         net.pad_window_ms = dirauth::PAD_WINDOW_CC_MS;
     }
     net.dir = DirService {
-        docs: docs(plan, &authorities, &descs),
+        docs: docs_at(plan, &authorities, &descs, VALID_AFTER_S + age_s, age_s),
         encodings: plan.encodings.clone(),
     };
     net.onion = plan
@@ -1137,7 +1162,7 @@ fn newer_docs(
     listed: &[RelayDesc],
     served: &dirauth::Docs,
 ) -> dirauth::Docs {
-    let mut newer = docs_at(plan, authorities, listed, REFRESH_VALID_AFTER_S);
+    let mut newer = docs_at(plan, authorities, listed, REFRESH_VALID_AFTER_S, 0);
     for (digest, text) in &served.microdescs {
         newer
             .microdescs
@@ -1156,15 +1181,12 @@ pub fn refresh_docs(plan: &Plan, world: &World) -> dirauth::Docs {
     )
 }
 
-fn docs(plan: &Plan, authorities: &[Authority], descs: &[RelayDesc]) -> dirauth::Docs {
-    docs_at(plan, authorities, descs, VALID_AFTER_S)
-}
-
 fn docs_at(
     plan: &Plan,
     authorities: &[Authority],
     descs: &[RelayDesc],
     valid_after_s: u64,
+    age_s: u64,
 ) -> dirauth::Docs {
     let consensus_plan = ConsensusPlan {
         valid_after_s,
@@ -1178,7 +1200,7 @@ fn docs_at(
     let consensus = dirauth::consensus(consensus_plan, authorities, &signers, descs);
     let certs: String = authorities
         .iter()
-        .map(|authority| authority.cert(NOW_S - 86_400))
+        .map(|authority| authority.cert(NOW_S + age_s - 86_400))
         .collect();
     let mut docs = dirauth::docs(consensus, certs, descs);
     if let Fault::LyingMicrodescs { relay } = plan.fault
@@ -1419,12 +1441,24 @@ fn refused(plan: &Plan) -> BTreeSet<usize> {
 
 impl Driver {
     fn new(seed: u64, plan: &Plan, world: World, files: BTreeMap<Key, Vec<u8>>) -> Self {
+        Self::aged(seed, plan, world, files, 0)
+    }
+
+    fn aged(
+        seed: u64,
+        plan: &Plan,
+        world: World,
+        files: BTreeMap<Key, Vec<u8>>,
+        age_s: u64,
+    ) -> Self {
         let skew_s = |s: u64| i64::try_from(s).expect("days fit in i64");
-        let wall_offset_s = match plan.fault {
-            Fault::ClockSkew => skew_s(SKEW_S),
-            Fault::ToleratedSkew => -skew_s(TOLERATED_SLOW_S),
-            _ => 0,
-        };
+        let relay_offset_s = skew_s(age_s);
+        let wall_offset_s = relay_offset_s
+            + match plan.fault {
+                Fault::ClockSkew => skew_s(SKEW_S),
+                Fault::ToleratedSkew => -skew_s(TOLERATED_SLOW_S),
+                _ => 0,
+            };
         let mut entropy = [0u8; anon_rpc_tor::rng::SEED_LEN];
         seeded(seed, b"client-entropy").fill(&mut entropy);
         let mut client = Client::new(
@@ -1456,7 +1490,7 @@ impl Driver {
             transcript: Sha256::new(),
             mono_ms: 0,
             wall_offset_s,
-            relay_offset_s: 0,
+            relay_offset_s,
             wake_ms: None,
             refused: refused(plan),
             observed: Observed::default(),
@@ -2563,6 +2597,41 @@ fn unlisted_guards(files: &BTreeMap<Key, Vec<u8>>) -> usize {
         })
 }
 
+fn guard_expired(guard: &anon_rpc_tor::path::guard::Guard, now_s: u64) -> bool {
+    match guard.confirmed_at_s {
+        Some(at_s) => now_s.saturating_sub(at_s) > GUARD_CONFIRMED_LIFETIME_S,
+        None => now_s.saturating_sub(guard.added_at_s) > GUARD_UNCONFIRMED_LIFETIME_S,
+    }
+}
+
+fn aged_guards(
+    cold: Option<&Vec<u8>>,
+    warm: Option<&Vec<u8>>,
+    start_s: u64,
+    end_s: u64,
+) -> (usize, usize) {
+    let decode = |bytes: Option<&Vec<u8>>| bytes.and_then(|bytes| state::decode_guards(bytes).ok());
+    let (Some(cold), Some(warm)) = (decode(cold), decode(warm)) else {
+        return (0, 0);
+    };
+    let held = |kept: &anon_rpc_tor::path::guard::Guard| {
+        warm.sample()
+            .iter()
+            .any(|guard| guard.ids == kept.ids && guard.added_at_s == kept.added_at_s)
+    };
+    let stale = cold
+        .sample()
+        .iter()
+        .filter(|guard| guard_expired(guard, start_s) && held(guard))
+        .count();
+    let dropped = cold
+        .sample()
+        .iter()
+        .filter(|guard| !guard_expired(guard, end_s) && !held(guard))
+        .count();
+    (stale, dropped)
+}
+
 fn stalls_open(events: &[Event]) -> Vec<(usize, u32)> {
     let mut open: Vec<(usize, u32)> = Vec::new();
     for event in events {
@@ -2643,16 +2712,26 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         } else {
             stored_md_digests(&driver.fs.files, &driver.net.dir.docs)
         };
+        let cold_guards = driver.fs.files.get(&Key::Guards).cloned();
         let mut files = std::mem::take(&mut driver.fs.files);
         if plan.warm == Warm::WithoutMicrodescs {
             files.remove(&Key::Microdescs);
         }
-        let mut warm_world = world(seed, &plan);
+        let mut warm_world = world_aged(seed, &plan, plan.warm_age_s);
         if let Some(docs) = served {
             warm_world.net.dir.docs = docs;
         }
-        let mut warm = Driver::new(seed ^ 1, &warm_plan, warm_world, files);
+        let mut warm = Driver::aged(seed ^ 1, &warm_plan, warm_world, files, plan.warm_age_s);
         warm.run(&warm_plan);
+        if plan.warm_age_s > 0 {
+            let start_s = NOW_S + plan.warm_age_s;
+            (observed.aged_stale_guards, observed.aged_dropped_live) = aged_guards(
+                cold_guards.as_ref(),
+                warm.fs.files.get(&Key::Guards),
+                start_s,
+                start_s + warm.mono_ms / 1_000,
+            );
+        }
         observed.warm_bootstrapped = warm.observed.bootstrapped;
         observed.warm_restarted = warm
             .observed

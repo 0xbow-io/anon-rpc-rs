@@ -268,6 +268,7 @@ pub fn network_plan(plan: &Plan) -> client::Plan {
         readers: std::collections::BTreeMap::new(),
         local: Vec::new(),
         addressed: Vec::new(),
+        warm_age_s: 0,
     }
 }
 

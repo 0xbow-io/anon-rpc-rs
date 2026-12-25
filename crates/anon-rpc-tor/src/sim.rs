@@ -459,6 +459,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A consensus is refused as not yet valid when the clock runs a few hours slow, inside the day Arti tolerates.",
     },
     Canary {
+        name: "client-guards-never-expire",
+        sentence: "Guards stay in the sample past their confirmed and unconfirmed lifetimes.",
+    },
+    Canary {
+        name: "client-unconfirmed-guards-expire-early",
+        sentence: "An unconfirmed guard leaves the sample at the confirmed lifetime, not the unconfirmed one.",
+    },
+    Canary {
         name: "client-cbt-ignores-history",
         sentence: "A warm start drops a valid stored build-time history and times circuits out at the default.",
     },
