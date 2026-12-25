@@ -61,6 +61,69 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe Bool.Insts.CoreCmpParti
   x509_verify.signature.PublicKey.octets)
 readonly RELATIVE_SOURCES=true
 
+# The wasm32 extraction, with `simd128` as the browser worker builds it. The crate's one `#[cfg]`
+# (`target_has_atomic = "ptr"`) holds there as on the host, so the code is the host's; ecc-field's
+# DIT guard is the one for a target without DIT, and x509-verify's functions are its wasm32
+# extraction's (TlsClient/Wasm32/FunsExternal.lean).
+readonly EXTRACTIONS=(Wasm32)
+readonly Wasm32_TARGET=wasm32-unknown-unknown
+readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
+readonly Wasm32_NAMESPACE=tls_client.wasm32
+readonly Wasm32_START_FROM=("${START_FROM[@]}")
+readonly Wasm32_CHARON_ARGS=("${CHARON_ARGS[@]}")
+# Every type but the DIT guard is the host's.
+readonly Wasm32_HOST_TYPES=(ct_wipe.wipe.Wipe ct_wipe.wipe.Plain rsa_verify.asn1.Integer
+  rsa_verify.hash_id.HashId rsa_verify.x509.ParamsError rsa_verify.x509.PssParamsId
+  rsa_verify.x509.AlgorithmError rsa_verify.x509.KeyAlgorithm rsa_verify.x509.UseError
+  x509_verify.der.Class x509_verify.der.Tag x509_verify.reader.Element
+  x509_verify.cert.AlgorithmIdentifier x509_verify.cert.Name x509_verify.der.DateTime
+  x509_verify.cert.Validity x509_verify.der.BitString x509_verify.cert.Spki
+  x509_verify.cert.Extensions x509_verify.cert.TbsCertificate x509_verify.cert.Certificate
+  x509_verify.der.DerError x509_verify.error.Error x509_verify.extensions.BasicConstraints
+  x509_verify.extensions.NameConstraints x509_verify.extensions.Decoded
+  x509_verify.path.AnchorKey x509_verify.path.TrustAnchor x509_verify.path.ReferenceId
+  x509_verify.signature.Scheme x509_verify.signature.Verifier x509_verify.scan.Test
+  x509_verify.scan.Step x509_verify.signature.Curve x509_verify.signature.MlDsaSet
+  x509_verify.signature.PublicKey group.NamedGroup cache.GroupCache cache.NoCache cache.Entry
+  cache.FixedGroupCache checks.Offer error.Bound error.Reason error.AlertDescription error.Error
+  messages.Extension messages.Extensions messages.ServerHello checks.RetryRequest codec.Reader
+  checks.Selection client.ServerName client.OwnedName suite.CipherSuite client.Config
+  client.Status schedule.Secret handshake.Connected messages.Spans suite.HashAlg
+  transcript.Transcript handshake.OfferData handshake.Keys handshake.WaitCertificateVerify
+  handshake.RetryParams handshake.Prior group.KeyShare handshake.WaitServerHello handshake.State
+  connection.Phase record.Protection connection.Io connection.Connection client.Client
+  suite.Aead provider.ProviderError provider.KemSecret provider.EcdhSecret provider.RecordKey
+  provider.TranscriptHash group.MlKem group.Ecdh provider.Provider messages.Chain
+  verify.Authenticator handshake.Env codec.Overflow codec.Writer messages.Entry
+  codec.Writer.end_vector.closure codec.Writer.uint.closure messages.KeyShareEntry
+  messages.ClientHelloFields handshake.Publics group.KeyShare.generate.closure_1
+  group.KeyShare.generate.closure group.Parts record.ContentType record.Header
+  schedule.LabelError connection.OnPiece record.Protection.seal.closure connection.OnMessage
+  machine.Received machine.Phase transcript.Digest schedule.TrafficKeys
+  record.Protection.new.closure messages.CertificateVerify messages.MessageKind
+  messages.Certificate messages.CertificateRequest group.KeyShare.agree.closure
+  record.Protection.open.closure connection.resume.Sent handshake.resume.Offered
+  handshake.resume.Retry handshake.resume.Drawn inbox.Version inbox.Taken inbox.Seen inbox.Inbox
+  link.hello.LinkHello link.hello.Extensions link.leaf.leaf_key.closure_2
+  link.leaf.leaf_key.closure_1 link.leaf.leaf_key.closure link.LinkConfig link.Hello
+  prf.PrfError prf.PrfProvider tls12.record.Protection12 tls12.handshake.Schemes
+  tls12.handshake.Offer12 tls12.CipherSuite12 tls12.handshake.Connected12 tls12.handshake.Wiped
+  tls12.handshake.Base tls12.handshake.WaitFinished tls12.handshake.WaitDone
+  tls12.handshake.WaitKeyExchange tls12.handshake.State12 tls12.connection.Phase12
+  tls12.connection.Connection12 link.Link link.LinkClient link.start.closure_4
+  link.start.closure_3 link.start.closure_2 link.start.closure_1 link.start.closure
+  tls12.connection.OnMessage12 tls12.handshake.KeyBlock tls12.handshake.Flight tls12.Signer
+  tls12.messages.ServerKeyExchange tls12.messages.ServerHelloExtensions
+  tls12.messages.ServerHello12 link.retried.closure prf.Hmac roots.applied.Applied
+  roots.applied.Holds roots.Octets roots.Root roots.RootStore roots.Issuers roots.Intermediates
+  roots.Named roots.Reach verify.ServerVerifier verify.Copied
+  verify.Authenticator.authenticate.closure_2 verify.Authenticator.authenticate.closure_1
+  verify.Authenticator.authenticate.closure verify.WebPkiVerifier verify.Either
+  versions.dual.Hello versions.dual.Phase versions.dual.Core versions.dual.Dual versions.Mode
+  versions.Client versions.View)
+readonly Wasm32_EXTERNAL_TYPES=(alloc.sync.Arc x509_verify.mtc.MtcCa)
+readonly Wasm32_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]/dit_state/no_dit}")
+
 # x509-verify's and rsa-verify's extractions declare their types, so their functions and proofs
 # apply to the client's.
 extraction_extra() {
