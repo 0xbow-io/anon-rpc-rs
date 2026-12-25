@@ -7,6 +7,8 @@ a visible change.
 -/
 import X509Verify.Funs
 import X509Verify.Proofs.Header
+import X509Verify.Proofs.Reader
+import X509Verify.Proofs.Wasm32
 import X509Verify.Proofs.Prims
 import X509Verify.Proofs.Oid
 import X509Verify.Proofs.Values
@@ -59,6 +61,20 @@ elab "#audit_axioms" : command => do
 #print axioms X509Verify.decode_tag_spec
 #print axioms X509Verify.decode_length_spec
 #print axioms X509Verify.read_tlv_spec
+#print axioms X509Verify.new_spec
+#print axioms X509Verify.is_empty_spec
+#print axioms X509Verify.finish_spec
+#print axioms X509Verify.any_spec
+#print axioms X509Verify.element_spec
+#print axioms X509Verify.peek_tag_spec
+#print axioms X509Verify.optional_spec
+#print axioms X509Verify.only_spec
+#print axioms X509Verify.integer_spec
+#print axioms X509Verify.oid_spec
+#print axioms X509Verify.bit_string_spec
+#print axioms X509Verify.universal_spec
+#print axioms X509Verify.context_spec
+#print axioms X509Verify.context_constructed_spec
 #print axioms X509Verify.decode_boolean_spec
 #print axioms X509Verify.check_integer_spec
 #print axioms X509Verify.decode_null_spec
@@ -130,3 +146,17 @@ elab "#audit_axioms" : command => do
 #print axioms X509Verify.check_end_entity_spec
 #print axioms X509Verify.search_spec
 #print axioms X509Verify.verify_server_spec
+#print axioms x509_verify.wasm32.cert.Certificate.decode.host_eq
+#print axioms x509_verify.wasm32.path.verify_server.host_eq
+#print axioms x509_verify.wasm32.path.TrustAnchor.from_certificate.host_eq
+#print axioms x509_verify.wasm32.names.reference_dns_name.host_eq
+#print axioms x509_verify.wasm32.extensions.Decoded.decode.host_eq
+#print axioms x509_verify.wasm32.signature.PublicKey.decode.host_eq
+#print axioms x509_verify.wasm32.der.read_tlv.host_eq
+#print axioms x509_verify.wasm32.certificate_decode_spec
+#print axioms x509_verify.wasm32.verify_server_spec
+#print axioms x509_verify.wasm32.from_certificate_spec
+#print axioms x509_verify.wasm32.reference_spec
+#print axioms x509_verify.wasm32.extensions_decode_spec
+#print axioms x509_verify.wasm32.public_key_decode_spec
+#print axioms x509_verify.wasm32.read_tlv_spec

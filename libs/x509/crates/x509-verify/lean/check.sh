@@ -46,6 +46,41 @@ readonly EXTERNAL_FUNS=(U64.Insts.CoreConvertTryFromU128TryFromIntError.try_from
   sha2_hmac.sha256.Sha256.finalize sha2_hmac.sha256.Sha256.new
   sha2_hmac.sha256.Sha256.update)
 readonly RELATIVE_SOURCES=true
+# The wasm32 extraction, with `simd128` as the browser worker builds it: the same code, which has no
+# `#[cfg]`, over rsa-verify's and sha2-hmac's wasm32 builds. It shares every type with the host, and
+# X509Verify/Proofs/Wasm32.lean proves each function equal to the host's with sha2-hmac's `carry`.
+readonly EXTRACTIONS=(Wasm32)
+readonly Wasm32_TARGET=wasm32-unknown-unknown
+readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
+readonly Wasm32_NAMESPACE=x509_verify.wasm32
+readonly Wasm32_START_FROM=("${START_FROM[@]}")
+readonly Wasm32_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly Wasm32_HOST_TYPES=(rsa_verify.asn1.Oid rsa_verify.asn1.Integer rsa_verify.asn1.SimpleParameters
+  rsa_verify.asn1.HashAlgorithm rsa_verify.asn1.MaskGenParameters
+  rsa_verify.asn1.MaskGenAlgorithm rsa_verify.asn1.RsassaPssParams
+  rsa_verify.asn1.AlgorithmParameters rsa_verify.asn1.AlgorithmIdentifier
+  rsa_verify.hash_id.HashId
+  rsa_verify.x509.PssParamsId rsa_verify.x509.UseError rsa_verify.x509.SignatureAlgorithm
+  rsa_verify.x509.KeyAlgorithm rsa_verify.x509.ParamsError rsa_verify.x509.AlgorithmError
+  der.Class der.Tag reader.Element cert.AlgorithmIdentifier reader.Reader der.DerError error.Error
+  der.Tlv der.DateTime der.BitString generic.Primitive generic.Visitor generic.Frame
+  generic.Stack generic.Check cert.Attribute cert.Name cert.SetOrder cert.RdnAttribute
+  scan.Component cert.Rdn cert.Validity cert.Spki cert.Extension cert.Extensions
+  cert.KeepExtension scan.ElementStep reader.Elements cert.Seen scan.Test cert.KeptId
+  extensions.Values cert.Identifiers cert.ListedExtension cert.TbsCertificate cert.Certificate
+  extensions.BasicConstraints extensions.KeyPurpose extensions.GeneralName extensions.AltName
+  extensions.Subtree extensions.NameConstraints extensions.Decoded extensions.Collect
+  mtc.Message mtc.Tls mtc.Cosignature mtc.MtcProof mtc.Cosigner mtc.TrustedSubtree
+  mtc.CosignerPolicy mtc.MtcCa mtc.HasId mtc.CosignedBy signature.Scheme signature.MlDsaSet
+  signature.SignatureAlgorithm signature.Curve signature.PublicKey signature.Verifier
+  mtc.Missing mtc.Cosigned names.Prepared names.MatchesAttribute scan.ElementTest
+  names.Unmatched path.AnchorKey path.TrustAnchor path.Parsed path.Permit path.Permitted
+  path.Exclude path.PermitBy scan.Step path.ExcludeBy path.CheckNames path.Constrained
+  path.Validate path.PathState path.ReferenceId path.Presents path.Certs path.Intermediates
+  path.Graph path.Anchors path.Issues path.Encoded path.Relate path.Frame path.Chain path.Search
+  path.Left path.Tried path.IssuerEku path.TryAnchor path.Reached path.TryAnchors path.Position)
+readonly Wasm32_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
+readonly Wasm32_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
 
 # rsa-verify's extraction declares the identifier types, and its functions and proofs apply to them.
 extraction_extra() {

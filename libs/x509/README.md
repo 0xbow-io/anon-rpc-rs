@@ -147,6 +147,8 @@ The Lean specification is under `lean/`, and its vector runner checks the same f
 
 The extraction doesn't model a loop that holds a reference to a value with borrows in it. So `scan` holds the library's loops over borrowed certificate data, each taking its body as a trait's method, and the proofs state one theorem for each loop.
 
+The check also extracts the library as wasm32 with simd128 compiles it, over rsa-verify's and sha2-hmac's wasm32 builds, and proves every function equal to the host's (`X509Verify/Proofs/Wasm32.lean`), so the theorems above hold there too.
+
 `x509-verify-rustls` has no proofs. It maps each `Scheme` to a rustls-webpki algorithm and calls it, and those algorithms run in aws-lc-rs, which is C and assembly. The fuzz workspace's run of the known-answer test and the differential fuzz target exercise the mapping.
 
 ## Benchmarks
