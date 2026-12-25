@@ -129,6 +129,9 @@ import AnonRpcTor.Proofs.RttUpdate
 import AnonRpcTor.Proofs.FlowRejection
 import AnonRpcTor.Proofs.HsXorInto
 import AnonRpcTor.Proofs.HsNtorIntro
+import AnonRpcTor.Proofs.LinkParse
+import AnonRpcTor.Proofs.ChannelOpen
+import AnonRpcTor.Proofs.Created2
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -781,3 +784,28 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_tor_armv7
   AnonRpcTor.Proofs.client_new_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.LinkParse.certs_parse_spec
+  AnonRpcTor.Proofs.LinkParse.certs_parse_accepts
+  AnonRpcTor.Proofs.LinkParse.netinfo_parse_spec
+  AnonRpcTor.Proofs.LinkParse.negotiate_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.ChannelOpen.timely_ok
+  AnonRpcTor.Proofs.ChannelOpen.verify_target
+  AnonRpcTor.Proofs.ChannelOpen.verify_accepted
+  AnonRpcTor.Proofs.ChannelOpen.on_versions_ok
+  AnonRpcTor.Proofs.ChannelOpen.on_certs_ok
+  AnonRpcTor.Proofs.ChannelOpen.on_challenge_ok
+  AnonRpcTor.Proofs.ChannelOpen.on_netinfo_ok
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.Created2.length_prefixed_spec
+  AnonRpcTor.Proofs.Created2.parse_created2_spec

@@ -5,9 +5,7 @@ AUTH_CHALLENGE body and one NETINFO address as the specification does. `write_ad
 `Netinfo::client_body` write as the specification writes, and reading a written address gives
 it back. `versions_body` is the VERSIONS body that lists `LINK_VERSIONS`.
 
-`negotiate`, `Certs::parse` and `Netinfo::parse` loop over iterators or return early from
-loops, which Aeneas can't extract; the parity vectors check them against the models
-in `AnonRpcTor.Parity.Link`.
+`negotiate`, `Certs::parse` and `Netinfo::parse` are proved in `Proofs.LinkParse`.
 -/
 import AnonRpcTor.Proofs.Relay
 import AnonRpcTor.Spec.Link

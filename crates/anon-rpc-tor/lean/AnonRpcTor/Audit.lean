@@ -149,6 +149,9 @@ import AnonRpcTor.Spec.Rejection
 import AnonRpcTor.Proofs.FlowRejection
 import AnonRpcTor.Proofs.HsXorInto
 import AnonRpcTor.Proofs.HsNtorIntro
+import AnonRpcTor.Proofs.LinkParse
+import AnonRpcTor.Proofs.ChannelOpen
+import AnonRpcTor.Proofs.Created2
 
 open Lean Elab Command
 
@@ -2148,3 +2151,68 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Android.Cgo.relay_originate_spec
 #print axioms AnonRpcTor.Android.Cgo.client_new_vrel
 #print axioms AnonRpcTor.Android.Proofs.client_new_spec
+#print axioms AnonRpcTor.Proofs.LinkParse.certs_parse_spec
+#print axioms AnonRpcTor.Proofs.LinkParse.certs_parse_accepts
+#print axioms AnonRpcTor.Proofs.LinkParse.netinfo_parse_spec
+#print axioms AnonRpcTor.Proofs.LinkParse.negotiate_spec
+#print axioms AnonRpcTor.X86.Proofs.LinkParse.certs_parse_spec
+#print axioms AnonRpcTor.X86.Proofs.LinkParse.certs_parse_accepts
+#print axioms AnonRpcTor.X86.Proofs.LinkParse.netinfo_parse_spec
+#print axioms AnonRpcTor.X86.Proofs.LinkParse.negotiate_spec
+#print axioms AnonRpcTor.Armv7.Proofs.LinkParse.certs_parse_spec
+#print axioms AnonRpcTor.Armv7.Proofs.LinkParse.certs_parse_accepts
+#print axioms AnonRpcTor.Armv7.Proofs.LinkParse.netinfo_parse_spec
+#print axioms AnonRpcTor.Armv7.Proofs.LinkParse.negotiate_spec
+#print axioms AnonRpcTor.I686.Proofs.LinkParse.certs_parse_spec
+#print axioms AnonRpcTor.I686.Proofs.LinkParse.certs_parse_accepts
+#print axioms AnonRpcTor.I686.Proofs.LinkParse.netinfo_parse_spec
+#print axioms AnonRpcTor.I686.Proofs.LinkParse.negotiate_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.LinkParse.certs_parse_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.LinkParse.certs_parse_accepts
+#print axioms AnonRpcTor.Wasm32.Proofs.LinkParse.netinfo_parse_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.LinkParse.negotiate_spec
+#print axioms AnonRpcTor.Proofs.ChannelOpen.timely_ok
+#print axioms AnonRpcTor.Proofs.ChannelOpen.verify_target
+#print axioms AnonRpcTor.Proofs.ChannelOpen.verify_accepted
+#print axioms AnonRpcTor.Proofs.ChannelOpen.on_versions_ok
+#print axioms AnonRpcTor.Proofs.ChannelOpen.on_certs_ok
+#print axioms AnonRpcTor.Proofs.ChannelOpen.on_challenge_ok
+#print axioms AnonRpcTor.Proofs.ChannelOpen.on_netinfo_ok
+#print axioms AnonRpcTor.X86.Proofs.ChannelOpen.timely_ok
+#print axioms AnonRpcTor.X86.Proofs.ChannelOpen.verify_target
+#print axioms AnonRpcTor.X86.Proofs.ChannelOpen.verify_accepted
+#print axioms AnonRpcTor.X86.Proofs.ChannelOpen.on_versions_ok
+#print axioms AnonRpcTor.X86.Proofs.ChannelOpen.on_certs_ok
+#print axioms AnonRpcTor.X86.Proofs.ChannelOpen.on_challenge_ok
+#print axioms AnonRpcTor.X86.Proofs.ChannelOpen.on_netinfo_ok
+#print axioms AnonRpcTor.Armv7.Proofs.ChannelOpen.timely_ok
+#print axioms AnonRpcTor.Armv7.Proofs.ChannelOpen.verify_target
+#print axioms AnonRpcTor.Armv7.Proofs.ChannelOpen.verify_accepted
+#print axioms AnonRpcTor.Armv7.Proofs.ChannelOpen.on_versions_ok
+#print axioms AnonRpcTor.Armv7.Proofs.ChannelOpen.on_certs_ok
+#print axioms AnonRpcTor.Armv7.Proofs.ChannelOpen.on_challenge_ok
+#print axioms AnonRpcTor.Armv7.Proofs.ChannelOpen.on_netinfo_ok
+#print axioms AnonRpcTor.I686.Proofs.ChannelOpen.timely_ok
+#print axioms AnonRpcTor.I686.Proofs.ChannelOpen.verify_target
+#print axioms AnonRpcTor.I686.Proofs.ChannelOpen.verify_accepted
+#print axioms AnonRpcTor.I686.Proofs.ChannelOpen.on_versions_ok
+#print axioms AnonRpcTor.I686.Proofs.ChannelOpen.on_certs_ok
+#print axioms AnonRpcTor.I686.Proofs.ChannelOpen.on_challenge_ok
+#print axioms AnonRpcTor.I686.Proofs.ChannelOpen.on_netinfo_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.ChannelOpen.timely_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.ChannelOpen.verify_target
+#print axioms AnonRpcTor.Wasm32.Proofs.ChannelOpen.verify_accepted
+#print axioms AnonRpcTor.Wasm32.Proofs.ChannelOpen.on_versions_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.ChannelOpen.on_certs_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.ChannelOpen.on_challenge_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.ChannelOpen.on_netinfo_ok
+#print axioms AnonRpcTor.Proofs.Created2.length_prefixed_spec
+#print axioms AnonRpcTor.Proofs.Created2.parse_created2_spec
+#print axioms AnonRpcTor.X86.Proofs.Created2.length_prefixed_spec
+#print axioms AnonRpcTor.X86.Proofs.Created2.parse_created2_spec
+#print axioms AnonRpcTor.Armv7.Proofs.Created2.length_prefixed_spec
+#print axioms AnonRpcTor.Armv7.Proofs.Created2.parse_created2_spec
+#print axioms AnonRpcTor.I686.Proofs.Created2.length_prefixed_spec
+#print axioms AnonRpcTor.I686.Proofs.Created2.parse_created2_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Created2.length_prefixed_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Created2.parse_created2_spec
