@@ -78,4 +78,129 @@ structure chunked.ChunkedDecoder where
 @[reducible]
 def chunked.ChunkedDecoder.data.closure := Unit
 
+/-- [http1::framing::BodyFraming]
+    Source: 'src/framing.rs', lines 8:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive framing.BodyFraming where
+| Empty : framing.BodyFraming
+| Length : Std.U64 → framing.BodyFraming
+| Chunked : framing.BodyFraming
+| UntilClose : framing.BodyFraming
+
+/-- [http1::head::HeadError]
+    Source: 'src/head.rs', lines 128:0-135:1
+    Visibility: public -/
+@[discriminant isize]
+inductive head.HeadError where
+| Version : head.HeadError
+| Status : head.HeadError
+| Header : head.HeadError
+| TooLarge : head.HeadError
+| ContentLength : head.HeadError
+| TransferEncoding : head.HeadError
+
+/-- [http1::head::Field]
+    Source: 'src/head.rs', lines 21:0-26:1 -/
+structure head.Field where
+  name_start : Std.U32
+  name_end : Std.U32
+  value_start : Std.U32
+  value_end : Std.U32
+
+/-- [http1::head::ResponseHead]
+    Source: 'src/head.rs', lines 13:0-18:1
+    Visibility: public -/
+structure head.ResponseHead where
+  minor_version : Std.U8
+  status : Std.U16
+  bytes : alloc.vec.Vec Std.U8
+  fields : alloc.vec.Vec head.Field
+
+/-- [http1::head::Cursor]
+    Source: 'src/head.rs', lines 192:0-195:1 -/
+structure head.Cursor where
+  bytes : Slice Std.U8
+  «at» : Std.Usize
+
+/-- [http1::head::Stop]
+    Source: 'src/head.rs', lines 151:0-154:1 -/
+@[discriminant isize]
+inductive head.Stop where
+| Partial : head.Stop
+| Invalid : head.HeadError → head.Stop
+
+/-- [http1::request::RequestError]
+    Source: 'src/request.rs', lines 27:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive request.RequestError where
+| Method : request.RequestError
+| Target : request.RequestError
+| HeaderName : request.RequestError
+| HeaderValue : request.RequestError
+| TooManyHeaders : request.RequestError
+
+/-- Trait declaration: [http1::request::FieldLine]
+    Source: 'src/request.rs', lines 60:0-63:1 -/
+structure request.FieldLine (Self : Type _) where
+  «name» : Self → Result Str
+  value : Self → Result (Slice Std.U8)
+
+/-- [http1::response::AwaitingHead]
+    Source: 'src/response.rs', lines 9:0-11:1
+    Visibility: public -/
+structure response.AwaitingHead where
+  request_is_head : Bool
+
+/-- [http1::response::Rest]
+    Source: 'src/response.rs', lines 55:0-59:1 -/
+@[discriminant isize]
+inductive response.Rest where
+| Length : Std.U64 → response.Rest
+| Chunked : chunked.ChunkedDecoder → response.Rest
+| UntilClose : response.Rest
+
+/-- [http1::response::BodyReader]
+    Source: 'src/response.rs', lines 49:0-52:1
+    Visibility: public -/
+structure response.BodyReader where
+  rest : response.Rest
+  keep_alive : Bool
+
+/-- [http1::response::BodyEnd]
+    Source: 'src/response.rs', lines 37:0-39:1
+    Visibility: public -/
+structure response.BodyEnd where
+  keep_alive : Bool
+
+/-- [http1::response::Body]
+    Source: 'src/response.rs', lines 30:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive response.Body where
+| More : response.BodyReader → response.Body
+| Done : response.BodyEnd → response.Body
+
+/-- [http1::response::HeadRead]
+    Source: 'src/response.rs', lines 15:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive response.HeadRead where
+| More : response.AwaitingHead → response.HeadRead
+| Interim : response.AwaitingHead → Std.Usize → response.HeadRead
+| Final :
+  head.ResponseHead →
+  response.Body →
+  Std.Usize →
+  response.HeadRead
+
+/-- [http1::response::BodyError]
+    Source: 'src/response.rs', lines 42:0-45:1
+    Visibility: public -/
+@[discriminant isize]
+inductive response.BodyError where
+| Chunked : chunked.ChunkedError → response.BodyError
+| Truncated : response.BodyError
+
 end http1
