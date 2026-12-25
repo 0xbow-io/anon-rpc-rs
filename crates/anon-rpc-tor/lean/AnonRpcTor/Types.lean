@@ -21,6 +21,48 @@ set_option maxRecDepth 2048
 
 namespace anon_rpc_tor
 
+/-- Trait declaration: [core::alloc::AllocatorClone]
+    Source: '/rustc/library/core/src/alloc/mod.rs', lines 541:0-541:50
+    Name pattern: [core::alloc::AllocatorClone]
+    Visibility: public -/
+@[rust_trait "core::alloc::AllocatorClone"
+  (parentClauses := ["cloneCloneInst"])]
+structure core.alloc.AllocatorClone (Self : Type _) where
+  cloneCloneInst : core.clone.Clone Self
+
+/-- [core::marker::PhantomData]
+    Source: '/rustc/library/core/src/marker.rs', lines 811:0-811:39
+    Name pattern: [core::marker::PhantomData]
+    Visibility: public -/
+@[reducible, rust_type "core::marker::PhantomData"]
+def core.marker.PhantomData (T : Type _) := Unit
+
+/-- [core::net::ip_addr::IpAddr]
+    Source: '/rustc/library/core/src/net/ip_addr.rs', lines 30:0-30:15
+    Name pattern: [core::net::ip_addr::IpAddr]
+    Visibility: public -/
+@[discriminant isize, rust_type "core::net::ip_addr::IpAddr"]
+inductive core.net.ip_addr.IpAddr where
+| V4 : core.net.ip_addr.Ipv4Addr → core.net.ip_addr.IpAddr
+| V6 : core.net.ip_addr.Ipv6Addr → core.net.ip_addr.IpAddr
+
+/-- Trait declaration: [core::str::traits::FromStr]
+    Source: '/rustc/library/core/src/str/traits.rs', lines 868:0-868:30
+    Name pattern: [core::str::traits::FromStr]
+    Visibility: public -/
+@[rust_trait "core::str::traits::FromStr"]
+structure core.str.traits.FromStr (Self : Type _) (Self_Err : Type _) where
+  from_str : Str → Result (core.result.Result Self Self_Err)
+
+/-- [core::net::socket_addr::SocketAddr]
+    Source: '/rustc/library/core/src/net/socket_addr.rs', lines 33:0-33:19
+    Name pattern: [core::net::socket_addr::SocketAddr]
+    Visibility: public -/
+@[discriminant isize, rust_type "core::net::socket_addr::SocketAddr"]
+inductive core.net.socket_addr.SocketAddr where
+| V4 : core.net.socket_addr.SocketAddrV4 → core.net.socket_addr.SocketAddr
+| V6 : core.net.socket_addr.SocketAddrV6 → core.net.socket_addr.SocketAddr
+
 /-- [core::ops::range::RangeToInclusive]
     Source: '/rustc/library/core/src/ops/range.rs', lines 628:0-628:32
     Name pattern: [core::ops::range::RangeToInclusive]
@@ -37,6 +79,95 @@ structure core.ops.range.RangeToInclusive (Idx : Type _) where
 structure ct_choice.traits.CtEq (Self : Type _) where
   ct_difference : Self → Self → Result Std.U64
   ct_eq : Self → Self → Result ct_choice.choice.Choice
+
+/-- Trait declaration: [ct_wipe::wipe::Wipe]
+    Source: 'libs/ct/crates/wipe/src/wipe.rs', lines 9:0-9:14
+    Name pattern: [ct_wipe::wipe::Wipe]
+    Visibility: public -/
+@[rust_trait "ct_wipe::wipe::Wipe"]
+structure ct_wipe.wipe.Wipe (Self : Type _) where
+  wipe : Self → Result Self
+
+/-- Trait declaration: [ct_wipe::wipe::Plain]
+    Source: 'libs/ct/crates/wipe/src/wipe.rs', lines 33:0-33:31
+    Name pattern: [ct_wipe::wipe::Plain]
+    Visibility: public -/
+@[rust_trait "ct_wipe::wipe::Plain"
+  (parentClauses := ["coremarkerCopyInst", "coredefaultDefaultInst"])]
+structure ct_wipe.wipe.Plain (Self : Type _) where
+  coremarkerCopyInst : core.marker.Copy Self
+  coredefaultDefaultInst : core.default.Default Self
+
+/-- [ecc_25519::field::FieldElement]
+    Source: 'libs/ecc/crates/curve25519/src/field.rs', lines 43:0-43:23
+    Name pattern: [ecc_25519::field::FieldElement]
+    Visibility: public -/
+@[reducible, rust_type "ecc_25519::field::FieldElement"]
+def ecc_25519.field.FieldElement := Array Std.U64 5#usize
+
+/-- [ecc_25519::scalar::Order]
+    Source: 'libs/ecc/crates/curve25519/src/scalar.rs', lines 25:0-25:16
+    Name pattern: [ecc_25519::scalar::Order]
+    Visibility: public -/
+@[reducible, rust_type "ecc_25519::scalar::Order"]
+def ecc_25519.scalar.Order := Unit
+
+/-- Trait declaration: [sha2_hmac::hash::sealed::Sealed]
+    Source: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 12:4-12:27
+    Name pattern: [sha2_hmac::hash::sealed::Sealed]
+    Visibility: public -/
+@[rust_trait "sha2_hmac::hash::sealed::Sealed"
+  (parentClauses := ["coremarkerCopyInst"])]
+structure sha2_hmac.hash.sealed.Sealed (Self : Type _) (Self_State : Type _)
+  where
+  coremarkerCopyInst : core.marker.Copy Self_State
+  first_block : Slice Std.U8 → Result Self_State
+  after_first_block : Self_State → Result Self
+  finish_second_block : Self_State → Slice Std.U8 → Slice Std.U8 → Result
+    (Slice Std.U8)
+  wipe_state : Self_State → Result Self_State
+  counter_pairs_available : Result Bool
+  finish_tail : Self → Self_State → Slice Std.U8 → Result (Bool × (Slice
+    Std.U8))
+  xor_counter_pairs : Self → Slice Std.U8 → Result (Slice Std.U8)
+
+/-- Trait declaration: [sha2_hmac::hash::HashFunction]
+    Source: 'libs/sha2/crates/sha2-hmac/src/hash.rs', lines 39:0-39:46
+    Name pattern: [sha2_hmac::hash::HashFunction]
+    Visibility: public -/
+@[rust_trait "sha2_hmac::hash::HashFunction"
+  (parentClauses := ["corecloneCloneInst", "sealedSealedInst", "coremarkerCopyInst", "coreconvertAsRefSelf_DigestSliceU8Inst", "coreconvertAsMutSelf_DigestSliceU8Inst", "corefmtDebugInst", "corecmpPartialEqInst", "corecmpEqInst"])
+  (consts := ["BLOCK_LEN", "OUTPUT_LEN"])]
+structure sha2_hmac.hash.HashFunction (Self : Type _) (Self_Digest : Type _)
+  (Self_Clause1_State : Type _) where
+  BLOCK_LEN : Result Std.Usize
+  OUTPUT_LEN : Result Std.Usize
+  corecloneCloneInst : core.clone.Clone Self
+  sealedSealedInst : sha2_hmac.hash.sealed.Sealed Self Self_Clause1_State
+  coremarkerCopyInst : core.marker.Copy Self_Digest
+  coreconvertAsRefSelf_DigestSliceU8Inst : core.convert.AsRef Self_Digest
+    (Slice Std.U8)
+  coreconvertAsMutSelf_DigestSliceU8Inst : core.convert.AsMut Self_Digest
+    (Slice Std.U8)
+  corefmtDebugInst : core.fmt.Debug Self_Digest
+  corecmpPartialEqInst : core.cmp.PartialEq Self_Digest Self_Digest
+  corecmpEqInst : core.cmp.Eq Self_Digest
+  new : Result Self
+  update : Self → Slice Std.U8 → Result Self
+  finalize : Self → Result Self_Digest
+  zero_digest : Result Self_Digest
+  update_unwiped : Self → Slice Std.U8 → Result Self
+  finalize_unwiped : Self → Result (Self_Digest × Self)
+
+/-- [x509_verify::reader::Element]
+    Source: 'libs/x509/crates/x509-verify/src/reader.rs', lines 5:0-5:22
+    Name pattern: [x509_verify::reader::Element]
+    Visibility: public -/
+@[rust_type "x509_verify::reader::Element"]
+structure x509_verify.reader.Element where
+  tag : x509_verify.der.Tag
+  contents : Slice Std.U8
+  encoding : Slice Std.U8
 
 /-- [anon_rpc_tor::cell::Command]
     Source: 'src/cell.rs', lines 24:0-43:1
@@ -91,6 +222,86 @@ def wire.Truncated := Unit
 structure wire.Reader where
   rest : Slice Std.U8
 
+/-- [anon_rpc_tor::cert::CertType]
+    Source: 'src/cert.rs', lines 18:0-26:1
+    Visibility: public -/
+@[discriminant u8 [4,5,6,8,9,10,11]]
+inductive cert.CertType where
+| IdentityVSigning : cert.CertType
+| SigningVTlsCert : cert.CertType
+| SigningVLinkAuth : cert.CertType
+| BlindedIdVSigning : cert.CertType
+| HsIpVSigning : cert.CertType
+| NtorCcIdentity : cert.CertType
+| HsIpCcSigning : cert.CertType
+
+/-- [anon_rpc_tor::cert::CertError]
+    Source: 'src/cert.rs', lines 29:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cert.CertError where
+| Malformed : cert.CertError
+| WrongVersion : cert.CertError
+| WrongType : cert.CertError
+| UnknownCriticalExtension : cert.CertError
+| SignerMismatch : cert.CertError
+| MissingSigner : cert.CertError
+| BadSignature : cert.CertError
+| Expired : cert.CertError
+
+/-- [anon_rpc_tor::cert::EdCert]
+    Source: 'src/cert.rs', lines 47:0-55:1
+    Visibility: public -/
+structure cert.EdCert where
+  cert_type : Std.U8
+  expiration_hours : Std.U32
+  key_type : Std.U8
+  certified : Array Std.U8 32#usize
+  signed_with : Option (Array Std.U8 32#usize)
+  signed : Slice Std.U8
+  signature : Array Std.U8 64#usize
+
+/-- [anon_rpc_tor::cert::read_extension::{closure}]
+    Source: 'src/cert.rs', lines 144:65-144:89 -/
+@[reducible]
+def cert.read_extension.closure := Unit
+
+/-- [anon_rpc_tor::cert::{anon_rpc_tor::cert::EdCert<'a>}::verify::{closure}]
+    Source: 'src/cert.rs', lines 112:21-112:48 -/
+@[reducible]
+def cert.EdCert.verify.closure := Unit
+
+/-- [anon_rpc_tor::cert::CrossCertError]
+    Source: 'src/cert.rs', lines 154:0-158:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cert.CrossCertError where
+| Malformed : cert.CrossCertError
+| BadSignature : cert.CrossCertError
+| Expired : cert.CrossCertError
+
+/-- [anon_rpc_tor::cert::RsaCrossCert]
+    Source: 'src/cert.rs', lines 169:0-174:1
+    Visibility: public -/
+structure cert.RsaCrossCert where
+  ed25519_key : Array Std.U8 32#usize
+  expiration_hours : Std.U32
+  signed : Slice Std.U8
+  signature : Slice Std.U8
+
+/-- Trait declaration: [anon_rpc_tor::cgo::EtDirection]
+    Source: 'src/cgo.rs', lines 35:0-38:1
+    Visibility: public -/
+structure cgo.EtDirection (Self : Type _) where
+  keyed : Array Std.U8 16#usize → Result Self
+  apply : Self → Array Std.U8 16#usize → Result (Array Std.U8 16#usize)
+
+/-- [anon_rpc_tor::cgo::Encrypt]
+    Source: 'src/cgo.rs', lines 40:0-40:30
+    Visibility: public -/
+@[reducible]
+def cgo.Encrypt := aes_gcm.block.Aes128Enc
+
 /-- [anon_rpc_tor::cgo::Decrypt]
     Source: 'src/cgo.rs', lines 41:0-41:30
     Visibility: public -/
@@ -98,28 +309,28 @@ structure wire.Reader where
 def cgo.Decrypt := aes_gcm.block.Aes128Dec
 
 /-- [anon_rpc_tor::cgo::Et]
-    Source: 'src/cgo.rs', lines 79:0-82:1
+    Source: 'src/cgo.rs', lines 83:0-86:1
     Visibility: public -/
 structure cgo.Et (D : Type _) where
   kb : D
   ku : aes_gcm.polyval.Uhf 8#usize
 
 /-- [anon_rpc_tor::cgo::Prf]
-    Source: 'src/cgo.rs', lines 114:0-117:1
+    Source: 'src/cgo.rs', lines 118:0-121:1
     Visibility: public -/
 structure cgo.Prf where
   k : aes_gcm.ctr.Ctr 11#usize
   b : aes_gcm.polyval.Uhf 2#usize
 
 /-- [anon_rpc_tor::cgo::Uiv]
-    Source: 'src/cgo.rs', lines 152:0-155:1
+    Source: 'src/cgo.rs', lines 156:0-159:1
     Visibility: public -/
 structure cgo.Uiv (D : Type _) where
   j : cgo.Et D
   s : cgo.Prf
 
 /-- [anon_rpc_tor::cgo::CgoState]
-    Source: 'src/cgo.rs', lines 210:0-214:1
+    Source: 'src/cgo.rs', lines 219:0-223:1
     Visibility: public -/
 structure cgo.CgoState (D : Type _) where
   uiv : cgo.Uiv D
@@ -127,11 +338,277 @@ structure cgo.CgoState (D : Type _) where
   tag : Array Std.U8 16#usize
 
 /-- [anon_rpc_tor::cgo::CgoLayer]
-    Source: 'src/cgo.rs', lines 265:0-268:1
+    Source: 'src/cgo.rs', lines 274:0-277:1
     Visibility: public -/
 structure cgo.CgoLayer where
   forward : cgo.CgoState cgo.Decrypt
   backward : cgo.CgoState cgo.Decrypt
+
+/-- [anon_rpc_tor::cgo::CgoRelayLayer]
+    Source: 'src/cgo.rs', lines 347:0-350:1
+    Visibility: public -/
+structure cgo.CgoRelayLayer where
+  forward : cgo.CgoState cgo.Encrypt
+  backward : cgo.CgoState cgo.Encrypt
+
+/-- [anon_rpc_tor::link::LinkError]
+    Source: 'src/link.rs', lines 27:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive link.LinkError where
+| Truncated : link.LinkError
+| VersionsOddLength : link.LinkError
+| NoCommonVersion : link.LinkError
+| MissingCert : Std.U8 → link.LinkError
+| DuplicateCert : Std.U8 → link.LinkError
+
+/-- [anon_rpc_tor::channel::Skew]
+    Source: 'src/channel.rs', lines 59:0-63:1
+    Visibility: public -/
+@[discriminant isize]
+inductive channel.Skew where
+| None : channel.Skew
+| Slow : Std.U64 → channel.Skew
+| Fast : Std.U64 → channel.Skew
+
+/-- [anon_rpc_tor::channel::ChannelError]
+    Source: 'src/channel.rs', lines 21:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive channel.ChannelError where
+| Cell : cell.CellError → channel.ChannelError
+| Link : link.LinkError → channel.ChannelError
+| Cert : cert.CertError → channel.ChannelError
+| CrossCert : cert.CrossCertError → channel.ChannelError
+| UnexpectedCell : Std.U8 → channel.ChannelError
+| TooManyCells : channel.ChannelError
+| BadRsaIdentity : channel.ChannelError
+| IdentityMismatch : channel.ChannelError
+| TlsCertMismatch : channel.ChannelError
+| CertsExpired : channel.Skew → channel.ChannelError
+
+/-- [anon_rpc_tor::link::NetAddress]
+    Source: 'src/link.rs', lines 176:0-180:1
+    Visibility: public -/
+@[discriminant isize]
+inductive link.NetAddress where
+| V4 : Array Std.U8 4#usize → link.NetAddress
+| V6 : Array Std.U8 16#usize → link.NetAddress
+| Other : link.NetAddress
+
+/-- [anon_rpc_tor::channel::Target]
+    Source: 'src/channel.rs', lines 95:0-99:1
+    Visibility: public -/
+structure channel.Target where
+  ed_id : Option (Array Std.U8 32#usize)
+  rsa_id : Option (Array Std.U8 20#usize)
+  address : link.NetAddress
+
+/-- [anon_rpc_tor::channel::RelayIds]
+    Source: 'src/channel.rs', lines 102:0-105:1
+    Visibility: public -/
+structure channel.RelayIds where
+  ed_id : Array Std.U8 32#usize
+  rsa_id : Array Std.U8 20#usize
+
+/-- [anon_rpc_tor::channel::Opened]
+    Source: 'src/channel.rs', lines 108:0-112:1
+    Visibility: public -/
+structure channel.Opened where
+  version : Std.U16
+  ids : channel.RelayIds
+  skew : channel.Skew
+
+/-- [anon_rpc_tor::channel::Clock]
+    Source: 'src/channel.rs', lines 115:0-118:1
+    Visibility: public -/
+structure channel.Clock where
+  monotonic_ms : Std.U64
+  wall_ms : Std.U64
+
+/-- [anon_rpc_tor::channel::AwaitVersions]
+    Source: 'src/channel.rs', lines 120:0-123:1
+    Visibility: public -/
+structure channel.AwaitVersions where
+  target : channel.Target
+  sent : channel.Clock
+
+/-- [anon_rpc_tor::channel::AwaitCerts]
+    Source: 'src/channel.rs', lines 125:0-129:1
+    Visibility: public -/
+structure channel.AwaitCerts where
+  target : channel.Target
+  sent : channel.Clock
+  version : Std.U16
+
+/-- [anon_rpc_tor::channel::AwaitChallenge]
+    Source: 'src/channel.rs', lines 131:0-136:1
+    Visibility: public -/
+structure channel.AwaitChallenge where
+  target : channel.Target
+  sent : channel.Clock
+  version : Std.U16
+  certs : alloc.vec.Vec Std.U8
+
+/-- [anon_rpc_tor::channel::AwaitNetinfo]
+    Source: 'src/channel.rs', lines 138:0-143:1
+    Visibility: public -/
+structure channel.AwaitNetinfo where
+  target : channel.Target
+  sent : channel.Clock
+  version : Std.U16
+  certs : alloc.vec.Vec Std.U8
+
+/-- [anon_rpc_tor::link::negotiate::{closure}]
+    Source: 'src/link.rs', lines 55:63-55:84 -/
+@[reducible]
+def link.negotiate.closure := Std.U16
+
+/-- [anon_rpc_tor::link::CertEntry]
+    Source: 'src/link.rs', lines 63:0-66:1
+    Visibility: public -/
+structure link.CertEntry where
+  cert_type : Std.U8
+  body : Slice Std.U8
+
+/-- [anon_rpc_tor::link::Certs]
+    Source: 'src/link.rs', lines 69:0-72:1
+    Visibility: public -/
+structure link.Certs where
+  count : Std.U8
+  entries : Slice Std.U8
+
+/-- [anon_rpc_tor::link::AuthChallenge]
+    Source: 'src/link.rs', lines 160:0-163:1
+    Visibility: public -/
+structure link.AuthChallenge where
+  challenge : Array Std.U8 32#usize
+  methods : Std.U16
+
+/-- [anon_rpc_tor::link::read_address::{closure#1}]
+    Source: 'src/link.rs', lines 220:52-220:76 -/
+@[reducible]
+def link.read_address.closure_1 := Unit
+
+/-- [anon_rpc_tor::link::read_address::{closure}]
+    Source: 'src/link.rs', lines 217:52-217:76 -/
+@[reducible]
+def link.read_address.closure := Unit
+
+/-- [anon_rpc_tor::link::Netinfo]
+    Source: 'src/link.rs', lines 183:0-186:1
+    Visibility: public -/
+structure link.Netinfo where
+  time_s : Std.U32
+  other : link.NetAddress
+
+/-- [anon_rpc_tor::channel::rsa_numbers::{closure#4}]
+    Source: 'src/channel.rs', lines 418:27-418:59 -/
+@[reducible]
+def channel.rsa_numbers.closure_4 := Unit
+
+/-- [anon_rpc_tor::channel::rsa_numbers::{closure#3}]
+    Source: 'src/channel.rs', lines 417:17-417:49 -/
+@[reducible]
+def channel.rsa_numbers.closure_3 := Unit
+
+/-- [anon_rpc_tor::channel::rsa_numbers::{closure#2}]
+    Source: 'src/channel.rs', lines 414:17-414:49 -/
+@[reducible]
+def channel.rsa_numbers.closure_2 := Unit
+
+/-- [anon_rpc_tor::channel::rsa_numbers::{closure#1}]
+    Source: 'src/channel.rs', lines 410:27-410:59 -/
+@[reducible]
+def channel.rsa_numbers.closure_1 := Unit
+
+/-- [anon_rpc_tor::channel::rsa_numbers::{closure}]
+    Source: 'src/channel.rs', lines 409:17-409:49 -/
+@[reducible]
+def channel.rsa_numbers.closure := Unit
+
+/-- [anon_rpc_tor::channel::verify::{closure#3}]
+    Source: 'src/channel.rs', lines 345:42-345:63 -/
+@[reducible]
+def channel.verify.closure_3 := Array Std.U8 20#usize
+
+/-- [anon_rpc_tor::channel::verify::{closure#2}]
+    Source: 'src/channel.rs', lines 344:40-344:60 -/
+@[reducible]
+def channel.verify.closure_2 := Array Std.U8 32#usize
+
+/-- [anon_rpc_tor::channel::verify::{closure#1}]
+    Source: 'src/channel.rs', lines 322:17-322:74 -/
+@[reducible]
+def channel.verify.closure_1 := Unit
+
+/-- [anon_rpc_tor::channel::verify::{closure}]
+    Source: 'src/channel.rs', lines 320:55-320:87 -/
+@[reducible]
+def channel.verify.closure := Unit
+
+/-- [anon_rpc_tor::circuit::Ntor3Request]
+    Source: 'src/circuit.rs', lines 42:0-46:1
+    Visibility: public -/
+@[discriminant isize]
+inductive circuit.Ntor3Request where
+| Plain : circuit.Ntor3Request
+| CongestionControl : circuit.Ntor3Request
+| Cgo : circuit.Ntor3Request
+
+/-- [anon_rpc_tor::relay::RelayFormat]
+    Source: 'src/relay.rs', lines 132:0-135:1
+    Visibility: public -/
+@[discriminant isize]
+inductive relay.RelayFormat where
+| V0 : relay.RelayFormat
+| V1 : relay.RelayFormat
+
+/-- [anon_rpc_tor::handshake::Ntor3Key]
+    Source: 'src/handshake.rs', lines 298:0-301:1
+    Visibility: public -/
+structure handshake.Ntor3Key where
+  ed_id : Array Std.U8 32#usize
+  onion_key : Array Std.U8 32#usize
+
+/-- [anon_rpc_tor::handshake::NtorKey]
+    Source: 'src/handshake.rs', lines 63:0-66:1
+    Visibility: public -/
+structure handshake.NtorKey where
+  rsa_id : Array Std.U8 20#usize
+  onion_key : Array Std.U8 32#usize
+
+/-- [anon_rpc_tor::circuit::HopKey]
+    Source: 'src/circuit.rs', lines 172:0-176:1
+    Visibility: public -/
+@[discriminant isize]
+inductive circuit.HopKey where
+| Fast : circuit.HopKey
+| Ntor : handshake.NtorKey → circuit.HopKey
+| Ntor3 : handshake.Ntor3Key → circuit.HopKey
+
+/-- [anon_rpc_tor::relay::RelayError]
+    Source: 'src/relay.rs', lines 84:0-92:1
+    Visibility: public -/
+@[discriminant isize]
+inductive relay.RelayError where
+| Truncated : relay.RelayError
+| LengthTooLarge : relay.RelayError
+| UnknownCommand : Std.U8 → relay.RelayError
+| EmptyData : relay.RelayError
+| UnknownSendmeVersion : Std.U8 → relay.RelayError
+| BadAddressType : relay.RelayError
+| StreamIdMismatch : relay.RelayError
+
+/-- [anon_rpc_tor::handshake::HandshakeError]
+    Source: 'src/handshake.rs', lines 55:0-60:1
+    Visibility: public -/
+@[discriminant isize]
+inductive handshake.HandshakeError where
+| Malformed : handshake.HandshakeError
+| Refused : handshake.HandshakeError
+| MessageTooLong : handshake.HandshakeError
+| KeyMaterialTooLong : handshake.HandshakeError
 
 /-- [anon_rpc_tor::crypt::CryptError]
     Source: 'src/crypt.rs', lines 52:0-56:1
@@ -141,6 +618,76 @@ inductive crypt.CryptError where
 | TooManyHops : crypt.CryptError
 | NoSuchHop : crypt.CryptError
 | VirtualHopPresent : crypt.CryptError
+
+/-- [anon_rpc_tor::circuit::CircuitError]
+    Source: 'src/circuit.rs', lines 137:0-151:1
+    Visibility: public -/
+@[discriminant isize]
+inductive circuit.CircuitError where
+| Handshake : handshake.HandshakeError → circuit.CircuitError
+| Relay : relay.RelayError → circuit.CircuitError
+| Crypt : crypt.CryptError → circuit.CircuitError
+| UnexpectedCell : Std.U8 → circuit.CircuitError
+| UnexpectedRelay : Std.U8 → circuit.CircuitError
+| Unrecognized : circuit.CircuitError
+| NotOpen : circuit.CircuitError
+| Busy : circuit.CircuitError
+| RelayEarlyExhausted : circuit.CircuitError
+| Destroyed : Std.U8 → circuit.CircuitError
+| Truncated : Std.U8 → circuit.CircuitError
+| BadExtensions : circuit.CircuitError
+| BadRequestExtensions : circuit.CircuitError
+
+/-- [anon_rpc_tor::handshake::Ntor3Client]
+    Source: 'src/handshake.rs', lines 303:0-309:1
+    Visibility: public -/
+structure handshake.Ntor3Client where
+  relay : handshake.Ntor3Key
+  secret : Array Std.U8 32#usize
+  «public» : Array Std.U8 32#usize
+  shared_b : Array Std.U8 32#usize
+  message_mac : Array Std.U8 32#usize
+
+/-- [anon_rpc_tor::handshake::FastClient]
+    Source: 'src/handshake.rs', lines 201:0-203:1
+    Visibility: public -/
+structure handshake.FastClient where
+  entropy : Array Std.U8 20#usize
+
+/-- [anon_rpc_tor::handshake::NtorClient]
+    Source: 'src/handshake.rs', lines 68:0-72:1
+    Visibility: public -/
+structure handshake.NtorClient where
+  relay : handshake.NtorKey
+  secret : Array Std.U8 32#usize
+  «public» : Array Std.U8 32#usize
+
+/-- [anon_rpc_tor::circuit::Pending]
+    Source: 'src/circuit.rs', lines 178:0-182:1 -/
+@[discriminant isize]
+inductive circuit.Pending where
+| Fast : handshake.FastClient → circuit.Pending
+| Ntor : handshake.NtorClient → circuit.Pending
+| Ntor3 : handshake.Ntor3Client → circuit.Ntor3Request → circuit.Pending
+
+/-- [anon_rpc_tor::onion::crypt::RunningSha3]
+    Source: 'src/onion/crypt.rs', lines 29:0-32:1 -/
+structure onion.crypt.RunningSha3 where
+  lanes : Array Std.U64 25#usize
+  pos : Std.Usize
+
+/-- [anon_rpc_tor::onion::crypt::Direction]
+    Source: 'src/onion/crypt.rs', lines 117:0-120:1 -/
+structure onion.crypt.Direction where
+  cipher : aes_gcm.ctr.Ctr 15#usize
+  digest : onion.crypt.RunningSha3
+
+/-- [anon_rpc_tor::onion::crypt::HsLayer]
+    Source: 'src/onion/crypt.rs', lines 183:0-186:1
+    Visibility: public -/
+structure onion.crypt.HsLayer where
+  forward : onion.crypt.Direction
+  backward : onion.crypt.Direction
 
 /-- [anon_rpc_tor::crypt::Direction]
     Source: 'src/crypt.rs', lines 58:0-61:1 -/
@@ -155,33 +702,558 @@ structure crypt.Tor1Layer where
   forward : crypt.Direction
   backward : crypt.Direction
 
-/-- [anon_rpc_tor::onion::crypt::RunningSha3]
-    Source: 'src/onion/crypt.rs', lines 29:0-32:1 -/
-structure onion.crypt.RunningSha3 where
-  lanes : Array Std.U64 25#usize
-  pos : Std.Usize
-
-/-- [anon_rpc_tor::onion::crypt::Direction]
-    Source: 'src/onion/crypt.rs', lines 109:0-112:1 -/
-structure onion.crypt.Direction where
-  cipher : aes_gcm.ctr.Ctr 15#usize
-  digest : onion.crypt.RunningSha3
-
-/-- [anon_rpc_tor::onion::crypt::HsLayer]
-    Source: 'src/onion/crypt.rs', lines 175:0-178:1
-    Visibility: public -/
-structure onion.crypt.HsLayer where
-  forward : onion.crypt.Direction
-  backward : onion.crypt.Direction
-
 /-- [anon_rpc_tor::crypt::ClientCrypt]
-    Source: 'src/crypt.rs', lines 169:0-174:1
+    Source: 'src/crypt.rs', lines 154:0-159:1
     Visibility: public -/
 structure crypt.ClientCrypt where
   tor1 : alloc.vec.Vec crypt.Tor1Layer
   cgo : alloc.vec.Vec cgo.CgoLayer
   cgo_hops : Std.U8
   virtual_hop : Option onion.crypt.HsLayer
+
+/-- [anon_rpc_tor::circuit::Circuit]
+    Source: 'src/circuit.rs', lines 200:0-207:1
+    Visibility: public -/
+structure circuit.Circuit where
+  id : Std.U32
+  crypt : crypt.ClientCrypt
+  pending : Option circuit.Pending
+  relay_early_sent : Std.U8
+  closed : Option Std.U8
+  body : Array Std.U8 509#usize
+
+/-- [anon_rpc_tor::relay::RelayCommand]
+    Source: 'src/relay.rs', lines 30:0-52:1
+    Visibility: public -/
+@[discriminant u8 [1,2,3,4,5,7,8,9,10,11,12,13,14,15,33,34,37,39,40,43,44]]
+inductive relay.RelayCommand where
+| Begin : relay.RelayCommand
+| Data : relay.RelayCommand
+| End : relay.RelayCommand
+| Connected : relay.RelayCommand
+| Sendme : relay.RelayCommand
+| Extended : relay.RelayCommand
+| Truncate : relay.RelayCommand
+| Truncated : relay.RelayCommand
+| Drop : relay.RelayCommand
+| Resolve : relay.RelayCommand
+| Resolved : relay.RelayCommand
+| BeginDir : relay.RelayCommand
+| Extend2 : relay.RelayCommand
+| Extended2 : relay.RelayCommand
+| EstablishRendezvous : relay.RelayCommand
+| Introduce1 : relay.RelayCommand
+| Rendezvous2 : relay.RelayCommand
+| RendezvousEstablished : relay.RelayCommand
+| IntroduceAck : relay.RelayCommand
+| Xoff : relay.RelayCommand
+| Xon : relay.RelayCommand
+
+/-- [anon_rpc_tor::relay::encode_v1::{closure}]
+    Source: 'src/relay.rs', lines 222:48-222:78 -/
+@[reducible]
+def relay.encode_v1.closure := Unit
+
+/-- [anon_rpc_tor::relay::StreamIdRule]
+    Source: 'src/relay.rs', lines 138:0-141:1
+    Visibility: public -/
+@[discriminant isize]
+inductive relay.StreamIdRule where
+| Required : relay.StreamIdRule
+| Absent : relay.StreamIdRule
+
+/-- [anon_rpc_tor::crypt::SendmeTag]
+    Source: 'src/crypt.rs', lines 29:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive crypt.SendmeTag where
+| Digest : Array Std.U8 20#usize → crypt.SendmeTag
+| Cgo : Array Std.U8 16#usize → crypt.SendmeTag
+
+/-- [anon_rpc_tor::handshake::{anon_rpc_tor::handshake::Ntor3Client}::finish::{closure#1}]
+    Source: 'src/handshake.rs', lines 392:21-392:50 -/
+@[reducible]
+def handshake.Ntor3Client.finish.closure_1 := Unit
+
+/-- [anon_rpc_tor::handshake::{anon_rpc_tor::handshake::Ntor3Client}::finish::{closure}]
+    Source: 'src/handshake.rs', lines 389:21-389:50 -/
+@[reducible]
+def handshake.Ntor3Client.finish.closure := Unit
+
+/-- [anon_rpc_tor::handshake::{anon_rpc_tor::handshake::FastClient}::finish::{closure#1}]
+    Source: 'src/handshake.rs', lines 224:21-224:50 -/
+@[reducible]
+def handshake.FastClient.finish.closure_1 := Unit
+
+/-- [anon_rpc_tor::handshake::{anon_rpc_tor::handshake::FastClient}::finish::{closure}]
+    Source: 'src/handshake.rs', lines 221:21-221:50 -/
+@[reducible]
+def handshake.FastClient.finish.closure := Unit
+
+/-- [anon_rpc_tor::handshake::{anon_rpc_tor::handshake::NtorClient}::finish::{closure#1}]
+    Source: 'src/handshake.rs', lines 106:21-106:50 -/
+@[reducible]
+def handshake.NtorClient.finish.closure_1 := Unit
+
+/-- [anon_rpc_tor::handshake::{anon_rpc_tor::handshake::NtorClient}::finish::{closure}]
+    Source: 'src/handshake.rs', lines 103:21-103:50 -/
+@[reducible]
+def handshake.NtorClient.finish.closure := Unit
+
+/-- [anon_rpc_tor::relay::RelayCell]
+    Source: 'src/relay.rs', lines 101:0-105:1
+    Visibility: public -/
+structure relay.RelayCell where
+  command : Std.U8
+  stream_id : Std.U16
+  data : Slice Std.U8
+
+/-- [anon_rpc_tor::circuit::Inbound]
+    Source: 'src/circuit.rs', lines 480:0-493:1 -/
+@[discriminant isize]
+inductive circuit.Inbound where
+| Extended : Std.Usize → alloc.vec.Vec Std.U8 → circuit.Inbound
+| Relay :
+  Std.Usize →
+  crypt.SendmeTag →
+  relay.RelayFormat →
+  circuit.Inbound
+| Destroyed : Std.U8 → circuit.Inbound
+
+/-- [anon_rpc_tor::circuit::length_prefixed::{closure#1}]
+    Source: 'src/circuit.rs', lines 575:17-575:63 -/
+@[reducible]
+def circuit.length_prefixed.closure_1 := Unit
+
+/-- [anon_rpc_tor::circuit::length_prefixed::{closure}]
+    Source: 'src/circuit.rs', lines 572:17-572:63 -/
+@[reducible]
+def circuit.length_prefixed.closure := Unit
+
+/-- [anon_rpc_tor::congestion::bucket::NeverEnoughTokens]
+    Source: 'src/congestion/bucket.rs', lines 7:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive congestion.bucket.NeverEnoughTokens where
+| ExceedsMax : congestion.bucket.NeverEnoughTokens
+| ZeroRate : congestion.bucket.NeverEnoughTokens
+| TimeNotRepresentable : congestion.bucket.NeverEnoughTokens
+
+/-- [anon_rpc_tor::congestion::bucket::Admission]
+    Source: 'src/congestion/bucket.rs', lines 14:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive congestion.bucket.Admission where
+| Bytes : Std.U64 → congestion.bucket.Admission
+| RetryAtUs : Std.U64 → congestion.bucket.Admission
+| Blocked : congestion.bucket.Admission
+
+/-- [anon_rpc_tor::congestion::bucket::TokenBucket]
+    Source: 'src/congestion/bucket.rs', lines 21:0-26:1
+    Visibility: public -/
+structure congestion.bucket.TokenBucket where
+  rate_bytes_per_s : Std.U64
+  bytes_max : Std.U64
+  bytes : Std.U64
+  added_at_us : Std.U64
+
+/-- [anon_rpc_tor::congestion::fixed::WindowError]
+    Source: 'src/congestion/fixed.rs', lines 7:0-10:1 -/
+@[discriminant isize]
+inductive congestion.fixed.WindowError where
+| SendWindowEmpty : congestion.fixed.WindowError
+| UnexpectedSendme : congestion.fixed.WindowError
+
+/-- [anon_rpc_tor::congestion::fixed::SendWindow]
+    Source: 'src/congestion/fixed.rs', lines 13:0-17:1 -/
+structure congestion.fixed.SendWindow where
+  cells : Std.U16
+  increment_cells : Std.U16
+  cells_max : Std.U16
+
+/-- [anon_rpc_tor::congestion::fixed::RecvWindow]
+    Source: 'src/congestion/fixed.rs', lines 63:0-67:1 -/
+structure congestion.fixed.RecvWindow where
+  cells_until_sendme : Std.U16
+  increment_cells : Std.U16
+  cells_max : Std.U16
+
+/-- [anon_rpc_tor::congestion::fixed::FixedWindow]
+    Source: 'src/congestion/fixed.rs', lines 102:0-105:1
+    Visibility: public -/
+structure congestion.fixed.FixedWindow where
+  send : congestion.fixed.SendWindow
+  recv : congestion.fixed.RecvWindow
+
+/-- [anon_rpc_tor::congestion::params::VegasParams]
+    Source: 'src/congestion/params.rs', lines 248:0-258:1
+    Visibility: public -/
+structure congestion.params.VegasParams where
+  alpha_cells : Std.U32
+  beta_cells : Std.U32
+  delta_cells : Std.U32
+  gamma_cells : Std.U32
+  ss_cap_cells : Std.U32
+  ss_cwnd_cells_max : Std.U32
+  full_gap : Std.U32
+  full_pct_min : Std.U32
+  full_per_cwnd : Std.U32
+
+/-- [anon_rpc_tor::congestion::params::Algorithm]
+    Source: 'src/congestion/params.rs', lines 270:0-273:1
+    Visibility: public -/
+@[discriminant isize]
+inductive congestion.params.Algorithm where
+| FixedWindow : congestion.params.Algorithm
+| Vegas : congestion.params.VegasParams → congestion.params.Algorithm
+
+/-- [anon_rpc_tor::congestion::params::FlowParams]
+    Source: 'src/congestion/params.rs', lines 261:0-267:1
+    Visibility: public -/
+structure congestion.params.FlowParams where
+  xoff_client_cells : Std.U32
+  xoff_exit_cells : Std.U32
+  xon_rate_cells : Std.U32
+  xon_change_pct : Std.U32
+  xon_ewma_cnt : Std.U32
+
+/-- [anon_rpc_tor::congestion::params::RttParams]
+    Source: 'src/congestion/params.rs', lines 240:0-245:1
+    Visibility: public -/
+structure congestion.params.RttParams where
+  ewma_cwnd_pct : Std.U32
+  ewma_max : Std.U32
+  ewma_ss_max : Std.U32
+  reset_pct : Std.U32
+
+/-- [anon_rpc_tor::congestion::params::CwndParams]
+    Source: 'src/congestion/params.rs', lines 229:0-237:1
+    Visibility: public -/
+structure congestion.params.CwndParams where
+  init_cells : Std.U32
+  inc_pct_ss : Std.U32
+  inc_cells : Std.U32
+  inc_rate : Std.U32
+  cells_min : Std.U32
+  cells_max : Std.U32
+  sendme_inc_cells : Std.U8
+
+/-- [anon_rpc_tor::congestion::params::CircuitParams]
+    Source: 'src/congestion/params.rs', lines 276:0-282:1
+    Visibility: public -/
+structure congestion.params.CircuitParams where
+  algorithm : congestion.params.Algorithm
+  circuit_window_start_cells : Std.U16
+  cwnd : congestion.params.CwndParams
+  rtt : congestion.params.RttParams
+  flow : congestion.params.FlowParams
+
+/-- [anon_rpc_tor::congestion::flow::FlowError]
+    Source: 'src/congestion/flow.rs', lines 20:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive congestion.flow.FlowError where
+| SendWindowEmpty : congestion.flow.FlowError
+| UnexpectedSendme : congestion.flow.FlowError
+| MalformedSendme : congestion.flow.FlowError
+| SendmeUnderCongestionControl : congestion.flow.FlowError
+| XonUnderWindow : congestion.flow.FlowError
+| XoffUnderWindow : congestion.flow.FlowError
+| MalformedXon : congestion.flow.FlowError
+| MalformedXoff : congestion.flow.FlowError
+| UnknownVersion : Std.U8 → congestion.flow.FlowError
+| XonBeforeData : congestion.flow.FlowError
+| AdvisoryXonTooEarly : congestion.flow.FlowError
+| AdvisoryXonTooFrequent : congestion.flow.FlowError
+| XoffBeforeData : congestion.flow.FlowError
+| ConsecutiveXoff : congestion.flow.FlowError
+| XoffTooEarly : congestion.flow.FlowError
+| XoffTooFrequent : congestion.flow.FlowError
+
+/-- [anon_rpc_tor::congestion::flow::xon_kilobytes::{closure#1}]
+    Source: 'src/congestion/flow.rs', lines 100:25-100:52 -/
+@[reducible]
+def congestion.flow.xon_kilobytes.closure_1 := Unit
+
+/-- [anon_rpc_tor::congestion::flow::xon_kilobytes::{closure}]
+    Source: 'src/congestion/flow.rs', lines 96:38-96:65 -/
+@[reducible]
+def congestion.flow.xon_kilobytes.closure := Unit
+
+/-- [anon_rpc_tor::congestion::flow::parse_xoff::{closure}]
+    Source: 'src/congestion/flow.rs', lines 105:38-105:66 -/
+@[reducible]
+def congestion.flow.parse_xoff.closure := Unit
+
+/-- [anon_rpc_tor::congestion::flow::LastSignal]
+    Source: 'src/congestion/flow.rs', lines 113:0-116:1 -/
+@[discriminant isize]
+inductive congestion.flow.LastSignal where
+| Xon : congestion.flow.LastSignal
+| Xoff : congestion.flow.LastSignal
+
+/-- [anon_rpc_tor::congestion::flow::Mitigation]
+    Source: 'src/congestion/flow.rs', lines 119:0-126:1 -/
+structure congestion.flow.Mitigation where
+  peer_xoff_limit_bytes : Std.U64
+  peer_xon_limit_bytes : Std.U64
+  last_received : Option congestion.flow.LastSignal
+  sent_bytes : Std.U64
+  advisory_xons : Std.U64
+  xoffs : Std.U64
+
+/-- [anon_rpc_tor::congestion::flow::XonXoff]
+    Source: 'src/congestion/flow.rs', lines 185:0-190:1 -/
+structure congestion.flow.XonXoff where
+  xoff_limit_bytes : Std.U64
+  last_sent : Option congestion.flow.LastSignal
+  drain_rate_wanted : Bool
+  mitigation : congestion.flow.Mitigation
+
+/-- [anon_rpc_tor::congestion::flow::Mode]
+    Source: 'src/congestion/flow.rs', lines 193:0-196:1 -/
+@[discriminant isize]
+inductive congestion.flow.Mode where
+| Window :
+  congestion.fixed.SendWindow →
+  congestion.fixed.RecvWindow →
+  congestion.flow.Mode
+| XonXoff : congestion.flow.XonXoff → congestion.flow.Mode
+
+/-- [anon_rpc_tor::congestion::flow::StreamFlow]
+    Source: 'src/congestion/flow.rs', lines 199:0-203:1
+    Visibility: public -/
+structure congestion.flow.StreamFlow where
+  mode : congestion.flow.Mode
+  bucket : congestion.bucket.TokenBucket
+  pending_rate_bytes_per_s : Option Std.U64
+
+/-- [anon_rpc_tor::congestion::sendme::ExpectedSendmes]
+    Source: 'src/congestion/sendme.rs', lines 16:0-18:1
+    Visibility: public -/
+structure congestion.sendme.ExpectedSendmes where
+  pending : alloc.collections.vec_deque.VecDeque (crypt.SendmeTag × Std.U64)
+    alloc.alloc.Global
+
+/-- [anon_rpc_tor::congestion::window::Cwnd]
+    Source: 'src/congestion/window.rs', lines 7:0-11:1
+    Visibility: public -/
+structure congestion.window.Cwnd where
+  params : congestion.params.CwndParams
+  value_cells : Std.U32
+  full : Bool
+
+/-- [anon_rpc_tor::congestion::vegas::Vegas]
+    Source: 'src/congestion/vegas.rs', lines 12:0-22:1
+    Visibility: public -/
+structure congestion.vegas.Vegas where
+  params : congestion.params.VegasParams
+  cwnd : congestion.window.Cwnd
+  in_slow_start : Bool
+  bdp_cells : Std.U32
+  cells_until_sendme : Std.U32
+  sendmes_until_cwnd_update : Std.U32
+  sendmes_per_cwnd : Std.U32
+  inflight_cells : Std.U32
+  blocked_on_channel : Bool
+
+/-- [anon_rpc_tor::congestion::rtt::Rtt]
+    Source: 'src/congestion/rtt.rs', lines 15:0-22:1
+    Visibility: public -/
+structure congestion.rtt.Rtt where
+  params : congestion.params.RttParams
+  us_last : Option Std.U64
+  us_ewma : Option Std.U64
+  us_min : Option Std.U64
+  us_max : Option Std.U64
+  clock_stalled : Bool
+
+/-- [anon_rpc_tor::congestion::Window]
+    Source: 'src/congestion/mod.rs', lines 49:0-52:1 -/
+@[discriminant isize]
+inductive congestion.Window where
+| Fixed : congestion.fixed.FixedWindow → congestion.Window
+| Vegas : congestion.vegas.Vegas → congestion.rtt.Rtt → congestion.Window
+
+/-- [anon_rpc_tor::congestion::CongestionControl]
+    Source: 'src/congestion/mod.rs', lines 55:0-58:1
+    Visibility: public -/
+structure congestion.CongestionControl where
+  window : congestion.Window
+  expected : congestion.sendme.ExpectedSendmes
+
+/-- [anon_rpc_tor::congestion::flow::{anon_rpc_tor::congestion::flow::StreamFlow}::sendme_received::{closure#1}]
+    Source: 'src/congestion/flow.rs', lines 282:27-282:70 -/
+@[reducible]
+def congestion.flow.StreamFlow.sendme_received.closure_1 := Unit
+
+/-- [anon_rpc_tor::congestion::flow::{anon_rpc_tor::congestion::flow::StreamFlow}::sendme_received::{closure}]
+    Source: 'src/congestion/flow.rs', lines 281:52-281:82 -/
+@[reducible]
+def congestion.flow.StreamFlow.sendme_received.closure := Unit
+
+/-- [anon_rpc_tor::congestion::CcError]
+    Source: 'src/congestion/mod.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive congestion.CcError where
+| SendWindowEmpty : congestion.CcError
+| ExpectedSendmesFull : congestion.CcError
+| MalformedSendme : congestion.CcError
+| UntaggedSendme : congestion.CcError
+| UnexpectedSendme : congestion.CcError
+| SendmeTagMismatch : congestion.CcError
+
+/-- [anon_rpc_tor::congestion::sendme::SendmeError]
+    Source: 'src/congestion/sendme.rs', lines 10:0-13:1 -/
+@[discriminant isize]
+inductive congestion.sendme.SendmeError where
+| Unexpected : congestion.sendme.SendmeError
+| TagMismatch : congestion.sendme.SendmeError
+
+/-- [anon_rpc_tor::congestion::rtt::ClockStall]
+    Source: 'src/congestion/rtt.rs', lines 9:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive congestion.rtt.ClockStall where
+| Detected : congestion.rtt.ClockStall
+| NotDetected : congestion.rtt.ClockStall
+
+/-- [anon_rpc_tor::congestion::vegas::Signals]
+    Source: 'src/congestion/vegas.rs', lines 6:0-9:1
+    Visibility: public -/
+structure congestion.vegas.Signals where
+  channel_blocked : Bool
+  channel_outbound_cells : Std.U32
+
+/-- [anon_rpc_tor::congestion::vegas::{anon_rpc_tor::congestion::vegas::Vegas}::update_bdp::{closure#1}]
+    Source: 'src/congestion/vegas.rs', lines 101:49-101:74 -/
+@[reducible]
+def congestion.vegas.Vegas.update_bdp.closure_1 := Unit
+
+/-- [anon_rpc_tor::congestion::vegas::{anon_rpc_tor::congestion::vegas::Vegas}::update_bdp::{closure}]
+    Source: 'src/congestion/vegas.rs', lines 100:47-100:72 -/
+@[reducible]
+def congestion.vegas.Vegas.update_bdp.closure := Unit
+
+/-- [anon_rpc_tor::congestion::rtt::{anon_rpc_tor::congestion::rtt::Rtt}::is_clock_stalled::{closure}]
+    Source: 'src/congestion/rtt.rs', lines 69:48-69:66 -/
+@[reducible]
+def congestion.rtt.Rtt.is_clock_stalled.closure := Bool
+
+/-- [anon_rpc_tor::congestion::{anon_rpc_tor::congestion::CongestionControl}::sendme_received::{closure}]
+    Source: 'src/congestion/mod.rs', lines 119:21-119:49 -/
+@[reducible]
+def congestion.CongestionControl.sendme_received.closure := Unit
+
+/-- [anon_rpc_tor::congestion::negotiate::NegotiationError]
+    Source: 'src/congestion/negotiate.rs', lines 12:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive congestion.negotiate.NegotiationError where
+| Malformed : congestion.negotiate.NegotiationError
+| TrailingBytes : congestion.negotiate.NegotiationError
+| UnrequestedResponse : congestion.negotiate.NegotiationError
+| DuplicateResponse : congestion.negotiate.NegotiationError
+| UnknownExtension : Std.U8 → congestion.negotiate.NegotiationError
+| BadSendmeInc : Std.U8 → congestion.negotiate.NegotiationError
+| MissingResponse : congestion.negotiate.NegotiationError
+
+/-- [anon_rpc_tor::congestion::negotiate::cc_response::{closure#3}]
+    Source: 'src/congestion/negotiate.rs', lines 48:56-48:87 -/
+@[reducible]
+def congestion.negotiate.cc_response.closure_3 := Unit
+
+/-- [anon_rpc_tor::congestion::negotiate::cc_response::{closure#2}]
+    Source: 'src/congestion/negotiate.rs', lines 43:17-43:48 -/
+@[reducible]
+def congestion.negotiate.cc_response.closure_2 := Unit
+
+/-- [anon_rpc_tor::congestion::negotiate::cc_response::{closure#1}]
+    Source: 'src/congestion/negotiate.rs', lines 40:34-40:65 -/
+@[reducible]
+def congestion.negotiate.cc_response.closure_1 := Unit
+
+/-- [anon_rpc_tor::congestion::negotiate::cc_response::{closure}]
+    Source: 'src/congestion/negotiate.rs', lines 39:35-39:66 -/
+@[reducible]
+def congestion.negotiate.cc_response.closure := Unit
+
+/-- [anon_rpc_tor::congestion::negotiate::accept_reply::{closure}]
+    Source: 'src/congestion/negotiate.rs', lines 54:36-54:67 -/
+@[reducible]
+def congestion.negotiate.accept_reply.closure := Unit
+
+/-- [anon_rpc_tor::congestion::params::Range]
+    Source: 'src/congestion/params.rs', lines 16:0-20:1 -/
+structure congestion.params.Range where
+  default : Std.I32
+  min : Std.I32
+  max : Std.I32
+
+/-- [anon_rpc_tor::congestion::params::NetParams]
+    Source: 'src/congestion/params.rs', lines 71:0-106:1
+    Visibility: public -/
+structure congestion.params.NetParams where
+  cc_alg : Std.I32
+  cc_cwnd_full_gap : Std.I32
+  cc_cwnd_full_minpct : Std.I32
+  cc_cwnd_full_per_cwnd : Std.I32
+  cc_cwnd_init : Std.I32
+  cc_cwnd_inc_pct_ss : Std.I32
+  cc_cwnd_inc : Std.I32
+  cc_cwnd_inc_rate : Std.I32
+  cc_cwnd_min : Std.I32
+  cc_cwnd_max : Std.I32
+  cc_ewma_cwnd_pct : Std.I32
+  cc_ewma_max : Std.I32
+  cc_ewma_ss : Std.I32
+  cc_rtt_reset_pct : Std.I32
+  cc_sendme_inc : Std.I32
+  cc_ss_max : Std.I32
+  cc_vegas_alpha_exit : Std.I32
+  cc_vegas_beta_exit : Std.I32
+  cc_vegas_delta_exit : Std.I32
+  cc_vegas_gamma_exit : Std.I32
+  cc_vegas_alpha_onion : Std.I32
+  cc_vegas_beta_onion : Std.I32
+  cc_vegas_delta_onion : Std.I32
+  cc_vegas_gamma_onion : Std.I32
+  cc_sscap_exit : Std.I32
+  cc_sscap_onion : Std.I32
+  cc_xoff_client : Std.I32
+  cc_xoff_exit : Std.I32
+  cc_xon_rate : Std.I32
+  cc_xon_change_pct : Std.I32
+  cc_xon_ewma_cnt : Std.I32
+  circwindow : Std.I32
+  sendme_accept_min_version : Std.I32
+  sendme_emit_min_version : Std.I32
+
+/-- [anon_rpc_tor::congestion::params::PathKind]
+    Source: 'src/congestion/params.rs', lines 223:0-226:1
+    Visibility: public -/
+@[discriminant isize]
+inductive congestion.params.PathKind where
+| Exit : congestion.params.PathKind
+| Onion : congestion.params.PathKind
+
+/-- [anon_rpc_tor::dir::args::Class]
+    Source: 'src/dir/args.rs', lines 32:0-39:1 -/
+@[discriminant isize]
+inductive dir.args.Class where
+| Digit : dir.args.Class
+| Hex : dir.args.Class
+| Alnum : dir.args.Class
+| AlnumDash : dir.args.Class
+| DigitDot : dir.args.Class
+| AsciiSpace : dir.args.Class
+
+/-- Trait declaration: [anon_rpc_tor::dir::args::Pieces]
+    Source: 'src/dir/args.rs', lines 77:0-81:1 -/
+structure dir.args.Pieces (Self : Type _) (Self_Error : Type _) where
+  piece : Self → Str → Std.Usize → Std.Usize → Result
+    ((core.result.Result Unit Self_Error) × Self)
 
 /-- [anon_rpc_tor::dir::ParseError]
     Source: 'src/dir/mod.rs', lines 48:0-68:1
@@ -208,10 +1280,512 @@ inductive dir.ParseError where
 | TooMany : Str → dir.ParseError
 | RelaysOutOfOrder : dir.ParseError
 
+/-- Trait declaration: [anon_rpc_tor::dir::args::Arguments]
+    Source: 'src/dir/args.rs', lines 124:0-126:1 -/
+structure dir.args.Arguments (Self : Type _) where
+  argument : Self → Str → Result ((core.result.Result Unit dir.ParseError)
+    × Self)
+
+/-- [anon_rpc_tor::dir::lex::Args]
+    Source: 'src/dir/lex.rs', lines 57:0-59:1 -/
+structure dir.lex.Args where
+  rest : Str
+
+/-- Trait declaration: [anon_rpc_tor::dir::args::Probe]
+    Source: 'src/dir/args.rs', lines 161:0-163:1 -/
+structure dir.args.Probe (Self : Type _) where
+  hit : Self → Std.Usize → Result Bool
+
+/-- Trait declaration: [anon_rpc_tor::dir::args::Visit]
+    Source: 'src/dir/args.rs', lines 178:0-180:1 -/
+structure dir.args.Visit (Self : Type _) where
+  visit : Self → Std.Usize → Result Self
+
+/-- [anon_rpc_tor::dir::args::Equal]
+    Source: 'src/dir/args.rs', lines 191:0-194:1 -/
+structure dir.args.Equal where
+  list : Slice Str
+  text : Str
+
+/-- [anon_rpc_tor::dir::lex::Object]
+    Source: 'src/dir/lex.rs', lines 10:0-13:1 -/
+structure dir.lex.Object where
+  label : Str
+  data : Str
+
+/-- [anon_rpc_tor::dir::lex::Item]
+    Source: 'src/dir/lex.rs', lines 16:0-21:1
+    Visibility: public -/
+structure dir.lex.Item where
+  keyword : Str
+  line : Str
+  args : Str
+  object : Option dir.lex.Object
+
+/-- [anon_rpc_tor::dir::args::Entry]
+    Source: 'src/dir/args.rs', lines 371:0-375:1 -/
+structure dir.args.Entry (T : Type _) where
+  start : Std.Usize
+  «end» : Std.Usize
+  value : T
+
+/-- [anon_rpc_tor::dir::args::Pairs]
+    Source: 'src/dir/args.rs', lines 427:0-430:1 -/
+structure dir.args.Pairs (T : Type _) where
+  text : Str
+  entries : alloc.vec.Vec (dir.args.Entry T)
+
+/-- [anon_rpc_tor::dir::args::Params]
+    Source: 'src/dir/args.rs', lines 446:0-448:1
+    Visibility: public -/
+structure dir.args.Params where
+  pairs : dir.args.Pairs Std.I32
+
+/-- [anon_rpc_tor::dir::args::PairParser]
+    Source: 'src/dir/args.rs', lines 478:0-481:1 -/
+structure dir.args.PairParser (T : Type _) where
+  entries : alloc.vec.Vec (dir.args.Entry T)
+  field : Str
+
+/-- [anon_rpc_tor::dir::der::RsaPublicKey]
+    Source: 'src/dir/der.rs', lines 20:0-25:1 -/
+structure dir.der.RsaPublicKey where
+  der : Array Std.U8 526#usize
+  der_len : Std.U16
+  modulus_start : Std.U16
+  modulus_len : Std.U16
+
+/-- [anon_rpc_tor::dir::authcert::AuthCert]
+    Source: 'src/dir/authcert.rs', lines 19:0-29:1
+    Visibility: public -/
+structure dir.authcert.AuthCert where
+  dir_address : Option core.net.socket_addr.SocketAddrV4
+  fingerprint : Array Std.U8 20#usize
+  published_s : Std.I64
+  expires_s : Std.I64
+  identity_key : dir.der.RsaPublicKey
+  signing_key : dir.der.RsaPublicKey
+  crosscert : Str
+  certification : Str
+  signed_digest : Array Std.U8 20#usize
+
+/-- [anon_rpc_tor::dir::authcert::VerifiedAuthCert]
+    Source: 'src/dir/authcert.rs', lines 32:0-35:1
+    Visibility: public -/
+structure dir.authcert.VerifiedAuthCert where
+  cert : dir.authcert.AuthCert
+  signing_key_digest : Array Std.U8 20#usize
+
+/-- [anon_rpc_tor::dir::lex::Lexer]
+    Source: 'src/dir/lex.rs', lines 109:0-113:1
+    Visibility: public -/
+structure dir.lex.Lexer where
+  text : Str
+  position : Std.Usize
+  line_end : Std.Usize
+
+/-- [anon_rpc_tor::dir::lex::Documents]
+    Source: 'src/dir/lex.rs', lines 301:0-305:1
+    Visibility: public -/
+structure dir.lex.Documents (T : Type _) where
+  lexer : dir.lex.Lexer
+  finished : Bool
+  parsed : core.marker.PhantomData T
+
+/-- Trait declaration: [anon_rpc_tor::dir::lex::Netdoc]
+    Source: 'src/dir/lex.rs', lines 294:0-298:1 -/
+structure dir.lex.Netdoc (Self : Type _) where
+  is_intro : Str → Result Bool
+  parse_document : dir.lex.Lexer → Result ((core.result.Result Self
+    dir.ParseError) × dir.lex.Lexer)
+
+/-- Trait declaration: [anon_rpc_tor::dir::lex::Section]
+    Source: 'src/dir/lex.rs', lines 424:0-428:1 -/
+structure dir.lex.Section (Self : Type _) where
+  stops_at : Self → Str → Result Bool
+  item : Self → dir.lex.Item → Result ((core.result.Result Unit
+    dir.ParseError) × Self)
+
 /-- [anon_rpc_tor::dir::lex::keyword::{closure}]
-    Source: 'src/dir/lex.rs', lines 220:18-220:57 -/
+    Source: 'src/dir/lex.rs', lines 257:18-257:57 -/
 @[reducible]
 def dir.lex.keyword.closure := Unit
+
+/-- [anon_rpc_tor::dir::authcert::Certification]
+    Source: 'src/dir/authcert.rs', lines 284:0-287:1 -/
+structure dir.authcert.Certification where
+  body : Str
+  found : Option (Str × (Array Std.U8 20#usize))
+
+/-- [anon_rpc_tor::dir::time::InvalidTime]
+    Source: 'src/dir/time.rs', lines 12:0-12:30 -/
+@[reducible]
+def dir.time.InvalidTime := Unit
+
+/-- [anon_rpc_tor::dir::authcert::Fields]
+    Source: 'src/dir/authcert.rs', lines 158:0-166:1 -/
+structure dir.authcert.Fields where
+  dir_address : Option core.net.socket_addr.SocketAddrV4
+  fingerprint : Option (Array Std.U8 20#usize)
+  published_s : Option Std.I64
+  expires_s : Option Std.I64
+  identity_key : Option dir.der.RsaPublicKey
+  signing_key : Option dir.der.RsaPublicKey
+  crosscert : Option Str
+
+/-- [anon_rpc_tor::dir::VerifyError]
+    Source: 'src/dir/mod.rs', lines 71:0-80:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dir.VerifyError where
+| UntrustedAuthority : dir.VerifyError
+| IdentityMismatch : dir.VerifyError
+| Key : dir.VerifyError
+| CrossCert : dir.VerifyError
+| Signature : dir.VerifyError
+| NotYetValid : dir.VerifyError
+| Expired : dir.VerifyError
+| InsufficientSignatures : Std.U8 → Std.U8 → dir.VerifyError
+
+/-- [anon_rpc_tor::dir::consensus::SharedRandom]
+    Source: 'src/dir/consensus.rs', lines 55:0-59:1
+    Visibility: public -/
+structure dir.consensus.SharedRandom where
+  reveals : Std.U8
+  value : Array Std.U8 32#usize
+  timestamp_s : Option Std.I64
+
+/-- [anon_rpc_tor::dir::consensus::DirSource]
+    Source: 'src/dir/consensus.rs', lines 62:0-69:1
+    Visibility: public -/
+structure dir.consensus.DirSource where
+  nickname : Str
+  identity : Array Std.U8 20#usize
+  hostname : Str
+  ip : core.net.ip_addr.IpAddr
+  dir_port : Std.U16
+  or_port : Std.U16
+
+/-- [anon_rpc_tor::dir::consensus::Authority]
+    Source: 'src/dir/consensus.rs', lines 72:0-76:1
+    Visibility: public -/
+structure dir.consensus.Authority where
+  source : dir.consensus.DirSource
+  contact : Str
+  vote_digest : Str
+
+/-- [anon_rpc_tor::dir::consensus::Weight]
+    Source: 'src/dir/consensus.rs', lines 79:0-82:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dir.consensus.Weight where
+| Measured : Std.U32 → dir.consensus.Weight
+| Unmeasured : Std.U32 → dir.consensus.Weight
+
+/-- [anon_rpc_tor::dir::consensus::RouterStatus]
+    Source: 'src/dir/consensus.rs', lines 85:0-97:1
+    Visibility: public -/
+structure dir.consensus.RouterStatus where
+  nickname : Str
+  rsa_identity : Array Std.U8 20#usize
+  ipv4 : core.net.ip_addr.Ipv4Addr
+  or_port : Std.U16
+  dir_port : Std.U16
+  addresses : alloc.vec.Vec core.net.socket_addr.SocketAddr
+  flags : Std.U16
+  version : Option Str
+  weight : dir.consensus.Weight
+  md_digest : Array Std.U8 32#usize
+  protocols : Str
+
+/-- [anon_rpc_tor::dir::consensus::DigestAlgorithm]
+    Source: 'src/dir/consensus.rs', lines 110:0-114:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dir.consensus.DigestAlgorithm where
+| Sha1 : dir.consensus.DigestAlgorithm
+| Sha256 : dir.consensus.DigestAlgorithm
+| Unknown : Str → dir.consensus.DigestAlgorithm
+
+/-- [anon_rpc_tor::dir::consensus::Signature]
+    Source: 'src/dir/consensus.rs', lines 117:0-123:1
+    Visibility: public -/
+structure dir.consensus.Signature where
+  algorithm : dir.consensus.DigestAlgorithm
+  identity : Array Std.U8 20#usize
+  signing_key_digest : Array Std.U8 20#usize
+  data : Str
+  keyword_and_separator : Str
+
+/-- [anon_rpc_tor::dir::consensus::Consensus]
+    Source: 'src/dir/consensus.rs', lines 126:0-146:1
+    Visibility: public -/
+structure dir.consensus.Consensus where
+  consensus_method : Std.U32
+  valid_after_s : Std.I64
+  fresh_until_s : Std.I64
+  valid_until_s : Std.I64
+  vote_delay_s : Std.U32
+  dist_delay_s : Std.U32
+  client_versions : alloc.collections.btree.set.BTreeSet Str alloc.alloc.Global
+  server_versions : alloc.collections.btree.set.BTreeSet Str alloc.alloc.Global
+  known_flags : Std.U16
+  params : dir.args.Params
+  shared_random_previous : Option dir.consensus.SharedRandom
+  shared_random_current : Option dir.consensus.SharedRandom
+  authorities : alloc.vec.Vec dir.consensus.Authority
+  superseded_authorities : alloc.vec.Vec dir.consensus.DirSource
+  relays : alloc.vec.Vec dir.consensus.RouterStatus
+  bandwidth_weights : dir.args.Params
+  signatures : alloc.vec.Vec dir.consensus.Signature
+  protocols : Array Str 4#usize
+  signed : Str
+
+/-- [anon_rpc_tor::dir::consensus::Lifetime]
+    Source: 'src/dir/consensus.rs', lines 149:0-153:1
+    Visibility: public -/
+structure dir.consensus.Lifetime where
+  valid_after_s : Std.I64
+  fresh_until_s : Std.I64
+  valid_until_s : Std.I64
+
+/-- [anon_rpc_tor::dir::consensus::Header]
+    Source: 'src/dir/consensus.rs', lines 538:0-552:1 -/
+structure dir.consensus.Header where
+  vote_status : Option Unit
+  consensus_method : Option Std.U32
+  valid_after_s : Option Std.I64
+  fresh_until_s : Option Std.I64
+  valid_until_s : Option Std.I64
+  voting_delay_s : Option (Std.U32 × Std.U32)
+  client_versions : Option (alloc.collections.btree.set.BTreeSet Str
+    alloc.alloc.Global)
+  server_versions : Option (alloc.collections.btree.set.BTreeSet Str
+    alloc.alloc.Global)
+  known_flags : Option Std.U16
+  protocols : Array (Option Str) 4#usize
+  params : Option dir.args.Params
+  shared_random_previous : Option dir.consensus.SharedRandom
+  shared_random_current : Option dir.consensus.SharedRandom
+
+/-- [anon_rpc_tor::dir::protover::Strictness]
+    Source: 'src/dir/protover.rs', lines 73:0-76:1 -/
+@[discriminant isize]
+inductive dir.protover.Strictness where
+| Strict : dir.protover.Strictness
+| TorCompatible : dir.protover.Strictness
+
+/-- [anon_rpc_tor::dir::consensus::Flags]
+    Source: 'src/dir/consensus.rs', lines 799:0-804:1 -/
+structure dir.consensus.Flags where
+  bits : Std.U16
+  previous : Option Str
+  count : Std.Usize
+  field : Str
+
+/-- [anon_rpc_tor::dir::consensus::VersionParser]
+    Source: 'src/dir/consensus.rs', lines 751:0-754:1 -/
+structure dir.consensus.VersionParser where
+  set : alloc.collections.btree.set.BTreeSet Str alloc.alloc.Global
+  field : Str
+
+/-- [anon_rpc_tor::dir::protover::Ranges]
+    Source: 'src/dir/protover.rs', lines 217:0-220:1 -/
+structure dir.protover.Ranges where
+  strictness : dir.protover.Strictness
+  supported : Std.U64
+
+/-- [anon_rpc_tor::dir::protover::ProtocolsError]
+    Source: 'src/dir/protover.rs', lines 79:0-82:1 -/
+@[discriminant isize]
+inductive dir.protover.ProtocolsError where
+| Invalid : dir.protover.ProtocolsError
+| TooMany : dir.protover.ProtocolsError
+
+/-- [anon_rpc_tor::dir::protover::Entries]
+    Source: 'src/dir/protover.rs', lines 125:0-133:1 -/
+structure dir.protover.Entries where
+  known : Array Std.U64 13#usize
+  spans : alloc.vec.Vec (dir.args.Entry Unit)
+  unknown : alloc.vec.Vec (Str × Std.U64)
+  strictness : dir.protover.Strictness
+  found : Std.U32
+  pushed : Std.Usize
+  duplicate : Bool
+
+/-- [anon_rpc_tor::dir::protover::ProtoKind]
+    Source: 'src/dir/protover.rs', lines 17:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dir.protover.ProtoKind where
+| Link : dir.protover.ProtoKind
+| LinkAuth : dir.protover.ProtoKind
+| Relay : dir.protover.ProtoKind
+| DirCache : dir.protover.ProtoKind
+| HSDir : dir.protover.ProtoKind
+| HSIntro : dir.protover.ProtoKind
+| HSRend : dir.protover.ProtoKind
+| Desc : dir.protover.ProtoKind
+| Microdesc : dir.protover.ProtoKind
+| Cons : dir.protover.ProtoKind
+| Padding : dir.protover.ProtoKind
+| FlowCtrl : dir.protover.ProtoKind
+| Conflux : dir.protover.ProtoKind
+
+/-- [anon_rpc_tor::dir::protover::Protocols]
+    Source: 'src/dir/protover.rs', lines 85:0-88:1
+    Visibility: public -/
+structure dir.protover.Protocols where
+  known : Array Std.U64 13#usize
+  unknown : alloc.vec.Vec (Str × Std.U64)
+
+/-- [anon_rpc_tor::dir::consensus::Signatures]
+    Source: 'src/dir/consensus.rs', lines 1205:0-1207:1 -/
+structure dir.consensus.Signatures where
+  found : alloc.vec.Vec dir.consensus.Signature
+
+/-- [anon_rpc_tor::dir::consensus::FooterItems]
+    Source: 'src/dir/consensus.rs', lines 1166:0-1168:1 -/
+structure dir.consensus.FooterItems where
+  weights : Option dir.args.Params
+
+/-- Trait declaration: [anon_rpc_tor::dir::lex::Repeated]
+    Source: 'src/dir/lex.rs', lines 469:0-471:1 -/
+structure dir.lex.Repeated (Self : Type _) where
+  entry : Self → dir.lex.Lexer → Result ((core.result.Result dir.lex.Lexer
+    dir.ParseError) × Self)
+
+/-- [anon_rpc_tor::dir::consensus::RouterItems]
+    Source: 'src/dir/consensus.rs', lines 1045:0-1052:1 -/
+structure dir.consensus.RouterItems where
+  md_digest : Option (Array Std.U8 32#usize)
+  addresses : alloc.vec.Vec core.net.socket_addr.SocketAddr
+  flags : Option Std.U16
+  version : Option Str
+  protocols : Option Str
+  weight : Option (dir.args.Pairs Std.U32)
+
+/-- [anon_rpc_tor::dir::consensus::RouterScan]
+    Source: 'src/dir/consensus.rs', lines 1054:0-1057:1 -/
+structure dir.consensus.RouterScan where
+  valid : alloc.vec.Vec Str
+  items : dir.consensus.RouterItems
+
+/-- [anon_rpc_tor::dir::consensus::Routers]
+    Source: 'src/dir/consensus.rs', lines 1003:0-1006:1 -/
+structure dir.consensus.Routers where
+  relays : alloc.vec.Vec dir.consensus.RouterStatus
+  scan : dir.consensus.RouterScan
+
+/-- [anon_rpc_tor::dir::consensus::AuthorityItems]
+    Source: 'src/dir/consensus.rs', lines 940:0-943:1 -/
+structure dir.consensus.AuthorityItems where
+  contact : Option Str
+  vote_digest : Option Str
+
+/-- [anon_rpc_tor::dir::consensus::AuthoritySection]
+    Source: 'src/dir/consensus.rs', lines 853:0-856:1 -/
+structure dir.consensus.AuthoritySection where
+  authorities : alloc.vec.Vec dir.consensus.Authority
+  superseded : alloc.vec.Vec dir.consensus.DirSource
+
+/-- [anon_rpc_tor::dir::consensus::Body]
+    Source: 'src/dir/consensus.rs', lines 528:0-535:1 -/
+structure dir.consensus.Body where
+  authorities : alloc.vec.Vec dir.consensus.Authority
+  superseded_authorities : alloc.vec.Vec dir.consensus.DirSource
+  relays : alloc.vec.Vec dir.consensus.RouterStatus
+  bandwidth_weights : dir.args.Params
+  signatures : alloc.vec.Vec dir.consensus.Signature
+  signed : Str
+
+/-- [anon_rpc_tor::dir::consensus::AlgorithmProbe]
+    Source: 'src/dir/consensus.rs', lines 396:0-399:1 -/
+structure dir.consensus.AlgorithmProbe where
+  signatures : Slice dir.consensus.Signature
+  algorithm : Std.U8
+
+/-- [anon_rpc_tor::dir::consensus::Digests]
+    Source: 'src/dir/consensus.rs', lines 383:0-386:1 -/
+structure dir.consensus.Digests where
+  sha1 : Option (Array Std.U8 20#usize)
+  sha256 : Option (Array Std.U8 32#usize)
+
+/-- [anon_rpc_tor::dir::consensus::Counter]
+    Source: 'src/dir/consensus.rs', lines 323:0-329:1 -/
+structure dir.consensus.Counter where
+  signed : Array Bool 64#usize
+  authorities : Slice (Array Std.U8 20#usize)
+  certs : Slice dir.authcert.VerifiedAuthCert
+  digests : dir.consensus.Digests
+  signatures : Slice dir.consensus.Signature
+
+/-- [anon_rpc_tor::dir::consensus::CertProbe]
+    Source: 'src/dir/consensus.rs', lines 288:0-292:1 -/
+structure dir.consensus.CertProbe where
+  certs : Slice dir.authcert.VerifiedAuthCert
+  identity : Array Std.U8 20#usize
+  signing_key_digest : Array Std.U8 20#usize
+
+/-- [anon_rpc_tor::dir::lex::Document]
+    Source: 'src/dir/lex.rs', lines 289:0-292:1
+    Visibility: public -/
+structure dir.lex.Document (T : Type _) where
+  text : Str
+  parsed : core.result.Result T dir.ParseError
+
+/-- [anon_rpc_tor::dir::lex::Skip]
+    Source: 'src/dir/lex.rs', lines 326:0-330:1 -/
+@[discriminant isize]
+inductive dir.lex.Skip where
+| Next : dir.lex.Skip
+| Found : dir.lex.Skip
+| End : dir.lex.Skip
+
+/-- [anon_rpc_tor::dir::microdesc::FamilyId]
+    Source: 'src/dir/microdesc.rs', lines 19:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dir.microdesc.FamilyId where
+| Ed25519 : Array Std.U8 32#usize → dir.microdesc.FamilyId
+| Unrecognized : Str → dir.microdesc.FamilyId
+
+/-- [anon_rpc_tor::dir::microdesc::PortPolicy]
+    Source: 'src/dir/microdesc.rs', lines 25:0-27:1
+    Visibility: public -/
+structure dir.microdesc.PortPolicy where
+  allowed : alloc.vec.Vec (Std.U16 × Std.U16)
+
+/-- [anon_rpc_tor::dir::microdesc::Microdesc]
+    Source: 'src/dir/microdesc.rs', lines 50:0-57:1
+    Visibility: public -/
+structure dir.microdesc.Microdesc where
+  has_tap_onion_key : Bool
+  ntor_onion_key : Array Std.U8 32#usize
+  family_ids : alloc.vec.Vec dir.microdesc.FamilyId
+  ipv4_policy : dir.microdesc.PortPolicy
+  ipv6_policy : dir.microdesc.PortPolicy
+  ed25519_id : Array Std.U8 32#usize
+
+/-- [anon_rpc_tor::dir::microdesc::Ranges]
+    Source: 'src/dir/microdesc.rs', lines 208:0-211:1 -/
+structure dir.microdesc.Ranges where
+  allowed : alloc.vec.Vec (Std.U16 × Std.U16)
+  field : Str
+
+/-- [anon_rpc_tor::dir::microdesc::FamilyIds]
+    Source: 'src/dir/microdesc.rs', lines 179:0-181:1 -/
+structure dir.microdesc.FamilyIds where
+  ids : alloc.vec.Vec dir.microdesc.FamilyId
+
+/-- [anon_rpc_tor::dir::microdesc::Fields]
+    Source: 'src/dir/microdesc.rs', lines 84:0-90:1 -/
+structure dir.microdesc.Fields where
+  ntor_onion_key : Option (Array Std.U8 32#usize)
+  family_ids : Option (alloc.vec.Vec dir.microdesc.FamilyId)
+  ipv4_policy : Option dir.microdesc.PortPolicy
+  ipv6_policy : Option dir.microdesc.PortPolicy
+  ed25519_id : Option (Array Std.U8 32#usize)
 
 /-- [anon_rpc_tor::dirclient::HeadError]
     Source: 'src/dirclient.rs', lines 10:0-19:1
@@ -227,6 +1801,14 @@ inductive dirclient.HeadError where
 | TooManyHeaders : dirclient.HeadError
 | TooLong : dirclient.HeadError
 
+/-- [anon_rpc_tor::dirclient::Head]
+    Source: 'src/dirclient.rs', lines 29:0-33:1
+    Visibility: public -/
+structure dirclient.Head where
+  status : Std.U16
+  reason : Slice Std.U8
+  content_encoding : Option (Slice Std.U8)
+
 /-- [anon_rpc_tor::dirclient::Cursor]
     Source: 'src/dirclient.rs', lines 66:0-69:1 -/
 structure dirclient.Cursor where
@@ -240,49 +1822,402 @@ inductive dirclient.Step (T : Type _) where
 | Done : T → dirclient.Step T
 | Partial : dirclient.Step T
 
-/-- [anon_rpc_tor::link::LinkError]
-    Source: 'src/link.rs', lines 27:0-33:1
+/-- [anon_rpc_tor::dirclient::{anon_rpc_tor::dirclient::Cursor<'a>}::take_version::{closure}]
+    Source: 'src/dirclient.rs', lines 99:22-99:76 -/
+@[reducible]
+def dirclient.Cursor.take_version.closure := Unit
+
+/-- [anon_rpc_tor::dirclient::{anon_rpc_tor::dirclient::Cursor<'a>}::take_digits::{closure}]
+    Source: 'src/dirclient.rs', lines 108:22-108:52 -/
+@[reducible]
+def dirclient.Cursor.take_digits.closure := Unit
+
+/-- [anon_rpc_tor::dirclient::{anon_rpc_tor::dirclient::Cursor<'a>}::take_token::{closure}]
+    Source: 'src/dirclient.rs', lines 117:22-117:45 -/
+@[reducible]
+def dirclient.Cursor.take_token.closure := Unit
+
+/-- [anon_rpc_tor::dirclient::{anon_rpc_tor::dirclient::Cursor<'a>}::skip_blanks::{closure}]
+    Source: 'src/dirclient.rs', lines 126:22-126:59 -/
+@[reducible]
+def dirclient.Cursor.skip_blanks.closure := Unit
+
+/-- [anon_rpc_tor::dirclient::status_line::{closure}]
+    Source: 'src/dirclient.rs', lines 273:56-273:77 -/
+@[reducible]
+def dirclient.status_line.closure := Unit
+
+/-- [anon_rpc_tor::dirclient::trimmed_len::{closure}]
+    Source: 'src/dirclient.rs', lines 399:19-399:56 -/
+@[reducible]
+def dirclient.trimmed_len.closure := Unit
+
+/-- [anon_rpc_tor::dirclient::Line]
+    Source: 'src/dirclient.rs', lines 335:0-338:1 -/
+@[discriminant isize]
+inductive dirclient.Line where
+| Field : Option (Std.Usize × Std.Usize) → dirclient.Line
+| End :
+  core.result.Result (dirclient.Step (Option (Std.Usize × Std.Usize)))
+    dirclient.HeadError →
+  dirclient.Line
+
+/-- [anon_rpc_tor::dirclient::parse_head::{closure}]
+    Source: 'src/dirclient.rs', lines 324:39-324:95 -/
+@[reducible]
+def dirclient.parse_head.closure := Slice Std.U8
+
+/-- [anon_rpc_tor::link::CertIter]
+    Source: 'src/link.rs', lines 131:0-134:1 -/
+structure link.CertIter where
+  reader : wire.Reader
+  left : Std.U8
+
+/-- [anon_rpc_tor::onion::address::AddressError]
+    Source: 'src/onion/address.rs', lines 35:0-42:1
     Visibility: public -/
 @[discriminant isize]
-inductive link.LinkError where
-| Truncated : link.LinkError
-| VersionsOddLength : link.LinkError
-| NoCommonVersion : link.LinkError
-| MissingCert : Std.U8 → link.LinkError
-| DuplicateCert : Std.U8 → link.LinkError
+inductive onion.address.AddressError where
+| NotOnion : onion.address.AddressError
+| Subdomain : onion.address.AddressError
+| Base32 : onion.address.AddressError
+| Length : onion.address.AddressError
+| Version : Std.U8 → onion.address.AddressError
+| Checksum : onion.address.AddressError
 
-/-- [anon_rpc_tor::link::CertEntry]
-    Source: 'src/link.rs', lines 63:0-66:1
+/-- [anon_rpc_tor::onion::address::OnionAddress]
+    Source: 'src/onion/address.rs', lines 45:0-47:1
     Visibility: public -/
-structure link.CertEntry where
-  cert_type : Std.U8
-  body : Slice Std.U8
+structure onion.address.OnionAddress where
+  identity : Array Std.U8 32#usize
 
-/-- [anon_rpc_tor::link::AuthChallenge]
-    Source: 'src/link.rs', lines 116:0-119:1
-    Visibility: public -/
-structure link.AuthChallenge where
-  challenge : Array Std.U8 32#usize
-  methods : Std.U16
+/-- [anon_rpc_tor::onion::rules::ObjectRule]
+    Source: 'src/onion/rules.rs', lines 356:0-360:1 -/
+@[discriminant isize]
+inductive onion.rules.ObjectRule where
+| Forbidden : onion.rules.ObjectRule
+| Required : onion.rules.ObjectRule
+| Optional : onion.rules.ObjectRule
 
-/-- [anon_rpc_tor::link::NetAddress]
-    Source: 'src/link.rs', lines 132:0-136:1
+/-- [anon_rpc_tor::onion::rules::Rule]
+    Source: 'src/onion/rules.rs', lines 363:0-368:1 -/
+structure onion.rules.Rule where
+  required : Bool
+  «repeat» : Bool
+  args_min : Std.Usize
+  object : onion.rules.ObjectRule
+
+/-- [anon_rpc_tor::onion::rules::NetdocError]
+    Source: 'src/onion/rules.rs', lines 16:0-38:1
     Visibility: public -/
 @[discriminant isize]
-inductive link.NetAddress where
-| V4 : Array Std.U8 4#usize → link.NetAddress
-| V6 : Array Std.U8 16#usize → link.NetAddress
-| Other : link.NetAddress
+inductive onion.rules.NetdocError where
+| ByteOrderMark : onion.rules.NetdocError
+| Nul : onion.rules.NetdocError
+| TruncatedLine : onion.rules.NetdocError
+| EmptyLine : onion.rules.NetdocError
+| BadKeyword : onion.rules.NetdocError
+| BadObjectBeginTag : onion.rules.NetdocError
+| BadObject : onion.rules.NetdocError
+| BadObjectBase64 : onion.rules.NetdocError
+| UnexpectedItem : onion.rules.NetdocError
+| DuplicateItem : onion.rules.NetdocError
+| MissingItem : onion.rules.NetdocError
+| TooFewArguments : onion.rules.NetdocError
+| UnexpectedObject : onion.rules.NetdocError
+| MissingObject : onion.rules.NetdocError
+| WrongObject : onion.rules.NetdocError
+| BadArgument : onion.rules.NetdocError
+| BadObjectValue : onion.rules.NetdocError
+| BadVersion : onion.rules.NetdocError
+| WrongFirstItem : onion.rules.NetdocError
+| WrongLastItem : onion.rules.NetdocError
+| ExtraneousSpace : onion.rules.NetdocError
 
-/-- [anon_rpc_tor::link::read_address::{closure#1}]
-    Source: 'src/link.rs', lines 176:52-176:76 -/
-@[reducible]
-def link.read_address.closure_1 := Unit
+/-- [anon_rpc_tor::onion::desc::DescError]
+    Source: 'src/onion/desc.rs', lines 92:0-104:1
+    Visibility: public -/
+@[discriminant isize]
+inductive onion.desc.DescError where
+| TooLong : onion.desc.DescError
+| NotUtf8 : onion.desc.DescError
+| OuterParsing : onion.rules.NetdocError → onion.desc.DescError
+| WrongBlindedKey : onion.desc.DescError
+| OuterValidation : onion.desc.DescError
+| DecryptionFailed : onion.desc.DescError
+| InnerParsing : onion.rules.NetdocError → onion.desc.DescError
+| MissingClientAuth : onion.desc.DescError
+| InnerValidation : onion.desc.DescError
+| OutsideValidityPeriod : onion.desc.DescError
+| ParameterMismatch : onion.desc.DescError
 
-/-- [anon_rpc_tor::link::read_address::{closure}]
-    Source: 'src/link.rs', lines 173:52-173:76 -/
+/-- [anon_rpc_tor::onion::desc::Outer]
+    Source: 'src/onion/desc.rs', lines 107:0-117:1
+    Visibility: public -/
+structure onion.desc.Outer where
+  lifetime_minutes : Std.U16
+  revision : Std.U64
+  blinded_key : Array Std.U8 32#usize
+  signing_key : Array Std.U8 32#usize
+  expires_s : Std.U64
+  superencrypted : alloc.vec.Vec Std.U8
+  cert : alloc.vec.Vec Std.U8
+  signed : Str
+  signature : Array Std.U8 64#usize
+
+/-- [anon_rpc_tor::onion::desc::VerifiedOuter]
+    Source: 'src/onion/desc.rs', lines 120:0-122:1
+    Visibility: public -/
+structure onion.desc.VerifiedOuter where
+  outer : onion.desc.Outer
+
+/-- [anon_rpc_tor::onion::desc::Middle]
+    Source: 'src/onion/desc.rs', lines 125:0-128:1
+    Visibility: public -/
+structure onion.desc.Middle where
+  ephemeral_key : Array Std.U8 32#usize
+  encrypted : alloc.vec.Vec Std.U8
+
+/-- [anon_rpc_tor::onion::inner::IntroPoint]
+    Source: 'src/onion/inner.rs', lines 117:0-122:1
+    Visibility: public -/
+structure onion.inner.IntroPoint where
+  link_specifiers : alloc.vec.Vec Std.U8
+  onion_key : Array Std.U8 32#usize
+  auth_key : Array Std.U8 32#usize
+  enc_key : Array Std.U8 32#usize
+
+/-- [anon_rpc_tor::onion::desc::Descriptor]
+    Source: 'src/onion/desc.rs', lines 131:0-138:1
+    Visibility: public -/
+structure onion.desc.Descriptor where
+  lifetime_minutes : Std.U16
+  revision : Std.U64
+  expires_s : Std.U64
+  single_onion_service : Bool
+  sendme_inc : Option Std.U8
+  intro_points : alloc.vec.Vec onion.inner.IntroPoint
+
+/-- [anon_rpc_tor::onion::rules::Span]
+    Source: 'src/onion/rules.rs', lines 41:0-44:1 -/
+structure onion.rules.Span where
+  start : Std.Usize
+  «end» : Std.Usize
+
+/-- [anon_rpc_tor::onion::rules::Object]
+    Source: 'src/onion/rules.rs', lines 53:0-56:1 -/
+structure onion.rules.Object where
+  tag : onion.rules.Span
+  data : onion.rules.Span
+
+/-- [anon_rpc_tor::onion::rules::Item]
+    Source: 'src/onion/rules.rs', lines 64:0-68:1 -/
+structure onion.rules.Item where
+  keyword : onion.rules.Span
+  args : onion.rules.Span
+  object : Option onion.rules.Object
+
+/-- [anon_rpc_tor::onion::rules::Section]
+    Source: 'src/onion/rules.rs', lines 430:0-434:1 -/
+structure onion.rules.Section (N : Std.Usize) where
+  rules : Array onion.rules.Rule N
+  seen : Array Bool N
+  firsts : Array (Option onion.rules.Item) N
+
+/-- [anon_rpc_tor::onion::rules::Words]
+    Source: 'src/onion/rules.rs', lines 71:0-74:1 -/
+structure onion.rules.Words where
+  rest : Str
+  tab_splits : Bool
+
+/-- [anon_rpc_tor::onion::rules::Items]
+    Source: 'src/onion/rules.rs', lines 263:0-266:1 -/
+structure onion.rules.Items where
+  lexer : dir.lex.Lexer
+  failed : Bool
+
+/-- [anon_rpc_tor::onion::inner::point::{closure}]
+    Source: 'src/onion/inner.rs', lines 478:13-478:19 -/
 @[reducible]
-def link.read_address.closure := Unit
+def onion.inner.point.closure := Unit
+
+/-- [anon_rpc_tor::onion::inner::Certified]
+    Source: 'src/onion/inner.rs', lines 139:0-143:1 -/
+structure onion.inner.Certified where
+  subject : Array Std.U8 32#usize
+  signer : Array Std.U8 32#usize
+  expires_s : Std.U64
+
+/-- [anon_rpc_tor::onion::desc::{anon_rpc_tor::onion::desc::Outer<'a>}::verify::{closure}]
+    Source: 'src/onion/desc.rs', lines 215:23-215:86 -/
+@[reducible]
+def onion.desc.Outer.verify.closure := onion.desc.Outer
+
+/-- [anon_rpc_tor::onion::desc::Layer]
+    Source: 'src/onion/desc.rs', lines 362:0-366:1 -/
+structure onion.desc.Layer where
+  blinded_key : Array Std.U8 32#usize
+  subcredential : Array Std.U8 32#usize
+  revision : Std.U64
+
+/-- [anon_rpc_tor::onion::keys::Blinded]
+    Source: 'src/onion/keys.rs', lines 68:0-71:1
+    Visibility: public -/
+structure onion.keys.Blinded where
+  key : Array Std.U8 32#usize
+  subcredential : Array Std.U8 32#usize
+
+/-- [anon_rpc_tor::onion::inner::Inner]
+    Source: 'src/onion/inner.rs', lines 125:0-132:1
+    Visibility: public -/
+structure onion.inner.Inner where
+  signing_key : Array Std.U8 32#usize
+  expires_s : Std.U64
+  single_onion_service : Bool
+  sendme_inc : Option Std.U8
+  intro_points : alloc.vec.Vec onion.inner.IntroPoint
+  certs : alloc.vec.Vec (alloc.vec.Vec Std.U8)
+
+/-- [anon_rpc_tor::onion::inner::link_specifiers::{closure}]
+    Source: 'src/onion/inner.rs', lines 435:17-435:45 -/
+@[reducible]
+def onion.inner.link_specifiers.closure := Unit
+
+/-- [anon_rpc_tor::onion::inner::{anon_rpc_tor::onion::inner::Collected}::signer::{closure}]
+    Source: 'src/onion/inner.rs', lines 419:36-419:61 -/
+@[reducible]
+def onion.inner.Collected.signer.closure := onion.inner.Certified
+
+/-- [anon_rpc_tor::onion::inner::Collected]
+    Source: 'src/onion/inner.rs', lines 145:0-150:1 -/
+structure onion.inner.Collected where
+  signing_key : Option (Array Std.U8 32#usize)
+  expires_s : Option Std.U64
+  intro_points : alloc.vec.Vec onion.inner.IntroPoint
+  certs : alloc.vec.Vec (alloc.vec.Vec Std.U8)
+
+/-- [anon_rpc_tor::onion::inner::Ntor]
+    Source: 'src/onion/inner.rs', lines 158:0-161:1 -/
+structure onion.inner.Ntor where
+  first : Option onion.rules.Item
+  many : Bool
+
+/-- [anon_rpc_tor::onion::inner::Intro]
+    Source: 'src/onion/inner.rs', lines 185:0-189:1 -/
+structure onion.inner.Intro where
+  «section» : onion.rules.Section 5#usize
+  onion_key : onion.inner.Ntor
+  enc : onion.inner.Ntor
+
+/-- [anon_rpc_tor::onion::inner::flow_control::{closure#1}]
+    Source: 'src/onion/inner.rs', lines 380:16-380:31 -/
+@[reducible]
+def onion.inner.flow_control.closure_1 := Unit
+
+/-- [anon_rpc_tor::onion::inner::flow_control::{closure}]
+    Source: 'src/onion/inner.rs', lines 379:18-379:46 -/
+@[reducible]
+def onion.inner.flow_control.closure := Unit
+
+/-- [anon_rpc_tor::onion::inner::Header]
+    Source: 'src/onion/inner.rs', lines 134:0-137:1 -/
+structure onion.inner.Header where
+  single_onion_service : Bool
+  sendme_inc : Option Std.U8
+
+/-- [anon_rpc_tor::onion::inner::Pow]
+    Source: 'src/onion/inner.rs', lines 152:0-155:1 -/
+structure onion.inner.Pow where
+  v1 : Bool
+  error : Option onion.rules.NetdocError
+
+/-- [anon_rpc_tor::onion::inner::Parser]
+    Source: 'src/onion/inner.rs', lines 206:0-212:1 -/
+structure onion.inner.Parser where
+  header : onion.rules.Section 6#usize
+  pow : onion.inner.Pow
+  checked : Option onion.inner.Header
+  intro : Option onion.inner.Intro
+  collected : onion.inner.Collected
+
+/-- [anon_rpc_tor::onion::desc::desc_len_max::{closure}]
+    Source: 'src/onion/desc.rs', lines 414:39-416:5 -/
+@[reducible]
+def onion.desc.desc_len_max.closure := Unit
+
+/-- [anon_rpc_tor::onion::keys::PeriodError]
+    Source: 'src/onion/keys.rs', lines 17:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive onion.keys.PeriodError where
+| LengthInvalid : onion.keys.PeriodError
+| OffsetInvalid : onion.keys.PeriodError
+| BeforeEpoch : onion.keys.PeriodError
+
+/-- [anon_rpc_tor::onion::keys::BlindError]
+    Source: 'src/onion/keys.rs', lines 24:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive onion.keys.BlindError where
+| BadIdentity : onion.keys.BlindError
+
+/-- [anon_rpc_tor::onion::keys::TimePeriod]
+    Source: 'src/onion/keys.rs', lines 29:0-33:1
+    Visibility: public -/
+structure onion.keys.TimePeriod where
+  interval_num : Std.U64
+  length_minutes : Std.U32
+  offset_s : Std.U32
+
+/-- [anon_rpc_tor::onion::keys::{anon_rpc_tor::onion::keys::TimePeriod}::at::{closure#1}]
+    Source: 'src/onion/keys.rs', lines 41:55-41:85 -/
+@[reducible]
+def onion.keys.TimePeriod.at.closure_1 := Unit
+
+/-- [anon_rpc_tor::onion::keys::{anon_rpc_tor::onion::keys::TimePeriod}::at::{closure}]
+    Source: 'src/onion/keys.rs', lines 39:20-39:44 -/
+@[reducible]
+def onion.keys.TimePeriod.at.closure := Unit
+
+/-- [anon_rpc_tor::onion::ntor::NtorError]
+    Source: 'src/onion/ntor.rs', lines 27:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive onion.ntor.NtorError where
+| Malformed : onion.ntor.NtorError
+| Refused : onion.ntor.NtorError
+
+/-- [anon_rpc_tor::onion::ntor::ServiceKeys]
+    Source: 'src/onion/ntor.rs', lines 33:0-37:1
+    Visibility: public -/
+structure onion.ntor.ServiceKeys where
+  enc_key : Array Std.U8 32#usize
+  auth_key : Array Std.U8 32#usize
+  subcredential : Array Std.U8 32#usize
+
+/-- [anon_rpc_tor::onion::ntor::HsNtorClient]
+    Source: 'src/onion/ntor.rs', lines 39:0-43:1
+    Visibility: public -/
+structure onion.ntor.HsNtorClient where
+  service : onion.ntor.ServiceKeys
+  secret : Array Std.U8 32#usize
+  «public» : Array Std.U8 32#usize
+
+/-- [anon_rpc_tor::onion::ntor::HsNtorSent]
+    Source: 'src/onion/ntor.rs', lines 51:0-53:1
+    Visibility: public -/
+structure onion.ntor.HsNtorSent where
+  client : onion.ntor.HsNtorClient
+
+/-- [anon_rpc_tor::onion::ntor::{anon_rpc_tor::onion::ntor::HsNtorSent}::finish::{closure#1}]
+    Source: 'src/onion/ntor.rs', lines 143:21-143:45 -/
+@[reducible]
+def onion.ntor.HsNtorSent.finish.closure_1 := Unit
+
+/-- [anon_rpc_tor::onion::ntor::{anon_rpc_tor::onion::ntor::HsNtorSent}::finish::{closure}]
+    Source: 'src/onion/ntor.rs', lines 140:21-140:45 -/
+@[reducible]
+def onion.ntor.HsNtorSent.finish.closure := Unit
 
 /-- [anon_rpc_tor::path::cbt::Action]
     Source: 'src/path/cbt.rs', lines 23:0-28:1
@@ -298,6 +2233,21 @@ inductive path.cbt.Action where
     Source: 'src/path/cbt.rs', lines 310:31-310:74 -/
 @[reducible]
 def path.cbt.quantile.closure := Std.U64
+
+/-- [anon_rpc_tor::rng::RetriesExhausted]
+    Source: 'src/rng.rs', lines 121:0-121:28
+    Visibility: public -/
+@[reducible]
+def rng.RetriesExhausted := Unit
+
+/-- [anon_rpc_tor::path::random::WeightError]
+    Source: 'src/path/random.rs', lines 112:0-117:1 -/
+@[discriminant isize]
+inductive path.random.WeightError where
+| Empty : path.random.WeightError
+| AllZero : path.random.WeightError
+| Overflow : path.random.WeightError
+| RetriesExhausted : path.random.WeightError
 
 /-- [anon_rpc_tor::path::relay::Flags]
     Source: 'src/path/relay.rs', lines 7:0-7:26
@@ -348,7 +2298,7 @@ structure path.relay.Relay where
   exits_some_port : Bool
 
 /-- [anon_rpc_tor::path::select::Fenwick]
-    Source: 'src/path/select.rs', lines 706:0-709:1 -/
+    Source: 'src/path/select.rs', lines 727:0-730:1 -/
 structure path.select.Fenwick where
   tree : alloc.vec.Vec Std.U64
   total : Std.U64
@@ -390,56 +2340,8 @@ structure path.weights.Weights where
   shift : Std.U32
   kinds : Array path.weights.KindWeights 8#usize
 
-/-- [anon_rpc_tor::relay::RelayCommand]
-    Source: 'src/relay.rs', lines 30:0-52:1
-    Visibility: public -/
-@[discriminant u8 [1,2,3,4,5,7,8,9,10,11,12,13,14,15,33,34,37,39,40,43,44]]
-inductive relay.RelayCommand where
-| Begin : relay.RelayCommand
-| Data : relay.RelayCommand
-| End : relay.RelayCommand
-| Connected : relay.RelayCommand
-| Sendme : relay.RelayCommand
-| Extended : relay.RelayCommand
-| Truncate : relay.RelayCommand
-| Truncated : relay.RelayCommand
-| Drop : relay.RelayCommand
-| Resolve : relay.RelayCommand
-| Resolved : relay.RelayCommand
-| BeginDir : relay.RelayCommand
-| Extend2 : relay.RelayCommand
-| Extended2 : relay.RelayCommand
-| EstablishRendezvous : relay.RelayCommand
-| Introduce1 : relay.RelayCommand
-| Rendezvous2 : relay.RelayCommand
-| RendezvousEstablished : relay.RelayCommand
-| IntroduceAck : relay.RelayCommand
-| Xoff : relay.RelayCommand
-| Xon : relay.RelayCommand
-
-/-- [anon_rpc_tor::relay::RelayError]
-    Source: 'src/relay.rs', lines 84:0-92:1
-    Visibility: public -/
-@[discriminant isize]
-inductive relay.RelayError where
-| Truncated : relay.RelayError
-| LengthTooLarge : relay.RelayError
-| UnknownCommand : Std.U8 → relay.RelayError
-| EmptyData : relay.RelayError
-| UnknownSendmeVersion : Std.U8 → relay.RelayError
-| BadAddressType : relay.RelayError
-| StreamIdMismatch : relay.RelayError
-
-/-- [anon_rpc_tor::relay::RelayCell]
-    Source: 'src/relay.rs', lines 101:0-105:1
-    Visibility: public -/
-structure relay.RelayCell where
-  command : Std.U8
-  stream_id : Std.U16
-  data : Slice Std.U8
-
 /-- [anon_rpc_tor::relay::Address]
-    Source: 'src/relay.rs', lines 334:0-337:1
+    Source: 'src/relay.rs', lines 337:0-340:1
     Visibility: public -/
 @[discriminant isize]
 inductive relay.Address where
@@ -447,13 +2349,13 @@ inductive relay.Address where
 | V6 : Array Std.U8 16#usize → relay.Address
 
 /-- [anon_rpc_tor::relay::Connected]
-    Source: 'src/relay.rs', lines 340:0-342:1
+    Source: 'src/relay.rs', lines 343:0-345:1
     Visibility: public -/
 structure relay.Connected where
   address : Option (relay.Address × Std.U32)
 
 /-- [anon_rpc_tor::relay::LinkSpecifier]
-    Source: 'src/relay.rs', lines 423:0-429:1
+    Source: 'src/relay.rs', lines 426:0-432:1
     Visibility: public -/
 @[discriminant isize]
 inductive relay.LinkSpecifier where
@@ -464,22 +2366,22 @@ inductive relay.LinkSpecifier where
 | Unrecognized : Std.U8 → alloc.vec.Vec Std.U8 → relay.LinkSpecifier
 
 /-- [anon_rpc_tor::relay::{anon_rpc_tor::relay::LinkSpecifier}::write::{closure}]
-    Source: 'src/relay.rs', lines 458:62-458:92 -/
+    Source: 'src/relay.rs', lines 461:62-461:92 -/
 @[reducible]
 def relay.LinkSpecifier.write.closure := Unit
 
 /-- [anon_rpc_tor::relay::extend2::{closure#1}]
-    Source: 'src/relay.rs', lines 475:53-475:83 -/
+    Source: 'src/relay.rs', lines 478:53-478:83 -/
 @[reducible]
 def relay.extend2.closure_1 := Unit
 
 /-- [anon_rpc_tor::relay::extend2::{closure}]
-    Source: 'src/relay.rs', lines 474:55-474:85 -/
+    Source: 'src/relay.rs', lines 477:55-477:85 -/
 @[reducible]
 def relay.extend2.closure := Unit
 
 /-- [anon_rpc_tor::relay::Answer]
-    Source: 'src/relay.rs', lines 495:0-502:1
+    Source: 'src/relay.rs', lines 498:0-505:1
     Visibility: public -/
 @[discriminant isize]
 inductive relay.Answer where
@@ -491,12 +2393,12 @@ inductive relay.Answer where
 | Unknown : relay.Answer
 
 /-- [anon_rpc_tor::relay::parse_resolved::{closure#1}]
-    Source: 'src/relay.rs', lines 516:59-516:89 -/
+    Source: 'src/relay.rs', lines 519:59-519:89 -/
 @[reducible]
 def relay.parse_resolved.closure_1 := Unit
 
 /-- [anon_rpc_tor::relay::parse_resolved::{closure}]
-    Source: 'src/relay.rs', lines 515:58-515:88 -/
+    Source: 'src/relay.rs', lines 518:58-518:88 -/
 @[reducible]
 def relay.parse_resolved.closure := Unit
 

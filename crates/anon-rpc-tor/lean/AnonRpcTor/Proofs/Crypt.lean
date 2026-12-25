@@ -1,9 +1,15 @@
 /-
 `crypt::Direction::set_digest`, `Direction::recognize`, `Tor1Layer::new` and `ClientCrypt`'s
 `new`, `hops`, `has_virtual`, `next_hop`, `push` and `push_virtual` (`src/crypt.rs`) against tor-spec's tor1
-relay cell crypto (`Spec.Crypt`), for every body and every state, over any hash function and any
-keystream:
+relay cell crypto (`Spec.Crypt`), over the crate's own SHA-1 and AES-128-CTR:
 
+- `DigestAt h R`: the hasher `h` is the running digest `R`. `R` hashes with FIPS 180-4's SHA-1
+  (`sha1Hash`, sha1's `SpecBytes.hash`), and `h` has absorbed exactly `R`'s octets (sha1's
+  `Absorbed`, which `update_spec` keeps and from which `finalize_spec` gives that SHA-1).
+- `StreamAt c S`: the cipher `c` is SP 800-38A counter mode under FIPS 197's AES-128 from the
+  all-zero counter block, `S.pos` octets in (aes-gcm's `CtrHost.CtrState`), and `S`'s keystream is
+  that mode's. `stream_apply_spec`: `Ctr::apply` is `Tor1.Stream.apply`, from aes-gcm's
+  `CtrHost.apply_spec`.
 - `set_digest_spec`: `set_digest` is `Tor1.sealBody` on the direction's running digest: it zeroes
   `Recognized`, adds the body with a zero `Digest` field to the running digest and writes the
   digest's first four octets into the field. It never fails and keeps the cipher.
@@ -13,24 +19,21 @@ keystream:
 - `recognize_set_digest`: the receiver of a body `set_digest` sealed, holding the sender's
   running digest, recognizes it with the sender's digest and ends with the sender's running digest.
 - `tor1_layer_new_spec`: `Tor1Layer::new` is `Tor1.layerOf`, the KDF-RFC5869 split of the key
-  material, under the hash `Sha1::new` starts and the keystream `Ctr<11>::new` starts for a key
-  and an all-zero IV.
+  material, under FIPS 180-4's SHA-1 and AES-128-CTR with the forward and backward keys and an
+  all-zero IV (tor-spec "Relay cells", "Preliminaries" `#ciphers` and `#hash`). It needs
+  `cpuHasAes`, the AES instructions aes-gcm's counter mode proofs cover.
 - `client_new_spec`, `hops_spec`, `next_hop_spec`, `push_spec`: a client starts with no hops, counts
   its tor1 and CGO layers and its virtual hop, and takes at most `HOPS_MAX` (8); a tor1 layer
   pushed leaves the CGO marks as they were, so its hop is a tor1 hop; each keeps `Wf`.
 - `has_virtual_spec`, `push_virtual_spec`: the client holds an onion service's virtual hop apart
   from its tor1 layers, so the virtual hop is the last by construction: `push` refuses a tor1
   layer once it is set, and `push_virtual` refuses a second.
-
-The hash state's model hashes the octets fed to it with the state's own function, and the cipher's
-model carries its own keystream (`TypesExternal.lean`), so each theorem about every state holds
-for every hash and every keystream. The layer loops of `ClientCrypt::encrypt` and `decrypt` use
-iterators, which Aeneas does not extract: `Spec.Tor1.peel_wrap` proves their round trip on the
-specification, and the package's parity vectors check the crate against it.
 -/
 import AnonRpcTor.Proofs.Octets
 import AnonRpcTor.Spec.Crypt
 import Ct.Proofs.Collections
+import Sha1.Proofs.Hash
+import AesGcm.Proofs.CtrHost
 
 open Aeneas Aeneas.Std Result
 open anon_rpc_tor
@@ -42,9 +45,103 @@ open AnonRpcTor.Spec
 attribute [local simp] core.result.Result.Insts.CoreOpsTry.branch
   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
 
-/-- A hash state as the specification's running digest. -/
-def runningOf (s : sha1.Sha1) : Tor1.Running :=
-  { hash := fun m => nats (s.hash m).val, msg := nats s.absorbed }
+def sha1Hash (m : List Nat) : List Nat :=
+  (Sha1.SpecBytes.digest (Sha1.SpecBytes.hash (m.map Nat.toUInt8))).map UInt8.toNat
+
+theorem w8_eq (x : Std.U8) : Sha1.w8 x = Nat.toUInt8 x.val := by
+  apply UInt8.toNat_inj.mp
+  simp [Sha1.w8]
+
+theorem w8_toNat (x : Std.U8) : (Sha1.w8 x).toNat = x.val := by
+  simp [Sha1.w8]
+
+theorem map_w8 (m : List Std.U8) : m.map Sha1.w8 = (nats m).map Nat.toUInt8 := by
+  simp [nats, List.map_map, Function.comp_def, w8_eq]
+
+theorem finalize_nats (m : List Std.U8) (h : sha1.Sha1) (hA : Sha1.Absorbed m h) :
+    sha1.Sha1.finalize h ⦃ out => nats out.val = sha1Hash (nats m) ⦄ := by
+  apply WP.spec_mono (Sha1.finalize_spec m h hA)
+  intro out hout
+  have := congrArg (List.map UInt8.toNat) hout
+  rw [List.map_map] at this
+  simp only [Function.comp_def, w8_toNat] at this
+  rw [sha1Hash, ← map_w8]
+  exact this
+
+theorem toU8_toNat (x : Std.U8) : (AesGcm.GhashHash.toU8 x).toNat = x.val := by
+  simp [AesGcm.GhashHash.toU8]
+
+theorem stream_xorFrom_getElem (key : Nat → Nat) (p : Nat) (b : List Nat) (j : Nat) (h : j < b.length) :
+    (Tor1.xorFrom key p b)[j]'(by rw [Tor1.xorFrom_length]; exact h) = b[j] ^^^ key (p + j) := by
+  induction b generalizing p j with
+  | nil => simp at h
+  | cons x l ih =>
+    cases j with
+    | zero => simp [Tor1.xorFrom]
+    | succ j =>
+      simp only [Tor1.xorFrom, List.getElem_cons_succ]
+      rw [ih (p + 1) j (by simpa using h)]
+      congr 2; omega
+
+theorem xorAt_nats {ks : Nat → UInt8} {o : Nat} {d0 d : List Std.U8}
+    (h : AesGcm.CtrMode.XorAt ks o d0 d) :
+    nats d = Tor1.xorFrom (fun i => (ks i).toNat) o (nats d0) := by
+  obtain ⟨hl, hj⟩ := h
+  apply List.ext_getElem (by simp [Tor1.xorFrom_length, nats, hl])
+  intro j h1 h2
+  have hj' := hj j (by simpa [nats] using h1)
+  rw [stream_xorFrom_getElem _ _ _ _ (by simpa [Tor1.xorFrom_length] using h2)]
+  have := congrArg UInt8.toNat hj'
+  simp only [UInt8.toNat_xor, toU8_toNat] at this
+  have e1 : (nats d)[j] = d[j]!.val := by
+    simp [nats, List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem (by simpa [nats] using h1)]
+  have e2 : (nats d0)[j]'(by simpa [Tor1.xorFrom_length] using h2) = d0[j]!.val := by
+    have : j < d0.length := by simpa [nats, Tor1.xorFrom_length] using h2
+    simp [nats, List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem this]
+  rw [e1, e2, this]
+
+theorem exists_ok_of_spec {α : Type} {x : Result α} {P : α → Prop} (h : x ⦃ y => P y ⦄) :
+    ∃ v, x = ok v ∧ P v := by
+  cases x <;> simp_all [WP.spec_ok, WP.spec_vis, WP.spec_div]
+
+def DigestAt (h : sha1.Sha1) (R : Tor1.Running) : Prop :=
+  R.hash = sha1Hash ∧ ∃ m, Sha1.Absorbed m h ∧ R.msg = nats m
+
+open Classical in
+/-- The hasher `update` returns. -/
+noncomputable def sha1Upd (h : sha1.Sha1) (data : Slice Std.U8) : sha1.Sha1 :=
+  if hx : ∃ v, sha1.Sha1.update h data = ok v then hx.choose else h
+
+open Classical in
+/-- The digest `finalize` returns. -/
+noncomputable def sha1Fin (h : sha1.Sha1) : Std.Array Std.U8 20#usize :=
+  if hx : ∃ v, sha1.Sha1.finalize h = ok v then hx.choose else Std.Array.repeat 20#usize 0#u8
+
+theorem choose_ok {α : Type} {x : Result α} {v : α} (hv : x = ok v) (hx : ∃ v, x = ok v) :
+    hx.choose = v := by
+  have h3 : ok hx.choose = ok v := hx.choose_spec.symm.trans hv
+  simpa using h3
+
+theorem upd_spec {m : List Std.U8} {h : sha1.Sha1} (hA : Sha1.Absorbed m h) (data : Slice Std.U8) :
+    sha1.Sha1.update h data = ok (sha1Upd h data) ∧ Sha1.Absorbed (m ++ data.val) (sha1Upd h data) := by
+  obtain ⟨v, hv, hP⟩ := exists_ok_of_spec (Sha1.update_spec m h data hA)
+  have e : sha1Upd h data = v := by
+    unfold sha1Upd; split
+    · exact choose_ok hv _
+    · rename_i hn; exact absurd ⟨v, hv⟩ hn
+  rw [e]; exact ⟨hv, hP⟩
+
+theorem fin_spec {m : List Std.U8} {h : sha1.Sha1} (hA : Sha1.Absorbed m h) :
+    sha1.Sha1.finalize h = ok (sha1Fin h) ∧ nats (sha1Fin h).val = sha1Hash (nats m) := by
+  obtain ⟨v, hv, hP⟩ := exists_ok_of_spec (finalize_nats m h hA)
+  have e : sha1Fin h = v := by
+    unfold sha1Fin; split
+    · exact choose_ok hv _
+    · rename_i hn; exact absurd ⟨v, hv⟩ hn
+  rw [e]; exact ⟨hv, hP⟩
+
+theorem clone_eq (h : sha1.Sha1) : sha1.Sha1.Insts.CoreCloneClone.clone h = ok h :=
+  eq_ok_of_spec (Sha1.clone_spec h)
 
 theorem fill_u8_eq (s : Slice Std.U8) (v : Std.U8) :
     core.slice.Slice.fill core.clone.CloneU8 s v =
@@ -55,32 +152,43 @@ theorem fill_u8_eq (s : Slice Std.U8) (v : Std.U8) :
   intro s' ⟨_, h2⟩
   exact Slice.ext _ _ (by simp [h2])
 
-@[simp] theorem take_four_length (a : Std.Array Std.U8 20#usize) : (a.val.take 4).length = 4 := by
-  simp
-
 theorem sub_9_5 : (9#usize - 5#usize : Result Std.Usize) = ok 4#usize := by
   apply eq_ok_of_spec
   apply WP.spec_mono (Usize.sub_spec (by simp))
   intro z ⟨h, _⟩
   exact UScalar.eq_of_val_eq (by simp [h])
 
-theorem set_digest_spec (d : crypt.Direction) (body : Std.Array Std.U8 509#usize) :
+theorem set_digest_spec (d : crypt.Direction) (R : Tor1.Running) (hR : DigestAt d.digest R)
+    (body : Std.Array Std.U8 509#usize) :
     crypt.Direction.set_digest d body ⦃ r =>
-      (nats r.1.val, nats r.2.2.val, runningOf r.2.1.digest) =
-        Tor1.sealBody (runningOf d.digest) (nats body.val) ∧
-      r.2.1.cipher = d.cipher ∧ r.2.1.digest.hash = d.digest.hash ⦄ := by
+      nats r.1.val = (Tor1.sealBody R (nats body.val)).1 ∧
+      nats r.2.2.val = (Tor1.sealBody R (nats body.val)).2.1 ∧
+      DigestAt r.2.1.digest (Tor1.sealBody R (nats body.val)).2.2 ∧ r.2.1.cipher = d.cipher ⦄ := by
+  obtain ⟨hh, m, hA, hm⟩ := hR
+  rcases R with ⟨hash, msg⟩
+  simp only at hh hm
+  subst hh hm
+  have hu : ∀ data, sha1.Sha1.update d.digest data = ok (sha1Upd d.digest data) :=
+    fun data => (upd_spec hA data).1
+  have hf : ∀ data, sha1.Sha1.finalize (sha1Upd d.digest data) = ok (sha1Fin (sha1Upd d.digest data)) :=
+    fun data => (fin_spec (upd_spec hA data).2).1
+  have hn : ∀ data, nats (sha1Fin (sha1Upd d.digest data)).val = sha1Hash (nats (m ++ data.val)) :=
+    fun data => (fin_spec (upd_spec hA data).2).2
   have hl := body.property
   rcases hb : body.val with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, _ |
     ⟨x7, _ | ⟨x8, l⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp [hb] at hl
   unfold crypt.Direction.set_digest
-  simp only [lift, bind_ok, Array.to_slice_mut, core.slice.Slice.get_mut,
+  simp only [lift, bind_ok, Std.Array.to_slice_mut, core.slice.Slice.get_mut,
     core.slice.index.SliceIndexRangeUsizeSlice.get_mut,
     crypt.RECOGNIZED_START, crypt.RECOGNIZED_END, crypt.DIGEST_START, crypt.DIGEST_END]
-  simp [fill_u8_eq, Array.to_slice, sha1.Sha1.update, sha1.Sha1.Insts.CoreCloneClone.clone,
-    sha1.Sha1.finalize, core.slice.Slice.get, core.slice.index.SliceIndexRangeToUsizeSlice.get,
+  simp [fill_u8_eq, Std.Array.to_slice, hu, clone_eq, hf, core.slice.Slice.get,
+    core.slice.index.SliceIndexRangeToUsizeSlice.get,
     core.slice.Slice.copy_from_slice, hb, hl, List.setSlice!, List.slice, sub_9_5,
-    Array.from_slice, Tor1.sealBody, runningOf, Slice.len, Tor1.Running.add, Tor1.Running.digest,
+    Std.Array.from_slice, Tor1.sealBody, Slice.len, Tor1.Running.add, Tor1.Running.digest,
     Tor1.clearDigest, Tor1.clearRecognized, Tor1.withDigest]
+  refine ⟨?_, ?_, ⟨rfl, _, (upd_spec hA _).2, by simp⟩⟩
+  · simp [hn]
+  · simp [hn]
 
 theorem nats_inj {l m : List Std.U8} : nats l = nats m ↔ l = m :=
   (List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h)).eq_iff
@@ -88,11 +196,9 @@ theorem nats_inj {l m : List Std.U8} : nats l = nats m ↔ l = m :=
 theorem u8_zero_iff (x : Std.U8) : x.val = 0 ↔ x = 0#u8 :=
   ⟨fun h => UScalar.eq_of_val_eq (by simp [h]), fun h => by simp [h]⟩
 
-/-- ct-choice's `u8` difference is one this extraction's slice difference can rely on. -/
 theorem u8_distinguishes : ct_choice.Distinguishes (ctEqOf U8.Insts.Ct_choiceTraitsCtEq) :=
   fun a b => ct_choice.u8_ct_difference_spec a b
 
-/-- The digest comparison: `claimed.ct_eq(computed).to_bool()` is slice equality. -/
 theorem ct_eq_to_bool (a b : Slice Std.U8) :
     ∃ c, anon_rpc_tor.ct_choice.traits.CtEq.ct_eq.default
         (Slice.Insts.Ct_choiceTraitsCtEq U8.Insts.Ct_choiceTraitsCtEq) a b = ok c ∧
@@ -127,114 +233,192 @@ theorem ct_eq_to_bool (a b : Slice Std.U8) :
   obtain ⟨c, h1, h2⟩ := ct_eq_to_bool a b
   simp [h1, h2]
 
-theorem recognize_spec (d : crypt.Direction) (body : Std.Array Std.U8 509#usize) :
+
+theorem recognize_spec (d : crypt.Direction) (R : Tor1.Running) (hR : DigestAt d.digest R)
+    (body : Std.Array Std.U8 509#usize) :
     crypt.Direction.recognize d body ⦃ r =>
-      (r.1.map (fun t => nats t.val), runningOf r.2.digest) =
-        Tor1.recognize (runningOf d.digest) (nats body.val) ∧
-      r.2.cipher = d.cipher ∧ r.2.digest.hash = d.digest.hash ⦄ := by
+      r.1.map (fun t => nats t.val) = (Tor1.recognize R (nats body.val)).1 ∧
+      DigestAt r.2.digest (Tor1.recognize R (nats body.val)).2 ∧ r.2.cipher = d.cipher ⦄ := by
+  obtain ⟨hh, m, hA, hm⟩ := hR
+  rcases R with ⟨hash, msg⟩
+  simp only at hh hm
+  subst hh hm
+  have hu1 : ∀ a, sha1.Sha1.update d.digest a = ok (sha1Upd d.digest a) :=
+    fun a => (upd_spec hA a).1
+  have hu2 : ∀ a b, sha1.Sha1.update (sha1Upd d.digest a) b = ok (sha1Upd (sha1Upd d.digest a) b) :=
+    fun a b => (upd_spec (upd_spec hA a).2 b).1
+  have hu3 : ∀ a b c, sha1.Sha1.update (sha1Upd (sha1Upd d.digest a) b) c =
+      ok (sha1Upd (sha1Upd (sha1Upd d.digest a) b) c) :=
+    fun a b c => (upd_spec (upd_spec (upd_spec hA a).2 b).2 c).1
+  have hA3 : ∀ a b c, Sha1.Absorbed (m ++ a.val ++ b.val ++ c.val) (sha1Upd (sha1Upd (sha1Upd d.digest a) b) c) :=
+    fun a b c => (upd_spec (upd_spec (upd_spec hA a).2 b).2 c).2
+  have hf : ∀ a b c, sha1.Sha1.finalize (sha1Upd (sha1Upd (sha1Upd d.digest a) b) c) =
+      ok (sha1Fin (sha1Upd (sha1Upd (sha1Upd d.digest a) b) c)) := fun a b c => (fin_spec (hA3 a b c)).1
+  have hn : ∀ a b c, nats (sha1Fin (sha1Upd (sha1Upd (sha1Upd d.digest a) b) c)).val =
+      sha1Hash (nats (m ++ a.val ++ b.val ++ c.val)) := fun a b c => (fin_spec (hA3 a b c)).2
   have hl := body.property
   rcases hb : body.val with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, _ |
     ⟨x7, _ | ⟨x8, l⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp [hb] at hl
   unfold crypt.Direction.recognize
-  simp [lift, Array.to_slice, core.slice.Slice.get,
+  simp [lift, Std.Array.to_slice, core.slice.Slice.get,
     core.slice.index.SliceIndexRangeUsizeSlice.get, core.slice.index.SliceIndexRangeToUsizeSlice.get,
     core.slice.index.SliceIndexRangeFromUsizeSlice.get,
     crypt.RECOGNIZED_START, crypt.RECOGNIZED_END, crypt.DIGEST_START, crypt.DIGEST_END,
     core.option.Option.Insts.CoreOpsTry_traitTry.branch, Shared0Slice.Insts.CoreCmpPartialEqArray.ne,
-    listEq, sha1.Sha1.update, sha1.Sha1.Insts.CoreCloneClone.clone, sha1.Sha1.finalize, hb, hl,
-    List.slice, sub_9_5, Tor1.recognize, runningOf, Tor1.Running.add, Tor1.Running.digest,
+    listEq, clone_eq, hu1, hu2, hu3, hf, hb, hl,
+    List.slice, sub_9_5, Tor1.recognize, Tor1.Running.add, Tor1.Running.digest,
     Tor1.clearDigest, Tor1.withDigest, Tor1.recognizedField, Tor1.digestField]
   have e3 : ∀ t : List Std.U8, [x5.val, x6.val, x7.val, x8.val] = List.take 4 (nats t) ↔
       [x5, x6, x7, x8] = List.take 4 t := by
     intro t
     rw [nats, ← List.map_take, show [x5.val, x6.val, x7.val, x8.val] = nats [x5, x6, x7, x8] from rfl,
       nats_inj]
-  simp only [u8_zero_iff, e3, Slice.eq_iff, Slice.from_val]
-  by_cases h1 : x1 = 0#u8 <;> by_cases h2 : x2 = 0#u8 <;> simp [h1, h2]
-  split_ifs <;> simp
+  have hd0 : DigestAt d.digest { hash := sha1Hash, msg := nats m } := ⟨rfl, m, hA, rfl⟩
+  simp only [u8_zero_iff, Slice.eq_iff, Slice.from_val]
+  by_cases h1 : x1 = 0#u8 <;> by_cases h2 : x2 = 0#u8 <;> simp [h1, h2, hd0]
+  subst h1 h2
+  have hn' : nats (sha1Fin (sha1Upd (sha1Upd (sha1Upd d.digest (Slice.from [x0, 0#u8, 0#u8, x3, x4] (by scalar_tac)))
+        (Slice.from [0#u8, 0#u8, 0#u8, 0#u8] (by scalar_tac)))
+        ((Slice.from (x0 :: 0#u8 :: 0#u8 :: x3 :: x4 :: x5 :: x6 :: x7 :: x8 :: l)
+          (by simp only [List.length_cons, hl]; scalar_tac)).drop 9#usize))).val =
+      sha1Hash (nats m ++ x0.val :: 0 :: 0 :: x3.val :: x4.val :: 0 :: 0 :: 0 :: 0 ::
+        List.map (fun x => x.val) l) := by
+    rw [hn]; simp
+  rw [← hn']
+  simp only [e3]
+  split_ifs <;> simp [hd0]
+  refine ⟨rfl, _, hA3 _ _ _, by simp⟩
 
-theorem exists_ok_of_spec {α : Type} {x : Result α} {P : α → Prop} (h : x ⦃ y => P y ⦄) :
-    ∃ v, x = ok v ∧ P v := by
-  cases x <;> simp_all [WP.spec_ok, WP.spec_vis, WP.spec_div]
+open Aead.Spec in
+/-- A 16-octet key as FIPS 197 reads it. -/
+def keyOf (k : List Nat) : Vector UInt8 (4 * Aes.aes128.Nk) := Vector.ofFn fun j => (k.getD j 0).toUInt8
 
-theorem runningOf_wide (s : sha1.Sha1) : (runningOf s).Wide := by
-  intro m
-  simp [runningOf]
+/-- The all-zero initial counter block. -/
+def zeroBlock : Aead.Spec.Gcm.Block := Vector.replicate 16 0
 
-theorem sha1_ext {s t : sha1.Sha1} (hh : s.hash = t.hash) (ha : s.absorbed = t.absorbed) :
-    s = t := by
-  cases s; cases t; simp_all
-
-/-- The round trip on the extracted code: the receiver of a body `set_digest` sealed, holding the
-sender's running digest, recognizes it with the sender's digest and ends with the sender's running
-digest. -/
-theorem recognize_set_digest (d e : crypt.Direction) (body : Std.Array Std.U8 509#usize)
-    (he : e.digest = d.digest) :
-    ∃ tag d' sealed, crypt.Direction.set_digest d body = ok (tag, d', sealed) ∧
-      crypt.Direction.recognize e sealed = ok (some tag, { e with digest := d'.digest }) ∧
-      d'.cipher = d.cipher := by
-  obtain ⟨⟨tag, d', sealed⟩, hs, hseal, hc, hh⟩ := exists_ok_of_spec (set_digest_spec d body)
-  obtain ⟨⟨o, e'⟩, hr, hrec, hc', hh'⟩ := exists_ok_of_spec (recognize_spec e sealed)
-  refine ⟨tag, d', sealed, hs, ?_, hc⟩
-  have hlen : 9 ≤ (nats body.val).length := by simp
-  have hround := Tor1.recognize_sealBody (runningOf d.digest) (nats body.val)
-    (runningOf_wide _) hlen
-  simp only at hseal hrec
-  rw [← hseal] at hround
-  rw [he, hround] at hrec
-  simp only [Prod.mk.injEq] at hrec
-  obtain ⟨ho, hrun⟩ := hrec
-  obtain ⟨t, rfl, ht⟩ : ∃ t, o = some t ∧ nats t.val = nats tag.val := by
-    cases o <;> simp_all
-  have htag : t = tag := Std.Array.ext _ _ (nats_inj.mp ht)
-  subst htag
-  have hdig : e'.digest = d'.digest := by
-    apply sha1_ext
-    · rw [hh', he, hh]
-    · simp only [runningOf, Tor1.Running.mk.injEq] at hrun
-      exact nats_inj.mp hrun.2
-  rw [hr]
-  cases e'
-  simp_all
-
-/-- A cipher state as the specification's stream. -/
-def streamOf {n : Std.Usize} (c : aes_gcm.ctr.Ctr n) : Tor1.Stream :=
-  { key := fun i => (c.keystream i).val, pos := c.used }
-
-/-- One direction of a layer as the specification's hop state. -/
-def hopOf (d : crypt.Direction) : Tor1.Hop :=
-  { stream := streamOf d.cipher, running := runningOf d.digest }
-
-/-- The hash `sha1::Sha1::new` starts, as the specification's hash function. -/
-def sha1Hash (m : List Nat) : List Nat := nats (sha1.digest m).val
-
-/-- The keystream `aes_gcm::ctr::Ctr::new` starts for a key with an all-zero IV, as the
-specification's keystream. -/
+open Aead.Spec in
+/-- SP 800-38A's counter-mode keystream under FIPS 197's AES-128 with key `k` from the all-zero
+counter block, octet by octet. -/
 def ctrKeystream (k : List Nat) (i : Nat) : Nat :=
-  (aes_gcm.ctr.keystream k (List.replicate 16 0) i).val
+  (Ctr.keystream (Gcm.aesCiph Aes.aes128 (keyOf k)) zeroBlock i).toNat
 
-/-- Zeroing a key copy (`<[u8]>::fill`) never fails, so the code after it runs. -/
+open Aead.Spec in
+/-- `c` is the stream `S`: counter mode under AES-128 with some key from the all-zero counter
+block, `S.pos` octets in, and `S.key` is that keystream. -/
+def StreamAt (c : aes_gcm.ctr.Ctr 11#usize) (S : Tor1.Stream) : Prop :=
+  ∃ K, AesGcm.CtrHost.CtrState c (Gcm.aesCiph Aes.aes128 K) zeroBlock S.pos ∧
+    S.key = fun i => (Ctr.keystream (Gcm.aesCiph Aes.aes128 K) zeroBlock i).toNat
+
+theorem stream_apply_spec (c : aes_gcm.ctr.Ctr 11#usize) (S : Tor1.Stream) (hS : StreamAt c S)
+    (s : Slice Std.U8) :
+    aes_gcm.ctr.Ctr.apply c s ⦃ r =>
+      nats r.2.val = (S.apply (nats s.val)).1 ∧ StreamAt r.1 (S.apply (nats s.val)).2 ⦄ := by
+  obtain ⟨K, hc, hk⟩ := hS
+  apply WP.spec_mono (AesGcm.CtrHost.apply_spec c _ _ _ hc s)
+  rintro ⟨c', out⟩ ⟨hc', hx⟩
+  refine ⟨?_, K, ?_, hk⟩
+  · rw [xorAt_nats hx, Tor1.Stream.apply, hk]
+  · simpa [Tor1.Stream.apply] using hc'
+
+theorem key128_eq (key : Std.Array Std.U8 16#usize) : AesGcm.CtrHost.key128 key = keyOf (nats key.val) := by
+  apply Vector.ext
+  intro j hj
+  have hl : key.val.length = 16 := by simp
+  simp only [AesGcm.CtrHost.key128, AesGcm.GhashHash.blk, keyOf, Vector.getElem_ofFn]
+  have hj' : j < key.val.length := by rw [hl]; simpa [Aead.Spec.Aes.aes128] using hj
+  apply UInt8.toNat_inj.mp
+  have hb : key.val[j].val < 256 := key.val[j].hBounds
+  simp [Vector.getElem_mk, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj', toU8_toNat,
+    Nat.mod_eq_of_lt hb]
+  change ((List.map AesGcm.GhashHash.toU8 key.val).toArray[j]'(by simpa using hj')).toNat = _
+  simp [toU8_toNat]
+
+theorem zero_blk : AesGcm.GhashHash.blk (Std.Array.repeat 16#usize 0#u8) = zeroBlock := by
+  decide
+
+theorem ctr11_new_spec (hcpu : aes_gcm.cpuHasAes = true) (key : Std.Array Std.U8 16#usize) :
+    aes_gcm.ctr.Ctr11.new key (Std.Array.repeat 16#usize 0#u8) ⦃ c =>
+      StreamAt c { key := ctrKeystream (nats key.val), pos := 0 } ⦄ := by
+  apply WP.spec_mono (AesGcm.CtrHost.new128_spec hcpu key _)
+  intro c hc
+  rw [zero_blk, key128_eq] at hc
+  exact ⟨_, hc, by funext i; simp only [ctrKeystream]⟩
+
+/-- One direction of a layer is the hop state `H`. -/
+def DirAt (d : crypt.Direction) (H : Tor1.Hop) : Prop :=
+  StreamAt d.cipher H.stream ∧ DigestAt d.digest H.running
+
+/-- A layer is the layer state `L`. -/
+def LayerAt (l : crypt.Tor1Layer) (L : Tor1.Layer) : Prop :=
+  DirAt l.forward L.forward ∧ DirAt l.backward L.backward
+
+theorem direction_new_spec (hcpu : aes_gcm.cpuHasAes = true) (seed : Slice Std.U8)
+    (key : Std.Array Std.U8 16#usize) :
+    crypt.Direction.new seed key ⦃ d =>
+      DirAt d { stream := { key := ctrKeystream (nats key.val), pos := 0 },
+                running := { hash := sha1Hash, msg := nats seed.val } } ⦄ := by
+  unfold crypt.Direction.new
+  apply WP.spec_bind Sha1.new_spec
+  intro h0 hA0
+  apply WP.spec_bind (Sha1.update_spec [] h0 seed hA0)
+  intro h1 hA1
+  apply WP.spec_bind (ctr11_new_spec hcpu key)
+  intro c hc
+  simp only [WP.spec_ok]
+  exact ⟨hc, rfl, _, hA1, by simp⟩
+
 theorem fill_u8_bind {α : Type} (s : Slice Std.U8) (v : Std.U8) (r : Result α) :
     (do let _ ← core.slice.Slice.fill core.clone.CloneU8 s v; r) = r := by
-  have h := core.slice.Slice.fill.spec core.clone.CloneU8 s v (by simp [core.clone.CloneU8])
-  revert h
-  cases core.slice.Slice.fill core.clone.CloneU8 s v <;>
-    simp_all [WP.spec_ok, WP.spec_vis, WP.spec_div]
+  simp [fill_u8_eq]
 
-/-- `Tor1Layer::new` splits the key material as tor-spec's KDF-RFC5869 does and starts each
-direction's running digest from its seed and its stream cipher from its key. -/
-theorem tor1_layer_new_spec (material : Std.Array Std.U8 92#usize) :
+theorem tor1_layer_new_spec (hcpu : aes_gcm.cpuHasAes = true) (material : Std.Array Std.U8 92#usize) :
     crypt.Tor1Layer.new material ⦃ r =>
-      ((⟨hopOf r.1.forward, hopOf r.1.backward⟩ : Tor1.Layer), nats r.2.val) =
-        Tor1.layerOf sha1Hash ctrKeystream (nats material.val) ⦄ := by
+      LayerAt r.1 (Tor1.layerOf sha1Hash ctrKeystream (nats material.val)).1 ∧
+      nats r.2.val = (Tor1.layerOf sha1Hash ctrKeystream (nats material.val)).2 ⦄ := by
   have hl : material.val.length = 92 := by simp
-  unfold crypt.Tor1Layer.new crypt.Direction.new
-  simp [lift, Array.to_slice, sha1.DIGEST_LEN, crypt.TOR1_KEY_LEN, core.slice.Slice.split_at,
-    core.slice.Slice.copy_from_slice, sha1.Sha1.new, sha1.Sha1.update, aes_gcm.ctr.Ctr11.new,
-    Array.to_slice_mut, Array.from_slice, Slice.len, hl, hopOf, streamOf, runningOf, Tor1.layerOf,
-    Tor1.sha1Len, Tor1.keyLen, List.replicate_succ, fill_u8_bind, core.slice.Slice.get,
-    core.slice.index.SliceIndexRangeToUsizeSlice.get, List.take_take]
-  exact ⟨rfl, rfl, rfl, rfl⟩
+  unfold crypt.Tor1Layer.new
+  simp [lift, Std.Array.to_slice, sha1.DIGEST_LEN, crypt.TOR1_KEY_LEN, core.slice.Slice.split_at,
+    core.slice.Slice.copy_from_slice, Std.Array.to_slice_mut, Std.Array.from_slice, Slice.len, hl,
+    fill_u8_bind, core.slice.Slice.get, core.slice.index.SliceIndexRangeToUsizeSlice.get, List.take_take]
+  apply WP.spec_bind (direction_new_spec hcpu _ _)
+  intro d hd
+  apply WP.spec_bind (direction_new_spec hcpu _ _)
+  intro d1 hd1
+  simp only [WP.spec_ok]
+  simp [LayerAt, Tor1.layerOf, Tor1.sha1Len, Tor1.keyLen, List.map_take, List.map_drop] at hd hd1 ⊢
+  exact ⟨hd, hd1⟩
+
+theorem sha1Hash_length (m : List Nat) : (sha1Hash m).length = 20 := by
+  simp [sha1Hash, Sha1.SpecBytes.digest, List.length_flatMap, Sha1.beBytes_len]
+
+theorem digestAt_wide {h : sha1.Sha1} {R : Tor1.Running} (hR : DigestAt h R) : R.Wide := by
+  intro m
+  rw [hR.1, sha1Hash_length]
+  omega
+
+/-- The round trip on the extracted code: the receiver of a body `set_digest` sealed, holding the
+sender's running digest, recognizes it with the sender's digest, and both end at the sender's
+running digest after the body. -/
+theorem recognize_set_digest (d e : crypt.Direction) (R : Tor1.Running) (hd : DigestAt d.digest R)
+    (he : DigestAt e.digest R) (body : Std.Array Std.U8 509#usize) :
+    ∃ tag d' sealed, crypt.Direction.set_digest d body = ok (tag, d', sealed) ∧
+      ∃ e', crypt.Direction.recognize e sealed = ok (some tag, e') ∧
+        d'.cipher = d.cipher ∧ e'.cipher = e.cipher ∧
+        DigestAt d'.digest (Tor1.sealBody R (nats body.val)).2.2 ∧
+        DigestAt e'.digest (Tor1.sealBody R (nats body.val)).2.2 := by
+  obtain ⟨⟨tag, d', sealed⟩, hs, htag, hseal, hdd, hc⟩ := exists_ok_of_spec (set_digest_spec d R hd body)
+  obtain ⟨⟨o, e'⟩, hr, hrec, hee, hc'⟩ := exists_ok_of_spec (recognize_spec e R he sealed)
+  refine ⟨tag, d', sealed, hs, e', ?_⟩
+  have hlen : 9 ≤ (nats body.val).length := by simp
+  have hround := Tor1.recognize_sealBody R (nats body.val) (digestAt_wide hd) hlen
+  simp only at hseal hrec hee htag hdd hc hc'
+  rw [hseal, hround] at hrec
+  rw [hseal, hround] at hee
+  obtain ⟨t, rfl, ht⟩ : ∃ t, o = some t ∧ nats t.val = nats tag.val := by
+    cases o <;> simp_all
+  have htag' : t = tag := Std.Array.ext _ _ (nats_inj.mp ht)
+  subst htag'
+  exact ⟨hr, hc, hc', hdd, hee⟩
 
 /-- The client's hops: its tor1 and CGO layers, and the virtual hop when it has one. -/
 def hopsOf (c : crypt.ClientCrypt) : Nat :=

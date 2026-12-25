@@ -25,11 +25,9 @@ Rust documentation. `check.sh` fails when the extraction needs any other.
 - ct-choice's `ct_eq` and the `CtEq` implementations for `u8` and slices are ct-choice's own
   extraction (`Ct.Funs`), called through this extraction's copy of the trait record, and
   `Choice::to_bool` is ct-choice's.
-- `sha1::Sha1` and `aes_gcm::ctr::Ctr` follow the models of `TypesExternal.lean`: `new` starts
-  an empty message under `sha1.digest`, `update` appends, `clone` copies and `finalize` hashes the
-  message; `Ctr<11>::new` takes a 16-octet key and starts the keystream
-  `aes_gcm.ctr.keystream` of the key and IV at position 0. `sha1.digest` and
-  `aes_gcm.ctr.keystream` are Lean `opaque` constants, so no proof can use their values.
+- The other crates' functions are their own extractions', imported, so their theorems apply to
+  them; `sha1::DIGEST_LEN`, which sha1's leaves out, is 20.
+- `AnonRpcTor/External/*.lean` define the rest, one module per group of functions.
 - `TryFrom<usize>` for `u8` is `Ok` below 256 and `Err` otherwise; `<[T]>::last` is the last
   element, or `None` for an empty slice; `Vec::reserve_exact` leaves the vector's contents as they
   are and panics when the length would pass `usize::MAX`.
@@ -56,6 +54,22 @@ module
 public import Aeneas
 public import AnonRpcTor.Types
 public import Ct.Funs
+public import Sha1.Funs
+public import AesGcm.Funs
+public import KeccakKmac.Funs
+public import Sha2Hmac.Funs
+public import X25519.Funs
+public import Ed25519.Funs
+public import RsaVerify.Funs
+public import X509Verify.Funs
+public import CtBase64.Funs
+public import AnonRpcTor.External.Auth
+public import AnonRpcTor.External.Cgo
+public import AnonRpcTor.External.Common
+public import AnonRpcTor.External.Dir
+public import AnonRpcTor.External.Flow
+public import AnonRpcTor.External.Onion
+public import AnonRpcTor.External.Relay
 @[expose] public section
 open Aeneas Aeneas.Std Result
 
@@ -126,12 +140,6 @@ def U32.Insts.CoreConvertTryFromU128TryFromIntError.try_from (i : Std.U128) :
     Result (core.result.Result Std.U32 core.num.error.TryFromIntError) :=
   core.num.tryFromUScalar .U32 i
 
-@[rust_fun
-  "core::convert::num::{core::convert::TryFrom<u64, u128, core::num::error::TryFromIntError>}::try_from"]
-def U64.Insts.CoreConvertTryFromU128TryFromIntError.try_from (i : Std.U128) :
-    Result (core.result.Result Std.U64 core.num.error.TryFromIntError) :=
-  core.num.tryFromUScalar .U64 i
-
 @[rust_fun "core::num::{u128}::saturating_mul"]
 def core.num.U128.saturating_mul (x y : Std.U128) : Result Std.U128 :=
   ok ⟨BitVec.ofNat _ (Min.min U128.max (x.val * y.val))⟩
@@ -146,19 +154,6 @@ def core.num.Usize.ilog2 (x : Std.Usize) : Result Std.U32 :=
 
 @[rust_fun "core::num::{usize}::wrapping_neg"]
 def core.num.Usize.wrapping_neg (x : Std.Usize) : Result Std.Usize := ok ⟨-x.bv⟩
-
-@[rust_fun "core::option::{core::ops::try_trait::Try<core::option::Option<@T>>}::branch"]
-def core.option.Option.Insts.CoreOpsTry_traitTry.branch {T : Type _} (o : Option T) :
-    Result (core.ops.control_flow.ControlFlow (Option Never) T) :=
-  match o with
-  | some v => ok (.Continue v)
-  | none => ok (.Break none)
-
-@[rust_fun
-  "core::option::{core::ops::try_trait::FromResidual<core::option::Option<@T>, core::option::Option<!>>}::from_residual"]
-def core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual (T : Type _) :
-    Option Never → Result (Option T)
-  | _ => ok none
 
 @[rust_fun "core::option::{core::option::Option<@T>}::map_or"]
 def core.option.Option.map_or {T U F : Type _} (fnOnce : core.ops.function.FnOnce F T U)
@@ -206,6 +201,13 @@ def ctEqOf {T : Type _} (inst : ct_choice.traits.CtEq T) : _root_.ct_choice.trai
     let d ← inst.ct_difference a b
     _root_.ct_choice.choice.Choice.from_nonzero d
 
+/-- ct-choice's array `ct_difference`, through `ctEqOf`. -/
+@[rust_fun "ct_choice::traits::{ct_choice::traits::CtEq<[@T; @N]>}::ct_difference"]
+def Array.Insts.Ct_choiceTraitsCtEq.ct_difference {T : Type _} {N : Std.Usize}
+    (inst : ct_choice.traits.CtEq T) (a b : Array T N) : Result Std.U64 :=
+  _root_.ct_choice.Array.Insts.Ct_choiceTraitsCtEq.ct_difference (ctEqOf inst) a b
+
+/-- ct-choice's default `ct_eq` over this extraction's copy of the trait record. -/
 @[trait_default, rust_fun "ct_choice::traits::CtEq::ct_eq"]
 def ct_choice.traits.CtEq.ct_eq.default {Self : Type _} (inst : ct_choice.traits.CtEq Self)
     (a b : Self) : Result _root_.ct_choice.choice.Choice := do
@@ -327,9 +329,6 @@ def core.str.Str.len (s : Str) : Result Std.Usize := ok (Slice.len s)
 @[rust_fun "core::str::{str}::is_empty"]
 def core.str.Str.is_empty (s : Str) : Result Bool := ok (s.length = 0)
 
-@[rust_fun "core::str::{str}::as_bytes"]
-def core.str.Str.as_bytes (s : Str) : Result (Slice Std.U8) := ok s
-
 @[rust_fun "core::str::{str}::get"]
 def core.str.Str.get {I : Type _} {Output : Type _}
     (inst : core.slice.index.SliceIndex I Str Output) (s : Str) (i : I) : Result (Option Output) :=
@@ -409,32 +408,6 @@ def alloc.string.String.into_bytes (s : String) : Result (alloc.vec.Vec Std.U8) 
 
 end anon_rpc_tor
 
-/-- The hash function of `sha1::Sha1::new`: the value of no theorem depends on it. -/
-opaque sha1.digest : List Nat → Std.Array Std.U8 20#usize :=
-  fun _ => Std.Array.repeat 20#usize 0#u8
-
-/-- The keystream of `aes_gcm::ctr::Ctr<11>::new` for a key and an IV: the value of no theorem
-depends on it. -/
-opaque aes_gcm.ctr.keystream : List Nat → List Nat → Nat → Std.U8 := fun _ _ _ => 0#u8
-
+/-- sha1's `DIGEST_LEN`, which its extraction leaves out. -/
 @[rust_const "sha1::DIGEST_LEN"]
 def sha1.DIGEST_LEN : Result Std.Usize := ok 20#usize
-
-@[rust_fun "sha1::{sha1::Sha1}::new"]
-def sha1.Sha1.new : Result sha1.Sha1 := ok { hash := sha1.digest, absorbed := [] }
-
-@[rust_fun "sha1::{sha1::Sha1}::update"]
-def sha1.Sha1.update (s : sha1.Sha1) (data : Slice Std.U8) : Result sha1.Sha1 :=
-  ok { s with absorbed := s.absorbed ++ data.val }
-
-@[rust_fun "sha1::{core::clone::Clone<sha1::Sha1>}::clone"]
-def sha1.Sha1.Insts.CoreCloneClone.clone (s : sha1.Sha1) : Result sha1.Sha1 := ok s
-
-@[rust_fun "sha1::{sha1::Sha1}::finalize"]
-def sha1.Sha1.finalize (s : sha1.Sha1) : Result (Std.Array Std.U8 20#usize) :=
-  ok (s.hash (s.absorbed.map (·.val)))
-
-@[rust_fun "aes_gcm::ctr::{aes_gcm::ctr::Ctr<11>}::new"]
-def aes_gcm.ctr.Ctr11.new (key : Std.Array Std.U8 16#usize) (iv : Std.Array Std.U8 16#usize) :
-    Result (aes_gcm.ctr.Ctr 11#usize) :=
-  ok { keystream := aes_gcm.ctr.keystream (key.val.map (·.val)) (iv.val.map (·.val)), used := 0 }

@@ -5,18 +5,29 @@ the compile when any is not one of Lean's three standard axioms. The `#print axi
 are the headline theorems; `check.sh` compares their output with `axioms.expected`, so a new axiom
 is a visible change.
 -/
-import AnonRpcTor.Proofs.Relay
-import AnonRpcTor.Proofs.Link
-import AnonRpcTor.Proofs.Cell
 import AnonRpcTor.Proofs.Cbt
-import AnonRpcTor.Proofs.Fenwick
-import AnonRpcTor.Proofs.Weights
+import AnonRpcTor.Proofs.Cell
 import AnonRpcTor.Proofs.Crypt
 import AnonRpcTor.Proofs.DirClient
+import AnonRpcTor.Proofs.Fenwick
 import AnonRpcTor.Proofs.Lex
+import AnonRpcTor.Proofs.Link
+import AnonRpcTor.Proofs.Octets
+import AnonRpcTor.Proofs.Relay
+import AnonRpcTor.Proofs.Weights
+import AnonRpcTor.Proofs.Wire
+import AnonRpcTor.Spec.Cbt
+import AnonRpcTor.Spec.Cell
+import AnonRpcTor.Spec.Crypt
+import AnonRpcTor.Spec.DirClient
+import AnonRpcTor.Spec.Fenwick
+import AnonRpcTor.Spec.Lex
+import AnonRpcTor.Spec.Link
+import AnonRpcTor.Spec.Octets
 import AnonRpcTor.Spec.Params
+import AnonRpcTor.Spec.Relay
 import AnonRpcTor.Spec.State
-
+import AnonRpcTor.Spec.Weights
 open Lean Elab Command
 
 /-- The axioms a proof here may rest on: Lean's standard three. -/
@@ -43,14 +54,11 @@ elab "#audit_axioms" : command => do
 
 #audit_axioms
 
-
 #print axioms AnonRpcTor.Proofs.u8_spec
 #print axioms AnonRpcTor.Proofs.u16_spec
 #print axioms AnonRpcTor.Proofs.u32_spec
 #print axioms AnonRpcTor.Proofs.u64_spec
-#print axioms AnonRpcTor.Proofs.take_spec
 #print axioms AnonRpcTor.Proofs.array_spec
-#print axioms AnonRpcTor.Proofs.rest_spec
 #print axioms AnonRpcTor.Proofs.decode_total_spec
 #print axioms AnonRpcTor.Proofs.decode_spec
 #print axioms AnonRpcTor.Proofs.encode_fixed_spec
