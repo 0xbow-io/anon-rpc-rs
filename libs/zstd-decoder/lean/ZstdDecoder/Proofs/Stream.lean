@@ -59,7 +59,7 @@ the RFC's symbols and returns `Ok` exactly when the RFC decodes the stream, and 
 returns the RFC's refusal. -/
 theorem stream_decode_spec (self : Huffman) (full : List Nat) (B : Nat) (ht : Table self full B)
     (frame : Slice Std.U8) (start e : Std.Usize) (h1 : start.val ≤ e.val) (h2 : e.val ≤ frame.length)
-    (h8 : 8 ≤ start.val) (hm : 8 * frame.length + 8 ≤ Usize.max) (t : Nat)
+    (h8 : 8 ≤ start.val) (hm : 8 * frame.length + 7 ≤ Usize.max) (t : Nat)
     (htop : spec.streamTop (nats ((frame.val.drop start.val).take (e.val - start.val))) = some t)
     (b : Bits) (hbf : b.frame = frame) (hbs : b.start.val = 8 * start.val)
     (hba : b.at.val = 8 * start.val + t) (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
@@ -127,7 +127,7 @@ theorem stream_example (self : Huffman) (bytes : Bytes) (frame0 : Slice Std.U8)
   have ht := table_of_agrees _ _ _ _ _ _ hagree example_weights
   have hl : frame.length = 9 := by
     have := congrArg List.length hf; simp [nats] at this; exact this
-  have hm : 8 * frame.length + 8 ≤ Usize.max := by
+  have hm : 8 * frame.length + 7 ≤ Usize.max := by
     have := usize_size_max; simp only [UScalar.size_def] at this; omega
   have hbytes : nats ((frame.val.drop (8#usize : Std.Usize).val).take
       ((9#usize : Std.Usize).val - (8#usize : Std.Usize).val)) = [0b0110_1001] := by

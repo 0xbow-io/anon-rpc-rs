@@ -19,6 +19,12 @@ Rust documentation. `check.sh` fails when the extraction needs any other.
 - `Option<&T>::copied` is the same option, a reference being its value here.
 - `<[T]>::last` is the last element, or `None` for an empty slice.
 - `<[T]>::first_chunk::<N>` is the first `N` elements, or `None` when there are fewer.
+- `<[T]>::first_chunk_mut::<N>` is `first_chunk`, and writing a chunk back replaces the first
+  `N` elements.
+- `<[MaybeUninit<T>]>::write_copy_of_slice` panics when the lengths differ, and otherwise writes
+  each element of the source.
+- `core::hint::select_unpredictable` is the first value when the condition holds, and the second
+  otherwise.
 - `panic_bounds_check` and `panic_const_shl_overflow` panic.
 - `MaybeUninit::new` writes its value.
 - `u64::trailing_zeros` is the number of zero bits below the lowest set bit, and 64 for 0.
@@ -222,6 +228,29 @@ def core.slice.Slice.first_chunk {T : Type _} (N : Std.Usize) (s : Slice T) :
     Result (Option (Array T N)) :=
   if h : N.val ≤ s.val.length then ok (some (Array.make N (s.val.take N.val) (by simp; omega)))
   else ok none
+
+@[rust_fun "core::slice::{[@T]}::first_chunk_mut"]
+def core.slice.Slice.first_chunk_mut {T : Type _} (N : Std.Usize) (s : Slice T) :
+    Result (Option (Array T N) × (Option (Array T N) → Slice T)) :=
+  do
+  let o ← core.slice.Slice.first_chunk N s
+  ok (o, fun o' => match o' with
+    | some a =>
+      if h : (a.val ++ s.val.drop N.val).length ≤ Usize.max then Slice.from (a.val ++ s.val.drop N.val) h
+      else s
+    | none => s)
+
+@[rust_fun "core::mem::maybe_uninit::{[core::mem::maybe_uninit::MaybeUninit<@T>]}::write_copy_of_slice"]
+def core.mem.maybe_uninit.SliceMaybeUninit.write_copy_of_slice {T : Type _} (_ : core.marker.Copy T)
+    (dst : Slice (core.mem.maybe_uninit.MaybeUninit T)) (src : Slice T) :
+    Result (Slice T × (Slice T → Slice (core.mem.maybe_uninit.MaybeUninit T))) :=
+  if dst.val.length = src.val.length then
+    ok (src, fun s' => Slice.from (s'.val.map some) (by have := s'.property; simpa using this))
+  else fail .panic
+
+@[rust_fun "core::hint::select_unpredictable"]
+def core.hint.select_unpredictable {T : Type _} (b : Bool) (t f : T) : Result T :=
+  ok (if b then t else f)
 
 @[rust_fun
   "core::convert::num::ptr_try_from_impls::{core::convert::TryFrom<usize, u64, core::num::error::TryFromIntError>}::try_from"]

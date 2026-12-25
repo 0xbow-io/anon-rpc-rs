@@ -157,7 +157,7 @@ rest of the quarter and its verdict are the frame decoding's. -/
 theorem finish_quarter_spec (self : Huffman) (full : List Nat) (B : Nat) (ht : Table self full B)
     (frame : Slice Std.U8) (start : Std.Usize) (a0 t : Nat) (L : List Nat) (rd : Reader) (q : Nat)
     (hrd : RdOk rd q) (hP : Pos full B (spec.le (nats frame.val)) start.val a0 t q L) (h64 : 64 ≤ start.val)
-    (ha0 : start.val ≤ a0) (hat : a0 ≤ 8 * frame.length) (hm : 8 * frame.length + 8 ≤ Usize.max)
+    (ha0 : start.val ≤ a0) (hat : a0 ≤ 8 * frame.length) (hm : 8 * frame.length + 7 ≤ Usize.max)
     (s4 : Slice MU) :
     Huffman.finish_quarter self frame start rd s4 ⦃ r => VerdictPost L
       (fv (frameFrom full B (spec.le (nats frame.val)) start.val (t + s4.length) a0) start.val)
@@ -237,7 +237,7 @@ theorem arr_get4 {α : Type _} [Inhabited α] (A : Std.Array α 4#usize) (j : Na
 
 theorem decode_four_by_spec (self : Huffman) (full : List Nat) (B : Nat) (ht : Table self full B)
     (S : Std.Usize) (hS : 0 < S.val) (hSB : S.val * B ≤ 56) (frame : Slice Std.U8)
-    (hm : 8 * frame.length + 8 ≤ Usize.max) (spans : Std.Array Span 4#usize)
+    (hm : 8 * frame.length + 7 ≤ Usize.max) (spans : Std.Array Span 4#usize)
     (hsp : ∀ j < 4, 64 ≤ (spans.val[j]!).start.val ∧ (spans.val[j]!).start.val ≤ (spans.val[j]!).at.val ∧
       (spans.val[j]!).at.val ≤ 8 * frame.length)
     (out : Slice MU) :
@@ -422,7 +422,7 @@ theorem decode_four_by_spec (self : Huffman) (full : List Nat) (B : Nat) (ht : T
       simp only [written_append, wa, wb, wc, wd, List.map_append]
 
 theorem decode_four_frame (self : Huffman) (full : List Nat) (B : Nat) (ht : Table self full B)
-    (frame : Slice Std.U8) (hm : 8 * frame.length + 8 ≤ Usize.max) (spans : Std.Array Span 4#usize)
+    (frame : Slice Std.U8) (hm : 8 * frame.length + 7 ≤ Usize.max) (spans : Std.Array Span 4#usize)
     (hsp : ∀ j < 4, 64 ≤ (spans.val[j]!).start.val ∧ (spans.val[j]!).start.val ≤ (spans.val[j]!).at.val ∧
       (spans.val[j]!).at.val ≤ 8 * frame.length)
     (out : Slice MU) :
@@ -456,7 +456,7 @@ theorem streamAt_span (frame : Slice Std.U8) (sp : Span) (bytes : List Nat) (h :
 exactly when `decodeFour` decodes them, and otherwise returns the RFC's refusal: `QUARTERS` for a
 split with no last stream, or the first failing stream's `PAST_START` or `BITS_LEFT`. -/
 theorem decode_four_spec (self : Huffman) (full : List Nat) (B : Nat) (ht : Table self full B)
-    (frame : Slice Std.U8) (hm : 8 * frame.length + 8 ≤ Usize.max) (spans : Std.Array Span 4#usize)
+    (frame : Slice Std.U8) (hm : 8 * frame.length + 7 ≤ Usize.max) (spans : Std.Array Span 4#usize)
     (b0 b1 b2 b3 : List Nat) (h0 : StreamAt frame (spans.val[0]!) b0) (h1 : StreamAt frame (spans.val[1]!) b1)
     (h2 : StreamAt frame (spans.val[2]!) b2) (h3 : StreamAt frame (spans.val[3]!) b3)
     (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
@@ -522,7 +522,7 @@ theorem four_example (self : Huffman) (bytes : Bytes) (frame0 : Slice Std.U8)
   have ht := table_of_agrees _ _ _ _ _ _ hagree example_weights
   have hl : frame.length = 12 := by
     have := congrArg List.length hf; simp [nats] at this; exact this
-  have hm : 8 * frame.length + 8 ≤ Usize.max := by
+  have hm : 8 * frame.length + 7 ≤ Usize.max := by
     have := usize_size_max; simp only [UScalar.size_def] at this; omega
   have hsl : spans.val.length = 4 := arr4_len spans
   have hget : ∀ k, (hk : k < 4) → ((spans.val[k]!).start.val, (spans.val[k]!).at.val) =

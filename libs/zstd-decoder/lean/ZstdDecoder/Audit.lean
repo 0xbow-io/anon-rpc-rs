@@ -13,6 +13,7 @@ import ZstdDecoder.Proofs.Bits
 import ZstdDecoder.Proofs.Stream
 import ZstdDecoder.Proofs.Four
 import ZstdDecoder.Proofs.FourStreams
+import ZstdDecoder.Proofs.DecodePaired
 
 open Lean Elab Command
 
@@ -97,4 +98,16 @@ elab "#audit_axioms" : command => do
 #print axioms zstd_decoder.decode_four_by_spec
 #print axioms zstd_decoder.decode_four_frame
 #print axioms zstd_decoder.decode_four_spec
+#print axioms zstd_decoder.build_pairs_spec
+#print axioms zstd_decoder.pair_spec
+#print axioms zstd_decoder.pair_lookup
+#print axioms zstd_decoder.decode_pos_spec
+#print axioms zstd_decoder.rounds_spec
+#print axioms zstd_decoder.moved_spec
+#print axioms zstd_decoder.pair_windows_spec
+#print axioms zstd_decoder.table_sym
+#print axioms zstd_decoder.decode_paired_spec
+#print axioms zstd_decoder.decode_paired_one
+#print axioms zstd_decoder.decode_paired_four
+#print axioms zstd_decoder.paired_example
 #print axioms zstd_decoder.four_example

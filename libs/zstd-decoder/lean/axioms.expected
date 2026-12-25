@@ -1,4 +1,4 @@
-axiom-audit: 3820 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 4847 declarations, none beyond propext, Classical.choice, Quot.sound
 'zstd_decoder.read_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.read_total' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.spec.table_count' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -56,4 +56,16 @@ axiom-audit: 3820 declarations, none beyond propext, Classical.choice, Quot.soun
 'zstd_decoder.decode_four_by_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.decode_four_frame' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.decode_four_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.build_pairs_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.pair_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.pair_lookup' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.decode_pos_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.rounds_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.moved_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.pair_windows_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.table_sym' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.decode_paired_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.decode_paired_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.decode_paired_four' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.paired_example' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.four_example' depends on axioms: [propext, Classical.choice, Quot.sound]

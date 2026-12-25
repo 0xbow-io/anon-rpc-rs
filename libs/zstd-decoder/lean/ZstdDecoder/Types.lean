@@ -37,7 +37,7 @@ inductive Error where
 def Bytes := Slice Std.U8
 
 /-- [zstd_decoder::Bits]
-    Source: 'src/lib.rs', lines 942:0-946:1 -/
+    Source: 'src/lib.rs', lines 945:0-949:1 -/
 structure Bits where
   frame : Slice Std.U8
   start : Std.Usize
@@ -51,25 +51,25 @@ structure Header where
   checksum : Bool
 
 /-- [zstd_decoder::Span]
-    Source: 'src/lib.rs', lines 949:0-952:1 -/
+    Source: 'src/lib.rs', lines 952:0-955:1 -/
 structure Span where
   start : Std.Usize
   «at» : Std.Usize
 
 /-- [zstd_decoder::Peek]
-    Source: 'src/lib.rs', lines 971:0-974:1 -/
+    Source: 'src/lib.rs', lines 974:0-977:1 -/
 structure Peek where
   bits : Std.U64
   taken : Std.U32
 
 /-- [zstd_decoder::Reader]
-    Source: 'src/lib.rs', lines 1059:0-1062:1 -/
+    Source: 'src/lib.rs', lines 1062:0-1065:1 -/
 structure Reader where
   pos : Std.Usize
   shift : Std.U32
 
 /-- [zstd_decoder::Huffman]
-    Source: 'src/lib.rs', lines 1148:0-1154:1 -/
+    Source: 'src/lib.rs', lines 1151:0-1157:1 -/
 structure Huffman where
   entries : Array Std.U16 2048#usize
   pairs : Option (Array Std.U32 2048#usize)

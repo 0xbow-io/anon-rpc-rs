@@ -198,7 +198,7 @@ theorem sat_sub_val (x y : Std.Usize) :
 
 /-- A reader whose position is still inside a frame of addressable size, at or above bit 64. -/
 def Reads (b : Bits) : Prop :=
-  64 ≤ b.at.val ∧ b.at.val ≤ 8 * b.frame.length ∧ 8 * b.frame.length + 8 ≤ Usize.max
+  64 ≤ b.at.val ∧ b.at.val ≤ 8 * b.frame.length ∧ 8 * b.frame.length + 7 ≤ Usize.max
 
 /-- `Bits::peek` starts a peek at the reader's position. -/
 theorem bits_peek_spec (b : Bits) (h : Reads b) :

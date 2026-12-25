@@ -342,7 +342,7 @@ theorem pos_run (full : List Nat) (B F lo a0 t q k0 m0 j c R : Nat) (L l : List 
 /-- A reader of a frame that fits in memory with room to spare, whose stream starts at or above
 frame bit 64 and whose position is inside the frame. -/
 def InFrame (b : Bits) : Prop :=
-  64 ≤ b.start.val ∧ b.at.val ≤ 8 * b.frame.length ∧ 8 * b.frame.length + 8 ≤ Usize.max
+  64 ≤ b.start.val ∧ b.at.val ≤ 8 * b.frame.length ∧ 8 * b.frame.length + 7 ≤ Usize.max
 
 /-- `marked` starts a run at the reader's position. -/
 theorem marked_run (full : List Nat) (B : Nat) (b : Bits) (h : InFrame b) :

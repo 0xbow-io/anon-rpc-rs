@@ -3,7 +3,8 @@ The standard-library types the extraction reaches and Aeneas's library does not 
 by hand. `check.sh` fails when the extraction needs any other.
 
 - `MaybeUninit<T>` is a `T` that may not be written yet: `none` until a value is written, and
-  `some v` once `v` is. Only `MaybeUninit::new`, which writes, reaches the extraction.
+  `some v` once `v` is. Only `MaybeUninit::new` and `write_copy_of_slice`, which write, reach the
+  extraction.
 
 `check.sh` keeps the `wild` module opaque (its copies and loads use raw pointers), so its one type
 the extraction reaches is written here too:
