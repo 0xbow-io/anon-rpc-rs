@@ -1,4 +1,4 @@
-axiom-audit: 5311 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 5368 declarations, none beyond propext, Classical.choice, Quot.sound
 'json.stack.default_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'json.stack.is_full_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'json.stack.push_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -77,3 +77,5 @@ axiom-audit: 5311 declarations, none beyond propext, Classical.choice, Quot.soun
 'json.read.value_decode_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
 'json.read.value_decode_pools' depends on axioms: [propext, Classical.choice, Quot.sound]
 'json.read.value_from_slice_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.Denotes.decodable' depends on axioms: [propext, Classical.choice, Quot.sound]
+'json.value_from_slice_accepts' depends on axioms: [propext, Classical.choice, Quot.sound]

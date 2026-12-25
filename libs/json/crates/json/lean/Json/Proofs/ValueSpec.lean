@@ -83,4 +83,19 @@ def RepeatsName (ms : List (Text × JVal)) : Prop :=
   ∃ i k, ∃ hi : i < ms.length, ∃ hk : k < ms.length, i ≠ k ∧
     ∃ d, Unescapes ms[i].1 d ∧ Unescapes ms[k].1 d
 
+/-- Section 6: the numbers the decoder takes, those whose value is a `u64`, an `i64` or a finite
+float. -/
+def NumAccepted (t : Text) : Prop := ∃ m n, read.NumberValue t m ∧ NumberOf m n
+
+/-- `Decodable j`: no object within `j` repeats a name, and the decoder takes every number in it. -/
+inductive Decodable : JVal → Prop
+  | null : Decodable .null
+  | tru : Decodable .tru
+  | fls : Decodable .fls
+  | num {t} : NumAccepted t → Decodable (.num t)
+  | str {cs} : Decodable (.str cs)
+  | arr {es} : (∀ j ∈ es, Decodable j) → Decodable (.arr es)
+  | obj {ms} : ¬ RepeatsName ms → (∀ m ∈ ms, Decodable m.2) → Decodable (.obj ms)
+
+
 end json.rfc8259

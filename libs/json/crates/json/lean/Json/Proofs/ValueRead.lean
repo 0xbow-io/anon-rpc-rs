@@ -68,7 +68,8 @@ theorem number_value_sound {m : number.Num} {n : number.Number} {t : Text} (ht :
 /-- What `start` read: a whole scalar and its value, or the space and bracket that open a container,
 with the frame that builds it starting at the top of the pools. -/
 def StartOut (p q : Parser) : value.decode.Start → Prop
-  | .Scalar x => ∃ w v j, Span p.src p.pos (w ++ v) q.pos ∧ Ws w ∧ Den v j ∧ Denotes j x
+  | .Scalar x => ∃ w v j, Span p.src p.pos (w ++ v) q.pos ∧ Ws w ∧ Den v j ∧ Denotes j x ∧
+      ∀ n, Within n j
   | .Open fr => ∃ w b, Span p.src p.pos (w ++ [b]) q.pos ∧ Ws w ∧ ∃ sc P, p.store = .Text sc P ∧
       ((b = 0x5B#u8 ∧ fr = .Array true (alloc.vec.Vec.len P.values)) ∨
        (b = 0x7B#u8 ∧ fr = .Object true false false none 0#usize (alloc.vec.Vec.len P.entries) none))
@@ -76,6 +77,7 @@ def StartOut (p q : Parser) : value.decode.Start → Prop
 theorem lit_step {p q : Parser} {w b r} {j : Std.Usize} {sl : Slice Std.U8} {word : Text} {x : value.Value}
     {jv : JVal} (fits : Fits p.src) (hp : p.Plain) (hs : Span p.src p.pos w j) (hw : Ws w)
     (hr : scan.rest p.src j = b :: r) (hsl : sl.val = word) (hd : Den (b :: word) jv) (hx : Denotes jv x)
+    (hW : ∀ n, Within n jv)
     {fl0 fl : Slice (Std.Usize × F64)} {st}
     (h : (do
       let parser2 ← Parser.text_eat { p with pos := j }
@@ -105,7 +107,7 @@ theorem lit_step {p q : Parser} {w b r} {j : Std.Usize} {sl : Slice Std.U8} {wor
     obtain ⟨rfl, rfl, rfl⟩ := h
     obtain ⟨hq3, hsp3⟩ := ident_word (p := { p with pos := k }) fits hsl hid
     rw [hq3]
-    refine ⟨rfl, hp, rfl, rfl, w, b :: word, jv, ?_, hw, hd, hx⟩
+    refine ⟨rfl, hp, rfl, rfl, w, b :: word, jv, ?_, hw, hd, hx, hW⟩
     have := hs.trans (hs2.trans hsp3)
     simpa using this
 
@@ -176,7 +178,7 @@ theorem num_step {p q : Parser} {w} {j : Std.Usize} (fits : Fits p.src) (hp : p.
     obtain ⟨hq2, t, hsp, hnum⟩ := text_number_sound (p := { p with pos := j }) fits hn
     rw [hq2]
     refine ⟨rfl, hp, rfl, rfl, w, t, .num t, ?_, hw, .number hnum.number,
-      .num hnum (number_value_sound hnum hnv)⟩
+      .num hnum (number_value_sound hnum hnv), fun _ => .num⟩
     exact hs.trans hsp
 
 theorem start_sound {p q : Parser} {fl0 fl : Slice (Std.Usize × F64)} {st} (hr : Ready p)
@@ -192,9 +194,9 @@ theorem start_sound {p q : Parser} {fl0 fl : Slice (Std.Usize × F64)} {st} (hr 
     rw [hr] at h
     simp only [List.head?_cons] at h
     split at h
-    · exact lit_step (word := [117#u8, 108#u8, 108#u8]) fits hp hs hw hr rfl .null .null h
-    · exact lit_step (word := [114#u8, 117#u8, 101#u8]) fits hp hs hw hr rfl .tru .tru h
-    · exact lit_step (word := [97#u8, 108#u8, 115#u8, 101#u8]) fits hp hs hw hr rfl .fls .fls h
+    · exact lit_step (word := [117#u8, 108#u8, 108#u8]) fits hp hs hw hr rfl .null .null (fun _ => .null) h
+    · exact lit_step (word := [114#u8, 117#u8, 101#u8]) fits hp hs hw hr rfl .tru .tru (fun _ => .tru) h
+    · exact lit_step (word := [97#u8, 108#u8, 115#u8, 101#u8]) fits hp hs hw hr rfl .fls .fls (fun _ => .fls) h
     · exact num_step fits hp hs hw hfl h
     · -- A string.
       obtain ⟨⟨r0, p2⟩, hts, h⟩ := bind_eq_ok h
@@ -210,7 +212,7 @@ theorem start_sound {p q : Parser} {fl0 fl : Slice (Std.Usize × F64)} {st} (hr 
         have h := ok_inj h
         simp only [Prod.mk.injEq, core.result.Result.Ok.injEq] at h
         obtain ⟨rfl, rfl, rfl⟩ := h
-        exact ⟨h1, h2, hpools, rfl, w, _, _, hs.trans hsp, hw, .string hd.chars, .str (hx ▸ hd)⟩
+        exact ⟨h1, h2, hpools, rfl, w, _, _, hs.trans hsp, hw, .string hd.chars, .str (hx ▸ hd), fun _ => .str⟩
     · -- An array opens.
       obtain ⟨⟨r0, p2⟩, hte, h⟩ := bind_eq_ok h
       simp only [uncurry_apply_pair] at h
