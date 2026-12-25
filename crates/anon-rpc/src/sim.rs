@@ -196,6 +196,10 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A host call that its network loop refuses reports that it started.",
     },
     Canary {
+        name: "pool-abort-ends-its-group",
+        sentence: "An aborted call closes its group's worker, so the calls waiting beside it end too.",
+    },
+    Canary {
         name: "pool-idle-waits-for-bodies",
         sentence: "A response body still being read keeps a group's worker from idling out.",
     },

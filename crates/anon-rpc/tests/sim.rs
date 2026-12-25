@@ -3367,7 +3367,11 @@ fn waiting_groups_take_freed_places_in_order_before_spares() {
 
 #[test]
 fn an_abort_ends_the_wait_for_that_call_only() {
-    quietly(None, an_abort_ends_one_wait).unwrap_or_else(|reason| panic!("abort: {reason}"));
+    quiet_check(
+        "abort",
+        |canary| quietly(canary, an_abort_ends_one_wait),
+        &[("pool-abort-ends-its-group", "beside an aborted one")],
+    );
 }
 
 #[test]

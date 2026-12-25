@@ -335,6 +335,9 @@ impl Pool {
         used.busy -= unbusy;
         used.reading = used.reading + ended.answered - ended.reading;
         self.calls -= gone;
+        if ended.busy > 0 && sim_canary!("pool-abort-ends-its-group") {
+            return self.close_use(use_id);
+        }
         if unbusy > 0 && used.busy == 0 && !used.draining {
             let group = used.group;
             self.idle_after(group);
