@@ -34,11 +34,13 @@ import AnonRpcTor.Proofs.DirLexItem
 import AnonRpcTor.Proofs.DirMicrodesc
 import AnonRpcTor.Proofs.DirMicrodescParse
 import AnonRpcTor.Proofs.DirParse
+import AnonRpcTor.Proofs.DirRelay
 import AnonRpcTor.Proofs.DirSigned
 import AnonRpcTor.Proofs.DirVerify
 import AnonRpcTor.Proofs.Fast
 import AnonRpcTor.Proofs.FastFinish
 import AnonRpcTor.Proofs.Fenwick
+import AnonRpcTor.Proofs.FlowCc
 import AnonRpcTor.Proofs.FlowFenwickNew
 import AnonRpcTor.Proofs.FlowHead
 import AnonRpcTor.Proofs.FlowTextLen
@@ -85,6 +87,7 @@ import AnonRpcTor.Spec.Crypt
 import AnonRpcTor.Spec.DirArgs
 import AnonRpcTor.Spec.DirClient
 import AnonRpcTor.Spec.DirParse
+import AnonRpcTor.Spec.DirRelay
 import AnonRpcTor.Spec.DirVerify
 import AnonRpcTor.Spec.Fast
 import AnonRpcTor.Spec.Fenwick
@@ -464,3 +467,16 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Android.Proofs.Channel.verify_ok
 #print axioms AnonRpcTor.Android.Proofs.Channel.verify_spec
 #print axioms AnonRpcTor.Android.Proofs.Channel.cross_digest_spec
+#print axioms AnonRpcTor.Proofs.FlowCc.rtt_update_ok
+#print axioms AnonRpcTor.Proofs.FlowCc.new_inv
+#print axioms AnonRpcTor.Proofs.FlowCc.data_sent_inv
+#print axioms AnonRpcTor.Proofs.FlowCc.sendme_received_inv
+#print axioms AnonRpcTor.Proofs.FlowCc.data_received_inv
+#print axioms AnonRpcTor.Proofs.FlowVegas.update_bdp_running
+#print axioms AnonRpcTor.Spec.FlowVegas.updateBdp_running
+#print axioms AnonRpcTor.Proofs.Dir.flag_bit_spec
+#print axioms AnonRpcTor.Proofs.Dir.flags_argument_ok
+#print axioms AnonRpcTor.Proofs.Dir.each_arg_spec
+#print axioms AnonRpcTor.Proofs.Dir.flag_bits_spec
+#print axioms AnonRpcTor.Proofs.Dir.words_unique
+#print axioms AnonRpcTor.Proofs.Dir.asciiBounded_of_ascii

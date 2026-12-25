@@ -193,7 +193,11 @@ def u32Of : Option Nat → Nat
   | none => u32Max
 
 /-- §3.1.2 and §3.1.4, the BDP estimate.
-- On a running clock: `BDP = cwnd * RTT_min / RTT_current_ewma`.
+- On a running clock: `BDP = cwnd * RTT_min / RTT_current_ewma`, with the product
+  `cwnd * RTT_min` held in a `u32` and kept at `u32::MAX` when larger, and a zero `RTT_ewma` read
+  as 1. This is Arti 0.49's estimate (tor-proto `congestion/vegas.rs`), which differs from §3.1.2
+  only once `cwnd * RTT_min` passes `u32::MAX`: then the estimate is `u32::MAX / RTT_ewma`, below
+  §3.1.2's. `updateBdp_running` gives §3.1.2's formula under that bound.
 - With the clock stalled (§2.1.1) there is no RTT to read. The estimate is the window itself, or,
   when the OR connection is blocked, the window less the cells the connection queues, but no less
   than `cc_cwnd_min`. -/
@@ -201,7 +205,14 @@ def Vegas.updateBdp (v : Vegas) (rtt : RttView) (sig : Signals) : Vegas :=
   { v with bdp :=
       if rtt.stalled then
         if sig.blocked then max (v.cwnd.value - sig.outbound) v.cwnd.params.min else v.cwnd.value
-      else v.cwnd.value * u32Of rtt.usMin / max (u32Of rtt.usEwma) 1 }
+      else narrow (v.cwnd.value * u32Of rtt.usMin) / max (u32Of rtt.usEwma) 1 }
+
+/-- §3.1.2's `BDP = cwnd * RTT_min / RTT_current_ewma` on a running clock, while
+`cwnd * RTT_min` fits a `u32`. -/
+theorem updateBdp_running (v : Vegas) (rtt : RttView) (sig : Signals) (hs : rtt.stalled = false)
+    (hfit : v.cwnd.value * u32Of rtt.usMin ≤ u32Max) :
+    (v.updateBdp rtt sig).bdp = v.cwnd.value * u32Of rtt.usMin / max (u32Of rtt.usEwma) 1 := by
+  simp [Vegas.updateBdp, hs, narrow, Nat.min_eq_left hfit]
 
 /-- §3.3: a change in the OR connection's blocked state is a congestion signal, so once RTTs are
 measured it brings the next window update forward to this SENDME. -/

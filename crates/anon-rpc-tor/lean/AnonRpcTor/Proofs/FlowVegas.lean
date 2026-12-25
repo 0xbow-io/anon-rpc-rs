@@ -535,13 +535,11 @@ theorem sat_mul_val (x y : Std.U32) :
   have := Nat.min_le_left 4294967295 (x.bv.toNat * y.bv.toNat)
   simp only [UScalarTy.U32_numBits_eq, u32Max]; omega
 
-/-- `Vegas::update_bdp` is `Vegas.updateBdp` (prop 324 §3.1.2, §3.1.4), on a running clock
-while `cwnd * RTT_min` fits a `u32`. The Rust multiplies in `u32` with saturation
-(`vegas.rs:102`), so past that bound its BDP falls below §3.1.2's. That premise is the defect I
-reported, not a property of the protocol. -/
-theorem update_bdp_spec (v : congestion.vegas.Vegas) (r : congestion.rtt.Rtt) (sg : congestion.vegas.Signals)
-    (hfit : r.clock_stalled = false →
-      v.cwnd.value_cells.val * u32Of (r.us_min.map (·.val)) ≤ u32Max) :
+/-- `Vegas::update_bdp` is `Vegas.updateBdp` (prop 324 §3.1.2, §3.1.4) on every input. Like
+Arti 0.49, the Rust multiplies `cwnd * RTT_min` in `u32` with saturation (`vegas.rs:102`), and
+`Vegas.updateBdp` says so; `update_bdp_running` gives §3.1.2's formula while that product fits a
+`u32`. -/
+theorem update_bdp_spec (v : congestion.vegas.Vegas) (r : congestion.rtt.Rtt) (sg : congestion.vegas.Signals) :
     congestion.vegas.Vegas.update_bdp v r sg ⦃ v' =>
       v' = { v with bdp_cells := v'.bdp_cells } ∧
       vegasOf v' = (vegasOf v).updateBdp (rttOf r) (sigOf sg) ⦄ := by
@@ -551,7 +549,6 @@ theorem update_bdp_spec (v : congestion.vegas.Vegas) (r : congestion.rtt.Rtt) (s
     lift, bind_ok]
   cases hst : r.clock_stalled
   · simp only [Bool.false_eq_true, ite_false]
-    have hf := hfit hst
     obtain ⟨a, ha, hav⟩ := us_min_u32 r.us_min
     obtain ⟨e, he, hev⟩ := us_ewma_u32 r.us_ewma
     obtain ⟨m, hm, hmv⟩ := sat_mul_val v.cwnd.value_cells (core.option.Option.unwrap_or a core.num.U32.MAX)
@@ -562,12 +559,26 @@ theorem update_bdp_spec (v : congestion.vegas.Vegas) (r : congestion.rtt.Rtt) (s
     simp only [vegasOf, Vegas.updateBdp, rttOf, hst, Bool.false_eq_true, ite_false, cwndOf]
     rw [hq, hmv, core.cmp.impls.OrdU32.max_val, hav, hev]
     simp only [Vegas.mk.injEq, true_and, and_true]
-    rw [Nat.min_eq_right hf]
+    rw [Nat.min_comm]
     rfl
   · simp only [ite_true]
     cases hb : sg.channel_blocked
     · simp [WP.spec_ok, vegasOf, Vegas.updateBdp, rttOf, hst, sigOf, hb, cwndOf]
     · simp [WP.spec_ok, vegasOf, Vegas.updateBdp, rttOf, hst, sigOf, hb, cwndOf, paramsOf]
+
+/-- On a running clock while `cwnd * RTT_min` fits a `u32`, `Vegas::update_bdp` sets §3.1.2's
+`BDP = cwnd * RTT_min / RTT_current_ewma`. -/
+theorem update_bdp_running (v : congestion.vegas.Vegas) (r : congestion.rtt.Rtt)
+    (sg : congestion.vegas.Signals) (hs : r.clock_stalled = false)
+    (hfit : v.cwnd.value_cells.val * u32Of (r.us_min.map (·.val)) ≤ u32Max) :
+    congestion.vegas.Vegas.update_bdp v r sg ⦃ v' =>
+      v'.bdp_cells.val = v.cwnd.value_cells.val * u32Of (r.us_min.map (·.val)) /
+        max (u32Of (r.us_ewma.map (·.val))) 1 ⦄ :=
+  WP.spec_mono (update_bdp_spec v r sg) (fun v' h => by
+    have e := congrArg Vegas.bdp h.2
+    have := updateBdp_running (vegasOf v) (rttOf r) (sigOf sg) hs hfit
+    simp only [vegasOf, cwndOf, rttOf] at e this ⊢
+    rw [e, this])
 
 /-! The window update on a SENDME -/
 
@@ -690,14 +701,10 @@ def stallOf : congestion.rtt.ClockStall → Bool
 
 The premises:
 - the window's invariant, which `Cwnd::new` establishes;
-- `hfit`, that `cwnd * RTT_min` fits a `u32` on a running clock. This is the defect reported at
-  `vegas.rs:102`; see `update_bdp_spec`;
 - `hack`, the Rust's assert (`vegas.rs:130`). A SENDME that arrives before any RTT is measured,
   with the OR connection open, acknowledges cells that are in flight. -/
 theorem sendme_received_spec (v : congestion.vegas.Vegas) (r : congestion.rtt.Rtt)
     (sg : congestion.vegas.Signals) (st : congestion.rtt.ClockStall) (hi : CwndInv v.cwnd)
-    (hfit : r.clock_stalled = false →
-      v.cwnd.value_cells.val * u32Of (r.us_min.map (·.val)) ≤ u32Max)
     (hack : st = .NotDetected → (rttOf r).ready = false → sg.channel_blocked = false →
       v.cwnd.params.sendme_inc_cells.val ≤ v.inflight_cells.val) :
     congestion.vegas.Vegas.sendme_received v r sg st ⦃ v' =>
@@ -714,7 +721,7 @@ theorem sendme_received_spec (v : congestion.vegas.Vegas) (r : congestion.rtt.Rt
     rw [h, hv0]
     simp [Vegas.sendmeReceived, stallOf]
   · rw [if_neg (by simp [congestion.rtt.ClockStall.read_discriminant])]
-    step with update_bdp_spec { v with sendmes_until_cwnd_update := core.num.U32.saturating_sub v.sendmes_until_cwnd_update 1#u32, sendmes_per_cwnd := core.num.U32.saturating_sub v.sendmes_per_cwnd 1#u32 } r sg hfit as ⟨v1, hv1a, hv1b⟩
+    step with update_bdp_spec { v with sendmes_until_cwnd_update := core.num.U32.saturating_sub v.sendmes_until_cwnd_update 1#u32, sendmes_per_cwnd := core.num.U32.saturating_sub v.sendmes_per_cwnd 1#u32 } r sg as ⟨v1, hv1a, hv1b⟩
     obtain ⟨v2, hn1, hn2, hn3, hn4, hn5⟩ := note_channel_ok v1 r sg
     rw [hn1]
     simp only [bind_ok, is_ready_eq]
@@ -841,13 +848,18 @@ example : congestion.vegas.Vegas.note_channel sampleVegas sampleRtt ⟨true, 0#u
 
 example : congestion.vegas.Vegas.update_bdp sampleVegas sampleRtt sampleSignals
     ⦃ v' => v'.bdp_cells.val = 103 ⦄ :=
-  WP.spec_mono (update_bdp_spec _ _ _ (fun _ => by decide)) (fun v' h => by
+  WP.spec_mono (update_bdp_spec _ _ _) (fun v' h => by
     have := congrArg Vegas.bdp h.2; simp only [vegasOf] at this; rw [this]; decide)
 
 example : congestion.vegas.Vegas.sendme_received sampleVegas sampleRtt sampleSignals
     .NotDetected ⦃ v' => v'.inflight_cells.val = 31 ⦄ :=
-  WP.spec_mono (sendme_received_spec _ _ _ _ sample_inv (fun _ => by decide) (fun _ _ _ => by decide))
+  WP.spec_mono (sendme_received_spec _ _ _ _ sample_inv (fun _ _ _ => by decide))
     (fun v' h => by
       have := congrArg Vegas.inflight h; simp only [vegasOf] at this; rw [this]; decide)
+
+/-- `update_bdp_running`'s premises hold of the sample. -/
+example : sampleRtt.clock_stalled = false ∧
+    sampleVegas.cwnd.value_cells.val * u32Of (sampleRtt.us_min.map (·.val)) ≤ u32Max := by
+  decide
 
 end AnonRpcTor.Proofs.FlowVegas

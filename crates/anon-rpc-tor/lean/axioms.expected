@@ -1,4 +1,4 @@
-axiom-audit: 25089 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 25511 declarations, none beyond propext, Classical.choice, Quot.sound
 'AnonRpcTor.Proofs.u8_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u16_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Proofs.u32_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -326,3 +326,16 @@ axiom-audit: 25089 declarations, none beyond propext, Classical.choice, Quot.sou
 'AnonRpcTor.Android.Proofs.Channel.verify_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Android.Proofs.Channel.verify_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AnonRpcTor.Android.Proofs.Channel.cross_digest_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.FlowCc.rtt_update_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.FlowCc.new_inv' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.FlowCc.data_sent_inv' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.FlowCc.sendme_received_inv' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.FlowCc.data_received_inv' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.FlowVegas.update_bdp_running' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Spec.FlowVegas.updateBdp_running' depends on axioms: [propext]
+'AnonRpcTor.Proofs.Dir.flag_bit_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.Dir.flags_argument_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.Dir.each_arg_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.Dir.flag_bits_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AnonRpcTor.Proofs.Dir.words_unique' depends on axioms: [propext]
+'AnonRpcTor.Proofs.Dir.asciiBounded_of_ascii' depends on axioms: [propext, Quot.sound]
