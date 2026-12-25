@@ -38,8 +38,19 @@ const INSERTS: [&[u8]; 9] = [
     &[24, 3, 3, 0, 1, 0],
     HELLO_REQUEST_RECORD,
 ];
+const EMPTY_RUNS: [usize; 4] = [1, 2, 3, tls_client::MAX_EMPTY_RECORDS + 1];
+const KEY_SHARE: u16 = 51;
+const COOKIE: u16 = 44;
+const RETRY_RANDOM: [u8; 32] = [
+    0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11, 0xbe, 0x1d, 0x8c, 0x02, 0x1e, 0x65, 0xb8, 0x91,
+    0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e, 0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c,
+];
 const HELLO_REQUEST: [u8; MESSAGE_HEADER_LEN] = [0; MESSAGE_HEADER_LEN];
 const HELLO_REQUEST_RECORD: &[u8] = &[ct::HANDSHAKE, 3, 3, 0, 4, 0, 0, 0, 0];
+const HELD: u8 = 0x80;
+const BIG_COOKIE: usize = 15_600;
+const COOKIE_STEP: usize = 8;
+const EMPTY_HANDSHAKE: &[u8] = &[ct::HANDSHAKE, 3, 3, 0, 0];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Flight {
@@ -371,8 +382,57 @@ pub(crate) fn change_messages(sc: &Scenario, f: &mut Flight, shape: &Shape) -> b
             f.messages.insert(sc.msg % (n + 1), HELLO_REQUEST.to_vec());
             true
         }
+        Change::RetryCookie => retry_cookie(f, sc.value),
         _ => false,
     }
+}
+
+pub(crate) fn empty_run(sc: &Scenario) -> usize {
+    match sc.change {
+        Change::Empty => pick(&EMPTY_RUNS, sc.value),
+        Change::RetryCookie => usize::from(sc.value) % 3,
+        _ => 0,
+    }
+}
+
+pub(crate) fn holds(sc: &Scenario) -> bool {
+    sc.change == Change::RetryCookie && sc.value >= HELD
+}
+
+fn cookie_len(value: u8) -> usize {
+    if value >= HELD {
+        BIG_COOKIE - usize::from(value - HELD) * COOKIE_STEP
+    } else {
+        1 + usize::from(value) % 16
+    }
+}
+
+fn retry_cookie(f: &mut Flight, value: u8) -> bool {
+    let Some(hrr) = f
+        .messages
+        .iter_mut()
+        .find(|m| m[0] == SERVER_HELLO && m.get(6..38) == Some(&RETRY_RANDOM[..]))
+    else {
+        return false;
+    };
+    let Some((at, len)) = sh_extensions(hrr) else {
+        return false;
+    };
+    let old = hrr[at + 2..at + 2 + len].to_vec();
+    let mut list = Vec::new();
+    for (s, e) in extension_spans(&old) {
+        if u16::from_be_bytes([old[s], old[s + 1]]) != KEY_SHARE {
+            list.extend_from_slice(&old[s..e]);
+        }
+    }
+    let cookie = vec![value; cookie_len(value)];
+    list.extend_from_slice(&COOKIE.to_be_bytes());
+    let body = crate::wire::vector(2, &cookie);
+    let n = u16::try_from(body.len()).expect("a cookie under 64 KiB");
+    list.extend_from_slice(&n.to_be_bytes());
+    list.extend_from_slice(&body);
+    set_extensions(hrr, at, &list);
+    true
 }
 
 pub(crate) fn change_records(sc: &Scenario, f: &mut Framed, shape: &Shape) -> bool {
@@ -385,6 +445,13 @@ pub(crate) fn change_records(sc: &Scenario, f: &mut Framed, shape: &Shape) -> bo
             let at = sc.msg % (n + 1);
             f.records.insert(at, inserted(sc).to_vec());
             true
+        }
+        Change::Empty | Change::RetryCookie if empty_run(sc) > 0 => {
+            let at = sc.msg % (shape.plain_records + 1);
+            for _ in 0..empty_run(sc) {
+                f.records.insert(at, EMPTY_HANDSHAKE.to_vec());
+            }
+            sc.change == Change::Empty
         }
         Change::RecordVersion if n > 0 => set_u16(&mut f.records[0], 1, record_version(sc)),
         Change::RestFlip if rest > 0 && shape.records[r] > HEADER_LEN => {
