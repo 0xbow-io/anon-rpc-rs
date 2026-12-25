@@ -35,7 +35,7 @@ pub enum Expect {
 
 pub fn expect(fault: Fault) -> Expect {
     match fault {
-        Fault::ClockSkew => Expect::BootFails(Kind::ClockSkew),
+        Fault::ClockSkew | Fault::SlowClock => Expect::BootFails(Kind::ClockSkew),
         Fault::ObsoleteSoftware => Expect::BootFails(Kind::SoftwareDeprecated),
         Fault::CorruptState => Expect::BootFails(Kind::PersistentStateCorrupted),
         Fault::PermissionDenied => Expect::BootFails(Kind::FsPermissions),
@@ -1312,7 +1312,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| {
         check_progress(
             &outcome.observed.progress,
-            outcome.plan.fault == Fault::ClockSkew,
+            matches!(outcome.plan.fault, Fault::ClockSkew | Fault::SlowClock),
         )
     });
     match checked {

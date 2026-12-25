@@ -87,6 +87,8 @@ const LARGE_ONION_SEEDS: &[u64] = &[0, 1];
 const PADDING_TIE_SEEDS: &[u64] = &[3, 13];
 
 const PREEMPTIVE_SEEDS: &[u64] = &[0, 1, 2];
+
+const SLOW_CLOCK_SEEDS: &[u64] = &[0, 1];
 const PREEMPTIVE_FAULTS: [Fault; 2] = [Fault::GuardLostAtReady, Fault::OfflineAtReady];
 
 fn preemptive_fails(seed: u64) -> bool {
@@ -156,6 +158,11 @@ fn guards_flap_fails(seed: u64) -> bool {
 
 fn silent_exit_fails(seed: u64) -> bool {
     let outcome = client::run_plan(seed, client::silent_exit_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
+fn slow_clock_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::slow_clock_plan(seed));
     matches!(verdict(&outcome), Verdict::Fail(_))
 }
 
@@ -322,6 +329,16 @@ fn special_worlds_pass() {
 }
 
 #[test]
+fn a_clock_days_slow_stops_bootstrap_with_clock_skew() {
+    for &seed in SLOW_CLOCK_SEEDS {
+        let outcome = client::run_plan(seed, client::slow_clock_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("slow clock seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+}
+
+#[test]
 fn committed_client_seeds_hold_replay_and_catch_every_canary() {
     for &seed in SEEDS {
         let first = client::run(seed);
@@ -390,6 +407,11 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                 TORN_APPEND_SEEDS
                     .iter()
                     .find(|&&seed| torn_append_fails(seed))
+            })
+            .or_else(|| {
+                SLOW_CLOCK_SEEDS
+                    .iter()
+                    .find(|&&seed| slow_clock_fails(seed))
             })
             .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)))
             .or_else(|| {

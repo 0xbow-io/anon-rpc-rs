@@ -110,6 +110,7 @@ pub enum Fault {
     MitmTls { relay: usize },
     BrokenTls { relay: usize },
     ClockSkew,
+    SlowClock,
     ObsoleteSoftware,
     CorruptState,
     PermissionDenied,
@@ -894,6 +895,14 @@ pub fn dead_fallbacks_plan(seed: u64) -> Plan {
     }
 }
 
+pub fn slow_clock_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::SlowClock,
+        warm: Warm::Cold,
+        ..plan(seed)
+    }
+}
+
 pub fn large_plan(seed: u64) -> Plan {
     Plan {
         fault: Fault::None,
@@ -1379,7 +1388,7 @@ struct Reading {
 
 fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
     Now {
-        wall_s: NOW_S + wall_offset_s + mono_ms / 1_000,
+        wall_s: NOW_S.wrapping_add(wall_offset_s) + mono_ms / 1_000,
         mono_ms,
     }
 }
@@ -1394,10 +1403,10 @@ fn refused(plan: &Plan) -> BTreeSet<usize> {
 
 impl Driver {
     fn new(seed: u64, plan: &Plan, world: World, files: BTreeMap<Key, Vec<u8>>) -> Self {
-        let wall_offset_s = if plan.fault == Fault::ClockSkew {
-            SKEW_S
-        } else {
-            0
+        let wall_offset_s = match plan.fault {
+            Fault::ClockSkew => SKEW_S,
+            Fault::SlowClock => 0_u64.wrapping_sub(SKEW_S),
+            _ => 0,
         };
         let mut entropy = [0u8; anon_rpc_tor::rng::SEED_LEN];
         seeded(seed, b"client-entropy").fill(&mut entropy);
