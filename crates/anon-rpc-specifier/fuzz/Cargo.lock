@@ -3615,6 +3615,7 @@ version = "0.1.0-alpha.0"
 dependencies = [
  "ct-choice",
  "ct-wipe",
+ "ecc-field",
  "rsa-verify",
  "x509-verify",
 ]
@@ -3642,6 +3643,7 @@ dependencies = [
 name = "tls-stream"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "ecc-field",
  "poll-loop",
  "sha2-hmac",
  "tls-client",

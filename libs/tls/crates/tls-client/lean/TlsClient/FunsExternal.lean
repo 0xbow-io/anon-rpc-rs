@@ -23,6 +23,9 @@ The items the extraction reaches and Aeneas's library does not define, written b
 - The wipes write zeros through `ct-wipe`, whose volatile stores, compiler fence and assembly
   barrier keep the stores in the compiled code: each is the zeros it writes.
 - `bool::then_some` is `Some` of the value when true and `None` otherwise.
+- `ecc_field::dit::Guard::set` sets PSTATE.DIT on aarch64 CPUs that have it, and the guard's
+  drop restores the caller's mode. Aeneas leaves the drop out. The guard and `set` are opaque, so
+  a theorem over a call that holds one takes only that `set` returns.
 - `versions::dual`, the client that offers TLS 1.3 and TLS 1.2 and runs whichever the server
   picks, is outside the extraction. Its type and functions are opaque: no theorem assumes anything
   of them, so the theorems about `versions::Client` cover the client that `new` returns, which
@@ -201,6 +204,8 @@ def Array.Insts.Ct_wipeWipeWipe.wipe {T : Type _} {N : Std.Usize} (WipeInst : ct
 
 def core.bool.Bool.then_some {T : Type _} (b : Bool) (t : T) : Result (Option T) :=
   ok (if b then some t else none)
+
+opaque ecc_field.dit.dit_state.Guard.set : Result ecc_field.dit.dit_state.Guard
 
 opaque versions.dual.Dual.new
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}

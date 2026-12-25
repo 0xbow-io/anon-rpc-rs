@@ -7,7 +7,9 @@ The exported `Client` is `versions::Client`. `Client::new` builds `client::Clien
 client the other theorems are about, and holds it as `Mode::Tls13`. Each method on a `Tls13` client
 is the inner client's method, and each method that returns a client returns a `Tls13` client again.
 So the public client that `new` and any calls return is a `client::Client` that the same calls
-return, and every theorem about `client::Client` holds of it.
+return, and every theorem about `client::Client` holds of it. The methods that handle a secret
+first set DIT through `ecc_field::dit::Guard`, which is opaque here; their theorems take only that
+`Guard::set` returns (`DitReturns`).
 -/
 
 open Aeneas Aeneas.Std Result
@@ -21,8 +23,16 @@ variable {P V H K E D H' K' E' D' : Type} (inst : provider.Provider P H K E D)
 /-- The public client that holds `x` as its TLS 1.3 client. -/
 abbrev tls13 (x : client.Client P V H K E D) : versions.Client P V H K E D := ⟨.Tls13 x⟩
 
+/-- The one thing the theorems take of `ecc_field::dit::Guard::set`, which is opaque here: it
+returns. -/
+def DitReturns : Prop := ∃ g, ecc_field.dit.dit_state.Guard.set = ok g
+
+/-- Steps past the DIT guard of a public method. -/
+macro "past_guard" hdit:ident f:ident : tactic =>
+  `(tactic| (obtain ⟨g, hg⟩ := $hdit; unfold $f; rw [hg, bind_ok]))
+
 /-- `Client::new` is `client::Client::new`, with the client held as `Mode::Tls13`. -/
-theorem new_eq (p : P) (config : client.Config V) (server : client.ServerName)
+theorem new_eq (hdit : DitReturns) (p : P) (config : client.Config V) (server : client.ServerName)
     (cached : Option group.NamedGroup) :
     versions.Client.new inst vinst p config server cached =
       (do
@@ -30,7 +40,7 @@ theorem new_eq (p : P) (config : client.Config V) (server : client.ServerName)
         ok (match r with
           | .Ok x => .Ok (tls13 x)
           | .Err e => .Err e)) := by
-  unfold versions.Client.new
+  past_guard hdit versions.Client.new
   congr 1
   funext r
   cases r <;> simp [core.result.Result.Insts.CoreOpsTry.branch,
@@ -70,9 +80,12 @@ theorem alpn_protocol_eq (x : client.Client P V H K E D) :
     versions.Client.alpn_protocol inst vinst (tls13 x) =
       client.Client.alpn_protocol inst vinst x := rfl
 
-theorem export_eq (x : client.Client P V H K E D) (label context out : Slice Std.U8) :
+theorem export_eq (hdit : DitReturns) (x : client.Client P V H K E D)
+    (label context out : Slice Std.U8) :
     versions.Client.export inst vinst (tls13 x) label context out =
-      client.Client.export inst vinst x label context out := rfl
+      client.Client.export inst vinst x label context out := by
+  past_guard hdit versions.Client.export
+  rfl
 
 /-- `version` is TLS 1.3's code once the inner client is connected, and `None` before. -/
 theorem version_eq (x : client.Client P V H K E D) :
@@ -116,34 +129,39 @@ theorem consume_output_eq (x : client.Client P V H K E D) (n : Std.Usize) :
         let y ← client.Client.consume_output inst vinst x n
         ok (tls13 y)) := rfl
 
-theorem input_eq (x : client.Client P V H K E D) (data : Slice Std.U8) :
+theorem input_eq (hdit : DitReturns) (x : client.Client P V H K E D) (data : Slice Std.U8) :
     versions.Client.input inst vinst (tls13 x) data =
       (do
         let (r, y) ← client.Client.input inst vinst x data
-        ok (r, tls13 y)) := rfl
+        ok (r, tls13 y)) := by
+  past_guard hdit versions.Client.input
 
-theorem read_eq (x : client.Client P V H K E D) (out : Slice Std.U8) :
+theorem read_eq (hdit : DitReturns) (x : client.Client P V H K E D) (out : Slice Std.U8) :
     versions.Client.read inst vinst (tls13 x) out =
       (do
         let (r, y, out1) ← client.Client.read inst vinst x out
-        ok (r, tls13 y, out1)) := rfl
+        ok (r, tls13 y, out1)) := by
+  past_guard hdit versions.Client.read
 
-theorem write_eq (x : client.Client P V H K E D) (data : Slice Std.U8) :
+theorem write_eq (hdit : DitReturns) (x : client.Client P V H K E D) (data : Slice Std.U8) :
     versions.Client.write inst vinst (tls13 x) data =
       (do
         let (r, y) ← client.Client.write inst vinst x data
-        ok (r, tls13 y)) := rfl
+        ok (r, tls13 y)) := by
+  past_guard hdit versions.Client.write
 
-theorem release_buffers_eq (x : client.Client P V H K E D) :
+theorem release_buffers_eq (hdit : DitReturns) (x : client.Client P V H K E D) :
     versions.Client.release_buffers inst vinst (tls13 x) =
       (do
         let y ← client.Client.release_buffers inst vinst x
-        ok (tls13 y)) := rfl
+        ok (tls13 y)) := by
+  past_guard hdit versions.Client.release_buffers
 
-theorem close_eq (x : client.Client P V H K E D) :
+theorem close_eq (hdit : DitReturns) (x : client.Client P V H K E D) :
     versions.Client.close inst vinst (tls13 x) =
       (do
         let y ← client.Client.close inst vinst x
-        ok (tls13 y)) := rfl
+        ok (tls13 y)) := by
+  past_guard hdit versions.Client.close
 
 end TlsClient.VersionsP

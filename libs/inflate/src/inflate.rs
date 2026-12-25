@@ -267,9 +267,7 @@ impl Inflate {
             Mode::Copy => Ok(self.copy(input, out)),
             Mode::Table | Mode::CodeLengthCodes => self.table(input),
             Mode::CodeLengths => self.code_lengths(input),
-            Mode::Symbol
-                if input.len() >= FAST_INPUT_BYTES && out.room() >= FAST_WRITE_MAX_BYTES =>
-            {
+            Mode::Symbol if input.len() >= FAST_INPUT_BYTES && out.room() != 0 => {
                 self.fast(input, out)
             }
             Mode::Symbol => self.symbol(input),
@@ -767,8 +765,15 @@ impl Inflate {
         // Bound: each pass writes up to its stop, which the readied bytes move on by 280 or
         // more, or takes input bytes, until fewer than 8 remain or the room runs short.
         let result = loop {
-            if input.len() < run.at + FAST_INPUT_BYTES || out.end - run.to < FAST_WRITE_MAX_BYTES {
+            if input.len() < run.at + FAST_INPUT_BYTES {
                 break Ok(Mode::Symbol);
+            }
+            if out.end - run.to < FAST_WRITE_MAX_BYTES {
+                out.at = run.to;
+                out.ready(out.end - run.to);
+                break self
+                    .tail(input, out.bytes.as_mut_slice(), &mut run, out.end)
+                    .map(|tail| self.after_tail(tail));
             }
             out.at = run.to;
             out.ready(FAST_WRITE_MAX_BYTES);
@@ -826,6 +831,103 @@ impl Inflate {
         };
         *run = local;
         result
+    }
+
+    #[inline(never)]
+    fn tail(
+        &self,
+        input: &[u8],
+        bytes: &mut [u8],
+        run: &mut Run,
+        end: usize,
+    ) -> Result<Tail, Error> {
+        // Bound: each pass writes one or more bytes up to `end`, or ends the tail.
+        while run.to < end && run.at + FAST_INPUT_BYTES <= input.len() {
+            run.refill(input);
+            let entry = self.tail_literals(bytes, run, end);
+            if entry == LITERAL_ENTRY || run.to == end {
+                continue;
+            }
+            if let Some(tail) = self.tail_symbol(input, bytes, run, end, entry)? {
+                return Ok(tail);
+            }
+        }
+        Ok(Tail::Next(Mode::Symbol))
+    }
+
+    fn tail_literals(&self, bytes: &mut [u8], run: &mut Run, end: usize) -> u32 {
+        let slots = bytes.get_mut(run.to..end).unwrap_or_default();
+        for slot in slots.iter_mut().take(LITERALS_PER_REFILL as usize) {
+            let entry = self.literals.fast_entry(run.hold);
+            if !entry_is_literal(entry) {
+                return entry;
+            }
+            *slot = entry_byte(entry);
+            run.to += 1;
+            run.drop_entry(entry);
+        }
+        LITERAL_ENTRY
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the tail writes below `end`, which the caller readied"
+    )]
+    fn tail_symbol(
+        &self,
+        input: &[u8],
+        bytes: &mut [u8],
+        run: &mut Run,
+        end: usize,
+        entry: u32,
+    ) -> Result<Option<Tail>, Error> {
+        let entry = if entry_used(entry) == 0 {
+            self.literals.entry(run.hold)?
+        } else {
+            entry
+        };
+        run.drop_entry(entry);
+        if entry_is_literal(entry) {
+            bytes[run.to] = entry_byte(entry);
+            run.to += 1;
+            return Ok(None);
+        }
+        if entry_is_special(entry) {
+            if entry_ends_block(entry) {
+                return Ok(Some(Tail::Next(Mode::Block)));
+            }
+            return Err(Error::LiteralLengthCode);
+        }
+        let length = index(entry_base(entry)) + index(run.take(entry_extra(entry)));
+        if run.bits < DISTANCE_BITS_MAX {
+            run.refill(input);
+        }
+        let entry = self.distances.entry(run.hold)?;
+        run.drop_entry(entry);
+        if entry_is_special(entry) {
+            return Err(Error::DistanceCode);
+        }
+        let distance = index(entry_base(entry)) + index(run.take(entry_extra(entry)));
+        if distance > run.to - run.floor {
+            return Err(Error::DistanceTooFarBack);
+        }
+        let count = length.min(end - run.to);
+        run.to = copy_back(bytes, run.to, distance, count);
+        Ok((count < length).then_some(Tail::Match {
+            length: length - count,
+            distance,
+        }))
+    }
+
+    fn after_tail(&mut self, tail: Tail) -> Mode {
+        match tail {
+            Tail::Next(mode) => mode,
+            Tail::Match { length, distance } => {
+                self.length = u32::try_from(length).unwrap_or(0);
+                self.distance = u32::try_from(distance).unwrap_or(0);
+                Mode::Match
+            }
+        }
     }
 
     fn literals_run(&self, bytes: &mut [u8], run: &mut Run) -> u32 {
@@ -951,6 +1053,12 @@ impl Inflate {
         }
         Ok(Step::Next(Mode::Done))
     }
+}
+
+#[derive(Clone, Copy)]
+enum Tail {
+    Next(Mode),
+    Match { length: usize, distance: usize },
 }
 
 #[derive(Clone, Copy)]

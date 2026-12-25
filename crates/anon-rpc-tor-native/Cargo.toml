@@ -13,6 +13,7 @@ sim = ["anon-rpc-tor/sim", "poll-loop/sim"]
 
 [dependencies]
 anon-rpc-tor = { path = "../anon-rpc-tor" }
+ecc-field = { path = "../../libs/ecc/crates/field" }
 channel = { path = "../../libs/channel/crates/channel" }
 platform-dirs = { path = "../../libs/platform-dirs/crates/platform-dirs" }
 poll-loop = { path = "../../libs/poll-loop/crates/poll-loop" }

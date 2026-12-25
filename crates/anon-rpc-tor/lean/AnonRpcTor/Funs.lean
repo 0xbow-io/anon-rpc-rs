@@ -937,33 +937,33 @@ def cell.encode_var
     ok out4
 
 /-- [anon_rpc_tor::crypt::TOR1_KEY_LEN]
-    Source: 'src/crypt.rs', lines 9:0-9:35
+    Source: 'src/crypt.rs', lines 10:0-10:35
     Visibility: public -/
 @[global_simps, irreducible] def crypt.TOR1_KEY_LEN : Std.Usize := 16#usize
 
 /-- [anon_rpc_tor::crypt::HOPS_MAX]
-    Source: 'src/crypt.rs', lines 13:0-13:30
+    Source: 'src/crypt.rs', lines 14:0-14:30
     Visibility: public -/
 @[global_simps, irreducible] def crypt.HOPS_MAX : Std.Usize := 8#usize
 
 /-- [anon_rpc_tor::crypt::RECOGNIZED_START]
-    Source: 'src/crypt.rs', lines 15:0-15:34 -/
+    Source: 'src/crypt.rs', lines 16:0-16:34 -/
 @[global_simps, irreducible] def crypt.RECOGNIZED_START : Std.Usize := 1#usize
 
 /-- [anon_rpc_tor::crypt::RECOGNIZED_END]
-    Source: 'src/crypt.rs', lines 16:0-16:32 -/
+    Source: 'src/crypt.rs', lines 17:0-17:32 -/
 @[global_simps, irreducible] def crypt.RECOGNIZED_END : Std.Usize := 3#usize
 
 /-- [anon_rpc_tor::crypt::DIGEST_START]
-    Source: 'src/crypt.rs', lines 17:0-17:30 -/
+    Source: 'src/crypt.rs', lines 18:0-18:30 -/
 @[global_simps, irreducible] def crypt.DIGEST_START : Std.Usize := 5#usize
 
 /-- [anon_rpc_tor::crypt::DIGEST_END]
-    Source: 'src/crypt.rs', lines 18:0-18:28 -/
+    Source: 'src/crypt.rs', lines 19:0-19:28 -/
 @[global_simps, irreducible] def crypt.DIGEST_END : Std.Usize := 9#usize
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::Direction}::new]:
-    Source: 'src/crypt.rs', lines 63:4-68:5 -/
+    Source: 'src/crypt.rs', lines 64:4-69:5 -/
 def crypt.Direction.new
   (seed : Slice Std.U8) (key : Array Std.U8 16#usize) :
   Result crypt.Direction
@@ -975,7 +975,7 @@ def crypt.Direction.new
   ok { cipher, digest := digest1 }
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::Direction}::set_digest]:
-    Source: 'src/crypt.rs', lines 70:4-86:5 -/
+    Source: 'src/crypt.rs', lines 71:4-87:5 -/
 def crypt.Direction.set_digest
   (self : crypt.Direction) (body : Array Std.U8 509#usize) :
   Result ((Array Std.U8 20#usize) × crypt.Direction × (Array Std.U8
@@ -1040,7 +1040,7 @@ def crypt.Direction.set_digest
       ok (tag, { self with digest := s3 }, body3)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::Direction}::recognize]:
-    Source: 'src/crypt.rs', lines 88:4-106:5 -/
+    Source: 'src/crypt.rs', lines 89:4-107:5 -/
 def crypt.Direction.recognize
   (self : crypt.Direction) (body : Array Std.U8 509#usize) :
   Result ((Option (Array Std.U8 20#usize)) × crypt.Direction)
@@ -1132,7 +1132,7 @@ def crypt.Direction.recognize
     ok (o1, self)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::Tor1Layer}::new]:
-    Source: 'src/crypt.rs', lines 115:4-133:5
+    Source: 'src/crypt.rs', lines 116:4-134:5
     Visibility: public -/
 def crypt.Tor1Layer.new
   (material : Array Std.U8 92#usize) :
@@ -1165,7 +1165,7 @@ def crypt.Tor1Layer.new
   ok ({ forward := d, backward := d1 }, binding_out1)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::new]:
-    Source: 'src/crypt.rs', lines 180:4-187:5
+    Source: 'src/crypt.rs', lines 185:4-192:5
     Visibility: public -/
 def crypt.ClientCrypt.new : Result crypt.ClientCrypt := do
   ok
@@ -1177,7 +1177,7 @@ def crypt.ClientCrypt.new : Result crypt.ClientCrypt := do
     }
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::hops]:
-    Source: 'src/crypt.rs', lines 189:4-191:5
+    Source: 'src/crypt.rs', lines 194:4-196:5
     Visibility: public -/
 def crypt.ClientCrypt.hops (self : crypt.ClientCrypt) : Result Std.Usize := do
   let i := alloc.vec.Vec.len self.tor1
@@ -1188,14 +1188,14 @@ def crypt.ClientCrypt.hops (self : crypt.ClientCrypt) : Result Std.Usize := do
   i2 + i3
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::has_virtual]:
-    Source: 'src/crypt.rs', lines 270:4-272:5
+    Source: 'src/crypt.rs', lines 275:4-277:5
     Visibility: public -/
 def crypt.ClientCrypt.has_virtual
   (self : crypt.ClientCrypt) : Result Bool := do
   ok (core.option.Option.is_some self.virtual_hop)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::next_hop]:
-    Source: 'src/crypt.rs', lines 208:4-217:5 -/
+    Source: 'src/crypt.rs', lines 213:4-222:5 -/
 def crypt.ClientCrypt.next_hop
   (self : crypt.ClientCrypt) :
   Result (core.result.Result Std.Usize crypt.CryptError)
@@ -1210,7 +1210,7 @@ def crypt.ClientCrypt.next_hop
     else ok (core.result.Result.Ok hops)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::push]:
-    Source: 'src/crypt.rs', lines 193:4-198:5
+    Source: 'src/crypt.rs', lines 198:4-203:5
     Visibility: public -/
 def crypt.ClientCrypt.push
   (self : crypt.ClientCrypt) (layer : crypt.Tor1Layer) :
@@ -1230,7 +1230,7 @@ def crypt.ClientCrypt.push
     ok (r1, self)
 
 /-- [anon_rpc_tor::crypt::{anon_rpc_tor::crypt::ClientCrypt}::push_virtual]:
-    Source: 'src/crypt.rs', lines 259:4-268:5
+    Source: 'src/crypt.rs', lines 264:4-273:5
     Visibility: public -/
 def crypt.ClientCrypt.push_virtual
   (self : crypt.ClientCrypt) (layer : onion.crypt.HsLayer) :

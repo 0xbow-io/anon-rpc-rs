@@ -20,6 +20,8 @@ namespace tls_client
 @[rust_type "alloc::sync::Arc"]
 abbrev alloc.sync.Arc (T : Type _) : Type _ := T
 
+opaque ecc_field.dit.dit_state.Guard : Type
+
 opaque versions.dual.Dual (P : Type _) (V : Type _) (Clause0_Hash : Type _)
   (Clause0_RecordKey : Type _) (Clause0_Ecdh : Type _) (Clause0_Kem : Type _) : Type
 

@@ -302,6 +302,7 @@ impl<T: Transport> Client<T> {
         entropy_seed: &[u8; SEED_LEN],
         now: Now,
     ) -> Result<Self, ConfigError> {
+        let _dit = ecc_field::dit::Guard::set();
         if config.authorities.is_empty() {
             return Err(ConfigError::NoAuthorities);
         }
@@ -464,6 +465,7 @@ impl<T: Transport> Client<T> {
     }
 
     pub fn handle(&mut self, input: Input<'_>) {
+        let _dit = ecc_field::dit::Guard::set();
         match input {
             Input::Tick { now } => self.tick(now),
             Input::Connected { conn } => self.on_connected(conn),

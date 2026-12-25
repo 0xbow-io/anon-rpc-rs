@@ -4,15 +4,16 @@
 )]
 
 use core::arch::aarch64::{
-    uint64x2_t, vcopyq_laneq_u64, vdupq_n_u64, veorq_u64, vextq_u64, vgetq_lane_u64, vld1q_u8,
-    vmull_high_p64, vmull_p64, vreinterpretq_p64_u64, vreinterpretq_u8_u64, vreinterpretq_u64_p128,
-    vreinterpretq_u64_u8, vst1q_u8,
+    uint64x2_t, vaddq_u8, vcopyq_laneq_u64, vdupq_n_u8, vdupq_n_u64, veorq_u64, vextq_u64,
+    vgetq_lane_u64, vld1q_u8, vmull_high_p64, vmull_p64, vqtbl1q_u8, vreinterpretq_p64_u64,
+    vreinterpretq_u8_u64, vreinterpretq_u64_p128, vreinterpretq_u64_u8, vst1q_u8,
 };
 
 use ct_wipe::Wipe;
 
 pub(super) const AGGREGATE: usize = 4;
 const POLY: u64 = 0xc200_0000_0000_0000;
+const OFFSETS: [u8; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
 pub(super) fn available() -> bool {
     #[cfg(target_feature = "aes")]
@@ -46,25 +47,25 @@ pub(super) fn powers<const N: usize>(h: &[u8; 16]) -> Powers<N> {
     unsafe { powers_pmull(h) }
 }
 
-pub(super) fn hash<const N: usize>(powers: &Powers<N>, data: &[u8]) -> [u8; 16] {
+#[expect(
+    clippy::inline_always,
+    reason = "the dispatch folds into the caller so its blocks need no copy"
+)]
+#[inline(always)]
+pub(super) fn hash<const N: usize>(powers: &Powers<N>, lead: &[[u8; 16]], rest: &[u8]) -> [u8; 16] {
     assert!(
         available(),
         "the PMULL backend runs only where the CPU has the instruction"
     );
     // SAFETY: `available` found `PMULL`, which the `aes` target feature enables.
-    unsafe { hash_pmull(powers, data) }
+    unsafe { hash_pmull(powers, lead, rest) }
 }
 
 #[inline]
 #[target_feature(enable = "aes")]
-fn load(data: &[u8], at: usize) -> uint64x2_t {
-    assert!(at + 16 <= data.len(), "a block is 16 octets");
-    // SAFETY: the assertion keeps `at` within `data`, and every caller passes `at` below
-    // `data.len()`, so `at + 16` doesn't wrap.
-    let block = unsafe { data.as_ptr().add(at) };
-    // SAFETY: the assertion keeps the 16 octets from `at` inside `data`, and `vld1q_u8` has no
-    // alignment requirement.
-    vreinterpretq_u64_u8(unsafe { vld1q_u8(block) })
+fn load(block: &[u8; 16]) -> uint64x2_t {
+    // SAFETY: `block` holds the 16 octets `vld1q_u8` reads, and it has no alignment requirement.
+    vreinterpretq_u64_u8(unsafe { vld1q_u8(block.as_ptr()) })
 }
 
 #[inline]
@@ -138,7 +139,7 @@ fn mul(m: uint64x2_t, h: uint64x2_t) -> uint64x2_t {
 )]
 fn powers_pmull<const N: usize>(h: &[u8; 16]) -> Powers<N> {
     const { assert!(N > 0 && N <= 2 * AGGREGATE && N.is_multiple_of(2)) };
-    let h1 = load(h, 0);
+    let h1 = load(h);
     let mut out = Powers([[0u8; 16]; N]);
     let mut power = h1;
     let mut i = 0;
@@ -158,56 +159,90 @@ fn powers_pmull<const N: usize>(h: &[u8; 16]) -> Powers<N> {
 fn group(
     factors: &[uint64x2_t; 2 * AGGREGATE],
     y: uint64x2_t,
-    data: &[u8],
-    at: usize,
+    blocks: &[[u8; 16]; AGGREGATE],
 ) -> uint64x2_t {
     let zero = vdupq_n_u64(0);
     let mut sums = (zero, zero);
     let [p1, q1, p2, q2, p3, q3, p4, q4] = *factors;
-    accumulate(&mut sums, veorq_u64(load(data, at), y), p4, q4);
-    accumulate(&mut sums, load(data, at + 16), p3, q3);
-    accumulate(&mut sums, load(data, at + 32), p2, q2);
-    accumulate(&mut sums, load(data, at + 48), p1, q1);
+    let [b1, b2, b3, b4] = blocks;
+    accumulate(&mut sums, veorq_u64(load(b1), y), p4, q4);
+    accumulate(&mut sums, load(b2), p3, q3);
+    accumulate(&mut sums, load(b3), p2, q2);
+    accumulate(&mut sums, load(b4), p1, q1);
     reduce(sums)
 }
 
+#[inline]
 #[target_feature(enable = "aes")]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "`k` stays below the group's size, at most `N / 2`, so every factor index is below `N`"
-)]
-fn hash_pmull<const N: usize>(powers: &Powers<N>, data: &[u8]) -> [u8; 16] {
-    assert!(data.len().is_multiple_of(16), "whole blocks");
-    let zero = vdupq_n_u64(0);
-    let factors: [uint64x2_t; N] = core::array::from_fn(|i| load(&powers.0[i], 0));
-    let size = N / 2;
-    let len = data.len();
-    let mut y = zero;
-    let mut offset = 0;
-    if let Ok(all) = <&[uint64x2_t; 2 * AGGREGATE]>::try_from(factors.as_slice()) {
-        // Bound: four blocks per iteration, `len / 64` iterations.
-        while len - offset >= 16 * AGGREGATE {
-            y = group(all, y, data, offset);
-            offset += 16 * AGGREGATE;
+fn hash_pmull<const N: usize>(powers: &Powers<N>, lead: &[[u8; 16]], rest: &[u8]) -> [u8; 16] {
+    let factors: [uint64x2_t; N] = powers.0.each_ref().map(|power| load(power));
+    let (blocks, partial) = rest.as_chunks::<16>();
+    let mut y = absorb(&factors, vdupq_n_u64(0), lead);
+    y = absorb(&factors, y, blocks);
+    if let (Some(end), [p1, q1, ..], false) = (
+        rest.last_chunk::<16>(),
+        factors.as_slice(),
+        partial.is_empty(),
+    ) {
+        let offsets = vaddq_u8(
+            vreinterpretq_u8_u64(load(&OFFSETS)),
+            vdupq_n_u8(u8::try_from(16 - partial.len()).unwrap_or(0)),
+        );
+        let last = vqtbl1q_u8(vreinterpretq_u8_u64(load(end)), offsets);
+        y = product(&[(veorq_u64(vreinterpretq_u64_u8(last), y), *p1, *q1)]);
+    } else if !partial.is_empty() {
+        let mut last = [0u8; 16];
+        if let Some(head) = last.get_mut(..partial.len()) {
+            head.copy_from_slice(partial);
         }
-    }
-    // Bound: `size` blocks per iteration, then one short group; at most `len / 16` iterations.
-    while offset < len {
-        let blocks = ((len - offset) / 16).min(size);
-        let mut sums = (zero, zero);
-        let mut k = 0;
-        // Bound: `blocks`, at most `size`.
-        while k < blocks {
-            let mut m = load(data, offset + 16 * k);
-            if k == 0 {
-                m = veorq_u64(m, y);
-            }
-            let power = blocks - 1 - k;
-            accumulate(&mut sums, m, factors[2 * power], factors[2 * power + 1]);
-            k += 1;
-        }
-        y = reduce(sums);
-        offset += 16 * blocks;
+        y = absorb(&factors, y, core::array::from_ref(&last));
+        last.wipe();
     }
     store(y)
+}
+
+#[inline]
+#[target_feature(enable = "aes")]
+fn absorb<const N: usize>(
+    factors: &[uint64x2_t; N],
+    mut y: uint64x2_t,
+    blocks: &[[u8; 16]],
+) -> uint64x2_t {
+    let Ok(all) = <&[uint64x2_t; 2 * AGGREGATE]>::try_from(factors.as_slice()) else {
+        let [p1, q1, ..] = factors.as_slice() else {
+            return y;
+        };
+        // Bound: one turn per block.
+        for block in blocks {
+            y = product(&[(veorq_u64(load(block), y), *p1, *q1)]);
+        }
+        return y;
+    };
+    let (groups, rest) = blocks.as_chunks::<AGGREGATE>();
+    // Bound: one turn per group of four blocks.
+    for four in groups {
+        y = group(all, y, four);
+    }
+    let [p1, q1, p2, q2, p3, q3, ..] = *all;
+    match rest {
+        [a] => product(&[(veorq_u64(load(a), y), p1, q1)]),
+        [a, b] => product(&[(veorq_u64(load(a), y), p2, q2), (load(b), p1, q1)]),
+        [a, b, c] => product(&[
+            (veorq_u64(load(a), y), p3, q3),
+            (load(b), p2, q2),
+            (load(c), p1, q1),
+        ]),
+        _ => y,
+    }
+}
+
+#[inline]
+#[target_feature(enable = "aes")]
+fn product(terms: &[(uint64x2_t, uint64x2_t, uint64x2_t)]) -> uint64x2_t {
+    let zero = vdupq_n_u64(0);
+    let mut sums = (zero, zero);
+    for &(m, p, q) in terms {
+        accumulate(&mut sums, m, p, q);
+    }
+    reduce(sums)
 }

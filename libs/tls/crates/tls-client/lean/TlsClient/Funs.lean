@@ -15311,7 +15311,7 @@ def versions.Mode.Insts.Tls_clientVersionsView {T : Type _} {D : Type _}
 }
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::with_tls12]:
-    Source: 'src/versions.rs', lines 226:4-235:5
+    Source: 'src/versions.rs', lines 226:4-236:5
     Visibility: public -/
 def versions.Client.with_tls12
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
@@ -15328,6 +15328,7 @@ def versions.Client.with_tls12
     Clause0_Clause0_RecordKey Clause0_Clause0_Ecdh Clause0_Clause0_Kem)
     error.Error)
   := do
+  let _ ← ecc_field.dit.dit_state.Guard.set
   let r ←
     versions.dual.Dual.new prfPrfProviderInst verifyAuthenticatorInst provider
       config server cached
@@ -15342,7 +15343,7 @@ def versions.Client.with_tls12
       error.Error) residual
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::new]:
-    Source: 'src/versions.rs', lines 239:4-248:5
+    Source: 'src/versions.rs', lines 240:4-250:5
     Visibility: public -/
 def versions.Client.new
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15357,6 +15358,7 @@ def versions.Client.new
   Result (core.result.Result (versions.Client P V Clause0_Hash
     Clause0_RecordKey Clause0_Ecdh Clause0_Kem) error.Error)
   := do
+  let _ ← ecc_field.dit.dit_state.Guard.set
   let r ←
     client.Client.new providerProviderInst verifyAuthenticatorInst provider
       config server cached
@@ -15370,7 +15372,7 @@ def versions.Client.new
       Clause0_Kem) (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::output]:
-    Source: 'src/versions.rs', lines 250:4-252:5
+    Source: 'src/versions.rs', lines 252:4-254:5
     Visibility: public -/
 def versions.Client.output
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15390,7 +15392,7 @@ def versions.Client.output
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::consume_output]:
-    Source: 'src/versions.rs', lines 254:4-259:5
+    Source: 'src/versions.rs', lines 256:4-261:5
     Visibility: public -/
 def versions.Client.consume_output
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15418,7 +15420,7 @@ def versions.Client.consume_output
     ok { mode := (versions.Mode.Dual d1) }
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::status]:
-    Source: 'src/versions.rs', lines 261:4-263:5
+    Source: 'src/versions.rs', lines 263:4-265:5
     Visibility: public -/
 def versions.Client.status
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15438,7 +15440,7 @@ def versions.Client.status
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::is_connected]:
-    Source: 'src/versions.rs', lines 265:4-267:5
+    Source: 'src/versions.rs', lines 267:4-269:5
     Visibility: public -/
 def versions.Client.is_connected
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15458,7 +15460,7 @@ def versions.Client.is_connected
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::peer_closed]:
-    Source: 'src/versions.rs', lines 269:4-271:5
+    Source: 'src/versions.rs', lines 271:4-273:5
     Visibility: public -/
 def versions.Client.peer_closed
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15478,7 +15480,7 @@ def versions.Client.peer_closed
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::has_plaintext]:
-    Source: 'src/versions.rs', lines 273:4-275:5
+    Source: 'src/versions.rs', lines 275:4-277:5
     Visibility: public -/
 def versions.Client.has_plaintext
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15498,7 +15500,7 @@ def versions.Client.has_plaintext
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::error]:
-    Source: 'src/versions.rs', lines 277:4-279:5
+    Source: 'src/versions.rs', lines 279:4-281:5
     Visibility: public -/
 def versions.Client.error
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15518,7 +15520,7 @@ def versions.Client.error
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::version]:
-    Source: 'src/versions.rs', lines 281:4-283:5
+    Source: 'src/versions.rs', lines 283:4-285:5
     Visibility: public -/
 def versions.Client.version
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15538,7 +15540,7 @@ def versions.Client.version
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::negotiated_group]:
-    Source: 'src/versions.rs', lines 285:4-287:5
+    Source: 'src/versions.rs', lines 287:4-289:5
     Visibility: public -/
 def versions.Client.negotiated_group
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15558,7 +15560,7 @@ def versions.Client.negotiated_group
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::cipher_suite]:
-    Source: 'src/versions.rs', lines 289:4-291:5
+    Source: 'src/versions.rs', lines 291:4-293:5
     Visibility: public -/
 def versions.Client.cipher_suite
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15578,7 +15580,7 @@ def versions.Client.cipher_suite
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::suite_code]:
-    Source: 'src/versions.rs', lines 293:4-295:5
+    Source: 'src/versions.rs', lines 295:4-297:5
     Visibility: public -/
 def versions.Client.suite_code
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15598,7 +15600,7 @@ def versions.Client.suite_code
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::alpn_protocol]:
-    Source: 'src/versions.rs', lines 297:4-299:5
+    Source: 'src/versions.rs', lines 299:4-301:5
     Visibility: public -/
 def versions.Client.alpn_protocol
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15618,7 +15620,7 @@ def versions.Client.alpn_protocol
     providerProviderInst verifyAuthenticatorInst) self.mode
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::export]:
-    Source: 'src/versions.rs', lines 301:4-303:5
+    Source: 'src/versions.rs', lines 303:4-306:5
     Visibility: public -/
 def versions.Client.export
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15633,13 +15635,14 @@ def versions.Client.export
   (out : Slice Std.U8) :
   Result ((core.result.Result Unit error.Error) × (Slice Std.U8))
   := do
+  let _ ← ecc_field.dit.dit_state.Guard.set
   versions.Mode.Insts.Tls_clientVersionsView.export
     (client.Client.Insts.Tls_clientVersionsView providerProviderInst
     verifyAuthenticatorInst) (versions.dual.Dual.Insts.Tls_clientVersionsView
     providerProviderInst verifyAuthenticatorInst) self.mode label context out
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::input]:
-    Source: 'src/versions.rs', lines 305:4-310:5
+    Source: 'src/versions.rs', lines 308:4-314:5
     Visibility: public -/
 def versions.Client.input
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15654,6 +15657,7 @@ def versions.Client.input
   Result ((core.result.Result Std.Usize error.Error) × (versions.Client P V
     Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem))
   := do
+  let _ ← ecc_field.dit.dit_state.Guard.set
   match self.mode with
   | versions.Mode.Tls13 c =>
     let (r, c1) ←
@@ -15666,7 +15670,7 @@ def versions.Client.input
     ok (r, { mode := (versions.Mode.Dual d1) })
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::read]:
-    Source: 'src/versions.rs', lines 312:4-317:5
+    Source: 'src/versions.rs', lines 316:4-322:5
     Visibility: public -/
 def versions.Client.read
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15681,6 +15685,7 @@ def versions.Client.read
   Result ((core.result.Result Std.Usize error.Error) × (versions.Client P V
     Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem) × (Slice Std.U8))
   := do
+  let _ ← ecc_field.dit.dit_state.Guard.set
   match self.mode with
   | versions.Mode.Tls13 c =>
     let (r, c1, out1) ←
@@ -15693,7 +15698,7 @@ def versions.Client.read
     ok (r, { mode := (versions.Mode.Dual d1) }, out1)
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::write]:
-    Source: 'src/versions.rs', lines 319:4-324:5
+    Source: 'src/versions.rs', lines 324:4-330:5
     Visibility: public -/
 def versions.Client.write
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15708,6 +15713,7 @@ def versions.Client.write
   Result ((core.result.Result Std.Usize error.Error) × (versions.Client P V
     Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem))
   := do
+  let _ ← ecc_field.dit.dit_state.Guard.set
   match self.mode with
   | versions.Mode.Tls13 c =>
     let (r, c1) ←
@@ -15720,7 +15726,7 @@ def versions.Client.write
     ok (r, { mode := (versions.Mode.Dual d1) })
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::release_buffers]:
-    Source: 'src/versions.rs', lines 326:4-331:5
+    Source: 'src/versions.rs', lines 332:4-338:5
     Visibility: public -/
 def versions.Client.release_buffers
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15735,6 +15741,7 @@ def versions.Client.release_buffers
   Result (versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
     Clause0_Kem)
   := do
+  let _ ← ecc_field.dit.dit_state.Guard.set
   match self.mode with
   | versions.Mode.Tls13 c =>
     let c1 ←
@@ -15748,7 +15755,7 @@ def versions.Client.release_buffers
     ok { mode := (versions.Mode.Dual d1) }
 
 /-- [tls_client::versions::{tls_client::versions::Client<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::close]:
-    Source: 'src/versions.rs', lines 333:4-338:5
+    Source: 'src/versions.rs', lines 340:4-346:5
     Visibility: public -/
 def versions.Client.close
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
@@ -15763,6 +15770,7 @@ def versions.Client.close
   Result (versions.Client P V Clause0_Hash Clause0_RecordKey Clause0_Ecdh
     Clause0_Kem)
   := do
+  let _ ← ecc_field.dit.dit_state.Guard.set
   match self.mode with
   | versions.Mode.Tls13 c =>
     let c1 ←

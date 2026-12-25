@@ -90,6 +90,7 @@ dependencies = [
  "ct-choice",
  "ct-wipe",
  "ecc-25519",
+ "ecc-field",
  "inflate-decoder",
  "keccak-kmac",
  "provisional-aes-gcm",
@@ -110,6 +111,7 @@ dependencies = [
  "anon-rpc-tor",
  "anon-rpc-tor-sim",
  "channel",
+ "ecc-field",
  "http1",
  "platform-dirs",
  "poll-loop",
@@ -429,6 +431,7 @@ dependencies = [
  "ct-choice",
  "ct-hex",
  "ct-wipe",
+ "ecc-field",
  "provisional-ml-kem",
  "rsa-verify",
  "tls-client-floor",
@@ -458,6 +461,7 @@ dependencies = [
 name = "tls-stream"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "ecc-field",
  "poll-loop",
  "sha2-hmac",
  "tls-client",

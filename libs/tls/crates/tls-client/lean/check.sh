@@ -23,8 +23,8 @@ readonly START_FROM=(crate::schedule crate::record crate::codec crate::transcrip
 # The `resume` modules only hand a buffered hello to a handshake state and a connection, for the
 # Tor link client and the client that offers TLS 1.2 too; the specification's client never reaches
 # them. That client, `versions::dual` with its `hello` codec, and the TLS 1.2 PRF that
-# `Client::with_tls12` asks of its provider stay opaque, so the theorems about `versions::Client` cover the TLS 1.3 client that
-# `Client::new` returns.
+# `Client::with_tls12` asks of its provider stay opaque, so the theorems about `versions::Client`
+# cover the TLS 1.3 client that `Client::new` returns.
 readonly CHARON_ARGS=(--opaque ct_wipe --opaque tls_client::versions::dual
   --opaque tls_client::versions::hello --opaque tls_client::prf
   --opaque tls_client::schedule::ct_equal
@@ -33,7 +33,9 @@ readonly CHARON_ARGS=(--opaque ct_wipe --opaque tls_client::versions::dual
   --exclude '{impl core::clone::Clone for tls_client::client::Config}'
   --exclude '{impl core::hash::Hash for _}' --exclude '{impl core::fmt::Debug for _}')
 # TlsClient/TypesExternal.lean takes `MtcCa` from x509-verify's own extraction and defines `Arc`.
-readonly EXTERNAL_TYPES=(alloc.sync.Arc versions.dual.Dual x509_verify.mtc.MtcCa)
+# `Guard` is the aarch64 DIT guard that ecc-field picks on this host; it and `Dual` are opaque.
+readonly EXTERNAL_TYPES=(alloc.sync.Arc ecc_field.dit.dit_state.Guard versions.dual.Dual
+  x509_verify.mtc.MtcCa)
 # TlsClient/FunsExternal.lean defines each as the Rust documents it, or takes it from x509-verify's
 # own extraction.
 readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe Bool.Insts.CoreCmpPartialEqBool.ne
@@ -49,7 +51,7 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe Bool.Insts.CoreCmpParti
   core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
   core.option.Option.Insts.CoreOpsTry_traitTry.branch core.option.Option.as_ref
   core.panicking.panic_bounds_check core.result.Result.is_err
-  ct_wipe.wipe.Wipe.Blanket.wipe roots.octets schedule.ct_equal
+  ct_wipe.wipe.Wipe.Blanket.wipe ecc_field.dit.dit_state.Guard.set roots.octets schedule.ct_equal
   versions.dual.Dual.alpn_protocol versions.dual.Dual.cipher_suite versions.dual.Dual.close
   versions.dual.Dual.consume_output versions.dual.Dual.error versions.dual.Dual.export
   versions.dual.Dual.has_plaintext versions.dual.Dual.input versions.dual.Dual.negotiated_group

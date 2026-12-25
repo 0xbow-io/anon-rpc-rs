@@ -1,5 +1,6 @@
 use aes_gcm::ctr::Aes128Ctr;
 use ct_choice::CtEq;
+use ecc_field::dit;
 
 use crate::cell::CELL_BODY_LEN;
 use crate::cgo::{CGO_TAG_LEN, CgoLayer};
@@ -140,23 +141,27 @@ enum LayerMut<'a> {
 
 impl LayerMut<'_> {
     fn originate(self, ad: u8, body: &mut Body) -> SendmeTag {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         match self {
             Self::Tor1(layer) => {
                 let tag = layer.forward.set_digest(body);
                 layer.forward.cipher.apply(body);
                 SendmeTag::Digest(tag)
             }
-            Self::Cgo(layer) => SendmeTag::Cgo(layer.originate(ad, body)),
+            Self::Cgo(layer) => SendmeTag::Cgo(layer.originate_held(ad, body)),
         }
     }
 
     fn unwrap(self, ad: u8, body: &mut Body) -> Option<SendmeTag> {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         match self {
             Self::Tor1(layer) => {
                 layer.backward.cipher.apply(body);
                 layer.backward.recognize(body).map(SendmeTag::Digest)
             }
-            Self::Cgo(layer) => layer.decrypt_inbound(ad, body).map(SendmeTag::Cgo),
+            Self::Cgo(layer) => layer.decrypt_inbound_held(ad, body).map(SendmeTag::Cgo),
         }
     }
 }
@@ -277,6 +282,7 @@ impl ClientCrypt {
         ad: u8,
         body: &mut Body,
     ) -> Result<SendmeTag, CryptError> {
+        let _dit = dit::Guard::set();
         let relay_hops = self.relay_hops();
         let (tag, below) = if let Some(target) = self.layer_mut(hop) {
             (target.originate(ad, body), hop)
@@ -305,7 +311,7 @@ impl ClientCrypt {
             if (cgo_hops >> inner) & 1 == 1 {
                 cgo_index -= 1;
                 if let Some(layer) = self.cgo.get_mut(cgo_index) {
-                    layer.encrypt_outbound(ad, body);
+                    layer.encrypt_outbound_held(ad, body);
                 }
             } else {
                 tor1_index -= 1;
@@ -318,6 +324,7 @@ impl ClientCrypt {
     }
 
     pub fn decrypt(&mut self, ad: u8, body: &mut Body) -> Option<(usize, SendmeTag)> {
+        let _dit = dit::Guard::set();
         let relay_hops = self.relay_hops();
         let mut cgo_index = 0;
         let mut tor1_index = 0;

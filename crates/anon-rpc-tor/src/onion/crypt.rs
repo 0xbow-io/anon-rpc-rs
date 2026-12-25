@@ -1,5 +1,6 @@
 use aes_gcm::ctr::Aes256Ctr;
 use ct_choice::CtEq;
+use ecc_field::dit;
 use keccak_kmac::{Domain, SHA3_256_RATE, State, keccak_f1600};
 
 use crate::cell::CELL_BODY_LEN;
@@ -112,12 +113,16 @@ struct Direction {
 
 impl Direction {
     fn new(seed: &[u8], key: &[u8; KEY_LEN]) -> Self {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         let digest = RunningSha3::new(seed);
         let cipher = Aes256Ctr::new(key, &IV);
         Self { cipher, digest }
     }
 
     fn set_digest(&mut self, body: &mut Body) -> DigestTag {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         if let Some(field) = body.get_mut(RECOGNIZED_START..RECOGNIZED_END) {
             field.fill(0);
         }
@@ -136,6 +141,8 @@ impl Direction {
     }
 
     fn recognize(&mut self, body: &Body) -> Option<DigestTag> {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         let recognized = body.get(RECOGNIZED_START..RECOGNIZED_END)?;
         if recognized != [0, 0] {
             return None;
@@ -172,6 +179,7 @@ pub struct HsLayer {
 
 impl HsLayer {
     pub fn new(material: &[u8; MATERIAL_LEN]) -> (Self, [u8; BINDING_LEN]) {
+        let _dit = dit::Guard::set();
         let (df, rest) = material.split_at(DIGEST_LEN);
         let (db, rest) = rest.split_at(DIGEST_LEN);
         let (kf, rest) = rest.split_at(KEY_LEN);
@@ -192,12 +200,14 @@ impl HsLayer {
     }
 
     pub fn originate(&mut self, body: &mut Body) -> DigestTag {
+        let _dit = dit::Guard::set();
         let tag = self.forward.set_digest(body);
         self.forward.cipher.apply(body);
         tag
     }
 
     pub fn decrypt(&mut self, body: &mut Body) -> Option<DigestTag> {
+        let _dit = dit::Guard::set();
         self.backward.cipher.apply(body);
         self.backward.recognize(body)
     }
@@ -207,10 +217,14 @@ impl HsLayer {
     }
 
     pub(crate) fn apply_forward(&mut self, body: &mut Body) {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         self.forward.cipher.apply(body);
     }
 
     pub(crate) fn apply_backward(&mut self, body: &mut Body) {
+        #[cfg(feature = "sim")]
+        assert!(dit::holds());
         self.backward.cipher.apply(body);
     }
 

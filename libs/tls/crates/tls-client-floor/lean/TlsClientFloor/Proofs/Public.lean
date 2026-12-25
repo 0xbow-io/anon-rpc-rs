@@ -7,7 +7,8 @@ import TlsClient.Proofs.Versions
 `Held` is every public `Client` over `Floor<E>` that `Client::new` and then any calls to `input`,
 `write`, `read`, `consume_output` and `release_buffers` return. Each one holds, as its TLS 1.3
 client, a `client::Client` that the same calls return (`held_used`). So `shipped` holds of the
-public client too (`shipped_public`).
+public client too (`shipped_public`). Both take only that the opaque DIT guard's `set`
+returns (`DitReturns`).
 -/
 
 open Aeneas Aeneas.Std Result
@@ -59,7 +60,8 @@ theorem ok_inj {α : Type} {a b : α} (h : (ok a : Result α) = ok b) : a = b :=
   Result.ok_injective h
 
 /-- `error` reports none exactly when the connection has not failed. -/
-theorem error_none {P V H K E D H' K' E' D' : Type} (inst : _root_.tls_client.provider.Provider P H K E D)
+theorem error_none {P V H K E D H' K' E' D' : Type}
+    (inst : _root_.tls_client.provider.Provider P H K E D)
     (vinst : _root_.tls_client.verify.Authenticator V P H' K' E' D')
     (x : _root_.tls_client.client.Client P V H K E D)
     (h : _root_.tls_client.client.Client.error inst vinst x = ok none) :
@@ -86,11 +88,12 @@ theorem held_used {E T : Type} {e : Entropy E} {tinst : _root_.tls_client.verify
     {p : Floor E} {config : _root_.tls_client.client.Config T}
     {server : _root_.tls_client.client.ServerName}
     {v : _root_.tls_client.versions.Client (Floor E) T hash.Hash record.Key kex.EcdhKey kex.KemKey}
-    {rcv dlv : ByteArray} (hv : Held e tinst p config server v rcv dlv) :
+    {rcv dlv : ByteArray} (hdit : DitReturns)
+    (hv : Held e tinst p config server v rcv dlv) :
     ∃ x, v = tls13 x ∧ Used e tinst p config server x rcv dlv := by
   induction hv with
   | @new cached v h =>
-    rw [VersionsP.new_eq] at h
+    rw [VersionsP.new_eq _ _ hdit] at h
     obtain ⟨r, hr, hk⟩ := bind_ok_run h
     cases r with
     | Ok x =>
@@ -102,13 +105,13 @@ theorem held_used {E T : Type} {e : Entropy E} {tinst : _root_.tls_client.verify
       cases hv
   | input _ h ih =>
     obtain ⟨x, rfl, hx⟩ := ih
-    rw [VersionsP.input_eq] at h
+    rw [VersionsP.input_eq _ _ hdit] at h
     obtain ⟨⟨r, y⟩, hr, hk⟩ := bind_ok_run h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_inj hk)
     exact ⟨y, rfl, .input hx hr⟩
   | write _ h hr ih =>
     obtain ⟨x, rfl, hx⟩ := ih
-    rw [VersionsP.write_eq] at h
+    rw [VersionsP.write_eq _ _ hdit] at h
     obtain ⟨⟨r', y⟩, hr', hk⟩ := bind_ok_run h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_inj hk)
     refine ⟨y, rfl, .write hx hr' ?_⟩
@@ -118,7 +121,7 @@ theorem held_used {E T : Type} {e : Entropy E} {tinst : _root_.tls_client.verify
       exact Or.inr ⟨hb, error_none _ _ y he⟩
   | read _ h ih =>
     obtain ⟨x, rfl, hx⟩ := ih
-    rw [VersionsP.read_eq] at h
+    rw [VersionsP.read_eq _ _ hdit] at h
     obtain ⟨⟨r, y, o⟩, hr, hk⟩ := bind_ok_run h
     obtain ⟨rfl, hyo⟩ := Prod.mk.inj (ok_inj hk)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj hyo
@@ -132,7 +135,7 @@ theorem held_used {E T : Type} {e : Entropy E} {tinst : _root_.tls_client.verify
     exact ⟨y, rfl, .consume hx (by rw [← output_val _ _ x ho]; exact hn) hy⟩
   | release _ h ih =>
     obtain ⟨x, rfl, hx⟩ := ih
-    rw [VersionsP.release_buffers_eq] at h
+    rw [VersionsP.release_buffers_eq _ _ hdit] at h
     obtain ⟨y, hy, hk⟩ := bind_ok_run h
     obtain rfl := ok_inj hk
     exact ⟨y, rfl, .release hx hy⟩
@@ -154,9 +157,10 @@ theorem shipped_public {E S : Type} {e : Entropy E}
     (hroom : config.verifier.first.prepared.val.length + config.verifier.first.list.val.length ≤
       Usize.max)
     (hs : TrustLaw sinst config.verifier.second answer)
-    (hv : Held e (storeInst sinst) p config server v rcv dlv) :
+    (hdit : DitReturns) (hv : Held e (storeInst sinst) p config server v rcv dlv) :
     ∃ x, v = tls13 x ∧
-    (_root_.tls_client.versions.Client.is_connected (floor e) (authenticator e (storeInst sinst)) v =
+    (_root_.tls_client.versions.Client.is_connected (floor e) (authenticator e (storeInst sinst))
+        v =
         ok true → ∃ h c est, FirstHello config h ∧ c.session = .connected est ∧
       Authentic (specConfig (either (verifyServer anchors) answer) config server) h est ∧
       (∃ b rest, rcv = b ++ rest ∧ Tls.Spec.Run
@@ -168,9 +172,10 @@ theorem shipped_public {E S : Type} {e : Entropy E}
         presented chain = ee :: inters ∧
         (verifyServer anchors ee inters (dateTime config.time) (refOfServer server) = .ok () ∨
           answer ee inters (dateTime config.time) (refOfServer server) = .ok ())) ∧
-    (_root_.tls_client.versions.Client.is_connected (floor e) (authenticator e (storeInst sinst)) v ≠
+    (_root_.tls_client.versions.Client.is_connected (floor e) (authenticator e (storeInst sinst))
+        v ≠
         ok true → dlv = ByteArray.empty) := by
-  obtain ⟨x, rfl, hx⟩ := held_used hv
+  obtain ⟨x, rfl, hx⟩ := held_used hdit hv
   refine ⟨x, rfl, ?_⟩
   rw [VersionsP.is_connected_eq]
   exact shipped hf hr hroom hs hx

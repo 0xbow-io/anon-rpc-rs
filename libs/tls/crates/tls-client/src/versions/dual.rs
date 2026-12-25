@@ -121,6 +121,7 @@ fn start<P: Provider, V: Authenticator<P>>(
     env: &Env<'_, '_, P, V>,
     cached: Option<NamedGroup>,
 ) -> Result<Hello<P>, Error> {
+    assert!(ecc_field::dit::holds());
     let (suites, n_suites) = suites_12(env.config.cipher_suites);
     let (groups, n_groups) = groups_12(env.config.groups);
     if n_suites == 0 || n_groups == 0 {
@@ -279,6 +280,7 @@ impl<'c, P: PrfProvider, V: Authenticator<P>> Dual<'c, P, V> {
     }
 
     fn step(&mut self, data: &[u8]) -> Result<usize, Error> {
+        assert!(ecc_field::dit::holds());
         let env = Env {
             p: self.provider,
             config: &self.config,
