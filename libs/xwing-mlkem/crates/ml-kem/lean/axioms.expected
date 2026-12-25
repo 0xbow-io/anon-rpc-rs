@@ -1,4 +1,4 @@
-axiom-audit: 5346 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 6450 declarations, none beyond propext, Classical.choice, Quot.sound
 'MlKemCrate.mont_reduce_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'MlKemCrate.fqmul_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'MlKemCrate.barrett_reduce_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -77,3 +77,36 @@ axiom-audit: 5346 declarations, none beyond propext, Classical.choice, Quot.soun
 'MlKemCrate.mlkem1024_dk_from_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'MlKemCrate.mlkem1024_to_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'MlKemCrate.mlkem1024_decapsulate_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'MlKemCrate.decompress10_split_eq_fused' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem.encode.decompress10.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem.opaque.host_eq' depends on axioms: [propext, Quot.sound]
+'ml_kem.wasm32.mlkem768.EncapsulationKey.from_bytes.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem768.EncapsulationKey.encapsulate_derand.host_eq' depends on axioms: [propext,
+'ml_kem.wasm32.mlkem768.DecapsulationKey.from_seed.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem768.DecapsulationKey.from_bytes.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem768.DecapsulationKey.to_bytes.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem768.DecapsulationKey.decapsulate.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem768.DecapsulationKey.encapsulation_key.host_eq' depends on axioms: [propext,
+'ml_kem.wasm32.mlkem1024.EncapsulationKey.from_bytes.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem1024.EncapsulationKey.encapsulate_derand.host_eq' depends on axioms: [propext,
+'ml_kem.wasm32.mlkem1024.DecapsulationKey.from_seed.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem1024.DecapsulationKey.from_bytes.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem1024.DecapsulationKey.to_bytes.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem1024.DecapsulationKey.decapsulate.host_eq' depends on axioms: [propext,
+'ml_kem.wasm32.mlkem1024.DecapsulationKey.encapsulation_key.host_eq' depends on axioms: [propext,
+'ml_kem.wasm32.mlkem768_ek_from_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem768_encapsulate_derand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem768_dk_from_seed_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem768_dk_from_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem768_to_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem768_decapsulate_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem1024_ek_from_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem1024_encapsulate_derand_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem1024_dk_from_seed_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem1024_dk_from_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem1024_to_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ml_kem.wasm32.mlkem1024_decapsulate_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'MlKemCrate.External.ct_assign_default_eq' depends on axioms: [propext, Quot.sound]
+'MlKemCrate.External.array_ct_select_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'MlKemCrate.External.blanket_wipe_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'MlKemCrate.External.array_wipe_eq' depends on axioms: [propext, Classical.choice, Quot.sound]

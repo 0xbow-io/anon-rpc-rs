@@ -16,6 +16,8 @@ import MlKemCrate.Proofs.Kem
 import MlKemCrate.Proofs.FromSeed
 import MlKemCrate.Proofs.KeyBytes
 import MlKemCrate.Proofs.MlKemApi
+import MlKemCrate.Proofs.Wasm32
+import MlKemCrate.Proofs.External
 
 open Lean Elab Command
 
@@ -123,3 +125,37 @@ open MlKemCrate
 #print axioms mlkem1024_dk_from_bytes_spec
 #print axioms mlkem1024_to_bytes_spec
 #print axioms mlkem1024_decapsulate_spec
+
+#print axioms MlKemCrate.decompress10_split_eq_fused
+#print axioms ml_kem.wasm32.mlkem.encode.decompress10.host_eq
+#print axioms ml_kem.wasm32.mlkem.opaque.host_eq
+#print axioms ml_kem.wasm32.mlkem768.EncapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.wasm32.mlkem768.EncapsulationKey.encapsulate_derand.host_eq
+#print axioms ml_kem.wasm32.mlkem768.DecapsulationKey.from_seed.host_eq
+#print axioms ml_kem.wasm32.mlkem768.DecapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.wasm32.mlkem768.DecapsulationKey.to_bytes.host_eq
+#print axioms ml_kem.wasm32.mlkem768.DecapsulationKey.decapsulate.host_eq
+#print axioms ml_kem.wasm32.mlkem768.DecapsulationKey.encapsulation_key.host_eq
+#print axioms ml_kem.wasm32.mlkem1024.EncapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.wasm32.mlkem1024.EncapsulationKey.encapsulate_derand.host_eq
+#print axioms ml_kem.wasm32.mlkem1024.DecapsulationKey.from_seed.host_eq
+#print axioms ml_kem.wasm32.mlkem1024.DecapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.wasm32.mlkem1024.DecapsulationKey.to_bytes.host_eq
+#print axioms ml_kem.wasm32.mlkem1024.DecapsulationKey.decapsulate.host_eq
+#print axioms ml_kem.wasm32.mlkem1024.DecapsulationKey.encapsulation_key.host_eq
+#print axioms ml_kem.wasm32.mlkem768_ek_from_bytes_spec
+#print axioms ml_kem.wasm32.mlkem768_encapsulate_derand_spec
+#print axioms ml_kem.wasm32.mlkem768_dk_from_seed_spec
+#print axioms ml_kem.wasm32.mlkem768_dk_from_bytes_spec
+#print axioms ml_kem.wasm32.mlkem768_to_bytes_spec
+#print axioms ml_kem.wasm32.mlkem768_decapsulate_spec
+#print axioms ml_kem.wasm32.mlkem1024_ek_from_bytes_spec
+#print axioms ml_kem.wasm32.mlkem1024_encapsulate_derand_spec
+#print axioms ml_kem.wasm32.mlkem1024_dk_from_seed_spec
+#print axioms ml_kem.wasm32.mlkem1024_dk_from_bytes_spec
+#print axioms ml_kem.wasm32.mlkem1024_to_bytes_spec
+#print axioms ml_kem.wasm32.mlkem1024_decapsulate_spec
+#print axioms MlKemCrate.External.ct_assign_default_eq
+#print axioms MlKemCrate.External.array_ct_select_eq
+#print axioms MlKemCrate.External.blanket_wipe_eq
+#print axioms MlKemCrate.External.array_wipe_eq

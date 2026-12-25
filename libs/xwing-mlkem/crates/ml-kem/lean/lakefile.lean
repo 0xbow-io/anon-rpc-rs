@@ -15,6 +15,9 @@ require xwing_mlkem_lean from ".." / ".." / ".." / "lean"
 /-- ct-choice's extraction and proofs: the implicit rejection's selection runs on its `Choice`. -/
 require ct_lean from ".." / ".." / ".." / ".." / "ct" / "lean"
 
+/-- ct-wipe's extraction, which `Proofs/External.lean` compares this crate's wipe models with. -/
+require ct_wipe_lean from ".." / ".." / ".." / ".." / "ct" / "crates" / "wipe" / "lean"
+
 /-- sha2-hmac's extraction: `<[T]>::as_chunks`, which every package importing this one shares. -/
 require sha2_hmac_lean from ".." / ".." / ".." / ".." / "sha2" / "crates" / "sha2-hmac" / "lean"
 

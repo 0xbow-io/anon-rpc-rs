@@ -30,6 +30,23 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_choiceTraitsCtSelect.ct_select Array.Inst
   keccak_kmac.sponge.Squeezing.squeeze_block keccak_kmac.x2.SpongeX2.absorb_final
   keccak_kmac.x2.SpongeX2.squeeze_blocks)
 readonly RELATIVE_SOURCES=true
+# The wasm32 extraction, with `simd128` as the browser worker builds it: the same code but for the
+# fused `decompress10` and the plain `opaque` (`src/mlkem/encode.rs`, `src/mlkem/mod.rs`), over
+# keccak-kmac's wasm32 build. It shares every type with the host, and
+# MlKemCrate/Proofs/Wasm32.lean proves each function equal to the host's with sha2-hmac's `carry`.
+readonly EXTRACTIONS=(Wasm32)
+readonly Wasm32_TARGET=wasm32-unknown-unknown
+readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
+readonly Wasm32_NAMESPACE=ml_kem.wasm32
+readonly Wasm32_START_FROM=(crate::mlkem crate::mlkem768 crate::mlkem1024)
+readonly Wasm32_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly Wasm32_HOST_TYPES=(ct_choice.traits.CtSelect ct_wipe.wipe.Wipe ct_wipe.wipe.Plain
+  mlkem.poly.Poly mlkem.Error mlkem.SharedSecret mlkem.EncapsulationKey mlkem.Wrapper
+  mlkem.DecapsulationKey mlkem1024.EncapsulationKey mlkem1024.DecapsulationKey
+  mlkem768.EncapsulationKey mlkem768.DecapsulationKey)
+readonly Wasm32_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
+# The plain `opaque` calls no `barrier::hide`.
+readonly Wasm32_EXTERNAL_FUNS=($(printf '%s\n' "${EXTERNAL_FUNS[@]}" | grep -vx ct_choice.barrier.hide))
 
 # tls-client-floor's package imports this extraction with others that declare an `Error`.
 extraction_extra() {

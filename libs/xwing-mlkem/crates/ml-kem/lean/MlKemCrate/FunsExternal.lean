@@ -9,6 +9,8 @@ extraction needs any other.
   argument, and `Ct.FunsExternal` defines it.
 - ct-wipe's `Wipe` writes `T::default()` over a `Plain` value (`src/wipe.rs`) and over each element
   of an array.
+- `Proofs/External.lean` proves the ct-choice and ct-wipe definitions here equal to those crates'
+  extractions (`Ct.Funs`, `CtWipe.Funs`) under the premises their proofs take.
 - keccak-kmac's hashes and sponges come from its extraction (`KeccakKmac.Funs`). `Domain::SHAKE`
   and `SHAKE128_RATE` are constants that keccak-kmac's extraction evaluates and this one reads as
   computations, so they are wrapped in `ok`.
@@ -68,9 +70,14 @@ end ml_kem
 
 /-! ### ct-wipe -/
 
+namespace ml_kem
+
+/-- In this crate's namespace, as ct-wipe's extraction declares the same name. -/
 def ct_wipe.wipe.Wipe.Blanket.wipe {T : Type _} (PlainInst : ml_kem.ct_wipe.wipe.Plain T)
     (_ : T) : Result T :=
   PlainInst.coredefaultDefaultInst.default
+
+end ml_kem
 
 @[rust_fun "ct_wipe::wipe::{ct_wipe::wipe::Wipe<[@T; @N]>}::wipe"]
 def Array.Insts.Ct_wipeWipeWipe.wipe {T : Type _} {N : Std.Usize}
