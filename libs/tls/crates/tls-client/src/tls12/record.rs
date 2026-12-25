@@ -186,9 +186,10 @@ impl<K: RecordKey> Protection12<K> {
                 Bound::Sequence,
             ));
         };
-        let Some(body) = rec.get_mut(HEADER_LEN..) else {
+        if rec.len() < HEADER_LEN {
             return Err(mac());
-        };
+        }
+        let (_, body) = rec.split_at_mut(HEADER_LEN);
         let (explicit, sealed) = body.split_at_mut(ex);
         let nonce = self.opening_nonce(seq, explicit);
         let aad = additional_data(seq, h.content_type, h.version, plain_len);

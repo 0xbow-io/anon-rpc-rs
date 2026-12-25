@@ -21099,7 +21099,7 @@ def tls12.record.mac : Result error.Error := do
     error.Reason.RecordMac)
 
 /-- [tls_client::tls12::record::{tls_client::tls12::record::Protection12<K>}::open]:
-    Source: 'src/tls12/record.rs', lines 159:4-199:5
+    Source: 'src/tls12/record.rs', lines 159:4-200:5
     Visibility: public -/
 def tls12.record.Protection12.open
   {K : Type _} (providerRecordKeyInst : provider.RecordKey K)
@@ -21147,17 +21147,15 @@ def tls12.record.Protection12.open
               error.AlertDescription.BadRecordMac error.Bound.Sequence), self1,
               rec)
           | some seq =>
-            let (o2, get_mut_back) ←
-              core.slice.Slice.get_mut
-                (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) rec
-                { start := record.HEADER_LEN }
-            match o2 with
-            | none =>
+            let i6 := Slice.len rec
+            if i6 < record.HEADER_LEN
+            then
               let e ← tls12.record.mac
-              let rec1 := get_mut_back none
-              ok (core.result.Result.Err e, self1, rec1)
-            | some body =>
-              let ((explicit, sealed), split_at_mut_back) ←
+              ok (core.result.Result.Err e, self1, rec)
+            else
+              let ((s, body), split_at_mut_back) ←
+                core.slice.Slice.split_at_mut rec record.HEADER_LEN
+              let ((explicit, sealed), split_at_mut_back1) ←
                 core.slice.Slice.split_at_mut body ex
               let nonce ←
                 tls12.record.Protection12.opening_nonce providerRecordKeyInst
@@ -21165,21 +21163,21 @@ def tls12.record.Protection12.open
               let aad ←
                 tls12.record.additional_data seq h.content_type h.version
                   plain_len
-              let s ← lift (Array.to_slice aad)
+              let s1 ← lift (Array.to_slice aad)
               let (r, sealed1) ←
-                providerRecordKeyInst.«open» self1.key nonce s sealed
+                providerRecordKeyInst.«open» self1.key nonce s1 sealed
               let b ← core.result.Result.is_err r
               if b
               then
                 let e ← tls12.record.mac
-                let body1 := split_at_mut_back (explicit, sealed1)
-                let rec1 := get_mut_back (some body1)
+                let body1 := split_at_mut_back1 (explicit, sealed1)
+                let rec1 := split_at_mut_back (s, body1)
                 ok (core.result.Result.Err e, self1, rec1)
               else
-                let i6 ← record.HEADER_LEN + ex
-                let body1 := split_at_mut_back (explicit, sealed1)
-                let rec1 := get_mut_back (some body1)
-                ok (core.result.Result.Ok (t, i6, plain_len), self1, rec1)
+                let i7 ← record.HEADER_LEN + ex
+                let body1 := split_at_mut_back1 (explicit, sealed1)
+                let rec1 := split_at_mut_back (s, body1)
+                ok (core.result.Result.Ok (t, i7, plain_len), self1, rec1)
 
 /-- [tls_client::tls12::connection::{tls_client::tls12::connection::Connection12<P, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::open]:
     Source: 'src/tls12/connection.rs', lines 374:4-385:5 -/
