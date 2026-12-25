@@ -216,6 +216,37 @@ fn four_signatures_are_too_few() {
 }
 
 #[test]
+fn line_before_the_first_signature_is_signed() {
+    for fixture in &FIXTURES {
+        let consensus_text = fixture.consensus();
+        let certs_text = fixture.certs();
+        let certs = verified_certs(fixture, &certs_text);
+        let first = consensus_text.find("\ndirectory-signature ").unwrap() + 1;
+        for line in [
+            "r added\n",
+            "dir-source added\n",
+            "directory-footer\n",
+            "added\n",
+        ] {
+            let mut changed = consensus_text.clone();
+            changed.insert_str(first, line);
+            let Ok(consensus) = Consensus::parse(&changed) else {
+                continue;
+            };
+            assert_eq!(
+                consensus.verify(&certs, fixture.valid_after_s),
+                Err(VerifyError::InsufficientSignatures {
+                    valid: 0,
+                    needed: SIGNATURES_NEEDED
+                }),
+                "{} {line:?}",
+                fixture.name
+            );
+        }
+    }
+}
+
+#[test]
 fn every_microdescriptor_matches_a_consensus_digest() {
     for fixture in &FIXTURES {
         microdescriptors_match(fixture);

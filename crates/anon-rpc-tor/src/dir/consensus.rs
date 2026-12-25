@@ -503,6 +503,7 @@ fn parse_document<'a>(lexer: &mut Lexer<'a>) -> Result<Consensus<'a>, ParseError
     let (authorities, superseded_authorities) = authority_section(lexer)?;
     let relays = routers(lexer)?;
     let bandwidth_weights = footer(lexer)?;
+    section(lexer, &mut BeforeSignatures)?;
     let signed = lexer.text_since(start);
     let signatures = signatures(lexer)?;
     header.finish(Body {
@@ -1200,6 +1201,18 @@ fn footer<'a>(lexer: &mut Lexer<'a>) -> Result<Params<'a>, ParseError> {
         return Err(ParseError::RepeatedItem("directory-footer"));
     }
     Ok(or_default(items.weights))
+}
+
+struct BeforeSignatures;
+
+impl<'a> Section<'a> for BeforeSignatures {
+    fn stops_at(&self, keyword: &str) -> bool {
+        matches!(keyword, INTRO | SIGNATURE)
+    }
+
+    fn item(&mut self, _: Item<'a>) -> Result<(), ParseError> {
+        Ok(())
+    }
 }
 
 struct Signatures<'a> {
