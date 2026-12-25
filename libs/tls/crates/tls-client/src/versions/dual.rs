@@ -19,7 +19,7 @@ use crate::inbox::{
 use crate::messages::{self, KeyShareEntry, TLS12, TLS13};
 use crate::prf::PrfProvider;
 use crate::provider::Provider;
-use crate::record::ContentType;
+use crate::record::{ContentType, HEADER_LEN};
 use crate::schedule;
 use crate::suite::CipherSuite;
 use crate::tls12::CipherSuite12;
@@ -301,6 +301,9 @@ fn retried<P: Provider, V: Authenticator<P>>(
         let second = encode(env, &mut offer, entries, suites, req.cookie)?;
         (second, h.drawn.shares)
     };
+    if conn_resume::room(out) < CCS_RECORD.len() + HEADER_LEN + second.len() {
+        return Err(Error::BufferFull);
+    }
     running.update(&second);
     out.extend_from_slice(&CCS_RECORD);
     push_record(out, ContentType::Handshake, TLS12, &second)?;

@@ -5183,7 +5183,7 @@ def handshake.State.start
           | core.ops.control_flow.ControlFlow.Continue _ =>
             ok (core.result.Result.Ok (handshake.State.WaitServerHello
               {
-                prior := (handshake.Prior.First client_hello shares_at),
+                prior := (handshake.Prior.First client_hello (some shares_at)),
                 shares := val2,
                 offer := val3
               }), io1)
@@ -7277,7 +7277,7 @@ def schedule.master_secret
   schedule.extract providerProviderInst p alg s s1
 
 /-- [tls_client::handshake::application_secrets]:
-    Source: 'src/handshake.rs', lines 820:0-845:1 -/
+    Source: 'src/handshake.rs', lines 833:0-858:1 -/
 def handshake.application_secrets
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -7330,7 +7330,7 @@ def handshake.application_secrets
     }
 
 /-- [tls_client::handshake::EMPTY_CERTIFICATE]
-    Source: 'src/handshake.rs', lines 776:0-776:74 -/
+    Source: 'src/handshake.rs', lines 789:0-789:74 -/
 @[global_simps, irreducible]
 def handshake.EMPTY_CERTIFICATE : Array Std.U8 8#usize :=
   Array.make 8#usize [
@@ -7594,7 +7594,7 @@ def connection.Io.install_read
   ok { self with read := (some p) }
 
 /-- [tls_client::handshake::finished]:
-    Source: 'src/handshake.rs', lines 783:0-818:1 -/
+    Source: 'src/handshake.rs', lines 796:0-831:1 -/
 def handshake.finished
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -8029,7 +8029,7 @@ def messages.Chain.new
   ok { body, spans }
 
 /-- [tls_client::handshake::certificate_verify]:
-    Source: 'src/handshake.rs', lines 753:0-774:1 -/
+    Source: 'src/handshake.rs', lines 766:0-787:1 -/
 def handshake.certificate_verify
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -8913,7 +8913,7 @@ def handshake.OfferData.offer
     }
 
 /-- [tls_client::handshake::certificate]:
-    Source: 'src/handshake.rs', lines 722:0-746:1 -/
+    Source: 'src/handshake.rs', lines 735:0-759:1 -/
 def handshake.certificate
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -8998,7 +8998,7 @@ def messages.decode_certificate_request
       messages.CertificateRequest (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::handshake::certificate_request]:
-    Source: 'src/handshake.rs', lines 697:0-715:1 -/
+    Source: 'src/handshake.rs', lines 710:0-728:1 -/
 def handshake.certificate_request
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -9069,7 +9069,7 @@ def messages.decode_encrypted_extensions
       messages.Extensions (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::handshake::position]: loop body 0:
-    Source: 'src/handshake.rs', lines 686:4-688:5 -/
+    Source: 'src/handshake.rs', lines 699:4-701:5 -/
 @[rust_loop_body]
 def handshake.position_loop.body
   {T : Type _} (coreconvertAsRefTSliceU8Inst : core.convert.AsRef T (Slice
@@ -9091,7 +9091,7 @@ def handshake.position_loop.body
   else ok (done i)
 
 /-- [tls_client::handshake::position]: loop 0:
-    Source: 'src/handshake.rs', lines 686:4-688:5 -/
+    Source: 'src/handshake.rs', lines 699:4-701:5 -/
 @[rust_loop]
 def handshake.position_loop
   {T : Type _} (coreconvertAsRefTSliceU8Inst : core.convert.AsRef T (Slice
@@ -9104,7 +9104,7 @@ def handshake.position_loop
     i
 
 /-- [tls_client::handshake::position]:
-    Source: 'src/handshake.rs', lines 683:0-690:1 -/
+    Source: 'src/handshake.rs', lines 696:0-703:1 -/
 def handshake.position
   {T : Type _} (coreconvertAsRefTSliceU8Inst : core.convert.AsRef T (Slice
   Std.U8)) (list : Slice T) («name» : Slice Std.U8) :
@@ -9118,7 +9118,7 @@ def handshake.position
   else ok none
 
 /-- [tls_client::handshake::encrypted_extensions]:
-    Source: 'src/handshake.rs', lines 662:0-677:1 -/
+    Source: 'src/handshake.rs', lines 675:0-690:1 -/
 def handshake.encrypted_extensions
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -9374,67 +9374,103 @@ def transcript.after_retry
     providerProviderInst.TranscriptHashInst.update hash2 hello_retry_request
   ok { hash := hash3, alg }
 
+/-- [tls_client::group::MAX_CLIENT_SHARE]
+    Source: 'src/group.rs', lines 4:0-4:46
+    Visibility: public -/
+@[global_simps, irreducible]
+def group.MAX_CLIENT_SHARE : Result Std.Usize := 97#usize + 1568#usize
+
 /-- [tls_client::handshake::copy_publics]: loop body 0:
-    Source: 'src/handshake.rs', lines 648:4-654:5 -/
+    Source: 'src/handshake.rs', lines 655:4-667:5 -/
 @[rust_loop_body]
 def handshake.copy_publics_loop.body
   (client_hello : Slice Std.U8) (offer : handshake.OfferData)
-  (publics : handshake.Publics) («at» : Std.Usize) (i : Std.Usize) :
-  Result (ControlFlow (handshake.Publics × Std.Usize × Std.Usize)
+  (publics : handshake.Publics) («at» : Std.Usize) (i : Std.Usize)
+  (fits : Bool) :
+  Result (ControlFlow (handshake.Publics × Std.Usize × Std.Usize × Bool)
     handshake.Publics)
   := do
-  if i < offer.n_shares
+  if fits
   then
-    let i1 ← «at» + 2#usize
-    let i2 ← Slice.index_usize client_hello i1
-    let i3 ← lift (core.convert.num.FromUsizeU8.from i2)
-    let i4 ← i3 <<< 8#i32
-    let i5 ← «at» + 3#usize
-    let i6 ← Slice.index_usize client_hello i5
-    let i7 ← lift (core.convert.num.FromUsizeU8.from i6)
-    let n ← lift (i4 ||| i7)
-    let (a, index_mut_back) ← Array.index_mut_usize publics.bytes i
-    let (s, index_mut_back1) ←
-      core.array.Array.index_mut (core.ops.index.IndexMutSlice
-        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) a
-        { «end» := n }
-    let i8 ← «at» + 4#usize
-    let i9 ← i8 + n
-    let s1 ←
-      core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice
-        Std.U8) client_hello { start := i8, «end» := i9 }
-    let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
-    let a1 ← Array.update publics.lens i n
-    let i10 ← 4#usize + n
-    let at1 ← «at» + i10
-    let i11 ← i + 1#usize
-    let a2 := index_mut_back1 s2
-    let a3 := index_mut_back a2
-    ok (cont ({ bytes := a3, lens := a1 }, at1, i11))
+    if i < offer.n_shares
+    then
+      let fits1 ←
+        if i < group.MAX_KEY_SHARES
+        then
+          do
+          let i1 ← «at» + 4#usize
+          let i2 := Slice.len client_hello
+          ok (i1 <= i2)
+        else ok false
+      if fits1
+      then
+        let i1 ← «at» + 2#usize
+        let i2 ← Slice.index_usize client_hello i1
+        let i3 ← lift (core.convert.num.FromUsizeU8.from i2)
+        let i4 ← i3 <<< 8#i32
+        let i5 ← «at» + 3#usize
+        let i6 ← Slice.index_usize client_hello i5
+        let i7 ← lift (core.convert.num.FromUsizeU8.from i6)
+        let n ← lift (i4 ||| i7)
+        let i8 ← group.MAX_CLIENT_SHARE
+        let fits2 ←
+          if n <= i8
+          then
+            do
+            let i9 ← «at» + 4#usize
+            let i10 ← i9 + n
+            let i11 := Slice.len client_hello
+            ok (i10 <= i11)
+          else ok false
+        if fits2
+        then
+          let (a, index_mut_back) ← Array.index_mut_usize publics.bytes i
+          let (s, index_mut_back1) ←
+            core.array.Array.index_mut (core.ops.index.IndexMutSlice
+              (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) a
+              { «end» := n }
+          let i9 ← «at» + 4#usize
+          let i10 ← i9 + n
+          let s1 ←
+            core.slice.index.Slice.index
+              (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) client_hello
+              { start := i9, «end» := i10 }
+          let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
+          let a1 ← Array.update publics.lens i n
+          let i11 ← 4#usize + n
+          let at1 ← «at» + i11
+          let i12 ← i + 1#usize
+          let a2 := index_mut_back1 s2
+          let a3 := index_mut_back a2
+          ok (cont ({ bytes := a3, lens := a1 }, at1, i12, fits2))
+        else ok (cont (publics, «at», i, fits2))
+      else ok (cont (publics, «at», i, fits1))
+    else ok (done publics)
   else ok (done publics)
 
 /-- [tls_client::handshake::copy_publics]: loop 0:
-    Source: 'src/handshake.rs', lines 648:4-654:5 -/
+    Source: 'src/handshake.rs', lines 655:4-667:5 -/
 @[rust_loop]
 def handshake.copy_publics_loop
   (client_hello : Slice Std.U8) (offer : handshake.OfferData)
-  (publics : handshake.Publics) («at» : Std.Usize) (i : Std.Usize) :
+  (publics : handshake.Publics) («at» : Std.Usize) (i : Std.Usize)
+  (fits : Bool) :
   Result handshake.Publics
   := do
   loop
-    (fun (publics1, at1, i1) => handshake.copy_publics_loop.body client_hello
-      offer publics1 at1 i1)
-    (publics, «at», i)
+    (fun (publics1, at1, i1, fits1) => handshake.copy_publics_loop.body
+      client_hello offer publics1 at1 i1 fits1)
+    (publics, «at», i, fits)
 
 /-- [tls_client::handshake::copy_publics]:
-    Source: 'src/handshake.rs', lines 644:0-655:1 -/
+    Source: 'src/handshake.rs', lines 650:0-668:1 -/
 @[reducible]
 def handshake.copy_publics
   (client_hello : Slice Std.U8) (shares_at : Std.Usize)
   (offer : handshake.OfferData) (publics : handshake.Publics) :
   Result handshake.Publics
   := do
-  handshake.copy_publics_loop client_hello offer publics shares_at 0#usize
+  handshake.copy_publics_loop client_hello offer publics shares_at 0#usize true
 
 /-- [tls_client::group::{tls_client::group::NamedGroup}::from_code]: loop body 0:
     Source: 'src/group.rs', lines 111:8-118:5
@@ -9475,7 +9511,7 @@ def group.NamedGroup.from_code
   group.NamedGroup.from_code_loop c 0#usize
 
 /-- [tls_client::handshake::hello_retry_request]:
-    Source: 'src/handshake.rs', lines 587:0-638:1 -/
+    Source: 'src/handshake.rs', lines 587:0-644:1 -/
 def handshake.hello_retry_request
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -9494,159 +9530,84 @@ def handshake.hello_retry_request
   := do
   match s.prior with
   | handshake.Prior.First client_hello shares_at =>
-    let o ← handshake.OfferData.offer s.offer
-    let r ← checks.check_hello_retry_request o hrr
-    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-    match cf with
-    | core.ops.control_flow.ControlFlow.Continue rr =>
-      let o1 ← suite.CipherSuite.from_code rr.cipher_suite
-      match o1 with
-      | none =>
-        let e ← error.Error.illegal error.Reason.CipherSuite
-        ok (core.result.Result.Err e, io)
-      | some cipher_suite =>
-        let ha ← suite.CipherSuite.hash cipher_suite
-        let s1 := alloc.vec.Vec.deref client_hello
-        let running ←
-          transcript.after_retry providerProviderInst env.p ha s1 msg
-        match rr.group with
+    match shares_at with
+    | none =>
+      ok (core.result.Result.Err (error.Error.Local
+        error.AlertDescription.UnexpectedMessage
+        error.Reason.UnexpectedMessage), io)
+    | some shares_at1 =>
+      let o ← handshake.OfferData.offer s.offer
+      let r ← checks.check_hello_retry_request o hrr
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue rr =>
+        let o1 ← suite.CipherSuite.from_code rr.cipher_suite
+        match o1 with
         | none =>
-          let s2 := alloc.vec.Vec.deref client_hello
-          let publics ←
-            handshake.copy_publics s2 shares_at s.offer handshake.Publics.NONE
-          let (r1, next) ←
-            handshake.encode_hello providerProviderInst verifyAuthenticatorInst
-              env s.offer publics rr.cookie
-          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-          match cf1 with
-          | core.ops.control_flow.ControlFlow.Continue val =>
-            let (ch2, _) := val
-            let s3 := alloc.vec.Vec.deref ch2
-            let running1 ←
-              transcript.Transcript.update
-                providerProviderInst.TranscriptHashInst running s3
-            let (r2, io1) ←
-              connection.Io.send_change_cipher_spec providerProviderInst io
-            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-            match cf2 with
-            | core.ops.control_flow.ControlFlow.Continue _ =>
-              let s4 := alloc.vec.Vec.deref ch2
-              let (r3, io2) ←
-                connection.Io.send_plaintext_handshake providerProviderInst io1
-                  s4 messages.TLS12
-              let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-              match cf3 with
-              | core.ops.control_flow.ControlFlow.Continue _ =>
-                ok (core.result.Result.Ok (handshake.State.WaitServerHello
-                  {
-                    s
-                      with
-                      prior :=
-                        (handshake.Prior.Retried
-                          running1
-                          {
-                            cipher_suite := rr.cipher_suite,
-                            version := rr.version,
-                            group := none
-                          }),
-                      offer := next
-                  }), io2)
-              | core.ops.control_flow.ControlFlow.Break residual =>
-                let r4 ←
-                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    (handshake.State P Clause0_Hash Clause0_RecordKey
-                    Clause0_Ecdh Clause0_Kem) (core.convert.FromSame
-                    error.Error) residual
-                ok (r4, io2)
-            | core.ops.control_flow.ControlFlow.Break residual =>
-              let r3 ←
-                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                  (handshake.State P Clause0_Hash Clause0_RecordKey
-                  Clause0_Ecdh Clause0_Kem) (core.convert.FromSame error.Error)
-                  residual
-              ok (r3, io1)
-          | core.ops.control_flow.ControlFlow.Break residual =>
-            let r2 ←
-              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                (handshake.State P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
-                Clause0_Kem) (core.convert.FromSame error.Error) residual
-            ok (r2, io)
-        | some code =>
-          let o2 ← group.NamedGroup.from_code code
-          match o2 with
+          let e ← error.Error.illegal error.Reason.CipherSuite
+          ok (core.result.Result.Err e, io)
+        | some cipher_suite =>
+          let ha ← suite.CipherSuite.hash cipher_suite
+          let s1 := alloc.vec.Vec.deref client_hello
+          let running ←
+            transcript.after_retry providerProviderInst env.p ha s1 msg
+          match rr.group with
           | none =>
-            let e ← error.Error.illegal error.Reason.RetryGroup
-            ok (core.result.Result.Err e, io)
-          | some g =>
-            let (_, index_mut_back) ←
-              Array.index_mut_usize s.offer.share_groups 0#usize
-            let a := Array.repeat 3#usize g
-            let (r1, publics) ←
-              handshake.generate_shares providerProviderInst env.p a 1#usize
+            let s2 := alloc.vec.Vec.deref client_hello
+            let publics ←
+              handshake.copy_publics s2 shares_at1 s.offer
                 handshake.Publics.NONE
+            let (r1, next) ←
+              handshake.encode_hello providerProviderInst
+                verifyAuthenticatorInst env s.offer publics rr.cookie
             let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
             match cf1 with
             | core.ops.control_flow.ControlFlow.Continue val =>
-              let a1 := index_mut_back code
-              let (r2, next) ←
-                handshake.encode_hello providerProviderInst
-                  verifyAuthenticatorInst env
-                  { s.offer with share_groups := a1, n_shares := 1#usize }
-                  publics rr.cookie
+              let (ch2, _) := val
+              let s3 := alloc.vec.Vec.deref ch2
+              let running1 ←
+                transcript.Transcript.update
+                  providerProviderInst.TranscriptHashInst running s3
+              let (r2, io1) ←
+                connection.Io.send_change_cipher_spec providerProviderInst io
               let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
               match cf2 with
-              | core.ops.control_flow.ControlFlow.Continue val1 =>
-                let (ch2, _) := val1
-                let s2 := alloc.vec.Vec.deref ch2
-                let running1 ←
-                  transcript.Transcript.update
-                    providerProviderInst.TranscriptHashInst running s2
-                let (r3, io1) ←
-                  connection.Io.send_change_cipher_spec providerProviderInst io
+              | core.ops.control_flow.ControlFlow.Continue _ =>
+                let s4 := alloc.vec.Vec.deref ch2
+                let (r3, io2) ←
+                  connection.Io.send_plaintext_handshake providerProviderInst
+                    io1 s4 messages.TLS12
                 let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
                 match cf3 with
                 | core.ops.control_flow.ControlFlow.Continue _ =>
-                  let s3 := alloc.vec.Vec.deref ch2
-                  let (r4, io2) ←
-                    connection.Io.send_plaintext_handshake providerProviderInst
-                      io1 s3 messages.TLS12
-                  let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
-                  match cf4 with
-                  | core.ops.control_flow.ControlFlow.Continue _ =>
-                    ok (core.result.Result.Ok (handshake.State.WaitServerHello
-                      {
+                  ok (core.result.Result.Ok (handshake.State.WaitServerHello
+                    {
+                      s
+                        with
                         prior :=
                           (handshake.Prior.Retried
                             running1
                             {
                               cipher_suite := rr.cipher_suite,
                               version := rr.version,
-                              group := rr.group
+                              group := none
                             }),
-                        shares := val,
                         offer := next
-                      }), io2)
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    let r5 ←
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        (handshake.State P Clause0_Hash Clause0_RecordKey
-                        Clause0_Ecdh Clause0_Kem) (core.convert.FromSame
-                        error.Error) residual
-                    ok (r5, io2)
+                    }), io2)
                 | core.ops.control_flow.ControlFlow.Break residual =>
                   let r4 ←
                     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                       (handshake.State P Clause0_Hash Clause0_RecordKey
                       Clause0_Ecdh Clause0_Kem) (core.convert.FromSame
                       error.Error) residual
-                  ok (r4, io1)
+                  ok (r4, io2)
               | core.ops.control_flow.ControlFlow.Break residual =>
                 let r3 ←
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                     (handshake.State P Clause0_Hash Clause0_RecordKey
                     Clause0_Ecdh Clause0_Kem) (core.convert.FromSame
                     error.Error) residual
-                ok (r3, io)
+                ok (r3, io1)
             | core.ops.control_flow.ControlFlow.Break residual =>
               let r2 ←
                 core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -9654,12 +9615,97 @@ def handshake.hello_retry_request
                   Clause0_Ecdh Clause0_Kem) (core.convert.FromSame error.Error)
                   residual
               ok (r2, io)
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      let r1 ←
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          (handshake.State P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
-          Clause0_Kem) (core.convert.FromSame error.Error) residual
-      ok (r1, io)
+          | some code =>
+            let o2 ← group.NamedGroup.from_code code
+            match o2 with
+            | none =>
+              let e ← error.Error.illegal error.Reason.RetryGroup
+              ok (core.result.Result.Err e, io)
+            | some g =>
+              let (_, index_mut_back) ←
+                Array.index_mut_usize s.offer.share_groups 0#usize
+              let a := Array.repeat 3#usize g
+              let (r1, publics) ←
+                handshake.generate_shares providerProviderInst env.p a 1#usize
+                  handshake.Publics.NONE
+              let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+              match cf1 with
+              | core.ops.control_flow.ControlFlow.Continue val =>
+                let a1 := index_mut_back code
+                let (r2, next) ←
+                  handshake.encode_hello providerProviderInst
+                    verifyAuthenticatorInst env
+                    { s.offer with share_groups := a1, n_shares := 1#usize }
+                    publics rr.cookie
+                let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+                match cf2 with
+                | core.ops.control_flow.ControlFlow.Continue val1 =>
+                  let (ch2, _) := val1
+                  let s2 := alloc.vec.Vec.deref ch2
+                  let running1 ←
+                    transcript.Transcript.update
+                      providerProviderInst.TranscriptHashInst running s2
+                  let (r3, io1) ←
+                    connection.Io.send_change_cipher_spec providerProviderInst
+                      io
+                  let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+                  match cf3 with
+                  | core.ops.control_flow.ControlFlow.Continue _ =>
+                    let s3 := alloc.vec.Vec.deref ch2
+                    let (r4, io2) ←
+                      connection.Io.send_plaintext_handshake
+                        providerProviderInst io1 s3 messages.TLS12
+                    let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+                    match cf4 with
+                    | core.ops.control_flow.ControlFlow.Continue _ =>
+                      ok (core.result.Result.Ok
+                        (handshake.State.WaitServerHello
+                        {
+                          prior :=
+                            (handshake.Prior.Retried
+                              running1
+                              {
+                                cipher_suite := rr.cipher_suite,
+                                version := rr.version,
+                                group := rr.group
+                              }),
+                          shares := val,
+                          offer := next
+                        }), io2)
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r5 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          (handshake.State P Clause0_Hash Clause0_RecordKey
+                          Clause0_Ecdh Clause0_Kem) (core.convert.FromSame
+                          error.Error) residual
+                      ok (r5, io2)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r4 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        (handshake.State P Clause0_Hash Clause0_RecordKey
+                        Clause0_Ecdh Clause0_Kem) (core.convert.FromSame
+                        error.Error) residual
+                    ok (r4, io1)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r3 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      (handshake.State P Clause0_Hash Clause0_RecordKey
+                      Clause0_Ecdh Clause0_Kem) (core.convert.FromSame
+                      error.Error) residual
+                  ok (r3, io)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r2 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    (handshake.State P Clause0_Hash Clause0_RecordKey
+                    Clause0_Ecdh Clause0_Kem) (core.convert.FromSame
+                    error.Error) residual
+                ok (r2, io)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (handshake.State P Clause0_Hash Clause0_RecordKey Clause0_Ecdh
+            Clause0_Kem) (core.convert.FromSame error.Error) residual
+        ok (r1, io)
   | handshake.Prior.Retried _ _ =>
     ok (core.result.Result.Err (error.Error.Local
       error.AlertDescription.UnexpectedMessage error.Reason.SecondRetry), io)
@@ -12354,8 +12400,15 @@ def codec.copy_prefix
   let to3 := split_at_mut_back (to2, s)
   ok (n, to3)
 
+/-- [tls_client::connection::resume::room]:
+    Source: 'src/connection/resume.rs', lines 13:0-15:1 -/
+def connection.resume.room (out : Slice Std.U8) : Result Std.Usize := do
+  let i := Slice.len out
+  let i1 ← connection.OUT_CAPACITY
+  ok (core.num.Usize.saturating_sub i1 i)
+
 /-- [tls_client::connection::resume::connection]:
-    Source: 'src/connection/resume.rs', lines 13:0-31:1 -/
+    Source: 'src/connection/resume.rs', lines 17:0-35:1 -/
 def connection.resume.connection
   {P : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey : Type _}
   {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} (providerProviderInst :
@@ -12392,12 +12445,6 @@ impl_def error.AlertDescription.Insts.CoreCmpPartialEqAlertDescription :
   ne := core.cmp.PartialEq.ne.trait_default
     error.AlertDescription.Insts.CoreCmpPartialEqAlertDescription
 }
-
-/-- [tls_client::group::MAX_CLIENT_SHARE]
-    Source: 'src/group.rs', lines 4:0-4:46
-    Visibility: public -/
-@[global_simps, irreducible]
-def group.MAX_CLIENT_SHARE : Result Std.Usize := 97#usize + 1568#usize
 
 /-- [tls_client::group::MAX_SHARED_SECRET]
     Source: 'src/group.rs', lines 5:0-5:45
@@ -12731,7 +12778,7 @@ def handshake.resume.first
     Clause0_Kem)
   := do
   ok (handshake.State.WaitServerHello
-    { prior := (handshake.Prior.First client_hello 0#usize), shares, offer })
+    { prior := (handshake.Prior.First client_hello none), shares, offer })
 
 /-- [tls_client::handshake::resume::retried]:
     Source: 'src/handshake/resume.rs', lines 79:0-97:1 -/
@@ -13039,7 +13086,7 @@ def inbox.MAX_HELLO_INPUT : Result Std.Usize := do
 @[global_simps, irreducible] def inbox.FATAL : Std.U8 := 2#u8
 
 /-- [tls_client::inbox::found]:
-    Source: 'src/inbox.rs', lines 70:0-75:1 -/
+    Source: 'src/inbox.rs', lines 71:0-76:1 -/
 def inbox.found (br : codec.Reader) : Result (Bool × codec.Reader) := do
   let (r, br1) ← codec.Reader.u16 br
   match r with
@@ -13052,7 +13099,7 @@ def inbox.found (br : codec.Reader) : Result (Bool × codec.Reader) := do
   | core.result.Result.Err _ => ok (true, br1)
 
 /-- [tls_client::inbox::peek_version]: loop body 0:
-    Source: 'src/inbox.rs', lines 62:4-66:5 -/
+    Source: 'src/inbox.rs', lines 63:4-67:5 -/
 @[rust_loop_body]
 def inbox.peek_version_loop.body
   (version : inbox.Version) (br : codec.Reader) :
@@ -13072,7 +13119,7 @@ def inbox.peek_version_loop.body
       else ok (cont (inbox.Version.Tls12, br1))
 
 /-- [tls_client::inbox::peek_version]: loop 0:
-    Source: 'src/inbox.rs', lines 62:4-66:5 -/
+    Source: 'src/inbox.rs', lines 63:4-67:5 -/
 @[rust_loop]
 def inbox.peek_version_loop
   (version : inbox.Version) (r : codec.Reader) (br : codec.Reader) :
@@ -13083,7 +13130,7 @@ def inbox.peek_version_loop
     (version, br)
 
 /-- [tls_client::inbox::peek_version]:
-    Source: 'src/inbox.rs', lines 39:0-68:1 -/
+    Source: 'src/inbox.rs', lines 40:0-69:1 -/
 def inbox.peek_version (body : Slice Std.U8) : Result inbox.Version := do
   let r ← codec.Reader.new body
   let (r1, r2) ← codec.Reader.u16 r
@@ -13176,7 +13223,7 @@ def tls12.connection.message_len
           else ok (core.result.Result.Ok (some i7))
 
 /-- [tls_client::inbox::first_message]:
-    Source: 'src/inbox.rs', lines 77:0-82:1 -/
+    Source: 'src/inbox.rs', lines 78:0-83:1 -/
 def inbox.first_message
   (hs : Slice Std.U8) :
   Result (core.result.Result (Option (Slice Std.U8)) error.Error)
@@ -13197,7 +13244,7 @@ def inbox.first_message
       (Option (Slice Std.U8)) (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::inbox::record_wanted]:
-    Source: 'src/inbox.rs', lines 84:0-90:1 -/
+    Source: 'src/inbox.rs', lines 85:0-91:1 -/
 def inbox.record_wanted (rx : Slice Std.U8) : Result Std.Usize := do
   let i := Slice.len rx
   if i < record.HEADER_LEN
@@ -13211,7 +13258,7 @@ def inbox.record_wanted (rx : Slice Std.U8) : Result Std.Usize := do
     i2 - i3
 
 /-- [tls_client::inbox::record_start]: loop body 0:
-    Source: 'src/inbox.rs', lines 95:4-101:5 -/
+    Source: 'src/inbox.rs', lines 96:4-102:5 -/
 @[rust_loop_body]
 def inbox.record_start_loop.body
   (rx : Slice Std.U8) («at» : Std.Usize) :
@@ -13241,7 +13288,7 @@ def inbox.record_start_loop.body
   else ok (done «at»)
 
 /-- [tls_client::inbox::record_start]: loop 0:
-    Source: 'src/inbox.rs', lines 95:4-101:5 -/
+    Source: 'src/inbox.rs', lines 96:4-102:5 -/
 @[rust_loop]
 def inbox.record_start_loop
   (rx : Slice Std.U8) («at» : Std.Usize) : Result Std.Usize := do
@@ -13250,13 +13297,13 @@ def inbox.record_start_loop
     «at»
 
 /-- [tls_client::inbox::record_start]:
-    Source: 'src/inbox.rs', lines 92:0-103:1 -/
+    Source: 'src/inbox.rs', lines 93:0-104:1 -/
 @[reducible]
 def inbox.record_start (rx : Slice Std.U8) : Result Std.Usize := do
   inbox.record_start_loop rx 0#usize
 
 /-- [tls_client::inbox::alert_before_hello]:
-    Source: 'src/inbox.rs', lines 105:0-120:1 -/
+    Source: 'src/inbox.rs', lines 106:0-121:1 -/
 def inbox.alert_before_hello
   (interleaved : Bool) (fragment : Slice Std.U8) :
   Result (core.result.Result inbox.Seen error.Error)
@@ -13367,7 +13414,7 @@ def inbox.alert_before_hello
            ok (core.result.Result.Err e)
 
 /-- [tls_client::inbox::alert_record]:
-    Source: 'src/inbox.rs', lines 122:0-124:1 -/
+    Source: 'src/inbox.rs', lines 123:0-125:1 -/
 def inbox.alert_record
   (level : Std.U8) (a : error.AlertDescription) :
   Result (Array Std.U8 7#usize)
@@ -13377,7 +13424,7 @@ def inbox.alert_record
   ok (Array.make 7#usize [ i, 3#u8, 3#u8, 0#u8, 2#u8, level, i1 ])
 
 /-- [tls_client::inbox::push_record]:
-    Source: 'src/inbox.rs', lines 126:0-146:1 -/
+    Source: 'src/inbox.rs', lines 127:0-147:1 -/
 def inbox.push_record
   (out : alloc.vec.Vec Std.U8) (t : record.ContentType) (version : Std.U16)
   (msg : Slice Std.U8) :
@@ -13402,17 +13449,18 @@ def inbox.push_record
       ok (core.result.Result.Err error.Error.Config, out)
 
 /-- [tls_client::inbox::{tls_client::inbox::Inbox}::new]:
-    Source: 'src/inbox.rs', lines 149:4-155:5 -/
+    Source: 'src/inbox.rs', lines 150:4-157:5 -/
 def inbox.Inbox.new : Result inbox.Inbox := do
   ok
     {
       rx := (alloc.vec.Vec.new Std.U8),
       hs := (alloc.vec.Vec.new Std.U8),
-      ccs := 0#usize
+      ccs := 0#usize,
+      empty := 0#usize
     }
 
 /-- [tls_client::inbox::server_hello]:
-    Source: 'src/inbox.rs', lines 226:0-243:1 -/
+    Source: 'src/inbox.rs', lines 239:0-256:1 -/
 def inbox.server_hello
   (hs : Slice Std.U8) :
   Result (core.result.Result inbox.Seen error.Error)
@@ -13457,7 +13505,7 @@ def inbox.server_hello
       inbox.Seen (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::inbox::{tls_client::inbox::Inbox}::seen]:
-    Source: 'src/inbox.rs', lines 183:4-223:5 -/
+    Source: 'src/inbox.rs', lines 185:4-236:5 -/
 def inbox.Inbox.seen
   (self : inbox.Inbox) («at» : Std.Usize) :
   Result ((core.result.Result inbox.Seen error.Error) × inbox.Inbox)
@@ -13498,42 +13546,104 @@ def inbox.Inbox.seen
           let fragment ←
             core.option.Option.unwrap_or_default
               (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o1
-          if header.content_type = i3
+          let b ← core.slice.Slice.is_empty fragment
+          if b
           then
-            let b ← alloc.vec.Vec.is_empty self.hs
-            let r ← inbox.alert_before_hello (¬ b) fragment
-            ok (r, self)
-          else
-            if header.content_type = i2
+            if header.content_type = i1
             then
-              let b ← alloc.vec.Vec.is_empty self.hs
-              if b
+              let i7 ← self.empty + 1#usize
+              if i7 > connection.MAX_EMPTY_RECORDS
               then
-                let i7 ← self.ccs + 1#usize
-                let b1 ←
-                  Shared0Slice.Insts.CoreCmpPartialEqArray.eq
-                    core.cmp.PartialEqU8 fragment (Array.make 1#usize [ 1#u8 ])
-                let valid ←
-                  if b1
-                  then ok (i7 <= connection.MAX_CHANGE_CIPHER_SPEC)
-                  else ok false
-                if valid
-                then
-                  ok (core.result.Result.Ok inbox.Seen.More,
-                    { self with ccs := i7 })
-                else
-                  ok (core.result.Result.Ok (inbox.Seen.Decide
-                    inbox.Version.Tls13), { self with ccs := i7 })
-              else
-                ok (core.result.Result.Err (error.Error.Local
+                ok (core.result.Result.Err (error.Error.Bound
                   error.AlertDescription.UnexpectedMessage
-                  error.Reason.ChangeCipherSpec), self)
+                  error.Bound.EmptyRecords), { self with empty := i7 })
+              else
+                ok (core.result.Result.Ok inbox.Seen.More,
+                  { self with empty := i7 })
             else
-              let b ← core.slice.Slice.is_empty fragment
-              if b
+              if header.content_type = i3
               then
-                ok (core.result.Result.Ok (inbox.Seen.Decide
-                  inbox.Version.Tls13), self)
+                let b1 ← alloc.vec.Vec.is_empty self.hs
+                let r ← inbox.alert_before_hello (¬ b1) fragment
+                ok (r, { self with empty := 0#usize })
+              else
+                if header.content_type = i2
+                then
+                  let b1 ← alloc.vec.Vec.is_empty self.hs
+                  if b1
+                  then
+                    let i7 ← self.ccs + 1#usize
+                    let b2 ←
+                      Shared0Slice.Insts.CoreCmpPartialEqArray.eq
+                        core.cmp.PartialEqU8 fragment
+                        (Array.make 1#usize [ 1#u8 ])
+                    let valid ←
+                      if b2
+                      then ok (i7 <= connection.MAX_CHANGE_CIPHER_SPEC)
+                      else ok false
+                    if valid
+                    then
+                      ok (core.result.Result.Ok inbox.Seen.More,
+                        { self with ccs := i7, empty := 0#usize })
+                    else
+                      ok (core.result.Result.Ok (inbox.Seen.Decide
+                        inbox.Version.Tls13),
+                        { self with ccs := i7, empty := 0#usize })
+                  else
+                    ok (core.result.Result.Err (error.Error.Local
+                      error.AlertDescription.UnexpectedMessage
+                      error.Reason.ChangeCipherSpec),
+                      { self with empty := 0#usize })
+                else
+                  let i7 := alloc.vec.Vec.len self.hs
+                  let i8 := Slice.len fragment
+                  let i9 ← i7 + i8
+                  let i10 ← messages.MAX_HANDSHAKE_MESSAGE + 4#usize
+                  if i9 > i10
+                  then
+                    ok (core.result.Result.Ok (inbox.Seen.Decide
+                      inbox.Version.Tls13), { self with empty := 0#usize })
+                  else
+                    let v ←
+                      alloc.vec.Vec.extend_from_slice core.clone.CloneU8
+                        self.hs fragment
+                    let s1 := alloc.vec.Vec.deref v
+                    let r ← inbox.server_hello s1
+                    ok (r, { self with hs := v, empty := 0#usize })
+          else
+            if header.content_type = i3
+            then
+              let b1 ← alloc.vec.Vec.is_empty self.hs
+              let r ← inbox.alert_before_hello (¬ b1) fragment
+              ok (r, { self with empty := 0#usize })
+            else
+              if header.content_type = i2
+              then
+                let b1 ← alloc.vec.Vec.is_empty self.hs
+                if b1
+                then
+                  let i7 ← self.ccs + 1#usize
+                  let b2 ←
+                    Shared0Slice.Insts.CoreCmpPartialEqArray.eq
+                      core.cmp.PartialEqU8 fragment
+                      (Array.make 1#usize [ 1#u8 ])
+                  let valid ←
+                    if b2
+                    then ok (i7 <= connection.MAX_CHANGE_CIPHER_SPEC)
+                    else ok false
+                  if valid
+                  then
+                    ok (core.result.Result.Ok inbox.Seen.More,
+                      { self with ccs := i7, empty := 0#usize })
+                  else
+                    ok (core.result.Result.Ok (inbox.Seen.Decide
+                      inbox.Version.Tls13),
+                      { self with ccs := i7, empty := 0#usize })
+                else
+                  ok (core.result.Result.Err (error.Error.Local
+                    error.AlertDescription.UnexpectedMessage
+                    error.Reason.ChangeCipherSpec),
+                    { self with empty := 0#usize })
               else
                 let i7 := alloc.vec.Vec.len self.hs
                 let i8 := Slice.len fragment
@@ -13542,14 +13652,14 @@ def inbox.Inbox.seen
                 if i9 > i10
                 then
                   ok (core.result.Result.Ok (inbox.Seen.Decide
-                    inbox.Version.Tls13), self)
+                    inbox.Version.Tls13), { self with empty := 0#usize })
                 else
                   let v ←
                     alloc.vec.Vec.extend_from_slice core.clone.CloneU8 
                       self.hs fragment
                   let s1 := alloc.vec.Vec.deref v
                   let r ← inbox.server_hello s1
-                  ok (r, { self with hs := v })
+                  ok (r, { self with hs := v, empty := 0#usize })
     else
       if header.content_type = i2
       then
@@ -13571,43 +13681,104 @@ def inbox.Inbox.seen
             let fragment ←
               core.option.Option.unwrap_or_default
                 (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o1
-            if header.content_type = i3
+            let b ← core.slice.Slice.is_empty fragment
+            if b
             then
-              let b ← alloc.vec.Vec.is_empty self.hs
-              let r ← inbox.alert_before_hello (¬ b) fragment
-              ok (r, self)
-            else
-              if header.content_type = i2
+              if header.content_type = i1
               then
-                let b ← alloc.vec.Vec.is_empty self.hs
-                if b
+                let i7 ← self.empty + 1#usize
+                if i7 > connection.MAX_EMPTY_RECORDS
                 then
-                  let i7 ← self.ccs + 1#usize
-                  let b1 ←
-                    Shared0Slice.Insts.CoreCmpPartialEqArray.eq
-                      core.cmp.PartialEqU8 fragment
-                      (Array.make 1#usize [ 1#u8 ])
-                  let valid ←
-                    if b1
-                    then ok (i7 <= connection.MAX_CHANGE_CIPHER_SPEC)
-                    else ok false
-                  if valid
-                  then
-                    ok (core.result.Result.Ok inbox.Seen.More,
-                      { self with ccs := i7 })
-                  else
-                    ok (core.result.Result.Ok (inbox.Seen.Decide
-                      inbox.Version.Tls13), { self with ccs := i7 })
-                else
-                  ok (core.result.Result.Err (error.Error.Local
+                  ok (core.result.Result.Err (error.Error.Bound
                     error.AlertDescription.UnexpectedMessage
-                    error.Reason.ChangeCipherSpec), self)
+                    error.Bound.EmptyRecords), { self with empty := i7 })
+                else
+                  ok (core.result.Result.Ok inbox.Seen.More,
+                    { self with empty := i7 })
               else
-                let b ← core.slice.Slice.is_empty fragment
-                if b
+                if header.content_type = i3
                 then
-                  ok (core.result.Result.Ok (inbox.Seen.Decide
-                    inbox.Version.Tls13), self)
+                  let b1 ← alloc.vec.Vec.is_empty self.hs
+                  let r ← inbox.alert_before_hello (¬ b1) fragment
+                  ok (r, { self with empty := 0#usize })
+                else
+                  if header.content_type = i2
+                  then
+                    let b1 ← alloc.vec.Vec.is_empty self.hs
+                    if b1
+                    then
+                      let i7 ← self.ccs + 1#usize
+                      let b2 ←
+                        Shared0Slice.Insts.CoreCmpPartialEqArray.eq
+                          core.cmp.PartialEqU8 fragment
+                          (Array.make 1#usize [ 1#u8 ])
+                      let valid ←
+                        if b2
+                        then ok (i7 <= connection.MAX_CHANGE_CIPHER_SPEC)
+                        else ok false
+                      if valid
+                      then
+                        ok (core.result.Result.Ok inbox.Seen.More,
+                          { self with ccs := i7, empty := 0#usize })
+                      else
+                        ok (core.result.Result.Ok (inbox.Seen.Decide
+                          inbox.Version.Tls13),
+                          { self with ccs := i7, empty := 0#usize })
+                    else
+                      ok (core.result.Result.Err (error.Error.Local
+                        error.AlertDescription.UnexpectedMessage
+                        error.Reason.ChangeCipherSpec),
+                        { self with empty := 0#usize })
+                  else
+                    let i7 := alloc.vec.Vec.len self.hs
+                    let i8 := Slice.len fragment
+                    let i9 ← i7 + i8
+                    let i10 ← messages.MAX_HANDSHAKE_MESSAGE + 4#usize
+                    if i9 > i10
+                    then
+                      ok (core.result.Result.Ok (inbox.Seen.Decide
+                        inbox.Version.Tls13), { self with empty := 0#usize })
+                    else
+                      let v ←
+                        alloc.vec.Vec.extend_from_slice core.clone.CloneU8
+                          self.hs fragment
+                      let s1 := alloc.vec.Vec.deref v
+                      let r ← inbox.server_hello s1
+                      ok (r, { self with hs := v, empty := 0#usize })
+            else
+              if header.content_type = i3
+              then
+                let b1 ← alloc.vec.Vec.is_empty self.hs
+                let r ← inbox.alert_before_hello (¬ b1) fragment
+                ok (r, { self with empty := 0#usize })
+              else
+                if header.content_type = i2
+                then
+                  let b1 ← alloc.vec.Vec.is_empty self.hs
+                  if b1
+                  then
+                    let i7 ← self.ccs + 1#usize
+                    let b2 ←
+                      Shared0Slice.Insts.CoreCmpPartialEqArray.eq
+                        core.cmp.PartialEqU8 fragment
+                        (Array.make 1#usize [ 1#u8 ])
+                    let valid ←
+                      if b2
+                      then ok (i7 <= connection.MAX_CHANGE_CIPHER_SPEC)
+                      else ok false
+                    if valid
+                    then
+                      ok (core.result.Result.Ok inbox.Seen.More,
+                        { self with ccs := i7, empty := 0#usize })
+                    else
+                      ok (core.result.Result.Ok (inbox.Seen.Decide
+                        inbox.Version.Tls13),
+                        { self with ccs := i7, empty := 0#usize })
+                  else
+                    ok (core.result.Result.Err (error.Error.Local
+                      error.AlertDescription.UnexpectedMessage
+                      error.Reason.ChangeCipherSpec),
+                      { self with empty := 0#usize })
                 else
                   let i7 := alloc.vec.Vec.len self.hs
                   let i8 := Slice.len fragment
@@ -13616,14 +13787,14 @@ def inbox.Inbox.seen
                   if i9 > i10
                   then
                     ok (core.result.Result.Ok (inbox.Seen.Decide
-                      inbox.Version.Tls13), self)
+                      inbox.Version.Tls13), { self with empty := 0#usize })
                   else
                     let v ←
                       alloc.vec.Vec.extend_from_slice core.clone.CloneU8
                         self.hs fragment
                     let s1 := alloc.vec.Vec.deref v
                     let r ← inbox.server_hello s1
-                    ok (r, { self with hs := v })
+                    ok (r, { self with hs := v, empty := 0#usize })
       else
         if header.content_type = i3
         then
@@ -13645,43 +13816,104 @@ def inbox.Inbox.seen
               let fragment ←
                 core.option.Option.unwrap_or_default
                   (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o1
-              if header.content_type = i3
+              let b ← core.slice.Slice.is_empty fragment
+              if b
               then
-                let b ← alloc.vec.Vec.is_empty self.hs
-                let r ← inbox.alert_before_hello (¬ b) fragment
-                ok (r, self)
-              else
-                if header.content_type = i2
+                if header.content_type = i1
                 then
-                  let b ← alloc.vec.Vec.is_empty self.hs
-                  if b
+                  let i7 ← self.empty + 1#usize
+                  if i7 > connection.MAX_EMPTY_RECORDS
                   then
-                    let i7 ← self.ccs + 1#usize
-                    let b1 ←
-                      Shared0Slice.Insts.CoreCmpPartialEqArray.eq
-                        core.cmp.PartialEqU8 fragment
-                        (Array.make 1#usize [ 1#u8 ])
-                    let valid ←
-                      if b1
-                      then ok (i7 <= connection.MAX_CHANGE_CIPHER_SPEC)
-                      else ok false
-                    if valid
-                    then
-                      ok (core.result.Result.Ok inbox.Seen.More,
-                        { self with ccs := i7 })
-                    else
-                      ok (core.result.Result.Ok (inbox.Seen.Decide
-                        inbox.Version.Tls13), { self with ccs := i7 })
-                  else
-                    ok (core.result.Result.Err (error.Error.Local
+                    ok (core.result.Result.Err (error.Error.Bound
                       error.AlertDescription.UnexpectedMessage
-                      error.Reason.ChangeCipherSpec), self)
+                      error.Bound.EmptyRecords), { self with empty := i7 })
+                  else
+                    ok (core.result.Result.Ok inbox.Seen.More,
+                      { self with empty := i7 })
                 else
-                  let b ← core.slice.Slice.is_empty fragment
-                  if b
+                  if header.content_type = i3
                   then
-                    ok (core.result.Result.Ok (inbox.Seen.Decide
-                      inbox.Version.Tls13), self)
+                    let b1 ← alloc.vec.Vec.is_empty self.hs
+                    let r ← inbox.alert_before_hello (¬ b1) fragment
+                    ok (r, { self with empty := 0#usize })
+                  else
+                    if header.content_type = i2
+                    then
+                      let b1 ← alloc.vec.Vec.is_empty self.hs
+                      if b1
+                      then
+                        let i7 ← self.ccs + 1#usize
+                        let b2 ←
+                          Shared0Slice.Insts.CoreCmpPartialEqArray.eq
+                            core.cmp.PartialEqU8 fragment
+                            (Array.make 1#usize [ 1#u8 ])
+                        let valid ←
+                          if b2
+                          then ok (i7 <= connection.MAX_CHANGE_CIPHER_SPEC)
+                          else ok false
+                        if valid
+                        then
+                          ok (core.result.Result.Ok inbox.Seen.More,
+                            { self with ccs := i7, empty := 0#usize })
+                        else
+                          ok (core.result.Result.Ok (inbox.Seen.Decide
+                            inbox.Version.Tls13),
+                            { self with ccs := i7, empty := 0#usize })
+                      else
+                        ok (core.result.Result.Err (error.Error.Local
+                          error.AlertDescription.UnexpectedMessage
+                          error.Reason.ChangeCipherSpec),
+                          { self with empty := 0#usize })
+                    else
+                      let i7 := alloc.vec.Vec.len self.hs
+                      let i8 := Slice.len fragment
+                      let i9 ← i7 + i8
+                      let i10 ← messages.MAX_HANDSHAKE_MESSAGE + 4#usize
+                      if i9 > i10
+                      then
+                        ok (core.result.Result.Ok (inbox.Seen.Decide
+                          inbox.Version.Tls13), { self with empty := 0#usize })
+                      else
+                        let v ←
+                          alloc.vec.Vec.extend_from_slice core.clone.CloneU8
+                            self.hs fragment
+                        let s1 := alloc.vec.Vec.deref v
+                        let r ← inbox.server_hello s1
+                        ok (r, { self with hs := v, empty := 0#usize })
+              else
+                if header.content_type = i3
+                then
+                  let b1 ← alloc.vec.Vec.is_empty self.hs
+                  let r ← inbox.alert_before_hello (¬ b1) fragment
+                  ok (r, { self with empty := 0#usize })
+                else
+                  if header.content_type = i2
+                  then
+                    let b1 ← alloc.vec.Vec.is_empty self.hs
+                    if b1
+                    then
+                      let i7 ← self.ccs + 1#usize
+                      let b2 ←
+                        Shared0Slice.Insts.CoreCmpPartialEqArray.eq
+                          core.cmp.PartialEqU8 fragment
+                          (Array.make 1#usize [ 1#u8 ])
+                      let valid ←
+                        if b2
+                        then ok (i7 <= connection.MAX_CHANGE_CIPHER_SPEC)
+                        else ok false
+                      if valid
+                      then
+                        ok (core.result.Result.Ok inbox.Seen.More,
+                          { self with ccs := i7, empty := 0#usize })
+                      else
+                        ok (core.result.Result.Ok (inbox.Seen.Decide
+                          inbox.Version.Tls13),
+                          { self with ccs := i7, empty := 0#usize })
+                    else
+                      ok (core.result.Result.Err (error.Error.Local
+                        error.AlertDescription.UnexpectedMessage
+                        error.Reason.ChangeCipherSpec),
+                        { self with empty := 0#usize })
                   else
                     let i7 := alloc.vec.Vec.len self.hs
                     let i8 := Slice.len fragment
@@ -13690,30 +13922,30 @@ def inbox.Inbox.seen
                     if i9 > i10
                     then
                       ok (core.result.Result.Ok (inbox.Seen.Decide
-                        inbox.Version.Tls13), self)
+                        inbox.Version.Tls13), { self with empty := 0#usize })
                     else
                       let v ←
                         alloc.vec.Vec.extend_from_slice core.clone.CloneU8
                           self.hs fragment
                       let s1 := alloc.vec.Vec.deref v
                       let r ← inbox.server_hello s1
-                      ok (r, { self with hs := v })
+                      ok (r, { self with hs := v, empty := 0#usize })
         else
           ok (core.result.Result.Ok (inbox.Seen.Decide inbox.Version.Tls13),
             self)
 
 /-- [tls_client::inbox::{tls_client::inbox::Inbox}::take]: loop body 0:
-    Source: 'src/inbox.rs', lines 161:8-181:5 -/
+    Source: 'src/inbox.rs', lines 163:8-183:5 -/
 @[rust_loop_body]
 def inbox.Inbox.take_loop.body
   (data : Slice Std.U8) (v : alloc.vec.Vec Std.U8) (v1 : alloc.vec.Vec Std.U8)
-  (i : Std.Usize) (used : Std.Usize) («at» : Std.Usize) :
+  (i : Std.Usize) (i1 : Std.Usize) (used : Std.Usize) («at» : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec Std.U8) × (alloc.vec.Vec Std.U8) ×
-    Std.Usize × Std.Usize × Std.Usize) (inbox.Taken × Std.Usize ×
-    inbox.Inbox))
+    Std.Usize × Std.Usize × Std.Usize × Std.Usize) (inbox.Taken × Std.Usize
+    × inbox.Inbox))
   := do
-  let i1 := Slice.len data
-  if used < i1
+  let i2 := Slice.len data
+  if used < i2
   then
     let s := alloc.vec.Vec.deref v
     let o ←
@@ -13723,27 +13955,27 @@ def inbox.Inbox.take_loop.body
       core.option.Option.unwrap_or_default
         (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o
     let want ← inbox.record_wanted s1
-    let i2 := Slice.len data
-    let i3 ← i2 - used
-    let n ← lift (core.cmp.impls.OrdUsize.min want i3)
-    let i4 ← used + n
+    let i3 := Slice.len data
+    let i4 ← i3 - used
+    let n ← lift (core.cmp.impls.OrdUsize.min want i4)
+    let i5 ← used + n
     let o1 ←
       core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)
-        data { start := used, «end» := i4 }
+        data { start := used, «end» := i5 }
     let s2 ←
       core.option.Option.unwrap_or_default
         (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o1
     let v2 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 v s2
-    let i5 := alloc.vec.Vec.len v2
-    let i6 ← inbox.MAX_HELLO_INPUT
-    if i5 > i6
+    let i6 := alloc.vec.Vec.len v2
+    let i7 ← inbox.MAX_HELLO_INPUT
+    if i6 > i7
     then
       ok (done (inbox.Taken.Fail (error.Error.Bound
         error.AlertDescription.UnexpectedMessage error.Bound.HandshakeMessage),
-        i4, { rx := v2, hs := v1, ccs := i }))
+        i5, { rx := v2, hs := v1, ccs := i, empty := i1 }))
     else
       let (r, self) ←
-        inbox.Inbox.seen { rx := v2, hs := v1, ccs := i } «at»
+        inbox.Inbox.seen { rx := v2, hs := v1, ccs := i, empty := i1 } «at»
       match r with
       | core.result.Result.Ok s3 =>
         match s3 with
@@ -13756,31 +13988,34 @@ def inbox.Inbox.take_loop.body
           let s5 ←
             core.option.Option.unwrap_or_default
               (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o2
-          let i7 ← inbox.record_wanted s5
-          if i7 = 0#usize
+          let i8 ← inbox.record_wanted s5
+          if i8 = 0#usize
           then
             let at1 := alloc.vec.Vec.len self.rx
-            ok (cont (self.rx, self.hs, self.ccs, i4, at1))
-          else ok (cont (self.rx, self.hs, self.ccs, i4, «at»))
-        | inbox.Seen.Decide v3 => ok (done (inbox.Taken.Decide v3, i4, self))
-      | core.result.Result.Err e => ok (done (inbox.Taken.Fail e, i4, self))
-  else ok (done (inbox.Taken.More, used, { rx := v, hs := v1, ccs := i }))
+            ok (cont (self.rx, self.hs, self.ccs, self.empty, i5, at1))
+          else ok (cont (self.rx, self.hs, self.ccs, self.empty, i5, «at»))
+        | inbox.Seen.Decide v3 => ok (done (inbox.Taken.Decide v3, i5, self))
+      | core.result.Result.Err e => ok (done (inbox.Taken.Fail e, i5, self))
+  else
+    ok (done (inbox.Taken.More, used,
+      { rx := v, hs := v1, ccs := i, empty := i1 }))
 
 /-- [tls_client::inbox::{tls_client::inbox::Inbox}::take]: loop 0:
-    Source: 'src/inbox.rs', lines 161:8-181:5 -/
+    Source: 'src/inbox.rs', lines 163:8-183:5 -/
 @[rust_loop]
 def inbox.Inbox.take_loop
   (v : alloc.vec.Vec Std.U8) (v1 : alloc.vec.Vec Std.U8) (i : Std.Usize)
-  (data : Slice Std.U8) (used : Std.Usize) («at» : Std.Usize) :
+  (i1 : Std.Usize) (data : Slice Std.U8) (used : Std.Usize)
+  («at» : Std.Usize) :
   Result (inbox.Taken × Std.Usize × inbox.Inbox)
   := do
   loop
-    (fun (v2, v3, i1, used1, at1) => inbox.Inbox.take_loop.body data v2 v3 i1
-      used1 at1)
-    (v, v1, i, used, «at»)
+    (fun (v2, v3, i2, i3, used1, at1) => inbox.Inbox.take_loop.body data v2 v3
+      i2 i3 used1 at1)
+    (v, v1, i, i1, used, «at»)
 
 /-- [tls_client::inbox::{tls_client::inbox::Inbox}::take]:
-    Source: 'src/inbox.rs', lines 157:4-181:5 -/
+    Source: 'src/inbox.rs', lines 159:4-183:5 -/
 def inbox.Inbox.take
   (self : inbox.Inbox) (data : Slice Std.U8) :
   Result ((inbox.Taken × Std.Usize) × inbox.Inbox)
@@ -13788,7 +14023,8 @@ def inbox.Inbox.take
   let s := alloc.vec.Vec.deref self.rx
   let «at» ← inbox.record_start s
   let (t, i, self1) ←
-    inbox.Inbox.take_loop self.rx self.hs self.ccs data 0#usize «at»
+    inbox.Inbox.take_loop self.rx self.hs self.ccs self.empty data 0#usize
+      «at»
   ok ((t, i), self1)
 
 /-- [tls_client::link::hello::EMPTY_RENEGOTIATION_INFO_SCSV]
@@ -24043,7 +24279,7 @@ def versions.dual.start
           Clause0_Kem) (core.convert.FromSame error.Error) residual
 
 /-- [tls_client::versions::dual::retried]:
-    Source: 'src/versions/dual.rs', lines 269:0-313:1 -/
+    Source: 'src/versions/dual.rs', lines 269:0-316:1 -/
 def versions.dual.retried
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24113,35 +24349,45 @@ def versions.dual.retried
               let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
               match cf3 with
               | core.ops.control_flow.ControlFlow.Continue val1 =>
-                let s4 := alloc.vec.Vec.deref val1
-                let running1 ←
-                  transcript.Transcript.update
-                    providerProviderInst.TranscriptHashInst running s4
+                let s4 := alloc.vec.Vec.deref out
+                let i ← connection.resume.room s4
                 let s5 ← lift (Array.to_slice versions.dual.CCS_RECORD)
-                let out1 ←
-                  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s5
-                let s6 := alloc.vec.Vec.deref val1
-                let (r4, out2) ←
-                  inbox.push_record out1 record.ContentType.Handshake
-                    messages.TLS12 s6
-                let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
-                match cf4 with
-                | core.ops.control_flow.ControlFlow.Continue _ =>
-                  let s7 ←
-                    handshake.resume.retried providerProviderInst running1
-                      {
-                        cipher_suite := rr.cipher_suite,
-                        version := rr.version,
-                        group := none
-                      } h.drawn.shares offer
-                  ok (core.result.Result.Ok s7, out2)
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  let r5 ←
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      (handshake.State P Clause0_Hash Clause0_RecordKey
-                      Clause0_Ecdh Clause0_Kem) (core.convert.FromSame
-                      error.Error) residual
-                  ok (r5, out2)
+                let i1 := Slice.len s5
+                let i2 ← i1 + record.HEADER_LEN
+                let i3 := alloc.vec.Vec.len val1
+                let i4 ← i2 + i3
+                if i < i4
+                then ok (core.result.Result.Err error.Error.BufferFull, out)
+                else
+                  let s6 := alloc.vec.Vec.deref val1
+                  let running1 ←
+                    transcript.Transcript.update
+                      providerProviderInst.TranscriptHashInst running s6
+                  let s7 ← lift (Array.to_slice versions.dual.CCS_RECORD)
+                  let out1 ←
+                    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s7
+                  let s8 := alloc.vec.Vec.deref val1
+                  let (r4, out2) ←
+                    inbox.push_record out1 record.ContentType.Handshake
+                      messages.TLS12 s8
+                  let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+                  match cf4 with
+                  | core.ops.control_flow.ControlFlow.Continue _ =>
+                    let s9 ←
+                      handshake.resume.retried providerProviderInst running1
+                        {
+                          cipher_suite := rr.cipher_suite,
+                          version := rr.version,
+                          group := none
+                        } h.drawn.shares offer
+                    ok (core.result.Result.Ok s9, out2)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    let r5 ←
+                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                        (handshake.State P Clause0_Hash Clause0_RecordKey
+                        Clause0_Ecdh Clause0_Kem) (core.convert.FromSame
+                        error.Error) residual
+                    ok (r5, out2)
               | core.ops.control_flow.ControlFlow.Break residual =>
                 let r4 ←
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -24183,36 +24429,49 @@ def versions.dual.retried
                   let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
                   match cf4 with
                   | core.ops.control_flow.ControlFlow.Continue val2 =>
-                    let s6 := alloc.vec.Vec.deref val2
-                    let running1 ←
-                      transcript.Transcript.update
-                        providerProviderInst.TranscriptHashInst running s6
+                    let s6 := alloc.vec.Vec.deref out
+                    let i ← connection.resume.room s6
                     let s7 ← lift (Array.to_slice versions.dual.CCS_RECORD)
-                    let out1 ←
-                      alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s7
-                    let s8 := alloc.vec.Vec.deref val2
-                    let (r5, out2) ←
-                      inbox.push_record out1 record.ContentType.Handshake
-                        messages.TLS12 s8
-                    let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
-                    match cf5 with
-                    | core.ops.control_flow.ControlFlow.Continue _ =>
-                      let s9 ←
-                        handshake.resume.retried providerProviderInst running1
-                          {
-                            cipher_suite := rr.cipher_suite,
-                            version := rr.version,
-                            group := rr.group
-                          } (Array.make 3#usize [ some share, none, none ])
-                          offer1
-                      ok (core.result.Result.Ok s9, out2)
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r6 ←
-                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          (handshake.State P Clause0_Hash Clause0_RecordKey
-                          Clause0_Ecdh Clause0_Kem) (core.convert.FromSame
-                          error.Error) residual
-                      ok (r6, out2)
+                    let i1 := Slice.len s7
+                    let i2 ← i1 + record.HEADER_LEN
+                    let i3 := alloc.vec.Vec.len val2
+                    let i4 ← i2 + i3
+                    if i < i4
+                    then
+                      ok (core.result.Result.Err error.Error.BufferFull, out)
+                    else
+                      let s8 := alloc.vec.Vec.deref val2
+                      let running1 ←
+                        transcript.Transcript.update
+                          providerProviderInst.TranscriptHashInst running s8
+                      let s9 ← lift (Array.to_slice versions.dual.CCS_RECORD)
+                      let out1 ←
+                        alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out
+                          s9
+                      let s10 := alloc.vec.Vec.deref val2
+                      let (r5, out2) ←
+                        inbox.push_record out1 record.ContentType.Handshake
+                          messages.TLS12 s10
+                      let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+                      match cf5 with
+                      | core.ops.control_flow.ControlFlow.Continue _ =>
+                        let s11 ←
+                          handshake.resume.retried providerProviderInst
+                            running1
+                            {
+                              cipher_suite := rr.cipher_suite,
+                              version := rr.version,
+                              group := rr.group
+                            } (Array.make 3#usize [ some share, none, none ])
+                            offer1
+                        ok (core.result.Result.Ok s11, out2)
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        let r6 ←
+                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                            (handshake.State P Clause0_Hash Clause0_RecordKey
+                            Clause0_Ecdh Clause0_Kem) (core.convert.FromSame
+                            error.Error) residual
+                        ok (r6, out2)
                   | core.ops.control_flow.ControlFlow.Break residual =>
                     let r5 ←
                       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
@@ -24388,7 +24647,7 @@ def versions.dual.failure
   | versions.dual.Phase.Closed _ => ok none
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::new]:
-    Source: 'src/versions/dual.rs', lines 336:4-358:5 -/
+    Source: 'src/versions/dual.rs', lines 339:4-361:5 -/
 def versions.dual.Core.new
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -24437,7 +24696,7 @@ def versions.dual.Core.new
   else ok (core.result.Result.Err error.Error.Config)
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Dual<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::new]:
-    Source: 'src/versions/dual.rs', lines 316:4-326:5 -/
+    Source: 'src/versions/dual.rs', lines 319:4-329:5 -/
 def versions.dual.Dual.new
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -24469,7 +24728,7 @@ def versions.dual.Dual.new
       error.Error) residual
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Dual<'_0, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::input]:
-    Source: 'src/versions/dual.rs', lines 330:4-332:5 -/
+    Source: 'src/versions/dual.rs', lines 333:4-335:5 -/
 def versions.dual.Dual.input
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24488,7 +24747,7 @@ def versions.dual.Dual.input
   ok (r, { self with core := c })
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Clause0_Hash, Clause0_Clause0_RecordKey, Clause0_Clause0_Ecdh, Clause0_Clause0_Kem>}::step]:
-    Source: 'src/versions/dual.rs', lines 360:4-390:5 -/
+    Source: 'src/versions/dual.rs', lines 363:4-393:5 -/
 def versions.dual.Core.step
   {P : Type _} {V : Type _} {Clause0_Clause0_Hash : Type _}
   {Clause0_Clause0_RecordKey : Type _} {Clause0_Clause0_Ecdh : Type _}
@@ -24693,7 +24952,7 @@ def versions.dual.Core.step
     ok (core.result.Result.Err error.Error.Closed, self)
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::output]:
-    Source: 'src/versions/dual.rs', lines 394:4-401:5 -/
+    Source: 'src/versions/dual.rs', lines 397:4-404:5 -/
 def versions.dual.Core.output
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24716,7 +24975,7 @@ def versions.dual.Core.output
   | versions.dual.Phase.Closed out => ok (alloc.vec.Vec.deref out)
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::consume_output]:
-    Source: 'src/versions/dual.rs', lines 403:4-416:5 -/
+    Source: 'src/versions/dual.rs', lines 406:4-419:5 -/
 def versions.dual.Core.consume_output
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24755,7 +25014,7 @@ def versions.dual.Core.consume_output
     ok { self with phase := (versions.dual.Phase.Closed out1) }
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::status]:
-    Source: 'src/versions/dual.rs', lines 418:4-426:5 -/
+    Source: 'src/versions/dual.rs', lines 421:4-429:5 -/
 def versions.dual.Core.status
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24778,7 +25037,7 @@ def versions.dual.Core.status
   | versions.dual.Phase.Closed _ => ok client.Status.Closed
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::peer_closed]:
-    Source: 'src/versions/dual.rs', lines 428:4-434:5 -/
+    Source: 'src/versions/dual.rs', lines 431:4-437:5 -/
 def versions.dual.Core.peer_closed
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24801,7 +25060,7 @@ def versions.dual.Core.peer_closed
   | versions.dual.Phase.Closed _ => ok false
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::has_plaintext]:
-    Source: 'src/versions/dual.rs', lines 436:4-442:5 -/
+    Source: 'src/versions/dual.rs', lines 439:4-445:5 -/
 def versions.dual.Core.has_plaintext
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24824,7 +25083,7 @@ def versions.dual.Core.has_plaintext
   | versions.dual.Phase.Closed _ => ok false
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::error]:
-    Source: 'src/versions/dual.rs', lines 444:4-446:5 -/
+    Source: 'src/versions/dual.rs', lines 447:4-449:5 -/
 def versions.dual.Core.error
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24840,7 +25099,7 @@ def versions.dual.Core.error
   versions.dual.failure providerProviderInst self.phase
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::version]:
-    Source: 'src/versions/dual.rs', lines 448:4-454:5 -/
+    Source: 'src/versions/dual.rs', lines 451:4-457:5 -/
 def versions.dual.Core.version
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24870,7 +25129,7 @@ def versions.dual.Core.version
   | versions.dual.Phase.Closed _ => ok none
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::negotiated_group]:
-    Source: 'src/versions/dual.rs', lines 456:4-462:5 -/
+    Source: 'src/versions/dual.rs', lines 459:4-465:5 -/
 def versions.dual.Core.negotiated_group
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24905,7 +25164,7 @@ def versions.dual.Core.negotiated_group
   | versions.dual.Phase.Closed _ => ok none
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::cipher_suite]:
-    Source: 'src/versions/dual.rs', lines 464:4-469:5 -/
+    Source: 'src/versions/dual.rs', lines 467:4-472:5 -/
 def versions.dual.Core.cipher_suite
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24933,7 +25192,7 @@ def versions.dual.Core.cipher_suite
   | versions.dual.Phase.Closed _ => ok none
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::suite_code]:
-    Source: 'src/versions/dual.rs', lines 471:4-477:5 -/
+    Source: 'src/versions/dual.rs', lines 474:4-480:5 -/
 def versions.dual.Core.suite_code
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -24972,7 +25231,7 @@ def versions.dual.Core.suite_code
   | versions.dual.Phase.Closed _ => ok none
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::alpn_protocol]:
-    Source: 'src/versions/dual.rs', lines 479:4-486:5 -/
+    Source: 'src/versions/dual.rs', lines 482:4-489:5 -/
 def versions.dual.Core.alpn_protocol
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25029,7 +25288,7 @@ def versions.dual.Core.alpn_protocol
   | versions.dual.Phase.Closed _ => ok none
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::export]:
-    Source: 'src/versions/dual.rs', lines 488:4-505:5 -/
+    Source: 'src/versions/dual.rs', lines 491:4-508:5 -/
 def versions.dual.Core.export
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25077,7 +25336,7 @@ def versions.dual.Core.export
     ok (core.result.Result.Err error.Error.Closed, out)
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::read]:
-    Source: 'src/versions/dual.rs', lines 507:4-514:5 -/
+    Source: 'src/versions/dual.rs', lines 510:4-517:5 -/
 def versions.dual.Core.read
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25106,7 +25365,7 @@ def versions.dual.Core.read
     ok (core.result.Result.Ok 0#usize, self, out)
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::write]:
-    Source: 'src/versions/dual.rs', lines 516:4-523:5 -/
+    Source: 'src/versions/dual.rs', lines 519:4-526:5 -/
 def versions.dual.Core.write
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25136,7 +25395,7 @@ def versions.dual.Core.write
     ok (core.result.Result.Err error.Error.Closed, self)
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::release_buffers]:
-    Source: 'src/versions/dual.rs', lines 525:4-531:5 -/
+    Source: 'src/versions/dual.rs', lines 528:4-534:5 -/
 def versions.dual.Core.release_buffers
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash
@@ -25163,7 +25422,7 @@ def versions.dual.Core.release_buffers
   | versions.dual.Phase.Closed _ => ok self
 
 /-- [tls_client::versions::dual::{tls_client::versions::dual::Core<'c, P, V, Clause0_Hash, Clause0_RecordKey, Clause0_Ecdh, Clause0_Kem>}::close]:
-    Source: 'src/versions/dual.rs', lines 533:4-544:5 -/
+    Source: 'src/versions/dual.rs', lines 536:4-547:5 -/
 def versions.dual.Core.close
   {P : Type _} {V : Type _} {Clause0_Hash : Type _} {Clause0_RecordKey :
   Type _} {Clause0_Ecdh : Type _} {Clause0_Kem : Type _} {Clause1_Clause0_Hash

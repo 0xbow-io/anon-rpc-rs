@@ -547,7 +547,7 @@ theorem state_start_spec {inst : provider.Provider P H K E D}
     exact ⟨l, by omega, by rw [hsh, hl], hf⟩
   · intro c a h
     cases h
-    refine ⟨pubs, ?_, hne, ?_, ?_⟩
+    refine ⟨_, pubs, rfl, ?_, hne, ?_, ?_⟩
     · rw [hnext]; exact hcount
     · rw [hnext]; rfl
     · rw [hd]; exact hin

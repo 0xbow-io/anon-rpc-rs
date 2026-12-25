@@ -221,8 +221,8 @@ structure HelloRep (inst : provider.Provider P H K E D)
   offer : OfferRep w.offer h
   shares : SharesRep inst w.shares h.keys
   prior : PriorRep Abs w.prior h
-  first : ∀ ch at_, w.prior = .First ch at_ → ∃ pubs : List ByteArray,
-    pubs.length = w.offer.n_shares.val ∧ (∀ p ∈ pubs, 1 ≤ p.size) ∧
+  first : ∀ ch sa, w.prior = .First ch sa → ∃ (at_ : Std.Usize) (pubs : List ByteArray),
+    sa = some at_ ∧ pubs.length = w.offer.n_shares.val ∧ (∀ p ∈ pubs, 1 ≤ p.size) ∧
     h.hello = builtHello env w.offer (entriesOf w.offer pubs) none ∧
     SharesIn (alloc.vec.Vec.deref ch).val at_.val pubs
 
@@ -369,7 +369,7 @@ theorem hello_retry_request_spec {inst : provider.Provider P H K E D}
     (hhrr : Tls.Spec.isHelloRetryRequest (bs msg.val) = true)
     (hrr : messages.ServerHello) (b : Tls.Spec.ServerHello) (hb : HelloOk hrr b)
     (hr : b.random.size = 32) (hk : helloKind b.random = .helloRetryRequest)
-    {ch : alloc.vec.Vec Std.U8} {at_ : Std.Usize} (hpr : w.prior = .First ch at_) :
+    {ch : alloc.vec.Vec Std.U8} {sa : Option Std.Usize} (hpr : w.prior = .First ch sa) :
     handshake.hello_retry_request inst vinst w env io msg hrr ⦃ x =>
       RetryStep inst Abs env io
         (fun fresh => Tls.Spec.onHelloRetryRequest fresh h (bs msg.val) b) x ⦄ := by
@@ -377,7 +377,8 @@ theorem hello_retry_request_spec {inst : provider.Provider P H K E D}
   have hprior := hrep.prior
   rw [hpr] at hprior
   obtain ⟨hret, hmsgs, hchl⟩ := hprior
-  obtain ⟨pubs, hpn, hpne, hhello, ks, hks1, hks2, q, s, post, hks3, hks4, hks5⟩ := hrep.first ch at_ hpr
+  obtain ⟨at_, pubs, rfl, hpn, hpne, hhello, ks, hks1, hks2, q, s, post, hks3, hks4, hks5⟩ :=
+    hrep.first ch sa hpr
   have b1 := hrep.bounds
   simp only [onRetry_eq]
   unfold handshake.hello_retry_request

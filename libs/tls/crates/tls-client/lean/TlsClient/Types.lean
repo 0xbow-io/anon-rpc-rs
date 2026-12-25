@@ -395,7 +395,7 @@ inductive handshake.Prior (P : Type _) (Clause0_Hash : Type _)
   where
 | First :
   alloc.vec.Vec Std.U8 →
-  Std.Usize →
+  Option Std.Usize →
   handshake.Prior P Clause0_Hash Clause0_RecordKey Clause0_Ecdh Clause0_Kem
 | Retried :
   transcript.Transcript Clause0_Hash →
@@ -911,11 +911,12 @@ inductive inbox.Seen where
 | Decide : inbox.Version → inbox.Seen
 
 /-- [tls_client::inbox::Inbox]
-    Source: 'src/inbox.rs', lines 33:0-37:1 -/
+    Source: 'src/inbox.rs', lines 33:0-38:1 -/
 structure inbox.Inbox where
   rx : alloc.vec.Vec Std.U8
   hs : alloc.vec.Vec Std.U8
   ccs : Std.Usize
+  empty : Std.Usize
 
 /-- [tls_client::prf::PrfError]
     Source: 'src/prf.rs', lines 26:0-26:20
