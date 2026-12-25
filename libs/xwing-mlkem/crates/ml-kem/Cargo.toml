@@ -39,3 +39,4 @@ keccak-kmac = { version = "=0.1.0-alpha.0", path = "../../../keccak/crates/kecca
 
 [dev-dependencies]
 ct-hex = { path = "../../../ct/crates/hex", version = "0.1.0-alpha.0" }
+ecc-field = { path = "../../../ecc/crates/field" }

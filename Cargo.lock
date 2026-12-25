@@ -183,6 +183,7 @@ name = "ct-choice"
 version = "0.1.0-alpha.0"
 dependencies = [
  "ct-wipe",
+ "ecc-field",
 ]
 
 [[package]]
@@ -190,6 +191,7 @@ name = "ct-hex"
 version = "0.1.0-alpha.0"
 dependencies = [
  "ct-choice",
+ "ecc-field",
 ]
 
 [[package]]
@@ -376,6 +378,7 @@ dependencies = [
  "ct-choice",
  "ct-hex",
  "ct-wipe",
+ "ecc-field",
  "keccak-kmac",
 ]
 

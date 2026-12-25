@@ -19,6 +19,9 @@ alloc = []
 [dependencies]
 ct-choice = { version = "=0.1.0-alpha.0", path = "../choice" }
 
+[dev-dependencies]
+ecc-field = { path = "../../../ecc/crates/field" }
+
 [lints.rust]
 rust_2018_idioms = { level = "deny", priority = -1 }
 unsafe_code = "deny"
