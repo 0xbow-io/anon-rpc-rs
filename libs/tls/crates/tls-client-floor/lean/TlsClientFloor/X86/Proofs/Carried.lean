@@ -1,0 +1,31 @@
+/-
+The floor's headline theorems, carried over to the x86_64 extractions
+(`TlsClientFloor.X86.Transport`). Later theorems carry by adding their names to the list.
+-/
+import TlsClientFloor.X86.Transport
+import TlsClientFloor.Proofs.Shipped
+import TlsClientFloor.Proofs.Public
+import AesGcm.Proofs.X86Gcm
+import Chacha20Poly1305.Proofs.X86Aead
+import EccP256.Proofs.X86Carried
+import EccP384.Proofs.X86Carried
+import X25519.X86.Proofs.CarryOver
+import Ed25519.X86.Proofs.CarryOver
+import RsaVerify.Proofs.X86
+import Sha2Hmac.Proofs.X86
+import MlKemCrate.Proofs.X86
+import MlDsaVerify.Proofs.X86
+import X509Verify.Proofs.X86
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_floor_x86 TlsClientFloor.shipped TlsClientFloor.shipped_public
+
+/-- **The shipped client authenticates its server, on x86_64** (`TlsClientFloor.shipped`, for the
+x86_64 extractions), with the host's premises and no others. -/
+add_decl_doc TlsClientFloor.X86.shipped
+
+/-- **The shipped client authenticates its server through `versions::Client`, on x86_64**
+(`TlsClientFloor.shipped_public`, for the x86_64 extractions), with the host's premises and no
+others. -/
+add_decl_doc TlsClientFloor.X86.shipped_public

@@ -1,4 +1,4 @@
-axiom-audit: 1525 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 1939 declarations, none beyond propext, Classical.choice, Quot.sound
 'TlsClientFloor.hash_law' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClientFloor.hmac_law' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClientFloor.key_law' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -16,3 +16,5 @@ axiom-audit: 1525 declarations, none beyond propext, Classical.choice, Quot.soun
 'TlsClientFloor.shipped_public' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClientFloor.Wasm32.shipped' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClientFloor.Wasm32.shipped_public' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClientFloor.X86.shipped' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClientFloor.X86.shipped_public' depends on axioms: [propext, Classical.choice, Quot.sound]
