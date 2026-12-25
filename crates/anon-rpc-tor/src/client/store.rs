@@ -118,6 +118,9 @@ pub fn md_file_lines(mut bytes: Vec<u8>) -> (String, usize) {
 pub(crate) fn load_error_kind(key: Key, error: StorageError) -> Option<Kind> {
     match (error, key.in_state_dir()) {
         (StorageError::Missing, _) => None,
+        (_, _) if sim_canary!("client-storage-errors-untyped") => {
+            Some(Kind::PersistentStateAccessFailed)
+        }
         (StorageError::Permission, _) => Some(Kind::FsPermissions),
         (StorageError::AccessFailed | StorageError::Full, true) => {
             Some(Kind::PersistentStateAccessFailed)
@@ -264,6 +267,7 @@ impl<T: Transport> Client<T> {
 
     pub(crate) fn decode_cbt(&mut self, bytes: &[u8]) -> Result<(), Kind> {
         match state::decode_cbt(bytes) {
+            Ok(_) if sim_canary!("client-cbt-ignores-history") => {}
             Ok(cbt) => self.cbt = cbt,
             Err(_) if sim_canary!("client-cbt-unreadable-blocks") => {
                 return Err(Kind::PersistentStateCorrupted);
@@ -417,6 +421,9 @@ impl<T: Transport> Client<T> {
                 self.store.settled.remove(&key);
                 let kind = load_error_kind(key, error).unwrap_or(Kind::PersistentStateAccessFailed);
                 self.span(Component::Store, "store-failed", kind.name());
+                sim_canary!("client-store-failure-blocks", {
+                    self.boot_block(kind, "Tor storage is unusable");
+                });
             }
         }
         if self.store.dirty.remove(&key) {

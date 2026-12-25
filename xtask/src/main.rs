@@ -23,6 +23,7 @@ mod functions;
 mod hygiene;
 mod jni;
 mod notices;
+mod package;
 mod roots;
 mod rust;
 mod toml;
@@ -59,12 +60,15 @@ fn main() -> ExitCode {
         }
         ["audit", "message", event, issue, state] => return message(event, issue, state),
         ["hygiene"] => return hygiene(),
+        ["package"] => return package(false),
+        ["package", "--allow-dirty"] => return package(true),
         _ => {
             eprintln!(
                 "usage: cargo xtask generate [--check]\n       \
                  cargo xtask audit [--report <path> --state <path> [--pinned-actions]]\n       \
                  cargo xtask audit message <event> <issue-url> <state>\n       \
-                 cargo xtask hygiene"
+                 cargo xtask hygiene\n       \
+                 cargo xtask package [--allow-dirty]"
             );
             return ExitCode::FAILURE;
         }
@@ -86,6 +90,16 @@ fn hygiene() -> ExitCode {
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::from(2)
+        }
+    }
+}
+
+fn package(allow_dirty: bool) -> ExitCode {
+    match package::run(&root(), allow_dirty) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
         }
     }
 }

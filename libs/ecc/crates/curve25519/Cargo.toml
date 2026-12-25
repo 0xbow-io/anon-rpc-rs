@@ -43,5 +43,5 @@ ecc-field = { path = "../field", version = "0.1.0-alpha.0" }
 [dev-dependencies]
 ct-hex = { path = "../../../ct/crates/hex", version = "0.1.0-alpha.0" }
 # The known answers and the timing test cover the two algorithms over this crate as well.
-ed25519 = { package = "provisional-ed25519", path = "../ed25519", version = "=0.1.0-alpha.0" }
-x25519 = { package = "provisional-x25519", path = "../x25519", version = "=0.1.0-alpha.0" }
+ed25519 = { package = "provisional-ed25519", path = "../ed25519" }
+x25519 = { package = "provisional-x25519", path = "../x25519" }

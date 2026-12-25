@@ -5,6 +5,26 @@ pub struct Canary {
 
 pub const CANARIES: &[Canary] = &[
     Canary {
+        name: "staging-name-reused",
+        sentence: "Every store writes the same staging name, so one staging file left by a failed store blocks the stores after it.",
+    },
+    Canary {
+        name: "staging-kept-on-failure",
+        sentence: "A store whose rename fails leaves its staging file behind.",
+    },
+    Canary {
+        name: "lock-error-ignored",
+        sentence: "An error taking the state lock reads as holding it, so the client runs on state it never locked.",
+    },
+    Canary {
+        name: "recover-moves-nothing",
+        sentence: "Recovering from corrupt state moves no file aside, so the bootstrap after it reads the same state.",
+    },
+    Canary {
+        name: "store-failure-unreported",
+        sentence: "A refused write reaches the event sink as a store that succeeded.",
+    },
+    Canary {
         name: "boot-waiting-unanswered",
         sentence: "The driver answers a read of the bootstrap's wait reason with nothing while it waits.",
     },

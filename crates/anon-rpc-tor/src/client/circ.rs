@@ -644,6 +644,9 @@ impl<T: Transport> Client<T> {
         {
             let status = match &circ.phase {
                 Phase::Building(building) if building.hops_done > 0 => GuardStatus::Indeterminate,
+                Phase::Building(_) if sim_canary!("client-create-failure-spares-guard") => {
+                    GuardStatus::Indeterminate
+                }
                 _ => GuardStatus::Failure,
             };
             let now = self.now;

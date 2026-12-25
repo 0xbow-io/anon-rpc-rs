@@ -84,6 +84,37 @@ const TORN_APPEND_SEEDS: &[u64] = &[3, 5];
 
 const LARGE_ONION_SEEDS: &[u64] = &[0, 1];
 
+const CORRUPT_CONSENSUS_SEEDS: &[u64] = &[0, 1];
+
+const SKEW_SEEDS: &[u64] = &[0, 1];
+
+const GUARD_AGE_SEEDS: &[u64] = &[0, 1];
+
+const GUARD_RETRY_SEEDS: &[u64] = &[0, 4];
+
+fn guard_retry_fails(seed: u64) -> bool {
+    [false, true].into_iter().any(|create| {
+        let outcome = client::run_plan(seed, client::guard_retry_plan(seed, create));
+        matches!(verdict(&outcome), Verdict::Fail(_))
+    })
+}
+const GUARD_AGES_S: [u64; 2] = [client::CONFIRMED_EXPIRED_AGE_S, client::ALL_EXPIRED_AGE_S];
+
+fn guard_age_fails(seed: u64) -> bool {
+    GUARD_AGES_S.iter().any(|&age_s| {
+        let outcome = client::run_plan(seed, client::guard_age_plan(seed, age_s));
+        matches!(verdict(&outcome), Verdict::Fail(_))
+    })
+}
+const SKEW_FAULTS: [Fault; 1] = [Fault::ToleratedSkew];
+
+fn skew_fails(seed: u64) -> bool {
+    SKEW_FAULTS.iter().any(|&fault| {
+        let outcome = client::run_plan(seed, client::skew_plan(seed, fault));
+        matches!(verdict(&outcome), Verdict::Fail(_))
+    })
+}
+
 const PADDING_TIE_SEEDS: &[u64] = &[3, 13];
 
 const PREEMPTIVE_SEEDS: &[u64] = &[0, 1, 2];
@@ -174,6 +205,11 @@ fn lying_clock_fails(seed: u64) -> bool {
 
 fn torn_append_fails(seed: u64) -> bool {
     let outcome = client::run_plan(seed, client::torn_append_plan(seed));
+    matches!(verdict(&outcome), Verdict::Fail(_))
+}
+
+fn corrupt_consensus_fails(seed: u64) -> bool {
+    let outcome = client::run_plan(seed, client::corrupt_consensus_plan(seed));
     matches!(verdict(&outcome), Verdict::Fail(_))
 }
 
@@ -289,6 +325,42 @@ fn comparator_rejects(outcome: &Outcome) -> Vec<&'static str> {
     missed
 }
 
+fn state_plans_pass() {
+    for &seed in GUARD_RETRY_SEEDS {
+        for create in [false, true] {
+            let outcome = client::run_plan(seed, client::guard_retry_plan(seed, create));
+            let Verdict::Pass(_) = verdict(&outcome) else {
+                panic!(
+                    "guard retry seed {seed} create {create}: {:?}",
+                    verdict(&outcome)
+                );
+            };
+        }
+    }
+    for &seed in GUARD_AGE_SEEDS {
+        for age_s in GUARD_AGES_S {
+            let outcome = client::run_plan(seed, client::guard_age_plan(seed, age_s));
+            let Verdict::Pass(_) = verdict(&outcome) else {
+                panic!("guard age seed {seed} {age_s} s: {:?}", verdict(&outcome));
+            };
+        }
+    }
+    for &seed in SKEW_SEEDS {
+        for fault in SKEW_FAULTS {
+            let outcome = client::run_plan(seed, client::skew_plan(seed, fault));
+            let Verdict::Pass(_) = verdict(&outcome) else {
+                panic!("skew seed {seed} {fault:?}: {:?}", verdict(&outcome));
+            };
+        }
+    }
+    for &seed in CORRUPT_CONSENSUS_SEEDS {
+        let outcome = client::run_plan(seed, client::corrupt_consensus_plan(seed));
+        let Verdict::Pass(_) = verdict(&outcome) else {
+            panic!("corrupt consensus seed {seed}: {:?}", verdict(&outcome));
+        };
+    }
+}
+
 fn special_worlds_pass() {
     for &seed in LARGE_SEEDS {
         let outcome = client::run_plan(seed, client::large_plan(seed));
@@ -320,6 +392,7 @@ fn special_worlds_pass() {
             panic!("torn append seed {seed}: {:?}", verdict(&outcome));
         };
     }
+    state_plans_pass();
     for &seed in LARGE_ONION_SEEDS {
         let outcome = client::run_plan(seed, client::large_onion_plan(seed));
         let Verdict::Pass(_) = verdict(&outcome) else {
@@ -332,6 +405,33 @@ fn special_worlds_pass() {
             panic!("padding tie seed {seed}: {:?}", verdict(&outcome));
         };
     }
+}
+
+fn state_plans_catch() -> Option<&'static u64> {
+    SKEW_SEEDS
+        .iter()
+        .find(|&&seed| skew_fails(seed))
+        .or_else(|| {
+            SLOW_CLOCK_SEEDS
+                .iter()
+                .find(|&&seed| slow_clock_fails(seed))
+        })
+        .or_else(|| {
+            LYING_CLOCK_SEEDS
+                .iter()
+                .find(|&&seed| lying_clock_fails(seed))
+        })
+        .or_else(|| GUARD_AGE_SEEDS.iter().find(|&&seed| guard_age_fails(seed)))
+        .or_else(|| {
+            GUARD_RETRY_SEEDS
+                .iter()
+                .find(|&&seed| guard_retry_fails(seed))
+        })
+        .or_else(|| {
+            CORRUPT_CONSENSUS_SEEDS
+                .iter()
+                .find(|&&seed| corrupt_consensus_fails(seed))
+        })
 }
 
 #[test]
@@ -424,8 +524,8 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
                     .iter()
                     .find(|&&seed| torn_append_fails(seed))
             })
-            .or_else(clock_checks_catch)
             .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)))
+            .or_else(state_plans_catch)
             .or_else(|| {
                 SLOWER_SEEDS
                     .iter()
@@ -451,17 +551,6 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
     );
 }
 
-fn clock_checks_catch() -> Option<&'static u64> {
-    SLOW_CLOCK_SEEDS
-        .iter()
-        .find(|&&seed| slow_clock_fails(seed))
-        .or_else(|| {
-            LYING_CLOCK_SEEDS
-                .iter()
-                .find(|&&seed| lying_clock_fails(seed))
-        })
-}
-
 fn stream_checks_catch() -> Option<&'static u64> {
     REFUSING_SEEDS
         .iter()
@@ -480,6 +569,11 @@ fn stream_checks_catch() -> Option<&'static u64> {
             BACKLOG_SEEDS
                 .iter()
                 .find(|&&seed| backlog_check(seed).is_err())
+        })
+        .or_else(|| {
+            HANG_UP_SEEDS
+                .iter()
+                .find(|&&seed| hang_up_check(seed).is_err())
         })
 }
 
@@ -830,33 +924,40 @@ fn a_stream_that_joins_a_backlog_waits_one_turn() {
 
 const HANG_UP_SEEDS: &[u64] = &[0, 1, 2];
 
+fn hang_up_check(seed: u64) -> Result<(), String> {
+    let outcome = client::run_plan(seed, client::guard_hangs_up_plan(seed));
+    let observed = &outcome.observed;
+    let cut = observed
+        .opened
+        .values()
+        .filter(|stream| observed.ended.contains_key(&stream.0))
+        .count();
+    let clean = observed
+        .ended
+        .values()
+        .filter(|kind| kind.is_none())
+        .count();
+    println!(
+        "hang-up seed {seed}: {} opened, {cut} cut by the hang-up, {clean} ended clean",
+        observed.opened.len()
+    );
+    if cut == 0 {
+        return Err(format!(
+            "hang-up seed {seed}: no stream was open at the hang-up"
+        ));
+    }
+    if clean != 0 {
+        return Err(format!(
+            "hang-up seed {seed}: a lost link read as a clean end"
+        ));
+    }
+    Ok(())
+}
+
 #[test]
 fn a_guard_that_hangs_up_resets_every_open_stream_with_a_kind() {
     for &seed in HANG_UP_SEEDS {
-        let outcome = client::run_plan(seed, client::guard_hangs_up_plan(seed));
-        let observed = &outcome.observed;
-        let cut = observed
-            .opened
-            .values()
-            .filter(|stream| observed.ended.contains_key(&stream.0))
-            .count();
-        let clean = observed
-            .ended
-            .values()
-            .filter(|kind| kind.is_none())
-            .count();
-        println!(
-            "hang-up seed {seed}: {} opened, {cut} cut by the hang-up, {clean} ended clean",
-            observed.opened.len()
-        );
-        assert!(
-            cut > 0,
-            "hang-up seed {seed}: no stream was open at the hang-up"
-        );
-        assert_eq!(
-            clean, 0,
-            "hang-up seed {seed}: a lost link read as a clean end"
-        );
+        hang_up_check(seed).unwrap_or_else(|failure| panic!("{failure}"));
     }
 }
 

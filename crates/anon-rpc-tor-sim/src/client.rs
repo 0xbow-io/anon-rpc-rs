@@ -63,6 +63,13 @@ pub const OPEN_END_SLACK_MS: u64 = 1_000;
 pub const WAIT_STATUS: &str = "waiting to retry the directory: ";
 const STALE_REASONS_MAX: usize = 16;
 pub const SKEW_S: u64 = 4 * 24 * 3_600;
+pub const TOLERATED_SLOW_S: u64 = 12 * 3_600;
+const DAY_S: u64 = 24 * 3_600;
+const GUARD_CONFIRMED_LIFETIME_S: u64 = 60 * DAY_S;
+const GUARD_UNCONFIRMED_LIFETIME_S: u64 = 120 * DAY_S;
+pub const CONFIRMED_EXPIRED_AGE_S: u64 = GUARD_CONFIRMED_LIFETIME_S + DAY_S;
+pub const ALL_EXPIRED_AGE_S: u64 =
+    GUARD_UNCONFIRMED_LIFETIME_S + GUARD_UNCONFIRMED_LIFETIME_S / 10 + DAY_S;
 pub const VALID_AFTER_S: u64 = NOW_S - NOW_S % 3_600;
 pub const REFRESH_VALID_AFTER_S: u64 = VALID_AFTER_S + 2 * 3_600;
 pub const REFRESH_WALL_S: u64 = VALID_AFTER_S + dirauth::CONSENSUS_LIFETIME_S - 60;
@@ -90,6 +97,7 @@ pub enum Fault {
     SilentFallbacks,
     GuardsDown,
     GuardsFlap,
+    GuardRetries { create: bool },
     Outage(Outage),
     SlowCache { relay: usize },
     LyingCache { relay: usize },
@@ -110,10 +118,12 @@ pub enum Fault {
     MitmTls { relay: usize },
     BrokenTls { relay: usize },
     ClockSkew,
+    ToleratedSkew,
     SlowClock,
     LyingClock { relay: usize },
     ObsoleteSoftware,
     CorruptState,
+    CorruptConsensus,
     PermissionDenied,
     CacheReadFailed,
     FullDisk,
@@ -221,6 +231,7 @@ pub struct Plan {
     pub readers: BTreeMap<u64, Reader>,
     pub local: Vec<LocalOpen>,
     pub addressed: Vec<AddressedOpen>,
+    pub warm_age_s: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -279,6 +290,10 @@ pub struct Observed {
     pub warm_connects: Vec<usize>,
     pub refresh_dir_relays: Vec<usize>,
     pub unlisted_guards: usize,
+    pub refused_connects_ms: Vec<(usize, u64)>,
+    pub refused_creates_ms: Vec<(usize, u64)>,
+    pub aged_stale_guards: usize,
+    pub aged_dropped_live: usize,
     pub refresh_spans: Vec<Span>,
     pub refresh_echoed: bool,
     pub refresh_dropped: Vec<usize>,
@@ -440,6 +455,7 @@ fn drawn_plan(seed: u64) -> Plan {
         readers: BTreeMap::new(),
         local: Vec::new(),
         addressed: Vec::new(),
+        warm_age_s: 0,
     }
 }
 
@@ -639,6 +655,55 @@ pub fn torn_append_plan(seed: u64) -> Plan {
         warm: Warm::Everything,
         refresh: true,
         onion: None,
+        ..drawn_plan(seed)
+    }
+}
+
+pub fn skew_plan(seed: u64, fault: Fault) -> Plan {
+    Plan {
+        fault,
+        warm: Warm::Cold,
+        refresh: false,
+        ..drawn_plan(seed)
+    }
+}
+
+pub fn guard_age_plan(seed: u64, warm_age_s: u64) -> Plan {
+    Plan {
+        fault: Fault::None,
+        warm: Warm::Everything,
+        refresh: false,
+        onion: None,
+        warm_age_s,
+        ..drawn_plan(seed)
+    }
+}
+
+pub const GUARD_RETRY_IDLE_MS: u64 = 200_000;
+
+pub fn guard_retry_plan(seed: u64, create: bool) -> Plan {
+    let drawn = drawn_plan(seed);
+    Plan {
+        fault: Fault::GuardRetries { create },
+        warm: Warm::Cold,
+        refresh: false,
+        onion: None,
+        later: (0..GUARD_RETRY_LATER)
+            .map(|isolation| OpenPlan {
+                isolation: 10 + isolation,
+                payload_len: 64,
+            })
+            .collect(),
+        ..drawn
+    }
+}
+
+const GUARD_RETRY_LATER: u64 = 3;
+
+pub fn corrupt_consensus_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::CorruptConsensus,
+        warm: Warm::Everything,
         ..drawn_plan(seed)
     }
 }
@@ -1019,6 +1084,7 @@ fn behavior(plan: &Plan, index: usize) -> Behavior {
         Fault::SilentExit { relay } if relay == index => Behavior::SilentExit,
         Fault::RefusingExits => Behavior::RefusingExit,
         Fault::ThrottlingExits => Behavior::ThrottlingExit,
+        Fault::GuardRetries { create: true } if index < 2 => Behavior::RefusingCreate,
         Fault::LyingClock { relay } if relay == index => Behavior::LyingClock,
         _ => Behavior::Honest,
     }
@@ -1047,6 +1113,10 @@ pub struct World {
 }
 
 pub fn world(seed: u64, plan: &Plan) -> World {
+    world_aged(seed, plan, 0)
+}
+
+fn world_aged(seed: u64, plan: &Plan, age_s: u64) -> World {
     let mut rng = seeded(seed, b"client-world");
     let cgo = relay_crypt(seed, plan);
     let relays: Vec<Relay> = keys::pool(1024)
@@ -1056,9 +1126,9 @@ pub fn world(seed: u64, plan: &Plan) -> World {
         .map(|(index, rsa)| {
             let behavior = behavior(plan, index);
             let expires_s = if behavior == Behavior::LyingClock {
-                NOW_S - crate::relay::LYING_CERTS_EXPIRED_S
+                NOW_S + age_s - crate::relay::LYING_CERTS_EXPIRED_S
             } else {
-                NOW_S + CERTS_LIFETIME_S
+                NOW_S + age_s + CERTS_LIFETIME_S
             };
             Relay {
                 identity: Identity::new(&mut rng, rsa, expires_s),
@@ -1100,12 +1170,12 @@ pub fn world(seed: u64, plan: &Plan) -> World {
             }
         })
         .collect();
-    let mut net = Network::new(relays, seeded(seed, b"client-relays"), NOW_S);
+    let mut net = Network::new(relays, seeded(seed, b"client-relays"), NOW_S + age_s);
     if plan.congestion_control {
         net.pad_window_ms = dirauth::PAD_WINDOW_CC_MS;
     }
     net.dir = DirService {
-        docs: docs(plan, &authorities, &descs),
+        docs: docs_at(plan, &authorities, &descs, VALID_AFTER_S + age_s, age_s),
         encodings: plan.encodings.clone(),
     };
     net.onion = plan
@@ -1147,7 +1217,7 @@ fn newer_docs(
     listed: &[RelayDesc],
     served: &dirauth::Docs,
 ) -> dirauth::Docs {
-    let mut newer = docs_at(plan, authorities, listed, REFRESH_VALID_AFTER_S);
+    let mut newer = docs_at(plan, authorities, listed, REFRESH_VALID_AFTER_S, 0);
     for (digest, text) in &served.microdescs {
         newer
             .microdescs
@@ -1166,15 +1236,12 @@ pub fn refresh_docs(plan: &Plan, world: &World) -> dirauth::Docs {
     )
 }
 
-fn docs(plan: &Plan, authorities: &[Authority], descs: &[RelayDesc]) -> dirauth::Docs {
-    docs_at(plan, authorities, descs, VALID_AFTER_S)
-}
-
 fn docs_at(
     plan: &Plan,
     authorities: &[Authority],
     descs: &[RelayDesc],
     valid_after_s: u64,
+    age_s: u64,
 ) -> dirauth::Docs {
     let consensus_plan = ConsensusPlan {
         valid_after_s,
@@ -1188,7 +1255,7 @@ fn docs_at(
     let consensus = dirauth::consensus(consensus_plan, authorities, &signers, descs);
     let certs: String = authorities
         .iter()
-        .map(|authority| authority.cert(NOW_S - 86_400))
+        .map(|authority| authority.cert(NOW_S + age_s - 86_400))
         .collect();
     let mut docs = dirauth::docs(consensus, certs, descs);
     if let Fault::LyingMicrodescs { relay } = plan.fault
@@ -1301,6 +1368,11 @@ impl Fs {
             (Fault::PermissionDenied, Key::Guards) => Err(StorageError::Permission),
             (Fault::CacheReadFailed, Key::Consensus) => Err(StorageError::AccessFailed),
             (Fault::CorruptState, Key::Guards) => Ok(b"not a guard state file\n"),
+            (Fault::CorruptConsensus, Key::Consensus) => self
+                .files
+                .get(&key)
+                .map(|file| file.get(..file.len() / 2).unwrap_or_default())
+                .ok_or(StorageError::Missing),
             _ => self
                 .files
                 .get(&key)
@@ -1365,8 +1437,8 @@ pub struct Driver {
     rng: Drbg,
     transcript: Sha256,
     mono_ms: u64,
-    wall_offset_s: u64,
-    relay_offset_s: u64,
+    wall_offset_s: i64,
+    relay_offset_s: i64,
     wake_ms: Option<u64>,
     refused: BTreeSet<usize>,
     pub observed: Observed,
@@ -1407,9 +1479,9 @@ struct Reading {
     paced: bool,
 }
 
-fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
+fn now(mono_ms: u64, wall_offset_s: i64) -> Now {
     Now {
-        wall_s: NOW_S.wrapping_add(wall_offset_s) + mono_ms / 1_000,
+        wall_s: NOW_S.saturating_add_signed(wall_offset_s) + mono_ms / 1_000,
         mono_ms,
     }
 }
@@ -1417,18 +1489,32 @@ fn now(mono_ms: u64, wall_offset_s: u64) -> Now {
 fn refused(plan: &Plan) -> BTreeSet<usize> {
     match plan.fault {
         Fault::RefuseConnect { relay } => BTreeSet::from([relay]),
-        Fault::GuardsDown => (0..2).collect(),
+        Fault::GuardsDown | Fault::GuardRetries { create: false } => (0..2).collect(),
         _ => BTreeSet::new(),
     }
 }
 
 impl Driver {
     fn new(seed: u64, plan: &Plan, world: World, files: BTreeMap<Key, Vec<u8>>) -> Self {
-        let wall_offset_s = match plan.fault {
-            Fault::ClockSkew => SKEW_S,
-            Fault::SlowClock => 0_u64.wrapping_sub(SKEW_S),
-            _ => 0,
-        };
+        Self::aged(seed, plan, world, files, 0)
+    }
+
+    fn aged(
+        seed: u64,
+        plan: &Plan,
+        world: World,
+        files: BTreeMap<Key, Vec<u8>>,
+        age_s: u64,
+    ) -> Self {
+        let skew_s = |s: u64| i64::try_from(s).expect("days fit in i64");
+        let relay_offset_s = skew_s(age_s);
+        let wall_offset_s = relay_offset_s
+            + match plan.fault {
+                Fault::ClockSkew => skew_s(SKEW_S),
+                Fault::SlowClock => -skew_s(SKEW_S),
+                Fault::ToleratedSkew => -skew_s(TOLERATED_SLOW_S),
+                _ => 0,
+            };
         let mut entropy = [0u8; anon_rpc_tor::rng::SEED_LEN];
         seeded(seed, b"client-entropy").fill(&mut entropy);
         let mut client = Client::new(
@@ -1460,7 +1546,7 @@ impl Driver {
             transcript: Sha256::new(),
             mono_ms: 0,
             wall_offset_s,
-            relay_offset_s: 0,
+            relay_offset_s,
             wake_ms: None,
             refused: refused(plan),
             observed: Observed::default(),
@@ -1611,6 +1697,11 @@ impl Driver {
             });
         if let (true, Some(relay)) = (ok, relay) {
             self.links.insert(conn, Link::new(relay));
+        }
+        if let (false, Some(relay)) = (ok, relay) {
+            self.observed
+                .refused_connects_ms
+                .push((relay, self.mono_ms));
         }
         self.pending.push(Pending::Connected(conn, ok));
     }
@@ -2326,6 +2417,9 @@ impl Driver {
             if plan.fault == Fault::LostTunnels {
                 self.observed.lost_tunnels = self.client.sim_close_unused_exits();
             }
+            if matches!(plan.fault, Fault::GuardRetries { .. }) {
+                self.idle(GUARD_RETRY_IDLE_MS);
+            }
             self.open_wave(&plan.later, first);
             self.drive(plan, opens + plan.later.len());
         }
@@ -2441,7 +2535,9 @@ impl Driver {
         let newer = self.refreshed_docs(plan, &dropped);
         self.observed.refresh_dropped = dropped;
         self.net.dir.docs = newer.clone();
-        self.wall_offset_s = REFRESH_WALL_S.saturating_sub(NOW_S + self.mono_ms / 1_000);
+        self.wall_offset_s =
+            i64::try_from(REFRESH_WALL_S.saturating_sub(NOW_S + self.mono_ms / 1_000))
+                .expect("the refresh offset fits in i64");
         self.relay_offset_s = self.wall_offset_s;
         let settled = |driver: &Self| {
             driver.observed.spans[spans_from..].iter().any(|span| {
@@ -2565,6 +2661,41 @@ fn unlisted_guards(files: &BTreeMap<Key, Vec<u8>>) -> usize {
         })
 }
 
+fn guard_expired(guard: &anon_rpc_tor::path::guard::Guard, now_s: u64) -> bool {
+    match guard.confirmed_at_s {
+        Some(at_s) => now_s.saturating_sub(at_s) > GUARD_CONFIRMED_LIFETIME_S,
+        None => now_s.saturating_sub(guard.added_at_s) > GUARD_UNCONFIRMED_LIFETIME_S,
+    }
+}
+
+fn aged_guards(
+    cold: Option<&Vec<u8>>,
+    warm: Option<&Vec<u8>>,
+    start_s: u64,
+    end_s: u64,
+) -> (usize, usize) {
+    let decode = |bytes: Option<&Vec<u8>>| bytes.and_then(|bytes| state::decode_guards(bytes).ok());
+    let (Some(cold), Some(warm)) = (decode(cold), decode(warm)) else {
+        return (0, 0);
+    };
+    let held = |kept: &anon_rpc_tor::path::guard::Guard| {
+        warm.sample()
+            .iter()
+            .any(|guard| guard.ids == kept.ids && guard.added_at_s == kept.added_at_s)
+    };
+    let stale = cold
+        .sample()
+        .iter()
+        .filter(|guard| guard_expired(guard, start_s) && held(guard))
+        .count();
+    let dropped = cold
+        .sample()
+        .iter()
+        .filter(|guard| !guard_expired(guard, end_s) && !held(guard))
+        .count();
+    (stale, dropped)
+}
+
 fn stalls_open(events: &[Event]) -> Vec<(usize, u32)> {
     let mut open: Vec<(usize, u32)> = Vec::new();
     for event in events {
@@ -2609,6 +2740,26 @@ pub fn run(seed: u64) -> Outcome {
     run_plan(seed, hunted_plan(seed))
 }
 
+fn observe_warm(observed: &mut Observed, warm: &mut Driver, stored: &BTreeSet<[u8; 32]>) {
+    observed.warm_bootstrapped = warm.observed.bootstrapped;
+    observed.warm_restarted = warm
+        .observed
+        .spans
+        .iter()
+        .any(|span| span.component == Component::Boot && span.event == "restart-wait");
+    observed.warm_held_consensus_len = warm.observed.held_consensus_len;
+    observed.warm_refetched = md_requests(&warm.net.events)
+        .filter(|digest| stored.contains(digest))
+        .count();
+    observed.warm_connects = std::mem::take(&mut warm.observed.connects);
+    observed.md_file = Some(md_file_check(&warm.fs.files, &warm.net.dir.docs, true));
+    observed.warm_events = std::mem::take(&mut warm.net.events);
+    let warm_padding = std::mem::take(&mut warm.net.padding);
+    observed.padding.cells += warm_padding.cells;
+    observed.padding.negotiations += warm_padding.negotiations;
+    observed.padding.faults.extend(warm_padding.faults);
+}
+
 pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
     let cold = world(seed, &plan);
     let mut files = BTreeMap::new();
@@ -2628,6 +2779,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         dropped_unlisted(&driver.fs.files, &driver.net, &observed.refresh_dropped);
     observed.events = std::mem::take(&mut driver.net.events);
     observed.padding = std::mem::take(&mut driver.net.padding);
+    observed.refused_creates_ms = std::mem::take(&mut driver.net.refused_creates_ms);
     observed.stored = driver.fs.files.clone();
     observed.md_file = Some(md_file_check(&driver.fs.files, &driver.net.dir.docs, false));
     let mut transcript = driver.transcript;
@@ -2645,33 +2797,27 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         } else {
             stored_md_digests(&driver.fs.files, &driver.net.dir.docs)
         };
+        let cold_guards = driver.fs.files.get(&Key::Guards).cloned();
         let mut files = std::mem::take(&mut driver.fs.files);
         if plan.warm == Warm::WithoutMicrodescs {
             files.remove(&Key::Microdescs);
         }
-        let mut warm_world = world(seed, &plan);
+        let mut warm_world = world_aged(seed, &plan, plan.warm_age_s);
         if let Some(docs) = served {
             warm_world.net.dir.docs = docs;
         }
-        let mut warm = Driver::new(seed ^ 1, &warm_plan, warm_world, files);
+        let mut warm = Driver::aged(seed ^ 1, &warm_plan, warm_world, files, plan.warm_age_s);
         warm.run(&warm_plan);
-        observed.warm_bootstrapped = warm.observed.bootstrapped;
-        observed.warm_restarted = warm
-            .observed
-            .spans
-            .iter()
-            .any(|span| span.component == Component::Boot && span.event == "restart-wait");
-        observed.warm_held_consensus_len = warm.observed.held_consensus_len;
-        observed.warm_refetched = md_requests(&warm.net.events)
-            .filter(|digest| stored.contains(digest))
-            .count();
-        observed.warm_connects = std::mem::take(&mut warm.observed.connects);
-        observed.md_file = Some(md_file_check(&warm.fs.files, &warm.net.dir.docs, true));
-        observed.warm_events = std::mem::take(&mut warm.net.events);
-        let warm_padding = std::mem::take(&mut warm.net.padding);
-        observed.padding.cells += warm_padding.cells;
-        observed.padding.negotiations += warm_padding.negotiations;
-        observed.padding.faults.extend(warm_padding.faults);
+        if plan.warm_age_s > 0 {
+            let start_s = NOW_S + plan.warm_age_s;
+            (observed.aged_stale_guards, observed.aged_dropped_live) = aged_guards(
+                cold_guards.as_ref(),
+                warm.fs.files.get(&Key::Guards),
+                start_s,
+                start_s + warm.mono_ms / 1_000,
+            );
+        }
+        observe_warm(&mut observed, &mut warm, &stored);
         transcript.update(&warm.transcript.finalize());
     }
     Outcome {

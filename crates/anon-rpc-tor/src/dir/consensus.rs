@@ -239,7 +239,11 @@ impl<'a> Consensus<'a> {
         let start_s = self
             .valid_after_s
             .saturating_sub(i64::from(self.dist_delay_s))
-            .saturating_sub(PRE_VALID_TOLERANCE_S);
+            .saturating_sub(if sim_canary!("client-no-skew-tolerance") {
+                0
+            } else {
+                PRE_VALID_TOLERANCE_S
+            });
         let end_s = self.valid_until_s.saturating_add(POST_VALID_TOLERANCE_S);
         if now_s < start_s {
             Err(VerifyError::NotYetValid)

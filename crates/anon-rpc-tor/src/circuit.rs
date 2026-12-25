@@ -392,7 +392,9 @@ impl Circuit {
             Pending::Ntor3(client, request) => {
                 let mut stream =
                     client.finish(reply, NTOR3_CIRCUIT_VERIFICATION, &mut server_message)?;
-                if !extensions_well_formed(&server_message) {
+                if !extensions_well_formed(&server_message)
+                    && !sim_canary!("circuit-skip-extensions")
+                {
                     return Err(CircuitError::BadExtensions);
                 }
                 if request == Ntor3Request::Cgo {

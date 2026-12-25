@@ -84,6 +84,7 @@ pub struct Observed {
     pub warm_old_reads: Option<u32>,
     pub refresh: Option<RefreshSeen>,
     pub local: Vec<(Option<Failure>, u64)>,
+    pub padding: anon_rpc_tor_sim::relay::PaddingLog,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -143,6 +144,9 @@ fn disk_fault(plan: &Plan) -> DiskFault {
         Fault::FullDisk => DiskFault::Full,
         Fault::PermissionDenied => DiskFault::PermissionDenied,
         Fault::TearGuards => DiskFault::TearGuards,
+        Fault::RenameFails => DiskFault::RenameFails,
+        Fault::RemoveFails => DiskFault::RemoveFails,
+        Fault::LockFails => DiskFault::LockFails,
         _ => DiskFault::None,
     }
 }
@@ -818,6 +822,8 @@ pub fn run(seed: u64, plan: Plan, armed: Option<&'static str>) -> Outcome {
     absorb(&mut observed, events);
     observed.relay_events = std::mem::take(&mut started.relays.net.events);
     observed.muted_links = std::mem::take(&mut started.relays.muted_links);
+    started.relays.judge_silence();
+    observed.padding = std::mem::take(&mut started.relays.net.padding);
     observed.end_ms = started.world.now_ms();
     observed.injected = Some(started.world.injected());
     observed.world_digest = started.world.digest();

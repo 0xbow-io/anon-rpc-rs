@@ -6,6 +6,7 @@ mod relays;
 mod run;
 mod skew;
 mod slow;
+mod storage;
 mod upgrade;
 mod upload;
 mod verdict;
@@ -17,6 +18,7 @@ use crate::plan::{Fault, GROUPS, Plan, burst, plan, refresh_plan, refusing, shri
 use crate::run::{Opened, Outcome, run};
 use crate::skew::{SKEW_SEEDS, skewed_restart_check};
 use crate::slow::{SLOW_SEEDS, slow_checks};
+use crate::storage::{STORAGE_SEEDS, storage_checks};
 use crate::upload::{UPLOAD_SEEDS, upload_checks};
 use crate::verdict::{Verdict, refused_before_connected, verdict};
 
@@ -258,6 +260,13 @@ fn every_canary_is_caught() {
                         .err()
                         .map(|reason| (seed, reason))
                 })
+            })
+            .or_else(|| {
+                STORAGE_SEEDS.iter().find_map(|&seed| {
+                    storage_checks(seed, Some(canary.name))
+                        .err()
+                        .map(|reason| (seed, reason))
+                })
             });
         match caught {
             Some((seed, reason)) => println!("canary {}: seed {seed}: {reason}", canary.name),
@@ -268,6 +277,20 @@ fn every_canary_is_caught() {
         uncaught.is_empty(),
         "no committed seed catches {uncaught:?}"
     );
+}
+
+#[test]
+#[ignore = "arms a Tor client canary for the whole process: run alone, with --test-threads=1"]
+fn the_padding_canaries_reach_a_native_seed() {
+    for name in ["client-never-pads", "client-pad-ignores-traffic"] {
+        anon_rpc_tor::sim::arm(Some(name));
+        let caught = SEEDS
+            .iter()
+            .find(|&&seed| matches!(judged(seed, plan(seed), None).1, Verdict::Fail(_)));
+        anon_rpc_tor::sim::arm(None);
+        let seed = caught.unwrap_or_else(|| panic!("no native seed catches {name}"));
+        println!("canary {name}: caught by native seed {seed}");
+    }
 }
 
 type Mutation = (&'static str, fn(&mut Outcome));

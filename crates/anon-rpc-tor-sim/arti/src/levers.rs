@@ -293,6 +293,7 @@ fn ours_plan() -> Plan {
         readers: BTreeMap::new(),
         local: Vec::new(),
         addressed: Vec::new(),
+        warm_age_s: 0,
     }
 }
 
