@@ -12,6 +12,7 @@ import ZstdDecoder.Proofs.Read
 import ZstdDecoder.Proofs.Bits
 import ZstdDecoder.Proofs.Stream
 import ZstdDecoder.Proofs.Four
+import ZstdDecoder.Proofs.FourStreams
 
 open Lean Elab Command
 
@@ -82,3 +83,18 @@ elab "#audit_axioms" : command => do
 #print axioms zstd_decoder.spec.example_four
 #print axioms zstd_decoder.load_window_spec
 #print axioms zstd_decoder.move_spec
+#print axioms zstd_decoder.batch_spec
+#print axioms zstd_decoder.next_spec
+#print axioms zstd_decoder.advance_spec
+#print axioms zstd_decoder.quad_loop_spec
+#print axioms zstd_decoder.fill_loop_spec
+#print axioms zstd_decoder.fill_spec
+#print axioms zstd_decoder.quads_spec
+#print axioms zstd_decoder.quarter_spec
+#print axioms zstd_decoder.quarters_spec
+#print axioms zstd_decoder.finish_quarter_spec
+#print axioms zstd_decoder.fv_stream
+#print axioms zstd_decoder.decode_four_by_spec
+#print axioms zstd_decoder.decode_four_frame
+#print axioms zstd_decoder.decode_four_spec
+#print axioms zstd_decoder.four_example

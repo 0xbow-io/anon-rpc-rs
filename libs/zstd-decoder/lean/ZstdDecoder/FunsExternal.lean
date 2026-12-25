@@ -26,17 +26,21 @@ Rust documentation. `check.sh` fails when the extraction needs any other.
 - `Result::unwrap_or_default` is the `Ok` value, or the type's default for an `Err`.
 - `wild`, kept opaque by `check.sh`, is modelled from its source (src/wild.rs), as below. Each
   model follows the Rust line by line; the one raw-pointer step, `window`'s unaligned load, is the
-  safe load of the same eight bytes, which the Kani harness
-  `the_windows_of_every_batch_load_inside_the_frame` (src/wild/proofs.rs) proves lies within the
-  frame; outside it the model panics, so a proof over the model shows it never happens.
+  safe load of the same eight bytes, and outside the frame the model panics. Proofs/Loads.lean
+  shows on the model that `fill` never reaches that panic. The Kani harnesses of
+  src/wild/proofs.rs check the Rust against the same bounds:
   - `batch` is 0 when the frame is shorter than 8 bytes or a reader's 8 bytes pass its end, and
-    otherwise the lowest place over 8, plus 1.
-  - `Loads::new` starts with no windows left; `readers` returns the readers.
+    otherwise the lowest place over 8, plus 1. Harness: `a_batch_starts_within_the_frame`.
+  - `Loads::new` starts with no windows left; `readers` returns the readers. Both copy fields.
   - `Loads::next` asserts the frame is `new`'s, starts a batch when none is left (`None` when
     the batch is empty, and the readers as the batch's start otherwise), and loads each reader's
     window: its 8 bytes from `pos`, little-endian, with bit 0 set, shifted up by `shift`.
+    Harness: `the_windows_of_every_batch_load_inside_the_frame`, which runs `new`, `next` and
+    `advance` in every order up to four loads and checks each unaligned load inside the frame.
   - `Loads::advance` asserts a window is left, takes one, moves each reader as
-    `Reader::advance` does, and at a batch's end asserts some reader moved.
+    `Reader::advance` does, and at a batch's end asserts some reader moved. Harnesses:
+    `a_window_keeps_the_next_within_the_frame` (one move keeps the next window inside) and
+    `advance_refuses_a_move_with_no_load` (the first assert).
 - `Debug` for `TryFromIntError` writes to a formatter, which the extraction models as opaque, and
   succeeds; only a panic's message reaches it.
 -/
