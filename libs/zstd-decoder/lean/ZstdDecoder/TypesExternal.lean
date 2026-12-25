@@ -17,7 +17,9 @@ the extraction reaches is written here too:
   block's literals: `src` is their bytes when they lie apart from the output (`Input` or `Held`,
   without the `SLACK` bytes past them), and `none` when they lie in the output from `placed`.
   `count`, `placed`, `ceiling`, `limit` and `len` are the Rust fields of those names; `placed`
-  is `APART` for literals apart.
+  is `APART` for literals apart. The model's `out` is exact below the cursor and at the block's
+  literals from `placed`; past the cursor the Rust's chunk copies may have written up to `SLACK`
+  bytes the model leaves as they were (see FunsExternal.lean).
 
 `check.sh` keeps the `output` module opaque too (its `Vec` grows into spare capacity, which
 Aeneas's `Vec` does not model):

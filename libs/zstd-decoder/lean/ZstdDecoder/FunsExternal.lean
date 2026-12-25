@@ -68,6 +68,13 @@ Rust documentation. `check.sh` fails when the extraction needs any other.
     harnesses `a_sequence_writes_its_literals`, `a_{far,chunk,wide,near}_match_after_literals_writes_its_bytes`,
     `a_near_match_repeats_its_source` and `chunks_of_{8,16,32,64}_repeat_their_source` check
     that the bytes written are the ones this model writes.
+  - The model writes exactly the sequence's bytes; the Rust's chunks also write up to `SLACK`
+    bytes past `start + length`, which the model leaves as they were. So a theorem on the model
+    may state nothing of output bytes at or past the cursor, except the block's literals in the
+    output from `placed`: the ceiling (`placed - SLACK + count`) and `at + SLACK ≤ placed` keep
+    every chunk below them, which the harnesses
+    `copies_of_literals_in_the_output_{start,end}_within_the_block` and the output branch of
+    `the_sequence_loop_copies_within_the_block` check.
   - `Wild::rest` asserts `n ≤ count` and, for literals in the output, `at + SLACK ≤ placed +
     read`; past `limit` it is the Rust's overflow error; otherwise it moves the last `n` literals
     to `at`, as `ptr::copy` does when they overlap, and returns `at + n`.

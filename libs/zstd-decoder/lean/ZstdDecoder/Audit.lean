@@ -16,6 +16,7 @@ import ZstdDecoder.Proofs.FourStreams
 import ZstdDecoder.Proofs.DecodePaired
 import ZstdDecoder.Proofs.FseWeights
 import ZstdDecoder.Proofs.FseTables
+import ZstdDecoder.Proofs.SeqTables
 
 open Lean Elab Command
 
@@ -129,3 +130,6 @@ elab "#audit_axioms" : command => do
 #print axioms zstd_decoder.table_spec
 #print axioms zstd_decoder.example_fse_codes
 #print axioms zstd_decoder.table_example
+#print axioms zstd_decoder.offsets_spec
+#print axioms zstd_decoder.literal_lengths_spec
+#print axioms zstd_decoder.match_lengths_spec
