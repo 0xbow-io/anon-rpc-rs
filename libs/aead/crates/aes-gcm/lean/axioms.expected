@@ -1,4 +1,4 @@
-axiom-audit: 13762 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 14292 declarations, none beyond propext, Classical.choice, Quot.sound
 'AesGcm.GhashPortable.portable_hash_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.Gf128.reduce_mul' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.ClmulSoft.clmul_pmull_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -99,6 +99,14 @@ axiom-audit: 13762 declarations, none beyond propext, Classical.choice, Quot.sou
 'AesGcm.CtrWasm32.new256_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.CtrWasm32.apply_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.CtrWasm32.restart_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AesGcm.CtrArmv7.new128_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AesGcm.CtrArmv7.new256_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AesGcm.CtrArmv7.apply_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AesGcm.CtrArmv7.restart_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AesGcm.CtrI686.new128_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AesGcm.CtrI686.new256_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AesGcm.CtrI686.apply_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AesGcm.CtrI686.restart_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.Cgo.Host.enc_new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.Cgo.Host.encrypt_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'AesGcm.Cgo.Host.dec_new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

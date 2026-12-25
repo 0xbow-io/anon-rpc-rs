@@ -34,6 +34,8 @@ import AesGcm.Proofs.CtrHost
 import AesGcm.Proofs.CtrEncrypt
 import AesGcm.Proofs.CtrX86
 import AesGcm.Proofs.CtrWasm32
+import AesGcm.Proofs.CtrArmv7
+import AesGcm.Proofs.CtrI686
 import AesGcm.Proofs.CgoHost
 import AesGcm.Proofs.CgoDecHost
 import AesGcm.Proofs.CgoX86
@@ -173,6 +175,14 @@ elab "#audit_axioms" : command => do
 #print axioms AesGcm.CtrWasm32.new256_spec
 #print axioms AesGcm.CtrWasm32.apply_spec
 #print axioms AesGcm.CtrWasm32.restart_spec
+#print axioms AesGcm.CtrArmv7.new128_spec
+#print axioms AesGcm.CtrArmv7.new256_spec
+#print axioms AesGcm.CtrArmv7.apply_spec
+#print axioms AesGcm.CtrArmv7.restart_spec
+#print axioms AesGcm.CtrI686.new128_spec
+#print axioms AesGcm.CtrI686.new256_spec
+#print axioms AesGcm.CtrI686.apply_spec
+#print axioms AesGcm.CtrI686.restart_spec
 #print axioms AesGcm.Cgo.Host.enc_new_spec
 #print axioms AesGcm.Cgo.Host.encrypt_spec
 #print axioms AesGcm.Cgo.Host.dec_new_spec
