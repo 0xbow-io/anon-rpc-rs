@@ -357,6 +357,19 @@ impl<T: Transport> Client<T> {
     }
 
     #[cfg(feature = "sim")]
+    pub fn sim_primary_guards(&self) -> Vec<[u8; 20]> {
+        let primary = self.guards.guards().primary();
+        primary.iter().map(|ids| ids.rsa).collect()
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn sim_guard_retry_at_ms(&self, rsa_id: &[u8; 20]) -> Option<u64> {
+        let sample = self.guards.guards().sample();
+        let guard = sample.iter().find(|guard| guard.ids.rsa == *rsa_id)?;
+        guard.sim_retry_at_ms()
+    }
+
+    #[cfg(feature = "sim")]
     pub fn sim_close_unused_exits(&mut self) -> usize {
         self.close_unused_exits()
     }

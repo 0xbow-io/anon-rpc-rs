@@ -530,7 +530,9 @@ impl NetDir {
         let row = self.table.relays().get(index)?;
         let onion_key = self.ntor_key(index)?;
         let ids = self.ids(index)?;
-        let key = if supports(relay.relay_mask, RELAY_NTOR_V3) {
+        let key = if supports(relay.relay_mask, RELAY_NTOR_V3)
+            || sim_canary!("client-ignores-relay-protocols")
+        {
             HopKind::Ntor3(Ntor3Key {
                 ed_id: ids.ed25519,
                 onion_key,

@@ -7,7 +7,7 @@ use anon_rpc_tor::path::params::NetParams;
 
 use crate::client::{
     ADDRESSED_REQUEST, BESIDE_REQUEST, BESIDE_SLACK_MS, BOOT_MS_MAX, BOOT_RESTARTS_MAX,
-    CONNECTS_PER_ATTEMPT_MAX, DirectorySize, FALLBACKS, FALLBACKS_FROM, Fault, GUARDS,
+    CONNECTS_PER_ATTEMPT_MAX, DirectorySize, PRIMARY_REFUSING, FALLBACKS, FALLBACKS_FROM, Fault, GUARDS,
     LOCAL_REQUEST, ONION_REQUEST, OPEN_END_SLACK_MS, OPEN_TIMEOUT_MS, Outage, Outcome, Plan,
     READY_TIMEOUT_MS, RESTART_DELAY_MAX_MS, RESTART_DELAY_MIN_MS, Verdict, Warm,
 };
@@ -68,8 +68,21 @@ fn exercised(outcome: &Outcome) -> bool {
         | Fault::ResetCache { relay } => asked(relay),
         Fault::GuardsDown => observed.connects.iter().any(|relay| *relay < 2),
         Fault::GuardsFlap => observed.connects.iter().any(|relay| *relay < GUARDS),
-        Fault::GuardRetries { create: false } => !observed.refused_connects_ms.is_empty(),
-        Fault::GuardRetries { create: true } => !observed.refused_creates_ms.is_empty(),
+        Fault::GuardRetries { create, refusing } => {
+            let refused = if create {
+                &observed.refused_creates_ms
+            } else {
+                &observed.refused_connects_ms
+            };
+            !refused.is_empty()
+                && (refusing <= PRIMARY_REFUSING
+                    || observed.first_refusal_primary.values().any(|primary| !primary))
+        }
+        Fault::UnlistedGuard => observed.unlisted_marked,
+        Fault::LegacyRelay { relay } => observed
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::Begin { exit, .. } if *exit == relay)),
         Fault::SilentFallbacks => observed
             .connects
             .iter()
@@ -602,7 +615,9 @@ fn check_congestion(outcome: &Outcome) -> Result<(), String> {
         let negotiated = events.iter().any(|event| {
             matches!(event, Event::Negotiated { relay, congestion_control: true, .. } if *relay == exit)
         });
-        if negotiated != outcome.plan.congestion_control {
+        let wanted = outcome.plan.congestion_control
+            && outcome.plan.fault != (Fault::LegacyRelay { relay: exit });
+        if negotiated != wanted {
             return Err(format!(
                 "exit {exit} negotiated congestion control {negotiated}"
             ));
@@ -742,9 +757,10 @@ fn check_warm(outcome: &Outcome) -> Result<(), String> {
             "the warm start fetched a consensus it had stored"
         }));
     }
-    if outcome.observed.warm_refetched > 0 {
+    let corrupt_mds = usize::from(plan.fault == Fault::CorruptMicrodesc);
+    if outcome.observed.warm_refetched != corrupt_mds {
         return Err(format!(
-            "the warm start fetched {} microdescriptors it had stored",
+            "the warm start fetched {} microdescriptors it had stored, {corrupt_mds} of them corrupt",
             outcome.observed.warm_refetched
         ));
     }
@@ -1282,16 +1298,36 @@ fn check_padding(outcome: &Outcome) -> Result<(), String> {
     Ok(())
 }
 
+fn check_window(outcome: &Outcome) -> Result<(), String> {
+    let faults = &outcome.observed.window_faults;
+    faults.first().map_or(Ok(()), |fault| {
+        Err(format!("{fault} ({} window faults kept)", faults.len()))
+    })
+}
+
 const PRIMARY_RETRY_MS_FLOOR: u64 = 30_000;
+const NONPRIMARY_RETRY_MS_FLOOR: u64 = 150_000;
 const PARALLEL_ATTEMPTS_MS: u64 = 500;
 
-fn retried_early(attempts: &[(usize, u64)]) -> Option<(usize, u64, u64)> {
+fn retry_floor_ms(first_primary: &BTreeMap<usize, bool>, relay: usize) -> u64 {
+    if first_primary.get(&relay) == Some(&false) {
+        NONPRIMARY_RETRY_MS_FLOOR
+    } else {
+        PRIMARY_RETRY_MS_FLOOR
+    }
+}
+
+fn retried_early(
+    attempts: &[(usize, u64)],
+    first_primary: &BTreeMap<usize, bool>,
+) -> Option<(usize, u64, u64, u64)> {
     let mut last: BTreeMap<usize, u64> = BTreeMap::new();
     for &(relay, at_ms) in attempts {
         match last.get(&relay) {
             Some(&before_ms) if at_ms.saturating_sub(before_ms) < PARALLEL_ATTEMPTS_MS => {}
-            Some(&before_ms) if at_ms - before_ms < PRIMARY_RETRY_MS_FLOOR => {
-                return Some((relay, before_ms, at_ms));
+            Some(&before_ms) if at_ms - before_ms < retry_floor_ms(first_primary, relay) => {
+                let floor_ms = retry_floor_ms(first_primary, relay);
+                return Some((relay, before_ms, at_ms, floor_ms));
             }
             _ => {
                 last.insert(relay, at_ms);
@@ -1311,10 +1347,21 @@ fn check_guard_retries(outcome: &Outcome) -> Result<(), String> {
         ("CREATE2", &observed.refused_creates_ms),
     ]
     .into_iter()
-    .find_map(|(what, attempts)| retried_early(attempts).map(|early| (what, early)));
+    .find_map(|(what, attempts)| {
+        retried_early(attempts, &observed.first_refusal_primary).map(|early| (what, early))
+    });
+    let short = observed.retry_delays_ms.iter().find(|&&(relay, delay_ms)| {
+        delay_ms < retry_floor_ms(&observed.first_refusal_primary, relay)
+    });
+    if let Some(&(relay, delay_ms)) = short {
+        return Err(format!(
+            "guard {relay} failed and the client set its retry {delay_ms} ms later, inside its {} ms retry floor",
+            retry_floor_ms(&observed.first_refusal_primary, relay)
+        ));
+    }
     match early {
-        Some((what, (relay, before_ms, at_ms))) => Err(format!(
-            "guard {relay} failed a {what} at {before_ms} ms and was tried again at {at_ms} ms, inside the {PRIMARY_RETRY_MS_FLOOR} ms primary retry floor"
+        Some((what, (relay, before_ms, at_ms, floor_ms))) => Err(format!(
+            "guard {relay} failed a {what} at {before_ms} ms and was tried again at {at_ms} ms, inside its {floor_ms} ms retry floor"
         )),
         None => Ok(()),
     }
@@ -1367,6 +1414,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_turns(outcome))
     .and_then(|()| check_wakes(outcome))
     .and_then(|()| check_padding(outcome))
+    .and_then(|()| check_window(outcome))
     .and_then(|()| check_guard_retries(outcome))
     .and_then(|()| {
         check_progress(

@@ -236,11 +236,20 @@ impl Guard {
         lifetime_over
             || self
                 .unlisted_since_s
+                .filter(|_| !sim_canary!("client-unlisted-guards-never-expire"))
                 .is_some_and(|at| expired_by(at, params.lifetime_unlisted_s))
     }
 
+    #[cfg(feature = "sim")]
+    pub fn sim_retry_at_ms(&self) -> Option<u64> {
+        match self.status {
+            Status::Unreachable { retry_at_ms, .. } => Some(retry_at_ms),
+            Status::Untried | Status::Reachable | Status::Retriable => None,
+        }
+    }
+
     pub(crate) fn record_failure(&mut self, rng: &mut Drbg, now_ms: u64, is_primary: bool) {
-        let floor_ms = if is_primary {
+        let floor_ms = if is_primary || sim_canary!("client-nonprimary-retry-at-primary-floor") {
             PRIMARY_RETRY_MS_FLOOR
         } else {
             NONPRIMARY_RETRY_MS_FLOOR

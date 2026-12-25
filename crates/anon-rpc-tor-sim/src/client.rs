@@ -97,7 +97,9 @@ pub enum Fault {
     SilentFallbacks,
     GuardsDown,
     GuardsFlap,
-    GuardRetries { create: bool },
+    GuardRetries { create: bool, refusing: usize },
+    UnlistedGuard,
+    LegacyRelay { relay: usize },
     Outage(Outage),
     SlowCache { relay: usize },
     LyingCache { relay: usize },
@@ -124,6 +126,7 @@ pub enum Fault {
     ObsoleteSoftware,
     CorruptState,
     CorruptConsensus,
+    CorruptMicrodesc,
     PermissionDenied,
     CacheReadFailed,
     FullDisk,
@@ -292,6 +295,10 @@ pub struct Observed {
     pub unlisted_guards: usize,
     pub refused_connects_ms: Vec<(usize, u64)>,
     pub refused_creates_ms: Vec<(usize, u64)>,
+    pub first_refusal_primary: BTreeMap<usize, bool>,
+    pub retry_delays_ms: Vec<(usize, u64)>,
+    pub unlisted_marked: bool,
+    pub window_faults: Vec<String>,
     pub aged_stale_guards: usize,
     pub aged_dropped_live: usize,
     pub refresh_spans: Vec<Span>,
@@ -680,11 +687,68 @@ pub fn guard_age_plan(seed: u64, warm_age_s: u64) -> Plan {
 }
 
 pub const GUARD_RETRY_IDLE_MS: u64 = 200_000;
+pub const NONPRIMARY_RETRY_IDLE_MS: u64 = 60_000;
+pub const PRIMARY_REFUSING: usize = 2;
 
 pub fn guard_retry_plan(seed: u64, create: bool) -> Plan {
+    retry_plan(seed, create, PRIMARY_REFUSING)
+}
+
+pub fn nonprimary_retry_plan(seed: u64, create: bool) -> Plan {
+    retry_plan(seed, create, GUARDS - 1)
+}
+
+fn retry_idle_ms(refusing: usize) -> u64 {
+    if refusing > PRIMARY_REFUSING {
+        NONPRIMARY_RETRY_IDLE_MS
+    } else {
+        GUARD_RETRY_IDLE_MS
+    }
+}
+
+pub const UNLISTED_GUARD: usize = 0;
+pub const UNLISTED_KEPT_AGE_S: u64 = 19 * DAY_S;
+pub const UNLISTED_EXPIRED_AGE_S: u64 = 21 * DAY_S;
+const GUARD_UNLISTED_LIFETIME_S: u64 = 20 * DAY_S;
+
+pub fn unlisted_age_plan(seed: u64, warm_age_s: u64) -> Plan {
+    Plan {
+        fault: Fault::UnlistedGuard,
+        ..guard_age_plan(seed, warm_age_s)
+    }
+}
+
+fn mark_unlisted(files: &mut BTreeMap<Key, Vec<u8>>, since_s: u64) -> bool {
+    let Some(text) = files.get(&Key::Guards).and_then(|bytes| String::from_utf8(bytes.clone()).ok())
+    else {
+        return false;
+    };
+    let [a, b, c, d] = address(UNLISTED_GUARD);
+    let wanted = format!("{a}.{b}.{c}.{d}:");
+    let since = since_s.to_string();
+    let mut marked = false;
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| {
+            let mut fields: Vec<&str> = line.split(' ').collect();
+            let listed = fields.first() == Some(&"g")
+                && fields.get(6).is_some_and(|addr| addr.starts_with(&wanted));
+            if !listed {
+                return line.to_owned();
+            }
+            marked = true;
+            fields[5] = &since;
+            fields.join(" ")
+        })
+        .collect();
+    files.insert(Key::Guards, format!("{}\n", lines.join("\n")).into_bytes());
+    marked
+}
+
+fn retry_plan(seed: u64, create: bool, refusing: usize) -> Plan {
     let drawn = drawn_plan(seed);
     Plan {
-        fault: Fault::GuardRetries { create },
+        fault: Fault::GuardRetries { create, refusing },
         warm: Warm::Cold,
         refresh: false,
         onion: None,
@@ -706,6 +770,22 @@ pub fn corrupt_consensus_plan(seed: u64) -> Plan {
         warm: Warm::Everything,
         ..drawn_plan(seed)
     }
+}
+
+pub fn corrupt_md_plan(seed: u64) -> Plan {
+    Plan {
+        fault: Fault::CorruptMicrodesc,
+        warm: Warm::Everything,
+        ..drawn_plan(seed)
+    }
+}
+
+pub fn corrupt_first_md(file: &[u8]) -> Option<Vec<u8>> {
+    let marker = b"ntor-onion-key ";
+    let at = file.windows(marker.len()).position(|window| window == marker)? + marker.len();
+    let mut corrupt = file.to_vec();
+    corrupt[at] = if corrupt[at] == b'A' { b'B' } else { b'A' };
+    Some(corrupt)
 }
 
 pub fn guards_flap_plan(seed: u64) -> Plan {
@@ -738,6 +818,28 @@ pub fn silent_exit_plan(seed: u64) -> Plan {
     }
 }
 
+pub const LEGACY_OPENS: u64 = 12;
+
+pub fn legacy_relay_plan(seed: u64) -> Plan {
+    let mut rng = seeded(seed, b"client-legacy-relay");
+    Plan {
+        fault: Fault::LegacyRelay {
+            relay: EXITS_FROM + pick(&mut rng, (RELAYS - EXITS_FROM) as u64),
+        },
+        congestion_control: true,
+        opens: (0..LEGACY_OPENS)
+            .map(|isolation| OpenPlan {
+                isolation,
+                payload_len: BURST_PAYLOAD_LEN,
+            })
+            .collect(),
+        warm: Warm::Cold,
+        refresh: false,
+        onion: None,
+        ..plan(seed)
+    }
+}
+
 pub const BURST_OPENS: u64 = 60;
 pub const BURST_KEYS: u64 = 3;
 pub const BURST_PAYLOAD_LEN: usize = 600;
@@ -756,6 +858,29 @@ pub fn burst_plan(seed: u64) -> Plan {
     Plan {
         opens: burst_opens(),
         onion: None,
+        ..plan(seed)
+    }
+}
+
+pub const UPLOAD_OPENS: usize = 8;
+pub const UPLOAD_PAYLOAD_LEN: usize = 60_000;
+
+pub fn upload_plan(seed: u64) -> Plan {
+    let mut rng = seeded(seed, b"client-upload");
+    let open = OpenPlan {
+        isolation: 0,
+        payload_len: UPLOAD_PAYLOAD_LEN,
+    };
+    Plan {
+        fault: Fault::None,
+        congestion_control: true,
+        opens: vec![open; UPLOAD_OPENS],
+        later: Vec::new(),
+        joining: Vec::new(),
+        warm: Warm::Cold,
+        refresh: false,
+        onion: None,
+        latency_ms: between(&mut rng, LATENCY_MS_MIN, LATENCY_MS_MAX),
         ..plan(seed)
     }
 }
@@ -1023,6 +1148,7 @@ fn listed_only(index: usize, rng: &mut Drbg) -> RelayDesc {
             dirauth::b64(&ed_id)
         ),
         listing: Listing::ListedOnly,
+        legacy: false,
     }
 }
 
@@ -1084,8 +1210,12 @@ fn behavior(plan: &Plan, index: usize) -> Behavior {
         Fault::SilentExit { relay } if relay == index => Behavior::SilentExit,
         Fault::RefusingExits => Behavior::RefusingExit,
         Fault::ThrottlingExits => Behavior::ThrottlingExit,
-        Fault::GuardRetries { create: true } if index < 2 => Behavior::RefusingCreate,
+        Fault::GuardRetries {
+            create: true,
+            refusing,
+        } if index < refusing => Behavior::RefusingCreate,
         Fault::LyingClock { relay } if relay == index => Behavior::LyingClock,
+        Fault::LegacyRelay { relay } if relay == index => Behavior::Legacy,
         _ => Behavior::Honest,
     }
 }
@@ -1156,7 +1286,8 @@ fn world_aged(seed: u64, plan: &Plan, age_s: u64) -> World {
                 nickname: format!("sim{index}"),
                 rsa_id: relay.identity.rsa_id(),
                 address: relay.address,
-                guard: index < GUARDS,
+                guard: index < GUARDS
+                    && !(plan.fault == Fault::UnlistedGuard && age_s > 0 && index == UNLISTED_GUARD),
                 exit,
                 congestion_control: plan.congestion_control,
                 relay_crypt: if relay.cgo {
@@ -1167,6 +1298,7 @@ fn world_aged(seed: u64, plan: &Plan, age_s: u64) -> World {
                 bandwidth: 1_000 + 37 * u32::try_from(index).expect("few"),
                 microdesc: dirauth::microdesc(&relay.identity, exit),
                 listing: Listing::Serving,
+                legacy: relay.behavior == Behavior::Legacy,
             }
         })
         .collect();
@@ -1448,6 +1580,9 @@ pub struct Driver {
     refreshed: Vec<RelayDesc>,
     stall_ms: BTreeMap<(usize, u32), u64>,
     events_seen: usize,
+    creates_seen: usize,
+    last_refusal_ms: BTreeMap<usize, u64>,
+    retry_seen_ms: BTreeMap<usize, u64>,
     unsent: BTreeMap<StreamId, Vec<u8>>,
     exiting: bool,
     hung_up: bool,
@@ -1489,7 +1624,11 @@ fn now(mono_ms: u64, wall_offset_s: i64) -> Now {
 fn refused(plan: &Plan) -> BTreeSet<usize> {
     match plan.fault {
         Fault::RefuseConnect { relay } => BTreeSet::from([relay]),
-        Fault::GuardsDown | Fault::GuardRetries { create: false } => (0..2).collect(),
+        Fault::GuardsDown => (0..2).collect(),
+        Fault::GuardRetries {
+            create: false,
+            refusing,
+        } => (0..refusing).collect(),
         _ => BTreeSet::new(),
     }
 }
@@ -1526,11 +1665,12 @@ impl Driver {
         .expect("the simulated configuration is valid");
         client.set_sim_limits(limits(plan));
         let World {
-            net,
+            mut net,
             authorities,
             refreshed,
             ..
         } = world;
+        net.police_window = true;
         Self {
             client,
             net,
@@ -1556,6 +1696,9 @@ impl Driver {
             refreshed,
             stall_ms: BTreeMap::new(),
             events_seen: 0,
+            creates_seen: 0,
+            last_refusal_ms: BTreeMap::new(),
+            retry_seen_ms: BTreeMap::new(),
             unsent: BTreeMap::new(),
             exiting: false,
             hung_up: false,
@@ -1615,6 +1758,7 @@ impl Driver {
                 }
                 if let Some(link) = self.links.get_mut(&conn) {
                     link.from_client.extend_from_slice(&bytes);
+                    link.note_send();
                 }
             }
             Output::Close { conn } => {
@@ -1702,6 +1846,7 @@ impl Driver {
             self.observed
                 .refused_connects_ms
                 .push((relay, self.mono_ms));
+            self.note_refusal(relay, self.mono_ms);
         }
         self.pending.push(Pending::Connected(conn, ok));
     }
@@ -1933,6 +2078,12 @@ impl Driver {
                 Pending::Connected(conn, false) => self.feed(Input::ConnectFailed { conn }),
                 Pending::Loaded(key) => {
                     let result = self.fs.load(key).map(<[u8]>::to_vec);
+                    let result = match (self.fs.fault, key, result) {
+                        (Fault::CorruptMicrodesc, Key::Microdescs, Ok(file)) => {
+                            Ok(corrupt_first_md(&file).unwrap_or(file))
+                        }
+                        (_, _, result) => result,
+                    };
                     self.feed(Input::Loaded { key, result });
                 }
                 Pending::Stored(key, result) => self.feed(Input::Stored { key, result }),
@@ -1962,6 +2113,13 @@ impl Driver {
             let chunk: Vec<u8> = self
                 .arrived(conn)
                 .map_or_else(Vec::new, |arrived| arrived.drain(..take).collect());
+            let delays = self.delays();
+            if let Some(link) = self.links.get_mut(&conn) {
+                link.fed += chunk.len() as u64;
+                if !delays {
+                    link.out_moved += chunk.len() as u64;
+                }
+            }
             any = true;
             self.feed(Input::Received {
                 conn,
@@ -1969,6 +2127,8 @@ impl Driver {
             });
         }
         self.stamp_stalls();
+        self.note_create_refusals();
+        self.note_retry_delays();
         any
     }
 
@@ -1984,6 +2144,7 @@ impl Driver {
         let queue = self.delayed.entry(conn).or_default();
         if !link.to_client.is_empty() {
             let bytes = std::mem::take(&mut link.to_client);
+            link.out_moved += bytes.len() as u64;
             queue.push_back((self.mono_ms + self.latency_ms, bytes));
         }
         let mut due = Vec::new();
@@ -2005,6 +2166,37 @@ impl Driver {
             .iter()
             .any(|(conn, queue)| self.links.contains_key(conn) && !queue.is_empty())
             || self.links.values().any(|link| !link.arrived.is_empty())
+    }
+
+    fn note_refusal(&mut self, relay: usize, at_ms: u64) {
+        let rsa_id = self.net.relays[relay].identity.rsa_id();
+        let primary = self.client.sim_primary_guards().contains(&rsa_id);
+        self.observed
+            .first_refusal_primary
+            .entry(relay)
+            .or_insert(primary);
+        self.last_refusal_ms.insert(relay, at_ms);
+    }
+
+    fn note_retry_delays(&mut self) {
+        for (&relay, &at_ms) in &self.last_refusal_ms {
+            let rsa_id = self.net.relays[relay].identity.rsa_id();
+            let Some(retry_at_ms) = self.client.sim_guard_retry_at_ms(&rsa_id) else {
+                continue;
+            };
+            if self.retry_seen_ms.insert(relay, retry_at_ms) != Some(retry_at_ms) {
+                let delay_ms = retry_at_ms.saturating_sub(at_ms);
+                self.observed.retry_delays_ms.push((relay, delay_ms));
+            }
+        }
+    }
+
+    fn note_create_refusals(&mut self) {
+        let fresh: Vec<(usize, u64)> = self.net.refused_creates_ms[self.creates_seen..].to_vec();
+        self.creates_seen = self.net.refused_creates_ms.len();
+        for (relay, at_ms) in fresh {
+            self.note_refusal(relay, at_ms);
+        }
     }
 
     fn stamp_stalls(&mut self) {
@@ -2417,8 +2609,8 @@ impl Driver {
             if plan.fault == Fault::LostTunnels {
                 self.observed.lost_tunnels = self.client.sim_close_unused_exits();
             }
-            if matches!(plan.fault, Fault::GuardRetries { .. }) {
-                self.idle(GUARD_RETRY_IDLE_MS);
+            if let Fault::GuardRetries { refusing, .. } = plan.fault {
+                self.idle(retry_idle_ms(refusing));
             }
             self.open_wave(&plan.later, first);
             self.drive(plan, opens + plan.later.len());
@@ -2662,10 +2854,12 @@ fn unlisted_guards(files: &BTreeMap<Key, Vec<u8>>) -> usize {
 }
 
 fn guard_expired(guard: &anon_rpc_tor::path::guard::Guard, now_s: u64) -> bool {
-    match guard.confirmed_at_s {
+    (match guard.confirmed_at_s {
         Some(at_s) => now_s.saturating_sub(at_s) > GUARD_CONFIRMED_LIFETIME_S,
         None => now_s.saturating_sub(guard.added_at_s) > GUARD_UNCONFIRMED_LIFETIME_S,
-    }
+    }) || guard
+        .unlisted_since_s
+        .is_some_and(|at_s| now_s.saturating_sub(at_s) > GUARD_UNLISTED_LIFETIME_S)
 }
 
 fn aged_guards(
@@ -2758,6 +2952,9 @@ fn observe_warm(observed: &mut Observed, warm: &mut Driver, stored: &BTreeSet<[u
     observed.padding.cells += warm_padding.cells;
     observed.padding.negotiations += warm_padding.negotiations;
     observed.padding.faults.extend(warm_padding.faults);
+    observed
+        .window_faults
+        .append(&mut warm.net.window_faults);
 }
 
 pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
@@ -2779,6 +2976,7 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         dropped_unlisted(&driver.fs.files, &driver.net, &observed.refresh_dropped);
     observed.events = std::mem::take(&mut driver.net.events);
     observed.padding = std::mem::take(&mut driver.net.padding);
+    observed.window_faults = std::mem::take(&mut driver.net.window_faults);
     observed.refused_creates_ms = std::mem::take(&mut driver.net.refused_creates_ms);
     observed.stored = driver.fs.files.clone();
     observed.md_file = Some(md_file_check(&driver.fs.files, &driver.net.dir.docs, false));
@@ -2797,6 +2995,9 @@ pub fn run_plan(seed: u64, plan: Plan) -> Outcome {
         } else {
             stored_md_digests(&driver.fs.files, &driver.net.dir.docs)
         };
+        if plan.fault == Fault::UnlistedGuard {
+            observed.unlisted_marked = mark_unlisted(&mut driver.fs.files, NOW_S);
+        }
         let cold_guards = driver.fs.files.get(&Key::Guards).cloned();
         let mut files = std::mem::take(&mut driver.fs.files);
         if plan.warm == Warm::WithoutMicrodescs {

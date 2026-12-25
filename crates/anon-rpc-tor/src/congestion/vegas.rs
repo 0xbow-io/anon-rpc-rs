@@ -65,7 +65,7 @@ impl Vegas {
     }
 
     pub(crate) fn can_send(&self) -> bool {
-        self.inflight_cells < self.cwnd.get()
+        self.inflight_cells < self.cwnd.get() || sim_canary!("client-ignores-cwnd")
     }
 
     pub(crate) fn is_next_cell_sendme(&self) -> bool {
