@@ -6,7 +6,7 @@ use ct_hex::{Alphabet, Case};
 
 const THRESHOLD: f64 = 4.5;
 const POOL: usize = 64;
-const DEFAULT_SAMPLES: usize = 100_000;
+const DEFAULT_SAMPLES: usize = 5_000_000;
 const DEFAULT_SEED: u64 = 0x6374_2d68_6578_6474;
 const LONG_BYTES: usize = 2048;
 

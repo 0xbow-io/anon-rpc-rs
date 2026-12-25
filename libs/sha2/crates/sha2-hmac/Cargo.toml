@@ -40,3 +40,4 @@ ct-wipe = { version = "=0.1.0-alpha.0", path = "../../../ct/crates/wipe", defaul
 
 [dev-dependencies]
 ct-hex = { path = "../../../ct/crates/hex", version = "0.1.0-alpha.0" }
+ecc-field = { path = "../../../ecc/crates/field" }

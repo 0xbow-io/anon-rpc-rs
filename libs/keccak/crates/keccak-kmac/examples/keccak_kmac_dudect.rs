@@ -8,7 +8,7 @@ use keccak_kmac::{
 
 const THRESHOLD: f64 = 4.5;
 const POOL: usize = 64;
-const DEFAULT_SAMPLES: usize = 40_000;
+const DEFAULT_SAMPLES: usize = 5_000_000;
 const PRF_OUT: usize = 128;
 const PRF_SEED: usize = 33;
 const KEY: usize = 32;

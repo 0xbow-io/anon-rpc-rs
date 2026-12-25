@@ -7,7 +7,7 @@ use ed25519::SigningKey;
 
 const THRESHOLD: f64 = 4.5;
 const POOL: usize = 64;
-const DEFAULT_SAMPLES: usize = 4_000;
+const DEFAULT_SAMPLES: usize = 200_000;
 const BATCH_POINTS: usize = 4;
 const NULL_CLASS_T_MAX: f64 = 10.0;
 

@@ -422,6 +422,7 @@ dependencies = [
  "ct-choice",
  "ct-hex",
  "ct-wipe",
+ "ecc-field",
 ]
 
 [[package]]
