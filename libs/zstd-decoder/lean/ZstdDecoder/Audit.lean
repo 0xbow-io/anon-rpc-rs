@@ -19,6 +19,7 @@ import ZstdDecoder.Proofs.FseTables
 import ZstdDecoder.Proofs.SeqTables
 import ZstdDecoder.Proofs.SeqStep
 import ZstdDecoder.Proofs.SeqRun
+import ZstdDecoder.Proofs.Execute
 
 open Lean Elab Command
 
@@ -150,3 +151,11 @@ elab "#audit_axioms" : command => do
 #print axioms zstd_decoder.run_loop_spec
 #print axioms zstd_decoder.run_spec
 #print axioms zstd_decoder.run_verdict
+#print axioms zstd_decoder.spec.example_block
+#print axioms zstd_decoder.wild_new_spec
+#print axioms zstd_decoder.wild_room_spec
+#print axioms zstd_decoder.wild_rest_spec
+#print axioms zstd_decoder.run_loop_any
+#print axioms zstd_decoder.run_verdict_g
+#print axioms zstd_decoder.fill_check_spec
+#print axioms zstd_decoder.execute_spec

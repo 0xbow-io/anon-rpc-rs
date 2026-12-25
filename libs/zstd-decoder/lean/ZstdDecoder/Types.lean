@@ -37,7 +37,7 @@ inductive Error where
 def Bytes := Slice Std.U8
 
 /-- [zstd_decoder::Bits]
-    Source: 'src/lib.rs', lines 945:0-949:1 -/
+    Source: 'src/lib.rs', lines 949:0-953:1 -/
 structure Bits where
   frame : Slice Std.U8
   start : Std.Usize
@@ -65,7 +65,7 @@ structure Blocks where
   block_max : Std.Usize
 
 /-- [zstd_decoder::Literals]
-    Source: 'src/lib.rs', lines 885:0-889:1 -/
+    Source: 'src/lib.rs', lines 889:0-893:1 -/
 @[discriminant isize]
 inductive Literals where
 | Input : Slice Std.U8 → Literals
@@ -73,7 +73,7 @@ inductive Literals where
 | Output : Std.Usize → Std.Usize → Literals
 
 /-- [zstd_decoder::Codes]
-    Source: 'src/lib.rs', lines 2367:0-2373:1 -/
+    Source: 'src/lib.rs', lines 2371:0-2377:1 -/
 structure Codes where
   values : Slice (Std.U32 × Std.U8)
   words : Array Std.U64 64#usize
@@ -82,12 +82,12 @@ structure Codes where
   counts : Slice Std.I16
 
 /-- [zstd_decoder::Tables]
-    Source: 'src/lib.rs', lines 2331:0-2333:1 -/
+    Source: 'src/lib.rs', lines 2335:0-2337:1 -/
 structure Tables where
   entries : Array Std.U64 2048#usize
 
 /-- [zstd_decoder::Entry]
-    Source: 'src/lib.rs', lines 2302:0-2307:1 -/
+    Source: 'src/lib.rs', lines 2306:0-2311:1 -/
 structure Entry where
   base : Std.U32
   next : Std.U16
@@ -95,19 +95,19 @@ structure Entry where
   extra : Std.U8
 
 /-- [zstd_decoder::Stream]
-    Source: 'src/lib.rs', lines 1106:0-1109:1 -/
+    Source: 'src/lib.rs', lines 1110:0-1113:1 -/
 structure Stream where
   frame : Slice Std.U8
   «at» : Std.Usize
 
 /-- [zstd_decoder::Peek]
-    Source: 'src/lib.rs', lines 974:0-977:1 -/
+    Source: 'src/lib.rs', lines 978:0-981:1 -/
 structure Peek where
   bits : Std.U64
   taken : Std.U32
 
 /-- [zstd_decoder::Cursor]
-    Source: 'src/lib.rs', lines 759:0-764:1 -/
+    Source: 'src/lib.rs', lines 763:0-768:1 -/
 structure Cursor where
   «at» : Std.Usize
   left : Std.Usize
@@ -115,19 +115,19 @@ structure Cursor where
   history : Array Std.Usize 3#usize
 
 /-- [zstd_decoder::Sequence]
-    Source: 'src/lib.rs', lines 736:0-740:1 -/
+    Source: 'src/lib.rs', lines 740:0-744:1 -/
 structure Sequence where
   literals : Std.Usize
   back : Std.Usize
   length : Std.Usize
 
 /-- [zstd_decoder::{zstd_decoder::Stream<'a>}::peek::{closure}]
-    Source: 'src/lib.rs', lines 1123:62-1125:9 -/
+    Source: 'src/lib.rs', lines 1127:62-1129:9 -/
 @[reducible]
 def Stream.peek.closure := Unit
 
 /-- [zstd_decoder::Sequences]
-    Source: 'src/lib.rs', lines 683:0-689:1 -/
+    Source: 'src/lib.rs', lines 687:0-693:1 -/
 structure Sequences where
   bits : Stream
   tables : Array Std.U64 2048#usize
@@ -136,19 +136,19 @@ structure Sequences where
   left : Std.Usize
 
 /-- [zstd_decoder::Span]
-    Source: 'src/lib.rs', lines 952:0-955:1 -/
+    Source: 'src/lib.rs', lines 956:0-959:1 -/
 structure Span where
   start : Std.Usize
   «at» : Std.Usize
 
 /-- [zstd_decoder::Reader]
-    Source: 'src/lib.rs', lines 1062:0-1065:1 -/
+    Source: 'src/lib.rs', lines 1066:0-1069:1 -/
 structure Reader where
   pos : Std.Usize
   shift : Std.U32
 
 /-- [zstd_decoder::Huffman]
-    Source: 'src/lib.rs', lines 1151:0-1157:1 -/
+    Source: 'src/lib.rs', lines 1155:0-1161:1 -/
 structure Huffman where
   entries : Array Std.U16 2048#usize
   pairs : Option (Array Std.U32 2048#usize)

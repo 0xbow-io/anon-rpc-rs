@@ -132,4 +132,34 @@ theorem example_run :
         ⟨8, (0, 0, 0), (1, 4, 8), [1, 2, 3], [7, 9]⟩ =
       some ⟨7, (0, 0, 0), (4, 1, 8), [1, 2, 3, 7, 9, 2, 3, 7], []⟩ := by decide
 
+/-- Section 3.1.1.3.2.2: a block's sequences. The bitstream at `start..top` first gives the
+initial Literals_Length, Offset and Match_Length states, `logs` bits each (as state numbers
+from `F`, where each table's states are numbered), then the `count` sequences; it must end exactly
+at `start`. Section 3.1.2: the literals left after the last sequence follow it, and the block
+decodes to at most `cap` bytes of the frame's output. The result is the output and the repeated
+offsets. -/
+def execBlock (bytes : List Nat) (start top cap : Nat) (L O M : Nat → Cell) (F logs : Nat × Nat × Nat)
+    (count : Nat) (history : Nat × Nat × Nat) (out lits : List Nat) :
+    Option (List Nat × (Nat × Nat × Nat)) :=
+  let p1 := top - logs.1
+  let p2 := p1 - logs.2.1
+  let p3 := p2 - logs.2.2
+  if p3 < start then none
+  else
+    let states := (F.1 + bitsBelow bytes top logs.1, F.2.1 + bitsBelow bytes p1 logs.2.1,
+      F.2.2 + bitsBelow bytes p2 logs.2.2)
+    match seqRun bytes start cap L O M count ⟨p3, states, history, out, lits⟩ with
+    | none => none
+    | some X =>
+      if X.p = start ∧ X.out.length + X.lits.length ≤ cap then some (X.out ++ X.lits, X.history)
+      else none
+
+/-- With no sequence bits and no sequences, a block is its literals; a stream left unread is
+refused. -/
+theorem example_block :
+    execBlock [0] 8 8 10 (fun _ => ⟨0, 0, 0, 0⟩) (fun _ => ⟨0, 0, 0, 0⟩) (fun _ => ⟨0, 0, 0, 0⟩)
+        (0, 0, 0) (0, 0, 0) 0 (1, 4, 8) [1, 2] [3] = some ([1, 2, 3], (1, 4, 8)) ∧
+      execBlock [0] 0 8 100 (fun _ => ⟨2, 0, 0, 0⟩) (fun _ => ⟨2, 1, 0, 0⟩) (fun _ => ⟨3, 0, 0, 0⟩)
+        (0, 0, 0) (0, 0, 0) 1 (1, 4, 8) [1, 2, 3] [7, 9] = none := by decide
+
 end zstd_decoder.spec

@@ -1,4 +1,4 @@
-axiom-audit: 7154 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 7532 declarations, none beyond propext, Classical.choice, Quot.sound
 'zstd_decoder.read_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.read_total' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.spec.table_count' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -103,3 +103,11 @@ axiom-audit: 7154 declarations, none beyond propext, Classical.choice, Quot.soun
 'zstd_decoder.run_loop_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.run_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.run_verdict' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.spec.example_block' depends on axioms: [propext]
+'zstd_decoder.wild_new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.wild_room_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.wild_rest_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.run_loop_any' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.run_verdict_g' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.fill_check_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.execute_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

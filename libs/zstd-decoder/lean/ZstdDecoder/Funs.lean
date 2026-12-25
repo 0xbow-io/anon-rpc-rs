@@ -143,7 +143,7 @@ def Bytes.integer
     ok (r1, self1)
 
 /-- [zstd_decoder::{zstd_decoder::Bits<'a>}::new]:
-    Source: 'src/lib.rs', lines 1003:4-1022:5 -/
+    Source: 'src/lib.rs', lines 1007:4-1026:5 -/
 def Bits.new
   (frame : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result (core.result.Result Bits Error)
@@ -378,7 +378,7 @@ def longer (len : Std.Usize) : Result Error := do
   ok (Error.Longer i1)
 
 /-- [zstd_decoder::{zstd_decoder::Blocks<'a>}::room]:
-    Source: 'src/lib.rs', lines 375:4-381:5 -/
+    Source: 'src/lib.rs', lines 378:4-384:5 -/
 def Blocks.room
   (self : Blocks) (n : Std.Usize) :
   Result (core.result.Result Std.Usize Error)
@@ -390,7 +390,7 @@ def Blocks.room
   else ok (core.result.Result.Ok «end»)
 
 /-- [zstd_decoder::OFFSET_VALUES]: loop body 0:
-    Source: 'src/lib.rs', lines 2558:4-2561:5 -/
+    Source: 'src/lib.rs', lines 2562:4-2565:5 -/
 @[rust_loop_body]
 def OFFSET_VALUES_loop.body
   (values1 : Array (Std.U32 × Std.U8) 32#usize) (code : Std.U8) :
@@ -407,7 +407,7 @@ def OFFSET_VALUES_loop.body
   else ok (done values1)
 
 /-- [zstd_decoder::OFFSET_VALUES]: loop 0:
-    Source: 'src/lib.rs', lines 2558:4-2561:5 -/
+    Source: 'src/lib.rs', lines 2562:4-2565:5 -/
 @[rust_loop]
 def OFFSET_VALUES_loop
   (values1 : Array (Std.U32 × Std.U8) 32#usize) (code : Std.U8) :
@@ -418,14 +418,14 @@ def OFFSET_VALUES_loop
     (values1, code)
 
 /-- [zstd_decoder::OFFSET_VALUES]
-    Source: 'src/lib.rs', lines 2554:0-2563:2 -/
+    Source: 'src/lib.rs', lines 2558:0-2567:2 -/
 @[global_simps, irreducible]
 def OFFSET_VALUES : Result (Array (Std.U32 × Std.U8) 32#usize) :=
   let values1 := Array.repeat 32#usize (0#u32, 0#u8)
   OFFSET_VALUES_loop values1 0#u8
 
 /-- [zstd_decoder::words]: loop body 0:
-    Source: 'src/lib.rs', lines 2485:4-2489:5 -/
+    Source: 'src/lib.rs', lines 2489:4-2493:5 -/
 @[rust_loop_body]
 def words_loop.body
   (values1 : Slice (Std.U32 × Std.U8)) (words1 : Array Std.U64 64#usize)
@@ -449,7 +449,7 @@ def words_loop.body
   else ok (done words1)
 
 /-- [zstd_decoder::words]: loop 0:
-    Source: 'src/lib.rs', lines 2485:4-2489:5 -/
+    Source: 'src/lib.rs', lines 2489:4-2493:5 -/
 @[rust_loop]
 def words_loop
   (values1 : Slice (Std.U32 × Std.U8)) (words1 : Array Std.U64 64#usize)
@@ -461,14 +461,14 @@ def words_loop
     (words1, code)
 
 /-- [zstd_decoder::words]:
-    Source: 'src/lib.rs', lines 2481:0-2491:1 -/
+    Source: 'src/lib.rs', lines 2485:0-2495:1 -/
 def words
   (values1 : Slice (Std.U32 × Std.U8)) : Result (Array Std.U64 64#usize) := do
   let words1 := Array.repeat 64#usize 0#u64
   words_loop values1 words1 0#usize
 
 /-- [zstd_decoder::OFFSETS]
-    Source: 'src/lib.rs', lines 2565:0-2573:2 -/
+    Source: 'src/lib.rs', lines 2569:0-2577:2 -/
 @[global_simps, irreducible]
 def OFFSETS : Result Codes := do
   let a ← OFFSET_VALUES
@@ -486,7 +486,7 @@ def OFFSETS : Result Codes := do
   ok { values := s, words := a1, max_log := 8#u8, log := 5#u8, counts := s2 }
 
 /-- [zstd_decoder::values]: loop body 0:
-    Source: 'src/lib.rs', lines 2502:4-2510:5 -/
+    Source: 'src/lib.rs', lines 2506:4-2514:5 -/
 @[rust_loop_body]
 def values_loop.body
   {N : Std.Usize} (extra : Slice Std.U8)
@@ -511,7 +511,7 @@ def values_loop.body
   else ok (done values1)
 
 /-- [zstd_decoder::values]: loop 0:
-    Source: 'src/lib.rs', lines 2502:4-2510:5 -/
+    Source: 'src/lib.rs', lines 2506:4-2514:5 -/
 @[rust_loop]
 def values_loop
   {N : Std.Usize} (extra : Slice Std.U8)
@@ -523,7 +523,7 @@ def values_loop
     (values1, base, code)
 
 /-- [zstd_decoder::values]:
-    Source: 'src/lib.rs', lines 2497:0-2512:1 -/
+    Source: 'src/lib.rs', lines 2501:0-2516:1 -/
 def values
   (N : Std.Usize) (least : Std.U32) (extra : Slice Std.U8) :
   Result (Array (Std.U32 × Std.U8) N)
@@ -532,7 +532,7 @@ def values
   values_loop extra values1 least 0#usize
 
 /-- [zstd_decoder::MATCH_LENGTH_VALUES]
-    Source: 'src/lib.rs', lines 2532:0-2537:2 -/
+    Source: 'src/lib.rs', lines 2536:0-2541:2 -/
 @[global_simps, irreducible]
 def MATCH_LENGTH_VALUES : Result (Array (Std.U32 × Std.U8) 53#usize) := do
   let s ←
@@ -544,7 +544,7 @@ def MATCH_LENGTH_VALUES : Result (Array (Std.U32 × Std.U8) 53#usize) := do
   values 53#usize 3#u32 s
 
 /-- [zstd_decoder::MATCH_LENGTHS]
-    Source: 'src/lib.rs', lines 2539:0-2548:2 -/
+    Source: 'src/lib.rs', lines 2543:0-2552:2 -/
 @[global_simps, irreducible]
 def MATCH_LENGTHS : Result Codes := do
   let a ← MATCH_LENGTH_VALUES
@@ -564,7 +564,7 @@ def MATCH_LENGTHS : Result Codes := do
   ok { values := s, words := a1, max_log := 9#u8, log := 6#u8, counts := s2 }
 
 /-- [zstd_decoder::LITERAL_LENGTH_VALUES]
-    Source: 'src/lib.rs', lines 2514:0-2519:2 -/
+    Source: 'src/lib.rs', lines 2518:0-2523:2 -/
 @[global_simps, irreducible]
 def LITERAL_LENGTH_VALUES : Result (Array (Std.U32 × Std.U8) 36#usize) := do
   let s ←
@@ -576,7 +576,7 @@ def LITERAL_LENGTH_VALUES : Result (Array (Std.U32 × Std.U8) 36#usize) := do
   values 36#usize 0#u32 s
 
 /-- [zstd_decoder::LITERAL_LENGTHS]
-    Source: 'src/lib.rs', lines 2521:0-2530:2 -/
+    Source: 'src/lib.rs', lines 2525:0-2534:2 -/
 @[global_simps, irreducible]
 def LITERAL_LENGTHS : Result Codes := do
   let a ← LITERAL_LENGTH_VALUES
@@ -594,7 +594,7 @@ def LITERAL_LENGTHS : Result Codes := do
   ok { values := s, words := a1, max_log := 9#u8, log := 6#u8, counts := s2 }
 
 /-- [zstd_decoder::{zstd_decoder::Tables}::part]:
-    Source: 'src/lib.rs', lines 2348:4-2355:5 -/
+    Source: 'src/lib.rs', lines 2352:4-2359:5 -/
 def Tables.part
   (self : Tables) (part : Std.Usize) :
   Result (((Array Std.U64 512#usize) × Std.U16) × (Array Std.U64 512#usize
@@ -623,7 +623,7 @@ def Tables.part
     ok ((table1, first1), back)
 
 /-- [zstd_decoder::low]:
-    Source: 'src/lib.rs', lines 980:0-983:1 -/
+    Source: 'src/lib.rs', lines 984:0-987:1 -/
 def low (value : Std.U64) : Result Std.U32 := do
   let a ← lift (core.num.U64.to_le_bytes value)
   let a1 ← Array.index_usize a 0#usize
@@ -633,7 +633,7 @@ def low (value : Std.U64) : Result Std.U32 := do
   ok (core.num.U32.from_le_bytes (Array.make 4#usize [ a1, b, c, d ]))
 
 /-- [zstd_decoder::{zstd_decoder::Literals<'b>}::count]:
-    Source: 'src/lib.rs', lines 903:4-909:5 -/
+    Source: 'src/lib.rs', lines 907:4-913:5 -/
 def Literals.count (self : Literals) : Result Std.Usize := do
   match self with
   | Literals.Input bytes => let i := Slice.len bytes
@@ -645,7 +645,7 @@ def Literals.count (self : Literals) : Result Std.Usize := do
   | Literals.Output _ count => ok count
 
 /-- [zstd_decoder::scatter]: loop body 0:
-    Source: 'src/lib.rs', lines 2245:8-2249:9 -/
+    Source: 'src/lib.rs', lines 2249:8-2253:9 -/
 @[rust_loop_body]
 def scatter_loop0.body
   {T : Type _} {SLOTS : Std.Usize} (coreconvertFromTU8Inst : core.convert.From
@@ -673,7 +673,7 @@ def scatter_loop0.body
     ok (cont (iter1, a1, at1))
 
 /-- [zstd_decoder::scatter]: loop 0:
-    Source: 'src/lib.rs', lines 2245:8-2249:9 -/
+    Source: 'src/lib.rs', lines 2249:8-2253:9 -/
 @[rust_loop]
 def scatter_loop0
   {T : Type _} {SLOTS : Std.Usize} (coreconvertFromTU8Inst : core.convert.From
@@ -688,7 +688,7 @@ def scatter_loop0
     (iter, symbols, «at»)
 
 /-- [zstd_decoder::scatter]: loop body 2:
-    Source: 'src/lib.rs', lines 2257:12-2262:13 -/
+    Source: 'src/lib.rs', lines 2261:12-2266:13 -/
 @[rust_loop_body]
 def scatter_loop1_loop0.body
   (high : Std.Usize) (mask : Std.Usize) (step : Std.Usize) («at» : Std.Usize)
@@ -707,7 +707,7 @@ def scatter_loop1_loop0.body
   else ok (done («at», skips))
 
 /-- [zstd_decoder::scatter]: loop 2:
-    Source: 'src/lib.rs', lines 2257:12-2262:13 -/
+    Source: 'src/lib.rs', lines 2261:12-2266:13 -/
 @[rust_loop]
 def scatter_loop1_loop0
   (high : Std.Usize) (mask : Std.Usize) (step : Std.Usize) («at» : Std.Usize)
@@ -719,7 +719,7 @@ def scatter_loop1_loop0
     («at», skips)
 
 /-- [zstd_decoder::scatter]: loop body 1:
-    Source: 'src/lib.rs', lines 2252:8-2263:9 -/
+    Source: 'src/lib.rs', lines 2256:8-2267:9 -/
 @[rust_loop_body]
 def scatter_loop1.body
   {T : Type _} {SLOTS : Std.Usize} (coreconvertFromTU8Inst : core.convert.From
@@ -741,7 +741,7 @@ def scatter_loop1.body
     ok (cont (iter1, a, at2, skips1))
 
 /-- [zstd_decoder::scatter]: loop 1:
-    Source: 'src/lib.rs', lines 2252:8-2263:9 -/
+    Source: 'src/lib.rs', lines 2256:8-2267:9 -/
 @[rust_loop]
 def scatter_loop1
   {T : Type _} {SLOTS : Std.Usize} (coreconvertFromTU8Inst : core.convert.From
@@ -756,7 +756,7 @@ def scatter_loop1
     (iter, symbols, «at», skips)
 
 /-- [zstd_decoder::scatter]:
-    Source: 'src/lib.rs', lines 2234:0-2267:1 -/
+    Source: 'src/lib.rs', lines 2238:0-2271:1 -/
 def scatter
   {T : Type _} {SLOTS : Std.Usize} (coremarkerCopyInst : core.marker.Copy T)
   (coreconvertFromTU8Inst : core.convert.From T Std.U8) (size : Std.Usize)
@@ -806,12 +806,12 @@ def scatter
     else ok symbols
 
 /-- [zstd_decoder::COUNTS]
-    Source: 'src/lib.rs', lines 2042:0-2042:66 -/
+    Source: 'src/lib.rs', lines 2046:0-2046:66 -/
 @[global_simps, irreducible]
 def COUNTS : Error := Error.Invalid (toStr "a zstd table is malformed")
 
 /-- [zstd_decoder::lay_out]: loop body 1:
-    Source: 'src/lib.rs', lines 2209:8-2217:9 -/
+    Source: 'src/lib.rs', lines 2213:8-2221:9 -/
 @[rust_loop_body]
 def lay_out_loop0_loop0.body
   (SLOTS : Std.Usize) (total : Std.Usize) (symbol : Std.U8) (count : Std.Usize)
@@ -837,7 +837,7 @@ def lay_out_loop0_loop0.body
   else ok (done order)
 
 /-- [zstd_decoder::lay_out]: loop 1:
-    Source: 'src/lib.rs', lines 2209:8-2217:9 -/
+    Source: 'src/lib.rs', lines 2213:8-2221:9 -/
 @[rust_loop]
 def lay_out_loop0_loop0
   (SLOTS : Std.Usize) (order : Array Std.U8 520#usize) (total : Std.Usize)
@@ -850,7 +850,7 @@ def lay_out_loop0_loop0
     (order, done1)
 
 /-- [zstd_decoder::lay_out]: loop body 0:
-    Source: 'src/lib.rs', lines 1:0-2219:5 -/
+    Source: 'src/lib.rs', lines 1:0-2223:5 -/
 @[rust_loop_body]
 def lay_out_loop0.body
   {T : Type _} {SLOTS : Std.Usize} (coreconvertFromTU8Inst : core.convert.From
@@ -891,7 +891,7 @@ def lay_out_loop0.body
       ok (cont (iter1, symbols, s, order1, high, total1))
 
 /-- [zstd_decoder::lay_out]: loop 0:
-    Source: 'src/lib.rs', lines 1:0-2219:5 -/
+    Source: 'src/lib.rs', lines 1:0-2223:5 -/
 @[rust_loop]
 def lay_out_loop0
   {T : Type _} {SLOTS : Std.Usize} (coreconvertFromTU8Inst : core.convert.From
@@ -908,7 +908,7 @@ def lay_out_loop0
     (iter, symbols, next, order, high, total)
 
 /-- [zstd_decoder::lay_out]:
-    Source: 'src/lib.rs', lines 2183:0-2226:1 -/
+    Source: 'src/lib.rs', lines 2187:0-2230:1 -/
 def lay_out
   {T : Type _} {SLOTS : Std.Usize} (coremarkerCopyInst : core.marker.Copy T)
   (coreconvertFromTU8Inst : core.convert.From T Std.U8) (size : Std.Usize)
@@ -928,7 +928,7 @@ def lay_out
   else ok (core.result.Result.Ok high, symbols1, next1, order1)
 
 /-- [zstd_decoder::spread]:
-    Source: 'src/lib.rs', lines 2161:0-2176:1 -/
+    Source: 'src/lib.rs', lines 2165:0-2180:1 -/
 def spread
   {T : Type _} {SLOTS : Std.Usize} (coremarkerCopyInst : core.marker.Copy T)
   (coreconvertFromTU8Inst : core.convert.From T Std.U8) (log : Std.U8)
@@ -962,7 +962,7 @@ def spread
     ok (r1, symbols1, next1)
 
 /-- [zstd_decoder::build]: loop body 0:
-    Source: 'src/lib.rs', lines 2460:4-2471:5 -/
+    Source: 'src/lib.rs', lines 2464:4-2475:5 -/
 @[rust_loop_body]
 def build_loop.body
   (words1 : Array Std.U64 64#usize) (log : Std.U32) (first : Std.U32)
@@ -1003,7 +1003,7 @@ def build_loop.body
   else ok (done table1)
 
 /-- [zstd_decoder::build]: loop 0:
-    Source: 'src/lib.rs', lines 2460:4-2471:5 -/
+    Source: 'src/lib.rs', lines 2464:4-2475:5 -/
 @[rust_loop]
 def build_loop
   (words1 : Array Std.U64 64#usize) (next : Array Std.U16 64#usize)
@@ -1017,7 +1017,7 @@ def build_loop
     (next, table1, left)
 
 /-- [zstd_decoder::build]:
-    Source: 'src/lib.rs', lines 2443:0-2473:1 -/
+    Source: 'src/lib.rs', lines 2447:0-2477:1 -/
 def build
   (p : ((Array Std.U64 64#usize) × Std.Usize))
   (table1 : Array Std.U64 512#usize) (table_bits : Option Std.U8)
@@ -1057,14 +1057,14 @@ def build
     ok (r1, table2, table_bits)
 
 /-- [zstd_decoder::{zstd_decoder::Codes}::words]:
-    Source: 'src/lib.rs', lines 2434:4-2436:5 -/
+    Source: 'src/lib.rs', lines 2438:4-2440:5 -/
 def Codes.impl.words
   (self : Codes) : Result ((Array Std.U64 64#usize) × Std.Usize) := do
   let i := Slice.len self.values
   ok (self.words, i)
 
 /-- [zstd_decoder::tail]: loop body 0:
-    Source: 'src/lib.rs', lines 1:0-2081:5 -/
+    Source: 'src/lib.rs', lines 1:0-2085:5 -/
 @[rust_loop_body]
 def tail_loop.body
   (data : Slice Std.U8) (first : Std.Usize) (window1 : Array Std.U8 4#usize)
@@ -1091,7 +1091,7 @@ def tail_loop.body
   else ok (done window1)
 
 /-- [zstd_decoder::tail]: loop 0:
-    Source: 'src/lib.rs', lines 1:0-2081:5 -/
+    Source: 'src/lib.rs', lines 1:0-2085:5 -/
 @[rust_loop]
 def tail_loop
   (data : Slice Std.U8) (first : Std.Usize) (window1 : Array Std.U8 4#usize)
@@ -1103,7 +1103,7 @@ def tail_loop
     (window1, k)
 
 /-- [zstd_decoder::tail]:
-    Source: 'src/lib.rs', lines 2074:0-2083:1 -/
+    Source: 'src/lib.rs', lines 2078:0-2087:1 -/
 def tail
   (data : Slice Std.U8) (first : Std.Usize) :
   Result (Array Std.U8 4#usize)
@@ -1112,7 +1112,7 @@ def tail
   tail_loop data first window1 0#usize
 
 /-- [zstd_decoder::window]:
-    Source: 'src/lib.rs', lines 2060:0-2068:1 -/
+    Source: 'src/lib.rs', lines 2064:0-2072:1 -/
 def window
   (data : Slice Std.U8) (first : Std.Usize) :
   Result (Array Std.U8 4#usize)
@@ -1129,7 +1129,7 @@ def window
     | some window1 => ok window1
 
 /-- [zstd_decoder::peek_bits]:
-    Source: 'src/lib.rs', lines 2053:0-2057:1 -/
+    Source: 'src/lib.rs', lines 2057:0-2061:1 -/
 def peek_bits
   (data : Slice Std.U8) («at» : Std.Usize) (n : Std.U32) :
   Result Std.U32
@@ -1144,12 +1144,12 @@ def peek_bits
   ok (i3 &&& i5)
 
 /-- [zstd_decoder::malformed_counts]:
-    Source: 'src/lib.rs', lines 2044:0-2046:1 -/
+    Source: 'src/lib.rs', lines 2048:0-2050:1 -/
 def malformed_counts : Result Error := do
   ok COUNTS
 
 /-- [zstd_decoder::zeroes]: loop body 0:
-    Source: 'src/lib.rs', lines 2146:4-2157:1 -/
+    Source: 'src/lib.rs', lines 2150:4-2161:1 -/
 @[rust_loop_body]
 def zeroes_loop.body
   (data : Slice Std.U8) (len : Std.Usize) («at» : Std.Usize)
@@ -1171,7 +1171,7 @@ def zeroes_loop.body
     else ok (cont (at1, symbols1))
 
 /-- [zstd_decoder::zeroes]: loop 0:
-    Source: 'src/lib.rs', lines 2146:4-2157:1 -/
+    Source: 'src/lib.rs', lines 2150:4-2161:1 -/
 @[rust_loop]
 def zeroes_loop
   (data : Slice Std.U8) («at» : Std.Usize) (symbols : Std.Usize)
@@ -1183,7 +1183,7 @@ def zeroes_loop
     («at», symbols)
 
 /-- [zstd_decoder::zeroes]:
-    Source: 'src/lib.rs', lines 2144:0-2157:1 -/
+    Source: 'src/lib.rs', lines 2148:0-2161:1 -/
 @[reducible]
 def zeroes
   (data : Slice Std.U8) («at» : Std.Usize) (symbols : Std.Usize)
@@ -1193,12 +1193,12 @@ def zeroes
   zeroes_loop data «at» symbols len
 
 /-- [zstd_decoder::cut]:
-    Source: 'src/lib.rs', lines 2048:0-2050:1 -/
+    Source: 'src/lib.rs', lines 2052:0-2054:1 -/
 def cut : Result Error := do
   ok CUT
 
 /-- [zstd_decoder::counts_of]: loop body 0:
-    Source: 'src/lib.rs', lines 1:0-2141:1 -/
+    Source: 'src/lib.rs', lines 1:0-2145:1 -/
 @[rust_loop_body]
 def counts_of_loop.body
   (data : Slice Std.U8) (counts : Slice Std.I16) («at» : Std.Usize)
@@ -1297,7 +1297,7 @@ def counts_of_loop.body
     else ok (done (core.result.Result.Ok (symbols, «at»), counts))
 
 /-- [zstd_decoder::counts_of]: loop 0:
-    Source: 'src/lib.rs', lines 1:0-2141:1 -/
+    Source: 'src/lib.rs', lines 1:0-2145:1 -/
 @[rust_loop]
 def counts_of_loop
   (data : Slice Std.U8) (counts : Slice Std.I16) («at» : Std.Usize)
@@ -1311,7 +1311,7 @@ def counts_of_loop
     (counts, «at», left, symbols)
 
 /-- [zstd_decoder::counts_of]:
-    Source: 'src/lib.rs', lines 2102:0-2141:1 -/
+    Source: 'src/lib.rs', lines 2106:0-2145:1 -/
 def counts_of
   (data : Slice Std.U8) (counts : Slice Std.I16) (log : Std.U8) :
   Result ((core.result.Result (Std.Usize × Std.Usize) Error) × (Slice
@@ -1321,7 +1321,7 @@ def counts_of
   counts_of_loop data counts 4#usize left 0#usize
 
 /-- [zstd_decoder::read_counts]:
-    Source: 'src/lib.rs', lines 2086:0-2094:1 -/
+    Source: 'src/lib.rs', lines 2090:0-2098:1 -/
 def read_counts
   (bytes : Bytes) (counts : Slice Std.I16) (max_log : Std.U8) :
   Result ((core.result.Result (Std.U8 × Std.Usize) Error) × Bytes × (Slice
@@ -1359,7 +1359,7 @@ def read_counts
       ok (r2, bytes, counts1)
 
 /-- [zstd_decoder::{zstd_decoder::Codes}::read]:
-    Source: 'src/lib.rs', lines 2415:4-2432:5 -/
+    Source: 'src/lib.rs', lines 2419:4-2436:5 -/
 def Codes.read
   (self : Codes) (table1 : Array Std.U64 512#usize)
   (table_bits : Option Std.U8) (first : Std.U16) (bytes : Bytes) :
@@ -1392,13 +1392,13 @@ def Codes.read
     ok (r1, table1, table_bits, bytes1)
 
 /-- [zstd_decoder::UNKNOWN]
-    Source: 'src/lib.rs', lines 2475:0-2475:77 -/
+    Source: 'src/lib.rs', lines 2479:0-2479:77 -/
 @[global_simps, irreducible]
 def UNKNOWN : Error :=
   Error.Invalid (toStr "a zstd sequence has an unknown code")
 
 /-- [zstd_decoder::{zstd_decoder::Entry}::pack]:
-    Source: 'src/lib.rs', lines 2310:4-2315:5 -/
+    Source: 'src/lib.rs', lines 2314:4-2319:5 -/
 def Entry.pack (self : Entry) : Result Std.U64 := do
   let i ← lift (core.convert.num.FromU64U32.from self.base)
   let i1 ← lift (core.convert.num.FromU64U16.from self.next)
@@ -1412,7 +1412,7 @@ def Entry.pack (self : Entry) : Result Std.U64 := do
   ok (i6 ||| i8)
 
 /-- [zstd_decoder::{zstd_decoder::Codes}::repeated]:
-    Source: 'src/lib.rs', lines 2390:4-2409:5 -/
+    Source: 'src/lib.rs', lines 2394:4-2413:5 -/
 def Codes.repeated
   (self : Codes) (table1 : Array Std.U64 512#usize)
   (table_bits : Option Std.U8) (first : Std.U16) (code : Std.U8) :
@@ -1432,7 +1432,7 @@ def Codes.repeated
     ok (core.result.Result.Ok (), table2, some 0#u8)
 
 /-- [zstd_decoder::{zstd_decoder::Codes}::default]:
-    Source: 'src/lib.rs', lines 2376:4-2388:5 -/
+    Source: 'src/lib.rs', lines 2380:4-2392:5 -/
 def Codes.default
   (self : Codes) (table1 : Array Std.U64 512#usize)
   (table_bits : Option Std.U8) (first : Std.U16) :
@@ -1446,7 +1446,7 @@ def Codes.default
   ok (table2, table_bits1)
 
 /-- [zstd_decoder::table]:
-    Source: 'src/lib.rs', lines 667:0-681:1 -/
+    Source: 'src/lib.rs', lines 671:0-685:1 -/
 def table
   (codes : Codes) (modes : Std.U8) (table_bits : Option Std.U8)
   (p : ((Array Std.U64 512#usize) × Std.U16)) (block : Bytes) :
@@ -1508,7 +1508,7 @@ def table
     ok (r, table_bits, table1, block)
 
 /-- [zstd_decoder::{zstd_decoder::Stream<'a>}::bits]:
-    Source: 'src/lib.rs', lines 1137:4-1148:5 -/
+    Source: 'src/lib.rs', lines 1141:4-1152:5 -/
 def Stream.bits (self : Stream) (start : Std.Usize) : Result Bits := do
   let i ← core.num.Isize.unsigned_abs core.num.Isize.MAX
   if self.at > i
@@ -1516,24 +1516,24 @@ def Stream.bits (self : Stream) (start : Std.Usize) : Result Bits := do
   else ok { frame := self.frame, start, «at» := self.at }
 
 /-- [zstd_decoder::{zstd_decoder::Stream<'a>}::new]:
-    Source: 'src/lib.rs', lines 1112:4-1117:5 -/
+    Source: 'src/lib.rs', lines 1116:4-1121:5 -/
 def Stream.new (bits : Bits) : Result Stream := do
   ok { frame := bits.frame, «at» := bits.at }
 
 /-- [zstd_decoder::{zstd_decoder::Bits<'a>}::left]:
-    Source: 'src/lib.rs', lines 1049:4-1051:5 -/
+    Source: 'src/lib.rs', lines 1053:4-1055:5 -/
 def Bits.left (self : Bits) : Result (Option Std.Usize) := do
   ok (Usize.checked_sub self.at self.start)
 
 /-- [zstd_decoder::{zstd_decoder::Bits<'a>}::skip]:
-    Source: 'src/lib.rs', lines 1038:4-1040:5 -/
+    Source: 'src/lib.rs', lines 1042:4-1044:5 -/
 def Bits.skip (self : Bits) (n : Std.U32) : Result Bits := do
   let i ← lift (UScalar.cast .Usize n)
   let i1 ← lift (core.num.Usize.saturating_sub self.at i)
   ok { self with «at» := i1 }
 
 /-- [zstd_decoder::word]:
-    Source: 'src/lib.rs', lines 964:0-972:1 -/
+    Source: 'src/lib.rs', lines 968:0-976:1 -/
 def word (frame : Slice Std.U8) (first : Std.Usize) : Result Std.U64 := do
   let o ←
     core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice
@@ -1547,7 +1547,7 @@ def word (frame : Slice Std.U8) (first : Std.Usize) : Result Std.U64 := do
     | some bytes => ok (core.num.U64.from_le_bytes bytes)
 
 /-- [zstd_decoder::peek_at]:
-    Source: 'src/lib.rs', lines 958:0-961:1 -/
+    Source: 'src/lib.rs', lines 962:0-965:1 -/
 def peek_at (frame : Slice Std.U8) («at» : Std.Usize) : Result Std.U64 := do
   let i ← lift (core.num.Usize.wrapping_add «at» 7#usize)
   let i1 ← lift (core.num.Usize.wrapping_sub i 64#usize)
@@ -1558,13 +1558,13 @@ def peek_at (frame : Slice Std.U8) («at» : Std.Usize) : Result Std.U64 := do
   i2 <<< i4
 
 /-- [zstd_decoder::{zstd_decoder::Bits<'a>}::peek]:
-    Source: 'src/lib.rs', lines 1025:4-1030:5 -/
+    Source: 'src/lib.rs', lines 1029:4-1034:5 -/
 def Bits.peek (self : Bits) : Result Peek := do
   let i ← peek_at self.frame self.at
   ok { bits := i, taken := 0#u32 }
 
 /-- [zstd_decoder::{zstd_decoder::Peek}::take]:
-    Source: 'src/lib.rs', lines 987:4-995:5 -/
+    Source: 'src/lib.rs', lines 991:4-999:5 -/
 def Peek.take (self : Peek) (n : Std.U8) : Result (Std.U32 × Peek) := do
   let n1 ← lift (core.convert.num.FromU32U8.from n)
   let i ← self.bits >>> 1#i32
@@ -1576,7 +1576,7 @@ def Peek.take (self : Peek) (n : Std.U8) : Result (Std.U32 × Peek) := do
   ok (value, { bits := i3, taken := i4 })
 
 /-- [zstd_decoder::{zstd_decoder::Bits<'a>}::take]:
-    Source: 'src/lib.rs', lines 1043:4-1047:5 -/
+    Source: 'src/lib.rs', lines 1047:4-1051:5 -/
 def Bits.take (self : Bits) (n : Std.U8) : Result (Std.U32 × Bits) := do
   let p ← Bits.peek self
   let (value, _) ← Peek.take p n
@@ -1585,7 +1585,7 @@ def Bits.take (self : Bits) (n : Std.U8) : Result (Std.U32 × Bits) := do
   ok (value, self1)
 
 /-- [zstd_decoder::{zstd_decoder::Entry}::unpack]:
-    Source: 'src/lib.rs', lines 2318:4-2326:5 -/
+    Source: 'src/lib.rs', lines 2322:4-2330:5 -/
 def Entry.unpack (word1 : Std.U64) : Result Entry := do
   let a ← lift (core.num.U64.to_le_bytes word1)
   let next_low ← Array.index_usize a 4#usize
@@ -1599,7 +1599,7 @@ def Entry.unpack (word1 : Std.U64) : Result Entry := do
   ok { base := i, next := i1, bits, extra }
 
 /-- [zstd_decoder::entry]:
-    Source: 'src/lib.rs', lines 2363:0-2365:1 -/
+    Source: 'src/lib.rs', lines 2367:0-2369:1 -/
 def entry
   (entries : Array Std.U64 2048#usize) (state : Std.U32) : Result Entry := do
   let i ← lift (UScalar.cast .Usize state)
@@ -1609,14 +1609,14 @@ def entry
   Entry.unpack i3
 
 /-- [zstd_decoder::{zstd_decoder::Stream<'a>}::skip]:
-    Source: 'src/lib.rs', lines 1133:4-1135:5 -/
+    Source: 'src/lib.rs', lines 1137:4-1139:5 -/
 def Stream.skip (self : Stream) (n : Std.U32) : Result Stream := do
   let i ← lift (UScalar.cast .Usize n)
   let i1 ← lift (core.num.Usize.wrapping_sub self.at i)
   ok { self with «at» := i1 }
 
 /-- [zstd_decoder::{zstd_decoder::Stream<'a>}::peek::{impl core::ops::function::FnOnce<(&'_1 [u8],), u64> for zstd_decoder::{zstd_decoder::Stream<'a>}::peek::{closure}<'a, '_1>}::call_once]:
-    Source: 'src/lib.rs', lines 1123:62-1125:9 -/
+    Source: 'src/lib.rs', lines 1127:62-1129:9 -/
 def
   Stream.peek.closure.Insts.CoreOpsFunctionFnOnceTupleShared0SliceU8U64.call_once
   (c : Stream.peek.closure) (tupled_args : Slice Std.U8) : Result Std.U64 := do
@@ -1625,7 +1625,7 @@ def
   ok (core.num.U64.from_le_bytes a)
 
 /-- Trait implementation: [zstd_decoder::{zstd_decoder::Stream<'a>}::peek::{impl core::ops::function::FnOnce<(&'_1 [u8],), u64> for zstd_decoder::{zstd_decoder::Stream<'a>}::peek::{closure}<'a, '_1>}]
-    Source: 'src/lib.rs', lines 1123:62-1125:9 -/
+    Source: 'src/lib.rs', lines 1127:62-1129:9 -/
 @[reducible]
 def Stream.peek.closure.Insts.CoreOpsFunctionFnOnceTupleShared0SliceU8U64 :
   core.ops.function.FnOnce Stream.peek.closure (Slice Std.U8) Std.U64 := {
@@ -1634,7 +1634,7 @@ def Stream.peek.closure.Insts.CoreOpsFunctionFnOnceTupleShared0SliceU8U64 :
 }
 
 /-- [zstd_decoder::{zstd_decoder::Stream<'a>}::peek]:
-    Source: 'src/lib.rs', lines 1121:4-1130:5 -/
+    Source: 'src/lib.rs', lines 1125:4-1134:5 -/
 def Stream.peek (self : Stream) : Result Peek := do
   let i ← lift (core.num.Usize.wrapping_add self.at 7#usize)
   let i1 ← lift (core.num.Usize.wrapping_sub i 64#usize)
@@ -1653,7 +1653,7 @@ def Stream.peek (self : Stream) : Result Peek := do
   ok { bits := i5, taken := 0#u32 }
 
 /-- [zstd_decoder::distance]:
-    Source: 'src/lib.rs', lines 865:0-882:1 -/
+    Source: 'src/lib.rs', lines 869:0-886:1 -/
 def distance
   (history : Array Std.Usize 3#usize) (value : Std.Usize) (literals : Std.U32)
   :
@@ -1687,14 +1687,14 @@ def distance
         Array.make 3#usize [ distance1, first, second ])
 
 /-- [zstd_decoder::refill]:
-    Source: 'src/lib.rs', lines 858:0-862:1 -/
+    Source: 'src/lib.rs', lines 862:0-866:1 -/
 def refill (bits : Stream) (extra : Std.U32) : Result (Stream × Std.U64) := do
   let bits1 ← Stream.skip bits extra
   let p ← Stream.peek bits1
   ok (bits1, p.bits)
 
 /-- [zstd_decoder::field]:
-    Source: 'src/lib.rs', lines 836:0-840:1 -/
+    Source: 'src/lib.rs', lines 840:0-844:1 -/
 def field
   (bits : Std.U64) («at» : Std.U32) (n : Std.U8) : Result Std.U32 := do
   let i ← bits <<< «at»
@@ -1705,7 +1705,7 @@ def field
   low i4
 
 /-- [zstd_decoder::{zstd_decoder::Sequence}::new]:
-    Source: 'src/lib.rs', lines 749:4-755:5 -/
+    Source: 'src/lib.rs', lines 753:4-759:5 -/
 def Sequence.new
   (literals : Std.U32) (back : Std.Usize) (length : Std.U32) :
   Result Sequence
@@ -1715,7 +1715,7 @@ def Sequence.new
   ok { literals := i, back, length := i1 }
 
 /-- [zstd_decoder::decode_sequence]:
-    Source: 'src/lib.rs', lines 776:0-833:1 -/
+    Source: 'src/lib.rs', lines 780:0-837:1 -/
 def decode_sequence
   (FIXED : Bool) (bits : Stream) (p : ((Array Std.U64 2048#usize) × Std.U64))
   (states1 : Array Std.U32 3#usize) (history : Array Std.Usize 3#usize)
@@ -1827,14 +1827,14 @@ def decode_sequence
       Array.make 3#usize [ back, i12, i13 ])
 
 /-- [zstd_decoder::{zstd_decoder::Sequence}::signed_length]:
-    Source: 'src/lib.rs', lines 744:4-746:5 -/
+    Source: 'src/lib.rs', lines 748:4-750:5 -/
 def Sequence.signed_length (self : Sequence) : Result Std.Isize := do
   let r ←
     Isize.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from self.length
   ok (core.result.Result.unwrap_or r core.num.Isize.MAX)
 
 /-- [zstd_decoder::{zstd_decoder::Cursor}::advance]:
-    Source: 'src/lib.rs', lines 768:4-772:5 -/
+    Source: 'src/lib.rs', lines 772:4-776:5 -/
 def Cursor.advance (self : Cursor) (sequence : Sequence) : Result Cursor := do
   let i ← self.left - sequence.literals
   let i1 ← sequence.literals + sequence.length
@@ -1844,7 +1844,7 @@ def Cursor.advance (self : Cursor) (sequence : Sequence) : Result Cursor := do
   ok { self with «at» := i2, left := i, room := i4 }
 
 /-- [zstd_decoder::{zstd_decoder::Sequences<'_0, '_1>}::run]: loop body 0:
-    Source: 'src/lib.rs', lines 1:0-730:5 -/
+    Source: 'src/lib.rs', lines 1:0-734:5 -/
 @[rust_loop_body]
 def Sequences.run_loop.body
   (FIXED : Bool) (s : Slice Std.U8) (i : Std.Usize)
@@ -1884,7 +1884,7 @@ def Sequences.run_loop.body
       cursor1, left1, back))
 
 /-- [zstd_decoder::{zstd_decoder::Sequences<'_0, '_1>}::run]: loop 0:
-    Source: 'src/lib.rs', lines 1:0-730:5 -/
+    Source: 'src/lib.rs', lines 1:0-734:5 -/
 @[rust_loop]
 def Sequences.run_loop
   (FIXED : Bool) (back : wild.Wild → wild.Wild) (s : Slice Std.U8)
@@ -1903,7 +1903,7 @@ def Sequences.run_loop
     (back, copier, bits, states2, cursor1, left1)
 
 /-- [zstd_decoder::{zstd_decoder::Sequences<'_0, '_1>}::run]:
-    Source: 'src/lib.rs', lines 693:4-730:5 -/
+    Source: 'src/lib.rs', lines 697:4-734:5 -/
 def Sequences.run
   (FIXED : Bool) (self : Sequences) (copier : wild.Wild) (fixed : Std.U64) :
   Result ((wild.Wild × (core.result.Result Unit Error)) × Sequences ×
@@ -1924,7 +1924,7 @@ def Sequences.run
     }, back)
 
 /-- [zstd_decoder::{zstd_decoder::Blocks<'a>}::execute]:
-    Source: 'src/lib.rs', lines 614:4-660:5 -/
+    Source: 'src/lib.rs', lines 617:4-664:5 -/
 def Blocks.execute
   (self : Blocks) (bits : Bits) (a : Array Std.U8 3#usize) (count : Std.Usize)
   (literals : Literals) (tables : Tables) :
@@ -1933,128 +1933,137 @@ def Blocks.execute
   let length_bits ← Array.index_usize a 0#usize
   let offset_bits ← Array.index_usize a 1#usize
   let run_bits ← Array.index_usize a 2#usize
-  let i ← self.at + self.block_max
-  let limit ← lift (core.cmp.impls.OrdUsize.min self.len i)
-  let (s, room_back) ← output.Out.room self.out
-  let i1 ← SLACK
-  let i2 ← 2#usize * i1
-  let i3 ← limit + i2
-  let (out, index_mut_back) ←
-    core.slice.index.Slice.index_mut
-      (core.slice.index.SliceIndexRangeToUsizeSlice
-      (core.mem.maybe_uninit.MaybeUninit Std.U8)) s { «end» := i3 }
-  let (copier, new_back) ←
-    wild.Wild.new out literals self.at (limit, self.len)
-  let (i4, bits1) ← Bits.take bits length_bits
-  let (i5, bits2) ← Bits.take bits1 offset_bits
-  let i6 ← 1#u32 <<< STATE_BITS
-  let i7 ← i5 + i6
-  let (i8, bits3) ← Bits.take bits2 run_bits
-  let i9 ← 2#u32 <<< STATE_BITS
-  let i10 ← i8 + i9
-  let s1 ← Stream.new bits3
-  let i11 ← Literals.count literals
-  let i12 ← wild.Wild.room copier self.at i11
-  let (sequences, copier1, ran, back) ←
-    if offset_bits = 0#u8
-    then
-      do
-      let i13 ← 1#usize <<< STATE_BITS
-      let i14 ← Array.index_usize tables.entries i13
-      let ((w, r), sequences1, run_back) ←
-        Sequences.run true
-          {
-            bits := s1,
-            tables := tables.entries,
-            states := (Array.make 3#usize [ i4, i7, i10 ]),
-            cursor :=
-              {
-                «at» := self.at,
-                left := i11,
-                room := i12,
-                history := self.offsets
-              },
-            left := count
-          } copier i14
-      ok (sequences1, w, r, run_back)
-    else
-      do
-      let ((w, r), sequences1, run_back) ←
-        Sequences.run false
-          {
-            bits := s1,
-            tables := tables.entries,
-            states := (Array.make 3#usize [ i4, i7, i10 ]),
-            cursor :=
-              {
-                «at» := self.at,
-                left := i11,
-                room := i12,
-                history := self.offsets
-              },
-            left := count
-          } copier 0#u64
-      ok (sequences1, w, r, run_back)
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch ran
+  let i ← Literals.count literals
+  let r ← Blocks.room self i
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue _ =>
-    let right_val ←
-      wild.Wild.room copier1 sequences.cursor.at sequences.cursor.left
-    massert (sequences.cursor.room = right_val)
-    let b ← Stream.bits sequences.bits bits3.start
-    let o ← Bits.left b
-    let b1 ←
-      core.cmp.PartialEq.ne.trait_default
-        (core.option.Option.Insts.CoreCmpPartialEqOption
-        core.cmp.PartialEqUsize) o (some 0#usize)
-    if b1
-    then
+    let i1 ← self.at + self.block_max
+    let limit ← lift (core.cmp.impls.OrdUsize.min self.len i1)
+    let (s, room_back) ← output.Out.room self.out
+    let i2 ← SLACK
+    let i3 ← 2#usize * i2
+    let i4 ← limit + i3
+    let (out, index_mut_back) ←
+      core.slice.index.Slice.index_mut
+        (core.slice.index.SliceIndexRangeToUsizeSlice
+        (core.mem.maybe_uninit.MaybeUninit Std.U8)) s { «end» := i4 }
+    let (copier, new_back) ←
+      wild.Wild.new out literals self.at (limit, self.len)
+    let (i5, bits1) ← Bits.take bits length_bits
+    let (i6, bits2) ← Bits.take bits1 offset_bits
+    let i7 ← 1#u32 <<< STATE_BITS
+    let i8 ← i6 + i7
+    let (i9, bits3) ← Bits.take bits2 run_bits
+    let i10 ← 2#u32 <<< STATE_BITS
+    let i11 ← i9 + i10
+    let s1 ← Stream.new bits3
+    let i12 ← wild.Wild.room copier self.at i
+    let (sequences, copier1, ran, back) ←
+      if offset_bits = 0#u8
+      then
+        do
+        let i13 ← 1#usize <<< STATE_BITS
+        let i14 ← Array.index_usize tables.entries i13
+        let ((w, r1), sequences1, run_back) ←
+          Sequences.run true
+            {
+              bits := s1,
+              tables := tables.entries,
+              states := (Array.make 3#usize [ i5, i8, i11 ]),
+              cursor :=
+                {
+                  «at» := self.at,
+                  left := i,
+                  room := i12,
+                  history := self.offsets
+                },
+              left := count
+            } copier i14
+        ok (sequences1, w, r1, run_back)
+      else
+        do
+        let ((w, r1), sequences1, run_back) ←
+          Sequences.run false
+            {
+              bits := s1,
+              tables := tables.entries,
+              states := (Array.make 3#usize [ i5, i8, i11 ]),
+              cursor :=
+                {
+                  «at» := self.at,
+                  left := i,
+                  room := i12,
+                  history := self.offsets
+                },
+              left := count
+            } copier 0#u64
+        ok (sequences1, w, r1, run_back)
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch ran
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let right_val ←
+        wild.Wild.room copier1 sequences.cursor.at sequences.cursor.left
+      massert (sequences.cursor.room = right_val)
+      let b ← Stream.bits sequences.bits bits3.start
+      let o ← Bits.left b
+      let b1 ←
+        core.cmp.PartialEq.ne.trait_default
+          (core.option.Option.Insts.CoreCmpPartialEqOption
+          core.cmp.PartialEqUsize) o (some 0#usize)
+      if b1
+      then
+        let w := back copier1
+        let out1 := new_back w
+        let s2 := index_mut_back out1
+        let o1 := room_back s2
+        ok (core.result.Result.Err (Error.Invalid (toStr
+          "a zstd block\'s sequences do not fill its bits")),
+          { self with out := o1 })
+      else
+        let (r1, copier2, rest_back) ←
+          wild.Wild.rest copier1 sequences.cursor.left sequences.cursor.at
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue val =>
+          let copier3 := rest_back copier2
+          let w := back copier3
+          let out1 := new_back w
+          let s2 := index_mut_back out1
+          let o1 := room_back s2
+          ok (core.result.Result.Ok (),
+            {
+              self
+                with
+                out := o1, «at» := val, offsets := sequences.cursor.history
+            })
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame Error) residual
+          let copier3 := rest_back copier2
+          let w := back copier3
+          let out1 := new_back w
+          let s2 := index_mut_back out1
+          let o1 := room_back s2
+          ok (r2, { self with out := o1, offsets := sequences.cursor.history })
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame Error) residual
       let w := back copier1
       let out1 := new_back w
       let s2 := index_mut_back out1
-      let o1 := room_back s2
-      ok (core.result.Result.Err (Error.Invalid (toStr
-        "a zstd block\'s sequences do not fill its bits")),
-        { self with out := o1 })
-    else
-      let (r, copier2, rest_back) ←
-        wild.Wild.rest copier1 sequences.cursor.left sequences.cursor.at
-      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r
-      match cf1 with
-      | core.ops.control_flow.ControlFlow.Continue val =>
-        let copier3 := rest_back copier2
-        let w := back copier3
-        let out1 := new_back w
-        let s2 := index_mut_back out1
-        let o1 := room_back s2
-        ok (core.result.Result.Ok (),
-          {
-            self
-              with
-              out := o1, «at» := val, offsets := sequences.cursor.history
-          })
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        let r1 ←
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            Unit (core.convert.FromSame Error) residual
-        let copier3 := rest_back copier2
-        let w := back copier3
-        let out1 := new_back w
-        let s2 := index_mut_back out1
-        let o1 := room_back s2
-        ok (r1, { self with out := o1, offsets := sequences.cursor.history })
+      let o := room_back s2
+      ok (r1, { self with out := o })
   | core.ops.control_flow.ControlFlow.Break residual =>
-    let r ←
+    let r1 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         Unit (core.convert.FromSame Error) residual
-    let w := back copier1
-    let out1 := new_back w
-    let s2 := index_mut_back out1
-    let o := room_back s2
-    ok (r, { self with out := o })
+    ok (r1, self)
 
 /-- [zstd_decoder::{zstd_decoder::Blocks<'a>}::sequences]:
-    Source: 'src/lib.rs', lines 557:4-608:5 -/
+    Source: 'src/lib.rs', lines 560:4-611:5 -/
 def Blocks.sequences
   (self : Blocks) (block : Bytes) (literals : Literals) (tables : Tables) :
   Result ((core.result.Result Unit Error) × Blocks × Bytes × Tables)
@@ -3178,7 +3187,7 @@ def Blocks.sequences
     ok (r1, self, block1, tables)
 
 /-- [zstd_decoder::write]:
-    Source: 'src/lib.rs', lines 932:0-934:1 -/
+    Source: 'src/lib.rs', lines 936:0-938:1 -/
 def write
   («to» : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
   («from» : Slice Std.U8) :
@@ -3190,26 +3199,26 @@ def write
   ok (write_copy_of_slice_back s)
 
 /-- [zstd_decoder::{zstd_decoder::Bits<'a>}::marked]:
-    Source: 'src/lib.rs', lines 1033:4-1035:5 -/
+    Source: 'src/lib.rs', lines 1037:4-1039:5 -/
 def Bits.marked (self : Bits) : Result Std.U64 := do
   let p ← Bits.peek self
   ok (p.bits ||| 1#u64)
 
 /-- [zstd_decoder::{impl core::clone::Clone for zstd_decoder::Reader}::clone]:
-    Source: 'src/lib.rs', lines 1061:9-1061:14
+    Source: 'src/lib.rs', lines 1065:9-1065:14
     Visibility: public -/
 def Reader.Insts.CoreCloneClone.clone (self : Reader) : Result Reader := do
   ok self
 
 /-- Trait implementation: [zstd_decoder::{impl core::clone::Clone for zstd_decoder::Reader}]
-    Source: 'src/lib.rs', lines 1061:9-1061:14 -/
+    Source: 'src/lib.rs', lines 1065:9-1065:14 -/
 @[reducible]
 def Reader.Insts.CoreCloneClone : core.clone.Clone Reader := {
   clone := Reader.Insts.CoreCloneClone.clone
 }
 
 /-- [zstd_decoder::{zstd_decoder::Reader}::new]:
-    Source: 'src/lib.rs', lines 1068:4-1074:5 -/
+    Source: 'src/lib.rs', lines 1072:4-1078:5 -/
 def Reader.new («at» : Std.Usize) : Result Reader := do
   let i ← core.num.Usize.wrapping_neg «at»
   let shift ← i % 8#usize
@@ -3221,7 +3230,7 @@ def Reader.new («at» : Std.Usize) : Result Reader := do
   ok { pos := i3, shift := i5 }
 
 /-- [zstd_decoder::{zstd_decoder::Reader}::load]:
-    Source: 'src/lib.rs', lines 1082:4-1091:5 -/
+    Source: 'src/lib.rs', lines 1086:4-1095:5 -/
 def Reader.load
   (self : Reader) (frame : Slice Std.U8) : Result (Option Std.U64) := do
   let i := Slice.len frame
@@ -3248,7 +3257,7 @@ def Reader.load
       Std.U64 residual
 
 /-- [zstd_decoder::{zstd_decoder::Reader}::advance]:
-    Source: 'src/lib.rs', lines 1094:4-1098:5 -/
+    Source: 'src/lib.rs', lines 1098:4-1102:5 -/
 def Reader.advance (self : Reader) (marked : Std.U64) : Result Reader := do
   let read ← core.num.U64.trailing_zeros marked
   let i ← read / 8#u32
@@ -3258,7 +3267,7 @@ def Reader.advance (self : Reader) (marked : Std.U64) : Result Reader := do
   ok { pos := i2, shift := i3 }
 
 /-- [zstd_decoder::{zstd_decoder::Reader}::at]:
-    Source: 'src/lib.rs', lines 1100:4-1102:5 -/
+    Source: 'src/lib.rs', lines 1104:4-1106:5 -/
 def Reader.at (self : Reader) : Result Std.Usize := do
   let i ← lift (core.num.Usize.wrapping_mul self.pos 8#usize)
   let i1 ← lift (UScalar.cast .Usize self.shift)
@@ -3266,46 +3275,46 @@ def Reader.at (self : Reader) : Result Std.Usize := do
   ok (core.num.Usize.wrapping_add i i2)
 
 /-- [zstd_decoder::WINDOW_BITS]
-    Source: 'src/lib.rs', lines 1159:0-1159:30 -/
+    Source: 'src/lib.rs', lines 1163:0-1163:30 -/
 @[global_simps, irreducible] def WINDOW_BITS : Std.Usize := 56#usize
 
 /-- [zstd_decoder::PAIRS]
-    Source: 'src/lib.rs', lines 1163:0-1163:39 -/
+    Source: 'src/lib.rs', lines 1167:0-1167:39 -/
 @[global_simps, irreducible]
 def PAIRS : Result Std.Usize := 1#usize <<< HUFFMAN_BITS
 
 /-- [zstd_decoder::PAIR_ROOM]
-    Source: 'src/lib.rs', lines 1164:0-1164:28 -/
+    Source: 'src/lib.rs', lines 1168:0-1168:28 -/
 @[global_simps, irreducible] def PAIR_ROOM : Std.Usize := 16#usize
 
 /-- [zstd_decoder::PAIR_ADVANCE]
-    Source: 'src/lib.rs', lines 1165:0-1165:31 -/
+    Source: 'src/lib.rs', lines 1169:0-1169:31 -/
 @[global_simps, irreducible] def PAIR_ADVANCE : Std.Usize := 10#usize
 
 /-- [zstd_decoder::PAIR_LOOKUPS]
-    Source: 'src/lib.rs', lines 1166:0-1166:30 -/
+    Source: 'src/lib.rs', lines 1170:0-1170:30 -/
 @[global_simps, irreducible] def PAIR_LOOKUPS : Std.Usize := 5#usize
 
 /-- [zstd_decoder::PAIRED_LEAST]
-    Source: 'src/lib.rs', lines 1169:0-1169:33 -/
+    Source: 'src/lib.rs', lines 1173:0-1173:33 -/
 @[global_simps, irreducible] def PAIRED_LEAST : Std.Usize := 4096#usize
 
 /-- [zstd_decoder::PAIRED_SIXTEENTHS]
-    Source: 'src/lib.rs', lines 1170:0-1170:36 -/
+    Source: 'src/lib.rs', lines 1174:0-1174:36 -/
 @[global_simps, irreducible] def PAIRED_SIXTEENTHS : Std.Usize := 13#usize
 
 /-- [zstd_decoder::WEIGHT_PEEKS]
-    Source: 'src/lib.rs', lines 1172:0-1172:34 -/
+    Source: 'src/lib.rs', lines 1176:0-1176:34 -/
 @[global_simps, irreducible]
 def WEIGHT_PEEKS : Result Std.U32 := 256#u32 / 8#u32
 
 /-- [zstd_decoder::WEIGHT_PEEK_STATES]
-    Source: 'src/lib.rs', lines 1173:0-1173:40 -/
+    Source: 'src/lib.rs', lines 1177:0-1177:40 -/
 @[global_simps, irreducible]
 def WEIGHT_PEEK_STATES : Result Std.Usize := 4#usize * 2#usize
 
 /-- [zstd_decoder::next_state]:
-    Source: 'src/lib.rs', lines 2294:0-2299:1 -/
+    Source: 'src/lib.rs', lines 2298:0-2303:1 -/
 def next_state
   (log : Std.U8) (next : Std.U16) :
   Result ((Std.U8 × Std.U16) × Std.U16)
@@ -3323,12 +3332,12 @@ def next_state
   ok ((bits, after), next1)
 
 /-- [zstd_decoder::WEIGHT_STATES]
-    Source: 'src/lib.rs', lines 2269:0-2269:36 -/
+    Source: 'src/lib.rs', lines 2273:0-2273:36 -/
 @[global_simps, irreducible]
 def WEIGHT_STATES : Result Std.Usize := 1#usize <<< 6#i32
 
 /-- [zstd_decoder::states]: loop body 0:
-    Source: 'src/lib.rs', lines 2283:4-2288:5 -/
+    Source: 'src/lib.rs', lines 2287:4-2292:5 -/
 @[rust_loop_body]
 def states_loop.body
   (log : Std.U8) (symbols : Array Std.U8 64#usize) (size : Std.Usize)
@@ -3357,7 +3366,7 @@ def states_loop.body
   else ok (done states1)
 
 /-- [zstd_decoder::states]: loop 0:
-    Source: 'src/lib.rs', lines 2283:4-2288:5 -/
+    Source: 'src/lib.rs', lines 2287:4-2292:5 -/
 @[rust_loop]
 def states_loop
   (log : Std.U8) (next : Array Std.U16 256#usize)
@@ -3371,7 +3380,7 @@ def states_loop
     (next, states1, k)
 
 /-- [zstd_decoder::states]:
-    Source: 'src/lib.rs', lines 2275:0-2290:1 -/
+    Source: 'src/lib.rs', lines 2279:0-2294:1 -/
 def states
   (log : Std.U8) (counts : Slice Std.I16) :
   Result (core.result.Result (Array Std.U32 64#usize) Error)
@@ -3397,13 +3406,13 @@ def states
       (Array Std.U32 64#usize) (core.convert.FromSame Error) residual
 
 /-- [zstd_decoder::WEIGHTS]
-    Source: 'src/lib.rs', lines 2039:0-2039:75 -/
+    Source: 'src/lib.rs', lines 2043:0-2043:75 -/
 @[global_simps, irreducible]
 def WEIGHTS : Error :=
   Error.Invalid (toStr "a zstd Huffman table is malformed")
 
 /-- [zstd_decoder::weight_peek]: loop body 0:
-    Source: 'src/lib.rs', lines 1804:4-1821:1 -/
+    Source: 'src/lib.rs', lines 1808:4-1825:1 -/
 @[rust_loop_body]
 def weight_peek_loop.body
   (table1 : Array Std.U32 64#usize) (left : Option Std.Usize)
@@ -3453,7 +3462,7 @@ def weight_peek_loop.body
   else ok (done (false, state, peek, weights, count))
 
 /-- [zstd_decoder::weight_peek]: loop 0:
-    Source: 'src/lib.rs', lines 1804:4-1821:1 -/
+    Source: 'src/lib.rs', lines 1808:4-1825:1 -/
 @[rust_loop]
 def weight_peek_loop
   (table1 : Array Std.U32 64#usize) (state : Array Std.U32 2#usize)
@@ -3468,7 +3477,7 @@ def weight_peek_loop
     (state, peek, weights, count, k)
 
 /-- [zstd_decoder::weight_peek]:
-    Source: 'src/lib.rs', lines 1794:0-1821:1 -/
+    Source: 'src/lib.rs', lines 1798:0-1825:1 -/
 @[reducible]
 def weight_peek
   (table1 : Array Std.U32 64#usize) (state : Array Std.U32 2#usize)
@@ -3480,7 +3489,7 @@ def weight_peek
   weight_peek_loop table1 state peek left weights count 0#usize
 
 /-- [zstd_decoder::fse_weights]: loop body 0:
-    Source: 'src/lib.rs', lines 1:0-1780:5 -/
+    Source: 'src/lib.rs', lines 1:0-1784:5 -/
 @[rust_loop_body]
 def fse_weights_loop.body
   (table1 : Array Std.U32 64#usize) (weights : Array Std.U8 256#usize)
@@ -3510,7 +3519,7 @@ def fse_weights_loop.body
   else ok (done (weights, state, count, ended))
 
 /-- [zstd_decoder::fse_weights]: loop 0:
-    Source: 'src/lib.rs', lines 1:0-1780:5 -/
+    Source: 'src/lib.rs', lines 1:0-1784:5 -/
 @[rust_loop]
 def fse_weights_loop
   (weights : Array Std.U8 256#usize) (inner : Bytes)
@@ -3527,7 +3536,7 @@ def fse_weights_loop
     (weights, inner, s, i, i1, state, count, ended, peeks)
 
 /-- [zstd_decoder::fse_weights]:
-    Source: 'src/lib.rs', lines 1751:0-1787:1 -/
+    Source: 'src/lib.rs', lines 1755:0-1791:1 -/
 def fse_weights
   (bytes : Bytes) (frame : Slice Std.U8) (header : Std.U8)
   (weights : Array Std.U8 256#usize) :
@@ -3617,22 +3626,22 @@ def fse_weights
     ok (r1, bytes1, weights)
 
 /-- [zstd_decoder::LONG_CODES_MESSAGE]
-    Source: 'src/lib.rs', lines 2041:0-2041:78 -/
+    Source: 'src/lib.rs', lines 2045:0-2045:78 -/
 @[global_simps, irreducible]
 def LONG_CODES_MESSAGE : Str :=
   toStr "a zstd Huffman code is longer than 11 bits"
 
 /-- [zstd_decoder::LONG_CODES]
-    Source: 'src/lib.rs', lines 2040:0-2040:61 -/
+    Source: 'src/lib.rs', lines 2044:0-2044:61 -/
 @[global_simps, irreducible]
 def LONG_CODES : Error := Error.Invalid LONG_CODES_MESSAGE
 
 /-- [zstd_decoder::by_weight::WEIGHTS]
-    Source: 'src/lib.rs', lines 1832:4-1832:30 -/
+    Source: 'src/lib.rs', lines 1836:4-1836:30 -/
 @[global_simps, irreducible] def by_weight.WEIGHTS : Std.Usize := 16#usize
 
 /-- [zstd_decoder::by_weight]: loop body 1:
-    Source: 'src/lib.rs', lines 1841:8-1844:9 -/
+    Source: 'src/lib.rs', lines 1845:8-1848:9 -/
 @[rust_loop_body]
 def by_weight_loop0_loop0.body
   (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
@@ -3661,7 +3670,7 @@ def by_weight_loop0_loop0.body
   else ok (done counts)
 
 /-- [zstd_decoder::by_weight]: loop 1:
-    Source: 'src/lib.rs', lines 1841:8-1844:9 -/
+    Source: 'src/lib.rs', lines 1845:8-1848:9 -/
 @[rust_loop]
 def by_weight_loop0_loop0
   (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
@@ -3675,7 +3684,7 @@ def by_weight_loop0_loop0
     (counts, part)
 
 /-- [zstd_decoder::by_weight]: loop body 0:
-    Source: 'src/lib.rs', lines 1838:4-1846:5 -/
+    Source: 'src/lib.rs', lines 1842:4-1850:5 -/
 @[rust_loop_body]
 def by_weight_loop0.body
   (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
@@ -3692,7 +3701,7 @@ def by_weight_loop0.body
   else ok (done counts)
 
 /-- [zstd_decoder::by_weight]: loop 0:
-    Source: 'src/lib.rs', lines 1838:4-1846:5 -/
+    Source: 'src/lib.rs', lines 1842:4-1850:5 -/
 @[rust_loop]
 def by_weight_loop0
   (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
@@ -3704,7 +3713,7 @@ def by_weight_loop0
     (counts, «at»)
 
 /-- [zstd_decoder::by_weight]: loop body 3:
-    Source: 'src/lib.rs', lines 1856:8-1860:9 -/
+    Source: 'src/lib.rs', lines 1860:8-1864:9 -/
 @[rust_loop_body]
 def by_weight_loop1_loop0.body
   (counts : Array (Array Std.U8 16#usize) 4#usize) (weight : Std.Usize)
@@ -3729,7 +3738,7 @@ def by_weight_loop1_loop0.body
   else ok (done (places, before))
 
 /-- [zstd_decoder::by_weight]: loop 3:
-    Source: 'src/lib.rs', lines 1856:8-1860:9 -/
+    Source: 'src/lib.rs', lines 1860:8-1864:9 -/
 @[rust_loop]
 def by_weight_loop1_loop0
   (counts : Array (Array Std.U8 16#usize) 4#usize)
@@ -3743,7 +3752,7 @@ def by_weight_loop1_loop0
     (places, before, part)
 
 /-- [zstd_decoder::by_weight]: loop body 2:
-    Source: 'src/lib.rs', lines 1852:4-1862:5 -/
+    Source: 'src/lib.rs', lines 1856:4-1866:5 -/
 @[rust_loop_body]
 def by_weight_loop1.body
   (counts : Array (Array Std.U8 16#usize) 4#usize)
@@ -3765,7 +3774,7 @@ def by_weight_loop1.body
   else ok (done (places, starts, before))
 
 /-- [zstd_decoder::by_weight]: loop 2:
-    Source: 'src/lib.rs', lines 1852:4-1862:5 -/
+    Source: 'src/lib.rs', lines 1856:4-1866:5 -/
 @[rust_loop]
 def by_weight_loop1
   (counts : Array (Array Std.U8 16#usize) 4#usize)
@@ -3781,7 +3790,7 @@ def by_weight_loop1
     (places, starts, before, weight)
 
 /-- [zstd_decoder::by_weight]: loop body 5:
-    Source: 'src/lib.rs', lines 1871:8-1878:9 -/
+    Source: 'src/lib.rs', lines 1875:8-1882:9 -/
 @[rust_loop_body]
 def by_weight_loop2_loop0.body
   (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
@@ -3817,7 +3826,7 @@ def by_weight_loop2_loop0.body
   else ok (done (places, sorted))
 
 /-- [zstd_decoder::by_weight]: loop 5:
-    Source: 'src/lib.rs', lines 1871:8-1878:9 -/
+    Source: 'src/lib.rs', lines 1875:8-1882:9 -/
 @[rust_loop]
 def by_weight_loop2_loop0
   (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
@@ -3831,7 +3840,7 @@ def by_weight_loop2_loop0
     (places, sorted, part)
 
 /-- [zstd_decoder::by_weight]: loop body 4:
-    Source: 'src/lib.rs', lines 1868:4-1880:5 -/
+    Source: 'src/lib.rs', lines 1872:4-1884:5 -/
 @[rust_loop_body]
 def by_weight_loop2.body
   (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
@@ -3849,7 +3858,7 @@ def by_weight_loop2.body
   else ok (done sorted)
 
 /-- [zstd_decoder::by_weight]: loop 4:
-    Source: 'src/lib.rs', lines 1868:4-1880:5 -/
+    Source: 'src/lib.rs', lines 1872:4-1884:5 -/
 @[rust_loop]
 def by_weight_loop2
   (weights : Array Std.U8 256#usize) (quarter1 : Std.Usize)
@@ -3863,7 +3872,7 @@ def by_weight_loop2
     (places, sorted, «at»)
 
 /-- [zstd_decoder::by_weight]:
-    Source: 'src/lib.rs', lines 1828:0-1882:1 -/
+    Source: 'src/lib.rs', lines 1832:0-1886:1 -/
 def by_weight
   (weights : Array Std.U8 256#usize) (symbols : Std.Usize) :
   Result ((Array Std.U8 256#usize) × (Array Std.Usize 13#usize))
@@ -3888,7 +3897,7 @@ def by_weight
   ok (sorted1, starts2)
 
 /-- [zstd_decoder::too_long]: loop body 0:
-    Source: 'src/lib.rs', lines 1738:4-1745:1 -/
+    Source: 'src/lib.rs', lines 1742:4-1749:1 -/
 @[rust_loop_body]
 def too_long_loop.body
   (weights : Array Std.U8 256#usize) (count : Std.Usize) (i : Std.Usize) :
@@ -3905,7 +3914,7 @@ def too_long_loop.body
   else ok (done false)
 
 /-- [zstd_decoder::too_long]: loop 0:
-    Source: 'src/lib.rs', lines 1738:4-1745:1 -/
+    Source: 'src/lib.rs', lines 1742:4-1749:1 -/
 @[rust_loop]
 def too_long_loop
   (weights : Array Std.U8 256#usize) (count : Std.Usize) (i : Std.Usize) :
@@ -3916,14 +3925,14 @@ def too_long_loop
     i
 
 /-- [zstd_decoder::too_long]:
-    Source: 'src/lib.rs', lines 1735:0-1745:1 -/
+    Source: 'src/lib.rs', lines 1739:0-1749:1 -/
 @[reducible]
 def too_long
   (weights : Array Std.U8 256#usize) (count : Std.Usize) : Result Bool := do
   too_long_loop weights count 0#usize
 
 /-- [zstd_decoder::long_runs]: loop body 0:
-    Source: 'src/lib.rs', lines 1911:4-1914:5 -/
+    Source: 'src/lib.rs', lines 1915:4-1918:5 -/
 @[rust_loop_body]
 def long_runs_loop.body
   (symbols : Slice Std.U8) (code : Std.U16) (run : Std.Usize)
@@ -3949,7 +3958,7 @@ def long_runs_loop.body
   else ok (done region)
 
 /-- [zstd_decoder::long_runs]: loop 0:
-    Source: 'src/lib.rs', lines 1911:4-1914:5 -/
+    Source: 'src/lib.rs', lines 1915:4-1918:5 -/
 @[rust_loop]
 def long_runs_loop
   (region : Slice Std.U16) (symbols : Slice Std.U8) (code : Std.U16)
@@ -3962,7 +3971,7 @@ def long_runs_loop
     (region, k)
 
 /-- [zstd_decoder::long_runs]:
-    Source: 'src/lib.rs', lines 1903:0-1915:1 -/
+    Source: 'src/lib.rs', lines 1907:0-1919:1 -/
 def long_runs
   (region : Slice Std.U16) (symbols : Slice Std.U8) (code : Std.U16)
   (run : Std.Usize) :
@@ -3976,7 +3985,7 @@ def long_runs
   long_runs_loop region symbols code run runs1 0#usize
 
 /-- [zstd_decoder::runs]: loop body 0:
-    Source: 'src/lib.rs', lines 1893:4-1896:5 -/
+    Source: 'src/lib.rs', lines 1897:4-1900:5 -/
 @[rust_loop_body]
 def runs_loop.body
   {N : Std.Usize} (symbols : Slice Std.U8) (code : Std.U16)
@@ -3998,7 +4007,7 @@ def runs_loop.body
   else ok (done runs1)
 
 /-- [zstd_decoder::runs]: loop 0:
-    Source: 'src/lib.rs', lines 1893:4-1896:5 -/
+    Source: 'src/lib.rs', lines 1897:4-1900:5 -/
 @[rust_loop]
 def runs_loop
   {N : Std.Usize} (symbols : Slice Std.U8) (code : Std.U16)
@@ -4010,7 +4019,7 @@ def runs_loop
     (runs1, k)
 
 /-- [zstd_decoder::runs]:
-    Source: 'src/lib.rs', lines 1888:0-1897:1 -/
+    Source: 'src/lib.rs', lines 1892:0-1901:1 -/
 def runs
   (N : Std.Usize) (region : Slice Std.U16) (symbols : Slice Std.U8)
   (code : Std.U16) :
@@ -4027,7 +4036,7 @@ def runs
   ok (as_chunks_mut_back (runs2, rest))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::spread_codes]: loop body 0:
-    Source: 'src/lib.rs', lines 1270:8-1286:9 -/
+    Source: 'src/lib.rs', lines 1274:8-1290:9 -/
 @[rust_loop_body]
 def Huffman.spread_codes_loop.body
   (sorted : Array Std.U8 256#usize) (starts : Array Std.Usize 13#usize)
@@ -4084,7 +4093,7 @@ def Huffman.spread_codes_loop.body
   else ok (done («at», self))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::spread_codes]: loop 0:
-    Source: 'src/lib.rs', lines 1270:8-1286:9 -/
+    Source: 'src/lib.rs', lines 1274:8-1290:9 -/
 @[rust_loop]
 def Huffman.spread_codes_loop
   (self : Huffman) (sorted : Array Std.U8 256#usize)
@@ -4098,7 +4107,7 @@ def Huffman.spread_codes_loop
     (self, «at», weight)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::spread_codes]:
-    Source: 'src/lib.rs', lines 1260:4-1288:5 -/
+    Source: 'src/lib.rs', lines 1264:4-1292:5 -/
 def Huffman.spread_codes
   (self : Huffman) (sorted : Array Std.U8 256#usize)
   (starts : Array Std.Usize 13#usize) (bits : Std.U32) :
@@ -4108,7 +4117,7 @@ def Huffman.spread_codes
   Huffman.spread_codes_loop self sorted starts bits scale 0#usize 1#u32
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::of]: loop body 0:
-    Source: 'src/lib.rs', lines 1226:8-1229:9 -/
+    Source: 'src/lib.rs', lines 1230:8-1233:9 -/
 @[rust_loop_body]
 def Huffman.of_loop.body
   (weights : Array Std.U8 256#usize) (count : Std.Usize) (sum : Std.U32)
@@ -4126,7 +4135,7 @@ def Huffman.of_loop.body
   else ok (done sum)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::of]: loop 0:
-    Source: 'src/lib.rs', lines 1226:8-1229:9 -/
+    Source: 'src/lib.rs', lines 1230:8-1233:9 -/
 @[rust_loop]
 def Huffman.of_loop
   (weights : Array Std.U8 256#usize) (count : Std.Usize) (sum : Std.U32)
@@ -4138,7 +4147,7 @@ def Huffman.of_loop
     (sum, i)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::of]:
-    Source: 'src/lib.rs', lines 1217:4-1253:5 -/
+    Source: 'src/lib.rs', lines 1221:4-1257:5 -/
 def Huffman.of
   (self : Huffman) (weights : Array Std.U8 256#usize) (count : Std.Usize) :
   Result ((core.result.Result Unit Error) × Huffman × (Array Std.U8
@@ -4234,7 +4243,7 @@ def Huffman.of
       ok (r1, { self with paired := false }, weights)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::read]: loop body 0:
-    Source: 'src/lib.rs', lines 1191:12-1194:13 -/
+    Source: 'src/lib.rs', lines 1195:12-1198:13 -/
 @[rust_loop_body]
 def Huffman.read_loop.body
   (count : Std.Usize) (packed : Slice Std.U8) (bytes : Bytes)
@@ -4257,7 +4266,7 @@ def Huffman.read_loop.body
   else ok (done (bytes, weights))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::read]: loop 0:
-    Source: 'src/lib.rs', lines 1191:12-1194:13 -/
+    Source: 'src/lib.rs', lines 1195:12-1198:13 -/
 @[rust_loop]
 def Huffman.read_loop
   (bytes : Bytes) (weights : Array Std.U8 256#usize) (count : Std.Usize)
@@ -4270,7 +4279,7 @@ def Huffman.read_loop
     (bytes, weights, i)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::read]:
-    Source: 'src/lib.rs', lines 1181:4-1198:5 -/
+    Source: 'src/lib.rs', lines 1185:4-1202:5 -/
 def Huffman.read
   (self : Huffman) (bytes : Bytes) (frame : Slice Std.U8) :
   Result ((core.result.Result Unit Error) × Bytes × Huffman)
@@ -4317,7 +4326,7 @@ def Huffman.read
     ok (r1, bytes1, self)
 
 /-- [zstd_decoder::long_pair_runs]: loop body 1:
-    Source: 'src/lib.rs', lines 1994:8-1997:9 -/
+    Source: 'src/lib.rs', lines 1998:8-2001:9 -/
 @[rust_loop_body]
 def long_pair_runs_loop0_loop0.body
   (row : Slice Std.U32) (run : Std.Usize) (first : Std.U32)
@@ -4334,7 +4343,7 @@ def long_pair_runs_loop0_loop0.body
   else ok (done «to»)
 
 /-- [zstd_decoder::long_pair_runs]: loop 1:
-    Source: 'src/lib.rs', lines 1994:8-1997:9 -/
+    Source: 'src/lib.rs', lines 1998:8-2001:9 -/
 @[rust_loop]
 def long_pair_runs_loop0_loop0
   (row : Slice Std.U32) (run : Std.Usize) (first : Std.U32)
@@ -4346,7 +4355,7 @@ def long_pair_runs_loop0_loop0
     («to», j)
 
 /-- [zstd_decoder::long_pair_runs]: loop body 0:
-    Source: 'src/lib.rs', lines 1989:4-1999:5 -/
+    Source: 'src/lib.rs', lines 1993:4-2003:5 -/
 @[rust_loop_body]
 def long_pair_runs_loop0.body
   («from» : Slice Std.U16) (row : Slice Std.U32) (run : Std.Usize)
@@ -4374,7 +4383,7 @@ def long_pair_runs_loop0.body
   else ok (done «to»)
 
 /-- [zstd_decoder::long_pair_runs]: loop 0:
-    Source: 'src/lib.rs', lines 1989:4-1999:5 -/
+    Source: 'src/lib.rs', lines 1993:4-2003:5 -/
 @[rust_loop]
 def long_pair_runs_loop0
   («to» : Slice Std.U32) («from» : Slice Std.U16) (row : Slice Std.U32)
@@ -4386,7 +4395,7 @@ def long_pair_runs_loop0
     («to», k)
 
 /-- [zstd_decoder::long_pair_runs]:
-    Source: 'src/lib.rs', lines 1983:0-2000:1 -/
+    Source: 'src/lib.rs', lines 1987:0-2004:1 -/
 def long_pair_runs
   («to» : Slice Std.U32) («from» : Slice Std.U16) (row : Slice Std.U32) :
   Result (Slice Std.U32)
@@ -4402,7 +4411,7 @@ def long_pair_runs
   long_pair_runs_loop0 «to» «from» row run runs2 0#usize
 
 /-- [zstd_decoder::pair_runs]: loop body 1:
-    Source: 'src/lib.rs', lines 1971:8-1974:9 -/
+    Source: 'src/lib.rs', lines 1975:8-1978:9 -/
 @[rust_loop_body]
 def pair_runs_loop0_loop0.body
   {N : Std.Usize} (row : Array Std.U32 N) (k : Std.Usize) (first : Std.U32)
@@ -4422,7 +4431,7 @@ def pair_runs_loop0_loop0.body
   else ok (done «to»)
 
 /-- [zstd_decoder::pair_runs]: loop 1:
-    Source: 'src/lib.rs', lines 1971:8-1974:9 -/
+    Source: 'src/lib.rs', lines 1975:8-1978:9 -/
 @[rust_loop]
 def pair_runs_loop0_loop0
   {N : Std.Usize} (row : Array Std.U32 N) («to» : Slice (Array Std.U32 N))
@@ -4434,7 +4443,7 @@ def pair_runs_loop0_loop0
     («to», j)
 
 /-- [zstd_decoder::pair_runs]: loop body 0:
-    Source: 'src/lib.rs', lines 1967:4-1976:5 -/
+    Source: 'src/lib.rs', lines 1971:4-1980:5 -/
 @[rust_loop_body]
 def pair_runs_loop0.body
   {N : Std.Usize} (row : Array Std.U32 N) («from» : Slice (Array Std.U16 N))
@@ -4456,7 +4465,7 @@ def pair_runs_loop0.body
   else ok (done «to»)
 
 /-- [zstd_decoder::pair_runs]: loop 0:
-    Source: 'src/lib.rs', lines 1967:4-1976:5 -/
+    Source: 'src/lib.rs', lines 1971:4-1980:5 -/
 @[rust_loop]
 def pair_runs_loop0
   {N : Std.Usize} (row : Array Std.U32 N) («to» : Slice (Array Std.U32 N))
@@ -4468,7 +4477,7 @@ def pair_runs_loop0
     («to», k)
 
 /-- [zstd_decoder::pair_runs]:
-    Source: 'src/lib.rs', lines 1960:0-1977:1 -/
+    Source: 'src/lib.rs', lines 1964:0-1981:1 -/
 def pair_runs
   (N : Std.Usize) («to» : Slice Std.U32) («from» : Slice Std.U16)
   (row : Slice Std.U32) :
@@ -4486,7 +4495,7 @@ def pair_runs
   ok (as_chunks_mut_back (to2, _rest))
 
 /-- [zstd_decoder::at_most_two]: loop body 0:
-    Source: 'src/lib.rs', lines 1946:4-1953:1 -/
+    Source: 'src/lib.rs', lines 1950:4-1957:1 -/
 @[rust_loop_body]
 def at_most_two_loop.body
   (row : Slice Std.U32) (k : Std.Usize) :
@@ -4504,7 +4513,7 @@ def at_most_two_loop.body
   else ok (done true)
 
 /-- [zstd_decoder::at_most_two]: loop 0:
-    Source: 'src/lib.rs', lines 1946:4-1953:1 -/
+    Source: 'src/lib.rs', lines 1950:4-1957:1 -/
 @[rust_loop]
 def at_most_two_loop (row : Slice Std.U32) (k : Std.Usize) : Result Bool := do
   loop
@@ -4512,13 +4521,13 @@ def at_most_two_loop (row : Slice Std.U32) (k : Std.Usize) : Result Bool := do
     k
 
 /-- [zstd_decoder::at_most_two]:
-    Source: 'src/lib.rs', lines 1943:0-1953:1 -/
+    Source: 'src/lib.rs', lines 1947:0-1957:1 -/
 @[reducible]
 def at_most_two (row : Slice Std.U32) : Result Bool := do
   at_most_two_loop row 0#usize
 
 /-- [zstd_decoder::pair_row]: loop body 0:
-    Source: 'src/lib.rs', lines 1926:4-1935:5 -/
+    Source: 'src/lib.rs', lines 1930:4-1939:5 -/
 @[rust_loop_body]
 def pair_row_loop.body
   (i : Std.Usize) (entries : Array Std.U16 2048#usize) (n : Std.U32)
@@ -4553,7 +4562,7 @@ def pair_row_loop.body
   else ok (done row)
 
 /-- [zstd_decoder::pair_row]: loop 0:
-    Source: 'src/lib.rs', lines 1926:4-1935:5 -/
+    Source: 'src/lib.rs', lines 1930:4-1939:5 -/
 @[rust_loop]
 def pair_row_loop
   (i : Std.Usize) (entries : Array Std.U16 2048#usize) (n : Std.U32)
@@ -4567,7 +4576,7 @@ def pair_row_loop
     (row, rest)
 
 /-- [zstd_decoder::pair_row]:
-    Source: 'src/lib.rs', lines 1921:0-1940:1 -/
+    Source: 'src/lib.rs', lines 1925:0-1944:1 -/
 def pair_row
   (entries : Array Std.U16 2048#usize) (n : Std.U32) (first_bits : Std.U8)
   (row : Array Std.U32 1024#usize) :
@@ -4588,7 +4597,7 @@ def pair_row
   ok row1
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::build_pairs]: loop body 0:
-    Source: 'src/lib.rs', lines 1315:8-1334:9 -/
+    Source: 'src/lib.rs', lines 1319:8-1338:9 -/
 @[rust_loop_body]
 def Huffman.build_pairs_loop.body
   (a : Array Std.U16 2048#usize) (a1 : Array Std.U16 12#usize)
@@ -4665,7 +4674,7 @@ def Huffman.build_pairs_loop.body
   else ok (done (pairs, «at»))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::build_pairs]: loop 0:
-    Source: 'src/lib.rs', lines 1315:8-1334:9 -/
+    Source: 'src/lib.rs', lines 1319:8-1338:9 -/
 @[rust_loop]
 def Huffman.build_pairs_loop
   (a : Array Std.U16 2048#usize) (a1 : Array Std.U16 12#usize)
@@ -4679,7 +4688,7 @@ def Huffman.build_pairs_loop
     (pairs, row, «at», n)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::build_pairs]:
-    Source: 'src/lib.rs', lines 1306:4-1337:5 -/
+    Source: 'src/lib.rs', lines 1310:4-1341:5 -/
 def Huffman.build_pairs (self : Huffman) : Result Huffman := do
   let (o, _) := core.option.Option.take self.pairs
   let pairs ←
@@ -4695,7 +4704,7 @@ def Huffman.build_pairs (self : Huffman) : Result Huffman := do
   ok { self with pairs := (some pairs1) }
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::pair]:
-    Source: 'src/lib.rs', lines 1290:4-1299:5 -/
+    Source: 'src/lib.rs', lines 1294:4-1303:5 -/
 def Huffman.pair
   (self : Huffman) (size : Std.Usize) (compressed : Std.Usize) :
   Result (Bool × Huffman)
@@ -4715,7 +4724,7 @@ def Huffman.pair
         ok (true, { self1 with paired := true })
 
 /-- [zstd_decoder::moved]: loop body 0:
-    Source: 'src/lib.rs', lines 1722:4-1729:1 -/
+    Source: 'src/lib.rs', lines 1726:4-1733:1 -/
 @[rust_loop_body]
 def moved_loop.body
   {N : Std.Usize} (before : Array Std.Usize N) («at» : Array Std.Usize N)
@@ -4734,7 +4743,7 @@ def moved_loop.body
   else ok (done true)
 
 /-- [zstd_decoder::moved]: loop 0:
-    Source: 'src/lib.rs', lines 1722:4-1729:1 -/
+    Source: 'src/lib.rs', lines 1726:4-1733:1 -/
 @[rust_loop]
 def moved_loop
   {N : Std.Usize} (before : Array Std.Usize N) («at» : Array Std.Usize N)
@@ -4746,7 +4755,7 @@ def moved_loop
     k
 
 /-- [zstd_decoder::moved]:
-    Source: 'src/lib.rs', lines 1719:0-1729:1 -/
+    Source: 'src/lib.rs', lines 1723:0-1733:1 -/
 @[reducible]
 def moved
   {N : Std.Usize} (before : Array Std.Usize N) («at» : Array Std.Usize N)
@@ -4756,7 +4765,7 @@ def moved
   moved_loop before «at» rounds1 0#usize
 
 /-- [zstd_decoder::rounds]: loop body 0:
-    Source: 'src/lib.rs', lines 1710:4-1714:5 -/
+    Source: 'src/lib.rs', lines 1714:4-1718:5 -/
 @[rust_loop_body]
 def rounds_loop.body
   {N : Std.Usize} (ends : Array Std.Usize N) («at» : Array Std.Usize N)
@@ -4777,7 +4786,7 @@ def rounds_loop.body
   else ok (done rounds1)
 
 /-- [zstd_decoder::rounds]: loop 0:
-    Source: 'src/lib.rs', lines 1710:4-1714:5 -/
+    Source: 'src/lib.rs', lines 1714:4-1718:5 -/
 @[rust_loop]
 def rounds_loop
   {N : Std.Usize} (ends : Array Std.Usize N) («at» : Array Std.Usize N)
@@ -4789,7 +4798,7 @@ def rounds_loop
     (rounds1, k)
 
 /-- [zstd_decoder::rounds]:
-    Source: 'src/lib.rs', lines 1706:0-1716:1 -/
+    Source: 'src/lib.rs', lines 1710:0-1720:1 -/
 @[reducible]
 def rounds
   {N : Std.Usize} (ends : Array Std.Usize N) («at» : Array Std.Usize N) :
@@ -4798,17 +4807,17 @@ def rounds
   rounds_loop ends «at» core.num.Usize.MAX 0#usize
 
 /-- [zstd_decoder::PAST_START]
-    Source: 'src/lib.rs', lines 2037:0-2037:81 -/
+    Source: 'src/lib.rs', lines 2041:0-2041:81 -/
 @[global_simps, irreducible]
 def PAST_START : Str := toStr "a zstd literal stream reads past its start"
 
 /-- [zstd_decoder::BITS_LEFT]
-    Source: 'src/lib.rs', lines 2036:0-2036:78 -/
+    Source: 'src/lib.rs', lines 2040:0-2040:78 -/
 @[global_simps, irreducible]
 def BITS_LEFT : Str := toStr "a zstd literal stream has bits left over"
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::symbol]:
-    Source: 'src/lib.rs', lines 1462:4-1467:5 -/
+    Source: 'src/lib.rs', lines 1466:4-1471:5 -/
 def Huffman.symbol
   (self : Huffman) (bits : Std.U64) : Result (Std.U8 × Std.U64) := do
   let i ← 64#u32 - HUFFMAN_BITS
@@ -4826,7 +4835,7 @@ def Huffman.symbol
   ok (i5, bits1)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::finish]: loop body 1:
-    Source: 'src/lib.rs', lines 1519:12-1522:13 -/
+    Source: 'src/lib.rs', lines 1523:12-1526:13 -/
 @[rust_loop_body]
 def Huffman.finish_loop0_loop0.body
   (self : Huffman) (k : Std.Usize)
@@ -4848,7 +4857,7 @@ def Huffman.finish_loop0_loop0.body
   else ok (done (chunks, marked))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::finish]: loop 1:
-    Source: 'src/lib.rs', lines 1519:12-1522:13 -/
+    Source: 'src/lib.rs', lines 1523:12-1526:13 -/
 @[rust_loop]
 def Huffman.finish_loop0_loop0
   (self : Huffman)
@@ -4863,7 +4872,7 @@ def Huffman.finish_loop0_loop0
     (chunks, marked, i)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::finish]: loop body 0:
-    Source: 'src/lib.rs', lines 1515:8-1525:9 -/
+    Source: 'src/lib.rs', lines 1519:8-1529:9 -/
 @[rust_loop_body]
 def Huffman.finish_loop0.body
   (self : Huffman) (s : Slice Std.U8) (i : Std.Usize) (i1 : Std.Usize)
@@ -4887,7 +4896,7 @@ def Huffman.finish_loop0.body
   else ok (done (s, i, i1, chunks))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::finish]: loop 0:
-    Source: 'src/lib.rs', lines 1515:8-1525:9 -/
+    Source: 'src/lib.rs', lines 1519:8-1529:9 -/
 @[rust_loop]
 def Huffman.finish_loop0
   (self : Huffman) (s : Slice Std.U8) (i : Std.Usize) (i1 : Std.Usize)
@@ -4902,7 +4911,7 @@ def Huffman.finish_loop0
     (s, i, i1, chunks, k)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::finish]: loop body 2:
-    Source: 'src/lib.rs', lines 1529:8-1532:9 -/
+    Source: 'src/lib.rs', lines 1533:8-1536:9 -/
 @[rust_loop_body]
 def Huffman.finish_loop1.body
   (self : Huffman) (rest : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
@@ -4922,7 +4931,7 @@ def Huffman.finish_loop1.body
   else ok (done (rest, marked))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::finish]: loop 2:
-    Source: 'src/lib.rs', lines 1529:8-1532:9 -/
+    Source: 'src/lib.rs', lines 1533:8-1536:9 -/
 @[rust_loop]
 def Huffman.finish_loop1
   (self : Huffman) (rest : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
@@ -4935,7 +4944,7 @@ def Huffman.finish_loop1
     (rest, marked, i)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::finish]:
-    Source: 'src/lib.rs', lines 1511:4-1539:5 -/
+    Source: 'src/lib.rs', lines 1515:4-1543:5 -/
 def Huffman.finish
   (self : Huffman) (bits : Bits)
   (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
@@ -4965,7 +4974,7 @@ def Huffman.finish
       ok (core.result.Result.Err (Error.Invalid BITS_LEFT), out1)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_by]: loop body 1:
-    Source: 'src/lib.rs', lines 1493:12-1496:13 -/
+    Source: 'src/lib.rs', lines 1497:12-1500:13 -/
 @[rust_loop_body]
 def Huffman.decode_by_loop0_loop0.body
   {S : Std.Usize} (a : Array Std.U16 2048#usize)
@@ -4992,7 +5001,7 @@ def Huffman.decode_by_loop0_loop0.body
   else ok (done (chunks, marked))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_by]: loop 1:
-    Source: 'src/lib.rs', lines 1493:12-1496:13 -/
+    Source: 'src/lib.rs', lines 1497:12-1500:13 -/
 @[rust_loop]
 def Huffman.decode_by_loop0_loop0
   {S : Std.Usize} (a : Array Std.U16 2048#usize)
@@ -5009,7 +5018,7 @@ def Huffman.decode_by_loop0_loop0
     (chunks, marked, i1)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_by]: loop body 0:
-    Source: 'src/lib.rs', lines 1:0-1499:9 -/
+    Source: 'src/lib.rs', lines 1:0-1503:9 -/
 @[rust_loop_body]
 def Huffman.decode_by_loop0.body
   {S : Std.Usize} (a : Array Std.U16 2048#usize)
@@ -5036,7 +5045,7 @@ def Huffman.decode_by_loop0.body
   else ok (done (reader, chunks, done1))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_by]: loop 0:
-    Source: 'src/lib.rs', lines 1:0-1499:9 -/
+    Source: 'src/lib.rs', lines 1:0-1503:9 -/
 @[rust_loop]
 def Huffman.decode_by_loop0
   {S : Std.Usize} (a : Array Std.U16 2048#usize)
@@ -5053,7 +5062,7 @@ def Huffman.decode_by_loop0
     (reader, chunks, done1)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_by]:
-    Source: 'src/lib.rs', lines 1481:4-1505:5 -/
+    Source: 'src/lib.rs', lines 1485:4-1509:5 -/
 def Huffman.decode_by
   (S : Std.Usize) (self : Huffman) (bits : Bits)
   (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
@@ -5080,7 +5089,7 @@ def Huffman.decode_by
   ok (r, out2)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode]:
-    Source: 'src/lib.rs', lines 1469:4-1475:5 -/
+    Source: 'src/lib.rs', lines 1473:4-1479:5 -/
 def Huffman.decode
   (self : Huffman) (bits : Bits)
   (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
@@ -5095,7 +5104,7 @@ def Huffman.decode
     | _ => Huffman.decode_by 5#usize self bits out
 
 /-- [zstd_decoder::windows]: loop body 0:
-    Source: 'src/lib.rs', lines 1698:4-1703:1 -/
+    Source: 'src/lib.rs', lines 1702:4-1707:1 -/
 @[rust_loop_body]
 def windows_loop.body
   {N : Std.Usize} (frame : Slice Std.U8) (readers : Array Reader N)
@@ -5121,7 +5130,7 @@ def windows_loop.body
   else ok (done (some marked))
 
 /-- [zstd_decoder::windows]: loop 0:
-    Source: 'src/lib.rs', lines 1698:4-1703:1 -/
+    Source: 'src/lib.rs', lines 1702:4-1707:1 -/
 @[rust_loop]
 def windows_loop
   {N : Std.Usize} (frame : Slice Std.U8) (readers : Array Reader N)
@@ -5133,7 +5142,7 @@ def windows_loop
     (marked, k)
 
 /-- [zstd_decoder::windows]:
-    Source: 'src/lib.rs', lines 1694:0-1703:1 -/
+    Source: 'src/lib.rs', lines 1698:0-1707:1 -/
 def windows
   {N : Std.Usize} (frame : Slice Std.U8) (readers : Array Reader N) :
   Result (Option (Array Std.U64 N))
@@ -5142,7 +5151,7 @@ def windows
   windows_loop frame readers marked 0#usize
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::pair_windows]: loop body 2:
-    Source: 'src/lib.rs', lines 1428:16-1442:17 -/
+    Source: 'src/lib.rs', lines 1432:16-1446:17 -/
 @[rust_loop_body]
 def Huffman.pair_windows_loop0_loop0_loop0.body
   {N : Std.Usize} («at» : Array Std.Usize N)
@@ -5209,7 +5218,7 @@ def Huffman.pair_windows_loop0_loop0_loop0.body
   else ok (done (out, marked, written))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::pair_windows]: loop 2:
-    Source: 'src/lib.rs', lines 1428:16-1442:17 -/
+    Source: 'src/lib.rs', lines 1432:16-1446:17 -/
 @[rust_loop]
 def Huffman.pair_windows_loop0_loop0_loop0
   {N : Std.Usize} (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
@@ -5226,7 +5235,7 @@ def Huffman.pair_windows_loop0_loop0_loop0
     (out, marked, written, k)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::pair_windows]: loop body 1:
-    Source: 'src/lib.rs', lines 1425:12-1444:13 -/
+    Source: 'src/lib.rs', lines 1429:12-1448:13 -/
 @[rust_loop_body]
 def Huffman.pair_windows_loop0_loop0.body
   {N : Std.Usize} («at» : Array Std.Usize N)
@@ -5249,7 +5258,7 @@ def Huffman.pair_windows_loop0_loop0.body
   else ok (done (out, marked, written))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::pair_windows]: loop 1:
-    Source: 'src/lib.rs', lines 1425:12-1444:13 -/
+    Source: 'src/lib.rs', lines 1429:12-1448:13 -/
 @[rust_loop]
 def Huffman.pair_windows_loop0_loop0
   {N : Std.Usize} (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
@@ -5266,7 +5275,7 @@ def Huffman.pair_windows_loop0_loop0
     (out, marked, written, lookup)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::pair_windows]: loop body 3:
-    Source: 'src/lib.rs', lines 1447:12-1451:13 -/
+    Source: 'src/lib.rs', lines 1451:12-1455:13 -/
 @[rust_loop_body]
 def Huffman.pair_windows_loop0_loop1.body
   {N : Std.Usize} (marked : Array Std.U64 N) (written : Array Std.Usize N)
@@ -5289,7 +5298,7 @@ def Huffman.pair_windows_loop0_loop1.body
   else ok (done (readers, «at»))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::pair_windows]: loop 3:
-    Source: 'src/lib.rs', lines 1447:12-1451:13 -/
+    Source: 'src/lib.rs', lines 1451:12-1455:13 -/
 @[rust_loop]
 def Huffman.pair_windows_loop0_loop1
   {N : Std.Usize} (readers : Array Reader N) («at» : Array Std.Usize N)
@@ -5302,7 +5311,7 @@ def Huffman.pair_windows_loop0_loop1
     (readers, «at», k)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::pair_windows]: loop body 0:
-    Source: 'src/lib.rs', lines 1418:8-1455:5 -/
+    Source: 'src/lib.rs', lines 1422:8-1459:5 -/
 @[rust_loop_body]
 def Huffman.pair_windows_loop0.body
   {N : Std.Usize} (frame : Slice Std.U8) (rounds1 : Std.Usize)
@@ -5332,7 +5341,7 @@ def Huffman.pair_windows_loop0.body
   else ok (done (true, out, readers, «at»))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::pair_windows]: loop 0:
-    Source: 'src/lib.rs', lines 1418:8-1455:5 -/
+    Source: 'src/lib.rs', lines 1422:8-1459:5 -/
 @[rust_loop]
 def Huffman.pair_windows_loop0
   {N : Std.Usize} (frame : Slice Std.U8)
@@ -5348,7 +5357,7 @@ def Huffman.pair_windows_loop0
     (out, readers, «at», round)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::pair_windows]:
-    Source: 'src/lib.rs', lines 1402:4-1455:5 -/
+    Source: 'src/lib.rs', lines 1406:4-1459:5 -/
 def Huffman.pair_windows
   {N : Std.Usize} (self : Huffman) (frame : Slice Std.U8)
   (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
@@ -5370,7 +5379,7 @@ def Huffman.pair_windows
         0#usize
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_paired]: loop body 0:
-    Source: 'src/lib.rs', lines 1356:8-1361:9 -/
+    Source: 'src/lib.rs', lines 1360:8-1365:9 -/
 @[rust_loop_body]
 def Huffman.decode_paired_loop0.body
   {N : Std.Usize} (spans : Array Span N)
@@ -5397,7 +5406,7 @@ def Huffman.decode_paired_loop0.body
   else ok (done (ends, «at», readers))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_paired]: loop 0:
-    Source: 'src/lib.rs', lines 1356:8-1361:9 -/
+    Source: 'src/lib.rs', lines 1360:8-1365:9 -/
 @[rust_loop]
 def Huffman.decode_paired_loop0
   {N : Std.Usize} (spans : Array Span N)
@@ -5412,7 +5421,7 @@ def Huffman.decode_paired_loop0
     (ends, «at», readers, k)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_paired]: loop body 1:
-    Source: 'src/lib.rs', lines 1364:8-1374:9 -/
+    Source: 'src/lib.rs', lines 1368:8-1378:9 -/
 @[rust_loop_body]
 def Huffman.decode_paired_loop1.body
   {N : Std.Usize} (self : Huffman) (frame : Slice Std.U8)
@@ -5438,7 +5447,7 @@ def Huffman.decode_paired_loop1.body
     else ok (done (out1, at1, readers1))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_paired]: loop 1:
-    Source: 'src/lib.rs', lines 1364:8-1374:9 -/
+    Source: 'src/lib.rs', lines 1368:8-1378:9 -/
 @[rust_loop]
 def Huffman.decode_paired_loop1
   {N : Std.Usize} (self : Huffman) (frame : Slice Std.U8)
@@ -5454,7 +5463,7 @@ def Huffman.decode_paired_loop1
     (out, «at», readers)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_paired]: loop body 2:
-    Source: 'src/lib.rs', lines 1377:8-1393:5 -/
+    Source: 'src/lib.rs', lines 1381:8-1397:5 -/
 @[rust_loop_body]
 def Huffman.decode_paired_loop2.body
   {N : Std.Usize} (self : Huffman) (frame : Slice Std.U8)
@@ -5494,7 +5503,7 @@ def Huffman.decode_paired_loop2.body
   else ok (done (core.result.Result.Ok (), out))
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_paired]: loop 2:
-    Source: 'src/lib.rs', lines 1377:8-1393:5 -/
+    Source: 'src/lib.rs', lines 1381:8-1397:5 -/
 @[rust_loop]
 def Huffman.decode_paired_loop2
   {N : Std.Usize} (self : Huffman) (frame : Slice Std.U8)
@@ -5511,7 +5520,7 @@ def Huffman.decode_paired_loop2
     (out, k)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_paired]:
-    Source: 'src/lib.rs', lines 1343:4-1393:5 -/
+    Source: 'src/lib.rs', lines 1347:4-1397:5 -/
 def Huffman.decode_paired
   {N : Std.Usize} (self : Huffman) (frame : Slice Std.U8)
   (spans : Array Span N)
@@ -5536,7 +5545,7 @@ def Huffman.decode_paired
   Huffman.decode_paired_loop2 self frame spans out1 ends1 at2 readers2 0#usize
 
 /-- [zstd_decoder::quarters]:
-    Source: 'src/lib.rs', lines 2015:0-2020:1 -/
+    Source: 'src/lib.rs', lines 2019:0-2024:1 -/
 def quarters
   (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8))
   (quarter1 : Std.Usize) :
@@ -5565,17 +5574,17 @@ def quarters
   ok ((a, b, c, d), back)
 
 /-- [zstd_decoder::QUARTERS]
-    Source: 'src/lib.rs', lines 2038:0-2038:93 -/
+    Source: 'src/lib.rs', lines 2042:0-2042:93 -/
 @[global_simps, irreducible]
 def QUARTERS : Error :=
   Error.Invalid (toStr "a zstd block has too few literals for four streams")
 
 /-- [zstd_decoder::FOUR_STREAMS_LEAST]
-    Source: 'src/lib.rs', lines 2002:0-2002:36 -/
+    Source: 'src/lib.rs', lines 2006:0-2006:36 -/
 @[global_simps, irreducible] def FOUR_STREAMS_LEAST : Std.Usize := 6#usize
 
 /-- [zstd_decoder::quarter]:
-    Source: 'src/lib.rs', lines 2004:0-2013:1 -/
+    Source: 'src/lib.rs', lines 2008:0-2017:1 -/
 def quarter
   (len : Std.Usize) : Result (core.result.Result Std.Usize Error) := do
   if len < FOUR_STREAMS_LEAST
@@ -5588,7 +5597,7 @@ def quarter
     else ok (core.result.Result.Ok quarter1)
 
 /-- [zstd_decoder::quad]: loop body 0:
-    Source: 'src/lib.rs', lines 1619:4-1625:5 -/
+    Source: 'src/lib.rs', lines 1623:4-1629:5 -/
 @[rust_loop_body]
 def quad_loop.body
   {S : Std.Usize} (huffman : Huffman) (marked : Array Std.U64 4#usize)
@@ -5634,7 +5643,7 @@ def quad_loop.body
   else ok (done (marked, a, b, c, d))
 
 /-- [zstd_decoder::quad]: loop 0:
-    Source: 'src/lib.rs', lines 1619:4-1625:5 -/
+    Source: 'src/lib.rs', lines 1623:4-1629:5 -/
 @[rust_loop]
 def quad_loop
   {S : Std.Usize} (huffman : Huffman) (marked : Array Std.U64 4#usize)
@@ -5654,7 +5663,7 @@ def quad_loop
     (marked, a, b, c, d, «at»)
 
 /-- [zstd_decoder::quad]:
-    Source: 'src/lib.rs', lines 1609:0-1626:1 -/
+    Source: 'src/lib.rs', lines 1613:0-1630:1 -/
 @[reducible]
 def quad
   {S : Std.Usize} (huffman : Huffman) (marked : Array Std.U64 4#usize)
@@ -5670,7 +5679,7 @@ def quad
   quad_loop huffman marked a b c d 0#usize
 
 /-- [zstd_decoder::fill]: loop body 0:
-    Source: 'src/lib.rs', lines 1:0-1680:5 -/
+    Source: 'src/lib.rs', lines 1:0-1684:5 -/
 @[rust_loop_body]
 def fill_loop.body
   {S : Std.Usize} (huffman : Huffman) (frame : Slice Std.U8)
@@ -5710,7 +5719,7 @@ def fill_loop.body
   else ok (done (a, b, c, d, loads, done1))
 
 /-- [zstd_decoder::fill]: loop 0:
-    Source: 'src/lib.rs', lines 1:0-1680:5 -/
+    Source: 'src/lib.rs', lines 1:0-1684:5 -/
 @[rust_loop]
 def fill_loop
   {S : Std.Usize} (huffman : Huffman) (frame : Slice Std.U8)
@@ -5730,7 +5739,7 @@ def fill_loop
     (a, b, c, d, loads, done1)
 
 /-- [zstd_decoder::fill]:
-    Source: 'src/lib.rs', lines 1654:0-1683:1 -/
+    Source: 'src/lib.rs', lines 1658:0-1687:1 -/
 def fill
   {S : Std.Usize} (huffman : Huffman) (frame : Slice Std.U8)
   (readers : Array Reader 4#usize)
@@ -5751,7 +5760,7 @@ def fill
   ok (done1, readers1, a1, b1, c1, d1)
 
 /-- [zstd_decoder::quads]:
-    Source: 'src/lib.rs', lines 1632:0-1647:1 -/
+    Source: 'src/lib.rs', lines 1636:0-1651:1 -/
 def quads
   (S : Std.Usize) (huffman : Huffman) (frame : Slice Std.U8)
   (readers : Array Reader 4#usize)
@@ -5805,7 +5814,7 @@ def quads
   ok (i7, readers1, a5, b5, c5, d5)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::finish_quarter]:
-    Source: 'src/lib.rs', lines 1588:4-1604:5 -/
+    Source: 'src/lib.rs', lines 1592:4-1608:5 -/
 def Huffman.finish_quarter
   (self : Huffman) (frame : Slice Std.U8) (start : Std.Usize) (reader : Reader)
   (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
@@ -5816,7 +5825,7 @@ def Huffman.finish_quarter
   Huffman.finish self { frame, start, «at» := i } out
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_four_by]:
-    Source: 'src/lib.rs', lines 1558:4-1586:5 -/
+    Source: 'src/lib.rs', lines 1562:4-1590:5 -/
 def Huffman.decode_four_by
   (S : Std.Usize) (self : Huffman) (frame : Slice Std.U8)
   (spans : Array Span 4#usize)
@@ -5912,7 +5921,7 @@ def Huffman.decode_four_by
     ok (r1, out)
 
 /-- [zstd_decoder::{zstd_decoder::Huffman}::decode_four]:
-    Source: 'src/lib.rs', lines 1541:4-1552:5 -/
+    Source: 'src/lib.rs', lines 1545:4-1556:5 -/
 def Huffman.decode_four
   (self : Huffman) (frame : Slice Std.U8) (spans : Array Span 4#usize)
   (out : Slice (core.mem.maybe_uninit.MaybeUninit Std.U8)) :
