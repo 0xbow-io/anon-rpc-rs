@@ -79,5 +79,5 @@ pub use bounds::{
     HOST_TASKS_MAX, KEY_BYTES_MAX, SOCKETS_MAX, STORED_BYTES_MAX, TASKS_MAX, TIMERS_MAX,
 };
 #[cfg(any(unix, windows))]
-pub use runtime::{Driver, Runtime, RuntimeConfig, Sleep};
+pub use runtime::{Driver, Runtime, RuntimeConfig, Sleep, on_loop_thread};
 pub use seam::{Bound, BoxFuture, ByteStream, Net, NetError};

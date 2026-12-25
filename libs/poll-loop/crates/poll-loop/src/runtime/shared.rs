@@ -410,12 +410,27 @@ pub(crate) fn fill_entropy(out: &mut [u8]) -> Result<(), NetError> {
     os_entropy::fill_entropy(out).map_err(|_| NetError::Io(std::io::ErrorKind::Other))
 }
 
+#[cfg(all(
+    any(target_vendor = "apple", target_os = "linux", target_os = "android"),
+    not(kani)
+))]
 pub(crate) fn start_thread(
-    name: String,
+    name: &str,
+    body: impl FnOnce() + Send + 'static,
+) -> Result<(), NetError> {
+    crate::sys::thread::start(name, Box::new(body)).map_err(NetError::Io)
+}
+
+#[cfg(not(all(
+    any(target_vendor = "apple", target_os = "linux", target_os = "android"),
+    not(kani)
+)))]
+pub(crate) fn start_thread(
+    name: &str,
     body: impl FnOnce() + Send + 'static,
 ) -> Result<(), NetError> {
     std::thread::Builder::new()
-        .name(name)
+        .name(name.to_owned())
         .spawn(body)
         .map(drop)
         .map_err(|error| NetError::Io(error.kind()))

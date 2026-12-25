@@ -151,7 +151,7 @@ impl Runtime {
             name: config.name,
         });
         let looped = Arc::clone(&shared);
-        shared::start_thread(shared.name.clone(), move || {
+        shared::start_thread(&shared.name, move || {
             let runtime = Arc::as_ptr(&looped).addr();
             turn::enter(runtime);
             Reactor::new(looped, waiter.start(runtime), loose).run();
@@ -170,6 +170,10 @@ impl Runtime {
             shared.signal.signal();
         }
     }
+}
+
+pub fn on_loop_thread() -> bool {
+    turn::on_loop()
 }
 
 impl fmt::Debug for Runtime {

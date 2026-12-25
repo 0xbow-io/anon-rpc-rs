@@ -38,6 +38,11 @@ pub(super) fn enter(runtime: usize) {
     assert!(entered.unwrap_or(false), "the loop thread runs one loop");
 }
 
+pub(super) fn on_loop() -> bool {
+    TURN.try_with(|turn| turn.runtime.get() != NO_LOOP)
+        .unwrap_or(false)
+}
+
 pub(super) fn leave() {
     let left = TURN.try_with(|turn| {
         turn.runtime.set(NO_LOOP);

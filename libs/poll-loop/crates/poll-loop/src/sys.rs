@@ -44,6 +44,11 @@ kernel_queue! {
     pub(crate) mod epoll;
     pub(crate) use epoll::{EVENTS_MAX, Events, Poller, WAKE_TOKEN};
 }
+#[cfg(all(
+    any(target_vendor = "apple", target_os = "linux", target_os = "android"),
+    not(kani)
+))]
+pub(crate) mod thread;
 #[cfg(kani)]
 pub(crate) mod unix;
 #[cfg(all(unix, not(kani)))]

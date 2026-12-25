@@ -6,6 +6,7 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 
 ### Added
 
+- `on_loop_thread`: whether the calling thread runs a loop.
 - `Runtime` and `RuntimeConfig`: one network thread that implements `Net` over `kqueue` on Apple systems, `epoll` on Linux and Android, and `poll()` or `WSAPoll` elsewhere.
 - `Net`, `ByteStream`, `NetError`, `Bound` and `BoxFuture`, the seam the Tor driver runs on.
 - `TASKS_MAX`, `TIMERS_MAX`, `SOCKETS_MAX`, `HELPERS_MAX`, `HELPER_WAITERS_MAX`, `ADDRESSES_MAX`, `STORED_BYTES_MAX`, `KEY_BYTES_MAX` and `CONNECT_TIMEOUT_MS`, with a typed error at each bound.
@@ -23,6 +24,7 @@ The poll-loop library has no release, and its API might change before 0.1.0.
 
 ### Changed
 
+- On Apple systems, Linux and Android the loop and helper threads start through `pthread_create` with a 2 MiB stack instead of `std::thread::Builder`, which cost about 44,000 more instructions per thread on macOS. A panic in such a thread reports it as unnamed.
 - A stream polled with `Waker::noop` parks it like any other waker. The poll skipped a noop waker and kept the one parked before, but the check compared vtable addresses and never matched a noop waker made in another crate, so it only ever cost a comparison. A warm call in the `anon-rpc` bench took as many instructions with the check made to match.
 - `Driver::turn` takes every edge in its queue, not only the first 64. A queue inside an edge-triggered reactor never reports the edges a turn left behind, so a burst of more than 64 ready streams on one driver hung on `kqueue`, and on `epoll` until another edge came. If more edges arrive than the bounded waits take, the turn fires the queue's user event so the reactor turns it again.
 
