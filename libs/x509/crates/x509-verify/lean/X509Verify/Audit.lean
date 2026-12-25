@@ -9,6 +9,9 @@ import X509Verify.Funs
 import X509Verify.Proofs.Header
 import X509Verify.Proofs.Reader
 import X509Verify.Proofs.Wasm32
+import X509Verify.Proofs.Armv7
+import X509Verify.Proofs.I686
+import X509Verify.Proofs.X86
 import X509Verify.Proofs.Prims
 import X509Verify.Proofs.Oid
 import X509Verify.Proofs.Values
@@ -160,3 +163,45 @@ elab "#audit_axioms" : command => do
 #print axioms x509_verify.wasm32.extensions_decode_spec
 #print axioms x509_verify.wasm32.public_key_decode_spec
 #print axioms x509_verify.wasm32.read_tlv_spec
+#print axioms x509_verify.armv7.cert.Certificate.decode.host_eq
+#print axioms x509_verify.armv7.path.verify_server.host_eq
+#print axioms x509_verify.armv7.path.TrustAnchor.from_certificate.host_eq
+#print axioms x509_verify.armv7.names.reference_dns_name.host_eq
+#print axioms x509_verify.armv7.extensions.Decoded.decode.host_eq
+#print axioms x509_verify.armv7.signature.PublicKey.decode.host_eq
+#print axioms x509_verify.armv7.der.read_tlv.host_eq
+#print axioms x509_verify.armv7.certificate_decode_spec
+#print axioms x509_verify.armv7.verify_server_spec
+#print axioms x509_verify.armv7.from_certificate_spec
+#print axioms x509_verify.armv7.reference_spec
+#print axioms x509_verify.armv7.extensions_decode_spec
+#print axioms x509_verify.armv7.public_key_decode_spec
+#print axioms x509_verify.armv7.read_tlv_spec
+#print axioms x509_verify.i686.cert.Certificate.decode.host_eq
+#print axioms x509_verify.i686.path.verify_server.host_eq
+#print axioms x509_verify.i686.path.TrustAnchor.from_certificate.host_eq
+#print axioms x509_verify.i686.names.reference_dns_name.host_eq
+#print axioms x509_verify.i686.extensions.Decoded.decode.host_eq
+#print axioms x509_verify.i686.signature.PublicKey.decode.host_eq
+#print axioms x509_verify.i686.der.read_tlv.host_eq
+#print axioms x509_verify.i686.certificate_decode_spec
+#print axioms x509_verify.i686.verify_server_spec
+#print axioms x509_verify.i686.from_certificate_spec
+#print axioms x509_verify.i686.reference_spec
+#print axioms x509_verify.i686.extensions_decode_spec
+#print axioms x509_verify.i686.public_key_decode_spec
+#print axioms x509_verify.i686.read_tlv_spec
+#print axioms x509_verify.x86.cert.Certificate.decode.host_eq
+#print axioms x509_verify.x86.path.verify_server.host_eq
+#print axioms x509_verify.x86.path.TrustAnchor.from_certificate.host_eq
+#print axioms x509_verify.x86.names.reference_dns_name.host_eq
+#print axioms x509_verify.x86.extensions.Decoded.decode.host_eq
+#print axioms x509_verify.x86.signature.PublicKey.decode.host_eq
+#print axioms x509_verify.x86.der.read_tlv.host_eq
+#print axioms x509_verify.x86.certificate_decode_spec
+#print axioms x509_verify.x86.verify_server_spec
+#print axioms x509_verify.x86.from_certificate_spec
+#print axioms x509_verify.x86.reference_spec
+#print axioms x509_verify.x86.extensions_decode_spec
+#print axioms x509_verify.x86.public_key_decode_spec
+#print axioms x509_verify.x86.read_tlv_spec

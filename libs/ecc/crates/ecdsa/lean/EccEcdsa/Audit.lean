@@ -12,6 +12,7 @@ import EccEcdsa.Proofs.Nonces
 import EccEcdsa.Proofs.Wasm32
 import EccEcdsa.Proofs.Armv7
 import EccEcdsa.Proofs.I686
+import EccEcdsa.Proofs.X86
 
 open Lean Elab Command
 
@@ -67,3 +68,9 @@ elab "#audit_axioms" : command => do
 #print axioms ecc_ecdsa.i686.Rfc.candidate_spec
 #print axioms ecc_ecdsa.i686.Rfc.reject_spec
 #print axioms ecc_ecdsa.i686.Rfc.max_candidates_eq
+#print axioms ecc_ecdsa.x86.Der.decode_signature_spec
+#print axioms ecc_ecdsa.x86.Der.encode_signature_spec
+#print axioms ecc_ecdsa.x86.Rfc.new_spec
+#print axioms ecc_ecdsa.x86.Rfc.candidate_spec
+#print axioms ecc_ecdsa.x86.Rfc.reject_spec
+#print axioms ecc_ecdsa.x86.Rfc.max_candidates_eq

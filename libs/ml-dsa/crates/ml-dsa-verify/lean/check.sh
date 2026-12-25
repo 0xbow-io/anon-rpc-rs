@@ -37,7 +37,7 @@ readonly RELATIVE_SOURCES=true
 # `#[cfg]`, over keccak-kmac's and sha2-hmac's wasm32 builds. It shares every type with the host,
 # and MlDsaVerify/Proofs/Wasm32.lean proves each function equal to the host's with sha2-hmac's
 # `carry`.
-readonly EXTRACTIONS=(Wasm32)
+readonly EXTRACTIONS=(Wasm32 Armv7 I686 X86)
 readonly Wasm32_TARGET=wasm32-unknown-unknown
 readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
 readonly Wasm32_NAMESPACE=ml_dsa_verify.wasm32
@@ -47,4 +47,28 @@ readonly Wasm32_HOST_TYPES=(params.Gamma2 params.Params error.Refusal error.KeyE
 readonly Wasm32_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
 readonly Wasm32_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
 
+# The 32-bit ARM, i686 and x86_64 extractions: the crate as those targets compile it, over its
+# dependencies' extractions for the same target, with the WebAssembly extraction's settings.
+# Charon's toolchain has no rust-std for 32-bit ARM or i686, so cargo builds core and alloc from
+# its rust-src. MlDsaVerify/Proofs/<Target>.lean proves each function equal to the host's.
+readonly Armv7_TARGET=armv7-linux-androideabi
+readonly Armv7_BUILD_STD=core,alloc
+readonly Armv7_NAMESPACE=ml_dsa_verify.armv7
+readonly Armv7_START_FROM=("${Wasm32_START_FROM[@]}")
+readonly Armv7_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly Armv7_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
+readonly Armv7_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
+readonly I686_TARGET=i686-linux-android
+readonly I686_BUILD_STD=core,alloc
+readonly I686_NAMESPACE=ml_dsa_verify.i686
+readonly I686_START_FROM=("${Wasm32_START_FROM[@]}")
+readonly I686_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly I686_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
+readonly I686_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
+readonly X86_TARGET=x86_64-apple-darwin
+readonly X86_NAMESPACE=ml_dsa_verify.x86
+readonly X86_START_FROM=("${Wasm32_START_FROM[@]}")
+readonly X86_HOST_TYPES=("${Wasm32_HOST_TYPES[@]}")
+readonly X86_EXTERNAL_TYPES=("${Wasm32_EXTERNAL_TYPES[@]}")
+readonly X86_EXTERNAL_FUNS=("${Wasm32_EXTERNAL_FUNS[@]}")
 lean_check "$@"

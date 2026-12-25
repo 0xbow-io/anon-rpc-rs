@@ -35,11 +35,11 @@ readonly EXTERNAL_FUNS=(Array.Insts.Ct_wipeWipeWipe.wipe ct_wipe.wipe.Wipe.Blank
   sha2_hmac.sha256.Sha256.Insts.Sha2_hmacHashSealedSealedArrayU328.xor_counter_pairs
   wipe.wipe_frames)
 readonly RELATIVE_SOURCES=true
-# Three more extractions: wasm32 with `simd128`, as the browser worker builds it, 32-bit ARM and
-# i686. The crate has no `#[cfg]`, so they share every type with the host; their externals bind
+# Four more extractions: wasm32 with `simd128`, as the browser worker builds it, 32-bit ARM, i686
+# and x86_64. The crate has no `#[cfg]`, so they share every type with the host; their externals bind
 # sha2-hmac's functions to that crate's build for the target. EccEcdsa/Proofs/<Target>.lean carries
 # the host's proofs to each with `EccField.Transport`, over sha2-hmac's proofs for the target.
-readonly EXTRACTIONS=(Wasm32 Armv7 I686)
+readonly EXTRACTIONS=(Wasm32 Armv7 I686 X86)
 readonly TARGET_TYPES=(ct_wipe.wipe.Wipe ct_wipe.wipe.Plain sha2_hmac.hash.sealed.Sealed
   sha2_hmac.hash.HashFunction der.DerError rfc6979.Nonces)
 readonly Wasm32_TARGET=wasm32-unknown-unknown
@@ -66,5 +66,13 @@ readonly I686_CHARON_ARGS=("${CHARON_ARGS[@]}")
 readonly I686_HOST_TYPES=("${TARGET_TYPES[@]}")
 readonly I686_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
 readonly I686_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
+
+readonly X86_TARGET=x86_64-apple-darwin
+readonly X86_NAMESPACE=ecc_ecdsa.x86
+readonly X86_START_FROM=("${START_FROM[@]}")
+readonly X86_CHARON_ARGS=("${CHARON_ARGS[@]}")
+readonly X86_HOST_TYPES=("${TARGET_TYPES[@]}")
+readonly X86_EXTERNAL_TYPES=("${EXTERNAL_TYPES[@]}")
+readonly X86_EXTERNAL_FUNS=("${EXTERNAL_FUNS[@]}")
 
 lean_check "$@"

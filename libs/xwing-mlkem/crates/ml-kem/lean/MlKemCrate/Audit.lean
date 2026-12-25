@@ -17,6 +17,9 @@ import MlKemCrate.Proofs.FromSeed
 import MlKemCrate.Proofs.KeyBytes
 import MlKemCrate.Proofs.MlKemApi
 import MlKemCrate.Proofs.Wasm32
+import MlKemCrate.Proofs.Armv7
+import MlKemCrate.Proofs.I686
+import MlKemCrate.Proofs.X86
 import MlKemCrate.Proofs.External
 
 open Lean Elab Command
@@ -159,3 +162,87 @@ open MlKemCrate
 #print axioms MlKemCrate.External.array_ct_select_eq
 #print axioms MlKemCrate.External.blanket_wipe_eq
 #print axioms MlKemCrate.External.array_wipe_eq
+#print axioms ml_kem.armv7.mlkem.encode.decompress10.host_eq
+#print axioms ml_kem.armv7.mlkem.opaque.host_eq
+#print axioms ml_kem.armv7.mlkem768.EncapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.armv7.mlkem768.EncapsulationKey.encapsulate_derand.host_eq
+#print axioms ml_kem.armv7.mlkem768.DecapsulationKey.from_seed.host_eq
+#print axioms ml_kem.armv7.mlkem768.DecapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.armv7.mlkem768.DecapsulationKey.to_bytes.host_eq
+#print axioms ml_kem.armv7.mlkem768.DecapsulationKey.decapsulate.host_eq
+#print axioms ml_kem.armv7.mlkem768.DecapsulationKey.encapsulation_key.host_eq
+#print axioms ml_kem.armv7.mlkem1024.EncapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.armv7.mlkem1024.EncapsulationKey.encapsulate_derand.host_eq
+#print axioms ml_kem.armv7.mlkem1024.DecapsulationKey.from_seed.host_eq
+#print axioms ml_kem.armv7.mlkem1024.DecapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.armv7.mlkem1024.DecapsulationKey.to_bytes.host_eq
+#print axioms ml_kem.armv7.mlkem1024.DecapsulationKey.decapsulate.host_eq
+#print axioms ml_kem.armv7.mlkem1024.DecapsulationKey.encapsulation_key.host_eq
+#print axioms ml_kem.armv7.mlkem768_ek_from_bytes_spec
+#print axioms ml_kem.armv7.mlkem768_encapsulate_derand_spec
+#print axioms ml_kem.armv7.mlkem768_dk_from_seed_spec
+#print axioms ml_kem.armv7.mlkem768_dk_from_bytes_spec
+#print axioms ml_kem.armv7.mlkem768_to_bytes_spec
+#print axioms ml_kem.armv7.mlkem768_decapsulate_spec
+#print axioms ml_kem.armv7.mlkem1024_ek_from_bytes_spec
+#print axioms ml_kem.armv7.mlkem1024_encapsulate_derand_spec
+#print axioms ml_kem.armv7.mlkem1024_dk_from_seed_spec
+#print axioms ml_kem.armv7.mlkem1024_dk_from_bytes_spec
+#print axioms ml_kem.armv7.mlkem1024_to_bytes_spec
+#print axioms ml_kem.armv7.mlkem1024_decapsulate_spec
+#print axioms ml_kem.i686.mlkem.encode.decompress10.host_eq
+#print axioms ml_kem.i686.mlkem.opaque.host_eq
+#print axioms ml_kem.i686.mlkem768.EncapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.i686.mlkem768.EncapsulationKey.encapsulate_derand.host_eq
+#print axioms ml_kem.i686.mlkem768.DecapsulationKey.from_seed.host_eq
+#print axioms ml_kem.i686.mlkem768.DecapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.i686.mlkem768.DecapsulationKey.to_bytes.host_eq
+#print axioms ml_kem.i686.mlkem768.DecapsulationKey.decapsulate.host_eq
+#print axioms ml_kem.i686.mlkem768.DecapsulationKey.encapsulation_key.host_eq
+#print axioms ml_kem.i686.mlkem1024.EncapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.i686.mlkem1024.EncapsulationKey.encapsulate_derand.host_eq
+#print axioms ml_kem.i686.mlkem1024.DecapsulationKey.from_seed.host_eq
+#print axioms ml_kem.i686.mlkem1024.DecapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.i686.mlkem1024.DecapsulationKey.to_bytes.host_eq
+#print axioms ml_kem.i686.mlkem1024.DecapsulationKey.decapsulate.host_eq
+#print axioms ml_kem.i686.mlkem1024.DecapsulationKey.encapsulation_key.host_eq
+#print axioms ml_kem.i686.mlkem768_ek_from_bytes_spec
+#print axioms ml_kem.i686.mlkem768_encapsulate_derand_spec
+#print axioms ml_kem.i686.mlkem768_dk_from_seed_spec
+#print axioms ml_kem.i686.mlkem768_dk_from_bytes_spec
+#print axioms ml_kem.i686.mlkem768_to_bytes_spec
+#print axioms ml_kem.i686.mlkem768_decapsulate_spec
+#print axioms ml_kem.i686.mlkem1024_ek_from_bytes_spec
+#print axioms ml_kem.i686.mlkem1024_encapsulate_derand_spec
+#print axioms ml_kem.i686.mlkem1024_dk_from_seed_spec
+#print axioms ml_kem.i686.mlkem1024_dk_from_bytes_spec
+#print axioms ml_kem.i686.mlkem1024_to_bytes_spec
+#print axioms ml_kem.i686.mlkem1024_decapsulate_spec
+#print axioms ml_kem.x86.mlkem.encode.decompress10.host_eq
+#print axioms ml_kem.x86.mlkem.opaque.host_eq
+#print axioms ml_kem.x86.mlkem768.EncapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.x86.mlkem768.EncapsulationKey.encapsulate_derand.host_eq
+#print axioms ml_kem.x86.mlkem768.DecapsulationKey.from_seed.host_eq
+#print axioms ml_kem.x86.mlkem768.DecapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.x86.mlkem768.DecapsulationKey.to_bytes.host_eq
+#print axioms ml_kem.x86.mlkem768.DecapsulationKey.decapsulate.host_eq
+#print axioms ml_kem.x86.mlkem768.DecapsulationKey.encapsulation_key.host_eq
+#print axioms ml_kem.x86.mlkem1024.EncapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.x86.mlkem1024.EncapsulationKey.encapsulate_derand.host_eq
+#print axioms ml_kem.x86.mlkem1024.DecapsulationKey.from_seed.host_eq
+#print axioms ml_kem.x86.mlkem1024.DecapsulationKey.from_bytes.host_eq
+#print axioms ml_kem.x86.mlkem1024.DecapsulationKey.to_bytes.host_eq
+#print axioms ml_kem.x86.mlkem1024.DecapsulationKey.decapsulate.host_eq
+#print axioms ml_kem.x86.mlkem1024.DecapsulationKey.encapsulation_key.host_eq
+#print axioms ml_kem.x86.mlkem768_ek_from_bytes_spec
+#print axioms ml_kem.x86.mlkem768_encapsulate_derand_spec
+#print axioms ml_kem.x86.mlkem768_dk_from_seed_spec
+#print axioms ml_kem.x86.mlkem768_dk_from_bytes_spec
+#print axioms ml_kem.x86.mlkem768_to_bytes_spec
+#print axioms ml_kem.x86.mlkem768_decapsulate_spec
+#print axioms ml_kem.x86.mlkem1024_ek_from_bytes_spec
+#print axioms ml_kem.x86.mlkem1024_encapsulate_derand_spec
+#print axioms ml_kem.x86.mlkem1024_dk_from_seed_spec
+#print axioms ml_kem.x86.mlkem1024_dk_from_bytes_spec
+#print axioms ml_kem.x86.mlkem1024_to_bytes_spec
+#print axioms ml_kem.x86.mlkem1024_decapsulate_spec

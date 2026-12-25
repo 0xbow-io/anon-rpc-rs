@@ -1,4 +1,4 @@
-axiom-audit: 1379 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 1562 declarations, none beyond propext, Classical.choice, Quot.sound
 'ecc_ecdsa.Der.decode_signature_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_ecdsa.Der.encode_signature_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_ecdsa.Digest.bitsToInt_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -27,3 +27,9 @@ axiom-audit: 1379 declarations, none beyond propext, Classical.choice, Quot.soun
 'ecc_ecdsa.i686.Rfc.candidate_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_ecdsa.i686.Rfc.reject_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ecc_ecdsa.i686.Rfc.max_candidates_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_ecdsa.x86.Der.decode_signature_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_ecdsa.x86.Der.encode_signature_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_ecdsa.x86.Rfc.new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_ecdsa.x86.Rfc.candidate_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_ecdsa.x86.Rfc.reject_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ecc_ecdsa.x86.Rfc.max_candidates_eq' depends on axioms: [propext, Classical.choice, Quot.sound]

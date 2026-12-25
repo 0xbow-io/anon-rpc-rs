@@ -21,6 +21,9 @@ import MlDsaVerify.Proofs.Response
 import MlDsaVerify.Proofs.Commit
 import MlDsaVerify.Proofs.Correct
 import MlDsaVerify.Proofs.Wasm32
+import MlDsaVerify.Proofs.Armv7
+import MlDsaVerify.Proofs.I686
+import MlDsaVerify.Proofs.X86
 
 open Lean Elab Command
 
@@ -124,3 +127,18 @@ elab "#audit_axioms" : command => do
 #print axioms ml_dsa_verify.wasm32.decode_spec
 #print axioms ml_dsa_verify.wasm32.verify_outcome
 #print axioms ml_dsa_verify.wasm32.verify_correct
+#print axioms ml_dsa_verify.armv7.verify.VerifyingKey.decode.host_eq
+#print axioms ml_dsa_verify.armv7.verify.VerifyingKey.verify.host_eq
+#print axioms ml_dsa_verify.armv7.decode_spec
+#print axioms ml_dsa_verify.armv7.verify_outcome
+#print axioms ml_dsa_verify.armv7.verify_correct
+#print axioms ml_dsa_verify.i686.verify.VerifyingKey.decode.host_eq
+#print axioms ml_dsa_verify.i686.verify.VerifyingKey.verify.host_eq
+#print axioms ml_dsa_verify.i686.decode_spec
+#print axioms ml_dsa_verify.i686.verify_outcome
+#print axioms ml_dsa_verify.i686.verify_correct
+#print axioms ml_dsa_verify.x86.verify.VerifyingKey.decode.host_eq
+#print axioms ml_dsa_verify.x86.verify.VerifyingKey.verify.host_eq
+#print axioms ml_dsa_verify.x86.decode_spec
+#print axioms ml_dsa_verify.x86.verify_outcome
+#print axioms ml_dsa_verify.x86.verify_correct

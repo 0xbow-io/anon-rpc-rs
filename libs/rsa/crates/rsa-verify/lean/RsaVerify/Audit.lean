@@ -11,6 +11,8 @@ import RsaVerify.Proofs.Armv7Carried
 import RsaVerify.Proofs.I686Carried
 import RsaVerify.Proofs.X86
 import RsaVerify.Proofs.Wasm32Carry
+import RsaVerify.Proofs.Armv7Carry
+import RsaVerify.Proofs.I686Carry
 import RsaVerify.Proofs.Wasm32Statements
 import RsaVerify.Proofs.Armv7Statements
 import RsaVerify.Proofs.I686Statements
@@ -263,3 +265,13 @@ elab "#audit_axioms" : command => do
 #print axioms rsa_verify.wasm32.x509.signature_allowed.host_eq
 #print axioms rsa_verify.wasm32.x509.pkcs1v15_hash_of.host_eq
 #print axioms rsa_verify.wasm32.asn1.Integer.equals.host_eq
+#print axioms rsa_verify.armv7.x509.key_algorithm.host_eq
+#print axioms rsa_verify.armv7.x509.signature_algorithm.host_eq
+#print axioms rsa_verify.armv7.x509.signature_allowed.host_eq
+#print axioms rsa_verify.armv7.x509.pkcs1v15_hash_of.host_eq
+#print axioms rsa_verify.armv7.asn1.Integer.equals.host_eq
+#print axioms rsa_verify.i686.x509.key_algorithm.host_eq
+#print axioms rsa_verify.i686.x509.signature_algorithm.host_eq
+#print axioms rsa_verify.i686.x509.signature_allowed.host_eq
+#print axioms rsa_verify.i686.x509.pkcs1v15_hash_of.host_eq
+#print axioms rsa_verify.i686.asn1.Integer.equals.host_eq
