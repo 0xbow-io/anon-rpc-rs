@@ -8,6 +8,7 @@ clock and no later than any certificate's.
 import AnonRpcTor.Proofs.OnionInnerParse
 import AnonRpcTor.Proofs.OnionLayers
 import AnonRpcTor.Proofs.OnionKeys
+import AnonRpcTor.Proofs.OnionMiddle
 
 open Aeneas Aeneas.Std Result anon_rpc_tor anon_rpc_tor.stdModel
 
@@ -128,7 +129,7 @@ theorem decrypt_inner_ok (hcpu : aes_gcm.cpuHasAes = true) (vo : onion.desc.Veri
       (s2 : Str),
       middleText OnionDesc.aesKs (nats vo.outer.blinded_key.val) (nats sc.val) vo.outer.revision.val
         (nats vo.outer.superencrypted.val) = some (nats m1.val) ∧
-      s1.val = m1.val ∧ onion.desc.Middle.parse s1 = ok (.Ok mid) ∧
+      s1.val = m1.val ∧ onion.desc.Middle.parse s1 = ok (.Ok mid) ∧ OnionNetdoc.MiddleOk s1 mid ∧
       innerText OnionDesc.aesKs (nats vo.outer.blinded_key.val) (nats sc.val) vo.outer.revision.val
         (nats mid.encrypted.val) = some (nats m2.val) ∧
       s2.val = m2.val ∧ onion.inner.Inner.parse s2 = ok (.Ok inner) ∧ InnerOk inner := by
@@ -146,7 +147,8 @@ theorem decrypt_inner_ok (hcpu : aes_gcm.cpuHasAes = true) (vo : onion.desc.Veri
   have h1 := of_spec (OnionLayers.verified_decrypt_spec hcpu vo sc) hd1
   have h2 := of_spec (OnionLayers.middle_decrypt_spec hcpu mid vo sc) hd2
   simp only [Option.map_some] at h1 h2
-  refine ⟨m1, _, mid, m2, _, h1.symm, by simp [alloc.vec.Vec.deref], hmp, h2.symm,
+  refine ⟨m1, _, mid, m2, _, h1.symm, by simp [alloc.vec.Vec.deref], hmp,
+    OnionNetdoc.middle_parse_ok _ (Lexer.asciiBounded_of_from_utf8 _ _ hu1) _ hmp, h2.symm,
     by simp [alloc.vec.Vec.deref], hip, ?_⟩
   exact parse_ok _ (Lexer.asciiBounded_of_from_utf8 _ _ hu2) _ hip
 
@@ -162,8 +164,10 @@ the blinded key `blinded` of `identity` in `period` at time `now_s`:
   the blinded key's on the certificate both verify (section 2.4);
 - `d`'s revision is the one the `revision-counter` item states, and its lifetime is `o`'s;
 - the first layer is `o`'s superencrypted blob decrypted and checked under the blinded key, the
-  subcredential and that revision, and parses as a `Middle`; the second layer is the first's
-  `encrypted` object decrypted the same way, and parses as `inner` (section 2.5);
+  subcredential and that revision, and parses as a `Middle` that is `MiddleOk` (section 2.5.1.2:
+  auth type `x25519`, the ephemeral key and every `auth-client` in base64, and `encrypted` the
+  base64 of the first `encrypted` item's `MESSAGE` object); the second layer is that `encrypted`
+  decrypted the same way, and parses as `inner` (section 2.5);
 - `inner` names the same signing key, is `InnerOk` (at least one introduction point, each one's
   `auth-key` and `enc-key-cert` certified by that signing key, and an expiry no later than any
   certificate's), and every one of its certificates verifies under the key it names;
@@ -190,7 +194,7 @@ def Accepted (identity : Std.Array Std.U8 32#usize) (period : onion.keys.TimePer
       it.arg (nats (sv s)) 0 = some w ∧ parseUnsigned w = some o.revision.val) ∧
     middleText OnionDesc.aesKs (nats o.blinded_key.val) (nats blinded.subcredential.val)
       o.revision.val (nats o.superencrypted.val) = some (nats m1.val) ∧
-    s1.val = m1.val ∧ onion.desc.Middle.parse s1 = ok (.Ok mid) ∧
+    s1.val = m1.val ∧ onion.desc.Middle.parse s1 = ok (.Ok mid) ∧ OnionNetdoc.MiddleOk s1 mid ∧
     innerText OnionDesc.aesKs (nats o.blinded_key.val) (nats blinded.subcredential.val)
       o.revision.val (nats mid.encrypted.val) = some (nats m2.val) ∧
     s2.val = m2.val ∧ onion.inner.Inner.parse s2 = ok (.Ok inner) ∧
@@ -256,7 +260,8 @@ theorem decode_core (hcpu : aes_gcm.cpuHasAes = true) (identity : Std.Array Std.
   have hU := usize_max_lt
   have hok := of_spec (OnionOuter.verify_spec o (by omega) (by omega) (by omega)) hv
   simp only [Option.isSome_some] at hok
-  obtain ⟨m1, s1, mid, m2, s2, h1, hs1, hmp, h2, hs2, hip, hio⟩ := decrypt_inner_ok hcpu vo _ inner hi
+  obtain ⟨m1, s1, mid, m2, s2, h1, hs1, hmp, hmo, h2, hs2, hip, hio⟩ :=
+    decrypt_inner_ok hcpu vo _ inner hi
   rw [hvo] at h1 h2
   have hcvs := of_spec (OnionInner.certs_verify_spec inner) hcv
   simp only [lift, ok.injEq] at hx hy
@@ -264,8 +269,8 @@ theorem decode_core (hcpu : aes_gcm.cpuHasAes = true) (identity : Std.Array Std.
   unfold Accepted
   rw [← hbk'] at hbl hsc
   refine ⟨hlv, s, o, ec, m1, s1, mid, m2, s2, inner, by rw [hst], ho, hbl, hbk', hsc, hec,
-    hct, hkt, hsw, hcf, hok.symm, hdr, hdl, ⟨its, it3, w3, hits, hit3, hw3, hrev⟩, h1, hs1, hmp, h2, hs2,
-    hip, Std.Array.ext _ _ (by rw [hsk']), hio, ?_, hdp, hds, hdi, ?_, ?_⟩
+    hct, hkt, hsw, hcf, hok.symm, hdr, hdl, ⟨its, it3, w3, hits, hit3, hw3, hrev⟩, h1, hs1, hmp, hmo, h2,
+    hs2, hip, Std.Array.ext _ _ (by rw [hsk']), hio, ?_, hdp, hds, hdi, ?_, ?_⟩
   · intro b hb
     exact List.all_eq_true.mp hcvs.symm b hb
   · rw [← hy, core.cmp.impls.OrdU64.min_val, hexp]

@@ -139,6 +139,8 @@ import AnonRpcTor.Proofs.OnionInner
 import AnonRpcTor.Armv7.Proofs.OnionInner
 import AnonRpcTor.Proofs.OnionInnerParse
 import AnonRpcTor.Proofs.OnionDecode
+import AnonRpcTor.Proofs.FlowStream
+import AnonRpcTor.Proofs.OnionMiddle
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -858,3 +860,39 @@ set_option maxHeartbeats 4000000 in
 carry_over_tor_armv7
   AnonRpcTor.Proofs.OnionDecode.decrypt_inner_ok
   AnonRpcTor.Proofs.OnionDecode.decode_within_ok
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.FlowStream.uses_xon_xoff_spec
+  AnonRpcTor.Proofs.FlowStream.send_window_cells_spec
+  AnonRpcTor.Proofs.FlowStream.drain_rate_wanted_spec
+  AnonRpcTor.Proofs.FlowStream.can_send_data_spec
+  AnonRpcTor.Proofs.FlowStream.data_sent_spec
+  AnonRpcTor.Proofs.FlowStream.data_received_spec
+  AnonRpcTor.Proofs.FlowStream.tag_lens_contains
+  AnonRpcTor.Proofs.FlowStream.sendme_received_spec
+  AnonRpcTor.Proofs.FlowStream.new_inv
+  AnonRpcTor.Proofs.FlowStream.admit_inv
+  AnonRpcTor.Proofs.FlowStream.data_sent_inv
+  AnonRpcTor.Proofs.FlowStream.data_received_inv
+  AnonRpcTor.Proofs.FlowStream.sendme_received_inv
+  AnonRpcTor.Proofs.FlowStream.xon_received_inv
+  AnonRpcTor.Proofs.FlowStream.xoff_received_inv
+  AnonRpcTor.Proofs.FlowStream.maybe_xoff_inv
+  AnonRpcTor.Proofs.FlowStream.drain_kilobytes_inv
+  AnonRpcTor.Proofs.FlowStream.data_received_reach
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_armv7
+  AnonRpcTor.Proofs.OnionNetdoc.middle_index_spec
+  AnonRpcTor.Proofs.OnionNetdoc.middle_rule_check_spec
+  AnonRpcTor.Proofs.OnionNetdoc.middle_section_add_spec
+  AnonRpcTor.Proofs.OnionNetdoc.middle_section_finish_spec
+  AnonRpcTor.Proofs.OnionNetdoc.middle_section_new_rel
+  AnonRpcTor.Proofs.OnionNetdoc.auth_client_check_spec
+  AnonRpcTor.Proofs.OnionNetdoc.read_middle_body_spec
+  AnonRpcTor.Proofs.OnionNetdoc.read_middle_loop_spec
+  AnonRpcTor.Proofs.OnionNetdoc.read_middle_spec
+  AnonRpcTor.Proofs.OnionNetdoc.middle_parse_ok
