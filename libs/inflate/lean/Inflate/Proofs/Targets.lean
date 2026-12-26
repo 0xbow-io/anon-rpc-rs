@@ -225,4 +225,13 @@ theorem decompress_spec (w : inflate_decoder.Wrapper) (input : Slice Std.U8) (ca
   rw [decompress.host_eq]
   exact _root_.inflate_decoder.decompress_spec w input cap hin hcap
 
+/-- `produced_bytes` on wasm32 counts the bytes the stream has produced so far. There the stream
+`I` is below 2 GiB (`hI`). -/
+theorem produced_bytes_fed (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat)
+    (hI : (I.size : Int) ≤ Isize.max) (σ : inflate.Inflate) (P : Nat) (O : ByteArray)
+    (v : alloc.vec.Vec Std.U8) (hF : Fed w I ocap σ P O v) :
+    inflate.Inflate.produced_bytes σ ⦃ n => n.val = O.size ⦄ := by
+  rw [inflate.Inflate.produced_bytes.host_eq]
+  exact _root_.inflate_decoder.produced_bytes_fed w I ocap hI σ P O v hF
+
 end inflate_decoder.wasm32

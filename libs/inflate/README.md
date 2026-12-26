@@ -73,10 +73,21 @@ zlib's choices where the RFCs leave room are the decoder's too, and the known-an
 
 The decoder reads no raw deflate stream, which Tor doesn't send, and no `x-tor-lzma` or `x-zstd`.
 
+## Verification
+
+`lean/` proves the following of the crate's code, extracted with Charon and Aeneas:
+
+- `decompress_spec`: `decompress` gives the specification's output and the bytes after the member, or its fault, for any input and any cap below `isize::MAX`.
+- `inflate_fed` and `inflate_fed_ok`: every call of `Inflate::inflate` agrees with the specification over the whole stream and never panics, however the input is split and whatever room each call has. The first call's buffer is empty. Between calls the caller may drop output from the front of its buffer, down to the last `WINDOW_BYTES`.
+- `inflate_fed_panic`: a room that would take the buffer past `isize::MAX` bytes panics in `Vec::reserve_exact`, before the call reads a byte.
+- `adler32_rfc1950` and `crc32_rfc1952`: the checksums are the RFCs', from the CPU kernels and from the portable code.
+
+The theorems hold on `aarch64`, `x86_64`, `i686` and `armv7`, and on `wasm32` with `simd128`. On the 32-bit targets, where `isize::MAX` is 2^31 - 1, they cover streams and buffers below 2 GiB. They assume that memory allocation succeeds, and that the models of the Arm and WebAssembly instructions in the repository's `lean/arm-a64` and `lean/wasm-simd128` are right. Known answers from real CPUs and from Node.js check those models.
+
 ## Checks
 
 - `tests/kat.rs` runs the known answers in `vectors/inflate.txt` through `decompress`, and every case with no cap through `Inflate` in pieces of 1, 7, 64 and 4096 bytes. `vectors/generate.py` writes the cases: zlib's own streams at every level, window, memory level and strategy, with flushes between blocks; gzip headers with each optional field; streams written bit by bit for each fault and each of zlib's choices above; the prefixes of short streams; caps around each stream's length; and mutated streams. zlib-rs answers them through `fuzz/examples/answer.rs`, since the zlib that macOS's Python links reports some faults under other messages.
-- `lean/` holds a specification in Lean, written from the RFCs rather than from the Rust, and a runner that checks it against every known answer. It reads the input one bit at a time and states where zlib raises each fault, where it stops for output room, and when a truncated stream is `OutputCap` rather than `Truncated`. It states no theorem: the runner's vectors are its check.
+- `lean/` holds a specification in Lean, written from the RFCs rather than from the Rust, a runner that checks it against every known answer, and the proof that the decoder meets it. The specification reads the input one bit at a time and states where zlib raises each fault, where it stops for output room, and when a truncated stream is `OutputCap` rather than `Truncated`. [Verification](#verification) says what is proved.
 - `fuzz/` holds the differential as a libFuzzer target and as a seeded replay that runs each seed twice and checks that the runs agree. Four planted bugs check the comparator: an output byte changed, a count of trailing bytes off by one, a fault renamed, and the cap ignored. Each must fire wherever it is armed. A bug planted in the decoder, a pair table kept from the block before a new dynamic table, must change the output of some seed. The seeds include bodies of fixed-code blocks alone, written by the generator, and bodies flushed into many blocks, each over an alphabet of its own; their blocks are short, or long enough to build the pair table partway through. A second libFuzzer target, `checksums`, compares Adler-32 and CRC-32 from the CPU kernels with the portable code, on any starting value and at each of the first four offsets into the input. `fuzz/examples/checksums.rs` makes the same comparison as a seeded replay, with a planted bit flip that must fire, so that it also runs as WebAssembly, where libFuzzer doesn't.
 - `fuzz/wasi.mjs` runs the known answers and both replays as WebAssembly under Node.js, with and without `simd128`. Each replay gives the same digest there as natively.
 - Release builds keep every assertion but one: the fast loop's check that each code takes only held bits runs only with the `fuzz` feature. A debug build without it catches the same fault as an overflow in the subtraction that follows. Constant assertions show that a refill always leaves enough bits for the codes that follow it.

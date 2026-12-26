@@ -56,18 +56,58 @@ readonly EXTERNAL_FUNS=(I32.Insts.CoreConvertFromU16.from Shared0Slice.Insts.Cor
   core.slice.Slice.first_chunk core.slice.Slice.first_chunk_mut core.slice.Slice.split_first)
 readonly RELATIVE_SOURCES=true
 
-# The crate as the browser worker ships it: wasm32 with `simd128`, whose Adler-32 is the simd128
-# kernel of src/arch/wasm32.rs and whose CRC-32 is the portable code. Its namespace is
-# `inflate_decoder.wasm32`. No type has a `#[cfg]`, so it uses the host's, and
-# Inflate/Proofs/Targets.lean proves its functions equal to the host's.
-readonly EXTRACTIONS=(Wasm32)
-readonly Wasm32_TARGET=wasm32-unknown-unknown
-readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
-readonly Wasm32_START_FROM=("${START_FROM[@]}")
-readonly Wasm32_HOST_TYPES=(core.ops.range.Bound core.ops.range.RangeBounds huffman.Alphabet
+# The crate on the other release targets: x86_64, Android's i686 and 32-bit ARM, each the
+# portable code alone, in the namespaces `inflate_decoder.x86`, `inflate_decoder.i686` and
+# `inflate_decoder.armv7`, and wasm32 with `simd128`, whose Adler-32 is the simd128 kernel of
+# src/arch/wasm32.rs and whose CRC-32 is the portable code, in `inflate_decoder.wasm32`. No type
+# has a `#[cfg]`, so each uses the host's, and Inflate/Proofs/Targets.lean proves its functions
+# equal to the host's. Charon's toolchain has no rust-std for i686 or armv7, so cargo builds core
+# and alloc from its rust-src.
+readonly EXTRACTIONS=(X86 I686 Armv7 Wasm32)
+readonly TARGET_HOST_TYPES=(core.ops.range.Bound core.ops.range.RangeBounds huffman.Alphabet
   huffman.Huffman huffman.Decoded Error huffman.Pairs inflate.Mode inflate.Step inflate.Table
   inflate.Counts Wrapper inflate.Inflate output.Output Status inflate.Run inflate.Tail
   inflate.Inflate.fast.closure inflate.Inflate.gzip_header.closure inflate.Inflate.gzip_header.closure_1)
+readonly PORTABLE_EXTERNAL_FUNS=(I32.Insts.CoreConvertFromU16.from
+  Shared0Slice.Insts.CoreDefaultDefault.default
+  U16.Insts.CoreConvertTryFromU32TryFromIntError.try_from
+  U32.Insts.CoreConvertTryFromU64TryFromIntError.try_from
+  U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
+  U8.Insts.CoreConvertTryFromU16TryFromIntError.try_from
+  U8.Insts.CoreConvertTryFromU32TryFromIntError.try_from
+  Usize.Insts.CoreConvertTryFromU32TryFromIntError.try_from
+  Usize.Insts.CoreConvertTryFromU64TryFromIntError.try_from alloc.vec.Vec.as_mut_slice
+  alloc.vec.Vec.reserve_exact alloc.vec.Vec.truncate core.bool.Bool.then_some
+  core.num.U32.reverse_bits core.num.U32.swap_bytes core.num.Usize.next_multiple_of
+  core.ops.range.Range.Insts.CoreOpsRangeRangeBounds.end_bound
+  core.ops.range.Range.Insts.CoreOpsRangeRangeBounds.start_bound
+  core.option.Option.Insts.CoreCmpPartialEqOption.eq
+  core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+  core.option.Option.Insts.CoreOpsTry_traitTry.branch core.option.Option.map_or
+  core.option.Option.unwrap_or_default core.option.OptionShared0T.copied
+  core.panicking.panic_bounds_check core.slice.Slice.as_chunks core.slice.Slice.copy_within
+  core.slice.Slice.first_chunk core.slice.Slice.first_chunk_mut core.slice.Slice.split_first)
+readonly X86_TARGET=x86_64-apple-darwin
+readonly X86_NAMESPACE=inflate_decoder.x86
+readonly X86_START_FROM=("${START_FROM[@]}")
+readonly X86_HOST_TYPES=("${TARGET_HOST_TYPES[@]}")
+readonly X86_EXTERNAL_FUNS=("${PORTABLE_EXTERNAL_FUNS[@]}")
+readonly I686_TARGET=i686-linux-android
+readonly I686_BUILD_STD=core,alloc
+readonly I686_NAMESPACE=inflate_decoder.i686
+readonly I686_START_FROM=("${START_FROM[@]}")
+readonly I686_HOST_TYPES=("${TARGET_HOST_TYPES[@]}")
+readonly I686_EXTERNAL_FUNS=("${PORTABLE_EXTERNAL_FUNS[@]}")
+readonly Armv7_TARGET=armv7-linux-androideabi
+readonly Armv7_BUILD_STD=core,alloc
+readonly Armv7_NAMESPACE=inflate_decoder.armv7
+readonly Armv7_START_FROM=("${START_FROM[@]}")
+readonly Armv7_HOST_TYPES=("${TARGET_HOST_TYPES[@]}")
+readonly Armv7_EXTERNAL_FUNS=("${PORTABLE_EXTERNAL_FUNS[@]}")
+readonly Wasm32_TARGET=wasm32-unknown-unknown
+readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
+readonly Wasm32_START_FROM=("${START_FROM[@]}")
+readonly Wasm32_HOST_TYPES=("${TARGET_HOST_TYPES[@]}")
 # Inflate/Wasm32/FunsExternal.lean gives the simd128 intrinsics lean/wasm-simd128's models, and
 # `usize::trailing_zeros` (`BLOCK_SHIFT`) and `Result::unwrap_or_default` (the kernel's 8-byte loads)
 # from Rust's documentation; the other names are the host's externals.

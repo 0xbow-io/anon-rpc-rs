@@ -18,6 +18,8 @@ import Inflate.Proofs.Fast
 import Inflate.Proofs.Stream
 import Inflate.Proofs.Adler32Wasm
 import Inflate.Proofs.Targets
+import Inflate.Proofs.Adler32Any
+import Inflate.Proofs.TargetsPortable
 
 open Lean Elab Command
 
@@ -123,6 +125,7 @@ elab "#audit_axioms" : command => do
 #print axioms inflate_decoder.inflate_panic
 #print axioms inflate_decoder.inflate_fed_panic
 #print axioms inflate_decoder.decompress_spec
+#print axioms inflate_decoder.produced_bytes_fed
 #print axioms inflate_decoder.wasm32.wrun_spec
 #print axioms inflate_decoder.wasm32.run_sums_eq
 #print axioms inflate_decoder.wasm32.arch.adler32.host_eq
@@ -137,3 +140,44 @@ elab "#audit_axioms" : command => do
 #print axioms inflate_decoder.wasm32.inflate_panic
 #print axioms inflate_decoder.wasm32.inflate_fed_panic
 #print axioms inflate_decoder.wasm32.decompress_spec
+#print axioms inflate_decoder.wasm32.produced_bytes_fed
+#print axioms inflate_decoder.adler32_eq_portable
+#print axioms inflate_decoder.x86.adler32.adler32.host_eq
+#print axioms inflate_decoder.x86.crc32.crc32.host_eq
+#print axioms inflate_decoder.x86.adler32_rfc1950
+#print axioms inflate_decoder.x86.crc32_rfc1952
+#print axioms inflate_decoder.x86.new_live
+#print axioms inflate_decoder.x86.inflate_live
+#print axioms inflate_decoder.x86.inflate_agrees
+#print axioms inflate_decoder.x86.inflate_fed
+#print axioms inflate_decoder.x86.inflate_fed_ok
+#print axioms inflate_decoder.x86.inflate_panic
+#print axioms inflate_decoder.x86.inflate_fed_panic
+#print axioms inflate_decoder.x86.decompress_spec
+#print axioms inflate_decoder.x86.produced_bytes_fed
+#print axioms inflate_decoder.i686.adler32.adler32.host_eq
+#print axioms inflate_decoder.i686.crc32.crc32.host_eq
+#print axioms inflate_decoder.i686.adler32_rfc1950
+#print axioms inflate_decoder.i686.crc32_rfc1952
+#print axioms inflate_decoder.i686.new_live
+#print axioms inflate_decoder.i686.inflate_live
+#print axioms inflate_decoder.i686.inflate_agrees
+#print axioms inflate_decoder.i686.inflate_fed
+#print axioms inflate_decoder.i686.inflate_fed_ok
+#print axioms inflate_decoder.i686.inflate_panic
+#print axioms inflate_decoder.i686.inflate_fed_panic
+#print axioms inflate_decoder.i686.decompress_spec
+#print axioms inflate_decoder.i686.produced_bytes_fed
+#print axioms inflate_decoder.armv7.adler32.adler32.host_eq
+#print axioms inflate_decoder.armv7.crc32.crc32.host_eq
+#print axioms inflate_decoder.armv7.adler32_rfc1950
+#print axioms inflate_decoder.armv7.crc32_rfc1952
+#print axioms inflate_decoder.armv7.new_live
+#print axioms inflate_decoder.armv7.inflate_live
+#print axioms inflate_decoder.armv7.inflate_agrees
+#print axioms inflate_decoder.armv7.inflate_fed
+#print axioms inflate_decoder.armv7.inflate_fed_ok
+#print axioms inflate_decoder.armv7.inflate_panic
+#print axioms inflate_decoder.armv7.inflate_fed_panic
+#print axioms inflate_decoder.armv7.decompress_spec
+#print axioms inflate_decoder.armv7.produced_bytes_fed

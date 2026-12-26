@@ -4041,4 +4041,15 @@ theorem decompress_spec (w : inflate_decoder.Wrapper) (input : Slice Std.U8) (ca
   intro x hx
   exact dec_body w _ cap hcap hmax x hx
 
+/-- `produced_bytes` on a decoder that `Inflate::new` made and earlier calls fed counts the bytes
+the stream has produced so far: the size of the spec's output `O`. -/
+theorem produced_bytes_fed (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat)
+    (hI : (I.size : Int) ≤ Isize.max) (σ : inflate.Inflate) (P : Nat) (O : ByteArray)
+    (v : alloc.vec.Vec Std.U8) (hF : Fed w I ocap σ P O v) :
+    inflate.Inflate.produced_bytes σ ⦃ n => n.val = O.size ⦄ := by
+  have hmax : I.size + 16 ≤ Usize.max := by have := isize_le; omega
+  unfold inflate.Inflate.produced_bytes
+  rw [WP.spec_ok]
+  exact (live_prod (fed_live w I ocap hmax σ P O v hF)).1
+
 end inflate_decoder
