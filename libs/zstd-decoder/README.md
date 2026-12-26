@@ -70,7 +70,7 @@ The crate uses `unsafe` in two places, each with its safety argument stated as a
 - Every frame that `spec.decodeFrame` decodes within the caller's room is decoded, with three exceptions: a frame longer than `usize::MAX / 8`, a window past the caller's limit, and output that can't be allocated (`Error::NoMemory`).
 - No call panics, with 32-bit or 64-bit pointers.
 
-`spec.decodeFrame` doesn't check the Content_Checksum. As the decoder does, it lets a match reach past the window, and it refuses these frames, which RFC 8878 doesn't call corrupt:
+`spec.decodeFrame` doesn't check the frame's checksum. As the decoder does, it lets a match reach past the window, and it refuses these frames, which RFC 8878 doesn't call corrupt:
 
 - A frame with a nonzero dictionary ID, or a declared content size of 2^64-2 or 2^64-1.
 - A frame whose Huffman table has fewer than two symbols of weight 1.
