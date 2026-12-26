@@ -25,7 +25,7 @@ While you work, run the checks that cover your change. Run the full suites once,
 - A new crate needs an entry in `SHIPPED_CRATES` in `xtask/src/hygiene/scope.rs`, or in `TOOLING` in `xtask/src/hygiene/coverage.rs` with its reason.
 - A Rust change in a crate that has a `lean/` directory needs `lean/check.sh --regen` and the repaired proofs in the same change, even when it only moves a line. Aeneas doesn't translate iterator chains, slice patterns or an early return inside a loop.
 - Run Lake only through `lean/harness/check.sh`. Lake runs git in its package directories, and an inherited `GIT_DIR` points it at this repository. The extractions of the SIMD kernels match the committed files only on an aarch64 host.
-- `cargo xtask generate` needs `bun install` in `impl/` and the cargo-about version in `xtask/src/notices.rs`.
+- `cargo xtask generate` needs `bun install` in `impl/`.
 - The release installs `impl/` with `--production`, so a package that a harness build needs goes in `dependencies` in `impl/package.json`.
 
 ## Testing

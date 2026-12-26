@@ -289,9 +289,6 @@ fn generate_pass(root: &Path, check: bool) -> Result<(bool, bool), String> {
         }
         if check {
             eprintln!("stale: {path} (run `cargo xtask generate`)");
-            if path == notices::PATH {
-                eprintln!("  {}", notices::STALE);
-            }
             current = false;
         } else {
             write(&file, &contents)?;

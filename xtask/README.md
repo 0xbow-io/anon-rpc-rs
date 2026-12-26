@@ -21,7 +21,7 @@
 - The source files a package carries as a copy of another package's, so that it builds on its own. Each copy starts with a notice naming its source, and the React Native copies import a sibling module by its name, as a bundler resolves it. The same pass checks that the worker types' `KpsErrorCode` lists exactly `ERROR_CODES`, that every harness models the same fetch-init members (SPEC §9.1), and that every harness reserves the same failure detail keys (SPEC §8).
 - The worker fixtures of the `anon-rpc` tests, built from the workers in `impl/` by their `build.mjs`, and a manifest of every fixture's keccak256 that each lane's tests read.
 - The `WorkerSpecifier` artifact that `anon-rpc-specifier` deploys and verifies, from a clean `forge build`: the solc version, the ABI, the creation bytecode and the standard-JSON input with only the keys solc reads, because forge's own keys carry absolute paths.
-- `THIRD-PARTY-LICENSES.md`, which cargo-about renders from `about.toml` for the crates the release packages. cargo-about reads licence files from every crate's sources alone, so the output doesn't depend on the network.
+- `THIRD-PARTY-LICENSES.md`, the crates that the released packages compile in, from `cargo metadata`, with each crate's MIT licence file and a `LICENSE-MIT-PROJECT` file for each project whose code a crate contains. A crate that isn't offered under MIT is an error.
 - The workspace version in each package manifest, lockfile entry and install guide that names the release. That covers the adapters, which set their own version as workspaces of their own, and the release crates' entries in each side workspace's `Cargo.lock`.
 - Each package's copy of the licence, and the `linguist-generated` lines of `.gitattributes`.
 
@@ -96,7 +96,7 @@ The allowlist only shrinks. When you fix a finding, remove its row: the command 
 - `version.json`: the version rewrites of each manifest and lockfile kind, and of the release references in documents.
 - `ffi.json`: headers rendered from small C ABI crates, and the declarations the header generator refuses. It refuses a `cfg`, a type without a C name, a renamed or generic export, and an export table that doesn't match the signatures.
 - `jni.json`: the Kotlin constants generated from the C header.
-- `notices.json`: the fields read from cargo-about's output, which skip the members they don't read, repeated keys included, and refuse a missing, repeated or mistyped field.
+- `notices.json`: the crates reached from `cargo metadata`, which follow normal dependencies only, and refuse a missing crate and one not offered under MIT.
 - `toml.json`: the TOML documents that the manifest reader in `src/toml.rs` reads, and the documents it refuses. It reads the TOML that the manifests, `.cargo/config.toml` and `dependency-audit.toml` use: strings, decimal integers, booleans, local dates, arrays, inline tables, tables and arrays of tables. It refuses floats, times, other integer bases, TOML 1.1's additions, and a key or a table defined twice.
 - `semver.json`: the versions that the audit's version reader accepts and refuses, and their precedence, from the Semantic Versioning 2.0.0 specification and its regular-expression test strings. A version's build metadata breaks a tie in precedence, as the `semver` crate's ordering does.
 - `audit.json`: CVSS levels, OSV ranges and groups, Bun lockfile keys, advisory rendering, the report fingerprint, the agent prompt and the Slack message.

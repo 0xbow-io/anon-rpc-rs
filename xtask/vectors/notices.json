@@ -1,35 +1,1128 @@
 {
   "cases": [
     {
-      "name": "a repeated key in a member the reader skips, as cargo-about writes a target's doctest",
-      "output": "{\"overview\":[],\"crates\":[{\"package\":{\"name\":\"ct-hex\",\"version\":\"0.1.0\",\"targets\":[{\"name\":\"ct_hex\",\"doctest\":true,\"doctest\":true}]},\"license\":\"MIT OR Apache-2.0\"},{\"package\":{\"name\":\"zstd-decoder\",\"version\":\"0.2.0\",\"targets\":[]},\"license\":\"MIT\"}],\"licenses\":[{\"name\":\"MIT License\",\"id\":\"MIT\",\"text\":\"Permission is hereby granted\\r\\n\\n\",\"source_path\":null,\"used_by\":[{\"crate\":{\"name\":\"zstd-decoder\",\"version\":\"0.2.0\",\"targets\":[]},\"path\":null},{\"crate\":{\"name\":\"ct-hex\",\"version\":\"0.1.0\",\"targets\":[{\"name\":\"ct_hex\",\"doctest\":true,\"doctest\":true}]}}]}]}",
+      "name": "normal dependencies are followed, and those only for tests or build scripts are not",
+      "metadata": {
+        "packages": [
+          {
+            "id": "anon-rpc-c-abi#1",
+            "name": "anon-rpc-c-abi",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-c-abi/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "anon-rpc-node#1",
+            "name": "anon-rpc-node",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-node/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "anon-rpc-specifier#1",
+            "name": "anon-rpc-specifier",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-specifier/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "shared#1",
+            "name": "shared",
+            "version": "1.0.0",
+            "manifest_path": "/r/shared/Cargo.toml",
+            "license": "MIT OR Apache-2.0"
+          },
+          {
+            "id": "deep#1",
+            "name": "deep",
+            "version": "1.0.0",
+            "manifest_path": "/r/deep/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "tested#1",
+            "name": "tested",
+            "version": "1.0.0",
+            "manifest_path": "/r/tested/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "built#1",
+            "name": "built",
+            "version": "1.0.0",
+            "manifest_path": "/r/built/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "both#1",
+            "name": "both",
+            "version": "1.0.0",
+            "manifest_path": "/r/both/Cargo.toml",
+            "license": "MIT"
+          }
+        ],
+        "resolve": {
+          "nodes": [
+            {
+              "id": "anon-rpc-c-abi#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "tested#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "built#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "build",
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-node#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "both#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    },
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-specifier#1",
+              "deps": []
+            },
+            {
+              "id": "shared#1",
+              "deps": [
+                {
+                  "pkg": "deep#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "deep#1",
+              "deps": []
+            },
+            {
+              "id": "tested#1",
+              "deps": []
+            },
+            {
+              "id": "built#1",
+              "deps": []
+            },
+            {
+              "id": "both#1",
+              "deps": []
+            }
+          ]
+        }
+      },
       "crates": [
-        "ct-hex 0.1.0 MIT OR Apache-2.0",
-        "zstd-decoder 0.2.0 MIT"
-      ],
-      "texts": [
-        "MIT MIT License \"Permission is hereby granted\": ct-hex 0.1.0, zstd-decoder 0.2.0"
+        "anon-rpc-c-abi 1.0.0 MIT /r/anon-rpc-c-abi",
+        "anon-rpc-node 1.0.0 MIT /r/anon-rpc-node",
+        "anon-rpc-specifier 1.0.0 MIT /r/anon-rpc-specifier",
+        "both 1.0.0 MIT /r/both",
+        "deep 1.0.0 MIT /r/deep",
+        "shared 1.0.0 MIT OR Apache-2.0 /r/shared"
       ]
     },
     {
-      "name": "a crate without its license",
-      "output": "{\"crates\":[{\"package\":{\"name\":\"zstd-decoder\",\"version\":\"0.2.0\",\"targets\":[]}}],\"licenses\":[]}",
-      "error": "parse cargo-about's output: missing field `license` at line 1 column 77"
+      "name": "a compiled crate that isn't offered under MIT",
+      "metadata": {
+        "packages": [
+          {
+            "id": "anon-rpc-c-abi#1",
+            "name": "anon-rpc-c-abi",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-c-abi/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "anon-rpc-node#1",
+            "name": "anon-rpc-node",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-node/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "anon-rpc-specifier#1",
+            "name": "anon-rpc-specifier",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-specifier/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "shared#1",
+            "name": "shared",
+            "version": "1.0.0",
+            "manifest_path": "/r/shared/Cargo.toml",
+            "license": "MIT OR Apache-2.0"
+          },
+          {
+            "id": "deep#1",
+            "name": "deep",
+            "version": "1.0.0",
+            "manifest_path": "/r/deep/Cargo.toml",
+            "license": "Apache-2.0"
+          },
+          {
+            "id": "tested#1",
+            "name": "tested",
+            "version": "1.0.0",
+            "manifest_path": "/r/tested/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "built#1",
+            "name": "built",
+            "version": "1.0.0",
+            "manifest_path": "/r/built/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "both#1",
+            "name": "both",
+            "version": "1.0.0",
+            "manifest_path": "/r/both/Cargo.toml",
+            "license": "MIT"
+          }
+        ],
+        "resolve": {
+          "nodes": [
+            {
+              "id": "anon-rpc-c-abi#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "tested#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "built#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "build",
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-node#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "both#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    },
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-specifier#1",
+              "deps": []
+            },
+            {
+              "id": "shared#1",
+              "deps": [
+                {
+                  "pkg": "deep#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "deep#1",
+              "deps": []
+            },
+            {
+              "id": "tested#1",
+              "deps": []
+            },
+            {
+              "id": "built#1",
+              "deps": []
+            },
+            {
+              "id": "both#1",
+              "deps": []
+            }
+          ]
+        }
+      },
+      "error": "deep is under Apache-2.0, and THIRD-PARTY-LICENSES.md covers only crates offered under MIT"
     },
     {
-      "name": "a repeated key the reader reads",
-      "output": "{\"crates\":[],\"crates\":[],\"licenses\":[]}",
-      "error": "parse cargo-about's output: duplicate field `crates` at line 1 column 21"
+      "name": "a compiled crate that needs a second license as well as MIT",
+      "metadata": {
+        "packages": [
+          {
+            "id": "anon-rpc-c-abi#1",
+            "name": "anon-rpc-c-abi",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-c-abi/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "anon-rpc-node#1",
+            "name": "anon-rpc-node",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-node/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "anon-rpc-specifier#1",
+            "name": "anon-rpc-specifier",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-specifier/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "shared#1",
+            "name": "shared",
+            "version": "1.0.0",
+            "manifest_path": "/r/shared/Cargo.toml",
+            "license": "MIT OR Apache-2.0"
+          },
+          {
+            "id": "deep#1",
+            "name": "deep",
+            "version": "1.0.0",
+            "manifest_path": "/r/deep/Cargo.toml",
+            "license": "MIT AND ISC"
+          },
+          {
+            "id": "tested#1",
+            "name": "tested",
+            "version": "1.0.0",
+            "manifest_path": "/r/tested/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "built#1",
+            "name": "built",
+            "version": "1.0.0",
+            "manifest_path": "/r/built/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "both#1",
+            "name": "both",
+            "version": "1.0.0",
+            "manifest_path": "/r/both/Cargo.toml",
+            "license": "MIT"
+          }
+        ],
+        "resolve": {
+          "nodes": [
+            {
+              "id": "anon-rpc-c-abi#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "tested#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "built#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "build",
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-node#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "both#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    },
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-specifier#1",
+              "deps": []
+            },
+            {
+              "id": "shared#1",
+              "deps": [
+                {
+                  "pkg": "deep#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "deep#1",
+              "deps": []
+            },
+            {
+              "id": "tested#1",
+              "deps": []
+            },
+            {
+              "id": "built#1",
+              "deps": []
+            },
+            {
+              "id": "both#1",
+              "deps": []
+            }
+          ]
+        }
+      },
+      "error": "deep is under MIT AND ISC, and THIRD-PARTY-LICENSES.md covers only crates offered under MIT"
     },
     {
-      "name": "a license that is not a string",
-      "output": "{\"crates\":[{\"package\":{\"name\":\"zstd-decoder\",\"version\":\"0.2.0\",\"targets\":[]},\"license\":1}],\"licenses\":[]}",
-      "error": "parse cargo-about's output: invalid type: integer `1`, expected a string at line 1 column 88"
+      "name": "a compiled crate with no license",
+      "metadata": {
+        "packages": [
+          {
+            "id": "anon-rpc-c-abi#1",
+            "name": "anon-rpc-c-abi",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-c-abi/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "anon-rpc-node#1",
+            "name": "anon-rpc-node",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-node/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "anon-rpc-specifier#1",
+            "name": "anon-rpc-specifier",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-specifier/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "shared#1",
+            "name": "shared",
+            "version": "1.0.0",
+            "manifest_path": "/r/shared/Cargo.toml",
+            "license": "MIT OR Apache-2.0"
+          },
+          {
+            "id": "deep#1",
+            "name": "deep",
+            "version": "1.0.0",
+            "manifest_path": "/r/deep/Cargo.toml",
+            "license": null
+          },
+          {
+            "id": "tested#1",
+            "name": "tested",
+            "version": "1.0.0",
+            "manifest_path": "/r/tested/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "built#1",
+            "name": "built",
+            "version": "1.0.0",
+            "manifest_path": "/r/built/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "both#1",
+            "name": "both",
+            "version": "1.0.0",
+            "manifest_path": "/r/both/Cargo.toml",
+            "license": "MIT"
+          }
+        ],
+        "resolve": {
+          "nodes": [
+            {
+              "id": "anon-rpc-c-abi#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "tested#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "built#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "build",
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-node#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "both#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    },
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-specifier#1",
+              "deps": []
+            },
+            {
+              "id": "shared#1",
+              "deps": [
+                {
+                  "pkg": "deep#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "deep#1",
+              "deps": []
+            },
+            {
+              "id": "tested#1",
+              "deps": []
+            },
+            {
+              "id": "built#1",
+              "deps": []
+            },
+            {
+              "id": "both#1",
+              "deps": []
+            }
+          ]
+        }
+      },
+      "error": "deep names no license"
     },
     {
-      "name": "text that is not JSON",
-      "output": "{\"crates\":[",
-      "error": "parse cargo-about's output: EOF while parsing a list at line 1 column 11"
+      "name": "a released crate that the workspace lacks",
+      "metadata": {
+        "packages": [
+          {
+            "id": "anon-rpc-c-abi#1",
+            "name": "anon-rpc-c-abi",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-c-abi/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "anon-rpc-specifier#1",
+            "name": "anon-rpc-specifier",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-specifier/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "shared#1",
+            "name": "shared",
+            "version": "1.0.0",
+            "manifest_path": "/r/shared/Cargo.toml",
+            "license": "MIT OR Apache-2.0"
+          },
+          {
+            "id": "deep#1",
+            "name": "deep",
+            "version": "1.0.0",
+            "manifest_path": "/r/deep/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "tested#1",
+            "name": "tested",
+            "version": "1.0.0",
+            "manifest_path": "/r/tested/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "built#1",
+            "name": "built",
+            "version": "1.0.0",
+            "manifest_path": "/r/built/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "both#1",
+            "name": "both",
+            "version": "1.0.0",
+            "manifest_path": "/r/both/Cargo.toml",
+            "license": "MIT"
+          }
+        ],
+        "resolve": {
+          "nodes": [
+            {
+              "id": "anon-rpc-c-abi#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "tested#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "built#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "build",
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-node#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "both#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    },
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-specifier#1",
+              "deps": []
+            },
+            {
+              "id": "shared#1",
+              "deps": [
+                {
+                  "pkg": "deep#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "deep#1",
+              "deps": []
+            },
+            {
+              "id": "tested#1",
+              "deps": []
+            },
+            {
+              "id": "built#1",
+              "deps": []
+            },
+            {
+              "id": "both#1",
+              "deps": []
+            }
+          ]
+        }
+      },
+      "error": "cargo metadata has no crate anon-rpc-node"
+    },
+    {
+      "name": "a dependency that the resolve graph lacks",
+      "metadata": {
+        "packages": [
+          {
+            "id": "anon-rpc-c-abi#1",
+            "name": "anon-rpc-c-abi",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-c-abi/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "anon-rpc-node#1",
+            "name": "anon-rpc-node",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-node/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "anon-rpc-specifier#1",
+            "name": "anon-rpc-specifier",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-specifier/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "shared#1",
+            "name": "shared",
+            "version": "1.0.0",
+            "manifest_path": "/r/shared/Cargo.toml",
+            "license": "MIT OR Apache-2.0"
+          },
+          {
+            "id": "deep#1",
+            "name": "deep",
+            "version": "1.0.0",
+            "manifest_path": "/r/deep/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "tested#1",
+            "name": "tested",
+            "version": "1.0.0",
+            "manifest_path": "/r/tested/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "built#1",
+            "name": "built",
+            "version": "1.0.0",
+            "manifest_path": "/r/built/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "both#1",
+            "name": "both",
+            "version": "1.0.0",
+            "manifest_path": "/r/both/Cargo.toml",
+            "license": "MIT"
+          }
+        ],
+        "resolve": {
+          "nodes": [
+            {
+              "id": "anon-rpc-c-abi#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "tested#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "built#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "build",
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-node#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "both#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    },
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-specifier#1",
+              "deps": []
+            },
+            {
+              "id": "shared#1",
+              "deps": [
+                {
+                  "pkg": "deep#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "tested#1",
+              "deps": []
+            },
+            {
+              "id": "built#1",
+              "deps": []
+            },
+            {
+              "id": "both#1",
+              "deps": []
+            }
+          ]
+        }
+      },
+      "error": "cargo metadata resolves no deep#1"
+    },
+    {
+      "name": "a crate from a registry, even one only the tests use",
+      "metadata": {
+        "packages": [
+          {
+            "id": "anon-rpc-c-abi#1",
+            "name": "anon-rpc-c-abi",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-c-abi/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "anon-rpc-node#1",
+            "name": "anon-rpc-node",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-node/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "anon-rpc-specifier#1",
+            "name": "anon-rpc-specifier",
+            "version": "1.0.0",
+            "manifest_path": "/r/anon-rpc-specifier/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "shared#1",
+            "name": "shared",
+            "version": "1.0.0",
+            "manifest_path": "/r/shared/Cargo.toml",
+            "license": "MIT OR Apache-2.0"
+          },
+          {
+            "id": "deep#1",
+            "name": "deep",
+            "version": "1.0.0",
+            "manifest_path": "/r/deep/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "tested#1",
+            "name": "tested",
+            "version": "1.0.0",
+            "manifest_path": "/r/tested/Cargo.toml",
+            "license": "MIT",
+            "source": "registry+https://github.com/rust-lang/crates.io-index"
+          },
+          {
+            "id": "built#1",
+            "name": "built",
+            "version": "1.0.0",
+            "manifest_path": "/r/built/Cargo.toml",
+            "license": "MIT"
+          },
+          {
+            "id": "both#1",
+            "name": "both",
+            "version": "1.0.0",
+            "manifest_path": "/r/both/Cargo.toml",
+            "license": "MIT"
+          }
+        ],
+        "resolve": {
+          "nodes": [
+            {
+              "id": "anon-rpc-c-abi#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "tested#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "built#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "build",
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-node#1",
+              "deps": [
+                {
+                  "pkg": "shared#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                },
+                {
+                  "pkg": "both#1",
+                  "dep_kinds": [
+                    {
+                      "kind": "dev",
+                      "target": null
+                    },
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "anon-rpc-specifier#1",
+              "deps": []
+            },
+            {
+              "id": "shared#1",
+              "deps": [
+                {
+                  "pkg": "deep#1",
+                  "dep_kinds": [
+                    {
+                      "kind": null,
+                      "target": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "deep#1",
+              "deps": []
+            },
+            {
+              "id": "tested#1",
+              "deps": []
+            },
+            {
+              "id": "built#1",
+              "deps": []
+            },
+            {
+              "id": "both#1",
+              "deps": []
+            }
+          ]
+        }
+      },
+      "error": "tested comes from registry+https://github.com/rust-lang/crates.io-index, and the root workspace has only first-party crates"
     }
   ]
 }
