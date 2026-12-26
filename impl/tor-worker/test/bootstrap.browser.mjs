@@ -267,7 +267,9 @@ async function main() {
 
   const measured = await measure(page);
   console.log(`chromium directory check: ${JSON.stringify(measured)}`);
+  await browser.close();
   cleanup();
+  process.exit(0);
 }
 
 main().catch((error) => {
