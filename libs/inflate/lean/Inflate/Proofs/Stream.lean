@@ -3,7 +3,13 @@ The zlib and gzip framing against RFC 1950 and RFC 1952, and the decoder's run o
 relates the decoder in each phase (the header, the blocks, the trailer) to the specification's
 member cut at that phase; `HdrM` says, mode by mode, what the specification has left of the header.
 `hdr_step` says each step in the header keeps the relation and lowers the measure, waits for input
-where the specification stops for input, or stops where the specification stops.
+where the specification stops for input, or stops where the specification stops. `trailer_sim`
+does the same for the trailer, `stream_run_spec` for a whole run with both checksums.
+`inflate_fed` says each call of `inflate` on a decoder from `Inflate::new` agrees with the
+specification over the whole stream, whatever the split of the input and the room per call, and
+`decompress_spec` says `decompress` returns what the specification's `decompress` does. The one size
+premise is that the stream fits a slice, at most `isize::MAX` bytes, from which `isize_le` and
+`I.size + 16 ≤ Usize.max` follow.
 -/
 
 import Inflate.Proofs.Fast
@@ -699,9 +705,9 @@ open Inflate.Spec
 
 /-! ## The relation over the whole member -/
 
-theorem invS_ext {I : ByteArray} {ocap : Option Nat} {B : Nat} {Kd : inflate.Inflate}
+theorem invS_ext {I : ByteArray} {ocap : Option Nat} {B : Nat} {E : Nat × Nat} {Kd : inflate.Inflate}
     {T : EStateM.Result Fault St Unit} {C : Nat} {σ : inflate.Inflate} {inp : Slice Std.U8}
-    {out : output.Output} {s : St} (h : InvS I ocap B Kd T C σ inp out s) : Ext s.out (outOf T) := by
+    {out : output.Output} {s : St} (h : InvS I ocap B E Kd T C σ inp out s) : Ext s.out (outOf T) := by
   have hm := h.mode
   unfold ModeInv at hm
   have hA : ∀ n, ∀ (u : Unit), Mono (Aft σ n u) := fun n _ => mono_afterBlock _ _
@@ -819,13 +825,13 @@ def HdrM (I : ByteArray) (ocap : Option Nat) (Tm : TmT) (σ : inflate.Inflate) (
       Tm = (gzCrcK flg (bytesOf L) >>= fun _ => blkK .gzip) (envOf I ocap) s
   | _, _ => False
 
-structure HdrPh (I : ByteArray) (ocap : Option Nat) (B : Nat) (Tm : TmT) (C : Nat)
+structure HdrPh (I : ByteArray) (ocap : Option Nat) (B : Nat) (E : Nat × Nat) (Tm : TmT) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St) : Prop where
   len : inp.length ≤ C
   fits : C ≤ I.size
   rd : Rd I s.bits (C - inp.length) σ.hold σ.bits inp
   b8 : σ.bits.val % 8 = 0
-  out : OutRel ocap B out σ.produced s.out
+  out : OutRel ocap B E out σ.produced s.out
   emp : s.out = ByteArray.empty
   last : σ.last = false
   fixed : σ.fixed = false
@@ -840,7 +846,7 @@ def TrlM (I : ByteArray) (ocap : Option Nat) (w : inflate_decoder.Wrapper) (Tm :
   | .Done => σ.bits.val = 0 ∧ Tm = finK (envOf I ocap) s
   | _ => False
 
-structure TrlPh (I : ByteArray) (ocap : Option Nat) (B : Nat) (w : inflate_decoder.Wrapper) (Tm : TmT)
+structure TrlPh (I : ByteArray) (ocap : Option Nat) (B : Nat) (E : Nat × Nat) (w : inflate_decoder.Wrapper) (Tm : TmT)
     (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St) : Prop where
   len : inp.length ≤ C
   fits : C ≤ I.size
@@ -848,17 +854,17 @@ structure TrlPh (I : ByteArray) (ocap : Option Nat) (B : Nat) (w : inflate_decod
   b8 : σ.bits.val % 8 = 0
   s8 : s.bits % 8 = 0
   bits : σ.bits.val < 32
-  out : OutRel ocap B out σ.produced s.out
+  out : OutRel ocap B E out σ.produced s.out
   m : TrlM I ocap w Tm σ s
 
 /-- The decoder against the spec's member: in the header, the blocks or the trailer. -/
-structure Ph (I : ByteArray) (ocap : Option Nat) (B : Nat) (w : inflate_decoder.Wrapper) (Tm : TmT)
+structure Ph (I : ByteArray) (ocap : Option Nat) (B : Nat) (E : Nat × Nat) (w : inflate_decoder.Wrapper) (Tm : TmT)
     (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (s : St) : Prop where
   wr : σ.wrapper = w
-  hdr : phase σ.mode = 2 → HdrPh I ocap B Tm C σ inp out s
-  blk : phase σ.mode = 1 → ∃ T Kd, InvS I ocap B Kd T C σ inp out s ∧
+  hdr : phase σ.mode = 2 → HdrPh I ocap B E Tm C σ inp out s
+  blk : phase σ.mode = 1 → ∃ T Kd, InvS I ocap B E Kd T C σ inp out s ∧
     Tm = bindR T (fun _ s' => trlK (wOf w) (envOf I ocap) s')
-  trl : phase σ.mode = 0 → TrlPh I ocap B w Tm C σ inp out s
+  trl : phase σ.mode = 0 → TrlPh I ocap B E w Tm C σ inp out s
 
 /-- `F` starts with the bytes of `L`. -/
 def PreOf (L : List Std.U8) (F : ByteArray) : Prop :=
@@ -879,19 +885,19 @@ open Inflate.Spec
 /-! ## The header's steps -/
 
 /-- What one step in the header does to the relation. -/
-def HA (I : ByteArray) (ocap : Option Nat) (B : Nat) (Tm : TmT) (C : Nat)
+def HA (I : ByteArray) (ocap : Option Nat) (B : Nat) (E : Nat × Nat) (Tm : TmT) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output)
     (r : core.result.Result inflate.Step Error) (σ' : inflate.Inflate) (inp' : Slice Std.U8) : Prop :=
   σ'.wrapper = σ.wrapper ∧
   match r with
   | .Err e => ∃ s', Tm = .error (errF e) s'
-  | .Ok .Wait => ∃ s', HdrPh I ocap B Tm C σ' inp' out s' ∧ σ'.mode = σ.mode ∧ inp'.length = 0 ∧
+  | .Ok .Wait => ∃ s', HdrPh I ocap B E Tm C σ' inp' out s' ∧ σ'.mode = σ.mode ∧ inp'.length = 0 ∧
       (C = I.size → ∃ s'', Tm = .error .truncated s'')
   | .Ok (.Next m) =>
-      (phase m = 2 ∧ ∃ s', HdrPh I ocap B Tm C { σ' with mode := m } inp' out s' ∧
+      (phase m = 2 ∧ ∃ s', HdrPh I ocap B E Tm C { σ' with mode := m } inp' out s' ∧
         3 * (8 * inp'.length + σ'.bits.val) + hrank m < 3 * (8 * inp.length + σ.bits.val) + hrank σ.mode) ∨
       (m = .Block ∧ σ'.check.val = cksOf σ.wrapper (bytesOf []) ∧ ∃ T s',
-        InvS I ocap B { σ' with mode := .Block } T C { σ' with mode := .Block } inp' out s' ∧
+        InvS I ocap B E { σ' with mode := .Block } T C { σ' with mode := .Block } inp' out s' ∧
         Tm = bindR T (fun _ s'' => trlK (wOf σ.wrapper) (envOf I ocap) s''))
 
 theorem arr2 (a b c d : Nat) : (#[a, b] != #[c, d]) = true ↔ ¬(a = c ∧ b = d) := by
@@ -938,22 +944,22 @@ theorem need_bytes (bits bits' k n : Nat) (h8 : bits % 8 = 0) (hn : n % 8 = 0) (
 theorem gzip_bytes : (ByteArray.empty.push (31 : Nat).toUInt8).push (139 : Nat).toUInt8 =
     bytesOf [31#u8, 139#u8] := rfl
 
-theorem hdrph_wait (I : ByteArray) (ocap : Option Nat) (B : Nat) (Tm : TmT) (C : Nat)
+theorem hdrph_wait (I : ByteArray) (ocap : Option Nat) (B : Nat) (E : Nat × Nat) (Tm : TmT) (C : Nat)
     (σ : inflate.Inflate) (inp inp1 : Slice Std.U8) (out : output.Output) (s : St) (k : Nat)
-    (h1 : Std.U64) (b1 : Std.U32) (h : HdrPh I ocap B Tm C σ inp out s) (hk : k ≤ inp.length)
+    (h1 : Std.U64) (b1 : Std.U32) (h : HdrPh I ocap B E Tm C σ inp out s) (hk : k ≤ inp.length)
     (hil : inp1.length = inp.length - k) (hb : b1.val = σ.bits.val + 8 * k)
     (hrd : Rd I s.bits (C - inp.length + k) h1 b1 inp1)
     (hm : HdrM I ocap Tm { σ with hold := h1, bits := b1 } s) :
-    HdrPh I ocap B Tm C { σ with hold := h1, bits := b1 } inp1 out s :=
+    HdrPh I ocap B E Tm C { σ with hold := h1, bits := b1 } inp1 out s :=
   ⟨by have := h.len; omega, h.fits, rd_shift I _ _ _ k _ _ _ (by have := h.len; omega) hrd,
     by have := h.b8; dsimp only; omega, h.out, h.emp, h.last, h.fixed, hm⟩
 
 set_option maxHeartbeats 1000000 in
 /-- The gzip magic. -/
 theorem gz_header_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
-    (out : output.Output) (s : St) (h : HdrPh I ocap B Tm C σ inp out s) (hm : σ.mode = .Header)
+    (out : output.Output) (s : St) (h : HdrPh I ocap B E Tm C σ inp out s) (hm : σ.mode = .Header)
     (hw : σ.wrapper = .Gzip) :
-    inflate.Inflate.header σ inp ⦃ r => HA I ocap B Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
+    inflate.Inflate.header σ inp ⦃ r => HA I ocap B E Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
   have hM := h.m
   simp only [HdrM, hw, hm] at hM
   obtain ⟨hb16, hck, hT⟩ := hM
@@ -975,7 +981,7 @@ theorem gz_header_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate
     have hz := hbf rfl
     have hb1' : b1.val < 16 := by
       have := hbt.not.mp (by simp); simp at this; exact this
-    refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
+    refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B E Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
       (by simp only [HdrM, hw, hm]; exact ⟨hb1', hck, hT⟩), rfl, hz, fun hC => ?_⟩
     rw [hT, gzipHeader_eq, bind_assoc, ← starveF_empty (envOf I ocap), ← h.emp]
     apply hb2_short I _ _ _ s hsI (by have := hrd1.at_; have := hrd1.fits; omega)
@@ -1040,12 +1046,12 @@ theorem throw_bind' {α β : Type} (f : Fault) (g : α → M β) : ((throw f : M
 theorem adler_nil : Inflate.Spec.adler32 (bytesOf []) = 1 := by decide
 
 /-- The relation at the first block, from the header's end. -/
-theorem to_block (I : ByteArray) (ocap : Option Nat) (B C : Nat) (σ' : inflate.Inflate) (inp' : Slice Std.U8)
+theorem to_block (I : ByteArray) (ocap : Option Nat) (B : Nat) (E : Nat × Nat) (C : Nat) (σ' : inflate.Inflate) (inp' : Slice Std.U8)
     (out : output.Output) (s' : St) (Tm : TmT) (w : Inflate.Spec.Wrapper)
     (hlen : inp'.length ≤ C) (hfits : C ≤ I.size) (hrd : Rd I s'.bits (C - inp'.length) σ'.hold σ'.bits inp')
-    (hb : σ'.bits.val < 8) (hout : OutRel ocap B out σ'.produced s'.out) (hfix : σ'.fixed = false)
+    (hb : σ'.bits.val < 8) (hout : OutRel ocap B E out σ'.produced s'.out) (hfix : σ'.fixed = false)
     (hlast : σ'.last = false) (hT : Tm = blkK w (envOf I ocap) s') :
-    ∃ T s'', InvS I ocap B { σ' with mode := .Block } T C { σ' with mode := .Block } inp' out s'' ∧
+    ∃ T s'', InvS I ocap B E { σ' with mode := .Block } T C { σ' with mode := .Block } inp' out s'' ∧
       Tm = bindR T (fun _ s'' => trlK w (envOf I ocap) s'') := by
   refine ⟨blocks (envOf I ocap) s', s', ⟨hlen, hfits, hrd, by show σ'.bits.val < 32; omega, hout, fun h => by simp [hfix] at h, ?_,
     Or.inl hb, rfl, rfl⟩, ?_⟩
@@ -1069,9 +1075,9 @@ theorem byte2_short {α : Type} (I : ByteArray) (f : Nat → M α)
 set_option maxHeartbeats 2000000 in
 /-- The zlib header. -/
 theorem zl_header_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
-    (out : output.Output) (s : St) (h : HdrPh I ocap B Tm C σ inp out s) (hm : σ.mode = .Header)
+    (out : output.Output) (s : St) (h : HdrPh I ocap B E Tm C σ inp out s) (hm : σ.mode = .Header)
     (hw : σ.wrapper = .Zlib) :
-    inflate.Inflate.header σ inp ⦃ r => HA I ocap B Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
+    inflate.Inflate.header σ inp ⦃ r => HA I ocap B E Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
   have hM := h.m
   simp only [HdrM, hw, hm] at hM
   obtain ⟨hb16, hck1, hck2, hT⟩ := hM
@@ -1094,7 +1100,7 @@ theorem zl_header_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate
     have hz := hbf rfl
     have hb1' : b1.val < 16 := by
       have := hbt.not.mp (by simp); simp at this; exact this
-    refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
+    refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B E Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
       (by simp only [HdrM, hw, hm]; exact ⟨hb1', hck1, hck2, hT⟩), rfl, hz, fun hC => ?_⟩
     rw [hT]
     unfold zlibHeader
@@ -1171,7 +1177,7 @@ theorem zl_header_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate
             refine (WP.spec_ok _).mpr ⟨by rw [hσ2]; exact hw.symm, Or.inr ⟨rfl, ?_, ?_⟩⟩
             · rw [hw]; simp only [cksOf, adler_nil]; rfl
             · rw [hw]
-              apply to_block I ocap B C _ inp1 out { s with bits := s.bits + 8 + 8 } Tm _ (by om) h.fits
+              apply to_block I ocap B E C _ inp1 out { s with bits := s.bits + 8 + 8 } Tm _ (by om) h.fits
                 (rd_shift I _ (C - inp.length) _ k _ _ _ (by om)
                   (by rw [show s.bits + 8 + 8 = s.bits + 16 by omega]; rw [hσ2]; exact hrd2))
                 (by rw [hσ2]; dsimp only; omega) (by rw [hσ2]; exact h.out) (by rw [hσ2]; exact h.fixed)
@@ -1377,9 +1383,9 @@ theorem hck_after (σ σ' : inflate.Inflate) (flg : Nat) (L ib : List Std.U8) (h
 
 set_option maxHeartbeats 1000000 in
 theorem time_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
-    (out : output.Output) (s : St) (h : HdrPh I ocap B Tm C σ inp out s) (hm : σ.mode = .Time)
+    (out : output.Output) (s : St) (h : HdrPh I ocap B E Tm C σ inp out s) (hm : σ.mode = .Time)
     (hw : σ.wrapper = .Gzip) :
-    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
+    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B E Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
   have hM := h.m
   simp only [HdrM, hw, hm] at hM
   obtain ⟨L, flg, hb, hF, hH, hT⟩ := hM
@@ -1404,7 +1410,7 @@ theorem time_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (in
     obtain ⟨hσ1, hz, hb1, hbl, hrd1⟩ := hpost
     obtain ⟨h1, b1, rfl⟩ : ∃ h1 b1, σ1 = { σ with hold := h1, bits := b1 } := ⟨_, _, hσ1⟩
     simp only [uncurry_eta', core.option.Option.map, core.option.Option.map_or, bind_ok]
-    refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
+    refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B E Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
       ?_, rfl, hz, fun hC => ?_⟩
     · simp only [HdrM, hw, hm]
       exact ⟨L, flg, hbl, hF, hH, hT0⟩
@@ -1434,9 +1440,9 @@ theorem time_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (in
 
 set_option maxHeartbeats 1000000 in
 theorem system_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
-    (out : output.Output) (s : St) (h : HdrPh I ocap B Tm C σ inp out s) (hm : σ.mode = .System)
+    (out : output.Output) (s : St) (h : HdrPh I ocap B E Tm C σ inp out s) (hm : σ.mode = .System)
     (hw : σ.wrapper = .Gzip) :
-    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
+    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B E Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
   have hM := h.m
   simp only [HdrM, hw, hm] at hM
   obtain ⟨L, flg, hb, hF, hH, hT⟩ := hM
@@ -1462,7 +1468,7 @@ theorem system_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (
     obtain ⟨hσ1, hz, hb1, hbl, hrd1⟩ := hpost
     obtain ⟨h1, b1, rfl⟩ : ∃ h1 b1, σ1 = { σ with hold := h1, bits := b1 } := ⟨_, _, hσ1⟩
     simp only [uncurry_eta', core.option.Option.map, core.option.Option.map_or, bind_ok]
-    refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
+    refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B E Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
       ?_, rfl, hz, fun hC => ?_⟩
     · simp only [HdrM, hw, hm]
       exact ⟨L, flg, hbl, hF, hH, hT0⟩
@@ -1540,9 +1546,9 @@ theorem hb2_ok {α : Type} (I : ByteArray) (ocap : Option Nat) (L ib : List Std.
 
 set_option maxHeartbeats 1000000 in
 theorem extraLength_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
-    (out : output.Output) (s : St) (h : HdrPh I ocap B Tm C σ inp out s) (hm : σ.mode = .ExtraLength)
+    (out : output.Output) (s : St) (h : HdrPh I ocap B E Tm C σ inp out s) (hm : σ.mode = .ExtraLength)
     (hw : σ.wrapper = .Gzip) :
-    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
+    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B E Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
   have hM := h.m
   simp only [HdrM, hw, hm] at hM
   obtain ⟨L, flg, hb, hb0, hF, hH, hT⟩ := hM
@@ -1579,7 +1585,7 @@ theorem extraLength_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Infla
       simp only [uncurry_eta', core.option.Option.Insts.CoreOpsTry_traitTry.branch, bind_tc_ok, bind_ok,
         core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual,
         core.option.Option.map_or]
-      refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
+      refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B E Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
         ?_, rfl, hz, fun hC => ?_⟩
       · simp only [HdrM, hw, hm]
         exact ⟨L, flg, hbl, fun hh => absurd hE (by rw [hh]; simp), hF, hH, hT0⟩
@@ -1624,9 +1630,9 @@ theorem extraLength_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Infla
 
 set_option maxHeartbeats 2000000 in
 theorem flags_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
-    (out : output.Output) (s : St) (h : HdrPh I ocap B Tm C σ inp out s) (hm : σ.mode = .Flags)
+    (out : output.Output) (s : St) (h : HdrPh I ocap B E Tm C σ inp out s) (hm : σ.mode = .Flags)
     (hw : σ.wrapper = .Gzip) :
-    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
+    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B E Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
   have hM := h.m
   simp only [HdrM, hw, hm] at hM
   obtain ⟨L, hb16, hck, hT⟩ := hM
@@ -1660,7 +1666,7 @@ theorem flags_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (i
     have hb1' : b1.val < 16 := by
       have := hbt.not.mp (by simp); simp at this; exact this
     simp only [uncurry_eta', bind_ok, bind_tc_ok, Bool.false_eq_true, if_false]
-    refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
+    refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B E Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
       (by simp only [HdrM, hw, hm]; exact ⟨L, hb1', hck, hT0⟩), rfl, hz, fun hC => ?_⟩
     rw [hT, ← starveF_empty (envOf I ocap), ← h.emp]
     have := hrd1.at_
@@ -1787,18 +1793,18 @@ theorem bigEndian_eq (n : Nat) :
   unfold bigEndian byte; simp only [forIn_range_rep, bind_pure]
 
 /-- The step in the header: what `header`, `gzip_header` and the dictionary id do. -/
-def HStep (I : ByteArray) (ocap : Option Nat) (B : Nat) (Tm : TmT) (C : Nat)
+def HStep (I : ByteArray) (ocap : Option Nat) (B : Nat) (E : Nat × Nat) (Tm : TmT) (C : Nat)
     (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output)
     (r : (core.result.Result inflate.Step Error) × inflate.Inflate × Slice Std.U8 × output.Output ×
       (output.Output → output.Output)) : Prop :=
-  HA I ocap B Tm C σ inp out r.1 r.2.1 r.2.2.1 ∧ r.2.2.2.1 = out ∧
+  HA I ocap B E Tm C σ inp out r.1 r.2.1 r.2.2.1 ∧ r.2.2.2.1 = out ∧
     r.2.2.2.2 = fun o => { out with bytes := o.bytes }
 
 set_option maxHeartbeats 1000000 in
 theorem dict_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
-    (out : output.Output) (s : St) (h : HdrPh I ocap B Tm C σ inp out s) (hm : σ.mode = .DictionaryId)
+    (out : output.Output) (s : St) (h : HdrPh I ocap B E Tm C σ inp out s) (hm : σ.mode = .DictionaryId)
     (hw : σ.wrapper = .Zlib) :
-    inflate.Inflate.step σ inp out ⦃ r => HStep I ocap B Tm C σ inp out r ⦄ := by
+    inflate.Inflate.step σ inp out ⦃ r => HStep I ocap B E Tm C σ inp out r ⦄ := by
   have hM := h.m
   simp only [HdrM, hw, hm] at hM
   obtain ⟨hb, hc1, hc2, hT⟩ := hM
@@ -1820,7 +1826,7 @@ theorem dict_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (in
     obtain ⟨hz, hb1, hbl, hrd1⟩ := hmt
     dsimp only at hb1 hbl hrd1
     simp only [uncurry_eta', bind_ok, bind_tc_ok]
-    refine (WP.spec_ok _).mpr ⟨⟨rfl, s, hdrph_wait I ocap B Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
+    refine (WP.spec_ok _).mpr ⟨⟨rfl, s, hdrph_wait I ocap B E Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
       ?_, rfl, hz, fun hC => ?_⟩, rfl, rfl⟩
     · simp only [HdrM, hw, hm]; exact ⟨hbl, hc1, hc2, by rw [hT, bigEndian_eq]⟩
     · rw [hT, ← starveF_empty (envOf I ocap), ← h.emp]
@@ -1841,9 +1847,9 @@ theorem dict_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (in
 
 set_option maxHeartbeats 1000000 in
 theorem headerCrc_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
-    (out : output.Output) (s : St) (h : HdrPh I ocap B Tm C σ inp out s) (hm : σ.mode = .HeaderCrc)
+    (out : output.Output) (s : St) (h : HdrPh I ocap B E Tm C σ inp out s) (hm : σ.mode = .HeaderCrc)
     (hw : σ.wrapper = .Gzip) :
-    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
+    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B E Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
   have hM := h.m
   simp only [HdrM, hw, hm] at hM
   obtain ⟨L, flg, hb, hb0, hF, hH, hT⟩ := hM
@@ -1874,7 +1880,7 @@ theorem headerCrc_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate
       have hb1' : b1.val < 16 := by
         have := hbt.not.mp (by simp); simp at this; exact this
       simp only [uncurry_eta', bind_ok, bind_tc_ok, Bool.false_eq_true, if_false]
-      refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
+      refine (WP.spec_ok _).mpr ⟨rfl, s, hdrph_wait I ocap B E Tm C σ inp inp1 out s k h1 b1 h hk hil1 hb1 hrd1
         ?_, rfl, hz, fun hC => ?_⟩
       · simp only [HdrM, hw, hm]
         exact ⟨L, flg, hb1', fun hh => absurd hE (by rw [hh]; simp), hF, hH, hT0⟩
@@ -1909,7 +1915,7 @@ theorem headerCrc_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate
           = False := by simp [P]
         simp only [c1, if_false, pure_bind] at hT
         refine (WP.spec_ok _).mpr ⟨by rw [hσ2], Or.inr ⟨rfl, by rw [hw]; rfl, ?_⟩⟩
-        obtain ⟨T, s'', hI, hTm⟩ := to_block I ocap B C { σ2 with check := 0#u32 } inp1 out
+        obtain ⟨T, s'', hI, hTm⟩ := to_block I ocap B E C { σ2 with check := 0#u32 } inp1 out
           { s with bits := s.bits + 8 + 8 } Tm .gzip (by om) h.fits
           (rd_shift I _ (C - inp.length) _ k _ _ _ (by om)
             (by rw [show s.bits + 8 + 8 = s.bits + 16 by omega]; exact hrd2))
@@ -1926,7 +1932,7 @@ theorem headerCrc_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate
     have hE' : ((flg &&& 2) != 0) = false := by simpa using hE
     rw [if_neg hE, pure_bind] at hT
     refine (WP.spec_ok _).mpr ⟨rfl, Or.inr ⟨rfl, by rw [hw]; rfl, ?_⟩⟩
-    obtain ⟨T, s'', hI, hTm⟩ := to_block I ocap B C { σ with check := 0#u32 } inp out s Tm .gzip h.len h.fits
+    obtain ⟨T, s'', hI, hTm⟩ := to_block I ocap B E C { σ with check := 0#u32 } inp out s Tm .gzip h.len h.fits
       h.rd (by have := hb0 hE'; dsimp only; omega) h.out h.fixed h.last hT
     exact ⟨T, s'', hI, by rw [hTm, hw]; rfl⟩
 
@@ -2100,7 +2106,7 @@ theorem take_get8 (l : List Std.U8) (j k : Nat) (hj : j < k) (hk : k ≤ l.lengt
   rw [getElem!_pos _ j (by simp; omega), List.getElem_take, ← getElem!_pos _ j (by omega)]
 
 theorem tfield_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
-    (out : output.Output) (s : St) (h : HdrPh I ocap B Tm C σ inp out s)
+    (out : output.Output) (s : St) (h : HdrPh I ocap B E Tm C σ inp out s)
     (md md' : inflate.Mode) (F : Std.U16) (fb flg : Nat) (K : ByteArray → M Unit) (L : List Std.U8)
     (hm : σ.mode = md) (hb0 : σ.bits.val = 0) (hF : FlagsOK σ flg) (hH : HCk σ flg L)
     (hFl : ((σ.flags &&& F) != 0#u16) = ((flg &&& fb) != 0))
@@ -2116,7 +2122,7 @@ theorem tfield_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (
       HCk σ' flg L' → σ'.mode = md' → σ'.wrapper = σ.wrapper →
       Tm = (K (bytesOf L') >>= fun _ => blkK .gzip) (envOf I ocap) s' → HdrM I ocap Tm σ' s')
     (hph : phase md' = 2) (hrk : hrank md' < hrank md) (hmax : inp.length + 16 ≤ Usize.max) :
-    σ.text_field inp F md' ⦃ r => HA I ocap B Tm C σ inp out
+    σ.text_field inp F md' ⦃ r => HA I ocap B E Tm C σ inp out
       (.Ok (match r.1 with | some m => .Next m | none => .Wait)) r.2.1 r.2.2 ⦄ := by
   have hrd := h.rd
   have hpos := hrd.at_
@@ -2197,9 +2203,9 @@ theorem tfield_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (
     simp only [hm]; om
 
 theorem name_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
-    (out : output.Output) (s : St) (h : HdrPh I ocap B Tm C σ inp out s) (hm : σ.mode = .Name)
+    (out : output.Output) (s : St) (h : HdrPh I ocap B E Tm C σ inp out s) (hm : σ.mode = .Name)
     (hw : σ.wrapper = .Gzip) (hmax : inp.length + 16 ≤ Usize.max) :
-    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
+    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B E Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
   have hM := h.m
   simp only [HdrM, hw, hm] at hM
   obtain ⟨L, flg, hb0, hF, hH, hon, hoff⟩ := hM
@@ -2221,9 +2227,9 @@ theorem name_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (in
     · rw [hT']; unfold gzCommentK; rw [if_neg (by simp [hc])]
 
 theorem comment_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
-    (out : output.Output) (s : St) (h : HdrPh I ocap B Tm C σ inp out s) (hm : σ.mode = .Comment)
+    (out : output.Output) (s : St) (h : HdrPh I ocap B E Tm C σ inp out s) (hm : σ.mode = .Comment)
     (hw : σ.wrapper = .Gzip) (hmax : inp.length + 16 ≤ Usize.max) :
-    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
+    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B E Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
   have hM := h.m
   simp only [HdrM, hw, hm] at hM
   obtain ⟨L, flg, hb0, hF, hH, hon, hoff⟩ := hM
@@ -2260,9 +2266,9 @@ theorem name_of (I : ByteArray) (ocap : Option Nat) (Tm : TmT) (σ : inflate.Inf
 
 set_option maxHeartbeats 2000000 in
 theorem extra_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
-    (out : output.Output) (s : St) (h : HdrPh I ocap B Tm C σ inp out s) (hm : σ.mode = .Extra)
+    (out : output.Output) (s : St) (h : HdrPh I ocap B E Tm C σ inp out s) (hm : σ.mode = .Extra)
     (hw : σ.wrapper = .Gzip) :
-    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
+    inflate.Inflate.gzip_header σ inp ⦃ r => HA I ocap B E Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
   have hM := h.m
   simp only [HdrM, hw, hm] at hM
   obtain ⟨L, flg, hb0, hF, hH, hT⟩ := hM
@@ -2364,18 +2370,18 @@ open Inflate.Spec
 theorem hstep_of {σ : inflate.Inflate} {inp : Slice Std.U8} {out : output.Output} {Tm : TmT} {C : Nat}
     (f : inflate.Inflate → Slice Std.U8 →
       Result ((core.result.Result inflate.Step Error) × inflate.Inflate × Slice Std.U8))
-    (hf : f σ inp ⦃ r => HA I ocap B Tm C σ inp out r.1 r.2.1 r.2.2 ⦄) :
+    (hf : f σ inp ⦃ r => HA I ocap B E Tm C σ inp out r.1 r.2.1 r.2.2 ⦄) :
     (do
       let (r, self1, input1) ← f σ inp
       ok (r, self1, input1, out, fun (out1 : output.Output) => { out with bytes := out1.bytes }))
-      ⦃ r => HStep I ocap B Tm C σ inp out r ⦄ := by
+      ⦃ r => HStep I ocap B E Tm C σ inp out r ⦄ := by
   apply WP.spec_bind hf
   rintro ⟨r, σ1, inp1⟩ hA
   exact (WP.spec_ok _).mpr ⟨hA, rfl, rfl⟩
 
 theorem hdr_step (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
-    (out : output.Output) (s : St) (h : HdrPh I ocap B Tm C σ inp out s) (hmax : inp.length + 16 ≤ Usize.max) :
-    inflate.Inflate.step σ inp out ⦃ r => HStep I ocap B Tm C σ inp out r ⦄ := by
+    (out : output.Output) (s : St) (h : HdrPh I ocap B E Tm C σ inp out s) (hmax : inp.length + 16 ≤ Usize.max) :
+    inflate.Inflate.step σ inp out ⦃ r => HStep I ocap B E Tm C σ inp out r ⦄ := by
   have hM := h.m
   cases hmd : σ.mode <;> cases hw : σ.wrapper <;> simp only [HdrM, hmd, hw] at hM
   · unfold inflate.Inflate.step; rw [hmd]
@@ -2399,5 +2405,1458 @@ theorem hdr_step (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (in
     exact hstep_of _ (comment_sim I Tm C σ inp out s h hmd hw hmax)
   · unfold inflate.Inflate.step; rw [hmd]
     exact hstep_of _ (headerCrc_sim I Tm C σ inp out s h hmd hw)
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-! ## The trailer -/
+
+/-- What one step in the trailer does to the relation. -/
+def TA (I : ByteArray) (ocap : Option Nat) (B : Nat) (E : Nat × Nat) (w : inflate_decoder.Wrapper) (Tm : TmT) (C : Nat)
+    (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output)
+    (r : core.result.Result inflate.Step Error) (σ' : inflate.Inflate) (inp' : Slice Std.U8) : Prop :=
+  σ'.wrapper = σ.wrapper ∧ σ'.check = σ.check ∧
+  match r with
+  | .Err e => ∃ s', Tm = .error (errF e) s'
+  | .Ok .Wait => ∃ s', TrlPh I ocap B E w Tm C σ' inp' out s' ∧ σ'.mode = σ.mode ∧ inp'.length = 0 ∧
+      (C = I.size → ∃ s'', Tm = .error (starveF (envOf I ocap) s'.out) s'')
+  | .Ok (.Next m) => (m = .Length ∨ m = .Done) ∧
+      ∃ s', TrlPh I ocap B E w Tm C { σ' with mode := m } inp' out s' ∧
+        (m = .Length → σ.mode = .Check ∧ 8 * inp'.length + σ'.bits.val < 8 * inp.length + σ.bits.val)
+
+theorem swap_le (I : ByteArray) (p : Nat) :
+    swapBytes (bitsAt I p 32) = beOf I p 4 0 := by
+  have e : bitsAt I p 32 = bitsAt I p 8 + 256 * bitsAt I (p + 8) 8 + 65536 * bitsAt I (p + 16) 8 +
+      16777216 * bitsAt I (p + 24) 8 := by
+    rw [show (32 : Nat) = 8 + (8 + (8 + 8)) from rfl, bitsAt_add, bitsAt_add, bitsAt_add,
+      show p + 8 + 8 = p + 16 by omega, show p + 16 + 8 = p + 24 by omega]
+    norm_num; ring
+  simp only [beOf, swapBytes]
+  rw [e, show p + 8 + 8 = p + 16 by omega, show p + 16 + 8 = p + 24 by omega]
+  have h0 := bitsAt_lt I p 8
+  have h1 := bitsAt_lt I (p + 8) 8
+  have h2 := bitsAt_lt I (p + 16) 8
+  have h3 := bitsAt_lt I (p + 24) 8
+  generalize bitsAt I p 8 = a at *
+  generalize bitsAt I (p + 8) 8 = b at *
+  generalize bitsAt I (p + 16) 8 = c at *
+  generalize bitsAt I (p + 24) 8 = d at *
+  norm_num at h0 h1 h2 h3 ⊢
+  have q0 : (a + 256 * b + 65536 * c + 16777216 * d) % 256 = a := by omega
+  have q1 : (a + 256 * b + 65536 * c + 16777216 * d) / 256 % 256 = b := by omega
+  have q2 : (a + 256 * b + 65536 * c + 16777216 * d) / 65536 % 256 = c := by omega
+  have q3 : (a + 256 * b + 65536 * c + 16777216 * d) / 16777216 % 256 = d := by omega
+  rw [q0, q1, q2, q3]; ring
+
+theorem field_ok' {α : Type} (I : ByteArray) (n : Nat) (f : Nat → M α) (s : St)
+    (h : s.bits + n ≤ 8 * I.size) :
+    (field n >>= f) (envOf I ocap) s = f (bitsAt I s.bits n) (envOf I ocap) { s with bits := s.bits + n } :=
+  field_bind_ok I n f s h
+
+set_option maxHeartbeats 2000000 in
+theorem trailer_sim (I : ByteArray) (Tm : TmT) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8)
+    (out : output.Output) (s : St) (w : inflate_decoder.Wrapper)
+    (h : TrlPh I ocap B E w Tm C σ inp out s) (hw : σ.wrapper = w)
+    (hm : σ.mode = .Check ∨ σ.mode = .Length)
+    (hck : σ.mode = .Check → σ.check.val = cksOf σ.wrapper s.out) :
+    inflate.Inflate.trailer σ inp ⦃ r => TA I ocap B E w Tm C σ inp out r.1 r.2.1 r.2.2 ⦄ := by
+  have hrd := h.rd
+  have hpos := hrd.at_
+  have hlenC := h.len
+  have hfits := h.fits
+  have hb := h.bits
+  have h8 := h.b8
+  have hs8 := h.s8
+  have hsI : s.bits ≤ 8 * I.size := by have := hrd.fits; omega
+  have hM := h.m
+  unfold inflate.Inflate.trailer
+  apply WP.spec_bind (take_spec I s.bits (C - inp.length) σ inp 32#u32 (by decide) hrd)
+  rintro ⟨o, σ1, inp1⟩ ⟨k, hk, hinp1, hσ1, hlt1, hge, hmt⟩
+  dsimp only at hk hinp1 hσ1 hlt1 hge hmt
+  obtain ⟨h1, b1, rfl⟩ : ∃ h1 b1, σ1 = { σ with hold := h1, bits := b1 } := ⟨_, _, hσ1⟩
+  have hil1 := inp_len_drop inp inp1 k hinp1
+  have h32 : (32#u32 : Std.U32).val = 32 := rfl
+  cases o with
+  | none =>
+    obtain ⟨hz, hb1, hbl, hrd1⟩ := hmt
+    dsimp only at hb1 hbl hrd1
+    rw [h32] at hbl
+    simp only [uncurry_eta', bind_ok, bind_tc_ok]
+    refine (WP.spec_ok _).mpr ⟨by first | rfl | (dsimp only; rw [hw]) | (dsimp only; exact hw.symm), rfl, s, ⟨by om, hfits, rd_shift I _ _ _ k _ _ _ (by om) hrd1,
+      by om, hs8, hbl, h.out, ?_⟩, rfl, hz, fun hC => ?_⟩
+    · rcases hm with hm | hm <;> simp only [TrlM, hm] at hM ⊢ <;> exact hM
+    · have := hrd1.at_
+      have hshort : 8 * I.size < s.bits + 32 := by omega
+      rcases hm with hm | hm
+      · simp only [TrlM, hm] at hM
+        rw [hM]
+        cases w
+        · simp only [trailerA, wOf, bind_assoc]
+          rw [bind_run, get_run]
+          simp only [bigEndian_eq, bind_assoc]
+          exact be_rep_short I ocap 4 0 s _ hsI (by omega)
+        · simp only [trailerA, wOf, bind_assoc]
+          rw [bind_run, get_run]
+          exact field_bind_short I 32 _ s hsI hshort
+      · simp only [TrlM, hm] at hM
+        rw [hM.2]
+        simp only [lenK, bind_assoc]
+        exact field_bind_short I 32 _ s hsI hshort
+  | some v =>
+    obtain ⟨hv, hb1, hrd1⟩ := hmt
+    dsimp only at hv hb1 hrd1
+    rw [h32] at hv hb1 hrd1
+    have hs4 : s.bits + 32 ≤ 8 * I.size := by have := hrd1.at_; have := hrd1.fits; omega
+    have hb0 : b1.val = 0 := by
+      by_cases hl : σ.bits.val < 32
+      · have := hlt1 (by rw [h32]; exact hl); omega
+      · omega
+    simp only [uncurry_eta', bind_ok, bind_tc_ok]
+    have hTrl : ∀ m' wr, TrlM I ocap w Tm { σ with wrapper := wr, hold := h1, bits := b1, mode := m' }
+        { s with bits := s.bits + 32 } →
+        TrlPh I ocap B E w Tm C { σ with wrapper := wr, hold := h1, bits := b1, mode := m' } inp1 out
+          { s with bits := s.bits + 32 } :=
+      fun m' wr hm' => ⟨by om, hfits, rd_shift I _ _ _ k _ _ _ (by om) hrd1, by om, by dsimp only; omega,
+        by om, h.out, hm'⟩
+    rcases hm with hm | hm
+    · simp only [TrlM, hm] at hM
+      have hc := hck hm
+      rw [hm]
+      cases w with
+      | Zlib =>
+        rw [hw]
+        simp only [core.num.U32.swap_bytes, bind_tc_ok, bind_ok, uncurry_eta']
+        simp only [trailerA, wOf, bind_assoc] at hM
+        rw [bind_run, get_run] at hM
+        dsimp only at hM
+        rw [bigEndian_eq, bind_run, be_rep I ocap 4 0 s hs4] at hM
+        dsimp only at hM
+        have hbe : (BitVec.ofNat UScalarTy.U32.numBits (swapBytes v.val)).toNat = beOf I s.bits 4 0 := by
+          have : swapBytes v.val < 2 ^ 32 := by unfold swapBytes; omega
+          rw [BitVec.toNat_ofNat, show UScalarTy.U32.numBits = 32 from rfl, Nat.mod_eq_of_lt this, hv, swap_le]
+        rw [hw, cksOf] at hc
+        by_cases P : beOf I s.bits 4 0 = adler32 s.out
+        · rw [if_neg (by simp only [bne_iff_ne, ne_eq, not_not]; apply UScalar.eq_of_val_eq; show (BitVec.ofNat _ (swapBytes v.val)).toNat = σ.check.val; rw [hbe, hc, P])]
+          simp only [Wrapper.Insts.CoreCmpPartialEqWrapper.eq, bind_ok, if_true, decide_true]
+          have hP : ((beOf I s.bits 4 0 != adler32 s.out) = true) = False := by simp [P]
+          simp only [hP, if_false, pure_bind] at hM
+          refine (WP.spec_ok _).mpr ?_
+          dsimp only
+          refine ⟨by first | rfl | rw [hw] | exact hw.symm, rfl, Or.inr rfl, _, hTrl .Done _ ?_, fun h => by simp at h⟩
+          simp only [TrlM]; exact ⟨hb0, hM⟩
+        · rw [if_pos (by simp only [bne_iff_ne, ne_eq]; intro e; have := congrArg UScalar.val e; change (BitVec.ofNat _ (swapBytes v.val)).toNat = σ.check.val at this; rw [hbe, hc] at this; exact P this)]
+          have hP : ((beOf I s.bits 4 0 != adler32 s.out) = true) = True := by simp [P]
+          simp only [hP, if_true] at hM
+          refine (WP.spec_ok _).mpr ⟨by first | rfl | (dsimp only; rw [hw]) | (dsimp only; exact hw.symm), rfl, ?_⟩
+          rw [hM, throw_bind_run]; exact ⟨_, rfl⟩
+      | Gzip =>
+        rw [hw]
+        simp only [bind_tc_ok, bind_ok, uncurry_eta']
+        simp only [trailerA, wOf, bind_assoc] at hM
+        rw [bind_run, get_run] at hM
+        try dsimp only at hM
+        rw [field_ok' I 32 _ s hs4] at hM
+        try dsimp only at hM
+        rw [hw, cksOf] at hc
+        by_cases P : bitsAt I s.bits 32 = crc32 s.out
+        · rw [if_neg (by simp only [bne_iff_ne, ne_eq, not_not]; apply UScalar.eq_of_val_eq; rw [hv, hc, P])]
+          simp only [Wrapper.Insts.CoreCmpPartialEqWrapper.eq, bind_ok]
+          rw [if_neg (by simp [Wrapper.read_discriminant])]
+          have hP : ((bitsAt I s.bits 32 != crc32 s.out) = true) = False := by simp [P]
+          simp only [hP, if_false, pure_bind] at hM
+          refine (WP.spec_ok _).mpr ?_
+          dsimp only
+          refine ⟨by first | rfl | rw [hw] | exact hw.symm, rfl, Or.inl rfl, _, hTrl .Length _ ?_, fun _ => ⟨hm, ?_⟩⟩
+          · simp only [TrlM]; exact ⟨trivial, by rw [hM]; rfl⟩
+          · have := hrd1.at_; om
+        · rw [if_pos (by simp only [bne_iff_ne, ne_eq]; intro e; have := congrArg UScalar.val e; rw [hv, hc] at this; exact P this)]
+          have hP : ((bitsAt I s.bits 32 != crc32 s.out) = true) = True := by simp [P]
+          simp only [hP, if_true] at hM
+          refine (WP.spec_ok _).mpr ⟨by first | rfl | (dsimp only; rw [hw]) | (dsimp only; exact hw.symm), rfl, ?_⟩
+          rw [hM, bind_assoc, throw_bind_run]; exact ⟨_, rfl⟩
+    · simp only [TrlM, hm] at hM
+      obtain ⟨hwg, hM⟩ := hM
+      rw [hm]
+      simp only [lenK, bind_assoc] at hM
+      rw [field_ok' I 32 _ s hs4] at hM
+      simp only [lift, bind_tc_ok, bind_ok]
+      have hprod := h.out.prod
+      have hU : (core.convert.num.FromU64U32.from core.num.U32.MAX).val = 2 ^ 32 - 1 := by
+        rw [core.convert.num.FromU64U32.from_val_eq]; rfl
+      have hpm : (σ.produced &&& core.convert.num.FromU64U32.from core.num.U32.MAX).val = s.out.size % 2 ^ 32 := by
+        rw [UScalar.val_and, hU, Nat.and_two_pow_sub_one_eq_mod, hprod]
+      by_cases P : bitsAt I s.bits 32 = s.out.size % 2 ^ 32
+      · rw [if_neg (by simp only [bne_iff_ne, ne_eq, not_not]; apply UScalar.eq_of_val_eq; rw [hpm, core.convert.num.FromU64U32.from_val_eq, hv, P])]
+        have hP : ((bitsAt I s.bits 32 != s.out.size % 2 ^ 32) = true) = False := by
+          simp only [bne_iff_ne, ne_eq, P, not_true_eq_false]
+        simp only [hP, if_false, pure_bind] at hM
+        refine (WP.spec_ok _).mpr ?_
+        dsimp only
+        refine ⟨by first | rfl | rw [hw] | exact hw.symm, rfl, Or.inr rfl, _, hTrl .Done _ ?_, fun h => by simp at h⟩
+        simp only [TrlM]; exact ⟨hb0, hM⟩
+      · rw [if_pos (by simp only [bne_iff_ne, ne_eq]; intro e; have := congrArg UScalar.val e; rw [hpm, core.convert.num.FromU64U32.from_val_eq, hv] at this; exact P (by omega))]
+        have hP : ((bitsAt I s.bits 32 != s.out.size % 2 ^ 32) = true) = True := by
+          simp only [bne_iff_ne, ne_eq, P, not_false_eq_true]
+        simp only [hP, if_true] at hM
+        refine (WP.spec_ok _).mpr ⟨by first | rfl | (dsimp only; rw [hw]) | (dsimp only; exact hw.symm), rfl, ?_⟩
+        rw [hM, throw_bind_run]; exact ⟨_, rfl⟩
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-! ## The checks the run loop keeps -/
+
+theorem ba_ext (a b : ByteArray) (hs : a.size = b.size) (h : ∀ i < a.size, a.get! i = b.get! i) : a = b := by
+  obtain ⟨a⟩ := a
+  obtain ⟨b⟩ := b
+  congr 1
+  apply Array.ext hs
+  intro i h1 h2
+  have := h i h1
+  simp only [ByteArray.get!] at this
+  simpa [getElem!_pos, h1, h2] using this
+
+theorem bytesOf_size (L : List Std.U8) : (bytesOf L).size = L.length := by
+  simp [bytesOf, ByteArray.size]
+
+theorem bytesOf_get (L : List Std.U8) (i : Nat) (h : i < L.length) : ((bytesOf L).get! i).toNat = (L[i]!).val := by
+  have hb := (L[i]!).hBounds
+  rw [getElem!_pos L i h] at hb ⊢
+  simp only [bytesOf, ByteArray.get!]
+  rw [getElem!_pos _ _ (by simpa using h)]
+  simp only [List.getElem_toArray, List.getElem_map, UInt8.toNat_ofNat]
+  exact Nat.mod_eq_of_lt hb
+
+/-- The check's bytes are the output when they are as many. -/
+theorem bytesOf_of_pre (L : List Std.U8) (O F : ByteArray) (hp : PreOf L F) (he : Ext O F)
+    (hl : L.length = O.size) : bytesOf L = O := by
+  apply ba_ext _ _ (by rw [bytesOf_size, hl])
+  intro i hi
+  rw [bytesOf_size] at hi
+  have h1 := hp.2 i hi
+  have h2 := he.2 i (by omega)
+  apply UInt8.toNat_inj.mp
+  rw [bytesOf_get L i hi, h1, h2]
+
+/-- Summing the output from `sm` to `at` extends the check to all the output so far. -/
+theorem chk_sum (σ : inflate.Inflate) (w : inflate_decoder.Wrapper) (hw : σ.wrapper = w) (out : output.Output)
+    (sm : Std.Usize) (p : Std.U64) (O F : ByteArray) (hc : ChkRel w σ B sm.val F)
+    (ho : OutRel ocap B E out p O) (he : Ext O F) (hsm : sm.val ≤ out.at.val) :
+    σ.sum_out out sm ⦃ r => r = { σ with check := r.check } ∧ ChkRel w r B out.at.val F ∧
+      r.check.val = cksOf w O ⦄ := by
+  obtain ⟨L, hcL, hlen, hpre⟩ := hc
+  have hal := ho.al
+  have hab := ho.ab
+  apply WP.spec_mono (sum_out_spec σ L (by rw [hw]; exact hcL) out sm hsm hal)
+  rintro r ⟨hr, hrc⟩
+  have hbl : out.bytes.length = out.bytes.val.length := rfl
+  have hsl : (out.bytes.val.slice sm.val out.at.val).length = out.at.val - sm.val := by
+    rw [List.slice_length]; omega
+  have hlen' : (L ++ out.bytes.val.slice sm.val out.at.val).length = out.at.val + B := by
+    rw [List.length_append, hsl]; omega
+  have hpre' : PreOf (L ++ out.bytes.val.slice sm.val out.at.val) F := by
+    refine ⟨by rw [hlen']; have := he.1; omega, fun i hi => ?_⟩
+    rw [getElem!_pos _ i hi]
+    by_cases hiL : i < L.length
+    · rw [List.getElem_append_left hiL, ← getElem!_pos L i hiL]; exact hpre.2 i hiL
+    · rw [List.getElem_append_right (by omega)]
+      simp only [List.slice]
+      rw [List.getElem_take, List.getElem_drop]
+      have hx := ho.suf (sm.val + (i - L.length)) (by rw [hlen'] at hi; omega) (by omega)
+      rw [getElem!_pos _ _ (by rw [hlen'] at hi; omega)] at hx
+      rw [hx, show sm.val + (i - L.length) + O.size - out.at.val = i by omega]
+      rw [he.2 i (by rw [hlen'] at hi; omega)]
+  have hO : bytesOf (L ++ out.bytes.val.slice sm.val out.at.val) = O :=
+    bytesOf_of_pre _ O F hpre' he (by rw [hlen']; omega)
+  refine ⟨hr, ⟨_, by rw [hrc, hw], hlen', hpre'⟩, by rw [hrc, hO, hw]⟩
+
+/-- In the header the check is reduced, or a CRC-32 of some bytes. -/
+theorem hdr_ck (h : HdrM I ocap Tm σ s) :
+    (σ.wrapper = .Zlib → (unpack σ.check.val).1 < 65521 ∧ (unpack σ.check.val).2 < 65521) ∧
+    (σ.wrapper = .Gzip → ∃ L, σ.check.val = crc32 (bytesOf L)) := by
+  cases hw : σ.wrapper <;> cases hm : σ.mode <;> simp only [HdrM, hw, hm] at h <;>
+    simp only [reduceCtorEq, false_implies, and_true, true_and, forall_const, IsEmpty.forall_iff]
+  · exact ⟨h.2.1, h.2.2.1⟩
+  · exact ⟨h.2.1, h.2.2.1⟩
+  · exact ⟨[], h.2.1⟩
+  · obtain ⟨L, _, hc, _⟩ := h; exact ⟨L, hc⟩
+  all_goals first
+    | (obtain ⟨L, flg, _, _, ⟨hc, _⟩, _⟩ := h; exact hc)
+    | (obtain ⟨L, flg, _, _, _, ⟨hc, _⟩, _⟩ := h; exact hc)
+    | (obtain ⟨L, flg, _, _, ⟨hc, _⟩, _, _⟩ := h; exact hc)
+
+theorem slice_self (l : List Std.U8) (n : Nat) : l.slice n n = [] := by simp [List.slice]
+
+/-- In the header the output is empty, and summing none of it leaves the check. -/
+theorem sum_hdr (σ : inflate.Inflate) (h : HdrM I ocap Tm σ s) (out : output.Output) (fr : Std.Usize)
+    (hf : fr.val = out.at.val) (hb : out.at.val ≤ out.bytes.length) :
+    σ.sum_out out fr ⦃ r => r = σ ⦄ := by
+  obtain ⟨hz, hg⟩ := hdr_ck h
+  cases hw : σ.wrapper with
+  | Zlib => exact sum_out_zlib_nil σ hw (hz hw).1 (hz hw).2 out fr hf hb
+  | Gzip =>
+    obtain ⟨L, hc⟩ := hg hw
+    apply WP.spec_mono (sum_out_spec σ L (by rw [hw]; exact hc) out fr (by omega) hb)
+    rintro r ⟨hr, hrc⟩
+    rw [hf, slice_self, List.append_nil, hw, cksOf, ← hc] at hrc
+    rw [hr, show r.check = σ.check from UScalar.eq_of_val_eq hrc]
+
+theorem mono_over : Mono over := by unfold over; mono
+theorem mono_finK : Mono finK := by
+  unfold finK; apply mono_bind mono_over; intro b; simp only []; repeat mono_step
+theorem mono_bigEndian (n : Nat) : Mono (bigEndian n) := by unfold bigEndian; mono
+theorem mono_trailerA (w : Inflate.Spec.Wrapper) : Mono (trailerA w) := by
+  unfold trailerA; cases w <;> repeat (first | with_reducible exact mono_bigEndian _ | mono_step)
+theorem mono_lenK (O : ByteArray) : Mono (lenK O) := by unfold lenK; mono
+theorem mono_trlK (w : Inflate.Spec.Wrapper) : Mono (trlK w) := by
+  unfold trlK; rw [trailer_eq]
+  exact mono_bind (mono_bind mono_align (fun _ => mono_trailerA w)) (fun _ => mono_finK)
+
+theorem ext_empty (F : ByteArray) : Ext ByteArray.empty F := ⟨by simp, fun i h => by simp at h⟩
+
+theorem ext_bindR (T : EStateM.Result Fault St Unit) (k : M (ByteArray × Nat)) (hk : Mono k) (env : Env) :
+    Ext (outOf T) (outOf (bindR T (fun _ s' => k env s'))) := by
+  cases T with
+  | ok a s' => exact hk env s'
+  | error e s' => exact ext_refl _
+
+/-- The spec's output so far starts the member's output. -/
+theorem ph_ext (h : Ph I ocap B E w Tm C σ inp out s) : Ext s.out (outOf Tm) := by
+  rcases hp : phase σ.mode with _ | _ | _ | n
+  · have ht := (h.trl hp).m
+    unfold TrlM at ht
+    split at ht
+    · rw [ht]; exact mono_bind (mono_trailerA _) (fun _ => mono_finK) _ _
+    · rw [ht.2]; exact mono_bind (mono_lenK _) (fun _ => mono_finK) _ _
+    · rw [ht.2]; exact mono_finK _ _
+    · exact ht.elim
+  · obtain ⟨T, Kd, hi, hT⟩ := h.blk hp
+    rw [hT]; exact ext_trans (invS_ext hi) (ext_bindR T _ (mono_trlK _) _)
+  · rw [(h.hdr hp).emp]; exact ext_empty _
+  · exfalso; revert hp; unfold phase; split <;> simp
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-! ## The run loop: pieces -/
+
+theorem step_trl (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output)
+    (hm : σ.mode = .Check ∨ σ.mode = .Length) :
+    inflate.Inflate.step σ inp out = (do
+      let x ← inflate.Inflate.trailer σ inp
+      ok (x.1, x.2.1, x.2.2, out, fun o => { out with bytes := o.bytes })) := by
+  unfold inflate.Inflate.step
+  rcases hm with hm | hm <;> simp only [hm] <;> rfl
+
+theorem step_done (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (hm : σ.mode = .Done) :
+    inflate.Inflate.step σ inp out =
+      ok (.Ok (.Next .Done), σ, inp, out, fun o => { out with bytes := o.bytes }) := by
+  unfold inflate.Inflate.step
+  simp only [hm]
+
+theorem modeInv_phase (h : ModeInv I ocap T σ s) : phase σ.mode = 1 := by
+  unfold ModeInv at h
+  split at h <;> first | exact h.elim | (rename_i hm; rw [hm]; rfl)
+
+theorem ph_of_hdr (hw : σ.wrapper = w) (hp : phase σ.mode = 2) (h : HdrPh I ocap B E Tm C σ inp out s) :
+    Ph I ocap B E w Tm C σ inp out s :=
+  ⟨hw, fun _ => h, fun h1 => by omega, fun h1 => by omega⟩
+
+theorem ph_of_blk (hw : σ.wrapper = w) (h : InvS I ocap B E Kd T C σ inp out s)
+    (hT : Tm = bindR T (fun _ s' => trlK (wOf w) (envOf I ocap) s')) :
+    Ph I ocap B E w Tm C σ inp out s :=
+  have hp := modeInv_phase h.mode
+  ⟨hw, fun h1 => by omega, fun _ => ⟨T, Kd, h, hT⟩, fun h1 => by omega⟩
+
+theorem ph_of_trl (hw : σ.wrapper = w) (hp : phase σ.mode = 0) (h : TrlPh I ocap B E w Tm C σ inp out s) :
+    Ph I ocap B E w Tm C σ inp out s :=
+  ⟨hw, fun h1 => by omega, fun h1 => by omega, fun _ => h⟩
+
+theorem invS_check (h : InvS I ocap B E Kd T C σ inp out s) (c : Std.U32) :
+    InvS I ocap B E { σ with check := c } T C { σ with check := c } inp out s :=
+  ⟨h.len, h.fits, h.rd, h.bits, h.out, h.fixed, h.mode, h.lo, ⟨rfl, rfl⟩⟩
+
+theorem trlPh_check (h : TrlPh I ocap B E w Tm C σ inp out s) (c : Std.U32) :
+    TrlPh I ocap B E w Tm C { σ with check := c } inp out s :=
+  ⟨h.len, h.fits, h.rd, h.b8, h.s8, h.bits, h.out, h.m⟩
+
+theorem with_mode_self (σ : inflate.Inflate) (m : inflate.Mode) (h : σ.mode = m) : { σ with mode := m } = σ := by
+  cases σ; cases h; rfl
+
+/-- What a pass of the run loop has left: the header, then the blocks, then the trailer, each
+measured as the step theorems measure it. -/
+def inner (I : ByteArray) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) : Nat :=
+  match phase σ.mode with
+  | 2 => 3 * (8 * inp.length + σ.bits.val) + hrank σ.mode
+  | 1 => 3 * (8 * I.size + σ.bits.val - 8 * (C - inp.length)) + 3 * (out.end.val - out.at.val) + rank σ.mode
+  | _ => 8 * inp.length + σ.bits.val
+
+def bigK (I : ByteArray) : Nat := 24 * I.size + 2 ^ 80
+
+def ms (I : ByteArray) (C : Nat) (x : RunTup) : Nat :=
+  phase x.2.1.mode * bigK I + inner I C x.2.1 x.2.2.1 x.2.2.2.1
+
+theorem rank_le (m : inflate.Mode) : rank m ≤ 2 := by unfold rank; split <;> omega
+theorem hrank_le (m : inflate.Mode) : hrank m ≤ 4 := by unfold hrank; split <;> omega
+theorem phase_le (m : inflate.Mode) : phase m ≤ 2 := by unfold phase; split <;> omega
+
+theorem inner_lt (I : ByteArray) (C : Nat) (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output)
+    (h : inp.length ≤ I.size) : inner I C σ inp out < bigK I := by
+  have hb := σ.bits.hBounds
+  have he := out.end.hBounds
+  have h32 : (2 : Nat) ^ UScalarTy.U32.numBits = 2 ^ 32 := rfl
+  have h64 : (2 : Nat) ^ UScalarTy.Usize.numBits ≤ 2 ^ 64 := by
+    rcases System.Platform.numBits_eq with h | h <;> simp [UScalarTy.numBits, h]
+  have := rank_le σ.mode
+  have := hrank_le σ.mode
+  unfold inner bigK
+  split <;> simp only [UScalar.val] at * <;> omega
+
+/-- The block measure is the step theorems' `μ`. -/
+theorem inner_blk (h : InvS I ocap B E Kd T C σ inp out s) : inner I C σ inp out = μ I σ out s := by
+  have hp := modeInv_phase h.mode
+  have hr := h.rd.at_
+  have := h.fits
+  have := h.len
+  unfold inner μ; simp only [hp]; omega
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-! ## The run loop: the invariant and the result -/
+
+/-- The run loop's state against the spec: the relation, the check over the output below
+`summed`, and `summed` at the room's start, or at `at` once the trailer has summed. -/
+structure RunInv (I : ByteArray) (ocap : Option Nat) (B : Nat) (E : Nat × Nat) (w : inflate_decoder.Wrapper)
+    (Tm : TmT) (C : Nat) (x : RunTup) : Prop where
+  bk : ∀ o, x.1 o = o.bytes
+  ph : ∃ s, Ph I ocap B E w Tm C x.2.1 x.2.2.1 x.2.2.2.1 s
+  ck : phase x.2.1.mode ≠ 2 → ChkRel w x.2.1 B x.2.2.2.2.val (outOf Tm)
+  sm1 : (phase x.2.1.mode ≠ 0 ∨ x.2.1.mode = .Check) → x.2.2.2.2.val = E.1
+  sm0 : (phase x.2.1.mode = 0 ∧ x.2.1.mode ≠ .Check) → x.2.2.2.2.val = x.2.2.2.1.at.val
+
+/-- What a run hands back: the stream's end where the spec's member ends, the spec's fault, or a
+wait with the relation kept, for input or for room. -/
+def RunR (I : ByteArray) (ocap : Option Nat) (B : Nat) (E : Nat × Nat) (w : inflate_decoder.Wrapper)
+    (Tm : TmT) (C : Nat) (y : RunRes) : Prop :=
+  BackOK y.2.2.2.2 ∧ y.2.2.2.1.end.val = E.2 ∧ y.2.2.2.1.at.val ≤ E.2 ∧
+  match y.1 with
+  | .Ok .StreamEnd => ∃ s', Tm = finK (envOf I ocap) s' ∧ s'.bits = 8 * (C - y.2.2.1.length) ∧
+      y.2.2.1.length ≤ C ∧ OutRel ocap B E y.2.2.2.1 y.2.1.produced s'.out
+  | .Ok .Pending => ∃ s', Ph I ocap B E w Tm C y.2.1 y.2.2.1 y.2.2.2.1 s' ∧
+      (phase y.2.1.mode ≠ 2 → ChkRel w y.2.1 B y.2.2.2.1.at.val (outOf Tm)) ∧
+      ((y.2.2.1.length = 0 ∧ (C = I.size → ∃ s'', Tm = .error (starveF (envOf I ocap) s'.out) s'')) ∨
+       (y.2.2.2.1.at = y.2.2.2.1.end ∧ ∀ k, ocap = some k → k < s'.out.size → ∃ s'', Tm = .error .outputCap s''))
+  | .Err e => ∃ s', Tm = .error (errF e) s'
+
+theorem ph_out (h : Ph I ocap B E w Tm C σ inp out s) : OutRel ocap B E out σ.produced s.out ∧ inp.length ≤ I.size := by
+  rcases hp : phase σ.mode with _ | _ | _ | n
+  · have h' := h.trl hp; exact ⟨h'.out, by have := h'.len; have := h'.fits; omega⟩
+  · obtain ⟨T, Kd, h', -⟩ := h.blk hp; exact ⟨h'.out, by have := h'.len; have := h'.fits; omega⟩
+  · have h' := h.hdr hp; exact ⟨h'.out, by have := h'.len; have := h'.fits; omega⟩
+  · have := phase_le σ.mode; omega
+
+theorem chk_congr (hc : σ'.check = σ.check) (h : ChkRel w σ B sm F) : ChkRel w σ' B sm F := by
+  obtain ⟨L, h1, h2, h3⟩ := h; exact ⟨L, by rw [hc]; exact h1, h2, h3⟩
+
+theorem trlK_run (w : Inflate.Spec.Wrapper) (env : Env) (s : St) :
+    trlK w env s = (trailerA w >>= fun _ => finK) env { s with bits := (s.bits + 7) / 8 * 8 } := by
+  unfold trlK; rw [trailer_eq, bind_assoc]; rfl
+
+theorem bodyK_next (out : output.Output) (back : output.Output → alloc.vec.Vec Std.U8) (sm : Std.Usize)
+    (o1 : output.Output) (m : inflate.Mode) (σ' : inflate.Inflate) (i' : Slice Std.U8) (o2 : output.Output)
+    (sb : output.Output → output.Output) (hd : m ≠ .Done) :
+    bodyK out back sm o1 (.Ok (.Next m), σ', i', o2, sb) =
+      ok (ControlFlow.cont (fun o => back { o1 with bytes := (sb o).bytes }, { σ' with mode := m }, i', o2, sm)) := by
+  cases m <;> first | exact absurd rfl hd | rfl
+
+theorem back_done (out o1 o2 : output.Output) (back : output.Output → alloc.vec.Vec Std.U8)
+    (sb : output.Output → output.Output) (hb : ∀ o, back o = o.bytes) (hs : BackOK sb) :
+    BackOK (fun out3 => { out with bytes := back { o1 with bytes := (sb { o2 with bytes := out3.bytes }).bytes } }) := by
+  intro o; simp only [hb, hs]
+
+theorem back_wait (out o1 o2 : output.Output) (back : output.Output → alloc.vec.Vec Std.U8)
+    (sb : output.Output → output.Output) (hb : ∀ o, back o = o.bytes) (hs : BackOK sb) :
+    BackOK (fun out3 =>
+          let ⟨ v, _, _, _ ⟩ := { o2 with bytes := out3.bytes }
+          let v1 := back { o1 with bytes := (sb { o2 with bytes := v }).bytes }
+          ({ out with bytes := v1 } : output.Output)) := by
+  intro o; simp only [hb, hs]
+
+theorem back_cont (o1 : output.Output) (back : output.Output → alloc.vec.Vec Std.U8)
+    (sb : output.Output → output.Output) (hb : ∀ o, back o = o.bytes) (hs : BackOK sb) :
+    ∀ o, (fun o => back { o1 with bytes := (sb o).bytes }) o = o.bytes := by
+  intro o; simp only [hb, hs]
+
+theorem chk_nil (w : inflate_decoder.Wrapper) (σ : inflate.Inflate) (F : ByteArray) (sm : Nat)
+    (hc : σ.check.val = cksOf w (bytesOf [])) (h0 : sm + B = 0) : ChkRel w σ B sm F :=
+  ⟨[], hc, by simp; omega, ⟨by simp, fun i hi => by simp at hi⟩⟩
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-! ## The run loop: a pass in the header -/
+
+set_option maxHeartbeats 2000000 in
+theorem hdr_body (I : ByteArray) (w : inflate_decoder.Wrapper) (Tm : TmT) (C : Nat) (out : output.Output)
+    (back : output.Output → alloc.vec.Vec Std.U8) (σ : inflate.Inflate) (inp : Slice Std.U8)
+    (o1 : output.Output) (sm : Std.Usize) (hmax : I.size + 16 ≤ Usize.max)
+    (hx : RunInv I ocap B E w Tm C (back, σ, inp, o1, sm)) (hp : phase σ.mode = 2) :
+    (do let y ← inflate.Inflate.step σ inp o1; bodyK out back sm o1 y) ⦃ c =>
+      Steps (RunInv I ocap B E w Tm C) (ms I C) (fun _ y => RunR I ocap B E w Tm C y) (back, σ, inp, o1, sm) c ⦄ := by
+  obtain ⟨hbk, ⟨s, hph⟩, -, hsm1, -⟩ := hx
+  dsimp only at hbk hph hsm1
+  have hH := hph.hdr hp
+  have hw := hph.wr
+  have ho := hH.out
+  have hab := ho.ab
+  have hsa := ho.sa
+  have hst := ho.st
+  have hemp := hH.emp
+  have hO0 : s.out.size = 0 := by rw [hemp]; rfl
+  have hsm : sm.val = E.1 := hsm1 (Or.inl (by omega))
+  have hat0 : o1.at.val = 0 := by omega
+  have hB0 : B = 0 := by omega
+  have hsmat : sm.val = o1.at.val := by omega
+  have hlen := hH.len
+  have hfits := hH.fits
+  apply WP.spec_bind (hdr_step I Tm C σ inp o1 s hH (by omega))
+  rintro ⟨r, σ', inp', o2, sb⟩ ⟨hA, ho2, hsb⟩
+  dsimp only at hA ho2 hsb
+  subst o2 sb
+  obtain ⟨hw', hA⟩ := hA
+  have hsbk : BackOK (fun o : output.Output => ({ o1 with bytes := o.bytes } : output.Output)) := fun o => rfl
+  have hend : o1.end.val = E.2 ∧ o1.at.val ≤ E.2 := ⟨ho.en, by have := ho.ae; have := ho.en; omega⟩
+  rcases r with ((m | _) | e)
+  · simp only at hA
+    rcases hA with ⟨hpm, s', hH', hlt⟩ | ⟨rfl, hck0, T, s', hI, hT⟩
+    · have hd : m ≠ .Done := by intro h; rw [h] at hpm; simp [phase] at hpm
+      rw [bodyK_next _ _ _ _ _ _ _ _ _ hd]
+      apply (WP.spec_ok _).mpr
+      have hl' := hH'.len
+      refine ⟨⟨back_cont _ _ _ hbk hsbk, ⟨s', ph_of_hdr (by rw [← hw]; exact hw') hpm hH'⟩,
+        fun h => absurd hpm h, fun _ => hsm, fun h => by dsimp only at h; omega⟩, ?_, fun _ h => h⟩
+      unfold ms inner; dsimp only; simp only [hpm, hp]; omega
+    · rw [bodyK_next _ _ _ _ _ _ _ _ _ (by intro h; cases h)]
+      apply (WP.spec_ok _).mpr
+      have hl' := hI.len
+      have hw2 : ({ σ' with mode := .Block } : inflate.Inflate).wrapper = w := by
+        show σ'.wrapper = w; rw [hw', hw]
+      refine ⟨⟨back_cont _ _ _ hbk hsbk, ⟨s', ph_of_blk hw2 hI (by rw [hT, hw])⟩,
+        fun _ => chk_nil w _ _ _ (by show σ'.check.val = _; rw [hck0, hw]) (by show sm.val + B = 0; omega),
+        fun _ => hsm, fun h => by simp [phase] at h⟩, ?_, fun _ h => h⟩
+      have := inner_lt I C ({ σ' with mode := .Block }) inp' o1 (by have := hI.fits; omega)
+      unfold ms; dsimp only; simp only [hp]
+      simp only [phase] at this ⊢; omega
+  · simp only at hA
+    obtain ⟨s', hH', hmd, hz, hC⟩ := hA
+    simp only [bodyK]
+    apply WP.spec_bind (sum_hdr σ' hH'.m o1 sm hsmat hH'.out.al)
+    rintro r rfl
+    apply (WP.spec_ok _).mpr
+    have hp' : phase r.mode = 2 := by rw [hmd]; exact hp
+    refine ⟨back_wait out o1 o1 back _ hbk hsbk, hend.1, hend.2, s', ph_of_hdr (by rw [← hw]; exact hw') hp' hH',
+      fun h => absurd hp' h, Or.inl ⟨hz, fun h => ?_⟩⟩
+    rw [hH'.emp, starveF_empty]; exact hC h
+  · simp only at hA
+    simp only [bodyK]
+    apply (WP.spec_ok _).mpr
+    exact ⟨back_done out o1 o1 back _ hbk hsbk, hend.1, hend.2, hA⟩
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-! ## The run loop: a pass in the blocks -/
+
+theorem bindR_err {α β : Type} (e : Fault) (s : St) (k : α → St → EStateM.Result Fault St β) :
+    bindR (.error e s) k = .error e s := rfl
+
+set_option maxHeartbeats 4000000 in
+theorem blk_body (I : ByteArray) (w : inflate_decoder.Wrapper) (Tm : TmT) (C : Nat) (out : output.Output)
+    (back : output.Output → alloc.vec.Vec Std.U8) (σ : inflate.Inflate) (inp : Slice Std.U8)
+    (o1 : output.Output) (sm : Std.Usize) (hmax : I.size + 16 ≤ Usize.max)
+    (hx : RunInv I ocap B E w Tm C (back, σ, inp, o1, sm)) (hp : phase σ.mode = 1) :
+    (do let y ← inflate.Inflate.step σ inp o1; bodyK out back sm o1 y) ⦃ c =>
+      Steps (RunInv I ocap B E w Tm C) (ms I C) (fun _ y => RunR I ocap B E w Tm C y) (back, σ, inp, o1, sm) c ⦄ := by
+  obtain ⟨hbk, ⟨s, hph⟩, hck, hsm1, -⟩ := hx
+  dsimp only at hbk hph hck hsm1
+  obtain ⟨T, Kd, hI, hT⟩ := hph.blk hp
+  have hw := hph.wr
+  have hck1 := hck (by omega)
+  have hsm : sm.val = E.1 := hsm1 (Or.inl (by omega))
+  have ho := hI.out
+  have hlen := hI.len
+  have hfits := hI.fits
+  have hCk := hI.ck
+  have hend : o1.end.val = E.2 := ho.en
+  apply WP.spec_bind (step_spec I T C σ inp o1 s hI (by omega))
+  rintro ⟨r, σ', inp', o2, sb⟩ ⟨hA, hB, hEO⟩
+  dsimp only at hA hB hEO
+  rcases r with ((m | _) | e)
+  · by_cases hmc : m = .Check
+    · subst hmc
+      simp only [After] at hA
+      obtain ⟨s', hTs, hsI, hrd', hb0, hlen', hout', hck'⟩ := hA
+      rw [bodyK_next _ _ _ _ _ _ _ _ _ (by intro h; cases h)]
+      apply (WP.spec_ok _).mpr
+      have hw' : σ'.wrapper = w := by rw [hck'.2, ← hCk.2, hw]
+      have hc' : σ'.check = σ.check := by rw [hck'.1, ← hCk.1]
+      have hTr : TrlPh I ocap B E w Tm C { σ' with mode := .Check } inp' o2
+          { s' with bits := (s'.bits + 7) / 8 * 8 } := by
+        refine ⟨hlen', hfits, hrd', by show σ'.bits.val % 8 = 0; omega, by dsimp only; omega,
+          by show σ'.bits.val < 32; omega, hout', ?_⟩
+        show Tm = _
+        rw [hT, hTs]; exact trlK_run _ _ _
+      refine ⟨⟨back_cont _ _ _ hbk hB, ⟨_, ph_of_trl hw' rfl hTr⟩, fun _ => chk_congr hc' hck1,
+        fun _ => hsm, fun h => absurd rfl h.2⟩, ?_, fun _ h => h⟩
+      have := inner_lt I C σ inp o1 (by omega)
+      have := inner_lt I C ({ σ' with mode := .Check }) inp' o2 (by omega)
+      unfold ms; dsimp only; simp only [hp]
+      simp only [phase] at this ⊢; omega
+    · have hA' : ∃ s', InvS I ocap B E Kd T C { σ' with mode := m } inp' o2 s' ∧
+          μ I { σ' with mode := m } o2 s' < μ I σ o1 s := by
+        cases m <;> first | exact absurd rfl hmc | exact hA
+      obtain ⟨s', hI', hlt⟩ := hA'
+      have hp' : phase m = 1 := modeInv_phase hI'.mode
+      have hd : m ≠ .Done := by intro h; rw [h] at hp'; simp [phase] at hp'
+      rw [bodyK_next _ _ _ _ _ _ _ _ _ hd]
+      apply (WP.spec_ok _).mpr
+      have hw' : σ'.wrapper = w := by rw [show σ'.wrapper = Kd.wrapper from hI'.ck.2, ← hCk.2, hw]
+      have hc' : σ'.check = σ.check := by rw [show σ'.check = Kd.check from hI'.ck.1, ← hCk.1]
+      refine ⟨⟨back_cont _ _ _ hbk hB, ⟨s', ph_of_blk hw' hI' hT⟩, fun _ => chk_congr hc' hck1,
+        fun _ => hsm, fun h => by dsimp only at h; omega⟩, ?_, fun _ h => h⟩
+      have e1 := inner_blk hI
+      have e2 := inner_blk hI'
+      unfold ms; dsimp only
+      rw [e1, e2]; simp only [hp, hp']; omega
+  · simp only [After] at hA
+    obtain ⟨s', hI', hmd, hcase⟩ := hA
+    simp only [bodyK]
+    have hw' : σ'.wrapper = w := by rw [show σ'.wrapper = Kd.wrapper from hI'.ck.2, ← hCk.2, hw]
+    have hc' : σ'.check = σ.check := by rw [show σ'.check = Kd.check from hI'.ck.1, ← hCk.1]
+    have hph' : Ph I ocap B E w Tm C σ' inp' o2 s' := ph_of_blk hw' hI' hT
+    have ho' := hI'.out
+    apply WP.spec_bind (chk_sum σ' w hw' o2 sm σ'.produced s'.out (outOf Tm) (chk_congr hc' hck1) ho'
+      (ph_ext hph') (by have := ho'.sa; have := ho'.st; omega))
+    rintro r ⟨hr, hcr, -⟩
+    apply (WP.spec_ok _).mpr
+    have hI2 := invS_check hI' r.check
+    rw [← hr] at hI2
+    have hwr : r.wrapper = w := by rw [hr]; exact hw'
+    refine ⟨back_wait out o1 o2 back _ hbk hB, ho'.en, by show o2.at.val ≤ E.2; have := ho'.ae; have := ho'.en; omega,
+      s', ph_of_blk hwr hI2 hT, fun _ => hcr, ?_⟩
+    rcases hcase with ⟨hz, hC⟩ | ⟨hae, hcap⟩
+    · refine Or.inl ⟨hz, fun h => ?_⟩
+      obtain ⟨s'', h''⟩ := hC h
+      exact ⟨s'', by rw [hT, h'', bindR_err]⟩
+    · refine Or.inr ⟨hae, fun k hk hlt => ?_⟩
+      obtain ⟨s'', h''⟩ := hcap k hk hlt
+      exact ⟨s'', by rw [hT, h'', bindR_err]⟩
+  · simp only [After] at hA
+    simp only [bodyK]
+    apply (WP.spec_ok _).mpr
+    obtain ⟨he1, he2⟩ := hEO e rfl
+    dsimp only at he1 he2
+    obtain ⟨s'', h''⟩ := hA
+    exact ⟨back_done out o1 o2 back _ hbk hB, by show o2.end.val = E.2; rw [he1]; exact hend,
+      by show o2.at.val ≤ E.2; omega, s'', by rw [hT, h'', bindR_err]⟩
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-! ## The run loop: a pass in the trailer -/
+
+theorem trl_done_r (h : TrlPh I ocap B E w Tm C σ inp out s) (hm : σ.mode = .Done) :
+    ∃ s', Tm = finK (envOf I ocap) s' ∧ s'.bits = 8 * (C - inp.length) ∧ inp.length ≤ C ∧
+      OutRel ocap B E out σ.produced s'.out := by
+  have hM := h.m
+  simp only [TrlM, hm] at hM
+  have := h.rd.at_
+  exact ⟨s, hM.2, by omega, h.len, h.out⟩
+
+set_option maxHeartbeats 4000000 in
+theorem trl_after (I : ByteArray) (w : inflate_decoder.Wrapper) (Tm : TmT) (C : Nat) (out : output.Output)
+    (back : output.Output → alloc.vec.Vec Std.U8) (σ σ1 : inflate.Inflate) (inp : Slice Std.U8)
+    (o1 : output.Output) (sm sm' : Std.Usize) (s : St)
+    (hbk : ∀ o, back o = o.bytes) (hT : TrlPh I ocap B E w Tm C σ1 inp o1 s) (hw : σ1.wrapper = w)
+    (hm : σ1.mode = .Check ∨ σ1.mode = .Length)
+    (hcks : σ1.mode = .Check → σ1.check.val = cksOf σ1.wrapper s.out)
+    (hck : ChkRel w σ1 B o1.at.val (outOf Tm)) (hsm' : sm'.val = o1.at.val)
+    (hmode : σ1.mode = σ.mode) (hbits : σ1.bits = σ.bits) :
+    (do let y ← inflate.Inflate.step σ1 inp o1; bodyK out back sm' o1 y) ⦃ c =>
+      Steps (RunInv I ocap B E w Tm C) (ms I C) (fun _ y => RunR I ocap B E w Tm C y) (back, σ, inp, o1, sm) c ⦄ := by
+  have hp : phase σ.mode = 0 := by rw [← hmode]; rcases hm with h | h <;> rw [h] <;> rfl
+  have ho := hT.out
+  have hend : o1.end.val = E.2 ∧ o1.at.val ≤ E.2 := ⟨ho.en, by have := ho.ae; have := ho.en; omega⟩
+  have hsbk : BackOK (fun o : output.Output => ({ o1 with bytes := o.bytes } : output.Output)) := fun o => rfl
+  rw [step_trl σ1 inp o1 hm, Std.bind_assoc]
+  apply WP.spec_bind (trailer_sim I Tm C σ1 inp o1 s w hT hw hm hcks)
+  rintro ⟨r, σ', inp'⟩ ⟨hw', hc', hA⟩
+  simp only [bind_ok]
+  dsimp only at hw' hc' hA
+  rcases r with ((m | _) | e)
+  · simp only at hA
+    obtain ⟨hm', s', hT', hlt⟩ := hA
+    have hw2 : ({ σ' with mode := m } : inflate.Inflate).wrapper = w := by show σ'.wrapper = w; rw [hw', hw]
+    rcases hm' with rfl | rfl
+    · rw [bodyK_next _ _ _ _ _ _ _ _ _ (by intro h; cases h)]
+      apply (WP.spec_ok _).mpr
+      obtain ⟨-, hlt⟩ := hlt rfl
+      refine ⟨⟨back_cont _ _ _ hbk hsbk, ⟨s', ph_of_trl hw2 rfl hT'⟩,
+        fun _ => by rw [hsm']; exact chk_congr hc' hck, fun h => by simp [phase] at h,
+        fun _ => hsm'⟩, ?_, fun _ h => h⟩
+      unfold ms inner; dsimp only; rw [hp]; simp only [phase]; rw [← hbits]; omega
+    · simp only [bodyK]
+      apply (WP.spec_ok _).mpr
+      exact ⟨back_done out o1 o1 back _ hbk hsbk, hend.1, hend.2, trl_done_r hT' rfl⟩
+  · simp only at hA
+    obtain ⟨s', hT', hmd, hz, hC⟩ := hA
+    simp only [bodyK]
+    have hph' : Ph I ocap B E w Tm C σ' inp' o1 s' :=
+      ph_of_trl (by rw [hw', hw]) (by rw [hmd, hmode]; exact hp) hT'
+    apply WP.spec_bind (chk_sum σ' w (by rw [hw', hw]) o1 sm' σ'.produced s'.out (outOf Tm)
+      (by rw [hsm']; exact chk_congr hc' hck) hT'.out (ph_ext hph') (by omega))
+    rintro r ⟨hr, hcr, -⟩
+    apply (WP.spec_ok _).mpr
+    have hT2 := trlPh_check hT' r.check
+    rw [← hr] at hT2
+    refine ⟨back_wait out o1 o1 back _ hbk hsbk, hend.1, hend.2, s',
+      ph_of_trl (by rw [hr]; show σ'.wrapper = w; rw [hw', hw])
+        (by rw [hr]; show phase σ'.mode = 0; rw [hmd, hmode]; exact hp) hT2,
+      fun _ => hcr, Or.inl ⟨hz, hC⟩⟩
+  · simp only at hA
+    simp only [bodyK]
+    apply (WP.spec_ok _).mpr
+    exact ⟨back_done out o1 o1 back _ hbk hsbk, hend.1, hend.2, hA⟩
+
+set_option maxHeartbeats 4000000 in
+theorem trl_body (I : ByteArray) (w : inflate_decoder.Wrapper) (Tm : TmT) (C : Nat) (out : output.Output)
+    (back : output.Output → alloc.vec.Vec Std.U8) (σ : inflate.Inflate) (inp : Slice Std.U8)
+    (o1 : output.Output) (sm : Std.Usize)
+    (hx : RunInv I ocap B E w Tm C (back, σ, inp, o1, sm)) :
+    (σ.mode = .Check → (do
+        let σ1 ← inflate.Inflate.sum_out σ o1 sm
+        let y ← inflate.Inflate.step σ1 inp o1
+        bodyK out back o1.at o1 y) ⦃ c =>
+      Steps (RunInv I ocap B E w Tm C) (ms I C) (fun _ y => RunR I ocap B E w Tm C y) (back, σ, inp, o1, sm) c ⦄) ∧
+    ((σ.mode = .Length ∨ σ.mode = .Done) → (do
+        let y ← inflate.Inflate.step σ inp o1
+        bodyK out back sm o1 y) ⦃ c =>
+      Steps (RunInv I ocap B E w Tm C) (ms I C) (fun _ y => RunR I ocap B E w Tm C y) (back, σ, inp, o1, sm) c ⦄) := by
+  obtain ⟨hbk, ⟨s, hph⟩, hck, hsm1, hsm0⟩ := hx
+  dsimp only at hbk hph hck hsm1 hsm0
+  have hw := hph.wr
+  refine ⟨fun hm => ?_, fun hm => ?_⟩
+  · have hp : phase σ.mode = 0 := by rw [hm]; rfl
+    have hT := hph.trl hp
+    have ho := hT.out
+    have hsm : sm.val = E.1 := hsm1 (Or.inr hm)
+    apply WP.spec_bind (chk_sum σ w hw o1 sm σ.produced s.out (outOf Tm) (hck (by omega)) ho (ph_ext hph)
+      (by have := ho.sa; have := ho.st; omega))
+    rintro σ1 ⟨hr, hc1, hcv⟩
+    have hT1 := trlPh_check hT σ1.check
+    rw [← hr] at hT1
+    have hw1 : σ1.wrapper = w := by rw [hr]; exact hw
+    have hm1 : σ1.mode = σ.mode := by rw [hr]
+    exact trl_after I w Tm C out back σ σ1 inp o1 sm o1.at s hbk hT1 hw1 (Or.inl (by rw [hm1, hm]))
+      (fun _ => by rw [hw1]; exact hcv) hc1 rfl hm1 (by rw [hr])
+  · have hp : phase σ.mode = 0 := by rcases hm with h | h <;> rw [h] <;> rfl
+    have hT := hph.trl hp
+    have ho := hT.out
+    rcases hm with hm | hm
+    · have hsm : sm.val = o1.at.val := hsm0 ⟨hp, by rw [hm]; intro h; cases h⟩
+      exact trl_after I w Tm C out back σ σ inp o1 sm sm s hbk hT hw (Or.inr hm)
+        (fun h => by rw [hm] at h; cases h) (by rw [← hsm]; exact hck (by omega)) hsm rfl rfl
+    · rw [step_done σ inp o1 hm, bind_ok]
+      simp only [bodyK]
+      apply (WP.spec_ok _).mpr
+      have hsbk : BackOK (fun o : output.Output => ({ o1 with bytes := o.bytes } : output.Output)) := fun o => rfl
+      rw [with_mode_self σ .Done hm]
+      exact ⟨back_done out o1 o1 back _ hbk hsbk, ho.en,
+        by show o1.at.val ≤ E.2; have := ho.ae; have := ho.en; omega, trl_done_r hT hm⟩
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-! ## The run loop -/
+
+theorem body_check (out : output.Output) (back : output.Output → alloc.vec.Vec Std.U8)
+    (self : inflate.Inflate) (input : Slice Std.U8) (out1 : output.Output) (summed : Std.Usize)
+    (h : self.mode = .Check) :
+    inflate.Inflate.run_loop.body out back self input out1 summed = (do
+      let self1 ← inflate.Inflate.sum_out self out1 summed
+      let x ← inflate.Inflate.step self1 input out1
+      bodyK out back out1.at out1 x) := by
+  rw [body_eq]; split
+  · rfl
+  · rename_i h'; exact absurd h h'
+
+theorem body_ne (out : output.Output) (back : output.Output → alloc.vec.Vec Std.U8)
+    (self : inflate.Inflate) (input : Slice Std.U8) (out1 : output.Output) (summed : Std.Usize)
+    (h : self.mode ≠ .Check) :
+    inflate.Inflate.run_loop.body out back self input out1 summed = (do
+      let x ← inflate.Inflate.step self input out1
+      bodyK out back summed out1 x) := by
+  rw [body_eq]; split
+  · rename_i h'; exact absurd h' h
+  · rfl
+
+theorem phase0 (m : inflate.Mode) (h : phase m = 0) : m = .Check ∨ m = .Length ∨ m = .Done := by
+  cases m <;> simp [phase] at h ⊢
+
+/-- The run loop from a fresh room: it ends where the spec's member ends, or stops with the spec's
+fault, or waits with the relation kept, the input used up or the room full. -/
+theorem stream_run_spec (I : ByteArray) (w : inflate_decoder.Wrapper) (Tm : TmT) (C : Nat)
+    (σ : inflate.Inflate) (inp : Slice Std.U8) (out : output.Output) (summed : Std.Usize) (s : St)
+    (hmax : I.size + 16 ≤ Usize.max) (hph : Ph I ocap B E w Tm C σ inp out s)
+    (hck : phase σ.mode ≠ 2 → ChkRel w σ B summed.val (outOf Tm))
+    (hsm : summed.val = out.at.val) (hst : out.start.val = out.at.val) :
+    inflate.Inflate.run σ inp out summed ⦃ y => RunR I ocap B E w Tm C y ⦄ := by
+  have hE1 : out.start.val = E.1 := (ph_out hph).1.st
+  have hx : RunInv I ocap B E w Tm C ((fun o => let ⟨ v, _, _, _ ⟩ := o; v), σ, inp, out, summed) :=
+    ⟨fun o => rfl, ⟨s, hph⟩, hck, fun _ => by dsimp only; omega, fun _ => hsm⟩
+  unfold inflate.Inflate.run inflate.Inflate.run_loop
+  have hb : (fun (x : RunTup) => match x with
+      | (back1, self1, input1, out2, summed1) => inflate.Inflate.run_loop.body out back1 self1 input1 out2 summed1) =
+      fun x => inflate.Inflate.run_loop.body out x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2 := by
+    funext ⟨a, b, c, d, e⟩; rfl
+  rw [hb]
+  apply loop_run _ (ms I C) (RunInv I ocap B E w Tm C) (fun _ y => RunR I ocap B E w Tm C y) _ _ hx
+  rintro ⟨back, σ1, inp1, o1, sm⟩ hx1
+  dsimp only
+  by_cases hmc : σ1.mode = .Check
+  · rw [body_check _ _ _ _ _ _ hmc]
+    exact (trl_body I w Tm C out back σ1 inp1 o1 sm hx1).1 hmc
+  · rw [body_ne _ _ _ _ _ _ hmc]
+    have := phase_le σ1.mode
+    rcases (show phase σ1.mode = 0 ∨ phase σ1.mode = 1 ∨ phase σ1.mode = 2 by omega) with hp | hp | hp
+    · rcases phase0 _ hp with h | h | h
+      · exact absurd h hmc
+      · exact (trl_body I w Tm C out back σ1 inp1 o1 sm hx1).2 (Or.inl h)
+      · exact (trl_body I w Tm C out back σ1 inp1 o1 sm hx1).2 (Or.inr h)
+    · exact blk_body I w Tm C out back σ1 inp1 o1 sm hmax hx1 hp
+    · exact hdr_body I w Tm C out back σ1 inp1 o1 sm hmax hx1 hp
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-! ## Between calls -/
+
+theorem isize_le : Isize.max + 8192 ≤ (Usize.max : Int) ∧ Isize.max < 2 ^ 63 := by
+  rw [Isize.max_def, Usize.max_def, Isize.numBits_def, Usize.numBits_def]
+  rcases System.Platform.numBits_eq with h | h <;> simp [IScalarTy.numBits, UScalarTy.numBits, h]
+
+theorem rd_move (h : Rd I pos c hold bits inp) (inp' : Slice Std.U8) (hf : c + inp'.length ≤ I.size)
+    (hb : ∀ j < inp'.length, (inp'.val[j]!).val = (I.get! (c + j)).toNat) : Rd I pos c hold bits inp' :=
+  ⟨h.at_, h.held, hf, hb⟩
+
+/-- The relation carries to another room and another slice that holds the same input from the same
+point. -/
+theorem ph_move (h : Ph I ocap B E w Tm C σ inp out s) (B' : Nat) (E' : Nat × Nat) (out' : output.Output)
+    (ho : OutRel ocap B' E' out' σ.produced s.out) (C' : Nat) (inp' : Slice Std.U8)
+    (hc : C - inp.length = C' - inp'.length) (hlen : inp'.length ≤ C') (hfits : C' ≤ I.size)
+    (hb : ∀ j < inp'.length, (inp'.val[j]!).val = (I.get! (C' - inp'.length + j)).toNat) :
+    Ph I ocap B' E' w Tm C' σ inp' out' s := by
+  have hf : C' - inp'.length + inp'.length ≤ I.size := by omega
+  refine ⟨h.wr, fun hp => ?_, fun hp => ?_, fun hp => ?_⟩
+  · have h' := h.hdr hp
+    exact ⟨hlen, hfits, by rw [← hc] at hf hb ⊢; exact rd_move h'.rd inp' hf hb, h'.b8, ho, h'.emp, h'.last,
+      h'.fixed, h'.m⟩
+  · obtain ⟨T, Kd, h', hT⟩ := h.blk hp
+    exact ⟨T, Kd, ⟨hlen, hfits, by rw [← hc] at hf hb ⊢; exact rd_move h'.rd inp' hf hb, h'.bits, ho,
+      h'.fixed, h'.mode, h'.lo, h'.ck⟩, hT⟩
+  · have h' := h.trl hp
+    exact ⟨hlen, hfits, by rw [← hc] at hf hb ⊢; exact rd_move h'.rd inp' hf hb, h'.b8, h'.s8, h'.bits, ho,
+      h'.m⟩
+
+/-- A room of no bytes at the end of `v`. -/
+def mkOut (v : alloc.vec.Vec Std.U8) : output.Output :=
+  { bytes := v, start := alloc.vec.Vec.len v, «at» := alloc.vec.Vec.len v, «end» := alloc.vec.Vec.len v }
+
+def emptyS : Slice Std.U8 := Slice.from [] (by simp)
+
+/-- When the buffer holds the whole output, its bytes below `at` are the output. -/
+theorem out_bytes (h : OutRel ocap 0 E out p O) : bytesOf (out.bytes.val.take out.at.val) = O := by
+  have hab := h.ab
+  have hal := h.al
+  have hal' : out.at.val ≤ out.bytes.val.length := hal
+  apply ba_ext _ _ (by rw [bytesOf_size, List.length_take]; omega)
+  intro i hi
+  rw [bytesOf_size, List.length_take] at hi
+  apply UInt8.toNat_inj.mp
+  rw [bytesOf_get _ i (by rw [List.length_take]; omega)]
+  have := h.suf i (by omega) (by omega)
+  rw [show i + O.size - out.at.val = i by omega] at this
+  rw [← this, getElem!_pos _ i (by rw [List.length_take]; omega), getElem!_pos _ i (by omega),
+    List.getElem_take]
+
+/-- The decoder between calls, `P` bytes of the stream `I` taken, with `v` the output so far: the
+relation for a room of no bytes at `v`'s end, and the check over all of `v` once past the header. -/
+def Live (I : ByteArray) (ocap : Option Nat) (w : inflate_decoder.Wrapper) (Tm : TmT) (σ : inflate.Inflate)
+    (P : Nat) (v : alloc.vec.Vec Std.U8) : Prop :=
+  ∃ s, Ph I ocap 0 (v.length, v.length) w Tm P σ emptyS (mkOut v) s ∧
+    (phase σ.mode ≠ 2 → ChkRel w σ 0 v.length (outOf Tm))
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-! ## One call of `inflate` -/
+
+/-- The slice left holds the stream's bytes up to `C`. -/
+theorem ph_rd (h : Ph I ocap B E w Tm C σ inp out s) :
+    inp.length ≤ C ∧ ∀ j < inp.length, (inp.val[j]!).val = (I.get! (C - inp.length + j)).toNat := by
+  rcases hp : phase σ.mode with _ | _ | _ | n
+  · have h' := h.trl hp; exact ⟨h'.len, h'.rd.bytes⟩
+  · obtain ⟨T, Kd, h', -⟩ := h.blk hp; exact ⟨h'.len, h'.rd.bytes⟩
+  · have h' := h.hdr hp; exact ⟨h'.len, h'.rd.bytes⟩
+  · have := phase_le σ.mode; omega
+
+/-- What a call of `inflate` hands back, against the spec's member `Tm` over the stream `I`, after a
+slice that ends at byte `C` of the stream. -/
+def InfR (I : ByteArray) (ocap : Option Nat) (w : inflate_decoder.Wrapper) (Tm : TmT) (C : Nat)
+    (v : alloc.vec.Vec Std.U8) (room : Std.Usize)
+    (r : core.result.Result Status Error × inflate.Inflate × Slice Std.U8 × alloc.vec.Vec Std.U8) : Prop :=
+  r.2.2.2.length ≤ v.length + room.val ∧
+  match r.1 with
+  | .Ok .StreamEnd => ∃ s', Tm = finK (envOf I ocap) s' ∧ s'.bits = 8 * (C - r.2.2.1.length) ∧
+      r.2.2.1.length ≤ C ∧ s'.out = bytesOf r.2.2.2.val
+  | .Ok .Pending => Live I ocap w Tm r.2.1 (C - r.2.2.1.length) r.2.2.2 ∧ r.2.2.1.length ≤ C ∧
+      (∀ j < r.2.2.1.length, (r.2.2.1.val[j]!).val = (I.get! (C - r.2.2.1.length + j)).toNat) ∧
+      ((r.2.2.1.length = 0 ∧ (C = I.size → ∃ s'', Tm = .error (starveF (envOf I ocap) (bytesOf r.2.2.2.val)) s'')) ∨
+       (r.2.2.2.length = v.length + room.val ∧
+        ∀ k, ocap = some k → k < r.2.2.2.length → ∃ s'', Tm = .error .outputCap s''))
+  | .Err e => ∃ s', Tm = .error (errF e) s'
+
+/-- The output cut at `at` is a room of no bytes for the next call. -/
+theorem outRel_mk (h : OutRel ocap 0 E out p O) (v' : alloc.vec.Vec Std.U8)
+    (hv : v'.val = out.bytes.val.take out.at.val) (hem : (out.end.val : Int) ≤ Isize.max) :
+    OutRel ocap 0 (v'.length, v'.length) (mkOut v') p O ∧ v'.length = out.at.val := by
+  have hal : out.at.val ≤ out.bytes.val.length := h.al
+  have hl : v'.length = out.at.val := by
+    show v'.val.length = _; rw [hv, List.length_take]; omega
+  have hisz := isize_le
+  have hae := h.ae
+  have hpr := h.pr
+  have hab := h.ab
+  have hvl : (alloc.vec.Vec.len v').val = v'.length := rfl
+  refine ⟨⟨le_refl _, le_refl _, by show (alloc.vec.Vec.len v').val ≤ v'.length; omega,
+    by show (alloc.vec.Vec.len v').val + 8192 ≤ Usize.max; omega,
+    by show v'.length + 16 ≤ Usize.max; omega, h.prod, by show _ ≤ (alloc.vec.Vec.len v').val; have := h.win; omega,
+    by show O.size + ((alloc.vec.Vec.len v').val - (alloc.vec.Vec.len v').val) < 2 ^ 63; omega,
+    fun k hk => by have := h.cp k hk; show O.size + ((alloc.vec.Vec.len v').val - (alloc.vec.Vec.len v').val) ≤ k + 1; omega,
+    fun x hx hx2 => ?_, by show (alloc.vec.Vec.len v').val + 0 = O.size; omega, rfl, rfl⟩, hl⟩
+  change x < (alloc.vec.Vec.len v').val at hx
+  change (alloc.vec.Vec.len v').val ≤ x + O.size at hx2
+  show v'.val[x]!.val = (O.get! (x + O.size - (alloc.vec.Vec.len v').val)).toNat
+  have := h.suf x (by omega) (by omega)
+  rw [hvl, hl, ← this, hv, getElem!_pos _ x (by rw [List.length_take]; omega), getElem!_pos _ x (by omega),
+    List.getElem_take]
+
+set_option maxHeartbeats 4000000 in
+theorem inflate_live (I : ByteArray) (w : inflate_decoder.Wrapper) (Tm : TmT) (σ : inflate.Inflate) (P : Nat)
+    (v : alloc.vec.Vec Std.U8) (hL : Live I ocap w Tm σ P v) (inp : Slice Std.U8) (C : Nat) (room : Std.Usize)
+    (hC : P + inp.length = C) (hCI : C ≤ I.size)
+    (hb : ∀ j < inp.length, (inp.val[j]!).val = (I.get! (P + j)).toNat)
+    (hmax : I.size + 16 ≤ Usize.max) (hres : (v.length : Int) + room.val ≤ Isize.max)
+    (hcp : ∀ k, ocap = some k → σ.produced.val + room.val ≤ k + 1) :
+    inflate.Inflate.inflate σ inp v room ⦃ r => InfR I ocap w Tm C v room r ⦄ := by
+  obtain ⟨s, hph, hck⟩ := hL
+  have ho := (ph_out hph).1
+  have hprod := ho.prod
+  have hab := ho.ab
+  have hat : (mkOut v).at.val = v.length := rfl
+  have hO : s.out.size = v.length := by omega
+  have hisz := isize_le
+  unfold inflate.Inflate.inflate
+  dsimp only
+  apply WP.spec_bind (u64_try_from_spec v.len)
+  rintro r ⟨x, rfl, hx⟩
+  simp only [lift, core.result.Result.unwrap_or, bind_ok]
+  unfold WINDOW_BYTES
+  step as ⟨i, hi⟩
+  case hy => rcases System.Platform.numBits_eq with h | h <;> simp [h]
+  have hvl : v.len.val = v.length := rfl
+  rw [show massert (x ≥ core.cmp.impls.OrdU64.min σ.produced (UScalar.cast UScalarTy.U64 i)) = ok () from
+    (massert_ok _).mpr (by
+      simp only [core.cmp.impls.OrdU64.min, ge_iff_le]
+      split <;> (rename_i hn; simp only [UScalar.lt_equiv, UScalar.le_equiv, not_lt] at hn ⊢; omega)), bind_ok]
+  rw [alloc.vec.Vec.reserve_exact, if_pos (by push_cast; exact hres), bind_ok]
+  have hsum : v.length + room.val ≤ Usize.max := by omega
+  step as ⟨i3, hi3⟩
+  have hlm := ho.lm
+  have hsuf := ho.suf
+  have hwin := ho.win
+  have hbl : (mkOut v).bytes = v := rfl
+  have hO' : OutRel ocap 0 (v.length, i3.val) { bytes := v, start := v.len, «at» := v.len, «end» := i3 }
+      σ.produced s.out := by
+    refine ⟨le_refl _, by show v.len.val ≤ i3.val; omega, by show v.len.val ≤ v.length; omega,
+      by show i3.val + 8192 ≤ Usize.max; omega, hlm, hprod, hwin, by show s.out.size + (i3.val - v.len.val) < 2 ^ 63; omega,
+      fun k hk => by have := hcp k hk; show s.out.size + (i3.val - v.len.val) ≤ k + 1; omega,
+      hsuf, by show v.len.val + 0 = s.out.size; omega, rfl, rfl⟩
+  have hph' := ph_move hph 0 (v.length, i3.val) _ hO' C inp
+    (by show P - 0 = C - inp.length; omega) (by omega) hCI
+    (fun j hj => by rw [show C - inp.length + j = P + j by omega]; exact hb j hj)
+  apply WP.spec_bind (stream_run_spec I w Tm C σ inp _ v.len s hmax hph' hck rfl rfl)
+  rintro ⟨res, σ', inp', room', bk⟩ ⟨hBk, hen, hle, hR⟩
+  dsimp only at hBk hen hle hR
+  simp only [uncurry_eta']
+  rw [show massert (room'.at ≤ i3) = ok () from (massert_ok _).mpr (by rw [UScalar.le_equiv]; omega), bind_ok]
+  simp only [alloc.vec.Vec.truncate, bind_ok]
+  apply (WP.spec_ok _).mpr
+  have hbb : (bk room').bytes = room'.bytes := hBk room'
+  generalize hv' : (alloc.vec.Vec.from ((bk room').bytes.val.take room'.at.val) _ : alloc.vec.Vec Std.U8) = v'
+  have hvv : v'.val = room'.bytes.val.take room'.at.val := by rw [← hv', ← hbb]; simp [alloc.vec.Vec.from, alloc.vec.Vec.val]
+  have hem : (room'.end.val : Int) ≤ Isize.max := by omega
+  rcases res with (_ | _) | e
+  · obtain ⟨s', hTm, hbits, hlC, hOR⟩ := hR
+    have hmk := outRel_mk hOR v' hvv hem
+    refine ⟨by show v'.length ≤ _; omega, s', hTm, hbits, hlC, ?_⟩
+    rw [← out_bytes hOR, ← hvv]
+  · obtain ⟨s', hph2, hck2, hcase⟩ := hR
+    have hOR := (ph_out hph2).1
+    have hmk := outRel_mk hOR v' hvv hem
+    have hl2 := (ph_out hph2).2
+    obtain ⟨hlen2, hrb⟩ := ph_rd hph2
+    have hvb : bytesOf v'.val = s'.out := by rw [hvv]; exact out_bytes hOR
+    refine ⟨by show v'.length ≤ _; omega, ⟨s', ph_move hph2 0 _ _ hmk.1 (C - inp'.length) emptyS
+      (by show _ = _ - 0; omega) (by show 0 ≤ _; omega) (by omega) (fun j hj => by
+        simp [emptyS, Slice.length] at hj), fun h => by rw [hmk.2]; exact hck2 h⟩, hlen2, hrb, ?_⟩
+    rcases hcase with ⟨hz, hC⟩ | ⟨hae, hcap⟩
+    · exact Or.inl ⟨hz, by rw [hvb]; exact hC⟩
+    · refine Or.inr ⟨?_, fun k hk hlt => hcap k hk (by rw [← hvb, bytesOf_size]; exact hlt)⟩
+      rw [hmk.2, hae]; omega
+  · exact ⟨by show v'.length ≤ _; rw [show v'.length = (v'.val.length) from rfl, hvv, List.length_take]; omega, hR⟩
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-! ## A fresh decoder -/
+
+/-- The spec's member over the whole stream `I`, from its first bit with no output. -/
+def Tm0 (I : ByteArray) (ocap : Option Nat) (w : inflate_decoder.Wrapper) : TmT :=
+  member (wOf w) (envOf I ocap) { bits := 0, out := ByteArray.empty }
+
+theorem decompress_tm0 (I : ByteArray) (ocap : Option Nat) (w : inflate_decoder.Wrapper) :
+    Inflate.Spec.decompress (wOf w) I ocap =
+      match Tm0 I ocap w with
+      | .ok v _ => .ok v
+      | .error f _ => .error f := rfl
+
+/-- `Inflate::new` meets the relation at the stream's start: no input taken, no output. -/
+theorem new_live (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat) :
+    inflate.Inflate.new w ⦃ σ =>
+      Live I ocap w (Tm0 I ocap w) σ 0 (alloc.vec.Vec.new Std.U8) ∧ σ.produced.val = 0 ⦄ := by
+  unfold inflate.Inflate.new inflate.Counts.Insts.CoreDefaultDefault.default huffman.Pairs.EMPTY
+    huffman.PAIR_MISS
+  simp only [bind_ok]
+  step as ⟨i, hi⟩
+  try simp only [bind_ok]
+  have hv0 : (alloc.vec.Vec.new Std.U8).length = 0 := rfl
+  have hum : 2 ^ 32 - 1 ≤ Usize.max := by
+    rw [Usize.max_def, Usize.numBits_def]
+    rcases System.Platform.numBits_eq with h | h <;> simp [UScalarTy.numBits, h]
+  refine ⟨⟨{ bits := 0, out := ByteArray.empty }, ph_of_hdr rfl rfl ⟨by simp [emptyS, Slice.length], by omega,
+    ⟨rfl, by simp [bitsAt], by simp [emptyS, Slice.length], fun j hj => by simp [emptyS, Slice.length] at hj⟩,
+    rfl, ⟨le_refl _, le_refl _, by simp [mkOut], by simp [mkOut]; omega, by simp [mkOut]; omega, rfl,
+      by simp [mkOut], by simp [mkOut], fun k _ => by simp [mkOut], fun x hx => by simp [mkOut] at hx,
+      rfl, rfl, rfl⟩, rfl, rfl, rfl, ?_⟩, fun h => absurd rfl h⟩, rfl⟩
+  cases w
+  · simp only [HdrM]
+    refine ⟨by decide, by simp [unpack], by simp [unpack], ?_⟩
+    simp only [Tm0, member_eq, hdrOf, wOf]
+  · simp only [HdrM]
+    refine ⟨by decide, by rw [crc_nil]; rfl, ?_⟩
+    simp only [Tm0, member_eq, hdrOf, wOf]
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-! ## `inflate` in pieces -/
+
+/-- A decoder that `Inflate::new` made and calls of `inflate` fed, each with the next bytes of the
+stream `I` after the input the last call left, each call's room within the cap `ocap` would allow,
+each call returning `Pending`. `P` is how much of `I` the decoder has taken, `v` the output. -/
+inductive Fed (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat) :
+    inflate.Inflate → Nat → alloc.vec.Vec Std.U8 → Prop
+  | start (σ : inflate.Inflate) : inflate.Inflate.new w = ok σ → Fed w I ocap σ 0 (alloc.vec.Vec.new Std.U8)
+  | more (σ : inflate.Inflate) (P : Nat) (v : alloc.vec.Vec Std.U8) (inp : Slice Std.U8) (C : Nat)
+      (room : Std.Usize) (σ' : inflate.Inflate) (rest : Slice Std.U8) (v' : alloc.vec.Vec Std.U8) :
+      Fed w I ocap σ P v → P + inp.length = C → C ≤ I.size →
+      (∀ j < inp.length, (inp.val[j]!).val = (I.get! (P + j)).toNat) →
+      (v.length : Int) + room.val ≤ Isize.max →
+      (∀ k, ocap = some k → σ.produced.val + room.val ≤ k + 1) →
+      inflate.Inflate.inflate σ inp v room = ok (.Ok .Pending, σ', rest, v') →
+      Fed w I ocap σ' (C - rest.length) v'
+
+theorem fed_live (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat) (hmax : I.size + 16 ≤ Usize.max)
+    (σ : inflate.Inflate) (P : Nat) (v : alloc.vec.Vec Std.U8) (h : Fed w I ocap σ P v) :
+    Live I ocap w (Tm0 I ocap w) σ P v := by
+  induction h with
+  | start σ hn =>
+    obtain ⟨x, hx, hp⟩ := ok_of_spec (new_live (ocap := ocap) w I)
+    rw [hn] at hx; simp only [Result.ok.injEq] at hx; subst hx; exact hp.1
+  | more σ P v inp C room σ' rest v' _ hC hCI hb hres hcp heq ih =>
+    have hs := inflate_live I w _ σ P v ih inp C room hC hCI hb hmax hres hcp
+    rw [heq] at hs
+    exact ((WP.spec_ok _).mp hs).2.1
+
+theorem over_run (I : ByteArray) (ocap : Option Nat) (s : St) :
+    over (envOf I ocap) s = .ok (match ocap with | some k => decide (k < s.out.size) | none => false) s := by
+  cases ocap <;> rfl
+
+/-- The spec's verdict when the member ends at `s'`: the cap, or the output and the bytes after the
+member. -/
+theorem finK_eq (I : ByteArray) (ocap : Option Nat) (s' : St) :
+    finK (envOf I ocap) s' =
+      if (∃ k, ocap = some k ∧ k < s'.out.size) then .error .outputCap s'
+      else .ok (s'.out, I.size - s'.bits / 8) s' := by
+  unfold finK
+  rw [bind_run, over_run]
+  cases ocap with
+  | none => simp only [reduceCtorEq, false_and, exists_false, if_false, Bool.false_eq_true]; rfl
+  | some k =>
+    by_cases h : k < s'.out.size
+    · simp only [h, decide_true, if_true, Option.some.injEq, exists_eq_left']; rfl
+    · simp only [h, decide_false, Bool.false_eq_true, if_false, Option.some.injEq, exists_eq_left']; rfl
+
+/-- What the caller of `inflate` sees, against the spec over the whole stream `I`, for a call
+given a slice that ends at byte `C` of `I`, the output `v` so far and `room` more bytes of room:
+`StreamEnd` is the spec's output and the bytes after the member, or the cap passed; `Pending`
+with room to spare took the whole slice, and with the whole stream given is the spec's
+`Truncated`, or the cap passed; `Pending` with the whole stream given and the cap passed is the
+spec's `OutputCap`; an error is the spec's. -/
+def Agrees (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat) (C : Nat)
+    (v : alloc.vec.Vec Std.U8) (room : Std.Usize)
+    (r : core.result.Result Status Error × inflate.Inflate × Slice Std.U8 × alloc.vec.Vec Std.U8) : Prop :=
+      r.2.2.2.length ≤ v.length + room.val ∧
+      match r.1 with
+      | .Ok .StreamEnd => Inflate.Spec.decompress (wOf w) I ocap =
+          if (∃ k, ocap = some k ∧ k < r.2.2.2.length) then .error .outputCap
+          else .ok (bytesOf r.2.2.2.val, I.size - C + r.2.2.1.length)
+      | .Ok .Pending =>
+          (r.2.2.2.length < v.length + room.val → r.2.2.1.length = 0 ∧
+            (C = I.size → Inflate.Spec.decompress (wOf w) I ocap =
+              .error (if (∃ k, ocap = some k ∧ k < r.2.2.2.length) then .outputCap else .truncated))) ∧
+          (C = I.size → (∃ k, ocap = some k ∧ k < r.2.2.2.length) →
+            Inflate.Spec.decompress (wOf w) I ocap = .error .outputCap)
+      | .Err e => Inflate.Spec.decompress (wOf w) I ocap = .error (errF e)
+
+/-- One call of `inflate` from any state that meets `Live` agrees with the spec. -/
+theorem inflate_agrees (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat)
+    (hmax : I.size + 16 ≤ Usize.max) (σ : inflate.Inflate) (P : Nat) (v : alloc.vec.Vec Std.U8)
+    (hL : Live I ocap w (Tm0 I ocap w) σ P v) (inp : Slice Std.U8) (C : Nat) (room : Std.Usize)
+    (hC : P + inp.length = C) (hCI : C ≤ I.size)
+    (hb : ∀ j < inp.length, (inp.val[j]!).val = (I.get! (P + j)).toNat)
+    (hres : (v.length : Int) + room.val ≤ Isize.max)
+    (hcp : ∀ k, ocap = some k → σ.produced.val + room.val ≤ k + 1) :
+    inflate.Inflate.inflate σ inp v room ⦃ r => Agrees w I ocap C v room r ⦄ := by
+  apply WP.spec_mono (inflate_live I w _ σ P v hL inp C room hC hCI hb hmax hres hcp)
+  rintro ⟨res, σ', rest, v'⟩ ⟨hlen, hR⟩
+  refine ⟨hlen, ?_⟩
+  dsimp only at hR ⊢
+  rw [decompress_tm0]
+  rcases res with (_ | _) | e
+  · obtain ⟨s', hTm, hbits, hlC, hout⟩ := hR
+    have hsz : s'.out.size = v'.length := by rw [hout, bytesOf_size]
+    rw [hTm, finK_eq]
+    by_cases hk : ∃ k, ocap = some k ∧ k < s'.out.size
+    · rw [if_pos hk, if_pos (by rw [← hsz]; exact hk)]
+    · rw [if_neg hk, if_neg (by rw [← hsz]; exact hk), hout]
+      show Except.ok _ = Except.ok _
+      rw [hbits]; congr 2; omega
+  · have hcase := hR.2.2.2
+    have hsz : (bytesOf v'.val).size = v'.length := by rw [bytesOf_size]
+    have hst : ∀ s'', Tm0 I ocap w = .error (starveF (envOf I ocap) (bytesOf v'.val)) s'' →
+        (match Tm0 I ocap w with
+          | .ok v _ => (.ok v : Except Fault (ByteArray × Nat))
+          | .error f _ => .error f) =
+          .error (if (∃ k, ocap = some k ∧ k < v'.length) then .outputCap else .truncated) := by
+      intro s'' h''
+      rw [h'']
+      simp only [starveF]
+      cases ocap with
+      | none => simp
+      | some c => by_cases hc : c < v'.length <;> simp [hc, hsz]
+    refine ⟨fun hlt => ?_, fun hCe hk => ?_⟩
+    · rcases hcase with ⟨hz, hCs⟩ | ⟨hfull, -⟩
+      · exact ⟨hz, fun hCe => by obtain ⟨s'', h''⟩ := hCs hCe; exact hst s'' h''⟩
+      · omega
+    · rcases hcase with ⟨hz, hCs⟩ | ⟨-, hcap⟩
+      · obtain ⟨s'', h''⟩ := hCs hCe
+        have h3 := hst s'' h''; rw [if_pos hk] at h3; exact h3
+      · obtain ⟨k, hk1, hk2⟩ := hk
+        obtain ⟨s'', h''⟩ := hcap k hk1 hk2
+        rw [h'']
+  · obtain ⟨s', h'⟩ := hR
+    rw [h']
+
+
+/-- One call of `inflate` on a decoder that `Inflate::new` made and earlier calls fed, as its
+caller sees it: whatever the split of the stream `I` into slices and the room given to each call,
+each call agrees with the spec over the whole of `I`, so the calls end where one call over `I`
+does. The room within the cap is the caller's choice; with `ocap = none` there is no cap.
+`I.size ≤ isize::MAX`, as for any slice that holds the stream, gives the bounds the proofs need. -/
+theorem inflate_fed (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat)
+    (hI : (I.size : Int) ≤ Isize.max) (σ : inflate.Inflate) (P : Nat) (v : alloc.vec.Vec Std.U8)
+    (hF : Fed w I ocap σ P v) (inp : Slice Std.U8) (C : Nat) (room : Std.Usize)
+    (hC : P + inp.length = C) (hCI : C ≤ I.size)
+    (hb : ∀ j < inp.length, (inp.val[j]!).val = (I.get! (P + j)).toNat)
+    (hres : (v.length : Int) + room.val ≤ Isize.max)
+    (hcp : ∀ k, ocap = some k → σ.produced.val + room.val ≤ k + 1) :
+    inflate.Inflate.inflate σ inp v room ⦃ r => Agrees w I ocap C v room r ⦄ := by
+  have hmax : I.size + 16 ≤ Usize.max := by have := isize_le; omega
+  exact inflate_agrees w I ocap hmax σ P v (fed_live w I ocap hmax σ P v hF) inp C room hC hCI hb hres hcp
+
+end inflate_decoder
+
+open Aeneas Aeneas.Std Result
+
+namespace inflate_decoder
+open Inflate.Spec
+
+/-! ## `decompress` -/
+
+theorem live_prod (h : Live I ocap w Tm σ P v) : σ.produced.val = v.length := by
+  obtain ⟨s, hph, -⟩ := h
+  have ho := (ph_out hph).1
+  have := ho.prod; have := ho.ab; have : (mkOut v).at.val = v.length := rfl
+  omega
+
+/-- A call of `inflate` whose room would take the buffer past `isize::MAX` bytes panics in
+`reserve_exact`, as Rust's `Vec::reserve_exact` does on a capacity overflow, before it reads a
+byte. -/
+theorem inflate_panic (I : ByteArray) (w : inflate_decoder.Wrapper) (Tm : TmT) (σ : inflate.Inflate) (P : Nat)
+    (v : alloc.vec.Vec Std.U8) (hL : Live I ocap w Tm σ P v) (inp : Slice Std.U8) (room : Std.Usize)
+    (hres : ¬ (v.length : Int) + room.val ≤ Isize.max) :
+    inflate.Inflate.inflate σ inp v room = fail .panic := by
+  have hprod := live_prod hL
+  obtain ⟨r, hr, x, rfl, hx⟩ := ok_of_spec (u64_try_from_spec (alloc.vec.Vec.len v))
+  have hvl : (alloc.vec.Vec.len v).val = v.length := rfl
+  unfold inflate.Inflate.inflate
+  dsimp only
+  rw [hr, bind_ok]
+  simp only [lift, core.result.Result.unwrap_or, bind_ok]
+  unfold WINDOW_BYTES
+  obtain ⟨i, hi, hiv⟩ := ok_of_spec (show (32#usize <<< 10#i32 : Result Std.Usize) ⦃ i => i.val = 32768 ⦄ by
+    step as ⟨i, hi⟩
+    case hy => rcases System.Platform.numBits_eq with h | h <;> simp [h]
+    rw [hi]; simp only [Usize.size, Usize.numBits_def]
+    rcases System.Platform.numBits_eq with h | h <;> simp [UScalarTy.numBits, h])
+  rw [hi, bind_ok]
+  rw [show massert (x ≥ core.cmp.impls.OrdU64.min σ.produced (UScalar.cast UScalarTy.U64 i)) = ok () from
+    (massert_ok _).mpr (by
+      simp only [core.cmp.impls.OrdU64.min, ge_iff_le]
+      split <;> (rename_i hn; simp only [UScalar.lt_equiv, UScalar.le_equiv, not_lt] at hn ⊢; omega)), bind_ok]
+  rw [alloc.vec.Vec.reserve_exact, if_neg (by push_cast; exact hres), bind_fail]
+
+/-- The same for a decoder that `Inflate::new` made and earlier calls fed. -/
+theorem inflate_fed_panic (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat)
+    (hI : (I.size : Int) ≤ Isize.max) (σ : inflate.Inflate) (P : Nat) (v : alloc.vec.Vec Std.U8)
+    (hF : Fed w I ocap σ P v) (inp : Slice Std.U8) (room : Std.Usize)
+    (hres : ¬ (v.length : Int) + room.val ≤ Isize.max) :
+    inflate.Inflate.inflate σ inp v room = fail .panic := by
+  have hmax : I.size + 16 ≤ Usize.max := by have := isize_le; omega
+  exact inflate_panic I w _ σ P v (fed_live w I ocap hmax σ P v hF) inp room hres
+
+/-- What `decompress` returns, against the spec over the stream `I` with the cap `cap`. -/
+def DecR (w : inflate_decoder.Wrapper) (I : ByteArray) (cap : Nat)
+    (y : core.result.Result (alloc.vec.Vec Std.U8 × Slice Std.U8) Error) : Prop :=
+  match y with
+  | .Ok (v, rest) => Inflate.Spec.decompress (wOf w) I (some cap) = .ok (bytesOf v.val, rest.length)
+  | .Err e => Inflate.Spec.decompress (wOf w) I (some cap) = .error (errF e)
+
+abbrev DTup := inflate.Inflate × Slice Std.U8 × alloc.vec.Vec Std.U8
+
+def DInv (w : inflate_decoder.Wrapper) (I : ByteArray) (cap : Nat) (x : DTup) : Prop :=
+  ∃ P, Live I (some cap) w (Tm0 I (some cap) w) x.1 P x.2.2 ∧ P + x.2.1.length = I.size ∧
+    (∀ j < x.2.1.length, (x.2.1.val[j]!).val = (I.get! (P + j)).toNat) ∧ x.2.2.length ≤ cap
+
+theorem grow_spec (cap : Std.Usize) (v : alloc.vec.Vec Std.U8) (hv : v.length ≤ cap.val) :
+    (if alloc.vec.Vec.len v = cap then ok 1#usize
+      else do
+        let i2 ← GROW_MIN_BYTES
+        let grow ← lift (core.cmp.impls.OrdUsize.max (alloc.vec.Vec.len v) i2)
+        let i4 ← cap - alloc.vec.Vec.len v
+        ok (core.cmp.impls.OrdUsize.min i4 grow)) ⦃ room =>
+      1 ≤ room.val ∧ v.length + room.val ≤ cap.val + 1 ∧ (v.length = cap.val → room.val = 1) ⦄ := by
+  have hvl : (alloc.vec.Vec.len v).val = v.length := rfl
+  split
+  · rename_i h
+    apply (WP.spec_ok _).mpr
+    have : v.length = cap.val := by rw [← hvl, h]
+    simp; omega
+  · rename_i h
+    have hne : v.length ≠ cap.val := fun he => h (by apply UScalar.eq_of_val_eq; omega)
+    unfold GROW_MIN_BYTES
+    step as ⟨i2, hi2⟩
+    case hy => rcases System.Platform.numBits_eq with h | h <;> simp [h]
+    simp only [lift, bind_ok]
+    step as ⟨i4, hi4⟩
+    have hm : (core.cmp.impls.OrdUsize.max (alloc.vec.Vec.len v) i2).val ≥ 1 := by
+      simp only [core.cmp.impls.OrdUsize.max]
+      have : i2.val = 4096 := by
+        rw [hi2]; simp only [Usize.size, Usize.numBits_def]
+        rcases System.Platform.numBits_eq with h | h <;> simp [UScalarTy.numBits, h]
+      split <;> (rename_i hn; simp only [UScalar.lt_equiv, not_lt] at hn; omega)
+    simp only [core.cmp.impls.OrdUsize.min]
+    split <;> (rename_i hn; simp only [UScalar.lt_equiv, not_lt] at hn; omega)
+
+theorem from_res_dec (e : Error) :
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (alloc.vec.Vec Std.U8 × Slice Std.U8) (core.convert.FromSame Error) (.Err e) = ok (.Err e) := by
+  simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+    core.convert.FromSame.from]
+
+set_option maxHeartbeats 4000000 in
+theorem dec_body (w : inflate_decoder.Wrapper) (I : ByteArray) (cap : Std.Usize) (hcap : (cap.val : Int) < Isize.max)
+    (hmax : I.size + 16 ≤ Usize.max) (x : DTup) (hx : DInv w I cap.val x) :
+    decompress_loop.body cap x.1 x.2.1 x.2.2 ⦃ c =>
+      Steps (DInv w I cap.val) (fun x => cap.val + 1 - x.2.2.length) (fun _ y => DecR w I cap.val y) x c ⦄ := by
+  obtain ⟨σ, rest, v⟩ := x
+  obtain ⟨P, hL, hP, hb, hvc⟩ := hx
+  dsimp only at hL hP hb hvc ⊢
+  unfold decompress_loop.body
+  apply WP.spec_bind (grow_spec cap v hvc)
+  rintro room ⟨hr1, hr2, hr3⟩
+  have hprod := live_prod hL
+  have hres : (v.length : Int) + room.val ≤ Isize.max := by omega
+  have hcp : ∀ k, some cap.val = some k → σ.produced.val + room.val ≤ k + 1 := by
+    intro k hk; cases hk; omega
+  obtain ⟨r, hr, hA⟩ := ok_of_spec (inflate_agrees w I (some cap.val) hmax σ P v hL rest I.size room hP
+    (le_refl _) hb hres hcp)
+  obtain ⟨r', hr', hI⟩ := ok_of_spec (inflate_live I w _ σ P v hL rest I.size room hP (le_refl _) hb hmax hres hcp)
+  rw [hr] at hr'; simp only [Result.ok.injEq] at hr'; subst hr'
+  rw [hr, bind_ok]
+  obtain ⟨res, σ', rest', v'⟩ := r
+  dsimp only
+  have hvl' : (alloc.vec.Vec.len v').val = v'.length := rfl
+  have hvl : (alloc.vec.Vec.len v).val = v.length := rfl
+  obtain ⟨hlen, hAm⟩ := hA
+  have hIm := hI.2
+  dsimp only at hAm hIm hlen
+  rcases res with (_ | _) | e
+  · dsimp only at hAm hIm
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry_eta']
+    split
+    · rename_i hgt; simp only [GT.gt, UScalar.lt_equiv] at hgt
+      apply (WP.spec_ok _).mpr
+      show Inflate.Spec.decompress _ _ _ = .error (errF .OutputCap)
+      rw [hAm, if_pos ⟨cap.val, rfl, by omega⟩]; rfl
+    · rename_i hgt; simp only [GT.gt, UScalar.lt_equiv, not_lt] at hgt
+      simp only [Status.Insts.CoreCmpPartialEqStatus.eq, bind_ok, decide_true, if_true]
+      apply (WP.spec_ok _).mpr
+      show Inflate.Spec.decompress _ _ _ = _
+      rw [hAm, if_neg (by rintro ⟨k, hk, hlt⟩; cases hk; omega), Nat.sub_self, Nat.zero_add]
+  · dsimp only at hAm hIm
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry_eta']
+    split
+    · rename_i hgt; simp only [GT.gt, UScalar.lt_equiv] at hgt
+      apply (WP.spec_ok _).mpr
+      show Inflate.Spec.decompress _ _ _ = .error (errF .OutputCap)
+      exact hAm.2 rfl ⟨cap.val, rfl, by omega⟩
+    · rename_i hgt; simp only [GT.gt, UScalar.lt_equiv, not_lt] at hgt
+      simp only [Status.Insts.CoreCmpPartialEqStatus.eq, bind_ok]
+      rw [if_neg (by simp [Status.read_discriminant])]
+      have hsum : v.length + room.val ≤ Usize.max := by have := isize_le; omega
+      step as ⟨i3, hi3⟩
+      rw [show massert ((decide (v'.len < i3) || decide (v'.len ≤ cap)) = true) = ok () from
+        (massert_ok _).mpr (by simp only [Bool.or_eq_true, decide_eq_true_eq, UScalar.le_equiv]; right; omega),
+        bind_ok]
+      split
+      · rename_i hlt; rw [UScalar.lt_equiv] at hlt
+        have hz := (hAm.1 (by omega)).1
+        have hT := (hAm.1 (by omega)).2 rfl
+        simp only [core.slice.Slice.is_empty, bind_ok]
+        rw [show massert (decide (rest'.length = 0) = true) = ok () from (massert_ok _).mpr (by simp [hz]), bind_ok]
+        apply (WP.spec_ok _).mpr
+        show Inflate.Spec.decompress _ _ _ = .error (errF .Truncated)
+        rw [hT, if_neg (by rintro ⟨k, hk, hlt⟩; cases hk; omega)]; rfl
+      · rename_i hlt; rw [UScalar.lt_equiv, not_lt] at hlt
+        apply (WP.spec_ok _).mpr
+        have hlC := hIm.2.1
+        refine ⟨⟨I.size - rest'.length, hIm.1, ?_, hIm.2.2.1, ?_⟩, ?_, fun _ h => h⟩
+        · show I.size - rest'.length + rest'.length = I.size; omega
+        · show v'.length ≤ cap.val; omega
+        · show cap.val + 1 - v'.length < cap.val + 1 - v.length; omega
+  · dsimp only at hAm
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry_eta', from_res_dec, bind_ok]
+    apply (WP.spec_ok _).mpr
+    exact hAm
+
+/-- `decompress` from `Inflate::new` returns what the spec's `decompress` does over the same
+bytes with the same cap: the output and the count of bytes after the member, or the same fault
+(`errF` names each `Error` by its fault). `input.length ≤ isize::MAX` holds for every Rust slice.
+`cap_bytes < isize::MAX` keeps each reservation within `isize::MAX` bytes: the output never
+passes `cap_bytes + 1`. With a larger cap, `reserve_exact` panics on a capacity overflow once
+the output nears `isize::MAX` bytes; that panic is the one other outcome. -/
+theorem decompress_spec (w : inflate_decoder.Wrapper) (input : Slice Std.U8) (cap : Std.Usize)
+    (hin : (input.length : Int) ≤ Isize.max) (hcap : (cap.val : Int) < Isize.max) :
+    decompress w input cap ⦃ y => DecR w (bytesOf input.val) cap.val y ⦄ := by
+  have hsz : (bytesOf input.val).size = input.length := bytesOf_size _
+  have hmax : (bytesOf input.val).size + 16 ≤ Usize.max := by rw [hsz]; have := isize_le; omega
+  unfold decompress
+  apply WP.spec_bind (new_live w (bytesOf input.val) (some cap.val))
+  rintro σ0 ⟨hL0, -⟩
+  unfold decompress_loop
+  have hb : (fun (x : DTup) => match x with
+      | (d, r, o) => decompress_loop.body cap d r o) =
+      fun x => decompress_loop.body cap x.1 x.2.1 x.2.2 := by
+    funext ⟨a, b, c⟩; rfl
+  rw [hb]
+  apply loop_run _ (fun x => cap.val + 1 - x.2.2.length) (DInv w (bytesOf input.val) cap.val)
+    (fun _ y => DecR w (bytesOf input.val) cap.val y) _ _
+    ⟨0, hL0, by show 0 + input.length = _; omega, fun j hj => by
+      show _ = ((bytesOf input.val).get! (0 + j)).toNat
+      rw [Nat.zero_add, bytesOf_get _ j hj], by show 0 ≤ cap.val; omega⟩
+  intro x hx
+  exact dec_body w _ cap hcap hmax x hx
 
 end inflate_decoder

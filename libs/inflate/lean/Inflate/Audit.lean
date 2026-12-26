@@ -111,3 +111,12 @@ elab "#audit_axioms" : command => do
 #print axioms inflate_decoder.header_bits_spec
 #print axioms inflate_decoder.tf_spec
 #print axioms inflate_decoder.hdr_step
+#print axioms inflate_decoder.trailer_sim
+#print axioms inflate_decoder.stream_run_spec
+#print axioms inflate_decoder.inflate_live
+#print axioms inflate_decoder.new_live
+#print axioms inflate_decoder.inflate_agrees
+#print axioms inflate_decoder.inflate_fed
+#print axioms inflate_decoder.inflate_panic
+#print axioms inflate_decoder.inflate_fed_panic
+#print axioms inflate_decoder.decompress_spec
