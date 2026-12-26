@@ -1,3 +1,6 @@
+use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use anon_rpc_tor::client::{ATTEMPT_OUTLIVED, Component, Key};
 use anon_rpc_tor::kind::Kind;
 use anon_rpc_tor::sim::{CANARIES, arm};
@@ -274,22 +277,6 @@ fn corrupt_consensus_fails(seed: u64) -> bool {
     matches!(verdict(&outcome), Verdict::Fail(_))
 }
 
-fn worlds_catch() -> bool {
-    LARGE_SEEDS.iter().any(|&seed| large_fails(seed))
-        || TORN_APPEND_SEEDS
-            .iter()
-            .any(|&seed| torn_append_fails(seed))
-        || DEAD_FALLBACK_SEEDS
-            .iter()
-            .any(|&seed| dead_fallbacks_fail(seed))
-        || GUARDS_FLAP_SEEDS
-            .iter()
-            .any(|&seed| guards_flap_fails(seed))
-        || SILENT_EXIT_SEEDS
-            .iter()
-            .any(|&seed| silent_exit_fails(seed))
-}
-
 fn accepts_mutated(outcome: &Outcome, change: &dyn Fn(&mut Outcome)) -> bool {
     let mut copy = Outcome {
         plan: outcome.plan.clone(),
@@ -511,46 +498,6 @@ fn special_worlds_pass() {
     }
 }
 
-fn state_plans_catch() -> Option<&'static u64> {
-    SKEW_SEEDS
-        .iter()
-        .find(|&&seed| skew_fails(seed))
-        .or_else(|| {
-            SLOW_CLOCK_SEEDS
-                .iter()
-                .find(|&&seed| slow_clock_fails(seed))
-        })
-        .or_else(|| {
-            LYING_CLOCK_SEEDS
-                .iter()
-                .find(|&&seed| lying_clock_fails(seed))
-        })
-        .or_else(|| GUARD_AGE_SEEDS.iter().find(|&&seed| guard_age_fails(seed)))
-        .or_else(|| {
-            GUARD_RETRY_SEEDS
-                .iter()
-                .find(|&&seed| guard_retry_fails(seed))
-        })
-        .or_else(|| {
-            CORRUPT_CONSENSUS_SEEDS
-                .iter()
-                .find(|&&seed| corrupt_consensus_fails(seed))
-        })
-        .or_else(|| UPLOAD_SEEDS.iter().find(|&&seed| upload_fails(seed)))
-        .or_else(|| {
-            NONPRIMARY_RETRY_SEEDS
-                .iter()
-                .find(|&&seed| nonprimary_retry_fails(seed))
-        })
-        .or_else(|| UNLISTED_SEEDS.iter().find(|&&seed| unlisted_fails(seed)))
-        .or_else(|| LEGACY_SEEDS.iter().find(|&&seed| legacy_fails(seed)))
-        .or_else(|| {
-            CORRUPT_MD_SEEDS
-                .iter()
-                .find(|&&seed| corrupt_md_fails(seed))
-        })
-}
-
 #[test]
 fn a_clock_days_slow_stops_bootstrap_with_clock_skew() {
     for &seed in SLOW_CLOCK_SEEDS {
@@ -610,94 +557,260 @@ fn committed_client_seeds_hold_replay_and_catch_every_canary() {
         "a burst seed accepts streams of two keys on one circuit"
     );
     the_window_check_catches_an_ignored_cwnd();
-    let mut uncaught = Vec::new();
-    for name in client_canaries() {
-        arm(Some(name));
-        let caught = SEEDS
-            .iter()
-            .find(|&&seed| canary_fails(name, seed))
-            .or_else(|| LARGE_SEEDS.iter().find(|&&seed| large_fails(seed)))
-            .or_else(|| {
-                LARGE_ONION_SEEDS
-                    .iter()
-                    .find(|&&seed| large_onion_fails(seed))
-            })
-            .or_else(|| {
-                DEAD_FALLBACK_SEEDS
-                    .iter()
-                    .find(|&&seed| dead_fallbacks_fail(seed))
-            })
-            .or_else(|| {
-                GUARDS_FLAP_SEEDS
-                    .iter()
-                    .find(|&&seed| guards_flap_fails(seed))
-            })
-            .or_else(|| {
-                SILENT_EXIT_SEEDS
-                    .iter()
-                    .find(|&&seed| silent_exit_fails(seed))
-            })
-            .or_else(|| {
-                TORN_APPEND_SEEDS
-                    .iter()
-                    .find(|&&seed| torn_append_fails(seed))
-            })
-            .or_else(|| CBT_SEEDS.iter().find(|&&seed| cbt_fails(seed)))
-            .or_else(state_plans_catch)
-            .or_else(|| {
-                SLOWER_SEEDS
-                    .iter()
-                    .find(|&&(seed, keys)| slower_fails(seed, keys))
-                    .map(|(seed, _)| seed)
-            })
-            .or_else(|| KILL_SEEDS.iter().find(|&&seed| kill_check(seed).is_err()))
-            .or_else(|| {
-                PREEMPTIVE_SEEDS
-                    .iter()
-                    .find(|&&seed| preemptive_fails(seed))
-            })
-            .or_else(stream_checks_catch);
-        arm(None);
-        match caught {
-            Some(seed) => println!("canary {name}: caught by seed {seed}"),
-            None => uncaught.push(name),
-        }
-    }
+    let names: Vec<&str> = client_canaries().collect();
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    let uncaught: Vec<&str> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| scope.spawn(|| uncaught_canaries(&names, &next)))
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().expect("a canary scan panicked"))
+            .collect()
+    });
     assert!(
         uncaught.is_empty(),
         "no committed seed catches {uncaught:?}"
     );
 }
 
-fn stream_checks_catch() -> Option<&'static u64> {
-    REFUSING_SEEDS
+fn uncaught_canaries<'a>(names: &[&'a str], next: &AtomicUsize) -> Vec<&'a str> {
+    let mut uncaught = Vec::new();
+    while let Some(&name) = names.get(next.fetch_add(1, Ordering::Relaxed)) {
+        arm(Some(name));
+        let caught = catching(name);
+        arm(None);
+        match caught {
+            Some(Catch { world, seed }) => println!("canary {name}: caught by {world} seed {seed}"),
+            None => uncaught.push(name),
+        }
+    }
+    uncaught
+}
+
+struct World {
+    name: &'static str,
+    seeds: &'static [u64],
+    fails: fn(u64) -> bool,
+}
+
+impl World {
+    fn catch(&self) -> Option<Catch> {
+        let seed = self
+            .seeds
+            .iter()
+            .copied()
+            .find(|&seed| (self.fails)(seed))?;
+        Some(Catch {
+            world: self.name,
+            seed,
+        })
+    }
+}
+
+struct Catch {
+    world: &'static str,
+    seed: u64,
+}
+
+const WORLDS: &[World] = &[
+    World {
+        name: "large",
+        seeds: LARGE_SEEDS,
+        fails: large_fails,
+    },
+    World {
+        name: "large-onion",
+        seeds: LARGE_ONION_SEEDS,
+        fails: large_onion_fails,
+    },
+    World {
+        name: "dead-fallbacks",
+        seeds: DEAD_FALLBACK_SEEDS,
+        fails: dead_fallbacks_fail,
+    },
+    World {
+        name: "guards-flap",
+        seeds: GUARDS_FLAP_SEEDS,
+        fails: guards_flap_fails,
+    },
+    World {
+        name: "silent-exit",
+        seeds: SILENT_EXIT_SEEDS,
+        fails: silent_exit_fails,
+    },
+    World {
+        name: "torn-append",
+        seeds: TORN_APPEND_SEEDS,
+        fails: torn_append_fails,
+    },
+    World {
+        name: "cbt",
+        seeds: CBT_SEEDS,
+        fails: cbt_fails,
+    },
+    World {
+        name: "skew",
+        seeds: SKEW_SEEDS,
+        fails: skew_fails,
+    },
+    World {
+        name: "slow-clock",
+        seeds: SLOW_CLOCK_SEEDS,
+        fails: slow_clock_fails,
+    },
+    World {
+        name: "lying-clock",
+        seeds: LYING_CLOCK_SEEDS,
+        fails: lying_clock_fails,
+    },
+    World {
+        name: "guard-age",
+        seeds: GUARD_AGE_SEEDS,
+        fails: guard_age_fails,
+    },
+    World {
+        name: "guard-retry",
+        seeds: GUARD_RETRY_SEEDS,
+        fails: guard_retry_fails,
+    },
+    World {
+        name: "corrupt-consensus",
+        seeds: CORRUPT_CONSENSUS_SEEDS,
+        fails: corrupt_consensus_fails,
+    },
+    World {
+        name: "upload",
+        seeds: UPLOAD_SEEDS,
+        fails: upload_fails,
+    },
+    World {
+        name: "nonprimary-retry",
+        seeds: NONPRIMARY_RETRY_SEEDS,
+        fails: nonprimary_retry_fails,
+    },
+    World {
+        name: "unlisted",
+        seeds: UNLISTED_SEEDS,
+        fails: unlisted_fails,
+    },
+    World {
+        name: "legacy",
+        seeds: LEGACY_SEEDS,
+        fails: legacy_fails,
+    },
+    World {
+        name: "corrupt-md",
+        seeds: CORRUPT_MD_SEEDS,
+        fails: corrupt_md_fails,
+    },
+    World {
+        name: "slower",
+        seeds: SLOWER_WORLD_SEEDS,
+        fails: slower_world_fails,
+    },
+    World {
+        name: "kill",
+        seeds: KILL_SEEDS,
+        fails: |seed| kill_check(seed).is_err(),
+    },
+    World {
+        name: "preemptive",
+        seeds: PREEMPTIVE_SEEDS,
+        fails: preemptive_fails,
+    },
+    World {
+        name: "refusing",
+        seeds: REFUSING_SEEDS,
+        fails: |seed| refusal_check(seed).is_err(),
+    },
+    World {
+        name: "many-keys",
+        seeds: MANY_KEYS_SEEDS,
+        fails: |seed| many_keys_check(seed).is_err(),
+    },
+    World {
+        name: "lost-tunnel",
+        seeds: LOST_TUNNEL_SEEDS,
+        fails: |seed| lost_tunnels_check(seed).is_err(),
+    },
+    World {
+        name: "throttled",
+        seeds: THROTTLED_SEEDS,
+        fails: |seed| throttled_check(seed).is_err(),
+    },
+    World {
+        name: "backlog",
+        seeds: BACKLOG_SEEDS,
+        fails: |seed| backlog_check(seed).is_err(),
+    },
+    World {
+        name: "hang-up",
+        seeds: HANG_UP_SEEDS,
+        fails: |seed| hang_up_check(seed).is_err(),
+    },
+];
+
+const CAUGHT_IN: &[(&str, &str)] = &[
+    ("client-appends-after-torn-tail", "torn-append"),
+    ("client-bad-stored-consensus-blocks", "guard-age"),
+    ("client-cbt-hop-time", "cbt"),
+    ("client-cbt-ignores-history", "cbt"),
+    ("client-cbt-never-resets", "cbt"),
+    ("client-cbt-resets-early", "cbt"),
+    ("client-cbt-unreadable-blocks", "cbt"),
+    ("client-create-failure-spares-guard", "guard-retry"),
+    ("client-exit-refusal-unnamed", "refusing"),
+    ("client-fetch-request-skips-window", "large"),
+    ("client-full-table-refuses-opens", "many-keys"),
+    ("client-guard-retry-without-delay", "guards-flap"),
+    ("client-guards-down-fails-open", "guards-flap"),
+    ("client-guards-never-expire", "guard-age"),
+    ("client-guards-wait-a-minute", "kill"),
+    ("client-ignores-relay-protocols", "legacy"),
+    ("client-keeps-torn-microdescriptor", "torn-append"),
+    ("client-lane-ignores-build", "dead-fallbacks"),
+    ("client-late-circuit-dropped", "cbt"),
+    (
+        "client-nonprimary-retry-at-primary-floor",
+        "nonprimary-retry",
+    ),
+    ("client-preemptive-waits-for-the-look", "preemptive"),
+    ("client-relaunch-without-wait", "cbt"),
+    ("client-skew-blocks-on-one-relay", "lying-clock"),
+    ("client-slow-clock-waits-for-certs", "slow-clock"),
+    ("client-stale-retry-kept", "throttled"),
+    ("client-stream-waits-one-circuit", "silent-exit"),
+    ("client-unconfirmed-guards-expire-early", "guard-age"),
+    ("client-unlisted-guards-never-expire", "unlisted"),
+    ("client-unreached-fallback-spends-attempt", "guards-flap"),
+    ("client-unreached-guard-spends-attempt", "guards-flap"),
+    ("client-unsent-begin-drops-open", "lost-tunnel"),
+];
+
+fn worlds_catch() -> bool {
+    WORLDS.iter().any(|world| world.catch().is_some())
+}
+
+fn catching(name: &str) -> Option<Catch> {
+    let hinted = CAUGHT_IN
         .iter()
-        .find(|&&seed| refusal_check(seed).is_err())
+        .find(|(canary, _)| *canary == name)
+        .and_then(|(_, hint)| WORLDS.iter().find(|world| world.name == *hint))
+        .and_then(World::catch);
+    hinted
         .or_else(|| {
-            MANY_KEYS_SEEDS
+            let seed = SEEDS
                 .iter()
-                .find(|&&seed| many_keys_check(seed).is_err())
+                .copied()
+                .find(|&seed| canary_fails(name, seed))?;
+            Some(Catch {
+                world: "random",
+                seed,
+            })
         })
-        .or_else(|| {
-            LOST_TUNNEL_SEEDS
-                .iter()
-                .find(|&&seed| lost_tunnels_check(seed).is_err())
-        })
-        .or_else(|| {
-            THROTTLED_SEEDS
-                .iter()
-                .find(|&&seed| throttled_check(seed).is_err())
-        })
-        .or_else(|| {
-            BACKLOG_SEEDS
-                .iter()
-                .find(|&&seed| backlog_check(seed).is_err())
-        })
-        .or_else(|| {
-            HANG_UP_SEEDS
-                .iter()
-                .find(|&&seed| hang_up_check(seed).is_err())
-        })
+        .or_else(|| WORLDS.iter().find_map(World::catch))
 }
 
 fn shrink(seed: u64, mut plan: Plan) -> Plan {
@@ -1108,6 +1221,13 @@ const LATE_KEYS: &[u64] = &[4, 8];
 const LATE_SEEDS: &[u64] = &[15];
 
 const SLOWER_SEEDS: &[(u64, u64)] = &[(7, 4), (26, 8)];
+const SLOWER_WORLD_SEEDS: &[u64] = &[7, 26];
+
+fn slower_world_fails(seed: u64) -> bool {
+    SLOWER_SEEDS
+        .iter()
+        .any(|&(paired, keys)| paired == seed && slower_fails(seed, keys))
+}
 
 fn whole_builds_ms(outcome: &Outcome) -> Vec<u64> {
     let mut builds: Vec<u64> = outcome

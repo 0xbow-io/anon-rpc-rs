@@ -36,10 +36,25 @@ repository = "https://github.com/0xbow-io/anon-rpc-rs"
 [workspace.metadata.kani.unstable]
 stubbing = true
 
-# The Tor client parses and verifies the directory in Rust, which an
-# unoptimized build slows.
-[profile.dev.package."*"]
-opt-level = 1
+# The simulators run whole handshakes and connections for each seed, so
+# their tests take minutes without optimization.
+[profile.dev.package]
+aead-ciphers = { opt-level = 1 }
+anon-rpc-tor = { opt-level = 1 }
+anon-rpc-tor-sim = { opt-level = 1 }
+ct-base64 = { opt-level = 1 }
+ecc-25519 = { opt-level = 1 }
+ecc-field = { opt-level = 1 }
+inflate-decoder = { opt-level = 1 }
+keccak-kmac = { opt-level = 1 }
+poll-loop = { opt-level = 1 }
+provisional-aes-gcm = { opt-level = 1 }
+provisional-ed25519 = { opt-level = 1 }
+provisional-x25519 = { opt-level = 1 }
+rsa-verify = { opt-level = 1 }
+sha1-digest = { opt-level = 1 }
+sha2-hmac = { opt-level = 1 }
+zstd-decoder = { opt-level = 1 }
 
 # Whole-program optimization: one LTO pass over every crate. The package
 # rows below set each crate's pass before the merge, and a crate at `z` or

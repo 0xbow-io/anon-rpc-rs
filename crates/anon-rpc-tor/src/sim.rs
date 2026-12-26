@@ -1,9 +1,11 @@
 #![expect(
-    clippy::disallowed_types,
+    clippy::disallowed_methods,
     reason = "the canary switch the simulator flips is the client's one shared state, built only with `sim`"
 )]
 
-use core::sync::atomic::{AtomicUsize, Ordering};
+extern crate std;
+
+use core::cell::Cell;
 
 use crate::kind::Kind;
 
@@ -528,7 +530,9 @@ pub const CANARIES: &[Canary] = &[
     },
 ];
 
-static ARMED: AtomicUsize = AtomicUsize::new(0);
+std::thread_local! {
+    static ARMED: Cell<usize> = const { Cell::new(0) };
+}
 
 pub fn arm(name: Option<&str>) {
     let index = name.map_or(0, |name| {
@@ -536,11 +540,11 @@ pub fn arm(name: Option<&str>) {
         assert!(position.is_some(), "no canary is named {name}");
         position.map_or(0, |position| position + 1)
     });
-    ARMED.store(index, Ordering::SeqCst);
+    ARMED.set(index);
 }
 
 pub fn armed(name: &str) -> bool {
-    let index = ARMED.load(Ordering::SeqCst);
+    let index = ARMED.get();
     index != 0
         && CANARIES
             .get(index - 1)
