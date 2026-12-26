@@ -89,8 +89,8 @@ jobs:
           version: v1.8.6
 
       # Unit and doc tests over local servers; the live Tor tests are
-      # ignored here and run in tor-live.yml.
-      - run: cargo test --workspace --locked
+      # ignored here and run in tor-live.yml. One run reports every failure.
+      - run: cargo test --workspace --locked --no-fail-fast
 
       # The alloy and tower adapters sit in workspaces of their own, because
       # they build on third-party crates and the root workspace has none.
