@@ -117,6 +117,7 @@ elab "#audit_axioms" : command => do
 #print axioms inflate_decoder.new_live
 #print axioms inflate_decoder.inflate_agrees
 #print axioms inflate_decoder.inflate_fed
+#print axioms inflate_decoder.inflate_fed_ok
 #print axioms inflate_decoder.inflate_panic
 #print axioms inflate_decoder.inflate_fed_panic
 #print axioms inflate_decoder.decompress_spec

@@ -6,7 +6,8 @@ member cut at that phase; `HdrM` says, mode by mode, what the specification has 
 where the specification stops for input, or stops where the specification stops. `trailer_sim`
 does the same for the trailer, `stream_run_spec` for a whole run with both checksums.
 `inflate_fed` says each call of `inflate` on a decoder from `Inflate::new` agrees with the
-specification over the whole stream, whatever the split of the input and the room per call, and
+specification over the whole stream, whatever the split of the input, the room per call and the
+bytes the caller drops from the front of its buffer down to the last window, and
 `decompress_spec` says `decompress` returns what the specification's `decompress` does. The one size
 premise is that the stream fits a slice, at most `isize::MAX` bytes, from which `isize_le` and
 `I.size + 16 ≤ Usize.max` follow.
@@ -3326,12 +3327,115 @@ theorem out_bytes (h : OutRel ocap 0 E out p O) : bytesOf (out.bytes.val.take ou
   rw [← this, getElem!_pos _ i (by rw [List.length_take]; omega), getElem!_pos _ i (by omega),
     List.getElem_take]
 
-/-- The decoder between calls, `P` bytes of the stream `I` taken, with `v` the output so far: the
-relation for a room of no bytes at `v`'s end, and the check over all of `v` once past the header. -/
+theorem app_get_l (a b : ByteArray) (i : Nat) (h : i < a.size) : (a ++ b).get! i = a.get! i := by
+  have h' : i < a.data.size := h
+  simp [ByteArray.get!, getElem!_pos (a.data ++ b.data) i (by simp; omega),
+    Array.getElem_append_left h', getElem!_pos a.data i h']
+
+theorem app_get_r (a b : ByteArray) (i : Nat) (h : a.size ≤ i) (h2 : i < a.size + b.size) :
+    (a ++ b).get! i = b.get! (i - a.size) := by
+  have h' : a.data.size ≤ i := h
+  have h2' : i - a.size < b.data.size := by simp only [ByteArray.size] at h2 ⊢; omega
+  simp [ByteArray.get!, getElem!_pos (a.data ++ b.data) i (by simp; omega),
+    Array.getElem_append_right h', getElem!_pos b.data (i - a.size) h2']
+
+theorem ext_of_pre {a b F : ByteArray} (ha : Ext a F) (hb : Ext b F) (hs : a.size ≤ b.size) : Ext a b :=
+  ⟨hs, fun i hi => by rw [← hb.2 i (by omega), ha.2 i hi]⟩
+
+/-- A call's output: the buffer keeps the bytes it had, and the output so far grows by the bytes
+the call appended. -/
+theorem out_grow {B : Nat} {E0 E1 : Nat × Nat} {p p' : Std.U64} {O O' : ByteArray} {v : alloc.vec.Vec Std.U8}
+    {out1 : output.Output} (h0 : OutRel ocap B E0 (mkOut v) p O) (h1 : OutRel ocap B E1 out1 p' O')
+    (hx : Ext O O') (hv : v.length ≤ out1.at.val) (v' : alloc.vec.Vec Std.U8)
+    (hv' : v'.val = out1.bytes.val.take out1.at.val) :
+    O' = O ++ bytesOf (v'.val.drop v.length) ∧ v'.val.take v.length = v.val ∧ v'.length = out1.at.val := by
+  have hab0 := h0.ab
+  have hab1 := h1.ab
+  have hal1 : out1.at.val ≤ out1.bytes.val.length := h1.al
+  have hat0 : (mkOut v).at.val = v.length := rfl
+  have hl : v'.val.length = out1.at.val := by rw [hv', List.length_take]; omega
+  have hvl : v.val.length = v.length := rfl
+  have hv'l : v'.val.length = v'.length := rfl
+  refine ⟨?_, ?_, by omega⟩
+  · apply ba_ext _ _ (by rw [ByteArray.size_append, bytesOf_size, List.length_drop]; omega)
+    intro i hi
+    by_cases hlt : i < O.size
+    · rw [app_get_l _ _ i hlt, hx.2 i hlt]
+    · rw [app_get_r _ _ i (by omega) (by rw [bytesOf_size, List.length_drop]; omega)]
+      apply UInt8.toNat_inj.mp
+      rw [bytesOf_get _ _ (by rw [List.length_drop]; omega)]
+      have := h1.suf (v.length + (i - O.size)) (by omega) (by omega)
+      rw [show v.length + (i - O.size) + O'.size - out1.at.val = i by omega] at this
+      rw [← this, getElem!_pos (v'.val.drop v.length) (i - O.size) (by rw [List.length_drop]; omega),
+        getElem!_pos out1.bytes.val (v.length + (i - O.size)) (by omega)]
+      simp only [List.getElem_drop, hv', List.getElem_take]
+  · apply List.ext_getElem (by rw [List.length_take]; omega)
+    intro x h1x h2x
+    rw [List.getElem_take]
+    apply UScalar.eq_of_val_eq
+    have e1 := h1.suf x (by omega) (by omega)
+    have e0 := h0.suf x (by show x < v.length; omega) (by show v.length ≤ x + O.size; omega)
+    rw [getElem!_pos _ x (by omega)] at e1
+    rw [getElem!_pos _ x (by show x < v.val.length; omega)] at e0
+    rw [show x + O'.size - out1.at.val = x + B by omega] at e1
+    rw [show x + O.size - (mkOut v).at.val = x + B by omega, ← hx.2 (x + B) (by omega)] at e0
+    have e1' : (v'.val[x]'(by omega)).val = (O'.get! (x + B)).toNat := by
+      simp only [hv', List.getElem_take]; exact e1
+    rw [e1']; exact e0.symm
+
+/-- The decoder between calls, `P` bytes of the stream `I` taken, `O` the whole output so far and
+`v` the caller's buffer: `v` ends with `O`, at least its last window, the relation holds for a room
+of no bytes at `v`'s end, and the check covers all of `O` once past the header. -/
 def Live (I : ByteArray) (ocap : Option Nat) (w : inflate_decoder.Wrapper) (Tm : TmT) (σ : inflate.Inflate)
-    (P : Nat) (v : alloc.vec.Vec Std.U8) : Prop :=
-  ∃ s, Ph I ocap 0 (v.length, v.length) w Tm P σ emptyS (mkOut v) s ∧
-    (phase σ.mode ≠ 2 → ChkRel w σ 0 v.length (outOf Tm))
+    (P : Nat) (O : ByteArray) (v : alloc.vec.Vec Std.U8) : Prop :=
+  ∃ s B, Ph I ocap B (v.length, v.length) w Tm P σ emptyS (mkOut v) s ∧
+    (phase σ.mode ≠ 2 → ChkRel w σ B v.length (outOf Tm)) ∧ s.out = O
+
+theorem ph_fits (h : Ph I ocap B E w Tm C σ inp out s) : C ≤ I.size := by
+  rcases hp : phase σ.mode with _ | _ | _ | n
+  · exact (h.trl hp).fits
+  · obtain ⟨T, Kd, h', -⟩ := h.blk hp; exact h'.fits
+  · exact (h.hdr hp).fits
+  · have := phase_le σ.mode; omega
+
+/-- The caller may drop bytes from the front of its buffer, keeping the output's last window. -/
+theorem live_drop (h : Live I ocap w Tm σ P O v) (d : Nat) (v2 : alloc.vec.Vec Std.U8)
+    (hv : v2.val = v.val.drop d) (hwin : min O.size 32768 ≤ v2.length) : Live I ocap w Tm σ P O v2 := by
+  obtain ⟨s, B, hph, hck, rfl⟩ := h
+  have ho := (ph_out hph).1
+  have hab := ho.ab
+  have hat : (mkOut v).at.val = v.length := rfl
+  have hvl : v.val.length = v.length := rfl
+  have hl2 : v2.length = v.length - d := by
+    show v2.val.length = _; rw [hv, List.length_drop]
+  have hlm := ho.lm
+  have hpr := ho.pr
+  have hisz := isize_le
+  have hv2l : (alloc.vec.Vec.len v2).val = v2.length := rfl
+  have hme : (mkOut v).end.val = v.length := rfl
+  have hmb : (mkOut v).bytes.length = v.length := rfl
+  have hem := ho.em
+  have hm2 : (mkOut v2).at.val = v2.length := rfl
+  have ho2 : OutRel ocap (B + (v.length - v2.length)) (v2.length, v2.length) (mkOut v2) σ.produced s.out := by
+    refine ⟨le_refl _, le_refl _, by show (alloc.vec.Vec.len v2).val ≤ v2.length; omega,
+      by show (alloc.vec.Vec.len v2).val + 8192 ≤ Usize.max; have := ho.em; omega,
+      by show v2.length + 16 ≤ Usize.max; omega, ho.prod, by show _ ≤ (alloc.vec.Vec.len v2).val; omega,
+      by show s.out.size + ((alloc.vec.Vec.len v2).val - (alloc.vec.Vec.len v2).val) < 2 ^ 63; omega,
+      fun k hk => by have := ho.cp k hk; show s.out.size + ((alloc.vec.Vec.len v2).val - (alloc.vec.Vec.len v2).val) ≤ k + 1; omega,
+      fun x hx hx2 => ?_, by show (alloc.vec.Vec.len v2).val + (B + (v.length - v2.length)) = s.out.size; omega, rfl, rfl⟩
+    have hx' : x < v2.length := by rw [← hm2]; exact hx
+    show v2.val[x]!.val = (s.out.get! (x + s.out.size - (alloc.vec.Vec.len v2).val)).toNat
+    have := ho.suf (x + d) (by show x + d < v.length; have := hx'; omega) (by show v.length ≤ x + d + s.out.size; omega)
+    rw [show x + d + s.out.size - (mkOut v).at.val = x + s.out.size - (alloc.vec.Vec.len v2).val by
+      rw [hat, hv2l]; omega] at this
+    have hxd : x + d < v.val.length := by have := hx'; omega
+    rw [← this, hv, getElem!_pos _ x (by rw [List.length_drop]; omega), getElem!_pos _ (x + d) hxd,
+      List.getElem_drop]
+    simp only [Nat.add_comm d x]; rfl
+  refine ⟨s, B + (v.length - v2.length), ph_move hph _ _ _ ho2 P emptyS rfl (by simp [emptyS, Slice.length])
+    (ph_fits hph) (fun j hj => by simp [emptyS, Slice.length] at hj), fun hp => ?_, rfl⟩
+  obtain ⟨L, h1, h2, h3⟩ := hck hp
+  exact ⟨L, h1, by omega, h3⟩
 
 end inflate_decoder
 
@@ -3351,26 +3455,42 @@ theorem ph_rd (h : Ph I ocap B E w Tm C σ inp out s) :
   · have h' := h.hdr hp; exact ⟨h'.len, h'.rd.bytes⟩
   · have := phase_le σ.mode; omega
 
+theorem over_run (I : ByteArray) (ocap : Option Nat) (s : St) :
+    over (envOf I ocap) s = .ok (match ocap with | some k => decide (k < s.out.size) | none => false) s := by
+  cases ocap <;> rfl
+
+theorem finK_out (I : ByteArray) (ocap : Option Nat) (s' : St) : outOf (finK (envOf I ocap) s') = s'.out := by
+  unfold finK
+  rw [bind_run, over_run]
+  cases ocap with
+  | none => rfl
+  | some k => by_cases h : k < s'.out.size <;> simp [h] <;> rfl
+
+/-- The whole output after a call: the output `O` before it and the bytes it appended to `v`. -/
+abbrev grown (O : ByteArray) (v v' : alloc.vec.Vec Std.U8) : ByteArray := O ++ bytesOf (v'.val.drop v.length)
+
 /-- What a call of `inflate` hands back, against the spec's member `Tm` over the stream `I`, after a
-slice that ends at byte `C` of the stream. -/
+slice that ends at byte `C` of the stream, with `O` the whole output before the call and `v` the
+buffer: the buffer keeps its bytes and gains the new ones. -/
 def InfR (I : ByteArray) (ocap : Option Nat) (w : inflate_decoder.Wrapper) (Tm : TmT) (C : Nat)
-    (v : alloc.vec.Vec Std.U8) (room : Std.Usize)
+    (O : ByteArray) (v : alloc.vec.Vec Std.U8) (room : Std.Usize)
     (r : core.result.Result Status Error × inflate.Inflate × Slice Std.U8 × alloc.vec.Vec Std.U8) : Prop :=
   r.2.2.2.length ≤ v.length + room.val ∧
   match r.1 with
   | .Ok .StreamEnd => ∃ s', Tm = finK (envOf I ocap) s' ∧ s'.bits = 8 * (C - r.2.2.1.length) ∧
-      r.2.2.1.length ≤ C ∧ s'.out = bytesOf r.2.2.2.val
-  | .Ok .Pending => Live I ocap w Tm r.2.1 (C - r.2.2.1.length) r.2.2.2 ∧ r.2.2.1.length ≤ C ∧
+      r.2.2.1.length ≤ C ∧ s'.out = grown O v r.2.2.2 ∧ r.2.2.2.val.take v.length = v.val
+  | .Ok .Pending => Live I ocap w Tm r.2.1 (C - r.2.2.1.length) (grown O v r.2.2.2) r.2.2.2 ∧
+      r.2.2.2.val.take v.length = v.val ∧ r.2.2.1.length ≤ C ∧
       (∀ j < r.2.2.1.length, (r.2.2.1.val[j]!).val = (I.get! (C - r.2.2.1.length + j)).toNat) ∧
-      ((r.2.2.1.length = 0 ∧ (C = I.size → ∃ s'', Tm = .error (starveF (envOf I ocap) (bytesOf r.2.2.2.val)) s'')) ∨
+      ((r.2.2.1.length = 0 ∧ (C = I.size → ∃ s'', Tm = .error (starveF (envOf I ocap) (grown O v r.2.2.2)) s'')) ∨
        (r.2.2.2.length = v.length + room.val ∧
-        ∀ k, ocap = some k → k < r.2.2.2.length → ∃ s'', Tm = .error .outputCap s''))
+        ∀ k, ocap = some k → k < (grown O v r.2.2.2).size → ∃ s'', Tm = .error .outputCap s''))
   | .Err e => ∃ s', Tm = .error (errF e) s'
 
 /-- The output cut at `at` is a room of no bytes for the next call. -/
-theorem outRel_mk (h : OutRel ocap 0 E out p O) (v' : alloc.vec.Vec Std.U8)
+theorem outRel_mk (h : OutRel ocap B E out p O) (v' : alloc.vec.Vec Std.U8)
     (hv : v'.val = out.bytes.val.take out.at.val) (hem : (out.end.val : Int) ≤ Isize.max) :
-    OutRel ocap 0 (v'.length, v'.length) (mkOut v') p O ∧ v'.length = out.at.val := by
+    OutRel ocap B (v'.length, v'.length) (mkOut v') p O ∧ v'.length = out.at.val := by
   have hal : out.at.val ≤ out.bytes.val.length := h.al
   have hl : v'.length = out.at.val := by
     show v'.val.length = _; rw [hv, List.length_take]; omega
@@ -3384,7 +3504,7 @@ theorem outRel_mk (h : OutRel ocap 0 E out p O) (v' : alloc.vec.Vec Std.U8)
     by show v'.length + 16 ≤ Usize.max; omega, h.prod, by show _ ≤ (alloc.vec.Vec.len v').val; have := h.win; omega,
     by show O.size + ((alloc.vec.Vec.len v').val - (alloc.vec.Vec.len v').val) < 2 ^ 63; omega,
     fun k hk => by have := h.cp k hk; show O.size + ((alloc.vec.Vec.len v').val - (alloc.vec.Vec.len v').val) ≤ k + 1; omega,
-    fun x hx hx2 => ?_, by show (alloc.vec.Vec.len v').val + 0 = O.size; omega, rfl, rfl⟩, hl⟩
+    fun x hx hx2 => ?_, by show (alloc.vec.Vec.len v').val + B = O.size; omega, rfl, rfl⟩, hl⟩
   change x < (alloc.vec.Vec.len v').val at hx
   change (alloc.vec.Vec.len v').val ≤ x + O.size at hx2
   show v'.val[x]!.val = (O.get! (x + O.size - (alloc.vec.Vec.len v').val)).toNat
@@ -3394,18 +3514,19 @@ theorem outRel_mk (h : OutRel ocap 0 E out p O) (v' : alloc.vec.Vec Std.U8)
 
 set_option maxHeartbeats 4000000 in
 theorem inflate_live (I : ByteArray) (w : inflate_decoder.Wrapper) (Tm : TmT) (σ : inflate.Inflate) (P : Nat)
-    (v : alloc.vec.Vec Std.U8) (hL : Live I ocap w Tm σ P v) (inp : Slice Std.U8) (C : Nat) (room : Std.Usize)
-    (hC : P + inp.length = C) (hCI : C ≤ I.size)
+    (O : ByteArray) (v : alloc.vec.Vec Std.U8) (hL : Live I ocap w Tm σ P O v) (inp : Slice Std.U8) (C : Nat)
+    (room : Std.Usize) (hC : P + inp.length = C) (hCI : C ≤ I.size)
     (hb : ∀ j < inp.length, (inp.val[j]!).val = (I.get! (P + j)).toNat)
     (hmax : I.size + 16 ≤ Usize.max) (hres : (v.length : Int) + room.val ≤ Isize.max)
-    (hcp : ∀ k, ocap = some k → σ.produced.val + room.val ≤ k + 1) :
-    inflate.Inflate.inflate σ inp v room ⦃ r => InfR I ocap w Tm C v room r ⦄ := by
-  obtain ⟨s, hph, hck⟩ := hL
+    (hcp : ∀ k, ocap = some k → O.size + room.val ≤ k + 1) (hpr : O.size + room.val < 2 ^ 63) :
+    inflate.Inflate.inflate σ inp v room ⦃ r => InfR I ocap w Tm C O v room r ⦄ := by
+  obtain ⟨s, B, hph, hck, rfl⟩ := hL
   have ho := (ph_out hph).1
   have hprod := ho.prod
   have hab := ho.ab
   have hat : (mkOut v).at.val = v.length := rfl
-  have hO : s.out.size = v.length := by omega
+  have hO : s.out.size = v.length + B := by omega
+  have hX := ph_ext hph
   have hisz := isize_le
   unfold inflate.Inflate.inflate
   dsimp only
@@ -3416,24 +3537,30 @@ theorem inflate_live (I : ByteArray) (w : inflate_decoder.Wrapper) (Tm : TmT) (�
   step as ⟨i, hi⟩
   case hy => rcases System.Platform.numBits_eq with h | h <;> simp [h]
   have hvl : v.len.val = v.length := rfl
+  have hiv : i.val = 32768 := by
+    rw [hi]; simp only [Usize.size, Usize.numBits_def]
+    rcases System.Platform.numBits_eq with h | h <;> simp [UScalarTy.numBits, h]
+  have hci : (UScalar.cast UScalarTy.U64 i).val = 32768 := by
+    rw [UScalar.cast_val_mod_pow_of_inBounds_eq _ _ (by rw [hiv]; simp [UScalarTy.numBits])]; exact hiv
+  have hwin0 := ho.win
   rw [show massert (x ≥ core.cmp.impls.OrdU64.min σ.produced (UScalar.cast UScalarTy.U64 i)) = ok () from
     (massert_ok _).mpr (by
       simp only [core.cmp.impls.OrdU64.min, ge_iff_le]
       split <;> (rename_i hn; simp only [UScalar.lt_equiv, UScalar.le_equiv, not_lt] at hn ⊢; omega)), bind_ok]
-  rw [alloc.vec.Vec.reserve_exact, if_pos (by push_cast; exact hres), bind_ok]
+  rw [alloc.vec.Vec.reserve_exact, if_pos (by exact hres), bind_ok]
   have hsum : v.length + room.val ≤ Usize.max := by omega
   step as ⟨i3, hi3⟩
   have hlm := ho.lm
   have hsuf := ho.suf
   have hwin := ho.win
   have hbl : (mkOut v).bytes = v := rfl
-  have hO' : OutRel ocap 0 (v.length, i3.val) { bytes := v, start := v.len, «at» := v.len, «end» := i3 }
+  have hO' : OutRel ocap B (v.length, i3.val) { bytes := v, start := v.len, «at» := v.len, «end» := i3 }
       σ.produced s.out := by
     refine ⟨le_refl _, by show v.len.val ≤ i3.val; omega, by show v.len.val ≤ v.length; omega,
       by show i3.val + 8192 ≤ Usize.max; omega, hlm, hprod, hwin, by show s.out.size + (i3.val - v.len.val) < 2 ^ 63; omega,
       fun k hk => by have := hcp k hk; show s.out.size + (i3.val - v.len.val) ≤ k + 1; omega,
-      hsuf, by show v.len.val + 0 = s.out.size; omega, rfl, rfl⟩
-  have hph' := ph_move hph 0 (v.length, i3.val) _ hO' C inp
+      hsuf, by show v.len.val + B = s.out.size; omega, rfl, rfl⟩
+  have hph' := ph_move hph B (v.length, i3.val) _ hO' C inp
     (by show P - 0 = C - inp.length; omega) (by omega) hCI
     (fun j hj => by rw [show C - inp.length + j = P + j by omega]; exact hb j hj)
   apply WP.spec_bind (stream_run_spec I w Tm C σ inp _ v.len s hmax hph' hck rfl rfl)
@@ -3447,23 +3574,29 @@ theorem inflate_live (I : ByteArray) (w : inflate_decoder.Wrapper) (Tm : TmT) (�
   generalize hv' : (alloc.vec.Vec.from ((bk room').bytes.val.take room'.at.val) _ : alloc.vec.Vec Std.U8) = v'
   have hvv : v'.val = room'.bytes.val.take room'.at.val := by rw [← hv', ← hbb]; simp [alloc.vec.Vec.from, alloc.vec.Vec.val]
   have hem : (room'.end.val : Int) ≤ Isize.max := by omega
+  have hmo : OutRel ocap B (v.length, v.length) (mkOut v) σ.produced s.out := ho
   rcases res with (_ | _) | e
   · obtain ⟨s', hTm, hbits, hlC, hOR⟩ := hR
-    have hmk := outRel_mk hOR v' hvv hem
-    refine ⟨by show v'.length ≤ _; omega, s', hTm, hbits, hlC, ?_⟩
-    rw [← out_bytes hOR, ← hvv]
+    have hX' : Ext s.out s'.out := by have := hX; rwa [hTm, finK_out] at this
+    have hsa := hOR.sa
+    have hst := hOR.st
+    have hg := out_grow hmo hOR hX' (by dsimp only at hst; omega) v' hvv
+    exact ⟨by show v'.length ≤ _; omega, s', hTm, hbits, hlC, hg.1, hg.2.1⟩
   · obtain ⟨s', hph2, hck2, hcase⟩ := hR
     have hOR := (ph_out hph2).1
+    have hsa := hOR.sa
+    have hst := hOR.st
+    have hab2 := hOR.ab
+    have hX' : Ext s.out s'.out := ext_of_pre hX (ph_ext hph2) (by dsimp only at hst; omega)
+    have hg := out_grow hmo hOR hX' (by dsimp only at hst; omega) v' hvv
     have hmk := outRel_mk hOR v' hvv hem
-    have hl2 := (ph_out hph2).2
     obtain ⟨hlen2, hrb⟩ := ph_rd hph2
-    have hvb : bytesOf v'.val = s'.out := by rw [hvv]; exact out_bytes hOR
-    refine ⟨by show v'.length ≤ _; omega, ⟨s', ph_move hph2 0 _ _ hmk.1 (C - inp'.length) emptyS
+    refine ⟨by show v'.length ≤ _; omega, ⟨s', B, ph_move hph2 B _ _ hmk.1 (C - inp'.length) emptyS
       (by show _ = _ - 0; omega) (by show 0 ≤ _; omega) (by omega) (fun j hj => by
-        simp [emptyS, Slice.length] at hj), fun h => by rw [hmk.2]; exact hck2 h⟩, hlen2, hrb, ?_⟩
+        simp [emptyS, Slice.length] at hj), fun h => by rw [hmk.2]; exact hck2 h, hg.1⟩, hg.2.1, hlen2, hrb, ?_⟩
     rcases hcase with ⟨hz, hC⟩ | ⟨hae, hcap⟩
-    · exact Or.inl ⟨hz, by rw [hvb]; exact hC⟩
-    · refine Or.inr ⟨?_, fun k hk hlt => hcap k hk (by rw [← hvb, bytesOf_size]; exact hlt)⟩
+    · exact Or.inl ⟨hz, by dsimp only [grown]; rw [← hg.1]; exact hC⟩
+    · refine Or.inr ⟨?_, fun k hk hlt => hcap k hk (by dsimp only [grown] at hlt; rw [hg.1]; exact hlt)⟩
       rw [hmk.2, hae]; omega
   · exact ⟨by show v'.length ≤ _; rw [show v'.length = (v'.val.length) from rfl, hvv, List.length_take]; omega, hR⟩
 
@@ -3489,21 +3622,20 @@ theorem decompress_tm0 (I : ByteArray) (ocap : Option Nat) (w : inflate_decoder.
 /-- `Inflate::new` meets the relation at the stream's start: no input taken, no output. -/
 theorem new_live (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat) :
     inflate.Inflate.new w ⦃ σ =>
-      Live I ocap w (Tm0 I ocap w) σ 0 (alloc.vec.Vec.new Std.U8) ∧ σ.produced.val = 0 ⦄ := by
+      Live I ocap w (Tm0 I ocap w) σ 0 ByteArray.empty (alloc.vec.Vec.new Std.U8) ∧ σ.produced.val = 0 ⦄ := by
   unfold inflate.Inflate.new inflate.Counts.Insts.CoreDefaultDefault.default huffman.Pairs.EMPTY
     huffman.PAIR_MISS
   simp only [bind_ok]
   step as ⟨i, hi⟩
-  try simp only [bind_ok]
   have hv0 : (alloc.vec.Vec.new Std.U8).length = 0 := rfl
   have hum : 2 ^ 32 - 1 ≤ Usize.max := by
     rw [Usize.max_def, Usize.numBits_def]
     rcases System.Platform.numBits_eq with h | h <;> simp [UScalarTy.numBits, h]
-  refine ⟨⟨{ bits := 0, out := ByteArray.empty }, ph_of_hdr rfl rfl ⟨by simp [emptyS, Slice.length], by omega,
+  refine ⟨⟨{ bits := 0, out := ByteArray.empty }, 0, ph_of_hdr rfl rfl ⟨by simp [emptyS, Slice.length], by omega,
     ⟨rfl, by simp [bitsAt], by simp [emptyS, Slice.length], fun j hj => by simp [emptyS, Slice.length] at hj⟩,
     rfl, ⟨le_refl _, le_refl _, by simp [mkOut], by simp [mkOut]; omega, by simp [mkOut]; omega, rfl,
       by simp [mkOut], by simp [mkOut], fun k _ => by simp [mkOut], fun x hx => by simp [mkOut] at hx,
-      rfl, rfl, rfl⟩, rfl, rfl, rfl, ?_⟩, fun h => absurd rfl h⟩, rfl⟩
+      rfl, rfl, rfl⟩, rfl, rfl, rfl, ?_⟩, fun h => absurd rfl h, rfl⟩, rfl⟩
   cases w
   · simp only [HdrM]
     refine ⟨by decide, by simp [unpack], by simp [unpack], ?_⟩
@@ -3521,36 +3653,41 @@ open Inflate.Spec
 
 /-! ## `inflate` in pieces -/
 
-/-- A decoder that `Inflate::new` made and calls of `inflate` fed, each with the next bytes of the
-stream `I` after the input the last call left, each call's room within the cap `ocap` would allow,
-each call returning `Pending`. `P` is how much of `I` the decoder has taken, `v` the output. -/
+/-- A decoder that `Inflate::new` made and its caller fed: `P` is how much of the stream `I` it has
+taken, `O` the whole output so far, a value of the proof alone, and `v` the caller's buffer, which
+ends with `O`. A call gets the next bytes of `I` after what the last call left, room within the
+reservation, the 2^63 bytes the output counter allows and the cap `ocap`, and returns `Pending`.
+Between calls the caller may drop bytes from the front of `v` down to the output's last window,
+`min O.size WINDOW_BYTES` bytes, as `inflate` requires. -/
 inductive Fed (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat) :
-    inflate.Inflate → Nat → alloc.vec.Vec Std.U8 → Prop
-  | start (σ : inflate.Inflate) : inflate.Inflate.new w = ok σ → Fed w I ocap σ 0 (alloc.vec.Vec.new Std.U8)
-  | more (σ : inflate.Inflate) (P : Nat) (v : alloc.vec.Vec Std.U8) (inp : Slice Std.U8) (C : Nat)
+    inflate.Inflate → Nat → ByteArray → alloc.vec.Vec Std.U8 → Prop
+  | start (σ : inflate.Inflate) : inflate.Inflate.new w = ok σ →
+      Fed w I ocap σ 0 ByteArray.empty (alloc.vec.Vec.new Std.U8)
+  | more (σ : inflate.Inflate) (P : Nat) (O : ByteArray) (v : alloc.vec.Vec Std.U8) (inp : Slice Std.U8) (C : Nat)
       (room : Std.Usize) (σ' : inflate.Inflate) (rest : Slice Std.U8) (v' : alloc.vec.Vec Std.U8) :
-      Fed w I ocap σ P v → P + inp.length = C → C ≤ I.size →
+      Fed w I ocap σ P O v → P + inp.length = C → C ≤ I.size →
       (∀ j < inp.length, (inp.val[j]!).val = (I.get! (P + j)).toNat) →
       (v.length : Int) + room.val ≤ Isize.max →
-      (∀ k, ocap = some k → σ.produced.val + room.val ≤ k + 1) →
+      (∀ k, ocap = some k → O.size + room.val ≤ k + 1) → O.size + room.val < 2 ^ 63 →
       inflate.Inflate.inflate σ inp v room = ok (.Ok .Pending, σ', rest, v') →
-      Fed w I ocap σ' (C - rest.length) v'
+      Fed w I ocap σ' (C - rest.length) (grown O v v') v'
+  | drop (σ : inflate.Inflate) (P : Nat) (O : ByteArray) (v : alloc.vec.Vec Std.U8) (d : Nat)
+      (v2 : alloc.vec.Vec Std.U8) :
+      Fed w I ocap σ P O v → v2.val = v.val.drop d → min O.size 32768 ≤ v2.length →
+      Fed w I ocap σ P O v2
 
 theorem fed_live (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat) (hmax : I.size + 16 ≤ Usize.max)
-    (σ : inflate.Inflate) (P : Nat) (v : alloc.vec.Vec Std.U8) (h : Fed w I ocap σ P v) :
-    Live I ocap w (Tm0 I ocap w) σ P v := by
+    (σ : inflate.Inflate) (P : Nat) (O : ByteArray) (v : alloc.vec.Vec Std.U8) (h : Fed w I ocap σ P O v) :
+    Live I ocap w (Tm0 I ocap w) σ P O v := by
   induction h with
   | start σ hn =>
     obtain ⟨x, hx, hp⟩ := ok_of_spec (new_live (ocap := ocap) w I)
     rw [hn] at hx; simp only [Result.ok.injEq] at hx; subst hx; exact hp.1
-  | more σ P v inp C room σ' rest v' _ hC hCI hb hres hcp heq ih =>
-    have hs := inflate_live I w _ σ P v ih inp C room hC hCI hb hmax hres hcp
+  | more σ P O v inp C room σ' rest v' _ hC hCI hb hres hcp hpr heq ih =>
+    have hs := inflate_live I w _ σ P O v ih inp C room hC hCI hb hmax hres hcp hpr
     rw [heq] at hs
     exact ((WP.spec_ok _).mp hs).2.1
-
-theorem over_run (I : ByteArray) (ocap : Option Nat) (s : St) :
-    over (envOf I ocap) s = .ok (match ocap with | some k => decide (k < s.out.size) | none => false) s := by
-  cases ocap <;> rfl
+  | drop σ P O v d v2 _ hv hwin ih => exact live_drop ih d v2 hv hwin
 
 /-- The spec's verdict when the member ends at `s'`: the cap, or the output and the bytes after the
 member. -/
@@ -3568,64 +3705,66 @@ theorem finK_eq (I : ByteArray) (ocap : Option Nat) (s' : St) :
     · simp only [h, decide_false, Bool.false_eq_true, if_false, Option.some.injEq, exists_eq_left']; rfl
 
 /-- What the caller of `inflate` sees, against the spec over the whole stream `I`, for a call
-given a slice that ends at byte `C` of `I`, the output `v` so far and `room` more bytes of room:
-`StreamEnd` is the spec's output and the bytes after the member, or the cap passed; `Pending`
-with room to spare took the whole slice, and with the whole stream given is the spec's
-`Truncated`, or the cap passed; `Pending` with the whole stream given and the cap passed is the
-spec's `OutputCap`; an error is the spec's. -/
-def Agrees (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat) (C : Nat)
+given a slice that ends at byte `C` of `I`, with `O` the whole output before the call, `v` the
+buffer and `room` more bytes of room. The buffer keeps its bytes and gains at most `room`, and
+`grown O v v'` is `O` and the bytes the call appended. `StreamEnd` is the spec's output and the
+bytes after the member, or the cap passed; `Pending` with room to spare took the whole slice, and
+with the whole stream given is the spec's `Truncated`, or the cap passed; `Pending` with the whole
+stream given and the cap passed is the spec's `OutputCap`; an error is the spec's. -/
+def Agrees (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat) (C : Nat) (O : ByteArray)
     (v : alloc.vec.Vec Std.U8) (room : Std.Usize)
     (r : core.result.Result Status Error × inflate.Inflate × Slice Std.U8 × alloc.vec.Vec Std.U8) : Prop :=
-      r.2.2.2.length ≤ v.length + room.val ∧
-      match r.1 with
-      | .Ok .StreamEnd => Inflate.Spec.decompress (wOf w) I ocap =
-          if (∃ k, ocap = some k ∧ k < r.2.2.2.length) then .error .outputCap
-          else .ok (bytesOf r.2.2.2.val, I.size - C + r.2.2.1.length)
-      | .Ok .Pending =>
-          (r.2.2.2.length < v.length + room.val → r.2.2.1.length = 0 ∧
-            (C = I.size → Inflate.Spec.decompress (wOf w) I ocap =
-              .error (if (∃ k, ocap = some k ∧ k < r.2.2.2.length) then .outputCap else .truncated))) ∧
-          (C = I.size → (∃ k, ocap = some k ∧ k < r.2.2.2.length) →
-            Inflate.Spec.decompress (wOf w) I ocap = .error .outputCap)
-      | .Err e => Inflate.Spec.decompress (wOf w) I ocap = .error (errF e)
+  r.2.2.2.length ≤ v.length + room.val ∧
+  match r.1 with
+  | .Ok .StreamEnd => r.2.2.2.val.take v.length = v.val ∧
+      Inflate.Spec.decompress (wOf w) I ocap =
+        if (∃ k, ocap = some k ∧ k < (grown O v r.2.2.2).size) then .error .outputCap
+        else .ok (grown O v r.2.2.2, I.size - C + r.2.2.1.length)
+  | .Ok .Pending => r.2.2.2.val.take v.length = v.val ∧
+      (r.2.2.2.length < v.length + room.val → r.2.2.1.length = 0 ∧
+        (C = I.size → Inflate.Spec.decompress (wOf w) I ocap =
+          .error (if (∃ k, ocap = some k ∧ k < (grown O v r.2.2.2).size) then .outputCap else .truncated))) ∧
+      (C = I.size → (∃ k, ocap = some k ∧ k < (grown O v r.2.2.2).size) →
+        Inflate.Spec.decompress (wOf w) I ocap = .error .outputCap)
+  | .Err e => Inflate.Spec.decompress (wOf w) I ocap = .error (errF e)
 
 /-- One call of `inflate` from any state that meets `Live` agrees with the spec. -/
 theorem inflate_agrees (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat)
-    (hmax : I.size + 16 ≤ Usize.max) (σ : inflate.Inflate) (P : Nat) (v : alloc.vec.Vec Std.U8)
-    (hL : Live I ocap w (Tm0 I ocap w) σ P v) (inp : Slice Std.U8) (C : Nat) (room : Std.Usize)
+    (hmax : I.size + 16 ≤ Usize.max) (σ : inflate.Inflate) (P : Nat) (O : ByteArray) (v : alloc.vec.Vec Std.U8)
+    (hL : Live I ocap w (Tm0 I ocap w) σ P O v) (inp : Slice Std.U8) (C : Nat) (room : Std.Usize)
     (hC : P + inp.length = C) (hCI : C ≤ I.size)
     (hb : ∀ j < inp.length, (inp.val[j]!).val = (I.get! (P + j)).toNat)
     (hres : (v.length : Int) + room.val ≤ Isize.max)
-    (hcp : ∀ k, ocap = some k → σ.produced.val + room.val ≤ k + 1) :
-    inflate.Inflate.inflate σ inp v room ⦃ r => Agrees w I ocap C v room r ⦄ := by
-  apply WP.spec_mono (inflate_live I w _ σ P v hL inp C room hC hCI hb hmax hres hcp)
+    (hcp : ∀ k, ocap = some k → O.size + room.val ≤ k + 1) (hpr : O.size + room.val < 2 ^ 63) :
+    inflate.Inflate.inflate σ inp v room ⦃ r => Agrees w I ocap C O v room r ⦄ := by
+  apply WP.spec_mono (inflate_live I w _ σ P O v hL inp C room hC hCI hb hmax hres hcp hpr)
   rintro ⟨res, σ', rest, v'⟩ ⟨hlen, hR⟩
   refine ⟨hlen, ?_⟩
   dsimp only at hR ⊢
   rw [decompress_tm0]
   rcases res with (_ | _) | e
-  · obtain ⟨s', hTm, hbits, hlC, hout⟩ := hR
-    have hsz : s'.out.size = v'.length := by rw [hout, bytesOf_size]
-    rw [hTm, finK_eq]
-    by_cases hk : ∃ k, ocap = some k ∧ k < s'.out.size
-    · rw [if_pos hk, if_pos (by rw [← hsz]; exact hk)]
-    · rw [if_neg hk, if_neg (by rw [← hsz]; exact hk), hout]
+  · obtain ⟨s', hTm, hbits, hlC, hout, htk⟩ := hR
+    refine ⟨htk, ?_⟩
+    rw [hTm, finK_eq, hout]
+    by_cases hk : ∃ k, ocap = some k ∧ k < (grown O v v').size
+    · rw [if_pos hk, if_pos hk]
+    · rw [if_neg hk, if_neg hk]
       show Except.ok _ = Except.ok _
       rw [hbits]; congr 2; omega
-  · have hcase := hR.2.2.2
-    have hsz : (bytesOf v'.val).size = v'.length := by rw [bytesOf_size]
-    have hst : ∀ s'', Tm0 I ocap w = .error (starveF (envOf I ocap) (bytesOf v'.val)) s'' →
+  · have hcase := hR.2.2.2.2
+    have htk := hR.2.1
+    have hst : ∀ s'', Tm0 I ocap w = .error (starveF (envOf I ocap) (grown O v v')) s'' →
         (match Tm0 I ocap w with
           | .ok v _ => (.ok v : Except Fault (ByteArray × Nat))
           | .error f _ => .error f) =
-          .error (if (∃ k, ocap = some k ∧ k < v'.length) then .outputCap else .truncated) := by
+          .error (if (∃ k, ocap = some k ∧ k < (grown O v v').size) then .outputCap else .truncated) := by
       intro s'' h''
       rw [h'']
       simp only [starveF]
       cases ocap with
       | none => simp
-      | some c => by_cases hc : c < v'.length <;> simp [hc, hsz]
-    refine ⟨fun hlt => ?_, fun hCe hk => ?_⟩
+      | some c => by_cases hc : c < (grown O v v').size <;> simp_all
+    refine ⟨htk, fun hlt => ?_, fun hCe hk => ?_⟩
     · rcases hcase with ⟨hz, hCs⟩ | ⟨hfull, -⟩
       · exact ⟨hz, fun hCe => by obtain ⟨s'', h''⟩ := hCs hCe; exact hst s'' h''⟩
       · omega
@@ -3638,22 +3777,36 @@ theorem inflate_agrees (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Opt
   · obtain ⟨s', h'⟩ := hR
     rw [h']
 
-
-/-- One call of `inflate` on a decoder that `Inflate::new` made and earlier calls fed, as its
-caller sees it: whatever the split of the stream `I` into slices and the room given to each call,
-each call agrees with the spec over the whole of `I`, so the calls end where one call over `I`
-does. The room within the cap is the caller's choice; with `ocap = none` there is no cap.
-`I.size ≤ isize::MAX`, as for any slice that holds the stream, gives the bounds the proofs need. -/
+/-- One call of `inflate` on a decoder that `Inflate::new` made and its caller fed, as the caller
+sees it: whatever the split of the stream `I` into slices, the room given to each call and the
+bytes dropped from the buffer between calls, each call agrees with the spec over the whole of `I`,
+so the calls end where one call over `I` does. A caller that keeps its whole buffer is the case
+with no `Fed.drop`. The room within the cap is the caller's choice; with `ocap = none` there is
+no cap. `I.size ≤ isize::MAX`, as for any slice that holds the stream, gives the bounds the
+proofs need. -/
 theorem inflate_fed (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat)
-    (hI : (I.size : Int) ≤ Isize.max) (σ : inflate.Inflate) (P : Nat) (v : alloc.vec.Vec Std.U8)
-    (hF : Fed w I ocap σ P v) (inp : Slice Std.U8) (C : Nat) (room : Std.Usize)
+    (hI : (I.size : Int) ≤ Isize.max) (σ : inflate.Inflate) (P : Nat) (O : ByteArray) (v : alloc.vec.Vec Std.U8)
+    (hF : Fed w I ocap σ P O v) (inp : Slice Std.U8) (C : Nat) (room : Std.Usize)
     (hC : P + inp.length = C) (hCI : C ≤ I.size)
     (hb : ∀ j < inp.length, (inp.val[j]!).val = (I.get! (P + j)).toNat)
     (hres : (v.length : Int) + room.val ≤ Isize.max)
-    (hcp : ∀ k, ocap = some k → σ.produced.val + room.val ≤ k + 1) :
-    inflate.Inflate.inflate σ inp v room ⦃ r => Agrees w I ocap C v room r ⦄ := by
+    (hcp : ∀ k, ocap = some k → O.size + room.val ≤ k + 1) (hpr : O.size + room.val < 2 ^ 63) :
+    inflate.Inflate.inflate σ inp v room ⦃ r => Agrees w I ocap C O v room r ⦄ := by
   have hmax : I.size + 16 ≤ Usize.max := by have := isize_le; omega
-  exact inflate_agrees w I ocap hmax σ P v (fed_live w I ocap hmax σ P v hF) inp C room hC hCI hb hres hcp
+  exact inflate_agrees w I ocap hmax σ P O v (fed_live w I ocap hmax σ P O v hF) inp C room hC hCI hb
+    hres hcp hpr
+
+/-- Under that contract `inflate` returns: it never panics. -/
+theorem inflate_fed_ok (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat)
+    (hI : (I.size : Int) ≤ Isize.max) (σ : inflate.Inflate) (P : Nat) (O : ByteArray) (v : alloc.vec.Vec Std.U8)
+    (hF : Fed w I ocap σ P O v) (inp : Slice Std.U8) (C : Nat) (room : Std.Usize)
+    (hC : P + inp.length = C) (hCI : C ≤ I.size)
+    (hb : ∀ j < inp.length, (inp.val[j]!).val = (I.get! (P + j)).toNat)
+    (hres : (v.length : Int) + room.val ≤ Isize.max)
+    (hcp : ∀ k, ocap = some k → O.size + room.val ≤ k + 1) (hpr : O.size + room.val < 2 ^ 63) :
+    ∃ r, inflate.Inflate.inflate σ inp v room = ok r :=
+  let ⟨r, hr, _⟩ := ok_of_spec (inflate_fed w I ocap hI σ P O v hF inp C room hC hCI hb hres hcp hpr)
+  ⟨r, hr⟩
 
 end inflate_decoder
 
@@ -3664,20 +3817,37 @@ open Inflate.Spec
 
 /-! ## `decompress` -/
 
-theorem live_prod (h : Live I ocap w Tm σ P v) : σ.produced.val = v.length := by
-  obtain ⟨s, hph, -⟩ := h
+theorem live_prod (h : Live I ocap w Tm σ P O v) : σ.produced.val = O.size ∧ min O.size 32768 ≤ v.length := by
+  obtain ⟨s, B, hph, -, rfl⟩ := h
   have ho := (ph_out hph).1
-  have := ho.prod; have := ho.ab; have : (mkOut v).at.val = v.length := rfl
-  omega
+  exact ⟨ho.prod, ho.win⟩
+
+/-- A buffer that kept its bytes and holds the whole output. -/
+theorem grown_self (v v' : alloc.vec.Vec Std.U8) (h : v'.val.take v.length = v.val) :
+    grown (bytesOf v.val) v v' = bytesOf v'.val := by
+  have hvl : v.val.length = v.length := rfl
+  have hle : v.length ≤ v'.val.length := by
+    have := congrArg List.length h; rw [List.length_take] at this; omega
+  apply ba_ext _ _ (by rw [ByteArray.size_append, bytesOf_size, bytesOf_size, bytesOf_size, List.length_drop]; omega)
+  intro i hi
+  rw [ByteArray.size_append, bytesOf_size, bytesOf_size, List.length_drop] at hi
+  apply UInt8.toNat_inj.mp
+  by_cases hlt : i < v.length
+  · rw [app_get_l _ _ i (by rw [bytesOf_size]; omega), bytesOf_get _ _ (by omega), bytesOf_get _ _ (by omega),
+      ← h, getElem!_pos _ i (by rw [List.length_take]; omega), getElem!_pos _ i (by omega), List.getElem_take]
+  · rw [app_get_r _ _ i (by rw [bytesOf_size]; omega) (by rw [bytesOf_size, bytesOf_size, List.length_drop]; omega),
+      bytesOf_get _ _ (by rw [bytesOf_size, List.length_drop]; omega), bytesOf_get _ _ (by omega), bytesOf_size,
+      getElem!_pos _ _ (by rw [List.length_drop]; omega), getElem!_pos _ i (by omega), List.getElem_drop]
+    congr 2; omega
 
 /-- A call of `inflate` whose room would take the buffer past `isize::MAX` bytes panics in
 `reserve_exact`, as Rust's `Vec::reserve_exact` does on a capacity overflow, before it reads a
 byte. -/
 theorem inflate_panic (I : ByteArray) (w : inflate_decoder.Wrapper) (Tm : TmT) (σ : inflate.Inflate) (P : Nat)
-    (v : alloc.vec.Vec Std.U8) (hL : Live I ocap w Tm σ P v) (inp : Slice Std.U8) (room : Std.Usize)
-    (hres : ¬ (v.length : Int) + room.val ≤ Isize.max) :
+    (O : ByteArray) (v : alloc.vec.Vec Std.U8) (hL : Live I ocap w Tm σ P O v) (inp : Slice Std.U8)
+    (room : Std.Usize) (hres : ¬ (v.length : Int) + room.val ≤ Isize.max) :
     inflate.Inflate.inflate σ inp v room = fail .panic := by
-  have hprod := live_prod hL
+  obtain ⟨hprod, hwin⟩ := live_prod hL
   obtain ⟨r, hr, x, rfl, hx⟩ := ok_of_spec (u64_try_from_spec (alloc.vec.Vec.len v))
   have hvl : (alloc.vec.Vec.len v).val = v.length := rfl
   unfold inflate.Inflate.inflate
@@ -3691,20 +3861,22 @@ theorem inflate_panic (I : ByteArray) (w : inflate_decoder.Wrapper) (Tm : TmT) (
     rw [hi]; simp only [Usize.size, Usize.numBits_def]
     rcases System.Platform.numBits_eq with h | h <;> simp [UScalarTy.numBits, h])
   rw [hi, bind_ok]
+  have hci : (UScalar.cast UScalarTy.U64 i).val = 32768 := by
+    rw [UScalar.cast_val_mod_pow_of_inBounds_eq _ _ (by rw [hiv]; simp [UScalarTy.numBits])]; exact hiv
   rw [show massert (x ≥ core.cmp.impls.OrdU64.min σ.produced (UScalar.cast UScalarTy.U64 i)) = ok () from
     (massert_ok _).mpr (by
       simp only [core.cmp.impls.OrdU64.min, ge_iff_le]
       split <;> (rename_i hn; simp only [UScalar.lt_equiv, UScalar.le_equiv, not_lt] at hn ⊢; omega)), bind_ok]
-  rw [alloc.vec.Vec.reserve_exact, if_neg (by push_cast; exact hres), bind_fail]
+  rw [alloc.vec.Vec.reserve_exact, if_neg (by exact hres), bind_fail]
 
 /-- The same for a decoder that `Inflate::new` made and earlier calls fed. -/
 theorem inflate_fed_panic (w : inflate_decoder.Wrapper) (I : ByteArray) (ocap : Option Nat)
-    (hI : (I.size : Int) ≤ Isize.max) (σ : inflate.Inflate) (P : Nat) (v : alloc.vec.Vec Std.U8)
-    (hF : Fed w I ocap σ P v) (inp : Slice Std.U8) (room : Std.Usize)
+    (hI : (I.size : Int) ≤ Isize.max) (σ : inflate.Inflate) (P : Nat) (O : ByteArray) (v : alloc.vec.Vec Std.U8)
+    (hF : Fed w I ocap σ P O v) (inp : Slice Std.U8) (room : Std.Usize)
     (hres : ¬ (v.length : Int) + room.val ≤ Isize.max) :
     inflate.Inflate.inflate σ inp v room = fail .panic := by
   have hmax : I.size + 16 ≤ Usize.max := by have := isize_le; omega
-  exact inflate_panic I w _ σ P v (fed_live w I ocap hmax σ P v hF) inp room hres
+  exact inflate_panic I w _ σ P O v (fed_live w I ocap hmax σ P O v hF) inp room hres
 
 /-- What `decompress` returns, against the spec over the stream `I` with the cap `cap`. -/
 def DecR (w : inflate_decoder.Wrapper) (I : ByteArray) (cap : Nat)
@@ -3716,7 +3888,7 @@ def DecR (w : inflate_decoder.Wrapper) (I : ByteArray) (cap : Nat)
 abbrev DTup := inflate.Inflate × Slice Std.U8 × alloc.vec.Vec Std.U8
 
 def DInv (w : inflate_decoder.Wrapper) (I : ByteArray) (cap : Nat) (x : DTup) : Prop :=
-  ∃ P, Live I (some cap) w (Tm0 I (some cap) w) x.1 P x.2.2 ∧ P + x.2.1.length = I.size ∧
+  ∃ P, Live I (some cap) w (Tm0 I (some cap) w) x.1 P (bytesOf x.2.2.val) x.2.2 ∧ P + x.2.1.length = I.size ∧
     (∀ j < x.2.1.length, (x.2.1.val[j]!).val = (I.get! (P + j)).toNat) ∧ x.2.2.length ≤ cap
 
 theorem grow_spec (cap : Std.Usize) (v : alloc.vec.Vec Std.U8) (hv : v.length ≤ cap.val) :
@@ -3766,13 +3938,15 @@ theorem dec_body (w : inflate_decoder.Wrapper) (I : ByteArray) (cap : Std.Usize)
   unfold decompress_loop.body
   apply WP.spec_bind (grow_spec cap v hvc)
   rintro room ⟨hr1, hr2, hr3⟩
-  have hprod := live_prod hL
+  have hOs : (bytesOf v.val).size = v.length := bytesOf_size _
   have hres : (v.length : Int) + room.val ≤ Isize.max := by omega
-  have hcp : ∀ k, some cap.val = some k → σ.produced.val + room.val ≤ k + 1 := by
+  have hcp : ∀ k, some cap.val = some k → (bytesOf v.val).size + room.val ≤ k + 1 := by
     intro k hk; cases hk; omega
-  obtain ⟨r, hr, hA⟩ := ok_of_spec (inflate_agrees w I (some cap.val) hmax σ P v hL rest I.size room hP
-    (le_refl _) hb hres hcp)
-  obtain ⟨r', hr', hI⟩ := ok_of_spec (inflate_live I w _ σ P v hL rest I.size room hP (le_refl _) hb hmax hres hcp)
+  have hpr : (bytesOf v.val).size + room.val < 2 ^ 63 := by have := isize_le; omega
+  obtain ⟨r, hr, hA⟩ := ok_of_spec (inflate_agrees w I (some cap.val) hmax σ P _ v hL rest I.size room hP
+    (le_refl _) hb hres hcp hpr)
+  obtain ⟨r', hr', hI⟩ := ok_of_spec (inflate_live I w _ σ P _ v hL rest I.size room hP (le_refl _) hb hmax hres
+    hcp hpr)
   rw [hr] at hr'; simp only [Result.ok.injEq] at hr'; subst hr'
   rw [hr, bind_ok]
   obtain ⟨res, σ', rest', v'⟩ := r
@@ -3784,6 +3958,10 @@ theorem dec_body (w : inflate_decoder.Wrapper) (I : ByteArray) (cap : Std.Usize)
   dsimp only at hAm hIm hlen
   rcases res with (_ | _) | e
   · dsimp only at hAm hIm
+    have hg := grown_self v v' hAm.1
+    have hAm := hAm.2
+    rw [hg] at hAm
+    have hv's : (bytesOf v'.val).size = v'.length := bytesOf_size _
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry_eta']
     split
     · rename_i hgt; simp only [GT.gt, UScalar.lt_equiv] at hgt
@@ -3796,6 +3974,10 @@ theorem dec_body (w : inflate_decoder.Wrapper) (I : ByteArray) (cap : Std.Usize)
       show Inflate.Spec.decompress _ _ _ = _
       rw [hAm, if_neg (by rintro ⟨k, hk, hlt⟩; cases hk; omega), Nat.sub_self, Nat.zero_add]
   · dsimp only at hAm hIm
+    have hg := grown_self v v' hAm.1
+    have hAm := hAm.2
+    rw [hg] at hAm hIm
+    have hv's : (bytesOf v'.val).size = v'.length := bytesOf_size _
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry_eta']
     split
     · rename_i hgt; simp only [GT.gt, UScalar.lt_equiv] at hgt
@@ -3821,8 +4003,8 @@ theorem dec_body (w : inflate_decoder.Wrapper) (I : ByteArray) (cap : Std.Usize)
         rw [hT, if_neg (by rintro ⟨k, hk, hlt⟩; cases hk; omega)]; rfl
       · rename_i hlt; rw [UScalar.lt_equiv, not_lt] at hlt
         apply (WP.spec_ok _).mpr
-        have hlC := hIm.2.1
-        refine ⟨⟨I.size - rest'.length, hIm.1, ?_, hIm.2.2.1, ?_⟩, ?_, fun _ h => h⟩
+        have hlC := hIm.2.2.1
+        refine ⟨⟨I.size - rest'.length, hIm.1, ?_, hIm.2.2.2.1, ?_⟩, ?_, fun _ h => h⟩
         · show I.size - rest'.length + rest'.length = I.size; omega
         · show v'.length ≤ cap.val; omega
         · show cap.val + 1 - v'.length < cap.val + 1 - v.length; omega
@@ -3853,7 +4035,7 @@ theorem decompress_spec (w : inflate_decoder.Wrapper) (input : Slice Std.U8) (ca
   rw [hb]
   apply loop_run _ (fun x => cap.val + 1 - x.2.2.length) (DInv w (bytesOf input.val) cap.val)
     (fun _ y => DecR w (bytesOf input.val) cap.val y) _ _
-    ⟨0, hL0, by show 0 + input.length = _; omega, fun j hj => by
+    ⟨0, by rw [show bytesOf (alloc.vec.Vec.new Std.U8).val = ByteArray.empty from rfl]; exact hL0, by show 0 + input.length = _; omega, fun j hj => by
       show _ = ((bytesOf input.val).get! (0 + j)).toNat
       rw [Nat.zero_add, bytesOf_get _ j hj], by show 0 ≤ cap.val; omega⟩
   intro x hx
