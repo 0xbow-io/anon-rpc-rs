@@ -238,6 +238,10 @@ impl<T: Transport> Client<T> {
         for id in idle {
             self.retire_circuit(id);
         }
+        self.close_empty_channels();
+    }
+
+    pub(crate) fn close_empty_channels(&mut self) {
         for conn in self.chans.open_ids() {
             if self.circs.on_conn(conn).is_empty() && self.chans.remove(conn).is_some() {
                 self.span(Component::Channel, "closed", "idle");

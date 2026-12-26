@@ -163,6 +163,14 @@ pub const CANARIES: &[Canary] = &[
         sentence: "A circuit past its build timeout is closed, not kept until abandoned.",
     },
     Canary {
+        name: "client-keeps-spent-circuits",
+        sentence: "A circuit too old to take a stream stays open once its last one ends.",
+    },
+    Canary {
+        name: "client-full-table-refuses-opens",
+        sentence: "A full circuit table fails an open for a new key instead of closing its oldest idle circuit.",
+    },
+    Canary {
         name: "client-boot-blocks-at-once",
         sentence: "A bootstrap that runs out of directory caches blocks instead of starting again.",
     },

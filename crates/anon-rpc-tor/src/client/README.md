@@ -127,6 +127,14 @@ while let Some(output) = client.poll_output() {
   `LATE_PER_KEY_MAX` (2) for one isolation key; a timeout past either
   bound closes the build at once. Both bounds sit well under the 128
   circuits of `CIRCUITS_MAX`.
+- An exit or rendezvous circuit takes new streams for ten minutes after
+  its first one, as in Arti. It is then spent, and closes at once or
+  when its last stream ends. A late build that no open took is spent ten
+  minutes after its launch. A channel left with no circuit closes with
+  it. When the table holds `CIRCUITS_MAX` circuits, a launch first
+  closes the circuit nearest its end among those with no stream and no
+  open waiting on them. With none, the open waits and asks again each
+  second.
 - Directory requests accept `deflate, identity, x-zstd`. Arti also
   accepts `x-tor-lzma`, and a cache then sends the consensus in LZMA,
   which it prefers to zstd for stored documents. On the consensus in
@@ -481,6 +489,11 @@ while let Some(output) = client.poll_output() {
   circuits only, so the one-hop directory circuits don't pull the
   estimate down, and it closes directory and onion circuits at the close
   limit.
+- Arti holds any number of circuits. This client holds `CIRCUITS_MAX`
+  and closes an idle one early to stay within it.
+- Arti closes a circuit no request has used 30 to 60 minutes after it
+  was built. This client keeps its two spares until one is used or
+  lost.
 - A late build counts against `LATE_CIRCUITS_MAX` and
   `LATE_PER_KEY_MAX`. Arti bounds them only by its circuit table.
 - Arti fails a stream whose exit doesn't answer `BEGIN` within its

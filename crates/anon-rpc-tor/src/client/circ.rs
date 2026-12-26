@@ -112,6 +112,7 @@ pub(crate) struct Circ {
     pub(crate) onion: Option<[u8; 32]>,
     pub(crate) exit_stalled: bool,
     pub(crate) late: bool,
+    pub(crate) spent: bool,
 }
 
 impl Circ {
@@ -119,9 +120,26 @@ impl Circ {
         !self.is_built() && !self.late
     }
 
+    /// When a circuit is spent: its first stream is then too old for it to take another, and it
+    /// closes once its last stream ends. A spare that no key has taken has no such end.
+    fn spent_at_ms(&self) -> Option<u64> {
+        if !self.is_built() {
+            return None;
+        }
+        let since_ms = match self.purpose {
+            Purpose::Exit => {
+                let kept_for_key_ms = self.isolation.map(|_| self.launched_ms);
+                self.dirty_since_ms.or(kept_for_key_ms)
+            }
+            Purpose::Rend => self.dirty_since_ms.filter(|_| self.joined),
+            _ => None,
+        };
+        since_ms.map(|since_ms| since_ms.saturating_add(DIRTY_MS_MAX))
+    }
+
     fn due_ms(&self) -> Option<u64> {
         match &self.phase {
-            Phase::Built(_) => None,
+            Phase::Built(_) => self.spent_at_ms().filter(|_| !self.spent),
             Phase::Building(building) => {
                 let after_ms = if self.late {
                     self.timeouts.abandon_ms
@@ -251,6 +269,20 @@ impl Circs {
             .collect()
     }
 
+    fn is_full(&self) -> bool {
+        self.map.len() >= CIRCUITS_MAX
+    }
+
+    /// Circuits that have an end, the first to be spent first.
+    fn by_end(&self) -> Vec<CircId> {
+        let ends = self.map.iter();
+        let mut ends: Vec<(u64, CircId)> = ends
+            .filter_map(|(id, circ)| Some((circ.spent_at_ms()?, *id)))
+            .collect();
+        ends.sort_unstable();
+        ends.into_iter().map(|(_, id)| id).collect()
+    }
+
     fn insert(&mut self, circ: Circ) -> Option<CircId> {
         if self.map.len() >= CIRCUITS_MAX {
             return None;
@@ -363,7 +395,11 @@ impl<T: Transport> Client<T> {
             onion: None,
             exit_stalled: false,
             late: false,
+            spent: false,
         };
+        if self.circs.is_full() {
+            self.retire_oldest_idle();
+        }
         let id = self.circs.insert(circ).ok_or(Kind::TransientFailure)?;
         let channel = if self.chans.is_open(conn) {
             "open"
@@ -683,7 +719,34 @@ impl<T: Transport> Client<T> {
             .map(|(id, _)| id)
             .collect();
         for id in expired {
-            self.expire_circuit(id, now_ms);
+            match self.circs.get_mut(id) {
+                Some(circ) if circ.is_built() => {
+                    circ.spent = true;
+                    self.retire_if_spent(id);
+                }
+                _ => self.expire_circuit(id, now_ms),
+            }
+        }
+    }
+
+    pub(crate) fn retire_if_spent(&mut self, id: CircId) {
+        let spent = self.circs.get(id).is_some_and(|circ| circ.spent);
+        if spent && !self.carries_streams(id) && !sim_canary!("client-keeps-spent-circuits") {
+            self.retire_circuit(id);
+            self.close_empty_channels();
+        }
+    }
+
+    fn retire_oldest_idle(&mut self) {
+        if sim_canary!("client-full-table-refuses-opens") {
+            return;
+        }
+        let ends = self.circs.by_end();
+        let idle = ends
+            .into_iter()
+            .find(|id| !self.carries_streams(*id) && !self.open_waits_on(*id));
+        if let Some(id) = idle {
+            self.retire_circuit(id);
         }
     }
 

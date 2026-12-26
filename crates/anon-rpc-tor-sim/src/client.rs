@@ -228,6 +228,7 @@ pub struct Plan {
     pub later: Vec<OpenPlan>,
     pub stored_cbt: Option<Vec<u8>>,
     pub idle_ms: u64,
+    pub hangs_up: bool,
     pub exit: Exit,
     pub joining: Vec<OpenPlan>,
     pub latency_ms: u64,
@@ -328,6 +329,7 @@ pub struct Observed {
     pub md_rereads: Vec<MdFileCheck>,
     pub md_file: Option<MdFileCheck>,
     pub idle_links: Option<usize>,
+    pub spent_circuits: usize,
     pub refresh_unended: bool,
     pub guard_link_open: Option<bool>,
     pub stale_wakes: Vec<(u64, u64, &'static str)>,
@@ -460,6 +462,7 @@ fn drawn_plan(seed: u64) -> Plan {
         later: Vec::new(),
         stored_cbt: None,
         idle_ms: 0,
+        hangs_up: false,
         exit: Exit::Close,
         joining: Vec::new(),
         latency_ms: 0,
@@ -943,6 +946,26 @@ pub fn learned_plan(seed: u64) -> Plan {
         fault: Fault::None,
         opens: opens_on_keys(LEARN_OPENS),
         later: new_keys(),
+        warm: Warm::Cold,
+        refresh: false,
+        onion: None,
+        ..plan(seed)
+    }
+}
+
+/// The two waves use more keys than the client holds circuits, and the app closes the first
+/// wave's streams before the second.
+pub const MANY_KEYS_WAVES: [u64; 2] = [100, 60];
+pub const SPENT_IDLE_MS: u64 = 660_000;
+
+pub fn many_keys_plan(seed: u64) -> Plan {
+    let [first, second] = MANY_KEYS_WAVES;
+    Plan {
+        fault: Fault::None,
+        opens: opens_on_keys(first),
+        later: opens_on_keys(first + second).split_off(usize::try_from(first).expect("few opens")),
+        hangs_up: true,
+        idle_ms: SPENT_IDLE_MS,
         warm: Warm::Cold,
         refresh: false,
         onion: None,
@@ -2612,6 +2635,9 @@ impl Driver {
         {
             self.start_after_block(plan, outage, opens);
         }
+        if plan.hangs_up {
+            self.release_all();
+        }
         if !plan.later.is_empty() {
             let first = u64::try_from(plan.opens.len()).expect("few opens");
             if plan.fault == Fault::ExtendsRefused {
@@ -2631,6 +2657,7 @@ impl Driver {
         }
         self.release_all();
         self.idle(plan.idle_ms);
+        self.observed.spent_circuits = self.client.spent_circuits();
         if self.observed.bootstrapped > 0 {
             self.observed.reason_after_ready = self.client.boot_waiting().map(|(kind, _)| kind);
         }

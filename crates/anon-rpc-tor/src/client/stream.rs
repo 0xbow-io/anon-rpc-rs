@@ -704,6 +704,22 @@ impl<T: Transport> Client<T> {
         format!("streams={streams}")
     }
 
+    /// A built circuit whose open has not begun on it yet carries no stream but isn't idle.
+    pub(crate) fn open_waits_on(&self, circ: CircId) -> bool {
+        self.streams
+            .pending
+            .iter()
+            .any(|pending| pending.circ == Some(circ))
+    }
+
+    pub(crate) fn carries_streams(&mut self, circ: CircId) -> bool {
+        self.circs
+            .get(circ)
+            .and_then(|circ| Some((circ.conn, circ.wire()?)))
+            .and_then(|(conn, wire)| self.tunnel_streams(conn, wire))
+            .is_some_and(|streams| !streams.is_empty())
+    }
+
     fn tunnel_streams(&mut self, conn: ConnId, wire: u32) -> Option<&mut crate::stream::StreamMap> {
         let (mux, _) = self.chans.get_mut(conn)?.conn()?.split()?;
         Some(&mut mux.tunnel(wire)?.streams)
@@ -720,10 +736,16 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn forget_stream(&mut self, circ: CircId, stream_id: u16) -> bool {
-        let Some((conn, wire)) = self.circs.get(circ).and_then(|c| Some((c.conn, c.wire()?)))
+        let Some((conn, wire, spent)) = self
+            .circs
+            .get(circ)
+            .and_then(|c| Some((c.conn, c.wire()?, c.spent)))
         else {
             return false;
         };
+        if spent {
+            self.defer(super::Work::StreamLeft(circ));
+        }
         self.tunnel_streams(conn, wire)
             .is_some_and(|streams| streams.close(stream_id))
     }

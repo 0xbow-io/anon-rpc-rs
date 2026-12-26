@@ -674,6 +674,11 @@ fn stream_checks_catch() -> Option<&'static u64> {
         .iter()
         .find(|&&seed| refusal_check(seed).is_err())
         .or_else(|| {
+            MANY_KEYS_SEEDS
+                .iter()
+                .find(|&&seed| many_keys_check(seed).is_err())
+        })
+        .or_else(|| {
             LOST_TUNNEL_SEEDS
                 .iter()
                 .find(|&&seed| lost_tunnels_check(seed).is_err())
@@ -1148,6 +1153,27 @@ fn learned_check(seed: u64) -> Result<(), String> {
             "learned seed {seed}: close {close:?} leaves {over:?} of {} builds over it",
             builds.len()
         )),
+    }
+}
+
+const MANY_KEYS_SEEDS: &[u64] = &[0, 2];
+
+fn many_keys_check(seed: u64) -> Result<(), String> {
+    let outcome = client::run_plan(seed, client::many_keys_plan(seed));
+    println!(
+        "many keys seed {seed}: {} opens failed, {} spent circuits",
+        outcome.observed.failed.len(),
+        outcome.observed.spent_circuits
+    );
+    passes("many keys", seed, &outcome)
+}
+
+#[test]
+fn more_keys_than_circuits_are_all_served() {
+    for &seed in MANY_KEYS_SEEDS {
+        if let Err(message) = many_keys_check(seed) {
+            panic!("{message}");
+        }
     }
 }
 

@@ -46,6 +46,7 @@ pub(crate) enum Work {
     OnionDescribe(onion::ConnectId),
     OnionAttempt(onion::ConnectId),
     ServePending,
+    StreamLeft(circ::CircId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -388,6 +389,21 @@ impl<T: Transport> Client<T> {
             .collect()
     }
 
+    /// Built circuits that carry nothing and take no new stream, because their first is too old.
+    #[cfg(feature = "sim")]
+    pub fn spent_circuits(&mut self) -> usize {
+        let spent_ms = self.now.mono_ms.saturating_sub(circ::DIRTY_MS_MAX);
+        let spent: Vec<circ::CircId> = self
+            .circs
+            .iter()
+            .filter(|(_, circ)| circ.is_built())
+            .filter(|(_, circ)| circ.dirty_since_ms.is_some_and(|since| since <= spent_ms))
+            .map(|(id, _)| id)
+            .collect();
+        let idle = spent.into_iter().filter(|id| !self.carries_streams(*id));
+        idle.count()
+    }
+
     #[cfg(feature = "sim")]
     pub fn boot_restarts(&self) -> u32 {
         self.boot.restarts()
@@ -544,6 +560,7 @@ impl<T: Transport> Client<T> {
                 Work::OnionDescribe(id) => self.describe_next(id),
                 Work::OnionAttempt(id) => self.attempt_next(id),
                 Work::ServePending => self.serve_pending(),
+                Work::StreamLeft(id) => self.retire_if_spent(id),
             }
         }
         assert!(self.work.is_empty());

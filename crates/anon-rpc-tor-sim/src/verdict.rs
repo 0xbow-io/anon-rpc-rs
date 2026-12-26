@@ -1074,6 +1074,15 @@ fn check_idle_links(outcome: &Outcome) -> Result<(), String> {
     }
 }
 
+fn check_spent_circuits(outcome: &Outcome) -> Result<(), String> {
+    match outcome.observed.spent_circuits {
+        0 => Ok(()),
+        spent => Err(format!(
+            "{spent} circuits stayed open with no stream after they stopped taking new ones"
+        )),
+    }
+}
+
 fn check_held_text(outcome: &Outcome) -> Result<(), String> {
     let held_len = outcome.observed.held_consensus_len;
     if outcome.observed.bootstrapped > 0 && held_len > 0 {
@@ -1409,6 +1418,7 @@ pub fn verdict(outcome: &Outcome) -> Verdict {
     .and_then(|()| check_held_text(outcome))
     .and_then(|()| check_md_file(outcome))
     .and_then(|()| check_idle_links(outcome))
+    .and_then(|()| check_spent_circuits(outcome))
     .and_then(|()| check_guard_channel(outcome))
     .and_then(|()| check_certs(outcome))
     .and_then(|()| check_early_data(outcome))
