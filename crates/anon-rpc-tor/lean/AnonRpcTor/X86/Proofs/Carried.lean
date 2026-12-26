@@ -140,6 +140,9 @@ import AnonRpcTor.Proofs.OnionInnerParse
 import AnonRpcTor.Proofs.OnionDecode
 import AnonRpcTor.Proofs.FlowStream
 import AnonRpcTor.Proofs.OnionMiddle
+import AnonRpcTor.Proofs.DirLifetime
+import AnonRpcTor.Proofs.FastStart
+import AnonRpcTor.Proofs.DirDocuments
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -896,3 +899,44 @@ carry_over_tor_x86
   AnonRpcTor.Proofs.OnionNetdoc.read_middle_loop_spec
   AnonRpcTor.Proofs.OnionNetdoc.read_middle_spec
   AnonRpcTor.Proofs.OnionNetdoc.middle_parse_ok
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_x86
+  AnonRpcTor.Proofs.DirLifetime.required_ok_iff
+  AnonRpcTor.Proofs.DirLifetime.finish_times
+  AnonRpcTor.Proofs.DirLifetime.parse_document_header
+  AnonRpcTor.Proofs.DirLifetime.consensus_lifetime
+  AnonRpcTor.Proofs.DirLifetime.parse_single_ok
+  AnonRpcTor.Proofs.DirLifetime.microdesc_parse_ok
+  AnonRpcTor.Proofs.DirLifetime.take_document_ok
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_x86
+  AnonRpcTor.Proofs.Fast.start_spec
+  AnonRpcTor.Proofs.Fast.start_finish
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_x86
+  AnonRpcTor.Proofs.Dir.section_step_mono
+  AnonRpcTor.Proofs.Dir.section_stop_mono
+  AnonRpcTor.Proofs.Dir.parse_document_signed_from
+  AnonRpcTor.Proofs.Dir.authcert_parse_document_frame
+  AnonRpcTor.Proofs.Dir.microdesc_parse_document_frame
+  AnonRpcTor.Proofs.Dir.authcert_parse_document_inv
+  AnonRpcTor.Proofs.Dir.advance_spec
+  AnonRpcTor.Proofs.Dir.skip_step_spec
+  AnonRpcTor.Proofs.Dir.skip_to_intro_spec
+  AnonRpcTor.Proofs.Dir.take_document_spec
+  AnonRpcTor.Proofs.Dir.microdesc_parse_document_inv
+  AnonRpcTor.Proofs.Dir.authcert_keeps
+  AnonRpcTor.Proofs.Dir.microdesc_keeps
+  AnonRpcTor.Proofs.Dir.authcerts_spec
+  AnonRpcTor.Proofs.Dir.microdescs_spec
+  AnonRpcTor.Proofs.Dir.authcert_document_signed
+  AnonRpcTor.Proofs.Dir.microdesc_document_ok
+  AnonRpcTor.Proofs.Dir.microdesc_parse_document
+  AnonRpcTor.Proofs.Dir.verified_cert_spec
+  AnonRpcTor.Proofs.Dir.verified_keys
