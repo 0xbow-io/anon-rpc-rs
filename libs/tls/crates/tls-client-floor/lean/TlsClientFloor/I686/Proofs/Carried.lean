@@ -22,7 +22,7 @@ import X509Verify.Proofs.I686
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_floor_i686 TlsClientFloor.shipped TlsClientFloor.shipped_public
-  TlsClientFloor.shipped_dual
+  TlsClientFloor.shipped_dual TlsClientFloor.started_err TlsClientFloor.begun_err
 
 /-- **The shipped client authenticates its server, on i686** (`TlsClientFloor.shipped`, for the
 i686 extractions), with the host's premises and no others. -/
@@ -36,3 +36,11 @@ add_decl_doc TlsClientFloor.I686.shipped_public
 /-- **The shipped client with TLS 1.2 authenticates its server, on i686**
 (`TlsClientFloor.shipped_dual`, for the i686 extractions), with the host's premises and no others. -/
 add_decl_doc TlsClientFloor.I686.shipped_dual
+
+/-- `Client::new` over `Floor<E>` fails only with `Config`, `Provider` or `BufferFull`, on i686
+(`TlsClientFloor.started_err`, for the i686 extractions). -/
+add_decl_doc TlsClientFloor.I686.started_err
+
+/-- `Client::with_tls12` over `Floor<E>` fails only with `Config` or `Provider`, on i686
+(`TlsClientFloor.begun_err`, for the i686 extractions). -/
+add_decl_doc TlsClientFloor.I686.begun_err

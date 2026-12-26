@@ -22,7 +22,7 @@ import X509Verify.Proofs.Armv7
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_floor_armv7 TlsClientFloor.shipped TlsClientFloor.shipped_public
-  TlsClientFloor.shipped_dual
+  TlsClientFloor.shipped_dual TlsClientFloor.started_err TlsClientFloor.begun_err
 
 /-- **The shipped client authenticates its server, on armv7** (`TlsClientFloor.shipped`, for the
 armv7 extractions), with the host's premises and no others. -/
@@ -36,3 +36,11 @@ add_decl_doc TlsClientFloor.Armv7.shipped_public
 /-- **The shipped client with TLS 1.2 authenticates its server, on armv7**
 (`TlsClientFloor.shipped_dual`, for the armv7 extractions), with the host's premises and no others. -/
 add_decl_doc TlsClientFloor.Armv7.shipped_dual
+
+/-- `Client::new` over `Floor<E>` fails only with `Config`, `Provider` or `BufferFull`, on armv7
+(`TlsClientFloor.started_err`, for the armv7 extractions). -/
+add_decl_doc TlsClientFloor.Armv7.started_err
+
+/-- `Client::with_tls12` over `Floor<E>` fails only with `Config` or `Provider`, on armv7
+(`TlsClientFloor.begun_err`, for the armv7 extractions). -/
+add_decl_doc TlsClientFloor.Armv7.begun_err

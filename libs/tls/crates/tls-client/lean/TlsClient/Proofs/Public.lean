@@ -108,6 +108,22 @@ def SentData (e e' : Tls.Spec.Established) (ws : Nat) (data o : ByteArray) : Pro
     Tls.Spec.trafficKeys e'.suite e'.clientApp = some k ∧
     Tls.Spec.protectRecord e'.suite k.key k.iv seq .applicationData data 0 = some r ∧ o = u ++ r
 
+/-- `SentData` at the sequence number `seq` of the record of application data: `ws`, or 0 under
+the next generation's key after a KeyUpdate. -/
+def SentAt (e e' : Tls.Spec.Established) (ws seq : Nat) (data o : ByteArray) : Prop :=
+  ∃ u k r, ((e' = e ∧ seq = ws ∧ u = ByteArray.empty) ∨
+      (Tls.Spec.updateClient e = some e' ∧ seq = 0 ∧ ∃ k0,
+        Tls.Spec.trafficKeys e.suite e.clientApp = some k0 ∧
+        Tls.Spec.protectRecord e.suite k0.key k0.iv ws .handshake Tls.Spec.keyUpdateMessage 0 =
+          some u)) ∧
+    Tls.Spec.trafficKeys e'.suite e'.clientApp = some k ∧
+    Tls.Spec.protectRecord e'.suite k.key k.iv seq .applicationData data 0 = some r ∧ o = u ++ r
+
+theorem SentAt.sent {e e' : Tls.Spec.Established} {ws seq : Nat} {data o : ByteArray}
+    (h : SentAt e e' ws seq data o) : SentData e e' ws data o := by
+  obtain ⟨u, k, r, h1, h2, h3, h4⟩ := h
+  exact ⟨u, seq, k, r, h1, h2, h3, h4⟩
+
 theorem key_update_after : connection.KEY_UPDATE_AFTER ⦃ n => n.val = keyUpdateAfter ⦄ := by
   unfold connection.KEY_UPDATE_AFTER
   step as ⟨n, hn⟩
@@ -249,15 +265,18 @@ theorem refresh_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
     · rw [show x1.io.read = x.io.read from u3]; exact hl.read
     · unfold Tls.Spec.updateClient; simp only [hlim, ite_true, v2]; rfl
 
-/-- `Connection::send`: one record of application data, or nothing for want of room. -/
-theorem send_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
+/-- `Connection::send`: one record of application data, or nothing for want of room. The record is
+at the sequence number of the client's write state, which it moves one on (section 5.3). -/
+theorem send_seq_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
     (hx : DrivenG dual inst Abs env cfg h k0 x c rcv dlv) {e : Tls.Spec.Established}
     (hs : c.session = .connected e) (data : Slice Std.U8) :
     connection.Connection.send inst x env.p data ⦃ y => match y.1 with
       | .Ok n => n.val ≤ data.val.length ∧ (0 < data.val.length → 0 < n.val) ∧
-          ∃ e' ws o, DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
-            ws ≤ keyUpdateAfter ∧ SentData e e' ws (bs (data.val.take n.val)) o ∧
-            bs y.2.io.out.val = bs x.io.out.val ++ o
+          ∃ e' ws seq o, DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
+            ws ≤ keyUpdateAfter ∧ SentAt e e' ws seq (bs (data.val.take n.val)) o ∧
+            bs y.2.io.out.val = bs x.io.out.val ++ o ∧
+            (∃ p, x.io.write = some p ∧ DirRep inst e.suite e.clientApp ws p) ∧
+            ∃ p', y.2.io.write = some p' ∧ DirRep inst e'.suite e'.clientApp (seq + 1) p'
       | .Err err => (err = .BufferFull ∧ ∃ e' o,
             DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
             bs y.2.io.out.val = bs x.io.out.val ++ o) ∨
@@ -345,25 +364,50 @@ theorem send_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
     question
     obtain ⟨r, q4, q5, w', q6, q7⟩ := q4
     rw [hsv] at q4
-    refine ⟨by omega, by omega, e', ws, u ++ r, ?_, hws, ?_, by
-      rw [q5, b5, ByteArray.append_assoc]⟩
+    refine ⟨by omega, by omega, e', ws, ws', u ++ r, ?_, hws, ?_, by
+      rw [q5, b5, ByteArray.append_assoc], hl.write, w', q6, k, hk, hiv, q7⟩
     · exact hd1.rekey (x' := { x1 with io := io' }) rfl b1 (ws := ws' + 1) (s := .connected e') (by omega)
         ⟨cn', rfl, b2, q1, by rw [q2]; exact b4.read, w', q6, k, hk, hiv, q7⟩ (Or.inl rfl)
-    · refine ⟨u, ws', k, r, ?_, hk, q4, rfl⟩
+    · refine ⟨u, k, r, ?_, hk, q4, rfl⟩
       rcases b6 with ⟨c1, c2, c3⟩ | ⟨c1, c2, c3⟩
       · exact Or.inl ⟨c1, c2, c3⟩
       · exact Or.inr ⟨c1, c2, c3⟩
 
+/-- `Connection::send`: one record of application data, or nothing for want of room. -/
+theorem send_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
+    (hx : DrivenG dual inst Abs env cfg h k0 x c rcv dlv) {e : Tls.Spec.Established}
+    (hs : c.session = .connected e) (data : Slice Std.U8) :
+    connection.Connection.send inst x env.p data ⦃ y => match y.1 with
+      | .Ok n => n.val ≤ data.val.length ∧ (0 < data.val.length → 0 < n.val) ∧
+          ∃ e' ws o, DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
+            ws ≤ keyUpdateAfter ∧ SentData e e' ws (bs (data.val.take n.val)) o ∧
+            bs y.2.io.out.val = bs x.io.out.val ++ o
+      | .Err err => (err = .BufferFull ∧ ∃ e' o,
+            DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
+            bs y.2.io.out.val = bs x.io.out.val ++ o) ∨
+          (∃ ws, WriteWhy inst env.p e ws err ∧ y.2.io.out.val.length ≤ outCap ∧
+            Keyed inst y.2.io) ⦄ := by
+  refine WP.spec_mono (send_seq_spec law klaw hx hs data) fun y hy => ?_
+  rcases y with ⟨r1, y2⟩
+  cases r1 with
+  | Ok n =>
+    obtain ⟨k1, k2, e', ws, seq, o, k3, k4, k5, k6, -⟩ := hy
+    exact ⟨k1, k2, e', ws, o, k3, k4, k5.sent, k6⟩
+  | Err e => exact hy
+
 /-- `Connection::write` on a connected client: section 5's records of application data under the
-client's key. `BufferFull` leaves the connection as it was, or with a KeyUpdate sent. -/
-theorem write_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
+client's key, at the sequence number of its write state, which the record moves one on (section
+5.3). `BufferFull` leaves the connection as it was, or with a KeyUpdate sent. -/
+theorem write_seq_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
     (hx : DrivenG dual inst Abs env cfg h k0 x c rcv dlv) (data : Slice Std.U8) :
     connection.Connection.write inst x env.p data ⦃ y => match y.1 with
       | .Ok n => n.val ≤ data.val.length ∧ (0 < data.val.length → 0 < n.val) ∧
-          ∃ e e' ws o, c.session = .connected e ∧
+          ∃ e e' ws seq o, c.session = .connected e ∧
             DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
-            ws ≤ keyUpdateAfter ∧ SentData e e' ws (bs (data.val.take n.val)) o ∧
-            bs y.2.io.out.val = bs x.io.out.val ++ o
+            ws ≤ keyUpdateAfter ∧ SentAt e e' ws seq (bs (data.val.take n.val)) o ∧
+            bs y.2.io.out.val = bs x.io.out.val ++ o ∧
+            (∃ p, x.io.write = some p ∧ DirRep inst e.suite e.clientApp ws p) ∧
+            ∃ p', y.2.io.write = some p' ∧ DirRep inst e'.suite e'.clientApp (seq + 1) p'
       | .Err err => (err = .Closed ∧ y.2 = x ∧ c.session.handshaking = true) ∨
           (err = .BufferFull ∧ ∃ e' o,
             DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
@@ -386,12 +430,12 @@ theorem write_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
     rw [hcon] at this
     cases hc : c.session <;> rw [hc] at this <;>
       first | exact ⟨_, rfl⟩ | (simp [Tls.Spec.Session.handshaking] at this)
-  step with send_spec law klaw hx hs data as ⟨r, x1, hy⟩
+  step with send_seq_spec law klaw hx hs data as ⟨r, x1, hy⟩
   cases r with
   | Ok n =>
-    obtain ⟨h1, h2, e', ws', o, h3⟩ := hy
+    obtain ⟨h1, h2, e', ws', sq, o, h3⟩ := hy
     simp only [WP.spec_ok]
-    exact ⟨h1, h2, e, e', ws', o, hs, h3⟩
+    exact ⟨h1, h2, e, e', ws', sq, o, hs, h3⟩
   | Err err =>
     rcases hy with ⟨rfl, hy⟩ | ⟨ws1, hwhy, hcap, hkey⟩
     · simp only [WP.spec_ok]
@@ -402,6 +446,30 @@ theorem write_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
       | exact absurd rfl hne
       | (step with hf as ⟨e1, x2, f1, f2, f3, f4⟩
          exact Or.inr (Or.inr ⟨e, ws1, hs, by rw [f1]; exact hwhy, by rw [f1]; exact f2, f4⟩))
+
+/-- `Connection::write` on a connected client: section 5's records of application data under the
+client's key. `BufferFull` leaves the connection as it was, or with a KeyUpdate sent. -/
+theorem write_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
+    (hx : DrivenG dual inst Abs env cfg h k0 x c rcv dlv) (data : Slice Std.U8) :
+    connection.Connection.write inst x env.p data ⦃ y => match y.1 with
+      | .Ok n => n.val ≤ data.val.length ∧ (0 < data.val.length → 0 < n.val) ∧
+          ∃ e e' ws o, c.session = .connected e ∧
+            DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
+            ws ≤ keyUpdateAfter ∧ SentData e e' ws (bs (data.val.take n.val)) o ∧
+            bs y.2.io.out.val = bs x.io.out.val ++ o
+      | .Err err => (err = .Closed ∧ y.2 = x ∧ c.session.handshaking = true) ∨
+          (err = .BufferFull ∧ ∃ e' o,
+            DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
+            bs y.2.io.out.val = bs x.io.out.val ++ o) ∨
+          (∃ e ws, c.session = .connected e ∧ WriteWhy inst env.p e ws err ∧
+            y.2.phase = .Failed err ∧ y.2.io.out.val.length ≤ outCap) ⦄ := by
+  refine WP.spec_mono (write_seq_spec law klaw hx data) fun y hy => ?_
+  rcases y with ⟨r1, y2⟩
+  cases r1 with
+  | Ok n =>
+    obtain ⟨k1, k2, e, e', ws, seq, o, k3, k4, k5, k6, k7, -⟩ := hy
+    exact ⟨k1, k2, e, e', ws, o, k3, k4, k5, k6.sent, k7⟩
+  | Err e => exact hy
 
 /-! ## Reading -/
 

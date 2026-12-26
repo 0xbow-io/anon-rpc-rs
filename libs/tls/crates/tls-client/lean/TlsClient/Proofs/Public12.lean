@@ -150,10 +150,12 @@ theorem release12_spec (inst : provider.Provider P H K E D)
   · rfl
 
 /-- `Connection12::write` on a client whose handshake has finished: RFC 5246 section 6.2.3.3's
-record of the application data under the client's keys of the flight's key block. Before the
-handshake finishes, `Closed` and nothing changes; `BufferFull` leaves the client's keys; any other
-error fails the connection. -/
-theorem write12_spec {inst : provider.Provider P H K E D} {Abs : suite.HashAlg → List Std.U8 → H → Prop}
+record of the application data under the client's keys of the flight's key block, at the sequence
+number of the client's write state, which the record moves one on (section 6.1: "sequence numbers
+... incremented after each record"). Before the handshake finishes, `Closed` and nothing changes;
+`BufferFull` leaves the client's keys; any other error fails the connection, and is `Provider` or
+comes from a sequence number past section 6.1's `2^64 - 1`. -/
+theorem write12_seq_spec {inst : provider.Provider P H K E D} {Abs : suite.HashAlg → List Std.U8 → H → Prop}
     {alpn : Slice (Slice Std.U8)} {cfg : Config12 Pk} {o0 : Outs K} {l0 : List Sent12}
     {x : tls12.connection.Connection12 P H K E D} {c : Conn12} {rcv dlv : ByteArray}
     (hdit : DitHolds) (hx : Driven12 inst.RecordKeyInst Abs alpn cfg o0 l0 x c rcv dlv)
@@ -167,10 +169,24 @@ theorem write12_spec {inst : provider.Provider P H K E D} {Abs : suite.HashAlg �
               (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientIv seq
               (Tls.Spec.Tls12.explicitNonce (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).nonceBase seq)
               .applicationData (bs (data.val.take n.val)) = some r ∧
-            bs y.2.out.val = bs x.out.val ++ r
+            bs y.2.out.val = bs x.out.val ++ r ∧
+            (∃ p, x.write = some p ∧ ProtRep12 inst.RecordKeyInst (Tls.Spec.Tls12.suiteAead acc.cipherSuite)
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientKey
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientIv
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).nonceBase seq p) ∧
+            ∃ p', y.2.write = some p' ∧ ProtRep12 inst.RecordKeyInst
+              (Tls.Spec.Tls12.suiteAead acc.cipherSuite)
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientKey
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientIv
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).nonceBase (seq + 1) p'
       | .Err e => (e = .Closed ∧ y.2 = x ∧ c.session.negotiating = true) ∨
           (e = .BufferFull ∧ Driven12 inst.RecordKeyInst Abs alpn cfg (outs y.2) c.sent y.2 c rcv dlv) ∨
-          y.2.phase = .Failed e ⦄ := by
+          (y.2.phase = .Failed e ∧ ∃ acc f seq p, c.session = .connected acc f ∧ x.write = some p ∧
+            ProtRep12 inst.RecordKeyInst (Tls.Spec.Tls12.suiteAead acc.cipherSuite)
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientKey
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientIv
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).nonceBase seq p ∧
+            (Tls.Spec.Tls12.maxSequenceNumber12 < seq ∨ e = .Provider)) ⦄ := by
   obtain ⟨st, hph, hrep⟩ := hx.between.live
   have hcap := hx.between.cap
   have hwk := hx.between.wkeys
@@ -268,11 +284,25 @@ theorem write12_spec {inst : provider.Provider P H K E D} {Abs : suite.HashAlg �
                   (Tls.Spec.Tls12.explicitNonce (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).nonceBase
                     seq)
                   .applicationData (bs (data.val.take n.val)) = some r ∧
-                bs y.2.out.val = bs x.out.val ++ r
+                bs y.2.out.val = bs x.out.val ++ r ∧
+            (∃ p, x.write = some p ∧ ProtRep12 inst.RecordKeyInst (Tls.Spec.Tls12.suiteAead acc.cipherSuite)
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientKey
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientIv
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).nonceBase seq p) ∧
+            ∃ p', y.2.write = some p' ∧ ProtRep12 inst.RecordKeyInst
+              (Tls.Spec.Tls12.suiteAead acc.cipherSuite)
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientKey
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientIv
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).nonceBase (seq + 1) p'
           | .Err e => (e = .Closed ∧ y.2 = x ∧ c.session.negotiating = true) ∨
               (e = .BufferFull ∧
                 Driven12 inst.RecordKeyInst Abs alpn cfg (outs y.2) c.sent y.2 c rcv dlv) ∨
-              y.2.phase = .Failed e ⦄ := by
+              (y.2.phase = .Failed e ∧ ∃ acc f seq p, c.session = .connected acc f ∧ x.write = some p ∧
+            ProtRep12 inst.RecordKeyInst (Tls.Spec.Tls12.suiteAead acc.cipherSuite)
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientKey
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientIv
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).nonceBase seq p ∧
+            (Tls.Spec.Tls12.maxSequenceNumber12 < seq ∨ e = .Provider)) ⦄ := by
       intro hpos
       step with PrfP.get_range_to_spec data n hnl as ⟨o1, t, ho1, ht, htl⟩
       subst ho1
@@ -294,10 +324,10 @@ theorem write12_spec {inst : provider.Provider P H K E D} {Abs : suite.HashAlg �
       | Ok u =>
         obtain ⟨r, hr, hout, w', hw', hp'⟩ := q3
         question
-        refine ⟨hnl, hpos, hkeep w' _ hw' hp', acc, f, seq, r, hs, ?_, hout⟩
+        refine ⟨hnl, hpos, hkeep w' _ hw' hp', acc, f, seq, r, hs, ?_, hout, ⟨w, hw, hp⟩, w', hw', hp'⟩
         rw [← ht]; exact hr
       | Err e =>
-        obtain ⟨hout, ⟨w', seq', hw', hp'⟩, -⟩ := q3
+        obtain ⟨hout, ⟨w', seq', hw', hp'⟩, hwhy⟩ := q3
         have hcap1 : y1.out.val.length ≤ outCap := q1
         have hwr1 : WriteRep inst.RecordKeyInst y1 := fun w2 h2 => by
           rw [hw'] at h2; cases h2; exact ⟨_, _, _, _, _, hp'⟩
@@ -311,24 +341,63 @@ theorem write12_spec {inst : provider.Provider P H K E D} {Abs : suite.HashAlg �
           rintro ⟨e1, y2⟩ ⟨k1, k2, -⟩
           question
           subst k1
-          exact Or.inr (Or.inr k2)
+          refine Or.inr (Or.inr ⟨k2, acc, f, seq, w, hs, hw, hp, ?_⟩)
+          rcases hwhy with ⟨hb, -⟩ | ⟨-, hm⟩
+          · cases hb
+          · exact hm
     by_cases h0 : n = 0#usize
     · rw [ite_of_pos h0]
       have h0 : n.val = 0 := by rw [h0]; rfl
       rw [EncodeP.is_empty_ok, bind_ok]
       by_cases he : data.val = []
       · rw [decide_eq_true he, if_pos rfl]
-        exact hseal (fun h => by rw [he] at h; simp at h)
+        have k := hseal (fun h => by rw [he] at h; simp at h)
+        rw [hw] at k; exact k
       · rw [decide_eq_false he, if_neg (by simp), WP.spec_ok]
         exact Or.inr (Or.inl ⟨rfl, hx.reframe rfl hcap hx.between.write (by rw [hs]; exact ⟨w, seq, hw, hp⟩)⟩)
     · rw [ite_of_neg h0]
       have h0 : n.val ≠ 0 := fun h => h0 (UScalar.val_eq_imp _ _ h)
-      exact hseal (fun _ => by omega)
+      have k := hseal (fun _ => by omega)
+      rw [hw] at k; exact k
   all_goals
     simp only [bind_ok, core.option.Option.is_none, Option.isNone_none, ite_true, WP.spec_ok]
     refine Or.inl ⟨by simp, by simp, hneg fun acc f h => ?_⟩
     rw [h] at hrep
     exact hrep.elim
+
+/-- `Connection12::write` on a client whose handshake has finished: RFC 5246 section 6.2.3.3's
+record of the application data under the client's keys of the flight's key block. Before the
+handshake finishes, `Closed` and nothing changes; `BufferFull` leaves the client's keys; any other
+error fails the connection. -/
+theorem write12_spec {inst : provider.Provider P H K E D} {Abs : suite.HashAlg → List Std.U8 → H → Prop}
+    {alpn : Slice (Slice Std.U8)} {cfg : Config12 Pk} {o0 : Outs K} {l0 : List Sent12}
+    {x : tls12.connection.Connection12 P H K E D} {c : Conn12} {rcv dlv : ByteArray}
+    (hdit : DitHolds) (hx : Driven12 inst.RecordKeyInst Abs alpn cfg o0 l0 x c rcv dlv)
+    (data : Slice Std.U8) :
+    tls12.connection.Connection12.impl.write inst x data ⦃ y => match y.1 with
+      | .Ok n => n.val ≤ data.val.length ∧ (0 < data.val.length → 0 < n.val) ∧
+          Driven12 inst.RecordKeyInst Abs alpn cfg (outs y.2) c.sent y.2 c rcv dlv ∧
+          ∃ acc f seq r, c.session = .connected acc f ∧
+            Tls.Spec.Tls12.protectRecord12 (Tls.Spec.Tls12.suiteAead acc.cipherSuite)
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientKey
+              (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientIv seq
+              (Tls.Spec.Tls12.explicitNonce (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).nonceBase seq)
+              .applicationData (bs (data.val.take n.val)) = some r ∧
+            bs y.2.out.val = bs x.out.val ++ r
+      | .Err e => (e = .Closed ∧ y.2 = x ∧ c.session.negotiating = true) ∨
+          (e = .BufferFull ∧ Driven12 inst.RecordKeyInst Abs alpn cfg (outs y.2) c.sent y.2 c rcv dlv) ∨
+          y.2.phase = .Failed e ⦄ := by
+  refine WP.spec_mono (write12_seq_spec hdit hx data) fun y hy => ?_
+  rcases y with ⟨r1, y2⟩
+  cases r1 with
+  | Ok n =>
+    obtain ⟨k1, k2, k3, acc, f, seq, r, k4, k5, k6, -⟩ := hy
+    exact ⟨k1, k2, k3, acc, f, seq, r, k4, k5, k6⟩
+  | Err e =>
+    rcases hy with h | h | h
+    · exact Or.inl h
+    · exact Or.inr (Or.inl h)
+    · exact Or.inr (Or.inr h.1)
 
 end
 

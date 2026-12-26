@@ -3,6 +3,7 @@ import TlsClientFloor.Proofs.Prf
 import TlsClientFloor.Proofs.Record12
 import TlsClient.Proofs.DualHeld
 import TlsClient.Proofs.Auth12
+import TlsClient.Proofs.Construct
 
 /-!
 # The client the SDK ships, with TLS 1.2
@@ -51,6 +52,36 @@ theorem laws12 (hf : EntropyLaw e p.entropy) (ht : TrustLaw tinst config.verifie
     (VerifyP.sound p)
   prf := prf_law e p
   key := key_law12 e p
+
+/-- `Client::new` over `Floor<E>` (`started`) fails only with `Config`, with `Provider` after the
+floor returned an error, or with `BufferFull` when the ClientHello's records don't fit. -/
+theorem started_err (hf : EntropyLaw e p.entropy) (ht : TrustLaw tinst config.verifier answer)
+    (cached : Option _root_.tls_client.group.NamedGroup) :
+    _root_.tls_client.client.Client.new (floor e) (authenticator e tinst) p config server cached
+      ⦃ r => match r with
+        | .Ok x => ∃ h c ch, FirstHello config h ∧ h.messages = [ch] ∧
+            Runs (floor e) (authenticator e tinst) HashAbs (specConfig answer config server) h x c
+              ByteArray.empty ByteArray.empty ∧
+            PlainRecords 0x0301 ch (bs x.connection.io.out.val)
+        | .Err err => DualP.CErr13 (floor e) p err ⦄ := by
+  refine WP.spec_mono (DualP.new_err_spec p config server cached (laws hf ht) (gen_law e p hf)) ?_
+  intro r hr
+  cases r <;> exact hr
+
+/-- `Client::with_tls12` over `Floor<E>` is the specification's client before any octet, or fails
+only with `Config`, or with `Provider` after the floor returned an error. -/
+theorem begun_err (hf : EntropyLaw e p.entropy) (ht : TrustLaw tinst config.verifier answer)
+    (hguard : VersionsP.DitReturns) (hdit : DitHolds)
+    (cached : Option _root_.tls_client.group.NamedGroup) :
+    _root_.tls_client.versions.Client.with_tls12 (floorPrf e) (authenticator e tinst) p config server
+      cached ⦃ r => match r with
+        | .Ok x => ∃ d, x = ⟨.Dual d⟩ ∧ DualP.Begun (floorPrf e) (authenticator e tinst) HashAbs
+            (specConfig answer config server) (auth12 answer config server) KeyRel d.core
+        | .Err err => DualP.CErr (floor e) p err ⦄ := by
+  refine WP.spec_mono (DualP.with_tls12_err_spec hguard p config server cached (laws hf ht)
+    (laws12 hf ht hdit) (gen_law e p hf) hdit) ?_
+  intro r hr
+  cases r <;> exact hr
 
 end
 

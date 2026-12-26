@@ -27,6 +27,8 @@ import TlsClient.Proofs.Ske12
 import TlsClient.Proofs.Auth12
 import TlsClient.Proofs.Request12
 import TlsClient.Proofs.DualFacts
+import TlsClient.Proofs.DualAccessors
+import TlsClient.Proofs.Construct
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -114,3 +116,6 @@ carry_over_tls_i686
   TlsClient.Req12P.decode_fields_spec TlsClient.Req12P.strict_run TlsClient.Req12P.names_alert
   TlsClient.Req12P.decode_certificate_request12_spec TlsClient.Req12P.certificate_request_spec12
   TlsClient.DualP.dual_held TlsClient.DualP.dual_connected TlsClient.DualP.dual_facts
+  TlsClient.SessionP.send_seq_spec TlsClient.SessionP.write_seq_spec TlsClient.Drv12P.write12_seq_spec
+  TlsClient.DualP.view_accessors TlsClient.DualP.dual_accessors TlsClient.DualP.view_write
+  TlsClient.DualP.dual_write TlsClient.DualP.with_tls12_err_spec TlsClient.DualP.new_err_spec
