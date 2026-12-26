@@ -174,6 +174,11 @@ import AnonRpcTor.Proofs.OnionDecodeTotal
 import AnonRpcTor.Proofs.KeyWipe
 import AnonRpcTor.Proofs.CcParams
 import AnonRpcTor.Proofs.GapSpecs
+import AnonRpcTor.Spec.Ntor3Request
+import AnonRpcTor.Spec.FetchPath
+import AnonRpcTor.Proofs.ClientPure
+import AnonRpcTor.Proofs.Ntor3Request
+import AnonRpcTor.Proofs.FetchPath
 
 open Lean Elab Command
 
@@ -3047,3 +3052,105 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Wasm32.Proofs.GapSpecs.quantile_ln_ratio_tot
 #print axioms AnonRpcTor.Wasm32.Proofs.GapSpecs.q32_spec
 #print axioms AnonRpcTor.Wasm32.Proofs.GapSpecs.saturate_ms_spec
+#print axioms AnonRpcTor.Spec.Ntor3Request.classify_encode
+#print axioms AnonRpcTor.Proofs.ClientPure.testBit_96
+#print axioms AnonRpcTor.Proofs.ClientPure.and_96_iff
+#print axioms AnonRpcTor.Proofs.ClientPure.fixed_can_send_spec
+#print axioms AnonRpcTor.Proofs.ClientPure.can_send_spec
+#print axioms AnonRpcTor.Proofs.ClientPure.can_send_full
+#print axioms AnonRpcTor.Proofs.ClientPure.use_fixed_window_spec
+#print axioms AnonRpcTor.Proofs.ClientPure.total_spec
+#print axioms AnonRpcTor.Proofs.ClientPure.kind_max_spec
+#print axioms AnonRpcTor.Proofs.ClientPure.known_mask_spec
+#print axioms AnonRpcTor.Proofs.ClientPure.relay_supports_cgo_spec
+#print axioms AnonRpcTor.X86.Proofs.ClientPure.fixed_can_send_spec
+#print axioms AnonRpcTor.X86.Proofs.ClientPure.can_send_spec
+#print axioms AnonRpcTor.X86.Proofs.ClientPure.can_send_full
+#print axioms AnonRpcTor.X86.Proofs.ClientPure.use_fixed_window_spec
+#print axioms AnonRpcTor.X86.Proofs.ClientPure.total_spec
+#print axioms AnonRpcTor.X86.Proofs.ClientPure.kind_max_spec
+#print axioms AnonRpcTor.X86.Proofs.ClientPure.known_mask_spec
+#print axioms AnonRpcTor.X86.Proofs.ClientPure.relay_supports_cgo_spec
+#print axioms AnonRpcTor.Armv7.Proofs.ClientPure.fixed_can_send_spec
+#print axioms AnonRpcTor.Armv7.Proofs.ClientPure.can_send_spec
+#print axioms AnonRpcTor.Armv7.Proofs.ClientPure.can_send_full
+#print axioms AnonRpcTor.Armv7.Proofs.ClientPure.use_fixed_window_spec
+#print axioms AnonRpcTor.Armv7.Proofs.ClientPure.total_spec
+#print axioms AnonRpcTor.Armv7.Proofs.ClientPure.kind_max_spec
+#print axioms AnonRpcTor.Armv7.Proofs.ClientPure.known_mask_spec
+#print axioms AnonRpcTor.Armv7.Proofs.ClientPure.relay_supports_cgo_spec
+#print axioms AnonRpcTor.I686.Proofs.ClientPure.fixed_can_send_spec
+#print axioms AnonRpcTor.I686.Proofs.ClientPure.can_send_spec
+#print axioms AnonRpcTor.I686.Proofs.ClientPure.can_send_full
+#print axioms AnonRpcTor.I686.Proofs.ClientPure.use_fixed_window_spec
+#print axioms AnonRpcTor.I686.Proofs.ClientPure.total_spec
+#print axioms AnonRpcTor.I686.Proofs.ClientPure.kind_max_spec
+#print axioms AnonRpcTor.I686.Proofs.ClientPure.known_mask_spec
+#print axioms AnonRpcTor.I686.Proofs.ClientPure.relay_supports_cgo_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.ClientPure.fixed_can_send_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.ClientPure.can_send_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.ClientPure.can_send_full
+#print axioms AnonRpcTor.Wasm32.Proofs.ClientPure.use_fixed_window_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.ClientPure.total_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.ClientPure.kind_max_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.ClientPure.known_mask_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.ClientPure.relay_supports_cgo_spec
+#print axioms AnonRpcTor.Proofs.Ntor3Request.anyM_ok
+#print axioms AnonRpcTor.Proofs.Ntor3Request.readRequests_succ
+#print axioms AnonRpcTor.Proofs.Ntor3Request.u8_eq_iff_val
+#print axioms AnonRpcTor.Proofs.Ntor3Request.reqOf_injective
+#print axioms AnonRpcTor.Proofs.Ntor3Request.message_spec
+#print axioms AnonRpcTor.Proofs.Ntor3Request.extension_spec
+#print axioms AnonRpcTor.Proofs.Ntor3Request.requests_cgo_eq
+#print axioms AnonRpcTor.Proofs.Ntor3Request.of_loop_spec
+#print axioms AnonRpcTor.Proofs.Ntor3Request.of_spec
+#print axioms AnonRpcTor.Proofs.Ntor3Request.of_message
+#print axioms AnonRpcTor.Proofs.Ntor3Request.hop_format_spec
+#print axioms AnonRpcTor.X86.Proofs.Ntor3Request.message_spec
+#print axioms AnonRpcTor.X86.Proofs.Ntor3Request.extension_spec
+#print axioms AnonRpcTor.X86.Proofs.Ntor3Request.requests_cgo_eq
+#print axioms AnonRpcTor.X86.Proofs.Ntor3Request.of_loop_spec
+#print axioms AnonRpcTor.X86.Proofs.Ntor3Request.of_spec
+#print axioms AnonRpcTor.X86.Proofs.Ntor3Request.of_message
+#print axioms AnonRpcTor.X86.Proofs.Ntor3Request.hop_format_spec
+#print axioms AnonRpcTor.Armv7.Proofs.Ntor3Request.message_spec
+#print axioms AnonRpcTor.Armv7.Proofs.Ntor3Request.extension_spec
+#print axioms AnonRpcTor.Armv7.Proofs.Ntor3Request.requests_cgo_eq
+#print axioms AnonRpcTor.Armv7.Proofs.Ntor3Request.of_loop_spec
+#print axioms AnonRpcTor.Armv7.Proofs.Ntor3Request.of_spec
+#print axioms AnonRpcTor.Armv7.Proofs.Ntor3Request.of_message
+#print axioms AnonRpcTor.Armv7.Proofs.Ntor3Request.hop_format_spec
+#print axioms AnonRpcTor.I686.Proofs.Ntor3Request.message_spec
+#print axioms AnonRpcTor.I686.Proofs.Ntor3Request.extension_spec
+#print axioms AnonRpcTor.I686.Proofs.Ntor3Request.requests_cgo_eq
+#print axioms AnonRpcTor.I686.Proofs.Ntor3Request.of_loop_spec
+#print axioms AnonRpcTor.I686.Proofs.Ntor3Request.of_spec
+#print axioms AnonRpcTor.I686.Proofs.Ntor3Request.of_message
+#print axioms AnonRpcTor.I686.Proofs.Ntor3Request.hop_format_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3Request.message_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3Request.extension_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3Request.requests_cgo_eq
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3Request.of_loop_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3Request.of_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3Request.of_message
+#print axioms AnonRpcTor.Wasm32.Proofs.Ntor3Request.hop_format_spec
+#print axioms AnonRpcTor.Proofs.FetchPath.encode_length
+#print axioms AnonRpcTor.Proofs.FetchPath.groupN_succ
+#print axioms AnonRpcTor.Proofs.FetchPath.encode_get
+#print axioms AnonRpcTor.Proofs.FetchPath.byteAt_eq
+#print axioms AnonRpcTor.Proofs.FetchPath.group_eq
+#print axioms AnonRpcTor.Proofs.FetchPath.sym_eq
+#print axioms AnonRpcTor.Proofs.FetchPath.encodes_eq
+#print axioms AnonRpcTor.Proofs.FetchPath.strBytes_deref
+#print axioms AnonRpcTor.Proofs.FetchPath.prefix_len
+#print axioms AnonRpcTor.Proofs.FetchPath.prefix_octets
+#print axioms AnonRpcTor.Proofs.FetchPath.fetch_path_len
+#print axioms AnonRpcTor.Proofs.FetchPath.fetch_path_spec
+#print axioms AnonRpcTor.X86.Proofs.FetchPath.fetch_path_len
+#print axioms AnonRpcTor.X86.Proofs.FetchPath.fetch_path_spec
+#print axioms AnonRpcTor.Armv7.Proofs.FetchPath.fetch_path_len
+#print axioms AnonRpcTor.Armv7.Proofs.FetchPath.fetch_path_spec
+#print axioms AnonRpcTor.I686.Proofs.FetchPath.fetch_path_len
+#print axioms AnonRpcTor.I686.Proofs.FetchPath.fetch_path_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.FetchPath.fetch_path_len
+#print axioms AnonRpcTor.Wasm32.Proofs.FetchPath.fetch_path_spec

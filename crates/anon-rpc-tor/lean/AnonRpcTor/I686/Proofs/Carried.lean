@@ -151,6 +151,9 @@ import AnonRpcTor.Proofs.OnionDecodeTotal
 import AnonRpcTor.Proofs.KeyWipe
 import AnonRpcTor.Proofs.CcParams
 import AnonRpcTor.Proofs.GapSpecs
+import AnonRpcTor.Proofs.ClientPure
+import AnonRpcTor.Proofs.Ntor3Request
+import AnonRpcTor.Proofs.FetchPath
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -1070,3 +1073,32 @@ carry_over_tor_i686
   AnonRpcTor.Proofs.GapSpecs.quantile_ln_ratio_tot
   AnonRpcTor.Proofs.GapSpecs.q32_spec
   AnonRpcTor.Proofs.GapSpecs.saturate_ms_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.ClientPure.fixed_can_send_spec
+  AnonRpcTor.Proofs.ClientPure.can_send_spec
+  AnonRpcTor.Proofs.ClientPure.can_send_full
+  AnonRpcTor.Proofs.ClientPure.use_fixed_window_spec
+  AnonRpcTor.Proofs.ClientPure.total_spec
+  AnonRpcTor.Proofs.ClientPure.kind_max_spec
+  AnonRpcTor.Proofs.ClientPure.known_mask_spec
+  AnonRpcTor.Proofs.ClientPure.relay_supports_cgo_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.Ntor3Request.message_spec
+  AnonRpcTor.Proofs.Ntor3Request.extension_spec
+  AnonRpcTor.Proofs.Ntor3Request.requests_cgo_eq
+  AnonRpcTor.Proofs.Ntor3Request.of_loop_spec
+  AnonRpcTor.Proofs.Ntor3Request.of_spec
+  AnonRpcTor.Proofs.Ntor3Request.of_message
+  AnonRpcTor.Proofs.Ntor3Request.hop_format_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_i686
+  AnonRpcTor.Proofs.FetchPath.fetch_path_len
+  AnonRpcTor.Proofs.FetchPath.fetch_path_spec
