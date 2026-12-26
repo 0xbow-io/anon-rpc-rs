@@ -16,6 +16,8 @@ import Inflate.Proofs.Huffman
 import Inflate.Proofs.Blocks
 import Inflate.Proofs.Fast
 import Inflate.Proofs.Stream
+import Inflate.Proofs.Adler32Wasm
+import Inflate.Proofs.Targets
 
 open Lean Elab Command
 
@@ -121,3 +123,17 @@ elab "#audit_axioms" : command => do
 #print axioms inflate_decoder.inflate_panic
 #print axioms inflate_decoder.inflate_fed_panic
 #print axioms inflate_decoder.decompress_spec
+#print axioms inflate_decoder.wasm32.wrun_spec
+#print axioms inflate_decoder.wasm32.run_sums_eq
+#print axioms inflate_decoder.wasm32.arch.adler32.host_eq
+#print axioms inflate_decoder.wasm32.crc32.crc32.host_eq
+#print axioms inflate_decoder.wasm32.adler32_rfc1950
+#print axioms inflate_decoder.wasm32.crc32_rfc1952
+#print axioms inflate_decoder.wasm32.new_live
+#print axioms inflate_decoder.wasm32.inflate_live
+#print axioms inflate_decoder.wasm32.inflate_agrees
+#print axioms inflate_decoder.wasm32.inflate_fed
+#print axioms inflate_decoder.wasm32.inflate_fed_ok
+#print axioms inflate_decoder.wasm32.inflate_panic
+#print axioms inflate_decoder.wasm32.inflate_fed_panic
+#print axioms inflate_decoder.wasm32.decompress_spec

@@ -5,7 +5,7 @@ import WasmSimd128.Intrinsics
 
 A line is an intrinsic's name and `key=value` fields, as each crate's `examples/<crate>_wasm_kat.rs` prints
 them: the operands `a` and `b` and the result `r` are 128-bit values written as one hexadecimal
-number, lane 0 least significant; `x0` to `x3` are lanes in hexadecimal; `n` is a lane or a
+number, lane 0 least significant; `x0` to `x3`, or to `x7`, are lanes in hexadecimal; `n` is a lane or a
 shift in decimal, and `i0` to `i3`, or to `i15`, are a shuffle's lanes. `#` starts a comment line.
 -/
 
@@ -63,6 +63,9 @@ def model (name : String) (fs : Fields) : Except String Nat := do
   let word (k : String) : Except String (BitVec 32) := do pure (BitVec.ofNat 32 (← fs.hex k))
   let r2 (f : V128 → V128 → V128) : Except String Nat := do
     pure (ofLanes (f (toLanes (← fs.reg "a")) (toLanes (← fs.reg "b")))).toNat
+  let half (k : String) : Except String (BitVec 16) := do pure (BitVec.ofNat 16 (← fs.hex k))
+  let r1 (f : V128 → V128) : Except String Nat := do
+    pure (ofLanes (f (toLanes (← fs.reg "a")))).toNat
   let shift (f : V128 → BitVec 32 → V128) : Except String Nat := do
     pure (ofLanes (f (toLanes (← fs.reg "a")) (BitVec.ofNat 32 (← fs.dec "n")))).toNat
   match name with
@@ -96,6 +99,17 @@ def model (name : String) (fs : Fields) : Except String Nat := do
   | "v128_andnot" => r2 v128_andnot
   | "v128_or" => r2 v128_or
   | "v128_xor" => r2 v128_xor
+  | "i16x8_add" => r2 i16x8_add
+  | "i16x8_extadd_pairwise_u8x16" => r1 i16x8_extadd_pairwise_u8x16
+  | "i16x8_extend_low_u8x16" => r1 i16x8_extend_low_u8x16
+  | "i16x8_extend_high_u8x16" => r1 i16x8_extend_high_u8x16
+  | "i32x4_extadd_pairwise_u16x8" => r1 i32x4_extadd_pairwise_u16x8
+  | "i32x4_extmul_low_u16x8" => r2 i32x4_extmul_low_u16x8
+  | "i32x4_extmul_high_u16x8" => r2 i32x4_extmul_high_u16x8
+  | "u16x8" =>
+    pure (ofLanes (u16x8 (← half "x0") (← half "x1") (← half "x2") (← half "x3") (← half "x4")
+      (← half "x5") (← half "x6") (← half "x7"))).toNat
+  | "u16x8_splat" => pure (ofLanes (u16x8_splat (← half "x0"))).toNat
   | _ => throw s!"unknown intrinsic '{name}'"
 
 /-- `none` for a blank or comment line, else the intrinsic's name and whether the model's result

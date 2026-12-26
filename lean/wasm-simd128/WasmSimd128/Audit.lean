@@ -8,6 +8,7 @@ import Lean
 import WasmSimd128.Intrinsics
 import WasmSimd128.Kat
 import WasmSimd128.Lanes
+import WasmSimd128.Lanes16
 
 open Lean Elab Command
 
@@ -48,3 +49,13 @@ elab "#audit_axioms" : command => do
 #print axioms WasmSimd128.lane32_shuffle_low
 #print axioms WasmSimd128.extmul_low
 #print axioms WasmSimd128.extmul_high
+#print axioms WasmSimd128.lane16_ofLanes16
+#print axioms WasmSimd128.lane16_splat
+#print axioms WasmSimd128.lane16_add
+#print axioms WasmSimd128.lane16_extadd_pairwise
+#print axioms WasmSimd128.lane16_extend_low
+#print axioms WasmSimd128.lane16_extend_high
+#print axioms WasmSimd128.lane32_extadd_pairwise
+#print axioms WasmSimd128.lane32_extmul_low16
+#print axioms WasmSimd128.lane32_extmul_high16
+#print axioms WasmSimd128.octet_u64x2

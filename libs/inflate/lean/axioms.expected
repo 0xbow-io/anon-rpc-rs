@@ -1,4 +1,4 @@
-axiom-audit: 9317 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 10931 declarations, none beyond propext, Classical.choice, Quot.sound
 'inflate_decoder.decompress' depends on axioms: [propext, Classical.choice, Quot.sound]
 'inflate_decoder.portable_rfc1950' depends on axioms: [propext, Classical.choice, Quot.sound]
 'inflate_decoder.adler32_rfc1950_of' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -77,3 +77,17 @@ axiom-audit: 9317 declarations, none beyond propext, Classical.choice, Quot.soun
 'inflate_decoder.inflate_panic' depends on axioms: [propext, Classical.choice, Quot.sound]
 'inflate_decoder.inflate_fed_panic' depends on axioms: [propext, Classical.choice, Quot.sound]
 'inflate_decoder.decompress_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.wrun_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.run_sums_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.arch.adler32.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.crc32.crc32.host_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.adler32_rfc1950' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.crc32_rfc1952' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.new_live' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.inflate_live' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.inflate_agrees' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.inflate_fed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.inflate_fed_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.inflate_panic' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.inflate_fed_panic' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.wasm32.decompress_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

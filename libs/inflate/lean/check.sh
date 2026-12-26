@@ -55,6 +55,52 @@ readonly EXTERNAL_FUNS=(I32.Insts.CoreConvertFromU16.from Shared0Slice.Insts.Cor
   core.panicking.panic_bounds_check core.slice.Slice.as_chunks core.slice.Slice.copy_within
   core.slice.Slice.first_chunk core.slice.Slice.first_chunk_mut core.slice.Slice.split_first)
 readonly RELATIVE_SOURCES=true
+
+# The crate as the browser worker ships it: wasm32 with `simd128`, whose Adler-32 is the simd128
+# kernel of src/arch/wasm32.rs and whose CRC-32 is the portable code. Its namespace is
+# `inflate_decoder.wasm32`. No type has a `#[cfg]`, so it uses the host's, and
+# Inflate/Proofs/Targets.lean proves its functions equal to the host's.
+readonly EXTRACTIONS=(Wasm32)
+readonly Wasm32_TARGET=wasm32-unknown-unknown
+readonly Wasm32_RUSTC_ARGS=(-Ctarget-feature=+simd128)
+readonly Wasm32_START_FROM=("${START_FROM[@]}")
+readonly Wasm32_HOST_TYPES=(core.ops.range.Bound core.ops.range.RangeBounds huffman.Alphabet
+  huffman.Huffman huffman.Decoded Error huffman.Pairs inflate.Mode inflate.Step inflate.Table
+  inflate.Counts Wrapper inflate.Inflate output.Output Status inflate.Run inflate.Tail
+  inflate.Inflate.fast.closure inflate.Inflate.gzip_header.closure inflate.Inflate.gzip_header.closure_1)
+# Inflate/Wasm32/FunsExternal.lean gives the simd128 intrinsics lean/wasm-simd128's models, and
+# `usize::trailing_zeros` (`BLOCK_SHIFT`) and `Result::unwrap_or_default` (the kernel's 8-byte loads)
+# from Rust's documentation; the other names are the host's externals.
+readonly Wasm32_EXTERNAL_TYPES=(core.core_arch.wasm32.simd128.v128)
+readonly Wasm32_EXTERNAL_FUNS=(I32.Insts.CoreConvertFromU16.from Shared0Slice.Insts.CoreDefaultDefault.default
+  U16.Insts.CoreConvertTryFromU32TryFromIntError.try_from
+  U32.Insts.CoreConvertTryFromU64TryFromIntError.try_from
+  U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from
+  U8.Insts.CoreConvertTryFromU16TryFromIntError.try_from
+  U8.Insts.CoreConvertTryFromU32TryFromIntError.try_from
+  Usize.Insts.CoreConvertTryFromU32TryFromIntError.try_from
+  Usize.Insts.CoreConvertTryFromU64TryFromIntError.try_from alloc.vec.Vec.as_mut_slice
+  alloc.vec.Vec.reserve_exact alloc.vec.Vec.truncate core.bool.Bool.then_some
+  core.core_arch.wasm32.simd128.i16x8_add core.core_arch.wasm32.simd128.i16x8_extadd_pairwise_u8x16
+  core.core_arch.wasm32.simd128.i16x8_extend_high_u8x16
+  core.core_arch.wasm32.simd128.i16x8_extend_low_u8x16 core.core_arch.wasm32.simd128.i32x4_add
+  core.core_arch.wasm32.simd128.i32x4_extadd_pairwise_u16x8
+  core.core_arch.wasm32.simd128.i32x4_extmul_high_u16x8
+  core.core_arch.wasm32.simd128.i32x4_extmul_low_u16x8 core.core_arch.wasm32.simd128.i32x4_shl
+  core.core_arch.wasm32.simd128.u16x8 core.core_arch.wasm32.simd128.u16x8_splat
+  core.core_arch.wasm32.simd128.u32x4_extract_lane core.core_arch.wasm32.simd128.u32x4_splat
+  core.core_arch.wasm32.simd128.u64x2
+  core.num.U32.reverse_bits core.num.U32.swap_bytes
+  core.num.Usize.next_multiple_of core.num.Usize.trailing_zeros
+  core.ops.range.Range.Insts.CoreOpsRangeRangeBounds.end_bound
+  core.ops.range.Range.Insts.CoreOpsRangeRangeBounds.start_bound
+  core.option.Option.Insts.CoreCmpPartialEqOption.eq
+  core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
+  core.option.Option.Insts.CoreOpsTry_traitTry.branch core.option.Option.map_or
+  core.option.Option.unwrap_or_default core.option.OptionShared0T.copied
+  core.panicking.panic_bounds_check core.result.Result.unwrap_or_default core.slice.Slice.as_chunks
+  core.slice.Slice.copy_within core.slice.Slice.first_chunk core.slice.Slice.first_chunk_mut
+  core.slice.Slice.split_first)
 readonly VECTORS=InflateVectors
 readonly VECTOR_RUNS=('../vectors/inflate.txt')
 lean_check "$@"

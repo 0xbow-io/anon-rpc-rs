@@ -1,4 +1,4 @@
-axiom-audit: 97 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 183 declarations, none beyond propext, Classical.choice, Quot.sound
 'WasmSimd128.lane32_ofLanes32' depends on axioms: [propext, Quot.sound]
 'WasmSimd128.lane32_splat' depends on axioms: [propext, Quot.sound]
 'WasmSimd128.lane32_add' depends on axioms: [propext, Quot.sound]
@@ -12,3 +12,13 @@ axiom-audit: 97 declarations, none beyond propext, Classical.choice, Quot.sound
 'WasmSimd128.lane32_shuffle_low' depends on axioms: [propext, Quot.sound]
 'WasmSimd128.extmul_low' depends on axioms: [propext, Quot.sound]
 'WasmSimd128.extmul_high' depends on axioms: [propext, Quot.sound]
+'WasmSimd128.lane16_ofLanes16' depends on axioms: [propext, Quot.sound]
+'WasmSimd128.lane16_splat' depends on axioms: [propext, Quot.sound]
+'WasmSimd128.lane16_add' depends on axioms: [propext, Quot.sound]
+'WasmSimd128.lane16_extadd_pairwise' depends on axioms: [propext, Quot.sound]
+'WasmSimd128.lane16_extend_low' depends on axioms: [propext, Quot.sound]
+'WasmSimd128.lane16_extend_high' depends on axioms: [propext, Quot.sound]
+'WasmSimd128.lane32_extadd_pairwise' depends on axioms: [propext, Quot.sound]
+'WasmSimd128.lane32_extmul_low16' depends on axioms: [propext, Quot.sound]
+'WasmSimd128.lane32_extmul_high16' depends on axioms: [propext, Quot.sound]
+'WasmSimd128.octet_u64x2' depends on axioms: [propext, Quot.sound]

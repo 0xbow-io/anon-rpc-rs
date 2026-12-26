@@ -137,4 +137,71 @@ def v128_or (a b : V128) : V128 := fun k => a k ||| b k
 /-- `v128_xor(a, b)`: `a XOR b`. -/
 def v128_xor (a b : V128) : V128 := fun k => a k ^^^ b k
 
+/-! ## 16-bit lanes
+
+The `i16x8` interpretation and the extending operations of §4.3.3, which inflate's Adler-32
+kernel calls: `extend` widens the low or high half of the lanes, `extadd_pairwise` adds each pair
+of neighbouring lanes into one lane twice as wide, and `extmul` multiplies the low or high half of
+the lanes into lanes twice as wide, every operand unsigned. -/
+
+/-- 16-bit lane `k`: bits `16k` to `16k + 15`. -/
+def V128.lane16 (v : V128) (k : Fin 8) : BitVec 16 :=
+  (v ⟨k.val / 4, by omega⟩).extractLsb' (16 * (k.val % 4)) 16
+
+/-- The `v128` whose 16-bit lane `k` is `f k`. -/
+def ofLanes16 (f : Fin 8 → BitVec 16) : V128 :=
+  fun k => f ⟨4 * k.val + 3, by omega⟩ ++ f ⟨4 * k.val + 2, by omega⟩ ++
+    f ⟨4 * k.val + 1, by omega⟩ ++ f ⟨4 * k.val, by omega⟩
+
+/-- `u16x8(a0, …, a7)`: 16-bit lane `k` is `ak`. -/
+def u16x8 (a0 a1 a2 a3 a4 a5 a6 a7 : BitVec 16) : V128 :=
+  ofLanes16 fun k => match k with
+    | 0 => a0
+    | 1 => a1
+    | 2 => a2
+    | 3 => a3
+    | 4 => a4
+    | 5 => a5
+    | 6 => a6
+    | 7 => a7
+
+/-- `u16x8_splat(a)`: every 16-bit lane is `a`. -/
+def u16x8_splat (a : BitVec 16) : V128 := ofLanes16 fun _ => a
+
+/-- `i16x8_add(a, b)` (also `u16x8_add`): each 16-bit lane's sum modulo `2^16`. -/
+def i16x8_add (a b : V128) : V128 := ofLanes16 fun k => a.lane16 k + b.lane16 k
+
+/-- `i16x8_extadd_pairwise_u8x16(a)` (also `u16x8_extadd_pairwise_u8x16`): 16-bit lane `k` is the
+sum of the unsigned octets `2k` and `2k + 1`. -/
+def i16x8_extadd_pairwise_u8x16 (a : V128) : V128 :=
+  ofLanes16 fun k => (a.octet ⟨2 * k.val, by omega⟩).setWidth 16 +
+    (a.octet ⟨2 * k.val + 1, by omega⟩).setWidth 16
+
+/-- `i16x8_extend_low_u8x16(a)` (also `u16x8_extend_low_u8x16`): 16-bit lane `k` is the unsigned
+octet `k`. -/
+def i16x8_extend_low_u8x16 (a : V128) : V128 :=
+  ofLanes16 fun k => (a.octet ⟨k.val, by omega⟩).setWidth 16
+
+/-- `i16x8_extend_high_u8x16(a)` (also `u16x8_extend_high_u8x16`): 16-bit lane `k` is the
+unsigned octet `k + 8`. -/
+def i16x8_extend_high_u8x16 (a : V128) : V128 :=
+  ofLanes16 fun k => (a.octet ⟨k.val + 8, by omega⟩).setWidth 16
+
+/-- `i32x4_extadd_pairwise_u16x8(a)` (also `u32x4_extadd_pairwise_u16x8`): 32-bit lane `k` is the
+sum of the unsigned 16-bit lanes `2k` and `2k + 1`. -/
+def i32x4_extadd_pairwise_u16x8 (a : V128) : V128 :=
+  ofLanes32 fun k => (a.lane16 ⟨2 * k.val, by omega⟩).setWidth 32 +
+    (a.lane16 ⟨2 * k.val + 1, by omega⟩).setWidth 32
+
+/-- `i32x4_extmul_low_u16x8(a, b)` (also `u32x4_extmul_low_u16x8`): the 32-bit products of the
+unsigned 16-bit lanes 0 to 3. -/
+def i32x4_extmul_low_u16x8 (a b : V128) : V128 :=
+  ofLanes32 fun k => (a.lane16 ⟨k.val, by omega⟩).setWidth 32 * (b.lane16 ⟨k.val, by omega⟩).setWidth 32
+
+/-- `i32x4_extmul_high_u16x8(a, b)` (also `u32x4_extmul_high_u16x8`): the 32-bit products of the
+unsigned 16-bit lanes 4 to 7. -/
+def i32x4_extmul_high_u16x8 (a b : V128) : V128 :=
+  ofLanes32 fun k => (a.lane16 ⟨k.val + 4, by omega⟩).setWidth 32 *
+    (b.lane16 ⟨k.val + 4, by omega⟩).setWidth 32
+
 end WasmSimd128
