@@ -8,6 +8,8 @@ a visible change.
 import TlsClientFloor.Proofs.Shipped
 import TlsClientFloor.Proofs.Public
 import TlsClientFloor.Proofs.Dual12
+import TlsClientFloor.Proofs.Link
+import TlsClientFloor.Proofs.Sent
 import TlsClientFloor.Wasm32.Proofs.Carried
 import TlsClientFloor.X86.Proofs.Carried
 import TlsClientFloor.Armv7.Proofs.Carried
@@ -64,27 +66,42 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClientFloor.chain12
 #print axioms TlsClientFloor.view_unconnected
 #print axioms TlsClientFloor.shipped_dual
+#print axioms TlsClientFloor.link_laws
+#print axioms TlsClientFloor.link_laws12
+#print axioms TlsClientFloor.link_begun
+#print axioms TlsClientFloor.link_unconnected
+#print axioms TlsClientFloor.shipped_link_with
+#print axioms TlsClientFloor.shipped_link
+#print axioms TlsClientFloor.shipped_dual_sent
 #print axioms TlsClientFloor.Wasm32.shipped
 #print axioms TlsClientFloor.Wasm32.shipped_public
 #print axioms TlsClientFloor.Wasm32.shipped_dual
 #print axioms TlsClientFloor.Wasm32.started_err
 #print axioms TlsClientFloor.Wasm32.begun_err
 #print axioms TlsClientFloor.Wasm32.begun_ok
+#print axioms TlsClientFloor.Wasm32.shipped_link
+#print axioms TlsClientFloor.Wasm32.shipped_dual_sent
 #print axioms TlsClientFloor.X86.shipped
 #print axioms TlsClientFloor.X86.shipped_public
 #print axioms TlsClientFloor.X86.shipped_dual
 #print axioms TlsClientFloor.X86.started_err
 #print axioms TlsClientFloor.X86.begun_err
 #print axioms TlsClientFloor.X86.begun_ok
+#print axioms TlsClientFloor.X86.shipped_link
+#print axioms TlsClientFloor.X86.shipped_dual_sent
 #print axioms TlsClientFloor.Armv7.shipped
 #print axioms TlsClientFloor.Armv7.shipped_public
 #print axioms TlsClientFloor.Armv7.shipped_dual
 #print axioms TlsClientFloor.Armv7.started_err
 #print axioms TlsClientFloor.Armv7.begun_err
 #print axioms TlsClientFloor.Armv7.begun_ok
+#print axioms TlsClientFloor.Armv7.shipped_link
+#print axioms TlsClientFloor.Armv7.shipped_dual_sent
 #print axioms TlsClientFloor.I686.shipped
 #print axioms TlsClientFloor.I686.shipped_public
 #print axioms TlsClientFloor.I686.shipped_dual
 #print axioms TlsClientFloor.I686.started_err
 #print axioms TlsClientFloor.I686.begun_err
 #print axioms TlsClientFloor.I686.begun_ok
+#print axioms TlsClientFloor.I686.shipped_link
+#print axioms TlsClientFloor.I686.shipped_dual_sent

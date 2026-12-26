@@ -6,6 +6,8 @@ import TlsClientFloor.Wasm32.Transport
 import TlsClientFloor.Proofs.Shipped
 import TlsClientFloor.Proofs.Public
 import TlsClientFloor.Proofs.Dual12
+import TlsClientFloor.Proofs.Link
+import TlsClientFloor.Proofs.Sent
 import AesGcm.Proofs.Wasm32Gcm
 import Chacha20Poly1305.Proofs.Wasm32Aead
 import EccP256.Proofs.Wasm32Carried
@@ -22,7 +24,8 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_floor_wasm32 TlsClientFloor.shipped TlsClientFloor.shipped_public
   TlsClientFloor.shipped_dual TlsClientFloor.started_err TlsClientFloor.begun_err
-  TlsClientFloor.begun_ok
+  TlsClientFloor.begun_ok TlsClientFloor.shipped_link
+  TlsClientFloor.shipped_dual_sent
 
 /-- **The shipped client authenticates its server, on wasm32** (`TlsClientFloor.shipped`, for the
 wasm32 extractions with `simd128`). The one premise beyond the host's, `h32 :
@@ -43,7 +46,7 @@ add_decl_doc TlsClientFloor.Wasm32.shipped_public
 the host's, `h32 : System.Platform.numBits = 32`, is the target's word size, as for `shipped`. -/
 add_decl_doc TlsClientFloor.Wasm32.shipped_dual
 
-/-- `Client::new` over `Floor<E>` fails only with `Config`, `Provider` or `BufferFull`, on wasm32
+/-- `Client::new` over `Floor<E>` fails only with `Config` or `Provider`, on wasm32
 (`TlsClientFloor.started_err`, for the wasm32 extractions with `simd128`, and the premise `h32`, as for `shipped`). -/
 add_decl_doc TlsClientFloor.Wasm32.started_err
 
@@ -54,3 +57,11 @@ add_decl_doc TlsClientFloor.Wasm32.begun_err
 /-- `Client::with_tls12` over `Floor<E>` gives a client on a configuration that meets none of
 `ConfigWhy`'s conditions, on wasm32 (`TlsClientFloor.begun_ok`, for the wasm32 extractions, with the premise `h32`, as for `shipped`). -/
 add_decl_doc TlsClientFloor.Wasm32.begun_ok
+
+/-- **The shipped link client authenticates its server, on wasm32** (`TlsClientFloor.shipped_link`,
+for the wasm32 extractions, with the premise `h32`, as for `shipped`). -/
+add_decl_doc TlsClientFloor.Wasm32.shipped_link
+
+/-- **The shipped dual client's first flight, on wasm32** (`TlsClientFloor.shipped_dual_sent`, for the
+wasm32 extractions, with the premise `h32`, as for `shipped`). -/
+add_decl_doc TlsClientFloor.Wasm32.shipped_dual_sent

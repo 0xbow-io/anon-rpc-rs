@@ -62,6 +62,9 @@ import TlsClient.Proofs.DualFacts
 import TlsClient.Proofs.DualAccessors
 import TlsClient.Proofs.Construct
 import TlsClient.Proofs.LinkHeld
+import TlsClient.Proofs.LinkLeaf
+import TlsClient.Proofs.Sent
+import TlsClient.Proofs.LinkConstruct
 import TlsClient.Wasm32.Proofs.Carried
 import TlsClient.X86.Proofs.Carried
 import TlsClient.Armv7.Proofs.Carried
@@ -578,6 +581,31 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.DualP.groups_to_share_err_spec
 #print axioms TlsClient.DualP.with_tls12_ok
 #print axioms TlsClient.DualP.new_ok
+#print axioms TlsClient.DualP.rng_mono
+#print axioms TlsClient.DualP.rng_uint
+#print axioms TlsClient.DualP.rng_vector
+#print axioms TlsClient.DualP.rngl_cons
+#print axioms TlsClient.DualP.rngl_append
+#print axioms TlsClient.DualP.rngl_all
+#print axioms TlsClient.DualP.rng_vectorOf
+#print axioms TlsClient.DualP.rng_u16Vector
+#print axioms TlsClient.DualP.rng_ext
+#print axioms TlsClient.DualP.rng_sni
+#print axioms TlsClient.DualP.rng_versions
+#print axioms TlsClient.DualP.rng_groups
+#print axioms TlsClient.DualP.rng_schemes
+#print axioms TlsClient.DualP.rng_entry
+#print axioms TlsClient.DualP.rng_shares_by
+#print axioms TlsClient.DualP.rng_shares
+#print axioms TlsClient.DualP.rng_alpn
+#print axioms TlsClient.DualP.rng_opaque
+#print axioms TlsClient.DualP.hello_size
+#print axioms TlsClient.DualP.of_mem_zip
+#print axioms TlsClient.DualP.dual_hello_size
+#print axioms TlsClient.DualP.built_hello_size
+#print axioms TlsClient.DualP.records_fit
+#print axioms TlsClient.DualP.drawn12_fits
+#print axioms TlsClient.DualP.drawn13_fits
 #print axioms TlsClient.SessionP.self_spec
 #print axioms TlsClient.SessionP.whole_run
 #print axioms TlsClient.SessionP.MsgWhy.mono
@@ -604,6 +632,12 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.LinkP.link_inv_refused
 #print axioms TlsClient.LinkP.env_ok
 #print axioms TlsClient.LinkP.link_new_spec
+#print axioms TlsClient.LinkP.link_val_size
+#print axioms TlsClient.LinkP.link_hello_size
+#print axioms TlsClient.LinkP.link_start_err_spec
+#print axioms TlsClient.LinkP.link_new_errs
+#print axioms TlsClient.LinkP.link_new_err_spec
+#print axioms TlsClient.LinkP.link_new_ok
 #print axioms TlsClient.LinkP.link_read_inv
 #print axioms TlsClient.LinkP.link_write_inv
 #print axioms TlsClient.LinkP.link_consume_inv
@@ -616,6 +650,14 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.LinkP.link_view_authentic
 #print axioms TlsClient.LinkP.link_connected_phase
 #print axioms TlsClient.LinkP.link_connected
+#print axioms TlsClient.LinkP.leaf_key_spec
+#print axioms TlsClient.LinkP.link_chain
+#print axioms TlsClient.LinkP.link_auth_law
+#print axioms TlsClient.LinkP.link_auth_law12
+#print axioms TlsClient.DualP.core_new_started
+#print axioms TlsClient.DualP.with_tls12_started
+#print axioms TlsClient.DualP.dual_sent
+#print axioms TlsClient.LinkP.link_sent
 #print axioms TlsClient.Wasm32.LabelP.hkdf_label_spec
 #print axioms TlsClient.Wasm32.HkdfP.expand_spec
 #print axioms TlsClient.Wasm32.ScheduleP.extract_spec
@@ -806,6 +848,13 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.Wasm32.SessionP.client_write_seq_spec
 #print axioms TlsClient.Wasm32.DualP.with_tls12_ok
 #print axioms TlsClient.Wasm32.DualP.new_ok
+#print axioms TlsClient.Wasm32.LinkP.link_held
+#print axioms TlsClient.Wasm32.LinkP.link_connected
+#print axioms TlsClient.Wasm32.LinkP.leaf_key_spec
+#print axioms TlsClient.Wasm32.DualP.dual_sent
+#print axioms TlsClient.Wasm32.LinkP.link_sent
+#print axioms TlsClient.Wasm32.LinkP.link_new_err_spec
+#print axioms TlsClient.Wasm32.LinkP.link_new_ok
 #print axioms TlsClient.X86.LabelP.hkdf_label_spec
 #print axioms TlsClient.X86.HkdfP.expand_spec
 #print axioms TlsClient.X86.ScheduleP.extract_spec
@@ -996,6 +1045,13 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.X86.SessionP.client_write_seq_spec
 #print axioms TlsClient.X86.DualP.with_tls12_ok
 #print axioms TlsClient.X86.DualP.new_ok
+#print axioms TlsClient.X86.LinkP.link_held
+#print axioms TlsClient.X86.LinkP.link_connected
+#print axioms TlsClient.X86.LinkP.leaf_key_spec
+#print axioms TlsClient.X86.DualP.dual_sent
+#print axioms TlsClient.X86.LinkP.link_sent
+#print axioms TlsClient.X86.LinkP.link_new_err_spec
+#print axioms TlsClient.X86.LinkP.link_new_ok
 #print axioms TlsClient.Armv7.LabelP.hkdf_label_spec
 #print axioms TlsClient.Armv7.HkdfP.expand_spec
 #print axioms TlsClient.Armv7.ScheduleP.extract_spec
@@ -1186,6 +1242,13 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.Armv7.SessionP.client_write_seq_spec
 #print axioms TlsClient.Armv7.DualP.with_tls12_ok
 #print axioms TlsClient.Armv7.DualP.new_ok
+#print axioms TlsClient.Armv7.LinkP.link_held
+#print axioms TlsClient.Armv7.LinkP.link_connected
+#print axioms TlsClient.Armv7.LinkP.leaf_key_spec
+#print axioms TlsClient.Armv7.DualP.dual_sent
+#print axioms TlsClient.Armv7.LinkP.link_sent
+#print axioms TlsClient.Armv7.LinkP.link_new_err_spec
+#print axioms TlsClient.Armv7.LinkP.link_new_ok
 #print axioms TlsClient.I686.LabelP.hkdf_label_spec
 #print axioms TlsClient.I686.HkdfP.expand_spec
 #print axioms TlsClient.I686.ScheduleP.extract_spec
@@ -1376,3 +1439,10 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.I686.SessionP.client_write_seq_spec
 #print axioms TlsClient.I686.DualP.with_tls12_ok
 #print axioms TlsClient.I686.DualP.new_ok
+#print axioms TlsClient.I686.LinkP.link_held
+#print axioms TlsClient.I686.LinkP.link_connected
+#print axioms TlsClient.I686.LinkP.leaf_key_spec
+#print axioms TlsClient.I686.DualP.dual_sent
+#print axioms TlsClient.I686.LinkP.link_sent
+#print axioms TlsClient.I686.LinkP.link_new_err_spec
+#print axioms TlsClient.I686.LinkP.link_new_ok

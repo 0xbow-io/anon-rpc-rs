@@ -1,17 +1,18 @@
 import TlsClientFloor.Proofs.Dual12
 import TlsClient.Proofs.LinkHeld
+import TlsClient.Proofs.LinkLeaf
+import TlsClient.Proofs.Sent
 
 /-!
 # The link client over the floor
 
-`LinkClient::new` over `Floor<E>`, with any authenticator that meets the laws `auth_law` and
-`auth_law12` state for its server authentication. The floor meets every other law that
-tls-client's link theorems take (`link_laws`, `link_laws12`), so `shipped_link` is
-`link_connected` for this client: once connected, the session is authenticated by RFC 8446 or by
-RFC 5246 under that authentication. Until then the caller has read no application data.
-
-The link client's own authenticator, `LinkVerifier`, records the leaf's digest in a `Cell`, which
-Aeneas's pure model can't carry, so it stays out of the extraction and its laws are premises here.
+`LinkClient::new` over `Floor<E>`, with `linkAuthenticator`: `LinkVerifier::authenticate`
+without its `Cell` write of the leaf's digest. `shipped_link` is `link_connected` for this
+client: once connected, the session is authenticated by RFC 8446 or by RFC 5246 under
+`linkAuth` and `linkAuth12`, which ask only that the server signed with the key of the
+certificate it presented first. tor-spec's channel negotiation binds the relay through the CERTS
+cell instead. Until then the caller has read no application data. `shipped_link_with` is the
+same theorem for any authenticator that meets the laws `auth_law` and `auth_law12` state.
 -/
 
 open Aeneas Aeneas.Std Result
@@ -20,7 +21,7 @@ open tls_client_floor
 namespace TlsClientFloor
 
 open TlsClient TlsClient.SessionP TlsClient.Msgs12P TlsClient.Ccs12P TlsClient.DualP
-  TlsClient.LinkP
+  TlsClient.LinkP TlsClient.EncodeP
 
 /-- The specification's configuration for a link client: server authentication `auth`, no
 application protocols, and the link ClientHello's signature schemes. -/
@@ -34,7 +35,7 @@ variable {E V Pk : Type} {e : Entropy E} {p : Floor E}
   {vinst : _root_.tls_client.verify.Authenticator V (Floor E) hash.Hash record.Key kex.EcdhKey
     kex.KemKey}
   {config : _root_.tls_client.link.LinkConfig V} {server_name : Slice Std.U8}
-  {auth : Tls.Spec.Authentication Pk} {rel : x509_verify.signature.PublicKey → Pk → Prop}
+  {auth auth12 : Tls.Spec.Authentication Pk} {rel rel12 : x509_verify.signature.PublicKey → Pk → Prop}
 
 /-- Every law the link client's TLS 1.3 path needs, from the floor's primitives and the
 authenticator's law. -/
@@ -54,10 +55,10 @@ theorem link_laws (hf : EntropyLaw e p.entropy)
 
 /-- Every law the link client's TLS 1.2 path needs, for each 1.2 offer. -/
 theorem link_laws12 (hf : EntropyLaw e p.entropy) (hdit : DitHolds)
-    (ha12 : Ske12P.AuthLaw12 (floor e) vinst (linkEnvOf p config server_name) auth rel)
+    (ha12 : Ske12P.AuthLaw12 (floor e) vinst (linkEnvOf p config server_name) auth12 rel12)
     (o : _root_.tls_client.tls12.handshake.Offer12) (f : List Std.U8) :
     Laws12 (floorPrf e) vinst (linkEnvOf p config server_name) HashAbs
-      (cfg12Of auth (linkConfigOf config).alpn o f) rel := by
+      (cfg12Of auth12 (linkConfigOf config).alpn o f) rel12 := by
   refine ⟨hdit, hash_law e p, gen_law e p hf, ?_, prf_law e p, key_law12 e p⟩
   exact ha12
 
@@ -65,18 +66,18 @@ theorem link_laws12 (hf : EntropyLaw e p.entropy) (hdit : DitHolds)
 link ClientHello, or an error of the configuration or of the floor. -/
 theorem link_begun (hf : EntropyLaw e p.entropy)
     (ha : AuthLaw (floor e) vinst (linkEnvOf p config server_name) auth rel)
-    (ha12 : Ske12P.AuthLaw12 (floor e) vinst (linkEnvOf p config server_name) auth rel)
+    (ha12 : Ske12P.AuthLaw12 (floor e) vinst (linkEnvOf p config server_name) auth12 rel12)
     (hguard : VersionsP.DitReturns) (hdit : DitHolds) :
     _root_.tls_client.link.LinkClient.new (floorPrf e) vinst p config server_name
       ⦃ r => match r with
         | .Ok x => x.provider = p ∧ x.config = linkConfigOf config ∧
             x.name.val.take x.name_len.val = server_name.val ∧
-            LinkBegun (floorPrf e) vinst HashAbs (linkSpec auth) auth rel x
+            LinkBegun (floorPrf e) vinst HashAbs (linkSpec auth) auth12 rel12 x
         | .Err err => LocalErr err ⦄ := by
   have law := link_laws (config := config) (server_name := server_name) hf ha
   have law12 := link_laws12 (config := config) (server_name := server_name) hf hdit ha12
   refine WP.spec_mono (link_new_spec (pinst := floorPrf e) (vinst := vinst) (Abs := HashAbs)
-    (cfg := linkSpec auth) (auth := auth) (rel := rel) hguard p config server_name law law12
+    (cfg := linkSpec auth) (auth := auth12) (rel := rel12) hguard p config server_name law law12
     (gen_law e p hf) hdit) ?_
   intro r hr
   cases r <;> exact hr
@@ -154,7 +155,7 @@ theorem link_unconnected {P V H K E D Pk : Type}
     simp only [_root_.tls_client.link.LinkClient.status, hph,
       _root_.tls_client.tls12.connection.Connection12.status, hl0]
 
-/-- **The link client over the floor, end to end.** A link client from `LinkClient::new` over
+/-- **The link client over the floor, for any authenticator that meets the laws.** A link client from `LinkClient::new` over
 `Floor<E>`, after any calls, queued first the record of the link ClientHello `hD` (RFC 8446
 section 4.1.2 with RFC 5246 section 7.4.1.2's offer). Once `is_connected` returns `true`, the
 server's octets `rcv` take the dual specification's client to a connected state `st` that the
@@ -163,24 +164,31 @@ client refines (`LinkViewAt`), and either
 - `st` is a TLS 1.3 session that RFC 8446 section 4.4 authenticated under `auth` (`Authentic`, at
   `hD` or, under a rule of `Alt13`, at the 1.3 view `hV` of the first hello), or
 - `st` is a TLS 1.2 session that RFC 5246 sections 7.4.2, 7.4.3 and 7.4.9 authenticated under
-  `auth` (`Authentic12`).
+  `auth12` (`Authentic12`).
 
-Until then, while `error` reports none, the caller has read no application data. -/
-theorem shipped_link {E V Pk : Type} {e : Entropy E} {p : Floor E}
+Until then, while `error` reports none, the caller has read no application data. The first
+record is that of the link hello for `server_name` (`link_sent`): no cookie and one X25519 share
+of 32 octets that the floor's key generation returned. -/
+theorem shipped_link_with {E V Pk : Type} {e : Entropy E} {p : Floor E}
     {vinst : _root_.tls_client.verify.Authenticator V (Floor E) hash.Hash record.Key kex.EcdhKey
       kex.KemKey}
     {config : _root_.tls_client.link.LinkConfig V} {server_name : Slice Std.U8}
-    {auth : Tls.Spec.Authentication Pk} {rel : x509_verify.signature.PublicKey → Pk → Prop}
+    {auth auth12 : Tls.Spec.Authentication Pk}
+    {rel rel12 : x509_verify.signature.PublicKey → Pk → Prop}
     {v : _root_.tls_client.link.LinkClient (Floor E) V hash.Hash record.Key kex.EcdhKey kex.KemKey}
     {hello rcv dlv : ByteArray} (hf : EntropyLaw e p.entropy)
     (ha : AuthLaw (floor e) vinst (linkEnvOf p config server_name) auth rel)
-    (ha12 : Ske12P.AuthLaw12 (floor e) vinst (linkEnvOf p config server_name) auth rel)
+    (ha12 : Ske12P.AuthLaw12 (floor e) vinst (linkEnvOf p config server_name) auth12 rel12)
     (hguard : VersionsP.DitReturns) (hdit : DitHolds)
     (hv : HeldL (floorPrf e) vinst p config server_name v hello rcv dlv) :
+    (∃ m lh seed key sh, hello = Tls.Spec.encodeRecord 22 0x0301 m ∧
+      Tls.Spec.encodeClientHello (linkHelloOf lh (linkOrder seed false)) = .ok m ∧
+      lh.server_name.val = server_name.val ∧ lh.cookie = none ∧ lh.share_group.val = 29 ∧
+      Generated (floor e) sh (.x25519, key) (bs lh.share.val) ∧ (bs lh.share.val).size = 32) ∧
     (_root_.tls_client.link.LinkClient.is_connected (floorPrf e) vinst v = ok true →
       ∃ hV hD cfg12 m seen st, HelloSimX L13 hV hD ∧
         Tls.Spec.encodeClientHello hD.hello = .ok m ∧ hello = Tls.Spec.encodeRecord 22 0x0301 m ∧
-        (∃ a o l, cfg12 = cfg12Of auth a o l ∧ bs l = m ∧
+        (∃ a o l, cfg12 = cfg12Of auth12 a o l ∧ bs l = m ∧
           a.val.map (fun s => bs s.val) = (linkSpec auth).alpn) ∧
         rcv = bs seen ∧ LinkViewAt (floorPrf e) HashAbs (linkSpec auth) cfg12 hV hD v seen dlv st ∧
         ((∃ c est, st = .inl c ∧ c.session = .connected est ∧
@@ -194,13 +202,62 @@ theorem shipped_link {E V Pk : Type} {e : Entropy E} {p : Floor E}
   have law := link_laws (config := config) (server_name := server_name) hf ha
   have law12 := link_laws12 (config := config) (server_name := server_name) hf hdit ha12
   have glaw := gen_law e p hf
-  refine ⟨fun hc => link_connected (pinst := floorPrf e) (vinst := vinst) (Abs := HashAbs)
-    (cfg := linkSpec auth) (auth := auth) (rel := rel) hguard law law12 glaw hdit hv hc,
+  refine ⟨link_sent (pinst := floorPrf e) (vinst := vinst) (Abs := HashAbs) (cfg := linkSpec auth)
+    (auth := auth12) (rel := rel12) hguard law law12 glaw hdit hv,
+    fun hc => link_connected (pinst := floorPrf e) (vinst := vinst) (Abs := HashAbs)
+    (cfg := linkSpec auth) (auth := auth12) (rel := rel12) hguard law law12 glaw hdit hv hc,
     fun hc hn => ?_⟩
   obtain ⟨hV, hD, cfg12, m, seen, -, -, -, -, -, hok, -⟩ :=
     link_held (pinst := floorPrf e) (vinst := vinst) (Abs := HashAbs) (cfg := linkSpec auth)
-      (auth := auth) (rel := rel) hguard law law12 glaw hdit hv
+      (auth := auth12) (rel := rel12) hguard law law12 glaw hdit hv
   obtain ⟨-, st, hst⟩ := hok hn
   exact link_unconnected hst hc
+
+
+/-- **The link client the SDK ships, over the floor, end to end.** A link client from
+`LinkClient::new` over `Floor<E>` with `linkAuthenticator`, after any calls, queued first the
+record of the link ClientHello `hD` (RFC 8446 section 4.1.2 with RFC 5246 section 7.4.1.2's
+offer). Once `is_connected` returns `true`, the server's octets `rcv` take the dual
+specification's client to a connected state `st` that the client refines (`LinkViewAt`), and
+either
+
+- `st` is a TLS 1.3 session that RFC 8446 section 4.4 authenticated under `linkAuth`
+  (`Authentic`, at `hD` or, under a rule of `Alt13`, at the 1.3 view `hV` of the first hello):
+  the server signed the transcript with the key of the first certificate it presented, or
+- `st` is a TLS 1.2 session that RFC 5246 sections 7.4.2, 7.4.3 and 7.4.9 authenticated under
+  `linkAuth12` (`Authentic12`): the same key signed its ServerKeyExchange.
+
+Until then, while `error` reports none, the caller has read no application data. The first
+record is that of the link hello for `server_name` (`link_sent`): no cookie and one X25519 share
+of 32 octets that the floor's key generation returned. -/
+theorem shipped_link {E V : Type} {e : Entropy E} {p : Floor E}
+    {config : _root_.tls_client.link.LinkConfig V} {server_name : Slice Std.U8}
+    {v : _root_.tls_client.link.LinkClient (Floor E) V hash.Hash record.Key kex.EcdhKey kex.KemKey}
+    {hello rcv dlv : ByteArray} (hf : EntropyLaw e p.entropy)
+    (hguard : VersionsP.DitReturns) (hdit : DitHolds)
+    (hv : HeldL (floorPrf e) (linkAuthenticator (floor e)) p config server_name v hello rcv dlv) :
+    (∃ m lh seed key sh, hello = Tls.Spec.encodeRecord 22 0x0301 m ∧
+      Tls.Spec.encodeClientHello (linkHelloOf lh (linkOrder seed false)) = .ok m ∧
+      lh.server_name.val = server_name.val ∧ lh.cookie = none ∧ lh.share_group.val = 29 ∧
+      Generated (floor e) sh (.x25519, key) (bs lh.share.val) ∧ (bs lh.share.val).size = 32) ∧
+    (_root_.tls_client.link.LinkClient.is_connected (floorPrf e) (linkAuthenticator (floor e)) v =
+        ok true →
+      ∃ hV hD cfg12 m seen st, HelloSimX L13 hV hD ∧
+        Tls.Spec.encodeClientHello hD.hello = .ok m ∧ hello = Tls.Spec.encodeRecord 22 0x0301 m ∧
+        (∃ a o l, cfg12 = cfg12Of linkAuth12 a o l ∧ bs l = m ∧
+          a.val.map (fun s => bs s.val) = (linkSpec linkAuth).alpn) ∧
+        rcv = bs seen ∧
+        LinkViewAt (floorPrf e) HashAbs (linkSpec linkAuth) cfg12 hV hD v seen dlv st ∧
+        ((∃ c est, st = .inl c ∧ c.session = .connected est ∧
+            (Authentic (linkSpec linkAuth) hD est ∨
+              (Alt13 (linkSpec linkAuth) hV seen ∧ Authentic (linkSpec linkAuth) hV est))) ∨
+          ∃ c acc f, st = .inr c ∧ c.session = .connected acc f ∧
+            Tls.Spec.Tls12.Authentic12 cfg12 acc f)) ∧
+    (_root_.tls_client.link.LinkClient.is_connected (floorPrf e) (linkAuthenticator (floor e)) v ≠
+        ok true →
+      _root_.tls_client.link.LinkClient.error (floorPrf e) (linkAuthenticator (floor e)) v =
+        ok none → dlv = ByteArray.empty) :=
+  shipped_link_with hf (link_auth_law (hash_law e p) (VerifyP.sound p))
+    (link_auth_law12 (hash_law e p) (VerifyP.sound p)) hguard hdit hv
 
 end TlsClientFloor

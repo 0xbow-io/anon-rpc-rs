@@ -1,14 +1,15 @@
-import TlsClient.Proofs.Refuse
+import TlsClient.Proofs.HelloSize
 
 /-!
 # The construction's errors
 
-`Client::with_tls12` fails before it reads an octet only with `Config` or `Provider` (`CErr`), and
-`Client::new` also with `BufferFull` (`CErr13`). Each comes with its condition: `Provider` only
-after the provider returned an error (`ProviderFails`); `Config` only for one of `ConfigWhy`'s
-reasons, on the caller's configuration or on the ClientHello drawn from it; `BufferFull` only when
-the ClientHello's records do not fit the output. `with_tls12_ok` and `new_ok` are the converse: a
-configuration that meets none of the conditions, with a provider that does not fail, gives a client.
+`Client::with_tls12` and `Client::new` fail before they read an octet only with `Config` or
+`Provider` (`CErr`, `CErr13`). Each comes with its condition: `Provider` only after the provider
+returned an error (`ProviderFails`); `Config` only for one of `ConfigWhy`'s reasons, each a
+condition on the caller's configuration or server name. Every ClientHello drawn from a checked
+configuration encodes in one record (`drawn12_fits`, `drawn13_fits`), so neither its encoding nor
+the output's room refuses it. `with_tls12_ok` and `new_ok` are the converse: a configuration that
+meets none of the conditions, with a provider that does not fail, gives a client.
 -/
 
 open Aeneas Aeneas.Std Result ControlFlow
@@ -52,12 +53,6 @@ inductive ConfigWhy (env : handshake.Env P V) : Prop where
   | offer : ¬ OfferValid env.config → ConfigWhy env
   /-- No group for TLS 1.2's ECDHE (RFC 8422 section 5.1.1). -/
   | noEcdhe : (∀ g ∈ env.config.groups.val, ¬ Ecdhe g) → ConfigWhy env
-  /-- A drawn ClientHello that does not encode. -/
-  | encode (m : Tls.Spec.ClientHello) : Drawn12 env m →
-      (∀ c, Tls.Spec.encodeClientHello m ≠ .ok c) → ConfigWhy env
-  /-- A drawn ClientHello past one record's 2^14 octets (RFC 8446 section 5.1). -/
-  | long (m : Tls.Spec.ClientHello) (c : ByteArray) : Drawn12 env m →
-      Tls.Spec.encodeClientHello m = .ok c → 2 ^ 14 < c.size → ConfigWhy env
 
 /-- Why `Client::new` refuses its configuration. -/
 inductive ConfigWhy13 (env : handshake.Env P V) : Prop where
@@ -67,23 +62,48 @@ inductive ConfigWhy13 (env : handshake.Env P V) : Prop where
   | server : ¬ NameOk env.server → ConfigWhy13 env
   /-- Suites, groups or key shares that `offer_is_valid` refuses (RFC 8446 section 4.2.8). -/
   | offer : ¬ OfferValid env.config → ConfigWhy13 env
-  /-- A drawn ClientHello that does not encode. -/
-  | encode (m : Tls.Spec.ClientHello) : Drawn13 env m →
-      (∀ c, Tls.Spec.encodeClientHello m ≠ .ok c) → ConfigWhy13 env
 
 /-- An error of `Client::with_tls12`'s construction: `Config` for a reason of `ConfigWhy`, or
 `Provider` after the provider returned an error. -/
 def CErr (inst : provider.Provider P H K E D) (env : handshake.Env P V) (e : error.Error) : Prop :=
   (e = .Config ∧ ConfigWhy env) ∨ (e = .Provider ∧ ProviderFails inst env.p)
 
-/-- An error of `Client::new`'s construction after `q` octets of output: `Config` for a reason of
-`ConfigWhy13`, `Provider` after the provider returned an error, or `BufferFull` when the drawn
-ClientHello's records do not fit after them. -/
-def CErr13 (inst : provider.Provider P H K E D) (env : handshake.Env P V) (q : Nat)
-    (e : error.Error) : Prop :=
-  (e = .Config ∧ ConfigWhy13 env) ∨ (e = .Provider ∧ ProviderFails inst env.p) ∨
-    (e = .BufferFull ∧ ∃ m c, Drawn13 env m ∧ Tls.Spec.encodeClientHello m = .ok c ∧
-      outCap < q + recordsLen c.size)
+/-- An error of `Client::new`'s construction: `Config` for a reason of `ConfigWhy13`, or
+`Provider` after the provider returned an error. -/
+def CErr13 (inst : provider.Provider P H K E D) (env : handshake.Env P V) (e : error.Error) :
+    Prop :=
+  (e = .Config ∧ ConfigWhy13 env) ∨ (e = .Provider ∧ ProviderFails inst env.p)
+
+/-- A ClientHello that `versions::dual::start` draws from a checked configuration encodes, in one
+record (RFC 8446 section 5.1, `dual_hello_size`). -/
+theorem drawn12_fits {env : handshake.Env P V} {m : Tls.Spec.ClientHello} (henv : EnvOk env)
+    (hm : Drawn12 env m) : ∃ c, Tls.Spec.encodeClientHello m = .ok c ∧ c.size ≤ 2 ^ 14 := by
+  obtain ⟨sg, o, ks, t, f, hcf, hf, hks, hk3, -, ht6, -, rfl⟩ := hm
+  have hb := hcf.bounds
+  have hsl : o.suites.val.length = 3 := by rw [o.suites.property]; simp
+  have hgl : o.groups.val.length = 6 := by rw [o.groups.property]; simp
+  have hsch : verify.OFFERED_SCHEMES.val.length = 12 := by
+    rw [verify.OFFERED_SCHEMES.property]; simp
+  refine dual_hello_size f t ?_ ?_ ?_ ?_ ?_ ?_ ?_ hf.cookie ?_
+  · have := hb.suites; rw [hf.suites]; constructor <;> simp [hsl] <;> omega
+  · have := hb.groups; rw [hf.groups]; constructor <;> simp [hgl] <;> omega
+  · rw [hf.shares]; exact hks
+  · rw [hf.shares]; exact hk3
+  · intro s hs
+    rw [hf.server] at hs
+    cases h : env.server with
+    | Dns d => rw [h] at hs; cases hs; exact henv.serverName _ h
+    | Ip a => rw [h] at hs; cases hs
+  · rw [hf.schemes]; constructor <;> simp [hsch]
+  · rw [hf.alpn]; exact ⟨henv.count, henv.alpn⟩
+  · simpa [Slice.length] using ht6
+
+/-- A ClientHello that `State::start` draws from a checked configuration encodes, in one record
+(RFC 8446 section 5.1, `built_hello_size`). -/
+theorem drawn13_fits {env : handshake.Env P V} {m : Tls.Spec.ClientHello} (henv : EnvOk env)
+    (hm : Drawn13 env m) : ∃ c, Tls.Spec.encodeClientHello m = .ok c ∧ c.size ≤ 2 ^ 14 := by
+  obtain ⟨sg, o, pubs, hcf, -, hpb, rfl⟩ := hm
+  exact built_hello_size env o pubs hcf.bounds hpb henv
 
 /-- `fill_random`'s law, with its error: the provider returned it. -/
 theorem random_fails {inst : provider.Provider P H K E D} {p : P} (law : GenLaw inst p)
@@ -344,8 +364,10 @@ theorem start_err_spec {inst : provider.Provider P H K E D} {vinst : verify.Auth
   | Err e =>
     simp only at hx
     simp only [MessageP.branch_err, bind_ok, MessageP.residual_err, WP.spec_ok]
-    obtain ⟨he, f0, hf0, hne0⟩ := hx
-    exact Or.inl ⟨he, .encode _ ⟨_, d.offer, ks, t, f0, hcf, hf0, hks, hk3, hkg, h12t, hs12', rfl⟩ hne0⟩
+    obtain ⟨-, f0, hf0, hne0⟩ := hx
+    obtain ⟨c, hc, -⟩ := drawn12_fits henv
+      ⟨_, d.offer, ks, t, f0, hcf, hf0, hks, hk3, hkg, h12t, hs12', rfl⟩
+    exact absurd hc (hne0 c)
   | Ok ch =>
   obtain ⟨f, hf, henc, ⟨ext, nx, hnext⟩, hoffs⟩ := hx
   simp only [MessageP.branch_ok, bind_ok]
@@ -358,11 +380,12 @@ theorem start_err_spec {inst : provider.Provider P H K E D} {vinst : verify.Auth
     simp [alloc.vec.Vec.deref, alloc.vec.Vec.val]
   cases r2 with
   | Err e =>
-    obtain ⟨he, -, hlong⟩ := hpush
-    simp only [MessageP.branch_err, bind_ok, MessageP.residual_err, WP.spec_ok]
-    exact Or.inl ⟨he, .long _ (bs ch.val)
-      ⟨_, d.offer, ks, t, f, hcf, hf, hks, hk3, hkg, h12t, hs12', rfl⟩ henc
-      (by rw [bs_size, ← hd']; exact hlong)⟩
+    obtain ⟨-, -, hlong⟩ := hpush
+    obtain ⟨c, hc, hcs⟩ := drawn12_fits henv
+      ⟨_, d.offer, ks, t, f, hcf, hf, hks, hk3, hkg, h12t, hs12', rfl⟩
+    obtain rfl := ok_inj (henc.symm.trans hc)
+    rw [bs_size, ← hd'] at hcs
+    omega
   | Ok u =>
   obtain ⟨h14, hob2⟩ := hpush
   rw [hd'] at h14 hob2
@@ -531,8 +554,6 @@ theorem with_tls12_ok {pinst : prf.PrfProvider P H K E D} {vinst : verify.Authen
     (glaw : GenLaw pinst.providerProviderInst p) (hdit : DitHolds)
     (ha : AlpnOk config.alpn) (hn : NameOk server) (ho : OfferValid config)
     (hg : ∃ g ∈ config.groups.val, Ecdhe g)
-    (hh : ∀ m, Drawn12 (⟨p, config, server, Array.to_slice verify.OFFERED_SCHEMES⟩ : handshake.Env P V) m →
-      ∃ c, Tls.Spec.encodeClientHello m = .ok c ∧ c.size ≤ 2 ^ 14)
     (hp : ¬ ProviderFails pinst.providerProviderInst p) :
     versions.Client.with_tls12 pinst vinst p config server cached ⦃ r => ∃ x, r = .Ok x ∧
       ∃ d, x = ⟨.Dual d⟩ ∧ Begun pinst vinst Abs cfg auth rel d.core ⦄ := by
@@ -548,16 +569,11 @@ theorem with_tls12_ok {pinst : prf.PrfProvider P H K E D} {vinst : verify.Authen
       | server h => exact h hn
       | offer h => exact h ho
       | noEcdhe h => obtain ⟨g, hg1, hg2⟩ := hg; exact h g hg1 hg2
-      | encode m hm h => obtain ⟨c, hc, -⟩ := hh m hm; exact h c hc
-      | long m c hm hc hl =>
-        obtain ⟨c', hc', hl'⟩ := hh m hm
-        rw [hc] at hc'
-        cases hc'
-        omega
     · exact hp hf
 /-! ## The TLS 1.3 client's construction -/
 
-/-- `State::start` (`state_start_spec`) with its errors: `CErr13`. -/
+/-- `State::start` (`state_start_spec`) with its errors: `CErr13`, or `BufferFull` when the drawn
+ClientHello's records do not fit after the output's `q` octets. -/
 theorem state_start_err_spec {inst : provider.Provider P H K E D}
     {vinst : verify.Authenticator V P H K E D} {env : handshake.Env P V} (henv : EnvOk env)
     (Abs : suite.HashAlg → List Std.U8 → H → Prop) (law : GenLaw inst env.p)
@@ -569,24 +585,25 @@ theorem state_start_err_spec {inst : provider.Provider P H K E D}
       | .Ok st => ∃ w h, st = .WaitServerHello w ∧ HelloRep inst Abs env w h ∧
           FirstHello env.config h ∧ ∃ ch r, h.messages = [ch] ∧ PlainRecords 0x0301 ch r ∧
             bs x.2.out.val = bs io.out.val ++ r
-      | .Err e => CErr13 inst env io.out.val.length e ⦄ := by
+      | .Err e => CErr13 inst env e ∨ (e = .BufferFull ∧ ∃ m c, Drawn13 env m ∧
+          Tls.Spec.encodeClientHello m = .ok c ∧ outCap < io.out.val.length + recordsLen c.size) ⦄ := by
   unfold handshake.State.start
   step with groups_to_share_err_spec env.config cached as ⟨r, hr⟩
   cases r with
-  | Err e => question; exact ⟨hcap, trivial, trivial, trivial, Or.inl ⟨hr.1, .offer hr.2⟩⟩
+  | Err e => question; exact ⟨hcap, trivial, trivial, trivial, Or.inl (Or.inl ⟨hr.1, .offer hr.2⟩)⟩
   | Ok x =>
   obtain ⟨out, n⟩ := x
   obtain ⟨hc, hp⟩ := hr
   question
   step with offer_data_err_spec (vinst := vinst) law hc out n hp as ⟨r, hr⟩
   cases r with
-  | Err e => question; exact ⟨hcap, trivial, trivial, trivial, Or.inr (Or.inl hr)⟩
+  | Err e => question; exact ⟨hcap, trivial, trivial, trivial, Or.inl (Or.inr hr)⟩
   | Ok o =>
   question
   step with generate_shares_spec law out n hp.three handshake.Publics.NONE none_lens
     as ⟨r, pu, hg⟩
   cases r with
-  | Err e => question; exact ⟨hcap, trivial, trivial, trivial, Or.inr (Or.inl hg)⟩
+  | Err e => question; exact ⟨hcap, trivial, trivial, trivial, Or.inl (Or.inr hg)⟩
   | Ok shares =>
   obtain ⟨l, keys, pubs, hl, hsh, hf, hpub, hpu, hgr⟩ := hg
   question
@@ -608,8 +625,9 @@ theorem state_start_err_spec {inst : provider.Provider P H K E D}
   step with encode_hello_spec (vinst := vinst) henv o hr.bounds pu hpu hcount hne none
     (by simp) as ⟨r, next, hx⟩
   cases r with
-  | Err e => question; exact ⟨hcap, trivial, trivial, trivial,
-    Or.inl ⟨hx.1, .encode _ ⟨_, o, pubs, hr, hcount, hpb, rfl⟩ hx.2⟩⟩
+  | Err e =>
+    obtain ⟨c, hc, -⟩ := drawn13_fits henv ⟨_, o, pubs, hr, hcount, hpb, rfl⟩
+    exact absurd hc (hx.2 c)
   | Ok val =>
   obtain ⟨ch, at_⟩ := val
   obtain ⟨henc, ⟨ext, ne, hnext⟩, hoffs, hin⟩ := hx
@@ -622,8 +640,8 @@ theorem state_start_err_spec {inst : provider.Provider P H K E D}
   cases r with
   | Err e =>
     question
-    exact ⟨s1, s2, s3, s4, Or.inr (Or.inr ⟨s6.1, _, bs ch.val, ⟨_, o, pubs, hr, hcount, hpb, rfl⟩,
-      henc, by rw [bs_size, ← hd0]; exact s6.2⟩)⟩
+    exact ⟨s1, s2, s3, s4, Or.inr ⟨s6.1, _, bs ch.val, ⟨_, o, pubs, hr, hcount, hpb, rfl⟩,
+      henc, by rw [bs_size, ← hd0]; exact s6.2⟩⟩
   | Ok u =>
   obtain ⟨r, hrec, hout⟩ := s5
   question
@@ -671,13 +689,21 @@ theorem start_connection_err_spec {inst : provider.Provider P H K E D}
       | .Ok x => ∃ h c ch, FirstHello env.config h ∧ h.messages = [ch] ∧
           Driven inst Abs env cfg h x c ByteArray.empty ByteArray.empty ∧
           PlainRecords 0x0301 ch (bs x.io.out.val)
-      | .Err e => CErr13 inst env 0 e ⦄ := by
+      | .Err e => CErr13 inst env e ⦄ := by
   unfold connection.Connection.start
   step with state_start_err_spec (vinst := vinst) henv Abs law
     { out := alloc.vec.Vec.new Std.U8, read := none, write := none, ccs_sent := false }
     (by simp) cached as ⟨r, io, q1, q2, q3, q4, q5⟩
   cases r with
-  | Err e => question; exact q5
+  | Err e =>
+    question
+    rcases q5 with h | ⟨-, m, c, hm, hc, hl⟩
+    · exact h
+    · obtain ⟨c', hc', hs'⟩ := drawn13_fits henv hm
+      obtain rfl := ok_inj (hc.symm.trans hc')
+      have := records_fit hs'
+      revert hl
+      simp <;> omega
   | Ok st =>
     obtain ⟨w, h, rfl, hrep, hfirst, ch, r, hm, hrec, hout⟩ := q5
     question
@@ -696,8 +722,8 @@ variable {inst : provider.Provider P H K E D} {vinst : verify.Authenticator V P 
   {Abs : suite.HashAlg → List Std.U8 → H → Prop}
   {cfg : Tls.Spec.ClientConfig Pk} {h : Tls.Spec.Hello}
 
-/-- `Client::new` (`new_spec`) with its errors: `CErr13`, `Config` for a reason of `ConfigWhy13`,
-the provider's failure, or a ClientHello whose records do not fit the output. -/
+/-- `Client::new` (`new_spec`) with its errors: `CErr13`, `Config` for a reason of `ConfigWhy13`
+or the provider's failure. -/
 theorem new_err_spec (p : P) (config : client.Config V) (server : client.ServerName)
     (cached : Option group.NamedGroup)
     (law : EnvOk ⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩ → Laws inst vinst Abs ⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩ cfg)
@@ -706,7 +732,7 @@ theorem new_err_spec (p : P) (config : client.Config V) (server : client.ServerN
       | .Ok x => ∃ h c ch, FirstHello config h ∧ h.messages = [ch] ∧
           Runs inst vinst Abs cfg h x c ByteArray.empty ByteArray.empty ∧
           PlainRecords 0x0301 ch (bs x.connection.io.out.val)
-      | .Err e => CErr13 inst ⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩ 0 e ⦄ := by
+      | .Err e => CErr13 inst ⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩ e ⦄ := by
   unfold client.Client.new
   step with spec_and (protocols_spec config.alpn) (protocols_or config.alpn) as ⟨b, hb, hbo⟩
   by_cases hb1 : b = true
@@ -736,13 +762,11 @@ end
 
 
 /-- **`Client::new` gives a client** on a configuration that meets none of `ConfigWhy13`'s
-conditions, whose drawn ClientHellos' records fit the output, over a provider that does not fail. -/
+conditions, over a provider that does not fail. -/
 theorem new_ok (p : P) (config : client.Config V) (server : client.ServerName)
     (cached : Option group.NamedGroup)
     (law : EnvOk ⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩ → Laws inst vinst Abs ⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩ cfg)
     (glaw : GenLaw inst p) (ha : AlpnOk config.alpn) (hn : NameOk server) (ho : OfferValid config)
-    (hh : ∀ m, Drawn13 (⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩ : handshake.Env P V) m →
-      ∃ c, Tls.Spec.encodeClientHello m = .ok c ∧ recordsLen c.size ≤ outCap)
     (hp : ¬ ProviderFails inst p) :
     client.Client.new inst vinst p config server cached ⦃ r => ∃ x, r = .Ok x ∧
       ∃ h c ch, FirstHello config h ∧ h.messages = [ch] ∧
@@ -753,15 +777,10 @@ theorem new_ok (p : P) (config : client.Config V) (server : client.ServerName)
   | Ok x => exact ⟨x, rfl, hr⟩
   | Err e =>
     exfalso
-    rcases hr with ⟨-, hw⟩ | ⟨-, hf⟩ | ⟨-, m, c, hm, hc, hl⟩
+    rcases hr with ⟨-, hw⟩ | ⟨-, hf⟩
     · cases hw with
       | alpn h => exact h ha
       | server h => exact h hn
       | offer h => exact h ho
-      | encode m hm h => obtain ⟨c, hc, -⟩ := hh m hm; exact h c hc
     · exact hp hf
-    · obtain ⟨c', hc', hl'⟩ := hh m hm
-      rw [hc] at hc'
-      cases hc'
-      omega
 end TlsClient.DualP
