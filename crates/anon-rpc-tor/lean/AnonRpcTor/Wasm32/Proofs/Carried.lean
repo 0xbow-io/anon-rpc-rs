@@ -146,6 +146,11 @@ import AnonRpcTor.Proofs.FastStart
 import AnonRpcTor.Proofs.DirDocuments
 import AnonRpcTor.Proofs.DirMicrodescKeys
 import AnonRpcTor.Proofs.DirRouter
+import AnonRpcTor.Proofs.OnionInnerTotal
+import AnonRpcTor.Proofs.OnionDecodeTotal
+import AnonRpcTor.Proofs.KeyWipe
+import AnonRpcTor.Proofs.CcParams
+import AnonRpcTor.Proofs.GapSpecs
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -966,3 +971,102 @@ carry_over_tor_wasm32
   AnonRpcTor.Proofs.Dir.router_item_md_other
   AnonRpcTor.Proofs.Dir.router_item_md_line
   AnonRpcTor.Proofs.Dir.router_status_m
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_wasm32
+  AnonRpcTor.Proofs.OnionInnerTotal.link_specifiers_tot
+  AnonRpcTor.Proofs.OnionInnerTotal.protocols_check_tot
+  AnonRpcTor.Proofs.OnionInnerTotal.flow_control_tot
+  AnonRpcTor.Proofs.OnionInnerTotal.header_check_tot
+  AnonRpcTor.Proofs.OnionInnerTotal.signer_spec
+  AnonRpcTor.Proofs.OnionInnerTotal.intro_point_spec
+  AnonRpcTor.Proofs.OnionInnerTotal.close_spec
+  AnonRpcTor.Proofs.OnionInnerTotal.item_spec
+  AnonRpcTor.Proofs.OnionInnerTotal.finish_tot
+  AnonRpcTor.Proofs.OnionInnerTotal.parse_loop_tot
+  AnonRpcTor.Proofs.OnionInnerTotal.parse_tot
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_wasm32
+  AnonRpcTor.Proofs.OnionDecodeTotal.object_len
+  AnonRpcTor.Proofs.OnionDecodeTotal.desc_len_max_default_ok
+  AnonRpcTor.Proofs.OnionDecodeTotal.decode_inner_parse_tot
+  AnonRpcTor.Proofs.OnionDecodeTotal.decode_default_inner_parse_tot
+  AnonRpcTor.Proofs.OnionDecodeTotal.decode_ok
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_wasm32
+  AnonRpcTor.Proofs.OnionDecodeTotal.desc_len_max_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_wasm32
+  AnonRpcTor.Proofs.KeyWipe.ntor_drop_spec
+  AnonRpcTor.Proofs.KeyWipe.hs_ntor_drop_spec
+  AnonRpcTor.Proofs.KeyWipe.fast_drop_spec
+  AnonRpcTor.Proofs.KeyWipe.ntor3_drop_spec
+  AnonRpcTor.Proofs.KeyWipe.wipe_u8_spec
+  AnonRpcTor.Proofs.KeyWipe.cgo_state_drop_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_wasm32
+  AnonRpcTor.Proofs.CcParams.range_ok
+  AnonRpcTor.Proofs.CcParams.cc_alg_eq
+  AnonRpcTor.Proofs.CcParams.cc_cwnd_full_gap_eq
+  AnonRpcTor.Proofs.CcParams.cc_cwnd_full_minpct_eq
+  AnonRpcTor.Proofs.CcParams.cc_cwnd_full_per_cwnd_eq
+  AnonRpcTor.Proofs.CcParams.cc_cwnd_init_eq
+  AnonRpcTor.Proofs.CcParams.cc_cwnd_inc_pct_ss_eq
+  AnonRpcTor.Proofs.CcParams.cc_cwnd_inc_eq
+  AnonRpcTor.Proofs.CcParams.cc_cwnd_inc_rate_eq
+  AnonRpcTor.Proofs.CcParams.cc_cwnd_min_eq
+  AnonRpcTor.Proofs.CcParams.cc_cwnd_max_eq
+  AnonRpcTor.Proofs.CcParams.cc_ewma_cwnd_pct_eq
+  AnonRpcTor.Proofs.CcParams.cc_ewma_max_eq
+  AnonRpcTor.Proofs.CcParams.cc_ewma_ss_eq
+  AnonRpcTor.Proofs.CcParams.cc_rtt_reset_pct_eq
+  AnonRpcTor.Proofs.CcParams.cc_sendme_inc_eq
+  AnonRpcTor.Proofs.CcParams.cc_ss_max_eq
+  AnonRpcTor.Proofs.CcParams.cc_vegas_alpha_exit_eq
+  AnonRpcTor.Proofs.CcParams.cc_vegas_beta_exit_eq
+  AnonRpcTor.Proofs.CcParams.cc_vegas_delta_exit_eq
+  AnonRpcTor.Proofs.CcParams.cc_vegas_gamma_exit_eq
+  AnonRpcTor.Proofs.CcParams.cc_vegas_alpha_onion_eq
+  AnonRpcTor.Proofs.CcParams.cc_vegas_beta_onion_eq
+  AnonRpcTor.Proofs.CcParams.cc_vegas_delta_onion_eq
+  AnonRpcTor.Proofs.CcParams.cc_vegas_gamma_onion_eq
+  AnonRpcTor.Proofs.CcParams.cc_sscap_exit_eq
+  AnonRpcTor.Proofs.CcParams.cc_sscap_onion_eq
+  AnonRpcTor.Proofs.CcParams.cc_xoff_client_eq
+  AnonRpcTor.Proofs.CcParams.cc_xoff_exit_eq
+  AnonRpcTor.Proofs.CcParams.cc_xon_rate_eq
+  AnonRpcTor.Proofs.CcParams.cc_xon_change_pct_eq
+  AnonRpcTor.Proofs.CcParams.cc_xon_ewma_cnt_eq
+  AnonRpcTor.Proofs.CcParams.circwindow_eq
+  AnonRpcTor.Proofs.CcParams.sendme_accept_min_version_eq
+  AnonRpcTor.Proofs.CcParams.sendme_emit_min_version_eq
+  AnonRpcTor.Proofs.CcParams.defaults_in
+  AnonRpcTor.Proofs.CcParams.cells_eq
+  AnonRpcTor.Proofs.CcParams.circuit_params_new_spec
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_wasm32
+  AnonRpcTor.Proofs.GapSpecs.seconds_per_minute_val
+  AnonRpcTor.Proofs.GapSpecs.length_s_spec
+  AnonRpcTor.Proofs.GapSpecs.start_s_spec
+  AnonRpcTor.Proofs.GapSpecs.end_s_spec
+  AnonRpcTor.Proofs.GapSpecs.mantissa_bits_val
+  AnonRpcTor.Proofs.GapSpecs.fraction_bits_val
+  AnonRpcTor.Proofs.GapSpecs.log2_body_tot
+  AnonRpcTor.Proofs.GapSpecs.log2_tail_tot
+  AnonRpcTor.Proofs.GapSpecs.log2_tot
+  AnonRpcTor.Proofs.GapSpecs.ln_ratio_tot
+  AnonRpcTor.Proofs.GapSpecs.percent_val
+  AnonRpcTor.Proofs.GapSpecs.quantile_ln_ratio_tot
+  AnonRpcTor.Proofs.GapSpecs.q32_spec
+  AnonRpcTor.Proofs.GapSpecs.saturate_ms_spec
