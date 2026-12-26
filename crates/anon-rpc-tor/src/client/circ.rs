@@ -92,6 +92,12 @@ impl Building {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Intake {
+    Open,
+    Spent,
+}
+
 pub(crate) struct Circ {
     pub(crate) conn: ConnId,
     pub(crate) purpose: Purpose,
@@ -112,7 +118,7 @@ pub(crate) struct Circ {
     pub(crate) onion: Option<[u8; 32]>,
     pub(crate) exit_stalled: bool,
     pub(crate) late: bool,
-    pub(crate) spent: bool,
+    pub(crate) intake: Intake,
 }
 
 impl Circ {
@@ -120,8 +126,6 @@ impl Circ {
         !self.is_built() && !self.late
     }
 
-    /// When a circuit is spent: its first stream is then too old for it to take another, and it
-    /// closes once its last stream ends. A spare that no key has taken has no such end.
     fn spent_at_ms(&self) -> Option<u64> {
         if !self.is_built() {
             return None;
@@ -139,7 +143,7 @@ impl Circ {
 
     fn due_ms(&self) -> Option<u64> {
         match &self.phase {
-            Phase::Built(_) => self.spent_at_ms().filter(|_| !self.spent),
+            Phase::Built(_) => self.spent_at_ms().filter(|_| self.intake == Intake::Open),
             Phase::Building(building) => {
                 let after_ms = if self.late {
                     self.timeouts.abandon_ms
@@ -273,8 +277,7 @@ impl Circs {
         self.map.len() >= CIRCUITS_MAX
     }
 
-    /// Circuits that have an end, the first to be spent first.
-    fn by_end(&self) -> Vec<CircId> {
+    fn soonest_spent(&self) -> Vec<CircId> {
         let ends = self.map.iter();
         let mut ends: Vec<(u64, CircId)> = ends
             .filter_map(|(id, circ)| Some((circ.spent_at_ms()?, *id)))
@@ -395,7 +398,7 @@ impl<T: Transport> Client<T> {
             onion: None,
             exit_stalled: false,
             late: false,
-            spent: false,
+            intake: Intake::Open,
         };
         if self.circs.is_full() {
             self.retire_oldest_idle();
@@ -721,7 +724,7 @@ impl<T: Transport> Client<T> {
         for id in expired {
             match self.circs.get_mut(id) {
                 Some(circ) if circ.is_built() => {
-                    circ.spent = true;
+                    circ.intake = Intake::Spent;
                     self.retire_if_spent(id);
                 }
                 _ => self.expire_circuit(id, now_ms),
@@ -730,7 +733,10 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn retire_if_spent(&mut self, id: CircId) {
-        let spent = self.circs.get(id).is_some_and(|circ| circ.spent);
+        let spent = self
+            .circs
+            .get(id)
+            .is_some_and(|circ| circ.intake == Intake::Spent);
         if spent && !self.carries_streams(id) && !sim_canary!("client-keeps-spent-circuits") {
             self.retire_circuit(id);
             self.close_empty_channels();
@@ -741,7 +747,7 @@ impl<T: Transport> Client<T> {
         if sim_canary!("client-full-table-refuses-opens") {
             return;
         }
-        let ends = self.circs.by_end();
+        let ends = self.circs.soonest_spent();
         let idle = ends
             .into_iter()
             .find(|id| !self.carries_streams(*id) && !self.open_waits_on(*id));

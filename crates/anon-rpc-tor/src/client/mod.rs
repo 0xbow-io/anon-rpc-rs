@@ -389,9 +389,8 @@ impl<T: Transport> Client<T> {
             .collect()
     }
 
-    /// Built circuits that carry nothing and take no new stream, because their first is too old.
     #[cfg(feature = "sim")]
-    pub fn spent_circuits(&mut self) -> usize {
+    pub fn idle_spent_circuits(&mut self) -> usize {
         let spent_ms = self.now.mono_ms.saturating_sub(circ::DIRTY_MS_MAX);
         let spent: Vec<circ::CircId> = self
             .circs

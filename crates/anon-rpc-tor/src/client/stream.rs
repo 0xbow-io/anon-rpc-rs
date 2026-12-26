@@ -704,7 +704,6 @@ impl<T: Transport> Client<T> {
         format!("streams={streams}")
     }
 
-    /// A built circuit whose open has not begun on it yet carries no stream but isn't idle.
     pub(crate) fn open_waits_on(&self, circ: CircId) -> bool {
         self.streams
             .pending
@@ -736,14 +735,14 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn forget_stream(&mut self, circ: CircId, stream_id: u16) -> bool {
-        let Some((conn, wire, spent)) = self
+        let Some((conn, wire, intake)) = self
             .circs
             .get(circ)
-            .and_then(|c| Some((c.conn, c.wire()?, c.spent)))
+            .and_then(|c| Some((c.conn, c.wire()?, c.intake)))
         else {
             return false;
         };
-        if spent {
+        if intake == super::circ::Intake::Spent {
             self.defer(super::Work::StreamLeft(circ));
         }
         self.tunnel_streams(conn, wire)

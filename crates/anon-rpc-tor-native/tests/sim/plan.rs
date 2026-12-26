@@ -263,6 +263,7 @@ pub fn network_plan(plan: &Plan) -> client::Plan {
         onion: plan.onion,
         directory: client::DirectorySize::Small,
         later: Vec::new(),
+        first_wave: client::FirstWave::StaysOpen,
         stored_cbt: None,
         idle_ms: 0,
         exit: client::Exit::Close,
