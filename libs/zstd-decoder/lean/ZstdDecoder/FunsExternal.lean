@@ -92,7 +92,8 @@ Rust documentation. `check.sh` fails when the extraction needs any other.
 - `Clone` for `MaybeUninit<T>` with `T: Copy` is the same value; for `Option<T>` it clones the
   value inside.
 - `mem::size_of` is the size of a type in bytes. The extraction reaches it only in `touch`, at
-  `u64`, whose size is 8; the model is 8.
+  `u16` (2 bytes) and `u64` (8 bytes); the model is an unspecified size from 1 to 4096 bytes
+  (`core.mem.size_of.bytes`), so the proofs hold for both.
 - `Option::filter` keeps a `Some` whose value the predicate accepts, and is `None` otherwise.
 - `Result::map_or` is the default for an `Err` and the function's value for an `Ok`;
   `Result::ok` is the `Ok` value as `Some`, and `None` for an `Err`.
@@ -645,7 +646,11 @@ def core.mem.maybe_uninit.MaybeUninit.Insts.CoreCloneClone.clone {T : Type _}
     (_ : core.marker.Copy T) (x : core.mem.maybe_uninit.MaybeUninit T) :
     Result (core.mem.maybe_uninit.MaybeUninit T) := ok x
 
-def core.mem.size_of (_ : Type _) : Result Std.Usize := ok 8#usize
+/-- The size of a type in bytes, unspecified: the proofs hold for every size. -/
+opaque core.mem.size_of.bytes : Type u → Nat
+
+def core.mem.size_of (T : Type u) : Result Std.Usize :=
+  ok ⟨BitVec.ofNat _ (max 1 (min (core.mem.size_of.bytes T) 4096))⟩
 
 def core.mem.take {T : Type _} (inst : core.default.Default T) (x : T) : Result (T × T) := do
   let d ← inst.default

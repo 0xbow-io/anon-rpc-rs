@@ -1,4 +1,4 @@
-axiom-audit: 8742 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 9240 declarations, none beyond propext, Classical.choice, Quot.sound
 'zstd_decoder.read_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.read_total' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.spec.table_count' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -132,3 +132,17 @@ axiom-audit: 8742 declarations, none beyond propext, Classical.choice, Quot.soun
 'zstd_decoder.stream_at_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.decode_stream_at' depends on axioms: [propext, Classical.choice, Quot.sound]
 'zstd_decoder.huffman_literals_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.literals_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.block_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.blocks_next_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.blocks_run_loop_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.blocks_run_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.blocks_finish_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.blocks_new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.header_room_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.decoder_new_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.decode_frame_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.decoder_decode_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.decoder_decode_up_to_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.decode_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'zstd_decoder.decode_up_to_spec' depends on axioms: [propext, Classical.choice, Quot.sound]

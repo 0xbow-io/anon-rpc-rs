@@ -62,12 +62,28 @@ The crate uses `unsafe` in two places, each with its safety argument stated as a
 
 ## Verification
 
-`lean/` holds specifications of the frame header and of the FSE table spread in Lean, written from RFC 8878, and proofs that the code meets them. `lean/check.sh` extracts `Header::read` and `spread` to Lean with Charon and Aeneas, checks that the committed extraction matches the source, and compiles the proofs:
+`lean/` holds a specification of a zstd frame in Lean, written from RFC 8878, and proofs that the decoder meets it. `lean/check.sh` extracts `decode`, `decode_up_to` and everything they call to Lean with Charon and Aeneas, checks that the committed extraction matches the source, and compiles the proofs.
 
-- `ZstdDecoder/Spec/Frame.lean` writes section 3.1.1.1's frame header: the magic number, the frame header descriptor, the window descriptor, the dictionary ID and the frame content size. `zstd_decoder.read_spec` proves that `Header::read` returns for every input without a panic. It gives the window size, content size and checksum flag that the specification reads from the fields, with the reader past the header. Otherwise it refuses with the error the specification names.
-- `ZstdDecoder/Spec/Fse.lean` writes section 4.1.1's spread of symbols over an FSE decoding table, `spec.spreadTable`. `spec.table_count` proves that when the counts fill the table, each cell holds one symbol and each symbol takes as many cells as its count, one for a count of -1. `spec.table_low` proves that the symbols with a count of -1 take the top cells, the first symbol the last cell.
-- `zstd_decoder.spread_spec` proves that `spread` returns for every list of counts within its assertions. Every index of `lay_out` and `scatter` stays within its array, every assertion holds, and the walk's count of skips lasts to its end. `zstd_decoder.spread_rfc` takes counts of at least -1, as an FSE table description gives them. It proves that `spread` returns `Ok` exactly when the counts fill the table, and that each cell then holds the symbol of `spec.spreadTable`. Otherwise `spread` refuses with `COUNTS`.
-- `ZstdDecoder/FunsExternal.lean` defines by hand, as Rust documents them, the seven standard library functions the extraction calls that Aeneas lacks. `ZstdDecoder/Audit.lean` checks that every declaration rests on Lean's three standard axioms alone, and `axioms.expected` lists the headline theorems.
+`ZstdDecoder/Spec/Block.lean` specifies the frame as `spec.decodeFrame`, from the header (`Spec/Frame.lean`), the Huffman-coded literals, and the FSE tables and sequences that the other files under `Spec/` write. `decode_spec` and `decode_up_to_spec` prove these of both functions, and `decoder_decode_spec` and `decoder_decode_up_to_spec` prove them of a `Decoder` in any state, one left by a frame that failed included:
+
+- The bytes of every `Ok` are the ones `spec.decodeFrame` gives, within the caller's length and window, and the bytes returned with them are the ones after the frame.
+- Every frame that `spec.decodeFrame` decodes within the caller's room is decoded, with three exceptions: a frame longer than `usize::MAX / 8`, a window past the caller's limit, and output that can't be allocated (`Error::NoMemory`).
+- No call panics, with 32-bit or 64-bit pointers.
+
+`spec.decodeFrame` doesn't check the Content_Checksum. As the decoder does, it lets a match reach past the window, and it refuses these frames, which RFC 8878 doesn't call corrupt:
+
+- A frame with a nonzero dictionary ID, or a declared content size of 2^64-2 or 2^64-1.
+- A frame whose Huffman table has fewer than two symbols of weight 1.
+- A frame with four literal streams for fewer than 6 literals.
+- A frame with bytes left in a block after a sequences section of no sequences.
+
+The proofs rest on three things that they don't prove:
+
+- The allocator grants the literals buffer, which is at most 32 KiB. The decoder allocates it as `Vec` does, so a refusal aborts.
+- `ZstdDecoder/FunsExternal.lean` defines `src/wild.rs` and `src/output.rs` by hand, since they copy through raw pointers. The Kani proofs under [Safety](#safety) check the Rust of both.
+- The same file defines the standard library functions that Aeneas lacks, as Rust documents them.
+
+`ZstdDecoder/Audit.lean` checks that every declaration rests on Lean's three standard axioms alone, and `axioms.expected` lists the headline theorems.
 
 To run the proofs, run `lean/check.sh`. It needs the Charon, Aeneas and Lean versions that `lean/harness/check.sh` pins.
 
