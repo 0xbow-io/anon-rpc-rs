@@ -8,6 +8,11 @@ use sha2_hmac::{
 
 #[path = "../../../tests/kat_reader.rs"]
 mod reader;
+#[cfg(all(
+    target_pointer_width = "64",
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
+mod reserved;
 
 use reader::{Fields, Outcome, PastUsize, Verdict, by_hash, bytes, length, sized};
 
@@ -29,6 +34,12 @@ const REACH: [(&str, usize); 16] = [
     ("sha512-compress", 76),
     ("sha512-iv", 2),
 ];
+
+#[cfg(all(
+    target_pointer_width = "64",
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
+const VEC_LEN_MAX: usize = 1 << 30;
 
 const SKIPPED: usize = 384 + 889 + 2;
 
@@ -169,7 +180,18 @@ fn hmac<H: HashFunction>(key: &[u8], msg: &[u8], expected: &[u8]) -> Vec<u8> {
 }
 
 fn mask<H: HashFunction>(fields: &Fields<'_>) -> Result<Option<Vec<u8>>, PastUsize> {
-    let mut mask = vec![0u8; length(fields)?];
+    let len = length(fields)?;
+    #[cfg(all(
+        target_pointer_width = "64",
+        any(target_os = "linux", target_os = "android", target_vendor = "apple")
+    ))]
+    if len > VEC_LEN_MAX {
+        let seed = bytes(fields["seed"]);
+        return Ok(reserved::with_reserved(len, |mask| {
+            mgf1::<H>(&seed, mask).ok().map(|()| mask.to_vec())
+        }));
+    }
+    let mut mask = vec![0u8; len];
     Ok(match mgf1::<H>(&bytes(fields["seed"]), &mut mask) {
         Ok(()) => Some(mask),
         Err(MaskTooLong) => None,
