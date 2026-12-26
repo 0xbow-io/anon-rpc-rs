@@ -157,6 +157,10 @@ import AnonRpcTor.Spec.OnionLayers
 import AnonRpcTor.Proofs.OnionKeys
 import AnonRpcTor.Proofs.OnionHost
 import AnonRpcTor.Proofs.OnionLayers
+import AnonRpcTor.Spec.OnionInner
+import AnonRpcTor.Proofs.OnionInner
+import AnonRpcTor.Proofs.OnionInnerParse
+import AnonRpcTor.Proofs.OnionDecode
 
 open Lean Elab Command
 
@@ -2263,3 +2267,58 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Wasm32.Proofs.OnionLayers.zero_padding_start_spec
 #print axioms AnonRpcTor.Wasm32.Proofs.OnionLayers.verified_decrypt_spec
 #print axioms AnonRpcTor.Wasm32.Proofs.OnionLayers.middle_decrypt_spec
+#print axioms AnonRpcTor.Proofs.OnionInner.cert_verifies_spec
+#print axioms AnonRpcTor.Proofs.OnionInner.certs_verify_spec
+#print axioms AnonRpcTor.Proofs.OnionInner.edwards_y_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionInner.cert_verifies_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionInner.certs_verify_spec
+#print axioms AnonRpcTor.X86.Proofs.OnionInner.edwards_y_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionInner.cert_verifies_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionInner.certs_verify_spec
+#print axioms AnonRpcTor.Armv7.Proofs.OnionInner.edwards_y_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionInner.cert_verifies_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionInner.certs_verify_spec
+#print axioms AnonRpcTor.I686.Proofs.OnionInner.edwards_y_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionInner.cert_verifies_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionInner.certs_verify_spec
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionInner.edwards_y_spec
+#print axioms AnonRpcTor.Proofs.OnionInnerParse.intro_point_good
+#print axioms AnonRpcTor.Proofs.OnionInnerParse.close_good
+#print axioms AnonRpcTor.Proofs.OnionInnerParse.item_good
+#print axioms AnonRpcTor.Proofs.OnionInnerParse.finish_ok
+#print axioms AnonRpcTor.Proofs.OnionInnerParse.parse_loop_ok
+#print axioms AnonRpcTor.Proofs.OnionInnerParse.parse_ok
+#print axioms AnonRpcTor.X86.Proofs.OnionInnerParse.intro_point_good
+#print axioms AnonRpcTor.X86.Proofs.OnionInnerParse.close_good
+#print axioms AnonRpcTor.X86.Proofs.OnionInnerParse.item_good
+#print axioms AnonRpcTor.X86.Proofs.OnionInnerParse.finish_ok
+#print axioms AnonRpcTor.X86.Proofs.OnionInnerParse.parse_loop_ok
+#print axioms AnonRpcTor.X86.Proofs.OnionInnerParse.parse_ok
+#print axioms AnonRpcTor.Armv7.Proofs.OnionInnerParse.intro_point_good
+#print axioms AnonRpcTor.Armv7.Proofs.OnionInnerParse.close_good
+#print axioms AnonRpcTor.Armv7.Proofs.OnionInnerParse.item_good
+#print axioms AnonRpcTor.Armv7.Proofs.OnionInnerParse.finish_ok
+#print axioms AnonRpcTor.Armv7.Proofs.OnionInnerParse.parse_loop_ok
+#print axioms AnonRpcTor.Armv7.Proofs.OnionInnerParse.parse_ok
+#print axioms AnonRpcTor.I686.Proofs.OnionInnerParse.intro_point_good
+#print axioms AnonRpcTor.I686.Proofs.OnionInnerParse.close_good
+#print axioms AnonRpcTor.I686.Proofs.OnionInnerParse.item_good
+#print axioms AnonRpcTor.I686.Proofs.OnionInnerParse.finish_ok
+#print axioms AnonRpcTor.I686.Proofs.OnionInnerParse.parse_loop_ok
+#print axioms AnonRpcTor.I686.Proofs.OnionInnerParse.parse_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionInnerParse.intro_point_good
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionInnerParse.close_good
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionInnerParse.item_good
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionInnerParse.finish_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionInnerParse.parse_loop_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionInnerParse.parse_ok
+#print axioms AnonRpcTor.Proofs.OnionDecode.decrypt_inner_ok
+#print axioms AnonRpcTor.Proofs.OnionDecode.decode_within_ok
+#print axioms AnonRpcTor.X86.Proofs.OnionDecode.decrypt_inner_ok
+#print axioms AnonRpcTor.X86.Proofs.OnionDecode.decode_within_ok
+#print axioms AnonRpcTor.Armv7.Proofs.OnionDecode.decrypt_inner_ok
+#print axioms AnonRpcTor.Armv7.Proofs.OnionDecode.decode_within_ok
+#print axioms AnonRpcTor.I686.Proofs.OnionDecode.decrypt_inner_ok
+#print axioms AnonRpcTor.I686.Proofs.OnionDecode.decode_within_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionDecode.decrypt_inner_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.OnionDecode.decode_within_ok
