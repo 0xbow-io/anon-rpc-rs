@@ -271,6 +271,38 @@ theorem client_write_spec (hx : Runs inst vinst Abs cfg h x c rcv dlv) (data : S
     · exact Or.inr (Or.inl ⟨rfl, e', o, ⟨sn, h1, law, k1⟩, k2⟩)
     · exact Or.inr (Or.inr k)
 
+/-- `Client::write`: the records of `client_write_spec`, at the sequence number of the client's write
+state, which the record moves one on (RFC 8446 section 5.3); for want of room, what `Queued` says. -/
+theorem client_write_seq_spec (hx : Runs inst vinst Abs cfg h x c rcv dlv) (data : Slice Std.U8) :
+    client.Client.write inst vinst x data ⦃ y => match y.1 with
+      | .Ok n => n.val ≤ data.val.length ∧ (0 < data.val.length → 0 < n.val) ∧
+          ∃ e e' ws seq o, c.session = .connected e ∧
+            Runs inst vinst Abs cfg h y.2 { c with session := .connected e' } rcv dlv ∧
+            ws ≤ keyUpdateAfter ∧ SentAt e e' ws seq (bs (data.val.take n.val)) o ∧
+            bs y.2.connection.io.out.val = bs x.connection.io.out.val ++ o ∧
+            (∃ p, x.connection.io.write = some p ∧ DirRep inst e.suite e.clientApp ws p) ∧
+            ∃ p', y.2.connection.io.write = some p' ∧ DirRep inst e'.suite e'.clientApp (seq + 1) p'
+      | .Err err => (err = .Closed ∧ y.2 = x ∧ c.session.handshaking = true) ∨
+          (err = .BufferFull ∧ ∃ e, c.session = .connected e ∧ ∃ e' ws u,
+            (∃ p, x.connection.io.write = some p ∧ DirRep inst e.suite e.clientApp ws p) ∧
+            Queued e e' ws u ∧
+            Runs inst vinst Abs cfg h y.2 { c with session := .connected e' } rcv dlv ∧
+            bs y.2.connection.io.out.val = bs x.connection.io.out.val ++ u) ∨
+          (∃ e ws, c.session = .connected e ∧ WriteWhy inst x.provider e ws err ∧
+            y.2.connection.phase = .Failed err ∧ y.2.connection.io.out.val.length ≤ outCap) ⦄ := by
+  obtain ⟨sn, h1, law, hd⟩ := hx
+  unfold client.Client.write
+  step with write_seq_spec law.hmac law.key hd data as ⟨r, y, hy⟩
+  cases r with
+  | Ok n =>
+    obtain ⟨k1, k2, e, e', ws, sq, o, k3, k4, k5, k6, k7, k8, k9⟩ := hy
+    exact ⟨k1, k2, e, e', ws, sq, o, k3, ⟨sn, h1, law, k4⟩, k5, k6, k7, k8, k9⟩
+  | Err err =>
+    rcases hy with ⟨rfl, rfl, k⟩ | ⟨rfl, e, k0, e', ws, u, k1, k2, k3, k4⟩ | k
+    · exact Or.inl ⟨rfl, rfl, k⟩
+    · exact Or.inr (Or.inl ⟨rfl, e, k0, e', ws, u, k1, k2, ⟨sn, h1, law, k3⟩, k4⟩)
+    · exact Or.inr (Or.inr k)
+
 /-- `Client::read`: the server's application data, in order. -/
 theorem client_read_spec (hx : Runs inst vinst Abs cfg h x c rcv dlv) (out : Slice Std.U8) :
     client.Client.read inst vinst x out ⦃ r y out' => ∃ n : Std.Usize, r = .Ok n ∧

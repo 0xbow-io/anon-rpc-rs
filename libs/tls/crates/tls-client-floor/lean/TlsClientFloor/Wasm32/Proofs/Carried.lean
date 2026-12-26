@@ -22,6 +22,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_floor_wasm32 TlsClientFloor.shipped TlsClientFloor.shipped_public
   TlsClientFloor.shipped_dual TlsClientFloor.started_err TlsClientFloor.begun_err
+  TlsClientFloor.begun_ok
 
 /-- **The shipped client authenticates its server, on wasm32** (`TlsClientFloor.shipped`, for the
 wasm32 extractions with `simd128`). The one premise beyond the host's, `h32 :
@@ -49,3 +50,7 @@ add_decl_doc TlsClientFloor.Wasm32.started_err
 /-- `Client::with_tls12` over `Floor<E>` fails only with `Config` or `Provider`, on wasm32
 (`TlsClientFloor.begun_err`, for the wasm32 extractions with `simd128`, and the premise `h32`, as for `shipped`). -/
 add_decl_doc TlsClientFloor.Wasm32.begun_err
+
+/-- `Client::with_tls12` over `Floor<E>` gives a client on a configuration that meets none of
+`ConfigWhy`'s conditions, on wasm32 (`TlsClientFloor.begun_ok`, for the wasm32 extractions, with the premise `h32`, as for `shipped`). -/
+add_decl_doc TlsClientFloor.Wasm32.begun_ok

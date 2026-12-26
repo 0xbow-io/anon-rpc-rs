@@ -30,12 +30,14 @@ variable {P V H K E D Pk : Type}
 /-- Where the TLS 1.3 client's octets start: at the first hello (`pre` empty), or at the second
 after `pre`, octets whose first message is a HelloRetryRequest that the specification's client at
 the dual hello reads to its second `WAIT_SH`. -/
-def Ctx13 (cfg : Tls.Spec.ClientConfig Pk) (hV hD : Tls.Spec.Hello) (pre : List Std.U8)
+def Ctx13X (X : Nat → Prop) (cfg : Tls.Spec.ClientConfig Pk) (hV hD : Tls.Spec.Hello) (pre : List Std.U8)
     (h2 : Tls.Spec.Hello) : Prop :=
   (pre = [] ∧ h2 = hV) ∨
-    ∃ hD2, Tls.Spec.Run cfg hD (bs pre) (startConn hD2) ∧ HelloSim h2 hD2 ∧
+    ∃ hD2, Tls.Spec.Run cfg hD (bs pre) (startConn hD2) ∧ HelloSimX X h2 hD2 ∧
       hD2.retry.isSome = true ∧ ∃ m, Tls.Spec.Dual.firstMessage (bs pre) = some m ∧
         Tls.Spec.isHelloRetryRequest m = true
+
+abbrev Ctx13 {Pk : Type} := @Ctx13X Pk D12
 
 /-- How the inbox chose TLS 1.3 at the first hello: the octets `L` fix the version, or a rule
 that `AltWhy13` names chose. -/
@@ -44,7 +46,7 @@ def Chose13 (cfg : Tls.Spec.ClientConfig Pk) (hV : Tls.Spec.Hello) (L : List Std
 
 /-- The refusal of a phase that failed before a version's client ran: the inbox's (`FailWhy`), or
 the HelloRetryRequest's. -/
-def FailInv (inst : provider.Provider P H K E D) (p : P) (cfg : Tls.Spec.ClientConfig Pk)
+def FailInvX (X : Nat → Prop) (inst : provider.Provider P H K E D) (p : P) (cfg : Tls.Spec.ClientConfig Pk)
     (hD : Tls.Spec.Hello) (seen : List Std.U8) (w : Nat) (e : error.Error) : Prop :=
   FailWhy cfg hD seen e ∨
     ∃ W hs0 r seq, seen = W ++ r ∧ Plain W hs0 ∧ Tls.Spec.Run cfg hD (bs W) (preConn hD seq hs0) ∧
@@ -53,8 +55,10 @@ def FailInv (inst : provider.Provider P H K E D) (p : P) (cfg : Tls.Spec.ClientC
       Tls.Spec.isHelloRetryRequest (bs (hs0 ++ r.drop 5)) = true ∧
       ((∃ a, errAlert e = some a ∧
         ((∀ fresh, Tls.Spec.clientStep cfg fresh (.waitSh hD) (bs (hs0 ++ r.drop 5)) = .error a) ∨
-          MsgAlt cfg (.waitSh hD) (bs (hs0 ++ r.drop 5)) a)) ∨
+          MsgAltX X cfg (.waitSh hD) (bs (hs0 ++ r.drop 5)) a)) ∨
         RetryWhy inst p cfg hD (bs (hs0 ++ r.drop 5)) w e)
+
+abbrev FailInv {P H K E D Pk : Type} := @FailInvX P H K E D Pk D12
 
 /-- `out` is what is left of the queued octets `q` once the caller has taken some from the
 front. -/
@@ -64,7 +68,7 @@ theorem left_self (q : alloc.vec.Vec Std.U8) : Left q q := ⟨ByteArray.empty, B
 
 /-- The dual client's phase after the server's octets `seen`, of which the caller has read the
 application data `dlv`. -/
-def PhaseInv (pinst : prf.PrfProvider P H K E D) (vinst : verify.Authenticator V P H K E D) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
+def PhaseInvX (X : Nat → Prop) (pinst : prf.PrfProvider P H K E D) (vinst : verify.Authenticator V P H K E D) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
     (env : handshake.Env P V) (cfg : Tls.Spec.ClientConfig Pk) (cfg12 : Tls.Spec.Tls12.Config12 Pk)
     (auth : Tls.Spec.Authentication Pk) (hV hD : Tls.Spec.Hello) (seen : List Std.U8)
     (dlv : ByteArray) : versions.dual.Phase P H K E D → Prop
@@ -73,7 +77,7 @@ def PhaseInv (pinst : prf.PrfProvider P H K E D) (vinst : verify.Authenticator V
       cfg12 = cfg12Of auth env.config.alpn hl.offer_12 hl.first.val ∧ hl.inbox.rx.val = seen ∧
       dlv = ByteArray.empty ∧
       (∃ a, Undecided cfg hV hl.inbox a) ∧ ∃ a, Undecided cfg hD hl.inbox a
-  | .Tls13 c => ∃ pre post h2 k0, seen = pre ++ post ∧ Ctx13 cfg hV hD pre h2 ∧
+  | .Tls13 c => ∃ pre post h2 k0, seen = pre ++ post ∧ Ctx13X X cfg hV hD pre h2 ∧
       CcsCount pre k0 ∧ (pre = [] → ∃ L z, seen = L ++ z ∧ Chose13 cfg hV L) ∧
       ((∃ c', DrivenG true pinst.providerProviderInst Abs env cfg h2 k0 c c' (bs post) dlv) ∨
         ∃ e, c.phase = .Failed e ∧ ∃ n ≤ post.length, ∃ out0 io,
@@ -88,9 +92,11 @@ def PhaseInv (pinst : prf.PrfProvider P H K E D) (vinst : verify.Authenticator V
         ∃ e, c.phase = .Failed e ∧ ∃ n ≤ seen.length, ∃ x1 : tls12.connection.Connection12 P H K E D,
           Failing12 (Ske12P.Why12 pinst.providerProviderInst vinst env)
             pinst.providerProviderInst.RecordKeyInst cfg12 l0 o0.1.val.length (bs (seen.take n)) x1 e)
-  | .Failed e out => ∃ w, FailInv pinst.providerProviderInst env.p cfg hD seen w e ∧
+  | .Failed e out => ∃ w, FailInvX X pinst.providerProviderInst env.p cfg hD seen w e ∧
       ∃ before out', w ≤ before.size ∧ FailOut e before out' ∧ Left out out'
   | .Closed _ => False
+
+abbrev PhaseInv {P V H K E D Pk : Type} := @PhaseInvX P V H K E D Pk D12
 
 theorem retry_first {l : List Std.U8} (h4 : 4 ≤ l.length) (hd : decideOf (bs l) = .Retry) :
     l[0]!.val = 2 := by
@@ -317,6 +323,8 @@ theorem none_fails {inst : provider.Provider P H K E D} {ph : versions.dual.Phas
 
 section Phases
 
+variable {X : Nat → Prop}
+
 variable {pinst : prf.PrfProvider P H K E D} {vinst : verify.Authenticator V P H K E D}
   {env : handshake.Env P V} {Abs : suite.HashAlg → List Std.U8 → H → Prop}
   {cfg : Tls.Spec.ClientConfig Pk} {cfg12 : Tls.Spec.Tls12.Config12 Pk}
@@ -324,23 +332,25 @@ variable {pinst : prf.PrfProvider P H K E D} {vinst : verify.Authenticator V P H
   {hV hD : Tls.Spec.Hello}
 
 /-- What a version's client leaves after reading `data` in its phase. -/
-def MoreOut (pinst : prf.PrfProvider P H K E D) (vinst : verify.Authenticator V P H K E D) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
+def MoreOutX (X : Nat → Prop) (pinst : prf.PrfProvider P H K E D) (vinst : verify.Authenticator V P H K E D) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
     (env : handshake.Env P V) (cfg : Tls.Spec.ClientConfig Pk) (cfg12 : Tls.Spec.Tls12.Config12 Pk)
     (auth : Tls.Spec.Authentication Pk) (hV hD : Tls.Spec.Hello) (seen : List Std.U8)
     (dlv : ByteArray) (data : List Std.U8) (r : core.result.Result Std.Usize error.Error)
     (ph : versions.dual.Phase P H K E D) : Prop :=
   match r with
   | .Ok n => (∀ e, ¬ FailsWith ph e) ∧ n.val ≤ data.length ∧ (n.val = data.length ∨ Pending ph) ∧
-      PhaseInv pinst vinst Abs env cfg cfg12 auth hV hD (seen ++ data.take n.val) dlv ph
+      PhaseInvX X pinst vinst Abs env cfg cfg12 auth hV hD (seen ++ data.take n.val) dlv ph
   | .Err e => FailsWith ph e ∧ ∃ n ≤ data.length,
-      PhaseInv pinst vinst Abs env cfg cfg12 auth hV hD (seen ++ data.take n) dlv ph
+      PhaseInvX X pinst vinst Abs env cfg cfg12 auth hV hD (seen ++ data.take n) dlv ph
+
+abbrev MoreOut {P V H K E D Pk : Type} := @MoreOutX P V H K E D Pk D12
 
 /-- The TLS 1.3 client's phase reads `data`. -/
 theorem in13_spec (law : Laws pinst.providerProviderInst vinst Abs env cfg)
     {c : connection.Connection P H K E D} {seen : List Std.U8} {dlv : ByteArray}
-    (hi : PhaseInv pinst vinst Abs env cfg cfg12 auth hV hD seen dlv (.Tls13 c)) (data : Slice Std.U8) :
+    (hi : PhaseInvX X pinst vinst Abs env cfg cfg12 auth hV hD seen dlv (.Tls13 c)) (data : Slice Std.U8) :
     connection.Connection.input pinst.providerProviderInst vinst c env data ⦃ y =>
-      MoreOut pinst vinst Abs env cfg cfg12 auth hV hD seen dlv data.val y.1 (.Tls13 y.2) ⦄ := by
+      MoreOutX X pinst vinst Abs env cfg cfg12 auth hV hD seen dlv data.val y.1 (.Tls13 y.2) ⦄ := by
   obtain ⟨pre, post, h2, k0, hseen, hctx, hk0, hcho, hd | ⟨e, he, n, hn, out0, hf⟩⟩ := hi
   · obtain ⟨c', hd⟩ := hd
     apply WP.spec_mono (input_spec law c hd data)
@@ -373,9 +383,9 @@ theorem in13_spec (law : Laws pinst.providerProviderInst vinst Abs env cfg)
 /-- The TLS 1.2 client's phase reads `data`. -/
 theorem in12_spec (law12 : Laws12 pinst vinst env Abs cfg12 rel)
     {c : tls12.connection.Connection12 P H K E D} {seen : List Std.U8} {dlv : ByteArray}
-    (hi : PhaseInv pinst vinst Abs env cfg cfg12 auth hV hD seen dlv (.Tls12 c)) (data : Slice Std.U8) :
+    (hi : PhaseInvX X pinst vinst Abs env cfg cfg12 auth hV hD seen dlv (.Tls12 c)) (data : Slice Std.U8) :
     tls12.connection.Connection12.input pinst vinst c env data ⦃ y =>
-      MoreOut pinst vinst Abs env cfg cfg12 auth hV hD seen dlv data.val y.1 (.Tls12 y.2) ⦄ := by
+      MoreOutX X pinst vinst Abs env cfg cfg12 auth hV hD seen dlv data.val y.1 (.Tls12 y.2) ⦄ := by
   obtain ⟨L, z, W, hs0, r, hseen, hL, hp, hpart, hr, hfix, o0, l0, hd | ⟨e, he, n, hn, x1, hf⟩⟩ := hi
   · obtain ⟨c', hd⟩ := hd
     apply WP.spec_mono (input12_spec law12 c hd data)

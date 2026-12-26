@@ -100,9 +100,9 @@ theorem overhead12_spec {K : Type} {I : provider.RecordKey K} {a : RecordAead}
   step as ⟨n, hn⟩
   rw [hn, he, hT]
 
-/-- `Connection12::seal` under the write key: section 6.2.3.3's record appended whole, or
-nothing. -/
-theorem seal12_spec {inst : provider.Provider P H K E D} {a : RecordAead}
+/-- `seal12_spec`, with the error of an exhausted sequence number: `Bound InternalError Sequence`
+(RFC 5246 section 6.1). -/
+theorem seal12_seq_spec {inst : provider.Provider P H K E D} {a : RecordAead}
     {key iv base : ByteArray} {seq : Nat} (hdit : DitHolds)
     (c : tls12.connection.Connection12 P H K E D) {w : tls12.record.Protection12 K}
     (h : c.out.val.length ≤ outCap) (hwr : c.write = some w)
@@ -121,7 +121,8 @@ theorem seal12_spec {inst : provider.Provider P H K E D} {a : RecordAead}
               outCap < c.out.val.length + 5 + a.recordIvLength + content.val.length + 16) ∨
             (Tls.Spec.Tls12.protectRecord12 a key iv seq (Tls.Spec.Tls12.explicitNonce base seq)
                 (specCT t) (bs content.val) = none ∧
-              (Tls.Spec.Tls12.maxSequenceNumber12 < seq ∨ e = .Provider))) ⦄ := by
+              ((Tls.Spec.Tls12.maxSequenceNumber12 < seq ∧ e = .Bound .InternalError .Sequence) ∨
+                e = .Provider))) ⦄ := by
   have h5 : record.HEADER_LEN.val = 5 := by simp [record.HEADER_LEN]
   have hex8 : a.recordIvLength ≤ 8 := by rcases record_iv a with e | e <;> omega
   have hu : outCap ≤ Usize.max := by unfold outCap; scalar_tac
@@ -190,7 +191,7 @@ theorem seal12_spec {inst : provider.Provider P H K E D} {a : RecordAead}
   have hcn : (rec.val.drop (5 + a.recordIvLength)).take (Slice.len content).val = content.val := by
     rw [hrec, List.append_assoc, List.drop_left' (by simp), Slice.len_val,
       List.take_left' rfl]
-  step with seal_spec12 hp t rec (Slice.len content)
+  step with seal_seq_spec12 hp t rec (Slice.len content)
     (by rw [hrl, htotal, Slice.len_val]; simp only [Slice.length]; omega) as
     ⟨r, w1, rec1, q1, q2⟩
   rw [hcn] at q2
@@ -227,6 +228,40 @@ theorem seal12_spec {inst : provider.Provider P H K E D} {a : RecordAead}
       rw [hout, List.length_append, hl1]; omega
     · show bs (bk (s1, rec1)).val = _
       rw [hout, bs_append, List.take_of_length_le (by omega)]
+
+/-- `Connection12::seal` under the write key: section 6.2.3.3's record appended whole, or
+nothing. -/
+theorem seal12_spec {inst : provider.Provider P H K E D} {a : RecordAead}
+    {key iv base : ByteArray} {seq : Nat} (hdit : DitHolds)
+    (c : tls12.connection.Connection12 P H K E D) {w : tls12.record.Protection12 K}
+    (h : c.out.val.length ≤ outCap) (hwr : c.write = some w)
+    (hp : ProtRep12 inst.RecordKeyInst a key iv base seq w)
+    (t : record.ContentType) (content : Slice Std.U8) (hc : content.val.length ≤ 2 ^ 14) :
+    tls12.connection.Connection12.seal inst c t content ⦃ x =>
+      x.2.out.val.length ≤ outCap ∧ x.2 = { c with out := x.2.out, write := x.2.write } ∧
+      match x.1 with
+      | .Ok _ => ∃ r, Tls.Spec.Tls12.protectRecord12 a key iv seq
+            (Tls.Spec.Tls12.explicitNonce base seq) (specCT t) (bs content.val) = some r ∧
+          bs x.2.out.val = bs c.out.val ++ r ∧
+          ∃ w', x.2.write = some w' ∧ ProtRep12 inst.RecordKeyInst a key iv base (seq + 1) w'
+      | .Err e => x.2.out = c.out ∧
+          (∃ w' seq', x.2.write = some w' ∧ ProtRep12 inst.RecordKeyInst a key iv base seq' w') ∧
+          ((e = .BufferFull ∧ x.2 = c ∧
+              outCap < c.out.val.length + 5 + a.recordIvLength + content.val.length + 16) ∨
+            (Tls.Spec.Tls12.protectRecord12 a key iv seq (Tls.Spec.Tls12.explicitNonce base seq)
+                (specCT t) (bs content.val) = none ∧
+              (Tls.Spec.Tls12.maxSequenceNumber12 < seq ∨ e = .Provider))) ⦄ := by
+  refine WP.spec_mono (seal12_seq_spec hdit c h hwr hp t content hc) fun x hx => ?_
+  rcases x with ⟨r, c'⟩
+  cases r with
+  | Ok u => exact hx
+  | Err e =>
+    obtain ⟨h1, h2, h3, h4, h5⟩ := hx
+    refine ⟨h1, h2, h3, h4, ?_⟩
+    rcases h5 with h5 | ⟨h6, ⟨h7, -⟩ | h7⟩
+    · exact Or.inl h5
+    · exact Or.inr ⟨h6, Or.inl h7⟩
+    · exact Or.inr ⟨h6, Or.inr h7⟩
 
 /-- The write state protects under some suite's keys, if it is installed. -/
 def WriteRep (I : provider.RecordKey K) (c : tls12.connection.Connection12 P H K E D) : Prop :=

@@ -2,26 +2,29 @@ import TlsClient.Proofs.DualOctets
 import TlsClient.Proofs.Checks
 
 /-!
-# From the TLS 1.3 offer to the dual offer
+# From the TLS 1.3 offer to the sent offer
 
-The TLS 1.3 code of the dual client checks the server's messages against the TLS 1.3 offer
-(`builtHello`), while the specification's dual client checks them against the ClientHello it sent,
-which also offers TLS 1.2: more suites, TLS 1.2 in `supported_versions`, and the extensions
-`ec_point_formats` (11) and `extended_master_secret` (23). `OfferSim o o'` is that relation, and
-`step_ok` and `step_err` show that the TLS 1.3 client's steps under `o` are the specification's
-under `o'` (`step_sim`), but for two named alternatives: a message with extension 11 or 23
-(`ExtMsg`), which the TLS 1.3 offer refuses with `unsupported_extension`, and a ServerHello that
-selects a TLS 1.2 suite (`SuiteMsg`), which both refuse. `run_sim`, `rejects_sim` and `ends_sim`
-lift that to the server's octets, but for a HelloRetryRequest in the first `WAIT_SH` (`EscRun`),
-which the dual client takes before its TLS 1.3 code runs.
+The TLS 1.3 code of the dual and link clients checks the server's messages against the TLS 1.3
+offer, while the specification's client checks them against the ClientHello it sent, which also
+offers TLS 1.2: more suites, TLS 1.2 in `supported_versions`, and extension types `X` that the
+TLS 1.3 offer lacks (`D12`: `ec_point_formats` (11) and `extended_master_secret` (23) for the dual
+client). `OfferSimX X o o'` is that relation, and `step_sim` shows that the TLS 1.3 client's steps
+under `o` are the specification's under `o'`, but for two named alternatives: a message with an
+extension of `X` (`ExtMsgX`), which the TLS 1.3 offer refuses with `unsupported_extension`, and a
+ServerHello that selects a TLS 1.2 suite (`SuiteMsg`), which both refuse. `run_sim`, `rejects_sim`
+and `ends_sim` lift that to the server's octets, but for a HelloRetryRequest in the first `WAIT_SH`
+(`EscRun`), which the client takes before its TLS 1.3 code runs. The dual client's relations are
+the abbreviations at `D12` at the end.
 -/
 
 namespace TlsClient.DualP
 
 open Tls.Spec
 
+variable {X : Nat → Prop}
+
 /-- The dual offer `o'` is the TLS 1.3 offer `o` with TLS 1.2's suites, version and extensions. -/
-structure OfferSim (o o' : Offer) : Prop where
+structure OfferSimX (X : Nat → Prop) (o o' : Offer) : Prop where
   sid : o'.legacySessionId = o.legacySessionId
   suites : ∀ x ∈ o.cipherSuites, x ∈ o'.cipherSuites
   suites12 : ∀ x ∈ o'.cipherSuites, x ∉ o.cipherSuites → CipherSuite.ofCode? x = none
@@ -31,16 +34,16 @@ structure OfferSim (o o' : Offer) : Prop where
   psk : o'.pskCount = o.pskCount
   modes : o'.pskModes = o.pskModes
   ext : ∀ t ∈ o.extensionTypes, t ∈ o'.extensionTypes
-  ext12 : ∀ t ∈ o'.extensionTypes, t ∉ o.extensionTypes → t = 11 ∨ t = 23
+  ext12 : ∀ t ∈ o'.extensionTypes, t ∉ o.extensionTypes → X t
 
-theorem OfferSim.refl (o : Offer) : OfferSim o o :=
+theorem OfferSimX.refl (X : Nat → Prop) (o : Offer) : OfferSimX X o o :=
   ⟨rfl, fun _ h => h, fun _ h h' => absurd h h', fun _ _ => Iff.rfl, rfl, rfl, rfl, rfl,
     fun _ h => h, fun _ h h' => absurd h h'⟩
 
 /-- An extension type that only the dual offer has. -/
-def Ext12 (vs : List ExtensionValue) : Prop := ∃ e ∈ vs, e.type = 11 ∨ e.type = 23
+def ExtX (X : Nat → Prop) (vs : List ExtensionValue) : Prop := ∃ e ∈ vs, X e.type
 
-theorem all_ext {o o' : Offer} (hs : OfferSim o o') (p : ExtensionValue → Bool)
+theorem all_ext {o o' : Offer} (hs : OfferSimX X o o') (p : ExtensionValue → Bool)
     (vs : List ExtensionValue) :
     (vs.all fun e => o.extensionTypes.contains e.type || p e) = true →
       (vs.all fun e => o'.extensionTypes.contains e.type || p e) = true := by
@@ -50,10 +53,10 @@ theorem all_ext {o o' : Offer} (hs : OfferSim o o') (p : ExtensionValue → Bool
   · exact Or.inl (hs.ext _ h)
   · exact Or.inr h
 
-theorem all_ext_false {o o' : Offer} (hs : OfferSim o o') (p : ExtensionValue → Bool)
+theorem all_ext_false {o o' : Offer} (hs : OfferSimX X o o') (p : ExtensionValue → Bool)
     (vs : List ExtensionValue) :
     (vs.all fun e => o.extensionTypes.contains e.type || p e) = false →
-      (vs.all fun e => o'.extensionTypes.contains e.type || p e) = false ∨ Ext12 vs := by
+      (vs.all fun e => o'.extensionTypes.contains e.type || p e) = false ∨ ExtX X vs := by
   intro h
   by_cases h' : (vs.all fun e => o'.extensionTypes.contains e.type || p e) = true
   · right
@@ -65,7 +68,7 @@ theorem all_ext_false {o o' : Offer} (hs : OfferSim o o') (p : ExtensionValue �
     · exact absurd h3 (by simpa using h2)
   · left; simpa using h'
 
-theorem versions_eq {o o' : Offer} (hs : OfferSim o o') (v : Nat) :
+theorem versions_eq {o o' : Offer} (hs : OfferSimX X o o') (v : Nat) :
     (o'.versions.contains v && decide (v ≥ tls13)) = (o.versions.contains v && decide (v ≥ tls13)) := by
   by_cases hv : tls13 ≤ v
   · have := hs.versions v hv
@@ -116,13 +119,13 @@ theorem common_eq (o : Offer) (sh : ServerHello) (retry : Bool) :
          · cases h6 : (sh.extensions.all fun e => o.extensionTypes.contains e.type ||
                (retry && decide (e.type = ExtensionType.cookie))) <;> rfl)
 
-theorem contains_dual {o o' : Offer} (hs : OfferSim o o') {x : Nat}
+theorem contains_dual {o o' : Offer} (hs : OfferSimX X o o') {x : Nat}
     (h : ¬ o.cipherSuites.contains x = false) : ¬ o'.cipherSuites.contains x = false := by
   have h' : x ∈ o.cipherSuites := by simpa using h
   simpa using hs.suites _ h'
 
 /-- Section 4.2.3's common checks under the dual offer. -/
-theorem common_ok {o o' : Offer} (hs : OfferSim o o') {sh : ServerHello} {retry : Bool} {v : Nat}
+theorem common_ok {o o' : Offer} (hs : OfferSimX X o o') {sh : ServerHello} {retry : Bool} {v : Nat}
     (h : checkServerHelloCommon o sh retry = .ok v) : checkServerHelloCommon o' sh retry = .ok v := by
   rw [common_eq] at h ⊢
   rw [hs.sid]
@@ -155,11 +158,11 @@ theorem common_ok {o o' : Offer} (hs : OfferSim o o') {sh : ServerHello} {retry 
 
 /-- Where the common checks refuse under the TLS 1.3 offer, they refuse with the same alert under
 the dual offer, unless the ServerHello selects a TLS 1.2 suite or has extension 11 or 23. -/
-theorem common_err {o o' : Offer} (hs : OfferSim o o') {sh : ServerHello} {retry : Bool}
+theorem common_err {o o' : Offer} (hs : OfferSimX X o o') {sh : ServerHello} {retry : Bool}
     {a : AlertDescription} (h : checkServerHelloCommon o sh retry = .error a) :
     checkServerHelloCommon o' sh retry = .error a ∨
       (a = .illegalParameter ∧ sh.cipherSuite ∉ o.cipherSuites ∧ sh.cipherSuite ∈ o'.cipherSuites) ∨
-      (a = .unsupportedExtension ∧ Ext12 sh.extensions) := by
+      (a = .unsupportedExtension ∧ ExtX X sh.extensions) := by
   rw [common_eq] at h ⊢
   rw [hs.sid]
   by_cases h1 : bytesEq sh.legacySessionIdEcho o.legacySessionId = false
@@ -204,17 +207,17 @@ theorem common_err {o o' : Offer} (hs : OfferSim o o') {sh : ServerHello} {retry
 def setOffer (o : Offer) (n : Negotiated) : Negotiated := { n with offer := o }
 
 /-- `n'` is `n` with a dual offer. -/
-def NegSim (n n' : Negotiated) : Prop := ∃ o, n' = setOffer o n ∧ OfferSim n.offer o
+def NegSimX (X : Nat → Prop) (n n' : Negotiated) : Prop := ∃ o, n' = setOffer o n ∧ OfferSimX X n.offer o
 
 /-- The dual client's `WAIT_SH` client: the same transcript, keys and HelloRetryRequest, and the
 dual offer. -/
-structure HelloSim (h h' : Hello) : Prop where
+structure HelloSimX (X : Nat → Prop) (h h' : Hello) : Prop where
   messages : h'.messages = h.messages
   keys : h'.keys = h.keys
   retry : h'.retry = h.retry
-  offer : OfferSim (Offer.ofClientHello h.hello) (Offer.ofClientHello h'.hello)
+  offer : OfferSimX X (Offer.ofClientHello h.hello) (Offer.ofClientHello h'.hello)
 
-theorem sh_ok {o o' : Offer} (hs : OfferSim o o') {r : Option RetryRequest} {sh : ServerHello}
+theorem sh_ok {o o' : Offer} (hs : OfferSimX X o o') {r : Option RetryRequest} {sh : ServerHello}
     {sel : ServerSelection} (h : checkServerHello o r sh = .ok sel) :
     checkServerHello o' r sh = .ok sel := by
   unfold checkServerHello at h ⊢
@@ -222,11 +225,11 @@ theorem sh_ok {o o' : Offer} (hs : OfferSim o o') {r : Option RetryRequest} {sh 
   | error a => rw [hc] at h; cases h
   | ok v => rw [common_ok hs hc, hs.shares, hs.psk, hs.modes]; rw [hc] at h; exact h
 
-theorem sh_err {o o' : Offer} (hs : OfferSim o o') {r : Option RetryRequest} {sh : ServerHello}
+theorem sh_err {o o' : Offer} (hs : OfferSimX X o o') {r : Option RetryRequest} {sh : ServerHello}
     {a : AlertDescription} (h : checkServerHello o r sh = .error a) :
     checkServerHello o' r sh = .error a ∨
       (a = .illegalParameter ∧ sh.cipherSuite ∉ o.cipherSuites ∧ sh.cipherSuite ∈ o'.cipherSuites) ∨
-      (a = .unsupportedExtension ∧ Ext12 sh.extensions) := by
+      (a = .unsupportedExtension ∧ ExtX X sh.extensions) := by
   unfold checkServerHello at h ⊢
   cases hc : checkServerHelloCommon o sh false with
   | error a0 =>
@@ -251,7 +254,7 @@ theorem sh_suite {o : Offer} {r : Option RetryRequest} {sh : ServerHello} {sel :
 
 /-- After the checks, the dual client's ServerHello gives the TLS 1.3 client's state with the dual
 offer. -/
-theorem on_sh_map {h h' : Hello} (hs : HelloSim h h') {msg : ByteArray} {sh : ServerHello}
+theorem on_sh_map {h h' : Hello} (hs : HelloSimX X h h') {msg : ByteArray} {sh : ServerHello}
     {sel : ServerSelection} (hc : checkServerHello (Offer.ofClientHello h.hello) h.retry sh = .ok sel) :
     onServerHello h' msg sh =
       (onServerHello h msg sh).map (setOffer (Offer.ofClientHello h'.hello)) := by
@@ -279,7 +282,7 @@ theorem on_sh_map {h h' : Hello} (hs : HelloSim h h') {msg : ByteArray} {sh : Se
   · rfl
   cases computed (serverHandshakeTrafficSecret suite.hash hsec (h.messages ++ [msg])) <;> rfl
 
-theorem on_sh_ok {h h' : Hello} (hs : HelloSim h h') {msg : ByteArray} {sh : ServerHello}
+theorem on_sh_ok {h h' : Hello} (hs : HelloSimX X h h') {msg : ByteArray} {sh : ServerHello}
     {n : Negotiated} (hn : onServerHello h msg sh = .ok n) :
     onServerHello h' msg sh = .ok (setOffer (Offer.ofClientHello h'.hello) n) := by
   cases hc : checkServerHello (Offer.ofClientHello h.hello) h.retry sh with
@@ -287,13 +290,13 @@ theorem on_sh_ok {h h' : Hello} (hs : HelloSim h h') {msg : ByteArray} {sh : Ser
     unfold onServerHello at hn; dsimp only at hn; rw [hc] at hn; cases hn
   | ok sel => rw [on_sh_map hs hc, hn]; rfl
 
-theorem on_sh_err {h h' : Hello} (hs : HelloSim h h') {msg : ByteArray} {sh : ServerHello}
+theorem on_sh_err {h h' : Hello} (hs : HelloSimX X h h') {msg : ByteArray} {sh : ServerHello}
     {a : AlertDescription} (hn : onServerHello h msg sh = .error a) :
     onServerHello h' msg sh = .error a ∨
       (a = .illegalParameter ∧ CipherSuite.ofCode? sh.cipherSuite = none ∧
         sh.cipherSuite ∈ (Offer.ofClientHello h'.hello).cipherSuites ∧
         ∃ a', onServerHello h' msg sh = .error a') ∨
-      (a = .unsupportedExtension ∧ Ext12 sh.extensions) := by
+      (a = .unsupportedExtension ∧ ExtX X sh.extensions) := by
   cases hc : checkServerHello (Offer.ofClientHello h.hello) h.retry sh with
   | ok sel => left; rw [on_sh_map hs hc, hn]; rfl
   | error a0 =>
@@ -317,15 +320,15 @@ theorem on_sh_err {h h' : Hello} (hs : HelloSim h h') {msg : ByteArray} {sh : Se
 
 /-! ## The messages after the ServerHello -/
 
-theorem all_ext' {o o' : Offer} (hs : OfferSim o o') (vs : List ExtensionValue) :
+theorem all_ext' {o o' : Offer} (hs : OfferSimX X o o') (vs : List ExtensionValue) :
     (vs.all fun e => o.extensionTypes.contains e.type) = true →
       (vs.all fun e => o'.extensionTypes.contains e.type) = true := by
   simp only [List.all_eq_true, List.contains_iff_mem]
   exact fun h e he => hs.ext _ (h e he)
 
-theorem all_ext_false' {o o' : Offer} (hs : OfferSim o o') (vs : List ExtensionValue) :
+theorem all_ext_false' {o o' : Offer} (hs : OfferSimX X o o') (vs : List ExtensionValue) :
     (vs.all fun e => o.extensionTypes.contains e.type) = false →
-      (vs.all fun e => o'.extensionTypes.contains e.type) = false ∨ Ext12 vs := by
+      (vs.all fun e => o'.extensionTypes.contains e.type) = false ∨ ExtX X vs := by
   intro h
   by_cases h' : (vs.all fun e => o'.extensionTypes.contains e.type) = true
   · right
@@ -334,7 +337,7 @@ theorem all_ext_false' {o o' : Offer} (hs : OfferSim o o') (vs : List ExtensionV
     exact ⟨e, he, hs.ext12 _ (h' e he) h1⟩
   · left; simpa using h'
 
-theorem ee_check_ok {o o' : Offer} (hs : OfferSim o o') {psk : Option Nat}
+theorem ee_check_ok {o o' : Offer} (hs : OfferSimX X o o') {psk : Option Nat}
     {ee : List ExtensionValue} (h : checkEncryptedExtensions o psk ee = .ok ()) :
     checkEncryptedExtensions o' psk ee = .ok () := by
   unfold checkEncryptedExtensions at h ⊢
@@ -343,10 +346,10 @@ theorem ee_check_ok {o o' : Offer} (hs : OfferSim o o') {psk : Option Nat}
   · rw [if_pos (all_ext' hs ee ha)]; rw [if_pos ha] at h; exact h
   · rw [if_neg ha] at h; cases h
 
-theorem ee_check_err {o o' : Offer} (hs : OfferSim o o') {psk : Option Nat}
+theorem ee_check_err {o o' : Offer} (hs : OfferSimX X o o') {psk : Option Nat}
     {ee : List ExtensionValue} {a : AlertDescription}
     (h : checkEncryptedExtensions o psk ee = .error a) :
-    checkEncryptedExtensions o' psk ee = .error a ∨ (a = .unsupportedExtension ∧ Ext12 ee) := by
+    checkEncryptedExtensions o' psk ee = .error a ∨ (a = .unsupportedExtension ∧ ExtX X ee) := by
   unfold checkEncryptedExtensions at h ⊢
   simp only [ChecksP.for_ensure] at h ⊢
   by_cases ha : (ee.all fun e => o.extensionTypes.contains e.type) = true
@@ -357,7 +360,7 @@ theorem ee_check_err {o o' : Offer} (hs : OfferSim o o') {psk : Option Nat}
     · left; rw [if_neg (Bool.eq_false_iff.mp h1)]; rfl
     · exact Or.inr ⟨rfl, h1⟩
 
-theorem on_ee_map {n : Negotiated} {o : Offer} (hs : OfferSim n.offer o) {alpn : List ByteArray}
+theorem on_ee_map {n : Negotiated} {o : Offer} (hs : OfferSimX X n.offer o) {alpn : List ByteArray}
     {msg : ByteArray} {ee : List ExtensionValue}
     (hc : checkEncryptedExtensions n.offer none ee = .ok ()) :
     onEncryptedExtensions alpn (setOffer o n) msg ee =
@@ -376,11 +379,11 @@ theorem on_ee_map {n : Negotiated} {o : Offer} (hs : OfferSim n.offer o) {alpn :
   rename_i p ps'
   cases alpn.contains p <;> rfl
 
-theorem on_ee_err {n : Negotiated} {o : Offer} (hs : OfferSim n.offer o) {alpn : List ByteArray}
+theorem on_ee_err {n : Negotiated} {o : Offer} (hs : OfferSimX X n.offer o) {alpn : List ByteArray}
     {msg : ByteArray} {ee : List ExtensionValue} {a : AlertDescription}
     (h : onEncryptedExtensions alpn n msg ee = .error a) :
     onEncryptedExtensions alpn (setOffer o n) msg ee = .error a ∨
-      (a = .unsupportedExtension ∧ Ext12 ee) := by
+      (a = .unsupportedExtension ∧ ExtX X ee) := by
   cases hc : checkEncryptedExtensions n.offer none ee with
   | ok u => left; rw [on_ee_map hs hc, h]; rfl
   | error a0 =>
@@ -394,19 +397,19 @@ theorem on_ee_err {n : Negotiated} {o : Offer} (hs : OfferSim n.offer o) {alpn :
     · exact Or.inr h1
 
 /-- An entry of a Certificate with extension 11 or 23. -/
-def CertExt12 (c : Certificate) : Prop := ∃ en ∈ c.entries, Ext12 en.extensions
+def CertExtX (X : Nat → Prop) (c : Certificate) : Prop := ∃ en ∈ c.entries, ExtX X en.extensions
 
-theorem cert_all {o o' : Offer} (hs : OfferSim o o') (es : List CertificateEntry) :
+theorem cert_all {o o' : Offer} (hs : OfferSimX X o o') (es : List CertificateEntry) :
     (es.all fun e => e.extensions.all fun x => o.extensionTypes.contains x.type) = true →
       (es.all fun e => e.extensions.all fun x => o'.extensionTypes.contains x.type) = true := by
   intro h
   simp only [List.all_eq_true, List.contains_iff_mem] at h ⊢
   exact fun e he x hx => hs.ext _ (h e he x hx)
 
-theorem cert_all_false {o o' : Offer} (hs : OfferSim o o') (c : Certificate) :
+theorem cert_all_false {o o' : Offer} (hs : OfferSimX X o o') (c : Certificate) :
     (c.entries.all fun e => e.extensions.all fun x => o.extensionTypes.contains x.type) = false →
       (c.entries.all fun e => e.extensions.all fun x => o'.extensionTypes.contains x.type) = false ∨
-        CertExt12 c := by
+        CertExtX X c := by
   intro h
   by_cases h' : (c.entries.all fun e => e.extensions.all fun x => o'.extensionTypes.contains x.type) = true
   · right
@@ -418,7 +421,7 @@ theorem cert_all_false {o o' : Offer} (hs : OfferSim o o') (c : Certificate) :
     · exact ⟨en, hen, h2⟩
   · left; simpa using h'
 
-theorem on_cert_ok {n : Negotiated} {o : Offer} (hs : OfferSim n.offer o) {msg : ByteArray}
+theorem on_cert_ok {n : Negotiated} {o : Offer} (hs : OfferSimX X n.offer o) {msg : ByteArray}
     {c : Certificate} {r : Negotiated × List ByteArray} (h : onCertificate n msg c = .ok r) :
     onCertificate (setOffer o n) msg c = .ok (setOffer o r.1, r.2) := by
   unfold onCertificate at h ⊢
@@ -430,9 +433,9 @@ theorem on_cert_ok {n : Negotiated} {o : Offer} (hs : OfferSim n.offer o) {msg :
   · rw [if_pos ha] at h; rw [if_pos (cert_all hs _ ha)]; cases h; rfl
   · rw [if_neg ha] at h; cases h
 
-theorem on_cert_err {n : Negotiated} {o : Offer} (hs : OfferSim n.offer o) {msg : ByteArray}
+theorem on_cert_err {n : Negotiated} {o : Offer} (hs : OfferSimX X n.offer o) {msg : ByteArray}
     {c : Certificate} {a : AlertDescription} (h : onCertificate n msg c = .error a) :
-    onCertificate (setOffer o n) msg c = .error a ∨ (a = .unsupportedExtension ∧ CertExt12 c) := by
+    onCertificate (setOffer o n) msg c = .error a ∨ (a = .unsupportedExtension ∧ CertExtX X c) := by
   unfold onCertificate at h ⊢
   rw [show (setOffer o n).offer = o from rfl]
   revert h
@@ -484,7 +487,7 @@ theorem err_bind {ε α β : Type} {x : Except ε α} {f : α → Except ε β} 
   | error e' => cases h; exact Or.inl rfl
   | ok a => exact Or.inr ⟨a, rfl, h⟩
 
-theorem on_ee_ok {n : Negotiated} {o : Offer} (hs : OfferSim n.offer o) {alpn : List ByteArray}
+theorem on_ee_ok {n : Negotiated} {o : Offer} (hs : OfferSimX X n.offer o) {alpn : List ByteArray}
     {msg : ByteArray} {ee : List ExtensionValue} {n2 : Negotiated}
     (h : onEncryptedExtensions alpn n msg ee = .ok n2) :
     onEncryptedExtensions alpn (setOffer o n) msg ee = .ok (setOffer o n2) := by
@@ -498,21 +501,21 @@ theorem set_self (n : Negotiated) : setOffer n.offer n = n := rfl
 theorem ee_offer {n : Negotiated} {alpn : List ByteArray} {msg : ByteArray}
     {ee : List ExtensionValue} {n2 : Negotiated} (h : onEncryptedExtensions alpn n msg ee = .ok n2) :
     n2.offer = n.offer := by
-  have := on_ee_ok (OfferSim.refl n.offer) h
+  have := on_ee_ok (OfferSimX.refl (fun _ => False) n.offer) h
   rw [set_self, h] at this
   injection this with h'
   (rw [h']) <;> rfl
 
 theorem sh_offer {h : Hello} {msg : ByteArray} {sh : ServerHello} {n : Negotiated}
     (hn : onServerHello h msg sh = .ok n) : n.offer = Offer.ofClientHello h.hello := by
-  have := on_sh_ok ⟨rfl, rfl, rfl, OfferSim.refl _⟩ hn
+  have := on_sh_ok (⟨rfl, rfl, rfl, OfferSimX.refl (fun _ => False) _⟩ : HelloSimX (fun _ => False) _ _) hn
   rw [hn] at this
   injection this with h'
   (rw [h']) <;> rfl
 
 theorem cert_offer {n : Negotiated} {msg : ByteArray} {c : Certificate}
     {r : Negotiated × List ByteArray} (h : onCertificate n msg c = .ok r) : r.1.offer = n.offer := by
-  have := on_cert_ok (OfferSim.refl n.offer) h
+  have := on_cert_ok (OfferSimX.refl (fun _ => False) n.offer) h
   rw [set_self, h] at this
   injection this with h'
   (rw [h']) <;> rfl
@@ -528,13 +531,13 @@ theorem map_err {ε α β : Type} {f : α → β} {x : Except ε α} {e : ε} :
   cases x <;> simp [Except.map]
 
 /-- The dual client's session for the TLS 1.3 client's: the same state, with the dual offer. -/
-def SessSim : Session → Session → Prop
-  | .waitSh h, .waitSh h' => HelloSim h h'
-  | .waitEe n, .waitEe n' => NegSim n n'
-  | .waitCertCr n, .waitCertCr n' => NegSim n n'
-  | .waitCert n, .waitCert n' => NegSim n n'
-  | .waitCv n c, .waitCv n' c' => NegSim n n' ∧ c' = c
-  | .waitFinished n, .waitFinished n' => NegSim n n'
+def SessSimX (X : Nat → Prop) : Session → Session → Prop
+  | .waitSh h, .waitSh h' => HelloSimX X h h'
+  | .waitEe n, .waitEe n' => NegSimX X n n'
+  | .waitCertCr n, .waitCertCr n' => NegSimX X n n'
+  | .waitCert n, .waitCert n' => NegSimX X n n'
+  | .waitCv n c, .waitCv n' c' => NegSimX X n n' ∧ c' = c
+  | .waitFinished n, .waitFinished n' => NegSimX X n n'
   | .connected e, .connected e' => e' = e
   | _, _ => False
 
@@ -547,12 +550,12 @@ them: "If an implementation receives an extension which it recognizes and which 
 for the message in which it appears, it MUST abort the handshake with an "illegal_parameter"
 alert." The Rust refuses them too, so the refusal is right and only its alert,
 `unsupported_extension`, departs from the RFC. -/
-def ExtMsg (msg : ByteArray) : Prop :=
+def ExtMsgX (X : Nat → Prop) (msg : ByteArray) : Prop :=
   (∃ sh, decodeMessage HandshakeType.serverHello decodeServerHelloBody msg = .ok sh ∧
-    Ext12 sh.extensions) ∨
+    ExtX X sh.extensions) ∨
   (∃ ee, decodeMessage HandshakeType.encryptedExtensions decodeEncryptedExtensionsBody msg = .ok ee ∧
-    Ext12 ee) ∨
-  (∃ c, decodeMessage HandshakeType.certificate decodeCertificateBody msg = .ok c ∧ CertExt12 c)
+    ExtX X ee) ∨
+  (∃ c, decodeMessage HandshakeType.certificate decodeCertificateBody msg = .ok c ∧ CertExtX X c)
 
 /-- A ServerHello that selects one of the dual offer's TLS 1.2 suites, which the dual client's
 specification refuses too. -/
@@ -564,9 +567,9 @@ def SuiteMsg {K : Type} (cfg : ClientConfig K) (s' : Session) (msg : ByteArray) 
     ∃ a', ∀ fresh, clientStep cfg fresh s' msg = .error a'
 
 /-- The two named alternatives of one message. -/
-def MsgAlt {K : Type} (cfg : ClientConfig K) (s' : Session) (msg : ByteArray)
+def MsgAltX (X : Nat → Prop) {K : Type} (cfg : ClientConfig K) (s' : Session) (msg : ByteArray)
     (a : AlertDescription) : Prop :=
-  (a = .unsupportedExtension ∧ ExtMsg msg) ∨ (a = .illegalParameter ∧ SuiteMsg cfg s' msg)
+  (a = .unsupportedExtension ∧ ExtMsgX X msg) ∨ (a = .illegalParameter ∧ SuiteMsg cfg s' msg)
 
 theorem decoded_ok {α : Type} {x : Except DecodeError α} {a : α} (h : decoded x = .ok a) :
     x = .ok a := by
@@ -598,12 +601,12 @@ theorem step_sh_hrr {K : Type} (cfg : ClientConfig K) (fresh : NamedGroup → Cl
   · rw [if_neg ht]; simp only [hh, hr, Bool.true_and]; rfl
 
 theorem step_sh_sim {K : Type} (cfg : ClientConfig K) (fresh : NamedGroup → ClientKey)
-    {h h' : Hello} (hs : HelloSim h h') {msg : ByteArray}
+    {h h' : Hello} (hs : HelloSimX X h h') {msg : ByteArray}
     (hh : h.retry = none → isHelloRetryRequest msg = false) :
     (∀ x sent, clientStep cfg fresh (.waitSh h) msg = .ok (x, sent) →
-      ∃ x', clientStep cfg fresh (.waitSh h') msg = .ok (x', sent) ∧ SessSim x x') ∧
+      ∃ x', clientStep cfg fresh (.waitSh h') msg = .ok (x', sent) ∧ SessSimX X x x') ∧
     (∀ a, clientStep cfg fresh (.waitSh h) msg = .error a →
-      clientStep cfg fresh (.waitSh h') msg = .error a ∨ MsgAlt cfg (.waitSh h') msg a) := by
+      clientStep cfg fresh (.waitSh h') msg = .error a ∨ MsgAltX X cfg (.waitSh h') msg a) := by
   cases hhrr : isHelloRetryRequest msg
   · rw [step_sh_eq cfg fresh h hhrr, step_sh_eq cfg fresh h' hhrr]
     by_cases ht : msg[0]!.toNat ≠ HandshakeType.serverHello
@@ -653,12 +656,12 @@ theorem step_ee_eq {K : Type} (cfg : ClientConfig K) (fresh : NamedGroup → Cli
   · (rw [if_neg ht, if_neg ht]) <;> rfl
 
 theorem step_ee_sim {K : Type} (cfg : ClientConfig K) (fresh : NamedGroup → ClientKey)
-    {n : Negotiated} {o : Offer} (hs : OfferSim n.offer o) (msg : ByteArray) :
+    {n : Negotiated} {o : Offer} (hs : OfferSimX X n.offer o) (msg : ByteArray) :
     (∀ x sent, clientStep cfg fresh (.waitEe n) msg = .ok (x, sent) →
-      ∃ x', clientStep cfg fresh (.waitEe (setOffer o n)) msg = .ok (x', sent) ∧ SessSim x x') ∧
+      ∃ x', clientStep cfg fresh (.waitEe (setOffer o n)) msg = .ok (x', sent) ∧ SessSimX X x x') ∧
     (∀ a, clientStep cfg fresh (.waitEe n) msg = .error a →
       clientStep cfg fresh (.waitEe (setOffer o n)) msg = .error a ∨
-        MsgAlt cfg (.waitEe (setOffer o n)) msg a) := by
+        MsgAltX X cfg (.waitEe (setOffer o n)) msg a) := by
   rw [step_ee_eq, step_ee_eq]
   by_cases ht : msg[0]!.toNat ≠ HandshakeType.encryptedExtensions
   · rw [if_pos ht, if_pos ht]
@@ -713,20 +716,20 @@ theorem step_cert_eq {K : Type} (cfg : ClientConfig K) (fresh : NamedGroup → C
 
 /-- A Certificate in either state that takes one. -/
 theorem cert_part {K : Type} (cfg : ClientConfig K) {n : Negotiated} {o : Offer}
-    (hs : OfferSim n.offer o) (msg : ByteArray) :
+    (hs : OfferSimX X n.offer o) (msg : ByteArray) :
     (∀ x sent, (decoded (decodeMessage HandshakeType.certificate decodeCertificateBody msg) >>=
         fun c => onCertificate n msg c >>= fun r => pure (Session.waitCv r.1 r.2, ([] : List ByteArray))) =
           .ok (x, sent) →
       ∃ x', (decoded (decodeMessage HandshakeType.certificate decodeCertificateBody msg) >>=
         fun c => onCertificate (setOffer o n) msg c >>= fun r =>
-          pure (Session.waitCv r.1 r.2, ([] : List ByteArray))) = .ok (x', sent) ∧ SessSim x x') ∧
+          pure (Session.waitCv r.1 r.2, ([] : List ByteArray))) = .ok (x', sent) ∧ SessSimX X x x') ∧
     (∀ a, (decoded (decodeMessage HandshakeType.certificate decodeCertificateBody msg) >>=
         fun c => onCertificate n msg c >>= fun r => pure (Session.waitCv r.1 r.2, ([] : List ByteArray))) =
           .error a →
       (decoded (decodeMessage HandshakeType.certificate decodeCertificateBody msg) >>=
         fun c => onCertificate (setOffer o n) msg c >>= fun r =>
           pure (Session.waitCv r.1 r.2, ([] : List ByteArray))) = .error a ∨
-      (a = .unsupportedExtension ∧ ExtMsg msg)) := by
+      (a = .unsupportedExtension ∧ ExtMsgX X msg)) := by
   constructor
   · intro x sent hstep
     obtain ⟨c, hc, hstep⟩ := ok_bind hstep
@@ -759,12 +762,12 @@ theorem cv_offer {K : Type} {cfg : ClientConfig K} {n : Negotiated} {chain : Lis
   (rw [h']) <;> rfl
 
 theorem step_certcr_sim {K : Type} (cfg : ClientConfig K) (fresh : NamedGroup → ClientKey)
-    {n : Negotiated} {o : Offer} (hs : OfferSim n.offer o) (msg : ByteArray) :
+    {n : Negotiated} {o : Offer} (hs : OfferSimX X n.offer o) (msg : ByteArray) :
     (∀ x sent, clientStep cfg fresh (.waitCertCr n) msg = .ok (x, sent) →
-      ∃ x', clientStep cfg fresh (.waitCertCr (setOffer o n)) msg = .ok (x', sent) ∧ SessSim x x') ∧
+      ∃ x', clientStep cfg fresh (.waitCertCr (setOffer o n)) msg = .ok (x', sent) ∧ SessSimX X x x') ∧
     (∀ a, clientStep cfg fresh (.waitCertCr n) msg = .error a →
       clientStep cfg fresh (.waitCertCr (setOffer o n)) msg = .error a ∨
-        MsgAlt cfg (.waitCertCr (setOffer o n)) msg a) := by
+        MsgAltX X cfg (.waitCertCr (setOffer o n)) msg a) := by
   rw [step_certcr_eq, step_certcr_eq]
   by_cases h1 : msg[0]!.toNat = HandshakeType.certificateRequest
   · rw [if_pos h1, if_pos h1]
@@ -791,12 +794,12 @@ theorem step_certcr_sim {K : Type} (cfg : ClientConfig K) (fresh : NamedGroup �
     exact ⟨fun _ _ h => (by cases h), fun _ h => Or.inl h⟩
 
 theorem step_cert_sim {K : Type} (cfg : ClientConfig K) (fresh : NamedGroup → ClientKey)
-    {n : Negotiated} {o : Offer} (hs : OfferSim n.offer o) (msg : ByteArray) :
+    {n : Negotiated} {o : Offer} (hs : OfferSimX X n.offer o) (msg : ByteArray) :
     (∀ x sent, clientStep cfg fresh (.waitCert n) msg = .ok (x, sent) →
-      ∃ x', clientStep cfg fresh (.waitCert (setOffer o n)) msg = .ok (x', sent) ∧ SessSim x x') ∧
+      ∃ x', clientStep cfg fresh (.waitCert (setOffer o n)) msg = .ok (x', sent) ∧ SessSimX X x x') ∧
     (∀ a, clientStep cfg fresh (.waitCert n) msg = .error a →
       clientStep cfg fresh (.waitCert (setOffer o n)) msg = .error a ∨
-        MsgAlt cfg (.waitCert (setOffer o n)) msg a) := by
+        MsgAltX X cfg (.waitCert (setOffer o n)) msg a) := by
   rw [step_cert_eq, step_cert_eq]
   by_cases ht : msg[0]!.toNat ≠ HandshakeType.certificate
   · rw [if_pos ht, if_pos ht]
@@ -818,11 +821,11 @@ theorem step_cv_eq {K : Type} (cfg : ClientConfig K) (fresh : NamedGroup → Cli
   · (rw [if_neg ht, if_neg ht]) <;> rfl
 
 theorem step_cv_sim {K : Type} (cfg : ClientConfig K) (fresh : NamedGroup → ClientKey)
-    {n : Negotiated} {o : Offer} (hs : OfferSim n.offer o) (chain : List ByteArray)
+    {n : Negotiated} {o : Offer} (hs : OfferSimX X n.offer o) (chain : List ByteArray)
     (msg : ByteArray) :
     (∀ x sent, clientStep cfg fresh (.waitCv n chain) msg = .ok (x, sent) →
       ∃ x', clientStep cfg fresh (.waitCv (setOffer o n) chain) msg = .ok (x', sent) ∧
-        SessSim x x') ∧
+        SessSimX X x x') ∧
     (∀ a, clientStep cfg fresh (.waitCv n chain) msg = .error a →
       clientStep cfg fresh (.waitCv (setOffer o n) chain) msg = .error a) := by
   rw [step_cv_eq, step_cv_eq]
@@ -852,13 +855,13 @@ theorem step_fin_eq {K : Type} (cfg : ClientConfig K) (fresh : NamedGroup → Cl
 /-- One step of the TLS 1.3 client is the dual client's, but for the named alternatives, and a
 HelloRetryRequest in the first `WAIT_SH`, which the dual client handles before. -/
 theorem step_sim {K : Type} (cfg : ClientConfig K) (fresh : NamedGroup → ClientKey)
-    {s s' : Session} (hs : SessSim s s') {msg : ByteArray}
+    {s s' : Session} (hs : SessSimX X s s') {msg : ByteArray}
     (hh : ∀ h, s = .waitSh h → h.retry = none → isHelloRetryRequest msg = false) :
     (∀ x sent, clientStep cfg fresh s msg = .ok (x, sent) →
-      ∃ x', clientStep cfg fresh s' msg = .ok (x', sent) ∧ SessSim x x') ∧
+      ∃ x', clientStep cfg fresh s' msg = .ok (x', sent) ∧ SessSimX X x x') ∧
     (∀ a, clientStep cfg fresh s msg = .error a →
-      clientStep cfg fresh s' msg = .error a ∨ MsgAlt cfg s' msg a) := by
-  cases s <;> cases s' <;> simp only [SessSim] at hs
+      clientStep cfg fresh s' msg = .error a ∨ MsgAltX X cfg s' msg a) := by
+  cases s <;> cases s' <;> simp only [SessSimX] at hs
   · exact step_sh_sim cfg fresh hs (hh _ rfl)
   · obtain ⟨o, rfl, ho⟩ := hs; exact step_ee_sim cfg fresh ho msg
   · obtain ⟨o, rfl, ho⟩ := hs; exact step_certcr_sim cfg fresh ho msg
@@ -888,32 +891,32 @@ theorem step_sim {K : Type} (cfg : ClientConfig K) (fresh : NamedGroup → Clien
 
 /-! ## Records -/
 
-theorem sim_server {s s' : Session} (hs : SessSim s s') : s'.serverSecret = s.serverSecret := by
-  cases s <;> cases s' <;> simp only [SessSim] at hs <;> first
+theorem sim_server {s s' : Session} (hs : SessSimX X s s') : s'.serverSecret = s.serverSecret := by
+  cases s <;> cases s' <;> simp only [SessSimX] at hs <;> first
     | rfl
     | (obtain ⟨o, rfl, -⟩ := hs; rfl)
     | (obtain ⟨⟨o, rfl, -⟩, rfl⟩ := hs; rfl)
     | (subst hs; rfl)
 
-theorem sim_client {s s' : Session} (hs : SessSim s s') : s'.clientSecret = s.clientSecret := by
-  cases s <;> cases s' <;> simp only [SessSim] at hs <;> first
+theorem sim_client {s s' : Session} (hs : SessSimX X s s') : s'.clientSecret = s.clientSecret := by
+  cases s <;> cases s' <;> simp only [SessSimX] at hs <;> first
     | rfl
     | (obtain ⟨o, rfl, -⟩ := hs; rfl)
     | (obtain ⟨⟨o, rfl, -⟩, rfl⟩ := hs; rfl)
     | (subst hs; rfl)
 
-theorem sim_handshaking {s s' : Session} (hs : SessSim s s') : s'.handshaking = s.handshaking := by
-  cases s <;> cases s' <;> simp only [SessSim] at hs <;> rfl
+theorem sim_handshaking {s s' : Session} (hs : SessSimX X s s') : s'.handshaking = s.handshaking := by
+  cases s <;> cases s' <;> simp only [SessSimX] at hs <;> rfl
 
 /-- The dual client's connection for the TLS 1.3 client's. -/
-structure ConnSim (c c' : Connection) : Prop where
-  session : SessSim c.session c'.session
+structure ConnSimX (X : Nat → Prop) (c c' : Connection) : Prop where
+  session : SessSimX X c.session c'.session
   seq : c'.seq = c.seq
   pending : c'.pending = c.pending
   received : c'.received = c.received
   closed : c'.closed = c.closed
 
-theorem sim_open {c c' : Connection} (hc : ConnSim c c') (r : Record) :
+theorem sim_open {c c' : Connection} (hc : ConnSimX X c c') (r : Record) :
     c'.openRecord r = c.openRecord r := by
   unfold Connection.openRecord
   rw [sim_server hc.session, hc.seq]
@@ -925,29 +928,29 @@ def NoHrr (s : Session) (msg : ByteArray) : Prop :=
   ∀ h, s = .waitSh h → h.retry = none → isHelloRetryRequest msg = false
 
 theorem takes_sim {K : Type} {cfg : ClientConfig K} {s s' s1 : Session} {msg : ByteArray}
-    (hs : SessSim s s') (ht : Takes cfg s msg s1) (hh : NoHrr s msg) :
-    ∃ s1', Takes cfg s' msg s1' ∧ SessSim s1 s1' := by
+    (hs : SessSimX X s s') (ht : Takes cfg s msg s1) (hh : NoHrr s msg) :
+    ∃ s1', Takes cfg s' msg s1' ∧ SessSimX X s1 s1' := by
   cases ht with
   | handshake fresh h =>
     obtain ⟨x', h', hx⟩ := (step_sim cfg fresh hs hh).1 _ _ h
     exact ⟨x', .handshake fresh h', hx⟩
   | post h =>
-    cases s' <;> simp only [SessSim] at hs
+    cases s' <;> simp only [SessSimX] at hs
     subst hs
     exact ⟨_, .post h, rfl⟩
   | update h hu =>
-    cases s' <;> simp only [SessSim] at hs
+    cases s' <;> simp only [SessSimX] at hs
     subst hs
     exact ⟨_, .update h hu, rfl⟩
 
 theorem refuses_msg_sim {K : Type} {cfg : ClientConfig K} {s s' : Session} {msg : ByteArray}
-    {a : AlertDescription} (hs : SessSim s s') (hr : RefusesMessage cfg s msg a)
-    (hh : NoHrr s msg) : RefusesMessage cfg s' msg a ∨ MsgAlt cfg s' msg a := by
-  by_cases halt : MsgAlt cfg s' msg a
+    {a : AlertDescription} (hs : SessSimX X s s') (hr : RefusesMessage cfg s msg a)
+    (hh : NoHrr s msg) : RefusesMessage cfg s' msg a ∨ MsgAltX X cfg s' msg a := by
+  by_cases halt : MsgAltX X cfg s' msg a
   · exact Or.inr halt
   left
   have hstep := fun fresh => (step_sim cfg fresh hs hh).2 a
-  cases s <;> cases s' <;> simp only [SessSim] at hs
+  cases s <;> cases s' <;> simp only [SessSimX] at hs
   case connected.connected e e' =>
     subst hs; exact hr
   all_goals
@@ -960,8 +963,8 @@ def EscReads {K : Type} (cfg : ClientConfig K) (c : Connection) : Prop :=
     c2.session = .waitSh h ∧ h.retry = none ∧ isHelloRetryRequest msg = true
 
 theorem reads_sim {K : Type} {cfg : ClientConfig K} {c c1 c' : Connection}
-    (hr : Reads cfg c c1) (hc : ConnSim c c') :
-    (∃ c1', Reads cfg c' c1' ∧ ConnSim c1 c1') ∨ EscReads cfg c := by
+    (hr : Reads cfg c c1) (hc : ConnSimX X c c') :
+    (∃ c1', Reads cfg c' c1' ∧ ConnSimX X c1 c1') ∨ EscReads cfg c := by
   induction hr with
   | refl => exact Or.inl ⟨c', .refl _, hc⟩
   | @message c1 s' msg rest hc1 hp hm hs hre ih =>
@@ -979,8 +982,8 @@ theorem reads_sim {K : Type} {cfg : ClientConfig K} {c c1 c' : Connection}
         exact ⟨hs1, by simp [hsim.seq], rfl, hsim.received, hsim.closed⟩
     · exact Or.inr he
 
-theorem sim_fed {c c' : Connection} (hc : ConnSim c c') (x : ByteArray) :
-    ConnSim { c with seq := c.seq + 1, pending := c.pending ++ x }
+theorem sim_fed {c c' : Connection} (hc : ConnSimX X c c') (x : ByteArray) :
+    ConnSimX X { c with seq := c.seq + 1, pending := c.pending ++ x }
       { c' with seq := c'.seq + 1, pending := c'.pending ++ x } :=
   ⟨hc.session, by simp [hc.seq], by simp [hc.pending], hc.received, hc.closed⟩
 
@@ -990,8 +993,8 @@ def EscRec {K : Type} (cfg : ClientConfig K) (c : Connection) (r : Record) : Pro
     EscReads cfg { c with seq := c.seq + 1, pending := c.pending ++ x }
 
 theorem receives_sim {K : Type} {cfg : ClientConfig K} {c c1 c' : Connection} {r : Record}
-    (hr : Receives cfg c r c1) (hc : ConnSim c c') :
-    (∃ c1', Receives cfg c' r c1' ∧ ConnSim c1 c1') ∨ EscRec cfg c r := by
+    (hr : Receives cfg c r c1) (hc : ConnSimX X c c') :
+    (∃ c1', Receives cfg c' r c1' ∧ ConnSimX X c1 c1') ∨ EscRec cfg c r := by
   have hh := sim_handshaking hc.session
   cases hr with
   | changeCipherSpec ht h hp =>
@@ -1013,16 +1016,16 @@ theorem receives_sim {K : Type} {cfg : ClientConfig K} {c c1 c' : Connection} {r
       ⟨hc.session, by simp [hc.seq], hc.pending, by simp [hc.received], hc.closed⟩⟩
 
 /-- A message that a named alternative refuses, in the record `r` after the dual client `c'`. -/
-def AltRec {K : Type} (cfg : ClientConfig K) (c' : Connection) (r : Record)
+def AltRecX (X : Nat → Prop) {K : Type} (cfg : ClientConfig K) (c' : Connection) (r : Record)
     (a : AlertDescription) : Prop :=
   ∃ x msg rest c1', r.type ≠ ContentType.changeCipherSpec.code ∧
     c'.openRecord r = .ok (.handshake, x) ∧
     Reads cfg { c' with seq := c'.seq + 1, pending := c'.pending ++ x } c1' ∧
-    c1'.pending = msg ++ rest ∧ IsMessage msg ∧ MsgAlt cfg c1'.session msg a
+    c1'.pending = msg ++ rest ∧ IsMessage msg ∧ MsgAltX X cfg c1'.session msg a
 
 theorem refuses_sim {K : Type} {cfg : ClientConfig K} {c c' : Connection} {r : Record}
-    {s : Session} {a : AlertDescription} (hr : Refuses cfg c r s a) (hc : ConnSim c c') :
-    (∃ s', Refuses cfg c' r s' a) ∨ EscRec cfg c r ∨ AltRec cfg c' r a := by
+    {s : Session} {a : AlertDescription} (hr : Refuses cfg c r s a) (hc : ConnSimX X c c') :
+    (∃ s', Refuses cfg c' r s' a) ∨ EscRec cfg c r ∨ AltRecX X cfg c' r a := by
   have hh := sim_handshaking hc.session
   cases hr with
   | changeCipherSpec ht h => exact Or.inl ⟨_, .changeCipherSpec ht (by rw [hh]; exact h)⟩
@@ -1070,9 +1073,9 @@ theorem esc_more {K : Type} {cfg : ClientConfig K} {h : Hello} {b : ByteArray} (
 
 /-- The TLS 1.3 client's runs are the dual client's, but for a HelloRetryRequest in the first
 `WAIT_SH`. -/
-theorem run_sim {K : Type} {cfg : ClientConfig K} {h h' : Hello} (hs : HelloSim h h') {b : ByteArray}
+theorem run_sim {K : Type} {cfg : ClientConfig K} {h h' : Hello} (hs : HelloSimX X h h') {b : ByteArray}
     {c : Connection} (hr : Run cfg h b c) :
-    (∃ c', Run cfg h' b c' ∧ ConnSim c c') ∨ EscRun cfg h b := by
+    (∃ c', Run cfg h' b c' ∧ ConnSimX X c c') ∨ EscRun cfg h b := by
   induction hr with
   | start => exact Or.inl ⟨_, .start, ⟨hs, rfl, rfl, rfl, rfl⟩⟩
   | @record b c c1 r hc ho hr ih =>
@@ -1085,9 +1088,9 @@ theorem run_sim {K : Type} {cfg : ClientConfig K} {h h' : Hello} (hs : HelloSim 
     rcases ih with ⟨c', h1, h2⟩ | he
     · have hs2 := h2.session
       rw [hs'] at hs2
-      cases hc' : c'.session <;> rw [hc'] at hs2 <;> simp only [SessSim] at hs2
+      cases hc' : c'.session <;> rw [hc'] at hs2 <;> simp only [SessSimX] at hs2
       subst hs2
-      exact Or.inl ⟨_, .update h1 hc' hu, ⟨by simp [SessSim], h2.seq, h2.pending, h2.received,
+      exact Or.inl ⟨_, .update h1 hc' hu, ⟨by simp [SessSimX], h2.seq, h2.pending, h2.received,
         h2.closed⟩⟩
     · exact Or.inr he
   | @ignored b c hc ho x ih =>
@@ -1096,14 +1099,14 @@ theorem run_sim {K : Type} {cfg : ClientConfig K} {h h' : Hello} (hs : HelloSim 
     · exact Or.inr (esc_more he _)
 
 /-- A named alternative in the last record of the octets `b`. -/
-def AltRun {K : Type} (cfg : ClientConfig K) (h' : Hello) (b : ByteArray) (a : AlertDescription) :
+def AltRunX (X : Nat → Prop) {K : Type} (cfg : ClientConfig K) (h' : Hello) (b : ByteArray) (a : AlertDescription) :
     Prop :=
-  ∃ b0 c' r, Run cfg h' b0 c' ∧ c'.closed = false ∧ AltRec cfg c' r a ∧
+  ∃ b0 c' r, Run cfg h' b0 c' ∧ c'.closed = false ∧ AltRecX X cfg c' r a ∧
     b = b0 ++ encodeRecord r.type r.version r.fragment
 
-theorem rejects_sim {K : Type} {cfg : ClientConfig K} {h h' : Hello} (hs : HelloSim h h')
+theorem rejects_sim {K : Type} {cfg : ClientConfig K} {h h' : Hello} (hs : HelloSimX X h h')
     {b : ByteArray} {s : Session} {a : AlertDescription} (hr : Rejects cfg h b s a) :
-    (∃ s', Rejects cfg h' b s' a) ∨ EscRun cfg h b ∨ AltRun cfg h' b a := by
+    (∃ s', Rejects cfg h' b s' a) ∨ EscRun cfg h b ∨ AltRunX X cfg h' b a := by
   cases hr with
   | @record b c r s a hc ho hr =>
     rcases run_sim hs hc with ⟨c', h1, h2⟩ | he
@@ -1117,7 +1120,7 @@ theorem rejects_sim {K : Type} {cfg : ClientConfig K} {h h' : Hello} (hs : Hello
     · exact Or.inl ⟨_, .overflow h1 (by rw [h2.closed]; exact ho) hl⟩
     · exact Or.inr (Or.inl (esc_more he _))
 
-theorem ends_sim {K : Type} {cfg : ClientConfig K} {h h' : Hello} (hs : HelloSim h h')
+theorem ends_sim {K : Type} {cfg : ClientConfig K} {h h' : Hello} (hs : HelloSimX X h h')
     {b : ByteArray} {d : Nat} (hr : Ends cfg h b d) : Ends cfg h' b d ∨ EscRun cfg h b := by
   cases hr with
   | @record b c r d hc ho he =>
@@ -1129,5 +1132,27 @@ theorem ends_sim {K : Type} {cfg : ClientConfig K} {h h' : Hello} (hs : HelloSim
           (.alert ht (by rw [sim_open h2]; exact ho') (by rw [h2.pending]; exact hp) hx hu
             (by rw [hh]; exact hcn)))
     · exact Or.inr (esc_more he' _)
+
+/-! ## The dual client's alternatives -/
+
+/-- The extension types only the dual offer has: `ec_point_formats` (11) and
+`extended_master_secret` (23). -/
+abbrev D12 (t : Nat) : Prop := t = 11 ∨ t = 23
+
+abbrev OfferSim := OfferSimX D12
+abbrev Ext12 := ExtX D12
+abbrev CertExt12 := CertExtX D12
+abbrev NegSim := NegSimX D12
+abbrev HelloSim := HelloSimX D12
+abbrev SessSim := SessSimX D12
+
+attribute [simp] SessSimX
+abbrev ExtMsg := ExtMsgX D12
+abbrev MsgAlt {K : Type} := @MsgAltX D12 K
+abbrev ConnSim := ConnSimX D12
+abbrev AltRec {K : Type} := @AltRecX D12 K
+abbrev AltRun {K : Type} := @AltRunX D12 K
+
+theorem OfferSim.refl (o : Offer) : OfferSim o o := OfferSimX.refl D12 o
 
 end TlsClient.DualP

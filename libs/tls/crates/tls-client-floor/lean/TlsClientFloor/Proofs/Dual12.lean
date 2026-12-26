@@ -53,8 +53,9 @@ theorem laws12 (hf : EntropyLaw e p.entropy) (ht : TrustLaw tinst config.verifie
   prf := prf_law e p
   key := key_law12 e p
 
-/-- `Client::new` over `Floor<E>` (`started`) fails only with `Config`, with `Provider` after the
-floor returned an error, or with `BufferFull` when the ClientHello's records don't fit. -/
+/-- `Client::new` over `Floor<E>` (`started`) fails only with `Config` for a reason of
+`ConfigWhy13`, with `Provider` after the floor returned an error, or with `BufferFull` when the
+ClientHello's records don't fit (`CErr13`). -/
 theorem started_err (hf : EntropyLaw e p.entropy) (ht : TrustLaw tinst config.verifier answer)
     (cached : Option _root_.tls_client.group.NamedGroup) :
     _root_.tls_client.client.Client.new (floor e) (authenticator e tinst) p config server cached
@@ -63,13 +64,14 @@ theorem started_err (hf : EntropyLaw e p.entropy) (ht : TrustLaw tinst config.ve
             Runs (floor e) (authenticator e tinst) HashAbs (specConfig answer config server) h x c
               ByteArray.empty ByteArray.empty ∧
             PlainRecords 0x0301 ch (bs x.connection.io.out.val)
-        | .Err err => DualP.CErr13 (floor e) p err ⦄ := by
+        | .Err err => DualP.CErr13 (floor e) ⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩ 0 err ⦄ := by
   refine WP.spec_mono (DualP.new_err_spec p config server cached (laws hf ht) (gen_law e p hf)) ?_
   intro r hr
   cases r <;> exact hr
 
 /-- `Client::with_tls12` over `Floor<E>` is the specification's client before any octet, or fails
-only with `Config`, or with `Provider` after the floor returned an error. -/
+only with `Config` for a reason of `ConfigWhy`, or with `Provider` after the floor returned an error
+(`CErr`). -/
 theorem begun_err (hf : EntropyLaw e p.entropy) (ht : TrustLaw tinst config.verifier answer)
     (hguard : VersionsP.DitReturns) (hdit : DitHolds)
     (cached : Option _root_.tls_client.group.NamedGroup) :
@@ -77,11 +79,29 @@ theorem begun_err (hf : EntropyLaw e p.entropy) (ht : TrustLaw tinst config.veri
       cached ⦃ r => match r with
         | .Ok x => ∃ d, x = ⟨.Dual d⟩ ∧ DualP.Begun (floorPrf e) (authenticator e tinst) HashAbs
             (specConfig answer config server) (auth12 answer config server) KeyRel d.core
-        | .Err err => DualP.CErr (floor e) p err ⦄ := by
+        | .Err err => DualP.CErr (floor e) ⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩ err ⦄ := by
   refine WP.spec_mono (DualP.with_tls12_err_spec hguard p config server cached (laws hf ht)
     (laws12 hf ht hdit) (gen_law e p hf) hdit) ?_
   intro r hr
   cases r <;> exact hr
+
+/-- `Client::with_tls12` over `Floor<E>` gives a client on a configuration that meets none of
+`ConfigWhy`'s conditions, when the floor does not fail. -/
+theorem begun_ok (hf : EntropyLaw e p.entropy) (ht : TrustLaw tinst config.verifier answer)
+    (hguard : VersionsP.DitReturns) (hdit : DitHolds)
+    (cached : Option _root_.tls_client.group.NamedGroup)
+    (ha : DualP.AlpnOk config.alpn) (hn : DualP.NameOk server) (ho : DualP.OfferValid config)
+    (hg : ∃ g ∈ config.groups.val, DualP.Ecdhe g)
+    (hh : ∀ m, DualP.Drawn12 (⟨p, config, server, Array.to_slice _root_.tls_client.verify.OFFERED_SCHEMES⟩ :
+        _root_.tls_client.handshake.Env (Floor E) T) m →
+      ∃ c, Tls.Spec.encodeClientHello m = .ok c ∧ c.size ≤ 2 ^ 14)
+    (hp : ¬ ProviderFails (floor e) p) :
+    _root_.tls_client.versions.Client.with_tls12 (floorPrf e) (authenticator e tinst) p config server
+      cached ⦃ r => ∃ x, r = .Ok x ∧ ∃ d, x = ⟨.Dual d⟩ ∧ DualP.Begun (floorPrf e)
+        (authenticator e tinst) HashAbs (specConfig answer config server) (auth12 answer config server)
+        KeyRel d.core ⦄ :=
+  DualP.with_tls12_ok hguard p config server cached (laws hf ht) (laws12 hf ht hdit)
+    (gen_law e p hf) hdit ha hn ho hg hh hp
 
 end
 

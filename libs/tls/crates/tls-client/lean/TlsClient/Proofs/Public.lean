@@ -265,8 +265,16 @@ theorem refresh_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
     · rw [show x1.io.read = x.io.read from u3]; exact hl.read
     · unfold Tls.Spec.updateClient; simp only [hlim, ite_true, v2]; rfl
 
+/-- What a write that found no room leaves sent: nothing, under the secrets `e`, or the KeyUpdate
+of section 4.6.3 protected at `ws` under `e`'s key, with `e'` the next generation's secrets. -/
+def Queued (e e' : Tls.Spec.Established) (ws : Nat) (u : ByteArray) : Prop :=
+  (e' = e ∧ u = ByteArray.empty) ∨
+    (Tls.Spec.updateClient e = some e' ∧ ∃ k0, Tls.Spec.trafficKeys e.suite e.clientApp = some k0 ∧
+      Tls.Spec.protectRecord e.suite k0.key k0.iv ws .handshake Tls.Spec.keyUpdateMessage 0 = some u)
+
 /-- `Connection::send`: one record of application data, or nothing for want of room. The record is
-at the sequence number of the client's write state, which it moves one on (section 5.3). -/
+at the sequence number of the client's write state, which it moves one on (section 5.3). For want
+of room, the client is left with what `Queued` says. -/
 theorem send_seq_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
     (hx : DrivenG dual inst Abs env cfg h k0 x c rcv dlv) {e : Tls.Spec.Established}
     (hs : c.session = .connected e) (data : Slice Std.U8) :
@@ -277,9 +285,10 @@ theorem send_seq_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
             bs y.2.io.out.val = bs x.io.out.val ++ o ∧
             (∃ p, x.io.write = some p ∧ DirRep inst e.suite e.clientApp ws p) ∧
             ∃ p', y.2.io.write = some p' ∧ DirRep inst e'.suite e'.clientApp (seq + 1) p'
-      | .Err err => (err = .BufferFull ∧ ∃ e' o,
+      | .Err err => (err = .BufferFull ∧ ∃ e' ws u,
+            (∃ p, x.io.write = some p ∧ DirRep inst e.suite e.clientApp ws p) ∧ Queued e e' ws u ∧
             DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
-            bs y.2.io.out.val = bs x.io.out.val ++ o) ∨
+            bs y.2.io.out.val = bs x.io.out.val ++ u) ∨
           (∃ ws, WriteWhy inst env.p e ws err ∧ y.2.io.out.val.length ≤ outCap ∧
             Keyed inst y.2.io) ⦄ := by
   obtain ⟨st, ws, hph, hws, hh⟩ := hx.between.live
@@ -292,13 +301,17 @@ theorem send_seq_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
   | Err err =>
     question
     rcases a3 with ⟨rfl, rfl⟩ | ⟨a4, a5⟩
-    · refine Or.inl ⟨rfl, e, ByteArray.empty, ?_, by simp⟩
+    · refine Or.inl ⟨rfl, e, ws, ByteArray.empty, hl.write, Or.inl ⟨rfl, rfl⟩, ?_, by simp⟩
       have : ({ c with session := .connected e } : Tls.Spec.Connection) = c := by rw [← hs]
       rw [this]; exact hx
     · exact Or.inr ⟨ws, a4, a2, a5⟩
   | Ok u =>
   question
   obtain ⟨cn', e', ws', u, b1, b2, b3, b4, b5, b6⟩ := a3
+  have hq : Queued e e' ws u := by
+    rcases b6 with ⟨c1, -, c3⟩ | ⟨c1, -, c3⟩
+    · exact Or.inl ⟨c1, c3⟩
+    · exact Or.inr ⟨c1, c3⟩
   have hstep : (Tls.Spec.Session.connected e' = c.session ∨ ∃ e₁ e₂,
       c.session = .connected e₁ ∧ Tls.Spec.updateClient e₁ = some e₂ ∧
         Tls.Spec.Session.connected e' = .connected e₂) := by
@@ -340,7 +353,7 @@ theorem send_seq_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
   by_cases hst : n.val = 0 ∧ 0 < data.val.length
   · rw [decide_eq_true hst]
     simp only [ite_true, WP.spec_ok]
-    exact Or.inl ⟨trivial, e', u, hd1, b5⟩
+    exact Or.inl ⟨trivial, e', ws, u, hl.write, hq, hd1, b5⟩
   rw [decide_eq_false hst]
   simp only [Bool.false_eq_true, ite_false]
   step as ⟨s, hsv, _⟩
@@ -354,7 +367,7 @@ theorem send_seq_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
   | Err err =>
     question
     obtain ⟨q4, qk, ⟨rfl, q5, -⟩ | ⟨rfl, hpr⟩⟩ := q4
-    · exact Or.inl ⟨rfl, e', u, by rw [q5]; exact hd1, by rw [q5]; exact b5⟩
+    · exact Or.inl ⟨rfl, e', ws, u, hl.write, hq, by rw [q5]; exact hd1, by rw [q5]; exact b5⟩
     · refine Or.inr ⟨ws, Or.inr (Or.inr (Or.inr ⟨rfl, e', ws', k, bs s.val, ?_, by rw [bs_size]; omega,
         hk, hpr⟩)), q1, qk⟩
       rcases b6 with ⟨c1, c2, -⟩ | ⟨c1, c2, -⟩
@@ -393,11 +406,14 @@ theorem send_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
   | Ok n =>
     obtain ⟨k1, k2, e', ws, seq, o, k3, k4, k5, k6, -⟩ := hy
     exact ⟨k1, k2, e', ws, o, k3, k4, k5.sent, k6⟩
-  | Err e => exact hy
+  | Err e =>
+    rcases hy with ⟨k1, e', ws, o, -, -, k2, k3⟩ | k
+    · exact Or.inl ⟨k1, e', o, k2, k3⟩
+    · exact Or.inr k
 
 /-- `Connection::write` on a connected client: section 5's records of application data under the
 client's key, at the sequence number of its write state, which the record moves one on (section
-5.3). `BufferFull` leaves the connection as it was, or with a KeyUpdate sent. -/
+5.3). `BufferFull` leaves the connection as it was, or with the KeyUpdate of `Queued` sent. -/
 theorem write_seq_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
     (hx : DrivenG dual inst Abs env cfg h k0 x c rcv dlv) (data : Slice Std.U8) :
     connection.Connection.write inst x env.p data ⦃ y => match y.1 with
@@ -409,9 +425,10 @@ theorem write_seq_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
             (∃ p, x.io.write = some p ∧ DirRep inst e.suite e.clientApp ws p) ∧
             ∃ p', y.2.io.write = some p' ∧ DirRep inst e'.suite e'.clientApp (seq + 1) p'
       | .Err err => (err = .Closed ∧ y.2 = x ∧ c.session.handshaking = true) ∨
-          (err = .BufferFull ∧ ∃ e' o,
+          (err = .BufferFull ∧ ∃ e, c.session = .connected e ∧ ∃ e' ws u,
+            (∃ p, x.io.write = some p ∧ DirRep inst e.suite e.clientApp ws p) ∧ Queued e e' ws u ∧
             DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
-            bs y.2.io.out.val = bs x.io.out.val ++ o) ∨
+            bs y.2.io.out.val = bs x.io.out.val ++ u) ∨
           (∃ e ws, c.session = .connected e ∧ WriteWhy inst env.p e ws err ∧
             y.2.phase = .Failed err ∧ y.2.io.out.val.length ≤ outCap) ⦄ := by
   obtain ⟨st, ws, hph, hws, hh⟩ := hx.between.live
@@ -439,7 +456,7 @@ theorem write_seq_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
   | Err err =>
     rcases hy with ⟨rfl, hy⟩ | ⟨ws1, hwhy, hcap, hkey⟩
     · simp only [WP.spec_ok]
-      exact Or.inr (Or.inl ⟨trivial, hy⟩)
+      exact Or.inr (Or.inl ⟨trivial, e, hs, hy⟩)
     have hne := hwhy.ne
     have hf := fail_own_spec x1 err hwhy.own hcap hkey
     cases err <;> first
@@ -469,7 +486,11 @@ theorem write_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
   | Ok n =>
     obtain ⟨k1, k2, e, e', ws, seq, o, k3, k4, k5, k6, k7, -⟩ := hy
     exact ⟨k1, k2, e, e', ws, o, k3, k4, k5, k6.sent, k7⟩
-  | Err e => exact hy
+  | Err e =>
+    rcases hy with k | ⟨k1, -, -, e', ws, o, -, -, k2, k3⟩ | k
+    · exact Or.inl k
+    · exact Or.inr (Or.inl ⟨k1, e', o, k2, k3⟩)
+    · exact Or.inr (Or.inr k)
 
 /-! ## Reading -/
 

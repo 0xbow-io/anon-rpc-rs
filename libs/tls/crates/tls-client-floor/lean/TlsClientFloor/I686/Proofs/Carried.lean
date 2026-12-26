@@ -23,6 +23,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_floor_i686 TlsClientFloor.shipped TlsClientFloor.shipped_public
   TlsClientFloor.shipped_dual TlsClientFloor.started_err TlsClientFloor.begun_err
+  TlsClientFloor.begun_ok
 
 /-- **The shipped client authenticates its server, on i686** (`TlsClientFloor.shipped`, for the
 i686 extractions), with the host's premises and no others. -/
@@ -44,3 +45,7 @@ add_decl_doc TlsClientFloor.I686.started_err
 /-- `Client::with_tls12` over `Floor<E>` fails only with `Config` or `Provider`, on i686
 (`TlsClientFloor.begun_err`, for the i686 extractions). -/
 add_decl_doc TlsClientFloor.I686.begun_err
+
+/-- `Client::with_tls12` over `Floor<E>` gives a client on a configuration that meets none of
+`ConfigWhy`'s conditions, on i686 (`TlsClientFloor.begun_ok`, for the i686 extractions). -/
+add_decl_doc TlsClientFloor.I686.begun_ok

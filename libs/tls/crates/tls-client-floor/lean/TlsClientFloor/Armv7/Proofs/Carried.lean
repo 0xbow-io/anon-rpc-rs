@@ -23,6 +23,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_floor_armv7 TlsClientFloor.shipped TlsClientFloor.shipped_public
   TlsClientFloor.shipped_dual TlsClientFloor.started_err TlsClientFloor.begun_err
+  TlsClientFloor.begun_ok
 
 /-- **The shipped client authenticates its server, on armv7** (`TlsClientFloor.shipped`, for the
 armv7 extractions), with the host's premises and no others. -/
@@ -44,3 +45,7 @@ add_decl_doc TlsClientFloor.Armv7.started_err
 /-- `Client::with_tls12` over `Floor<E>` fails only with `Config` or `Provider`, on armv7
 (`TlsClientFloor.begun_err`, for the armv7 extractions). -/
 add_decl_doc TlsClientFloor.Armv7.begun_err
+
+/-- `Client::with_tls12` over `Floor<E>` gives a client on a configuration that meets none of
+`ConfigWhy`'s conditions, on armv7 (`TlsClientFloor.begun_ok`, for the armv7 extractions). -/
+add_decl_doc TlsClientFloor.Armv7.begun_ok

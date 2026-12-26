@@ -22,6 +22,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_floor_x86 TlsClientFloor.shipped TlsClientFloor.shipped_public
   TlsClientFloor.shipped_dual TlsClientFloor.started_err TlsClientFloor.begun_err
+  TlsClientFloor.begun_ok
 
 /-- **The shipped client authenticates its server, on x86_64** (`TlsClientFloor.shipped`, for the
 x86_64 extractions), with the host's premises and no others. -/
@@ -43,3 +44,7 @@ add_decl_doc TlsClientFloor.X86.started_err
 /-- `Client::with_tls12` over `Floor<E>` fails only with `Config` or `Provider`, on x86_64
 (`TlsClientFloor.begun_err`, for the x86_64 extractions). -/
 add_decl_doc TlsClientFloor.X86.begun_err
+
+/-- `Client::with_tls12` over `Floor<E>` gives a client on a configuration that meets none of
+`ConfigWhy`'s conditions, on x86_64 (`TlsClientFloor.begun_ok`, for the x86_64 extractions). -/
+add_decl_doc TlsClientFloor.X86.begun_ok

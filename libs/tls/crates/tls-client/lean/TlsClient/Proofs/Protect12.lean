@@ -459,11 +459,9 @@ theorem protect_eq12 (a : RecordAead) (key iv base : ByteArray) (seq : Nat)
     (Tls.Spec.Tls12.recordNonce a iv seq (Tls.Spec.Tls12.explicitNonce base seq))
     (Tls.Spec.Tls12.additionalData seq t.code 0x0303 content.size) content <;> rfl
 
-/-- `Protection12::seal`: `protectRecord12` of the content in the buffer, after the header and the
-explicit nonce's room, written over the first octets of the buffer with the explicit nonce drawn
-from the base. It refuses what the specification does, a plaintext over 2^14 octets or an
-exhausted sequence number, or what the provider refuses. -/
-theorem seal_spec12 {K : Type} {I : provider.RecordKey K} {a : RecordAead}
+/-- `seal_spec12`, with the error of an exhausted sequence number: `Bound InternalError Sequence`
+(RFC 5246 section 6.1). -/
+theorem seal_seq_spec12 {K : Type} {I : provider.RecordKey K} {a : RecordAead}
     {key iv base : ByteArray} {seq : Nat} {p : tls12.record.Protection12 K}
     (h : ProtRep12 I a key iv base seq p) (t : record.ContentType) (buf : Slice Std.U8)
     (n : Std.Usize) (hb : 5 + a.recordIvLength + n.val + 16 ≤ buf.length) :
@@ -479,7 +477,9 @@ theorem seal_spec12 {K : Type} {I : provider.RecordKey K} {a : RecordAead}
           (Tls.Spec.Tls12.explicitNonce base seq) (specCT t)
           (bs ((buf.val.drop (5 + a.recordIvLength)).take n.val)) = none ∧
         (∃ seq', ProtRep12 I a key iv base seq' x.2.1) ∧
-        (2 ^ 14 < n.val ∨ Tls.Spec.Tls12.maxSequenceNumber12 < seq ∨ e = .Provider) ⦄ := by
+        (2 ^ 14 < n.val ∨
+          (Tls.Spec.Tls12.maxSequenceNumber12 < seq ∧ e = .Bound .InternalError .Sequence) ∨
+          e = .Provider) ⦄ := by
   have hH : record.HEADER_LEN.val = 5 := by simp [record.HEADER_LEN]
   have hT : suite.TAG_LEN.val = 16 := by simp [suite.TAG_LEN]
   have hex8 : a.recordIvLength ≤ 8 := by rcases record_iv a with e | e <;> omega
@@ -522,7 +522,7 @@ theorem seal_spec12 {K : Type} {I : provider.RecordKey K} {a : RecordAead}
     obtain ⟨hx, hpp⟩ := hn
     have hpp : p' = p := hpp
     simp only [uncurry_apply_pair, WP.spec_ok]
-    exact ⟨by simp, by rw [ite_of_pos (Or.inl hx)], ⟨seq, by rw [hpp]; exact h⟩, Or.inr (Or.inl hx)⟩
+    exact ⟨by simp, by rw [ite_of_pos (Or.inl hx)], ⟨seq, by rw [hpp]; exact h⟩, Or.inr (Or.inl ⟨hx, trivial⟩)⟩
   | some sq =>
   obtain ⟨hx, hsq, hp, hiv', hkey'⟩ := hn
   have hslt : seq < 2 ^ 64 := by
@@ -655,6 +655,39 @@ theorem seal_spec12 {K : Type} {I : provider.RecordKey K} {a : RecordAead}
       have : hd ++ (nx ++ (c ++ (tg ++ rest))) = (hd ++ nx ++ c ++ tg) ++ rest := by
         simp only [List.append_assoc]
       rw [this, List.drop_left' (by simp; omega)]
+
+/-- `Protection12::seal`: `protectRecord12` of the content in the buffer, after the header and the
+explicit nonce's room, written over the first octets of the buffer with the explicit nonce drawn
+from the base. It refuses what the specification does, a plaintext over 2^14 octets or an
+exhausted sequence number, or what the provider refuses. -/
+theorem seal_spec12 {K : Type} {I : provider.RecordKey K} {a : RecordAead}
+    {key iv base : ByteArray} {seq : Nat} {p : tls12.record.Protection12 K}
+    (h : ProtRep12 I a key iv base seq p) (t : record.ContentType) (buf : Slice Std.U8)
+    (n : Std.Usize) (hb : 5 + a.recordIvLength + n.val + 16 ≤ buf.length) :
+    tls12.record.Protection12.seal I p t buf n ⦃ x =>
+      x.2.2.length = buf.length ∧ match x.1 with
+      | .Ok total => total.val = 5 + a.recordIvLength + n.val + 16 ∧
+        ProtRep12 I a key iv base (seq + 1) x.2.1 ∧
+        Tls.Spec.Tls12.protectRecord12 a key iv seq (Tls.Spec.Tls12.explicitNonce base seq)
+          (specCT t) (bs ((buf.val.drop (5 + a.recordIvLength)).take n.val)) =
+          some (bs (x.2.2.val.take total.val)) ∧
+        x.2.2.val.drop total.val = buf.val.drop total.val
+      | .Err e => Tls.Spec.Tls12.protectRecord12 a key iv seq
+          (Tls.Spec.Tls12.explicitNonce base seq) (specCT t)
+          (bs ((buf.val.drop (5 + a.recordIvLength)).take n.val)) = none ∧
+        (∃ seq', ProtRep12 I a key iv base seq' x.2.1) ∧
+        (2 ^ 14 < n.val ∨ Tls.Spec.Tls12.maxSequenceNumber12 < seq ∨ e = .Provider) ⦄ := by
+  refine WP.spec_mono (seal_seq_spec12 h t buf n hb) fun x hx => ?_
+  rcases x with ⟨r, p', b'⟩
+  cases r with
+  | Ok total => exact hx
+  | Err e =>
+    obtain ⟨h1, h2, h3, h4⟩ := hx
+    refine ⟨h1, h2, h3, ?_⟩
+    rcases h4 with h4 | ⟨h4, -⟩ | h4
+    · exact Or.inl h4
+    · exact Or.inr (Or.inl h4)
+    · exact Or.inr (Or.inr h4)
 
 /-! ## Opening -/
 

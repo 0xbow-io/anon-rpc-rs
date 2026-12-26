@@ -153,8 +153,8 @@ theorem release12_spec (inst : provider.Provider P H K E D)
 record of the application data under the client's keys of the flight's key block, at the sequence
 number of the client's write state, which the record moves one on (section 6.1: "sequence numbers
 ... incremented after each record"). Before the handshake finishes, `Closed` and nothing changes;
-`BufferFull` leaves the client's keys; any other error fails the connection, and is `Provider` or
-comes from a sequence number past section 6.1's `2^64 - 1`. -/
+`BufferFull` leaves the client's keys; any other error fails the connection, and is `Provider`, or
+`Bound InternalError Sequence` for a sequence number past section 6.1's `2^64 - 1`. -/
 theorem write12_seq_spec {inst : provider.Provider P H K E D} {Abs : suite.HashAlg → List Std.U8 → H → Prop}
     {alpn : Slice (Slice Std.U8)} {cfg : Config12 Pk} {o0 : Outs K} {l0 : List Sent12}
     {x : tls12.connection.Connection12 P H K E D} {c : Conn12} {rcv dlv : ByteArray}
@@ -186,7 +186,8 @@ theorem write12_seq_spec {inst : provider.Provider P H K E D} {Abs : suite.HashA
               (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientKey
               (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientIv
               (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).nonceBase seq p ∧
-            (Tls.Spec.Tls12.maxSequenceNumber12 < seq ∨ e = .Provider)) ⦄ := by
+            ((Tls.Spec.Tls12.maxSequenceNumber12 < seq ∧ e = .Bound .InternalError .Sequence) ∨
+              e = .Provider)) ⦄ := by
   obtain ⟨st, hph, hrep⟩ := hx.between.live
   have hcap := hx.between.cap
   have hwk := hx.between.wkeys
@@ -302,12 +303,13 @@ theorem write12_seq_spec {inst : provider.Provider P H K E D} {Abs : suite.HashA
               (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientKey
               (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientIv
               (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).nonceBase seq p ∧
-            (Tls.Spec.Tls12.maxSequenceNumber12 < seq ∨ e = .Provider)) ⦄ := by
+            ((Tls.Spec.Tls12.maxSequenceNumber12 < seq ∧ e = .Bound .InternalError .Sequence) ∨
+              e = .Provider)) ⦄ := by
       intro hpos
       step with PrfP.get_range_to_spec data n hnl as ⟨o1, t, ho1, ht, htl⟩
       subst ho1
       simp only [core.option.Option.unwrap_or_default, bind_ok]
-      apply WP.spec_bind (seal12_spec hdit x hcap hw hp .ApplicationData t
+      apply WP.spec_bind (seal12_seq_spec hdit x hcap hw hp .ApplicationData t
         (by rw [ht, List.length_take]; exact le_trans (Nat.min_le_left _ _) hn14))
       rintro ⟨r1, y1⟩ ⟨q1, q2, q3⟩
       have hkeep : ∀ w' seq', y1.write = some w' →

@@ -119,3 +119,4 @@ carry_over_tls_i686
   TlsClient.SessionP.send_seq_spec TlsClient.SessionP.write_seq_spec TlsClient.Drv12P.write12_seq_spec
   TlsClient.DualP.view_accessors TlsClient.DualP.dual_accessors TlsClient.DualP.view_write
   TlsClient.DualP.dual_write TlsClient.DualP.with_tls12_err_spec TlsClient.DualP.new_err_spec
+  TlsClient.SessionP.client_write_seq_spec TlsClient.DualP.with_tls12_ok TlsClient.DualP.new_ok
