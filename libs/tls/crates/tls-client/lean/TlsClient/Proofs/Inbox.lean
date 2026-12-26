@@ -1222,14 +1222,23 @@ inductive DecideWhy (W hs0 r : List Std.U8) (x : inbox.Inbox) : inbox.Version �
   | long (hr : WholeRec r) (ht : recType r = 22) (hl : recLen r ≤ 2 ^ 14) (hf : r.drop 5 ≠ [])
       (hb : 65535 + 4 < hs0.length + (r.drop 5).length) : DecideWhy W hs0 r x .Tls13
 
+/-- The octets `b` that the inbox refuses: whole records `W` whose handshake octets `hs0` hold no
+whole message, then a whole record `r` that is a `change_cipher_spec`, an alert, or a handshake
+record whose octets start with a whole HelloRetryRequest. So `b` chooses no TLS 1.2. -/
+def RefusedRec (b : List Std.U8) : Prop :=
+  ∃ W hs0 r, b = W ++ r ∧ Plain W hs0 ∧ IsPartial (bs hs0) ∧ WholeRec r ∧ recLen r ≤ 2 ^ 14 ∧
+    (recType r = 20 ∨ recType r = 21 ∨ (recType r = 22 ∧ ∃ k, 4 ≤ k ∧
+      k ≤ (hs0 ++ r.drop 5).length ∧ SessionP.Whole ((hs0 ++ r.drop 5).take k) ∧
+      decideOf (bs ((hs0 ++ r.drop 5).take k)) = .Retry))
+
 /-- Why the inbox failed on the octets `b`. -/
 inductive FailWhy (b : List Std.U8) : error.Error → Prop where
   /-- The 1.3 client refuses them with the same alert. -/
   | rejects {e : error.Error} {a : AlertDescription} (he : RecordP.errAlert e = some a)
-      (hr : Rejects cfg h (bs b) (.waitSh h) a) : FailWhy b e
+      (hr : Rejects cfg h (bs b) (.waitSh h) a) (hw : RefusedRec b) : FailWhy b e
   /-- The server ended the connection. -/
   | ends {d : error.AlertDescription} {c : Std.U8} (hc : error.AlertDescription.code d = ok c)
-      (he : Ends cfg h (bs b) c.val) : FailWhy b (.Peer d)
+      (he : Ends cfg h (bs b) c.val) (hw : RefusedRec b) : FailWhy b (.Peer d)
   /-- EmptyRecordsBound: an empty handshake record after 32 in a row. -/
   | emptyBound {W r : List Std.U8} (hb : b = W ++ r) (hW : EmptyTail W 32) (hr : WholeRec r)
       (ht : recType r = 22) (hf : r.drop 5 = []) : FailWhy b (.Bound .UnexpectedMessage .EmptyRecords)
@@ -1488,7 +1497,7 @@ theorem take_loop_spec (rx0 : List Std.U8) (data : Slice Std.U8) (v v1 : alloc.v
     | ccsInterleaved h5 ht hl hw hh =>
       simp only [WP.spec_ok]
       have hwh : WholeRec D := mkW h5 hw
-      refine ⟨hi5l, .rejects rfl ?_⟩
+      refine ⟨hi5l, .rejects rfl ?_ ⟨W, v1.val, D, hb', hpl, hpre.1, hwh, hl, Or.inl ht⟩⟩
       rw [hb']; exact rej_ccs_interleaved cfg h hpre hwh ht hh
     | hsBound h5 ht hl hw hf hb =>
       simp only [WP.spec_ok]
@@ -1518,15 +1527,15 @@ theorem take_loop_spec (rx0 : List Std.U8) (data : Slice Std.U8) (v v1 : alloc.v
             · intro hp; exact absurd hwh (part_not_whole hp)
           · obtain ⟨d, hd, hcd⟩ := b2 h90
             rw [hd, WP.spec_ok]
-            refine ⟨hi5l, .ends hcd ?_⟩
+            refine ⟨hi5l, .ends hcd ?_ ⟨W, v1.val, D, hb', hpl, hpre.1, hwh, hl, Or.inr (Or.inl ht)⟩⟩
             rw [hb']; exact ends_alert cfg h hpre0 hwh ht hl h2 h90
         · rw [a2 rfl h2, WP.spec_ok]
-          refine ⟨hi5l, .rejects rfl ?_⟩
+          refine ⟨hi5l, .rejects rfl ?_ ⟨W, v1.val, D, hb', hpl, hpre.1, hwh, hl, Or.inr (Or.inl ht)⟩⟩
           rw [hb']; exact rej_alert_size cfg h hpre hwh ht hl h2
       · have hd1 : decide (v1.val ≠ []) = true := by simp [hne]
         rw [hd1] at a1
         rw [a1 rfl, WP.spec_ok]
-        refine ⟨hi5l, .rejects rfl ?_⟩
+        refine ⟨hi5l, .rejects rfl ?_ ⟨W, v1.val, D, hb', hpl, hpre.1, hwh, hl, Or.inr (Or.inl ht)⟩⟩
         rw [hb']; exact rej_alert_interleaved cfg h hpre hwh ht hl hne
     | hello h5 ht hl hw hf hb hv hr =>
       rename_i res hs'
@@ -1559,9 +1568,10 @@ theorem take_loop_spec (rx0 : List Std.U8) (data : Slice Std.U8) (v v1 : alloc.v
         · subst he
           refine ⟨hi5l, .headerBound hb' hpre (by rw [← hv]; exact htl)⟩
         · subst he
-          refine ⟨hi5l, .rejects rfl ?_⟩
-          rw [hb']
           rw [hv] at hkl hwk hrk
+          refine ⟨hi5l, .rejects rfl ?_ ⟨W, v1.val, D, hb', hpl, hpre.1, hwh, hl,
+            Or.inr (Or.inr ⟨ht, k, hk4, le_of_lt hkl, hwk, hrk⟩)⟩⟩
+          rw [hb']
           exact rej_split cfg h hpre hwh ht hl hkl hwk (retry_head (by rw [List.length_take]; exact Nat.le_min.mpr ⟨hk4, le_trans hk4 (le_of_lt hkl)⟩) hrk)
   · exact ⟨hu, hv, hx⟩
 

@@ -78,7 +78,7 @@ An RSA key under 2,048 bits fails in `x509-verify`, which needs a modulus of 2,0
 
 `LinkClient` accepts a `change_cipher_spec` record before the ServerHello (`CcsBeforeHello`) and a run of up to `MAX_EMPTY_RECORDS` (32) empty records, handshake records included (`EmptyHandshake`). rustls refuses both.
 
-`TlsClientFloor.shipped_public` is stated over the public `Client` that `Client::new` returns. No theorem covers `Client::with_tls12` or `LinkClient` yet. The Lean extraction includes `versions::dual`, `tls12`, `prf` and the hand-over of a buffered ServerHello to the TLS 1.3 states, but not `link`.
+`TlsClientFloor.shipped_public` is stated over the public `Client` that `Client::new` returns. No theorem over the public calls covers `Client::with_tls12` yet, and none covers `LinkClient`. The Lean extraction includes `versions::dual`, `tls12`, `prf` and the hand-over of a buffered ServerHello to the TLS 1.3 states, but not `link`.
 
 ## The TLS 1.2 fallback
 
@@ -95,7 +95,7 @@ Until the version is known, `inbox` buffers the server's records. An empty hands
 
 `Client::version` gives 0x0304 or 0x0303 after the client connects, and `Client::suite_code` gives the suite's code over either version. `Client::cipher_suite` names TLS 1.3 suites only, so it gives `None` over TLS 1.2. `Client::export` is `Error::Config` over TLS 1.2, which has no RFC 9846 exporter. The two-version client is a second variant of `Client`, so a `Client` from `Client::new` runs only the TLS 1.3 client.
 
-`TlsClientFloor.shipped` doesn't cover a `Client` from `Client::with_tls12`. `TlsClient.EncodeP.dual_encode_spec` proves that its two-version hello is the specification's encoding of `dualHelloOf`, the TLS 1.3 hello with the TLS 1.2 suites, `TLS_EMPTY_RENEGOTIATION_INFO_SCSV`, version 0x0303, `ec_point_formats` and `extended_master_secret` added. The choice of version and the TLS 1.2 states are outside the proofs. Over TLS 1.3, the client hands the buffered ServerHello to the extracted handshake states, as `LinkClient` does. The `client12` fuzz target, the interoperability tests and the TLS 1.2 known answers cover the rest.
+`TlsClientFloor.shipped` doesn't cover a `Client` from `Client::with_tls12`. `TlsClient.EncodeP.dual_encode_spec` proves that its two-version hello is the specification's encoding of `dualHelloOf`, the TLS 1.3 hello with the TLS 1.2 suites, `TLS_EMPTY_RENEGOTIATION_INFO_SCSV`, version 0x0303, `ec_point_formats` and `extended_master_secret` added. `TlsClient.DualP.input_collect` proves one call of `Client::input` against the specification of the two-version client: the choice of version, the retry, and the TLS 1.3 or TLS 1.2 states that follow. It takes the invariant of the state as a premise, and the client's own errors, such as a provider failure, as possible on any input. `read`, `write` and the other public calls of this client have no theorem yet. Over TLS 1.3, the client hands the buffered ServerHello to the extracted handshake states, as `LinkClient` does. The `client12` fuzz target, the interoperability tests and the TLS 1.2 known answers cover the rest.
 
 ### Where the TLS 1.2 client is stricter than RFC 5246
 

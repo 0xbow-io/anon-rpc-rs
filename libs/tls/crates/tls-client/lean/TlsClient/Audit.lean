@@ -37,6 +37,23 @@ import TlsClient.Proofs.Msgs12
 import TlsClient.Proofs.Rec12
 import TlsClient.Proofs.Driver12
 import TlsClient.Proofs.Inbox
+import TlsClient.Proofs.DualOctets
+import TlsClient.Proofs.DualSim
+import TlsClient.Proofs.DualRetry
+import TlsClient.Proofs.DualStart
+import TlsClient.Proofs.DualDraw
+import TlsClient.Proofs.DualFirst
+import TlsClient.Proofs.DualFresh
+import TlsClient.Proofs.DualPlain
+import TlsClient.Proofs.DualHrr
+import TlsClient.Proofs.DualRetried
+import TlsClient.Proofs.DualLeft
+import TlsClient.Proofs.DualPlain12
+import TlsClient.Proofs.DualDecide
+import TlsClient.Proofs.DualFix
+import TlsClient.Proofs.DualCore
+import TlsClient.Proofs.DualClient
+import TlsClient.Proofs.DualMeaning
 import TlsClient.Wasm32.Proofs.Carried
 import TlsClient.X86.Proofs.Carried
 import TlsClient.Armv7.Proofs.Carried
@@ -227,6 +244,47 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.EncodeP.dual_encode_spec
 #print axioms TlsClient.DualP.new_core
 #print axioms TlsClient.DualP.input_eq
+#print axioms TlsClient.InboxP.first_message_at
+#print axioms TlsClient.InboxP.decide_retry
+#print axioms TlsClient.InboxP.decide_tls12
+#print axioms TlsClient.DualP.run_sim
+#print axioms TlsClient.DualP.rejects_sim
+#print axioms TlsClient.DualP.ends_sim
+#print axioms TlsClient.DualP.run_append
+#print axioms TlsClient.DualP.rejects_append
+#print axioms TlsClient.DualP.ends_append
+#print axioms TlsClient.DualP.alt_append
+#print axioms TlsClient.DualP.no_esc
+#print axioms TlsClient.DualP.hrr_run
+#print axioms TlsClient.DualP.dual_enc_spec
+#print axioms TlsClient.DualP.draw_spec
+#print axioms TlsClient.DualP.start_spec
+#print axioms TlsClient.DualP.run_fresh
+#print axioms TlsClient.DualP.esc_first
+#print axioms TlsClient.DualP.plain_run
+#print axioms TlsClient.DualP.hrr_ok
+#print axioms TlsClient.DualP.hrr_err
+#print axioms TlsClient.DualP.retried_spec
+#print axioms TlsClient.DualP.left_first
+#print axioms TlsClient.DualP.decide13_spec
+#print axioms TlsClient.DualP.decide12_spec
+#print axioms TlsClient.DualP.plain_run12
+#print axioms TlsClient.DualP.why13
+#print axioms TlsClient.DualP.advance_spec
+#print axioms TlsClient.DualP.core_step_spec
+#print axioms TlsClient.DualP.core_new_spec
+#print axioms TlsClient.DualP.with_tls12_spec
+#print axioms TlsClient.DualP.input_dual_spec
+#print axioms TlsClient.DualP.hello_runs
+#print axioms TlsClient.DualP.tls13_runs
+#print axioms TlsClient.DualP.tls12_runs
+#print axioms TlsClient.DualP.tls13_refused
+#print axioms TlsClient.DualP.tls12_refused
+#print axioms TlsClient.DualP.failed_refused
+#print axioms TlsClient.DualP.alt_hrr
+#print axioms TlsClient.DualP.inv_accepted
+#print axioms TlsClient.DualP.inv_refused
+#print axioms TlsClient.DualP.input_collect
 #print axioms TlsClient.PrfP.prf_spec
 #print axioms TlsClient.PrfP.default_law
 #print axioms TlsClient.PrfP.extended_master_secret_spec
