@@ -63,9 +63,13 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClientFloor.shipped_dual
 #print axioms TlsClientFloor.Wasm32.shipped
 #print axioms TlsClientFloor.Wasm32.shipped_public
+#print axioms TlsClientFloor.Wasm32.shipped_dual
 #print axioms TlsClientFloor.X86.shipped
 #print axioms TlsClientFloor.X86.shipped_public
+#print axioms TlsClientFloor.X86.shipped_dual
 #print axioms TlsClientFloor.Armv7.shipped
 #print axioms TlsClientFloor.Armv7.shipped_public
+#print axioms TlsClientFloor.Armv7.shipped_dual
 #print axioms TlsClientFloor.I686.shipped
 #print axioms TlsClientFloor.I686.shipped_public
+#print axioms TlsClientFloor.I686.shipped_dual

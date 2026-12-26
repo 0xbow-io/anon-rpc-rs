@@ -5,6 +5,7 @@ The floor's headline theorems, carried over to the armv7 extractions
 import TlsClientFloor.Armv7.Transport
 import TlsClientFloor.Proofs.Shipped
 import TlsClientFloor.Proofs.Public
+import TlsClientFloor.Proofs.Dual12
 import AesGcm.Proofs.Armv7Gcm
 import Chacha20Poly1305.Proofs.Armv7Aead
 import EccP256.Proofs.Armv7Carried
@@ -21,6 +22,7 @@ import X509Verify.Proofs.Armv7
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_floor_armv7 TlsClientFloor.shipped TlsClientFloor.shipped_public
+  TlsClientFloor.shipped_dual
 
 /-- **The shipped client authenticates its server, on armv7** (`TlsClientFloor.shipped`, for the
 armv7 extractions), with the host's premises and no others. -/
@@ -30,3 +32,7 @@ add_decl_doc TlsClientFloor.Armv7.shipped
 (`TlsClientFloor.shipped_public`, for the armv7 extractions), with the host's premises and no
 others. -/
 add_decl_doc TlsClientFloor.Armv7.shipped_public
+
+/-- **The shipped client with TLS 1.2 authenticates its server, on armv7**
+(`TlsClientFloor.shipped_dual`, for the armv7 extractions), with the host's premises and no others. -/
+add_decl_doc TlsClientFloor.Armv7.shipped_dual

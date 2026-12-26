@@ -5,6 +5,7 @@ The floor's headline theorems, carried over to the wasm32 extractions
 import TlsClientFloor.Wasm32.Transport
 import TlsClientFloor.Proofs.Shipped
 import TlsClientFloor.Proofs.Public
+import TlsClientFloor.Proofs.Dual12
 import AesGcm.Proofs.Wasm32Gcm
 import Chacha20Poly1305.Proofs.Wasm32Aead
 import EccP256.Proofs.Wasm32Carried
@@ -20,6 +21,7 @@ import X509Verify.Proofs.Wasm32
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_floor_wasm32 TlsClientFloor.shipped TlsClientFloor.shipped_public
+  TlsClientFloor.shipped_dual
 
 /-- **The shipped client authenticates its server, on wasm32** (`TlsClientFloor.shipped`, for the
 wasm32 extractions with `simd128`). The one premise beyond the host's, `h32 :
@@ -34,3 +36,8 @@ the host's, `h32 : System.Platform.numBits = 32`, is the target's word size: Lea
 open, and chacha20-poly1305's theorems for its 32-bit backend (`Chacha20Poly1305.Wasm32Aead`) take
 the size wasm32 has. -/
 add_decl_doc TlsClientFloor.Wasm32.shipped_public
+
+/-- **The shipped client with TLS 1.2 authenticates its server, on wasm32**
+(`TlsClientFloor.shipped_dual`, for the wasm32 extractions with `simd128`). The one premise beyond
+the host's, `h32 : System.Platform.numBits = 32`, is the target's word size, as for `shipped`. -/
+add_decl_doc TlsClientFloor.Wasm32.shipped_dual

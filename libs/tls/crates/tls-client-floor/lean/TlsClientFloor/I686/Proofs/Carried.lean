@@ -5,6 +5,7 @@ The floor's headline theorems, carried over to the i686 extractions
 import TlsClientFloor.I686.Transport
 import TlsClientFloor.Proofs.Shipped
 import TlsClientFloor.Proofs.Public
+import TlsClientFloor.Proofs.Dual12
 import AesGcm.Proofs.I686Gcm
 import Chacha20Poly1305.Proofs.I686Aead
 import EccP256.Proofs.I686Carried
@@ -21,6 +22,7 @@ import X509Verify.Proofs.I686
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_floor_i686 TlsClientFloor.shipped TlsClientFloor.shipped_public
+  TlsClientFloor.shipped_dual
 
 /-- **The shipped client authenticates its server, on i686** (`TlsClientFloor.shipped`, for the
 i686 extractions), with the host's premises and no others. -/
@@ -30,3 +32,7 @@ add_decl_doc TlsClientFloor.I686.shipped
 (`TlsClientFloor.shipped_public`, for the i686 extractions), with the host's premises and no
 others. -/
 add_decl_doc TlsClientFloor.I686.shipped_public
+
+/-- **The shipped client with TLS 1.2 authenticates its server, on i686**
+(`TlsClientFloor.shipped_dual`, for the i686 extractions), with the host's premises and no others. -/
+add_decl_doc TlsClientFloor.I686.shipped_dual

@@ -5,6 +5,7 @@ The floor's headline theorems, carried over to the x86_64 extractions
 import TlsClientFloor.X86.Transport
 import TlsClientFloor.Proofs.Shipped
 import TlsClientFloor.Proofs.Public
+import TlsClientFloor.Proofs.Dual12
 import AesGcm.Proofs.X86Gcm
 import Chacha20Poly1305.Proofs.X86Aead
 import EccP256.Proofs.X86Carried
@@ -20,6 +21,7 @@ import X509Verify.Proofs.X86
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_floor_x86 TlsClientFloor.shipped TlsClientFloor.shipped_public
+  TlsClientFloor.shipped_dual
 
 /-- **The shipped client authenticates its server, on x86_64** (`TlsClientFloor.shipped`, for the
 x86_64 extractions), with the host's premises and no others. -/
@@ -29,3 +31,7 @@ add_decl_doc TlsClientFloor.X86.shipped
 (`TlsClientFloor.shipped_public`, for the x86_64 extractions), with the host's premises and no
 others. -/
 add_decl_doc TlsClientFloor.X86.shipped_public
+
+/-- **The shipped client with TLS 1.2 authenticates its server, on x86_64**
+(`TlsClientFloor.shipped_dual`, for the x86_64 extractions), with the host's premises and no others. -/
+add_decl_doc TlsClientFloor.X86.shipped_dual

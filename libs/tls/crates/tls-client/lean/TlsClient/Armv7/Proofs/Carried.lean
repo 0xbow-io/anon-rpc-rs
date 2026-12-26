@@ -26,6 +26,7 @@ import TlsClient.Proofs.Cert12
 import TlsClient.Proofs.Ske12
 import TlsClient.Proofs.Auth12
 import TlsClient.Proofs.Request12
+import TlsClient.Proofs.DualFacts
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -112,3 +113,4 @@ carry_over_tls_armv7
   TlsClient.Ske12P.server_key_exchange_spec12 TlsClient.TrustP.auth_law12
   TlsClient.Req12P.decode_fields_spec TlsClient.Req12P.strict_run TlsClient.Req12P.names_alert
   TlsClient.Req12P.decode_certificate_request12_spec TlsClient.Req12P.certificate_request_spec12
+  TlsClient.DualP.dual_held TlsClient.DualP.dual_connected TlsClient.DualP.dual_facts

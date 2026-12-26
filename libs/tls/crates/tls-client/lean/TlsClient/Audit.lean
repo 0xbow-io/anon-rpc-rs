@@ -710,6 +710,9 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.Wasm32.Req12P.decode_fields_spec
 #print axioms TlsClient.Wasm32.Req12P.decode_certificate_request12_spec
 #print axioms TlsClient.Wasm32.Req12P.certificate_request_spec12
+#print axioms TlsClient.Wasm32.DualP.dual_held
+#print axioms TlsClient.Wasm32.DualP.dual_connected
+#print axioms TlsClient.Wasm32.DualP.dual_facts
 #print axioms TlsClient.X86.LabelP.hkdf_label_spec
 #print axioms TlsClient.X86.HkdfP.expand_spec
 #print axioms TlsClient.X86.ScheduleP.extract_spec
@@ -885,6 +888,9 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.X86.Req12P.decode_fields_spec
 #print axioms TlsClient.X86.Req12P.decode_certificate_request12_spec
 #print axioms TlsClient.X86.Req12P.certificate_request_spec12
+#print axioms TlsClient.X86.DualP.dual_held
+#print axioms TlsClient.X86.DualP.dual_connected
+#print axioms TlsClient.X86.DualP.dual_facts
 #print axioms TlsClient.Armv7.LabelP.hkdf_label_spec
 #print axioms TlsClient.Armv7.HkdfP.expand_spec
 #print axioms TlsClient.Armv7.ScheduleP.extract_spec
@@ -1060,6 +1066,9 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.Armv7.Req12P.decode_fields_spec
 #print axioms TlsClient.Armv7.Req12P.decode_certificate_request12_spec
 #print axioms TlsClient.Armv7.Req12P.certificate_request_spec12
+#print axioms TlsClient.Armv7.DualP.dual_held
+#print axioms TlsClient.Armv7.DualP.dual_connected
+#print axioms TlsClient.Armv7.DualP.dual_facts
 #print axioms TlsClient.I686.LabelP.hkdf_label_spec
 #print axioms TlsClient.I686.HkdfP.expand_spec
 #print axioms TlsClient.I686.ScheduleP.extract_spec
@@ -1235,3 +1244,6 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.I686.Req12P.decode_fields_spec
 #print axioms TlsClient.I686.Req12P.decode_certificate_request12_spec
 #print axioms TlsClient.I686.Req12P.certificate_request_spec12
+#print axioms TlsClient.I686.DualP.dual_held
+#print axioms TlsClient.I686.DualP.dual_connected
+#print axioms TlsClient.I686.DualP.dual_facts
