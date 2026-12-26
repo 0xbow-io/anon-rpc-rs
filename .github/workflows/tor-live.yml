@@ -23,8 +23,6 @@ jobs:
           persist-credentials: false
 
       # rustup installs the toolchain rust-toolchain.toml pins on first use.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
       # --nocapture keeps the reported cold and warm bootstrap times in the log.
       - run: cargo test -p anon-rpc --locked -- --ignored --nocapture
 
@@ -35,10 +33,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: apple
 
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios x86_64-apple-darwin
 
@@ -72,10 +66,6 @@ jobs:
       # The NDK that the Kotlin SDK pins; the runner image carries other
       # versions.
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370"'
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: android-x86_64
 
       - run: rustup target add x86_64-linux-android
 

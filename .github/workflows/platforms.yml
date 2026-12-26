@@ -72,9 +72,6 @@ jobs:
         with:
           version: v1.8.6
 
-      # The site smoke test deploys its specifier with anon-rpc-specifier.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
       - run: bun install --frozen-lockfile
 
       - run: npm run typecheck
@@ -151,8 +148,6 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
       - run: bun install --frozen-lockfile --cwd packages/node
 
       # Builds the add-on with cargo, then runs node --test; the live tests
@@ -190,8 +185,6 @@ jobs:
         with:
           gradle-version: ${{ matrix.gradle }}
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
       # Host JVM unit tests: Gradle builds the host C ABI library and its
       # JNI adapter. The device and live tests run in tor-live.yml.
       - run: gradle -p packages/kotlin -PagpVersion=${{ matrix.agp }} :anon-rpc:testDebugUnitTest :anon-rpc-okhttp:testDebugUnitTest
@@ -204,10 +197,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: apple
 
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios x86_64-apple-darwin
 
@@ -228,8 +217,6 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: 3.47.8
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - run: flutter pub get --enforce-lockfile
         working-directory: packages/flutter
@@ -255,10 +242,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: apple
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -364,10 +347,6 @@ jobs:
       # The NDK that the Kotlin SDK pins; the runner image carries other
       # versions.
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370"'
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: android-x86_64
 
       - run: rustup target add x86_64-linux-android
 
@@ -490,8 +469,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # Packages and verifies anon-rpc and each local crate it builds on, in
       # dependency order, each against the ones before it through a directory

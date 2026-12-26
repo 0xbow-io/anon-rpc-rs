@@ -13,14 +13,14 @@ on:
 permissions:
   contents: read
 
-# Line tables keep file and line numbers in panics and backtraces and drop
-# the rest of the debug info, which shrinks the test binaries, their link
-# time and the cached target directory.
+# Every job builds from scratch, so incremental compilation only adds work.
+# No Rust build is cached: the workspace has no third-party crates, the one
+# part of a build that a cache could reuse. Line tables keep file and line
+# numbers in panics and backtraces and drop the rest of the debug info, which
+# shrinks the test binaries and their link time.
 env:
+  CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
-
-# The Rust caches are saved from main only. A pull request restores main's;
-# saving its own would push main's out of the repository's cache quota.
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -76,10 +76,6 @@ jobs:
           persist-credentials: false
 
       # rustup installs the toolchain rust-toolchain.toml pins on first use.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
       - run: cargo fmt --all --check
 
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -128,10 +124,6 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
       - run: bun install --frozen-lockfile --cwd packages/node
 
       - run: npm --prefix packages/node test
@@ -153,10 +145,6 @@ jobs:
         with:
           gradle-version: "9.8.2"
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
       - run: gradle -p packages/kotlin :anon-rpc:testDebugUnitTest :anon-rpc-okhttp:testDebugUnitTest
 
   flutter:
@@ -170,10 +158,6 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: 3.47.8
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - run: flutter pub get --enforce-lockfile
         working-directory: packages/flutter
@@ -206,10 +190,6 @@ jobs:
       - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
         with:
           tool: osv-scanner@2.7.0,zizmor@1.31.1
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - run: cargo xtask audit
 
@@ -257,10 +237,6 @@ jobs:
         with:
           version: v1.8.6
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
       - run: bun install --frozen-lockfile --cwd impl
 
       - run: flutter pub get --enforce-lockfile
@@ -274,10 +250,5 @@ jobs:
 
       - run: flutter analyze
         working-directory: packages/flutter_http
-
-      # cargo-about renders THIRD-PARTY-LICENSES.md.
-      - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
-        with:
-          tool: cargo-about@0.9.3
 
       - run: cargo xtask generate --check
