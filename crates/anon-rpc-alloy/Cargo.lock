@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc"
-version = "0.4.0-beta.4"
+version = "0.5.0-beta.1"
 dependencies = [
  "channel",
  "http-url",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-alloy"
-version = "0.4.0-beta.4"
+version = "0.5.0-beta.1"
 dependencies = [
  "alloy-json-rpc",
  "alloy-rpc-client",

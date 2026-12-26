@@ -9,14 +9,14 @@ The crates compiled into `anon-rpc-node`, `anon-rpc-c-abi` and `anon-rpc-specifi
 | Crate | Version | License |
 | --- | --- | --- |
 | aead-ciphers | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
-| anon-rpc | 0.4.0-beta.4 | MIT |
-| anon-rpc-c-abi | 0.4.0-beta.4 | MIT |
-| anon-rpc-catalog | 0.4.0-beta.4 | MIT |
-| anon-rpc-node | 0.4.0-beta.4 | MIT |
-| anon-rpc-specifier | 0.4.0-beta.4 | MIT |
-| anon-rpc-tor | 0.4.0-beta.4 | MIT |
-| anon-rpc-tor-native | 0.4.0-beta.4 | MIT |
-| anon-rpc-wire | 0.4.0-beta.4 | MIT |
+| anon-rpc | 0.5.0-beta.1 | MIT |
+| anon-rpc-c-abi | 0.5.0-beta.1 | MIT |
+| anon-rpc-catalog | 0.5.0-beta.1 | MIT |
+| anon-rpc-node | 0.5.0-beta.1 | MIT |
+| anon-rpc-specifier | 0.5.0-beta.1 | MIT |
+| anon-rpc-tor | 0.5.0-beta.1 | MIT |
+| anon-rpc-tor-native | 0.5.0-beta.1 | MIT |
+| anon-rpc-wire | 0.5.0-beta.1 | MIT |
 | channel | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ct-base64 | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
 | ct-choice | 0.1.0-alpha.0 | MIT OR Apache-2.0 |
@@ -85,7 +85,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: anon-rpc 0.4.0-beta.4.
+Used by: anon-rpc 0.5.0-beta.1.
 
 ```text
 MIT License
@@ -113,7 +113,7 @@ SOFTWARE.
 
 ### MIT License (MIT)
 
-Used by: anon-rpc-c-abi 0.4.0-beta.4, anon-rpc-catalog 0.4.0-beta.4, anon-rpc-node 0.4.0-beta.4, anon-rpc-specifier 0.4.0-beta.4, anon-rpc-tor 0.4.0-beta.4, anon-rpc-tor-native 0.4.0-beta.4, anon-rpc-wire 0.4.0-beta.4.
+Used by: anon-rpc-c-abi 0.5.0-beta.1, anon-rpc-catalog 0.5.0-beta.1, anon-rpc-node 0.5.0-beta.1, anon-rpc-specifier 0.5.0-beta.1, anon-rpc-tor 0.5.0-beta.1, anon-rpc-tor-native 0.5.0-beta.1, anon-rpc-wire 0.5.0-beta.1.
 
 ```text
 MIT License

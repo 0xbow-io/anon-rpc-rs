@@ -2,7 +2,7 @@
 # bundles. Flutter's code assets give a framework no place for one.
 Pod::Spec.new do |s|
   s.name = "anon_rpc_rs"
-  s.version = "0.4.0-beta.4"
+  s.version = "0.5.0-beta.1"
   s.summary = "Privacy manifest of the anon-rpc native library."
   s.homepage = "https://0xbow-io.github.io/anon-rpc-rs/packages/flutter/"
   s.license = { :file => "../LICENSE" }

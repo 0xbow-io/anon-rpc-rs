@@ -22,12 +22,12 @@ The package and its platform packages are assets of this repository's GitHub rel
 
 ```sh
 curl -fL --create-dirs --output-dir vendor --remote-name-all \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.4/0xbow-anon-rpc-rs-node-0.4.0-beta.4.tgz \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.4/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-beta.4.tgz \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.4/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-beta.4.tgz \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.4/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-beta.4.tgz \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.4/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-beta.4.tgz \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.4/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-beta.4.tgz
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/0xbow-anon-rpc-rs-node-0.5.0-beta.1.tgz \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/0xbow-anon-rpc-rs-node-darwin-arm64-0.5.0-beta.1.tgz \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/0xbow-anon-rpc-rs-node-darwin-x64-0.5.0-beta.1.tgz \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.5.0-beta.1.tgz \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.5.0-beta.1.tgz \
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.5.0-beta.1.tgz
 ```
 
 Then depend on the package's tar file, and resolve every platform package from its tar file with the override field your package manager reads. The package lists all five platform packages as optional dependencies, so the package manager looks up any platform package left out of the overrides on the npm registry. npm and Bun read `overrides`:
@@ -35,14 +35,14 @@ Then depend on the package's tar file, and resolve every platform package from i
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-beta.4.tgz"
+    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.5.0-beta.1.tgz"
   },
   "overrides": {
-    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-beta.4.tgz",
-    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-beta.4.tgz",
-    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-beta.4.tgz",
-    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-beta.4.tgz",
-    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-beta.4.tgz"
+    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.5.0-beta.1.tgz",
+    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.5.0-beta.1.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.5.0-beta.1.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.5.0-beta.1.tgz",
+    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.5.0-beta.1.tgz"
   }
 }
 ```
@@ -52,15 +52,15 @@ pnpm reads the same map under `pnpm.overrides`:
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-beta.4.tgz"
+    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.5.0-beta.1.tgz"
   },
   "pnpm": {
     "overrides": {
-      "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-beta.4.tgz",
-      "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-beta.4.tgz",
-      "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-beta.4.tgz",
-      "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-beta.4.tgz",
-      "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-beta.4.tgz"
+      "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.5.0-beta.1.tgz",
+      "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.5.0-beta.1.tgz",
+      "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.5.0-beta.1.tgz",
+      "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.5.0-beta.1.tgz",
+      "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.5.0-beta.1.tgz"
     }
   }
 }
@@ -71,14 +71,14 @@ Yarn 4 reads the map under `resolutions` and requires `nodeLinker: node-modules`
 ```json
 {
   "dependencies": {
-    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.4.0-beta.4.tgz"
+    "@0xbow/anon-rpc-rs-node": "file:./vendor/0xbow-anon-rpc-rs-node-0.5.0-beta.1.tgz"
   },
   "resolutions": {
-    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.4.0-beta.4.tgz",
-    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.4.0-beta.4.tgz",
-    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.4.0-beta.4.tgz",
-    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.4.0-beta.4.tgz",
-    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.4.0-beta.4.tgz"
+    "@0xbow/anon-rpc-rs-node-darwin-arm64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-arm64-0.5.0-beta.1.tgz",
+    "@0xbow/anon-rpc-rs-node-darwin-x64": "file:./vendor/0xbow-anon-rpc-rs-node-darwin-x64-0.5.0-beta.1.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-x64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-x64-gnu-0.5.0-beta.1.tgz",
+    "@0xbow/anon-rpc-rs-node-linux-arm64-gnu": "file:./vendor/0xbow-anon-rpc-rs-node-linux-arm64-gnu-0.5.0-beta.1.tgz",
+    "@0xbow/anon-rpc-rs-node-win32-x64-msvc": "file:./vendor/0xbow-anon-rpc-rs-node-win32-x64-msvc-0.5.0-beta.1.tgz"
   }
 }
 ```

@@ -2,14 +2,14 @@
 
 Changes to the native packages by release: the Rust crate, the C ABI, and
 the Node, Swift, Kotlin, Flutter, and React Native packages, and from
-0.4.0-beta.4 the [browser Tor worker](impl/tor-worker/). Every
+0.5.0-beta.1 the [browser Tor worker](impl/tor-worker/). Every
 first-party package shares the workspace version and is released under one
 tag. The [browser harness](impl/browser-harness/CHANGELOG.md) and the
 [browser extension harness](impl/browser-extension-harness/CHANGELOG.md)
 keep their own changelogs, and specification changes are in the
 [specification changelog](CHANGELOG.md).
 
-## 0.4.0-beta.4 (unreleased)
+## 0.5.0-beta.1 (unreleased)
 
 ### Rust
 

@@ -16,7 +16,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc"
-version = "0.4.0-beta.4"
+version = "0.5.0-beta.1"
 dependencies = [
  "anon-rpc-catalog",
  "anon-rpc-tor",
@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-bench"
-version = "0.4.0-beta.4"
+version = "0.5.0-beta.1"
 dependencies = [
  "anon-rpc",
  "provisional-json",
@@ -42,7 +42,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-c-abi"
-version = "0.4.0-beta.4"
+version = "0.5.0-beta.1"
 dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",
@@ -56,11 +56,11 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-catalog"
-version = "0.4.0-beta.4"
+version = "0.5.0-beta.1"
 
 [[package]]
 name = "anon-rpc-node"
-version = "0.4.0-beta.4"
+version = "0.5.0-beta.1"
 dependencies = [
  "anon-rpc",
  "anon-rpc-wire",
@@ -71,7 +71,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-specifier"
-version = "0.4.0-beta.4"
+version = "0.5.0-beta.1"
 dependencies = [
  "ct-hex",
  "ecc-k256",
@@ -85,7 +85,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-tor"
-version = "0.4.0-beta.4"
+version = "0.5.0-beta.1"
 dependencies = [
  "ct-base64",
  "ct-choice",
@@ -107,7 +107,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-tor-native"
-version = "0.4.0-beta.4"
+version = "0.5.0-beta.1"
 dependencies = [
  "anon-rpc-tor",
  "anon-rpc-tor-sim",
@@ -123,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-tor-sim"
-version = "0.4.0-beta.4"
+version = "0.5.0-beta.1"
 dependencies = [
  "anon-rpc-tor",
  "ct-base64",
@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-tor-wasm"
-version = "0.4.0-beta.4"
+version = "0.5.0-beta.1"
 dependencies = [
  "anon-rpc-tor",
  "http1",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "anon-rpc-wire"
-version = "0.4.0-beta.4"
+version = "0.5.0-beta.1"
 dependencies = [
  "anon-rpc",
  "anon-rpc-catalog",

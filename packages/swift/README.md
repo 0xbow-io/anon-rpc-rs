@@ -12,16 +12,16 @@ The package is an asset of this repository's GitHub releases, with its xcframewo
 
 ```sh
 curl -fL --create-dirs --output-dir vendor --remote-name-all \
-  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.4.0-beta.4/anon-rpc-rs-swift-0.4.0-beta.4.zip
-unzip vendor/anon-rpc-rs-swift-0.4.0-beta.4.zip -d vendor
+  https://github.com/0xbow-io/anon-rpc-rs/releases/download/v0.5.0-beta.1/anon-rpc-rs-swift-0.5.0-beta.1.zip
+unzip vendor/anon-rpc-rs-swift-0.5.0-beta.1.zip -d vendor
 ```
 
-In Xcode, add `vendor/anon-rpc-rs-swift-0.4.0-beta.4` to your project as a local package and depend on the `AnonRpc` product. A `Package.swift` file depends on it as follows:
+In Xcode, add `vendor/anon-rpc-rs-swift-0.5.0-beta.1` to your project as a local package and depend on the `AnonRpc` product. A `Package.swift` file depends on it as follows:
 
 ```swift
-dependencies: [.package(path: "vendor/anon-rpc-rs-swift-0.4.0-beta.4")],
+dependencies: [.package(path: "vendor/anon-rpc-rs-swift-0.5.0-beta.1")],
 targets: [
-    .executableTarget(name: "App", dependencies: [.product(name: "AnonRpc", package: "anon-rpc-rs-swift-0.4.0-beta.4")]),
+    .executableTarget(name: "App", dependencies: [.product(name: "AnonRpc", package: "anon-rpc-rs-swift-0.5.0-beta.1")]),
 ]
 ```
 

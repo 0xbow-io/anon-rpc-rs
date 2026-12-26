@@ -160,7 +160,7 @@ or a Tor client. To install it and publish a bundle, run:
 
 ```sh
 cargo install --locked \
-  --git https://github.com/0xbow-io/anon-rpc-rs --tag v0.4.0-beta.4 anon-rpc-specifier
+  --git https://github.com/0xbow-io/anon-rpc-rs --tag v0.5.0-beta.1 anon-rpc-specifier
 # RPC_URL and PRIVATE_KEY from the environment or ./.env
 anon-rpc-specifier publish --bundle dist/worker.js \
   --resolver https://example.org/worker.js --github --chain-id 1 --verify sourcify
