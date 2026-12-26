@@ -22,3 +22,4 @@ import Tls.Spec.Client12
 import Tls.Spec.Connection12
 import Tls.Spec.Stream12
 import Tls.Spec.Dual
+import Tls.Spec.Authentic12

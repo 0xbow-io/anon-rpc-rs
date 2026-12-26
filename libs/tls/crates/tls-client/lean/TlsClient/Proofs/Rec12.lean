@@ -50,6 +50,7 @@ structure Between12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std
   write : WriteRep I x
   keys : KeysRep I x.read c.keys
   pend : PendingRep I c.session x.pending_read
+  wkeys : WriteKeys12 I c.session x.write
   pending : c.pending = bs x.hs.val
   part : Tls.Spec.IsPartial c.pending
   short : x.hs.val.length < 4 + 65535
@@ -664,8 +665,9 @@ theorem handshake_record12_spec {inst : prf.PrfProvider P H K E D}
       alloc.vec.Vec.Insts.CoreDefaultDefault.default, bind_ok]
     have hvd : (alloc.vec.Vec.deref v).val = v.val := deref_val v
     have hpr : PendingRep inst.providerProviderInst.RecordKeyInst c0.session x.pending_read := hb.pend
+    have hwk : WriteKeys12 inst.providerProviderInst.RecordKeyInst c0.session x.write := hb.wkeys
     step with messages12_spec law { x with rx := alloc.vec.Vec.new Std.U8, hs := alloc.vec.Vec.new Std.U8 }
-      hph c0 hrep hcap hwr hb.config hpr (alloc.vec.Vec.deref v)
+      hph c0 hrep hcap hwr hb.config hpr hwk (alloc.vec.Vec.deref v)
       (by rw [hvd, hv, hfr, bs_append, ← hb.pending]; rfl) as ⟨res, x1, hx1⟩
     cases res with
     | Err e =>
@@ -684,7 +686,7 @@ theorem handshake_record12_spec {inst : prf.PrfProvider P H K E D}
       · exact Or.inr (Or.inr ⟨_, .messageBound h.content hx0 g1 g2⟩)
     | Ok done =>
       simp only [MsgsOk12] at hx1
-      obtain ⟨g1, g2, c1, g3, g4, g5, g6, g7, g8, g9, ⟨l, hl, hem⟩, st1, hph1, hrep1⟩ := hx1
+      obtain ⟨g1, g2, c1, g3, g4, g5, g6, g7, g8, g9, g10, ⟨l, hl, hem⟩, st1, hph1, hrep1⟩ := hx1
       rw [hvd] at g1 g2 g3
       dsimp only
       unfold connection.drop_front
@@ -702,7 +704,7 @@ theorem handshake_record12_spec {inst : prf.PrfProvider P H K E D}
         unfold Conn12.keys; rw [k5, k1]
       refine ⟨g7, g8, c1, ByteArray.empty, .handshake h.content hx0 g5 g4,
         ⟨⟨st1, hph1, by rw [f2]; exact hrep1⟩, by rw [f2]; exact hb.config, g7, g8,
-          by rw [hkeys, f1]; exact hb.keys, g9, ?_, g4, ?_, by rw [k2]; exact hb.alerts,
+          by rw [hkeys, f1]; exact hb.keys, g9, g10, ?_, g4, ?_, by rw [k2]; exact hb.alerts,
           by rw [k4, f3]; exact hb.closed, by rw [f4]; exact hb.empties⟩,
         Or.inl ⟨rfl, by show x1.rx.val = []; rw [f5]; rfl, f6⟩, by rw [k3]; simp [fed],
         ⟨l, by rw [hl]; rfl, ?_⟩, ?_⟩
@@ -772,6 +774,7 @@ theorem record12_spec {inst : prf.PrfProvider P H K E D}
   have e5 : y.peer_closed = x.peer_closed := by rw [o1]
   have e6 : y.empty_records = x.empty_records := by rw [o1]
   have e7 : y.plain_at = y.plain_end := by rw [o1]; exact hpl
+  have e8 : y.write = x.write := by rw [o1]
   have hnext : Between12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg y
       { c with seq := c.nextSeq } :=
     { live := ⟨st, by rw [e1]; exact hph, by rw [e2]; exact hrep⟩
@@ -780,6 +783,7 @@ theorem record12_spec {inst : prf.PrfProvider P H K E D}
       write := hwr
       keys := by rw [keys_next]; exact hk
       pend := by rw [e3]; exact hb.pend
+      wkeys := by rw [e8]; exact hb.wkeys
       pending := by rw [e4]; exact hb.pending
       part := hb.part
       short := by rw [e4]; exact hb.short
@@ -853,6 +857,12 @@ theorem record12_spec {inst : prf.PrfProvider P H K E D}
             write := hwr
             keys := by show KeysRep _ y.pending_read _; rw [e3, hp]; exact ⟨_, hpr⟩
             pend := fun _ _ _ h' => by cases h'
+            wkeys := by
+              have hk := hb.wkeys
+              rw [hs] at hk
+              have e9 : (afterCcs y w rx).write = x.write := by simp only [afterCcs]; rw [e8]
+              simp only [WriteKeys12, keySel] at hk ⊢
+              rw [e9]; exact hk
             pending := by show c.pending = bs y.hs.val; rw [e4]; exact hb.pending
             part := hb.part
             short := by show y.hs.val.length < _; rw [e4]; exact hb.short

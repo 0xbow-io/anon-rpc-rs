@@ -71,7 +71,8 @@ theorem core_new_spec {pinst : prf.PrfProvider P H K E D} {vinst : verify.Authen
     step with owned_name_spec server (fun d hd => (h3 d hd).2) h4 as ⟨o, ho⟩
     obtain ⟨hV, hD, hst⟩ := hr
     refine ⟨hV, hD, cfg12Of auth config.alpn hl.offer_12 hl.first.val, hl, rfl, hst.core.sent.1,
-      hst.out, hst.core.sim, server, ho, law henv, law12 _ _, hst.core, hst.out, rfl, hst.inbox.1, rfl, ⟨0, ?_⟩,
+      hst.out, hst.core.sim, server, ho, law henv, law12 _ _, hst.core,
+      ⟨ByteArray.empty, by rw [ByteArray.empty_append]; exact hst.out⟩, rfl, hst.inbox.1, rfl, ⟨0, ?_⟩,
       ⟨0, ?_⟩⟩
     · rw [hst.inbox.2]; exact undecided_empty cfg hV
     · rw [hst.inbox.2]; exact undecided_empty cfg hD

@@ -62,6 +62,19 @@ theorem fresh_driven {inst : provider.Provider P H K E D} {Abs : suite.HashAlg �
     | (intro _; rfl)
     | simp [bs_nil, startOf]
 
+/-- What is left of the dual first flight: the ClientHello's record, but for the octets the
+caller has taken from its front. -/
+def HelloOut (hl : versions.dual.Hello P H K E D) : Prop :=
+  ∃ pre, pre ++ bs hl.out.val = Tls.Spec.encodeRecord 22 0x0301 (bs hl.first.val)
+
+theorem hello_cap {hl : versions.dual.Hello P H K E D} (hout : HelloOut hl)
+    (hs : hl.first.val.length ≤ 2 ^ 14) : hl.out.val.length ≤ outCap := by
+  obtain ⟨pre, hpre⟩ := hout
+  have := congrArg ByteArray.size hpre
+  rw [ByteArray.size_append, bs_size, enc_size, bs_size] at this
+  unfold outCap
+  omega
+
 /-- What `fail` leaves after the octets `before`: the alert record, when the error has one. -/
 def FailOut (e : error.Error) (before : ByteArray) (out : alloc.vec.Vec Std.U8) : Prop :=
   (error.Error.alert e = ok none ∧ bs out.val = before) ∨
@@ -192,19 +205,14 @@ theorem decide13_spec {inst : prf.PrfProvider P H K E D} {vinst : verify.Authent
     {cfg : Tls.Spec.ClientConfig Pk} (law : Laws inst.providerProviderInst vinst Abs env cfg)
     {hl : versions.dual.Hello P H K E D} {hV hD : Tls.Spec.Hello}
     (hc : HelloCore inst.providerProviderInst Abs env hl hV hD)
-    (hout : bs hl.out.val = Tls.Spec.encodeRecord 22 0x0301 (bs hl.first.val))
+    (hout : HelloOut hl)
     {W hs0 r : List Std.U8} (hp : Plain W hs0) (hpre : Pre cfg hV W hs0)
     (hrx : hl.inbox.rx.val = W ++ r) {v : inbox.Version} (hwhy : DecideWhy W hs0 r hl.inbox v)
     (hv : v = .Tls13) :
     versions.dual.decide inst vinst env hl .Tls13 ⦃ ph => ∃ c1, ph = .Tls13 c1 ∧
       Tls13Out inst.providerProviderInst Abs env cfg hV (bs hl.out.val) hl.inbox.rx.val c1 ⦄ := by
   have hret : hV.retry = none := hc.rep.prior.1
-  have hcap : hl.out.val.length ≤ outCap := by
-    have := congrArg ByteArray.size hout
-    rw [bs_size, enc_size, bs_size] at this
-    have := hc.short
-    unfold outCap
-    omega
+  have hcap : hl.out.val.length ≤ outCap := hello_cap hout hc.short
   unfold versions.dual.decide
   dsimp only
   simp only [handshake.resume.first, bind_ok]
@@ -300,11 +308,12 @@ theorem fresh12_driven {I : provider.RecordKey K} {Abs : suite.HashAlg → List 
     Driven12 I Abs alpn cfg (outs x) [] x Tls.Spec.Tls12.Conn12.start ByteArray.empty
       ByteArray.empty := by
   intro x
-  refine ⟨⟨⟨_, rfl, hch, hchl⟩, hcfg, hout, ?_, ?_, ?_, ?_, ?_, ?_, rfl, rfl, ?_⟩,
+  refine ⟨⟨⟨_, rfl, hch, hchl⟩, hcfg, hout, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, rfl, ?_⟩,
     ⟨[], rfl, .nil _⟩, Or.inl ⟨rfl, Or.inl ?_, ?_, rfl, _, Counted12.start, ?_⟩⟩
   · intro w h; cases h
   · trivial
   · intro acc f t h; cases h
+  · show (none : Option (tls12.record.Protection12 K)) = none; rfl
   · show ByteArray.empty = bs []; rw [bs_nil]
   · exact Or.inl (by show (0 : Nat) < 4; decide)
   · show (alloc.vec.Vec.new Std.U8).val.length < 4 + 65535; simp
@@ -332,7 +341,7 @@ theorem decide12_spec {inst : prf.PrfProvider P H K E D} {vinst : verify.Authent
     {hl : versions.dual.Hello P H K E D}
     (law : Laws12 inst vinst env Abs (cfg12Of auth env.config.alpn hl.offer_12 hl.first.val) rel)
     {hV hD : Tls.Spec.Hello} (hc : HelloCore inst.providerProviderInst Abs env hl hV hD)
-    (hout : bs hl.out.val = Tls.Spec.encodeRecord 22 0x0301 (bs hl.first.val))
+    (hout : HelloOut hl)
     {cfg : Tls.Spec.ClientConfig Pk}
     {W hs0 r : List Std.U8} (hp : Plain W hs0) (hpre : Pre cfg hV W hs0)
     (hrx : hl.inbox.rx.val = W ++ r) {v : inbox.Version} (hwhy : DecideWhy W hs0 r hl.inbox v)
@@ -341,12 +350,7 @@ theorem decide12_spec {inst : prf.PrfProvider P H K E D} {vinst : verify.Authent
       Tls12Out inst.providerProviderInst.RecordKeyInst Abs env.config.alpn
         (cfg12Of auth env.config.alpn hl.offer_12 hl.first.val) (hl.out, none, none)
         hl.inbox.rx.val c1 ⦄ := by
-  have hcap : hl.out.val.length ≤ outCap := by
-    have := congrArg ByteArray.size hout
-    rw [bs_size, enc_size, bs_size] at this
-    have := hc.short
-    unfold outCap
-    omega
+  have hcap : hl.out.val.length ≤ outCap := hello_cap hout hc.short
   obtain ⟨hrw, hrl⟩ : WholeRec r ∧ True := by
     cases hwhy with
     | peek hr _ _ _ _ _ _ _ _ _ => exact ⟨hr, trivial⟩

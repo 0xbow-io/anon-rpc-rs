@@ -134,6 +134,33 @@ def PendingRep (I : provider.RecordKey K) (s : Session12)
       (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).serverIv
       (bs (List.replicate (Tls.Spec.Tls12.suiteAead acc.cipherSuite).recordIvLength 0#u8)) 0 p
 
+/-- The flight whose client keys the client writes under in session `s`: from its flight on. -/
+def keySel : Session12 → Option (Tls.Spec.Tls12.Accepted × Tls.Spec.Tls12.Flight)
+  | .waitChangeCipherSpec acc f _ | .waitFinished acc f _ | .connected acc f => some (acc, f)
+  | _ => none
+
+/-- The client's write state in session `s`: none before its flight, then RFC 5246 section 6.3's
+`client_write_key` and `client_write_IV` of the flight's key block (and, for AES-GCM, the octets
+its explicit nonces start from), at some sequence number. -/
+def WriteKeys12 (I : provider.RecordKey K) (s : Session12)
+    (w : Option (tls12.record.Protection12 K)) : Prop :=
+  match keySel s with
+  | some (acc, f) => ∃ p seq, w = some p ∧ ProtRep12 I (Tls.Spec.Tls12.suiteAead acc.cipherSuite)
+      (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientKey
+      (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientIv
+      (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).nonceBase seq p
+  | none => w = none
+
+theorem step_sel {cfg : Config12 Pk} {fresh : Tls.Spec.NamedGroup → Tls.Spec.ClientKey}
+    {s s' : Session12} {msg : ByteArray} {sent : Sent12}
+    (h : clientStep12 cfg fresh s msg = .ok (s', sent)) :
+    ((sent = .nothing ∨ sent = .noRenegotiation) → keySel s' = keySel s) ∧
+      ∀ f, sent = .flight f → ∃ acc t, s' = .waitChangeCipherSpec acc f t := by
+  cases s <;> simp only [clientStep12] at h <;> split_ifs at h <;>
+    simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h <;>
+    (repeat' split at h) <;> simp only [Except.ok.injEq, Prod.mk.injEq, reduceCtorEq] at h <;>
+    (try obtain ⟨rfl, rfl⟩ := h) <;> simp_all [keySel]
+
 /-! ## What the client sends -/
 
 /-- The connection's output and keys. -/
@@ -190,12 +217,41 @@ theorem sent_transfer {I : provider.RecordKey K} {s' : Session12}
     obtain ⟨h1, h2, h3⟩ := h
     exact ⟨h1, rfl, h3⟩
   | noRenegotiation =>
-    obtain ⟨h1, h2, h3, h4⟩ := h
+    obtain ⟨h1, h2, h3, h4, h5⟩ := h
     have hp : b.pending_read = a.pending_read := by rw [h2]
-    refine ⟨h1, by simp only [withOuts, outs, hp], fun w hw => h3 w hw, ?_⟩
+    refine ⟨h1, by simp only [withOuts, outs, hp], fun w hw => h3 w hw, ?_, h5⟩
     rcases h4 with h4 | ⟨r, hr, ho⟩
     · exact Or.inl h4
     · exact Or.inr ⟨r, hr, ho⟩
+
+/-- What the Rust queues for a step keeps the write state that the step's session has. -/
+theorem wkeys_sent {I : provider.RecordKey K} {s s' : Session12}
+    {a b : tls12.connection.Connection12 P H K E D} {sent : Sent12}
+    (hk : WriteKeys12 I s a.write) (hs : SentBy I s' a b sent)
+    (hsel : ((sent = .nothing ∨ sent = .noRenegotiation) → keySel s' = keySel s) ∧
+      ∀ f, sent = .flight f → ∃ acc t, s' = .waitChangeCipherSpec acc f t) :
+    WriteKeys12 I s' b.write := by
+  cases sent with
+  | nothing =>
+    have hb : b = a := hs
+    subst hb
+    unfold WriteKeys12 at hk ⊢
+    rw [hsel.1 (Or.inl rfl)]; exact hk
+  | flight f =>
+    obtain ⟨acc, t, rfl⟩ := hsel.2 f rfl
+    obtain ⟨-, -, _, -, -, ⟨w, hw, hp⟩, -⟩ := hs
+    exact ⟨w, 1, hw, hp⟩
+  | noRenegotiation =>
+    obtain ⟨-, -, -, -, k1, k2⟩ := hs
+    unfold WriteKeys12 at hk ⊢
+    rw [hsel.1 (Or.inr rfl)]
+    cases hks : keySel s with
+    | none => simp only [hks] at hk; exact k2 hk
+    | some af =>
+      obtain ⟨acc, f⟩ := af
+      simp only [hks] at hk ⊢
+      obtain ⟨p, seq, hp, hr⟩ := hk
+      exact k1 _ _ _ _ _ p hp hr
 
 /-! ## The messages of a record -/
 
@@ -300,7 +356,7 @@ def Amid12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H
     (alpn : Slice (Slice Std.U8)) (cfg : Config12 Pk) (c0 : Conn12)
     (x0 x : tls12.connection.Connection12 P H K E D) (c : Conn12) : Prop :=
   Reads12 cfg c0 c ∧ Framed x0 x ∧ x.out.val.length ≤ outCap ∧ WriteRep I x ∧
-    PendingRep I c.session x.pending_read ∧
+    PendingRep I c.session x.pending_read ∧ WriteKeys12 I c.session x.write ∧
     (∃ l, c.sent = c0.sent ++ l ∧ Emits P H E D I (outs x0) (outs x) l) ∧
     ∃ st, x.phase = .Live st ∧ StateRep12 Abs alpn cfg x0.offer st c.session
 
@@ -343,6 +399,7 @@ theorem messages12_spec {inst : prf.PrfProvider P H K E D}
     (hout : self.out.val.length ≤ outCap) (hwr : WriteRep inst.providerProviderInst.RecordKeyInst self)
     (hcfg : CfgRep12 cfg env.config.alpn self.offer)
     (hpr : PendingRep inst.providerProviderInst.RecordKeyInst c0.session self.pending_read)
+    (hwk : WriteKeys12 inst.providerProviderInst.RecordKeyInst c0.session self.write)
     (hs : Slice Std.U8) (hp : c0.pending = bs hs.val) :
     tls12.connection.Connection12.messages inst
       (handshake.Env.Insts.Tls_clientTls12ConnectionOnMessage12Connection12 inst vinst) self env hs
@@ -383,12 +440,12 @@ theorem messages12_spec {inst : prf.PrfProvider P H K E D}
       | none =>
       simp only [core.option.Option.is_none, Option.isNone_none, ite_true]
       obtain ⟨hat, hcnt, c, hpend, hcount, hmore, hamid⟩ := hinv
-      obtain ⟨hreads, hfr, hcap, hwr1, hpr1, ⟨l, hl, hem⟩, st1, hph1, hrep1⟩ := hamid
+      obtain ⟨hreads, hfr, hcap, hwr1, hpr1, hwk1, ⟨l, hl, hem⟩, st1, hph1, hrep1⟩ := hamid
       cases more with
       | false =>
         simp only [Bool.false_eq_true, ite_false, WP.spec_ok]
         obtain ⟨m1, m2⟩ := hmore rfl
-        exact ⟨hat, m2, c, hpend, m1, hreads, hfr, hcap, hwr1, hpr1, ⟨l, hl, hem⟩, st1, hph1, hrep1⟩
+        exact ⟨hat, m2, c, hpend, m1, hreads, hfr, hcap, hwr1, hpr1, hwk1, ⟨l, hl, hem⟩, st1, hph1, hrep1⟩
       | true =>
       simp only [ite_true]
       obtain ⟨s, hget, hsl⟩ := from_get hs at_ hat
@@ -407,7 +464,7 @@ theorem messages12_spec {inst : prf.PrfProvider P H K E D}
         obtain ⟨p1, p2⟩ := hr
         simp only [WP.spec_ok]
         refine ⟨⟨hat, hcnt, c, hpend, hcount, fun _ => ⟨by rw [hpend]; exact p1, by omega⟩,
-          hreads, hfr, hcap, hwr1, hpr1, ⟨l, hl, hem⟩, st1, hph1, hrep1⟩, by simp⟩
+          hreads, hfr, hcap, hwr1, hpr1, hwk1, ⟨l, hl, hem⟩, st1, hph1, hrep1⟩, by simp⟩
       | some n =>
       obtain ⟨n1, n2, n4, n3⟩ := hr
       dsimp only
@@ -455,7 +512,7 @@ theorem messages12_spec {inst : prf.PrfProvider P H K E D}
         refine ⟨by rw [hi]; omega, by omega,
           ⟨{ c with session := s', pending := bs (hs.val.drop i.val), sent := c.sent ++ [sent] },
           rfl, by simp; omega, by simp, .message hreads (by rw [hi]; exact hpn) (is_message n3) fresh t2,
-          hfr2, q1, q2, ?_, ⟨l ++ [sent], by simp [hl], .snoc hem fun cc => by
+          hfr2, q1, q2, ?_, wkeys_sent (a := unphased self1) (b := unphased self2) hwk1 t4 (step_sel t2), ⟨l ++ [sent], by simp [hl], .snoc hem fun cc => by
             have := sent_transfer t4 cc
             simpa [outs, unphased, withOuts] using this⟩, st', t1,
           by rw [← hoff]; exact t3⟩, ?_⟩
@@ -479,7 +536,7 @@ theorem messages12_spec {inst : prf.PrfProvider P H K E D}
             exact hpr1 acc f t (by rw [← hss]; exact hs')
         · simp; omega
     · exact ⟨by simp, by simp, c0, by simpa using hp, by simp, by simp, .refl _, rfl, hout, hwr, hpr,
-        ⟨[], by simp, .nil _⟩, st, hph, hrep⟩
+        hwk, ⟨[], by simp, .nil _⟩, st, hph, hrep⟩
   · rintro ⟨self1, n, failed⟩ h
     cases failed with
     | none => simp only [uncurry_apply_pair, WP.spec_ok]; exact h

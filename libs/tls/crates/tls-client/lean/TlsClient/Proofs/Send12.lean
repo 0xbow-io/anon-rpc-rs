@@ -242,6 +242,38 @@ def AlertRecord (I : provider.RecordKey K) (c : tls12.connection.Connection12 P 
       Tls.Spec.Tls12.protectRecord12 a key iv seq (Tls.Spec.Tls12.explicitNonce base seq) .alert
         (bs [level, code]) = some r
 
+/-- The write state of `c'` protects under every key that the write state of `c` protects under,
+at a later sequence number, and is absent where it was. -/
+def KeysKept (I : provider.RecordKey K) (c c' : tls12.connection.Connection12 P H K E D) : Prop :=
+  (∀ a key iv base seq p, c.write = some p → ProtRep12 I a key iv base seq p →
+    ∃ p' seq', c'.write = some p' ∧ ProtRep12 I a key iv base seq' p') ∧
+  (c.write = none → c'.write = none)
+
+/-- `seal` keeps every key that the write state protects under, at some sequence number. -/
+theorem seal12_keeps {inst : provider.Provider P H K E D} {a : RecordAead}
+    {key iv base : ByteArray} {seq : Nat} (hdit : DitHolds)
+    (c : tls12.connection.Connection12 P H K E D) {w : tls12.record.Protection12 K}
+    (h : c.out.val.length ≤ outCap) (hwr : c.write = some w)
+    (hp : ProtRep12 inst.RecordKeyInst a key iv base seq w)
+    (t : record.ContentType) (content : Slice Std.U8) (hc : content.val.length ≤ 2 ^ 14) :
+    tls12.connection.Connection12.seal inst c t content ⦃ x => ∀ a' key' iv' base' seq',
+      ProtRep12 inst.RecordKeyInst a' key' iv' base' seq' w →
+      ∃ w' s', x.2.write = some w' ∧ ProtRep12 inst.RecordKeyInst a' key' iv' base' s' w' ⦄ := by
+  obtain ⟨y, hy, -⟩ := ChecksP.ok_of_spec (seal12_spec hdit c h hwr hp t content hc)
+  rw [hy, WP.spec_ok]
+  intro a' key' iv' base' seq' hb
+  have h2 := seal12_spec hdit c h hwr hb t content hc
+  rw [hy, WP.spec_ok] at h2
+  obtain ⟨-, -, k3⟩ := h2
+  rcases y with ⟨r, c1⟩
+  cases r with
+  | Ok u =>
+    obtain ⟨-, -, -, w', hw', hp'⟩ := k3
+    exact ⟨w', _, hw', hp'⟩
+  | Err e =>
+    obtain ⟨-, ⟨w', s', hw', hp'⟩, -⟩ := k3
+    exact ⟨w', s', hw', hp'⟩
+
 /-- What `send_alert` leaves: the alert record queued, or nothing when it doesn't fit or the
 provider fails; nothing else changes. A caller that doesn't take the output can see the drop:
 about 546 HelloRequests in one `input`, each answered with a 31-octet `no_renegotiation` warning
@@ -249,7 +281,8 @@ under GCM, fill the 16901-octet output, and RFC 5246 section 7.4.1.1 lets the cl
 def AlertQueued (I : provider.RecordKey K) (c c' : tls12.connection.Connection12 P H K E D)
     (level code : Std.U8) : Prop :=
   c'.out.val.length ≤ outCap ∧ c' = { c with out := c'.out, write := c'.write } ∧ WriteRep I c' ∧
-    (c'.out = c.out ∨ ∃ r, AlertRecord I c level code r ∧ bs c'.out.val = bs c.out.val ++ r)
+    (c'.out = c.out ∨ ∃ r, AlertRecord I c level code r ∧ bs c'.out.val = bs c.out.val ++ r) ∧
+    KeysKept I c c'
 
 /-- `send_alert`: section 7.2's alert `[level, code]` in a record of type 21. -/
 theorem send_alert12_spec {inst : provider.Provider P H K E D} (hdit : DitHolds)
@@ -273,7 +306,9 @@ theorem send_alert12_spec {inst : provider.Provider P H K E D} (hdit : DitHolds)
     simp only at q1 q2 q3
     simp only [uncurry_apply_pair, WP.spec_ok]
     have hw1 : c1.write = none := by rw [q2]; exact hwr
-    refine ⟨code, rfl, q1, by rw [q2], ⟨(fun w hw' => by rw [hw1] at hw'; cases hw'), ?_⟩⟩
+    have hkk : KeysKept inst.RecordKeyInst c c1 :=
+      ⟨fun _ _ _ _ _ _ hp _ => (by rw [hwr] at hp; cases hp), fun _ => hw1⟩
+    refine ⟨code, rfl, q1, by rw [q2], (fun w hw' => by rw [hw1] at hw'; cases hw'), ?_, hkk⟩
     cases r with
     | Ok u =>
       refine Or.inr ⟨_, ?_, q3⟩
@@ -283,12 +318,19 @@ theorem send_alert12_spec {inst : provider.Provider P H K E D} (hdit : DitHolds)
   | some w =>
     obtain ⟨a, key, iv, base, seq, hp⟩ := hw w hwr
     simp only [core.option.Option.is_some, hwr, Option.isSome_some, ite_true, lift, bind_ok]
-    apply WP.spec_bind (seal12_spec hdit c h hwr hp .Alert
-      (Array.to_slice (Array.make 2#usize [level, code])) (by rw [hsl]; simp))
-    rintro ⟨r, c1⟩ ⟨q1, q2, q3⟩
-    simp only at q1 q2 q3
+    have hs := seal12_spec hdit c h hwr hp .Alert
+      (Array.to_slice (Array.make 2#usize [level, code])) (by rw [hsl]; simp)
+    have hk := seal12_keeps hdit c h hwr hp .Alert
+      (Array.to_slice (Array.make 2#usize [level, code])) (by rw [hsl]; simp)
+    apply WP.spec_bind (EncodeP.spec_and hs hk)
+    rintro ⟨r, c1⟩ ⟨⟨q1, q2, q3⟩, qk⟩
+    simp only at q1 q2 q3 qk
     simp only [uncurry_apply_pair, WP.spec_ok]
-    refine ⟨code, rfl, q1, q2, ⟨?_, ?_⟩⟩
+    have hkk : KeysKept inst.RecordKeyInst c c1 := by
+      refine ⟨fun a' key' iv' base' seq' p hp1 hp2 => ?_, fun h0 => by rw [hwr] at h0; cases h0⟩
+      rw [hwr] at hp1; cases hp1
+      exact qk a' key' iv' base' seq' hp2
+    refine ⟨code, rfl, q1, q2, ?_, ?_, hkk⟩
     · intro w1 hw1
       cases r with
       | Ok u =>

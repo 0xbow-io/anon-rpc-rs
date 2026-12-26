@@ -55,6 +55,12 @@ def FailInv (cfg : Tls.Spec.ClientConfig Pk) (hD : Tls.Spec.Hello) (seen : List 
         ((∀ fresh, Tls.Spec.clientStep cfg fresh (.waitSh hD) (bs (hs0 ++ r.drop 5)) = .error a) ∨
           MsgAlt cfg (.waitSh hD) (bs (hs0 ++ r.drop 5)) a)) ∨ LocalErr e)
 
+/-- `out` is what is left of the queued octets `q` once the caller has taken some from the
+front. -/
+def Left (out q : alloc.vec.Vec Std.U8) : Prop := ∃ pre, pre ++ bs out.val = bs q.val
+
+theorem left_self (q : alloc.vec.Vec Std.U8) : Left q q := ⟨ByteArray.empty, ByteArray.empty_append⟩
+
 /-- The dual client's phase after the server's octets `seen`, of which the caller has read the
 application data `dlv`. -/
 def PhaseInv (pinst : prf.PrfProvider P H K E D) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
@@ -62,24 +68,26 @@ def PhaseInv (pinst : prf.PrfProvider P H K E D) (Abs : suite.HashAlg → List S
     (auth : Tls.Spec.Authentication Pk) (hV hD : Tls.Spec.Hello) (seen : List Std.U8)
     (dlv : ByteArray) : versions.dual.Phase P H K E D → Prop
   | .Hello hl => HelloCore pinst.providerProviderInst Abs env hl hV hD ∧
-      bs hl.out.val = Tls.Spec.encodeRecord 22 0x0301 (bs hl.first.val) ∧
+      HelloOut hl ∧
       cfg12 = cfg12Of auth env.config.alpn hl.offer_12 hl.first.val ∧ hl.inbox.rx.val = seen ∧
       dlv = ByteArray.empty ∧
       (∃ a, Undecided cfg hV hl.inbox a) ∧ ∃ a, Undecided cfg hD hl.inbox a
   | .Tls13 c => ∃ pre post h2, seen = pre ++ post ∧ Ctx13 cfg hV hD pre h2 ∧
       (pre = [] → ∃ L z, seen = L ++ z ∧ Chose13 cfg hV L) ∧
       ((∃ c', DrivenG true pinst.providerProviderInst Abs env cfg h2 c c' (bs post) dlv) ∨
-        ∃ e, c.phase = .Failed e ∧ ∃ n ≤ post.length, ∃ out0,
-          FailedG true pinst.providerProviderInst cfg h2 (bs (post.take n)) out0 c.io e)
+        ∃ e, c.phase = .Failed e ∧ ∃ n ≤ post.length, ∃ out0 io,
+          FailedG true pinst.providerProviderInst cfg h2 (bs (post.take n)) out0 io e ∧
+          Left c.io.out io.out)
   | .Tls12 c => ∃ L z W hs0 r, seen = L ++ z ∧ L = W ++ r ∧ Plain W hs0 ∧
       Tls.Spec.IsPartial (bs hs0) ∧ WholeRec r ∧
-      (∀ y : List Std.U8, Tls.Spec.Dual.chooses12 (bs (L ++ y)) = true) ∧ ∃ o0 : Outs K,
-      ((∃ c', Driven12 pinst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg12 o0 [] c c'
+      (∀ y : List Std.U8, Tls.Spec.Dual.chooses12 (bs (L ++ y)) = true) ∧
+      ∃ (o0 : Outs K) (l0 : List Tls.Spec.Tls12.Sent12),
+      ((∃ c', Driven12 pinst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg12 o0 l0 c c'
           (bs seen) dlv) ∨
         ∃ e, c.phase = .Failed e ∧ ∃ n ≤ seen.length, ∃ x1 : tls12.connection.Connection12 P H K E D,
-          Failing12 pinst.providerProviderInst.RecordKeyInst cfg12 [] o0.1.val.length
+          Failing12 pinst.providerProviderInst.RecordKeyInst cfg12 l0 o0.1.val.length
             (bs (seen.take n)) x1 e)
-  | .Failed e out => FailInv cfg hD seen e ∧ ∃ before, FailOut e before out
+  | .Failed e out => FailInv cfg hD seen e ∧ ∃ before out', FailOut e before out' ∧ Left out out'
   | .Closed _ => False
 
 theorem retry_first {l : List Std.U8} (h4 : 4 ≤ l.length) (hd : decideOf (bs l) = .Retry) :
@@ -89,13 +97,9 @@ theorem retry_first {l : List Std.U8} (h4 : 4 ≤ l.length) (hd : decideOf (bs l
   split_ifs at hd with h0
   · exact h0
 
-theorem hl_cap {hl : versions.dual.Hello P H K E D}
-    (hout : bs hl.out.val = Tls.Spec.encodeRecord 22 0x0301 (bs hl.first.val))
-    (hs : hl.first.val.length ≤ 2 ^ 14) : hl.out.val.length ≤ outCap := by
-  have := congrArg ByteArray.size hout
-  rw [bs_size, enc_size, bs_size] at this
-  unfold outCap
-  omega
+theorem hl_cap {hl : versions.dual.Hello P H K E D} (hout : HelloOut hl)
+    (hs : hl.first.val.length ≤ 2 ^ 14) : hl.out.val.length ≤ outCap :=
+  hello_cap hout hs
 
 theorem core_inbox {inst : provider.Provider P H K E D} {Abs : suite.HashAlg → List Std.U8 → H → Prop}
     {env : handshake.Env P V} {hl : versions.dual.Hello P H K E D} {hV hD : Tls.Spec.Hello}
@@ -145,7 +149,7 @@ theorem advance_spec {pinst : prf.PrfProvider P H K E D} {vinst : verify.Authent
     apply WP.spec_bind (fail_d_spec pinst.providerProviderInst hl.out hcap e)
     rintro ph ⟨out', rfl, hf⟩
     simp only [WP.spec_ok]
-    refine ⟨hu, ?_, Or.inl hwD, _, hf⟩
+    refine ⟨hu, ?_, Or.inl hwD, _, _, hf, left_self _⟩
     rintro ⟨_, h⟩
     cases h
   | Decide v =>
@@ -207,7 +211,7 @@ theorem advance_spec {pinst : prf.PrfProvider P H K E D} {vinst : verify.Authent
         dsimp only at hwhy'
         rw [hhs] at hwhy'
         exact ⟨Or.inr ⟨WD, hsD, rD, seq, hrwD, hpD, hrunW, hr, ht, hl, by rw [← hhs]; exact hW,
-          by rw [← hhs]; exact hhrr, hwhy'⟩, _, hfo⟩
+          by rw [← hhs]; exact hhrr, hwhy'⟩, _, _, hfo, left_self _⟩
       all_goals exact hph.elim
     | Tls13 =>
       apply WP.spec_bind (decide13_spec (vinst := vinst) law (hl := { hl with inbox := i }) hc' hout
@@ -225,7 +229,7 @@ theorem advance_spec {pinst : prf.PrfProvider P H K E D} {vinst : verify.Authent
         · exact Or.inr ⟨W, hs0, r, i, rfl, hp, hpre, hf⟩
       · rcases hc1 with ⟨hd, -⟩ | ⟨e, he, n, hn, hf⟩
         · exact Or.inl hd
-        · exact Or.inr ⟨e, he, n, hn, _, hf⟩
+        · exact Or.inr ⟨e, he, n, hn, _, _, hf, left_self _⟩
     | Tls12 =>
       have key : ∀ v, DecideWhy W hs0 r i v → v = .Tls12 → WholeRec r ∧
           ∀ y : List Std.U8, Tls.Spec.Dual.chooses12 (bs (W ++ r ++ y)) = true := by
@@ -251,7 +255,7 @@ theorem advance_spec {pinst : prf.PrfProvider P H K E D} {vinst : verify.Authent
         cases h
       rw [hseen]
       refine ⟨W ++ r, [], W, hs0, r, by rw [hrw, List.append_nil], rfl, hp, hpre.1, hr, hfix,
-        (hl.out, none, none), ?_⟩
+        (hl.out, none, none), [], ?_⟩
       rcases hc1 with ⟨c', hd⟩ | ⟨e, he, n, x1, hn, hf, -, -⟩
       · exact Or.inl ⟨c', hd⟩
       · exact Or.inr ⟨e, he, n, hn, x1, hf⟩
@@ -351,7 +355,7 @@ theorem in13_spec (law : Laws pinst.providerProviderInst vinst Abs env cfg)
         fun h0 => ?_, Or.inr ⟨e, k1, (post ++ data.val.take n).length, le_rfl, bs c.io.out.val, ?_⟩⟩
       · obtain ⟨L, z, hL, hc⟩ := hcho h0
         exact ⟨L, z ++ data.val.take n, by rw [hL, List.append_assoc], hc⟩
-      · rw [List.take_length, bs_append]; exact k2
+      · rw [List.take_length, bs_append]; exact ⟨_, k2, left_self _⟩
   · unfold connection.Connection.input connection.Connection.live
     rw [he]
     simp only [bind_ok, branch_err, residual_err, WP.spec_ok]
@@ -366,7 +370,7 @@ theorem in12_spec (law12 : Laws12 pinst vinst env Abs cfg12 rel)
     (hi : PhaseInv pinst Abs env cfg cfg12 auth hV hD seen dlv (.Tls12 c)) (data : Slice Std.U8) :
     tls12.connection.Connection12.input pinst vinst c env data ⦃ y =>
       MoreOut pinst Abs env cfg cfg12 auth hV hD seen dlv data.val y.1 (.Tls12 y.2) ⦄ := by
-  obtain ⟨L, z, W, hs0, r, hseen, hL, hp, hpart, hr, hfix, o0, hd | ⟨e, he, n, hn, x1, hf⟩⟩ := hi
+  obtain ⟨L, z, W, hs0, r, hseen, hL, hp, hpart, hr, hfix, o0, l0, hd | ⟨e, he, n, hn, x1, hf⟩⟩ := hi
   · obtain ⟨c', hd⟩ := hd
     apply WP.spec_mono (input12_spec law12 c hd data)
     rintro ⟨r1, c1⟩ hy
@@ -374,19 +378,19 @@ theorem in12_spec (law12 : Laws12 pinst vinst env Abs cfg12 rel)
     | Ok n =>
       obtain ⟨k1, k2, c2, k3⟩ := hy
       refine ⟨fun e he => ?_, k1, k2, L, z ++ data.val.take n.val, W, hs0, r, by rw [hseen, List.append_assoc], hL, hp,
-        hpart, hr, hfix, o0, Or.inl ⟨c2, by rw [bs_append]; exact k3⟩⟩
+        hpart, hr, hfix, o0, l0, Or.inl ⟨c2, by rw [bs_append]; exact k3⟩⟩
       obtain ⟨st, hl, -⟩ := k3.between.live
       change c1.phase = _ at he
       rw [hl] at he; cases he
     | Err e =>
       obtain ⟨k1, n, x1, hn, k2, -, -⟩ := hy
       refine ⟨k1, n, hn, L, z ++ data.val.take n, W, hs0, r, by rw [hseen, List.append_assoc], hL,
-        hp, hpart, hr, hfix, o0, Or.inr ⟨e, k1, (seen ++ data.val.take n).length, le_rfl, x1, ?_⟩⟩
+        hp, hpart, hr, hfix, o0, l0, Or.inr ⟨e, k1, (seen ++ data.val.take n).length, le_rfl, x1, ?_⟩⟩
       rw [List.take_length, bs_append]; exact k2
   · unfold tls12.connection.Connection12.input tls12.connection.Connection12.live
     rw [he]
     simp only [bind_ok, branch_err, residual_err, WP.spec_ok]
-    exact ⟨he, 0, by omega, L, z, W, hs0, r, by rw [hseen]; simp, hL, hp, hpart, hr, hfix, o0,
+    exact ⟨he, 0, by omega, L, z, W, hs0, r, by rw [hseen]; simp, hL, hp, hpart, hr, hfix, o0, l0,
       Or.inr ⟨e, he, n, by simpa using hn, x1, by simpa using hf⟩⟩
 
 end Phases
@@ -624,7 +628,7 @@ theorem core_step_spec {pinst : prf.PrfProvider P H K E D} {vinst : verify.Authe
             exact ⟨k1, used.val + n, by omega, hmk _ _ k3⟩
         | Closed =>
           exfalso
-          obtain ⟨L, z, W, hs0, r, -, -, -, -, -, -, o0, ⟨c', hd⟩ | ⟨e, he, -⟩⟩ := hpi
+          obtain ⟨L, z, W, hs0, r, -, -, -, -, -, -, o0, l0, ⟨c', hd⟩ | ⟨e, he, -⟩⟩ := hpi
           · obtain ⟨st, hl, -⟩ := hd.between.live
             rw [hcp] at hl; cases hl
           · rw [hcp] at he; cases he

@@ -54,6 +54,10 @@ import TlsClient.Proofs.DualFix
 import TlsClient.Proofs.DualCore
 import TlsClient.Proofs.DualClient
 import TlsClient.Proofs.DualMeaning
+import TlsClient.Proofs.Authentic12
+import TlsClient.Proofs.Public12
+import TlsClient.Proofs.DualPublic
+import TlsClient.Proofs.DualHeld
 import TlsClient.Wasm32.Proofs.Carried
 import TlsClient.X86.Proofs.Carried
 import TlsClient.Armv7.Proofs.Carried
@@ -285,6 +289,56 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.DualP.inv_accepted
 #print axioms TlsClient.DualP.inv_refused
 #print axioms TlsClient.DualP.input_collect
+#print axioms TlsClient.DualP.refused_chooses13
+#print axioms TlsClient.DualP.failwhy_refused
+#print axioms TlsClient.Send12P.seal12_keeps
+#print axioms TlsClient.Msgs12P.step_sel
+#print axioms TlsClient.Msgs12P.wkeys_sent
+#print axioms TlsClient.DualP.hello_cap
+#print axioms TlsClient.DualP.left_self
+#print axioms TlsClient.Auth12P.pure_inv
+#print axioms TlsClient.Auth12P.step_checked12
+#print axioms TlsClient.Auth12P.reads_checked12
+#print axioms TlsClient.Auth12P.receives_checked12
+#print axioms TlsClient.Auth12P.run_checked12
+#print axioms TlsClient.Auth12P.run_authentic12
+#print axioms TlsClient.Auth12P.run_received12
+#print axioms TlsClient.Drv12P.Driven12.reframe
+#print axioms TlsClient.Drv12P.read12_spec
+#print axioms TlsClient.Drv12P.consume12_spec
+#print axioms TlsClient.Drv12P.release12_spec
+#print axioms TlsClient.Drv12P.write12_spec
+#print axioms TlsClient.DualP.drop_ok
+#print axioms TlsClient.DualP.left_drop
+#print axioms TlsClient.DualP.hello_drop
+#print axioms TlsClient.DualP.core_out
+#print axioms TlsClient.DualP.read13_frame
+#print axioms TlsClient.DualP.read12_frame
+#print axioms TlsClient.DualP.spec_at
+#print axioms TlsClient.DualP.write13_failed
+#print axioms TlsClient.DualP.write12_failed
+#print axioms TlsClient.DualP.core_read_inv
+#print axioms TlsClient.DualP.core_write_inv
+#print axioms TlsClient.DualP.core_consume_inv
+#print axioms TlsClient.DualP.core_release_eq
+#print axioms TlsClient.DualP.step_failed
+#print axioms TlsClient.DualP.read_keeps_failed
+#print axioms TlsClient.DualP.consume_keeps_failed
+#print axioms TlsClient.DualP.write_failed_core
+#print axioms TlsClient.DualP.error_dual
+#print axioms TlsClient.DualP.output_dual
+#print axioms TlsClient.DualP.write_dual
+#print axioms TlsClient.DualP.read_dual
+#print axioms TlsClient.DualP.consume_dual
+#print axioms TlsClient.DualP.release_dual
+#print axioms TlsClient.DualP.failure_of
+#print axioms TlsClient.DualP.failure_none
+#print axioms TlsClient.DualP.failure_some
+#print axioms TlsClient.DualP.held_inv
+#print axioms TlsClient.DualP.dual_held
+#print axioms TlsClient.DualP.view_authentic
+#print axioms TlsClient.DualP.connected_phase
+#print axioms TlsClient.DualP.dual_connected
 #print axioms TlsClient.PrfP.prf_spec
 #print axioms TlsClient.PrfP.default_law
 #print axioms TlsClient.PrfP.extended_master_secret_spec

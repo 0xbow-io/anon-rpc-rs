@@ -68,6 +68,56 @@ theorem ends13 {cfg : Tls.Spec.ClientConfig Pk} {hD : Tls.Spec.Hello}
     (hr : Tls.Spec.Ends cfg hD b d) : Tls.Spec.Dual.Ends cfg hD cfg12 b d := by
   unfold Tls.Spec.Dual.Ends; rw [hch]; exact hr
 
+/-- The octets that the inbox refuses choose no TLS 1.2: a `change_cipher_spec` or an alert record
+after records whose handshake octets hold no whole message leaves no first message, and a
+HelloRetryRequest first chooses TLS 1.3. -/
+theorem refused_chooses13 {b : List Std.U8} (hw : RefusedRec b) :
+    Tls.Spec.Dual.chooses12 (bs b) = false := by
+  obtain ⟨W, hs0, r, rfl, hp, hpart, hr, hl, ht⟩ := hw
+  rcases ht with ht | ht | ⟨ht, k, hk4, hk, hwk, hd⟩
+  · have hp' := Plain.snoc hp hr (Or.inr (Or.inl ht)) hl
+    rw [if_neg (by omega), List.append_nil] at hp'
+    exact none_chooses (plain_none hp' hpart)
+  · have hp' := Plain.snoc hp hr (Or.inr (Or.inr ht)) hl
+    rw [if_neg (by omega), List.append_nil] at hp'
+    exact none_chooses (plain_none hp' hpart)
+  · have hfm := first_message_at (msg := []) hp hr ht hl hk hwk []
+    rw [List.append_nil] at hfm
+    exact Tls.Spec.Dual.retry_chooses13 hfm
+      ((decide_retry _ (by rw [List.length_take]; omega)).mp hd)
+
+/-- The inbox's own bounds before the choice, each with its condition and alert:
+- EmptyRecordsBound (5): an empty handshake record after 32 in a row, `unexpected_message`;
+- HandshakeMessageBound (7): a handshake message whose length is over 65535,
+  `unexpected_message`;
+- HelloInputBound (15): more than 66580 octets before the first message is whole,
+  `unexpected_message`. -/
+inductive HelloBound (cfg : Tls.Spec.ClientConfig Pk) (hD : Tls.Spec.Hello) (seen : List Std.U8) :
+    error.Error → Prop where
+  | empty {W r : List Std.U8} (hb : seen = W ++ r) (hW : EmptyTail W 32) (hr : WholeRec r)
+      (ht : recType r = 22) (hf : r.drop 5 = []) :
+      HelloBound cfg hD seen (.Bound .UnexpectedMessage .EmptyRecords)
+  | header {W hs0 r : List Std.U8} (hb : seen = W ++ r) (hp : Pre cfg hD W hs0)
+      (hl : Msgs12P.HeaderTooLong (bs (hs0 ++ r.drop 5))) :
+      HelloBound cfg hD seen (.Bound .UnexpectedMessage .HandshakeMessage)
+  | input (hb : 66580 < seen.length) :
+      HelloBound cfg hD seen (.Bound .UnexpectedMessage .HandshakeMessage)
+
+/-- The inbox's refusal is the dual specification's, or one of its own bounds. -/
+theorem failwhy_refused {cfg : Tls.Spec.ClientConfig Pk} {hD : Tls.Spec.Hello}
+    {cfg12 : Tls.Spec.Tls12.Config12 Pk} {seen : List Std.U8} {e : error.Error}
+    (hf : FailWhy cfg hD seen e) : RefusedAt cfg hD cfg12 seen e ∨ HelloBound cfg hD seen e := by
+  cases hf with
+  | rejects he hr hw =>
+    exact Or.inl ⟨bs seen, ByteArray.empty, by rw [ByteArray.append_empty],
+      Or.inl ⟨_, he, rejects13 (refused_chooses13 hw) hr⟩⟩
+  | ends hc he hw =>
+    exact Or.inl ⟨bs seen, ByteArray.empty, by rw [ByteArray.append_empty],
+      Or.inr ⟨_, _, rfl, hc, ends13 (refused_chooses13 hw) he⟩⟩
+  | emptyBound hb hW hr ht hf => exact Or.inr (.empty hb hW hr ht hf)
+  | headerBound hb hp hl => exact Or.inr (.header hb hp hl)
+  | inputBound hb => exact Or.inr (.input hb)
+
 section Hrr
 
 open Tls.Spec
@@ -90,17 +140,19 @@ theorem hrr_rejects {cfg : ClientConfig Pk} {h : Hello} {W hs0 r : List Std.U8} 
 
 end Hrr
 
-/-- A phase that failed before a version's client ran: the inbox's refusal (`FailWhy`), the dual
+/-- A phase that failed before a version's client ran: the inbox's bounds (`HelloBound`), the dual
 specification's refusal of a HelloRetryRequest, alternatives 12 and 13 in one, or an error of the
 client's own. -/
 theorem failed_refused {cfg : Tls.Spec.ClientConfig Pk} {hD : Tls.Spec.Hello}
     {cfg12 : Tls.Spec.Tls12.Config12 Pk} {seen : List Std.U8} {e : error.Error}
     (hf : FailInv cfg hD seen e) :
-    FailWhy cfg hD seen e ∨ RefusedAt cfg hD cfg12 seen e ∨
+    HelloBound cfg hD seen e ∨ RefusedAt cfg hD cfg12 seen e ∨
       (∃ a, errAlert e = some a ∧ ∃ W hs0 r, seen = W ++ r ∧
         MsgAlt cfg (.waitSh hD) (bs (hs0 ++ r.drop 5)) a) ∨ LocalErr e := by
   rcases hf with hw | ⟨W, hs0, r, seq, hseen, hp, hrun, hr, ht, hl, hw, hhrr, hk⟩
-  · exact Or.inl hw
+  · rcases failwhy_refused (cfg12 := cfg12) hw with h | h
+    · exact Or.inr (Or.inl h)
+    · exact Or.inl h
   rcases hk with ⟨a, ha, hst | halt⟩ | hloc
   · right; left
     obtain ⟨s, hrj⟩ := hrr_rejects hrun hr ht hl hw hst
@@ -260,7 +312,7 @@ theorem tls12_runs {x : versions.dual.Core P V H K E D} {seen : List Std.U8} {dl
     ∃ st, ViewAt pinst Abs cfg cfg12 hV hD x seen dlv (.inr st) := by
   obtain ⟨-, sn, hsn, -, -, hpi⟩ := hx
   rw [hph] at hpi
-  obtain ⟨L, z, W, hs0, r, hseen, hL, hp, hpart, hr, hfix, o0, ⟨c', hd⟩ | ⟨e, he, -⟩⟩ := hpi
+  obtain ⟨L, z, W, hs0, r, hseen, hL, hp, hpart, hr, hfix, o0, l0, ⟨c', hd⟩ | ⟨e, he, -⟩⟩ := hpi
   swap
   · exact absurd he (hlive e)
   -- the run, and what follows it: nothing, or a partial record
@@ -276,7 +328,7 @@ theorem tls12_runs {x : versions.dual.Core P V H K E D} {seen : List Std.U8} {dl
     · exact ⟨bs seen, [], hcnt.run, by simp, Or.inl rfl, Or.inr rfl⟩
   have hl := congrArg ofBA hby
   rw [ofBA_bs, ofBA_append, ofBA_bs, hseen] at hl
-  refine ⟨c', c, sn, o0, [], b, hph, hsn, hd, htl, ?_, hrun⟩
+  refine ⟨c', c, sn, o0, l0, b, hph, hsn, hd, htl, ?_, hrun⟩
   rcases List.append_eq_append_iff.mp hl with ⟨a', hb, -⟩ | ⟨c2, hL2, hly⟩
   · rw [← bs_ofBA b, hb]; exact hfix a'
   · by_cases hc0 : c2 = []
@@ -309,11 +361,11 @@ theorem tls13_refused {x : versions.dual.Core P V H K E D} {seen : List Std.U8} 
     (he : c.phase = .Failed e) :
     RefusedAt cfg hD cfg12 seen e ∨ AltAt cfg hD seen e ∨ Own e ∨
       ∃ L z W hs0 r ix, seen = L ++ z ∧ L = W ++ r ∧ Plain W hs0 ∧ Pre cfg hV W hs0 ∧
-        AltWhy13 W hs0 r ix ∧ ∃ n out0,
-          FailedG true pinst.providerProviderInst cfg hV (bs (seen.take n)) out0 c.io e := by
+        AltWhy13 W hs0 r ix ∧ ∃ n out0 io,
+          FailedG true pinst.providerProviderInst cfg hV (bs (seen.take n)) out0 io e := by
   obtain ⟨hsim, sn, -, -, -, hpi⟩ := hx
   rw [hph] at hpi
-  obtain ⟨pre, post, h2, hseen, hctx, hcho, ⟨c', hd⟩ | ⟨e', he', n, hn, out0, hf⟩⟩ := hpi
+  obtain ⟨pre, post, h2, hseen, hctx, hcho, ⟨c', hd⟩ | ⟨e', he', n, hn, out0, io, hf, -⟩⟩ := hpi
   · obtain ⟨st, ws, hl, -⟩ := hd.between.live
     rw [hl] at he; cases he
   rw [he] at he'
@@ -328,7 +380,7 @@ theorem tls13_refused {x : versions.dual.Core P V H K E D} {seen : List Std.U8} 
     obtain ⟨L, z, hL, hc⟩ := hcho rfl
     rcases hc with hfx | ⟨W, hs0, r, ix, hW, hp, hpre, halt⟩
     swap
-    · exact Or.inr (Or.inr (Or.inr ⟨L, z, W, hs0, r, ix, hL, hW, hp, hpre, halt, n, out0, hf⟩))
+    · exact Or.inr (Or.inr (Or.inr ⟨L, z, W, hs0, r, ix, hL, hW, hp, hpre, halt, n, out0, io, hf⟩))
     have hpre' : bs (L ++ z) = bs (seen.take n) ++ bs (seen.drop n) := by rw [← hL]; exact hsplit
     obtain ⟨hne, hch⟩ := hfx.prefix hpre'
     rcases hk with ⟨a, s, ws, o, ha, hrj, -⟩ | ⟨d, code, hed, hcode, hends⟩ | hown
@@ -370,14 +422,14 @@ theorem tls12_refused {x : versions.dual.Core P V H K E D} {seen : List Std.U8} 
     {c : tls12.connection.Connection12 P H K E D} (hph : x.phase = .Tls12 c) {e : error.Error}
     (he : c.phase = .Failed e) :
     RefusedAt cfg hD cfg12 seen e ∨
-      (∃ n w0 full, n ≤ seen.length ∧ Alt12 cfg12 [] w0 (bs (seen.take n)) e full) ∨
+      (∃ n l0 w0 full, n ≤ seen.length ∧ Alt12 cfg12 l0 w0 (bs (seen.take n)) e full) ∨
       ∃ L z n, seen = L ++ z ∧ n < L.length ∧
         (∀ y : List Std.U8, Tls.Spec.Dual.chooses12 (bs (L ++ y)) = true) ∧
-        ∃ x1 : tls12.connection.Connection12 P H K E D, ∃ w0,
-          Failing12 pinst.providerProviderInst.RecordKeyInst cfg12 [] w0 (bs (seen.take n)) x1 e := by
+        ∃ x1 : tls12.connection.Connection12 P H K E D, ∃ l0 w0,
+          Failing12 pinst.providerProviderInst.RecordKeyInst cfg12 l0 w0 (bs (seen.take n)) x1 e := by
   obtain ⟨-, sn, -, -, -, hpi⟩ := hx
   rw [hph] at hpi
-  obtain ⟨L, z, W, hs0, r, hseen, hL, hp, hpart, hr, hfix, o0, ⟨c', hd⟩ | ⟨e', he', n, hn, x1, hf⟩⟩ := hpi
+  obtain ⟨L, z, W, hs0, r, hseen, hL, hp, hpart, hr, hfix, o0, l0, ⟨c', hd⟩ | ⟨e', he', n, hn, x1, hf⟩⟩ := hpi
   · obtain ⟨st, hl, -⟩ := hd.between.live
     rw [hl] at he; cases he
   rw [he] at he'
@@ -395,8 +447,8 @@ theorem tls12_refused {x : versions.dual.Core P V H K E D} {seen : List Std.U8} 
         unfold Tls.Spec.Dual.Rejects; rw [hch]; exact ⟨s, hrj⟩⟩⟩
     · exact Or.inl ⟨_, _, hsplit, Or.inr ⟨d, code, hed, hcode, by
         unfold Tls.Spec.Dual.Ends; rw [hch]; exact hends⟩⟩
-    · exact Or.inr (Or.inl ⟨n, _, full, hn, halt⟩)
-  · exact Or.inr (Or.inr ⟨L, z, n, hseen, by omega, hfix, x1, _, hf⟩)
+    · exact Or.inr (Or.inl ⟨n, l0, _, full, hn, halt⟩)
+  · exact Or.inr (Or.inr ⟨L, z, n, hseen, by omega, hfix, x1, l0, _, hf⟩)
 
 end
 
@@ -407,12 +459,12 @@ def Refused (I : provider.RecordKey K) (inst : provider.Provider P H K E D)
     (seen : List Std.U8) (e : error.Error) : Prop :=
   RefusedAt cfg hD cfg12 seen e ∨ AltAt cfg hD seen e ∨ Own e ∨
     (Alt13 cfg hV seen ∧ ∃ n out0 io, FailedG true inst cfg hV (bs (seen.take n)) out0 io e) ∨
-    (∃ n w0 full, n ≤ seen.length ∧ Alt12 cfg12 [] w0 (bs (seen.take n)) e full) ∨
+    (∃ n l0 w0 full, n ≤ seen.length ∧ Alt12 cfg12 l0 w0 (bs (seen.take n)) e full) ∨
     (∃ L z n, seen = L ++ z ∧ n < L.length ∧
       (∀ y : List Std.U8, Tls.Spec.Dual.chooses12 (bs (L ++ y)) = true) ∧
-      ∃ x1 : tls12.connection.Connection12 P H K E D, ∃ w0,
-        Failing12 I cfg12 [] w0 (bs (seen.take n)) x1 e) ∨
-    FailWhy cfg hD seen e ∨
+      ∃ x1 : tls12.connection.Connection12 P H K E D, ∃ l0 w0,
+        Failing12 I cfg12 l0 w0 (bs (seen.take n)) x1 e) ∨
+    HelloBound cfg hD seen e ∨
     (∃ a, errAlert e = some a ∧ ∃ W hs0 r, seen = W ++ r ∧
       MsgAlt cfg (.waitSh hD) (bs (hs0 ++ r.drop 5)) a)
 
@@ -452,11 +504,11 @@ theorem inv_refused {x : versions.dual.Core P V H K E D} {seen : List Std.U8} {d
   | Closed _ => rw [hph] at hf; exact hf.elim
   | Tls13 c =>
     rw [hph] at hf
-    rcases tls13_refused hx hph hf with h | h | h | ⟨L, z, W, hs0, r, ix, k1, k2, k3, k4, k5, n, o, k6⟩
+    rcases tls13_refused hx hph hf with h | h | h | ⟨L, z, W, hs0, r, ix, k1, k2, k3, k4, k5, n, o, io, k6⟩
     · exact Or.inl h
     · exact Or.inr (Or.inl h)
     · exact Or.inr (Or.inr (Or.inl h))
-    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨⟨L, z, W, hs0, r, ix, k1, k2, k3, k4, k5⟩, n, o, _, k6⟩)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨⟨L, z, W, hs0, r, ix, k1, k2, k3, k4, k5⟩, n, o, io, k6⟩)))
   | Tls12 c =>
     rw [hph] at hf
     rcases tls12_refused hx hph hf with h | h | h
