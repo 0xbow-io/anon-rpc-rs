@@ -168,6 +168,7 @@ import AnonRpcTor.Proofs.OnionMiddle
 import AnonRpcTor.Proofs.DirLifetime
 import AnonRpcTor.Proofs.FastStart
 import AnonRpcTor.Proofs.DirDocuments
+import AnonRpcTor.Proofs.DirMicrodescKeys
 
 open Lean Elab Command
 
@@ -2617,3 +2618,45 @@ elab "#audit_axioms" : command => do
 #print axioms AnonRpcTor.Wasm32.Proofs.Dir.microdesc_parse_document
 #print axioms AnonRpcTor.Wasm32.Proofs.Dir.verified_cert_spec
 #print axioms AnonRpcTor.Wasm32.Proofs.Dir.verified_keys
+#print axioms AnonRpcTor.Proofs.Dir.md_lit_ed
+#print axioms AnonRpcTor.Proofs.Dir.md_lit_intro
+#print axioms AnonRpcTor.Proofs.Dir.md_lit_label
+#print axioms AnonRpcTor.Proofs.Dir.str_ne_ok
+#print axioms AnonRpcTor.Proofs.Dir.fields_item_mdkeys
+#print axioms AnonRpcTor.Proofs.Dir.md_section_keys
+#print axioms AnonRpcTor.X86.Proofs.Dir.md_lit_intro
+#print axioms AnonRpcTor.X86.Proofs.Dir.md_lit_label
+#print axioms AnonRpcTor.X86.Proofs.Dir.str_ne_ok
+#print axioms AnonRpcTor.X86.Proofs.Dir.fields_item_mdkeys
+#print axioms AnonRpcTor.X86.Proofs.Dir.md_section_keys
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.md_lit_intro
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.md_lit_label
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.str_ne_ok
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.fields_item_mdkeys
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.md_section_keys
+#print axioms AnonRpcTor.I686.Proofs.Dir.md_lit_intro
+#print axioms AnonRpcTor.I686.Proofs.Dir.md_lit_label
+#print axioms AnonRpcTor.I686.Proofs.Dir.str_ne_ok
+#print axioms AnonRpcTor.I686.Proofs.Dir.fields_item_mdkeys
+#print axioms AnonRpcTor.I686.Proofs.Dir.md_section_keys
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.md_lit_intro
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.md_lit_label
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.str_ne_ok
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.fields_item_mdkeys
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.md_section_keys
+#print axioms AnonRpcTor.Proofs.Dir.ascii_m
+#print axioms AnonRpcTor.Proofs.Dir.router_item_md_other
+#print axioms AnonRpcTor.Proofs.Dir.router_item_md_line
+#print axioms AnonRpcTor.X86.Proofs.Dir.router_item_md_other
+#print axioms AnonRpcTor.X86.Proofs.Dir.router_item_md_line
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.router_item_md_other
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.router_item_md_line
+#print axioms AnonRpcTor.I686.Proofs.Dir.router_item_md_other
+#print axioms AnonRpcTor.I686.Proofs.Dir.router_item_md_line
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.router_item_md_other
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.router_item_md_line
+#print axioms AnonRpcTor.Proofs.Dir.object_bytes_len
+#print axioms AnonRpcTor.X86.Proofs.Dir.object_bytes_len
+#print axioms AnonRpcTor.Armv7.Proofs.Dir.object_bytes_len
+#print axioms AnonRpcTor.I686.Proofs.Dir.object_bytes_len
+#print axioms AnonRpcTor.Wasm32.Proofs.Dir.object_bytes_len

@@ -165,7 +165,7 @@ theorem router_status_addresses (lexer : dir.lex.Lexer) (scan : dir.consensus.Ro
     rs.addresses.val.length ≤ addressesMax ∧ ∀ x ∈ rs.addresses.val, ∃ i : dir.lex.Item,
       StrIn i.line lexer.text ∧ nats i.keyword.val = ascii "a" ∧
       ∃ w, (nextArg (nats i.args.val)).1 = some w ∧ ∃ s, SockText w s ∧ x = sockOf s := by
-  obtain ⟨l1, l2, s0, s1, hl1, -, -, -, -, -, ha0, hsec, -, -, -, -, ha1⟩ :=
+  obtain ⟨l1, l2, s0, s1, hl1, -, -, -, -, -, ha0, hsec, -, -, -, -, ha1, -⟩ :=
     router_status_section lexer scan rs l sc h
   have hP := (okSpec_of_eq (section_kas _ (AddrFrom lexer.text) l1
     (fun s i hs hin hk => router_item_addresses_from lexer.text ha s i hs (hl1 ▸ hin) hk) s0

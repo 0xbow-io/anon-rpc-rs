@@ -595,11 +595,16 @@ theorem authcert_parse_verify_correct (T : Str) (c : dir.authcert.AuthCert) (now
     ∃ ids, dir.authority.v3idents = ok ids ∧ c.fingerprint ∈ ids.val ∧ v.cert = c ∧
     (∃ der, dir.der.RsaPublicKey.impl.der c.identity_key = ok der ∧
       octs c.fingerprint.val = Sha1.Spec.Bytes.sha1 (octs der.val)) ∧
-    (∃ sg : Slice Std.U8, ∃ m, dir.der.RsaPublicKey.modulus c.signing_key = ok m ∧
+    (∃ len s1, dir.args.object_bytes c.crosscert (Array.to_slice (Array.repeat 512#usize 0#u8)) =
+        ok (some len, s1) ∧ ∃ sg : Slice Std.U8, sg.val = s1.val.take len.val ∧
+      ∃ m, dir.der.RsaPublicKey.modulus c.signing_key = ok m ∧
       Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed
         (RsaVerify.octKey m (Array.to_slice dir.der.EXPONENT))
         (RsaVerify.oct c.fingerprint.val) (RsaVerify.oct sg.val) = .ok ()) ∧
-    (∃ sg : Slice Std.U8, ∃ m, dir.der.RsaPublicKey.modulus c.identity_key = ok m ∧
+    (∃ len s1, dir.args.object_bytes c.certification
+        (Array.to_slice (Array.repeat 512#usize 0#u8)) = ok (some len, s1) ∧
+      ∃ sg : Slice Std.U8, sg.val = s1.val.take len.val ∧
+      ∃ m, dir.der.RsaPublicKey.modulus c.identity_key = ok m ∧
       Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed
         (RsaVerify.octKey m (Array.to_slice dir.der.EXPONENT))
         (RsaVerify.oct c.signed_digest.val) (RsaVerify.oct sg.val) = .ok ()) ∧

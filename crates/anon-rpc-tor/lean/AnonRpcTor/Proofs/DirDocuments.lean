@@ -468,19 +468,16 @@ theorem authcert_document_signed (text : Str) (ha : asciiBounded (nats (sv text)
   have := okSpec_of_eq (parse_document_signed_from ds.lexer hI (by rw [ht]; exact ha)) hpd c rfl
   rwa [ht] at this
 
-/-- A microdescriptor the iterator yields has the keys `parse_document_keys` states and the
-policies and family ids `parse_document_fields` states. -/
+/-- A microdescriptor the iterator yields is `parse_document` from the iterator's lexer, with
+the keys `MdKeysOf` states. -/
 theorem microdesc_document_ok (ds ds' : dir.lex.Documents dir.microdesc.Microdesc)
     (doc : dir.lex.Document dir.microdesc.Microdesc) (md : dir.microdesc.Microdesc)
+    (ha : asciiBounded (nats ds.lexer.text.val))
     (h : dir.lex.take_document dir.microdesc.Microdesc.Insts.Anon_rpc_torDirLexNetdoc ds =
       ok (some doc, ds')) (hp : doc.parsed = .Ok md) :
-    ∃ l', dir.microdesc.parse_document ds.lexer = ok (.Ok md, l') ∧
-    ((∃ t, dir.args.b64_fixed 32#usize t = ok (some md.ntor_onion_key) ∧
-      _root_.ct_base64.EncodesEither md.ntor_onion_key.val t.val) ∧
-    (∃ t, dir.args.b64_fixed 32#usize t = ok (some md.ed25519_id) ∧
-      _root_.ct_base64.EncodesEither md.ed25519_id.val t.val)) := by
+    ∃ l', dir.microdesc.parse_document ds.lexer = ok (.Ok md, l') ∧ MdKeysOf ds.lexer md := by
   obtain ⟨-, l', hpd, -⟩ := AnonRpcTor.Proofs.DirLifetime.take_document_ok _ _ _ _ _ h hp
-  exact ⟨l', hpd, parse_document_keys _ _ _ hpd⟩
+  exact ⟨l', hpd, parse_document_keys _ _ _ ha hpd⟩
 
 /-- A microdescriptor `Microdesc::parse` accepts is `parse_document` from the start of that very
 text, so `parse_document_keys` and `parse_document_fields` (with the text's `asciiBounded`) hold

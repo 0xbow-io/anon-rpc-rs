@@ -9,7 +9,7 @@ through it, and `take_document`'s parsed case (the netdoc's `parse_document` fro
 position, the document's text the text between the two positions).
 -/
 import AnonRpcTor.Proofs.OnionDecode
-import AnonRpcTor.Proofs.DirMicrodescParse
+import AnonRpcTor.Proofs.DirMicrodescKeys
 
 open Aeneas Aeneas.Std Result anon_rpc_tor
 
@@ -17,6 +17,7 @@ namespace AnonRpcTor.Proofs.DirLifetime
 
 open AnonRpcTor.Proofs.OnionInnerParse
 open AnonRpcTor.Proofs.Lexer (sv)
+open AnonRpcTor.Spec.Netdoc (asciiBounded)
 open AnonRpcTor.Proofs.OnionDecode (from_residual_ok branch_cont_iff ok_or_iff)
 
 set_option linter.unusedSimpArgs false
@@ -169,21 +170,22 @@ theorem parse_single_ok {T : Type} (N : dir.lex.Netdoc T) (text : Str) (m : Std.
       exact absurd h (by simp [from_residual_ok])
 
 /-- A microdescriptor `Microdesc::parse` accepts is one document within `DOCUMENTS_LEN_MAX`,
-and has the ntor onion key and ed25519 identity `parse_document_keys` states. -/
+read by a lexer at the start of that text, with the keys `MdKeysOf` states. -/
 theorem microdesc_parse_ok (text : Str) (md : dir.microdesc.Microdesc)
+    (ha : asciiBounded (nats text.val))
     (h : dir.microdesc.Microdesc.parse text = ok (.Ok md)) :
     (∃ m, dir.DOCUMENTS_LEN_MAX = ok m ∧ (sv text).length ≤ m.val) ∧
-    (∃ t, dir.args.b64_fixed 32#usize t = ok (some md.ntor_onion_key) ∧
-      _root_.ct_base64.EncodesEither md.ntor_onion_key.val t.val) ∧
-    (∃ t, dir.args.b64_fixed 32#usize t = ok (some md.ed25519_id) ∧
-      _root_.ct_base64.EncodesEither md.ed25519_id.val t.val) := by
+    ∃ l, l.text = text ∧ l.position.val = 0 ∧ AnonRpcTor.Proofs.Dir.MdKeysOf l md := by
   unfold dir.microdesc.Microdesc.parse at h
   simp only [bind_tc_eq, bind_eq_ok_iff'] at h
   obtain ⟨m, hm, h⟩ := h
-  obtain ⟨hl, l, l', _, hpd, _⟩ := parse_single_ok _ _ _ _ h
+  obtain ⟨hl, l, l', hnew, hpd, _⟩ := parse_single_ok _ _ _ _ h
   simp only [dir.microdesc.Microdesc.Insts.Anon_rpc_torDirLexNetdoc,
     dir.microdesc.Microdesc.Insts.Anon_rpc_torDirLexNetdoc.parse_document] at hpd
-  exact ⟨⟨m, hm, hl⟩, AnonRpcTor.Proofs.Dir.parse_document_keys _ _ _ hpd⟩
+  have hl' := AnonRpcTor.Proofs.Dir.okSpec_of_eq
+    (AnonRpcTor.Proofs.Dir.okSpec_of_spec (AnonRpcTor.Proofs.Lexer.new_spec text)) hnew
+  refine ⟨⟨m, hm, hl⟩, l, hl'.1, hl'.2.1, ?_⟩
+  exact AnonRpcTor.Proofs.Dir.parse_document_keys _ _ _ (by rw [hl'.1]; exact ha) hpd
 
 /-- A document `take_document` yields parsed is the netdoc's `parse_document` from the
 iterator's position, the iterator moves on to where that parse stopped, and the document's text

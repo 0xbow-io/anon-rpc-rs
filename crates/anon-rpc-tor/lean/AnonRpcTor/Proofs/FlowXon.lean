@@ -481,13 +481,13 @@ theorem drain_kilobytes_spec (sf : congestion.flow.StreamFlow) (k : Std.U32) (bu
 
 /-- A stream under congestion control starts in XON/XOFF mode, sending, with the sender's XOFF
 threshold `xoffSendLimit` and the receiver's limits `mitNew`; under stream windows it starts with
-them. -/
+tor-spec's stream windows: 500 cells to send, a SENDME every 50 received. -/
 theorem stream_new_spec (cc : congestion.CongestionControl) (params : congestion.params.CircuitParams)
     (now : Std.U64) :
     congestion.flow.StreamFlow.new cc params now ⦃ sf =>
       sf.pending_rate_bytes_per_s = none ∧
       match cc.window with
-      | .Fixed _ => ∃ s w, sf.mode = .Window s w
+      | .Fixed _ => sf.mode = .Window ⟨500#u16, 50#u16, 500#u16⟩ ⟨50#u16, 50#u16, 500#u16⟩
       | .Vegas _ _ => ∃ st, sf.mode = .XonXoff st ∧ st.last_sent = none ∧
           st.drain_rate_wanted = false ∧
           st.xoff_limit_bytes.val =
@@ -500,7 +500,8 @@ theorem stream_new_spec (cc : congestion.CongestionControl) (params : congestion
   | Fixed f =>
     simp [congestion.CongestionControl.uses_stream_sendme, congestion.fixed.SendWindow.stream,
       congestion.fixed.RecvWindow.stream, congestion.bucket.TokenBucket.unlimited,
-      congestion.bucket.TokenBucket.new, WP.spec_ok]
+      congestion.bucket.TokenBucket.new, WP.spec_ok, congestion.params.STREAM_WINDOW_CELLS_MAX,
+      congestion.params.STREAM_WINDOW_INCREMENT_CELLS]
   | Vegas a b =>
     simp only [congestion.CongestionControl.uses_stream_sendme, bind_ok, Bool.false_eq_true,
       ↓reduceIte, congestion.params.CircuitParams.impl.flow, lift]

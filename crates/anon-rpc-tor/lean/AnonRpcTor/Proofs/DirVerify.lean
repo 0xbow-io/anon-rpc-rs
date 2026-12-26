@@ -859,12 +859,50 @@ theorem rsa_verify_true (key : dir.der.RsaPublicKey) (data sig : Slice Std.U8)
         simp only [RsaVerify.resultOf, Option.some.injEq] at hv
         exact hv.symm
 
+/-- `object_bytes` writes into `out` in place: what it returns is as long as `out`. -/
+theorem object_bytes_len (data : Str) (out : Slice Std.U8) (o : Option Std.Usize)
+    (s1 : Slice Std.U8) (h : dir.args.object_bytes data out = ok (o, s1)) :
+    s1.val.length = out.val.length := by
+  unfold dir.args.object_bytes at h
+  obtain ⟨_, -, h⟩ := bind_eq_ok h
+  obtain ⟨_, -, h⟩ := bind_eq_ok h
+  obtain ⟨_, -, h⟩ := bind_eq_ok h
+  obtain ⟨_, -, h⟩ := bind_eq_ok h
+  obtain ⟨cf, -, h⟩ := bind_eq_ok h
+  split at h
+  · obtain ⟨copied, -, h⟩ := bind_eq_ok h
+    obtain ⟨⟨o1, back⟩, hgm, h⟩ := bind_eq_ok h
+    obtain ⟨out1, hout1, h⟩ := bind_eq_ok h
+    simp only [ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨-, rfl⟩ := h
+    simp only [core.slice.Slice.get_mut, core.slice.index.SliceIndexRangeToUsizeSlice,
+      core.slice.index.SliceIndexRangeToUsizeSlice.get_mut] at hgm
+    split at hgm
+    · simp only [ok.injEq, Prod.mk.injEq] at hgm
+      obtain ⟨rfl, rfl⟩ := hgm
+      simp only at hout1
+      obtain ⟨o2, -, hout1⟩ := bind_eq_ok hout1
+      split at hout1
+      · simp only [ok.injEq] at hout1; subst hout1
+        split <;> simp [List.length_setSlice!]
+      · obtain ⟨sl, hsl, hout1⟩ := bind_eq_ok hout1
+        simp only [ok.injEq] at hout1; subst hout1
+        split <;> simp [List.length_setSlice!]
+    · simp only [ok.injEq, Prod.mk.injEq] at hgm
+      obtain ⟨rfl, rfl⟩ := hgm
+      split at hout1 <;> (try obtain ⟨_, _, hout1⟩ := bind_eq_ok hout1) <;>
+        (try split at hout1) <;> (try obtain ⟨_, _, hout1⟩ := bind_eq_ok hout1) <;>
+        simp only [ok.injEq] at hout1 <;> rw [← hout1]
+  · obtain ⟨_, -, h⟩ := bind_eq_ok h
+    simp only [ok.injEq, Prod.mk.injEq] at h
+    rw [← h.2]
+
 /-- A signature that verifies is the decoded signature object, checked under the certificate's
 signing key over the digest. -/
 theorem signature_verifies_true (v : dir.authcert.VerifiedAuthCert) (D : Slice Std.U8) (data : Str)
     (h : dir.consensus.signature_verifies v D data = ok true) :
     ∃ len s1, dir.args.object_bytes data (Array.to_slice (Array.repeat 512#usize 0#u8)) =
-        ok (some len, s1) ∧ ∃ sg,
+        ok (some len, s1) ∧ ∃ sg : Slice Std.U8, sg.val = s1.val.take len.val ∧
       dir.der.RsaPublicKey.verify v.cert.signing_key D sg = ok true := by
   unfold dir.consensus.signature_verifies at h
   obtain ⟨p, hp, h⟩ := bind_eq_ok h
@@ -879,13 +917,29 @@ theorem signature_verifies_true (v : dir.authcert.VerifiedAuthCert) (D : Slice S
     dsimp only at h
     split at h
     · simp at h
-    · obtain ⟨_, _, h⟩ := bind_eq_ok h
+    · obtain ⟨s3, hs3, h⟩ := bind_eq_ok h
+      simp only [lift, ok.injEq] at hs3
+      subst hs3
       obtain ⟨o1, ho1, h⟩ := bind_eq_ok h
       cases o1 with
       | none => simp at h
       | some sg =>
         simp only [dir.authcert.VerifiedAuthCert.signing_key_verifies] at h
-        exact ⟨len, s1, by simpa [lift, Array.to_slice_mut] using hp2, sg, h⟩
+        have hsg : sg.val = s1.val.take len.val := by
+          have hp2' : dir.args.object_bytes data (Array.to_slice (Array.repeat 512#usize 0#u8)) =
+              ok (some len, s1) := by simpa [lift, Array.to_slice_mut] using hp2
+          generalize Array.repeat 512#usize 0#u8 = A at hp2' ho1
+          have hl := object_bytes_len _ _ _ _ hp2'
+          have hl' : s1.val.length = (512#usize).val := by
+            rw [hl]; simp only [Array.to_slice, Slice.from_val]; exact A.property
+          simp only [core.slice.Slice.get,
+            core.slice.index.SliceIndexRangeToUsizeSlice.get] at ho1
+          split at ho1
+          · simp only [ok.injEq, Option.some.injEq] at ho1
+            rw [← ho1]
+            simp [Array.to_slice, Array.from_slice_val _ _ hl', List.slice]
+          · simp at ho1
+        exact ⟨len, s1, by simpa [lift, Array.to_slice_mut] using hp2, sg, hsg, h⟩
 
 /-- Signature `sig` of consensus `c` is correct under `certs`: a certificate there has the
 signature's identity and signing-key digest, and RSASSA-PKCS1-V1_5-VERIFY with the unprefixed
@@ -902,7 +956,9 @@ def SignatureCorrect (c : dir.consensus.Consensus) (certs : Slice dir.authcert.V
         octs D = Sha2.Spec.Bytes.sha256 (octs (signedText c s))))) ∧
     ∃ v ∈ certs.val, v.cert.fingerprint = sig.identity ∧
       v.signing_key_digest = sig.signing_key_digest ∧
-      ∃ m, dir.der.RsaPublicKey.modulus v.cert.signing_key = ok m ∧ ∃ sg : Slice Std.U8,
+      ∃ m, dir.der.RsaPublicKey.modulus v.cert.signing_key = ok m ∧
+      ∃ len s1, dir.args.object_bytes sig.data (Array.to_slice (Array.repeat 512#usize 0#u8)) =
+        ok (some len, s1) ∧ ∃ sg : Slice Std.U8, sg.val = s1.val.take len.val ∧
         Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed
           (RsaVerify.octKey m (Array.to_slice dir.der.EXPONENT)) (RsaVerify.oct D)
           (RsaVerify.oct sg.val) = .ok ()
@@ -918,7 +974,7 @@ theorem signature_valid_correct (c : dir.consensus.Consensus)
     (hd : dir.consensus.Digests.new c = ok d) (sig : dir.consensus.Signature)
     (hv : SignatureValid certs d sig) : SignatureCorrect c certs sig := by
   obtain ⟨Ds, hget, v, hvm, hfp, hsk, hver⟩ := hv
-  obtain ⟨_, _, _, sg, hrsa⟩ := signature_verifies_true v Ds sig.data hver
+  obtain ⟨len, s1, hob, sg, hsg, hrsa⟩ := signature_verifies_true v Ds sig.data hver
   obtain ⟨h1, h2⟩ := digests_new_ok c d hd
   unfold dir.consensus.Digests.get at hget
   cases halg : sig.algorithm with
@@ -934,8 +990,8 @@ theorem signature_valid_correct (c : dir.consensus.Consensus)
       obtain ⟨k, hk, s, hs', hD⟩ := h1 D hs
       obtain ⟨m, hm, hr⟩ := rsa_verify_true _ _ _
         (small_digest _ (by simp [Array.to_slice])) hrsa
-      exact ⟨D.val, k, s, by rw [halg]; exact hk, hs', Or.inl ⟨halg, hD⟩, v, hvm, hfp, hsk, m, hm, sg,
-        by simpa [Array.to_slice] using hr⟩
+      exact ⟨D.val, k, s, by rw [halg]; exact hk, hs', Or.inl ⟨halg, hD⟩, v, hvm, hfp, hsk, m, hm, len, s1, hob,
+        sg, hsg, by simpa [Array.to_slice] using hr⟩
   | Sha256 =>
     rw [halg] at hget
     cases hs : d.sha256 with
@@ -947,8 +1003,8 @@ theorem signature_valid_correct (c : dir.consensus.Consensus)
       obtain ⟨k, hk, s, hs', hD⟩ := h2 D hs
       obtain ⟨m, hm, hr⟩ := rsa_verify_true _ _ _
         (small_digest _ (by simp [Array.to_slice])) hrsa
-      exact ⟨D.val, k, s, by rw [halg]; exact hk, hs', Or.inr ⟨halg, hD⟩, v, hvm, hfp, hsk, m, hm, sg,
-        by simpa [Array.to_slice] using hr⟩
+      exact ⟨D.val, k, s, by rw [halg]; exact hk, hs', Or.inr ⟨halg, hD⟩, v, hvm, hfp, hsk, m, hm, len, s1, hob,
+        sg, hsg, by simpa [Array.to_slice] using hr⟩
 
 theorem majoritySigned_mono {α : Type} (A : List α) (P Q : α → Prop) (h : ∀ a, P a → Q a)
     (hp : MajoritySigned A P) : MajoritySigned A Q := by
@@ -1170,12 +1226,14 @@ theorem identity_ok (key : dir.der.RsaPublicKey) (d : Array Std.U8 20#usize)
   exact ⟨der, hder, by simpa [octs, ← sha1_w8] using this⟩
 
 /-- An object that verifies is a decoded signature object accepted by RSASSA-PKCS1-V1_5-VERIFY
-(unprefixed) under the key over the data. -/
+(unprefixed) under the key over the data: the signature is the first `len` octets `object_bytes`
+decoded from the object. -/
 theorem object_verifies_true (key : dir.der.RsaPublicKey) (data : Slice Std.U8) (obj : Str)
     (hdata : data.length + 11 ≤ Usize.max)
     (h : dir.authcert.object_verifies key data obj = ok true) :
     ∃ len s1, dir.args.object_bytes obj (Array.to_slice (Array.repeat 512#usize 0#u8)) =
-        ok (some len, s1) ∧ ∃ sg : Slice Std.U8, ∃ m, dir.der.RsaPublicKey.modulus key = ok m ∧
+        ok (some len, s1) ∧ ∃ sg : Slice Std.U8, sg.val = s1.val.take len.val ∧
+      ∃ m, dir.der.RsaPublicKey.modulus key = ok m ∧
       Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed (RsaVerify.octKey m (Array.to_slice dir.der.EXPONENT))
         (RsaVerify.oct data.val) (RsaVerify.oct sg.val) = .ok () := by
   unfold dir.authcert.object_verifies at h
@@ -1193,7 +1251,19 @@ theorem object_verifies_true (key : dir.der.RsaPublicKey) (data : Slice Std.U8) 
     | none => simp at h
     | some sg =>
       obtain ⟨m, hm, hr⟩ := rsa_verify_true key data sg hdata h
-      exact ⟨len, s1, by simpa [lift, Array.to_slice_mut] using hp2, sg, m, hm, hr⟩
+      have hsg : sg.val = s1.val.take len.val := by
+        have hp2' : dir.args.object_bytes obj (Array.to_slice (Array.repeat 512#usize 0#u8)) =
+            ok (some len, s1) := by simpa [lift, Array.to_slice_mut] using hp2
+        generalize Array.repeat 512#usize 0#u8 = A at hp2' ho1
+        have hl := object_bytes_len _ _ _ _ hp2'
+        have hl' : s1.val.length = (512#usize).val := by rw [hl]; simp only [Array.to_slice, Slice.from_val]; exact A.property
+        simp only [core.slice.Slice.get, core.slice.index.SliceIndexRangeToUsizeSlice.get] at ho1
+        split at ho1
+        · simp only [ok.injEq, Option.some.injEq] at ho1
+          rw [← ho1]
+          simp [Array.to_slice, Array.from_slice_val _ _ hl', List.slice]
+        · simp at ho1
+      exact ⟨len, s1, by simpa [lift, Array.to_slice_mut] using hp2, sg, hsg, m, hm, hr⟩
 
 /-- `AuthCert::verify` accepts a certificate only from one of the nine trusted authorities whose
 fingerprint is the SHA-1 of its identity key's DER encoding (item `fingerprint`), whose
@@ -1208,11 +1278,16 @@ theorem authcert_verify_correct (c : dir.authcert.AuthCert) (now : Std.U64)
     ∃ ids, dir.authority.v3idents = ok ids ∧ c.fingerprint ∈ ids.val ∧ v.cert = c ∧
     (∃ der, dir.der.RsaPublicKey.impl.der c.identity_key = ok der ∧
       octs c.fingerprint.val = Sha1.Spec.Bytes.sha1 (octs der.val)) ∧
-    (∃ sg : Slice Std.U8, ∃ m, dir.der.RsaPublicKey.modulus c.signing_key = ok m ∧
+    (∃ len s1, dir.args.object_bytes c.crosscert (Array.to_slice (Array.repeat 512#usize 0#u8)) =
+        ok (some len, s1) ∧ ∃ sg : Slice Std.U8, sg.val = s1.val.take len.val ∧
+      ∃ m, dir.der.RsaPublicKey.modulus c.signing_key = ok m ∧
       Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed
         (RsaVerify.octKey m (Array.to_slice dir.der.EXPONENT))
         (RsaVerify.oct c.fingerprint.val) (RsaVerify.oct sg.val) = .ok ()) ∧
-    (∃ sg : Slice Std.U8, ∃ m, dir.der.RsaPublicKey.modulus c.identity_key = ok m ∧
+    (∃ len s1, dir.args.object_bytes c.certification
+        (Array.to_slice (Array.repeat 512#usize 0#u8)) = ok (some len, s1) ∧
+      ∃ sg : Slice Std.U8, sg.val = s1.val.take len.val ∧
+      ∃ m, dir.der.RsaPublicKey.modulus c.identity_key = ok m ∧
       Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed
         (RsaVerify.octKey m (Array.to_slice dir.der.EXPONENT))
         (RsaVerify.oct c.signed_digest.val) (RsaVerify.oct sg.val) = .ok ()) ∧
@@ -1220,12 +1295,12 @@ theorem authcert_verify_correct (c : dir.authcert.AuthCert) (now : Std.U64)
     (∃ der, dir.der.RsaPublicKey.impl.der c.signing_key = ok der ∧
       octs v.signing_key_digest.val = Sha1.Spec.Bytes.sha1 (octs der.val)) := by
   obtain ⟨ids, hids, hm, hc, hid, hx, hcert, hl, hsk⟩ := authcert_verify_sound c now v h
-  obtain ⟨_, _, _, sg1, m1, hm1, hr1⟩ :=
+  obtain ⟨l1, t1, ho1, sg1, hs1, m1, hm1, hr1⟩ :=
     object_verifies_true _ _ _ (small_digest _ (by simp [Array.to_slice])) hx
-  obtain ⟨_, _, _, sg2, m2, hm2, hr2⟩ :=
+  obtain ⟨l2, t2, ho2, sg2, hs2, m2, hm2, hr2⟩ :=
     object_verifies_true _ _ _ (small_digest _ (by simp [Array.to_slice])) hcert
   exact ⟨ids, hids, hm, hc, identity_ok _ _ hid,
-    ⟨sg1, m1, hm1, by simpa [Array.to_slice] using hr1⟩,
-    ⟨sg2, m2, hm2, by simpa [Array.to_slice] using hr2⟩, hl, identity_ok _ _ hsk⟩
+    ⟨l1, t1, ho1, sg1, hs1, m1, hm1, by simpa [Array.to_slice] using hr1⟩,
+    ⟨l2, t2, ho2, sg2, hs2, m2, hm2, by simpa [Array.to_slice] using hr2⟩, hl, identity_ok _ _ hsk⟩
 
 end AnonRpcTor.Proofs.Dir

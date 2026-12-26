@@ -143,6 +143,8 @@ import AnonRpcTor.Proofs.OnionMiddle
 import AnonRpcTor.Proofs.DirLifetime
 import AnonRpcTor.Proofs.FastStart
 import AnonRpcTor.Proofs.DirDocuments
+import AnonRpcTor.Proofs.DirMicrodescKeys
+import AnonRpcTor.Proofs.DirRouter
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
@@ -328,6 +330,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 4000000 in
 carry_over_tor_x86
   AnonRpcTor.Proofs.Dir.rsa_verify_true
+  AnonRpcTor.Proofs.Dir.object_bytes_len
   AnonRpcTor.Proofs.Dir.signature_valid_correct
   AnonRpcTor.Proofs.Dir.verify_correct
   AnonRpcTor.Proofs.Dir.identity_ok
@@ -343,9 +346,7 @@ carry_over_tor_x86
   AnonRpcTor.Spec.Dir.majority_iff
   AnonRpcTor.Proofs.Dir.b64_fixed_some
   AnonRpcTor.Proofs.Dir.router_status_r
-  AnonRpcTor.Proofs.Dir.router_status_m
   AnonRpcTor.Proofs.Dir.valid_nickname_spec
-  AnonRpcTor.Proofs.Dir.parse_document_keys
   AnonRpcTor.Proofs.Dir.microdesc_digest_spec
 
 set_option maxRecDepth 100000 in
@@ -908,7 +909,6 @@ carry_over_tor_x86
   AnonRpcTor.Proofs.DirLifetime.parse_document_header
   AnonRpcTor.Proofs.DirLifetime.consensus_lifetime
   AnonRpcTor.Proofs.DirLifetime.parse_single_ok
-  AnonRpcTor.Proofs.DirLifetime.microdesc_parse_ok
   AnonRpcTor.Proofs.DirLifetime.take_document_ok
 
 set_option maxRecDepth 100000 in
@@ -936,7 +936,33 @@ carry_over_tor_x86
   AnonRpcTor.Proofs.Dir.authcerts_spec
   AnonRpcTor.Proofs.Dir.microdescs_spec
   AnonRpcTor.Proofs.Dir.authcert_document_signed
-  AnonRpcTor.Proofs.Dir.microdesc_document_ok
   AnonRpcTor.Proofs.Dir.microdesc_parse_document
   AnonRpcTor.Proofs.Dir.verified_cert_spec
   AnonRpcTor.Proofs.Dir.verified_keys
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_x86
+  AnonRpcTor.Proofs.Dir.md_lit_intro
+  AnonRpcTor.Proofs.Dir.md_lit_label
+  AnonRpcTor.Proofs.Dir.str_ne_ok
+  AnonRpcTor.Proofs.Dir.fields_item_mdkeys
+  AnonRpcTor.Proofs.Dir.md_section_keys
+  AnonRpcTor.Proofs.Dir.parse_document_keys
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_x86
+  AnonRpcTor.Proofs.DirLifetime.microdesc_parse_ok
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_x86
+  AnonRpcTor.Proofs.Dir.microdesc_document_ok
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 4000000 in
+carry_over_tor_x86
+  AnonRpcTor.Proofs.Dir.router_item_md_other
+  AnonRpcTor.Proofs.Dir.router_item_md_line
+  AnonRpcTor.Proofs.Dir.router_status_m

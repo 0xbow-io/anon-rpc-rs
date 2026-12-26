@@ -4,6 +4,7 @@ entry `router_status` returns took its flags from an `s` line of the text and it
 `v` line. Partial correctness (`OkSpec`), as for the rest of the lexer.
 -/
 import AnonRpcTor.Proofs.DirRelay
+import AnonRpcTor.Proofs.DirArgs
 
 open Aeneas Aeneas.Std Result
 open anon_rpc_tor anon_rpc_tor.stdModel
@@ -164,7 +165,8 @@ theorem router_status_section (lexer : dir.lex.Lexer) (scan : dir.consensus.Rout
         ok (.Ok (), l2, s1) ∧
       s1.items.flags = some rs.flags ∧ rs.version = s1.items.version ∧
       dir.consensus.weight s1.items.weight = ok (.Ok rs.weight) ∧
-      s1.items.protocols = some rs.protocols ∧ rs.addresses = s1.items.addresses := by
+      s1.items.protocols = some rs.protocols ∧ rs.addresses = s1.items.addresses ∧
+      s0.items.md_digest = none ∧ s1.items.md_digest = some rs.md_digest := by
   unfold dir.consensus.router_status at h
   obtain ⟨⟨r0, lexer1⟩, hni, h⟩ := bind_eq_ok h
   have hl1 := consensus_next_item_text lexer r0 lexer1 hni
@@ -282,7 +284,7 @@ theorem router_status_section (lexer : dir.lex.Lexer) (scan : dir.consensus.Rout
   simp only [ok.injEq, Prod.mk.injEq, core.result.Result.Ok.injEq] at h
   obtain ⟨h, _⟩ := h
   subst h
-  exact ⟨rfl, rfl, hr11, rfl, rfl⟩
+  exact ⟨rfl, rfl, hr11, rfl, rfl, rfl, rfl⟩
 
 /-! ## Lifting to the entry -/
 
@@ -379,5 +381,94 @@ theorem router_status_version (lexer : dir.lex.Lexer) (scan : dir.consensus.Rout
   intro t ht
   rw [hv1] at ht
   exact hP t ht
+
+/-! ## The microdescriptor digest -/
+
+theorem ascii_m : ascii "m" = [109] := by decide
+
+/-- The microdescriptor digest a router scan holds is the base64 of the first argument of an `m`
+line of `T` (dir-spec §3.4.1). -/
+def MdLine (T : Str) (sc : dir.consensus.RouterScan) : Prop :=
+  ∀ d, sc.items.md_digest = some d → ∃ i : dir.lex.Item, StrIn i.line T ∧
+    nats i.keyword.val = ascii "m" ∧ ∃ t : Str, (nextArg (nats i.args.val)).1 = some (nats t.val) ∧
+      dir.args.b64_fixed 32#usize t = ok (some d)
+
+/-- An item other than `m` leaves the digest as it was. -/
+theorem router_item_md_other (s : dir.consensus.RouterScan) (i : dir.lex.Item)
+    (r : core.result.Result Unit dir.ParseError) (s' : dir.consensus.RouterScan)
+    (hm : nats i.keyword.val ≠ [109])
+    (h : dir.consensus.RouterScan.Insts.Anon_rpc_torDirLexSection.item s i = ok (r, s')) :
+    s'.items.md_digest = s.items.md_digest := by
+  unfold dir.consensus.RouterScan.Insts.Anon_rpc_torDirLexSection.item at h
+  simp only [dir.lex.Item.impl.args, str_eq_ok, bind_ok, lit_m] at h
+  simp only [hm, decide_false, Bool.false_eq_true, ite_false] at h
+  crunch
+  all_goals (simp at h; obtain ⟨_, h⟩ := h; subst h)
+  all_goals (first
+    | rfl
+    | (simp; done)
+    | (have hc := check_items _ _ _ _ (by assumption); simp [hc]))
+
+theorem router_item_md_line (T : Str) (ha : asciiBounded (nats T.val))
+    (s : dir.consensus.RouterScan) (i : dir.lex.Item) (hs : MdLine T s)
+    (hin : StrIn i.line T) (hk : KasShape i) :
+    OkSpec (dir.consensus.RouterScan.Insts.Anon_rpc_torDirLexSection.item s i)
+      (fun x => MdLine T x.2) := by
+  refine (okSpec_iff _ _).mpr ?_
+  rintro ⟨r, s'⟩ h
+  by_cases hm : nats i.keyword.val = [109]
+  · have hargs := item_args_ascii ha hin hk
+    unfold dir.consensus.RouterScan.Insts.Anon_rpc_torDirLexSection.item at h
+    simp only [dir.lex.Item.impl.args, str_eq_ok, bind_ok, lit_m, hm, decide_true, ite_true] at h
+    obtain ⟨⟨r0, a1⟩, hp, h⟩ := bind_eq_ok h
+    obtain ⟨cf, hcf, h⟩ := bind_eq_ok h
+    rcases r0 with t | e
+    · simp only [core.result.Result.Insts.CoreOpsTry.branch, ok.injEq] at hcf; subst hcf
+      simp only at h
+      have hn := (args_next_ok _ hargs _ t a1 hp).1
+      obtain ⟨o, ho, h⟩ := bind_eq_ok h
+      cases o with
+      | none =>
+        simp only [ok.injEq, Prod.mk.injEq] at h; obtain ⟨_, h⟩ := h; subst h; exact hs
+      | some dg =>
+        simp only at h
+        obtain ⟨⟨r1, o1⟩, hon, h⟩ := bind_eq_ok h
+        have hof := once_out _ _ _ _ _ hon
+        obtain ⟨cf1, hcf1, h⟩ := bind_eq_ok h
+        have hs' : s'.items.md_digest = o1 := by
+          cases r1 <;> simp only [core.result.Result.Insts.CoreOpsTry.branch, ok.injEq] at hcf1 <;>
+            subst hcf1 <;> simp only at h <;> obtain ⟨_, _, h⟩ := bind_eq_ok h <;>
+            simp only [ok.injEq, Prod.mk.injEq] at h <;> rw [← h.2]
+        intro d hd
+        rw [hs'] at hd
+        rcases hof with hc | hc
+        · exact hs d (by rw [← hc]; exact hd)
+        · rw [hc, Option.some.injEq] at hd; subst hd
+          exact ⟨i, hin, by rw [ascii_m]; exact hm, t, congrArg Prod.fst hn, ho⟩
+    · simp only [core.result.Result.Insts.CoreOpsTry.branch, ok.injEq] at hcf; subst hcf
+      simp only at h
+      obtain ⟨_, _, h⟩ := bind_eq_ok h
+      simp only [ok.injEq, Prod.mk.injEq] at h; obtain ⟨_, h⟩ := h; subst h; exact hs
+  · intro d hd
+    rw [router_item_md_other s i r s' hm h] at hd
+    exact hs d hd
+
+/-- A `router_status` that returns an entry took its microdescriptor digest from an `m` line of
+the text (dir-spec §3.4.1): the digest is the base64 decoding of the line's first argument. -/
+theorem router_status_m (lexer : dir.lex.Lexer) (scan : dir.consensus.RouterScan)
+    (rs : dir.consensus.RouterStatus) (l : dir.lex.Lexer) (sc : dir.consensus.RouterScan)
+    (ha : asciiBounded (nats lexer.text.val))
+    (h : dir.consensus.router_status lexer scan = ok (.Ok rs, l, sc)) :
+    ∃ i : dir.lex.Item, StrIn i.line lexer.text ∧ nats i.keyword.val = ascii "m" ∧
+      ∃ t : Str, (nextArg (nats i.args.val)).1 = some (nats t.val) ∧
+        dir.args.b64_fixed 32#usize t = ok (some rs.md_digest) ∧
+        _root_.ct_base64.EncodesEither rs.md_digest.val t.val := by
+  obtain ⟨l1, l2, s0, s1, hl1, -, -, -, -, -, -, hsec, -, -, -, -, -, hm0, hm1⟩ :=
+    router_status_section lexer scan rs l sc h
+  have hP := (okSpec_of_eq (section_kas _ (MdLine lexer.text) l1
+    (fun s i hs hin hk => router_item_md_line lexer.text ha s i hs (hl1 ▸ hin) hk) s0
+    (by intro d hd; rw [hm0] at hd; cases hd)) hsec).2
+  obtain ⟨i, hin, hkw, t, hn, ht⟩ := hP rs.md_digest hm1
+  exact ⟨i, hin, hkw, t, hn, ht, b64_fixed_some _ _ _ ht⟩
 
 end AnonRpcTor.Proofs.Dir

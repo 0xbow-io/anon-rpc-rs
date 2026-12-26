@@ -328,7 +328,9 @@ def SignatureCorrectParsed (c : dir.consensus.Consensus)
       (sig.algorithm = .Sha256 ∧ octs D = Sha2.Spec.Bytes.sha256 (octs (signedText c s)))) ∧
     ∃ v ∈ certs.val, v.cert.fingerprint = sig.identity ∧
       v.signing_key_digest = sig.signing_key_digest ∧
-      ∃ m, dir.der.RsaPublicKey.modulus v.cert.signing_key = ok m ∧ ∃ sg : Slice Std.U8,
+      ∃ m, dir.der.RsaPublicKey.modulus v.cert.signing_key = ok m ∧
+      ∃ len s1, dir.args.object_bytes sig.data (Array.to_slice (Array.repeat 512#usize 0#u8)) =
+        ok (some len, s1) ∧ ∃ sg : Slice Std.U8, sg.val = s1.val.take len.val ∧
         Rsa.Spec.rsassaPkcs1v15VerifyUnprefixed
           (RsaVerify.octKey m (Array.to_slice dir.der.EXPONENT)) (RsaVerify.oct D)
           (RsaVerify.oct sg.val) = .ok ()
