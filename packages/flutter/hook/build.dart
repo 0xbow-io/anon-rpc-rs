@@ -58,20 +58,9 @@ void main(List<String> args) async {
       throw Exception('cargo ${command.join(' ')} failed:\n${result.stderr}');
     }
 
-    bundle(root.resolve('target/$rustTarget/release/$file'));
-    // Every file and directory of the workspace crates the library is built
-    // from, so that a change to any of them rebuilds it: a directory
-    // dependency covers only the names of its direct children.
-    output.dependencies.addAll([
-      root.resolve('Cargo.lock'),
-      root.resolve('Cargo.toml'),
-      for (final crate in ['anon-rpc', 'anon-rpc-c-abi', 'anon-rpc-catalog', 'anon-rpc-wire'])
-        for (final entry in [
-          Directory.fromUri(root.resolve('crates/$crate/')),
-          ...Directory.fromUri(root.resolve('crates/$crate/')).listSync(recursive: true),
-        ])
-          if (entry is File || entry is Directory) entry.uri,
-    ]);
+    final library = root.resolve('target/$rustTarget/release/$file');
+    bundle(library);
+    output.dependencies.addAll([root.resolve('Cargo.lock'), root.resolve('Cargo.toml'), ...await _sources(library)]);
   });
 }
 
@@ -111,6 +100,30 @@ void main(List<String> args) async {
     default:
       throw UnsupportedError('${code.targetOS}');
   }
+}
+
+/// Every file that cargo built [library] from, and the manifest of each crate
+/// that holds one, so that a change to any of them rebuilds it. Cargo lists
+/// the files beside the library, in a makefile rule that escapes the spaces
+/// in a path.
+Future<Set<Uri>> _sources(Uri library) async {
+  final rule = await File(library.toFilePath().replaceFirst(RegExp(r'\.\w+$'), '.d')).readAsString();
+  final files = rule
+      .substring(rule.indexOf(': ') + 2)
+      .trim()
+      .split(RegExp(r'(?<!\\) '))
+      .map((path) => File(path.replaceAll(r'\ ', ' ')));
+  return {
+    for (final file in files) ...[file.uri, _manifest(file.parent)],
+  };
+}
+
+/// The manifest of the crate that [directory] is in.
+Uri _manifest(Directory directory) {
+  final manifest = directory.uri.resolve('Cargo.toml');
+  if (File.fromUri(manifest).existsSync()) return manifest;
+  if (directory.parent.path == directory.path) throw Exception('no Cargo.toml above a source file');
+  return _manifest(directory.parent);
 }
 
 /// The path of the Apple SDK [sdk].
