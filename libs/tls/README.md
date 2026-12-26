@@ -78,7 +78,7 @@ An RSA key under 2,048 bits fails in `x509-verify`, which needs a modulus of 2,0
 
 `LinkClient` accepts a `change_cipher_spec` record before the ServerHello (`CcsBeforeHello`) and a run of up to `MAX_EMPTY_RECORDS` (32) empty records, handshake records included (`EmptyHandshake`). rustls refuses both.
 
-`TlsClientFloor.shipped_public` is stated over the public `Client` that `Client::new` returns. No theorem over the public calls covers `Client::with_tls12` yet, and none covers `LinkClient`. The Lean extraction includes `versions::dual`, `tls12`, `prf` and the hand-over of a buffered ServerHello to the TLS 1.3 states, but not `link`.
+`TlsClientFloor.shipped_link` covers `LinkClient` over the first-party provider. [Proofs](#proofs) says what it states and what it leaves out.
 
 ## The TLS 1.2 fallback
 
@@ -95,7 +95,7 @@ Until the version is known, `inbox` buffers the server's records. An empty hands
 
 `Client::version` gives 0x0304 or 0x0303 after the client connects, and `Client::suite_code` gives the suite's code over either version. `Client::cipher_suite` names TLS 1.3 suites only, so it gives `None` over TLS 1.2. `Client::export` is `Error::Config` over TLS 1.2, which has no RFC 9846 exporter. The two-version client is a second variant of `Client`, so a `Client` from `Client::new` runs only the TLS 1.3 client.
 
-`TlsClientFloor.shipped` doesn't cover a `Client` from `Client::with_tls12`. `TlsClient.EncodeP.dual_encode_spec` proves that its two-version hello is the specification's encoding of `dualHelloOf`, the TLS 1.3 hello with the TLS 1.2 suites, `TLS_EMPTY_RENEGOTIATION_INFO_SCSV`, version 0x0303, `ec_point_formats` and `extended_master_secret` added. `TlsClient.DualP.input_collect` proves one call of `Client::input` against the specification of the two-version client: the choice of version, the retry, and the TLS 1.3 or TLS 1.2 states that follow. It takes the invariant of the state as a premise, and the client's own errors, such as a provider failure, as possible on any input. `read`, `write` and the other public calls of this client have no theorem yet. Over TLS 1.3, the client hands the buffered ServerHello to the extracted handshake states, as `LinkClient` does. The `client12` fuzz target, the interoperability tests and the TLS 1.2 known answers cover the rest.
+`TlsClientFloor.shipped_dual` covers a `Client` from `Client::with_tls12`, over the first-party provider and whichever version the server picks. [Proofs](#proofs) says what it states.
 
 ### Where the TLS 1.2 client is stricter than RFC 5246
 
@@ -111,6 +111,21 @@ The client refuses these inputs, which RFC 5246 allows. It accepts nothing that 
 | More than 64 handshake messages completed by one record | Section 6.2.1 | `unexpected_message` |
 | A handshake message whose header declares a body over 65,535 octets, refused at the header | Section 7.4 | `unexpected_message` |
 | A Certificate message with more than 17 certificates | Section 7.4.2 | `bad_certificate` |
+
+### Where the client of both versions is stricter than the RFCs
+
+`Client::with_tls12` also refuses these inputs. `Refused`, in the theorem `TlsClient.DualP.dual_held`, gives the condition of every refusal that the RFCs don't have: these, those of the table above, and the bounds that `Client::new` has too.
+
+| Input | Alert or error |
+| --- | --- |
+| More than 66,580 octets from the server before its first handshake message is whole | `unexpected_message` |
+| A HelloRetryRequest in a record that takes the handshake octets past 65,539 | `unexpected_message` |
+| A `change_cipher_spec` or an empty handshake record before a TLS 1.2 ServerHello, which RFC 5246 sections 6.2.1 and 7.1 don't let a server send | `unexpected_message` |
+| `ec_point_formats` or `extended_master_secret` in a TLS 1.3 message. The client offers both for TLS 1.2 only. | `unsupported_extension` |
+| A TLS 1.3 ServerHello or a HelloRetryRequest that selects a TLS 1.2 suite | `illegal_parameter` |
+| An answer that doesn't fit the output buffer, because the caller hasn't taken what was in it | `Error::BufferFull` |
+| A HelloRetryRequest whose cookie makes the second ClientHello longer than 2^14 octets | `Error::Config` |
+| Any input, when the provider returns an error | `Error::Provider` |
 
 `fuzz/examples/probe12.rs` connects to each server named on its input with `Client::with_tls12` and the roots of `/etc/ssl/cert.pem`, and sends a JSON-RPC `eth_chainId`. It offers SecP384r1MLKEM1024, X25519MLKEM768, X25519 and P-384; `--p256` adds P-256, and `--floor` runs the first-party provider. `fuzz/probe12-hosts.txt` lists 19 public RPC servers that a scan found to speak TLS 1.2 only. A run on 2026-12-19, whose TLS 1.2 offer didn't hold P-384, connected to 18 of them with P-256 on either provider, and each answered with an HTTP status line: 16 over TLS 1.2 and 2 over TLS 1.3. `node.expanse.tech` was refused, because it doesn't send the extended master secret. Without P-256, 9 of the 18 were refused: 8 chose P-256 though the hello didn't offer it, which the client refuses with `illegal_parameter`, and 1 failed the handshake. A `Config` for such servers lists `NamedGroup::Secp256r1`. To run it:
 
@@ -202,12 +217,27 @@ The main theorem is `TlsClientFloor.shipped`. It's stated over `client::Client`,
 - The server signed the transcript with the key of its certificate, and its Finished authenticates the whole handshake.
 - RFC 5280's path validation accepts the server's chain under the trust anchors of the `RootStore` for the server's name, or the second trust store accepts it.
 
-Until then, `read` returns no application data. The theorem assumes four things:
+Until then, `read` returns no application data.
+
+Every package calls `Client::with_tls12`. `TlsClientFloor.shipped_dual` states the same for the client it returns, after any calls to `input`, `write`, `read`, `consume_output` and `release_buffers`, those that failed included. When such a client reports that it's connected:
+
+- The first octets it queued are the record of one ClientHello that offers both versions. `TlsClientFloor.shipped_dual_sent` proves that it carries the server's DNS name and the suites, groups and ALPN list of the `Config`.
+- The octets it has taken lead the specification of the two-version client, `Tls.Spec.Dual`, to a connected session. The server's first ServerHello picks the version there, as RFC 8446 section 4.2.1 says.
+- Over TLS 1.3, the session is authenticated as above. Over TLS 1.2, `Tls.Spec.Tls12.Authentic12` holds: the server's key signed its ServerKeyExchange over both randoms, and its Finished authenticates the handshake (RFC 5246 sections 7.4.2, 7.4.3 and 7.4.9).
+- Path validation or the second trust store accepts the server's chain for its name, over either version.
+
+A client that isn't connected and hasn't failed has given the caller no application data. `TlsClient.DualP.dual_held` adds why a client failed: the specification refuses the octets, or one of the cases under [The TLS 1.2 fallback](#the-tls-12-fallback) holds. `TlsClient.DualP.dual_facts` and `dual_accessors` say that `is_connected`, `version`, `suite_code`, `alpn_protocol`, `peer_closed` and the data that waits for `read` agree with the specification's state. `TlsClient.DualP.dual_write` says that a write queues the specification's record under the client's keys, at their next sequence number.
+
+`TlsClientFloor.shipped_link` states this for `LinkClient`, after any calls to `input`, `write`, `read` and `consume_output`. The specification is again `Tls.Spec.Dual`, at the ClientHello of the link. A Tor link authenticates the relay through its CERTS cell after the handshake, so the theorem asks of the TLS handshake that the server signed with the key of the certificate it presented first, and nothing about the chain or a name. It's stated for `linkAuthenticator`, which returns what `link::leaf::leaf_key` returns. `LinkVerifier::authenticate` returns the same and also stores the leaf's digest in its `Cell`. That store is the one step of the link client's authentication outside the proofs. `leaf_key_spec` proves that the digest is SHA-256 of the first certificate. The theorem also proves that the first ClientHello carries the server name the caller gave and the X25519 share the client generated. `TlsClient.LinkP.link_held` adds why a link client failed.
+
+The theorems over `Client` assume four things, and `shipped_link` only the first:
 
 - `EntropyLaw`: the entropy source returns and fills its buffer, and each ML-KEM seed it gives lets FIPS 203's SampleNTT finish within 280 iterations, where `ml-kem` stops. A uniform seed fails the second part with probability below 2^-256.5: its 25 SampleNTT runs, for the ML-KEM-768 and ML-KEM-1024 matrices, each fail with probability 2^-261.2 (`libs/xwing-mlkem/README.md`).
 - `RootsRep`: the `RootStore` value stands for the listed anchors, each with the constraints `MOZILLA_APPLIED` gives its root. `TlsClient.TrustP.roots_built` proves it for a value built from certificates.
 - The store's prepared and added roots together fit in one vector. A store that holds only one of the two meets this by its type.
 - `TrustLaw` for the second trust store of an `Either`. `RootStore` meets it.
+
+The theorems over the public `Client` and `LinkClient` also assume that `Guard::set` returns, and `shipped_dual` and `shipped_link` that `ecc_field::dit::holds` returns true (`DitHolds`): the CPU runs with DIT on, or has no such mode. The TLS 1.2 functions assert it.
 
 These modules hold the proofs for each part of the client:
 
@@ -218,6 +248,12 @@ These modules hold the proofs for each part of the client:
 | `TlsClient.Proofs.Codec`, `Messages`, `Encode` | Each message decodes and encodes as section 4 says, with the same refusals. |
 | `TlsClient.Proofs.Machine`, `Handle` | Each handshake message moves the client as appendix A.1 says. |
 | `TlsClient.Proofs.Authentic` | Every state the specification's client reaches has made the checks of the states before it. |
+| `TlsClient.Proofs.DualHeld`, `DualMeaning`, `DualFacts`, `DualAccessors` | The client of both versions follows its specification through any calls, and each refusal has a cause. |
+| `TlsClient.Proofs.LinkHeld`, `LinkMeaning`, `LinkHello` | The link client's ClientHello is the specification's, with its extensions in the order its seed gives. The client follows the specification through any calls, and each refusal has a cause. |
+| `TlsClient.Proofs.LinkLeaf` | The link client's check of the first certificate, and its digest. |
+| `TlsClient.Proofs.Authentic12` | The TLS 1.2 specification's client is connected only after a checked ServerKeyExchange and server Finished. |
+| `TlsClient.Proofs.Own` | The causes of the client's refusals that the RFC doesn't have. |
+| `TlsClient.Proofs.Construct`, `HelloSize`, `LinkConstruct` | A valid configuration gives a client unless the provider fails, and its ClientHello fits in one record. An invalid one is refused for a condition that the caller can check. |
 | `TlsClient.Proofs.Trust`, `Authentication` | `Roots` and `Either` answer as path validation does, and CertificateVerify is checked with the key of the validated chain. |
 | `TlsClient.Proofs.Cache` | A lookup returns the last group stored for the server's name, until that entry's slot goes to another server. |
 
