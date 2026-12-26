@@ -40,7 +40,7 @@ theorem slice_back (C T : ByteArray) (h : T.size = 16) :
   exact ByteArray.extract_append_eq_right rfl (by rw [h])
 
 theorem gcm_encrypt (v : Aes.Variant) (k : Vector UInt8 (4 * v.Nk)) (N A P : ByteArray)
-    (hN : N.size = 12) (hA : A.size = 5) (hP : P.size ≤ 2 ^ 14 + 1) :
+    (hN : N.size = 12) (hA : A.size ≤ 13) (hP : P.size ≤ 2 ^ 14 + 1) :
     (Rfc5116.gcm v).encrypt (toBytes k) N A P =
       (Gcm.encrypt (Gcm.aesCiph v k) 128 N P A).map fun x => x.1 ++ x.2 := by
   unfold Rfc5116.Algorithm.encrypt
@@ -49,7 +49,7 @@ theorem gcm_encrypt (v : Aes.Variant) (k : Vector UInt8 (4 * v.Nk)) (N A P : Byt
   cases Gcm.encrypt (Gcm.aesCiph v k) 128 N P A <;> rfl
 
 theorem gcm_decrypt (v : Aes.Variant) (k : Vector UInt8 (4 * v.Nk)) (N A C T : ByteArray)
-    (hN : N.size = 12) (hA : A.size = 5) (hC : C.size ≤ 2 ^ 14 + 256) (hT : T.size = 16) :
+    (hN : N.size = 12) (hA : A.size ≤ 13) (hC : C.size ≤ 2 ^ 14 + 256) (hT : T.size = 16) :
     (Rfc5116.gcm v).decrypt (toBytes k) N A (C ++ T) =
       Gcm.decrypt (Gcm.aesCiph v k) 128 N C A T := by
   unfold Rfc5116.Algorithm.decrypt
@@ -58,7 +58,7 @@ theorem gcm_decrypt (v : Aes.Variant) (k : Vector UInt8 (4 * v.Nk)) (N A C T : B
     slice_front _ _ hT, slice_back _ _ hT]
 
 theorem chacha_encrypt (k : Vector UInt8 32) (n : Vector UInt8 12) (A P : ByteArray)
-    (hA : A.size = 5) (hP : P.size ≤ 2 ^ 14 + 1) :
+    (hA : A.size ≤ 13) (hP : P.size ≤ 2 ^ 14 + 1) :
     Rfc5116.chacha20Poly1305.encrypt (toBytes k) (toBytes n) A P =
       (ChaCha20Poly1305.encrypt k n A P).map fun x => x.1 ++ toBytes x.2 := by
   unfold Rfc5116.Algorithm.encrypt
@@ -69,7 +69,7 @@ theorem chacha_encrypt (k : Vector UInt8 32) (n : Vector UInt8 12) (A P : ByteAr
   cases ChaCha20Poly1305.encrypt k n A P <;> rfl
 
 theorem chacha_decrypt (k : Vector UInt8 32) (n : Vector UInt8 12) (A C : ByteArray)
-    (t : Vector UInt8 16) (hA : A.size = 5) (hC : C.size ≤ 2 ^ 14 + 256) :
+    (t : Vector UInt8 16) (hA : A.size ≤ 13) (hC : C.size ≤ 2 ^ 14 + 256) :
     Rfc5116.chacha20Poly1305.decrypt (toBytes k) (toBytes n) A (C ++ toBytes t) =
       ChaCha20Poly1305.decrypt k n A C t := by
   have hT := toBytes_size t
@@ -120,7 +120,7 @@ def Opens {ε : Type} (D : Option ByteArray) (buf : Slice Std.U8)
 theorem seals_gcm {v : Aes.Variant} {k : Vector UInt8 (4 * v.Nk)} {n : Array Std.U8 12#usize}
     {aad buf : Slice Std.U8} {ε : Type} {a b : ε}
     {r : core.result.Result (Array Std.U8 16#usize) ε × Slice Std.U8}
-    (hA : aad.length = 5) (hP : buf.length ≤ 2 ^ 14 + 1)
+    (hA : aad.length ≤ 13) (hP : buf.length ≤ 2 ^ 14 + 1)
     (h : AesGcm.GcmForms.Sealed a b (Gcm.encrypt (Gcm.aesCiph v k) 128 (bs n.val) (bs buf.val)
       (bs aad.val)) buf r) :
     Seals ((Rfc5116.gcm v).encrypt (toBytes k) (bs n.val) (bs aad.val) (bs buf.val)) buf r := by
@@ -147,7 +147,7 @@ theorem seals_gcm {v : Aes.Variant} {k : Vector UInt8 (4 * v.Nk)} {n : Array Std
 theorem opens_gcm {v : Aes.Variant} {k : Vector UInt8 (4 * v.Nk)} {n : Array Std.U8 12#usize}
     {aad buf : Slice Std.U8} {tag : Array Std.U8 16#usize} {ε : Type} {a b c : ε}
     {r : core.result.Result Unit ε × Slice Std.U8}
-    (hA : aad.length = 5) (hP : buf.length ≤ 2 ^ 14 + 256)
+    (hA : aad.length ≤ 13) (hP : buf.length ≤ 2 ^ 14 + 256)
     (h : AesGcm.GcmForms.Opened a b c (Gcm.decrypt (Gcm.aesCiph v k) 128 (bs n.val) (bs
       buf.val)
       (bs aad.val) (bs tag.val)) aad buf r) :
@@ -180,7 +180,7 @@ theorem opens_gcm {v : Aes.Variant} {k : Vector UInt8 (4 * v.Nk)} {n : Array Std
 
 theorem seals_chacha {k : Vector UInt8 32} {n : Vector UInt8 12} {aad buf : Slice Std.U8}
     {ε : Type} {a : ε} {r : core.result.Result (Array Std.U8 16#usize) ε × Slice Std.U8}
-    (hA : aad.length = 5) (hP : buf.length ≤ 2 ^ 14 + 1)
+    (hA : aad.length ≤ 13) (hP : buf.length ≤ 2 ^ 14 + 1)
     (h : Chacha20Poly1305.Aead.Sealed a (ChaCha20Poly1305.encrypt k n (bs aad.val) (bs buf.val)) buf r) :
     Seals (Rfc5116.chacha20Poly1305.encrypt (toBytes k) (toBytes n) (bs aad.val) (bs buf.val))
       buf r := by
@@ -206,7 +206,7 @@ theorem seals_chacha {k : Vector UInt8 32} {n : Vector UInt8 12} {aad buf : Slic
 
 theorem opens_chacha {k : Vector UInt8 32} {n : Vector UInt8 12} {aad buf : Slice Std.U8}
     {t : Vector UInt8 16} {ε : Type} {a b : ε} {r : core.result.Result Unit ε × Slice Std.U8}
-    (hA : aad.length = 5) (hP : buf.length ≤ 2 ^ 14 + 256)
+    (hA : aad.length ≤ 13) (hP : buf.length ≤ 2 ^ 14 + 256)
     (h : Chacha20Poly1305.Aead.Opened a b (ChaCha20Poly1305.decrypt k n (bs aad.val) (bs buf.val) t)
       buf r) :
     Opens (Rfc5116.chacha20Poly1305.decrypt (toBytes k) (toBytes n) (bs aad.val)
@@ -252,13 +252,13 @@ def openOf (k : record.Key) (n : Array Std.U8 12#usize) (aad buf : Slice Std.U8)
   | .ChaCha20Poly1305 k =>
     chacha20_poly1305.chacha20poly1305.ChaCha20Poly1305.open_in_place_detached k n aad buf tag
 
-/-- Each record key computes its suite's AEAD on a record's lengths. -/
+/-- Each record key computes its suite's AEAD on the lengths of a TLS 1.3 or a TLS 1.2 record. -/
 structure Ciphers (s : Tls.Spec.CipherSuite) (key : ByteArray) (k : record.Key) : Prop where
-  seals : ∀ (n : Array Std.U8 12#usize) (aad buf : Slice Std.U8), aad.length = 5 →
+  seals : ∀ (n : Array Std.U8 12#usize) (aad buf : Slice Std.U8), aad.length ≤ 13 →
     buf.length ≤ 2 ^ 14 + 1 → sealOf k n aad buf ⦃ r =>
       Seals (s.aead.encrypt key (bs n.val) (bs aad.val) (bs buf.val)) buf r ⦄
   opens : ∀ (n : Array Std.U8 12#usize) (aad buf : Slice Std.U8) (tag : Array Std.U8 16#usize),
-    aad.length = 5 → buf.length ≤ 2 ^ 14 + 256 → openOf k n aad buf tag ⦃ r =>
+    aad.length ≤ 13 → buf.length ≤ 2 ^ 14 + 256 → openOf k n aad buf tag ⦃ r =>
       Opens (s.aead.decrypt key (bs n.val) (bs aad.val) (bs buf.val ++ bs tag.val)) buf r ⦄
 
 theorem aes128_ciphers (key : Array Std.U8 16#usize) :
@@ -311,8 +311,23 @@ theorem chacha_ciphers (key : Array Std.U8 32#usize) :
 
 /-! ## `seal` and `open` -/
 
-theorem keyRep {E : Type} (e : Entropy E) {s : Tls.Spec.CipherSuite} {key : ByteArray}
-    {k : record.Key} (h : Ciphers s key k) : KeyRep (floor e).RecordKeyInst s key k where
+/-- The record key `k` computes `alg` under `key` on the lengths of a TLS 1.3 or a TLS 1.2 record:
+at most 13 octets of additional data, and the plaintext of one record. -/
+structure KeyRepAt {K : Type} (I : _root_.tls_client.provider.RecordKey K)
+    (alg : Rfc5116.Algorithm) (key : ByteArray) (k : K) : Prop where
+  seals : ∀ n aad buf tag, aad.length ≤ 13 → buf.length ≤ 2 ^ 14 + 1 →
+    I.«seal» k n aad buf tag ⦃ x => x.2.1.length = buf.length ∧ match x.1 with
+      | .Ok _ => alg.encrypt key (bs n.val) (bs aad.val) (bs buf.val) =
+          some (bs x.2.1.val ++ bs x.2.2.val)
+      | .Err _ => alg.encrypt key (bs n.val) (bs aad.val) (bs buf.val) = none ⦄
+  opens : ∀ n aad buf, aad.length ≤ 13 → 16 ≤ buf.length → buf.length ≤ 2 ^ 14 + 256 →
+    I.«open» k n aad buf ⦃ x => x.2.length = buf.length ∧ match x.1 with
+      | .Ok _ => alg.decrypt key (bs n.val) (bs aad.val) (bs buf.val) =
+          some (bs (x.2.val.take (buf.length - 16)))
+      | .Err _ => alg.decrypt key (bs n.val) (bs aad.val) (bs buf.val) = none ⦄
+
+theorem keyRepAt {E : Type} (e : Entropy E) {s : Tls.Spec.CipherSuite} {key : ByteArray}
+    {k : record.Key} (h : Ciphers s key k) : KeyRepAt (floor e).RecordKeyInst s.aead key k where
   seals n aad buf tag hA hP := by
     change record.Key.Insts.Tls_clientProviderRecordKey.seal k n aad buf tag ⦃ _ ⦄
     have hs := h.seals n aad buf hA hP
@@ -374,6 +389,11 @@ theorem keyRep {E : Type} (e : Entropy E) {s : Tls.Spec.CipherSuite} {key : Byte
             record.RecordKeyKey.open.closure_1.Insts.CoreOpsFunctionFnOnceTupleErrorProviderError.call_once,
             WP.spec_ok]
           exact ⟨m2, k2⟩
+
+theorem keyRep {E : Type} (e : Entropy E) {s : Tls.Spec.CipherSuite} {key : ByteArray}
+    {k : record.Key} (h : Ciphers s key k) : KeyRep (floor e).RecordKeyInst s key k where
+  seals n aad buf tag hA hP := (keyRepAt e h).seals n aad buf tag (by omega) hP
+  opens n aad buf hA h16 hP := (keyRepAt e h).opens n aad buf (by omega) h16 hP
 
 theorem array_spec (N : Std.Usize) (key : Slice Std.U8) (h : key.length = N.val) :
     record.array N key ⦃ r => ∃ a : Array Std.U8 N, r = .Ok a ∧ a.val = key.val ⦄ := by

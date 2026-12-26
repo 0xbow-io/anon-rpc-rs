@@ -7,6 +7,7 @@ a visible change.
 -/
 import TlsClientFloor.Proofs.Shipped
 import TlsClientFloor.Proofs.Public
+import TlsClientFloor.Proofs.Dual12
 import TlsClientFloor.Wasm32.Proofs.Carried
 import TlsClientFloor.X86.Proofs.Carried
 import TlsClientFloor.Armv7.Proofs.Carried
@@ -53,6 +54,13 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClientFloor.shipped
 #print axioms TlsClientFloor.held_used
 #print axioms TlsClientFloor.shipped_public
+#print axioms TlsClientFloor.clone_law
+#print axioms TlsClientFloor.prf_law
+#print axioms TlsClientFloor.key_law12
+#print axioms TlsClientFloor.laws12
+#print axioms TlsClientFloor.chain12
+#print axioms TlsClientFloor.view_unconnected
+#print axioms TlsClientFloor.shipped_dual
 #print axioms TlsClientFloor.Wasm32.shipped
 #print axioms TlsClientFloor.Wasm32.shipped_public
 #print axioms TlsClientFloor.X86.shipped

@@ -1,4 +1,4 @@
-axiom-audit: 2769 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 2830 declarations, none beyond propext, Classical.choice, Quot.sound
 'TlsClientFloor.hash_law' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClientFloor.hmac_law' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClientFloor.key_law' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -14,6 +14,13 @@ axiom-audit: 2769 declarations, none beyond propext, Classical.choice, Quot.soun
 'TlsClientFloor.shipped' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClientFloor.held_used' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClientFloor.shipped_public' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClientFloor.clone_law' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClientFloor.prf_law' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClientFloor.key_law12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClientFloor.laws12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClientFloor.chain12' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClientFloor.view_unconnected' depends on axioms: [propext, Classical.choice, Quot.sound]
+'TlsClientFloor.shipped_dual' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClientFloor.Wasm32.shipped' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClientFloor.Wasm32.shipped_public' depends on axioms: [propext, Classical.choice, Quot.sound]
 'TlsClientFloor.X86.shipped' depends on axioms: [propext, Classical.choice, Quot.sound]
