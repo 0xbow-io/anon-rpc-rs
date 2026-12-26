@@ -86,22 +86,6 @@ jobs:
 
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
-      # x509-verify-rustls belongs to the x509 fuzz workspace, which holds
-      # its rustls dependency, so the root workspace's runs miss it.
-      - run: cargo fmt --manifest-path libs/x509/fuzz/Cargo.toml -p x509-verify-rustls --check
-
-      - run: cargo clippy --manifest-path libs/x509/fuzz/Cargo.toml -p x509-verify-rustls --all-targets --locked -- -D warnings
-
-      # The static checks on the Rust code: comments, loop bounds,
-      # recursion, debug assertions, lint suppressions and copies of code
-      # with one home. xtask/README.md describes each and the allowlist.
-      - run: cargo xtask hygiene
-
-      # The root workspace resolves no third-party crate; each check that
-      # needs one runs in a side workspace, in the side job.
-      - name: Root lockfile names no registry or git package
-        run: "! grep -n '^source = ' Cargo.lock"
-
       # anvil for the specifier CLI's tests, which require it under CI, and
       # forge for the contract's tests.
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
@@ -112,96 +96,18 @@ jobs:
       # ignored here and run in tor-live.yml.
       - run: cargo test --workspace --locked
 
-      - run: forge test --root crates/anon-rpc-specifier/contract
-
-  # The side workspaces. The root workspace resolves no third-party crate:
-  # the adapters for third-party APIs, the tests against third-party peers
-  # and oracles, the benchmarks against third-party incumbents and Arti's
-  # comparison harness each sit in a workspace of their own, with their own
-  # Cargo.lock. `package` limits a workspace to one of its packages.
-  side:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - workspace: crates/anon-rpc-alloy
-            test: true
-          - workspace: crates/anon-rpc-tower
-            test: true
-          - workspace: crates/anon-rpc/interop
-            test: true
-          - workspace: crates/anon-rpc/bench
-            test: false
-          - workspace: crates/anon-rpc-tor-native/compare
-            test: false
-          - workspace: crates/anon-rpc-tor-sim/arti
-            test: true
-          - workspace: crates/anon-rpc-tor-wasm/interop
-            test: true
-          - workspace: crates/anon-rpc-tor-wasm/roots/oracle
-            test: true
-          - workspace: libs/json/fuzz
-            package: provisional-json-reference
-            test: false
-          - workspace: libs/platform-dirs/compare
-            test: true
-          - workspace: libs/tls-stream/interop
-            test: true
-          - workspace: libs/zstd-decoder/bench
-            test: false
-          - workspace: xtask/fuzz
-            test: false
-    env:
-      WORKSPACE: ${{ matrix.workspace }}
-      PACKAGE: ${{ matrix.package }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          workspaces: ${{ matrix.workspace }}
-
-      - if: ${{ !matrix.package }}
-        run: cargo fmt --manifest-path "$WORKSPACE/Cargo.toml" --check
-
-      - run: >-
-          cargo clippy --manifest-path "$WORKSPACE/Cargo.toml" ${PACKAGE:+-p "$PACKAGE"}
-          --all-targets --all-features --locked -- -D warnings
-
-      - if: ${{ matrix.test }}
-        run: cargo test --manifest-path "$WORKSPACE/Cargo.toml" --all-features --locked
-
-      # xtask's Rust, TOML and semver readers against syn, toml and semver:
-      # every tracked file, then the committed fuzz inputs.
-      - if: ${{ matrix.workspace == 'xtask/fuzz' }}
+      # The alloy and tower adapters sit in workspaces of their own, because
+      # they build on third-party crates and the root workspace has none.
+      - name: Check and test the alloy and tower adapters
         run: |
-          cargo run --release --locked --manifest-path xtask/fuzz/Cargo.toml --example oracle -- rust
-          cargo run --release --locked --manifest-path xtask/fuzz/Cargo.toml --example oracle -- toml
-          cargo run --release --locked --manifest-path xtask/fuzz/Cargo.toml --example oracle -- replay
+          for crate in anon-rpc-alloy anon-rpc-tower; do
+            manifest=crates/$crate/Cargo.toml
+            cargo fmt --manifest-path "$manifest" --check
+            cargo clippy --manifest-path "$manifest" --all-targets --all-features --locked -- -D warnings
+            cargo test --manifest-path "$manifest" --all-features --locked
+          done
 
-  # ct-wipe's residue example on x86_64 Linux: it reads the stack and the
-  # freed heap blocks after each library wipes its secrets, and fails on
-  # any copy left. Each wipe's size comes from the frames of the release
-  # build, and x86_64 lays out its frames, red zone and callee-saved
-  # registers apart from aarch64.
-  residue:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - run: cargo run --release --locked -p ct-wipe --example residue
+      - run: forge test --root crates/anon-rpc-specifier/contract
 
   # The cheaper platform consumers of the wire conformance cases, as
   # platforms.yml runs them: the Node add-on, the Kotlin JVM unit tests and

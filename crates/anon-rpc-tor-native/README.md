@@ -296,9 +296,6 @@ repeat requests' times and the onion request's time.
 cargo test --release -p anon-rpc-tor-native --test live -- --ignored --nocapture
 ```
 
-The `native-driver-linux` and `native-driver-macos` jobs in
-`.github/workflows/tor-live.yml` run it and print the peak resident set size.
-
 ### Comparison with Arti
 
 `compare` runs one engine per process, ours or Arti's, from empty directories:
