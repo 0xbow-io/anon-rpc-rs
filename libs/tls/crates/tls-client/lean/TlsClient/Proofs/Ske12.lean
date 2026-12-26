@@ -265,19 +265,23 @@ theorem generate_ecdhe_spec {inst : provider.Provider P H K E D} {p : P} (law : 
     group.KeyShare.generate inst p g out ⦃ x => match x.1 with
       | .Ok (sh, n) => n.val ≤ 97 ∧ sh.group = g ∧
           ∃ key, Generated inst sh (specGroup g, key) (bs (x.2.val.take n.val))
-      | .Err e => e = .Provider ⦄ := by
+      | .Err e => e = .Provider ∧ ProviderFails inst p ⦄ := by
   unfold group.KeyShare.generate
   obtain ⟨parts, hparts, hp, -, -⟩ := TlsClient.ChecksP.ok_of_spec (parts_spec g)
   rw [hparts]; simp only [bind_ok]
   step as ⟨elen, helen⟩
   have hel : elen.val ≤ 97 := by rw [helen]; cases parts.ecdh <;> decide
   step as ⟨s, back, hs, hsl, hback⟩
-  step with law.ecdh parts.ecdh s (by omega) as ⟨r, s1, hs1, hr⟩
+  step with self_spec (law.ecdh parts.ecdh s (by omega)) as ⟨r, s1, hs1, hr, hcall⟩
   cases r with
   | Err e =>
     simp only [core.result.Result.map_err,
       group.KeyShare.generate.closure.Insts.CoreOpsFunctionFnOnceTupleProviderErrorError.call_once]
     question
+    first
+      | exact ⟨rfl, Or.inr (Or.inl ⟨_, _, _, _, hcall⟩)⟩
+      | exact ⟨trivial, Or.inr (Or.inl ⟨_, _, _, _, hcall⟩)⟩
+      | exact Or.inr (Or.inl ⟨_, _, _, _, hcall⟩)
   | Ok k =>
   obtain ⟨d, hd, hpub⟩ := hr
   simp only [core.result.Result.map_err, bind_ok]
@@ -320,7 +324,7 @@ theorem agree_spec12 {inst : prf.PrfProvider P H K E D} {p : P}
           Tls.Spec.Tls12.agree12 (specGroup named) key (bs point.val) =
             .ok (bs (w.public.val.take w.public_len.val),
               bs (w.pre_master.bytes.val.take w.pre_master.len.val))
-      | .Err e => e = .Provider ∨ ∃ key a,
+      | .Err e => (e = .Provider ∧ ProviderFails inst.providerProviderInst p) ∨ ∃ key a,
           Tls.Spec.Tls12.agree12 (specGroup named) key (bs point.val) = .error a ∧
             errAlert e = some a ⦄ := by
   unfold tls12.handshake.agree
@@ -456,6 +460,12 @@ variable {P V H K E D H' K' E' D' Pk : Type} {inst : prf.PrfProvider P H K E D}
   {vinst : verify.Authenticator V P H' K' E' D'} {env : handshake.Env P V}
   {Abs : suite.HashAlg → List Std.U8 → H → Prop}
 
+/-- The TLS 1.2 client's own refusals: a call of the provider `env.p`'s that returned `Err`, or an
+error of its own that its authenticator returned. -/
+def Why12 (inst : provider.Provider P H K E D) (vinst : verify.Authenticator V P H' K' E' D')
+    (env : handshake.Env P V) (e : error.Error) : Prop :=
+  (e = .Provider ∧ ProviderFails inst env.p) ∨ (AuthFails vinst env e ∧ LocalErr e)
+
 /-- The specification's check of a ServerKeyExchange `msg` that a base `b` and an offer receive
 after the chain `chain`. -/
 def checkOf (auth : Tls.Spec.Authentication Pk) (offer : tls12.handshake.Offer12)
@@ -468,7 +478,7 @@ def checkOf (auth : Tls.Spec.Authentication Pk) (offer : tls12.handshake.Offer12
 public value and premaster secret of `agree12` under a key the provider drew, with `msg` absorbed;
 on a refusal, the specification's alert, the client's own refusals, or the agreement's alert. -/
 def SkeOut (Abs : suite.HashAlg → List Std.U8 → H → Prop) (auth : Tls.Spec.Authentication Pk)
-    (offer : tls12.handshake.Offer12) (b : tls12.handshake.Base P H K E D) (m : List Std.U8)
+    (F : error.Error → Prop) (offer : tls12.handshake.Offer12) (b : tls12.handshake.Base P H K E D) (m : List Std.U8)
     (chain : List ByteArray) (msg : Slice Std.U8) :
     core.result.Result (tls12.handshake.State12 P H K E D) error.Error → Prop
   | .Ok st => ∃ g point, checkOf auth offer b chain msg = .ok (g, point) ∧ ∃ w key,
@@ -479,7 +489,7 @@ def SkeOut (Abs : suite.HashAlg → List Std.U8 → H → Prop) (auth : Tls.Spec
       w.base = { b with transcript := w.base.transcript } ∧
       w.base.transcript.alg = b.transcript.alg ∧
       Abs b.transcript.alg (m ++ msg.val) w.base.transcript.hash
-  | .Err e => Refused (checkOf auth offer b chain msg) e ∨ LocalErr e ∨
+  | .Err e => Refused (checkOf auth offer b chain msg) e ∨ F e ∨
       ∃ g point, checkOf auth offer b chain msg = .ok (g, point) ∧ ∃ key a,
         Tls.Spec.Tls12.agree12 g key point = .error a ∧ errAlert e = some a
 
@@ -503,7 +513,7 @@ theorem server_key_exchange_spec12 {auth : Tls.Spec.Authentication Pk}
     (hne : chain ≠ []) (offer : tls12.handshake.Offer12) (hng : offer.n_groups.val ≤ 3)
     (msg : Slice Std.U8) (hlen : m.length + msg.length < 2 ^ 64) :
     tls12.handshake.server_key_exchange inst vinst s env offer msg ⦃ r =>
-      SkeOut Abs auth offer s.base m chain msg r ⦄ := by
+      SkeOut Abs auth (Why12 inst.providerProviderInst vinst env) offer s.base m chain msg r ⦄ := by
   unfold tls12.handshake.server_key_exchange
   simp only [core.slice.Slice.get, core.slice.index.SliceIndexRangeFromUsizeSlice.get]
   by_cases h4 : 4 ≤ msg.length
@@ -568,8 +578,8 @@ theorem server_key_exchange_spec12 {auth : Tls.Spec.Authentication Pk}
       simp only [Option.isNone_none, Bool.and_self, Hello12P.ensure_true, ok_bind'] at hC
       simp only [Option.isSome_none, Bool.false_eq_true, ite_false,
         messages.Chain.new, bind_ok]
-      step with hauth.chain ⟨alloc.vec.Vec.deref s.certificate, s.spans⟩ _ hsp
-        (by intro h0; apply hne; simpa using h0) as ⟨r1, ha⟩
+      step with self_spec (hauth.chain ⟨alloc.vec.Vec.deref s.certificate, s.spans⟩ _ hsp
+        (by intro h0; apply hne; simpa using h0)) as ⟨r1, ha, hcall⟩
       rw [cert_entries] at ha
       cases r1 with
       | Err e =>
@@ -577,7 +587,7 @@ theorem server_key_exchange_spec12 {auth : Tls.Spec.Authentication Pk}
         rcases ha with ⟨a, hx, he⟩ | hl
         · refine Or.inl ⟨a, ?_, he⟩
           rw [hC, hx]; rfl
-        · exact Or.inr (Or.inl hl)
+        · exact Or.inr (Or.inl (Or.inr ⟨⟨_, hcall⟩, hl⟩))
       | Ok key =>
       obtain ⟨key', hx, hkey⟩ := ha
       question
@@ -653,7 +663,7 @@ theorem server_key_exchange_spec12 {auth : Tls.Spec.Authentication Pk}
         · rw [hwb]; exact htm
       | Err e =>
         rcases h2 with hp | ⟨key2, a, hag, he⟩
-        · exact Or.inr (Or.inl (Or.inr (Or.inl hp)))
+        · exact Or.inr (Or.inl (Or.inl hp))
         · exact Or.inr (Or.inr ⟨_, _, hC, key2, a, hag, he⟩)
   · have h4' : ¬ (4#usize : Std.Usize) ≤ Slice.length msg := by simpa using h4
     simp only [h4', ite_false, bind_ok, tls12.handshake.unexpected, error.Error.unexpected,

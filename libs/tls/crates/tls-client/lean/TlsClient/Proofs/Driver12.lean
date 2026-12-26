@@ -20,7 +20,7 @@ open TlsClient.CodecP TlsClient.RecordP TlsClient.ProtectP TlsClient.Protect12P 
 open Tls.Spec.Tls12 (RecordAead Session12 Sent12 Config12 Conn12 Receives12 Refuses12 Ended12
   Run12 Rejects12 Ends12 Reads12)
 
-variable {P V H K E D H' K' E' D' Pk : Type}
+variable {P V H K E D H' K' E' D' Pk : Type} {F : error.Error → Prop}
 
 /-! ## Headers -/
 
@@ -86,13 +86,13 @@ theorem Counted12.run {cfg : Config12 Pk} {b : ByteArray} {c : Conn12} {n : Nat}
 /-- The records the specification takes and the Rust refuses, each with its condition and alert:
 `RecAlt12` at the end of the octets. `l0` is what the specification had sent and `w0` the octets
 in the output when the input started; `out0` those in the output when the record came. -/
-inductive Alt12 (cfg : Config12 Pk) (l0 : List Sent12) (w0 : Nat) :
+inductive Alt12 (F : error.Error → Prop) (cfg : Config12 Pk) (l0 : List Sent12) (w0 : Nat) :
     ByteArray → error.Error → Bool → Prop where
   | record {b : ByteArray} {c : Conn12} {r : Tls.Spec.Record} {n out0 : Nat} {e : error.Error}
       {full : Bool} (hc : Counted12 cfg b c n) (ho : c.closed = false)
       (hl0 : ∃ l, c.sent = l0 ++ l) (h0 : QuietAfter l0 c.sent → out0 = w0)
-      (ha : RecAlt12 cfg c r n out0 e full) :
-      Alt12 cfg l0 w0 (b ++ Tls.Spec.encodeRecord r.type r.version r.fragment) e full
+      (ha : RecAlt12 F cfg c r n out0 e full) :
+      Alt12 F cfg l0 w0 (b ++ Tls.Spec.encodeRecord r.type r.version r.fragment) e full
 
 /-- `rx` starts a record that isn't all there, with a header that `take` has let through. -/
 def Started12 (keyed : Bool) (rx : List Std.U8) : Prop :=
@@ -129,13 +129,13 @@ structure Driven12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.
 
 /-- Why the octets `rcv` failed the connection `y`: the specification refuses them, the server
 ended the connection, or one of the cases `Alt12` names. -/
-def Failing12 (I : provider.RecordKey K) (cfg : Config12 Pk) (l0 : List Sent12) (w0 : Nat)
+def Failing12 (F : error.Error → Prop) (I : provider.RecordKey K) (cfg : Config12 Pk) (l0 : List Sent12) (w0 : Nat)
     (rcv : ByteArray)
     (y : tls12.connection.Connection12 P H K E D) (e : error.Error) : Prop :=
   y.out.val.length ≤ outCap ∧ WriteRep I y ∧
     ((∃ a s, errAlert e = some a ∧ Rejects12 cfg rcv s a) ∨
       (∃ d code, e = .Peer d ∧ error.AlertDescription.code d = ok code ∧ Ends12 cfg rcv code.val) ∨
-      ∃ full, Alt12 cfg l0 w0 rcv e full)
+      ∃ full, Alt12 F cfg l0 w0 rcv e full)
 
 theorem header_wanted_spec (rx : Slice Std.U8) (h : Started rx.val) :
     tls12.connection.header_wanted rx ⦃ n => 0 < n.val ∧ n.val ≤ 5 + (2 ^ 14 + 256) ∧
@@ -172,7 +172,7 @@ theorem take12_spec {inst : prf.PrfProvider P H K E D}
           ∃ c', Driven12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg o0 l0 y.2 c'
             (rcv ++ bs (data.val.take n.val)) dlv
       | .Err e => ∃ n, n ≤ data.val.length ∧
-          Failing12 inst.providerProviderInst.RecordKeyInst cfg l0 o0.1.val.length (rcv ++ bs (data.val.take n)) y.2 e ⦄ := by
+          Failing12 (Ske12P.Why12 inst.providerProviderInst vinst env) inst.providerProviderInst.RecordKeyInst cfg l0 o0.1.val.length (rcv ++ bs (data.val.take n)) y.2 e ⦄ := by
   obtain ⟨hb, hsent, hr⟩ := hx
   have hcap := hb.cap
   have hlv : (Slice.len data).val = data.val.length := by rw [Slice.len_val]
@@ -293,7 +293,7 @@ theorem take12_spec {inst : prf.PrfProvider P H K E D}
           ∃ c', Driven12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg o0 l0 y.2 c'
             (rcv ++ bs (data.val.take n.val)) dlv
       | .Err e => ∃ n, n ≤ data.val.length ∧
-          Failing12 inst.providerProviderInst.RecordKeyInst cfg l0 o0.1.val.length (rcv ++ bs (data.val.take n)) y.2
+          Failing12 (Ske12P.Why12 inst.providerProviderInst vinst env) inst.providerProviderInst.RecordKeyInst cfg l0 o0.1.val.length (rcv ++ bs (data.val.take n)) y.2
             e ⦄ := by
     intro lim hlim
     by_cases hover : L > lim
@@ -384,7 +384,7 @@ theorem pieces12_spec {inst : prf.PrfProvider P H K E D}
           ∃ c', Driven12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg o0 l0 y.2 c'
             (rcv ++ bs (data.val.take n.val)) dlv
       | .Err e => ∃ n, n ≤ data.val.length ∧
-          Failing12 inst.providerProviderInst.RecordKeyInst cfg l0 o0.1.val.length (rcv ++ bs (data.val.take n)) y.2
+          Failing12 (Ske12P.Why12 inst.providerProviderInst vinst env) inst.providerProviderInst.RecordKeyInst cfg l0 o0.1.val.length (rcv ++ bs (data.val.take n)) y.2
             e ⦄ := by
   unfold tls12.connection.Connection12.pieces tls12.connection.Connection12.pieces_loop
   have hlv : (Slice.len data).val = data.val.length := by rw [Slice.len_val]
@@ -395,7 +395,7 @@ theorem pieces12_spec {inst : prf.PrfProvider P H K E D}
         ∃ c', Driven12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg o0 l0 y.1 c'
           (rcv ++ bs (data.val.take y.2.1.val)) dlv
     | some e => ∃ n, n ≤ data.val.length ∧
-        Failing12 inst.providerProviderInst.RecordKeyInst cfg l0 o0.1.val.length (rcv ++ bs (data.val.take n)) y.1 e)
+        Failing12 (Ske12P.Why12 inst.providerProviderInst vinst env) inst.providerProviderInst.RecordKeyInst cfg l0 o0.1.val.length (rcv ++ bs (data.val.take n)) y.1 e)
   · apply loop.spec_decr_nat
       (fun y : tls12.connection.Connection12 P H K E D × Std.Usize × Option error.Error =>
         if y.2.2.isNone then data.val.length - y.2.1.val + 1 else 0)
@@ -404,7 +404,7 @@ theorem pieces12_spec {inst : prf.PrfProvider P H K E D}
             ∃ c', Driven12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg o0 l0 y.1 c'
               (rcv ++ bs (data.val.take y.2.1.val)) dlv
         | some e => ∃ n, n ≤ data.val.length ∧
-            Failing12 inst.providerProviderInst.RecordKeyInst cfg l0 o0.1.val.length (rcv ++ bs (data.val.take n)) y.1 e)
+            Failing12 (Ske12P.Why12 inst.providerProviderInst vinst env) inst.providerProviderInst.RecordKeyInst cfg l0 o0.1.val.length (rcv ++ bs (data.val.take n)) y.1 e)
     · rintro ⟨x1, used, failed⟩ hinv
       dsimp only at hinv ⊢
       unfold tls12.connection.Connection12.pieces_loop.body
@@ -520,7 +520,7 @@ theorem input12_spec {inst : prf.PrfProvider P H K E D}
             (rcv ++ bs (data.val.take n.val)) dlv
       | .Err e => y.2.phase = .Failed e ∧
           ∃ n, ∃ x1 : tls12.connection.Connection12 P H K E D, n ≤ data.val.length ∧
-          Failing12 inst.providerProviderInst.RecordKeyInst cfg l0 o0.1.val.length (rcv ++ bs (data.val.take n)) x1 e ∧
+          Failing12 (Ske12P.Why12 inst.providerProviderInst vinst env) inst.providerProviderInst.RecordKeyInst cfg l0 o0.1.val.length (rcv ++ bs (data.val.take n)) x1 e ∧
           (error.Error.alert e = ok none → y.2 = { x1 with phase := .Failed e }) ∧
           (∀ d, error.Error.alert e = ok (some d) → ∃ code, error.AlertDescription.code d = ok code ∧
             AlertQueued inst.providerProviderInst.RecordKeyInst x1 { y.2 with phase := x1.phase }
@@ -610,7 +610,7 @@ theorem counted_pre {cfg : Config12 Pk} {b : ByteArray} {c : Conn12} {n : Nat}
 `input` starts (`w0 = 0`), no refusal is OutputFull: the flight comes before the client sends
 anything else, and it fits in the empty buffer. -/
 theorem drained_no_output_full {cfg : Config12 Pk} {l0 : List Sent12} {rcv : ByteArray}
-    {e : error.Error} {full : Bool} (h : Alt12 cfg l0 0 rcv e full) : full = false := by
+    {e : error.Error} {full : Bool} (h : Alt12 F cfg l0 0 rcv e full) : full = false := by
   cases h with
   | record hc _ hl0 h0 ha =>
   cases ha with

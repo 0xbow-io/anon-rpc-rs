@@ -272,8 +272,8 @@ theorem dual_held {p : P} {config : client.Config V} {server : client.ServerName
       (versions.Client.error pinst.providerProviderInst vinst v = ok none → rcv = bs seen ∧
         ∃ st, ViewAt pinst Abs cfg cfg12 hV hD d.core seen dlv st) ∧
       (∀ e, versions.Client.error pinst.providerProviderInst vinst v = ok (some e) →
-        Refused pinst.providerProviderInst.RecordKeyInst pinst.providerProviderInst cfg hV hD cfg12
-          seen e) := by
+        Refused pinst.providerProviderInst.RecordKeyInst pinst.providerProviderInst vinst d.core cfg
+          hV hD cfg12 seen e) := by
   obtain ⟨d, hV, hD, cfg12, m, seen, rfl, henc, hhello, hcfg, hx, hrest, hnf⟩ :=
     held_inv hguard law law12 glaw hdit hv
   refine ⟨d, hV, hD, cfg12, m, seen, rfl, hx.1, henc, hhello, hcfg, hrest, fun he => ?_, fun e he => ?_⟩
@@ -300,7 +300,7 @@ theorem view_authentic {x : versions.dual.Core P V H K E D} {seen : List Std.U8}
     refine ⟨fun c' e hc hs => ?_, fun _ _ _ hc => (by cases hc)⟩
     cases hc
     rcases hv with ⟨hl, a, seq, -, -, -, -, hr, -⟩ |
-      ⟨conn, sn, h2, c13, pre, post, b, -, -, -, -, -, ⟨-, hr⟩ | ⟨halt, -, -, -, hr⟩⟩
+      ⟨conn, sn, h2, _, c13, pre, post, b, -, -, -, -, -, ⟨-, hr⟩ | ⟨halt, -, -, -, hr⟩⟩
     · exact Or.inl (run_authentic hr.2 hs)
     · exact Or.inl (run_authentic hr.2 hs)
     · exact Or.inr ⟨halt, run_authentic hr hs⟩
@@ -395,7 +395,7 @@ theorem dual_connected {p : P} {config : client.Config V} {server : client.Serve
       rw [h1] at h4; cases h4
     | inl c' =>
       rcases hst with ⟨hl, -, -, h4, -⟩ |
-        ⟨conn, sn, h2', c13, pre, post, b, h4, -, -, hd, -, hsim'⟩
+        ⟨conn, sn, h2', _, c13, pre, post, b, h4, -, -, hd, -, hsim'⟩
       · rw [h1] at h4; cases h4
       rw [h1] at h4
       injection h4 with h4
@@ -418,7 +418,7 @@ theorem dual_connected {p : P} {config : client.Config V} {server : client.Serve
       exact Or.inl ⟨c', e, rfl, hce, ha13 c' e rfl hce⟩
   · cases st with
     | inl c' =>
-      rcases hst with ⟨hl, -, -, h4, -⟩ | ⟨conn, -, -, -, -, -, -, h4, -⟩
+      rcases hst with ⟨hl, -, -, h4, -⟩ | ⟨conn, -, -, -, -, -, -, -, h4, -⟩
       · rw [h1] at h4; cases h4
       · rw [h1] at h4; cases h4
     | inr c' =>

@@ -384,8 +384,8 @@ open TlsClient.Flight12P in
 /-- What `send_flight` leaves of the connection `c` and the flight `f`: on success, the flight, its
 ChangeCipherSpec and its protected Finished queued, the client's keys installed at sequence
 number 1 and the server's held at 0; on a refusal, the client's own. -/
-def SentFlight (I : provider.RecordKey K) (c : tls12.connection.Connection12 P H K E D)
-    (f : tls12.handshake.Flight) :
+def SentFlight (I : provider.RecordKey K) (F : error.Error → Prop)
+    (c : tls12.connection.Connection12 P H K E D) (f : tls12.handshake.Flight) :
     core.result.Result Unit error.Error × tls12.connection.Connection12 P H K E D → Prop
   | x =>
       x.2.out.val.length ≤ outCap ∧
@@ -404,8 +404,28 @@ def SentFlight (I : provider.RecordKey K) (c : tls12.connection.Connection12 P H
           (∃ pr, x.2.pending_read = some pr ∧
             ProtRep12 I a k.serverKey k.serverIv
               (bs (List.replicate a.recordIvLength 0#u8)) 0 pr)
-      | .Err e => ((e = .BufferFull ∧ outCap < c.out.val.length + flightLen12 f) ∨ e = .Provider) ∧
+      | .Err e => ((e = .BufferFull ∧ outCap < c.out.val.length + flightLen12 f) ∨ F e ∨
+          (e = .Provider ∧ Tls.Spec.Tls12.protectRecord12 (aead12 f.keys.suite)
+            (blockKeys f.keys).clientKey (blockKeys f.keys).clientIv 0
+            (Tls.Spec.Tls12.explicitNonce (blockKeys f.keys).nonceBase 0) .handshake
+            (bs f.finished.val) = none)) ∧
           (WriteRep I c → WriteRep I x.2)
+
+theorem SentFlight.mono {I : provider.RecordKey K} {F G : error.Error → Prop}
+    (hFG : ∀ e, F e → G e) {c : tls12.connection.Connection12 P H K E D}
+    {f : tls12.handshake.Flight}
+    {x : core.result.Result Unit error.Error × tls12.connection.Connection12 P H K E D}
+    (h : SentFlight I F c f x) : SentFlight I G c f x := by
+  obtain ⟨r, c'⟩ := x
+  cases r with
+  | Ok _ => exact h
+  | Err e =>
+    obtain ⟨h1, h2, h3, h4⟩ := h
+    refine ⟨h1, h2, ?_, h4⟩
+    rcases h3 with h | h | h
+    · exact Or.inl h
+    · exact Or.inr (Or.inl (hFG e h))
+    · exact Or.inr (Or.inr h)
 
 open TlsClient.Flight12P in
 /-- `send_flight`: the client's flight in a plaintext record, its ChangeCipherSpec, and its
@@ -417,7 +437,8 @@ theorem send_flight_spec12 {inst : prf.PrfProvider P H K E D} {p : P} (hdit : Di
     (c : tls12.connection.Connection12 P H K E D) (f : tls12.handshake.Flight)
     (h : c.out.val.length ≤ outCap) (hb : f.before_ccs.val.length ≤ 2 ^ 14) :
     tls12.connection.Connection12.send_flight inst c p f ⦃ x =>
-      SentFlight inst.providerProviderInst.RecordKeyInst c f x ⦄ := by
+      SentFlight inst.providerProviderInst.RecordKeyInst
+        (fun e => e = .Provider ∧ ProviderFails inst.providerProviderInst p) c f x ⦄ := by
   simp only [SentFlight]
   obtain ⟨hk1, hk2, hk3⟩ := lens12 f.keys.suite
   have hsplit := key_length_split f.keys.suite
@@ -480,7 +501,7 @@ theorem send_flight_spec12 {inst : prf.PrfProvider P H K E D} {p : P} (hdit : Di
     question
     try simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       WP.spec_ok]
-    refine ⟨b1, by rw [b2, a2], Or.inr h3, fun hw w hw' => hw w ?_⟩
+    refine ⟨b1, by rw [b2, a2], Or.inr (Or.inl h3), fun hw w hw' => hw w ?_⟩
     rw [b2] at hw'; rw [a2] at hw'; exact hw'
   | Ok w =>
   question
@@ -499,7 +520,7 @@ theorem send_flight_spec12 {inst : prf.PrfProvider P H K E D} {p : P} (hdit : Di
       obtain ⟨-, ⟨w', seq', hw', hp'⟩, -⟩ := d3
       rw [hw1] at hw'; cases hw'; exact ⟨_, _, _, _, _, hp'⟩
     rcases d3 with ⟨-, -, hm⟩
-    rcases hm with ⟨he, -, hfull⟩ | ⟨-, hm⟩
+    rcases hm with ⟨he, -, hfull⟩ | ⟨hnone, hm⟩
     · refine Or.inl ⟨he, ?_⟩
       simp [Array.to_slice] at hfull
       unfold flightLen12
@@ -507,7 +528,8 @@ theorem send_flight_spec12 {inst : prf.PrfProvider P H K E D} {p : P} (hdit : Di
       omega
     · rcases hm with hm | hm
       · exact absurd hm (by simp [Tls.Spec.Tls12.maxSequenceNumber12])
-      · exact Or.inr hm
+      · refine Or.inr (Or.inr ⟨hm, ?_⟩)
+        simpa [Array.to_slice, blockKeys, specCT] using hnone
   | Ok u =>
   question
   obtain ⟨rr, hrr, hout, w', hw', hp'⟩ := d3
@@ -527,7 +549,7 @@ theorem send_flight_spec12 {inst : prf.PrfProvider P H K E D} {p : P} (hdit : Di
     question
     try simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       WP.spec_ok]
-    refine ⟨d1, by rw [d2, b2, a2], Or.inr h5, fun _ w1 hw1 => ?_⟩
+    refine ⟨d1, by rw [d2, b2, a2], Or.inr (Or.inl h5), fun _ w1 hw1 => ?_⟩
     rw [hw1] at hw'; cases hw'; exact ⟨_, _, _, _, _, hp'⟩
   | Ok pr =>
   question

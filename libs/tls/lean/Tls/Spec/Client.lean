@@ -68,6 +68,9 @@ structure Hello where
   keys : List (NamedGroup × ClientKey)
   /-- The HelloRetryRequest answered, if any. -/
   retry : Option RetryRequest
+  /-- Where the second ClientHello puts a cookie among the extensions, `none` for last. Section
+  4.1.2 adds "a "cookie" extension if one was provided" and section 4.2 fixes no order. -/
+  cookieAt : Option Nat := none
 
 /-- A client between its ServerHello and the server's Finished. -/
 structure Negotiated where
@@ -119,15 +122,19 @@ def Session.state : Session → ClientState
 
 /-- Section 4.2.2: the ClientHello that answers a HelloRetryRequest is the first one, "replacing
 the list of shares" with one for the selected group ("If a "key_share" extension was supplied in
-the HelloRetryRequest") and "Including a "cookie" extension if one was provided". -/
-def retryHello (first : ClientHello) (r : RetryRequest) (share : Option KeyShareEntry) :
-    ClientHello :=
+the HelloRetryRequest") and "Including a "cookie" extension if one was provided", at `at_` among
+the extensions, or last for `none`. -/
+def retryHello (first : ClientHello) (r : RetryRequest) (share : Option KeyShareEntry)
+    (at_ : Option Nat := none) : ClientHello :=
   let shared := match share with
     | none => first.extensions
     | some e => first.extensions.map fun
       | .keyShareClient _ => .keyShareClient [e]
       | v => v
-  { first with extensions := shared ++ (match r.cookie with | none => [] | some c => [.cookie c]) }
+  { first with extensions := match r.cookie, at_ with
+    | none, _ => shared
+    | some c, none => shared ++ [.cookie c]
+    | some c, some k => shared.take k ++ .cookie c :: shared.drop k }
 
 /-- An alert for a decoding failure. -/
 def decoded {α : Type} (x : Except DecodeError α) : Except AlertDescription α :=
@@ -152,7 +159,7 @@ def onHelloRetryRequest (fresh : NamedGroup → ClientKey) (h : Hello) (msg : By
       | some g => do
         let pub ← computed (clientShare g (fresh g))
         pure (some (KeyShareEntry.mk c pub), [(g, fresh g)])
-  let second := retryHello h.hello r share
+  let second := retryHello h.hello r share h.cookieAt
   let ch2 ← computed (encodeClientHello second).toOption
   pure { hello := second, messages := h.messages ++ [msg, ch2], keys, retry := some r }
 

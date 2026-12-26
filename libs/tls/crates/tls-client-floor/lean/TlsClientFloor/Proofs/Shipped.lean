@@ -208,7 +208,7 @@ theorem used_runs {E T : Type} {e : Entropy E} {tinst : _root_.tls_client.verify
     rcases hr with ⟨n, rfl⟩ | ⟨rfl, hl⟩
     · obtain ⟨-, -, _, _, _, _, -, h3, -⟩ := h3
       exact ⟨h', _, h1, h3⟩
-    · rcases h3 with ⟨h3, -⟩ | ⟨-, _, _, h3, -⟩ | ⟨-, h3, -⟩
+    · rcases h3 with ⟨h3, -⟩ | ⟨-, _, _, h3, -⟩ | ⟨-, -, -, -, h3, -⟩
       · cases h3
       · exact ⟨h', _, h1, h3⟩
       · exact absurd h3 (hl _)

@@ -59,7 +59,7 @@ theorem plaintext_record_spec (inst : provider.Provider P H K E D) (io : connect
       x.2.ccs_sent = io.ccs_sent ∧ match x.1 with
       | .Ok _ => bs x.2.out.val = bs io.out.val ++
           Tls.Spec.encodeRecord (specCT t).code version.val (bs frag.val)
-      | .Err e => LocalErr e ∧ x.2 = io ∧ outCap < io.out.val.length + frag.val.length + 5 ⦄ := by
+      | .Err e => e = .BufferFull ∧ x.2 = io ∧ outCap < io.out.val.length + frag.val.length + 5 ⦄ := by
   unfold connection.Io.plaintext_record
   dsimp only
   step with max_plaintext_spec as ⟨m, hm⟩
@@ -82,7 +82,7 @@ theorem plaintext_record_spec (inst : provider.Provider P H K E D) (io : connect
   · rw [ite_of_pos hlt]
     simp only [WP.spec_ok]
     have hlt' : room.val < i5.val := hlt
-    exact ⟨h, trivial, trivial, trivial, Or.inr (Or.inr (Or.inl rfl)), trivial, by omega⟩
+    exact ⟨h, trivial, trivial, trivial, trivial, trivial, by omega⟩
   · rw [ite_of_neg hlt]
     have hlt : ¬ room.val < i5.val := hlt
     step with RecordP.code_spec as ⟨i6, hi6⟩
@@ -262,8 +262,9 @@ theorem send_handshake_spec {inst : provider.Provider P H K E D} {s : Tls.Spec.C
       | .Ok _ => ∃ r, Tls.Spec.protectRecord s key iv seq .handshake (bs msg.val) 0 = some r ∧
           bs x.2.out.val = bs io.out.val ++ r ∧
           ∃ w', x.2.write = some w' ∧ ProtRep inst.RecordKeyInst s key iv (seq + 1) w'
-      | .Err e => LocalErr e ∧ x.2.out = io.out ∧ Keyed inst x.2 ∧
-          (e = .BufferFull → outCap < io.out.val.length + msg.val.length + 22) ⦄ := by
+      | .Err e => x.2.out = io.out ∧ Keyed inst x.2 ∧
+          ((e = .BufferFull ∧ outCap < io.out.val.length + msg.val.length + 22) ∨
+            (e = .Provider ∧ Tls.Spec.protectRecord s key iv seq .handshake (bs msg.val) 0 = none)) ⦄ := by
   have hl : (Slice.len msg).val = msg.val.length := by rw [Slice.len_val]
   unfold connection.Io.send_handshake connection.Io.send_handshake_loop
   rw [loop]
@@ -283,11 +284,12 @@ theorem send_handshake_spec {inst : provider.Provider P H K E D} {s : Tls.Spec.C
   rw [loop]
   cases r with
   | Err e =>
-    have hl : LocalErr e ∧ io'.out = io.out ∧ Keyed inst io' ∧
-        (e = .BufferFull → outCap < io.out.val.length + msg.val.length + 22) := by
-      obtain ⟨q4, qk, ⟨rfl, -, qf⟩ | ⟨rfl, -⟩⟩ := q4
-      · exact ⟨Or.inr (Or.inr (Or.inl rfl)), q4, qk, fun _ => qf⟩
-      · exact ⟨Or.inr (Or.inl rfl), q4, qk, fun h => by cases h⟩
+    have hl : io'.out = io.out ∧ Keyed inst io' ∧
+        ((e = .BufferFull ∧ outCap < io.out.val.length + msg.val.length + 22) ∨
+          (e = .Provider ∧ Tls.Spec.protectRecord s key iv seq .handshake (bs msg.val) 0 = none)) := by
+      obtain ⟨q4, qk, ⟨rfl, -, qf⟩ | ⟨rfl, qn⟩⟩ := q4
+      · exact ⟨q4, qk, Or.inl ⟨rfl, qf⟩⟩
+      · exact ⟨q4, qk, Or.inr ⟨rfl, by simpa [specCT] using qn⟩⟩
     simpa using ⟨q1, q2, q3, hl⟩
   | Ok u =>
     simp only [bind_ok, ite_true]

@@ -227,16 +227,19 @@ theorem client_input_spec (hx : Runs inst vinst Abs cfg h x c rcv dlv) (data : S
           (n.val = data.val.length ∨ y.2.connection.plain_at ≠ y.2.connection.plain_end) ∧
           (∃ c', Runs inst vinst Abs cfg h y.2 c' (rcv ++ bs (data.val.take n.val)) dlv) ∧
           ∃ o, bs y.2.connection.io.out.val = bs x.connection.io.out.val ++ o
-      | .Err e => y.2.connection.phase = .Failed e ∧ ∃ n, n ≤ data.val.length ∧
-          Failed inst cfg h (rcv ++ bs (data.val.take n)) (bs x.connection.io.out.val)
-            y.2.connection.io e ⦄ := by
+      | .Err e => y.2.connection.phase = .Failed e ∧ ∃ sn n, client.OwnedName.get x.server = ok sn ∧
+          n ≤ data.val.length ∧
+          Failed inst vinst ⟨x.provider, x.config, sn, Array.to_slice verify.OFFERED_SCHEMES⟩ cfg h
+            (rcv ++ bs (data.val.take n)) (bs x.connection.io.out.val) y.2.connection.io e ⦄ := by
   obtain ⟨sn, h1, law, hd⟩ := hx
   unfold client.Client.input
   rw [h1]
   simp only [lift, bind_ok]
   step with input_spec law x.connection hd data as ⟨r, y, hy⟩
   cases r with
-  | Err e => exact hy
+  | Err e =>
+    obtain ⟨k1, n, k2, k3⟩ := hy
+    exact ⟨k1, sn, n, rfl, k2, k3⟩
   | Ok n =>
     obtain ⟨k1, k2, ⟨c', k3⟩, k4⟩ := hy
     exact ⟨k1, k2, ⟨c', sn, h1, law, k3⟩, k4⟩
@@ -253,8 +256,8 @@ theorem client_write_spec (hx : Runs inst vinst Abs cfg h x c rcv dlv) (data : S
           (err = .BufferFull ∧ ∃ e' o,
             Runs inst vinst Abs cfg h y.2 { c with session := .connected e' } rcv dlv ∧
             bs y.2.connection.io.out.val = bs x.connection.io.out.val ++ o) ∨
-          (LocalErr err ∧ y.2.connection.phase = .Failed err ∧
-            y.2.connection.io.out.val.length ≤ outCap) ⦄ := by
+          (∃ e ws, c.session = .connected e ∧ WriteWhy inst x.provider e ws err ∧
+            y.2.connection.phase = .Failed err ∧ y.2.connection.io.out.val.length ≤ outCap) ⦄ := by
   obtain ⟨sn, h1, law, hd⟩ := hx
   unfold client.Client.write
   step with write_spec law.hmac law.key hd data as ⟨r, y, hy⟩
@@ -368,8 +371,8 @@ theorem connected_spec (hx : Runs inst vinst Abs cfg h x c rcv dlv)
       first | exact ⟨_, rfl⟩ | (simp [Tls.Spec.Session.handshaking] at this)
   obtain ⟨b, rest, hb, hrun⟩ : ∃ b rest, rcv = b ++ rest ∧ Tls.Spec.Run cfg h b c := by
     rcases hd.run with ⟨-, -, -, -, b, k1, k2⟩ | ⟨k1, -⟩
-    · exact ⟨b, _, k2, k1⟩
-    · exact ⟨rcv, ByteArray.empty, by simp, k1⟩
+    · exact ⟨b, _, k2, k1.run⟩
+    · exact ⟨rcv, ByteArray.empty, by simp, k1.run⟩
   rw [hs] at hh
   obtain ⟨cn, rfl, he, hl⟩ := hh
   obtain ⟨r, r1, r2⟩ := hl.read
@@ -410,8 +413,8 @@ theorem unconnected_spec (hx : Runs inst vinst Abs cfg h x c rcv dlv)
     simp only [ByteArray.size_append, ByteArray.size_empty] at this
     exact ByteArray.size_eq_zero_iff.mp (by omega)
   rcases hd.run with ⟨-, -, -, k1, b, k2, -⟩ | ⟨k1, data, k2, -⟩
-  · rw [← k1]; exact none b k2
-  · exact empty (by rw [← k2]; exact none _ k1)
+  · rw [← k1]; exact none b k2.run
+  · exact empty (by rw [← k2]; exact none _ k1.run)
 
 /-- `Client::export`: section 7.5's exporter over `exporter_master_secret`. -/
 theorem export_spec (hx : Runs inst vinst Abs cfg h x c rcv dlv) {e : Tls.Spec.Established}

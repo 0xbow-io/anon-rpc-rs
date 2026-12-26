@@ -202,12 +202,15 @@ theorem push_hs_spec (out : alloc.vec.Vec Std.U8) (version : Std.U16) (msg : Sli
     inbox.push_record out .Handshake version msg ⦃ x => match x.1 with
       | .Ok _ => msg.val.length ≤ 2 ^ 14 ∧
           bs x.2.val = bs out.val ++ Tls.Spec.encodeRecord 22 version.val (bs msg.val)
-      | .Err e => e = .Config ∧ x.2 = out ⦄ := by
+      | .Err e => e = .Config ∧ x.2 = out ∧ 2 ^ 14 < msg.val.length ⦄ := by
   unfold inbox.push_record
   step with RecordP.max_plaintext_spec as ⟨mp, hmp⟩
   have hl : (Slice.len msg).val = msg.val.length := by rw [Slice.len_val]
   split_ifs with hgt
-  · simp
+  · have h1 : mp.val < (Slice.len msg).val := hgt
+    simp only [WP.spec_ok]
+    refine ⟨by first | rfl | trivial, by first | rfl | trivial, ?_⟩
+    rw [← hl]; omega
   have hle : msg.val.length ≤ 2 ^ 14 := by
     have : ¬ (Slice.len msg).val > mp.val := by scalar_tac
     omega
@@ -322,7 +325,7 @@ theorem draw_spec {inst : provider.Provider P H K E D} {vinst : verify.Authentic
   cases r with
   | Err e =>
     simp only [MessageP.branch_err, bind_ok, MessageP.residual_err, WP.spec_ok]
-    exact Or.inr (Or.inl hg)
+    exact Or.inr (Or.inl hg.1)
   | Ok shares =>
   obtain ⟨l, keys, pubs, hl, hsh, hf, hpub, hpu, hgr⟩ := hg
   simp only [MessageP.branch_ok, bind_ok]

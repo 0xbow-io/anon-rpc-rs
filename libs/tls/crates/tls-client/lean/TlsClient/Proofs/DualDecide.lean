@@ -45,7 +45,7 @@ theorem fresh_driven {inst : provider.Provider P H K E D} {Abs : suite.HashAlg �
     {env : handshake.Env P V} (cfg : Tls.Spec.ClientConfig Pk) {w : handshake.WaitServerHello P H K E D}
     {h : Tls.Spec.Hello} (hrep : HelloRepG true inst Abs env w h) (out : alloc.vec.Vec Std.U8)
     (hout : out.val.length ≤ outCap) (ccs : Bool) (n : Std.Usize) (hn : n.val ≤ 2) :
-    DrivenG true inst Abs env cfg h
+    DrivenG true inst Abs env cfg h n.val
       { phase := .Live (.WaitServerHello w),
         io := { out := out, read := none, write := none, ccs_sent := ccs },
         rx := alloc.vec.Vec.new Std.U8, plain_at := 0#usize, plain_end := 0#usize,
@@ -131,10 +131,11 @@ def RetryOut (inst : provider.Provider P H K E D) (Abs : suite.HashAlg → List 
       Tls.Spec.clientStep cfg fresh (.waitSh hD) (bs hl.inbox.hs.val) = .ok (.waitSh hD2, [bs ch2]) ∧
       HelloSim hV2 hD2 ∧ ch2.length ≤ 2 ^ 14 ∧
       bs c.io.out.val = bs hl.out.val ++ ccsRecord false ++ Tls.Spec.encodeRecord 22 0x0303 (bs ch2) ∧
-      DrivenG true inst Abs env cfg hV2 c (startOf hV2) ByteArray.empty ByteArray.empty
+      DrivenG true inst Abs env cfg hV2 hl.inbox.ccs.val c (startOf hV2) ByteArray.empty ByteArray.empty
   | .Failed e out' => ((∃ a, errAlert e = some a ∧
         ((∀ fresh, Tls.Spec.clientStep cfg fresh (.waitSh hD) (bs hl.inbox.hs.val) = .error a) ∨
-          MsgAlt cfg (.waitSh hD) (bs hl.inbox.hs.val) a)) ∨ LocalErr e) ∧
+          MsgAlt cfg (.waitSh hD) (bs hl.inbox.hs.val) a)) ∨
+        RetryWhy inst env.p cfg hD (bs hl.inbox.hs.val) hl.out.val.length e) ∧
       ∃ o, FailOut e (bs hl.out.val ++ o) out'
   | _ => False
 
@@ -191,13 +192,13 @@ theorem header_none {W hs0 r : List Std.U8} (hp : Plain W hs0) (hpart : Tls.Spec
 
 /-- What the TLS 1.3 client leaves after the octets `rx` from its first `WAIT_SH`: the
 specification's client after all of them, or a refusal of a prefix. -/
-def Tls13Out (inst : provider.Provider P H K E D) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
+def Tls13Out (inst : provider.Provider P H K E D) (vinst : verify.Authenticator V P H K E D) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
     (env : handshake.Env P V) (cfg : Tls.Spec.ClientConfig Pk) (hV : Tls.Spec.Hello)
     (out0 : ByteArray) (rx : List Std.U8) (c1 : connection.Connection P H K E D) : Prop :=
-  ((∃ c', DrivenG true inst Abs env cfg hV c1 c' (bs rx) ByteArray.empty) ∧
+  ((∃ c', DrivenG true inst Abs env cfg hV 0 c1 c' (bs rx) ByteArray.empty) ∧
       ∃ o, bs c1.io.out.val = out0 ++ o) ∨
     ∃ e, c1.phase = .Failed e ∧ ∃ n, n ≤ rx.length ∧
-      FailedG true inst cfg hV (bs (rx.take n)) out0 c1.io e
+      FailedG true inst vinst env cfg hV 0 (bs (rx.take n)) out0 c1.io e
 
 open TlsClient.InboxP in
 theorem decide13_spec {inst : prf.PrfProvider P H K E D} {vinst : verify.Authenticator V P H K E D}
@@ -210,7 +211,7 @@ theorem decide13_spec {inst : prf.PrfProvider P H K E D} {vinst : verify.Authent
     (hrx : hl.inbox.rx.val = W ++ r) {v : inbox.Version} (hwhy : DecideWhy W hs0 r hl.inbox v)
     (hv : v = .Tls13) :
     versions.dual.decide inst vinst env hl .Tls13 ⦃ ph => ∃ c1, ph = .Tls13 c1 ∧
-      Tls13Out inst.providerProviderInst Abs env cfg hV (bs hl.out.val) hl.inbox.rx.val c1 ⦄ := by
+      Tls13Out inst.providerProviderInst vinst Abs env cfg hV (bs hl.out.val) hl.inbox.rx.val c1 ⦄ := by
   have hret : hV.retry = none := hc.rep.prior.1
   have hcap : hl.out.val.length ≤ outCap := hello_cap hout hc.short
   unfold versions.dual.decide
@@ -239,8 +240,9 @@ theorem decide13_spec {inst : prf.PrfProvider P H K E D} {vinst : verify.Authent
     rcases hor with h | hne
     · exact h
     exfalso
-    rcases hd.run with ⟨hpa, -⟩ | ⟨hrun, data, hrec, hlt, hle, hdata⟩
+    rcases hd.run with ⟨hpa, -⟩ | ⟨hcnt0, data, hrec, hlt, hle, hdata⟩
     · exact hne hpa
+    have hrun := hcnt0.run
     have hsz : 0 < data.size := by
       rw [hdata, bs_size, List.length_drop, List.length_take]
       omega
@@ -324,12 +326,12 @@ theorem fresh12_driven {I : provider.RecordKey K} {Abs : suite.HashAlg → List 
 
 /-- What the TLS 1.2 client leaves after the octets `rx` from its first state: the
 specification's client after all of them, or a refusal of a prefix. -/
-def Tls12Out (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
+def Tls12Out (F : error.Error → Prop) (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
     (alpn : Slice (Slice Std.U8)) (cfg : Tls.Spec.Tls12.Config12 Pk) (o0 : Outs K) (rx : List Std.U8)
     (c1 : tls12.connection.Connection12 P H K E D) : Prop :=
   (∃ c', Driven12 I Abs alpn cfg o0 [] c1 c' (bs rx) ByteArray.empty) ∨
     ∃ e, c1.phase = .Failed e ∧ ∃ n, ∃ x1 : tls12.connection.Connection12 P H K E D,
-      n ≤ rx.length ∧ Failing12 I cfg [] o0.1.val.length (bs (rx.take n)) x1 e ∧
+      n ≤ rx.length ∧ Failing12 F I cfg [] o0.1.val.length (bs (rx.take n)) x1 e ∧
       (error.Error.alert e = ok none → c1 = { x1 with phase := .Failed e }) ∧
       (∀ d, error.Error.alert e = ok (some d) → ∃ code, error.AlertDescription.code d = ok code ∧
         AlertQueued I x1 { c1 with phase := x1.phase } tls12.connection.FATAL code)
@@ -347,8 +349,8 @@ theorem decide12_spec {inst : prf.PrfProvider P H K E D} {vinst : verify.Authent
     (hrx : hl.inbox.rx.val = W ++ r) {v : inbox.Version} (hwhy : DecideWhy W hs0 r hl.inbox v)
     (hv : v = .Tls12) :
     versions.dual.decide inst vinst env hl .Tls12 ⦃ ph => ∃ c1, ph = .Tls12 c1 ∧
-      Tls12Out inst.providerProviderInst.RecordKeyInst Abs env.config.alpn
-        (cfg12Of auth env.config.alpn hl.offer_12 hl.first.val) (hl.out, none, none)
+      Tls12Out (Ske12P.Why12 inst.providerProviderInst vinst env) inst.providerProviderInst.RecordKeyInst
+        Abs env.config.alpn (cfg12Of auth env.config.alpn hl.offer_12 hl.first.val) (hl.out, none, none)
         hl.inbox.rx.val c1 ⦄ := by
   have hcap : hl.out.val.length ≤ outCap := hello_cap hout hc.short
   obtain ⟨hrw, hrl⟩ : WholeRec r ∧ True := by

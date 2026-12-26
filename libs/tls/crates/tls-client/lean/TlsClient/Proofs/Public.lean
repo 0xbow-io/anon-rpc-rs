@@ -60,18 +60,18 @@ section
 variable {inst : provider.Provider P H K E D} {Abs : suite.HashAlg → List Std.U8 → H → Prop}
   {env : handshake.Env P V} {cfg : Tls.Spec.ClientConfig Pk}
   {h : Tls.Spec.Hello} {x : connection.Connection P H K E D} {c : Tls.Spec.Connection}
-  {rcv dlv : ByteArray} {dual : Bool}
+  {rcv dlv : ByteArray} {dual : Bool} {k0 : Nat}
 
 /-- The connection with another state and other keys that hold the same client's session. -/
-theorem DrivenG.rekey (hx : DrivenG dual inst Abs env cfg h x c rcv dlv)
+theorem DrivenG.rekey (hx : DrivenG dual inst Abs env cfg h k0 x c rcv dlv)
     {x' : connection.Connection P H K E D}
     (he : x' = { x with phase := x'.phase, io := x'.io }) {st : handshake.State P H K E D}
     {ws : Nat} (hph : x'.phase = .Live st) (hws : ws ≤ keyUpdateAfter) {s : Tls.Spec.Session}
     (hh : HoldsG dual inst Abs env c.seq ws x'.io st s)
     (hs : s = c.session ∨ ∃ e e', c.session = .connected e ∧ Tls.Spec.updateClient e = some e' ∧
-      s = .connected e') : DrivenG dual inst Abs env cfg h x' { c with session := s } rcv dlv := by
-  have hrun : ∀ b, Tls.Spec.Run cfg h b c → Tls.Spec.Run cfg h b { c with session := s } := by
-    intro b hb
+      s = .connected e') : DrivenG dual inst Abs env cfg h k0 x' { c with session := s } rcv dlv := by
+  have hrun : ∀ b k m, Counted13 cfg h k0 b c k m → Counted13 cfg h k0 b { c with session := s } k m := by
+    intro b k m hb
     rcases hs with rfl | ⟨e, e', h1, h2, rfl⟩
     · exact hb
     · exact .update hb h1 h2
@@ -84,8 +84,8 @@ theorem DrivenG.rekey (hx : DrivenG dual inst Abs env cfg h x c rcv dlv)
   · rw [he]; exact hb.empties
   · rw [he]
     rcases hr with ⟨h1, h2, h3, h4, b, h5, h6⟩ | ⟨h1, h2⟩
-    · exact Or.inl ⟨h1, h2, h3, h4, b, hrun _ h5, h6⟩
-    · exact Or.inr ⟨hrun _ h1, h2⟩
+    · exact Or.inl ⟨h1, h2, h3, h4, b, hrun _ _ _ h5, h6⟩
+    · exact Or.inr ⟨hrun _ _ _ h1, h2⟩
 
 theorem Driven.rekey (hx : Driven inst Abs env cfg h x c rcv dlv)
     {x' : connection.Connection P H K E D}
@@ -125,11 +125,33 @@ theorem key_update_record : connection.KEY_UPDATE_RECORD ⦃ n => n.val = 27 ⦄
   step as ⟨i2, hi2⟩
   omega
 
+/-- Why a write by the connected client with secrets `e` fails on its own, `ws` records sent under
+its key: past the key limit with no KeyUpdate left (section 4.7.3), the provider fails, or the
+record protection that the specification computes fails, for the KeyUpdate or for the data. -/
+def WriteWhy (inst : provider.Provider P H K E D) (p : P) (e : Tls.Spec.Established) (ws : Nat)
+    (err : error.Error) : Prop :=
+  (err = .Bound .InternalError .KeyUpdates ∧ Tls.Spec.maxKeyUpdates ≤ e.keyUpdatesSent ∧ keyUpdateAfter ≤ ws) ∨
+    (err = .Provider ∧ ProviderFails inst p) ∨
+    (err = .Provider ∧ ∃ k, Tls.Spec.trafficKeys e.suite e.clientApp = some k ∧
+      Tls.Spec.protectRecord e.suite k.key k.iv ws .handshake Tls.Spec.keyUpdateMessage 0 = none) ∨
+    (err = .Provider ∧ ∃ e' ws' k data, ((e' = e ∧ ws' = ws) ∨
+        (Tls.Spec.updateClient e = some e' ∧ ws' = 0)) ∧ data.size ≤ 2 ^ 14 ∧
+      Tls.Spec.trafficKeys e'.suite e'.clientApp = some k ∧
+      Tls.Spec.protectRecord e'.suite k.key k.iv ws' .applicationData data 0 = none)
+
+theorem WriteWhy.own {inst : provider.Provider P H K E D} {p : P} {e : Tls.Spec.Established}
+    {ws : Nat} {err : error.Error} (h : WriteWhy inst p e ws err) : Own err := by
+  rcases h with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp [Own, LocalErr]
+
+theorem WriteWhy.ne {inst : provider.Provider P H K E D} {p : P} {e : Tls.Spec.Established}
+    {ws : Nat} {err : error.Error} (h : WriteWhy inst p e ws err) : err ≠ .BufferFull := by
+  rcases h with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp
+
 /-- `refresh_write_key` on a connected client: under the key limit afterwards, through a KeyUpdate
 when it was reached. Without room for that, nothing changes, and with no KeyUpdate left the write
 fails (sections 4.7.3 and 5.5). -/
 theorem refresh_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
-    (hx : DrivenG dual inst Abs env cfg h x c rcv dlv) {e : Tls.Spec.Established}
+    (hx : DrivenG dual inst Abs env cfg h k0 x c rcv dlv) {e : Tls.Spec.Established}
     (hs : c.session = .connected e) {ws : Nat} (hws : ws ≤ keyUpdateAfter) {cn : handshake.Connected}
     (hph : x.phase = .Live (.Connected cn)) (he : EstRep env cn e)
     (hl : Live inst e.suite x.io e.serverApp e.clientApp c.seq ws) :
@@ -146,7 +168,7 @@ theorem refresh_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
               Tls.Spec.protectRecord e.suite k0.key k0.iv ws .handshake Tls.Spec.keyUpdateMessage 0 =
                 some u))
       | .Err err => (err = .BufferFull ∧ y.2 = x) ∨
-          (err ≠ .BufferFull ∧ LocalErr err ∧ Keyed inst y.2.io) ⦄ := by
+          (WriteWhy inst env.p e ws err ∧ Keyed inst y.2.io) ⦄ := by
   obtain ⟨w, hwr, k, hk, hiv, hp⟩ := hl.write
   have h24 : keyUpdateAfter = 16777216 := by unfold keyUpdateAfter; norm_num
   have hseq : w.seq.val = ws := by
@@ -187,8 +209,9 @@ theorem refresh_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
   step with max_key_updates as ⟨m, hm⟩
   by_cases hlim : cn.key_updates_sent >= m
   · rw [ite_of_pos hlim, WP.spec_ok]
-    exact ⟨rfl, hl.cap, Or.inr ⟨(fun h => by cases h),
-      Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))), hl.keyed⟩⟩
+    have hlim : m.val ≤ cn.key_updates_sent.val := hlim
+    exact ⟨rfl, hl.cap, Or.inr ⟨Or.inl ⟨rfl, by rw [← he.updates, ← hm]; exact hlim, hdue⟩,
+      hl.keyed⟩⟩
   rw [ite_of_neg hlim]
   have hlim : e.keyUpdatesSent < Tls.Spec.maxKeyUpdates := by
     have : ¬ m.val ≤ cn.key_updates_sent.val := hlim
@@ -204,10 +227,13 @@ theorem refresh_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
   cases r with
   | Err err =>
     question
-    refine ⟨by rw [u1], u2, Or.inr ⟨?_, u5.1, u5.2.1⟩⟩
-    intro hb
-    have hb : outCap < x.io.out.val.length + 27 := u5.2.2 hb
-    omega
+    obtain ⟨u6, u7⟩ := u5
+    refine ⟨by rw [u1], u2, Or.inr ⟨?_, u6⟩⟩
+    rw [he.suite, he.client] at u7
+    rcases u7 with ⟨rfl, hb⟩ | ⟨rfl, u7⟩ | ⟨rfl, u7⟩
+    · omega
+    · exact Or.inr (Or.inl ⟨rfl, u7⟩)
+    · exact Or.inr (Or.inr (Or.inl ⟨rfl, u7⟩))
   | Ok next =>
     question
     step as ⟨i3, hi3⟩
@@ -225,17 +251,17 @@ theorem refresh_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
 
 /-- `Connection::send`: one record of application data, or nothing for want of room. -/
 theorem send_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
-    (hx : DrivenG dual inst Abs env cfg h x c rcv dlv) {e : Tls.Spec.Established}
+    (hx : DrivenG dual inst Abs env cfg h k0 x c rcv dlv) {e : Tls.Spec.Established}
     (hs : c.session = .connected e) (data : Slice Std.U8) :
     connection.Connection.send inst x env.p data ⦃ y => match y.1 with
       | .Ok n => n.val ≤ data.val.length ∧ (0 < data.val.length → 0 < n.val) ∧
-          ∃ e' ws o, DrivenG dual inst Abs env cfg h y.2 { c with session := .connected e' } rcv dlv ∧
+          ∃ e' ws o, DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
             ws ≤ keyUpdateAfter ∧ SentData e e' ws (bs (data.val.take n.val)) o ∧
             bs y.2.io.out.val = bs x.io.out.val ++ o
       | .Err err => (err = .BufferFull ∧ ∃ e' o,
-            DrivenG dual inst Abs env cfg h y.2 { c with session := .connected e' } rcv dlv ∧
+            DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
             bs y.2.io.out.val = bs x.io.out.val ++ o) ∨
-          (err ≠ .BufferFull ∧ LocalErr err ∧ y.2.io.out.val.length ≤ outCap ∧
+          (∃ ws, WriteWhy inst env.p e ws err ∧ y.2.io.out.val.length ≤ outCap ∧
             Keyed inst y.2.io) ⦄ := by
   obtain ⟨st, ws, hph, hws, hh⟩ := hx.between.live
   have hh' := hh
@@ -246,11 +272,11 @@ theorem send_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
   cases r with
   | Err err =>
     question
-    rcases a3 with ⟨rfl, rfl⟩ | ⟨a3, a4, a5⟩
+    rcases a3 with ⟨rfl, rfl⟩ | ⟨a4, a5⟩
     · refine Or.inl ⟨rfl, e, ByteArray.empty, ?_, by simp⟩
       have : ({ c with session := .connected e } : Tls.Spec.Connection) = c := by rw [← hs]
       rw [this]; exact hx
-    · exact Or.inr ⟨a3, a4, a2, a5⟩
+    · exact Or.inr ⟨ws, a4, a2, a5⟩
   | Ok u =>
   question
   obtain ⟨cn', e', ws', u, b1, b2, b3, b4, b5, b6⟩ := a3
@@ -260,7 +286,7 @@ theorem send_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
     rcases b6 with ⟨rfl, -⟩ | ⟨b6, -⟩
     · exact Or.inl hs.symm
     · exact Or.inr ⟨e, e', hs, b6, rfl⟩
-  have hd1 : DrivenG dual inst Abs env cfg h x1 { c with session := .connected e' } rcv dlv :=
+  have hd1 : DrivenG dual inst Abs env cfg h k0 x1 { c with session := .connected e' } rcv dlv :=
     hx.rekey a1 b1 (by omega) ⟨cn', rfl, b2, b4⟩ hstep
   have h5 := header_len
   have h16 : suite.TAG_LEN.val = 16 := by simp [suite.TAG_LEN]
@@ -308,9 +334,13 @@ theorem send_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
   cases r1 with
   | Err err =>
     question
-    obtain ⟨q4, qk, ⟨rfl, q5, -⟩ | ⟨rfl, -⟩⟩ := q4
+    obtain ⟨q4, qk, ⟨rfl, q5, -⟩ | ⟨rfl, hpr⟩⟩ := q4
     · exact Or.inl ⟨rfl, e', u, by rw [q5]; exact hd1, by rw [q5]; exact b5⟩
-    · exact Or.inr ⟨by simp, Or.inr (Or.inl rfl), q1, qk⟩
+    · refine Or.inr ⟨ws, Or.inr (Or.inr (Or.inr ⟨rfl, e', ws', k, bs s.val, ?_, by rw [bs_size]; omega,
+        hk, hpr⟩)), q1, qk⟩
+      rcases b6 with ⟨c1, c2, -⟩ | ⟨c1, c2, -⟩
+      · exact Or.inl ⟨c1, c2⟩
+      · exact Or.inr ⟨c1, c2⟩
   | Ok v =>
     question
     obtain ⟨r, q4, q5, w', q6, q7⟩ := q4
@@ -327,18 +357,19 @@ theorem send_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
 /-- `Connection::write` on a connected client: section 5's records of application data under the
 client's key. `BufferFull` leaves the connection as it was, or with a KeyUpdate sent. -/
 theorem write_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
-    (hx : DrivenG dual inst Abs env cfg h x c rcv dlv) (data : Slice Std.U8) :
+    (hx : DrivenG dual inst Abs env cfg h k0 x c rcv dlv) (data : Slice Std.U8) :
     connection.Connection.write inst x env.p data ⦃ y => match y.1 with
       | .Ok n => n.val ≤ data.val.length ∧ (0 < data.val.length → 0 < n.val) ∧
           ∃ e e' ws o, c.session = .connected e ∧
-            DrivenG dual inst Abs env cfg h y.2 { c with session := .connected e' } rcv dlv ∧
+            DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
             ws ≤ keyUpdateAfter ∧ SentData e e' ws (bs (data.val.take n.val)) o ∧
             bs y.2.io.out.val = bs x.io.out.val ++ o
       | .Err err => (err = .Closed ∧ y.2 = x ∧ c.session.handshaking = true) ∨
           (err = .BufferFull ∧ ∃ e' o,
-            DrivenG dual inst Abs env cfg h y.2 { c with session := .connected e' } rcv dlv ∧
+            DrivenG dual inst Abs env cfg h k0 y.2 { c with session := .connected e' } rcv dlv ∧
             bs y.2.io.out.val = bs x.io.out.val ++ o) ∨
-          (LocalErr err ∧ y.2.phase = .Failed err ∧ y.2.io.out.val.length ≤ outCap) ⦄ := by
+          (∃ e ws, c.session = .connected e ∧ WriteWhy inst env.p e ws err ∧
+            y.2.phase = .Failed err ∧ y.2.io.out.val.length ≤ outCap) ⦄ := by
   obtain ⟨st, ws, hph, hws, hh⟩ := hx.between.live
   unfold connection.Connection.write
   rw [live_spec inst x hph]
@@ -362,25 +393,25 @@ theorem write_spec (law : HmacLaw inst env.p) (klaw : KeyLaw inst env.p)
     simp only [WP.spec_ok]
     exact ⟨h1, h2, e, e', ws', o, hs, h3⟩
   | Err err =>
-    rcases hy with ⟨rfl, hy⟩ | ⟨hne, hloc, hcap, hkey⟩
+    rcases hy with ⟨rfl, hy⟩ | ⟨ws1, hwhy, hcap, hkey⟩
     · simp only [WP.spec_ok]
       exact Or.inr (Or.inl ⟨trivial, hy⟩)
-    have hf := fail_spec (dual := dual) (cfg := cfg) (h := h) (rcv := rcv) (out := bs x.io.out.val) x1 err
-      ⟨hcap, hkey, Or.inr (Or.inr (Or.inl hloc))⟩
+    have hne := hwhy.ne
+    have hf := fail_own_spec x1 err hwhy.own hcap hkey
     cases err <;> first
       | exact absurd rfl hne
       | (step with hf as ⟨e1, x2, f1, f2, f3, f4⟩
-         exact Or.inr (Or.inr ⟨by rw [f1]; exact hloc, by rw [f1]; exact f2, f4.1⟩))
+         exact Or.inr (Or.inr ⟨e, ws1, hs, by rw [f1]; exact hwhy, by rw [f1]; exact f2, f4⟩))
 
 /-! ## Reading -/
 
 /-- `Connection::read`: the next octets of the application data, in order. -/
-theorem read_spec (hx : DrivenG dual inst Abs env cfg h x c rcv dlv) (out : Slice Std.U8) :
+theorem read_spec (hx : DrivenG dual inst Abs env cfg h k0 x c rcv dlv) (out : Slice Std.U8) :
     connection.Connection.read inst x out ⦃ r y out' => ∃ n : Std.Usize, r = .Ok n ∧
       n.val ≤ out.val.length ∧ out'.val.length = out.val.length ∧
       out'.val.drop n.val = out.val.drop n.val ∧
       (n.val = 0 → out.val.length = 0 ∨ x.plain_at = x.plain_end) ∧ y.io = x.io ∧
-      DrivenG dual inst Abs env cfg h y c rcv (dlv ++ bs (out'.val.take n.val)) ⦄ := by
+      DrivenG dual inst Abs env cfg h k0 y c rcv (dlv ++ bs (out'.val.take n.val)) ⦄ := by
   obtain ⟨st, ws, hph, hws, hh⟩ := hx.between.live
   unfold connection.Connection.read
   by_cases hidle : x.plain_at = x.plain_end
@@ -440,7 +471,7 @@ theorem read_spec (hx : DrivenG dual inst Abs env cfg h x c rcv dlv) (out : Slic
 /-! ## Closing, and the output -/
 
 /-- `Connection::close`: the `close_notify` alert (section 6.1), and nothing after it. -/
-theorem close_spec (hx : DrivenG dual inst Abs env cfg h x c rcv dlv) :
+theorem close_spec (hx : DrivenG dual inst Abs env cfg h k0 x c rcv dlv) :
     connection.Connection.close inst x ⦃ y => y.phase = .Closed ∧
       y.io.out.val.length ≤ outCap ∧ ∃ ws, ws ≤ keyUpdateAfter ∧
         Alerted c.session ws .closeNotify (bs x.io.out.val) (bs y.io.out.val) ⦄ := by
@@ -468,10 +499,10 @@ theorem holds_out {rs ws : Nat} {io : connection.Io P H K E D} {st : handshake.S
       | exact ⟨h0, hh.1, hv, hh.2.read, hh.2.write⟩
 
 /-- `Connection::consume_output` drops the octets sent. -/
-theorem consume_output_spec (hx : DrivenG dual inst Abs env cfg h x c rcv dlv) (n : Std.Usize)
+theorem consume_output_spec (hx : DrivenG dual inst Abs env cfg h k0 x c rcv dlv) (n : Std.Usize)
     (hn : n.val ≤ x.io.out.val.length) :
     connection.Connection.consume_output inst x n ⦃ y =>
-      DrivenG dual inst Abs env cfg h y c rcv dlv ∧ y.io.out.val = x.io.out.val.drop n.val ⦄ := by
+      DrivenG dual inst Abs env cfg h k0 y c rcv dlv ∧ y.io.out.val = x.io.out.val.drop n.val ⦄ := by
   obtain ⟨hb, hr⟩ := hx
   obtain ⟨st, ws, hph, hws, hh⟩ := hb.live
   have hcap := hb.cap

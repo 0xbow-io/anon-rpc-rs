@@ -171,7 +171,8 @@ def DualEnc (env : handshake.Env P V) (o : handshake.OfferData) (ks : Slice mess
   | .Ok ch => ∃ f, FieldsOf env o ks cookie f ∧
       Tls.Spec.encodeClientHello (dualHelloOf f s12) = .ok (bs ch.val) ∧
       (∃ ext n, x.2 = { o with extensions := ext, n_extensions := n }) ∧ Offers x.2 (helloOf f)
-  | .Err e => e = .Config
+  | .Err e => e = .Config ∧ ∃ f, FieldsOf env o ks cookie f ∧
+      ∀ c, Tls.Spec.encodeClientHello (dualHelloOf f s12) ≠ .ok c
 
 theorem dual_enc_spec (inst : provider.Provider P H K E D) {env : handshake.Env P V}
     (henv : EnvOk env) (o : handshake.OfferData) (ho : OfferOk o)
@@ -237,7 +238,7 @@ theorem dual_enc_spec (inst : provider.Provider P H K E D) {env : handshake.Env 
   cases r with
   | Err e =>
     simp only [MessageP.branch_err, bind_ok, MessageP.residual_err, WP.spec_ok, DualEnc]
-    exact hr
+    exact ⟨hr.1, f, hf, hr.2⟩
   | Ok ch =>
     simp only [MessageP.branch_ok, bind_ok]
     unfold handshake.resume.note_extensions

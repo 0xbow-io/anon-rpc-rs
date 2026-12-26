@@ -154,6 +154,24 @@ theorem share_only_spec (o : handshake.OfferData) (code : Std.U16) :
   | nil => rw [hbv] at hb0; simp at hb0
   | cons a m => rw [hbv] at hb0; simp at hb0; simp [hb0]
 
+/-- Why the dual client fails on its own to answer the HelloRetryRequest `msg` from `WAIT_SH` at
+`hD`, with `w` octets in its output: more extensions than it reads (`Beyond`), the provider fails,
+the specification's second ClientHello does not encode, or the specification's second ClientHello
+`c` is over a record or doesn't fit after a change_cipher_spec and a record header. -/
+def RetryWhy (inst : provider.Provider P H K E D) (p : P) (cfg : Tls.Spec.ClientConfig Pk)
+    (hD : Tls.Spec.Hello) (msg : ByteArray) (w : Nat) (e : error.Error) : Prop :=
+  Beyond e msg ∨ (e = .Provider ∧ ProviderFails inst p) ∨
+    (e = .Config ∧ ∃ fresh a, Tls.Spec.clientStep cfg fresh (.waitSh hD) msg = .error a) ∨
+    ∃ fresh h' c, Tls.Spec.clientStep cfg fresh (.waitSh hD) msg = .ok (.waitSh h', [c]) ∧
+      ((e = .BufferFull ∧ outCap < w + 11 + c.size) ∨ (e = .Config ∧ 2 ^ 14 < c.size))
+
+theorem RetryWhy.local {inst : provider.Provider P H K E D} {p : P} {cfg : Tls.Spec.ClientConfig Pk}
+    {hD : Tls.Spec.Hello} {msg : ByteArray} {w : Nat} {e : error.Error}
+    (h : RetryWhy inst p cfg hD msg w e) : LocalErr e := by
+  rcases h with h | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨-, -, -, -, ⟨rfl, -⟩ | ⟨rfl, -⟩⟩
+  · exact h.local
+  all_goals simp [LocalErr]
+
 /-- What `retried` leaves: the specification's dual client in its second `WAIT_SH` and the TLS 1.3
 view of it, with the change_cipher_spec and the second ClientHello queued; or a refusal of the
 specification's, one of `MsgAlt`'s, or an error of the client's own. -/
@@ -169,7 +187,7 @@ def RetriedOut (inst : provider.Provider P H K E D) (Abs : suite.HashAlg → Lis
       bs x.2.val = bs out.val ++ ccsRecord false ++ Tls.Spec.encodeRecord 22 0x0303 (bs ch2)
   | .Err e => x.2.val.length ≤ outCap ∧ (∃ o, bs x.2.val = bs out.val ++ o) ∧
       ((∃ a, errAlert e = some a ∧ ((∀ fresh, Tls.Spec.clientStep cfg fresh (.waitSh hD) msg = .error a) ∨
-        MsgAlt cfg (.waitSh hD) msg a)) ∨ LocalErr e)
+        MsgAlt cfg (.waitSh hD) msg a)) ∨ RetryWhy inst env.p cfg hD msg out.val.length e)
 
 theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authenticator V P H K E D}
     {env : handshake.Env P V} (henv : EnvOk env) {Abs : suite.HashAlg → List Std.U8 → H → Prop}
@@ -183,7 +201,8 @@ theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authen
   have hdr := SessionP.deref_val hl.inbox.hs
   have ht2 := hrr_type hhrr
   have hdec := decode_whole 2 Tls.Spec.decodeServerHelloBody _ hw ht2
-  have hDr := hc.sent.2.2
+  have hDr := hc.sent.2.2.1
+  have hDc := hc.sent.2.2.2
   -- The specification's step at `hD` as one chain.
   have hstep : ∀ fresh, Tls.Spec.clientStep cfg fresh (.waitSh hD) (bs hl.inbox.hs.val) =
       (Tls.Spec.decoded (Tls.Spec.Decoder.run Tls.Spec.decodeServerHelloBody
@@ -230,10 +249,10 @@ theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authen
   | Err e =>
     simp only [bind_ok, MessageP.residual_err, WP.spec_ok]
     refine ⟨hout, ⟨ByteArray.empty, by simp⟩, ?_⟩
-    rcases hd with ⟨de, hx, ha⟩ | ⟨hl', _⟩
+    rcases hd with ⟨de, hx, ha⟩ | ⟨hl', hQ⟩
     · refine Or.inl ⟨de.alert, ha, Or.inl fun fresh => ?_⟩
       rw [hstep fresh, hx]; rfl
-    · exact Or.inr (Or.inl (Or.inl hl'))
+    · exact Or.inr (Or.inl (Or.inl ⟨hl', ht2, fun b hb => hQ b (by rw [← hdec]; exact hb)⟩))
   | Ok sh =>
   obtain ⟨b, hrun, hb⟩ := hd
   simp only [bind_ok]
@@ -293,7 +312,7 @@ theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authen
       RetriedOut inst Abs env cfg hD (bs hl.inbox.hs.val) out (.Err e, out) := by
     intro e a he hs
     exact ⟨hout, ⟨ByteArray.empty, by simp⟩, Or.inl ⟨a, he, Or.inl hs⟩⟩
-  have hloc0 : ∀ e : error.Error, LocalErr e →
+  have hloc0 : ∀ e : error.Error, RetryWhy inst env.p cfg hD (bs hl.inbox.hs.val) out.val.length e →
       RetriedOut inst Abs env cfg hD (bs hl.inbox.hs.val) out (.Err e, out) := by
     intro e he
     exact ⟨hout, ⟨ByteArray.empty, by simp⟩, Or.inr he⟩
@@ -362,11 +381,36 @@ theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authen
     | Err e =>
       simp only at hx
       simp only [bind_ok, MessageP.residual_err, WP.spec_ok, core.result.Result.Insts.CoreOpsTry.branch]
-      rw [hx]; exact hloc0 _ (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+      obtain ⟨rfl, f, hf, hne⟩ := hx
+      have hdh0 : dualHelloOf f t12 = dualBuilt env hl.drawn.offer (entriesOf hl.drawn.offer pubs)
+          r.cookie (Hello12P.suitesOf hl.offer_12) := by
+        rw [dual_built hf t12, hks_eq, hck, hs12v]
+      refine hloc0 _ (Or.inr (Or.inr (Or.inl ⟨rfl, fun _ => ⟨ByteArray.empty, ByteArray.empty⟩,
+        .internalError, ?_⟩)))
+      rw [hstep' _, onRetry_eq, hchD]
+      simp only [ok_bind', ensure_true hens, hsg]
+      rw [hDh, hDc, retry_dual]
+      dsimp only
+      rw [← hdh0]
+      cases hc : Tls.Spec.encodeClientHello (dualHelloOf f t12) with
+      | ok c => exact absurd hc (hne c)
+      | error x => simp [Tls.Spec.computed, Except.toOption, ok_bind'] <;> rfl
     | Ok ch2 =>
     obtain ⟨f, hf, henc, ⟨ext, nx, hnext⟩, hoffs⟩ := hx
     dsimp only at hnext hoffs
     simp only [bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+    have hdh0 : dualHelloOf f t12 = dualBuilt env hl.drawn.offer (entriesOf hl.drawn.offer pubs)
+        r.cookie (Hello12P.suitesOf hl.offer_12) := by
+      rw [dual_built hf t12, hks_eq, hck, hs12v]
+    have hspec : Tls.Spec.clientStep cfg (fun _ => ⟨ByteArray.empty, ByteArray.empty⟩) (.waitSh hD)
+        (bs hl.inbox.hs.val) = .ok (.waitSh (Tls.Spec.Hello.mk (dualHelloOf f t12)
+          (hD.messages ++ [bs hl.inbox.hs.val, bs ch2.val]) hD.keys (some r) none), [bs ch2.val]) := by
+      rw [hstep' _, onRetry_eq, hchD]
+      simp only [ok_bind', ensure_true hens, hsg]
+      rw [hDh, hDc, retry_dual]
+      dsimp only
+      rw [← hdh0, henc]
+      simp [Tls.Spec.computed, Except.toOption, ok_bind']
     have hd2 : (alloc.vec.Vec.deref ch2).val = ch2.val := by
       simp [alloc.vec.Vec.deref, alloc.vec.Vec.val]
     have hc2 := encoded_short henc
@@ -381,7 +425,13 @@ theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authen
       rw [hi2, hl6, hh5, hl2]; have := usize_big; omega
     step as ⟨i4, hi4⟩
     split_ifs with hroom
-    · simp only [WP.spec_ok]; exact hloc0 _ (Or.inr (Or.inr (Or.inl rfl)))
+    · simp only [WP.spec_ok]
+      have hr : i.val < i4.val := hroom
+      have hdv : (alloc.vec.Vec.deref out).val = out.val := by
+        simp [alloc.vec.Vec.deref, alloc.vec.Vec.val]
+      rw [hdv] at hi
+      rw [hi4, hi2, hl6, hh5, hl2, hi] at hr
+      exact hloc0 _ (Or.inr (Or.inr (Or.inr ⟨_, _, _, hspec, Or.inl ⟨rfl, by rw [bs_size]; omega⟩⟩)))
     have hroom' : out.val.length + 11 + ch2.val.length ≤ outCap := by
       have hr : ¬ i.val < i4.val := hroom
       have hdv : (alloc.vec.Vec.deref out).val = out.val := by
@@ -404,8 +454,11 @@ theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authen
     | Err e =>
       obtain ⟨he, hob⟩ := hpush
       simp only [bind_ok, MessageP.residual_err, WP.spec_ok]
+      obtain ⟨hob, hlong⟩ := hob
       refine ⟨by rw [hob, hout1]; simp [versions.dual.CCS_RECORD, Array.make]; omega, ⟨ccsRecord false, by rw [hob, hob1]⟩, Or.inr ?_⟩
-      rw [he]; exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
+      rw [he]
+      rw [hd2] at hlong
+      exact Or.inr (Or.inr (Or.inr ⟨_, _, _, hspec, Or.inr ⟨rfl, by rw [bs_size]; exact hlong⟩⟩))
     | Ok u =>
     obtain ⟨h14, hob⟩ := hpush
     dsimp only at h14 hob
@@ -415,13 +468,13 @@ theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authen
         r.cookie (Hello12P.suitesOf hl.offer_12) := by
       rw [dual_built hf t12, hks_eq, hck, hs12v]
     refine ⟨fun _ => ⟨ByteArray.empty, ByteArray.empty⟩,
-      Tls.Spec.Hello.mk (helloOf f) (hV.messages ++ [bs hl.inbox.hs.val, bs ch2.val]) hV.keys (some r),
+      Tls.Spec.Hello.mk (helloOf f) (hV.messages ++ [bs hl.inbox.hs.val, bs ch2.val]) hV.keys (some r) none,
       Tls.Spec.Hello.mk (dualHelloOf f t12) (hD.messages ++ [bs hl.inbox.hs.val, bs ch2.val]) hD.keys
-        (some r), _, ch2.val, ?_, rfl, ⟨?_, ?_, hc.rep.shares, ?_, ?_⟩, ⟨?_, hc.sim.keys, rfl, ?_⟩,
+        (some r) none, _, ch2.val, ?_, rfl, ⟨?_, ?_, hc.rep.shares, ?_, ?_⟩, ⟨?_, hc.sim.keys, rfl, ?_⟩,
       h14, ?_, ?_⟩
     · rw [hstep' _, onRetry_eq, hchD]
       simp only [ok_bind', ensure_true hens, hsg]
-      rw [hDh, retry_dual]
+      rw [hDh, hDc, retry_dual]
       dsimp only
       rw [← hdh, henc]
       simp [Tls.Spec.computed, Except.toOption, ok_bind']
@@ -463,7 +516,7 @@ theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authen
     cases r3 with
     | Err e =>
       simp only [bind_ok, MessageP.residual_err, WP.spec_ok, core.result.Result.Insts.CoreOpsTry.branch]
-      rw [hgen]; exact hloc0 _ (Or.inr (Or.inl rfl))
+      obtain ⟨rfl, hpf⟩ := hgen; exact hloc0 _ (Or.inr (Or.inl ⟨rfl, hpf⟩))
     | Ok val =>
     obtain ⟨share, n⟩ := val
     obtain ⟨hn1665, hsg', key, hkept, hpub, hpub1⟩ := hgen
@@ -505,12 +558,52 @@ theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authen
     | Err e =>
       simp only at hx
       simp only [bind_ok, MessageP.residual_err, WP.spec_ok, core.result.Result.Insts.CoreOpsTry.branch]
-      rw [hx]; exact hloc0 _ (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+      obtain ⟨rfl, f, hf, hne⟩ := hx
+      subst ho'
+      have hdh0 : dualHelloOf f t12 = dualBuilt env hl.drawn.offer [⟨code.val, pub⟩]
+          r.cookie (Hello12P.suitesOf hl.offer_12) := by
+        rw [dual_built hf t12, hck, hs12v, hks5]
+        simp only [List.map_cons, List.map_nil, shareOf, hs4v]
+        rfl
+      refine hloc0 _ (Or.inr (Or.inr (Or.inl ⟨rfl, fun _ => key, .internalError, ?_⟩)))
+      rw [hstep' _, onRetry_eq, hchD]
+      simp only [ok_bind', ensure_true hens, hsg]
+      rw [← ho2]
+      simp only [Option.map_some]
+      try dsimp only
+      rw [hpub]
+      simp only [Tls.Spec.computed, ok_bind']
+      rw [hDh, hDc, retry_dual]
+      dsimp only
+      rw [← hdh0]
+      cases hc : Tls.Spec.encodeClientHello (dualHelloOf f t12) with
+      | ok c => exact absurd hc (hne c)
+      | error x => simp [Tls.Spec.computed, Except.toOption, ok_bind'] <;> rfl
     | Ok ch2 =>
     obtain ⟨f, hf, henc, ⟨ext, nx, hnext⟩, hoffs⟩ := hx
     dsimp only at hnext hoffs
     simp only [bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
     subst ho'
+    have hdh0 : dualHelloOf f t12 = dualBuilt env hl.drawn.offer [⟨code.val, pub⟩]
+        r.cookie (Hello12P.suitesOf hl.offer_12) := by
+      rw [dual_built hf t12, hck, hs12v, hks5]
+      simp only [List.map_cons, List.map_nil, shareOf, hs4v]
+      rfl
+    have hspec : Tls.Spec.clientStep cfg (fun _ => key) (.waitSh hD) (bs hl.inbox.hs.val) =
+        .ok (.waitSh (Tls.Spec.Hello.mk (dualHelloOf f t12)
+          (hD.messages ++ [bs hl.inbox.hs.val, bs ch2.val]) [(specGroup g, key)] (some r) none),
+          [bs ch2.val]) := by
+      rw [hstep' _, onRetry_eq, hchD]
+      simp only [ok_bind', ensure_true hens, hsg]
+      rw [← ho2]
+      simp only [Option.map_some]
+      try dsimp only
+      rw [hpub]
+      simp only [Tls.Spec.computed, ok_bind']
+      rw [hDh, hDc, retry_dual]
+      dsimp only
+      rw [← hdh0, henc]
+      simp [Tls.Spec.computed, Except.toOption, ok_bind']
     have hd2 : (alloc.vec.Vec.deref ch2).val = ch2.val := by
       simp [alloc.vec.Vec.deref, alloc.vec.Vec.val]
     have hc2 := encoded_short henc
@@ -525,7 +618,13 @@ theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authen
       rw [hi2, hl6, hh5, hl2]; have := usize_big; omega
     step as ⟨i4, hi4⟩
     split_ifs with hroom
-    · simp only [WP.spec_ok]; exact hloc0 _ (Or.inr (Or.inr (Or.inl rfl)))
+    · simp only [WP.spec_ok]
+      have hr : i.val < i4.val := hroom
+      have hdv : (alloc.vec.Vec.deref out).val = out.val := by
+        simp [alloc.vec.Vec.deref, alloc.vec.Vec.val]
+      rw [hdv] at hi
+      rw [hi4, hi2, hl6, hh5, hl2, hi] at hr
+      exact hloc0 _ (Or.inr (Or.inr (Or.inr ⟨_, _, _, hspec, Or.inl ⟨rfl, by rw [bs_size]; omega⟩⟩)))
     have hroom' : out.val.length + 11 + ch2.val.length ≤ outCap := by
       have hr : ¬ i.val < i4.val := hroom
       have hdv : (alloc.vec.Vec.deref out).val = out.val := by
@@ -548,8 +647,11 @@ theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authen
     | Err e =>
       obtain ⟨he, hob⟩ := hpush
       simp only [bind_ok, MessageP.residual_err, WP.spec_ok]
+      obtain ⟨hob, hlong⟩ := hob
       refine ⟨by rw [hob, hout1]; simp [versions.dual.CCS_RECORD, Array.make]; omega, ⟨ccsRecord false, by rw [hob, hob1]⟩, Or.inr ?_⟩
-      rw [he]; exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
+      rw [he]
+      rw [hd2] at hlong
+      exact Or.inr (Or.inr (Or.inr ⟨_, _, _, hspec, Or.inr ⟨rfl, by rw [bs_size]; exact hlong⟩⟩))
     | Ok u =>
     obtain ⟨h14, hob⟩ := hpush
     dsimp only at h14 hob
@@ -562,9 +664,9 @@ theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authen
       rfl
     refine ⟨fun _ => key,
       Tls.Spec.Hello.mk (helloOf f) (hV.messages ++ [bs hl.inbox.hs.val, bs ch2.val])
-        [(specGroup g, key)] (some r),
+        [(specGroup g, key)] (some r) none,
       Tls.Spec.Hello.mk (dualHelloOf f t12) (hD.messages ++ [bs hl.inbox.hs.val, bs ch2.val])
-        [(specGroup g, key)] (some r), _, ch2.val, ?_, rfl,
+        [(specGroup g, key)] (some r) none, _, ch2.val, ?_, rfl,
       ⟨?_, ?_, ⟨[share], by simp, by simp [Array.make], List.Forall₂.cons hkept List.Forall₂.nil⟩,
         ?_, ?_⟩, ⟨?_, rfl, rfl, ?_⟩, h14, ?_, ?_⟩
     · rw [hstep' _, onRetry_eq, hchD]
@@ -574,7 +676,7 @@ theorem retried_spec {inst : provider.Provider P H K E D} {vinst : verify.Authen
       try dsimp only
       rw [hpub]
       simp only [Tls.Spec.computed, ok_bind']
-      rw [hDh, retry_dual]
+      rw [hDh, hDc, retry_dual]
       dsimp only
       rw [← hdh, henc]
       simp [Tls.Spec.computed, Except.toOption, ok_bind']

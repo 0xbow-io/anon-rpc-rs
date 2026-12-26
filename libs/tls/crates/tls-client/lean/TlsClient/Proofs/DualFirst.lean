@@ -87,7 +87,7 @@ structure HelloCore (inst : provider.Provider P H K E D)
   view : hV = { hD with hello := hV.hello }
   sim : HelloSim hV hD
   sent : Tls.Spec.encodeClientHello hD.hello = .ok (bs hl.first.val) ∧
-    hD.messages = [bs hl.first.val] ∧ hD.retry = none
+    hD.messages = [bs hl.first.val] ∧ hD.retry = none ∧ hD.cookieAt = none
   short : hl.first.val.length ≤ 2 ^ 14
   drawn : ∃ pu pubs, DrawnOk hl.drawn pu ∧ PubsAt pu pubs ∧
     pubs.length = hl.drawn.offer.n_shares.val ∧ (∀ p ∈ pubs, 1 ≤ p.size) ∧
@@ -209,7 +209,7 @@ theorem start_spec {inst : provider.Provider P H K E D} {vinst : verify.Authenti
   | Err e =>
     simp only at hx
     simp only [MessageP.branch_err, bind_ok, MessageP.residual_err, WP.spec_ok]
-    rw [hx]; exact hconf
+    rw [hx.1]; exact hconf
   | Ok ch =>
   obtain ⟨f, hf, henc, ⟨ext, nx, hnext⟩, hoffs⟩ := hx
   simp only [MessageP.branch_ok, bind_ok]
@@ -262,8 +262,8 @@ theorem start_spec {inst : provider.Provider P H K E D} {vinst : verify.Authenti
     have : out.val.length = 3 := by simp
     omega
   refine ⟨Tls.Spec.Hello.mk (builtHello env d.offer (entriesOf d.offer pubs) none)
-      [bs ch.val] keys none,
-    Tls.Spec.Hello.mk (dualHelloOf f t) [bs ch.val] keys none,
+      [bs ch.val] keys none none,
+    Tls.Spec.Hello.mk (dualHelloOf f t) [bs ch.val] keys none none,
     ⟨⟨?_, ?_, ?_, ?_, h14, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩⟩
   · refine ⟨?_, ?_, hd.shares, ⟨rfl, by rw [hd'], encoded_short henc⟩, ?_⟩
     · rw [hnext]; exact ⟨hob.suites, hob.groups, hob.shares⟩
@@ -277,7 +277,7 @@ theorem start_spec {inst : provider.Provider P H K E D} {vinst : verify.Authenti
   · refine ⟨rfl, rfl, rfl, ?_⟩
     rw [← hhb]
     exact offer_sim f t hs12
-  · exact ⟨henc, rfl, rfl⟩
+  · exact ⟨henc, rfl, rfl, rfl⟩
   · refine ⟨pu, pubs, ⟨hd.drawn.lens, hd.drawn.joined, hd.drawn.same⟩, hd.pubsAt, ?_, hne, ?_, ?_⟩
     · rw [hnext]; exact hd.count
     · rw [hnext]; rfl

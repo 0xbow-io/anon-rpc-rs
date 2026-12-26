@@ -143,12 +143,13 @@ end Hrr
 /-- A phase that failed before a version's client ran: the inbox's bounds (`HelloBound`), the dual
 specification's refusal of a HelloRetryRequest, alternatives 12 and 13 in one, or an error of the
 client's own. -/
-theorem failed_refused {cfg : Tls.Spec.ClientConfig Pk} {hD : Tls.Spec.Hello}
-    {cfg12 : Tls.Spec.Tls12.Config12 Pk} {seen : List Std.U8} {e : error.Error}
-    (hf : FailInv cfg hD seen e) :
+theorem failed_refused {inst : provider.Provider P H K E D} {p : P} {cfg : Tls.Spec.ClientConfig Pk}
+    {hD : Tls.Spec.Hello} {cfg12 : Tls.Spec.Tls12.Config12 Pk} {seen : List Std.U8} {w : Nat}
+    {e : error.Error} (hf : FailInv inst p cfg hD seen w e) :
     HelloBound cfg hD seen e ∨ RefusedAt cfg hD cfg12 seen e ∨
       (∃ a, errAlert e = some a ∧ ∃ W hs0 r, seen = W ++ r ∧
-        MsgAlt cfg (.waitSh hD) (bs (hs0 ++ r.drop 5)) a) ∨ LocalErr e := by
+        MsgAlt cfg (.waitSh hD) (bs (hs0 ++ r.drop 5)) a) ∨
+      ∃ W hs0 r, seen = W ++ r ∧ RetryWhy inst p cfg hD (bs (hs0 ++ r.drop 5)) w e := by
   rcases hf with hw | ⟨W, hs0, r, seq, hseen, hp, hrun, hr, ht, hl, hw, hhrr, hk⟩
   · rcases failwhy_refused (cfg12 := cfg12) hw with h | h
     · exact Or.inr (Or.inl h)
@@ -163,7 +164,7 @@ theorem failed_refused {cfg : Tls.Spec.ClientConfig Pk} {hD : Tls.Spec.Hello}
     refine ⟨bs (W ++ r), ByteArray.empty, by rw [hseen, ByteArray.append_empty],
       Or.inl ⟨a, ha, rejects13 hch hrj⟩⟩
   · exact Or.inr (Or.inr (Or.inl ⟨a, ha, W, hs0, r, hseen, halt⟩))
-  · exact Or.inr (Or.inr (Or.inr hloc))
+  · exact Or.inr (Or.inr (Or.inr ⟨W, hs0, r, hseen, hloc⟩))
 
 /-- Alternative 14, `HelloStreamBound`, under its condition: when the inbox chose TLS 1.3 by an
 `AltWhy13` rule and the octets have a first message (a HelloRetryRequest, say), the handshake
@@ -204,9 +205,9 @@ def ViewAt (pinst : prf.PrfProvider P H K E D) (Abs : suite.HashAlg → List Std
     (∃ hl a seq, x.phase = .Hello hl ∧ a ≤ seen.length ∧ PartLen (seen.drop a) ∧
       c = preConn hD seq hl.inbox.hs.val ∧
       Tls.Spec.Dual.Runs cfg hD cfg12 (bs (seen.take a)) (.inl c) ∧ dlv = ByteArray.empty) ∨
-    (∃ conn sn h2 c13 pre post b, x.phase = .Tls13 conn ∧ client.OwnedName.get x.server = ok sn ∧
+    (∃ conn sn h2 k0 c13 pre post b, x.phase = .Tls13 conn ∧ client.OwnedName.get x.server = ok sn ∧
       seen = pre ++ post ∧
-      DrivenG true pinst.providerProviderInst Abs (coreEnv x sn) cfg h2 conn c13 (bs post) dlv ∧
+      DrivenG true pinst.providerProviderInst Abs (coreEnv x sn) cfg h2 k0 conn c13 (bs post) dlv ∧
       Tail13 conn post b ∧
       ((ConnSim c13 c ∧ Tls.Spec.Dual.Runs cfg hD cfg12 (bs pre ++ b) (.inl c)) ∨
         (Alt13 cfg hV seen ∧ pre = [] ∧ h2 = hV ∧ c = c13 ∧ Tls.Spec.Run cfg hV b c)))
@@ -239,12 +240,12 @@ theorem hello_runs {x : versions.dual.Core P V H K E D} {seen : List Std.U8} {dl
   · rw [← hrx]; exact ⟨none_chooses (plain_none hu.plain hu.pre.1), hrun⟩
 
 theorem driven_run {inst : provider.Provider P H K E D} {env : handshake.Env P V} {h : Tls.Spec.Hello}
-    {x : connection.Connection P H K E D} {c : Tls.Spec.Connection} {post : List Std.U8} {dlv : ByteArray}
-    (hd : DrivenG true inst Abs env cfg h x c (bs post) dlv) :
+    {k0 : Nat} {x : connection.Connection P H K E D} {c : Tls.Spec.Connection} {post : List Std.U8}
+    {dlv : ByteArray} (hd : DrivenG true inst Abs env cfg h k0 x c (bs post) dlv) :
     ∃ b, Tls.Spec.Run cfg h b c ∧ Tail13 x post b := by
   rcases hd.run with ⟨-, hst, -, -, b, hr, he⟩ | ⟨hr, -⟩
-  · exact ⟨b, hr, Or.inl ⟨he, hst⟩⟩
-  · exact ⟨bs post, hr, Or.inr rfl⟩
+  · exact ⟨b, hr.run, Or.inl ⟨he, hst⟩⟩
+  · exact ⟨bs post, hr.run, Or.inr rfl⟩
 
 theorem tail_split {x : connection.Connection P H K E D} {post : List Std.U8} {b : ByteArray}
     (ht : Tail13 x post b) : ∃ y, bs post = b ++ y := by
@@ -261,7 +262,7 @@ theorem tls13_runs {x : versions.dual.Core P V H K E D} {seen : List Std.U8} {dl
     ∃ st, ViewAt pinst Abs cfg cfg12 hV hD x seen dlv (.inl st) := by
   obtain ⟨hsim, sn, hsn, -, -, hpi⟩ := hx
   rw [hph] at hpi
-  obtain ⟨pre, post, h2, hseen, hctx, hcho, ⟨c', hd⟩ | ⟨e, he, -⟩⟩ := hpi
+  obtain ⟨pre, post, h2, k0, hseen, hctx, -, hcho, ⟨c', hd⟩ | ⟨e, he, -⟩⟩ := hpi
   swap
   · exact absurd he (hlive e)
   obtain ⟨b, hr, htl⟩ := driven_run hd
@@ -274,15 +275,15 @@ theorem tls13_runs {x : versions.dual.Core P V H K E D} {seen : List Std.U8} {dl
     · rw [hL] at hby
       obtain ⟨hne, hch⟩ := hf.prefix hby
       rcases run_sim hsim hr with ⟨c2, hr2, hs2⟩ | hesc
-      · refine ⟨c2, Or.inr ⟨c, sn, _, c', [], _, b, hph, hsn, rfl, hd, htl, Or.inl ⟨hs2, ?_⟩⟩⟩
+      · refine ⟨c2, Or.inr ⟨c, sn, _, k0, c', [], _, b, hph, hsn, rfl, hd, htl, Or.inl ⟨hs2, ?_⟩⟩⟩
         rw [bs_nil, ByteArray.empty_append]
         exact ⟨hch, hr2⟩
       · exact absurd hesc hne
-    · exact ⟨c', Or.inr ⟨c, sn, _, c', [], _, b, hph, hsn, rfl, hd, htl,
+    · exact ⟨c', Or.inr ⟨c, sn, _, k0, c', [], _, b, hph, hsn, rfl, hd, htl,
         Or.inr ⟨⟨L, z, W, hs0, r, ix, hL, hW, hp, hpre, halt⟩, rfl, rfl, rfl, hr⟩⟩⟩
   · have hr2 : h2.retry.isSome = true := by rw [← hsim2.retry]; exact hret
     rcases run_sim hsim2 hr with ⟨c2, hrD, hs2⟩ | hesc
-    · refine ⟨c2, Or.inr ⟨c, sn, h2, c', pre, post, b, hph, hsn, hseen, hd, htl, Or.inl ⟨hs2, ?_,
+    · refine ⟨c2, Or.inr ⟨c, sn, h2, k0, c', pre, post, b, hph, hsn, hseen, hd, htl, Or.inl ⟨hs2, ?_,
         run_append hrun hrD⟩⟩⟩
       exact Tls.Spec.Dual.retry_chooses13 (first_mono hfm b) hhrr
     · exact absurd hesc (no_esc hr2)
@@ -352,25 +353,40 @@ theorem tls12_runs {x : versions.dual.Core P V H K E D} {seen : List Std.U8} {dl
       apply hnw R t hR
       rw [hly, e2, hRt]
 
-/-- A TLS 1.3 client that failed: the dual specification's refusal, alternatives 12 and 13, an
-error of the client's own, or, when a rule of `AltWhy13` chose, the specification's TLS 1.3 client
+/-- The TLS 1.3 client that the dual client `x` runs from the hello `h2` after the octets `pre`,
+having taken the `k0` change_cipher_spec records of `pre` before, refused a record of the octets `post` that
+follow on its own, for the reason `OwnRec` gives. -/
+def Own13 (inst : provider.Provider P H K E D) (vinst : verify.Authenticator V P H K E D)
+    (x : versions.dual.Core P V H K E D) (cfg : Tls.Spec.ClientConfig Pk) (hV hD : Tls.Spec.Hello)
+    (seen : List Std.U8) (e : error.Error) : Prop :=
+  ∃ sn pre post h2 k0 n w, client.OwnedName.get x.server = ok sn ∧ seen = pre ++ post ∧
+    Ctx13 cfg hV hD pre h2 ∧ CcsCount pre k0 ∧ n ≤ post.length ∧
+    OwnRec inst vinst (coreEnv x sn) cfg h2 k0 (bs (post.take n)) w e
+
+/-- A TLS 1.3 client that failed: the dual specification's refusal, alternatives 12 and 13, a
+refusal of the client's own (`Own13`), or, when a rule of `AltWhy13` chose, the specification's TLS 1.3 client
 at the 1.3 view of the first hello refuses. -/
 theorem tls13_refused {x : versions.dual.Core P V H K E D} {seen : List Std.U8} {dlv : ByteArray}
     (hx : CoreInv pinst vinst Abs cfg cfg12 auth rel hV hD x seen dlv)
     {c : connection.Connection P H K E D} (hph : x.phase = .Tls13 c) {e : error.Error}
     (he : c.phase = .Failed e) :
-    RefusedAt cfg hD cfg12 seen e ∨ AltAt cfg hD seen e ∨ Own e ∨
+    RefusedAt cfg hD cfg12 seen e ∨ AltAt cfg hD seen e ∨
+      Own13 pinst.providerProviderInst vinst x cfg hV hD seen e ∨
       ∃ L z W hs0 r ix, seen = L ++ z ∧ L = W ++ r ∧ Plain W hs0 ∧ Pre cfg hV W hs0 ∧
-        AltWhy13 W hs0 r ix ∧ ∃ n out0 io,
-          FailedG true pinst.providerProviderInst cfg hV (bs (seen.take n)) out0 io e := by
-  obtain ⟨hsim, sn, -, -, -, hpi⟩ := hx
+        AltWhy13 W hs0 r ix ∧ ∃ sn n out0 io, client.OwnedName.get x.server = ok sn ∧
+          FailedG true pinst.providerProviderInst vinst (coreEnv x sn) cfg hV 0 (bs (seen.take n))
+            out0 io e := by
+  obtain ⟨hsim, sn, hsn, -, -, hpi⟩ := hx
   rw [hph] at hpi
-  obtain ⟨pre, post, h2, hseen, hctx, hcho, ⟨c', hd⟩ | ⟨e', he', n, hn, out0, io, hf, -⟩⟩ := hpi
+  obtain ⟨pre, post, h2, k0, hseen, hctx, hk0, hcho, ⟨c', hd⟩ | ⟨e', he', n, hn, out0, io, hf, -⟩⟩ := hpi
   · obtain ⟨st, ws, hl, -⟩ := hd.between.live
     rw [hl] at he; cases he
   rw [he] at he'
   injection he' with he'
   subst he'
+  have mk : ∀ w, OwnRec pinst.providerProviderInst vinst (coreEnv x sn) cfg h2 k0 (bs (post.take n)) w e →
+      Own13 pinst.providerProviderInst vinst x cfg hV hD seen e :=
+    fun w h => ⟨sn, pre, post, h2, k0, n, w, hsn, hseen, hctx, hk0, hn, h⟩
   have hsplit : bs post = bs (post.take n) ++ bs (post.drop n) := by
     rw [← bs_append, List.take_append_drop]
   have hk := hf.2
@@ -380,7 +396,8 @@ theorem tls13_refused {x : versions.dual.Core P V H K E D} {seen : List Std.U8} 
     obtain ⟨L, z, hL, hc⟩ := hcho rfl
     rcases hc with hfx | ⟨W, hs0, r, ix, hW, hp, hpre, halt⟩
     swap
-    · exact Or.inr (Or.inr (Or.inr ⟨L, z, W, hs0, r, ix, hL, hW, hp, hpre, halt, n, out0, io, hf⟩))
+    · exact Or.inr (Or.inr (Or.inr ⟨L, z, W, hs0, r, ix, hL, hW, hp, hpre, halt, sn, n, out0, io, hsn,
+        by rw [hk0.nil_eq] at hf; exact hf⟩))
     have hpre' : bs (L ++ z) = bs (seen.take n) ++ bs (seen.drop n) := by rw [← hL]; exact hsplit
     obtain ⟨hne, hch⟩ := hfx.prefix hpre'
     rcases hk with ⟨a, s, ws, o, ha, hrj, -⟩ | ⟨d, code, hed, hcode, hends⟩ | hown
@@ -393,7 +410,8 @@ theorem tls13_refused {x : versions.dual.Core P V H K E D} {seen : List Std.U8} 
     · rcases ends_sim hsim hends with hen | hesc
       · exact Or.inl ⟨_, _, hsplit, Or.inr ⟨d, code, hed, hcode, ends13 hch hen⟩⟩
       · exact absurd hesc hne
-    · exact Or.inr (Or.inr (Or.inl hown))
+    · obtain ⟨w, -, hown⟩ := hown
+      exact Or.inr (Or.inr (Or.inl (mk w hown)))
   · have hr2 : h2.retry.isSome = true := by rw [← hsim2.retry]; exact hret
     have hsp : bs seen = (bs pre ++ bs (post.take n)) ++ bs (post.drop n) := by
       rw [hseen, bs_append, hsplit, ByteArray.append_assoc]
@@ -409,7 +427,8 @@ theorem tls13_refused {x : versions.dual.Core P V H K E D} {seen : List Std.U8} 
     · rcases ends_sim hsim2 hends with hen | hesc
       · exact Or.inl ⟨_, _, hsp, Or.inr ⟨d, code, hed, hcode, ends13 hch (ends_append hrun hen)⟩⟩
       · exact absurd hesc (no_esc hr2)
-    · exact Or.inr (Or.inr (Or.inl hown))
+    · obtain ⟨w, -, hown⟩ := hown
+      exact Or.inr (Or.inr (Or.inl (mk w hown)))
 
 /-- A TLS 1.2 client that failed: the dual specification's refusal, one of the cases `Alt12`
 names, or alternative 19, `Tls12RefusalBeforeServerHello`: the TLS 1.2 client refuses octets
@@ -422,12 +441,15 @@ theorem tls12_refused {x : versions.dual.Core P V H K E D} {seen : List Std.U8} 
     {c : tls12.connection.Connection12 P H K E D} (hph : x.phase = .Tls12 c) {e : error.Error}
     (he : c.phase = .Failed e) :
     RefusedAt cfg hD cfg12 seen e ∨
-      (∃ n l0 w0 full, n ≤ seen.length ∧ Alt12 cfg12 l0 w0 (bs (seen.take n)) e full) ∨
-      ∃ L z n, seen = L ++ z ∧ n < L.length ∧
+      (∃ sn n l0 w0 full, client.OwnedName.get x.server = ok sn ∧ n ≤ seen.length ∧
+        Alt12 (Ske12P.Why12 pinst.providerProviderInst vinst (coreEnv x sn)) cfg12 l0 w0
+          (bs (seen.take n)) e full) ∨
+      ∃ sn L z n, client.OwnedName.get x.server = ok sn ∧ seen = L ++ z ∧ n < L.length ∧
         (∀ y : List Std.U8, Tls.Spec.Dual.chooses12 (bs (L ++ y)) = true) ∧
         ∃ x1 : tls12.connection.Connection12 P H K E D, ∃ l0 w0,
-          Failing12 pinst.providerProviderInst.RecordKeyInst cfg12 l0 w0 (bs (seen.take n)) x1 e := by
-  obtain ⟨-, sn, -, -, -, hpi⟩ := hx
+          Failing12 (Ske12P.Why12 pinst.providerProviderInst vinst (coreEnv x sn))
+            pinst.providerProviderInst.RecordKeyInst cfg12 l0 w0 (bs (seen.take n)) x1 e := by
+  obtain ⟨-, sn, hsn, -, -, hpi⟩ := hx
   rw [hph] at hpi
   obtain ⟨L, z, W, hs0, r, hseen, hL, hp, hpart, hr, hfix, o0, l0, ⟨c', hd⟩ | ⟨e', he', n, hn, x1, hf⟩⟩ := hpi
   · obtain ⟨st, hl, -⟩ := hd.between.live
@@ -447,26 +469,30 @@ theorem tls12_refused {x : versions.dual.Core P V H K E D} {seen : List Std.U8} 
         unfold Tls.Spec.Dual.Rejects; rw [hch]; exact ⟨s, hrj⟩⟩⟩
     · exact Or.inl ⟨_, _, hsplit, Or.inr ⟨d, code, hed, hcode, by
         unfold Tls.Spec.Dual.Ends; rw [hch]; exact hends⟩⟩
-    · exact Or.inr (Or.inl ⟨n, l0, _, full, hn, halt⟩)
-  · exact Or.inr (Or.inr ⟨L, z, n, hseen, by omega, hfix, x1, l0, _, hf⟩)
+    · exact Or.inr (Or.inl ⟨sn, n, l0, _, full, hsn, hn, halt⟩)
+  · exact Or.inr (Or.inr ⟨sn, L, z, n, hsn, hseen, by omega, hfix, x1, l0, _, hf⟩)
 
 end
 
 /-- The client failed with `e` after the octets `seen`: the dual specification refuses them, or a
 named alternative holds. -/
 def Refused (I : provider.RecordKey K) (inst : provider.Provider P H K E D)
+    (vinst : verify.Authenticator V P H K E D) (x : versions.dual.Core P V H K E D)
     (cfg : Tls.Spec.ClientConfig Pk) (hV hD : Tls.Spec.Hello) (cfg12 : Tls.Spec.Tls12.Config12 Pk)
     (seen : List Std.U8) (e : error.Error) : Prop :=
-  RefusedAt cfg hD cfg12 seen e ∨ AltAt cfg hD seen e ∨ Own e ∨
-    (Alt13 cfg hV seen ∧ ∃ n out0 io, FailedG true inst cfg hV (bs (seen.take n)) out0 io e) ∨
-    (∃ n l0 w0 full, n ≤ seen.length ∧ Alt12 cfg12 l0 w0 (bs (seen.take n)) e full) ∨
-    (∃ L z n, seen = L ++ z ∧ n < L.length ∧
+  RefusedAt cfg hD cfg12 seen e ∨ AltAt cfg hD seen e ∨ Own13 inst vinst x cfg hV hD seen e ∨
+    (Alt13 cfg hV seen ∧ ∃ sn n out0 io, client.OwnedName.get x.server = ok sn ∧
+      FailedG true inst vinst (coreEnv x sn) cfg hV 0 (bs (seen.take n)) out0 io e) ∨
+    (∃ sn n l0 w0 full, client.OwnedName.get x.server = ok sn ∧ n ≤ seen.length ∧
+      Alt12 (Ske12P.Why12 inst vinst (coreEnv x sn)) cfg12 l0 w0 (bs (seen.take n)) e full) ∨
+    (∃ sn L z n, client.OwnedName.get x.server = ok sn ∧ seen = L ++ z ∧ n < L.length ∧
       (∀ y : List Std.U8, Tls.Spec.Dual.chooses12 (bs (L ++ y)) = true) ∧
       ∃ x1 : tls12.connection.Connection12 P H K E D, ∃ l0 w0,
-        Failing12 I cfg12 l0 w0 (bs (seen.take n)) x1 e) ∨
+        Failing12 (Ske12P.Why12 inst vinst (coreEnv x sn)) I cfg12 l0 w0 (bs (seen.take n)) x1 e) ∨
     HelloBound cfg hD seen e ∨
     (∃ a, errAlert e = some a ∧ ∃ W hs0 r, seen = W ++ r ∧
-      MsgAlt cfg (.waitSh hD) (bs (hs0 ++ r.drop 5)) a)
+      MsgAlt cfg (.waitSh hD) (bs (hs0 ++ r.drop 5)) a) ∨
+    (∃ W hs0 r w, seen = W ++ r ∧ RetryWhy inst x.provider cfg hD (bs (hs0 ++ r.drop 5)) w e)
 
 section
 
@@ -497,18 +523,18 @@ theorem inv_accepted {x : versions.dual.Core P V H K E D} {seen : List Std.U8} {
 theorem inv_refused {x : versions.dual.Core P V H K E D} {seen : List Std.U8} {dlv : ByteArray}
     (hx : CoreInv pinst vinst Abs cfg cfg12 auth rel hV hD x seen dlv) {e : error.Error}
     (hf : FailsWith x.phase e) :
-    Refused pinst.providerProviderInst.RecordKeyInst pinst.providerProviderInst cfg hV hD cfg12
+    Refused pinst.providerProviderInst.RecordKeyInst pinst.providerProviderInst vinst x cfg hV hD cfg12
       seen e := by
   cases hph : x.phase with
   | Hello hl => rw [hph] at hf; exact hf.elim
   | Closed _ => rw [hph] at hf; exact hf.elim
   | Tls13 c =>
     rw [hph] at hf
-    rcases tls13_refused hx hph hf with h | h | h | ⟨L, z, W, hs0, r, ix, k1, k2, k3, k4, k5, n, o, io, k6⟩
+    rcases tls13_refused hx hph hf with h | h | h | ⟨L, z, W, hs0, r, ix, k1, k2, k3, k4, k5, k6⟩
     · exact Or.inl h
     · exact Or.inr (Or.inl h)
     · exact Or.inr (Or.inr (Or.inl h))
-    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨⟨L, z, W, hs0, r, ix, k1, k2, k3, k4, k5⟩, n, o, io, k6⟩)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨⟨L, z, W, hs0, r, ix, k1, k2, k3, k4, k5⟩, k6⟩)))
   | Tls12 c =>
     rw [hph] at hf
     rcases tls12_refused hx hph hf with h | h | h
@@ -521,11 +547,12 @@ theorem inv_refused {x : versions.dual.Core P V H K E D} {seen : List Std.U8} {d
     subst hf
     obtain ⟨-, sn, -, -, -, hpi⟩ := hx
     rw [hph] at hpi
-    rcases failed_refused (cfg12 := cfg12) hpi.1 with h | h | h | h
+    obtain ⟨w, hfi, -⟩ := hpi
+    rcases failed_refused (cfg12 := cfg12) hfi with h | h | h | ⟨W, hs0, r, hs, h⟩
     · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))))
     · exact Or.inl h
-    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h))))))
-    · exact Or.inr (Or.inr (Or.inl (Or.inl h)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h)))))))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨W, hs0, r, w, hs, h⟩)))))))
 
 /-- `Client::input` of the client that `with_tls12` made, on the server's octets in pieces of any
 length. Outside the named alternatives, what the client takes the dual specification's client
@@ -540,8 +567,8 @@ theorem input_collect (hguard : VersionsP.DitReturns) {d : versions.dual.Dual P 
           ∃ st, ViewAt pinst Abs cfg cfg12 hV hD d'.core (seen ++ data.val.take n.val) dlv st
       | .Err e => ∃ n ≤ data.val.length,
           CoreInv pinst vinst Abs cfg cfg12 auth rel hV hD d'.core (seen ++ data.val.take n) dlv ∧
-          Refused pinst.providerProviderInst.RecordKeyInst pinst.providerProviderInst cfg hV hD cfg12
-            (seen ++ data.val.take n) e ⦄ := by
+          Refused pinst.providerProviderInst.RecordKeyInst pinst.providerProviderInst vinst d'.core cfg hV hD
+            cfg12 (seen ++ data.val.take n) e ⦄ := by
   apply WP.spec_mono (input_dual_spec hguard hx data)
   rintro ⟨r, y⟩ ⟨d', hd', hy⟩
   refine ⟨d', hd', ?_⟩

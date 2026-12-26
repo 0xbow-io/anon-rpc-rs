@@ -46,7 +46,7 @@ theorem send_plaintext_spec (inst : provider.Provider P H K E D) (io : connectio
       x.2.ccs_sent = io.ccs_sent ∧ match x.1 with
       | .Ok _ => ∃ r, PlainRecords version.val (bs msg.val) r ∧
           bs x.2.out.val = bs io.out.val ++ r
-      | .Err e => LocalErr e ⦄ := by
+      | .Err e => e = .BufferFull ∧ outCap < x.2.out.val.length + 2 ^ 14 + 5 ⦄ := by
   unfold connection.Io.send_plaintext_handshake connection.Io.send_plaintext_handshake_loop
   apply loop.spec_decr_nat
     (fun x : connection.Io P H K E D × Std.Usize × core.result.Result Unit error.Error =>
@@ -55,7 +55,7 @@ theorem send_plaintext_spec (inst : provider.Provider P H K E D) (io : connectio
       x.1.ccs_sent = io.ccs_sent ∧ x.2.1.val ≤ msg.val.length ∧ match x.2.2 with
       | .Ok _ => ∃ r, PlainRecords version.val (bs (msg.val.take x.2.1.val)) r ∧
           bs x.1.out.val = bs io.out.val ++ r
-      | .Err e => LocalErr e)
+      | .Err e => e = .BufferFull ∧ outCap < x.1.out.val.length + 2 ^ 14 + 5)
   · rintro ⟨io1, at_, res⟩ ⟨h1, h2, h3, h4, h5, h6⟩
     dsimp only at h1 h2 h3 h4 h5 h6 ⊢
     unfold connection.Io.send_plaintext_handshake_loop.body
@@ -82,7 +82,10 @@ theorem send_plaintext_spec (inst : provider.Provider P H K E D) (io : connectio
       step with plaintext_record_spec inst io1 h1 .Handshake version s (by omega) as ⟨r, io2, q1, q2, q3, q4, q5⟩
       refine ⟨q1, q2.trans h2, q3.trans h3, q4.trans h4, by omega, ?_, by omega⟩
       cases r with
-      | Err e => exact q5.1
+      | Err e =>
+        obtain ⟨q5, q6, q7⟩ := q5
+        refine ⟨q5, ?_⟩
+        rw [q6]; omega
       | Ok u =>
         obtain ⟨r, ⟨frags, f1, f2, f3⟩, hr⟩ := h6
         refine ⟨_, ⟨frags ++ [bs s.val], ?_, ?_, rfl⟩, ?_⟩
@@ -219,7 +222,7 @@ abbrev FirstShares (env : handshake.Env P V) (w : handshake.WaitServerHello P H 
     (h : Tls.Spec.Hello) (ch : alloc.vec.Vec Std.U8) (sa : Option Std.Usize) : Prop :=
   ∃ (at_ : Std.Usize) (pubs : List ByteArray),
     sa = some at_ ∧ pubs.length = w.offer.n_shares.val ∧ (∀ p ∈ pubs, 1 ≤ p.size) ∧
-    h.hello = builtHello env w.offer (entriesOf w.offer pubs) none ∧
+    h.hello = builtHello env w.offer (entriesOf w.offer pubs) none ∧ h.cookieAt = none ∧
     SharesIn (alloc.vec.Vec.deref ch).val at_.val pubs
 
 /-- What a first ClientHello holds: `FirstShares`, and for the client that offers TLS 1.2 too
@@ -290,12 +293,12 @@ theorem retry_tail_spec {inst : provider.Provider P H K E D} {p : P}
       | .Ok st => ∃ t', st = mk t' ∧ TransRep Abs t' Hs (ms ++ [bs ch2.val]) ∧
           ∃ r, PlainRecords 0x0303 (bs ch2.val) r ∧
             bs x.2.out.val = bs io.out.val ++ ccsRecord io.ccs_sent ++ r
-      | .Err e => LocalErr e ⦄ := by
+      | .Err e => e = .BufferFull ∧ outCap < x.2.out.val.length + 2 ^ 14 + 5 ⦄ := by
   step with update_spec hlaw ht (alloc.vec.Vec.deref ch2) (Or.inl hms.1)
     (by simpa [alloc.vec.Vec.deref, alloc.vec.Vec.val] using hc2) (by omega) as ⟨t', _, ht'⟩
   step with ccs_spec inst io hcap as ⟨r, io1, q1, q2, q3, q4⟩
   cases r with
-  | Err e => question; exact ⟨q1, q2, q3, q4⟩
+  | Err e => question; exact ⟨q1, q2, q3, q4.1, by rw [q4.2.1]; omega⟩
   | Ok u =>
   question
   step with send_plaintext_spec inst io1 q1 (alloc.vec.Vec.deref ch2) messages.TLS12
@@ -326,8 +329,10 @@ theorem onRetry_eq (fresh : Tls.Spec.NamedGroup → Tls.Spec.ClientKey) (h : Tls
           | some g => (Tls.Spec.computed (Tls.Spec.clientShare g (fresh g))).bind fun pub =>
               .ok (some (Tls.Spec.KeyShareEntry.mk c pub), [(g, fresh g)])).bind fun x =>
       (Tls.Spec.computed
-        (Tls.Spec.encodeClientHello (Tls.Spec.retryHello h.hello r x.1)).toOption).bind fun ch2 =>
-      .ok { hello := Tls.Spec.retryHello h.hello r x.1, messages := h.messages ++ [msg, ch2],
+        (Tls.Spec.encodeClientHello (Tls.Spec.retryHello h.hello r x.1 h.cookieAt)).toOption).bind
+        fun ch2 =>
+      .ok { hello := Tls.Spec.retryHello h.hello r x.1 h.cookieAt,
+            messages := h.messages ++ [msg, ch2],
             keys := x.2, retry := some r } := by
   unfold Tls.Spec.onHelloRetryRequest
   cases Tls.Spec.checkHelloRetryRequest (Tls.Spec.Offer.ofClientHello h.hello) b with
@@ -374,11 +379,14 @@ theorem none_lens : LensOk handshake.Publics.NONE := by
   have : j = 0 ∨ j = 1 ∨ j = 2 := by omega
   rcases this with rfl | rfl | rfl <;> simp [handshake.Publics.NONE]
 
-/-- What a transition on a HelloRetryRequest gives: the specification's `WAIT_SH` for some fresh
-private key, with its ClientHello sent, or a refusal that is the specification's for every key. -/
+/-- What a transition on a HelloRetryRequest `msg` gives: the specification's `WAIT_SH` for some
+fresh private key, with its ClientHello sent, or a refusal that is the specification's for every
+key, or one of the client's own: a bound of its own on `msg`, a call of the provider's that
+returned `Err`, a second ClientHello that the specification can't encode either for the key that
+the client drew, or no room for a record of it. -/
 def RetryStep (inst : provider.Provider P H K E D)
     (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
-    (io : connection.Io P H K E D)
+    (io : connection.Io P H K E D) (msg : ByteArray)
     (spec : (Tls.Spec.NamedGroup → Tls.Spec.ClientKey) →
       Except Tls.Spec.AlertDescription Tls.Spec.Hello)
     (x : core.result.Result (handshake.State P H K E D) error.Error × connection.Io P H K E D) :
@@ -387,7 +395,9 @@ def RetryStep (inst : provider.Provider P H K E D)
   | .Ok st => ∃ fresh h' w', spec fresh = .ok h' ∧ st = .WaitServerHello w' ∧
       HelloRep inst Abs env w' h' ∧ ∃ ch2 r, h'.messages.getLast? = some ch2 ∧
         PlainRecords 0x0303 ch2 r ∧ bs x.2.out.val = bs io.out.val ++ ccsRecord io.ccs_sent ++ r
-  | .Err e => ((∀ fresh, Refused (spec fresh) e) ∧ x.2 = io) ∨ LocalErr e
+  | .Err e => ((∀ fresh, Refused (spec fresh) e) ∧ x.2 = io) ∨ (Beyond e msg ∧ x.2 = io) ∨
+      (e = .Provider ∧ ProviderFails inst env.p) ∨ (e = .Config ∧ ∃ fresh a, spec fresh = .error a) ∨
+      (e = .BufferFull ∧ outCap < x.2.out.val.length + 2 ^ 14 + 5)
 
 theorem hello_retry_request_spec {inst : provider.Provider P H K E D}
     {vinst : verify.Authenticator V P H K E D} {env : handshake.Env P V} (henv : EnvOk env)
@@ -400,13 +410,13 @@ theorem hello_retry_request_spec {inst : provider.Provider P H K E D}
     (hr : b.random.size = 32) (hk : helloKind b.random = .helloRetryRequest)
     {ch : alloc.vec.Vec Std.U8} {sa : Option Std.Usize} (hpr : w.prior = .First ch sa) :
     handshake.hello_retry_request inst vinst w env io msg hrr ⦃ x =>
-      RetryStep inst Abs env io
+      RetryStep inst Abs env io (bs msg.val)
         (fun fresh => Tls.Spec.onHelloRetryRequest fresh h (bs msg.val) b) x ⦄ := by
   obtain ⟨o, ho, hoo⟩ := hrep.offer
   have hprior := hrep.prior
   rw [hpr] at hprior
   obtain ⟨hret, hmsgs, hchl⟩ := hprior
-  obtain ⟨at_, pubs, rfl, hpn, hpne, hhello, ks, hks1, hks2, q, s, post, hks3, hks4, hks5⟩ :=
+  obtain ⟨at_, pubs, rfl, hpn, hpne, hhello, hca, ks, hks1, hks2, q, s, post, hks3, hks4, hks5⟩ :=
     hrep.first ch sa hpr
   have b1 := hrep.bounds
   simp only [onRetry_eq]
@@ -456,8 +466,8 @@ theorem hello_retry_request_spec {inst : provider.Provider P H K E D}
     rw [hcc] at h2
     have := cookie_size hb.extensions (h1 _ h2.symm)
     simpa using this
-  have hhr : ∀ share, Tls.Spec.retryHello h.hello r share = _ := fun share => by
-    rw [hhello, retry_hello]
+  have hhr : ∀ share, Tls.Spec.retryHello h.hello r share h.cookieAt = _ := fun share => by
+    rw [hhello, hca, retry_hello]
   simp only [hhr]
   have hpriorOf : ∀ t' ch2, TransRep Abs t' (specSuite cs).hash
       ([bs (alloc.vec.Vec.deref ch).val, bs msg.val] ++ [ch2]) → ∀ hello keys,
@@ -486,8 +496,15 @@ theorem hello_retry_request_spec {inst : provider.Provider P H K E D}
     step with encode_hello_spec henv w.offer b1 pu hpu hpn hpne rr.cookie hfloor as ⟨r1, next, hr1⟩
     cases r1 with
     | Err e =>
+      obtain ⟨rfl, hn⟩ := hr1
+      rw [hck] at hn
       question
-      exact ⟨hcap, rfl, rfl, Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hr1))))⟩
+      refine ⟨hcap, rfl, rfl, Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl,
+        fun _ => ⟨ByteArray.empty, ByteArray.empty⟩, .internalError, ?_⟩)))⟩
+      dsimp only
+      cases hc : Tls.Spec.encodeClientHello (builtHello env w.offer (entriesOf w.offer pubs) r.cookie) with
+      | ok c => exact (hn c hc).elim
+      | error x => rfl
     | Ok val =>
     obtain ⟨ch2, at2⟩ := val
     obtain ⟨henc, ⟨ext, n, hnext⟩, hoffs, -⟩ := hr1
@@ -502,7 +519,7 @@ theorem hello_retry_request_spec {inst : provider.Provider P H K E D}
     rintro ⟨r, io2⟩ ⟨s1, s2, s3, s4⟩
     refine ⟨s1, s2, s3, ?_⟩
     cases r with
-    | Err e => exact Or.inr s4
+    | Err e => exact Or.inr (Or.inr (Or.inr (Or.inr s4)))
     | Ok st =>
     obtain ⟨t', rfl, ht', r', hr', hout⟩ := s4
     refine ⟨fun _ => ⟨ByteArray.empty, ByteArray.empty⟩,
@@ -565,8 +582,16 @@ theorem hello_retry_request_spec {inst : provider.Provider P H K E D}
       hfloor as ⟨r1, next, hr1⟩
     cases r1 with
     | Err e =>
+      obtain ⟨rfl, hn⟩ := hr1
+      rw [hck, hent] at hn
       question
-      exact ⟨hcap, rfl, rfl, Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hr1))))⟩
+      refine ⟨hcap, rfl, rfl, Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, fun _ => k, .internalError, ?_⟩)))⟩
+      dsimp only
+      rw [hpub1]
+      show (Tls.Spec.computed (Tls.Spec.encodeClientHello (builtHello env o' _ _)).toOption).bind _ = _
+      cases hc : Tls.Spec.encodeClientHello (builtHello env o' [⟨code.val, pub⟩] r.cookie) with
+      | ok c => exact (hn c hc).elim
+      | error x => rfl
     | Ok val =>
     obtain ⟨ch2, at2⟩ := val
     obtain ⟨henc, ⟨ext, n, hnext⟩, hoffs, -⟩ := hr1
@@ -581,7 +606,7 @@ theorem hello_retry_request_spec {inst : provider.Provider P H K E D}
     rintro ⟨r, io2⟩ ⟨s1, s2, s3, s4⟩
     refine ⟨s1, s2, s3, ?_⟩
     cases r with
-    | Err e => exact Or.inr s4
+    | Err e => exact Or.inr (Or.inr (Or.inr (Or.inr s4)))
     | Ok st =>
     obtain ⟨t', rfl, ht', r', hr', hout⟩ := s4
     refine ⟨fun _ => k,

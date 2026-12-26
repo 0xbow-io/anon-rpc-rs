@@ -68,19 +68,23 @@ theorem generate_spec {inst : provider.Provider P H K E D} {p : P} (law : GenLaw
     group.KeyShare.generate inst p g out ⦃ x => match x.1 with
       | .Ok (sh, n) => n.val ≤ 1665 ∧ sh.group = g ∧
           ∃ key, Generated inst sh (specGroup g, key) (bs (x.2.val.take n.val))
-      | .Err e => e = .Provider ⦄ := by
+      | .Err e => e = .Provider ∧ ProviderFails inst p ⦄ := by
   unfold group.KeyShare.generate
   obtain ⟨parts, hparts, hp, -, -⟩ := TlsClient.ChecksP.ok_of_spec (parts_spec g)
   rw [hparts]; simp only [bind_ok]
   step as ⟨elen, helen⟩
   have hel : elen.val ≤ 97 := by rw [helen]; cases parts.ecdh <;> decide
   step as ⟨s, back, hs, hsl, hback⟩
-  step with law.ecdh parts.ecdh s (by omega) as ⟨r, s1, hs1, hr⟩
+  step with self_spec (law.ecdh parts.ecdh s (by omega)) as ⟨r, s1, hs1, hr, hcall⟩
   cases r with
   | Err e =>
     simp only [core.result.Result.map_err,
       group.KeyShare.generate.closure.Insts.CoreOpsFunctionFnOnceTupleProviderErrorError.call_once]
     question
+    first
+      | exact ⟨rfl, Or.inr (Or.inl ⟨_, _, _, _, hcall⟩)⟩
+      | exact ⟨trivial, Or.inr (Or.inl ⟨_, _, _, _, hcall⟩)⟩
+      | exact Or.inr (Or.inl ⟨_, _, _, _, hcall⟩)
   | Ok k =>
   obtain ⟨d, hd, hpub⟩ := hr
   simp only [core.result.Result.map_err, bind_ok]
@@ -112,12 +116,16 @@ theorem generate_spec {inst : provider.Provider P H K E D} {p : P} (law : GenLaw
     step as ⟨klen, hklen⟩
     have hkl : klen.val ≤ 1568 := by rw [hklen]; cases m <;> decide
     step as ⟨s2, back1, hs2, hs2l, hback1⟩
-    step with law.kem m s2 (by omega) as ⟨r2, s3, hs3, hr2⟩
+    step with self_spec (law.kem m s2 (by omega)) as ⟨r2, s3, hs3, hr2, hcall2⟩
     cases r2 with
     | Err e =>
       simp only [core.result.Result.map_err,
         group.KeyShare.generate.closure_1.Insts.CoreOpsFunctionFnOnceTupleProviderErrorError.call_once]
       question
+      first
+        | exact ⟨rfl, Or.inr (Or.inr (Or.inl ⟨_, _, _, _, hcall2⟩))⟩
+        | exact ⟨trivial, Or.inr (Or.inr (Or.inl ⟨_, _, _, _, hcall2⟩))⟩
+        | exact Or.inr (Or.inr (Or.inl ⟨_, _, _, _, hcall2⟩))
     | Ok k2 =>
     obtain ⟨seed, dk, hk2, hgen⟩ := hr2
     simp only [core.result.Result.map_err, bind_ok]
@@ -237,16 +245,16 @@ theorem generate_shares_spec {inst : provider.Provider P H K E D} {p : P} (law :
     (publics : handshake.Publics) (hlens : LensOk publics) :
     handshake.generate_shares inst p groups n publics ⦃ x => match x.1 with
       | .Ok shares => Gen inst groups.val n.val x.2 shares
-      | .Err e => e = .Provider ⦄ := by
+      | .Err e => e = .Provider ∧ ProviderFails inst p ⦄ := by
   unfold handshake.generate_shares handshake.generate_shares_loop
   apply WP.spec_bind (Pₘ := fun x : handshake.Publics × _ × Option error.Error => match x.2.2 with
     | none => Gen inst groups.val n.val x.1 x.2.1
-    | some e => e = .Provider)
+    | some e => e = .Provider ∧ ProviderFails inst p)
   · apply loop.spec_decr_nat
       (fun x : handshake.Publics × _ × Option error.Error × Std.Usize => n.val - x.2.2.2.val)
       (fun x => x.2.2.2.val ≤ n.val ∧ match x.2.2.1 with
         | none => Gen inst groups.val x.2.2.2.val x.1 x.2.1
-        | some e => e = .Provider)
+        | some e => e = .Provider ∧ ProviderFails inst p)
     · rintro ⟨pu, sh, failed, i⟩ ⟨hi, hinv⟩
       dsimp only at hi hinv ⊢
       unfold handshake.generate_shares_loop.body
@@ -270,7 +278,10 @@ theorem generate_shares_spec {inst : provider.Provider P H K E D} {p : P} (law :
       | Err e =>
         simp only [bind_ok, uncurry_apply_pair]
         step as ⟨i1, hi1⟩
-        exact ⟨by omega, hr, by omega⟩
+        obtain ⟨hr1, hr2⟩ := hr
+        first
+          | exact ⟨by omega, hr1, hr2, by omega⟩
+          | exact ⟨by omega, ⟨hr1, hr2⟩, by omega⟩
       | Ok p1 =>
         obtain ⟨share, len⟩ := p1
         obtain ⟨hlen, -, key, hgen⟩ := hr

@@ -211,7 +211,8 @@ theorem encode_hello_spec {inst : provider.Provider P H K E D}
           (∃ ext n, x.2 = { o with extensions := ext, n_extensions := n }) ∧
           Offers x.2 (builtHello env o (entriesOf o pubs) (cookie.map fun c => bs c.val)) ∧
           SharesIn ch.val at_.val pubs
-      | .Err e => e = .Config ⦄ := by
+      | .Err e => e = .Config ∧ ∀ c, Tls.Spec.encodeClientHello (builtHello env o (entriesOf o pubs)
+          (cookie.map fun c => bs c.val)) ≠ .ok c ⦄ := by
   have h3 : (3#usize).val = 3 := by simp
   have h6 : (6#usize).val = 6 := by simp
   have z0 : (0#usize).val = 0 := by simp
@@ -318,7 +319,15 @@ theorem encode_hello_spec {inst : provider.Provider P H K E D}
   obtain ⟨r, w1, b⟩ := x
   simp only [bind_ok, uncurry_apply_pair]
   cases r with
-  | Err e => simp only [WP.spec_ok]
+  | Err e =>
+    simp only [WP.spec_ok]
+    refine ⟨trivial, fun c hc => ?_⟩
+    rw [← hhello] at hc
+    have hr := hE c (hello_inv hc)
+    have hre := room_enough (hello_inv hc)
+    have hroom0 : room { out := buf.slice, len := 0#usize } = roomOf f := by
+      unfold room; simp [hbl, hroomn]
+    omega
   | Ok a =>
     obtain ⟨e, he, hst⟩ := hE
     obtain ⟨m, hm, ham⟩ := hat a rfl

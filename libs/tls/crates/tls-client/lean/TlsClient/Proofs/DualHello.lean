@@ -519,6 +519,263 @@ theorem dual_hello_fwd {f : messages.ClientHelloFields} {s12 : Slice Std.U16} {e
   refine bind_ok_fwd (uint_fwd (by decide)) (bind_ok_fwd (uint_fwd hlt) ?_)
   rw [← ok_inj ht, ← ByteArray.append_assoc]; rfl
 
+/-- The ClientHello `versions::hello::write_hello` writes fits the buffer `versions::hello::encode`
+allocates. -/
+theorem dual_room_enough {f : messages.ClientHelloFields} {s12 : Slice Std.U16} {e : ByteArray}
+    (h : dualHelloE f s12 = .ok e) : e.size ≤ roomOf f + 2 * s12.val.length + 14 := by
+  unfold dualHelloE at h
+  obtain ⟨_, _, a1, h, _, s1⟩ := cat_ok h
+  obtain ⟨_, h, _, _, s2⟩ := framed_ok (by omega) (by omega) h
+  obtain ⟨_, _, a3, h, _, s3⟩ := cat_ok h
+  obtain ⟨_, _, a4, h, _, s4⟩ := cat_ok h
+  obtain ⟨_, _, a5, h, _, s5⟩ := cat_ok h
+  obtain ⟨_, _, a6, h, _, s6⟩ := cat_ok h
+  obtain ⟨_, _, a7, h, _, s7⟩ := cat_ok h
+  obtain ⟨_, h, _, _, s8⟩ := framed_ok (by omega) (by omega) h
+  obtain ⟨_, b5, _, _, t5⟩ := framed_ok (by omega) (by omega) a5
+  obtain ⟨_, b6, _, _, t6⟩ := framed_ok (by omega) (by omega) a6
+  obtain ⟨_, b7, _, _, t7⟩ := framed_ok (by omega) (by omega) a7
+  obtain ⟨_, _, u1, b6, _, v1⟩ := cat_ok b6
+  obtain ⟨_, _, u2, u3, _, v2⟩ := cat_ok b6
+  have c1 := congrArg ByteArray.size (ok_inj a1)
+  have c3 := congrArg ByteArray.size (ok_inj a3)
+  have c4 := congrArg ByteArray.size (ok_inj a4)
+  have c5 := congrArg ByteArray.size (ok_inj b5)
+  have c6 := encAll_size u16_len.size _ _ u1
+  have c6' := encAll_size u16_len.size _ _ u2
+  have c6'' := congrArg ByteArray.size (ok_inj u3)
+  have c7 := congrArg ByteArray.size (ok_inj b7)
+  rw [u8_size] at c1 c7
+  rw [u16_size] at c3 c6''
+  have zr : (bs f.random.val).size = 32 := by simp
+  have zs : (bs f.session_id.val).size = 32 := by simp
+  have zl : sumLen (fun _ : Std.U16 => 2) s12.val = 2 * s12.val.length := by
+    unfold sumLen
+    induction s12.val with
+    | nil => rfl
+    | cons x xs ih => simp only [List.map_cons, List.sum_cons, List.length_cons] at ih ⊢; omega
+  unfold dualBlockE at h
+  obtain ⟨_, _, e1, h, _, r1⟩ := cat_ok h
+  obtain ⟨_, _, e2, h, _, r2⟩ := cat_ok h
+  obtain ⟨_, _, e3, h, _, r3⟩ := cat_ok h
+  obtain ⟨_, _, e4, h, _, r4⟩ := cat_ok h
+  obtain ⟨_, _, e5, h, _, r5⟩ := cat_ok h
+  obtain ⟨_, _, e5', h, _, r5'⟩ := cat_ok h
+  obtain ⟨_, _, e6, h, _, r6⟩ := cat_ok h
+  obtain ⟨_, _, e7, h, _, r7⟩ := cat_ok h
+  obtain ⟨_, _, e8, h, _, r8⟩ := cat_ok h
+  obtain ⟨_, _, e9, h, _, r9⟩ := cat_ok h
+  obtain ⟨_, _, x1, h, _, w1⟩ := cat_ok h
+  obtain ⟨_, _, x2, h, _, w2⟩ := cat_ok h
+  obtain ⟨_, _, x3, h, _, w3⟩ := cat_ok h
+  obtain ⟨_, _, x4, h, _, w4⟩ := cat_ok h
+  obtain ⟨_, _, x5, h, _, w5⟩ := cat_ok h
+  obtain ⟨_, _, e10, h, _, r10⟩ := cat_ok h
+  have d2 := congrArg ByteArray.size (ok_inj e2)
+  have d3 := congrArg ByteArray.size (ok_inj e3)
+  have d4 := congrArg ByteArray.size (ok_inj e4)
+  have d5 := congrArg ByteArray.size (ok_inj e5)
+  have d5' := congrArg ByteArray.size (ok_inj e5')
+  have y1 := congrArg ByteArray.size (ok_inj x1)
+  have y2 := congrArg ByteArray.size (ok_inj x2)
+  have y3 := congrArg ByteArray.size (ok_inj x3)
+  have y4 := congrArg ByteArray.size (ok_inj x4)
+  have y5 := congrArg ByteArray.size (ok_inj x5)
+  have d11 := congrArg ByteArray.size (ok_inj h)
+  rw [u16_size] at d2 d3 d5 d5' y1 y2 y4 y5
+  rw [u8_size] at d4
+  rw [bs_size] at y3
+  simp only [List.length_cons, List.length_nil] at y3
+  rw [ByteArray.size_empty] at d11
+  obtain ⟨_, g6, k6⟩ := extE_size e6
+  obtain ⟨_, g7, k7⟩ := extE_size e7
+  obtain ⟨_, g8, k8⟩ := extE_size e8
+  have g6 := encAll_size u16_len.size _ _ g6
+  have g7 := encAll_size share_len.size _ _ g7
+  have g8 := encAll_size u16_len.size _ _ g8
+  have g1 : ∀ a, nameE f.server_name = .ok a → a.size ≤ 9 + optLen f.server_name := by
+    intro a ha
+    unfold nameE at ha; unfold optLen
+    cases hf : f.server_name with
+    | none => rw [hf] at ha; rw [← ok_inj ha]; simp
+    | some s =>
+      rw [hf] at ha
+      obtain ⟨_, hb, hs⟩ := extE_size ha
+      obtain ⟨_, _, hc, hd, _, hs2⟩ := cat_ok hb
+      obtain ⟨_, he, _, _, hs3⟩ := framed_ok (by omega) (by omega) hd
+      have := congrArg ByteArray.size (ok_inj hc)
+      have q := congrArg ByteArray.size (ok_inj he)
+      rw [u8_size] at this
+      simp only [bs_size] at q
+      simp only [Slice.length]; omega
+  have g9 : ∀ a, alpnPartE f.alpn = .ok a →
+      a.size ≤ 6 + sumLen (fun s : Slice Std.U8 => 1 + s.length) f.alpn.val := by
+    intro a ha
+    unfold alpnPartE at ha
+    split at ha
+    · rw [← ok_inj ha]; simp
+    · obtain ⟨_, hb, hs⟩ := extE_size ha
+      have := encAll_size name_len.size _ _ hb
+      omega
+  have g10 : ∀ a, cookiePartE f.cookie = .ok a → a.size ≤ 6 + optLen f.cookie := by
+    intro a ha
+    unfold cookiePartE at ha; unfold optLen
+    cases hf : f.cookie with
+    | none => rw [hf] at ha; rw [← ok_inj ha]; simp
+    | some s =>
+      rw [hf] at ha
+      obtain ⟨_, hb, hs⟩ := extE_size ha
+      have q := congrArg ByteArray.size (ok_inj hb)
+      simp only [bs_size] at q
+      simp only [Slice.length]; omega
+  have g1 := g1 _ e1
+  have g9 := g9 _ e9
+  have g10 := g10 _ e10
+  unfold roomOf
+  omega
+
+/-- The octets `versions::hello::write_hello` writes are the specification's, for every dual
+ClientHello it encodes. -/
+theorem dual_block_inv {f : messages.ClientHelloFields} {b : ByteArray}
+    (h : encAll Tls.Spec.encodeExtension (dualExtensionsOf f) = .ok b) : dualBlockE f = .ok b := by
+  unfold dualExtensionsOf at h
+  obtain ⟨x1, e15, h, hc, q1⟩ := encAll_append _ h
+  obtain ⟨x2, e10, h, hx10, q2⟩ := encAll_append _ h
+  obtain ⟨x3, e9, h, ha, q3⟩ := encAll_append _ h
+  obtain ⟨e1, x4, hn, h, q4⟩ := encAll_append _ h
+  obtain ⟨v, x5, hv, h, q5⟩ := encAll_cons_inv h
+  obtain ⟨e6, x6, hg, h, q6⟩ := encAll_cons_inv h
+  obtain ⟨e7, x7, hk, h, q7⟩ := encAll_cons_inv h
+  obtain ⟨e8, x8, hs, q9, q8⟩ := encAll_cons_inv h
+  have q9 := ok_inj q9
+  subst q1 q2 q3 q4 q5 q6 q7 q8 q9
+  have p1 : nameE f.server_name = .ok e1 := by
+    unfold nameE
+    cases hf : f.server_name with
+    | none => rw [hf] at hn; exact hn
+    | some s =>
+      rw [hf] at hn
+      obtain ⟨a, b, ha, hb, rfl⟩ := encAll_cons_inv hn
+      rw [← ok_inj hb, ByteArray.append_empty]; exact name_inv ha
+  have p6 : codesE 10 f.groups = .ok e6 := by
+    obtain ⟨d, hd, h⟩ := extension_inv hg
+    unfold codesE; rw [codes_inv hd (by decide) (by decide)]; exact h
+  have p7 : sharesE f.key_shares = .ok e7 := by
+    obtain ⟨d, hd, h⟩ := extension_inv hk
+    unfold sharesE
+    rw [data_inv (fun _ _ => shares_inv) hd (by decide) (by decide)]; exact h
+  have p8 : codesE 13 f.signature_schemes = .ok e8 := by
+    obtain ⟨d, hd, h⟩ := extension_inv hs
+    unfold codesE; rw [codes_inv hd (by decide) (by decide)]; exact h
+  have p9 : alpnPartE f.alpn = .ok e9 := by
+    unfold alpnPartE
+    split
+    · rename_i he; rw [ite_of_pos he] at ha; exact ha
+    · rename_i he
+      rw [ite_of_neg he] at ha
+      obtain ⟨a, b, hx, hb, rfl⟩ := encAll_cons_inv ha
+      obtain ⟨d, hd, h⟩ := extension_inv hx
+      simp only [Tls.Spec.encodeExtensionData] at hd
+      have hd := data_inv (enc := fun s : Slice Std.U8 => framed 1 (.ok (bs s.val)))
+        (spec := Tls.Spec.Encoder.vector 1 255) (g := fun s : Slice Std.U8 => bs s.val)
+        (fun x b hx => vector_inv hx (n := 1) (by decide) (by decide)) (floor := 2)
+        (ceiling := 2 ^ 16 - 1) hd (by decide) (by decide)
+      rw [← ok_inj hb, ByteArray.append_empty, hd]
+      exact h
+  have p15 : cookiePartE f.cookie = .ok e15 := by
+    unfold cookiePartE
+    cases hf : f.cookie with
+    | none => rw [hf] at hc; exact hc
+    | some c =>
+      rw [hf] at hc
+      obtain ⟨a, b, hx, hb, rfl⟩ := encAll_cons_inv hc
+      obtain ⟨d, hd, h⟩ := extension_inv hx
+      show cookieE (bs c.val) = _
+      unfold cookieE
+      rw [← ok_inj hb, ByteArray.append_empty, vector_inv hd (n := 2) (by decide) (by decide)]
+      exact h
+  have pv : v = Tls.Spec.u16 43 ++ Tls.Spec.u16 5 ++ Tls.Spec.u8 4 ++ Tls.Spec.u16 0x0304 ++
+      Tls.Spec.u16 0x0303 := by
+    have : Tls.Spec.encodeExtension (.supportedVersionsClient [0x0304, 0x0303]) = .ok
+      (Tls.Spec.u16 43 ++ Tls.Spec.u16 5 ++ Tls.Spec.u8 4 ++ Tls.Spec.u16 0x0304 ++
+        Tls.Spec.u16 0x0303) := by decide +kernel
+    rw [this] at hv; exact (ok_inj hv).symm
+  have p10 : e10 = Tls.Spec.u16 11 ++ Tls.Spec.u16 2 ++ bs [1#u8, 0#u8] ++
+      (Tls.Spec.u16 23 ++ Tls.Spec.u16 0 ++ ByteArray.empty) ++ ByteArray.empty := by
+    have : encAll Tls.Spec.encodeExtension [.opaque 11 (bs [1#u8, 0#u8]),
+        .opaque 23 ByteArray.empty] = .ok (Tls.Spec.u16 11 ++ Tls.Spec.u16 2 ++ bs [1#u8, 0#u8] ++
+          (Tls.Spec.u16 23 ++ Tls.Spec.u16 0 ++ ByteArray.empty) ++ ByteArray.empty) := by
+      decide +kernel
+    rw [this] at hx10; exact (ok_inj hx10).symm
+  unfold dualBlockE
+  rw [p1, p6, p7, p8, p9, p15, pv, p10]
+  simp only [cat, ByteArray.append_assoc, ByteArray.append_empty]
+
+theorem dual_hello_inv {f : messages.ClientHelloFields} {s12 : Slice Std.U16} {e : ByteArray}
+    (h : Tls.Spec.encodeClientHello (dualHelloOf f s12) = .ok e) : dualHelloE f s12 = .ok e := by
+  unfold Tls.Spec.encodeClientHello at h
+  obtain ⟨body, hb, h⟩ := bind_ok_inv h
+  unfold Tls.Spec.encodeHandshake at h
+  obtain ⟨t, ht, h⟩ := bind_ok_inv h
+  obtain ⟨l, hl, h⟩ := bind_ok_inv h
+  have h := pure_inv h
+  have hlt : body.size < 256 ^ 3 := by
+    by_contra hc
+    unfold Tls.Spec.Encoder.uint at hl
+    rw [ite_of_neg hc] at hl; cases hl
+  have hB : cat (.ok (Tls.Spec.u16 0x0303))
+      (cat (.ok (bs f.random.val)) (cat (framed 1 (.ok (bs f.session_id.val)))
+      (cat (framed 2 (cat (encAll (fun v : Std.U16 => .ok (Tls.Spec.u16 v.val)) f.cipher_suites.val)
+          (cat (encAll (fun v : Std.U16 => .ok (Tls.Spec.u16 v.val)) s12.val)
+            (.ok (Tls.Spec.u16 0x00ff)))))
+        (cat (framed 1 (.ok (Tls.Spec.u8 0))) (framed 2 (dualBlockE f)))))) = .ok body := by
+    unfold Tls.Spec.encodeClientHelloBody at hb
+    simp only [show (dualHelloOf f s12).random.size = 32 from by simp [dualHelloOf], ne_eq,
+      not_true_eq_false, ite_false] at hb
+    obtain ⟨v, hv, hb⟩ := bind_ok_inv hb
+    obtain ⟨s, hs, hb⟩ := bind_ok_inv hb
+    obtain ⟨c, hc, hb⟩ := bind_ok_inv hb
+    obtain ⟨m, hm, hb⟩ := bind_ok_inv hb
+    obtain ⟨x, hx, hb⟩ := bind_ok_inv hb
+    have hb := pure_inv hb
+    unfold Tls.Spec.encodeExtensions at hx
+    obtain ⟨r, hr, hx⟩ := bind_ok_inv hx
+    have hr : encAll Tls.Spec.encodeExtension (dualExtensionsOf f) = .ok (Tls.Spec.concatAll r) :=
+      encAll_mapM (g := fun x => x) (fun _ _ h => h) _ r (by rw [List.map_id']; exact hr)
+    have hsuites : (dualHelloOf f s12).cipherSuites =
+        (f.cipher_suites.val ++ s12.val ++ [0x00ff#u16]).map (·.val) := by
+      simp [dualHelloOf]
+    rw [hsuites] at hc
+    have hc := codes_inv hc (by decide) (by decide)
+    have hsj : framed 2 (cat (encAll (fun v : Std.U16 => .ok (Tls.Spec.u16 v.val)) f.cipher_suites.val)
+        (cat (encAll (fun v : Std.U16 => .ok (Tls.Spec.u16 v.val)) s12.val)
+          (.ok (Tls.Spec.u16 0x00ff)))) = .ok c := by
+      obtain ⟨bb, hbb, _, _, _⟩ := framed_ok (by omega) (by omega) hc
+      obtain ⟨a12, a3, h12, h3, rfl⟩ := encAll_append _ hbb
+      obtain ⟨a1, a2, h1, h2, rfl⟩ := encAll_append _ h12
+      have e3 : a3 = Tls.Spec.u16 0x00ff := by
+        obtain ⟨a, b, ha, hb, rfl⟩ := encAll_cons_inv h3
+        rw [← ok_inj ha, ← ok_inj hb, ByteArray.append_empty]; rfl
+      rw [hbb, e3] at hc
+      rw [h1, h2]
+      simp only [cat]
+      rw [← ByteArray.append_assoc]; exact hc
+    rw [dual_block_inv hr, show framed 2 (.ok (Tls.Spec.concatAll r)) = .ok x from
+        vector_inv hx (n := 2) (by decide) (by decide),
+      show framed 1 (.ok (bs f.session_id.val)) = .ok s from
+        vector_inv hs (n := 1) (by decide) (by decide),
+      show framed 1 (.ok (Tls.Spec.u8 0)) = .ok m from
+        vector_inv hm (n := 1) (by decide) (by decide), hsj]
+    simp only [cat]
+    rw [← hb, ← uint_inv hv]
+    simp only [ByteArray.append_assoc]
+    rfl
+  unfold dualHelloE
+  rw [hB, framed_eq hlt]
+  simp only [cat]
+  rw [← h, ← uint_inv ht, ← uint_inv hl, ByteArray.append_assoc]
+  rfl
+
 /-! ## The buffer comes back -/
 
 set_option maxHeartbeats 4000000 in
@@ -542,7 +799,7 @@ theorem dual_encode_spec (f : messages.ClientHelloFields) (s12 : Slice Std.U16) 
     (hroom : roomOf f ≤ 100000) (h12 : s12.length ≤ 6) :
     versions.hello.encode f s12 ⦃ r => match r with
       | .Ok ch => Tls.Spec.encodeClientHello (dualHelloOf f s12) = .ok (bs ch.val)
-      | .Err e => e = .Config ⦄ := by
+      | .Err e => e = .Config ∧ ∀ c, Tls.Spec.encodeClientHello (dualHelloOf f s12) ≠ .ok c ⦄ := by
   have z0 : (0#usize).val = 0 := by simp
   have hmax : tls12.handshake.MAX_SUITES_12 = 6#usize := by
     simp only [tls12.handshake.MAX_SUITES_12, tls12.CipherSuite12.ALL]; rfl
@@ -568,7 +825,20 @@ theorem dual_encode_spec (f : messages.ClientHelloFields) (s12 : Slice Std.U16) 
   obtain ⟨r, w1, b⟩ := x
   simp only [bind_ok, uncurry_apply_pair]
   cases r with
-  | Err e => simp [core.result.Result.is_err]
+  | Err e =>
+    simp only [core.result.Result.is_err, bind_ok]
+    rw [if_pos trivial, WP.spec_ok]
+    refine ⟨rfl, fun c hc => ?_⟩
+    have hi := dual_hello_inv hc
+    have h1 := hE _ hi
+    have h2 := dual_room_enough hi
+    have h3 : s12.val.length ≤ 6 := h12
+    have hbl : buf.slice.val = List.replicate t.val 0#u8 := hbuf
+    unfold room at h1
+    simp only [Slice.length] at h1
+    rw [hbl, List.length_replicate] at h1
+    have : (0#usize : Std.Usize).val = 0 := by simp
+    omega
   | Ok a =>
     obtain ⟨e, he, hst⟩ := hE
     simp only [core.result.Result.is_err, Bool.false_eq_true, if_false, codec.Writer.impl.len,

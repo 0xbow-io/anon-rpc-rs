@@ -169,8 +169,8 @@ theorem core_read_inv {x y : versions.dual.Core P V H K E D} {seen : List Std.U8
     have := Result.ok_injective hk
     simp only [Prod.mk.injEq] at this
     obtain ⟨rfl, rfl, rfl⟩ := this
-    obtain ⟨pre, post, h2, hseen, hctx, hcho, hd⟩ := hpi
-    refine ⟨hsim, sn, hsn, hl, hl12, pre, post, h2, hseen, hctx, hcho, ?_⟩
+    obtain ⟨pre, post, h2, k0, hseen, hctx, hk0, hcho, hd⟩ := hpi
+    refine ⟨hsim, sn, hsn, hl, hl12, pre, post, h2, k0, hseen, hctx, hk0, hcho, ?_⟩
     rcases hd with ⟨c', hd⟩ | ⟨e, he, k, hk, out0, io, hf, hleft⟩
     · obtain ⟨n', hn', -, -, -, -, -, hd'⟩ := spec_at hr (read_spec hd out)
       cases hn'
@@ -222,8 +222,8 @@ theorem core_write_inv {x y : versions.dual.Core P V H K E D} {seen : List Std.U
     have := Result.ok_injective hk
     simp only [Prod.mk.injEq] at this
     obtain ⟨rfl, rfl⟩ := this
-    obtain ⟨pre, post, h2, hseen, hctx, hcho, hd⟩ := hpi
-    refine ⟨hsim, sn, hsn, hl, hl12, pre, post, h2, hseen, hctx, hcho, ?_⟩
+    obtain ⟨pre, post, h2, k0, hseen, hctx, hk0, hcho, hd⟩ := hpi
+    refine ⟨hsim, sn, hsn, hl, hl12, pre, post, h2, k0, hseen, hctx, hk0, hcho, ?_⟩
     rcases hd with ⟨c', hd⟩ | ⟨e, he, k, hk, out0, io, hf, hleft⟩
     · have hy := spec_at hw (write_spec hl.hmac hl.key hd data)
       cases r1 with
@@ -231,7 +231,7 @@ theorem core_write_inv {x y : versions.dual.Core P V H K E D} {seen : List Std.U
         obtain ⟨-, -, e, e', ws, o, -, hd', -⟩ := hy
         exact Or.inl ⟨_, hd'⟩
       | Err err =>
-        rcases hy with ⟨-, rfl, -⟩ | ⟨-, e', o, hd', -⟩ | ⟨-, hf, -⟩
+        rcases hy with ⟨-, rfl, -⟩ | ⟨-, e', o, hd', -⟩ | ⟨-, -, -, -, hf, -⟩
         · exact Or.inl ⟨c', hd⟩
         · exact Or.inl ⟨_, hd'⟩
         · rcases hr with ⟨n, hn⟩ | ⟨-, hnf⟩
@@ -309,8 +309,8 @@ theorem core_consume_inv {x y : versions.dual.Core P V H K E D} {seen : List Std
     unfold connection.Connection.consume_output at hc'
     obtain ⟨hn, w, hw, hk'⟩ := drop_ok hc'
     obtain rfl := Result.ok_injective hk'
-    obtain ⟨pre, post, h2, hseen, hctx, hcho, hd⟩ := hpi
-    refine ⟨hsim, sn, hsn, hl, hl12, pre, post, h2, hseen, hctx, hcho, ?_⟩
+    obtain ⟨pre, post, h2, k0, hseen, hctx, hk0, hcho, hd⟩ := hpi
+    refine ⟨hsim, sn, hsn, hl, hl12, pre, post, h2, k0, hseen, hctx, hk0, hcho, ?_⟩
     rcases hd with ⟨c', hd⟩ | ⟨e, he, k, hk, out0, io, hf, hleft⟩
     · exact Or.inl ⟨c', (spec_at hc (consume_output_spec hd n hn)).1⟩
     · exact Or.inr ⟨e, he, k, hk, out0, io, hf, left_drop hleft n.val hw⟩
@@ -332,8 +332,8 @@ theorem core_consume_inv {x y : versions.dual.Core P V H K E D} {seen : List Std
     rw [hph] at h hpi
     obtain ⟨-, w, hw, hk⟩ := drop_ok h
     obtain rfl := Result.ok_injective hk
-    obtain ⟨hfi, before, out', hfo, hleft⟩ := hpi
-    exact ⟨hsim, sn, hsn, hl, hl12, hfi, before, out', hfo, left_drop hleft n.val hw⟩
+    obtain ⟨w', hfi, before, out', hle, hfo, hleft⟩ := hpi
+    exact ⟨hsim, sn, hsn, hl, hl12, w', hfi, before, out', hle, hfo, left_drop hleft n.val hw⟩
   | Closed o =>
     rw [hph] at hpi
     exact hpi.elim

@@ -38,7 +38,7 @@ theorem protection_spec {inst : provider.Provider P H K E D} {p : P} (law : Hmac
     (klaw : KeyLaw inst p) (cs : suite.CipherSuite) (secret : schedule.Secret) (hw : Wf secret) :
     handshake.protection inst p cs secret ⦃ r => match r with
       | .Ok pr => DirRep inst (specSuite cs) (sec secret) 0 pr
-      | .Err e => e = .Provider ⦄ := by
+      | .Err e => e = .Provider ∧ ProviderFails inst p ⦄ := by
   unfold handshake.protection
   step with traffic_keys_spec law cs secret hw as ⟨keys, hkl, hkeys⟩
   unfold record.Protection.new
@@ -46,7 +46,7 @@ theorem protection_spec {inst : provider.Provider P H K E D} {p : P} (law : Hmac
   obtain ⟨a, ha⟩ : ∃ a, suite.CipherSuite.aead cs = ok a := by cases cs <;> exact ⟨_, rfl⟩
   rw [ha]; simp only [bind_ok]
   step as ⟨s, hs, hsl⟩
-  step with klaw.key cs a s ha (by rw [← hkl, ← hsl]) as ⟨r, hr⟩
+  step with self_spec (klaw.key cs a s ha (by rw [← hkl, ← hsl])) as ⟨r, hr, hcall⟩
   cases r with
   | Err e =>
     simp only [core.result.Result.map_err,
@@ -54,6 +54,7 @@ theorem protection_spec {inst : provider.Provider P H K E D} {p : P} (law : Hmac
       record.Protection.new.closure.Insts.CoreOpsFunctionFnOnceTupleProviderErrorError.call_once,
       bind_ok]
     question
+    exact ⟨by first | trivial | rfl, Or.inl ⟨_, _, _, hcall⟩⟩
   | Ok k =>
     have hr := hr k rfl
     simp only [core.result.Result.map_err, bind_ok]
@@ -212,7 +213,10 @@ theorem flight_end_spec {inst : provider.Provider P H K E D} {env : handshake.En
           ∃ vd r, Tls.Spec.verifyData Hs (sec base) ms = some vd ∧
             Tls.Spec.protectRecord s key iv seq .handshake (finishedMessage vd) 0 = some r ∧
             bs x.2.out.val = bs io.out.val ++ r
-      | .Err e => LocalErr e ∧ Keyed inst x.2 ⦄ := by
+      | .Err e => x.2.out = io.out ∧ Keyed inst x.2 ∧
+          ((e = .BufferFull ∧ outCap < io.out.val.length + 74) ∨
+          (e = .Provider ∧ ∃ c : ByteArray, c.size ≤ 2 ^ 14 ∧
+            Tls.Spec.protectRecord s key iv seq .handshake c 0 = none)) ⦄ := by
   have hL : Hs.L ≤ 48 := by rw [← halg]; exact (specHash_L alg).1
   step with current_spec hlaw ht as ⟨d, hdl, hd48, hdb⟩
   step with digest_bytes hd48 as ⟨th, hthl, hth⟩
@@ -253,7 +257,9 @@ theorem flight_end_spec {inst : provider.Provider P H K E D} {env : handshake.En
   cases r with
   | Err e =>
     question
-    exact ⟨q1, q4.1, q4.2.2.1⟩
+    have hm52 : s7.val.length ≤ 52 := by rw [hs7]; simp; omega
+    refine ⟨q1, q4.1, q4.2.1, q4.2.2.imp (fun h => ⟨h.1, by omega⟩) (fun h => ⟨h.1, bs s7.val, ?_, h.2⟩)⟩
+    rw [bs_size]; omega
   | Ok u =>
     obtain ⟨r, hr, hb, -⟩ := q4
     question
@@ -266,7 +272,7 @@ theorem ccs_spec (inst : provider.Provider P H K E D) (io : connection.Io P H K 
     connection.Io.send_change_cipher_spec inst io ⦃ x =>
       x.2.out.val.length ≤ outCap ∧ x.2.read = io.read ∧ x.2.write = io.write ∧ match x.1 with
       | .Ok _ => bs x.2.out.val = bs io.out.val ++ ccsRecord io.ccs_sent
-      | .Err e => LocalErr e ⦄ := by
+      | .Err e => e = .BufferFull ∧ x.2.out = io.out ∧ outCap < io.out.val.length + 6 ⦄ := by
   unfold connection.Io.send_change_cipher_spec
   cases hs : io.ccs_sent with
   | true =>
@@ -279,7 +285,7 @@ theorem ccs_spec (inst : provider.Provider P H K E D) (io : connection.Io P H K 
     rintro ⟨r, io'⟩ ⟨q1, q2, q3, q4, q5⟩
     refine ⟨q1, q2, q3, ?_⟩
     cases r with
-    | Err e => exact q5.1
+    | Err e => exact ⟨q5.1, by rw [q5.2.1], by simpa using q5.2.2⟩
     | Ok u =>
       rw [show bs io'.out.val = _ from q5]
       rw [show messages.TLS12.val = 0x0303 from by simp [messages.TLS12]]
@@ -326,6 +332,25 @@ theorem empty_certificate : bs (Array.to_slice handshake.EMPTY_CERTIFICATE).val 
     Tls.Spec.emptyCertificate := by
   simp only [handshake.EMPTY_CERTIFICATE]; decide +kernel
 
+/-- A flight's end that fails: no room for the Finished, or the specification's protection of
+it under the client's handshake keys fails. -/
+theorem flight_why {inst : provider.Provider P H K E D} {vinst : verify.Authenticator V P H K E D}
+    {env : handshake.Env P V}
+    {n : Tls.Spec.Negotiated} {k : Tls.Spec.TrafficKeys}
+    (hhk : Tls.Spec.trafficKeys n.suite n.clientHs = some k) {msg : ByteArray}
+    (ht : msg[0]!.toNat = 20) {seq : Nat} (hseq : seq ≤ Tls.Spec.maxSequenceNumber)
+    {io : connection.Io P H K E D} {e : error.Error}
+    {io0 : connection.Io P H K E D}
+    (h : io.out = io0.out ∧ Keyed inst io ∧ ((e = .BufferFull ∧ outCap < io0.out.val.length + 74) ∨
+      (e = .Provider ∧ ∃ c : ByteArray, c.size ≤ 2 ^ 14 ∧
+        Tls.Spec.protectRecord n.suite k.key k.iv seq .handshake c 0 = none))) :
+    MsgWhy inst vinst env io.out.val.length (.waitFinished n) msg e ∧ Keyed inst io := by
+  obtain ⟨ho, hk, h⟩ := h
+  refine ⟨?_, hk⟩
+  rcases h with ⟨rfl, hf⟩ | ⟨rfl, c, hc, hn⟩
+  · exact .full (by rw [ho]; exact hf) (.finished ⟨n, rfl⟩ ht)
+  · exact .unsealed rfl hhk hseq hc hn
+
 set_option maxHeartbeats 2000000 in
 /-- `finished`: section 4.5.3 in `WAIT_FINISHED`, and the client's flight. -/
 theorem finished_spec {inst : provider.Provider P H K E D}
@@ -336,14 +361,15 @@ theorem finished_spec {inst : provider.Provider P H K E D}
     {io : connection.Io P H K E D} {rs : Nat} (hl : Live inst n.suite io n.serverHs n.clientHs rs 0)
     (hfew : n.messages.length ≤ 14) (msg : Slice Std.U8) (hw : Whole msg.val) (ht : (bs msg.val)[0]!.toNat = 20) :
     handshake.finished inst vinst k env io msg ⦃ x => x.2.out.val.length ≤ outCap ∧
-      StepsIo (fun st (y : Tls.Spec.Established × List ByteArray) =>
+      StepsIoW (fun e i => MsgWhy inst vinst env i.out.val.length (.waitFinished n) (bs msg.val) e ∧
+          Keyed inst i) (fun st (y : Tls.Spec.Established × List ByteArray) =>
           ∃ c, st = .Connected c ∧ EstRep env c y.1 ∧
             Live inst y.1.suite x.2 y.1.serverApp y.1.clientApp 0 0 ∧
             ∃ hk sealed, Tls.Spec.trafficKeys n.suite n.clientHs = some hk ∧
               flight n.suite hk 0 y.2 = some sealed ∧
               bs x.2.out.val = bs io.out.val ++ ccsRecord io.ccs_sent ++ sealed)
         ((Tls.Spec.decoded (Tls.Spec.decodeMessage 20 (Tls.Spec.decodeFinishedBody n.suite.hash.L)
-          (bs msg.val))).bind fun f => Tls.Spec.onFinished n (bs msg.val) f) io (Keyed inst) x ⦄ := by
+          (bs msg.val))).bind fun f => Tls.Spec.onFinished n (bs msg.val) f) io x ⦄ := by
   have hkey : Keyed inst io := by
     obtain ⟨w, hwr, k, _, hiv, hp⟩ := hl.write
     exact keyed_some hwr hiv hp
@@ -360,7 +386,10 @@ theorem finished_spec {inst : provider.Provider P H K E D}
   cases r with
   | Err e =>
     question
-    exact ⟨hl.cap, (steps_decode _ hd (fun e h => h.elim)).same io hkey⟩
+    have := steps_decodeW (W := MsgWhy inst vinst env io.out.val.length (.waitFinished n)
+      (bs msg.val)) (r := fun (_ : handshake.State P H K E D) (_ : Tls.Spec.Established × List ByteArray) => True)
+      (fun f => Tls.Spec.onFinished n (bs msg.val) f) hd (fun h _ => h.elim)
+    exact ⟨hl.cap, Or.imp (⟨·, rfl⟩) (⟨·, hkey⟩) this⟩
   | Ok received =>
   obtain ⟨rcv, hrun, hrcv⟩ := hd
   question
@@ -389,14 +418,14 @@ theorem finished_spec {inst : provider.Provider P H K E D}
   cases r1 with
   | Err e =>
     question
-    exact ⟨hl.cap, Or.inr ⟨Or.inr (Or.inl hr1), hkey⟩⟩
+    exact ⟨hl.cap, Or.inr ⟨by rw [hr1.1]; exact .provider hr1.2, hkey⟩⟩
   | Ok pr =>
   question
   step with protection_spec law klaw k.suite c.client_app hc.clientW as ⟨r2, hr2⟩
   cases r2 with
   | Err e =>
     question
-    exact ⟨hl.cap, Or.inr ⟨Or.inr (Or.inl hr2), hkey⟩⟩
+    exact ⟨hl.cap, Or.inr ⟨by rw [hr2.1]; exact .provider hr2.2, hkey⟩⟩
   | Ok pw =>
   question
   rw [hr.suite, hc.server] at hr1
@@ -406,7 +435,10 @@ theorem finished_spec {inst : provider.Provider P H K E D}
   cases r3 with
   | Err e =>
     question
-    exact ⟨a1, Or.inr ⟨a4, hkey.of_write a3⟩⟩
+    obtain ⟨a4, a5, a6⟩ := a4
+    refine ⟨a1, Or.inr ⟨?_, hkey.of_write a3⟩⟩
+    rw [a4]
+    exact .full (n := 74) (by rw [a5]; omega) (.finished ⟨n, rfl⟩ ht)
   | Ok u =>
   question
   obtain ⟨w, hwr, hk, hhk, hiv, hp⟩ := hl.write
@@ -421,7 +453,7 @@ theorem finished_spec {inst : provider.Provider P H K E D}
     rintro ⟨res, io'⟩ ⟨b1, b2⟩
     refine ⟨b1, ?_⟩
     cases res with
-    | Err e => exact Or.inr b2
+    | Err e => exact Or.inr (flight_why (seq := 0) hhk ht (by simp [Tls.Spec.maxSequenceNumber]) (by exact b2))
     | Ok st =>
       obtain ⟨b2, b3, b4, vd, rec, b5, b6, b7⟩ := b2
       rw [hr.client] at b5
@@ -442,7 +474,12 @@ theorem finished_spec {inst : provider.Provider P H K E D}
     cases r4 with
     | Err e =>
       question
-      exact ⟨c1, Or.inr ⟨c4.1, c4.2.2.1⟩⟩
+      refine ⟨c1, Or.inr ⟨?_, c4.2.1⟩⟩
+      rw [c4.1]
+      rcases c4.2.2 with ⟨rfl, hf⟩ | ⟨rfl, hn⟩
+      · exact .full (n := 74) (by simp [Array.to_slice] at hf; omega) (.finished ⟨n, rfl⟩ ht)
+      · exact .unsealed (suite := n.suite) rfl hhk (by simp [Tls.Spec.maxSequenceNumber])
+          (by simp [Array.to_slice]) hn
     | Ok u =>
     obtain ⟨rc, d1, d2, w', d3, d4⟩ := c4
     rw [empty_certificate] at d1
@@ -452,7 +489,7 @@ theorem finished_spec {inst : provider.Provider P H K E D}
     rintro ⟨res, io'⟩ ⟨b1, b2⟩
     refine ⟨b1, ?_⟩
     cases res with
-    | Err e => exact Or.inr b2
+    | Err e => exact Or.inr (flight_why (seq := 0 + 1) hhk ht (by simp [Tls.Spec.maxSequenceNumber]) (by exact b2))
     | Ok st =>
       obtain ⟨b2, b3, b4, vd, rec, b5, b6, b7⟩ := b2
       rw [hr.client] at b5

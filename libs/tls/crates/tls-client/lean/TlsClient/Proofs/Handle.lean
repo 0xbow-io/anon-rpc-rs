@@ -309,7 +309,7 @@ theorem server_hello_retry_spec {inst : provider.Provider P H K E D}
     (hhrr : Tls.Spec.isHelloRetryRequest (bs msg.val) = true)
     {ch : alloc.vec.Vec Std.U8} {sa : Option Std.Usize} (hpr : w.prior = .First ch sa) :
     handshake.server_hello inst vinst w env io msg ⦃ x =>
-      RetryStep inst Abs env io (fun fresh =>
+      RetryStep inst Abs env io (bs msg.val) (fun fresh =>
         (Tls.Spec.decoded (Tls.Spec.decodeMessage 2 Tls.Spec.decodeServerHelloBody
           (bs msg.val))).bind fun b => Tls.Spec.onHelloRetryRequest fresh h (bs msg.val) b) x ⦄ := by
   have ht := hrr_type hhrr
@@ -322,9 +322,10 @@ theorem server_hello_retry_spec {inst : provider.Provider P H K E D}
   | Err e =>
     question
     refine ⟨hcap, rfl, rfl, ?_⟩
-    rcases hd with ⟨de, hx, ha⟩ | ⟨hl, _⟩
+    rcases hd with ⟨de, hx, ha⟩ | ⟨hl, hq⟩
     · exact Or.inl ⟨fun _ => ⟨de.alert, by rw [hx]; rfl, ha⟩, rfl⟩
-    · exact Or.inr (Or.inl (Or.inl hl))
+    · exact Or.inr (Or.inl ⟨Or.inl ⟨hl, ht, fun b hb => hq b (by
+        first | exact whole_run hw ht hs hb | exact whole_run hw ht hs.symm hb)⟩, rfl⟩)
   | Ok sh =>
   obtain ⟨b, hrun, hb⟩ := hd
   question
@@ -351,7 +352,7 @@ theorem server_hello_retry_none {inst : provider.Provider P H K E D}
       | .Ok _ => False
       | .Err e => (∀ fresh, Refused ((Tls.Spec.decoded (Tls.Spec.decodeMessage 2
           Tls.Spec.decodeServerHelloBody (bs msg.val))).bind fun b =>
-            Tls.Spec.onHelloRetryRequest fresh h (bs msg.val) b) e) ∨ LocalErr e ∨
+            Tls.Spec.onHelloRetryRequest fresh h (bs msg.val) b) e) ∨ Beyond e (bs msg.val) ∨
           e = .Local .UnexpectedMessage .UnexpectedMessage ⦄ := by
   have ht := hrr_type hhrr
   rw [decode_whole 2 _ msg.val hw ht]
@@ -363,9 +364,10 @@ theorem server_hello_retry_none {inst : provider.Provider P H K E D}
   | Err e =>
     question
     refine ⟨by first | rfl | trivial, ?_⟩
-    rcases hd with ⟨de, hx, ha⟩ | ⟨hl, _⟩
+    rcases hd with ⟨de, hx, ha⟩ | ⟨hl, hq⟩
     · exact Or.inl fun _ => ⟨de.alert, by rw [hx]; rfl, ha⟩
-    · exact Or.inr (Or.inl (Or.inl (Or.inl hl)))
+    · exact Or.inr (Or.inl (Or.inl ⟨hl, ht, fun b hb => hq b (by
+        first | exact whole_run hw ht hs hb | exact whole_run hw ht hs.symm hb)⟩))
   | Ok sh =>
   obtain ⟨b, hrun, hb⟩ := hd
   question
@@ -462,7 +464,7 @@ def Output (s : Tls.Spec.Session) (sent : List ByteArray) (ccs : Bool) (o : Byte
 
 /-- What the client's transition gives. -/
 def HandleOkG (dual : Bool) (inst : provider.Provider P H K E D)
-    (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
+    (vinst : verify.Authenticator V P H K E D) (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
     (cfg : Tls.Spec.ClientConfig Pk) (rs : Nat)
     (io : connection.Io P H K E D) (s : Tls.Spec.Session) (msg : ByteArray)
     (x : core.result.Result (handshake.State P H K E D) error.Error × connection.Io P H K E D) :
@@ -471,16 +473,17 @@ def HandleOkG (dual : Bool) (inst : provider.Provider P H K E D)
   | .Ok st => ∃ fresh s' sent o, Tls.Spec.clientStep cfg fresh s msg = .ok (s', sent) ∧
       StateRepG dual inst Abs env (seqAfter s' rs) x.2 st s' ∧
       bs x.2.out.val = bs io.out.val ++ o ∧ Output s sent io.ccs_sent o
-  | .Err e => (RefusedD dual cfg s msg e ∧ x.2 = io) ∨ LocalErr e ∧ Keyed inst x.2
+  | .Err e => (RefusedD dual cfg s msg e ∧ x.2 = io) ∨
+      MsgWhy inst vinst env x.2.out.val.length s msg e ∧ Keyed inst x.2
 
 /-- `HandleOkG` of the TLS 1.3 client. -/
 abbrev HandleOk (inst : provider.Provider P H K E D)
-    (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
+    (vinst : verify.Authenticator V P H K E D) (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
     (cfg : Tls.Spec.ClientConfig Pk) (rs : Nat)
     (io : connection.Io P H K E D) (s : Tls.Spec.Session) (msg : ByteArray)
     (x : core.result.Result (handshake.State P H K E D) error.Error × connection.Io P H K E D) :
     Prop :=
-  HandleOkG false inst Abs env cfg rs io s msg x
+  HandleOkG false inst vinst Abs env cfg rs io s msg x
 
 theorem refused_bind {α β : Type} {x : Except Tls.Spec.AlertDescription α}
     {f : α → Except Tls.Spec.AlertDescription β} {e : error.Error} (h : Refused x e) :
@@ -635,7 +638,7 @@ theorem Live.keyed {inst : provider.Provider P H K E D} {s : Tls.Spec.CipherSuit
 
 /-- A step that queues nothing. -/
 theorem handle_quiet {α : Type} {dual : Bool} {inst : provider.Provider P H K E D}
-    {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
+    {vinst : verify.Authenticator V P H K E D} {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     {cfg : Tls.Spec.ClientConfig Pk} {rs : Nat}
     {io : connection.Io P H K E D} (hcap : io.out.val.length ≤ outCap) (hkey : Keyed inst io)
     {s : Tls.Spec.Session} {msg : ByteArray} {X : Except Tls.Spec.AlertDescription α} {f : α → Tls.Spec.Session}
@@ -643,14 +646,15 @@ theorem handle_quiet {α : Type} {dual : Bool} {inst : provider.Provider P H K E
     {rel : handshake.State P H K E D → α → Prop}
     (hrel : ∀ st a, X = .ok a → rel st a →
       StateRepG dual inst Abs env (seqAfter (f a) rs) io st (f a))
-    {r : core.result.Result (handshake.State P H K E D) error.Error} (h : Steps rel X r) :
-    HandleOkG dual inst Abs env cfg rs io s msg (r, io) := by
+    {W : error.Error → Prop} (hW : ∀ e, W e → MsgWhy inst vinst env io.out.val.length s msg e)
+    {r : core.result.Result (handshake.State P H K E D) error.Error} (h : StepsW W rel X r) :
+    HandleOkG dual inst vinst Abs env cfg rs io s msg (r, io) := by
   refine ⟨hcap, ?_⟩
   cases r with
   | Err e =>
     rcases h with h | h
     · exact Or.inl ⟨RefusedD.of fun fresh => by rw [hstep]; exact refused_bind h, rfl⟩
-    · exact Or.inr ⟨h, hkey⟩
+    · exact Or.inr ⟨hW e h, hkey⟩
   | Ok st =>
     obtain ⟨a, rfl, ha⟩ := h
     refine ⟨fun _ => ⟨ByteArray.empty, ByteArray.empty⟩, f a, [], ByteArray.empty,
@@ -678,7 +682,7 @@ theorem dispatch_spec {dual : Bool} {inst : provider.Provider P H K E D}
     (msg : Slice Std.U8) (hw : Whole msg.val) {q : Tls.Spec.ClientState}
     (hq : specRecv s.state (recvOf (bs msg.val)) = .ok q) :
     handshake.State.dispatch inst vinst st env io msg ⦃ x =>
-      HandleOkG dual inst Abs env cfg rs io s (bs msg.val) x ⦄ := by
+      HandleOkG dual inst vinst Abs env cfg rs io s (bs msg.val) x ⦄ := by
   have hadm := admitted hq
   unfold handshake.State.dispatch
   cases st <;> cases s <;> simp only [StateRepG] at hs
@@ -698,7 +702,7 @@ theorem dispatch_spec {dual : Bool} {inst : provider.Provider P H K E D}
         rcases q3 with q3 | q3
         · exact Or.inl ⟨RefusedD.of fun fresh => by
             rw [step_hello cfg fresh _ ht hhrr]; exact refused_bind q3.1, q3.2⟩
-        · exact Or.inr ⟨q3.1, hkey.of_write q3.2⟩
+        · exact Or.inr ⟨KeyWhy.msg q3.1, hkey.of_write q3.2⟩
       | Ok st =>
         obtain ⟨n, hx, k, rfl, hk, hlive⟩ := q3
         refine ⟨fun _ => ⟨ByteArray.empty, ByteArray.empty⟩, .waitEe n, [], ByteArray.empty, ?_,
@@ -734,7 +738,7 @@ theorem dispatch_spec {dual : Bool} {inst : provider.Provider P H K E D}
           rcases q with q | q | q
           · exact Or.inl ⟨Or.inl fun fresh => by
               rw [step_retry cfg fresh _ hhrr hret]; exact refused_bind (q fresh), rfl⟩
-          · exact Or.inr ⟨q, hkey⟩
+          · exact Or.inr ⟨.hs (Or.inl q), hkey⟩
           · exact Or.inl ⟨Or.inr ⟨⟨⟨h, rfl, hret⟩, hhrr⟩, q⟩, rfl⟩
       have hrep0 : HelloRep inst Abs env w h := hrep.committed fun ch' sa' hp' => by
         rw [hpr] at hp'; cases hp'; exact hc
@@ -746,7 +750,13 @@ theorem dispatch_spec {dual : Bool} {inst : provider.Provider P H K E D}
         rcases q4 with q4 | q4
         · exact Or.inl ⟨RefusedD.of fun fresh => by
             rw [step_retry cfg fresh _ hhrr hret]; exact refused_bind (q4.1 fresh), q4.2⟩
-        · exact Or.inr ⟨q4, hkey.of_write q3⟩
+        · refine Or.inr ⟨?_, hkey.of_write q3⟩
+          rcases q4 with ⟨q4, rfl⟩ | ⟨rfl, q4⟩ | ⟨rfl, q4⟩ | ⟨rfl, q4⟩
+          · exact .hs (Or.inl q4)
+          · exact .provider q4
+          · obtain ⟨fresh, a, ha⟩ := q4
+            exact .unencodable rfl ⟨fresh, a, ha⟩
+          · exact .full q4 (.retry ⟨h, rfl⟩ hhrr)
       | Ok st =>
         obtain ⟨fresh, h', w', hx, rfl, hrep', ch2, r, hl, hrec, hout⟩ := q4
         refine ⟨fresh, .waitSh h', h'.messages.getLast?.toList, ccsRecord io.ccs_sent ++ r, ?_,
@@ -761,7 +771,8 @@ theorem dispatch_spec {dual : Bool} {inst : provider.Provider P H K E D}
         · rw [hl]; exact ⟨r, hrec, rfl⟩
   case WaitEncryptedExtensions.waitEe k n =>
     step with encrypted_extensions_spec law.hash hs.1.1 (by have := hs.1.2; omega) msg hw hadm as ⟨r, hr⟩
-    refine handle_quiet hs.2.cap hs.2.keyed (fun fresh => step_extensions cfg fresh _ hadm) ?_ (by rw [law.alpn]; exact hr)
+    refine handle_quiet hs.2.cap hs.2.keyed (fun fresh => step_extensions cfg fresh _ hadm) ?_
+      (fun e h => .hs (Or.inl h)) (by rw [law.alpn]; exact hr)
     rintro _ n' hx ⟨k', rfl, hk⟩
     obtain ⟨_, -, hx⟩ := except_inv hx
     exact ⟨⟨hk, by have := (extensions_keeps hx).2; have := hs.1.2; omega⟩, live_keeps (extensions_keeps hx) hs.2⟩
@@ -775,7 +786,8 @@ theorem dispatch_spec {dual : Bool} {inst : provider.Provider P H K E D}
     · rename_i hi13
       have ht : (bs msg.val)[0]!.toNat = 13 := by rw [h0]; exact (eq_certificate_request i).mp hi13
       step with certificate_request_spec law.hash hs.1.1 (by have := hs.1.2; omega) msg hw ht as ⟨r, hr⟩
-      refine handle_quiet hs.2.cap hs.2.keyed (fun fresh => step_request cfg fresh _ ht) ?_ hr
+      refine handle_quiet hs.2.cap hs.2.keyed (fun fresh => step_request cfg fresh _ ht) ?_
+        (fun e h => .hs (Or.inl h)) hr
       rintro _ n' hx ⟨k', rfl, hk⟩
       obtain ⟨_, -, hx⟩ := except_inv hx
       exact ⟨⟨hk, by have := (request_keeps hx).2; have := hs.1.2; omega⟩, live_keeps (request_keeps hx) hs.2⟩
@@ -785,20 +797,23 @@ theorem dispatch_spec {dual : Bool} {inst : provider.Provider P H K E D}
         · exact absurd ((eq_certificate_request i).mpr (by rw [← h0]; exact h)) hi13
         · exact h
       step with certificate_spec law.hash hs.1.1 (by have := hs.1.2; omega) msg hw ht as ⟨r, hr⟩
-      refine handle_quiet hs.2.cap hs.2.keyed (fun fresh => step_certificate cfg fresh _ ht (.inl rfl)) ?_ hr
+      refine handle_quiet hs.2.cap hs.2.keyed (fun fresh => step_certificate cfg fresh _ ht (.inl rfl)) ?_
+        (fun e h => .hs (Or.inl h)) hr
       rintro _ x hx ⟨w, rfl, hk⟩
       obtain ⟨_, -, hx⟩ := except_inv hx
       exact ⟨⟨hk, by have := (certificate_keeps hx).2; have := hs.1.2; omega⟩, live_keeps (certificate_keeps hx) hs.2⟩
   case WaitCertificate.waitCert k n =>
     step with certificate_spec law.hash hs.1.1 (by have := hs.1.2; omega) msg hw hadm as ⟨r, hr⟩
-    refine handle_quiet hs.2.cap hs.2.keyed (fun fresh => step_certificate cfg fresh _ hadm (.inr rfl)) ?_ hr
+    refine handle_quiet hs.2.cap hs.2.keyed (fun fresh => step_certificate cfg fresh _ hadm (.inr rfl)) ?_
+        (fun e h => .hs (Or.inl h)) hr
     rintro _ x hx ⟨w, rfl, hk⟩
     obtain ⟨_, -, hx⟩ := except_inv hx
     exact ⟨⟨hk, by have := (certificate_keeps hx).2; have := hs.1.2; omega⟩, live_keeps (certificate_keeps hx) hs.2⟩
   case WaitCertificateVerify.waitCv w n chain =>
     obtain ⟨_, hauth⟩ := law.auth
     step with certificate_verify_spec hauth law.schemes law.hash hs.1.1 (by have := hs.1.2; omega) msg hw hadm as ⟨r, hr⟩
-    refine handle_quiet hs.2.cap hs.2.keyed (fun fresh => step_verify cfg fresh _ hadm) ?_ hr
+    refine handle_quiet hs.2.cap hs.2.keyed (fun fresh => step_verify cfg fresh _ hadm) ?_
+      (fun e h => .hs (Or.inr h)) hr
     rintro _ n' hx ⟨k', rfl, hk⟩
     obtain ⟨_, -, hx⟩ := except_inv hx
     exact ⟨⟨hk, by have := (verify_keeps hx).2; have := hs.1.2; omega⟩, live_keeps (verify_keeps hx) hs.2⟩
@@ -842,7 +857,7 @@ theorem handle_spec {dual : Bool} {inst : provider.Provider P H K E D}
     (hs : StateRepG dual inst Abs env rs io st s)
     (msg : Slice Std.U8) (hw : Whole msg.val) :
     handshake.State.handle inst vinst st env io msg ⦃ x =>
-      HandleOkG dual inst Abs env cfg rs io s (bs msg.val) x ⦄ := by
+      HandleOkG dual inst vinst Abs env cfg rs io s (bs msg.val) x ⦄ := by
   unfold handshake.State.handle
   step with phase_spec hs as ⟨p, hp⟩
   step with received_spec msg hw.header as ⟨r, hr⟩

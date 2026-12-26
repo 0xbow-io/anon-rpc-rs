@@ -159,6 +159,11 @@ theorem be24_val (a b c : Std.U8) (x y : Std.Usize) (hx : x.val = a.val <<< 16 %
     ← Nat.shiftLeft_add_eq_or_of_lt hc, Nat.shiftLeft_eq]
   omega
 
+/-- Section 4: the 24-bit length at the front of `p` says more than the 65535 octets the client
+takes in a handshake message. -/
+def LongHeader (p : ByteArray) : Prop :=
+  4 ≤ p.size ∧ 65535 < p[1]!.toNat * 65536 + p[2]!.toNat * 256 + p[3]!.toNat
+
 /-- `message_len` finds section 4's message at the front of `hs`, or that it isn't all there. The
 client's bound on a message is 64 KiB. -/
 theorem message_len_spec (hs : Slice Std.U8) :
@@ -167,7 +172,7 @@ theorem message_len_spec (hs : Slice Std.U8) :
           (4 ≤ hs.val.length → hs.val.length < 4 + 65535)
       | .Ok (some n) => 4 ≤ n.val ∧ n.val ≤ hs.val.length ∧ n.val ≤ 4 + 65535 ∧
           Whole (hs.val.take n.val)
-      | .Err e => ∃ b, e = .Bound .UnexpectedMessage b ⦄ := by
+      | .Err e => e = .Bound .UnexpectedMessage .HandshakeMessage ∧ LongHeader (bs hs.val) ⦄ := by
   unfold connection.message_len
   have hlv : (Slice.len hs).val = hs.val.length := by rw [Slice.len_val]
   have h4' : (4#usize : Std.Usize).val = 4 := by simp
@@ -196,7 +201,11 @@ theorem message_len_spec (hs : Slice Std.U8) :
       getElem!_pos hs.val 3 (by omega), ← hi1, ← hi4, ← hi8]
   by_cases hbig : body > messages.MAX_HANDSHAKE_MESSAGE
   · rw [ite_of_pos hbig, WP.spec_ok]
-    exact ⟨_, rfl⟩
+    have hbig : messages.MAX_HANDSHAKE_MESSAGE.val < body.val := hbig
+    rw [max_message] at hbig
+    refine ⟨rfl, by rw [bs_size]; exact h4, ?_⟩
+    rw [bs_get _ _ (by omega), bs_get _ _ (by omega), bs_get _ _ (by omega)]
+    omega
   rw [ite_of_neg hbig]
   have hbig : ¬ messages.MAX_HANDSHAKE_MESSAGE.val < body.val := hbig
   rw [max_message] at hbig
@@ -329,19 +338,34 @@ theorem send_alert_spec {inst : provider.Provider P H K E D} {s : Tls.Spec.Sessi
 theorem send_alert_any {inst : provider.Provider P H K E D} {io : connection.Io P H K E D}
     (hk : Keyed inst io) (hcap : io.out.val.length ≤ outCap) (a : error.AlertDescription)
     (d : Tls.Spec.AlertDescription) (ha : specAlert a = some d) :
-    connection.Io.send_alert inst io a ⦃ io' => io'.out.val.length ≤ outCap ⦄ := by
+    connection.Io.send_alert inst io a ⦃ io' => io'.out.val.length ≤ outCap ∧
+      io.out.val.length ≤ io'.out.val.length ⦄ := by
   obtain ⟨o, he, hl, h3⟩ := send_alert_eq inst io a d ha
   rw [he]
   cases hw : io.write with
   | none =>
     simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ite_false]
     step with plaintext_record_spec inst io hcap .Alert messages.TLS12 o (by omega)
-      as ⟨r, io', q1, q2⟩
-    exact q1
+      as ⟨r, io', q1, q2, q3, q4, q5⟩
+    refine ⟨q1, ?_⟩
+    cases r with
+    | Ok u =>
+      have q5 := congrArg ByteArray.size (show bs io'.out.val = _ from q5)
+      rw [ByteArray.size_append, bs_size, bs_size] at q5; omega
+    | Err e =>
+      obtain ⟨-, rfl, -⟩ := q5; exact Nat.le_refl _
   | some w =>
     obtain ⟨s, key, iv, seq, hiv, hp⟩ := hk w hw
     simp only [core.option.Option.is_some, Option.isSome_some, ite_true]
-    step with seal_io_any io hcap hw hp hiv .Alert o (by omega) as ⟨r, io', q1, q2⟩
-    exact q1
+    step with seal_io_any io hcap hw hp hiv .Alert o (by omega) as ⟨r, io', q1, q2, q3, q4⟩
+    refine ⟨q1, ?_⟩
+    cases r with
+    | Ok u =>
+      obtain ⟨r, -, hout, -⟩ := q4
+      have q5 := congrArg ByteArray.size hout
+      rw [ByteArray.size_append, bs_size, bs_size] at q5; omega
+    | Err e =>
+      obtain ⟨hout, -⟩ := q4
+      rw [show io'.out = io.out from hout]
 
 end TlsClient.SessionP

@@ -213,24 +213,33 @@ def flightOctets12 (acc : Accepted) (f : Tls.Spec.Tls12.Flight) : Nat :=
   output buffer next to the `used` octets that the caller hasn't taken; `BufferFull`, with no
   alert. This is a limit of the client's own buffer, not a reading of RFC 5246, and it can't
   happen to a caller that takes the output before each input (`Drv12P.drained_no_output_full`). -/
-inductive MsgAlt12 (cfg : Config12 Pk) (s : Session12) (msg : ByteArray) (used : Nat) :
+inductive MsgAlt12 (cfg : Config12 Pk) (F : error.Error → Prop) (s : Session12) (msg : ByteArray)
+    (used : Nat) :
     error.Error → Bool → Prop where
   | helloRequest {e : error.Error} (h0 : msg[0]!.toNat = 0) (hn : s.negotiating = true)
-      (he : errAlert e = some .unexpectedMessage) : MsgAlt12 cfg s msg used e false
+      (he : errAlert e = some .unexpectedMessage) : MsgAlt12 cfg F s msg used e false
   | chainBound {acc : Accepted} {t : ByteArray} {e : error.Error}
       (hs : s = .waitCertificate acc t) (ht : msg[0]!.toNat = 11)
       (hl : ListTooLong12 (msg.extract 4 msg.size)) (he : TooLong e) :
-      MsgAlt12 cfg s msg used e false
-  | providerFailure {e : error.Error} (he : LocalErr e) : MsgAlt12 cfg s msg used e false
+      MsgAlt12 cfg F s msg used e false
+  | providerFailure {e : error.Error} (he : F e) : MsgAlt12 cfg F s msg used e false
+  | flightFails {acc : Accepted} {f : Tls.Spec.Tls12.Flight} {t : ByteArray}
+      (hs : ∀ fresh, clientStep12 cfg fresh s msg = .ok (.waitChangeCipherSpec acc f t, .flight f))
+      (hp : Tls.Spec.Tls12.protectRecord12 (Tls.Spec.Tls12.suiteAead acc.cipherSuite)
+        (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientKey
+        (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).clientIv 0
+        (Tls.Spec.Tls12.explicitNonce (Tls.Spec.Tls12.flightKeys acc.cipherSuite f).nonceBase 0)
+        .handshake f.finished = none) :
+      MsgAlt12 cfg F s msg used .Provider false
   | outputFull {acc : Accepted} {f : Tls.Spec.Tls12.Flight} {t : ByteArray}
       (hs : ∀ fresh, clientStep12 cfg fresh s msg = .ok (.waitChangeCipherSpec acc f t, .flight f))
       (hfull : outCap < used + flightOctets12 acc f) (hsmall : flightOctets12 acc f ≤ 200) :
-      MsgAlt12 cfg s msg used .BufferFull true
+      MsgAlt12 cfg F s msg used .BufferFull true
 
 /-- What `dispatch` gives against `clientStep12` from the session `s`: the specification's step,
 with the state and what is sent; or the specification's refusal with its alert, the connection
 unchanged; or one of `MsgAlt12`. -/
-def StepOut12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
+def StepOut12 (I : provider.RecordKey K) (F : error.Error → Prop) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
     (alpn : Slice (Slice Std.U8)) (cfg : Config12 Pk)
     (self : tls12.connection.Connection12 P H K E D) (s : Session12) (msg : Slice Std.U8)
     (x : core.result.Result (tls12.handshake.State12 P H K E D) error.Error ×
@@ -239,21 +248,21 @@ def StepOut12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 �
   | .Ok st' => ∃ fresh s' sent, clientStep12 cfg fresh s (bs msg.val) = .ok (s', sent) ∧
       StateRep12 Abs alpn cfg self.offer st' s' ∧ SentBy I s' self x.2 sent
   | .Err e => (x.2 = self ∧ ((∃ fresh a, clientStep12 cfg fresh s (bs msg.val) = .error a ∧
-        errAlert e = some a) ∨ ∃ full, MsgAlt12 cfg s (bs msg.val) self.out.val.length e full)) ∨
-      ((∃ full, MsgAlt12 cfg s (bs msg.val) self.out.val.length e full) ∧ x.2.out.val.length ≤ outCap ∧
+        errAlert e = some a) ∨ ∃ full, MsgAlt12 cfg F s (bs msg.val) self.out.val.length e full)) ∨
+      ((∃ full, MsgAlt12 cfg F s (bs msg.val) self.out.val.length e full) ∧ x.2.out.val.length ≤ outCap ∧
         x.2 = { self with out := x.2.out, write := x.2.write, pending_read := x.2.pending_read } ∧
         (WriteRep I self → WriteRep I x.2))
 
 /-- A key for the specification's step where the Rust draws none. -/
 def noKey : Tls.Spec.NamedGroup → Tls.Spec.ClientKey := fun _ => ⟨ByteArray.empty, ByteArray.empty⟩
 
-theorem unexpected_step {I : provider.RecordKey K} {Abs : suite.HashAlg → List Std.U8 → H → Prop}
+theorem unexpected_step {I : provider.RecordKey K} {F : error.Error → Prop} {Abs : suite.HashAlg → List Std.U8 → H → Prop}
     {alpn : Slice (Slice Std.U8)} {cfg : Config12 Pk}
     {self : tls12.connection.Connection12 P H K E D} {s : Session12} {msg : Slice Std.U8}
     {x : core.result.Result (tls12.handshake.State12 P H K E D) error.Error ×
       tls12.connection.Connection12 P H K E D}
     (hx : Unexpected self x) (hn : s.negotiating = true ∨ (bs msg.val)[0]!.toNat ≠ 0)
-    (hty : (bs msg.val)[0]!.toNat ∉ expected s) : StepOut12 I Abs alpn cfg self s msg x := by
+    (hty : (bs msg.val)[0]!.toNat ∉ expected s) : StepOut12 I F Abs alpn cfg self s msg x := by
   obtain ⟨r, c'⟩ := x
   obtain ⟨h2, e, h1, he⟩ := hx
   simp only [StepOut12, h1]
@@ -288,7 +297,7 @@ theorem on_done_err (msg : ByteArray) (h : msg.size ≠ 4) :
   simp [Tls.Spec.Tls12.onServerHelloDone, Tls.Spec.ensure, h]; rfl
 
 /-- ServerHelloDone from a state after ServerKeyExchange: the flight of `flightAfter`, queued. -/
-theorem flown_step {I : provider.RecordKey K} {Abs : suite.HashAlg → List Std.U8 → H → Prop}
+theorem flown_step {I : provider.RecordKey K} {F : error.Error → Prop} {Abs : suite.HashAlg → List Std.U8 → H → Prop}
     {alpn : Slice (Slice Std.U8)} {cfg : Config12 Pk}
     {self : tls12.connection.Connection12 P H K E D} {s : Session12} {msg : Slice Std.U8}
     {w : tls12.handshake.WaitDone P H K E D} {acc : Accepted} {pub pre t : ByteArray} {req : Bool}
@@ -300,8 +309,8 @@ theorem flown_step {I : provider.RecordKey K} {Abs : suite.HashAlg → List Std.
         let f := Tls.Spec.Tls12.flightAfter cfg acc req pub pre t (bs msg.val)
         .ok (.waitChangeCipherSpec acc f (t ++ bs msg.val ++ f.beforeCcs ++ f.finished), .flight f))
     {x : core.result.Result (tls12.handshake.State12 P H K E D) error.Error ×
-      tls12.connection.Connection12 P H K E D} (hx : Flown I Abs self w m msg x) :
-    StepOut12 I Abs alpn cfg self s msg x := by
+      tls12.connection.Connection12 P H K E D} (hx : Flown I F Abs self w m msg x) :
+    StepOut12 I F Abs alpn cfg self s msg x := by
   obtain ⟨r, c'⟩ := x
   obtain ⟨r0, hr0, hx⟩ := hx
   have hfe := flight_eq hcfg hd hm msg
@@ -326,7 +335,17 @@ theorem flown_step {I : provider.RecordKey K} {Abs : suite.HashAlg → List Std.
     subst hux
     obtain ⟨he, hw⟩ := u3
     refine Or.inr ⟨?_, u1, u2, hw⟩
-    rcases he with ⟨rfl, hfull⟩ | rfl
+    rcases he with ⟨rfl, hfull⟩ | hF | ⟨rfl, hnone⟩
+    rotate_left
+    · exact ⟨false, .providerFailure hF⟩
+    · have hbk : blockKeys fl.keys = Tls.Spec.Tls12.flightKeys acc.cipherSuite
+          (Tls.Spec.Tls12.flightAfter cfg acc req pub pre t (bs msg.val)) := by
+        rw [block_keys fl.keys _ (by rw [hks]; exact hkb), hks, hc]
+      have ha12 : aead12 fl.keys.suite = Tls.Spec.Tls12.suiteAead acc.cipherSuite := by
+        rw [suite_aead, hks, hc]
+      rw [hbk, ha12] at hnone
+      exact ⟨false, .flightFails (fun fresh => by rw [hstep, on_done _ (by simpa using h4)]; rfl)
+        (by rw [← hfin]; exact hnone)⟩
     · have ha12 : aead12 fl.keys.suite = Tls.Spec.Tls12.suiteAead acc.cipherSuite := by
         rw [suite_aead, hks, hc]
       have hb := congrArg ByteArray.size hbc
@@ -348,7 +367,6 @@ theorem flown_step {I : provider.RecordKey K} {Abs : suite.HashAlg → List Std.
       unfold flightOctets12
       simp only [Tls.Spec.Tls12.flightAfter] at hb hf ⊢
       omega
-    · exact ⟨false, .providerFailure (by simp [LocalErr])⟩
   | Ok u =>
   simp only at hux
   subst hux
@@ -397,7 +415,8 @@ theorem dispatch_step12 {inst : prf.PrfProvider P H K E D}
     (hrep : StateRep12 Abs env.config.alpn cfg self.offer state s)
     (msg : Slice Std.U8) (h4 : 4 ≤ msg.length) (hmax : msg.length ≤ 4 + 65535) :
     tls12.connection.Connection12.dispatch inst vinst self env state msg ⦃ x =>
-      StepOut12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg self s msg x ⦄ := by
+      StepOut12 inst.providerProviderInst.RecordKeyInst (Ske12P.Why12 inst.providerProviderInst vinst env)
+        Abs env.config.alpn cfg self s msg x ⦄ := by
   have hty := type_eq msg (by omega)
   have hmsg : msg.length + 40 < 2 ^ 24 := by omega
   have hml : msg.val.length = msg.length := rfl

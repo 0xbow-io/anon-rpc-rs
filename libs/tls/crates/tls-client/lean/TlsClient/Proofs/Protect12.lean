@@ -312,7 +312,7 @@ theorem new_spec12 {P H K E D : Type} {inst : provider.Provider P H K E D} {p : 
     tls12.record.Protection12.new inst.RecordKeyInst inst p cs key fixed nb ⦃ r => match r with
       | .Ok pr => ProtRep12 inst.RecordKeyInst (aead12 cs) (bs key.val) (bs fixed.val)
           (baseOf (aead12 cs) nb.val) 0 pr
-      | .Err e => e = .Provider ⦄ := by
+      | .Err e => e = .Provider ∧ TlsClient.SessionP.ProviderFails inst p ⦄ := by
   obtain ⟨a, ha, hsa⟩ := aead_eq cs
   have hsum := iv_sum (aead12 cs)
   have hr := record_iv (aead12 cs)
@@ -339,10 +339,15 @@ theorem new_spec12 {P H K E D : Type} {inst : provider.Provider P H K E D} {p : 
         RecordAead.recordIvLength] at hnl ⊢ <;> scalar_tac
   rw [hpre]
   simp only [bind_ok]
-  apply WP.spec_bind (klaw.key a key (by rw [hk, ← hsa]))
-  intro r hrk
+  apply WP.spec_bind (TlsClient.SessionP.self_spec (klaw.key a key (by rw [hk, ← hsa])))
+  intro r ⟨hrk, hcall⟩
   cases r with
-  | Err e => simp only [WP.spec_ok]
+  | Err e =>
+    simp only [WP.spec_ok]
+    first
+      | exact ⟨rfl, Or.inl ⟨_, _, _, hcall⟩⟩
+      | exact ⟨trivial, Or.inl ⟨_, _, _, hcall⟩⟩
+      | exact Or.inl ⟨_, _, _, hcall⟩
   | Ok k1 =>
     have hkr := hrk k1 rfl
     rw [hsa] at hkr

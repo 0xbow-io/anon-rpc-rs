@@ -20,7 +20,7 @@ open TlsClient.CodecP TlsClient.RecordP TlsClient.ProtectP TlsClient.Protect12P 
   TlsClient.SuiteP TlsClient.PrfP TlsClient.Dispatch12P TlsClient.Step12P
 open Tls.Spec.Tls12 (RecordAead Session12 Sent12 Accepted Config12 clientStep12 Conn12 Reads12)
 
-variable {P V H K E D H' K' E' D' Pk : Type}
+variable {P V H K E D H' K' E' D' Pk : Type} {F : error.Error → Prop}
 
 /-- The laws of the provider, the authenticator and the machine that the client's handshake
 theorems take. -/
@@ -61,7 +61,7 @@ def Framed (a b : tls12.connection.Connection12 P H K E D) : Prop :=
   b = { a with phase := b.phase, out := b.out, write := b.write, pending_read := b.pending_read }
 
 /-- What `message` gives on the whole message `msg` from the session `s`. -/
-def MsgOk12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
+def MsgOk12 (F : error.Error → Prop) (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
     (alpn : Slice (Slice Std.U8)) (cfg : Config12 Pk)
     (self : tls12.connection.Connection12 P H K E D) (s : Session12) (msg : Slice Std.U8)
     (x : core.result.Result Unit error.Error × tls12.connection.Connection12 P H K E D) : Prop :=
@@ -73,7 +73,7 @@ def MsgOk12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → 
       StateRep12 Abs alpn cfg self.offer st' s' ∧ SentBy I s' (unphased self) (unphased x.2) sent
   | .Err e => ((∃ fresh a, clientStep12 cfg fresh s (bs msg.val) = .error a ∧ errAlert e = some a) ∧
         x.2.out = self.out ∧ x.2.write = self.write ∧ x.2.pending_read = self.pending_read) ∨
-      ∃ full, MsgAlt12 cfg s (bs msg.val) self.out.val.length e full
+      ∃ full, MsgAlt12 cfg F s (bs msg.val) self.out.val.length e full
 
 theorem message12_spec {inst : prf.PrfProvider P H K E D}
     {vinst : verify.Authenticator V P H' K' E' D'} {env : handshake.Env P V}
@@ -86,7 +86,7 @@ theorem message12_spec {inst : prf.PrfProvider P H K E D}
     (hcfg : CfgRep12 cfg env.config.alpn self.offer)
     (msg : Slice Std.U8) (h4 : 4 ≤ msg.length) (hmax : msg.length ≤ 4 + 65535) :
     tls12.connection.Connection12.message inst vinst self env msg ⦃ x =>
-      MsgOk12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg self s msg x ⦄ := by
+      MsgOk12 (Ske12P.Why12 inst.providerProviderInst vinst env) inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg self s msg x ⦄ := by
   unfold tls12.connection.Connection12.message
   rw [hph]
   simp only [core.mem.replace]
@@ -362,10 +362,10 @@ def Amid12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H
 
 /-- Why `messages` stops: the specification refuses the next message, or the Rust does
 (`MsgAlt12`), or one of the two bounds. -/
-def MsgsErr12 (cfg : Config12 Pk) (c0 : Conn12) (out0 : Nat) (e : error.Error) : Prop :=
+def MsgsErr12 (F : error.Error → Prop) (cfg : Config12 Pk) (c0 : Conn12) (out0 : Nat) (e : error.Error) : Prop :=
   (∃ c msg rest, Reads12 cfg c0 c ∧ c.pending = msg ++ rest ∧ Tls.Spec.IsMessage msg ∧
     ((∃ fresh a, clientStep12 cfg fresh c.session msg = .error a ∧ errAlert e = some a) ∨
-      ∃ used full, MsgAlt12 cfg c.session msg used e full ∧
+      ∃ used full, MsgAlt12 cfg F c.session msg used e full ∧
         (QuietAfter c0.sent c.sent → used = out0))) ∨
   (∃ c msg rest, Reads12 cfg c0 c ∧ c.sent.length = c0.sent.length + 64 ∧
     c.pending = msg ++ rest ∧ Tls.Spec.IsMessage msg ∧
@@ -373,7 +373,7 @@ def MsgsErr12 (cfg : Config12 Pk) (c0 : Conn12) (out0 : Nat) (e : error.Error) :
   (∃ c, Reads12 cfg c0 c ∧ HeaderTooLong c.pending ∧ e = .Bound .UnexpectedMessage .HandshakeMessage)
 
 /-- What `messages` gives on the handshake octets `hs`. -/
-def MsgsOk12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
+def MsgsOk12 (F : error.Error → Prop) (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
     (alpn : Slice (Slice Std.U8)) (cfg : Config12 Pk) (c0 : Conn12)
     (x0 : tls12.connection.Connection12 P H K E D) (hs : List Std.U8)
     (x : core.result.Result Std.Usize error.Error × tls12.connection.Connection12 P H K E D) : Prop :=
@@ -382,7 +382,7 @@ def MsgsOk12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 →
       c.pending = bs (hs.drop n.val) ∧ Tls.Spec.IsPartial c.pending ∧
       Amid12 I Abs alpn cfg c0 x0 x.2 c
   | .Err e => Framed x0 x.2 ∧ x.2.out.val.length ≤ outCap ∧ WriteRep I x.2 ∧
-      MsgsErr12 cfg c0 x0.out.val.length e
+      MsgsErr12 F cfg c0 x0.out.val.length e
 
 theorem framed_trans {a b c : tls12.connection.Connection12 P H K E D} (h1 : Framed a b)
     (h2 : Framed b c) : Framed a c := by
@@ -403,7 +403,7 @@ theorem messages12_spec {inst : prf.PrfProvider P H K E D}
     (hs : Slice Std.U8) (hp : c0.pending = bs hs.val) :
     tls12.connection.Connection12.messages inst
       (handshake.Env.Insts.Tls_clientTls12ConnectionOnMessage12Connection12 inst vinst) self env hs
-      ⦃ x => MsgsOk12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c0 self hs.val x ⦄ := by
+      ⦃ x => MsgsOk12 (Ske12P.Why12 inst.providerProviderInst vinst env) inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c0 self hs.val x ⦄ := by
   unfold tls12.connection.Connection12.messages tls12.connection.Connection12.messages_loop
   have hlv : (Slice.len hs).val = hs.val.length := by rw [Slice.len_val]
   have hmax : hs.val.length ≤ Usize.max := hs.property
@@ -415,7 +415,7 @@ theorem messages12_spec {inst : prf.PrfProvider P H K E D}
       Amid12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c0 self x.1 c
     | some e => Framed self x.1 ∧ x.1.out.val.length ≤ outCap ∧
       WriteRep inst.providerProviderInst.RecordKeyInst x.1 ∧
-        MsgsErr12 cfg c0 self.out.val.length e)
+        MsgsErr12 (Ske12P.Why12 inst.providerProviderInst vinst env) cfg c0 self.out.val.length e)
   · apply loop.spec_decr_nat
       (fun x : tls12.connection.Connection12 P H K E D × Std.Usize × Std.Usize × Bool ×
           Option error.Error =>
@@ -428,7 +428,7 @@ theorem messages12_spec {inst : prf.PrfProvider P H K E D}
           Amid12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c0 self x.1 c
         | some e => Framed self x.1 ∧ x.1.out.val.length ≤ outCap ∧
           WriteRep inst.providerProviderInst.RecordKeyInst x.1 ∧
-        MsgsErr12 cfg c0 self.out.val.length e)
+        MsgsErr12 (Ske12P.Why12 inst.providerProviderInst vinst env) cfg c0 self.out.val.length e)
     · rintro ⟨self1, at_, count, more, failed⟩ hinv
       dsimp only at hinv ⊢
       unfold tls12.connection.Connection12.messages_loop.body

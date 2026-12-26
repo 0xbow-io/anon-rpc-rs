@@ -110,19 +110,38 @@ def LocalErr (e : error.Error) : Prop :=
     e = .Bound .InternalError .KeyUpdates
 
 /-- A transition's result: the next state, related to the specification's, or a refusal. -/
-def Steps {α β : Type} (rel : α → β → Prop) (x : Except Tls.Spec.AlertDescription β) :
-    core.result.Result α error.Error → Prop
+def StepsW {α β : Type} (W : error.Error → Prop) (rel : α → β → Prop)
+    (x : Except Tls.Spec.AlertDescription β) : core.result.Result α error.Error → Prop
   | .Ok a => ∃ b, x = .ok b ∧ rel a b
-  | .Err e => Refused x e ∨ LocalErr e
+  | .Err e => Refused x e ∨ W e
+
+/-- `StepsW` whose own refusals are `LocalErr`. -/
+abbrev Steps {α β : Type} (rel : α → β → Prop) (x : Except Tls.Spec.AlertDescription β) :
+    core.result.Result α error.Error → Prop :=
+  StepsW LocalErr rel x
 
 /-- A transition of the connection: `Steps`, where the specification's refusals leave the
 connection `io` as it was, so the alert goes out under the keys of the state that refused. The
 client's own leave one that satisfies `J`. -/
-def StepsIo {α β ι : Type} (rel : α → β → Prop) (x : Except Tls.Spec.AlertDescription β) (io : ι)
-    (J : ι → Prop) (r : core.result.Result α error.Error × ι) : Prop :=
+def StepsIoW {α β ι : Type} (W : error.Error → ι → Prop) (rel : α → β → Prop)
+    (x : Except Tls.Spec.AlertDescription β) (io : ι)
+    (r : core.result.Result α error.Error × ι) : Prop :=
   match r.1 with
   | .Ok a => ∃ b, x = .ok b ∧ rel a b
-  | .Err e => (Refused x e ∧ r.2 = io) ∨ LocalErr e ∧ J r.2
+  | .Err e => (Refused x e ∧ r.2 = io) ∨ W e r.2
+
+/-- `StepsIoW` whose own refusals are `LocalErr` and leave a connection that satisfies `J`. -/
+abbrev StepsIo {α β ι : Type} (rel : α → β → Prop) (x : Except Tls.Spec.AlertDescription β) (io : ι)
+    (J : ι → Prop) (r : core.result.Result α error.Error × ι) : Prop :=
+  StepsIoW (fun e i => LocalErr e ∧ J i) rel x io r
+
+theorem StepsW.same {α β ι : Type} {W : error.Error → Prop} {rel : α → β → Prop}
+    {x : Except Tls.Spec.AlertDescription β}
+    {r : core.result.Result α error.Error} (h : StepsW W rel x r) (io : ι)
+    {J : ι → Prop} (hJ : J io) : StepsIoW (fun e i => W e ∧ J i) rel x io (r, io) := by
+  cases r with
+  | Ok a => exact h
+  | Err e => exact Or.imp (⟨·, rfl⟩) (⟨·, hJ⟩) h
 
 theorem Steps.same {α β ι : Type} {rel : α → β → Prop} {x : Except Tls.Spec.AlertDescription β}
     {r : core.result.Result α error.Error} (h : Steps rel x r) (io : ι)
@@ -130,6 +149,22 @@ theorem Steps.same {α β ι : Type} {rel : α → β → Prop} {x : Except Tls.
   cases r with
   | Ok a => exact h
   | Err e => exact h.imp (⟨·, rfl⟩) (⟨·, hJ⟩)
+
+theorem StepsW.imp {α β : Type} {W W' : error.Error → Prop} {rel : α → β → Prop}
+    {x : Except Tls.Spec.AlertDescription β} {r : core.result.Result α error.Error}
+    (h : StepsW W rel x r) (hw : ∀ e, W e → W' e) : StepsW W' rel x r := by
+  cases r with
+  | Ok a => exact h
+  | Err e => exact Or.imp id (hw e) h
+
+theorem StepsIoW.imp {α β ι : Type} {W W' : error.Error → ι → Prop} {rel : α → β → Prop}
+    {x : Except Tls.Spec.AlertDescription β} {io : ι}
+    {r : core.result.Result α error.Error × ι}
+    (h : StepsIoW W rel x io r) (hw : ∀ e i, W e i → W' e i) : StepsIoW W' rel x io r := by
+  obtain ⟨r, i⟩ := r
+  cases r with
+  | Ok a => exact h
+  | Err e => exact Or.imp id (hw e i) h
 
 /-- A decoder's refusal is the composed step's. -/
 theorem steps_decode {α β : Type} {L : error.Error → Prop} {Q : error.Error → β → Prop}
@@ -141,6 +176,18 @@ theorem steps_decode {α β : Type} {L : error.Error → Prop} {Q : error.Error 
   · left; refine ⟨de.alert, ?_, ha⟩; rw [hx]; rfl
   · right; exact hL e hl
 
+/-- A decoder's refusal is the composed step's, the client's own with the condition of its
+decoder. -/
+theorem steps_decodeW {α β : Type} {L : error.Error → Prop} {Q : error.Error → β → Prop}
+    {W : error.Error → Prop}
+    {rel : α → β → Prop} {x : Except Tls.Spec.DecodeError β} {e : error.Error}
+    {δ ε : Type} {r : δ → ε → Prop} (f : β → Except Tls.Spec.AlertDescription ε)
+    (h : SameX L Q rel x (.Err e)) (hL : L e → (∀ b, x = .ok b → Q e b) → W e) :
+    StepsW W r ((Tls.Spec.decoded x).bind f) (.Err e) := by
+  rcases h with ⟨de, hx, ha⟩ | ⟨hl, hq⟩
+  · left; refine ⟨de.alert, ?_, ha⟩; rw [hx]; rfl
+  · right; exact hL hl hq
+
 theorem ok_bind' {α β ε : Type} (a : α) (f : α → Except ε β) : (Except.ok a).bind f = f a := rfl
 
 theorem decoded_ok {α β : Type} (v : α) (f : α → Except Tls.Spec.AlertDescription β) :
@@ -151,10 +198,10 @@ theorem ensure_true {β : Type} {b : Bool} (h : b = true) (a : Tls.Spec.AlertDes
   subst h; rfl
 
 /-- A failed requirement refuses with its alert. -/
-theorem steps_ensure {α β : Type} {r : α → β → Prop} {b : Bool} (h : b = false)
-    {a : Tls.Spec.AlertDescription} {e : error.Error} (he : errAlert e = some a)
+theorem steps_ensure {α β : Type} {W : error.Error → Prop} {r : α → β → Prop} {b : Bool}
+    (h : b = false) {a : Tls.Spec.AlertDescription} {e : error.Error} (he : errAlert e = some a)
     (f : Unit → Except Tls.Spec.AlertDescription β) :
-    Steps r ((Tls.Spec.ensure b a).bind f) (.Err e) := by
+    StepsW W r ((Tls.Spec.ensure b a).bind f) (.Err e) := by
   subst h; exact Or.inl ⟨a, rfl, he⟩
 
 /-! ## The transcript -/

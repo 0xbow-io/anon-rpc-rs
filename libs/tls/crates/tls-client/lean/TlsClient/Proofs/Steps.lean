@@ -1,4 +1,4 @@
-import TlsClient.Proofs.Session
+import TlsClient.Proofs.Own
 
 /-!
 # The transitions between `WAIT_EE` and `WAIT_FINISHED`
@@ -272,7 +272,7 @@ theorem certificate_request_spec {P V H K E D : Type} {inst : provider.Provider 
     {k : handshake.Keys P H K E D} {n : Tls.Spec.Negotiated} (hr : NegRep Abs env k n)
     (hfew : n.messages.length ≤ 15) (msg : Slice Std.U8) (hw : Whole msg.val) (ht : (bs msg.val)[0]!.toNat = 13) :
     handshake.certificate_request inst k msg ⦃ res =>
-      Steps (fun st n' => ∃ k', st = .WaitCertificate k' ∧ NegRep Abs env k' n')
+      StepsW (Beyond · (bs msg.val)) (fun st n' => ∃ k', st = .WaitCertificate k' ∧ NegRep Abs env k' n')
         ((Tls.Spec.decoded (Tls.Spec.decodeMessage 13 Tls.Spec.decodeCertificateRequestBody
           (bs msg.val))).bind fun cr =>
             Tls.Spec.onCertificateRequest n (bs msg.val) cr) res ⦄ := by
@@ -284,7 +284,8 @@ theorem certificate_request_spec {P V H K E D : Type} {inst : provider.Provider 
   cases r with
   | Err e =>
     question
-    exact steps_decode _ hd (fun e h => Or.inl (Or.inl h))
+    exact steps_decodeW _ hd (fun hl hq =>
+      Or.inr (Or.inr (Or.inl ⟨hl, ht, fun b hb => hq b (whole_run hw ht hs hb)⟩)))
   | Ok cr =>
     obtain ⟨vs, hrun, hh⟩ := hd
     question
@@ -325,7 +326,7 @@ theorem certificate_spec {P V H K E D : Type} {inst : provider.Provider P H K E 
     {k : handshake.Keys P H K E D} {n : Tls.Spec.Negotiated} (hr : NegRep Abs env k n)
     (hfew : n.messages.length ≤ 15) (msg : Slice Std.U8) (hw : Whole msg.val) (ht : (bs msg.val)[0]!.toNat = 11) :
     handshake.certificate inst k msg ⦃ res =>
-      Steps (fun st (x : Tls.Spec.Negotiated × List ByteArray) =>
+      StepsW (Beyond · (bs msg.val)) (fun st (x : Tls.Spec.Negotiated × List ByteArray) =>
           ∃ w, st = .WaitCertificateVerify w ∧ ChainRep Abs env w x.1 x.2)
         ((Tls.Spec.decoded (Tls.Spec.decodeMessage 11 Tls.Spec.decodeCertificateBody
           (bs msg.val))).bind fun c =>
@@ -340,7 +341,8 @@ theorem certificate_spec {P V H K E D : Type} {inst : provider.Provider P H K E 
   cases r with
   | Err e =>
     question
-    exact steps_decode _ hd (fun e h => Or.inl h)
+    exact steps_decodeW _ hd (fun hl hq =>
+      Or.inr (Or.inr (Or.inr ⟨hl, ht, fun b hb => hq b (whole_run hw ht hs hb)⟩)))
   | Ok c =>
     obtain ⟨vs, hrun, hh⟩ := hd
     question
@@ -458,7 +460,7 @@ theorem certificate_verify_spec {P V H K E D Pk : Type} {inst : provider.Provide
     {chain : List ByteArray} (hr : ChainRep Abs env w n chain)
     (hfew : n.messages.length ≤ 15) (msg : Slice Std.U8) (hw : Whole msg.val) (ht : (bs msg.val)[0]!.toNat = 15) :
     handshake.certificate_verify inst vinst w env msg ⦃ res =>
-      Steps (fun st n' => ∃ k', st = .WaitFinished k' ∧ NegRep Abs env k' n')
+      StepsW (fun e => AuthFails vinst env e ∧ LocalErr e) (fun st n' => ∃ k', st = .WaitFinished k' ∧ NegRep Abs env k' n')
         ((Tls.Spec.decoded (Tls.Spec.decodeMessage 15 Tls.Spec.decodeCertificateVerifyBody
           (bs msg.val))).bind fun cv =>
             Tls.Spec.onCertificateVerify cfg n chain (bs msg.val) cv) res ⦄ := by
@@ -471,19 +473,19 @@ theorem certificate_verify_spec {P V H K E D Pk : Type} {inst : provider.Provide
   cases r with
   | Err e =>
     question
-    exact steps_decode _ hd (fun e h => h.elim)
+    exact steps_decodeW _ hd (fun h _ => h.elim)
   | Ok cv =>
     obtain ⟨v, hrun, hsch, hsig, hshort⟩ := hd
     question
     rw [hrun, decoded_ok, onCertificateVerify_eq, hbody]
     simp only [messages.Chain.new, bind_ok]
-    step with hauth.chain ⟨body, w.spans⟩ es hes hne as ⟨r1, ha⟩
+    step with self_spec (hauth.chain ⟨body, w.spans⟩ es hes hne) as ⟨r1, ha, hcall⟩
     cases r1 with
     | Err e =>
       question
       rcases ha with ⟨a, hx, he⟩ | hl
       · rw [hx]; exact Or.inl ⟨a, rfl, he⟩
-      · exact Or.inr hl
+      · exact Or.inr ⟨⟨_, hcall⟩, hl⟩
     | Ok key =>
       obtain ⟨key', hx, hkey⟩ := ha
       question
@@ -517,7 +519,7 @@ theorem encrypted_extensions_spec {P V H K E D : Type} {inst : provider.Provider
     {k : handshake.Keys P H K E D} {n : Tls.Spec.Negotiated} (hr : NegRep Abs env k n)
     (hfew : n.messages.length ≤ 15) (msg : Slice Std.U8) (hw : Whole msg.val) (ht : (bs msg.val)[0]!.toNat = 8) :
     handshake.encrypted_extensions inst vinst k env msg ⦃ res =>
-      Steps (fun st n' => ∃ k', st = .WaitCertificateOrRequest k' ∧ NegRep Abs env k' n')
+      StepsW (Beyond · (bs msg.val)) (fun st n' => ∃ k', st = .WaitCertificateOrRequest k' ∧ NegRep Abs env k' n')
         ((Tls.Spec.decoded (Tls.Spec.decodeMessage 8 Tls.Spec.decodeEncryptedExtensionsBody
           (bs msg.val))).bind fun ee =>
             Tls.Spec.onEncryptedExtensions (alpnList env) n (bs msg.val) ee) res ⦄ := by
@@ -529,7 +531,8 @@ theorem encrypted_extensions_spec {P V H K E D : Type} {inst : provider.Provider
   cases r with
   | Err e =>
     question
-    exact steps_decode _ hd (fun e h => Or.inl (Or.inl h))
+    exact steps_decodeW _ hd (fun hl hq =>
+      Or.inr (Or.inl ⟨hl, ht, fun b hb => hq b (whole_run hw ht hs hb)⟩))
   | Ok ee =>
     obtain ⟨vs, hrun, hh⟩ := hd
     question
@@ -538,7 +541,7 @@ theorem encrypted_extensions_spec {P V H K E D : Type} {inst : provider.Provider
     rw [ho]; simp only [bind_ok]
     step with check_encrypted_extensions_spec o none ee vs hh as ⟨r1, hc⟩
     rw [hof] at hc
-    show _ ⦃ res => Steps _ (Tls.Spec.onEncryptedExtensions _ _ _ vs) res ⦄
+    show _ ⦃ res => StepsW (Beyond · (bs msg.val)) _ (Tls.Spec.onEncryptedExtensions _ _ _ vs) res ⦄
     unfold Tls.Spec.onEncryptedExtensions
     cases hck : Tls.Spec.checkEncryptedExtensions n.offer none vs with
     | error a =>
@@ -555,7 +558,7 @@ theorem encrypted_extensions_spec {P V H K E D : Type} {inst : provider.Provider
       rw [show (Option.map _ none : Option Nat) = none from rfl, hck] at hc
       have hc : ch.map (fun n => bs n.val) = alpnOf vs := hc
       question
-      show _ ⦃ res => Steps _ (match alpnOf vs with
+      show _ ⦃ res => StepsW (Beyond · (bs msg.val)) _ (match alpnOf vs with
         | none => .ok { n with messages := n.messages ++ [bs msg.val] }
         | some p => (Tls.Spec.ensure ((alpnList env).contains p) .illegalParameter).bind fun _ =>
             .ok { n with messages := n.messages ++ [bs msg.val], alpn := some p }) res ⦄

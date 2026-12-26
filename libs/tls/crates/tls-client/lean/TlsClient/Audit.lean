@@ -58,6 +58,7 @@ import TlsClient.Proofs.Authentic12
 import TlsClient.Proofs.Public12
 import TlsClient.Proofs.DualPublic
 import TlsClient.Proofs.DualHeld
+import TlsClient.Proofs.DualFacts
 import TlsClient.Wasm32.Proofs.Carried
 import TlsClient.X86.Proofs.Carried
 import TlsClient.Armv7.Proofs.Carried
@@ -503,6 +504,37 @@ elab "#audit_axioms" : command => do
 #print axioms TlsClient.InboxP.new_spec
 #print axioms TlsClient.InboxP.take_spec
 #print axioms TlsClient.Msgs12P.emits_quiet_out
+#print axioms TlsClient.SessionP.Counted13.run
+#print axioms TlsClient.SessionP.OwnRec.own
+#print axioms TlsClient.SessionP.fail_own_spec
+#print axioms TlsClient.EncodeP.dual_room_enough
+#print axioms TlsClient.EncodeP.dual_block_inv
+#print axioms TlsClient.EncodeP.dual_hello_inv
+#print axioms TlsClient.DualP.RetryWhy.local
+#print axioms TlsClient.SessionP.flight_why
+#print axioms TlsClient.InboxP.CcsCount.nil_eq
+#print axioms TlsClient.SessionP.ReadsN.reads
+#print axioms TlsClient.SessionP.MsgsWhy.mono
+#print axioms TlsClient.SessionP.WriteWhy.own
+#print axioms TlsClient.SessionP.WriteWhy.ne
+#print axioms TlsClient.SessionP.RecWhy.mono
+#print axioms TlsClient.SessionP.MsgsWhy.own
+#print axioms TlsClient.SessionP.RecWhy.own
+#print axioms TlsClient.Send12P.SentFlight.mono
+#print axioms TlsClient.SessionP.StepsW.same
+#print axioms TlsClient.SessionP.StepsW.imp
+#print axioms TlsClient.SessionP.StepsIoW.imp
+#print axioms TlsClient.SessionP.steps_decodeW
+#print axioms TlsClient.DualP.drop_idle
+#print axioms TlsClient.DualP.view_facts
+#print axioms TlsClient.DualP.version_connected
+#print axioms TlsClient.DualP.dual_facts
+#print axioms TlsClient.SessionP.self_spec
+#print axioms TlsClient.SessionP.whole_run
+#print axioms TlsClient.SessionP.MsgWhy.mono
+#print axioms TlsClient.SessionP.KeyWhy.msg
+#print axioms TlsClient.SessionP.Beyond.local
+#print axioms TlsClient.SessionP.MsgWhy.local
 #print axioms TlsClient.Wasm32.LabelP.hkdf_label_spec
 #print axioms TlsClient.Wasm32.HkdfP.expand_spec
 #print axioms TlsClient.Wasm32.ScheduleP.extract_spec

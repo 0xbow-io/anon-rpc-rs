@@ -19,7 +19,7 @@ open TlsClient.CodecP TlsClient.RecordP TlsClient.ProtectP TlsClient.Protect12P 
 open Tls.Spec.Tls12 (RecordAead Session12 Sent12 Accepted Config12 clientStep12 Conn12 Reads12
   Receives12 Refuses12 Ended12)
 
-variable {P V H K E D H' K' E' D' Pk : Type}
+variable {P V H K E D H' K' E' D' Pk : Type} {F : error.Error → Prop}
 
 /-! ## The specification's steps -/
 
@@ -73,58 +73,58 @@ def emptiesAfter (c : Conn12) (r : Tls.Spec.Record) (n : Nat) : Nat :=
 
 /-- The records the specification takes and the Rust refuses, each with its condition and alert,
 `n` being the Rust's count of empty application data records before `r`. -/
-inductive RecAlt12 (cfg : Config12 Pk) (c : Conn12) (r : Tls.Spec.Record) (n out0 : Nat) :
+inductive RecAlt12 (F : error.Error → Prop) (cfg : Config12 Pk) (c : Conn12) (r : Tls.Spec.Record) (n out0 : Nat) :
     error.Error → Bool → Prop where
   /-- A message of the record that `MsgAlt12` names. -/
   | message {x msg rest : ByteArray} {c' : Conn12} {e : error.Error}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.handshake, x)) (hx : x.size ≠ 0)
       (h : Reads12 cfg { c with seq := c.nextSeq, pending := c.pending ++ x } c')
       (hp : c'.pending = msg ++ rest) (hm : Tls.Spec.IsMessage msg) {used : Nat} {full : Bool}
-      (ha : MsgAlt12 cfg c'.session msg used e full) (hu : QuietAfter c.sent c'.sent → used = out0) :
-      RecAlt12 cfg c r n out0 e full
+      (ha : MsgAlt12 cfg F c'.session msg used e full) (hu : QuietAfter c.sent c'.sent → used = out0) :
+      RecAlt12 F cfg c r n out0 e full
   /-- PostHandshakeBound: a 65th whole message in one record, `unexpected_message`. -/
   | postHandshake {x msg rest : ByteArray} {c' : Conn12}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.handshake, x)) (hx : x.size ≠ 0)
       (h : Reads12 cfg { c with seq := c.nextSeq, pending := c.pending ++ x } c')
       (hc : c'.sent.length = c.sent.length + 64) (hp : c'.pending = msg ++ rest)
       (hm : Tls.Spec.IsMessage msg) :
-      RecAlt12 cfg c r n out0 (.Bound .UnexpectedMessage .PostHandshakeMessages) false
+      RecAlt12 F cfg c r n out0 (.Bound .UnexpectedMessage .PostHandshakeMessages) false
   /-- HandshakeMessageBound: a message whose length is over 65535, `unexpected_message`. -/
   | messageBound {x : ByteArray} {c' : Conn12}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.handshake, x)) (hx : x.size ≠ 0)
       (h : Reads12 cfg { c with seq := c.nextSeq, pending := c.pending ++ x } c')
       (hl : HeaderTooLong c'.pending) :
-      RecAlt12 cfg c r n out0 (.Bound .UnexpectedMessage .HandshakeMessage) false
+      RecAlt12 F cfg c r n out0 (.Bound .UnexpectedMessage .HandshakeMessage) false
   /-- HandshakeAtCcs: a handshake record while the client waits for the ChangeCipherSpec,
   `unexpected_message`. -/
   | atCcs {x : ByteArray} {e : error.Error}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.handshake, x)) (hx : x.size ≠ 0)
       (hw : c.session.waitingCcs = true) (he : errAlert e = some .unexpectedMessage) :
-      RecAlt12 cfg c r n out0 e false
+      RecAlt12 F cfg c r n out0 e false
   /-- InterleavedAlert: an alert record inside a handshake message, `unexpected_message`. -/
   | interleavedAlert {x : ByteArray} {e : error.Error}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.alert, x)) (hx : x.size ≠ 0)
       (hp : c.pending ≠ ByteArray.empty) (he : errAlert e = some .unexpectedMessage) :
-      RecAlt12 cfg c r n out0 e false
+      RecAlt12 F cfg c r n out0 e false
   /-- AlertNotWhole: an alert record of other than one whole alert, `decode_error`. -/
   | alertNotWhole {x : ByteArray} {e : error.Error}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.alert, x)) (hx : x.size ≠ 0)
       (h2 : x.size ≠ 2) (hp : c.pending = ByteArray.empty) (he : errAlert e = some .decodeError) :
-      RecAlt12 cfg c r n out0 e false
+      RecAlt12 F cfg c r n out0 e false
   /-- InterleavedApplicationData: application data inside a handshake message,
   `unexpected_message`. -/
   | interleavedData {x : ByteArray} {e : error.Error}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.applicationData, x))
       (hs : c.session.negotiating = false) (hp : c.pending ≠ ByteArray.empty)
-      (he : errAlert e = some .unexpectedMessage) : RecAlt12 cfg c r n out0 e false
+      (he : errAlert e = some .unexpectedMessage) : RecAlt12 F cfg c r n out0 e false
   /-- EmptyRecordsBound: a 33rd empty application data record in a row, `unexpected_message`. -/
   | emptyBound {x : ByteArray}
       (ho : Tls.Spec.Tls12.openRecord12 c.keys r = .ok (.applicationData, x)) (hx : x.size = 0)
       (hs : c.session.negotiating = false) (hp : c.pending = ByteArray.empty) (hn : n = 32) :
-      RecAlt12 cfg c r n out0 (.Bound .UnexpectedMessage .EmptyRecords) false
+      RecAlt12 F cfg c r n out0 (.Bound .UnexpectedMessage .EmptyRecords) false
 
 /-- What `record` gives on the record `r` from the connection `x0`, the specification's `c`. -/
-def RecordOk12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
+def RecordOk12 (F : error.Error → Prop) (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
     (alpn : Slice (Slice Std.U8)) (cfg : Config12 Pk) (c : Conn12) (r : Tls.Spec.Record)
     (x0 : tls12.connection.Connection12 P H K E D)
     (y : core.result.Result Unit error.Error × tls12.connection.Connection12 P H K E D) : Prop :=
@@ -135,7 +135,7 @@ def RecordOk12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 �
       y.2.empty_records.val = emptiesAfter c r x0.empty_records.val
   | .Err e => (∃ a s, errAlert e = some a ∧ Refuses12 cfg c r s a) ∨
       (∃ d code, e = .Peer d ∧ error.AlertDescription.code d = ok code ∧ Ended12 c r code.val) ∨
-      ∃ full, RecAlt12 cfg c r x0.empty_records.val x0.out.val.length e full
+      ∃ full, RecAlt12 F cfg c r x0.empty_records.val x0.out.val.length e full
 
 /-- The connection past the record's opening, the record's content at `start`. -/
 structure Opened12 (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
@@ -298,7 +298,7 @@ theorem alert_record12_spec {inst : prf.PrfProvider P H K E D}
     (start n : Std.Usize)
     (h : Opened12 inst.providerProviderInst.RecordKeyInst Abs alpn cfg x0 x c r .alert start.val n.val) :
     tls12.connection.Connection12.alert_record inst x start n ⦃ y =>
-      RecordOk12 inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0 y ⦄ := by
+      RecordOk12 F inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0 y ⦄ := by
   have hb := h.next
   have hpend : c.pending = bs x.hs.val := hb.pending
   have hsize := rx_size h.fits
@@ -371,7 +371,7 @@ theorem alert_record12_spec {inst : prf.PrfProvider P H K E D}
   have hcap := hb.cap
   have hwr := hb.write
   have ended : (i1.val = 0 → c.session.negotiating = true) → (i1.val = 0 ∨ level.val ≠ 1) →
-      RecordOk12 inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0
+      RecordOk12 F inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0
         (.Err (.Peer d), { x with phase := .Failed (.Peer d), rx := alloc.vec.Vec.new Std.U8 }) := by
     intro hz hl
     refine ⟨hcap, hwr, Or.inr (Or.inl ⟨d, i1, rfl, hd1, .alert h.content (by rw [hsize]; exact hn0) ?_⟩)⟩
@@ -379,7 +379,7 @@ theorem alert_record12_spec {inst : prf.PrfProvider P H K E D}
     by_cases h0 : i1.val = 0
     · rw [if_pos h0, if_pos (hz h0)]
     · rw [if_neg h0, if_neg (by omega)]
-  have cont : level.val = 1 → i1.val ≠ 0 → RecordOk12 inst.providerProviderInst.RecordKeyInst Abs alpn
+  have cont : level.val = 1 → i1.val ≠ 0 → RecordOk12 F inst.providerProviderInst.RecordKeyInst Abs alpn
       cfg c r x0 (.Ok (), { x with phase := x.phase, rx := alloc.vec.Vec.new Std.U8 }) := by
     intro hl hz
     refine ⟨hcap, hwr, _, ByteArray.empty,
@@ -390,7 +390,7 @@ theorem alert_record12_spec {inst : prf.PrfProvider P H K E D}
       rw [hal2]
     · rw [hea]; exact congrArg UScalar.val hemp
   have closed : i1.val = 0 → c.session.negotiating = false → RecordOk12
-      inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0
+      F inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0
       (.Ok (), { x with phase := x.phase, rx := alloc.vec.Vec.new Std.U8, peer_closed := true }) := by
     intro hz hn
     refine ⟨hcap, hwr, _, ByteArray.empty,
@@ -430,7 +430,7 @@ theorem alert_record12_spec {inst : prf.PrfProvider P H K E D}
         else
           ok (core.result.Result.Err (error.Error.Peer d),
             { x with phase := .Failed (error.Error.Peer d), rx := alloc.vec.Vec.new Std.U8 }))
-        ⦃ y => RecordOk12 inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0 y ⦄ := by
+        ⦃ y => RecordOk12 F inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0 y ⦄ := by
     intro conn hconn
     have hlw : ∀ q : Bool, (level = tls12.connection.WARNING) = (level.val = 1) := fun _ => by
       rw [← hw1]; exact propext ⟨fun h => by rw [h], fun h => UScalar.val_eq_imp _ _ h⟩
@@ -469,7 +469,7 @@ theorem application_record12_spec {inst : prf.PrfProvider P H K E D}
     (h : Opened12 inst.providerProviderInst.RecordKeyInst Abs alpn cfg x0 x c r .applicationData
       start.val n.val) :
     tls12.connection.Connection12.application_record inst x start n ⦃ y =>
-      RecordOk12 inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0 y ⦄ := by
+      RecordOk12 F inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0 y ⦄ := by
   have hb := h.next
   have hpend : c.pending = bs x.hs.val := hb.pending
   have hsize := rx_size h.fits
@@ -482,7 +482,7 @@ theorem application_record12_spec {inst : prf.PrfProvider P H K E D}
   have hneg : c.session.negotiating = !isConn12 st := neg_of_rep hrep
   have hm : connection.MAX_EMPTY_RECORDS.val = 32 := by simp [connection.MAX_EMPTY_RECORDS]
   have refuse : ∀ (q : tls12.connection.Phase12 P H K E D), c.session.negotiating = true →
-      RecordOk12 inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0
+      RecordOk12 F inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0
         (.Err (.Local .UnexpectedMessage .UnexpectedRecord), { x with phase := q }) := fun q hn =>
     ⟨hcap, hwr, Or.inl ⟨_, _, rfl, .applicationData h.content hn⟩⟩
   have tail : ∀ conn : Bool, c.session.negotiating = !conn →
@@ -506,7 +506,7 @@ theorem application_record12_spec {inst : prf.PrfProvider P H K E D}
       else do
         let e ← tls12.connection.unexpected_record
         ok (core.result.Result.Err e, { x with phase := x.phase }))
-        ⦃ y => RecordOk12 inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0 y ⦄ := by
+        ⦃ y => RecordOk12 F inst.providerProviderInst.RecordKeyInst Abs alpn cfg c r x0 y ⦄ := by
     intro conn hconn
     cases conn with
     | false =>
@@ -597,7 +597,7 @@ theorem handshake_record12_spec {inst : prf.PrfProvider P H K E D}
     (h : Opened12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg x0 x c r .handshake
       start.val n.val) :
     tls12.connection.Connection12.handshake_record inst vinst x env start n ⦃ y =>
-      RecordOk12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c r x0 y ⦄ := by
+      RecordOk12 (Ske12P.Why12 inst.providerProviderInst vinst env) inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c r x0 y ⦄ := by
   have hb := h.next
   have hsize := rx_size h.fits
   have hn0 : n.val ≠ 0 := h.nonempty (by decide)
@@ -639,7 +639,7 @@ theorem handshake_record12_spec {inst : prf.PrfProvider P H K E D}
           let hs1 ← connection.drop_front hs done1
           ok (core.result.Result.Ok (), { self1 with hs := hs1 })
         | core.result.Result.Err e => ok (core.result.Result.Err e, { self1 with hs := hs }))
-      ⦃ y => RecordOk12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c r x0 y ⦄ := by
+      ⦃ y => RecordOk12 (Ske12P.Why12 inst.providerProviderInst vinst env) inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c r x0 y ⦄ := by
     intro hnw
     have hlv : (alloc.vec.Vec.len x.hs).val = x.hs.val.length := by simp
     have hmm := max_message
@@ -748,7 +748,7 @@ theorem record12_spec {inst : prf.PrfProvider P H K E D}
     (hl : (x.rx.val[3]!).val * 256 + (x.rx.val[4]!).val = x.rx.val.length - 5)
     (hmax : x.rx.val.length - 5 ≤ rustLimit x.read.isSome) (hpl : x.plain_at = x.plain_end) :
     tls12.connection.Connection12.record inst vinst x env ⦃ y =>
-      RecordOk12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c (recordOf x.rx.val)
+      RecordOk12 (Ske12P.Why12 inst.providerProviderInst vinst env) inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c (recordOf x.rx.val)
         x y ⦄ := by
   unfold tls12.connection.Connection12.record
   step with open12_spec law.dit x c.keys hb.keys h5 hl hmax as ⟨res, y, o1, o2, k', o3, o4⟩
@@ -809,7 +809,7 @@ theorem record12_spec {inst : prf.PrfProvider P H K E D}
           tls12.connection.Connection12.handshake_record inst vinst y env start len
         | record.ContentType.ApplicationData =>
           tls12.connection.Connection12.application_record inst y start len) ⦃ z =>
-        RecordOk12 inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c
+        RecordOk12 (Ske12P.Why12 inst.providerProviderInst vinst env) inst.providerProviderInst.RecordKeyInst Abs env.config.alpn cfg c
           (recordOf x.rx.val) x z ⦄ := by
     intro hne
     cases t with

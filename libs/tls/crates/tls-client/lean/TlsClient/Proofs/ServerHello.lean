@@ -355,7 +355,7 @@ theorem install_keys_spec {inst : provider.Provider P H K E D} {p : P}
           Tls.Spec.clientHandshakeTrafficSecret (specSuite cs).hash (sec hs) ms = some (sec c) ∧
           Tls.Spec.serverHandshakeTrafficSecret (specSuite cs).hash (sec hs) ms = some (sec s) ∧
           Live inst (specSuite cs) x.2 (sec s) (sec c) 0 0
-      | .Err e => LocalErr e ∧ x.2.write = io.write ⦄ := by
+      | .Err e => (e = .Provider ∧ ProviderFails inst p) ∧ x.2.write = io.write ⦄ := by
   unfold handshake.install_handshake_keys
   step with hash_spec cs as ⟨alg, halg⟩
   step with current_spec hlaw ht as ⟨d, hdl, hd48, hdb⟩
@@ -367,12 +367,12 @@ theorem install_keys_spec {inst : provider.Provider P H K E D} {p : P}
   rw [halg, hdb] at hc hs'
   step with protection_spec law klaw cs s hsw as ⟨r1, hr1⟩
   cases r1 with
-  | Err e => question; exact ⟨trivial, trivial, Or.inr (Or.inl hr1), trivial⟩
+  | Err e => question; obtain ⟨q1, q2⟩ := hr1; exact ⟨trivial, trivial, q1, q2, trivial⟩
   | Ok pr =>
   question
   step with protection_spec law klaw cs c hcw as ⟨r2, hr2⟩
   cases r2 with
-  | Err e => question; exact ⟨trivial, trivial, Or.inr (Or.inl hr2), trivial⟩
+  | Err e => question; obtain ⟨q1, q2⟩ := hr2; exact ⟨trivial, trivial, q1, q2, trivial⟩
   | Ok pw =>
   question
   simp only [connection.Io.install_read, connection.Io.install_write, bind_ok, WP.spec_ok]
@@ -429,9 +429,9 @@ theorem hello_keys_spec {inst : provider.Provider P H K E D} {env : handshake.En
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             (handshake.State P H K E D) (core.convert.FromSame error.Error) residual
         ok (r3, io)) ⦃ x => x.2.out = io.out ∧ x.2.ccs_sent = io.ccs_sent ∧
-      StepsIo (fun st n => ∃ k, st = .WaitEncryptedExtensions k ∧ NegRep Abs env k n ∧
+      StepsIoW (fun e i => KeyWhy inst env.p (bs msg.val) e ∧ i.write = io.write) (fun st n => ∃ k, st = .WaitEncryptedExtensions k ∧ NegRep Abs env k n ∧
           Live inst n.suite x.2 n.serverHs n.clientHs 0 0)
-        (keysOf h (bs msg.val) (specSuite cs) gk (bs server.val)) io (·.write = io.write) x ⦄ := by
+        (keysOf h (bs msg.val) (specSuite cs) gk (bs server.val)) io x ⦄ := by
   step with update_spec hlaw ht msg hm hshort (by omega) as ⟨t1, hta, ht1⟩
   step with handshake_agree_spec law hlaw alg hk server as ⟨r, ha⟩
   rw [halg] at ha
@@ -461,7 +461,10 @@ theorem hello_keys_spec {inst : provider.Provider P H K E D} {env : handshake.En
       question
       step with install_keys_spec law klaw hlaw io hcap cs hvw ht1 as ⟨r3, io1, a1, a2, a3⟩
       cases r3 with
-      | Err e => question; exact ⟨a1, a2, Or.inr a3⟩
+      | Err e =>
+        question
+        have a3 : e = .Provider ∧ ProviderFails inst env.p ∧ io1.write = io.write := a3
+        exact ⟨a1, a2, Or.inr ⟨Or.inr ⟨a3.1, a3.2.1⟩, a3.2.2⟩⟩
       | Ok cs' =>
         obtain ⟨c, s⟩ := cs'
         obtain ⟨b1, b2, b3, b4, b5⟩ := a3
@@ -685,9 +688,9 @@ theorem hello_checked_spec {inst : provider.Provider P H K E D} {env : handshake
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             (handshake.State P H K E D) (core.convert.FromSame error.Error) residual
         ok (r2, io)) ⦃ x => x.2.out = io.out ∧ x.2.ccs_sent = io.ccs_sent ∧
-      StepsIo (fun st n => ∃ k, st = .WaitEncryptedExtensions k ∧ NegRep Abs env k n ∧
+      StepsIoW (fun e i => KeyWhy inst env.p (bs msg.val) e ∧ i.write = io.write) (fun st n => ∃ k, st = .WaitEncryptedExtensions k ∧ NegRep Abs env k n ∧
           Live inst n.suite x.2 n.serverHs n.clientHs 0 0)
-        (Tls.Spec.onServerHello h (bs msg.val) b) io (·.write = io.write) x ⦄ := by
+        (Tls.Spec.onServerHello h (bs msg.val) b) io x ⦄ := by
   obtain ⟨o, ho, hof⟩ := hoff
   rw [ho, onServerHello_eq]; simp only [bind_ok]
   step with check_server_hello_spec o retry (h.retry.map fun r => { r with cookie := none }) sh b
@@ -774,11 +777,11 @@ theorem server_hello_plain_spec {inst : provider.Provider P H K E D}
     (hhrr : Tls.Spec.isHelloRetryRequest (bs msg.val) = false) :
     handshake.server_hello inst vinst w env io msg ⦃ x =>
       x.2.out = io.out ∧ x.2.ccs_sent = io.ccs_sent ∧
-      StepsIo (fun st n => ∃ k, st = .WaitEncryptedExtensions k ∧ NegRep Abs env k n ∧
+      StepsIoW (fun e i => KeyWhy inst env.p (bs msg.val) e ∧ i.write = io.write) (fun st n => ∃ k, st = .WaitEncryptedExtensions k ∧ NegRep Abs env k n ∧
           Live inst n.suite x.2 n.serverHs n.clientHs 0 0)
         ((Tls.Spec.decoded (Tls.Spec.decodeMessage 2 Tls.Spec.decodeServerHelloBody
           (bs msg.val))).bind fun b => Tls.Spec.onServerHello h (bs msg.val) b)
-        io (·.write = io.write) x ⦄ := by
+        io x ⦄ := by
   rw [decode_whole 2 _ msg.val hw ht]
   unfold handshake.server_hello
   step with body_spec msg hw as ⟨s, hs⟩
@@ -787,7 +790,8 @@ theorem server_hello_plain_spec {inst : provider.Provider P H K E D}
   cases r with
   | Err e =>
     question
-    exact ⟨trivial, trivial, (steps_decode _ hd (fun e h => Or.inl (Or.inl h))).same io rfl⟩
+    exact ⟨trivial, trivial, (steps_decodeW (W := KeyWhy inst env.p (bs msg.val)) _ hd (fun hl hq =>
+      Or.inl (Or.inl ⟨hl, ht, fun b hb => hq b (whole_run hw ht hs hb)⟩))).same io rfl⟩
   | Ok sh =>
   obtain ⟨b, hrun, hb⟩ := hd
   question

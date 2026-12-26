@@ -251,25 +251,85 @@ abbrev RefusedRecord (inst : provider.Provider P H K E D)
 def EndedRecord (c : Tls.Spec.Connection) (r : Tls.Spec.Record) (e : error.Error) : Prop :=
   ∃ d code, e = .Peer d ∧ error.AlertDescription.code d = ok code ∧ Tls.Spec.Ended c r code.val
 
-/-- What `record` gives on the record `r`. -/
+/-- The client's count of change_cipher_spec records after `r`, `k` before it. -/
+def ccsAfter (r : Tls.Spec.Record) (k : Nat) : Nat := if r.type = 20 then k + 1 else k
+
+/-- The client's count of records in a row whose content is empty after `r` from `c`, `m` before
+it. A change_cipher_spec record leaves it as it was. -/
+def emptiesAfter13 (c : Tls.Spec.Connection) (r : Tls.Spec.Record) (m : Nat) : Nat :=
+  if r.type = 20 then m else
+    match c.openRecord r with
+    | .ok (_, x) => if x.size = 0 then m + 1 else 0
+    | .error _ => m
+
+/-- Why the client refuses the record `r` of `c` on its own, `k` being the change_cipher_spec
+records it has taken, `m` the records in a row before `r` whose content was empty, and `w` the
+octets in its output buffer: a third change_cipher_spec that the specification accepts, a 33rd
+empty record in a row, or a message of the record that `messages` refuses on its own. -/
+inductive RecWhy (inst : provider.Provider P H K E D) (vinst : verify.Authenticator V P H K E D)
+    (env : handshake.Env P V) (cfg : Tls.Spec.ClientConfig Pk) (c : Tls.Spec.Connection)
+    (r : Tls.Spec.Record) (k m w : Nat) : error.Error → Prop where
+  | ccs (ht : r.type = 20)
+      (ha : Tls.Spec.acceptChangeCipherSpec c.session.handshaking r = .ok true) (hk : k = 2) :
+      RecWhy inst vinst env cfg c r k m w (.Bound .UnexpectedMessage .ChangeCipherSpec)
+  | empty {t : Tls.Spec.ContentType} (ht : r.type ≠ 20)
+      (ho : c.openRecord r = .ok (t, ByteArray.empty)) (hm : m = 32) :
+      RecWhy inst vinst env cfg c r k m w (.Bound .UnexpectedMessage .EmptyRecords)
+  | messages {x : ByteArray} {e : error.Error} (ht : r.type ≠ 20)
+      (ho : c.openRecord r = .ok (.handshake, x))
+      (hw : MsgsWhy inst vinst env cfg { c with seq := c.seq + 1, pending := c.pending ++ x } w e) :
+      RecWhy inst vinst env cfg c r k m w e
+
+theorem RecWhy.mono {inst : provider.Provider P H K E D} {vinst : verify.Authenticator V P H K E D}
+    {env : handshake.Env P V} {cfg : Tls.Spec.ClientConfig Pk} {c : Tls.Spec.Connection}
+    {r : Tls.Spec.Record} {k m w w' : Nat} {e : error.Error}
+    (h : RecWhy inst vinst env cfg c r k m w e) (hw : w ≤ w') : RecWhy inst vinst env cfg c r k m w' e := by
+  cases h with
+  | ccs ht ha hk => exact .ccs ht ha hk
+  | empty ht ho hm => exact .empty ht ho hm
+  | messages ht ho h => exact .messages ht ho (h.mono hw)
+
+theorem MsgsWhy.own {inst : provider.Provider P H K E D} {vinst : verify.Authenticator V P H K E D}
+    {env : handshake.Env P V} {cfg : Tls.Spec.ClientConfig Pk} {c0 : Tls.Spec.Connection} {w : Nat}
+    {e : error.Error} (h : MsgsWhy inst vinst env cfg c0 w e) : Own e := by
+  rcases h with ⟨_, _, _, _, _, _, h⟩ | ⟨_, _, _, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩
+  · exact Or.inl h.local
+  · exact Or.inr ⟨_, rfl⟩
+  · exact Or.inr ⟨_, rfl⟩
+
+theorem RecWhy.own {inst : provider.Provider P H K E D} {vinst : verify.Authenticator V P H K E D}
+    {env : handshake.Env P V} {cfg : Tls.Spec.ClientConfig Pk} {c : Tls.Spec.Connection}
+    {r : Tls.Spec.Record} {k m w : Nat} {e : error.Error}
+    (h : RecWhy inst vinst env cfg c r k m w e) : Own e := by
+  cases h with
+  | ccs => exact Or.inr ⟨_, rfl⟩
+  | empty => exact Or.inr ⟨_, rfl⟩
+  | messages _ _ h => exact h.own
+
+/-- What `record` gives on the record `r`, `k` and `m` being the client's counts before it of
+change_cipher_spec records and of empty records in a row. -/
 def RecordOkG (dual : Bool) (inst : provider.Provider P H K E D)
+    (vinst : verify.Authenticator V P H K E D)
     (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
     (cfg : Tls.Spec.ClientConfig Pk) (c : Tls.Spec.Connection)
-    (r : Tls.Spec.Record) (out : ByteArray)
+    (r : Tls.Spec.Record) (k m : Nat) (out : ByteArray)
     (y : core.result.Result Unit error.Error × connection.Connection P H K E D) : Prop :=
   y.2.io.out.val.length ≤ outCap ∧ match y.1 with
   | .Ok _ => ∃ c' data, Tls.Spec.Receives cfg c r c' ∧ BetweenG dual inst Abs env y.2 c' ∧
-      Waiting y.2 data ∧ c'.received = c.received ++ data ∧ ∃ o, bs y.2.io.out.val = out ++ o
+      Waiting y.2 data ∧ c'.received = c.received ++ data ∧ (∃ o, bs y.2.io.out.val = out ++ o) ∧
+      y.2.ccs_received.val = ccsAfter r k ∧ y.2.empty_records.val = emptiesAfter13 c r m
   | .Err e => Keyed inst y.2.io ∧
-      (RefusedRecordG dual inst cfg c r out y.2 e ∨ EndedRecord c r e ∨ Own e)
+      (RefusedRecordG dual inst cfg c r out y.2 e ∨ EndedRecord c r e ∨
+        RecWhy inst vinst env cfg c r k m y.2.io.out.val.length e)
 
 /-- `RecordOkG` of the TLS 1.3 client. -/
 abbrev RecordOk (inst : provider.Provider P H K E D)
+    (vinst : verify.Authenticator V P H K E D)
     (Abs : suite.HashAlg → List Std.U8 → H → Prop) (env : handshake.Env P V)
     (cfg : Tls.Spec.ClientConfig Pk) (c : Tls.Spec.Connection)
-    (r : Tls.Spec.Record) (out : ByteArray)
+    (r : Tls.Spec.Record) (k m : Nat) (out : ByteArray)
     (y : core.result.Result Unit error.Error × connection.Connection P H K E D) : Prop :=
-  RecordOkG false inst Abs env cfg c r out y
+  RecordOkG false inst vinst Abs env cfg c r k m out y
 
 /-! ## change_cipher_spec -/
 
@@ -298,7 +358,7 @@ theorem vec_empty (v : alloc.vec.Vec Std.U8) :
   simp [alloc.vec.Vec.is_empty]
 
 theorem change_cipher_spec_spec {inst : provider.Provider P H K E D}
-    {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
+    {vinst : verify.Authenticator V P H K E D} {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     (cfg : Tls.Spec.ClientConfig Pk)
     (x : connection.Connection P H K E D) (c : Tls.Spec.Connection)
     (hb : BetweenG dual inst Abs env x c) (h : record.Header) (h5 : 5 ≤ x.rx.val.length)
@@ -306,7 +366,7 @@ theorem change_cipher_spec_spec {inst : provider.Provider P H K E D}
     (ht : (recordOf x.rx.val).type = 20)
     (hlen : h.len.val = x.rx.val[3]!.val * 256 + x.rx.val[4]!.val) :
     connection.Connection.change_cipher_spec inst x h ⦃ y =>
-      RecordOkG dual inst Abs env cfg c (recordOf x.rx.val) (bs x.io.out.val) y ⦄ := by
+      RecordOkG dual inst vinst Abs env cfg c (recordOf x.rx.val) x.ccs_received.val x.empty_records.val (bs x.io.out.val) y ⦄ := by
   obtain ⟨⟨st, ws, hph, hws, h0⟩, b1, b2, b3, b4, b5, b6⟩ := hb
   have hcap := holds_cap h0
   have hkey := holds_keyed h0
@@ -316,7 +376,7 @@ theorem change_cipher_spec_spec {inst : provider.Provider P H K E D}
   have hfrag : (recordOf x.rx.val).fragment = bs (x.rx.val.drop 5) := rfl
   have refuseBy : ∀ y : connection.Connection P H K E D, y.io = x.io →
       Tls.Spec.Refuses cfg c (recordOf x.rx.val) c.session .unexpectedMessage →
-      RecordOkG dual inst Abs env cfg c (recordOf x.rx.val) (bs x.io.out.val)
+      RecordOkG dual inst vinst Abs env cfg c (recordOf x.rx.val) x.ccs_received.val x.empty_records.val (bs x.io.out.val)
         (.Err (.Local .UnexpectedMessage .ChangeCipherSpec), y) := by
     intro y hy hr
     exact ⟨by rw [show y.io = x.io from hy]; exact hcap,
@@ -325,7 +385,7 @@ theorem change_cipher_spec_spec {inst : provider.Provider P H K E D}
   have refuse : ∀ y : connection.Connection P H K E D, y.io = x.io →
       ¬ (c.session.handshaking = true ∧
         Tls.Spec.bytesEq (recordOf x.rx.val).fragment (Tls.Spec.u8 1) = true) →
-      RecordOkG dual inst Abs env cfg c (recordOf x.rx.val) (bs x.io.out.val)
+      RecordOkG dual inst vinst Abs env cfg c (recordOf x.rx.val) x.ccs_received.val x.empty_records.val (bs x.io.out.val)
         (.Err (.Local .UnexpectedMessage .ChangeCipherSpec), y) := by
     intro y hy hn
     refine refuseBy y hy (.changeCipherSpec ht ?_)
@@ -391,35 +451,48 @@ theorem change_cipher_spec_spec {inst : provider.Provider P H K E D}
     unfold Tls.Spec.acceptChangeCipherSpec
     rw [if_pos ⟨ht, hs, by rw [hfrag, ho, ← hi, hi1]; decide +kernel⟩]; rfl
   step as ⟨i1, hi1'⟩
+  have hm : connection.MAX_CHANGE_CIPHER_SPEC.val = 2 := by
+    simp [connection.MAX_CHANGE_CIPHER_SPEC]
   split
-  · rw [WP.spec_ok]
-    exact ⟨hcap, hkey, Or.inr (Or.inr (Or.inr ⟨_, rfl⟩))⟩
+  · rename_i hgt
+    have hgt : connection.MAX_CHANGE_CIPHER_SPEC.val < i1.val := hgt
+    rw [WP.spec_ok]
+    exact ⟨hcap, hkey, Or.inr (Or.inr (.ccs ht hacc (by omega)))⟩
   · rename_i hle
-    have hm : connection.MAX_CHANGE_CIPHER_SPEC.val = 2 := by
-      simp [connection.MAX_CHANGE_CIPHER_SPEC]
     have hle : ¬ connection.MAX_CHANGE_CIPHER_SPEC.val < i1.val := hle
     simp only [alloc.vec.Vec.clear, bind_ok, WP.spec_ok]
     refine ⟨hcap, c, ByteArray.empty, .changeCipherSpec ht hacc hpe,
       ⟨⟨st, ws, hph, hws, h0⟩, b1, b2, b3, b4, by dsimp only; omega, b6⟩,
-      Or.inl ⟨rfl, rfl, hpl⟩, by simp, hout⟩
+      Or.inl ⟨rfl, rfl, hpl⟩, by simp, hout, ?_, ?_⟩
+    · dsimp only; unfold ccsAfter; rw [if_pos ht]; omega
+    · dsimp only; unfold emptiesAfter13; rw [if_pos ht]
 
 /-! ## The content of a record -/
 
 theorem count_empty_spec (inst : provider.Provider P H K E D)
     (x : connection.Connection P H K E D) (n : Std.Usize) (he : x.empty_records.val ≤ 32) :
     connection.Connection.count_empty inst x n ⦃ y => match y.1 with
-      | .Ok _ => y.2 = { x with empty_records := y.2.empty_records } ∧ y.2.empty_records.val ≤ 32
-      | .Err e => Own e ∧ y.2.io = x.io ⦄ := by
+      | .Ok _ => y.2 = { x with empty_records := y.2.empty_records } ∧ y.2.empty_records.val ≤ 32 ∧
+          y.2.empty_records.val = (if n.val = 0 then x.empty_records.val + 1 else 0)
+      | .Err e => e = .Bound .UnexpectedMessage .EmptyRecords ∧ n.val = 0 ∧
+          x.empty_records.val = 32 ∧ y.2.io = x.io ⦄ := by
   unfold connection.Connection.count_empty
   have hm : connection.MAX_EMPTY_RECORDS.val = 32 := by simp [connection.MAX_EMPTY_RECORDS]
   split
-  · rw [WP.spec_ok]; exact ⟨rfl, by simp⟩
-  · step as ⟨i, hi⟩
+  · rename_i hpos
+    have hpos : (0#usize : Std.Usize).val < n.val := hpos
+    rw [WP.spec_ok]; exact ⟨rfl, by simp, by simp at hpos ⊢; omega⟩
+  · rename_i hz
+    have hz : ¬ (0#usize : Std.Usize).val < n.val := hz
+    have hz : n.val = 0 := by simp at hz; omega
+    step as ⟨i, hi⟩
     split
-    · rw [WP.spec_ok]; exact ⟨Or.inr ⟨_, rfl⟩, rfl⟩
+    · rename_i hgt
+      have hgt : connection.MAX_EMPTY_RECORDS.val < i.val := hgt
+      rw [WP.spec_ok]; exact ⟨rfl, hz, by omega, rfl⟩
     · rename_i hle
       have hle : ¬ connection.MAX_EMPTY_RECORDS.val < i.val := hle
-      rw [WP.spec_ok]; exact ⟨rfl, by dsimp only; omega⟩
+      rw [WP.spec_ok]; exact ⟨rfl, by dsimp only; omega, by simp only [if_pos hz]; omega⟩
 
 theorem is_connected_spec (inst : provider.Provider P H K E D)
     (x : connection.Connection P H K E D) {st : handshake.State P H K E D}
@@ -482,34 +555,35 @@ theorem Between.cap {inst : provider.Provider P H K E D}
 
 /-- A refusal of the record past its opening, in the session before it. -/
 theorem OpenedG.refuse {inst : provider.Provider P H K E D}
-    {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
+    {vinst : verify.Authenticator V P H K E D} {k m : Nat} {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     {cfg : Tls.Spec.ClientConfig Pk}
     {x : connection.Connection P H K E D} {c : Tls.Spec.Connection} {r : Tls.Spec.Record}
     {t : Tls.Spec.ContentType} {n : Nat} (h : OpenedG dual inst Abs env x c r t n) {e : error.Error}
     {a : Tls.Spec.AlertDescription} (ha : errAlert e = some a)
     (hr : Tls.Spec.Refuses cfg c r c.session a) :
-    RecordOkG dual inst Abs env cfg c r (bs x.io.out.val) (.Err e, x) := by
+    RecordOkG dual inst vinst Abs env cfg c r k m (bs x.io.out.val) (.Err e, x) := by
   obtain ⟨st, ws, -, hws, h0⟩ := h.next.live
   exact ⟨h.next.cap, holds_keyed h0, Or.inl ⟨a, c.session, ws, ByteArray.empty, ha, RefusesD.of hr, hws, holds_write h0,
     by simp⟩⟩
 
 theorem Opened.refuse {inst : provider.Provider P H K E D}
-    {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
+    {vinst : verify.Authenticator V P H K E D} {k m : Nat} {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     {cfg : Tls.Spec.ClientConfig Pk}
     {x : connection.Connection P H K E D} {c : Tls.Spec.Connection} {r : Tls.Spec.Record}
     {t : Tls.Spec.ContentType} {n : Nat} (h : Opened inst Abs env x c r t n) {e : error.Error}
     {a : Tls.Spec.AlertDescription} (ha : errAlert e = some a)
     (hr : Tls.Spec.Refuses cfg c r c.session a) :
-    RecordOk inst Abs env cfg c r (bs x.io.out.val) (.Err e, x) :=
+    RecordOk inst vinst Abs env cfg c r k m (bs x.io.out.val) (.Err e, x) :=
   OpenedG.refuse h ha hr
 
 theorem alert_record_spec {inst : provider.Provider P H K E D}
-    {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
+    {vinst : verify.Authenticator V P H K E D} {k m : Nat} {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     (cfg : Tls.Spec.ClientConfig Pk)
     (x : connection.Connection P H K E D) (c : Tls.Spec.Connection) (r : Tls.Spec.Record)
-    (n : Std.Usize) (h : OpenedG dual inst Abs env x c r .alert n.val) :
+    (n : Std.Usize) (h : OpenedG dual inst Abs env x c r .alert n.val)
+    (hk : x.ccs_received.val = ccsAfter r k) (hm : x.empty_records.val = emptiesAfter13 c r m) :
     connection.Connection.alert_record inst x n ⦃ y =>
-      RecordOkG dual inst Abs env cfg c r (bs x.io.out.val) y ⦄ := by
+      RecordOkG dual inst vinst Abs env cfg c r k m (bs x.io.out.val) y ⦄ := by
   have hpend : c.pending = bs x.hs.val := h.next.pending
   have hsize : (bs ((x.rx.val.drop 5).take n.val)).size = n.val := by
     have := h.fits; simp; omega
@@ -551,13 +625,13 @@ theorem alert_record_spec {inst : provider.Provider P H K E D}
   have hcan : Tls.Spec.AlertDescription.userCanceled.code = 90 := rfl
   have hclo : Tls.Spec.AlertDescription.closeNotify.code = 0 := rfl
   have hout : ∃ o, bs x.io.out.val = bs x.io.out.val ++ o := ⟨ByteArray.empty, by simp⟩
-  have canceled : i1.val = 90 → RecordOkG dual inst Abs env cfg c r (bs x.io.out.val)
+  have canceled : i1.val = 90 → RecordOkG dual inst vinst Abs env cfg c r k m (bs x.io.out.val)
       (.Ok (), { x with rx := alloc.vec.Vec.new Std.U8 }) := fun h90 =>
     ⟨h.next.cap, _, ByteArray.empty,
       .userCanceled h.type h.content hpe hsz2 (by rw [hcode, hcan, h90]),
-      { h.next with }, Or.inl ⟨rfl, rfl, h.idle⟩, by simp, hout⟩
+      { h.next with }, Or.inl ⟨rfl, rfl, h.idle⟩, by simp, hout, hk, hm⟩
   have ended : i1.val ≠ 90 → (i1.val = 0 → isConnected st = false) →
-      RecordOkG dual inst Abs env cfg c r (bs x.io.out.val) (.Err (.Peer d),
+      RecordOkG dual inst vinst Abs env cfg c r k m (bs x.io.out.val) (.Err (.Peer d),
         { x with phase := .Failed (.Peer d), rx := alloc.vec.Vec.new Std.U8 }) := by
     intro h90 hcl
     refine ⟨h.next.cap, holds_keyed h0, Or.inr (Or.inl ⟨d, i1, rfl, hd1, ?_⟩)⟩
@@ -577,7 +651,7 @@ theorem alert_record_spec {inst : provider.Provider P H K E D}
       simp only [ite_true, WP.spec_ok]
       refine ⟨h.next.cap, _, ByteArray.empty,
         .closeNotify h.type h.content hpe hsz2 (by rw [hcode, hclo, hz]) ?_,
-        { h.next with closed := rfl }, Or.inl ⟨rfl, rfl, h.idle⟩, by simp, hout⟩
+        { h.next with closed := rfl }, Or.inl ⟨rfl, rfl, h.idle⟩, by simp, hout, hk, hm⟩
       have hhs : c.session.handshaking = !isConnected st := hhs
       rw [hhs, hc]; rfl
     | false =>
@@ -607,14 +681,15 @@ theorem reads_keeps {A : Type} {cfg : Tls.Spec.ClientConfig A} {c c' : Tls.Spec.
   | message _ _ _ _ _ ih => exact ih
 
 theorem handshake_record_spec {inst : provider.Provider P H K E D}
-    {vinst : verify.Authenticator V P H K E D}
+    {vinst : verify.Authenticator V P H K E D} {k m : Nat}
     {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     {cfg : Tls.Spec.ClientConfig Pk}
     (law : Laws inst vinst Abs env cfg)
     (x : connection.Connection P H K E D) (c : Tls.Spec.Connection) (r : Tls.Spec.Record)
-    (n : Std.Usize) (h : OpenedG dual inst Abs env x c r .handshake n.val) :
+    (n : Std.Usize) (h : OpenedG dual inst Abs env x c r .handshake n.val)
+    (hk : x.ccs_received.val = ccsAfter r k) (hm : x.empty_records.val = emptiesAfter13 c r m) :
     connection.Connection.handshake_record inst vinst x env n ⦃ y =>
-      RecordOkG dual inst Abs env cfg c r (bs x.io.out.val) y ⦄ := by
+      RecordOkG dual inst vinst Abs env cfg c r k m (bs x.io.out.val) y ⦄ := by
   obtain ⟨⟨⟨st, ws, hph, hws, h0⟩, b1, b2, b3, b4, b5, b6⟩, ht, ho, hf, hs, hi⟩ := h
   unfold connection.Connection.handshake_record
   have hlv : (alloc.vec.Vec.len x.hs).val = x.hs.val.length := by simp
@@ -659,13 +734,14 @@ theorem handshake_record_spec {inst : provider.Provider P H K E D}
   cases res with
   | Err e =>
     simp only [WP.spec_ok]
-    have p3 : RefusedAfterG dual inst cfg c0 (bs x.io.out.val) x1 e ∨ Own e ∧ Keyed inst x1.io := p3
+    have p3 : RefusedAfterG dual inst cfg c0 (bs x.io.out.val) x1 e ∨
+        MsgsWhy inst vinst env cfg c0 x1.io.out.val.length e ∧ Keyed inst x1.io := p3
     rcases p3 with ⟨c1, msg, rest, a, ws1, o, g1, g2, g3, g4, g5, g6, g7, g8⟩ | ⟨g1, g2⟩
     · refine ⟨p2, write_keyed g7, Or.inl ⟨a, c1.session, ws1, o, g4, ?_, g6, g7, g8⟩⟩
       rcases g5 with g5 | ⟨g5, g9, rfl⟩
       · exact RefusesD.message ht ho g1 g2 g3 g5
       · exact RefusesD.of (.boundary ht ho g1 g2 g3 g9 g5)
-    · exact ⟨p2, g2, Or.inr (Or.inr g1)⟩
+    · exact ⟨p2, g2, Or.inr (Or.inr (.messages ht ho g1))⟩
   | Ok done =>
     obtain ⟨g1, g2, c1, g3, g4, g5, ⟨o, g6⟩, st1, ws1, g7, g8, g9⟩ := p3
     rw [hvd] at g1 g2 g3
@@ -675,7 +751,7 @@ theorem handshake_record_spec {inst : provider.Provider P H K E D}
     simp only [bind_ok, WP.spec_ok]
     obtain ⟨k1, k2⟩ := reads_keeps g5
     refine ⟨p2, c1, ByteArray.empty, .handshake ht ho g5 g4,
-      ⟨⟨st1, ws1, g7, g8, g9⟩, ?_, g4, ?_, ?_, ?_, ?_⟩, Or.inl ⟨rfl, ?_, e5⟩, ?_, o, g6⟩
+      ⟨⟨st1, ws1, g7, g8, g9⟩, ?_, g4, ?_, ?_, ?_, ?_⟩, Or.inl ⟨rfl, ?_, e5⟩, ?_, ⟨o, g6⟩, ?_, ?_⟩
     · rw [g3]; simp
     · simpa using g2
     · dsimp only; rw [e3, k1]; exact b4
@@ -683,14 +759,17 @@ theorem handshake_record_spec {inst : provider.Provider P H K E D}
     · dsimp only; rw [e2]; exact b6
     · dsimp only; rw [e4]; rfl
     · rw [k2]; simp [hc0]
+    · dsimp only; rw [e1]; exact hk
+    · dsimp only; rw [e2]; exact hm
 
 theorem application_record_spec {inst : provider.Provider P H K E D}
-    {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
+    {vinst : verify.Authenticator V P H K E D} {k m : Nat} {Abs : suite.HashAlg → List Std.U8 → H → Prop} {env : handshake.Env P V}
     (cfg : Tls.Spec.ClientConfig Pk)
     (x : connection.Connection P H K E D) (c : Tls.Spec.Connection) (r : Tls.Spec.Record)
-    (n : Std.Usize) (h : OpenedG dual inst Abs env x c r .applicationData n.val) :
+    (n : Std.Usize) (h : OpenedG dual inst Abs env x c r .applicationData n.val)
+    (hk : x.ccs_received.val = ccsAfter r k) (hm : x.empty_records.val = emptiesAfter13 c r m) :
     connection.Connection.application_record inst x n ⦃ y =>
-      RecordOkG dual inst Abs env cfg c r (bs x.io.out.val) y ⦄ := by
+      RecordOkG dual inst vinst Abs env cfg c r k m (bs x.io.out.val) y ⦄ := by
   obtain ⟨st, ws, hph, hws, h0⟩ := h.next.live
   have hpend : c.pending = bs x.hs.val := h.next.pending
   have hh : c.session.handshaking = !isConnected st := handshaking_spec h0
@@ -734,7 +813,7 @@ theorem application_record_spec {inst : provider.Provider P H K E D}
     have hz' : n.val = 0 := by rw [hz]; simp
     simp only [alloc.vec.Vec.clear, bind_ok, WP.spec_ok]
     rw [hz', List.take_zero, bs_nil] at hrec
-    exact ⟨h.next.cap, _, ByteArray.empty, hrec, { h.next with live := ⟨st, ws, rfl, hws, h0⟩ }, Or.inl ⟨rfl, rfl, h.idle⟩, rfl, hout⟩
+    exact ⟨h.next.cap, _, ByteArray.empty, hrec, { h.next with live := ⟨st, ws, rfl, hws, h0⟩ }, Or.inl ⟨rfl, rfl, h.idle⟩, rfl, hout, hk, hm⟩
   · rw [ite_of_neg hz]
     have hz' : 0 < n.val := by
       rcases Nat.eq_zero_or_pos n.val with h | h
@@ -745,7 +824,7 @@ theorem application_record_spec {inst : provider.Provider P H K E D}
     step as ⟨i, hi⟩
     · rw [header_len]; omega
     rw [header_len] at hi
-    refine ⟨h.next.cap, _, _, hrec, { h.next with live := ⟨st, ws, rfl, hws, h0⟩ }, Or.inr ⟨?_, ?_, ?_⟩, rfl, hout⟩
+    refine ⟨h.next.cap, _, _, hrec, { h.next with live := ⟨st, ws, rfl, hws, h0⟩ }, Or.inr ⟨?_, ?_, ?_⟩, rfl, hout, hk, hm⟩
     · dsimp only; rw [header_len]; omega
     · dsimp only; omega
     · dsimp only; rw [header_len, hi, List.drop_take]; simp
@@ -762,7 +841,7 @@ theorem record_spec {inst : provider.Provider P H K E D}
     (hb : BetweenG dual inst Abs env x c) (h5 : 5 ≤ x.rx.val.length)
     (hl : x.rx.val.length = recordLen x.rx.val) (hpl : x.plain_at = x.plain_end) :
     connection.Connection.record inst vinst x env ⦃ y =>
-      RecordOkG dual inst Abs env cfg c (recordOf x.rx.val) (bs x.io.out.val) y ⦄ := by
+      RecordOkG dual inst vinst Abs env cfg c (recordOf x.rx.val) x.ccs_received.val x.empty_records.val (bs x.io.out.val) y ⦄ := by
   have hb' := hb
   obtain ⟨⟨st, ws, hph, hws, h0⟩, b1, b2, b3, b4, b5, b6⟩ := hb'
   unfold connection.Connection.record
@@ -800,13 +879,27 @@ theorem record_spec {inst : provider.Provider P H K E D}
   have hemp : x1.empty_records.val ≤ 32 := by rw [o1]; exact b6
   question
   step with count_empty_spec inst x1 n hemp as ⟨r1, x2, hr1⟩
+  have hdsz : data.size = n.val := by
+    have g3' : 5 + n.val ≤ x1.rx.val.length := g3
+    have g2' : bs ((x1.rx.val.drop 5).take n.val) = data := g2
+    rw [← g2', bs_size, List.length_take, List.length_drop]; omega
   cases r1 with
   | Err e =>
-    obtain ⟨k1, k2⟩ := hr1
+    obtain ⟨rfl, hz, h32, k2⟩ := hr1
     question
-    exact ⟨by rw [k2]; exact hc1, by rw [k2]; exact hk1, Or.inr (Or.inr k1)⟩
+    have hd0 : data = ByteArray.empty := by
+      have g2' : bs ((x1.rx.val.drop 5).take n.val) = data := g2
+      rw [← g2', hz, List.take_zero]; rfl
+    have h32' : x.empty_records.val = 32 := by rw [← h32, o1]
+    exact ⟨by rw [k2]; exact hc1, by rw [k2]; exact hk1,
+      Or.inr (Or.inr (.empty hty (by rw [g1, hd0]) h32'))⟩
   | Ok u =>
-  obtain ⟨k1, k2⟩ := hr1
+  obtain ⟨k1, k2, k3⟩ := hr1
+  have hcnt : x2.ccs_received.val = ccsAfter (recordOf x.rx.val) x.ccs_received.val := by
+    unfold ccsAfter; rw [if_neg hty, k1, o1]
+  have hemp : x2.empty_records.val = emptiesAfter13 c (recordOf x.rx.val) x.empty_records.val := by
+    unfold emptiesAfter13; rw [if_neg hty, g1]; dsimp only
+    rw [k3, hdsz, show x1.empty_records = x.empty_records by rw [o1]]
   have k1 : x2 = { x with
     io := x1.io, rx := x1.rx, empty_records := x2.empty_records } := by rw [k1, o1]
   have e1 : x2.io = x1.io := by rw [k1]
@@ -822,8 +915,8 @@ theorem record_spec {inst : provider.Provider P H K E D}
   | ChangeCipherSpec =>
     simp only [WP.spec_ok]
     exact hop.refuse rfl (.protectedChange hty g1)
-  | Alert => exact alert_record_spec cfg x2 c _ n hop
-  | Handshake => exact handshake_record_spec law x2 c _ n hop
-  | ApplicationData => exact application_record_spec cfg x2 c _ n hop
+  | Alert => exact alert_record_spec cfg x2 c _ n hop hcnt hemp
+  | Handshake => exact handshake_record_spec law x2 c _ n hop hcnt hemp
+  | ApplicationData => exact application_record_spec cfg x2 c _ n hop hcnt hemp
 
 end TlsClient.SessionP

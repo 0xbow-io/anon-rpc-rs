@@ -42,13 +42,13 @@ theorem before_size (H : Sha2.Spec.HashFunction) (t : ByteArray) (req : Bool)
   split <;> simp [Tls.Spec.Tls12.uintBytes_size] <;> omega
 
 /-- After ServerHelloDone: `server_hello_done`'s outcome and, on success, the flight queued. -/
-def Flown (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
-    (self : tls12.connection.Connection12 P H K E D) (s : tls12.handshake.WaitDone P H K E D)
+def Flown (I : provider.RecordKey K) (F : error.Error → Prop)
+    (Abs : suite.HashAlg → List Std.U8 → H → Prop) (self : tls12.connection.Connection12 P H K E D) (s : tls12.handshake.WaitDone P H K E D)
     (m : List Std.U8) (msg : Slice Std.U8) :
     core.result.Result (tls12.handshake.State12 P H K E D) error.Error ×
       tls12.connection.Connection12 P H K E D → Prop
   | (r, c') => ∃ r0, DoneOut Abs s m msg r0 ∧ match r0 with
-    | .Ok (next, fl) => ∃ u, SentFlight I self fl (u, c') ∧ match u with
+    | .Ok (next, fl) => ∃ u, SentFlight I F self fl (u, c') ∧ match u with
       | .Ok _ => r = .Ok next
       | .Err e => r = .Err e
     | .Err e => r = .Err e ∧ c' = self
@@ -56,8 +56,8 @@ def Flown (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H 
 /-- What `dispatch` leaves for the state `state` and the message `msg`: the step of section 7.3
 for the message's type in that state, or `Unexpected`. `m` is the transcript the state's hash
 holds and `chain` the server's certificates, where the state keeps them. -/
-def DispOut (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → H → Prop)
-    (auth : Tls.Spec.Authentication Pk) (alpn : Slice (Slice Std.U8))
+def DispOut (I : provider.RecordKey K) (F : error.Error → Prop)
+    (Abs : suite.HashAlg → List Std.U8 → H → Prop) (auth : Tls.Spec.Authentication Pk) (alpn : Slice (Slice Std.U8))
     (self : tls12.connection.Connection12 P H K E D) (state : tls12.handshake.State12 P H K E D)
     (m : List Std.U8) (chain : List ByteArray) (msg : Slice Std.U8) :
     core.result.Result (tls12.handshake.State12 P H K E D) error.Error ×
@@ -77,14 +77,14 @@ def DispOut (I : provider.RecordKey K) (Abs : suite.HashAlg → List Std.U8 → 
           Abs s.base.transcript.alg (m ++ msg.val) w.base.transcript.hash ∧
           w.certificate = s.certificate ∧ w.spans = s.spans ∧ w.status_pending = false) x.1
           (Tls.Spec.Tls12.onCertificateStatus s.status_pending (bs msg.val))
-      else if msgType msg = 12 then x.2 = self ∧ SkeOut Abs auth self.offer s.base m chain msg x.1
+      else if msgType msg = 12 then x.2 = self ∧ SkeOut Abs auth F self.offer s.base m chain msg x.1
       else Unexpected self x
     | .WaitDoneOrRequest s =>
       if msgType msg = 13 then x.2 = self ∧ ReqOut Abs s m msg x.1
-      else if msgType msg = 14 then Flown I Abs self s m msg x
+      else if msgType msg = 14 then Flown I F Abs self s m msg x
       else Unexpected self x
     | .WaitDone s =>
-      if msgType msg = 14 then Flown I Abs self s m msg x else Unexpected self x
+      if msgType msg = 14 then Flown I F Abs self s m msg x else Unexpected self x
     | .WaitChangeCipherSpec _ => Unexpected self x
     | .WaitFinished s =>
       if msgType msg = 20 then x.2 = self ∧
@@ -152,7 +152,8 @@ theorem dispatch_spec12 {inst : prf.PrfProvider P H K E D} {vinst : verify.Authe
     (hinv : Inv12 Abs state m chain) (msg : Slice Std.U8) (h4 : 4 ≤ msg.length)
     (hmsg : msg.length + 40 < 2 ^ 24) (hm : m.length < 2 ^ 62) :
     tls12.connection.Connection12.dispatch inst vinst self env state msg ⦃ x =>
-      DispOut inst.providerProviderInst.RecordKeyInst Abs auth env.config.alpn self state m chain
+      DispOut inst.providerProviderInst.RecordKeyInst (Ske12P.Why12 inst.providerProviderInst vinst env)
+        Abs auth env.config.alpn self state m chain
         msg x ⦄ := by
   have hml : msg.val.length = msg.length := rfl
   have hlen : m.length + msg.length + 256 < 2 ^ 64 := by omega
@@ -255,7 +256,8 @@ theorem dispatch_spec12 {inst : prf.PrfProvider P H K E D} {vinst : verify.Authe
             rw [← h1] at h2
             simp only [bs_size, List.length_take] at h2
             omega
-          apply WP.spec_bind (send_flight_spec12 hdit klaw self fl hout hb)
+          apply WP.spec_bind (WP.spec_mono (send_flight_spec12 hdit klaw self fl hout hb)
+            fun _ h => SentFlight.mono (G := Ske12P.Why12 inst.providerProviderInst vinst env) (fun _ h => Or.inl h) h)
           rintro ⟨u, c1⟩ hu
           cases u with
           | Ok u =>
@@ -306,7 +308,8 @@ theorem dispatch_spec12 {inst : prf.PrfProvider P H K E D} {vinst : verify.Authe
           rw [← h1] at h2
           simp only [bs_size, List.length_take] at h2
           omega
-        apply WP.spec_bind (send_flight_spec12 hdit klaw self fl hout hb)
+        apply WP.spec_bind (WP.spec_mono (send_flight_spec12 hdit klaw self fl hout hb)
+            fun _ h => SentFlight.mono (G := Ske12P.Why12 inst.providerProviderInst vinst env) (fun _ h => Or.inl h) h)
         rintro ⟨u, c1⟩ hu
         cases u with
         | Ok u =>

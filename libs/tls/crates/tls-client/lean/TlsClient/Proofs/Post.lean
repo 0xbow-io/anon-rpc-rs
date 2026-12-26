@@ -47,8 +47,12 @@ theorem update_write_key_spec {inst : provider.Provider P H K E D} {p : P}
           ∃ k r, Tls.Spec.trafficKeys (specSuite cs) (sec cur) = some k ∧
             Tls.Spec.protectRecord (specSuite cs) k.key k.iv ws .handshake Tls.Spec.keyUpdateMessage 0 =
               some r ∧ bs x.2.io.out.val = bs self.io.out.val ++ r
-      | .Err e => LocalErr e ∧ Keyed inst x.2.io ∧
-          (e = .BufferFull → outCap < self.io.out.val.length + 27) ⦄ := by
+      | .Err e => Keyed inst x.2.io ∧
+          ((e = .BufferFull ∧ outCap < self.io.out.val.length + 27) ∨
+            (e = .Provider ∧ ProviderFails inst p) ∨
+            (e = .Provider ∧ ∃ k, Tls.Spec.trafficKeys (specSuite cs) (sec cur) = some k ∧
+              Tls.Spec.protectRecord (specSuite cs) k.key k.iv ws .handshake
+                Tls.Spec.keyUpdateMessage 0 = none)) ⦄ := by
   obtain ⟨w, hwr, k, hk, hiv, hp⟩ := hwr
   unfold connection.Connection.update_write_key
   simp only [lift, bind_ok]
@@ -61,9 +65,9 @@ theorem update_write_key_spec {inst : provider.Provider P H K E D} {p : P}
   cases r with
   | Err e =>
     question
-    refine ⟨trivial, q1, q2, ⟨ByteArray.empty, ?_⟩, q4.1, q4.2.2.1,
-      fun h => by have := q4.2.2.2 h; omega⟩
-    rw [show io1.out = self.io.out from q4.2.1]; simp
+    refine ⟨trivial, q1, q2, ⟨ByteArray.empty, ?_⟩, q4.2.1,
+      q4.2.2.imp (fun h => ⟨h.1, by omega⟩) (fun h => Or.inr ⟨h.1, k, hk, by rw [← hkb]; exact h.2⟩)⟩
+    rw [show io1.out = self.io.out from q4.1]; simp
   | Ok u =>
   obtain ⟨o, hrec, ho, w1, hw1, hp1⟩ := q4
   rw [hkb] at hrec
@@ -73,8 +77,7 @@ theorem update_write_key_spec {inst : provider.Provider P H K E D} {p : P}
   rw [halg] at n3
   step with protection_spec law klaw cs next n1 as ⟨r1, hr1⟩
   cases r1 with
-  | Err e => question; exact ⟨trivial, q1, q2, ⟨o, ho⟩, Or.inr (Or.inl hr1),
-      keyed_some hw1 hiv hp1, fun h => by rw [hr1] at h; cases h⟩
+  | Err e => question; exact ⟨trivial, q1, q2, ⟨o, ho⟩, keyed_some hw1 hiv hp1, Or.inr (Or.inl hr1)⟩
   | Ok pr =>
   question
   simp only [connection.Io.install_write, bind_ok, WP.spec_ok]
@@ -116,7 +119,8 @@ theorem post_handshake_spec {inst : provider.Provider P H K E D} {env : handshak
           Live inst e'.suite x.2.io e'.serverApp e'.clientApp
             (if Tls.Spec.endsRecord (bs msg.val) then 0 else rs) ws'
       | .Err err => (Refused (Tls.Spec.postHandshake e (bs msg.val)) err ∧ x.2.io = self.io) ∨
-          LocalErr err ∧ Keyed inst x.2.io ⦄ := by
+          MsgWhy inst vinst env x.2.io.out.val.length (.connected e) (bs msg.val) err ∧
+            Keyed inst x.2.io ⦄ := by
   have same : ∃ o, bs self.io.out.val = bs self.io.out.val ++ o := ⟨ByteArray.empty, by simp⟩
   have h4 := hw.header
   unfold connection.Connection.post_handshake
@@ -184,13 +188,14 @@ theorem post_handshake_spec {inst : provider.Provider P H K E D} {env : handshak
       question
       refine ⟨trivial, hl.cap, same, ?_⟩
       rw [hpost]
-      have := steps_decode (r := fun (_ : Unit) _ => True)
+      have := steps_decodeW (r := fun (_ : Unit) _ => True)
         (fun r => (Tls.Spec.computed (Tls.Spec.nextApplicationTrafficSecret e.suite.hash
               e.serverApp)).bind fun server =>
                 Except.ok ({ e with serverApp := server },
                   decide (r = .updateRequested ∧ e.keyUpdatesSent < Tls.Spec.maxKeyUpdates)))
-        hd (fun e h => h.elim)
-      exact this.imp (⟨·, trivial⟩) (⟨·, hl.keyed⟩)
+        hd (W := MsgWhy inst vinst env self.io.out.val.length (.connected e) (bs msg.val))
+        (fun h _ => h.elim)
+      exact Or.imp (⟨·, trivial⟩) (⟨·, hl.keyed⟩) this
     | Ok requested =>
     obtain ⟨b, hb, hreq⟩ := hd
     question
@@ -208,7 +213,7 @@ theorem post_handshake_spec {inst : provider.Provider P H K E D} {env : handshak
       rw [hpost, ← hdec]; rfl
     step with protection_spec law klaw c.suite s1 n1 as ⟨r3, hr3⟩
     cases r3 with
-    | Err err => question; exact ⟨trivial, hl.cap, same, Or.inr ⟨Or.inr (Or.inl hr3), hl.keyed⟩⟩
+    | Err err => question; exact ⟨trivial, hl.cap, same, Or.inr ⟨by rw [hr3.1]; exact .provider hr3.2, hl.keyed⟩⟩
     | Ok pr =>
     question
     simp only [connection.Io.install_read, bind_ok]
@@ -247,7 +252,17 @@ theorem post_handshake_spec {inst : provider.Provider P H K E D} {env : handshak
         as ⟨r4, self1, u1, u2, u3, o, uo, u5⟩
       have hself : self1 = { self with io := self1.io } := by rw [u1]
       cases r4 with
-      | Err err => question; exact ⟨hself, u2, ⟨o, uo⟩, Or.inr ⟨u5.1, u5.2.1⟩⟩
+      | Err err =>
+        question
+        refine ⟨hself, u2, ⟨o, uo⟩, Or.inr ⟨?_, u5.1⟩⟩
+        have hle : self.io.out.val.length ≤ self1.io.out.val.length := by
+          have := congrArg ByteArray.size uo
+          rw [ByteArray.size_append, bs_size, bs_size] at this; omega
+        rcases u5.2 with ⟨rfl, hf⟩ | ⟨rfl, hp⟩ | ⟨rfl, k, hk, hn⟩
+        · exact .full (n := 27) (by first | omega | (simp at hf; omega)) (.keyUpdate ⟨e, rfl⟩ ht24)
+        · exact .provider hp
+        · simp only [he.suite, he.client] at hk hn
+          exact .unsealed rfl hk (update_seq hws) (by unfold Tls.Spec.keyUpdateMessage; decide) hn
       | Ok next =>
         question
         step as ⟨i3, hi3⟩

@@ -497,7 +497,7 @@ theorem state_start_spec {inst : provider.Provider P H K E D}
   step with generate_shares_spec law out n hp.three handshake.Publics.NONE none_lens
     as ⟨r, pu, hg⟩
   cases r with
-  | Err e => question; exact ⟨hcap, trivial, trivial, trivial, Or.inr (Or.inl hg)⟩
+  | Err e => question; exact ⟨hcap, trivial, trivial, trivial, Or.inr (Or.inl hg.1)⟩
   | Ok shares =>
   obtain ⟨l, keys, pubs, hl, hsh, hf, hpub, hpu, hgr⟩ := hg
   question
@@ -512,7 +512,7 @@ theorem state_start_spec {inst : provider.Provider P H K E D}
   step with encode_hello_spec (vinst := vinst) henv o hr.bounds pu hpu hcount hne none
     (by simp) as ⟨r, next, hx⟩
   cases r with
-  | Err e => question; exact ⟨hcap, trivial, trivial, trivial, Or.inr (Or.inr (Or.inr (Or.inl hx)))⟩
+  | Err e => question; exact ⟨hcap, trivial, trivial, trivial, Or.inr (Or.inr (Or.inr (Or.inl hx.1)))⟩
   | Ok val =>
   obtain ⟨ch, at_⟩ := val
   obtain ⟨henc, ⟨ext, ne, hnext⟩, hoffs, hin⟩ := hx
@@ -520,7 +520,7 @@ theorem state_start_spec {inst : provider.Provider P H K E D}
   step with send_plaintext_spec inst io hcap (alloc.vec.Vec.deref ch) 769#u16
     as ⟨r, io1, s1, s2, s3, s4, s5⟩
   cases r with
-  | Err e => question; exact ⟨s1, s2, s3, s4, s5⟩
+  | Err e => question; exact ⟨s1, s2, s3, s4, by rw [s5.1]; exact Or.inr (Or.inr (Or.inl rfl))⟩
   | Ok u =>
   obtain ⟨r, hrec, hout⟩ := s5
   question
@@ -550,7 +550,7 @@ theorem state_start_spec {inst : provider.Provider P H K E D}
     refine ⟨_, pubs, rfl, ?_, hne, ?_, ?_⟩
     · rw [hnext]; exact hcount
     · rw [hnext]; rfl
-    · rw [hd]; exact hin
+    · rw [hd]; exact ⟨rfl, hin⟩
   · rw [built_offer]; exact hr.groups
   · exact ⟨_, built_shares env o _ none, zip_shares _ _ _ hkg hpub⟩
   · rw [hgr]
