@@ -1,4 +1,4 @@
-axiom-audit: 8067 declarations, none beyond propext, Classical.choice, Quot.sound
+axiom-audit: 8806 declarations, none beyond propext, Classical.choice, Quot.sound
 'inflate_decoder.decompress' depends on axioms: [propext, Classical.choice, Quot.sound]
 'inflate_decoder.portable_rfc1950' depends on axioms: [propext, Classical.choice, Quot.sound]
 'inflate_decoder.adler32_rfc1950_of' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -64,3 +64,6 @@ axiom-audit: 8067 declarations, none beyond propext, Classical.choice, Quot.soun
 'inflate_decoder.fast_loop_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 'inflate_decoder.fast_sim' depends on axioms: [propext, Classical.choice, Quot.sound]
 'inflate_decoder.step_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.header_bits_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.tf_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'inflate_decoder.hdr_step' depends on axioms: [propext, Classical.choice, Quot.sound]
