@@ -13,6 +13,7 @@ pub struct Plan {
     pub pairs: usize,
     pub base: String,
     pub tip: String,
+    pub throttle: Option<f64>,
 }
 
 pub type Pair = (Option<f64>, Option<f64>);
@@ -88,13 +89,13 @@ pub fn run(env: &Env, plan: &Plan) -> Vec<Outcome> {
                                 provider,
                                 deadline: load_deadline(provider),
                                 capture: false,
-                                throttle: None,
+                                throttle: plan.throttle,
                             };
                             let started = Instant::now();
                             let result = load::run(&spec);
                             let line = load::line(
                                 &result,
-                                json!({ "arm": if arm == 0 { "base" } else { "tip" }, "pair": pair, "provider": provider, "engine": engine.name() }),
+                                json!({ "arm": if arm == 0 { "base" } else { "tip" }, "pair": pair, "provider": provider, "engine": engine.name(), "throttle": plan.throttle }),
                                 env.busy.since(started),
                             );
                             env.record("compare", &line);

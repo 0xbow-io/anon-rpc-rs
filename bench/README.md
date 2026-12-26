@@ -130,7 +130,7 @@ A throttled load slows the page until "worker closed" shows and then lets it run
 
 ### compare
 
-`compare` asks whether a change helped or hurt. Each pair of loads, one per build, is queued together. The order alternates, so neither build always starts first, and failures that cluster in time tend to land on both. The queue starts a pair's two loads as slots free up, so they can start apart. A load that didn't fill counts as slower than one that did, and a pair with a load that couldn't run is left out. The lane fails when the tip loses more than one in `LOST_FRACTION_DIVISOR` of the base's fills, or is slower with a split that a sign test puts below `SLOWER_P_MAX`. Both thresholds are fixed before the first sample. When most of the requested pairs couldn't run, the result is `bench-broken`.
+`compare` asks whether a change helped or hurt. Each pair of loads, one per build, is queued together. The order alternates, so neither build always starts first, and failures that cluster in time tend to land on both. The queue starts a pair's two loads as slots free up, so they can start apart. A load that didn't fill counts as slower than one that did, and a pair with a load that couldn't run is left out. The lane fails when the tip loses more than one in `LOST_FRACTION_DIVISOR` of the base's fills, or is slower with a split that a sign test puts below `SLOWER_P_MAX`. Both thresholds are fixed before the first sample. When most of the requested pairs couldn't run, the result is `bench-broken`. `--throttle N` slows the browser's CPU N times for every load, as in `feed`, to stand in for a slower device.
 
 ### feed
 

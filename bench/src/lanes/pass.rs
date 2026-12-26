@@ -337,6 +337,7 @@ fn per_change(env: &Env, plan: &Plan, live: &[String], outcomes: &Outcomes) {
                     pairs: COMPARE_PAIRS,
                     base: base.clone(),
                     tip: plan.tip.clone(),
+                    throttle: None,
                 };
                 add(outcomes, compare::run(env, &lane));
             });
@@ -373,6 +374,7 @@ fn release_desktop(env: &Env, plan: &Plan, live: &[String], outcomes: &Outcomes)
                     pairs: COMPARE_PAIRS,
                     base: base.clone(),
                     tip: plan.tip.clone(),
+                    throttle: None,
                 };
                 add(outcomes, compare::run(env, &lane));
             });
